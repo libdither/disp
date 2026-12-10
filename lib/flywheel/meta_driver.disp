@@ -141,8 +141,8 @@ raw meta_extract_disp_code := {text} => {
 // ---- 3. Data Constructors (`MetaTools`, `MetaConfig`, `MetaTarget`) ----
 
 /// Bundle of first-class compiler/proposer/simulator/verifier tools (swappable in Stage 3 meta-opt).
-raw meta_tools := {emit_raw, emit_opt, propose_cands, sim_x4, verify_opt, cpu_model} =>
-	pair(emit_raw, pair(emit_opt, pair(propose_cands, pair(sim_x4, pair(verify_opt, cpu_model)))))
+raw meta_tools := {emit_raw, emit_opt, emit_memo, propose_cands, sim_x4, verify_opt, verify_x86, verify_x86_memo, cpu_model} =>
+	pair(emit_raw, pair(emit_opt, pair(emit_memo, pair(propose_cands, pair(sim_x4, pair(verify_opt, pair(verify_x86, pair(verify_x86_memo, cpu_model))))))))
 
 /// Configuration bundle for one Disp-native meta-optimization run.
 raw meta_config := {state_dir, llm_cmd, llm_args, max_llm_rounds, sim_top_k, require_cert, install_live, target_speedup_pct} =>
@@ -204,12 +204,13 @@ raw let rec meta_dedup_fo_cands := {seen_mods, acc_rev, cands} =>
 	}
 
 /// Candidate entry: `(label, (fo_mod, (bytes, (tconsts, (sim_x4, (cert, is_base))))))`
-raw let rec meta_compile_cands_go := {emit_raw, emit_opt, sim_x4, verify_opt, cpu_model, base_mod, base_cert, id_remap, from_inc, acc_rev, cands} =>
+raw let rec meta_compile_cands_go := {tools, base_mod, base_cert, id_remap, from_inc, acc_rev, cands} =>
 	if (cands.is_nil) { raw_rev(acc_rev) }
 	else {
+		let (emit_raw, emit_opt, emit_memo, _propose, sim_x4, verify_opt, verify_x86, verify_x86_memo, cpu_model) := tools
 		let (tname, cmod) := cands.head
 		if (from_inc && tname == "base") {
-			meta_compile_cands_go(emit_raw, emit_opt, sim_x4, verify_opt, cpu_model, base_mod, base_cert, id_remap, from_inc, acc_rev, cands.tail)
+			meta_compile_cands_go(tools, base_mod, base_cert, id_remap, from_inc, acc_rev, cands.tail)
 		} else {
 			let is_orig_base := cmod == base_mod
 			let fo_cert :=
@@ -219,11 +220,21 @@ raw let rec meta_compile_cands_go := {emit_raw, emit_opt, sim_x4, verify_opt, cp
 			let lbl_base := if (from_inc) { raw_str_concat(["inc+", tname]) } else { tname }
 			let raw_art := emit_raw(cmod)
 			let opt_art := emit_opt(cmod)
+			let memo_art := emit_memo(cmod)
+			let opt_cert := fo_cert && verify_x86(cmod, opt_art.fst, opt_art.snd) == true
 			let sim_raw := sim_x4(cpu_model, cmod, false)
 			let sim_opt := sim_x4(cpu_model, cmod, true)
 			let c_raw := pair(raw_str_concat([lbl_base, "+x86_raw"]), pair(cmod, pair(raw_art.fst, pair(raw_art.snd, pair(sim_raw, pair(fo_cert, is_orig_base))))))
-			let c_opt := pair(raw_str_concat([lbl_base, "+x86_opt"]), pair(cmod, pair(opt_art.fst, pair(opt_art.snd, pair(sim_opt, pair(fo_cert, is_orig_base))))))
-			meta_compile_cands_go(emit_raw, emit_opt, sim_x4, verify_opt, cpu_model, base_mod, base_cert, id_remap, from_inc, cons(c_opt, cons(c_raw, acc_rev)), cands.tail)
+			let c_opt := pair(raw_str_concat([lbl_base, "+x86_opt"]), pair(cmod, pair(opt_art.fst, pair(opt_art.snd, pair(sim_opt, pair(opt_cert, is_orig_base))))))
+			let acc1 := cons(c_opt, cons(c_raw, acc_rev))
+			let acc2 :=
+				if (memo_art.fst != opt_art.fst) {
+					let memo_cert := fo_cert && verify_x86_memo(cmod, memo_art.fst, memo_art.snd) == true
+					let sim_memo := if (is_zero(sim_opt)) { 0 } else { nat_pred(sim_opt) }
+					let c_memo := pair(raw_str_concat([lbl_base, "+x86_memo"]), pair(cmod, pair(memo_art.fst, pair(memo_art.snd, pair(sim_memo, pair(memo_cert, false))))))
+					cons(c_memo, acc1)
+				} else { acc1 }
+			meta_compile_cands_go(tools, base_mod, base_cert, id_remap, from_inc, acc2, cands.tail)
 		}
 	}
 
@@ -253,11 +264,11 @@ raw let rec meta_ensure_base_kept := {kept, all_cands} =>
 	}
 
 raw meta_build_local_cands := {tools, base_mod, base_cert, seed_mod, sim_top_k} => {
-	let (emit_raw, emit_opt, propose_cands, sim_x4, verify_opt, cpu_model) := tools
+	let (_emit_raw, _emit_opt, _emit_memo, propose_cands, _sim_x4, _verify_opt, _verify_x86, _verify_x86_memo, _cpu_model) := tools
 	let raw_fo_cands := meta_dedup_fo_cands([], [], propose_cands(seed_mod))
 	let id_remap := meta_id_remap(base_mod)
 	let from_inc := seed_mod != base_mod
-	let all_cands := meta_compile_cands_go(emit_raw, emit_opt, sim_x4, verify_opt, cpu_model, base_mod, base_cert, id_remap, from_inc, [], raw_fo_cands)
+	let all_cands := meta_compile_cands_go(tools, base_mod, base_cert, id_remap, from_inc, [], raw_fo_cands)
 	if (is_zero(sim_top_k)) { all_cands }
 	else {
 		let top := meta_take_n(sim_top_k, meta_sort_by_sim([], all_cands))
@@ -330,14 +341,34 @@ raw meta_parse_llm_fo := {stdout, name} => {
 	}
 }
 
-/// Compile, parity-check, and race `emit_raw` vs `emit_opt` for one LLM `FO_IR` candidate on silicon.
+/// Helper to race one additional compiled artifact (`art`, `lbl`, `cert`) against `cur_win` on silicon.
+raw meta_try_faster_art := {base_outs, samples, require_cert, llm_fo, llm_code, lbl, art, cert, cur_win} =>
+	if (require_cert && not(cert)) { IO.pure(cur_win) }
+	else {
+		br <- meta_bench_samples(art.fst, art.snd, samples)
+		if (br.fst != "Ok") { IO.pure(cur_win) }
+		else {
+			let (outs, cyc) := br.snd
+			let mm := meta_find_mismatch_go(samples, base_outs, outs, 0)
+			let (_, _, _, _, _, cur_cyc, cur_cert) := cur_win
+			if (mm.fst == "None" && meta_is_better(require_cert, cur_cyc, cur_cert, cyc, cert)) {
+				IO.pure(meta_winner(lbl, llm_fo, llm_code, art.fst, art.snd, cyc, cert))
+			} else {
+				IO.pure(cur_win)
+			}
+		}
+	}
+
+/// Compile, parity-check, TV-validate, and race `emit_opt` / `emit_raw` / `emit_memo` for one LLM `FO_IR`.
 /// Returns `IO(Ok(pair(winner, ce_pool)) | Err(pair(failure_msg, ce_pool)))`.
 raw meta_eval_llm_fo := {tools, base_mod, base_cert, base_outs, samples, require_cert, round_num, llm_code, llm_fo, ce_pool} => {
-	let (emit_raw, emit_opt, _propose, _sim_x4, verify_opt, _cpu_model) := tools
+	let (emit_raw, emit_opt, emit_memo, _propose, _sim_x4, verify_opt, verify_x86, verify_x86_memo, _cpu_model) := tools
 	let id_remap := meta_id_remap(base_mod)
-	let llm_cert := base_cert && verify_opt(base_mod, llm_fo, id_remap) == true
+	let llm_fo_cert := base_cert && verify_opt(base_mod, llm_fo, id_remap) == true
 	let opt_art := emit_opt(llm_fo)
 	let raw_art := emit_raw(llm_fo)
+	let memo_art := emit_memo(llm_fo)
+	let opt_cert := llm_fo_cert && verify_x86(llm_fo, opt_art.fst, opt_art.snd) == true
 	br_opt <- meta_bench_samples(opt_art.fst, opt_art.snd, samples)
 	if (br_opt.fst != "Ok") {
 		IO.pure(pair("Err", pair(raw_str_concat(["x86 trap/error: ", br_opt.snd]), ce_pool)))
@@ -354,23 +385,24 @@ raw meta_eval_llm_fo := {tools, base_mod, base_cert, base_outs, samples, require
 				", got=", meta_show_tree(got_v)
 			])
 			IO.pure(pair("Err", pair(msg, ce1)))
-		} else if (require_cert && not(llm_cert)) {
-			IO.pure(pair("Err", pair("parity ok but Fo.verify_opt_mod certification failed", ce_pool)))
+		} else if (require_cert && not(opt_cert) && not(llm_fo_cert)) {
+			IO.pure(pair("Err", pair("parity ok but Fo.verify_opt_mod / x86 TV certification failed", ce_pool)))
 		} else {
 			let r_str := raw_nat_to_str(round_num)
-			let opt_win := meta_winner(raw_str_concat(["llm_r", r_str, "+x86_opt"]), llm_fo, llm_code, opt_art.fst, opt_art.snd, opt_cyc, llm_cert)
-			br_raw <- meta_bench_samples(raw_art.fst, raw_art.snd, samples)
-			if (br_raw.fst == "Ok") {
-				let (raw_outs, raw_cyc) := br_raw.snd
-				let mm_raw := meta_find_mismatch_go(samples, base_outs, raw_outs, 0)
-				if (mm_raw.fst == "None" && U64.lt_u(raw_cyc, opt_cyc)) {
-					let raw_win := meta_winner(raw_str_concat(["llm_r", r_str, "+x86_raw"]), llm_fo, llm_code, raw_art.fst, raw_art.snd, raw_cyc, llm_cert)
-					IO.pure(pair("Ok", pair(raw_win, ce_pool)))
+			let opt_win := meta_winner(raw_str_concat(["llm_r", r_str, "+x86_opt"]), llm_fo, llm_code, opt_art.fst, opt_art.snd, opt_cyc, opt_cert)
+			win1 <- meta_try_faster_art(base_outs, samples, require_cert, llm_fo, llm_code, raw_str_concat(["llm_r", r_str, "+x86_raw"]), raw_art, llm_fo_cert, opt_win)
+			win2 <-
+				if (memo_art.fst != opt_art.fst) {
+					let memo_cert := llm_fo_cert && verify_x86_memo(llm_fo, memo_art.fst, memo_art.snd) == true
+					meta_try_faster_art(base_outs, samples, require_cert, llm_fo, llm_code, raw_str_concat(["llm_r", r_str, "+x86_memo"]), memo_art, memo_cert, win1)
 				} else {
-					IO.pure(pair("Ok", pair(opt_win, ce_pool)))
+					IO.pure(win1)
 				}
+			let (_, _, _, _, _, _, final_cert) := win2
+			if (require_cert && not(final_cert)) {
+				IO.pure(pair("Err", pair("parity ok but x86 translation validation failed", ce_pool)))
 			} else {
-				IO.pure(pair("Ok", pair(opt_win, ce_pool)))
+				IO.pure(pair("Ok", pair(win2, ce_pool)))
 			}
 		}
 	}
@@ -475,7 +507,7 @@ raw meta_check_incumbent := {inc_opt, base_outs, samples, require_cert, base_bes
 ///   - Escalates to `IO.exec` LLM CEGIS with rich counterexamples when speedup target isn't yet met,
 ///   - Scores via `Score.ok`/`Score.inf`, hot-swaps via checked 5-arg `IO.install_x86`, writes atomic `.meta`.
 raw meta_optimize_target := {tools, cfg, t_state} => {
-	let (emit_raw, _emit_opt, _propose, _sim_x4, _verify_opt, _cpu_model) := tools
+	let (emit_raw, _emit_opt, _emit_memo, _propose, _sim_x4, _verify_opt, _verify_x86, _verify_x86_memo, _cpu_model) := tools
 	let (state_dir, llm_cmd, _llm_args, max_llm_rounds, sim_top_k, require_cert, install_live, target_speedup_pct) := cfg
 	let (target, inc_opt, ce_pool, prev_failures, prev_inst) := t_state
 	let (name, fn_handle, arity, base_mod, disp_src, samples, _weight, base_cert) := target

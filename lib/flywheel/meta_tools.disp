@@ -3,17 +3,22 @@
 raw open use raw "../prelude.disp"
 raw open use raw "../x86/fo_x86.disp"
 raw open use raw "../x86/sim.disp"
+raw open use raw "../x86/verify.disp"
 raw open use raw "tactics.disp"
 raw open use "../wasm/fo_compiler.disp"
 raw open use raw "meta_driver.disp"
 
-/// Pure-Disp `MetaTools` bundle (`x86_emit_fo_mod`, `x86_emit_fo_mod_opt`, `fw_propose_fo_candidates`,
-/// `x86_sim_fo_mod_x4`, `Fo.verify_opt_mod`, `X86CpuModel.zen3_prior`).
+/// Pure-Disp `MetaTools` bundle (`x86_emit_fo_mod`, `x86_emit_fo_mod_opt`, `x86_emit_fo_mod_memo`,
+/// `fw_propose_fo_candidates`, `x86_sim_fo_mod_x4`, `Fo.verify_opt_mod`, `x86_verify_opt_emit`,
+/// `x86_verify_opt_emit_memo`, `X86CpuModel.zen3_prior`).
 raw meta_default_tools := meta_tools(
 	x86_emit_fo_mod,
 	x86_emit_fo_mod_opt,
+	x86_emit_fo_mod_memo,
 	fw_propose_fo_candidates,
 	x86_sim_fo_mod_x4,
 	Fo.verify_opt_mod,
+	x86_verify_opt_emit,
+	x86_verify_opt_emit_memo,
 	X86CpuModel.zen3_prior
 )

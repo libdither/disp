@@ -25,11 +25,14 @@ raw open use raw "emit.disp"
 raw let CTX_BASE_PTR := 8
 raw let CTX_NODES_ADJ := 16
 raw let CTX_BASE_LEN := 24
+raw let CTX_CALL_MEMO := 32
 raw let CTX_FN_WHNF := 40
 raw let CTX_FN_MK_STEM := 48
 raw let CTX_FN_MK_FORK := 56
 raw let CTX_FN_EQUAL := 64
 raw let CTX_FN_TAPPLY := 72
+raw let CTX_FN_MEMO_GET := 80
+raw let CTX_FN_MEMO_PUT := 88
 raw let CTX_TCONSTS_PTR := 96
 raw let CTX_STATUS_OUT := 104
 raw let CTX_MEM_PTR := 112
@@ -61,7 +64,8 @@ raw export Record.new("XFnFrame", {
 	body_lbl   : Nat,
 	trap_lbl   : Nat,
 	out_slots  : Nat,
-	temp_base  : Nat
+	temp_base  : Nat,
+	slot_map   : List(Nat)
 })
 
 raw export Record.new("XEmitSt", {
@@ -97,20 +101,47 @@ raw let fx_arg_reg := {idx} =>
 		_ => Reg.R9,
 	}
 
-raw let fx_local_off := {fr, slot} =>
-	(XFnFrame.out_slots(fr) + raw_nat_sub(slot, 5)) * 8
+raw let fx_phys_slot := {fr, slot} => {
+	let smap := XFnFrame.slot_map(fr)
+	match smap {
+		[] => slot,
+		_ => raw_nth(smap, slot),
+	}
+}
+
+raw let fx_local_off := {fr, phys_slot} =>
+	(XFnFrame.out_slots(fr) + raw_nat_sub(phys_slot, 5)) * 8
 
 raw let fx_temp_off := {fr, depth} =>
 	XFnFrame.temp_base(fr) + depth * 8
 
-raw let fx_store_slot := {fr, slot, src_reg} =>
-	if (nat_le(5, slot)) { XInstr.Store(Reg.RSP, fx_local_off(fr, slot), src_reg) }
-	else { XInstr.MovReg(fx_local_reg(slot), src_reg) }
+raw let fx_store_slot := {fr, slot, src_reg} => {
+	let p := fx_phys_slot(fr, slot)
+	if (nat_le(5, p)) { XInstr.Store(Reg.RSP, fx_local_off(fr, p), src_reg) }
+	else { XInstr.MovReg(fx_local_reg(p), src_reg) }
+}
+
+raw let fx_load_slot := {fr, dst_reg, slot} => {
+	let p := fx_phys_slot(fr, slot)
+	if (nat_le(5, p)) { XInstr.Load(dst_reg, Reg.RSP, fx_local_off(fr, p)) }
+	else { XInstr.MovReg(dst_reg, fx_local_reg(p)) }
+}
+
+raw let fx_is_leaf_expr := {e} => {
+	let (tag, arg) := e
+	tag == "Leaf" || tag == "Const" && is_leaf(arg)
+}
 
 raw let fx_push := {st, p} =>
 	XEmitSt.with_code_rev(st, [p, ...XEmitSt.code_rev(st)])
 
 raw let fx_emit1 := {st, ins} => fx_push(st, XPseudo.Ins(ins))
+
+raw let fx_emit_load_trivial := {fr, dst_reg, st, e} => {
+	let (tag, arg) := e
+	if (tag == "Var") { fx_emit1(st, XInstr.MovReg(dst_reg, fx_local_reg(fx_phys_slot(fr, arg)))) }
+	else { fx_emit1(st, XInstr.MovImm(dst_reg, U64.one)) }
+}
 
 raw let rec fx_emit_all_go := {rev, xs} =>
 	match xs {
@@ -236,6 +267,334 @@ raw mutual {
 	}
 }
 
+// ---- 3b. Purity, slot-use, memo-eligibility, and frequency-guided slot planner (>5 slots)
+
+raw mutual {
+	let fx_expr_is_pure_no_call := {e} => {
+		let (tag, arg) := e
+		match tag {
+			"Var" => true,
+			"Leaf" => true,
+			"Const" => true,
+			"Stem" => fx_expr_is_pure_no_call(arg),
+			"Fst" => fx_expr_is_pure_no_call(arg),
+			"Snd" => fx_expr_is_pure_no_call(arg),
+			"Not" => fx_expr_is_pure_no_call(arg),
+			"IsTag" => fx_expr_is_pure_no_call(arg.snd),
+			"Fork" => fx_expr_is_pure_no_call(arg.fst) && fx_expr_is_pure_no_call(arg.snd),
+			_ => false,
+		}
+	}
+
+	let fx_list_writes_slot := {target, xs} =>
+		match xs {
+			[] => false,
+			[h, ...tl] => fx_expr_writes_slot(target, h) || fx_list_writes_slot(target, tl),
+		}
+
+	let fx_expr_writes_slot := {target, e} => {
+		let (tag, arg) := e
+		match tag {
+			"Var" => false,
+			"Leaf" => false,
+			"Const" => false,
+			"Trap" => false,
+			"Stem" => fx_expr_writes_slot(target, arg),
+			"Fst" => fx_expr_writes_slot(target, arg),
+			"Snd" => fx_expr_writes_slot(target, arg),
+			"Not" => fx_expr_writes_slot(target, arg),
+			"IsTag" => fx_expr_writes_slot(target, arg.snd),
+			"Fork" => fx_expr_writes_slot(target, arg.fst) || fx_expr_writes_slot(target, arg.snd),
+			"Eq" => fx_expr_writes_slot(target, arg.fst) || fx_expr_writes_slot(target, arg.snd),
+			"Apply" => fx_expr_writes_slot(target, arg.fst) || fx_expr_writes_slot(target, arg.snd),
+			"Let" => {
+				let (s, rest) := arg
+				let (rhs, body) := rest
+				s == target || fx_expr_writes_slot(target, rhs) || fx_expr_writes_slot(target, body)
+			},
+			"If" => {
+				let (c, br) := arg
+				let (th, el) := br
+				fx_expr_writes_slot(target, c) || fx_expr_writes_slot(target, th) || fx_expr_writes_slot(target, el)
+			},
+			"Triage" => {
+				let (sc, rest1) := arg
+				let (s, rest2) := rest1
+				let (ol, rest3) := rest2
+				let (os, of_) := rest3
+				s == target || succ(s) == target ||
+				fx_expr_writes_slot(target, sc) || fx_expr_writes_slot(target, ol) ||
+				fx_expr_writes_slot(target, os) || fx_expr_writes_slot(target, of_)
+			},
+			"Call" => fx_list_writes_slot(target, arg.snd),
+			"MemLoad" => if (fx_is_nat_arg(arg)) { false } else { fx_expr_writes_slot(target, arg) },
+			"MemStore" => {
+				let (idx_x, rest) := arg
+				let (val_e, body_e) := rest
+				let wi := if (fx_is_nat_arg(idx_x)) { false } else { fx_expr_writes_slot(target, idx_x) }
+				wi || fx_expr_writes_slot(target, val_e) || fx_expr_writes_slot(target, body_e)
+			},
+			_ => true,
+		}
+	}
+
+	let fx_list_uses_slot := {target, xs} =>
+		match xs {
+			[] => false,
+			[h, ...tl] => fx_expr_uses_slot(target, h) || fx_list_uses_slot(target, tl),
+		}
+
+	let fx_expr_uses_slot := {target, e} => {
+		let (tag, arg) := e
+		match tag {
+			"Var" => arg == target,
+			"Leaf" => false,
+			"Const" => false,
+			"Trap" => false,
+			"Stem" => fx_expr_uses_slot(target, arg),
+			"Fst" => fx_expr_uses_slot(target, arg),
+			"Snd" => fx_expr_uses_slot(target, arg),
+			"Not" => fx_expr_uses_slot(target, arg),
+			"IsTag" => fx_expr_uses_slot(target, arg.snd),
+			"Fork" => fx_expr_uses_slot(target, arg.fst) || fx_expr_uses_slot(target, arg.snd),
+			"Eq" => fx_expr_uses_slot(target, arg.fst) || fx_expr_uses_slot(target, arg.snd),
+			"Apply" => fx_expr_uses_slot(target, arg.fst) || fx_expr_uses_slot(target, arg.snd),
+			"Let" => {
+				let (s, rest) := arg
+				let (rhs, body) := rest
+				fx_expr_uses_slot(target, rhs) || s != target && fx_expr_uses_slot(target, body)
+			},
+			"If" => {
+				let (c, br) := arg
+				let (th, el) := br
+				fx_expr_uses_slot(target, c) || fx_expr_uses_slot(target, th) || fx_expr_uses_slot(target, el)
+			},
+			"Triage" => {
+				let (sc, rest1) := arg
+				let (s, rest2) := rest1
+				let (ol, rest3) := rest2
+				let (os, of_) := rest3
+				let hit_s := s != target && fx_expr_uses_slot(target, os)
+				let hit_f := s != target && succ(s) != target && fx_expr_uses_slot(target, of_)
+				fx_expr_uses_slot(target, sc) || fx_expr_uses_slot(target, ol) || hit_s || hit_f
+			},
+			"Call" => fx_list_uses_slot(target, arg.snd),
+			"MemLoad" => if (fx_is_nat_arg(arg)) { false } else { fx_expr_uses_slot(target, arg) },
+			"MemStore" => {
+				let (idx_x, rest) := arg
+				let (val_e, body_e) := rest
+				let hi := if (fx_is_nat_arg(idx_x)) { false } else { fx_expr_uses_slot(target, idx_x) }
+				hi || fx_expr_uses_slot(target, val_e) || fx_expr_uses_slot(target, body_e)
+			},
+			_ => true,
+		}
+	}
+}
+
+/// Scan `e` for `(has_nontail_call, (has_self_tail, (writes_arg, has_mem_store)))`.
+raw let fx_memo_merge := {a, b} => {
+	let (c1, (t1, (w1, m1))) := a
+	let (c2, (t2, (w2, m2))) := b
+	(c1 || c2, (t1 || t2, (w1 || w2, m1 || m2)))
+}
+
+raw let FX_MEMO_EMPTY := (false, (false, (false, false)))
+
+raw mutual {
+	let fx_memo_scan_list := {self_idx, arity, xs} =>
+		match xs {
+			[] => FX_MEMO_EMPTY,
+			[h, ...tl] =>
+				fx_memo_merge(fx_memo_scan(self_idx, arity, false, h), fx_memo_scan_list(self_idx, arity, tl)),
+		}
+
+	let fx_memo_scan := {self_idx, arity, is_tail, e} => {
+		let (tag, arg) := e
+		match tag {
+			"Var" => FX_MEMO_EMPTY,
+			"Leaf" => FX_MEMO_EMPTY,
+			"Const" => FX_MEMO_EMPTY,
+			"Trap" => FX_MEMO_EMPTY,
+			"Stem" => fx_memo_scan(self_idx, arity, false, arg),
+			"Fst" => fx_memo_scan(self_idx, arity, false, arg),
+			"Snd" => fx_memo_scan(self_idx, arity, false, arg),
+			"Not" => fx_memo_scan(self_idx, arity, false, arg),
+			"IsTag" => fx_memo_scan(self_idx, arity, false, arg.snd),
+			"Fork" => fx_memo_merge(
+				fx_memo_scan(self_idx, arity, false, arg.fst),
+				fx_memo_scan(self_idx, arity, false, arg.snd)
+			),
+			"Eq" => fx_memo_merge(
+				fx_memo_scan(self_idx, arity, false, arg.fst),
+				fx_memo_scan(self_idx, arity, false, arg.snd)
+			),
+			"Apply" => fx_memo_merge(
+				fx_memo_scan(self_idx, arity, false, arg.fst),
+				fx_memo_scan(self_idx, arity, false, arg.snd)
+			),
+			"Let" => {
+				let (s, rest) := arg
+				let (rhs, body) := rest
+				let w := (false, (false, (nat_lt(s, arity), false)))
+				fx_memo_merge(w, fx_memo_merge(
+					fx_memo_scan(self_idx, arity, false, rhs),
+					fx_memo_scan(self_idx, arity, is_tail, body)
+				))
+			},
+			"If" => {
+				let (c, br) := arg
+				let (th, el) := br
+				fx_memo_merge(
+					fx_memo_scan(self_idx, arity, false, c),
+					fx_memo_merge(
+						fx_memo_scan(self_idx, arity, is_tail, th),
+						fx_memo_scan(self_idx, arity, is_tail, el)
+					)
+				)
+			},
+			"Triage" => {
+				let (sc, rest1) := arg
+				let (s, rest2) := rest1
+				let (ol, rest3) := rest2
+				let (os, of_) := rest3
+				let w := (false, (false, (nat_lt(s, arity), false)))
+				fx_memo_merge(w, fx_memo_merge(
+					fx_memo_merge(
+						fx_memo_scan(self_idx, arity, false, sc),
+						fx_memo_scan(self_idx, arity, is_tail, ol)
+					),
+					fx_memo_merge(
+						fx_memo_scan(self_idx, arity, is_tail, os),
+						fx_memo_scan(self_idx, arity, is_tail, of_)
+					)
+				))
+			},
+			"Call" => {
+				let (fn_idx, xs) := arg
+				let sa := fx_memo_scan_list(self_idx, arity, xs)
+				if (is_tail && fn_idx == self_idx && raw_len(xs) == arity) {
+					fx_memo_merge((false, (true, (false, false))), sa)
+				} else {
+					fx_memo_merge((true, (false, (false, false))), sa)
+				}
+			},
+			"MemLoad" => (false, (false, (false, true))),
+			"MemStore" => (false, (false, (false, true))),
+			_ => FX_MEMO_EMPTY,
+		}
+	}
+}
+
+raw let rec fx_zero_counts := {n} =>
+	if (is_zero(n)) { [] } else { [0, ...fx_zero_counts(nat_pred(n))] }
+
+raw let rec fx_bump_count := {slot, delta, cs} =>
+	match cs {
+		[] => [],
+		[h, ...tl] =>
+			if (is_zero(slot)) { [h + delta, ...tl] }
+			else { [h, ...fx_bump_count(nat_pred(slot), delta, tl)] },
+	}
+
+raw mutual {
+	let fx_count_list := {w, cs, xs} =>
+		match xs {
+			[] => cs,
+			[h, ...tl] => fx_count_list(w, fx_count_expr(w, cs, h), tl),
+		}
+
+	let fx_count_expr := {w, cs, e} => {
+		let (tag, arg) := e
+		match tag {
+			"Var" => fx_bump_count(arg, w, cs),
+			"Leaf" => cs,
+			"Const" => cs,
+			"Trap" => cs,
+			"Stem" => fx_count_expr(w, cs, arg),
+			"Fst" => fx_count_expr(w, cs, arg),
+			"Snd" => fx_count_expr(w, cs, arg),
+			"Not" => fx_count_expr(w, cs, arg),
+			"IsTag" => fx_count_expr(w, cs, arg.snd),
+			"Fork" => fx_count_expr(w, fx_count_expr(w, cs, arg.fst), arg.snd),
+			"Eq" => fx_count_expr(w, fx_count_expr(w, cs, arg.fst), arg.snd),
+			"Apply" => fx_count_expr(w, fx_count_expr(w, cs, arg.fst), arg.snd),
+			"Let" => {
+				let (s, rest) := arg
+				let (rhs, body) := rest
+				fx_count_expr(w, fx_bump_count(s, w, fx_count_expr(w, cs, rhs)), body)
+			},
+			"If" => {
+				let (c, br) := arg
+				let (th, el) := br
+				fx_count_expr(w, fx_count_expr(w, fx_count_expr(w, cs, c), th), el)
+			},
+			"Triage" => {
+				let (sc, rest1) := arg
+				let (s, rest2) := rest1
+				let (ol, rest3) := rest2
+				let (os, of_) := rest3
+				let c0 := fx_bump_count(s, w, fx_bump_count(succ(s), w, fx_count_expr(w, cs, sc)))
+				fx_count_expr(w, fx_count_expr(w, fx_count_expr(w, c0, ol), os), of_)
+			},
+			"Call" => fx_count_list(w, cs, arg.snd),
+			"MemLoad" => if (fx_is_nat_arg(arg)) { cs } else { fx_count_expr(w, cs, arg) },
+			"MemStore" => {
+				let (idx_x, rest) := arg
+				let (val_e, body_e) := rest
+				let c0 := if (fx_is_nat_arg(idx_x)) { cs } else { fx_count_expr(w, cs, idx_x) }
+				fx_count_expr(w, fx_count_expr(w, c0, val_e), body_e)
+			},
+			_ => cs,
+		}
+	}
+}
+
+raw let rec fx_bump_range := {lim, delta, idx, cs} =>
+	if (nat_le(lim, idx)) { cs }
+	else { fx_bump_range(lim, delta, succ(idx), fx_bump_count(idx, delta, cs)) }
+
+raw let rec fx_nat_in_list := {k, xs} =>
+	match xs {
+		[] => false,
+		[h, ...tl] => h == k || fx_nat_in_list(k, tl),
+	}
+
+raw let rec fx_pick_max_slot := {chosen, idx, best_idx, best_w, cs} =>
+	match cs {
+		[] => best_idx,
+		[w, ...tl] =>
+			if (not(fx_nat_in_list(idx, chosen)) && nat_lt(best_w, succ(w))) {
+				if (fx_nat_in_list(best_idx, chosen) || nat_lt(best_w, w)) {
+					fx_pick_max_slot(chosen, succ(idx), idx, w, tl)
+				} else {
+					fx_pick_max_slot(chosen, succ(idx), best_idx, best_w, tl)
+				}
+			} else {
+				fx_pick_max_slot(chosen, succ(idx), best_idx, best_w, tl)
+			},
+	}
+
+raw let rec fx_pick_top5_go := {rem, chosen_rev, cs} =>
+	if (is_zero(rem)) { raw_rev(chosen_rev) }
+	else {
+		let best := fx_pick_max_slot(chosen_rev, 0, 0, 0, cs)
+		fx_pick_top5_go(nat_pred(rem), [best, ...chosen_rev], cs)
+	}
+
+raw let rec fx_pos_in_list := {k, idx, xs} =>
+	match xs {
+		[] => (false, 0),
+		[h, ...tl] => if (h == k) { (true, idx) } else { fx_pos_in_list(k, succ(idx), tl) },
+	}
+
+raw let rec fx_build_smap_go := {top5, total, cur, next_spill, acc_rev} =>
+	if (nat_le(total, cur)) { raw_rev(acc_rev) }
+	else {
+		let (found, pos) := fx_pos_in_list(cur, 0, top5)
+		if (found) { fx_build_smap_go(top5, total, succ(cur), next_spill, [pos, ...acc_rev]) }
+		else { fx_build_smap_go(top5, total, succ(cur), succ(next_spill), [next_spill, ...acc_rev]) }
+	}
+
 // ---- 4. Inline arena unpack, unary-Nat index decode, and call-argument marshaling
 
 /// Force handle in `RAX` to packed WHNF word in `R11` and 2-bit tag in `R10` (jumps to `trap_lbl` on `STUCK`).
@@ -322,14 +681,15 @@ raw let rec fx_emit_tail_copy := {fr, depth, st, idx, rem} =>
 	if (is_zero(rem)) { st }
 	else {
 		let toff := fx_temp_off(fr, depth + idx)
+		let p := fx_phys_slot(fr, idx)
 		let st1 :=
-			if (nat_le(5, idx)) {
+			if (nat_le(5, p)) {
 				fx_emit_all(st, [
 					XInstr.Load(Reg.RAX, Reg.RSP, toff),
-					XInstr.Store(Reg.RSP, fx_local_off(fr, idx), Reg.RAX)
+					XInstr.Store(Reg.RSP, fx_local_off(fr, p), Reg.RAX)
 				])
 			} else {
-				fx_emit1(st, XInstr.Load(fx_local_reg(idx), Reg.RSP, toff))
+				fx_emit1(st, XInstr.Load(fx_local_reg(p), Reg.RSP, toff))
 			}
 		fx_emit_tail_copy(fr, depth, st1, succ(idx), nat_pred(rem))
 	}
@@ -350,18 +710,116 @@ raw let rec fx_emit_call_load_args := {fr, depth, st, idx, rem} =>
 		fx_emit_call_load_args(fr, depth, st1, succ(idx), nat_pred(rem))
 	}
 
+raw let fx_emit_store_trivial_slot := {fr, slot, st, e} => {
+	let (tag, arg) := e
+	if (tag == "Var" && arg == slot) { st }
+	else {
+		let p := fx_phys_slot(fr, slot)
+		if (nat_lt(p, 5)) { fx_emit_load_trivial(fr, fx_local_reg(p), st, e) }
+		else {
+			let st1 := fx_emit_load_trivial(fr, Reg.R10, st, e)
+			fx_emit1(st1, fx_store_slot(fr, slot, Reg.R10))
+		}
+	}
+}
+
+raw let fx_safe_trivial_after := {fr, first_e, triv_e} => {
+	let (tag, arg) := triv_e
+	match tag {
+		"Leaf" => true,
+		"Const" => is_leaf(arg),
+		"Var" => nat_lt(fx_phys_slot(fr, arg), 5) && not(fx_expr_writes_slot(arg, first_e)),
+		_ => false,
+	}
+}
+
 // ---- 5. `FO_IR` expression lowering (`fx_emit_expr`, `fx_emit_cond_false`, `fx_emit_call_args`)
 
 raw mutual {
-	let fx_emit_call_args := {fr, depth, st, xs} =>
+	let fx_emit_call_args_init := {fr, depth, st, xs} =>
 		match xs {
-			[] => st,
-			[h, ...tl] => {
-				let st1 := fx_emit_expr(fr, depth, false, st, h)
-				let st2 := fx_emit1(st1, XInstr.Store(Reg.RSP, fx_temp_off(fr, depth), Reg.RAX))
-				fx_emit_call_args(fr, succ(depth), st2, tl)
-			},
+			[] => (st, ("Leaf", true)),
+			[h, ...tl] =>
+				match tl {
+					[] => (st, h),
+					_ => {
+						let st1 := fx_emit_expr(fr, depth, false, st, h)
+						let st2 := fx_emit1(st1, XInstr.Store(Reg.RSP, fx_temp_off(fr, depth), Reg.RAX))
+						fx_emit_call_args_init(fr, succ(depth), st2, tl)
+					},
+				},
 		}
+
+	let fx_emit_bin_rsi_rdx := {fr, depth, st, a, b} =>
+		if (fx_safe_trivial_after(fr, a, b)) {
+			let st1 := fx_emit_expr(fr, depth, false, st, a)
+			let st2 := fx_emit1(st1, XInstr.MovReg(Reg.RSI, Reg.RAX))
+			fx_emit_load_trivial(fr, Reg.RDX, st2, b)
+		} else if (fx_safe_trivial_after(fr, b, a)) {
+			let st1 := fx_emit_expr(fr, depth, false, st, b)
+			let st2 := fx_emit1(st1, XInstr.MovReg(Reg.RDX, Reg.RAX))
+			fx_emit_load_trivial(fr, Reg.RSI, st2, a)
+		} else {
+			let toff := fx_temp_off(fr, depth)
+			let st1 := fx_emit_expr(fr, depth, false, st, a)
+			let st2 := fx_emit1(st1, XInstr.Store(Reg.RSP, toff, Reg.RAX))
+			let st3 := fx_emit_expr(fr, succ(depth), false, st2, b)
+			fx_emit_all(st3, [
+				XInstr.MovReg(Reg.RDX, Reg.RAX),
+				XInstr.Load(Reg.RSI, Reg.RSP, toff)
+			])
+		}
+
+	let fx_emit_tail_pair := {fr, depth, st, slots, exprs} => {
+		let (s0, s1) := slots
+		let (e0, e1) := exprs
+		if (fx_safe_trivial_after(fr, e0, e1)) {
+			let st1 := fx_emit_expr(fr, depth, false, st, e0)
+			if (e1.fst == "Var" && e1.snd == s0) {
+				let st2 := fx_emit1(st1, fx_load_slot(fr, Reg.R10, s0))
+				let st3 := fx_emit1(st2, fx_store_slot(fr, s0, Reg.RAX))
+				fx_emit1(st3, fx_store_slot(fr, s1, Reg.R10))
+			} else {
+				let st2 := fx_emit1(st1, fx_store_slot(fr, s0, Reg.RAX))
+				fx_emit_store_trivial_slot(fr, s1, st2, e1)
+			}
+		} else if (fx_safe_trivial_after(fr, e1, e0)) {
+			let st1 := fx_emit_expr(fr, depth, false, st, e1)
+			if (e0.fst == "Var" && e0.snd == s1) {
+				let st2 := fx_emit1(st1, fx_load_slot(fr, Reg.R10, s1))
+				let st3 := fx_emit1(st2, fx_store_slot(fr, s1, Reg.RAX))
+				fx_emit1(st3, fx_store_slot(fr, s0, Reg.R10))
+			} else {
+				let st2 := fx_emit1(st1, fx_store_slot(fr, s1, Reg.RAX))
+				fx_emit_store_trivial_slot(fr, s0, st2, e0)
+			}
+		} else if (fx_expr_is_pure_no_call(e0) && not(fx_expr_uses_slot(s1, e0)) && not(fx_expr_writes_slot(s0, e1))) {
+			let st1 := fx_emit_expr(fr, depth, false, st, e1)
+			let st2 := fx_emit1(st1, fx_store_slot(fr, s1, Reg.RAX))
+			let st3 := fx_emit_expr(fr, depth, false, st2, e0)
+			fx_emit1(st3, fx_store_slot(fr, s0, Reg.RAX))
+		} else if (fx_expr_is_pure_no_call(e1) && not(fx_expr_uses_slot(s0, e1)) && not(fx_expr_writes_slot(s1, e0))) {
+			let st1 := fx_emit_expr(fr, depth, false, st, e0)
+			let st2 := fx_emit1(st1, fx_store_slot(fr, s0, Reg.RAX))
+			let st3 := fx_emit_expr(fr, depth, false, st2, e1)
+			fx_emit1(st3, fx_store_slot(fr, s1, Reg.RAX))
+		} else {
+			let toff := fx_temp_off(fr, depth)
+			let st1 := fx_emit_expr(fr, depth, false, st, e0)
+			let st2 := fx_emit1(st1, XInstr.Store(Reg.RSP, toff, Reg.RAX))
+			let st3 := fx_emit_expr(fr, succ(depth), false, st2, e1)
+			let st4 := fx_emit1(st3, fx_store_slot(fr, s1, Reg.RAX))
+			let p0 := fx_phys_slot(fr, s0)
+			if (nat_le(5, p0)) {
+				fx_emit_all(st4, [
+					XInstr.Load(Reg.RAX, Reg.RSP, toff),
+					XInstr.Store(Reg.RSP, fx_local_off(fr, p0), Reg.RAX)
+				])
+			} else {
+				fx_emit1(st4, XInstr.Load(fx_local_reg(p0), Reg.RSP, toff))
+			}
+		}
+	}
 
 	let fx_emit_cond_false := {fr, depth, el_lbl, st, c} => {
 		let (tag, arg) := c
@@ -381,26 +839,27 @@ raw mutual {
 			},
 			"Eq" => {
 				let (a, b) := arg
-				let (th_lbl, st0) := fx_alloc_lbl(st)
-				let toff := fx_temp_off(fr, depth)
-				let st1 := fx_emit_expr(fr, depth, false, st0, a)
-				let st2 := fx_emit1(st1, XInstr.Store(Reg.RSP, toff, Reg.RAX))
-				let st3 := fx_emit_expr(fr, succ(depth), false, st2, b)
-				let st4 := fx_emit_all(st3, [
-					XInstr.MovReg(Reg.RDX, Reg.RAX),
-					XInstr.Load(Reg.RSI, Reg.RSP, toff),
-					XInstr.Cmp(Reg.RSI, Reg.RDX)
-				])
-				let st5 := fx_push(st4, XPseudo.PatchJcc(Cond.E, th_lbl))
-				let st6 := fx_emit_all(st5, [
-					XInstr.MovReg(Reg.RDI, Reg.R15),
-					XInstr.CallMem(Reg.R15, CTX_FN_EQUAL),
-					XInstr.CmpImm32(Reg.RAX, 2)
-				])
-				let st7 := fx_push(st6, XPseudo.PatchJcc(Cond.E, XFnFrame.trap_lbl(fr)))
-				let st8 := fx_emit1(st7, XInstr.CmpImm32(Reg.RAX, 1))
-				let st9 := fx_push(st8, XPseudo.PatchJcc(Cond.NE, el_lbl))
-				fx_push(st9, XPseudo.Lbl(th_lbl))
+				if (fx_is_leaf_expr(b) || fx_is_leaf_expr(a)) {
+					let x := if (fx_is_leaf_expr(b)) { a } else { b }
+					let st1 := fx_emit_expr(fr, depth, false, st, x)
+					let st2 := fx_emit_force_word(XFnFrame.trap_lbl(fr), st1)
+					let st3 := fx_emit1(st2, XInstr.CmpImm32(Reg.R10, 0))
+					fx_push(st3, XPseudo.PatchJcc(Cond.NE, el_lbl))
+				} else {
+					let (th_lbl, st0) := fx_alloc_lbl(st)
+					let st1 := fx_emit_bin_rsi_rdx(fr, depth, st0, a, b)
+					let st2 := fx_emit1(st1, XInstr.Cmp(Reg.RSI, Reg.RDX))
+					let st3 := fx_push(st2, XPseudo.PatchJcc(Cond.E, th_lbl))
+					let st4 := fx_emit_all(st3, [
+						XInstr.MovReg(Reg.RDI, Reg.R15),
+						XInstr.CallMem(Reg.R15, CTX_FN_EQUAL),
+						XInstr.CmpImm32(Reg.RAX, 2)
+					])
+					let st5 := fx_push(st4, XPseudo.PatchJcc(Cond.E, XFnFrame.trap_lbl(fr)))
+					let st6 := fx_emit1(st5, XInstr.CmpImm32(Reg.RAX, 1))
+					let st7 := fx_push(st6, XPseudo.PatchJcc(Cond.NE, el_lbl))
+					fx_push(st7, XPseudo.Lbl(th_lbl))
+				}
 			},
 			_ => {
 				let st1 := fx_emit_expr(fr, depth, false, st, c)
@@ -452,51 +911,129 @@ raw mutual {
 
 	let fx_emit_eq := {fr, depth, st, arg} => {
 		let (a, b) := arg
-		let (slow_lbl, st0) := fx_alloc_lbl(st)
-		let (end_lbl, st1) := fx_alloc_lbl(st0)
-		let toff := fx_temp_off(fr, depth)
-		let st2 := fx_emit_expr(fr, depth, false, st1, a)
-		let st3 := fx_emit1(st2, XInstr.Store(Reg.RSP, toff, Reg.RAX))
-		let st4 := fx_emit_expr(fr, succ(depth), false, st3, b)
-		let st5 := fx_emit_all(st4, [
-			XInstr.MovReg(Reg.RDX, Reg.RAX),
-			XInstr.Load(Reg.RSI, Reg.RSP, toff),
-			XInstr.Cmp(Reg.RSI, Reg.RDX)
+		if (fx_is_leaf_expr(b) || fx_is_leaf_expr(a)) {
+			let x := if (fx_is_leaf_expr(b)) { a } else { b }
+			let st1 := fx_emit_expr(fr, depth, false, st, x)
+			let st2 := fx_emit_force_word(XFnFrame.trap_lbl(fr), st1)
+			fx_emit_all(st2, [
+				XInstr.CmpImm32(Reg.R10, 0),
+				XInstr.MovImm(Reg.RAX, U64.one),
+				XInstr.Load(Reg.R10, Reg.R15, CTX_FALSE_ID),
+				XInstr.CMov(Cond.NE, Reg.RAX, Reg.R10)
+			])
+		} else {
+			let (slow_lbl, st0) := fx_alloc_lbl(st)
+			let (end_lbl, st1) := fx_alloc_lbl(st0)
+			let st2 := fx_emit_bin_rsi_rdx(fr, depth, st1, a, b)
+			let st3 := fx_emit1(st2, XInstr.Cmp(Reg.RSI, Reg.RDX))
+			let st4 := fx_push(st3, XPseudo.PatchJcc(Cond.NE, slow_lbl))
+			let st5 := fx_emit1(st4, XInstr.MovImm(Reg.RAX, U64.one))
+			let st6 := fx_push(st5, XPseudo.PatchJmp(end_lbl))
+			let st7 := fx_push(st6, XPseudo.Lbl(slow_lbl))
+			let st8 := fx_emit_all(st7, [
+				XInstr.MovReg(Reg.RDI, Reg.R15),
+				XInstr.CallMem(Reg.R15, CTX_FN_EQUAL),
+				XInstr.CmpImm32(Reg.RAX, 2)
+			])
+			let st9 := fx_push(st8, XPseudo.PatchJcc(Cond.E, XFnFrame.trap_lbl(fr)))
+			let st10 := fx_emit_all(st9, [
+				XInstr.CmpImm32(Reg.RAX, 1),
+				XInstr.MovImm(Reg.RAX, U64.one),
+				XInstr.Load(Reg.R10, Reg.R15, CTX_FALSE_ID),
+				XInstr.CMov(Cond.NE, Reg.RAX, Reg.R10)
+			])
+			fx_push(st10, XPseudo.Lbl(end_lbl))
+		}
+	}
+
+	let fx_emit_call_finish := {fr, fn_idx, st} => {
+		let st1 := fx_push(st, XPseudo.PatchCall(fn_idx))
+		let st2 := fx_emit_all(st1, [
+			XInstr.Load(Reg.R10, Reg.R15, CTX_STATUS_OUT),
+			XInstr.Test(Reg.R10, Reg.R10)
 		])
-		let st6 := fx_push(st5, XPseudo.PatchJcc(Cond.NE, slow_lbl))
-		let st7 := fx_emit1(st6, XInstr.MovImm(Reg.RAX, U64.one))
-		let st8 := fx_push(st7, XPseudo.PatchJmp(end_lbl))
-		let st9 := fx_push(st8, XPseudo.Lbl(slow_lbl))
-		let st10 := fx_emit_all(st9, [
-			XInstr.MovReg(Reg.RDI, Reg.R15),
-			XInstr.CallMem(Reg.R15, CTX_FN_EQUAL),
-			XInstr.CmpImm32(Reg.RAX, 2)
-		])
-		let st11 := fx_push(st10, XPseudo.PatchJcc(Cond.E, XFnFrame.trap_lbl(fr)))
-		let st12 := fx_emit_all(st11, [
-			XInstr.CmpImm32(Reg.RAX, 1),
-			XInstr.MovImm(Reg.RAX, U64.one),
-			XInstr.Load(Reg.R10, Reg.R15, CTX_FALSE_ID),
-			XInstr.CMov(Cond.NE, Reg.RAX, Reg.R10)
-		])
-		fx_push(st12, XPseudo.Lbl(end_lbl))
+		fx_push(st2, XPseudo.PatchJcc(Cond.NE, XFnFrame.trap_lbl(fr)))
+	}
+
+	let fx_emit_call_gen := {fr, depth, cmeta, st, xs} => {
+		let (self_tail, (fn_idx, k)) := cmeta
+		let (st1, last_e) := fx_emit_call_args_init(fr, depth, st, xs)
+		let last_idx := nat_pred(k)
+		let st2 := fx_emit_expr(fr, depth + last_idx, false, st1, last_e)
+		if (self_tail) {
+			let st3 := fx_emit1(st2, fx_store_slot(fr, last_idx, Reg.RAX))
+			let st4 := fx_emit_tail_copy(fr, depth, st3, 0, last_idx)
+			fx_push(st4, XPseudo.PatchJmp(XFnFrame.body_lbl(fr)))
+		} else {
+			let st3 :=
+				if (nat_le(6, last_idx)) {
+					fx_emit1(st2, XInstr.Store(Reg.RSP, raw_nat_sub(last_idx, 6) * 8, Reg.RAX))
+				} else {
+					fx_emit1(st2, XInstr.MovReg(fx_arg_reg(last_idx), Reg.RAX))
+				}
+			let st4 := fx_emit_call_load_args(fr, depth, st3, 0, last_idx)
+			fx_emit_call_finish(fr, fn_idx, st4)
+		}
+	}
+
+	let fx_emit_call2 := {fr, depth, cmeta, st, exprs} => {
+		let (self_tail, fn_idx) := cmeta
+		let (e0, e1) := exprs
+		if (self_tail) {
+			let st1 := fx_emit_tail_pair(fr, depth, st, (0, 1), (e0, e1))
+			fx_push(st1, XPseudo.PatchJmp(XFnFrame.body_lbl(fr)))
+		} else if (fx_safe_trivial_after(fr, e0, e1)) {
+			let st1 := fx_emit_expr(fr, depth, false, st, e0)
+			let st2 := fx_emit1(st1, XInstr.MovReg(Reg.RDI, Reg.RAX))
+			fx_emit_call_finish(fr, fn_idx, fx_emit_load_trivial(fr, Reg.RSI, st2, e1))
+		} else if (fx_safe_trivial_after(fr, e1, e0)) {
+			let st1 := fx_emit_expr(fr, depth, false, st, e1)
+			let st2 := fx_emit1(st1, XInstr.MovReg(Reg.RSI, Reg.RAX))
+			fx_emit_call_finish(fr, fn_idx, fx_emit_load_trivial(fr, Reg.RDI, st2, e0))
+		} else {
+			let toff := fx_temp_off(fr, depth)
+			let st1 := fx_emit_expr(fr, depth, false, st, e0)
+			let st2 := fx_emit1(st1, XInstr.Store(Reg.RSP, toff, Reg.RAX))
+			let st3 := fx_emit_expr(fr, succ(depth), false, st2, e1)
+			let st4 := fx_emit_all(st3, [
+				XInstr.MovReg(Reg.RSI, Reg.RAX),
+				XInstr.Load(Reg.RDI, Reg.RSP, toff)
+			])
+			fx_emit_call_finish(fr, fn_idx, st4)
+		}
 	}
 
 	let fx_emit_call := {fr, depth, is_tail, st, arg} => {
 		let (fn_idx, xs) := arg
 		let k := raw_len(xs)
-		let st1 := fx_emit_call_args(fr, depth, st, xs)
-		if (is_tail && fn_idx == XFnFrame.self_idx(fr) && k == XFnFrame.self_arity(fr)) {
-			let st2 := fx_emit_tail_copy(fr, depth, st1, 0, k)
-			fx_push(st2, XPseudo.PatchJmp(XFnFrame.body_lbl(fr)))
-		} else {
-			let st2 := fx_emit_call_load_args(fr, depth, st1, 0, k)
-			let st3 := fx_push(st2, XPseudo.PatchCall(fn_idx))
-			let st4 := fx_emit_all(st3, [
-				XInstr.Load(Reg.R10, Reg.R15, CTX_STATUS_OUT),
-				XInstr.Test(Reg.R10, Reg.R10)
-			])
-			fx_push(st4, XPseudo.PatchJcc(Cond.NE, XFnFrame.trap_lbl(fr)))
+		let self_tail := is_tail && fn_idx == XFnFrame.self_idx(fr) && k == XFnFrame.self_arity(fr)
+		match xs {
+			[] =>
+				if (self_tail) { fx_push(st, XPseudo.PatchJmp(XFnFrame.body_lbl(fr))) }
+				else { fx_emit_call_finish(fr, fn_idx, st) },
+			[e0, ...r0] =>
+				match r0 {
+					[] => {
+						let st1 := fx_emit_expr(fr, depth, false, st, e0)
+						if (self_tail) {
+							let st2 := fx_emit1(st1, fx_store_slot(fr, 0, Reg.RAX))
+							fx_push(st2, XPseudo.PatchJmp(XFnFrame.body_lbl(fr)))
+						} else {
+							fx_emit_call_finish(fr, fn_idx, fx_emit1(st1, XInstr.MovReg(Reg.RDI, Reg.RAX)))
+						}
+					},
+					[e1, ...r1] =>
+						match r1 {
+							[] => fx_emit_call2(fr, depth, (self_tail, fn_idx), st, (e0, e1)),
+							[e2, ...r2] =>
+								if (r2 == [] && self_tail && e0.fst == "Var" && is_zero(e0.snd)) {
+									let st1 := fx_emit_tail_pair(fr, depth, st, (1, 2), (e1, e2))
+									fx_push(st1, XPseudo.PatchJmp(XFnFrame.body_lbl(fr)))
+								} else {
+									fx_emit_call_gen(fr, depth, (self_tail, (fn_idx, k)), st, xs)
+								},
+						},
+				},
 		}
 	}
 
@@ -565,9 +1102,7 @@ raw mutual {
 		let (tag, arg) := e
 		let trap_lbl := XFnFrame.trap_lbl(fr)
 		match tag {
-			"Var" =>
-				if (nat_le(5, arg)) { fx_emit1(st, XInstr.Load(Reg.RAX, Reg.RSP, fx_local_off(fr, arg))) }
-				else { fx_emit1(st, XInstr.MovReg(Reg.RAX, fx_local_reg(arg))) },
+			"Var" => fx_emit1(st, fx_load_slot(fr, Reg.RAX, arg)),
 			"Leaf" => fx_emit1(st, XInstr.MovImm(Reg.RAX, U64.one)),
 			"Const" =>
 				if (is_leaf(arg)) { fx_emit1(st, XInstr.MovImm(Reg.RAX, U64.one)) }
@@ -594,13 +1129,8 @@ raw mutual {
 			},
 			"Fork" => {
 				let (l, r) := arg
-				let toff := fx_temp_off(fr, depth)
-				let st1 := fx_emit_expr(fr, depth, false, st, l)
-				let st2 := fx_emit1(st1, XInstr.Store(Reg.RSP, toff, Reg.RAX))
-				let st3 := fx_emit_expr(fr, succ(depth), false, st2, r)
-				fx_emit_all(st3, [
-					XInstr.MovReg(Reg.RDX, Reg.RAX),
-					XInstr.Load(Reg.RSI, Reg.RSP, toff),
+				let st1 := fx_emit_bin_rsi_rdx(fr, depth, st, l, r)
+				fx_emit_all(st1, [
 					XInstr.MovReg(Reg.RDI, Reg.R15),
 					XInstr.CallMem(Reg.R15, CTX_FN_MK_FORK)
 				])
@@ -678,19 +1208,14 @@ raw mutual {
 			"Call" => fx_emit_call(fr, depth, is_tail, st, arg),
 			"Apply" => {
 				let (f, x) := arg
-				let toff := fx_temp_off(fr, depth)
-				let st1 := fx_emit_expr(fr, depth, false, st, f)
-				let st2 := fx_emit1(st1, XInstr.Store(Reg.RSP, toff, Reg.RAX))
-				let st3 := fx_emit_expr(fr, succ(depth), false, st2, x)
-				let st4 := fx_emit_all(st3, [
-					XInstr.MovReg(Reg.RDX, Reg.RAX),
-					XInstr.Load(Reg.RSI, Reg.RSP, toff),
+				let st1 := fx_emit_bin_rsi_rdx(fr, depth, st, f, x)
+				let st2 := fx_emit_all(st1, [
 					XInstr.MovReg(Reg.RDI, Reg.R15),
 					XInstr.CallMem(Reg.R15, CTX_FN_TAPPLY),
 					XInstr.MovImm(Reg.R10, U64.max),
 					XInstr.Cmp(Reg.RAX, Reg.R10)
 				])
-				fx_push(st4, XPseudo.PatchJcc(Cond.E, trap_lbl))
+				fx_push(st2, XPseudo.PatchJcc(Cond.E, trap_lbl))
 			},
 			"Trap" => fx_push(st, XPseudo.PatchJmp(trap_lbl)),
 			"MemLoad" => fx_emit_mem_load(fr, depth, st, arg),
@@ -710,7 +1235,7 @@ raw let rec fx_move_in_args := {fr, frame_bytes, st, k, arity} =>
 				let in_off := frame_bytes + 48 + raw_nat_sub(k, 6) * 8
 				fx_emit_all(st, [
 					XInstr.Load(Reg.RAX, Reg.RSP, in_off),
-					XInstr.Store(Reg.RSP, fx_local_off(fr, k), Reg.RAX)
+					fx_store_slot(fr, k, Reg.RAX)
 				])
 			} else {
 				fx_emit1(st, fx_store_slot(fr, k, fx_arg_reg(k)))
@@ -804,7 +1329,18 @@ raw let fx_build_tramp_rev := {fns, entry_idx} => {
 	])
 }
 
-raw let fx_build_fn_pseudos_info := {idx, fo_fn, tc_st} => {
+raw let fx_emit_memo_args := {fr, idx, arity, st} => {
+	let i0 := fx_load_slot(fr, Reg.RDX, 0)
+	let i1 := if (nat_le(2, arity)) { fx_load_slot(fr, Reg.RCX, 1) } else { XInstr.MovImm(Reg.RCX, U64.zero) }
+	let i2 := if (nat_le(3, arity)) { fx_load_slot(fr, Reg.R8, 2) } else { XInstr.MovImm(Reg.R8, U64.zero) }
+	fx_emit_all(st, [
+		XInstr.MovReg(Reg.RDI, Reg.R15),
+		XInstr.MovImm(Reg.RSI, U64.of_nat(idx)),
+		i0, i1, i2
+	])
+}
+
+raw let fx_build_fn_pseudos_info_ex := {use_memo, idx, fo_fn, tc_st} => {
 	let (_, payload) := fo_fn
 	let (hdr, body) := payload
 	let (arity, num_locals) := hdr
@@ -816,7 +1352,21 @@ raw let fx_build_fn_pseudos_info := {idx, fo_fn, tc_st} => {
 	let frame_words := if (fx_is_odd(raw_words)) { succ(raw_words) } else { raw_words }
 	let frame_bytes := frame_words * 8
 	let temp_base := (out_slots + spill_locals) * 8
-	let fr := XFnFrame.new(idx, arity, LBL_BODY, LBL_TRAP, out_slots, temp_base)
+	let memo_on :=
+		if (use_memo && not(is_zero(arity)) && nat_lt(arity, 4)) {
+			let (has_call, (has_tail, (writes_arg, has_mem))) := fx_memo_scan(idx, arity, true, body)
+			has_call && not(has_tail) && not(writes_arg) && not(has_mem)
+		} else { false }
+	let slot_map :=
+		if (nat_le(total_slots, 5)) { [] }
+		else {
+			let cs0 := fx_zero_counts(total_slots)
+			let cs1 := fx_count_expr(1, cs0, body)
+			let cs2 := fx_bump_range(arity, if (memo_on) { 1000 } else { 1 }, 0, cs1)
+			let top5 := fx_pick_top5_go(5, [], cs2)
+			fx_build_smap_go(top5, total_slots, 0, 5, [])
+		}
+	let fr := XFnFrame.new(idx, arity, LBL_BODY, LBL_TRAP, out_slots, temp_base, slot_map)
 	let (tc_rev, tc_len) := tc_st
 	let st0 := XEmitSt.new([], LBL_FIRST_LOCAL, tc_rev, tc_len)
 	let st1 := fx_emit_all(st0, [
@@ -828,9 +1378,37 @@ raw let fx_build_fn_pseudos_info := {idx, fo_fn, tc_st} => {
 	])
 	let st2 := if (is_zero(frame_bytes)) { st1 } else { fx_emit1(st1, XInstr.SubImm32(Reg.RSP, frame_bytes)) }
 	let st3 := fx_move_in_args(fr, frame_bytes, st2, 0, arity)
-	let st4 := fx_push(st3, XPseudo.Lbl(LBL_BODY))
+	let st3m :=
+		if (memo_on) {
+			let (memo_skip_lbl, s_init) := fx_alloc_lbl(st3)
+			let s0 := fx_emit_all(s_init, [
+				XInstr.Load(Reg.R10, Reg.R15, CTX_CALL_MEMO),
+				XInstr.Test(Reg.R10, Reg.R10)
+			])
+			let s1 := fx_push(s0, XPseudo.PatchJcc(Cond.E, memo_skip_lbl))
+			let s2 := fx_emit_memo_args(fr, idx, arity, s1)
+			let s3 := fx_emit_all(s2, [
+				XInstr.CallMem(Reg.R15, CTX_FN_MEMO_GET),
+				XInstr.MovImm(Reg.R10, U64.max),
+				XInstr.Cmp(Reg.RAX, Reg.R10)
+			])
+			let s4 := fx_push(s3, XPseudo.PatchJcc(Cond.NE, LBL_EPILOGUE))
+			fx_push(s4, XPseudo.Lbl(memo_skip_lbl))
+		} else { st3 }
+	let st4 := fx_push(st3m, XPseudo.Lbl(LBL_BODY))
 	let st5 := fx_emit_expr(fr, 0, true, st4, body)
-	let st6 := fx_push(st5, XPseudo.Lbl(LBL_EPILOGUE))
+	let st5m :=
+		if (memo_on) {
+			let s0 := fx_emit_all(st5, [
+				XInstr.Load(Reg.R10, Reg.R15, CTX_CALL_MEMO),
+				XInstr.Test(Reg.R10, Reg.R10)
+			])
+			let s1 := fx_push(s0, XPseudo.PatchJcc(Cond.E, LBL_EPILOGUE))
+			let s2 := fx_emit1(s1, XInstr.MovReg(Reg.R9, Reg.RAX))
+			let s3 := fx_emit_memo_args(fr, idx, arity, s2)
+			fx_emit1(s3, XInstr.CallMem(Reg.R15, CTX_FN_MEMO_PUT))
+		} else { st5 }
+	let st6 := fx_push(st5m, XPseudo.Lbl(LBL_EPILOGUE))
 	let st7 := if (is_zero(frame_bytes)) { st6 } else { fx_emit1(st6, XInstr.AddImm32(Reg.RSP, frame_bytes)) }
 	let st8 := fx_emit_all(st7, [
 		XInstr.Pop(Reg.R14),
@@ -849,6 +1427,9 @@ raw let fx_build_fn_pseudos_info := {idx, fo_fn, tc_st} => {
 	let st11 := fx_push(st10, XPseudo.PatchJmp(LBL_EPILOGUE))
 	((raw_rev(XEmitSt.code_rev(st11)), out_slots * 8), (XEmitSt.tconsts_rev(st11), XEmitSt.tconsts_len(st11)))
 }
+
+raw let fx_build_fn_pseudos_info := {idx, fo_fn, tc_st} =>
+	fx_build_fn_pseudos_info_ex(false, idx, fo_fn, tc_st)
 
 raw let fx_build_fn_pseudos := {idx, fo_fn, tc_st} => {
 	let ((ps, _), tc_st1) := fx_build_fn_pseudos_info(idx, fo_fn, tc_st)
@@ -1668,19 +2249,28 @@ raw let rec ps_hoist_scan := {xs, phase, ctrl, regs_st, cnts} =>
 	match xs {
 		[] => {
 			let (has_body, (has_epi, (r15_dirty, has_loop))) := ctrl
-			let (r13_st, r14_st) := regs_st
+			let (r12_st, (r13_st, r14_st)) := regs_st
+			let (s12, (p12, u12)) := r12_st
 			let (s13, (p13, u13)) := r13_st
 			let (s14, (p14, u14)) := r14_st
-			let (n_ptr, n_len) := cnts
+			let (n_ptr, (n_len, (n_tc, n_false))) := cnts
 			let ok_fn := has_body && has_epi && not(r15_dirty)
 			let hoist_ptr := ok_fn && s13 && p13 && not(u13) && (nat_le(2, n_ptr) || has_loop && nat_le(1, n_ptr))
 			let hoist_len := ok_fn && s14 && p14 && not(u14) && (nat_le(2, n_len) || has_loop && nat_le(1, n_len))
-			(hoist_ptr, hoist_len)
+			let r12_free := ok_fn && s12 && p12 && not(u12)
+			let want_tc := nat_le(2, n_tc) || has_loop && nat_le(1, n_tc)
+			let want_false := nat_le(2, n_false) || has_loop && nat_le(1, n_false)
+			let r12_off :=
+				if (r12_free && want_tc && nat_le(n_false, n_tc)) { CTX_TCONSTS_PTR }
+				else if (r12_free && want_false) { CTX_FALSE_ID }
+				else if (r12_free && want_tc) { CTX_TCONSTS_PTR }
+				else { 0 }
+			(hoist_ptr, (hoist_len, r12_off))
 		},
 		[h, ...tl] => {
 			let (has_body, (has_epi, (r15_dirty, has_loop))) := ctrl
-			let (r13_st, r14_st) := regs_st
-			let (n_ptr, n_len) := cnts
+			let (r12_st, (r13_st, r14_st)) := regs_st
+			let (n_ptr, (n_len, (n_tc, n_false))) := cnts
 			let (tag, arg) := h
 			match tag {
 				"Lbl" =>
@@ -1696,6 +2286,7 @@ raw let rec ps_hoist_scan := {xs, phase, ctrl, regs_st, cnts} =>
 					ps_hoist_scan(tl, phase, (has_body, (has_epi, (r15_dirty, loop1))), regs_st, cnts)
 				},
 				"Ins" => {
+					let r12_1 := ps_reg_scan_step(phase, Reg.R12, arg, r12_st)
 					let r13_1 := ps_reg_scan_step(phase, Reg.R13, arg, r13_st)
 					let r14_1 := ps_reg_scan_step(phase, Reg.R14, arg, r14_st)
 					let (itag, iarg) := arg
@@ -1723,7 +2314,10 @@ raw let rec ps_hoist_scan := {xs, phase, ctrl, regs_st, cnts} =>
 							"AndImm32" => iarg.fst == Reg.R15,
 							"Store"    => {
 								let (b, (off, _)) := iarg
-								b == Reg.R15 && (off == CTX_BASE_PTR || off == CTX_BASE_LEN)
+								let immut_off :=
+									off == CTX_BASE_PTR || off == CTX_BASE_LEN ||
+									off == CTX_TCONSTS_PTR || off == CTX_FALSE_ID
+								b == Reg.R15 && immut_off
 							},
 							_          => false,
 						}
@@ -1731,34 +2325,40 @@ raw let rec ps_hoist_scan := {xs, phase, ctrl, regs_st, cnts} =>
 					let cnts1 :=
 						if (phase == 1 && itag == "Load") {
 							let (_, (b, off)) := iarg
-							if (b == Reg.R15 && off == CTX_BASE_PTR) { (succ(n_ptr), n_len) }
-							else if (b == Reg.R15 && off == CTX_BASE_LEN) { (n_ptr, succ(n_len)) }
+							if (b == Reg.R15 && off == CTX_BASE_PTR) { (succ(n_ptr), (n_len, (n_tc, n_false))) }
+							else if (b == Reg.R15 && off == CTX_BASE_LEN) { (n_ptr, (succ(n_len), (n_tc, n_false))) }
+							else if (b == Reg.R15 && off == CTX_TCONSTS_PTR) { (n_ptr, (n_len, (succ(n_tc), n_false))) }
+							else if (b == Reg.R15 && off == CTX_FALSE_ID) { (n_ptr, (n_len, (n_tc, succ(n_false)))) }
 							else { cnts }
 						} else { cnts }
-					ps_hoist_scan(tl, phase, (has_body, (has_epi, (r15_1, has_loop))), (r13_1, r14_1), cnts1)
+					let ctrl1 := (has_body, (has_epi, (r15_1, has_loop)))
+					ps_hoist_scan(tl, phase, ctrl1, (r12_1, (r13_1, r14_1)), cnts1)
 				},
 				_ => ps_hoist_scan(tl, phase, ctrl, regs_st, cnts),
 			}
 		},
 	}
 
-raw let rec ps_hoist_rewrite := {hptr, hlen, in_body, acc_rev, xs} =>
+raw let rec ps_hoist_rewrite := {hcfg, in_body, acc_rev, xs} =>
 	match xs {
 		[] => raw_rev(acc_rev),
 		[h, ...tl] => {
+			let (hptr, (hlen, r12_off)) := hcfg
 			let (tag, arg) := h
 			match tag {
 				"Lbl" =>
 					if (arg == LBL_BODY) {
 						let p_ptr := XPseudo.Ins(XInstr.Load(Reg.R13, Reg.R15, CTX_BASE_PTR))
 						let p_len := XPseudo.Ins(XInstr.Load(Reg.R14, Reg.R15, CTX_BASE_LEN))
+						let p_r12 := XPseudo.Ins(XInstr.Load(Reg.R12, Reg.R15, r12_off))
 						let acc1 := if (hptr) { [p_ptr, ...acc_rev] } else { acc_rev }
 						let acc2 := if (hlen) { [p_len, ...acc1] } else { acc1 }
-						ps_hoist_rewrite(hptr, hlen, true, [h, ...acc2], tl)
+						let acc3 := if (not(is_zero(r12_off))) { [p_r12, ...acc2] } else { acc2 }
+						ps_hoist_rewrite(hcfg, true, [h, ...acc3], tl)
 					} else if (arg == LBL_EPILOGUE) {
-						ps_hoist_rewrite(hptr, hlen, false, [h, ...acc_rev], tl)
+						ps_hoist_rewrite(hcfg, false, [h, ...acc_rev], tl)
 					} else {
-						ps_hoist_rewrite(hptr, hlen, in_body, [h, ...acc_rev], tl)
+						ps_hoist_rewrite(hcfg, in_body, [h, ...acc_rev], tl)
 					},
 				"Ins" =>
 					if (in_body) {
@@ -1770,13 +2370,15 @@ raw let rec ps_hoist_rewrite := {hptr, hlen, in_body, acc_rev, xs} =>
 									XPseudo.Ins(XInstr.MovReg(dst, Reg.R13))
 								} else if (hlen && b == Reg.R15 && off == CTX_BASE_LEN) {
 									XPseudo.Ins(XInstr.MovReg(dst, Reg.R14))
+								} else if (not(is_zero(r12_off)) && b == Reg.R15 && off == r12_off) {
+									XPseudo.Ins(XInstr.MovReg(dst, Reg.R12))
 								} else { h }
 							} else { h }
-						ps_hoist_rewrite(hptr, hlen, true, [out, ...acc_rev], tl)
+						ps_hoist_rewrite(hcfg, true, [out, ...acc_rev], tl)
 					} else {
-						ps_hoist_rewrite(hptr, hlen, false, [h, ...acc_rev], tl)
+						ps_hoist_rewrite(hcfg, false, [h, ...acc_rev], tl)
 					},
-				_ => ps_hoist_rewrite(hptr, hlen, in_body, [h, ...acc_rev], tl),
+				_ => ps_hoist_rewrite(hcfg, in_body, [h, ...acc_rev], tl),
 			}
 		},
 	}
@@ -2069,8 +2671,9 @@ raw let fx_opt_pseudo_core := {conserv_call, ps} => {
 	let ps1 := ps_opt_go(ps, ps, ([], ([], [])), [])
 	let init_ctrl := (false, (false, (false, false)))
 	let init_reg := (false, (false, false))
-	let (hptr, hlen) := ps_hoist_scan(ps1, 0, init_ctrl, (init_reg, init_reg), (0, 0))
-	let ps2 := if (hptr || hlen) { ps_hoist_rewrite(hptr, hlen, false, [], ps1) } else { ps1 }
+	let hcfg := ps_hoist_scan(ps1, 0, init_ctrl, (init_reg, (init_reg, init_reg)), (0, (0, (0, 0))))
+	let (hptr, (hlen, r12_off)) := hcfg
+	let ps2 := if (hptr || hlen || not(is_zero(r12_off))) { ps_hoist_rewrite(hcfg, false, [], ps1) } else { ps1 }
 	let (fb, entry_live) := ps_scan_frame(ps2, 0, (0, 0), (false, (false, true)), [])
 	let ps3 := ps_dse_go((conserv_call, (fb, entry_live)), raw_rev(ps2), (true, []), [])
 	let ps4 := if (not(is_zero(fb)) && not(ps_has_rsp_mem(ps3))) { ps_strip_frame_adj(fb, [], ps3) } else { ps3 }
@@ -2147,20 +2750,21 @@ raw let rec fx_compile_fns_opt := {idx, pc_pcs, mod_rev, tc_st, fns} =>
 		},
 	}
 
-raw let rec fx_emit_fns_bytes_opt := {idx, off_st, chunks_rev, tc_st, fns} =>
+raw let rec fx_emit_fns_bytes_opt_ex := {cfg, off_st, chunks_rev, tc_st, fns} =>
 	match fns {
 		[] => {
 			let (_, fn_offs_rev) := off_st
 			((raw_rev(fn_offs_rev), chunks_rev), tc_st)
 		},
 		[fo_fn, ...tl] => {
+			let (use_memo, idx) := cfg
 			let (cur_off, fn_offs_rev) := off_st
 			let fn_offs_rev1 := [cur_off, ...fn_offs_rev]
-			let ((fn_pseudos0, out_bytes), tc_st1) := fx_build_fn_pseudos_info(idx, fo_fn, tc_st)
+			let ((fn_pseudos0, out_bytes), tc_st1) := fx_build_fn_pseudos_info_ex(use_memo, idx, fo_fn, tc_st)
 			let fn_pseudos := fx_opt_pseudo_core(not(is_zero(out_bytes)), fn_pseudos0)
 			let (_, lbls) := fx_collect_lbls_u64(cur_off, [], fn_pseudos)
 			let (end_off, chunks_rev1) := fx_emit_pseudos_bytes(lbls, cur_off, chunks_rev, fn_pseudos)
-			fx_emit_fns_bytes_opt(succ(idx), (end_off, fn_offs_rev1), chunks_rev1, tc_st1, tl)
+			fx_emit_fns_bytes_opt_ex((use_memo, succ(idx)), (end_off, fn_offs_rev1), chunks_rev1, tc_st1, tl)
 		},
 	}
 
@@ -2188,9 +2792,108 @@ raw x86_emit_fo_mod_opt :: {fo_mod : Tree} -> Pair(List(Nat), List(Tree)) :=> {
 	else {
 		let tramp_pseudos := x86_opt_pseudo(raw_rev(fx_build_tramp_rev(fns, entry_idx)))
 		let (tramp_end_off, chunks_rev0) := fx_emit_pseudos_bytes([], U64.zero, [], tramp_pseudos)
-		let (offs_chunks, tc_st) := fx_emit_fns_bytes_opt(0, (tramp_end_off, []), chunks_rev0, ([], 0), fns)
+		let (offs_chunks, tc_st) :=
+			fx_emit_fns_bytes_opt_ex((false, 0), (tramp_end_off, []), chunks_rev0, ([], 0), fns)
 		let (fn_offs, chunks_rev) := offs_chunks
 		let (tc_rev, _) := tc_st
 		(fx_resolve_byte_chunks(fn_offs, [], chunks_rev), raw_rev(tc_rev))
 	}
+}
+
+/// Compile, instrument eligible non-tail recursive functions (`1 <= arity <= 3`) with native `CallMemo`
+/// (`CTX_CALL_MEMO`, `CTX_FN_MEMO_GET`, `CTX_FN_MEMO_PUT`), optimize via `x86_opt_pseudo`, and assemble.
+raw x86_emit_fo_mod_memo :: {fo_mod : Tree} -> Pair(List(Nat), List(Tree)) :=> {
+	let (_, payload) := fo_mod
+	let (fns, entry_idx) := payload
+	if (fns == []) { ([195], []) }
+	else {
+		let tramp_pseudos := x86_opt_pseudo(raw_rev(fx_build_tramp_rev(fns, entry_idx)))
+		let (tramp_end_off, chunks_rev0) := fx_emit_pseudos_bytes([], U64.zero, [], tramp_pseudos)
+		let (offs_chunks, tc_st) :=
+			fx_emit_fns_bytes_opt_ex((true, 0), (tramp_end_off, []), chunks_rev0, ([], 0), fns)
+		let (fn_offs, chunks_rev) := offs_chunks
+		let (tc_rev, _) := tc_st
+		(fx_resolve_byte_chunks(fn_offs, [], chunks_rev), raw_rev(tc_rev))
+	}
+}
+
+// ---- 11. Pseudo-IR extraction & assembly exports for translation validation (`lib/x86/verify.disp`)
+
+raw let rec fx_collect_fn_pseudos_go := {use_memo, idx, tc_st, acc_rev, fns} =>
+	match fns {
+		[] => (raw_rev(acc_rev), tc_st),
+		[fo_fn, ...tl] => {
+			let ((ps, out_bytes), tc_st1) := fx_build_fn_pseudos_info_ex(use_memo, idx, fo_fn, tc_st)
+			fx_collect_fn_pseudos_go(use_memo, succ(idx), tc_st1, [(ps, not(is_zero(out_bytes))), ...acc_rev], tl)
+		},
+	}
+
+/// Lower `fo_mod` to unoptimized canonical pseudo-IR: `((tramp_ps, List((fn_ps, conserv_call))), tconsts)`.
+raw x86_fo_mod_pseudos :: {fo_mod : Tree} ->
+	Pair(Pair(List(XPseudo), List(Pair(List(XPseudo), Bool))), List(Tree)) :=> {
+	let (_, payload) := fo_mod
+	let (fns, entry_idx) := payload
+	if (fns == []) { (([XPseudo.Ins(XInstr.Ret)], []), []) }
+	else {
+		let tramp_ps := raw_rev(fx_build_tramp_rev(fns, entry_idx))
+		let (fn_pairs, tc_st) := fx_collect_fn_pseudos_go(false, 0, ([], 0), [], fns)
+		let (tc_rev, _) := tc_st
+		((tramp_ps, fn_pairs), raw_rev(tc_rev))
+	}
+}
+
+/// Lower `fo_mod` with `CallMemo` instrumentation to unoptimized canonical pseudo-IR.
+raw x86_fo_mod_pseudos_memo :: {fo_mod : Tree} ->
+	Pair(Pair(List(XPseudo), List(Pair(List(XPseudo), Bool))), List(Tree)) :=> {
+	let (_, payload) := fo_mod
+	let (fns, entry_idx) := payload
+	if (fns == []) { (([XPseudo.Ins(XInstr.Ret)], []), []) }
+	else {
+		let tramp_ps := raw_rev(fx_build_tramp_rev(fns, entry_idx))
+		let (fn_pairs, tc_st) := fx_collect_fn_pseudos_go(true, 0, ([], 0), [], fns)
+		let (tc_rev, _) := tc_st
+		((tramp_ps, fn_pairs), raw_rev(tc_rev))
+	}
+}
+
+raw let rec fx_opt_fn_pairs_go := {acc_rev, pairs} =>
+	match pairs {
+		[] => raw_rev(acc_rev),
+		[h, ...tl] => {
+			let (ps, conserv_call) := h
+			fx_opt_fn_pairs_go([fx_opt_pseudo_core(conserv_call, ps), ...acc_rev], tl)
+		},
+	}
+
+/// Lower and optimize `fo_mod` to `((opt_tramp_ps, List(opt_fn_ps)), tconsts)` via `x86_opt_pseudo`.
+raw x86_opt_fo_mod_pseudos :: {fo_mod : Tree} -> Pair(Pair(List(XPseudo), List(List(XPseudo))), List(Tree)) :=> {
+	let ((tramp_ps, fn_pairs), tconsts) := x86_fo_mod_pseudos(fo_mod)
+	let opt_tramp := x86_opt_pseudo(tramp_ps)
+	let opt_fns := fx_opt_fn_pairs_go([], fn_pairs)
+	((opt_tramp, opt_fns), tconsts)
+}
+
+/// Lower with `CallMemo` and optimize `fo_mod` to `((opt_tramp_ps, List(opt_fn_ps)), tconsts)`.
+raw x86_opt_fo_mod_pseudos_memo :: {fo_mod : Tree} -> Pair(Pair(List(XPseudo), List(List(XPseudo))), List(Tree)) :=> {
+	let ((tramp_ps, fn_pairs), tconsts) := x86_fo_mod_pseudos_memo(fo_mod)
+	let opt_tramp := x86_opt_pseudo(tramp_ps)
+	let opt_fns := fx_opt_fn_pairs_go([], fn_pairs)
+	((opt_tramp, opt_fns), tconsts)
+}
+
+raw let rec fx_assemble_fns_go := {cur_off, fn_offs_rev, chunks_rev, fns_ps} =>
+	match fns_ps {
+		[] => (raw_rev(fn_offs_rev), chunks_rev),
+		[ps, ...tl] => {
+			let (_, lbls) := fx_collect_lbls_u64(cur_off, [], ps)
+			let (end_off, chunks_rev1) := fx_emit_pseudos_bytes(lbls, cur_off, chunks_rev, ps)
+			fx_assemble_fns_go(end_off, [cur_off, ...fn_offs_rev], chunks_rev1, tl)
+		},
+	}
+
+/// Assemble any validated `(tramp_ps, List(fn_ps))` directly into x86-64 machine-code bytes in O(N).
+raw x86_assemble_pseudos :: {tramp_ps : List(XPseudo), fns_ps : List(List(XPseudo))} -> List(Nat) :=> {
+	let (tramp_end_off, chunks_rev0) := fx_emit_pseudos_bytes([], U64.zero, [], tramp_ps)
+	let (fn_offs, chunks_rev) := fx_assemble_fns_go(tramp_end_off, [], chunks_rev0, fns_ps)
+	fx_resolve_byte_chunks(fn_offs, [], chunks_rev)
 }

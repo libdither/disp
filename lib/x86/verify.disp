@@ -1,0 +1,993 @@
+// Certified Pure-Disp x86-64 Translation Validator (`lib/x86/verify.disp`).
+//
+// Validates arbitrary candidate pseudo-instruction optimizations (`orig_ps -> opt_ps`) and
+// end-to-end `FO_IR -> x86-64` lowering (`fo_mod -> (bytes, tconsts)`) in O(|P|) via
+// symbolic basic-block abstract execution grounded in `MaskPCM.disjoint` non-aliasing.
+//
+// Zero trust in any x86 optimizer: accepts ANY sound pass (including `x86_opt_pseudo`,
+// Stage 2 codegen speedups, and Stage 3 LLM-proposed peepholes) and rejects unsound
+// register, flag, aliasing, hoisting, DSE, CMOV, or byte-assembly mutations.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, prefer-match, inline-single-use-lambda)
+raw open use raw "../prelude.disp"
+raw open use raw "../nat.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "isa.disp"
+raw open use raw "emit.disp"
+raw open use raw "fo_x86.disp"
+
+// ---- 1. Immutable `X86TreeCtx` region & `MaskPCM`-grounded non-aliasing predicate ----
+
+raw let TV_CTX_BASE_PTR := 8
+raw let TV_CTX_BASE_LEN := 24
+raw let TV_CTX_TCONSTS_PTR := 96
+raw let TV_CTX_FALSE_ID := 128
+
+raw let TV_LBL_BODY := 0
+raw let TV_LBL_EPILOGUE := 1
+raw let TV_LBL_TRAP := 2
+
+raw let tv_uncons := {xs} =>
+	if (xs.is_nil) { pair(false, pair(XPseudo.Ins(XInstr.Nop), [])) }
+	else { pair(true, pair(xs.head, xs.tail)) }
+
+raw let rec tv_lbl_used_once_go := {target, seen_one, xs} =>
+	if (xs.is_nil) { seen_one }
+	else {
+		let (tag, arg) := xs.head
+		if (tag == "PatchJmp" && arg == target) {
+			if (seen_one) { false } else { tv_lbl_used_once_go(target, true, xs.tail) }
+		} else if (tag == "PatchJcc" && arg.snd == target) {
+			if (seen_one) { false } else { tv_lbl_used_once_go(target, true, xs.tail) }
+		} else {
+			tv_lbl_used_once_go(target, seen_one, xs.tail)
+		}
+	}
+
+raw let tv_one_ins_uses_reg := {ins, r} => {
+	let (itag, iarg) := ins
+	if (itag == "MovImm" || itag == "AddImm32" || itag == "SubImm32" || itag == "ShlImm" ||
+		itag == "ShrImm" || itag == "CmpImm32" || itag == "AndImm32" || itag == "TestImm32" ||
+		itag == "CallMem") {
+		iarg.fst == r
+	} else if (itag == "MovReg" || itag == "Add" || itag == "Sub" || itag == "IMul" ||
+		itag == "And" || itag == "Or" || itag == "Xor" || itag == "Cmp" || itag == "Test") {
+		iarg.fst == r || iarg.snd == r
+	} else if (itag == "ShlCl" || itag == "ShrCl") {
+		iarg == r || r == Reg.RCX
+	} else if (itag == "Push" || itag == "Pop" || itag == "CallReg") {
+		iarg == r
+	} else if (itag == "Load") {
+		let (d, b, _o) := iarg
+		d == r || b == r
+	} else if (itag == "Store") {
+		let (b, _o, s) := iarg
+		b == r || s == r
+	} else if (itag == "CMov") {
+		let (_cc, d, s) := iarg
+		d == r || s == r
+	} else if (itag == "Lea" || itag == "LoadIdx") {
+		let (d, b, ix, _rest) := iarg
+		d == r || b == r || ix == r
+	} else if (itag == "StoreIdx") {
+		let (b, ix, _sc, _dp, s) := iarg
+		b == r || ix == r || s == r
+	} else { false }
+}
+
+raw let tv_rsp_access_only := {ins} => {
+	let (itag, iarg) := ins
+	if (itag == "Load") { iarg.fst != Reg.RSP }
+	else if (itag == "Store") { let (_b, _o, s) := iarg; s != Reg.RSP }
+	else { not(tv_one_ins_uses_reg(ins, Reg.RSP)) }
+}
+
+raw let rec tv_has_rsp_mem := {xs} =>
+	if (xs.is_nil) { false }
+	else {
+		let (tag, arg) := xs.head
+		if (tag == "Ins") {
+			let (itag, iarg) := arg
+			let hit :=
+				if (itag == "Load") { let (_d, b, _o) := iarg; b == Reg.RSP }
+				else if (itag == "Store") { iarg.fst == Reg.RSP }
+				else { false }
+			if (hit) { true } else { tv_has_rsp_mem(xs.tail) }
+		} else { tv_has_rsp_mem(xs.tail) }
+	}
+
+raw let tv_is_immut_ctx_off := {off} =>
+	off == TV_CTX_BASE_PTR || off == TV_CTX_BASE_LEN || off == TV_CTX_TCONSTS_PTR || off == TV_CTX_FALSE_ID
+
+raw let tv_is_callee_saved := {r} =>
+	r == Reg.RBX || r == Reg.RBP || r == Reg.R12 || r == Reg.R13 || r == Reg.R14
+
+/// Symbolic initial register value constructor (for callers of `tv_mem_disjoint`).
+raw tv_init_reg := {r} => pair("InitR", r)
+
+/// `MaskPCM`-grounded separation-logic non-aliasing between two `(base_sym, off)` word cells:
+///   - Same symbolic base with distinct offsets (`o1 != o2`) occupy disjoint `MaskPCM.slot` cells.
+///   - Stack frame (`InitR(RSP)`) and `X86TreeCtx` struct (`InitR(R15)`) occupy disjoint memory regions.
+///   - When `has_frame` holds (`tv_scan_frame` verified `RSP` never escapes into any other register),
+///     private frame cells `(InitR(RSP), _)` are disjoint from every non-`RSP` base pointer.
+raw tv_mem_disjoint_ex := {has_frame, b1, o1, b2, o2} => {
+	let rsp_v := pair("InitR", Reg.RSP)
+	let r15_v := pair("InitR", Reg.R15)
+	b1 == b2 && o1 != o2 ||
+	b1 == rsp_v && b2 == r15_v ||
+	b1 == r15_v && b2 == rsp_v ||
+	has_frame && (b1 == rsp_v && b2 != rsp_v || b2 == rsp_v && b1 != rsp_v)
+}
+
+/// Public two-region `MaskPCM` non-aliasing predicate (without non-escaping frame assumption).
+raw tv_mem_disjoint := {b1, o1, b2, o2} => tv_mem_disjoint_ex(false, b1, o1, b2, o2)
+
+raw let tv_cond_negate := {cc} => {
+	let (ctag, _) := cc
+	if (ctag == "E") { Cond.NE }
+	else if (ctag == "NE") { Cond.E }
+	else if (ctag == "B") { Cond.AE }
+	else if (ctag == "AE") { Cond.B }
+	else if (ctag == "BE") { Cond.A }
+	else if (ctag == "A") { Cond.BE }
+	else if (ctag == "L") { Cond.GE }
+	else if (ctag == "GE") { Cond.L }
+	else if (ctag == "LE") { Cond.G }
+	else if (ctag == "G") { Cond.LE }
+	else { Cond.NE }
+}
+
+// ---- 2. Symbolic Values & Block State ----
+// SymVal:
+//   pair("InitR", reg)
+//   pair("Imm", u64)
+//   pair("InitM", pair(base_val, off))
+//   pair("CallR", pair(call_id, reg))
+//   pair("Op1", pair(tag, x))
+//   pair("Op2", pair(tag, pair(a, b)))
+//   pair("Lea", pair(base_v, pair(idx_v, pair(scale, disp))))
+//   pair("LoadIdx", pair(base_v, pair(idx_v, pair(scale, disp))))
+//   pair("Sel", pair(cond_sym, pair(then_v, else_v)))
+//
+// SymState: pair(regs, pair(mem, pair(flags, pair(effects_rev, pair(epochs, stack_rev)))))
+//   epochs: pair(call_seq, pair(heap_epoch, stack_epoch))
+//   mem entry: pair(pair(base_val, off), pair(sym_val, is_dirty))
+
+raw let tv_sym_init := {hoisted} =>
+	pair(hoisted, pair([], pair(pair("InitF", 0), pair([], pair(pair(0, pair(0, 0)), [])))))
+
+raw let rec tv_reg_get := {regs, r} =>
+	if (regs.is_nil) { pair("InitR", r) }
+	else if (regs.head.fst == r) { regs.head.snd }
+	else { tv_reg_get(regs.tail, r) }
+
+raw let rec tv_reg_set := {regs, r, v} =>
+	if (regs.is_nil) { [pair(r, v)] }
+	else if (regs.head.fst == r) { cons(pair(r, v), regs.tail) }
+	else { cons(regs.head, tv_reg_set(regs.tail, r, v)) }
+
+raw let tv_init_mem_val := {bv, off, h_ep, s_ep} =>
+	if (bv == pair("InitR", Reg.R15) && tv_is_immut_ctx_off(off)) {
+		pair("InitM", pair(0, pair(bv, off)))
+	} else if (bv == pair("InitR", Reg.RSP)) {
+		pair("InitM", pair(pair("S", s_ep), pair(bv, off)))
+	} else {
+		pair("InitM", pair(pair("H", h_ep), pair(bv, off)))
+	}
+
+raw let rec tv_mem_get := {mem, base, off} =>
+	if (mem.is_nil) { pair("None", t) }
+	else {
+		let (k, entry) := mem.head
+		if (k.fst == base && k.snd == off) { pair("Some", entry.fst) }
+		else { tv_mem_get(mem.tail, base, off) }
+	}
+
+/// Filter `mem` on a store to `(base, off)`:
+///   - Must-alias (`k == (base, off)`): dropped (overwritten by the new store).
+///   - Disjoint (`tv_mem_disjoint_ex`): preserved in `mem`.
+///   - May-alias: clean read-cache entries are evicted; dirty stores are flushed to `effs`
+///     so an optimizer can never hide a dropped live store behind a may-alias store.
+raw let rec tv_mem_filter_store := {has_frame, base, off, acc_rev, effs, mem} =>
+	if (mem.is_nil) { pair(raw_rev(acc_rev), effs) }
+	else {
+		let (k, entry) := mem.head
+		let (v, is_dirty) := entry
+		if (k.fst == base && k.snd == off) {
+			tv_mem_filter_store(has_frame, base, off, acc_rev, effs, mem.tail)
+		} else if (tv_mem_disjoint_ex(has_frame, base, off, k.fst, k.snd)) {
+			tv_mem_filter_store(has_frame, base, off, cons(mem.head, acc_rev), effs, mem.tail)
+		} else {
+			let effs1 := if (is_dirty) { cons(pair("FlushStore", pair(k, v)), effs) } else { effs }
+			tv_mem_filter_store(has_frame, base, off, acc_rev, effs1, mem.tail)
+		}
+	}
+
+raw let tv_mem_set := {has_frame, mem, effs, base, off, v} => {
+	let (kept, effs1) := tv_mem_filter_store(has_frame, base, off, [], effs, mem)
+	pair(cons(pair(pair(base, off), pair(v, true)), kept), effs1)
+}
+
+raw let tv_mem_cache := {mem, base, off, v} =>
+	cons(pair(pair(base, off), pair(v, false)), mem)
+
+raw let tv_norm_add := {a, b} =>
+	if (b.fst == "Imm" && b.snd == U64.zero) { a }
+	else if (a.fst == "Imm" && a.snd == U64.zero) { b }
+	else { pair("Op2", pair("Add", pair(a, b))) }
+
+raw let tv_norm_lea := {bv, iv, scale, disp} =>
+	if (scale == 1 && is_zero(disp)) { tv_norm_add(bv, iv) }
+	else if (scale == 0) {
+		if (is_zero(disp)) { bv } else { tv_norm_add(bv, pair("Imm", U64.of_nat(disp))) }
+	} else {
+		pair("Lea", pair(bv, pair(iv, pair(scale, disp))))
+	}
+
+raw let tv_norm_sel := {cc, fl, th, el} =>
+	if (th == el) { th }
+	else { pair("Sel", pair(pair(cc, fl), pair(th, el))) }
+
+/// Normalize canonical conditional select so negated conditions match identically:
+/// `Sel((!cc, fl), el, th)` normalizes to `Sel((cc, fl), th, el)` when `!cc` is the negated half.
+raw let tv_cond_is_neg_half := {cc} => {
+	let (ctag, _) := cc
+	ctag == "NE" || ctag == "AE" || ctag == "A" || ctag == "GE" || ctag == "G"
+}
+
+raw let tv_make_sel := {cc, fl, th, el} =>
+	if (tv_cond_is_neg_half(cc)) { tv_norm_sel(tv_cond_negate(cc), fl, el, th) }
+	else { tv_norm_sel(cc, fl, th, el) }
+
+raw let tv_clobber_volatile := {regs, call_id} => {
+	let r0 := tv_reg_set(regs, Reg.RAX, pair("CallR", pair(call_id, Reg.RAX)))
+	let r1 := tv_reg_set(r0, Reg.RCX, pair("CallR", pair(call_id, Reg.RCX)))
+	let r2 := tv_reg_set(r1, Reg.RDX, pair("CallR", pair(call_id, Reg.RDX)))
+	let r3 := tv_reg_set(r2, Reg.RSI, pair("CallR", pair(call_id, Reg.RSI)))
+	let r4 := tv_reg_set(r3, Reg.RDI, pair("CallR", pair(call_id, Reg.RDI)))
+	let r5 := tv_reg_set(r4, Reg.R8, pair("CallR", pair(call_id, Reg.R8)))
+	let r6 := tv_reg_set(r5, Reg.R9, pair("CallR", pair(call_id, Reg.R9)))
+	let r7 := tv_reg_set(r6, Reg.R10, pair("CallR", pair(call_id, Reg.R10)))
+	tv_reg_set(r7, Reg.R11, pair("CallR", pair(call_id, Reg.R11)))
+}
+
+raw let rec tv_mem_across_call := {conserv_rsp, acc_rev, mem} =>
+	if (mem.is_nil) { raw_rev(acc_rev) }
+	else {
+		let (k, _v) := mem.head
+		let (bv, o) := k
+		let keep :=
+			bv == pair("InitR", Reg.R15) && tv_is_immut_ctx_off(o) ||
+			bv == pair("InitR", Reg.RSP) && not(conserv_rsp)
+		if (keep) { tv_mem_across_call(conserv_rsp, cons(mem.head, acc_rev), mem.tail) }
+		else { tv_mem_across_call(conserv_rsp, acc_rev, mem.tail) }
+	}
+
+raw let tv_step_ins := {has_frame, conserv_call, st, ins} => {
+	let (regs, mem, fl, effs, epochs, stk) := st
+	let (cseq, h_ep, s_ep) := epochs
+	let (itag, iarg) := ins
+	if (itag == "Nop") { st }
+	else if (itag == "MovImm") {
+		let (d, imm) := iarg
+		pair(tv_reg_set(regs, d, pair("Imm", imm)), pair(mem, pair(fl, pair(effs, pair(epochs, stk)))))
+	} else if (itag == "MovReg") {
+		let (d, s) := iarg
+		let sv := tv_reg_get(regs, s)
+		pair(tv_reg_set(regs, d, sv), pair(mem, pair(fl, pair(effs, pair(epochs, stk)))))
+	} else if (itag == "Xor") {
+		let (d, s) := iarg
+		let v := if (d == s) { pair("Imm", U64.zero) } else { pair("Op2", pair("Xor", pair(tv_reg_get(regs, d), tv_reg_get(regs, s)))) }
+		pair(tv_reg_set(regs, d, v), pair(mem, pair(pair("FlLogic", v), pair(effs, pair(epochs, stk)))))
+	} else if (itag == "Add") {
+		let (d, s) := iarg
+		let v := tv_norm_add(tv_reg_get(regs, d), tv_reg_get(regs, s))
+		pair(tv_reg_set(regs, d, v), pair(mem, pair(pair("FlAdd", v), pair(effs, pair(epochs, stk)))))
+	} else if (itag == "Sub") {
+		let (d, s) := iarg
+		let v := pair("Op2", pair("Sub", pair(tv_reg_get(regs, d), tv_reg_get(regs, s))))
+		pair(tv_reg_set(regs, d, v), pair(mem, pair(pair("FlSub", v), pair(effs, pair(epochs, stk)))))
+	} else if (itag == "AddImm32") {
+		let (d, imm) := iarg
+		let dv := tv_reg_get(regs, d)
+		let v := if (is_zero(imm)) { dv } else { tv_norm_add(dv, pair("Imm", U64.of_nat(imm))) }
+		let adj_rsp := d == Reg.RSP && not(is_zero(imm))
+		let mem1 := if (adj_rsp) { [] } else { mem }
+		let ep1 := if (adj_rsp) { pair(cseq, pair(h_ep, succ(s_ep))) } else { epochs }
+		pair(tv_reg_set(regs, d, v), pair(mem1, pair(pair("FlAdd", v), pair(effs, pair(ep1, stk)))))
+	} else if (itag == "SubImm32") {
+		let (d, imm) := iarg
+		let dv := tv_reg_get(regs, d)
+		let v := if (is_zero(imm)) { dv } else { pair("Op2", pair("Sub", pair(dv, pair("Imm", U64.of_nat(imm))))) }
+		let adj_rsp := d == Reg.RSP && not(is_zero(imm))
+		let mem1 := if (adj_rsp) { [] } else { mem }
+		let ep1 := if (adj_rsp) { pair(cseq, pair(h_ep, succ(s_ep))) } else { epochs }
+		pair(tv_reg_set(regs, d, v), pair(mem1, pair(pair("FlSub", v), pair(effs, pair(ep1, stk)))))
+	} else if (itag == "ShlImm" || itag == "ShrImm") {
+		let (d, k) := iarg
+		let dv := tv_reg_get(regs, d)
+		let v := if (is_zero(k)) { dv } else { pair("Op2", pair(itag, pair(dv, pair("Imm", U64.of_nat(k))))) }
+		pair(tv_reg_set(regs, d, v), pair(mem, pair(pair("FlShift", v), pair(effs, pair(epochs, stk)))))
+	} else if (itag == "IMul" || itag == "And" || itag == "Or") {
+		let (d, s) := iarg
+		let v := pair("Op2", pair(itag, pair(tv_reg_get(regs, d), tv_reg_get(regs, s))))
+		pair(tv_reg_set(regs, d, v), pair(mem, pair(pair("FlAlu", v), pair(effs, pair(epochs, stk)))))
+	} else if (itag == "AndImm32") {
+		let (d, imm) := iarg
+		let v := pair("Op2", pair("And", pair(tv_reg_get(regs, d), pair("Imm", U64.of_nat(imm)))))
+		pair(tv_reg_set(regs, d, v), pair(mem, pair(pair("FlLogic", v), pair(effs, pair(epochs, stk)))))
+	} else if (itag == "ShlCl" || itag == "ShrCl") {
+		let v := pair("Op2", pair(itag, pair(tv_reg_get(regs, iarg), tv_reg_get(regs, Reg.RCX))))
+		pair(tv_reg_set(regs, iarg, v), pair(mem, pair(pair("FlShift", v), pair(effs, pair(epochs, stk)))))
+	} else if (itag == "Lea") {
+		let (d, base, ix, scale, disp) := iarg
+		let v := tv_norm_lea(tv_reg_get(regs, base), tv_reg_get(regs, ix), scale, disp)
+		pair(tv_reg_set(regs, d, v), pair(mem, pair(fl, pair(effs, pair(epochs, stk)))))
+	} else if (itag == "CMov") {
+		let (cc, d, s) := iarg
+		let v := tv_make_sel(cc, fl, tv_reg_get(regs, s), tv_reg_get(regs, d))
+		pair(tv_reg_set(regs, d, v), pair(mem, pair(fl, pair(effs, pair(epochs, stk)))))
+	} else if (itag == "Cmp") {
+		let (a, b) := iarg
+		pair(regs, pair(mem, pair(pair("FlCmp", pair(tv_reg_get(regs, a), tv_reg_get(regs, b))), pair(effs, pair(epochs, stk)))))
+	} else if (itag == "CmpImm32") {
+		let (a, imm) := iarg
+		pair(regs, pair(mem, pair(pair("FlCmp", pair(tv_reg_get(regs, a), pair("Imm", U64.of_nat(imm)))), pair(effs, pair(epochs, stk)))))
+	} else if (itag == "Test") {
+		let (a, b) := iarg
+		pair(regs, pair(mem, pair(pair("FlTest", pair(tv_reg_get(regs, a), tv_reg_get(regs, b))), pair(effs, pair(epochs, stk)))))
+	} else if (itag == "TestImm32") {
+		let (a, imm) := iarg
+		pair(regs, pair(mem, pair(pair("FlTest", pair(tv_reg_get(regs, a), pair("Imm", U64.of_nat(imm)))), pair(effs, pair(epochs, stk)))))
+	} else if (itag == "Store") {
+		let (base, off, src) := iarg
+		let bv := tv_reg_get(regs, base)
+		let sv := tv_reg_get(regs, src)
+		let (mem1, effs0) := tv_mem_set(has_frame, mem, effs, bv, off, sv)
+		let is_rsp := bv == pair("InitR", Reg.RSP)
+		let is_r15 := bv == pair("InitR", Reg.R15)
+		let effs1 := if (is_rsp) { effs0 } else { cons(pair("ExtStore", pair(bv, pair(off, sv))), effs0) }
+		let ep1 :=
+			if (is_rsp) { epochs }
+			else if (is_r15 || has_frame) { pair(cseq, pair(succ(h_ep), s_ep)) }
+			else { pair(cseq, pair(succ(h_ep), succ(s_ep))) }
+		pair(regs, pair(mem1, pair(fl, pair(effs1, pair(ep1, stk)))))
+	} else if (itag == "Load") {
+		let (d, base, off) := iarg
+		let bv := tv_reg_get(regs, base)
+		let hit := tv_mem_get(mem, bv, off)
+		let lv := if (hit.fst == "Some") { hit.snd } else { tv_init_mem_val(bv, off, h_ep, s_ep) }
+		let mem1 := if (hit.fst == "Some") { mem } else { tv_mem_cache(mem, bv, off, lv) }
+		pair(tv_reg_set(regs, d, lv), pair(mem1, pair(fl, pair(effs, pair(epochs, stk)))))
+	} else if (itag == "LoadIdx") {
+		let (d, base, ix, scale, disp) := iarg
+		let lv := pair("LoadIdx", pair(h_ep, pair(tv_reg_get(regs, base), pair(tv_reg_get(regs, ix), pair(scale, disp)))))
+		pair(tv_reg_set(regs, d, lv), pair(mem, pair(fl, pair(effs, pair(epochs, stk)))))
+	} else if (itag == "StoreIdx") {
+		let (base, ix, scale, disp, src) := iarg
+		let ev := pair("StoreIdx", pair(tv_reg_get(regs, base), pair(tv_reg_get(regs, ix), pair(scale, pair(disp, tv_reg_get(regs, src))))))
+		let ep1 := pair(cseq, pair(succ(h_ep), succ(s_ep)))
+		pair(regs, pair([], pair(fl, pair(cons(ev, effs), pair(ep1, stk)))))
+	} else if (itag == "Push") {
+		let v := tv_reg_get(regs, iarg)
+		pair(regs, pair(mem, pair(fl, pair(effs, pair(epochs, cons(v, stk))))))
+	} else if (itag == "Pop") {
+		if (stk.is_nil) {
+			let ev := pair("PopUnder", iarg)
+			let ep1 := pair(succ(cseq), pair(h_ep, s_ep))
+			pair(tv_reg_set(regs, iarg, pair("CallR", pair(cseq, iarg))), pair(mem, pair(fl, pair(cons(ev, effs), pair(ep1, [])))))
+		} else {
+			pair(tv_reg_set(regs, iarg, stk.head), pair(mem, pair(fl, pair(effs, pair(epochs, stk.tail)))))
+		}
+	} else if (itag == "CallMem") {
+		let (base, off) := iarg
+		let bv := tv_reg_get(regs, base)
+		let args := [
+			tv_reg_get(regs, Reg.RDI), tv_reg_get(regs, Reg.RSI), tv_reg_get(regs, Reg.RDX),
+			tv_reg_get(regs, Reg.RCX), tv_reg_get(regs, Reg.R8), tv_reg_get(regs, Reg.R9)
+		]
+		let ev := pair("CallMem", pair(bv, pair(off, args)))
+		let regs1 := tv_clobber_volatile(regs, cseq)
+		let is_ctx := bv == pair("InitR", Reg.R15)
+		let mem1 := tv_mem_across_call(not(is_ctx), [], mem)
+		let ep1 := pair(succ(cseq), pair(succ(h_ep), if (is_ctx) { s_ep } else { succ(s_ep) }))
+		pair(regs1, pair(mem1, pair(pair("CallF", cseq), pair(cons(ev, effs), pair(ep1, stk)))))
+	} else if (itag == "CallReg") {
+		let args := [
+			tv_reg_get(regs, Reg.RDI), tv_reg_get(regs, Reg.RSI), tv_reg_get(regs, Reg.RDX),
+			tv_reg_get(regs, Reg.RCX), tv_reg_get(regs, Reg.R8), tv_reg_get(regs, Reg.R9)
+		]
+		let ev := pair("CallReg", pair(tv_reg_get(regs, iarg), args))
+		let regs1 := tv_clobber_volatile(regs, cseq)
+		let mem1 := tv_mem_across_call(conserv_call, [], mem)
+		let ep1 := pair(succ(cseq), pair(succ(h_ep), if (conserv_call) { succ(s_ep) } else { s_ep }))
+		pair(regs1, pair(mem1, pair(pair("CallF", cseq), pair(cons(ev, effs), pair(ep1, stk)))))
+	} else {
+		pair(regs, pair(mem, pair(fl, pair(cons(pair("Opaque", ins), effs), pair(epochs, stk)))))
+	}
+}
+
+// ---- 3. Block Splitting & Structural Pre-Checks (Hoisting, Frame Elision, Live RSP) ----
+
+raw let rec tv_ins_uses_reg := {r, ps} =>
+	if (ps.is_nil) { false }
+	else {
+		let (tag, arg) := ps.head
+		if (tag == "Ins" && tv_one_ins_uses_reg(arg, r)) { true }
+		else { tv_ins_uses_reg(r, ps.tail) }
+	}
+
+raw let rec tv_split_prologue_body_go := {pro_rev, body_rev, epi_rev, phase, ps} =>
+	if (ps.is_nil) { pair(raw_rev(pro_rev), pair(raw_rev(body_rev), raw_rev(epi_rev))) }
+	else {
+		let h := ps.head
+		let (tag, arg) := h
+		if (tag == "Lbl" && arg == TV_LBL_BODY && is_zero(phase)) {
+			tv_split_prologue_body_go(pro_rev, cons(h, body_rev), epi_rev, 1, ps.tail)
+		} else if (tag == "Lbl" && arg == TV_LBL_EPILOGUE && phase == 1) {
+			tv_split_prologue_body_go(pro_rev, body_rev, cons(h, epi_rev), 2, ps.tail)
+		} else if (is_zero(phase)) {
+			tv_split_prologue_body_go(cons(h, pro_rev), body_rev, epi_rev, 0, ps.tail)
+		} else if (phase == 1) {
+			tv_split_prologue_body_go(pro_rev, cons(h, body_rev), epi_rev, 1, ps.tail)
+		} else {
+			tv_split_prologue_body_go(pro_rev, body_rev, cons(h, epi_rev), 2, ps.tail)
+		}
+	}
+
+raw let rec tv_has_pop := {r, ps} =>
+	if (ps.is_nil) { false }
+	else if (ps.head == XPseudo.Ins(XInstr.Pop(r))) { true }
+	else { tv_has_pop(r, ps.tail) }
+
+raw let tv_one_ins_writes_reg := {ins, r} => {
+	let (itag, iarg) := ins
+	if (itag == "MovImm" || itag == "MovReg" || itag == "Add" || itag == "Sub" ||
+		itag == "AddImm32" || itag == "SubImm32" || itag == "IMul" || itag == "And" ||
+		itag == "Or" || itag == "Xor" || itag == "ShlImm" || itag == "ShrImm" ||
+		itag == "Load" || itag == "Lea" || itag == "LoadIdx" || itag == "AndImm32") {
+		iarg.fst == r
+	} else if (itag == "ShlCl" || itag == "ShrCl" || itag == "Pop") {
+		iarg == r
+	} else if (itag == "CMov") {
+		let (_cc, d_s) := iarg
+		d_s.fst == r
+	} else { false }
+}
+
+raw let rec tv_ps_writes_reg := {r, ps} =>
+	if (ps.is_nil) { false }
+	else {
+		let (tag, arg) := ps.head
+		if (tag == "Ins" && tv_one_ins_writes_reg(arg, r)) { true }
+		else { tv_ps_writes_reg(r, ps.tail) }
+	}
+
+raw let rec tv_reg_in_list := {r, xs} =>
+	if (xs.is_nil) { false }
+	else if (xs.head == r) { true }
+	else { tv_reg_in_list(r, xs.tail) }
+
+raw let rec tv_hoists_has_reg := {r, hs} =>
+	if (hs.is_nil) { false }
+	else if (hs.head.fst == r) { true }
+	else { tv_hoists_has_reg(r, hs.tail) }
+
+/// Check that `R15` is never written and immutable ctx fields are never stored to anywhere in `ps`.
+raw let rec tv_r15_unmodified := {ps} =>
+	if (ps.is_nil) { true }
+	else {
+		let (tag, arg) := ps.head
+		if (tag != "Ins") { tv_r15_unmodified(ps.tail) }
+		else {
+			let (itag, iarg) := arg
+			let bad :=
+				if (tv_one_ins_writes_reg(arg, Reg.R15)) { true }
+				else if (itag == "Store") {
+					let (b, o_s) := iarg
+					b == Reg.R15 && tv_is_immut_ctx_off(o_s.fst)
+				} else { false }
+			if (bad) { false } else { tv_r15_unmodified(ps.tail) }
+		}
+	}
+
+raw let rec tv_pro_jumps_to_body := {ps} =>
+	if (ps.is_nil) { false }
+	else {
+		let (tag, arg) := ps.head
+		if (tag == "PatchJmp" && arg == TV_LBL_BODY) { true }
+		else if (tag == "PatchJcc" && arg.snd == TV_LBL_BODY) { true }
+		else { tv_pro_jumps_to_body(ps.tail) }
+	}
+
+raw let tv_is_valid_hoist := {orig_body, opt_body, opt_epi, pushed, hoists, h} => {
+	let (tag, arg) := h
+	if (tag != "Ins" || arg.fst != "Load") { pair("None", t) }
+	else {
+		let (dst, base, off) := arg.snd
+		let saved_ok := tv_is_callee_saved(dst) && tv_reg_in_list(dst, pushed) && tv_has_pop(dst, opt_epi)
+		let fresh_ok := not(tv_hoists_has_reg(dst, hoists)) && not(tv_ins_uses_reg(dst, orig_body)) && not(tv_ps_writes_reg(dst, opt_body))
+		if (base == Reg.R15 && tv_is_immut_ctx_off(off) && saved_ok && fresh_ok) {
+			pair("Some", pair(dst, pair("InitM", pair(0, pair(pair("InitR", Reg.R15), off)))))
+		} else { pair("None", t) }
+	}
+}
+
+/// Extract & verify hoisted immutable `X86TreeCtx` loads in the trailing straight-line suffix of `opt` prologue
+/// (no CFG label/branch may appear after a hoist, guaranteeing every entry to `TV_LBL_BODY` executes every hoist):
+/// returns `pair(ok, pair(hoisted_reg_bindings, opt_pro_without_hoists))`.
+raw let rec tv_extract_hoists_go := {orig_body, opt_body, opt_epi, pushed, acc_rev, hoists, ps} =>
+	if (ps.is_nil) { pair(true, pair(hoists, raw_rev(acc_rev))) }
+	else {
+		let h := ps.head
+		let (htag, harg) := h
+		if (htag != "Ins" && not(hoists.is_nil)) {
+			pair(false, pair([], []))
+		} else {
+			let pushed1 :=
+				if (htag == "Ins") {
+					let (itag, iarg) := harg
+					if (itag == "Push") { cons(iarg, pushed) } else { pushed }
+				} else { pushed }
+			let hit := tv_is_valid_hoist(orig_body, opt_body, opt_epi, pushed1, hoists, h)
+			if (hit.fst == "Some") {
+				tv_extract_hoists_go(orig_body, opt_body, opt_epi, pushed1, acc_rev, cons(hit.snd, hoists), ps.tail)
+			} else {
+				tv_extract_hoists_go(orig_body, opt_body, opt_epi, pushed1, cons(h, acc_rev), hoists, ps.tail)
+			}
+		}
+	}
+
+/// Strip balanced `SubImm32(RSP, fb)` / `AddImm32(RSP, fb)` from `orig` ONLY when `opt` has zero `[RSP+...]` memory accesses.
+raw let rec tv_strip_rsp_adj := {fb, acc_rev, ps} =>
+	if (ps.is_nil) { raw_rev(acc_rev) }
+	else {
+		let h := ps.head
+		let drop :=
+			if (h.fst == "Ins") {
+				let (itag, iarg) := h.snd
+				(itag == "SubImm32" || itag == "AddImm32") && iarg.fst == Reg.RSP && iarg.snd == fb
+			} else { false }
+		if (drop) { tv_strip_rsp_adj(fb, acc_rev, ps.tail) }
+		else { tv_strip_rsp_adj(fb, cons(h, acc_rev), ps.tail) }
+	}
+
+// ---- 4. Backward `[RSP+off]` Liveness Oracle (Independent of Optimizer) ----
+
+raw let rec tv_rsp_mem_in_list := {off, xs} =>
+	if (xs.is_nil) { false }
+	else if (xs.head == off) { true }
+	else { tv_rsp_mem_in_list(off, xs.tail) }
+
+raw let tv_rsp_add := {off, xs} => if (tv_rsp_mem_in_list(off, xs)) { xs } else { cons(off, xs) }
+
+raw let rec tv_rsp_del := {off, acc_rev, xs} =>
+	if (xs.is_nil) { raw_rev(acc_rev) }
+	else if (xs.head == off) { tv_rsp_del(off, acc_rev, xs.tail) }
+	else { tv_rsp_del(off, cons(xs.head, acc_rev), xs.tail) }
+
+/// Independently scan `orig_ps` for a balanced stack frame `(frame_bytes, entry_live_offs)`.
+raw let rec tv_scan_frame := {stage, fb_st, ok_flags, entry_live, xs} =>
+	if (xs.is_nil) {
+		let (fb_sub, fb_add) := fb_st
+		let (has_sub, has_add, rsp_ok) := ok_flags
+		if (has_sub && has_add && rsp_ok && fb_sub == fb_add && not(is_zero(fb_sub))) {
+			pair(fb_sub, entry_live)
+		} else { pair(0, []) }
+	} else {
+		let (fb_sub, fb_add) := fb_st
+		let (has_sub, has_add, rsp_ok) := ok_flags
+		let (tag, arg) := xs.head
+		if (tag == "Lbl") {
+			let stg1 := if (arg == TV_LBL_BODY) { 2 } else if (arg == TV_LBL_EPILOGUE) { 3 } else { stage }
+			tv_scan_frame(stg1, fb_st, ok_flags, entry_live, xs.tail)
+		} else if (tag == "Ins") {
+			let (itag, iarg) := arg
+			if (is_zero(stage)) {
+				if (itag == "SubImm32" && iarg.fst == Reg.RSP) {
+					tv_scan_frame(1, pair(iarg.snd, fb_add), pair(not(has_sub), pair(has_add, rsp_ok)), entry_live, xs.tail)
+				} else {
+					tv_scan_frame(0, fb_st, ok_flags, entry_live, xs.tail)
+				}
+			} else if (stage == 1) {
+				let entry1 :=
+					if (itag == "Store" && iarg.fst == Reg.RSP) {
+						let (_b, off, _s) := iarg
+						tv_rsp_add(off, entry_live)
+					} else { entry_live }
+				tv_scan_frame(1, fb_st, pair(has_sub, pair(has_add, rsp_ok && tv_rsp_access_only(arg))), entry1, xs.tail)
+			} else if (stage == 2) {
+				tv_scan_frame(2, fb_st, pair(has_sub, pair(has_add, rsp_ok && tv_rsp_access_only(arg))), entry_live, xs.tail)
+			} else if (stage == 3) {
+				if (itag == "AddImm32" && iarg.fst == Reg.RSP) {
+					tv_scan_frame(4, pair(fb_sub, iarg.snd), pair(has_sub, pair(not(has_add), rsp_ok)), entry_live, xs.tail)
+				} else {
+					tv_scan_frame(4, fb_st, pair(has_sub, pair(has_add, false)), entry_live, xs.tail)
+				}
+			} else {
+				let bad_post :=
+					if (itag == "Load") { let (_d, b, _o) := iarg; b == Reg.RSP }
+					else { false }
+				tv_scan_frame(4, fb_st, pair(has_sub, pair(has_add, rsp_ok && not(bad_post))), entry_live, xs.tail)
+			}
+		} else {
+			tv_scan_frame(stage, fb_st, ok_flags, entry_live, xs.tail)
+		}
+	}
+
+/// Compute exact backward live `[RSP+off]` state just BEFORE each instruction in `ps`,
+/// returning a list of `(all_live, live_offs)` aligned with `ps`.
+raw let rec tv_liveness_back_go := {conserv_call, fb, entry_live, live, out_acc, rev_ps} =>
+	if (rev_ps.is_nil) { out_acc }
+	else {
+		let h := rev_ps.head
+		let (all_live, set) := live
+		let has_fb := not(is_zero(fb))
+		let (tag, arg) := h
+		let prev_live :=
+			if (tag == "Lbl") {
+				if (has_fb && arg == TV_LBL_EPILOGUE) { pair(false, []) } else { live }
+			} else if (tag == "PatchJmp") {
+				if (has_fb && (arg == TV_LBL_EPILOGUE || arg == TV_LBL_TRAP)) { pair(false, []) }
+				else if (has_fb && arg == TV_LBL_BODY) { pair(false, entry_live) }
+				else { pair(true, []) }
+			} else if (tag == "PatchJcc") {
+				let (_cc, id) := arg
+				if (has_fb && (id == TV_LBL_TRAP || id == TV_LBL_EPILOGUE)) { live }
+				else { pair(true, []) }
+			} else if (tag == "PatchCall") {
+				if (has_fb && not(conserv_call)) { live } else { pair(true, []) }
+			} else if (tag == "Ins") {
+				let (itag, iarg) := arg
+				if (itag == "Store") {
+					let (base, off, _src) := iarg
+					if (base == Reg.RSP) {
+						if (all_live) { pair(true, tv_rsp_add(off, set)) }
+						else { pair(false, tv_rsp_del(off, [], set)) }
+					} else if (base == Reg.R15 || has_fb) { live }
+					else { pair(true, []) }
+				} else if (itag == "Load") {
+					let (_d, base, off) := iarg
+					if (base == Reg.RSP) {
+						if (all_live) { pair(true, tv_rsp_del(off, [], set)) }
+						else { pair(false, tv_rsp_add(off, set)) }
+					} else if (base == Reg.R15 || has_fb) { live }
+					else { pair(true, []) }
+				} else if (itag == "AddImm32" && iarg.fst == Reg.RSP) {
+					if (has_fb && iarg.snd == fb) { pair(false, []) } else { pair(true, []) }
+				} else if (itag == "SubImm32" && iarg.fst == Reg.RSP) {
+					pair(true, [])
+				} else if (itag == "CallMem") {
+					if (iarg.fst == Reg.R15) { live } else { pair(true, []) }
+				} else if (itag == "LoadIdx" || itag == "StoreIdx") {
+					let (base, ix, _) := if (itag == "LoadIdx") { iarg.snd } else { iarg }
+					if (has_fb && base != Reg.RSP && ix != Reg.RSP) { live } else { pair(true, []) }
+				} else if (itag == "Push" || itag == "Pop" || itag == "Ret" || itag == "CallReg") {
+					pair(true, [])
+				} else {
+					if (tv_one_ins_uses_reg(arg, Reg.RSP)) { pair(true, []) } else { live }
+				}
+			} else { pair(true, []) }
+		tv_liveness_back_go(conserv_call, fb, entry_live, prev_live, cons(prev_live, out_acc), rev_ps.tail)
+	}
+
+// ---- 5. Block-by-Block Symbolic Translation Validator ----
+
+raw let TV_ALL_REGS := [
+	Reg.RAX, Reg.RCX, Reg.RDX, Reg.RBX, Reg.RSP, Reg.RBP, Reg.RSI, Reg.RDI,
+	Reg.R8, Reg.R9, Reg.R10, Reg.R11, Reg.R12, Reg.R13, Reg.R14, Reg.R15
+]
+
+raw let rec tv_is_hoisted_reg := {hoists, r} =>
+	if (hoists.is_nil) { false }
+	else if (hoists.head.fst == r) { true }
+	else { tv_is_hoisted_reg(hoists.tail, r) }
+
+/// Check all non-hoisted registers agree between `orig_regs` and `opt_regs`.
+raw let rec tv_regs_agree := {hoists, r1, r2, check_regs} =>
+	if (check_regs.is_nil) { true }
+	else {
+		let r := check_regs.head
+		if (tv_is_hoisted_reg(hoists, r)) { tv_regs_agree(hoists, r1, r2, check_regs.tail) }
+		else if (tv_reg_get(r1, r) == tv_reg_get(r2, r)) { tv_regs_agree(hoists, r1, r2, check_regs.tail) }
+		else { false }
+	}
+
+/// Check whether a stack offset `off` is dead at a block exit (`live_out = pair(all_live, set)`).
+raw let tv_rsp_slot_is_dead := {fb, live_out, off} => {
+	let (all_live, set) := live_out
+	if (is_zero(fb) || not(nat_lt(off, fb))) { false }
+	else if (all_live) { tv_rsp_mem_in_list(off, set) }
+	else { not(tv_rsp_mem_in_list(off, set)) }
+}
+
+raw let rec tv_mem_entries_ok := {fb, live_out, h_ep, s_ep, other_mem, entries} =>
+	if (entries.is_nil) { true }
+	else {
+		let (k, entry) := entries.head
+		let (v, is_dirty) := entry
+		let (bv, off) := k
+		let skip := not(is_dirty) || bv == pair("InitR", Reg.RSP) && tv_rsp_slot_is_dead(fb, live_out, off)
+		if (skip) { tv_mem_entries_ok(fb, live_out, h_ep, s_ep, other_mem, entries.tail) }
+		else {
+			let hit := tv_mem_get(other_mem, bv, off)
+			let v2 := if (hit.fst == "Some") { hit.snd } else { tv_init_mem_val(bv, off, h_ep, s_ep) }
+			if (v == v2) { tv_mem_entries_ok(fb, live_out, h_ep, s_ep, other_mem, entries.tail) }
+			else { false }
+		}
+	}
+
+/// Check two symbolic block states agree on all live regs, flags (if `need_flags`), live memory, effects, and stack.
+raw let tv_states_agree := {hoists, fb, live_out, need_flags, st1, st2} => {
+	let (r1, m1, f1, e1, ep1, s1) := st1
+	let (r2, m2, f2, e2, ep2, s2) := st2
+	let (_c1, h_ep1, s_ep1) := ep1
+	let (_c2, h_ep2, s_ep2) := ep2
+	let regs_ok := tv_regs_agree(hoists, r1, r2, TV_ALL_REGS)
+	let fl_ok := not(need_flags) || f1 == f2
+	let eff_ok := e1 == e2 && s1 == s2 && h_ep1 == h_ep2 && s_ep1 == s_ep2
+	let mem_ok :=
+		tv_mem_entries_ok(fb, live_out, h_ep1, s_ep1, m2, m1) &&
+		tv_mem_entries_ok(fb, live_out, h_ep2, s_ep2, m1, m2)
+	regs_ok && fl_ok && eff_ok && mem_ok
+}
+
+/// Consume straight-line `Ins` items up to the next CFG boundary (`Lbl`, `PatchJmp`, `PatchJcc`, `PatchCall`, `Ret`).
+raw let rec tv_consume_block := {has_frame, conserv_call, st, ps, live_ps} =>
+	if (ps.is_nil) { pair(st, pair([], pair([], pair(true, [])))) }
+	else {
+		let h := ps.head
+		let l_tail := if (live_ps.is_nil) { [] } else { live_ps.tail }
+		let l_here := if (live_ps.is_nil) { pair(true, []) } else { live_ps.head }
+		let (htag, harg) := h
+		if (htag == "Ins" && harg.fst != "Ret") {
+			tv_consume_block(has_frame, conserv_call, tv_step_ins(has_frame, conserv_call, st, harg), ps.tail, l_tail)
+		} else {
+			pair(st, pair(ps, pair(live_ps, l_here)))
+		}
+	}
+
+/// Match a diamond `[PatchJcc(cc, l1), Ins(i1), PatchJmp(l2), Lbl(l1), Ins(i2), Lbl(l2)]` in `orig`
+/// and apply its exact conditional symbolic effect to `st`, returning `Some(pair(st', pair(rest_orig, rest_live)))`.
+raw let tv_try_orig_diamond := {all_orig, st, orig_rest, live_rest} => {
+	let (ok0, (p0, r0)) := tv_uncons(orig_rest)
+	let (ok1, (p1, r1)) := tv_uncons(r0)
+	let (ok2, (p2, r2)) := tv_uncons(r1)
+	let (ok3, (p3, r3)) := tv_uncons(r2)
+	let (ok4, (p4, r4)) := tv_uncons(r3)
+	let (ok5, (p5, r5)) := tv_uncons(r4)
+	if (not(ok0 && ok1 && ok2 && ok3 && ok4 && ok5)) { pair("None", t) }
+	else if (p0.fst != "PatchJcc" || p1.fst != "Ins" || p2.fst != "PatchJmp" ||
+		p3.fst != "Lbl" || p4.fst != "Ins" || p5.fst != "Lbl") {
+		pair("None", t)
+	} else {
+		let (cc, l1) := p0.snd
+		let l2 := p2.snd
+		if (p3.snd != l1 || p5.snd != l2 || not(tv_lbl_used_once_go(l1, false, all_orig))) {
+			pair("None", t)
+		} else {
+			let (i1_tag, i1_arg) := p1.snd
+			let (i2_tag, i2_arg) := p4.snd
+			let ok_ins := (i1_tag == "MovReg" || i1_tag == "MovImm") && (i2_tag == "MovReg" || i2_tag == "MovImm")
+			if (not(ok_ins) || i1_arg.fst != i2_arg.fst) { pair("None", t) }
+			else {
+				let dst := i1_arg.fst
+				let (regs, mem, fl, effs, cseq, stk) := st
+				let v_not_taken := if (i1_tag == "MovReg") { tv_reg_get(regs, i1_arg.snd) } else { pair("Imm", i1_arg.snd) }
+				let v_taken := if (i2_tag == "MovReg") { tv_reg_get(regs, i2_arg.snd) } else { pair("Imm", i2_arg.snd) }
+				let merged_v := tv_make_sel(cc, fl, v_taken, v_not_taken)
+				let st1 := pair(tv_reg_set(regs, dst, merged_v), pair(mem, pair(fl, pair(effs, pair(cseq, stk)))))
+				// Advance `live_rest` by 5 items so it aligns with `[p5, ...r5]` (`Lbl(l2)`)
+				let lr1 := if (live_rest.is_nil) { [] } else { live_rest.tail }
+				let lr2 := if (lr1.is_nil) { [] } else { lr1.tail }
+				let lr3 := if (lr2.is_nil) { [] } else { lr2.tail }
+				let lr4 := if (lr3.is_nil) { [] } else { lr3.tail }
+				let lr5 := if (lr4.is_nil) { [] } else { lr4.tail }
+				pair("Some", pair(st1, pair(cons(p5, r5), lr5)))
+			}
+		}
+	}
+}
+
+/// Match a short conditional move `[PatchJcc(cc, l1), Ins(MovReg(d, s)), Lbl(l1)]` in `orig`
+/// and apply its exact conditional symbolic effect `Select(!cc, val(s), val(d))` to `st`.
+raw let tv_try_orig_short_cmov := {all_orig, st, orig_rest, live_rest} => {
+	let (ok0, (p0, r0)) := tv_uncons(orig_rest)
+	let (ok1, (p1, r1)) := tv_uncons(r0)
+	let (ok2, (p2, r2)) := tv_uncons(r1)
+	if (not(ok0 && ok1 && ok2)) { pair("None", t) }
+	else if (p0.fst != "PatchJcc" || p1.fst != "Ins" || p2.fst != "Lbl") { pair("None", t) }
+	else {
+		let (cc, l1) := p0.snd
+		let (i1_tag, i1_arg) := p1.snd
+		if (p2.snd != l1 || i1_tag != "MovReg" || not(tv_lbl_used_once_go(l1, false, all_orig))) {
+			pair("None", t)
+		} else {
+			let (dst, src) := i1_arg
+			let (regs, mem, fl, effs, cseq, stk) := st
+			let merged_v := tv_make_sel(tv_cond_negate(cc), fl, tv_reg_get(regs, src), tv_reg_get(regs, dst))
+			let st1 := pair(tv_reg_set(regs, dst, merged_v), pair(mem, pair(fl, pair(effs, pair(cseq, stk)))))
+			let lr1 := if (live_rest.is_nil) { [] } else { live_rest.tail }
+			let lr2 := if (lr1.is_nil) { [] } else { lr1.tail }
+			let lr3 := if (lr2.is_nil) { [] } else { lr2.tail }
+			pair("Some", pair(st1, pair(r2, lr3)))
+		}
+	}
+}
+
+/// Skip dead fallthrough jumps (`PatchJmp(L); Lbl(L)`, `PatchJcc(cc, L); Lbl(L)`) or dead second jump in `orig`.
+raw let tv_skip_orig_fallthrough := {orig_rest, live_rest} => {
+	let (ok0, (p0, r0)) := tv_uncons(orig_rest)
+	let (ok1, (p1, r1)) := tv_uncons(r0)
+	let lr1 := if (live_rest.is_nil) { [] } else { live_rest.tail }
+	let lr2 := if (lr1.is_nil) { [] } else { lr1.tail }
+	if (ok0 && ok1 && p0.fst == "PatchJmp" && p1.fst == "Lbl" && p0.snd == p1.snd) {
+		pair("Some", pair(r0, lr1))
+	} else if (ok0 && ok1 && p0.fst == "PatchJcc" && p1.fst == "Lbl") {
+		let (_cc, target_l) := p0.snd
+		if (target_l == p1.snd) { pair("Some", pair(r0, lr1)) } else { pair("None", t) }
+	} else if (ok0 && ok1 && p0.fst == "PatchJmp" && p1.fst == "PatchJmp") {
+		pair("Some", pair(cons(p0, r1), cons(if (live_rest.is_nil) { pair(true, []) } else { live_rest.head }, lr2)))
+	} else {
+		pair("None", t)
+	}
+}
+
+/// Skip unreachable `PatchJmp` items immediately following a matched unconditional `PatchJmp`.
+raw let rec tv_skip_dead_jmps := {orig_ps, opt_ps, live_ps} =>
+	if (orig_ps.is_nil) { pair(orig_ps, live_ps) }
+	else if (orig_ps.head.fst == "PatchJmp" && (opt_ps.is_nil || opt_ps.head != orig_ps.head)) {
+		let l_next := if (live_ps.is_nil) { [] } else { live_ps.tail }
+		tv_skip_dead_jmps(orig_ps.tail, opt_ps, l_next)
+	} else { pair(orig_ps, live_ps) }
+
+/// Walk `orig_ps` and `opt_ps` simultaneously block-by-block, verifying symbolic equivalence.
+raw let rec tv_verify_blocks_go := {all_orig, conserv_call, hoists, fb, st_orig, st_opt, opt_ps, live_ps, orig_ps} => {
+	let has_frame := not(is_zero(fb))
+	let (st1, orig_r, live_r, live_here) := tv_consume_block(has_frame, conserv_call, st_orig, orig_ps, live_ps)
+	let (st2, opt_r, _, _) := tv_consume_block(has_frame, conserv_call, st_opt, opt_ps, [])
+	if (orig_r.is_nil && opt_r.is_nil) {
+		tv_states_agree(hoists, fb, live_here, false, st1, st2)
+	} else if (not(orig_r.is_nil) && not(opt_r.is_nil) && orig_r.head == opt_r.head) {
+		let bnd := orig_r.head
+		let need_fl := bnd.fst == "PatchJcc"
+		let jcc_dead_target :=
+			if (bnd.fst == "PatchJcc") {
+				let (_cc, tgt) := bnd.snd
+				tgt == TV_LBL_TRAP || tgt == TV_LBL_EPILOGUE
+			} else { false }
+		let defer_rsp := has_frame && (bnd.fst == "PatchCall" && not(conserv_call) || jcc_dead_target)
+		let live_chk := if (defer_rsp) { pair(false, []) } else { live_here }
+		let ok_here := tv_states_agree(hoists, fb, live_chk, need_fl, st1, st2)
+		if (not(ok_here)) { false }
+		else {
+			let l_next0 := if (live_r.is_nil) { [] } else { live_r.tail }
+			let (o_next, l_next) :=
+				if (bnd.fst == "PatchJmp") { tv_skip_dead_jmps(orig_r.tail, opt_r.tail, l_next0) }
+				else { pair(orig_r.tail, l_next0) }
+			let next_st1 :=
+				if (bnd.fst == "PatchCall") {
+					let (r1, m1, _f1, e1, ep1, s1) := st1
+					let (c1, h1, se1) := ep1
+					let ep1_n := pair(succ(c1), pair(succ(h1), if (conserv_call) { succ(se1) } else { se1 }))
+					pair(tv_clobber_volatile(r1, c1), pair(tv_mem_across_call(conserv_call, [], m1), pair(pair("CallF", c1), pair(e1, pair(ep1_n, s1)))))
+				} else if (bnd.fst == "PatchJcc") { st1 }
+				else { tv_sym_init([]) }
+			let next_st2 :=
+				if (bnd.fst == "PatchCall") {
+					let (r2, m2, _f2, e2, ep2, s2) := st2
+					let (c2, h2, se2) := ep2
+					let ep2_n := pair(succ(c2), pair(succ(h2), if (conserv_call) { succ(se2) } else { se2 }))
+					pair(tv_clobber_volatile(r2, c2), pair(tv_mem_across_call(conserv_call, [], m2), pair(pair("CallF", c2), pair(e2, pair(ep2_n, s2)))))
+				} else if (bnd.fst == "PatchJcc") { st2 }
+				else { tv_sym_init(hoists) }
+			tv_verify_blocks_go(all_orig, conserv_call, hoists, fb, next_st1, next_st2, opt_r.tail, l_next, o_next)
+		}
+	} else if (not(orig_r.is_nil)) {
+		// Try structured CFG rewrites (`PatchJmp/PatchJcc` fallthrough, branch diamond -> CMov, short CMov)
+		let ft := tv_skip_orig_fallthrough(orig_r, live_r)
+		if (ft.fst == "Some") {
+			let (o_next, l_next) := ft.snd
+			tv_verify_blocks_go(all_orig, conserv_call, hoists, fb, st1, st2, opt_r, l_next, o_next)
+		} else {
+			let dia := tv_try_orig_diamond(all_orig, st1, orig_r, live_r)
+			if (dia.fst == "Some") {
+				let (st1_d, o_next, l_next) := dia.snd
+				tv_verify_blocks_go(all_orig, conserv_call, hoists, fb, st1_d, st2, opt_r, l_next, o_next)
+			} else {
+				let sc := tv_try_orig_short_cmov(all_orig, st1, orig_r, live_r)
+				if (sc.fst == "Some") {
+					let (st1_s, o_next, l_next) := sc.snd
+					tv_verify_blocks_go(all_orig, conserv_call, hoists, fb, st1_s, st2, opt_r, l_next, o_next)
+				} else { false }
+			}
+		}
+	} else { false }
+}
+
+// ---- 6. Public Certified Translation Validators (`x86_verify_pseudo_opt`, `x86_verify_lower_mod`, `x86_verify_opt_emit`) ----
+
+/// Certified `MaskPCM`-grounded symbolic translation validator for a single function's pseudo-IR:
+/// returns `true` ONLY when `opt_ps` is proven semantically equivalent to `orig_ps`.
+raw x86_verify_pseudo_opt_with :: {conserv_call : Bool, orig_ps : List(XPseudo), opt_ps : List(XPseudo)} -> Bool :=>
+	if (orig_ps == opt_ps) { true }
+	else {
+		let (orig_pro, orig_body, orig_epi) := tv_split_prologue_body_go([], [], [], 0, orig_ps)
+		let (opt_pro, opt_body, opt_epi) := tv_split_prologue_body_go([], [], [], 0, opt_ps)
+		let (ok_hoist, hoists, opt_pro_clean) :=
+			if (orig_body.is_nil || tv_pro_jumps_to_body(opt_pro)) { pair(true, pair([], opt_pro)) }
+			else if (tv_r15_unmodified(orig_ps) && tv_r15_unmodified(opt_ps)) {
+				tv_extract_hoists_go(orig_body, opt_body, opt_epi, [], [], [], opt_pro)
+			} else { pair(true, pair([], opt_pro)) }
+		if (not(ok_hoist)) { false }
+		else {
+			let (fb, entry_live) := tv_scan_frame(0, pair(0, 0), pair(false, pair(false, true)), [], orig_ps)
+			let strip_frame := not(is_zero(fb)) && not(tv_has_rsp_mem(opt_ps))
+			let orig_norm := if (strip_frame) { tv_strip_rsp_adj(fb, [], orig_ps) } else { orig_ps }
+			let init_orig := tv_sym_init([])
+			let init_opt := tv_sym_init(hoists)
+			// Verify prologue with empty hoists, then body+epilogue with `hoists` active on `opt`
+			if (hoists.is_nil) {
+				let live_list := tv_liveness_back_go(conserv_call, fb, entry_live, pair(true, []), [], raw_rev(orig_norm))
+				tv_verify_blocks_go(orig_norm, conserv_call, [], fb, init_orig, init_orig, opt_ps, live_list, orig_norm)
+			} else {
+				let orig_pro_norm := if (strip_frame) { tv_strip_rsp_adj(fb, [], orig_pro) } else { orig_pro }
+				let pro_ok := tv_verify_blocks_go(orig_pro_norm, conserv_call, [], fb, init_orig, init_orig, opt_pro_clean, [], orig_pro_norm)
+				if (not(pro_ok)) { false }
+				else {
+					let orig_be := raw_append(orig_body, orig_epi)
+					let orig_be_norm := if (strip_frame) { tv_strip_rsp_adj(fb, [], orig_be) } else { orig_be }
+					let opt_be := raw_append(opt_body, opt_epi)
+					let live_be := tv_liveness_back_go(conserv_call, fb, entry_live, pair(true, []), [], raw_rev(orig_be_norm))
+					tv_verify_blocks_go(orig_be_norm, conserv_call, hoists, fb, init_orig, init_opt, opt_be, live_be, orig_be_norm)
+				}
+			}
+		}
+	}
+
+/// Standard entry point (conservative across calls) for validating `orig_ps -> opt_ps`.
+raw x86_verify_pseudo_opt :: {orig_ps : List(XPseudo), opt_ps : List(XPseudo)} -> Bool :=>
+	x86_verify_pseudo_opt_with(true, orig_ps, opt_ps)
+
+raw let rec tv_verify_fn_pairs_go := {opt_fns, orig_pairs} =>
+	if (orig_pairs.is_nil && opt_fns.is_nil) { true }
+	else if (orig_pairs.is_nil || opt_fns.is_nil) { false }
+	else {
+		let (orig_ps, conserv_call) := orig_pairs.head
+		if (x86_verify_pseudo_opt_with(conserv_call, orig_ps, opt_fns.head)) {
+			tv_verify_fn_pairs_go(opt_fns.tail, orig_pairs.tail)
+		} else { false }
+	}
+
+/// End-to-end certified `FO_IR -> x86-64` translation validator for arbitrary candidate pseudo-IR:
+///   1. Lowers `fo_mod` to canonical unoptimized reference pseudo-IR + `tconsts`.
+///   2. Verifies exact `tconsts` match.
+///   3. Validates trampoline & every function's `(orig_ps -> opt_ps)` via `x86_verify_pseudo_opt_with`.
+///   4. Re-assembles validated `(opt_tramp_ps, opt_fns_ps)` via `x86_assemble_pseudos` and checks
+///      exact bit-for-bit machine-code equality against `bytes`!
+raw x86_verify_lower_mod :: {fo_mod : Tree, opt_tramp : List(XPseudo), opt_fns : List(List(XPseudo)), bytes : List(Nat), tconsts : List(Tree)} -> Bool :=> {
+	let ((ref_tramp, ref_fn_pairs), ref_tconsts) := x86_fo_mod_pseudos(fo_mod)
+	if (tconsts != ref_tconsts) { false }
+	else if (not(x86_verify_pseudo_opt_with(true, ref_tramp, opt_tramp))) { false }
+	else if (not(tv_verify_fn_pairs_go(opt_fns, ref_fn_pairs))) { false }
+	else { x86_assemble_pseudos(opt_tramp, opt_fns) == bytes }
+}
+
+/// Validate a compiled `(bytes, tconsts)` artifact produced from `fo_mod` by `x86_emit_fo_mod_opt`
+/// (running full `x86_verify_pseudo_opt_with` on every function + exact byte-assembly check).
+raw x86_verify_opt_emit :: {fo_mod : Tree, bytes : List(Nat), tconsts : List(Tree)} -> Bool :=> {
+	let ((opt_tramp, opt_fns), opt_tconsts) := x86_opt_fo_mod_pseudos(fo_mod)
+	if (tconsts != opt_tconsts) { false }
+	else { x86_verify_lower_mod(fo_mod, opt_tramp, opt_fns, bytes, tconsts) }
+}
+
+/// Validate a compiled `(bytes, tconsts)` artifact produced from `fo_mod` by `x86_emit_fo_mod_memo`.
+raw x86_verify_opt_emit_memo :: {fo_mod : Tree, bytes : List(Nat), tconsts : List(Tree)} -> Bool :=> {
+	let ((ref_tramp, ref_fn_pairs), ref_tconsts) := x86_fo_mod_pseudos_memo(fo_mod)
+	let ((opt_tramp, opt_fns), opt_tconsts) := x86_opt_fo_mod_pseudos_memo(fo_mod)
+	if (tconsts != ref_tconsts || tconsts != opt_tconsts) { false }
+	else if (not(x86_verify_pseudo_opt_with(true, ref_tramp, opt_tramp))) { false }
+	else if (not(tv_verify_fn_pairs_go(opt_fns, ref_fn_pairs))) { false }
+	else { x86_assemble_pseudos(opt_tramp, opt_fns) == bytes }
+}

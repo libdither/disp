@@ -287,13 +287,16 @@ export async function runDispMetaOptimizer(opts: RunDispMetaOpts): Promise<RunDi
       return cur
     }
 
-    // Build `MetaTools` from native `@x86`-accelerated handles
+    // Build `MetaTools` from native `@x86`-accelerated handles (including certified `lib/x86/verify.disp` TV)
     const toolsH = applyN(defOf("_meta_tools"), [
       bound.emitFoModFn as unknown as Tree,
       bound.emitFoModOptFn as unknown as Tree,
+      (bound.emitFoModMemoFn ?? bound.emitFoModOptFn) as unknown as Tree,
       harness.proposeFoCandsFn as unknown as Tree,
       harness.simFoModX4Fn as unknown as Tree,
       harness.verifyOptModFn as unknown as Tree,
+      harness.verifyX86OptEmitFn as unknown as Tree,
+      harness.verifyX86OptEmitMemoFn as unknown as Tree,
       harness.defaultCpuModelH as unknown as Tree,
     ])
 

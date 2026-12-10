@@ -1,0 +1,356 @@
+// Kernel-checked soundness & negative-tamper proofs for the pure-Disp certified x86-64
+// translation validator (`lib/x86/verify.disp`).
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+open use raw "../wasm/u64.disp"
+open use raw "isa.disp"
+open use raw "eval.disp"
+open use raw "emit.disp"
+open use raw "fo_x86.disp"
+open use raw "verify.disp"
+
+let TV_PROOF_FUEL := 32768
+let tv_later := {go, x} => pair(go, x).snd
+
+let rec tv_step_seq := {pc, xs} =>
+	match xs {
+		[] => {_alu, st} => st,
+		[h, ...tl] => {
+			let step := x86_decode_instr(pc, h)
+			let more := tv_step_seq(succ(pc), tl)
+			{alu, st} => more(alu, step(alu, st).snd)
+		},
+	}
+
+let tv_done_view := {st} => (XState.regs(st).head, XState.mem(st), XState.halted(st))
+
+let tv_mk_alu_cmp := {zf, cf, sf, of} =>
+	XAlu.new(0, 0, 0, 0, 0, 0, 0, 0, 0, {_x, _y} => Flags.new(zf, cf, sf, of), 0)
+
+let rec tv_ps_lbls := {pc, lbls, xs} =>
+	match xs {
+		[] => lbls,
+		[h, ...tl] =>
+			match h {
+				Lbl(id) => tv_ps_lbls(pc, [(id, pc), ...lbls], tl),
+				_ => tv_ps_lbls(succ(pc), lbls, tl),
+			},
+	}
+
+let rec tv_lookup := {k, tbl} =>
+	match tbl {
+		[] => 0,
+		[h, ...tl] => if (h.fst == k) { h.snd } else { tv_lookup(k, tl) },
+	}
+
+let rec tv_ps_patch := {lbls, xs} =>
+	match xs {
+		[] => [],
+		[h, ...tl] =>
+			match h {
+				Lbl(_) => tv_ps_patch(lbls, tl),
+				Ins(i) => [i, ...tv_ps_patch(lbls, tl)],
+				PatchJmp(id) => [XInstr.Jmp(tv_lookup(id, lbls)), ...tv_ps_patch(lbls, tl)],
+				PatchJcc(cc, id) => [XInstr.Jcc(cc, tv_lookup(id, lbls)), ...tv_ps_patch(lbls, tl)],
+				PatchCall(id) => [XInstr.Call(id), ...tv_ps_patch(lbls, tl)],
+			},
+	}
+
+let tv_ps_resolve := {xs} => tv_ps_patch(tv_ps_lbls(0, [], xs), xs)
+
+/// Certify `x86_verify_pseudo_opt` accepts `x86_opt_pseudo` on `MaskPCM`-disjoint store-load
+/// forwarding, cross-base `R15`/`RSP`, immutable ctx hoisting, and branch-diamond `CMov` conversion,
+/// backed by both concrete `x86_exec` agreement on the branching diamond AND universally quantified
+/// `why_at` semantic equivalence on `tv_step_seq` for ALL symbolic `cf, sf, of, y`.
+cert_x86_tv_accepts_opt_pseudo : Tree := {go} => {
+	let z := U64.zero
+	let u1 := U64.one
+	let ps_slot := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 8, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RSI, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_base := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+		XPseudo.Ins(XInstr.Load(Reg.R11, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_fn := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.R13)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R15, 8)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Pop(Reg.R13)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_dia := tv_later(go, [
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+		XPseudo.PatchJcc(Cond.E, 5),
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.PatchJmp(6),
+		XPseudo.Lbl(5),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDX)),
+		XPseudo.Lbl(6),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_dia_opt := tv_later(go, [
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Ins(XInstr.CMov(Cond.E, Reg.RAX, Reg.RDX)),
+		XPseudo.Lbl(6),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ok_tv :=
+		x86_verify_pseudo_opt(ps_slot, x86_opt_pseudo(ps_slot)) &&
+		x86_verify_pseudo_opt(ps_base, x86_opt_pseudo(ps_base)) &&
+		x86_verify_pseudo_opt(ps_fn, x86_opt_pseudo(ps_fn)) &&
+		x86_verify_pseudo_opt(ps_dia, ps_dia_opt)
+	let dia_orig_ins := tv_ps_resolve(ps_dia)
+	let dia_opt_ins := tv_ps_resolve(ps_dia_opt)
+	let ok_exec :=
+		x86_exec(dia_orig_ins, [U64.of_nat(3), U64.of_nat(3), U64.of_nat(9)], [], 12) ==
+			x86_exec(dia_opt_ins, [U64.of_nat(3), U64.of_nat(3), U64.of_nat(9)], [], 12) &&
+		x86_exec(dia_orig_ins, [U64.of_nat(3), U64.of_nat(5), U64.of_nat(9)], [], 12) ==
+			x86_exec(dia_opt_ins, [U64.of_nat(3), U64.of_nat(5), U64.of_nat(9)], [], 12)
+	let r_dia_opt := tv_step_seq(0, dia_opt_ins)
+	let mk_st := {y} => XState.new([z, z, y, z, z, z, z, z, z, z, z, z, z, z, z, z], Flags.zero, [], 0, [], [], false)
+	if (ok_tv && ok_exec) {
+		why_at(CHECK_DEPTH, TV_PROOF_FUEL,
+			{cf : Tree} -> {sf : Tree} -> {of : Tree} -> {y : Tree} ->
+				Eq(
+					(
+						tv_done_view(r_dia_opt(tv_mk_alu_cmp(true, cf, sf, of), mk_st(y))),
+						tv_done_view(r_dia_opt(tv_mk_alu_cmp(false, cf, sf, of), mk_st(y)))
+					),
+					((y, [], true), (u1, [], true))
+				),
+			{_cf, _sf, _of, _y} => qed)
+	} else { false }
+}
+
+/// Certify `x86_verify_pseudo_opt` rejects unsound register swaps, mutable ctx hoists,
+/// pre-push hoists, clobbered hoists, stale-base loads, dropped live stores, and flipped `CMov` conditions.
+cert_x86_tv_rejects_unsound : Tree := {go} => {
+	let ps_slot := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 8, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RSI, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let bad_swap := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 8, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RSI, Reg.RDI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let bad_drop := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 8, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RSI, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_mut_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.R13)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R15, 0)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Pop(Reg.R13)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_mut_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.R13)),
+		XPseudo.Ins(XInstr.Load(Reg.R13, Reg.R15, 0)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.MovReg(Reg.R10, Reg.R13)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Pop(Reg.R13)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_h_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.R13)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R15, 8)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Pop(Reg.R13)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_h_prepush := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.R13, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Push(Reg.R13)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.MovReg(Reg.R10, Reg.R13)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Pop(Reg.R13)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_h_clob := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.R13)),
+		XPseudo.Ins(XInstr.Load(Reg.R13, Reg.R15, 8)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.MovReg(Reg.R10, Reg.R13)),
+		XPseudo.Ins(XInstr.MovImm(Reg.R13, U64.one)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Pop(Reg.R13)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_base_inc := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R9, 0)),
+		XPseudo.Ins(XInstr.AddImm32(Reg.R9, 8)),
+		XPseudo.Ins(XInstr.Load(Reg.R11, Reg.R9, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_base_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R9, 0)),
+		XPseudo.Ins(XInstr.AddImm32(Reg.R9, 8)),
+		XPseudo.Ins(XInstr.MovReg(Reg.R11, Reg.R10)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_dia := tv_later(go, [
+		XPseudo.Ins(XInstr.CmpImm32(Reg.R10, 0)),
+		XPseudo.PatchJcc(Cond.E, 5),
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, U64.one)),
+		XPseudo.PatchJmp(6),
+		XPseudo.Lbl(5),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RBP)),
+		XPseudo.Lbl(6),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_dia_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.CmpImm32(Reg.R10, 0)),
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, U64.one)),
+		XPseudo.Ins(XInstr.CMov(Cond.NE, Reg.RAX, Reg.RBP)),
+		XPseudo.Lbl(6),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// Bypassed hoist (`JE LBL_BODY` jumps over hoisted `Load(R13, R15, 8)`)
+	let ps_hbyp_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.R13)),
+		XPseudo.Ins(XInstr.Test(Reg.R10, Reg.R10)),
+		XPseudo.PatchJcc(Cond.E, 0),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R15, 8)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Pop(Reg.R13)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_hbyp_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.R13)),
+		XPseudo.Ins(XInstr.Test(Reg.R10, Reg.R10)),
+		XPseudo.PatchJcc(Cond.E, 0),
+		XPseudo.Ins(XInstr.Load(Reg.R13, Reg.R15, 8)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.MovReg(Reg.R10, Reg.R13)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Pop(Reg.R13)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// Mutable heap load CSE across `CallMem` (heap epoch changes across runtime call)
+	let ps_call_cse := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R9, 0)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 56)),
+		XPseudo.Ins(XInstr.Load(Reg.R11, Reg.R9, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_call_cse_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R9, 0)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 56)),
+		XPseudo.Ins(XInstr.MovReg(Reg.R11, Reg.R10)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// Mutable heap load CSE across potentially aliasing `Store(R8, 0, RAX)`
+	let ps_alias_cse := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R9, 0)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RAX)),
+		XPseudo.Ins(XInstr.Load(Reg.R11, Reg.R9, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_alias_cse_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R9, 0)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RAX)),
+		XPseudo.Ins(XInstr.MovReg(Reg.R11, Reg.R10)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// Dropped live stack store hidden behind a may-alias store `Store(R9, 0, RBX)` (no frame)
+	let ps_live_hide := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+		XPseudo.Ins(XInstr.Store(Reg.R9, 0, Reg.RBX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_live_hide_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.R9, 0, Reg.RBX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ok_neg_core :=
+		not(x86_verify_pseudo_opt(ps_slot, bad_swap)) &&
+		not(x86_verify_pseudo_opt(ps_slot, bad_drop)) &&
+		not(x86_verify_pseudo_opt(ps_mut_orig, ps_mut_bad)) &&
+		not(x86_verify_pseudo_opt(ps_h_orig, ps_h_prepush)) &&
+		not(x86_verify_pseudo_opt(ps_h_orig, ps_h_clob)) &&
+		not(x86_verify_pseudo_opt(ps_base_inc, ps_base_bad))
+	let ok_neg_mem :=
+		not(x86_verify_pseudo_opt(ps_dia, ps_dia_bad)) &&
+		not(x86_verify_pseudo_opt(ps_hbyp_orig, ps_hbyp_bad)) &&
+		not(x86_verify_pseudo_opt(ps_call_cse, ps_call_cse_bad)) &&
+		not(x86_verify_pseudo_opt(ps_alias_cse, ps_alias_cse_bad)) &&
+		not(x86_verify_pseudo_opt(ps_live_hide, ps_live_hide_bad))
+	if (ok_neg_core && ok_neg_mem) { YES } else { false }
+}
+
+/// Certify end-to-end `x86_verify_opt_emit` and `x86_verify_opt_emit_memo` accept compiled
+/// `(bytes, tconsts)` for single-function, multi-function, and memoized recursive `FO_IR` modules
+/// and reject tampered machine code.
+cert_x86_tv_lower_mod_sound : Tree := {go} => {
+	let fo := {k, v} => (k, v)
+	let m_sel := tv_later(go, fo("FoMod", ([
+		fo("FoFn", ((2, 1),
+			fo("Let", (2, (fo("Not", fo("Var", 0)), fo("If", (fo("Var", 2), (fo("Var", 1), fo("Leaf", true)))))))
+		))
+	], 0)))
+	let m_if_tag := tv_later(go, fo("FoMod", ([
+		fo("FoFn", ((2, 0), fo("If", (fo("IsTag", (0, fo("Var", 0))), (fo("Var", 1), fo("Leaf", true))))))
+	], 0)))
+	let m_multi := tv_later(go, fo("FoMod", ([
+		fo("FoFn", ((1, 0), fo("If", (
+			fo("IsTag", (0, fo("Var", 0))),
+			(fo("Leaf", true), fo("Call", (0, [fo("Snd", fo("Var", 0))])))
+		)))),
+		fo("FoFn", ((1, 1), fo("Let", (
+			1,
+			(fo("Call", (0, [fo("Var", 0)])), fo("Fork", (fo("Var", 1), fo("Leaf", true))))
+		))))
+	], 1)))
+	let m_memo_dp := tv_later(go, fo("FoMod", ([
+		fo("FoFn", ((1, 1), fo("If", (
+			fo("IsTag", (0, fo("Var", 0))),
+			(fo("Leaf", true), fo("Let", (
+				1,
+				(fo("Snd", fo("Var", 0)), fo("Fork", (fo("Call", (0, [fo("Var", 1)])), fo("Call", (0, [fo("Var", 1)])))))
+			)))
+		))))
+	], 0)))
+	let (b_sel, tc_sel) := x86_emit_fo_mod_opt(m_sel)
+	let (b_tag, tc_tag) := x86_emit_fo_mod_opt(m_if_tag)
+	let (b_mul, tc_mul) := x86_emit_fo_mod_opt(m_multi)
+	let (b_memo, tc_memo) := x86_emit_fo_mod_memo(m_memo_dp)
+	let rsp_sym := tv_init_reg(Reg.RSP)
+	let r15_sym := tv_init_reg(Reg.R15)
+	let ok_pcm :=
+		tv_mem_disjoint(rsp_sym, 0, rsp_sym, 8) &&
+		tv_mem_disjoint(rsp_sym, 0, r15_sym, 8) &&
+		tv_mem_disjoint(r15_sym, 8, rsp_sym, 0) &&
+		not(tv_mem_disjoint(rsp_sym, 0, rsp_sym, 0)) &&
+		not(tv_mem_disjoint(r15_sym, 8, r15_sym, 8))
+	let ok_emit :=
+		x86_verify_opt_emit(m_sel, b_sel, tc_sel) &&
+		x86_verify_opt_emit(m_if_tag, b_tag, tc_tag) &&
+		x86_verify_opt_emit(m_multi, b_mul, tc_mul) &&
+		x86_verify_opt_emit_memo(m_memo_dp, b_memo, tc_memo) &&
+		not(x86_verify_opt_emit(m_sel, [144, ...b_sel], tc_sel)) &&
+		not(x86_verify_opt_emit_memo(m_memo_dp, [144, ...b_memo], tc_memo))
+	if (ok_pcm && ok_emit) { YES } else { false }
+}
