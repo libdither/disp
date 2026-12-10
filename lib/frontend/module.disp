@@ -281,6 +281,10 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_rec_fields, is_
 				if (did_bind && is_stem(opt_cir) && bound_v == val_tree) {
 					st_add_core_entry(fs_core_map(fs), bound_v, opt_cir.fst)
 				} else { fs_core_map(fs) }
+			let export_cirs1 :=
+				if (did_bind && not(is_priv) && is_stem(opt_cir) && bound_v == val_tree) {
+					cons(pair(nm, opt_cir.fst), fs_export_cirs(fs))
+				} else { fs_export_cirs(fs) }
 
 			let next_fs := mk_front_state([
 				bindings1,
@@ -298,7 +302,8 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_rec_fields, is_
 				t,
 				vocab,
 				fs_is_barrel(fs),
-				core_map1
+				core_map1,
+				export_cirs1
 			])
 			step_emit_item(pair(if (is_priv) { "Let" } else { "Def" }, nm), next_fs)
 		}
@@ -315,6 +320,9 @@ raw let splice_open_art := {fs, path, mod_art, cache_key, rest_items} => {
 	let cache1 := cons(pair(cache_key, mod_art), fs_mod_cache(fs))
 	let deltas1 := cons(delta_open(path), fs_deltas_rev(fs))
 	let core_map1 := st_merge_core_map(art_core_map(mod_art), fs_core_map(fs))
+	let export_cirs1 :=
+		if (fs_is_barrel(fs)) { st_splice_bindings(art_export_cirs(mod_art), fs_export_cirs(fs)) }
+		else { fs_export_cirs(fs) }
 	mk_front_state([
 		bindings1,
 		exports1,
@@ -331,7 +339,8 @@ raw let splice_open_art := {fs, path, mod_art, cache_key, rest_items} => {
 		t,
 		fs_vocab(fs),
 		fs_is_barrel(fs),
-		core_map1
+		core_map1,
+		export_cirs1
 	])
 }
 
@@ -373,6 +382,7 @@ raw front_start_items :: {cfg : Tree, items : List(Tree)} -> Tree :=> {
 		t,
 		cfg_vocab(cfg),
 		is_barrel,
+		[],
 		[]
 	])
 }
@@ -404,12 +414,13 @@ raw front_step :: {fs : Tree} -> Tree :=>
 					if (is_abs && not(hyps_rev.is_nil)) {
 						abstract_exports_go(st_rev(hyps_rev), raw_exports)
 					} else { raw_exports }
-				let art := mk_mod_art_with_core(
+				let art := mk_mod_art_full(
 					final_exports,
 					fs_rec_meta(fs),
 					st_rev(fs_tests_rev(fs)),
 					st_rev(fs_deltas_rev(fs)),
-					fs_core_map(fs)
+					fs_core_map(fs),
+					fs_export_cirs(fs)
 				)
 				step_done(art)
 			}

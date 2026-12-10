@@ -6,7 +6,7 @@ import { parseProgram } from "../src/compile.js"
 import { parseItems } from "../src/parse.js"
 import { lintSource } from "../src/lint/index.js"
 import { wasmEvalAvailable, wasmEvalBackend, type WasmEvalSession } from "../src/eval/wasm-eval.js"
-import { autoCompileDispFiles } from "../evaluators/wasm-eval/flywheel/auto-compile.js"
+import { pureCompileDispFiles } from "../evaluators/wasm-eval/flywheel/pure-wasm.js"
 import type { Tree } from "../src/eval/eager.js"
 import type { Session } from "../src/eval/types.js"
 
@@ -197,7 +197,7 @@ raw mutual {
 }
 `
       writeFileSync(fpath, src, "utf8")
-      const compiled = autoCompileDispFiles(s, [fpath], {
+      const compiled = pureCompileDispFiles(s, [fpath], {
         raw: true,
         filterNames: new Set(["p_expr"]),
       })

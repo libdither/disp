@@ -15,7 +15,7 @@ import { RefinementStore, hashTreeHandle } from "../src/opt/store.js"
 import { createOptInstaller } from "../src/run.js"
 import type { Session } from "../src/eval/types.js"
 import type { Tree } from "../src/eval/eager.js"
-import { autoCompileDispFiles } from "../evaluators/wasm-eval/flywheel/auto-compile.js"
+import { pureCompileDispFiles } from "../evaluators/wasm-eval/flywheel/pure-wasm.js"
 
 const tmpDirs: string[] = []
 function makeTempDir(prefix = "disp-defaults-"): string {
@@ -59,7 +59,7 @@ describe.skipIf(!wasmEvalAvailable())("src/run.ts and build-wasm.ts defaults", (
 
     const s = wasmEvalBackend.createSession()
     try {
-      const { compiled } = autoCompileDispFiles(s, [modFile], { raw: true, filterNames: new Set(["my_id"]) })
+      const { compiled } = pureCompileDispFiles(s, [modFile], { raw: true, filterNames: new Set(["my_id"]) })
       expect(compiled.length).toBe(1)
       const def = compiled[0]
       const store = new RefinementStore(storeDir)
