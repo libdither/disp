@@ -7,6 +7,14 @@
     type BoundMetric,
     type PowerStratum,
   } from './power-bounds'
+  import {
+    BOUNDS_AS_OF,
+    credenceQuantile,
+    densityCells,
+    fmtCompact,
+    getCredenceColumns,
+    tierCdf,
+  } from './credence'
 
   interface CheckerNodeLike {
     id: string
@@ -302,6 +310,27 @@
     if (!inspLive || inspLive.logicalAnchors.length === 0) return inspStratum.cut
     return '[' + inspLive.logicalAnchors.map(id => nodeById.get(id)?.label ?? id.slice(0, 8)).join(', ') + ']'
   })
+
+  // Compact two-hump credence density preview for the selected tier & active metric
+  const inspCredence = $derived.by(() => {
+    const modelKey = activeMetric === 'bb' ? 'tm' : activeMetric === 'bt' ? 'bt' : 'blc'
+    const col = getCredenceColumns('native').find(c => c.key === modelKey)
+    if (!col) return null
+    const sp = col.spec(inspStratum.spineRank)
+    if (!sp) return null
+    const c = tierCdf({ model: col.key, L: col.L, F: col.F, records: sp.records, w: 0.5, k: 0 })
+    const eOnly = tierCdf({ model: col.key, L: col.L, F: col.F, records: sp.records, w: 1, k: 0 })
+    const gOnly = tierCdf({ model: col.key, L: col.L, F: col.F, records: sp.records, w: 0, k: 0 })
+    const cells = densityCells(c, col.L, c.Ustar, 24)
+    const cap = Math.max(1e-9, ...cells)
+    return {
+      L: col.L,
+      Ustar: c.Ustar,
+      earlyMed: credenceQuantile(eOnly, 0.5),
+      golfMed: credenceQuantile(gOnly, 0.5),
+      opacities: cells.map(v => (0.08 + 0.88 * Math.sqrt(v / cap)).toFixed(3)),
+    }
+  })
 </script>
 
 <!-- 4-column hairline scorecard matching /status View 01 -->
@@ -313,19 +342,19 @@
   </div>
   <div class="pt-kpi">
     <div class="pt-kicker">Pinned Core (H_FULL)</div>
-    <div class="pt-kpi-v ok">15,394 DAG</div>
-    <div class="pt-kpi-sub">0 extra axioms · Lean 4 &amp; Rocq 9</div>
+    <div class="pt-kpi-v ok">14,584 DAG</div>
+    <div class="pt-kpi-sub">M3_FULL: 73.2k BT · native ZF: 3,312 BT</div>
   </div>
   <div class="pt-kpi">
     <div class="pt-kicker">Gödel Ceiling</div>
     <div class="pt-kpi-v warn">H_IMPRED | κ_ω</div>
-    <div class="pt-kpi-sub">Bare provers stop at System Fω / Z₂</div>
+    <div class="pt-kpi-sub">Native Z₂: 3,368 BT · ZF: 3,162 BLC</div>
   </div>
   <div class="pt-kpi">
-    <div class="pt-kicker">ZFC Horizon Anchor</div>
-    <div class="pt-kpi-v">BB ≤ 643</div>
+    <div class="pt-kicker">TM Horizon ({BOUNDS_AS_OF})</div>
+    <div class="pt-kpi-v">BB ≤ 171 (ZF)</div>
     <div class="pt-kpi-sub">
-      Ridenour TM · solved at H_TG
+      NF ≤ 159 · ZFC+I3 ≤ 276
       {#if kernelHash}· <span class="mono">{kernelHash.slice(0, 8)}</span>{/if}
       · <span class={acyclic ? 'ok' : 'err'}>{acyclic ? 'ACYCLIC' : 'CYCLE'}</span>
     </div>
@@ -408,8 +437,8 @@
     <strong>Proof geometry vs. BB shadow:</strong> Each tier adds a clean structural law (W-types, universe reflection,
     embeddings) whose relative soundness proof is a short compositional translation — not a chaotic Busy Beaver oracle.
     The <span class="mono">BB(n)</span> / <span class="mono">BT(n)</span> numbers are <strong>best-known upper bounds</strong>
-    on each tier's smallest undecided bug-hunter (code-golfing shrinks the integer, e.g. ZFC
-    <span class="mono">7,910 → 643</span>, without changing proof power).
+    on each tier's smallest undecided bug-hunter (code-golfing shrinks the integer, e.g. ZF
+    <span class="mono">7,910 → 171</span> and disp <span class="mono">BT</span> <span class="mono">223×–566×</span>, without changing proof power).
   </div>
 </section>
 
@@ -653,6 +682,19 @@
             <div class="pt-bbn">{inspStratum.bblam.note}</div>
           </div>
         </div>
+        {#if inspCredence}
+          <div class="pt-cred-wrap" title="Two-hump log-axis credence density (w = 0.5, k = 0) between frontier L and verified bound U*">
+            <div class="pt-cred-strip" aria-hidden="true">
+              {#each inspCredence.opacities as op}
+                <span class="pt-cred-cell" style={`opacity:${op}`}></span>
+              {/each}
+            </div>
+            <div class="pt-cred-cap mono">
+              <span>[{inspCredence.L} .. {fmtCompact(inspCredence.Ustar)}]</span>
+              <span>early ≈{fmtCompact(inspCredence.earlyMed)} · golf ≈{fmtCompact(inspCredence.golfMed)}</span>
+            </div>
+          </div>
+        {/if}
       </div>
       <div class="pt-insp-sec">
         <span class="pt-kicker">Minimal Logical Anchor Cut</span>
@@ -730,6 +772,19 @@
             <div class="pt-bbn">{inspStratum.bblam.note}</div>
           </div>
         </div>
+        {#if inspCredence}
+          <div class="pt-cred-wrap" title="Two-hump log-axis credence density (w = 0.5, k = 0) between frontier L and verified bound U*">
+            <div class="pt-cred-strip" aria-hidden="true">
+              {#each inspCredence.opacities as op}
+                <span class="pt-cred-cell" style={`opacity:${op}`}></span>
+              {/each}
+            </div>
+            <div class="pt-cred-cap mono">
+              <span>[{inspCredence.L} .. {fmtCompact(inspCredence.Ustar)}]</span>
+              <span>early ≈{fmtCompact(inspCredence.earlyMed)} · golf ≈{fmtCompact(inspCredence.golfMed)}</span>
+            </div>
+          </div>
+        {/if}
       </div>
 
       <div class="pt-insp-sec">
@@ -1100,6 +1155,10 @@
   .pt-bbk { font-family: var(--font-mono); font-size: 0.63rem; font-weight: 700; color: var(--accent); }
   .pt-bbv { font-family: var(--font-mono); font-size: 0.7rem; font-weight: 700; margin-top: 2px; }
   .pt-bbn { font-size: 0.66rem; color: var(--fg-muted); margin-top: 2px; line-height: 1.32; }
+  .pt-cred-wrap { margin-top: 6px; padding: 5px 7px; border-radius: 5px; border: 1px solid var(--border); background: var(--bg-panel); }
+  .pt-cred-strip { display: grid; grid-template-columns: repeat(24, 1fr); height: 8px; border-radius: 2px; overflow: hidden; background: var(--bg-code); }
+  .pt-cred-cell { background: var(--accent); display: block; height: 100%; }
+  .pt-cred-cap { display: flex; justify-content: space-between; font-size: 0.65rem; color: var(--fg-muted); margin-top: 4px; }
 
   .pt-cut-box {
     padding: 7px 8px;
