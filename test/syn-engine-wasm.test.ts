@@ -42,7 +42,7 @@ interface SynManifest {
 }
 
 describe("Progressive Multi-Lingual BiSyn VM — Flywheel WASM Compilation", () => {
-  it("compiles all 7 pure-Disp VM exports from lib/syntax/vm.disp to valid WebAssembly 1.0 matching Disp eval", () => {
+  it("compiles all 8 pure-Disp VM exports from lib/syntax/vm.disp to valid WebAssembly 1.0 matching Disp eval", () => {
     const session = (
       wasmEvalAvailable()
         ? wasmEvalBackend.createSession({ defaultBudget: 300_000_000 })
@@ -57,6 +57,7 @@ describe("Progressive Multi-Lingual BiSyn VM — Flywheel WASM Compilation", () 
       "vm_flatten_green",
       "vm_parse_ast",
       "vm_pretty",
+      "vm_complete_at",
     ])
     const arities = new Map<string, number>([
       ["vm_compile_grammar", 5],
@@ -66,6 +67,7 @@ describe("Progressive Multi-Lingual BiSyn VM — Flywheel WASM Compilation", () 
       ["vm_flatten_green", 1],
       ["vm_parse_ast", 3],
       ["vm_pretty", 3],
+      ["vm_complete_at", 3],
     ])
 
     const { compiled, skipped } = pureCompileDispFiles(
@@ -74,7 +76,7 @@ describe("Progressive Multi-Lingual BiSyn VM — Flywheel WASM Compilation", () 
       { filterNames: targets, arities, raw: true },
     )
     expect(skipped).toEqual([])
-    expect(compiled.length).toBe(7)
+    expect(compiled.length).toBe(8)
 
     const emitted = emitMultiExportWasm(compiled.map(c => ({ name: c.name, module: c.wasmModule })))
     expect(WebAssembly.validate(emitted.bytes)).toBe(true)
@@ -86,6 +88,7 @@ describe("Progressive Multi-Lingual BiSyn VM — Flywheel WASM Compilation", () 
     expect(shippedBytes.length).toBe(emitted.bytes.length)
     expect(Object.keys(manifest.exports).sort()).toEqual([
       "vm_compile_grammar",
+      "vm_complete_at",
       "vm_flatten_green",
       "vm_lex",
       "vm_parse_ast",
@@ -103,7 +106,16 @@ describe("Progressive Multi-Lingual BiSyn VM — Flywheel WASM Compilation", () 
       "rust",
       "scheme",
     ])
-    expect(Object.keys(manifest.bisyn).sort()).toEqual(["compact", "dense", "disp", "haskell", "scheme"])
+    expect(Object.keys(manifest.bisyn).sort()).toEqual([
+      "compact",
+      "dense",
+      "disp",
+      "elixir",
+      "haskell",
+      "python",
+      "rust",
+      "scheme",
+    ])
     expect(manifest.extensions.length).toBeGreaterThanOrEqual(11)
 
     const rt = instantiateTreeWasm(shippedBytes, manifest.tconsts, session)
@@ -207,11 +219,14 @@ describe("Progressive Multi-Lingual BiSyn VM — Flywheel WASM Compilation", () 
     expect(decodeList(cPy.right)).toEqual([])
     expect(decodeStr(assertEq("vm_flatten_green", [cPy.left]))).toBe(sPy)
 
-    // 6. Reversible `BiSyn` VM (`vm_parse_ast` + `vm_pretty`):
-    //    `FNoNewline`, `FPeekBalanced`, `FOptLit`, and 5-dialect WASM==Disp transpilation ring
+    // 6. Reversible `BiSyn` VM (`vm_parse_ast` + `vm_pretty` + `vm_complete_at`):
+    //    `FNoNewline`, `FPeekBalanced`, `FOptLit`, and 8-dialect WASM==Disp transpilation ring
     const gtBiDisp = loadTreeDag(session, manifest.bisyn.disp.table, leaf)
     const gtBiHs = loadTreeDag(session, manifest.bisyn.haskell.table, leaf)
+    const gtBiRs = loadTreeDag(session, manifest.bisyn.rust.table, leaf)
+    const gtBiPy = loadTreeDag(session, manifest.bisyn.python.table, leaf)
     const gtBiScm = loadTreeDag(session, manifest.bisyn.scheme.table, leaf)
+    const gtBiEx = loadTreeDag(session, manifest.bisyn.elixir.table, leaf)
     const gtBiCmp = loadTreeDag(session, manifest.bisyn.compact.table, leaf)
     const gtBiDns = loadTreeDag(session, manifest.bisyn.dense.table, leaf)
 
@@ -249,19 +264,25 @@ describe("Progressive Multi-Lingual BiSyn VM — Flywheel WASM Compilation", () 
     }
     expect(session.equal!(astOf(pLet), astOf(pLetNoSemi))).toBe(true)
 
-    // 6d. Native WASM==Disp 5-dialect round-trip & transpilation (Disp <-> Haskell <-> Scheme <-> Compact <-> Dense)
+    // 6d. Native WASM==Disp 8-dialect round-trip & transpilation
     const biExpr = "{ x } => { let y := x + 1; if (y == 0) { 1 } else { inc (y * 2) } }"
     const baseAst = astOf(assertEq("vm_parse_ast", [gtBiDisp, str("expr"), assertEq("vm_lex", [gtBiDisp, str(biExpr)])]))
     const expectedRendered: Record<string, string> = {
       haskell: "\\ x -> let y = x + 1 in if y == 0 then 1 else inc (y * 2)",
+      rust: "| x | { let y = x + 1; if y == 0 { 1 } else { inc (y * 2) } }",
+      python: "lambda x : let y = x + 1 in 1 if y == 0 else inc (y * 2)",
       scheme: "(lambda (x) (let ((y (+ x 1))) (if (== y 0) 1 (inc (* y 2)))))",
+      elixir: "fn x -> let y = x + 1 in if y == 0, do : 1, else : inc (y * 2) end",
       compact: "\\ x -> let y := x + 1; if y == 0 ? 1 : inc (y * 2)",
       dense: "\\ x := y + x 1 ? == y 0 1 @ inc * y 2",
       disp: biExpr,
     }
     for (const [id, gt] of [
       ["haskell", gtBiHs],
+      ["rust", gtBiRs],
+      ["python", gtBiPy],
       ["scheme", gtBiScm],
+      ["elixir", gtBiEx],
       ["compact", gtBiCmp],
       ["dense", gtBiDns],
       ["disp", gtBiDisp],
@@ -273,6 +294,19 @@ describe("Progressive Multi-Lingual BiSyn VM — Flywheel WASM Compilation", () 
       expect(txt).toBe(expectedRendered[id])
       const back = assertEq("vm_parse_ast", [gt, str("expr"), assertEq("vm_lex", [gt, str(txt)])])
       expect(session.equal!(astOf(back), baseAst)).toBe(true)
+    }
+
+    // 6f. Grammar-derived cursor autocomplete (`vm_complete_at`) matches Disp eval bit-for-bit
+    for (const [gt, prefix, mustHave] of [
+      [gtBiCmp, "if b ", "?"],
+      [gtBiHs, "if b ", "then"],
+      [gtBiRs, "if b { 1 } ", "else"],
+      [gtBiEx, "fn x ", "->"],
+      [gtBiDns, "", "?"],
+    ] as const) {
+      const compH = assertEq("vm_complete_at", [gt, str("expr"), assertEq("vm_lex", [gt, str(prefix)])])
+      const exps = decodeList(compH).map(decodeStr)
+      expect(exps).toContain(mustHave)
     }
 
     // 6e. Full module round-trip with `#raw` header and `@id` item markers (Disp <-> Compact <-> Dense, exact WASM==Disp)

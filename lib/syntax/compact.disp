@@ -218,3 +218,65 @@ raw dense_disp_syn := carve(bisyn_core_grammar, append([
 	bi_raw_dense, bi_item_sep_none, bi_test_dense, bi_pi_dense, bi_arrow_dense,
 	bi_bin_polish, bi_app_polish, bi_lam_dense, bi_let_dense, bi_if_dense
 ], bi_def_dense))
+
+// Additional reversible `BiSyn` dialects for Rust, Python, and Elixir skins
+
+raw bi_lam_rust := handle2("Lam", {p, b} =>
+	Syn.Build("Lam", Syn.Seq(between("|", "|", p), b)))
+
+raw bi_let_rust := handle3("Let", {x, v, b} =>
+	Syn.Build("Let", between("{", "}", seq3(skip_l("let", x), skip_l("=", v), skip_l(";", b)))))
+
+raw bi_if_rust := handle3("If", {c, t_b, e_b} =>
+	Syn.Build("If", seq3(skip_l("if", c), between("{", "}", t_b), skip_l("else", between("{", "}", e_b)))))
+
+raw bi_test_rust := handle2("TestItem", {lhs, rhs} =>
+	Syn.Build("Test", skip_l("assert_eq", skip_l("!", skip_r(between("(", ")", Syn.Seq(lhs, skip_l(",", rhs))), ";")))))
+
+raw bi_def_rust := [
+	handle3("DefTyped", {nm, ty, v} =>
+		Syn.Build("DefTyped", seq3(skip_l("const", nm), skip_l(":", ty), skip_l("=", skip_r(v, ";"))))),
+	handle2("DefUntyped", {nm, v} =>
+		Syn.Build("Def", Syn.Seq(skip_l("const", nm), skip_l("=", skip_r(v, ";")))))
+]
+
+raw bi_lam_python := handle2("Lam", {p, b} =>
+	Syn.Build("Lam", Syn.Seq(skip_l("lambda", p), skip_l(":", b))))
+
+raw bi_if_python := handle3("If", {c, _t_b, e_b} =>
+	Syn.Build("If", Syn.Perm("rot3", seq3(Syn.Ref("bin"), skip_l("if", c), skip_l("else", e_b)))))
+
+raw bi_test_assert := handle2("TestItem", {lhs, rhs} =>
+	Syn.Build("Test", Syn.Seq(skip_l("assert", lhs), skip_l("==", rhs))))
+
+raw bi_def_eq := [
+	handle3("DefTyped", {nm, ty, v} => Syn.Build("DefTyped", seq3(nm, skip_l(":", ty), skip_l("=", v)))),
+	handle2("DefUntyped", {nm, v} => Syn.Build("Def", Syn.Seq(nm, skip_l("=", v))))
+]
+
+raw bi_lam_elixir := handle2("Lam", {p, b} =>
+	Syn.Build("Lam", Syn.Seq(skip_l("fn", p), skip_l("->", skip_r(b, "end")))))
+
+raw bi_if_elixir := handle3("If", {c, t_b, e_b} =>
+	Syn.Build("If", seq3(
+		skip_l("if", c),
+		skip_l(",", skip_l("do", skip_l(":", t_b))),
+		skip_l(",", skip_l("else", skip_l(":", e_b))))))
+
+/// Rust `BiSyn` grammar sharing the exact same `Build`-tagged AST (`|x| b`, `if c { t } else { e }`, `f(x)`).
+raw bisyn_rust_syn := carve(bisyn_core_grammar, append([
+	bi_raw_brace, bi_item_sep_none, bi_test_rust, bi_pi_disp, bi_arrow_std,
+	bi_bin_infix, bi_app_disp, bi_lam_rust, bi_let_rust, bi_if_rust
+], bi_def_rust))
+
+/// Python `BiSyn` grammar sharing the exact same `Build`-tagged AST (`lambda x: b`, `t if c else e`, `f(x)`).
+raw bisyn_python_syn := carve(bisyn_core_grammar, append([
+	bi_raw_brace, bi_item_sep_opt, bi_test_assert, bi_pi_disp, bi_arrow_std,
+	bi_bin_infix, bi_app_disp, bi_lam_python, bi_let_in, bi_if_python
+], bi_def_eq))
+
+/// Elixir `BiSyn` grammar sharing the exact same `Build`-tagged AST (`fn x -> b end`, `if c, do: t, else: e`, `f(x)`).
+raw bisyn_elixir_syn := carve(bisyn_core_grammar, append([
+	bi_raw_brace, bi_item_sep_opt, bi_test_assert, bi_pi_disp, bi_arrow_std,
+	bi_bin_infix, bi_app_disp, bi_lam_elixir, bi_let_in, bi_if_elixir
+], bi_def_eq))

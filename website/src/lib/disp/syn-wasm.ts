@@ -13,7 +13,7 @@ import manifest from './syn-wasm-manifest.json'
 
 export type SynDialectId = 'disp' | 'haskell' | 'rust' | 'python' | 'scheme' | 'elixir' | 'compact' | 'dense'
 
-export type BiSynDialectId = 'disp' | 'haskell' | 'scheme' | 'compact' | 'dense'
+export type BiSynDialectId = 'disp' | 'compact' | 'dense' | 'haskell' | 'rust' | 'python' | 'scheme' | 'elixir'
 
 export type BiSynExprAst =
   | { tag: 'Num'; n: number }
@@ -414,6 +414,12 @@ export interface SynWasmEngine {
     slot: string,
     src: string
   ): BiSynPrettyResult
+  completeAt(
+    dialect: BiSynDialectId | string,
+    slot: string,
+    prefixSrc: string,
+    useBiSyn?: boolean
+  ): { expected: string[]; elapsedMs: number }
 }
 
 type ManifestDialect = {
@@ -620,6 +626,16 @@ export function createSynWasmFromBytes(bytes: Uint8Array | ArrayBuffer): SynWasm
         return { ok: false, error: 'pretty error', elapsedMs: performance.now() - t0 }
       }
       return { ok: true, text: codec.decodeStr(prc.right), elapsedMs: performance.now() - t0 }
+    },
+    completeAt(dialect, slot, prefixSrc, useBiSyn = true) {
+      const t0 = performance.now()
+      const gt = useBiSyn && Object.prototype.hasOwnProperty.call(bisynMap, dialect)
+        ? getBiSynTable(dialect)
+        : getTable(dialect)
+      const toksH = rt.call('vm_lex', gt, codec.str(prefixSrc))
+      const resH = rt.call('vm_complete_at', gt, codec.str(slot), toksH)
+      const expected = codec.decodeList(resH).map((x) => codec.decodeStr(x))
+      return { expected, elapsedMs: performance.now() - t0 }
     }
   }
 }

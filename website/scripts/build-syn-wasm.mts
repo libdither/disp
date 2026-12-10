@@ -37,7 +37,8 @@ const TARGET_FNS = new Set([
   'vm_parse_items',
   'vm_flatten_green',
   'vm_parse_ast',
-  'vm_pretty'
+  'vm_pretty',
+  'vm_complete_at'
 ])
 
 const ARITIES = new Map<string, number>([
@@ -47,7 +48,8 @@ const ARITIES = new Map<string, number>([
   ['vm_parse_items', 3],
   ['vm_flatten_green', 1],
   ['vm_parse_ast', 3],
-  ['vm_pretty', 3]
+  ['vm_pretty', 3],
+  ['vm_complete_at', 3]
 ])
 
 const session = (
@@ -189,10 +191,13 @@ const DIALECT_SPECS: DialectSpec[] = [
 
 const BISYN_SPECS: { id: string; label: string; defName: string; lineCmt: string; blockOpen: string; blockClose: string }[] = [
   { id: 'disp', label: 'Disp BiSyn', defName: 'bisyn_disp_syn', lineCmt: '//', blockOpen: '/*', blockClose: '*/' },
-  { id: 'haskell', label: 'Haskell BiSyn', defName: 'bisyn_haskell_syn', lineCmt: '--', blockOpen: '{-', blockClose: '-}' },
-  { id: 'scheme', label: 'Scheme BiSyn', defName: 'bisyn_scheme_syn', lineCmt: ';', blockOpen: '', blockClose: '' },
   { id: 'compact', label: 'Compact Disp', defName: 'compact_disp_syn', lineCmt: '//', blockOpen: '/*', blockClose: '*/' },
-  { id: 'dense', label: 'LLM-Dense Disp', defName: 'dense_disp_syn', lineCmt: '//', blockOpen: '/*', blockClose: '*/' }
+  { id: 'dense', label: 'LLM-Dense Disp', defName: 'dense_disp_syn', lineCmt: '//', blockOpen: '/*', blockClose: '*/' },
+  { id: 'haskell', label: 'Haskell BiSyn', defName: 'bisyn_haskell_syn', lineCmt: '--', blockOpen: '{-', blockClose: '-}' },
+  { id: 'rust', label: 'Rust BiSyn', defName: 'bisyn_rust_syn', lineCmt: '//', blockOpen: '/*', blockClose: '*/' },
+  { id: 'python', label: 'Python BiSyn', defName: 'bisyn_python_syn', lineCmt: '#', blockOpen: '', blockClose: '' },
+  { id: 'scheme', label: 'Scheme BiSyn', defName: 'bisyn_scheme_syn', lineCmt: ';', blockOpen: '', blockClose: '' },
+  { id: 'elixir', label: 'Elixir BiSyn', defName: 'bisyn_elixir_syn', lineCmt: '#', blockOpen: '', blockClose: '' }
 ]
 
 const dialectsOut: Record<
@@ -337,7 +342,10 @@ if (decodeStr(flatPy) !== sPy) {
 // First-order reversible `BiSyn` AST parsing, pretty-printing, and cross-dialect transpilation!
 const gtBiDisp = bisynTables.get('disp')!
 const gtBiHs = bisynTables.get('haskell')!
+const gtBiRs = bisynTables.get('rust')!
+const gtBiPy = bisynTables.get('python')!
 const gtBiScm = bisynTables.get('scheme')!
+const gtBiEx = bisynTables.get('elixir')!
 const gtBiCmp = bisynTables.get('compact')!
 const gtBiDns = bisynTables.get('dense')!
 
@@ -350,7 +358,10 @@ const astBiExpr = (session.classify!(pBiPair.right) as { tag: 'fork'; left: numb
 
 for (const [name, gt] of [
   ['haskell', gtBiHs],
+  ['rust', gtBiRs],
+  ['python', gtBiPy],
   ['scheme', gtBiScm],
+  ['elixir', gtBiEx],
   ['compact', gtBiCmp],
   ['dense', gtBiDns],
   ['disp', gtBiDisp]
@@ -366,6 +377,22 @@ for (const [name, gt] of [
   const reAst = (session.classify!(reC.right) as { tag: 'fork'; left: number; right: number }).left
   if (!session.equal!(reAst, astBiExpr)) {
     throw new Error(`[syn-wasm] AST roundtrip mismatch on ${name}: ${rendered}`)
+  }
+}
+
+// Grammar-derived cursor autocomplete (`vm_complete_at`) exact WASM == Disp tree_eq checks
+for (const [label, gt, prefix, mustInclude] of [
+  ['compact:if', gtBiCmp, 'if b ', '?'],
+  ['haskell:if', gtBiHs, 'if b ', 'then'],
+  ['rust:if-else', gtBiRs, 'if b { 1 } ', 'else'],
+  ['elixir:fn', gtBiEx, 'fn x ', '->'],
+  ['dense:expr', gtBiDns, '', '?']
+] as const) {
+  const toksH = checkEq(`vm_lex(complete:${label})`, 'vm_lex', [gt, str(prefix)])
+  const compH = checkEq(`vm_complete_at(${label})`, 'vm_complete_at', [gt, str('expr'), toksH])
+  const expected = decodeList(compH).map((x) => decodeStr(x))
+  if (!expected.includes(mustInclude)) {
+    throw new Error(`[syn-wasm] vm_complete_at(${label}) missing '${mustInclude}': got [${expected.join(', ')}]`)
   }
 }
 
