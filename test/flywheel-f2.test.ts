@@ -11,7 +11,7 @@
 import { describe, expect, it } from "vitest"
 import { wasmEvalAvailable, wasmEvalBackend } from "../src/eval/wasm-eval.js"
 import { treeBuilder } from "../evaluators/wasm-eval/flywheel/ast.js"
-import { autoCompileDispFiles } from "../evaluators/wasm-eval/flywheel/auto-compile.js"
+import { pureCompileDispFiles } from "../evaluators/wasm-eval/flywheel/pure-wasm.js"
 import { DispEGraph, T, optimizeDispTerm } from "../evaluators/wasm-eval/flywheel/disp-egraph.js"
 import {
   CdclSolver,
@@ -192,7 +192,7 @@ describe.skipIf(!wasmEvalAvailable())("Phase F2: Self-hosted pure-Disp search sp
   it("auto-compiles lib/search/egraph.disp & lib/search/sat.disp via F0a, 4-way verifies, and accelerates Disp specs", async () => {
     const s = wasmEvalBackend.createSession()
     const tb = treeBuilder(s)
-    const { compiled } = autoCompileDispFiles(s, ["lib/search/egraph.disp", "lib/search/sat.disp"], { raw: true })
+    const { compiled } = pureCompileDispFiles(s, ["lib/search/egraph.disp", "lib/search/sat.disp"], { raw: true })
     const byName = new Map(compiled.map(c => [c.name, c]))
 
     // Verify all core first-order search helpers compiled cleanly with 0 LLM tokens!

@@ -156,6 +156,11 @@ export function clearX86BootstrapCache(): void {
   CERT_HARNESS_CACHE.clear()
 }
 
+/// Return true if Stage-1 x86-64 bootstrap artifacts are already warm in this process for `repoRoot`.
+export function hasCachedX86Bootstrap(repoRoot: string = DEFAULT_ROOT): boolean {
+  return BOOTSTRAP_CACHE.has(resolve(repoRoot))
+}
+
 function buildStage1Bootstrap(repoRoot: string): CachedBootstrap {
   const t0 = performance.now()
   const boot = wasmEvalBackend.createSession()
@@ -321,7 +326,7 @@ function ensureStage1EmitFoOpt(repoRoot: string, cached: CachedBootstrap): { byt
   }
 }
 
-/// Lazily bootstrap Stage-1 native x86-64 for `lib/flywheel/core_extract.disp:core_extract_from_art`
+/// Lazily bootstrap Stage-1 native x86-64 for `lib/flywheel/core_extract.disp:core_extract_from_art_arity`
 /// so pure-Disp multi-file `CoreExpr -> FO_IR` extraction runs natively on silicon!
 function ensureStage1CoreExtract(repoRoot: string, cached: CachedBootstrap): { bytes: Uint8Array; tconstsTernary: string[] } | null {
   if (cached.coreExtractBytes && cached.coreExtractTconstsTernary) {
@@ -337,9 +342,9 @@ function ensureStage1CoreExtract(repoRoot: string, cached: CachedBootstrap): { b
     const extPath = join(repoRoot, "lib", "flywheel", "core_extract.disp")
     const { compiled } = autoCompileDispFiles(boot, [extPath], {
       raw: true,
-      filterNames: new Set(["core_extract_from_art"]),
+      filterNames: new Set(["core_extract_from_art_arity"]),
     })
-    const extDef = compiled.find(c => c.name === "core_extract_from_art")
+    const extDef = compiled.find(c => c.name === "core_extract_from_art_arity")
     if (!extDef) return null
     const { modHandle } = encodeFoModuleToDisp(boot, extDef.foModule)
     const eTconsts = emitter.tconstsTernary.map(t => boot.loadTernary(t))
@@ -386,11 +391,12 @@ export interface X86NativeCompiler {
     foMod: FoModule,
     opts?: { optimize?: boolean; tactic?: string; cpuId?: string },
   ): X86CompiledArtifact
-  /// Run pure-Disp `lib/flywheel/core_extract.disp:core_extract_from_art(art, fnName)` natively on x86-64.
+  /// Run pure-Disp `lib/flywheel/core_extract.disp:core_extract_from_art_arity(art, fnName, optArity)` natively on x86-64.
   extractFromModArt(
     targetSession: WasmEvalSession,
     modArtHandle: number,
     fnName: string,
+    arity?: number,
   ): { ok: true; rawFoModH: number; optFoModH: number; provenanceH: number; extractMs: number } | { ok: false; error: string }
   dispose(): void
 }
@@ -458,7 +464,7 @@ export function createX86Compiler(opts: {
     if (interpCoreExtractFn !== null) return
     const extPath = join(repoRoot, "lib", "flywheel", "core_extract.disp")
     const items = parseProgram(
-      `open use raw "${extPath}"\n_core_ext := core_extract_from_art\n`,
+      `open use raw "${extPath}"\n_core_ext := core_extract_from_art_arity\n`,
       join(repoRoot, "_x86_interp_core_ext.disp"),
       { session: interpSession as unknown as Session<Tree> },
     ) as unknown as Array<{ kind: string; name: string; tree: number }>
@@ -598,17 +604,26 @@ export function createX86Compiler(opts: {
       })
     },
 
-    extractFromModArt(targetSession, modArtHandle, fnName) {
+    extractFromModArt(targetSession, modArtHandle, fnName, arity) {
       const t0 = performance.now()
+      const encodeOptArity = (s: WasmEvalSession, ar?: number): number => {
+        if (ar === undefined) {
+          return s.fork(encodeStr(s as unknown as Session<Tree>, "None") as unknown as number, s.leaf())
+        }
+        let n = s.leaf()
+        for (let i = 0; i < ar; i++) n = s.fork(s.leaf(), n)
+        return s.fork(encodeStr(s as unknown as Session<Tree>, "Some") as unknown as number, n)
+      }
       const fnNameH = encodeStr(targetSession as unknown as Session<Tree>, fnName) as unknown as number
+      const optArityH = encodeOptArity(targetSession, arity)
       let resH: number
       if (cached && targetSession.x86Supported?.()) {
         const extBin = ensureStage1CoreExtract(repoRoot, cached)
         if (extBin) {
           const tconsts = extBin.tconstsTernary.map(t => targetSession.loadTernary(t))
-          const exec = targetSession.x86ExecTreeBytes!(extBin.bytes, tconsts, [modArtHandle, fnNameH])
+          const exec = targetSession.x86ExecTreeBytes!(extBin.bytes, tconsts, [modArtHandle, fnNameH, optArityH])
           if (exec.status !== 0) {
-            return { ok: false, error: `native core_extract_from_art trapped (status=${exec.status})` }
+            return { ok: false, error: `native core_extract_from_art_arity trapped (status=${exec.status})` }
           }
           resH = exec.valueHandle
         } else {
@@ -616,7 +631,8 @@ export function createX86Compiler(opts: {
           const s = interpSession!
           const artI = s.loadTernary(targetSession.dumpTernary(modArtHandle))
           const nmI = encodeStr(s as unknown as Session<Tree>, fnName) as unknown as number
-          const outI = s.apply(s.apply(interpCoreExtractFn!, artI), nmI)
+          const arI = encodeOptArity(s, arity)
+          const outI = s.apply(s.apply(s.apply(interpCoreExtractFn!, artI), nmI), arI)
           resH = targetSession.loadTernary(s.dumpTernary(outI))
         }
       } else {
@@ -624,7 +640,8 @@ export function createX86Compiler(opts: {
         const s = interpSession!
         const artI = s.loadTernary(targetSession.dumpTernary(modArtHandle))
         const nmI = encodeStr(s as unknown as Session<Tree>, fnName) as unknown as number
-        const outI = s.apply(s.apply(interpCoreExtractFn!, artI), nmI)
+        const arI = encodeOptArity(s, arity)
+        const outI = s.apply(s.apply(s.apply(interpCoreExtractFn!, artI), nmI), arI)
         resH = targetSession.loadTernary(s.dumpTernary(outI))
       }
 

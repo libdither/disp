@@ -42,11 +42,13 @@ raw green_to_disp_items := green_to_disp_items
 // Phase D
 raw mk_mod_art := mk_mod_art
 raw mk_mod_art_with_core := mk_mod_art_with_core
+raw mk_mod_art_full := mk_mod_art_full
 raw art_exports := art_exports
 raw art_rec_meta := art_rec_meta
 raw art_tests := art_tests
 raw art_deltas := art_deltas
 raw art_core_map := art_core_map
+raw art_export_cirs := art_export_cirs
 raw mk_front_config := mk_front_config
 raw mk_front_config_vocab := mk_front_config_vocab
 raw front_start_items := front_start_items

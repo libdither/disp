@@ -26,6 +26,7 @@ import { wasmEvalAvailable, wasmEvalBackend } from "../src/eval/wasm-eval.js"
 import { RefinementStore } from "../src/opt/store.js"
 import { treeBuilder } from "../evaluators/wasm-eval/flywheel/ast.js"
 import { autoCompileDispFiles } from "../evaluators/wasm-eval/flywheel/auto-compile.js"
+import { pureCompileDispFiles } from "../evaluators/wasm-eval/flywheel/pure-wasm.js"
 import {
   SCALING_RANK,
   detectMultiBranchRecursion,
@@ -220,7 +221,7 @@ describe.skipIf(!wasmEvalAvailable())("Next-Gen Flywheel Moves (1-4)", () => {
 
       const s = wasmEvalBackend.createSession()
       const tb = treeBuilder(s)
-      const { compiled } = autoCompileDispFiles(s, [modPath], {
+      const { compiled } = pureCompileDispFiles(s, [modPath], {
         raw: true,
         filterNames: new Set(["rev_quad", "fib_cap"]),
       })

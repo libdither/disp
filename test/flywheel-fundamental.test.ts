@@ -26,6 +26,7 @@ import {
   loadFoKernelCertHarness,
   lowerFoModuleToWasm,
 } from "../evaluators/wasm-eval/flywheel/auto-compile.js"
+import { pureCompileDispFiles } from "../evaluators/wasm-eval/flywheel/pure-wasm.js"
 import {
   lowerUnboxedNatRegions,
   optimizeFoWithEgraph,
@@ -274,7 +275,7 @@ describe.skipIf(!wasmEvalAvailable())("Fundamental Flywheel Upgrades (Pillars 1-
       expect(predictModuleLatencyNs(allocMod, model)).toBeGreaterThan(predictModuleLatencyNs(wordMod, model))
 
       // 3. Multi-size asymptotic scaling profiler distinguishes O(n^2) `reverse` vs O(n) DiffList `reverse`!
-      const { compiled: baseRev } = autoCompileDispFiles(s, ["lib/list.disp"], {
+      const { compiled: baseRev } = pureCompileDispFiles(s, ["lib/list.disp"], {
         raw: true,
         filterNames: new Set(["reverse"]),
       })
@@ -332,7 +333,7 @@ describe.skipIf(!wasmEvalAvailable())("Fundamental Flywheel Upgrades (Pillars 1-
     //    matches pure Disp bit-for-bit, and runs >3x faster natively (`G_k > 1`)!
     const s = wasmEvalBackend.createSession()
     const tb = treeBuilder(s)
-    const { compiled: egCompiled } = autoCompileDispFiles(s, ["lib/search/egraph.disp"], {
+    const { compiled: egCompiled, frontend: p4Frontend } = pureCompileDispFiles(s, ["lib/search/egraph.disp"], {
       raw: true,
       filterNames: new Set(["eg_optimize_term"]),
     })
@@ -367,8 +368,9 @@ describe.skipIf(!wasmEvalAvailable())("Fundamental Flywheel Upgrades (Pillars 1-
     // 3. Self-hosted Disp `FO_IR` optimizer (`fo_opt_mod` in `lib/wasm/fo_opt.disp`):
     //    auto-compiles ITSELF to native `WTModule`, optimizes a messy `FoMod` (copy-prop + dead-let +
     //    `Fst(Fork)` + `If(Leaf)` + `Triage(Fork)`), matches pure Disp bit-for-bit, and achieves `G_k > 1`!
-    const { compiled: foOptCompiled } = autoCompileDispFiles(s, ["lib/wasm/fo_opt.disp"], {
+    const { compiled: foOptCompiled } = pureCompileDispFiles(s, ["lib/wasm/fo_opt.disp"], {
       raw: true,
+      frontend: p4Frontend,
       filterNames: new Set(["fo_opt_mod"]),
     })
     const foOptDef = foOptCompiled.find(d => d.name === "fo_opt_mod")!
