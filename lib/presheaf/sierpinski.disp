@@ -77,4 +77,29 @@ impl Sierp {
 	erase_to_runtime : {A : Type_0, P : Type_0} ->
 		PSh.Hom(Bool, Sierp.Hom, Sierp.with_erased(A, P), Sierp.public(A)) :=>
 		PSh.fst_hom(Bool, Sierp.Hom, Sierp.public(A), Sierp.secret(P))
+
+	/// Security-respecting morphism `X ~> Y` (`PSh.Hom(Bool, Sierp.Hom, X, Y)`)
+	Arr : Sierp.PSh -> Sierp.PSh -> Type_0 := {X, Y} => PSh.Hom(Bool, Sierp.Hom, X, Y)
+
+	/// Product of two Sierpinski presheaves
+	Prod : Sierp.PSh -> Sierp.PSh -> Sierp.PSh := {X, Y} => PSh.prod(Bool, Sierp.Hom, X, Y)
+
+	/// Identity & composition of Sierpinski morphisms
+	arr_id : {X : Sierp.PSh} -> Sierp.Arr(X, X) :=> PSh.id_hom(Bool, Sierp.Hom, X)
+
+	arr_comp : {X : Sierp.PSh, Y : Sierp.PSh, Z : Sierp.PSh} ->
+		Sierp.Arr(Y, Z) -> Sierp.Arr(X, Y) -> Sierp.Arr(X, Z) :=>
+		{g, f} =>
+			pair(
+				{st, a} => g.fst(st, f.fst(st, a)),
+				{x, y, le, a} => use_eq(f.snd(x, y, le, a), g.snd(x, y, le, f.fst(y, a)))
+			)
+
+	/// Extract the public/runtime component (stage `false`) of a Sierpinski morphism
+	run_public : {X : Sierp.PSh, Y : Sierp.PSh} -> Sierp.Arr(X, Y) -> X.fst(false) -> Y.fst(false) :=>
+		{f, x} => f.fst(false, x)
+
+	/// Lift a pure root function `A -> B` to a public-to-public Sierpinski morphism `public(A) ~> public(B)`
+	pub_map : {A : Type_0, B : Type_0} -> (A -> B) -> Sierp.Arr(Sierp.public(A), Sierp.public(B)) :=>
+		{g} => pair({_st, a} => g(a), {_x, _y, _le, _v} => qed)
 }
