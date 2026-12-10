@@ -9,7 +9,7 @@
   //     unchanged items stay byte-for-byte untouched in Disp (`GetPut ✓`), modified or
   //     inserted items adopt the file's inferred `StyleProfile`, and mid-keystroke
   //     syntax errors stay safely buffered as `PendingHole` without clobbering Disp.
-  import { onDestroy, onMount } from 'svelte'
+  import { onDestroy, onMount, untrack } from 'svelte'
   import { base } from '$app/paths'
   import { EditorState, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state'
   import {
@@ -26,6 +26,7 @@
   import {
     SYNTAX_VIEWS,
     classifyEscapeLines,
+    tokenizeEscapeLine,
     tokenizeViewLine,
     type SyntaxViewId
   } from '$lib/editor/syntax-view'
@@ -33,13 +34,15 @@
     projectDispWithLens,
     putViewToCanonical,
     type LensProjection,
+    type ProjectedItemSpan,
     type ProjectionPutResult
   } from '$lib/editor/bidirectional-lens'
   import { loadLensWasm, type LensWasmEngine } from '$lib/disp/lens-wasm'
   import { loadSynWasm, type SynWasmEngine } from '$lib/disp/syn-wasm'
   import {
     captureViewMorphSnapshot,
-    playViewMorph
+    playViewMorph,
+    type ViewMorphSnapshot
   } from '$lib/editor/view-morph'
   import { synWasmAutocompleteExtension } from '$lib/editor/syn-wasm-cm'
   import { eolSlotExtension, wrapEolSlot } from '$lib/editor/disp-language'
@@ -56,6 +59,9 @@
     activeErrorId: string | null
     hasNativePreset: boolean
     isFunctionName: (name: string) => boolean
+    initialMorph?: ViewMorphSnapshot | null
+    onMorphConsumed?: () => void
+    onRegisterMorphSnap?: (fn: (() => ViewMorphSnapshot | null) | null) => void
     onCanonicalPatch: (nextDispSource: string) => void
     onSelectLine: (canonLine: number) => void
     onEditInDisp: (canonLine: number) => void
@@ -73,6 +79,9 @@
     activeErrorId,
     hasNativePreset,
     isFunctionName,
+    initialMorph = null,
+    onMorphConsumed,
+    onRegisterMorphSnap,
     onCanonicalPatch,
     onSelectLine,
     onEditInDisp,
@@ -96,6 +105,7 @@
   let suppressDocChange = false
   let lastSyncedDisp = ''
   let lastSyncedViewId: SyntaxViewId | '' = ''
+  let lastSyncedSpans: ProjectedItemSpan[] | undefined = undefined
 
   const meta = $derived(SYNTAX_VIEWS.find((v) => v.id === viewId) ?? SYNTAX_VIEWS[0])
   const showLegend = $derived(legendOverride ?? (viewId === 'compact' || viewId === 'dense'))
@@ -129,9 +139,13 @@
 
   function buildTokenDecos(state: EditorState, lang: SyntaxViewId): DecorationSet {
     const b = new RangeSetBuilder<Decoration>()
+    const allLines: string[] = []
+    for (let ln = 1; ln <= state.doc.lines; ln++) allLines.push(state.doc.line(ln).text)
+    const escMap = classifyEscapeLines(allLines)
     for (let ln = 1; ln <= state.doc.lines; ln++) {
       const line = state.doc.line(ln)
-      const toks = tokenizeViewLine(line.text, lang)
+      const escKind = escMap.get(ln)
+      const toks = escKind ? tokenizeEscapeLine(line.text, escKind) : tokenizeViewLine(line.text, lang)
       let off = line.from
       for (const tok of toks) {
         const end = off + tok.text.length
@@ -253,6 +267,7 @@
     const vid = viewId
     const src = source
     if (!eng) return
+    const prevSpans = lastSyncedSpans
     const proj = projectDispWithLens(src, vid, eng, sEng)
     projection = proj
 
@@ -266,17 +281,20 @@
       (proj.synRecoveryCount > 0 && currentText !== proj.text)
     if (needsSync && cmView) {
       const prevLang = lastSyncedViewId
-      const prevSpans = projection?.spans
-      const beforeSnap =
-        viewSwitched && prevLang && editorHost
-          ? captureViewMorphSnapshot(cmView, editorHost, prevLang, prevSpans)
+      const entryMorph = !lastSyncedViewId ? untrack(() => initialMorph) : null
+      const beforeSnap = entryMorph
+        ? entryMorph
+        : viewSwitched && prevLang
+          ? captureViewMorphSnapshot(cmView, prevLang, prevSpans)
           : null
+      if (entryMorph) onMorphConsumed?.()
       if (cancelMorph) {
         cancelMorph()
         cancelMorph = null
       }
       lastSyncedDisp = src
       lastSyncedViewId = vid
+      lastSyncedSpans = proj.spans
       lastPut = null
       suppressDocChange = true
       cmView.dispatch({
@@ -288,6 +306,7 @@
         cancelMorph = playViewMorph(cmView, editorHost, beforeSnap, vid, proj.spans)
       }
     } else if (cmView) {
+      lastSyncedSpans = proj.spans
       cmView.dispatch({ effects: setViewLangEffect.of(vid) })
     }
   })
@@ -420,6 +439,7 @@
       ]
     })
     cmView = new EditorView({ state: startState, parent: editorHost })
+    onRegisterMorphSnap?.(() => (cmView ? captureViewMorphSnapshot(cmView, viewId, projection?.spans) : null))
 
     void loadLensWasm(`${base}/lens_kernel.wasm`)
       .then((eng) => {
@@ -440,6 +460,7 @@
 
   onDestroy(() => {
     clearTimeout(copyTimer)
+    onRegisterMorphSnap?.(null)
     cancelMorph?.()
     cmView?.destroy()
   })
@@ -819,7 +840,7 @@
     background: color-mix(in oklab, var(--warn) 12%, transparent);
   }
   .svp-cm-wrap :global(.svp-cm-line-escape) {
-    background: color-mix(in oklab, var(--hl-type) 7%, transparent);
+    background: color-mix(in oklab, var(--hl-type) 4%, transparent);
     box-shadow: inset 2px 0 0 color-mix(in oklab, var(--hl-type) 55%, transparent);
   }
   .svp-cm-wrap :global(.svp-cm-badge) {

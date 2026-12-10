@@ -30,6 +30,7 @@
     FAMILIAR_SKIN_VIEWS,
     SYNTAX_VIEWS,
     classifyEscapeLines,
+    tokenizeEscapeLine,
     tokenizeViewLine,
     type SyntaxViewId
   } from '$lib/editor/syntax-view'
@@ -37,6 +38,7 @@
     projectDispWithLens,
     putViewToCanonical,
     type LensProjection,
+    type ProjectedItemSpan,
     type ProjectionPutResult
   } from '$lib/editor/bidirectional-lens'
   import { loadLensWasm, type LensWasmEngine } from '$lib/disp/lens-wasm'
@@ -189,6 +191,7 @@ test apply_twice(succ, 3) = 5
   let suppressViewEvent = false
   let lastSyncedDisp = ''
   let lastSyncedView: SyntaxViewId | '' = ''
+  let lastSyncedSpans: ProjectedItemSpan[] | undefined = undefined
   let runTimer: ReturnType<typeof setTimeout> | undefined
 
   const activeShowcase = $derived(SHOWCASES.find((s) => s.id === showcaseId) ?? SHOWCASES[0])
@@ -226,10 +229,15 @@ test apply_twice(succ, 3) = 5
       if (tr.docChanged || tr.effects.some((e) => e.is(setLangEff))) {
         const lang = tr.state.field(langField)
         const b = new RangeSetBuilder<Decoration>()
+        const allLines: string[] = []
+        for (let ln = 1; ln <= tr.state.doc.lines; ln++) allLines.push(tr.state.doc.line(ln).text)
+        const escMap = classifyEscapeLines(allLines)
         for (let ln = 1; ln <= tr.state.doc.lines; ln++) {
           const line = tr.state.doc.line(ln)
+          const escKind = escMap.get(ln)
+          const toks = escKind ? tokenizeEscapeLine(line.text, escKind) : tokenizeViewLine(line.text, lang)
           let off = line.from
-          for (const tok of tokenizeViewLine(line.text, lang)) {
+          for (const tok of toks) {
             const end = off + tok.text.length
             if (tok.role !== 'var' && tok.text.trim()) {
               b.add(off, end, Decoration.mark({ class: `wb-tok-${tok.role}` }))
@@ -471,6 +479,7 @@ test apply_twice(succ, 3) = 5
     const vid = viewId
     const src = dispSource
     if (!eng) return
+    const prevSpans = lastSyncedSpans
     const proj = projectDispWithLens(src, vid, eng, sEng)
     projection = proj
     const curText = viewCm?.state.doc.toString() ?? ''
@@ -481,10 +490,9 @@ test apply_twice(succ, 3) = 5
       (proj.synRecoveryCount > 0 && curText !== proj.text)
     if (needsSync && viewCm) {
       const prevLang = lastSyncedView
-      const prevSpans = projection?.spans
       const beforeSnap =
-        viewSwitched && prevLang && viewHost
-          ? captureViewMorphSnapshot(viewCm, viewHost, prevLang, prevSpans)
+        viewSwitched && prevLang
+          ? captureViewMorphSnapshot(viewCm, prevLang, prevSpans)
           : null
       if (cancelMorph) {
         cancelMorph()
@@ -492,6 +500,7 @@ test apply_twice(succ, 3) = 5
       }
       lastSyncedDisp = src
       lastSyncedView = vid
+      lastSyncedSpans = proj.spans
       lastPut = null
       suppressViewEvent = true
       viewCm.dispatch({
@@ -503,6 +512,7 @@ test apply_twice(succ, 3) = 5
         cancelMorph = playViewMorph(viewCm, viewHost, beforeSnap, vid, proj.spans)
       }
     } else if (viewCm) {
+      lastSyncedSpans = proj.spans
       viewCm.dispatch({ effects: setLangEff.of(vid) })
     }
     // Keep live law verification badges current for the active source & target view
@@ -1312,7 +1322,7 @@ test apply_twice(succ, 3) = 5
     background: color-mix(in oklab, var(--warn) 10%, transparent);
   }
   :global(.wb-cm-line-escape) {
-    background: color-mix(in oklab, var(--hl-type) 7%, transparent);
+    background: color-mix(in oklab, var(--hl-type) 4%, transparent);
     box-shadow: inset 2px 0 0 color-mix(in oklab, var(--hl-type) 55%, transparent);
   }
   :global(.wb-cm-escape) {
