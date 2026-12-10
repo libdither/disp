@@ -62,6 +62,14 @@
     initialMorph?: ViewMorphSnapshot | null
     onMorphConsumed?: () => void
     onRegisterMorphSnap?: (fn: (() => ViewMorphSnapshot | null) | null) => void
+    onRegisterMorphTarget?: (
+      target: {
+        view: EditorView
+        host: HTMLElement
+        getSpans: () => ProjectedItemSpan[] | undefined
+        skipNextMorph: () => void
+      } | null
+    ) => void
     onCanonicalPatch: (nextDispSource: string) => void
     onSelectLine: (canonLine: number) => void
     onEditInDisp: (canonLine: number) => void
@@ -82,6 +90,7 @@
     initialMorph = null,
     onMorphConsumed,
     onRegisterMorphSnap,
+    onRegisterMorphTarget,
     onCanonicalPatch,
     onSelectLine,
     onEditInDisp,
@@ -102,6 +111,7 @@
   let editorHost: HTMLDivElement | undefined
   let cmView: EditorView | undefined
   let cancelMorph: (() => void) | null = null
+  let skipNextMorphOnce = false
   let suppressDocChange = false
   let lastSyncedDisp = ''
   let lastSyncedViewId: SyntaxViewId | '' = ''
@@ -281,12 +291,16 @@
       (proj.synRecoveryCount > 0 && currentText !== proj.text)
     if (needsSync && cmView) {
       const prevLang = lastSyncedViewId
+      const suppressMorph = skipNextMorphOnce
+      skipNextMorphOnce = false
       const entryMorph = !lastSyncedViewId ? untrack(() => initialMorph) : null
-      const beforeSnap = entryMorph
-        ? entryMorph
-        : viewSwitched && prevLang
-          ? captureViewMorphSnapshot(cmView, prevLang, prevSpans)
-          : null
+      const beforeSnap = suppressMorph
+        ? null
+        : entryMorph
+          ? entryMorph
+          : viewSwitched && prevLang
+            ? captureViewMorphSnapshot(cmView, prevLang, prevSpans)
+            : null
       if (entryMorph) onMorphConsumed?.()
       if (cancelMorph) {
         cancelMorph()
@@ -440,6 +454,18 @@
     })
     cmView = new EditorView({ state: startState, parent: editorHost })
     onRegisterMorphSnap?.(() => (cmView ? captureViewMorphSnapshot(cmView, viewId, projection?.spans) : null))
+    if (editorHost) {
+      const host = editorHost
+      const view = cmView
+      onRegisterMorphTarget?.({
+        view,
+        host,
+        getSpans: () => projection?.spans,
+        skipNextMorph: () => {
+          skipNextMorphOnce = true
+        }
+      })
+    }
 
     void loadLensWasm(`${base}/lens_kernel.wasm`)
       .then((eng) => {
@@ -461,6 +487,7 @@
   onDestroy(() => {
     clearTimeout(copyTimer)
     onRegisterMorphSnap?.(null)
+    onRegisterMorphTarget?.(null)
     cancelMorph?.()
     cmView?.destroy()
   })
