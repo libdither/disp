@@ -6,12 +6,21 @@
 
 export {
   layoutTrustPoset,
+  layoutTrustSpine,
+  evaluateTrustMorph,
+  morphChannel,
   type TrustNodeIn,
   type TrustEdgeKind,
   type TrustEdgeIn,
   type PositionedTrustNode,
   type TrustHull,
   type TrustLayoutResult,
+  type TrustMorphRole,
+  type TrustMorphSpec,
+  type TrustMorphFrame,
+  type MorphNodeFrame,
+  type MorphHullFrame,
+  type MorphEdgeFrame,
 } from '../../../../src/graph/trust-layout.ts'
 
 // ── 2. Intelligent 2-Category Layout (Equivalence Orbits + Barycenter Sugiyama + Relaxation) ──
