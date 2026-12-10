@@ -1,0 +1,176 @@
+// ============================================================================
+// Universal Presheaf Functoriality Closure Laws (`lib/presheaf/laws.disp`)
+// lint-allow-file(no-deep-pair-chain)
+// Every lemma is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+// Proves universal `PSh.IsLawful` closure for the core presheaf combinators in
+// `lib/presheaf.disp` (kept in a sibling module so importing `lib/presheaf.disp`
+// stays fast during iteration):
+//   - `PShLaws.Lawful`: bundled lawful presheaf `Sigma(PSh(Obj, Hom), IsLawful)`
+//   - `PShLaws.unit_lawful`, `yoneda_lawful`, `prod_lawful`, `sum_lawful`
+//   - `PShLaws.day_tensor_lawful`
+//   - Pointwise extensional laws: `exp_lawful_id` / `_comp`, `pi_lawful_id` / `_comp`
+//   - Identity laws: `sigma_lawful_id`, `day_wand_lawful_id`
+open use "../surface.disp"
+open use "../base.disp"
+open use "../presheaf.disp"
+
+raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }
+
+impl PShLaws {
+	/// Bundled lawful presheaf: a presheaf paired with its `PSh.IsLawful` proof
+	Lawful : {Obj : Type_0, Hom : Obj -> Obj -> Type_0} ->
+		({x : Obj} -> Hom(x, x)) ->
+		({x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z)) ->
+		Type_1 :=>
+		{id_m, comp_m} =>
+			Sigma(PSh(Obj, Hom), {X} => PSh.IsLawful(Obj, Hom, id_m, comp_m, X))
+
+	/// Terminal presheaf `PSh.unit` is lawful for every category
+	unit_lawful : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		id_m : {x : Obj} -> Hom(x, x),
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z)} ->
+		PSh.IsLawful(Obj, Hom, id_m, comp_m, PSh.unit(Obj, Hom)) :=>
+		pair({_x, _v} => qed, {_x, _y, _z, _f, _g, _v} => qed)
+
+	/// Yoneda representable `PSh.yoneda(c)` is lawful for ANY lawful category
+	yoneda_lawful : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		id_m : {x : Obj} -> Hom(x, x),
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z),
+		c : Obj} ->
+		({x : Obj, y : Obj, f : Hom(x, y)} -> Eq(comp_m(x, x, y, f, id_m(x)), f)) ->
+		({w : Obj, x : Obj, y : Obj, z : Obj, h : Hom(y, z), g : Hom(x, y), f : Hom(w, x)} ->
+			Eq(comp_m(w, y, z, h, comp_m(w, x, y, g, f)), comp_m(w, x, z, comp_m(x, y, z, h, g), f))) ->
+		PSh.IsLawful(Obj, Hom, id_m, comp_m, PSh.yoneda(Obj, Hom, comp_m, c)) :=>
+		{id_r, assoc} =>
+			pair(
+				{x, v} => id_r(x, c, v),
+				{x, y, z, f, g, v} => use_eq(assoc(x, y, z, c, v, g, f), qed)
+			)
+
+	/// Binary product `PSh.prod(X, Y)` preserves `PSh.IsLawful`
+	prod_lawful : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		id_m : {x : Obj} -> Hom(x, x),
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z),
+		X : PSh(Obj, Hom), Y : PSh(Obj, Hom)} ->
+		PSh.IsLawful(Obj, Hom, id_m, comp_m, X) ->
+		PSh.IsLawful(Obj, Hom, id_m, comp_m, Y) ->
+		PSh.IsLawful(Obj, Hom, id_m, comp_m, PSh.prod(Obj, Hom, X, Y)) :=>
+		{lx, ly} =>
+			pair(
+				{x, p} => use_eq(lx.fst(x, p.fst), use_eq(ly.fst(x, p.snd), qed)),
+				{x, y, z, f, g, p} => use_eq(lx.snd(x, y, z, f, g, p.fst), use_eq(ly.snd(x, y, z, f, g, p.snd), qed))
+			)
+
+	/// Coproduct `PSh.sum(X, Y)` preserves `PSh.IsLawful`
+	sum_lawful : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		id_m : {x : Obj} -> Hom(x, x),
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z),
+		X : PSh(Obj, Hom), Y : PSh(Obj, Hom)} ->
+		PSh.IsLawful(Obj, Hom, id_m, comp_m, X) ->
+		PSh.IsLawful(Obj, Hom, id_m, comp_m, Y) ->
+		PSh.IsLawful(Obj, Hom, id_m, comp_m, PSh.sum(Obj, Hom, X, Y)) :=>
+		{lx, ly} =>
+			pair(
+				{x, s} => if (s.fst) { use_eq(lx.fst(x, s.snd), qed) } else { use_eq(ly.fst(x, s.snd), qed) },
+				{x, y, z, f, g, s} =>
+					if (s.fst) { use_eq(lx.snd(x, y, z, f, g, s.snd), qed) }
+					else { use_eq(ly.snd(x, y, z, f, g, s.snd), qed) }
+			)
+
+	/// Day convolution `Day.tensor(X, Y)` is lawful for ANY lawful base category
+	day_tensor_lawful : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		id_m : {x : Obj} -> Hom(x, x),
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z),
+		ten : Obj -> Obj -> Obj,
+		X : PSh(Obj, Hom), Y : PSh(Obj, Hom)} ->
+		({x : Obj, y : Obj, f : Hom(x, y)} -> Eq(comp_m(x, x, y, f, id_m(x)), f)) ->
+		({w : Obj, x : Obj, y : Obj, z : Obj, h : Hom(y, z), g : Hom(x, y), f : Hom(w, x)} ->
+			Eq(comp_m(w, y, z, h, comp_m(w, x, y, g, f)), comp_m(w, x, z, comp_m(x, y, z, h, g), f))) ->
+		PSh.IsLawful(Obj, Hom, id_m, comp_m, Day.tensor(Obj, Hom, comp_m, ten, X, Y)) :=>
+		{id_r, assoc} =>
+			pair(
+				{x, w} => {
+					let (a, w1) := w
+					let (b, w2) := w1
+					use_eq(id_r(x, ten(a, b), w2.fst), qed)
+				},
+				{x, y, z, f, g, w} => {
+					let (a, w1) := w
+					let (b, w2) := w1
+					use_eq(assoc(x, y, z, ten(a, b), w2.fst, g, f), qed)
+				}
+			)
+
+	/// Pointwise identity law for Kripke exponential `PSh.exp(X, Y)`
+	exp_lawful_id : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		id_m : {x : Obj} -> Hom(x, x),
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z),
+		X : PSh(Obj, Hom), Y : PSh(Obj, Hom)} ->
+		({x : Obj, y : Obj, f : Hom(x, y)} -> Eq(comp_m(x, y, y, id_m(y), f), f)) ->
+		{x : Obj, k : (PSh.exp(Obj, Hom, comp_m, X, Y)).fst(x), d : Obj, g : Hom(d, x), xd : X.fst(d)} ->
+		Eq((PSh.exp(Obj, Hom, comp_m, X, Y)).snd(x, x, id_m(x), k, d, g, xd), k(d, g, xd)) :=>
+		{id_l, x, _k, d, g, _xd} => use_eq(id_l(d, x, g), qed)
+
+	/// Pointwise composition law for Kripke exponential `PSh.exp(X, Y)`
+	exp_lawful_comp : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z),
+		X : PSh(Obj, Hom), Y : PSh(Obj, Hom)} ->
+		({w : Obj, x : Obj, y : Obj, z : Obj, h : Hom(y, z), g : Hom(x, y), f : Hom(w, x)} ->
+			Eq(comp_m(w, y, z, h, comp_m(w, x, y, g, f)), comp_m(w, x, z, comp_m(x, y, z, h, g), f))) ->
+		{x : Obj, y : Obj, z : Obj, f : Hom(x, y), g : Hom(y, z),
+			k : (PSh.exp(Obj, Hom, comp_m, X, Y)).fst(z), d : Obj, h : Hom(d, x), xd : X.fst(d)} ->
+		Eq(
+			(PSh.exp(Obj, Hom, comp_m, X, Y)).snd(x, y, f, (PSh.exp(Obj, Hom, comp_m, X, Y)).snd(y, z, g, k), d, h, xd),
+			(PSh.exp(Obj, Hom, comp_m, X, Y)).snd(x, z, comp_m(x, y, z, g, f), k, d, h, xd)
+		) :=>
+		{assoc, x, y, z, f, g, _k, d, h, _xd} => use_eq(assoc(d, x, y, z, g, f, h), qed)
+
+	/// Pointwise identity law for dependent product `PSh.pi(X, B)`
+	pi_lawful_id : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		id_m : {x : Obj} -> Hom(x, x),
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z),
+		X : PSh(Obj, Hom), B : PSh.Fam(Obj, Hom, X)} ->
+		({x : Obj, y : Obj, f : Hom(x, y)} -> Eq(comp_m(x, y, y, id_m(y), f), f)) ->
+		{x : Obj, k : (PSh.pi(Obj, Hom, comp_m, X, B)).fst(x), d : Obj, g : Hom(d, x), a : X.fst(d)} ->
+		Eq((PSh.pi(Obj, Hom, comp_m, X, B)).snd(x, x, id_m(x), k, d, g, a), k(d, g, a)) :=>
+		{id_l, x, _k, d, g, _a} => use_eq(id_l(d, x, g), qed)
+
+	/// Pointwise composition law for dependent product `PSh.pi(X, B)`
+	pi_lawful_comp : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z),
+		X : PSh(Obj, Hom), B : PSh.Fam(Obj, Hom, X)} ->
+		({w : Obj, x : Obj, y : Obj, z : Obj, h : Hom(y, z), g : Hom(x, y), f : Hom(w, x)} ->
+			Eq(comp_m(w, y, z, h, comp_m(w, x, y, g, f)), comp_m(w, x, z, comp_m(x, y, z, h, g), f))) ->
+		{x : Obj, y : Obj, z : Obj, f : Hom(x, y), g : Hom(y, z),
+			k : (PSh.pi(Obj, Hom, comp_m, X, B)).fst(z), d : Obj, h : Hom(d, x), a : X.fst(d)} ->
+		Eq(
+			(PSh.pi(Obj, Hom, comp_m, X, B)).snd(x, y, f, (PSh.pi(Obj, Hom, comp_m, X, B)).snd(y, z, g, k), d, h, a),
+			(PSh.pi(Obj, Hom, comp_m, X, B)).snd(x, z, comp_m(x, y, z, g, f), k, d, h, a)
+		) :=>
+		{assoc, x, y, z, f, g, _k, d, h, _a} => use_eq(assoc(d, x, y, z, g, f, h), qed)
+
+	/// Identity law for dependent sum `PSh.sigma(X, B)`
+	sigma_lawful_id : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		id_m : {x : Obj} -> Hom(x, x),
+		X : PSh(Obj, Hom), B : PSh.Fam(Obj, Hom, X)} ->
+		({x : Obj, v : X.fst(x)} -> Eq(X.snd(x, x, id_m(x), v), v)) ->
+		({x : Obj, v : X.fst(x), b : B.fst(x, v)} -> Eq(B.snd(x, x, id_m(x), v, b), b)) ->
+		{x : Obj, p : (PSh.sigma(Obj, Hom, X, B)).fst(x)} ->
+		Eq((PSh.sigma(Obj, Hom, X, B)).snd(x, x, id_m(x), p), p) :=>
+		{lx, lb, x, p} => use_eq(lx(x, p.fst), use_eq(lb(x, p.fst, p.snd), qed))
+
+	/// Pointwise identity law for Day magic wand `Day.wand(X, Y)`
+	day_wand_lawful_id : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		id_m : {x : Obj} -> Hom(x, x),
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z),
+		ten : Obj -> Obj -> Obj,
+		ten_hom : {a1 : Obj, a2 : Obj, b1 : Obj, b2 : Obj} -> Hom(a1, a2) -> Hom(b1, b2) -> Hom(ten(a1, b1), ten(a2, b2)),
+		X : PSh(Obj, Hom), Y : PSh(Obj, Hom)} ->
+		({a : Obj, b : Obj} -> Eq(ten_hom(a, a, b, b, id_m(a), id_m(b)), id_m(ten(a, b)))) ->
+		({x : Obj, y : Obj, f : Hom(x, y)} -> Eq(comp_m(x, y, y, id_m(y), f), f)) ->
+		{x : Obj, w : (Day.wand(Obj, Hom, id_m, comp_m, ten, ten_hom, X, Y)).fst(x),
+			a : Obj, d : Obj, h : Hom(d, ten(x, a)), xa : X.fst(a)} ->
+		Eq((Day.wand(Obj, Hom, id_m, comp_m, ten, ten_hom, X, Y)).snd(x, x, id_m(x), w, a, d, h, xa), w(a, d, h, xa)) :=>
+		{ten_id, id_l, x, _w, a, d, h, _xa} => use_eq(ten_id(x, a), use_eq(id_l(d, ten(x, a), h), qed))
+}
