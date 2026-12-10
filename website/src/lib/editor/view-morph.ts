@@ -3,13 +3,20 @@
 
 import { RangeSetBuilder, type Text } from '@codemirror/state'
 import { Decoration, type DecorationSet, type EditorView } from '@codemirror/view'
-import { tokenizeViewLine, type SyntaxViewId, type ViewTokenRole } from './syntax-view.ts'
+import {
+  classifyEscapeLines,
+  tokenizeEscapeLine,
+  tokenizeViewLine,
+  type SyntaxViewId,
+  type ViewTokenRole
+} from './syntax-view.ts'
 import type { ProjectedItemSpan } from './bidirectional-lens.ts'
 
 export interface MorphTokenRect {
   key: string | null
   text: string
   role: ViewTokenRole
+  /** Viewport coordinates (so morphs work seamlessly across different editor hosts & legend toggles). */
   left: number
   top: number
   width: number
@@ -29,15 +36,17 @@ export interface LinkedProvenance {
   tokenText: string | null
 }
 
-function spanKeyForViewLine(spans: ProjectedItemSpan[] | undefined, viewLine: number): string {
+/// Key every projected line by its canonical Disp start line (`c<line>`) so DispEditor (no spans)
+/// and SyntaxViewPane (projected spans) share the exact same token match keys!
+function canonKeyForLine(spans: ProjectedItemSpan[] | undefined, lineNo: number): string {
   if (spans) {
     for (const sp of spans) {
-      if (viewLine >= sp.viewStartLine && viewLine <= sp.viewEndLine) {
-        return `item:${sp.canonId}`
+      if (lineNo >= sp.viewStartLine && lineNo <= sp.viewEndLine) {
+        return `c${sp.canonStartLine}`
       }
     }
   }
-  return `line:${viewLine}`
+  return `c${lineNo}`
 }
 
 const BOOL_LITERALS = new Set(['true', 'false', 'True', 'False'])
@@ -57,14 +66,16 @@ function normLinkedToken(text: string): string {
   return BOOL_LITERALS.has(text) ? text.toLowerCase() : text
 }
 
-/// Capture viewport-relative rectangles of every visible token before or after a view switch.
+function stripCommentSigil(text: string): string {
+  return text.replace(/^(?:\/\/\/?|--|#|;)\s*/, '').trim()
+}
+
+/// Capture viewport coordinates of every visible token before or after a view switch.
 export function captureViewMorphSnapshot(
   cmView: EditorView,
-  hostEl: HTMLElement,
   lang: SyntaxViewId,
   spans?: ProjectedItemSpan[]
 ): ViewMorphSnapshot {
-  const hostRect = hostEl.getBoundingClientRect()
   const contentEl = cmView.contentDOM
   const cs = getComputedStyle(contentEl)
   const font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`
@@ -75,6 +86,10 @@ export function captureViewMorphSnapshot(
   const seenLines = new Set<number>()
   const occCount = new Map<string, number>()
 
+  const allDocLines: string[] = []
+  for (let i = 1; i <= cmView.state.doc.lines; i++) allDocLines.push(cmView.state.doc.line(i).text)
+  const escMap = lang === 'disp' ? new Map() : classifyEscapeLines(allDocLines)
+
   for (const { from, to } of cmView.visibleRanges) {
     const startLn = cmView.state.doc.lineAt(from).number
     const endLn = cmView.state.doc.lineAt(to).number
@@ -82,8 +97,9 @@ export function captureViewMorphSnapshot(
       if (seenLines.has(lnNo) || seenLines.size > 90) continue
       seenLines.add(lnNo)
       const ln = cmView.state.doc.line(lnNo)
-      const itemKey = spanKeyForViewLine(spans, lnNo)
-      const lineToks = tokenizeViewLine(ln.text, lang)
+      const itemKey = canonKeyForLine(spans, lnNo)
+      const escKind = escMap.get(lnNo)
+      const lineToks = escKind ? tokenizeEscapeLine(ln.text, escKind) : tokenizeViewLine(ln.text, lang)
       let off = ln.from
       for (const tk of lineToks) {
         const end = off + tk.text.length
@@ -104,17 +120,20 @@ export function captureViewMorphSnapshot(
               occCount.set(base, occ + 1)
               key = `${base}|${occ}`
             } else if (tk.role === 'cmt') {
-              const base = `${itemKey}|cmt|${trimmed}`
-              const occ = occCount.get(base) ?? 0
-              occCount.set(base, occ + 1)
-              key = `${base}|${occ}`
+              const body = stripCommentSigil(trimmed)
+              if (body.length > 0) {
+                const base = `cmt|${body}`
+                const occ = occCount.get(base) ?? 0
+                occCount.set(base, occ + 1)
+                key = `${base}|${occ}`
+              }
             }
             tokens.push({
               key,
               text: trimmed,
               role: tk.role,
-              left: c1.left - hostRect.left,
-              top: c1.top - hostRect.top,
+              left: c1.left,
+              top: c1.top,
               width: Math.max(4, c2.left - c1.left),
               height: Math.max(12, c1.bottom - c1.top)
             })
@@ -128,21 +147,34 @@ export function captureViewMorphSnapshot(
   return { lang, tokens, font, lineHeight, fgColor }
 }
 
+const ROLE_CSS_VAR: Record<ViewTokenRole, string> = {
+  kw: '--hl-kw',
+  punct: '--hl-punct',
+  num: '--hl-number',
+  str: '--hl-string',
+  var: '--fg',
+  op: '--hl-op',
+  cmt: '--hl-comment',
+  type: '--hl-type',
+  def: '--hl-fn'
+}
+
 function tokenRoleColor(hostEl: HTMLElement, role: ViewTokenRole, fallback: string): string {
   const probe = hostEl.querySelector(`.svp-tok-${role}, .wb-tok-${role}`)
   if (probe) return getComputedStyle(probe).color
-  return fallback
+  const v = getComputedStyle(hostEl).getPropertyValue(ROLE_CSS_VAR[role]).trim()
+  return v || fallback
 }
 
-/// Play a 230ms FLIP morph transition inside `hostEl` from `before` to the newly rendered `cmView`.
-/// Returns a cancel function so rapid view switching cleans up immediately with zero flicker.
+/// Play a smooth Web Animations API FLIP morph transition inside `hostEl` from `before`
+/// to the newly rendered `cmView`. Returns a cancel function for rapid switching.
 export function playViewMorph(
   cmView: EditorView,
   hostEl: HTMLElement,
   before: ViewMorphSnapshot,
   afterLang: SyntaxViewId,
   afterSpans?: ProjectedItemSpan[],
-  durationMs = 230
+  durationMs = 380
 ): () => void {
   if (
     typeof window === 'undefined' ||
@@ -156,36 +188,41 @@ export function playViewMorph(
   let overlay: HTMLDivElement | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
   let raf1 = 0
-  let raf2 = 0
+  const runningAnims: Animation[] = []
 
   const cleanup = () => {
     cancelled = true
     if (raf1) cancelAnimationFrame(raf1)
-    if (raf2) cancelAnimationFrame(raf2)
     if (timer) clearTimeout(timer)
+    for (const a of runningAnims) {
+      try {
+        a.cancel()
+      } catch {}
+    }
+    runningAnims.length = 0
     cmView.contentDOM.style.opacity = ''
     if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay)
     overlay = null
   }
 
-  // Hide real text immediately until layout settles and morph finishes
+  // Hide real text while the overlay morphs so there is never double-vision ghosting
   cmView.contentDOM.style.opacity = '0'
 
   raf1 = requestAnimationFrame(() => {
     if (cancelled) return
-    const after = captureViewMorphSnapshot(cmView, hostEl, afterLang, afterSpans)
+    const after = captureViewMorphSnapshot(cmView, afterLang, afterSpans)
     if (after.tokens.length === 0) {
       cleanup()
       return
     }
 
+    const hostRect = hostEl.getBoundingClientRect()
     const beforeByKey = new Map<string, MorphTokenRect>()
     for (const tk of before.tokens) {
       if (tk.key) beforeByKey.set(tk.key, tk)
     }
     const matchedBeforeKeys = new Set<string>()
 
-    // Resolve theme colors per role once from live CodeMirror DOM
     const roleColors = new Map<ViewTokenRole, string>()
     const colorOf = (role: ViewTokenRole): string => {
       let c = roleColors.get(role)
@@ -195,6 +232,7 @@ export function playViewMorph(
       }
       return c
     }
+    const accentBg = getComputedStyle(hostEl).getPropertyValue('--accent').trim() || '#2b8a52'
 
     const prevPos = getComputedStyle(hostEl).position
     if (prevPos === 'static') hostEl.style.position = 'relative'
@@ -205,9 +243,9 @@ export function playViewMorph(
     Object.assign(overlay.style, {
       position: 'absolute',
       inset: '0',
-      overflow: 'hidden',
+      overflow: 'visible',
       pointerEvents: 'none',
-      zIndex: '20',
+      zIndex: '25',
       font: after.font,
       lineHeight: after.lineHeight
     })
@@ -217,10 +255,11 @@ export function playViewMorph(
       el.textContent = tk.text
       Object.assign(el.style, {
         position: 'absolute',
-        left: `${tk.left}px`,
-        top: `${tk.top}px`,
+        left: `${tk.left - hostRect.left}px`,
+        top: `${tk.top - hostRect.top}px`,
         whiteSpace: 'pre',
         color,
+        borderRadius: '3px',
         fontWeight: tk.role === 'def' || tk.role === 'kw' ? '600' : '',
         fontStyle: tk.role === 'cmt' ? 'italic' : '',
         willChange: 'transform, opacity'
@@ -228,11 +267,9 @@ export function playViewMorph(
       return el
     }
 
-    const matchedEls: HTMLSpanElement[] = []
-    const incomingEls: HTMLSpanElement[] = []
-    const outgoingEls: HTMLSpanElement[] = []
+    const easing = 'cubic-bezier(0.22, 1, 0.36, 1)'
 
-    // 1. Matched semantic tokens (FLIP glide) + incoming syntax tokens (fade in)
+    // 1. Matched semantic tokens: smooth FLIP glide via Web Animations API
     let incomingCount = 0
     for (const tk of after.tokens) {
       const prev = tk.key ? beforeByKey.get(tk.key) : undefined
@@ -241,58 +278,78 @@ export function playViewMorph(
         const el = makeGhost(tk, colorOf(tk.role))
         const dx = prev.left - tk.left
         const dy = prev.top - tk.top
-        el.style.transform = `translate3d(${dx}px, ${dy}px, 0)`
-        el.style.transition = `transform ${durationMs}ms cubic-bezier(0.22, 1, 0.36, 1)`
+        const dist = Math.hypot(dx, dy)
         overlay.appendChild(el)
-        matchedEls.push(el)
+        if (dist > 1) {
+          const highlightFrames =
+            dist > 8 && tk.role !== 'cmt'
+              ? [
+                  { transform: `translate3d(${dx}px, ${dy}px, 0)`, backgroundColor: 'transparent' },
+                  {
+                    transform: `translate3d(${dx * 0.45}px, ${dy * 0.45}px, 0)`,
+                    backgroundColor: `color-mix(in oklab, ${accentBg} 18%, transparent)`,
+                    offset: 0.35
+                  },
+                  { transform: 'translate3d(0, 0, 0)', backgroundColor: 'transparent' }
+                ]
+              : [
+                  { transform: `translate3d(${dx}px, ${dy}px, 0)` },
+                  { transform: 'translate3d(0, 0, 0)' }
+                ]
+          runningAnims.push(el.animate(highlightFrames, { duration: durationMs, easing, fill: 'forwards' }))
+        }
       } else if (incomingCount < 90) {
         incomingCount++
         const el = makeGhost(tk, colorOf(tk.role))
-        el.style.opacity = '0'
-        el.style.transform = 'translate3d(0, 2px, 0)'
-        el.style.transition = `opacity ${Math.round(durationMs * 0.72)}ms ease-out ${Math.round(durationMs * 0.22)}ms, transform ${Math.round(durationMs * 0.72)}ms ease-out ${Math.round(durationMs * 0.22)}ms`
         overlay.appendChild(el)
-        incomingEls.push(el)
+        runningAnims.push(
+          el.animate(
+            [
+              { opacity: 0, transform: 'translate3d(0, 4px, 0) scale(0.95)' },
+              { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' }
+            ],
+            {
+              duration: Math.round(durationMs * 0.65),
+              delay: Math.round(durationMs * 0.25),
+              easing: 'ease-out',
+              fill: 'both'
+            }
+          )
+        )
       }
     }
 
-    // 2. Outgoing unmatched syntax punctuation/keywords (quick fade + slight shrink)
+    // 2. Outgoing unmatched syntax punctuation/keywords: quick fade out + subtle shrink
     let outgoingCount = 0
     for (const tk of before.tokens) {
       if (tk.key && matchedBeforeKeys.has(tk.key)) continue
       if (outgoingCount >= 64) break
       outgoingCount++
       const el = makeGhost(tk, colorOf(tk.role))
-      el.style.opacity = '0.7'
-      el.style.transform = 'scale(1)'
-      el.style.transition = `opacity ${Math.round(durationMs * 0.55)}ms ease-out, transform ${Math.round(durationMs * 0.55)}ms ease-out`
       overlay.appendChild(el)
-      outgoingEls.push(el)
+      runningAnims.push(
+        el.animate(
+          [
+            { opacity: 0.75, transform: 'scale(1)' },
+            { opacity: 0, transform: 'scale(0.86)' }
+          ],
+          {
+            duration: Math.round(durationMs * 0.45),
+            easing: 'ease-out',
+            fill: 'forwards'
+          }
+        )
+      )
     }
 
     hostEl.appendChild(overlay)
-
-    // Force layout then trigger transitions on next frame
-    void overlay.offsetHeight
-    raf2 = requestAnimationFrame(() => {
-      if (cancelled) return
-      for (const el of matchedEls) el.style.transform = 'translate3d(0, 0, 0)'
-      for (const el of incomingEls) {
-        el.style.opacity = '1'
-        el.style.transform = 'translate3d(0, 0, 0)'
-      }
-      for (const el of outgoingEls) {
-        el.style.opacity = '0'
-        el.style.transform = 'scale(0.88)'
-      }
-      timer = setTimeout(cleanup, durationMs + 35)
-    })
+    timer = setTimeout(cleanup, durationMs + 40)
   })
 
   return cleanup
 }
 
-/// Extract the semantic token text (identifier/number/string) at a document position, if any.
+/// Extract the semantic token text (identifier/number/string/boolean) at a document position, if any.
 export function tokenTextAtPos(doc: Text, pos: number, lang: SyntaxViewId): string | null {
   if (pos < 0 || pos > doc.length) return null
   const ln = doc.lineAt(pos)
@@ -339,8 +396,8 @@ export function buildLinkedProvenanceDecos(
       let off = ln.from
       for (const tk of toks) {
         const end = off + tk.text.length
-        if (isSemanticToken(tk.role, tk.text.trim()) && normLinkedToken(tk.text.trim()) === linked.tokenText) {
-          const trimmed = tk.text.trim()
+        const trimmed = tk.text.trim()
+        if (isSemanticToken(tk.role, trimmed) && normLinkedToken(trimmed) === linked.tokenText) {
           const leadWs = tk.text.length - tk.text.trimStart().length
           const tFrom = off + leadWs
           const tTo = tFrom + trimmed.length
