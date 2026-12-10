@@ -27,4 +27,4 @@ export {
   type CredenceCdf,
   type CredenceColumnSpec,
   type CredencePeakStats,
-} from '../../../../src/graph/credence.ts'
+} from '../../../../src/graph/credence'

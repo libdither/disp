@@ -18,6 +18,7 @@
     TIER_BANDS,
     buildCanopyCatalog,
     buildCanopyEdges,
+    computeSoundnessAssumptions,
     getNodeConnections,
     kindLabel,
     tierCredenceInfo,
@@ -84,7 +85,9 @@
   })
 
   let canvasEl: HTMLCanvasElement | undefined = $state()
+  let minimapEl: HTMLCanvasElement | undefined = $state()
   let stageEl: HTMLDivElement | undefined = $state()
+  let minimapDragging = false
 
   function edgeKey(e: CanopyEdge): string {
     return `${e.kind}:${e.from}:${e.to}`
@@ -95,6 +98,21 @@
   const catalog = $derived(buildCanopyCatalog(modelKey))
   const allEdges = $derived(buildCanopyEdges(modelKey))
   const edgeByKey = $derived(new Map(allEdges.map(e => [edgeKey(e), e])))
+  const visibleNodeIds = $derived.by(() => {
+    const ids = new Set<string>(CANOPY_TIERS.map(tr => tr.id))
+    if (layers.provers) CANOPY_PROVERS.forEach(p => ids.add(p.id))
+    if (layers.incomp) CANOPY_INCOMPS.forEach(i => ids.add(i.id))
+    if (layers.code) CANOPY_DISP_CODE.forEach(c => ids.add(c.id))
+    if (layers.math) MODEL_LANDMARKS[modelKey].math.forEach(m => ids.add(m.id))
+    if (layers.hunters) {
+      MODEL_LANDMARKS[modelKey].hunters.forEach(h => ids.add(h.id))
+      ids.add('P_OMEGA')
+      CANOPY_REFUTED.forEach(r => ids.add(r.id))
+    }
+    return ids
+  })
+  const soundnessAssumptions = $derived(computeSoundnessAssumptions(allEdges, visibleNodeIds))
+  const showMinimap = $derived(camZoom.current > 1.35 && canvasWidth >= 420)
   const arrowCounts = $derived.by(() => {
     const counts: Record<CanopyEdgeKind, number> = {
       proves_sound: 0,
@@ -261,6 +279,38 @@
     const span = Math.hypot(a.px - b.px, a.py - b.py)
     const desired = Math.max(1.8, Math.min(3.4, (Math.min(canvasWidth, canvasHeight) * 0.52) / Math.max(40, span)))
     setCamera(desired, canvasWidth * 0.5 - mx * desired, canvasHeight * 0.52 - my * desired, true)
+  }
+
+  function panFromMinimap(ev: PointerEvent, animate: boolean) {
+    if (!minimapEl) return
+    const rect = minimapEl.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+    const fx = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width))
+    const fy = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height))
+    const wx = fx * canvasWidth
+    const wy = fy * canvasHeight
+    const z = camZoom.current
+    setCamera(z, canvasWidth * 0.5 - wx * z, canvasHeight * 0.5 - wy * z, animate)
+  }
+
+  function onMinimapDown(ev: PointerEvent) {
+    if (!minimapEl) return
+    ev.stopPropagation()
+    minimapDragging = true
+    minimapEl.setPointerCapture(ev.pointerId)
+    panFromMinimap(ev, true)
+  }
+
+  function onMinimapMove(ev: PointerEvent) {
+    if (!minimapDragging) return
+    ev.stopPropagation()
+    panFromMinimap(ev, false)
+  }
+
+  function onMinimapUp(ev: PointerEvent) {
+    if (!minimapDragging) return
+    ev.stopPropagation()
+    minimapDragging = false
   }
 
   // ── Canvas Hit Registries (Nodes + Quadratic Bézier Arrows + Multi-touch) ──
@@ -666,6 +716,9 @@
     const M = MODEL_CONFIGS[mk]
     const ml = MODEL_LANDMARKS[mk]
     const edges = allEdges
+    const assumptions = soundnessAssumptions
+    const mmCv = minimapEl
+    const showMm = showMinimap
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2)
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
@@ -677,6 +730,7 @@
     const fg = dark ? '#edf3eb' : '#253829'
     const faintFg = dark ? '#8fa292' : '#7f927f'
     const warnCol = dark ? '#e6b555' : '#d99a2b'
+    const assumeCol = dark ? '#f59b42' : '#e07a24'
     const errCol = dark ? '#e8899a' : '#c95f6d'
     const okCol = dark ? '#78be8c' : '#3a9d63'
     const tealCol = dark ? '#5fc8d8' : '#1d7f8a'
@@ -1229,7 +1283,7 @@
         // Decide resting visibility when not specifically highlighted
         if (!isHighlighted) {
           if (hiArrowKind || hiEdgeKey) {
-            // While an arrow kind or single arrow is spotlighted, keep other resting arrows super faint or skip noisy ones
+            // While an arrow kind or single arrow is spotlighted, dim unrelated resting arrows
             if (e.kind === 'stronger' && (a.kind !== 'tier' || b.kind !== 'tier')) continue
             if (e.kind === 'certifies' && b.kind !== 'hunter') continue
             if (e.kind === 'proves_sound') continue
@@ -1238,12 +1292,7 @@
             if (e.kind === 'refutes' && e.from !== 'P_OMEGA') continue
           } else {
             if (e.kind === 'proves_sound') {
-              // At rest, always display what proves Disp's live W-tree Kernel sound!
-              const flagship =
-                (e.from === 'Lean4' && e.to === 'H_FULL') ||
-                (e.from === 'Rocq9' && e.to === 'H_FULL') ||
-                (e.from === 'H_SUPER' && e.to === 'H_FULL')
-              if (!flagship) continue
+              // By default, display ALL soundness proof arrows in the sky!
             } else if (e.kind === 'stronger') {
               if (a.kind !== 'tier' || b.kind !== 'tier' || t > 0.72) continue
             } else if (e.kind === 'equiv') {
@@ -1263,14 +1312,18 @@
 
         const baseA =
           e.kind === 'proves_sound'
-            ? 0.62
+            ? t > 0.5
+              ? 0.56
+              : 0.64
             : e.kind === 'equiv' || e.kind === 'incomp'
-              ? 0.76
+              ? 0.68
               : e.kind === 'refutes'
-                ? 0.74
+                ? 0.72
                 : e.kind === 'certifies'
-                  ? 0.56
-                  : 0.42
+                  ? 0.48
+                  : e.kind === 'stronger'
+                    ? 0.24
+                    : 0.36
 
         let alpha: number
         if (isExactEdge) {
@@ -1278,7 +1331,7 @@
         } else if (hiEdgeKey) {
           alpha = isNodeHit || isKindMatch ? 0.42 : 0.1
         } else if (hiArrowKind) {
-          alpha = isKindMatch ? 0.94 : 0.08
+          alpha = isKindMatch ? 0.95 : 0.08
         } else if (focus) {
           alpha = isNodeHit ? 0.96 : baseA * 0.14
         } else {
@@ -1291,14 +1344,17 @@
             : isKindMatch || isNodeHit
               ? 1.9
               : e.kind === 'proves_sound'
-                ? 1.45
+                ? 1.4
                 : e.kind === 'refutes'
                   ? 1.3
                   : 1.0) * lwScale
 
+        const isVerticalSpineSound = e.kind === 'proves_sound' && Math.abs(a.px - b.px) < 14
         const bend =
           e.kind === 'proves_sound'
-            ? 0.18
+            ? isVerticalSpineSound
+              ? 0.44
+              : 0.18
             : e.kind === 'certifies' || e.kind === 'equiv' || e.kind === 'incomp'
               ? -0.12
               : 0.1
@@ -1344,6 +1400,24 @@
     }
     drawnArrows = nextDrawnArrows
 
+    // Orange assumption halos at the unproved ends of soundness proof chains
+    if (showArrows) {
+      for (const aid of assumptions) {
+        const an = pos[aid]
+        if (!an) continue
+        const haloDim = dimContext && focus !== aid && !connectedToFocus.has(aid) && hiArrowKind !== 'proves_sound'
+        const haloR = (focus === aid || hiArrowKind === 'proves_sound' ? 30 : 25) / Math.sqrt(zm)
+        const og = ctx.createRadialGradient(an.px, an.py, 2 / Math.sqrt(zm), an.px, an.py, haloR)
+        og.addColorStop(0.0, hexRgba(assumeCol, haloDim ? 0.14 : dark ? 0.46 : 0.38))
+        og.addColorStop(0.48, hexRgba(assumeCol, haloDim ? 0.06 : dark ? 0.2 : 0.17))
+        og.addColorStop(1.0, hexRgba(assumeCol, 0))
+        ctx.fillStyle = og
+        ctx.beginPath()
+        ctx.arc(an.px, an.py, haloR, 0, Math.PI * 2)
+        ctx.fill()
+      }
+    }
+
     // Focal glow at Concrete Eval
     const fglow = ctx.createRadialGradient(cx, cy, 1, cx, cy, 20)
     fglow.addColorStop(0, hexRgba(okCol, dark ? 0.88 : 0.7))
@@ -1383,12 +1457,23 @@
       const isSel = sel === n.id
       const isHov = hov === n.id
       const isEdgeEnd = !!hiEdge && (hiEdge.from === n.id || hiEdge.to === n.id)
+      const isAssumption = showArrows && assumptions.has(n.id)
       const hi = isSel || isHov || isEdgeEnd
       const isDimNode = dimContext && !hi && !connectedToFocus.has(n.id)
       const scale = 0.65 + 0.55 * ((n.imp - 40) / 60)
 
       ctx.save()
       if (isDimNode) ctx.globalAlpha = 0.35
+
+      if (isAssumption) {
+        ctx.beginPath()
+        ctx.arc(sx, sy, hi ? 10.5 : 7.6, 0, Math.PI * 2)
+        ctx.fillStyle = hexRgba(assumeCol, dark ? 0.22 : 0.16)
+        ctx.fill()
+        ctx.strokeStyle = hexRgba(assumeCol, hi ? 0.98 : 0.86)
+        ctx.lineWidth = hi ? 2.0 : 1.5
+        ctx.stroke()
+      }
 
       if (isSel || isEdgeEnd) {
         ctx.beginPath()
@@ -1435,9 +1520,9 @@
         ctx.fillStyle = blossomCol
         ctx.fill()
       } else {
-        if (t < 0.65 || hi) {
+        if (t < 0.65 || hi || isAssumption) {
           ctx.beginPath()
-          ctx.arc(sx, sy, hi ? 4.0 : 2.3 * scale, 0, Math.PI * 2)
+          ctx.arc(sx, sy, hi ? 4.0 : isAssumption ? 3.0 : 2.3 * scale, 0, Math.PI * 2)
           ctx.fillStyle = n.col
           ctx.fill()
         }
@@ -1576,6 +1661,83 @@
     ctx.textAlign = 'left'
     ctx.fillStyle = faintFg
     ctx.fillText(modeTag, 10, 16)
+
+    // ── 6. Interactive Zoom Mini-Map Inset (renders when zoomed > 1.35×) ────
+    if (showMm && mmCv) {
+      const mW = 144
+      const mH = Math.round((H / W) * mW)
+      if (mmCv.width !== Math.round(mW * dpr) || mmCv.height !== Math.round(mH * dpr)) {
+        mmCv.width = Math.round(mW * dpr)
+        mmCv.height = Math.round(mH * dpr)
+      }
+      const mctx = mmCv.getContext('2d')
+      if (mctx) {
+        const sxM = mW / W
+        const syM = mH / H
+        mctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+        mctx.clearRect(0, 0, mW, mH)
+
+        // Subtle canopy silhouette
+        mctx.fillStyle = dark ? '#141c16' : '#f1f6ec'
+        mctx.fillRect(0, 0, mW, mH)
+        mctx.beginPath()
+        mctx.moveTo(cx * sxM, cy * syM)
+        mctx.arc(cx * sxM, cy * syM, Rmax * sxM, arcL, arcR)
+        mctx.closePath()
+        mctx.fillStyle = hexRgba(okCol, dark ? 0.12 : 0.14)
+        mctx.fill()
+        mctx.strokeStyle = hexRgba(faintFg, 0.38)
+        mctx.lineWidth = 0.8
+        mctx.stroke()
+
+        // Mini soundness chains
+        if (showArrows) {
+          mctx.strokeStyle = hexRgba(tealCol, 0.45)
+          mctx.lineWidth = 0.75
+          for (const e of edges) {
+            if (e.kind !== 'proves_sound') continue
+            const a = pos[e.from]
+            const b = pos[e.to]
+            if (!a || !b) continue
+            mctx.beginPath()
+            mctx.moveTo(a.px * sxM, a.py * syM)
+            mctx.lineTo(b.px * sxM, b.py * syM)
+            mctx.stroke()
+          }
+        }
+
+        // Mini landmarks + orange assumption halos + selected ring
+        for (const n of allNodes) {
+          const mx = n.px * sxM
+          const my = n.py * syM
+          const isAssm = showArrows && assumptions.has(n.id)
+          if (isAssm) {
+            mctx.beginPath()
+            mctx.arc(mx, my, 4.2, 0, Math.PI * 2)
+            mctx.fillStyle = hexRgba(assumeCol, 0.34)
+            mctx.fill()
+            mctx.strokeStyle = assumeCol
+            mctx.lineWidth = 0.9
+            mctx.stroke()
+          }
+          mctx.beginPath()
+          mctx.arc(mx, my, n.id === sel ? 2.4 : n.kind === 'tier' ? 1.5 : 1.1, 0, Math.PI * 2)
+          mctx.fillStyle = n.id === sel ? fg : isAssm ? assumeCol : n.col
+          mctx.fill()
+        }
+
+        // Live viewport rectangle
+        const vx = (-pxOff / zm) * sxM
+        const vy = (-pyOff / zm) * syM
+        const vw = (W / zm) * sxM
+        const vh = (H / zm) * syM
+        mctx.fillStyle = hexRgba(okCol, dark ? 0.14 : 0.12)
+        mctx.fillRect(vx, vy, vw, vh)
+        mctx.strokeStyle = okCol
+        mctx.lineWidth = 1.25
+        mctx.strokeRect(vx + 0.5, vy + 0.5, Math.max(4, vw - 1), Math.max(4, vh - 1))
+      }
+    }
   })
 </script>
 
@@ -1607,9 +1769,11 @@
       states, tree-calculus nodes, or BLC bits) past the solved frontier <code>L</code>; each nested gradient
       fades with our estimated chance that a checker still decides every program up to that size, hitting zero
       at a verified bug-hunter diamond (<code>U*</code>). <strong>Logical Canopy</strong> spaces all 14 tiers
-      evenly so you can read the ladder without bunching. <em>Hover or click any arrow type below to spotlight
-      those relations across the map, hover an arrow directly on the canvas to read it, or double-click /
-      pinch to zoom up to 5×.</em>
+      evenly so you can read the ladder without bunching. By default, teal <strong>soundness proof arrows</strong>
+      (<code>⊢s</code>) arc across the sky—and the unproved <strong>assumptions</strong> at the ends of those
+      chains (<code>Lean 4</code>, <code>Rocq 9</code>, <code>Vopěnka</code>) glow in an <strong>orange halo</strong>.
+      <em>Hover or click any arrow type below to spotlight those relations, hover an arrow directly on the
+      canvas to read it, or double-click / pinch to zoom up to 5×.</em>
     </p>
   </div>
 
@@ -1803,13 +1967,18 @@
         onkeydown={onKeyDown}
       ></canvas>
 
-      <!-- Live hovered / selected arrow readout pill (bottom-left of canvas) -->
+      <!-- Live hovered / selected arrow readout pill -->
       {#if activeEdge}
         {@const fromNode = catalog.get(activeEdge.from)}
         {@const toNode = catalog.get(activeEdge.to)}
         {@const aMeta = ARROW_TYPE_BY_KIND[activeEdge.kind]}
         {#if fromNode && toNode}
-          <div class="edge-toast" data-color={aMeta.colorToken} data-testid="canopy-edge-toast">
+          <div
+            class="edge-toast"
+            class:above-minimap={showMinimap}
+            data-color={aMeta.colorToken}
+            data-testid="canopy-edge-toast"
+          >
             <span class="edge-toast-kind">{aMeta.symbol} {aMeta.shortLabel}</span>
             <span class="edge-toast-pair">{fromNode.name} → {toNode.name}</span>
             {#if activeEdge.note}<span class="edge-toast-note">· {activeEdge.note}</span>{/if}
@@ -1818,6 +1987,23 @@
       {:else if camZoom.current <= 1.01}
         <div class="canvas-hint" aria-hidden="true">
           Double-click or Ctrl+scroll to zoom · hover arrows to inspect
+        </div>
+      {/if}
+
+      <!-- Interactive Zoom Mini-Map Inset (visible when zoomed > 1.35×) -->
+      {#if showMinimap}
+        <div class="minimap-box" data-testid="canopy-minimap" aria-label="Zoom overview mini-map">
+          <canvas
+            bind:this={minimapEl}
+            class="minimap-canvas"
+            style:width="144px"
+            style:height={`${Math.round((canvasHeight / canvasWidth) * 144)}px`}
+            onpointerdown={onMinimapDown}
+            onpointermove={onMinimapMove}
+            onpointerup={onMinimapUp}
+            onpointercancel={onMinimapUp}
+          ></canvas>
+          <span class="minimap-lbl">overview · drag to pan</span>
         </div>
       {/if}
 
@@ -1906,6 +2092,9 @@
                 {@const bMeta = TIER_BANDS[selectedMeta.tierDef.band]}
                 <span class="band-pill" data-band={selectedMeta.tierDef.band}>{bMeta.badge}</span>
               {/if}
+              {#if soundnessAssumptions.has(selectedMeta.id)}
+                <span class="assume-pill" data-testid="canopy-assumption-badge">Assumption · chain end</span>
+              {/if}
             </div>
             <h3 data-testid="canopy-selected-title">{selectedMeta.name}</h3>
             {#if selectedMeta.subtitle}
@@ -1940,6 +2129,13 @@
         </div>
 
         <p class="side-desc">{selectedMeta.desc}</p>
+
+        {#if soundnessAssumptions.has(selectedMeta.id)}
+          <div class="assume-note">
+            <strong>Orange halo — unproved assumption:</strong> End of a soundness proof chain. Nothing stronger
+            on this map proves {selectedMeta.name} sound, so every checker below it rests on trusting this root.
+          </div>
+        {/if}
 
         {#if selectedMeta.tierDef}
           {@const td = selectedMeta.tierDef}
@@ -2087,10 +2283,15 @@
             </button>
           </div>
         </div>
-        {#if activeEdge.note}
+        {#if activeEdge.note || activeEdge.source === 'graph'}
           <div class="side-box">
-            <div class="box-k">Evidence / witness</div>
-            <div class="box-v">{activeEdge.note}</div>
+            <div class="box-k">
+              Evidence / witness
+              {#if activeEdge.source === 'graph'}
+                <span class="src-tag">graph-data.json</span>
+              {/if}
+            </div>
+            {#if activeEdge.note}<div class="box-v">{activeEdge.note}</div>{/if}
           </div>
         {/if}
         <p class="side-desc">{aMeta.desc}</p>
@@ -2197,6 +2398,7 @@
 
           <div class="key-box">
             <div class="box-k">Shapes on the map</div>
+            <div class="key-row"><span class="kshape halo-s"></span><span>Unproved assumption (end of soundness chain)</span></div>
             <div class="key-row"><span class="kshape dot-s ok-bg"></span><span>Disp checker tier (14 runnable layers)</span></div>
             <div class="key-row"><span class="kshape sq-s ok-bg"></span><span>Checked Disp program (red = caught bug)</span></div>
             <div class="key-row"><span class="kshape dot-s teal-bg"></span><span>Sibling proof assistant (Lean 4, Rocq 9…)</span></div>
@@ -2527,6 +2729,39 @@
     font-size: 0.67rem;
     pointer-events: none;
   }
+  .edge-toast.above-minimap {
+    bottom: 124px;
+  }
+
+  .minimap-box {
+    position: absolute;
+    left: 8px;
+    bottom: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: color-mix(in oklab, var(--bg-elev) 90%, transparent);
+    backdrop-filter: blur(5px);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+  }
+  .minimap-canvas {
+    display: block;
+    width: 144px;
+    border-radius: 5px;
+    cursor: move;
+    touch-action: none;
+  }
+  .minimap-lbl {
+    font-family: var(--font-mono);
+    font-size: 0.57rem;
+    color: var(--fg-faint);
+    text-align: center;
+    letter-spacing: 0.02em;
+    pointer-events: none;
+  }
   .edge-toast[data-color='teal'] { --toast-c: var(--hl-number); }
   .edge-toast[data-color='ok'] { --toast-c: var(--ok); }
   .edge-toast[data-color='blossom'] { --toast-c: var(--blossom); }
@@ -2697,6 +2932,47 @@
   .band-pill[data-band='rel'] {
     color: var(--hl-kw);
     border-color: color-mix(in oklab, var(--hl-kw) 45%, var(--border));
+  }
+  .assume-pill {
+    font-family: var(--font-mono);
+    font-size: 0.62rem;
+    text-transform: uppercase;
+    letter-spacing: 0.035em;
+    padding: 0.08rem 0.38rem;
+    border-radius: 4px;
+    color: #c86414;
+    background: color-mix(in oklab, #e07a24 14%, var(--bg-code));
+    border: 1px solid color-mix(in oklab, #e07a24 55%, var(--border));
+    white-space: nowrap;
+  }
+  :global(:root[data-theme='dark']) .assume-pill {
+    color: #f59b42;
+    background: color-mix(in oklab, #f59b42 15%, var(--bg-code));
+    border-color: color-mix(in oklab, #f59b42 55%, var(--border));
+  }
+  .assume-note {
+    font-size: 0.74rem;
+    line-height: 1.42;
+    color: var(--fg);
+    padding: 0.45rem 0.58rem;
+    border-radius: 7px;
+    border: 1px solid color-mix(in oklab, #e07a24 50%, var(--border));
+    background: color-mix(in oklab, #e07a24 10%, var(--bg-code));
+  }
+  :global(:root[data-theme='dark']) .assume-note {
+    border-color: color-mix(in oklab, #f59b42 45%, var(--border));
+    background: color-mix(in oklab, #f59b42 11%, var(--bg-code));
+  }
+  .src-tag {
+    margin-left: 0.35rem;
+    font-size: 0.58rem;
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--ok);
+    background: color-mix(in oklab, var(--ok) 12%, var(--bg-panel));
+    border: 1px solid color-mix(in oklab, var(--ok) 40%, var(--border));
+    padding: 0.03rem 0.3rem;
+    border-radius: 4px;
   }
   .kind-pill[data-kind='refuted'],
   .kind-pill[data-kind='loop'],
@@ -2958,6 +3234,15 @@
     display: inline-block;
   }
   .dot-s { border-radius: 50%; }
+  .halo-s {
+    border-radius: 50%;
+    background: #e07a24;
+    box-shadow: 0 0 0 2.2px rgba(224, 122, 36, 0.32), 0 0 5px rgba(224, 122, 36, 0.65);
+  }
+  :global(:root[data-theme='dark']) .halo-s {
+    background: #f59b42;
+    box-shadow: 0 0 0 2.2px rgba(245, 155, 66, 0.34), 0 0 6px rgba(245, 155, 66, 0.72);
+  }
   .sq-s { border-radius: 1.5px; }
   .dia-s { background: var(--hl-kw); transform: rotate(45deg); width: 7px; height: 7px; }
   .ring-s { border-radius: 50%; border: 1.8px solid var(--warn); background: transparent; }
