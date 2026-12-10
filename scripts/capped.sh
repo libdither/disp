@@ -7,7 +7,7 @@
 # Env overrides:
 #   DISP_NO_CAP=1     disable wrapping completely
 #   DISP_MEM_MAX=6G   systemd MemoryMax (default: 6G)
-#   DISP_SWAP_MAX=2G  systemd MemorySwapMax (default: 2G)
+#   DISP_SWAP_MAX=0   systemd MemorySwapMax (default: 0, fail fast on MemoryMax without swap churn)
 #   DISP_TIMEOUT=600  timeout in seconds (default: 600; 0 disables timeout)
 set -euo pipefail
 
@@ -26,7 +26,7 @@ if [ -r /proc/self/cgroup ] && grep -q '/run-[^/]*\.scope$' /proc/self/cgroup 2>
 fi
 
 MEM_MAX="${DISP_MEM_MAX:-6G}"
-SWAP_MAX="${DISP_SWAP_MAX:-2G}"
+SWAP_MAX="${DISP_SWAP_MAX:-0}"
 TIMEOUT_SECS="${DISP_TIMEOUT:-600}"
 
 CMD=("$@")
