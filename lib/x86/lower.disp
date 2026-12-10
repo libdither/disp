@@ -302,16 +302,24 @@ raw x86_lower_ir :: {body : XIr} -> List(XInstr) :=> {
 raw let fo_op_to_xbin := {op} =>
 	match op {
 		"add"     => Some(XBinOp.Add),
+		"U64Add"  => Some(XBinOp.Add),
 		"sub"     => Some(XBinOp.Sub),
+		"U64Sub"  => Some(XBinOp.Sub),
 		"mul"     => Some(XBinOp.Mul),
+		"U64Mul"  => Some(XBinOp.Mul),
 		"bit_and" => Some(XBinOp.And),
 		"bit_or"  => Some(XBinOp.Or),
 		"bit_xor" => Some(XBinOp.Xor),
 		"shl"     => Some(XBinOp.Shl),
 		"shr_u"   => Some(XBinOp.Shr),
 		"eq"      => Some(XBinOp.Eq),
+		"U64Eq"   => Some(XBinOp.Eq),
+		"lt"      => Some(XBinOp.LtU),
 		"lt_u"    => Some(XBinOp.LtU),
+		"U64Lt"   => Some(XBinOp.LtU),
+		"le"      => Some(XBinOp.LeU),
 		"le_u"    => Some(XBinOp.LeU),
+		"U64Le"   => Some(XBinOp.LeU),
 		_         => None,
 	}
 
@@ -328,7 +336,26 @@ raw mutual {
 	let fo_u64_to_xir := {u} => {
 		let (tag, arg) := u
 		if (tag == "U64Const") { Some(XIr.Const(arg)) }
+		else if (tag == "U64Var") { Some(XIr.Var(arg)) }
 		else if (tag == "U64Decode") { x86_from_fo_expr(arg) }
+		else if (tag == "U64Succ") {
+			match fo_u64_to_xir(arg) {
+				Some(a) => Some(XIr.Bin(XBinOp.Add, a, XIr.Const(U64.one))),
+				_ => None,
+			}
+		}
+		else if (tag == "U64Dbl") {
+			match fo_u64_to_xir(arg) {
+				Some(a) => Some(XIr.Bin(XBinOp.Shl, a, XIr.Const(U64.one))),
+				_ => None,
+			}
+		}
+		else if (tag == "U64Halve") {
+			match fo_u64_to_xir(arg) {
+				Some(a) => Some(XIr.Bin(XBinOp.Shr, a, XIr.Const(U64.one))),
+				_ => None,
+			}
+		}
 		else {
 			match fo_op_to_xbin(tag) {
 				Some(op) =>
@@ -352,7 +379,7 @@ raw mutual {
 		if (tag == "Var") { Some(XIr.Var(arg)) }
 		else if (tag == "Leaf") { Some(XIr.Const(U64.zero)) }
 		else if (tag == "Const") { Some(XIr.Const(U64.of_nat(arg))) }
-		else if (tag == "U64Nat") { fo_u64_to_xir(arg) }
+		else if (tag == "U64Nat" || tag == "U64Word") { fo_u64_to_xir(arg) }
 		else if (tag == "U64Bool") {
 			let (op, pair_ab) := arg
 			match fo_op_to_xbin(op) {

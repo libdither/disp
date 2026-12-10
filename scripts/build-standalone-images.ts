@@ -7,13 +7,26 @@
 //   ./evaluators/wasm-eval/artifacts/wasm-cli disp-io <out>/disp-flywheel.dag --allow-read=<dir> --allow-write=<dir> -- <dir>
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { join, resolve } from "node:path"
-import { pathToFileURL } from "node:url"
+import { dirname, join, resolve } from "node:path"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { parseProgram } from "../src/compile.js"
 import type { Tree } from "../src/eval/eager.js"
 import type { Session } from "../src/eval/types.js"
+import { dumpTreeDag, loadTreeDag, type TreeConstPayload } from "../src/eval/wasm-ast.js"
 import { wasmEvalBackend, type WasmEvalSession } from "../src/eval/wasm-eval.js"
+import { findMainCheckoutRoot } from "../src/eval/worktree.js"
+import { decodeList, encodeList } from "../src/frontend/native_driver.js"
+import {
+  hashDispCacheKey,
+  readX86DiskCacheJson,
+  writeX86DiskCacheJson,
+  x86CacheDir,
+  x86CacheSchemaVersion,
+  x86DiskCacheEnabled,
+} from "../src/x86/backend.js"
 import { autoCompileDispFiles } from "../evaluators/wasm-eval/flywheel/auto-compile.js"
+
+const DEFAULT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 
 const CLI_HOT_FNS = new Set([
   "cir_core_to_tree",
@@ -41,17 +54,72 @@ export interface BuiltDagImage {
   morphismNames: string[]
 }
 
+interface DiskDagImageCache extends BuiltDagImage {
+  version: string
+  key: string
+  morphisms?: Array<{ name: string; arity: number }>
+  morphismsDag?: TreeConstPayload
+}
+
+const CLI_DAG_MEM_CACHE = new Map<string, BuiltDagImage>()
+const FLYWHEEL_DAG_MEM_CACHE = new Map<string, DiskDagImageCache>()
+
+function readDagCacheWithMainFallback(fileName: string): DiskDagImageCache | null {
+  const local = readX86DiskCacheJson<DiskDagImageCache>(join(x86CacheDir(DEFAULT_ROOT), fileName))
+  if (local !== null) return local
+  const mainRoot = findMainCheckoutRoot(DEFAULT_ROOT)
+  if (mainRoot) {
+    return readX86DiskCacheJson<DiskDagImageCache>(join(x86CacheDir(mainRoot), fileName))
+  }
+  return null
+}
+
+function isValidDagImageCache(v: DiskDagImageCache | null, expectedKey: string): v is DiskDagImageCache {
+  return Boolean(
+    v
+    && v.version === x86CacheSchemaVersion()
+    && v.key === expectedKey
+    && typeof v.dag === "string"
+    && v.dag.length > 0
+    && typeof v.morphismCount === "number"
+    && Array.isArray(v.morphismNames),
+  )
+}
+
 /**
  * Compile `lib/frontend/cli.disp` (`cli_main`) + accelerated frontend `WTModule` morphisms
  * into a standalone `DISP_DAG_V1` image executable directly by `wasm-cli disp-io`.
  */
 export function buildCliDagImage(session?: WasmEvalSession): BuiltDagImage {
+  const allowDisk = x86DiskCacheEnabled() && process.env.DISP_VERIFY_REPLAY !== "1"
+  const cacheKey = hashDispCacheKey(
+    DEFAULT_ROOT,
+    "cli-dag-image",
+    [...CLI_FRONTEND_FILES, "lib/frontend/cli.disp"],
+    [[...CLI_HOT_FNS].sort().join(",")],
+  )
+  const cacheFileName = `cli-dag-image-${cacheKey}.json`
+  if (allowDisk) {
+    const memHit = CLI_DAG_MEM_CACHE.get(cacheKey)
+    if (memHit) return memHit
+    const diskHit = readDagCacheWithMainFallback(cacheFileName)
+    if (isValidDagImageCache(diskHit, cacheKey)) {
+      const built: BuiltDagImage = {
+        dag: diskHit.dag,
+        morphismCount: diskHit.morphismCount,
+        morphismNames: diskHit.morphismNames,
+      }
+      CLI_DAG_MEM_CACHE.set(cacheKey, built)
+      return built
+    }
+  }
+
   const owns = !session
   const s = session ?? (wasmEvalBackend.createSession() as unknown as WasmEvalSession)
   try {
     const compiled = autoCompileDispFiles(
       s,
-      CLI_FRONTEND_FILES.map(f => resolve(f)),
+      CLI_FRONTEND_FILES.map(f => resolve(DEFAULT_ROOT, f)),
       {
         raw: true,
         filterNames: CLI_HOT_FNS,
@@ -62,7 +130,7 @@ export function buildCliDagImage(session?: WasmEvalSession): BuiltDagImage {
       prog: fn.progHandle,
       arity: fn.arity,
     }))
-    const cliPath = resolve("lib/frontend/cli.disp")
+    const cliPath = resolve(DEFAULT_ROOT, "lib/frontend/cli.disp")
     const decls = parseProgram(readFileSync(cliPath, "utf8"), cliPath, {
       session: s as unknown as Session<Tree>,
       raw: true,
@@ -73,11 +141,21 @@ export function buildCliDagImage(session?: WasmEvalSession): BuiltDagImage {
     }
     const dag = s.wasmDumpDagImage?.(mainDecl.tree as unknown as number, morphisms)
     if (!dag) throw new Error("wasmDumpDagImage unavailable on session")
-    return {
+    const built: BuiltDagImage = {
       dag,
       morphismCount: morphisms.length,
       morphismNames: compiled.compiled.map(fn => fn.name),
     }
+    if (allowDisk) {
+      CLI_DAG_MEM_CACHE.set(cacheKey, built)
+      const payload: DiskDagImageCache = {
+        version: x86CacheSchemaVersion(),
+        key: cacheKey,
+        ...built,
+      }
+      writeX86DiskCacheJson(join(x86CacheDir(DEFAULT_ROOT), cacheFileName), payload)
+    }
+    return built
   } finally {
     if (owns) s.dispose()
   }
@@ -94,23 +172,69 @@ const FLYWHEEL_HOT_FNS = new Set([
   "fw_egraph_opt_mod",
 ])
 
+const FLYWHEEL_FILES = [
+  "lib/wasm/fo_opt.disp",
+  "lib/search/egraph.disp",
+  "lib/frontend/parse.disp",
+  "lib/flywheel/extract.disp",
+  "lib/flywheel/tactics.disp",
+]
+
+function registerCachedFlywheelMorphisms(session: WasmEvalSession, cached: DiskDagImageCache): void {
+  if (session.strictKernel || !cached.morphisms || cached.morphisms.length === 0 || !cached.morphismsDag) return
+  try {
+    const sess = session as unknown as Session<Tree>
+    const items = decodeList(sess, loadTreeDag(session, cached.morphismsDag, session.leaf()) as unknown as Tree)
+    const count = cached.morphisms.length
+    if (items.length !== count * 2) return
+    for (let i = 0; i < count; i++) {
+      session.registerWasmMorphism(
+        items[i]! as unknown as number,
+        items[count + i]! as unknown as number,
+        cached.morphisms[i]!.arity,
+        "bounded-exhaustive",
+      )
+    }
+  } catch {
+    // Non-fatal: continue without pre-registered cached morphisms
+  }
+}
+
 /**
  * Compile `lib/flywheel/driver.disp` (`flywheel_main`) + accelerated `fo_opt` & `egraph`
  * `WTModule` morphisms into a standalone `DISP_DAG_V1` image executable directly by `wasm-cli disp-io`.
  */
 export function buildFlywheelDagImage(session?: WasmEvalSession): BuiltDagImage {
+  const allowDisk = x86DiskCacheEnabled() && process.env.DISP_VERIFY_REPLAY !== "1"
+  const cacheKey = hashDispCacheKey(
+    DEFAULT_ROOT,
+    "flywheel-dag-image",
+    [...FLYWHEEL_FILES, "lib/flywheel/driver.disp"],
+    [[...FLYWHEEL_HOT_FNS].sort().join(",")],
+  )
+  const cacheFileName = `flywheel-dag-image-${cacheKey}.json`
+  if (allowDisk) {
+    const memHit = FLYWHEEL_DAG_MEM_CACHE.get(cacheKey) ?? null
+    const candidate = memHit ?? readDagCacheWithMainFallback(cacheFileName)
+    if (isValidDagImageCache(candidate, cacheKey)) {
+      if (!memHit) FLYWHEEL_DAG_MEM_CACHE.set(cacheKey, candidate)
+      if (session && !session.strictKernel) {
+        registerCachedFlywheelMorphisms(session, candidate)
+      }
+      return {
+        dag: candidate.dag,
+        morphismCount: candidate.morphismCount,
+        morphismNames: candidate.morphismNames,
+      }
+    }
+  }
+
   const owns = !session
   const s = session ?? (wasmEvalBackend.createSession() as unknown as WasmEvalSession)
   try {
     const compiled = autoCompileDispFiles(
       s,
-      [
-        resolve("lib/wasm/fo_opt.disp"),
-        resolve("lib/search/egraph.disp"),
-        resolve("lib/frontend/parse.disp"),
-        resolve("lib/flywheel/extract.disp"),
-        resolve("lib/flywheel/tactics.disp"),
-      ],
+      FLYWHEEL_FILES.map(f => resolve(DEFAULT_ROOT, f)),
       { raw: true, filterNames: FLYWHEEL_HOT_FNS },
     )
     const morphisms = compiled.compiled.map(fn => ({
@@ -118,7 +242,12 @@ export function buildFlywheelDagImage(session?: WasmEvalSession): BuiltDagImage 
       prog: fn.progHandle,
       arity: fn.arity,
     }))
-    const fwPath = resolve("lib/flywheel/driver.disp")
+    if (session && !session.strictKernel) {
+      for (const fn of compiled.compiled) {
+        session.registerWasmMorphism(fn.handle, fn.progHandle, fn.arity, "bounded-exhaustive")
+      }
+    }
+    const fwPath = resolve(DEFAULT_ROOT, "lib/flywheel/driver.disp")
     const decls = parseProgram(readFileSync(fwPath, "utf8"), fwPath, {
       session: s as unknown as Session<Tree>,
     })
@@ -128,11 +257,38 @@ export function buildFlywheelDagImage(session?: WasmEvalSession): BuiltDagImage 
     }
     const dag = s.wasmDumpDagImage?.(mainDecl.tree as unknown as number, morphisms)
     if (!dag) throw new Error("wasmDumpDagImage unavailable on session")
-    return {
+    const built: BuiltDagImage = {
       dag,
       morphismCount: morphisms.length,
       morphismNames: compiled.compiled.map(fn => fn.name),
     }
+    if (allowDisk) {
+      let packedMorphisms: { morphisms: Array<{ name: string; arity: number }>; morphismsDag: TreeConstPayload } | undefined
+      if (compiled.compiled.length > 0 && typeof s.classify === "function") {
+        try {
+          const sess = s as unknown as Session<Tree>
+          const allHandles: Tree[] = [
+            ...compiled.compiled.map(fn => fn.handle as unknown as Tree),
+            ...compiled.compiled.map(fn => fn.progHandle as unknown as Tree),
+          ]
+          packedMorphisms = {
+            morphisms: compiled.compiled.map(fn => ({ name: fn.name, arity: fn.arity })),
+            morphismsDag: dumpTreeDag(s, encodeList(sess, allHandles) as unknown as number, 0),
+          }
+        } catch {
+          packedMorphisms = undefined
+        }
+      }
+      const payload: DiskDagImageCache = {
+        version: x86CacheSchemaVersion(),
+        key: cacheKey,
+        ...built,
+        ...(packedMorphisms ?? {}),
+      }
+      FLYWHEEL_DAG_MEM_CACHE.set(cacheKey, payload)
+      writeX86DiskCacheJson(join(x86CacheDir(DEFAULT_ROOT), cacheFileName), payload)
+    }
+    return built
   } finally {
     if (owns) s.dispose()
   }

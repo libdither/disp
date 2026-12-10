@@ -9,11 +9,13 @@
 // batches (`NeedVerify`), and handle-to-JS decoding for `src/run.ts --frontend=native` and
 // `scripts/bootstrap-frontend.ts`.
 
-import { existsSync, readFileSync } from "node:fs"
-import { dirname, join, resolve as pathResolve } from "node:path"
+import { createHash } from "node:crypto"
+import { existsSync, readFileSync, statSync } from "node:fs"
+import { dirname, isAbsolute, join, relative as pathRelative, resolve as pathResolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { Tree } from "../eval/eager.js"
 import type { Session, Budget } from "../eval/types.js"
+import { findMainCheckoutRoot } from "../eval/worktree.js"
 import type { Decl } from "../elab/driver.js"
 import { parseProgram } from "../compile.js"
 import { B } from "../elab/state.js"
@@ -40,6 +42,8 @@ const HOT_WASM_FNS = [
   "elab_expr_to_tree",
   "disp_lex",
   "parse_disp_tokens",
+  "parse_disp_surface",
+  "desugar_front_items",
   "parse_disp_source",
   "pretty_front_items",
   "front_start_items",
@@ -87,18 +91,143 @@ interface DiskFrontendBarrelCache {
   exportsDag: TreeConstPayload
 }
 
-const FRONTEND_X86_MEM_CACHE = new Map<string, DiskFrontendX86Cache>()
-const FRONTEND_BARREL_MEM_CACHE = new Map<string, DiskFrontendBarrelCache>()
+interface DiskFrontendWasmView {
+  name: string
+  arity: number
+}
 
-/// Clear in-process native frontend x86/barrel hydration caches.
+interface DiskFrontendWasmCache {
+  version: string
+  key: string
+  views: DiskFrontendWasmView[]
+  frontendExportNames?: string[]
+  bundleDag: TreeConstPayload
+}
+
+const MODART_CACHE_SCHEMA = "modart-v1"
+
+interface DiskModArtCache {
+  version: string
+  key: string
+  frontendCacheKey: string
+  steps: number
+  verifyBatches: number
+  deps: Array<{ path: string; sha256: string }>
+  artDag: TreeConstPayload
+}
+
+const FRONTEND_X86_MEM_CACHE = new Map<string, DiskFrontendX86Cache>()
+const FRONTEND_WASM_MEM_CACHE = new Map<string, DiskFrontendWasmCache>()
+const FRONTEND_BARREL_MEM_CACHE = new Map<string, DiskFrontendBarrelCache>()
+const MODART_MEM_CACHE = new Map<string, DiskModArtCache>()
+const FILE_SHA256_CACHE = new Map<string, { mtimeNs: bigint; size: bigint; sha256: string }>()
+const RUNTIME_DEP_CACHE = new WeakMap<NativeFrontendRuntime, Map<string, Set<string>>>()
+
+/// Clear in-process native frontend x86/wasm/barrel/ModArt hydration caches.
 export function clearNativeFrontendCache(): void {
   FRONTEND_X86_MEM_CACHE.clear()
+  FRONTEND_WASM_MEM_CACHE.clear()
   FRONTEND_BARREL_MEM_CACHE.clear()
+  MODART_MEM_CACHE.clear()
+  FILE_SHA256_CACHE.clear()
+}
+
+/// Content-hashed cache key for the default native frontend barrel (`lib/frontend/frontend.disp`).
+export function defaultFrontendCacheKey(repoRoot: string = DEFAULT_ROOT): string {
+  return hashDispCacheKey(repoRoot, "frontend-barrel", FRONTEND_X86_SEED_FILES)
+}
+
+function sha256Hex(s: string | Buffer): string {
+  return createHash("sha256").update(s).digest("hex")
+}
+
+function getFileSha256(absPath: string): string | null {
+  try {
+    const st = statSync(absPath, { bigint: true })
+    const hit = FILE_SHA256_CACHE.get(absPath)
+    if (hit && hit.mtimeNs === st.mtimeNs && hit.size === st.size) {
+      return hit.sha256
+    }
+    const digest = sha256Hex(readFileSync(absPath))
+    FILE_SHA256_CACHE.set(absPath, { mtimeNs: st.mtimeNs, size: st.size, sha256: digest })
+    return digest
+  } catch {
+    FILE_SHA256_CACHE.delete(absPath)
+    return null
+  }
+}
+
+function repoRelPathIfInside(absPath: string, root: string = DEFAULT_ROOT): string | null {
+  const rel = pathRelative(root, absPath).replace(/\\/g, "/")
+  if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return null
+  return rel
+}
+
+function sanitizeModArtRel(relPath: string): string {
+  const clean = relPath
+    .replace(/\\/g, "/")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+  return clean.length > 0 ? clean.slice(0, 80) : "mod"
+}
+
+function modArtCacheDir(repoRoot: string = DEFAULT_ROOT): string {
+  return join(pathResolve(repoRoot), ".disp-cache", "modart")
+}
+
+function readDiskCacheWithMainFallback<T>(localPath: string, subDir: string, fileName: string): T | null {
+  const local = readX86DiskCacheJson<T>(localPath)
+  if (local !== null) return local
+  const mainRoot = findMainCheckoutRoot(DEFAULT_ROOT)
+  if (mainRoot) {
+    return readX86DiskCacheJson<T>(join(mainRoot, ".disp-cache", subDir, fileName))
+  }
+  return null
+}
+
+function getRuntimeDepsMap(rt: NativeFrontendRuntime): Map<string, Set<string>> {
+  let m = RUNTIME_DEP_CACHE.get(rt)
+  if (!m) {
+    m = new Map<string, Set<string>>()
+    RUNTIME_DEP_CACHE.set(rt, m)
+  }
+  return m
 }
 
 // ---- 1. Backend-independent Session tree codecs (works on wasm-eval, rust-eager, and JS eager)
 
 const stepBudget = (): Budget => B()
+
+interface SessionCodecCache {
+  nats: Array<Tree | undefined>
+  strs: Map<string, Tree>
+  tagDecodes: Map<Tree, string>
+}
+
+const SESSION_CODEC_CACHE = new WeakMap<object, SessionCodecCache>()
+const COMMON_TAGS = new Set([
+  "Ok",
+  "Err",
+  "EmitItem",
+  "NeedFile",
+  "NeedVerify",
+  "Done",
+  "Failed",
+  "ModArt",
+  "GTok",
+  "Ws",
+])
+
+function getCodecCache(S: Session<Tree>): SessionCodecCache {
+  const key = S as unknown as object
+  let c = SESSION_CODEC_CACHE.get(key)
+  if (!c) {
+    c = { nats: new Array<Tree | undefined>(128), strs: new Map(), tagDecodes: new Map() }
+    SESSION_CODEC_CACHE.set(key, c)
+  }
+  return c
+}
 
 function classifyTree(S: Session<Tree>, h: Tree) {
   if (S.classify) return S.classify(h)
@@ -114,7 +243,27 @@ function treeEq(S: Session<Tree>, a: Tree, b: Tree): boolean {
 }
 
 export function encodeNat(S: Session<Tree>, n: number): Tree {
+  if (n >= 0 && n < 128 && (n | 0) === n) {
+    const cache = getCodecCache(S)
+    const hit = cache.nats[n]
+    if (hit !== undefined) return hit
+    const leaf = S.leaf()
+    if (cache.nats[0] === undefined) cache.nats[0] = leaf
+    let i = n
+    while (i > 0 && cache.nats[i] === undefined) i--
+    let acc = cache.nats[i]!
+    for (let k = i + 1; k <= n; k++) {
+      acc = S.fork(leaf, acc)
+      cache.nats[k] = acc
+    }
+    return acc
+  }
   const leaf = S.leaf()
+  if (n >= 128 && Number.isInteger(n)) {
+    let acc = encodeNat(S, 127)
+    for (let i = 127; i < n; i++) acc = S.fork(leaf, acc)
+    return acc
+  }
   let acc = leaf
   for (let i = 0; i < n; i++) acc = S.fork(leaf, acc)
   return acc
@@ -169,14 +318,33 @@ export function decodeList(S: Session<Tree>, h: Tree): Tree[] {
 }
 
 export function encodeStr(S: Session<Tree>, s: string): Tree {
+  const cache = getCodecCache(S)
+  const hit = cache.strs.get(s)
+  if (hit !== undefined) return hit
   const cps: Tree[] = []
   for (const ch of s) cps.push(encodeNat(S, ch.codePointAt(0)!))
-  return encodeList(S, cps)
+  const encoded = encodeList(S, cps)
+  if (COMMON_TAGS.has(s) || (s.length <= 16 && cache.strs.size < 256)) {
+    cache.strs.set(s, encoded)
+    if (COMMON_TAGS.has(s)) cache.tagDecodes.set(encoded, s)
+  }
+  return encoded
 }
 
 export function decodeStr(S: Session<Tree>, h: Tree): string {
   const cps = decodeList(S, h).map(ch => decodeNat(S, ch))
   return String.fromCodePoint(...cps)
+}
+
+function decodeTag(S: Session<Tree>, h: Tree): string {
+  const cache = getCodecCache(S)
+  const hit = cache.tagDecodes.get(h)
+  if (hit !== undefined) return hit
+  const s = decodeStr(S, h)
+  if (COMMON_TAGS.has(s) || (s.length <= 16 && cache.tagDecodes.size < 128)) {
+    cache.tagDecodes.set(h, s)
+  }
+  return s
 }
 
 function app1(S: Session<Tree>, f: Tree, a: Tree): Tree {
@@ -225,10 +393,12 @@ export interface NativeFrontendRuntime {
   handles: NativeFrontendHandles
   /** All exported definitions from `lib/frontend/frontend.disp` (or Stage-N equivalent). */
   exports: Map<string, Tree>
-  /** Names of functions accelerated via Wasm morphisms (when `accelerateWasm` is enabled). */
+  /** Names of functions accelerated via Wasm/x86 morphisms. */
   accelerated: string[]
-  /** Shared per-runtime host module artifact cache keyed by `(absPath, raw, fillsKey)`. */
+  /** Shared per-runtime host module artifact cache keyed by `(absPath, raw, isAbstract, fillsKey)`. */
   moduleCache: Map<string, Tree>
+  /** Content-hash key of the default frontend barrel (`null` for Stage-2 / custom barrels so disk `ModArt` cache is skipped). */
+  frontendCacheKey: string | null
 }
 
 const REQUIRED_EXPORTS: Exclude<keyof NativeFrontendHandles, "art_core_map">[] = [
@@ -257,6 +427,7 @@ export function createNativeFrontendFromExports(
   session: Session<Tree>,
   exportsMap: Map<string, Tree>,
   accelerated: string[] = [],
+  frontendCacheKey: string | null = null,
 ): NativeFrontendRuntime {
   const handles = {} as NativeFrontendHandles
   for (const k of REQUIRED_EXPORTS) {
@@ -266,7 +437,7 @@ export function createNativeFrontendFromExports(
   }
   const coreMapH = exportsMap.get("art_core_map")
   if (coreMapH !== undefined) handles.art_core_map = coreMapH
-  return { session, handles, exports: new Map(exportsMap), accelerated, moduleCache: new Map() }
+  return { session, handles, exports: new Map(exportsMap), accelerated, moduleCache: new Map(), frontendCacheKey }
 }
 
 export interface LoadNativeFrontendOptions {
@@ -335,6 +506,21 @@ function isValidFrontendX86Cache(v: DiskFrontendX86Cache | null, expectedKey: st
   )
 }
 
+function isValidFrontendWasmCache(v: DiskFrontendWasmCache | null, expectedKey: string): v is DiskFrontendWasmCache {
+  if (
+    !v
+    || v.version !== x86CacheSchemaVersion()
+    || v.key !== expectedKey
+    || !Array.isArray(v.views)
+    || v.views.length === 0
+    || !v.bundleDag
+    || typeof v.bundleDag !== "object"
+  ) {
+    return false
+  }
+  return v.views.every(entry => entry && typeof entry.name === "string" && typeof entry.arity === "number")
+}
+
 /**
  * Load Stage-0 of the native Disp frontend (`lib/frontend/frontend.disp`) into `session`.
  * When `session` is a `wasm-eval` session and `accelerateX86` or `accelerateWasm` is enabled,
@@ -347,6 +533,7 @@ export function loadNativeFrontend(
 ): NativeFrontendRuntime {
   const barrel = opts.barrelPath ? pathResolve(opts.barrelPath) : FRONTEND_BARREL
   const isDefaultBarrel = barrel === FRONTEND_BARREL
+  const frontendCacheKey = isDefaultBarrel ? defaultFrontendCacheKey(DEFAULT_ROOT) : null
   const accelerated: string[] = []
   const wantX86 = opts.accelerateX86 ?? false
   const wantWasm = opts.accelerateWasm ?? !wantX86
@@ -358,6 +545,7 @@ export function loadNativeFrontend(
     "lib/frontend/bracket.disp",
     "lib/frontend/readback.disp",
     "lib/frontend/expr.disp",
+    "lib/frontend/desugar.disp",
     "lib/frontend/pretty.disp",
     "lib/frontend/parse.disp",
     "lib/frontend/module.disp",
@@ -372,12 +560,13 @@ export function loadNativeFrontend(
         getX86BootstrapCacheKey(DEFAULT_ROOT),
         HOT_WASM_FNS.join(","),
       ])
-      const cachePath = join(x86CacheDir(DEFAULT_ROOT), `frontend-x86-${feX86Key}.json`)
+      const cacheFileName = `frontend-x86-${feX86Key}.json`
+      const cachePath = join(x86CacheDir(DEFAULT_ROOT), cacheFileName)
 
       let hydratedFromCache = false
       if (allowCacheRead) {
         const memHit = FRONTEND_X86_MEM_CACHE.get(feX86Key) ?? null
-        const candidate = memHit ?? readX86DiskCacheJson<DiskFrontendX86Cache>(cachePath)
+        const candidate = memHit ?? readDiskCacheWithMainFallback<DiskFrontendX86Cache>(cachePath, "x86-bootstrap", cacheFileName)
         if (isValidFrontendX86Cache(candidate, feX86Key)) {
           try {
             const regNames: string[] = []
@@ -406,7 +595,7 @@ export function loadNativeFrontend(
               if (isDefaultBarrel && candidate.frontendExportNames && candidate.exportsDag) {
                 const exportsMap = hydrateExportsFromDag(session, candidate.frontendExportNames, candidate.exportsDag)
                 if (exportsMap) {
-                  return createNativeFrontendFromExports(session, exportsMap, accelerated)
+                  return createNativeFrontendFromExports(session, exportsMap, accelerated, frontendCacheKey)
                 }
               }
             }
@@ -469,47 +658,136 @@ export function loadNativeFrontend(
           FRONTEND_X86_MEM_CACHE.set(feX86Key, payload)
           writeX86DiskCacheJson(cachePath, payload)
         }
-        return createNativeFrontendFromExports(session, exportsMap, accelerated)
+        return createNativeFrontendFromExports(session, exportsMap, accelerated, frontendCacheKey)
       }
     }
   } else if (wantWasm && "registerWasmMorphism" in session) {
     const wasmSess = session as unknown as WasmEvalSession
     if (!wasmSess.strictKernel) {
-      const compiled = autoCompileDispFiles(
-        wasmSess,
-        hotFiles,
-        {
-          raw: true,
-          filterNames: new Set(HOT_WASM_FNS),
-        },
-      )
-      for (const fn of compiled.compiled) {
-        const ok = wasmSess.registerWasmMorphism(
-          fn.handle,
-          fn.progHandle,
-          fn.arity,
-          "bounded-exhaustive",
+      const feWasmKey = hashDispCacheKey(DEFAULT_ROOT, "frontend-wasm", FRONTEND_X86_SEED_FILES, [
+        HOT_WASM_FNS.join(","),
+      ])
+      const cacheFileName = `frontend-wasm-${feWasmKey}.json`
+      const cachePath = join(x86CacheDir(DEFAULT_ROOT), cacheFileName)
+
+      let hydratedFromCache = false
+      if (allowCacheRead) {
+        const memHit = FRONTEND_WASM_MEM_CACHE.get(feWasmKey) ?? null
+        const candidate = memHit ?? readDiskCacheWithMainFallback<DiskFrontendWasmCache>(cachePath, "x86-bootstrap", cacheFileName)
+        if (isValidFrontendWasmCache(candidate, feWasmKey)) {
+          try {
+            const items = decodeList(session, loadTreeDag(session, candidate.bundleDag, session.leaf()))
+            const vCount = candidate.views.length
+            if (items.length >= vCount * 2) {
+              const regNames: string[] = []
+              for (let i = 0; i < vCount; i++) {
+                const view = candidate.views[i]!
+                const specHandle = items[i]! as unknown as number
+                const progHandle = items[vCount + i]! as unknown as number
+                const ok = wasmSess.registerWasmMorphism(specHandle, progHandle, view.arity, "bounded-exhaustive")
+                if (ok) regNames.push(view.name)
+              }
+              if (regNames.length > 0) {
+                accelerated.push(...regNames)
+                hydratedFromCache = true
+                if (!memHit) FRONTEND_WASM_MEM_CACHE.set(feWasmKey, candidate)
+                if (
+                  isDefaultBarrel
+                  && candidate.frontendExportNames
+                  && items.length === vCount * 2 + candidate.frontendExportNames.length
+                ) {
+                  const exportsMap = new Map<string, Tree>()
+                  for (let i = 0; i < candidate.frontendExportNames.length; i++) {
+                    exportsMap.set(candidate.frontendExportNames[i]!, items[vCount * 2 + i]!)
+                  }
+                  return createNativeFrontendFromExports(session, exportsMap, accelerated, frontendCacheKey)
+                }
+              }
+            }
+          } catch {
+            accelerated.length = 0
+            hydratedFromCache = false
+          }
+        }
+      }
+
+      if (!hydratedFromCache) {
+        const compiled = autoCompileDispFiles(
+          wasmSess,
+          hotFiles,
+          {
+            raw: true,
+            filterNames: new Set(HOT_WASM_FNS),
+          },
         )
-        if (ok) accelerated.push(fn.name)
+        const views: DiskFrontendWasmView[] = []
+        const specHandles: Tree[] = []
+        const progHandles: Tree[] = []
+        for (const fn of compiled.compiled) {
+          const ok = wasmSess.registerWasmMorphism(
+            fn.handle,
+            fn.progHandle,
+            fn.arity,
+            "bounded-exhaustive",
+          )
+          if (ok) {
+            accelerated.push(fn.name)
+            views.push({ name: fn.name, arity: fn.arity })
+            specHandles.push(fn.handle as unknown as Tree)
+            progHandles.push(fn.progHandle as unknown as Tree)
+          }
+        }
+
+        const src = readFileSync(barrel, "utf-8")
+        const decls = parseProgram(src, barrel, { session })
+        const exportsMap = new Map<string, Tree>()
+        for (const d of decls) {
+          if (d.kind === "Def") exportsMap.set(d.name, d.tree)
+        }
+        if (allowDisk && views.length > 0 && typeof session.classify === "function") {
+          try {
+            const frontendExportNames = isDefaultBarrel ? [...exportsMap.keys()] : undefined
+            const allHandles: Tree[] = [
+              ...specHandles,
+              ...progHandles,
+              ...(frontendExportNames ? frontendExportNames.map(nm => exportsMap.get(nm)!) : []),
+            ]
+            const bundleDag = dumpTreeDag(session, encodeList(session, allHandles), 0)
+            const payload: DiskFrontendWasmCache = {
+              version: x86CacheSchemaVersion(),
+              key: feWasmKey,
+              views,
+              ...(frontendExportNames ? { frontendExportNames } : {}),
+              bundleDag,
+            }
+            FRONTEND_WASM_MEM_CACHE.set(feWasmKey, payload)
+            writeX86DiskCacheJson(cachePath, payload)
+          } catch {
+            // Non-fatal: continue without persisting cache
+          }
+        }
+        return createNativeFrontendFromExports(session, exportsMap, accelerated, frontendCacheKey)
       }
     }
-  } else if (isDefaultBarrel && !wantX86 && !wantWasm) {
-    const barrelKey = hashDispCacheKey(DEFAULT_ROOT, "frontend-barrel", FRONTEND_X86_SEED_FILES)
-    const barrelCachePath = join(x86CacheDir(DEFAULT_ROOT), `frontend-barrel-${barrelKey}.json`)
+  }
+
+  if (isDefaultBarrel && frontendCacheKey !== null) {
+    const barrelFileName = `frontend-barrel-${frontendCacheKey}.json`
+    const barrelCachePath = join(x86CacheDir(DEFAULT_ROOT), barrelFileName)
     if (allowCacheRead) {
-      const memHit = FRONTEND_BARREL_MEM_CACHE.get(barrelKey) ?? null
-      const candidate = memHit ?? readX86DiskCacheJson<DiskFrontendBarrelCache>(barrelCachePath)
+      const memHit = FRONTEND_BARREL_MEM_CACHE.get(frontendCacheKey) ?? null
+      const candidate = memHit ?? readDiskCacheWithMainFallback<DiskFrontendBarrelCache>(barrelCachePath, "x86-bootstrap", barrelFileName)
       if (
         candidate
         && candidate.version === x86CacheSchemaVersion()
-        && candidate.key === barrelKey
+        && candidate.key === frontendCacheKey
         && Array.isArray(candidate.frontendExportNames)
         && candidate.exportsDag
       ) {
         const exportsMap = hydrateExportsFromDag(session, candidate.frontendExportNames, candidate.exportsDag)
         if (exportsMap) {
-          if (!memHit) FRONTEND_BARREL_MEM_CACHE.set(barrelKey, candidate)
-          return createNativeFrontendFromExports(session, exportsMap, accelerated)
+          if (!memHit) FRONTEND_BARREL_MEM_CACHE.set(frontendCacheKey, candidate)
+          return createNativeFrontendFromExports(session, exportsMap, accelerated, frontendCacheKey)
         }
       }
     }
@@ -524,15 +802,15 @@ export function loadNativeFrontend(
       if (packed) {
         const payload: DiskFrontendBarrelCache = {
           version: x86CacheSchemaVersion(),
-          key: barrelKey,
+          key: frontendCacheKey,
           frontendExportNames: packed.frontendExportNames,
           exportsDag: packed.exportsDag,
         }
-        FRONTEND_BARREL_MEM_CACHE.set(barrelKey, payload)
+        FRONTEND_BARREL_MEM_CACHE.set(frontendCacheKey, payload)
         writeX86DiskCacheJson(barrelCachePath, payload)
       }
     }
-    return createNativeFrontendFromExports(session, exportsMap, accelerated)
+    return createNativeFrontendFromExports(session, exportsMap, accelerated, frontendCacheKey)
   }
 
   const src = readFileSync(barrel, "utf-8")
@@ -542,7 +820,7 @@ export function loadNativeFrontend(
     if (d.kind === "Def") exportsMap.set(d.name, d.tree)
   }
 
-  return createNativeFrontendFromExports(session, exportsMap, accelerated)
+  return createNativeFrontendFromExports(session, exportsMap, accelerated, frontendCacheKey)
 }
 
 // ---- 3. Pull-Driven Host Trampoline (`runNativeSource` / `runNativeFile`)
@@ -561,7 +839,7 @@ export interface NativeRunOptions {
   onVerify?: (batch: Array<{ name: string; value: Tree; type: Tree }>) => void
   /** Optional progress callback invoked on each `EmitItem`. */
   onStep?: (tag: string, detail: Tree) => void
-  /** Bypass the runtime's shared module cache for the root file (default: false). */
+  /** Bypass the runtime's shared module cache and disk `ModArt` cache (propagated to `NeedFile` deps). */
   bypassCache?: boolean
   /** Optional `DISPCST1` binary loader hook; when returning bytes for `absPath`, skips reading/re-lexing `.disp` text. */
   readDispCst?: (absPath: string) => Uint8Array | undefined
@@ -591,13 +869,173 @@ function encodeFillsMap(S: Session<Tree>, fills?: Map<string, Tree>): Tree {
   return encodeList(S, items)
 }
 
+function sessionFillsKey(S: Session<Tree>, fillsTree: Tree): string {
+  if (typeof fillsTree === "number") return String(fillsTree)
+  if (fillsTree === S.leaf()) return "leaf"
+  if (typeof S.classify === "function") {
+    return sha256Hex(JSON.stringify(dumpTreeDag(S, fillsTree, 0)))
+  }
+  return sha256Hex(S.dumpTernary(fillsTree))
+}
+
+function makeSessionCacheKey(
+  S: Session<Tree>,
+  abs: string,
+  raw: boolean,
+  isAbstract: boolean,
+  fillsTree: Tree,
+): string {
+  return `${abs}\0${raw ? "1" : "0"}\0${isAbstract ? "1" : "0"}\0${sessionFillsKey(S, fillsTree)}`
+}
+
+function canUseModArtDiskCache(rt: NativeFrontendRuntime, opts: NativeRunOptions): boolean {
+  return (
+    x86DiskCacheEnabled()
+    && process.env.DISP_MODART_CACHE !== "0"
+    && process.env.DISP_VERIFY_REPLAY !== "1"
+    && !opts.bypassCache
+    && rt.frontendCacheKey !== null
+    && !opts.onVerify
+    && !opts.onStep
+    && !opts.readDispCst
+    && typeof rt.session.classify === "function"
+  )
+}
+
+function computeModArtCacheIdentity(
+  rt: NativeFrontendRuntime,
+  canonPath: string,
+  raw: boolean,
+  isAbstract: boolean,
+  fillsTree: Tree,
+  rootFileSha256: string,
+): { key32: string; fileName: string } {
+  const S = rt.session
+  const fillsDigest = fillsTree === S.leaf() ? "empty" : sha256Hex(JSON.stringify(dumpTreeDag(S, fillsTree, 0)))
+  const h = createHash("sha256")
+  h.update(MODART_CACHE_SCHEMA).update("\0")
+  h.update(rt.frontendCacheKey!).update("\0")
+  h.update(canonPath).update("\0")
+  h.update(raw ? "1" : "0").update("\0")
+  h.update(isAbstract ? "1" : "0").update("\0")
+  h.update(fillsDigest).update("\0")
+  h.update(rootFileSha256).update("\0")
+  const key32 = h.digest("hex").slice(0, 32)
+  const fileName = `modart-${sanitizeModArtRel(canonPath)}-${raw ? "raw" : "chk"}-${isAbstract ? "abs" : "con"}-${key32}.json`
+  return { key32, fileName }
+}
+
+function validateModArtDiskEntry(
+  candidate: DiskModArtCache | null,
+  expectedKey: string,
+  expectedFrontendKey: string,
+): string[] | null {
+  if (
+    !candidate
+    || candidate.version !== MODART_CACHE_SCHEMA
+    || candidate.key !== expectedKey
+    || candidate.frontendCacheKey !== expectedFrontendKey
+    || typeof candidate.steps !== "number"
+    || typeof candidate.verifyBatches !== "number"
+    || !Array.isArray(candidate.deps)
+    || candidate.deps.length === 0
+    || !candidate.artDag
+    || typeof candidate.artDag !== "object"
+  ) {
+    return null
+  }
+  const depAbsList: string[] = []
+  for (const dep of candidate.deps) {
+    if (!dep || typeof dep.path !== "string" || typeof dep.sha256 !== "string") return null
+    const depAbs = isAbsolute(dep.path) ? dep.path : pathResolve(DEFAULT_ROOT, dep.path)
+    if (getFileSha256(depAbs) !== dep.sha256) return null
+    depAbsList.push(depAbs)
+  }
+  return depAbsList
+}
+
+function readModArtDiskCache(
+  rt: NativeFrontendRuntime,
+  canonPath: string,
+  raw: boolean,
+  isAbstract: boolean,
+  fillsTree: Tree,
+  rootFileSha256: string,
+): { entry: DiskModArtCache; depAbsList: string[] } | null {
+  const { key32, fileName } = computeModArtCacheIdentity(rt, canonPath, raw, isAbstract, fillsTree, rootFileSha256)
+  const memHit = MODART_MEM_CACHE.get(fileName) ?? null
+  if (memHit) {
+    const depAbsList = validateModArtDiskEntry(memHit, key32, rt.frontendCacheKey!)
+    if (depAbsList) return { entry: memHit, depAbsList }
+    MODART_MEM_CACHE.delete(fileName)
+  }
+  const localPath = join(modArtCacheDir(DEFAULT_ROOT), fileName)
+  const diskHit = readDiskCacheWithMainFallback<DiskModArtCache>(localPath, "modart", fileName)
+  const depAbsList = validateModArtDiskEntry(diskHit, key32, rt.frontendCacheKey!)
+  if (!diskHit || !depAbsList) return null
+  MODART_MEM_CACHE.set(fileName, diskHit)
+  return { entry: diskHit, depAbsList }
+}
+
+function writeModArtDiskCache(
+  rt: NativeFrontendRuntime,
+  canonPath: string,
+  raw: boolean,
+  isAbstract: boolean,
+  fillsTree: Tree,
+  rootFileSha256: string,
+  art: Tree,
+  steps: number,
+  verifyBatches: number,
+  recordedDeps: Set<string>,
+): void {
+  try {
+    const deps: Array<{ path: string; sha256: string }> = []
+    for (const depAbs of recordedDeps) {
+      const sha = getFileSha256(depAbs)
+      if (!sha) return
+      const rel = repoRelPathIfInside(depAbs, DEFAULT_ROOT)
+      deps.push({ path: rel ?? depAbs, sha256: sha })
+    }
+    deps.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+    const { key32, fileName } = computeModArtCacheIdentity(rt, canonPath, raw, isAbstract, fillsTree, rootFileSha256)
+    const payload: DiskModArtCache = {
+      version: MODART_CACHE_SCHEMA,
+      key: key32,
+      frontendCacheKey: rt.frontendCacheKey!,
+      steps,
+      verifyBatches,
+      deps,
+      artDag: dumpTreeDag(rt.session, art, 0),
+    }
+    MODART_MEM_CACHE.set(fileName, payload)
+    writeX86DiskCacheJson(join(modArtCacheDir(DEFAULT_ROOT), fileName), payload)
+  } catch {
+    // Non-fatal: continue without persisting ModArt cache
+  }
+}
+
+function fastExtractModArtFields(S: Session<Tree>, art: Tree): [Tree, Tree] | null {
+  if (typeof S.classify !== "function") return null
+  const top = S.classify(art)
+  if (top.tag !== "fork" || decodeTag(S, top.left) !== "ModArt") return null
+  const f0 = S.classify(top.right)
+  if (f0.tag !== "fork") return null
+  const f1 = S.classify(f0.right)
+  if (f1.tag !== "fork") return null
+  const f2 = S.classify(f1.right)
+  if (f2.tag !== "fork") return null
+  return [f0.left, f2.left]
+}
+
 function decodeModArt(
   rt: NativeFrontendRuntime,
   art: Tree,
 ): { exports: Map<string, Tree>; tests: Array<{ lhs: Tree; rhs: Tree }>; decls: Decl[] } {
   const S = rt.session
-  const expsTree = app1(S, rt.handles.art_exports, art)
-  const testsTree = app1(S, rt.handles.art_tests, art)
+  const fast = fastExtractModArtFields(S, art)
+  const expsTree = fast ? fast[0] : app1(S, rt.handles.art_exports, art)
+  const testsTree = fast ? fast[1] : app1(S, rt.handles.art_tests, art)
   const exports = new Map<string, Tree>()
   const decls: Decl[] = []
   for (const entry of decodeList(S, expsTree)) {
@@ -698,7 +1136,7 @@ export function parseNativeDispCst(
   const parserFn = opts.surface ? rt.handles.parse_disp_surface_tokens : rt.handles.parse_disp_tokens
   const res = app1(S, parserFn, toksTree)
   const [tagT, pay] = decodePair(S, res)
-  if (decodeStr(S, tagT) !== "Ok") {
+  if (decodeTag(S, tagT) !== "Ok") {
     throw new Error(`native frontend DISPCST parse error: ${decodeStr(S, pay)}`)
   }
   return pay
@@ -726,12 +1164,21 @@ function makeFrontConfig(
   )
 }
 
-function driveNativeFrontLoop(
+interface RawArtStepResult {
+  art: Tree
+  steps: number
+  verifyBatches: number
+}
+
+function driveNativeFrontLoopArt(
   rt: NativeFrontendRuntime,
   initialState: Tree,
   absPath: string,
   opts: NativeRunOptions,
-): NativeModuleResult {
+  recordedDeps?: Set<string>,
+  depsComplete?: { ok: boolean },
+  bypassMemo?: Map<string, Tree>,
+): RawArtStepResult {
   const S = rt.session
   const importStack = opts.importStack ?? []
   let state = initialState
@@ -742,7 +1189,7 @@ function driveNativeFrontLoop(
     steps++
     const stepRes = app1(S, rt.handles.front_step, state)
     const [tagT, pay] = decodePair(S, stepRes)
-    const tag = decodeStr(S, tagT)
+    const tag = decodeTag(S, tagT)
 
     if (tag === "EmitItem") {
       const [info, nextSt] = decodePair(S, pay)
@@ -763,30 +1210,53 @@ function driveNativeFrontLoop(
         const stdlib = pathResolve(DEFAULT_ROOT, relPath)
         if (existsSync(stdlib)) depAbs = stdlib
       }
-      const cacheKey = `${depAbs}\0${depRaw ? "1" : "0"}\0${S.dumpTernary(depFillsTree)}`
+      recordedDeps?.add(depAbs)
+      const depCacheKey = makeSessionCacheKey(S, depAbs, depRaw, false, depFillsTree)
       const selfStackKey = `${absPath}\0${opts.raw ? "1" : "0"}`
       const depStackKey = `${depAbs}\0${depRaw ? "1" : "0"}`
 
-      let depArt = rt.moduleCache.get(cacheKey)
+      let depArt: Tree | undefined
+      if (opts.bypassCache) {
+        depArt = bypassMemo?.get(depCacheKey)
+      } else if (!opts.readDispCst) {
+        depArt = rt.moduleCache.get(depCacheKey)
+        if (depArt !== undefined && recordedDeps) {
+          const cachedDepSet = getRuntimeDepsMap(rt).get(depCacheKey)
+          if (cachedDepSet) {
+            for (const d of cachedDepSet) recordedDeps.add(d)
+          } else if (depsComplete) {
+            depsComplete.ok = false
+          }
+        }
+      }
+
       if (depArt === undefined) {
         if (importStack.includes(depStackKey) || depStackKey === selfStackKey) {
           throw new Error(`native frontend import cycle: ${[...importStack, absPath, depAbs].join(" -> ")}`)
         }
-        const depRes = runNativeFile(rt, depAbs, {
-          raw: depRaw,
-          fillsTree: depFillsTree,
-          importStack: [...importStack, selfStackKey],
-          onVerify: opts.onVerify,
-          readDispCst: opts.readDispCst,
-          skipCstTrivia: opts.skipCstTrivia,
-        })
+        const depRes = loadNativeFileArt(
+          rt,
+          depAbs,
+          {
+            raw: depRaw,
+            fillsTree: depFillsTree,
+            isAbstract: false,
+            importStack: [...importStack, selfStackKey],
+            onVerify: opts.onVerify,
+            bypassCache: opts.bypassCache,
+            readDispCst: opts.readDispCst,
+            skipCstTrivia: opts.skipCstTrivia,
+          },
+          recordedDeps,
+          depsComplete,
+          bypassMemo,
+        )
         depArt = depRes.art
-        rt.moduleCache.set(cacheKey, depArt)
       }
 
       const supRes = app3(S, rt.handles.front_supply_module, nextSt, encodeStr(S, depStackKey), depArt)
       const [supTagT, supPay] = decodePair(S, supRes)
-      if (decodeStr(S, supTagT) !== "Ok") {
+      if (decodeTag(S, supTagT) !== "Ok") {
         throw new Error(`native frontend supply error (${absPath} -> ${relPath}): ${decodeStr(S, supPay)}`)
       }
       state = supPay
@@ -809,8 +1279,7 @@ function driveNativeFrontLoop(
     }
 
     if (tag === "Done") {
-      const { exports, tests, decls } = decodeModArt(rt, pay)
-      return { art: pay, exports, tests, decls, steps, verifyBatches }
+      return { art: pay, steps, verifyBatches }
     }
 
     if (tag === "Failed") {
@@ -819,6 +1288,137 @@ function driveNativeFrontLoop(
 
     throw new Error(`native frontend unknown step tag '${tag}' (${absPath})`)
   }
+}
+
+function runNativeSourceArt(
+  rt: NativeFrontendRuntime,
+  src: string,
+  absPath: string,
+  opts: NativeRunOptions,
+  recordedDeps?: Set<string>,
+  depsComplete?: { ok: boolean },
+  bypassMemo?: Map<string, Tree>,
+): RawArtStepResult {
+  const S = rt.session
+  const cfg = makeFrontConfig(rt, opts)
+  const startRes = app2(S, rt.handles.front_start_source, cfg, encodeStr(S, src))
+  const [startTagT, startPay] = decodePair(S, startRes)
+  const startTag = decodeTag(S, startTagT)
+  if (startTag !== "Ok") {
+    throw new Error(`native frontend parse error (${absPath}): ${decodeStr(S, startPay)}`)
+  }
+  return driveNativeFrontLoopArt(rt, startPay, absPath, opts, recordedDeps, depsComplete, bypassMemo)
+}
+
+function runNativeDispCstArt(
+  rt: NativeFrontendRuntime,
+  cstBytes: Uint8Array,
+  absPath: string,
+  opts: NativeRunOptions & { skipTrivia?: boolean },
+  recordedDeps?: Set<string>,
+  depsComplete?: { ok: boolean },
+  bypassMemo?: Map<string, Tree>,
+): RawArtStepResult {
+  const S = rt.session
+  const items = parseNativeDispCst(rt, cstBytes, {
+    skipTrivia: opts.skipTrivia ?? opts.skipCstTrivia ?? false,
+  })
+  const cfg = makeFrontConfig(rt, opts)
+  const state = app2(S, rt.handles.front_start_items, cfg, items)
+  return driveNativeFrontLoopArt(rt, state, absPath, opts, recordedDeps, depsComplete, bypassMemo)
+}
+
+function loadNativeFileArt(
+  rt: NativeFrontendRuntime,
+  abs: string,
+  opts: NativeRunOptions,
+  parentDeps?: Set<string>,
+  parentDepsComplete?: { ok: boolean },
+  bypassMemo?: Map<string, Tree>,
+): RawArtStepResult {
+  const S = rt.session
+  const raw = opts.raw ?? false
+  const isAbstract = opts.isAbstract ?? false
+  const fillsTree = opts.fillsTree ?? encodeFillsMap(S, opts.fills)
+  const cacheKey = makeSessionCacheKey(S, abs, raw, isAbstract, fillsTree)
+
+  if (opts.bypassCache) {
+    const localHit = bypassMemo?.get(cacheKey)
+    if (localHit !== undefined) {
+      return { art: localHit, steps: 0, verifyBatches: 0 }
+    }
+  } else if (!opts.onVerify && !opts.onStep && !opts.readDispCst) {
+    const memArt = rt.moduleCache.get(cacheKey)
+    if (memArt !== undefined) {
+      if (parentDeps) {
+        const depSet = getRuntimeDepsMap(rt).get(cacheKey)
+        if (depSet) {
+          for (const d of depSet) parentDeps.add(d)
+        } else if (parentDepsComplete) {
+          parentDepsComplete.ok = false
+        }
+      }
+      return { art: memArt, steps: 0, verifyBatches: 0 }
+    }
+  }
+
+  const diskAllowed = canUseModArtDiskCache(rt, opts)
+  const canonPath = diskAllowed ? repoRelPathIfInside(abs, DEFAULT_ROOT) : null
+  const rootSha = canonPath !== null ? getFileSha256(abs) : null
+
+  if (diskAllowed && canonPath !== null && rootSha !== null) {
+    const hit = readModArtDiskCache(rt, canonPath, raw, isAbstract, fillsTree, rootSha)
+    if (hit) {
+      try {
+        const art = loadTreeDag(S, hit.entry.artDag, S.leaf())
+        rt.moduleCache.set(cacheKey, art)
+        const depSet = new Set(hit.depAbsList)
+        getRuntimeDepsMap(rt).set(cacheKey, depSet)
+        if (parentDeps) {
+          for (const d of depSet) parentDeps.add(d)
+        }
+        return { art, steps: hit.entry.steps, verifyBatches: hit.entry.verifyBatches }
+      } catch {
+        // Corrupt DAG entry — fall back to fresh compilation
+      }
+    }
+  }
+
+  const childDeps = new Set<string>([abs])
+  const childDepsComplete = { ok: true }
+  const runOpts: NativeRunOptions = opts.fillsTree === fillsTree ? opts : { ...opts, fillsTree }
+  const cstBytes = opts.readDispCst?.(abs)
+  const rawRes =
+    cstBytes !== undefined
+      ? runNativeDispCstArt(rt, cstBytes, abs, runOpts, childDeps, childDepsComplete, bypassMemo)
+      : runNativeSourceArt(rt, readFileSync(abs, "utf-8"), abs, runOpts, childDeps, childDepsComplete, bypassMemo)
+
+  rt.moduleCache.set(cacheKey, rawRes.art)
+  bypassMemo?.set(cacheKey, rawRes.art)
+  if (childDepsComplete.ok) {
+    getRuntimeDepsMap(rt).set(cacheKey, childDeps)
+    if (parentDeps) {
+      for (const d of childDeps) parentDeps.add(d)
+    }
+    if (diskAllowed && canonPath !== null && rootSha !== null) {
+      writeModArtDiskCache(
+        rt,
+        canonPath,
+        raw,
+        isAbstract,
+        fillsTree,
+        rootSha,
+        rawRes.art,
+        rawRes.steps,
+        rawRes.verifyBatches,
+        childDeps,
+      )
+    }
+  } else if (parentDepsComplete) {
+    parentDepsComplete.ok = false
+  }
+
+  return rawRes
 }
 
 /**
@@ -832,15 +1432,10 @@ export function runNativeSource(
   absPath: string,
   opts: NativeRunOptions = {},
 ): NativeModuleResult {
-  const S = rt.session
-  const cfg = makeFrontConfig(rt, opts)
-  const startRes = app2(S, rt.handles.front_start_source, cfg, encodeStr(S, src))
-  const [startTagT, startPay] = decodePair(S, startRes)
-  const startTag = decodeStr(S, startTagT)
-  if (startTag !== "Ok") {
-    throw new Error(`native frontend parse error (${absPath}): ${decodeStr(S, startPay)}`)
-  }
-  return driveNativeFrontLoop(rt, startPay, absPath, opts)
+  const bypassMemo = opts.bypassCache ? new Map<string, Tree>() : undefined
+  const rawRes = runNativeSourceArt(rt, src, absPath, opts, undefined, undefined, bypassMemo)
+  const { exports, tests, decls } = decodeModArt(rt, rawRes.art)
+  return { art: rawRes.art, exports, tests, decls, steps: rawRes.steps, verifyBatches: rawRes.verifyBatches }
 }
 
 /**
@@ -853,13 +1448,10 @@ export function runNativeDispCst(
   absPath: string,
   opts: NativeRunOptions & { skipTrivia?: boolean } = {},
 ): NativeModuleResult {
-  const S = rt.session
-  const items = parseNativeDispCst(rt, cstBytes, {
-    skipTrivia: opts.skipTrivia ?? opts.skipCstTrivia ?? false,
-  })
-  const cfg = makeFrontConfig(rt, opts)
-  const state = app2(S, rt.handles.front_start_items, cfg, items)
-  return driveNativeFrontLoop(rt, state, absPath, opts)
+  const bypassMemo = opts.bypassCache ? new Map<string, Tree>() : undefined
+  const rawRes = runNativeDispCstArt(rt, cstBytes, absPath, opts, undefined, undefined, bypassMemo)
+  const { exports, tests, decls } = decodeModArt(rt, rawRes.art)
+  return { art: rawRes.art, exports, tests, decls, steps: rawRes.steps, verifyBatches: rawRes.verifyBatches }
 }
 
 export function runNativeFile(
@@ -868,15 +1460,10 @@ export function runNativeFile(
   opts: NativeRunOptions = {},
 ): NativeModuleResult {
   const abs = pathResolve(filePath)
-  const cstBytes = opts.readDispCst?.(abs)
-  const res =
-    cstBytes !== undefined
-      ? runNativeDispCst(rt, cstBytes, abs, opts)
-      : runNativeSource(rt, readFileSync(abs, "utf-8"), abs, opts)
-  const fillsTree = opts.fillsTree ?? encodeFillsMap(rt.session, opts.fills)
-  const cacheKey = `${abs}\0${opts.raw ? "1" : "0"}\0${rt.session.dumpTernary(fillsTree)}`
-  rt.moduleCache.set(cacheKey, res.art)
-  return res
+  const bypassMemo = opts.bypassCache ? new Map<string, Tree>() : undefined
+  const rawRes = loadNativeFileArt(rt, abs, opts, undefined, undefined, bypassMemo)
+  const { exports, tests, decls } = decodeModArt(rt, rawRes.art)
+  return { art: rawRes.art, exports, tests, decls, steps: rawRes.steps, verifyBatches: rawRes.verifyBatches }
 }
 
 /**

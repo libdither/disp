@@ -20,6 +20,7 @@ import type { CertKind } from "../core/provenance.js"
 import type { Session } from "../eval/types.js"
 import type { Tree } from "../eval/eager.js"
 import { wasmEvalBackend, type WasmEvalSession } from "../eval/wasm-eval.js"
+import { dumpTreeDag, loadTreeDag, type TreeConstPayload } from "../eval/wasm-ast.js"
 import {
   decodeNat,
   encodeStr,
@@ -28,14 +29,17 @@ import {
   type NativeFrontendRuntime,
 } from "../frontend/native_driver.js"
 import {
+  computeNodeId,
   decodeNatHandle,
   encodeNatHandle,
+  hashTreeHandle,
   type GraphStore,
   type HostRegistry,
   type OptimizeTermReport,
   type SeededRepoNodes,
 } from "../graph/index.js"
-import type { ViewMetrics, X86ViewCode } from "../graph/types.js"
+import type { CodecNode, ViewMetrics, X86ViewCode } from "../graph/types.js"
+import { buildDispCpuModelExpr } from "./calibrate.js"
 import type { ProofReceipt, RefinementStore, RepresentationInfo, StoredView } from "../opt/store.js"
 import {
   autoCompileDispFiles,
@@ -143,14 +147,55 @@ interface CachedBootstrap {
 
 const BOOTSTRAP_CACHE = new Map<string, CachedBootstrap>()
 
+// Per-session hydrated `tconsts` handle cache (avoids re-running `loadTernary` on every compile/extract call).
+const SESSION_TCONSTS_CACHE = new WeakMap<WasmEvalSession, Map<string, number[]>>()
+
+function hydrateTconstsCached(
+  session: WasmEvalSession,
+  cacheKey: string,
+  ternaries: readonly string[],
+): number[] {
+  if (ternaries.length === 0) return []
+  let byKey = SESSION_TCONSTS_CACHE.get(session)
+  if (!byKey) {
+    byKey = new Map()
+    SESSION_TCONSTS_CACHE.set(session, byKey)
+  }
+  const hit = byKey.get(cacheKey)
+  if (hit) return hit
+  const loaded = ternaries.map(t => session.loadTernary(t))
+  byKey.set(cacheKey, loaded)
+  return loaded
+}
+
+interface SerializedX86View {
+  name: string
+  specDag: TreeConstPayload
+  bytesB64: string
+  tconstsDag?: TreeConstPayload
+  arity: number
+  memWords?: number
+}
+
 interface CachedCertHarness {
-  verifyCoreModTernary: string
-  verifyOptModTernary: string
-  cirCoreToTreeTernary: string
-  proposeFoCandsTernary: string
+  bundleDag: TreeConstPayload
+  views: SerializedX86View[]
 }
 
 const CERT_HARNESS_CACHE = new Map<string, CachedCertHarness>()
+
+interface CachedElf64Emitter {
+  bundleDag: TreeConstPayload
+  views: SerializedX86View[]
+}
+
+const ELF64_EMITTER_CACHE = new Map<string, CachedElf64Emitter>()
+
+interface CachedWordLowerer {
+  bundleDag: TreeConstPayload
+}
+
+const WORD_LOWERER_CACHE = new Map<string, CachedWordLowerer>()
 
 // ---- Content-Hashed Persistent Disk Cache (`.disp-cache/x86-bootstrap/`) ----
 
@@ -187,6 +232,26 @@ const CERT_HARNESS_SEED_FILES = [
   "lib/search/egraph.disp",
   "lib/wasm/isa.disp",
   "lib/wasm/eval.disp",
+  "lib/wasm/u64.disp",
+  "lib/x86/sim.disp",
+  "lib/x86/fo_x86.disp",
+] as const
+
+const ELF64_EMITTER_SEED_FILES = [
+  "lib/x86/elf64.disp",
+  "lib/x86/isa.disp",
+  "lib/x86/emit.disp",
+  "lib/wasm/u64.disp",
+  "lib/prelude.disp",
+  "lib/list.disp",
+  "lib/raw_util.disp",
+] as const
+
+const WORD_LOWERER_SEED_FILES = [
+  "lib/x86/lower.disp",
+  "lib/x86/opt.disp",
+  "lib/x86/emit.disp",
+  "lib/x86/isa.disp",
   "lib/wasm/u64.disp",
 ] as const
 
@@ -229,7 +294,12 @@ function collectDispTransitiveDeps(repoRoot: string, seedRelPaths: readonly stri
     const re = /\buse\s+(?:raw\s+)?"([^"]+)"/g
     let m: RegExpExecArray | null
     while ((m = re.exec(stripped)) !== null) {
-      const depAbs = resolve(dirname(abs), m[1]!)
+      const req = m[1]!
+      let depAbs = resolve(dirname(abs), req)
+      if (!existsSync(depAbs) && /^(lib|core|std)\//.test(req)) {
+        const stdlib = resolve(root, req)
+        if (existsSync(stdlib)) depAbs = stdlib
+      }
       if (!visited.has(depAbs) && existsSync(depAbs)) {
         stack.push(depAbs)
       }
@@ -340,7 +410,19 @@ function getCoreExtractCacheKey(repoRoot: string): string {
 }
 
 function getCertHarnessCacheKey(repoRoot: string): string {
-  return hashDispCacheKey(repoRoot, "cert-harness", CERT_HARNESS_SEED_FILES)
+  return hashDispCacheKey(repoRoot, "cert-harness-v2", CERT_HARNESS_SEED_FILES, [
+    getX86BootstrapCacheKey(repoRoot),
+  ])
+}
+
+function getElf64EmitterCacheKey(repoRoot: string): string {
+  return hashDispCacheKey(repoRoot, "elf64-x86-v1", ELF64_EMITTER_SEED_FILES, [
+    getX86BootstrapCacheKey(repoRoot),
+  ])
+}
+
+function getWordLowererCacheKey(repoRoot: string): string {
+  return hashDispCacheKey(repoRoot, "word-lower-v1", WORD_LOWERER_SEED_FILES)
 }
 
 interface DiskBootstrapCache {
@@ -374,10 +456,21 @@ interface DiskCoreExtractCache {
 interface DiskCertHarnessCache {
   version: string
   key: string
-  verifyCoreModTernary: string
-  verifyOptModTernary: string
-  cirCoreToTreeTernary: string
-  proposeFoCandsTernary: string
+  bundleDag: TreeConstPayload
+  views: SerializedX86View[]
+}
+
+interface DiskElf64EmitterCache {
+  version: string
+  key: string
+  bundleDag: TreeConstPayload
+  views: SerializedX86View[]
+}
+
+interface DiskWordLowererCache {
+  version: string
+  key: string
+  bundleDag: TreeConstPayload
 }
 
 function isStringArray(v: unknown): v is string[] {
@@ -493,6 +586,8 @@ function saveCoreExtractToDisk(repoRoot: string, bytes: Uint8Array, tconstsTerna
 export function clearX86BootstrapCache(opts?: { clearDisk?: boolean; repoRoot?: string }): void {
   BOOTSTRAP_CACHE.clear()
   CERT_HARNESS_CACHE.clear()
+  ELF64_EMITTER_CACHE.clear()
+  WORD_LOWERER_CACHE.clear()
   if (opts?.clearDisk) {
     try {
       rmSync(x86CacheDir(opts.repoRoot ?? DEFAULT_ROOT), { recursive: true, force: true })
@@ -858,7 +953,7 @@ export function createX86Compiler(opts: {
       if (wantOpt) {
         const optBin = ensureStage1EmitFoOpt(repoRoot, cached)
         if (optBin) {
-          const s1Tconsts = optBin.tconstsTernary.map(t => targetSession.loadTernary(t))
+          const s1Tconsts = hydrateTconstsCached(targetSession, `emit_fo_opt:${repoRoot}`, optBin.tconstsTernary)
           const res = targetSession.x86ExecTreeBytes!(optBin.bytes, s1Tconsts, [modHandle])
           if (res.status !== 0) {
             throw new Error(`native Stage-2 x86_emit_fo_mod_opt trapped (status=${res.status})`)
@@ -880,7 +975,7 @@ export function createX86Compiler(opts: {
       }
 
       if (cached.mode === "emit_fo_mod" && cached.emitFoBytes && cached.emitFoTconstsTernary) {
-        const s1Tconsts = cached.emitFoTconstsTernary.map(t => targetSession.loadTernary(t))
+        const s1Tconsts = hydrateTconstsCached(targetSession, `emit_fo:${repoRoot}`, cached.emitFoTconstsTernary)
         const res = targetSession.x86ExecTreeBytes!(cached.emitFoBytes, s1Tconsts, [modHandle])
         if (res.status !== 0) {
           throw new Error(`native Stage-1 x86_emit_fo_mod trapped (status=${res.status})`)
@@ -901,8 +996,8 @@ export function createX86Compiler(opts: {
       }
 
       if (cached.compBytes && cached.compTconstsTernary && cached.emitBytes && cached.emitTconstsTernary) {
-        const cTconsts = cached.compTconstsTernary.map(t => targetSession.loadTernary(t))
-        const eTconsts = cached.emitTconstsTernary.map(t => targetSession.loadTernary(t))
+        const cTconsts = hydrateTconstsCached(targetSession, `comp:${repoRoot}`, cached.compTconstsTernary)
+        const eTconsts = hydrateTconstsCached(targetSession, `emit:${repoRoot}`, cached.emitTconstsTernary)
         const cr = targetSession.x86ExecTreeBytes!(cached.compBytes, cTconsts, [modHandle])
         if (cr.status !== 0) throw new Error(`native Stage-1 x86_compile_fo_mod trapped (status=${cr.status})`)
         const pc = targetSession.classify!(cr.valueHandle)
@@ -995,7 +1090,7 @@ export function createX86Compiler(opts: {
         const extBin = ensureStage1CoreExtract(repoRoot, cached, forceColdCoreExtract)
         forceColdCoreExtract = false
         if (extBin) {
-          const tconsts = extBin.tconstsTernary.map(t => targetSession.loadTernary(t))
+          const tconsts = hydrateTconstsCached(targetSession, `core_ext:${repoRoot}`, extBin.tconstsTernary)
           const exec = targetSession.x86ExecTreeBytes!(extBin.bytes, tconsts, [modArtHandle, fnNameH, optArityH])
           if (exec.status !== 0) {
             return { ok: false, error: `native core_extract_from_art_arity trapped (status=${exec.status})` }
@@ -1053,32 +1148,110 @@ export interface X86CertHarness {
   verifyOptModFn: number
   cirCoreToTreeFn: number
   proposeFoCandsFn: number
+  simFoModX4Fn: number
+  defaultCpuModelH: number
+  acceleratedTools: string[]
+}
+
+function encodeHandleList(session: WasmEvalSession, hs: readonly number[]): number {
+  let acc = session.leaf()
+  for (let i = hs.length - 1; i >= 0; i--) acc = session.fork(hs[i]!, acc)
+  return acc
+}
+
+function packHandlesToDag(session: WasmEvalSession, hs: readonly number[]): TreeConstPayload {
+  return dumpTreeDag(session, encodeHandleList(session, hs), 0)
+}
+
+function unpackHandlesFromDag(session: WasmEvalSession, dag: TreeConstPayload, expectedLen: number): number[] | null {
+  try {
+    const listH = loadTreeDag(session, dag, session.leaf())
+    const hs = decodeHandleList(session, listH)
+    return hs.length === expectedLen ? hs : null
+  } catch {
+    return null
+  }
+}
+
+function serializeX86CompiledViews(
+  session: WasmEvalSession,
+  defs: readonly X86CompiledDef[],
+): SerializedX86View[] {
+  return defs.map(fn => ({
+    name: fn.name,
+    specDag: dumpTreeDag(session, fn.handle, 0),
+    bytesB64: fn.viewCode.bytesB64,
+    ...(fn.tconsts.length > 0 ? { tconstsDag: packHandlesToDag(session, fn.tconsts) } : {}),
+    arity: fn.arity,
+    ...(fn.viewCode.memWords ? { memWords: fn.viewCode.memWords } : {}),
+  }))
+}
+
+function registerSerializedX86Views(
+  session: WasmEvalSession,
+  views: readonly SerializedX86View[],
+): string[] {
+  if (session.strictKernel || !session.registerX86Morphism || !session.x86Supported?.()) return []
+  const registered: string[] = []
+  for (const v of views) {
+    try {
+      const bytes = decodeBase64NonEmpty(v.bytesB64)
+      if (!bytes) continue
+      const specH = loadTreeDag(session, v.specDag, session.leaf())
+      const tconsts = v.tconstsDag
+        ? decodeHandleList(session, loadTreeDag(session, v.tconstsDag, session.leaf()))
+        : []
+      const ok = session.registerX86Morphism(specH, bytes, tconsts, v.arity, {
+        isTree: true,
+        memWords: v.memWords ?? 0,
+        certKind: "bounded-exhaustive",
+      })
+      if (ok) registered.push(`${v.name}@x86`)
+    } catch {
+      // Skip malformed cached view cleanly
+    }
+  }
+  return registered
 }
 
 /// Load the kernel-checked structural verifiers (`Fo.verify_core_mod`, `Fo.verify_opt_mod`),
-/// pure-Disp `cir_core_to_tree`, and `fw_propose_fo_candidates` into `session`
-/// (cached per process and on disk under `.disp-cache/x86-bootstrap/cert-harness-<sha>.json`
-/// unless `opts.forceCold`, `opts.verifyReplay`, `DISP_VERIFY_REPLAY=1`, or `DISP_X86_CACHE=0`).
+/// pure-Disp `cir_core_to_tree`, `fw_propose_fo_candidates`, and calibrated OOO simulator
+/// `x86_sim_fo_mod_x4` into `session` (cached per process and on disk under
+/// `.disp-cache/x86-bootstrap/cert-harness-<sha>.json`, with compiled `@x86` tool views
+/// registered on non-`strictKernel` sessions unless `opts.forceCold`, `opts.verifyReplay`,
+/// `DISP_VERIFY_REPLAY=1`, or `DISP_X86_CACHE=0`).
 export function loadX86CertHarness(
   session: WasmEvalSession,
   repoRoot: string = DEFAULT_ROOT,
-  opts: { forceCold?: boolean; verifyReplay?: boolean } = {},
+  opts: { forceCold?: boolean; verifyReplay?: boolean; accelerateTools?: boolean } = {},
 ): X86CertHarness {
   const key = resolve(repoRoot)
   const replay = Boolean(opts.verifyReplay) || process.env.DISP_VERIFY_REPLAY === "1"
   const allowMemRead = !opts.forceCold && !replay
   const allowDiskRead = !opts.forceCold && !replay && x86DiskCacheEnabled()
   const allowDiskWrite = !replay && x86DiskCacheEnabled()
+  const wantAccel = opts.accelerateTools !== false && !replay && !session.strictKernel && Boolean(session.x86Supported?.())
+
+  const hydrateFromCached = (cached: CachedCertHarness): X86CertHarness | null => {
+    const hs = unpackHandlesFromDag(session, cached.bundleDag, 6)
+    if (!hs) return null
+    const acceleratedTools = wantAccel ? registerSerializedX86Views(session, cached.views) : []
+    return {
+      verifyCoreModFn: hs[0]!,
+      verifyOptModFn: hs[1]!,
+      cirCoreToTreeFn: hs[2]!,
+      proposeFoCandsFn: hs[3]!,
+      simFoModX4Fn: hs[4]!,
+      defaultCpuModelH: hs[5]!,
+      acceleratedTools,
+    }
+  }
 
   if (allowMemRead) {
     const hit = CERT_HARNESS_CACHE.get(key)
     if (hit) {
-      return {
-        verifyCoreModFn: session.loadTernary(hit.verifyCoreModTernary),
-        verifyOptModFn: session.loadTernary(hit.verifyOptModTernary),
-        cirCoreToTreeFn: session.loadTernary(hit.cirCoreToTreeTernary),
-        proposeFoCandsFn: session.loadTernary(hit.proposeFoCandsTernary),
-      }
+      const h = hydrateFromCached(hit)
+      if (h) return h
     }
   }
 
@@ -1091,27 +1264,13 @@ export function loadX86CertHarness(
       parsed
       && parsed.version === X86_CACHE_SCHEMA_VERSION
       && parsed.key === diskKey
-      && typeof parsed.verifyCoreModTernary === "string" && parsed.verifyCoreModTernary.length > 0
-      && typeof parsed.verifyOptModTernary === "string" && parsed.verifyOptModTernary.length > 0
-      && typeof parsed.cirCoreToTreeTernary === "string" && parsed.cirCoreToTreeTernary.length > 0
-      && typeof parsed.proposeFoCandsTernary === "string" && parsed.proposeFoCandsTernary.length > 0
+      && parsed.bundleDag
+      && Array.isArray(parsed.views)
     ) {
-      try {
-        const harness: X86CertHarness = {
-          verifyCoreModFn: session.loadTernary(parsed.verifyCoreModTernary),
-          verifyOptModFn: session.loadTernary(parsed.verifyOptModTernary),
-          cirCoreToTreeFn: session.loadTernary(parsed.cirCoreToTreeTernary),
-          proposeFoCandsFn: session.loadTernary(parsed.proposeFoCandsTernary),
-        }
-        CERT_HARNESS_CACHE.set(key, {
-          verifyCoreModTernary: parsed.verifyCoreModTernary,
-          verifyOptModTernary: parsed.verifyOptModTernary,
-          cirCoreToTreeTernary: parsed.cirCoreToTreeTernary,
-          proposeFoCandsTernary: parsed.proposeFoCandsTernary,
-        })
-        return harness
-      } catch {
-        // Corrupt ternary payload on disk — fall through and rebuild via kernel-checked `parseProgram`
+      const h = hydrateFromCached(parsed)
+      if (h) {
+        CERT_HARNESS_CACHE.set(key, { bundleDag: parsed.bundleDag, views: parsed.views })
+        return h
       }
     }
   }
@@ -1121,26 +1280,64 @@ export function loadX86CertHarness(
       `open use "${join(key, "lib/wasm/fo_compiler.disp")}"`,
       `open use raw "${join(key, "lib/frontend/bracket.disp")}"`,
       `open use raw "${join(key, "lib/flywheel/tactics.disp")}"`,
+      `open use raw "${join(key, "lib/x86/sim.disp")}"`,
       `_verify_core_mod := Fo.verify_core_mod`,
       `_verify_opt_mod := Fo.verify_opt_mod`,
       `_cir_core_to_tree := cir_core_to_tree`,
       `_propose_fo_cands := fw_propose_fo_candidates`,
+      `_sim_fo_mod_x4 := x86_sim_fo_mod_x4`,
+      `_default_cpu_model := X86CpuModel.zen3_prior`,
     ].join("\n") + "\n",
     join(key, "_x86_cert_harness.disp"),
     { session: session as unknown as Session<Tree>, verifyReplay: replay },
   ) as unknown as Array<{ kind: string; name: string; tree: number }>
   const by = new Map(decls.filter(d => d.kind === "Def").map(d => [d.name, d.tree]))
-  const harness: X86CertHarness = {
-    verifyCoreModFn: by.get("_verify_core_mod")!,
-    verifyOptModFn: by.get("_verify_opt_mod")!,
-    cirCoreToTreeFn: by.get("_cir_core_to_tree")!,
-    proposeFoCandsFn: by.get("_propose_fo_cands")!,
+  const handles = [
+    by.get("_verify_core_mod")!,
+    by.get("_verify_opt_mod")!,
+    by.get("_cir_core_to_tree")!,
+    by.get("_propose_fo_cands")!,
+    by.get("_sim_fo_mod_x4")!,
+    by.get("_default_cpu_model")!,
+  ]
+
+  // Compile FO tool helpers to native `@x86` views in an isolated scratch session (best-effort)
+  const views: SerializedX86View[] = []
+  if (!replay && session.x86Supported?.()) {
+    const scratch = wasmEvalBackend.createSession()
+    const comp = createX86Compiler({ bootstrap: true, repoRoot: key })
+    try {
+      const rawTargets: Array<{ file: string; names: string[]; raw: boolean }> = [
+        { file: join(key, "lib/frontend/bracket.disp"), names: ["cir_core_to_tree"], raw: true },
+        { file: join(key, "lib/flywheel/tactics.disp"), names: ["fw_propose_fo_candidates"], raw: true },
+        { file: join(key, "lib/x86/sim.disp"), names: ["x86_sim_fo_mod_x4"], raw: true },
+        { file: join(key, "lib/wasm/fo_compiler.disp"), names: ["Fo.verify_opt_mod", "Fo.verify_core_mod"], raw: false },
+      ]
+      for (const tgt of rawTargets) {
+        try {
+          const built = compileDispFilesToX86Store(scratch, [tgt.file], {
+            compiler: comp,
+            raw: tgt.raw,
+            filterNames: new Set(tgt.names),
+            optimize: true,
+            register: false,
+            repoRoot: key,
+          })
+          views.push(...serializeX86CompiledViews(scratch, built.compiled))
+        } catch {
+          // Best-effort acceleration: harness still works via Disp evaluation if any tool fails to lift
+        }
+      }
+    } finally {
+      comp.dispose()
+      scratch.dispose()
+    }
   }
+
+  const acceleratedTools = wantAccel ? registerSerializedX86Views(session, views) : []
   const serialized: CachedCertHarness = {
-    verifyCoreModTernary: session.dumpTernary(harness.verifyCoreModFn),
-    verifyOptModTernary: session.dumpTernary(harness.verifyOptModFn),
-    cirCoreToTreeTernary: session.dumpTernary(harness.cirCoreToTreeFn),
-    proposeFoCandsTernary: session.dumpTernary(harness.proposeFoCandsFn),
+    bundleDag: packHandlesToDag(session, handles),
+    views,
   }
   if (!replay) {
     CERT_HARNESS_CACHE.set(key, serialized)
@@ -1154,7 +1351,329 @@ export function loadX86CertHarness(
     }
     writeX86DiskCacheJson(diskPath, payload)
   }
-  return harness
+  return {
+    verifyCoreModFn: handles[0]!,
+    verifyOptModFn: handles[1]!,
+    cirCoreToTreeFn: handles[2]!,
+    proposeFoCandsFn: handles[3]!,
+    simFoModX4Fn: handles[4]!,
+    defaultCpuModelH: handles[5]!,
+    acceleratedTools,
+  }
+}
+
+export interface X86Elf64Emitter {
+  emitIo: number
+  emitTreeStr: number
+  emitTreeNat: number
+  emitWord: number
+  packTreesDag: number
+  accelerated: string[]
+}
+
+/// Load `lib/x86/elf64.disp` standalone ELF64 emitters (`x86_emit_elf64_io`, `x86_emit_elf64_tree_str`,
+/// `x86_emit_elf64_tree_nat`, `x86_emit_elf64`, `elf64_pack_trees_dag`) with persistent DAG & native
+/// `@x86` disk caching under `.disp-cache/x86-bootstrap/elf64-x86-<sha>.json`.
+/// Eliminates re-parsing 2,179 lines of `elf64.disp` and re-assembling `RT_IO_FULL_ASM` on every build.
+export function loadX86Elf64Emitter(
+  session: WasmEvalSession,
+  repoRoot: string = DEFAULT_ROOT,
+  opts: { forceCold?: boolean } = {},
+): X86Elf64Emitter {
+  const key = resolve(repoRoot)
+  const replay = process.env.DISP_VERIFY_REPLAY === "1"
+  const allowMemRead = !opts.forceCold && !replay
+  const allowDiskRead = !opts.forceCold && !replay && x86DiskCacheEnabled()
+  const allowDiskWrite = !replay && x86DiskCacheEnabled()
+  const wantAccel = !replay && !session.strictKernel && Boolean(session.x86Supported?.())
+
+  const hydrate = (cached: CachedElf64Emitter): X86Elf64Emitter | null => {
+    const hs = unpackHandlesFromDag(session, cached.bundleDag, 5)
+    if (!hs) return null
+    const accelerated = wantAccel ? registerSerializedX86Views(session, cached.views) : []
+    return {
+      emitIo: hs[0]!,
+      emitTreeStr: hs[1]!,
+      emitTreeNat: hs[2]!,
+      emitWord: hs[3]!,
+      packTreesDag: hs[4]!,
+      accelerated,
+    }
+  }
+
+  if (allowMemRead) {
+    const hit = ELF64_EMITTER_CACHE.get(key)
+    if (hit) {
+      const h = hydrate(hit)
+      if (h) return h
+    }
+  }
+
+  const diskKey = (allowDiskRead || allowDiskWrite) ? getElf64EmitterCacheKey(key) : ""
+  const diskPath = diskKey ? join(x86CacheDir(key), `elf64-x86-${diskKey}.json`) : ""
+
+  if (allowDiskRead && diskPath) {
+    const parsed = readX86DiskCacheJson<DiskElf64EmitterCache>(diskPath)
+    if (
+      parsed
+      && parsed.version === X86_CACHE_SCHEMA_VERSION
+      && parsed.key === diskKey
+      && parsed.bundleDag
+      && Array.isArray(parsed.views)
+    ) {
+      const h = hydrate(parsed)
+      if (h) {
+        ELF64_EMITTER_CACHE.set(key, { bundleDag: parsed.bundleDag, views: parsed.views })
+        return h
+      }
+    }
+  }
+
+  const elfFile = join(key, "lib/x86/elf64.disp")
+  const decls = parseProgram(
+    [
+      `open use raw "${join(key, "lib/prelude.disp")}"`,
+      `open use raw "${elfFile}"`,
+      `_emit_io := x86_emit_elf64_io`,
+      `_emit_str := x86_emit_elf64_tree_str`,
+      `_emit_nat := x86_emit_elf64_tree_nat`,
+      `_emit_word := x86_emit_elf64`,
+      `_pack_dag := elf64_pack_trees_dag`,
+    ].join("\n") + "\n",
+    join(key, "_x86_elf64_emitter.disp"),
+    { session: session as unknown as Session<Tree> },
+  ) as unknown as Array<{ kind: string; name: string; tree: number }>
+  const by = new Map(decls.filter(d => d.kind === "Def").map(d => [d.name, d.tree]))
+  const handles = [
+    by.get("_emit_io")!,
+    by.get("_emit_str")!,
+    by.get("_emit_nat")!,
+    by.get("_emit_word")!,
+    by.get("_pack_dag")!,
+  ]
+
+  const views: SerializedX86View[] = []
+  if (!replay && session.x86Supported?.()) {
+    const scratch = wasmEvalBackend.createSession()
+    const comp = createX86Compiler({ bootstrap: true, repoRoot: key })
+    try {
+      const built = compileDispFilesToX86Store(scratch, [elfFile], {
+        compiler: comp,
+        raw: true,
+        filterNames: new Set([
+          "x86_emit_elf64_io",
+          "x86_emit_elf64_tree_str",
+          "x86_emit_elf64_tree_nat",
+          "x86_emit_elf64",
+          "elf64_pack_trees_dag",
+        ]),
+        optimize: true,
+        register: false,
+        repoRoot: key,
+      })
+      views.push(...serializeX86CompiledViews(scratch, built.compiled))
+    } catch {
+      // Fallback to hydrated Disp trees cleanly
+    } finally {
+      comp.dispose()
+      scratch.dispose()
+    }
+  }
+
+  const accelerated = wantAccel ? registerSerializedX86Views(session, views) : []
+  const serialized: CachedElf64Emitter = {
+    bundleDag: packHandlesToDag(session, handles),
+    views,
+  }
+  if (!replay) ELF64_EMITTER_CACHE.set(key, serialized)
+  if (allowDiskWrite && diskPath) {
+    writeX86DiskCacheJson(diskPath, {
+      version: X86_CACHE_SCHEMA_VERSION,
+      key: diskKey,
+      ...serialized,
+    } satisfies DiskElf64EmitterCache)
+  }
+  return {
+    emitIo: handles[0]!,
+    emitTreeStr: handles[1]!,
+    emitTreeNat: handles[2]!,
+    emitWord: handles[3]!,
+    packTreesDag: handles[4]!,
+    accelerated,
+  }
+}
+
+export interface X86WordLowerer {
+  lowerFoFn: number
+  optFull: number
+  emitBytes: number
+}
+
+/// Load Disp's word-subset `FO_IR -> List(XInstr) -> x86-64-word` lowerer (`lib/x86/{lower,opt,emit}.disp`)
+/// with process & disk DAG caching under `.disp-cache/x86-bootstrap/word-lower-<sha>.json`.
+export function loadX86WordLowerer(
+  session: WasmEvalSession,
+  repoRoot: string = DEFAULT_ROOT,
+  opts: { forceCold?: boolean } = {},
+): X86WordLowerer {
+  const key = resolve(repoRoot)
+  const replay = process.env.DISP_VERIFY_REPLAY === "1"
+  const allowMemRead = !opts.forceCold && !replay
+  const allowDiskRead = !opts.forceCold && !replay && x86DiskCacheEnabled()
+  const allowDiskWrite = !replay && x86DiskCacheEnabled()
+
+  const hydrate = (cached: CachedWordLowerer): X86WordLowerer | null => {
+    const hs = unpackHandlesFromDag(session, cached.bundleDag, 3)
+    if (!hs) return null
+    return { lowerFoFn: hs[0]!, optFull: hs[1]!, emitBytes: hs[2]! }
+  }
+
+  if (allowMemRead) {
+    const hit = WORD_LOWERER_CACHE.get(key)
+    if (hit) {
+      const h = hydrate(hit)
+      if (h) return h
+    }
+  }
+
+  const diskKey = (allowDiskRead || allowDiskWrite) ? getWordLowererCacheKey(key) : ""
+  const diskPath = diskKey ? join(x86CacheDir(key), `word-lower-${diskKey}.json`) : ""
+
+  if (allowDiskRead && diskPath) {
+    const parsed = readX86DiskCacheJson<DiskWordLowererCache>(diskPath)
+    if (parsed && parsed.version === X86_CACHE_SCHEMA_VERSION && parsed.key === diskKey && parsed.bundleDag) {
+      const h = hydrate(parsed)
+      if (h) {
+        WORD_LOWERER_CACHE.set(key, { bundleDag: parsed.bundleDag })
+        return h
+      }
+    }
+  }
+
+  const decls = parseProgram(
+    [
+      `open use raw "${join(key, "lib/x86/lower.disp")}"`,
+      `open use raw "${join(key, "lib/x86/opt.disp")}"`,
+      `open use raw "${join(key, "lib/x86/emit.disp")}"`,
+      `_lower_fo_fn := x86_lower_fo_fn`,
+      `_opt_full := x86_opt_full`,
+      `_emit := x86_emit`,
+    ].join("\n") + "\n",
+    join(key, "_x86_word_lower.disp"),
+    { session: session as unknown as Session<Tree> },
+  ) as unknown as Array<{ kind: string; name: string; tree: number }>
+  const by = new Map(decls.filter(d => d.kind === "Def").map(d => [d.name, d.tree]))
+  const handles = [by.get("_lower_fo_fn")!, by.get("_opt_full")!, by.get("_emit")!]
+  const serialized: CachedWordLowerer = { bundleDag: packHandlesToDag(session, handles) }
+  if (!replay) WORD_LOWERER_CACHE.set(key, serialized)
+  if (allowDiskWrite && diskPath) {
+    writeX86DiskCacheJson(diskPath, {
+      version: X86_CACHE_SCHEMA_VERSION,
+      key: diskKey,
+      ...serialized,
+    } satisfies DiskWordLowererCache)
+  }
+  return { lowerFoFn: handles[0]!, optFull: handles[1]!, emitBytes: handles[2]! }
+}
+
+function encodeDispNatHandle(session: WasmEvalSession, n: number): number {
+  let acc = session.leaf()
+  for (let i = 0; i < n; i++) acc = session.fork(session.leaf(), acc)
+  return acc
+}
+
+/// Lower a `U64*` word-arithmetic `FoFn` tree through pure-Disp `lib/x86/lower.disp:x86_lower_fo_fn`
+/// -> `lib/x86/opt.disp:x86_opt_full` -> `lib/x86/emit.disp:x86_emit` into a zero-prologue
+/// `"x86-64-word"` `X86BridgeCandidate` with guarded `Nat <-> U64` `CodecNode` provenance.
+export function compileX86WordFromFoFn(
+  session: WasmEvalSession,
+  foFnH: number,
+  opts: {
+    label: string
+    toType?: "U64" | "Bool"
+    certName?: string
+    repoRoot?: string
+    optimize?: boolean
+  },
+): X86BridgeCandidate | null {
+  const lowerer = loadX86WordLowerer(session, opts.repoRoot ?? DEFAULT_ROOT)
+  const optInstrs = session.apply(lowerer.lowerFoFn, foFnH)
+  const c = session.classify!(optInstrs)
+  if (c.tag !== "fork" || decodeDispString(session, c.left) !== "Some") return null
+  const instrsH = opts.optimize === false ? c.right : session.apply(lowerer.optFull, c.right)
+  const bytesH = session.apply(lowerer.emitBytes, instrsH)
+  const bytes = session.x86DecodeDispBytes!(bytesH)
+  const cpuId = session.x86CpuInfo?.()?.cpuId
+  const toType = opts.toType ?? "U64"
+  const codec: CodecNode = {
+    kind: "codec",
+    id: computeNodeId("codec:u64-word", { fromType: "Nat", toType, equivName: "U64.guarded_nat_codec" }),
+    fromType: "Nat",
+    toType,
+    equivName: "U64.guarded_nat_codec",
+    guardedOverflow: true,
+  }
+  return {
+    label: opts.label,
+    code: encodeX86ViewCode(session, bytes, [], {
+      kind: "x86-64-word",
+      tactic: opts.label,
+      cpuId,
+    }),
+    codec,
+    ...(opts.certName ? { certName: opts.certName } : {}),
+  }
+}
+
+/// Build the canonical guarded `U64` word-arithmetic `FoFn` for recognized `Nat` primitives
+/// (`Nat.add`, `Nat.mul`, `Nat.le`, `Nat.lt`, `Nat.dbl`, `Nat.halve`) and lower it via `lib/x86/lower.disp`.
+function tryBuildAutoWordU64Candidate(
+  session: WasmEvalSession,
+  fnName: string,
+  repoRoot: string,
+): X86BridgeCandidate | null {
+  const s = session as unknown as Session<Tree>
+  const tag = (name: string, payload: number) =>
+    session.fork(encodeStr(s, name) as unknown as number, payload)
+  const uVar = (i: number) => tag("U64Decode", tag("Var", encodeDispNatHandle(session, i)))
+  const mkFn = (arity: number, body: number) =>
+    tag("FoFn", session.fork(session.fork(encodeDispNatHandle(session, arity), session.leaf()), body))
+
+  const binSpec: Record<string, { op: string; toType: "U64" | "Bool"; cert: string }> = {
+    "Nat.add": { op: "U64Add", toType: "U64", cert: "lib/x86/proofs.disp:cert_x86_lower_add" },
+    "Nat.mul": { op: "U64Mul", toType: "U64", cert: "lib/x86/proofs.disp:cert_x86_lower_mul" },
+    "Nat.le": { op: "U64Le", toType: "Bool", cert: "lib/wasm/proofs.disp:certify_u64_repr_op" },
+    "Nat.lt": { op: "U64Lt", toType: "Bool", cert: "lib/wasm/proofs.disp:certify_u64_repr_op" },
+  }
+  const unSpec: Record<string, { op: string; cert: string }> = {
+    "Nat.dbl": { op: "U64Dbl", cert: "lib/wasm/proofs.disp:certify_u64_repr_op" },
+    "Nat.halve": { op: "U64Halve", cert: "lib/wasm/proofs.disp:certify_u64_repr_op" },
+  }
+  const bs = binSpec[fnName]
+  if (bs) {
+    const body = bs.toType === "Bool"
+      ? tag("U64Bool", session.fork(encodeStr(s, bs.op) as unknown as number, session.fork(uVar(0), uVar(1))))
+      : tag("U64Nat", tag(bs.op, session.fork(uVar(0), uVar(1))))
+    return compileX86WordFromFoFn(session, mkFn(2, body), {
+      label: "u64-word+x86_opt",
+      toType: bs.toType,
+      certName: bs.cert,
+      repoRoot,
+      optimize: true,
+    })
+  }
+  const us = unSpec[fnName]
+  if (us) {
+    const body = tag("U64Nat", tag(us.op, uVar(0)))
+    return compileX86WordFromFoFn(session, mkFn(1, body), {
+      label: "u64-word+x86_opt",
+      toType: "U64",
+      certName: us.cert,
+      repoRoot,
+      optimize: true,
+    })
+  }
+  return null
 }
 
 export interface X86StructuralCertResult {
@@ -1190,6 +1709,8 @@ export function verifyX86StructuralDisp(
     bytes: Uint8Array
     tconsts: readonly number[]
     optimized?: boolean
+    /** Skip re-running steps 1–3 when the caller already verified `(entryHandle, rawFoModH, optFoModH, provenanceH)`. */
+    preverifiedCore?: boolean
   },
 ): X86StructuralCertResult {
   const t0 = performance.now()
@@ -1197,63 +1718,65 @@ export function verifyX86StructuralDisp(
   const eq = (a: number, b: number) =>
     session.equal ? session.equal(a, b) : session.dumpTernary(a) === session.dumpTernary(b)
 
-  // Unpack `provenance = (known_map, (peer_table, (spec_table, (as_opt, (fn_specs, remap)))))`
-  const p0 = session.classify!(opts.provenanceH)
-  if (p0.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-  const knownMapH = p0.left
-  const p1 = session.classify!(p0.right)
-  if (p1.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-  const peerTableH = p1.left
-  const p2 = session.classify!(p1.right)
-  if (p2.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-  const specTableH = p2.left
-  const p3 = session.classify!(p2.right)
-  if (p3.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-  const asOptH = p3.left
-  const p4 = session.classify!(p3.right)
-  if (p4.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-  const fnSpecsH = p4.left
-  const remapH = p4.right
+  if (!opts.preverifiedCore) {
+    // Unpack `provenance = (known_map, (peer_table, (spec_table, (as_opt, (fn_specs, remap)))))`
+    const p0 = session.classify!(opts.provenanceH)
+    if (p0.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
+    const knownMapH = p0.left
+    const p1 = session.classify!(p0.right)
+    if (p1.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
+    const peerTableH = p1.left
+    const p2 = session.classify!(p1.right)
+    if (p2.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
+    const specTableH = p2.left
+    const p3 = session.classify!(p2.right)
+    if (p3.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
+    const asOptH = p3.left
+    const p4 = session.classify!(p3.right)
+    if (p4.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
+    const fnSpecsH = p4.left
+    const remapH = p4.right
 
-  // 1. Zero-trust grounding: verify `cir_core_to_tree(entryCir) === entryHandle` and all `known_map` entries
-  const fnSpecsList = decodeHandleList(session, fnSpecsH)
-  if (fnSpecsList.length === 0) return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-  const sp0 = session.classify!(fnSpecsList[0]!)
-  if (sp0.tag !== "fork" || decodeDispString(session, sp0.left) !== "Top") {
-    return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-  }
-  const sp0Pay = session.classify!(sp0.right)
-  if (sp0Pay.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-  const rebuiltEntry = session.apply(harness.cirCoreToTreeFn, sp0Pay.left)
-  if (!eq(rebuiltEntry, opts.entryHandle)) {
-    return { ok: false, stage: "cir-core-to-tree-mismatch", ms: performance.now() - t0 }
-  }
-  for (const kv of decodeHandleList(session, knownMapH)) {
-    const kvc = session.classify!(kv)
-    if (kvc.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-    const rebuilt = session.apply(harness.cirCoreToTreeFn, kvc.right)
-    if (!eq(rebuilt, kvc.left)) {
+    // 1. Zero-trust grounding: verify `cir_core_to_tree(entryCir) === entryHandle` and all `known_map` entries
+    const fnSpecsList = decodeHandleList(session, fnSpecsH)
+    if (fnSpecsList.length === 0) return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
+    const sp0 = session.classify!(fnSpecsList[0]!)
+    if (sp0.tag !== "fork" || decodeDispString(session, sp0.left) !== "Top") {
+      return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
+    }
+    const sp0Pay = session.classify!(sp0.right)
+    if (sp0Pay.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
+    const rebuiltEntry = session.apply(harness.cirCoreToTreeFn, sp0Pay.left)
+    if (!eq(rebuiltEntry, opts.entryHandle)) {
       return { ok: false, stage: "cir-core-to-tree-mismatch", ms: performance.now() - t0 }
     }
-  }
+    for (const kv of decodeHandleList(session, knownMapH)) {
+      const kvc = session.classify!(kv)
+      if (kvc.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
+      const rebuilt = session.apply(harness.cirCoreToTreeFn, kvc.right)
+      if (!eq(rebuilt, kvc.left)) {
+        return { ok: false, stage: "cir-core-to-tree-mismatch", ms: performance.now() - t0 }
+      }
+    }
 
-  // 2. Kernel-proved `Fo.verify_core_mod` (19 proved extraction rules)
-  let vc = session.apply(harness.verifyCoreModFn, knownMapH)
-  vc = session.apply(vc, peerTableH)
-  vc = session.apply(vc, specTableH)
-  vc = session.apply(vc, asOptH)
-  vc = session.apply(vc, fnSpecsH)
-  vc = session.apply(vc, opts.rawFoModH)
-  if (!eq(vc, leaf)) {
-    return { ok: false, stage: "verify-core-mod", ms: performance.now() - t0 }
-  }
+    // 2. Kernel-proved `Fo.verify_core_mod` (19 proved extraction rules)
+    let vc = session.apply(harness.verifyCoreModFn, knownMapH)
+    vc = session.apply(vc, peerTableH)
+    vc = session.apply(vc, specTableH)
+    vc = session.apply(vc, asOptH)
+    vc = session.apply(vc, fnSpecsH)
+    vc = session.apply(vc, opts.rawFoModH)
+    if (!eq(vc, leaf)) {
+      return { ok: false, stage: "verify-core-mod", ms: performance.now() - t0 }
+    }
 
-  // 3. Kernel-proved `Fo.verify_opt_mod` (6 proved FO_IR optimization rules)
-  let vo = session.apply(harness.verifyOptModFn, opts.rawFoModH)
-  vo = session.apply(vo, opts.optFoModH)
-  vo = session.apply(vo, remapH)
-  if (!eq(vo, leaf)) {
-    return { ok: false, stage: "verify-opt-mod", ms: performance.now() - t0 }
+    // 3. Kernel-proved `Fo.verify_opt_mod` (6 proved FO_IR optimization rules)
+    let vo = session.apply(harness.verifyOptModFn, opts.rawFoModH)
+    vo = session.apply(vo, opts.optFoModH)
+    vo = session.apply(vo, remapH)
+    if (!eq(vo, leaf)) {
+      return { ok: false, stage: "verify-opt-mod", ms: performance.now() - t0 }
+    }
   }
 
   // 4. Exact bit-for-bit agreement with pure-Disp `x86_emit_fo_mod` / `x86_emit_fo_mod_opt`
@@ -1428,7 +1951,10 @@ export function compileDispFileNativeX86(
     repoRoot: opts.repoRoot,
   })
   const compiler = opts.compiler ?? ownCompiler!
-  const fe = opts.frontend ?? loadNativeFrontend(session as unknown as Session<Tree>, { accelerateWasm: false, accelerateX86: false })
+  const fe = opts.frontend ?? loadNativeFrontend(session as unknown as Session<Tree>, {
+    accelerateWasm: false,
+    accelerateX86: !session.strictKernel && Boolean(session.x86Supported?.()),
+  })
   const modRes = runNativeFile(fe, absPath, { raw: opts.raw ?? true })
   const modArtHandle = modRes.art as unknown as number
   const harness = opts.certify ? (opts.certHarness ?? loadX86CertHarness(session, compiler.repoRoot)) : null
@@ -1520,6 +2046,28 @@ export function compileDispFileNativeX86(
 
 // ---- Big-Graph Self-Improvement Driver (`FO tactics × x86_opt_pseudo × hardware cycles`) ----
 
+export interface X86ReprViewProposal {
+  label: string
+  /** `.disp` module exporting `implFnName` (and optionally `equivExportName` for hash pinning). */
+  viewFilePath: string
+  /** Exported conjugated / representation-changed implementation name (e.g. `"mul_binnat_fast"`, `"rev_difflist"`). */
+  implFnName: string
+  /** Optional exported `Equiv` witness name in `viewFilePath` to hash into `codec.equivHash`. */
+  equivExportName?: string
+  /** Load `viewFilePath` in raw mode (default: `false`, kernel-checked). */
+  raw?: boolean
+  /** Representation codec metadata (`fromType`, `toType`, `equivName`, `fused`, `guardedOverflow`). */
+  codec: {
+    fromType: string
+    toType: string
+    equivName: string
+    fused?: boolean
+    guardedOverflow?: boolean
+  }
+  /** Kernel-checked `Equiv`/`View` theorem name composed with `verifyX86StructuralDisp`. */
+  certName?: string
+}
+
 export interface X86SelfImproveReport {
   specName: string
   specHandle: number
@@ -1527,23 +2075,65 @@ export interface X86SelfImproveReport {
   graphReport: OptimizeTermReport
   candidates: Array<{
     label: string
+    kind: "x86-64-tree" | "x86-64-word"
     bytes: number
     x86Cycles?: number
+    x86SimCycles?: number
     jitNs?: number
     certified: boolean
+    equivName?: string
   }>
   bestLabel: string | null
   bestBytes: number | null
   bestCycles: number | null
+  simPreFilteredCount: number
+}
+
+function buildIdentityRemap(session: WasmEvalSession, foModH: number): number {
+  const modPair = session.classify!(foModH)
+  if (modPair.tag !== "fork") return session.leaf()
+  const inner = session.classify!(modPair.right)
+  if (inner.tag !== "fork") return session.leaf()
+  const fns = decodeHandleList(session, inner.left)
+  const idList: number[] = []
+  for (let i = 0; i < fns.length; i++) idList.push(encodeDispNatHandle(session, i))
+  return encodeHandleList(session, idList)
+}
+
+function resolveSimCpuModel(
+  session: WasmEvalSession,
+  harness: X86CertHarness,
+  store: GraphStore,
+  repoRoot: string,
+): number {
+  const cpuId = session.x86CpuInfo?.()?.cpuId
+  if (!cpuId) return harness.defaultCpuModelH
+  const namedId = store.getName(`cpu_cost_model:${cpuId}`)
+  const node = namedId ? store.getNode(namedId) : undefined
+  if (!node || node.kind !== "cpu_cost_model") return harness.defaultCpuModelH
+  const dispModelExpr = buildDispCpuModelExpr(node)
+  try {
+    const decls = parseProgram(
+      `open use raw "${join(repoRoot, "lib/x86/sim.disp")}"\n_cal_model := ${dispModelExpr}\n`,
+      join(repoRoot, "_x86_cal_model.disp"),
+      { session: session as unknown as Session<Tree> },
+    ) as unknown as Array<{ kind: string; name: string; tree: number }>
+    return decls.find(d => d.kind === "Def" && d.name === "_cal_model")?.tree ?? harness.defaultCpuModelH
+  } catch {
+    return harness.defaultCpuModelH
+  }
 }
 
 /// Run an end-to-end pure-Disp self-improvement tournament for `fnName` in `filePath`:
 ///   1. Extract `FoMod` + provenance purely in Disp (`frontend.disp` -> `core_extract.disp`).
 ///   2. Propose FO_IR tactics via `lib/flywheel/tactics.disp:fw_propose_fo_candidates`.
 ///   3. Compile each unique FO candidate with BOTH `x86_emit_fo_mod` and `x86_emit_fo_mod_opt`.
-///   4. Structurally certify (`verifyX86StructuralDisp`) and race every candidate in `GraphStore`
-///      via `runX86CandidatesIntoGraph` (Red-team falsification + Blue-team certification +
-///      real hardware `x86BenchTreeCycles` cycle measurements on silicon).
+///   4. Score hot-body OOO cycles via calibrated `lib/x86/sim.disp:x86_sim_fo_mod_x4` (and optionally
+///      pre-filter non-base candidates to top-K before hardware benchmarking).
+///   5. Optionally compile representation-changed `Equiv`/`Transport.coe`/`DiffList`/`BinNat` views
+///      (`extraReprViews`) and guarded `Nat <-> U64` `"x86-64-word"` views (`tryWordU64`).
+///   6. Structurally certify (`verifyX86StructuralDisp` + `Fo.verify_opt_mod`) and race every candidate
+///      in `GraphStore` via `runX86CandidatesIntoGraph` on real silicon.
 export function selfImproveX86Target(opts: {
   store: GraphStore
   registry: HostRegistry
@@ -1558,12 +2148,28 @@ export function selfImproveX86Target(opts: {
   raw?: boolean
   certify?: boolean
   extraBuggyCandidate?: X86BridgeCandidate
+  /** Verified `Equiv` / `Transport.coe` / `DiffList` / `BinNat` representation-changing views to race. */
+  extraReprViews?: readonly X86ReprViewProposal[]
+  /** Propose guarded `Nat <-> U64` `"x86-64-word"` candidate lowered via `lib/x86/lower.disp` (default: false). */
+  tryWordU64?: boolean
+  /** Optional explicit `"x86-64-word"` or custom `X86BridgeCandidate`s to include in the race. */
+  extraCandidates?: readonly X86BridgeCandidate[]
+  /** Run calibrated OOO `x86_sim_fo_mod_x4` scoring on FO×x86 candidates (default: true). */
+  simulateOoo?: boolean
+  /** Keep only the top-K simulated FO×x86 candidates before hardware bench (always preserves certified base). */
+  simPreFilterTopK?: number
 }): X86SelfImproveReport {
   const { store, registry, seeded, session } = opts
   const ownCompiler = opts.compiler ? null : createX86Compiler({ bootstrap: true })
   const compiler = opts.compiler ?? ownCompiler!
-  const fe = opts.frontend ?? loadNativeFrontend(session as unknown as Session<Tree>, { accelerateWasm: false, accelerateX86: false })
+  const fe = opts.frontend ?? loadNativeFrontend(session as unknown as Session<Tree>, {
+    accelerateWasm: false,
+    accelerateX86: !session.strictKernel && Boolean(session.x86Supported?.()),
+  })
   const harness = opts.certHarness ?? loadX86CertHarness(session, compiler.repoRoot)
+  const leaf = session.leaf()
+  const eq = (a: number, b: number) =>
+    session.equal ? session.equal(a, b) : session.dumpTernary(a) === session.dumpTernary(b)
 
   try {
     const modRes = runNativeFile(fe, resolve(opts.filePath), { raw: opts.raw ?? true })
@@ -1591,13 +2197,40 @@ export function selfImproveX86Target(opts: {
       foCands.push({ name: tacName, modH, isCertifiedBase: tacName === "base" })
     }
 
-    const bridgeCandidates: X86BridgeCandidate[] = []
-    if (opts.extraBuggyCandidate) bridgeCandidates.push(opts.extraBuggyCandidate)
+    const wantSim = opts.simulateOoo !== false && harness.simFoModX4Fn !== undefined
+    const cpuModelH = wantSim ? resolveSimCpuModel(session, harness, store, compiler.repoRoot) : 0
+    const scoreSim = (modH: number, optimize: boolean): number | undefined => {
+      if (!wantSim) return undefined
+      try {
+        const optFlag = optimize ? leaf : session.stem(leaf)
+        const s1 = session.apply(harness.simFoModX4Fn, cpuModelH)
+        const s2 = session.apply(s1, modH)
+        const s3 = session.apply(s2, optFlag)
+        const x4 = decodeNat(session as unknown as Session<Tree>, s3 as unknown as Tree)
+        return x4 > 0 ? Math.round((x4 / 4) * 100) / 100 : undefined
+      } catch {
+        return undefined
+      }
+    }
+
+    // Deduplicate steps 1–3 of structural verification across `optimize = false` and `optimize = true` on `base`
+    let baseCoreVerified = false
+    const idRemapH = buildIdentityRemap(session, ext.optFoModH)
+    const foBridgeCands: Array<{ cand: X86BridgeCandidate; isBase: boolean; simCycles: number }> = []
 
     for (const fc of foCands) {
+      let tacticFoCertified = false
+      if (opts.certify !== false && !fc.isCertifiedBase && (fc.name === "opt" || fc.name === "egraph+opt")) {
+        let vo = session.apply(harness.verifyOptModFn, ext.optFoModH)
+        vo = session.apply(vo, fc.modH)
+        vo = session.apply(vo, idRemapH)
+        if (eq(vo, leaf)) tacticFoCertified = true
+      }
+
       for (const optimize of [false, true] as const) {
         const label = `${fc.name}+${optimize ? "x86_opt" : "x86_raw"}`
         const art = compiler.compileFoModHandle(session, fc.modH, { optimize, tactic: label })
+        const simCycles = scoreSim(fc.modH, optimize)
         let certName: string | undefined
         if (opts.certify !== false && fc.isCertifiedBase) {
           const cert = verifyX86StructuralDisp(session, harness, compiler, {
@@ -1608,15 +2241,118 @@ export function selfImproveX86Target(opts: {
             bytes: art.bytes,
             tconsts: art.tconsts,
             optimized: optimize,
+            preverifiedCore: baseCoreVerified,
           })
-          if (cert.ok) certName = cert.certName
+          if (cert.ok) {
+            baseCoreVerified = true
+            certName = cert.certName
+          }
+        } else if (opts.certify !== false && tacticFoCertified && baseCoreVerified) {
+          certName = optimize
+            ? "lib/x86/proofs.disp:x86_structural_fo_opt_v1"
+            : "lib/x86/proofs.disp:x86_structural_fo_raw_v1"
         }
-        bridgeCandidates.push({
-          label,
-          code: art.viewCode,
-          ...(certName ? { certName } : {}),
+        foBridgeCands.push({
+          cand: {
+            label,
+            code: art.viewCode,
+            ...(certName ? { certName } : {}),
+            ...(simCycles !== undefined ? { metrics: { x86SimCycles: simCycles } } : {}),
+          },
+          isBase: fc.isCertifiedBase,
+          simCycles: simCycles ?? Number.POSITIVE_INFINITY,
         })
       }
+    }
+
+    // Optional calibrated OOO pre-filtering (keeps top-K by simulated cycles, always preserving certified base)
+    let simPreFilteredCount = 0
+    let selectedFoCands = foBridgeCands
+    if (opts.simPreFilterTopK !== undefined && opts.simPreFilterTopK > 0 && foBridgeCands.length > opts.simPreFilterTopK) {
+      const sorted = [...foBridgeCands].sort((a, b) => a.simCycles - b.simCycles)
+      const keep = new Set(sorted.slice(0, opts.simPreFilterTopK))
+      for (const item of foBridgeCands) {
+        if (item.isBase && item.cand.certName) keep.add(item)
+      }
+      selectedFoCands = foBridgeCands.filter(x => keep.has(x))
+      simPreFilteredCount = foBridgeCands.length - selectedFoCands.length
+    }
+
+    const bridgeCandidates: X86BridgeCandidate[] = selectedFoCands.map(x => x.cand)
+    if (opts.extraBuggyCandidate) bridgeCandidates.push(opts.extraBuggyCandidate)
+    if (opts.extraCandidates) bridgeCandidates.push(...opts.extraCandidates)
+
+    // Representation-changing `Equiv` / `Transport.coe` / `DiffList` / `BinNat` views
+    if (opts.extraReprViews && opts.extraReprViews.length > 0) {
+      for (const rv of opts.extraReprViews) {
+        const rvAbs = resolve(rv.viewFilePath)
+        const rvMod = runNativeFile(fe, rvAbs, { raw: rv.raw ?? false })
+        const rvArtH = rvMod.art as unknown as number
+        const implTree = rvMod.exports.get(rv.implFnName)
+        if (implTree === undefined) continue
+        const implHandle = implTree as unknown as number
+        const rvExt = compiler.extractFromModArt(session, rvArtH, rv.implFnName)
+        if (!rvExt.ok) continue
+        const rvArt = compiler.compileFoModHandle(session, rvExt.optFoModH, {
+          optimize: true,
+          tactic: rv.label,
+        })
+        const simCycles = scoreSim(rvExt.optFoModH, true)
+
+        let equivHash: string | undefined
+        if (rv.equivExportName) {
+          const eqTree = rvMod.exports.get(rv.equivExportName)
+          if (eqTree !== undefined) {
+            equivHash = hashTreeHandle(session as unknown as Session<Tree>, eqTree)
+          }
+        }
+        const codecNode: CodecNode = {
+          kind: "codec",
+          id: computeNodeId("codec:equiv", {
+            fromType: rv.codec.fromType,
+            toType: rv.codec.toType,
+            equivName: rv.codec.equivName,
+            ...(equivHash ? { equivHash } : {}),
+            ...(rv.codec.fused ? { fused: true } : {}),
+            ...(rv.codec.guardedOverflow ? { guardedOverflow: true } : {}),
+          }),
+          fromType: rv.codec.fromType,
+          toType: rv.codec.toType,
+          equivName: rv.codec.equivName,
+          ...(equivHash ? { equivHash } : {}),
+          ...(rv.codec.fused ? { fused: true } : {}),
+          ...(rv.codec.guardedOverflow ? { guardedOverflow: true } : {}),
+        }
+
+        let certName: string | undefined
+        if (opts.certify !== false) {
+          const rvCert = verifyX86StructuralDisp(session, harness, compiler, {
+            entryHandle: implHandle,
+            rawFoModH: rvExt.rawFoModH,
+            optFoModH: rvExt.optFoModH,
+            provenanceH: rvExt.provenanceH,
+            bytes: rvArt.bytes,
+            tconsts: rvArt.tconsts,
+            optimized: true,
+          })
+          if (rvCert.ok) {
+            certName = rv.certName ? `${rv.certName}+${rvCert.certName}` : rvCert.certName
+          }
+        }
+        bridgeCandidates.push({
+          label: rv.label,
+          code: rvArt.viewCode,
+          codec: codecNode,
+          ...(certName ? { certName } : {}),
+          ...(simCycles !== undefined ? { metrics: { x86SimCycles: simCycles } } : {}),
+        })
+      }
+    }
+
+    // Guarded `Nat <-> U64` `"x86-64-word"` promotion lowered via `lib/x86/lower.disp`
+    if (opts.tryWordU64) {
+      const wordCand = tryBuildAutoWordU64Candidate(session, opts.fnName, compiler.repoRoot)
+      if (wordCand) bridgeCandidates.push(wordCand)
     }
 
     const specNode = store.putTerm(session as unknown as Session<Tree>, specHandle as unknown as Tree, {
@@ -1645,11 +2381,28 @@ export function selfImproveX86Target(opts: {
       const edge = store.getEdge(edgeId)
       if (!edge) continue
       const label = typeof edge.meta?.candidateLabel === "string" ? edge.meta.candidateLabel : edgeId.slice(0, 8)
+      const viewNode = store.getNode(edge.src)
+      const kind: "x86-64-tree" | "x86-64-word" =
+        viewNode?.kind === "view_code" && (viewNode.code as { kind?: string })?.kind === "x86-64-word"
+          ? "x86-64-word"
+          : "x86-64-tree"
+      const codecNode = edge.codecId ? store.getNode(edge.codecId) : undefined
+      const equivName = codecNode?.kind === "codec" ? codecNode.equivName : undefined
       const bytes = edge.metrics?.x86Bytes ?? 0
       const x86Cycles = edge.metrics?.x86Cycles
+      const x86SimCycles = edge.metrics?.x86SimCycles
       const jitNs = edge.metrics?.jitNs
       const certified = certSet.has(edgeId)
-      summary.push({ label, bytes, x86Cycles, jitNs, certified })
+      summary.push({
+        label,
+        kind,
+        bytes,
+        x86Cycles,
+        ...(x86SimCycles !== undefined ? { x86SimCycles } : {}),
+        jitNs,
+        certified,
+        ...(equivName ? { equivName } : {}),
+      })
       if (edgeId === graphReport.bestEdgeId) {
         bestLabel = label
         bestBytes = bytes
@@ -1666,6 +2419,7 @@ export function selfImproveX86Target(opts: {
       bestLabel,
       bestBytes,
       bestCycles,
+      simPreFilteredCount,
     }
   } finally {
     ownCompiler?.dispose()

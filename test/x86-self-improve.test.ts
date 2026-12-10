@@ -39,6 +39,7 @@ import {
   createX86Compiler,
   encodeX86ViewCode,
   loadX86CertHarness,
+  loadX86Elf64Emitter,
   selfImproveX86Target,
   verifyX86StructuralDisp,
   type X86NativeCompiler,
@@ -72,7 +73,7 @@ describe.skipIf(!wasmEvalAvailable())("Native x86-64 self-improvement pipeline (
     const ws = wasmEvalBackend.createSession()
     try {
       const store = new RefinementStore(storeDir)
-      const fe = loadNativeFrontend(ws as unknown as Session<Tree>, { accelerateWasm: false, accelerateX86: false })
+      const fe = loadNativeFrontend(ws as unknown as Session<Tree>, { accelerateWasm: false, accelerateX86: true })
       const harness = loadX86CertHarness(ws, ROOT)
 
       const t0 = performance.now()
@@ -191,7 +192,7 @@ describe.skipIf(!wasmEvalAvailable())("Native x86-64 self-improvement pipeline (
       const registry = new HostRegistry()
         .bind(seeded.machines.extX86Native.id, createX86NativeRunner(ws))
 
-      const fe = loadNativeFrontend(s, { accelerateWasm: false, accelerateX86: false })
+      const fe = loadNativeFrontend(s, { accelerateWasm: false, accelerateX86: true })
       const harness = loadX86CertHarness(ws, ROOT)
 
       // Deliberately buggy tree-ABI function: `mov rax, 1; ret` (always returns Leaf regardless of input)
@@ -304,22 +305,11 @@ describe.skipIf(!wasmEvalAvailable())("Native x86-64 self-improvement pipeline (
     const ws = wasmEvalBackend.createSession()
     const s = ws as unknown as Session<Tree>
     try {
-      // Load `lib/x86/elf64.disp` helpers into `ws`
-      const elfDecls = parseProgram(
-        [
-          `open use raw "${join(ROOT, "lib/prelude.disp")}"`,
-          `open use raw "${join(ROOT, "lib/x86/elf64.disp")}"`,
-          `_pack_dag := elf64_pack_trees_dag`,
-          `_emit_word_elf := x86_emit_elf64`,
-          `_emit_io := x86_emit_elf64_io`,
-        ].join("\n") + "\n",
-        join(tmpDir, "_elf_helpers.disp"),
-        { session: s },
-      ) as unknown as Array<{ kind: string; name: string; tree: number }>
-      const elfBy = new Map(elfDecls.filter(d => d.kind === "Def").map(d => [d.name, d.tree]))
-      const packDagFn = elfBy.get("_pack_dag")!
-      const emitWordElfFn = elfBy.get("_emit_word_elf")!
-      const emitIoFn = elfBy.get("_emit_io")!
+      // Load disk-cached + `@x86`-accelerated `lib/x86/elf64.disp` helpers into `ws`
+      const elfEmitter = loadX86Elf64Emitter(ws, ROOT)
+      const packDagFn = elfEmitter.packTreesDag
+      const emitWordElfFn = elfEmitter.emitWord
+      const emitIoFn = elfEmitter.emitIo
 
       // A. Verify `elf64_pack_trees_dag` deduplicates a 20-level diamond (2,097,151 tree nodes) into 21 DAG words!
       let diamond = ws.leaf()
@@ -351,7 +341,7 @@ describe.skipIf(!wasmEvalAvailable())("Native x86-64 self-improvement pipeline (
       }
 
       // B. Build a 155-byte child standalone ELF64 binary (`mov eax, 42; ret` -> exit 42) via `x86_emit_elf64`
-      const fe = loadNativeFrontend(s, { accelerateWasm: false, accelerateX86: false })
+      const fe = loadNativeFrontend(s, { accelerateWasm: false, accelerateX86: true })
       const childElfTree = ws.apply(emitWordElfFn, encodeBytes(new Uint8Array([0xb8, 42, 0, 0, 0, 0xc3])))
 
       // C. Write a pure-Disp `lib/io.disp` program exercising args, platform, exists, read_file, write_file,

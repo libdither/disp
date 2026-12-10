@@ -30,7 +30,7 @@ import type { Tree } from "../src/eval/eager.js"
 import type { Session } from "../src/eval/types.js"
 import { wasmEvalAvailable, wasmEvalBackend, type WasmEvalSession } from "../src/eval/wasm-eval.js"
 import { decodeStr, encodeNat, encodeStr, loadNativeFrontend } from "../src/frontend/native_driver.js"
-import { compileDispFileNativeX86, createX86Compiler, loadX86CertHarness } from "../src/x86/backend.js"
+import { compileDispFileNativeX86, createX86Compiler, loadX86CertHarness, loadX86Elf64Emitter } from "../src/x86/backend.js"
 import { autoCompileDispFiles } from "../evaluators/wasm-eval/flywheel/auto-compile.js"
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
@@ -282,18 +282,12 @@ function buildX86ElfBinary(
       argHandles = supplied.length > 0 ? supplied : Array.from({ length: Math.max(1, def.arity) }, () => ws.leaf())
     }
 
-    // Load `lib/x86/elf64.disp` emitter
-    const emitterName =
-      mode === "io" ? "x86_emit_elf64_io"
-      : mode === "str" ? "x86_emit_elf64_tree_str"
-      : "x86_emit_elf64_tree_nat"
-    const elfDecls = parseProgram(
-      `open use raw "${join(REPO_ROOT, "lib/prelude.disp")}"\nopen use raw "${join(REPO_ROOT, "lib/x86/elf64.disp")}"\n_emit := ${emitterName}\n`,
-      join(REPO_ROOT, "_disp_elf_emit.disp"),
-      { session: s },
-    )
-    const emitFn = elfDecls.find(d => d.kind === "Def" && d.name === "_emit")
-    if (!emitFn || emitFn.kind !== "Def") throw new Error(`failed to load ${emitterName} from lib/x86/elf64.disp`)
+    // Load disk-cached + `@x86`-accelerated `lib/x86/elf64.disp` emitter
+    const elfEmitter = loadX86Elf64Emitter(ws, REPO_ROOT)
+    const emitFnH =
+      mode === "io" ? elfEmitter.emitIo
+      : mode === "str" ? elfEmitter.emitTreeStr
+      : elfEmitter.emitTreeNat
 
     const encodeBytes = (bytes: Uint8Array): number => {
       let acc = ws.leaf()
@@ -308,7 +302,7 @@ function buildX86ElfBinary(
       return acc
     }
 
-    let elfTree = ws.apply(emitFn.tree as unknown as number, encodeBytes(fnBytes))
+    let elfTree = ws.apply(emitFnH, encodeBytes(fnBytes))
     elfTree = ws.apply(elfTree, encodeList(tconsts))
     elfTree = ws.apply(elfTree, encodeList(argHandles))
     const elfBytes = ws.x86DecodeDispBytes!(elfTree)

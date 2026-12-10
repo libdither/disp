@@ -804,7 +804,7 @@ raw let fx_build_tramp_rev := {fns, entry_idx} => {
 	])
 }
 
-raw let fx_build_fn_pseudos := {idx, fo_fn, tc_st} => {
+raw let fx_build_fn_pseudos_info := {idx, fo_fn, tc_st} => {
 	let (_, payload) := fo_fn
 	let (hdr, body) := payload
 	let (arity, num_locals) := hdr
@@ -847,7 +847,12 @@ raw let fx_build_fn_pseudos := {idx, fo_fn, tc_st} => {
 		XInstr.MovImm(Reg.RAX, U64.one)
 	])
 	let st11 := fx_push(st10, XPseudo.PatchJmp(LBL_EPILOGUE))
-	(raw_rev(XEmitSt.code_rev(st11)), (XEmitSt.tconsts_rev(st11), XEmitSt.tconsts_len(st11)))
+	((raw_rev(XEmitSt.code_rev(st11)), out_slots * 8), (XEmitSt.tconsts_rev(st11), XEmitSt.tconsts_len(st11)))
+}
+
+raw let fx_build_fn_pseudos := {idx, fo_fn, tc_st} => {
+	let ((ps, _), tc_st1) := fx_build_fn_pseudos_info(idx, fo_fn, tc_st)
+	(ps, tc_st1)
 }
 
 raw let rec fx_compile_fns := {idx, pc_pcs, mod_rev, tc_st, fns} =>
@@ -1100,10 +1105,53 @@ raw let rec ps_filter_slots_store := {base, off, acc_rev, slots} =>
 		[h, ...tl] => {
 			let (key, _) := h
 			let (b, o) := key
-			if (b == base && o != off) { ps_filter_slots_store(base, off, [h, ...acc_rev], tl) }
+			let keep :=
+				b == base && o != off ||
+				base == Reg.RSP && b == Reg.R15 ||
+				base == Reg.R15 && b == Reg.RSP
+			if (keep) { ps_filter_slots_store(base, off, [h, ...acc_rev], tl) }
 			else { ps_filter_slots_store(base, off, acc_rev, tl) }
 		},
 	}
+
+raw let ps_is_callee_saved := {r} =>
+	r == Reg.RBX || r == Reg.RBP || r == Reg.R12 || r == Reg.R13 || r == Reg.R14
+
+raw let rec ps_keep_call_slots := {acc_rev, slots} =>
+	match slots {
+		[] => raw_rev(acc_rev),
+		[h, ...tl] => {
+			let (key, sr) := h
+			let (b, o) := key
+			let immut_ctx :=
+				b == Reg.R15 && (o == CTX_BASE_PTR || o == CTX_BASE_LEN || o == CTX_TCONSTS_PTR || o == CTX_FALSE_ID)
+			if (ps_is_callee_saved(sr) && (b == Reg.RSP || immut_ctx)) {
+				ps_keep_call_slots([h, ...acc_rev], tl)
+			} else {
+				ps_keep_call_slots(acc_rev, tl)
+			}
+		},
+	}
+
+raw let rec ps_keep_call_copies := {acc_rev, copies} =>
+	match copies {
+		[] => raw_rev(acc_rev),
+		[h, ...tl] => {
+			let (a, b) := h
+			if (ps_is_callee_saved(a) && ps_is_callee_saved(b)) {
+				ps_keep_call_copies([h, ...acc_rev], tl)
+			} else {
+				ps_keep_call_copies(acc_rev, tl)
+			}
+		},
+	}
+
+raw let ps_env_across_call := {env} => {
+	let (slots, (copies, _)) := env
+	let s1 := if (slots == []) { [] } else { ps_keep_call_slots([], slots) }
+	let c1 := if (copies == []) { [] } else { ps_keep_call_copies([], copies) }
+	(s1, (c1, []))
+}
 
 raw let rec ps_add_store_aliases := {key, src, acc, copies} =>
 	match copies {
@@ -1318,6 +1366,43 @@ raw let _ps_try_diamond := {all, cc, l1, tl} => {
 	}
 }
 
+raw let _ps_try_short_cmov := {all, cc, l1, tl} => {
+	let (ok1, (p1, r1)) := ps_uncons(tl)
+	let (ok2, (p2, rest)) := ps_uncons(r1)
+	let (t1, a1) := p1
+	let (t2, a2) := p2
+	if (not(ok1 && ok2 && t1 == "Ins" && t2 == "Lbl" && a2 == l1)) {
+		(false, (XInstr.Nop, (Reg.RAX, [])))
+	} else {
+		let (it1, ia1) := a1
+		if (it1 == "MovReg") {
+			let (d, s) := ia1
+			if (d != Reg.RSP && s != Reg.RSP && d != s && ps_lbl_uses_go(all, l1, false)) {
+				(true, (XInstr.CMov(_ps_cond_negate(cc), d, s), (d, rest)))
+			} else { (false, (XInstr.Nop, (Reg.RAX, []))) }
+		} else { (false, (XInstr.Nop, (Reg.RAX, []))) }
+	}
+}
+
+raw let _ps_next_overwrites := {r, tl} =>
+	if (r == Reg.RSP) { false }
+	else {
+		let (ok1, (p1, _)) := ps_uncons(tl)
+		let (t1, a1) := p1
+		if (not(ok1) || t1 != "Ins") { false }
+		else {
+			let (it1, ia1) := a1
+			match it1 {
+				"MovReg" => {
+					let (d2, b2) := ia1
+					d2 == r && b2 != r
+				},
+				"MovImm" => ia1.fst == r,
+				_ => false,
+			}
+		}
+	}
+
 raw let _ps_try_mov_add_lea := {dst, src, tl} => {
 	let (ok1, (p1, rest)) := ps_uncons(tl)
 	let (t1, a1) := p1
@@ -1352,6 +1437,7 @@ raw let _ps_update_other := {env, ins} => {
 		"Test"      => env,
 		"CmpImm32"  => env,
 		"TestImm32" => env,
+		"CallMem"   => ps_env_across_call(env),
 		"ShlCl"     => ps_kill_reg(env, iarg),
 		"ShrCl"     => ps_kill_reg(env, iarg),
 		"CMov"      => { let (_, (d, _)) := iarg; ps_kill_reg(env, d) },
@@ -1378,9 +1464,29 @@ raw let _ps_step_ins := {env, acc_rev, h, tl} => {
 	let (itag, iarg) := ins
 	match itag {
 		"Nop" => (env, (acc_rev, tl)),
+		"AddImm32" => {
+			let (d, imm) := iarg
+			if (is_zero(imm) && ps_flags_dead(tl)) { (env, (acc_rev, tl)) }
+			else { (ps_kill_reg(env, d), ([h, ...acc_rev], tl)) }
+		},
+		"SubImm32" => {
+			let (d, imm) := iarg
+			if (is_zero(imm) && ps_flags_dead(tl)) { (env, (acc_rev, tl)) }
+			else { (ps_kill_reg(env, d), ([h, ...acc_rev], tl)) }
+		},
+		"ShlImm" => {
+			let (d, k) := iarg
+			if (is_zero(k) && ps_flags_dead(tl)) { (env, (acc_rev, tl)) }
+			else { (ps_kill_reg(env, d), ([h, ...acc_rev], tl)) }
+		},
+		"ShrImm" => {
+			let (d, k) := iarg
+			if (is_zero(k) && ps_flags_dead(tl)) { (env, (acc_rev, tl)) }
+			else { (ps_kill_reg(env, d), ([h, ...acc_rev], tl)) }
+		},
 		"MovReg" => {
 			let (dst, src) := iarg
-			if (dst == src || ps_copy_equiv(copies, dst, src)) {
+			if (dst == src || ps_copy_equiv(copies, dst, src) || _ps_next_overwrites(dst, tl)) {
 				(env, (acc_rev, tl))
 			} else {
 				let (lok, (lea_ins, rest)) := _ps_try_mov_add_lea(dst, src, tl)
@@ -1395,22 +1501,26 @@ raw let _ps_step_ins := {env, acc_rev, h, tl} => {
 		},
 		"MovImm" => {
 			let (dst, imm) := iarg
-			let (found_k, kr) := ps_consts_find(consts, imm)
-			if (found_k && (kr == dst || ps_copy_equiv(copies, dst, kr))) {
+			if (_ps_next_overwrites(dst, tl)) {
 				(env, (acc_rev, tl))
-			} else if (imm == U64.zero && ps_flags_dead(tl)) {
-				let (s1, (c1, k1)) := ps_kill_reg(env, dst)
-				let k2 := if (dst == Reg.RSP) { [] } else { ps_add_const(k1, dst, U64.zero) }
-				((s1, (c1, k2)), ([XPseudo.Ins(XInstr.Xor(dst, dst)), ...acc_rev], tl))
-			} else if (found_k) {
-				let (s1, (c1, k1)) := ps_kill_reg(env, dst)
-				let c2 := if (dst == Reg.RSP) { [] } else { ps_add_copy(c1, dst, kr) }
-				let k2 := if (dst == Reg.RSP) { [] } else { ps_add_const(k1, dst, imm) }
-				((s1, (c2, k2)), ([XPseudo.Ins(XInstr.MovReg(dst, kr)), ...acc_rev], tl))
 			} else {
-				let (s1, (c1, k1)) := ps_kill_reg(env, dst)
-				let k2 := if (dst == Reg.RSP) { [] } else { ps_add_const(k1, dst, imm) }
-				((s1, (c1, k2)), ([h, ...acc_rev], tl))
+				let (found_k, kr) := ps_consts_find(consts, imm)
+				if (found_k && (kr == dst || ps_copy_equiv(copies, dst, kr))) {
+					(env, (acc_rev, tl))
+				} else if (imm == U64.zero && ps_flags_dead(tl)) {
+					let (s1, (c1, k1)) := ps_kill_reg(env, dst)
+					let k2 := if (dst == Reg.RSP) { [] } else { ps_add_const(k1, dst, U64.zero) }
+					((s1, (c1, k2)), ([XPseudo.Ins(XInstr.Xor(dst, dst)), ...acc_rev], tl))
+				} else if (found_k) {
+					let (s1, (c1, k1)) := ps_kill_reg(env, dst)
+					let c2 := if (dst == Reg.RSP) { [] } else { ps_add_copy(c1, dst, kr) }
+					let k2 := if (dst == Reg.RSP) { [] } else { ps_add_const(k1, dst, imm) }
+					((s1, (c2, k2)), ([XPseudo.Ins(XInstr.MovReg(dst, kr)), ...acc_rev], tl))
+				} else {
+					let (s1, (c1, k1)) := ps_kill_reg(env, dst)
+					let k2 := if (dst == Reg.RSP) { [] } else { ps_add_const(k1, dst, imm) }
+					((s1, (c1, k2)), ([h, ...acc_rev], tl))
+				}
 			}
 		},
 		"Store" => {
@@ -1461,7 +1571,7 @@ raw let rec ps_opt_go := {all, xs, env, acc_rev} =>
 			let (tag, arg) := h
 			match tag {
 				"Lbl" => ps_opt_go(all, tl, ([], ([], [])), [h, ...acc_rev]),
-				"PatchCall" => ps_opt_go(all, tl, ([], ([], [])), [h, ...acc_rev]),
+				"PatchCall" => ps_opt_go(all, tl, ps_env_across_call(env), [h, ...acc_rev]),
 				"PatchJmp" => {
 					let (ok1, (p1, rest)) := ps_uncons(tl)
 					let (t1, a1) := p1
@@ -1484,7 +1594,12 @@ raw let rec ps_opt_go := {all, xs, env, acc_rev} =>
 						if (dok) {
 							ps_opt_go(all, drest, ([], ([], [])), fx_prepend_rev(dout, acc_rev))
 						} else {
-							ps_opt_go(all, tl, ([], ([], [])), [h, ...acc_rev])
+							let (sok, (cmov_ins, (cdst, srest))) := _ps_try_short_cmov(all, cc, l1, tl)
+							if (sok) {
+								ps_opt_go(all, srest, ps_kill_reg(env, cdst), [XPseudo.Ins(cmov_ins), ...acc_rev])
+							} else {
+								ps_opt_go(all, tl, env, [h, ...acc_rev])
+							}
 						}
 					}
 				},
@@ -1497,9 +1612,521 @@ raw let rec ps_opt_go := {all, xs, env, acc_rev} =>
 		},
 	}
 
+// ---- 9b. Pass B (callee-saved `X86TreeCtx` hoisting), Pass C (backward stack DSE), & Pass D cleanup
+
+raw let ps_ins_uses_reg := {ins, r} => {
+	let (itag, iarg) := ins
+	match itag {
+		"MovImm"    => iarg.fst == r,
+		"MovReg"    => iarg.fst == r || iarg.snd == r,
+		"Add"       => iarg.fst == r || iarg.snd == r,
+		"Sub"       => iarg.fst == r || iarg.snd == r,
+		"AddImm32"  => iarg.fst == r,
+		"SubImm32"  => iarg.fst == r,
+		"IMul"      => iarg.fst == r || iarg.snd == r,
+		"And"       => iarg.fst == r || iarg.snd == r,
+		"Or"        => iarg.fst == r || iarg.snd == r,
+		"Xor"       => iarg.fst == r || iarg.snd == r,
+		"ShlImm"    => iarg.fst == r,
+		"ShrImm"    => iarg.fst == r,
+		"ShlCl"     => iarg == r || r == Reg.RCX,
+		"ShrCl"     => iarg == r || r == Reg.RCX,
+		"Cmp"       => iarg.fst == r || iarg.snd == r,
+		"Test"      => iarg.fst == r || iarg.snd == r,
+		"Load"      => { let (d, (b, _)) := iarg; d == r || b == r },
+		"Store"     => { let (b, (_, s)) := iarg; b == r || s == r },
+		"Push"      => iarg == r,
+		"Pop"       => iarg == r,
+		"Lea"       => { let (d, (b, (ix, _))) := iarg; d == r || b == r || ix == r },
+		"CMov"      => { let (_, (d, s)) := iarg; d == r || s == r },
+		"LoadIdx"   => { let (d, (b, (ix, _))) := iarg; d == r || b == r || ix == r },
+		"StoreIdx"  => { let (b, (ix, (_, (_, s)))) := iarg; b == r || ix == r || s == r },
+		"CmpImm32"  => iarg.fst == r,
+		"AndImm32"  => iarg.fst == r,
+		"TestImm32" => iarg.fst == r,
+		"CallReg"   => iarg == r,
+		"CallMem"   => iarg.fst == r,
+		_           => false,
+	}
+}
+
+raw let ps_reg_scan_step := {phase, target, ins, st} => {
+	let (saved, (restored, used)) := st
+	let (itag, iarg) := ins
+	if (itag == "Push" && iarg == target) {
+		if (is_zero(phase) && not(saved)) { (true, (restored, used)) }
+		else { (saved, (restored, true)) }
+	} else if (itag == "Pop" && iarg == target) {
+		if (phase == 2 && not(restored)) { (saved, (true, used)) }
+		else { (saved, (restored, true)) }
+	} else {
+		(saved, (restored, used || ps_ins_uses_reg(ins, target)))
+	}
+}
+
+raw let rec ps_hoist_scan := {xs, phase, ctrl, regs_st, cnts} =>
+	match xs {
+		[] => {
+			let (has_body, (has_epi, (r15_dirty, has_loop))) := ctrl
+			let (r13_st, r14_st) := regs_st
+			let (s13, (p13, u13)) := r13_st
+			let (s14, (p14, u14)) := r14_st
+			let (n_ptr, n_len) := cnts
+			let ok_fn := has_body && has_epi && not(r15_dirty)
+			let hoist_ptr := ok_fn && s13 && p13 && not(u13) && (nat_le(2, n_ptr) || has_loop && nat_le(1, n_ptr))
+			let hoist_len := ok_fn && s14 && p14 && not(u14) && (nat_le(2, n_len) || has_loop && nat_le(1, n_len))
+			(hoist_ptr, hoist_len)
+		},
+		[h, ...tl] => {
+			let (has_body, (has_epi, (r15_dirty, has_loop))) := ctrl
+			let (r13_st, r14_st) := regs_st
+			let (n_ptr, n_len) := cnts
+			let (tag, arg) := h
+			match tag {
+				"Lbl" =>
+					if (arg == LBL_BODY) {
+						ps_hoist_scan(tl, 1, (true, (has_epi, (r15_dirty, has_loop))), regs_st, cnts)
+					} else if (arg == LBL_EPILOGUE) {
+						ps_hoist_scan(tl, 2, (has_body, (true, (r15_dirty, has_loop))), regs_st, cnts)
+					} else {
+						ps_hoist_scan(tl, phase, ctrl, regs_st, cnts)
+					},
+				"PatchJmp" => {
+					let loop1 := has_loop || arg == LBL_BODY
+					ps_hoist_scan(tl, phase, (has_body, (has_epi, (r15_dirty, loop1))), regs_st, cnts)
+				},
+				"Ins" => {
+					let r13_1 := ps_reg_scan_step(phase, Reg.R13, arg, r13_st)
+					let r14_1 := ps_reg_scan_step(phase, Reg.R14, arg, r14_st)
+					let (itag, iarg) := arg
+					let dirty :=
+						match itag {
+							"MovImm"   => iarg.fst == Reg.R15,
+							"MovReg"   => iarg.fst == Reg.R15,
+							"Add"      => iarg.fst == Reg.R15,
+							"Sub"      => iarg.fst == Reg.R15,
+							"AddImm32" => iarg.fst == Reg.R15,
+							"SubImm32" => iarg.fst == Reg.R15,
+							"IMul"     => iarg.fst == Reg.R15,
+							"And"      => iarg.fst == Reg.R15,
+							"Or"       => iarg.fst == Reg.R15,
+							"Xor"      => iarg.fst == Reg.R15,
+							"ShlImm"   => iarg.fst == Reg.R15,
+							"ShrImm"   => iarg.fst == Reg.R15,
+							"ShlCl"    => iarg == Reg.R15,
+							"ShrCl"    => iarg == Reg.R15,
+							"Load"     => iarg.fst == Reg.R15,
+							"Pop"      => iarg == Reg.R15,
+							"Lea"      => iarg.fst == Reg.R15,
+							"CMov"     => { let (_, (d, _)) := iarg; d == Reg.R15 },
+							"LoadIdx"  => iarg.fst == Reg.R15,
+							"AndImm32" => iarg.fst == Reg.R15,
+							"Store"    => {
+								let (b, (off, _)) := iarg
+								b == Reg.R15 && (off == CTX_BASE_PTR || off == CTX_BASE_LEN)
+							},
+							_          => false,
+						}
+					let r15_1 := r15_dirty || dirty
+					let cnts1 :=
+						if (phase == 1 && itag == "Load") {
+							let (_, (b, off)) := iarg
+							if (b == Reg.R15 && off == CTX_BASE_PTR) { (succ(n_ptr), n_len) }
+							else if (b == Reg.R15 && off == CTX_BASE_LEN) { (n_ptr, succ(n_len)) }
+							else { cnts }
+						} else { cnts }
+					ps_hoist_scan(tl, phase, (has_body, (has_epi, (r15_1, has_loop))), (r13_1, r14_1), cnts1)
+				},
+				_ => ps_hoist_scan(tl, phase, ctrl, regs_st, cnts),
+			}
+		},
+	}
+
+raw let rec ps_hoist_rewrite := {hptr, hlen, in_body, acc_rev, xs} =>
+	match xs {
+		[] => raw_rev(acc_rev),
+		[h, ...tl] => {
+			let (tag, arg) := h
+			match tag {
+				"Lbl" =>
+					if (arg == LBL_BODY) {
+						let p_ptr := XPseudo.Ins(XInstr.Load(Reg.R13, Reg.R15, CTX_BASE_PTR))
+						let p_len := XPseudo.Ins(XInstr.Load(Reg.R14, Reg.R15, CTX_BASE_LEN))
+						let acc1 := if (hptr) { [p_ptr, ...acc_rev] } else { acc_rev }
+						let acc2 := if (hlen) { [p_len, ...acc1] } else { acc1 }
+						ps_hoist_rewrite(hptr, hlen, true, [h, ...acc2], tl)
+					} else if (arg == LBL_EPILOGUE) {
+						ps_hoist_rewrite(hptr, hlen, false, [h, ...acc_rev], tl)
+					} else {
+						ps_hoist_rewrite(hptr, hlen, in_body, [h, ...acc_rev], tl)
+					},
+				"Ins" =>
+					if (in_body) {
+						let (itag, iarg) := arg
+						let out :=
+							if (itag == "Load") {
+								let (dst, (b, off)) := iarg
+								if (hptr && b == Reg.R15 && off == CTX_BASE_PTR) {
+									XPseudo.Ins(XInstr.MovReg(dst, Reg.R13))
+								} else if (hlen && b == Reg.R15 && off == CTX_BASE_LEN) {
+									XPseudo.Ins(XInstr.MovReg(dst, Reg.R14))
+								} else { h }
+							} else { h }
+						ps_hoist_rewrite(hptr, hlen, true, [out, ...acc_rev], tl)
+					} else {
+						ps_hoist_rewrite(hptr, hlen, false, [h, ...acc_rev], tl)
+					},
+				_ => ps_hoist_rewrite(hptr, hlen, in_body, [h, ...acc_rev], tl),
+			}
+		},
+	}
+
+raw let rec ps_nat_mem := {xs, k} =>
+	match xs {
+		[] => false,
+		[h, ...tl] => if (h == k) { true } else { ps_nat_mem(tl, k) },
+	}
+
+raw let ps_nat_add := {xs, k} =>
+	if (ps_nat_mem(xs, k)) { xs } else { [k, ...xs] }
+
+raw let rec ps_nat_del := {xs, k, acc_rev} =>
+	match xs {
+		[] => raw_rev(acc_rev),
+		[h, ...tl] =>
+			if (h == k) { ps_nat_del(tl, k, acc_rev) }
+			else { ps_nat_del(tl, k, [h, ...acc_rev]) },
+	}
+
+raw let ps_rsp_access_only := {ins} => {
+	let (itag, iarg) := ins
+	if (itag == "Load") { iarg.fst != Reg.RSP }
+	else if (itag == "Store") { let (_, (_, s)) := iarg; s != Reg.RSP }
+	else { not(ps_ins_uses_reg(ins, Reg.RSP)) }
+}
+
+raw let rec ps_scan_frame := {xs, stage, fb_st, ok_flags, entry_live} =>
+	match xs {
+		[] => {
+			let (fb_sub, fb_add) := fb_st
+			let (has_sub, (has_add, rsp_ok)) := ok_flags
+			if (has_sub && has_add && rsp_ok && fb_sub == fb_add && not(is_zero(fb_sub))) {
+				(fb_sub, entry_live)
+			} else { (0, []) }
+		},
+		[h, ...tl] => {
+			let (fb_sub, fb_add) := fb_st
+			let (has_sub, (has_add, rsp_ok)) := ok_flags
+			let (tag, arg) := h
+			match tag {
+				"Lbl" =>
+					if (arg == LBL_BODY) { ps_scan_frame(tl, 2, fb_st, ok_flags, entry_live) }
+					else if (arg == LBL_EPILOGUE) { ps_scan_frame(tl, 3, fb_st, ok_flags, entry_live) }
+					else { ps_scan_frame(tl, stage, fb_st, ok_flags, entry_live) },
+				"Ins" => {
+					let (itag, iarg) := arg
+					if (is_zero(stage)) {
+						if (itag == "SubImm32" && iarg.fst == Reg.RSP) {
+							ps_scan_frame(tl, 1, (iarg.snd, fb_add), (not(has_sub), (has_add, rsp_ok)), entry_live)
+						} else { ps_scan_frame(tl, 0, fb_st, ok_flags, entry_live) }
+					} else if (stage == 1) {
+						let entry1 :=
+							if (itag == "Store") {
+								let (b, (off, _)) := iarg
+								if (b == Reg.RSP) { ps_nat_add(entry_live, off) } else { entry_live }
+							} else { entry_live }
+						let ok1 := rsp_ok && ps_rsp_access_only(arg)
+						ps_scan_frame(tl, 1, fb_st, (has_sub, (has_add, ok1)), entry1)
+					} else if (stage == 2) {
+						let ok1 := rsp_ok && ps_rsp_access_only(arg)
+						ps_scan_frame(tl, 2, fb_st, (has_sub, (has_add, ok1)), entry_live)
+					} else if (stage == 3) {
+						if (itag == "AddImm32" && iarg.fst == Reg.RSP) {
+							ps_scan_frame(tl, 4, (fb_sub, iarg.snd), (has_sub, (not(has_add), rsp_ok)), entry_live)
+						} else {
+							ps_scan_frame(tl, 4, fb_st, (has_sub, (has_add, false)), entry_live)
+						}
+					} else {
+						let bad_post :=
+							if (itag == "Load") {
+								let (_, (b, _)) := iarg
+								b == Reg.RSP
+							} else { false }
+						ps_scan_frame(tl, 4, fb_st, (has_sub, (has_add, rsp_ok && not(bad_post))), entry_live)
+					}
+				},
+				_ => ps_scan_frame(tl, stage, fb_st, ok_flags, entry_live),
+			}
+		},
+	}
+
+raw let rec ps_dse_go := {cfg, rev_xs, live, acc} =>
+	match rev_xs {
+		[] => acc,
+		[h, ...tl] => {
+			let (conserv_call, (frame_bytes, entry_live)) := cfg
+			let (all_live, set) := live
+			let has_frame := not(is_zero(frame_bytes))
+			let (tag, arg) := h
+			match tag {
+				"Lbl" =>
+					if (has_frame && arg == LBL_EPILOGUE) {
+						ps_dse_go(cfg, tl, (false, []), [h, ...acc])
+					} else {
+						ps_dse_go(cfg, tl, live, [h, ...acc])
+					},
+				"PatchJmp" =>
+					if (has_frame && (arg == LBL_EPILOGUE || arg == LBL_TRAP)) {
+						ps_dse_go(cfg, tl, (false, []), [h, ...acc])
+					} else if (has_frame && arg == LBL_BODY) {
+						ps_dse_go(cfg, tl, (false, entry_live), [h, ...acc])
+					} else {
+						ps_dse_go(cfg, tl, (true, []), [h, ...acc])
+					},
+				"PatchJcc" => {
+					let (_, id) := arg
+					if (has_frame && (id == LBL_TRAP || id == LBL_EPILOGUE)) {
+						ps_dse_go(cfg, tl, live, [h, ...acc])
+					} else {
+						ps_dse_go(cfg, tl, (true, []), [h, ...acc])
+					}
+				},
+				"PatchCall" =>
+					if (has_frame && not(conserv_call)) {
+						ps_dse_go(cfg, tl, live, [h, ...acc])
+					} else {
+						ps_dse_go(cfg, tl, (true, []), [h, ...acc])
+					},
+				"Ins" => {
+					let (itag, iarg) := arg
+					match itag {
+						"Store" => {
+							let (base, (off, _)) := iarg
+							if (base == Reg.RSP) {
+								if (all_live) {
+									if (ps_nat_mem(set, off)) {
+										ps_dse_go(cfg, tl, (true, set), acc)
+									} else {
+										ps_dse_go(cfg, tl, (true, ps_nat_add(set, off)), [h, ...acc])
+									}
+								} else if (nat_lt(off, frame_bytes) && not(ps_nat_mem(set, off))) {
+									ps_dse_go(cfg, tl, (false, set), acc)
+								} else {
+									ps_dse_go(cfg, tl, (false, ps_nat_del(set, off, [])), [h, ...acc])
+								}
+							} else if (base == Reg.R15 || has_frame) {
+								ps_dse_go(cfg, tl, live, [h, ...acc])
+							} else {
+								ps_dse_go(cfg, tl, (true, []), [h, ...acc])
+							}
+						},
+						"Load" => {
+							let (_, (base, off)) := iarg
+							if (base == Reg.RSP) {
+								if (all_live) {
+									ps_dse_go(cfg, tl, (true, ps_nat_del(set, off, [])), [h, ...acc])
+								} else {
+									ps_dse_go(cfg, tl, (false, ps_nat_add(set, off)), [h, ...acc])
+								}
+							} else if (base == Reg.R15 || has_frame) {
+								ps_dse_go(cfg, tl, live, [h, ...acc])
+							} else {
+								ps_dse_go(cfg, tl, (true, []), [h, ...acc])
+							}
+						},
+						"AddImm32" => {
+							let (r, imm) := iarg
+							if (r == Reg.RSP) {
+								if (has_frame && imm == frame_bytes) {
+									ps_dse_go(cfg, tl, (false, []), [h, ...acc])
+								} else {
+									ps_dse_go(cfg, tl, (true, []), [h, ...acc])
+								}
+							} else {
+								ps_dse_go(cfg, tl, live, [h, ...acc])
+							}
+						},
+						"SubImm32" =>
+							if (iarg.fst == Reg.RSP) {
+								ps_dse_go(cfg, tl, (true, []), [h, ...acc])
+							} else {
+								ps_dse_go(cfg, tl, live, [h, ...acc])
+							},
+						"CallMem" =>
+							if (iarg.fst == Reg.R15) {
+								ps_dse_go(cfg, tl, live, [h, ...acc])
+							} else {
+								ps_dse_go(cfg, tl, (true, []), [h, ...acc])
+							},
+						"LoadIdx" => {
+							let (_, (base, (idx, _))) := iarg
+							if (has_frame && base != Reg.RSP && idx != Reg.RSP) {
+								ps_dse_go(cfg, tl, live, [h, ...acc])
+							} else {
+								ps_dse_go(cfg, tl, (true, []), [h, ...acc])
+							}
+						},
+						"StoreIdx" => {
+							let (base, (idx, _)) := iarg
+							if (has_frame && base != Reg.RSP && idx != Reg.RSP) {
+								ps_dse_go(cfg, tl, live, [h, ...acc])
+							} else {
+								ps_dse_go(cfg, tl, (true, []), [h, ...acc])
+							}
+						},
+						"Push" => ps_dse_go(cfg, tl, (true, []), [h, ...acc]),
+						"Pop" => ps_dse_go(cfg, tl, (true, []), [h, ...acc]),
+						"Ret" => ps_dse_go(cfg, tl, (true, []), [h, ...acc]),
+						"CallReg" => ps_dse_go(cfg, tl, (true, []), [h, ...acc]),
+						_ =>
+							if (ps_ins_uses_reg(arg, Reg.RSP)) {
+								ps_dse_go(cfg, tl, (true, []), [h, ...acc])
+							} else {
+								ps_dse_go(cfg, tl, live, [h, ...acc])
+							},
+					}
+				},
+				_ => ps_dse_go(cfg, tl, (true, []), [h, ...acc]),
+			}
+		},
+	}
+
+raw let rec ps_has_rsp_mem := {xs} =>
+	match xs {
+		[] => false,
+		[h, ...tl] => {
+			let (tag, arg) := h
+			if (tag == "Ins") {
+				let (itag, iarg) := arg
+				let hit :=
+					if (itag == "Load") { let (_, (b, _)) := iarg; b == Reg.RSP }
+					else if (itag == "Store") { iarg.fst == Reg.RSP }
+					else { false }
+				if (hit) { true } else { ps_has_rsp_mem(tl) }
+			} else { ps_has_rsp_mem(tl) }
+		},
+	}
+
+raw let rec ps_strip_frame_adj := {fb, acc_rev, xs} =>
+	match xs {
+		[] => raw_rev(acc_rev),
+		[h, ...tl] => {
+			let (tag, arg) := h
+			let drop :=
+				if (tag == "Ins") {
+					let (itag, iarg) := arg
+					(itag == "SubImm32" || itag == "AddImm32") && iarg.fst == Reg.RSP && iarg.snd == fb
+				} else { false }
+			if (drop) { ps_strip_frame_adj(fb, acc_rev, tl) }
+			else { ps_strip_frame_adj(fb, [h, ...acc_rev], tl) }
+		},
+	}
+
+raw let rec ps_peep_post := {all, xs, acc_rev} =>
+	match xs {
+		[] => raw_rev(acc_rev),
+		[h, ...tl] => {
+			let (tag, arg) := h
+			match tag {
+				"Ins" => {
+					let (itag, iarg) := arg
+					match itag {
+						"Nop" => ps_peep_post(all, tl, acc_rev),
+						"MovReg" =>
+							if (iarg.fst == iarg.snd || _ps_next_overwrites(iarg.fst, tl)) {
+								ps_peep_post(all, tl, acc_rev)
+							} else { ps_peep_post(all, tl, [h, ...acc_rev]) },
+						"MovImm" =>
+							if (_ps_next_overwrites(iarg.fst, tl)) { ps_peep_post(all, tl, acc_rev) }
+							else { ps_peep_post(all, tl, [h, ...acc_rev]) },
+						"AddImm32" =>
+							if (is_zero(iarg.snd) && ps_flags_dead(tl)) { ps_peep_post(all, tl, acc_rev) }
+							else { ps_peep_post(all, tl, [h, ...acc_rev]) },
+						"SubImm32" =>
+							if (is_zero(iarg.snd) && ps_flags_dead(tl)) { ps_peep_post(all, tl, acc_rev) }
+							else { ps_peep_post(all, tl, [h, ...acc_rev]) },
+						"ShlImm" =>
+							if (is_zero(iarg.snd) && ps_flags_dead(tl)) { ps_peep_post(all, tl, acc_rev) }
+							else { ps_peep_post(all, tl, [h, ...acc_rev]) },
+						"ShrImm" =>
+							if (is_zero(iarg.snd) && ps_flags_dead(tl)) { ps_peep_post(all, tl, acc_rev) }
+							else { ps_peep_post(all, tl, [h, ...acc_rev]) },
+						_ => ps_peep_post(all, tl, [h, ...acc_rev]),
+					}
+				},
+				"PatchJcc" => {
+					let (cc, l1) := arg
+					let (sok, (cmov_ins, (_, srest))) := _ps_try_short_cmov(all, cc, l1, tl)
+					if (sok) { ps_peep_post(all, srest, [XPseudo.Ins(cmov_ins), ...acc_rev]) }
+					else { ps_peep_post(all, tl, [h, ...acc_rev]) }
+				},
+				_ => ps_peep_post(all, tl, [h, ...acc_rev]),
+			}
+		},
+	}
+
+raw let fx_opt_pseudo_core := {conserv_call, ps} => {
+	let ps1 := ps_opt_go(ps, ps, ([], ([], [])), [])
+	let init_ctrl := (false, (false, (false, false)))
+	let init_reg := (false, (false, false))
+	let (hptr, hlen) := ps_hoist_scan(ps1, 0, init_ctrl, (init_reg, init_reg), (0, 0))
+	let ps2 := if (hptr || hlen) { ps_hoist_rewrite(hptr, hlen, false, [], ps1) } else { ps1 }
+	let (fb, entry_live) := ps_scan_frame(ps2, 0, (0, 0), (false, (false, true)), [])
+	let ps3 := ps_dse_go((conserv_call, (fb, entry_live)), raw_rev(ps2), (true, []), [])
+	let ps4 := if (not(is_zero(fb)) && not(ps_has_rsp_mem(ps3))) { ps_strip_frame_adj(fb, [], ps3) } else { ps3 }
+	ps_peep_post(ps4, ps4, [])
+}
+
 /// Strictly O(N) label-preserving pseudo-level optimizer (runs before byte assembly; zero PC remapping).
 raw x86_opt_pseudo :: {ps : List(XPseudo)} -> List(XPseudo) :=>
-	ps_opt_go(ps, ps, ([], ([], [])), [])
+	fx_opt_pseudo_core(true, ps)
+
+// ---- 9c. Hot-body `List(XInstr)` extractor for `lib/x86/sim.disp`
+
+raw let rec fx_collect_body_instrs := {in_body, acc_rev, xs} =>
+	match xs {
+		[] => raw_rev(acc_rev),
+		[h, ...tl] => {
+			let (tag, arg) := h
+			match tag {
+				"Lbl" =>
+					if (arg == LBL_BODY) { fx_collect_body_instrs(true, acc_rev, tl) }
+					else if (in_body && arg == LBL_EPILOGUE) { raw_rev(acc_rev) }
+					else { fx_collect_body_instrs(in_body, acc_rev, tl) },
+				"Ins" =>
+					if (in_body) { fx_collect_body_instrs(true, [arg, ...acc_rev], tl) }
+					else { fx_collect_body_instrs(false, acc_rev, tl) },
+				"PatchJmp" =>
+					if (in_body) { fx_collect_body_instrs(true, [XInstr.Jmp(0), ...acc_rev], tl) }
+					else { fx_collect_body_instrs(false, acc_rev, tl) },
+				"PatchJcc" =>
+					if (in_body) { fx_collect_body_instrs(true, [XInstr.Jcc(arg.fst, 0), ...acc_rev], tl) }
+					else { fx_collect_body_instrs(false, acc_rev, tl) },
+				"PatchCall" =>
+					if (in_body) { fx_collect_body_instrs(true, [XInstr.Call(0), ...acc_rev], tl) }
+					else { fx_collect_body_instrs(false, acc_rev, tl) },
+				_ => fx_collect_body_instrs(in_body, acc_rev, tl),
+			}
+		},
+	}
+
+/// Extract the hot loop body (`LBL_BODY .. LBL_EPILOGUE`) as `List(XInstr)` for `lib/x86/sim.disp`.
+raw x86_pseudos_hot_instrs :: {ps : List(XPseudo)} -> List(XInstr) :=>
+	fx_collect_body_instrs(false, [], ps)
+
+/// Extract fn 0's hot body (`LBL_BODY .. LBL_EPILOGUE`) from `fo_mod` as `List(XInstr)` (`opt_flag` runs `x86_opt_pseudo`).
+raw x86_fo_mod_hot_instrs :: {fo_mod : Tree, opt_flag : Bool} -> List(XInstr) :=> {
+	let (_, payload) := fo_mod
+	let (fns, _) := payload
+	match fns {
+		[] => [],
+		[fn0, ..._] => {
+			let ((ps0, out_bytes), _) := fx_build_fn_pseudos_info(0, fn0, ([], 0))
+			let ps := if (opt_flag) { fx_opt_pseudo_core(not(is_zero(out_bytes)), ps0) } else { ps0 }
+			x86_pseudos_hot_instrs(ps)
+		},
+	}
+}
 
 // ---- 10. Optimized compiler & direct O(N) assembler (`x86_compile_fo_mod_opt`, `x86_emit_fo_mod_opt`)
 
@@ -1512,8 +2139,8 @@ raw let rec fx_compile_fns_opt := {idx, pc_pcs, mod_rev, tc_st, fns} =>
 		[fo_fn, ...tl] => {
 			let (cur_pc, fn_pcs) := pc_pcs
 			let fn_pcs1 := [(idx, cur_pc), ...fn_pcs]
-			let (fn_pseudos0, tc_st1) := fx_build_fn_pseudos(idx, fo_fn, tc_st)
-			let fn_pseudos := x86_opt_pseudo(fn_pseudos0)
+			let ((fn_pseudos0, out_bytes), tc_st1) := fx_build_fn_pseudos_info(idx, fo_fn, tc_st)
+			let fn_pseudos := fx_opt_pseudo_core(not(is_zero(out_bytes)), fn_pseudos0)
 			let (end_pc, lbls) := fx_collect_lbls(cur_pc, [], fn_pseudos)
 			let mod_rev1 := fx_patch_local(lbls, mod_rev, fn_pseudos)
 			fx_compile_fns_opt(succ(idx), (end_pc, fn_pcs1), mod_rev1, tc_st1, tl)
@@ -1529,8 +2156,8 @@ raw let rec fx_emit_fns_bytes_opt := {idx, off_st, chunks_rev, tc_st, fns} =>
 		[fo_fn, ...tl] => {
 			let (cur_off, fn_offs_rev) := off_st
 			let fn_offs_rev1 := [cur_off, ...fn_offs_rev]
-			let (fn_pseudos0, tc_st1) := fx_build_fn_pseudos(idx, fo_fn, tc_st)
-			let fn_pseudos := x86_opt_pseudo(fn_pseudos0)
+			let ((fn_pseudos0, out_bytes), tc_st1) := fx_build_fn_pseudos_info(idx, fo_fn, tc_st)
+			let fn_pseudos := fx_opt_pseudo_core(not(is_zero(out_bytes)), fn_pseudos0)
 			let (_, lbls) := fx_collect_lbls_u64(cur_off, [], fn_pseudos)
 			let (end_off, chunks_rev1) := fx_emit_pseudos_bytes(lbls, cur_off, chunks_rev, fn_pseudos)
 			fx_emit_fns_bytes_opt(succ(idx), (end_off, fn_offs_rev1), chunks_rev1, tc_st1, tl)

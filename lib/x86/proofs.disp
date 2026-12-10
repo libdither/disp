@@ -1,9 +1,10 @@
 // Kernel-checked proofs for the x86-64 ISA model, encoder, and `XIr -> XInstr` lowering.
 // lint-allow-file(no-tree-type)
 open use "../surface.disp"
+open use "../presheaf/pcm.disp"
 open use raw "../prelude.disp"
 open use raw "../list.disp"
-open use raw "../raw_util.disp"
+open use "../raw_util.disp"
 open use raw "../wasm/u64.disp"
 open use raw "isa.disp"
 open use raw "eval.disp"
@@ -807,4 +808,173 @@ cert_x86_fo_lower_core : Tree := {go} => {
 	let ok_frames := ok_f_a && core_leaf0 == core_leaf1 && ok_t1 && tag_tail_ok
 	let ok_all_e2e := ok_fo_e2e && ok_sel_e2e && ok_proj_e2e
 	if (ok_all_e2e && ok_frames && ok_let_leaf && ok_tag) { YES } else { false }
+}
+
+// ---- Kernel-checked `MaskPCM` Separation-Logic Non-Aliasing & Hoisting Proofs ----
+
+rec x86_mask_eq_refl : {xs : Mask} -> Eq(MaskPCM.eq_mask(xs, xs), true) :=>
+	if (is_nil(xs)) { qed }
+	else if (xs.fst) { x86_mask_eq_refl(xs.snd) }
+	else { x86_mask_eq_refl(xs.snd) }
+
+let T_x86_meq := {a : Mask, b : Mask} -> Eq(a, b) -> Eq(MaskPCM.eq_mask(a, b), true)
+let pf_x86_meq := {_a, b, e} =>
+	if (is_leaf(e)) { seq(x86_mask_eq_refl(b), qed) }
+	else { seq(x86_mask_eq_refl(b), qed) }
+let T_x86_noa := {k : Nat, h1 : Mask, h2 : Mask} ->
+	Eq(MaskPCM.disjoint(h1, h2), true) ->
+	Eq(MaskPCM.eq_mask(h1, MaskPCM.slot(k)), true) ->
+	Eq(MaskPCM.eq_mask(h2, MaskPCM.slot(k)), true) -> Empty
+
+/// Two `MaskPCM.cell` resources in a separating conjunction can never alias the same slot (`Eq(i, j) -> Empty`).
+x86_pcm_disjoint_slots : {i : Nat, j : Nat, m : Mask} ->
+	(MaskPCM.star(MaskPCM.cell(i), MaskPCM.cell(j))).fst(m) -> Eq(i, j) -> Empty :=>
+	if (i == j) {
+		{h, _eq_ij} => {
+			let (h1, r1) := h
+			let (h2, r2) := r1
+			let (dj, r3) := r2
+			let (_eqm, cells) := r3
+			as(T_x86_noa, MaskPCM.no_alias_slot)(
+				j, h1, h2, dj,
+				as(T_x86_meq, pf_x86_meq)(h1, MaskPCM.slot(j), cells.fst),
+				as(T_x86_meq, pf_x86_meq)(h2, MaskPCM.slot(j), cells.snd)
+			)
+		}
+	} else {
+		{_h, _eq_ij} => qed
+	}
+
+rec x86_pcm_store_frame_go : {mem : List(Tree), i : Nat, j : Nat, v : Tree} ->
+	Eq(MaskPCM.disjoint(MaskPCM.slot(i), MaskPCM.slot(j)), true) ->
+	Eq(raw_nth(raw_list_set_at(mem, i, v), j), raw_nth(mem, j)) :=>
+	if (is_nil(mem)) { {_dj} => qed }
+	else if (is_zero(i)) {
+		if (is_zero(j)) { {_dj} => qed }
+		else { {_dj} => qed }
+	}
+	else if (is_zero(j)) { {_dj} => qed }
+	else { {dj} => seq(x86_pcm_store_frame_go(mem.tail, nat_pred(i), nat_pred(j), v, dj), qed) }
+
+/// Separation-logic memory frame theorem: storing to slot `i` preserves reading slot `j`
+/// whenever `MaskPCM.disjoint(MaskPCM.slot(i), MaskPCM.slot(j)) == true`.
+x86_pcm_store_frame : {i : Nat, j : Nat, mem : List(Tree), v : Tree} ->
+	Eq(MaskPCM.disjoint(MaskPCM.slot(i), MaskPCM.slot(j)), true) ->
+	Eq(raw_nth(raw_list_set_at(mem, i, v), j), raw_nth(mem, j)) :=>
+	{dj} => x86_pcm_store_frame_go(mem, i, j, v, dj)
+
+let X86_PCM_FUEL := 65536
+
+let x86_pcm_full_obs := {st} =>
+	(XState.regs(st), XState.flags(st), XState.mem(st), XState.halted(st))
+
+let x86_pcm_ctx_state := {a, bp, s0} => {
+	let z := U64.zero
+	let regs := [a, z, z, z, z, z, z, z, z, z, z, z, z, z, z, z]
+	XState.new(regs, Flags.zero, [s0, bp], 0, [], [], false)
+}
+
+/// Certify via `why_at` on `x86_step_seq` that `x86_opt_pseudo` preserves exact registers, flags,
+/// memory, and halt semantics for BOTH cross-slot forwarding (`[RSP+0]` vs `[RSP+8]`) and
+/// cross-base non-aliasing (`X86TreeCtx [R15+8]` = slot 1 vs stack `[RSP+0]` = slot 0 / slot 17).
+cert_x86_opt_pseudo_pcm_non_alias : Tree := {go} => {
+	let z := U64.zero
+	let ps_slot := later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 8, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RSI, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let opt_slot := x86_opt_pseudo(ps_slot)
+	let ps_base := later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+		XPseudo.Ins(XInstr.Load(Reg.R11, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let opt_base := x86_opt_pseudo(ps_base)
+	let ok_pcm :=
+		MaskPCM.disjoint(MaskPCM.slot(0), MaskPCM.slot(1)) &&
+		MaskPCM.disjoint(MaskPCM.slot(1), MaskPCM.slot(17))
+	let ok_shapes :=
+		opt_slot == [
+			XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+			XPseudo.Ins(XInstr.Store(Reg.RSP, 8, Reg.RDI)),
+			XPseudo.Ins(XInstr.MovReg(Reg.RSI, Reg.RAX)),
+			XPseudo.Ins(XInstr.Ret)
+		] &&
+		opt_base == [
+			XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R15, 8)),
+			XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+			XPseudo.Ins(XInstr.MovReg(Reg.R11, Reg.R10)),
+			XPseudo.Ins(XInstr.Ret)
+		]
+	let r_slot_orig := x86_step_seq(0, ps_resolve(ps_slot))
+	let r_slot_opt := x86_step_seq(0, ps_resolve(opt_slot))
+	let r_base_orig := x86_step_seq(0, ps_resolve(ps_base))
+	let r_base_opt := x86_step_seq(0, ps_resolve(opt_base))
+	let mk_slot_st := {a, b, s0, s1} =>
+		XState.new([a, z, z, z, z, z, z, b, z, z, z, z, z, z, z, z], Flags.zero, [s0, s1], 0, [], [], false)
+	if (ok_pcm && ok_shapes) {
+		let cert_slot := why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+			{alu : Tree} -> {a : Tree} -> {b : Tree} -> {s0 : Tree} -> {s1 : Tree} ->
+				Eq(
+					x86_pcm_full_obs(r_slot_orig(alu, mk_slot_st(a, b, s0, s1))),
+					x86_pcm_full_obs(r_slot_opt(alu, mk_slot_st(a, b, s0, s1)))
+				),
+			{_alu, _a, _b, _s0, _s1} => qed)
+		if (cert_slot == YES) {
+			why_at(CHECK_DEPTH, X86_PCM_FUEL,
+				{alu : Tree} -> {a : Tree} -> {bp : Tree} -> {s0 : Tree} ->
+					Eq(
+						x86_pcm_full_obs(r_base_orig(alu, x86_pcm_ctx_state(a, bp, s0))),
+						x86_pcm_full_obs(r_base_opt(alu, x86_pcm_ctx_state(a, bp, s0)))
+					),
+				{_alu, _a, _bp, _s0} => qed)
+		} else { cert_slot }
+	} else { false }
+}
+
+/// Certify via `why_at` on `x86_step_seq` that `x86_opt_pseudo` Pass B hoists `Load(R13, R15, 8)`
+/// before `LBL_BODY` across a stack store `Store(RSP, 0, RAX)` and rewrites subsequent
+/// `Load(_, R15, 8)` to `MovReg(_, R13)`, preserving all 16 registers, flags, and memory.
+cert_x86_opt_pseudo_ctx_hoist : Tree := {go} => {
+	let ps_fn := later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.R13)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R15, 8)),
+		XPseudo.Lbl(3),
+		XPseudo.Ins(XInstr.Load(Reg.R11, Reg.R15, 8)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Pop(Reg.R13)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let opt_fn := x86_opt_pseudo(ps_fn)
+	let ok_shape :=
+		MaskPCM.disjoint(MaskPCM.slot(0), MaskPCM.slot(1)) &&
+		MaskPCM.disjoint(MaskPCM.slot(1), MaskPCM.slot(17)) &&
+		opt_fn == [
+			XPseudo.Ins(XInstr.Push(Reg.R13)),
+			XPseudo.Ins(XInstr.Load(Reg.R13, Reg.R15, 8)),
+			XPseudo.Lbl(0),
+			XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+			XPseudo.Ins(XInstr.MovReg(Reg.R10, Reg.R13)),
+			XPseudo.Lbl(3),
+			XPseudo.Ins(XInstr.MovReg(Reg.R11, Reg.R13)),
+			XPseudo.Lbl(1),
+			XPseudo.Ins(XInstr.Pop(Reg.R13)),
+			XPseudo.Ins(XInstr.Ret)
+		]
+	let r_orig := x86_step_seq(0, ps_resolve(ps_fn))
+	let r_opt := x86_step_seq(0, ps_resolve(opt_fn))
+	if (ok_shape) {
+		why_at(CHECK_DEPTH, X86_PCM_FUEL,
+			{alu : Tree} -> {a : Tree} -> {bp : Tree} -> {s0 : Tree} ->
+				Eq(
+					x86_pcm_full_obs(r_orig(alu, x86_pcm_ctx_state(a, bp, s0))),
+					x86_pcm_full_obs(r_opt(alu, x86_pcm_ctx_state(a, bp, s0)))
+				),
+			{_alu, _a, _bp, _s0} => qed)
+	} else { false }
 }

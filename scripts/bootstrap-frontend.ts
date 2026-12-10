@@ -100,14 +100,14 @@ export function runBootstrap(opts: { evaluator?: string; accelerateWasm?: boolea
 
     // Stage 1: Stage-0 native frontend compiles `lib/frontend/frontend.disp` (+ all deps)
     const t1 = performance.now()
-    const stage1Res = runNativeFile(stage0, barrel, { raw: true })
+    const stage1Res = runNativeFile(stage0, barrel, { raw: true, bypassCache: true })
     const stage1Ms = performance.now() - t1
     const d1 = digestExportMap(session, stage1Res.exports)
 
     // Stage 2: Stage-1's OWN compiled frontend compiles `lib/frontend/frontend.disp` from scratch!
     const stage1Rt = createNativeFrontendFromExports(session, stage1Res.exports, stage0.accelerated)
     const t2 = performance.now()
-    const stage2Res = runNativeFile(stage1Rt, barrel, { raw: true })
+    const stage2Res = runNativeFile(stage1Rt, barrel, { raw: true, bypassCache: true })
     const stage2Ms = performance.now() - t2
     const d2 = digestExportMap(session, stage2Res.exports)
 
