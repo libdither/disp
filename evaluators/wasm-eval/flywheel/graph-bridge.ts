@@ -261,14 +261,37 @@ export function runX86CandidatesIntoGraph(
     },
   })
 
-  // Measure real hardware cycles only on Red-team-verified surviving word candidates
-  if (opts.measureCycles !== false && wasmSession.x86BenchCycles && wasmSession.x86Supported?.()) {
+  // Measure real hardware cycles only on Red-team-verified surviving candidates (both word & tree!)
+  if (opts.measureCycles !== false && wasmSession.x86Supported?.()) {
     let anyMeasured = false
     for (const edgeId of report.survivingEdges) {
       const edge = store.getEdge(edgeId)
       if (!edge) continue
       const entry = candByViewId.get(edge.src)
-      if (!entry || entry.cand.code.kind !== "x86-64-word") continue
+      if (!entry) continue
+
+      if (entry.cand.code.kind === "x86-64-tree" && wasmSession.x86BenchTreeCycles && opts.testTuples.length > 0) {
+        const lastTuple = opts.testTuples[opts.testTuples.length - 1]! as unknown as number[]
+        const tconsts = (entry.cand.code.tconstsTernary ?? []).map(t => wasmSession.loadTernary(t))
+        const bench = wasmSession.x86BenchTreeCycles(entry.bytes, tconsts, lastTuple, {
+          memWords: entry.cand.code.memWords ?? 0,
+          warmup: entry.cand.benchOpts?.warmup ?? 3,
+          samples: entry.cand.benchOpts?.samples ?? 9,
+        })
+        if (bench.status === 0 && bench.samplesCollected > 0) {
+          edge.metrics = {
+            ...(edge.metrics ?? {}),
+            x86Cycles: Math.round(bench.medianCycles * 100) / 100,
+            jitNs: Math.max(1, Math.round(bench.medianNs)),
+            x86CpuId: bench.cpuId,
+          }
+          store.putEdge(edge)
+          anyMeasured = true
+        }
+        continue
+      }
+
+      if (entry.cand.code.kind !== "x86-64-word" || !wasmSession.x86BenchCycles) continue
 
       let benchWords: bigint[] | null = entry.cand.benchArgs ? [...entry.cand.benchArgs] : null
       if (!benchWords && opts.testTuples.length > 0) {

@@ -1,0 +1,10 @@
+// Kernel-checked soundness proofs for `lib/x86/opt.disp` peephole and branchless CMOV rewrites.
+open use "../surface.disp"
+open use "proofs.disp"
+
+test cert_x86_opt_push_pop_cancel(t) = YES
+test cert_x86_opt_push_pop_copy(t) = YES
+test cert_x86_opt_mov_add_to_lea(t) = YES
+test cert_x86_opt_zero_idiom(t) = YES
+test cert_x86_opt_diamond_to_cmov(t) = YES
+test cert_x86_opt_dead_mov_nop(t) = YES

@@ -1,0 +1,9 @@
+// Kernel-checked soundness proofs for `lib/x86/fo_x86.disp` direct emission, `x86_opt_pseudo`, and FO_IR lowering.
+open use "../surface.disp"
+open use "proofs.disp"
+
+test cert_x86_fo_emit_agree(t) = YES
+test cert_x86_pseudo_store_load_fwd(t) = YES
+test cert_x86_pseudo_opt_sound(t) = YES
+test cert_x86_fo_emit_opt_agree(t) = YES
+test cert_x86_fo_lower_core(t) = YES

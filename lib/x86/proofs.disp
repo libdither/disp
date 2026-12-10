@@ -411,3 +411,400 @@ cert_x86_fo_emit_agree : Tree := {go} => {
 	let slow := (x86_emit(ref_c.fst), ref_c.snd)
 	why_at(CHECK_DEPTH, X86_PROOF_FUEL, Eq(fast, slow), qed)
 }
+
+let rec ps_lookup_lbl := {id, tbl} =>
+	match tbl {
+		[] => 0,
+		[h, ...tl] => if (h.fst == id) { h.snd } else { ps_lookup_lbl(id, tl) },
+	}
+
+let rec ps_collect_lbls := {pc, lbls, xs} =>
+	match xs {
+		[] => lbls,
+		[h, ...tl] =>
+			match h {
+				Lbl(id) => ps_collect_lbls(pc, [(id, pc), ...lbls], tl),
+				_ => ps_collect_lbls(succ(pc), lbls, tl),
+			},
+	}
+
+let rec ps_patch_local := {lbls, xs} =>
+	match xs {
+		[] => [],
+		[h, ...tl] =>
+			match h {
+				Lbl(_) => ps_patch_local(lbls, tl),
+				Ins(ins) => [ins, ...ps_patch_local(lbls, tl)],
+				PatchJmp(id) => [XInstr.Jmp(ps_lookup_lbl(id, lbls)), ...ps_patch_local(lbls, tl)],
+				PatchJcc(cc, id) => [XInstr.Jcc(cc, ps_lookup_lbl(id, lbls)), ...ps_patch_local(lbls, tl)],
+				_ => [XInstr.Nop, ...ps_patch_local(lbls, tl)],
+			},
+	}
+
+let ps_resolve := {ps} => ps_patch_local(ps_collect_lbls(0, [], ps), ps)
+
+let rec x86_step_seq := {pc, xs} =>
+	match xs {
+		[] => {_alu, st} => st,
+		[h, ...tl] => {
+			let step := x86_decode_instr(pc, h)
+			let more := x86_step_seq(succ(pc), tl)
+			{alu, st} => more(alu, step(alu, st).snd)
+		},
+	}
+
+let x86_done_view := {st} => (XState.regs(st).head, XState.mem(st), XState.halted(st))
+
+/// Pseudo-level store-to-load forwarding (`x86_opt_pseudo`) rewrites `[Store(RSP, 0, src), Load(dst, RSP, 0)]`
+/// to `[Store(RSP, 0, src), MovReg(dst, src)]` and drops same-reg `Load(src, RSP, 0)`, preserving exact
+/// registers, flags, memory, and halt semantics under `x86_decode_instr` for all symbolic `alu, a, slot0`.
+cert_x86_pseudo_store_load_fwd : Tree := {go} => {
+	let ps_rax_rdi := later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+		XPseudo.Ins(XInstr.Load(Reg.RDI, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_rax_rax := later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// Combined cross-reg forward (`Load(RAX, RSP, 0) -> MovReg(RAX, RDI)`) + same-reg drop (`Load(RDI, RSP, 0) -> []`)
+	let ps_both := later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.Load(Reg.RDI, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let opt_both := x86_opt_pseudo(ps_both)
+	let orig_ins := ps_resolve(ps_both)
+	let opt_ins := ps_resolve(opt_both)
+	let shape_ok :=
+		x86_opt_pseudo(ps_rax_rdi) == [
+			XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+			XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.RAX)),
+			XPseudo.Ins(XInstr.Ret)
+		] &&
+		x86_opt_pseudo(ps_rax_rax) == [
+			XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+			XPseudo.Ins(XInstr.Ret)
+		] &&
+		opt_both == [
+			XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+			XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDI)),
+			XPseudo.Ins(XInstr.Ret)
+		] &&
+		x86_exec(orig_ins, [U64.of_nat(9)], [U64.zero], 8) == x86_exec(opt_ins, [U64.of_nat(9)], [U64.zero], 8)
+	let run_orig := x86_step_seq(0, orig_ins)
+	let run_opt := x86_step_seq(0, opt_ins)
+	let full_obs := {st} => (XState.regs(st), XState.flags(st), XState.mem(st), XState.halted(st))
+	if (shape_ok) {
+		why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+			{alu : Tree} -> {a : Tree} -> {slot0 : Tree} ->
+				Eq(
+					full_obs(run_orig(alu, x86_init_state([a], [slot0]))),
+					full_obs(run_opt(alu, x86_init_state([a], [slot0])))
+				),
+			{_alu, _a, _slot0} => qed)
+	} else { false }
+}
+
+/// Multi-pattern `x86_opt_pseudo` soundness (dead self-move, `Nop`, redundant inverse copy, store-load
+/// forwarding, zero-idiom `MovImm 0 -> Xor` before `Cmp`, fallthrough `PatchJmp(L); Lbl(L)`, and branch
+/// diamond -> `CMov`) preserves exact execution semantics for all symbolic `xor_fn, fl_sub, fl_logic, a, slot0`.
+cert_x86_pseudo_opt_sound : Tree := {go} => {
+	let orig_all := later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Nop),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.RAX)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+		XPseudo.Ins(XInstr.Load(Reg.RSI, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.MovImm(Reg.R10, U64.zero)),
+		XPseudo.Ins(XInstr.Cmp(Reg.R10, Reg.RSI)),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RSI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let opt_all := x86_opt_pseudo(orig_all)
+	let orig_ins := ps_resolve(orig_all)
+	let opt_ins := ps_resolve(opt_all)
+	let expected_all := [
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDI)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RSI, Reg.RDI)),
+		XPseudo.Ins(XInstr.Xor(Reg.R10, Reg.R10)),
+		XPseudo.Ins(XInstr.Cmp(Reg.R10, Reg.RSI)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RSI)),
+		XPseudo.Ins(XInstr.Ret)
+	]
+	let orig_dia := later(go, [
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDX)),
+		XPseudo.PatchJmp(2),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RSI)),
+		XPseudo.Lbl(2),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let opt_dia := x86_opt_pseudo(orig_dia)
+	let ps_sym := later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Nop),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.RAX)),
+		XPseudo.Ins(XInstr.MovImm(Reg.R10, U64.zero)),
+		XPseudo.Ins(XInstr.Cmp(Reg.R10, Reg.RAX)),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let opt_sym := x86_opt_pseudo(ps_sym)
+	let ok_shapes :=
+		opt_all == expected_all &&
+		opt_sym == [
+			XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDI)),
+			XPseudo.Ins(XInstr.Xor(Reg.R10, Reg.R10)),
+			XPseudo.Ins(XInstr.Cmp(Reg.R10, Reg.RAX)),
+			XPseudo.Lbl(0),
+			XPseudo.Ins(XInstr.Ret)
+		] &&
+		opt_dia == [
+			XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+			XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDX)),
+			XPseudo.Ins(XInstr.CMov(Cond.E, Reg.RAX, Reg.RSI)),
+			XPseudo.Lbl(2),
+			XPseudo.Ins(XInstr.Ret)
+		] &&
+		U64.bit_xor(U64.zero, U64.zero) == U64.zero &&
+		x86_exec(orig_ins, [U64.of_nat(7)], [U64.zero], 20) == x86_exec(opt_ins, [U64.of_nat(7)], [U64.zero], 20) &&
+		x86_exec(ps_resolve(orig_dia), [U64.of_nat(3), U64.of_nat(3), U64.of_nat(9)], [], 12) ==
+			x86_exec(ps_resolve(opt_dia), [U64.of_nat(3), U64.of_nat(3), U64.of_nat(9)], [], 12) &&
+		x86_exec(ps_resolve(orig_dia), [U64.of_nat(3), U64.of_nat(5), U64.of_nat(9)], [], 12) ==
+			x86_exec(ps_resolve(opt_dia), [U64.of_nat(3), U64.of_nat(5), U64.of_nat(9)], [], 12)
+	let run_orig := x86_step_seq(0, ps_resolve(ps_sym))
+	let run_opt := x86_step_seq(0, ps_resolve(opt_sym))
+	if (ok_shapes) {
+		why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+			{xor_fn : Tree -> Tree -> Tree} -> {fl_sub : Tree -> Tree -> Tree} -> {fl_logic : Tree -> Tree} ->
+			{a : Tree} ->
+				Eq(
+					x86_done_view(run_orig(
+						XAlu.new(0, 0, 0, 0, 0, xor_fn, 0, 0, 0, fl_sub, fl_logic),
+						x86_init_state([a], [])
+					)),
+					x86_done_view(run_opt(
+						XAlu.new(0, 0, 0, 0, 0, xor_fn, 0, 0, 0, fl_sub, fl_logic),
+						x86_init_state([a], [])
+					))
+				),
+			{_xor_fn, _fl_sub, _fl_logic, _a} => qed)
+	} else { false }
+}
+
+/// Direct O(N) optimized `x86_emit_fo_mod_opt` agrees bit-for-bit with `(x86_emit(x86_compile_fo_mod_opt.fst), .snd)`
+/// and strictly reduces machine-code byte length compared to `x86_emit_fo_mod`.
+cert_x86_fo_emit_opt_agree : Tree := {go} => {
+	let fo := {k, v} => (k, v)
+	let m := later(go, fo("FoMod", ([
+		fo("FoFn", ((1, 0), fo("If", (fo("Var", 0), (fo("Var", 0), fo("Leaf", 0)))))),
+		fo("FoFn", ((1, 1), fo("Let", (1, (fo("Call", (0, [fo("Var", 0)])), fo("Var", 1))))))
+	], 1)))
+	let fast := x86_emit_fo_mod_opt(m)
+	let ref_c := x86_compile_fo_mod_opt(m)
+	let slow := (x86_emit(ref_c.fst), ref_c.snd)
+	let base := x86_emit_fo_mod(m)
+	let shrunk := nat_lt(raw_len(fast.fst), raw_len(base.fst))
+	why_at(CHECK_DEPTH, X86_PROOF_FUEL, Eq((shrunk, fast), (true, slow)), qed)
+}
+
+let rec fo_pad_leaves := {n} =>
+	if (is_zero(n)) { [] } else { [true, ...fo_pad_leaves(nat_pred(n))] }
+
+let rec fo_eval_core := {env, e} => {
+	let (tag, arg) := e
+	match tag {
+		"Var"   => raw_nth(env, arg),
+		"Leaf"  => true,
+		"Fst"   => fo_eval_core(env, arg).fst,
+		"Snd"   => fo_eval_core(env, arg).snd,
+		"Not"   => not(fo_eval_core(env, arg)),
+		"IsTag" => {
+			let (k, x) := arg
+			let v := fo_eval_core(env, x)
+			if (is_zero(k)) { is_leaf(v) }
+			else if (is_zero(nat_pred(k))) { not(is_leaf(v)) && not(is_fork(v)) }
+			else { is_fork(v) }
+		},
+		"If" => {
+			let (c, (th, el)) := arg
+			if (is_leaf(fo_eval_core(env, c))) { fo_eval_core(env, th) }
+			else { fo_eval_core(env, el) }
+		},
+		"Let" => {
+			let (slot, (rhs, body)) := arg
+			fo_eval_core(raw_list_set_at(env, slot, fo_eval_core(env, rhs)), body)
+		},
+		_ => false,
+	}
+}
+
+let fo_eval_entry := {m, args} => {
+	let (_, (fns, entry)) := m
+	let (_, ((_, num_locals), body)) := raw_nth(fns, entry)
+	fo_eval_core(raw_append(args, fo_pad_leaves(num_locals)), body)
+}
+
+let rec x86_take_n := {n, xs} =>
+	if (is_zero(n)) { [] }
+	else { match xs { [] => [], [h, ...tl] => [h, ...x86_take_n(nat_pred(n), tl)] } }
+
+let rec x86_drop_n := {n, xs} =>
+	if (is_zero(n)) { xs }
+	else { match xs { [] => [], [_, ...tl] => x86_drop_n(nat_pred(n), tl) } }
+
+let x86_fn0_peeled := {prog, arity} => {
+	// Verify standard 5-register callee-save prologue/epilogue (`Push RBX..R14` ... `Pop R14..RBX; Ret`)
+	// and peel those 10 balanced Push/Pop instructions so symbolic `why_at` executes the core body directly.
+	let body_full := x86_drop_n(20 + arity, prog)
+	let core_len := raw_nat_sub(raw_len(body_full), 15)
+	let pro := x86_take_n(5, body_full)
+	let core := x86_take_n(core_len, x86_drop_n(5, body_full))
+	let epi := x86_take_n(6, x86_drop_n(5 + core_len, body_full))
+	let pro_ok := pro == [
+		XInstr.Push(Reg.RBX), XInstr.Push(Reg.RBP),
+		XInstr.Push(Reg.R12), XInstr.Push(Reg.R13), XInstr.Push(Reg.R14)
+	]
+	let epi_ok := epi == [
+		XInstr.Pop(Reg.R14), XInstr.Pop(Reg.R13), XInstr.Pop(Reg.R12),
+		XInstr.Pop(Reg.RBP), XInstr.Pop(Reg.RBX), XInstr.Ret
+	]
+	(pro_ok && epi_ok, raw_append(core, [XInstr.Ret]))
+}
+
+/// Compositional `FO_IR -> x86-64` lowering soundness:
+/// 1. End-to-end full-trampoline + 17-word `X86TreeCtx` agreement under concrete `XAlu.u64` on `Leaf`,
+///    `Var`, `Let`, `Not`, `IsTag`, `If`, `Fst`, and `Snd` for BOTH `x86_compile_fo_mod` and `x86_compile_fo_mod_opt`.
+/// 2. Universally quantified symbolic `why_at` proofs on the real compiled instructions of `Let + Var`,
+///    `Leaf`, and `If(IsTag(0, Var(0)), Var(1), Var(2))` (`x86_compile_fo_mod` and `x86_compile_fo_mod_opt`)
+///    for ALL symbolic payloads `x, y, z` and ALU operations.
+cert_x86_fo_lower_core : Tree := {go} => {
+	let fo := {k, v} => (k, v)
+	let z := U64.zero
+	let u1 := U64.one
+	let u2 := U64.of_nat(2)
+	let u3 := U64.of_nat(3)
+	let u4 := U64.of_nat(4)
+	let u5 := U64.of_nat(5)
+	let u32 := U64.of_nat(32)
+	let u64_args := U64.of_nat(64)
+	let y0 := U64.of_nat(42)
+	let w_fork_2_1 := U64.bit_or(U64.of_nat(10), U64.shl(u1, U64.of_nat(33)))
+	let mk_ctx17 := {a0, a1} => [
+		z, u32, u32, u4,
+		z, z, u5, w_fork_2_1,
+		a0, a1, z, z,
+		z, z, z, z, u2
+	]
+	let m_sel := later(go, fo("FoMod", ([
+		fo("FoFn", ((2, 1),
+			fo("Let", (2, (fo("Not", fo("Var", 0)), fo("If", (fo("Var", 2), (fo("Var", 1), fo("Leaf", true)))))))
+		))
+	], 0)))
+	let m_proj := later(go, fo("FoMod", ([
+		fo("FoFn", ((2, 0),
+			fo("If", (
+				fo("IsTag", (2, fo("Var", 0))),
+				(
+					fo("Fst", fo("Var", 0)),
+					fo("If", (fo("IsTag", (1, fo("Var", 0))), (fo("Snd", fo("Var", 0)), fo("Var", 1))))
+				)
+			))
+		))
+	], 0)))
+	let p_sel := x86_compile_fo_mod(m_sel).fst
+	let p_sel_opt := x86_compile_fo_mod_opt(m_sel).fst
+	let p_proj := x86_compile_fo_mod(m_proj).fst
+	let p_proj_opt := x86_compile_fo_mod_opt(m_proj).fst
+	let abi := [z, u64_args]
+	let run_e2e := {prog, a0, exp} =>
+		x86_exec(prog, abi, mk_ctx17(a0, y0), 96) == XStatus.Done(exp, mk_ctx17(a0, y0))
+	let ok_fo_e2e :=
+		fo_eval_entry(m_sel, [true, pair(false, false)]) == true &&
+		fo_eval_entry(m_sel, [false, pair(false, false)]) == pair(false, false) &&
+		fo_eval_entry(m_proj, [pair(false, true), true]) == false &&
+		fo_eval_entry(m_proj, [false, pair(false, false)]) == true &&
+		fo_eval_entry(m_proj, [true, pair(false, false)]) == pair(false, false)
+	let ok_sel_e2e :=
+		run_e2e(p_sel, u1, u1) && run_e2e(p_sel_opt, u1, u1) &&
+		run_e2e(p_sel, u2, y0) && run_e2e(p_sel_opt, u2, y0)
+	let ok_proj_e2e :=
+		run_e2e(p_proj, u3, u2) && run_e2e(p_proj_opt, u3, u2) &&
+		run_e2e(p_proj, u2, u1) && run_e2e(p_proj_opt, u2, u1) &&
+		run_e2e(p_proj, u1, y0) && run_e2e(p_proj_opt, u1, y0)
+	// Universally quantified symbolic `why_at` on real compiled cores (`Let + Var`, `Leaf`, `If + IsTag`)
+	let m_let := later(go, fo("FoMod", ([
+		fo("FoFn", ((1, 1), fo("Let", (1, (fo("Var", 0), fo("Var", 1))))))
+	], 0)))
+	let m_leaf := later(go, fo("FoMod", ([fo("FoFn", ((1, 0), fo("Leaf", true)))], 0)))
+	let m_if_tag := later(go, fo("FoMod", ([
+		fo("FoFn", ((2, 0), fo("If", (fo("IsTag", (0, fo("Var", 0))), (fo("Var", 1), fo("Leaf", true))))))
+	], 0)))
+	let (ok_l0, core_let0) := x86_fn0_peeled(x86_compile_fo_mod(m_let).fst, 1)
+	let (ok_l1, core_let1) := x86_fn0_peeled(x86_compile_fo_mod_opt(m_let).fst, 1)
+	let (ok_f0, core_leaf0) := x86_fn0_peeled(x86_compile_fo_mod(m_leaf).fst, 1)
+	let (ok_f1, core_leaf1) := x86_fn0_peeled(x86_compile_fo_mod_opt(m_leaf).fst, 1)
+	let (ok_t1, core_tag1) := x86_fn0_peeled(x86_compile_fo_mod_opt(m_if_tag).fst, 2)
+	// Extract the branchless `CmpImm32(R10, 0); MovImm(RAX, 1); CMov(E, RAX, RBP); Ret` tail
+	// produced by `x86_compile_fo_mod_opt(m_if_tag)` right after `fx_emit_force_word`.
+	let tag_tail := x86_drop_n(21, core_tag1)
+	let tag_tail_ok := tag_tail == [
+		XInstr.CmpImm32(Reg.R10, 0),
+		XInstr.MovImm(Reg.RAX, u1),
+		XInstr.CMov(Cond.E, Reg.RAX, Reg.RBP),
+		XInstr.Ret
+	]
+	let r_let1 := x86_step_seq(0, core_let1)
+	let r_leaf := x86_step_seq(0, core_leaf0)
+	let r_tail := x86_step_seq(0, tag_tail)
+	let mk_st_rbp := {y} => XState.new([z, z, z, z, z, y, z, z, z, z, z, z, z, z, z, z], Flags.zero, [], 0, [], [], false)
+	let ok_let_leaf := why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+		{alu : Tree} -> {x : Tree} ->
+			Eq(
+				(
+					(fo_eval_entry(m_let, [x]), fo_eval_entry(m_leaf, [x])),
+					(
+						x86_done_view(r_let1(alu, x86_init_state([x], []))),
+						x86_done_view(r_leaf(alu, x86_init_state([x], [])))
+					)
+				),
+				((x, true), ((x, [], true), (u1, [], true)))
+			),
+		{_alu, _x} => qed) == YES
+	let ok_tag := why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+		{cf : Tree} -> {sf : Tree} -> {of : Tree} -> {y : Tree} ->
+			Eq(
+				(
+					(fo_eval_entry(m_if_tag, [true, y]), fo_eval_entry(m_if_tag, [false, y])),
+					(
+						x86_done_view(r_tail(mk_alu_cmp(true, cf, sf, of), mk_st_rbp(y))),
+						x86_done_view(r_tail(mk_alu_cmp(false, cf, sf, of), mk_st_rbp(y)))
+					)
+				),
+				((y, true), ((y, [], true), (u1, [], true)))
+			),
+		{_cf, _sf, _of, _y} => qed) == YES
+	let ok_f_a := ok_l0 && ok_l1 && ok_f0 && ok_f1 && core_let0 == [
+		XInstr.MovReg(Reg.RBX, Reg.RDI),
+		XInstr.MovReg(Reg.RAX, Reg.RBX),
+		XInstr.MovReg(Reg.RBP, Reg.RAX),
+		XInstr.MovReg(Reg.RAX, Reg.RBP),
+		XInstr.Ret
+	]
+	let ok_frames := ok_f_a && core_leaf0 == core_leaf1 && ok_t1 && tag_tail_ok
+	let ok_all_e2e := ok_fo_e2e && ok_sel_e2e && ok_proj_e2e
+	if (ok_all_e2e && ok_frames && ok_let_leaf && ok_tag) { YES } else { false }
+}

@@ -142,6 +142,7 @@ export interface NativeFrontendHandles {
   art_exports: Tree
   art_tests: Tree
   art_deltas: Tree
+  art_core_map?: Tree
   parse_disp_source: Tree
   elab_expr_to_tree: Tree
   cir_core_to_tree: Tree
@@ -160,7 +161,7 @@ export interface NativeFrontendRuntime {
   moduleCache: Map<string, Tree>
 }
 
-const REQUIRED_EXPORTS: (keyof NativeFrontendHandles)[] = [
+const REQUIRED_EXPORTS: Exclude<keyof NativeFrontendHandles, "art_core_map">[] = [
   "mk_front_config",
   "front_start_source",
   "front_step",
@@ -187,6 +188,8 @@ export function createNativeFrontendFromExports(
     if (h === undefined) throw new Error(`native frontend missing required export '${k}'`)
     handles[k] = h
   }
+  const coreMapH = exportsMap.get("art_core_map")
+  if (coreMapH !== undefined) handles.art_core_map = coreMapH
   return { session, handles, exports: new Map(exportsMap), accelerated, moduleCache: new Map() }
 }
 

@@ -33,6 +33,7 @@ raw impl IO {
 	// Filesystem
 	read_file : Tree -> Tree := {path} => io_op("FS", "read_file", path)
 	write_file : Tree -> Tree -> Tree := {path, content} => io_op("FS", "write_file", pair(path, content))
+	chmod_exec : Tree -> Tree := {path} => io_op("FS", "chmod_exec", path)
 	exists : Tree -> Tree := {path} => io_op("FS", "exists", path)
 	list_dir : Tree -> Tree := {path} => io_op("FS", "list_dir", path)
 	mkdir : Tree -> Tree := {path} => io_op("FS", "mkdir", path)
@@ -41,6 +42,7 @@ raw impl IO {
 	// Clock
 	now_ms : Tree := io_op("Clock", "now_ms", IO_UNIT)
 	monotonic_ns : Tree := io_op("Clock", "monotonic_ns", IO_UNIT)
+	rdtsc : Tree := io_op("Clock", "rdtsc", IO_UNIT)
 	sleep_ms : Tree -> Tree := {ms} => io_op("Clock", "sleep_ms", ms)
 
 	// Environment & Process
@@ -54,10 +56,12 @@ raw impl IO {
 	random_u64 : Tree := io_op("Rand", "u64", IO_UNIT)
 	http_get : Tree -> Tree := {url} => io_op("Net", "http_get", url)
 
-	// Self-hosting runtime ops (serialize live Disp trees to DAG images or standalone binaries)
+	// Self-hosting runtime ops (serialize live Disp trees to DAG images, binaries, or native x86 benchmarks)
 	dump_dag : Tree -> Tree := {prog_tree} => io_op("Runtime", "dump_dag", prog_tree)
 	pack_bin : Tree -> Tree -> List(Tree) -> Tree := {out_path, prog_tree, cap_directives} =>
 		io_op("Runtime", "pack_bin", pair(out_path, pair(prog_tree, cap_directives)))
+	bench_x86 : Tree -> Tree -> Tree := {code_bytes, word_args} =>
+		io_op("Runtime", "bench_x86", pair(code_bytes, word_args))
 
 	// Pure Disp-side custom effect evaluators
 
@@ -104,6 +108,10 @@ raw impl IO {
 				} else if (op == "exists") {
 					let hit := io_lookup(arg, files)
 					IO.run_sandbox(st, k(hit.fst == "Some"))
+				} else if (op == "chmod_exec") {
+					let hit := io_lookup(arg, files)
+					let resp := if (hit.fst == "Some") { io_tag("Ok", IO_UNIT) } else { io_tag("Err", "not found") }
+					IO.run_sandbox(st, k(resp))
 				} else {
 					IO.run_sandbox(st, k(IO_UNIT))
 				}
@@ -116,7 +124,7 @@ raw impl IO {
 					IO.run_sandbox(st, k(IO_UNIT))
 				}
 			} else if (eff == "Clock") {
-				if (op == "now_ms") {
+				if (op == "now_ms" || op == "monotonic_ns" || op == "rdtsc") {
 					IO.run_sandbox(st, k(clk))
 				} else {
 					IO.run_sandbox(st, k(IO_UNIT))
@@ -134,6 +142,8 @@ raw impl IO {
 					let out_p := arg.fst
 					let st1 := pair(stdin_l, pair(cons(pair(out_p, "<binary>"), files), pair(env, pair(out_rev, clk))))
 					IO.run_sandbox(st1, k(io_tag("Ok", IO_UNIT)))
+				} else if (op == "bench_x86") {
+					IO.run_sandbox(st, k(io_tag("Err", "bench_x86 unsupported in sandbox")))
 				} else {
 					IO.run_sandbox(st, k(IO_UNIT))
 				}

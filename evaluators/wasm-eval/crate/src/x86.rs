@@ -1186,6 +1186,122 @@ pub fn bench_x86_cycles(
     }
 }
 
+/// Hardware cycle-accurate benchmark result for tree-domain x86-64 machine code (`X86TreeCtx` ABI).
+#[derive(Debug, Clone)]
+pub struct X86TreeBenchResult {
+    pub status: u64,
+    pub value_handle: u32,
+    pub median_cycles: f64,
+    pub min_cycles: f64,
+    pub iqr_cycles: f64,
+    pub median_ns: f64,
+    pub counter_kind: String,
+    pub cpu_id: String,
+    pub samples_collected: u32,
+}
+
+/// Measure tree-domain x86-64 machine code (`X86TreeCtx` ABI) on a live `Arena` using hardware
+/// cycle counters (`RDPRU` APERF / `RDTSCP`), core pinning, and a single persistent `MappedX86`.
+pub(crate) fn bench_x86_tree_cycles(
+    arena: &mut Arena,
+    code: &[u8],
+    tconsts: &[u64],
+    args: &[u64],
+    mem_words: u32,
+    use_memo: bool,
+    warmup: u32,
+    samples: u32,
+) -> Result<X86TreeBenchResult, String> {
+    let mapped = MappedX86::new(code)?;
+    let n_samples = (samples.max(1) as usize).min(MAX_BENCH_SAMPLES);
+    let mut mem = vec![0u64; mem_words as usize];
+
+    #[cfg(all(target_arch = "x86_64", unix))]
+    {
+        let info = cpu_info();
+        let counter = posix::CounterKind::from_name(&info.counter_kind);
+        let _pin = posix::AffinityGuard::pin(None);
+
+        let mut last_status = 0u64;
+        let mut last_handle = LEAF_ID;
+        for _ in 0..warmup {
+            mem.fill(0);
+            let (st, h) = mapped.call_tree(arena, tconsts, args, &mut mem, use_memo)?;
+            last_status = st;
+            last_handle = h;
+            if st != 0 {
+                return Ok(X86TreeBenchResult {
+                    status: st,
+                    value_handle: h,
+                    median_cycles: 0.0,
+                    min_cycles: 0.0,
+                    iqr_cycles: 0.0,
+                    median_ns: 0.0,
+                    counter_kind: info.counter_kind,
+                    cpu_id: info.cpu_id,
+                    samples_collected: 0,
+                });
+            }
+        }
+
+        let mut cyc_samples = Vec::with_capacity(n_samples);
+        let mut ns_samples = Vec::with_capacity(n_samples);
+        for _ in 0..n_samples {
+            mem.fill(0);
+            let wall0 = Instant::now();
+            let c0 = unsafe { counter.read() };
+            let (st, h) = mapped.call_tree(arena, tconsts, args, &mut mem, use_memo)?;
+            let c1 = unsafe { counter.read() };
+            let ns = wall0.elapsed().as_secs_f64() * 1e9;
+            last_status = st;
+            last_handle = h;
+            if st != 0 {
+                return Ok(X86TreeBenchResult {
+                    status: st,
+                    value_handle: h,
+                    median_cycles: 0.0,
+                    min_cycles: 0.0,
+                    iqr_cycles: 0.0,
+                    median_ns: 0.0,
+                    counter_kind: info.counter_kind,
+                    cpu_id: info.cpu_id,
+                    samples_collected: cyc_samples.len() as u32,
+                });
+            }
+            cyc_samples.push(c1.wrapping_sub(c0) as f64);
+            ns_samples.push(ns);
+        }
+
+        cyc_samples.sort_by(|a, b| a.total_cmp(b));
+        ns_samples.sort_by(|a, b| a.total_cmp(b));
+        let n = cyc_samples.len();
+        let median_cycles = cyc_samples[n / 2];
+        let min_cycles = cyc_samples[0];
+        let q1 = cyc_samples[n / 4];
+        let q3 = cyc_samples[(3 * n) / 4];
+        let iqr_cycles = (q3 - q1).max(0.0);
+        let median_ns = ns_samples[n / 2];
+
+        Ok(X86TreeBenchResult {
+            status: last_status,
+            value_handle: last_handle,
+            median_cycles,
+            min_cycles,
+            iqr_cycles,
+            median_ns,
+            counter_kind: info.counter_kind,
+            cpu_id: info.cpu_id,
+            samples_collected: n as u32,
+        })
+    }
+
+    #[cfg(not(all(target_arch = "x86_64", unix)))]
+    {
+        let _ = (arena, tconsts, args, mem, use_memo, warmup, n_samples, mapped);
+        Err("x86_64 tree bench: native execution requires an x86_64 Unix host".into())
+    }
+}
+
 impl Arena {
     /// Decode a Disp `List(Nat)` (with each `Nat` in `0..=255`) emitted by `lib/x86/emit.disp`.
     pub(crate) fn decode_x86_byte_list(&mut self, mut h: u32) -> Option<Vec<u8>> {
@@ -1442,5 +1558,36 @@ mod tests {
         let fb_res = arena.reduce(spec2, LEAF_ID, &mut budget).ok().unwrap();
         assert_eq!(fb_res, s2);
         assert_eq!(arena.morphisms.fallbacks, fb0 + 1);
+    }
+
+    #[test]
+    #[cfg(all(target_arch = "x86_64", unix))]
+    fn bench_x86_tree_cycles_measures_cycles() {
+        let mk_fork_code = [
+            0x48, 0x83, 0xec, 0x08,             // sub rsp, 8
+            0x48, 0x8b, 0x56, 0x08,             // mov rdx, [rsi + 8]
+            0x48, 0x8b, 0x36,                   // mov rsi, [rsi + 0]
+            0xff, 0x97, 0x38, 0x00, 0x00, 0x00, // call [rdi + 56] (rt_mk_fork)
+            0x48, 0x83, 0xc4, 0x08,             // add rsp, 8
+            0xc3,                               // ret
+        ];
+        let mut arena = Arena::new();
+        let s = arena.stem(LEAF_ID);
+        let res = bench_x86_tree_cycles(
+            &mut arena,
+            &mk_fork_code,
+            &[],
+            &[LEAF_ID as u64, s as u64],
+            0,
+            false,
+            3,
+            9,
+        )
+        .expect("bench_x86_tree_cycles should succeed");
+        assert_eq!(res.status, 0);
+        assert_eq!(res.samples_collected, 9);
+        assert!(res.median_cycles > 0.0);
+        assert!(res.median_ns > 0.0);
+        assert!(matches!(arena.node(res.value_handle), Node::Fork(l, r) if l == LEAF_ID && r == s));
     }
 }
