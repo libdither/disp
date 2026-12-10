@@ -373,6 +373,115 @@ raw x86_decode_instr :: {pc : Nat, instr : XInstr} -> XAlu -> XState -> Pair(Boo
 				XState.regs(st), XState.flags(st), XState.mem(st), next_pc,
 				XState.call_stack(st), XState.val_stack(st), false
 			)),
+		Lea(dst, base, idx, scale, disp) => {
+			let sdst := x86_set_at(Reg.code(dst))
+			let gbase := x86_get_at(Reg.code(base))
+			let no_idx := Reg.code(idx) == 4
+			let gidx := x86_get_at(Reg.code(idx))
+			let sh :=
+				match scale {
+					2 => 1,
+					4 => 2,
+					8 => 3,
+					_ => 0,
+				}
+			let disp_u := U64.of_nat(disp)
+			let sh_u := U64.of_nat(sh)
+			{alu, st} => {
+				let rs := XState.regs(st)
+				let b_val := gbase(rs)
+				let scaled :=
+					if (no_idx) { U64.zero }
+					else if (sh == 0) { gidx(rs) }
+					else { XAlu.shl(alu)(gidx(rs), sh_u) }
+				let res := XAlu.add(alu)(XAlu.add(alu)(b_val, scaled), disp_u)
+				x86_set_and_next_at(sdst, next_pc, st, res, XState.flags(st))
+			}
+		},
+		CMov(cc, dst, src) => {
+			let sdst := x86_set_at(Reg.code(dst))
+			let gsrc := x86_get_at(Reg.code(src))
+			{_alu, st} => {
+				if (x86_cond_holds(cc, XState.flags(st))) {
+					x86_set_and_next_at(sdst, next_pc, st, gsrc(XState.regs(st)), XState.flags(st))
+				} else {
+					x86_ok(XState.new(
+						XState.regs(st), XState.flags(st), XState.mem(st), next_pc,
+						XState.call_stack(st), XState.val_stack(st), false
+					))
+				}
+			}
+		},
+		LoadIdx(dst, base, idx, scale, disp) => {
+			let sdst := x86_set_at(Reg.code(dst))
+			let gbase := x86_get_at(Reg.code(base))
+			let no_idx := Reg.code(idx) == 4
+			let gidx := x86_get_at(Reg.code(idx))
+			let sh := match scale { 2 => 1, 4 => 2, 8 => 3, _ => 0 }
+			let sh_u := U64.of_nat(sh)
+			{alu, st} => {
+				let rs := XState.regs(st)
+				let scaled := if (no_idx) { U64.zero } else if (sh == 0) { gidx(rs) } else { XAlu.shl(alu)(gidx(rs), sh_u) }
+				let addr := XAlu.add(alu)(gbase(rs), scaled)
+				let mem := XState.mem(st)
+				let (ok, widx) := x86_mem_word_idx(addr, disp, raw_len(mem))
+				if (ok) { x86_set_and_next_at(sdst, next_pc, st, raw_nth(mem, widx), XState.flags(st)) }
+				else { x86_err(XStatus.OOB) }
+			}
+		},
+		StoreIdx(base, idx, scale, disp, src) => {
+			let gbase := x86_get_at(Reg.code(base))
+			let no_idx := Reg.code(idx) == 4
+			let gidx := x86_get_at(Reg.code(idx))
+			let gsrc := x86_get_at(Reg.code(src))
+			let sh := match scale { 2 => 1, 4 => 2, 8 => 3, _ => 0 }
+			let sh_u := U64.of_nat(sh)
+			{alu, st} => {
+				let rs := XState.regs(st)
+				let scaled := if (no_idx) { U64.zero } else if (sh == 0) { gidx(rs) } else { XAlu.shl(alu)(gidx(rs), sh_u) }
+				let addr := XAlu.add(alu)(gbase(rs), scaled)
+				let mem := XState.mem(st)
+				let (ok, widx) := x86_mem_word_idx(addr, disp, raw_len(mem))
+				if (ok) {
+					let mem1 := raw_list_set_at(mem, widx, gsrc(rs))
+					x86_ok(XState.new(
+						rs, XState.flags(st), mem1, next_pc,
+						XState.call_stack(st), XState.val_stack(st), false
+					))
+				} else { x86_err(XStatus.OOB) }
+			}
+		},
+		CmpImm32(lhs, imm) => {
+			let glhs := x86_get_at(Reg.code(lhs))
+			let b := U64.of_nat(imm)
+			{alu, st} => {
+				let fl1 := XAlu.fl_sub(alu)(glhs(XState.regs(st)), b)
+				x86_ok(XState.new(
+					XState.regs(st), fl1, XState.mem(st), next_pc,
+					XState.call_stack(st), XState.val_stack(st), false
+				))
+			}
+		},
+		AndImm32(dst, imm) => {
+			let gdst := x86_get_at(Reg.code(dst))
+			let sdst := x86_set_at(Reg.code(dst))
+			let b := U64.of_nat(imm)
+			{alu, st} => {
+				let res := XAlu.bit_and(alu)(gdst(XState.regs(st)), b)
+				x86_set_and_next_at(sdst, next_pc, st, res, XAlu.fl_logic(alu)(res))
+			}
+		},
+		TestImm32(lhs, imm) => {
+			let glhs := x86_get_at(Reg.code(lhs))
+			let b := U64.of_nat(imm)
+			{alu, st} => {
+				let fl1 := XAlu.fl_logic(alu)(XAlu.bit_and(alu)(glhs(XState.regs(st)), b))
+				x86_ok(XState.new(
+					XState.regs(st), fl1, XState.mem(st), next_pc,
+					XState.call_stack(st), XState.val_stack(st), false
+				))
+			}
+		},
 		_ => {_alu, _st} => x86_err(XStatus.BadPc),
 	}
 }

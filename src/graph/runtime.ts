@@ -33,6 +33,7 @@ import type {
   TrustPolicy,
   ViewCodeNode,
   ViewMetrics,
+  X86ViewCode,
 } from "./types.js"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -279,6 +280,110 @@ export function createWasmJitRunner(wasmSession: WasmEvalSession): HostRunner<an
   }
 }
 
+/// Type guard for canonical `X86ViewCode` payloads stored inside `target: "x86-64"` `ViewCodeNode`s.
+export function isX86ViewCode(x: unknown): x is X86ViewCode {
+  return (
+    typeof x === "object"
+    && x !== null
+    && ((x as X86ViewCode).kind === "x86-64-tree" || (x as X86ViewCode).kind === "x86-64-word")
+    && typeof (x as X86ViewCode).bytesB64 === "string"
+  )
+}
+
+/// Build a `HostRunner` backed by native x86-64 machine code execution on a live `WasmEvalSession`
+/// (zero Cranelift/Wasm involvement). Supports both tree-domain (`x86-64-tree`, via `x86ExecTreeBytes`)
+/// and word-domain (`x86-64-word`, via `x86ExecBytes` with `Nat <-> U64` codec & overflow trapping).
+export function createX86NativeRunner(wasmSession: WasmEvalSession): HostRunner<any> {
+  const decodedCache = new Map<NodeId, { bytes: Uint8Array; tconsts: number[] }>()
+
+  return {
+    runnerKey: "x86-native",
+    exec(program, args, callerSession, _store, codec) {
+      if (!wasmSession.x86Supported?.()) {
+        return { ok: false, reason: "unsupported", detail: "native x86-64 execution unavailable on this host" }
+      }
+      if (program.kind !== "view_code" || program.target !== "x86-64") {
+        return { ok: false, reason: "unsupported", detail: "not an x86-64 view_code node" }
+      }
+      const code = program.code
+      if (!isX86ViewCode(code)) {
+        return { ok: false, reason: "unsupported", detail: "view_code payload is not X86ViewCode" }
+      }
+
+      let cached = decodedCache.get(program.id)
+      if (!cached) {
+        const bytes = new Uint8Array(Buffer.from(code.bytesB64, "base64"))
+        const tconsts = (code.tconstsTernary ?? []).map(t => wasmSession.loadTernary(t))
+        cached = { bytes, tconsts }
+        decodedCache.set(program.id, cached)
+      }
+
+      if (code.kind === "x86-64-tree") {
+        if (!wasmSession.x86ExecTreeBytes) {
+          return { ok: false, reason: "unsupported", detail: "x86ExecTreeBytes unavailable" }
+        }
+        const sameSession = (callerSession as unknown) === (wasmSession as unknown)
+        const x86Args = args.map(a =>
+          sameSession ? (a as number) : wasmSession.loadTernary(callerSession.dumpTernary(a)),
+        )
+        try {
+          const res = wasmSession.x86ExecTreeBytes(cached.bytes, cached.tconsts, x86Args)
+          if (res.status !== 0) {
+            return { ok: false, reason: "trap_overflow", detail: `x86 tree status=${res.status}` }
+          }
+          const outH = sameSession
+            ? (res.valueHandle as unknown)
+            : callerSession.loadTernary(wasmSession.dumpTernary(res.valueHandle))
+          return {
+            ok: true,
+            value: outH,
+            metrics: { jitNs: Math.max(1, res.execNs), x86Bytes: cached.bytes.length },
+          }
+        } catch (err) {
+          return { ok: false, reason: "error", detail: err instanceof Error ? err.message : String(err) }
+        }
+      }
+
+      // Word-domain x86-64 program (`x86-64-word`) with `Nat <-> U64` codec
+      if (!wasmSession.x86ExecBytes) {
+        return { ok: false, reason: "unsupported", detail: "x86ExecBytes unavailable" }
+      }
+      const words: bigint[] = []
+      for (const a of args) {
+        const n = decodeNatHandle(callerSession, a)
+        if (n === null) return { ok: false, reason: "unsupported", detail: "non-Nat argument for x86-64-word" }
+        if (n < 0n || n > U64_MAX) return { ok: false, reason: "trap_overflow", detail: `input ${n} exceeds U64_MAX` }
+        words.push(n)
+      }
+      const memInit = code.memWords && code.memWords > 0 ? Array<bigint>(code.memWords).fill(0n) : []
+      try {
+        const res = wasmSession.x86ExecBytes(cached.bytes, words, memInit, 1)
+        const outBig = BigInt(res.value)
+        if (codec?.toType === "Bool") {
+          const leaf = callerSession.leaf()
+          const b = outBig !== 0n ? leaf : callerSession.stem(leaf)
+          return {
+            ok: true,
+            value: b,
+            metrics: { jitNs: Math.max(1, res.execNs), x86Bytes: cached.bytes.length },
+          }
+        }
+        const outNat = encodeNatHandle(callerSession, outBig)
+        if (outNat === null) {
+          return { ok: false, reason: "trap_overflow", detail: `output ${outBig} too large to encode as Peano Nat` }
+        }
+        return {
+          ok: true,
+          value: outNat,
+          metrics: { jitNs: Math.max(1, res.execNs), x86Bytes: cached.bytes.length },
+        }
+      } catch (err) {
+        return { ok: false, reason: "trap_overflow", detail: err instanceof Error ? err.message : String(err) }
+      }
+    },
+  }
+}
+
 // ---- Repo Seeding (real kernel locks + machines + execution assumptions) ----
 
 export interface SeededRepoNodes {
@@ -294,13 +399,16 @@ export interface SeededRepoNodes {
   machines: {
     dispMachine: MachineNode
     dispWasmExec: MachineNode
+    dispX86Exec: MachineNode
     extRustEager: MachineNode
     extWasmCranelift: MachineNode
+    extX86Native: MachineNode
     extSpacetime: MachineNode
     extRustIcNet: MachineNode
   }
   edges: {
     wasmSimEdge: GraphEdge
+    x86SimEdge: GraphEdge
     rustEagerSimEdge: GraphEdge
     fullToLeanEdge: GraphEdge
     fullToRocqEdge: GraphEdge
@@ -443,24 +551,32 @@ export function seedRepoGraph(store: GraphStore, repoRoot: string = REPO): Seede
   // Reference machines (disp models) & external host runner anchors
   const dispMachineTermId = computeNodeId("ref-machine", "lib/machine.disp:Machine.advance")
   const dispWasmTermId = computeNodeId("ref-machine", "lib/wasm/eval.disp:Wasm.exec")
+  const dispX86TermId = computeNodeId("ref-machine", "lib/x86/eval.disp:X86.exec")
   if (!store.hasNode(dispMachineTermId)) {
     store.putNode<TermNode>({ kind: "term", id: dispMachineTermId, blobRef: dispMachineTermId, byteLen: 0, label: "disp:Machine.advance" })
   }
   if (!store.hasNode(dispWasmTermId)) {
     store.putNode<TermNode>({ kind: "term", id: dispWasmTermId, blobRef: dispWasmTermId, byteLen: 0, label: "disp:Wasm.exec" })
   }
+  if (!store.hasNode(dispX86TermId)) {
+    store.putNode<TermNode>({ kind: "term", id: dispX86TermId, blobRef: dispX86TermId, byteLen: 0, label: "disp:X86.exec" })
+  }
   const dispMachine = store.ensureTermMachine("disp:Machine", dispMachineTermId)
   const dispWasmExec = store.ensureTermMachine("disp:Wasm.exec", dispWasmTermId)
+  const dispX86Exec = store.ensureTermMachine("disp:X86.exec", dispX86TermId)
 
   const extRustEager = store.ensureExternalMachine("ext:rust-eager", "rust-eager")
   const extWasmCranelift = store.ensureExternalMachine("ext:wasm-cranelift", "wasm-cranelift")
+  const extX86Native = store.ensureExternalMachine("ext:x86-native", "x86-native")
   const extSpacetime = store.ensureExternalMachine("ext:spacetime", "spacetime")
   const extRustIcNet = store.ensureExternalMachine("ext:rust-ic-net", "rust-ic-net")
 
   store.setName("machines/disp:Machine", dispMachine.id)
   store.setName("machines/disp:Wasm.exec", dispWasmExec.id)
+  store.setName("machines/disp:X86.exec", dispX86Exec.id)
   store.setName("machines/ext:rust-eager", extRustEager.id)
   store.setName("machines/ext:wasm-cranelift", extWasmCranelift.id)
+  store.setName("machines/ext:x86-native", extX86Native.id)
   store.setName("machines/ext:spacetime", extSpacetime.id)
   store.setName("machines/ext:rust-ic-net", extRustIcNet.id)
 
@@ -476,6 +592,17 @@ export function seedRepoGraph(store: GraphStore, repoRoot: string = REPO): Seede
     },
     meta: { bidirectional: true },
   })
+  const x86SimEdge = store.putEdge({
+    kind: "simulates",
+    src: extX86Native.id,
+    dst: dispX86Exec.id,
+    status: {
+      tag: "anchor",
+      trustAxis: "execution",
+      note: "Native x86-64 silicon runner simulates lib/x86/eval.disp (differential-checked via x86ExecBytes)",
+    },
+    meta: { bidirectional: true },
+  })
   const rustEagerSimEdge = store.putEdge({
     kind: "simulates",
     src: extRustEager.id,
@@ -488,8 +615,9 @@ export function seedRepoGraph(store: GraphStore, repoRoot: string = REPO): Seede
     meta: { bidirectional: true },
   })
 
-  // Also link legacy target:wasm-0 / target:disp aliases to disp:Wasm.exec / disp:Machine
+  // Also link target:wasm-0 / target:x86-64 / target:disp aliases to disp:Wasm.exec / disp:X86.exec / disp:Machine
   const targetWasm0 = store.ensureExternalMachine("target:wasm-0", "wasm-0")
+  const targetX86 = store.ensureExternalMachine("target:x86-64", "x86-64")
   const targetDisp = store.ensureExternalMachine("target:disp", "disp")
   store.putEdge({
     kind: "simulates",
@@ -513,6 +641,26 @@ export function seedRepoGraph(store: GraphStore, repoRoot: string = REPO): Seede
   })
   store.putEdge({
     kind: "simulates",
+    src: extX86Native.id,
+    dst: targetX86.id,
+    status: {
+      tag: "anchor",
+      trustAxis: "execution",
+      note: "Native x86-64 runner executes target:x86-64 view nodes",
+    },
+  })
+  store.putEdge({
+    kind: "simulates",
+    src: targetX86.id,
+    dst: dispX86Exec.id,
+    status: {
+      tag: "anchor",
+      trustAxis: "execution",
+      note: "target:x86-64 refines disp:X86.exec semantics",
+    },
+  })
+  store.putEdge({
+    kind: "simulates",
     src: targetDisp.id,
     dst: dispMachine.id,
     status: {
@@ -524,8 +672,8 @@ export function seedRepoGraph(store: GraphStore, repoRoot: string = REPO): Seede
 
   return {
     checkers: { lean4, rocq9, H_PURE, H_BASE, H_IND, H_FULL, checkModuleEff },
-    machines: { dispMachine, dispWasmExec, extRustEager, extWasmCranelift, extSpacetime, extRustIcNet },
-    edges: { wasmSimEdge, rustEagerSimEdge, fullToLeanEdge, fullToRocqEdge },
+    machines: { dispMachine, dispWasmExec, dispX86Exec, extRustEager, extWasmCranelift, extX86Native, extSpacetime, extRustIcNet },
+    edges: { wasmSimEdge, x86SimEdge, rustEagerSimEdge, fullToLeanEdge, fullToRocqEdge },
   }
 }
 
@@ -834,7 +982,9 @@ function scoreEdgeMetric(edge: GraphEdge, objective?: ObjectiveId | ((e: GraphEd
   if (!m) return null
   switch (objective ?? "x86-latency") {
     case "x86-latency":
-      return m.jitNs ?? m.calibratedNs ?? m.wasmOps ?? null
+      return m.jitNs ?? m.calibratedNs ?? m.wasmOps ?? m.x86Bytes ?? null
+    case "x86-cycles":
+      return m.x86Cycles ?? m.x86SimCycles ?? m.jitNs ?? m.x86Bytes ?? null
     case "wasm-compact":
       return m.wasmBytes ?? m.instrCount ?? null
     case "wasm-ops":

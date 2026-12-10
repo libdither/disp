@@ -19,6 +19,8 @@ for a in "$@"; do
   esac
 done
 
+TARGET_DIR="${CARGO_TARGET_DIR:-$HERE/crate/target}"
+
 # --profile napi: release opt-level/LTO but panic="unwind" (napi-rs maps a Rust panic to a
 # thrown JS Error via catch_unwind). --features napi pulls napi/napi-derive. --lib: skip bins.
 ( cd "$HERE/crate" && cargo build --profile napi --features napi --lib )
@@ -28,15 +30,15 @@ mkdir -p "$HERE/artifacts"
 # directly via require() — no @napi-rs/cli needed for this one host triple.
 LIB=""
 for f in libwasm_eval.so libwasm_eval.dylib wasm_eval.dll; do
-  [ -f "$HERE/crate/target/napi/$f" ] && { LIB="$HERE/crate/target/napi/$f"; break; }
+  [ -f "$TARGET_DIR/napi/$f" ] && { LIB="$TARGET_DIR/napi/$f"; break; }
 done
-[ -n "$LIB" ] || { echo "wasm-eval: no libwasm_eval.{so,dylib} / wasm_eval.dll under crate/target/napi" >&2; exit 1; }
+[ -n "$LIB" ] || { echo "wasm-eval: no libwasm_eval.{so,dylib} / wasm_eval.dll under $TARGET_DIR/napi" >&2; exit 1; }
 cp "$LIB" "$HERE/artifacts/wasm_eval.node"
 echo "wasm-eval: built $HERE/artifacts/wasm_eval.node"
 
 if [ "$CLI" = yes ]; then
   ( cd "$HERE/crate" && cargo build --release --bin wasm-cli )
-  BIN="$HERE/crate/target/release/wasm-cli"
+  BIN="$TARGET_DIR/release/wasm-cli"
   [ -f "$BIN" ] || BIN="$BIN.exe"
   cp "$BIN" "$HERE/artifacts/wasm-cli"
   echo "wasm-eval: built $HERE/artifacts/wasm-cli"

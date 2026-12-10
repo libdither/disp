@@ -87,6 +87,70 @@ export interface X86RunResult {
   execNs: number
 }
 
+/// Native x86-64 tree-arena runner result (`x86ExecTreeBytes` / `x86ExecDispTree`).
+export interface X86TreeRunResult {
+  status: number
+  valueHandle: number
+  execNs: number
+}
+
+/// Hardware cycle-accurate tree-domain benchmark report (`x86BenchTreeCycles`).
+export interface X86TreeBenchResult {
+  status: number
+  valueHandle: number
+  medianCycles: number
+  minCycles: number
+  iqrCycles: number
+  medianNs: number
+  counterKind: string
+  cpuId: string
+  samplesCollected: number
+}
+
+/// Host CPUID identity & cycle-counter capabilities (`x86CpuInfo`).
+export interface X86CpuInfo {
+  supported: boolean
+  vendor: string
+  brand: string
+  family: number
+  model: number
+  stepping: number
+  cpuId: string
+  hasRdpru: boolean
+  hasRdtscp: boolean
+  hasAvx2: boolean
+  hasBmi1: boolean
+  hasBmi2: boolean
+  isHypervisor: boolean
+  counterKind: string
+}
+
+/// Options for hardware cycle-accurate microbenchmarking (`x86BenchCycles` / `x86BenchDispCycles`).
+export interface X86BenchOpts {
+  warmup?: number
+  samples?: number
+  innerReps?: number
+  alignOffsets?: number[]
+  pinCore?: number
+  sandboxTimeoutMs?: number
+}
+
+/// Hardware cycle-accurate microbenchmark report (`x86BenchCycles` / `x86BenchDispCycles`).
+export interface X86BenchResult {
+  value: string
+  memOut: string[]
+  medianCycles: number
+  overheadCycles: number
+  netCycles: number
+  iqrCycles: number
+  minCycles: number
+  alignMedians: number[]
+  alignSpreadCycles: number
+  counterKind: string
+  cpuId: string
+  samplesCollected: number
+}
+
 /// `wasmRunParallel`'s result: per-thread return values + final shared memory.
 export interface WasmParallelResult {
   status: WasmStatus
@@ -243,12 +307,21 @@ interface WasmSessionNative {
   wasmMeasureTree(prog: number, args: number[], mem: number[], fuel: string, reps: number): WasmTreeMeasureResult | null
   wasmMeasureTreeMemo?(prog: number, args: number[], mem: number[], fuel: string, reps: number): WasmTreeMeasureResult | null
   registerWasmMorphism(spec: number, prog: number, arity: number): boolean
+  registerX86Morphism?(spec: number, code: Buffer, tconsts: number[], arity: number, isTree?: boolean | null, memWords?: number | null, useMemo?: boolean | null): boolean
+  registerX86MorphismDisp?(spec: number, bytesHandle: number, tconstsHandle: number, arity: number, useMemo?: boolean | null): boolean
   clearWasmMorphisms(): void
   wasmEgraphOptimize(prog: number, opts?: WasmEgraphOpts | null): WasmEgraphResult | null
   wasmCounters(): number[]
   x86Supported?(): boolean
+  x86CpuInfo?(): X86CpuInfo
+  x86DecodeDispBytes?(bytesHandle: number): Buffer
   x86ExecBytes?(code: Buffer, args: string[], memInit: string[], reps?: number | null): X86RunResult
   x86ExecDispBytes?(bytesHandle: number, args: string[], memInit: string[], reps?: number | null): X86RunResult
+  x86ExecTreeBytes?(code: Buffer, tconsts: number[], args: number[], reps?: number | null, useMemo?: boolean | null): X86TreeRunResult
+  x86ExecDispTree?(bytesHandle: number, tconstsHandle: number, args: number[], reps?: number | null, useMemo?: boolean | null): X86TreeRunResult
+  x86BenchTreeCycles?(code: Buffer, tconsts: number[], args: number[], memWords?: number | null, useMemo?: boolean | null, warmup?: number | null, samples?: number | null): X86TreeBenchResult
+  x86BenchCycles?(code: Buffer, args: string[], memInit: string[], opts?: X86BenchOpts | null): X86BenchResult
+  x86BenchDispCycles?(bytesHandle: number, args: string[], memInit: string[], opts?: X86BenchOpts | null): X86BenchResult
   setMemoLimit(n: number): void
   recordCosts(): void
   clearCaches(): void
@@ -307,16 +380,52 @@ export interface WasmEvalSession extends Session<number> {
   /// `spec`'s tree as it is for reflection; a run that does not finish reduces `spec` instead.
   /// Under `strictKernel`, returns `false` unless `certKind === "kernel-certified"`.
   registerWasmMorphism(spec: number, prog: number, arity: number, certKind?: MorphismCertKind): boolean
+  /// Answer `spec`'s saturated applications (`arity` 1..=8) with native x86-64 machine code
+  /// (zero Cranelift/Wasm), leaving `spec`'s tree untouched for reflection. Enforces `strictKernel`.
+  registerX86Morphism?(
+    spec: number,
+    code: Uint8Array,
+    tconsts: number[],
+    arity: number,
+    opts?: { isTree?: boolean; memWords?: number; useMemo?: boolean; certKind?: MorphismCertKind },
+  ): boolean
+  /// Decode Disp `(bytesHandle, tconstsHandle)` from `lib/x86/fo_x86.disp` and register directly as `spec`'s x86 morphism.
+  registerX86MorphismDisp?(
+    spec: number,
+    bytesHandle: number,
+    tconstsHandle: number,
+    arity: number,
+    opts?: { useMemo?: boolean; certKind?: MorphismCertKind },
+  ): boolean
   clearWasmMorphisms(): void
   /// Optimize `prog` via `egg 0.11` equality saturation + stack peepholes; returns optimized handle & proof explanations.
   wasmEgraphOptimize(prog: number, opts?: WasmEgraphOpts): WasmEgraphResult | null
   wasmCounters(): WasmCounters
   /// True when this host can natively execute emitted x86-64 machine code (`x86_64` Unix).
   x86Supported?(): boolean
+  /// Query host x86-64 CPUID identity and available cycle counters (`RDPRU`/`RDTSCP`).
+  x86CpuInfo?(): X86CpuInfo
+  /// Decode a Disp `List(Nat)` of bytes (`0..=255`) straight into a `Uint8Array`.
+  x86DecodeDispBytes?(bytesHandle: number): Uint8Array<ArrayBuffer>
   /// Execute raw x86-64 bytes via W^X `mmap`/`mprotect` under the System V AMD64 ABI.
   x86ExecBytes?(code: Uint8Array, args: Word[], mem: Word[], reps?: number): X86RunResult
   /// Decode a Disp `List(Nat)` byte list (from `lib/x86/emit.disp`) and execute natively on x86-64.
   x86ExecDispBytes?(bytesHandle: number, args: Word[], mem: Word[], reps?: number): X86RunResult
+  /// Execute raw x86-64 machine code against this session's live Disp `Arena` (`X86TreeCtx` ABI).
+  x86ExecTreeBytes?(code: Uint8Array, tconsts: number[], args: number[], reps?: number, useMemo?: boolean): X86TreeRunResult
+  /// Decode Disp `(bytes, tconsts)` from `lib/x86/fo_x86.disp` and run natively on the live `Arena`.
+  x86ExecDispTree?(bytesHandle: number, tconstsHandle: number, args: number[], reps?: number, useMemo?: boolean): X86TreeRunResult
+  /// Measure tree-domain x86-64 machine code (`X86TreeCtx` ABI) with hardware cycle counters (`RDPRU`/`RDTSCP`).
+  x86BenchTreeCycles?(
+    code: Uint8Array,
+    tconsts: number[],
+    args: number[],
+    opts?: { memWords?: number; useMemo?: boolean; warmup?: number; samples?: number },
+  ): X86TreeBenchResult
+  /// Measure raw x86-64 bytes with hardware cycle counters (`RDPRU`/`RDTSCP`), core pinning, and alignment sweep.
+  x86BenchCycles?(code: Uint8Array, args: Word[], mem: Word[], opts?: X86BenchOpts): X86BenchResult
+  /// Decode Disp `List(Nat)` bytes and measure with hardware cycle counters.
+  x86BenchDispCycles?(bytesHandle: number, args: Word[], mem: Word[], opts?: X86BenchOpts): X86BenchResult
   clearCaches?(): void
 }
 
@@ -506,6 +615,38 @@ class WasmEvalSessionImpl implements WasmEvalSession {
     if (this.strictKernel && !isKernelTrusted(trustTierOfCertKind(certKind, true))) return false
     return this.#s.registerWasmMorphism(spec, prog, arity)
   }
+  registerX86Morphism(
+    spec: number,
+    code: Uint8Array,
+    tconsts: number[],
+    arity: number,
+    opts?: { isTree?: boolean; memWords?: number; useMemo?: boolean; certKind?: MorphismCertKind },
+  ): boolean {
+    if (!this.#s.registerX86Morphism) return false
+    const certKind = opts?.certKind ?? "bounded-exhaustive"
+    if (this.strictKernel && !isKernelTrusted(trustTierOfCertKind(certKind, true))) return false
+    return this.#s.registerX86Morphism(
+      spec,
+      Buffer.from(code),
+      tconsts,
+      arity,
+      opts?.isTree ?? true,
+      opts?.memWords ?? 0,
+      opts?.useMemo ?? false,
+    )
+  }
+  registerX86MorphismDisp(
+    spec: number,
+    bytesHandle: number,
+    tconstsHandle: number,
+    arity: number,
+    opts?: { useMemo?: boolean; certKind?: MorphismCertKind },
+  ): boolean {
+    if (!this.#s.registerX86MorphismDisp) return false
+    const certKind = opts?.certKind ?? "bounded-exhaustive"
+    if (this.strictKernel && !isKernelTrusted(trustTierOfCertKind(certKind, true))) return false
+    return this.#s.registerX86MorphismDisp(spec, bytesHandle, tconstsHandle, arity, opts?.useMemo ?? false)
+  }
   clearWasmMorphisms(): void { this.#s.clearWasmMorphisms() }
   wasmEgraphOptimize(prog: number, opts?: WasmEgraphOpts): WasmEgraphResult | null {
     return this.#s.wasmEgraphOptimize(prog, opts ?? null)
@@ -516,6 +657,18 @@ class WasmEvalSessionImpl implements WasmEvalSession {
   }
   x86Supported(): boolean {
     return this.#s.x86Supported ? this.#s.x86Supported() : false
+  }
+  x86CpuInfo(): X86CpuInfo {
+    if (!this.#s.x86CpuInfo) {
+      throw new Error("wasm-eval artifact missing x86CpuInfo (rebuild evaluators/wasm-eval/build-native.sh)")
+    }
+    return this.#s.x86CpuInfo()
+  }
+  x86DecodeDispBytes(bytesHandle: number): Uint8Array<ArrayBuffer> {
+    if (!this.#s.x86DecodeDispBytes) {
+      throw new Error("wasm-eval artifact missing x86DecodeDispBytes (rebuild evaluators/wasm-eval/build-native.sh)")
+    }
+    return new Uint8Array(this.#s.x86DecodeDispBytes(bytesHandle))
   }
   x86ExecBytes(code: Uint8Array, args: Word[], mem: Word[], reps = 1): X86RunResult {
     if (!this.#s.x86ExecBytes) {
@@ -528,6 +681,49 @@ class WasmEvalSessionImpl implements WasmEvalSession {
       throw new Error("wasm-eval artifact missing x86ExecDispBytes (rebuild evaluators/wasm-eval/build-native.sh)")
     }
     return this.#s.x86ExecDispBytes(bytesHandle, words(args), words(mem), reps)
+  }
+  x86ExecTreeBytes(code: Uint8Array, tconsts: number[], args: number[], reps = 1, useMemo = false): X86TreeRunResult {
+    if (!this.#s.x86ExecTreeBytes) {
+      throw new Error("wasm-eval artifact missing x86ExecTreeBytes (rebuild evaluators/wasm-eval/build-native.sh)")
+    }
+    return this.#s.x86ExecTreeBytes(Buffer.from(code), tconsts, args, reps, useMemo)
+  }
+  x86ExecDispTree(bytesHandle: number, tconstsHandle: number, args: number[], reps = 1, useMemo = false): X86TreeRunResult {
+    if (!this.#s.x86ExecDispTree) {
+      throw new Error("wasm-eval artifact missing x86ExecDispTree (rebuild evaluators/wasm-eval/build-native.sh)")
+    }
+    return this.#s.x86ExecDispTree(bytesHandle, tconstsHandle, args, reps, useMemo)
+  }
+  x86BenchTreeCycles(
+    code: Uint8Array,
+    tconsts: number[],
+    args: number[],
+    opts?: { memWords?: number; useMemo?: boolean; warmup?: number; samples?: number },
+  ): X86TreeBenchResult {
+    if (!this.#s.x86BenchTreeCycles) {
+      throw new Error("wasm-eval artifact missing x86BenchTreeCycles (rebuild evaluators/wasm-eval/build-native.sh)")
+    }
+    return this.#s.x86BenchTreeCycles(
+      Buffer.from(code),
+      tconsts,
+      args,
+      opts?.memWords ?? 0,
+      opts?.useMemo ?? false,
+      opts?.warmup ?? 3,
+      opts?.samples ?? 9,
+    )
+  }
+  x86BenchCycles(code: Uint8Array, args: Word[], mem: Word[], opts?: X86BenchOpts): X86BenchResult {
+    if (!this.#s.x86BenchCycles) {
+      throw new Error("wasm-eval artifact missing x86BenchCycles (rebuild evaluators/wasm-eval/build-native.sh)")
+    }
+    return this.#s.x86BenchCycles(Buffer.from(code), words(args), words(mem), opts ?? null)
+  }
+  x86BenchDispCycles(bytesHandle: number, args: Word[], mem: Word[], opts?: X86BenchOpts): X86BenchResult {
+    if (!this.#s.x86BenchDispCycles) {
+      throw new Error("wasm-eval artifact missing x86BenchDispCycles (rebuild evaluators/wasm-eval/build-native.sh)")
+    }
+    return this.#s.x86BenchDispCycles(bytesHandle, words(args), words(mem), opts ?? null)
   }
 
   // Drop the only reference to the napi object; its finalizer then frees the owned arena.

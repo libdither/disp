@@ -1,0 +1,69 @@
+// Pure-Disp x86-64 flywheel tactic search (`lib/flywheel/x86_flywheel.disp`).
+//
+// Evaluates baseline, peephole, branchless CMOV, and full fixed-point tactics over `List(XInstr)`,
+// verifies exact semantic agreement via `x86_exec`, and picks the strictly lowest-cost verified winner
+// under either the v0 static cost model (`x86_prog_score`) or the Phase 4 symbolic OOO simulator
+// (`x86_sim_block_x4`).
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/eval.disp"
+raw open use raw "../x86/emit.disp"
+raw open use raw "../x86/lower.disp"
+raw open use raw "../x86/cost.disp"
+raw open use raw "../x86/opt.disp"
+raw open use raw "../x86/sim.disp"
+
+raw let rec x86_fw_pick := {score_fn, base_res, run_ctx, best, cands} =>
+	match cands {
+		[] => best,
+		[item, ...tl] => {
+			let (tname, cand) := item
+			let (sample_args, (sample_mem, fuel)) := run_ctx
+			let cres := x86_exec(cand, sample_args, sample_mem, fuel)
+			let (_, (best_score, _)) := best
+			let next_best :=
+				if (cres == base_res) {
+					let cscore := score_fn(cand)
+					if (nat_lt(cscore, best_score)) { (tname, (cscore, cand)) }
+					else { best }
+				} else { best }
+			x86_fw_pick(score_fn, base_res, run_ctx, next_best, tl)
+		},
+	}
+
+raw let x86_fw_search_with := {score_fn, prog, run_ctx} => {
+	let (sample_args, (sample_mem, fuel)) := run_ctx
+	let base_score := score_fn(prog)
+	let base_res := x86_exec(prog, sample_args, sample_mem, fuel)
+	let base_done := match base_res { Done(_, _) => true, _ => false }
+	if (not(base_done)) {
+		("baseline", (base_score, (base_score, (false, prog))))
+	} else {
+		let cands := [
+			("peephole", x86_opt_peephole(prog)),
+			("cmov", x86_opt_cmov(prog)),
+			("full", x86_opt_full(prog))
+		]
+		let init_best := ("baseline", (base_score, prog))
+		let (win_tac, (win_score, win_prog)) := x86_fw_pick(score_fn, base_res, run_ctx, init_best, cands)
+		(win_tac, (base_score, (win_score, (true, win_prog))))
+	}
+}
+
+/// Run x86 tactic search ranked by `x86_prog_score(tbl, cand)` and verified by `x86_exec`.
+/// Returns `(win_tactic, (base_score, (win_score, (agreed, win_prog))))`.
+raw x86_flywheel_search :: {
+	tbl : X86CostTable, prog : List(XInstr), sample_args : List(U64), sample_mem : List(U64), fuel : Nat
+} -> Tree :=>
+	x86_fw_search_with({cand} => x86_prog_score(tbl, cand), prog, (sample_args, (sample_mem, fuel)))
+
+/// Run x86 tactic search ranked by the Phase 4 symbolic OOO simulator `x86_sim_block_x4(model, cand)`.
+/// Returns `(win_tactic, (base_score, (win_score, (agreed, win_prog))))`.
+raw x86_flywheel_search_sim :: {
+	model : X86CpuModel, prog : List(XInstr), sample_args : List(U64), sample_mem : List(U64), fuel : Nat
+} -> Tree :=>
+	x86_fw_search_with({cand} => x86_sim_block_x4(model, cand), prog, (sample_args, (sample_mem, fuel)))

@@ -17,10 +17,11 @@ import type { Expr } from "../parse.js"
 export type NodeId = string // 64-hex SHA-256 (or 24-hex legacy viewHash during v1 migration)
 export type EdgeId = string
 
-export type TargetId = "disp" | "wasm-0" | "spacetime"
+export type TargetId = "disp" | "wasm-0" | "x86-64" | "spacetime"
 export type ViewTier = 1 | 2
 export type ObjectiveId =
   | "x86-latency"
+  | "x86-cycles"
   | "wasm-compact"
   | "wasm-ops"
   | "disp-steps"
@@ -33,6 +34,14 @@ export interface ViewMetrics {
   wasmOps?: number
   wasmBytes?: number
   jitNs?: number
+  /// Measured median x86-64 hardware core cycles (via `RDPRU`/`RDTSCP`)
+  x86Cycles?: number
+  /// Emitted x86-64 machine-code size in bytes (`lib/x86/emit.disp`)
+  x86Bytes?: number
+  /// Simulated OOO cycles predicted by `lib/x86/sim.disp` for `x86CpuId`
+  x86SimCycles?: number
+  /// Host CPU stepping identifier for empirical x86 metrics
+  x86CpuId?: string
   /// Hardware-calibrated predicted latency (ns) from fitted op/alloc/callback weights
   calibratedNs?: number
   /// Measured asymptotic scaling across multi-size inputs
@@ -91,6 +100,18 @@ export interface TermNode {
   blobFormat?: "tern" | "dag"
   gzipped?: boolean
   label?: string
+}
+
+/// Canonical portable payload stored inside a `ViewCodeNode` with `target: "x86-64"`.
+export interface X86ViewCode {
+  kind: "x86-64-tree" | "x86-64-word"
+  /** Base64-encoded x86-64 machine code emitted by `lib/x86/{emit,fo_x86}.disp`. */
+  bytesB64: string
+  /** Serialized Disp ternary strings for `tconsts` (hydrated into arena handles on load). */
+  tconstsTernary?: string[]
+  memWords?: number
+  tactic?: string
+  cpuId?: string
 }
 
 export interface ViewCodeNode {
@@ -211,6 +232,40 @@ export interface LibraryEntryNode {
   isTree?: boolean
 }
 
+export interface CpuClassCost {
+  lat: number
+  uops: number
+  portMask: number
+  measuredLatCycles?: number
+  measuredTputCycles?: number
+}
+
+/// Empirical per-CPU microarchitectural cost model keyed by `(cpuId, modelHash)`.
+/// Explicitly marked `provenance: "empirical"` and strictly separated from `T_0`-rooted proof chains.
+export interface CpuCostModelNode {
+  kind: "cpu_cost_model"
+  id: NodeId
+  provenance: "empirical"
+  cpuId: string
+  vendor: string
+  brand?: string
+  counterKind: string
+  modelVersion: number
+  modelHash: string
+  issueWidth: number
+  retireWidth: number
+  robSize: number
+  zeroIdiom: boolean
+  macroFusion: boolean
+  classes: Record<string, CpuClassCost>
+  validation?: {
+    kendallTau: number
+    baselineKendallTau?: number
+    kernelCount: number
+  }
+  calibratedAt: string
+}
+
 export type GraphNode =
   | TermNode
   | ViewCodeNode
@@ -222,6 +277,7 @@ export type GraphNode =
   | ElabSnapshotNode
   | RuleNode
   | LibraryEntryNode
+  | CpuCostModelNode
 
 export type NodeKind = GraphNode["kind"]
 

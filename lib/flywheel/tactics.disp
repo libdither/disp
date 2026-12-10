@@ -316,6 +316,15 @@ raw rec fw_tournament_go :: {base_vals : List(Tree), samples : List(Tree)} -> {c
 		fw_tournament_go(cands.tail, next_best)
 	}
 
+/// Propose target-agnostic `FO_IR` optimization candidates (`"base"`, `"opt"`, `"inline+opt"`, `"egraph+opt"`)
+/// so any backend (Wasm or native x86-64) can compile, verify, and rank them under its own cost model.
+raw fw_propose_fo_candidates :: {fo_mod : Tree} -> List(Pair(Tree, Tree)) :=> [
+	pair("base", fo_mod),
+	pair("opt", fo_opt_mod(fo_mod)),
+	pair("inline+opt", fw_inline_and_opt_mod(fo_mod)),
+	pair("egraph+opt", fw_egraph_opt_mod(fo_mod))
+]
+
 /// Run all pure-Disp tactics (`"opt"`, `"inline+opt"`, `"egraph+opt"`) on `fo_mod`, verify 100%
 /// output parity across `samples` (`List(List(Tree))`), and return:
 ///   `pair(winner_tactic, pair(base_ops, pair(best_ops, pair(agreed, best_wasm))))`.
@@ -325,11 +334,7 @@ raw fw_search_best_mod := {fo_mod, samples} => {
 	if (not(base_ok)) {
 		pair("baseline", pair(0, pair(0, pair(false, base_wasm))))
 	} else {
-		let cands := [
-			pair("opt", fo_opt_mod(fo_mod)),
-			pair("inline+opt", fw_inline_and_opt_mod(fo_mod)),
-			pair("egraph+opt", fw_egraph_opt_mod(fo_mod))
-		]
+		let cands := fw_propose_fo_candidates(fo_mod).tail
 		let init_best := pair("baseline", pair(base_ops, pair(fo_mod, base_wasm)))
 		let (w_tac, w_ops, _, w_wasm) := fw_tournament_go(base_vals, samples, cands, init_best)
 		pair(w_tac, pair(base_ops, pair(w_ops, pair(true, w_wasm))))

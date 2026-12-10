@@ -1,0 +1,398 @@
+// Parameterized symbolic out-of-order (OOO) x86-64 CPU pipeline simulator (`lib/x86/sim.disp`).
+//
+// Pure Disp, 100% FO_IR-compilable, fixed-point quarter-cycles (`Nat`, 4 = 1.0 cycle).
+// Models:
+//   - 7 execution ports via 7-bit `port_mask` (ALU0..3 = 1,2,4,8; AGU0..1 = 16,32; Store = 64)
+//     with greedy least-loaded eligible port assignment across `iters` unrolled iterations.
+//   - 16-register + flags ready-cycle tracking capturing intra- and cross-iteration critical paths.
+//   - Zeroing idiom (`Xor(r, r)` / `Sub(r, r)` dependency break, 0 exec latency & 0 port uops).
+//   - Macro-fusion (`Cmp`/`Test`/`CmpImm32`/`TestImm32` + `Jcc` -> single branch uop).
+//   - Frontend issue width, backend retire width, and ROB capacity (Little's Law lower bound).
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../record.disp"
+raw open use raw "isa.disp"
+
+// ---- 1. Microarchitectural parameters (`X86OpSpec`, `X86CpuModel`)
+
+raw export Record.new("X86OpSpec", {
+	lat       : Nat,
+	uops      : Nat,
+	port_mask : Nat
+})
+
+raw export Record.new("X86CpuModel", {
+	issue_width  : Nat,
+	retire_width : Nat,
+	rob_size     : Nat,
+	macro_fusion : Bool,
+	zero_idiom   : Bool,
+	op_alu       : X86OpSpec,
+	op_imul      : X86OpSpec,
+	op_shift     : X86OpSpec,
+	op_lea       : X86OpSpec,
+	op_cmov      : X86OpSpec,
+	op_load      : X86OpSpec,
+	op_store     : X86OpSpec,
+	op_branch    : X86OpSpec,
+	op_push_pop  : X86OpSpec
+})
+
+raw impl X86CpuModel {
+	/// AMD Zen 3 prior (6-wide dispatch, 8-wide retire, 256-entry ROB, macro-fusion + zero-idiom).
+	zen3_prior :: X86CpuModel := X86CpuModel.new(
+		6, 8, 256, true, true,
+		X86OpSpec.new(1, 1, 15),  // op_alu:      ALU0|ALU1|ALU2|ALU3
+		X86OpSpec.new(3, 1, 2),   // op_imul:     ALU1
+		X86OpSpec.new(1, 1, 9),   // op_shift:    ALU0|ALU3
+		X86OpSpec.new(1, 1, 5),   // op_lea:      ALU0|ALU2
+		X86OpSpec.new(1, 1, 15),  // op_cmov:     ALU0|ALU1|ALU2|ALU3
+		X86OpSpec.new(4, 1, 48),  // op_load:     AGU0|AGU1
+		X86OpSpec.new(1, 1, 64),  // op_store:    Store-data
+		X86OpSpec.new(1, 1, 9),   // op_branch:   ALU0|ALU3
+		X86OpSpec.new(2, 2, 112)  // op_push_pop: AGU0|AGU1|Store-data (2 uops)
+	)
+
+	/// Conservative 4-wide out-of-order baseline (4-wide issue/retire, 192-entry ROB).
+	generic_ooo :: X86CpuModel := X86CpuModel.new(
+		4, 4, 192, true, true,
+		X86OpSpec.new(1, 1, 15),  // op_alu:      ALU0|ALU1|ALU2|ALU3
+		X86OpSpec.new(3, 1, 2),   // op_imul:     ALU1
+		X86OpSpec.new(1, 1, 1),   // op_shift:    ALU0
+		X86OpSpec.new(1, 1, 4),   // op_lea:      ALU2
+		X86OpSpec.new(1, 1, 5),   // op_cmov:     ALU0|ALU2
+		X86OpSpec.new(4, 1, 48),  // op_load:     AGU0|AGU1
+		X86OpSpec.new(1, 1, 64),  // op_store:    Store-data
+		X86OpSpec.new(1, 1, 9),   // op_branch:   ALU0|ALU3
+		X86OpSpec.new(2, 2, 112)  // op_push_pop: AGU0|AGU1|Store-data (2 uops)
+	)
+}
+
+// ---- 2. Instruction-to-spec mapping (`x86_sim_instr_spec`)
+
+/// Map an `XInstr` to its microarchitectural `X86OpSpec` under `model`.
+raw x86_sim_instr_spec :: {model : X86CpuModel, instr : XInstr} -> X86OpSpec :=>
+	match instr {
+		MovImm(_, _)            => X86CpuModel.op_alu(model),
+		MovReg(_, _)            => X86CpuModel.op_alu(model),
+		Add(_, _)               => X86CpuModel.op_alu(model),
+		Sub(_, _)               => X86CpuModel.op_alu(model),
+		AddImm32(_, _)          => X86CpuModel.op_alu(model),
+		SubImm32(_, _)          => X86CpuModel.op_alu(model),
+		And(_, _)               => X86CpuModel.op_alu(model),
+		Or(_, _)                => X86CpuModel.op_alu(model),
+		Xor(_, _)               => X86CpuModel.op_alu(model),
+		Cmp(_, _)               => X86CpuModel.op_alu(model),
+		Test(_, _)              => X86CpuModel.op_alu(model),
+		CmpImm32(_, _)          => X86CpuModel.op_alu(model),
+		AndImm32(_, _)          => X86CpuModel.op_alu(model),
+		TestImm32(_, _)         => X86CpuModel.op_alu(model),
+		IMul(_, _)              => X86CpuModel.op_imul(model),
+		ShlImm(_, _)            => X86CpuModel.op_shift(model),
+		ShrImm(_, _)            => X86CpuModel.op_shift(model),
+		ShlCl(_)                => X86CpuModel.op_shift(model),
+		ShrCl(_)                => X86CpuModel.op_shift(model),
+		Lea(_, _, _, _, _)      => X86CpuModel.op_lea(model),
+		CMov(_, _, _)           => X86CpuModel.op_cmov(model),
+		Load(_, _, _)           => X86CpuModel.op_load(model),
+		LoadIdx(_, _, _, _, _)  => X86CpuModel.op_load(model),
+		Store(_, _, _)          => X86CpuModel.op_store(model),
+		StoreIdx(_, _, _, _, _) => X86CpuModel.op_store(model),
+		Jmp(_)                  => X86CpuModel.op_branch(model),
+		Jcc(_, _)               => X86CpuModel.op_branch(model),
+		Call(_)                 => X86CpuModel.op_branch(model),
+		Ret                     => X86CpuModel.op_branch(model),
+		CallReg(_)              => X86CpuModel.op_branch(model),
+		CallMem(_, _)           => X86CpuModel.op_branch(model),
+		Push(_)                 => X86CpuModel.op_push_pop(model),
+		Pop(_)                  => X86CpuModel.op_push_pop(model),
+		Nop                     => X86OpSpec.new(0, 0, 0),
+		_                       => X86CpuModel.op_alu(model),
+	}
+
+// ---- 3. Greedy 7-port contention solver & integer helpers
+
+raw let rec sim_zero_list := {n, acc} =>
+	if (is_zero(n)) { acc } else { sim_zero_list(nat_pred(n), [0, ...acc]) }
+
+raw let SIM_ZERO_REGS := sim_zero_list(16, [])
+raw let SIM_ZERO_PORTS := sim_zero_list(7, [])
+
+raw let sim_rget := {rs, r} => raw_nth(rs, Reg.code(r))
+raw let sim_rset := {rs, r, v} => raw_list_set_at(rs, Reg.code(r), v)
+
+raw let sim_sib_ready := {rs, base, idx} => {
+	let rb := sim_rget(rs, base)
+	if (Reg.code(idx) == 4) { rb } else { raw_nat_max(rb, sim_rget(rs, idx)) }
+}
+
+raw let rec sim_div_go := {a, b, q} =>
+	if (nat_le(b, a)) { sim_div_go(a - b, b, succ(q)) } else { q }
+
+raw let sim_div_ceil := {a, b} =>
+	if (is_zero(a) || is_zero(b)) { 0 }
+	else if (b == 1) { a }
+	else { sim_div_go(a + nat_pred(b), b, 0) }
+
+raw let rec sim_list_max := {xs, acc} =>
+	match xs {
+		[] => acc,
+		[h, ...tl] => sim_list_max(tl, raw_nat_max(acc, h)),
+	}
+
+raw let sim_mask_bits7 := {m} => {
+	let b6 := nat_le(64, m)
+	let m5 := if (b6) { m - 64 } else { m }
+	let b5 := nat_le(32, m5)
+	let m4 := if (b5) { m5 - 32 } else { m5 }
+	let b4 := nat_le(16, m4)
+	let m3 := if (b4) { m4 - 16 } else { m4 }
+	let b3 := nat_le(8, m3)
+	let m2 := if (b3) { m3 - 8 } else { m3 }
+	let b2 := nat_le(4, m2)
+	let m1 := if (b2) { m2 - 4 } else { m2 }
+	let b1 := nat_le(2, m1)
+	let m0 := if (b1) { m1 - 2 } else { m1 }
+	let b0 := nat_le(1, m0)
+	[b0, b1, b2, b3, b4, b5, b6]
+}
+
+raw let rec sim_pick_port_go := {idx, best, ps, bs} =>
+	match ps {
+		[] => best,
+		[p, ...ptl] =>
+			match bs {
+				[] => best,
+				[en, ...btl] => {
+					let (found, (_, bval)) := best
+					let next_best :=
+						if (not(en)) { best }
+						else if (not(found) || nat_lt(p, bval)) { (true, (idx, p)) }
+						else { best }
+					sim_pick_port_go(succ(idx), next_best, ptl, btl)
+				},
+			},
+	}
+
+raw let rec sim_assign_ports := {ports, bits7, count} =>
+	if (is_zero(count)) { ports }
+	else {
+		let (found, (bidx, bval)) := sim_pick_port_go(0, (false, (0, 0)), ports, bits7)
+		if (not(found)) { ports }
+		else { sim_assign_ports(raw_list_set_at(ports, bidx, succ(bval)), bits7, nat_pred(count)) }
+	}
+
+// ---- 4. Block & multi-iteration OOO pipeline simulation
+
+raw let rec sim_run_block := {model, state, xs} =>
+	match xs {
+		[] => state,
+		[h, ...tl] => {
+			let (dep, (ports, (iss_u, ret_u))) := state
+			let (rs, (fl, md)) := dep
+			let next_jcc :=
+				if (tl.is_nil) { false }
+				else { match tl.head { Jcc(_, _) => true, _ => false } }
+			let (is_cmp, cmp_in) :=
+				if (X86CpuModel.macro_fusion(model) && next_jcc) {
+					match h {
+						Cmp(a, b)       => (true, raw_nat_max(sim_rget(rs, a), sim_rget(rs, b))),
+						Test(a, b)      => (true, raw_nat_max(sim_rget(rs, a), sim_rget(rs, b))),
+						CmpImm32(a, _)  => (true, sim_rget(rs, a)),
+						TestImm32(a, _) => (true, sim_rget(rs, a)),
+						_               => (false, 0),
+					}
+				} else { (false, 0) }
+			let (is_zero_id, zero_dst) :=
+				if (X86CpuModel.zero_idiom(model)) {
+					match h {
+						Xor(d, s) => (Reg.code(d) == Reg.code(s), d),
+						Sub(d, s) => (Reg.code(d) == Reg.code(s), d),
+						_         => (false, Reg.RAX),
+					}
+				} else { (false, Reg.RAX) }
+			if (is_cmp) {
+				let spec := X86CpuModel.op_branch(model)
+				let u := X86OpSpec.uops(spec)
+				let dn := cmp_in + X86OpSpec.lat(spec)
+				let ports1 := sim_assign_ports(ports, sim_mask_bits7(X86OpSpec.port_mask(spec)), u)
+				let st1 := ((rs, (dn, raw_nat_max(md, dn))), (ports1, (iss_u + u, ret_u + u)))
+				sim_run_block(model, st1, tl.tail)
+			} else if (is_zero_id) {
+				let st1 := ((sim_rset(rs, zero_dst, 0), (0, md)), (ports, (iss_u, succ(ret_u))))
+				sim_run_block(model, st1, tl)
+			} else {
+				let spec := x86_sim_instr_spec(model, h)
+				let lat := X86OpSpec.lat(spec)
+				let u := X86OpSpec.uops(spec)
+				let dep1 :=
+					match h {
+						MovImm(d, _) => (sim_rset(rs, d, lat), (fl, raw_nat_max(md, lat))),
+						MovReg(d, s) => {
+							let dn := sim_rget(rs, s) + lat
+							(sim_rset(rs, d, dn), (fl, raw_nat_max(md, dn)))
+						},
+						Add(d, s) => {
+							let dn := raw_nat_max(sim_rget(rs, d), sim_rget(rs, s)) + lat
+							(sim_rset(rs, d, dn), (dn, raw_nat_max(md, dn)))
+						},
+						Sub(d, s) => {
+							let dn := raw_nat_max(sim_rget(rs, d), sim_rget(rs, s)) + lat
+							(sim_rset(rs, d, dn), (dn, raw_nat_max(md, dn)))
+						},
+						And(d, s) => {
+							let dn := raw_nat_max(sim_rget(rs, d), sim_rget(rs, s)) + lat
+							(sim_rset(rs, d, dn), (dn, raw_nat_max(md, dn)))
+						},
+						Or(d, s) => {
+							let dn := raw_nat_max(sim_rget(rs, d), sim_rget(rs, s)) + lat
+							(sim_rset(rs, d, dn), (dn, raw_nat_max(md, dn)))
+						},
+						Xor(d, s) => {
+							let dn := raw_nat_max(sim_rget(rs, d), sim_rget(rs, s)) + lat
+							(sim_rset(rs, d, dn), (dn, raw_nat_max(md, dn)))
+						},
+						AddImm32(d, _) => {
+							let dn := sim_rget(rs, d) + lat
+							(sim_rset(rs, d, dn), (dn, raw_nat_max(md, dn)))
+						},
+						SubImm32(d, _) => {
+							let dn := sim_rget(rs, d) + lat
+							(sim_rset(rs, d, dn), (dn, raw_nat_max(md, dn)))
+						},
+						AndImm32(d, _) => {
+							let dn := sim_rget(rs, d) + lat
+							(sim_rset(rs, d, dn), (dn, raw_nat_max(md, dn)))
+						},
+						IMul(d, s) => {
+							let dn := raw_nat_max(sim_rget(rs, d), sim_rget(rs, s)) + lat
+							(sim_rset(rs, d, dn), (fl, raw_nat_max(md, dn)))
+						},
+						ShlImm(d, _) => {
+							let dn := sim_rget(rs, d) + lat
+							(sim_rset(rs, d, dn), (fl, raw_nat_max(md, dn)))
+						},
+						ShrImm(d, _) => {
+							let dn := sim_rget(rs, d) + lat
+							(sim_rset(rs, d, dn), (fl, raw_nat_max(md, dn)))
+						},
+						ShlCl(d) => {
+							let dn := raw_nat_max(sim_rget(rs, d), sim_rget(rs, Reg.RCX)) + lat
+							(sim_rset(rs, d, dn), (fl, raw_nat_max(md, dn)))
+						},
+						ShrCl(d) => {
+							let dn := raw_nat_max(sim_rget(rs, d), sim_rget(rs, Reg.RCX)) + lat
+							(sim_rset(rs, d, dn), (fl, raw_nat_max(md, dn)))
+						},
+						Cmp(a, b) => {
+							let dn := raw_nat_max(sim_rget(rs, a), sim_rget(rs, b)) + lat
+							(rs, (dn, raw_nat_max(md, dn)))
+						},
+						Test(a, b) => {
+							let dn := raw_nat_max(sim_rget(rs, a), sim_rget(rs, b)) + lat
+							(rs, (dn, raw_nat_max(md, dn)))
+						},
+						CmpImm32(a, _) => {
+							let dn := sim_rget(rs, a) + lat
+							(rs, (dn, raw_nat_max(md, dn)))
+						},
+						TestImm32(a, _) => {
+							let dn := sim_rget(rs, a) + lat
+							(rs, (dn, raw_nat_max(md, dn)))
+						},
+						Load(d, base, _) => {
+							let dn := sim_rget(rs, base) + lat
+							(sim_rset(rs, d, dn), (fl, raw_nat_max(md, dn)))
+						},
+						Store(base, _, src) => {
+							let dn := raw_nat_max(sim_rget(rs, base), sim_rget(rs, src)) + lat
+							(rs, (fl, raw_nat_max(md, dn)))
+						},
+						Lea(d, base, idx, _, _) => {
+							let dn := sim_sib_ready(rs, base, idx) + lat
+							(sim_rset(rs, d, dn), (fl, raw_nat_max(md, dn)))
+						},
+						LoadIdx(d, base, idx, _, _) => {
+							let dn := sim_sib_ready(rs, base, idx) + lat
+							(sim_rset(rs, d, dn), (fl, raw_nat_max(md, dn)))
+						},
+						StoreIdx(base, idx, _, _, src) => {
+							let dn := raw_nat_max(sim_sib_ready(rs, base, idx), sim_rget(rs, src)) + lat
+							(rs, (fl, raw_nat_max(md, dn)))
+						},
+						CMov(_, d, s) => {
+							let dn := raw_nat_max(raw_nat_max(sim_rget(rs, d), sim_rget(rs, s)), fl) + lat
+							(sim_rset(rs, d, dn), (fl, raw_nat_max(md, dn)))
+						},
+						Jcc(_, _) => {
+							let dn := fl + lat
+							(rs, (fl, raw_nat_max(md, dn)))
+						},
+						Push(r) => {
+							let dn := raw_nat_max(sim_rget(rs, r), sim_rget(rs, Reg.RSP)) + lat
+							(sim_rset(rs, Reg.RSP, dn), (fl, raw_nat_max(md, dn)))
+						},
+						Pop(d) => {
+							let dn := sim_rget(rs, Reg.RSP) + lat
+							let rs1 := sim_rset(rs, Reg.RSP, dn)
+							(sim_rset(rs1, d, dn), (fl, raw_nat_max(md, dn)))
+						},
+						CallReg(r) => {
+							let dn := sim_rget(rs, r) + lat
+							(rs, (fl, raw_nat_max(md, dn)))
+						},
+						CallMem(base, _) => {
+							let dn := sim_rget(rs, base) + lat
+							(rs, (fl, raw_nat_max(md, dn)))
+						},
+						_ => (rs, (fl, raw_nat_max(md, lat))),
+					}
+				let ports1 := sim_assign_ports(ports, sim_mask_bits7(X86OpSpec.port_mask(spec)), u)
+				let ret_inc := if (is_zero(u)) { 1 } else { u }
+				let st1 := (dep1, (ports1, (iss_u + u, ret_u + ret_inc)))
+				sim_run_block(model, st1, tl)
+			}
+		},
+	}
+
+raw let rec sim_run_iters := {model, block, state, rem} =>
+	if (is_zero(rem)) { state }
+	else { sim_run_iters(model, block, sim_run_block(model, state, block), nat_pred(rem)) }
+
+// ---- 5. Public simulator entrypoints (`x86_sim_loop_x4`, `x86_sim_block_x4`)
+
+/// Simulate `iters` back-to-back iterations of `block` under `model`, returning steady-state quarter-cycles/iter.
+raw x86_sim_loop_x4 :: {model : X86CpuModel, block : List(XInstr), iters : Nat} -> Nat :=>
+	if (is_zero(iters) || block.is_nil) { 0 }
+	else {
+		let init_st := ((SIM_ZERO_REGS, (0, 0)), (SIM_ZERO_PORTS, (0, 0)))
+		let st1 := sim_run_block(model, init_st, block)
+		let ((_, (_, d1)), _) := st1
+		let ((_, (_, dn)), (ports, (iss_u, ret_u))) := sim_run_iters(model, block, st1, nat_pred(iters))
+		let crit_x4 :=
+			if (iters == 1) { d1 * 4 }
+			else { sim_div_ceil((dn - d1) * 4, nat_pred(iters)) }
+		let port_x4 := sim_div_ceil(sim_list_max(ports, 0) * 4, iters)
+		let iw := X86CpuModel.issue_width(model)
+		let rw := X86CpuModel.retire_width(model)
+		let issue_x4 :=
+			if (is_zero(iw)) { sim_div_ceil(iss_u * 4, iters) }
+			else { sim_div_ceil(iss_u * 4, iters * iw) }
+		let retire_x4 :=
+			if (is_zero(rw)) { sim_div_ceil(ret_u * 4, iters) }
+			else { sim_div_ceil(ret_u * 4, iters * rw) }
+		let rob := X86CpuModel.rob_size(model)
+		let iter_uops := sim_div_ceil(ret_u, iters)
+		let rob_num := d1 * iter_uops * 4
+		let rob_x4 :=
+			if (is_zero(rob) || is_zero(rob_num)) { 0 }
+			else if (rob == 1) { rob_num }
+			else { sim_div_go(rob_num, rob, 0) }
+		let tp_x4 := raw_nat_max(port_x4, raw_nat_max(issue_x4, retire_x4))
+		raw_nat_max(crit_x4, raw_nat_max(tp_x4, rob_x4))
+	}
+
+/// Predict steady-state quarter-cycles per iteration for `block` under `model` (4 unrolled iterations).
+raw x86_sim_block_x4 :: {model : X86CpuModel, block : List(XInstr)} -> Nat :=>
+	x86_sim_loop_x4(model, block, 4)

@@ -1,0 +1,1785 @@
+// Self-Hosted Pure-Disp Multi-File `PreCir -> FO_IR` Extractor (`lib/flywheel/core_extract.disp`).
+//
+// Lowers evaluated Disp functions + their transitive `(Tree, PreCir)` core maps (produced by
+// `lib/frontend/module.disp:art_core_map`) directly into `lib/wasm/fo_compiler.disp` `FoMod` IR
+// plus CompCert-style provenance (`known_map`, `peer_table`, `spec_table`, `as_opt`, `fn_specs`,
+// `remap`) directly consumable by `Fo.verify_core_mod` and `Fo.verify_opt_mod`.
+//
+// Written 100% pure first-order `raw` Disp (zero higher-order callbacks or closures) so
+// `lib/x86/fo_x86.disp` compiles `core_extract.disp` itself cleanly to native x86-64.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth, prefer-match, no-deep-pair-chain, inline-single-use-lambda)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../frontend/state.disp"
+
+// ---- 1. Prelude Handle Bundle (`mk_fo_prelude`, `fo_default_prelude`)
+
+raw let ce_opt_handle := {handles, k1, k2, dflt} => {
+	let h1 := raw_assoc_lookup(handles, k1)
+	if (is_stem(h1)) { h1.fst }
+	else if (k2 != "") {
+		let h2 := raw_assoc_lookup(handles, k2)
+		if (is_stem(h2)) { h2.fst } else { dflt }
+	} else { dflt }
+}
+
+raw let ce_opt_tag_handle := {handles, k} => {
+	let h := raw_assoc_lookup(handles, k)
+	if (not(is_stem(h))) { pair("None", t) }
+	else {
+		let v := h.fst
+		if (is_fork(v) && (v.fst == "Some" || v.fst == "None")) { v }
+		else { pair("Some", v) }
+	}
+}
+
+/// Build a prelude combinator handle bundle from an association list `List(Pair(String, Tree))`.
+/// Supports keys `"fix"`, `"cond"`/`"if_then_else"`, `"select"`, `"select_lazy"`, `"triage"`,
+/// `"pair"`, `"cons"`, `"succ"`, `"fst"`/`"pair_fst"`, `"head"`, `"stem_child"`,
+/// `"snd"`/`"pair_snd"`, `"nat_pred"`, `"tail"`, `"is_leaf"`, `"is_zero"`, `"is_nil"`,
+/// `"is_stem"`, `"is_fork"`, `"tree_eq"`, `"not"`, `"and"`, `"or"`, `"as"`, and `"enum_tag"`.
+/// Any omitted key defaults to the standard `prelude.disp` / `list.disp` handle.
+raw mk_fo_prelude :: {handles : List(Tree)} -> Tree :=> {
+	let fix_h := ce_opt_handle(handles, "fix", "", fix)
+	let cond_h := ce_opt_handle(handles, "cond", "if_then_else", cond)
+	let sel_h := ce_opt_handle(handles, "select", "", select)
+	let sel_lazy_h := ce_opt_handle(handles, "select_lazy", "", select_lazy)
+	let tri_h := ce_opt_handle(handles, "triage", "", triage)
+
+	let pair_h := ce_opt_handle(handles, "pair", "", pair)
+	let cons_h := ce_opt_handle(handles, "cons", "", cons)
+	let succ_h := ce_opt_handle(handles, "succ", "", succ)
+	let fst_h := ce_opt_handle(handles, "fst", "pair_fst", pair_fst)
+	let head_h := ce_opt_handle(handles, "head", "", head)
+	let stem_ch_h := ce_opt_handle(handles, "stem_child", "", stem_child)
+	let snd_h := ce_opt_handle(handles, "snd", "pair_snd", pair_snd)
+	let pred_h := ce_opt_handle(handles, "nat_pred", "", nat_pred)
+	let tail_h := ce_opt_handle(handles, "tail", "", tail)
+
+	let is_l_h := ce_opt_handle(handles, "is_leaf", "", is_leaf)
+	let is_z_h := ce_opt_handle(handles, "is_zero", "", is_zero)
+	let is_n_h := ce_opt_handle(handles, "is_nil", "", is_nil)
+	let is_s_h := ce_opt_handle(handles, "is_stem", "", is_stem)
+	let is_f_h := ce_opt_handle(handles, "is_fork", "", is_fork)
+	let eq_h := ce_opt_handle(handles, "tree_eq", "", tree_eq)
+	let not_h := ce_opt_handle(handles, "not", "", not)
+	let and_h := ce_opt_handle(handles, "and", "", and)
+	let or_h := ce_opt_handle(handles, "or", "", or)
+
+	let as_opt := ce_opt_tag_handle(handles, "as")
+	let enum_tag_opt := ce_opt_tag_handle(handles, "enum_tag")
+
+	let g_ctrl := pair(fix_h, pair(cond_h, pair(sel_h, pair(sel_lazy_h, tri_h))))
+	let g_data := pair(pair_h, pair(cons_h, pair(succ_h, pair(fst_h, pair(head_h, pair(stem_ch_h, pair(snd_h, pair(pred_h, tail_h))))))))
+	let g_pred := pair(is_l_h, pair(is_z_h, pair(is_n_h, pair(is_s_h, pair(is_f_h, pair(eq_h, pair(not_h, pair(and_h, or_h))))))))
+	let g_extra := pair(as_opt, enum_tag_opt)
+	pair("FoPrelude", pair(g_ctrl, pair(g_data, pair(g_pred, g_extra))))
+}
+
+/// Default prelude handle bundle constructed from `prelude.disp` and `list.disp`.
+raw fo_default_prelude :: Tree := mk_fo_prelude([])
+
+raw let pre_ctrl := {pre} => pre.snd.fst
+raw let pre_data := {pre} => pre.snd.snd.fst
+raw let pre_pred := {pre} => pre.snd.snd.snd.fst
+raw let pre_extra := {pre} => pre.snd.snd.snd.snd
+
+raw let pre_fix := {pre} => pre_ctrl(pre).fst
+raw let pre_cond := {pre} => pre_ctrl(pre).snd.fst
+raw let pre_select := {pre} => pre_ctrl(pre).snd.snd.fst
+raw let pre_select_lazy := {pre} => pre_ctrl(pre).snd.snd.snd.fst
+raw let pre_triage := {pre} => pre_ctrl(pre).snd.snd.snd.snd
+
+raw let pre_pair := {pre} => pre_data(pre).fst
+raw let pre_cons := {pre} => pre_data(pre).snd.fst
+raw let pre_succ := {pre} => pre_data(pre).snd.snd.fst
+raw let pre_fst := {pre} => pre_data(pre).snd.snd.snd.fst
+raw let pre_head := {pre} => pre_data(pre).snd.snd.snd.snd.fst
+raw let pre_stem_child := {pre} => pre_data(pre).snd.snd.snd.snd.snd.fst
+raw let pre_snd := {pre} => pre_data(pre).snd.snd.snd.snd.snd.snd.fst
+raw let pre_nat_pred := {pre} => pre_data(pre).snd.snd.snd.snd.snd.snd.snd.fst
+raw let pre_tail := {pre} => pre_data(pre).snd.snd.snd.snd.snd.snd.snd.snd
+
+raw let pre_is_leaf := {pre} => pre_pred(pre).fst
+raw let pre_is_zero := {pre} => pre_pred(pre).snd.fst
+raw let pre_is_nil := {pre} => pre_pred(pre).snd.snd.fst
+raw let pre_is_stem := {pre} => pre_pred(pre).snd.snd.snd.fst
+raw let pre_is_fork := {pre} => pre_pred(pre).snd.snd.snd.snd.fst
+raw let pre_tree_eq := {pre} => pre_pred(pre).snd.snd.snd.snd.snd.fst
+raw let pre_not := {pre} => pre_pred(pre).snd.snd.snd.snd.snd.snd.fst
+raw let pre_and := {pre} => pre_pred(pre).snd.snd.snd.snd.snd.snd.snd.fst
+raw let pre_or := {pre} => pre_pred(pre).snd.snd.snd.snd.snd.snd.snd.snd
+
+raw let pre_as_opt := {pre} => pre_extra(pre).fst
+
+raw let pre_prim_arity := {pre, h} =>
+	if (h == t) { pair("None", t) }
+	else if (h == pre_is_leaf(pre) || h == pre_is_zero(pre) || h == pre_is_nil(pre)
+		|| h == pre_is_stem(pre) || h == pre_is_fork(pre)
+		|| h == pre_fst(pre) || h == pre_head(pre) || h == pre_stem_child(pre)
+		|| h == pre_snd(pre) || h == pre_nat_pred(pre) || h == pre_tail(pre)
+		|| h == pre_succ(pre) || h == pre_not(pre)) {
+		pair("Some", 1)
+	}
+	else if (h == pre_pair(pre) || h == pre_cons(pre) || h == pre_tree_eq(pre)
+		|| h == pre_and(pre) || h == pre_or(pre)) {
+		pair("Some", 2)
+	}
+	else { pair("None", t) }
+
+raw let pre_is_reserved := {pre, h} =>
+	h == t
+	|| h == pre_fix(pre) || h == pre_cond(pre) || h == pre_select(pre)
+	|| h == pre_select_lazy(pre) || h == pre_triage(pre)
+	|| pre_prim_arity(pre, h).fst == "Some"
+
+// ---- 2. First-Order List, Association, & `PreCir` Helpers
+
+raw let rec ce_take := {n, xs} =>
+	if (is_zero(n) || xs.is_nil) { [] } else { cons(xs.head, ce_take(nat_pred(n), xs.tail)) }
+
+raw let rec ce_drop := {n, xs} =>
+	if (is_zero(n) || xs.is_nil) { xs } else { ce_drop(nat_pred(n), xs.tail) }
+
+raw let rec ce_remove_at := {idx, xs} =>
+	if (xs.is_nil) { [] }
+	else if (is_zero(idx)) { xs.tail }
+	else { cons(xs.head, ce_remove_at(nat_pred(idx), xs.tail)) }
+
+raw let rec ce_zip_slots := {xs, start} =>
+	if (xs.is_nil) { [] } else { cons(pair(xs.head, start), ce_zip_slots(xs.tail, succ(start))) }
+
+raw let rec ce_range_nats := {start, cnt} =>
+	if (is_zero(cnt)) { [] } else { cons(start, ce_range_nats(succ(start), nat_pred(cnt))) }
+
+raw let rec ce_slots_to_vars := {ss} =>
+	if (ss.is_nil) { [] } else { cons(pair("Var", ss.head), ce_slots_to_vars(ss.tail)) }
+
+raw let rec ce_assoc_rev := {xs, v} =>
+	if (xs.is_nil) { t }
+	else if (xs.head.snd == v) { t(xs.head.fst) }
+	else { ce_assoc_rev(xs.tail, v) }
+
+raw let rec ce_assoc_del := {xs, k} =>
+	if (xs.is_nil) { [] }
+	else if (xs.head.fst == k) { ce_assoc_del(xs.tail, k) }
+	else { cons(xs.head, ce_assoc_del(xs.tail, k)) }
+
+raw let ce_norm_opt_nat := {opt} =>
+	if (opt == t) { pair("None", t) }
+	else if (is_stem(opt)) { pair("Some", opt.fst) }
+	else if (is_fork(opt) && (opt.fst == "Some" || opt.fst == "None")) { opt }
+	else { pair("Some", opt) }
+
+raw let rec ce_uncurry_go := {e, acc} =>
+	if (e.fst == "CApp") { ce_uncurry_go(e.snd.fst, cons(e.snd.snd, acc)) }
+	else { pair(e, acc) }
+
+raw let ce_uncurry := {e} => ce_uncurry_go(e, [])
+
+raw let rec ce_apply_all := {args, f} =>
+	if (args.is_nil) { f } else { ce_apply_all(args.tail, pair("CApp", pair(f, args.head))) }
+
+raw let rec ce_peel_lams_all := {e, ps_rev} =>
+	if (e.fst == "CLam") { ce_peel_lams_all(e.snd.snd, cons(e.snd.fst, ps_rev)) }
+	else { pair(raw_rev(ps_rev), e) }
+
+raw let rec ce_peel_lams_lim := {e, lim, ps_rev} =>
+	if (is_zero(lim)) { pair(raw_rev(ps_rev), e) }
+	else if (e.fst == "CLam") { ce_peel_lams_lim(e.snd.snd, nat_pred(lim), cons(e.snd.fst, ps_rev)) }
+	else { pair(raw_rev(ps_rev), e) }
+
+raw let ce_peel_lams := {e, lim_opt} =>
+	if (lim_opt.fst == "Some") { ce_peel_lams_lim(e, lim_opt.snd, []) }
+	else { ce_peel_lams_all(e, []) }
+
+raw let rec ce_has_free := {e, v} => {
+	let (tag, arg) := e
+	if (tag == "CLit") { false }
+	else if (tag == "CVar") { arg == v }
+	else if (tag == "CApp") { ce_has_free(arg.fst, v) || ce_has_free(arg.snd, v) }
+	else if (tag == "CLam") { arg.fst != v && ce_has_free(arg.snd, v) }
+	else { false }
+}
+
+raw let rec ce_collect_fvs_go := {e, bound, acc_rev} => {
+	let (tag, arg) := e
+	if (tag == "CVar") {
+		if (raw_mem(bound, arg) || raw_mem(acc_rev, arg)) { acc_rev }
+		else { cons(arg, acc_rev) }
+	}
+	else if (tag == "CApp") {
+		let a1 := ce_collect_fvs_go(arg.fst, bound, acc_rev)
+		ce_collect_fvs_go(arg.snd, bound, a1)
+	}
+	else if (tag == "CLam") { ce_collect_fvs_go(arg.snd, cons(arg.fst, bound), acc_rev) }
+	else { acc_rev }
+}
+
+raw let rec ce_subst := {e, from, to, depth} => {
+	let (tag, arg) := e
+	if (tag == "CLit") { e }
+	else if (tag == "CVar") { if (arg == from) { to } else { e } }
+	else if (tag == "CApp") {
+		pair("CApp", pair(ce_subst(arg.fst, from, to, depth), ce_subst(arg.snd, from, to, depth)))
+	}
+	else if (tag == "CLam") {
+		if (arg.fst == from) { e }
+		else if (ce_has_free(to, arg.fst)) {
+			let fresh := pair("__csub", pair(depth, arg.fst))
+			let renamed := ce_subst(arg.snd, arg.fst, pair("CVar", fresh), succ(depth))
+			pair("CLam", pair(fresh, ce_subst(renamed, from, to, succ(depth))))
+		} else { pair("CLam", pair(arg.fst, ce_subst(arg.snd, from, to, depth))) }
+	}
+	else { e }
+}
+
+raw let rec ce_beta := {args, e, depth} =>
+	if (args.is_nil) { e }
+	else if (e.fst == "CLam") {
+		ce_beta(args.tail, ce_subst(e.snd.snd, e.snd.fst, args.head, depth), succ(depth))
+	}
+	else { ce_apply_all(args, e) }
+
+raw let rec ce_has_lam := {args} =>
+	if (args.is_nil) { false }
+	else if (args.head.fst == "CLam") { true }
+	else { ce_has_lam(args.tail) }
+
+raw let rec ce_contains_lit := {e, h} => {
+	let (tag, arg) := e
+	if (tag == "CLit") { arg == h }
+	else if (tag == "CVar") { false }
+	else if (tag == "CLam") { ce_contains_lit(arg.snd, h) }
+	else if (tag == "CApp") { ce_contains_lit(arg.fst, h) || ce_contains_lit(arg.snd, h) }
+	else { false }
+}
+
+raw let rec ce_expr_size_rem := {e, rem} =>
+	if (is_zero(rem)) { 0 }
+	else {
+		let (tag, arg) := e
+		if (tag == "CLit" || tag == "CVar") { nat_pred(rem) }
+		else if (tag == "CLam") { ce_expr_size_rem(arg.snd, nat_pred(rem)) }
+		else if (tag == "CApp") {
+			let r1 := ce_expr_size_rem(arg.fst, nat_pred(rem))
+			if (is_zero(r1)) { 0 } else { ce_expr_size_rem(arg.snd, r1) }
+		}
+		else { nat_pred(rem) }
+	}
+
+raw let ce_is_small_nonrec := {e, fix_h} =>
+	e.fst == "CLam"
+	&& not(ce_contains_lit(e, fix_h))
+	&& not(is_zero(ce_expr_size_rem(e, 257)))
+
+raw let rec ce_app_head := {e} =>
+	if (e.fst == "CApp") { ce_app_head(e.snd.fst) } else { e }
+
+raw let rec ce_calls_param := {e, params, shadowed} => {
+	let (tag, arg) := e
+	if (tag == "CApp") {
+		let hd := ce_app_head(arg.fst)
+		if (hd.fst == "CVar" && raw_mem(params, hd.snd) && not(raw_mem(shadowed, hd.snd))) { true }
+		else { ce_calls_param(arg.fst, params, shadowed) || ce_calls_param(arg.snd, params, shadowed) }
+	}
+	else if (tag == "CLam") { ce_calls_param(arg.snd, params, cons(arg.fst, shadowed)) }
+	else { false }
+}
+
+raw let ce_is_ho_comb := {e, fix_h} =>
+	if (not(ce_is_small_nonrec(e, fix_h))) { pair("None", t) }
+	else {
+		let (ps, body) := ce_peel_lams_all(e, [])
+		if (ps.is_nil) { pair("None", t) }
+		else if (ce_calls_param(body, ps, [])) { pair("Some", raw_len(ps)) }
+		else { pair("None", t) }
+	}
+
+// ---- 3. Root Unwrapping, Top-Level Peeling, & Tuple-Fixpoint Helpers
+
+raw let ce_record_known := {used, h, cir} =>
+	if (is_stem(raw_assoc_lookup(used, h))) { used } else { cons(pair(h, cir), used) }
+
+raw let rec ce_unwrap_go := {e, steps, seen, core_map, pre, used} =>
+	if (is_zero(steps)) { pair(e, used) }
+	else {
+		let (tag, arg) := e
+		let as_opt := pre_as_opt(pre)
+		if (tag == "CApp" && as_opt.fst == "Some") {
+			let (uh, uargs) := ce_uncurry(e)
+			if (uh.fst == "CLit" && uh.snd == as_opt.snd && raw_len(uargs) == 2) {
+				ce_unwrap_go(uargs.tail.head, nat_pred(steps), seen, core_map, pre, used)
+			} else { pair(e, used) }
+		}
+		else if (tag == "CLit" && not(pre_is_reserved(pre, arg)) && not(raw_mem(seen, arg))) {
+			let found := raw_assoc_lookup(core_map, arg)
+			if (is_stem(found)) {
+				let used1 := ce_record_known(used, arg, found.fst)
+				ce_unwrap_go(found.fst, nat_pred(steps), cons(arg, seen), core_map, pre, used1)
+			} else { pair(e, used) }
+		}
+		else { pair(e, used) }
+	}
+
+raw let ce_unwrap_root := {e, core_map, pre, used} => ce_unwrap_go(e, 8, [], core_map, pre, used)
+
+raw let ce_peel_fix_body := {e, lim_opt, fix_h} => {
+	let (uh, uargs) := ce_uncurry(e)
+	if (uh.fst == "CLit" && uh.snd == fix_h && raw_len(uargs) == 1 && uargs.head.fst == "CLam") {
+		let (sn, lbody) := uargs.head.snd
+		pair("Some", pair(sn, ce_peel_lams(lbody, lim_opt)))
+	} else { pair("None", t) }
+}
+
+raw let rec ce_eta_expand := {missing, idx, ps_rev, body} =>
+	if (is_zero(missing)) { pair(raw_rev(ps_rev), body) }
+	else {
+		let p := pair("__veta", idx)
+		ce_eta_expand(nat_pred(missing), succ(idx), cons(p, ps_rev), pair("CApp", pair(body, pair("CVar", p))))
+	}
+
+raw let rec ce_peel_top := {e, exp_opt, core_map, pre, used} => {
+	let (r, used1) := ce_unwrap_root(e, core_map, pre, used)
+	let fix_h := pre_fix(pre)
+	let top_fix := if (r.fst == "CApp") { ce_peel_fix_body(r, exp_opt, fix_h) } else { pair("None", t) }
+	if (top_fix.fst == "Some") {
+		let (sn, pb) := top_fix.snd
+		pair(pair(pair("Some", sn), pair([], pb)), used1)
+	} else {
+		let peeled0 := ce_peel_lams(r, exp_opt)
+		let (ps0, body0) := peeled0
+		let inner_fix := if (body0.fst == "CApp") { ce_peel_fix_body(body0, pair("None", t), fix_h) } else { pair("None", t) }
+		let cur :=
+			if (inner_fix.fst == "Some") {
+				let (sn, ip) := inner_fix.snd
+				let ip_len := raw_len(ip.fst)
+				let p0_len := raw_len(ps0)
+				let ok_ar := if (exp_opt.fst == "Some") { nat_le(raw_nat_add(p0_len, ip_len), exp_opt.snd) } else { true }
+				if (not(is_zero(ip_len)) && ok_ar) {
+					pair(pair("Some", sn), pair(ps0, pair(raw_append(ps0, ip.fst), ip.snd)))
+				} else { pair(pair("None", t), pair([], peeled0)) }
+			} else { pair(pair("None", t), pair([], peeled0)) }
+		let (sn_opt, caps, pb) := cur
+		let (params, body) := pb
+		let p_len := raw_len(params)
+		let target_res :=
+			if (exp_opt.fst == "Some") { pair(exp_opt, used1) }
+			else if (is_zero(p_len) && body.fst == "CLit") { pair(pre_prim_arity(pre, body.snd), used1) }
+			else if (is_zero(p_len) && body.fst == "CApp") {
+				let (uh, uargs) := ce_uncurry(body)
+				if (uh.fst == "CLit" && not(pre_is_reserved(pre, uh.snd))) {
+					let kh := raw_assoc_lookup(core_map, uh.snd)
+					if (is_stem(kh)) {
+						let used2 := ce_record_known(used1, uh.snd, kh.fst)
+						let (ht, used3) := ce_peel_top(kh.fst, pair("None", t), core_map, pre, used2)
+						let hlen := raw_len(ht.snd.snd.fst)
+						let alen := raw_len(uargs)
+						if (nat_lt(alen, hlen)) { pair(pair("Some", raw_nat_sub(hlen, alen)), used3) }
+						else { pair(pair("None", t), used3) }
+					} else { pair(pair("None", t), used1) }
+				} else { pair(pair("None", t), used1) }
+			}
+			else { pair(pair("None", t), used1) }
+		let (target_opt, used_fin) := target_res
+		if (target_opt.fst == "Some" && nat_lt(p_len, target_opt.snd)) {
+			let missing := raw_nat_sub(target_opt.snd, p_len)
+			let expanded := ce_eta_expand(missing, p_len, raw_rev(params), body)
+			pair(pair(sn_opt, pair(caps, expanded)), used_fin)
+		} else { pair(cur, used_fin) }
+	}
+}
+
+/// Rewrite `fst(self)` -> `CVar(fst_nm)` and `snd(self)` -> `CVar(snd_nm)` for manual tuple-of-fixpoints.
+/// Also beta-reduces trailing free-var args of `cond`/`select` so lambda-lifted `self` in `if` exposes `self.fst`/`self.snd`.
+raw let rec ce_rewrite_tup_fix := {pre, self_nm, fst_nm, snd_nm, e} => {
+	let (tag, arg) := e
+	if (tag == "CApp") {
+		let (f, x) := arg
+		if (f.fst == "CLit" && x.fst == "CVar" && x.snd == self_nm) {
+			let fh := f.snd
+			if (fh == pre_fst(pre) || fh == pre_head(pre) || fh == pre_stem_child(pre)) { pair("CVar", fst_nm) }
+			else if (fh == pre_snd(pre) || fh == pre_nat_pred(pre) || fh == pre_tail(pre)) { pair("CVar", snd_nm) }
+			else { pair("CApp", pair(f, x)) }
+		} else {
+			let (uh, uargs) := ce_uncurry(e)
+			let alen := raw_len(uargs)
+			if (uh.fst == "CLit" && uh.snd == pre_cond(pre) && nat_lt(3, alen)) {
+				let tr := ce_drop(3, uargs)
+				let c1 := ce_rewrite_tup_fix(pre, self_nm, fst_nm, snd_nm, uargs.head)
+				let th1 := ce_rewrite_tup_fix(pre, self_nm, fst_nm, snd_nm, ce_beta(tr, uargs.tail.head, 0))
+				let el1 := ce_rewrite_tup_fix(pre, self_nm, fst_nm, snd_nm, ce_beta(tr, uargs.tail.tail.head, 0))
+				ce_apply_all([c1, th1, el1], uh)
+			} else if (uh.fst == "CLit" && uh.snd == pre_select(pre) && nat_lt(3, alen)) {
+				let tr := ce_drop(3, uargs)
+				let th1 := ce_rewrite_tup_fix(pre, self_nm, fst_nm, snd_nm, ce_beta(tr, uargs.head, 0))
+				let el1 := ce_rewrite_tup_fix(pre, self_nm, fst_nm, snd_nm, ce_beta(tr, uargs.tail.head, 0))
+				let c1 := ce_rewrite_tup_fix(pre, self_nm, fst_nm, snd_nm, uargs.tail.tail.head)
+				ce_apply_all([th1, el1, c1], uh)
+			} else {
+				pair("CApp", pair(
+					ce_rewrite_tup_fix(pre, self_nm, fst_nm, snd_nm, f),
+					ce_rewrite_tup_fix(pre, self_nm, fst_nm, snd_nm, x)
+				))
+			}
+		}
+	}
+	else if (tag == "CLam") {
+		if (arg.fst == self_nm) { e }
+		else { pair("CLam", pair(arg.fst, ce_rewrite_tup_fix(pre, self_nm, fst_nm, snd_nm, arg.snd))) }
+	}
+	else { e }
+}
+
+// ---- 4. Immutable Extraction State (`ExtSt`) & Rec Helpers
+
+// `ExtSt = (next_idx, (fns_rev, (specs_rev, (peers, (spec_cache, (spec_prov_rev, used_known))))))`
+raw let st_empty := {used0} => pair(0, pair([], pair([], pair([], pair([], pair([], used0))))))
+raw let st_next_idx := {st} => st.fst
+raw let st_fns_rev := {st} => st.snd.fst
+raw let st_specs_rev := {st} => st.snd.snd.fst
+raw let st_peers := {st} => st.snd.snd.snd.fst
+raw let st_spec_cache := {st} => st.snd.snd.snd.snd.fst
+raw let st_spec_prov := {st} => st.snd.snd.snd.snd.snd.fst
+raw let st_used := {st} => st.snd.snd.snd.snd.snd.snd
+
+raw let st_set_used := {st, u} =>
+	pair(st_next_idx(st), pair(st_fns_rev(st), pair(st_specs_rev(st), pair(st_peers(st), pair(st_spec_cache(st), pair(st_spec_prov(st), u))))))
+
+raw let st_mark_peer_fail := {st, h} =>
+	pair(st_next_idx(st), pair(st_fns_rev(st), pair(st_specs_rev(st), pair(cons(pair(h, "Fail"), st_peers(st)), pair(st_spec_cache(st), pair(st_spec_prov(st), st_used(st)))))))
+
+raw let st_mark_spec_fail := {st, key} =>
+	pair(st_next_idx(st), pair(st_fns_rev(st), pair(st_specs_rev(st), pair(st_peers(st), pair(cons(pair(key, "Fail"), st_spec_cache(st)), pair(st_spec_prov(st), st_used(st)))))))
+
+raw let st_reserve_fn := {st, fn_spec} => {
+	let idx := st_next_idx(st)
+	let st1 := pair(succ(idx), pair(st_fns_rev(st), pair(cons(pair(idx, fn_spec), st_specs_rev(st)), pair(st_peers(st), pair(st_spec_cache(st), pair(st_spec_prov(st), st_used(st)))))))
+	pair(idx, st1)
+}
+
+raw let st_finish_fn := {st, idx, fo_fn} =>
+	pair(st_next_idx(st), pair(cons(pair(idx, fo_fn), st_fns_rev(st)), pair(st_specs_rev(st), pair(st_peers(st), pair(st_spec_cache(st), pair(st_spec_prov(st), st_used(st)))))))
+
+raw let st_add_peer := {st, h, fn_idx, arity} =>
+	pair(st_next_idx(st), pair(st_fns_rev(st), pair(st_specs_rev(st), pair(cons(pair(h, pair(fn_idx, arity)), st_peers(st)), pair(st_spec_cache(st), pair(st_spec_prov(st), st_used(st)))))))
+
+raw let st_add_spec := {st, key, fn_idx, prov_entry} =>
+	pair(st_next_idx(st), pair(st_fns_rev(st), pair(st_specs_rev(st), pair(st_peers(st), pair(cons(pair(key, pair(fn_idx, prov_entry.snd.snd.snd.snd.snd)), st_spec_cache(st)), pair(cons(pair(fn_idx, prov_entry), st_spec_prov(st)), st_used(st)))))))
+
+raw let ce_match_partial_rec := {arg, recs} => {
+	let (tag, pay) := arg
+	if (tag == "CVar") {
+		let rt := raw_assoc_lookup(recs, pay)
+		if (is_stem(rt)) {
+			let (fn_idx, arity, cap_slots) := rt.fst
+			pair("Some", pair(fn_idx, pair(arity, pair(cap_slots, []))))
+		} else { pair("None", t) }
+	}
+	else if (tag == "CApp") {
+		let (uh, uargs) := ce_uncurry(arg)
+		if (uh.fst == "CVar") {
+			let rt := raw_assoc_lookup(recs, uh.snd)
+			if (is_stem(rt)) {
+				let (fn_idx, arity, cap_slots) := rt.fst
+				let alen := raw_len(uargs)
+				if (not(is_zero(alen)) && nat_lt(alen, arity)) {
+					pair("Some", pair(fn_idx, pair(raw_nat_sub(arity, alen), pair(cap_slots, uargs))))
+				} else { pair("None", t) }
+			} else { pair("None", t) }
+		} else { pair("None", t) }
+	}
+	else { pair("None", t) }
+}
+
+raw let rec ce_find_rec_arg := {args, idx, recs} =>
+	if (args.is_nil) { pair("None", t) }
+	else {
+		let m := ce_match_partial_rec(args.head, recs)
+		if (m.fst == "Some") { pair("Some", pair(idx, m.snd)) }
+		else { ce_find_rec_arg(args.tail, succ(idx), recs) }
+	}
+
+raw let rec ce_expand_rec_caps := {slots, env, acc} =>
+	if (slots.is_nil) { acc }
+	else {
+		let nm := ce_assoc_rev(env, slots.head)
+		let acc1 := if (is_stem(nm) && not(raw_mem(acc, nm.fst))) { cons(nm.fst, acc) } else { acc }
+		ce_expand_rec_caps(slots.tail, env, acc1)
+	}
+
+raw let rec ce_collect_inner_caps := {fvs, env, recs, acc} =>
+	if (fvs.is_nil) { pair("Ok", raw_rev(acc)) }
+	else {
+		let v := fvs.head
+		let rt := raw_assoc_lookup(recs, v)
+		if (is_stem(rt)) {
+			let (_, _, cap_slots) := rt.fst
+			let acc1 := ce_expand_rec_caps(cap_slots, env, acc)
+			ce_collect_inner_caps(fvs.tail, env, recs, acc1)
+		} else if (is_stem(raw_assoc_lookup(env, v))) {
+			let acc1 := if (raw_mem(acc, v)) { acc } else { cons(v, acc) }
+			ce_collect_inner_caps(fvs.tail, env, recs, acc1)
+		} else { pair("Err", "inner fix captures unbound var") }
+	}
+
+raw let rec ce_names_to_fo_vars := {nms, env} =>
+	if (nms.is_nil) { [] }
+	else {
+		let hit := raw_assoc_lookup(env, nms.head)
+		cons(pair("Var", hit.fst), ce_names_to_fo_vars(nms.tail, env))
+	}
+
+raw let rec ce_remap_cap_slots := {ss, parent_env, child_env} =>
+	if (ss.is_nil) { pair("Some", []) }
+	else {
+		let nm := ce_assoc_rev(parent_env, ss.head)
+		if (not(is_stem(nm))) { pair("None", t) }
+		else {
+			let cs := raw_assoc_lookup(child_env, nm.fst)
+			if (not(is_stem(cs))) { pair("None", t) }
+			else {
+				let tl := ce_remap_cap_slots(ss.tail, parent_env, child_env)
+				if (tl.fst == "Some") { pair("Some", cons(cs.fst, tl.snd)) }
+				else { pair("None", t) }
+			}
+		}
+	}
+
+raw let rec ce_remap_recs := {recs, parent_env, child_env} =>
+	if (recs.is_nil) { [] }
+	else {
+		let (rname, rinfo) := recs.head
+		let (fn_idx, arity, cap_slots) := rinfo
+		let mapped := ce_remap_cap_slots(cap_slots, parent_env, child_env)
+		let rest := ce_remap_recs(recs.tail, parent_env, child_env)
+		if (mapped.fst == "Some") { cons(pair(rname, pair(fn_idx, pair(arity, mapped.snd))), rest) }
+		else { rest }
+	}
+
+raw let rec ce_wrap_applies := {base, extras} =>
+	if (extras.is_nil) { base }
+	else { ce_wrap_applies(pair("Apply", pair(base, extras.head)), extras.tail) }
+
+// ---- 5. Core `PreCir -> FO_IR` Lowering Engine (Exact 19 Rules of `Fo.verify_core_mod`)
+
+// `cfg = (pre, (core_map, max_fns))`
+// `lctx = (env, (recs, (next_slot, (depth, inline_depth))))`
+raw mutual {
+	let ce_lower_list := {cfg, lctx, st, xs} => {
+		let (_, _, next_slot, _, _) := lctx
+		if (xs.is_nil) { pair("Ok", pair([], pair(next_slot, st))) }
+		else {
+			let rh := ce_lower_expr(cfg, lctx, st, xs.head)
+			if (rh.fst != "Ok") { rh }
+			else {
+				let (he, s1, st1) := rh.snd
+				let rt := ce_lower_list(cfg, lctx, st1, xs.tail)
+				if (rt.fst != "Ok") { rt }
+				else {
+					let (te, s2, st2) := rt.snd
+					pair("Ok", pair(cons(he, te), pair(raw_nat_max(s1, s2), st2)))
+				}
+			}
+		}
+	}
+
+	let ce_try_lift_peer := {cfg, st, inline_depth, h} => {
+		let (pre, core_map, max_fns) := cfg
+		if (pre_is_reserved(pre, h)) { pair("No", st) }
+		else {
+			let hit := raw_assoc_lookup(st_peers(st), h)
+			if (is_stem(hit)) {
+				if (hit.fst == "Fail") { pair("No", st) }
+				else { pair("Ok", pair(hit.fst, st)) }
+			} else if (nat_le(max_fns, st_next_idx(st))) {
+				pair("No", st)
+			} else {
+				let kh := raw_assoc_lookup(core_map, h)
+				if (not(is_stem(kh))) { pair("No", st) }
+				else {
+					let peer_cir := kh.fst
+					let used1 := ce_record_known(st_used(st), h, peer_cir)
+					let (peeled, used2) := ce_peel_top(peer_cir, pair("None", t), core_map, pre, used1)
+					let (sn_opt, caps, pb) := peeled
+					let (params, body_c) := pb
+					let arity := raw_len(params)
+					if (is_zero(arity) || nat_lt(12, arity)) {
+						pair("No", st_mark_peer_fail(st, h))
+					} else {
+						let st_u := st_set_used(st, used2)
+						let (fn_idx, st_res) := st_reserve_fn(st_u, pair("Top", pair(peer_cir, pair("None", t))))
+						let st_reg := st_add_peer(st_res, h, fn_idx, arity)
+						let env0 := ce_zip_slots(params, 0)
+						let cap_cnt := raw_len(caps)
+						let recs0 :=
+							if (sn_opt.fst == "Some") {
+								[pair(sn_opt.snd, pair(fn_idx, pair(raw_nat_sub(arity, cap_cnt), ce_range_nats(0, cap_cnt))))]
+							} else { [] }
+						let child_lctx := pair(env0, pair(recs0, pair(arity, pair(0, inline_depth))))
+						let rb := ce_lower_expr(cfg, child_lctx, st_reg, body_c)
+						if (rb.fst != "Ok") { pair("No", st_mark_peer_fail(st, h)) }
+						else {
+							let (fo_body, max_slot, st_done) := rb.snd
+							let num_loc := raw_nat_sub(raw_nat_max(arity, max_slot), arity)
+							let fo_fn := pair("FoFn", pair(pair(arity, num_loc), fo_body))
+							pair("Ok", pair(pair(fn_idx, arity), st_finish_fn(st_done, fn_idx, fo_fn)))
+						}
+					}
+				}
+			}
+		}
+	}
+
+	let ce_try_lift_spec := {cfg, st, spec_req, inline_depth} => {
+		let (pre, core_map, max_fns) := cfg
+		let (h, k, target_idx, cap_cnt, rem_arity) := spec_req
+		let key := spec_req
+		let hit := raw_assoc_lookup(st_spec_cache(st), key)
+		if (is_stem(hit)) {
+			if (hit.fst == "Fail") { pair("No", st) }
+			else { pair("Ok", pair(hit.fst, st)) }
+		} else if (pre_is_reserved(pre, h) || nat_le(max_fns, st_next_idx(st))) {
+			pair("No", st)
+		} else {
+			let kh := raw_assoc_lookup(core_map, h)
+			if (not(is_stem(kh))) { pair("No", st) }
+			else {
+				let peer_cir := kh.fst
+				let used1 := ce_record_known(st_used(st), h, peer_cir)
+				let (peeled, used2) := ce_peel_top(peer_cir, pair("None", t), core_map, pre, used1)
+				let (sn_opt, _, pb) := peeled
+				let (orig_params, body_c) := pb
+				let orig_arity := raw_len(orig_params)
+				let total_ar := raw_nat_add(cap_cnt, raw_nat_sub(orig_arity, 1))
+				if (sn_opt.fst != "None" || is_zero(orig_arity) || not(nat_lt(k, orig_arity)) || nat_lt(14, total_ar)) {
+					pair("No", st_mark_spec_fail(st, key))
+				} else {
+					let cb_param := raw_nth(orig_params, k)
+					let other_params := ce_remove_at(k, orig_params)
+					let st_u := st_set_used(st, used2)
+					let fn_spec := pair("Spec", pair(h, pair(k, pair(target_idx, pair(cap_cnt, rem_arity)))))
+					let (fn_idx, st_res) := st_reserve_fn(st_u, fn_spec)
+					let prov_e := pair(h, pair(k, pair(target_idx, pair(cap_cnt, pair(rem_arity, orig_arity)))))
+					let st_reg := st_add_spec(st_res, key, fn_idx, prov_e)
+					let env0 := ce_zip_slots(other_params, cap_cnt)
+					let recs0 := [pair(cb_param, pair(target_idx, pair(rem_arity, ce_range_nats(0, cap_cnt))))]
+					let child_lctx := pair(env0, pair(recs0, pair(total_ar, pair(0, inline_depth))))
+					let rb := ce_lower_expr(cfg, child_lctx, st_reg, body_c)
+					if (rb.fst != "Ok") { pair("No", st_mark_spec_fail(st, key)) }
+					else {
+						let (fo_body, max_slot, st_done) := rb.snd
+						let num_loc := raw_nat_sub(raw_nat_max(total_ar, max_slot), total_ar)
+						let fo_fn := pair("FoFn", pair(pair(total_ar, num_loc), fo_body))
+						pair("Ok", pair(pair(fn_idx, orig_arity), st_finish_fn(st_done, fn_idx, fo_fn)))
+					}
+				}
+			}
+		}
+	}
+
+	let ce_lower_app_known := {cfg, lctx, st, h, args} => {
+		let (pre, core_map, _) := cfg
+		let (env, recs, next_slot, depth, inline_depth) := lctx
+		if (pre_is_reserved(pre, h)) { pair("Fallback", st) }
+		else {
+			let kh := raw_assoc_lookup(core_map, h)
+			if (not(is_stem(kh))) { pair("Fallback", st) }
+			else {
+				let peer_cir := kh.fst
+				let has_lam := ce_has_lam(args)
+				let (unwrapped, used_unw) := ce_unwrap_root(peer_cir, core_map, pre, ce_record_known(st_used(st), h, peer_cir))
+				let max_inl := if (ce_is_small_nonrec(unwrapped, pre_fix(pre))) { 64 } else { 16 }
+				// 8a. Inline CLam argument specialization
+				let r_lam :=
+					if (has_lam && unwrapped.fst == "CLam" && nat_lt(inline_depth, max_inl)) {
+						let spec_e := ce_beta(args, unwrapped, depth)
+						let lctx1 := pair(env, pair(recs, pair(next_slot, pair(succ(depth), succ(inline_depth)))))
+						ce_lower_expr(cfg, lctx1, st_set_used(st, used_unw), spec_e)
+					} else { pair("Skip", t) }
+				if (r_lam.fst == "Ok") { r_lam }
+				else {
+					// 8b. Rec-callback specialized peer (`Spec`)
+					let r_spec :=
+						if (not(has_lam) && not(recs.is_nil)) {
+							let found_rec := ce_find_rec_arg(args, 0, recs)
+							if (found_rec.fst == "Some") {
+								let (k, target_idx, rem_arity, cap_slots, cap_exprs) := found_rec.snd
+								let cap_cnt := raw_nat_add(raw_len(cap_slots), raw_len(cap_exprs))
+								let req := pair(h, pair(k, pair(target_idx, pair(cap_cnt, rem_arity))))
+								let ls := ce_try_lift_spec(cfg, st, req, inline_depth)
+								if (ls.fst != "Ok") { pair("Skip", ls.snd) }
+								else {
+									let (sp_info, st1) := ls.snd
+									let (sp_idx, orig_arity) := sp_info
+									if (not(nat_le(orig_arity, raw_len(args)))) { pair("Skip", st1) }
+									else {
+										let other_args := ce_remove_at(k, ce_take(orig_arity, args))
+										let extra_args := ce_drop(orig_arity, args)
+										let rc := ce_lower_list(cfg, lctx, st1, cap_exprs)
+										if (rc.fst != "Ok") { pair("Skip", st1) }
+										else {
+											let (ce_fo, s1, st2) := rc.snd
+											let ro := ce_lower_list(cfg, lctx, st2, other_args)
+											if (ro.fst != "Ok") { pair("Skip", st1) }
+											else {
+												let (oa_fo, s2, st3) := ro.snd
+												let re := ce_lower_list(cfg, lctx, st3, extra_args)
+												if (re.fst != "Ok") { pair("Skip", st1) }
+												else {
+													let (ex_fo, s3, st4) := re.snd
+													let all_args := raw_append(ce_slots_to_vars(cap_slots), raw_append(ce_fo, oa_fo))
+													let call_fo := ce_wrap_applies(pair("Call", pair(sp_idx, all_args)), ex_fo)
+													pair("Ok", pair(call_fo, pair(raw_nat_max(s1, raw_nat_max(s2, s3)), st4)))
+												}
+											}
+										}
+									}
+								}
+							} else { pair("Skip", st) }
+						} else { pair("Skip", st) }
+					if (r_spec.fst == "Ok") { r_spec }
+					else {
+						let st_s := r_spec.snd
+						// 8c. Small non-recursive higher-order combinator beta-inlining (`p_alt`, `eff_bind`, `ignore_then`, ...)
+						let r_ho :=
+							if (not(has_lam) && nat_lt(inline_depth, 48)) {
+								let ho := ce_is_ho_comb(unwrapped, pre_fix(pre))
+								if (ho.fst == "Some" && nat_le(ho.snd, raw_len(args))) {
+									let spec_e := ce_beta(args, unwrapped, depth)
+									let lctx1 := pair(env, pair(recs, pair(next_slot, pair(succ(depth), succ(inline_depth)))))
+									let used_ho := ce_record_known(st_used(st_s), h, peer_cir)
+									let (_, used_ho2) := ce_unwrap_root(peer_cir, core_map, pre, used_ho)
+									ce_lower_expr(cfg, lctx1, st_set_used(st_s, used_ho2), spec_e)
+								} else { pair("Skip", t) }
+							} else { pair("Skip", t) }
+						if (r_ho.fst == "Ok") { r_ho }
+						else if (not(has_lam)) {
+							// 8d. First-order peer lifting (`try_lift_peer`)
+							let lp := ce_try_lift_peer(cfg, st_s, inline_depth, h)
+							if (lp.fst != "Ok") { pair("Fallback", lp.snd) }
+							else {
+								let (p_info, st1) := lp.snd
+								let (p_idx, p_arity) := p_info
+								if (not(nat_le(p_arity, raw_len(args)))) { pair("Fallback", st1) }
+								else {
+									let ra := ce_lower_list(cfg, lctx, st1, ce_take(p_arity, args))
+									if (ra.fst != "Ok") { pair("Fallback", st1) }
+									else {
+										let (a_fo, s1, st2) := ra.snd
+										let re := ce_lower_list(cfg, lctx, st2, ce_drop(p_arity, args))
+										if (re.fst != "Ok") { pair("Fallback", st1) }
+										else {
+											let (ex_fo, s2, st3) := re.snd
+											let call_fo := ce_wrap_applies(pair("Call", pair(p_idx, a_fo)), ex_fo)
+											pair("Ok", pair(call_fo, pair(raw_nat_max(s1, s2), st3)))
+										}
+									}
+								}
+							}
+						} else { pair("Fallback", st_s) }
+					}
+				}
+			}
+		}
+	}
+
+	let ce_lower_apply_fallback := {cfg, lctx, st, hd_c, args} => {
+		let rh := ce_lower_expr(cfg, lctx, st, hd_c)
+		if (rh.fst != "Ok") { rh }
+		else {
+			let (hd_fo, s1, st1) := rh.snd
+			let ra := ce_lower_list(cfg, lctx, st1, args)
+			if (ra.fst != "Ok") { ra }
+			else {
+				let (args_fo, s2, st2) := ra.snd
+				pair("Ok", pair(ce_wrap_applies(hd_fo, args_fo), pair(raw_nat_max(s1, s2), st2)))
+			}
+		}
+	}
+
+	let ce_lower_expr := {cfg, lctx, st, e} => {
+		let (pre, _, max_fns) := cfg
+		let (env, recs, next_slot, depth, inline_depth) := lctx
+		let (tag, arg) := e
+		if (tag == "CVar") {
+			let hit := raw_assoc_lookup(env, arg)
+			if (is_stem(hit)) { pair("Ok", pair(pair("Var", hit.fst), pair(next_slot, st))) }
+			else { pair("Err", "core_extract: unbound variable") }
+		}
+		else if (tag == "CLit") {
+			if (arg == t) { pair("Ok", pair(pair("Leaf", t), pair(next_slot, st))) }
+			else if (arg == t(t)) { pair("Ok", pair(pair("Stem", pair("Leaf", t)), pair(next_slot, st))) }
+			else { pair("Ok", pair(pair("Const", arg), pair(next_slot, st))) }
+		}
+		else if (tag == "CLam") {
+			pair("Err", "core_extract: unapplied lambda value")
+		}
+		else if (tag == "CApp") {
+			let (hd, args) := ce_uncurry(e)
+			let alen := raw_len(args)
+			let as_opt := pre_as_opt(pre)
+			// 1. Beta-redex `({v} => b)(rhs, ...)`
+			if (hd.fst == "CLam") {
+				let (vx, vbody) := hd.snd
+				if (args.head.fst == "CLam" && nat_lt(inline_depth, 16)) {
+					let subbed := ce_apply_all(args.tail, ce_subst(vbody, vx, args.head, depth))
+					let lctx1 := pair(env, pair(recs, pair(next_slot, pair(succ(depth), succ(inline_depth)))))
+					ce_lower_expr(cfg, lctx1, st, subbed)
+				} else {
+					let rr := ce_lower_expr(cfg, lctx, st, args.head)
+					if (rr.fst != "Ok") { rr }
+					else {
+						let (rhs_fo, s1, st1) := rr.snd
+						let slot := next_slot
+						let env1 := cons(pair(vx, slot), env)
+						let lctx_b := pair(env1, pair(recs, pair(succ(slot), pair(succ(depth), inline_depth))))
+						let rb := ce_lower_expr(cfg, lctx_b, st1, ce_apply_all(args.tail, vbody))
+						if (rb.fst != "Ok") { rb }
+						else {
+							let (body_fo, s2, st2) := rb.snd
+							let ms := raw_nat_max(succ(slot), raw_nat_max(s1, s2))
+							pair("Ok", pair(pair("Let", pair(slot, pair(rhs_fo, body_fo))), pair(ms, st2)))
+						}
+					}
+				}
+			}
+			// 2. Inline `as(T, x)` cut
+			else if (as_opt.fst == "Some" && hd.fst == "CLit" && hd.snd == as_opt.snd && nat_le(2, alen)) {
+				let inner := ce_apply_all(args.tail.tail, args.tail.head)
+				ce_lower_expr(cfg, lctx, st, inner)
+			}
+			// 3. Nested `fix({go, p0, ...} => inner)(a0, ...)`
+			else if (hd.fst == "CLit" && hd.snd == pre_fix(pre) && nat_le(2, alen) && args.head.fst == "CLam") {
+				let (sn, lam_b) := args.head.snd
+				let (inner_ps, inner_body) := ce_peel_lams_all(lam_b, [])
+				let ip_len := raw_len(inner_ps)
+				let call_args := args.tail
+				if (is_zero(ip_len) || not(nat_le(ip_len, raw_len(call_args))) || nat_le(max_fns, st_next_idx(st))) {
+					ce_lower_apply_fallback(cfg, lctx, st, hd, args)
+				} else {
+					let fvs := raw_rev(ce_collect_fvs_go(inner_body, cons(sn, inner_ps), []))
+					let r_caps := ce_collect_inner_caps(fvs, env, recs, [])
+					if (r_caps.fst != "Ok") { pair("Err", r_caps.snd) }
+					else {
+						let caps := r_caps.snd
+						let cap_cnt := raw_len(caps)
+						let all_ps := raw_append(caps, inner_ps)
+						let total_ar := raw_len(all_ps)
+						let (fn_idx, st_res) := st_reserve_fn(st, pair("InnerFix", t))
+						let child_env := ce_zip_slots(all_ps, 0)
+						let base_recs := ce_remap_recs(recs, env, child_env)
+						let child_recs := cons(pair(sn, pair(fn_idx, pair(ip_len, ce_range_nats(0, cap_cnt)))), base_recs)
+						let child_lctx := pair(child_env, pair(child_recs, pair(total_ar, pair(succ(depth), inline_depth))))
+						let rb := ce_lower_expr(cfg, child_lctx, st_res, inner_body)
+						if (rb.fst != "Ok") { rb }
+						else {
+							let (in_fo, in_ms, st1) := rb.snd
+							let num_loc := raw_nat_sub(raw_nat_max(total_ar, in_ms), total_ar)
+							let fo_fn := pair("FoFn", pair(pair(total_ar, num_loc), in_fo))
+							let st2 := st_finish_fn(st1, fn_idx, fo_fn)
+							let rca := ce_lower_list(cfg, lctx, st2, ce_take(ip_len, call_args))
+							if (rca.fst != "Ok") { rca }
+							else {
+								let (ca_fo, s1, st3) := rca.snd
+								let rex := ce_lower_list(cfg, lctx, st3, ce_drop(ip_len, call_args))
+								if (rex.fst != "Ok") { rex }
+								else {
+									let (ex_fo, s2, st4) := rex.snd
+									let all_ca := raw_append(ce_names_to_fo_vars(caps, env), ca_fo)
+									let res_fo := ce_wrap_applies(pair("Call", pair(fn_idx, all_ca)), ex_fo)
+									pair("Ok", pair(res_fo, pair(raw_nat_max(s1, s2), st4)))
+								}
+							}
+						}
+					}
+				}
+			}
+			// 4. Direct recursive call `self(a0, ...)`
+			else if (hd.fst == "CVar" && is_stem(raw_assoc_lookup(recs, hd.snd))) {
+				let (fn_idx, arity, cap_slots) := raw_assoc_lookup(recs, hd.snd).fst
+				if (not(nat_le(arity, alen))) { pair("Err", "core_extract: under-applied recursive call") }
+				else {
+					let rca := ce_lower_list(cfg, lctx, st, ce_take(arity, args))
+					if (rca.fst != "Ok") { rca }
+					else {
+						let (ca_fo, s1, st1) := rca.snd
+						let rex := ce_lower_list(cfg, lctx, st1, ce_drop(arity, args))
+						if (rex.fst != "Ok") { rex }
+						else {
+							let (ex_fo, s2, st2) := rex.snd
+							let all_ca := raw_append(ce_slots_to_vars(cap_slots), ca_fo)
+							let res_fo := ce_wrap_applies(pair("Call", pair(fn_idx, all_ca)), ex_fo)
+							pair("Ok", pair(res_fo, pair(raw_nat_max(s1, s2), st2)))
+						}
+					}
+				}
+			}
+			// 5. Conditionals: `cond`, `select`, `select_lazy`
+			else if (hd.fst == "CLit" && hd.snd == pre_cond(pre) && nat_le(3, alen)) {
+				let trailing := ce_drop(3, args)
+				let rc := ce_lower_expr(cfg, lctx, st, args.head)
+				if (rc.fst != "Ok") { rc }
+				else {
+					let (c_fo, s1, st1) := rc.snd
+					let lctx_br := pair(env, pair(recs, pair(next_slot, pair(succ(depth), inline_depth))))
+					let rt := ce_lower_expr(cfg, lctx_br, st1, ce_beta(trailing, args.tail.head, depth))
+					if (rt.fst != "Ok") { rt }
+					else {
+						let (th_fo, s2, st2) := rt.snd
+						let re := ce_lower_expr(cfg, lctx_br, st2, ce_beta(trailing, args.tail.tail.head, depth))
+						if (re.fst != "Ok") { re }
+						else {
+							let (el_fo, s3, st3) := re.snd
+							pair("Ok", pair(pair("If", pair(c_fo, pair(th_fo, el_fo))), pair(raw_nat_max(s1, raw_nat_max(s2, s3)), st3)))
+						}
+					}
+				}
+			}
+			else if (hd.fst == "CLit" && hd.snd == pre_select(pre) && nat_le(3, alen)) {
+				let trailing := ce_drop(3, args)
+				let rc := ce_lower_expr(cfg, lctx, st, args.tail.tail.head)
+				if (rc.fst != "Ok") { rc }
+				else {
+					let (c_fo, s1, st1) := rc.snd
+					let lctx_br := pair(env, pair(recs, pair(next_slot, pair(succ(depth), inline_depth))))
+					let rt := ce_lower_expr(cfg, lctx_br, st1, ce_beta(trailing, args.head, depth))
+					if (rt.fst != "Ok") { rt }
+					else {
+						let (th_fo, s2, st2) := rt.snd
+						let re := ce_lower_expr(cfg, lctx_br, st2, ce_beta(trailing, args.tail.head, depth))
+						if (re.fst != "Ok") { re }
+						else {
+							let (el_fo, s3, st3) := re.snd
+							pair("Ok", pair(pair("If", pair(c_fo, pair(th_fo, el_fo))), pair(raw_nat_max(s1, raw_nat_max(s2, s3)), st3)))
+						}
+					}
+				}
+			}
+			else if (hd.fst == "CLit" && hd.snd == pre_select_lazy(pre) && alen == 3) {
+				let rc := ce_lower_expr(cfg, lctx, st, args.tail.tail.head)
+				if (rc.fst != "Ok") { rc }
+				else {
+					let (c_fo, s1, st1) := rc.snd
+					let unit_l := [pair("CLit", t)]
+					let lctx_br := pair(env, pair(recs, pair(next_slot, pair(succ(depth), inline_depth))))
+					let rt := ce_lower_expr(cfg, lctx_br, st1, ce_beta(unit_l, args.head, depth))
+					if (rt.fst != "Ok") { rt }
+					else {
+						let (th_fo, s2, st2) := rt.snd
+						let re := ce_lower_expr(cfg, lctx_br, st2, ce_beta(unit_l, args.tail.head, depth))
+						if (re.fst != "Ok") { re }
+						else {
+							let (el_fo, s3, st3) := re.snd
+							pair("Ok", pair(pair("If", pair(c_fo, pair(th_fo, el_fo))), pair(raw_nat_max(s1, raw_nat_max(s2, s3)), st3)))
+						}
+					}
+				}
+			}
+			// 6. `triage(on_l, on_s, on_f, scrut, ...trailing)`
+			else if (hd.fst == "CLit" && hd.snd == pre_triage(pre) && nat_le(4, alen)) {
+				let a0 := args.head
+				let r1 := args.tail
+				let a1 := r1.head
+				let r2 := r1.tail
+				let a2 := r2.head
+				let r3 := r2.tail
+				let a3 := r3.head
+				let trailing := r3.tail
+				let rsc := ce_lower_expr(cfg, lctx, st, a3)
+				if (rsc.fst != "Ok") { rsc }
+				else {
+					let (sc_fo, s0, st0) := rsc.snd
+					let slot := next_slot
+					let bslot := succ(succ(slot))
+					let nd := succ(depth)
+					let lctx_l := pair(env, pair(recs, pair(bslot, pair(nd, inline_depth))))
+					let rl := ce_lower_expr(cfg, lctx_l, st0, ce_beta(trailing, a0, depth))
+					if (rl.fst != "Ok") { rl }
+					else {
+						let (ol_fo, s1, st1) := rl.snd
+						let st_n := pair("__cst", depth)
+						let env_s := cons(pair(st_n, slot), env)
+						let lctx_s := pair(env_s, pair(recs, pair(bslot, pair(nd, inline_depth))))
+						let rs := ce_lower_expr(cfg, lctx_s, st1, ce_beta(cons(pair("CVar", st_n), trailing), a1, depth))
+						if (rs.fst != "Ok") { rs }
+						else {
+							let (os_fo, s2, st2) := rs.snd
+							let fl_n := pair("__cfl", depth)
+							let fr_n := pair("__cfr", depth)
+							let env_f := cons(pair(fl_n, slot), cons(pair(fr_n, succ(slot)), env))
+							let lctx_f := pair(env_f, pair(recs, pair(bslot, pair(nd, inline_depth))))
+							let rf := ce_lower_expr(cfg, lctx_f, st2, ce_beta(cons(pair("CVar", fl_n), cons(pair("CVar", fr_n), trailing)), a2, depth))
+							if (rf.fst != "Ok") { rf }
+							else {
+								let (of_fo, s3, st3) := rf.snd
+								let ms := raw_nat_max(bslot, raw_nat_max(s0, raw_nat_max(s1, raw_nat_max(s2, s3))))
+								pair("Ok", pair(pair("Triage", pair(sc_fo, pair(slot, pair(ol_fo, pair(os_fo, of_fo))))), pair(ms, st3)))
+							}
+						}
+					}
+				}
+			}
+			// 7. Tree constructors & basic prelude primitives
+			else if (hd.fst == "CLit" && hd.snd == t && alen == 1) {
+				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
+				if (r0.fst != "Ok") { r0 }
+				else { pair("Ok", pair(pair("Stem", r0.snd.fst), r0.snd.snd)) }
+			}
+			else if (hd.fst == "CLit" && (hd.snd == t || hd.snd == pre_pair(pre) || hd.snd == pre_cons(pre)) && alen == 2) {
+				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
+				if (r0.fst != "Ok") { r0 }
+				else {
+					let (l_fo, s1, st1) := r0.snd
+					let r1 := ce_lower_expr(cfg, lctx, st1, args.tail.head)
+					if (r1.fst != "Ok") { r1 }
+					else {
+						let (r_fo, s2, st2) := r1.snd
+						pair("Ok", pair(pair("Fork", pair(l_fo, r_fo)), pair(raw_nat_max(s1, s2), st2)))
+					}
+				}
+			}
+			else if (hd.fst == "CLit" && hd.snd == pre_succ(pre) && alen == 1) {
+				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
+				if (r0.fst != "Ok") { r0 }
+				else { pair("Ok", pair(pair("Fork", pair(pair("Leaf", t), r0.snd.fst)), r0.snd.snd)) }
+			}
+			else if (hd.fst == "CLit" && (hd.snd == pre_fst(pre) || hd.snd == pre_head(pre) || hd.snd == pre_stem_child(pre)) && alen == 1) {
+				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
+				if (r0.fst != "Ok") { r0 }
+				else { pair("Ok", pair(pair("Fst", r0.snd.fst), r0.snd.snd)) }
+			}
+			else if (hd.fst == "CLit" && (hd.snd == pre_snd(pre) || hd.snd == pre_nat_pred(pre) || hd.snd == pre_tail(pre)) && alen == 1) {
+				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
+				if (r0.fst != "Ok") { r0 }
+				else { pair("Ok", pair(pair("Snd", r0.snd.fst), r0.snd.snd)) }
+			}
+			else if (hd.fst == "CLit" && (hd.snd == pre_is_leaf(pre) || hd.snd == pre_is_zero(pre) || hd.snd == pre_is_nil(pre)) && alen == 1) {
+				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
+				if (r0.fst != "Ok") { r0 }
+				else { pair("Ok", pair(pair("IsTag", pair(0, r0.snd.fst)), r0.snd.snd)) }
+			}
+			else if (hd.fst == "CLit" && hd.snd == pre_is_stem(pre) && alen == 1) {
+				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
+				if (r0.fst != "Ok") { r0 }
+				else { pair("Ok", pair(pair("IsTag", pair(1, r0.snd.fst)), r0.snd.snd)) }
+			}
+			else if (hd.fst == "CLit" && hd.snd == pre_is_fork(pre) && alen == 1) {
+				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
+				if (r0.fst != "Ok") { r0 }
+				else { pair("Ok", pair(pair("IsTag", pair(2, r0.snd.fst)), r0.snd.snd)) }
+			}
+			else if (hd.fst == "CLit" && hd.snd == pre_tree_eq(pre) && alen == 2) {
+				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
+				if (r0.fst != "Ok") { r0 }
+				else {
+					let (a_fo, s1, st1) := r0.snd
+					let r1 := ce_lower_expr(cfg, lctx, st1, args.tail.head)
+					if (r1.fst != "Ok") { r1 }
+					else {
+						let (b_fo, s2, st2) := r1.snd
+						pair("Ok", pair(pair("Eq", pair(a_fo, b_fo)), pair(raw_nat_max(s1, s2), st2)))
+					}
+				}
+			}
+			else if (hd.fst == "CLit" && hd.snd == pre_not(pre) && alen == 1) {
+				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
+				if (r0.fst != "Ok") { r0 }
+				else { pair("Ok", pair(pair("Not", r0.snd.fst), r0.snd.snd)) }
+			}
+			else if (hd.fst == "CLit" && hd.snd == pre_and(pre) && alen == 2) {
+				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
+				if (r0.fst != "Ok") { r0 }
+				else {
+					let (a_fo, s1, st1) := r0.snd
+					let r1 := ce_lower_expr(cfg, lctx, st1, args.tail.head)
+					if (r1.fst != "Ok") { r1 }
+					else {
+						let (b_fo, s2, st2) := r1.snd
+						pair("Ok", pair(pair("If", pair(a_fo, pair(b_fo, pair("Stem", pair("Leaf", t))))), pair(raw_nat_max(s1, s2), st2)))
+					}
+				}
+			}
+			else if (hd.fst == "CLit" && hd.snd == pre_or(pre) && alen == 2) {
+				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
+				if (r0.fst != "Ok") { r0 }
+				else {
+					let (a_fo, s1, st1) := r0.snd
+					let r1 := ce_lower_expr(cfg, lctx, st1, args.tail.head)
+					if (r1.fst != "Ok") { r1 }
+					else {
+						let (b_fo, s2, st2) := r1.snd
+						pair("Ok", pair(pair("If", pair(a_fo, pair(pair("Leaf", t), b_fo))), pair(raw_nat_max(s1, s2), st2)))
+					}
+				}
+			}
+			// 8. Known peer calls (8a..8d) or clean `Apply` fallback (8e)
+			else if (hd.fst == "CLit") {
+				let rk := ce_lower_app_known(cfg, lctx, st, hd.snd, args)
+				if (rk.fst == "Ok") { rk }
+				else if (rk.fst == "Fallback") { ce_lower_apply_fallback(cfg, lctx, rk.snd, hd, args) }
+				else { rk }
+			}
+			else {
+				ce_lower_apply_fallback(cfg, lctx, st, hd, args)
+			}
+		}
+		else { pair("Err", "core_extract: unknown PreCir tag") }
+	}
+}
+
+// ---- 6. Certified Pure-Disp `FO_IR -> FO_IR` Optimizer (`ce_opt_mod`, matches `Fo.verify_opt_mod`)
+
+raw let rec ce_fo_is_pure := {e} => {
+	let (tag, arg) := e
+	if (tag == "Var" || tag == "Leaf" || tag == "Const") { true }
+	else if (tag == "Call" || tag == "Apply" || tag == "MemLoad" || tag == "MemStore" || tag == "Trap") { false }
+	else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { ce_fo_is_pure(arg) }
+	else if (tag == "IsTag") { ce_fo_is_pure(arg.snd) }
+	else if (tag == "Fork" || tag == "Eq") { ce_fo_is_pure(arg.fst) && ce_fo_is_pure(arg.snd) }
+	else if (tag == "Let") { let (_, r, b) := arg; ce_fo_is_pure(r) && ce_fo_is_pure(b) }
+	else if (tag == "If") { let (c, th, el) := arg; ce_fo_is_pure(c) && ce_fo_is_pure(th) && ce_fo_is_pure(el) }
+	else if (tag == "Triage") {
+		let (sc, _, ol, os, of_) := arg
+		ce_fo_is_pure(sc) && ce_fo_is_pure(ol) && ce_fo_is_pure(os) && ce_fo_is_pure(of_)
+	}
+	else { false }
+}
+
+raw mutual {
+	let ce_fo_uses_slot_list := {xs, slot} =>
+		if (xs.is_nil) { false }
+		else if (ce_fo_uses_slot(xs.head, slot)) { true }
+		else { ce_fo_uses_slot_list(xs.tail, slot) }
+
+	let ce_fo_uses_slot := {e, slot} => {
+		let (tag, arg) := e
+		if (tag == "Var") { arg == slot }
+		else if (tag == "Leaf" || tag == "Const" || tag == "Trap") { false }
+		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { ce_fo_uses_slot(arg, slot) }
+		else if (tag == "IsTag") { ce_fo_uses_slot(arg.snd, slot) }
+		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
+			ce_fo_uses_slot(arg.fst, slot) || ce_fo_uses_slot(arg.snd, slot)
+		}
+		else if (tag == "Let") {
+			let (s, r, b) := arg
+			ce_fo_uses_slot(r, slot) || s != slot && ce_fo_uses_slot(b, slot)
+		}
+		else if (tag == "If") {
+			let (c, th, el) := arg
+			ce_fo_uses_slot(c, slot) || ce_fo_uses_slot(th, slot) || ce_fo_uses_slot(el, slot)
+		}
+		else if (tag == "Triage") {
+			let (sc, s, ol, os, of_) := arg
+			ce_fo_uses_slot(sc, slot) || ce_fo_uses_slot(ol, slot)
+				|| s != slot && ce_fo_uses_slot(os, slot)
+				|| s != slot && succ(s) != slot && ce_fo_uses_slot(of_, slot)
+		}
+		else if (tag == "Call") { ce_fo_uses_slot_list(arg.snd, slot) }
+		else { true }
+	}
+}
+
+raw mutual {
+	let ce_fo_has_call_list := {xs} =>
+		if (xs.is_nil) { false }
+		else if (ce_fo_has_call(xs.head)) { true }
+		else { ce_fo_has_call_list(xs.tail) }
+
+	let ce_fo_has_call := {e} => {
+		let (tag, arg) := e
+		if (tag == "Call") { true }
+		else if (tag == "Var" || tag == "Leaf" || tag == "Const" || tag == "Trap") { false }
+		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { ce_fo_has_call(arg) }
+		else if (tag == "IsTag") { ce_fo_has_call(arg.snd) }
+		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") { ce_fo_has_call(arg.fst) || ce_fo_has_call(arg.snd) }
+		else if (tag == "Let") { let (_, r, b) := arg; ce_fo_has_call(r) || ce_fo_has_call(b) }
+		else if (tag == "If") { let (c, th, el) := arg; ce_fo_has_call(c) || ce_fo_has_call(th) || ce_fo_has_call(el) }
+		else if (tag == "Triage") {
+			let (sc, _, ol, os, of_) := arg
+			ce_fo_has_call(sc) || ce_fo_has_call(ol) || ce_fo_has_call(os) || ce_fo_has_call(of_)
+		}
+		else { false }
+	}
+}
+
+raw mutual {
+	let ce_fo_size_list := {xs, rem} =>
+		if (xs.is_nil || is_zero(rem)) { rem }
+		else {
+			let r1 := ce_fo_size_rem(xs.head, rem)
+			if (is_zero(r1)) { 0 } else { ce_fo_size_list(xs.tail, r1) }
+		}
+
+	let ce_fo_size_rem := {e, rem} =>
+		if (is_zero(rem)) { 0 }
+		else {
+			let (tag, arg) := e
+			let r0 := nat_pred(rem)
+			if (tag == "Var" || tag == "Leaf" || tag == "Const" || tag == "Trap") { r0 }
+			else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { ce_fo_size_rem(arg, r0) }
+			else if (tag == "IsTag") { ce_fo_size_rem(arg.snd, r0) }
+			else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
+				let r1 := ce_fo_size_rem(arg.fst, r0)
+				if (is_zero(r1)) { 0 } else { ce_fo_size_rem(arg.snd, r1) }
+			}
+			else if (tag == "Let") {
+				let (_, rhs, b) := arg
+				let r1 := ce_fo_size_rem(rhs, r0)
+				if (is_zero(r1)) { 0 } else { ce_fo_size_rem(b, r1) }
+			}
+			else if (tag == "If") {
+				let (c, th, el) := arg
+				let r1 := ce_fo_size_rem(c, r0)
+				let r2 := if (is_zero(r1)) { 0 } else { ce_fo_size_rem(th, r1) }
+				if (is_zero(r2)) { 0 } else { ce_fo_size_rem(el, r2) }
+			}
+			else if (tag == "Triage") {
+				let (sc, _, ol, os, of_) := arg
+				let r1 := ce_fo_size_rem(sc, r0)
+				let r2 := if (is_zero(r1)) { 0 } else { ce_fo_size_rem(ol, r1) }
+				let r3 := if (is_zero(r2)) { 0 } else { ce_fo_size_rem(os, r2) }
+				if (is_zero(r3)) { 0 } else { ce_fo_size_rem(of_, r3) }
+			}
+			else if (tag == "Call") { ce_fo_size_list(arg.snd, r0) }
+			else { r0 }
+		}
+}
+
+raw mutual {
+	let ce_fo_max_slot_list := {xs, acc} =>
+		if (xs.is_nil) { acc }
+		else { ce_fo_max_slot_list(xs.tail, raw_nat_max(acc, ce_fo_max_slot(xs.head))) }
+
+	let ce_fo_max_slot := {e} => {
+		let (tag, arg) := e
+		if (tag == "Var") { succ(arg) }
+		else if (tag == "Leaf" || tag == "Const" || tag == "Trap") { 0 }
+		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { ce_fo_max_slot(arg) }
+		else if (tag == "IsTag") { ce_fo_max_slot(arg.snd) }
+		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
+			raw_nat_max(ce_fo_max_slot(arg.fst), ce_fo_max_slot(arg.snd))
+		}
+		else if (tag == "Let") {
+			let (s, r, b) := arg
+			raw_nat_max(succ(s), raw_nat_max(ce_fo_max_slot(r), ce_fo_max_slot(b)))
+		}
+		else if (tag == "If") {
+			let (c, th, el) := arg
+			raw_nat_max(ce_fo_max_slot(c), raw_nat_max(ce_fo_max_slot(th), ce_fo_max_slot(el)))
+		}
+		else if (tag == "Triage") {
+			let (sc, s, ol, os, of_) := arg
+			let m0 := raw_nat_max(succ(succ(s)), ce_fo_max_slot(sc))
+			let m1 := raw_nat_max(ce_fo_max_slot(ol), raw_nat_max(ce_fo_max_slot(os), ce_fo_max_slot(of_)))
+			raw_nat_max(m0, m1)
+		}
+		else if (tag == "Call") { ce_fo_max_slot_list(arg.snd, 0) }
+		else { 0 }
+	}
+}
+
+/// Certified copy-prop + optional dead-pure-`Let` pass (100% verified by `Fo.verify_opt_mod`).
+raw mutual {
+	let ce_simp_list := {drop_dead, sub, xs} =>
+		if (xs.is_nil) { [] }
+		else { cons(ce_simp_expr(drop_dead, sub, xs.head), ce_simp_list(drop_dead, sub, xs.tail)) }
+
+	let ce_simp_expr := {drop_dead, sub, e} => {
+		let (tag, arg) := e
+		if (tag == "Var") {
+			let hit := raw_assoc_lookup(sub, arg)
+			if (is_stem(hit)) { pair("Var", hit.fst) } else { e }
+		}
+		else if (tag == "Leaf" || tag == "Const" || tag == "Trap") { e }
+		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") {
+			pair(tag, ce_simp_expr(drop_dead, sub, arg))
+		}
+		else if (tag == "IsTag") { pair("IsTag", pair(arg.fst, ce_simp_expr(drop_dead, sub, arg.snd))) }
+		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
+			pair(tag, pair(ce_simp_expr(drop_dead, sub, arg.fst), ce_simp_expr(drop_dead, sub, arg.snd)))
+		}
+		else if (tag == "If") {
+			let (c, th, el) := arg
+			pair("If", pair(ce_simp_expr(drop_dead, sub, c), pair(ce_simp_expr(drop_dead, sub, th), ce_simp_expr(drop_dead, sub, el))))
+		}
+		else if (tag == "Triage") {
+			let (sc, s, ol, os, of_) := arg
+			let sub_s := ce_assoc_del(sub, s)
+			let sub_f := ce_assoc_del(sub_s, succ(s))
+			pair("Triage", pair(
+				ce_simp_expr(drop_dead, sub, sc),
+				pair(s, pair(
+					ce_simp_expr(drop_dead, sub, ol),
+					pair(ce_simp_expr(drop_dead, sub_s, os), ce_simp_expr(drop_dead, sub_f, of_))
+				))
+			))
+		}
+		else if (tag == "Let") {
+			let (s, rhs0, body0) := arg
+			let rhs := ce_simp_expr(drop_dead, sub, rhs0)
+			if (rhs.fst == "Var") {
+				ce_simp_expr(drop_dead, cons(pair(s, rhs.snd), ce_assoc_del(sub, s)), body0)
+			} else {
+				let body := ce_simp_expr(drop_dead, ce_assoc_del(sub, s), body0)
+				if (drop_dead && ce_fo_is_pure(rhs) && not(ce_fo_uses_slot(body, s))) { body }
+				else { pair("Let", pair(s, pair(rhs, body))) }
+			}
+		}
+		else if (tag == "Call") { pair("Call", pair(arg.fst, ce_simp_list(drop_dead, sub, arg.snd))) }
+		else { e }
+	}
+}
+
+raw let rec ce_simp_fix := {drop_dead, e, fuel} =>
+	if (is_zero(fuel)) { e }
+	else {
+		let next := ce_simp_expr(drop_dead, [], e)
+		if (next == e) { e } else { ce_simp_fix(drop_dead, next, nat_pred(fuel)) }
+	}
+
+raw let rec ce_simp_fns := {drop_dead, fns} =>
+	if (fns.is_nil) { [] }
+	else {
+		let (_, hdr, body) := fns.head
+		let arity := hdr.fst
+		let b1 := ce_simp_fix(drop_dead, body, 8)
+		let nl := raw_nat_sub(raw_nat_max(arity, ce_fo_max_slot(b1)), arity)
+		cons(pair("FoFn", pair(pair(arity, nl), b1)), ce_simp_fns(drop_dead, fns.tail))
+	}
+
+/// Shift callee local slots `>= c_arity` to `local_base + (s - c_arity)` and substitute params `0..c_arity-1`.
+raw let ce_map_slot := {pmap, c_arity, lbase, s} =>
+	if (nat_lt(s, c_arity)) {
+		let hit := raw_assoc_lookup(pmap, s)
+		if (is_stem(hit)) { hit.fst } else { s }
+	} else { raw_nat_add(lbase, raw_nat_sub(s, c_arity)) }
+
+raw mutual {
+	let ce_shift_list := {pmap, c_arity, lbase, xs} =>
+		if (xs.is_nil) { [] }
+		else { cons(ce_shift_expr(pmap, c_arity, lbase, xs.head), ce_shift_list(pmap, c_arity, lbase, xs.tail)) }
+
+	let ce_shift_expr := {pmap, c_arity, lbase, e} => {
+		let (tag, arg) := e
+		if (tag == "Var") { pair("Var", ce_map_slot(pmap, c_arity, lbase, arg)) }
+		else if (tag == "Leaf" || tag == "Const" || tag == "Trap") { e }
+		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") {
+			pair(tag, ce_shift_expr(pmap, c_arity, lbase, arg))
+		}
+		else if (tag == "IsTag") { pair("IsTag", pair(arg.fst, ce_shift_expr(pmap, c_arity, lbase, arg.snd))) }
+		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
+			pair(tag, pair(ce_shift_expr(pmap, c_arity, lbase, arg.fst), ce_shift_expr(pmap, c_arity, lbase, arg.snd)))
+		}
+		else if (tag == "If") {
+			let (c, th, el) := arg
+			pair("If", pair(
+				ce_shift_expr(pmap, c_arity, lbase, c),
+				pair(ce_shift_expr(pmap, c_arity, lbase, th), ce_shift_expr(pmap, c_arity, lbase, el))
+			))
+		}
+		else if (tag == "Let") {
+			let (s, r, b) := arg
+			let ns := ce_map_slot(pmap, c_arity, lbase, s)
+			pair("Let", pair(ns, pair(ce_shift_expr(pmap, c_arity, lbase, r), ce_shift_expr(pmap, c_arity, lbase, b))))
+		}
+		else if (tag == "Triage") {
+			let (sc, s, ol, os, of_) := arg
+			let ns := ce_map_slot(pmap, c_arity, lbase, s)
+			pair("Triage", pair(
+				ce_shift_expr(pmap, c_arity, lbase, sc),
+				pair(ns, pair(
+					ce_shift_expr(pmap, c_arity, lbase, ol),
+					pair(ce_shift_expr(pmap, c_arity, lbase, os), ce_shift_expr(pmap, c_arity, lbase, of_))
+				))
+			))
+		}
+		else if (tag == "Call") { pair("Call", pair(arg.fst, ce_shift_list(pmap, c_arity, lbase, arg.snd))) }
+		else { e }
+	}
+}
+
+raw let rec ce_wrap_inline_lets := {binds_rev, body} =>
+	if (binds_rev.is_nil) { body }
+	else {
+		let (slot, val) := binds_rev.head
+		ce_wrap_inline_lets(binds_rev.tail, pair("Let", pair(slot, pair(val, body))))
+	}
+
+raw let rec ce_bind_inl_args := {args, k, cbody, nslot, pmap, binds_rev} =>
+	if (args.is_nil) { pair(pmap, pair(binds_rev, nslot)) }
+	else {
+		let a := args.head
+		if (a.fst == "Var") {
+			ce_bind_inl_args(args.tail, succ(k), cbody, nslot, cons(pair(k, a.snd), pmap), binds_rev)
+		} else if (ce_fo_is_pure(a) && not(ce_fo_uses_slot(cbody, k))) {
+			ce_bind_inl_args(args.tail, succ(k), cbody, nslot, pmap, binds_rev)
+		} else {
+			ce_bind_inl_args(args.tail, succ(k), cbody, succ(nslot), cons(pair(k, nslot), pmap), cons(pair(nslot, a), binds_rev))
+		}
+	}
+
+raw mutual {
+	let ce_inline_list := {inls, nslot, xs} =>
+		if (xs.is_nil) { pair([], nslot) }
+		else {
+			let (he, ns1) := ce_inline_expr(inls, nslot, xs.head)
+			let (te, ns2) := ce_inline_list(inls, ns1, xs.tail)
+			pair(cons(he, te), ns2)
+		}
+
+	let ce_inline_expr := {inls, nslot, e} => {
+		let (tag, arg) := e
+		if (tag == "Var" || tag == "Leaf" || tag == "Const" || tag == "Trap") { pair(e, nslot) }
+		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") {
+			let (x1, ns1) := ce_inline_expr(inls, nslot, arg)
+			pair(pair(tag, x1), ns1)
+		}
+		else if (tag == "IsTag") {
+			let (x1, ns1) := ce_inline_expr(inls, nslot, arg.snd)
+			pair(pair("IsTag", pair(arg.fst, x1)), ns1)
+		}
+		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
+			let (l1, ns1) := ce_inline_expr(inls, nslot, arg.fst)
+			let (r1, ns2) := ce_inline_expr(inls, ns1, arg.snd)
+			pair(pair(tag, pair(l1, r1)), ns2)
+		}
+		else if (tag == "Let") {
+			let (s, r, b) := arg
+			let (r1, ns1) := ce_inline_expr(inls, nslot, r)
+			let (b1, ns2) := ce_inline_expr(inls, ns1, b)
+			pair(pair("Let", pair(s, pair(r1, b1))), ns2)
+		}
+		else if (tag == "If") {
+			let (c, th, el) := arg
+			let (c1, ns1) := ce_inline_expr(inls, nslot, c)
+			let (th1, ns2) := ce_inline_expr(inls, ns1, th)
+			let (el1, ns3) := ce_inline_expr(inls, ns2, el)
+			pair(pair("If", pair(c1, pair(th1, el1))), ns3)
+		}
+		else if (tag == "Triage") {
+			let (sc, s, ol, os, of_) := arg
+			let (sc1, ns1) := ce_inline_expr(inls, nslot, sc)
+			let (ol1, ns2) := ce_inline_expr(inls, ns1, ol)
+			let (os1, ns3) := ce_inline_expr(inls, ns2, os)
+			let (of1, ns4) := ce_inline_expr(inls, ns3, of_)
+			pair(pair("Triage", pair(sc1, pair(s, pair(ol1, pair(os1, of1))))), ns4)
+		}
+		else if (tag == "Call") {
+			let (fn_idx, args) := arg
+			let (args1, ns1) := ce_inline_list(inls, nslot, args)
+			let hit := raw_assoc_lookup(inls, fn_idx)
+			if (not(is_stem(hit))) { pair(pair("Call", pair(fn_idx, args1)), ns1) }
+			else {
+				let (_, chdr, cbody) := hit.fst
+				let (c_ar, c_loc) := chdr
+				if (raw_len(args1) != c_ar) { pair(pair("Call", pair(fn_idx, args1)), ns1) }
+				else {
+					let (pmap, binds_rev, lbase) := ce_bind_inl_args(args1, 0, cbody, ns1, [], [])
+					let shifted := ce_shift_expr(pmap, c_ar, lbase, cbody)
+					pair(ce_wrap_inline_lets(binds_rev, shifted), raw_nat_add(lbase, c_loc))
+				}
+			}
+		}
+		else { pair(e, nslot) }
+	}
+}
+
+raw let rec ce_find_leaf_inlines := {fns, idx, entry} =>
+	if (fns.is_nil) { [] }
+	else {
+		let rest := ce_find_leaf_inlines(fns.tail, succ(idx), entry)
+		let fn := fns.head
+		let body := fn.snd.snd
+		if (idx != entry && not(ce_fo_has_call(body)) && not(is_zero(ce_fo_size_rem(body, 25)))) {
+			cons(pair(idx, fn), rest)
+		} else { rest }
+	}
+
+raw let rec ce_inline_all_fns := {inls, fns} =>
+	if (fns.is_nil) { [] }
+	else {
+		let (_, hdr, body) := fns.head
+		let (ar, loc) := hdr
+		let start_slot := raw_nat_max(raw_nat_add(ar, loc), ce_fo_max_slot(body))
+		let (b1, _) := ce_inline_expr(inls, start_slot, body)
+		let b2 := ce_simp_fix(false, b1, 4)
+		let nl := raw_nat_sub(raw_nat_max(ar, ce_fo_max_slot(b2)), ar)
+		cons(pair("FoFn", pair(pair(ar, nl), b2)), ce_inline_all_fns(inls, fns.tail))
+	}
+
+raw let rec ce_inline_rounds := {fns, entry, rounds} =>
+	if (is_zero(rounds)) { fns }
+	else {
+		let inls := ce_find_leaf_inlines(fns, 0, entry)
+		if (inls.is_nil) { fns }
+		else { ce_inline_rounds(ce_inline_all_fns(inls, fns), entry, nat_pred(rounds)) }
+	}
+
+raw mutual {
+	let ce_callees_list := {xs, acc} =>
+		if (xs.is_nil) { acc }
+		else { ce_callees_list(xs.tail, ce_callees_expr(xs.head, acc)) }
+
+	let ce_callees_expr := {e, acc} => {
+		let (tag, arg) := e
+		if (tag == "Call") {
+			let acc1 := if (raw_mem(acc, arg.fst)) { acc } else { cons(arg.fst, acc) }
+			ce_callees_list(arg.snd, acc1)
+		}
+		else if (tag == "Var" || tag == "Leaf" || tag == "Const" || tag == "Trap") { acc }
+		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { ce_callees_expr(arg, acc) }
+		else if (tag == "IsTag") { ce_callees_expr(arg.snd, acc) }
+		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") { ce_callees_expr(arg.snd, ce_callees_expr(arg.fst, acc)) }
+		else if (tag == "Let") { let (_, r, b) := arg; ce_callees_expr(b, ce_callees_expr(r, acc)) }
+		else if (tag == "If") { let (c, th, el) := arg; ce_callees_expr(el, ce_callees_expr(th, ce_callees_expr(c, acc))) }
+		else if (tag == "Triage") {
+			let (sc, _, ol, os, of_) := arg
+			ce_callees_expr(of_, ce_callees_expr(os, ce_callees_expr(ol, ce_callees_expr(sc, acc))))
+		}
+		else { acc }
+	}
+}
+
+raw let rec ce_push_unseen := {xs, seen, q} =>
+	if (xs.is_nil) { pair(seen, q) }
+	else if (raw_mem(seen, xs.head)) { ce_push_unseen(xs.tail, seen, q) }
+	else { ce_push_unseen(xs.tail, cons(xs.head, seen), cons(xs.head, q)) }
+
+raw let rec ce_reachable_bfs := {fns, q, seen, fuel} =>
+	if (q.is_nil || is_zero(fuel)) { seen }
+	else {
+		let cur := q.head
+		let fn := raw_nth(fns, cur)
+		let cs := ce_callees_expr(fn.snd.snd, [])
+		let (seen1, q1) := ce_push_unseen(cs, seen, q.tail)
+		ce_reachable_bfs(fns, q1, seen1, nat_pred(fuel))
+	}
+
+raw let rec ce_build_remap := {fns, idx, live, next_new} =>
+	if (fns.is_nil) { [] }
+	else if (raw_mem(live, idx)) {
+		cons(pair(idx, next_new), ce_build_remap(fns.tail, succ(idx), live, succ(next_new)))
+	} else {
+		ce_build_remap(fns.tail, succ(idx), live, next_new)
+	}
+
+raw mutual {
+	let ce_remap_calls_list := {remap, xs} =>
+		if (xs.is_nil) { [] }
+		else { cons(ce_remap_calls_expr(remap, xs.head), ce_remap_calls_list(remap, xs.tail)) }
+
+	let ce_remap_calls_expr := {remap, e} => {
+		let (tag, arg) := e
+		if (tag == "Call") {
+			let hit := raw_assoc_lookup(remap, arg.fst)
+			let nidx := if (is_stem(hit)) { hit.fst } else { arg.fst }
+			pair("Call", pair(nidx, ce_remap_calls_list(remap, arg.snd)))
+		}
+		else if (tag == "Var" || tag == "Leaf" || tag == "Const" || tag == "Trap") { e }
+		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { pair(tag, ce_remap_calls_expr(remap, arg)) }
+		else if (tag == "IsTag") { pair("IsTag", pair(arg.fst, ce_remap_calls_expr(remap, arg.snd))) }
+		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
+			pair(tag, pair(ce_remap_calls_expr(remap, arg.fst), ce_remap_calls_expr(remap, arg.snd)))
+		}
+		else if (tag == "Let") {
+			let (s, r, b) := arg
+			pair("Let", pair(s, pair(ce_remap_calls_expr(remap, r), ce_remap_calls_expr(remap, b))))
+		}
+		else if (tag == "If") {
+			let (c, th, el) := arg
+			pair("If", pair(ce_remap_calls_expr(remap, c), pair(ce_remap_calls_expr(remap, th), ce_remap_calls_expr(remap, el))))
+		}
+		else if (tag == "Triage") {
+			let (sc, s, ol, os, of_) := arg
+			pair("Triage", pair(
+				ce_remap_calls_expr(remap, sc),
+				pair(s, pair(ce_remap_calls_expr(remap, ol), pair(ce_remap_calls_expr(remap, os), ce_remap_calls_expr(remap, of_))))
+			))
+		}
+		else { e }
+	}
+}
+
+raw let rec ce_compact_fns := {fns, idx, live, remap} =>
+	if (fns.is_nil) { [] }
+	else if (raw_mem(live, idx)) {
+		let (_, hdr, body) := fns.head
+		let ar := hdr.fst
+		let b1 := ce_remap_calls_expr(remap, body)
+		let nl := raw_nat_sub(raw_nat_max(ar, ce_fo_max_slot(b1)), ar)
+		cons(pair("FoFn", pair(pair(ar, nl), b1)), ce_compact_fns(fns.tail, succ(idx), live, remap))
+	} else {
+		ce_compact_fns(fns.tail, succ(idx), live, remap)
+	}
+
+/// Certified `FO_IR -> FO_IR` optimizer (copy-prop, dead pure-`Let`, leaf peer inlining, compaction).
+/// Returns `pair(opt_fo_mod, remap)` satisfying `Fo.verify_opt_mod(raw_fo_mod, opt_fo_mod, remap) == true`.
+raw ce_opt_mod :: {raw_fo_mod : Tree} -> Tree :=> {
+	let (_, payload) := raw_fo_mod
+	let (fns0, entry0) := payload
+	let fns1 := ce_simp_fns(true, fns0)
+	let fns2 := ce_inline_rounds(fns1, entry0, 4)
+	let live := ce_reachable_bfs(fns2, [entry0], [entry0], raw_nat_add(raw_len(fns2), 4))
+	let remap := ce_build_remap(fns2, 0, live, 0)
+	let fns3 := ce_compact_fns(fns2, 0, live, remap)
+	let e_hit := raw_assoc_lookup(remap, entry0)
+	let entry1 := if (is_stem(e_hit)) { e_hit.fst } else { entry0 }
+	pair(pair("FoMod", pair(fns3, entry1)), remap)
+}
+
+// ---- 7. Finalizing Ordered Tables & Public Extraction Entrypoints
+
+raw let rec ce_ordered_by_idx := {alist, idx, total} =>
+	if (idx == total) { [] }
+	else {
+		let hit := raw_assoc_lookup(alist, idx)
+		cons(hit.fst, ce_ordered_by_idx(alist, succ(idx), total))
+	}
+
+raw let rec ce_clean_peers := {ps} =>
+	if (ps.is_nil) { [] }
+	else if (ps.head.snd == "Fail") { ce_clean_peers(ps.tail) }
+	else { cons(ps.head, ce_clean_peers(ps.tail)) }
+
+raw let ce_finish_mod := {pre, st} => {
+	let n := st_next_idx(st)
+	let fns := ce_ordered_by_idx(st_fns_rev(st), 0, n)
+	let fn_specs := ce_ordered_by_idx(st_specs_rev(st), 0, n)
+	let raw_mod := pair("FoMod", pair(fns, 0))
+	let (opt_mod, remap) := ce_opt_mod(raw_mod)
+	let peer_table := ce_clean_peers(st_peers(st))
+	let spec_table := raw_rev(st_spec_prov(st))
+	let prov := pair(st_used(st), pair(peer_table, pair(spec_table, pair(pre_as_opt(pre), pair(fn_specs, remap)))))
+	pair("Ok", pair(raw_mod, pair(opt_mod, prov)))
+}
+
+raw let ce_try_tuple_fix := {cfg, entry_cir, used0} => {
+	let (pre, core_map, _) := cfg
+	let (r0, used1) := ce_unwrap_root(entry_cir, core_map, pre, used0)
+	if (r0.fst != "CApp") { pair("Err", "core_extract: entry function has zero arity") }
+	else {
+		let (proj_hd, proj_args) := ce_uncurry(r0)
+		let is_fst_p := proj_hd.fst == "CLit" && (proj_hd.snd == pre_fst(pre) || proj_hd.snd == pre_head(pre) || proj_hd.snd == pre_stem_child(pre))
+		let is_snd_p := proj_hd.fst == "CLit" && (proj_hd.snd == pre_snd(pre) || proj_hd.snd == pre_nat_pred(pre) || proj_hd.snd == pre_tail(pre))
+		if (not(is_fst_p || is_snd_p) || raw_len(proj_args) != 1) {
+			pair("Err", "core_extract: entry function has zero arity")
+		} else {
+			let (inner, used2) := ce_unwrap_root(proj_args.head, core_map, pre, used1)
+			let (fh, fargs) := ce_uncurry(inner)
+			if (not(fh.fst == "CLit" && fh.snd == pre_fix(pre) && raw_len(fargs) == 1 && fargs.head.fst == "CLam")) {
+				pair("Err", "core_extract: entry function has zero arity")
+			} else {
+				let (self_nm, pair_e) := fargs.head.snd
+				let (ph, pargs) := ce_uncurry(pair_e)
+				if (not(ph.fst == "CLit" && (ph.snd == t || ph.snd == pre_pair(pre) || ph.snd == pre_cons(pre)) && raw_len(pargs) == 2)) {
+					pair("Err", "core_extract: entry function has zero arity")
+				} else {
+					let b0_raw := pargs.head
+					let b1_raw := pargs.tail.head
+					let fst_nm := pair("__tfix_fst", 0)
+					let snd_nm := pair("__tfix_snd", 0)
+					let b0 := ce_rewrite_tup_fix(pre, self_nm, fst_nm, snd_nm, b0_raw)
+					let b1 := ce_rewrite_tup_fix(pre, self_nm, fst_nm, snd_nm, b1_raw)
+					let (p0, body0) := ce_peel_lams_all(b0, [])
+					let (p1, body1) := ce_peel_lams_all(b1, [])
+					let ar0 := raw_len(p0)
+					let ar1 := raw_len(p1)
+					if (is_zero(ar0) || is_zero(ar1)) { pair("Err", "core_extract: tuple-fixpoint branch has zero arity") }
+					else {
+						let entry_is_fst := is_fst_p
+						let e_ps := if (entry_is_fst) { p0 } else { p1 }
+						let e_body := if (entry_is_fst) { body0 } else { body1 }
+						let e_ar := if (entry_is_fst) { ar0 } else { ar1 }
+						let o_ps := if (entry_is_fst) { p1 } else { p0 }
+						let o_body := if (entry_is_fst) { body1 } else { body0 }
+						let o_ar := if (entry_is_fst) { ar1 } else { ar0 }
+						let fst_idx := if (entry_is_fst) { 0 } else { 1 }
+						let snd_idx := if (entry_is_fst) { 1 } else { 0 }
+						let recs := [pair(fst_nm, pair(fst_idx, pair(ar0, []))), pair(snd_nm, pair(snd_idx, pair(ar1, [])))]
+						let st0 := st_empty(used2)
+						let (i0, st1) := st_reserve_fn(st0, pair("Top", pair(entry_cir, pair("None", t))))
+						let (i1, st2) := st_reserve_fn(st1, pair("InnerFix", t))
+						let lctx0 := pair(ce_zip_slots(e_ps, 0), pair(recs, pair(e_ar, pair(0, 0))))
+						let r_e := ce_lower_expr(cfg, lctx0, st2, e_body)
+						if (r_e.fst != "Ok") { r_e }
+						else {
+							let (fo0, ms0, st3) := r_e.snd
+							let fn0 := pair("FoFn", pair(pair(e_ar, raw_nat_sub(raw_nat_max(e_ar, ms0), e_ar)), fo0))
+							let st4 := st_finish_fn(st3, i0, fn0)
+							let lctx1 := pair(ce_zip_slots(o_ps, 0), pair(recs, pair(o_ar, pair(0, 0))))
+							let r_o := ce_lower_expr(cfg, lctx1, st4, o_body)
+							if (r_o.fst != "Ok") { r_o }
+							else {
+								let (fo1, ms1, st5) := r_o.snd
+								let fn1 := pair("FoFn", pair(pair(o_ar, raw_nat_sub(raw_nat_max(o_ar, ms1), o_ar)), fo1))
+								ce_finish_mod(pre, st_finish_fn(st5, i1, fn1))
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+/// Extract a multi-file `FoMod` + certified `opt_fo_mod` + `Fo.verify_core_mod` provenance from
+/// `(prelude, core_map, entry_val, entry_cir, opt_arity)`.
+/// Returns `Ok(pair(raw_fo_mod, pair(opt_fo_mod, provenance))) | Err(msg)`.
+raw core_extract_fo_mod :: {prelude : Tree, core_map : List(Tree), entry_val : Tree, entry_cir : Tree, opt_arity : Tree} -> Tree :=> {
+	let exp_opt := ce_norm_opt_nat(opt_arity)
+	let cfg := pair(prelude, pair(core_map, 512))
+	let (peeled, used0) := ce_peel_top(entry_cir, exp_opt, core_map, prelude, [])
+	let (sn_opt, caps, pb) := peeled
+	let (params, body_c) := pb
+	let arity := raw_len(params)
+	if (is_zero(arity)) {
+		ce_try_tuple_fix(cfg, entry_cir, used0)
+	} else {
+		let st0 := st_empty(used0)
+		let (entry_idx, st1) := st_reserve_fn(st0, pair("Top", pair(entry_cir, exp_opt)))
+		let st2 :=
+			if (entry_val != t && not(pre_is_reserved(prelude, entry_val))) {
+				st_add_peer(st1, entry_val, entry_idx, arity)
+			} else { st1 }
+		let env0 := ce_zip_slots(params, 0)
+		let cap_cnt := raw_len(caps)
+		let recs0 :=
+			if (sn_opt.fst == "Some") {
+				[pair(sn_opt.snd, pair(entry_idx, pair(raw_nat_sub(arity, cap_cnt), ce_range_nats(0, cap_cnt))))]
+			} else { [] }
+		let lctx0 := pair(env0, pair(recs0, pair(arity, pair(0, 0))))
+		let rb := ce_lower_expr(cfg, lctx0, st2, body_c)
+		if (rb.fst != "Ok") { rb }
+		else {
+			let (fo_body, max_slot, st3) := rb.snd
+			let num_loc := raw_nat_sub(raw_nat_max(arity, max_slot), arity)
+			let fo_fn := pair("FoFn", pair(pair(arity, num_loc), fo_body))
+			ce_finish_mod(prelude, st_finish_fn(st3, entry_idx, fo_fn))
+		}
+	}
+}
+
+/// Extract `fn_name` directly from a native frontend `ModArt` (`art_exports` + `art_core_map`)
+/// using a custom prelude handle bundle and optional expected arity.
+raw core_extract_from_art_with :: {prelude : Tree, art : Tree, fn_name : Tree, opt_arity : Tree} -> Tree :=> {
+	let hit_exp := raw_assoc_lookup(art_exports(art), fn_name)
+	if (not(is_stem(hit_exp))) { pair("Err", raw_append("core_extract: export not found: ", fn_name)) }
+	else {
+		let entry_val := hit_exp.fst
+		let cm := art_core_map(art)
+		let entry_cir :=
+			if (pre_prim_arity(prelude, entry_val).fst == "Some") {
+				pair("CLit", entry_val)
+			} else {
+				let hit_cir := raw_assoc_lookup(cm, entry_val)
+				if (is_stem(hit_cir)) { hit_cir.fst } else { pair("CLit", entry_val) }
+			}
+		core_extract_fo_mod(prelude, cm, entry_val, entry_cir, opt_arity)
+	}
+}
+
+/// One-call pure-Disp extractor: extract `fn_name` directly from a `ModArt` using `fo_default_prelude`.
+raw core_extract_from_art :: {art : Tree, fn_name : Tree} -> Tree :=>
+	core_extract_from_art_with(fo_default_prelude, art, fn_name, pair("None", t))
