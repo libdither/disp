@@ -13,7 +13,7 @@ CORE_EAGER=1 ./core/verify.sh --strict
 
 echo "=== [4/4] Verifying compiled-tree pinning (test/soundness-pin.test.ts) ==="
 if command -v systemd-run >/dev/null 2>&1; then
-  timeout 60 systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=2G \
+  timeout 60 systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 \
     npx vitest run test/soundness-pin.test.ts
 else
   timeout 60 npx vitest run test/soundness-pin.test.ts
