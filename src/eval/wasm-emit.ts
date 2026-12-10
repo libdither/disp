@@ -580,29 +580,89 @@ export class CompactTreeArena implements Session<number> {
   }
 
   apply(f: number, x: number): number {
-    const tf = this.tags[f]
-    if (tf === 0) return this.stem(x)
-    if (tf === 1) return this.fork(this.a[f], x)
-    const p = this.a[f]
-    const q = this.b[f]
-    const tp = this.tags[p]
-    if (tp === 0) return q
-    const key = f * 0x4000000 + x
-    const cached = this.appMemo.get(key)
-    if (cached !== undefined) return cached
-    let res: number
-    if (tp === 1) {
-      res = this.apply(this.apply(this.a[p], x), this.apply(q, x))
-    } else {
-      const w = this.a[p]
-      const y = this.b[p]
-      const tx = this.tags[x]
-      if (tx === 0) res = w
-      else if (tx === 1) res = this.apply(y, this.a[x])
-      else res = this.apply(this.apply(q, this.a[x]), this.b[x])
+    // Fast path for non-reducing or already-memoized applications.
+    const tf0 = this.tags[f]
+    if (tf0 === 0) return this.stem(x)
+    if (tf0 === 1) return this.fork(this.a[f], x)
+    const p0 = this.a[f]
+    if (this.tags[p0] === 0) return this.b[f]
+    const key0 = f * 0x4000000 + x
+    const cached0 = this.appMemo.get(key0)
+    if (cached0 !== undefined) return cached0
+
+    // Iterative evaluation stack (prevents JS call-stack overflow on deep pure-Disp runs).
+    // Ops: 0 = EVAL_APP(a1=f, a2=x), 1 = MEMO_SET(a1=key), 2 = APPLY_2, 3 = APPLY_RHS(a1=rhs)
+    const ops: number[] = [0]
+    const a1: number[] = [f]
+    const a2: number[] = [x]
+    const vals: number[] = []
+
+    while (ops.length > 0) {
+      const op = ops.pop()!
+      const v1 = a1.pop()!
+      const v2 = a2.pop()!
+      if (op === 1) {
+        if (this.appMemo.size >= 4_000_000) this.appMemo.clear()
+        this.appMemo.set(v1, vals[vals.length - 1]!)
+        continue
+      }
+      let cf: number
+      let cx: number
+      if (op === 0) {
+        cf = v1
+        cx = v2
+      } else if (op === 2) {
+        cx = vals.pop()!
+        cf = vals.pop()!
+      } else {
+        cf = vals.pop()!
+        cx = v1
+      }
+      const tf = this.tags[cf]
+      if (tf === 0) {
+        vals.push(this.stem(cx))
+        continue
+      }
+      if (tf === 1) {
+        vals.push(this.fork(this.a[cf], cx))
+        continue
+      }
+      const p = this.a[cf]
+      const q = this.b[cf]
+      const tp = this.tags[p]
+      if (tp === 0) {
+        vals.push(q)
+        continue
+      }
+      const key = cf * 0x4000000 + cx
+      const cached = this.appMemo.get(key)
+      if (cached !== undefined) {
+        vals.push(cached)
+        continue
+      }
+      if (tp === 1) {
+        ops.push(1, 2, 0, 0)
+        a1.push(key, 0, q, this.a[p])
+        a2.push(0, 0, cx, cx)
+      } else {
+        const w = this.a[p]
+        const y = this.b[p]
+        const tx = this.tags[cx]
+        if (tx === 0) {
+          this.appMemo.set(key, w)
+          vals.push(w)
+        } else if (tx === 1) {
+          ops.push(1, 0)
+          a1.push(key, y)
+          a2.push(0, this.a[cx])
+        } else {
+          ops.push(1, 3, 0)
+          a1.push(key, this.b[cx], q)
+          a2.push(0, 0, this.a[cx])
+        }
+      }
     }
-    this.appMemo.set(key, res)
-    return res
+    return vals[0]!
   }
 
   loadTernary(s: string): number {
@@ -623,19 +683,20 @@ export class CompactTreeArena implements Session<number> {
 
   dumpTernary(h: number): string {
     const out: string[] = []
-    const go = (x: number) => {
+    const stack: number[] = [h]
+    while (stack.length > 0) {
+      const x = stack.pop()!
       const t = this.tags[x]
       if (t === 0) out.push("0")
       else if (t === 1) {
         out.push("1")
-        go(this.a[x])
+        stack.push(this.a[x])
       } else {
         out.push("2")
-        go(this.a[x])
-        go(this.b[x])
+        stack.push(this.b[x])
+        stack.push(this.a[x])
       }
     }
-    go(h)
     return out.join("")
   }
 
