@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import rawGraphData from '../website/src/lib/status/graph-data.json'
 import {
   CANOPY_TIERS,
   GRAPH_LABEL_TO_CANOPY_ID,
@@ -7,14 +8,18 @@ import {
   buildCanopyEdges,
   computeSoundnessAssumptions,
   deriveGraphEdges,
-} from '../website/src/lib/status/canopy-data'
-import type { CredenceModelKey } from '../website/src/lib/status/credence'
+  type RawGraphSnapshot,
+} from '../src/graph/canopy'
+import type { CredenceModelKey } from '../src/graph/credence'
 
 const MODELS: CredenceModelKey[] = ['tm', 'bt', 'blc']
+const GRAPH_SNAPSHOT: RawGraphSnapshot = JSON.parse(
+  readFileSync(resolve(process.cwd(), 'website/src/lib/status/graph-data.json'), 'utf8'),
+)
 
 describe('Canopy data <-> graph-data.json sync and soundness DAG invariants', () => {
   it('derives all audited soundness proofs, spine steps, incomparables, programs, and refutations from graph-data.json', () => {
-    const derived = deriveGraphEdges()
+    const derived = deriveGraphEdges(GRAPH_SNAPSHOT)
     const has = (kind: string, from: string, to: string) =>
       derived.some(e => e.kind === kind && e.from === from && e.to === to && e.source === 'graph')
 
@@ -50,7 +55,7 @@ describe('Canopy data <-> graph-data.json sync and soundness DAG invariants', ()
   })
 
   it('keeps every mapped graph-data.json label anchored to a real node in graph-data.json and the canopy catalog', () => {
-    const graphLabels = new Set(rawGraphData.nodes.map(n => n.label))
+    const graphLabels = new Set(GRAPH_SNAPSHOT.nodes.map(n => n.label))
     const catalog = buildCanopyCatalog('tm')
     for (const [label, canopyId] of Object.entries(GRAPH_LABEL_TO_CANOPY_ID)) {
       expect(graphLabels.has(label), `Missing label in graph-data.json: ${label}`).toBe(true)
@@ -61,7 +66,7 @@ describe('Canopy data <-> graph-data.json sync and soundness DAG invariants', ()
   it('has valid endpoints, acyclic proves_sound DAG, and exact unproved assumption roots across all 3 models', () => {
     for (const mk of MODELS) {
       const catalog = buildCanopyCatalog(mk)
-      const edges = buildCanopyEdges(mk)
+      const edges = buildCanopyEdges(mk, GRAPH_SNAPSHOT)
 
       // Every edge references live catalog landmarks and has no self-loops
       for (const e of edges) {
