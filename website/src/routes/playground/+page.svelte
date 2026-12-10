@@ -121,6 +121,7 @@
     host: HTMLElement
     getSpans: () => ProjectedItemSpan[] | undefined
     skipNextMorph: () => void
+    cancelMorph: () => void
   } | null = null
   let cancelDispMorph: (() => void) | null = null
   let scrubLensEngine = $state.raw<LensWasmEngine | null>(null)
@@ -305,6 +306,7 @@
     scrubOverlay = null
     cancelDispMorph?.()
     cancelDispMorph = null
+    syntaxPaneTarget?.cancelMorph()
     scrubSnaps = SYNTAX_VIEW_ORDER.map((id) => {
       if (id === syntaxView) {
         return captureViewMorphSnapshot(target.view, id, target.spans)
@@ -350,6 +352,12 @@
     if (id !== 'disp') preloadScrubEngines()
     const prev = syntaxView
     if (prev !== id) {
+      scrubOverlay?.destroy()
+      scrubOverlay = null
+      scrubSnaps = []
+      cancelDispMorph?.()
+      cancelDispMorph = null
+      syntaxPaneTarget?.cancelMorph()
       if (prev === 'disp' && id !== 'disp') {
         const cm = editorApi?.view()
         pendingViewMorph = opts?.skipMorph ? null : cm ? captureViewMorphSnapshot(cm, 'disp') : null
@@ -360,7 +368,6 @@
         if (beforeSnap && editorHostEl) {
           const cm = editorApi?.view()
           if (cm) {
-            cancelDispMorph?.()
             cancelDispMorph = playViewMorph(cm, editorHostEl, beforeSnap, 'disp')
           }
         }
@@ -1895,7 +1902,16 @@
         } catch {}
         const doc = editorApi?.getDoc() ?? currentDoc
         await syncSyntax(doc)
-        preloadScrubEngines()
+        if (syntaxView !== 'disp') {
+          preloadScrubEngines()
+        } else {
+          // Defer lens/skin bundles until after first check settles (hover/focus also warms them).
+          const scheduleIdle =
+            typeof window !== 'undefined' && 'requestIdleCallback' in window
+              ? (window as Window & { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback
+              : (cb: () => void) => window.setTimeout(cb, 2000)
+          scheduleIdle(() => preloadScrubEngines(), { timeout: 2500 })
+        }
         if (live && canAutoRun(doc) && !busy && liveSynDiags === 0) void execute(doc, 'checking')
       }
       if (isInViewTransition()) {
@@ -2120,7 +2136,7 @@
     <span class="grow"></span>
     <div class="actions">
       {#if activeSyntaxId === 'disp'}
-        <div class="stsyn-slot">
+        <div class="stsyn-slot" role="presentation" onpointerenter={preloadScrubEngines} onfocusin={preloadScrubEngines}>
           <SyntaxWheelChip
             value={syntaxView}
             views={SYNTAX_VIEW_ORDER}
