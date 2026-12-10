@@ -23,9 +23,18 @@ import { createX86Compiler, loadX86CertHarness } from "../src/x86/backend.js"
 import { runDispOuterMetaOptimizer } from "../scripts/meta-opt-x86.js"
 
 const ROOT = resolve(import.meta.dirname, "..")
-const HAS_WASM_EVAL = wasmEvalAvailable()
 
-describe.skipIf(!HAS_WASM_EVAL)("Stage 3: Pure-Disp Outer Meta-Optimization over MetaOptSpec", () => {
+function x86NativeAvailable(): boolean {
+  if (!wasmEvalAvailable()) return false
+  const s = wasmEvalBackend.createSession()
+  try {
+    return Boolean(s.x86Supported?.())
+  } finally {
+    s.dispose()
+  }
+}
+
+describe.skipIf(!x86NativeAvailable())("Stage 3: Pure-Disp Outer Meta-Optimization over MetaOptSpec", () => {
   it("certifies sound declarative XPseudo peepholes and strictly rejects unsound ones via x86_verify_lower_mod", () => {
     const ws = wasmEvalBackend.createSession()
     const s = ws as unknown as Session<Tree>

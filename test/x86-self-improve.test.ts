@@ -180,7 +180,7 @@ describe.skipIf(!wasmEvalAvailable())("Native x86-64 self-improvement pipeline (
       ws.dispose()
       rmSync(storeDir, { recursive: true, force: true })
     }
-  }, 120_000)
+  }, 240_000) // Cold `cert-harness-v4` builds 9 `@x86` views (incl. `verify.disp` & `fo_x86.disp`) + checked `fo_compiler.disp` once
 
   it("2. big-graph self-improvement tournament (FO tactics × x86_opt_pseudo × silicon cycles) + Stage-1->Stage-2 self-opt fixpoint", () => {
     if (!x86Ok) return
