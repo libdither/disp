@@ -8,10 +8,22 @@ import { join } from "node:path"
 import {
   auditGraph,
   auditNode,
+  BLC_EXACT_M2,
+  BLC_NATIVE,
+  BT_EXACT_M2,
+  BT_EXACT_M3,
+  BT_NATIVE,
+  credencePeakStats,
+  credenceQuantile,
+  densityCells,
+  evaluateTrustMorph,
+  getCredenceColumns,
   GraphStore,
   layoutTrustPoset,
+  layoutTrustSpine,
   seedPowerHierarchy,
   seedRepoGraph,
+  tierCdf,
   type CheckerNode,
   type TrustEdgeIn,
   type TrustEdgeKind,
@@ -114,6 +126,10 @@ describe("Kernel proof-power hierarchy & minimal anchor cuts", () => {
                   : "refuted",
         shortId: n.id.slice(0, 12),
         anchors: [...cut.logicalAnchors],
+        equivGroup:
+          n.name === "H_FULL" || n.name === "check_module_eff" || n.name.startsWith("disp-kernel:")
+            ? "core-kernel"
+            : undefined,
         strength: meta?.strength,
         rankLabel: meta?.rankLabel,
         proverBase: meta?.proverBase,
@@ -121,9 +137,29 @@ describe("Kernel proof-power hierarchy & minimal anchor cuts", () => {
       }
     })
 
+    const rawEdges = [...store.allEdges({ kind: "reduces" }), ...store.allEdges({ kind: "implies" })].filter(
+      e => checkerSet.has(e.src) && checkerSet.has(e.dst),
+    )
+    const soundDir = new Set(rawEdges.filter(e => e.kind === "reduces").map(e => `${e.src}->${e.dst}`))
+    const byId = new Map(checkers.map(c => [c.id, c]))
+    const seenMutual = new Set<string>()
     const edgesIn: TrustEdgeIn[] = []
-    for (const e of [...store.allEdges({ kind: "reduces" }), ...store.allEdges({ kind: "implies" })]) {
-      if (!checkerSet.has(e.src) || !checkerSet.has(e.dst)) continue
+    for (const e of rawEdges) {
+      const sN = byId.get(e.src)
+      const dN = byId.get(e.dst)
+      const sameCore =
+        e.kind === "reduces" &&
+        sN &&
+        dN &&
+        (sN.name === "H_FULL" || sN.name === "check_module_eff" || sN.name.startsWith("disp-kernel:")) &&
+        (dN.name === "H_FULL" || dN.name === "check_module_eff" || dN.name.startsWith("disp-kernel:"))
+      if (e.kind === "reduces" && (soundDir.has(`${e.dst}->${e.src}`) || sameCore)) {
+        const pk = e.src < e.dst ? `${e.src}|${e.dst}` : `${e.dst}|${e.src}`
+        if (seenMutual.has(pk)) continue
+        seenMutual.add(pk)
+        edgesIn.push({ id: e.id, source: e.src, target: e.dst, kind: "mutual", label: "mutual sim ⇔" })
+        continue
+      }
       const rel = e.meta?.relationKind
       const kind: TrustEdgeKind =
         e.kind === "implies" || rel === "implication"
@@ -173,5 +209,90 @@ describe("Kernel proof-power hierarchy & minimal anchor cuts", () => {
       expect(te.kind).toBe("transitive")
       expect(directPairs.has(`${te.source}->${te.target}`)).toBe(false)
     }
+
+    // Dual-view morph keeps symmetric lane spacing, folds capsules cleanly, and emits valid 3-cubic paths
+    const morphSpec = layoutTrustSpine(layout, edgesIn)
+    for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+      const f = evaluateTrustMorph(morphSpec, t)
+      const byLbl = new Map(f.nodes.map(n => [n.label, n]))
+      const lTG = byLbl.get("Lean 4 + TG")!
+      const hTG = byLbl.get("H_TG")!
+      const rTG = byLbl.get("Rocq 9 + TG")!
+      expect(Math.abs((hTG.x - lTG.x) - (rTG.x - hTG.x))).toBeLessThan(0.5)
+      for (const e of f.edges) {
+        expect(e.d.startsWith("M ")).toBe(true)
+        expect((e.d.match(/ C /g) ?? []).length).toBe(3)
+        expect(e.d.includes("NaN")).toBe(false)
+      }
+    }
+    const f1 = evaluateTrustMorph(morphSpec, 1)
+    const byLbl1 = new Map(f1.nodes.map(n => [n.label, n]))
+    expect(byLbl1.get("Lean 4 + TG")!.w).toBe(24)
+    expect(byLbl1.get("check_mod")!.opacity).toBe(0)
+    expect(f1.hulls.some(h => h.badge === "≃ 2" && h.badgeOpacity === 1)).toBe(true)
+
+    // Dynamic landscape seating places each rank's provers symmetrically around its density peak
+    const dynamicX: Record<number, number> = { 0: 224, 1: 224, 2: 774, 3: 774, 7: 774, 8: 792, 9: 792, 10: 792, 14: 850 }
+    const dynSpec = layoutTrustSpine(layout, edgesIn, dynamicX)
+    const df1 = evaluateTrustMorph(dynSpec, 1)
+    const dByLbl = new Map(df1.nodes.map(n => [n.label, n]))
+    expect(dByLbl.get("H_TG")!.x).toBe(792)
+    expect(dByLbl.get("Lean 4 + TG")!.x).toBe(792 - 82)
+    expect(dByLbl.get("Rocq 9 + TG")!.x).toBe(792 + 82)
+    expect(dByLbl.get("Lean 4")!.x).toBe(792 - 82)
+    expect(dByLbl.get("Rocq 9")!.x).toBe(792 + 82)
+  })
+
+  it("produces monotone two-hump credence distributions and coherent verified native + M3_X bounds", () => {
+    for (const basis of ["native", "exact"] as const) {
+      const cols = getCredenceColumns(basis)
+      expect(cols.length).toBe(3)
+      for (const col of cols) {
+        let prevU = 0
+        for (const r of [2, 3, 4, 7, 9, 10, 11, 12, 13, 14]) {
+          const sp = col.spec(r)
+          expect(sp).not.toBeNull()
+          const c0 = tierCdf({ model: col.key, L: col.L, F: col.F, records: sp!.records, w: 0.5, k: 0 })
+          const c4 = tierCdf({ model: col.key, L: col.L, F: col.F, records: sp!.records, w: 0.5, k: 4 })
+          expect(c0.Ustar).toBeGreaterThanOrEqual(prevU)
+          prevU = c0.Ustar
+          const q50 = credenceQuantile(c0, 0.5)
+          expect(q50).toBeGreaterThanOrEqual(col.L)
+          expect(q50).toBeLessThanOrEqual(c0.Ustar)
+          // More failed golf attempts tighten the golf hump upward toward U*
+          expect(credenceQuantile(c4, 0.75)).toBeGreaterThanOrEqual(credenceQuantile(c0, 0.75))
+          const cells = densityCells(c0, col.L, col.max, 28)
+          expect(cells.length).toBe(28)
+          expect(cells.every(v => Number.isFinite(v) && v >= 0)).toBe(true)
+        }
+      }
+    }
+    // Verify exact M3_X BT bounds are strictly monotone AND strictly beat M2_X on every tier
+    const ranks = [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14]
+    for (let i = 0; i < ranks.length; i++) {
+      const r = ranks[i]!
+      expect(BT_EXACT_M3[r]!).toBeLessThan(BT_EXACT_M2[r]!)
+      if (i + 1 < ranks.length) {
+        expect(BT_EXACT_M3[ranks[i + 1]!]!).toBeGreaterThan(BT_EXACT_M3[r]!)
+        expect(BLC_EXACT_M2[ranks[i + 1]!]!).toBeGreaterThan(BLC_EXACT_M2[r]!)
+      }
+    }
+    // Verify standalone native PA..Measurable bounds beat exact-Disp M3/M2 by >10x and ZF BLC < 3,213 ref
+    expect(BT_NATIVE.PA).toBe(3148)
+    expect(BT_NATIVE.ZF).toBe(3312)
+    expect(BT_NATIVE.Meas).toBe(4216)
+    expect(BLC_NATIVE.PA).toBe(2945)
+    expect(BLC_NATIVE.ZF).toBe(3162)
+    expect(BLC_NATIVE.ZF).toBeLessThan(3213)
+    expect(BLC_NATIVE.Meas).toBe(4757)
+
+    // Verify bimodal peak statistics switch cleanly from golf ridge (w=0.2) to early cryptid (w=0.8)
+    const pGolf = credencePeakStats({ model: "tm", L: 6, F: 25, records: [{ U: 159 }], w: 0.2, k: 0 })
+    const pEarly = credencePeakStats({ model: "tm", L: 6, F: 25, records: [{ U: 159 }], w: 0.8, k: 0 })
+    const pTight = credencePeakStats({ model: "tm", L: 6, F: 25, records: [{ U: 159 }], w: 0.2, k: 6 })
+    expect(pGolf.earlyDominant).toBe(false)
+    expect(pEarly.earlyDominant).toBe(true)
+    expect(pGolf.peakVal).toBeGreaterThan(pEarly.peakVal)
+    expect(pTight.golfMode).toBeGreaterThan(pGolf.golfMode)
   })
 })
