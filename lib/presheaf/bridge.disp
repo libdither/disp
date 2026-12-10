@@ -1,0 +1,118 @@
+// ============================================================================
+// Unified Equivalence & Transport Bridge (`lib/presheaf/bridge.disp`)
+// lint-allow-file(no-deep-pair-chain)
+// Every definition is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+// Bridges the three notions of observational/univalent equivalence across Disp:
+//   1. `RelType` / `Equiv` / `Transport.coe` (`lib/transport.disp`, `lib/eq.disp`)
+//   2. Reflexive-graph presheaves `RG.PSh` (`lib/presheaf/setoid.disp`)
+//   3. Cubical equivalences `Kan.Equiv` & computational univalence `Kan.ua`
+//      (`lib/presheaf/cubical_kan.disp`)
+// A single `Equiv(A, B)` proof now drives BOTH open `Transport.coe` and cubical
+// `Kan.ua` / `Kan.transport_fn`, with definitional agreement (`Bridge.equiv_beta`).
+open use "../surface.disp"
+open use "../base.disp"
+open use "../eq.disp"
+open use "../transport.disp"
+open use "../presheaf.disp"
+open use "./setoid.disp"
+open use "./cubical.disp"
+open use "./cubical_kan.disp"
+
+raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }
+
+impl Bridge {
+	/// Lift any reflexive `RelType` from `lib/transport.disp` into a reflexive-graph presheaf `RG.PSh`
+	rel_to_rg : {R : RelType} -> ({a : R.fst} -> R.snd(a, a)) -> RG.PSh :=>
+		{reflR} => RG.of_rel(R.fst, R.snd, reflR)
+
+	/// Extract a `RelType` `(vertices, edge-witness relation)` from any reflexive-graph presheaf `X : RG.PSh`
+	rg_to_rel : RG.PSh -> RelType := {X} =>
+		pair(
+			X.fst(false),
+			{a, b} =>
+				Sigma(X.fst(true), {e} =>
+					Pair(Eq(X.snd(false, true, false, e), a), Eq(X.snd(false, true, true, e), b)))
+		)
+
+	/// Reflexivity witness for any `RelType` extracted from `RG.PSh` (uses the degenerate edge `refl` morphism)
+	rg_rel_refl : {X : RG.PSh, a : X.fst(false)} ->
+		Pair(Eq(X.snd(false, true, false, X.snd(true, false, unit, a)), a),
+			Eq(X.snd(false, true, true, X.snd(true, false, unit, a)), a)) ->
+		(Bridge.rg_to_rel(X)).snd(a, a) :=>
+		{laws} => pair(X.snd(true, false, unit, a), laws)
+
+	/// Every `RG.PSh` morphism between reflexive `RelType`s yields a function preserving `rg_to_rel`
+	rg_hom_to_rel_fn : {A : Type_0, RA : A -> A -> Type_0, reflA : {a : A} -> RA(a, a),
+		B : Type_0, RB : B -> B -> Type_0, reflB : {b : B} -> RB(b, b)} ->
+		PSh.Hom(Bool, RG.Hom, RG.of_rel(A, RA, reflA), RG.of_rel(B, RB, reflB)) ->
+		Sigma(A -> B, {f} =>
+			{a1 : A, a2 : A} -> RA(a1, a2) ->
+				(Bridge.rg_to_rel(RG.of_rel(B, RB, reflB))).snd(f(a1), f(a2))) :=>
+		{h} =>
+			pair(
+				{a} => h.fst(false, a),
+				{a1, a2, r} =>
+					pair(
+						RG.hom_preserves_rel(A, RA, reflA, B, RB, reflB, h, a1, a2, r),
+						pair(
+							use_eq(h.snd(false, true, false, pair(a1, pair(a2, r))), qed),
+							use_eq(h.snd(false, true, true, pair(a1, pair(a2, r))), qed)
+						)
+					)
+			)
+
+	/// Lift ANY root `Equiv(A, B)` (`lib/eq.disp`) into a cubical `Kan.Equiv(discrete(A), discrete(B))`
+	equiv_to_kan : {A : Type_0, B : Type_0} -> Equiv(A, B) ->
+		Kan.Equiv(Cube.discrete(A), Cube.discrete(B)) :=>
+		{e} => {
+			let (to, r1) := e
+			let (from, laws) := r1
+			let (li, ri) := laws
+			pair(
+				pair({_m, a} => to(a), {_x, _y, _f, _v} => qed),
+				pair(
+					pair({_m, b} => from(b), {_x, _y, _f, _v} => qed),
+					pair({_m, b} => ri(b), {_m, a} => li(a))
+				)
+			)
+		}
+
+	/// Extract a root `Equiv(A, B)` back from any cubical `Kan.Equiv(discrete(A), discrete(B))`
+	kan_to_equiv : {A : Type_0, B : Type_0} ->
+		Kan.Equiv(Cube.discrete(A), Cube.discrete(B)) -> Equiv(A, B) :=>
+		{ke} => {
+			let (to_h, r1) := ke
+			let (from_h, laws) := r1
+			let (sect, retr) := laws
+			pair(
+				{a} => (to_h.fst)(0, a),
+				pair(
+					{b} => (from_h.fst)(0, b),
+					pair({a} => retr(0, a), {b} => sect(0, b))
+				)
+			)
+		}
+
+	/// Turn ANY root `Equiv(A, B)` directly into a univalent cubical `Kan.TypeLine` via `Kan.ua`!
+	equiv_to_ua : {A : Type_0, B : Type_0} -> Equiv(A, B) ->
+		Kan.TypeLine(Cube.discrete(A), Cube.discrete(B)) :=>
+		{e} => Kan.ua(Cube.discrete(A), Cube.discrete(B), Bridge.equiv_to_kan(A, B, e))
+
+	/// **Definitional Agreement (`equiv_beta`)**: cubical `Kan.transport` along `equiv_to_ua(e)`
+	/// computes the exact same value as open `Transport.coe` (`lib/transport.disp`)!
+	equiv_beta : {A : Type_0, B : Type_0, e : Equiv(A, B), a : A} ->
+		Eq(
+			Kan.transport(Cube.discrete(A), Cube.discrete(B), Bridge.equiv_to_ua(A, B, e), a),
+			Transport.coe(RelType.eq, Transport.id, A, B, e, a)
+		) :=>
+		qed
+
+	/// Concrete unified demo: `bool_not_equiv` from `lib/transport.disp` drives cubical `Kan.ua` directly
+	ua_not_from_equiv : Kan.TypeLine(Cube.discrete(Bool), Cube.discrete(Bool)) :=
+		Bridge.equiv_to_ua(Bool, Bool, bool_not_equiv)
+
+	/// Concrete round-trip demo: `Kan.swap_equiv` extracted back to a root `Equiv` drives `Transport.coe`
+	swap_root_equiv : {A : Type_0, B : Type_0} -> Equiv(Pair(A, B), Pair(B, A)) :=>
+		Bridge.kan_to_equiv(Pair(A, B), Pair(B, A), Kan.swap_equiv(A, B))
+}

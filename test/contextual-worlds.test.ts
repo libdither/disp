@@ -27,6 +27,7 @@ const DATA_WORLD = join(LIB, "worlds", "data.disp")
 const LEVEL0_WORLD = join(LIB, "worlds", "level0.disp")
 const PURE_WORLD = join(LIB, "worlds", "pure.disp")
 const METERED_WORLD = join(LIB, "worlds", "metered.disp")
+const SIERP_WORLD = join(LIB, "worlds", "sierpinski.disp")
 
 const tmpDirs: string[] = []
 function mkTmp(prefix: string): string {
@@ -247,4 +248,93 @@ describe("predicate-defined contextual type universes", () => {
       s.dispose?.()
     }
   }, 60_000)
+
+  it("enforces the Sierpinski presheaf contextual world (lib/worlds/sierpinski.disp) under t0-root", () => {
+    const dir = mkTmp("disp-sierp-world-")
+
+    // Positive: data, Sierpinski presheaves, and security-respecting morphisms `Arr(X, Y)` all pass
+    const goodSierp = join(dir, "good_sierp.disp")
+    writeFileSync(goodSierp, [
+      `open use ${JSON.stringify(SURFACE)}`,
+      `open use ${JSON.stringify(SIERP_WORLD)}`,
+      `pub_val : Nat := 7`,
+      `pub_nat : Obj := Pub(Nat)`,
+      `sec_bool : Obj := Sec(Bool)`,
+      `paired : Obj := Prod(Pub(Nat), Sec(Bool))`,
+      `promote_nat : Arr(Pub(Nat), Sec(Nat)) := promote(Nat)`,
+      `inc_pub : Arr(Pub(Nat), Pub(Nat)) := pub_map(Nat, Nat, {n} => succ(n))`,
+      `inc_then_promote : Arr(Pub(Nat), Sec(Nat)) := arr_comp(Pub(Nat), Pub(Nat), Sec(Nat), promote(Nat), inc_pub)`,
+      `flip_sec : Arr(Sec(Bool), Sec(Bool)) := secret_map(Bool, Bool, {b} => if (b) { false } else { true })`,
+      `erased_proj : Arr(Prod(Pub(Nat), Sec(Bool)), Pub(Nat)) := erase_to_runtime(Nat, Bool)`,
+    ].join("\n"))
+
+    // Negative 1: raw unguarded function (`Bool -> Bool`) MUST be rejected
+    const badRawFn = join(dir, "bad_sierp_raw_fn.disp")
+    writeFileSync(badRawFn, [
+      `open use ${JSON.stringify(SURFACE)}`,
+      `open use ${JSON.stringify(SIERP_WORLD)}`,
+      `leak_bypass : Bool -> Bool := {b} => b`,
+    ].join("\n"))
+
+    // Negative 2: `PartialFn` MUST be rejected
+    const badPartial = join(dir, "bad_sierp_partial.disp")
+    writeFileSync(badPartial, [
+      `open use ${JSON.stringify(SURFACE)}`,
+      `open use ${JSON.stringify(SIERP_WORLD)}`,
+      `pfn : PartialFn(Nat, Nat) := {_fl, n} => pair(true, n)`,
+    ].join("\n"))
+
+    // Negative 3: `Type_0` universe escape MUST be rejected
+    const badUniv = join(dir, "bad_sierp_univ.disp")
+    writeFileSync(badUniv, [
+      `open use ${JSON.stringify(SURFACE)}`,
+      `open use ${JSON.stringify(SIERP_WORLD)}`,
+      `ty : Type_0 := Nat`,
+    ].join("\n"))
+
+    // Negative 4: forged `Sigma(Bool -> Bool, K(Unit))` (not a Sierpinski morphism/presheaf) MUST be rejected
+    const badFakeSigma = join(dir, "bad_sierp_fake_sigma.disp")
+    writeFileSync(badFakeSigma, [
+      `open use ${JSON.stringify(SURFACE)}`,
+      `open use ${JSON.stringify(SIERP_WORLD)}`,
+      `fake : Sigma(Bool -> Bool, {_f} => Unit) := pair({b} => b, unit)`,
+    ].join("\n"))
+
+    const s = makeSession()
+    try {
+      parseProgram([
+        `open use ${JSON.stringify(SURFACE)}`,
+        `open use ${JSON.stringify(SIERP_WORLD)}`,
+        `open use ${JSON.stringify(goodSierp)}`,
+        `test pub_val = 7`,
+        `test run_public(Pub(Nat), Pub(Nat), inc_pub, 4) = 5`,
+        `test inc_then_promote.fst(true, 4) = 5`,
+        `test inc_then_promote.fst(false, 4) = unit`,
+        `test flip_sec.fst(true, true) = false`,
+        `test flip_sec.fst(false, unit) = unit`,
+        `test run_public(Prod(Pub(Nat), Sec(Bool)), Pub(Nat), erased_proj, pair(9, unit)) = 9`,
+      ].join("\n"), join(dir, "root_sierp_ok.disp"), { session: s })
+
+      const provs = getSessionProvenance(s)
+      expect(provs.find(p => p.label.includes("good_sierp.disp"))?.tier).toBe("t0-root")
+
+      expect(() =>
+        parseProgram(`open use ${JSON.stringify(badRawFn)}\nx := leak_bypass\n`, join(dir, "r_raw.disp"), { session: s })
+      ).toThrow(/failing entry: leak_bypass \(type\)/)
+
+      expect(() =>
+        parseProgram(`open use ${JSON.stringify(badPartial)}\nx := pfn\n`, join(dir, "r_part.disp"), { session: s })
+      ).toThrow(/failing entry: pfn \(type\)/)
+
+      expect(() =>
+        parseProgram(`open use ${JSON.stringify(badUniv)}\nx := ty\n`, join(dir, "r_univ.disp"), { session: s })
+      ).toThrow(/failing entry: ty \(type\)/)
+
+      expect(() =>
+        parseProgram(`open use ${JSON.stringify(badFakeSigma)}\nx := fake\n`, join(dir, "r_fake.disp"), { session: s })
+      ).toThrow(/failing entry: fake \(type\)/)
+    } finally {
+      s.dispose?.()
+    }
+  }, 240_000)
 })
