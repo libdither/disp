@@ -1078,3 +1078,132 @@ raw vm_pretty := {gt, slot, ast} => {
 		pair("Ok", out)
 	} else { pair("Err", "pretty error") }
 }
+
+// ---- 8. Stage D: First-Order Grammar-Derived Cursor Autocomplete (`vm_complete_at`)
+// Traces furthest-failure expected tokens over ANY `GrammarTable` with zero per-language code.
+
+raw let comp_fail := {toks, exps} => some_v(pair(raw_len(toks), exps))
+
+raw let comp_merge_fail := {f1, f2} =>
+	if (f1.fst != "Some") { f2 }
+	else if (f2.fst != "Some") { f1 }
+	else {
+		let (l1, e1) := f1.snd
+		let (l2, e2) := f2.snd
+		if (l1 < l2) { f1 }
+		else if (l2 < l1) { f2 }
+		else { some_v(pair(l1, fo_dedup(raw_append(e1, e2)))) }
+	}
+
+// Flat mutual-free furthest-failure tracer:
+// `mode == 0`: trace `arg1` (`FlatSyn`) with `arg2` = visited slot names at current token pos.
+// `mode == 1`: `FChain` tail loop with `arg1` = tail `FlatSyn`, `arg2` = accumulated best fail.
+raw let rec vm_comp_exec := {mode, gt, arg1, arg2, toks} =>
+	if (is_zero(mode)) {
+		let (tag, pay) := arg1
+		if (tag == "FLit") {
+			if (not(toks.is_nil) && tk_lit_ok(pay, toks.head)) {
+				pair(some_v(toks.tail), NONE_V)
+			} else { pair(NONE_V, comp_fail(toks, [pay])) }
+		} else if (tag == "FOptLit") {
+			if (not(toks.is_nil) && tk_lit_ok(pay.fst, toks.head)) {
+				pair(some_v(toks.tail), NONE_V)
+			} else { pair(some_v(toks), comp_fail(toks, [pay.fst])) }
+		} else if (tag == "FTok") {
+			if (not(toks.is_nil) && tk_kind_ok(gt_kws(gt), pay, toks.head)) {
+				pair(some_v(toks.tail), NONE_V)
+			} else {
+				let lbls :=
+					if (pay == "num") { ["<number>"] }
+					else if (pay == "str") { ["<string>"] }
+					else if (pay == "ident") { ["<ident>"] }
+					else if (pay == "op_add") { ["+", "-"] }
+					else if (pay == "op_mul") { ["*"] }
+					else if (pay == "op_eq") { ["=="] }
+					else if (pay == "op_any") { ["+", "-", "*", "=="] }
+					else { [] }
+				pair(NONE_V, comp_fail(toks, lbls))
+			}
+		} else if (tag == "FSeq") {
+			let (ok1, f1) := vm_comp_exec(0, gt, pay.fst, arg2, toks)
+			if (ok1.fst == "Some") {
+				let rem1 := ok1.snd
+				let vis2 := if (rem1 == toks) { arg2 } else { [] }
+				let (ok2, f2) := vm_comp_exec(0, gt, pay.snd, vis2, rem1)
+				pair(ok2, comp_merge_fail(f1, f2))
+			} else { pair(NONE_V, f1) }
+		} else if (tag == "FAlt") {
+			let (ok1, f1) := vm_comp_exec(0, gt, pay.fst, arg2, toks)
+			if (ok1.fst == "Some") {
+				if (ok1.snd.is_nil) { pair(ok1, f1) }
+				else {
+					let (ok2, f2) := vm_comp_exec(0, gt, pay.snd, arg2, toks)
+					let mf := comp_merge_fail(f1, f2)
+					if (ok2.fst == "Some" && raw_len(ok2.snd) < raw_len(ok1.snd)) { pair(ok2, mf) }
+					else { pair(ok1, mf) }
+				}
+			} else {
+				let (ok2, f2) := vm_comp_exec(0, gt, pay.snd, arg2, toks)
+				pair(ok2, comp_merge_fail(f1, f2))
+			}
+		} else if (tag == "FRef") {
+			if (raw_mem(arg2, pay)) { pair(NONE_V, NONE_V) }
+			else {
+				let hit := fo_lookup(gt_slots(gt), pay)
+				if (hit.fst == "Some") { vm_comp_exec(0, gt, hit.snd, pair(pay, arg2), toks) }
+				else { pair(NONE_V, NONE_V) }
+			}
+		} else if (tag == "FDelim") {
+			let (l, xr) := pay
+			let (x, r) := xr
+			if (not(toks.is_nil) && tk_lit_ok(l, toks.head)) {
+				let (ok1, f1) := vm_comp_exec(0, gt, x, [], toks.tail)
+				if (ok1.fst == "Some") {
+					let rem1 := ok1.snd
+					if (not(rem1.is_nil) && tk_lit_ok(r, rem1.head)) {
+						pair(some_v(rem1.tail), f1)
+					} else { pair(NONE_V, comp_merge_fail(f1, comp_fail(rem1, [r]))) }
+				} else { pair(NONE_V, f1) }
+			} else { pair(NONE_V, comp_fail(toks, [l])) }
+		} else if (tag == "FChain") {
+			let (ok0, f0) := vm_comp_exec(0, gt, pay.fst, arg2, toks)
+			if (ok0.fst == "Some") {
+				vm_comp_exec(1, gt, pay.snd, f0, ok0.snd)
+			} else { pair(NONE_V, f0) }
+		} else if (tag == "FBuild" || tag == "FPerm" || tag == "FSync") {
+			vm_comp_exec(0, gt, pay.snd, arg2, toks)
+		} else if (tag == "FNoNewline") {
+			if (not(toks.is_nil) && not(trivia_has_nl_fo(tk_lead(toks.head)))) {
+				vm_comp_exec(0, gt, pay, arg2, toks)
+			} else if (toks.is_nil) {
+				vm_comp_exec(0, gt, pay, arg2, toks)
+			} else { pair(NONE_V, NONE_V) }
+		} else if (tag == "FPeekBalanced") {
+			let o := raw_nth(pay, 0)
+			let c := raw_nth(pay, 1)
+			let f := raw_nth(pay, 2)
+			let inner := raw_nth(pay, 3)
+			if (peek_balanced_gtok_fo(o, c, f, toks) || not(toks.is_nil) && tk_lit_ok(o, toks.head)) {
+				vm_comp_exec(0, gt, inner, arg2, toks)
+			} else { pair(NONE_V, comp_fail(toks, [o])) }
+		} else if (tag == "FRpn") {
+			pair(NONE_V, comp_fail(toks, ["<number>", "<ident>", "+"]))
+		} else { pair(NONE_V, NONE_V) }
+	} else {
+		let (okt, ft) := vm_comp_exec(0, gt, arg1, [], toks)
+		let mf := comp_merge_fail(arg2, ft)
+		if (okt.fst == "Some" && okt.snd != toks) {
+			vm_comp_exec(1, gt, arg1, mf, okt.snd)
+		} else { pair(some_v(toks), mf) }
+	}
+
+/// Grammar-derived context-sensitive completions at the end of `all_toks` (`List(Str)`).
+/// Compiles directly to native WASM — works automatically across all `BiSyn` & Tier-3 dialects!
+raw vm_complete_at := {gt, slot, all_toks} => {
+	let (toks, _eof_opt) := split_eof_fo(all_toks, [])
+	let (_ok, fail) := vm_comp_exec(0, gt, pair("FRef", slot), [], toks)
+	if (fail.fst == "Some") {
+		let (_len, exps) := fail.snd
+		fo_dedup(exps)
+	} else { [] }
+}

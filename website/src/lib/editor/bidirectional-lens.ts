@@ -1438,7 +1438,8 @@ export function prettySharedAstWithSyn(
   synEngine?: SynWasmEngine | null
 ): string | null {
   if (!synEngine || !synEngine.hasBiSynDialect(dialect)) return null
-  const biAst = sharedAstToBiSynExpr(expr, { allowCurriedApp: dialect !== 'disp' })
+  const allowCurriedApp = dialect === 'haskell' || dialect === 'compact' || dialect === 'dense' || dialect === 'scheme'
+  const biAst = sharedAstToBiSynExpr(expr, { allowCurriedApp })
   if (!biAst) return null
   const res = synEngine.prettyExprAst(dialect, biAst)
   if (!res.ok) return null
