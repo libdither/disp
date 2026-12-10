@@ -202,6 +202,8 @@
 <svelte:window onclick={onWindowClick} />
 
 <!-- ============================== hero ============================== -->
+<!-- pinned behind body so rubber-banding past y = 0 reveals the top wash -->
+<div class="aurora-cap" aria-hidden="true"></div>
 <section class="hero" bind:this={heroEl}>
   <div class="aurora" aria-hidden="true"></div>
   <div class="container hero-grid" class:theatre>
@@ -498,6 +500,36 @@
 
 <style>
   /* ---------- hero ---------- */
+  /* sits on the viewport behind body so pulling past y = 0 extends the top wash */
+  .aurora-cap {
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: 45vh;
+    z-index: -1;
+    opacity: var(--flair);
+    background: radial-gradient(
+        44.2% 10000px at 11.6% 0%,
+        color-mix(in oklab, var(--g1) 15.1%, transparent),
+        color-mix(in oklab, var(--g1) 13%, transparent) 18%,
+        color-mix(in oklab, var(--g1) 8.9%, transparent) 36%,
+        color-mix(in oklab, var(--g1) 4.3%, transparent) 54%,
+        transparent 70%
+      ),
+      radial-gradient(
+        50.1% 10000px at 83.6% 0%,
+        color-mix(in oklab, var(--g4) 14.3%, transparent),
+        color-mix(in oklab, var(--g4) 11.6%, transparent) 18%,
+        color-mix(in oklab, var(--g4) 7.6%, transparent) 36%,
+        color-mix(in oklab, var(--g4) 3.6%, transparent) 54%,
+        transparent 70%
+      );
+    pointer-events: none;
+  }
+  /* <main> becomes a stacking context during page transitions; hide the fixed cap then */
+  :global(:root.vt-nav) .aurora-cap {
+    display: none;
+  }
+
   .hero {
     position: relative;
     /* clip, NOT hidden: hidden makes the section a programmatically
