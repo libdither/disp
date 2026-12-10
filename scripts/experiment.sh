@@ -115,7 +115,7 @@ for SUITE in "${SUITES[@]}"; do
   UNIT="disp-exp-$$-$RANDOM"; LOG="$(mktemp "/tmp/disp-experiment.$(basename "$SUITE").XXXXXX.log")"
   ENV=(); [ "$COLD" = 1 ] && ENV=(-E DISP_MEMO_CACHE=0)
   (cd "$REPO" && python scripts/rss_run.py timeout "$TIMEOUT" systemd-run --user --scope -q --unit="$UNIT" \
-    -p MemoryMax="$MEM" -p MemorySwapMax=512M "${ENV[@]}" npx tsx src/run.ts --stats "$SUITE") >"$LOG" 2>&1
+    -p MemoryMax="$MEM" -p MemorySwapMax=0 "${ENV[@]}" npx tsx src/run.ts --stats "$SUITE") >"$LOG" 2>&1
   CODE=$?
   if [ $CODE -eq 0 ]; then VERDICT="PASSED"
   elif grep -q 'failing entries' "$LOG"; then VERDICT="REJECTED (annotation check)"
