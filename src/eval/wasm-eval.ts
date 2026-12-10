@@ -94,6 +94,19 @@ export interface X86TreeRunResult {
   execNs: number
 }
 
+/// Hardware cycle-accurate tree-domain benchmark report (`x86BenchTreeCycles`).
+export interface X86TreeBenchResult {
+  status: number
+  valueHandle: number
+  medianCycles: number
+  minCycles: number
+  iqrCycles: number
+  medianNs: number
+  counterKind: string
+  cpuId: string
+  samplesCollected: number
+}
+
 /// Host CPUID identity & cycle-counter capabilities (`x86CpuInfo`).
 export interface X86CpuInfo {
   supported: boolean
@@ -306,6 +319,7 @@ interface WasmSessionNative {
   x86ExecDispBytes?(bytesHandle: number, args: string[], memInit: string[], reps?: number | null): X86RunResult
   x86ExecTreeBytes?(code: Buffer, tconsts: number[], args: number[], reps?: number | null, useMemo?: boolean | null): X86TreeRunResult
   x86ExecDispTree?(bytesHandle: number, tconstsHandle: number, args: number[], reps?: number | null, useMemo?: boolean | null): X86TreeRunResult
+  x86BenchTreeCycles?(code: Buffer, tconsts: number[], args: number[], memWords?: number | null, useMemo?: boolean | null, warmup?: number | null, samples?: number | null): X86TreeBenchResult
   x86BenchCycles?(code: Buffer, args: string[], memInit: string[], opts?: X86BenchOpts | null): X86BenchResult
   x86BenchDispCycles?(bytesHandle: number, args: string[], memInit: string[], opts?: X86BenchOpts | null): X86BenchResult
   setMemoLimit(n: number): void
@@ -401,6 +415,13 @@ export interface WasmEvalSession extends Session<number> {
   x86ExecTreeBytes?(code: Uint8Array, tconsts: number[], args: number[], reps?: number, useMemo?: boolean): X86TreeRunResult
   /// Decode Disp `(bytes, tconsts)` from `lib/x86/fo_x86.disp` and run natively on the live `Arena`.
   x86ExecDispTree?(bytesHandle: number, tconstsHandle: number, args: number[], reps?: number, useMemo?: boolean): X86TreeRunResult
+  /// Measure tree-domain x86-64 machine code (`X86TreeCtx` ABI) with hardware cycle counters (`RDPRU`/`RDTSCP`).
+  x86BenchTreeCycles?(
+    code: Uint8Array,
+    tconsts: number[],
+    args: number[],
+    opts?: { memWords?: number; useMemo?: boolean; warmup?: number; samples?: number },
+  ): X86TreeBenchResult
   /// Measure raw x86-64 bytes with hardware cycle counters (`RDPRU`/`RDTSCP`), core pinning, and alignment sweep.
   x86BenchCycles?(code: Uint8Array, args: Word[], mem: Word[], opts?: X86BenchOpts): X86BenchResult
   /// Decode Disp `List(Nat)` bytes and measure with hardware cycle counters.
@@ -672,6 +693,25 @@ class WasmEvalSessionImpl implements WasmEvalSession {
       throw new Error("wasm-eval artifact missing x86ExecDispTree (rebuild evaluators/wasm-eval/build-native.sh)")
     }
     return this.#s.x86ExecDispTree(bytesHandle, tconstsHandle, args, reps, useMemo)
+  }
+  x86BenchTreeCycles(
+    code: Uint8Array,
+    tconsts: number[],
+    args: number[],
+    opts?: { memWords?: number; useMemo?: boolean; warmup?: number; samples?: number },
+  ): X86TreeBenchResult {
+    if (!this.#s.x86BenchTreeCycles) {
+      throw new Error("wasm-eval artifact missing x86BenchTreeCycles (rebuild evaluators/wasm-eval/build-native.sh)")
+    }
+    return this.#s.x86BenchTreeCycles(
+      Buffer.from(code),
+      tconsts,
+      args,
+      opts?.memWords ?? 0,
+      opts?.useMemo ?? false,
+      opts?.warmup ?? 3,
+      opts?.samples ?? 9,
+    )
   }
   x86BenchCycles(code: Uint8Array, args: Word[], mem: Word[], opts?: X86BenchOpts): X86BenchResult {
     if (!this.#s.x86BenchCycles) {

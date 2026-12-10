@@ -103,7 +103,7 @@ jobs:
       - name: Test
         env:
           VITEST_EXCLUDE: >-
-            test/disp.test.ts,test/eval-wasm-eval.test.ts,test/clbg-simd.test.ts,test/clbg-mt.test.ts,test/flywheel.test.ts,test/flywheel-upgrades.test.ts,test/flywheel-f0.test.ts,test/run-defaults.test.ts,test/native-frontend.test.ts,test/self-hosting-e2e.test.ts,test/bridge4.test.ts,test/kernel-opt.test.ts,test/flywheel-apps.test.ts,test/flywheel-f1.test.ts,test/flywheel-fundamental.test.ts,test/flywheel-next4.test.ts,test/checker-opt.test.ts,test/repr-opt.test.ts,test/x86-phases-1-4.test.ts,test/x86-integration.test.ts
+            test/disp.test.ts,test/eval-wasm-eval.test.ts,test/clbg-simd.test.ts,test/clbg-mt.test.ts,test/flywheel.test.ts,test/flywheel-upgrades.test.ts,test/flywheel-f0.test.ts,test/run-defaults.test.ts,test/native-frontend.test.ts,test/self-hosting-e2e.test.ts,test/bridge4.test.ts,test/kernel-opt.test.ts,test/flywheel-apps.test.ts,test/flywheel-f1.test.ts,test/flywheel-fundamental.test.ts,test/flywheel-next4.test.ts,test/checker-opt.test.ts,test/repr-opt.test.ts,test/x86-phases-1-4.test.ts,test/x86-integration.test.ts,test/x86-self-improve.test.ts
         run: npm test
 
   # The disp language suite: the kernel corpus under lib/ (lib/kernel/ plus
@@ -185,6 +185,7 @@ jobs:
           test/self-hosting-e2e.test.ts
           test/x86-phases-1-4.test.ts
           test/x86-integration.test.ts
+          test/x86-self-improve.test.ts
 
   # Branch protection requires this job by name. It passes only when every job passed,
   # or was skipped solely because `changes` said the PR does not touch code/tests/evaluators.

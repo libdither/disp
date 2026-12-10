@@ -95,6 +95,20 @@ pub struct X86TreeRunResult {
     pub exec_ns: f64,
 }
 
+/// Hardware cycle-accurate tree-domain benchmark report (`x86BenchTreeCycles`).
+#[napi(object)]
+pub struct X86TreeBenchRunResult {
+    pub status: u32,
+    pub value_handle: u32,
+    pub median_cycles: f64,
+    pub min_cycles: f64,
+    pub iqr_cycles: f64,
+    pub median_ns: f64,
+    pub counter_kind: String,
+    pub cpu_id: String,
+    pub samples_collected: u32,
+}
+
 /// Host CPUID identity & cycle-counter capabilities (`x86CpuInfo`).
 #[napi(object)]
 pub struct X86CpuInfoResult {
@@ -988,6 +1002,44 @@ impl WasmSession {
             status: res.status as u32,
             value_handle: res.value_handle,
             exec_ns: res.exec_ns,
+        })
+    }
+    /// Measure tree-domain x86-64 machine code (`X86TreeCtx` ABI) using hardware cycle counters
+    /// (`RDPRU` APERF / `RDTSCP`) over a single persistent W^X mapping.
+    #[napi]
+    pub fn x86_bench_tree_cycles(
+        &mut self,
+        code: Buffer,
+        tconsts: Vec<u32>,
+        args: Vec<u32>,
+        mem_words: Option<u32>,
+        use_memo: Option<bool>,
+        warmup: Option<u32>,
+        samples: Option<u32>,
+    ) -> napi::Result<X86TreeBenchRunResult> {
+        let tc64: Vec<u64> = tconsts.into_iter().map(u64::from).collect();
+        let a64: Vec<u64> = args.into_iter().map(u64::from).collect();
+        let res = crate::x86::bench_x86_tree_cycles(
+            &mut self.arena,
+            &code,
+            &tc64,
+            &a64,
+            mem_words.unwrap_or(0),
+            use_memo.unwrap_or(false),
+            warmup.unwrap_or(3),
+            samples.unwrap_or(9),
+        )
+        .map_err(napi::Error::from_reason)?;
+        Ok(X86TreeBenchRunResult {
+            status: res.status as u32,
+            value_handle: res.value_handle,
+            median_cycles: res.median_cycles,
+            min_cycles: res.min_cycles,
+            iqr_cycles: res.iqr_cycles,
+            median_ns: res.median_ns,
+            counter_kind: res.counter_kind,
+            cpu_id: res.cpu_id,
+            samples_collected: res.samples_collected,
         })
     }
     /// Measure raw x86-64 machine code using hardware cycle counters (`RDPRU`/`RDTSCP`),

@@ -1041,3 +1041,529 @@ raw x86_emit_fo_mod :: {fo_mod : Tree} -> Pair(List(Nat), List(Tree)) :=> {
 		(fx_resolve_byte_chunks(fn_offs, [], chunks_rev), raw_rev(tc_rev))
 	}
 }
+
+// ---- 9. O(N) label-preserving pseudo-instruction optimizer (`x86_opt_pseudo`)
+
+raw let rec ps_take_n := {n, acc_rev, xs} =>
+	if (is_zero(n)) { raw_rev(acc_rev) }
+	else {
+		match xs {
+			[] => raw_rev(acc_rev),
+			[h, ...tl] => ps_take_n(nat_pred(n), [h, ...acc_rev], tl),
+		}
+	}
+
+raw let ps_uncons := {xs} =>
+	match xs {
+		[] => (false, (XPseudo.Ins(XInstr.Nop), [])),
+		[h, ...tl] => (true, (h, tl)),
+	}
+
+raw let rec ps_copy_equiv := {copies, r1, r2} =>
+	match copies {
+		[] => false,
+		[h, ...tl] => {
+			let (a, b) := h
+			if (a == r1 && b == r2 || a == r2 && b == r1) { true }
+			else { ps_copy_equiv(tl, r1, r2) }
+		},
+	}
+
+raw let rec ps_kill_copies := {r, acc_rev, copies} =>
+	match copies {
+		[] => raw_rev(acc_rev),
+		[h, ...tl] => {
+			let (a, b) := h
+			if (a == r || b == r) { ps_kill_copies(r, acc_rev, tl) }
+			else { ps_kill_copies(r, [h, ...acc_rev], tl) }
+		},
+	}
+
+raw let ps_add_copy := {copies, dst, src} =>
+	if (dst == src) { copies }
+	else { ps_take_n(8, [], [(dst, src), ...copies]) }
+
+raw let rec ps_kill_slots_reg := {r, acc_rev, slots} =>
+	match slots {
+		[] => raw_rev(acc_rev),
+		[h, ...tl] => {
+			let (key, sr) := h
+			let (b, _) := key
+			if (b == r || sr == r) { ps_kill_slots_reg(r, acc_rev, tl) }
+			else { ps_kill_slots_reg(r, [h, ...acc_rev], tl) }
+		},
+	}
+
+raw let rec ps_filter_slots_store := {base, off, acc_rev, slots} =>
+	match slots {
+		[] => raw_rev(acc_rev),
+		[h, ...tl] => {
+			let (key, _) := h
+			let (b, o) := key
+			if (b == base && o != off) { ps_filter_slots_store(base, off, [h, ...acc_rev], tl) }
+			else { ps_filter_slots_store(base, off, acc_rev, tl) }
+		},
+	}
+
+raw let rec ps_add_store_aliases := {key, src, acc, copies} =>
+	match copies {
+		[] => acc,
+		[h, ...tl] => {
+			let (a, b) := h
+			let acc1 :=
+				if (a == src) { [(key, b), ...acc] }
+				else if (b == src) { [(key, a), ...acc] }
+				else { acc }
+			ps_add_store_aliases(key, src, acc1, tl)
+		},
+	}
+
+raw let rec ps_slots_has_reg := {slots, copies, base, off, dst} =>
+	match slots {
+		[] => false,
+		[h, ...tl] => {
+			let (key, sr) := h
+			let (b, o) := key
+			if (b == base && o == off && (sr == dst || ps_copy_equiv(copies, sr, dst))) { true }
+			else { ps_slots_has_reg(tl, copies, base, off, dst) }
+		},
+	}
+
+raw let rec ps_slots_find := {slots, base, off} =>
+	match slots {
+		[] => (false, Reg.RAX),
+		[h, ...tl] => {
+			let (key, sr) := h
+			let (b, o) := key
+			if (b == base && o == off) { (true, sr) }
+			else { ps_slots_find(tl, base, off) }
+		},
+	}
+
+raw let rec ps_consts_find := {consts, imm} =>
+	match consts {
+		[] => (false, Reg.RAX),
+		[h, ...tl] => {
+			let (r, v) := h
+			if (v == imm) { (true, r) } else { ps_consts_find(tl, imm) }
+		},
+	}
+
+raw let rec ps_kill_consts := {r, acc_rev, consts} =>
+	match consts {
+		[] => raw_rev(acc_rev),
+		[h, ...tl] => {
+			let (cr, _) := h
+			if (cr == r) { ps_kill_consts(r, acc_rev, tl) }
+			else { ps_kill_consts(r, [h, ...acc_rev], tl) }
+		},
+	}
+
+raw let ps_add_const := {consts, dst, imm} =>
+	ps_take_n(4, [], [(dst, imm), ...consts])
+
+raw let ps_kill_reg := {env, r} =>
+	if (r == Reg.RSP) { ([], ([], [])) }
+	else {
+		let (slots, (copies, consts)) := env
+		let s1 := if (slots == []) { [] } else { ps_kill_slots_reg(r, [], slots) }
+		let c1 := if (copies == []) { [] } else { ps_kill_copies(r, [], copies) }
+		let k1 := if (consts == []) { [] } else { ps_kill_consts(r, [], consts) }
+		(s1, (c1, k1))
+	}
+
+raw let rec ps_flags_dead_go := {rem, xs} =>
+	if (is_zero(rem)) { false }
+	else {
+		match xs {
+			[] => false,
+			[p, ...tl] => {
+				let (tag, arg) := p
+				match tag {
+					"PatchCall" => true,
+					"Ins" => {
+						let (itag, _) := arg
+						match itag {
+							"Cmp"       => true,
+							"CmpImm32"  => true,
+							"Test"      => true,
+							"TestImm32" => true,
+							"Add"       => true,
+							"Sub"       => true,
+							"AddImm32"  => true,
+							"SubImm32"  => true,
+							"And"       => true,
+							"Or"        => true,
+							"Xor"       => true,
+							"AndImm32"  => true,
+							"CallMem"   => true,
+							"Ret"       => true,
+							"MovImm"    => ps_flags_dead_go(nat_pred(rem), tl),
+							"MovReg"    => ps_flags_dead_go(nat_pred(rem), tl),
+							"Load"      => ps_flags_dead_go(nat_pred(rem), tl),
+							"Store"     => ps_flags_dead_go(nat_pred(rem), tl),
+							"LoadIdx"   => ps_flags_dead_go(nat_pred(rem), tl),
+							"StoreIdx"  => ps_flags_dead_go(nat_pred(rem), tl),
+							"Lea"       => ps_flags_dead_go(nat_pred(rem), tl),
+							"Push"      => ps_flags_dead_go(nat_pred(rem), tl),
+							"Pop"       => ps_flags_dead_go(nat_pred(rem), tl),
+							"Nop"       => ps_flags_dead_go(nat_pred(rem), tl),
+							_           => false,
+						}
+					},
+					_ => false,
+				}
+			},
+		}
+	}
+
+raw let ps_flags_dead := {xs} => ps_flags_dead_go(16, xs)
+
+raw let rec ps_lbl_uses_go := {xs, target, seen_one} =>
+	match xs {
+		[] => seen_one,
+		[p, ...tl] => {
+			let (tag, arg) := p
+			match tag {
+				"PatchJmp" =>
+					if (arg == target) {
+						if (seen_one) { false } else { ps_lbl_uses_go(tl, target, true) }
+					} else { ps_lbl_uses_go(tl, target, seen_one) },
+				"PatchJcc" => {
+					let (_, id) := arg
+					if (id == target) {
+						if (seen_one) { false } else { ps_lbl_uses_go(tl, target, true) }
+					} else { ps_lbl_uses_go(tl, target, seen_one) }
+				},
+				_ => ps_lbl_uses_go(tl, target, seen_one),
+			}
+		},
+	}
+
+raw let _ps_cond_negate := {cc} => {
+	let (ctag, _) := cc
+	match ctag {
+		"E"  => Cond.NE,
+		"NE" => Cond.E,
+		"B"  => Cond.AE,
+		"AE" => Cond.B,
+		"BE" => Cond.A,
+		"A"  => Cond.BE,
+		"L"  => Cond.GE,
+		"GE" => Cond.L,
+		"LE" => Cond.G,
+		"G"  => Cond.LE,
+		_    => Cond.NE,
+	}
+}
+
+raw let _ps_diamond_pair := {cc, i1, i2} => {
+	let (t1, a1) := i1
+	let (t2, a2) := i2
+	match t1 {
+		"MovReg" => {
+			let (d1, a) := a1
+			match t2 {
+				"MovReg" => {
+					let (d2, b) := a2
+					if (d1 == d2 && d1 != a && d1 != b) {
+						(true, [XPseudo.Ins(XInstr.MovReg(d1, a)), XPseudo.Ins(XInstr.CMov(cc, d1, b))])
+					} else { (false, []) }
+				},
+				"MovImm" => {
+					let (d2, imm_b) := a2
+					if (d1 == d2 && d1 != a) {
+						let neg_cc := _ps_cond_negate(cc)
+						(true, [XPseudo.Ins(XInstr.MovImm(d1, imm_b)), XPseudo.Ins(XInstr.CMov(neg_cc, d1, a))])
+					} else { (false, []) }
+				},
+				_ => (false, []),
+			}
+		},
+		"MovImm" => {
+			let (d1, imm_a) := a1
+			match t2 {
+				"MovReg" => {
+					let (d2, b) := a2
+					if (d1 == d2 && d1 != b) {
+						(true, [XPseudo.Ins(XInstr.MovImm(d1, imm_a)), XPseudo.Ins(XInstr.CMov(cc, d1, b))])
+					} else { (false, []) }
+				},
+				_ => (false, []),
+			}
+		},
+		_ => (false, []),
+	}
+}
+
+raw let _ps_try_diamond := {all, cc, l1, tl} => {
+	let (ok1, (p1, r1)) := ps_uncons(tl)
+	let (ok2, (p2, r2)) := ps_uncons(r1)
+	let (ok3, (p3, r3)) := ps_uncons(r2)
+	let (ok4, (p4, r4)) := ps_uncons(r3)
+	let (ok5, (p5, rest)) := ps_uncons(r4)
+	let (t1, a1) := p1
+	let (t2, a2) := p2
+	let (t3, a3) := p3
+	let (t4, a4) := p4
+	let (t5, a5) := p5
+	let oks := ok1 && ok2 && ok3 && ok4 && ok5
+	let tags_ok := t1 == "Ins" && t2 == "PatchJmp" && t3 == "Lbl" && t4 == "Ins" && t5 == "Lbl"
+	if (not(oks && tags_ok && a3 == l1 && a5 == a2)) { (false, ([], [])) }
+	else {
+		let (pair_ok, out) := _ps_diamond_pair(cc, a1, a4)
+		if (pair_ok && ps_lbl_uses_go(all, l1, false)) {
+			(true, (out, [p5, ...rest]))
+		} else { (false, ([], [])) }
+	}
+}
+
+raw let _ps_try_mov_add_lea := {dst, src, tl} => {
+	let (ok1, (p1, rest)) := ps_uncons(tl)
+	let (t1, a1) := p1
+	if (not(ok1) || dst == Reg.RSP || src == Reg.RSP || t1 != "Ins") { (false, (XInstr.Nop, [])) }
+	else {
+		let (it1, ia1) := a1
+		if (it1 == "Add") {
+			let (d2, r3) := ia1
+			if (d2 == dst && r3 != Reg.RSP && ps_flags_dead(rest)) {
+				let ix := if (r3 == dst) { src } else { r3 }
+				(true, (XInstr.Lea(dst, src, ix, 1, 0), rest))
+			} else { (false, (XInstr.Nop, [])) }
+		} else { (false, (XInstr.Nop, [])) }
+	}
+}
+
+raw let _ps_try_push_pop := {s, tl} => {
+	let (ok1, (p1, rest)) := ps_uncons(tl)
+	let (t1, a1) := p1
+	if (not(ok1) || s == Reg.RSP || t1 != "Ins") { (false, (Reg.RAX, [])) }
+	else {
+		let (it1, ia1) := a1
+		if (it1 == "Pop" && ia1 != Reg.RSP) { (true, (ia1, rest)) }
+		else { (false, (Reg.RAX, [])) }
+	}
+}
+
+raw let _ps_update_other := {env, ins} => {
+	let (itag, iarg) := ins
+	match itag {
+		"Cmp"       => env,
+		"Test"      => env,
+		"CmpImm32"  => env,
+		"TestImm32" => env,
+		"ShlCl"     => ps_kill_reg(env, iarg),
+		"ShrCl"     => ps_kill_reg(env, iarg),
+		"CMov"      => { let (_, (d, _)) := iarg; ps_kill_reg(env, d) },
+		"Add"       => { let (d, _) := iarg; ps_kill_reg(env, d) },
+		"Sub"       => { let (d, _) := iarg; ps_kill_reg(env, d) },
+		"AddImm32"  => { let (d, _) := iarg; ps_kill_reg(env, d) },
+		"SubImm32"  => { let (d, _) := iarg; ps_kill_reg(env, d) },
+		"IMul"      => { let (d, _) := iarg; ps_kill_reg(env, d) },
+		"And"       => { let (d, _) := iarg; ps_kill_reg(env, d) },
+		"Or"        => { let (d, _) := iarg; ps_kill_reg(env, d) },
+		"Xor"       => { let (d, _) := iarg; ps_kill_reg(env, d) },
+		"ShlImm"    => { let (d, _) := iarg; ps_kill_reg(env, d) },
+		"ShrImm"    => { let (d, _) := iarg; ps_kill_reg(env, d) },
+		"Lea"       => { let (d, _) := iarg; ps_kill_reg(env, d) },
+		"LoadIdx"   => { let (d, _) := iarg; ps_kill_reg(env, d) },
+		"AndImm32"  => { let (d, _) := iarg; ps_kill_reg(env, d) },
+		_           => ([], ([], [])),
+	}
+}
+
+raw let _ps_step_ins := {env, acc_rev, h, tl} => {
+	let (slots, (copies, consts)) := env
+	let (_, ins) := h
+	let (itag, iarg) := ins
+	match itag {
+		"Nop" => (env, (acc_rev, tl)),
+		"MovReg" => {
+			let (dst, src) := iarg
+			if (dst == src || ps_copy_equiv(copies, dst, src)) {
+				(env, (acc_rev, tl))
+			} else {
+				let (lok, (lea_ins, rest)) := _ps_try_mov_add_lea(dst, src, tl)
+				if (lok) {
+					(ps_kill_reg(env, dst), ([XPseudo.Ins(lea_ins), ...acc_rev], rest))
+				} else {
+					let (s1, (c1, k1)) := ps_kill_reg(env, dst)
+					let c2 := if (dst == Reg.RSP) { [] } else { ps_add_copy(c1, dst, src) }
+					((s1, (c2, k1)), ([h, ...acc_rev], tl))
+				}
+			}
+		},
+		"MovImm" => {
+			let (dst, imm) := iarg
+			let (found_k, kr) := ps_consts_find(consts, imm)
+			if (found_k && (kr == dst || ps_copy_equiv(copies, dst, kr))) {
+				(env, (acc_rev, tl))
+			} else if (imm == U64.zero && ps_flags_dead(tl)) {
+				let (s1, (c1, k1)) := ps_kill_reg(env, dst)
+				let k2 := if (dst == Reg.RSP) { [] } else { ps_add_const(k1, dst, U64.zero) }
+				((s1, (c1, k2)), ([XPseudo.Ins(XInstr.Xor(dst, dst)), ...acc_rev], tl))
+			} else if (found_k) {
+				let (s1, (c1, k1)) := ps_kill_reg(env, dst)
+				let c2 := if (dst == Reg.RSP) { [] } else { ps_add_copy(c1, dst, kr) }
+				let k2 := if (dst == Reg.RSP) { [] } else { ps_add_const(k1, dst, imm) }
+				((s1, (c2, k2)), ([XPseudo.Ins(XInstr.MovReg(dst, kr)), ...acc_rev], tl))
+			} else {
+				let (s1, (c1, k1)) := ps_kill_reg(env, dst)
+				let k2 := if (dst == Reg.RSP) { [] } else { ps_add_const(k1, dst, imm) }
+				((s1, (c1, k2)), ([h, ...acc_rev], tl))
+			}
+		},
+		"Store" => {
+			let (base, (off, src)) := iarg
+			let kept := if (slots == []) { [] } else { ps_filter_slots_store(base, off, [], slots) }
+			let key := (base, off)
+			let raw_s :=
+				if (copies == []) { [(key, src), ...kept] }
+				else { ps_add_store_aliases(key, src, [(key, src), ...kept], copies) }
+			let s1 := ps_take_n(12, [], raw_s)
+			((s1, (copies, consts)), ([h, ...acc_rev], tl))
+		},
+		"Load" => {
+			let (dst, (base, off)) := iarg
+			if (ps_slots_has_reg(slots, copies, base, off, dst)) {
+				(env, (acc_rev, tl))
+			} else {
+				let (found, src) := ps_slots_find(slots, base, off)
+				let (s1, (c1, k1)) := ps_kill_reg(env, dst)
+				let s2 :=
+					if (dst == base || dst == Reg.RSP) { s1 }
+					else { ps_take_n(12, [], [((base, off), dst), ...s1]) }
+				if (found) {
+					let c2 := if (dst == Reg.RSP) { [] } else { ps_add_copy(c1, dst, src) }
+					((s2, (c2, k1)), ([XPseudo.Ins(XInstr.MovReg(dst, src)), ...acc_rev], tl))
+				} else {
+					((s2, (c1, k1)), ([h, ...acc_rev], tl))
+				}
+			}
+		},
+		"Push" => {
+			let (pok, (d, rest)) := _ps_try_push_pop(iarg, tl)
+			if (pok) {
+				if (iarg == d) { (env, (acc_rev, rest)) }
+				else { (env, (acc_rev, [XPseudo.Ins(XInstr.MovReg(d, iarg)), ...rest])) }
+			} else {
+				(([], ([], [])), ([h, ...acc_rev], tl))
+			}
+		},
+		_ => (_ps_update_other(env, ins), ([h, ...acc_rev], tl)),
+	}
+}
+
+raw let rec ps_opt_go := {all, xs, env, acc_rev} =>
+	match xs {
+		[] => raw_rev(acc_rev),
+		[h, ...tl] => {
+			let (tag, arg) := h
+			match tag {
+				"Lbl" => ps_opt_go(all, tl, ([], ([], [])), [h, ...acc_rev]),
+				"PatchCall" => ps_opt_go(all, tl, ([], ([], [])), [h, ...acc_rev]),
+				"PatchJmp" => {
+					let (ok1, (p1, rest)) := ps_uncons(tl)
+					let (t1, a1) := p1
+					if (ok1 && t1 == "Lbl" && a1 == arg) {
+						ps_opt_go(all, tl, ([], ([], [])), acc_rev)
+					} else if (ok1 && t1 == "PatchJmp") {
+						ps_opt_go(all, [h, ...rest], ([], ([], [])), acc_rev)
+					} else {
+						ps_opt_go(all, tl, ([], ([], [])), [h, ...acc_rev])
+					}
+				},
+				"PatchJcc" => {
+					let (cc, l1) := arg
+					let (ok1, (p1, _)) := ps_uncons(tl)
+					let (t1, a1) := p1
+					if (ok1 && t1 == "Lbl" && a1 == l1) {
+						ps_opt_go(all, tl, ([], ([], [])), acc_rev)
+					} else {
+						let (dok, (dout, drest)) := _ps_try_diamond(all, cc, l1, tl)
+						if (dok) {
+							ps_opt_go(all, drest, ([], ([], [])), fx_prepend_rev(dout, acc_rev))
+						} else {
+							ps_opt_go(all, tl, ([], ([], [])), [h, ...acc_rev])
+						}
+					}
+				},
+				"Ins" => {
+					let (env1, (acc1, next_xs)) := _ps_step_ins(env, acc_rev, h, tl)
+					ps_opt_go(all, next_xs, env1, acc1)
+				},
+				_ => ps_opt_go(all, tl, ([], ([], [])), [h, ...acc_rev]),
+			}
+		},
+	}
+
+/// Strictly O(N) label-preserving pseudo-level optimizer (runs before byte assembly; zero PC remapping).
+raw x86_opt_pseudo :: {ps : List(XPseudo)} -> List(XPseudo) :=>
+	ps_opt_go(ps, ps, ([], ([], [])), [])
+
+// ---- 10. Optimized compiler & direct O(N) assembler (`x86_compile_fo_mod_opt`, `x86_emit_fo_mod_opt`)
+
+raw let rec fx_compile_fns_opt := {idx, pc_pcs, mod_rev, tc_st, fns} =>
+	match fns {
+		[] => {
+			let (_, fn_pcs) := pc_pcs
+			((fn_pcs, mod_rev), tc_st)
+		},
+		[fo_fn, ...tl] => {
+			let (cur_pc, fn_pcs) := pc_pcs
+			let fn_pcs1 := [(idx, cur_pc), ...fn_pcs]
+			let (fn_pseudos0, tc_st1) := fx_build_fn_pseudos(idx, fo_fn, tc_st)
+			let fn_pseudos := x86_opt_pseudo(fn_pseudos0)
+			let (end_pc, lbls) := fx_collect_lbls(cur_pc, [], fn_pseudos)
+			let mod_rev1 := fx_patch_local(lbls, mod_rev, fn_pseudos)
+			fx_compile_fns_opt(succ(idx), (end_pc, fn_pcs1), mod_rev1, tc_st1, tl)
+		},
+	}
+
+raw let rec fx_emit_fns_bytes_opt := {idx, off_st, chunks_rev, tc_st, fns} =>
+	match fns {
+		[] => {
+			let (_, fn_offs_rev) := off_st
+			((raw_rev(fn_offs_rev), chunks_rev), tc_st)
+		},
+		[fo_fn, ...tl] => {
+			let (cur_off, fn_offs_rev) := off_st
+			let fn_offs_rev1 := [cur_off, ...fn_offs_rev]
+			let (fn_pseudos0, tc_st1) := fx_build_fn_pseudos(idx, fo_fn, tc_st)
+			let fn_pseudos := x86_opt_pseudo(fn_pseudos0)
+			let (_, lbls) := fx_collect_lbls_u64(cur_off, [], fn_pseudos)
+			let (end_off, chunks_rev1) := fx_emit_pseudos_bytes(lbls, cur_off, chunks_rev, fn_pseudos)
+			fx_emit_fns_bytes_opt(succ(idx), (end_off, fn_offs_rev1), chunks_rev1, tc_st1, tl)
+		},
+	}
+
+/// Compile a multi-function `FO_IR` module (`FoMod`) with `x86_opt_pseudo` into `(List(XInstr), tconsts)`.
+raw x86_compile_fo_mod_opt :: {fo_mod : Tree} -> Pair(List(XInstr), List(Tree)) :=> {
+	let (_, payload) := fo_mod
+	let (fns, entry_idx) := payload
+	if (fns == []) { ([XInstr.Ret], []) }
+	else {
+		let tramp_pseudos := x86_opt_pseudo(raw_rev(fx_build_tramp_rev(fns, entry_idx)))
+		let tramp_rev := raw_rev(tramp_pseudos)
+		let tramp_len := raw_len(tramp_rev)
+		let (pcs_mod, tc_st) := fx_compile_fns_opt(0, (tramp_len, []), tramp_rev, ([], 0), fns)
+		let (fn_pcs, mod_rev) := pcs_mod
+		let (tc_rev, _) := tc_st
+		(fx_resolve_calls_rev(fn_pcs, [], mod_rev), raw_rev(tc_rev))
+	}
+}
+
+/// Compile, optimize (`x86_opt_pseudo`), and assemble a `FoMod` directly in O(N) into `(bytes, tconsts)`.
+raw x86_emit_fo_mod_opt :: {fo_mod : Tree} -> Pair(List(Nat), List(Tree)) :=> {
+	let (_, payload) := fo_mod
+	let (fns, entry_idx) := payload
+	if (fns == []) { ([195], []) }
+	else {
+		let tramp_pseudos := x86_opt_pseudo(raw_rev(fx_build_tramp_rev(fns, entry_idx)))
+		let (tramp_end_off, chunks_rev0) := fx_emit_pseudos_bytes([], U64.zero, [], tramp_pseudos)
+		let (offs_chunks, tc_st) := fx_emit_fns_bytes_opt(0, (tramp_end_off, []), chunks_rev0, ([], 0), fns)
+		let (fn_offs, chunks_rev) := offs_chunks
+		let (tc_rev, _) := tc_st
+		(fx_resolve_byte_chunks(fn_offs, [], chunks_rev), raw_rev(tc_rev))
+	}
+}
