@@ -1,5 +1,5 @@
-// Structured landmark catalog, typed relations, and credence helpers for the
-// /status Proof-Power Canopy & Busy Horizon visualizer.
+// Structured landmark catalog, typed relations, arrow definitions, and credence
+// helpers for the /status Proof-Power Canopy & Busy Horizon visualizer.
 //
 // All verified upper bounds come directly from src/graph/credence.ts and
 // website/src/lib/status/power-bounds.ts so numbers stay single-sourced.
@@ -27,9 +27,12 @@ export type CanopyKind =
   | 'loop'
   | 'refuted'
 
+export type CanopyTierBand = 'core' | 'comp' | 'rel'
+
 export type CanopyLayerKey = 'code' | 'provers' | 'incomp' | 'math' | 'hunters' | 'arrows'
 
 export type CanopyEdgeKind =
+  | 'proves_sound'
   | 'stronger'
   | 'equiv'
   | 'incomp'
@@ -37,10 +40,127 @@ export type CanopyEdgeKind =
   | 'blocks'
   | 'refutes'
 
+export interface TierBandMeta {
+  band: CanopyTierBand
+  shortLabel: string
+  badge: string
+  sourceFile: string
+  summary: string
+}
+
+export const TIER_BANDS: Record<CanopyTierBand, TierBandMeta> = {
+  core: {
+    band: 'core',
+    shortLabel: 'Live daily core',
+    badge: 'Live core · kernel.disp',
+    sourceFile: 'core/kernel.disp',
+    summary:
+      'Disp’s 4 runnable everyday checker layers in core/kernel.disp (concrete replay → loop-free types → tree recursion → W-tree kernel). Verified sound unconditionally in bare Lean 4 & Rocq 9 (0 extra axioms).',
+  },
+  comp: {
+    band: 'comp',
+    shortLabel: 'Verified extensions (0 axioms)',
+    badge: 'Verified ext · 0 axioms',
+    sourceFile: 'core/power_kernels.disp',
+    summary:
+      '4 stronger runnable checker layers in core/power_kernels.disp adding dynamic universes and impredicative propositions. Still proved unconditionally sound in bare Lean 4 & Rocq 9 with zero extra axioms.',
+  },
+  rel: {
+    band: 'rel',
+    shortLabel: 'Classical & large-cardinal tiers',
+    badge: 'Relative axioms · model hyp.',
+    sourceFile: 'core/power_kernels.disp',
+    summary:
+      '6 opt-in runnable layers in core/power_kernels.disp past the Gödel ceiling of bare Lean/Rocq. Proved relatively sound modulo explicit classical or large-cardinal set-theory models.',
+  },
+}
+
+export interface ArrowTypeMeta {
+  kind: CanopyEdgeKind
+  symbol: string
+  label: string
+  shortLabel: string
+  colorToken: 'teal' | 'ok' | 'blossom' | 'warn' | 'iris' | 'err'
+  strokeStyle: 'solid-arrow' | 'double' | 'short-dash' | 'dot-arrow' | 'long-dash-arrow' | 'err-dash-arrow'
+  desc: string
+}
+
+export const ARROW_TYPES: ArrowTypeMeta[] = [
+  {
+    kind: 'proves_sound',
+    symbol: '⊢s',
+    label: 'Proves sound',
+    shortLabel: 'Proves sound',
+    colorToken: 'teal',
+    strokeStyle: 'solid-arrow',
+    desc: 'Proves another checker only accepts true proofs (or settles its Gödel consistency hunter). By Gödel 2, a sound checker cannot prove itself sound—Disp’s W-tree Kernel is proved sound by Lean 4, Rocq 9, and Universe Factory.',
+  },
+  {
+    kind: 'stronger',
+    symbol: '→',
+    label: 'Strictly stronger',
+    shortLabel: 'Stronger',
+    colorToken: 'ok',
+    strokeStyle: 'solid-arrow',
+    desc: 'Monotone stack inclusion (A ⊂ B): B accepts every proof A accepts, plus strictly more.',
+  },
+  {
+    kind: 'equiv',
+    symbol: '≃',
+    label: 'Same proof strength',
+    shortLabel: 'Same power',
+    colorToken: 'teal',
+    strokeStyle: 'double',
+    desc: 'Equal halting and consistency strength—often completely independent software kernels or syntax.',
+  },
+  {
+    kind: 'incomp',
+    symbol: '∥',
+    label: 'Incomparable',
+    shortLabel: 'Incomparable',
+    colorToken: 'blossom',
+    strokeStyle: 'short-dash',
+    desc: 'Neither checker contains the other: each decides or accepts things the other cannot (true poset branch).',
+  },
+  {
+    kind: 'certifies',
+    symbol: '⊢',
+    label: 'Checks / settles',
+    shortLabel: 'Checks',
+    colorToken: 'warn',
+    strokeStyle: 'dot-arrow',
+    desc: 'Checker verifies a real Disp program, settles a classic math theorem, or proves a weaker bug-hunter loops forever.',
+  },
+  {
+    kind: 'blocks',
+    symbol: '⊬',
+    label: 'Bug-hunter stumps',
+    shortLabel: 'Stumps',
+    colorToken: 'iris',
+    strokeStyle: 'long-dash-arrow',
+    desc: 'Adversarial program that loops forever iff the theory is consistent—so that checker can never prove it loops (hard Gödel cliff U*).',
+  },
+  {
+    kind: 'refutes',
+    symbol: '↯',
+    label: 'Refutes / catches bug',
+    shortLabel: 'Refutes',
+    colorToken: 'err',
+    strokeStyle: 'err-dash-arrow',
+    desc: 'Concrete counterexample breaks an unsound checker (Ω refuting Accept-all), or checker catches a buggy Disp program.',
+  },
+]
+
+export const ARROW_TYPE_BY_KIND: Record<CanopyEdgeKind, ArrowTypeMeta> = Object.fromEntries(
+  ARROW_TYPES.map(a => [a.kind, a]),
+) as Record<CanopyEdgeKind, ArrowTypeMeta>
+
 export interface CanopyTierDef {
   id: string
   spineRank: number
+  band: CanopyTierBand
   name: string
+  subtitle: string
   raw: string
   tag: string
   imp: number
@@ -57,6 +177,7 @@ export interface CanopyTierDef {
 export interface CanopyNodeMeta {
   id: string
   name: string
+  subtitle?: string
   raw?: string
   tag?: string
   kind: CanopyKind
@@ -132,56 +253,67 @@ export const MODEL_CONFIGS: Record<CredenceModelKey, ModelConfig> = {
   },
 }
 
-// ── 14 Real Disp Proof-Strength Tiers ────────────────────────────────────────
+// ── 14 Real Disp Checker Tiers (all runnable handler stacks!) ────────────────
+// Rungs 1–4: live daily core in core/kernel.disp (0 extra axioms)
+// Rungs 5–8: unconditional computational extensions in core/power_kernels.disp (0 axioms)
+// Rungs 9–14: classical & large-cardinal extensions in core/power_kernels.disp (relative)
 export const CANOPY_TIERS: CanopyTierDef[] = [
   {
     id: 'H_PURE',
     spineRank: 0,
-    name: 'Concrete',
+    band: 'core',
+    name: 'Concrete Eval',
+    subtitle: 'Ground trace replay (layer 1 of core/kernel.disp)',
     raw: 'H_PURE',
-    tag: 'Trace',
+    tag: 'h_pure · trace',
     imp: 96,
     tm: null,
     bt: null,
     blc: null,
     lCol: '#58b368',
     dCol: '#86c98f',
-    desc: 'Replays concrete finite traces (like 2 + 2 = 4). Cannot quantify over arbitrary inputs or state that a program loops forever.',
+    desc: 'Layer 1 of core/kernel.disp. Replays concrete finite evaluations (2 + 2 = 4, pairs, decidable equality) and rejects concrete counterexamples like buggy_dbl. Cannot quantify over arbitrary inputs.',
   },
   {
     id: 'H_BASE',
     spineRank: 1,
-    name: 'Loop-free',
+    band: 'core',
+    name: 'Loop-free Types',
+    subtitle: 'Dependent functions & universes without recursion (layer 2)',
     raw: 'H_BASE',
     tag: 'Π + Type_k',
-    imp: 82,
+    imp: 84,
     tm: null,
     bt: null,
     blc: null,
     lCol: '#45aa6a',
     dCol: '#7cc490',
-    desc: 'Dependent functions and stratified universes with no recursion. Every accepted program halts statically.',
+    desc: 'Layer 2 of core/kernel.disp. Adds dependent functions (Π) and cumulative universes Type_0 : Type_1 : … with no recursion. Checks loop-free codecs like Nat↔U64 and Wasm.add_checked.',
   },
   {
     id: 'H_IND',
     spineRank: 2,
-    name: 'Recursion',
+    band: 'core',
+    name: 'Tree Recursion',
+    subtitle: 'Guarded structural recursion over finite trees (layer 3 · PA)',
     raw: 'H_IND',
     tag: 'PA · ε₀',
-    imp: 91,
+    imp: 92,
     tm: TM_BOUNDS.NF,
     bt: BT_NATIVE.PA,
     blc: BLC_NATIVE.PA,
     lCol: '#2f9e6e',
     dCol: '#6ab992',
-    desc: 'Guarded structural recursion over finite trees (Nat.add, List.reverse, Ackermann). Equivalent in halting power to Peano Arithmetic (ordinal ε₀).',
+    desc: 'Layer 3 of core/kernel.disp. Adds guarded structural recursion over strict tree subterms—checking everyday Disp code (Nat.add, List.reverse, fast_dbl ≡ dbl, Ackermann). Equivalent in halting power to Peano Arithmetic (ε₀).',
   },
   {
     id: 'H_FULL',
     spineRank: 3,
-    name: 'Core (W-trees)',
+    band: 'core',
+    name: 'W-tree Kernel',
+    subtitle: 'Disp’s live pinned checker (core/kernel.disp · check_module_eff)',
     raw: 'H_FULL',
-    tag: 'MLTT_W · live',
+    tag: 'kernel.disp · live',
     imp: 100,
     tm: TM_BOUNDS.NF,
     bt: BT_NATIVE.ZF,
@@ -189,68 +321,78 @@ export const CANOPY_TIERS: CanopyTierDef[] = [
     lCol: '#299678',
     dCol: '#63b49b',
     workhorse: true,
-    desc: 'Disp’s live pinned kernel (core/kernel.disp). Adds infinitely-branching W-trees, settling Goodstein, Hydra, TREE(3), and verified PA bug-hunters.',
+    desc: 'Disp’s live default checker (core/kernel.disp → check_module_eff). Adds infinitely-branching well-founded W-trees, verifying Disp’s stdlib, weaker checkers (Leaf-only, Stem-only, Tree Recursion / PA), Goodstein, and TREE(3). By Gödel 2, W-trees cannot prove their own kernel sound—Lean 4, Rocq 9 (0 axioms), and Universe Factory do.',
   },
   {
     id: 'H_SUPER',
     spineRank: 4,
-    name: 'Univ. Factory',
+    band: 'comp',
+    name: 'Universe Factory',
+    subtitle: 'Palmgren super-universe closure (core/power_kernels.disp)',
     raw: 'H_SUPER',
     tag: 'MLS (> Γ₀)',
-    imp: 71,
+    imp: 74,
     tm: TM_BOUNDS.NF,
     bt: BT_NATIVE.ZF,
     blc: BLC_NATIVE.ZF,
     lCol: '#2e8f83',
     dCol: '#67aea3',
-    desc: 'Palmgren super-universe closure: constructs fresh sub-universes on demand and is the first tier strong enough to prove Disp’s Core (M3_FULL) sound.',
+    desc: 'First extension in core/power_kernels.disp (0 extra axioms in Lean/Rocq). Adds SubUniv(A, B) to spin up fresh sub-universes dynamically—and is the first Disp tier strong enough to prove the live W-tree Kernel sound (settling its M3_FULL hunter).',
   },
   {
     id: 'H_MAHLO',
     spineRank: 5,
-    name: 'Pred. Fixed-Point',
+    band: 'comp',
+    name: 'Predicative Mahlo',
+    subtitle: 'Setzer predicative Mahlo fixed-point reflection (KPM)',
     raw: 'H_MAHLO',
     tag: 'KPM',
-    imp: 52,
+    imp: 56,
     tm: TM_BOUNDS.NF,
     bt: BT_NATIVE.ZF,
     blc: BLC_NATIVE.ZF,
     lCol: '#248788',
     dCol: '#60b8b5',
-    desc: 'Predicative Mahlo reflection (Setzer KPM): reflects universe-building operators down to smaller fixed-point sub-universes while staying below classical ZFC.',
+    desc: 'Constructive Mahlo reflection in core/power_kernels.disp (0 extra axioms): reflects any universe-upgrading operator F down to a smaller closed sub-universe SubMahlo(F), proving Universe Factory consistent while staying constructive.',
   },
   {
     id: 'H_PI3',
     spineRank: 6,
+    band: 'comp',
     name: 'Π₃ Reflection',
+    subtitle: 'Rathjen constructive weakly-compact reflection (KP + Π₃)',
     raw: 'H_PI3',
     tag: 'KP + Π₃',
-    imp: 48,
+    imp: 50,
     tm: TM_BOUNDS.NF,
     bt: BT_NATIVE.ZF,
     blc: BLC_NATIVE.ZF,
     lCol: '#1d7f8a',
     dCol: '#5fc8d8',
-    desc: 'Top predicative proof-theory tier (Rathjen Π₃-reflection), reflecting ∀∃∀ universe properties downward.',
+    desc: 'Top pure predicative proof-theory tier in core/power_kernels.disp (0 extra axioms): reflects ∀∃∀ universe properties downward and proves Predicative Mahlo consistent.',
   },
   {
     id: 'H_IMPRED',
     spineRank: 7,
-    name: 'Impredicative',
+    band: 'comp',
+    name: 'Impredicative (Fω)',
+    subtitle: 'Erased impredicative propositions (System Fω · Z₂)',
     raw: 'H_IMPRED',
-    tag: 'Sys Fω · Z₂',
-    imp: 88,
+    tag: 'IProp · Z₂',
+    imp: 90,
     tm: TM_BOUNDS.NF,
     bt: BT_NATIVE.ZF,
     blc: BLC_NATIVE.ZF,
     lCol: '#267896',
     dCol: '#6abce0',
-    desc: 'Erased impredicative propositions (IProp). Certifies every polymorphic System Fω program and Friedman’s SCG(13), verified with 0 extra axioms in bare Lean 4 and Rocq 9.',
+    desc: 'Apex 0-axiom tier in core/power_kernels.disp. Adds erased impredicative propositions (IProp), certifying every polymorphic System Fω program and Friedman’s SCG(13)—verified unconditionally in bare Lean 4 and Rocq 9.',
   },
   {
     id: 'H_CLASSICAL',
     spineRank: 9,
+    band: 'rel',
     name: 'Classical ZFC',
+    subtitle: 'Excluded middle + ω set universes (Gödel ceiling of bare Lean/Rocq)',
     raw: 'H_CLASSICAL',
     tag: 'ZFC + {Iₙ}',
     imp: 99,
@@ -260,26 +402,30 @@ export const CANOPY_TIERS: CanopyTierDef[] = [
     lCol: '#d99a2b',
     dCol: '#e6b555',
     ceiling: true,
-    desc: 'Classical Gödel ceiling matching full Lean 4 and Rocq 9 (ZFC + ω universes). Past this line, soundness requires explicit model assumptions.',
+    desc: 'Classical Gödel ceiling matching full Lean 4 and Rocq 9 (ZFC + ω universes). Past this dashed line, soundness in Lean/Rocq is relative to an explicit set-theory model assumption (here κ_ω).',
   },
   {
     id: 'H_TG',
     spineRank: 10,
-    name: 'Grothendieck',
+    band: 'rel',
+    name: 'Grothendieck Univs',
+    subtitle: 'Tarski–Grothendieck unbounded universes (Mizar / Metamath)',
     raw: 'H_TG',
     tag: 'ZFC + TG',
-    imp: 90,
+    imp: 91,
     tm: TM_BOUNDS.nMahlo,
     bt: BT_NATIVE.TG,
     blc: BLC_NATIVE.TG,
     lCol: '#8872b8',
     dCol: '#a795e0',
-    desc: 'Unbounded Grothendieck universes (Mizar / Metamath level). Proves the verified ZF bug-hunters (171 TM / 3,312 BT / 3,162 BLC) loop forever.',
+    desc: 'Unbounded Grothendieck universes (GrothUniv(X)), matching Mizar and Metamath. Proves Classical ZFC consistent and settles the verified ZF bug-hunters (171 TM / 3,312 BT / 3,162 BLC).',
   },
   {
     id: 'H_LC_MAHLO',
     spineRank: 11,
-    name: 'Mahlo Cardinal',
+    band: 'rel',
+    name: 'Classical Mahlo',
+    subtitle: 'Classical Mahlo cardinal (stationary inaccessible reflection)',
     raw: 'H_LC_MAHLO',
     tag: 'ZFC + Mahlo',
     imp: 68,
@@ -288,12 +434,14 @@ export const CANOPY_TIERS: CanopyTierDef[] = [
     blc: BLC_NATIVE.Mahlo,
     lCol: '#7c5cbf',
     dCol: '#b79df0',
-    desc: 'Classical Mahlo cardinal (stationary inaccessible reflection). Settles Friedman’s Mahlo-strength finite Boolean Relation Theory and TG consistency.',
+    desc: 'Classical large-cardinal counterpart to Predicative Mahlo: one universe closed under GrothUniv(X). Settles Friedman’s Mahlo-strength finite Boolean Relation Theory and proves Grothendieck Univs consistent.',
   },
   {
     id: 'H_MEAS',
     spineRank: 12,
+    band: 'rel',
     name: 'Measurable',
+    subtitle: 'Measurable cardinal (universe ultrafilter · 0#)',
     raw: 'H_MEAS',
     tag: 'ZFC + Meas',
     imp: 85,
@@ -302,12 +450,14 @@ export const CANOPY_TIERS: CanopyTierDef[] = [
     blc: BLC_NATIVE.Meas,
     lCol: '#7350b8',
     dCol: '#be9ef2',
-    desc: 'Measurable cardinal (0#). Settles Analytic Determinacy, Friedman’s SRP, and classical Mahlo bug-hunters (352 TM / 4,151 BT / 4,640 BLC).',
+    desc: 'Measurable cardinal (0#). Settles Analytic Determinacy, Friedman’s SRP, and Classical Mahlo bug-hunters (352 TM / 4,151 BT / 4,640 BLC). Incompatible with Gödel’s V = L.',
   },
   {
     id: 'H_WOODIN',
     spineRank: 13,
+    band: 'rel',
     name: 'Woodin',
+    subtitle: 'Woodin cardinal (Projective Determinacy)',
     raw: 'H_WOODIN',
     tag: 'ZFC + Woodin',
     imp: 69,
@@ -316,12 +466,14 @@ export const CANOPY_TIERS: CanopyTierDef[] = [
     blc: 892396,
     lCol: '#6944ae',
     dCol: '#c6a2f5',
-    desc: 'Woodin cardinal. Settles Projective Determinacy for infinite two-player games and proves Measurable bug-hunters never halt.',
+    desc: 'Woodin cardinal. Settles Projective Determinacy for infinite two-player games and proves Measurable bug-hunters (4,216 BT / 4,757 BLC) never halt.',
   },
   {
     id: 'H_VOPENKA',
     spineRank: 14,
+    band: 'rel',
     name: 'Vopěnka',
+    subtitle: 'Vopěnka’s Principle (universal class reflection)',
     raw: 'H_VOPENKA',
     tag: 'ZFC + VP',
     imp: 94,
@@ -330,7 +482,7 @@ export const CANOPY_TIERS: CanopyTierDef[] = [
     blc: 897940,
     lCol: '#5e38a3',
     dCol: '#cfa9f8',
-    desc: 'Vopěnka’s Principle: universal class reflection. Top rung currently formalized in Disp (still strictly below rank-into-rank I3 and Laver tables).',
+    desc: 'Vopěnka’s Principle: every proper class of structures has an elementary embedding. Top rung currently formalized in core/power_kernels.disp (still strictly below rank-into-rank I3 and Laver tables).',
   },
 ]
 
@@ -376,7 +528,7 @@ export const CANOPY_PROVERS: ProverDef[] = [
     angA: -138,
     angB: -128,
     rOff: -6,
-    desc: 'Predicative dependent types with structural totality checking (roughly Core / W-tree strength).',
+    desc: 'Predicative dependent types with structural totality checking (roughly W-tree Kernel strength).',
   },
   {
     id: 'Agda',
@@ -386,7 +538,7 @@ export const CANOPY_PROVERS: ProverDef[] = [
     angA: -127,
     angB: -122,
     rOff: 0,
-    desc: 'Predicative Martin-Löf type theory with universes and induction-recursion — sits beside Disp’s Core / Univ. Factory tiers.',
+    desc: 'Predicative Martin-Löf type theory with universes and induction-recursion—sits beside Disp’s W-tree Kernel / Universe Factory tiers.',
   },
   {
     id: 'HOLLight',
@@ -396,7 +548,7 @@ export const CANOPY_PROVERS: ProverDef[] = [
     angA: -146,
     angB: -138,
     rOff: 2,
-    desc: 'Minimal classical Higher-Order Logic kernel (bounded Zermelo strength — strictly below full ZFC replacement).',
+    desc: 'Minimal classical Higher-Order Logic kernel (bounded Zermelo strength—stronger than Z₂/Fω, strictly below full ZFC replacement).',
   },
   {
     id: 'Isabelle',
@@ -406,7 +558,7 @@ export const CANOPY_PROVERS: ProverDef[] = [
     angA: -135,
     angB: -125,
     rOff: 6,
-    desc: 'Classical Higher-Order Logic with type classes (Zermelo strength; strictly below ZFC with ω universes).',
+    desc: 'Classical Higher-Order Logic with type classes (Zermelo strength; sits between Impredicative Fω and full Classical ZFC).',
   },
   {
     id: 'Lean4',
@@ -417,7 +569,7 @@ export const CANOPY_PROVERS: ProverDef[] = [
     angB: -121,
     rOff: 0,
     graphLabel: 'Lean 4',
-    desc: 'Independent external trust root (ZFC + {Iₙ}). Verifies Disp tiers 1–8 unconditionally with zero added axioms.',
+    desc: 'Independent external trust root (ZFC + {Iₙ}). Proves Disp’s live W-tree Kernel (core/lean/Spec.lean:check_eff_sound) and rungs 5–8 (ExtProofs.lean) sound with zero extra axioms.',
   },
   {
     id: 'Rocq9',
@@ -428,7 +580,7 @@ export const CANOPY_PROVERS: ProverDef[] = [
     angB: -137,
     rOff: 0,
     graphLabel: 'Rocq 9',
-    desc: 'Second independent external trust root (Coq / Rocq 9, ZFC + {Iₙ}). Same proof power as Lean 4, independent software kernel.',
+    desc: 'Second independent external trust root (Coq / Rocq 9, ZFC + {Iₙ}). Independently proves Disp’s live W-tree Kernel (core/rocq/Spec.v:check_eff_sound) and rungs 5–8 sound with zero extra axioms.',
   },
   {
     id: 'Mizar',
@@ -438,7 +590,7 @@ export const CANOPY_PROVERS: ProverDef[] = [
     angA: -118,
     angB: -119,
     rOff: 2,
-    desc: 'Proof assistant built directly on Tarski–Grothendieck set theory — same logical shell as Disp’s Grothendieck tier.',
+    desc: 'Proof assistant built directly on Tarski–Grothendieck set theory—same logical shell as Disp’s Grothendieck Univs tier.',
   },
   {
     id: 'Metamath',
@@ -481,7 +633,7 @@ export const CANOPY_INCOMPS: IncompDef[] = [
     rFracA: 0.9,
     rIdxB: 1.8,
     graphLabel: 'C_leaf',
-    desc: 'Micro-checker in Disp’s audit that accepts only leaf-shaped tree terms. Strictly incomparable with Stem-only (neither contains the other).',
+    desc: 'Audit micro-checker in Disp that accepts only leaf-shaped tree terms. Proved sound by W-tree Kernel (C_leaf_sound), and strictly incomparable with Stem-only.',
   },
   {
     id: 'C_stem',
@@ -495,7 +647,7 @@ export const CANOPY_INCOMPS: IncompDef[] = [
     rFracA: 1.08,
     rIdxB: 2.7,
     graphLabel: 'C_stem',
-    desc: 'Micro-checker in Disp’s audit that accepts only stem-shaped tree terms. Strictly incomparable with Leaf-only.',
+    desc: 'Audit micro-checker in Disp that accepts only stem-shaped tree terms. Proved sound by W-tree Kernel (C_stem_sound), and strictly incomparable with Leaf-only.',
   },
   {
     id: 'HoTT',
@@ -521,14 +673,17 @@ export const CANOPY_INCOMPS: IncompDef[] = [
     angB: -126,
     rFracA: null,
     rIdxB: 11.2,
-    desc: 'Gödel’s Axiom of Constructibility (V = L). By Scott’s theorem, V = L is provably incompatible with a measurable cardinal — a concrete high-altitude incomparable branch.',
+    desc: 'Gödel’s Axiom of Constructibility (V = L). By Scott’s theorem, V = L is provably incompatible with a measurable cardinal—a concrete high-altitude incomparable branch.',
   },
 ]
 
-// ── Real Disp Codebase Landmarks (from graph-data.json) ──────────────────────
+// ── Real Disp Programs Checked (or Caught) by the Live Kernel ────────────────
+// Note: these are concrete PROGRAMS checked by Disp's live kernel (squares),
+// distinct from the 14 checker rungs themselves (circles/rings).
 export interface CodeLandmarkDef {
   id: string
   name: string
+  subtitle: string
   raw: string
   tier: string
   imp: number
@@ -545,84 +700,74 @@ export interface CodeLandmarkDef {
 export const CANOPY_DISP_CODE: CodeLandmarkDef[] = [
   {
     id: 'D_TWO',
-    name: '2+2=4',
+    name: '2 + 2 = 4',
+    subtitle: 'Ground arithmetic trace (checked by Concrete Eval)',
     raw: 'ground',
     tier: 'H_PURE',
-    imp: 55,
+    imp: 56,
     xTm: 1.8,
     xBt: 3.5,
     xBlc: 12,
     angA: -62,
     angB: -70,
     kind: 'code',
-    desc: 'Zero-search concrete evaluation trace right next to the focal origin.',
+    desc: 'Zero-search concrete evaluation trace right next to the origin—not a checker tier, just a concrete program settled by Concrete Eval.',
   },
   {
     id: 'D_CODEC',
-    name: 'Nat↔U64 · Wasm',
-    raw: 'Nat <-> U64',
+    name: 'Wasm.add · Nat↔U64',
+    subtitle: 'Verified Wasm addition & integer codec (lib/wasm/proofs.disp)',
+    raw: 'Wasm.add_checked',
     tier: 'H_BASE',
-    imp: 68,
+    imp: 72,
     xTm: 3.8,
     xBt: 7.5,
     xBlc: 26,
-    angA: -114,
-    angB: -110,
+    angA: -112,
+    angB: -108,
     kind: 'code',
-    graphLabel: 'Nat <-> U64',
-    desc: 'Verified integer codec and checked Wasm addition (Wasm.add_checked) in Disp’s trust graph — loop-free.',
+    graphLabel: 'Wasm.add_checked',
+    desc: 'Real Disp refinement proof in lib/wasm/proofs.disp verifying Wasm.add_checked against Nat.add (plus integer codec Nat↔U64). Sits near the center because it is an ordinary program well inside Disp’s live checker.',
   },
   {
     id: 'D_NAT',
     name: 'Nat.add · List.rev',
-    raw: 'lib/nat.disp',
+    subtitle: 'Verified Disp stdlib functions (lib/nat.disp, lib/list.disp)',
+    raw: 'Nat.add',
     tier: 'H_IND',
-    imp: 83,
+    imp: 85,
     xTm: 10,
     xBt: 32,
     xBlc: 105,
     angA: -76,
-    angB: -72,
+    angB: -71,
     kind: 'code',
     graphLabel: 'Nat.add',
-    desc: 'Verified standard library functions (lib/nat.disp, lib/list.disp) certified by guarded structural recursion.',
+    desc: 'Real verified Disp standard-library functions (lib/nat.disp, lib/list.disp). Needs Tree Recursion (layer 3) and is checked live by Disp’s W-tree Kernel in the trust graph.',
   },
   {
     id: 'D_FAST',
     name: 'fast_dbl ≡ dbl',
+    subtitle: 'Verified optimization equivalence proof (pf_fast_dbl)',
     raw: 'fast_dbl',
     tier: 'H_IND',
-    imp: 44,
+    imp: 52,
     xTm: 8,
     xBt: 22,
     xBlc: 78,
-    angA: -82,
-    angB: -78,
+    angA: -83,
+    angB: -79,
     kind: 'code',
     graphLabel: 'fast_dbl',
-    desc: 'Verified behavioral equivalence proof in Disp’s graph certifying fast_dbl against spec dbl.',
-  },
-  {
-    id: 'D_KERNEL',
-    name: 'core/kernel.disp',
-    raw: 'check_module_eff',
-    tier: 'H_FULL',
-    imp: 88,
-    xTm: 15,
-    xBt: 115,
-    xBlc: 310,
-    angA: -78,
-    angB: -69,
-    kind: 'code',
-    graphLabel: 'check_module_eff',
-    desc: 'Disp’s live self-hosted checker (W-tree core), proved sound unconditionally in bare Lean 4 and Rocq 9.',
+    desc: 'Real behavioral refinement proof in Disp’s trust audit certifying that fast_dbl matches spec dbl for every input.',
   },
   {
     id: 'D_BUGGY',
-    name: 'buggy_dbl (caught)',
+    name: 'buggy_dbl (rejected)',
+    subtitle: 'Faulty optimization caught on counterexample #0',
     raw: 'buggy_dbl',
     tier: 'H_PURE',
-    imp: 59,
+    imp: 62,
     xTm: 3.0,
     xBt: 5.5,
     xBlc: 19,
@@ -630,14 +775,15 @@ export const CANOPY_DISP_CODE: CodeLandmarkDef[] = [
     angB: -37,
     kind: 'caught',
     graphLabel: 'buggy_dbl',
-    desc: 'Faulty implementation included in Disp’s trust audit — rejected immediately on concrete counterexamples.',
+    desc: 'Deliberately buggy implementation in Disp’s trust audit—rejected immediately on concrete counterexample #0.',
   },
   {
     id: 'D_SABO',
-    name: 'ext:sabotaged',
+    name: 'ext:sabotaged (caught)',
+    subtitle: 'Sabotaged evaluator caught by differential testing',
     raw: 'ext:sabotaged',
     tier: 'H_PURE',
-    imp: 40,
+    imp: 44,
     xTm: 2.3,
     xBt: 4.2,
     xBlc: 15,
@@ -645,7 +791,7 @@ export const CANOPY_DISP_CODE: CodeLandmarkDef[] = [
     angB: -29,
     kind: 'caught',
     graphLabel: 'ext:sabotaged',
-    desc: 'Sabotaged evaluator in Disp’s audit — caught by differential testing against disp:Machine.',
+    desc: 'Sabotaged evaluator in Disp’s trust audit—caught on output mismatch #2 against reference disp:Machine.',
   },
 ]
 
@@ -653,6 +799,7 @@ export const CANOPY_DISP_CODE: CodeLandmarkDef[] = [
 export interface HunterDef {
   id: string
   name: string
+  raw?: string
   imp: number
   x: number
   angA: number
@@ -688,7 +835,7 @@ export const MODEL_LANDMARKS: Record<
         angA: -59,
         blocks: 'H_IMPRED',
         alsoBlocks: ['H_IND', 'H_FULL'],
-        desc: 'Verified 159-state New Foundations bug-hunter (bbchallenge Dec 2026). Gives the tightest TM envelope for Recursion through Impredicative.',
+        desc: 'Verified 159-state New Foundations bug-hunter (bbchallenge Dec 2026). Gives the tightest TM envelope for Tree Recursion through Impredicative (Fω).',
       },
       {
         id: 'M_ZF',
@@ -699,7 +846,7 @@ export const MODEL_LANDMARKS: Record<
         blocks: 'H_CLASSICAL',
         alsoBlocks: ['Lean4', 'Rocq9'],
         solvedBy: 'H_TG',
-        desc: 'Verified 171-state ZF bug-hunter (bbchallenge Dec 2026). Loops forever iff ZF is consistent; Grothendieck universes settle it.',
+        desc: 'Verified 171-state ZF bug-hunter (bbchallenge Dec 2026). Loops forever iff ZF is consistent; Grothendieck Univs settles it.',
       },
       {
         id: 'M_NFCS',
@@ -709,7 +856,7 @@ export const MODEL_LANDMARKS: Record<
         angA: -35,
         blocks: 'H_LC_MAHLO',
         alsoBlocks: ['H_CLASSICAL', 'H_TG'],
-        desc: 'Verified 181-state n-Mahlo-strength bug-hunter — current TM envelope cliff for Classical ZFC through Mahlo Cardinal.',
+        desc: 'Verified 181-state n-Mahlo-strength bug-hunter—current TM envelope cliff for Classical ZFC through Classical Mahlo.',
       },
       {
         id: 'M_PA',
@@ -719,7 +866,7 @@ export const MODEL_LANDMARKS: Record<
         angA: -66,
         blocks: 'H_IND',
         solvedBy: 'H_FULL',
-        desc: 'Direct 184-state Peano Arithmetic bug-hunter. Core (W-trees) proves it loops forever.',
+        desc: 'Direct 184-state Peano Arithmetic bug-hunter. Disp’s W-tree Kernel proves it loops forever.',
       },
       {
         id: 'M_Z2',
@@ -738,7 +885,7 @@ export const MODEL_LANDMARKS: Record<
         angA: -47,
         blocks: 'H_VOPENKA',
         alsoBlocks: ['H_MEAS', 'H_WOODIN'],
-        desc: 'Verified 276-state rank-into-rank I3 machine (Dec 2026) — sits past even Vopěnka’s Principle.',
+        desc: 'Verified 276-state rank-into-rank I3 machine (Dec 2026)—sits past even Vopěnka’s Principle.',
       },
       {
         id: 'M_MAH',
@@ -783,7 +930,7 @@ export const MODEL_LANDMARKS: Record<
         angA: -56,
         angB: -62,
         open: false,
-        desc: 'Outgrows first-order primitive recursion, but higher-order structural recursion in Recursion (ε₀) certifies it.',
+        desc: 'Outgrows first-order primitive recursion, but higher-order structural recursion in Tree Recursion (ε₀) certifies it.',
       },
       {
         id: 'P_COLL',
@@ -794,7 +941,7 @@ export const MODEL_LANDMARKS: Record<
         angA: -46,
         angB: -46,
         open: true,
-        desc: 'The 3n + 1 conjecture (conceptual placement) — still open whether PA or ZFC decides it.',
+        desc: 'The 3n + 1 conjecture (conceptual placement)—still open whether PA or ZFC decides it.',
       },
       {
         id: 'P_GOOD',
@@ -805,7 +952,7 @@ export const MODEL_LANDMARKS: Record<
         angA: -69,
         angB: -58,
         open: false,
-        desc: 'Kirby–Paris Goodstein sequence: unprovable in Peano Arithmetic, settled by Core (W-trees).',
+        desc: 'Kirby–Paris Goodstein sequence: unprovable in Peano Arithmetic, settled by W-tree Kernel.',
       },
       {
         id: 'P_HYD',
@@ -816,7 +963,7 @@ export const MODEL_LANDMARKS: Record<
         angA: -73,
         angB: -63,
         open: false,
-        desc: 'Kirby–Paris regenerating-head Hydra game: unprovable in PA, settled by Core (W-trees).',
+        desc: 'Kirby–Paris regenerating-head Hydra game: unprovable in PA, settled by W-tree Kernel.',
       },
       {
         id: 'P_PH',
@@ -838,7 +985,7 @@ export const MODEL_LANDMARKS: Record<
         angA: -63,
         angB: -53,
         open: false,
-        desc: 'Kruskal labeled-tree theorem — needs transfinite induction past ε₀, settled by Disp’s Core (W-trees).',
+        desc: 'Kruskal labeled-tree theorem—needs transfinite induction past ε₀, settled by Disp’s W-tree Kernel.',
       },
       {
         id: 'P_GOLD',
@@ -860,7 +1007,7 @@ export const MODEL_LANDMARKS: Record<
         angA: -61,
         angB: -57,
         open: false,
-        desc: 'Strong normalization for polymorphic λ-calculus — unlocked by Impredicative.',
+        desc: 'Strong normalization for polymorphic λ-calculus—unlocked by Impredicative (Fω).',
       },
       {
         id: 'P_SCG',
@@ -871,7 +1018,7 @@ export const MODEL_LANDMARKS: Record<
         angA: -54,
         angB: -51,
         open: false,
-        desc: 'Subcubic graph game requiring second-order arithmetic (Z₂ / Impredicative).',
+        desc: 'Subcubic graph game requiring second-order arithmetic (Z₂ / Impredicative Fω).',
       },
       {
         id: 'P_RH',
@@ -904,7 +1051,7 @@ export const MODEL_LANDMARKS: Record<
         angA: -64,
         angB: -56,
         open: false,
-        desc: 'Martin’s Analytic Determinacy — equivalent in strength to a measurable cardinal / 0#.',
+        desc: 'Martin’s Analytic Determinacy—equivalent in strength to a measurable cardinal / 0#.',
       },
       {
         id: 'P_SRP',
@@ -915,7 +1062,7 @@ export const MODEL_LANDMARKS: Record<
         angA: -53,
         angB: -49,
         open: false,
-        desc: 'Friedman’s Stationary Ramsey Property (7,910-state YA16 TM) — settled at Measurable.',
+        desc: 'Friedman’s Stationary Ramsey Property (7,910-state YA16 TM)—settled at Measurable.',
       },
       {
         id: 'P_PD',
@@ -937,7 +1084,7 @@ export const MODEL_LANDMARKS: Record<
         angA: -60,
         angB: -55,
         open: true,
-        desc: 'Rank-into-rank I3 embeddings and Laver table period growth — strictly beyond Disp’s Vopěnka canopy.',
+        desc: 'Rank-into-rank I3 embeddings and Laver table period growth—strictly beyond Disp’s Vopěnka canopy.',
       },
     ],
   },
@@ -951,7 +1098,7 @@ export const MODEL_LANDMARKS: Record<
         angA: -61,
         blocks: 'H_IND',
         solvedBy: 'H_FULL',
-        desc: 'Verified native strict tree-calculus PA bug-hunter (3,148 △-nodes, FinSet ≡ PA). Core (W-trees) settles it.',
+        desc: 'Verified native strict tree-calculus PA bug-hunter (3,148 △-nodes, FinSet ≡ PA). W-tree Kernel settles it.',
       },
       {
         id: 'M_ZF',
@@ -962,7 +1109,7 @@ export const MODEL_LANDMARKS: Record<
         blocks: 'H_CLASSICAL',
         alsoBlocks: ['Lean4', 'Rocq9'],
         solvedBy: 'H_TG',
-        desc: 'Verified native strict tree-calculus ZF bug-hunter (3,312 △-nodes, 641 DAG). Grothendieck settles it.',
+        desc: 'Verified native strict tree-calculus ZF bug-hunter (3,312 △-nodes, 641 DAG). Grothendieck Univs settles it.',
       },
       {
         id: 'M_Z2',
@@ -1005,31 +1152,33 @@ export const MODEL_LANDMARKS: Record<
       },
       {
         id: 'M_FULL',
-        name: 'M3_FULL (73k)',
-        imp: 72,
+        name: 'W-tree hunter (73k)',
+        raw: 'M3_FULL',
+        imp: 74,
         x: 73158,
         angA: -59,
         blocks: 'H_FULL',
         solvedBy: 'H_SUPER',
-        desc: 'Bit-identical exact-Disp Core bug-hunter (73,158 △-nodes, 14,584 shared DAG). Univ. Factory proves it loops.',
+        desc: 'Bit-identical exact-Disp W-tree Kernel bug-hunter M3_FULL (73,158 △-nodes, 14,584 shared DAG). W-tree Kernel cannot settle it (Gödel 2); Universe Factory proves it loops.',
       },
       {
         id: 'M_VP',
-        name: 'M3_VP (89k)',
+        name: 'Vopěnka hunter (89k)',
+        raw: 'M3_VOPENKA',
         imp: 86,
         x: 88814,
         angA: -46,
         blocks: 'H_VOPENKA',
-        desc: 'Bit-identical exact-Disp Vopěnka bug-hunter (88,814 △-nodes, 17,413 DAG).',
+        desc: 'Bit-identical exact-Disp Vopěnka bug-hunter M3_VOPENKA (88,814 △-nodes, 17,413 DAG).',
       },
     ],
     math: [
-      { id: 'P_BB5', name: '2+2=4', tier: 'H_PURE', imp: 80, x: 6, angA: -53, angB: -56, open: false, desc: 'Concrete tree-calculus trace inside the solved frontier L = 10.' },
-      { id: 'P_ACK', name: 'Ackermann', tier: 'H_IND', imp: 76, x: 52, angA: -56, angB: -62, open: false, desc: 'Certified by Recursion (PA / System T).' },
-      { id: 'P_GOOD', name: 'Goodstein', tier: 'H_FULL', imp: 64, x: 110, angA: -66, angB: -58, open: false, desc: 'Settled by Core (W-trees).' },
-      { id: 'P_TREE', name: 'TREE(3)', tier: 'H_FULL', imp: 90, x: 185, angA: -58, angB: -53, open: false, desc: 'Settled by Core (W-trees).' },
-      { id: 'P_FOM', name: 'System Fω', tier: 'H_IMPRED', imp: 84, x: 520, angA: -59, angB: -57, open: false, desc: 'Unlocked by Impredicative.' },
-      { id: 'P_BRT', name: 'Finite BRT', tier: 'H_LC_MAHLO', imp: 54, x: 1050, angA: -54, angB: -55, open: false, desc: 'Settled at Mahlo Cardinal.' },
+      { id: 'P_BB5', name: 'Tree(10) frontier', tier: 'H_PURE', imp: 80, x: 6, angA: -53, angB: -56, open: false, desc: 'Concrete tree-calculus trace inside the solved frontier L = 10 △-nodes.' },
+      { id: 'P_ACK', name: 'Ackermann', tier: 'H_IND', imp: 76, x: 52, angA: -56, angB: -62, open: false, desc: 'Certified by Tree Recursion (PA / System T).' },
+      { id: 'P_GOOD', name: 'Goodstein', tier: 'H_FULL', imp: 64, x: 110, angA: -66, angB: -58, open: false, desc: 'Settled by W-tree Kernel.' },
+      { id: 'P_TREE', name: 'TREE(3)', tier: 'H_FULL', imp: 90, x: 185, angA: -58, angB: -53, open: false, desc: 'Settled by W-tree Kernel.' },
+      { id: 'P_FOM', name: 'System Fω', tier: 'H_IMPRED', imp: 84, x: 520, angA: -59, angB: -57, open: false, desc: 'Unlocked by Impredicative (Fω).' },
+      { id: 'P_BRT', name: 'Finite BRT', tier: 'H_LC_MAHLO', imp: 54, x: 1050, angA: -54, angB: -55, open: false, desc: 'Settled at Classical Mahlo.' },
       { id: 'P_AD', name: 'Analytic Det.', tier: 'H_MEAS', imp: 74, x: 1750, angA: -63, angB: -56, open: false, desc: 'Settled at Measurable.' },
       { id: 'P_PD', name: 'Projective Det.', tier: 'H_WOODIN', imp: 68, x: 12000, angA: -55, angB: -55, open: false, desc: 'Settled at Woodin.' },
       { id: 'P_LAVER', name: 'Laver / I3', tier: 'H_VOPENKA', imp: 82, x: 115000, angA: -58, angB: -55, open: true, desc: 'Rank-into-rank territory strictly beyond Disp’s Vopěnka canopy.' },
@@ -1037,18 +1186,18 @@ export const MODEL_LANDMARKS: Record<
   },
   blc: {
     hunters: [
-      { id: 'M_PA', name: 'PA (2.95k b)', imp: 88, x: BLC_NATIVE.PA, angA: -61, blocks: 'H_IND', solvedBy: 'H_FULL', desc: 'Verified closed Tromp BLC PA bug-hunter (2,945 bits, 690/690 checks).' },
-      { id: 'M_ZF', name: 'ZF (3.16k b)', imp: 96, x: BLC_NATIVE.ZF, angA: -50, blocks: 'H_CLASSICAL', alsoBlocks: ['Lean4', 'Rocq9'], solvedBy: 'H_TG', desc: 'Verified closed Tromp BLC ZF bug-hunter (3,162 bits — 51 bits under the ~3,213-bit reference).' },
+      { id: 'M_PA', name: 'PA (2.95k b)', imp: 88, x: BLC_NATIVE.PA, angA: -61, blocks: 'H_IND', solvedBy: 'H_FULL', desc: 'Verified closed Tromp BLC PA bug-hunter (2,945 bits, 690/690 checks). W-tree Kernel settles it.' },
+      { id: 'M_ZF', name: 'ZF (3.16k b)', imp: 96, x: BLC_NATIVE.ZF, angA: -50, blocks: 'H_CLASSICAL', alsoBlocks: ['Lean4', 'Rocq9'], solvedBy: 'H_TG', desc: 'Verified closed Tromp BLC ZF bug-hunter (3,162 bits—51 bits under the ~3,213-bit reference).' },
       { id: 'M_TG', name: 'TG (4.09k b)', imp: 78, x: BLC_NATIVE.TG, angA: -41, blocks: 'H_TG', solvedBy: 'H_LC_MAHLO', desc: 'Verified closed BLC ZF+Univ hunter (4,085 bits, 703/703 checks).' },
       { id: 'M_MAH', name: 'Mahlo (4.64k)', imp: 55, x: BLC_NATIVE.Mahlo, angA: -34, blocks: 'H_LC_MAHLO', solvedBy: 'H_MEAS', desc: 'Verified closed BLC ZF+Mahlo hunter (4,640 bits, 703/703 checks).' },
       { id: 'M_MEAS', name: 'Meas (4.76k b)', imp: 85, x: BLC_NATIVE.Meas, angA: -28, blocks: 'H_MEAS', solvedBy: 'H_WOODIN', desc: 'Verified closed BLC ZF+Meas hunter (4,757 bits, 716/716 checks).' },
-      { id: 'M_VP', name: 'M2_VP (898k)', imp: 86, x: 897940, angA: -47, blocks: 'H_VOPENKA', desc: 'Exact-Disp Vopěnka closed BLC hunter (897,940 bits).' },
+      { id: 'M_VP', name: 'Vopěnka hunter (898k)', raw: 'M2_VOPENKA', imp: 86, x: 897940, angA: -47, blocks: 'H_VOPENKA', desc: 'Exact-Disp Vopěnka closed BLC hunter M2_VOPENKA (897,940 bits).' },
     ],
     math: [
       { id: 'P_BB5', name: 'BLC(36)', tier: 'H_PURE', imp: 82, x: 34, angA: -53, angB: -56, open: false, desc: 'Solved small Binary Lambda Calculus frontier (L = 37 bits).' },
-      { id: 'P_ACK', name: 'Ackermann', tier: 'H_IND', imp: 76, x: 160, angA: -56, angB: -62, open: false, desc: 'Certified by Recursion.' },
-      { id: 'P_TREE', name: 'TREE(3)', tier: 'H_FULL', imp: 90, x: 420, angA: -60, angB: -53, open: false, desc: 'Settled by Core (W-trees).' },
-      { id: 'P_FOM', name: 'System Fω', tier: 'H_IMPRED', imp: 84, x: 1150, angA: -58, angB: -57, open: false, desc: 'Unlocked by Impredicative.' },
+      { id: 'P_ACK', name: 'Ackermann', tier: 'H_IND', imp: 76, x: 160, angA: -56, angB: -62, open: false, desc: 'Certified by Tree Recursion.' },
+      { id: 'P_TREE', name: 'TREE(3)', tier: 'H_FULL', imp: 90, x: 420, angA: -60, angB: -53, open: false, desc: 'Settled by W-tree Kernel.' },
+      { id: 'P_FOM', name: 'System Fω', tier: 'H_IMPRED', imp: 84, x: 1150, angA: -58, angB: -57, open: false, desc: 'Unlocked by Impredicative (Fω).' },
       { id: 'P_AD', name: 'Analytic Det.', tier: 'H_MEAS', imp: 74, x: 2400, angA: -62, angB: -56, open: false, desc: 'Settled at Measurable.' },
       { id: 'P_PD', name: 'Projective Det.', tier: 'H_WOODIN', imp: 68, x: 45000, angA: -55, angB: -55, open: false, desc: 'Settled at Woodin.' },
       { id: 'P_LAVER', name: 'Laver / I3', tier: 'H_VOPENKA', imp: 82, x: 1080000, angA: -58, angB: -55, open: true, desc: 'Beyond Disp’s Vopěnka canopy.' },
@@ -1078,7 +1227,7 @@ export const CANOPY_REFUTED: RefutedDef[] = [
     angB: -12,
     rFrac: 0.77,
     graphLabel: 'C_any',
-    desc: 'Claims every term halts — immediately refuted in Disp’s audit by the looping term Ω = (λx.xx)(λx.xx).',
+    desc: 'Unsound toy checker claiming every term halts—immediately refuted in Disp’s audit by the looping term Ω = (λx.xx)(λx.xx).',
   },
   {
     id: 'C_bad_ind',
@@ -1089,17 +1238,17 @@ export const CANOPY_REFUTED: RefutedDef[] = [
     angB: -21,
     rFrac: 0.62,
     graphLabel: 'C_bad_ind',
-    desc: 'Accepts non-decreasing recursion (fix f = f(fix f)) — second concrete refuted checker in Disp’s audit.',
+    desc: 'Unsound toy checker accepting non-decreasing recursion (fix f = f(fix f))—second concrete refuted checker in Disp’s audit.',
   },
 ]
 
 export const QUICK_JUMP_IDS = [
   'H_FULL',
-  'H_CLASSICAL',
+  'D_NAT',
   'Lean4',
+  'H_CLASSICAL',
   'M_ZF',
   'P_TREE',
-  'P_ANTI',
   'VeqL',
   'C_any',
 ] as const
@@ -1113,6 +1262,7 @@ export function buildCanopyCatalog(model: CredenceModelKey): Map<string, CanopyN
     m.set(t.id, {
       id: t.id,
       name: t.name,
+      subtitle: t.subtitle,
       raw: t.raw,
       tag: t.tag,
       kind: 'tier',
@@ -1150,6 +1300,7 @@ export function buildCanopyCatalog(model: CredenceModelKey): Map<string, CanopyN
     m.set(c.id, {
       id: c.id,
       name: c.name,
+      subtitle: c.subtitle,
       raw: c.raw,
       kind: c.kind,
       imp: c.imp,
@@ -1175,6 +1326,7 @@ export function buildCanopyCatalog(model: CredenceModelKey): Map<string, CanopyN
     m.set(h.id, {
       id: h.id,
       name: h.name,
+      raw: h.raw,
       kind: 'hunter',
       imp: h.imp,
       x: h.x,
@@ -1187,7 +1339,7 @@ export function buildCanopyCatalog(model: CredenceModelKey): Map<string, CanopyN
     raw: 'Ω',
     kind: 'loop',
     imp: 81,
-    desc: 'Minimal non-halting loop (λx.xx)(λx.xx) — concrete counterexample that refutes unsound checkers.',
+    desc: 'Minimal non-halting loop (λx.xx)(λx.xx)—concrete counterexample that refutes unsound checkers.',
   })
   for (const rf of CANOPY_REFUTED) {
     m.set(rf.id, {
@@ -1207,36 +1359,161 @@ export function buildCanopyCatalog(model: CredenceModelKey): Map<string, CanopyN
 export function buildCanopyEdges(model: CredenceModelKey): CanopyEdge[] {
   const edges: CanopyEdge[] = []
 
-  // Main 14-tier strictly stronger spine
+  // ── 1. Strictly stronger (monotone stack inclusion A ⊂ B) ──────────────────
   for (let i = 0; i + 1 < CANOPY_TIERS.length; i++) {
     edges.push({ from: CANOPY_TIERS[i]!.id, to: CANOPY_TIERS[i + 1]!.id, kind: 'stronger' })
   }
+  edges.push({ from: 'H_PURE', to: 'C_leaf', kind: 'stronger', note: 'adds leaf-only structural rule' })
+  edges.push({ from: 'H_PURE', to: 'C_stem', kind: 'stronger', note: 'adds stem-only structural rule' })
+  edges.push({ from: 'H_IMPRED', to: 'Isabelle', kind: 'stronger', note: 'classical Zermelo HOL extends Fω' })
+  edges.push({ from: 'Isabelle', to: 'H_CLASSICAL', kind: 'stronger', note: 'ZFC replacement + ω univs extends HOL' })
 
-  // Micro-checkers strictly weaker than Core / branching from Concrete
-  edges.push({ from: 'H_PURE', to: 'C_leaf', kind: 'stronger', note: 'structural leaf slice' })
-  edges.push({ from: 'H_PURE', to: 'C_stem', kind: 'stronger', note: 'structural stem slice' })
+  // ── 2. Proves sound (⊢s: external & internal soundness proofs) ─────────────
+  // External dual-prover mechanized soundness of Disp's live kernel & 0-axiom extensions
+  edges.push({
+    from: 'Lean4',
+    to: 'H_FULL',
+    kind: 'proves_sound',
+    note: 'core/lean/Spec.lean:check_eff_sound (0 axioms)',
+  })
+  edges.push({
+    from: 'Rocq9',
+    to: 'H_FULL',
+    kind: 'proves_sound',
+    note: 'core/rocq/Spec.v:check_eff_sound (0 axioms)',
+  })
+  edges.push({
+    from: 'Lean4',
+    to: 'H_IMPRED',
+    kind: 'proves_sound',
+    note: 'ExtProofs.lean: proves rungs 5–8 sound (0 axioms)',
+  })
+  edges.push({
+    from: 'Rocq9',
+    to: 'H_IMPRED',
+    kind: 'proves_sound',
+    note: 'ExtProofs.v: proves rungs 5–8 sound (0 axioms)',
+  })
+  // W-tree Kernel proves weaker checkers sound (NOT itself—Gödel 2!)
+  edges.push({
+    from: 'H_FULL',
+    to: 'H_IND',
+    kind: 'proves_sound',
+    note: 'W-trees prove PA / Tree Recursion consistent (M_PA loops)',
+  })
+  edges.push({
+    from: 'H_FULL',
+    to: 'C_leaf',
+    kind: 'proves_sound',
+    note: 'C_leaf_sound (proved in Disp audit)',
+  })
+  edges.push({
+    from: 'H_FULL',
+    to: 'C_stem',
+    kind: 'proves_sound',
+    note: 'C_stem_sound (proved in Disp audit)',
+  })
+  // Internal ladder consistency/soundness steps above W-tree Kernel
+  edges.push({
+    from: 'H_SUPER',
+    to: 'H_FULL',
+    kind: 'proves_sound',
+    note: 'first Disp tier above Gödel 2 (proves M3_FULL loops)',
+  })
+  edges.push({
+    from: 'H_MAHLO',
+    to: 'H_SUPER',
+    kind: 'proves_sound',
+    note: 'Setzer KPM proves Universe Factory consistent',
+  })
+  edges.push({
+    from: 'H_PI3',
+    to: 'H_MAHLO',
+    kind: 'proves_sound',
+    note: 'Rathjen Π₃ proves Predicative Mahlo consistent',
+  })
+  edges.push({
+    from: 'H_IMPRED',
+    to: 'H_PI3',
+    kind: 'proves_sound',
+    note: 'Z₂ / Fω proves predicative Π₃ Reflection consistent',
+  })
+  edges.push({
+    from: 'H_CLASSICAL',
+    to: 'H_IMPRED',
+    kind: 'proves_sound',
+    note: 'ZFC + {Iₙ} proves Z₂ / Impredicative (Fω) consistent',
+  })
+  edges.push({
+    from: 'H_TG',
+    to: 'H_CLASSICAL',
+    kind: 'proves_sound',
+    note: 'Grothendieck universes prove ZFC consistent (M_ZF loops)',
+  })
+  edges.push({
+    from: 'H_TG',
+    to: 'Lean4',
+    kind: 'proves_sound',
+    note: 'literature: TG proves Con(Lean 4)',
+  })
+  edges.push({
+    from: 'H_TG',
+    to: 'Rocq9',
+    kind: 'proves_sound',
+    note: 'literature: TG proves Con(Rocq 9)',
+  })
+  edges.push({
+    from: 'H_LC_MAHLO',
+    to: 'H_TG',
+    kind: 'proves_sound',
+    note: 'proves Grothendieck Univs consistent (M_TG loops)',
+  })
+  edges.push({
+    from: 'H_MEAS',
+    to: 'H_LC_MAHLO',
+    kind: 'proves_sound',
+    note: 'proves Classical Mahlo consistent (M_Mahlo loops)',
+  })
+  edges.push({
+    from: 'H_WOODIN',
+    to: 'H_MEAS',
+    kind: 'proves_sound',
+    note: 'proves Measurable consistent (M_Meas loops)',
+  })
+  edges.push({
+    from: 'H_VOPENKA',
+    to: 'H_WOODIN',
+    kind: 'proves_sound',
+    note: 'proves Woodin consistent (M_Woodin loops)',
+  })
 
-  // Proof-strength equivalences (≃)
+  // ── 3. Same proof strength (≃) ─────────────────────────────────────────────
   edges.push({ from: 'Rocq9', to: 'Lean4', kind: 'equiv', note: 'independent ZFC+{Iₙ} kernels' })
   edges.push({ from: 'Lean4', to: 'H_CLASSICAL', kind: 'equiv', note: 'same proof power, different TCB' })
   edges.push({ from: 'Mizar', to: 'H_TG', kind: 'equiv', note: 'Tarski–Grothendieck strength' })
   edges.push({ from: 'Metamath', to: 'Mizar', kind: 'equiv', note: 'set.mm TG library' })
   edges.push({ from: 'Agda', to: 'H_SUPER', kind: 'equiv', note: 'predicative MLTT + univs' })
-  edges.push({ from: 'D_KERNEL', to: 'H_FULL', kind: 'equiv', note: 'live implementation' })
+  edges.push({ from: 'ACL2', to: 'H_IND', kind: 'equiv', note: 'ε₀ induction strength' })
+  edges.push({ from: 'Idris2', to: 'H_FULL', kind: 'equiv', note: 'predicative totality' })
+  edges.push({ from: 'HOLLight', to: 'Isabelle', kind: 'equiv', note: 'classical HOL' })
+  edges.push({ from: 'Twelf', to: 'H_BASE', kind: 'equiv', note: 'loop-free LF' })
 
-  // Incomparabilities (∥)
-  edges.push({ from: 'C_leaf', to: 'C_stem', kind: 'incomp', note: 'disjoint structural slices' })
+  // ── 4. Incomparable branches (∥) ───────────────────────────────────────────
+  edges.push({ from: 'C_leaf', to: 'C_stem', kind: 'incomp', note: 'disjoint structural slices (red-team refuted both ways)' })
   edges.push({ from: 'HoTT', to: 'H_CLASSICAL', kind: 'incomp', note: 'Univalence vs Axiom K' })
   edges.push({ from: 'VeqL', to: 'H_MEAS', kind: 'incomp', note: 'Scott’s theorem: Measurable ⇒ V ≠ L' })
 
-  // Certifies (⊢) — Disp code + classic math milestones
+  // ── 5. Checks / settles (⊢: Disp programs, classic math, solved hunters) ───
   for (const c of CANOPY_DISP_CODE) {
     if (c.kind === 'caught') {
       edges.push({ from: 'H_PURE', to: c.id, kind: 'refutes', note: 'caught on concrete test' })
-    } else if (c.id !== 'D_KERNEL') {
-      edges.push({ from: c.tier, to: c.id, kind: 'certifies' })
+    } else {
+      edges.push({ from: c.tier, to: c.id, kind: 'certifies', note: 'minimal tier needed' })
     }
   }
+  // Live W-tree Kernel explicitly checks stdlib programs in graph-data.json
+  edges.push({ from: 'H_FULL', to: 'D_NAT', kind: 'certifies', note: 'live kernel audit (inhabits H_FULL)' })
+
   const ml = MODEL_LANDMARKS[model]
   for (const p of ml.math) {
     if (!p.open) {
@@ -1244,7 +1521,7 @@ export function buildCanopyEdges(model: CredenceModelKey): CanopyEdge[] {
     }
   }
 
-  // Verified bug-hunters: blocks (⊬) and solvedBy (⊢)
+  // ── 6. Verified bug-hunters: stumps (⊬) and settled by (⊢) ─────────────────
   for (const h of ml.hunters) {
     edges.push({ from: h.id, to: h.blocks, kind: 'blocks', note: 'loops iff theory consistent' })
     if (h.alsoBlocks) {
@@ -1257,18 +1534,9 @@ export function buildCanopyEdges(model: CredenceModelKey): CanopyEdge[] {
     }
   }
 
-  // Refutations by Ω
+  // ── 7. Refutations by Ω ────────────────────────────────────────────────────
   edges.push({ from: 'P_OMEGA', to: 'C_any', kind: 'refutes', note: 'falsely accepts Ω' })
   edges.push({ from: 'P_OMEGA', to: 'C_bad_ind', kind: 'refutes', note: 'non-decreasing fixpoint' })
-
-  // Prover proximity certifications (Lean 4 & Rocq 9 verify Core/Impredicative unconditionally)
-  edges.push({ from: 'Lean4', to: 'H_IMPRED', kind: 'certifies', note: '0 extra axioms' })
-  edges.push({ from: 'Rocq9', to: 'H_IMPRED', kind: 'certifies', note: '0 extra axioms' })
-  edges.push({ from: 'ACL2', to: 'H_IND', kind: 'equiv', note: 'ε₀ induction strength' })
-  edges.push({ from: 'Idris2', to: 'H_FULL', kind: 'equiv', note: 'predicative totality' })
-  edges.push({ from: 'Isabelle', to: 'H_IMPRED', kind: 'stronger', note: 'classical Zermelo HOL' })
-  edges.push({ from: 'HOLLight', to: 'Isabelle', kind: 'equiv', note: 'classical HOL' })
-  edges.push({ from: 'Twelf', to: 'H_BASE', kind: 'equiv', note: 'loop-free LF' })
 
   return edges
 }
@@ -1276,7 +1544,7 @@ export function buildCanopyEdges(model: CredenceModelKey): CanopyEdge[] {
 /** Return all connections for one selected landmark, ready for the detail sidebar. */
 export function getNodeConnections(
   nodeId: string,
-  model: CredenceModelKey,
+  _model: CredenceModelKey,
   catalog: Map<string, CanopyNodeMeta>,
   edges: CanopyEdge[],
 ): NodeConnection[] {
@@ -1294,15 +1562,16 @@ export function getNodeConnections(
 
     let badge = ''
     let direction: 'out' | 'in' | 'sym' = isOut ? 'out' : 'in'
-    if (e.kind === 'stronger') badge = isOut ? '→ stronger' : '← weaker'
+    if (e.kind === 'proves_sound') badge = isOut ? '⊢s proves sound' : '✓ proved sound by'
+    else if (e.kind === 'stronger') badge = isOut ? '→ stronger' : '← weaker'
     else if (e.kind === 'equiv') {
       badge = '≃ same strength'
       direction = 'sym'
     } else if (e.kind === 'incomp') {
       badge = '∥ incomparable'
       direction = 'sym'
-    } else if (e.kind === 'certifies') badge = isOut ? '⊢ certifies' : '✓ certified by'
-    else if (e.kind === 'blocks') badge = isOut ? '⊬ blocks' : '⊬ blocked by'
+    } else if (e.kind === 'certifies') badge = isOut ? '⊢ checks' : '✓ checked by'
+    else if (e.kind === 'blocks') badge = isOut ? '⊬ stumps' : '⊬ stumped by'
     else if (e.kind === 'refutes') badge = isOut ? '↯ refutes' : '↯ refuted by'
 
     out.push({
@@ -1316,12 +1585,13 @@ export function getNodeConnections(
     })
   }
   const order: Record<CanopyEdgeKind, number> = {
-    equiv: 0,
-    incomp: 1,
-    stronger: 2,
-    certifies: 3,
-    blocks: 4,
-    refutes: 5,
+    proves_sound: 0,
+    equiv: 1,
+    incomp: 2,
+    stronger: 3,
+    certifies: 4,
+    blocks: 5,
+    refutes: 6,
   }
   out.sort((a, b) => order[a.edgeKind] - order[b.edgeKind] || a.otherName.localeCompare(b.otherName))
   return out
@@ -1363,15 +1633,15 @@ export function tierCredenceInfo(
 export function kindLabel(kind: CanopyKind): string {
   switch (kind) {
     case 'tier':
-      return 'Disp tier'
+      return 'Disp checker tier'
     case 'prover':
       return 'Sibling prover'
     case 'incomp':
       return 'Incomparable branch'
     case 'code':
-      return 'Disp code'
+      return 'Checked Disp program'
     case 'caught':
-      return 'Caught bug'
+      return 'Rejected Disp bug'
     case 'math':
       return 'Math theorem'
     case 'open':
