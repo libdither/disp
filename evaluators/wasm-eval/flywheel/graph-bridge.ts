@@ -216,6 +216,7 @@ export function runX86CandidatesIntoGraph(
 
   const proposals = opts.candidates.map(c => {
     const bytes = new Uint8Array(Buffer.from(c.code.bytesB64, "base64"))
+    if (c.codec) store.putNode(c.codec)
     const viewNode: ViewCodeNode = store.putNode({
       kind: "view_code",
       id: computeNodeId("view:x86-64", { specName: opts.specName, label: c.label, code: c.code }),

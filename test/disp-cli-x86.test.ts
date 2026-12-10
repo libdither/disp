@@ -27,6 +27,7 @@ import {
   compileDispFileNativeX86,
   createX86Compiler,
   loadX86CertHarness,
+  loadX86Elf64Emitter,
 } from "../src/x86/backend.js"
 import { buildDispBinary, runDispProgram } from "../scripts/disp.js"
 
@@ -251,13 +252,8 @@ describe("disp CLI, checked IO, IO.bench_x86_tree, and x86 disk cache", () => {
       const benchAll = driverDecls.find(d => d.kind === "Def" && d.name === "bench_all")
       if (!benchAll || benchAll.kind !== "Def") throw new Error("missing bench_all")
 
-      const elfDecls = parseProgram(
-        `open use raw "${join(ROOT, "lib/prelude.disp")}"\nopen use raw "${join(ROOT, "lib/x86/elf64.disp")}"\n_emit_io := x86_emit_elf64_io\n`,
-        join(dir, "_emit.disp"),
-        { session: s },
-      )
-      const emitIo = elfDecls.find(d => d.kind === "Def" && d.name === "_emit_io")
-      if (!emitIo || emitIo.kind !== "Def") throw new Error("missing x86_emit_elf64_io")
+      const elfEmitter = loadX86Elf64Emitter(ws, ROOT)
+      const emitIo = elfEmitter.emitIo
 
       const encodeBytes = (bytes: Uint8Array): number => {
         let acc = ws.leaf()
@@ -285,7 +281,7 @@ describe("disp CLI, checked IO, IO.bench_x86_tree, and x86 disk cache", () => {
       }
       // 4-byte identity tree-ABI entry (`mov rax, [rsi]; ret`) returning `args[0] = ioTree`
       const idEntry = new Uint8Array([0x48, 0x8b, 0x06, 0xc3])
-      let elfTree = ws.apply(emitIo.tree as unknown as number, encodeBytes(idEntry))
+      let elfTree = ws.apply(emitIo, encodeBytes(idEntry))
       elfTree = ws.apply(elfTree, encodeList([]))
       elfTree = ws.apply(elfTree, encodeList([ioTree]))
       const elfBytes = ws.x86DecodeDispBytes!(elfTree)

@@ -14,8 +14,9 @@
 //              WebAssembly compilation of key frontend entrypoints.
 
 import { createHash } from "node:crypto"
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
 import type { Tree } from "../src/eval/eager.js"
 import type { Session } from "../src/eval/types.js"
@@ -26,6 +27,8 @@ import { elab, B } from "../src/elab/state.js"
 import { getBackend, backendNames, defaultBackendName } from "../src/eval/registry.js"
 import { wasmEvalAvailable, wasmEvalBackend } from "../src/eval/wasm-eval.js"
 import {
+  clearNativeFrontendCache,
+  createNativeFrontendFromExports,
   loadNativeFrontend,
   runNativeFile,
   runNativeSource,
@@ -352,6 +355,49 @@ describe("Native Disp Frontend (Phases A–E)", () => {
       runNativeSource(rt, "freeze := {o, r} => t(t(t))\nguard(freeze) k := t\nk := t(t)\n", resolve("inline-guard.disp")),
     ).toThrow(/rejected by its guard/)
   })
+
+  it("Phase D-2: ModArt disk cache, in-session cache key isolation (isAbstract), temp-file guard, and Stage-2 null key", () => {
+    if (!wasmEvalAvailable()) return
+    const targetPath = resolve("lib/frontend/cir.disp")
+    expect(rt.frontendCacheKey).not.toBeNull()
+    expect(createNativeFrontendFromExports(session, rt.exports, rt.accelerated).frontendCacheKey).toBeNull()
+
+    // 1. In-session hit at top of runNativeFile returns identical art with steps === 0
+    const r1 = runNativeFile(rt, targetPath, { raw: true })
+    const r2 = runNativeFile(rt, targetPath, { raw: true })
+    expect(r2.steps).toBe(0)
+    expect(treeEq(session, r1.art, r2.art)).toBe(true)
+
+    // 2. isAbstract=true vs isAbstract=false occupy distinct cache keys
+    const rAbs = runNativeFile(rt, targetPath, { raw: true, isAbstract: true })
+    expect(rAbs.exports.size).toBe(r1.exports.size)
+
+    // 3. Fresh session after clearNativeFrontendCache hits disk .disp-cache/modart/ and matches live bypassCache bit-for-bit
+    clearNativeFrontendCache()
+    const s2 = wasmEvalBackend.createSession() as unknown as Session<Tree>
+    try {
+      const rt2 = loadNativeFrontend(s2, { accelerateWasm: true })
+      const diskRes = runNativeFile(rt2, targetPath, { raw: true })
+      const liveRes = runNativeFile(rt2, targetPath, { raw: true, bypassCache: true })
+      expect(liveRes.steps).toBeGreaterThan(0)
+      expect(treeEq(s2, diskRes.art, liveRes.art)).toBe(true)
+    } finally {
+      ;(s2 as unknown as { dispose?: () => void }).dispose?.()
+    }
+
+    // 4. Temp file outside repo root compiles cleanly using repo deps WITHOUT writing a root entry to .disp-cache/modart/
+    const tmpDir = mkdtempSync(join(tmpdir(), "disp-modart-guard-"))
+    try {
+      const tmpFile = join(tmpDir, "temp_modart_probe.disp")
+      writeFileSync(tmpFile, `raw open use raw "${resolve("lib/prelude.disp")}"\nraw v := pair(t, t(t))\n`, "utf-8")
+      const tmpRes = runNativeFile(rt, tmpFile, { raw: true })
+      expect(tmpRes.exports.has("v")).toBe(true)
+      const modArtFiles = readdirSync(resolve(".disp-cache/modart"))
+      expect(modArtFiles.some(f => f.includes("temp_modart_probe"))).toBe(false)
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true })
+    }
+  })
   })
 
   it("Phase E-1: real Stage-0 -> Stage-1 -> Stage-2 fixed-point bootstrap (Stage-0 === Stage-1 === Stage-2)", () => {
@@ -375,8 +421,8 @@ describe("Native Disp Frontend (Phases A–E)", () => {
     const sWasm = wasmEvalBackend.createSession() as unknown as Session<Tree>
     const sPure = wasmEvalBackend.createSession({ noNativeIntercept: true }) as unknown as Session<Tree>
     try {
-      const rWasm = runNativeFile(loadNativeFrontend(sWasm, { accelerateWasm: true }), target, { raw: true })
-      const rPure = runNativeFile(loadNativeFrontend(sPure, { accelerateWasm: false }), target, { raw: true })
+      const rWasm = runNativeFile(loadNativeFrontend(sWasm, { accelerateWasm: true }), target, { raw: true, bypassCache: true })
+      const rPure = runNativeFile(loadNativeFrontend(sPure, { accelerateWasm: false }), target, { raw: true, bypassCache: true })
 
       expect(rWasm.exports.size).toBe(rPure.exports.size)
       for (const [nm, wTree] of rWasm.exports) {
