@@ -1,8 +1,10 @@
 <script lang="ts">
-  // Compact syntax-view dropdown with an animated sliding selector thumb:
-  // click any row in the dropdown to slide the selector and morph the code smoothly,
-  // or drag the selector vertically (or scroll) to scrub the syntax morph live.
-  import { onDestroy } from 'svelte'
+  // Unified same-width syntax-view switcher:
+  // - Click closed chip: expands above & below around the selected item (clamped to viewport,
+  //   scrollable if tight) and stays stationary while you click or scrub inside it.
+  // - Drag or scroll closed chip: opens a bounded rolling drum (up to 3 rows, no blank rows)
+  //   that scrubs the syntax morph live and collapses cleanly on release.
+  import { onDestroy, tick } from 'svelte'
   import { SYNTAX_VIEWS, type SyntaxViewId } from '$lib/editor/syntax-view'
   import {
     SLIDE_GIVE,
@@ -29,66 +31,59 @@
     onSelect
   }: Props = $props()
 
-  const ROW_H = 28
-  const ROW_GAP = 2
-  const ROW_STEP = ROW_H + ROW_GAP
-  const DIV_H = 13
+  const ROW_H = 22
+  const PAD_EDGE = 6
+  const DRUM_OVERSCROLL_SCALE = 0.28
+
+  type Mode = 'idle' | 'drum' | 'menu'
+  interface AnchorRect {
+    left: number
+    top: number
+    width: number
+    height: number
+    bottom: number
+  }
+  interface FrozenGeo {
+    mode: 'drum' | 'menu'
+    a: AnchorRect
+    rowsUp: number
+    rowsDown: number
+    fullH: number
+    targetTop: number
+    targetH: number
+    scrollable: boolean
+    openIdx: number
+    closeIdx: number
+    initScroll: number
+    closeScroll: number
+    closing: boolean
+  }
 
   const metaMap = new Map(SYNTAX_VIEWS.map((v) => [v.id, v]))
-  const last = $derived(views.length - 1)
+  const last = $derived(Math.max(0, views.length - 1))
   const currentIdx = $derived(Math.max(0, views.indexOf(value)))
   const dialectCount = $derived(views.filter((id) => metaMap.get(id)?.group === 'dialect').length)
   const hasSplit = $derived(dialectCount > 0 && dialectCount < views.length)
+  const isNonDefault = $derived(value !== 'disp')
 
+  function clamp(x: number, lo: number, hi: number): number {
+    return Math.max(lo, Math.min(hi, x))
+  }
+  function lerp(a: number, b: number, t: number): number {
+    return a + (b - a) * t
+  }
   function chipLabel(id: SyntaxViewId): string {
     const m = metaMap.get(id)
     return `${m?.group === 'skin' ? 'Skin' : 'View'}: ${m?.label ?? id}`
   }
-
-  function rowTop(idx: number): number {
-    if (!hasSplit || idx < dialectCount) return idx * ROW_STEP
-    return idx * ROW_STEP + DIV_H
+  function prefersReducedMotion(): boolean {
+    return (
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    )
   }
 
-  function thumbTopForG(g: number): number {
-    const clamped = Math.max(-SLIDE_GIVE, Math.min(last + SLIDE_GIVE, g))
-    if (clamped <= 0) return clamped * ROW_STEP
-    if (clamped >= last) return rowTop(last) + (clamped - last) * ROW_STEP
-    const lo = Math.floor(clamped)
-    const hi = Math.min(last, lo + 1)
-    const frac = clamped - lo
-    return rowTop(lo) + (rowTop(hi) - rowTop(lo)) * frac
-  }
-
-  function rawGForLocalY(y: number): number {
-    const center = y - ROW_H / 2
-    if (center <= 0) return Math.max(-SLIDE_GIVE, center / ROW_STEP)
-    const lastTop = rowTop(last)
-    if (center >= lastTop) return Math.min(last + SLIDE_GIVE, last + (center - lastTop) / ROW_STEP)
-    for (let i = 0; i < last; i++) {
-      const a = rowTop(i)
-      const b = rowTop(i + 1)
-      if (center >= a && center <= b) {
-        return i + (center - a) / Math.max(1, b - a)
-      }
-    }
-    return currentIdx
-  }
-
-  function idxForLocalY(y: number): number {
-    let best = 0
-    let bestDist = Infinity
-    for (let i = 0; i <= last; i++) {
-      const d = Math.abs(y - (rowTop(i) + ROW_H / 2))
-      if (d < bestDist) {
-        bestDist = d
-        best = i
-      }
-    }
-    return best
-  }
-
-  /// Move dropdown onto `document.body` so it floats cleanly above headers and `overflow-x: auto` bars.
+  /// Move floating container onto `document.body` so it clears headers and `overflow-x: auto` bars.
   function portal(node: HTMLElement) {
     document.body.appendChild(node)
     return {
@@ -99,255 +94,601 @@
   }
 
   let chipBtn: HTMLButtonElement | undefined
-  let tapeEl = $state<HTMLDivElement | undefined>(undefined)
-  let menuOpen = $state(false)
-  let menuPos = $state<{ top: number; left: number }>({ top: 0, left: 0 })
+  let popEl = $state<HTMLDivElement | undefined>(undefined)
+  let reelEl = $state<HTMLDivElement | undefined>(undefined)
+
+  let mode = $state<Mode>('idle')
+  let geo = $state<FrozenGeo | null>(null)
+  let openK = $state(0)
+  let scrollReady = $state(false)
   let scrubbing = $state(false)
   let scrubG = $state(0)
   let hotIdx = $state<number | null>(null)
+
   let rawPos = 0
-  let tapeDrag: { startY: number; startIdx: number; moved: boolean } | null = null
-  let wheelTimer: ReturnType<typeof setTimeout> | undefined
+  let scrubNotified = false
+  let chipDrag: { startY: number; startRaw: number; moved: boolean } | null = null
+  let menuDrag: { startY: number; moved: boolean } | null = null
+  let openRaf = 0
   let settleRaf = 0
-  let scrubActive = false
+  let wheelTimer: ReturnType<typeof setTimeout> | undefined
 
   const displayG = $derived(scrubbing ? scrubG : currentIdx)
-  const thumbTop = $derived(thumbTopForG(displayG))
-  const totalTapeH = $derived(rowTop(last) + ROW_H)
-  const isNonDefault = $derived(value !== 'disp')
   const isContinuous = $derived(scrubbing && Math.abs(displayG - Math.round(displayG)) > 0.06)
 
-  function stopSettle() {
+  const layout = $derived.by(() => {
+    if (!geo) return null
+    const { a } = geo
+    if (geo.mode === 'drum') {
+      const upRows = clamp(displayG, 0, geo.rowsUp)
+      const downRows = clamp(last - displayG, 0, geo.rowsDown)
+      const uPx = openK * upRows * ROW_H
+      const dPx = openK * downRows * ROW_H
+      const gVis =
+        displayG < 0
+          ? displayG * DRUM_OVERSCROLL_SCALE
+          : displayG > last
+            ? last + (displayG - last) * DRUM_OVERSCROLL_SCALE
+            : displayG
+      return {
+        left: a.left,
+        width: a.width,
+        top: a.top - uPx,
+        height: a.height + uPx + dPx,
+        reelTop: uPx - gVis * ROW_H,
+        drumSlotTop: uPx + 1,
+        drumSlotOpacity: openK,
+        thumbOpacity: 0
+      }
+    }
+    const curTop = lerp(a.top, geo.targetTop, openK)
+    const curH = lerp(a.height, geo.targetH, openK)
+    const refIdx = geo.closing ? geo.closeIdx : geo.openIdx
+    const refScroll = geo.closing ? geo.closeScroll : geo.initScroll
+    const reelTop = scrollReady ? 0 : lerp(-refIdx * ROW_H, -refScroll, openK)
+    return {
+      left: a.left,
+      width: a.width,
+      top: curTop,
+      height: curH,
+      reelTop,
+      drumSlotTop: 1,
+      drumSlotOpacity: 0,
+      thumbOpacity: openK
+    }
+  })
+
+  function stopOpenRaf() {
+    if (openRaf) {
+      cancelAnimationFrame(openRaf)
+      openRaf = 0
+    }
+  }
+  function stopSettleRaf() {
     if (settleRaf) {
       cancelAnimationFrame(settleRaf)
       settleRaf = 0
     }
   }
+  function stopAllAnims() {
+    stopOpenRaf()
+    stopSettleRaf()
+  }
 
-  function beginScrub(): boolean {
-    if (scrubActive) {
-      stopSettle()
-      return true
+  function computeFrozenGeo(nextMode: 'drum' | 'menu'): FrozenGeo | null {
+    if (!chipBtn) return null
+    const r = chipBtn.getBoundingClientRect()
+    const a: AnchorRect = {
+      left: r.left,
+      top: r.top,
+      width: r.width,
+      height: r.height,
+      bottom: r.bottom
     }
-    stopSettle()
-    const ok = onScrubStart?.()
-    if (ok === false) return false
-    scrubActive = true
-    scrubbing = true
-    rawPos = currentIdx
-    scrubG = currentIdx
-    return true
+    const vh = window.innerHeight
+    const availUp = Math.max(0, Math.floor(a.top - PAD_EDGE))
+    const availDown = Math.max(0, Math.floor(vh - PAD_EDGE - a.bottom))
+    const fullH = views.length * ROW_H + 2
+
+    if (nextMode === 'drum') {
+      const capUp = Math.floor(availUp / ROW_H)
+      const capDown = Math.floor(availDown / ROW_H)
+      let rowsUp = Math.min(1, capUp)
+      let rowsDown = Math.min(1, capDown)
+      if (rowsUp === 0) rowsDown = Math.min(2, capDown)
+      else if (rowsDown === 0) rowsUp = Math.min(2, capUp)
+      return {
+        mode: 'drum',
+        a,
+        rowsUp,
+        rowsDown,
+        fullH,
+        targetTop: a.top - rowsUp * ROW_H,
+        targetH: a.height + (rowsUp + rowsDown) * ROW_H,
+        scrollable: false,
+        openIdx: currentIdx,
+        closeIdx: currentIdx,
+        initScroll: 0,
+        closeScroll: 0,
+        closing: false
+      }
+    }
+
+    const maxAvailH = Math.max(a.height, vh - PAD_EDGE * 2)
+    const targetH = Math.min(fullH, maxAvailH)
+    const scrollable = targetH < fullH - 1
+    const openIdx = currentIdx
+    const idealTop = a.top - openIdx * ROW_H
+    const targetTop = clamp(idealTop, PAD_EDGE, Math.max(PAD_EDGE, vh - PAD_EDGE - targetH))
+    const initScroll = scrollable
+      ? clamp(targetTop + openIdx * ROW_H - a.top, 0, fullH - targetH)
+      : 0
+
+    return {
+      mode: 'menu',
+      a,
+      rowsUp: 0,
+      rowsDown: 0,
+      fullH,
+      targetTop,
+      targetH,
+      scrollable,
+      openIdx,
+      closeIdx: openIdx,
+      initScroll,
+      closeScroll: initScroll,
+      closing: false
+    }
+  }
+
+  function unmountPop() {
+    stopOpenRaf()
+    scrollReady = false
+    hotIdx = null
+    menuDrag = null
+    geo = null
+    openK = 0
+    mode = 'idle'
+  }
+
+  function animateOpenToOne(durMs: number) {
+    stopOpenRaf()
+    const startK = openK
+    const dur = prefersReducedMotion() ? 0 : durMs
+    if (dur <= 0 || startK >= 0.999) {
+      openK = 1
+      if (geo?.scrollable) {
+        scrollReady = true
+        tick().then(() => {
+          if (popEl && geo) popEl.scrollTop = geo.initScroll
+        })
+      }
+      return
+    }
+    const t0 = performance.now()
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / dur)
+      openK = lerp(startK, 1, 1 - Math.pow(1 - k, 3))
+      if (k < 1) {
+        openRaf = requestAnimationFrame(step)
+      } else {
+        openRaf = 0
+        if (geo?.scrollable) {
+          scrollReady = true
+          tick().then(() => {
+            if (popEl && geo) popEl.scrollTop = geo.initScroll
+          })
+        }
+      }
+    }
+    openRaf = requestAnimationFrame(step)
+  }
+
+  function openPop(nextMode: 'drum' | 'menu') {
+    const nextGeo = computeFrozenGeo(nextMode)
+    if (!nextGeo) return
+    geo = nextGeo
+    mode = nextMode
+    scrollReady = false
+    openK = 0
+    animateOpenToOne(nextMode === 'menu' ? 175 : 135)
+  }
+
+  function closeMenuAnimated() {
+    if (mode !== 'menu' || !geo) return
+    stopOpenRaf()
+    if (geo.closing) return
+    geo = {
+      ...geo,
+      closing: true,
+      closeIdx: currentIdx,
+      closeScroll: popEl ? popEl.scrollTop : 0
+    }
+    scrollReady = false
+    const startK = openK
+    const dur = prefersReducedMotion() ? 0 : 145
+    if (dur <= 0) {
+      unmountPop()
+      return
+    }
+    const t0 = performance.now()
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / dur)
+      openK = startK * (1 - (1 - Math.pow(1 - k, 3)))
+      if (k < 1) {
+        openRaf = requestAnimationFrame(step)
+      } else {
+        openRaf = 0
+        unmountPop()
+      }
+    }
+    openRaf = requestAnimationFrame(step)
+  }
+
+  function ensureScrubStarted() {
+    stopSettleRaf()
+    if (!scrubbing) {
+      scrubbing = true
+      rawPos = currentIdx
+      scrubG = currentIdx
+      const ok = onScrubStart?.()
+      scrubNotified = ok !== false
+    }
   }
 
   function applySlide(nextRaw: number) {
-    if (!beginScrub()) return
-    const clamped = Math.max(-SLIDE_GIVE, Math.min(last + SLIDE_GIVE, nextRaw))
+    ensureScrubStarted()
+    const clamped = clamp(nextRaw, -SLIDE_GIVE, last + SLIDE_GIVE)
     rawPos = clamped
     const g = slidePosition(clamped, last)
     scrubG = g
-    onScrub?.(g)
+    if (scrubNotified) onScrub?.(g)
   }
 
-  function releaseScrub() {
-    if (!scrubActive) return
-    stopSettle()
+  function finishScrub(collapsePop: boolean) {
+    if (!scrubbing) {
+      if (collapsePop && mode === 'drum') unmountPop()
+      return
+    }
+    stopSettleRaf()
+    stopOpenRaf()
     const fromG = scrubG
+    const fromOpen = openK
     const targetIdx = settleIndex(fromG, last)
     const targetId = views[targetIdx]
+    const dur = prefersReducedMotion() ? 0 : 240
+
+    const commit = () => {
+      settleRaf = 0
+      const wasNotified = scrubNotified
+      scrubNotified = false
+      scrubbing = false
+      if (targetId) {
+        if (wasNotified) onScrubEnd?.(targetId)
+        else if (targetId !== value) onSelect(targetId)
+      }
+      if (collapsePop) unmountPop()
+    }
+
+    if (dur <= 0) {
+      scrubG = targetIdx
+      rawPos = targetIdx
+      if (collapsePop) openK = 0
+      if (scrubNotified) onScrub?.(targetIdx)
+      commit()
+      return
+    }
+
     const t0 = performance.now()
-    const settleMs = 260
     const step = (now: number) => {
-      const k = Math.min(1, (now - t0) / settleMs)
+      const k = Math.min(1, (now - t0) / dur)
       const e = 1 - Math.pow(1 - k, 3)
-      const g = fromG + (targetIdx - fromG) * e
+      const g = lerp(fromG, targetIdx, e)
       scrubG = g
       rawPos = g
-      onScrub?.(g)
+      if (collapsePop) openK = fromOpen * (1 - e)
+      if (scrubNotified) onScrub?.(g)
       if (k < 1) {
         settleRaf = requestAnimationFrame(step)
       } else {
-        settleRaf = 0
-        scrubActive = false
-        scrubbing = false
-        onScrubEnd?.(targetId)
+        commit()
       }
     }
     settleRaf = requestAnimationFrame(step)
   }
 
-  function toggleMenu(e: MouseEvent) {
-    e.stopPropagation()
-    if (!menuOpen && chipBtn) {
-      const r = chipBtn.getBoundingClientRect()
-      const menuW = 166
-      const left = Math.max(8, Math.min(window.innerWidth - menuW - 8, r.right - menuW))
-      menuPos = { top: r.bottom + 5, left }
+  // ---- Closed chip interactions: drag -> bounded drum, click -> stationary expanded menu ----
+  function endChipDrag(allowClick: boolean) {
+    if (!chipDrag) return
+    const d = chipDrag
+    chipDrag = null
+    if (d.moved) {
+      finishScrub(true)
+    } else if (allowClick) {
+      if (mode === 'drum') {
+        clearTimeout(wheelTimer)
+        stopAllAnims()
+        const targetId = views[settleIndex(scrubG, last)]
+        const wasNotified = scrubNotified
+        scrubNotified = false
+        scrubbing = false
+        if (wasNotified && targetId) onScrubEnd?.(targetId)
+        unmountPop()
+      }
+      openPop('menu')
+    } else if (mode === 'drum') {
+      finishScrub(true)
     }
-    menuOpen = !menuOpen
+  }
+
+  function chipPointerDown(e: PointerEvent) {
+    if (e.button !== 0 || mode === 'menu') return
+    clearTimeout(wheelTimer)
+    chipDrag = { startY: e.clientY, startRaw: scrubbing ? rawPos : currentIdx, moved: false }
+    try {
+      chipBtn?.setPointerCapture(e.pointerId)
+    } catch {
+      // ignore synthetic events without active pointer id
+    }
+  }
+
+  function chipPointerMove(e: PointerEvent) {
+    if (!chipDrag) return
+    const dy = e.clientY - chipDrag.startY
+    if (!chipDrag.moved && Math.abs(dy) < 5) return
+    const firstMove = !chipDrag.moved
+    chipDrag.moved = true
+    if (firstMove) {
+      clearTimeout(wheelTimer)
+      stopSettleRaf()
+      if (mode === 'idle') openPop('drum')
+      else if (mode === 'drum' && openK < 0.999) animateOpenToOne(135)
+    }
+    applySlide(chipDrag.startRaw - dy / 32)
+  }
+
+  function chipClick(e: MouseEvent) {
+    // Handle keyboard activation (Enter / Space) where pointerdown does not fire
+    if (e.detail !== 0) return
+    e.stopPropagation()
+    if (mode === 'menu') closeMenuAnimated()
+    else if (mode === 'idle') openPop('menu')
+  }
+
+  // ---- Open menu interactions: click row (container locked!), drag scrub, re-click to close ----
+  function menuGAtClientY(clientY: number): number {
+    if (!reelEl) return currentIdx
+    const y = clientY - reelEl.getBoundingClientRect().top
+    return clamp((y - ROW_H / 2) / ROW_H, -SLIDE_GIVE, last + SLIDE_GIVE)
+  }
+  function menuIdxAtClientY(clientY: number): number {
+    if (!reelEl) return currentIdx
+    const y = clientY - reelEl.getBoundingClientRect().top
+    return clamp(Math.floor(y / ROW_H), 0, last)
+  }
+
+  function popPointerDown(e: PointerEvent) {
+    if (mode !== 'menu' || e.button !== 0 || !popEl) return
+    if (geo?.scrollable && e.offsetX > popEl.clientWidth - 2) return
+    e.stopPropagation()
+    menuDrag = { startY: e.clientY, moved: false }
+    try {
+      popEl.setPointerCapture(e.pointerId)
+    } catch {
+      // ignore synthetic events
+    }
+  }
+
+  function popPointerMove(e: PointerEvent) {
+    if (mode !== 'menu') return
+    hotIdx = menuIdxAtClientY(e.clientY)
+    if (!menuDrag) return
+    if (!menuDrag.moved && Math.abs(e.clientY - menuDrag.startY) < 5) return
+    menuDrag.moved = true
+    applySlide(menuGAtClientY(e.clientY))
+  }
+
+  function endMenuDrag(e: PointerEvent | null, cancelled: boolean) {
+    if (!menuDrag) return
+    const d = menuDrag
+    menuDrag = null
+    if (d.moved) {
+      finishScrub(false)
+      return
+    }
+    if (cancelled || !e) return
+    const idx = menuIdxAtClientY(e.clientY)
+    const targetId = views[idx]
+    if (!targetId) return
+    if (targetId === value) {
+      closeMenuAnimated()
+    } else {
+      onSelect(targetId)
+      if (scrollReady && popEl) {
+        const opt = popEl.querySelectorAll<HTMLElement>('[role="option"]')[idx]
+        opt?.scrollIntoView({ block: 'nearest' })
+      }
+    }
   }
 
   function handleWheel(e: WheelEvent) {
+    if (mode === 'menu' && geo?.scrollable) return
     e.preventDefault()
-    const cur = scrubActive ? rawPos : currentIdx
+    stopSettleRaf()
+    if (mode === 'idle') openPop('drum')
+    else if (mode === 'drum' && openK < 0.999) animateOpenToOne(135)
+    const cur = scrubbing ? rawPos : currentIdx
     applySlide(cur + e.deltaY / 110)
     clearTimeout(wheelTimer)
-    wheelTimer = setTimeout(() => releaseScrub(), 200)
-  }
-
-  function tapePointerDown(e: PointerEvent) {
-    if (e.button !== 0 || !tapeEl) return
-    e.stopPropagation()
-    const y = e.clientY - tapeEl.getBoundingClientRect().top
-    tapeDrag = { startY: e.clientY, startIdx: idxForLocalY(y), moved: false }
-    tapeEl.setPointerCapture(e.pointerId)
-  }
-
-  function tapePointerMove(e: PointerEvent) {
-    if (!tapeEl) return
-    const y = e.clientY - tapeEl.getBoundingClientRect().top
-    hotIdx = idxForLocalY(y)
-    if (!tapeDrag) return
-    if (!tapeDrag.moved && Math.abs(e.clientY - tapeDrag.startY) < 5) return
-    tapeDrag.moved = true
-    applySlide(rawGForLocalY(y))
-  }
-
-  function tapePointerUp(e: PointerEvent) {
-    const d = tapeDrag
-    tapeDrag = null
-    if (!d) return
-    if (d.moved) {
-      releaseScrub()
-      return
-    }
-    const y = tapeEl ? e.clientY - tapeEl.getBoundingClientRect().top : 0
-    const idx = tapeEl ? idxForLocalY(y) : d.startIdx
-    const targetId = views[idx]
-    if (targetId && targetId !== value) {
-      onSelect(targetId)
-    }
-  }
-
-  function tapePointerCancel() {
-    if (tapeDrag?.moved) releaseScrub()
-    tapeDrag = null
+    wheelTimer = setTimeout(() => finishScrub(mode === 'drum'), 200)
   }
 
   function handleKeyDown(e: KeyboardEvent) {
-    if (!menuOpen) return
+    if (mode !== 'menu') return
     if (e.key === 'Escape') {
       e.stopPropagation()
-      menuOpen = false
+      closeMenuAnimated()
     } else if (e.key === 'ArrowDown') {
       e.preventDefault()
       const next = Math.min(last, currentIdx + 1)
-      if (next !== currentIdx) onSelect(views[next])
+      if (next !== currentIdx) {
+        onSelect(views[next])
+        if (scrollReady && popEl) {
+          popEl.querySelectorAll<HTMLElement>('[role="option"]')[next]?.scrollIntoView({
+            block: 'nearest'
+          })
+        }
+      }
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
       const prev = Math.max(0, currentIdx - 1)
-      if (prev !== currentIdx) onSelect(views[prev])
+      if (prev !== currentIdx) {
+        onSelect(views[prev])
+        if (scrollReady && popEl) {
+          popEl.querySelectorAll<HTMLElement>('[role="option"]')[prev]?.scrollIntoView({
+            block: 'nearest'
+          })
+        }
+      }
     }
+  }
+
+  function handleWindowPointerUp() {
+    if (chipDrag) endChipDrag(false)
+    if (menuDrag) endMenuDrag(null, true)
+  }
+  function handleWindowBlur() {
+    if (chipDrag) endChipDrag(false)
+    if (menuDrag) endMenuDrag(null, true)
+  }
+  function handleWindowResize() {
+    if (mode === 'menu') unmountPop()
   }
 
   onDestroy(() => {
     clearTimeout(wheelTimer)
-    stopSettle()
+    stopAllAnims()
   })
 </script>
 
-<svelte:window onkeydown={handleKeyDown} />
+<svelte:window
+  onkeydown={handleKeyDown}
+  onpointerup={handleWindowPointerUp}
+  onblur={handleWindowBlur}
+  onresize={handleWindowResize}
+/>
 
 <span class="schip-wrap">
   <button
     bind:this={chipBtn}
     type="button"
     class="schip"
-    class:on={menuOpen}
     class:accented={isNonDefault}
+    class:hidden-drum={mode === 'drum'}
+    class:hidden-menu={mode === 'menu'}
     aria-label="Syntax view: {metaMap.get(value)?.label ?? value}"
     aria-haspopup="listbox"
-    aria-expanded={menuOpen}
-    title="Switch syntax view (click to open selector · scroll to morph)"
+    aria-expanded={mode === 'menu'}
+    title="Switch syntax view (click to expand · drag or scroll to morph)"
+    onpointerdown={chipPointerDown}
+    onpointermove={chipPointerMove}
+    onpointerup={() => endChipDrag(true)}
+    onpointercancel={() => endChipDrag(false)}
+    onlostpointercapture={() => endChipDrag(false)}
+    onclick={chipClick}
     onwheel={handleWheel}
-    onclick={toggleMenu}
   >
     <!-- Invisible sizer locks chip width across all labels -->
     <span class="schip-size" aria-hidden="true">
       {#each views as id (id)}
         <span class="schip-face">
           <span>{chipLabel(id)}</span>
-          <span class="schip-caret">▾</span>
+          <span class="schip-grip">↕</span>
         </span>
       {/each}
     </span>
     <span class="schip-face schip-live">
       <span>{chipLabel(value)}</span>
-      <span class="schip-caret" class:open={menuOpen} aria-hidden="true">▾</span>
+      <span class="schip-grip" aria-hidden="true">↕</span>
     </span>
   </button>
 
-  {#if menuOpen}
+  {#if mode === 'menu'}
     <div
       use:portal
       class="schip-shade"
       role="presentation"
       onpointerdown={(e) => {
         e.stopPropagation()
-        menuOpen = false
+        closeMenuAnimated()
       }}
       onclick={(e) => e.stopPropagation()}
     ></div>
+  {/if}
+
+  {#if mode !== 'idle' && layout && geo}
     <div
       use:portal
-      class="schip-menu"
+      bind:this={popEl}
+      class="schip-pop"
+      class:drum-mode={mode === 'drum'}
+      class:menu-mode={mode === 'menu'}
+      class:scrollable={scrollReady}
       role="listbox"
+      tabindex={mode === 'menu' ? -1 : undefined}
       aria-label="Syntax views"
-      style="top: {menuPos.top}px; left: {menuPos.left}px;"
+      title={mode === 'menu' && hotIdx != null ? (metaMap.get(views[hotIdx])?.summary ?? '') : ''}
+      style="left: {layout.left}px; top: {layout.top}px; width: {layout.width}px; height: {layout.height}px;"
+      onpointerdown={popPointerDown}
+      onpointermove={popPointerMove}
+      onpointerup={(e) => endMenuDrag(e, false)}
+      onpointercancel={() => endMenuDrag(null, true)}
+      onlostpointercapture={() => endMenuDrag(null, true)}
+      onpointerleave={() => (hotIdx = null)}
       onwheel={handleWheel}
     >
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
-        bind:this={tapeEl}
-        class="schip-tape"
-        title={hotIdx != null ? (metaMap.get(views[hotIdx])?.summary ?? '') : ''}
-        style="height: {totalTapeH}px;"
-        onpointerdown={tapePointerDown}
-        onpointermove={tapePointerMove}
-        onpointerup={tapePointerUp}
-        onpointercancel={tapePointerCancel}
-        onpointerleave={() => (hotIdx = null)}
+        class="schip-drum-slot"
+        style="top: {layout.drumSlotTop}px; opacity: {layout.drumSlotOpacity};"
+        aria-hidden="true"
+      ></div>
+
+      <div
+        class="schip-inner"
+        style={geo.scrollable ? `height: ${geo.fullH - 2}px;` : undefined}
       >
         <div
-          class="schip-thumb"
-          class:scrub={scrubbing}
-          class:cont={isContinuous}
-          style="transform: translateY({thumbTop}px);"
-          aria-hidden="true"
-        ></div>
-
-        {#if hasSplit}
+          bind:this={reelEl}
+          class="schip-reel"
+          style="top: {layout.reelTop}px;"
+        >
           <div
-            class="schip-div"
-            style="top: {dialectCount * ROW_STEP + Math.floor(DIV_H / 2) - 1}px;"
+            class="schip-thumb"
+            class:scrub={scrubbing}
+            class:cont={isContinuous}
+            style="opacity: {layout.thumbOpacity}; transform: translateY({displayG * ROW_H + 1}px);"
             aria-hidden="true"
           ></div>
-        {/if}
 
-        {#each views as id, i (id)}
-          {@const m = metaMap.get(id)}
-          <div
-            role="option"
-            aria-selected={id === value}
-            class="schip-opt"
-            class:sel={Math.round(displayG) === i}
-            class:hot={hotIdx === i && Math.round(displayG) !== i}
-            title={m?.summary ?? id}
-            style="top: {rowTop(i)}px; height: {ROW_H}px;"
-          >
-            <span class="schip-opt-name">{m?.label ?? id}</span>
-            <span class="schip-opt-tag">{m?.group === 'dialect' ? 'dialect' : 'skin'}</span>
-          </div>
-        {/each}
+          {#each views as id, i (id)}
+            {@const m = metaMap.get(id)}
+            {@const isCur = Math.round(clamp(displayG, 0, last)) === i}
+            {@const rowOpacity =
+              mode === 'drum' ? Math.max(0.18, 1 - Math.abs(i - displayG) * 0.42) : 1}
+            <div
+              role="option"
+              aria-selected={id === value}
+              class="schip-row"
+              class:cur={isCur}
+              class:hot={mode === 'menu' && hotIdx === i && !isCur}
+              class:sep={hasSplit && i === dialectCount - 1}
+              title={m?.summary ?? id}
+              style="height: {ROW_H}px; opacity: {rowOpacity};"
+            >
+              <span>{chipLabel(id)}</span>
+            </div>
+          {/each}
+        </div>
       </div>
     </div>
   {/if}
@@ -371,13 +712,13 @@
     font-family: var(--font-mono);
     font-size: 0.72rem;
     line-height: 22px;
-    cursor: pointer;
+    cursor: ns-resize;
+    touch-action: none;
     user-select: none;
     -webkit-user-select: none;
     transition: background-color 0.15s, border-color 0.15s, color 0.15s;
   }
-  .schip:hover,
-  .schip.on {
+  .schip:hover {
     border-color: var(--border-strong);
     color: var(--fg);
   }
@@ -385,6 +726,13 @@
     background: color-mix(in oklab, var(--accent) 14%, var(--bg-panel));
     border-color: color-mix(in oklab, var(--accent) 44%, transparent);
     color: var(--accent);
+  }
+  .schip.hidden-drum {
+    opacity: 0;
+  }
+  .schip.hidden-menu {
+    opacity: 0;
+    pointer-events: none;
   }
   .schip-size {
     display: grid;
@@ -408,101 +756,112 @@
     position: absolute;
     inset: 0;
   }
-  .schip-caret {
-    font-size: 0.68rem;
-    opacity: 0.65;
-    transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+  .schip-grip {
+    font-size: 0.66rem;
+    opacity: 0.58;
   }
-  .schip-caret.open {
-    transform: rotate(180deg);
-  }
+
   .schip-shade {
     position: fixed;
     inset: 0;
     z-index: 210;
   }
-  .schip-menu {
+  .schip-pop {
     position: fixed;
     z-index: 220;
-    width: 166px;
-    padding: 5px;
-    border-radius: 9px;
-    border: 1px solid var(--border-strong);
+    box-sizing: border-box;
+    overflow: hidden;
+    border-radius: 6px;
+    border: 1px solid var(--accent);
     background: var(--bg-elev);
-    box-shadow: 0 10px 26px rgb(0 0 0 / 0.22);
+    box-shadow:
+      0 0 0 1px color-mix(in oklab, var(--accent) 22%, transparent),
+      0 10px 26px rgb(0 0 0 / 0.24);
+    color: var(--fg);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
     user-select: none;
     -webkit-user-select: none;
-  }
-  .schip-tape {
-    position: relative;
-    width: 100%;
-    cursor: pointer;
     touch-action: none;
   }
-  .schip-thumb {
+  .schip-pop.drum-mode {
+    pointer-events: none;
+  }
+  .schip-pop.menu-mode {
+    cursor: pointer;
+  }
+  .schip-pop.scrollable {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .schip-inner {
+    position: relative;
+    width: 100%;
+  }
+  .schip-reel {
     position: absolute;
     left: 0;
     right: 0;
+  }
+  .schip-drum-slot {
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    height: 20px;
+    border-radius: 4px;
+    background: color-mix(in oklab, var(--accent) 15%, transparent);
+    border: 1px solid color-mix(in oklab, var(--accent) 44%, transparent);
+    pointer-events: none;
+  }
+  .schip-thumb {
+    position: absolute;
+    left: 2px;
+    right: 2px;
     top: 0;
-    height: 28px;
-    border-radius: 6px;
+    height: 20px;
+    border-radius: 4px;
     background: color-mix(in oklab, var(--accent) 16%, transparent);
     border: 1px solid color-mix(in oklab, var(--accent) 48%, transparent);
     box-shadow: 0 1px 6px -2px color-mix(in oklab, var(--accent) 55%, transparent);
     pointer-events: none;
     transition:
-      transform 0.26s cubic-bezier(0.26, 1.35, 0.45, 1),
-      border-radius 0.2s ease,
-      background-color 0.15s ease;
+      transform 0.24s cubic-bezier(0.26, 1.35, 0.45, 1),
+      border-radius 0.16s ease,
+      background-color 0.14s ease;
   }
   .schip-thumb.scrub {
-    transition: border-radius 0.15s ease, background-color 0.15s ease;
+    transition: border-radius 0.14s ease, background-color 0.14s ease;
   }
   .schip-thumb.cont {
-    border-radius: 9px;
-    background: color-mix(in oklab, var(--accent) 22%, transparent);
+    border-radius: 7px;
+    background: color-mix(in oklab, var(--accent) 24%, transparent);
   }
-  .schip-div {
+  .schip-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    padding: 0 0.45rem 0 0.52rem;
+    white-space: nowrap;
+    font-weight: 500;
+    color: var(--fg);
+    pointer-events: none;
+    transition: background-color 0.12s ease, color 0.12s ease;
+  }
+  .schip-row.cur {
+    font-weight: 600;
+    color: var(--accent);
+  }
+  .schip-row.hot {
+    background: color-mix(in oklab, var(--bg-panel-hover) 72%, transparent);
+  }
+  .schip-row.sep::after {
+    content: '';
     position: absolute;
     left: 6px;
     right: 6px;
+    bottom: 0;
     height: 1px;
     background: var(--border);
-    pointer-events: none;
-  }
-  .schip-opt {
-    position: absolute;
-    left: 0;
-    right: 0;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 0.55rem;
-    border-radius: 6px;
-    pointer-events: none;
-    transition: background-color 0.12s ease;
-  }
-  .schip-opt.hot {
-    background: color-mix(in oklab, var(--bg-panel-hover) 70%, transparent);
-  }
-  .schip-opt-name {
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-    font-weight: 500;
-    color: var(--fg);
-    transition: color 0.14s ease;
-  }
-  .schip-opt.sel .schip-opt-name {
-    color: var(--accent);
-    font-weight: 600;
-  }
-  .schip-opt-tag {
-    font-size: 0.62rem;
-    color: var(--fg-faint);
-    opacity: 0.75;
-  }
-  .schip-opt.sel .schip-opt-tag {
-    color: var(--accent);
-    opacity: 0.85;
   }
 </style>
