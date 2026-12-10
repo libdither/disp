@@ -56,6 +56,11 @@
     SYNTAX_VIEWS,
     type SyntaxViewId
   } from '$lib/editor/syntax-view'
+  import {
+    captureViewMorphSnapshot,
+    playViewMorph,
+    type ViewMorphSnapshot
+  } from '$lib/editor/view-morph'
   import { playgroundChrome } from '$lib/playground/chrome.svelte'
 
   const DEFAULT_WS_PATH = '/lib/tests/playground.disp'
@@ -97,6 +102,10 @@
   let activeSyntaxId = $state('disp')
   let syntaxView = $state<SyntaxViewId>('disp')
   const isExternalView = $derived(activeSyntaxId === 'disp' && syntaxView !== 'disp')
+  let editorHostEl: HTMLDivElement | undefined
+  let pendingViewMorph = $state.raw<ViewMorphSnapshot | null>(null)
+  let captureSyntaxPaneMorph: (() => ViewMorphSnapshot | null) | null = null
+  let cancelDispMorph: (() => void) | null = null
   let liveSynDiags = $state(0)
   let liveSynMs = $state(0)
   let liveSynDiagItems = $state<InspectorError[]>([])
@@ -228,6 +237,29 @@
   }
 
   function setSyntaxView(id: SyntaxViewId, save = true) {
+    const prev = syntaxView
+    if (prev !== id) {
+      if (prev === 'disp' && id !== 'disp') {
+        const cm = editorApi?.view()
+        pendingViewMorph = cm ? captureViewMorphSnapshot(cm, 'disp') : null
+      } else if (prev !== 'disp' && id === 'disp') {
+        const beforeSnap = captureSyntaxPaneMorph?.() ?? null
+        pendingViewMorph = null
+        syntaxView = id
+        if (beforeSnap && editorHostEl) {
+          const cm = editorApi?.view()
+          if (cm) {
+            cancelDispMorph?.()
+            cancelDispMorph = playViewMorph(cm, editorHostEl, beforeSnap, 'disp')
+          }
+        }
+        if (save)
+          try {
+            localStorage.setItem(LS_SYNTAX_VIEW, id)
+          } catch {}
+        return
+      }
+    }
     syntaxView = id
     if (save)
       try {
@@ -2199,7 +2231,7 @@
       {/if}
       <div class="editor-stage">
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="editor-host" class:hidden={isExternalView} onpointerdown={() => (surfacesReady = true)}>
+        <div class="editor-host" bind:this={editorHostEl} class:hidden={isExternalView} onpointerdown={() => (surfacesReady = true)}>
           {#if surfacesReady}
             <DispEditor
               doc={currentDoc || initialDoc}
@@ -2234,6 +2266,9 @@
               {activeErrorId}
               hasNativePreset={NATIVE_SYNTAX_PRESETS.some((p) => p.id === `syn-${syntaxView}`)}
               isFunctionName={(name) => Boolean(paramsOf(name)?.length || paramsOf(name.slice(name.lastIndexOf('.') + 1))?.length)}
+              initialMorph={pendingViewMorph}
+              onMorphConsumed={() => (pendingViewMorph = null)}
+              onRegisterMorphSnap={(fn) => (captureSyntaxPaneMorph = fn)}
               onCanonicalPatch={(nextDisp) => {
                 const v = editorApi?.view()
                 if (v && v.state.doc.toString() !== nextDisp) {

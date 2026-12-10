@@ -719,7 +719,10 @@ function fmtMember(m: RecMember, lang: SyntaxViewId): string {
 // ---- Lightweight per-language tokenizer for crisp view highlighting ---------
 
 const LANG_KEYWORDS: Record<SyntaxViewId, Set<string>> = {
-  disp: new Set(['open', 'use', 'raw', 'let', 'test', 'if', 'then', 'else', 'match', 'given', 'export', 'guard']),
+  disp: new Set([
+    'open', 'use', 'raw', 'let', 'rec', 'test', 'if', 'then', 'else', 'match',
+    'given', 'export', 'guard', 'record', 'enum', 'impl', 'mutual', 'true', 'false'
+  ]),
   compact: new Set(['open', 'use', 'raw', 'let', 'test', 'if', 'else', 'match', 'given', 'export', 'guard']),
   dense: new Set(['raw', 'true', 'false']),
   haskell: new Set(['import', 'raw', 'test', 'if', 'then', 'else', 'case', 'of', 'let', 'in', 'where', 'export', 'open']),
@@ -813,6 +816,27 @@ export function tokenizeViewLine(line: string, lang: SyntaxViewId): ViewToken[] 
     out.push({ role, text: ch })
     i++
   }
+  return out
+}
+
+/// Tokenize a verbatim `@disp` passthrough line: keeps the leading comment prefix / `@disp` marker
+/// muted as `cmt`, while syntax-highlighting the embedded Disp code with Disp's own highlighter.
+export function tokenizeEscapeLine(line: string, kind: EscapeLineKind): ViewToken[] {
+  if (kind === 'begin' || kind === 'end') {
+    return [{ role: 'cmt', text: line }]
+  }
+  if (kind === 'single') {
+    const m = line.match(/^(\s*(?:\/\/|--|#|;)\s*@disp\b\s*)(.*)$/)
+    if (!m) return [{ role: 'cmt', text: line }]
+    const out: ViewToken[] = [{ role: 'cmt', text: m[1] }]
+    if (m[2].length > 0) out.push(...tokenizeViewLine(m[2], 'disp'))
+    return out
+  }
+  // 'body' line inside `@disp-begin` .. `@disp-end`: strip leading comment sigil + single space
+  const m = line.match(/^(\s*(?:\/\/|--|#|;) ?)(.*)$/)
+  if (!m) return tokenizeViewLine(line, 'disp')
+  const out: ViewToken[] = [{ role: 'cmt', text: m[1] }]
+  if (m[2].length > 0) out.push(...tokenizeViewLine(m[2], 'disp'))
   return out
 }
 
