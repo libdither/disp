@@ -35,7 +35,13 @@ import {
 } from "../../../src/frontend/native_driver.js"
 import {
   createX86Compiler,
+  hashDispCacheKey,
   hasCachedX86Bootstrap,
+  readX86DiskCacheJson,
+  writeX86DiskCacheJson,
+  x86CacheDir,
+  x86CacheSchemaVersion,
+  x86DiskCacheEnabled,
   type X86NativeCompiler,
 } from "../../../src/x86/backend.js"
 import {
@@ -78,6 +84,21 @@ const HOT_FRONTEND_FILES = [
   "lib/frontend/expr.disp",
   "lib/frontend/parse.disp",
   "lib/frontend/module.disp",
+] as const
+
+const PURE_WASM_SEED_FILES = [
+  "lib/flywheel/core_extract.disp",
+  "lib/frontend/cir.disp",
+  "lib/frontend/bracket.disp",
+  "lib/frontend/readback.disp",
+  "lib/frontend/expr.disp",
+  "lib/frontend/parse.disp",
+  "lib/frontend/state.disp",
+  "lib/frontend/module.disp",
+  "lib/frontend/desugar.disp",
+  "lib/frontend/desugar_mutual.disp",
+  "lib/frontend/frontend.disp",
+  "lib/wasm/fo_compiler.disp",
 ] as const
 
 function isWasmEvalSession(session: Session<number>): session is WasmEvalSession {
@@ -592,10 +613,125 @@ export function clearPureWasmCache(): void {
   PURE_CERT_HARNESS_CACHE.clear()
 }
 
-function getOrBuildPureRuntimeCache(repoRoot: string): CachedPureRuntime {
+interface DiskPureWasmCache extends CachedPureRuntime {
+  version: string
+  key: string
+}
+
+function encodeWInstrsForJson(instrs: readonly WInstr[]): unknown[] {
+  return instrs.map(ins => {
+    if (ins.op === "Const") return { op: "Const", v: ins.v.toString() }
+    if (ins.op === "Block" || ins.op === "Loop") return { op: ins.op, body: encodeWInstrsForJson(ins.body) }
+    if (ins.op === "If") return { op: "If", then: encodeWInstrsForJson(ins.then), else: encodeWInstrsForJson(ins.else) }
+    return ins
+  })
+}
+
+function encodeWModuleForJson(mod: WModule): unknown {
+  return {
+    ...mod,
+    fns: mod.fns.map(fn => ({ ...fn, body: encodeWInstrsForJson(fn.body) })),
+  }
+}
+
+function decodeWInstrsInPlace(instrs: WInstr[]): void {
+  for (let i = 0; i < instrs.length; i++) {
+    const ins = instrs[i] as unknown as Record<string, unknown>
+    const op = ins.op
+    if (op === "Const") {
+      if (typeof ins.v === "string" || typeof ins.v === "number") {
+        ins.v = BigInt(ins.v)
+      }
+    } else if (op === "Block" || op === "Loop") {
+      decodeWInstrsInPlace(ins.body as WInstr[])
+    } else if (op === "If") {
+      decodeWInstrsInPlace(ins.then as WInstr[])
+      decodeWInstrsInPlace(ins.else as WInstr[])
+    }
+  }
+}
+
+function decodeWModuleInPlace(mod: WModule): WModule {
+  for (const fn of mod.fns) {
+    decodeWInstrsInPlace(fn.body)
+  }
+  return mod
+}
+
+function getPureWasmCacheKey(repoRoot: string): string {
+  return hashDispCacheKey(repoRoot, "pure-wasm", PURE_WASM_SEED_FILES, [
+    HOT_FRONTEND_FNS.join(","),
+    "core_extract_from_art_arity",
+  ])
+}
+
+function loadPureRuntimeFromDisk(repoRoot: string): CachedPureRuntime | null {
+  const cacheKey = getPureWasmCacheKey(repoRoot)
+  const filePath = join(x86CacheDir(repoRoot), `pure-wasm-${cacheKey}.json`)
+  const parsed = readX86DiskCacheJson<DiskPureWasmCache>(filePath)
+  if (
+    !parsed
+    || parsed.version !== x86CacheSchemaVersion()
+    || parsed.key !== cacheKey
+    || !parsed.bundleDag
+    || !Array.isArray(parsed.frontendExportNames)
+    || !parsed.coreExtractWasm
+    || !Array.isArray(parsed.coreExtractWasm.fns)
+    || typeof parsed.coreExtractArity !== "number"
+    || !Array.isArray(parsed.hotFrontendWasm)
+  ) {
+    return null
+  }
+  try {
+    decodeWModuleInPlace(parsed.coreExtractWasm)
+    for (const hw of parsed.hotFrontendWasm) {
+      decodeWModuleInPlace(hw.wasmModule)
+    }
+  } catch {
+    return null
+  }
+  return {
+    bundleDag: parsed.bundleDag,
+    frontendExportNames: parsed.frontendExportNames,
+    coreExtractWasm: parsed.coreExtractWasm,
+    coreExtractArity: parsed.coreExtractArity,
+    hotFrontendWasm: parsed.hotFrontendWasm,
+  }
+}
+
+function savePureRuntimeToDisk(repoRoot: string, cached: CachedPureRuntime): void {
+  const cacheKey = getPureWasmCacheKey(repoRoot)
+  const filePath = join(x86CacheDir(repoRoot), `pure-wasm-${cacheKey}.json`)
+  const payload = {
+    version: x86CacheSchemaVersion(),
+    key: cacheKey,
+    bundleDag: cached.bundleDag,
+    frontendExportNames: cached.frontendExportNames,
+    coreExtractWasm: encodeWModuleForJson(cached.coreExtractWasm),
+    coreExtractArity: cached.coreExtractArity,
+    hotFrontendWasm: cached.hotFrontendWasm.map(hw => ({
+      name: hw.name,
+      arity: hw.arity,
+      wasmModule: encodeWModuleForJson(hw.wasmModule),
+    })),
+  }
+  writeX86DiskCacheJson(filePath, payload)
+}
+
+function getOrBuildPureRuntimeCache(repoRoot: string, forceCold = false): CachedPureRuntime {
   const key = resolve(repoRoot)
-  const hit = PURE_RUNTIME_CACHE.get(key)
-  if (hit) return hit
+  const allowDisk = x86DiskCacheEnabled() && process.env.DISP_VERIFY_REPLAY !== "1"
+  if (!forceCold) {
+    const hit = PURE_RUNTIME_CACHE.get(key)
+    if (hit) return hit
+    if (allowDisk) {
+      const diskHit = loadPureRuntimeFromDisk(key)
+      if (diskHit) {
+        PURE_RUNTIME_CACHE.set(key, diskHit)
+        return diskHit
+      }
+    }
+  }
 
   const boot = wasmEvalBackend.createSession()
   try {
@@ -649,6 +785,9 @@ function getOrBuildPureRuntimeCache(repoRoot: string): CachedPureRuntime {
       hotFrontendWasm,
     }
     PURE_RUNTIME_CACHE.set(key, cached)
+    if (allowDisk) {
+      savePureRuntimeToDisk(key, cached)
+    }
     return cached
   } finally {
     boot.dispose()
@@ -665,55 +804,78 @@ const SESSION_PURE_RT = new WeakMap<Session<number>, HydratedPureRuntime>()
 
 /// Hydrate the native Disp frontend (`lib/frontend/frontend.disp`) and pure-Disp extractor
 /// (`lib/flywheel/core_extract.disp:core_extract_from_art_arity`) into `session`, reusing the
-/// process-cached DAG + Stage-1 `WTModule` morphisms when `session` is a `WasmEvalSession`.
+/// process- and disk-cached DAG + Stage-1 `WTModule` morphisms when `session` is a `WasmEvalSession`.
 export function hydratePureWasmRuntime(
   session: Session<number>,
   repoRoot: string = DEFAULT_ROOT,
-  opts: { existingFrontend?: NativeFrontendRuntime } = {},
+  opts: { existingFrontend?: NativeFrontendRuntime; forceCold?: boolean; skipCoreExtractWasm?: boolean } = {},
 ): HydratedPureRuntime {
-  const prev = SESSION_PURE_RT.get(session)
-  if (prev && (!opts.existingFrontend || prev.frontend === opts.existingFrontend)) {
-    return prev
+  if (!opts.forceCold) {
+    const prev = SESSION_PURE_RT.get(session)
+    if (
+      prev
+      && (!opts.existingFrontend || prev.frontend === opts.existingFrontend)
+      && (opts.skipCoreExtractWasm || prev.wasmAccelerated || !isWasmEvalSession(session) || session.strictKernel)
+    ) {
+      return prev
+    }
   }
 
   const key = resolve(repoRoot)
   const sess = session as unknown as Session<Tree>
 
   if (wasmEvalAvailable() && isWasmEvalSession(session)) {
-    const cached = getOrBuildPureRuntimeCache(key)
-    const bundleH = loadTreeDag(session, cached.bundleDag, session.leaf())
-    const allHandles = decodeList(sess, bundleH as unknown as Tree).map(t => t as unknown as number)
-    const coreExtractFn = allHandles[0]!
-    const hotCount = cached.hotFrontendWasm.length
-    const hotHandles = allHandles.slice(1, 1 + hotCount)
-    const feHandles = allHandles.slice(1 + hotCount)
+    const hydrate = (cached: CachedPureRuntime): HydratedPureRuntime => {
+      const bundleH = loadTreeDag(session, cached.bundleDag, session.leaf())
+      const allHandles = decodeList(sess, bundleH as unknown as Tree).map(t => t as unknown as number)
+      const hotCount = cached.hotFrontendWasm.length
+      if (allHandles.length !== 1 + hotCount + cached.frontendExportNames.length) {
+        throw new Error("pure-wasm: cached bundle handle count mismatch")
+      }
+      const coreExtractFn = allHandles[0]!
+      const hotHandles = allHandles.slice(1, 1 + hotCount)
+      const feHandles = allHandles.slice(1 + hotCount)
 
-    let wasmAccelerated = false
-    const accelerated: string[] = []
-    if (!session.strictKernel) {
-      const ceProg = buildWModule(session, cached.coreExtractWasm)
-      wasmAccelerated = session.registerWasmMorphism(coreExtractFn, ceProg, cached.coreExtractArity, "bounded-exhaustive")
-      for (let i = 0; i < hotCount; i++) {
-        const hw = cached.hotFrontendWasm[i]!
-        const prog = buildWModule(session, hw.wasmModule)
-        if (session.registerWasmMorphism(hotHandles[i]!, prog, hw.arity, "bounded-exhaustive")) {
-          accelerated.push(hw.name)
+      let wasmAccelerated = false
+      const accelerated: string[] = []
+      if (!session.strictKernel) {
+        if (!opts.skipCoreExtractWasm) {
+          const ceProg = buildWModule(session, cached.coreExtractWasm)
+          wasmAccelerated = session.registerWasmMorphism(coreExtractFn, ceProg, cached.coreExtractArity, "bounded-exhaustive")
+        }
+        if (!opts.existingFrontend) {
+          for (let i = 0; i < hotCount; i++) {
+            const hw = cached.hotFrontendWasm[i]!
+            const prog = buildWModule(session, hw.wasmModule)
+            if (session.registerWasmMorphism(hotHandles[i]!, prog, hw.arity, "bounded-exhaustive")) {
+              accelerated.push(hw.name)
+            }
+          }
         }
       }
-    }
 
-    let frontend: NativeFrontendRuntime
-    if (opts.existingFrontend) {
-      frontend = opts.existingFrontend
-    } else {
-      const exportsMap = new Map<string, Tree>()
-      for (let i = 0; i < cached.frontendExportNames.length; i++) {
-        exportsMap.set(cached.frontendExportNames[i]!, feHandles[i]! as unknown as Tree)
+      let frontend: NativeFrontendRuntime
+      if (opts.existingFrontend) {
+        frontend = opts.existingFrontend
+      } else {
+        const exportsMap = new Map<string, Tree>()
+        for (let i = 0; i < cached.frontendExportNames.length; i++) {
+          exportsMap.set(cached.frontendExportNames[i]!, feHandles[i]! as unknown as Tree)
+        }
+        frontend = createNativeFrontendFromExports(sess, exportsMap, accelerated)
       }
-      frontend = createNativeFrontendFromExports(sess, exportsMap, accelerated)
+
+      return { frontend, coreExtractFn, wasmAccelerated }
     }
 
-    const hydrated: HydratedPureRuntime = { frontend, coreExtractFn, wasmAccelerated }
+    let hydrated: HydratedPureRuntime
+    try {
+      hydrated = hydrate(getOrBuildPureRuntimeCache(key, Boolean(opts.forceCold)))
+    } catch (err) {
+      if (opts.forceCold) throw err
+      PURE_RUNTIME_CACHE.delete(key)
+      hydrated = hydrate(getOrBuildPureRuntimeCache(key, true))
+    }
     SESSION_PURE_RT.set(session, hydrated)
     return hydrated
   }
@@ -1055,7 +1217,7 @@ export function pureCompileDispFiles(
           )!.tree as unknown as number
           return { frontend: fe, coreExtractFn: fn, wasmAccelerated: false }
         })()
-      : hydratePureWasmRuntime(session, repoRoot, { existingFrontend: opts.frontend })
+      : hydratePureWasmRuntime(session, repoRoot, { existingFrontend: opts.frontend, skipCoreExtractWasm: useX86 })
 
   const frontend = hydrated.frontend
   const sess = session as unknown as Session<Tree>

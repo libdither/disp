@@ -3,12 +3,23 @@
 // `IO.handle`, `IO.run_sandbox`, `IO.handle_trace`, or `IO.handle_replay`, while the native
 // Rust executor (`evaluators/wasm-eval/crate/src/io.rs`) and browser/WASI bridge (`src/io/`)
 // perform the same effects against real OS/browser/replay hosts.
-// lint-allow-file(no-tree-type, prefer-if-let)
+// Unified across raw bootstrap (`use raw "io.disp"`) and checked user code (`use "io.disp"`).
+// lint-allow-file(no-tree-type, prefer-if-let, no-raw-stem-option, no-bare-leaf)
+open use "surface_core.disp"
+open use "list.disp"
+open use "option.disp"
+open use "result.disp"
+open use "raw_util.disp"
+open use "search/eff.disp"
+
 raw open use raw "prelude.disp"
 raw open use raw "list.disp"
 raw open use raw "option.disp"
 raw open use raw "raw_util.disp"
 raw open use raw "search/eff.disp"
+
+/// Cross-platform algebraic IO effect type family (backed by `Eff` free-monad trees).
+IO : Type_0 -> Type_0 := {A} => Eff(A)
 
 raw let IO_UNIT := pair(t, t)
 raw let io_op := {eff, op, arg} => Eff.op(pair(eff, op), arg, Eff.pure)
@@ -19,54 +30,57 @@ raw let io_lookup := {k, tbl} => {
 }
 
 raw impl IO {
-	pure : Tree -> Tree := Eff.pure
-	bind : Tree -> (Tree -> Tree) -> Tree := Eff.bind
-	perform : Tree -> Tree -> Tree -> Tree := io_op
+	pure : Implicit({A} => A -> IO(A)) := Eff.pure
+	bind : Implicit({A} => Implicit({B} => IO(A) -> (A -> IO(B)) -> IO(B))) := Eff.bind
+	perform : List(Nat) -> List(Nat) -> Tree -> IO(Tree) := io_op
 
 	// Stdio
-	print : Tree -> Tree := {msg} => io_op("IO", "print", msg)
-	eprint : Tree -> Tree := {msg} => io_op("IO", "eprint", msg)
-	write_stdout : Tree -> Tree := {text} => io_op("IO", "write_stdout", text)
-	read_line : Tree := io_op("IO", "read_line", IO_UNIT)
-	read_all : Tree := io_op("IO", "read_all", IO_UNIT)
+	print : List(Nat) -> IO(Unit) := {msg} => io_op("IO", "print", msg)
+	eprint : List(Nat) -> IO(Unit) := {msg} => io_op("IO", "eprint", msg)
+	write_stdout : List(Nat) -> IO(Nat) := {text} => io_op("IO", "write_stdout", text)
+	read_line : IO(List(Nat)) := io_op("IO", "read_line", IO_UNIT)
+	read_all : IO(List(Nat)) := io_op("IO", "read_all", IO_UNIT)
 
 	// Filesystem
-	read_file : Tree -> Tree := {path} => io_op("FS", "read_file", path)
-	write_file : Tree -> Tree -> Tree := {path, content} => io_op("FS", "write_file", pair(path, content))
-	chmod_exec : Tree -> Tree := {path} => io_op("FS", "chmod_exec", path)
-	exists : Tree -> Tree := {path} => io_op("FS", "exists", path)
-	list_dir : Tree -> Tree := {path} => io_op("FS", "list_dir", path)
-	mkdir : Tree -> Tree := {path} => io_op("FS", "mkdir", path)
-	remove : Tree -> Tree := {path} => io_op("FS", "remove", path)
+	read_file : List(Nat) -> IO(Result(List(Nat), List(Nat))) := {path} => io_op("FS", "read_file", path)
+	write_file : List(Nat) -> List(Nat) -> IO(Result(Unit, List(Nat))) := {path, content} =>
+		io_op("FS", "write_file", pair(path, content))
+	chmod_exec : List(Nat) -> IO(Result(Unit, List(Nat))) := {path} => io_op("FS", "chmod_exec", path)
+	exists : List(Nat) -> IO(Bool) := {path} => io_op("FS", "exists", path)
+	list_dir : List(Nat) -> IO(Result(List(List(Nat)), List(Nat))) := {path} => io_op("FS", "list_dir", path)
+	mkdir : List(Nat) -> IO(Result(Unit, List(Nat))) := {path} => io_op("FS", "mkdir", path)
+	remove : List(Nat) -> IO(Result(Unit, List(Nat))) := {path} => io_op("FS", "remove", path)
 
 	// Clock
-	now_ms : Tree := io_op("Clock", "now_ms", IO_UNIT)
-	monotonic_ns : Tree := io_op("Clock", "monotonic_ns", IO_UNIT)
-	rdtsc : Tree := io_op("Clock", "rdtsc", IO_UNIT)
-	sleep_ms : Tree -> Tree := {ms} => io_op("Clock", "sleep_ms", ms)
+	now_ms : IO(List(Nat)) := io_op("Clock", "now_ms", IO_UNIT)
+	monotonic_ns : IO(List(Nat)) := io_op("Clock", "monotonic_ns", IO_UNIT)
+	rdtsc : IO(List(Nat)) := io_op("Clock", "rdtsc", IO_UNIT)
+	sleep_ms : Nat -> IO(Unit) := {ms} => io_op("Clock", "sleep_ms", ms)
 
 	// Environment & Process
-	get_env : Tree -> Tree := {key} => io_op("Env", "get", key)
-	args : Tree := io_op("Env", "args", IO_UNIT)
-	cwd : Tree := io_op("Env", "cwd", IO_UNIT)
-	platform : Tree := io_op("Env", "platform", IO_UNIT)
-	exit : Tree -> Tree := {code} => io_op("Proc", "exit", code)
+	get_env : List(Nat) -> IO(Option(List(Nat))) := {key} => io_op("Env", "get", key)
+	args : IO(List(List(Nat))) := io_op("Env", "args", IO_UNIT)
+	cwd : IO(List(Nat)) := io_op("Env", "cwd", IO_UNIT)
+	platform : IO(List(Nat)) := io_op("Env", "platform", IO_UNIT)
+	exit : Nat -> IO(Unit) := {code} => io_op("Proc", "exit", code)
 
 	// Random & Network
-	random_u64 : Tree := io_op("Rand", "u64", IO_UNIT)
-	http_get : Tree -> Tree := {url} => io_op("Net", "http_get", url)
+	random_u64 : IO(List(Nat)) := io_op("Rand", "u64", IO_UNIT)
+	http_get : List(Nat) -> IO(Result(Pair(Nat, List(Nat)), List(Nat))) := {url} => io_op("Net", "http_get", url)
 
 	// Self-hosting runtime ops (serialize live Disp trees to DAG images, binaries, or native x86 benchmarks)
-	dump_dag : Tree -> Tree := {prog_tree} => io_op("Runtime", "dump_dag", prog_tree)
-	pack_bin : Tree -> Tree -> List(Tree) -> Tree := {out_path, prog_tree, cap_directives} =>
+	dump_dag : Tree -> IO(List(Nat)) := {prog_tree} => io_op("Runtime", "dump_dag", prog_tree)
+	pack_bin : List(Nat) -> Tree -> List(Tree) -> IO(Result(Unit, List(Nat))) := {out_path, prog_tree, cap_directives} =>
 		io_op("Runtime", "pack_bin", pair(out_path, pair(prog_tree, cap_directives)))
-	bench_x86 : Tree -> Tree -> Tree := {code_bytes, word_args} =>
+	bench_x86 : Tree -> Tree -> IO(Tree) := {code_bytes, word_args} =>
 		io_op("Runtime", "bench_x86", pair(code_bytes, word_args))
+	bench_x86_tree : Tree -> Tree -> Tree -> IO(Tree) := {code_bytes, tconsts, args} =>
+		io_op("Runtime", "bench_x86_tree", pair(code_bytes, pair(tconsts, args)))
 
 	// Pure Disp-side custom effect evaluators
 
 	/// Custom deep IO effect evaluator: `on_op(eff, op, arg, resume)` handles every performed op.
-	handle : (Tree -> Tree) -> (Tree -> Tree -> Tree -> (Tree -> Tree) -> Tree) -> Tree -> Tree := {on_pure, on_op, m} =>
+	handle : Tree := {on_pure, on_op, m} =>
 		Eff.handle(on_pure, {tag, arg, resume} => on_op(tag.fst, tag.snd, arg, resume), m)
 
 	/// Build an initial pure sandbox state: `stdin_lines`, `files` (assoc), `env` (assoc), `clock_ms`.
@@ -74,7 +88,7 @@ raw impl IO {
 		pair(stdin_lines, pair(files, pair(env, pair(nil, clock_ms))))
 
 	/// Pure in-Disp stateful IO evaluator returning `pair(result_val, pair(stdout_lines, final_files))`.
-	rec run_sandbox : Tree -> Tree -> Tree := {st, m} =>
+	rec run_sandbox : Tree := {st, m} =>
 		if (m.fst == "Pure") {
 			let (_in, files, _env, out_rev, _clk) := st
 			pair(m.snd, pair(reverse(out_rev), files))
@@ -144,6 +158,8 @@ raw impl IO {
 					IO.run_sandbox(st1, k(io_tag("Ok", IO_UNIT)))
 				} else if (op == "bench_x86") {
 					IO.run_sandbox(st, k(io_tag("Err", "bench_x86 unsupported in sandbox")))
+				} else if (op == "bench_x86_tree") {
+					IO.run_sandbox(st, k(io_tag("Err", "bench_x86_tree unsupported in sandbox")))
 				} else {
 					IO.run_sandbox(st, k(IO_UNIT))
 				}
@@ -153,7 +169,7 @@ raw impl IO {
 		}
 
 	/// Pure tracing evaluator: evaluates each op via `eval_op(tag, arg)` and returns `pair(val, trace)`.
-	handle_trace : (Tree -> Tree -> Tree) -> Tree -> Tree := {eval_op, m} =>
+	handle_trace : Tree := {eval_op, m} =>
 		fix({go, acc, cur} =>
 			if (cur.fst == "Pure") { pair(cur.snd, reverse(acc)) }
 			else {
@@ -163,5 +179,5 @@ raw impl IO {
 			})(nil, m)
 
 	/// Pure deterministic replay evaluator (delegates to `Eff.handle_replay`).
-	handle_replay : List(Tree) -> Tree -> Tree := Eff.handle_replay
+	handle_replay : Tree := Eff.handle_replay
 }

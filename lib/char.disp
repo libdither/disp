@@ -1,29 +1,35 @@
 // Shared ASCII character classification & digit conversion (`Char.*`) using character literals.
 // Replaces duplicated 50-line ASCII codepoint tables across `lib/syntax/` and `lib/frontend/`.
+// Unified across raw bootstrap (`use raw "char.disp"`) and checked user code (`use "char.disp"`).
+open use "surface.disp"
+open use "option.disp"
+
 raw open use raw "prelude.disp"
 raw open use raw "option.disp"
 
+raw let in_range := {c, lo, hi} => (nat_le : Nat -> Nat -> Bool)(lo, c) && (nat_le : Nat -> Nat -> Bool)(c, hi)
+
 raw impl Char {
 	/// ASCII whitespace: space, newline, tab, or carriage return.
-	is_ws :: {c : Nat} -> Bool :=> c == ' ' || c == '\n' || c == '\t' || c == '\r'
+	is_ws : {c : Nat} -> Bool :=> c == ' ' || c == '\n' || c == '\t' || c == '\r'
 
 	/// ASCII decimal digit `'0'..'9'`.
-	is_digit :: {c : Nat} -> Bool :=> '0' <= c && c <= '9'
+	is_digit : {c : Nat} -> Bool :=> (in_range : Nat -> Nat -> Nat -> Bool)(c, '0', '9')
 
 	/// ASCII lowercase letter `'a'..'z'`.
-	is_lower :: {c : Nat} -> Bool :=> 'a' <= c && c <= 'z'
+	is_lower : {c : Nat} -> Bool :=> (in_range : Nat -> Nat -> Nat -> Bool)(c, 'a', 'z')
 
 	/// ASCII uppercase letter `'A'..'Z'`.
-	is_upper :: {c : Nat} -> Bool :=> 'A' <= c && c <= 'Z'
+	is_upper : {c : Nat} -> Bool :=> (in_range : Nat -> Nat -> Nat -> Bool)(c, 'A', 'Z')
 
 	/// ASCII identifier head: `'_'`, `'a'..'z'`, or `'A'..'Z'`.
-	is_alpha :: {c : Nat} -> Bool :=> c == '_' || Char.is_lower(c) || Char.is_upper(c)
+	is_alpha : {c : Nat} -> Bool :=> c == '_' || Char.is_lower(c) || Char.is_upper(c)
 
 	/// ASCII alphanumeric or `'_'`.
-	is_alnum :: {c : Nat} -> Bool :=> Char.is_alpha(c) || Char.is_digit(c)
+	is_alnum : {c : Nat} -> Bool :=> Char.is_alpha(c) || Char.is_digit(c)
 
 	/// Convert an ASCII digit `'0'..'9'` to `Some(0..9)`, or `None`.
-	to_digit :: {c : Nat} -> Option(Nat) :=>
+	to_digit : {c : Nat} -> Option(Nat) :=>
 		match c {
 			'0' => Some(0), '1' => Some(1), '2' => Some(2), '3' => Some(3), '4' => Some(4),
 			'5' => Some(5), '6' => Some(6), '7' => Some(7), '8' => Some(8), '9' => Some(9),
@@ -31,7 +37,7 @@ raw impl Char {
 		}
 
 	/// Convert a single decimal digit `0..9` to its ASCII character `'0'..'9'`.
-	from_digit :: {d : Nat} -> Nat :=>
+	from_digit : {d : Nat} -> Nat :=>
 		match d {
 			0 => '0', 1 => '1', 2 => '2', 3 => '3', 4 => '4',
 			5 => '5', 6 => '6', 7 => '7', 8 => '8', _ => '9',
