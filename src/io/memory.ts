@@ -7,6 +7,7 @@
 import {
   IoExitSignal,
   normalizeVirtualPath,
+  type IoExecResult,
   type IoFileStat,
   type IoHost,
   type IoHttpResponse,
@@ -26,6 +27,7 @@ export interface MemoryIoHostOptions {
   nowMs?: number
   seed?: bigint
   httpTable?: Record<string, IoHttpResponse | string>
+  execHandler?: (cmd: string, args: string[], stdin: string) => IoExecResult | Promise<IoExecResult>
 }
 
 export class MemoryIoHost implements IoHost {
@@ -43,6 +45,7 @@ export class MemoryIoHost implements IoHost {
   #monoNs = 0n
   #rngState: bigint
   #httpTable = new Map<string, IoHttpResponse>()
+  #execHandler?: (cmd: string, args: string[], stdin: string) => IoExecResult | Promise<IoExecResult>
 
   constructor(opts: MemoryIoHostOptions = {}) {
     this.platformName = opts.platformName ?? "memory"
@@ -53,6 +56,7 @@ export class MemoryIoHost implements IoHost {
     this.#stdinLines = [...(opts.stdinLines ?? [])]
     this.#nowMs = opts.nowMs ?? 1_700_000_000_000
     this.#rngState = (opts.seed ?? 0x9e3779b97f4a7c15n) || 1n
+    this.#execHandler = opts.execHandler
     if (opts.files) {
       for (const [k, v] of Object.entries(opts.files)) {
         const p = this.#resolve(k)
@@ -188,6 +192,15 @@ export class MemoryIoHost implements IoHost {
     }
     throw new Error(`ENOENT: no such path '${p}'`)
   }
+  async rename(src: string, dst: string): Promise<void> {
+    const s = this.#resolve(src)
+    const d = this.#resolve(dst)
+    const entry = this.#files.get(s)
+    if (!entry) throw new Error(`ENOENT: no such file '${s}'`)
+    this.#ensureParentDirs(d)
+    this.#files.set(d, { bytes: new Uint8Array(entry.bytes), mtimeMs: this.#nowMs })
+    this.#files.delete(s)
+  }
   async stat(path: string): Promise<IoFileStat> {
     const p = this.#resolve(path)
     const f = this.#files.get(p)
@@ -223,6 +236,10 @@ export class MemoryIoHost implements IoHost {
   }
   exit(code: number): never {
     throw new IoExitSignal(code)
+  }
+  async exec(cmd: string, args: string[], stdin: string): Promise<IoExecResult> {
+    if (!this.#execHandler) throw new Error(`memory-io: no execHandler configured for '${cmd}'`)
+    return await this.#execHandler(cmd, args, stdin)
   }
 
   async randomU64(): Promise<bigint> {

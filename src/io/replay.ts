@@ -4,7 +4,7 @@
 ///   - `RecordingIoHost` captures every performed IO operation into a JSON-serializable trace.
 ///   - `ReplayIoHost` replays a trace offline with zero real IO and aborts on any divergence.
 
-import { IoExitSignal, type IoFileStat, type IoHost, type IoHttpResponse, type IoPlatform } from "./host.js"
+import { IoExitSignal, type IoExecResult, type IoFileStat, type IoHost, type IoHttpResponse, type IoPlatform } from "./host.js"
 
 export interface IoTraceEntry {
   seq: number
@@ -97,6 +97,11 @@ export class RecordingIoHost implements IoHost {
     await this.#inner.remove(path)
     this.#rec("FS/remove", path, null)
   }
+  async rename(src: string, dst: string): Promise<void> {
+    if (!this.#inner.rename) throw new Error("io: rename unsupported by inner host")
+    await this.#inner.rename(src, dst)
+    this.#rec("FS/rename", { src, dst }, null)
+  }
   async stat(path: string): Promise<IoFileStat> {
     const r = await this.#inner.stat(path)
     return this.#rec("FS/stat", path, r)
@@ -135,6 +140,11 @@ export class RecordingIoHost implements IoHost {
     this.#rec("Proc/exit", code, code)
     return this.#inner.exit(code)
   }
+  async exec(cmd: string, args: string[], stdin: string): Promise<IoExecResult> {
+    if (!this.#inner.exec) throw new Error("io: exec unsupported by inner host")
+    const r = await this.#inner.exec(cmd, args, stdin)
+    return this.#rec("Proc/exec", { cmd, args, stdin }, r)
+  }
 
   async randomU64(): Promise<bigint> {
     const r = await this.#inner.randomU64()
@@ -148,6 +158,11 @@ export class RecordingIoHost implements IoHost {
   async httpGet(url: string): Promise<IoHttpResponse> {
     const r = await this.#inner.httpGet(url)
     return this.#rec("Net/http_get", url, r)
+  }
+
+  async recordTiming(tag: string, measured: bigint): Promise<bigint> {
+    const r = this.#inner.recordTiming ? await this.#inner.recordTiming(tag, measured) : measured
+    return this.#rec("Runtime/timing", tag, r, r.toString())
   }
 
   close(): Promise<void> | void {
@@ -199,6 +214,7 @@ export class ReplayIoHost implements IoHost {
   async listDir(path: string): Promise<string[]> { return this.#next("FS/list_dir", path) as string[] }
   async mkdir(path: string): Promise<void> { this.#next("FS/mkdir", path) }
   async remove(path: string): Promise<void> { this.#next("FS/remove", path) }
+  async rename(src: string, dst: string): Promise<void> { this.#next("FS/rename", { src, dst }) }
   async stat(path: string): Promise<IoFileStat> { return this.#next("FS/stat", path) as IoFileStat }
   async nowMs(): Promise<number> { return this.#next("Clock/now_ms", null) as number }
   async monotonicNs(): Promise<bigint> { return BigInt(this.#next("Clock/monotonic_ns", null) as string) }
@@ -211,7 +227,11 @@ export class ReplayIoHost implements IoHost {
     this.#next("Proc/exit", code)
     throw new IoExitSignal(code)
   }
+  async exec(cmd: string, args: string[], stdin: string): Promise<IoExecResult> {
+    return this.#next("Proc/exec", { cmd, args, stdin }) as IoExecResult
+  }
   async randomU64(): Promise<bigint> { return BigInt(this.#next("Rand/u64", null) as string) }
   async randomBytes(length: number): Promise<Uint8Array> { return hexToBytes(this.#next("Rand/bytes", length) as string) }
   async httpGet(url: string): Promise<IoHttpResponse> { return this.#next("Net/http_get", url) as IoHttpResponse }
+  async recordTiming(tag: string, _measured: bigint): Promise<bigint> { return BigInt(this.#next("Runtime/timing", tag) as string) }
 }

@@ -87,11 +87,23 @@ test bench_pay.fst = pair("Runtime", "bench_x86_tree")
 
 let sb_prog :=
 	IO.bind(IO.print("hello"), {_p} =>
+	IO.bind(IO.write_file("a.tmp", "payload"), {_w} =>
+	IO.bind(IO.rename("a.tmp", "a.txt"), {_rn} =>
+	IO.bind(IO.read_file("a.txt"), {rf} =>
+	IO.bind(IO.exec("claude", ["-p"], "hi"), {ex} =>
 	IO.bind(IO.bench_x86_tree([], [], []), {res} =>
-	IO.pure(res)))
+	IO.bind(IO.read_profile, {prof} =>
+	IO.pure(pair(rf, pair(ex, pair(res, prof)))))))))))
 let sb_st0 := IO.sandbox_state([], [], [], "0")
 let sb_out := IO.run_sandbox(sb_st0, sb_prog)
 let sb_res := sb_out.fst
 let sb_state := sb_out.snd
-test sb_res.fst = "Err"
+let sb_rest1 := sb_res.snd
+let sb_ex := sb_rest1.fst
+let sb_rest2 := sb_rest1.snd
+let sb_bench := sb_rest2.fst
+test sb_res.fst = pair("Ok", "payload")
+test sb_ex.fst = "Err"
+test sb_bench.fst = "Err"
+test sb_rest2.snd = []
 test sb_state.fst = ["hello"]

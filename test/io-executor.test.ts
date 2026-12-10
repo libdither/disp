@@ -484,4 +484,111 @@ raw main :=
       }
     },
   )
+
+  it("enforces Proc/exec allowlists and supports FS/rename + Proc/exec across Memory, Node, and Recording/Replay", async () => {
+    const src = `
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/io.disp"
+
+raw main :=
+  IO.bind(IO.write_file("stage.tmp", "atomic-v1"), {_w} =>
+  IO.bind(IO.rename("stage.tmp", "stage.final"), {_rn} =>
+  IO.bind(IO.read_file("stage.final"), {rf} =>
+  IO.bind(IO.exec("mock-llm", ["--mode", "disp"], "optimize"), {ex} =>
+  IO.pure(pair(rf, ex))))))
+`
+    const s = eagerBackend.createSession()
+    const prevCs = elab.cs
+    elab.cs = s
+    try {
+      const decls = parseProgram(src, join(process.cwd(), "test-proc-exec-inline.disp"), { session: s })
+      const main = findMainDecl(decls)!
+
+      // 1. Default stdio-only capabilities deny FS/write_file and Proc/exec
+      const deniedHost = new CapabilityGuardedHost(
+        new MemoryIoHost({ cwd: "/work", execHandler: () => ({ exitCode: 0, stdout: "ok", stderr: "" }) }),
+        { ...DEFAULT_STDIO_CAPS, fs: { allowAllRead: true, allowAllWrite: true } },
+      )
+      await expect(executeDispEffTree(s, main.tree, deniedHost, { checkClosed: false })).rejects.toThrow(
+        IoCapabilityError,
+      )
+
+      // 2. Allowlist denies mismatched command name
+      const wrongCmdHost = new CapabilityGuardedHost(
+        new MemoryIoHost({ cwd: "/work", execHandler: () => ({ exitCode: 0, stdout: "ok", stderr: "" }) }),
+        { ...DEFAULT_STDIO_CAPS, fs: { allowAllRead: true, allowAllWrite: true }, proc: { allowCommands: ["claude"] } },
+      )
+      await expect(executeDispEffTree(s, main.tree, wrongCmdHost, { checkClosed: false })).rejects.toThrow(
+        IoCapabilityError,
+      )
+
+      // 3. Explicit allowlist succeeds + records deterministic trace + replays with zero real exec calls
+      let execCalls = 0
+      const mem = new MemoryIoHost({
+        cwd: "/work",
+        execHandler: (cmd, args, stdin) => {
+          execCalls++
+          return { exitCode: 0, stdout: `${cmd}:${args.join(",")}:${stdin}`, stderr: "" }
+        },
+      })
+      const guarded = new CapabilityGuardedHost(mem, {
+        ...DEFAULT_STDIO_CAPS,
+        fs: { allowAllRead: true, allowAllWrite: true },
+        proc: { allowCommands: ["mock-llm"] },
+      })
+      const rec = new RecordingIoHost(guarded)
+      const r1 = await executeDispEffTree(s, main.tree, rec, { checkClosed: false })
+      expect(r1.exitCode).toBe(0)
+      expect(execCalls).toBe(1)
+      expect(await mem.readFile("stage.final")).toBe("atomic-v1")
+      expect(await mem.exists("stage.tmp")).toBe(false)
+
+      const traceJson = JSON.stringify(rec.trace)
+      const replay = new ReplayIoHost(JSON.parse(traceJson))
+      const r2 = await executeDispEffTree(s, main.tree, replay, { checkClosed: false })
+      expect(r2.exitCode).toBe(0)
+      expect(execCalls).toBe(1) // zero real calls during replay
+      expect(s.equal!(r1.exit, r2.exit)).toBe(true)
+
+      // 4. Real NodeIoHost subprocess execution + real OS atomic rename inside tmpDir
+      const realTmp = join(tmpDir, "real.tmp")
+      const realTxt = join(tmpDir, "real.txt")
+      const nodeSrc = `
+raw open use raw "lib/io.disp"
+
+raw main :=
+  IO.bind(IO.write_file(${JSON.stringify(realTmp)}, "hello-node"), {_w} =>
+  IO.bind(IO.rename(${JSON.stringify(realTmp)}, ${JSON.stringify(realTxt)}), {_rn} =>
+  IO.bind(IO.exec("cat", [], "echo-via-stdin"), {ex} =>
+  IO.pure(ex))))
+`
+      const nodeDecls = parseProgram(nodeSrc, join(process.cwd(), "test-node-exec-inline.disp"), { session: s })
+      const nodeMain = findMainDecl(nodeDecls)!
+      const nodeHost = createNodeIoHost(
+        {
+          ...DEFAULT_STDIO_CAPS,
+          fs: { readRoots: [tmpDir], writeRoots: [tmpDir] },
+          proc: { allowCommands: ["cat"] },
+        },
+        { cwd: tmpDir },
+      )
+      const rn = await executeDispEffTree(s, nodeMain.tree, nodeHost, { checkClosed: false })
+      expect(rn.exitCode).toBe(0)
+      expect(readFileSync(join(tmpDir, "real.txt"), "utf8")).toBe("hello-node")
+      const okPair = s.classify!(rn.exit)
+      expect(okPair.tag).toBe("fork")
+      if (okPair.tag === "fork") {
+        expect(treeToString(okPair.left)).toBe("Ok")
+        const inner = s.classify!(okPair.right)
+        expect(inner.tag).toBe("fork")
+        if (inner.tag === "fork") {
+          const ioOut = s.classify!(inner.right)
+          expect(ioOut.tag).toBe("fork")
+          if (ioOut.tag === "fork") expect(treeToString(ioOut.left)).toBe("echo-via-stdin")
+        }
+      }
+    } finally {
+      elab.cs = prevCs
+    }
+  })
 })

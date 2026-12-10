@@ -855,6 +855,11 @@ export interface X86NativeCompiler {
     fnName: string,
     arity?: number,
   ): { ok: true; rawFoModH: number; optFoModH: number; provenanceH: number; extractMs: number } | { ok: false; error: string }
+  /// Bind bootstrapped native x86-64 `x86_emit_fo_mod` & `x86_emit_fo_mod_opt` directly as callable Disp
+  /// handles in `targetSession` so pure-Disp drivers (`lib/flywheel/meta_driver.disp`) invoke them natively.
+  bindEmitHandles(
+    targetSession: WasmEvalSession,
+  ): { emitFoModFn: number; emitFoModOptFn: number; keepHandles: number[] } | null
   dispose(): void
 }
 
@@ -1131,6 +1136,38 @@ export function createX86Compiler(opts: {
         optFoModH: p2.left,
         provenanceH: p2.right,
         extractMs: performance.now() - t0,
+      }
+    },
+
+    bindEmitHandles(targetSession) {
+      if (!cached || !targetSession.x86Supported?.() || !targetSession.registerX86Morphism) return null
+      if (cached.mode !== "emit_fo_mod" || !cached.emitFoBytes || !cached.emitFoTconstsTernary) return null
+      const optBin = ensureStage1EmitFoOpt(repoRoot, cached)
+      if (!optBin) return null
+      const rawTconsts = hydrateTconstsCached(targetSession, `emit_fo:${repoRoot}`, cached.emitFoTconstsTernary)
+      const optTconsts = hydrateTconstsCached(targetSession, `emit_fo_opt:${repoRoot}`, optBin.tconstsTernary)
+      const tag = targetSession.stem(targetSession.leaf())
+      const emitFoModFn = targetSession.fork(
+        tag,
+        encodeStr(targetSession as unknown as Session<Tree>, "__native_x86_emit_fo_mod") as unknown as number,
+      )
+      const emitFoModOptFn = targetSession.fork(
+        tag,
+        encodeStr(targetSession as unknown as Session<Tree>, "__native_x86_emit_fo_mod_opt") as unknown as number,
+      )
+      const ok1 = targetSession.registerX86Morphism(emitFoModFn, cached.emitFoBytes, rawTconsts, 1, {
+        isTree: true,
+        certKind: "kernel-certified",
+      })
+      const ok2 = targetSession.registerX86Morphism(emitFoModOptFn, optBin.bytes, optTconsts, 1, {
+        isTree: true,
+        certKind: "kernel-certified",
+      })
+      if (!ok1 || !ok2) return null
+      return {
+        emitFoModFn,
+        emitFoModOptFn,
+        keepHandles: [emitFoModFn, emitFoModOptFn, ...rawTconsts, ...optTconsts],
       }
     },
 

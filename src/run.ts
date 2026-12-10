@@ -17,6 +17,7 @@ import { ALL_IO_CAPS, DEFAULT_STDIO_CAPS, RecordingIoHost, ReplayIoHost, type Io
 import { createNodeIoHost } from "./io/node.js"
 import { parseProgramNative } from "./frontend/native_driver.js"
 import { RefinementStore, computeKernelHash, hashTreeHandle, objectiveScorer, resolveReadStoreDir, type ObjectiveId, type StoredView } from "./opt/store.js"
+import { DEFAULT_PROFILE_CACHE_PATH, encodeProfileForDisp, mergeProfileSnapshot } from "./opt/profile-cache.js"
 import {
   GraphStore,
   auditGraph,
@@ -390,10 +391,18 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
       process.exit(missing ? 1 : 0)
     }
     const itemStats: ParseItemStats[] = []
-    // --stats-defs: label every binding's handle as it is declared (first name wins).
+    // --stats-defs / --record-profile: label every binding's handle as it is declared (first name wins).
+    const recordProfileArg = args.find(a => a === "--record-profile" || a.startsWith("--record-profile="))
+    const recordProfilePath = recordProfileArg?.includes("=")
+      ? resolve(recordProfileArg.slice("--record-profile=".length))
+      : (recordProfileArg || process.env.DISP_RECORD_PROFILE === "1")
+        ? DEFAULT_PROFILE_CACHE_PATH
+        : undefined
+    const wantDefProfile = showStatsDefs || Boolean(recordProfilePath)
     const centres: string[] = ["(no definition)"]
+    const centreMeta: { name: string; sourcePath?: string }[] = [{ name: "(no definition)" }]
     const labelled = new Set<unknown>()
-    if (showStatsDefs && !session.profileLabel) console.error(`--stats-defs: the ${backendName} backend has no cost centres`)
+    if (wantDefProfile && !session.profileLabel) console.error(`--stats-defs: the ${backendName} backend has no cost centres`)
     const labelItem = (item: ParseItemStats) => {
       if ((item.kind !== "let" && item.kind !== "field") || !item.name || item.tree === undefined || labelled.has(item.tree)) return
       // wait's partials are fix's recursion knots: unlabelled, an anonymous loop is charged to the definition around it
@@ -402,11 +411,12 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
       const where = item.sourcePath ? item.sourcePath.slice(item.sourcePath.lastIndexOf("/") + 1) : "?"
       session.profileLabel!(item.tree, centres.length, item.arity ?? 1)
       centres.push(`${item.name} (${where})`)
+      centreMeta.push({ name: item.name, sourcePath: item.sourcePath })
     }
-    const onParseItem = showStatsDetail || (showStatsDefs && session.profileLabel) || optInstaller
+    const onParseItem = showStatsDetail || (wantDefProfile && session.profileLabel) || optInstaller
       ? (item: ParseItemStats) => {
         if (showStatsDetail) itemStats.push(item)
-        if (showStatsDefs && session.profileLabel) labelItem(item)
+        if (wantDefProfile && session.profileLabel) labelItem(item)
         optInstaller?.onParseItem(item)
       }
       : undefined
@@ -490,6 +500,20 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
       show("defs by inclusive steps", "incl")
       show("defs by self steps", "self")
     }
+    if (recordProfilePath && session.profileReport) {
+      const flat = session.profileReport()
+      const counts = new Map<string, { calls: number; inclusiveSteps: number; selfSteps: number; sourcePath?: string }>()
+      for (let c = 1; c < centreMeta.length; c++) {
+        const m = centreMeta[c]!
+        const incl = flat[4 * c] ?? 0
+        const self = flat[4 * c + 1] ?? 0
+        const calls = (flat[4 * c + 2] ?? 0) + (flat[4 * c + 3] ?? 0)
+        if (calls > 0 || incl > 0) {
+          counts.set(m.name, { calls, inclusiveSteps: incl, selfSteps: self, sourcePath: m.sourcePath })
+        }
+      }
+      if (counts.size > 0) mergeProfileSnapshot(`run:${file}`, counts, recordProfilePath)
+    }
     for (const f of r.failed) console.error(`  [${f.line != null ? `${file}:${f.line}` : `test ${f.i}`}] ${f.msg}`)
     if (saveCachePath) {
       if (scoped.endScope) {
@@ -508,6 +532,7 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
     const allowWriteVal = valOf("allow-write")
     const allowEnvVal = valOf("allow-env")
     const allowNetVal = valOf("allow-net")
+    const allowExecVal = valOf("allow-exec")
     const allowRand = args.includes("--allow-rand")
     const recordIoPath = valOf("record-io")
     const replayIoPath = valOf("replay-io")
@@ -537,6 +562,10 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
             allowNetVal != null || args.includes("--allow-net")
               ? { allowHosts: allowNetVal ? allowNetVal.split(",").filter(Boolean) : "*" }
               : undefined,
+          proc:
+            allowExecVal != null || args.includes("--allow-exec")
+              ? { allowCommands: allowExecVal ? allowExecVal.split(",").filter(Boolean) : "*" }
+              : undefined,
         }
 
     // The impure driver: a file exporting `main : Eff io_row X` runs after
@@ -548,7 +577,13 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
         : createNodeIoHost(ioCaps)
       const recorder = recordIoPath ? new RecordingIoHost(host) : null
       if (recorder) host = recorder
-      driveMain(session, decls, { host }).then(
+      driveMain(session, decls, {
+        host,
+        extraOps: {
+          "Runtime/read_profile": async (_arg, codec) =>
+            encodeProfileForDisp(session, codec, { path: recordProfilePath }),
+        },
+      }).then(
         res => {
           if (recorder && recordIoPath) {
             writeFileSync(resolve(recordIoPath), JSON.stringify(recorder.trace, null, 2) + "\n")

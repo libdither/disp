@@ -1,0 +1,518 @@
+// Stage 1: Disp-Native Direct-to-x86 Meta-Optimizer Driver over `lib/io.disp` & `lib/search/scorer.disp`.
+//
+// Runs the entire optimization + LLM CEGIS + silicon racing + certification + hot-swap loop
+// purely inside Disp, parameterized over a first-class `MetaTools` bundle so:
+//   - Stage 1 thin-host runners can inject disk-cached `@x86`-accelerated tool handles,
+//   - Stage 3 meta-optimization can swap and compare `MetaTools` versions via `Score.total`,
+//   - Stage 4 standalone ELF64 binaries can pass pure-Disp tool imports with zero JS/Rust host.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth, prefer-match)
+raw open use raw "../prelude.disp"
+raw open use raw "../nat.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../io.disp"
+raw open use raw "../wasm/fo_opt.disp"
+raw open use raw "../frontend/parse.disp"
+raw open use raw "extract.disp"
+raw open use "../search/scorer.disp"
+
+raw let eff_bind := IO.bind
+
+// ---- 1. Compact U64 / Nat / String Utilities ----
+
+raw let META_U64_10 := U64.of_nat(10)
+raw let META_U64_100 := U64.of_nat(100)
+raw let META_U64_16384 := U64.of_nat(16384)
+raw let META_U64_65535 := U64.of_nat(65535)
+
+/// Map a 64-bit hardware cycle count into a monotone compact Peano `Nat` for `Score.total`.
+raw meta_u64_to_score_nat := {w} =>
+	if (U64.le_u(w, META_U64_16384)) {
+		let n := U64.to_nat(w)
+		if (is_zero(n)) { 1 } else { n }
+	} else {
+		let hi := U64.shr_u(w, META_U64_10)
+		let capped := if (U64.le_u(hi, META_U64_16384)) { U64.to_nat(hi) } else { 16384 }
+		raw_nat_add(16384, capped)
+	}
+
+/// Format a 64-bit hardware cycle count as a readable ASCII string without Peano blowup.
+raw meta_u64_to_str := {w} =>
+	if (U64.le_u(w, META_U64_65535)) { raw_nat_to_str(U64.to_nat(w)) }
+	else {
+		let kc := U64.shr_u(w, META_U64_10)
+		let kn := if (U64.le_u(kc, META_U64_65535)) { U64.to_nat(kc) } else { 65535 }
+		raw_str_concat([raw_nat_to_str(kn), "k"])
+	}
+
+/// True iff `base_cyc * 100 >= win_cyc * target_pct` (e.g. `target_pct = 110` means >= 10% faster).
+raw meta_meets_speedup := {base_cyc, win_cyc, target_pct} =>
+	if (is_zero(target_pct)) { false }
+	else { U64.le_u(U64.mul(win_cyc, U64.of_nat(target_pct)), U64.mul(base_cyc, META_U64_100)) }
+
+raw let rec meta_iota_go := {i, n} =>
+	if (nat_le(n, i)) { [] } else { cons(i, meta_iota_go(succ(i), n)) }
+
+/// Build identity function-index remap `[0, 1, ..., len(fns) - 1]` for `Fo.verify_opt_mod`.
+raw meta_id_remap := {fo_mod} =>
+	if (is_fork(fo_mod) && is_fork(fo_mod.snd)) {
+		let (_tag, fns, _entry) := fo_mod
+		meta_iota_go(0, raw_len(fns))
+	} else { [] }
+
+// ---- 2. Markdown Fence Extractor (LLM returns Disp code directly, zero JSON parser needed) ----
+
+raw let rec meta_str_has_prefix := {pref, s} =>
+	if (pref.is_nil) { true }
+	else if (s.is_nil) { false }
+	else if (pref.head == s.head) { meta_str_has_prefix(pref.tail, s.tail) }
+	else { false }
+
+raw let rec meta_skip_to_nl := {s} =>
+	if (s.is_nil) { [] }
+	else if (s.head == 10) { s.tail }
+	else { meta_skip_to_nl(s.tail) }
+
+raw let rec meta_take_until_fence := {s, acc_rev} =>
+	if (s.is_nil) { raw_rev(acc_rev) }
+	else if (meta_str_has_prefix("```", s)) { raw_rev(acc_rev) }
+	else { meta_take_until_fence(s.tail, cons(s.head, acc_rev)) }
+
+raw let rec meta_find_fence_body := {s} =>
+	if (s.is_nil) { pair("None", t) }
+	else if (meta_str_has_prefix("```", s)) {
+		pair("Some", meta_take_until_fence(meta_skip_to_nl(s.tail.tail.tail), []))
+	} else {
+		meta_find_fence_body(s.tail)
+	}
+
+/// Extract Disp source from an LLM response (either inside a ```disp ... ``` fence or raw text).
+raw meta_extract_disp_code := {text} => {
+	let hit := meta_find_fence_body(text)
+	if (hit.fst == "Some") { hit.snd } else { text }
+}
+
+// ---- 3. Data Constructors (`MetaTools`, `MetaConfig`, `MetaTarget`) ----
+
+/// Bundle of first-class compiler/proposer/simulator/verifier tools (swappable in Stage 3 meta-opt).
+raw meta_tools := {emit_raw, emit_opt, propose_cands, sim_x4, verify_opt, cpu_model} =>
+	pair(emit_raw, pair(emit_opt, pair(propose_cands, pair(sim_x4, pair(verify_opt, cpu_model)))))
+
+/// Configuration bundle for one Disp-native meta-optimization run.
+raw meta_config := {state_dir, llm_cmd, llm_args, max_llm_rounds, sim_top_k, require_cert, install_live, target_speedup_pct} =>
+	pair(state_dir, pair(llm_cmd, pair(llm_args, pair(max_llm_rounds, pair(sim_top_k, pair(require_cert, pair(install_live, target_speedup_pct)))))))
+
+/// Optimization target descriptor.
+raw meta_target := {name, fn_handle, arity, fo_mod, disp_src, samples, weight} =>
+	pair(name, pair(fn_handle, pair(arity, pair(fo_mod, pair(disp_src, pair(samples, weight))))))
+
+// ---- 4. Silicon Multi-Sample Benchmarking & Red-Team Parity Checking ----
+
+raw let rec meta_bench_samples_go := {code_bytes, tconsts, samples, outs_rev, cyc_acc} =>
+	if (samples.is_nil) {
+		IO.pure(pair("Ok", pair(raw_rev(outs_rev), cyc_acc)))
+	} else {
+		res <- IO.bench_x86_tree(code_bytes, tconsts, samples.head)
+		if (res.fst != "Ok") {
+			IO.pure(res)
+		} else {
+			let (out_val, cyc) := res.snd
+			meta_bench_samples_go(code_bytes, tconsts, samples.tail, cons(out_val, outs_rev), U64.add(cyc_acc, cyc))
+		}
+	}
+
+/// Benchmark `code_bytes` + `tconsts` across all `samples` via `IO.bench_x86_tree`.
+/// Returns `IO(Ok(pair(outputs, total_cycles_u64)) | Err(reason))`.
+raw meta_bench_samples := {code_bytes, tconsts, samples} =>
+	meta_bench_samples_go(code_bytes, tconsts, samples, [], U64.zero)
+
+raw let rec meta_find_mismatch_go := {samples, base_outs, cand_outs, idx} =>
+	if (samples.is_nil || base_outs.is_nil || cand_outs.is_nil) { pair("None", t) }
+	else if (base_outs.head != cand_outs.head) {
+		pair("Some", pair(idx, pair(samples.head, pair(base_outs.head, cand_outs.head))))
+	} else {
+		meta_find_mismatch_go(samples.tail, base_outs.tail, cand_outs.tail, succ(idx))
+	}
+
+// ---- 5. Local Direct-to-x86 Candidate Generation & OOO Sim Pre-Filtering ----
+
+raw let rec meta_dedup_fo_cands := {seen_mods, cands, acc_rev} =>
+	if (cands.is_nil) { raw_rev(acc_rev) }
+	else {
+		let item := cands.head
+		if (raw_mem(seen_mods, item.snd)) { meta_dedup_fo_cands(seen_mods, cands.tail, acc_rev) }
+		else { meta_dedup_fo_cands(cons(item.snd, seen_mods), cands.tail, cons(item, acc_rev)) }
+	}
+
+raw let rec meta_compile_cands_go := {emit_raw, emit_opt, sim_x4, verify_opt, cpu_model, base_mod, id_remap, cands, acc_rev} =>
+	if (cands.is_nil) { raw_rev(acc_rev) }
+	else {
+		let (tname, cmod) := cands.head
+		let is_base := tname == "base"
+		let fo_cert :=
+			if (is_base) { true }
+			else if (tname == "opt" || tname == "egraph+opt") { verify_opt(base_mod, cmod, id_remap) == true }
+			else { false }
+		let raw_art := emit_raw(cmod)
+		let opt_art := emit_opt(cmod)
+		let sim_raw := sim_x4(cpu_model, cmod, false)
+		let sim_opt := sim_x4(cpu_model, cmod, true)
+		let c_raw := pair(raw_str_concat([tname, "+x86_raw"]), pair(raw_art.fst, pair(raw_art.snd, pair(sim_raw, pair(fo_cert, is_base)))))
+		let c_opt := pair(raw_str_concat([tname, "+x86_opt"]), pair(opt_art.fst, pair(opt_art.snd, pair(sim_opt, pair(fo_cert, is_base)))))
+		meta_compile_cands_go(emit_raw, emit_opt, sim_x4, verify_opt, cpu_model, base_mod, id_remap, cands.tail, cons(c_opt, cons(c_raw, acc_rev)))
+	}
+
+raw let rec meta_insert_by_sim := {cand, sorted} =>
+	if (sorted.is_nil) { [cand] }
+	else {
+		let (_, _, _, c_sim, _, _) := cand
+		let (_, _, _, h_sim, _, _) := sorted.head
+		if (nat_le(c_sim, h_sim)) { cons(cand, sorted) }
+		else { cons(sorted.head, meta_insert_by_sim(cand, sorted.tail)) }
+	}
+
+raw let rec meta_sort_by_sim := {xs, acc} =>
+	if (xs.is_nil) { acc } else { meta_sort_by_sim(xs.tail, meta_insert_by_sim(xs.head, acc)) }
+
+raw let rec meta_take_n := {n, xs} =>
+	if (is_zero(n) || xs.is_nil) { [] }
+	else { cons(xs.head, meta_take_n(nat_pred(n), xs.tail)) }
+
+raw let rec meta_ensure_base_kept := {all_cands, kept} =>
+	if (all_cands.is_nil) { kept }
+	else {
+		let c := all_cands.head
+		let (_, _, _, _, _, is_base) := c
+		if (is_base && not(raw_mem(kept, c))) { meta_ensure_base_kept(all_cands.tail, cons(c, kept)) }
+		else { meta_ensure_base_kept(all_cands.tail, kept) }
+	}
+
+raw meta_build_local_cands := {tools, base_mod, sim_top_k} => {
+	let (emit_raw, emit_opt, propose_cands, sim_x4, verify_opt, cpu_model) := tools
+	let raw_fo_cands := meta_dedup_fo_cands([], propose_cands(base_mod), [])
+	let id_remap := meta_id_remap(base_mod)
+	let all_cands := meta_compile_cands_go(emit_raw, emit_opt, sim_x4, verify_opt, cpu_model, base_mod, id_remap, raw_fo_cands, [])
+	if (is_zero(sim_top_k)) { all_cands }
+	else {
+		let top := meta_take_n(sim_top_k, meta_sort_by_sim(all_cands, []))
+		meta_ensure_base_kept(all_cands, top)
+	}
+}
+
+// ---- 6. Silicon Tournament over Compiled x86 Candidates ----
+
+/// Winner tuple: `(label, (bytes, (tconsts, (cyc_u64, certified))))`
+raw let rec meta_race_cands_go := {base_outs, samples, require_cert, best, ce_pool, cands} =>
+	if (cands.is_nil) { IO.pure(pair(best, ce_pool)) }
+	else {
+		let (lbl, bytes, tconsts, _sim, cert, _is_base) := cands.head
+		if (require_cert && not(cert)) {
+			meta_race_cands_go(base_outs, samples, require_cert, best, ce_pool, cands.tail)
+		} else {
+			br <- meta_bench_samples(bytes, tconsts, samples)
+			if (br.fst != "Ok") {
+				meta_race_cands_go(base_outs, samples, require_cert, best, ce_pool, cands.tail)
+			} else {
+				let (cand_outs, cand_cyc) := br.snd
+				let mm := meta_find_mismatch_go(samples, base_outs, cand_outs, 0)
+				if (mm.fst == "Some") {
+					let (_idx, ce_sample, _exp, _got) := mm.snd
+					let ce1 := if (raw_mem(ce_pool, ce_sample)) { ce_pool } else { cons(ce_sample, ce_pool) }
+					meta_race_cands_go(base_outs, samples, require_cert, best, ce1, cands.tail)
+				} else {
+					let (_, _, _, best_cyc, best_cert) := best
+					let take_cand :=
+						if (cert && not(best_cert)) { true }
+						else if (not(cert) && best_cert) { false }
+						else { U64.lt_u(cand_cyc, best_cyc) }
+					let next_best := if (take_cand) { pair(lbl, pair(bytes, pair(tconsts, pair(cand_cyc, cert)))) } else { best }
+					meta_race_cands_go(base_outs, samples, require_cert, next_best, ce_pool, cands.tail)
+				}
+			}
+		}
+	}
+
+// ---- 7. Direct Disp -> LLM (`IO.exec`) CEGIS Loop ----
+
+raw let rec meta_join_lines := {xs} =>
+	if (xs.is_nil) { "" }
+	else if (xs.tail.is_nil) { xs.head }
+	else { raw_str_concat([xs.head, "\n", meta_join_lines(xs.tail)]) }
+
+raw meta_build_llm_prompt := {name, arity, disp_src, best_lbl, best_bytes_len, base_cyc, best_cyc, failures} => {
+	let fail_block :=
+		if (failures.is_nil) { "" }
+		else { raw_str_concat(["\nPrevious failed attempts (FIX THESE EXACT ISSUES):\n", meta_join_lines(raw_rev(failures)), "\n"]) }
+	raw_str_concat([
+		"Optimize this Disp function for faster direct x86-64 execution.\n",
+		"Target: ", name, " (arity=", raw_nat_to_str(arity), ")\n",
+		"Baseline cycles: ", meta_u64_to_str(base_cyc),
+		" | Current best (", best_lbl, "): ", meta_u64_to_str(best_cyc),
+		" cycles (", raw_nat_to_str(best_bytes_len), " bytes)\n",
+		"Source:\n```disp\n", disp_src, "\n```\n",
+		fail_block,
+		"Return ONLY a ```disp ... ``` block defining `", name, "` (and any helper functions) with identical semantics.\n"
+	])
+}
+
+raw let rec meta_llm_cegis_go := {tools, cfg, target, base_outs, base_cyc, samples, failures, best, ce_pool, llm_calls, round} => {
+	let (_emit_raw, emit_opt, _propose, _sim_x4, verify_opt, _cpu_model) := tools
+	let (_state_dir, llm_cmd, llm_args, max_llm_rounds, _sim_top_k, require_cert, _install_live, target_speedup_pct) := cfg
+	let (name, _fn_h, arity, base_mod, disp_src, _orig_samples, _weight) := target
+	let (best_lbl, best_bytes, _best_tc, best_cyc, best_cert) := best
+	if (llm_cmd == "" || nat_le(max_llm_rounds, round)) {
+		IO.pure(pair(best, pair(ce_pool, llm_calls)))
+	} else {
+		let prompt := meta_build_llm_prompt(name, arity, disp_src, best_lbl, raw_len(best_bytes), base_cyc, best_cyc, failures)
+		ex <- IO.exec(llm_cmd, llm_args, prompt)
+		let calls1 := succ(llm_calls)
+		if (ex.fst != "Ok") {
+			let f1 := cons(raw_str_concat(["- round ", raw_nat_to_str(succ(round)), ": exec error: ", ex.snd]), failures)
+			meta_llm_cegis_go(tools, cfg, target, base_outs, base_cyc, samples, f1, best, ce_pool, calls1, succ(round))
+		} else {
+			let (exit_code, stdout, stderr) := ex.snd
+			if (not(is_zero(exit_code))) {
+				let f1 := cons(raw_str_concat(["- round ", raw_nat_to_str(succ(round)), ": non-zero exit ", raw_nat_to_str(exit_code), ": ", stderr]), failures)
+				meta_llm_cegis_go(tools, cfg, target, base_outs, base_cyc, samples, f1, best, ce_pool, calls1, succ(round))
+			} else {
+				let code := meta_extract_disp_code(stdout)
+				let parsed := parse_disp_source(code)
+				if (parsed.fst != "Ok") {
+					let f1 := cons(raw_str_concat(["- round ", raw_nat_to_str(succ(round)), ": Disp parse error: ", parsed.snd]), failures)
+					meta_llm_cegis_go(tools, cfg, target, base_outs, base_cyc, samples, f1, best, ce_pool, calls1, succ(round))
+				} else {
+					let ext := extract_fo_mod(parsed.snd, name)
+					if (ext.fst != "Ok") {
+						let f1 := cons(raw_str_concat(["- round ", raw_nat_to_str(succ(round)), ": FO extract error: ", ext.snd]), failures)
+						meta_llm_cegis_go(tools, cfg, target, base_outs, base_cyc, samples, f1, best, ce_pool, calls1, succ(round))
+					} else {
+						let llm_fo := fo_opt_mod(ext.snd)
+						let llm_art := emit_opt(llm_fo)
+						let llm_bytes := llm_art.fst
+						let llm_tc := llm_art.snd
+						br <- meta_bench_samples(llm_bytes, llm_tc, samples)
+						if (br.fst != "Ok") {
+							let f1 := cons(raw_str_concat(["- round ", raw_nat_to_str(succ(round)), ": x86 trap/error: ", br.snd]), failures)
+							meta_llm_cegis_go(tools, cfg, target, base_outs, base_cyc, samples, f1, best, ce_pool, calls1, succ(round))
+						} else {
+							let (cand_outs, cand_cyc) := br.snd
+							let mm := meta_find_mismatch_go(samples, base_outs, cand_outs, 0)
+							if (mm.fst == "Some") {
+								let (bad_idx, bad_sample, _exp, _got) := mm.snd
+								let ce1 := if (raw_mem(ce_pool, bad_sample)) { ce_pool } else { cons(bad_sample, ce_pool) }
+								let f1 := cons(raw_str_concat(["- round ", raw_nat_to_str(succ(round)), ": output mismatch on sample #", raw_nat_to_str(bad_idx)]), failures)
+								meta_llm_cegis_go(tools, cfg, target, base_outs, base_cyc, samples, f1, best, ce1, calls1, succ(round))
+							} else {
+								let id_remap := meta_id_remap(base_mod)
+								let llm_cert := verify_opt(base_mod, llm_fo, id_remap) == true
+								if (require_cert && not(llm_cert)) {
+									let f1 := cons(raw_str_concat(["- round ", raw_nat_to_str(succ(round)), ": parity ok but Fo.verify_opt_mod certification failed"]), failures)
+									meta_llm_cegis_go(tools, cfg, target, base_outs, base_cyc, samples, f1, best, ce_pool, calls1, succ(round))
+								} else {
+									let improved :=
+										if (llm_cert && not(best_cert)) { true }
+										else if (not(llm_cert) && best_cert && require_cert) { false }
+										else { U64.lt_u(cand_cyc, best_cyc) }
+									let lbl := raw_str_concat(["llm_r", raw_nat_to_str(succ(round)), "+x86_opt"])
+									let next_best := if (improved) { pair(lbl, pair(llm_bytes, pair(llm_tc, pair(cand_cyc, llm_cert)))) } else { best }
+									if (improved && meta_meets_speedup(base_cyc, cand_cyc, target_speedup_pct)) {
+										IO.pure(pair(next_best, pair(ce_pool, calls1)))
+									} else {
+										let f1 := cons(raw_str_concat(["- round ", raw_nat_to_str(succ(round)), ": valid (", meta_u64_to_str(cand_cyc), " cyc) but not yet fast enough"]), failures)
+										meta_llm_cegis_go(tools, cfg, target, base_outs, base_cyc, samples, f1, next_best, ce_pool, calls1, succ(round))
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// ---- 8. Atomic Persistence + Live x86 Hot-Swap + Single-Target Driver ----
+
+raw meta_write_atomic := {path, content} => {
+	let tmp := raw_str_concat([path, ".tmp"])
+	w <- IO.write_file(tmp, content)
+	if (w.fst != "Ok") { IO.pure(w) }
+	else { IO.rename(tmp, path) }
+}
+
+/// Optimize one `MetaTarget` directly to x86-64: local FO+x86 tactics, OOO sim pre-filter,
+/// silicon Red-team & cycle race, optional `IO.exec` LLM CEGIS escalation, `Score.ok`/`Score.inf`
+/// tropical scoring, live `IO.install_x86` hot-swap, and atomic receipt write.
+raw meta_optimize_target := {tools, cfg, target, ce_pool} => {
+	let (emit_raw, _emit_opt, _propose, _sim_x4, _verify_opt, _cpu_model) := tools
+	let (state_dir, llm_cmd, _llm_args, max_llm_rounds, sim_top_k, require_cert, install_live, target_speedup_pct) := cfg
+	let (name, fn_handle, arity, base_mod, _disp_src, samples, _weight) := target
+	let base_art := emit_raw(base_mod)
+	let base_bytes := base_art.fst
+	let base_tc := base_art.snd
+	base_br <- meta_bench_samples(base_bytes, base_tc, samples)
+	if (base_br.fst != "Ok") {
+		_ <- IO.eprint(raw_str_concat(["meta[disp]: baseline failed for ", name, ": ", base_br.snd]))
+		let res := pair(name, pair("baseline_err", pair(U64.zero, pair(U64.zero, pair(0, pair(false, pair(Score.inf, pair(0, pair(false, raw_len(ce_pool))))))))))
+		IO.pure(pair(res, ce_pool))
+	} else {
+		let (base_outs, base_cyc) := base_br.snd
+		let init_best := pair("base+x86_raw", pair(base_bytes, pair(base_tc, pair(base_cyc, true))))
+		let local_cands := meta_build_local_cands(tools, base_mod, sim_top_k)
+		r_local <- meta_race_cands_go(base_outs, samples, require_cert, init_best, ce_pool, local_cands)
+		let (best1, ce1) := r_local
+		let (_, _, _, cyc1, _cert1) := best1
+		let need_llm :=
+			llm_cmd != "" &&
+			not(is_zero(max_llm_rounds)) &&
+			not(meta_meets_speedup(base_cyc, cyc1, target_speedup_pct))
+		r_final <-
+			if (need_llm) {
+				meta_llm_cegis_go(tools, cfg, target, base_outs, base_cyc, samples, [], best1, ce1, 0, 0)
+			} else {
+				IO.pure(pair(best1, pair(ce1, 0)))
+			}
+		let (win, ce2, llm_calls) := r_final
+		let (win_lbl, win_bytes, win_tc, win_cyc, win_cert) := win
+		let win_score :=
+			if (require_cert && not(win_cert)) { Score.inf }
+			else { Score.ok(meta_u64_to_score_nat(win_cyc)) }
+		inst_ok <-
+			if (install_live && not(is_leaf(fn_handle)) && (win_cert || not(require_cert))) {
+				let arity_arg := pair(arity, if (win_cert) { "kernel-certified" } else { "bounded-exhaustive" })
+				ir <- IO.install_x86(fn_handle, win_bytes, win_tc, arity_arg)
+				IO.pure(ir.fst == "Ok")
+			} else {
+				IO.pure(false)
+			}
+		let receipt := raw_str_concat([
+			"target=", name,
+			",winner=", win_lbl,
+			",base_cyc=", meta_u64_to_str(base_cyc),
+			",win_cyc=", meta_u64_to_str(win_cyc),
+			",bytes=", raw_nat_to_str(raw_len(win_bytes)),
+			",cert=", if (win_cert) { "kernel-certified" } else { "bounded-exhaustive" },
+			",llm_calls=", raw_nat_to_str(llm_calls),
+			",installed=", if (inst_ok) { "true" } else { "false" }
+		])
+		_ <-
+			if (state_dir != "") {
+				meta_write_atomic(raw_str_concat([state_dir, "/", name, ".meta"]), receipt)
+			} else {
+				IO.pure(pair("Ok", pair(t, t)))
+			}
+		_ <- IO.print(raw_str_concat(["meta[disp]: ", receipt]))
+		let res := pair(name, pair(win_lbl, pair(base_cyc, pair(win_cyc, pair(raw_len(win_bytes), pair(win_cert, pair(win_score, pair(llm_calls, pair(inst_ok, raw_len(ce2))))))))))
+		IO.pure(pair(res, ce2))
+	}
+}
+
+// ---- 9. Profile-Guided Prioritization (`IO.read_profile`) & Multi-Round Continuous Loop ----
+
+raw let rec meta_merge_samples := {extra, base} =>
+	if (extra.is_nil) { base }
+	else if (raw_mem(base, extra.head)) { meta_merge_samples(extra.tail, base) }
+	else { meta_merge_samples(extra.tail, cons(extra.head, base)) }
+
+raw let rec meta_lookup_profile := {name, rows} =>
+	if (rows.is_nil) { pair("None", t) }
+	else if (rows.head.fst == name) { pair("Some", rows.head.snd) }
+	else { meta_lookup_profile(name, rows.tail) }
+
+raw let rec meta_enrich_targets := {prof_rows, targets} =>
+	if (targets.is_nil) { [] }
+	else {
+		let (name, fn_h, arity, fo_mod, disp_src, samples, weight) := targets.head
+		let hit := meta_lookup_profile(name, prof_rows)
+		let t1 :=
+			if (hit.fst == "Some") {
+				let (_src_p, calls, _sav_us, traces) := hit.snd
+				let w1 := if (is_zero(calls)) { weight } else { raw_nat_add(weight, calls) }
+				let s1 := meta_merge_samples(traces, samples)
+				meta_target(name, fn_h, arity, fo_mod, disp_src, s1, w1)
+			} else {
+				targets.head
+			}
+		cons(t1, meta_enrich_targets(prof_rows, targets.tail))
+	}
+
+raw let rec meta_insert_by_weight_desc := {tgt, sorted} =>
+	if (sorted.is_nil) { [tgt] }
+	else {
+		let (_, _, _, _, _, _, w_t) := tgt
+		let (_, _, _, _, _, _, w_h) := sorted.head
+		if (nat_le(w_h, w_t)) { cons(tgt, sorted) }
+		else { cons(sorted.head, meta_insert_by_weight_desc(tgt, sorted.tail)) }
+	}
+
+raw let rec meta_sort_targets_desc := {xs, acc} =>
+	if (xs.is_nil) { acc } else { meta_sort_targets_desc(xs.tail, meta_insert_by_weight_desc(xs.head, acc)) }
+
+raw let rec meta_run_targets_go := {tools, cfg, ce_pool, res_rev, score_parts_rev, llm_acc, inst_acc, targets} =>
+	if (targets.is_nil) {
+		IO.pure(pair(raw_rev(res_rev), pair(raw_rev(score_parts_rev), pair(ce_pool, pair(llm_acc, inst_acc)))))
+	} else {
+		let tgt := targets.head
+		let (_, _, _, _, _, _, raw_w) := tgt
+		let w_part := if (is_zero(raw_w)) { 1 } else if (nat_le(raw_w, 5)) { raw_w } else { 5 }
+		r <- meta_optimize_target(tools, cfg, tgt, ce_pool)
+		let (t_res, ce1) := r
+		let (_, _, _, _, _, _, t_score, t_llm, t_inst, _) := t_res
+		let inst1 := if (t_inst) { succ(inst_acc) } else { inst_acc }
+		meta_run_targets_go(
+			tools, cfg, ce1,
+			cons(t_res, res_rev),
+			cons(pair(w_part, t_score), score_parts_rev),
+			raw_nat_add(llm_acc, t_llm),
+			inst1,
+			targets.tail
+		)
+	}
+
+/// Run one full optimization round over `targets`, scoring with Disp's tropical `Score.total`.
+raw meta_run_round := {tools, cfg, targets, round_idx, ce_pool} => {
+	let state_dir := cfg.fst
+	rr <- meta_run_targets_go(tools, cfg, ce_pool, [], [], 0, 0, targets)
+	let (results, score_parts, ce1, llm_calls, inst_count) := rr
+	// Spend cost = 1 + 10 * llm_calls (weight 1 part in `lib/search/scorer.disp:Score.total`)
+	let spend_part := pair(1, Score.ok(raw_nat_add(1, raw_nat_mul(10, llm_calls))))
+	let total_score := Score.total(cons(spend_part, score_parts))
+	let score_str :=
+		if (total_score.fst == "Some") { raw_nat_to_str(total_score.snd) }
+		else { "+inf" }
+	let summary := raw_str_concat([
+		"round=", raw_nat_to_str(round_idx),
+		",meta_score=", score_str,
+		",targets=", raw_nat_to_str(raw_len(results)),
+		",llm_calls=", raw_nat_to_str(llm_calls),
+		",installed=", raw_nat_to_str(inst_count)
+	])
+	_ <-
+		if (state_dir != "") {
+			meta_write_atomic(raw_str_concat([state_dir, "/round_", raw_nat_to_str(round_idx), ".meta"]), summary)
+		} else {
+			IO.pure(pair("Ok", pair(t, t)))
+		}
+	_ <- IO.print(raw_str_concat(["meta[disp]: ROUND ", summary]))
+	IO.pure(pair(pair(round_idx, pair(total_score, pair(llm_calls, pair(inst_count, results)))), ce1))
+}
+
+raw let rec meta_loop_go := {tools, cfg, targets, max_rounds, ce_pool, reports_rev, round_idx} =>
+	if (nat_le(max_rounds, round_idx)) {
+		IO.pure(raw_rev(reports_rev))
+	} else {
+		r <- meta_run_round(tools, cfg, targets, round_idx, ce_pool)
+		let (rep, ce1) := r
+		meta_loop_go(tools, cfg, targets, max_rounds, ce1, cons(rep, reports_rev), succ(round_idx))
+	}
+
+/// Continuous multi-round Disp-native meta-optimizer loop:
+///   1. Reads live hotspot profile & captured argument traces via `IO.read_profile`.
+///   2. Prioritizes targets by hotness weight and merges captured traces into probes.
+///   3. Runs `max_rounds` direct-to-x86 rounds carrying counterexamples & live installed views forward.
+raw meta_run_loop := {tools, cfg, targets, max_rounds} => {
+	prof <- IO.read_profile
+	let prioritized := meta_sort_targets_desc(meta_enrich_targets(prof, targets), [])
+	meta_loop_go(tools, cfg, prioritized, max_rounds, [], [], 0)
+}
