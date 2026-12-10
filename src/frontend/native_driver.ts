@@ -52,6 +52,7 @@ const FRONTEND_X86_SEED_FILES = [
   "lib/frontend/bracket.disp",
   "lib/frontend/readback.disp",
   "lib/frontend/expr.disp",
+  "lib/frontend/pretty.disp",
   "lib/frontend/parse.disp",
   "lib/frontend/state.disp",
   "lib/frontend/module.disp",
