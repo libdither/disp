@@ -5,6 +5,8 @@
   import { theme } from '$lib/theme.svelte'
   import { fmtCompact, type CredenceModelKey } from './credence'
   import {
+    ARROW_TYPES,
+    ARROW_TYPE_BY_KIND,
     CANOPY_DISP_CODE,
     CANOPY_INCOMPS,
     CANOPY_PROVERS,
@@ -13,11 +15,13 @@
     MODEL_CONFIGS,
     MODEL_LANDMARKS,
     QUICK_JUMP_IDS,
+    TIER_BANDS,
     buildCanopyCatalog,
     buildCanopyEdges,
     getNodeConnections,
     kindLabel,
     tierCredenceInfo,
+    type CanopyEdge,
     type CanopyEdgeKind,
     type CanopyKind,
     type CanopyLayerKey,
@@ -51,9 +55,20 @@
   let stalledK = $state<number>(0)
   let selectedId = $state<string | null>(null)
   let hoveredId = $state<string | null>(null)
-  let zoomLevel = $state<number>(1)
-  let panX = $state<number>(0)
-  let panY = $state<number>(0)
+
+  // Interactive arrow-type & direct-arrow highlighting
+  let pinnedArrowKind = $state<CanopyEdgeKind | null>(null)
+  let hoveredArrowKind = $state<CanopyEdgeKind | null>(null)
+  let hoveredEdgeKey = $state<string | null>(null)
+  let selectedEdgeKey = $state<string | null>(null)
+
+  // Smooth animated camera (zoom 1× .. 5× + full-bounds pan)
+  const camZoom = new Tween(1, { duration: 0, easing: cubicOut })
+  const camPanX = new Tween(0, { duration: 0, easing: cubicOut })
+  const camPanY = new Tween(0, { duration: 0, easing: cubicOut })
+  let wheelZoomLocked = $state<boolean>(false)
+  let isDragging = $state<boolean>(false)
+
   let labeledCount = $state<number>(0)
   let totalCount = $state<number>(0)
   let canvasWidth = $state<number>(760)
@@ -71,10 +86,38 @@
   let canvasEl: HTMLCanvasElement | undefined = $state()
   let stageEl: HTMLDivElement | undefined = $state()
 
+  function edgeKey(e: CanopyEdge): string {
+    return `${e.kind}:${e.from}:${e.to}`
+  }
+
   // Derived domain data
   const cfg = $derived(MODEL_CONFIGS[modelKey])
   const catalog = $derived(buildCanopyCatalog(modelKey))
   const allEdges = $derived(buildCanopyEdges(modelKey))
+  const edgeByKey = $derived(new Map(allEdges.map(e => [edgeKey(e), e])))
+  const arrowCounts = $derived.by(() => {
+    const counts: Record<CanopyEdgeKind, number> = {
+      proves_sound: 0,
+      stronger: 0,
+      equiv: 0,
+      incomp: 0,
+      certifies: 0,
+      blocks: 0,
+      refutes: 0,
+    }
+    for (const e of allEdges) counts[e.kind]++
+    return counts
+  })
+  const activeArrowKind = $derived<CanopyEdgeKind | null>(hoveredArrowKind ?? pinnedArrowKind)
+  const activeEdgeKey = $derived<string | null>(hoveredEdgeKey ?? selectedEdgeKey)
+  const activeEdge = $derived<CanopyEdge | null>(
+    activeEdgeKey ? (edgeByKey.get(activeEdgeKey) ?? null) : null,
+  )
+  const pinnedArrowEdges = $derived.by(() => {
+    if (!pinnedArrowKind) return []
+    return allEdges.filter(e => e.kind === pinnedArrowKind)
+  })
+
   const selectedMeta = $derived<CanopyNodeMeta | null>(
     selectedId ? (catalog.get(selectedId) ?? null) : null,
   )
@@ -112,60 +155,147 @@
     morph.set(v === 'A' ? 0 : 1, { duration: dur, easing: cubicOut })
   }
 
+  function ensureLayerVisibleFor(id: string) {
+    const m = catalog.get(id)
+    if (!m) return
+    if (m.kind === 'prover') layers.provers = true
+    else if (m.kind === 'incomp') layers.incomp = true
+    else if (m.kind === 'code' || m.kind === 'caught') layers.code = true
+    else if (m.kind === 'math' || m.kind === 'open') layers.math = true
+    else if (m.kind === 'hunter' || m.kind === 'loop' || m.kind === 'refuted') layers.hunters = true
+  }
+
   function selectLandmark(id: string | null) {
     selectedId = id
-    // If the user clicked a hidden layer's node from a quick-jump or connection, ensure its layer is visible
-    if (id) {
-      const m = catalog.get(id)
-      if (m) {
-        if (m.kind === 'prover') layers.provers = true
-        else if (m.kind === 'incomp') layers.incomp = true
-        else if (m.kind === 'code' || m.kind === 'caught') layers.code = true
-        else if (m.kind === 'math' || m.kind === 'open') layers.math = true
-        else if (m.kind === 'hunter' || m.kind === 'loop' || m.kind === 'refuted') layers.hunters = true
-      }
-    }
+    selectedEdgeKey = null
+    if (id) ensureLayerVisibleFor(id)
   }
 
-  function setZoom(next: number, pivotX?: number, pivotY?: number) {
-    const clamped = Math.max(1, Math.min(3.2, next))
-    if (clamped <= 1.001) {
-      zoomLevel = 1
-      panX = 0
-      panY = 0
+  function toggleArrowKind(kind: CanopyEdgeKind) {
+    if (pinnedArrowKind === kind) {
+      pinnedArrowKind = null
       return
     }
+    pinnedArrowKind = kind
+    selectedEdgeKey = null
+    layers.arrows = true
+    // Ensure layers that participate in this arrow type are visible
+    if (kind === 'incomp') layers.incomp = true
+    else if (kind === 'blocks') layers.hunters = true
+    else if (kind === 'refutes') {
+      layers.hunters = true
+      layers.code = true
+    } else if (kind === 'proves_sound' || kind === 'equiv') {
+      layers.provers = true
+    } else if (kind === 'certifies') {
+      layers.code = true
+      layers.math = true
+    }
+  }
+
+  function selectEdgeFromList(e: CanopyEdge) {
+    selectedEdgeKey = edgeKey(e)
+    selectedId = null
+    layers.arrows = true
+    ensureLayerVisibleFor(e.from)
+    ensureLayerVisibleFor(e.to)
+  }
+
+  // ── Camera Zoom & Pan Helpers (1× .. 5×) ───────────────────────────────────
+  const MAX_ZOOM = 5.0
+
+  function clampCamera(z: number, x: number, y: number): { z: number; x: number; y: number } {
+    const cz = Math.max(1, Math.min(MAX_ZOOM, z))
+    if (cz <= 1.001) return { z: 1, x: 0, y: 0 }
+    const minX = canvasWidth * 0.5 - canvasWidth * cz
+    const maxX = canvasWidth * 0.5
+    const minY = canvasHeight * 0.5 - canvasHeight * cz
+    const maxY = canvasHeight * 0.5
+    return {
+      z: cz,
+      x: Math.max(minX, Math.min(maxX, x)),
+      y: Math.max(minY, Math.min(maxY, y)),
+    }
+  }
+
+  function setCamera(z: number, x: number, y: number, animate = false) {
+    const c = clampCamera(z, x, y)
+    const dur = animate && !prefersReducedMotion.current ? 260 : 0
+    camZoom.set(c.z, { duration: dur, easing: cubicOut })
+    camPanX.set(c.x, { duration: dur, easing: cubicOut })
+    camPanY.set(c.y, { duration: dur, easing: cubicOut })
+  }
+
+  function setZoom(next: number, pivotX?: number, pivotY?: number, animate = false) {
+    const clamped = Math.max(1, Math.min(MAX_ZOOM, next))
+    if (clamped <= 1.001) {
+      setCamera(1, 0, 0, animate)
+      return
+    }
+    const curZ = camZoom.current
+    const curX = camPanX.current
+    const curY = camPanY.current
     const px = pivotX ?? canvasWidth / 2
     const py = pivotY ?? canvasHeight / 2
-    const ratio = clamped / zoomLevel
-    panX = px - (px - panX) * ratio
-    panY = py - (py - panY) * ratio
-    zoomLevel = clamped
-    clampPan()
+    const ratio = clamped / curZ
+    const nx = px - (px - curX) * ratio
+    const ny = py - (py - curY) * ratio
+    setCamera(clamped, nx, ny, animate)
   }
 
-  function clampPan() {
-    const maxPanX = (canvasWidth * (zoomLevel - 1)) * 0.65 + 40
-    const maxPanY = (canvasHeight * (zoomLevel - 1)) * 0.65 + 40
-    panX = Math.max(-maxPanX, Math.min(maxPanX, panX))
-    panY = Math.max(-maxPanY, Math.min(maxPanY, panY))
+  function focusOnLandmark(id: string, targetZ = 2.4) {
+    const wp = worldPositions.get(id)
+    if (!wp) return
+    const z = Math.max(targetZ, camZoom.current)
+    const nx = canvasWidth * 0.5 - wp.px * z
+    const ny = canvasHeight * 0.52 - wp.py * z
+    setCamera(z, nx, ny, true)
   }
 
-  // ── Canvas Hit Registry & Pointer State ────────────────────────────────────
+  function focusOnEdge(e: CanopyEdge) {
+    const a = worldPositions.get(e.from)
+    const b = worldPositions.get(e.to)
+    if (!a || !b) return
+    const mx = (a.px + b.px) * 0.5
+    const my = (a.py + b.py) * 0.5
+    const span = Math.hypot(a.px - b.px, a.py - b.py)
+    const desired = Math.max(1.8, Math.min(3.4, (Math.min(canvasWidth, canvasHeight) * 0.52) / Math.max(40, span)))
+    setCamera(desired, canvasWidth * 0.5 - mx * desired, canvasHeight * 0.52 - my * desired, true)
+  }
+
+  // ── Canvas Hit Registries (Nodes + Quadratic Bézier Arrows + Multi-touch) ──
   interface HitEntry {
     id: string
     sx: number
     sy: number
     imp: number
   }
+  interface DrawnArrowHit {
+    key: string
+    edge: CanopyEdge
+    p0x: number
+    p0y: number
+    cx: number
+    cy: number
+    p1x: number
+    p1y: number
+  }
   let hitEntries: HitEntry[] = []
+  let drawnArrows: DrawnArrowHit[] = []
+  let worldPositions = new Map<string, { px: number; py: number }>()
 
-  let pointerActive = false
-  let pointerMoved = false
-  let pointerStartX = 0
-  let pointerStartY = 0
+  const activePointers = new Map<number, { x: number; y: number }>()
+  let dragStartX = 0
+  let dragStartY = 0
   let panStartX = 0
   let panStartY = 0
+  let pointerMoved = false
+  let pinchStartDist = 0
+  let pinchStartZoom = 1
+  let pinchStartPanX = 0
+  let pinchStartPanY = 0
+  let pinchStartMidX = 0
+  let pinchStartMidY = 0
 
   function findHit(mx: number, my: number, isTouch: boolean): string | null {
     const maxR = isTouch ? 28 : 19
@@ -184,15 +314,63 @@
     return best
   }
 
+  function distToQuadBezier(
+    mx: number,
+    my: number,
+    a: DrawnArrowHit,
+  ): number {
+    let best = Infinity
+    const steps = 12
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps
+      const inv = 1 - u
+      const bx = inv * inv * a.p0x + 2 * inv * u * a.cx + u * u * a.p1x
+      const by = inv * inv * a.p0y + 2 * inv * u * a.cy + u * u * a.p1y
+      const d = Math.hypot(mx - bx, my - by)
+      if (d < best) best = d
+    }
+    return best
+  }
+
+  function findArrowHit(mx: number, my: number): string | null {
+    let bestKey: string | null = null
+    let bestDist = 9
+    for (const a of drawnArrows) {
+      const d = distToQuadBezier(mx, my, a)
+      if (d < bestDist) {
+        bestDist = d
+        bestKey = a.key
+      }
+    }
+    return bestKey
+  }
+
   function onPointerDown(ev: PointerEvent) {
     if (!canvasEl) return
-    pointerActive = true
-    pointerMoved = false
-    pointerStartX = ev.clientX
-    pointerStartY = ev.clientY
-    panStartX = panX
-    panStartY = panY
+    const rect = canvasEl.getBoundingClientRect()
+    const lx = ev.clientX - rect.left
+    const ly = ev.clientY - rect.top
+    activePointers.set(ev.pointerId, { x: lx, y: ly })
     canvasEl.setPointerCapture(ev.pointerId)
+
+    if (activePointers.size === 2) {
+      const pts = [...activePointers.values()]
+      pinchStartDist = Math.max(10, Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y))
+      pinchStartMidX = (pts[0]!.x + pts[1]!.x) * 0.5
+      pinchStartMidY = (pts[0]!.y + pts[1]!.y) * 0.5
+      pinchStartZoom = camZoom.current
+      pinchStartPanX = camPanX.current
+      pinchStartPanY = camPanY.current
+      pointerMoved = true
+      isDragging = true
+      return
+    }
+
+    pointerMoved = false
+    dragStartX = ev.clientX
+    dragStartY = ev.clientY
+    panStartX = camPanX.current
+    panStartY = camPanY.current
   }
 
   function onPointerMove(ev: PointerEvent) {
@@ -200,59 +378,140 @@
     const rect = canvasEl.getBoundingClientRect()
     const mx = ev.clientX - rect.left
     const my = ev.clientY - rect.top
-    if (pointerActive && zoomLevel > 1.01) {
-      const dx = ev.clientX - pointerStartX
-      const dy = ev.clientY - pointerStartY
-      if (Math.hypot(dx, dy) > 6) {
+
+    if (activePointers.has(ev.pointerId)) {
+      activePointers.set(ev.pointerId, { x: mx, y: my })
+    }
+
+    // Two-finger pinch-to-zoom + pan
+    if (activePointers.size === 2) {
+      const pts = [...activePointers.values()]
+      const dist = Math.max(10, Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y))
+      const midX = (pts[0]!.x + pts[1]!.x) * 0.5
+      const midY = (pts[0]!.y + pts[1]!.y) * 0.5
+      const nextZ = Math.max(1, Math.min(MAX_ZOOM, pinchStartZoom * (dist / pinchStartDist)))
+      const ratio = nextZ / pinchStartZoom
+      const nx = midX - (pinchStartMidX - pinchStartPanX) * ratio
+      const ny = midY - (pinchStartMidY - pinchStartPanY) * ratio
+      setCamera(nextZ, nx, ny, false)
+      return
+    }
+
+    // Single-pointer drag-to-pan when zoomed
+    if (activePointers.size === 1 && camZoom.current > 1.01) {
+      const dx = ev.clientX - dragStartX
+      const dy = ev.clientY - dragStartY
+      if (pointerMoved || Math.hypot(dx, dy) > 5) {
         pointerMoved = true
-        panX = panStartX + dx
-        panY = panStartY + dy
-        clampPan()
+        isDragging = true
+        setCamera(camZoom.current, panStartX + dx, panStartY + dy, false)
         return
       }
     }
+
     if (ev.pointerType !== 'touch') {
       const hit = findHit(mx, my, false)
-      if (hit !== hoveredId) hoveredId = hit
+      if (hit) {
+        if (hit !== hoveredId) hoveredId = hit
+        if (hoveredEdgeKey) hoveredEdgeKey = null
+      } else {
+        if (hoveredId) hoveredId = null
+        const eHit = layers.arrows ? findArrowHit(mx, my) : null
+        if (eHit !== hoveredEdgeKey) hoveredEdgeKey = eHit
+      }
     }
   }
 
   function onPointerUp(ev: PointerEvent) {
-    if (!canvasEl || !pointerActive) return
-    pointerActive = false
-    if (pointerMoved) return
+    if (!canvasEl) return
+    const wasTracked = activePointers.delete(ev.pointerId)
+    if (activePointers.size === 0) isDragging = false
+    if (!wasTracked || pointerMoved || activePointers.size > 0) return
+
     const rect = canvasEl.getBoundingClientRect()
     const mx = ev.clientX - rect.left
     const my = ev.clientY - rect.top
     const hit = findHit(mx, my, ev.pointerType === 'touch')
     if (hit) {
+      selectedEdgeKey = null
       selectedId = hit === selectedId ? null : hit
-    } else if (ev.pointerType !== 'touch' || zoomLevel <= 1.01) {
-      selectedId = null
+      return
     }
+    const eHit = layers.arrows ? findArrowHit(mx, my) : null
+    if (eHit) {
+      selectedId = null
+      selectedEdgeKey = eHit === selectedEdgeKey ? null : eHit
+      return
+    }
+    if (ev.pointerType !== 'touch' || camZoom.current <= 1.01) {
+      selectedId = null
+      selectedEdgeKey = null
+    }
+  }
+
+  function onPointerCancel(ev: PointerEvent) {
+    activePointers.delete(ev.pointerId)
+    if (activePointers.size === 0) isDragging = false
   }
 
   function onPointerLeave() {
     if (hoveredId) hoveredId = null
+    if (hoveredEdgeKey) hoveredEdgeKey = null
+  }
+
+  function onDblClick(ev: MouseEvent) {
+    if (!canvasEl) return
+    const rect = canvasEl.getBoundingClientRect()
+    const mx = ev.clientX - rect.left
+    const my = ev.clientY - rect.top
+    if (camZoom.current >= 4.0) {
+      setZoom(1, mx, my, true)
+    } else {
+      setZoom(camZoom.current * 1.85, mx, my, true)
+    }
   }
 
   function onWheel(ev: WheelEvent) {
     if (!canvasEl) return
-    // Only hijack scroll wheel if user is already zoomed or holds ctrl/meta; otherwise let page scroll naturally!
-    if (zoomLevel <= 1.01 && !ev.ctrlKey && !ev.metaKey && ev.deltaY > 0) return
-    if (!ev.ctrlKey && !ev.metaKey && zoomLevel <= 1.01) return
+    // Zoom directly if Ctrl/Meta (or trackpad pinch), scroll-zoom toggle is on, or already zoomed
+    const shouldZoom = ev.ctrlKey || ev.metaKey || wheelZoomLocked || camZoom.current > 1.01
+    if (!shouldZoom) return
     ev.preventDefault()
     const rect = canvasEl.getBoundingClientRect()
     const mx = ev.clientX - rect.left
     const my = ev.clientY - rect.top
-    setZoom(zoomLevel * (ev.deltaY < 0 ? 1.18 : 0.85), mx, my)
+    // Normalize small trackpad pinch deltas vs discrete mouse-wheel ticks
+    const step = Math.abs(ev.deltaY) < 25 ? (ev.deltaY < 0 ? 1.08 : 0.925) : ev.deltaY < 0 ? 1.2 : 0.83
+    setZoom(camZoom.current * step, mx, my, false)
   }
 
   function onKeyDown(ev: KeyboardEvent) {
-    if (ev.key === 'Escape') selectedId = null
-    else if (ev.key === '+' || ev.key === '=') setZoom(zoomLevel * 1.25)
-    else if (ev.key === '-') setZoom(zoomLevel / 1.25)
-    else if (ev.key === '0') setZoom(1)
+    if (ev.key === 'Escape') {
+      selectedId = null
+      selectedEdgeKey = null
+      pinnedArrowKind = null
+    } else if (ev.key === '+' || ev.key === '=') {
+      setZoom(camZoom.current * 1.35, undefined, undefined, true)
+    } else if (ev.key === '-') {
+      setZoom(camZoom.current / 1.35, undefined, undefined, true)
+    } else if (ev.key === '0') {
+      setZoom(1, undefined, undefined, true)
+    } else if (camZoom.current > 1.01) {
+      const step = 48
+      if (ev.key === 'ArrowLeft') {
+        ev.preventDefault()
+        setCamera(camZoom.current, camPanX.current + step, camPanY.current, true)
+      } else if (ev.key === 'ArrowRight') {
+        ev.preventDefault()
+        setCamera(camZoom.current, camPanX.current - step, camPanY.current, true)
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault()
+        setCamera(camZoom.current, camPanX.current, camPanY.current + step, true)
+      } else if (ev.key === 'ArrowDown') {
+        ev.preventDefault()
+        setCamera(camZoom.current, camPanX.current, camPanY.current - step, true)
+      }
+    }
   }
 
   // ── ResizeObserver for Fluid Desktop & Mobile Canvas Sizing ────────────────
@@ -262,7 +521,6 @@
       if (!stageEl) return
       const w = Math.max(280, Math.round(stageEl.clientWidth))
       canvasWidth = w
-      // Match canvas height tightly to the dome radius so narrow mobile screens have zero dead sky above the canopy
       canvasHeight = w < 520 ? Math.max(255, Math.round(w * 0.62 + 54)) : w < 720 ? 420 : 500
     }
     updateSize()
@@ -298,12 +556,13 @@
       arrowSize?: number
       trimA?: number
       trimB?: number
+      glow?: boolean
     },
-  ) {
+  ): { p0x: number; p0y: number; cx: number; cy: number; p1x: number; p1y: number } | null {
     const dx = b.px - a.px
     const dy = b.py - a.py
     const d = Math.hypot(dx, dy)
-    if (d < 6) return
+    if (d < 6) return null
     const bend = opts.bend ?? 0.14
     const mx = (a.px + b.px) / 2 - dy * bend
     const my = (a.py + b.py) / 2 + dx * bend
@@ -316,6 +575,10 @@
     const p0 = pt(t0)
     const p1 = pt(t1)
     ctx.save()
+    if (opts.glow) {
+      ctx.shadowColor = opts.color
+      ctx.shadowBlur = 7
+    }
     ctx.strokeStyle = opts.color
     ctx.lineWidth = opts.width ?? 1.1
     ctx.setLineDash(opts.dash ?? [])
@@ -345,6 +608,7 @@
       ctx.fill()
     }
     ctx.restore()
+    return { p0x: p0.x, p0y: p0.y, cx: mx, cy: my, p1x: p1.x, p1y: p1.y }
   }
 
   function drawDiamond(
@@ -373,7 +637,7 @@
     const ctx = cv.getContext('2d')
     if (!ctx) return
 
-    // Explicitly read all reactive dependencies so Svelte 5 tracks every change
+    // Read all reactive dependencies
     const dark = theme.resolved === 'dark'
     const _mix = theme.mix
     void _mix
@@ -387,9 +651,12 @@
     const sel = selectedId
     const hov = hoveredId
     const focus = hov || sel
-    const zm = zoomLevel
-    const pxOff = panX
-    const pyOff = panY
+    const hiArrowKind = activeArrowKind
+    const hiEdgeKey = activeEdgeKey
+    const hiEdge = activeEdge
+    const zm = camZoom.current
+    const pxOff = camPanX.current
+    const pyOff = camPanY.current
     const showCode = layers.code
     const showProvers = layers.provers
     const showIncomp = layers.incomp
@@ -406,7 +673,7 @@
       cv.height = Math.round(H * dpr)
     }
 
-    // Resolve Disp theme palette directly from app.css tokens
+    // Disp theme palette
     const fg = dark ? '#edf3eb' : '#253829'
     const faintFg = dark ? '#8fa292' : '#7f927f'
     const warnCol = dark ? '#e6b555' : '#d99a2b'
@@ -438,7 +705,6 @@
     const tierRB = (idx: number) =>
       idx === 0 ? 0 : (isNarrow ? 26 : 34) + (idx / (CANOPY_TIERS.length - 1)) * (Rmax - (isNarrow ? 26 : 34))
 
-    // World -> Screen coordinate mapping (for zoom & pan!)
     const toScreen = (wx: number, wy: number) => ({
       sx: wx * zm + pxOff,
       sy: wy * zm + pyOff,
@@ -460,12 +726,10 @@
     ctx.fillStyle = sky
     ctx.fillRect(0, 0, W, H)
 
-    // Apply zoom/pan transform for geometric canopy layers & arrows
     ctx.save()
     ctx.translate(pxOff, pyOff)
     ctx.scale(zm, zm)
 
-    // Group bounded tiers by empirical U*
     const byU = new Map<number, { tr: (typeof CANOPY_TIERS)[number]; idx: number }[]>()
     CANOPY_TIERS.forEach((tr, idx) => {
       const U = tr[mk]
@@ -476,6 +740,7 @@
     })
     const descUs = [...byU.keys()].sort((a, b) => b - a)
     const ascUs = [...byU.keys()].sort((a, b) => a - b)
+    const dimContext = !!focus || !!hiArrowKind || !!hiEdgeKey
 
     // ── 2A. Empirical Survival Nested Gradients (View A) ────────────────────
     if (t < 0.98) {
@@ -491,10 +756,10 @@
           !!focus &&
           (grp.some(g => g.tr.id === focus) ||
             ((focus === 'Lean4' || focus === 'Rocq9') && grp.some(g => g.tr.id === 'H_CLASSICAL')))
-        const dim = !!focus && !hi
+        const dim = dimContext && !hi
 
         const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(20, rU))
-        const maxA = hi ? (dark ? 0.3 : 0.25) : dim ? 0.035 : dark ? 0.14 : 0.13
+        const maxA = hi ? (dark ? 0.3 : 0.25) : dim ? 0.032 : dark ? 0.14 : 0.13
         for (let i = 0; i <= 22; i++) {
           const f = i / 22
           const r = f * rU
@@ -511,20 +776,20 @@
 
         ctx.beginPath()
         ctx.arc(cx, cy, rU, arcL, arcR)
-        ctx.strokeStyle = hexRgba(col, hi ? 0.88 : dim ? 0.14 : 0.44)
+        ctx.strokeStyle = hexRgba(col, hi ? 0.88 : dim ? 0.12 : 0.44)
         ctx.lineWidth = (hi ? 1.8 : 1.0) / Math.sqrt(zm)
         ctx.setLineDash([4 / zm, 3 / zm])
         ctx.stroke()
         ctx.setLineDash([])
 
-        const la = (-(arcDeg - 2) + uIdx * 6.4) * (Math.PI / 180)
+        const la = (-(arcDeg + 1.5) + uIdx * 5.6) * (Math.PI / 180)
         const lx = cx + rU * Math.cos(la)
         const ly = cy + rU * Math.sin(la)
         if (lx > 4 && ly > 14) {
           ctx.font = `600 ${(isNarrow ? 7.8 : 8.6) / Math.sqrt(zm)}px ${mono}`
           ctx.textAlign = 'left'
           ctx.fillStyle = col
-          ctx.fillText(`≤${fmtCompact(U)}`, Math.max(6, lx), ly - 3)
+          ctx.fillText(`≤${fmtCompact(U)}`, Math.max(6, lx), ly + 2)
         }
       })
 
@@ -543,7 +808,7 @@
       ctx.restore()
     }
 
-    // ── 2B. Logical Canopy 14 Concentric Halos (View B) ─────────────────────
+    // ── 2B. Logical Canopy 14 Concentric Halos + 3 Band Boundaries (View B) ─
     if (t > 0.02) {
       ctx.save()
       ctx.globalAlpha = t
@@ -554,10 +819,10 @@
         const rIn = tierRB(i - 1)
         const hi =
           focus === tr.id || ((focus === 'Lean4' || focus === 'Rocq9') && tr.id === 'H_CLASSICAL')
-        const dim = !!focus && !hi
+        const dim = dimContext && !hi
 
         const g = ctx.createRadialGradient(cx, cy, Math.max(0, rIn * 0.65), cx, cy, rOut)
-        const peak = hi ? (dark ? 0.3 : 0.25) : dim ? 0.03 : dark ? 0.115 : 0.11
+        const peak = hi ? (dark ? 0.3 : 0.25) : dim ? 0.028 : dark ? 0.115 : 0.11
         g.addColorStop(0.0, hexRgba(col, peak * 0.18))
         g.addColorStop(0.78, hexRgba(col, peak * 0.62))
         g.addColorStop(0.97, hexRgba(col, peak))
@@ -570,45 +835,80 @@
         ctx.fillStyle = g
         ctx.fill()
 
+        const isBandBorder = tr.id === 'H_FULL' || tr.ceiling
         ctx.beginPath()
         ctx.arc(cx, cy, rOut, arcL, arcR)
-        ctx.strokeStyle = tr.ceiling ? hexRgba(warnCol, 0.78) : hexRgba(col, hi ? 0.88 : dim ? 0.12 : 0.34)
-        ctx.lineWidth = (hi ? 1.8 : tr.ceiling ? 1.5 : 0.85) / Math.sqrt(zm)
+        ctx.strokeStyle = tr.ceiling
+          ? hexRgba(warnCol, 0.8)
+          : tr.id === 'H_FULL'
+            ? hexRgba(okCol, hi ? 0.9 : 0.65)
+            : hexRgba(col, hi ? 0.88 : dim ? 0.12 : 0.34)
+        ctx.lineWidth = (hi ? 1.8 : isBandBorder ? 1.45 : 0.85) / Math.sqrt(zm)
         ctx.setLineDash(tr.ceiling ? [5 / zm, 3 / zm] : [])
         ctx.stroke()
         ctx.setLineDash([])
       }
 
       if (!isNarrow) {
-        const aBr = (-36 * Math.PI) / 180
-        for (const [U, grp] of byU.entries()) {
-          const r0 = tierRB(grp[0]!.idx) - 12
+        // Left-side 3-band architectural labels (Live core / 0-axiom extensions / Relative axioms)
+        const bandMarkers: { idx: number; deg: number; label: string; col: string }[] = [
+          { idx: 3, deg: -158, label: 'live core · kernel.disp', col: okCol },
+          { idx: 7, deg: -152, label: '0-axiom ext · power_kernels', col: tealCol },
+          { idx: 12, deg: -144, label: 'relative axioms · model hyp.', col: irisCol },
+        ]
+        ctx.font = `600 ${8.0 / Math.sqrt(zm)}px ${mono}`
+        ctx.textAlign = 'right'
+        for (const bm of bandMarkers) {
+          const rB = tierRB(bm.idx) - 4
+          const aBand = (bm.deg * Math.PI) / 180
+          const tw = ctx.measureText(bm.label).width
+          const bx = Math.max(tw + 10, cx + rB * Math.cos(aBand) - 6)
+          const by = cy + rB * Math.sin(aBand)
+          if (by > 20) {
+            ctx.fillStyle = hexRgba(bm.col, dimContext ? 0.35 : 0.8)
+            ctx.fillText(bm.label, bx, by)
+          }
+        }
+
+        // Right-side U* brackets shifted clear of bug-hunters with strict monotonic Y spacing
+        const aBr = (-24 * Math.PI) / 180
+        let lastBrY = Infinity
+        const minGap = 12.5 / Math.sqrt(zm)
+        const sortedEntries = [...byU.entries()].sort((a, b) => a[0] - b[0])
+        for (const [U, grp] of sortedEntries) {
+          const r0 = tierRB(grp[0]!.idx) - 10
           const r1 = tierRB(grp[grp.length - 1]!.idx) - 2
           const info = tierCredenceInfo(U, mk, wVal, kVal)
           const x0 = cx + r0 * Math.cos(aBr)
           const y0 = cy + r0 * Math.sin(aBr)
           const x1 = cx + r1 * Math.cos(aBr)
           const y1 = cy + r1 * Math.sin(aBr)
-          const nx = -Math.sin(aBr) * 5
-          const ny = Math.cos(aBr) * 5
+          const nx = -Math.sin(aBr) * 4.5
+          const ny = Math.cos(aBr) * 4.5
           ctx.beginPath()
           ctx.moveTo(x0 - nx, y0 - ny)
           ctx.lineTo(x0, y0)
           ctx.lineTo(x1, y1)
           ctx.lineTo(x1 - nx, y1 - ny)
-          ctx.strokeStyle = hexRgba(warnCol, 0.72)
-          ctx.lineWidth = 1.6 / Math.sqrt(zm)
+          ctx.strokeStyle = hexRgba(warnCol, dimContext ? 0.28 : 0.7)
+          ctx.lineWidth = 1.5 / Math.sqrt(zm)
           ctx.stroke()
 
           const rMid = 0.5 * (r0 + r1)
+          let ty = cy + rMid * Math.sin(aBr) + 3
+          if (ty > lastBrY - minGap) {
+            ty = lastBrY - minGap
+          }
+          lastBrY = ty
+
           const medStr = info.q50 < 100 ? String(info.q50) : info.q50Text
           const brTxt = `≤${fmtCompact(U)} (med ${medStr})`
-          ctx.font = `600 ${8.3 / Math.sqrt(zm)}px ${mono}`
+          ctx.font = `600 ${8.0 / Math.sqrt(zm)}px ${mono}`
           ctx.textAlign = 'left'
-          ctx.fillStyle = warnCol
+          ctx.fillStyle = hexRgba(warnCol, dimContext ? 0.35 : 0.9)
           const tw = ctx.measureText(brTxt).width
-          const tx = Math.min(W - tw - 8, cx + rMid * Math.cos(aBr) + 8)
-          ctx.fillText(brTxt, tx, cy + rMid * Math.sin(aBr) + 3)
+          const tx = Math.min(W - tw - 8, cx + rMid * Math.cos(aBr) + 7)
+          ctx.fillText(brTxt, tx, ty)
         }
       }
       ctx.restore()
@@ -630,6 +930,7 @@
       prefDy: number
     }
     const pos: Record<string, DrawNode> = {}
+    const nextWorldPos = new Map<string, { px: number; py: number }>()
 
     const posA: Record<string, { r: number; ang: number }> = {
       H_PURE: { r: 0, ang: -90 },
@@ -668,13 +969,15 @@
       const r = lerp(a.r, rB, t)
       const ang = lerp(a.ang, -90, t)
       const rad = (ang * Math.PI) / 180
+      const px = cx + r * Math.cos(rad)
+      const py = cy + r * Math.sin(rad)
       pos[tr.id] = {
         id: tr.id,
         name: tr.name,
         kind: 'tier',
         imp: tr.imp,
-        px: cx + r * Math.cos(rad),
-        py: cy + r * Math.sin(rad),
+        px,
+        py,
         r,
         col: dark ? tr.dCol : tr.lCol,
         ceiling: tr.ceiling,
@@ -682,6 +985,7 @@
         prefAlign: 'center',
         prefDy: tr.id === 'H_PURE' ? 13 : t > 0.5 ? 3 : tr.id === 'H_FULL' ? 12 : -6,
       }
+      nextWorldPos.set(tr.id, { px, py })
     })
 
     if (showProvers) {
@@ -693,18 +997,21 @@
         const r = lerp(rA, rB, t)
         const ang = lerp(p.angA, p.angB, t)
         const rad = (ang * Math.PI) / 180
+        const px = cx + r * Math.cos(rad)
+        const py = cy + r * Math.sin(rad)
         pos[p.id] = {
           id: p.id,
           name: p.name,
           kind: 'prover',
           imp: p.imp,
-          px: cx + r * Math.cos(rad),
-          py: cy + r * Math.sin(rad),
+          px,
+          py,
           r,
           col: tealCol,
           prefAlign: 'center',
           prefDy: -6,
         }
+        nextWorldPos.set(p.id, { px, py })
       }
     }
 
@@ -730,6 +1037,7 @@
           prefAlign: 'center',
           prefDy: -6,
         }
+        nextWorldPos.set(inc.id, { px, py })
         if (inc.rFracA) {
           const hi = focus === inc.id
           ctx.save()
@@ -774,6 +1082,7 @@
           prefAlign: px < cx ? 'right' : 'left',
           prefDy: 3,
         }
+        nextWorldPos.set(d.id, { px, py })
       }
     }
 
@@ -785,18 +1094,21 @@
         const r = lerp(rA, rB, t)
         const ang = lerp(p.angA, p.angB, t)
         const rad = (ang * Math.PI) / 180
+        const px = cx + r * Math.cos(rad)
+        const py = cy + r * Math.sin(rad)
         pos[p.id] = {
           id: p.id,
           name: p.name,
           kind: p.open ? 'open' : 'math',
           imp: p.imp,
-          px: cx + r * Math.cos(rad),
-          py: cy + r * Math.sin(rad),
+          px,
+          py,
           r,
           col: warnCol,
           prefAlign: 'left',
           prefDy: 3,
         }
+        nextWorldPos.set(p.id, { px, py })
       }
     }
 
@@ -808,33 +1120,39 @@
         const r = lerp(rA, rB, t)
         const ang = lerp(h.angA, -42, t)
         const rad = (ang * Math.PI) / 180
+        const px = cx + r * Math.cos(rad)
+        const py = cy + r * Math.sin(rad)
         pos[h.id] = {
           id: h.id,
           name: h.name,
           kind: 'hunter',
           imp: h.imp,
-          px: cx + r * Math.cos(rad),
-          py: cy + r * Math.sin(rad),
+          px,
+          py,
           r,
           col: irisCol,
           prefAlign: t > 0.5 ? 'right' : 'left',
           prefDy: 3,
         }
+        nextWorldPos.set(h.id, { px, py })
       }
       const rOm = lerp(rL * 0.72, 92, t)
       const aOm = (-22 * Math.PI) / 180
+      const omX = cx + rOm * Math.cos(aOm)
+      const omY = cy + rOm * Math.sin(aOm)
       pos['P_OMEGA'] = {
         id: 'P_OMEGA',
         name: 'Ω (loop)',
         kind: 'loop',
         imp: 81,
-        px: cx + rOm * Math.cos(aOm),
-        py: cy + rOm * Math.sin(aOm),
+        px: omX,
+        py: omY,
         r: rOm,
         col: errCol,
         prefAlign: 'left',
         prefDy: 3,
       }
+      nextWorldPos.set('P_OMEGA', { px: omX, py: omY })
       for (const rf of CANOPY_REFUTED) {
         const r = lerp(Rmax * rf.rFrac, Rmax * (rf.rFrac + 0.04), t)
         const ang = (lerp(rf.angA, rf.angB, t) * Math.PI) / 180
@@ -852,6 +1170,7 @@
           prefAlign: 'center',
           prefDy: -6,
         }
+        nextWorldPos.set(rf.id, { px, py })
         const ug = ctx.createRadialGradient(px, py, 3, px, py, 30)
         ug.addColorStop(0, hexRgba(errCol, 0.26))
         ug.addColorStop(1, hexRgba(errCol, 0))
@@ -861,8 +1180,9 @@
         ctx.fill()
       }
     }
+    worldPositions = nextWorldPos
 
-    // ── 4. Connected Set & Constellation Arrows ─────────────────────────────
+    // ── 4. Connected Set & Constellation Arrows (with Kind + Single-Edge Highlight) ──
     const connectedToFocus = new Set<string>()
     if (focus) {
       for (const e of edges) {
@@ -870,10 +1190,24 @@
         else if (e.to === focus && pos[e.from]) connectedToFocus.add(e.from)
       }
     }
+    if (hiEdge) {
+      if (pos[hiEdge.from]) connectedToFocus.add(hiEdge.from)
+      if (pos[hiEdge.to]) connectedToFocus.add(hiEdge.to)
+    }
+    if (hiArrowKind) {
+      for (const e of edges) {
+        if (e.kind === hiArrowKind && pos[e.from] && pos[e.to]) {
+          connectedToFocus.add(e.from)
+          connectedToFocus.add(e.to)
+        }
+      }
+    }
 
+    const nextDrawnArrows: DrawnArrowHit[] = []
     if (showArrows) {
       const lwScale = 1 / Math.sqrt(zm)
       const edgeColor = (kind: CanopyEdgeKind, alpha: number) => {
+        if (kind === 'proves_sound') return hexRgba(tealCol, alpha)
         if (kind === 'stronger') return hexRgba(okCol, alpha)
         if (kind === 'equiv') return hexRgba(tealCol, alpha)
         if (kind === 'incomp') return hexRgba(blossomCol, alpha)
@@ -886,64 +1220,131 @@
         const a = pos[e.from]
         const b = pos[e.to]
         if (!a || !b) continue
-        const isHit = focus === e.from || focus === e.to
+        const ek = edgeKey(e)
+        const isExactEdge = hiEdgeKey === ek
+        const isKindMatch = hiArrowKind === e.kind
+        const isNodeHit = focus === e.from || focus === e.to
+        const isHighlighted = isExactEdge || isKindMatch || isNodeHit
 
-        // At rest (not focused), keep arrows restrained so the canopy breathes;
-        // when a node is selected/hovered, illuminate ALL its real connections!
-        if (!isHit) {
-          if (e.kind === 'stronger') {
-            if (a.kind !== 'tier' || b.kind !== 'tier' || t > 0.72) continue
-          } else if (e.kind === 'equiv') {
-            const major = (e.from === 'Rocq9' && e.to === 'Lean4') || (e.from === 'Lean4' && e.to === 'H_CLASSICAL')
-            if (!major) continue
-          } else if (e.kind === 'certifies') {
-            // At rest, show only the flagship H_TG -> M_ZF and H_FULL -> M_PA / H_SUPER -> M_FULL arcs
-            if (b.kind !== 'hunter') continue
-          } else if (e.kind === 'blocks') {
-            if (t > 0.75 || a.imp < 75 || b.kind !== 'tier') continue
-          } else if (e.kind === 'refutes') {
-            if (e.from !== 'P_OMEGA') continue
+        // Decide resting visibility when not specifically highlighted
+        if (!isHighlighted) {
+          if (hiArrowKind || hiEdgeKey) {
+            // While an arrow kind or single arrow is spotlighted, keep other resting arrows super faint or skip noisy ones
+            if (e.kind === 'stronger' && (a.kind !== 'tier' || b.kind !== 'tier')) continue
+            if (e.kind === 'certifies' && b.kind !== 'hunter') continue
+            if (e.kind === 'proves_sound') continue
+            if (e.kind === 'blocks' && a.imp < 75) continue
+            if (e.kind === 'equiv' && e.from !== 'Lean4' && e.from !== 'Rocq9') continue
+            if (e.kind === 'refutes' && e.from !== 'P_OMEGA') continue
+          } else {
+            if (e.kind === 'proves_sound') {
+              // At rest, always display what proves Disp's live W-tree Kernel sound!
+              const flagship =
+                (e.from === 'Lean4' && e.to === 'H_FULL') ||
+                (e.from === 'Rocq9' && e.to === 'H_FULL') ||
+                (e.from === 'H_SUPER' && e.to === 'H_FULL')
+              if (!flagship) continue
+            } else if (e.kind === 'stronger') {
+              if (a.kind !== 'tier' || b.kind !== 'tier' || t > 0.72) continue
+            } else if (e.kind === 'equiv') {
+              const major =
+                (e.from === 'Rocq9' && e.to === 'Lean4') ||
+                (e.from === 'Lean4' && e.to === 'H_CLASSICAL')
+              if (!major) continue
+            } else if (e.kind === 'certifies') {
+              if (b.kind !== 'hunter') continue
+            } else if (e.kind === 'blocks') {
+              if (t > 0.75 || a.imp < 75 || b.kind !== 'tier') continue
+            } else if (e.kind === 'refutes') {
+              if (e.from !== 'P_OMEGA') continue
+            }
           }
         }
 
         const baseA =
-          e.kind === 'equiv' || e.kind === 'incomp'
-            ? 0.78
-            : e.kind === 'refutes'
-              ? 0.74
-              : e.kind === 'certifies'
-                ? 0.58
-                : 0.42
-        const alpha = !focus
-          ? e.kind === 'stronger'
-            ? baseA * (1 - t / 0.72)
-            : baseA
-          : isHit
-            ? 0.96
-            : baseA * 0.16
+          e.kind === 'proves_sound'
+            ? 0.62
+            : e.kind === 'equiv' || e.kind === 'incomp'
+              ? 0.76
+              : e.kind === 'refutes'
+                ? 0.74
+                : e.kind === 'certifies'
+                  ? 0.56
+                  : 0.42
 
-        drawArcArrow(ctx, a, b, {
+        let alpha: number
+        if (isExactEdge) {
+          alpha = 1.0
+        } else if (hiEdgeKey) {
+          alpha = isNodeHit || isKindMatch ? 0.42 : 0.1
+        } else if (hiArrowKind) {
+          alpha = isKindMatch ? 0.94 : 0.08
+        } else if (focus) {
+          alpha = isNodeHit ? 0.96 : baseA * 0.14
+        } else {
+          alpha = e.kind === 'stronger' ? baseA * (1 - t / 0.72) : baseA
+        }
+
+        const width =
+          (isExactEdge
+            ? 2.7
+            : isKindMatch || isNodeHit
+              ? 1.9
+              : e.kind === 'proves_sound'
+                ? 1.45
+                : e.kind === 'refutes'
+                  ? 1.3
+                  : 1.0) * lwScale
+
+        const bend =
+          e.kind === 'proves_sound'
+            ? 0.18
+            : e.kind === 'certifies' || e.kind === 'equiv' || e.kind === 'incomp'
+              ? -0.12
+              : 0.1
+
+        const geom = drawArcArrow(ctx, a, b, {
           color: edgeColor(e.kind, alpha),
-          width: (isHit ? 1.85 : e.kind === 'refutes' ? 1.3 : 1.0) * lwScale,
+          width,
           double: e.kind === 'equiv',
           dash:
             e.kind === 'incomp'
               ? [3 * lwScale, 2.5 * lwScale]
               : e.kind === 'certifies'
                 ? [2 * lwScale, 2.5 * lwScale]
-                : e.kind === 'blocks' || e.kind === 'refutes'
-                  ? [4 * lwScale, 2.5 * lwScale]
-                  : undefined,
+                : e.kind === 'blocks'
+                  ? [5.5 * lwScale, 2.8 * lwScale]
+                  : e.kind === 'refutes'
+                    ? [4 * lwScale, 2.2 * lwScale]
+                    : undefined,
           arrow: e.kind !== 'equiv' && e.kind !== 'incomp',
-          arrowSize: (isHit ? 5.2 : 4.0) * lwScale,
-          bend: e.kind === 'certifies' || e.kind === 'equiv' || e.kind === 'incomp' ? -0.12 : 0.1,
+          arrowSize: (isExactEdge ? 6.4 : isKindMatch || isNodeHit ? 5.2 : 4.2) * lwScale,
+          bend,
           trimA: 6 / zm,
           trimB: 9 / zm,
+          glow: isExactEdge,
         })
+
+        if (geom && alpha >= 0.15) {
+          const sp0 = toScreen(geom.p0x, geom.p0y)
+          const sc = toScreen(geom.cx, geom.cy)
+          const sp1 = toScreen(geom.p1x, geom.p1y)
+          nextDrawnArrows.push({
+            key: ek,
+            edge: e,
+            p0x: sp0.sx,
+            p0y: sp0.sy,
+            cx: sc.sx,
+            cy: sc.sy,
+            p1x: sp1.sx,
+            p1y: sp1.sy,
+          })
+        }
       }
     }
+    drawnArrows = nextDrawnArrows
 
-    // Focal glow at Concrete
+    // Focal glow at Concrete Eval
     const fglow = ctx.createRadialGradient(cx, cy, 1, cx, cy, 20)
     fglow.addColorStop(0, hexRgba(okCol, dark ? 0.88 : 0.7))
     fglow.addColorStop(1, hexRgba(okCol, 0))
@@ -952,7 +1353,7 @@
     ctx.arc(cx, cy, 20, 0, Math.PI * 2)
     ctx.fill()
 
-    ctx.restore() // Back to crisp 1:1 screen pixels for stars, selection rings & decluttered typography!
+    ctx.restore() // Crisp 1:1 screen pixels for stars, rings & typography
 
     // ── 5. Screen-Space Stars + Importance-Ordered Clutter Packing ──────────
     const allNodes = Object.values(pos)
@@ -961,7 +1362,6 @@
       screenPts.set(n.id, toScreen(n.px, n.py))
     }
 
-    // Local crowd density computed in SCREEN space (so zooming in naturally declutters!)
     const localCrowd = new Map<string, number>()
     for (const a of allNodes) {
       const sa = screenPts.get(a.id)!
@@ -974,7 +1374,6 @@
       localCrowd.set(a.id, crowd)
     }
 
-    // Draw every marker dot first + build hit registry
     const nextHits: HitEntry[] = []
     for (const n of allNodes) {
       const { sx, sy } = screenPts.get(n.id)!
@@ -983,12 +1382,17 @@
 
       const isSel = sel === n.id
       const isHov = hov === n.id
-      const hi = isSel || isHov
+      const isEdgeEnd = !!hiEdge && (hiEdge.from === n.id || hiEdge.to === n.id)
+      const hi = isSel || isHov || isEdgeEnd
+      const isDimNode = dimContext && !hi && !connectedToFocus.has(n.id)
       const scale = 0.65 + 0.55 * ((n.imp - 40) / 60)
 
-      if (isSel) {
+      ctx.save()
+      if (isDimNode) ctx.globalAlpha = 0.35
+
+      if (isSel || isEdgeEnd) {
         ctx.beginPath()
-        ctx.arc(sx, sy, 9.5, 0, Math.PI * 2)
+        ctx.arc(sx, sy, isSel ? 9.5 : 8.0, 0, Math.PI * 2)
         ctx.fillStyle = hexRgba(n.col, dark ? 0.25 : 0.2)
         ctx.fill()
         ctx.strokeStyle = n.col
@@ -999,7 +1403,7 @@
       if (n.kind === 'hunter') {
         drawDiamond(ctx, sx, sy, hi ? 4.6 : 3.2 * scale, irisCol, dark)
       } else if (n.kind === 'code' || n.kind === 'caught') {
-        const s = hi ? 3.8 : 2.6 * scale
+        const s = hi ? 3.8 : 2.7 * scale
         ctx.fillStyle = n.col
         ctx.fillRect(sx - s, sy - s, s * 2, s * 2)
       } else if (n.kind === 'math' || n.kind === 'open') {
@@ -1033,23 +1437,30 @@
       } else {
         if (t < 0.65 || hi) {
           ctx.beginPath()
-          ctx.arc(sx, sy, hi ? 3.8 : 2.2 * scale, 0, Math.PI * 2)
+          ctx.arc(sx, sy, hi ? 4.0 : 2.3 * scale, 0, Math.PI * 2)
           ctx.fillStyle = n.col
           ctx.fill()
         }
       }
+      ctx.restore()
     }
     hitEntries = nextHits
 
-    // Detail slider + zoom-in bonus control threshold & clearance!
-    const dNorm = Math.min(1, det / 100 + (zm - 1) * 0.25)
-    const minImp = 92 - dNorm * 58
-    const padX = lerp(isNarrow ? 16 : 22, 2.5, dNorm)
+    // Detail slider + generous zoom-in clutter relaxation!
+    const dNorm = Math.min(1, det / 100 + (zm - 1) * 0.32)
+    const minImp = 92 - dNorm * 60
+    const padX = lerp(isNarrow ? 16 : 22, 2.0, dNorm)
     const padY = lerp(isNarrow ? 11 : 14, 1.5, dNorm)
 
     const sorted = [...allNodes].sort((a, b) => {
-      const pa = (a.id === focus ? 2000 : 0) + (connectedToFocus.has(a.id) ? 350 : 0) + a.imp
-      const pb = (b.id === focus ? 2000 : 0) + (connectedToFocus.has(b.id) ? 350 : 0) + b.imp
+      const pa =
+        (a.id === focus || (hiEdge && (hiEdge.from === a.id || hiEdge.to === a.id)) ? 2000 : 0) +
+        (connectedToFocus.has(a.id) ? 350 : 0) +
+        a.imp
+      const pb =
+        (b.id === focus || (hiEdge && (hiEdge.from === b.id || hiEdge.to === b.id)) ? 2000 : 0) +
+        (connectedToFocus.has(b.id) ? 350 : 0) +
+        b.imp
       return pb - pa
     })
 
@@ -1063,7 +1474,8 @@
     for (const n of sorted) {
       const { sx, sy } = screenPts.get(n.id)!
       if (sx < 4 || sx > W - 4 || sy < 10 || sy > H - 4) continue
-      const hi = focus === n.id
+      const isEdgeEnd = !!hiEdge && (hiEdge.from === n.id || hiEdge.to === n.id)
+      const hi = focus === n.id || isEdgeEnd
       const isConn = connectedToFocus.has(n.id)
       const crowd = localCrowd.get(n.id) ?? 0
       const effMin = minImp - (crowd <= 1 ? 8 * dNorm : 0) + (crowd >= 4 ? 5 : 0)
@@ -1100,7 +1512,12 @@
                 { align: 'center', dx: 0, dy: -6 },
               ]
 
-      let chosen: { tx: number; ty: number; align: CanvasTextAlign; box: { x0: number; x1: number; y0: number; y1: number } } | null = null
+      let chosen: {
+        tx: number
+        ty: number
+        align: CanvasTextAlign
+        box: { x0: number; x1: number; y0: number; y1: number }
+      } | null = null
       for (const c of candidates) {
         let tx = sx + c.dx
         const ty = sy + c.dy
@@ -1131,7 +1548,7 @@
       placedBoxes.push(chosen.box)
       labeled++
 
-      const alpha = hi ? 1.0 : focus && !isConn ? 0.36 : 0.7 + 0.3 * impT
+      const alpha = hi ? 1.0 : dimContext && !isConn ? 0.3 : 0.72 + 0.28 * impT
       const textCol =
         n.kind === 'tier' ? (n.ceiling ? warnCol : n.workhorse ? okCol : fg) : n.kind === 'incomp' ? fg : n.col
 
@@ -1154,7 +1571,7 @@
     const modeTag =
       t < 0.5
         ? `Empirical radius · ${ascUs.length} verified U* rims on ${mk.toUpperCase()}`
-        : `Logical canopy · 14 nested tiers`
+        : `Logical canopy · 14 nested Disp checker tiers`
     ctx.font = `500 9px ${mono}`
     ctx.textAlign = 'left'
     ctx.fillStyle = faintFg
@@ -1163,34 +1580,36 @@
 </script>
 
 <div class="canopy-wrap" data-testid="canopy-horizon">
-  <!-- Human-written introductory context (disp / dither.link voice — no AI card grid) -->
+  <!-- Author-voice introductory context (disp / dither.link voice) -->
   <div class="canopy-lede">
     <p>
-      In disp, a type checker is just an ordinary program that checks other programs—confirming that
-      halting ones finish and looping ones don't sneak through as proofs. Stronger checkers can certify
-      more programs (general recursion, W-trees, impredicative polymorphism), at the cost of trusting
-      stronger math or a bigger kernel. Because a sound checker cannot prove its own consistency (Gödel),
-      every checker eventually runs into programs it cannot settle, no matter how long you wait.
+      In disp, a type checker is an ordinary program that checks other programs—confirming that halting ones
+      finish and looping ones don't sneak through as proofs. Stronger checkers can certify more programs
+      (tree recursion, W-trees, impredicative polymorphism), at the cost of trusting stronger math or a bigger
+      kernel. Because a sound checker cannot prove its own consistency (Gödel), every checker eventually runs
+      into programs it cannot settle, no matter how long you wait.
     </p>
     <p>
-      This map puts disp's checkers and landmark programs in one space radiating out from concrete checks
-      (<code>2 + 2 = 4</code>) at the bottom. Distance from the center is program size (Turing states,
-      tree-calculus nodes, or BLC bits), past the solved frontier <code>L</code> where every tiny program
-      is already decided. Each nested gradient fades with our estimated chance that a checker still decides
-      every program up to that size, hitting zero at a concrete <em>bug-hunter</em> (<code>U*</code>)—a
-      program that loops forever iff that theory is consistent, so the checker itself can't prove it loops.
-      Left shows sibling proof assistants and incomparable axiom branches (<code>∥</code>); right shows
-      real disp code, classic and open math problems, bug-hunters, and broken checkers refuted on
-      <code>Ω</code>.
+      Every ring or center-spine dot on this map is one of disp's <strong>14 runnable checker layers</strong>:
+      the bottom four (<code>Concrete Eval</code> → <code>W-tree Kernel</code>) are the live everyday stack
+      inside <code>core/kernel.disp</code>; the middle four (<code>Universe Factory</code> →
+      <code>Impredicative (Fω)</code>) are stronger computational extensions in
+      <code>core/power_kernels.disp</code>, still proved sound in bare Lean 4 and Rocq 9 with zero extra
+      axioms; the top six (<code>Classical ZFC</code> → <code>Vopěnka</code>) cross the Gödel ceiling into
+      classical and large-cardinal tiers proved relatively sound modulo set-theory model assumptions. The
+      small green and red <strong>squares</strong> down near the origin aren't checker rungs—they're concrete
+      disp programs (<code>Nat.add</code>, <code>List.reverse</code>, <code>Wasm.add_checked</code>,
+      <code>fast_dbl ≡ dbl</code>, and caught bugs like <code>buggy_dbl</code>) sitting close to the center
+      because they're tiny everyday code well inside the live kernel's reach.
     </p>
     <p class="lede-note">
-      <strong>Empirical Horizon</strong> (default) uses true program size, which honestly lumps several
-      tiers onto the same rim on Turing machines until better golf records separate them (switch to
-      <em>Tree · BT(n)</em> to watch them spread out). <strong>Logical Canopy</strong> spaces all 14
-      nested tiers evenly so you can read the hierarchy without bunching. <em>Bounds (<code>L</code>,
-      <code>U*</code>) are machine-verified; the fade curves are a two-hump credence model, not a theorem,
-      and conceptual landmarks like Collatz or external provers are placed roughly by proof strength.
-      Click or tap any dot—even a faint unlabeled star—to inspect its bounds and connections.</em>
+      <strong>Empirical Horizon</strong> (default) maps distance from the center to program size (Turing
+      states, tree-calculus nodes, or BLC bits) past the solved frontier <code>L</code>; each nested gradient
+      fades with our estimated chance that a checker still decides every program up to that size, hitting zero
+      at a verified bug-hunter diamond (<code>U*</code>). <strong>Logical Canopy</strong> spaces all 14 tiers
+      evenly so you can read the ladder without bunching. <em>Hover or click any arrow type below to spotlight
+      those relations across the map, hover an arrow directly on the canvas to read it, or double-click /
+      pinch to zoom up to 5×.</em>
     </p>
   </div>
 
@@ -1278,8 +1697,9 @@
 
   <!-- Layer Chips + Live Density Count -->
   <div class="canopy-chips">
+    <span class="kicker chip-kicker">Layers</span>
     <button type="button" class="lchip" class:on={layers.code} onclick={() => (layers.code = !layers.code)}>
-      <i class="sw sw-ok"></i>Disp code
+      <i class="sw sw-sq sw-ok"></i>Disp programs
     </button>
     <button type="button" class="lchip" class:on={layers.provers} onclick={() => (layers.provers = !layers.provers)}>
       <i class="sw sw-teal"></i>Provers
@@ -1291,7 +1711,7 @@
       <i class="sw sw-warn"></i>Math &amp; open
     </button>
     <button type="button" class="lchip" class:on={layers.hunters} onclick={() => (layers.hunters = !layers.hunters)}>
-      <i class="sw sw-iris"></i>Bug-hunters &amp; refuted
+      <i class="sw sw-dia sw-iris"></i>Bug-hunters &amp; refuted
     </button>
     <button type="button" class="lchip" class:on={layers.arrows} onclick={() => (layers.arrows = !layers.arrows)}>
       <i class="sw sw-muted"></i>Arrows
@@ -1301,6 +1721,65 @@
     </span>
   </div>
 
+  <!-- Interactive Arrow Type Highlight Bar -->
+  <div class="canopy-arrows" role="group" aria-label="Highlight arrows by relation type" data-testid="canopy-arrow-bar">
+    <span class="kicker chip-kicker">Arrows</span>
+    {#each ARROW_TYPES as at (at.kind)}
+      <button
+        type="button"
+        class="achip"
+        class:pinned={pinnedArrowKind === at.kind}
+        class:lit={activeArrowKind === at.kind}
+        data-color={at.colorToken}
+        data-testid={`canopy-arrow-${at.kind}`}
+        title={at.desc}
+        onmouseenter={() => (hoveredArrowKind = at.kind)}
+        onmouseleave={() => {
+          if (hoveredArrowKind === at.kind) hoveredArrowKind = null
+        }}
+        onclick={() => toggleArrowKind(at.kind)}
+      >
+        <svg class="aswatch" viewBox="0 0 24 10" width="22" height="10" aria-hidden="true">
+          {#if at.strokeStyle === 'double'}
+            <line x1="1" y1="3.4" x2="23" y2="3.4" stroke="currentColor" stroke-width="1.35" />
+            <line x1="1" y1="6.8" x2="23" y2="6.8" stroke="currentColor" stroke-width="1.35" />
+          {:else if at.strokeStyle === 'short-dash'}
+            <line x1="1" y1="5" x2="23" y2="5" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3.2 2.4" />
+          {:else}
+            <line
+              x1="1"
+              y1="5"
+              x2="18.5"
+              y2="5"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-dasharray={at.strokeStyle === 'dot-arrow'
+                ? '2 2.4'
+                : at.strokeStyle === 'long-dash-arrow'
+                  ? '5 2.4'
+                  : at.strokeStyle === 'err-dash-arrow'
+                    ? '3.6 2'
+                    : undefined}
+            />
+            <polygon points="23.5,5 17.5,2 17.5,8" fill="currentColor" />
+          {/if}
+        </svg>
+        <span class="achip-lbl">{at.shortLabel}</span>
+        <span class="achip-cnt">{arrowCounts[at.kind]}</span>
+      </button>
+    {/each}
+    {#if pinnedArrowKind}
+      <button
+        type="button"
+        class="aclear"
+        data-testid="canopy-arrow-clear"
+        onclick={() => (pinnedArrowKind = null)}
+      >
+        Clear ×
+      </button>
+    {/if}
+  </div>
+
   <!-- Main Responsive Split: Canvas + Click-to-Inspect Sidebar -->
   <div class="canopy-grid">
     <div class="canopy-stage" bind:this={stageEl}>
@@ -1308,50 +1787,156 @@
       <canvas
         bind:this={canvasEl}
         tabindex="0"
-        aria-label="Interactive proof-power canopy and Busy Horizon map. Click or tap any landmark dot to inspect its bounds and connections."
+        aria-label="Interactive proof-power canopy and Busy Horizon map. Click or tap any landmark or arrow to inspect it, double-click or pinch to zoom."
+        class:can-pan={camZoom.current > 1.01}
+        class:is-panning={isDragging}
+        class:is-pointer={!!hoveredId || !!hoveredEdgeKey}
         style:height={`${canvasHeight}px`}
+        style:touch-action={camZoom.current > 1.01 ? 'none' : 'pan-y'}
         onpointerdown={onPointerDown}
         onpointermove={onPointerMove}
         onpointerup={onPointerUp}
+        onpointercancel={onPointerCancel}
         onpointerleave={onPointerLeave}
+        ondblclick={onDblClick}
         onwheel={onWheel}
         onkeydown={onKeyDown}
       ></canvas>
 
-      <!-- Subtle zoom controls (great on mobile & for inspecting dense rims) -->
-      <div class="zoom-bar" aria-label="Zoom controls">
-        <button type="button" title="Zoom out" aria-label="Zoom out" onclick={() => setZoom(zoomLevel / 1.3)}>−</button>
-        <span class="zoom-val">{Math.round(zoomLevel * 100)}%</span>
-        <button type="button" title="Zoom in" aria-label="Zoom in" onclick={() => setZoom(zoomLevel * 1.3)}>+</button>
-        {#if zoomLevel > 1.01}
-          <button type="button" title="Reset view" onclick={() => setZoom(1)}>Reset</button>
+      <!-- Live hovered / selected arrow readout pill (bottom-left of canvas) -->
+      {#if activeEdge}
+        {@const fromNode = catalog.get(activeEdge.from)}
+        {@const toNode = catalog.get(activeEdge.to)}
+        {@const aMeta = ARROW_TYPE_BY_KIND[activeEdge.kind]}
+        {#if fromNode && toNode}
+          <div class="edge-toast" data-color={aMeta.colorToken} data-testid="canopy-edge-toast">
+            <span class="edge-toast-kind">{aMeta.symbol} {aMeta.shortLabel}</span>
+            <span class="edge-toast-pair">{fromNode.name} → {toNode.name}</span>
+            {#if activeEdge.note}<span class="edge-toast-note">· {activeEdge.note}</span>{/if}
+          </div>
+        {/if}
+      {:else if camZoom.current <= 1.01}
+        <div class="canvas-hint" aria-hidden="true">
+          Double-click or Ctrl+scroll to zoom · hover arrows to inspect
+        </div>
+      {/if}
+
+      <!-- Upgraded zoom controls (up to 5×, smooth animation, Focus, wheel-zoom toggle) -->
+      <div class="zoom-bar" aria-label="Zoom controls" data-testid="canopy-zoom-bar">
+        <button
+          type="button"
+          title="Zoom out (−)"
+          aria-label="Zoom out"
+          data-testid="canopy-zoom-out"
+          onclick={() => setZoom(camZoom.current / 1.4, undefined, undefined, true)}
+        >
+          −
+        </button>
+        <span class="zoom-val" data-testid="canopy-zoom-val">{Math.round(camZoom.current * 100)}%</span>
+        <button
+          type="button"
+          title="Zoom in (+)"
+          aria-label="Zoom in"
+          data-testid="canopy-zoom-in"
+          onclick={() => setZoom(camZoom.current * 1.4, undefined, undefined, true)}
+        >
+          +
+        </button>
+        {#if selectedId}
+          <button
+            type="button"
+            class="z-pill z-focus"
+            title="Zoom and center on selected landmark"
+            data-testid="canopy-zoom-focus"
+            onclick={() => selectedId && focusOnLandmark(selectedId, 2.4)}
+          >
+            Focus
+          </button>
+        {:else if activeEdge}
+          <button
+            type="button"
+            class="z-pill z-focus"
+            title="Zoom and center on this arrow"
+            onclick={() => activeEdge && focusOnEdge(activeEdge)}
+          >
+            Focus
+          </button>
+        {/if}
+        <button
+          type="button"
+          class="z-pill z-wheel"
+          class:on={wheelZoomLocked}
+          title={wheelZoomLocked ? 'Disable direct mouse-wheel zoom' : 'Enable direct mouse-wheel zoom'}
+          aria-pressed={wheelZoomLocked}
+          data-testid="canopy-wheel-toggle"
+          onclick={() => (wheelZoomLocked = !wheelZoomLocked)}
+        >
+          Wheel
+        </button>
+        {#if camZoom.current > 1.01}
+          <button
+            type="button"
+            class="z-pill"
+            title="Reset zoom (0)"
+            data-testid="canopy-zoom-reset"
+            onclick={() => setZoom(1, undefined, undefined, true)}
+          >
+            Reset
+          </button>
         {/if}
       </div>
     </div>
 
     <!-- Detail Sidebar (desktop right rail / mobile card below canvas) -->
-    <aside class="canopy-side" aria-label="Landmark details" data-testid="canopy-sidebar">
+    <aside class="canopy-side" aria-label="Landmark and arrow details" data-testid="canopy-sidebar">
+      {#if pinnedArrowKind && selectedMeta}
+        {@const am = ARROW_TYPE_BY_KIND[pinnedArrowKind]}
+        <div class="pin-banner" data-color={am.colorToken}>
+          <span>Highlighting <strong>{am.symbol} {am.label}</strong></span>
+          <button type="button" onclick={() => (pinnedArrowKind = null)}>×</button>
+        </div>
+      {/if}
+
       {#if selectedMeta}
         <div class="side-head">
           <div class="side-title-col">
-            <span class="kind-pill" data-kind={selectedMeta.kind}>{kindLabel(selectedMeta.kind)}</span>
+            <div class="pill-row">
+              <span class="kind-pill" data-kind={selectedMeta.kind}>{kindLabel(selectedMeta.kind)}</span>
+              {#if selectedMeta.tierDef}
+                {@const bMeta = TIER_BANDS[selectedMeta.tierDef.band]}
+                <span class="band-pill" data-band={selectedMeta.tierDef.band}>{bMeta.badge}</span>
+              {/if}
+            </div>
             <h3 data-testid="canopy-selected-title">{selectedMeta.name}</h3>
+            {#if selectedMeta.subtitle}
+              <div class="side-sub">{selectedMeta.subtitle}</div>
+            {/if}
             <div class="side-tags">
               {#if selectedMeta.tag}<span class="tag-pill">{selectedMeta.tag}</span>{/if}
               {#if selectedMeta.raw && selectedMeta.raw !== selectedMeta.name}
                 <span class="tag-pill mono">{selectedMeta.raw}</span>
               {/if}
-              <span class="tag-pill mono">imp {selectedMeta.imp}</span>
             </div>
           </div>
-          <button
-            type="button"
-            class="close-btn"
-            aria-label="Clear selection"
-            onclick={() => (selectedId = null)}
-          >
-            ×
-          </button>
+          <div class="head-actions">
+            <button
+              type="button"
+              class="icon-btn"
+              title="Zoom in on this landmark"
+              aria-label="Zoom in on this landmark"
+              onclick={() => selectedId && focusOnLandmark(selectedId, 2.5)}
+            >
+              ⌖
+            </button>
+            <button
+              type="button"
+              class="icon-btn"
+              aria-label="Clear selection"
+              onclick={() => (selectedId = null)}
+            >
+              ×
+            </button>
+          </div>
         </div>
 
         <p class="side-desc">{selectedMeta.desc}</p>
@@ -1392,7 +1977,11 @@
           {/if}
         {:else if selectedMeta.x !== undefined}
           <div class="side-box">
-            <div class="box-k">Size on {cfg.shortLabel}</div>
+            <div class="box-k">
+              {selectedMeta.kind === 'code' || selectedMeta.kind === 'caught'
+                ? 'Checked program placement'
+                : `Size on ${cfg.shortLabel}`}
+            </div>
             <div class="cred-row">
               <span>{selectedMeta.kind === 'hunter' ? 'Verified size' : 'Plotted at'}</span>
               <code>{fmtCompact(selectedMeta.x)} {cfg.unit}</code>
@@ -1401,7 +1990,7 @@
               {@const host = catalog.get(selectedMeta.tier)}
               {#if host}
                 <div class="cred-row">
-                  <span>Proof band</span>
+                  <span>{selectedMeta.kind === 'code' ? 'Minimal checker' : 'Proof band'}</span>
                   <button type="button" class="inline-jump" onclick={() => selectLandmark(host.id)}>
                     {host.name} →
                   </button>
@@ -1436,14 +2025,26 @@
         {/if}
 
         <div class="side-sec">
-          <div class="box-k">Connects to ({selectedConnections.length})</div>
+          <div class="box-k">Connects to ({selectedConnections.length}) · hover to light arrow</div>
           {#if selectedConnections.length > 0}
             <div class="conn-list" data-testid="canopy-connections">
               {#each selectedConnections as conn (`${conn.edgeKind}-${conn.otherId}-${conn.direction}`)}
+                {@const matchEdge = allEdges.find(
+                  e =>
+                    e.kind === conn.edgeKind &&
+                    ((e.from === selectedId && e.to === conn.otherId) ||
+                      (e.to === selectedId && e.from === conn.otherId)),
+                )}
                 <button
                   type="button"
                   class="conn-item"
                   data-edge={conn.edgeKind}
+                  onmouseenter={() => {
+                    if (matchEdge) hoveredEdgeKey = edgeKey(matchEdge)
+                  }}
+                  onmouseleave={() => {
+                    if (matchEdge && hoveredEdgeKey === edgeKey(matchEdge)) hoveredEdgeKey = null
+                  }}
                   onclick={() => selectLandmark(conn.otherId)}
                 >
                   <span class="conn-badge" data-edge={conn.edgeKind}>{conn.badge}</span>
@@ -1453,18 +2054,115 @@
               {/each}
             </div>
           {:else}
-            <p class="empty-hint">Open landmark — no hard edges pinned yet on this model.</p>
+            <p class="empty-hint">Open landmark—no hard edges pinned yet on this model.</p>
           {/if}
+        </div>
+      {:else if selectedEdgeKey && activeEdge}
+        {@const aMeta = ARROW_TYPE_BY_KIND[activeEdge.kind]}
+        {@const srcNode = catalog.get(activeEdge.from)}
+        {@const dstNode = catalog.get(activeEdge.to)}
+        <div class="side-head">
+          <div class="side-title-col">
+            <span class="kind-pill" data-color={aMeta.colorToken}>{aMeta.symbol} {aMeta.label}</span>
+            <h3 data-testid="canopy-selected-title">
+              {srcNode?.name ?? activeEdge.from} → {dstNode?.name ?? activeEdge.to}
+            </h3>
+          </div>
+          <div class="head-actions">
+            <button
+              type="button"
+              class="icon-btn"
+              title="Zoom to this arrow"
+              onclick={() => focusOnEdge(activeEdge)}
+            >
+              ⌖
+            </button>
+            <button
+              type="button"
+              class="icon-btn"
+              aria-label="Clear arrow selection"
+              onclick={() => (selectedEdgeKey = null)}
+            >
+              ×
+            </button>
+          </div>
+        </div>
+        {#if activeEdge.note}
+          <div class="side-box">
+            <div class="box-k">Evidence / witness</div>
+            <div class="box-v">{activeEdge.note}</div>
+          </div>
+        {/if}
+        <p class="side-desc">{aMeta.desc}</p>
+        <div class="side-sec">
+          <div class="box-k">Jump to endpoints</div>
+          <div class="conn-list">
+            {#if srcNode}
+              <button type="button" class="conn-item" onclick={() => selectLandmark(srcNode.id)}>
+                <span class="conn-badge" data-edge={activeEdge.kind}>From</span>
+                <span class="conn-name">{srcNode.name}</span>
+              </button>
+            {/if}
+            {#if dstNode}
+              <button type="button" class="conn-item" onclick={() => selectLandmark(dstNode.id)}>
+                <span class="conn-badge" data-edge={activeEdge.kind}>To</span>
+                <span class="conn-name">{dstNode.name}</span>
+              </button>
+            {/if}
+          </div>
+        </div>
+      {:else if pinnedArrowKind}
+        {@const am = ARROW_TYPE_BY_KIND[pinnedArrowKind]}
+        <div class="side-head">
+          <div class="side-title-col">
+            <span class="kind-pill" data-color={am.colorToken}>Arrow filter · {am.symbol}</span>
+            <h3 data-testid="canopy-selected-title">{am.label}</h3>
+          </div>
+          <button
+            type="button"
+            class="icon-btn"
+            aria-label="Clear arrow highlight"
+            onclick={() => (pinnedArrowKind = null)}
+          >
+            ×
+          </button>
+        </div>
+        <p class="side-desc">{am.desc}</p>
+        <div class="side-sec">
+          <div class="box-k">All {pinnedArrowEdges.length} relations · hover to spotlight</div>
+          <div class="conn-list" data-testid="canopy-arrow-list">
+            {#each pinnedArrowEdges as e (edgeKey(e))}
+              {@const fn = catalog.get(e.from)}
+              {@const tn = catalog.get(e.to)}
+              {#if fn && tn}
+                <button
+                  type="button"
+                  class="conn-item"
+                  data-edge={e.kind}
+                  onmouseenter={() => (hoveredEdgeKey = edgeKey(e))}
+                  onmouseleave={() => {
+                    if (hoveredEdgeKey === edgeKey(e)) hoveredEdgeKey = null
+                  }}
+                  onclick={() => selectEdgeFromList(e)}
+                >
+                  <span class="conn-name">{fn.name}</span>
+                  <span class="conn-badge" data-edge={e.kind}>{am.symbol}</span>
+                  <span class="conn-name">{tn.name}</span>
+                  {#if e.note}<span class="conn-note">{e.note}</span>{/if}
+                </button>
+              {/if}
+            {/each}
+          </div>
         </div>
       {:else}
         <div class="side-empty">
-          <div class="box-k">Inspect any landmark</div>
+          <div class="box-k">Inspect any landmark or arrow</div>
           <p class="side-desc">
-            Click or tap any dot on the map—including faint unlabeled stars—to see its bounds,
-            what it unlocks or blocks, and jump across its connections.
+            Click any dot or arrow on the map—or click an arrow type above to spotlight all relations of that
+            kind across the canopy.
           </p>
 
-          <div class="box-k" style="margin-top:0.65rem">Good starting points</div>
+          <div class="box-k" style="margin-top:0.55rem">Good starting points</div>
           <div class="jump-grid">
             {#each QUICK_JUMP_IDS as jid (jid)}
               {@const item = catalog.get(jid)}
@@ -1482,14 +2180,30 @@
           </div>
 
           <div class="key-box">
-            <div class="box-k">Map key</div>
-            <div class="key-row"><span class="kshape dot-s ok-bg"></span><span>Disp proof-strength tier</span></div>
-            <div class="key-row"><span class="kshape sq-s ok-bg"></span><span>Real Disp code / caught bug</span></div>
-            <div class="key-row"><span class="kshape dot-s teal-bg"></span><span>Sibling proof assistant</span></div>
+            <div class="box-k">The 3 Disp checker bands (14 runnable layers)</div>
+            <div class="band-key-row">
+              <span class="band-pill" data-band="core">Rungs 1–4</span>
+              <span>Live everyday kernel (<code>core/kernel.disp</code>)</span>
+            </div>
+            <div class="band-key-row">
+              <span class="band-pill" data-band="comp">Rungs 5–8</span>
+              <span>Computational extensions (0 extra axioms)</span>
+            </div>
+            <div class="band-key-row">
+              <span class="band-pill" data-band="rel">Rungs 9–14</span>
+              <span>Classical &amp; large-cardinal (relative axioms)</span>
+            </div>
+          </div>
+
+          <div class="key-box">
+            <div class="box-k">Shapes on the map</div>
+            <div class="key-row"><span class="kshape dot-s ok-bg"></span><span>Disp checker tier (14 runnable layers)</span></div>
+            <div class="key-row"><span class="kshape sq-s ok-bg"></span><span>Checked Disp program (red = caught bug)</span></div>
+            <div class="key-row"><span class="kshape dot-s teal-bg"></span><span>Sibling proof assistant (Lean 4, Rocq 9…)</span></div>
             <div class="key-row"><span class="kshape dot-s blossom-bg"></span><span>Incomparable branch (∥)</span></div>
             <div class="key-row"><span class="kshape ring-s"></span><span>Open math problem (solid = proved)</span></div>
-            <div class="key-row"><span class="kshape dia-s"></span><span>Verified bug-hunter (U*)</span></div>
-            <div class="key-row"><span class="kshape dot-s err-bg"></span><span>Refuted checker / Ω loop</span></div>
+            <div class="key-row"><span class="kshape dia-s"></span><span>Verified bug-hunter diamond (U*)</span></div>
+            <div class="key-row"><span class="kshape dot-s err-bg"></span><span>Refuted checker / Ω counterexample</span></div>
           </div>
         </div>
       {/if}
@@ -1501,7 +2215,7 @@
   .canopy-wrap {
     display: flex;
     flex-direction: column;
-    gap: 0.7rem;
+    gap: 0.6rem;
     min-width: 0;
   }
 
@@ -1562,6 +2276,9 @@
     text-transform: uppercase;
     color: var(--fg-faint);
   }
+  .chip-kicker {
+    margin-right: 0.15rem;
+  }
   .val {
     color: var(--fg);
     font-weight: 600;
@@ -1613,12 +2330,13 @@
   }
 
   /* Layer filter chips */
-  .canopy-chips {
+  .canopy-chips,
+  .canopy-arrows {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.35rem 0.45rem;
-    padding: 0.45rem 0.7rem;
+    gap: 0.32rem 0.42rem;
+    padding: 0.42rem 0.68rem;
     border: 1px solid var(--border);
     border-radius: 9px;
     background: var(--bg-elev);
@@ -1630,7 +2348,7 @@
     color: var(--fg-muted);
     font-family: var(--font-mono);
     font-size: 0.7rem;
-    padding: 0.18rem 0.55rem;
+    padding: 0.18rem 0.54rem;
     display: inline-flex;
     align-items: center;
     gap: 0.34rem;
@@ -1652,6 +2370,8 @@
     border-radius: 50%;
     display: inline-block;
   }
+  .sw-sq { border-radius: 1.5px; }
+  .sw-dia { border-radius: 0; transform: rotate(45deg); width: 6px; height: 6px; }
   .sw-ok { background: var(--ok); }
   .sw-teal { background: var(--hl-number); }
   .sw-blossom { background: var(--blossom); }
@@ -1670,10 +2390,68 @@
     border-radius: 5px;
   }
 
+  /* Interactive Arrow Highlight Chips */
+  .achip {
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--bg-panel);
+    color: var(--fg-muted);
+    font-family: var(--font-mono);
+    font-size: 0.69rem;
+    padding: 0.17rem 0.48rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    cursor: pointer;
+    transition: border-color 0.14s, background 0.14s, color 0.14s, transform 0.1s;
+  }
+  .achip:hover,
+  .achip.lit {
+    color: var(--fg);
+    background: var(--bg-code);
+    border-color: var(--arrow-c, var(--accent));
+  }
+  .achip.pinned {
+    color: var(--fg);
+    font-weight: 600;
+    background: color-mix(in oklab, var(--arrow-c, var(--accent)) 14%, var(--bg-panel));
+    border-color: var(--arrow-c, var(--accent));
+  }
+  .achip[data-color='teal'] { --arrow-c: var(--hl-number); }
+  .achip[data-color='ok'] { --arrow-c: var(--ok); }
+  .achip[data-color='blossom'] { --arrow-c: var(--blossom); }
+  .achip[data-color='warn'] { --arrow-c: var(--warn); }
+  .achip[data-color='iris'] { --arrow-c: var(--hl-kw); }
+  .achip[data-color='err'] { --arrow-c: var(--err); }
+  .aswatch {
+    color: var(--arrow-c, var(--fg-muted));
+    flex: none;
+    overflow: visible;
+  }
+  .achip-cnt {
+    font-size: 0.63rem;
+    color: var(--fg-faint);
+  }
+  .aclear {
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--bg-code);
+    color: var(--fg-muted);
+    font-family: var(--font-mono);
+    font-size: 0.67rem;
+    padding: 0.15rem 0.45rem;
+    cursor: pointer;
+    margin-left: auto;
+  }
+  .aclear:hover {
+    color: var(--fg);
+    border-color: var(--accent);
+  }
+
   /* Main two-column desktop / stacked mobile split */
   .canopy-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 336px;
+    grid-template-columns: minmax(0, 1fr) 346px;
     gap: 0.75rem;
     align-items: start;
     min-width: 0;
@@ -1696,11 +2474,75 @@
     display: block;
     width: 100%;
     cursor: crosshair;
-    touch-action: manipulation;
+  }
+  canvas.can-pan {
+    cursor: grab;
+  }
+  canvas.is-panning {
+    cursor: grabbing;
+  }
+  canvas.is-pointer {
+    cursor: pointer;
   }
   canvas:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
+  }
+
+  .canvas-hint {
+    position: absolute;
+    right: 10px;
+    top: 8px;
+    font-family: var(--font-mono);
+    font-size: 0.62rem;
+    color: var(--fg-faint);
+    pointer-events: none;
+    max-width: 54%;
+    text-align: right;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  @media (max-width: 680px) {
+    .canvas-hint {
+      display: none;
+    }
+  }
+
+  .edge-toast {
+    position: absolute;
+    left: 8px;
+    bottom: 8px;
+    max-width: calc(100% - 210px);
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.28rem;
+    padding: 0.25rem 0.52rem;
+    border: 1px solid var(--toast-c, var(--border));
+    border-radius: 7px;
+    background: color-mix(in oklab, var(--bg-elev) 92%, transparent);
+    backdrop-filter: blur(5px);
+    font-family: var(--font-mono);
+    font-size: 0.67rem;
+    pointer-events: none;
+  }
+  .edge-toast[data-color='teal'] { --toast-c: var(--hl-number); }
+  .edge-toast[data-color='ok'] { --toast-c: var(--ok); }
+  .edge-toast[data-color='blossom'] { --toast-c: var(--blossom); }
+  .edge-toast[data-color='warn'] { --toast-c: var(--warn); }
+  .edge-toast[data-color='iris'] { --toast-c: var(--hl-kw); }
+  .edge-toast[data-color='err'] { --toast-c: var(--err); }
+  .edge-toast-kind {
+    color: var(--toast-c, var(--accent));
+    font-weight: 700;
+  }
+  .edge-toast-pair {
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .edge-toast-note {
+    color: var(--fg-muted);
   }
 
   .zoom-bar {
@@ -1713,8 +2555,8 @@
     padding: 2px 4px;
     border: 1px solid var(--border);
     border-radius: 7px;
-    background: color-mix(in oklab, var(--bg-elev) 88%, transparent);
-    backdrop-filter: blur(4px);
+    background: color-mix(in oklab, var(--bg-elev) 90%, transparent);
+    backdrop-filter: blur(5px);
     font-family: var(--font-mono);
     font-size: 0.68rem;
   }
@@ -1722,7 +2564,7 @@
     border: none;
     background: transparent;
     color: var(--fg-muted);
-    padding: 0.15rem 0.38rem;
+    padding: 0.15rem 0.36rem;
     border-radius: 4px;
     font-family: var(--font-mono);
     font-size: 0.72rem;
@@ -1732,10 +2574,26 @@
     background: var(--bg-panel-hover);
     color: var(--fg);
   }
+  .zoom-bar button.z-pill {
+    font-size: 0.64rem;
+    border-left: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 0.15rem 0.38rem;
+  }
+  .zoom-bar button.z-pill.on {
+    background: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  :global(:root[data-theme='dark']) .zoom-bar button.z-pill.on {
+    color: #11160f;
+  }
   .zoom-val {
-    color: var(--fg-faint);
-    padding: 0 0.25rem;
+    color: var(--fg);
+    padding: 0 0.22rem;
     font-size: 0.66rem;
+    min-width: 2.3rem;
+    text-align: center;
   }
 
   /* Detail Sidebar */
@@ -1746,7 +2604,7 @@
     padding: 0.85rem;
     display: flex;
     flex-direction: column;
-    gap: 0.65rem;
+    gap: 0.62rem;
     min-width: 0;
   }
   @media (min-width: 921px) {
@@ -1755,67 +2613,132 @@
       overflow-y: auto;
     }
   }
+  .pin-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    padding: 0.3rem 0.5rem;
+    border-radius: 6px;
+    border: 1px solid var(--ban-c, var(--accent));
+    background: color-mix(in oklab, var(--ban-c, var(--accent)) 12%, var(--bg-code));
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    color: var(--fg);
+  }
+  .pin-banner[data-color='teal'] { --ban-c: var(--hl-number); }
+  .pin-banner[data-color='ok'] { --ban-c: var(--ok); }
+  .pin-banner[data-color='blossom'] { --ban-c: var(--blossom); }
+  .pin-banner[data-color='warn'] { --ban-c: var(--warn); }
+  .pin-banner[data-color='iris'] { --ban-c: var(--hl-kw); }
+  .pin-banner[data-color='err'] { --ban-c: var(--err); }
+  .pin-banner button {
+    border: none;
+    background: transparent;
+    color: var(--fg-muted);
+    cursor: pointer;
+    font-size: 0.9rem;
+    line-height: 1;
+    padding: 0 0.15rem;
+  }
+  .pin-banner button:hover { color: var(--fg); }
+
   .side-head {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 0.5rem;
+    gap: 0.45rem;
   }
   .side-title-col {
     display: flex;
     flex-direction: column;
-    gap: 0.25rem;
+    gap: 0.24rem;
     min-width: 0;
+  }
+  .pill-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.28rem;
   }
   .side-title-col h3 {
     margin: 0;
     font-family: var(--font-display);
-    font-size: 1.15rem;
+    font-size: 1.12rem;
     font-weight: 600;
     line-height: 1.2;
     color: var(--fg);
   }
-  .kind-pill {
-    align-self: flex-start;
+  .side-sub {
+    font-size: 0.72rem;
+    color: var(--fg-faint);
+    line-height: 1.35;
+  }
+  .kind-pill,
+  .band-pill {
     font-family: var(--font-mono);
-    font-size: 0.64rem;
+    font-size: 0.62rem;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
-    padding: 0.08rem 0.42rem;
+    letter-spacing: 0.035em;
+    padding: 0.08rem 0.38rem;
     border-radius: 4px;
     background: var(--bg-code);
     color: var(--accent);
     border: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .band-pill[data-band='core'] {
+    color: var(--ok);
+    border-color: color-mix(in oklab, var(--ok) 45%, var(--border));
+  }
+  .band-pill[data-band='comp'] {
+    color: var(--hl-number);
+    border-color: color-mix(in oklab, var(--hl-number) 45%, var(--border));
+  }
+  .band-pill[data-band='rel'] {
+    color: var(--hl-kw);
+    border-color: color-mix(in oklab, var(--hl-kw) 45%, var(--border));
   }
   .kind-pill[data-kind='refuted'],
   .kind-pill[data-kind='loop'],
-  .kind-pill[data-kind='caught'] {
+  .kind-pill[data-kind='caught'],
+  .kind-pill[data-color='err'] {
     color: var(--err);
   }
-  .kind-pill[data-kind='hunter'] {
+  .kind-pill[data-kind='hunter'],
+  .kind-pill[data-color='iris'] {
     color: var(--hl-kw);
   }
   .kind-pill[data-kind='math'],
-  .kind-pill[data-kind='open'] {
+  .kind-pill[data-kind='open'],
+  .kind-pill[data-color='warn'] {
     color: var(--warn);
   }
-  .kind-pill[data-kind='prover'] {
+  .kind-pill[data-kind='prover'],
+  .kind-pill[data-color='teal'] {
     color: var(--hl-number);
+  }
+  .kind-pill[data-color='blossom'] {
+    color: var(--blossom);
   }
   .side-tags {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.3rem;
+    gap: 0.28rem;
   }
   .tag-pill {
-    font-size: 0.67rem;
+    font-size: 0.66rem;
     color: var(--fg-muted);
     background: var(--bg-code);
     border: 1px solid var(--border);
-    padding: 0.06rem 0.36rem;
+    padding: 0.06rem 0.35rem;
     border-radius: 4px;
   }
-  .close-btn {
+  .head-actions {
+    display: inline-flex;
+    gap: 0.25rem;
+    flex: none;
+  }
+  .icon-btn {
     border: 1px solid var(--border);
     background: var(--bg-panel);
     color: var(--fg-muted);
@@ -1823,17 +2746,21 @@
     width: 24px;
     height: 24px;
     line-height: 1;
-    font-size: 1rem;
+    font-size: 0.92rem;
     cursor: pointer;
     flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
-  .close-btn:hover {
+  .icon-btn:hover {
     color: var(--fg);
     background: var(--bg-panel-hover);
+    border-color: var(--accent);
   }
   .side-desc {
     margin: 0;
-    font-size: 0.8rem;
+    font-size: 0.79rem;
     line-height: 1.48;
     color: var(--fg-muted);
   }
@@ -1842,14 +2769,14 @@
     background: var(--bg-code);
     border: 1px solid var(--border);
     border-radius: 8px;
-    padding: 0.55rem 0.65rem;
+    padding: 0.52rem 0.62rem;
     display: flex;
     flex-direction: column;
-    gap: 0.25rem;
+    gap: 0.24rem;
   }
   .box-k {
     font-family: var(--font-mono);
-    font-size: 0.65rem;
+    font-size: 0.64rem;
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--fg-faint);
@@ -1858,7 +2785,7 @@
   .box-k.ok { color: var(--ok); }
   .box-k.err { color: var(--err); }
   .box-v {
-    font-size: 0.77rem;
+    font-size: 0.76rem;
     line-height: 1.4;
     color: var(--fg);
   }
@@ -1872,7 +2799,7 @@
   }
   .cred-row code {
     font-family: var(--font-mono);
-    font-size: 0.72rem;
+    font-size: 0.71rem;
     color: var(--fg);
   }
   .cred-row code.ok { color: var(--ok); font-weight: 600; }
@@ -1882,8 +2809,8 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.35rem;
-    margin-top: 0.3rem;
-    padding-top: 0.35rem;
+    margin-top: 0.28rem;
+    padding-top: 0.32rem;
     border-top: 1px solid var(--border);
     font-family: var(--font-mono);
     font-size: 0.69rem;
@@ -1895,7 +2822,7 @@
     gap: 1px;
   }
   .bk {
-    font-size: 0.62rem;
+    font-size: 0.61rem;
     color: var(--fg-faint);
   }
 
@@ -1905,7 +2832,7 @@
     padding: 0;
     color: var(--accent);
     font-family: var(--font-mono);
-    font-size: 0.73rem;
+    font-size: 0.72rem;
     font-weight: 600;
     cursor: pointer;
   }
@@ -1917,24 +2844,24 @@
   .side-sec {
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: 0.34rem;
   }
   .conn-list {
     display: flex;
     flex-direction: column;
-    gap: 0.3rem;
+    gap: 0.28rem;
   }
   .conn-item {
     border: 1px solid var(--border);
     border-radius: 7px;
     background: var(--bg-panel);
-    padding: 0.36rem 0.5rem;
+    padding: 0.34rem 0.48rem;
     text-align: left;
     cursor: pointer;
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 0.25rem 0.45rem;
+    gap: 0.22rem 0.42rem;
     transition: border-color 0.14s, background 0.14s;
   }
   .conn-item:hover {
@@ -1943,11 +2870,12 @@
   }
   .conn-badge {
     font-family: var(--font-mono);
-    font-size: 0.65rem;
+    font-size: 0.64rem;
     font-weight: 600;
     color: var(--ok);
     white-space: nowrap;
   }
+  .conn-badge[data-edge='proves_sound'] { color: var(--hl-number); }
   .conn-badge[data-edge='equiv'] { color: var(--hl-number); }
   .conn-badge[data-edge='incomp'] { color: var(--blossom); }
   .conn-badge[data-edge='certifies'] { color: var(--warn); }
@@ -1955,18 +2883,18 @@
   .conn-badge[data-edge='refutes'] { color: var(--err); }
   .conn-name {
     font-family: var(--font-mono);
-    font-size: 0.74rem;
+    font-size: 0.73rem;
     font-weight: 600;
     color: var(--fg);
   }
   .conn-note {
     width: 100%;
-    font-size: 0.69rem;
+    font-size: 0.68rem;
     color: var(--fg-faint);
   }
   .empty-hint {
     margin: 0;
-    font-size: 0.75rem;
+    font-size: 0.74rem;
     color: var(--fg-faint);
   }
 
@@ -1974,12 +2902,12 @@
   .side-empty {
     display: flex;
     flex-direction: column;
-    gap: 0.4rem;
+    gap: 0.38rem;
   }
   .jump-grid {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.32rem;
+    gap: 0.3rem;
   }
   .jump-chip {
     border: 1px solid var(--border);
@@ -1987,8 +2915,8 @@
     background: var(--bg-code);
     color: var(--fg);
     font-family: var(--font-mono);
-    font-size: 0.7rem;
-    padding: 0.24rem 0.48rem;
+    font-size: 0.69rem;
+    padding: 0.22rem 0.46rem;
     cursor: pointer;
     transition: border-color 0.14s, background 0.14s;
   }
@@ -1997,18 +2925,30 @@
     background: var(--bg-panel-hover);
   }
   .key-box {
-    margin-top: 0.55rem;
-    padding-top: 0.55rem;
+    margin-top: 0.45rem;
+    padding-top: 0.48rem;
     border-top: 1px solid var(--border);
     display: flex;
     flex-direction: column;
-    gap: 0.28rem;
+    gap: 0.26rem;
+  }
+  .band-key-row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.71rem;
+    color: var(--fg-muted);
+  }
+  .band-key-row code {
+    font-family: var(--font-mono);
+    font-size: 0.67rem;
+    color: var(--fg);
   }
   .key-row {
     display: flex;
     align-items: center;
     gap: 0.45rem;
-    font-size: 0.72rem;
+    font-size: 0.71rem;
     color: var(--fg-muted);
   }
   .kshape {
@@ -2036,11 +2976,25 @@
       padding: 0.28rem 0.46rem;
       font-size: 0.68rem;
     }
-    .canopy-chips {
-      padding: 0.4rem 0.55rem;
+    .canopy-chips,
+    .canopy-arrows {
+      padding: 0.38rem 0.52rem;
     }
     .density-pill {
       margin-left: 0;
+    }
+    .edge-toast {
+      max-width: calc(100% - 16px);
+      bottom: 42px;
+    }
+    .zoom-bar {
+      right: 6px;
+      bottom: 6px;
+      padding: 1px 3px;
+    }
+    .zoom-bar .z-wheel,
+    .zoom-bar .z-focus {
+      display: none;
     }
   }
 </style>
