@@ -56,9 +56,12 @@
     projectDispToView,
     type SyntaxViewId
   } from '$lib/editor/syntax-view'
-  import { projectDispWithLens, type ProjectedItemSpan } from '$lib/editor/bidirectional-lens'
-  import { loadLensWasm, type LensWasmEngine } from '$lib/disp/lens-wasm'
-  import { loadSynWasm, type SynWasmEngine } from '$lib/disp/syn-wasm'
+  import type {
+    ProjectedItemSpan,
+    projectDispWithLens as ProjectDispWithLensFn
+  } from '$lib/editor/bidirectional-lens'
+  import type { LensWasmEngine } from '$lib/disp/lens-wasm'
+  import type { SynWasmEngine } from '$lib/disp/syn-wasm'
   import {
     SYNTAX_VIEW_ORDER,
     captureViewMorphSnapshot,
@@ -122,6 +125,8 @@
   let cancelDispMorph: (() => void) | null = null
   let scrubLensEngine: LensWasmEngine | null = null
   let scrubSynEngine: SynWasmEngine | null = null
+  let scrubProjectFn: typeof ProjectDispWithLensFn | null = null
+  let scrubPreloadStarted = false
   let scrubOverlay: ContinuousMorphOverlay | null = null
   let scrubSnaps: ViewMorphSnapshot[] = []
   let liveSynDiags = $state(0)
@@ -255,20 +260,25 @@
   }
 
   function preloadScrubEngines() {
-    if (!scrubLensEngine) {
-      void loadLensWasm(`${base}/lens_kernel.wasm`)
-        .then((eng) => {
-          scrubLensEngine = eng
-        })
-        .catch(() => {})
-    }
-    if (!scrubSynEngine) {
-      void loadSynWasm(`${base}/syn_engine.wasm`)
-        .then((eng) => {
-          scrubSynEngine = eng
-        })
-        .catch(() => {})
-    }
+    if (scrubPreloadStarted) return
+    scrubPreloadStarted = true
+    void import('$lib/editor/bidirectional-lens')
+      .then((m) => {
+        scrubProjectFn = m.projectDispWithLens
+      })
+      .catch(() => {})
+    void import('$lib/disp/lens-wasm')
+      .then((m) => m.loadLensWasm(`${base}/lens_kernel.wasm`))
+      .then((eng) => {
+        scrubLensEngine = eng
+      })
+      .catch(() => {})
+    void import('$lib/disp/syn-wasm')
+      .then((m) => m.loadSynWasm(`${base}/syn_engine.wasm`))
+      .then((eng) => {
+        scrubSynEngine = eng
+      })
+      .catch(() => {})
   }
 
   function startPlaygroundScrub(): boolean {
@@ -296,8 +306,8 @@
       if (id === 'disp') {
         return measureProjectedViewOffscreen(target.view, 'disp', docText)
       }
-      if (scrubLensEngine) {
-        const proj = projectDispWithLens(docText, id, scrubLensEngine, scrubSynEngine)
+      if (scrubLensEngine && scrubProjectFn) {
+        const proj = scrubProjectFn(docText, id, scrubLensEngine, scrubSynEngine)
         return measureProjectedViewOffscreen(target.view, id, proj.text, proj.spans)
       }
       const proj = projectDispToView(docText, id)
@@ -2494,17 +2504,19 @@
   }
   .bar {
     flex: none;
-    position: relative;
-    z-index: 50;
     display: flex;
     align-items: stretch;
     gap: 0.35rem;
     min-width: 0;
     max-width: 100%;
-    overflow: visible;
+    overflow-x: auto;
+    scrollbar-width: none;
     padding: 0.22rem 0.45rem 0;
     background: var(--bg-elev);
     border-bottom: 1px solid var(--border);
+  }
+  .bar::-webkit-scrollbar {
+    display: none;
   }
   .ibtn {
     flex: none;
