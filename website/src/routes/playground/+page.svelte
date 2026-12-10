@@ -23,7 +23,6 @@
     DEFAULT_PRESET_ID,
     loadCustomPresets,
     loadDefaultPresetId,
-    NATIVE_SYNTAX_PRESETS,
     RAW_STARTER_SOURCE,
     saveCustomPresets,
     saveDefaultPresetId,
@@ -62,6 +61,7 @@
   } from '$lib/editor/bidirectional-lens'
   import type { LensWasmEngine } from '$lib/disp/lens-wasm'
   import type { SynWasmEngine } from '$lib/disp/syn-wasm'
+  import type SyntaxViewPaneComponent from '$lib/playground/SyntaxViewPane.svelte'
   import {
     SYNTAX_VIEW_ORDER,
     captureViewMorphSnapshot,
@@ -123,8 +123,9 @@
     skipNextMorph: () => void
   } | null = null
   let cancelDispMorph: (() => void) | null = null
-  let scrubLensEngine: LensWasmEngine | null = null
-  let scrubSynEngine: SynWasmEngine | null = null
+  let scrubLensEngine = $state.raw<LensWasmEngine | null>(null)
+  let scrubSynEngine = $state.raw<SynWasmEngine | null>(null)
+  let syntaxPaneComp = $state.raw<typeof SyntaxViewPaneComponent | null>(null)
   let scrubProjectFn: typeof ProjectDispWithLensFn | null = null
   let scrubPreloadStarted = false
   let scrubOverlay: ContinuousMorphOverlay | null = null
@@ -262,6 +263,11 @@
   function preloadScrubEngines() {
     if (scrubPreloadStarted) return
     scrubPreloadStarted = true
+    void import('$lib/playground/SyntaxViewPane.svelte')
+      .then((m) => {
+        syntaxPaneComp = m.default
+      })
+      .catch(() => {})
     void import('$lib/editor/bidirectional-lens')
       .then((m) => {
         scrubProjectFn = m.projectDispWithLens
@@ -341,6 +347,7 @@
   }
 
   function setSyntaxView(id: SyntaxViewId, save = true, opts?: { skipMorph?: boolean }) {
+    if (id !== 'disp') preloadScrubEngines()
     const prev = syntaxView
     if (prev !== id) {
       if (prev === 'disp' && id !== 'disp') {
@@ -369,13 +376,6 @@
       try {
         localStorage.setItem(LS_SYNTAX_VIEW, id)
       } catch {}
-  }
-
-  function openNativeSyntaxTab(viewId: SyntaxViewId) {
-    const preset = NATIVE_SYNTAX_PRESETS.find((p) => p.id === `syn-${viewId}`)
-    if (!preset) return
-    setSyntaxView('disp')
-    void applyPreset(preset, { forceNewTab: true })
   }
 
   // ---- tabs -----------------------------------------------------------------
@@ -2140,9 +2140,16 @@
           <i class="livedot" class:on={checkTypes}></i>Types
         </button>
       {/if}
-      {#if activeSyntaxId === 'disp' && !isExternalView}
-        <button class="stlink stact" class:quiet={!showInlays} onclick={() => setShowInlays(!showInlays)} title="Show inferred inline type hints in the editor" aria-pressed={showInlays}>
-          <i class="livedot" class:on={showInlays}></i>Hints
+      {#if activeSyntaxId === 'disp'}
+        <button
+          class="stlink stact"
+          class:quiet={!showInlays || isExternalView}
+          disabled={isExternalView}
+          onclick={() => setShowInlays(!showInlays)}
+          title={isExternalView ? 'Inline type hints (available in Disp view)' : 'Show inferred inline type hints in the editor'}
+          aria-pressed={!isExternalView && showInlays}
+        >
+          <i class="livedot" class:on={!isExternalView && showInlays}></i>Hints
         </button>
       {/if}
       <button class="stlink stact" class:quiet={live} onclick={() => setLive(!live)} title="Re-check as you type" aria-pressed={live}>
@@ -2320,7 +2327,7 @@
       <div class="grip" onpointerdown={(e) => drag('side', e)}></div>
     {/if}
     <div class="codepane">
-      {#if !guideOpen && !welcomed && !isExternalView}
+      {#if !guideOpen && !welcomed}
         <div class="welcome-strip" role="note">
           <span>New to disp? Try the interactive Guide — lessons open in separate tabs so your workspace stays untouched.</span>
           <div class="welcome-acts">
@@ -2354,50 +2361,40 @@
             <pre class="editor-fallback"><code>{currentDoc || initialDoc}</code></pre>
           {/if}
         </div>
-        {#if isExternalView}
-          {#await import('$lib/playground/SyntaxViewPane.svelte') then { default: SyntaxViewPane }}
-            <SyntaxViewPane
-              source={currentDoc}
-              viewId={syntaxView}
-              filename={activeTab().title}
-              activeLine={cursorLine}
-              {outcome}
-              errors={inspectorErrors}
-              {activeErrorId}
-              hasNativePreset={NATIVE_SYNTAX_PRESETS.some((p) => p.id === `syn-${syntaxView}`)}
-              isFunctionName={(name) => Boolean(paramsOf(name)?.length || paramsOf(name.slice(name.lastIndexOf('.') + 1))?.length)}
-              initialMorph={pendingViewMorph}
-              onMorphConsumed={() => (pendingViewMorph = null)}
-              onRegisterMorphSnap={(fn) => (captureSyntaxPaneMorph = fn)}
-              onRegisterMorphTarget={(t) => (syntaxPaneTarget = t)}
-              onCanonicalPatch={(nextDisp) => {
-                const v = editorApi?.view()
-                if (v && v.state.doc.toString() !== nextDisp) {
-                  v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: nextDisp } })
-                } else {
-                  onEdit(nextDisp)
-                }
-              }}
-              onSelectLine={(canonLine) => {
-                cursorLine = canonLine
-                const v = editorApi?.view()
-                if (v && canonLine >= 1 && canonLine <= v.state.doc.lines) {
-                  const ln = v.state.doc.line(canonLine)
-                  v.dispatch({ selection: { anchor: ln.from } })
-                }
-                setTimeout(updateSubject, 30)
-              }}
-              onEditInDisp={(canonLine) => {
-                setSyntaxView('disp')
-                setTimeout(() => {
-                  editorApi?.gotoLine(canonLine)
-                  editorApi?.view().focus()
-                }, 20)
-              }}
-              onOpenNativeSyntax={openNativeSyntaxTab}
-              onSelectError={(err) => selectError(err, { openPanel: true })}
-            />
-          {/await}
+        {#if isExternalView && syntaxPaneComp}
+          {@const SyntaxViewPane = syntaxPaneComp}
+          <SyntaxViewPane
+            source={currentDoc}
+            viewId={syntaxView}
+            {outcome}
+            errors={inspectorErrors}
+            {activeErrorId}
+            isFunctionName={(name) => Boolean(paramsOf(name)?.length || paramsOf(name.slice(name.lastIndexOf('.') + 1))?.length)}
+            initialEngine={scrubLensEngine}
+            initialSynEngine={scrubSynEngine}
+            initialMorph={pendingViewMorph}
+            onMorphConsumed={() => (pendingViewMorph = null)}
+            onRegisterMorphSnap={(fn) => (captureSyntaxPaneMorph = fn)}
+            onRegisterMorphTarget={(t) => (syntaxPaneTarget = t)}
+            onCanonicalPatch={(nextDisp) => {
+              const v = editorApi?.view()
+              if (v && v.state.doc.toString() !== nextDisp) {
+                v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: nextDisp } })
+              } else {
+                onEdit(nextDisp)
+              }
+            }}
+            onSelectLine={(canonLine) => {
+              cursorLine = canonLine
+              const v = editorApi?.view()
+              if (v && canonLine >= 1 && canonLine <= v.state.doc.lines) {
+                const ln = v.state.doc.line(canonLine)
+                v.dispatch({ selection: { anchor: ln.from } })
+              }
+              setTimeout(updateSubject, 30)
+            }}
+            onSelectError={(err) => selectError(err, { openPanel: true })}
+          />
         {/if}
         {#if problems.length > 0 && editorApi && !isExternalView}
           <div class="ruler" aria-hidden="true">
@@ -2756,6 +2753,11 @@
   }
   .stact:hover {
     background: var(--bg-panel-hover);
+  }
+  .stact:disabled {
+    opacity: 0.36;
+    cursor: default;
+    pointer-events: none;
   }
   .pos {
     align-self: center;

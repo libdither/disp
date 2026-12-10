@@ -14,6 +14,7 @@ import { spanOf } from '../../../../src/core/ir.ts'
 import {
   SYNTAX_VIEWS,
   projectDispToView,
+  splitTrailingComment,
   type SyntaxViewId
 } from './syntax-view.ts'
 import {
@@ -615,19 +616,32 @@ function commentPrefix(lang: SyntaxViewId): string {
 function translateTriviaToView(lines: string[], lang: SyntaxViewId): string[] {
   const cmt = commentPrefix(lang)
   return lines.map((raw) => {
-    const m = raw.match(/^(\s*)\/\/\/?(.*)$/)
-    return m ? `${m[1]}${cmt}${m[2]}` : raw
+    const m = raw.match(/^(\s*)(\/\/\/?)(.*)$/)
+    if (!m) return raw
+    // Preserve `///` doc-comment slashes in `//`-comment dialects/skins
+    const sigil = cmt === '//' ? m[2] : cmt
+    return `${m[1]}${sigil}${m[3]}`
   })
 }
 
 function translateTriviaToDisp(lines: string[], lang: SyntaxViewId): string[] {
   const cmt = commentPrefix(lang)
+  if (cmt === '//') return [...lines]
   const esc = cmt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const re = new RegExp(`^(\\s*)${esc}(.*)$`)
   return lines.map((raw) => {
     const m = raw.match(re)
     return m ? `${m[1]}//${m[2]}` : raw
   })
+}
+
+function triviaMatchesOld(viewTrivia: string[], oldTrivia: string[], lang: SyntaxViewId): boolean {
+  const projected = translateTriviaToView(oldTrivia, lang)
+  if (projected.length !== viewTrivia.length) return false
+  for (let i = 0; i < projected.length; i++) {
+    if (projected[i] !== viewTrivia[i]) return false
+  }
+  return true
 }
 
 function formatEscapeIsland(rawDisp: string, lang: SyntaxViewId): string {
@@ -1740,21 +1754,31 @@ function parseSingleViewItem(
       return mkEscape(rawDisp)
     }
 
-    // 2. Per-language top-level items
+    // 2. Per-language top-level items (strip unquoted trailing line comments except Python/Elixir `# raw` markers)
+    const cmtSigil = commentPrefix(lang)
+    const codeText = trimmed
+      .split('\n')
+      .map((ln) => {
+        if ((lang === 'python' || lang === 'elixir') && /^\s*(?:from|import)\s+"/.test(ln)) return ln
+        return splitTrailingComment(ln, cmtSigil).code
+      })
+      .join('\n')
+      .trim()
+
     if (lang === 'rust') {
-      const useM = trimmed.match(/^use\s+(raw\s+)?"([^"]+)";?$/)
+      const useM = codeText.match(/^use\s+(raw\s+)?"([^"]+)";?$/)
       if (useM) return mkOpen(useM[2], Boolean(useM[1]))
-      const assertM = trimmed.match(/^assert_eq!\s*\(([\s\S]+)\);?$/)
+      const assertM = codeText.match(/^assert_eq!\s*\(([\s\S]+)\);?$/)
       if (assertM) {
         const parts = splitTopLevelCommas(assertM[1])
         if (parts.length !== 2) return fail('assert_eq! requires 2 arguments')
         return mkTest(parseExpr(parts[0]), parseExpr(parts[1]))
       }
-      const fnHead = trimmed.match(/^(?:(pub)\s+)?fn\s+([A-Za-z_][\w']*)\s*\(/)
+      const fnHead = codeText.match(/^(?:(pub)\s+)?fn\s+([A-Za-z_][\w']*)\s*\(/)
       if (fnHead) {
-        const paren = extractBalancedParen(trimmed, fnHead[0].length - 1)
+        const paren = extractBalancedParen(codeText, fnHead[0].length - 1)
         if (paren) {
-          const rest = trimmed.slice(paren.afterIdx).trim()
+          const rest = codeText.slice(paren.afterIdx).trim()
           const tailM = rest.match(/^(?:->\s*([^{]+?)\s*)?\{\s*([\s\S]*?)\s*\}$/)
           if (tailM) {
             const { paramNames, paramTypes, allTyped } = parseTypedParams(paren.inside, 'rust')
@@ -1766,7 +1790,7 @@ function parseSingleViewItem(
           }
         }
       }
-      const valM = trimmed.match(/^(const|let)\s+([A-Za-z_][\w']*)(?:\s*:\s*([^=]+?))?\s*=\s*([\s\S]+?);?$/)
+      const valM = codeText.match(/^(const|let)\s+([A-Za-z_][\w']*)(?:\s*:\s*([^=]+?))?\s*=\s*([\s\S]+?);?$/)
       if (valM) {
         const typeText = valM[3] ? normalizeViewTypeToDisp(valM[3], 'rust') : null
         return mkDef(valM[2], parseExpr(valM[4]), { isLet: valM[1] === 'let', typeText })
@@ -1775,18 +1799,18 @@ function parseSingleViewItem(
     }
 
     if (lang === 'haskell') {
-      const impM = trimmed.match(/^import\s+(raw\s+)?"([^"]+)"$/)
+      const impM = codeText.match(/^import\s+(raw\s+)?"([^"]+)"$/)
       if (impM) return mkOpen(impM[2], Boolean(impM[1]))
-      const testM = trimmed.match(/^test\s+([\s\S]+)$/)
+      const testM = codeText.match(/^test\s+([\s\S]+)$/)
       if (testM) {
         const pair = splitTopLevelOp(testM[1], '==') ?? splitTopLevelOp(testM[1], '=')
         if (!pair) return fail('expected == in Haskell test')
         return mkTest(parseExpr(pair[0]), parseExpr(pair[1]))
       }
       // Optional paired type signature line: `name :: Type\nname a b = body`
-      const itemLines = trimmed.split('\n')
+      const itemLines = codeText.split('\n')
       let typeText: string | null = null
-      let defLine = trimmed
+      let defLine = codeText
       if (itemLines.length >= 2) {
         const sigM = itemLines[0].trim().match(/^([A-Za-z_][\w']*)\s*::\s*(.+)$/)
         if (sigM) {
@@ -1819,19 +1843,19 @@ function parseSingleViewItem(
     }
 
     if (lang === 'python') {
-      const fromM = trimmed.match(/^from\s+"([^"]+)"\s+import\s+\*(?:\s*#\s*(raw))?$/)
+      const fromM = codeText.match(/^from\s+"([^"]+)"\s+import\s+\*(?:\s*#\s*(?:(raw)(?:\s*\|.*)?|.*))?$/)
       if (fromM) return mkOpen(fromM[1], Boolean(fromM[2]))
-      const assertM = trimmed.match(/^assert\s+([\s\S]+)$/)
+      const assertM = codeText.match(/^assert\s+([\s\S]+)$/)
       if (assertM) {
         const pair = splitTopLevelOp(assertM[1], '==')
         if (!pair) return fail('expected == in Python assert')
         return mkTest(parseExpr(pair[0]), parseExpr(pair[1]))
       }
-      const defHead = trimmed.match(/^def\s+([A-Za-z_][\w']*)\s*\(/)
+      const defHead = codeText.match(/^def\s+([A-Za-z_][\w']*)\s*\(/)
       if (defHead) {
-        const paren = extractBalancedParen(trimmed, defHead[0].length - 1)
+        const paren = extractBalancedParen(codeText, defHead[0].length - 1)
         if (paren) {
-          const rest = trimmed.slice(paren.afterIdx).trim()
+          const rest = codeText.slice(paren.afterIdx).trim()
           const tailM = rest.match(/^(?:->\s*([^:]+?)\s*)?:\s*(?:return\s+)?([\s\S]+)$/)
           if (tailM) {
             const { paramNames, paramTypes, allTyped } = parseTypedParams(paren.inside, 'python')
@@ -1843,7 +1867,7 @@ function parseSingleViewItem(
           }
         }
       }
-      const assignM = trimmed.match(/^([A-Za-z_][\w']*)(?:\s*:\s*([^=]+?))?\s*=\s*([\s\S]+)$/)
+      const assignM = codeText.match(/^([A-Za-z_][\w']*)(?:\s*:\s*([^=]+?))?\s*=\s*([\s\S]+)$/)
       if (assignM) {
         const typeText = assignM[2] ? normalizeViewTypeToDisp(assignM[2], 'python') : null
         return mkDef(assignM[1], parseExpr(assignM[3]), { typeText })
@@ -1852,36 +1876,36 @@ function parseSingleViewItem(
     }
 
     if (lang === 'elixir') {
-      const impM = trimmed.match(/^import\s+"([^"]+)"(?:\s*#\s*(raw))?$/)
+      const impM = codeText.match(/^import\s+"([^"]+)"(?:\s*#\s*(?:(raw)(?:\s*\|.*)?|.*))?$/)
       if (impM) return mkOpen(impM[1], Boolean(impM[2]))
-      const assertM = trimmed.match(/^assert\s+([\s\S]+)$/)
+      const assertM = codeText.match(/^assert\s+([\s\S]+)$/)
       if (assertM) {
         const pair = splitTopLevelOp(assertM[1], '==')
         if (!pair) return fail('expected == in Elixir assert')
         return mkTest(parseExpr(pair[0]), parseExpr(pair[1]))
       }
-      const defM = trimmed.match(/^(def|defp)\s+([A-Za-z_][\w']*)\s*\(([^)]*)\)\s*,\s*do:\s*([\s\S]+)$/)
+      const defM = codeText.match(/^(def|defp)\s+([A-Za-z_][\w']*)\s*\(([^)]*)\)\s*,\s*do:\s*([\s\S]+)$/)
       if (defM) {
         const params = splitTopLevelCommas(defM[3]).filter(Boolean)
         const bodyExpr = parseExpr(defM[4])
         const fnAst: SharedAst = params.length > 0 ? { tag: 'Lam', params, body: bodyExpr } : bodyExpr
         return mkDef(defM[2], fnAst, { isLet: defM[1] === 'defp' })
       }
-      const assignM = trimmed.match(/^([A-Za-z_][\w']*)\s*=\s*([\s\S]+)$/)
+      const assignM = codeText.match(/^([A-Za-z_][\w']*)\s*=\s*([\s\S]+)$/)
       if (assignM) return mkDef(assignM[1], parseExpr(assignM[2]))
       return fail('incomplete Elixir item')
     }
 
     if (lang === 'compact') {
-      const openM = trimmed.match(/^open\s+use\s+(raw\s+)?"([^"]+)"$/)
+      const openM = codeText.match(/^open\s+use\s+(raw\s+)?"([^"]+)"$/)
       if (openM) return mkOpen(openM[2], Boolean(openM[1]))
-      const testM = trimmed.match(/^test\s+([\s\S]+)$/)
+      const testM = codeText.match(/^test\s+([\s\S]+)$/)
       if (testM) {
         const pair = splitTopLevelOp(testM[1], '=')
         if (!pair) return fail('expected = in Compact test')
         return mkTest(parseExpr(pair[0]), parseExpr(pair[1]))
       }
-      const defSplit = splitTopLevelOp(trimmed, ':=')
+      const defSplit = splitTopLevelOp(codeText, ':=')
       if (defSplit) {
         let lhs = defSplit[0].trim()
         const rhsStr = defSplit[1].trim()
@@ -1901,9 +1925,9 @@ function parseSingleViewItem(
     }
 
     if (lang === 'dense') {
-      const openM = trimmed.match(/^>(raw)?\s+"([^"]+)"$/)
+      const openM = codeText.match(/^>(raw)?\s+"([^"]+)"$/)
       if (openM) return mkOpen(openM[2], Boolean(openM[1]))
-      const testM = trimmed.match(/^!\s+([\s\S]+)$/)
+      const testM = codeText.match(/^!\s+([\s\S]+)$/)
       if (testM) {
         const toks = tokenizeViewExpr(testM[1], 'dense')
         const p = new ExprParser(toks, 'dense')
@@ -1912,7 +1936,7 @@ function parseSingleViewItem(
         p.expectEof()
         return mkTest(lhs, rhs)
       }
-      const typedM = trimmed.match(/^:\s+([A-Za-z_][\w']*)\s+([\s\S]+)$/)
+      const typedM = codeText.match(/^:\s+([A-Za-z_][\w']*)\s+([\s\S]+)$/)
       if (typedM) {
         const toks = tokenizeViewExpr(typedM[2], 'dense')
         const p = new ExprParser(toks, 'dense')
@@ -1921,17 +1945,17 @@ function parseSingleViewItem(
         p.expectEof()
         return mkDef(typedM[1], body, { typeText: ty.text })
       }
-      const letM = trimmed.match(/^:=\s+([A-Za-z_][\w']*)\s+([\s\S]+)$/)
+      const letM = codeText.match(/^:=\s+([A-Za-z_][\w']*)\s+([\s\S]+)$/)
       if (letM) return mkDef(letM[1], parseExpr(letM[2]), { isLet: true })
-      const defM = trimmed.match(/^=\s+([A-Za-z_][\w']*)\s+([\s\S]+)$/)
+      const defM = codeText.match(/^=\s+([A-Za-z_][\w']*)\s+([\s\S]+)$/)
       if (defM) return mkDef(defM[1], parseExpr(defM[2]))
       return fail('incomplete Dense Disp item')
     }
 
     if (lang === 'scheme') {
-      const openM = trimmed.match(/^\(\s*open\s+\(\s*(use_raw|use)\s+"([^"]+)"\s*\)\s*\)$/)
+      const openM = codeText.match(/^\(\s*open\s+\(\s*(use_raw|use)\s+"([^"]+)"\s*\)\s*\)$/)
       if (openM) return mkOpen(openM[2], openM[1] === 'use_raw')
-      const testM = trimmed.match(/^\(\s*test\s+([\s\S]+)\)$/)
+      const testM = codeText.match(/^\(\s*test\s+([\s\S]+)\)$/)
       if (testM) {
         // Try `syn_engine.wasm` BiSyn `item` slot (`(test lhs rhs)`) first, else split two S-exprs
         const toks = tokenizeViewExpr(testM[1], 'scheme')
@@ -1941,14 +1965,14 @@ function parseSingleViewItem(
         p.expectEof()
         return mkTest(lhs, rhs)
       }
-      const defFnM = trimmed.match(/^\(\s*define\s+\(\s*([A-Za-z_][\w']*)([^)]*)\)\s+([\s\S]+)\)$/)
+      const defFnM = codeText.match(/^\(\s*define\s+\(\s*([A-Za-z_][\w']*)([^)]*)\)\s+([\s\S]+)\)$/)
       if (defFnM) {
         const params = defFnM[2].trim().split(/\s+/).filter(Boolean)
         const bodyExpr = parseExpr(defFnM[3])
         const fnAst: SharedAst = params.length > 0 ? { tag: 'Lam', params, body: bodyExpr } : bodyExpr
         return mkDef(defFnM[1], fnAst)
       }
-      const defValM = trimmed.match(/^\(\s*define\s+([A-Za-z_][\w']*)\s+([\s\S]+)\)$/)
+      const defValM = codeText.match(/^\(\s*define\s+([A-Za-z_][\w']*)\s+([\s\S]+)\)$/)
       if (defValM) return mkDef(defValM[1], parseExpr(defValM[2]))
       return fail('incomplete Scheme item')
     }
@@ -2462,7 +2486,10 @@ export function putViewToCanonical(
         keptCount++
         const old = oldById.get(act.oldId)
         if (old) {
-          if (old.triviaBefore.length) outChunks.push(...old.triviaBefore)
+          const triv = triviaMatchesOld(vi.triviaBefore, old.triviaBefore, viewId)
+            ? old.triviaBefore
+            : translateTriviaToDisp(vi.triviaBefore, viewId)
+          if (triv.length) outChunks.push(...triv)
           outChunks.push(old.rawText)
         }
         break
@@ -2472,7 +2499,10 @@ export function putViewToCanonical(
         escapeCount++
         const old = oldById.get(act.oldId)
         if (old) {
-          if (old.triviaBefore.length) outChunks.push(...old.triviaBefore)
+          const triv = triviaMatchesOld(vi.triviaBefore, old.triviaBefore, viewId)
+            ? old.triviaBefore
+            : translateTriviaToDisp(vi.triviaBefore, viewId)
+          if (triv.length) outChunks.push(...triv)
           outChunks.push(old.rawText)
         }
         break
@@ -2488,7 +2518,10 @@ export function putViewToCanonical(
       case 'Update': {
         updatedCount++
         const old = oldById.get(act.oldId)
-        const triv = old ? old.triviaBefore : translateTriviaToDisp(vi.triviaBefore, viewId)
+        const triv =
+          old && triviaMatchesOld(vi.triviaBefore, old.triviaBefore, viewId)
+            ? old.triviaBefore
+            : translateTriviaToDisp(vi.triviaBefore, viewId)
         if (triv.length) outChunks.push(...triv)
         const payloadType = vi.payload?.kind === 'def' ? vi.payload.typeText : null
         const finalType = act.keepOldType && old?.typeText ? old.typeText : payloadType

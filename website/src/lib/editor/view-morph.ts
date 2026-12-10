@@ -341,17 +341,20 @@ export function captureViewMorphSnapshot(
           const tokTo = tokFrom + trimmed.length
           const c1 = cmView.coordsAtPos(tokFrom)
           const c2 = cmView.coordsAtPos(tokTo)
-          if (c1 && c2 && Math.abs(c1.top - c2.top) <= 4 && c2.left >= c1.left) {
-            tokens.push({
-              key,
-              isSyntaxSlot,
-              text: trimmed,
-              role: tk.role,
-              left: c1.left - contentRect.left,
-              top: c1.top - contentRect.top,
-              width: Math.max(4, c2.left - c1.left),
-              height: Math.max(12, c1.bottom - c1.top)
-            })
+          if (c1 && c2) {
+            const sameLine = Math.abs(c1.top - c2.top) <= 4 && c2.left >= c1.left
+            if (sameLine || tk.role === 'cmt') {
+              tokens.push({
+                key,
+                isSyntaxSlot,
+                text: trimmed,
+                role: tk.role,
+                left: c1.left - contentRect.left,
+                top: c1.top - contentRect.top,
+                width: sameLine ? Math.max(4, c2.left - c1.left) : Math.max(40, contentRect.width - (c1.left - contentRect.left)),
+                height: Math.max(12, c1.bottom - c1.top)
+              })
+            }
           }
         }
         off = end
@@ -581,13 +584,14 @@ export function createContinuousMorphOverlay(
     }
     const matchedFrom = new Set<string>()
 
-    const makeBaseSpan = (role: ViewTokenRole): HTMLSpanElement => {
+    const makeBaseSpan = (role: ViewTokenRole, leftPx = 0): HTMLSpanElement => {
       const el = document.createElement('span')
       Object.assign(el.style, {
         position: 'absolute',
         left: '0px',
         top: '0px',
-        whiteSpace: 'pre',
+        whiteSpace: role === 'cmt' ? 'pre-wrap' : 'pre',
+        maxWidth: role === 'cmt' ? `${Math.max(80, curOrigin.width - leftPx - 8)}px` : '',
         borderRadius: '3px',
         fontWeight: role === 'def' || role === 'kw' ? '600' : '',
         fontStyle: role === 'cmt' ? 'italic' : '',
@@ -615,7 +619,7 @@ export function createContinuousMorphOverlay(
         const bColor = colorOf(tk.role)
 
         if (prev.text === tk.text) {
-          const el = makeBaseSpan(tk.role)
+          const el = makeBaseSpan(tk.role, bx)
           el.dataset.morphKind = 'same'
           el.textContent = tk.text
           overlay.appendChild(el)
@@ -634,7 +638,7 @@ export function createContinuousMorphOverlay(
           })
         } else {
           // Syntax / text translation morph! One gliding container cross-dissolving old text -> new text
-          const wrap = makeBaseSpan(tk.role)
+          const wrap = makeBaseSpan(tk.role, bx)
           wrap.dataset.morphKind = 'morph'
           wrap.style.display = 'inline-block'
           const oldEl = document.createElement('span')
@@ -643,7 +647,8 @@ export function createContinuousMorphOverlay(
             position: 'absolute',
             left: '0',
             top: '0',
-            whiteSpace: 'pre',
+            width: prev.role === 'cmt' ? '100%' : '',
+            whiteSpace: prev.role === 'cmt' ? 'pre-wrap' : 'pre',
             color: aColor,
             fontWeight: prev.role === 'def' || prev.role === 'kw' ? '600' : '',
             fontStyle: prev.role === 'cmt' ? 'italic' : ''
@@ -652,7 +657,8 @@ export function createContinuousMorphOverlay(
           newEl.textContent = tk.text
           Object.assign(newEl.style, {
             position: 'relative',
-            whiteSpace: 'pre',
+            display: tk.role === 'cmt' ? 'block' : 'inline',
+            whiteSpace: tk.role === 'cmt' ? 'pre-wrap' : 'pre',
             color: bColor,
             fontWeight: tk.role === 'def' || tk.role === 'kw' ? '600' : '',
             fontStyle: tk.role === 'cmt' ? 'italic' : ''
@@ -678,7 +684,7 @@ export function createContinuousMorphOverlay(
         }
       } else if (inCount < 360) {
         inCount++
-        const el = makeBaseSpan(tk.role)
+        const el = makeBaseSpan(tk.role, tk.left)
         el.dataset.morphKind = 'in'
         el.textContent = tk.text
         el.style.color = colorOf(tk.role)
@@ -705,7 +711,7 @@ export function createContinuousMorphOverlay(
       if (tk.key && matchedFrom.has(tk.key)) continue
       if (outCount >= 320) break
       outCount++
-      const el = makeBaseSpan(tk.role)
+      const el = makeBaseSpan(tk.role, tk.left + shiftX)
       el.dataset.morphKind = 'out'
       el.textContent = tk.text
       el.style.color = colorOf(tk.role)
