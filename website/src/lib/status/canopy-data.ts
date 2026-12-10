@@ -14,6 +14,29 @@ import {
   type CredenceModelKey,
 } from './credence'
 import { POWER_STRATA, type PowerStratum } from './power-bounds'
+import rawGraphData from './graph-data.json'
+
+interface RawGraphNode {
+  id: string
+  kind: string
+  label: string
+  sound?: boolean
+}
+interface RawGraphEdge {
+  kind: string
+  src: string
+  dst: string
+  statusTag: string
+  note?: string | null
+}
+interface RawGraphSnapshot {
+  nodes: RawGraphNode[]
+  edges: RawGraphEdge[]
+}
+
+const GRAPH_SNAPSHOT = rawGraphData as unknown as RawGraphSnapshot
+
+export type CanopyEdgeSource = 'graph' | 'hierarchy' | 'literature'
 
 export type CanopyKind =
   | 'tier'
@@ -196,6 +219,7 @@ export interface CanopyEdge {
   from: string
   to: string
   kind: CanopyEdgeKind
+  source?: CanopyEdgeSource
   note?: string
 }
 
@@ -206,6 +230,7 @@ export interface NodeConnection {
   edgeKind: CanopyEdgeKind
   direction: 'out' | 'in' | 'sym'
   badge: string
+  source?: CanopyEdgeSource
   note?: string
 }
 
@@ -1355,190 +1380,330 @@ export function buildCanopyCatalog(model: CredenceModelKey): Map<string, CanopyN
   return m
 }
 
+// ── Direct graph-data.json Linkage & Edge Derivation ─────────────────────────
+export const GRAPH_LABEL_TO_CANOPY_ID: Record<string, string> = {
+  'Lean 4': 'Lean4',
+  'Rocq 9': 'Rocq9',
+  H_PURE: 'H_PURE',
+  H_BASE: 'H_BASE',
+  H_IND: 'H_IND',
+  H_FULL: 'H_FULL',
+  H_SUPER: 'H_SUPER',
+  H_MAHLO: 'H_MAHLO',
+  H_PI3: 'H_PI3',
+  H_IMPRED: 'H_IMPRED',
+  H_CLASSICAL: 'H_CLASSICAL',
+  H_TG: 'H_TG',
+  H_LC_MAHLO: 'H_LC_MAHLO',
+  H_MEAS: 'H_MEAS',
+  H_WOODIN: 'H_WOODIN',
+  H_VOPENKA: 'H_VOPENKA',
+  C_leaf: 'C_leaf',
+  C_stem: 'C_stem',
+  C_any: 'C_any',
+  C_bad_ind: 'C_bad_ind',
+  'Nat.add': 'D_NAT',
+  'Nat.mul': 'D_NAT',
+  'List.reverse': 'D_NAT',
+  'Wasm.add_checked': 'D_CODEC',
+  fast_dbl: 'D_FAST',
+  buggy_dbl: 'D_BUGGY',
+  'ext:sabotaged': 'D_SABO',
+}
+
+const TIER_IDS = new Set(CANOPY_TIERS.map(t => t.id))
+const EXTERNAL_PROVER_IDS = new Set(['Lean4', 'Rocq9'])
+const MICRO_CHECKER_IDS = new Set(['C_leaf', 'C_stem'])
+
+/** Derive live audited edges directly from website/src/lib/status/graph-data.json. */
+export function deriveGraphEdges(): CanopyEdge[] {
+  const byId = new Map<string, RawGraphNode>(GRAPH_SNAPSHOT.nodes.map(n => [n.id, n]))
+  const out: CanopyEdge[] = []
+  const seen = new Set<string>()
+  const pushUnique = (e: CanopyEdge) => {
+    const k = `${e.kind}:${e.from}:${e.to}`
+    if (seen.has(k)) return
+    seen.add(k)
+    out.push(e)
+  }
+
+  const refutedPairs = new Set<string>()
+  const inhabitsNotes = new Map<string, string[]>()
+
+  for (const raw of GRAPH_SNAPSHOT.edges) {
+    const srcNode = byId.get(raw.src)
+    const dstNode = byId.get(raw.dst)
+    if (!srcNode || !dstNode) continue
+    const srcId = GRAPH_LABEL_TO_CANOPY_ID[srcNode.label]
+    const dstId = GRAPH_LABEL_TO_CANOPY_ID[dstNode.label]
+    const note = raw.note?.trim() || undefined
+
+    // 1. Proved checker reductions (`src --[reduces:proved_by]--> dst`)
+    if (raw.kind === 'reduces' && raw.statusTag === 'proved_by' && srcId && dstId && srcId !== dstId) {
+      if (EXTERNAL_PROVER_IDS.has(dstId) && TIER_IDS.has(srcId)) {
+        // Bare Lean 4 / Rocq 9 unconditionally prove Disp checker sound (0 extra axioms)
+        pushUnique({ from: dstId, to: srcId, kind: 'proves_sound', source: 'graph', note })
+      } else if (MICRO_CHECKER_IDS.has(srcId) && dstId === 'H_FULL') {
+        // W-tree Kernel proves audit micro-checkers sound (C_leaf_sound / C_stem_sound)
+        pushUnique({ from: 'H_FULL', to: srcId, kind: 'proves_sound', source: 'graph', note })
+      } else if (TIER_IDS.has(srcId) && TIER_IDS.has(dstId)) {
+        // Monotone stack inclusion (H_PURE -> H_BASE -> ... -> H_VOPENKA)
+        pushUnique({ from: srcId, to: dstId, kind: 'stronger', source: 'graph', note })
+      }
+      continue
+    }
+
+    // 2. Literature strict dominance implications recorded in graph-data.json (`Lean 4 / Rocq 9 --> H_TG`)
+    if (raw.kind === 'implies' && raw.statusTag === 'anchor' && srcId && dstId && srcId !== dstId) {
+      if (EXTERNAL_PROVER_IDS.has(srcId) && TIER_IDS.has(dstId)) {
+        pushUnique({ from: srcId, to: dstId, kind: 'stronger', source: 'graph', note })
+      }
+      continue
+    }
+
+    // 3. Refuted reductions between micro-checkers (used to verify mutual incomparability)
+    if (raw.kind === 'reduces' && raw.statusTag === 'refuted' && srcId && dstId) {
+      refutedPairs.add(`${srcId}->${dstId}`)
+      continue
+    }
+
+    // 4. Live stdlib programs verified by Disp's kernel (`Nat.add`, `Nat.mul`, `List.reverse` inhabits `H_FULL`)
+    if (raw.kind === 'inhabits' && raw.statusTag === 'proved_by' && srcId && dstId === 'H_FULL') {
+      const arr = inhabitsNotes.get(srcId) ?? []
+      arr.push(note || srcNode.label)
+      inhabitsNotes.set(srcId, arr)
+      continue
+    }
+
+    // 5. Verified program refinements (`Wasm.add_checked`, `fast_dbl`)
+    if (raw.kind === 'refines' && raw.statusTag === 'proved_by' && srcId) {
+      const code = CANOPY_DISP_CODE.find(c => c.id === srcId)
+      if (code) {
+        pushUnique({
+          from: code.tier,
+          to: srcId,
+          kind: 'certifies',
+          source: 'graph',
+          note: note ? `live refinement proof (${note})` : 'live refinement proof',
+        })
+      }
+      continue
+    }
+
+    // 6. Concrete bug refutations (`buggy_dbl`, `ext:sabotaged`)
+    if ((raw.kind === 'refines' || raw.kind === 'simulates') && raw.statusTag === 'refuted' && srcId) {
+      pushUnique({
+        from: 'H_PURE',
+        to: srcId,
+        kind: 'refutes',
+        source: 'graph',
+        note: note || 'caught by concrete test',
+      })
+    }
+  }
+
+  // Mutual red-team refutation between Leaf-only and Stem-only => verified incomparable (∥)
+  if (refutedPairs.has('C_leaf->C_stem') && refutedPairs.has('C_stem->C_leaf')) {
+    pushUnique({
+      from: 'C_leaf',
+      to: 'C_stem',
+      kind: 'incomp',
+      source: 'graph',
+      note: 'disjoint structural slices (red-team refuted both directions)',
+    })
+  }
+
+  for (const [progId, notes] of inhabitsNotes.entries()) {
+    pushUnique({
+      from: 'H_FULL',
+      to: progId,
+      kind: 'certifies',
+      source: 'graph',
+      note: `live kernel audit (${notes.join(', ')})`,
+    })
+  }
+
+  return out
+}
+
 /** Build the complete list of typed relations between landmarks for a given model. */
 export function buildCanopyEdges(model: CredenceModelKey): CanopyEdge[] {
   const edges: CanopyEdge[] = []
-
-  // ── 1. Strictly stronger (monotone stack inclusion A ⊂ B) ──────────────────
-  for (let i = 0; i + 1 < CANOPY_TIERS.length; i++) {
-    edges.push({ from: CANOPY_TIERS[i]!.id, to: CANOPY_TIERS[i + 1]!.id, kind: 'stronger' })
+  const seen = new Set<string>()
+  const add = (e: CanopyEdge) => {
+    const k = `${e.kind}:${e.from}:${e.to}`
+    if (seen.has(k)) return
+    seen.add(k)
+    edges.push(e)
   }
-  edges.push({ from: 'H_PURE', to: 'C_leaf', kind: 'stronger', note: 'adds leaf-only structural rule' })
-  edges.push({ from: 'H_PURE', to: 'C_stem', kind: 'stronger', note: 'adds stem-only structural rule' })
-  edges.push({ from: 'H_IMPRED', to: 'Isabelle', kind: 'stronger', note: 'classical Zermelo HOL extends Fω' })
-  edges.push({ from: 'Isabelle', to: 'H_CLASSICAL', kind: 'stronger', note: 'ZFC replacement + ω univs extends HOL' })
 
-  // ── 2. Proves sound (⊢s: external & internal soundness proofs) ─────────────
-  // External dual-prover mechanized soundness of Disp's live kernel & 0-axiom extensions
-  edges.push({
-    from: 'Lean4',
-    to: 'H_FULL',
-    kind: 'proves_sound',
-    note: 'core/lean/Spec.lean:check_eff_sound (0 axioms)',
-  })
-  edges.push({
-    from: 'Rocq9',
-    to: 'H_FULL',
-    kind: 'proves_sound',
-    note: 'core/rocq/Spec.v:check_eff_sound (0 axioms)',
-  })
-  edges.push({
-    from: 'Lean4',
-    to: 'H_IMPRED',
-    kind: 'proves_sound',
-    note: 'ExtProofs.lean: proves rungs 5–8 sound (0 axioms)',
-  })
-  edges.push({
-    from: 'Rocq9',
-    to: 'H_IMPRED',
-    kind: 'proves_sound',
-    note: 'ExtProofs.v: proves rungs 5–8 sound (0 axioms)',
-  })
-  // W-tree Kernel proves weaker checkers sound (NOT itself—Gödel 2!)
-  edges.push({
+  // ── 0. Live audited edges directly derived from graph-data.json ────────────
+  for (const ge of deriveGraphEdges()) {
+    add(ge)
+  }
+
+  // ── 1. Additional strict-strength inclusions (micro-checkers & external HOL)
+  add({ from: 'H_PURE', to: 'C_leaf', kind: 'stronger', source: 'hierarchy', note: 'adds leaf-only structural rule' })
+  add({ from: 'H_PURE', to: 'C_stem', kind: 'stronger', source: 'hierarchy', note: 'adds stem-only structural rule' })
+  add({ from: 'H_IMPRED', to: 'Isabelle', kind: 'stronger', source: 'literature', note: 'classical Zermelo HOL extends Fω' })
+  add({ from: 'Isabelle', to: 'H_CLASSICAL', kind: 'stronger', source: 'literature', note: 'ZFC replacement + ω univs extends HOL' })
+
+  // ── 2. Internal ladder soundness/consistency chain (⊢s) ────────────────────
+  // Note: Lean 4 / Rocq 9 -> H_FULL & H_IMPRED and H_FULL -> C_leaf & C_stem
+  // are already derived directly from graph-data.json above.
+  // By Gödel 2, W-tree Kernel cannot prove itself sound; it proves weaker PA/Tree Recursion sound,
+  // while Universe Factory and bare Lean 4 / Rocq 9 prove W-tree Kernel sound.
+  add({
     from: 'H_FULL',
     to: 'H_IND',
     kind: 'proves_sound',
+    source: 'hierarchy',
     note: 'W-trees prove PA / Tree Recursion consistent (M_PA loops)',
   })
-  edges.push({
-    from: 'H_FULL',
-    to: 'C_leaf',
-    kind: 'proves_sound',
-    note: 'C_leaf_sound (proved in Disp audit)',
-  })
-  edges.push({
-    from: 'H_FULL',
-    to: 'C_stem',
-    kind: 'proves_sound',
-    note: 'C_stem_sound (proved in Disp audit)',
-  })
-  // Internal ladder consistency/soundness steps above W-tree Kernel
-  edges.push({
+  add({
     from: 'H_SUPER',
     to: 'H_FULL',
     kind: 'proves_sound',
+    source: 'hierarchy',
     note: 'first Disp tier above Gödel 2 (proves M3_FULL loops)',
   })
-  edges.push({
+  add({
     from: 'H_MAHLO',
     to: 'H_SUPER',
     kind: 'proves_sound',
+    source: 'hierarchy',
     note: 'Setzer KPM proves Universe Factory consistent',
   })
-  edges.push({
+  add({
     from: 'H_PI3',
     to: 'H_MAHLO',
     kind: 'proves_sound',
+    source: 'hierarchy',
     note: 'Rathjen Π₃ proves Predicative Mahlo consistent',
   })
-  edges.push({
+  add({
     from: 'H_IMPRED',
     to: 'H_PI3',
     kind: 'proves_sound',
+    source: 'hierarchy',
     note: 'Z₂ / Fω proves predicative Π₃ Reflection consistent',
   })
-  edges.push({
+  add({
     from: 'H_CLASSICAL',
     to: 'H_IMPRED',
     kind: 'proves_sound',
+    source: 'hierarchy',
     note: 'ZFC + {Iₙ} proves Z₂ / Impredicative (Fω) consistent',
   })
-  edges.push({
+  add({
     from: 'H_TG',
     to: 'H_CLASSICAL',
     kind: 'proves_sound',
+    source: 'hierarchy',
     note: 'Grothendieck universes prove ZFC consistent (M_ZF loops)',
   })
-  edges.push({
-    from: 'H_TG',
-    to: 'Lean4',
-    kind: 'proves_sound',
-    note: 'literature: TG proves Con(Lean 4)',
-  })
-  edges.push({
-    from: 'H_TG',
-    to: 'Rocq9',
-    kind: 'proves_sound',
-    note: 'literature: TG proves Con(Rocq 9)',
-  })
-  edges.push({
+  add({
     from: 'H_LC_MAHLO',
     to: 'H_TG',
     kind: 'proves_sound',
+    source: 'hierarchy',
     note: 'proves Grothendieck Univs consistent (M_TG loops)',
   })
-  edges.push({
+  add({
     from: 'H_MEAS',
     to: 'H_LC_MAHLO',
     kind: 'proves_sound',
+    source: 'hierarchy',
     note: 'proves Classical Mahlo consistent (M_Mahlo loops)',
   })
-  edges.push({
+  add({
     from: 'H_WOODIN',
     to: 'H_MEAS',
     kind: 'proves_sound',
+    source: 'hierarchy',
     note: 'proves Measurable consistent (M_Meas loops)',
   })
-  edges.push({
+  add({
     from: 'H_VOPENKA',
     to: 'H_WOODIN',
     kind: 'proves_sound',
+    source: 'hierarchy',
     note: 'proves Woodin consistent (M_Woodin loops)',
   })
 
   // ── 3. Same proof strength (≃) ─────────────────────────────────────────────
-  edges.push({ from: 'Rocq9', to: 'Lean4', kind: 'equiv', note: 'independent ZFC+{Iₙ} kernels' })
-  edges.push({ from: 'Lean4', to: 'H_CLASSICAL', kind: 'equiv', note: 'same proof power, different TCB' })
-  edges.push({ from: 'Mizar', to: 'H_TG', kind: 'equiv', note: 'Tarski–Grothendieck strength' })
-  edges.push({ from: 'Metamath', to: 'Mizar', kind: 'equiv', note: 'set.mm TG library' })
-  edges.push({ from: 'Agda', to: 'H_SUPER', kind: 'equiv', note: 'predicative MLTT + univs' })
-  edges.push({ from: 'ACL2', to: 'H_IND', kind: 'equiv', note: 'ε₀ induction strength' })
-  edges.push({ from: 'Idris2', to: 'H_FULL', kind: 'equiv', note: 'predicative totality' })
-  edges.push({ from: 'HOLLight', to: 'Isabelle', kind: 'equiv', note: 'classical HOL' })
-  edges.push({ from: 'Twelf', to: 'H_BASE', kind: 'equiv', note: 'loop-free LF' })
+  add({ from: 'Rocq9', to: 'Lean4', kind: 'equiv', source: 'literature', note: 'independent ZFC+{Iₙ} kernels' })
+  add({ from: 'Lean4', to: 'H_CLASSICAL', kind: 'equiv', source: 'literature', note: 'same proof power, different TCB' })
+  add({ from: 'Mizar', to: 'H_TG', kind: 'equiv', source: 'literature', note: 'Tarski–Grothendieck strength' })
+  add({ from: 'Metamath', to: 'Mizar', kind: 'equiv', source: 'literature', note: 'set.mm TG library' })
+  add({ from: 'Agda', to: 'H_SUPER', kind: 'equiv', source: 'literature', note: 'predicative MLTT + univs' })
+  add({ from: 'ACL2', to: 'H_IND', kind: 'equiv', source: 'literature', note: 'ε₀ induction strength' })
+  add({ from: 'Idris2', to: 'H_FULL', kind: 'equiv', source: 'literature', note: 'predicative totality' })
+  add({ from: 'HOLLight', to: 'Isabelle', kind: 'equiv', source: 'literature', note: 'classical HOL' })
+  add({ from: 'Twelf', to: 'H_BASE', kind: 'equiv', source: 'literature', note: 'loop-free LF' })
 
-  // ── 4. Incomparable branches (∥) ───────────────────────────────────────────
-  edges.push({ from: 'C_leaf', to: 'C_stem', kind: 'incomp', note: 'disjoint structural slices (red-team refuted both ways)' })
-  edges.push({ from: 'HoTT', to: 'H_CLASSICAL', kind: 'incomp', note: 'Univalence vs Axiom K' })
-  edges.push({ from: 'VeqL', to: 'H_MEAS', kind: 'incomp', note: 'Scott’s theorem: Measurable ⇒ V ≠ L' })
+  // ── 4. High-altitude incomparable branches (∥) ─────────────────────────────
+  add({ from: 'HoTT', to: 'H_CLASSICAL', kind: 'incomp', source: 'literature', note: 'Univalence vs Axiom K' })
+  add({ from: 'VeqL', to: 'H_MEAS', kind: 'incomp', source: 'literature', note: 'Scott’s theorem: Measurable ⇒ V ≠ L' })
 
-  // ── 5. Checks / settles (⊢: Disp programs, classic math, solved hunters) ───
+  // ── 5. Checks / settles (⊢: minimal Disp program tier + math milestones) ──
   for (const c of CANOPY_DISP_CODE) {
     if (c.kind === 'caught') {
-      edges.push({ from: 'H_PURE', to: c.id, kind: 'refutes', note: 'caught on concrete test' })
+      add({ from: 'H_PURE', to: c.id, kind: 'refutes', source: 'hierarchy', note: 'caught on concrete test' })
     } else {
-      edges.push({ from: c.tier, to: c.id, kind: 'certifies', note: 'minimal tier needed' })
+      add({ from: c.tier, to: c.id, kind: 'certifies', source: 'hierarchy', note: 'minimal tier needed' })
     }
   }
-  // Live W-tree Kernel explicitly checks stdlib programs in graph-data.json
-  edges.push({ from: 'H_FULL', to: 'D_NAT', kind: 'certifies', note: 'live kernel audit (inhabits H_FULL)' })
 
   const ml = MODEL_LANDMARKS[model]
   for (const p of ml.math) {
     if (!p.open) {
-      edges.push({ from: p.tier, to: p.id, kind: 'certifies' })
+      add({ from: p.tier, to: p.id, kind: 'certifies', source: 'literature' })
     }
   }
 
   // ── 6. Verified bug-hunters: stumps (⊬) and settled by (⊢) ─────────────────
   for (const h of ml.hunters) {
-    edges.push({ from: h.id, to: h.blocks, kind: 'blocks', note: 'loops iff theory consistent' })
+    add({ from: h.id, to: h.blocks, kind: 'blocks', source: 'hierarchy', note: 'loops iff theory consistent' })
     if (h.alsoBlocks) {
       for (const b of h.alsoBlocks) {
-        edges.push({ from: h.id, to: b, kind: 'blocks' })
+        add({ from: h.id, to: b, kind: 'blocks', source: 'hierarchy' })
       }
     }
     if (h.solvedBy) {
-      edges.push({ from: h.solvedBy, to: h.id, kind: 'certifies', note: 'proves bug-hunter loops' })
+      add({ from: h.solvedBy, to: h.id, kind: 'certifies', source: 'hierarchy', note: 'proves bug-hunter loops' })
     }
   }
 
   // ── 7. Refutations by Ω ────────────────────────────────────────────────────
-  edges.push({ from: 'P_OMEGA', to: 'C_any', kind: 'refutes', note: 'falsely accepts Ω' })
-  edges.push({ from: 'P_OMEGA', to: 'C_bad_ind', kind: 'refutes', note: 'non-decreasing fixpoint' })
+  add({ from: 'P_OMEGA', to: 'C_any', kind: 'refutes', source: 'graph', note: 'falsely accepts Ω' })
+  add({ from: 'P_OMEGA', to: 'C_bad_ind', kind: 'refutes', source: 'graph', note: 'non-decreasing fixpoint' })
 
   return edges
+}
+
+/**
+ * Compute the unproved assumption roots at the top/ends of the soundness proof chains:
+ * every node that proves something sound (`out > 0`) with no incoming `proves_sound`
+ * arrow (`in === 0`) among the active edges.
+ */
+export function computeSoundnessAssumptions(
+  edges: CanopyEdge[],
+  visibleIds?: Set<string>,
+): Set<string> {
+  const sources = new Set<string>()
+  const proved = new Set<string>()
+  for (const e of edges) {
+    if (e.kind !== 'proves_sound') continue
+    if (visibleIds && (!visibleIds.has(e.from) || !visibleIds.has(e.to))) continue
+    sources.add(e.from)
+    proved.add(e.to)
+  }
+  const assumptions = new Set<string>()
+  for (const s of sources) {
+    if (!proved.has(s)) assumptions.add(s)
+  }
+  return assumptions
 }
 
 /** Return all connections for one selected landmark, ready for the detail sidebar. */
@@ -1581,6 +1746,7 @@ export function getNodeConnections(
       edgeKind: e.kind,
       direction,
       badge,
+      source: e.source,
       note: e.note,
     })
   }
