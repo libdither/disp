@@ -307,24 +307,26 @@ raw let rec meta_race_cands_go := {base_outs, samples, disp_src, require_cert, b
 
 // ---- 7. Direct Disp -> LLM (`IO.exec`) CEGIS Loop ----
 
-raw let rec meta_join_lines := {xs} =>
+raw META_NL := [10]
+
+raw rec meta_join_lines := {xs} =>
 	if (xs.is_nil) { "" }
 	else if (xs.tail.is_nil) { xs.head }
-	else { raw_str_concat([xs.head, "\n", meta_join_lines(xs.tail)]) }
+	else { raw_str_concat([xs.head, META_NL, meta_join_lines(xs.tail)]) }
 
 raw meta_build_llm_prompt := {name, arity, disp_src, best_lbl, best_bytes_len, base_cyc, best_cyc, failures} => {
 	let fail_block :=
 		if (failures.is_nil) { "" }
-		else { raw_str_concat(["\nPrevious failed attempts (FIX THESE EXACT ISSUES):\n", meta_join_lines(raw_rev(failures)), "\n"]) }
+		else { raw_str_concat([META_NL, "Previous failed attempts (FIX THESE EXACT ISSUES):", META_NL, meta_join_lines(raw_rev(failures)), META_NL]) }
 	raw_str_concat([
-		"Optimize this Disp function for faster direct x86-64 execution.\n",
-		"Target: ", name, " (arity=", raw_nat_to_str(arity), ")\n",
+		"Optimize this Disp function for faster direct x86-64 execution.", META_NL,
+		"Target: ", name, " (arity=", raw_nat_to_str(arity), ")", META_NL,
 		"Baseline cycles: ", meta_u64_to_str(base_cyc),
 		" | Current best (", best_lbl, "): ", meta_u64_to_str(best_cyc),
-		" cycles (", raw_nat_to_str(best_bytes_len), " bytes)\n",
-		"Source:\n```disp\n", disp_src, "\n```\n",
+		" cycles (", raw_nat_to_str(best_bytes_len), " bytes)", META_NL,
+		"Source:", META_NL, "```disp", META_NL, disp_src, META_NL, "```", META_NL,
 		fail_block,
-		"Return ONLY a ```disp ... ``` block defining `", name, "` (and any helper functions) with identical semantics.\n"
+		"Return ONLY a ```disp ... ``` block defining `", name, "` (and any helper functions) with identical semantics.", META_NL
 	])
 }
 
@@ -600,7 +602,7 @@ raw let rec meta_lookup_profile := {name, rows} =>
 	else if (rows.head.fst == name) { pair("Some", rows.head.snd) }
 	else { meta_lookup_profile(name, rows.tail) }
 
-raw let rec meta_init_states := {targets} =>
+raw rec meta_init_states := {targets} =>
 	if (targets.is_nil) { [] }
 	else {
 		let st := pair(targets.head, pair(pair("None", t), pair([], pair([], false))))
@@ -639,7 +641,7 @@ raw let rec meta_insert_state_desc := {st, sorted} =>
 raw let rec meta_sort_states_desc := {acc, xs} =>
 	if (xs.is_nil) { acc } else { meta_sort_states_desc(meta_insert_state_desc(xs.head, acc), xs.tail) }
 
-raw let rec meta_run_states_go := {tools, cfg, res_rev, states_rev, score_parts_rev, llm_acc, inst_acc, states} =>
+raw rec meta_run_states_go := {tools, cfg, res_rev, states_rev, score_parts_rev, llm_acc, inst_acc, states} =>
 	if (states.is_nil) {
 		IO.pure(pair(raw_rev(res_rev), pair(raw_rev(states_rev), pair(raw_rev(score_parts_rev), pair(llm_acc, inst_acc)))))
 	} else {

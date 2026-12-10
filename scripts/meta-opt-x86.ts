@@ -117,6 +117,58 @@ export interface RunDispMetaResult {
   targetHandles: Map<string, number>
 }
 
+export interface DispOuterRoundOutcome {
+  round: number
+  promoted: boolean
+  winnerLabel: string
+  specVersion: number
+  heldoutScore: number | null
+  heldoutCycles: bigint
+  heldoutBytes: number
+  allCertified: boolean
+}
+
+export interface RunDispOuterMetaOpts {
+  trainTargets: readonly DispMetaTargetSpec[]
+  heldoutTargets: readonly DispMetaTargetSpec[]
+  outerRounds?: number
+  initSpec?: "default" | "minimal"
+  stateDir?: string
+  llmCmd?: string
+  llmArgs?: readonly string[]
+  requireCert?: boolean
+  installLive?: boolean
+  enableZeroLlmProposals?: boolean
+  skipUnextractable?: boolean
+  profilePath?: string
+  host?: IoHost
+  capabilities?: IoCapabilities
+  session?: WasmEvalSession
+  compiler?: X86NativeCompiler
+  frontend?: NativeFrontendRuntime
+  certHarness?: X86CertHarness
+  repoRoot?: string
+}
+
+export interface RunDispOuterMetaResult {
+  finalSpecVersion: number
+  finalSpecSummary: string
+  finalSpecDisp: string
+  heldoutScore: number | null
+  heldoutCycles: bigint
+  heldoutBytes: number
+  allCertified: boolean
+  promotedCount: number
+  rollbackCount: number
+  llmCalls: number
+  installedCount: number
+  rounds: DispOuterRoundOutcome[]
+  performedIoOps: number
+  /** Defined only when caller passed `opts.session` (internally created sessions are disposed before return). */
+  session?: WasmEvalSession
+  heldoutHandles: Map<string, number>
+}
+
 function decodeU64Tree(session: Session<Tree>, t: Tree, depth = 6): bigint {
   const c = session.classify!(t)
   if (depth === 0) return c.tag === "leaf" ? 1n : 0n
@@ -243,6 +295,94 @@ function decodeMetaRounds(session: Session<Tree>, listH: Tree): DispMetaRoundOut
   return out
 }
 
+function applyN(s: Session<Tree>, fn: Tree, args: readonly Tree[]): Tree {
+  let cur = fn
+  for (const a of args) cur = s.apply(cur, a)
+  return cur
+}
+
+function extractMetaTargets(
+  ws: WasmEvalSession,
+  fe: NativeFrontendRuntime,
+  harness: X86CertHarness,
+  compiler: X86NativeCompiler,
+  metaTargetFn: Tree,
+  specs: readonly DispMetaTargetSpec[],
+  repoRoot: string,
+  opts: { skipUnextractable?: boolean; maxTargets?: number } = {},
+): { targetHandles: Map<string, number>; targetTrees: Tree[] } {
+  const s = ws as unknown as Session<Tree>
+  const targetHandles = new Map<string, number>()
+  const targetTrees: Tree[] = []
+  for (const spec of specs) {
+    if (opts.maxTargets !== undefined && targetTrees.length >= opts.maxTargets) break
+    const absFile = resolve(repoRoot, spec.filePath)
+    const modRes = runNativeFile(fe, absFile, { raw: spec.raw ?? true })
+    const fnHandle = modRes.exports.get(spec.fnName) as unknown as number | undefined
+    if (fnHandle === undefined) {
+      if (opts.skipUnextractable) continue
+      throw new Error(`meta-opt-x86: export '${spec.fnName}' not found in ${spec.filePath}`)
+    }
+    const ext = compiler.extractFromModArt(ws, modRes.art as unknown as number, spec.fnName)
+    if (!ext.ok) {
+      if (opts.skipUnextractable) continue
+      throw new Error(`meta-opt-x86: extraction failed for ${spec.fnName}: ${ext.error}`)
+    }
+    targetHandles.set(spec.fnName, fnHandle)
+    const baseFoModH = spec.useRawBaseline ? ext.rawFoModH : ext.optFoModH
+    const coreCert = verifyX86StructuralDisp(ws, harness, compiler, {
+      entryHandle: fnHandle,
+      rawFoModH: ext.rawFoModH,
+      optFoModH: ext.optFoModH,
+      provenanceH: ext.provenanceH,
+      bytes: new Uint8Array(0),
+      tconsts: [],
+      verifyCoreOnly: true,
+      skipOptVerify: Boolean(spec.useRawBaseline),
+    })
+    const arity = decodeFoModEntryArity(ws, baseFoModH)
+    const srcSlice = extractTargetSourceSlice(readFileSync(absFile, "utf8"), spec.fnName)
+    const rawSamples = spec.makeSamples ? spec.makeSamples(ws, arity) : makeArityDefaultProbes(ws, arity)
+    const samples = rawSamples.map(tup => encodeList(s, tup as unknown as Tree[]))
+    const tgtH = applyN(s, metaTargetFn, [
+      encodeStr(s, spec.fnName),
+      fnHandle as unknown as Tree,
+      encodeNat(s, arity),
+      baseFoModH as unknown as Tree,
+      encodeStr(s, srcSlice),
+      encodeList(s, samples),
+      encodeNat(s, spec.weight ?? 1),
+      encodeBool(s, coreCert.ok),
+    ])
+    targetTrees.push(tgtH)
+  }
+  return { targetHandles, targetTrees }
+}
+
+function decodeOuterRounds(session: Session<Tree>, listH: Tree): DispOuterRoundOutcome[] {
+  const out: DispOuterRoundOutcome[] = []
+  for (const rH of decodeList(session, listH)) {
+    const [roundH, r1] = decodePair(session, rH)
+    const [promH, r2] = decodePair(session, r1)
+    const [lblH, r3] = decodePair(session, r2)
+    const [verH, r4] = decodePair(session, r3)
+    const [scH, r5] = decodePair(session, r4)
+    const [cycH, r6] = decodePair(session, r5)
+    const [bytesH, certH] = decodePair(session, r6)
+    out.push({
+      round: decodeNat(session, roundH),
+      promoted: decodeBool(session, promH),
+      winnerLabel: decodeStr(session, lblH),
+      specVersion: decodeNat(session, verH),
+      heldoutScore: decodeDispScore(session, scH),
+      heldoutCycles: decodeU64Tree(session, cycH),
+      heldoutBytes: decodeNat(session, bytesH),
+      allCertified: decodeBool(session, certH),
+    })
+  }
+  return out
+}
+
 /// Thin host launcher for `lib/flywheel/meta_driver.disp:meta_run_loop`.
 /// All search, CEGIS retries, silicon racing, tropical scoring, hot-swapping, and atomic receipt
 /// persistence execute purely inside Disp over `lib/io.disp`.
@@ -281,14 +421,8 @@ export async function runDispMetaOptimizer(opts: RunDispMetaOpts): Promise<RunDi
       return d.tree
     }
 
-    const applyN = (fn: Tree, args: readonly Tree[]): Tree => {
-      let cur = fn
-      for (const a of args) cur = s.apply(cur, a)
-      return cur
-    }
-
     // Build `MetaTools` from native `@x86`-accelerated handles (including certified `lib/x86/verify.disp` TV)
-    const toolsH = applyN(defOf("_meta_tools"), [
+    const toolsH = applyN(s, defOf("_meta_tools"), [
       bound.emitFoModFn as unknown as Tree,
       bound.emitFoModOptFn as unknown as Tree,
       (bound.emitFoModMemoFn ?? bound.emitFoModOptFn) as unknown as Tree,
@@ -301,7 +435,7 @@ export async function runDispMetaOptimizer(opts: RunDispMetaOpts): Promise<RunDi
     ])
 
     // Build `MetaConfig`
-    const cfgH = applyN(defOf("_meta_config"), [
+    const cfgH = applyN(s, defOf("_meta_config"), [
       encodeStr(s, opts.stateDir ?? ""),
       encodeStr(s, opts.llmCmd ?? ""),
       encodeList(s, (opts.llmArgs ?? []).map(a => encodeStr(s, a))),
@@ -313,52 +447,12 @@ export async function runDispMetaOptimizer(opts: RunDispMetaOpts): Promise<RunDi
     ])
 
     // Extract & structurally verify each target's baseline via Disp's native frontend + `core_extract.disp`
-    const targetHandles = new Map<string, number>()
-    const targetTrees: Tree[] = []
-    for (const spec of opts.targets) {
-      if (opts.maxTargets !== undefined && targetTrees.length >= opts.maxTargets) break
-      const absFile = resolve(repoRoot, spec.filePath)
-      const modRes = runNativeFile(fe, absFile, { raw: spec.raw ?? true })
-      const fnHandle = modRes.exports.get(spec.fnName) as unknown as number | undefined
-      if (fnHandle === undefined) {
-        if (opts.skipUnextractable) continue
-        throw new Error(`meta-opt-x86: export '${spec.fnName}' not found in ${spec.filePath}`)
-      }
-      const ext = compiler.extractFromModArt(ws, modRes.art as unknown as number, spec.fnName)
-      if (!ext.ok) {
-        if (opts.skipUnextractable) continue
-        throw new Error(`meta-opt-x86: extraction failed for ${spec.fnName}: ${ext.error}`)
-      }
-      targetHandles.set(spec.fnName, fnHandle)
-      const baseFoModH = spec.useRawBaseline ? ext.rawFoModH : ext.optFoModH
-      const coreCert = verifyX86StructuralDisp(ws, harness, compiler, {
-        entryHandle: fnHandle,
-        rawFoModH: ext.rawFoModH,
-        optFoModH: ext.optFoModH,
-        provenanceH: ext.provenanceH,
-        bytes: new Uint8Array(0),
-        tconsts: [],
-        verifyCoreOnly: true,
-        skipOptVerify: Boolean(spec.useRawBaseline),
-      })
-      const arity = decodeFoModEntryArity(ws, baseFoModH)
-      const srcSlice = extractTargetSourceSlice(readFileSync(absFile, "utf8"), spec.fnName)
-      const rawSamples = spec.makeSamples ? spec.makeSamples(ws, arity) : makeArityDefaultProbes(ws, arity)
-      const samples = rawSamples.map(tup => encodeList(s, tup as unknown as Tree[]))
-      const tgtH = applyN(defOf("_meta_target"), [
-        encodeStr(s, spec.fnName),
-        fnHandle as unknown as Tree,
-        encodeNat(s, arity),
-        baseFoModH as unknown as Tree,
-        encodeStr(s, srcSlice),
-        encodeList(s, samples),
-        encodeNat(s, spec.weight ?? 1),
-        encodeBool(s, coreCert.ok),
-      ])
-      targetTrees.push(tgtH)
-    }
+    const { targetHandles, targetTrees } = extractMetaTargets(
+      ws, fe, harness, compiler, defOf("_meta_target"), opts.targets, repoRoot,
+      { skipUnextractable: opts.skipUnextractable, maxTargets: opts.maxTargets },
+    )
 
-    const effTree = applyN(defOf("_meta_run_loop"), [
+    const effTree = applyN(s, defOf("_meta_run_loop"), [
       toolsH,
       cfgH,
       encodeList(s, targetTrees),
@@ -379,6 +473,143 @@ export async function runDispMetaOptimizer(opts: RunDispMetaOpts): Promise<RunDi
       performedIoOps: execRes.performed,
       ...(ownsSession ? {} : { session: ws }),
       targetHandles,
+    }
+  } finally {
+    ownCompiler?.dispose()
+    if (ownsSession) ws.dispose()
+  }
+}
+
+/// Stage 3 thin host launcher for `lib/flywheel/meta_outer.disp:meta_outer_loop`.
+/// All corpus rule mining, LLM Disp-patch parsing, held-out silicon evaluation, zero-trust
+/// certification (`Fo.verify_opt_mod` + `x86_verify_lower_mod`), tropical `Score.total` promotion,
+/// automatic rollback, and atomic `spec_active.disp` persistence run purely inside Disp over `lib/io.disp`.
+export async function runDispOuterMetaOptimizer(opts: RunDispOuterMetaOpts): Promise<RunDispOuterMetaResult> {
+  const repoRoot = resolve(opts.repoRoot ?? ROOT)
+  const ownsSession = !opts.session
+  const ws = opts.session ?? wasmEvalBackend.createSession()
+  const s = ws as unknown as Session<Tree>
+  const ownCompiler = opts.compiler ? null : createX86Compiler({ bootstrap: true, repoRoot })
+  const compiler = opts.compiler ?? ownCompiler!
+  try {
+    const fe = opts.frontend ?? loadNativeFrontend(s, {
+      accelerateWasm: false,
+      accelerateX86: !ws.strictKernel && Boolean(ws.x86Supported?.()),
+    })
+    const harness = opts.certHarness ?? loadX86CertHarness(ws, repoRoot)
+    const bound = compiler.bindEmitHandles(ws)
+    if (!bound) throw new Error("meta-opt-x86: failed to bind bootstrapped x86_emit_fo_mod handles")
+
+    const driverPath = join(repoRoot, "lib", "flywheel", "meta_driver.disp")
+    const specPath = join(repoRoot, "lib", "flywheel", "meta_spec.disp")
+    const outerPath = join(repoRoot, "lib", "flywheel", "meta_outer.disp")
+    const decls = parseProgram(
+      [
+        `open use raw "${driverPath}"`,
+        `open use raw "${specPath}"`,
+        `open use raw "${outerPath}"`,
+        `_meta_base_handles := meta_base_handles`,
+        `_meta_spec_default := meta_spec_default`,
+        `_meta_spec_minimal := meta_spec_minimal`,
+        `_meta_spec_summary := meta_spec_summary`,
+        `_meta_spec_to_disp := meta_spec_to_disp`,
+        `_meta_outer_config := meta_outer_config`,
+        `_meta_outer_loop := meta_outer_loop`,
+        `_meta_target := meta_target`,
+      ].join("\n") + "\n",
+      join(repoRoot, "_meta_outer_entry.disp"),
+      { session: s },
+    )
+    const defOf = (nm: string): Tree => {
+      const d = decls.find((x): x is Extract<Decl, { kind: "Def" }> => x.kind === "Def" && x.name === nm)
+      if (!d) throw new Error(`meta-opt-x86: missing Stage 3 export '${nm}'`)
+      return d.tree
+    }
+
+    const baseHandlesH = applyN(s, defOf("_meta_base_handles"), [
+      bound.emitFoModFn as unknown as Tree,
+      bound.emitFoModOptFn as unknown as Tree,
+      (bound.emitFoModMemoFn ?? bound.emitFoModOptFn) as unknown as Tree,
+      harness.optFoModPseudosFn as unknown as Tree,
+      harness.assemblePseudosFn as unknown as Tree,
+      harness.proposeFoCandsFn as unknown as Tree,
+      harness.simFoModX4Fn as unknown as Tree,
+      harness.verifyOptModFn as unknown as Tree,
+      harness.verifyX86OptEmitFn as unknown as Tree,
+      harness.verifyX86OptEmitMemoFn as unknown as Tree,
+      harness.verifyX86LowerModFn as unknown as Tree,
+    ])
+
+    const initSpecFn = opts.initSpec === "minimal" ? defOf("_meta_spec_minimal") : defOf("_meta_spec_default")
+    const initSpecH = s.apply(initSpecFn, harness.defaultCpuModelH as unknown as Tree)
+
+    const ocfgH = applyN(s, defOf("_meta_outer_config"), [
+      encodeStr(s, opts.stateDir ?? ""),
+      encodeStr(s, opts.llmCmd ?? ""),
+      encodeList(s, (opts.llmArgs ?? []).map(a => encodeStr(s, a))),
+      encodeBool(s, opts.requireCert ?? true),
+      encodeBool(s, opts.installLive ?? true),
+      encodeBool(s, opts.enableZeroLlmProposals ?? true),
+    ])
+
+    const trainExt = extractMetaTargets(
+      ws, fe, harness, compiler, defOf("_meta_target"), opts.trainTargets, repoRoot,
+      { skipUnextractable: opts.skipUnextractable },
+    )
+    const heldoutExt = extractMetaTargets(
+      ws, fe, harness, compiler, defOf("_meta_target"), opts.heldoutTargets, repoRoot,
+      { skipUnextractable: opts.skipUnextractable },
+    )
+    if (heldoutExt.targetTrees.length === 0) {
+      throw new Error("meta-opt-x86: outer meta-optimization requires at least one extractable held-out target")
+    }
+
+    const effTree = applyN(s, defOf("_meta_outer_loop"), [
+      baseHandlesH,
+      ocfgH,
+      initSpecH,
+      encodeList(s, trainExt.targetTrees),
+      encodeList(s, heldoutExt.targetTrees),
+      encodeNat(s, opts.outerRounds ?? 2),
+    ])
+
+    const host =
+      opts.host ??
+      createNodeIoHost(opts.capabilities ?? DEFAULT_STDIO_CAPS, {
+        cwd: repoRoot,
+        profilePath: opts.profilePath ?? DEFAULT_PROFILE_CACHE_PATH,
+      })
+    const execRes = await executeDispEffTree(s, effTree, host, { checkClosed: false })
+
+    // Decode `(final_spec, (final_eval, (promoted_cnt, (rollback_cnt, (llm_calls, (inst_cnt, reports))))))`
+    const [finalSpecH, r1] = decodePair(s, execRes.exit)
+    const [finalEvalH, r2] = decodePair(s, r1)
+    const [promH, r3] = decodePair(s, r2)
+    const [rollH, r4] = decodePair(s, r3)
+    const [llmH, r5] = decodePair(s, r4)
+    const [instH, repsH] = decodePair(s, r5)
+    const [evScH, e1] = decodePair(s, finalEvalH)
+    const [evCycH, e2] = decodePair(s, e1)
+    const [evBytesH, e3] = decodePair(s, e2)
+    const [evCertH] = decodePair(s, e3)
+    const [verH] = decodePair(s, finalSpecH)
+
+    return {
+      finalSpecVersion: decodeNat(s, verH),
+      finalSpecSummary: decodeStr(s, s.apply(defOf("_meta_spec_summary"), finalSpecH)),
+      finalSpecDisp: decodeStr(s, s.apply(defOf("_meta_spec_to_disp"), finalSpecH)),
+      heldoutScore: decodeDispScore(s, evScH),
+      heldoutCycles: decodeU64Tree(s, evCycH),
+      heldoutBytes: decodeNat(s, evBytesH),
+      allCertified: decodeBool(s, evCertH),
+      promotedCount: decodeNat(s, promH),
+      rollbackCount: decodeNat(s, rollH),
+      llmCalls: decodeNat(s, llmH),
+      installedCount: decodeNat(s, instH),
+      rounds: decodeOuterRounds(s, repsH),
+      performedIoOps: execRes.performed,
+      ...(ownsSession ? {} : { session: ws }),
+      heldoutHandles: heldoutExt.targetHandles,
     }
   } finally {
     ownCompiler?.dispose()
@@ -407,11 +638,69 @@ async function main(): Promise<void> {
   }
   const valOf = (k: string): string | undefined => valsOf(k)[0]
   if (args.includes("--help") || args.includes("-h")) {
-    console.log("usage: tsx scripts/meta-opt-x86.ts [--target=file.disp:fnName ...] [--max-targets=3] [--rounds=1] [--state-dir=.disp-cache/meta] [--profile=.disp-cache/profiles.json] [--llm=claude] [--llm-arg=...] [--llm-rounds=2] [--allow-exec=claude] [--strict-cert] [--record-io=trace.json | --replay-io=trace.json]")
+    console.log(
+      "usage: tsx scripts/meta-opt-x86.ts [--target=file.disp:fnName ...] [--max-targets=3] [--rounds=1] [--state-dir=.disp-cache/meta] [--profile=.disp-cache/profiles.json] [--llm=claude] [--llm-arg=...] [--llm-rounds=2] [--allow-exec=claude] [--strict-cert] [--record-io=trace.json | --replay-io=trace.json]\n" +
+      "       tsx scripts/meta-opt-x86.ts --meta-outer [--outer-rounds=2] [--train-target=file.disp:fnName ...] [--heldout-target=file.disp:fnName ...] [--minimal-spec] [--no-zero-llm] [...]",
+    )
     process.exit(0)
   }
 
+  const parseTargetArg = (spec: string, flagName: string): DispMetaTargetSpec => {
+    const idx = spec.lastIndexOf(":")
+    if (idx <= 0) throw new Error(`invalid ${flagName}='${spec}' (expected file.disp:fnName)`)
+    return { filePath: spec.slice(0, idx), fnName: spec.slice(idx + 1), raw: true }
+  }
+
   const profilePath = valOf("profile") ?? DEFAULT_PROFILE_CACHE_PATH
+  const stateDir = resolve(ROOT, valOf("state-dir") ?? ".disp-cache/meta")
+  const llmCmd = valOf("llm") ?? ""
+  const llmArgs = valsOf("llm-arg")
+  const allowExec = valOf("allow-exec")
+  const recordIo = valOf("record-io")
+  const replayIo = valOf("replay-io")
+  const caps: IoCapabilities = args.includes("--allow-all-io")
+    ? ALL_IO_CAPS
+    : {
+        ...DEFAULT_STDIO_CAPS,
+        fs: { allowAllRead: true, writeRoots: [stateDir] },
+        proc: allowExec ? { allowCommands: allowExec.split(",").filter(Boolean) } : undefined,
+      }
+  let host: IoHost = replayIo
+    ? new ReplayIoHost(JSON.parse(readFileSync(resolve(replayIo), "utf8")) as IoTraceEntry[])
+    : createNodeIoHost(caps, { cwd: ROOT, profilePath })
+  const recorder = recordIo ? new RecordingIoHost(host) : null
+  if (recorder) host = recorder
+
+  if (args.includes("--meta-outer")) {
+    const trainRaw = valsOf("train-target")
+    const heldoutRaw = valsOf("heldout-target")
+    const trainTargets = (trainRaw.length > 0 ? trainRaw : ["lib/raw_util.disp:raw_len"]).map(t => parseTargetArg(t, "--train-target"))
+    const heldoutTargets = (heldoutRaw.length > 0 ? heldoutRaw : ["lib/raw_util.disp:raw_rev"]).map(t => parseTargetArg(t, "--heldout-target"))
+    const res = await runDispOuterMetaOptimizer({
+      trainTargets,
+      heldoutTargets,
+      outerRounds: Number(valOf("outer-rounds") ?? 2),
+      initSpec: args.includes("--minimal-spec") ? "minimal" : "default",
+      stateDir,
+      llmCmd,
+      llmArgs,
+      requireCert: !args.includes("--no-strict-cert"),
+      installLive: !args.includes("--no-install"),
+      enableZeroLlmProposals: !args.includes("--no-zero-llm"),
+      profilePath,
+      host,
+    })
+    if (recorder && recordIo) {
+      writeFileSync(resolve(recordIo), JSON.stringify(recorder.trace, null, 2) + "\n")
+    }
+    console.log(
+      `[meta-opt-x86:outer] spec=${res.finalSpecSummary} heldoutScore=${res.heldoutScore ?? "+inf"} ` +
+      `heldoutCycles=${res.heldoutCycles} heldoutBytes=${res.heldoutBytes} allCert=${res.allCertified} ` +
+      `promoted=${res.promotedCount} rollbacks=${res.rollbackCount} llmCalls=${res.llmCalls} installed=${res.installedCount}`,
+    )
+    return
+  }
+
   const maxTargets = Math.max(1, Number(valOf("max-targets") ?? 3))
   let targetSpecsRaw = valsOf("target")
   let autoDiscovered = false
@@ -432,32 +721,7 @@ async function main(): Promise<void> {
   }
   if (targetSpecsRaw.length === 0) targetSpecsRaw = ["lib/raw_util.disp:raw_rev"]
 
-  const targets: DispMetaTargetSpec[] = targetSpecsRaw.map(spec => {
-    const idx = spec.lastIndexOf(":")
-    if (idx <= 0) throw new Error(`invalid --target='${spec}' (expected file.disp:fnName)`)
-    const filePath = spec.slice(0, idx)
-    const fnName = spec.slice(idx + 1)
-    return { filePath, fnName, raw: true }
-  })
-
-  const stateDir = resolve(ROOT, valOf("state-dir") ?? ".disp-cache/meta")
-  const llmCmd = valOf("llm") ?? ""
-  const llmArgs = valsOf("llm-arg")
-  const allowExec = valOf("allow-exec")
-  const recordIo = valOf("record-io")
-  const replayIo = valOf("replay-io")
-  const caps: IoCapabilities = args.includes("--allow-all-io")
-    ? ALL_IO_CAPS
-    : {
-        ...DEFAULT_STDIO_CAPS,
-        fs: { allowAllRead: true, writeRoots: [stateDir] },
-        proc: allowExec ? { allowCommands: allowExec.split(",").filter(Boolean) } : undefined,
-      }
-  let host: IoHost = replayIo
-    ? new ReplayIoHost(JSON.parse(readFileSync(resolve(replayIo), "utf8")) as IoTraceEntry[])
-    : createNodeIoHost(caps, { cwd: ROOT, profilePath })
-  const recorder = recordIo ? new RecordingIoHost(host) : null
-  if (recorder) host = recorder
+  const targets: DispMetaTargetSpec[] = targetSpecsRaw.map(spec => parseTargetArg(spec, "--target"))
 
   const res = await runDispMetaOptimizer({
     targets,

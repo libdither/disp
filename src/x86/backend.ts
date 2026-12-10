@@ -413,7 +413,7 @@ function getCoreExtractCacheKey(repoRoot: string): string {
 }
 
 function getCertHarnessCacheKey(repoRoot: string): string {
-  return hashDispCacheKey(repoRoot, "cert-harness-v3", CERT_HARNESS_SEED_FILES, [
+  return hashDispCacheKey(repoRoot, "cert-harness-v4", CERT_HARNESS_SEED_FILES, [
     getX86BootstrapCacheKey(repoRoot),
   ])
 }
@@ -1479,6 +1479,11 @@ export function loadX86CertHarness(
     const comp = createX86Compiler({ bootstrap: true, repoRoot: key })
     try {
       const rawTargets: Array<{ file: string; names: string[]; raw: boolean }> = [
+        {
+          file: join(key, "lib/x86/fo_x86.disp"),
+          names: ["x86_opt_fo_mod_pseudos", "x86_assemble_pseudos"],
+          raw: true,
+        },
         { file: join(key, "lib/frontend/bracket.disp"), names: ["cir_core_to_tree"], raw: true },
         { file: join(key, "lib/flywheel/tactics.disp"), names: ["fw_propose_fo_candidates"], raw: true },
         { file: join(key, "lib/x86/sim.disp"), names: ["x86_sim_fo_mod_x4"], raw: true },
@@ -1487,12 +1492,6 @@ export function loadX86CertHarness(
           names: ["x86_verify_opt_emit", "x86_verify_opt_emit_memo", "x86_verify_lower_mod", "x86_verify_pseudo_opt"],
           raw: true,
         },
-        {
-          file: join(key, "lib/x86/fo_x86.disp"),
-          names: ["x86_opt_fo_mod_pseudos", "x86_assemble_pseudos"],
-          raw: true,
-        },
-        { file: join(key, "lib/wasm/fo_compiler.disp"), names: ["Fo.verify_opt_mod", "Fo.verify_core_mod"], raw: false },
       ]
       for (const tgt of rawTargets) {
         try {

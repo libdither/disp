@@ -7,6 +7,7 @@ raw open use raw "../x86/verify.disp"
 raw open use raw "tactics.disp"
 raw open use "../wasm/fo_compiler.disp"
 raw open use raw "meta_driver.disp"
+raw open use raw "meta_spec.disp"
 
 /// Pure-Disp `MetaTools` bundle (`x86_emit_fo_mod`, `x86_emit_fo_mod_opt`, `x86_emit_fo_mod_memo`,
 /// `fw_propose_fo_candidates`, `x86_sim_fo_mod_x4`, `Fo.verify_opt_mod`, `x86_verify_opt_emit`,
@@ -21,4 +22,19 @@ raw meta_default_tools := meta_tools(
 	x86_verify_opt_emit,
 	x86_verify_opt_emit_memo,
 	X86CpuModel.zen3_prior
+)
+
+/// Pure-Disp Stage 3/4 `MetaBaseHandles` bundle for standalone execution of `meta_outer_loop`.
+raw meta_default_base_handles := meta_base_handles(
+	x86_emit_fo_mod,
+	x86_emit_fo_mod_opt,
+	x86_emit_fo_mod_memo,
+	x86_opt_fo_mod_pseudos,
+	x86_assemble_pseudos,
+	fw_propose_fo_candidates,
+	x86_sim_fo_mod_x4,
+	Fo.verify_opt_mod,
+	x86_verify_opt_emit,
+	x86_verify_opt_emit_memo,
+	x86_verify_lower_mod
 )
