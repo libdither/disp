@@ -1,26 +1,38 @@
 // Phase F2: Tiny Free-Monad Algebraic Effects (`Eff`) for composable search & oracle handlers
 // (live, deterministic replay, 0-LLM, and metered/budgeted execution share one pure program).
-// lint-allow-file(no-tree-type)
+// Unified across raw bootstrap (`use raw "search/eff.disp"`) and checked user code (`use "search/eff.disp"`).
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let)
+open use "../surface_core.disp"
+open use "../list.disp"
+open use "../option.disp"
+
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
 raw open use raw "../option.disp"
 
+/// Structural free-monad algebraic effect type family: `Pure(v : A)` or `Op(tag, arg, k)`.
+Eff : Type_0 -> Type_0 := {A} =>
+	Sigma({tag} => tag == "Pure" || tag == "Op",
+		{tag} => if (tag == "Pure") { A } else { Pair(Tree, Pair(Tree, Tree)) })
+
 raw impl Eff {
 	/// Pure completed value.
-	pure : Tree -> Tree := {v} => pair("Pure", v)
-	/// Perform effect `tag` with payload `arg` and continuation `k : Resp -> Eff`.
-	op : Tree -> Tree -> (Tree -> Tree) -> Tree := {tag, arg, k} => pair("Op", pair(tag, pair(arg, k)))
+	pure : Implicit({A} => A -> Eff(A)) := {v} => pair("Pure", v)
+	/// Perform effect `tag` with payload `arg` and continuation `k : Resp -> Eff(A)`.
+	op : Implicit({A} => Tree -> Tree -> (Tree -> Eff(A)) -> Eff(A)) := {tag, arg, k} =>
+		pair("Op", pair(tag, pair(arg, k)))
 
 	/// Monadic bind: sequence `m` with continuation `f`.
-	rec bind : Tree -> (Tree -> Tree) -> Tree := {m, f} =>
+	rec bind : Implicit({A} => Implicit({B} => Eff(A) -> (A -> Eff(B)) -> Eff(B))) := {m, f} =>
 		if (m.fst == "Pure") { f(m.snd) }
 		else {
 			let (tag, arg, k) := m.snd
 			Eff.op(tag, arg, {resp} => Eff.bind(k(resp), f))
 		}
 
-	/// Deep handler: `on_op(tag, arg, resume)` interprets each `Op`, `on_pure(v)` finishes `Pure`.
-	rec handle : (Tree -> Tree) -> (Tree -> Tree -> (Tree -> Tree) -> Tree) -> Tree -> Tree := {on_pure, on_op, m} =>
+	/// Deep handler (general-recursive effect loop): `on_op(tag, arg, resume)` interprets each `Op`,
+	/// `on_pure(v)` finishes `Pure`.
+	rec handle : Tree := {on_pure, on_op, m} =>
 		if (m.fst == "Pure") { on_pure(m.snd) }
 		else {
 			let (tag, arg, k) := m.snd
@@ -28,12 +40,12 @@ raw impl Eff {
 		}
 
 	/// Run a pure `Eff` program (returns `Some(v)` if no effects are performed, else `None`).
-	run_pure : Tree -> Tree := {m} =>
+	run_pure : Implicit({A} => Eff(A) -> Option(A)) := {m} =>
 		if (m.fst == "Pure") { Some(m.snd) } else { None }
 
-	/// Deterministic replay handler: answers every `Op(tag, arg, k)` from an association table
-	/// `log : List(Pair(Pair(tag, arg), resp))`, returning `None` on cache miss.
-	rec handle_replay : List(Tree) -> Tree -> Tree := {log, m} =>
+	/// Deterministic replay handler (general-recursive effect loop): answers every `Op(tag, arg, k)`
+	/// from an association table `log : List(Pair(Pair(tag, arg), resp))`, returning `None` on cache miss.
+	rec handle_replay : Tree := {log, m} =>
 		if (m.fst == "Pure") { Some(m.snd) }
 		else {
 			let (tag, arg, k) := m.snd
@@ -44,8 +56,8 @@ raw impl Eff {
 			if (hit.fst == "Some") { Eff.handle_replay(log, k(hit.snd)) } else { None }
 		}
 
-	/// Budgeted handler: allows at most `budget` ops matching `metered_tag` (0 = strict 0-LLM mode!).
-	rec handle_budget : Tree -> Nat -> (Tree -> Tree -> Tree) -> Tree -> Tree := {metered_tag, budget, eval_op, m} =>
+	/// Budgeted handler (general-recursive effect loop): allows at most `budget` ops matching `metered_tag`.
+	rec handle_budget : Tree := {metered_tag, budget, eval_op, m} =>
 		if (m.fst == "Pure") { Some(m.snd) }
 		else {
 			let (tag, arg, k) := m.snd

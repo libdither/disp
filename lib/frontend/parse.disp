@@ -353,6 +353,15 @@ raw let p_rec_field_one := {p_e, toks} => ({
 	pure((nm, v_e))
 })(toks)
 
+raw let p_given_entry := {p_e, toks} => ({
+	nm <- ident
+	has_ty <- maybe_sym(":")
+	opt_ty <- if (has_ty) { ty_e <- p_e; pure(t(ty_e)) } else { pure(t) }
+	has_df <- maybe_sym(":=")
+	opt_df <- if (has_df) { df_e <- p_e; pure(t(df_e)) } else { pure(t) }
+	pure(("Given", (nm, (opt_ty, opt_df))))
+})(toks)
+
 raw let p_match_arm_one := {p_e, toks} => ({
 	pat <- parse_pat
 	sym("=>")
@@ -434,6 +443,7 @@ raw mutual {
 
 	let p_params        := ({tk} => p_param_one(p_expr, tk)).sep_until_sym(skip_comma, "}")
 	let p_rec_fields    := ({tk} => p_rec_field_one(p_expr, tk)).sep_until_sym(skip_sep, "}")
+	let p_given_entries := ({tk} => p_given_entry(p_expr, tk)).sep_until_sym(skip_sep, "}")
 	let p_sum_type_expr := p_add.chainr(sym("->"), {_op, a, b} => ("Arrow", (a, b)))
 	let p_sum_variants  := ({tk} => p_sum_variant_one(p_comma_exprs, p_params, p_sum_type_expr, tk)).sep_until_sym(skip_sep, ">")
 	let p_match_arms    := ({tk} => p_match_arm_one(p_expr, tk)).sep_until_sym(skip_sep, "}")
@@ -640,6 +650,11 @@ raw mutual {
 			ms <- p_items
 			sym("}")
 			pure(("MutualBlock", ms))
+		} else if (is_kw(toks, "open") && is_kw(toks.tail, "given") && is_sym(toks.tail.tail, "{")) {
+			eat; eat; eat
+			gs <- p_given_entries
+			if (gs == []) { fail("open given: empty dependency block") }
+			else { pure(("ItemGroup", gs)) }
 		} else if (is_kw(toks, "open") && is_kw(toks.tail, "given") && peek_k(toks.tail.tail) == "id") {
 			eat
 			let gnm := peek_t(toks.tail.tail)
@@ -655,6 +670,11 @@ raw mutual {
 			sym("=")
 			rhs <- p_expr
 			pure(("Test", (lhs, rhs)))
+		} else if (is_kw(toks, "given") && is_sym(toks.tail, "{")) {
+			eat; eat
+			gs <- p_given_entries
+			if (gs == []) { fail("given: empty dependency block") }
+			else { pure(("ItemGroup", gs)) }
 		} else if (is_kw(toks, "given") && peek_k(toks.tail) == "id") {
 			eat
 			nm <- ident
