@@ -6,7 +6,7 @@
 
 import { tokenize, parseItems, isListLiteral, type Expr, type Param, type RecMember, type Tok } from '../parse.js'
 import { spanOf, type Span } from '../core/ir.js'
-import { SUGAR_PREFIX } from '../elab/vocab.js'
+import { SUGAR_PREFIX } from '../elab/sugar-names.js'
 
 export interface TypeInlay {
   /** Exact 0-based UTF-16 character offset in `source` where the hint attaches. */

@@ -34,6 +34,7 @@
   const ROW_H = 22
   const PAD_EDGE = 6
   const DRUM_OVERSCROLL_SCALE = 0.28
+  const MENU_DRAG_PX = 8
 
   type Mode = 'idle' | 'drum' | 'menu'
   interface AnchorRect {
@@ -294,10 +295,26 @@
     animateOpenToOne(nextMode === 'menu' ? 175 : 135)
   }
 
+  function abortActiveScrub(commitTarget?: SyntaxViewId) {
+    clearTimeout(wheelTimer)
+    stopSettleRaf()
+    if (!scrubbing) return
+    const wasNotified = scrubNotified
+    const fallbackId = commitTarget ?? views[settleIndex(scrubG, last)]
+    scrubNotified = false
+    scrubbing = false
+    if (wasNotified && fallbackId) onScrubEnd?.(fallbackId)
+  }
+
   function closeMenuAnimated() {
     if (mode !== 'menu' || !geo) return
+    if (geo.closing) {
+      // Already closing: let an active close RAF finish; if none is running, clean up now.
+      if (!openRaf) unmountPop()
+      return
+    }
+    abortActiveScrub(value)
     stopOpenRaf()
-    if (geo.closing) return
     geo = {
       ...geo,
       closing: true,
@@ -307,7 +324,7 @@
     scrollReady = false
     const startK = openK
     const dur = prefersReducedMotion() ? 0 : 145
-    if (dur <= 0) {
+    if (dur <= 0 || startK <= 0.001) {
       unmountPop()
       return
     }
@@ -351,7 +368,8 @@
       return
     }
     stopSettleRaf()
-    stopOpenRaf()
+    // Only drum collapse animates `openK` — never kill an open/close menu animation!
+    if (collapsePop) stopOpenRaf()
     const fromG = scrubG
     const fromOpen = openK
     const targetIdx = settleIndex(fromG, last)
@@ -468,7 +486,7 @@
   }
 
   function popPointerDown(e: PointerEvent) {
-    if (mode !== 'menu' || e.button !== 0 || !popEl) return
+    if (mode !== 'menu' || geo?.closing || e.button !== 0 || !popEl) return
     if (geo?.scrollable && e.offsetX > popEl.clientWidth - 2) return
     e.stopPropagation()
     menuDrag = { startY: e.clientY, moved: false }
@@ -480,10 +498,10 @@
   }
 
   function popPointerMove(e: PointerEvent) {
-    if (mode !== 'menu') return
+    if (mode !== 'menu' || geo?.closing) return
     hotIdx = menuIdxAtClientY(e.clientY)
     if (!menuDrag) return
-    if (!menuDrag.moved && Math.abs(e.clientY - menuDrag.startY) < 5) return
+    if (!menuDrag.moved && Math.abs(e.clientY - menuDrag.startY) < MENU_DRAG_PX) return
     menuDrag.moved = true
     applySlide(menuGAtClientY(e.clientY))
   }
@@ -496,13 +514,14 @@
       finishScrub(false)
       return
     }
-    if (cancelled || !e) return
+    if (cancelled || !e || geo?.closing) return
     const idx = menuIdxAtClientY(e.clientY)
     const targetId = views[idx]
     if (!targetId) return
     if (targetId === value) {
       closeMenuAnimated()
     } else {
+      abortActiveScrub(targetId)
       onSelect(targetId)
       if (scrollReady && popEl) {
         const opt = popEl.querySelectorAll<HTMLElement>('[role="option"]')[idx]
@@ -512,7 +531,7 @@
   }
 
   function handleWheel(e: WheelEvent) {
-    if (mode === 'menu' && geo?.scrollable) return
+    if (mode === 'menu' && (geo?.scrollable || geo?.closing)) return
     e.preventDefault()
     stopSettleRaf()
     if (mode === 'idle') openPop('drum')
@@ -530,8 +549,10 @@
       closeMenuAnimated()
     } else if (e.key === 'ArrowDown') {
       e.preventDefault()
+      if (geo?.closing) return
       const next = Math.min(last, currentIdx + 1)
       if (next !== currentIdx) {
+        abortActiveScrub(views[next])
         onSelect(views[next])
         if (scrollReady && popEl) {
           popEl.querySelectorAll<HTMLElement>('[role="option"]')[next]?.scrollIntoView({
@@ -541,8 +562,10 @@
       }
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
+      if (geo?.closing) return
       const prev = Math.max(0, currentIdx - 1)
       if (prev !== currentIdx) {
+        abortActiveScrub(views[prev])
         onSelect(views[prev])
         if (scrollReady && popEl) {
           popEl.querySelectorAll<HTMLElement>('[role="option"]')[prev]?.scrollIntoView({
@@ -633,6 +656,7 @@
       class="schip-pop"
       class:drum-mode={mode === 'drum'}
       class:menu-mode={mode === 'menu'}
+      class:closing={geo.closing}
       class:scrollable={scrollReady}
       role="listbox"
       tabindex={mode === 'menu' ? -1 : undefined}
@@ -784,7 +808,8 @@
     -webkit-user-select: none;
     touch-action: none;
   }
-  .schip-pop.drum-mode {
+  .schip-pop.drum-mode,
+  .schip-pop.closing {
     pointer-events: none;
   }
   .schip-pop.menu-mode {

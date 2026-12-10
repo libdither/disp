@@ -67,6 +67,7 @@
         host: HTMLElement
         getSpans: () => ProjectedItemSpan[] | undefined
         skipNextMorph: () => void
+        cancelMorph: () => void
       } | null
     ) => void
     onCanonicalPatch: (nextDispSource: string) => void
@@ -452,6 +453,12 @@
         getSpans: () => projection?.spans,
         skipNextMorph: () => {
           skipNextMorphOnce = true
+        },
+        cancelMorph: () => {
+          if (cancelMorph) {
+            cancelMorph()
+            cancelMorph = null
+          }
         }
       })
     }

@@ -529,12 +529,29 @@ export interface ContinuousMorphOverlay {
   destroy(): void
 }
 
+/// Strictly one morph overlay / animation may own a given editor host at a time.
+/// Starting a new overlay or `playViewMorph` cancels any prior one first so rapid
+/// clicks or overlapping scrub/click transitions can never stack overlays or leak opacity.
+const activeHostCleanups = new WeakMap<HTMLElement, () => void>()
+
+function clearHostOverlays(hostEl: HTMLElement) {
+  const prev = activeHostCleanups.get(hostEl)
+  if (prev) {
+    activeHostCleanups.delete(hostEl)
+    prev()
+  }
+  for (const stray of hostEl.querySelectorAll('.disp-morph-overlay')) {
+    stray.remove()
+  }
+}
+
 /// Create a persistent zero-flicker morph overlay over `hostEl` that can be driven continuously
 /// by a scrubbable switcher chip (60fps `setProgress`) OR by a smooth timed ease (`animateMorphPair`).
 export function createContinuousMorphOverlay(
   cmView: EditorView,
   hostEl: HTMLElement
 ): ContinuousMorphOverlay {
+  clearHostOverlays(hostEl)
   const contentRect = cmView.contentDOM.getBoundingClientRect()
   const hostRect = hostEl.getBoundingClientRect()
   const cs = getComputedStyle(cmView.contentDOM)
@@ -563,6 +580,18 @@ export function createContinuousMorphOverlay(
 
   cmView.contentDOM.style.opacity = '0'
   hostEl.appendChild(overlay)
+
+  let destroyed = false
+  const destroy = () => {
+    if (destroyed) return
+    destroyed = true
+    overlay.remove()
+    if (activeHostCleanups.get(hostEl) === destroy) {
+      activeHostCleanups.delete(hostEl)
+      cmView.contentDOM.style.opacity = ''
+    }
+  }
+  activeHostCleanups.set(hostEl, destroy)
 
   let pairKey = ''
   let nodes: CompiledPairNode[] = []
@@ -786,10 +815,7 @@ export function createContinuousMorphOverlay(
         }
       }
     },
-    destroy() {
-      cmView.contentDOM.style.opacity = ''
-      overlay.remove()
-    }
+    destroy
   }
 }
 
@@ -803,11 +829,13 @@ export function playViewMorph(
   afterSpans?: ProjectedItemSpan[],
   durationMs = 560
 ): () => void {
+  clearHostOverlays(hostEl)
   if (
     typeof window === 'undefined' ||
     before.tokens.length === 0 ||
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   ) {
+    cmView.contentDOM.style.opacity = ''
     return () => {}
   }
 
@@ -816,13 +844,24 @@ export function playViewMorph(
   let ctrl: ContinuousMorphOverlay | null = null
 
   const cleanup = () => {
+    if (cancelled) return
     cancelled = true
-    if (rafId) cancelAnimationFrame(rafId)
-    ctrl?.destroy()
+    if (rafId) {
+      cancelAnimationFrame(rafId)
+      rafId = 0
+    }
+    const ownCtrl = ctrl
     ctrl = null
-    cmView.contentDOM.style.opacity = ''
+    if (activeHostCleanups.get(hostEl) === cleanup) {
+      activeHostCleanups.delete(hostEl)
+      ownCtrl?.destroy()
+      cmView.contentDOM.style.opacity = ''
+    } else {
+      ownCtrl?.destroy()
+    }
   }
 
+  activeHostCleanups.set(hostEl, cleanup)
   cmView.contentDOM.style.opacity = '0'
 
   rafId = requestAnimationFrame(() => {
@@ -832,7 +871,11 @@ export function playViewMorph(
       cleanup()
       return
     }
+    // Temporarily unregister `cleanup` so `createContinuousMorphOverlay` doesn't cancel us,
+    // then re-bind `cleanup` as the host owner so cancelling `playViewMorph` tears down both rAF & overlay.
+    if (activeHostCleanups.get(hostEl) === cleanup) activeHostCleanups.delete(hostEl)
     ctrl = createContinuousMorphOverlay(cmView, hostEl)
+    activeHostCleanups.set(hostEl, cleanup)
     const t0 = performance.now()
     const step = (now: number) => {
       if (cancelled || !ctrl) return
