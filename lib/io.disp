@@ -28,6 +28,10 @@ raw let io_lookup := {k, tbl} => {
 	let hit := raw_assoc_lookup(tbl, k)
 	if (is_stem(hit)) { Some(hit.fst) } else { None }
 }
+raw let rec io_remove_key := {k, tbl} =>
+	if (is_nil(tbl)) { nil }
+	else if (head(tbl).fst == k) { io_remove_key(k, tail(tbl)) }
+	else { cons(head(tbl), io_remove_key(k, tail(tbl))) }
 
 raw impl IO {
 	pure : Implicit({A} => A -> IO(A)) := Eff.pure
@@ -80,8 +84,9 @@ raw impl IO {
 		io_op("Runtime", "bench_x86", pair(code_bytes, word_args))
 	bench_x86_tree : Tree -> Tree -> Tree -> IO(Tree) := {code_bytes, tconsts, args} =>
 		io_op("Runtime", "bench_x86_tree", pair(code_bytes, pair(tconsts, args)))
-	install_x86 : Tree -> Tree -> Tree -> Nat -> IO(Result(Unit, List(Nat))) := {fn_handle, code_bytes, tconsts, arity} =>
-		io_op("Runtime", "install_x86", pair(fn_handle, pair(code_bytes, pair(tconsts, arity))))
+	install_x86 : Tree -> Tree -> Tree -> Nat -> List(Nat) -> IO(Result(Unit, List(Nat))) :=
+		{fn_handle, code_bytes, tconsts, arity, cert_kind} =>
+			io_op("Runtime", "install_x86", pair(fn_handle, pair(code_bytes, pair(tconsts, pair(arity, cert_kind)))))
 	read_profile : IO(Tree) := io_op("Runtime", "read_profile", IO_UNIT)
 
 	// Pure Disp-side custom effect evaluators
@@ -133,12 +138,21 @@ raw impl IO {
 					let hit := io_lookup(arg, files)
 					let resp := if (hit.fst == "Some") { io_tag("Ok", IO_UNIT) } else { io_tag("Err", "not found") }
 					IO.run_sandbox(st, k(resp))
+				} else if (op == "remove") {
+					let hit := io_lookup(arg, files)
+					if (hit.fst == "Some") {
+						let st1 := pair(stdin_l, pair(io_remove_key(arg, files), pair(env, pair(out_rev, clk))))
+						IO.run_sandbox(st1, k(io_tag("Ok", IO_UNIT)))
+					} else {
+						IO.run_sandbox(st, k(io_tag("Err", "not found")))
+					}
 				} else if (op == "rename") {
 					let src_p := arg.fst
 					let dst_p := arg.snd
 					let hit := io_lookup(src_p, files)
 					if (hit.fst == "Some") {
-						let st1 := pair(stdin_l, pair(cons(pair(dst_p, hit.snd), files), pair(env, pair(out_rev, clk))))
+						let files1 := cons(pair(dst_p, hit.snd), io_remove_key(src_p, files))
+						let st1 := pair(stdin_l, pair(files1, pair(env, pair(out_rev, clk))))
 						IO.run_sandbox(st1, k(io_tag("Ok", IO_UNIT)))
 					} else {
 						IO.run_sandbox(st, k(io_tag("Err", "not found")))

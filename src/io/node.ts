@@ -33,6 +33,7 @@ export interface NodeIoHostOptions {
   stderr?: NodeJS.WritableStream
   stdin?: NodeJS.ReadableStream
   execTimeoutMs?: number
+  profilePath?: string
 }
 
 export class NodeIoHost implements IoHost {
@@ -43,6 +44,7 @@ export class NodeIoHost implements IoHost {
   #stderr: NodeJS.WritableStream
   #stdin: NodeJS.ReadableStream
   #execTimeoutMs: number
+  #profilePath?: string
   #rl: Interface | null = null
 
   constructor(opts: NodeIoHostOptions = {}) {
@@ -52,6 +54,7 @@ export class NodeIoHost implements IoHost {
     this.#stderr = opts.stderr ?? process.stderr
     this.#stdin = opts.stdin ?? process.stdin
     this.#execTimeoutMs = opts.execTimeoutMs ?? 120_000
+    this.#profilePath = opts.profilePath ? pathResolve(this.#cwd, opts.profilePath) : undefined
   }
 
   #abs(p: string): string {
@@ -209,6 +212,15 @@ export class NodeIoHost implements IoHost {
     return { status: res.status, body: await res.text() }
   }
 
+  async readProfileSnapshot(): Promise<string> {
+    if (!this.#profilePath) return ""
+    try {
+      return await fsReadFile(this.#profilePath, "utf8")
+    } catch {
+      return ""
+    }
+  }
+
   close(): void {
     if (this.#rl) {
       this.#rl.close()
@@ -230,5 +242,5 @@ export function createNodeIoHost(caps: IoCapabilities = DEFAULT_STDIO_CAPS, opts
         }
       : undefined,
   }
-  return new CapabilityGuardedHost(new NodeIoHost({ ...opts, cwd }), normalizedCaps)
+  return new CapabilityGuardedHost(new NodeIoHost({ ...opts, cwd }), normalizedCaps, cwd)
 }

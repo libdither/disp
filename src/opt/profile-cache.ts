@@ -117,7 +117,7 @@ export function recordProfileTraces(
 ): ProfileCacheData {
   const path = opts.path ?? DEFAULT_PROFILE_CACHE_PATH
   const maxTuples = opts.maxTuples ?? 8
-  const maxTernaryLen = opts.maxTernaryLen ?? 4096
+  const maxTernaryLen = opts.maxTernaryLen ?? 16384
   const data = loadProfileCache(path)
   const traces = data.traces ?? (data.traces = {})
   const existing = traces[defName] ?? []

@@ -179,6 +179,7 @@ function findExport(session: Session<Tree>, name: string): Tree | undefined {
 
 interface X86RuntimeSession {
   x86Supported?: () => boolean
+  loadTernary?: (t: string) => Tree
   x86BenchCycles?: (
     bytes: Uint8Array,
     args: readonly bigint[],
@@ -334,38 +335,78 @@ function buildStandardOpHandlers(
       const p1 = c.decodePair(arg)
       const p2 = p1 && c.decodePair(p1[1])
       const p3 = p2 && c.decodePair(p2[1])
-      if (!p1 || !p2 || !p3) throw new Error("Runtime/install_x86 expects pair(fn_handle, pair(code_bytes, pair(tconsts, arity)))")
+      const p4 = p3 && c.decodePair(p3[1])
+      if (!p1 || !p2 || !p3 || !p4) {
+        throw new Error("Runtime/install_x86 expects pair(fn_handle, pair(code_bytes, pair(tconsts, pair(arity, cert_kind))))")
+      }
       const fnHandle = p1[0] as unknown as number
       const bytes = c.decodeBytes(p2[0])
       if (bytes.length === 0) throw new Error("empty")
       const tconsts = c.decodeList(p3[0]) as unknown as number[]
-      // Accept either plain `arity : Nat` or `pair(arity : Nat, cert_kind : String)`
-      let arity = 0
-      let certKind = "kernel-certified"
-      const arityNode = p3[1]
-      const isUnaryNat = (t: Tree): boolean => {
-        let cur = t
-        for (let i = 0; i < 64; i++) {
-          const cls = c.session.classify!(cur)
-          if (cls.tag === "leaf") return true
-          if (cls.tag !== "fork" || c.session.classify!(cls.left).tag !== "leaf") return false
-          cur = cls.right
-        }
-        return false
-      }
-      if (isUnaryNat(arityNode)) {
-        arity = Number(c.decodeNat(arityNode))
-      } else {
-        const arityPair = c.decodePair(arityNode)
-        if (!arityPair) throw new Error("Runtime/install_x86 invalid arity")
-        arity = Number(c.decodeNat(arityPair[0]))
-        certKind = c.decodeStr(arityPair[1]) || certKind
-      }
+      const arity = Number(c.decodeNat(p4[0]))
+      const certKind = c.decodeStr(p4[1]) || "kernel-certified"
       const ok = x86Sess.registerX86Morphism(fnHandle, bytes, tconsts, arity, { isTree: true, certKind })
       if (!ok) throw new Error("registerX86Morphism rejected view")
       return c.unit
     }),
-    "Runtime/read_profile": async () => c.leaf,
+    "Runtime/read_profile": async () => {
+      const raw = host.readProfileSnapshot ? await host.readProfileSnapshot() : ""
+      if (!raw) return c.leaf
+      try {
+        const parsed = JSON.parse(raw) as {
+          schemaVersion?: number
+          defs?: Record<string, { name?: string; sourcePath?: string; calls?: number; inclusiveSteps?: number }>
+          traces?: Record<string, string[][]>
+        }
+        if (parsed.schemaVersion !== 1 || !parsed.defs || typeof parsed.defs !== "object") return c.leaf
+        const ranked = Object.entries(parsed.defs)
+          .map(([k, d]) => {
+            const name = d.name ?? k
+            const calls = Number(d.calls ?? 0)
+            const inclusiveSteps = Number(d.inclusiveSteps ?? 0)
+            const stepsPerCall = calls > 0 ? inclusiveSteps / calls : 0
+            const deltaNs = Math.max(0, stepsPerCall * 75 - 40)
+            const savingsUs = Math.min(50_000, Math.max(0, Math.round((calls * deltaNs) / 1000)))
+            return {
+              name,
+              sourcePath: d.sourcePath ?? "",
+              calls: Math.min(50_000, Math.max(0, Math.round(calls))),
+              inclusiveSteps,
+              savingsUs,
+              traces: parsed.traces?.[name] ?? [],
+            }
+          })
+          .filter(r => r.calls > 0)
+          .sort((a, b) => b.savingsUs - a.savingsUs || b.inclusiveSteps - a.inclusiveSteps)
+          .slice(0, 32)
+        const rows: Tree[] = []
+        for (const r of ranked) {
+          const traceTuples: Tree[] = []
+          if (x86Sess.loadTernary) {
+            for (const tup of r.traces) {
+              try {
+                traceTuples.push(c.encodeList(tup.map(t => x86Sess.loadTernary!(t))))
+              } catch {}
+            }
+          }
+          rows.push(
+            c.session.fork(
+              c.encodeStr(r.name),
+              c.session.fork(
+                c.encodeStr(r.sourcePath),
+                c.session.fork(
+                  c.encodeNat(r.calls),
+                  c.session.fork(c.encodeNat(r.savingsUs), c.encodeList(traceTuples)),
+                ),
+              ),
+            ),
+          )
+        }
+        return c.encodeList(rows)
+      } catch {
+        return c.leaf
+      }
+    },
   }
 }
 

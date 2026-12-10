@@ -2,15 +2,16 @@
 // Stage 1 Thin Host Runner for Disp's Direct-to-x86 Meta-Optimizer (`lib/flywheel/meta_driver.disp`).
 //
 // Zero orchestration logic in TypeScript: this runner only hydrates the disk-cached `@x86`
-// compiler + cert harness + native frontend, binds capability-guarded `IoHost` (or record/replay),
-// and hands control to `meta_run_loop` in `lib/flywheel/meta_driver.disp` over `lib/io.disp`.
+// compiler + cert harness + native frontend, verifies extracted baseline provenance, binds a
+// capability-guarded `IoHost` (or record/replay), and hands control to `meta_run_loop` in
+// `lib/flywheel/meta_driver.disp` over `lib/io.disp`.
 //
 // Usage:
-//   tsx scripts/meta-opt-x86.ts --target=lib/raw_util.disp:raw_rev --rounds=2 \
-//     --state-dir=.disp-cache/meta [--llm=claude --allow-exec=claude] [--strict-cert] \
+//   tsx scripts/meta-opt-x86.ts [--target=file.disp:fnName ...] [--rounds=2] \
+//     [--state-dir=.disp-cache/meta] [--llm=claude --allow-exec=claude] [--strict-cert] \
 //     [--record-io=trace.json | --replay-io=trace.json] [--profile=.disp-cache/profiles.json]
 
-import { readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parseProgram, type Decl } from "../src/compile.js"
@@ -26,7 +27,6 @@ import {
   encodeBool,
   encodeList,
   encodeNat,
-  encodePair,
   encodeStr,
   loadNativeFrontend,
   runNativeFile,
@@ -43,10 +43,11 @@ import {
   type IoTraceEntry,
 } from "../src/io/index.js"
 import { createNodeIoHost } from "../src/io/node.js"
-import { DEFAULT_PROFILE_CACHE_PATH, encodeProfileForDisp } from "../src/opt/profile-cache.js"
+import { DEFAULT_PROFILE_CACHE_PATH, loadProfileCache, rankHotDefsFromProfile } from "../src/opt/profile-cache.js"
 import {
   createX86Compiler,
   loadX86CertHarness,
+  verifyX86StructuralDisp,
   type X86CertHarness,
   type X86NativeCompiler,
 } from "../src/x86/backend.js"
@@ -58,8 +59,10 @@ export interface DispMetaTargetSpec {
   fnName: string
   raw?: boolean
   weight?: number
-  /** Concrete sample argument tuples (live handles in `session` or factory built per session). */
-  makeSamples: (session: WasmEvalSession) => number[][]
+  /** Start from unoptimized `rawFoModH` instead of pre-optimized `optFoModH` (lets Disp local tactics compete from raw IR). */
+  useRawBaseline?: boolean
+  /** Concrete sample argument tuples (built per session). Defaults to arity-aware probes when omitted. */
+  makeSamples?: (session: WasmEvalSession, arity: number) => number[][]
 }
 
 export interface DispMetaTargetOutcome {
@@ -94,6 +97,8 @@ export interface RunDispMetaOpts {
   requireCert?: boolean
   installLive?: boolean
   targetSpeedupPct?: number
+  skipUnextractable?: boolean
+  maxTargets?: number
   profilePath?: string
   host?: IoHost
   capabilities?: IoCapabilities
@@ -107,7 +112,8 @@ export interface RunDispMetaOpts {
 export interface RunDispMetaResult {
   rounds: DispMetaRoundOutcome[]
   performedIoOps: number
-  session: WasmEvalSession
+  /** Defined only when caller passed `opts.session` (internally created sessions are disposed before return). */
+  session?: WasmEvalSession
   targetHandles: Map<string, number>
 }
 
@@ -142,6 +148,57 @@ function decodeFoModEntryArity(session: WasmEvalSession, foModH: number): number
   const hdr = session.classify!(f2.left)
   if (hdr.tag !== "fork") return 1
   return decodeNat(session as unknown as Session<Tree>, hdr.left as unknown as Tree)
+}
+
+/// Extract a focused Disp source window around `fnName` (plus file imports) so large modules never truncate the target def.
+export function extractTargetSourceSlice(srcText: string, fnName: string, maxChars = 2400): string {
+  if (srcText.length <= maxChars) return srcText
+  const lines = srcText.split("\n")
+  const imports = lines.filter(l => /^\s*(raw\s+)?open\s+use\b/.test(l)).slice(0, 12)
+  const bare = fnName.includes(".") ? fnName.slice(fnName.lastIndexOf(".") + 1) : fnName
+  const esc = bare.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  const defRe = new RegExp(`^\\s*(raw\\s+)?(let\\s+)?(rec\\s+)?${esc}\\s*(:=|::|:)`)
+  const hitIdx = lines.findIndex(l => defRe.test(l))
+  if (hitIdx < 0) return srcText.slice(0, maxChars)
+  const start = Math.max(0, hitIdx - 18)
+  const end = Math.min(lines.length, hitIdx + 45)
+  const body = lines.slice(start, end).join("\n")
+  const prefix = imports.length > 0 && start > 0 ? imports.join("\n") + "\n\n// ...\n" : ""
+  return (prefix + body).slice(0, maxChars)
+}
+
+/// Generate deterministic arity-aware fallback probe tuples when a target has no captured profile traces yet.
+export function makeArityDefaultProbes(ws: WasmEvalSession, arity: number): number[][] {
+  const s = ws as unknown as Session<Tree>
+  const leaf = ws.leaf()
+  const poolA: number[] = [
+    encodeStr(s, "") as unknown as number,
+    encodeStr(s, "disp") as unknown as number,
+    encodeStr(s, "disp-meta-stage1-probe") as unknown as number,
+    encodeNat(s, 3) as unknown as number,
+    encodeNat(s, 7) as unknown as number,
+    ws.fork(encodeNat(s, 2) as unknown as number, ws.fork(encodeNat(s, 5) as unknown as number, leaf)),
+  ]
+  const poolB: number[] = [
+    encodeNat(s, 0) as unknown as number,
+    encodeNat(s, 4) as unknown as number,
+    encodeStr(s, "xyz") as unknown as number,
+    encodeNat(s, 6) as unknown as number,
+    encodeNat(s, 2) as unknown as number,
+    ws.fork(leaf, encodeNat(s, 1) as unknown as number),
+  ]
+  const k = Math.max(1, arity)
+  const tups: number[][] = []
+  const count = k === 1 ? 3 : 3
+  for (let i = 0; i < count; i++) {
+    const row: number[] = []
+    for (let j = 0; j < k; j++) {
+      const src = j % 2 === 0 ? poolA : poolB
+      row.push(src[(i + j) % src.length]!)
+    }
+    tups.push(row)
+  }
+  return tups
 }
 
 function decodeMetaRounds(session: Session<Tree>, listH: Tree): DispMetaRoundOutcome[] {
@@ -252,32 +309,48 @@ export async function runDispMetaOptimizer(opts: RunDispMetaOpts): Promise<RunDi
       encodeNat(s, opts.targetSpeedupPct ?? 110),
     ])
 
-    // Extract each target cleanly via Disp's native frontend + `core_extract.disp`
+    // Extract & structurally verify each target's baseline via Disp's native frontend + `core_extract.disp`
     const targetHandles = new Map<string, number>()
     const targetTrees: Tree[] = []
     for (const spec of opts.targets) {
+      if (opts.maxTargets !== undefined && targetTrees.length >= opts.maxTargets) break
       const absFile = resolve(repoRoot, spec.filePath)
       const modRes = runNativeFile(fe, absFile, { raw: spec.raw ?? true })
       const fnHandle = modRes.exports.get(spec.fnName) as unknown as number | undefined
       if (fnHandle === undefined) {
+        if (opts.skipUnextractable) continue
         throw new Error(`meta-opt-x86: export '${spec.fnName}' not found in ${spec.filePath}`)
       }
-      targetHandles.set(spec.fnName, fnHandle)
       const ext = compiler.extractFromModArt(ws, modRes.art as unknown as number, spec.fnName)
       if (!ext.ok) {
+        if (opts.skipUnextractable) continue
         throw new Error(`meta-opt-x86: extraction failed for ${spec.fnName}: ${ext.error}`)
       }
-      const arity = decodeFoModEntryArity(ws, ext.optFoModH)
-      const srcText = readFileSync(absFile, "utf8")
-      const samples = spec.makeSamples(ws).map(tup => encodeList(s, tup as unknown as Tree[]))
+      targetHandles.set(spec.fnName, fnHandle)
+      const baseFoModH = spec.useRawBaseline ? ext.rawFoModH : ext.optFoModH
+      const coreCert = verifyX86StructuralDisp(ws, harness, compiler, {
+        entryHandle: fnHandle,
+        rawFoModH: ext.rawFoModH,
+        optFoModH: ext.optFoModH,
+        provenanceH: ext.provenanceH,
+        bytes: new Uint8Array(0),
+        tconsts: [],
+        verifyCoreOnly: true,
+        skipOptVerify: Boolean(spec.useRawBaseline),
+      })
+      const arity = decodeFoModEntryArity(ws, baseFoModH)
+      const srcSlice = extractTargetSourceSlice(readFileSync(absFile, "utf8"), spec.fnName)
+      const rawSamples = spec.makeSamples ? spec.makeSamples(ws, arity) : makeArityDefaultProbes(ws, arity)
+      const samples = rawSamples.map(tup => encodeList(s, tup as unknown as Tree[]))
       const tgtH = applyN(defOf("_meta_target"), [
         encodeStr(s, spec.fnName),
         fnHandle as unknown as Tree,
         encodeNat(s, arity),
-        ext.optFoModH as unknown as Tree,
-        encodeStr(s, srcText.slice(0, 2000)),
+        baseFoModH as unknown as Tree,
+        encodeStr(s, srcSlice),
         encodeList(s, samples),
         encodeNat(s, spec.weight ?? 1),
+        encodeBool(s, coreCert.ok),
       ])
       targetTrees.push(tgtH)
     }
@@ -289,20 +362,19 @@ export async function runDispMetaOptimizer(opts: RunDispMetaOpts): Promise<RunDi
       encodeNat(s, opts.rounds ?? 1),
     ])
 
-    const host = opts.host ?? createNodeIoHost(opts.capabilities ?? DEFAULT_STDIO_CAPS, { cwd: repoRoot })
-    const execRes = await executeDispEffTree(s, effTree, host, {
-      checkClosed: false,
-      extraOps: {
-        "Runtime/read_profile": async (_arg, codec) =>
-          encodeProfileForDisp(s, codec, { path: opts.profilePath ?? DEFAULT_PROFILE_CACHE_PATH }),
-      },
-    })
+    const host =
+      opts.host ??
+      createNodeIoHost(opts.capabilities ?? DEFAULT_STDIO_CAPS, {
+        cwd: repoRoot,
+        profilePath: opts.profilePath ?? DEFAULT_PROFILE_CACHE_PATH,
+      })
+    const execRes = await executeDispEffTree(s, effTree, host, { checkClosed: false })
 
     const rounds = decodeMetaRounds(s, execRes.exit)
     return {
       rounds,
       performedIoOps: execRes.performed,
-      session: ws,
+      ...(ownsSession ? {} : { session: ws }),
       targetHandles,
     }
   } finally {
@@ -332,28 +404,37 @@ async function main(): Promise<void> {
   }
   const valOf = (k: string): string | undefined => valsOf(k)[0]
   if (args.includes("--help") || args.includes("-h")) {
-    console.log("usage: tsx scripts/meta-opt-x86.ts [--target=file.disp:fnName ...] [--rounds=1] [--state-dir=.disp-cache/meta] [--llm=claude] [--llm-arg=...] [--llm-rounds=2] [--allow-exec=claude] [--strict-cert] [--record-io=trace.json | --replay-io=trace.json]")
+    console.log("usage: tsx scripts/meta-opt-x86.ts [--target=file.disp:fnName ...] [--max-targets=3] [--rounds=1] [--state-dir=.disp-cache/meta] [--profile=.disp-cache/profiles.json] [--llm=claude] [--llm-arg=...] [--llm-rounds=2] [--allow-exec=claude] [--strict-cert] [--record-io=trace.json | --replay-io=trace.json]")
     process.exit(0)
   }
 
-  const targetSpecsRaw = valsOf("target")
-  const targets: DispMetaTargetSpec[] = (targetSpecsRaw.length > 0 ? targetSpecsRaw : ["lib/raw_util.disp:raw_rev"]).map(spec => {
+  const profilePath = valOf("profile") ?? DEFAULT_PROFILE_CACHE_PATH
+  const maxTargets = Math.max(1, Number(valOf("max-targets") ?? 3))
+  let targetSpecsRaw = valsOf("target")
+  let autoDiscovered = false
+  if (targetSpecsRaw.length === 0 && existsSync(resolve(profilePath))) {
+    const ranked = rankHotDefsFromProfile(loadProfileCache(profilePath))
+    const auto: string[] = []
+    for (const r of ranked) {
+      if (auto.length >= maxTargets * 2) break
+      if (!r.sourcePath) continue
+      const abs = resolve(ROOT, r.sourcePath)
+      if (!existsSync(abs)) continue
+      auto.push(`${r.sourcePath}:${r.name}`)
+    }
+    if (auto.length > 0) {
+      targetSpecsRaw = auto
+      autoDiscovered = true
+    }
+  }
+  if (targetSpecsRaw.length === 0) targetSpecsRaw = ["lib/raw_util.disp:raw_rev"]
+
+  const targets: DispMetaTargetSpec[] = targetSpecsRaw.map(spec => {
     const idx = spec.lastIndexOf(":")
     if (idx <= 0) throw new Error(`invalid --target='${spec}' (expected file.disp:fnName)`)
     const filePath = spec.slice(0, idx)
     const fnName = spec.slice(idx + 1)
-    return {
-      filePath,
-      fnName,
-      raw: true,
-      makeSamples: (ws: WasmEvalSession) => {
-        const s = ws as unknown as Session<Tree>
-        return [
-          [encodeStr(s, "disp-meta-stage1") as unknown as number],
-          [encodeStr(s, "abcdefghijklmnopqrstuvwxyz") as unknown as number],
-        ]
-      },
-    }
+    return { filePath, fnName, raw: true }
   })
 
   const stateDir = resolve(ROOT, valOf("state-dir") ?? ".disp-cache/meta")
@@ -371,7 +452,7 @@ async function main(): Promise<void> {
       }
   let host: IoHost = replayIo
     ? new ReplayIoHost(JSON.parse(readFileSync(resolve(replayIo), "utf8")) as IoTraceEntry[])
-    : createNodeIoHost(caps, { cwd: ROOT })
+    : createNodeIoHost(caps, { cwd: ROOT, profilePath })
   const recorder = recordIo ? new RecordingIoHost(host) : null
   if (recorder) host = recorder
 
@@ -385,8 +466,10 @@ async function main(): Promise<void> {
     simTopK: Number(valOf("sim-top-k") ?? 4),
     requireCert: args.includes("--strict-cert"),
     installLive: !args.includes("--no-install"),
-    targetSpeedupPct: Number(valOf("target-speedup-pct") ?? 110),
-    profilePath: valOf("profile"),
+    targetSpeedupPct: Number(valOf("target-speedup-pct") ?? 150),
+    skipUnextractable: autoDiscovered,
+    ...(autoDiscovered ? { maxTargets } : {}),
+    profilePath,
     host,
   })
   if (recorder && recordIo) {

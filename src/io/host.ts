@@ -186,6 +186,8 @@ export interface IoHost {
 
   // Optional deterministic timing record/replay hook for silicon benchmarks (`Runtime/bench_x86*`).
   recordTiming?(tag: string, measured: bigint): Promise<bigint>
+  // Optional profile snapshot JSON loader for `Runtime/read_profile` (recorded/replayed deterministically).
+  readProfileSnapshot?(): Promise<string>
 
   close?(): Promise<void> | void
 }
@@ -194,25 +196,33 @@ export interface IoHost {
 export class CapabilityGuardedHost implements IoHost {
   readonly #inner: IoHost
   readonly #caps: IoCapabilities
+  readonly #cwd?: string
   readonly platformName: IoPlatform
 
-  constructor(inner: IoHost, caps: IoCapabilities = DEFAULT_STDIO_CAPS) {
+  constructor(inner: IoHost, caps: IoCapabilities = DEFAULT_STDIO_CAPS, cwd?: string) {
     this.#inner = inner
     this.#caps = caps
+    this.#cwd = cwd ? normalizeVirtualPath(cwd) : undefined
     this.platformName = inner.platformName
+  }
+
+  #resolvePath(p: string): string {
+    const norm = normalizeVirtualPath(p)
+    if (!this.#cwd || norm.startsWith("/")) return norm
+    return normalizeVirtualPath(this.#cwd === "/" ? `/${norm}` : `${this.#cwd}/${norm}`)
   }
 
   #checkRead(p: string): void {
     const fs = this.#caps.fs
     if (fs?.allowAllRead) return
-    if (fs?.readRoots && isPathWithinRoots(p, fs.readRoots)) return
+    if (fs?.readRoots && isPathWithinRoots(this.#resolvePath(p), fs.readRoots)) return
     throw new IoCapabilityError("fs.read", p)
   }
 
   #checkWrite(p: string): void {
     const fs = this.#caps.fs
     if (fs?.allowAllWrite) return
-    if (fs?.writeRoots && isPathWithinRoots(p, fs.writeRoots)) return
+    if (fs?.writeRoots && isPathWithinRoots(this.#resolvePath(p), fs.writeRoots)) return
     throw new IoCapabilityError("fs.write", p)
   }
 
@@ -355,6 +365,9 @@ export class CapabilityGuardedHost implements IoHost {
 
   async recordTiming(tag: string, measured: bigint): Promise<bigint> {
     return this.#inner.recordTiming ? this.#inner.recordTiming(tag, measured) : measured
+  }
+  async readProfileSnapshot(): Promise<string> {
+    return this.#inner.readProfileSnapshot ? this.#inner.readProfileSnapshot() : ""
   }
 
   close(): Promise<void> | void {

@@ -1748,6 +1748,10 @@ export function verifyX86StructuralDisp(
     optimized?: boolean
     /** Skip re-running steps 1–3 when the caller already verified `(entryHandle, rawFoModH, optFoModH, provenanceH)`. */
     preverifiedCore?: boolean
+    /** Verify only steps 1–3 (Core->FO extraction + optional FO opt proof) without re-emitting x86 bytes. */
+    verifyCoreOnly?: boolean
+    /** Skip step 3 (`Fo.verify_opt_mod(raw, opt, remap)`) when certifying `rawFoModH` directly. */
+    skipOptVerify?: boolean
   },
 ): X86StructuralCertResult {
   const t0 = performance.now()
@@ -1808,11 +1812,22 @@ export function verifyX86StructuralDisp(
     }
 
     // 3. Kernel-proved `Fo.verify_opt_mod` (6 proved FO_IR optimization rules)
-    let vo = session.apply(harness.verifyOptModFn, opts.rawFoModH)
-    vo = session.apply(vo, opts.optFoModH)
-    vo = session.apply(vo, remapH)
-    if (!eq(vo, leaf)) {
-      return { ok: false, stage: "verify-opt-mod", ms: performance.now() - t0 }
+    if (!opts.skipOptVerify) {
+      let vo = session.apply(harness.verifyOptModFn, opts.rawFoModH)
+      vo = session.apply(vo, opts.optFoModH)
+      vo = session.apply(vo, remapH)
+      if (!eq(vo, leaf)) {
+        return { ok: false, stage: "verify-opt-mod", ms: performance.now() - t0 }
+      }
+    }
+  }
+
+  if (opts.verifyCoreOnly) {
+    return {
+      ok: true,
+      stage: "ok",
+      certName: "lib/x86/proofs.disp:x86_structural_core_v1",
+      ms: performance.now() - t0,
     }
   }
 
@@ -2133,7 +2148,10 @@ function buildIdentityRemap(session: WasmEvalSession, foModH: number): number {
   if (inner.tag !== "fork") return session.leaf()
   const fns = decodeHandleList(session, inner.left)
   const idList: number[] = []
-  for (let i = 0; i < fns.length; i++) idList.push(encodeDispNatHandle(session, i))
+  for (let i = 0; i < fns.length; i++) {
+    const n = encodeDispNatHandle(session, i)
+    idList.push(session.fork(n, n))
+  }
   return encodeHandleList(session, idList)
 }
 

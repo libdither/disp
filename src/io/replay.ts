@@ -164,6 +164,10 @@ export class RecordingIoHost implements IoHost {
     const r = this.#inner.recordTiming ? await this.#inner.recordTiming(tag, measured) : measured
     return this.#rec("Runtime/timing", tag, r, r.toString())
   }
+  async readProfileSnapshot(): Promise<string> {
+    const r = this.#inner.readProfileSnapshot ? await this.#inner.readProfileSnapshot() : ""
+    return this.#rec("Runtime/read_profile", null, r)
+  }
 
   close(): Promise<void> | void {
     return this.#inner.close?.()
@@ -234,4 +238,5 @@ export class ReplayIoHost implements IoHost {
   async randomBytes(length: number): Promise<Uint8Array> { return hexToBytes(this.#next("Rand/bytes", length) as string) }
   async httpGet(url: string): Promise<IoHttpResponse> { return this.#next("Net/http_get", url) as IoHttpResponse }
   async recordTiming(tag: string, _measured: bigint): Promise<bigint> { return BigInt(this.#next("Runtime/timing", tag) as string) }
+  async readProfileSnapshot(): Promise<string> { return this.#next("Runtime/read_profile", null) as string }
 }

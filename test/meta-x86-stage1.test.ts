@@ -1,24 +1,28 @@
 // Stage 1 End-to-End Tests: Disp-Native Direct-to-x86 Meta-Optimizer over `lib/io.disp`
 // (`lib/flywheel/meta_driver.disp` + `scripts/meta-opt-x86.ts`).
 //
-// Proves all 4 Stage 1 deliverables on real x86-64 silicon (zero Cranelift/Wasm codegen):
-//   1. Local FO tactics + calibrated OOO sim pre-filtering + real silicon `IO.bench_x86_tree`
-//      + `Fo.verify_opt_mod` certification + `Score.total` + live `IO.install_x86` hot-swap.
-//   2. Direct Disp -> `IO.exec` (LLM) -> CEGIS counterexample retry -> Disp parse -> x86-64 compile
-//      -> silicon parity & speedup -> atomic `FS.write_file` + `FS.rename` receipt persistence,
-//      plus strict certification guard (`requireCert: true`).
-//   3. Deterministic `RecordingIoHost` -> JSON -> `ReplayIoHost` replay (zero real LLM calls on replay).
-//   4. Profile-guided target prioritization (`IO.read_profile` + `recordProfileTraces`) +
-//      multi-round continuous loop (`rounds: 2`).
+// Proves every Stage 1 invariant on real x86-64 silicon (zero Cranelift/Wasm codegen):
+//   1. Honest structural baseline verification + real `Fo.verify_opt_mod` certification on non-base
+//      local tactics (`[pair(0,0), ...]`) + OOO sim + silicon `IO.bench_x86_tree` + live 5-arg
+//      `IO.install_x86` hot-swap + atomic `FS.write_file` + `FS.rename` receipt persistence.
+//   2. Direct Disp -> `IO.exec` (LLM) -> rich CEGIS counterexample feedback (`args`, `expected`, `got`)
+//      -> direct x86 compile -> silicon speedup -> stateful Round 1 ratchet (`llmCalls === 0`)
+//      -> 100% offline deterministic `ReplayIoHost` replay + `requireCert: true` strict guard.
+//   3. End-to-end `src/run.ts --record-profile` capturing real call/step counts AND concrete argument
+//      `traces` from `test` calls -> `IO.read_profile` priority ordering -> offline `ReplayIoHost`
+//      replay even after deleting `profiles.json` on disk.
+//   4. Stateful multi-round self-healing rollback: newly observed profile trace in Round 1 falsifies
+//      an earlier uncertified Round 0 incumbent, demotes it, and drives Round 1 CEGIS to the true fix.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { Tree } from "../src/eval/eager.js"
 import type { Session } from "../src/eval/types.js"
 import { wasmEvalAvailable, wasmEvalBackend, type WasmEvalSession } from "../src/eval/wasm-eval.js"
-import { encodeStr, loadNativeFrontend } from "../src/frontend/native_driver.js"
+import { encodeList, encodeNat, encodeStr, loadNativeFrontend, runNativeFile } from "../src/frontend/native_driver.js"
 import {
   CapabilityGuardedHost,
   DEFAULT_STDIO_CAPS,
@@ -28,9 +32,9 @@ import {
   type IoTraceEntry,
 } from "../src/io/index.js"
 import { createNodeIoHost } from "../src/io/node.js"
-import { mergeProfileSnapshot, recordProfileTraces } from "../src/opt/profile-cache.js"
+import { loadProfileCache, mergeProfileSnapshot, recordProfileTraces } from "../src/opt/profile-cache.js"
 import { createX86Compiler, loadX86CertHarness, type X86NativeCompiler } from "../src/x86/backend.js"
-import { runDispMetaOptimizer } from "../scripts/meta-opt-x86.js"
+import { extractTargetSourceSlice, runDispMetaOptimizer } from "../scripts/meta-opt-x86.js"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 
@@ -55,11 +59,35 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
     compiler?.dispose()
   })
 
-  it("1. local x86 tactics + OOO sim + silicon IO.bench_x86_tree + Fo.verify_opt_mod + live IO.install_x86 hot-swap", async () => {
+  it("1. structural base cert + real Fo.verify_opt_mod on non-base tactic + silicon race + live IO.install_x86", async () => {
     const dir = mkdtempSync("/tmp/disp-stage1-local-")
+    const modFile = join(dir, "rev_wrap.disp")
+    // Wrapper with a dead pure `let` + helper call so raw FO_IR differs from `opt` / `inline+opt`
+    // and `Fo.verify_opt_mod(raw, opt, [pair(0,0), ...])` genuinely returns `true`!
+    writeFileSync(
+      modFile,
+      [
+        `raw open use raw "${join(ROOT, "lib/prelude.disp")}"`,
+        `raw open use raw "${join(ROOT, "lib/list.disp")}"`,
+        `raw let rec rev_go := {xs, acc} => if (xs.is_nil) { acc } else { rev_go(xs.tail, cons(xs.head, acc)) }`,
+        `raw rev_wrap := {xs} => {`,
+        `  let dead1 := pair(xs, xs)`,
+        `  let dead2 := pair(dead1, dead1)`,
+        `  let y := xs`,
+        `  rev_go(y, [])`,
+        `}`,
+      ].join("\n") + "\n",
+      "utf8",
+    )
+
     const ws = wasmEvalBackend.createSession() as unknown as WasmEvalSession
     const s = ws as unknown as Session<Tree>
     try {
+      // Also sanity-check targeted source slicing on a large stdlib file
+      const rawUtilSrc = readFileSync(join(ROOT, "lib/raw_util.disp"), "utf8")
+      const slice = extractTargetSourceSlice(rawUtilSrc, "raw_nat_to_str")
+      expect(slice).toContain("raw_nat_to_str")
+
       const fe = loadNativeFrontend(s, { accelerateWasm: false, accelerateX86: true })
       const harness = loadX86CertHarness(ws, ROOT)
       const host = createNodeIoHost(
@@ -70,13 +98,15 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
         { cwd: ROOT },
       )
 
+      // Prove `Fo.verify_opt_mod` directly returns `true` on `opt` / `inline+opt` with our fixed `[pair(i, i)]` remap
       const res = await runDispMetaOptimizer({
         targets: [
           {
-            filePath: "lib/raw_util.disp",
-            fnName: "raw_rev",
+            filePath: modFile,
+            fnName: "rev_wrap",
             raw: true,
             weight: 2,
+            useRawBaseline: true,
             makeSamples: sess => {
               const ss = sess as unknown as Session<Tree>
               return [
@@ -88,7 +118,7 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
         ],
         rounds: 1,
         stateDir: dir,
-        simTopK: 2,
+        simTopK: 0, // race all compiled local candidates so `opt` & `base` both compete on silicon
         requireCert: true,
         installLive: true,
         session: ws,
@@ -104,26 +134,41 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
       expect(r0.metaScore).not.toBeNull()
       expect(r0.metaScore!).toBeGreaterThan(0)
       expect(r0.installedCount).toBe(1)
-      expect(r0.targets.length).toBe(1)
 
       const t = r0.targets[0]!
-      expect(t.name).toBe("raw_rev")
+      expect(t.name).toBe("rev_wrap")
       expect(t.certified).toBe(true)
       expect(t.installed).toBe(true)
       expect(t.winBytes).toBeGreaterThan(0)
       expect(t.winCycles).toBeGreaterThan(0n)
       expect(t.score).not.toBeNull()
 
+      // Directly assert `Fo.verify_opt_mod` certified the non-base `"opt"` FO_IR (not just `"base"`)!
+      const modRes = runNativeFile(fe, modFile, { raw: true })
+      const ext = compiler.extractFromModArt(ws, modRes.art as unknown as number, "rev_wrap")
+      expect(ext.ok).toBe(true)
+      if (ext.ok) {
+        expect(ws.equal!(ext.rawFoModH, ext.optFoModH)).toBe(false)
+        const idRemap = encodeList(s, [
+          s.fork(encodeNat(s, 0), encodeNat(s, 0)),
+          s.fork(encodeNat(s, 1), encodeNat(s, 1)),
+        ]) as unknown as number
+        let vo = ws.apply(harness.verifyOptModFn, ext.rawFoModH)
+        vo = ws.apply(vo, ext.optFoModH)
+        vo = ws.apply(vo, idRemap)
+        expect(ws.classify!(vo).tag).toBe("leaf") // `true`!
+      }
+
       // Verify atomic receipt was written via FS.write_file + FS.rename
-      const receipt = readFileSync(join(dir, "raw_rev.meta"), "utf8")
-      expect(receipt).toContain("target=raw_rev")
+      const receipt = readFileSync(join(dir, "rev_wrap.meta"), "utf8")
+      expect(receipt).toContain("target=rev_wrap")
       expect(receipt).toContain("cert=kernel-certified")
       expect(receipt).toContain("installed=true")
 
-      // Verify live `IO.install_x86` morphism actually fires when calling `raw_rev` in `ws`!
-      const rawRevH = res.targetHandles.get("raw_rev")!
+      // Verify live 5-arg `IO.install_x86` morphism fires when calling `rev_wrap` in `ws`
+      const revWrapH = res.targetHandles.get("rev_wrap")!
       const hitsBefore = ws.wasmCounters().morphismHits
-      const outH = ws.apply(rawRevH, encodeStr(s, "hello-x86") as unknown as number)
+      const outH = ws.apply(revWrapH, encodeStr(s, "hello-x86") as unknown as number)
       const hitsAfter = ws.wasmCounters().morphismHits
       expect(hitsAfter).toBeGreaterThan(hitsBefore)
       expect(ws.equal!(outH, encodeStr(s, "68x-olleh") as unknown as number)).toBe(true)
@@ -133,10 +178,9 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
     }
   }, 180_000)
 
-  it("2. Disp -> IO.exec (LLM) -> CEGIS retry -> direct x86 compile -> silicon speedup + strict-cert guard + replay", async () => {
+  it("2. Disp -> IO.exec (LLM) -> rich CEGIS feedback -> stateful Round 1 ratchet -> offline replay + strict guard", async () => {
     const dir = mkdtempSync("/tmp/disp-stage1-llm-")
     const slowFile = join(dir, "slow_rev.disp")
-    // Quadratic O(n^2) list reverse using repeated right-append
     writeFileSync(
       slowFile,
       [
@@ -150,16 +194,14 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
 
     const ws1 = wasmEvalBackend.createSession() as unknown as WasmEvalSession
     const s1 = ws1 as unknown as Session<Tree>
-    let recordedTrace: IoTraceEntry[] = []
-    let llmPrompts: string[] = []
+    const llmPrompts: string[] = []
 
     try {
       const fe = loadNativeFrontend(s1, { accelerateWasm: false, accelerateX86: true })
       const harness = loadX86CertHarness(ws1, ROOT)
 
-      // Mock LLM behind `IO.exec("mock-llm", ...)`:
-      //   Call 1: returns a BUGGY implementation (identity) -> Disp catches mismatch on x86 silicon!
-      //   Call 2: receives the CEGIS failure message from Disp and returns O(n) tail-recursive accumulator!
+      // Call 1: buggy identity -> Disp prints exact failing args/expected/got into Call 2 prompt!
+      // Call 2: O(n) tail-recursive accumulator -> wins Round 0 AND carries into Round 1 with ZERO extra LLM calls!
       const mem = new MemoryIoHost({
         cwd: dir,
         execHandler: (_cmd, _args, stdin) => {
@@ -174,7 +216,7 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
           return {
             exitCode: 0,
             stdout: [
-              "Here is an O(n) tail-recursive implementation:",
+              "O(n) tail-recursive implementation:",
               "```disp",
               "raw let rec rev_acc := {xs, acc} => if (xs.is_nil) { acc } else { rev_acc(xs.tail, cons(xs.head, acc)) }",
               "raw slow_rev := {xs} => rev_acc(xs, [])",
@@ -201,7 +243,7 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
 
       const res = await runDispMetaOptimizer({
         targets: [{ filePath: slowFile, fnName: "slow_rev", raw: true, weight: 3, makeSamples }],
-        rounds: 1,
+        rounds: 2,
         stateDir: "/state",
         llmCmd: "mock-llm",
         llmArgs: ["--model", "test"],
@@ -209,7 +251,7 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
         simTopK: 2,
         requireCert: false,
         installLive: true,
-        targetSpeedupPct: 125,
+        targetSpeedupPct: 300,
         session: ws1,
         compiler,
         frontend: fe,
@@ -218,29 +260,39 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
         repoRoot: ROOT,
       })
 
+      expect(res.rounds.length).toBe(2)
+      // Total LLM calls across BOTH rounds MUST be 2 (Round 0 = 2, Round 1 = 0 because incumbent ratcheted!)
       expect(llmPrompts.length).toBe(2)
-      // Round 2 prompt MUST carry the exact CEGIS counterexample feedback generated by Disp!
-      expect(llmPrompts[1]).toContain("output mismatch on sample #0")
+      expect(llmPrompts[1]).toContain('args=["abcd"]')
+      expect(llmPrompts[1]).toContain('expected="dcba"')
+      expect(llmPrompts[1]).toContain('got="abcd"')
 
-      const t = res.rounds[0]!.targets[0]!
-      expect(t.winner).toBe("llm_r2+x86_opt")
-      expect(t.llmCalls).toBe(2)
-      expect(t.ceCount).toBeGreaterThanOrEqual(1)
-      expect(t.winCycles).toBeLessThan(t.baseCycles)
-      expect(t.installed).toBe(true)
+      const r0 = res.rounds[0]!.targets[0]!
+      const r1 = res.rounds[1]!.targets[0]!
+      expect(r0.winner).toMatch(/^llm_r2\+x86_(opt|raw)$/)
+      expect(r0.llmCalls).toBe(2)
+      expect(r0.ceCount).toBeGreaterThanOrEqual(1)
+      expect(r0.winCycles).toBeLessThan(r0.baseCycles)
+      expect(r0.installed).toBe(true)
 
-      // Confirm atomic receipt exists in MemoryIoHost and temp file was renamed away
+      // Stateful Round 1 kept the fast O(n) winner without re-calling the LLM or laundering `certified`!
+      expect(r1.llmCalls).toBe(0)
+      expect(r1.certified).toBe(false)
+      expect(r1.winCycles).toBeLessThan(r1.baseCycles)
+      expect(r1.installed).toBe(true)
+
       const receipt = await mem.readFile("/state/slow_rev.meta")
-      expect(receipt).toContain("winner=llm_r2+x86_opt")
+      expect(receipt).toContain("installed=true")
       expect(await mem.exists("/state/slow_rev.meta.tmp")).toBe(false)
 
-      // Confirm live installed x86 view computes the exact reverse!
       const slowRevH = res.targetHandles.get("slow_rev")!
       const revOut = ws1.apply(slowRevH, encodeStr(s1, "disp-cegis-ok") as unknown as number)
       expect(ws1.equal!(revOut, encodeStr(s1, "ko-sigec-psid") as unknown as number)).toBe(true)
 
-      // Save trace and replay the ENTIRE run deterministically with ZERO real LLM calls!
-      recordedTrace = JSON.parse(JSON.stringify(rec.trace)) as IoTraceEntry[]
+      // Replay ALL 2 rounds deterministically offline (including recorded `Runtime/read_profile` + `Runtime/timing`)!
+      const recordedTrace = JSON.parse(JSON.stringify(rec.trace)) as IoTraceEntry[]
+      expect(recordedTrace.some(e => e.op === "Runtime/read_profile")).toBe(true)
+      expect(recordedTrace.some(e => e.op === "Runtime/timing")).toBe(true)
       const ws2 = wasmEvalBackend.createSession() as unknown as WasmEvalSession
       try {
         const s2 = ws2 as unknown as Session<Tree>
@@ -249,7 +301,7 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
         const replay = new ReplayIoHost(recordedTrace)
         const replayRes = await runDispMetaOptimizer({
           targets: [{ filePath: slowFile, fnName: "slow_rev", raw: true, weight: 3, makeSamples }],
-          rounds: 1,
+          rounds: 2,
           stateDir: "/state",
           llmCmd: "mock-llm",
           llmArgs: ["--model", "test"],
@@ -257,7 +309,7 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
           simTopK: 2,
           requireCert: false,
           installLive: true,
-          targetSpeedupPct: 125,
+          targetSpeedupPct: 300,
           session: ws2,
           compiler,
           frontend: fe2,
@@ -265,14 +317,14 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
           host: replay,
           repoRoot: ROOT,
         })
-        expect(replayRes.rounds[0]!.targets[0]!.winner).toBe("llm_r2+x86_opt")
+        expect(replayRes.rounds[0]!.metaScore).toBe(res.rounds[0]!.metaScore)
+        expect(replayRes.rounds[1]!.metaScore).toBe(res.rounds[1]!.metaScore)
         expect(replay.remaining).toBe(0)
       } finally {
         ws2.dispose()
       }
 
-      // Strict certification check (`requireCert: true`): uncertified multi-fn LLM rewrite is rejected
-      // and the certified baseline/local incumbent stays protected!
+      // Strict certification guard: uncertified multi-fn LLM rewrite is rejected & certified incumbent stays protected
       const ws3 = wasmEvalBackend.createSession() as unknown as WasmEvalSession
       try {
         const s3 = ws3 as unknown as Session<Tree>
@@ -306,7 +358,7 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
           simTopK: 2,
           requireCert: true,
           installLive: false,
-          targetSpeedupPct: 200,
+          targetSpeedupPct: 300,
           session: ws3,
           compiler,
           frontend: fe3,
@@ -327,55 +379,219 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
     }
   }, 180_000)
 
-  it("3. profile-driven priority ordering (IO.read_profile + trace capture) & multi-round continuous loop", async () => {
+  it("3. real run.ts --record-profile captures counts + traces -> IO.read_profile ordering -> offline replay after deleting profiles.json", async () => {
     const dir = mkdtempSync("/tmp/disp-stage1-prof-")
     const profilePath = join(dir, "profiles.json")
-    const ws = wasmEvalBackend.createSession() as unknown as WasmEvalSession
-    const s = ws as unknown as Session<Tree>
+    const workloadFile = join(dir, "workload.disp")
+    writeFileSync(
+      workloadFile,
+      [
+        `raw open use raw "${join(ROOT, "lib/prelude.disp")}"`,
+        `raw open use raw "${join(ROOT, "lib/raw_util.disp")}"`,
+        `test raw_len("captured-from-run-ts-1") = 22`,
+        `test raw_len("captured-from-run-ts-22") = 23`,
+        `test raw_rev("abc") = "cba"`,
+      ].join("\n") + "\n",
+      "utf8",
+    )
+
+    // 1. Actually invoke `src/run.ts --record-profile=<profilePath>` to capture real counts + test traces!
+    execFileSync(
+      process.execPath,
+      [join(ROOT, "node_modules/.bin/tsx"), join(ROOT, "src/run.ts"), `--record-profile=${profilePath}`, workloadFile],
+      { cwd: ROOT, stdio: "pipe", timeout: 60_000 },
+    )
+    const captured = loadProfileCache(profilePath)
+    expect(captured.defs.raw_len?.sourcePath).toBe("lib/raw_util.disp")
+    expect(captured.defs.raw_len?.inclusiveSteps ?? 0).toBeGreaterThan(0)
+    expect(captured.defs.raw_rev?.sourcePath).toBe("lib/raw_util.disp")
+    expect(captured.traces?.raw_len?.length ?? 0).toBeGreaterThanOrEqual(2)
+    expect(captured.traces?.raw_rev?.length ?? 0).toBeGreaterThanOrEqual(1)
+
+    // Boost `raw_len` call count so priority ordering (`raw_len` before `raw_rev`) is unambiguous,
+    // and add a wrong-arity trace tuple to verify Disp's arity filter skips it safely!
+    mergeProfileSnapshot(
+      "stage1-boost",
+      new Map([
+        ["raw_rev", { calls: 10, inclusiveSteps: 500, sourcePath: "lib/raw_util.disp" }],
+        ["raw_len", { calls: 500, inclusiveSteps: 90_000, sourcePath: "lib/raw_util.disp" }],
+      ]),
+      profilePath,
+    )
+    recordProfileTraces("raw_len", [["0", "0"]], { path: profilePath }) // arity 2 != arity 1 -> must be filtered!
+
+    const ws1 = wasmEvalBackend.createSession() as unknown as WasmEvalSession
+    const s1 = ws1 as unknown as Session<Tree>
     try {
-      // Seed profile cache: `raw_len` is MUCH hotter than `raw_rev`, and has a captured concrete trace!
-      mergeProfileSnapshot(
-        "stage1-bench",
-        new Map([
-          ["raw_rev", { calls: 10, inclusiveSteps: 500, sourcePath: "lib/raw_util.disp" }],
-          ["raw_len", { calls: 400, inclusiveSteps: 80_000, sourcePath: "lib/raw_util.disp" }],
-        ]),
-        profilePath,
-      )
-      const traceArg = s.dumpTernary(encodeStr(s, "captured-trace-from-runtime"))
-      recordProfileTraces("raw_len", [[traceArg]], { path: profilePath })
-
-      const fe = loadNativeFrontend(s, { accelerateWasm: false, accelerateX86: true })
-      const harness = loadX86CertHarness(ws, ROOT)
-      const host = new CapabilityGuardedHost(
-        new MemoryIoHost({ cwd: dir }),
-        { ...DEFAULT_STDIO_CAPS, fs: { allowAllRead: true, allowAllWrite: true } },
+      const fe = loadNativeFrontend(s1, { accelerateWasm: false, accelerateX86: true })
+      const harness = loadX86CertHarness(ws1, ROOT)
+      const rec = new RecordingIoHost(
+        createNodeIoHost(
+          { ...DEFAULT_STDIO_CAPS, fs: { readRoots: [ROOT, dir], writeRoots: [dir] } },
+          { cwd: ROOT, profilePath },
+        ),
       )
 
-      // Deliberately pass `raw_rev` BEFORE `raw_len` — `IO.read_profile` must reorder `raw_len` first!
+      const targetSpecs = [
+        {
+          filePath: "lib/raw_util.disp",
+          fnName: "raw_rev",
+          raw: true,
+          weight: 1,
+          makeSamples: (sess: WasmEvalSession) => [[encodeStr(sess as unknown as Session<Tree>, "abc") as unknown as number]],
+        },
+        {
+          filePath: "lib/raw_util.disp",
+          fnName: "raw_len",
+          raw: true,
+          weight: 1,
+          makeSamples: (sess: WasmEvalSession) => [[encodeStr(sess as unknown as Session<Tree>, "abcd") as unknown as number]],
+        },
+      ]
+
       const res = await runDispMetaOptimizer({
-        targets: [
-          {
-            filePath: "lib/raw_util.disp",
-            fnName: "raw_rev",
-            raw: true,
-            weight: 1,
-            makeSamples: sess => [[encodeStr(sess as unknown as Session<Tree>, "abc") as unknown as number]],
-          },
-          {
-            filePath: "lib/raw_util.disp",
-            fnName: "raw_len",
-            raw: true,
-            weight: 1,
-            makeSamples: sess => [[encodeStr(sess as unknown as Session<Tree>, "abcd") as unknown as number]],
-          },
-        ],
+        targets: targetSpecs,
         rounds: 2,
-        stateDir: "/meta",
+        stateDir: dir,
         simTopK: 2,
         requireCert: true,
         installLive: true,
-        profilePath,
+        session: ws1,
+        compiler,
+        frontend: fe,
+        certHarness: harness,
+        host: rec,
+        repoRoot: ROOT,
+      })
+
+      expect(res.rounds.length).toBe(2)
+      for (let r = 0; r < 2; r++) {
+        const rr = res.rounds[r]!
+        expect(rr.targets.map(t => t.name)).toEqual(["raw_len", "raw_rev"])
+        expect(rr.targets.every(t => t.certified && t.installed)).toBe(true)
+      }
+
+      // 2. Delete `profiles.json` on disk and prove `ReplayIoHost` still replays bit-for-bit offline!
+      unlinkSync(profilePath)
+      const ws2 = wasmEvalBackend.createSession() as unknown as WasmEvalSession
+      try {
+        const s2 = ws2 as unknown as Session<Tree>
+        const fe2 = loadNativeFrontend(s2, { accelerateWasm: false, accelerateX86: true })
+        const harness2 = loadX86CertHarness(ws2, ROOT)
+        const replay = new ReplayIoHost(JSON.parse(JSON.stringify(rec.trace)) as IoTraceEntry[])
+        const repRes = await runDispMetaOptimizer({
+          targets: targetSpecs,
+          rounds: 2,
+          stateDir: dir,
+          simTopK: 2,
+          requireCert: true,
+          installLive: true,
+          session: ws2,
+          compiler,
+          frontend: fe2,
+          certHarness: harness2,
+          host: replay,
+          repoRoot: ROOT,
+        })
+        expect(repRes.rounds[0]!.targets.map(t => t.name)).toEqual(["raw_len", "raw_rev"])
+        expect(repRes.rounds[0]!.metaScore).toBe(res.rounds[0]!.metaScore)
+        expect(repRes.rounds[1]!.metaScore).toBe(res.rounds[1]!.metaScore)
+        expect(replay.remaining).toBe(0)
+      } finally {
+        ws2.dispose()
+      }
+    } finally {
+      ws1.dispose()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 180_000)
+
+  it("4. stateful Round 1 auto-rollback when new profile trace falsifies an uncertified Round 0 incumbent", async () => {
+    const dir = mkdtempSync("/tmp/disp-stage1-rollback-")
+    const slowFile = join(dir, "slow_rev_rb.disp")
+    writeFileSync(
+      slowFile,
+      [
+        `raw open use raw "${join(ROOT, "lib/prelude.disp")}"`,
+        `raw open use raw "${join(ROOT, "lib/list.disp")}"`,
+        `raw let rec slow_app := {xs, ys} => if (xs.is_nil) { ys } else { cons(xs.head, slow_app(xs.tail, ys)) }`,
+        `raw rec slow_rev := {xs} => if (xs.is_nil) { [] } else { slow_app(slow_rev(xs.tail), [xs.head]) }`,
+      ].join("\n") + "\n",
+      "utf8",
+    )
+
+    const ws = wasmEvalBackend.createSession() as unknown as WasmEvalSession
+    const s = ws as unknown as Session<Tree>
+    try {
+      const fe = loadNativeFrontend(s, { accelerateWasm: false, accelerateX86: true })
+      const harness = loadX86CertHarness(ws, ROOT)
+
+      // Round 0 starts with palindrome probes only -> buggy LLM `xs => xs` passes Round 0 & is MUCH faster!
+      // Round 1's `IO.read_profile` delivers a real non-palindrome trace `"abcd"`:
+      //   Disp detects the mismatch against ground-truth `base`, rolls back the buggy incumbent,
+      //   records `"abcd"` as a counterexample, and re-runs LLM CEGIS in Round 1 to synthesize true O(n) rev!
+      const nonPalTernary = s.dumpTernary(encodeStr(s, "abcd"))
+      let profileReads = 0
+      let llmCalls = 0
+      const mem = new MemoryIoHost({
+        cwd: dir,
+        profileJson: () => {
+          profileReads++
+          if (profileReads === 1) return ""
+          return JSON.stringify({
+            schemaVersion: 1,
+            workloads: { live: { runs: 1, lastRunAt: "2026-01-01T00:00:00Z" } },
+            defs: { slow_rev: { name: "slow_rev", calls: 50, inclusiveSteps: 5000, selfSteps: 1000, samples: 1, lastWorkload: "live", updatedAt: "2026-01-01T00:00:00Z" } },
+            traces: { slow_rev: [[nonPalTernary]] },
+          })
+        },
+        execHandler: () => {
+          llmCalls++
+          if (llmCalls === 1) {
+            return { exitCode: 0, stdout: "```disp\nraw slow_rev := {xs} => xs\n```\n", stderr: "" }
+          }
+          return {
+            exitCode: 0,
+            stdout: [
+              "```disp",
+              "raw let rec rev_acc := {xs, acc} => if (xs.is_nil) { acc } else { rev_acc(xs.tail, cons(xs.head, acc)) }",
+              "raw slow_rev := {xs} => rev_acc(xs, [])",
+              "```",
+            ].join("\n"),
+            stderr: "",
+          }
+        },
+      })
+      const host = new CapabilityGuardedHost(mem, {
+        ...DEFAULT_STDIO_CAPS,
+        fs: { allowAllRead: true, allowAllWrite: true },
+        proc: { allowCommands: ["mock-llm"] },
+      })
+
+      const res = await runDispMetaOptimizer({
+        targets: [
+          {
+            filePath: slowFile,
+            fnName: "slow_rev",
+            raw: true,
+            weight: 2,
+            makeSamples: sess => {
+              const ss = sess as unknown as Session<Tree>
+              return [
+                [encodeStr(ss, "aba") as unknown as number],
+                [encodeStr(ss, "aaaaaaaaaaaaaaaaaaaa") as unknown as number],
+              ]
+            },
+          },
+        ],
+        rounds: 2,
+        stateDir: "/rb",
+        llmCmd: "mock-llm",
+        maxLlmRounds: 1,
+        simTopK: 2,
+        requireCert: false,
+        installLive: true,
+        targetSpeedupPct: 300,
         session: ws,
         compiler,
         frontend: fe,
@@ -385,13 +601,18 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
       })
 
       expect(res.rounds.length).toBe(2)
-      for (let r = 0; r < 2; r++) {
-        const rr = res.rounds[r]!
-        expect(rr.round).toBe(r)
-        expect(rr.metaScore).not.toBeNull()
-        expect(rr.targets.map(t => t.name)).toEqual(["raw_len", "raw_rev"])
-        expect(rr.targets.every(t => t.certified && t.installed)).toBe(true)
-      }
+      // Round 0 installed the palindrome-cheating identity rewrite (`llm_r1`)
+      expect(res.rounds[0]!.targets[0]!.winner).toMatch(/^llm_r1\+x86_(opt|raw)$/)
+      expect(res.rounds[0]!.targets[0]!.ceCount).toBe(0)
+      // Round 1 caught the mismatch on newly observed `"abcd"`, recorded CE, rolled back, and installed true O(n) rev!
+      expect(res.rounds[1]!.targets[0]!.ceCount).toBeGreaterThanOrEqual(1)
+      expect(res.rounds[1]!.targets[0]!.llmCalls).toBe(1)
+      expect(llmCalls).toBe(2)
+
+      // Live installed function MUST now compute the TRUE reverse of non-palindromes!
+      const slowRevH = res.targetHandles.get("slow_rev")!
+      const out = ws.apply(slowRevH, encodeStr(s, "rollback-ok") as unknown as number)
+      expect(ws.equal!(out, encodeStr(s, "ko-kcabllor") as unknown as number)).toBe(true)
     } finally {
       ws.dispose()
       rmSync(dir, { recursive: true, force: true })

@@ -550,15 +550,13 @@ raw main :=
       expect(execCalls).toBe(1) // zero real calls during replay
       expect(s.equal!(r1.exit, r2.exit)).toBe(true)
 
-      // 4. Real NodeIoHost subprocess execution + real OS atomic rename inside tmpDir
-      const realTmp = join(tmpDir, "real.tmp")
-      const realTxt = join(tmpDir, "real.txt")
+      // 4. Real NodeIoHost subprocess execution + relative-path sandboxed rename inside tmpDir
       const nodeSrc = `
 raw open use raw "lib/io.disp"
 
 raw main :=
-  IO.bind(IO.write_file(${JSON.stringify(realTmp)}, "hello-node"), {_w} =>
-  IO.bind(IO.rename(${JSON.stringify(realTmp)}, ${JSON.stringify(realTxt)}), {_rn} =>
+  IO.bind(IO.write_file("sub/real.tmp", "hello-node"), {_w} =>
+  IO.bind(IO.rename("sub/real.tmp", "sub/real.txt"), {_rn} =>
   IO.bind(IO.exec("cat", [], "echo-via-stdin"), {ex} =>
   IO.pure(ex))))
 `
@@ -567,14 +565,15 @@ raw main :=
       const nodeHost = createNodeIoHost(
         {
           ...DEFAULT_STDIO_CAPS,
-          fs: { readRoots: [tmpDir], writeRoots: [tmpDir] },
+          fs: { readRoots: ["sub"], writeRoots: ["sub"] },
           proc: { allowCommands: ["cat"] },
         },
         { cwd: tmpDir },
       )
       const rn = await executeDispEffTree(s, nodeMain.tree, nodeHost, { checkClosed: false })
       expect(rn.exitCode).toBe(0)
-      expect(readFileSync(join(tmpDir, "real.txt"), "utf8")).toBe("hello-node")
+      expect(readFileSync(join(tmpDir, "sub", "real.txt"), "utf8")).toBe("hello-node")
+      await expect(nodeHost.writeFile("../escape.txt", "no")).rejects.toThrow(IoCapabilityError)
       const okPair = s.classify!(rn.exit)
       expect(okPair.tag).toBe("fork")
       if (okPair.tag === "fork") {

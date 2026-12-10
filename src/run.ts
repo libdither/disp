@@ -17,7 +17,7 @@ import { ALL_IO_CAPS, DEFAULT_STDIO_CAPS, RecordingIoHost, ReplayIoHost, type Io
 import { createNodeIoHost } from "./io/node.js"
 import { parseProgramNative } from "./frontend/native_driver.js"
 import { RefinementStore, computeKernelHash, hashTreeHandle, objectiveScorer, resolveReadStoreDir, type ObjectiveId, type StoredView } from "./opt/store.js"
-import { DEFAULT_PROFILE_CACHE_PATH, encodeProfileForDisp, mergeProfileSnapshot } from "./opt/profile-cache.js"
+import { DEFAULT_PROFILE_CACHE_PATH, mergeProfileSnapshot, recordProfileTraces } from "./opt/profile-cache.js"
 import {
   GraphStore,
   auditGraph,
@@ -147,7 +147,7 @@ export function createOptInstaller(
 }
 
 interface RunResult { defs: number; tests: number; passed: number; failed: { i: number; msg: string; line?: number }[] }
-interface RunOptions { onParseItem?: (item: ParseItemStats) => void; session?: Session<Tree>; onDecls?: (decls: Decl[]) => void; exposeLocals?: boolean; frontendMode?: "ts" | "native"; allowUnverified?: boolean; verifyReplay?: boolean; graphStore?: GraphStore }
+interface RunOptions { onParseItem?: (item: ParseItemStats) => void; onTestCall?: (fnName: string, args: Tree[]) => void; session?: Session<Tree>; onDecls?: (decls: Decl[]) => void; exposeLocals?: boolean; frontendMode?: "ts" | "native"; allowUnverified?: boolean; verifyReplay?: boolean; graphStore?: GraphStore }
 
 export function runFile(path: string, options: RunOptions = {}): RunResult {
   // One fresh session per file: isolates the apply memo / stats (replacing the
@@ -160,6 +160,7 @@ export function runFile(path: string, options: RunOptions = {}): RunResult {
     ? parseProgramNative(abs, session)
     : parseProgram(readFileSync(abs, "utf-8"), abs, {
         onItem: options.onParseItem,
+        onTestCall: options.onTestCall,
         session,
         exposeLocals: options.exposeLocals,
         allowUnverified: options.allowUnverified,
@@ -420,10 +421,25 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
         optInstaller?.onParseItem(item)
       }
       : undefined
+    const capturedTraces = new Map<string, string[][]>()
+    const onTestCall = recordProfilePath && (session as unknown as { dumpTernary?: (h: Tree) => string }).dumpTernary
+      ? (fnName: string, argTrees: Tree[]) => {
+          const list = capturedTraces.get(fnName) ?? []
+          if (list.length >= 8) return
+          try {
+            const dump = (session as unknown as { dumpTernary: (h: Tree) => string })
+            const tup = argTrees.map(a => dump.dumpTernary(a))
+            if (tup.every(s => s.length <= 16384)) {
+              list.push(tup)
+              capturedTraces.set(fnName, list)
+            }
+          } catch {}
+        }
+      : undefined
     let decls: Decl[] = []
     const scoped = session as Session<Tree> & { beginScope?(): void; endScope?(keep: Tree[]): void }
     if (saveCachePath) scoped.beginScope?.()
-    const r = runFile(file, { session, exposeLocals, frontendMode, onDecls: ds => { decls = ds }, onParseItem, allowUnverified, verifyReplay, graphStore: activeGraphStore })
+    const r = runFile(file, { session, exposeLocals, frontendMode, onDecls: ds => { decls = ds }, onParseItem, onTestCall, allowUnverified, verifyReplay, graphStore: activeGraphStore })
     if (optInstaller && optObjective && (explicitOptObjective || optInstaller.installed.length > 0 || optInstaller.skippedStrict.length > 0)) {
       const skipNote = optInstaller.skippedStrict.length > 0 ? `, skipped-strict=${optInstaller.skippedStrict.length}` : ""
       console.error(`[opt] objective=${optObjective}: installed ${optInstaller.installed.length} view(s)${skipNote}${optInstaller.installed.length > 0 ? ` [${optInstaller.installed.join(", ")}]` : ""}`)
@@ -503,16 +519,23 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
     if (recordProfilePath && session.profileReport) {
       const flat = session.profileReport()
       const counts = new Map<string, { calls: number; inclusiveSteps: number; selfSteps: number; sourcePath?: string }>()
+      const cwdPrefix = process.cwd().replace(/\/+$/, "") + "/"
       for (let c = 1; c < centreMeta.length; c++) {
         const m = centreMeta[c]!
         const incl = flat[4 * c] ?? 0
         const self = flat[4 * c + 1] ?? 0
         const calls = (flat[4 * c + 2] ?? 0) + (flat[4 * c + 3] ?? 0)
         if (calls > 0 || incl > 0) {
-          counts.set(m.name, { calls, inclusiveSteps: incl, selfSteps: self, sourcePath: m.sourcePath })
+          const relSource = m.sourcePath && m.sourcePath.startsWith(cwdPrefix)
+            ? m.sourcePath.slice(cwdPrefix.length)
+            : m.sourcePath
+          counts.set(m.name, { calls, inclusiveSteps: incl, selfSteps: self, sourcePath: relSource })
         }
       }
       if (counts.size > 0) mergeProfileSnapshot(`run:${file}`, counts, recordProfilePath)
+      for (const [fnName, tups] of capturedTraces) {
+        if (tups.length > 0) recordProfileTraces(fnName, tups, { path: recordProfilePath })
+      }
     }
     for (const f of r.failed) console.error(`  [${f.line != null ? `${file}:${f.line}` : `test ${f.i}`}] ${f.msg}`)
     if (saveCachePath) {
@@ -574,16 +597,10 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
     if (r.failed.length === 0 && findMain(decls)) {
       let host: IoHost = replayIoPath
         ? new ReplayIoHost(JSON.parse(readFileSync(resolve(replayIoPath), "utf8")) as IoTraceEntry[])
-        : createNodeIoHost(ioCaps)
+        : createNodeIoHost(ioCaps, { profilePath: recordProfilePath ?? DEFAULT_PROFILE_CACHE_PATH })
       const recorder = recordIoPath ? new RecordingIoHost(host) : null
       if (recorder) host = recorder
-      driveMain(session, decls, {
-        host,
-        extraOps: {
-          "Runtime/read_profile": async (_arg, codec) =>
-            encodeProfileForDisp(session, codec, { path: recordProfilePath }),
-        },
-      }).then(
+      driveMain(session, decls, { host }).then(
         res => {
           if (recorder && recordIoPath) {
             writeFileSync(resolve(recordIoPath), JSON.stringify(recorder.trace, null, 2) + "\n")
