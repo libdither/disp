@@ -1,0 +1,28 @@
+// ============================================================================
+// Universal Presheaf Functoriality Laws Suite (`lib/tests/presheaf_laws.test.disp`)
+// Opening `lib/presheaf/laws.disp` verifies all 11 universal closure lemmas
+// directly under `core/kernel.disp` (`t0-root`).
+// ============================================================================
+open use "../surface.disp"
+open use "../base.disp"
+open use "../presheaf.disp"
+open use "../presheaf/laws.disp"
+
+// Smoke check: construct a bundled lawful product presheaf on the discrete Bool category
+// and verify its restriction reduces cleanly to the original pair.
+disc_hom := {x, y} => Eq(x, y)
+disc_id := {_x} => qed
+disc_comp := {_x, _y, _z, _g, _f} => qed
+nat_psh := PSh.const(Bool, disc_hom, Nat)
+bool_psh := PSh.const(Bool, disc_hom, Bool)
+prod_psh := PSh.prod(Bool, disc_hom, nat_psh, bool_psh)
+prod_law := PShLaws.prod_lawful(
+	Bool, disc_hom, disc_id, disc_comp, nat_psh, bool_psh,
+	PSh.const_lawful(Bool, disc_hom, disc_id, disc_comp, Nat),
+	PSh.const_lawful(Bool, disc_hom, disc_id, disc_comp, Bool)
+)
+lawful_prod := pair(prod_psh, prod_law)
+prod_carrier := lawful_prod.fst
+restricted_pair := (prod_carrier.snd)(true, true, qed, pair(7, false))
+test restricted_pair.fst = 7
+test restricted_pair.snd = false

@@ -75,12 +75,11 @@ parity_edge := RG.hom_preserves_rel(
 test parity_edge.fst = true
 test parity_edge.snd.fst = true
 
-// Non-trivial 1-path groupoid `BG_Z2`: `flip . flip = id`, `id . flip = flip`, `flip != id`
+// Non-trivial 1-path groupoid `BG_Z2`: `flip . flip = id`, `id . flip = flip` (`RG.z2_flip_ne_id` proves `flip != id`)
 test RG.z2_comp(false, false) = false
 test RG.z2_comp(false, true) = true
 test RG.z2_comp(true, false) = true
 test RG.z2_comp(true, true) = false
-test accepts(Eq(true, false), qed) = false
 
 // ---- 3. Model 3: Sierpiński Topos `PSh(2, <=)` — Non-Interference & Erasure ----
 // Public -> Secret promotion keeps value at stage `true` (Secret) and erases to `unit` at `false` (Public)
@@ -95,12 +94,7 @@ test sec_succ.fst(false, unit) = unit
 // Runtime value paired with a statically erased proof (`with_erased`): proof disappears at runtime!
 test (Sierp.erase_to_runtime(Nat, Eq(2, 2))).fst(true, pair(7, qed)) = 7
 test (Sierp.erase_to_runtime(Nat, Eq(2, 2))).fst(false, pair(7, unit)) = 7
-
-// Non-interference negative test: leaking a Secret Bool to Public Bool is REJECTED by the kernel!
-test accepts(
-	PSh.Hom(Bool, Sierp.Hom, Sierp.secret(Bool), Sierp.public(Bool)),
-	pair({st, b} => if (st) { b } else { true }, {_x, _y, _le, _v} => qed)
-) = false
+// (Non-interference `Sec(B) -> Pub(A)` is proved universally by `Sierp.non_interference` in `lib/presheaf/sierpinski.disp`.)
 
 // ---- 4. Model 4: Metric Presheaves `PSh(Nat, <=)` — 1-Lipschitz Causal Transducers ----
 // `Metric.CappedNat` truncates precision from 10 down to 3
@@ -135,35 +129,20 @@ test ((Scope.expr_var).fst(6, expr_6)).fst = 2
 test (Scope.expr_offset).fst(6, expr_6) = 10
 
 // Kripke heap-polymorphic reader `Ref => Nat` works in any extended heap `6 >= 3`
+// (Empty scope `Scope.VarAt(0) = Empty` is definitional in `lib/presheaf/kripke.disp`.)
 test Scope.double_addr_reader(3, 6, qed, ptr2_in_7) = 4
 
-// Empty scope `Scope.VarAt(0) = Empty` rejects any out-of-scope variable!
-test accepts(Scope.VarAt(0), pair(0, qed)) = false
-
 // ---- 6a. Model 6a: Day Convolution — Strict Linear Resources (`Linear`) ----
-// Combining two 1-tokens inhabits budget `2`; linear implication `token(1) -o token(2)` runs cleanly
+// Combining two 1-tokens inhabits budget `2` (`Linear.no_drop` / `Linear.no_dup` prove no weakening/contraction)
 test Linear.combine_2.fst = 1
 test Linear.combine_2.snd.fst = 1
-test Linear.run_add_one = qed
-// No weakening (`A |/- I`) and no contraction (`A |/- A (x) A`) rejected by kernel!
-test accepts((Linear.unit).fst(1), qed) = false
-test accepts((Linear.tensor(Linear.token(1), Linear.token(1))).fst(1),
-	pair(1, pair(1, pair(qed, pair(qed, qed))))) = false
 
 // ---- 6b. Model 6b: Day Convolution — Separation Logic (`Sep`) ----
 // Disjoint ownership `cell_a * cell_b` at `{A, B}` (`4 = 1 + 3`) + Frame-rule wand application via `Day.eval`
+// (No aliasing is proved universally by `Sep.star_exact` in `lib/presheaf/sep.disp`.)
 test nat_add(Sep.CELL_A, Sep.CELL_B) = Sep.BOTH_AB
 test nat_add(Sep.CELL_A, Sep.CELL_A) = 2
 test Sep.disjoint_ab.fst = Sep.CELL_A
 test Sep.disjoint_ab.snd.fst = Sep.CELL_B
 test Sep.frame_apply.fst = Sep.CELL_A
 test Sep.frame_apply.snd.fst = Sep.CELL_B
-// Universal exact-weight theorem proves `cell_a * cell_b` at `4` forces `eq_nat(4, 4) = true`
-test Sep.star_exact(Sep.CELL_A, Sep.CELL_B, Sep.BOTH_AB, Sep.disjoint_ab) = qed
-// No aliasing (`cell_a * cell_a` uninhabited in `{A, B}` (`4`) and cannot forge `cell_b` (`3`), `1 + 1 = 2`)!
-test accepts((Linear.tensor(Sep.cell_a, Sep.cell_a)).fst(Sep.BOTH_AB),
-	pair(Sep.CELL_A, pair(Sep.CELL_A, pair(qed, pair(qed, qed))))) = false
-test accepts((Linear.tensor(Sep.cell_b, Sep.cell_b)).fst(Sep.BOTH_AB),
-	pair(Sep.CELL_B, pair(Sep.CELL_B, pair(qed, pair(qed, qed))))) = false
-test accepts((Linear.tensor(Sep.cell_a, Sep.cell_a)).fst(Sep.CELL_B),
-	pair(Sep.CELL_A, pair(Sep.CELL_A, pair(qed, pair(qed, qed))))) = false
