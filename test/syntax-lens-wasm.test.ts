@@ -1,11 +1,10 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
-import { autoCompileDispFiles } from "../evaluators/wasm-eval/flywheel/auto-compile.js"
+import { pureCompileDispFiles } from "../evaluators/wasm-eval/flywheel/pure-wasm.js"
 import { emitMultiExportWasm, instantiateTreeWasm, type TreeConstEntry } from "../src/eval/wasm-emit.js"
 import { wasmEvalAvailable, wasmEvalBackend } from "../src/eval/wasm-eval.js"
 import type { Classification, EvalStats, Session } from "../src/eval/types.js"
-import type { WasmEvalSession } from "../src/eval/wasm-eval.js"
 
 const REPO_ROOT = resolve(".")
 const LENS_DISP = resolve(REPO_ROOT, "lib/syntax/lens.disp")
@@ -122,8 +121,8 @@ describe("Bidirectional Syntax Lenses — Flywheel WASM Compilation", () => {
       ["retentive_put_node", 3],
       ["verify_node_get_put", 1],
     ])
-    const { compiled, skipped } = autoCompileDispFiles(
-      session as unknown as WasmEvalSession,
+    const { compiled, skipped } = pureCompileDispFiles(
+      session,
       [LENS_DISP],
       { filterNames: targets, arities, raw: true },
     )

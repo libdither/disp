@@ -41,12 +41,12 @@ import {
 import { RefinementStore } from "../src/opt/store.js"
 import { createOptInstaller } from "../src/run.js"
 import {
-  compileDispFilesToX86Store,
+  compileDispFileNativeX86,
   createX86Compiler,
   encodeX86ViewCode,
   type X86NativeCompiler,
 } from "../src/x86/backend.js"
-import { autoCompileDispFiles, encodeFoModuleToDisp } from "../evaluators/wasm-eval/flywheel/auto-compile.js"
+import { hydratePureWasmRuntime, pureCompileDispFiles } from "../evaluators/wasm-eval/flywheel/pure-wasm.js"
 import { runX86CandidatesIntoGraph } from "../evaluators/wasm-eval/flywheel/graph-bridge.js"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
@@ -100,12 +100,15 @@ describe.skipIf(!wasmEvalAvailable())("x86-64 First-Class Backend Integration", 
     // Parity check on `raw_rev` (direct `x86_emit_fo_mod` === two-pass `x86_compile_fo_mod` + `x86_emit`)
     const s = wasmEvalBackend.createSession()
     try {
-      const { compiled: revC } = autoCompileDispFiles(s, [join(ROOT, "lib/raw_util.disp")], {
+      const { compiled: revC } = pureCompileDispFiles(s, [join(ROOT, "lib/raw_util.disp")], {
         raw: true,
         filterNames: new Set(["raw_rev"]),
+        x86Compiler: compiler,
+        extractor: "x86",
       })
       const revDef = revC[0]!
-      const direct = compiler.compileFoModule(s, revDef.foModule)
+      expect(revDef.extractorKind).toBe("x86-64")
+      const direct = compiler.compileFoModHandle(s, revDef.optFoModH, { optimize: false })
 
       const items = parseProgram(
         `open use raw "${join(ROOT, "lib/x86/emit.disp")}"\nopen use raw "${join(ROOT, "lib/x86/fo_x86.disp")}"\n_comp := x86_compile_fo_mod\n_emit := x86_emit\n`,
@@ -114,8 +117,7 @@ describe.skipIf(!wasmEvalAvailable())("x86-64 First-Class Backend Integration", 
       ) as unknown as Array<{ kind: string; name: string; tree: number }>
       const compFn = items.find(i => i.kind === "Def" && i.name === "_comp")!.tree
       const emitFn = items.find(i => i.kind === "Def" && i.name === "_emit")!.tree
-      const { modHandle } = encodeFoModuleToDisp(s, revDef.foModule)
-      const pair = s.classify!(s.apply(compFn, modHandle))
+      const pair = s.classify!(s.apply(compFn, revDef.optFoModH))
       expect(pair.tag).toBe("fork")
       if (pair.tag !== "fork") return
       const refBytes = s.x86DecodeDispBytes!(s.apply(emitFn, pair.left))
@@ -130,15 +132,18 @@ describe.skipIf(!wasmEvalAvailable())("x86-64 First-Class Backend Integration", 
       s.dispose()
     }
 
-    // Large real compiler workload: `parse_disp_source` (149 fns, ~498 KB machine code)
+    // Large real compiler workload: `parse_disp_source` (pure-Disp extracted -> ~498 KB machine code)
     const sParse = wasmEvalBackend.createSession()
     try {
-      const { compiled: parseC } = autoCompileDispFiles(sParse, [join(ROOT, "lib/frontend/parse.disp")], {
+      const { compiled: parseC } = pureCompileDispFiles(sParse, [join(ROOT, "lib/frontend/parse.disp")], {
         raw: true,
         filterNames: new Set(["parse_disp_source"]),
+        x86Compiler: compiler,
+        extractor: "x86",
       })
       const parseDef = parseC[0]!
-      const art = compiler.compileFoModule(sParse, parseDef.foModule)
+      expect(parseDef.extractorKind).toBe("x86-64")
+      const art = compiler.compileFoModHandle(sParse, parseDef.optFoModH, { optimize: false })
       expect(art.bytes.length).toBeGreaterThan(400_000)
       expect(art.compileMs).toBeLessThan(30_000)
 
@@ -161,16 +166,20 @@ describe.skipIf(!wasmEvalAvailable())("x86-64 First-Class Backend Integration", 
     if (!x86Ok) return
     const s = wasmEvalBackend.createSession()
     try {
-      const { compiled } = compileDispFilesToX86Store(
-        s,
-        [join(ROOT, "lib/nat.disp"), join(ROOT, "lib/raw_util.disp")],
-        {
-          compiler,
-          raw: true,
-          filterNames: new Set(["Nat.add", "Nat.mul", "raw_rev"]),
-          register: false,
-        },
-      )
+      const fe2 = hydratePureWasmRuntime(s).frontend
+      const natCompiled = compileDispFileNativeX86(s, join(ROOT, "lib/nat.disp"), ["Nat.add", "Nat.mul"], {
+        compiler,
+        frontend: fe2,
+        raw: true,
+        register: false,
+      })
+      const utilCompiled = compileDispFileNativeX86(s, join(ROOT, "lib/raw_util.disp"), ["raw_rev"], {
+        compiler,
+        frontend: fe2,
+        raw: true,
+        register: false,
+      })
+      const compiled = [...natCompiled.compiled, ...utilCompiled.compiled]
       const addDef = compiled.find(c => c.name === "Nat.add")!
       const mulDef = compiled.find(c => c.name === "Nat.mul")!
       const revDef = compiled.find(c => c.name === "raw_rev")!
@@ -211,9 +220,11 @@ describe.skipIf(!wasmEvalAvailable())("x86-64 First-Class Backend Integration", 
       const trapBytes = new Uint8Array([0x48, 0xc7, 0x47, 0x70, 0x01, 0x00, 0x00, 0x00, 0x31, 0xc0, 0xc3])
       const sTrap = wasmEvalBackend.createSession()
       try {
-        const { compiled: revC2 } = autoCompileDispFiles(sTrap, [join(ROOT, "lib/raw_util.disp")], {
+        const { compiled: revC2 } = pureCompileDispFiles(sTrap, [join(ROOT, "lib/raw_util.disp")], {
           raw: true,
           filterNames: new Set(["raw_rev"]),
+          x86Compiler: compiler,
+          extractor: "x86",
         })
         const revH2 = revC2[0]!.handle
         expect(sTrap.registerX86Morphism!(revH2, trapBytes, [], 1, { isTree: true })).toBe(true)
@@ -227,9 +238,11 @@ describe.skipIf(!wasmEvalAvailable())("x86-64 First-Class Backend Integration", 
       // Strict kernel gate refuses uncertified x86 morphisms and accepts kernel-certified ones
       const sStrict = wasmEvalBackend.createSession({ strictKernel: true })
       try {
-        const { compiled: revC3 } = autoCompileDispFiles(sStrict, [join(ROOT, "lib/raw_util.disp")], {
+        const { compiled: revC3 } = pureCompileDispFiles(sStrict, [join(ROOT, "lib/raw_util.disp")], {
           raw: true,
           filterNames: new Set(["raw_rev"]),
+          x86Compiler: compiler,
+          extractor: "x86",
         })
         const revH3 = revC3[0]!.handle
         const tconsts3 = revDef.viewCode.tconstsTernary?.map(t => sStrict.loadTernary(t)) ?? []
@@ -380,19 +393,24 @@ b_opt := x86_emit(p_opt)
       const refStore = new RefinementStore(storeDir)
       const sBuild = wasmEvalBackend.createSession()
       try {
-        const built = compileDispFilesToX86Store(
-          sBuild,
-          [join(ROOT, "lib/nat.disp"), join(ROOT, "lib/raw_util.disp")],
-          {
-            store: refStore,
-            compiler,
-            raw: true,
-            filterNames: new Set(["Nat.mul", "raw_rev"]),
-            certKind: "kernel-certified",
-            certName: "lib/x86/proofs.disp:cert_x86_fo_emit_agree",
-          },
-        )
-        expect(built.compiled.map(c => c.name).sort()).toEqual(["Nat.mul", "raw_rev"])
+        const feBuild = hydratePureWasmRuntime(sBuild).frontend
+        const natBuilt = compileDispFileNativeX86(sBuild, join(ROOT, "lib/nat.disp"), ["Nat.mul"], {
+          store: refStore,
+          compiler,
+          frontend: feBuild,
+          raw: true,
+          certify: true,
+        })
+        const utilBuilt = compileDispFileNativeX86(sBuild, join(ROOT, "lib/raw_util.disp"), ["raw_rev"], {
+          store: refStore,
+          compiler,
+          frontend: feBuild,
+          raw: true,
+          certify: true,
+        })
+        const built = [...natBuilt.compiled, ...utilBuilt.compiled]
+        expect(built.map(c => c.name).sort()).toEqual(["Nat.mul", "raw_rev"])
+        expect(built.every(c => c.certKind === "kernel-certified")).toBe(true)
       } finally {
         sBuild.dispose()
       }
@@ -430,7 +448,7 @@ b_opt := x86_emit(p_opt)
       rmSync(graphDir, { recursive: true, force: true })
       rmSync(storeDir, { recursive: true, force: true })
     }
-  }, 60_000)
+  }, 90_000) // Loads Fo cert harness for real verifyX86StructuralDisp certification
 
   it("4. native Disp frontend runs purely with x86-64 morphisms (accelerateX86: true, zero Cranelift)", () => {
     if (!x86Ok) return
@@ -480,16 +498,20 @@ b_opt := x86_emit(p_opt)
     const tmpDir = mkdtempSync("/tmp/disp-elf64-tree-")
     const ws = wasmEvalBackend.createSession()
     try {
-      const { compiled } = compileDispFilesToX86Store(
-        ws,
-        [join(ROOT, "lib/nat.disp"), join(ROOT, "lib/raw_util.disp")],
-        {
-          compiler,
-          raw: true,
-          filterNames: new Set(["Nat.mul", "raw_nat_to_str", "raw_rev"]),
-          register: false,
-        },
-      )
+      const fe5 = hydratePureWasmRuntime(ws).frontend
+      const nat5 = compileDispFileNativeX86(ws, join(ROOT, "lib/nat.disp"), ["Nat.mul"], {
+        compiler,
+        frontend: fe5,
+        raw: true,
+        register: false,
+      })
+      const util5 = compileDispFileNativeX86(ws, join(ROOT, "lib/raw_util.disp"), ["raw_nat_to_str", "raw_rev"], {
+        compiler,
+        frontend: fe5,
+        raw: true,
+        register: false,
+      })
+      const compiled = [...nat5.compiled, ...util5.compiled]
       const mulDef = compiled.find(c => c.name === "Nat.mul")!
       const natStrDef = compiled.find(c => c.name === "raw_nat_to_str")!
       const revDef = compiled.find(c => c.name === "raw_rev")!

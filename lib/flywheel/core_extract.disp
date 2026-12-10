@@ -468,13 +468,20 @@ raw let st_add_peer := {st, h, fn_idx, arity} =>
 raw let st_add_spec := {st, key, fn_idx, prov_entry} =>
 	pair(st_next_idx(st), pair(st_fns_rev(st), pair(st_specs_rev(st), pair(st_peers(st), pair(cons(pair(key, pair(fn_idx, prov_entry.snd.snd.snd.snd.snd)), st_spec_cache(st)), pair(cons(pair(fn_idx, prov_entry), st_spec_prov(st)), st_used(st)))))))
 
+raw let ce_mk_rec := {fn_idx, arity, cap_slots} =>
+	pair(fn_idx, pair(arity, pair(cap_slots, pair("None", t))))
+
+raw let ce_mk_rec_drop := {fn_idx, arity, cap_slots, drop_idx, exp_var} =>
+	pair(fn_idx, pair(arity, pair(cap_slots, pair("Some", pair(drop_idx, exp_var)))))
+
 raw let ce_match_partial_rec := {arg, recs} => {
 	let (tag, pay) := arg
 	if (tag == "CVar") {
 		let rt := raw_assoc_lookup(recs, pay)
 		if (is_stem(rt)) {
-			let (fn_idx, arity, cap_slots) := rt.fst
-			pair("Some", pair(fn_idx, pair(arity, pair(cap_slots, []))))
+			let (fn_idx, arity, cap_slots, drop_opt) := rt.fst
+			if (drop_opt.fst == "None") { pair("Some", pair(fn_idx, pair(arity, pair(cap_slots, [])))) }
+			else { pair("None", t) }
 		} else { pair("None", t) }
 	}
 	else if (tag == "CApp") {
@@ -482,9 +489,9 @@ raw let ce_match_partial_rec := {arg, recs} => {
 		if (uh.fst == "CVar") {
 			let rt := raw_assoc_lookup(recs, uh.snd)
 			if (is_stem(rt)) {
-				let (fn_idx, arity, cap_slots) := rt.fst
+				let (fn_idx, arity, cap_slots, drop_opt) := rt.fst
 				let alen := raw_len(uargs)
-				if (not(is_zero(alen)) && nat_lt(alen, arity)) {
+				if (drop_opt.fst == "None" && not(is_zero(alen)) && nat_lt(alen, arity)) {
 					pair("Some", pair(fn_idx, pair(raw_nat_sub(arity, alen), pair(cap_slots, uargs))))
 				} else { pair("None", t) }
 			} else { pair("None", t) }
@@ -515,7 +522,7 @@ raw let rec ce_collect_inner_caps := {fvs, env, recs, acc} =>
 		let v := fvs.head
 		let rt := raw_assoc_lookup(recs, v)
 		if (is_stem(rt)) {
-			let (_, _, cap_slots) := rt.fst
+			let (_, _, cap_slots, _) := rt.fst
 			let acc1 := ce_expand_rec_caps(cap_slots, env, acc)
 			ce_collect_inner_caps(fvs.tail, env, recs, acc1)
 		} else if (is_stem(raw_assoc_lookup(env, v))) {
@@ -551,10 +558,10 @@ raw let rec ce_remap_recs := {recs, parent_env, child_env} =>
 	if (recs.is_nil) { [] }
 	else {
 		let (rname, rinfo) := recs.head
-		let (fn_idx, arity, cap_slots) := rinfo
+		let (fn_idx, arity, cap_slots, drop_opt) := rinfo
 		let mapped := ce_remap_cap_slots(cap_slots, parent_env, child_env)
 		let rest := ce_remap_recs(recs.tail, parent_env, child_env)
-		if (mapped.fst == "Some") { cons(pair(rname, pair(fn_idx, pair(arity, mapped.snd))), rest) }
+		if (mapped.fst == "Some") { cons(pair(rname, pair(fn_idx, pair(arity, pair(mapped.snd, drop_opt)))), rest) }
 		else { rest }
 	}
 
@@ -615,7 +622,7 @@ raw mutual {
 						let cap_cnt := raw_len(caps)
 						let recs0 :=
 							if (sn_opt.fst == "Some") {
-								[pair(sn_opt.snd, pair(fn_idx, pair(raw_nat_sub(arity, cap_cnt), ce_range_nats(0, cap_cnt))))]
+								[pair(sn_opt.snd, ce_mk_rec(fn_idx, raw_nat_sub(arity, cap_cnt), ce_range_nats(0, cap_cnt)))]
 							} else { [] }
 						let child_lctx := pair(env0, pair(recs0, pair(arity, pair(0, inline_depth))))
 						let rb := ce_lower_expr(cfg, child_lctx, st_reg, body_c)
@@ -649,11 +656,11 @@ raw mutual {
 				let peer_cir := kh.fst
 				let used1 := ce_record_known(st_used(st), h, peer_cir)
 				let (peeled, used2) := ce_peel_top(peer_cir, pair("None", t), core_map, pre, used1)
-				let (sn_opt, _, pb) := peeled
+				let (sn_opt, caps, pb) := peeled
 				let (orig_params, body_c) := pb
 				let orig_arity := raw_len(orig_params)
 				let total_ar := raw_nat_add(cap_cnt, raw_nat_sub(orig_arity, 1))
-				if (sn_opt.fst != "None" || is_zero(orig_arity) || not(nat_lt(k, orig_arity)) || nat_lt(14, total_ar)) {
+				if (sn_opt.fst != "None" && not(caps.is_nil) || is_zero(orig_arity) || not(nat_lt(k, orig_arity)) || nat_lt(14, total_ar)) {
 					pair("No", st_mark_spec_fail(st, key))
 				} else {
 					let cb_param := raw_nth(orig_params, k)
@@ -664,7 +671,12 @@ raw mutual {
 					let prov_e := pair(h, pair(k, pair(target_idx, pair(cap_cnt, pair(rem_arity, orig_arity)))))
 					let st_reg := st_add_spec(st_res, key, fn_idx, prov_e)
 					let env0 := ce_zip_slots(other_params, cap_cnt)
-					let recs0 := [pair(cb_param, pair(target_idx, pair(rem_arity, ce_range_nats(0, cap_cnt))))]
+					let cap_slots := ce_range_nats(0, cap_cnt)
+					let cb_rec := pair(cb_param, ce_mk_rec(target_idx, rem_arity, cap_slots))
+					let recs0 :=
+						if (sn_opt.fst == "Some") {
+							[pair(sn_opt.snd, ce_mk_rec_drop(fn_idx, orig_arity, cap_slots, k, cb_param)), cb_rec]
+						} else { [cb_rec] }
 					let child_lctx := pair(env0, pair(recs0, pair(total_ar, pair(0, inline_depth))))
 					let rb := ce_lower_expr(cfg, child_lctx, st_reg, body_c)
 					if (rb.fst != "Ok") { pair("No", st_mark_spec_fail(st, key)) }
@@ -870,7 +882,7 @@ raw mutual {
 						let (fn_idx, st_res) := st_reserve_fn(st, pair("InnerFix", t))
 						let child_env := ce_zip_slots(all_ps, 0)
 						let base_recs := ce_remap_recs(recs, env, child_env)
-						let child_recs := cons(pair(sn, pair(fn_idx, pair(ip_len, ce_range_nats(0, cap_cnt)))), base_recs)
+						let child_recs := cons(pair(sn, ce_mk_rec(fn_idx, ip_len, ce_range_nats(0, cap_cnt))), base_recs)
 						let child_lctx := pair(child_env, pair(child_recs, pair(total_ar, pair(succ(depth), inline_depth))))
 						let rb := ce_lower_expr(cfg, child_lctx, st_res, inner_body)
 						if (rb.fst != "Ok") { rb }
@@ -898,20 +910,32 @@ raw mutual {
 			}
 			// 4. Direct recursive call `self(a0, ...)`
 			else if (hd.fst == "CVar" && is_stem(raw_assoc_lookup(recs, hd.snd))) {
-				let (fn_idx, arity, cap_slots) := raw_assoc_lookup(recs, hd.snd).fst
+				let (fn_idx, arity, cap_slots, drop_opt) := raw_assoc_lookup(recs, hd.snd).fst
 				if (not(nat_le(arity, alen))) { pair("Err", "core_extract: under-applied recursive call") }
 				else {
-					let rca := ce_lower_list(cfg, lctx, st, ce_take(arity, args))
-					if (rca.fst != "Ok") { rca }
+					let drop_ok :=
+						if (drop_opt.fst == "Some") {
+							let (d_idx, exp_v) := drop_opt.snd
+							let cb_arg := raw_nth(args, d_idx)
+							cb_arg.fst == "CVar" && cb_arg.snd == exp_v
+						} else { true }
+					if (not(drop_ok)) { pair("Err", "core_extract: self-rec drop param mismatch") }
 					else {
-						let (ca_fo, s1, st1) := rca.snd
-						let rex := ce_lower_list(cfg, lctx, st1, ce_drop(arity, args))
-						if (rex.fst != "Ok") { rex }
+						let call_in :=
+							if (drop_opt.fst == "Some") { ce_remove_at(drop_opt.snd.fst, ce_take(arity, args)) }
+							else { ce_take(arity, args) }
+						let rca := ce_lower_list(cfg, lctx, st, call_in)
+						if (rca.fst != "Ok") { rca }
 						else {
-							let (ex_fo, s2, st2) := rex.snd
-							let all_ca := raw_append(ce_slots_to_vars(cap_slots), ca_fo)
-							let res_fo := ce_wrap_applies(pair("Call", pair(fn_idx, all_ca)), ex_fo)
-							pair("Ok", pair(res_fo, pair(raw_nat_max(s1, s2), st2)))
+							let (ca_fo, s1, st1) := rca.snd
+							let rex := ce_lower_list(cfg, lctx, st1, ce_drop(arity, args))
+							if (rex.fst != "Ok") { rex }
+							else {
+								let (ex_fo, s2, st2) := rex.snd
+								let all_ca := raw_append(ce_slots_to_vars(cap_slots), ca_fo)
+								let res_fo := ce_wrap_applies(pair("Call", pair(fn_idx, all_ca)), ex_fo)
+								pair("Ok", pair(res_fo, pair(raw_nat_max(s1, s2), st2)))
+							}
 						}
 					}
 				}
@@ -1697,7 +1721,7 @@ raw let ce_try_tuple_fix := {cfg, entry_cir, used0} => {
 						let o_ar := if (entry_is_fst) { ar1 } else { ar0 }
 						let fst_idx := if (entry_is_fst) { 0 } else { 1 }
 						let snd_idx := if (entry_is_fst) { 1 } else { 0 }
-						let recs := [pair(fst_nm, pair(fst_idx, pair(ar0, []))), pair(snd_nm, pair(snd_idx, pair(ar1, [])))]
+						let recs := [pair(fst_nm, ce_mk_rec(fst_idx, ar0, [])), pair(snd_nm, ce_mk_rec(snd_idx, ar1, []))]
 						let st0 := st_empty(used2)
 						let (i0, st1) := st_reserve_fn(st0, pair("Top", pair(entry_cir, pair("None", t))))
 						let (i1, st2) := st_reserve_fn(st1, pair("InnerFix", t))
@@ -1747,7 +1771,7 @@ raw core_extract_fo_mod :: {prelude : Tree, core_map : List(Tree), entry_val : T
 		let cap_cnt := raw_len(caps)
 		let recs0 :=
 			if (sn_opt.fst == "Some") {
-				[pair(sn_opt.snd, pair(entry_idx, pair(raw_nat_sub(arity, cap_cnt), ce_range_nats(0, cap_cnt))))]
+				[pair(sn_opt.snd, ce_mk_rec(entry_idx, raw_nat_sub(arity, cap_cnt), ce_range_nats(0, cap_cnt)))]
 			} else { [] }
 		let lctx0 := pair(env0, pair(recs0, pair(arity, pair(0, 0))))
 		let rb := ce_lower_expr(cfg, lctx0, st2, body_c)
@@ -1769,8 +1793,11 @@ raw core_extract_from_art_with :: {prelude : Tree, art : Tree, fn_name : Tree, o
 	else {
 		let entry_val := hit_exp.fst
 		let cm := art_core_map(art)
+		let hit_exp_cir := raw_assoc_lookup(art_export_cirs(art), fn_name)
 		let entry_cir :=
-			if (pre_prim_arity(prelude, entry_val).fst == "Some") {
+			if (is_stem(hit_exp_cir) && not(hit_exp_cir.fst.fst == "CLit" && hit_exp_cir.fst.snd == entry_val)) {
+				hit_exp_cir.fst
+			} else if (entry_val == t || pre_prim_arity(prelude, entry_val).fst == "Some") {
 				pair("CLit", entry_val)
 			} else {
 				let hit_cir := raw_assoc_lookup(cm, entry_val)
@@ -1783,3 +1810,7 @@ raw core_extract_from_art_with :: {prelude : Tree, art : Tree, fn_name : Tree, o
 /// One-call pure-Disp extractor: extract `fn_name` directly from a `ModArt` using `fo_default_prelude`.
 raw core_extract_from_art :: {art : Tree, fn_name : Tree} -> Tree :=>
 	core_extract_from_art_with(fo_default_prelude, art, fn_name, pair("None", t))
+
+/// Extract `fn_name` directly from a `ModArt` using `fo_default_prelude` and optional expected arity (`None` | `Some(n)`).
+raw core_extract_from_art_arity :: {art : Tree, fn_name : Tree, opt_arity : Tree} -> Tree :=>
+	core_extract_from_art_with(fo_default_prelude, art, fn_name, opt_arity)

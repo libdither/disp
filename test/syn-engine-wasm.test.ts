@@ -1,12 +1,11 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
-import { autoCompileDispFiles } from "../evaluators/wasm-eval/flywheel/auto-compile.js"
+import { pureCompileDispFiles } from "../evaluators/wasm-eval/flywheel/pure-wasm.js"
 import { emitMultiExportWasm, instantiateTreeWasm, type TreeConstEntry } from "../src/eval/wasm-emit.js"
 import { loadTreeDag, type TreeConstPayload } from "../src/eval/wasm-ast.js"
 import { wasmEvalAvailable, wasmEvalBackend } from "../src/eval/wasm-eval.js"
 import type { Classification, EvalStats, Session } from "../src/eval/types.js"
-import type { WasmEvalSession } from "../src/eval/wasm-eval.js"
 
 const REPO_ROOT = resolve(".")
 const VM_DISP = resolve(REPO_ROOT, "lib/syntax/vm.disp")
@@ -149,8 +148,8 @@ describe("Progressive Multi-Lingual BiSyn VM — Flywheel WASM Compilation", () 
       ["vm_pretty", 3],
     ])
 
-    const { compiled, skipped } = autoCompileDispFiles(
-      session as unknown as WasmEvalSession,
+    const { compiled, skipped } = pureCompileDispFiles(
+      session,
       [VM_DISP],
       { filterNames: targets, arities, raw: true },
     )
