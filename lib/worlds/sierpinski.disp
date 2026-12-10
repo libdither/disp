@@ -1,0 +1,61 @@
+// Contextual presheaf world overlay: Sierpinski Non-Interference World (`sierp_world`).
+// Exporting `type_world := sierp_world` enforces static non-interference on every
+// declaration in any module that opens this overlay alongside `surface.disp`:
+//   - Legal types: pure first-order data & `Eq` proofs (`World.data`), Sierpinski
+//     presheaves (`Sierp.PSh`), and natural transformations `Arr(X, Y)` (`Sierp.Arr`).
+//   - Rejected types: raw unguarded functions (`Bool -> Bool`, `Nat -> Nat`),
+//     `PartialFn`, `Type_0`, and `W` trees — preventing any module in this world
+//     from bypassing non-interference!
+// lint-allow-file(no-tree-type, no-trivial-alias, require-export-annotation, prefer-impl-namespace)
+open use "../surface.disp"
+open use "../worlds.disp"
+open use "../presheaf/sierpinski.disp"
+
+// ---- Ergonomic Sierpinski-world combinators & boundary bridges ----
+// Verified definitions live in `lib/presheaf/sierpinski.disp`; re-exported here
+// as concise `raw` shorthands so user modules in this world can stay clean.
+raw Obj              := Sierp.PSh
+raw Pub              := Sierp.public
+raw Sec              := Sierp.secret
+raw Arr              := Sierp.Arr
+raw Prod             := Sierp.Prod
+raw arr_id           := Sierp.arr_id
+raw arr_comp         := Sierp.arr_comp
+raw run_public       := Sierp.run_public
+raw pub_map          := Sierp.pub_map
+raw promote          := Sierp.promote
+raw secret_map       := Sierp.secret_map
+raw with_erased      := Sierp.with_erased
+raw erase_to_runtime := Sierp.erase_to_runtime
+raw non_interference := Sierp.non_interference
+
+// ---- Contextual type-world predicate (`sierp_world`) ----
+
+raw let SIERP_PI_TAG    := (Unit -> Unit).fst
+raw let SIERP_SIGMA_TAG := Pair(Unit, Unit).fst
+raw let SIERP_BOOL_TREE := Bool
+
+raw let is_pi_over_bool := {T} =>
+	if (is_fork(T)) {
+		let (tag, body) := T
+		if (tag == SIERP_PI_TAG && is_fork(body) && is_leaf(body.fst) && is_fork(body.snd)) {
+			let (dom, _fam) := body.snd
+			dom == SIERP_BOOL_TREE
+		} else { false }
+	} else { false }
+
+/// Sierpinski presheaf world predicate: permits `Sierp.PSh`, `Arr(X, Y)`, and `World.data`;
+/// rejects raw unguarded functions (`Bool -> Bool`, `Nat -> Nat`), `PartialFn`, `Type_0`, and `W`.
+raw sierp_world := {T} => {
+	let is_sierp :=
+		if (is_fork(T)) {
+			let (tag, body) := T
+			if (tag == SIERP_SIGMA_TAG && is_fork(body) && is_leaf(body.fst) && is_fork(body.snd)) {
+				let (dom, fam) := body.snd
+				if (is_pi_over_bool(dom)) { is_pi_over_bool(fam(t)) } else { false }
+			} else { false }
+		} else { false }
+	if (is_sierp) { true } else { World.data(T) }
+}
+
+raw type_world := sierp_world

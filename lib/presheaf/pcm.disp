@@ -1,0 +1,329 @@
+// ============================================================================
+// PCM Separation Logic & Step-Indexed Separation Logic (`Trees x PCM`)
+// (`lib/presheaf/pcm.disp`)
+// lint-allow-file(no-deep-pair-chain)
+// Every definition is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+// Upgrades separation logic from fixed-weight arithmetic (`lib/presheaf/sep.disp`)
+// to a true Partial Commutative Monoid (PCM) where aliasing `r * r` is genuinely
+// undefined (`disj(r, r) = false`), then combines `Trees.cat` and `MaskPCM.cat`
+// via `Cat.prod` (`lib/presheaf.disp`) to build Iris-style step-indexed separation
+// logic (`StepSep`) with both `later` + `loeb` guarded recursion and disjoint `*`:
+//   - `PCM`: generic partial Day convolution (`PCM.star`, `PCM.wand`, `PCM.star_intro`,
+//     `PCM.wand_eval`, and universal `PCM.no_alias` for any exclusive resource)
+//   - `MaskPCM`: arbitrary-width bitmask heap (`Mask := List(Bool)`) directly
+//     instantiating `PCM` (`cat`, `lawful`, `cell`, `unit`, `star`, `wand`, `star_intro`,
+//     `wand_eval`), with arbitrary `MaskPCM.slot(k)`, inductive `MaskPCM.slot_excl(k)`,
+//     and inductive `MaskPCM.disj_slot_eqm` + `MaskPCM.no_alias_slot` proving aliasing
+//     is impossible for ALL slots `k : Nat` (zero carry overflow!).
+//   - `StepSep`: `PSh(Trees.cat x MaskPCM.cat)` — step-indexed heap predicates with
+//     `StepSep.cat`, `StepSep.lawful`, `StepSep.lift`, `StepSep.later`, `StepSep.loeb`,
+//     `StepSep.cell`, `StepSep.wand`, `StepSep.star_at`, `StepSep.wand_eval`,
+//     `StepSep.no_alias_step`, and guarded recursive `StepSep.countdown`.
+open use "../surface.disp"
+open use "../base.disp"
+open use "../presheaf.disp"
+open use "./trees.disp"
+
+raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }
+
+// ---- 1. Generic Partial Commutative Monoid (PCM) Separation Logic ----
+
+impl PCM {
+	/// Discrete category on PCM carrier `M` (`Hom(a, b) = Eq(a, b)`)
+	Hom : {M : Type_0} -> M -> M -> Type_0 :=> {a, b} => Eq(a, b)
+
+	cat : Type_0 -> Cat := {M} => Cat.discrete(M)
+	lawful : {M : Type_0} -> Cat.IsLawful(PCM.cat(M)) :=> Cat.discrete_lawful(M)
+	PSh : Type_0 -> Type_1 := {M} => PSh(M, {a, b} => Eq(a, b))
+
+	/// Exact ownership assertion for a single PCM resource `r` (`y(r)(h) = Eq(h, r)`)
+	cell : {M : Type_0} -> M -> PCM.PSh(M) :=> {r} =>
+		pair({h} => Eq(h, r), {_x, _y, e, p} => use_eq(e, p))
+
+	/// Empty-heap assertion `emp := cell(emp)`
+	unit : {M : Type_0} -> M -> PCM.PSh(M) :=> {emp} => PCM.cell(M, emp)
+
+	/// True partial separating conjunction `P * Q`: requires `disj(h1, h2) == true` and `h == op(h1, h2)`
+	star : {M : Type_0} -> (M -> M -> Bool) -> (M -> M -> M) ->
+		PCM.PSh(M) -> PCM.PSh(M) -> PCM.PSh(M) :=>
+		{disj, op, P, Q} =>
+			pair(
+				{h} =>
+					Sigma(M, {h1} =>
+						Sigma(M, {h2} =>
+							Pair(Eq(disj(h1, h2), true),
+								Pair(Eq(h, op(h1, h2)), Pair(P.fst(h1), Q.fst(h2)))))),
+				{_x, _y, e, w} => use_eq(e, w)
+			)
+
+	/// True partial magic wand `P -* Q` (Yoneda-indexed by `Eq(h0, h)` so restriction uses only `Eq` transitivity!)
+	wand : {M : Type_0} -> (M -> M -> Bool) -> (M -> M -> M) ->
+		PCM.PSh(M) -> PCM.PSh(M) -> PCM.PSh(M) :=>
+		{disj, op, P, Q} =>
+			pair(
+				{h} => {h0 : M, h1 : M, d : M} ->
+					Eq(h0, h) -> Eq(disj(h0, h1), true) -> Eq(d, op(h0, h1)) -> P.fst(h1) -> Q.fst(d),
+				{x, y, e, w, h0, h1, d, eq0, dj, eqd, p} =>
+					w(h0, h1, d, trans(M, h0, x, y, eq0, e), dj, eqd, p)
+			)
+
+	/// Introduce `(P * Q)(op(h1, h2))` from disjoint witnesses `p : P(h1)` and `q : Q(h2)`
+	star_intro : {M : Type_0, disj : M -> M -> Bool, op : M -> M -> M,
+		P : PCM.PSh(M), Q : PCM.PSh(M), h1 : M, h2 : M} ->
+		Eq(disj(h1, h2), true) -> P.fst(h1) -> Q.fst(h2) ->
+		(PCM.star(M, disj, op, P, Q)).fst(op(h1, h2)) :=>
+		{dj, p, q} => pair(h1, pair(h2, pair(dj, pair(qed, pair(p, q)))))
+
+	/// Partial wand modus ponens / frame elimination: `((P -* Q) * P)(h) -> Q(h)`
+	wand_eval : {M : Type_0, disj : M -> M -> Bool, op : M -> M -> M,
+		P : PCM.PSh(M), Q : PCM.PSh(M), h : M} ->
+		(PCM.star(M, disj, op, PCM.wand(M, disj, op, P, Q), P)).fst(h) -> Q.fst(h) :=>
+		{w} => {
+			let (h1, r1) := w
+			let (h2, r2) := r1
+			let (dj, r3) := r2
+			let (eqh, pq) := r3
+			let (wand_fn, p) := pq
+			wand_fn(h1, h2, h, qed, dj, eqh, p)
+		}
+
+	/// Boolean contradiction: `b1 == true`, `b2 == false`, and `b1 == b2` implies `Empty`
+	bool_contra : {b1 : Bool, b2 : Bool} ->
+		Eq(b1, true) -> Eq(b2, false) -> Eq(b1, b2) -> Empty :=>
+		{e1, e2, eq} =>
+			if (b1) {
+				if (b2) { use_eq(e2, qed) } else { use_eq(eq, qed) }
+			} else { use_eq(e1, qed) }
+
+	/// **Universal No-Aliasing Theorem**: for ANY exclusive resource `r` (`disj(r, r) == false`)
+	/// with congruence `disj_eq`, `(cell(r) * cell(r))(h)` is uninhabited in EVERY heap `h : M`!
+	no_alias : {M : Type_0, disj : M -> M -> Bool, op : M -> M -> M,
+		r : M, excl : Eq(disj(r, r), false),
+		disj_eq : {h1 : M, h2 : M} -> Eq(h1, r) -> Eq(h2, r) -> Eq(disj(h1, h2), disj(r, r)),
+		h : M} ->
+		(PCM.star(M, disj, op, PCM.cell(M, r), PCM.cell(M, r))).fst(h) -> Empty :=>
+		{w} => {
+			let (h1, r1) := w
+			let (h2, r2) := r1
+			let (dj, r3) := r2
+			let (_eqh, cells) := r3
+			PCM.bool_contra(disj(h1, h2), disj(r, r), dj, excl, disj_eq(h1, h2, cells.fst, cells.snd))
+		}
+}
+
+// ---- 2. Arbitrary-Width Bitmask Heap PCM (`MaskPCM`) ----
+
+/// Arbitrary-width ownership bitmask (`List(Bool)` — `nil` = empty, `cons(b, bs)` = slot `0` bit + rest)
+Mask : Type_0 := List(Bool)
+
+impl MaskPCM {
+	empty : Mask := nil
+
+	Hom : Mask -> Mask -> Type_0 := PCM.Hom(Mask)
+	cat : Cat := PCM.cat(Mask)
+	lawful : Cat.IsLawful(MaskPCM.cat) := PCM.lawful(Mask)
+	PSh : Type_1 := PCM.PSh(Mask)
+
+	/// Disjointness on arbitrary-width ownership bitmasks (false iff any slot is owned by both)
+	rec disjoint : Mask -> Mask -> Bool := {xs, ys} =>
+		if (is_nil(xs)) { true }
+		else if (is_nil(ys)) { true }
+		else if (xs.fst && ys.fst) { false }
+		else { MaskPCM.disjoint(xs.snd, ys.snd) }
+
+	/// Disjoint union of ownership bitmasks (slotwise `||`)
+	rec union : Mask -> Mask -> Mask := {xs, ys} =>
+		if (is_nil(xs)) { ys }
+		else if (is_nil(ys)) { xs }
+		else { cons(xs.fst || ys.fst, MaskPCM.union(xs.snd, ys.snd)) }
+
+	/// Singleton ownership mask for arbitrary heap slot `k : Nat` (`0 -> [true]`, `1 -> [false, true]`, ...)
+	rec slot : Nat -> Mask := {k} =>
+		if (is_zero(k)) { cons(true, nil) }
+		else { cons(false, MaskPCM.slot(nat_pred(k))) }
+
+	/// Every singleton slot `k : Nat` is exclusive (`disjoint(slot(k), slot(k)) == false`)!
+	rec slot_excl : {k : Nat} -> Eq(MaskPCM.disjoint(MaskPCM.slot(k), MaskPCM.slot(k)), false) :=>
+		if (is_zero(k)) { qed } else { MaskPCM.slot_excl(nat_pred(k)) }
+
+	/// Structural decidable equality on bitmask heaps (for inductive slot exclusivity across all `k : Nat`)
+	rec eq_mask : Mask -> Mask -> Bool := {xs, ys} =>
+		if (is_nil(xs)) { is_nil(ys) }
+		else if (is_nil(ys)) { false }
+		else if (xs.fst == ys.fst) { MaskPCM.eq_mask(xs.snd, ys.snd) }
+		else { false }
+
+	/// Inductive exclusivity at arbitrary slot `k`: `eq_mask(h1, slot(k))` and `eq_mask(h2, slot(k))` -> `disjoint(h1, h2) == false`
+	rec disj_slot_eqm : {k : Nat, h1 : Mask, h2 : Mask} ->
+		Eq(MaskPCM.eq_mask(h1, MaskPCM.slot(k)), true) ->
+		Eq(MaskPCM.eq_mask(h2, MaskPCM.slot(k)), true) ->
+		Eq(MaskPCM.disjoint(h1, h2), false) :=>
+		if (is_zero(k)) {
+			if (is_nil(h1)) { {_c1, _c2} => qed }
+			else if (is_nil(h2)) { {_c1, _c2} => qed }
+			else if (h1.fst) {
+				if (h2.fst) { {_c1, _c2} => qed } else { {_c1, _c2} => qed }
+			}
+			else { {_c1, _c2} => qed }
+		} else {
+			if (is_nil(h1)) { {_c1, _c2} => qed }
+			else if (is_nil(h2)) { {_c1, _c2} => qed }
+			else if (h1.fst) {
+				if (h2.fst) { {_c1, _c2} => qed } else { {_c1, _c2} => qed }
+			}
+			else if (h2.fst) { {_c1, _c2} => qed }
+			else { {c1, c2} => MaskPCM.disj_slot_eqm(nat_pred(k), h1.snd, h2.snd, c1, c2) }
+		}
+
+	/// **No Aliasing for ALL Heap Slots `k : Nat`** (zero carry overflow across arbitrary-width masks!)
+	no_alias_slot : {k : Nat, h1 : Mask, h2 : Mask} ->
+		Eq(MaskPCM.disjoint(h1, h2), true) ->
+		Eq(MaskPCM.eq_mask(h1, MaskPCM.slot(k)), true) ->
+		Eq(MaskPCM.eq_mask(h2, MaskPCM.slot(k)), true) -> Empty :=>
+		{dj, c1, c2} =>
+			PCM.bool_contra(MaskPCM.disjoint(h1, h2), false, dj, qed, MaskPCM.disj_slot_eqm(k, h1, h2, c1, c2))
+
+	/// Exact ownership of arbitrary heap slot `k : Nat` (instantiates `PCM.cell`)
+	cell : Nat -> MaskPCM.PSh := {k} => PCM.cell(Mask, MaskPCM.slot(k))
+
+	/// Empty-heap assertion `emp` (instantiates `PCM.unit`)
+	unit : MaskPCM.PSh := PCM.unit(Mask, MaskPCM.empty)
+
+	/// True partial separating conjunction `P * Q` on `MaskPCM` (instantiates `PCM.star`)
+	star : MaskPCM.PSh -> MaskPCM.PSh -> MaskPCM.PSh :=
+		PCM.star(Mask, MaskPCM.disjoint, MaskPCM.union)
+
+	/// True partial magic wand `P -* Q` on `MaskPCM` (instantiates `PCM.wand`)
+	wand : MaskPCM.PSh -> MaskPCM.PSh -> MaskPCM.PSh :=
+		PCM.wand(Mask, MaskPCM.disjoint, MaskPCM.union)
+
+	/// Introduce `(P * Q)(union(h1, h2))` from disjoint witnesses `p : P(h1)` and `q : Q(h2)`
+	star_intro : {P : MaskPCM.PSh, Q : MaskPCM.PSh, h1 : Mask, h2 : Mask} ->
+		Eq(MaskPCM.disjoint(h1, h2), true) -> P.fst(h1) -> Q.fst(h2) ->
+		(MaskPCM.star(P, Q)).fst(MaskPCM.union(h1, h2)) :=>
+		PCM.star_intro(Mask, MaskPCM.disjoint, MaskPCM.union, P, Q, h1, h2)
+
+	/// Partial wand modus ponens / frame elimination: `((P -* Q) * P)(h) -> Q(h)`
+	wand_eval : {P : MaskPCM.PSh, Q : MaskPCM.PSh, h : Mask} ->
+		(MaskPCM.star(MaskPCM.wand(P, Q), P)).fst(h) -> Q.fst(h) :=>
+		PCM.wand_eval(Mask, MaskPCM.disjoint, MaskPCM.union, P, Q, h)
+
+	/// Concrete disjoint pair `slot(0) * slot(1)` at `[true, true]`
+	disjoint_01 : (MaskPCM.star(MaskPCM.cell(0), MaskPCM.cell(1))).fst(
+		MaskPCM.union(MaskPCM.slot(0), MaskPCM.slot(1))
+	) :=
+		MaskPCM.star_intro(MaskPCM.cell(0), MaskPCM.cell(1), MaskPCM.slot(0), MaskPCM.slot(1), qed, qed, qed)
+
+	/// Concrete disjoint pair at higher slots `slot(2) * slot(4)` (scales beyond base-3!)
+	disjoint_24 : (MaskPCM.star(MaskPCM.cell(2), MaskPCM.cell(4))).fst(
+		MaskPCM.union(MaskPCM.slot(2), MaskPCM.slot(4))
+	) :=
+		MaskPCM.star_intro(MaskPCM.cell(2), MaskPCM.cell(4), MaskPCM.slot(2), MaskPCM.slot(4), qed, qed, qed)
+}
+
+// ---- 3. Step-Indexed Separation Logic (`StepSep = PSh(Trees.cat x MaskPCM.cat)`) ----
+
+impl StepSep {
+	/// Product base category `Trees.cat x MaskPCM.cat`: stages `(step : Nat, heap : Mask)`
+	cat : Cat := Cat.prod(Trees.cat, MaskPCM.cat)
+	lawful : Cat.IsLawful(StepSep.cat) :=
+		pair(
+			{_x, _y, f} => { let (_a, _b) := f; qed },
+			pair(
+				{_x, _y, f} => { let (_a, _b) := f; qed },
+				{_w, _x, _y, _z, _h, _g, _f} => qed
+			)
+		)
+	PSh : Type_1 := PSh.Of(StepSep.cat)
+
+	/// Step-indexed later modality `|> X`: trivial at step `0`, shifts `(succ(n), h) -> (n, h)`
+	later : StepSep.PSh -> StepSep.PSh := {X} =>
+		pair(
+			{nh} => if (is_zero(nh.fst)) { Unit } else { X.fst(pair(nat_pred(nh.fst), nh.snd)) },
+			{x, y, f, v} =>
+				if (is_zero(x.fst)) { unit }
+				else if (is_zero(y.fst)) { use_eq(f.fst, unit) }
+				else { X.snd(pair(nat_pred(x.fst), x.snd), pair(nat_pred(y.fst), y.snd), pair(f.fst, f.snd), v) }
+		)
+
+	/// Guarded Löb recursion over step-indexed heap predicates (`({nh} -> |> X(nh) -> X(nh)) -> X(nh)`)
+	rec loeb_at : {n : Nat, h : Mask, X : StepSep.PSh} ->
+		({nh : Pair(Nat, Mask)} -> (StepSep.later(X)).fst(nh) -> X.fst(nh)) ->
+		X.fst(pair(n, h)) :=>
+		{step} =>
+			if (is_zero(n)) { step(pair(0, h), unit) }
+			else { step(pair(n, h), StepSep.loeb_at(nat_pred(n), h, X, step)) }
+
+	loeb : {X : StepSep.PSh} ->
+		({nh : Pair(Nat, Mask)} -> (StepSep.later(X)).fst(nh) -> X.fst(nh)) ->
+		{nh : Pair(Nat, Mask)} -> X.fst(nh) :=>
+		{step, nh} => {
+			let (n, h) := nh
+			StepSep.loeb_at(n, h, X, step)
+		}
+
+	/// Lift any step-independent `MaskPCM.PSh` (including `MaskPCM.star` / `MaskPCM.cell`) into `StepSep.PSh`
+	lift : MaskPCM.PSh -> StepSep.PSh := {P} =>
+		pair({nh} => P.fst(nh.snd), {x, y, f, v} => P.snd(x.snd, y.snd, f.snd, v))
+
+	/// Step-indexed heap ownership `cell(k)` at `(n, h)`: holds for all steps `n` when `h == slot(k)`
+	cell : Nat -> StepSep.PSh := {k} =>
+		pair(
+			{nh} => Eq(nh.snd, MaskPCM.slot(k)),
+			{_x, _y, f, p} => use_eq(f.snd, p)
+		)
+
+	/// Step-indexed magic wand `P -* Q` in `PSh(Trees.cat x MaskPCM.cat)` (full contravariant presheaf!)
+	wand : StepSep.PSh -> StepSep.PSh -> StepSep.PSh := {P, Q} =>
+		pair(
+			{nh} => {n0 : Nat, h0 : Mask, h1 : Mask, d : Mask} ->
+				Trees.Hom(n0, nh.fst) -> Eq(h0, nh.snd) -> Eq(MaskPCM.disjoint(h0, h1), true) ->
+				Eq(d, MaskPCM.union(h0, h1)) -> P.fst(pair(n0, h1)) -> Q.fst(pair(n0, d)),
+			{x, y, f, w, n0, h0, h1, d, le0, eq0, dj, eqd, p} =>
+				w(n0, h0, h1, d, nat_le_trans(n0, x.fst, y.fst, le0, f.fst),
+					use_eq(f.snd, eq0), dj, eqd, p)
+		)
+
+	/// Step-indexed separating conjunction `P * Q` at `(n, h)`: splits heap `h = h1 (+) h2` at the same step `n`
+	star_at : StepSep.PSh -> StepSep.PSh -> Pair(Nat, Mask) -> Type_0 := {P, Q, nh} =>
+		Sigma(Mask, {h1} =>
+			Sigma(Mask, {h2} =>
+				Pair(Eq(MaskPCM.disjoint(h1, h2), true),
+					Pair(Eq(nh.snd, MaskPCM.union(h1, h2)),
+						Pair(P.fst(pair(nh.fst, h1)), Q.fst(pair(nh.fst, h2)))))))
+
+	/// Step-indexed wand modus ponens / frame rule: from disjoint `P -* Q` at `(n, h1)` and `P` at `(n, h2)`, derive `Q(n, h)`
+	wand_eval : {P : StepSep.PSh, Q : StepSep.PSh, n : Nat, h : Mask, h1 : Mask, h2 : Mask} ->
+		Trees.Hom(n, n) -> Eq(MaskPCM.disjoint(h1, h2), true) -> Eq(h, MaskPCM.union(h1, h2)) ->
+		(StepSep.wand(P, Q)).fst(pair(n, h1)) -> P.fst(pair(n, h2)) -> Q.fst(pair(n, h)) :=>
+		{le_nn, dj, eqh, wand_fn, p} => wand_fn(n, h1, h2, h, le_nn, qed, dj, eqh, p)
+
+	/// Step-indexed no-aliasing theorem in `Trees x MaskPCM` for any exclusive slot `k` at ANY step `n` and heap `h`!
+	no_alias_step : {k : Nat, n : Nat, h : Mask,
+		disj_eq : {h1 : Mask, h2 : Mask} ->
+			Eq(h1, MaskPCM.slot(k)) -> Eq(h2, MaskPCM.slot(k)) ->
+			Eq(MaskPCM.disjoint(h1, h2), MaskPCM.disjoint(MaskPCM.slot(k), MaskPCM.slot(k)))} ->
+		StepSep.star_at(StepSep.cell(k), StepSep.cell(k), pair(n, h)) -> Empty :=>
+		{w} => {
+			let (h1, r1) := w
+			let (h2, r2) := r1
+			let (dj, r3) := r2
+			let (_eqh, cells) := r3
+			PCM.bool_contra(
+				MaskPCM.disjoint(h1, h2), MaskPCM.disjoint(MaskPCM.slot(k), MaskPCM.slot(k)),
+				dj, MaskPCM.slot_excl(k), disj_eq(h1, h2, cells.fst, cells.snd)
+			)
+		}
+
+	/// Step-indexed guarded countdown built via `StepSep.loeb` over `PSh(Trees.cat x MaskPCM.cat)`
+	countdown_psh : StepSep.PSh :=
+		pair({_nh} => Nat, {_x, _y, _f, v} => v)
+
+	countdown : {n : Nat, h : Mask} -> (StepSep.countdown_psh).fst(pair(n, h)) :=>
+		StepSep.loeb(
+			StepSep.countdown_psh,
+			{nh, prev} => if (is_zero(nh.fst)) { 0 } else { succ(prev) },
+			pair(n, h)
+		)
+}
