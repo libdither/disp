@@ -34,6 +34,8 @@ import {
 } from "../graph/store.js"
 import type {
   CodecNode,
+  CpuClassCost,
+  CpuCostModelNode,
   EdgeStatus,
   GraphEdge,
   ObjectiveId,
@@ -46,7 +48,7 @@ import type {
 
 export type { CertKind, ProvenanceRecord, TrustTier }
 export { isKernelTrusted }
-export type { TargetId, ViewTier, ObjectiveId, ViewMetrics }
+export type { TargetId, ViewTier, ObjectiveId, ViewMetrics, CpuClassCost, CpuCostModelNode }
 export {
   DEFAULT_STORE_DIR,
   resolveReadStoreDir,
@@ -155,7 +157,9 @@ export function objectiveScorer(obj: ObjectiveId | ObjectiveFn): ObjectiveFn {
   if (typeof obj === "function") return obj
   switch (obj) {
     case "x86-latency":
-      return v => (v.metrics.jitNs !== undefined ? v.metrics.jitNs : v.metrics.calibratedNs ?? v.metrics.wasmOps ?? null)
+      return v => (v.metrics.jitNs !== undefined ? v.metrics.jitNs : v.metrics.calibratedNs ?? v.metrics.wasmOps ?? v.metrics.x86Bytes ?? null)
+    case "x86-cycles":
+      return v => (v.metrics.x86Cycles !== undefined ? v.metrics.x86Cycles : v.metrics.x86SimCycles ?? v.metrics.jitNs ?? v.metrics.x86Bytes ?? null)
     case "wasm-compact":
       return v => (v.metrics.wasmBytes !== undefined ? v.metrics.wasmBytes : v.metrics.instrCount ?? null)
     case "wasm-ops":
@@ -174,7 +178,7 @@ export function objectiveScorer(obj: ObjectiveId | ObjectiveFn): ObjectiveFn {
 /// Check whether `a` Pareto-dominates `b` across latency, code size, Disp steps, and Spacetime physical axes.
 function dominates(a: ViewMetrics, b: ViewMetrics): boolean {
   const keys: (keyof ViewMetrics)[] = [
-    "jitNs", "wasmBytes", "wasmOps", "dispSteps",
+    "jitNs", "x86Cycles", "x86Bytes", "wasmBytes", "wasmOps", "dispSteps",
     "spacetimeHeatFJ", "spacetimeWireHops", "spacetimeSteps",
   ]
   let compared = 0
@@ -707,6 +711,73 @@ export class RefinementStore {
       }
     }
     return report
+  }
+
+  /// Store a calibrated empirical x86-64 CPU cost model keyed by `(cpuId, modelHash)`.
+  /// Strictly empirical (`provenance: "empirical"`): never creates `proved_by` edges or enters `T_0` chains.
+  putCpuCostModel(
+    input: Omit<CpuCostModelNode, "kind" | "id" | "provenance" | "modelHash" | "calibratedAt"> & {
+      modelHash?: string
+      calibratedAt?: string
+    },
+  ): CpuCostModelNode {
+    const payloadForHash = {
+      cpuId: input.cpuId,
+      modelVersion: input.modelVersion,
+      issueWidth: input.issueWidth,
+      retireWidth: input.retireWidth,
+      robSize: input.robSize,
+      zeroIdiom: input.zeroIdiom,
+      macroFusion: input.macroFusion,
+      classes: input.classes,
+    }
+    const modelHash = input.modelHash ?? computeNodeId("cpu_cost_model_payload", payloadForHash).slice(0, 24)
+    const id = computeNodeId("cpu_cost_model", { cpuId: input.cpuId, modelHash })
+    const node: CpuCostModelNode = {
+      kind: "cpu_cost_model",
+      id,
+      provenance: "empirical",
+      cpuId: input.cpuId,
+      vendor: input.vendor,
+      ...(input.brand ? { brand: input.brand } : {}),
+      counterKind: input.counterKind,
+      modelVersion: input.modelVersion,
+      modelHash,
+      issueWidth: input.issueWidth,
+      retireWidth: input.retireWidth,
+      robSize: input.robSize,
+      zeroIdiom: input.zeroIdiom,
+      macroFusion: input.macroFusion,
+      classes: input.classes,
+      ...(input.validation ? { validation: input.validation } : {}),
+      calibratedAt: input.calibratedAt ?? new Date().toISOString(),
+    }
+    this.graph.putNode(node)
+    this.graph.setName(`cpu_cost_model:${input.cpuId}`, id)
+    return node
+  }
+
+  /// Fetch the latest (or specific `modelHash`) empirical CPU cost model for `cpuId`.
+  getCpuCostModel(cpuId: string, modelHash?: string): CpuCostModelNode | null {
+    if (modelHash) {
+      const id = computeNodeId("cpu_cost_model", { cpuId, modelHash })
+      const n = this.graph.getNode<CpuCostModelNode>(id)
+      return n && n.kind === "cpu_cost_model" ? n : null
+    }
+    const namedId = this.graph.getName(`cpu_cost_model:${cpuId}`)
+    if (namedId) {
+      const n = this.graph.getNode<CpuCostModelNode>(namedId)
+      if (n && n.kind === "cpu_cost_model") return n
+    }
+    const matches = this.listCpuCostModels(cpuId)
+    return matches.length > 0 ? matches[matches.length - 1]! : null
+  }
+
+  /// List all stored empirical CPU cost models (optionally filtered to one `cpuId`).
+  listCpuCostModels(cpuId?: string): CpuCostModelNode[] {
+    const all = this.graph.allNodes("cpu_cost_model") as CpuCostModelNode[]
+    const filtered = cpuId ? all.filter(m => m.cpuId === cpuId) : all
+    return filtered.sort((a, b) => a.calibratedAt.localeCompare(b.calibratedAt))
   }
 
   stats(): { specs: number; objects: number; kernelHash: string; nodes: number; edges: number } {

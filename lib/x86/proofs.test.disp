@@ -1,4 +1,4 @@
-// Kernel-checked proofs for `lib/x86/` (symbolic `x86_load` execution soundness + encoder length exactness).
+// Kernel-checked proofs for `lib/x86/` (ISA symbolic `x86_load` execution soundness + encoder length exactness).
 open use "../surface.disp"
 open use "proofs.disp"
 
@@ -7,3 +7,6 @@ test cert_x86_lower_mem_rw(t) = YES
 test cert_x86_call_ret_double(t) = YES
 test cert_x86_lower_add(t) = YES
 test cert_x86_lower_mul(t) = YES
+test cert_x86_lea_affine(t) = YES
+test cert_x86_cmov_branchless(t) = YES
+test cert_x86_imm32_sound(t) = YES

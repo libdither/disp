@@ -23,6 +23,16 @@ raw let eval_expr_in := {fs, e} => {
 	elab_expr_to_tree(env, e)
 }
 
+raw let eval_expr_with_cir := {fs, e} => {
+	let env := mk_elab_env(fs_bindings(fs), fs_rec_meta(fs), fs_raw_mode(fs))
+	let r := elab_expr(env, e)
+	if (r.fst != "Ok") { r }
+	else {
+		let (cir, deps) := r.snd
+		pair("Ok", pair(cir_core_to_tree(cir), pair(cir, deps)))
+	}
+}
+
 raw let rec eval_field_list := {fs, pairs, acc_rev} =>
 	if (pairs.is_nil) { pair("Ok", st_rev(acc_rev)) }
 	else {
@@ -82,6 +92,53 @@ raw let rec bundle_entries_to_tagvals := {es} =>
 		} else { with_m }
 	}
 
+raw let rec meta_find_variant_info := {ms} =>
+	if (ms.is_nil) { t }
+	else if (is_fork(ms.head) && ms.head.fst == "Variant") { t(ms.head.snd.snd) }
+	else { meta_find_variant_info(ms.tail) }
+
+raw let rec meta_find_params := {ms} =>
+	if (ms.is_nil) { t }
+	else if (is_fork(ms.head) && ms.head.fst == "Params") { t(ms.head.snd) }
+	else { meta_find_params(ms.tail) }
+
+raw let rec bundle_mk_payload := {nm, xs} =>
+	if (xs.tail.is_nil) { cir_var(nm) }
+	else { cir_app(cir_app(cir_lit(t), cir_var(nm)), bundle_mk_payload(cons(118, nm), xs.tail)) }
+
+raw let rec bundle_wrap_lams := {nm, xs, body} =>
+	if (xs.is_nil) { body }
+	else { cir_lam(nm, bundle_wrap_lams(cons(118, nm), xs.tail, body)) }
+
+raw let rec bundle_entries_to_core := {es, cm} =>
+	if (es.is_nil) { cm }
+	else {
+		let (_, rest) := es.head
+		let val := rest.fst
+		let meta := rest.snd.snd
+		let vi_opt := meta_find_variant_info(meta)
+		let cm1 :=
+			if (is_stem(vi_opt)) {
+				let (vtag, fdescs) := vi_opt.fst
+				if (fdescs.is_nil) { cm }
+				else {
+					let tv_opt := meta_find_tagval(meta)
+					let tag_v := if (is_stem(tv_opt)) { tv_opt.fst } else { vtag }
+					let payload := bundle_mk_payload("v", fdescs)
+					let cir := bundle_wrap_lams("v", fdescs, cir_app(cir_app(cir_lit(t), cir_lit(tag_v)), payload))
+					if (cir_core_to_tree(cir) == val) { st_add_core_entry(cm, val, cir) } else { cm }
+				}
+			} else {
+				let ps_opt := meta_find_params(meta)
+				if (is_stem(ps_opt) && not(ps_opt.fst.is_nil)) {
+					let ps := ps_opt.fst
+					let cir := bundle_wrap_lams("v", ps, bundle_mk_payload("v", ps))
+					if (cir_core_to_tree(cir) == val) { st_add_core_entry(cm, val, cir) } else { cm }
+				} else { cm }
+			}
+		bundle_entries_to_core(es.tail, cm1)
+	}
+
 raw let rec vals_to_lit_fields := {kvs} =>
 	if (kvs.is_nil) { [] }
 	else {
@@ -121,9 +178,9 @@ raw let rec abstract_exports_go := {hyps, exps} =>
 
 // ---- 2. Guard protocol + binding commit helper (`commit_decl`)
 
-/// Commit a declaration `(nm, opt_ty_e, val_tree, opt_rec_fields, is_priv, opt_guard_tree)` into `fs`.
+/// Commit a declaration `(nm, opt_ty_e, val_tree, opt_cir, opt_rec_fields, is_priv, opt_guard_tree)` into `fs`.
 /// Handles fast-path raw/pristine bindings AND full guard consultation (`Ok(Bind | Install | Both)`).
-raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_rec_fields, is_priv, opt_guard_tree, rest_items} => {
+raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_rec_fields, is_priv, opt_guard_tree, rest_items} => {
 	let bindings := fs_bindings(fs)
 	let guards := fs_guards(fs)
 	let vocab := fs_vocab(fs)
@@ -220,6 +277,10 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_rec_fields, is_priv, opt
 					cons(delta_export(nm, bound_v), fs_deltas_rev(fs))
 				}
 			let d2 := if (did_bind && is_stem(ty_opt)) { cons(delta_verify(nm), d1) } else { d1 }
+			let core_map1 :=
+				if (did_bind && is_stem(opt_cir) && bound_v == val_tree) {
+					st_add_core_entry(fs_core_map(fs), bound_v, opt_cir.fst)
+				} else { fs_core_map(fs) }
 
 			let next_fs := mk_front_state([
 				bindings1,
@@ -236,7 +297,8 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_rec_fields, is_priv, opt
 				fs_givens_ctx(fs),
 				t,
 				vocab,
-				fs_is_barrel(fs)
+				fs_is_barrel(fs),
+				core_map1
 			])
 			step_emit_item(pair(if (is_priv) { "Let" } else { "Def" }, nm), next_fs)
 		}
@@ -252,6 +314,7 @@ raw let splice_open_art := {fs, path, mod_art, cache_key, rest_items} => {
 	let rec_meta1 := st_splice_bindings(art_rec_meta(mod_art), fs_rec_meta(fs))
 	let cache1 := cons(pair(cache_key, mod_art), fs_mod_cache(fs))
 	let deltas1 := cons(delta_open(path), fs_deltas_rev(fs))
+	let core_map1 := st_merge_core_map(art_core_map(mod_art), fs_core_map(fs))
 	mk_front_state([
 		bindings1,
 		exports1,
@@ -267,7 +330,8 @@ raw let splice_open_art := {fs, path, mod_art, cache_key, rest_items} => {
 		fs_givens_ctx(fs),
 		t,
 		fs_vocab(fs),
-		fs_is_barrel(fs)
+		fs_is_barrel(fs),
+		core_map1
 	])
 }
 
@@ -308,7 +372,8 @@ raw front_start_items :: {cfg : Tree, items : List(Tree)} -> Tree :=> {
 		pair(cfg_fills(cfg), pair(cfg_is_abstract(cfg), [])),
 		t,
 		cfg_vocab(cfg),
-		is_barrel
+		is_barrel,
+		[]
 	])
 }
 
@@ -339,11 +404,12 @@ raw front_step :: {fs : Tree} -> Tree :=>
 					if (is_abs && not(hyps_rev.is_nil)) {
 						abstract_exports_go(st_rev(hyps_rev), raw_exports)
 					} else { raw_exports }
-				let art := mk_mod_art(
+				let art := mk_mod_art_with_core(
 					final_exports,
 					fs_rec_meta(fs),
 					st_rev(fs_tests_rev(fs)),
-					st_rev(fs_deltas_rev(fs))
+					st_rev(fs_deltas_rev(fs)),
+					fs_core_map(fs)
 				)
 				step_done(art)
 			}
@@ -424,7 +490,8 @@ raw front_step :: {fs : Tree} -> Tree :=>
 							let bindings1 := st_splice_bindings(kvs, fs_bindings(fs))
 							let exports1 := st_splice_bindings(kvs, fs_exports_rev(fs))
 							let rec_meta1 := st_splice_bindings(tvs, fs_rec_meta(fs))
-							let fs1 := fs_set(fs_set(fs_set(fs_set(fs, 0, bindings1), 1, exports1), 2, rec_meta1), 5, rest)
+							let core_map1 := bundle_entries_to_core(bval.snd, fs_core_map(fs))
+							let fs1 := fs_set(fs_set(fs_set(fs_set(fs_set(fs, 0, bindings1), 1, exports1), 2, rec_meta1), 5, rest), 15, core_map1)
 							step_emit_item(pair("Export", "bundle"), fs1)
 						} else if (is_fork(bval) && bval.fst == "BundleError") {
 							step_failed(bval.snd)
@@ -469,7 +536,8 @@ raw front_step :: {fs : Tree} -> Tree :=>
 							if (is_stem(hit)) {
 								let exps := art_exports(hit.fst)
 								let rec_v := build_record_val(fs, exps)
-								commit_decl(fs, nm, t, rec_v, t(exps), true, t, rest)
+								let fs_cm := fs_set(fs, 15, st_merge_core_map(art_core_map(hit.fst), fs_core_map(fs)))
+								commit_decl(fs_cm, nm, t, rec_v, t, t(exps), true, t, rest)
 							} else {
 								let susp := pair("SuspDef", pair(nm, pair(t, pair(true, pair(t, cache_key)))))
 								let fs1 := fs_set(fs_set(fs, 5, rest), 12, susp)
@@ -477,12 +545,14 @@ raw front_step :: {fs : Tree} -> Tree :=>
 							}
 						}
 					} else {
-						let rd := eval_expr_in(fs, dflt_e)
+						let rd := eval_expr_with_cir(fs, dflt_e)
 						if (rd.fst != "Ok") { step_failed(rd.snd) }
 						else {
-							let bindings1 := cons(pair(nm, rd.snd.fst), fs_bindings(fs))
-							let deltas1 := cons(delta_bind(nm, rd.snd.fst), fs_deltas_rev(fs))
-							let fs1 := fs_set(fs_set(fs_set(fs, 0, bindings1), 5, rest), 8, deltas1)
+							let (dv, dcir_deps) := rd.snd
+							let bindings1 := cons(pair(nm, dv), fs_bindings(fs))
+							let deltas1 := cons(delta_bind(nm, dv), fs_deltas_rev(fs))
+							let cm1 := st_add_core_entry(fs_core_map(fs), dv, dcir_deps.fst)
+							let fs1 := fs_set(fs_set(fs_set(fs_set(fs, 0, bindings1), 5, rest), 8, deltas1), 15, cm1)
 							step_emit_item(pair("GivenDefault", nm), fs1)
 						}
 					}
@@ -508,7 +578,8 @@ raw front_step :: {fs : Tree} -> Tree :=>
 						if (is_stem(hit)) {
 							let exps := art_exports(hit.fst)
 							let rec_v := build_record_val(fs, exps)
-							commit_decl(fs, nm, opt_ty_e, rec_v, t(exps), is_priv, t, rest)
+							let fs_cm := fs_set(fs, 15, st_merge_core_map(art_core_map(hit.fst), fs_core_map(fs)))
+							commit_decl(fs_cm, nm, opt_ty_e, rec_v, t, t(exps), is_priv, t, rest)
 						} else {
 							let susp := pair("SuspDef", pair(nm, pair(opt_ty_e, pair(is_priv, pair(t, cache_key)))))
 							let fs1 := fs_set(fs_set(fs, 5, rest), 12, susp)
@@ -520,12 +591,12 @@ raw front_step :: {fs : Tree} -> Tree :=>
 					if (rf.fst != "Ok") { step_failed(rf.snd) }
 					else {
 						let rec_v := build_record_val(fs, rf.snd)
-						commit_decl(fs, nm, opt_ty_e, rec_v, t(rf.snd), is_priv, t, rest)
+						commit_decl(fs, nm, opt_ty_e, rec_v, t, t(rf.snd), is_priv, t, rest)
 					}
 				} else {
-					let rv := eval_expr_in(fs, val_e)
+					let rv := eval_expr_with_cir(fs, val_e)
 					if (rv.fst != "Ok") { step_failed(rv.snd) }
-					else { commit_decl(fs, nm, opt_ty_e, rv.snd.fst, t, is_priv, t, rest) }
+					else { commit_decl(fs, nm, opt_ty_e, rv.snd.fst, t(rv.snd.snd.fst), t, is_priv, t, rest) }
 				}
 			} else if (tag == "GuardDef") {
 				let (g_e, ntv) := pay
@@ -534,9 +605,9 @@ raw front_step :: {fs : Tree} -> Tree :=>
 				let rg := eval_expr_in(fs, g_e)
 				if (rg.fst != "Ok") { step_failed(rg.snd) }
 				else {
-					let rv := eval_expr_in(fs, val_e)
+					let rv := eval_expr_with_cir(fs, val_e)
 					if (rv.fst != "Ok") { step_failed(rv.snd) }
-					else { commit_decl(fs, nm, opt_ty_e, rv.snd.fst, t, false, t(rg.snd.fst), rest) }
+					else { commit_decl(fs, nm, opt_ty_e, rv.snd.fst, t(rv.snd.snd.fst), t, false, t(rg.snd.fst), rest) }
 				}
 			} else if (tag == "Test") {
 				let (lhs_e, rhs_e) := pay
@@ -580,8 +651,9 @@ raw front_supply_module :: {fs : Tree, canonical_id : Tree, mod_art : Tree} -> T
 			let (opt_g, cache_key) := rest3
 			let exps := art_exports(mod_art)
 			let rec_v := build_record_val(fs, exps)
-			let fs_cached := fs_set(fs_set(fs, 10, cons(pair(cache_key, mod_art), fs_mod_cache(fs))), 12, t)
-			let step_res := commit_decl(fs_cached, nm, opt_ty_e, rec_v, t(exps), is_priv, opt_g, fs_items_rem(fs))
+			let cm1 := st_merge_core_map(art_core_map(mod_art), fs_core_map(fs))
+			let fs_cached := fs_set(fs_set(fs_set(fs, 10, cons(pair(cache_key, mod_art), fs_mod_cache(fs))), 12, t), 15, cm1)
+			let step_res := commit_decl(fs_cached, nm, opt_ty_e, rec_v, t, t(exps), is_priv, opt_g, fs_items_rem(fs))
 			if (step_res.fst == "EmitItem") { pair("Ok", step_res.snd.snd) }
 			else if (step_res.fst == "Failed") { pair("Err", step_res.snd) }
 			else { pair("Err", "unexpected step result in front_supply_module") }
