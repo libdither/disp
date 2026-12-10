@@ -520,6 +520,7 @@ raw let rec parse_green := {g, kws, cmt, s, toks} =>
 		Syn.Rpn(_qo, _qc, _aw) => pair(Some(pair(g_node("rpn", map(toks, g_leaf)), [])), [])
 		Syn.Local(_f, x) => parse_green(g, kws, cmt, x, toks)
 		Syn.Build(_ctor, x) => parse_green(g, kws, cmt, x, toks)
+		Syn.Perm(_k, x) => parse_green(g, kws, cmt, x, toks)
 		Syn.NoNewline(x) =>
 			if (not(is_nil(toks)) && not(trivia_has_nl_c(gtok_lead(head(toks))))) {
 				parse_green(g, kws, cmt, x, toks)

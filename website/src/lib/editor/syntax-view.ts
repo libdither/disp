@@ -7,7 +7,7 @@
 
 import { parseItems, isListLiteral, type Expr, type Param, type RecMember } from '../../../../src/parse.ts'
 
-export type SyntaxViewId = 'disp' | 'haskell' | 'rust' | 'python' | 'scheme' | 'elixir'
+export type SyntaxViewId = 'disp' | 'compact' | 'dense' | 'haskell' | 'rust' | 'python' | 'scheme' | 'elixir'
 
 export interface SyntaxViewMeta {
   id: SyntaxViewId
@@ -18,6 +18,8 @@ export interface SyntaxViewMeta {
 
 export const SYNTAX_VIEWS: SyntaxViewMeta[] = [
   { id: 'disp', label: 'Disp', comment: '//', ext: 'disp' },
+  { id: 'compact', label: 'Compact', comment: '//', ext: 'c.disp' },
+  { id: 'dense', label: 'Dense', comment: '//', ext: 'd.disp' },
   { id: 'haskell', label: 'Haskell', comment: '--', ext: 'hs' },
   { id: 'rust', label: 'Rust', comment: '//', ext: 'rs' },
   { id: 'python', label: 'Python', comment: '#', ext: 'py' },
@@ -133,6 +135,22 @@ function fmtParam(p: Param, lang: SyntaxViewId): string {
 function fmtPi(params: Param[], body: Expr, lang: SyntaxViewId): string {
   const ret = fmtExpr(body, lang, 0)
   switch (lang) {
+    case 'compact': {
+      if (params.every((p) => !p.name && p.type)) {
+        const parts = params.map((p) => (p.type!.tag === 'binder' ? `(${fmtExpr(p.type!, lang, 0)})` : fmtExpr(p.type!, lang, 1)))
+        return `${parts.join(' -> ')} -> ${ret}`
+      }
+      return `{${params.map((p) => fmtParam(p, lang)).join(', ')}} -> ${ret}`
+    }
+    case 'dense': {
+      let cur = ret
+      for (let i = params.length - 1; i >= 0; i--) {
+        const p = params[i]
+        const dom = p.type ? fmtExpr(p.type, lang, 0) : 'Tree'
+        cur = p.name ? `^ ${p.name} ${dom} ${cur}` : `-> ${dom} ${cur}`
+      }
+      return cur
+    }
     case 'haskell': {
       const parts = params.map((p) => (p.name && p.type ? `(${p.name} :: ${fmtExpr(p.type, lang, 0)})` : p.type ? fmtExpr(p.type, lang, 1) : (p.name ?? '_')))
       return `${parts.join(' -> ')} -> ${ret}`
@@ -162,8 +180,11 @@ function fmtLambda(params: Param[], body: Expr, lang: SyntaxViewId): string {
   const b = fmtExpr(body, lang, 0)
   const names = params.map((p) => p.name ?? '_')
   switch (lang) {
+    case 'compact':
     case 'haskell':
       return `\\${names.join(' ')} -> ${b}`
+    case 'dense':
+      return `${names.map((n) => `\\ ${n}`).join(' ')} ${b}`
     case 'rust':
       return `|${params.map((p) => fmtParam(p, lang)).join(', ')}| ${b}`
     case 'python':
@@ -177,11 +198,47 @@ function fmtLambda(params: Param[], body: Expr, lang: SyntaxViewId): string {
   }
 }
 
+const SUGAR_BINOP_MAP: Record<string, string> = {
+  '@sugar:Either': '+',
+  '@sugar:Pair': '*',
+  '@sugar:op_sub': '-',
+  '@sugar:op_append': '++',
+  '@sugar:tree_eq': '==',
+  '@sugar:op_lt': '<',
+  '@sugar:op_le': '<=',
+  add: '+',
+  sub: '-',
+  mul: '*',
+  eq: '==',
+  '+': '+',
+  '-': '-',
+  '*': '*',
+  '++': '++',
+  '==': '==',
+  '!=': '!=',
+  '<': '<',
+  '<=': '<=',
+  '>': '>',
+  '>=': '>=',
+  '&&': '&&',
+  '||': '||',
+}
+
+function fmtBinOp(op: string, l: Expr, r: Expr, lang: SyntaxViewId, prec: number): string {
+  if (lang === 'scheme') return `(${op} ${fmtExpr(l, lang, 0)} ${fmtExpr(r, lang, 0)})`
+  if (lang === 'dense') return `${op} ${fmtExpr(l, lang, 0)} ${fmtExpr(r, lang, 0)}`
+  const a = fmtExpr(l, lang, 1)
+  const b = fmtExpr(r, lang, 1)
+  const s = `${a} ${op} ${b}`
+  return prec > 0 ? `(${s})` : s
+}
+
 function fmtExpr(e: Expr, lang: SyntaxViewId, prec = 0): string {
   const list = listElements(e)
   if (list) {
     const inner = list.map((x) => fmtExpr(x, lang, 0))
     if (lang === 'scheme') return list.length ? `(list ${inner.join(' ')})` : `'()`
+    if (lang === 'dense') return `[${inner.join(' ')}]`
     return `[${inner.join(', ')}]`
   }
 
@@ -221,12 +278,27 @@ function fmtExpr(e: Expr, lang: SyntaxViewId, prec = 0): string {
     }
     case 'app': {
       const { head, args } = flattenApp(e)
-      // Preserve clean binary operators if present as prefix names
-      if (head.tag === 'var' && args.length === 2 && ['add', 'sub', 'mul', 'eq'].includes(head.name)) {
-        const opMap: Record<string, string> = { add: '+', sub: '-', mul: '*', eq: '==' }
-        if (lang === 'scheme') return `(${opMap[head.name]} ${fmtExpr(args[0], lang, 0)} ${fmtExpr(args[1], lang, 0)})`
+      if (head.tag === 'var' && args.length === 1 && head.name === '@sugar:not') {
+        const inner = fmtExpr(args[0], lang, 2)
+        if (lang === 'scheme') return `(not ${fmtExpr(args[0], lang, 0)})`
+        if (lang === 'dense') return `@ not ${fmtExpr(args[0], lang, 0)}`
+        if (lang === 'rust' || lang === 'compact' || lang === 'disp') return `!${inner}`
+        return `not ${inner}`
       }
-      if (lang === 'haskell') {
+      if (head.tag === 'var' && args.length === 2) {
+        const mappedOp = SUGAR_BINOP_MAP[head.name]
+        if (mappedOp && !(head.name === 'add' || head.name === 'sub' || head.name === 'mul' || head.name === 'eq')) {
+          return fmtBinOp(mappedOp, args[0], args[1], lang, prec)
+        }
+        if (mappedOp && (lang === 'scheme' || lang === 'dense')) {
+          return fmtBinOp(mappedOp, args[0], args[1], lang, prec)
+        }
+      }
+      if (lang === 'dense') {
+        const prefix = '@ '.repeat(args.length)
+        return `${prefix}${fmtExpr(head, lang, 0)} ${args.map((a) => fmtExpr(a, lang, 0)).join(' ')}`
+      }
+      if (lang === 'haskell' || lang === 'compact') {
         const h = isAtomExpr(head) || head.tag === 'proj' ? fmtExpr(head, lang, 2) : `(${fmtExpr(head, lang, 0)})`
         const as = args.map((a) => (isAtomExpr(a) || a.tag === 'proj' ? fmtExpr(a, lang, 2) : `(${fmtExpr(a, lang, 0)})`))
         const s = `${h} ${as.join(' ')}`
@@ -241,13 +313,17 @@ function fmtExpr(e: Expr, lang: SyntaxViewId, prec = 0): string {
     case 'binder': {
       const { params, body } = collectBinders(e, Boolean(e.fat))
       const out = e.fat ? fmtLambda(params, body, lang) : fmtPi(params, body, lang)
-      return prec > 0 && lang !== 'scheme' ? `(${out})` : out
+      return prec > 0 && lang !== 'scheme' && lang !== 'dense' ? `(${out})` : out
     }
     case 'if': {
       const c = fmtExpr(e.cond, lang, 0)
       const a = fmtExpr(e.thenBody, lang, 0)
       const b = fmtExpr(e.elseBody, lang, 0)
       switch (lang) {
+        case 'compact':
+          return `if ${c} ? ${a} : ${b}`
+        case 'dense':
+          return `? ${c} ${a} ${b}`
         case 'haskell':
           return `if ${c} then ${a} else ${b}`
         case 'rust':
@@ -274,9 +350,12 @@ function fmtExpr(e: Expr, lang: SyntaxViewId, prec = 0): string {
           : arm.pat
         const body = fmtExpr(arm.body, lang, 0)
         switch (lang) {
+          case 'compact':
           case 'haskell':
           case 'elixir':
             return `${pat} -> ${body}`
+          case 'dense':
+            return `${pat} ${body}`
           case 'rust':
             return `${pat} => ${body}`
           case 'python':
@@ -288,6 +367,10 @@ function fmtExpr(e: Expr, lang: SyntaxViewId, prec = 0): string {
         }
       })
       switch (lang) {
+        case 'compact':
+          return `match ${cond} { ${arms.join('; ')} }`
+        case 'dense':
+          return `~ ${cond} { ${arms.join('; ')} }`
         case 'haskell':
           return `case ${cond} of { ${arms.join('; ')} }`
         case 'rust':
@@ -342,6 +425,10 @@ function fmtMember(m: RecMember, lang: SyntaxViewId): string {
       if (target.tag === 'use') {
         const path = formatStr(target.path)
         switch (lang) {
+          case 'compact':
+            return `open use ${target.raw ? 'raw ' : ''}${path}`
+          case 'dense':
+            return `>${target.raw ? 'raw' : ''} ${path}`
           case 'haskell':
             return `import ${target.raw ? 'raw ' : ''}${path}`
           case 'rust':
@@ -362,6 +449,10 @@ function fmtMember(m: RecMember, lang: SyntaxViewId): string {
       const l = fmtExpr(rawLhs, lang, 0)
       const r = fmtExpr(m.rhs, lang, 0)
       switch (lang) {
+        case 'compact':
+          return `test ${l} = ${r}`
+        case 'dense':
+          return `! ${l} ${r}`
         case 'haskell':
           return `test ${l} == ${r}`
         case 'rust':
@@ -384,6 +475,10 @@ function fmtMember(m: RecMember, lang: SyntaxViewId): string {
       const val = fmtExpr(m.body, lang, 0)
       const ty = m.type ? fmtExpr(m.type, lang, 0) : null
       switch (lang) {
+        case 'compact':
+          return `let ${m.name}${ty ? ` : ${ty}` : ''} := ${val}`
+        case 'dense':
+          return ty ? `: ${m.name} ${ty} ${val}` : `:= ${m.name} ${val}`
         case 'haskell':
           return `${m.name}${ty ? ` :: ${ty}` : ''} = ${val}`
         case 'rust':
@@ -423,6 +518,13 @@ function fmtMember(m: RecMember, lang: SyntaxViewId): string {
         const retStr = retType ? fmtExpr(retType, lang, 0) : null
         const b = fmtExpr(body, lang, 0)
         switch (lang) {
+          case 'compact':
+            return `${isPrivate ? 'let ' : ''}${headPrefix}${m.name}${ty ? ` : ${ty}` : ''} := \\${names.join(' ')} -> ${b}`
+          case 'dense': {
+            const lam = `${names.map((n) => `\\ ${n}`).join(' ')} ${b}`
+            if (ty) return `: ${m.name} ${ty} ${lam}`
+            return `${isPrivate ? ':=' : '='} ${m.name} ${lam}`
+          }
           case 'haskell':
             return ty
               ? `${headPrefix}${m.name} :: ${ty}\n${headPrefix}${m.name} ${names.join(' ')} = ${b}`
@@ -439,6 +541,11 @@ function fmtMember(m: RecMember, lang: SyntaxViewId): string {
       }
       const val = fmtExpr(m.value, lang, 0)
       switch (lang) {
+        case 'compact':
+          return `${isPrivate ? 'let ' : ''}${headPrefix}${m.name}${ty ? ` : ${ty}` : ''} := ${val}`
+        case 'dense':
+          if (ty) return `: ${m.name} ${ty} ${val}`
+          return `${isPrivate ? ':=' : '='} ${m.name} ${val}`
         case 'haskell':
           return `${headPrefix}${m.name}${ty ? ` :: ${ty}` : ''} = ${val}`
         case 'rust':
@@ -460,6 +567,8 @@ function fmtMember(m: RecMember, lang: SyntaxViewId): string {
 
 const LANG_KEYWORDS: Record<SyntaxViewId, Set<string>> = {
   disp: new Set(['open', 'use', 'raw', 'let', 'test', 'if', 'then', 'else', 'match', 'given', 'export', 'guard']),
+  compact: new Set(['open', 'use', 'raw', 'let', 'test', 'if', 'else', 'match', 'given', 'export', 'guard']),
+  dense: new Set(['raw', 'true', 'false']),
   haskell: new Set(['import', 'raw', 'test', 'if', 'then', 'else', 'case', 'of', 'let', 'in', 'where', 'export', 'open']),
   rust: new Set(['use', 'raw', 'pub', 'fn', 'let', 'const', 'if', 'else', 'match', 'assert_eq', 'export', 'open']),
   python: new Set(['from', 'import', 'def', 'return', 'lambda', 'if', 'else', 'assert', 'match', 'case', 'export', 'open']),
@@ -513,12 +622,25 @@ export function tokenizeViewLine(line: string, lang: SyntaxViewId): ViewToken[] 
       let j = i + 1
       while (j < n && /[A-Za-z0-9_'!?-]/.test(line[j]) && !(lang !== 'scheme' && line[j] === '-')) j++
       const word = line.slice(i, j)
-      // Check if followed by `:` as a keyword-arg or `do:` in Elixir
+      // Check if this identifier is a definition head
+      const prevNonWs = [...out].reverse().find((t) => t.text.trim().length > 0)
+      const isDenseDef =
+        lang === 'dense' &&
+        prevNonWs?.role === 'op' &&
+        ['=', ':', ':='].includes(prevNonWs.text) &&
+        out.filter((t) => t.text.trim().length > 0).length === 1
+      const restTrimmed = line.slice(j).trimStart()
+      const isCompactDef =
+        (lang === 'compact' || lang === 'disp') &&
+        (!prevNonWs || (prevNonWs.role === 'kw' && prevNonWs.text === 'let')) &&
+        (restTrimmed.startsWith(':=') || restTrimmed.startsWith(':'))
       const role: ViewTokenRole = kws.has(word)
         ? 'kw'
         : /^[A-Z]/.test(word)
           ? 'type'
-          : out.length >= 2 && out[out.length - 2].role === 'kw' && ['fn', 'def', 'defp', 'define', 'const'].includes(out[out.length - 2].text)
+          : isDenseDef ||
+              isCompactDef ||
+              (out.length >= 2 && out[out.length - 2].role === 'kw' && ['fn', 'def', 'defp', 'define', 'const'].includes(out[out.length - 2].text))
             ? 'def'
             : 'var'
       out.push({ role, text: word })
@@ -527,7 +649,7 @@ export function tokenizeViewLine(line: string, lang: SyntaxViewId): ViewToken[] 
     }
     // Multi-char operators
     const two = line.slice(i, i + 2)
-    if (['->', '=>', '::', ':=', '==', '!=', '<-', '!!'].includes(two)) {
+    if (['->', '=>', '::', ':=', '==', '!=', '<=', '>=', '++', '|>', '<-', '!!'].includes(two)) {
       out.push({ role: 'op', text: two })
       i += 2
       continue

@@ -123,6 +123,7 @@ raw let rec syn_lits := {s} =>
 		Syn.Delim(l, x, r) => cons(l, append(syn_lits(x), [r]))
 		Syn.Sync(_slot, x) => syn_lits(x)
 		Syn.Build(_ctor, x) => syn_lits(x)
+		Syn.Perm(_k, x) => syn_lits(x)
 		Syn.NoNewline(x) => syn_lits(x)
 		Syn.PeekBalanced(o, c, f, x) => cons(o, cons(c, cons(f, syn_lits(x))))
 		Syn.OptLit(txt, _pd) => [txt]
@@ -147,6 +148,7 @@ raw let rec syn_open_ops := {s} =>
 		Syn.Delim(_l, x, _r) => syn_open_ops(x)
 		Syn.Sync(_slot, x) => syn_open_ops(x)
 		Syn.Build(_ctor, x) => syn_open_ops(x)
+		Syn.Perm(_k, x) => syn_open_ops(x)
 		Syn.NoNewline(x) => syn_open_ops(x)
 		Syn.PeekBalanced(_o, _c, _f, x) => syn_open_ops(x)
 		Syn.OptLit(_txt, _pd) => []
@@ -282,6 +284,17 @@ raw let rec peek_bal_scan := {o, c, f, depth, ts} =>
 raw let peek_balanced_tok := {o, c, f, toks} =>
 	not(is_nil(toks)) && tok_is_lit(o, head(toks)) && peek_bal_scan(o, c, f, 1, tail(toks))
 
+raw let perm_apply := {k, v} =>
+	if (k == "swap") {
+		if (is_fork(v)) { Some(pair(v.snd, v.fst)) } else { None }
+	} else if (k == "rot3") {
+		if (is_fork(v) && is_fork(v.snd)) {
+			let (a, bc) := v
+			let (b, c) := bc
+			Some(pair(b, pair(a, c)))
+		} else { None }
+	} else { None }
+
 raw let rec parse_syn := {g, kws, ctx, s, toks} =>
 	match s {
 		Syn.Lit(txt) =>
@@ -359,6 +372,9 @@ raw let rec parse_syn := {g, kws, ctx, s, toks} =>
 		Syn.Build(ctor, x) =>
 			if (x.fst == "Chain") { parse_syn(g, kws, ctx, x, toks) }
 			else { opt_map(parse_syn(g, kws, ctx, x, toks), {rx} => pair(pair(ctor, rx.fst), rx.snd)) }
+		Syn.Perm(k, x) =>
+			opt_bind(parse_syn(g, kws, ctx, x, toks), {rx} =>
+				opt_map(perm_apply(k, rx.fst), {v} => pair(v, rx.snd)))
 		Syn.NoNewline(x) => parse_syn(g, kws, ctx, x, toks)
 		Syn.PeekBalanced(o, c, f, x) =>
 			if (peek_balanced_tok(o, c, f, toks)) { parse_syn(g, kws, ctx, x, toks) } else { None }
@@ -372,7 +388,7 @@ raw let rec parse_syn := {g, kws, ctx, s, toks} =>
 
 raw let rec pretty_syn := {g, ctx, s, val} =>
 	match s {
-		Syn.Lit(txt) => Some([txt])
+		Syn.Lit(txt) => if (is_leaf(val)) { Some([txt]) } else { None }
 		Syn.Tok(k) =>
 			if (k == "num") { Some([fmt_nat(val)]) }
 			else if (k == "ident") { Some([val]) }
@@ -415,6 +431,10 @@ raw let rec pretty_syn := {g, ctx, s, val} =>
 			if (x.fst == "Chain") { pretty_syn(g, ctx, x, val) }
 			else if (is_fork(val) && val.fst == ctor) { pretty_syn(g, ctx, x, val.snd) }
 			else { None }
+		Syn.Perm(k, x) => {
+			let pv := perm_apply(k, val)
+			if (pv.fst == "Some") { pretty_syn(g, ctx, x, pv.snd) } else { None }
+		}
 		Syn.NoNewline(x) => pretty_syn(g, ctx, x, val)
 		Syn.PeekBalanced(_o, _c, _f, x) => pretty_syn(g, ctx, x, val)
 		Syn.OptLit(txt, pd) => if (pd) { Some([txt]) } else { Some([]) }

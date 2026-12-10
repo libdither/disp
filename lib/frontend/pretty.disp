@@ -1,0 +1,317 @@
+// Phase C-3: First-Order `FrontSyntax` Pretty-Printer (`lib/frontend/pretty.disp`).
+//
+// Formats lossless `FrontSyntax` items and expressions (produced by `parse_disp_surface`
+// / `parse_disp_surface_tokens`) back into canonical, parseable `.disp` source codepoints
+// (`List(Nat)`), preserving surface constructs (`match`, `if let`, `record`, `impl`,
+// `mutual`, `:=>`, tuples, list spreads, `i++`/`i--`, `raw { ... }`).
+//
+// Written in flat mutual-free first-order `FO_IR` (zero closures, zero `mutual` tuple
+// expansion) so `pretty_front_expr` and `pretty_front_items` elaborate rapidly and compile
+// cleanly to zero-closure Wasm under `auto-compile.ts`.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, prefer-match, max-line-length, max-nesting-depth)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+
+// ---- 1. Character, string & pattern helpers
+
+raw let rec escape_str_chars := {cs} =>
+	if (cs == []) { [] }
+	else {
+		let c := cs.head
+		let rest := escape_str_chars(cs.tail)
+		if (c == 92) { [92, 92, ...rest] }
+		else if (c == 34) { [92, 34, ...rest] }
+		else if (c == 10) { [92, 110, ...rest] }
+		else if (c == 9) { [92, 116, ...rest] }
+		else if (c == 13) { [92, 114, ...rest] }
+		else if (c == 0) { [92, 48, ...rest] }
+		else { [c, ...rest] }
+	}
+
+raw let quote_str := {s} => [34, ...escape_str_chars(s)] ++ [34]
+
+raw let rec join_comma_strs := {xs} =>
+	if (xs == []) { [] }
+	else if (xs.tail == []) { xs.head }
+	else { xs.head ++ ", " ++ join_comma_strs(xs.tail) }
+
+raw let rec pretty_pair_names := {nms} =>
+	if (nms == []) { [] }
+	else {
+		let el := nms.head
+		let rendered :=
+			if (is_fork(el) && el.fst == "Tup") { "(" ++ pretty_pair_names(el.snd) ++ ")" }
+			else { el }
+		if (nms.tail == []) { rendered }
+		else { rendered ++ ", " ++ pretty_pair_names(nms.tail) }
+	}
+
+raw let rec pretty_list_pat_spread := {elems} =>
+	if (elems == []) { [] }
+	else if (elems.tail == []) { "..." ++ elems.head }
+	else { elems.head ++ ", " ++ pretty_list_pat_spread(elems.tail) }
+
+raw let pretty_pat := {pat} => {
+	let (nm_pair, opt_bs) := pat
+	let (pkind, pnm) := nm_pair
+	if (pkind == "LitNum") { raw_nat_to_str(pnm) }
+	else if (pkind == "LitStr") { quote_str(pnm) }
+	else if (pkind == "ListNil") { "[]" }
+	else if (pkind == "ListCons") {
+		let elems := opt_bs.fst
+		let inner := if (pnm) { pretty_list_pat_spread(elems) } else { join_comma_strs(elems) }
+		"[" ++ inner ++ "]"
+	} else if (is_stem(opt_bs)) {
+		pkind ++ "(" ++ pretty_pair_names(opt_bs.fst) ++ ")"
+	} else {
+		pkind
+	}
+}
+
+// ---- 2. Flat mutual-free `FrontSyntax` expression formatter
+// Modes: 0=expr, 1=comma_exprs, 2=rec_fields, 3=params, 4=match_arms,
+//        5=named_fields((fnms, ftys)), 6=sum_variants, 7=pi_group, 8=callee,
+//        9=binding_rhs((pfx, (nm, (opt_ty, val_e))))
+
+raw let rec pretty_go := {mode, x} =>
+	if (mode == 0) {
+		let (tag, pay) := x
+		if (tag == "Leaf") { "t" }
+		else if (tag == "Num") { raw_nat_to_str(pay) }
+		else if (tag == "Str") { quote_str(pay) }
+		else if (tag == "Var" || tag == "Sugar") { pay }
+		else if (tag == "TagLit") { quote_str(pay.snd) }
+		else if (tag == "App") {
+			let (f, arg_e) := pay
+			if (is_fork(f) && f.fst == "Sugar" && f.snd == "not") {
+				"!(" ++ pretty_go(0, arg_e) ++ ")"
+			} else {
+				pretty_go(8, f) ++ "(" ++ pretty_go(0, arg_e) ++ ")"
+			}
+		} else if (tag == "Lam") {
+			let (nm, b) := pay
+			"{" ++ nm ++ "} => " ++ pretty_go(0, b)
+		} else if (tag == "Rec") {
+			let (nm, b) := pay
+			"{ let rec " ++ nm ++ " := " ++ pretty_go(0, b) ++ "; " ++ nm ++ " }"
+		} else if (tag == "Let") {
+			let (nm, vb) := pay
+			let (v_e, b_e) := vb
+			"{ " ++ pretty_go(9, ("let ", (nm, (t, v_e)))) ++ "; " ++ pretty_go(0, b_e) ++ " }"
+		} else if (tag == "LetPair") {
+			let (ab, vb) := pay
+			let (v_e, b_e) := vb
+			"{ let (" ++ ab.fst ++ ", " ++ ab.snd ++ ") := " ++ pretty_go(0, v_e) ++ "; " ++ pretty_go(0, b_e) ++ " }"
+		} else if (tag == "LetTup") {
+			let (nms, vb) := pay
+			let (v_e, b_e) := vb
+			"{ let (" ++ pretty_pair_names(nms) ++ ") := " ++ pretty_go(0, v_e) ++ "; " ++ pretty_go(0, b_e) ++ " }"
+		} else if (tag == "IncDec") {
+			let (nm, op_b) := pay
+			let (op, b_e) := op_b
+			"{ " ++ nm ++ op ++ "; " ++ pretty_go(0, b_e) ++ " }"
+		} else if (tag == "If") {
+			let (c_e, te) := pay
+			let (th_e, el_e) := te
+			"if (" ++ pretty_go(0, c_e) ++ ") { " ++ pretty_go(0, th_e) ++ " } else { " ++ pretty_go(0, el_e) ++ " }"
+		} else if (tag == "IfLet") {
+			let (pat, rest1) := pay
+			let (scrut_e, branches) := rest1
+			let (th_e, el_e) := branches
+			"if let " ++ pretty_pat(pat) ++ " = " ++ pretty_go(0, scrut_e) ++ " { " ++ pretty_go(0, th_e) ++ " } else { " ++ pretty_go(0, el_e) ++ " }"
+		} else if (tag == "Match") {
+			let (scrut_e, arms) := pay
+			"match " ++ pretty_go(0, scrut_e) ++ " { " ++ pretty_go(4, arms) ++ " }"
+		} else if (tag == "BinOp") {
+			let (op, lr) := pay
+			let (l, r) := lr
+			"(" ++ pretty_go(0, l) ++ " " ++ op ++ " " ++ pretty_go(0, r) ++ ")"
+		} else if (tag == "Pipe") {
+			let (a, b) := pay
+			"(" ++ pretty_go(0, a) ++ " |> " ++ pretty_go(0, b) ++ ")"
+		} else if (tag == "Field") {
+			let (recv, fld) := pay
+			pretty_go(8, recv) ++ "." ++ fld
+		} else if (tag == "Tuple") {
+			"(" ++ pretty_go(1, pay) ++ ")"
+		} else if (tag == "List") {
+			"[" ++ pretty_go(1, pay) ++ "]"
+		} else if (tag == "ListSpread") {
+			let (es, tl_e) := pay
+			if (es == []) { "[..." ++ pretty_go(0, tl_e) ++ "]" }
+			else { "[" ++ pretty_go(1, es) ++ ", ..." ++ pretty_go(0, tl_e) ++ "]" }
+		} else if (tag == "Record") {
+			if (pay == []) { "{}" }
+			else { "{ " ++ pretty_go(2, pay) ++ " }" }
+		} else if (tag == "RecType") {
+			"{ " ++ pretty_go(3, pay) ++ " }"
+		} else if (tag == "SumType") {
+			"< " ++ pretty_go(6, pay) ++ " >"
+		} else if (tag == "Use") {
+			let (path, rf) := pay
+			let (is_r, opt_fills) := rf
+			let base := (if (is_r) { "use raw " } else { "use " }) ++ quote_str(path)
+			if (is_stem(opt_fills)) { base ++ " { " ++ pretty_go(2, opt_fills.fst) ++ " }" }
+			else { base }
+		} else if (tag == "Ann") {
+			let (v_e, ty_e) := pay
+			"(" ++ pretty_go(0, v_e) ++ " : " ++ pretty_go(0, ty_e) ++ ")"
+		} else if (tag == "Arrow") {
+			let (a, b) := pay
+			"(" ++ pretty_go(0, a) ++ " -> " ++ pretty_go(0, b) ++ ")"
+		} else if (tag == "Pi" || tag == "PiEnd") {
+			let (ps_s, cod_e) := pretty_go(7, x)
+			"{" ++ ps_s ++ "} -> " ++ pretty_go(0, cod_e)
+		} else { "t" }
+	} else if (mode == 1) {
+		if (x == []) { [] }
+		else if (x.tail == []) { pretty_go(0, x.head) }
+		else { pretty_go(0, x.head) ++ ", " ++ pretty_go(1, x.tail) }
+	} else if (mode == 2) {
+		if (x == []) { [] }
+		else {
+			let (k, v) := x.head
+			let part := k ++ " := " ++ pretty_go(0, v)
+			if (x.tail == []) { part } else { part ++ ", " ++ pretty_go(2, x.tail) }
+		}
+	} else if (mode == 3) {
+		if (x == []) { [] }
+		else {
+			let (nm, opt_ty) := x.head
+			let part := if (is_stem(opt_ty)) { nm ++ " : " ++ pretty_go(0, opt_ty.fst) } else { nm }
+			if (x.tail == []) { part } else { part ++ ", " ++ pretty_go(3, x.tail) }
+		}
+	} else if (mode == 4) {
+		if (x == []) { [] }
+		else {
+			let (pat, body_e) := x.head
+			let part := pretty_pat(pat) ++ " => " ++ pretty_go(0, body_e)
+			if (x.tail == []) { part } else { part ++ ", " ++ pretty_go(4, x.tail) }
+		}
+	} else if (mode == 5) {
+		let (fnms, ftys) := x
+		if (fnms == [] || ftys == []) { [] }
+		else {
+			let part := fnms.head ++ " : " ++ pretty_go(0, ftys.head)
+			if (fnms.tail == [] || ftys.tail == []) { part }
+			else { part ++ ", " ++ pretty_go(5, (fnms.tail, ftys.tail)) }
+		}
+	} else if (mode == 6) {
+		if (x == []) { [] }
+		else {
+			let (vhead, ftys) := x.head
+			let part :=
+				if (is_fork(vhead) && vhead.fst == "EffOp") {
+					let (vnm, f_ret) := vhead.snd
+					let (fnms, ret_ty) := f_ret
+					vnm ++ " : { " ++ pretty_go(5, (fnms, ftys)) ++ " } -> " ++ pretty_go(0, ret_ty)
+				} else if (is_fork(vhead) && vhead.fst == "Named") {
+					let (vnm, fnms) := vhead.snd
+					vnm ++ " : { " ++ pretty_go(5, (fnms, ftys)) ++ " }"
+				} else if (ftys == []) {
+					vhead
+				} else {
+					vhead ++ " : [" ++ pretty_go(1, ftys) ++ "]"
+				}
+			if (x.tail == []) { part } else { part ++ ", " ++ pretty_go(6, x.tail) }
+		}
+	} else if (mode == 7) {
+		let (tag, pay) := x
+		let (nm, dc) := pay
+		let (dom, cod) := dc
+		let cur := nm ++ " : " ++ pretty_go(0, dom)
+		if (tag == "Pi" && is_fork(cod) && (cod.fst == "Pi" || cod.fst == "PiEnd")) {
+			let (rest_ps, final_cod) := pretty_go(7, cod)
+			(cur ++ ", " ++ rest_ps, final_cod)
+		} else {
+			(cur, cod)
+		}
+	} else if (mode == 8) {
+		let tag := x.fst
+		let is_atom := tag == "Var" || tag == "Leaf" || tag == "Num" || tag == "Str" || tag == "Sugar"
+			|| tag == "Field" || tag == "App" || tag == "List" || tag == "ListSpread"
+			|| tag == "Tuple" || tag == "Record" || tag == "Ann"
+		if (is_atom) { pretty_go(0, x) }
+		else { "(" ++ pretty_go(0, x) ++ ")" }
+	} else {
+		let (pfx, rest1) := x
+		let (nm, tv) := rest1
+		let (opt_ty, val_e) := tv
+		if (is_fork(val_e) && val_e.fst == "ArrowDef") {
+			let (is_rec, r1) := val_e.snd
+			let (is_chk, r2) := r1
+			let (a_opt_ty, raw_val) := r2
+			let rec_s := if (is_rec) { "rec " } else { "" }
+			let ty_s :=
+				if (is_stem(a_opt_ty)) {
+					let col := if (is_chk) { " : " } else { " :: " }
+					col ++ pretty_go(0, a_opt_ty.fst)
+				} else { "" }
+			pfx ++ rec_s ++ nm ++ ty_s ++ " :=> " ++ pretty_go(0, raw_val)
+		} else if (is_fork(val_e) && val_e.fst == "Rec") {
+			let (rnm, rb) := val_e.snd
+			let ty_s := if (is_stem(opt_ty)) { " : " ++ pretty_go(0, opt_ty.fst) } else { "" }
+			if (rnm == nm) { pfx ++ "rec " ++ nm ++ ty_s ++ " := " ++ pretty_go(0, rb) }
+			else { pfx ++ nm ++ ty_s ++ " := " ++ pretty_go(0, val_e) }
+		} else {
+			let ty_s := if (is_stem(opt_ty)) { " : " ++ pretty_go(0, opt_ty.fst) } else { "" }
+			pfx ++ nm ++ ty_s ++ " := " ++ pretty_go(0, val_e)
+		}
+	}
+
+/// Format a `FrontSyntax` expression back into canonical `.disp` codepoints.
+raw pretty_front_expr :: {e : Tree} -> Tree :=> pretty_go(0, e)
+
+// ---- 3. Top-level `FrontSyntax` item formatter
+
+/// Format a list of `FrontSyntax` items back into canonical `.disp` source codepoints.
+raw rec pretty_front_items :: {items : List(Tree)} -> Tree :=>
+	if (items == []) { [] }
+	else {
+		let (tag, pay) := items.head
+		let nl := [10]
+		let rendered :=
+			if (tag == "RawBlock") {
+				"raw {" ++ nl ++ pretty_front_items(pay) ++ nl ++ "}"
+			} else if (tag == "ItemGroup") {
+				pretty_front_items(pay)
+			} else if (tag == "MutualBlock") {
+				"mutual {" ++ nl ++ pretty_front_items(pay) ++ nl ++ "}"
+			} else if (tag == "ImplBlock") {
+				let (ns_nm, its) := pay
+				"impl " ++ ns_nm ++ " {" ++ nl ++ pretty_front_items(its) ++ nl ++ "}"
+			} else if (tag == "RecordDecl") {
+				let (ctor_nm, tf) := pay
+				let (ty_nm, fnames) := tf
+				"record " ++ ctor_nm ++ " :: {" ++ join_comma_strs(fnames) ++ "} -> " ++ ty_nm
+			} else if (tag == "Open") {
+				"open " ++ pretty_go(0, pay)
+			} else if (tag == "Export") {
+				"export " ++ pretty_go(0, pay)
+			} else if (tag == "Test") {
+				let (lhs, rhs) := pay
+				"test " ++ pretty_go(0, lhs) ++ " = " ++ pretty_go(0, rhs)
+			} else if (tag == "Given") {
+				let (nm, td) := pay
+				let (opt_ty, opt_df) := td
+				let ty_s := if (is_stem(opt_ty)) { " : " ++ pretty_go(0, opt_ty.fst) } else { "" }
+				let df_s := if (is_stem(opt_df)) { " := " ++ pretty_go(0, opt_df.fst) } else { "" }
+				"given " ++ nm ++ ty_s ++ df_s
+			} else if (tag == "GuardDef") {
+				let (g_e, ntv) := pay
+				let (nm, tv) := ntv
+				let (opt_ty, val_e) := tv
+				"guard(" ++ pretty_go(0, g_e) ++ ") " ++ pretty_go(9, ("", (nm, (opt_ty, val_e))))
+			} else if (tag == "Let") {
+				let (nm, tv) := pay
+				let (opt_ty, val_e) := tv
+				pretty_go(9, ("let ", (nm, (opt_ty, val_e))))
+			} else if (tag == "Def") {
+				let (nm, tv) := pay
+				let (opt_ty, val_e) := tv
+				pretty_go(9, ("", (nm, (opt_ty, val_e))))
+			} else { "" }
+		if (items.tail == []) { rendered }
+		else { rendered ++ nl ++ pretty_front_items(items.tail) }
+	}

@@ -197,3 +197,47 @@ raw test mod_dns = pair("Ok",
 raw let ast_mod_dns := ast_of(vm_parse_ast(gt_dense, "module", vm_lex(gt_dense, mod_dns.snd)))
 raw test ast_mod_dns = ast_mod
 raw test vm_pretty(gt_bi_disp, "module", ast_mod_dns) = pair("Ok", mod_disp)
+
+// ---- 7. All 14 carved presets from `presets.disp` + `hybrid_syn` running natively in `vm_parse_ast` / `vm_pretty`!
+raw let vm_transpile := {src_gt, dst_gt, code} => {
+	let parsed := vm_parse_ast(src_gt, "expr", vm_lex(src_gt, code))
+	if (parsed.fst == "Ok") { vm_pretty(dst_gt, "expr", ast_of(parsed)) }
+	else { parsed }
+}
+
+raw let gt_p_disp    := vm_compile_grammar(disp_syn,    [], "//", "/*", "*/")
+raw let gt_p_haskell := vm_compile_grammar(haskell_syn, [], "--", "{-", "-}")
+raw let gt_p_ml      := vm_compile_grammar(ml_syn,      [], "--", "{-", "-}")
+raw let gt_p_rust    := vm_compile_grammar(rust_syn,    [], "//", "/*", "*/")
+raw let gt_p_js      := vm_compile_grammar(js_syn,      [], "//", "/*", "*/")
+raw let gt_p_python  := vm_compile_grammar(python_syn,  [], "#",  "",   "")
+raw let gt_p_scheme  := vm_compile_grammar(scheme_syn,  [], ";",  "",   "")
+raw let gt_p_clojure := vm_compile_grammar(clojure_syn, [], ";",  "",   "")
+raw let gt_p_elixir  := vm_compile_grammar(elixir_syn,  [], "#",  "",   "")
+raw let gt_p_ruby    := vm_compile_grammar(ruby_syn,    [], "#",  "",   "")
+raw let gt_p_lua     := vm_compile_grammar(lua_syn,     [], "--", "",   "")
+raw let gt_p_swift   := vm_compile_grammar(swift_syn,   [], "//", "/*", "*/")
+raw let gt_p_postfix := vm_compile_grammar(postfix_syn, [], "//", "",   "")
+raw let gt_p_polish  := vm_compile_grammar(polish_syn,  [], "//", "",   "")
+raw let gt_p_hybrid  := vm_compile_grammar(hybrid_syn,  [], "//", "",   "")
+
+raw let p_ring0  := cons(92, " x -> let y = x + 1 in if y == 0 then 1 else inc (y * 2)")
+raw let p_ring1  := vm_transpile(gt_p_haskell, gt_p_python,  p_ring0)
+raw test p_ring1 = pair("Ok", "lambda x : (y := x + 1; (1 if y == 0 else inc (y * 2)))")
+raw let p_ring2  := vm_transpile(gt_p_python,  gt_p_rust,    p_ring1.snd)
+raw let p_ring3  := vm_transpile(gt_p_rust,    gt_p_scheme,  p_ring2.snd)
+raw let p_ring4  := vm_transpile(gt_p_scheme,  gt_p_postfix, p_ring3.snd)
+raw test p_ring4 = pair("Ok", "[" ++ cons(92, " x -> x 1 + -> y y 0 == [1] [y 2 * inc @] if]"))
+raw let p_ring5  := vm_transpile(gt_p_postfix, gt_p_polish,  p_ring4.snd)
+raw let p_ring6  := vm_transpile(gt_p_polish,  gt_p_clojure, p_ring5.snd)
+raw let p_ring7  := vm_transpile(gt_p_clojure, gt_p_js,      p_ring6.snd)
+raw let p_ring8  := vm_transpile(gt_p_js,      gt_p_elixir,  p_ring7.snd)
+raw let p_ring9  := vm_transpile(gt_p_elixir,  gt_p_ruby,    p_ring8.snd)
+raw let p_ring10 := vm_transpile(gt_p_ruby,    gt_p_lua,     p_ring9.snd)
+raw let p_ring11 := vm_transpile(gt_p_lua,     gt_p_swift,   p_ring10.snd)
+raw let p_ring12 := vm_transpile(gt_p_swift,   gt_p_ml,      p_ring11.snd)
+raw test p_ring12 = pair("Ok", "fun x -> let y = x + 1 in if y == 0 then 1 else (y * 2) |> inc")
+raw let p_ring13 := vm_transpile(gt_p_ml,      gt_p_disp,    p_ring12.snd)
+raw let p_ring14 := vm_transpile(gt_p_disp,    gt_p_hybrid,  p_ring13.snd)
+raw let p_ring15 := vm_transpile(gt_p_hybrid,  gt_p_haskell, p_ring14.snd)
+raw test p_ring15 = pair("Ok", p_ring0)

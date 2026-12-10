@@ -2,7 +2,7 @@
 //   Re-exports the complete self-hosting, first-order, kernel-certifiable Disp frontend:
 //     - Phase A (`cir.disp`, `bracket.disp`, `readback.disp`): CIR lowering + readback + functor abstraction
 //     - Phase B (`expr.disp`): core + surface expression elaborator with dependency logging
-//     - Phase C (`parse.disp`, `desugar.disp`): lossless `vm_lex`-backed `FrontSyntax` parser + desugarer + `green_to_disp_items` + `scan_givens`
+//     - Phase C (`parse.disp`, `desugar.disp`, `pretty.disp`): lossless `vm_lex`-backed `FrontSyntax` parser + desugarer + pretty-printer + `green_to_disp_items` + `scan_givens`
 //     - Phase D (`state.disp`, `module.disp`): pull-driven module frontend state machine (`front_step`)
 // lint-allow-file(no-tree-type, no-trivial-alias)
 raw open use raw "cir.disp"
@@ -10,6 +10,7 @@ raw open use raw "bracket.disp"
 raw open use raw "readback.disp"
 raw open use raw "expr.disp"
 raw open use raw "desugar.disp"
+raw open use raw "pretty.disp"
 raw open use raw "parse.disp"
 raw open use raw "state.disp"
 raw open use raw "module.disp"
@@ -34,6 +35,8 @@ raw parse_disp_surface_tokens := parse_disp_surface_tokens
 raw parse_disp_surface := parse_disp_surface
 raw desugar_front_expr := desugar_front_expr
 raw desugar_front_items := desugar_front_items
+raw pretty_front_expr := pretty_front_expr
+raw pretty_front_items := pretty_front_items
 raw parse_disp_tokens := parse_disp_tokens
 raw parse_disp_source := parse_disp_source
 raw scan_givens := scan_givens

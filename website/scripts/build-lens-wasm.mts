@@ -8,92 +8,10 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { autoCompileDispFiles } from '../../evaluators/wasm-eval/flywheel/auto-compile.ts'
-import { emitMultiExportWasm, instantiateTreeWasm } from '../../src/eval/wasm-emit.ts'
+import { emitMultiExportWasm, FallbackTreeArena, instantiateTreeWasm } from '../../src/eval/wasm-emit.ts'
 import { wasmEvalAvailable, wasmEvalBackend } from '../../src/eval/wasm-eval.ts'
 import type { WasmEvalSession } from '../../src/eval/wasm-eval.ts'
-import type { Classification, EvalStats, Session } from '../../src/eval/types.ts'
-
-class FallbackTreeArena implements Session<number> {
-  readonly canonicalHandles = true
-  private tags: number[] = [-1, 0]
-  private a: number[] = [0, 0]
-  private b: number[] = [0, 0]
-  private stemMap = new Map<number, number>()
-  private forkMap = new Map<number, number>()
-  private appMemo = new Map<number, number>()
-  leaf(): number { return 1 }
-  stem(child: number): number {
-    let h = this.stemMap.get(child)
-    if (h === undefined) {
-      h = this.tags.length
-      this.tags.push(1); this.a.push(child); this.b.push(0)
-      this.stemMap.set(child, h)
-    }
-    return h
-  }
-  fork(left: number, right: number): number {
-    const key = left * 0x4000000 + right
-    let h = this.forkMap.get(key)
-    if (h === undefined) {
-      h = this.tags.length
-      this.tags.push(2); this.a.push(left); this.b.push(right)
-      this.forkMap.set(key, h)
-    }
-    return h
-  }
-  classify(h: number): Classification<number> {
-    const t = this.tags[h]
-    if (t === 0) return { tag: 'leaf' }
-    if (t === 1) return { tag: 'stem', child: this.a[h] }
-    return { tag: 'fork', left: this.a[h], right: this.b[h] }
-  }
-  equal(x: number, y: number): boolean { return x === y }
-  apply(f: number, x: number): number {
-    const tf = this.tags[f]
-    if (tf === 0) return this.stem(x)
-    if (tf === 1) return this.fork(this.a[f], x)
-    const p = this.a[f], q = this.b[f]
-    const tp = this.tags[p]
-    if (tp === 0) return q
-    const key = f * 0x4000000 + x
-    const cached = this.appMemo.get(key)
-    if (cached !== undefined) return cached
-    let res: number
-    if (tp === 1) {
-      res = this.apply(this.apply(this.a[p], x), this.apply(q, x))
-    } else {
-      const w = this.a[p], y = this.b[p], tx = this.tags[x]
-      if (tx === 0) res = w
-      else if (tx === 1) res = this.apply(y, this.a[x])
-      else res = this.apply(this.apply(q, this.a[x]), this.b[x])
-    }
-    this.appMemo.set(key, res)
-    return res
-  }
-  loadTernary(s: string): number {
-    const stack: number[] = []
-    for (let i = s.length - 1; i >= 0; i--) {
-      const ch = s[i]
-      if (ch === '0') stack.push(1)
-      else if (ch === '1') stack.push(this.stem(stack.pop()!))
-      else if (ch === '2') { const l = stack.pop()!; const r = stack.pop()!; stack.push(this.fork(l, r)) }
-    }
-    return stack[0]
-  }
-  dumpTernary(h: number): string {
-    const out: string[] = []
-    const go = (x: number) => {
-      const t = this.tags[x]
-      if (t === 0) out.push('0')
-      else if (t === 1) { out.push('1'); go(this.a[x]) }
-      else { out.push('2'); go(this.a[x]); go(this.b[x]) }
-    }
-    go(h)
-    return out.join('')
-  }
-  stats(): EvalStats { return { steps: 0, uniqueNodes: this.tags.length } }
-  dispose(): void { this.tags = [-1, 0]; this.a = [0, 0]; this.b = [0, 0]; this.stemMap.clear(); this.forkMap.clear(); this.appMemo.clear() }
-}
+import type { Session } from '../../src/eval/types.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = resolve(HERE, '..', '..')

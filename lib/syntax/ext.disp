@@ -117,14 +117,14 @@ raw data_item_iso : PartialIso := PartialIso.new{
 // Minimal language: atoms (num, str, var, paren), calls, lambdas, defs, tests, imports.
 // Every richer feature is layered cleanly via `SynExt` below!
 
-raw let e_num  := Syn.Map(num_iso, Syn.Tok("num"))
-raw let e_str  := Syn.Map(str_iso, Syn.Tok("str"))
-raw let e_var  := Syn.Map(var_iso, Syn.Tok("ident"))
+raw let e_num  := Syn.Build("Num", Syn.Tok("num"))
+raw let e_str  := Syn.Build("Str", Syn.Tok("str"))
+raw let e_var  := Syn.Build("Var", Syn.Tok("ident"))
 raw let e_id   := Syn.Tok("ident")
 raw let e_sraw := Syn.Tok("str")
 
 raw core0_grammar := [
-	pair("module",   Syn.Chain(Syn.Map(singleton_iso, Syn.Sync("item", Syn.Ref("item"))), snoc_iso, Syn.Sync("item", Syn.Ref("item")))),
+	pair("module",   Syn.Build("Snoc", Syn.Chain(Syn.Map(singleton_iso, Syn.Sync("item", Syn.Ref("item"))), snoc_iso, Syn.Sync("item", Syn.Ref("item"))))),
 	pair("item",
 		Syn.Alt(Syn.Op1("OpenItem", Syn.Ref("use_expr")),
 		Syn.Alt(Syn.Op2("TestItem", Syn.Ref("expr"), Syn.Ref("expr")),
@@ -176,13 +176,13 @@ raw ext_if := mk_syn_ext(
 // Tier 1c: List Literals (`[]`, `[a, b, c]`)
 raw syn_list_disp_h := handle1("ListLit", {el_s} =>
 	Syn.Alt(
-		Syn.Map(empty_list_iso, Syn.Seq(Syn.Lit("["), Syn.Lit("]"))),
-		Syn.Map(syn_list_lit_iso, between("[", "]", el_s))))
+		Syn.Build("ListLit", Syn.Map(drop_l_iso, Syn.Seq(Syn.Lit("["), Syn.Lit("]")))),
+		Syn.Build("ListLit", between("[", "]", el_s))))
 
 raw syn_list_sexp_h := handle1("ListLit", {el_s} =>
 	Syn.Alt(
-		Syn.Map(empty_list_iso, Syn.Seq(Syn.Lit("("), Syn.Seq(Syn.Lit("list"), Syn.Lit(")")))),
-		Syn.Map(syn_list_lit_iso, between("(", ")", skip_l("list", el_s)))))
+		Syn.Build("ListLit", Syn.Map(drop_l_iso, Syn.Seq(Syn.Lit("("), Syn.Map(drop_l_iso, Syn.Seq(Syn.Lit("list"), Syn.Lit(")")))))),
+		Syn.Build("ListLit", between("(", ")", skip_l("list", el_s)))))
 
 raw ext_lists := mk_syn_ext(
 	"Lists",
@@ -190,7 +190,7 @@ raw ext_lists := mk_syn_ext(
 	[],
 	{g} => {
 		let g1 := define_slot(g, "list_elems",
-			Syn.Chain(Syn.Map(singleton_iso, Syn.Ref("expr")), snoc_iso, Syn.Op1("ListSep", Syn.Ref("expr"))))
+			Syn.Build("Snoc", Syn.Chain(Syn.Map(singleton_iso, Syn.Ref("expr")), snoc_iso, Syn.Op1("ListSep", Syn.Ref("expr")))))
 		extend_slot_alt(g1, "atom", Syn.Op1("ListLit", Syn.Ref("list_elems")))
 	},
 	[syn_list_disp_h, handle1("ListSep", {x} => skip_l(",", x))],
@@ -199,7 +199,7 @@ raw ext_lists := mk_syn_ext(
 
 // Tier 1d: Pipe Operator (`x |> f`)
 raw pipe_disp_h := handle2("Pipe", {base_s, rhs_s} =>
-	Syn.Chain(base_s, pipe_expr_iso, skip_l("|>", rhs_s)))
+	Syn.Build("Pipe", Syn.Chain(base_s, pipe_expr_iso, skip_l("|>", rhs_s))))
 
 raw ext_pipes := mk_syn_ext(
 	"Pipes",
@@ -221,7 +221,7 @@ raw ext_records := mk_syn_ext(
 	{g} => {
 		let g1 := define_slot(g, "rec_field", Syn.Op2("RecField", e_id, Syn.Ref("expr")))
 		let g2 := define_slot(g1, "rec_fields",
-			Syn.Chain(Syn.Map(singleton_iso, Syn.Ref("rec_field")), snoc_iso, Syn.Op1("RecSep", Syn.Ref("rec_field"))))
+			Syn.Build("Snoc", Syn.Chain(Syn.Map(singleton_iso, Syn.Ref("rec_field")), snoc_iso, Syn.Op1("RecSep", Syn.Ref("rec_field")))))
 		extend_slot_alt(g2, "atom", Syn.Op1("RecLit", Syn.Ref("rec_fields")))
 	},
 	rec_brace_walrus,
@@ -256,7 +256,7 @@ raw ext_let_local := mk_syn_ext(
 
 // Tier 2c: Verbatim `raw { ... }` Module Blocks
 raw raw_block_disp_h := handle1("RawBlock", {ms} =>
-	Syn.Map(raw_block_iso, skip_l("raw", between("{", "}", ms))))
+	Syn.Build("RawBlock", skip_l("raw", between("{", "}", ms))))
 
 raw ext_raw_blocks := mk_syn_ext(
 	"RawBlocks",
@@ -269,16 +269,16 @@ raw ext_raw_blocks := mk_syn_ext(
 
 // Tier 3a: Pattern Matching (`match x { pat => body }`)
 raw match_disp_h := [
-	handle2("Match", {scr, arms} => Syn.Map(match_expr_iso, Syn.Seq(skip_l("match", scr), between("{", "}", arms)))),
-	handle2("MatchArm", {p, b} => Syn.Map(match_arm_iso, Syn.Seq(p, skip_l("=>", b))))
+	handle2("Match", {scr, arms} => Syn.Build("Match", Syn.Seq(skip_l("match", scr), between("{", "}", arms)))),
+	handle2("MatchArm", {p, b} => Syn.Build("Arm", Syn.Seq(p, skip_l("=>", b))))
 ]
 raw match_hs_h := [
-	handle2("Match", {scr, arms} => Syn.Map(match_expr_iso, Syn.Seq(skip_l("case", scr), skip_l("of", between("{", "}", arms))))),
-	handle2("MatchArm", {p, b} => Syn.Map(match_arm_iso, Syn.Seq(p, skip_l("->", b))))
+	handle2("Match", {scr, arms} => Syn.Build("Match", Syn.Seq(skip_l("case", scr), skip_l("of", between("{", "}", arms))))),
+	handle2("MatchArm", {p, b} => Syn.Build("Arm", Syn.Seq(p, skip_l("->", b))))
 ]
 raw match_rs_h := [
-	handle2("Match", {scr, arms} => Syn.Map(match_expr_iso, Syn.Seq(skip_l("match", scr), between("{", "}", arms)))),
-	handle2("MatchArm", {p, b} => Syn.Map(match_arm_iso, Syn.Seq(p, skip_l("=>", b))))
+	handle2("Match", {scr, arms} => Syn.Build("Match", Syn.Seq(skip_l("match", scr), between("{", "}", arms)))),
+	handle2("MatchArm", {p, b} => Syn.Build("Arm", Syn.Seq(p, skip_l("=>", b))))
 ]
 
 raw ext_match := mk_syn_ext(
@@ -288,7 +288,7 @@ raw ext_match := mk_syn_ext(
 	{g} => {
 		let g1 := define_slot(g, "match_arm", Syn.Op2("MatchArm", e_id, Syn.Ref("expr")))
 		let g2 := define_slot(g1, "match_arms",
-			Syn.Chain(Syn.Map(singleton_iso, Syn.Ref("match_arm")), snoc_iso, Syn.Ref("match_arm")))
+			Syn.Build("Snoc", Syn.Chain(Syn.Map(singleton_iso, Syn.Ref("match_arm")), snoc_iso, Syn.Ref("match_arm"))))
 		extend_slot_alt(g2, "expr_body", Syn.Op2("Match", Syn.Ref("call"), Syn.Ref("match_arms")))
 	},
 	match_disp_h,
@@ -297,9 +297,9 @@ raw ext_match := mk_syn_ext(
 
 // Tier 3b: Algebraic Data / Enum Declarations (`data Bool := True | False`)
 raw data_disp_h := handle2("DataItem", {nm, ctors} =>
-	Syn.Map(data_item_iso, Syn.Seq(skip_l("data", nm), skip_l(":=", ctors))))
+	Syn.Build("DataItem", Syn.Seq(skip_l("data", nm), skip_l(":=", ctors))))
 raw data_hs_h := handle2("DataItem", {nm, ctors} =>
-	Syn.Map(data_item_iso, Syn.Seq(skip_l("data", nm), skip_l("=", ctors))))
+	Syn.Build("DataItem", Syn.Seq(skip_l("data", nm), skip_l("=", ctors))))
 
 raw ext_data_enum := mk_syn_ext(
 	"DataEnum",
@@ -307,7 +307,7 @@ raw ext_data_enum := mk_syn_ext(
 	[":="],
 	{g} => {
 		let g1 := define_slot(g, "ctor_list",
-			Syn.Chain(Syn.Map(singleton_iso, e_id), snoc_iso, skip_l("|", e_id)))
+			Syn.Build("Snoc", Syn.Chain(Syn.Map(singleton_iso, e_id), snoc_iso, skip_l("|", e_id))))
 		extend_slot_alt(g1, "item", Syn.Op2("DataItem", e_id, Syn.Ref("ctor_list")))
 	},
 	[data_disp_h],
@@ -325,9 +325,9 @@ raw ext_guards := mk_syn_ext(
 )
 
 // Tier 1f: Multi-parameter lambdas (`{f, a, b} => ...`) and multi-arg calls (`f(a, b)`)
-raw let param_list_comma := handle1("ParamList", {p} => Syn.Chain(p, snoc_iso, skip_l(",", p)))
-raw let arg_list_comma   := handle1("ArgList", {a} => Syn.Chain(a, snoc_iso, skip_l(",", a)))
-raw let param_list_space := handle1("ParamList", {p} => Syn.Chain(p, snoc_iso, p))
+raw let param_list_comma := handle1("ParamList", {p} => Syn.Build("Snoc", Syn.Chain(p, snoc_iso, skip_l(",", p))))
+raw let arg_list_comma   := handle1("ArgList", {a} => Syn.Build("Snoc", Syn.Chain(a, snoc_iso, skip_l(",", a))))
+raw let param_list_space := handle1("ParamList", {p} => Syn.Build("Snoc", Syn.Chain(p, snoc_iso, p)))
 raw let arg_list_single  := handle1("ArgList", {a} => a)
 
 raw ext_multi_args := mk_syn_ext(
@@ -427,6 +427,7 @@ raw let rec syn_all_refs := {s} =>
 		Syn.Delim(_l, x, _r) => syn_all_refs(x)
 		Syn.Sync(slot, x) => cons(slot, syn_all_refs(x))
 		Syn.Build(_ctor, x) => syn_all_refs(x)
+		Syn.Perm(_k, x) => syn_all_refs(x)
 		Syn.NoNewline(x) => syn_all_refs(x)
 		Syn.PeekBalanced(_o, _c, _f, x) => syn_all_refs(x)
 		Syn.OptLit(_txt, _pd) => []
@@ -464,6 +465,7 @@ raw let rec leading_refs := {s} =>
 		Syn.Delim(_l, _x, _r) => []
 		Syn.Sync(_slot, x) => leading_refs(x)
 		Syn.Build(_ctor, x) => leading_refs(x)
+		Syn.Perm(_k, x) => leading_refs(x)
 		Syn.NoNewline(x) => leading_refs(x)
 		Syn.PeekBalanced(_o, _c, _f, x) => leading_refs(x)
 		Syn.OptLit(_txt, _pd) => []

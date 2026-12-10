@@ -267,4 +267,51 @@ assert(
   `transpileExprWithSyn dense -> disp produces valid Disp (got '${backToDisp.ok ? backToDisp.text : backToDisp.error}')`
 )
 
+// Compact & Dense BiSyn view edits preserve comments, typed sigs, and `@disp` islands verbatim
+const cmpProj = projectDispWithLens(SAMPLE, 'compact', engine, synEngine)
+assert(
+  cmpProj.text.includes('not := \\b -> if b ? false : true'),
+  `Compact view projects \`not\` cleanly (got '${cmpProj.text.split('\n').find((l) => l.includes('not :='))}')`
+)
+const cmpEdited = cmpProj.text.replace('swap := \\f a b -> f b a', 'swap := \\f a b -> f a b')
+const cmpPut = putViewToCanonical(SAMPLE, cmpEdited, 'compact', engine, cmpProj.spans, synEngine)
+assert(
+  cmpPut.nextDispSource.includes('// Header comment — must survive untouched!') &&
+    cmpPut.nextDispSource.includes('apply_twice : (Nat -> Nat) -> Nat -> Nat := {f, x} => f(f(x))') &&
+    cmpPut.nextDispSource.includes('swap := {f, a, b} => f(a, b)') &&
+    cmpPut.nextDispSource.includes('raw {\n  secret_helper := {z} => z\n}'),
+  'Compact view edit patches swap while preserving untouched lines and @disp island'
+)
+
+const dnsProj = projectDispWithLens(SAMPLE, 'dense', engine, synEngine)
+assert(
+  dnsProj.text.includes('= not \\ b ? b false true'),
+  `Dense view projects \`not\` cleanly (got '${dnsProj.text.split('\n').find((l) => l.includes('= not'))}')`
+)
+const dnsEdited = dnsProj.text.replace('= swap \\ f \\ a \\ b @ @ f b a', '= swap \\ f \\ a \\ b @ @ f a b')
+const dnsPut = putViewToCanonical(SAMPLE, dnsEdited, 'dense', engine, dnsProj.spans, synEngine)
+assert(
+  dnsPut.nextDispSource.includes('// Header comment — must survive untouched!') &&
+    dnsPut.nextDispSource.includes('apply_twice : (Nat -> Nat) -> Nat -> Nat := {f, x} => f(f(x))') &&
+    dnsPut.nextDispSource.includes('swap := {f, a, b} => f(a, b)') &&
+    dnsPut.nextDispSource.includes('raw {\n  secret_helper := {z} => z\n}'),
+  'Dense view edit patches swap while preserving untouched lines, types, and @disp island'
+)
+
+// Binary operator projection & round-trip across ALL 7 external views (no `@sugar:*` leaks!)
+const BINOP_DISP = `// Arithmetic & equality ops
+inc := {x} => x + 1
+zero_or_inc := {x} => if (x == 0) { 1 } else { x |> inc }
+`
+for (const v of SYNTAX_VIEWS) {
+  if (v.id === 'disp') continue
+  const bp = projectDispWithLens(BINOP_DISP, v.id, engine, synEngine)
+  assert(!bp.text.includes('@sugar:'), `${v.label}: no raw @sugar: leakage in binary ops`)
+  const bput = putViewToCanonical(BINOP_DISP, bp.text, v.id, engine, bp.spans, synEngine)
+  assert(
+    bput.nextDispSource === BINOP_DISP && bput.pendingHoleCount === 0,
+    `${v.label}: binary-op GetPut exact with 0 pending holes`
+  )
+}
+
 console.log('\nAll bidirectional lens + sub-item retentive + syn_engine.wasm checks passed!')

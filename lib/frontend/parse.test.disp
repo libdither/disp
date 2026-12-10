@@ -5,6 +5,7 @@ open use raw "cir.disp"
 open use raw "bracket.disp"
 open use raw "expr.disp"
 open use raw "desugar.disp"
+open use raw "pretty.disp"
 open use raw "parse.disp"
 
 let q := [34]
@@ -141,3 +142,12 @@ test tup_node.fst = "Tuple"
 let full_parsed := parse_disp_source(surface_src)
 test full_parsed.fst = "Ok"
 test desugar_front_items(s_items) = full_parsed.snd
+
+// Pretty-printing `FrontSyntax` items round-trips through `parse_disp_surface` & `parse_disp_source`!
+let pretty_src := pretty_front_items(s_items)
+let reparsed_surf := parse_disp_surface(pretty_src)
+test reparsed_surf.fst = "Ok"
+test desugar_front_items(reparsed_surf.snd) = full_parsed.snd
+let reparsed_full := parse_disp_source(pretty_src)
+test reparsed_full.fst = "Ok"
+test reparsed_full.snd = full_parsed.snd

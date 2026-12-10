@@ -69,6 +69,8 @@ raw let rec flatten_syn_fo := {s} => {
 		pair("FSync", pair(pay.fst, flatten_syn_fo(pay.snd)))
 	} else if (tag == "Build") {
 		pair("FBuild", pair(pay.fst, flatten_syn_fo(pay.snd)))
+	} else if (tag == "Perm") {
+		pair("FPerm", pair(pay.fst, flatten_syn_fo(pay.snd)))
 	} else if (tag == "NoNewline") {
 		pair("FNoNewline", flatten_syn_fo(pay))
 	} else if (tag == "PeekBalanced") {
@@ -104,11 +106,12 @@ raw let rec flat_lits_fo := {fs} => {
 		pair(l, raw_append(flat_lits_fo(xr.fst), [xr.snd]))
 	} else if (tag == "FSync") { flat_lits_fo(pay.snd) }
 	else if (tag == "FBuild") { flat_lits_fo(pay.snd) }
+	else if (tag == "FPerm") { flat_lits_fo(pay.snd) }
 	else if (tag == "FNoNewline") { flat_lits_fo(pay) }
 	else if (tag == "FPeekBalanced") {
 		[raw_nth(pay, 0), raw_nth(pay, 1), raw_nth(pay, 2), ...flat_lits_fo(raw_nth(pay, 3))]
 	} else if (tag == "FOptLit") { [pay.fst] }
-	else if (tag == "FRpn") { [raw_nth(pay, 0), raw_nth(pay, 1), raw_nth(pay, 2), "if", "->"] }
+	else if (tag == "FRpn") { [raw_nth(pay, 0), raw_nth(pay, 1), raw_nth(pay, 2), "if", "->", "=="] }
 	else { [] }
 }
 
@@ -159,6 +162,7 @@ raw let rec flat_first_fo := {fg, seen, fs} => {
 	else if (tag == "FDelim") { [pay.fst] }
 	else if (tag == "FSync") { flat_first_fo(fg, seen, pay.snd) }
 	else if (tag == "FBuild") { flat_first_fo(fg, seen, pay.snd) }
+	else if (tag == "FPerm") { flat_first_fo(fg, seen, pay.snd) }
 	else if (tag == "FNoNewline") { flat_first_fo(fg, seen, pay) }
 	else if (tag == "FPeekBalanced") { [raw_nth(pay, 0)] }
 	else if (tag == "FOptLit") { [pay.fst] }
@@ -511,6 +515,8 @@ raw let rec vm_exec := {mode, gt, arg1, arg2, toks} =>
 			}
 		} else if (tag == "FBuild") {
 			vm_exec(0, gt, pay.snd, t, toks)
+		} else if (tag == "FPerm") {
+			vm_exec(0, gt, pay.snd, t, toks)
 		} else if (tag == "FNoNewline") {
 			if (not(toks.is_nil) && not(trivia_has_nl_fo(tk_lead(toks.head)))) {
 				vm_exec(0, gt, pay, t, toks)
@@ -636,6 +642,7 @@ raw let rec is_unit_fs := {fs} => {
 	else if (tag == "FSeq") { is_unit_fs(pay.fst) && is_unit_fs(pay.snd) }
 	else if (tag == "FNoNewline") { is_unit_fs(pay) }
 	else if (tag == "FPeekBalanced") { is_unit_fs(raw_nth(pay, 3)) }
+	else if (tag == "FPerm") { is_unit_fs(pay.snd) }
 	else if (tag == "FSync") { is_unit_fs(pay.snd) }
 	else { false }
 }
@@ -660,6 +667,130 @@ raw let rec is_str_fo := {v} =>
 	if (is_leaf(v)) { true }
 	else if (is_fork(v) && not(is_leaf(v.fst)) && is_nat_fo(v.fst)) { is_str_fo(v.snd) }
 	else { false }
+
+raw let fo_perm := {k, v} =>
+	if (k == "swap") {
+		if (is_fork(v)) { some_v(pair(v.snd, v.fst)) } else { NONE_V }
+	} else if (k == "rot3") {
+		if (is_fork(v) && is_fork(v.snd)) {
+			let (a, bc) := v
+			let (b, c) := bc
+			some_v(pair(b, pair(a, c)))
+		} else { NONE_V }
+	} else { NONE_V }
+
+raw let rpn_stack_op := {kind, txt, app_w, vstack} => {
+	let is_bin_t := txt == "+" || txt == "-" || txt == "*" || txt == "=="
+	if (kind == "id" && txt == "if") {
+		if (not(vstack.is_nil) && not(vstack.tail.is_nil) && not(vstack.tail.tail.is_nil)) {
+			let e_br := vstack.head
+			let t_br := vstack.tail.head
+			let c_br := vstack.tail.tail.head
+			some_v(pair(pair("If", pair(c_br, pair(t_br, e_br))), vstack.tail.tail.tail))
+		} else { NONE_V }
+	} else if ((kind == "sym" || kind == "id") && txt == app_w) {
+		if (not(vstack.is_nil) && not(vstack.tail.is_nil)) {
+			let fn_v := vstack.head
+			let arg_v := vstack.tail.head
+			some_v(pair(pair("App", pair(fn_v, arg_v)), vstack.tail.tail))
+		} else { NONE_V }
+	} else if (kind == "sym" && is_bin_t) {
+		if (not(vstack.is_nil) && not(vstack.tail.is_nil)) {
+			let rhs := vstack.head
+			let lhs := vstack.tail.head
+			some_v(pair(pair("Bin", pair(txt, pair(lhs, rhs))), vstack.tail.tail))
+		} else { NONE_V }
+	} else if (kind == "id") {
+		some_v(pair(pair("Var", txt), vstack))
+	} else { NONE_V }
+}
+
+raw let rec vm_rpn_parse := {qo, qc, app_w, stop_qc, vstack, toks} =>
+	if (toks.is_nil) {
+		if (not(stop_qc) && not(vstack.is_nil) && vstack.tail.is_nil) { some_v(pair(vstack.head, [])) }
+		else { NONE_V }
+	} else {
+		let tk := toks.head
+		let rest := toks.tail
+		let kind := tk_kind(tk)
+		let txt := tk_text(tk)
+		if (stop_qc && kind == "sym" && txt == qc) {
+			if (not(vstack.is_nil) && vstack.tail.is_nil) { some_v(pair(vstack.head, rest)) }
+			else { NONE_V }
+		} else if (kind == "num") {
+			let n := parse_nat_str_fo(txt, 0)
+			vm_rpn_parse(qo, qc, app_w, stop_qc, pair(pair("Num", n), vstack), rest)
+		} else if (kind == "sym" && txt == qo) {
+			let is_lam_q := not(rest.is_nil) && tk_kind(rest.head) == "sym" && tk_text(rest.head) == [92]
+			let r1 := if (is_lam_q) { rest.tail } else { [] }
+			let has_hdr := is_lam_q && not(r1.is_nil) && tk_kind(r1.head) == "id"
+				&& not(r1.tail.is_nil) && tk_kind(r1.tail.head) == "sym" && tk_text(r1.tail.head) == "->"
+			let sub :=
+				if (is_lam_q && has_hdr) { vm_rpn_parse(qo, qc, app_w, true, [], r1.tail.tail) }
+				else if (not(is_lam_q)) { vm_rpn_parse(qo, qc, app_w, true, [], rest) }
+				else { NONE_V }
+			if (sub.fst == "Some") {
+				let sp := sub.snd
+				let item_v := if (is_lam_q) { pair("Lam", pair(tk_text(r1.head), sp.fst)) } else { sp.fst }
+				vm_rpn_parse(qo, qc, app_w, stop_qc, pair(item_v, vstack), sp.snd)
+			} else { NONE_V }
+		} else if (kind == "sym" && txt == "->") {
+			let has_let := not(vstack.is_nil) && not(rest.is_nil) && tk_kind(rest.head) == "id"
+			let sub := if (has_let) { vm_rpn_parse(qo, qc, app_w, stop_qc, [], rest.tail) } else { NONE_V }
+			if (sub.fst == "Some") {
+				let sp := sub.snd
+				let let_n := pair("Let", pair(tk_text(rest.head), pair(vstack.head, sp.fst)))
+				some_v(pair(let_n, sp.snd))
+			} else { NONE_V }
+		} else {
+			let stepped := rpn_stack_op(kind, txt, app_w, vstack)
+			if (stepped.fst == "Some") { vm_rpn_parse(qo, qc, app_w, stop_qc, stepped.snd, rest) }
+			else { NONE_V }
+		}
+	}
+
+raw let rec vm_rpn_pretty := {qo, qc, app_w, c} =>
+	if (not(is_fork(c))) { NONE_V }
+	else {
+		let (tag, pay) := c
+		if (tag == "Num") {
+			if (is_nat_fo(pay)) { some_v([raw_nat_to_str(pay)]) } else { NONE_V }
+		} else if (tag == "Var") {
+			some_v([pay])
+		} else if (tag == "App" && is_fork(pay)) {
+			let rx := vm_rpn_pretty(qo, qc, app_w, pay.snd)
+			let rf := if (rx.fst == "Some") { vm_rpn_pretty(qo, qc, app_w, pay.fst) } else { NONE_V }
+			if (rf.fst == "Some") { some_v(raw_append(rx.snd, raw_append(rf.snd, [app_w]))) } else { NONE_V }
+		} else if (tag == "Bin" && is_fork(pay) && is_fork(pay.snd)) {
+			let (op, lr) := pay
+			let rl := vm_rpn_pretty(qo, qc, app_w, lr.fst)
+			let rr := if (rl.fst == "Some") { vm_rpn_pretty(qo, qc, app_w, lr.snd) } else { NONE_V }
+			if (rr.fst == "Some") { some_v(raw_append(rl.snd, raw_append(rr.snd, [op]))) } else { NONE_V }
+		} else if (tag == "Lam" && is_fork(pay)) {
+			let rb := vm_rpn_pretty(qo, qc, app_w, pay.snd)
+			if (rb.fst == "Some") {
+				some_v(raw_append([qo, [92], pay.fst, "->"], raw_append(rb.snd, [qc])))
+			} else { NONE_V }
+		} else if (tag == "Let" && is_fork(pay) && is_fork(pay.snd)) {
+			let (x, vb) := pay
+			let rv := vm_rpn_pretty(qo, qc, app_w, vb.fst)
+			let rb := if (rv.fst == "Some") { vm_rpn_pretty(qo, qc, app_w, vb.snd) } else { NONE_V }
+			if (rb.fst == "Some") {
+				some_v(raw_append(rv.snd, raw_append(["->", x], rb.snd)))
+			} else { NONE_V }
+		} else if (tag == "If" && is_fork(pay) && is_fork(pay.snd)) {
+			let (c_e, te) := pay
+			let rc := vm_rpn_pretty(qo, qc, app_w, c_e)
+			let rt := if (rc.fst == "Some") { vm_rpn_pretty(qo, qc, app_w, te.fst) } else { NONE_V }
+			let re := if (rt.fst == "Some") { vm_rpn_pretty(qo, qc, app_w, te.snd) } else { NONE_V }
+			if (re.fst == "Some") {
+				let brs := raw_append([qo], raw_append(rt.snd, raw_append([qc, qo], raw_append(re.snd, [qc, "if"]))))
+				some_v(raw_append(rc.snd, brs))
+			} else { NONE_V }
+		} else if (tag == "Hole") {
+			some_v(["?"])
+		} else { NONE_V }
+	}
 
 // Flat mutual-free AST VM: `mode == 0` parses `FlatSyn` -> `Option((ast, rem))`;
 // `mode == 1` runs `FChain` fold loop.
@@ -746,6 +877,16 @@ raw let rec vm_ast_exec := {mode, gt, arg1, arg2, toks} =>
 			} else { NONE_V }
 		} else if (tag == "FSync") {
 			vm_ast_exec(0, gt, pay.snd, t, toks)
+		} else if (tag == "FPerm") {
+			let (pk, inner) := pay
+			let rx := vm_ast_exec(0, gt, inner, t, toks)
+			if (rx.fst == "Some") {
+				let (vx, rem) := rx.snd
+				let pv := fo_perm(pk, vx)
+				if (pv.fst == "Some") { some_v(pair(pv.snd, rem)) } else { NONE_V }
+			} else { NONE_V }
+		} else if (tag == "FRpn") {
+			vm_rpn_parse(raw_nth(pay, 0), raw_nth(pay, 1), raw_nth(pay, 2), false, [], toks)
 		} else if (tag == "FChain") {
 			let (base_fs, tail_fs) := pay
 			let r0 := vm_ast_exec(0, gt, base_fs, t, toks)
@@ -821,9 +962,11 @@ raw let rec vm_pretty_exec := {mode, gt, arg1, arg2, val} =>
 	if (is_zero(mode)) {
 		let (tag, pay) := arg1
 		if (tag == "FLit") {
-			some_v([pay])
+			if (is_leaf(val)) { some_v([pay]) } else { NONE_V }
 		} else if (tag == "FOptLit") {
-			if (pay.snd) { some_v([pay.fst]) } else { some_v([]) }
+			if (is_leaf(val)) {
+				if (pay.snd) { some_v([pay.fst]) } else { some_v([]) }
+			} else { NONE_V }
 		} else if (tag == "FTok") {
 			if (pay == "num") {
 				if (is_nat_fo(val)) { some_v([raw_nat_to_str(val)]) } else { NONE_V }
@@ -898,6 +1041,11 @@ raw let rec vm_pretty_exec := {mode, gt, arg1, arg2, val} =>
 			} else if (is_fork(val) && val.fst == ctor_tag) {
 				vm_pretty_exec(0, gt, inner, 12, val.snd)
 			} else { NONE_V }
+		} else if (tag == "FPerm") {
+			let pv := fo_perm(pay.fst, val)
+			if (pv.fst == "Some") { vm_pretty_exec(0, gt, pay.snd, arg2, pv.snd) } else { NONE_V }
+		} else if (tag == "FRpn") {
+			vm_rpn_pretty(raw_nth(pay, 0), raw_nth(pay, 1), raw_nth(pay, 2), val)
 		} else if (tag == "FChain") {
 			vm_pretty_exec(0, gt, pay.fst, arg2, val)
 		} else { NONE_V }
