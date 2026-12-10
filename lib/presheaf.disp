@@ -62,6 +62,27 @@ impl Cat {
 	/// Every discrete category is automatically lawful
 	discrete_lawful : {A : Type_0} -> Cat.IsLawful(Cat.discrete(A)) :=>
 		pair({_x, _y, _f} => qed, pair({_x, _y, _f} => qed, {_w, _x, _y, _z, _h, _g, _f} => qed))
+
+	/// Product category `C x D` (`Obj = Pair(C.Obj, D.Obj)`, morphisms & ops pointwise)
+	prod : Cat -> Cat -> Cat := {C, D} => {
+		let (Ob1, r1) := C
+		let (Hom1, ops1) := r1
+		let (id1, comp1) := ops1
+		let (Ob2, r2) := D
+		let (Hom2, ops2) := r2
+		let (id2, comp2) := ops2
+		pair(
+			Pair(Ob1, Ob2),
+			pair(
+				{x, y} => Pair(Hom1(x.fst, y.fst), Hom2(x.snd, y.snd)),
+				pair(
+					{x} => pair(id1(x.fst), id2(x.snd)),
+					{x, y, z, g, f} =>
+						pair(comp1(x.fst, y.fst, z.fst, g.fst, f.fst), comp2(x.snd, y.snd, z.snd, g.snd, f.snd))
+				)
+			)
+		)
+	}
 }
 
 // ---- 2. Presheaves (`PSh`) & Natural Transformations (`PSh.Hom`) ----
