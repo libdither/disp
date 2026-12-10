@@ -335,12 +335,32 @@ export async function executeDispMain(
       }
       const sigOf = (t: Tree | undefined) => (t == null ? null : treePairFst(session.apply(session.apply(t, leaf, B()), leaf, B())))
       const mainSig = treePairFst(main.type)
-      const effSig = sigOf(findExport(session, "Eff"))
-      const isEff = mainSig != null && effSig != null && session.equal!(mainSig, effSig)
-      if (!isEff && !opts.allowUntypedMain) {
-        throw new Error("driver: `main`'s annotation is not an Eff type (open std/effect.disp and annotate main : Eff io_row X)")
+      const effExport = findExport(session, "Eff")
+      const ioExport = findExport(session, "IO")
+      const effSig = sigOf(effExport)
+      const isLegacyEff = mainSig != null && effSig != null && session.equal!(mainSig, effSig)
+
+      // Also recognize checked `lib/io.disp` `IO(A)` / `lib/search/eff.disp` `Eff(A)` (`Sigma` tag family).
+      const sigmaTagPred = (ty: Tree): Tree | null => {
+        const w1 = fork(ty)
+        const w2 = w1 && fork(w1.right)
+        return w2 ? w2.left : null
       }
-      if (isEff) {
+      const matchesUnaryIo = (ctor: Tree | undefined): boolean => {
+        if (!ctor) return false
+        const sample = session.apply(ctor, leaf, B())
+        const sHead = treePairFst(sample)
+        const sPred = sigmaTagPred(sample)
+        const mPred = sigmaTagPred(main.type!)
+        return sHead != null && mainSig != null && sPred != null && mPred != null
+          && session.equal!(mainSig, sHead) && session.equal!(mPred, sPred)
+      }
+      const isCheckedIo = !isLegacyEff && (matchesUnaryIo(ioExport) || matchesUnaryIo(effExport))
+
+      if (!isLegacyEff && !isCheckedIo && !opts.allowUntypedMain) {
+        throw new Error("driver: `main`'s annotation is not an IO/Eff type (open lib/io.disp and annotate main : IO(Unit))")
+      }
+      if (isLegacyEff) {
         const w1 = fork(main.type)
         const w2 = w1 && fork(w1.right)
         if (!w2) throw new Error("driver: cannot read main's type metadata")
@@ -354,6 +374,20 @@ export async function executeDispMain(
           const verdict = session.apply(session.apply(paramApply, main.type, B()), main.tree, B())
           if (!session.equal!(verdict, session.apply(okTree, trueTree, B()))) {
             throw new Error("driver: main does not inhabit its declared Eff type (the kernel's deep row certificate failed)")
+          }
+        }
+      } else if (isCheckedIo) {
+        const checkFn = findExport(session, "check")
+        const checkDepth = findExport(session, "CHECK_DEPTH")
+        const checkFuel = findExport(session, "CHECK_FUEL")
+        const trueTree = findExport(session, "true")
+        if (checkFn && checkDepth && checkFuel && trueTree) {
+          let v = session.apply(checkFn, checkDepth, B())
+          v = session.apply(v, checkFuel, B())
+          v = session.apply(v, main.type, B())
+          v = session.apply(v, main.tree, B())
+          if (!session.equal!(v, trueTree)) {
+            throw new Error("driver: main does not inhabit its declared IO/Eff type (rejected by core/kernel.disp)")
           }
         }
       }

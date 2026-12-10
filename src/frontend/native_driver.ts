@@ -9,19 +9,31 @@
 // batches (`NeedVerify`), and handle-to-JS decoding for `src/run.ts --frontend=native` and
 // `scripts/bootstrap-frontend.ts`.
 
-import { readFileSync } from "node:fs"
-import { dirname, resolve as pathResolve } from "node:path"
+import { existsSync, readFileSync } from "node:fs"
+import { dirname, join, resolve as pathResolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import type { Tree } from "../eval/eager.js"
 import type { Session, Budget } from "../eval/types.js"
 import type { Decl } from "../elab/driver.js"
 import { parseProgram } from "../compile.js"
 import { B } from "../elab/state.js"
+import { dumpTreeDag, loadTreeDag, type TreeConstPayload } from "../eval/wasm-ast.js"
 import type { WasmEvalSession } from "../eval/wasm-eval.js"
-import { compileDispFilesToX86Store } from "../x86/backend.js"
+import {
+  compileDispFilesToX86Store,
+  getX86BootstrapCacheKey,
+  hashDispCacheKey,
+  readX86DiskCacheJson,
+  writeX86DiskCacheJson,
+  x86CacheDir,
+  x86CacheSchemaVersion,
+  x86DiskCacheEnabled,
+} from "../x86/backend.js"
 import { autoCompileDispFiles } from "../../evaluators/wasm-eval/flywheel/auto-compile.js"
 import { decodeDispCst, type CstGreenNode, type CstGreenTok } from "../graph/cst_codec.js"
 
-const FRONTEND_BARREL = pathResolve("lib/frontend/frontend.disp")
+const DEFAULT_ROOT = pathResolve(dirname(fileURLToPath(import.meta.url)), "..", "..")
+const FRONTEND_BARREL = join(DEFAULT_ROOT, "lib", "frontend", "frontend.disp")
 const HOT_WASM_FNS = [
   "cir_core_to_tree",
   "abstract_face",
@@ -35,6 +47,54 @@ const HOT_WASM_FNS = [
   "front_step",
   "front_supply_module",
 ]
+const FRONTEND_X86_SEED_FILES = [
+  "lib/frontend/cir.disp",
+  "lib/frontend/bracket.disp",
+  "lib/frontend/readback.disp",
+  "lib/frontend/expr.disp",
+  "lib/frontend/pretty.disp",
+  "lib/frontend/parse.disp",
+  "lib/frontend/state.disp",
+  "lib/frontend/module.disp",
+  "lib/frontend/desugar.disp",
+  "lib/frontend/desugar_mutual.disp",
+  "lib/frontend/frontend.disp",
+] as const
+
+interface DiskFrontendX86Entry {
+  name: string
+  specTernary?: string
+  specDag?: TreeConstPayload
+  bytesB64: string
+  tconstsTernary?: string[]
+  tconstsDag?: TreeConstPayload
+  arity: number
+  memWords?: number
+}
+
+interface DiskFrontendX86Cache {
+  version: string
+  key: string
+  views: DiskFrontendX86Entry[]
+  frontendExportNames?: string[]
+  exportsDag?: TreeConstPayload
+}
+
+interface DiskFrontendBarrelCache {
+  version: string
+  key: string
+  frontendExportNames: string[]
+  exportsDag: TreeConstPayload
+}
+
+const FRONTEND_X86_MEM_CACHE = new Map<string, DiskFrontendX86Cache>()
+const FRONTEND_BARREL_MEM_CACHE = new Map<string, DiskFrontendBarrelCache>()
+
+/// Clear in-process native frontend x86/barrel hydration caches.
+export function clearNativeFrontendCache(): void {
+  FRONTEND_X86_MEM_CACHE.clear()
+  FRONTEND_BARREL_MEM_CACHE.clear()
+}
 
 // ---- 1. Backend-independent Session tree codecs (works on wasm-eval, rust-eager, and JS eager)
 
@@ -216,6 +276,63 @@ export interface LoadNativeFrontendOptions {
   accelerateX86?: boolean
   /** Path to `lib/frontend/frontend.disp` (defaults to repo barrel). */
   barrelPath?: string
+  /** Bypass in-memory & disk caches for fresh compilation (still updates disk cache unless `DISP_X86_CACHE=0`). */
+  forceCold?: boolean
+}
+
+function hydrateExportsFromDag(
+  session: Session<Tree>,
+  names: readonly string[],
+  dag: TreeConstPayload,
+): Map<string, Tree> | null {
+  try {
+    const listT = loadTreeDag(session, dag, session.leaf())
+    const items = decodeList(session, listT)
+    if (items.length !== names.length) return null
+    const exportsMap = new Map<string, Tree>()
+    for (let i = 0; i < names.length; i++) {
+      exportsMap.set(names[i]!, items[i]!)
+    }
+    return exportsMap
+  } catch {
+    return null
+  }
+}
+
+function dumpExportsToDag(
+  session: Session<Tree>,
+  exportsMap: Map<string, Tree>,
+): { frontendExportNames: string[]; exportsDag: TreeConstPayload } | null {
+  if (typeof session.classify !== "function") return null
+  try {
+    const frontendExportNames = [...exportsMap.keys()]
+    const listT = encodeList(session, frontendExportNames.map(nm => exportsMap.get(nm)!))
+    const exportsDag = dumpTreeDag(session, listT, 0)
+    return { frontendExportNames, exportsDag }
+  } catch {
+    return null
+  }
+}
+
+const MAX_INLINE_TERNARY_CHARS = 65_536
+
+function isValidFrontendX86Cache(v: DiskFrontendX86Cache | null, expectedKey: string): v is DiskFrontendX86Cache {
+  if (!v || v.version !== x86CacheSchemaVersion() || v.key !== expectedKey || !Array.isArray(v.views) || v.views.length === 0) {
+    return false
+  }
+  return v.views.every(
+    entry =>
+      entry
+      && typeof entry.name === "string"
+      && (typeof entry.specTernary === "string" || (entry.specDag !== undefined && typeof entry.specDag === "object"))
+      && typeof entry.bytesB64 === "string"
+      && entry.bytesB64.length > 0
+      && (
+        (Array.isArray(entry.tconstsTernary) && entry.tconstsTernary.every(t => typeof t === "string"))
+        || (entry.tconstsDag !== undefined && typeof entry.tconstsDag === "object")
+      )
+      && typeof entry.arity === "number",
+  )
 }
 
 /**
@@ -228,10 +345,14 @@ export function loadNativeFrontend(
   session: Session<Tree>,
   opts: LoadNativeFrontendOptions = {},
 ): NativeFrontendRuntime {
-  const barrel = opts.barrelPath ?? FRONTEND_BARREL
+  const barrel = opts.barrelPath ? pathResolve(opts.barrelPath) : FRONTEND_BARREL
+  const isDefaultBarrel = barrel === FRONTEND_BARREL
   const accelerated: string[] = []
   const wantX86 = opts.accelerateX86 ?? false
   const wantWasm = opts.accelerateWasm ?? !wantX86
+  const forceCold = opts.forceCold ?? false
+  const allowDisk = x86DiskCacheEnabled() && process.env.DISP_VERIFY_REPLAY !== "1"
+  const allowCacheRead = !forceCold && allowDisk
   const hotFiles = [
     "lib/frontend/cir.disp",
     "lib/frontend/bracket.disp",
@@ -240,21 +361,115 @@ export function loadNativeFrontend(
     "lib/frontend/pretty.disp",
     "lib/frontend/parse.disp",
     "lib/frontend/module.disp",
-  ].map(f => pathResolve(f))
+  ].map(f => join(DEFAULT_ROOT, f))
 
   // Compile hot first-order entrypoints FIRST (before `parseProgram(barrel)` populates
   // the session module cache, which would otherwise skip `onItem` callbacks).
   if (wantX86 && "registerX86Morphism" in session) {
     const wasmSess = session as unknown as WasmEvalSession
     if (!wasmSess.strictKernel && wasmSess.x86Supported?.()) {
-      const compiled = compileDispFilesToX86Store(wasmSess, hotFiles, {
-        raw: true,
-        filterNames: new Set(HOT_WASM_FNS),
-        register: true,
-        certKind: "bounded-exhaustive",
-      })
-      for (const fn of compiled.compiled) {
-        if (fn.registered) accelerated.push(`${fn.name}@x86`)
+      const feX86Key = hashDispCacheKey(DEFAULT_ROOT, "frontend-x86", FRONTEND_X86_SEED_FILES, [
+        getX86BootstrapCacheKey(DEFAULT_ROOT),
+        HOT_WASM_FNS.join(","),
+      ])
+      const cachePath = join(x86CacheDir(DEFAULT_ROOT), `frontend-x86-${feX86Key}.json`)
+
+      let hydratedFromCache = false
+      if (allowCacheRead) {
+        const memHit = FRONTEND_X86_MEM_CACHE.get(feX86Key) ?? null
+        const candidate = memHit ?? readX86DiskCacheJson<DiskFrontendX86Cache>(cachePath)
+        if (isValidFrontendX86Cache(candidate, feX86Key)) {
+          try {
+            const regNames: string[] = []
+            for (const view of candidate.views) {
+              const specHandle = view.specTernary !== undefined
+                ? wasmSess.loadTernary(view.specTernary)
+                : loadTreeDag(wasmSess, view.specDag!, wasmSess.leaf())
+              const buf = Buffer.from(view.bytesB64, "base64")
+              const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
+              const tconsts = view.tconstsDag
+                ? decodeList(session, loadTreeDag(wasmSess, view.tconstsDag, wasmSess.leaf()) as unknown as Tree).map(
+                    t => t as unknown as number,
+                  )
+                : (view.tconstsTernary ?? []).map(t => wasmSess.loadTernary(t))
+              const ok = wasmSess.registerX86Morphism!(specHandle, bytes, tconsts, view.arity, {
+                isTree: true,
+                memWords: view.memWords ?? 0,
+                certKind: "bounded-exhaustive",
+              })
+              if (ok) regNames.push(`${view.name}@x86`)
+            }
+            if (regNames.length > 0) {
+              accelerated.push(...regNames)
+              hydratedFromCache = true
+              if (!memHit) FRONTEND_X86_MEM_CACHE.set(feX86Key, candidate)
+              if (isDefaultBarrel && candidate.frontendExportNames && candidate.exportsDag) {
+                const exportsMap = hydrateExportsFromDag(session, candidate.frontendExportNames, candidate.exportsDag)
+                if (exportsMap) {
+                  return createNativeFrontendFromExports(session, exportsMap, accelerated)
+                }
+              }
+            }
+          } catch {
+            // Corrupt cache entry — fall back to fresh compilation
+            accelerated.length = 0
+            hydratedFromCache = false
+          }
+        }
+      }
+
+      if (!hydratedFromCache) {
+        const compiled = compileDispFilesToX86Store(wasmSess, hotFiles, {
+          raw: true,
+          filterNames: new Set(HOT_WASM_FNS),
+          register: true,
+          certKind: "bounded-exhaustive",
+          repoRoot: DEFAULT_ROOT,
+        })
+        const views: DiskFrontendX86Entry[] = []
+        for (const fn of compiled.compiled) {
+          if (!fn.registered) continue
+          accelerated.push(`${fn.name}@x86`)
+          const specPacked = dumpTreeDag(wasmSess, fn.handle, MAX_INLINE_TERNARY_CHARS)
+          const rawTconstsTernary = fn.viewCode.tconstsTernary ?? []
+          let tconstsLen = 0
+          for (const s of rawTconstsTernary) tconstsLen += s.length
+          const useTconstsDag = fn.tconsts.length > 0 && tconstsLen > MAX_INLINE_TERNARY_CHARS
+          const tconstsDag = useTconstsDag
+            ? dumpTreeDag(
+                wasmSess,
+                encodeList(session, fn.tconsts as unknown as Tree[]) as unknown as number,
+                0,
+              )
+            : undefined
+          views.push({
+            name: fn.name,
+            ...(specPacked.ternary !== undefined ? { specTernary: specPacked.ternary } : { specDag: specPacked }),
+            bytesB64: fn.viewCode.bytesB64,
+            ...(tconstsDag ? { tconstsDag } : { tconstsTernary: rawTconstsTernary }),
+            arity: fn.arity,
+            ...(fn.viewCode.memWords ? { memWords: fn.viewCode.memWords } : {}),
+          })
+        }
+
+        const src = readFileSync(barrel, "utf-8")
+        const decls = parseProgram(src, barrel, { session })
+        const exportsMap = new Map<string, Tree>()
+        for (const d of decls) {
+          if (d.kind === "Def") exportsMap.set(d.name, d.tree)
+        }
+        if (allowDisk && views.length > 0) {
+          const packed = isDefaultBarrel ? dumpExportsToDag(session, exportsMap) : null
+          const payload: DiskFrontendX86Cache = {
+            version: x86CacheSchemaVersion(),
+            key: feX86Key,
+            views,
+            ...(packed ? { frontendExportNames: packed.frontendExportNames, exportsDag: packed.exportsDag } : {}),
+          }
+          FRONTEND_X86_MEM_CACHE.set(feX86Key, payload)
+          writeX86DiskCacheJson(cachePath, payload)
+        }
+        return createNativeFrontendFromExports(session, exportsMap, accelerated)
       }
     }
   } else if (wantWasm && "registerWasmMorphism" in session) {
@@ -278,6 +493,46 @@ export function loadNativeFrontend(
         if (ok) accelerated.push(fn.name)
       }
     }
+  } else if (isDefaultBarrel && !wantX86 && !wantWasm) {
+    const barrelKey = hashDispCacheKey(DEFAULT_ROOT, "frontend-barrel", FRONTEND_X86_SEED_FILES)
+    const barrelCachePath = join(x86CacheDir(DEFAULT_ROOT), `frontend-barrel-${barrelKey}.json`)
+    if (allowCacheRead) {
+      const memHit = FRONTEND_BARREL_MEM_CACHE.get(barrelKey) ?? null
+      const candidate = memHit ?? readX86DiskCacheJson<DiskFrontendBarrelCache>(barrelCachePath)
+      if (
+        candidate
+        && candidate.version === x86CacheSchemaVersion()
+        && candidate.key === barrelKey
+        && Array.isArray(candidate.frontendExportNames)
+        && candidate.exportsDag
+      ) {
+        const exportsMap = hydrateExportsFromDag(session, candidate.frontendExportNames, candidate.exportsDag)
+        if (exportsMap) {
+          if (!memHit) FRONTEND_BARREL_MEM_CACHE.set(barrelKey, candidate)
+          return createNativeFrontendFromExports(session, exportsMap, accelerated)
+        }
+      }
+    }
+    const src = readFileSync(barrel, "utf-8")
+    const decls = parseProgram(src, barrel, { session })
+    const exportsMap = new Map<string, Tree>()
+    for (const d of decls) {
+      if (d.kind === "Def") exportsMap.set(d.name, d.tree)
+    }
+    if (allowDisk) {
+      const packed = dumpExportsToDag(session, exportsMap)
+      if (packed) {
+        const payload: DiskFrontendBarrelCache = {
+          version: x86CacheSchemaVersion(),
+          key: barrelKey,
+          frontendExportNames: packed.frontendExportNames,
+          exportsDag: packed.exportsDag,
+        }
+        FRONTEND_BARREL_MEM_CACHE.set(barrelKey, payload)
+        writeX86DiskCacheJson(barrelCachePath, payload)
+      }
+    }
+    return createNativeFrontendFromExports(session, exportsMap, accelerated)
   }
 
   const src = readFileSync(barrel, "utf-8")
@@ -503,7 +758,11 @@ function driveNativeFrontLoop(
       const relPath = decodeStr(S, reqFields[0])
       const depRaw = decodeBool(S, reqFields[1])
       const depFillsTree = reqFields[2]
-      const depAbs = pathResolve(dirname(absPath), relPath)
+      let depAbs = pathResolve(dirname(absPath), relPath)
+      if (!existsSync(depAbs) && /^(lib|core|std)\//.test(relPath)) {
+        const stdlib = pathResolve(DEFAULT_ROOT, relPath)
+        if (existsSync(stdlib)) depAbs = stdlib
+      }
       const cacheKey = `${depAbs}\0${depRaw ? "1" : "0"}\0${S.dumpTernary(depFillsTree)}`
       const selfStackKey = `${absPath}\0${opts.raw ? "1" : "0"}`
       const depStackKey = `${depAbs}\0${depRaw ? "1" : "0"}`

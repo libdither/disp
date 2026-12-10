@@ -367,21 +367,24 @@ export function typeOf(e: Expr, lookupEntry: (name: string) => ScopeEntry | unde
         const retTy = peelOneArg(fnTy)
         if (!retTy) return null
         const paramTy = receiverTypeOf(fnTy)
+        const q = collectQuantified(fnTy)
         if (targetTy && paramTy) {
           const subst = new Map<string, Expr>()
-          matchTypePattern(paramTy, targetTy, collectQuantified(fnTy), subst)
-          return substTypeExpr(retTy, subst)
+          matchTypePattern(paramTy, targetTy, q, subst)
+          const res = substTypeExpr(retTy, subst)
+          return res.tag === "var" && q.has(res.name) ? null : res
         }
-        return retTy
+        return retTy.tag === "var" && q.has(retTy.name) ? null : retTy
       }
       const info = owners.get(e.field)?.get(owner)
       if (!info?.fieldType) return null
       if (targetTy && info.receiverType) {
         const subst = new Map<string, Expr>()
         matchTypePattern(info.receiverType, targetTy, info.quantified, subst)
-        return substTypeExpr(info.fieldType, subst)
+        const res = substTypeExpr(info.fieldType, subst)
+        return res.tag === "var" && info.quantified.has(res.name) ? null : res
       }
-      return info.fieldType
+      return info.fieldType.tag === "var" && info.quantified.has(info.fieldType.name) ? null : info.fieldType
     }
     case "app": {
       if (e.f.tag === "app" && e.f.f.tag === "var") {
@@ -408,16 +411,18 @@ export function typeOf(e: Expr, lookupEntry: (name: string) => ScopeEntry | unde
       const fTy = typeOf(e.f, lookupEntry)
       const retTy = peelOneArg(fTy)
       if (retTy) {
+        const q = collectQuantified(fTy)
         const paramTy = receiverTypeOf(fTy)
         if (paramTy) {
           const argTy = typeOf(e.x, lookupEntry)
           if (argTy) {
             const subst = new Map<string, Expr>()
-            matchTypePattern(paramTy, argTy, collectQuantified(fTy), subst)
-            return substTypeExpr(retTy, subst)
+            matchTypePattern(paramTy, argTy, q, subst)
+            const res = substTypeExpr(retTy, subst)
+            return res.tag === "var" && q.has(res.name) ? null : res
           }
         }
-        return retTy
+        return retTy.tag === "var" && q.has(retTy.name) ? null : retTy
       }
       if (e.f.tag === "var" && KNOWN_TYPE_FORMERS_1.has(bareName(e.f.name)))
         return { tag: "var", name: "Type" }

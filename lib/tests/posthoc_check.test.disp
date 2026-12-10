@@ -1,0 +1,97 @@
+// Double-import post-hoc kernel verification suite for hybrid foundation modules:
+// `lib/prelude.disp` (all 35 `core/primitives.disp` combinators), `lib/char.disp`,
+// `lib/raw_util.disp`, `lib/search/eff.disp`, and `lib/io.disp`.
+// Opening each module non-raw triggers full `core/kernel.disp` (`t0-root`) verification.
+open use "../prelude.disp"
+open use "../option.disp"
+open use "../char.disp"
+open use "../raw_util.disp"
+open use "../search/eff.disp"
+open use "../io.disp"
+
+// ---- 1. `lib/prelude.disp` (35/35 `core/primitives.disp` re-exports) ----
+test select(1, 2, true) = 1
+test select(1, 2, false) = 2
+test cond(true, 10, 20) = 10
+test cond(false, 10, 20) = 20
+test not(true) = false
+test not(false) = true
+test is_leaf(0) = true
+test is_stem(false) = true
+test is_fork(pair(1, 2)) = true
+test nat_le(2, 5) = true
+test nat_le(5, 2) = false
+test nat_lt(2, 5) = true
+test nat_lt(5, 5) = false
+test tree_lt(0, false) = true
+test wait({x, _y} => x, 0, false) = 0
+test is_fork(seal(0, 1)) = true
+
+// ---- 2. `lib/char.disp` ----
+test Char.is_ws(' ') = true
+test Char.is_ws('\n') = true
+test Char.is_ws('a') = false
+test Char.is_digit('0') = true
+test Char.is_digit('9') = true
+test Char.is_digit('a') = false
+test Char.is_lower('m') = true
+test Char.is_lower('M') = false
+test Char.is_upper('Z') = true
+test Char.is_alpha('_') = true
+test Char.is_alnum('7') = true
+test Char.to_digit('5') = Some(5)
+test Char.to_digit('x') = None
+test Char.from_digit(5) = '5'
+
+// ---- 3. `lib/raw_util.disp` ----
+test raw_nth([10, 20, 30], 1) = 20
+test raw_rev([1, 2, 3]) = [3, 2, 1]
+test raw_append([1, 2], [3, 4]) = [1, 2, 3, 4]
+test raw_len([1, 2, 3]) = 3
+test raw_assoc_lookup([pair("a", 1), pair("b", 2)], "b").fst = 2
+test raw_assoc_lookup(raw_assoc_set([pair("a", 1)], "b", 9), "b").fst = 9
+test raw_mem([1, 2, 3], 2) = true
+test raw_mem([1, 2, 3], 9) = false
+test raw_list_set_at([1, 2, 3], 1, 99) = [1, 99, 3]
+test raw_str_concat(["hi", " ", "disp"]) = "hi disp"
+test raw_nat_add(3, 4) = 7
+test raw_nat_mul(3, 4) = 12
+test raw_nat_sub(7, 3) = 4
+test raw_nat_max(3, 7) = 7
+test raw_divmod10(42, 0) = pair(4, 2)
+test raw_nat_to_str(42) = "42"
+
+// ---- 4. `lib/search/eff.disp` ----
+test Eff.run_pure(Eff.pure(42)) = Some(42)
+test Eff.run_pure(Eff.op("Ask", 1, Eff.pure)) = None
+test Eff.run_pure(Eff.bind(Eff.pure(20), {x} => Eff.pure(raw_nat_add(x, 22)))) = Some(42)
+
+let eff_prog := Eff.bind(Eff.op("Ask", 1, Eff.pure), {x} => Eff.pure(raw_nat_add(x, 1)))
+test Eff.handle({v} => v, {_tag, arg, resume} => resume(raw_nat_add(arg, 9)), eff_prog) = 11
+test Eff.handle_replay([pair(pair("Ask", 1), 10)], eff_prog) = Some(11)
+test Eff.handle_budget("Ask", 1, {_tag, arg} => raw_nat_add(arg, 5), eff_prog) = Some(7)
+test Eff.handle_budget("Ask", 0, {_tag, arg} => raw_nat_add(arg, 5), eff_prog) = None
+
+// ---- 5. `lib/io.disp` (checked `IO(A)` + `IO.bench_x86_tree` + sandbox + runtime shape) ----
+let hello_io := IO.print("Hello, world!")
+let hello_pay := hello_io.snd
+let hello_arg := hello_pay.snd
+test hello_io.fst = "Op"
+test hello_pay.fst = pair("IO", "print")
+test hello_arg.fst = "Hello, world!"
+
+let bench_tree_io := IO.bench_x86_tree([], [], [])
+let bench_pay := bench_tree_io.snd
+test bench_tree_io.fst = "Op"
+test bench_pay.fst = pair("Runtime", "bench_x86_tree")
+
+let sb_prog :=
+	IO.bind(IO.print("hello"), {_p} =>
+	IO.bind(IO.bench_x86_tree([], [], []), {res} =>
+	IO.pure(res)))
+let sb_st0 := IO.sandbox_state([], [], [], "0")
+let sb_out := IO.run_sandbox(sb_st0, sb_prog)
+let sb_res := sb_out.fst
+let sb_state := sb_out.snd
+test sb_res.fst = "Err"
+test sb_state.fst = ["hello"]
