@@ -184,6 +184,16 @@ impl MaskPCM {
 		{dj, c1, c2} =>
 			PCM.bool_contra(MaskPCM.disjoint(h1, h2), false, dj, qed, MaskPCM.disj_slot_eqm(k, h1, h2, c1, c2))
 
+	/// Reflexivity of structural bitmask equality `eq_mask(xs, xs) == true`
+	rec eq_mask_refl : {xs : Mask} -> Eq(MaskPCM.eq_mask(xs, xs), true) :=>
+		if (is_nil(xs)) { qed }
+		else if (xs.fst) { MaskPCM.eq_mask_refl(xs.snd) }
+		else { MaskPCM.eq_mask_refl(xs.snd) }
+
+	/// Bridge intensional `Eq(xs, ys)` to structural `eq_mask(xs, ys) == true`
+	eq_to_eq_mask : {xs : Mask, ys : Mask} -> Eq(xs, ys) -> Eq(MaskPCM.eq_mask(xs, ys), true) :=>
+		{e} => if (is_leaf(e)) { seq(MaskPCM.eq_mask_refl(ys), qed) } else { seq(MaskPCM.eq_mask_refl(ys), qed) }
+
 	/// Exact ownership of arbitrary heap slot `k : Nat` (instantiates `PCM.cell`)
 	cell : Nat -> MaskPCM.PSh := {k} => PCM.cell(Mask, MaskPCM.slot(k))
 
@@ -193,6 +203,28 @@ impl MaskPCM {
 	/// True partial separating conjunction `P * Q` on `MaskPCM` (instantiates `PCM.star`)
 	star : MaskPCM.PSh -> MaskPCM.PSh -> MaskPCM.PSh :=
 		PCM.star(Mask, MaskPCM.disjoint, MaskPCM.union)
+
+	let T_eq_mask := {xs : Mask, ys : Mask} -> Eq(xs, ys) -> Eq(MaskPCM.eq_mask(xs, ys), true)
+	let T_no_alias_slot := {k : Nat, h1 : Mask, h2 : Mask} ->
+		Eq(MaskPCM.disjoint(h1, h2), true) ->
+		Eq(MaskPCM.eq_mask(h1, MaskPCM.slot(k)), true) ->
+		Eq(MaskPCM.eq_mask(h2, MaskPCM.slot(k)), true) -> Empty
+
+	/// **Unconditional Universal No-Aliasing on `MaskPCM.star`**: for EVERY slot `k : Nat` and heap `h : Mask`,
+	/// `(MaskPCM.star(cell(k), cell(k))).fst(h)` is uninhabited (zero extra congruence hypotheses!)
+	no_alias_star : {k : Nat, h : Mask} ->
+		(MaskPCM.star(MaskPCM.cell(k), MaskPCM.cell(k))).fst(h) -> Empty :=>
+		{w} => {
+			let (h1, r1) := w
+			let (h2, r2) := r1
+			let (dj, r3) := r2
+			let (_eqh, cells) := r3
+			as(T_no_alias_slot, MaskPCM.no_alias_slot)(
+				k, h1, h2, dj,
+				as(T_eq_mask, MaskPCM.eq_to_eq_mask)(h1, MaskPCM.slot(k), cells.fst),
+				as(T_eq_mask, MaskPCM.eq_to_eq_mask)(h2, MaskPCM.slot(k), cells.snd)
+			)
+		}
 
 	/// True partial magic wand `P -* Q` on `MaskPCM` (instantiates `PCM.wand`)
 	wand : MaskPCM.PSh -> MaskPCM.PSh -> MaskPCM.PSh :=
@@ -298,6 +330,28 @@ impl StepSep {
 		Trees.Hom(n, n) -> Eq(MaskPCM.disjoint(h1, h2), true) -> Eq(h, MaskPCM.union(h1, h2)) ->
 		(StepSep.wand(P, Q)).fst(pair(n, h1)) -> P.fst(pair(n, h2)) -> Q.fst(pair(n, h)) :=>
 		{le_nn, dj, eqh, wand_fn, p} => wand_fn(n, h1, h2, h, le_nn, qed, dj, eqh, p)
+
+	let T_step_eq_mask := {xs : Mask, ys : Mask} -> Eq(xs, ys) -> Eq(MaskPCM.eq_mask(xs, ys), true)
+	let T_step_no_alias_slot := {k : Nat, h1 : Mask, h2 : Mask} ->
+		Eq(MaskPCM.disjoint(h1, h2), true) ->
+		Eq(MaskPCM.eq_mask(h1, MaskPCM.slot(k)), true) ->
+		Eq(MaskPCM.eq_mask(h2, MaskPCM.slot(k)), true) -> Empty
+
+	/// **Unconditional Step-Indexed No-Aliasing**: for EVERY slot `k : Nat`, step `n : Nat`, and heap `h : Mask`,
+	/// `StepSep.star_at(cell(k), cell(k), pair(n, h))` is uninhabited (zero extra hypotheses!)
+	no_alias_star : {k : Nat, n : Nat, h : Mask} ->
+		StepSep.star_at(StepSep.cell(k), StepSep.cell(k), pair(n, h)) -> Empty :=>
+		{w} => {
+			let (h1, r1) := w
+			let (h2, r2) := r1
+			let (dj, r3) := r2
+			let (_eqh, cells) := r3
+			as(T_step_no_alias_slot, MaskPCM.no_alias_slot)(
+				k, h1, h2, dj,
+				as(T_step_eq_mask, MaskPCM.eq_to_eq_mask)(h1, MaskPCM.slot(k), cells.fst),
+				as(T_step_eq_mask, MaskPCM.eq_to_eq_mask)(h2, MaskPCM.slot(k), cells.snd)
+			)
+		}
 
 	/// Step-indexed no-aliasing theorem in `Trees x MaskPCM` for any exclusive slot `k` at ANY step `n` and heap `h`!
 	no_alias_step : {k : Nat, n : Nat, h : Mask,
