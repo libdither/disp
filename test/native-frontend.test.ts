@@ -38,8 +38,11 @@ import {
   treeEq,
 } from "../src/frontend/native_driver.js"
 import { runBootstrap } from "../scripts/bootstrap-frontend.js"
-import { autoCompileDispFiles, loadFoKernelCertHarness } from "../evaluators/wasm-eval/flywheel/auto-compile.js"
-import { verifyLayer1AutoCompiledDef } from "../evaluators/wasm-eval/flywheel/kernel-accel.js"
+import {
+  loadPureWasmCertHarness,
+  pureCompileDispFiles,
+  verifyPureWasmStructural,
+} from "../evaluators/wasm-eval/flywheel/pure-wasm.js"
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex")
 
@@ -348,12 +351,12 @@ describe("Native Disp Frontend (Phases A–E)", () => {
     }
   }, 120_000)
 
-  it("Phase E-3: zero-trust kernel-certified Wasm compilation of core native frontend functions", () => {
+  it("Phase E-3: zero-trust kernel-certified pure-Disp Wasm compilation of core native frontend functions", () => {
     if (!wasmEvalAvailable()) return
     const compSess = wasmEvalBackend.createSession()
     const certSess = wasmEvalBackend.createSession({ strictKernel: true })
     try {
-      const harness = loadFoKernelCertHarness(certSess)
+      const harness = loadPureWasmCertHarness(certSess)
       const targets: Array<{ file: string; fns: string[]; certify: string[] }> = [
         { file: resolve("lib/frontend/cir.disp"), fns: ["cir_to_tree"], certify: ["cir_to_tree"] },
         { file: resolve("lib/frontend/readback.disp"), fns: ["abstract_face"], certify: ["abstract_face"] },
@@ -367,26 +370,30 @@ describe("Native Disp Frontend (Phases A–E)", () => {
         { file: resolve("lib/frontend/module.disp"), fns: ["front_step"], certify: ["front_step"] },
       ]
       const xferMemo = new Map<number, number>()
-      const verifiedHandleCache = new Set<number>()
+      const verifiedHandleCache = new Set<string>()
+      let sharedFrontend: ReturnType<typeof pureCompileDispFiles>["frontend"] | undefined
       for (const t of targets) {
-        const { compiled, coreByHandle } = autoCompileDispFiles(compSess, [t.file], {
+        const res = pureCompileDispFiles(compSess, [t.file], {
           raw: true,
+          frontend: sharedFrontend,
           filterNames: new Set(t.fns),
         })
-        expect(compiled.map(c => c.name).sort(), `compiled ${t.fns.join(", ")}`).toEqual([...t.fns].sort())
+        sharedFrontend = res.frontend
+        expect(res.compiled.map(c => c.name).sort(), `compiled ${t.fns.join(", ")}`).toEqual([...t.fns].sort())
         const certifySet = new Set(t.certify)
-        for (const fn of compiled) {
+        for (const fn of res.compiled) {
           if (!certifySet.has(fn.name)) continue
-          const cv = verifyLayer1AutoCompiledDef(compSess, certSess, harness, fn, coreByHandle, {
+          const cv = verifyPureWasmStructural(compSess, certSess, harness, fn, {
             xferMemo,
             verifiedHandleCache,
           })
           expect(cv.ok, `kernel-certified ${fn.name}: ${cv.ok ? "ok" : cv.stage}`).toBe(true)
+          expect(cv.certKind).toBe("kernel-certified")
         }
       }
     } finally {
       compSess.dispose()
       certSess.dispose()
     }
-  }, 180_000)
+  }, 240_000) // Pure-Disp frontend + core_extract + cir_core_to_tree grounding (~145s cold)
 })

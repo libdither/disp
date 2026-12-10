@@ -19,10 +19,10 @@ import { wasmEvalAvailable, wasmEvalBackend } from "../src/eval/wasm-eval.js"
 import { RefinementStore } from "../src/opt/store.js"
 import { buildWModule, treeBuilder } from "../evaluators/wasm-eval/flywheel/ast.js"
 import {
-  autoCompileDispFiles,
   lowerAssocListToLinearMem,
   lowerFoModuleToWasm,
 } from "../evaluators/wasm-eval/flywheel/auto-compile.js"
+import { pureCompileDispFiles } from "../evaluators/wasm-eval/flywheel/pure-wasm.js"
 import { T } from "../evaluators/wasm-eval/flywheel/disp-egraph.js"
 import {
   benchRunFileWithStore,
@@ -101,10 +101,13 @@ describe.skipIf(!wasmEvalAvailable())("Flywheel Production Stack: Kernel/Seed Ac
   }, 180000)
 
   it("App 2 + Item 3: surface goal parsing, module lemma discovery, AC BFS + Bool splitting, cached runner, and pure-Disp tac_congruence", () => {
-    // 1. Self-hosted pure-Disp `tac_congruence` compiled via F0a
+    // 1. Self-hosted pure-Disp `tac_congruence` compiled via pure-Disp extractor
     const sTac = wasmEvalBackend.createSession()
     const tb = treeBuilder(sTac)
-    const { compiled } = autoCompileDispFiles(sTac, ["lib/search/tactic.disp"], { raw: true })
+    const { compiled } = pureCompileDispFiles(sTac, ["lib/search/tactic.disp"], {
+      raw: true,
+      filterNames: new Set(["tac_congruence"]),
+    })
     const tacCong = compiled.find(c => c.name === "tac_congruence")!
     expect(tacCong).toBeDefined()
     const atom = (name: string) => tb.pair(tb.str(name), sTac.leaf())
@@ -249,7 +252,7 @@ describe.skipIf(!wasmEvalAvailable())("Flywheel Production Stack: Kernel/Seed Ac
 
       // Scaling benchmark: 40-var SAT unit-propagation chain & 45-hop UF chain (exact parity + >5x over F0a)
       const s = wasmEvalBackend.createSession()
-      const { compiled } = autoCompileDispFiles(s, ["lib/search/sat.disp", "lib/search/egraph.disp", "lib/nat.disp"], {
+      const { compiled } = pureCompileDispFiles(s, ["lib/search/sat.disp", "lib/search/egraph.disp", "lib/nat.disp"], {
         raw: true,
         filterNames: new Set(["sat_unit_prop", "uf_find", "Nat.add"]),
       })
