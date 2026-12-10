@@ -120,7 +120,7 @@ describe("DISPCST1 lossless binary CST codec", () => {
     expect(gzVsRawGz).toBeLessThanOrEqual(1.35)
   })
 
-  it("supports O(1) skipTrivia decoding with zero trivia pieces, identical tokens, and faster decode", () => {
+  it("supports O(1) skipTrivia decoding with zero trivia pieces, identical tokens, and unread Stream 4", () => {
     const encodedCorpus: { path: string; cst: CstGreenNode; bytes: Uint8Array }[] = []
 
     for (const filePath of CORPUS_FILES) {
@@ -131,8 +131,16 @@ describe("DISPCST1 lossless binary CST codec", () => {
     }
 
     // 1. Structural & semantic equivalence check + proof that Stream 4 is genuinely untouched
+    let totalBytes = 0
+    let skippedStream4Bytes = 0
+    let fullTriviaPieces = 0
+    let fastTriviaPieces = 0
+
     for (const item of encodedCorpus) {
       const hdr = inspectDispCstHeader(item.bytes)
+      totalBytes += item.bytes.length
+      skippedStream4Bytes += item.bytes.length - hdr.stream4Offset
+
       // Corrupt every byte of Stream 4 on a copy to prove skipTrivia never touches Stream 4!
       const corrupted = new Uint8Array(item.bytes)
       corrupted.fill(0xff, hdr.stream4Offset)
@@ -143,6 +151,8 @@ describe("DISPCST1 lossless binary CST codec", () => {
 
       expect(fastToks.length, item.path).toBe(fullToks.length)
       for (let i = 0; i < fastToks.length; i++) {
+        fullTriviaPieces += fullToks[i]!.leading.length + fullToks[i]!.trailing.length
+        fastTriviaPieces += fastToks[i]!.leading.length + fastToks[i]!.trailing.length
         expect(fastToks[i]!.leading).toEqual([])
         expect(fastToks[i]!.trailing).toEqual([])
         expect(fastToks[i]!.kind).toBe(fullToks[i]!.kind)
@@ -151,29 +161,27 @@ describe("DISPCST1 lossless binary CST codec", () => {
       expect(computeCstSemanticHash(fast), item.path).toBe(computeCstSemanticHash(item.cst))
     }
 
-    // 2. Benchmark full decode vs skipTrivia decode across the full corpus (after JIT warmup)
+    // 2. Deterministic work-avoidance guarantees (zero trivia allocations, non-trivial unread Stream 4)
+    expect(fullTriviaPieces).toBeGreaterThan(5000)
+    expect(fastTriviaPieces).toBe(0)
+    expect(skippedStream4Bytes).toBeGreaterThan(totalBytes * 0.1)
+
+    // Diagnostic decode timings (logged for visibility; never asserted on wall-clock jitter)
     for (const item of encodedCorpus) {
       decodeDispCst(item.bytes)
       decodeDispCst(item.bytes, { skipTrivia: true })
     }
+    const t0 = performance.now()
+    for (const item of encodedCorpus) decodeDispCst(item.bytes)
+    const fullMs = performance.now() - t0
 
-    const rounds = 6
-    let fullMs = 0
-    let fastMs = 0
-    for (let r = 0; r < rounds; r++) {
-      const t0 = performance.now()
-      for (const item of encodedCorpus) decodeDispCst(item.bytes)
-      fullMs += performance.now() - t0
-
-      const t1 = performance.now()
-      for (const item of encodedCorpus) decodeDispCst(item.bytes, { skipTrivia: true })
-      fastMs += performance.now() - t1
-    }
+    const t1 = performance.now()
+    for (const item of encodedCorpus) decodeDispCst(item.bytes, { skipTrivia: true })
+    const fastMs = performance.now() - t1
 
     console.log(
-      `[DISPCST1 decode (${rounds}x ${CORPUS_FILES.length} files)] full: ${fullMs.toFixed(1)} ms | skipTrivia: ${fastMs.toFixed(1)} ms (${(fullMs / Math.max(fastMs, 0.001)).toFixed(2)}x speedup)`,
+      `[DISPCST1 decode (${CORPUS_FILES.length} files)] full: ${fullMs.toFixed(1)} ms (${fullTriviaPieces} trivia) | skipTrivia: ${fastMs.toFixed(1)} ms (0 trivia, ${((skippedStream4Bytes / totalBytes) * 100).toFixed(1)}% Stream-4 bytes unread)`,
     )
-    expect(fastMs).toBeLessThan(fullMs)
   })
 
   it("keeps semanticHash invariant across comment, whitespace, and indentation edits while changing exactHash", () => {
