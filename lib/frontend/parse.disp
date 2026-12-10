@@ -259,7 +259,7 @@ raw let is_incdec_stmt := {toks} =>
 		is_sym(after, ";") || is_sym(after, "}") || !at_eof(after) && has_nl_before(after.head)
 	}
 
-raw let rec p_postfix_loop :: {p_args : Tree} -> {st : Tree} -> Tree :=> {
+raw let rec p_postfix_loop :: {p_args : Tree, p_brace : Tree} -> {st : Tree} -> Tree :=> {
 	let (e, toks) := st
 	if (is_sym(toks, "(") && !has_nl_before(toks.head) && !is_tup_bind_start(toks)) {
 		if (is_sym(toks.tail, ")")) { p_postfix_loop((("App", (e, ("Leaf", t))), toks.tail.tail)) }
@@ -275,6 +275,16 @@ raw let rec p_postfix_loop :: {p_args : Tree} -> {st : Tree} -> Tree :=> {
 	} else if (is_sym(toks, ".") && peek_k(toks.tail) == "id") {
 		let parts := split_dot_go(peek_t(toks.tail), [], [])
 		p_postfix_loop((fold_fields(e, parts), toks.tail.tail))
+	} else if (is_sym(toks, "{") && !has_nl_before(toks.head) && {
+		let bk := classify_brace(toks.tail)
+		bk == "rec" || bk == "rectype"
+	}) {
+		let rb := p_brace(toks.tail)
+		if (rb.fst != "Ok") { rb }
+		else {
+			let (arg, rem) := rb.snd
+			p_postfix_loop((("App", (e, arg)), rem))
+		}
 	} else { p_ok(e, toks) }
 }
 
@@ -433,7 +443,7 @@ raw mutual {
 
 	let p_postfix := {
 		e <- p_atom
-		{toks} => p_postfix_loop(p_comma_exprs, (e, toks))
+		{toks} => p_postfix_loop(p_comma_exprs, p_brace_expr, (e, toks))
 	}
 
 	let p_comma_exprs := {
@@ -441,8 +451,9 @@ raw mutual {
 		{toks} => p_comma_loop(p_expr, ([e1], toks))
 	}
 
-	let p_params        := ({tk} => p_param_one(p_expr, tk)).sep_until_sym(skip_comma, "}")
-	let p_rec_fields    := ({tk} => p_rec_field_one(p_expr, tk)).sep_until_sym(skip_sep, "}")
+	let p_params         := ({tk} => p_param_one(p_expr, tk)).sep_until_sym(skip_comma, "}")
+	let p_rectype_fields := ({tk} => p_param_one(p_expr, tk)).sep_until_sym(skip_sep, "}")
+	let p_rec_fields     := ({tk} => p_rec_field_one(p_expr, tk)).sep_until_sym(skip_sep, "}")
 	let p_given_entries := ({tk} => p_given_entry(p_expr, tk)).sep_until_sym(skip_sep, "}")
 	let p_sum_type_expr := p_add.chainr(sym("->"), {_op, a, b} => ("Arrow", (a, b)))
 	let p_sum_variants  := ({tk} => p_sum_variant_one(p_comma_exprs, p_params, p_sum_type_expr, tk)).sep_until_sym(skip_sep, ">")
@@ -506,7 +517,7 @@ raw mutual {
 			fs <- p_rec_fields
 			pure(("Record", fs))
 		} else if (kind == "rectype") {
-			ps <- p_params
+			ps <- p_rectype_fields
 			pure(("RecType", ps))
 		} else { p_block }
 	}

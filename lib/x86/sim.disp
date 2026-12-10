@@ -13,6 +13,7 @@ raw open use raw "../list.disp"
 raw open use raw "../raw_util.disp"
 raw open use raw "../record.disp"
 raw open use raw "isa.disp"
+raw open use raw "fo_x86.disp"
 
 // ---- 1. Microarchitectural parameters (`X86OpSpec`, `X86CpuModel`)
 
@@ -396,3 +397,12 @@ raw x86_sim_loop_x4 :: {model : X86CpuModel, block : List(XInstr), iters : Nat} 
 /// Predict steady-state quarter-cycles per iteration for `block` under `model` (4 unrolled iterations).
 raw x86_sim_block_x4 :: {model : X86CpuModel, block : List(XInstr)} -> Nat :=>
 	x86_sim_loop_x4(model, block, 4)
+
+/// Predict steady-state quarter-cycles per iteration for a pseudo-instruction body (`List(XPseudo)`).
+raw x86_sim_pseudos_x4 :: {model : X86CpuModel, ps : List(XPseudo)} -> Nat :=>
+	x86_sim_block_x4(model, x86_pseudos_hot_instrs(ps))
+
+/// Predict steady-state quarter-cycles per iteration for fn 0 of `fo_mod` (`opt_flag` runs `x86_opt_pseudo`).
+// lint-allow(no-tree-type)
+raw x86_sim_fo_mod_x4 :: {model : X86CpuModel, fo_mod : Tree, opt_flag : Bool} -> Nat :=>
+	x86_sim_block_x4(model, x86_fo_mod_hot_instrs(fo_mod, opt_flag))
