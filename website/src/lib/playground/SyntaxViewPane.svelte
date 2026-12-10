@@ -25,6 +25,7 @@
   import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
   import {
     SYNTAX_VIEWS,
+    classifyEscapeLines,
     tokenizeViewLine,
     type SyntaxViewId
   } from '$lib/editor/syntax-view'
@@ -36,6 +37,11 @@
   } from '$lib/editor/bidirectional-lens'
   import { loadLensWasm, type LensWasmEngine } from '$lib/disp/lens-wasm'
   import { loadSynWasm, type SynWasmEngine } from '$lib/disp/syn-wasm'
+  import {
+    captureViewMorphSnapshot,
+    playViewMorph
+  } from '$lib/editor/view-morph'
+  import { synWasmAutocompleteExtension } from '$lib/editor/syn-wasm-cm'
   import { eolSlotExtension, wrapEolSlot } from '$lib/editor/disp-language'
   import type { RunOutcome } from '$lib/disp/protocol'
   import type { InspectorError } from '$lib/playground/Inspector.svelte'
@@ -80,16 +86,35 @@
   let projection = $state.raw<LensProjection | null>(null)
   let lastPut = $state.raw<ProjectionPutResult | null>(null)
   let showSplitDisp = $state(false)
+  let legendOverride = $state<boolean | null>(null)
   let copied = $state(false)
   let copyTimer: ReturnType<typeof setTimeout> | undefined
 
   let editorHost: HTMLDivElement | undefined
   let cmView: EditorView | undefined
+  let cancelMorph: (() => void) | null = null
   let suppressDocChange = false
   let lastSyncedDisp = ''
   let lastSyncedViewId: SyntaxViewId | '' = ''
 
   const meta = $derived(SYNTAX_VIEWS.find((v) => v.id === viewId) ?? SYNTAX_VIEWS[0])
+  const showLegend = $derived(legendOverride ?? (viewId === 'compact' || viewId === 'dense'))
+  const hasBiSyn = $derived(Boolean(synEngine && synEngine.hasBiSynDialect(viewId)))
+
+  function scopeNamesForCompletion(): string[] {
+    const names = new Set<string>()
+    if (projection) {
+      for (const it of projection.cst.items) {
+        if (it.name) names.add(it.name)
+      }
+    }
+    if (outcome) {
+      for (const d of outcome.defs) {
+        if (d.name) names.add(d.name)
+      }
+    }
+    return [...names]
+  }
 
   // ---- CodeMirror semantic highlighter + inline badges ----------------------
 
@@ -133,9 +158,10 @@
 
   interface ViewBadgeSpec {
     line: number
-    kind: 'value' | 'error' | 'hole'
+    kind: 'value' | 'error' | 'hole' | 'pass' | 'escape'
     text: string
     detail?: string
+    title?: string
     err?: InspectorError
   }
 
@@ -151,13 +177,15 @@
       return (
         this.spec.kind === other.spec.kind &&
         this.spec.text === other.spec.text &&
-        this.spec.detail === other.spec.detail
+        this.spec.detail === other.spec.detail &&
+        this.spec.title === other.spec.title
       )
     }
     override toDOM(): HTMLElement {
       const el = document.createElement(this.spec.err ? 'button' : 'span')
       el.className = `svp-cm-badge svp-cm-${this.spec.kind}`
       el.textContent = this.spec.detail ? `${this.spec.text}  ${this.spec.detail}` : this.spec.text
+      if (this.spec.title) el.title = this.spec.title
       if (this.spec.err && this.onErr) {
         el.setAttribute('type', 'button')
         const err = this.spec.err
@@ -187,14 +215,18 @@
             const ln = tr.state.doc.line(sp.line)
             if (sp.kind === 'hole') b.add(ln.from, ln.from, Decoration.line({ class: 'svp-cm-line-hole' }))
             else if (sp.kind === 'error') b.add(ln.from, ln.from, Decoration.line({ class: 'svp-cm-line-err' }))
-            b.add(
-              ln.to,
-              ln.to,
-              Decoration.widget({
-                widget: new InlineBadgeWidget(sp, (err) => onSelectError(err)),
-                side: 1
-              })
-            )
+            else if (sp.kind === 'pass') b.add(ln.from, ln.from, Decoration.line({ class: 'svp-cm-line-pass' }))
+            else if (sp.kind === 'escape') b.add(ln.from, ln.from, Decoration.line({ class: 'svp-cm-line-escape' }))
+            if (sp.text) {
+              b.add(
+                ln.to,
+                ln.to,
+                Decoration.widget({
+                  widget: new InlineBadgeWidget(sp, (err) => onSelectError(err)),
+                  side: 1
+                })
+              )
+            }
           }
           next = b.finish()
         }
@@ -227,11 +259,22 @@
     // Only push projected text into CodeMirror when viewId changed, Disp changed externally,
     // or `syn_engine.wasm` finished loading and upgraded a broken item's recovery text!
     const currentText = cmView?.state.doc.toString() ?? ''
+    const viewSwitched = Boolean(lastSyncedViewId && vid !== lastSyncedViewId && src === lastSyncedDisp)
     const needsSync =
       vid !== lastSyncedViewId ||
       src !== lastSyncedDisp ||
       (proj.synRecoveryCount > 0 && currentText !== proj.text)
     if (needsSync && cmView) {
+      const prevLang = lastSyncedViewId
+      const prevSpans = projection?.spans
+      const beforeSnap =
+        viewSwitched && prevLang && editorHost
+          ? captureViewMorphSnapshot(cmView, editorHost, prevLang, prevSpans)
+          : null
+      if (cancelMorph) {
+        cancelMorph()
+        cancelMorph = null
+      }
       lastSyncedDisp = src
       lastSyncedViewId = vid
       lastPut = null
@@ -241,6 +284,9 @@
         effects: setViewLangEffect.of(vid)
       })
       suppressDocChange = false
+      if (beforeSnap && editorHost) {
+        cancelMorph = playViewMorph(cmView, editorHost, beforeSnap, vid, proj.spans)
+      }
     } else if (cmView) {
       cmView.dispatch({ effects: setViewLangEffect.of(vid) })
     }
@@ -303,6 +349,14 @@
     }
 
     if (out) {
+      for (const t of out.tests) {
+        const cLine = t.endLine ?? t.line
+        if (!cLine || !t.pass) continue
+        const vl = viewLineForCanon(cLine)
+        if (vl == null || usedLine.has(vl)) continue
+        specs.push({ line: vl, kind: 'pass', text: '✓ pass' })
+        usedLine.add(vl)
+      }
       for (const d of out.defs) {
         const cLine = d.endLine ?? d.line
         if (!cLine || !d.pretty || isFunctionName(d.name)) continue
@@ -313,6 +367,20 @@
         specs.push({ line: vl, kind: 'value', text: `→ ${trimmed}` })
         usedLine.add(vl)
       }
+    }
+
+    // Decorate verbatim `@disp` escape islands (whole block tinted, single pill on opening line)
+    const docLines: string[] = []
+    for (let lnNo = 1; lnNo <= v.state.doc.lines; lnNo++) docLines.push(v.state.doc.line(lnNo).text)
+    for (const [lnNo, kind] of classifyEscapeLines(docLines)) {
+      if (usedLine.has(lnNo)) continue
+      specs.push({
+        line: lnNo,
+        kind: 'escape',
+        text: kind === 'begin' || kind === 'single' ? 'disp passthrough' : '',
+        title: 'Disp-only construct — preserved verbatim across views'
+      })
+      usedLine.add(lnNo)
     }
 
     v.dispatch({ effects: setBadgesEffect.of(specs) })
@@ -331,6 +399,11 @@
         viewLangField,
         tokenHighlightField,
         badgesField,
+        synWasmAutocompleteExtension(
+          () => synEngine,
+          () => viewId,
+          () => scopeNamesForCompletion()
+        ),
         ...eolSlotExtension,
         EditorView.updateListener.of((upd) => {
           if (upd.selectionSet && projection) {
@@ -367,6 +440,7 @@
 
   onDestroy(() => {
     clearTimeout(copyTimer)
+    cancelMorph?.()
     cmView?.destroy()
   })
 
@@ -397,7 +471,9 @@
 <div class="svp" role="region" aria-label="{meta.label} bidirectional syntax lens">
   <div class="svp-bar">
     <div class="svp-info">
-      <span class="svp-badge">{meta.label} lens</span>
+      <span class="svp-badge" title={meta.summary}>
+        {meta.label} · {meta.group === 'dialect' ? 'dialect' : 'skin'}
+      </span>
       {#if engine && projection}
         <span
           class="svp-wasm"
@@ -410,6 +486,14 @@
         <span class="svp-warn" title={loadError}>WASM load error</span>
       {:else}
         <span class="svp-sub">Loading WASM lens…</span>
+      {/if}
+      {#if hasBiSyn}
+        <span
+          class="svp-engine"
+          title="Expressions, completions, and recovery powered natively by syn_engine.wasm BiSyn"
+        >
+          BiSyn WASM
+        </span>
       {/if}
       {#if lastPut && lastPut.pendingHoleCount > 0}
         <span class="svp-warn">
@@ -429,6 +513,14 @@
       {/if}
     </div>
     <div class="svp-actions">
+      <button
+        class="svp-btn"
+        class:on={showLegend}
+        onclick={() => (legendOverride = !showLegend)}
+        title="Toggle quick syntax cheat sheet for {meta.label}"
+      >
+        Legend
+      </button>
       <button
         class="svp-btn"
         class:on={showSplitDisp}
@@ -458,6 +550,15 @@
       </button>
     </div>
   </div>
+
+  {#if showLegend}
+    <div class="svp-legend" aria-label="{meta.label} syntax legend">
+      <span class="svp-legend-note">{meta.summary}:</span>
+      {#each meta.cheatSheet as item (item.syntax)}
+        <span class="svp-legend-chip"><code>{item.syntax}</code> <span>{item.meaning}</span></span>
+      {/each}
+    </div>
+  {/if}
 
   <div class="svp-body" class:split={showSplitDisp}>
     <div class="svp-cm-wrap" bind:this={editorHost}></div>
@@ -545,6 +646,46 @@
     background: color-mix(in oklab, var(--ok) 14%, transparent);
     color: var(--ok);
     border-color: color-mix(in oklab, var(--ok) 35%, transparent);
+  }
+  .svp-engine {
+    font-family: var(--font-mono);
+    font-size: 0.67rem;
+    padding: 0.08rem 0.38rem;
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--hl-type) 13%, transparent);
+    color: var(--hl-type);
+    border: 1px solid color-mix(in oklab, var(--hl-type) 32%, transparent);
+    white-space: nowrap;
+  }
+  .svp-legend {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 0.35rem 0.55rem;
+    flex-wrap: wrap;
+    padding: 0.24rem 0.65rem;
+    background: color-mix(in oklab, var(--bg-panel) 72%, var(--bg-code));
+    border-bottom: 1px solid var(--border);
+    font-size: 0.69rem;
+    color: var(--fg-muted);
+  }
+  .svp-legend-note {
+    color: var(--fg-faint);
+  }
+  .svp-legend-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.24rem;
+    padding: 0.04rem 0.34rem;
+    border-radius: 4px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .svp-legend-chip code {
+    font-family: var(--font-mono);
+    color: var(--fg);
+    font-size: 0.69rem;
   }
   .svp-style {
     font-family: var(--font-mono);
@@ -677,6 +818,10 @@
   .svp-cm-wrap :global(.svp-cm-line-hole) {
     background: color-mix(in oklab, var(--warn) 12%, transparent);
   }
+  .svp-cm-wrap :global(.svp-cm-line-escape) {
+    background: color-mix(in oklab, var(--hl-type) 7%, transparent);
+    box-shadow: inset 2px 0 0 color-mix(in oklab, var(--hl-type) 55%, transparent);
+  }
   .svp-cm-wrap :global(.svp-cm-badge) {
     position: absolute;
     left: 0.75rem;
@@ -710,6 +855,15 @@
     background: color-mix(in oklab, var(--warn) 18%, transparent);
     color: var(--warn);
     font-size: 0.7rem;
+  }
+  .svp-cm-wrap :global(.svp-cm-escape) {
+    padding: 0.02rem 0.42rem;
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--hl-type) 13%, transparent);
+    border: 1px solid color-mix(in oklab, var(--hl-type) 34%, transparent);
+    color: var(--hl-type);
+    font-size: 0.66rem;
+    letter-spacing: 0.01em;
   }
   .svp-cm-wrap :global(.svp-cm-error) {
     padding: 0.02rem 0.42rem;

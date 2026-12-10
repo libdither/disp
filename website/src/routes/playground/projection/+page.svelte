@@ -26,7 +26,10 @@
   import { eolSlotExtension, wrapEolSlot } from '$lib/editor/disp-language'
   import { editorDiagExtensions, setEditorDiags, type EditorDiag } from '$lib/playground/editor-ext'
   import {
+    DISP_DIALECT_VIEWS,
+    FAMILIAR_SKIN_VIEWS,
     SYNTAX_VIEWS,
+    classifyEscapeLines,
     tokenizeViewLine,
     type SyntaxViewId
   } from '$lib/editor/syntax-view'
@@ -38,6 +41,14 @@
   } from '$lib/editor/bidirectional-lens'
   import { loadLensWasm, type LensWasmEngine } from '$lib/disp/lens-wasm'
   import { loadSynWasm, type SynWasmEngine } from '$lib/disp/syn-wasm'
+  import {
+    buildLinkedProvenanceDecos,
+    captureViewMorphSnapshot,
+    playViewMorph,
+    tokenTextAtPos,
+    type LinkedProvenance
+  } from '$lib/editor/view-morph'
+  import { synWasmAutocompleteExtension } from '$lib/editor/syn-wasm-cm'
 
   interface Showcase {
     id: string
@@ -148,17 +159,20 @@ test apply_twice(succ, 3) = 5
     }
   ]
 
-  const VIEW_OPTIONS = SYNTAX_VIEWS.filter((v) => v.id !== 'disp')
+  const DIALECT_OPTIONS = DISP_DIALECT_VIEWS.filter((v) => v.id !== 'disp')
+  const SKIN_OPTIONS = FAMILIAR_SKIN_VIEWS
 
   let engine = $state.raw<LensWasmEngine | null>(null)
   let synEngine = $state.raw<SynWasmEngine | null>(null)
   let wasmErr = $state<string | null>(null)
   let showcaseId = $state(SHOWCASES[0].id)
   let viewId = $state<SyntaxViewId>(SHOWCASES[0].defaultView)
+  let legendOverride = $state<boolean | null>(null)
   let dispSource = $state(SHOWCASES[0].source)
   let projection = $state.raw<LensProjection | null>(null)
   let lastPut = $state.raw<ProjectionPutResult | null>(null)
   let outcome = $state.raw<RunOutcome | null>(null)
+  let linked = $state.raw<LinkedProvenance | null>(null)
   let lawCheck = $state<{
     getPut: boolean
     putGet: boolean
@@ -171,6 +185,7 @@ test apply_twice(succ, 3) = 5
   let dispApi: EditorApi | undefined
   let viewHost: HTMLDivElement | undefined
   let viewCm: EditorView | undefined
+  let cancelMorph: (() => void) | null = null
   let suppressViewEvent = false
   let lastSyncedDisp = ''
   let lastSyncedView: SyntaxViewId | '' = ''
@@ -178,8 +193,24 @@ test apply_twice(succ, 3) = 5
 
   const activeShowcase = $derived(SHOWCASES.find((s) => s.id === showcaseId) ?? SHOWCASES[0])
   const viewMeta = $derived(SYNTAX_VIEWS.find((v) => v.id === viewId) ?? SYNTAX_VIEWS[1])
+  const showLegend = $derived(legendOverride ?? (viewId === 'compact' || viewId === 'dense'))
   const passCount = $derived(outcome?.tests.filter((t) => t.pass).length ?? 0)
   const failCount = $derived(outcome?.tests.filter((t) => !t.pass).length ?? 0)
+
+  function scopeNamesForCompletion(): string[] {
+    const names = new Set<string>()
+    if (projection) {
+      for (const it of projection.cst.items) {
+        if (it.name) names.add(it.name)
+      }
+    }
+    if (outcome) {
+      for (const d of outcome.defs) {
+        if (d.name) names.add(d.name)
+      }
+    }
+    return [...names]
+  }
 
   const setLangEff = StateEffect.define<SyntaxViewId>()
   const langField = StateField.define<SyntaxViewId>({
@@ -215,8 +246,10 @@ test apply_twice(succ, 3) = 5
 
   interface WbInlineBadge {
     line: number
+    kind: 'hint' | 'escape'
     text: string
     detail?: string
+    title?: string
   }
 
   class WbHintWidget extends WidgetType {
@@ -226,12 +259,18 @@ test apply_twice(succ, 3) = 5
       this.badge = badge
     }
     override eq(other: WbHintWidget): boolean {
-      return this.badge.text === other.badge.text && this.badge.detail === other.badge.detail
+      return (
+        this.badge.kind === other.badge.kind &&
+        this.badge.text === other.badge.text &&
+        this.badge.detail === other.badge.detail &&
+        this.badge.title === other.badge.title
+      )
     }
     override toDOM(): HTMLElement {
       const el = document.createElement('span')
-      el.className = 'wb-cm-hint'
+      el.className = this.badge.kind === 'escape' ? 'wb-cm-escape' : 'wb-cm-hint'
       el.textContent = this.badge.detail ? `${this.badge.text} · ${this.badge.detail}` : this.badge.text
+      if (this.badge.title) el.title = this.badge.title
       return wrapEolSlot(el)
     }
   }
@@ -248,8 +287,14 @@ test apply_twice(succ, 3) = 5
           for (const sp of sorted) {
             if (sp.line < 1 || sp.line > tr.state.doc.lines) continue
             const ln = tr.state.doc.line(sp.line)
-            b.add(ln.from, ln.from, Decoration.line({ class: 'wb-cm-line-hint' }))
-            b.add(ln.to, ln.to, Decoration.widget({ widget: new WbHintWidget(sp), side: 1 }))
+            b.add(
+              ln.from,
+              ln.from,
+              Decoration.line({ class: sp.kind === 'escape' ? 'wb-cm-line-escape' : 'wb-cm-line-hint' })
+            )
+            if (sp.text) {
+              b.add(ln.to, ln.to, Decoration.widget({ widget: new WbHintWidget(sp), side: 1 }))
+            }
           }
           next = b.finish()
         }
@@ -259,7 +304,60 @@ test apply_twice(succ, 3) = 5
     provide: (f) => EditorView.decorations.from(f)
   })
 
-  const dispExtensions = editorDiagExtensions()
+  // Cross-pane linked provenance decorations (highlights matching item + semantic token in both panes)
+  const setLinkedEff = StateEffect.define<DecorationSet>()
+  const linkedField = StateField.define<DecorationSet>({
+    create: () => Decoration.none,
+    update(deco, tr) {
+      let next = tr.docChanged ? deco.map(tr.changes) : deco
+      for (const e of tr.effects) {
+        if (e.is(setLinkedEff)) next = e.value
+      }
+      return next
+    },
+    provide: (f) => EditorView.decorations.from(f)
+  })
+
+  function updateLinkedFromEditor(ed: EditorView, pos: number, side: 'canon' | 'view') {
+    if (!projection || pos < 0 || pos > ed.state.doc.length) {
+      if (linked !== null) linked = null
+      return
+    }
+    const lnNo = ed.state.doc.lineAt(pos).number
+    const sp = projection.spans.find((s) =>
+      side === 'canon'
+        ? lnNo >= s.canonStartLine && lnNo <= s.canonEndLine
+        : lnNo >= s.viewStartLine && lnNo <= s.viewEndLine
+    )
+    if (!sp) {
+      if (linked !== null) linked = null
+      return
+    }
+    const tok = tokenTextAtPos(ed.state.doc, pos, side === 'canon' ? 'disp' : viewId)
+    if (linked && linked.canonId === sp.canonId && linked.tokenText === tok) return
+    linked = { canonId: sp.canonId, tokenText: tok }
+  }
+
+  function makeLinkedDomHandlers(side: 'canon' | 'view') {
+    return EditorView.domEventHandlers({
+      mousemove(ev, view) {
+        const pos = view.posAtCoords({ x: ev.clientX, y: ev.clientY })
+        if (pos != null) updateLinkedFromEditor(view, pos, side)
+      },
+      mouseleave() {
+        linked = null
+      }
+    })
+  }
+
+  const dispExtensions = [
+    ...editorDiagExtensions(),
+    linkedField,
+    makeLinkedDomHandlers('canon'),
+    EditorView.updateListener.of((upd) => {
+      if (upd.selectionSet) updateLinkedFromEditor(upd.view, upd.state.selection.main.head, 'canon')
+    })
+  ]
 
   function diagsFromOutcome(out: RunOutcome): EditorDiag[] {
     const diags: EditorDiag[] = []
@@ -376,11 +474,22 @@ test apply_twice(succ, 3) = 5
     const proj = projectDispWithLens(src, vid, eng, sEng)
     projection = proj
     const curText = viewCm?.state.doc.toString() ?? ''
+    const viewSwitched = Boolean(lastSyncedView && vid !== lastSyncedView && src === lastSyncedDisp)
     const needsSync =
       vid !== lastSyncedView ||
       src !== lastSyncedDisp ||
       (proj.synRecoveryCount > 0 && curText !== proj.text)
     if (needsSync && viewCm) {
+      const prevLang = lastSyncedView
+      const prevSpans = projection?.spans
+      const beforeSnap =
+        viewSwitched && prevLang && viewHost
+          ? captureViewMorphSnapshot(viewCm, viewHost, prevLang, prevSpans)
+          : null
+      if (cancelMorph) {
+        cancelMorph()
+        cancelMorph = null
+      }
       lastSyncedDisp = src
       lastSyncedView = vid
       lastPut = null
@@ -390,6 +499,9 @@ test apply_twice(succ, 3) = 5
         effects: setLangEff.of(vid)
       })
       suppressViewEvent = false
+      if (beforeSnap && viewHost) {
+        cancelMorph = playViewMorph(viewCm, viewHost, beforeSnap, vid, proj.spans)
+      }
     } else if (viewCm) {
       viewCm.dispatch({ effects: setLangEff.of(vid) })
     }
@@ -410,7 +522,7 @@ test apply_twice(succ, 3) = 5
     }
   })
 
-  // Render inline CodeMirror hints for `syn_engine.wasm` delimiter recoveries and pending holes
+  // Render inline CodeMirror hints for `syn_engine.wasm` delimiter recoveries, pending holes, & @disp islands
   $effect(() => {
     const cm = viewCm
     const proj = projection
@@ -423,6 +535,7 @@ test apply_twice(succ, 3) = 5
         if (r.action.kind === 'PendingHole' && !used.has(r.viewStartLine)) {
           badges.push({
             line: r.viewStartLine,
+            kind: 'hint',
             text: '✎ buffering',
             detail: r.parseError
           })
@@ -435,13 +548,42 @@ test apply_twice(succ, 3) = 5
         const exp = sp.recoveredMissing.map((m) => `'${m.expected}'`).join(', ')
         badges.push({
           line: sp.viewEndLine,
+          kind: 'hint',
           text: `⚠ missing ${exp}`,
           detail: 'recovered by syn_engine.wasm'
         })
         used.add(sp.viewEndLine)
       }
     }
+    const docLines: string[] = []
+    for (let lnNo = 1; lnNo <= cm.state.doc.lines; lnNo++) docLines.push(cm.state.doc.line(lnNo).text)
+    for (const [lnNo, kind] of classifyEscapeLines(docLines)) {
+      if (used.has(lnNo)) continue
+      badges.push({
+        line: lnNo,
+        kind: 'escape',
+        text: kind === 'begin' || kind === 'single' ? 'disp passthrough' : '',
+        title: 'Disp-only construct — preserved verbatim across views'
+      })
+      used.add(lnNo)
+    }
     cm.dispatch({ effects: setHintsEff.of(badges) })
+  })
+
+  // Keep cross-pane linked item + token highlights synced across Canonical Disp and Target View
+  $effect(() => {
+    const proj = projection
+    const lk = linked
+    const vid = viewId
+    const dispView = dispApi?.view()
+    if (dispView) {
+      const decos = buildLinkedProvenanceDecos(dispView.state.doc, 'disp', proj?.spans, lk, 'canon')
+      dispView.dispatch({ effects: setLinkedEff.of(decos) })
+    }
+    if (viewCm) {
+      const decos = buildLinkedProvenanceDecos(viewCm.state.doc, vid, proj?.spans, lk, 'view')
+      viewCm.dispatch({ effects: setLinkedEff.of(decos) })
+    }
   })
 
   onMount(() => {
@@ -458,8 +600,16 @@ test apply_twice(succ, 3) = 5
           langField,
           tokenField,
           hintsField,
+          linkedField,
+          makeLinkedDomHandlers('view'),
+          synWasmAutocompleteExtension(
+            () => synEngine,
+            () => viewId,
+            () => scopeNamesForCompletion()
+          ),
           ...eolSlotExtension,
           EditorView.updateListener.of((upd) => {
+            if (upd.selectionSet) updateLinkedFromEditor(upd.view, upd.state.selection.main.head, 'view')
             if (upd.docChanged && !suppressViewEvent) {
               applyViewEdit(upd.state.doc.toString())
             }
@@ -493,6 +643,7 @@ test apply_twice(succ, 3) = 5
 
   onDestroy(() => {
     clearTimeout(runTimer)
+    cancelMorph?.()
     viewCm?.destroy()
   })
 
@@ -523,9 +674,9 @@ test apply_twice(succ, 3) = 5
       {#if synEngine}
         <span
           class="wb-pill ok"
-          title="Compiled from {synEngine.manifest.source} ({synEngine.manifest.sourceSha}) via Disp Flywheel -> WebAssembly 1.0 ({synEngine.manifest.bytes} bytes, {synEngine.extensions.length} progressive SynExts)"
+          title="Compiled from {synEngine.manifest.source} ({synEngine.manifest.sourceSha}) via Disp Flywheel -> WebAssembly 1.0 ({synEngine.manifest.bytes} bytes, {synEngine.extensions.length} progressive SynExts, {synEngine.bisynDialects().length} BiSyn dialects)"
         >
-          syn_engine.wasm · {(synEngine.manifest.bytes / 1024).toFixed(1)} KB · {synEngine.extensions.length} SynExts · {synEngine.dialects().length} dialects
+          syn_engine.wasm · {(synEngine.manifest.bytes / 1024).toFixed(1)} KB · {synEngine.bisynDialects().length} BiSyn · {Object.keys(synEngine.manifest.exports).length} exports
         </span>
       {/if}
     </div>
@@ -537,18 +688,37 @@ test apply_twice(succ, 3) = 5
           </button>
         {/each}
       </div>
-      <div class="wb-group" role="tablist" aria-label="Target representation">
-        {#each VIEW_OPTIONS as v (v.id)}
-          <button
-            role="tab"
-            class="wb-chip lang"
-            class:on={v.id === viewId}
-            aria-selected={v.id === viewId}
-            onclick={() => (viewId = v.id)}
-          >
-            {v.label}
-          </button>
-        {/each}
+      <div class="wb-view-groups" role="tablist" aria-label="Target representation">
+        <div class="wb-group">
+          <span class="wb-group-lbl" title="Same Disp semantics in compact or token-dense form">Dialects</span>
+          {#each DIALECT_OPTIONS as v (v.id)}
+            <button
+              role="tab"
+              class="wb-chip lang"
+              class:on={v.id === viewId}
+              aria-selected={v.id === viewId}
+              title={v.summary}
+              onclick={() => (viewId = v.id)}
+            >
+              {v.label}
+            </button>
+          {/each}
+        </div>
+        <div class="wb-group">
+          <span class="wb-group-lbl" title="Pure Disp expressions in familiar language syntax">Skins</span>
+          {#each SKIN_OPTIONS as v (v.id)}
+            <button
+              role="tab"
+              class="wb-chip lang"
+              class:on={v.id === viewId}
+              aria-selected={v.id === viewId}
+              title={v.summary}
+              onclick={() => (viewId = v.id)}
+            >
+              {v.label}
+            </button>
+          {/each}
+        </div>
       </div>
     </div>
     <p class="wb-blurb">
@@ -584,7 +754,16 @@ test apply_twice(succ, 3) = 5
     <section class="wb-pane" aria-label="{viewMeta.label} editable projection">
       <div class="wb-pane-hd">
         <span class="wb-pane-title">
-          {viewMeta.label} Projection <span class="wb-tag accent">live editable lens</span>
+          {viewMeta.label} {viewMeta.group === 'dialect' ? 'Dialect' : 'Skin'}
+          <span class="wb-tag accent">live editable lens</span>
+          <button
+            class="wb-legend-btn"
+            class:on={showLegend}
+            onclick={() => (legendOverride = !showLegend)}
+            title="Toggle quick syntax cheat sheet for {viewMeta.label}"
+          >
+            Legend
+          </button>
         </span>
         <span class="wb-pane-sub">
           {#if lastPut && lastPut.pendingHoleCount > 0}
@@ -596,10 +775,18 @@ test apply_twice(succ, 3) = 5
           {:else if lastPut}
             Patched Disp in {lastPut.wasmMs.toFixed(2)}ms WASM
           {:else if projection}
-            Projected in {projection.wasmMs.toFixed(2)}ms WASM · edit directly!
+            Projected in {projection.wasmMs.toFixed(2)}ms WASM · hover tokens to link!
           {/if}
         </span>
       </div>
+      {#if showLegend}
+        <div class="wb-legend" aria-label="{viewMeta.label} syntax legend">
+          <span class="wb-legend-note">{viewMeta.summary}:</span>
+          {#each viewMeta.cheatSheet as item (item.syntax)}
+            <span class="wb-legend-chip"><code>{item.syntax}</code> <span>{item.meaning}</span></span>
+          {/each}
+        </div>
+      {/if}
       <div class="wb-pane-ed wb-cm-host" bind:this={viewHost}></div>
     </section>
   </main>
@@ -742,6 +929,69 @@ test apply_twice(succ, 3) = 5
     align-items: center;
     gap: 0.3rem;
     flex-wrap: wrap;
+  }
+  .wb-view-groups {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+  }
+  .wb-group-lbl {
+    font-size: 0.66rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--fg-faint);
+    padding-right: 0.1rem;
+  }
+  .wb-legend-btn {
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 0.08rem 0.42rem;
+    font-size: 0.67rem;
+    font-weight: 500;
+    color: var(--fg-muted);
+    cursor: pointer;
+  }
+  .wb-legend-btn:hover {
+    color: var(--fg);
+    border-color: var(--border-strong);
+  }
+  .wb-legend-btn.on {
+    color: var(--accent);
+    border-color: color-mix(in oklab, var(--accent) 42%, transparent);
+    background: color-mix(in oklab, var(--accent) 12%, transparent);
+  }
+  .wb-legend {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 0.32rem 0.5rem;
+    flex-wrap: wrap;
+    padding: 0.25rem 0.7rem;
+    background: color-mix(in oklab, var(--bg-panel) 72%, var(--bg-code));
+    border-bottom: 1px solid var(--border);
+    font-size: 0.69rem;
+    color: var(--fg-muted);
+  }
+  .wb-legend-note {
+    color: var(--fg-faint);
+  }
+  .wb-legend-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.24rem;
+    padding: 0.04rem 0.34rem;
+    border-radius: 4px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .wb-legend-chip code {
+    font-family: var(--font-mono);
+    color: var(--fg);
+    font-size: 0.69rem;
   }
   .wb-chip {
     background: var(--bg-panel);
@@ -1060,6 +1310,36 @@ test apply_twice(succ, 3) = 5
   }
   :global(.wb-cm-line-hint) {
     background: color-mix(in oklab, var(--warn) 10%, transparent);
+  }
+  :global(.wb-cm-line-escape) {
+    background: color-mix(in oklab, var(--hl-type) 7%, transparent);
+    box-shadow: inset 2px 0 0 color-mix(in oklab, var(--hl-type) 55%, transparent);
+  }
+  :global(.wb-cm-escape) {
+    position: absolute;
+    left: 0.75rem;
+    bottom: -0.2em;
+    display: inline-block;
+    max-width: max(0px, calc(var(--eol-avail, 44ch) - 1.1rem));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0.03rem 0.44rem;
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    line-height: 1.35;
+    color: var(--hl-type);
+    background: color-mix(in oklab, var(--hl-type) 13%, transparent);
+    border: 1px solid color-mix(in oklab, var(--hl-type) 34%, transparent);
+  }
+  :global(.wb-linked-line) {
+    background: color-mix(in oklab, var(--accent) 8%, transparent);
+  }
+  :global(.wb-linked-tok) {
+    background: color-mix(in oklab, var(--accent) 24%, transparent);
+    border-radius: 3px;
+    box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent) 45%, transparent);
   }
   :global(.wb-cm-hint) {
     position: absolute;

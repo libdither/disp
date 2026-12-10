@@ -50,7 +50,12 @@
     setActiveSynGrammar,
     synAnalyzerField
   } from '$lib/editor/syn-analyzer'
-  import { SYNTAX_VIEWS, type SyntaxViewId } from '$lib/editor/syntax-view'
+  import {
+    DISP_DIALECT_VIEWS,
+    FAMILIAR_SKIN_VIEWS,
+    SYNTAX_VIEWS,
+    type SyntaxViewId
+  } from '$lib/editor/syntax-view'
   import { playgroundChrome } from '$lib/playground/chrome.svelte'
 
   const DEFAULT_WS_PATH = '/lib/tests/playground.disp'
@@ -1468,7 +1473,7 @@
       ...SYNTAX_VIEWS.map((v) => ({
         id: `view-${v.id}`,
         title: `View: ${v.label}`,
-        detail: v.id === 'disp' ? 'editable canonical Disp buffer' : 'external read-only syntax projection (never clobbers Disp)',
+        detail: `${v.group === 'dialect' ? 'Disp dialect' : 'Familiar skin'} · ${v.summary}`,
         run: () => setSyntaxView(v.id)
       })),
       { id: 'shot', title: 'Export screenshot…', detail: 'render this file as a styled PNG card', run: openScreenshot },
@@ -1977,14 +1982,21 @@
         <select
           class="stsyn"
           class:active-view={syntaxView !== 'disp'}
-          aria-label="External syntax view"
-          title="External read-only syntax projection (canonical source stays Disp — never clobbers your edits)"
+          aria-label="Syntax view"
+          title="Bidirectional syntax view over canonical Disp (edit directly — untouched lines stay verbatim)"
           value={syntaxView}
           onchange={(e) => setSyntaxView((e.currentTarget as HTMLSelectElement).value as SyntaxViewId)}
         >
-          {#each SYNTAX_VIEWS as v}
-            <option value={v.id}>View: {v.label}</option>
-          {/each}
+          <optgroup label="Disp Dialects">
+            {#each DISP_DIALECT_VIEWS as v}
+              <option value={v.id}>View: {v.label}</option>
+            {/each}
+          </optgroup>
+          <optgroup label="Familiar Skins (Disp subset)">
+            {#each FAMILIAR_SKIN_VIEWS as v}
+              <option value={v.id}>Skin: {v.label}</option>
+            {/each}
+          </optgroup>
         </select>
       {:else}
         <span class="native-syn" title="This file uses a carved #syntax frontend (open from Presets). External View projection applies to Disp files.">

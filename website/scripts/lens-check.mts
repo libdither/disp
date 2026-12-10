@@ -314,4 +314,22 @@ for (const v of SYNTAX_VIEWS) {
   )
 }
 
+// 13. All 8 BiSyn dialects + grammar-derived `vm_complete_at` cursor autocomplete in `syn_engine.wasm`
+for (const d of ['disp', 'compact', 'dense', 'haskell', 'rust', 'python', 'scheme', 'elixir'] as const) {
+  assert(synEngine.hasBiSynDialect(d), `syn_engine.wasm exposes BiSyn dialect '${d}'`)
+}
+for (const [dialect, prefix, expectedTok] of [
+  ['compact', 'if b ', '?'],
+  ['haskell', 'if b ', 'then'],
+  ['rust', 'if b { 1 } ', 'else'],
+  ['elixir', 'fn x ', '->'],
+  ['dense', '', '?']
+] as const) {
+  const comp = synEngine.completeAt(dialect, 'expr', prefix, true)
+  assert(
+    comp.expected.includes(expectedTok),
+    `syn_engine.wasm completeAt(${dialect}, '${prefix}') includes '${expectedTok}' (got [${comp.expected.join(', ')}])`
+  )
+}
+
 console.log('\nAll bidirectional lens + sub-item retentive + syn_engine.wasm checks passed!')
