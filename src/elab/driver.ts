@@ -6,8 +6,9 @@
 // Surface syntax (lexing, parsing, desugaring) lives behind `Frontend`
 // (`src/core/frontend.ts`), defaulting to `dispFrontend` (`src/frontend/disp.ts`).
 
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { dirname, resolve as pathResolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import { type Tree, defaultSession } from "../eval/eager.js"
 import type { Session, EvalStats } from "../eval/types.js"
 import type { Frontend, FrontendModule, FrontendEnv, FrontendResolver, CoreItem, CoreGiven, BundleVariantMeta } from "../core/frontend.js"
@@ -51,6 +52,18 @@ import { isKernelTrusted } from "../core/provenance.js"
 import { printValue, formatWhy } from "../format/print.js"
 import { explainCoreFailure, extractWaitHandler } from "./diag.js"
 import type { Expr } from "../parse.js"
+
+const DISP_REPO_ROOT = pathResolve(dirname(fileURLToPath(import.meta.url)), "../..")
+
+function resolveModulePath(baseDir: string, reqPath: string): string {
+  const local = pathResolve(baseDir, reqPath)
+  if (existsSync(local)) return local
+  if (/^(lib|core|std)\//.test(reqPath)) {
+    const stdlib = pathResolve(DISP_REPO_ROOT, reqPath)
+    if (existsSync(stdlib)) return stdlib
+  }
+  return local
+}
 
 // Parsed-module cache keyed by (frontend name, absolute path) for pure-JS frontends.
 // Session-scoped frontends (Disp-hosted parsers whose CoreTreeExpr holds arena handles)
@@ -569,7 +582,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
   }
 
   function resolveUse(path: string, raw = false, fills?: Map<string, Tree>, fillEntries?: Map<string, ScopeEntry>): ScopeEntry {
-    const abs = pathResolve(dirStack[dirStack.length - 1], path)
+    const abs = resolveModulePath(dirStack[dirStack.length - 1], path)
     const rawSrc = readFileSync(abs, "utf-8")
     const fallbackFe = resolveFrontend(abs, curFrontend)
     const { fe: childFrontend, body: childSrc } = resolveHeaderFrontend(rawSrc, dirname(abs), fallbackFe)

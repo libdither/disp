@@ -1,41 +1,45 @@
 // Universal raw tree-calculus primitives (`core/primitives.disp`).
 // Shared verbatim by the verified core (`core/kernel.disp`), `lib/surface.disp`,
 // `lib/`, the native frontend, and the Wasm compiler.
-// lint-allow-file(no-trivial-alias)
-// lint-allow-file(prefer-impl-namespace)
+// Unified across raw bootstrap (`use raw "prelude.disp"`) and post-hoc checked (`use "prelude.disp"`).
+// lint-allow-file(no-trivial-alias, prefer-impl-namespace, no-tree-type)
+open use "surface_core.disp"
+
 raw open use raw "../core/primitives.disp"
 
-raw true := true
-raw false := false
-raw test := test
-raw triage := triage
-raw select := select
-raw select_lazy := select_lazy
-raw cond_t := cond_t
-raw cond_f := cond_f
-raw cond := cond
-raw pair := pair
-raw pair_fst := pair_fst
-raw pair_snd := pair_snd
-raw and := and
-raw or := or
-raw not := not
-raw wait := wait
-raw omega := omega
-raw fix := fix
-raw is_leaf := is_leaf
-raw is_stem := is_stem
-raw is_fork := is_fork
-raw stem_child := stem_child
-raw zero := zero
-raw succ := succ
-raw nat_pred := nat_pred
-raw is_zero := is_zero
-raw is_succ := is_succ
-raw nil := nil
-raw cons := cons
-raw is_nil := is_nil
-raw tree_eq := tree_eq
-raw tree_lt := tree_lt
-raw nat_le := nat_le
-raw nat_lt := nat_lt
+raw true : Bool := true
+raw false : Bool := false
+raw test : Implicit({A} => A -> A) := test
+raw triage : Tree -> (Tree -> Tree) -> (Tree -> Tree -> Tree) -> Tree -> Tree := triage
+raw select : Implicit({A} => A -> A -> Tree -> A) := select
+raw select_lazy : Implicit({A} => (Unit -> A) -> (Unit -> A) -> Tree -> A) := select_lazy
+raw cond_t : Implicit({A} => Implicit({B} => A -> B -> A)) := cond_t
+raw cond_f : Implicit({A} => Implicit({B} => A -> B -> B)) := cond_f
+raw cond : Implicit({A} => Tree -> A -> A -> A) := cond
+raw pair : Implicit({A} => Implicit({B} => A -> B -> Pair(A, B))) := pair
+raw pair_fst : Implicit({A} => Implicit({B} => Pair(A, B) -> A)) := pair_fst
+raw pair_snd : Implicit({A} => Implicit({B} => Pair(A, B) -> B)) := pair_snd
+raw and : Bool -> Bool -> Bool := and
+raw or : Bool -> Bool -> Bool := or
+raw not : Bool -> Bool := not
+raw wait : (Tree -> Tree -> Tree) -> Tree -> Tree -> Tree := wait
+raw seal : Tree -> Tree -> Tree := seal
+raw omega : Tree := omega
+raw fix : Tree := fix
+raw is_leaf : Tree -> Bool := is_leaf
+raw is_stem : Tree -> Bool := is_stem
+raw is_fork : Tree -> Bool := is_fork
+raw stem_child : Tree -> Tree := stem_child
+raw zero : Nat := zero
+raw succ : Nat -> Nat := succ
+raw nat_pred : Nat -> Nat := nat_pred
+raw is_zero : Tree -> Bool := is_zero
+raw is_succ : Tree -> Bool := is_succ
+raw nil : Implicit({A} => List(A)) := nil
+raw cons : Implicit({A} => A -> List(A) -> List(A)) := cons
+raw is_nil : Tree -> Bool := is_nil
+raw tree_eq : Tree -> Tree -> Bool := tree_eq
+raw tree_lt : Tree -> Tree -> Bool := tree_lt
+raw nat_le : Nat -> Nat -> Bool := nat_le
+// lint-allow(no-bare-leaf)
+raw nat_lt : Nat -> Nat -> Bool := {a, b} => (nat_le : Nat -> Nat -> Bool)(t(t, a), b)

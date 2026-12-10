@@ -11,7 +11,9 @@
 /// Stage-1 native binaries for `x86_emit_fo_mod`, `x86_emit_fo_mod_opt`, and `core_extract_from_art`
 /// are bootstrapped once per process and executed directly on silicon with zero Cranelift/Wasm.
 
-import { dirname, join, resolve } from "node:path"
+import { createHash } from "node:crypto"
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { basename, dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parseProgram } from "../compile.js"
 import type { CertKind } from "../core/provenance.js"
@@ -150,10 +152,354 @@ interface CachedCertHarness {
 
 const CERT_HARNESS_CACHE = new Map<string, CachedCertHarness>()
 
-/// Clear the in-process Stage-1 native compiler & cert-harness caches (useful for cold bootstrap benchmarks).
-export function clearX86BootstrapCache(): void {
+// ---- Content-Hashed Persistent Disk Cache (`.disp-cache/x86-bootstrap/`) ----
+
+const X86_CACHE_SCHEMA_VERSION = "v1"
+
+const X86_BOOTSTRAP_SEED_FILES = [
+  "lib/x86/isa.disp",
+  "lib/x86/emit.disp",
+  "lib/x86/fo_x86.disp",
+  "lib/wasm/u64.disp",
+  "lib/enum.disp",
+  "lib/prelude.disp",
+  "lib/list.disp",
+  "lib/raw_util.disp",
+  "core/primitives.disp",
+  "lib/option.disp",
+] as const
+
+const CORE_EXTRACT_SEED_FILES = [
+  "lib/flywheel/core_extract.disp",
+  "lib/frontend/cir.disp",
+  "lib/frontend/bracket.disp",
+  "lib/frontend/state.disp",
+  "lib/frontend/module.disp",
+] as const
+
+const CERT_HARNESS_SEED_FILES = [
+  "core/kernel.lock.json",
+  "lib/wasm/fo_compiler.disp",
+  "lib/frontend/cir.disp",
+  "lib/frontend/bracket.disp",
+  "lib/flywheel/tactics.disp",
+  "lib/wasm/fo_opt.disp",
+  "lib/search/egraph.disp",
+  "lib/wasm/isa.disp",
+  "lib/wasm/eval.disp",
+  "lib/wasm/u64.disp",
+] as const
+
+/// Current disk-cache schema version tag (hoisted function for cyclic ESM safety).
+export function x86CacheSchemaVersion(): string {
+  return X86_CACHE_SCHEMA_VERSION
+}
+
+/// Return true unless `DISP_X86_CACHE=0` explicitly disables persistent x86/frontend/pure-wasm disk caching.
+export function x86DiskCacheEnabled(): boolean {
+  return process.env.DISP_X86_CACHE !== "0"
+}
+
+/// Directory storing content-hashed x86 bootstrap, cert-harness, frontend, and pure-wasm cache artifacts.
+export function x86CacheDir(repoRoot: string = DEFAULT_ROOT): string {
+  return join(resolve(repoRoot), ".disp-cache", "x86-bootstrap")
+}
+
+function collectDispTransitiveDeps(repoRoot: string, seedRelPaths: readonly string[]): Array<{ rel: string; abs: string }> {
+  const root = resolve(repoRoot)
+  const visited = new Set<string>()
+  const entries: Array<{ rel: string; abs: string }> = []
+  const stack: string[] = seedRelPaths.map(p => resolve(root, p))
+
+  while (stack.length > 0) {
+    const abs = stack.pop()!
+    if (visited.has(abs)) continue
+    visited.add(abs)
+    const rel = relative(root, abs).replace(/\\/g, "/")
+    entries.push({ rel, abs })
+
+    if (!abs.endsWith(".disp") || !existsSync(abs)) continue
+    let text: string
+    try {
+      text = readFileSync(abs, "utf8")
+    } catch {
+      continue
+    }
+    const stripped = text.replace(/\/\/[^\n]*/g, "")
+    const re = /\buse\s+(?:raw\s+)?"([^"]+)"/g
+    let m: RegExpExecArray | null
+    while ((m = re.exec(stripped)) !== null) {
+      const depAbs = resolve(dirname(abs), m[1]!)
+      if (!visited.has(depAbs) && existsSync(depAbs)) {
+        stack.push(depAbs)
+      }
+    }
+  }
+
+  entries.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))
+  return entries
+}
+
+/// Compute a deterministic SHA-256 hex digest over schema version, platform/arch, `extraParts`,
+/// and the transitive `.disp` closure of `seedRelPaths` under `repoRoot`.
+export function hashDispCacheKey(
+  repoRoot: string,
+  namespace: string,
+  seedRelPaths: readonly string[],
+  extraParts: readonly string[] = [],
+): string {
+  const h = createHash("sha256")
+  h.update(namespace).update("\0")
+  h.update(X86_CACHE_SCHEMA_VERSION).update("\0")
+  h.update(process.platform).update("\0")
+  h.update(process.arch).update("\0")
+  for (const extra of extraParts) {
+    h.update(extra).update("\0")
+  }
+  for (const { rel, abs } of collectDispTransitiveDeps(repoRoot, seedRelPaths)) {
+    h.update(rel).update("\0")
+    try {
+      h.update(readFileSync(abs))
+    } catch {
+      h.update("<MISSING>")
+    }
+    h.update("\0")
+  }
+  return h.digest("hex").slice(0, 32)
+}
+
+/// Read and parse a JSON disk cache artifact, returning `null` on missing/corrupt/unreadable files.
+export function readX86DiskCacheJson<T>(
+  filePath: string,
+  reviver?: (key: string, value: unknown) => unknown,
+): T | null {
+  try {
+    if (!existsSync(filePath)) return null
+    const raw = readFileSync(filePath, "utf8")
+    return JSON.parse(raw, reviver) as T
+  } catch {
+    return null
+  }
+}
+
+/// Atomically write a JSON disk cache artifact via `<file>.tmp.<pid>` + `renameSync`,
+/// and prune stale entries of the same `<prefix>-<sha>.json` family beyond 2 newest files.
+export function writeX86DiskCacheJson(
+  filePath: string,
+  data: unknown,
+  replacer?: (key: string, value: unknown) => unknown,
+): void {
+  const tmpPath = `${filePath}.tmp.${process.pid}`
+  try {
+    const dir = dirname(filePath)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(tmpPath, JSON.stringify(data, replacer), "utf8")
+    renameSync(tmpPath, filePath)
+    const name = basename(filePath)
+    const m = /^([a-z0-9_-]+)-[0-9a-f]{32}\.json$/.exec(name)
+    if (m) {
+      const prefix = `${m[1]}-`
+      const siblings = readdirSync(dir)
+        .filter(f => f.startsWith(prefix) && f.endsWith(".json") && f !== name)
+        .map(f => {
+          const full = join(dir, f)
+          try {
+            return { full, mtimeMs: statSync(full).mtimeMs }
+          } catch {
+            return { full, mtimeMs: 0 }
+          }
+        })
+        .sort((a, b) => b.mtimeMs - a.mtimeMs)
+      for (const stale of siblings.slice(1)) {
+        try {
+          rmSync(stale.full, { force: true })
+        } catch {
+          // ignore
+        }
+      }
+    }
+  } catch {
+    try {
+      rmSync(tmpPath, { force: true })
+    } catch {
+      // ignore cleanup error
+    }
+  }
+}
+
+/// Deterministic SHA-256 key for the Stage-1/2 x86-64 bootstrap compiler (`bootstrap-<sha>.json`).
+export function getX86BootstrapCacheKey(repoRoot: string = DEFAULT_ROOT): string {
+  return hashDispCacheKey(repoRoot, "bootstrap", X86_BOOTSTRAP_SEED_FILES)
+}
+
+function getCoreExtractCacheKey(repoRoot: string): string {
+  return hashDispCacheKey(repoRoot, "core-extract", CORE_EXTRACT_SEED_FILES, [
+    getX86BootstrapCacheKey(repoRoot),
+    "core_extract_from_art_arity",
+  ])
+}
+
+function getCertHarnessCacheKey(repoRoot: string): string {
+  return hashDispCacheKey(repoRoot, "cert-harness", CERT_HARNESS_SEED_FILES)
+}
+
+interface DiskBootstrapCache {
+  version: string
+  key: string
+  mode: "emit_fo_mod" | "two_pass"
+  emitFoBytes?: string
+  emitFoTconstsTernary?: string[]
+  emitFoOptBytes?: string
+  emitFoOptTconstsTernary?: string[]
+  selfOptReport?: {
+    rawBytes: number
+    stage2Bytes: number
+    stage3Bytes: number
+    fixpoint: boolean
+  }
+  compBytes?: string
+  compTconstsTernary?: string[]
+  emitBytes?: string
+  emitTconstsTernary?: string[]
+}
+
+interface DiskCoreExtractCache {
+  version: string
+  key: string
+  entrypoint: "core_extract_from_art_arity"
+  coreExtractBytes: string
+  coreExtractTconstsTernary: string[]
+}
+
+interface DiskCertHarnessCache {
+  version: string
+  key: string
+  verifyCoreModTernary: string
+  verifyOptModTernary: string
+  cirCoreToTreeTernary: string
+  proposeFoCandsTernary: string
+}
+
+function isStringArray(v: unknown): v is string[] {
+  return Array.isArray(v) && v.every(x => typeof x === "string")
+}
+
+function decodeBase64NonEmpty(b64: unknown): Uint8Array | null {
+  if (typeof b64 !== "string" || b64.length === 0) return null
+  const buf = Buffer.from(b64, "base64")
+  if (buf.length === 0) return null
+  return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
+}
+
+function loadStage1BootstrapFromDisk(repoRoot: string): CachedBootstrap | null {
+  const t0 = performance.now()
+  const key = getX86BootstrapCacheKey(repoRoot)
+  const filePath = join(x86CacheDir(repoRoot), `bootstrap-${key}.json`)
+  const parsed = readX86DiskCacheJson<DiskBootstrapCache>(filePath)
+  if (!parsed || parsed.version !== X86_CACHE_SCHEMA_VERSION || parsed.key !== key) return null
+
+  if (parsed.mode === "emit_fo_mod") {
+    const emitFoBytes = decodeBase64NonEmpty(parsed.emitFoBytes)
+    if (!emitFoBytes || !isStringArray(parsed.emitFoTconstsTernary)) return null
+    let emitFoOptBytes: Uint8Array | undefined
+    let emitFoOptTconstsTernary: string[] | undefined
+    if (parsed.emitFoOptBytes !== undefined || parsed.emitFoOptTconstsTernary !== undefined) {
+      const optBytes = decodeBase64NonEmpty(parsed.emitFoOptBytes)
+      if (!optBytes || !isStringArray(parsed.emitFoOptTconstsTernary)) return null
+      emitFoOptBytes = optBytes
+      emitFoOptTconstsTernary = parsed.emitFoOptTconstsTernary
+    }
+    return {
+      mode: "emit_fo_mod",
+      emitFoBytes,
+      emitFoTconstsTernary: parsed.emitFoTconstsTernary,
+      emitFoOptBytes,
+      emitFoOptTconstsTernary,
+      selfOptReport: parsed.selfOptReport,
+      bootstrapMs: performance.now() - t0,
+    }
+  }
+
+  if (parsed.mode === "two_pass") {
+    const compBytes = decodeBase64NonEmpty(parsed.compBytes)
+    const emitBytes = decodeBase64NonEmpty(parsed.emitBytes)
+    if (!compBytes || !emitBytes || !isStringArray(parsed.compTconstsTernary) || !isStringArray(parsed.emitTconstsTernary)) {
+      return null
+    }
+    return {
+      mode: "two_pass",
+      compBytes,
+      compTconstsTernary: parsed.compTconstsTernary,
+      emitBytes,
+      emitTconstsTernary: parsed.emitTconstsTernary,
+      bootstrapMs: performance.now() - t0,
+    }
+  }
+
+  return null
+}
+
+function saveStage1BootstrapToDisk(repoRoot: string, cached: CachedBootstrap): void {
+  const key = getX86BootstrapCacheKey(repoRoot)
+  const filePath = join(x86CacheDir(repoRoot), `bootstrap-${key}.json`)
+  const payload: DiskBootstrapCache = {
+    version: X86_CACHE_SCHEMA_VERSION,
+    key,
+    mode: cached.mode,
+    ...(cached.emitFoBytes ? { emitFoBytes: Buffer.from(cached.emitFoBytes).toString("base64") } : {}),
+    ...(cached.emitFoTconstsTernary ? { emitFoTconstsTernary: cached.emitFoTconstsTernary } : {}),
+    ...(cached.emitFoOptBytes ? { emitFoOptBytes: Buffer.from(cached.emitFoOptBytes).toString("base64") } : {}),
+    ...(cached.emitFoOptTconstsTernary ? { emitFoOptTconstsTernary: cached.emitFoOptTconstsTernary } : {}),
+    ...(cached.selfOptReport ? { selfOptReport: cached.selfOptReport } : {}),
+    ...(cached.compBytes ? { compBytes: Buffer.from(cached.compBytes).toString("base64") } : {}),
+    ...(cached.compTconstsTernary ? { compTconstsTernary: cached.compTconstsTernary } : {}),
+    ...(cached.emitBytes ? { emitBytes: Buffer.from(cached.emitBytes).toString("base64") } : {}),
+    ...(cached.emitTconstsTernary ? { emitTconstsTernary: cached.emitTconstsTernary } : {}),
+  }
+  writeX86DiskCacheJson(filePath, payload)
+}
+
+function loadCoreExtractFromDisk(repoRoot: string): { bytes: Uint8Array; tconstsTernary: string[] } | null {
+  const key = getCoreExtractCacheKey(repoRoot)
+  const filePath = join(x86CacheDir(repoRoot), `core-extract-${key}.json`)
+  const parsed = readX86DiskCacheJson<DiskCoreExtractCache>(filePath)
+  if (
+    !parsed
+    || parsed.version !== X86_CACHE_SCHEMA_VERSION
+    || parsed.key !== key
+    || parsed.entrypoint !== "core_extract_from_art_arity"
+  ) {
+    return null
+  }
+  const bytes = decodeBase64NonEmpty(parsed.coreExtractBytes)
+  if (!bytes || !isStringArray(parsed.coreExtractTconstsTernary)) return null
+  return { bytes, tconstsTernary: parsed.coreExtractTconstsTernary }
+}
+
+function saveCoreExtractToDisk(repoRoot: string, bytes: Uint8Array, tconstsTernary: string[]): void {
+  const key = getCoreExtractCacheKey(repoRoot)
+  const filePath = join(x86CacheDir(repoRoot), `core-extract-${key}.json`)
+  const payload: DiskCoreExtractCache = {
+    version: X86_CACHE_SCHEMA_VERSION,
+    key,
+    entrypoint: "core_extract_from_art_arity",
+    coreExtractBytes: Buffer.from(bytes).toString("base64"),
+    coreExtractTconstsTernary: tconstsTernary,
+  }
+  writeX86DiskCacheJson(filePath, payload)
+}
+
+/// Clear the in-process Stage-1 native compiler & cert-harness caches (and optionally `.disp-cache/x86-bootstrap/`).
+export function clearX86BootstrapCache(opts?: { clearDisk?: boolean; repoRoot?: string }): void {
   BOOTSTRAP_CACHE.clear()
   CERT_HARNESS_CACHE.clear()
+  if (opts?.clearDisk) {
+    try {
+      rmSync(x86CacheDir(opts.repoRoot ?? DEFAULT_ROOT), { recursive: true, force: true })
+    } catch {
+      // ignore
+    }
+  }
 }
 
 /// Return true if Stage-1 x86-64 bootstrap artifacts are already warm in this process for `repoRoot`.
@@ -320,6 +666,7 @@ function ensureStage1EmitFoOpt(repoRoot: string, cached: CachedBootstrap): { byt
     }
     cached.emitFoOptBytes = boot.x86DecodeDispBytes!(p2.left)
     cached.emitFoOptTconstsTernary = decodeHandleList(boot, p2.right).map(h => boot.dumpTernary(h))
+    if (x86DiskCacheEnabled()) saveStage1BootstrapToDisk(repoRoot, cached)
     return { bytes: cached.emitFoOptBytes, tconstsTernary: cached.emitFoOptTconstsTernary }
   } finally {
     boot.dispose()
@@ -328,9 +675,21 @@ function ensureStage1EmitFoOpt(repoRoot: string, cached: CachedBootstrap): { byt
 
 /// Lazily bootstrap Stage-1 native x86-64 for `lib/flywheel/core_extract.disp:core_extract_from_art_arity`
 /// so pure-Disp multi-file `CoreExpr -> FO_IR` extraction runs natively on silicon!
-function ensureStage1CoreExtract(repoRoot: string, cached: CachedBootstrap): { bytes: Uint8Array; tconstsTernary: string[] } | null {
-  if (cached.coreExtractBytes && cached.coreExtractTconstsTernary) {
+function ensureStage1CoreExtract(
+  repoRoot: string,
+  cached: CachedBootstrap,
+  forceCold = false,
+): { bytes: Uint8Array; tconstsTernary: string[] } | null {
+  if (!forceCold && cached.coreExtractBytes && cached.coreExtractTconstsTernary) {
     return { bytes: cached.coreExtractBytes, tconstsTernary: cached.coreExtractTconstsTernary }
+  }
+  if (!forceCold && x86DiskCacheEnabled()) {
+    const diskHit = loadCoreExtractFromDisk(repoRoot)
+    if (diskHit) {
+      cached.coreExtractBytes = diskHit.bytes
+      cached.coreExtractTconstsTernary = diskHit.tconstsTernary
+      return diskHit
+    }
   }
   const emitter = ensureStage1EmitFoOpt(repoRoot, cached)
     ?? (cached.emitFoBytes && cached.emitFoTconstsTernary
@@ -354,6 +713,9 @@ function ensureStage1CoreExtract(repoRoot: string, cached: CachedBootstrap): { b
     if (p.tag !== "fork") return null
     cached.coreExtractBytes = boot.x86DecodeDispBytes!(p.left)
     cached.coreExtractTconstsTernary = decodeHandleList(boot, p.right).map(h => boot.dumpTernary(h))
+    if (x86DiskCacheEnabled()) {
+      saveCoreExtractToDisk(repoRoot, cached.coreExtractBytes, cached.coreExtractTconstsTernary)
+    }
     return { bytes: cached.coreExtractBytes, tconstsTernary: cached.coreExtractTconstsTernary }
   } finally {
     boot.dispose()
@@ -414,16 +776,28 @@ export function createX86Compiler(opts: {
   const wantBootstrap = opts.bootstrap ?? true
 
   let cached: CachedBootstrap | null = null
+  let forceColdCoreExtract = Boolean(opts.forceCold)
   if (wantBootstrap) {
     const probe = wasmEvalBackend.createSession()
     const supported = Boolean(probe.x86Supported?.())
     probe.dispose()
     if (supported) {
-      if (opts.forceCold || !BOOTSTRAP_CACHE.has(repoRoot)) {
+      if (!opts.forceCold && BOOTSTRAP_CACHE.has(repoRoot)) {
+        cached = BOOTSTRAP_CACHE.get(repoRoot)!
+      } else if (!opts.forceCold && x86DiskCacheEnabled()) {
+        const diskHit = loadStage1BootstrapFromDisk(repoRoot)
+        if (diskHit) {
+          cached = diskHit
+          BOOTSTRAP_CACHE.set(repoRoot, cached)
+        } else {
+          cached = buildStage1Bootstrap(repoRoot)
+          BOOTSTRAP_CACHE.set(repoRoot, cached)
+          saveStage1BootstrapToDisk(repoRoot, cached)
+        }
+      } else {
         cached = buildStage1Bootstrap(repoRoot)
         BOOTSTRAP_CACHE.set(repoRoot, cached)
-      } else {
-        cached = BOOTSTRAP_CACHE.get(repoRoot)!
+        if (x86DiskCacheEnabled()) saveStage1BootstrapToDisk(repoRoot, cached)
       }
     }
   }
@@ -618,7 +992,8 @@ export function createX86Compiler(opts: {
       const optArityH = encodeOptArity(targetSession, arity)
       let resH: number
       if (cached && targetSession.x86Supported?.()) {
-        const extBin = ensureStage1CoreExtract(repoRoot, cached)
+        const extBin = ensureStage1CoreExtract(repoRoot, cached, forceColdCoreExtract)
+        forceColdCoreExtract = false
         if (extBin) {
           const tconsts = extBin.tconstsTernary.map(t => targetSession.loadTernary(t))
           const exec = targetSession.x86ExecTreeBytes!(extBin.bytes, tconsts, [modArtHandle, fnNameH, optArityH])
@@ -681,18 +1056,66 @@ export interface X86CertHarness {
 }
 
 /// Load the kernel-checked structural verifiers (`Fo.verify_core_mod`, `Fo.verify_opt_mod`),
-/// pure-Disp `cir_core_to_tree`, and `fw_propose_fo_candidates` into `session` (cached per process).
-export function loadX86CertHarness(session: WasmEvalSession, repoRoot: string = DEFAULT_ROOT): X86CertHarness {
+/// pure-Disp `cir_core_to_tree`, and `fw_propose_fo_candidates` into `session`
+/// (cached per process and on disk under `.disp-cache/x86-bootstrap/cert-harness-<sha>.json`
+/// unless `opts.forceCold`, `opts.verifyReplay`, `DISP_VERIFY_REPLAY=1`, or `DISP_X86_CACHE=0`).
+export function loadX86CertHarness(
+  session: WasmEvalSession,
+  repoRoot: string = DEFAULT_ROOT,
+  opts: { forceCold?: boolean; verifyReplay?: boolean } = {},
+): X86CertHarness {
   const key = resolve(repoRoot)
-  const hit = CERT_HARNESS_CACHE.get(key)
-  if (hit) {
-    return {
-      verifyCoreModFn: session.loadTernary(hit.verifyCoreModTernary),
-      verifyOptModFn: session.loadTernary(hit.verifyOptModTernary),
-      cirCoreToTreeFn: session.loadTernary(hit.cirCoreToTreeTernary),
-      proposeFoCandsFn: session.loadTernary(hit.proposeFoCandsTernary),
+  const replay = Boolean(opts.verifyReplay) || process.env.DISP_VERIFY_REPLAY === "1"
+  const allowMemRead = !opts.forceCold && !replay
+  const allowDiskRead = !opts.forceCold && !replay && x86DiskCacheEnabled()
+  const allowDiskWrite = !replay && x86DiskCacheEnabled()
+
+  if (allowMemRead) {
+    const hit = CERT_HARNESS_CACHE.get(key)
+    if (hit) {
+      return {
+        verifyCoreModFn: session.loadTernary(hit.verifyCoreModTernary),
+        verifyOptModFn: session.loadTernary(hit.verifyOptModTernary),
+        cirCoreToTreeFn: session.loadTernary(hit.cirCoreToTreeTernary),
+        proposeFoCandsFn: session.loadTernary(hit.proposeFoCandsTernary),
+      }
     }
   }
+
+  const diskKey = (allowDiskRead || allowDiskWrite) ? getCertHarnessCacheKey(key) : ""
+  const diskPath = diskKey ? join(x86CacheDir(key), `cert-harness-${diskKey}.json`) : ""
+
+  if (allowDiskRead && diskPath) {
+    const parsed = readX86DiskCacheJson<DiskCertHarnessCache>(diskPath)
+    if (
+      parsed
+      && parsed.version === X86_CACHE_SCHEMA_VERSION
+      && parsed.key === diskKey
+      && typeof parsed.verifyCoreModTernary === "string" && parsed.verifyCoreModTernary.length > 0
+      && typeof parsed.verifyOptModTernary === "string" && parsed.verifyOptModTernary.length > 0
+      && typeof parsed.cirCoreToTreeTernary === "string" && parsed.cirCoreToTreeTernary.length > 0
+      && typeof parsed.proposeFoCandsTernary === "string" && parsed.proposeFoCandsTernary.length > 0
+    ) {
+      try {
+        const harness: X86CertHarness = {
+          verifyCoreModFn: session.loadTernary(parsed.verifyCoreModTernary),
+          verifyOptModFn: session.loadTernary(parsed.verifyOptModTernary),
+          cirCoreToTreeFn: session.loadTernary(parsed.cirCoreToTreeTernary),
+          proposeFoCandsFn: session.loadTernary(parsed.proposeFoCandsTernary),
+        }
+        CERT_HARNESS_CACHE.set(key, {
+          verifyCoreModTernary: parsed.verifyCoreModTernary,
+          verifyOptModTernary: parsed.verifyOptModTernary,
+          cirCoreToTreeTernary: parsed.cirCoreToTreeTernary,
+          proposeFoCandsTernary: parsed.proposeFoCandsTernary,
+        })
+        return harness
+      } catch {
+        // Corrupt ternary payload on disk — fall through and rebuild via kernel-checked `parseProgram`
+      }
+    }
+  }
+
   const decls = parseProgram(
     [
       `open use "${join(key, "lib/wasm/fo_compiler.disp")}"`,
@@ -704,7 +1127,7 @@ export function loadX86CertHarness(session: WasmEvalSession, repoRoot: string = 
       `_propose_fo_cands := fw_propose_fo_candidates`,
     ].join("\n") + "\n",
     join(key, "_x86_cert_harness.disp"),
-    { session: session as unknown as Session<Tree> },
+    { session: session as unknown as Session<Tree>, verifyReplay: replay },
   ) as unknown as Array<{ kind: string; name: string; tree: number }>
   const by = new Map(decls.filter(d => d.kind === "Def").map(d => [d.name, d.tree]))
   const harness: X86CertHarness = {
@@ -713,12 +1136,24 @@ export function loadX86CertHarness(session: WasmEvalSession, repoRoot: string = 
     cirCoreToTreeFn: by.get("_cir_core_to_tree")!,
     proposeFoCandsFn: by.get("_propose_fo_cands")!,
   }
-  CERT_HARNESS_CACHE.set(key, {
+  const serialized: CachedCertHarness = {
     verifyCoreModTernary: session.dumpTernary(harness.verifyCoreModFn),
     verifyOptModTernary: session.dumpTernary(harness.verifyOptModFn),
     cirCoreToTreeTernary: session.dumpTernary(harness.cirCoreToTreeFn),
     proposeFoCandsTernary: session.dumpTernary(harness.proposeFoCandsFn),
-  })
+  }
+  if (!replay) {
+    CERT_HARNESS_CACHE.set(key, serialized)
+  }
+  // Only persist AFTER `parseProgram` succeeded (verified by kernel).
+  if (allowDiskWrite && diskPath) {
+    const payload: DiskCertHarnessCache = {
+      version: X86_CACHE_SCHEMA_VERSION,
+      key: diskKey,
+      ...serialized,
+    }
+    writeX86DiskCacheJson(diskPath, payload)
+  }
   return harness
 }
 

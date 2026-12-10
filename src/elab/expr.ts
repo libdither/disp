@@ -170,9 +170,9 @@ function exprToCirInner(
         const rhsE = e.x
         const valueTypeOfPair = (): string | null => {
           const ta = typeName(typeOf(lhsE, lookupEntry))
-          if (ta && ta !== "Type") return ta
+          if (ta && ta !== "Type" && ta !== "Tree") return ta
           const tb = typeName(typeOf(rhsE, lookupEntry))
-          if (tb && tb !== "Type") return tb
+          if (tb && tb !== "Type" && tb !== "Tree") return tb
           return null
         }
         const isNumLit = (x: Expr, n?: number): boolean => x.tag === "num" && (n === undefined || x.value === n)
@@ -183,7 +183,8 @@ function exprToCirInner(
           while (head.tag === "app") head = head.f
           if (head.tag === "var") {
             const n = head.name.startsWith(SUGAR_PREFIX) ? head.name.slice(SUGAR_PREFIX.length) : head.name
-            if (/^[A-Z]/.test(n) && typeName(typeOf(x, lookupEntry)) == null) return true
+            const leafName = n.includes(".") ? n.slice(n.lastIndexOf(".") + 1) : n
+            if (/^[A-Z]/.test(leafName) && typeName(typeOf(x, lookupEntry)) == null) return true
           }
           return false
         }
