@@ -190,6 +190,7 @@ raw let rec first_go := {g, seen, s} =>
 		Syn.Delim(l, _x, _r) => [l]
 		Syn.Sync(_slot, x) => first_go(g, seen, x)
 		Syn.Build(_ctor, x) => first_go(g, seen, x)
+		Syn.Perm(_k, x) => first_go(g, seen, x)
 		Syn.NoNewline(x) => first_go(g, seen, x)
 		Syn.PeekBalanced(o, _c, _f, _x) => [o]
 		Syn.OptLit(txt, _pd) => [txt]

@@ -188,6 +188,7 @@ raw export Enum.new("Syn", Enum.fix({Self} => <
 	Delim : [Str, Self, Str]
 	Sync  : [Str, Self]
 	Build : [Str, Self]
+	Perm  : [Str, Self]
 	NoNewline : [Self]
 	PeekBalanced : [Str, Str, Str, Self]
 	OptLit : [Str, Bool]
@@ -228,6 +229,7 @@ raw handle1 : {tag : Str, rw : Syn -> Syn} -> Syn -> Syn :=>
 			Syn.Delim(l, x, r) => Syn.Delim(l, go(x), r)
 			Syn.Sync(slot, x) => Syn.Sync(slot, go(x))
 			Syn.Build(ctor, x) => Syn.Build(ctor, go(x))
+			Syn.Perm(k, x) => Syn.Perm(k, go(x))
 			Syn.NoNewline(x) => Syn.NoNewline(go(x))
 			Syn.PeekBalanced(o, c, f, x) => Syn.PeekBalanced(o, c, f, go(x))
 			Syn.OptLit(txt, pd) => Syn.OptLit(txt, pd)
@@ -254,6 +256,7 @@ raw handle2 : {tag : Str, rw : Syn -> Syn -> Syn} -> Syn -> Syn :=>
 			Syn.Delim(l, x, r) => Syn.Delim(l, go(x), r)
 			Syn.Sync(slot, x) => Syn.Sync(slot, go(x))
 			Syn.Build(ctor, x) => Syn.Build(ctor, go(x))
+			Syn.Perm(k, x) => Syn.Perm(k, go(x))
 			Syn.NoNewline(x) => Syn.NoNewline(go(x))
 			Syn.PeekBalanced(o, c, f, x) => Syn.PeekBalanced(o, c, f, go(x))
 			Syn.OptLit(txt, pd) => Syn.OptLit(txt, pd)
@@ -281,6 +284,7 @@ raw handle3 : {tag : Str, rw : Syn -> Syn -> Syn -> Syn} -> Syn -> Syn :=>
 			Syn.Delim(l, x, r) => Syn.Delim(l, go(x), r)
 			Syn.Sync(slot, x) => Syn.Sync(slot, go(x))
 			Syn.Build(ctor, x) => Syn.Build(ctor, go(x))
+			Syn.Perm(k, x) => Syn.Perm(k, go(x))
 			Syn.NoNewline(x) => Syn.NoNewline(go(x))
 			Syn.PeekBalanced(o, c, f, x) => Syn.PeekBalanced(o, c, f, go(x))
 			Syn.OptLit(txt, pd) => Syn.OptLit(txt, pd)
@@ -310,6 +314,7 @@ raw escape_unhandled : {cmt : Str} -> Syn -> Syn :=>
 			Syn.Delim(l, x, r) => Syn.Delim(l, go(x), r)
 			Syn.Sync(slot, x) => Syn.Sync(slot, go(x))
 			Syn.Build(ctor, x) => Syn.Build(ctor, go(x))
+			Syn.Perm(k, x) => Syn.Perm(k, go(x))
 			Syn.NoNewline(x) => Syn.NoNewline(go(x))
 			Syn.PeekBalanced(o, c, f, x) => Syn.PeekBalanced(o, c, f, go(x))
 			Syn.OptLit(txt, pd) => Syn.OptLit(txt, pd)
@@ -360,7 +365,18 @@ raw eval_syn : {alg : ParseAlg} -> Syn -> Tree :=>
 			Syn.Local(f, x) => alg.local(f, go(x))
 			Syn.Delim(l, x, r) => alg.delim(l, x, r, go(x))
 			Syn.Sync(slot, x) => alg.sync(slot, x, go(x))
-			Syn.Build(_ctor, x) => go(x)
+			Syn.Build(ctor, x) =>
+				if (x.fst == "Chain") { go(x) }
+				else {
+					alg.map_iso(PartialIso.new{
+						to   := {v} => Some(pair(ctor, v))
+						from := {c} => if (is_fork(c) && c.fst == ctor) { Some(c.snd) } else { None }
+					}, go(x))
+				}
+			Syn.Perm(k, x) =>
+				if (k == "swap") { alg.map_iso(swap_iso, go(x)) }
+				else if (k == "rot3") { alg.map_iso(rot3_iso, go(x)) }
+				else { go(x) }
 			Syn.NoNewline(x) => go(x)
 			Syn.PeekBalanced(_o, _c, _f, x) => go(x)
 			Syn.OptLit(txt, _pd) => alg.opt_lit(txt)

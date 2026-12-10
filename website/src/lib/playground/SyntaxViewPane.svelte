@@ -323,6 +323,7 @@
       doc: '',
       extensions: [
         lineNumbers(),
+        EditorView.lineWrapping,
         highlightActiveLine(),
         highlightActiveLineGutter(),
         history(),
@@ -505,17 +506,17 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.5rem;
-    padding: 0.34rem 0.65rem;
+    gap: 0.4rem;
+    padding: 0.3rem 0.6rem;
     background: var(--bg-elev);
     border-bottom: 1px solid var(--border);
-    font-size: 0.74rem;
+    font-size: 0.72rem;
     flex-wrap: wrap;
   }
   .svp-info {
     display: flex;
     align-items: center;
-    gap: 0.45rem;
+    gap: 0.35rem;
     min-width: 0;
     flex-wrap: wrap;
   }
