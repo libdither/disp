@@ -72,6 +72,7 @@ const FILE_WEIGHTS: Record<string, number> = {
   "tests/cubical.test.disp": 340,
   "search/repr_binnat.test.disp": 290,
   "tests/presheaf.test.disp": 240,
+  "tests/presheaf_ext.test.disp": 240,
   "domain.test.disp": 85,
   "tests/core_stack.test.disp": 65,
   "theories/theories.test.disp": 60,
