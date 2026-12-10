@@ -20,7 +20,7 @@
 #       each to a name — `r_a := <expr>` — instead of writing `test`s whose failures
 #       you then have to tell apart. Answers are labelled, so nothing is ambiguous.
 #   -t  timeout in seconds (default 120)
-#   -m  systemd MemoryMax (default 6G; swap capped at 1G)
+#   -m  systemd MemoryMax (default 6G; swap disabled)
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 RAW=0 TIMEOUT=120 MEM=6G PRINT=""
@@ -49,7 +49,7 @@ UNIT="disp-probe-$$-$RANDOM"
 START=$(date +%s)
 PRINT_ARG=(); [ -n "$PRINT" ] && PRINT_ARG=("--print=$PRINT")
 OUT="$(cd "$REPO" && python scripts/rss_run.py timeout "$TIMEOUT" systemd-run --user --scope -q --unit="$UNIT" \
-  -p MemoryMax="$MEM" -p MemorySwapMax=1G \
+  -p MemoryMax="$MEM" -p MemorySwapMax=0 \
   npx tsx src/run.ts "${PRINT_ARG[@]}" "$DIR/root.disp" 2>&1)"
 CODE=$?
 SECS=$(( $(date +%s) - START ))
