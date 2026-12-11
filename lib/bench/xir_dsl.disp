@@ -14,7 +14,7 @@ raw let X_SH24 := U64.of_nat(24)
 raw let X_SH32 := U64.of_nat(32)
 
 /// Construct an exact 64-bit `U64` from 8 big-endian bytes `(b7..b0)` in `0..255` (fast, zero large unary Nats).
-raw u64_be :: {b7 : Nat, b6 : Nat, b5 : Nat, b4 : Nat, b3 : Nat, b2 : Nat, b1 : Nat, b0 : Nat} -> U64 :=> {
+raw word_be :: {b7 : Nat, b6 : Nat, b5 : Nat, b4 : Nat, b3 : Nat, b2 : Nat, b1 : Nat, b0 : Nat} -> U64 :=> {
 	let lo := U64.bit_or(
 		U64.bit_or(U64.of_nat(b0), U64.shl(U64.of_nat(b1), X_SH8)),
 		U64.bit_or(U64.shl(U64.of_nat(b2), X_SH16), U64.shl(U64.of_nat(b3), X_SH24))
@@ -28,7 +28,7 @@ raw u64_be :: {b7 : Nat, b6 : Nat, b5 : Nat, b4 : Nat, b3 : Nat, b2 : Nat, b1 : 
 
 /// Construct an `XIr.Const` holding exact big-endian IEEE-754 `F64` (or `U64`) bytes.
 raw f64_be :: {b7 : Nat, b6 : Nat, b5 : Nat, b4 : Nat, b3 : Nat, b2 : Nat, b1 : Nat, b0 : Nat} -> XIr :=>
-	XIr.Const(u64_be(b7, b6, b5, b4, b3, b2, b1, b0))
+	XIr.Const(word_be(b7, b6, b5, b4, b3, b2, b1, b0))
 
 /// Small integer constant `XIr.Const(U64.of_nat(n))`.
 raw xk :: {n : Nat} -> XIr :=> XIr.Const(U64.of_nat(n))
@@ -139,7 +139,7 @@ raw xir_write_i64 :: {out_slot : Nat, val_e : XIr, buf_off : Nat, sv : Nat, sc :
 		xir_write_u64(out_slot, xv(sv), buf_off, sv, sc)
 	])
 
-raw let XIR_U64_1E9 := XIr.Const(u64_be(0, 0, 0, 0, 59, 154, 202, 0))
+raw let XIR_U64_1E9 := XIr.Const(word_be(0, 0, 0, 0, 59, 154, 202, 0))
 raw let XIR_F64_HALF := f64_be(63, 224, 0, 0, 0, 0, 0, 0)
 
 /// Append IEEE-754 `F64` `f_e` formatted with 9 decimal places + `\n` at `xv(out_slot)`.

@@ -7,7 +7,7 @@ raw open use raw "../raw_util.disp"
 raw open use raw "../x86/lower.disp"
 raw open use raw "xir_dsl.disp"
 
-raw let NB_DEFAULT_N := XIr.Const(u64_be(0, 0, 0, 0, 0, 76, 75, 64)) // 5_000_000
+raw let NB_DEFAULT_N := XIr.Const(word_be(0, 0, 0, 0, 0, 76, 75, 64)) // 5_000_000
 raw let NB_DT        := f64_be(63, 132, 122, 225, 71, 174, 20, 123)  // 0.01
 raw let NB_HALF      := f64_be(63, 224, 0, 0, 0, 0, 0, 0)            // 0.5
 raw let NB_SUN_M     := f64_be(64, 67, 189, 60, 201, 190, 69, 222)   // 4 * PI^2

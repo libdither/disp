@@ -5,7 +5,7 @@ raw open use raw "../prelude.disp"
 raw open use raw "../x86/lower.disp"
 raw open use raw "xir_dsl.disp"
 
-raw let SIEVE_DEFAULT_N := XIr.Const(u64_be(0, 0, 0, 0, 0, 15, 66, 64)) // 1_000_000
+raw let SIEVE_DEFAULT_N := XIr.Const(word_be(0, 0, 0, 0, 0, 15, 66, 64)) // 1_000_000
 
 /// Byte-packed Sieve of Eratosthenes `XIr` body: RDI = N (or 0 for default 1,000,000), returns prime count.
 raw sieve_x86_ir :: XIr := xseq([

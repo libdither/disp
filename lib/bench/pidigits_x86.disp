@@ -9,8 +9,8 @@ raw open use raw "xir_dsl.disp"
 //   [0 .. 65535]     stdout output buffer (ASCII digits + `\n`)
 //   words [8192 ..]  spigot array `a[0 .. len-1]` (64-bit words, starting at byte 65536)
 
-raw let PIDIGITS_DEFAULT_N := XIr.Const(u64_be(0, 0, 0, 0, 0, 0, 3, 232)) // 1000
-raw let PIDIGITS_ARR_BASE  := XIr.Const(u64_be(0, 0, 0, 0, 0, 0, 32, 0))  // word 8192 (byte 65536)
+raw let PIDIGITS_DEFAULT_N := XIr.Const(word_be(0, 0, 0, 0, 0, 0, 3, 232)) // 1000
+raw let PIDIGITS_ARR_BASE  := XIr.Const(word_be(0, 0, 0, 0, 0, 0, 32, 0))  // word 8192 (byte 65536)
 
 /// Spigot pi-digits `XIr` body: RDI = N (default 1000), writes N ASCII digits + `\n` to `[R8..R8+RAX)`.
 raw pidigits_x86_ir :: XIr := xseq([
