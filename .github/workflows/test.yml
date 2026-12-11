@@ -547,7 +547,7 @@ jobs:
             to_entries[] |
             select(
               .value.result != "success" and
-              not(.value.result == "skipped" and ($expected[.key] == "false"))
+              ((.value.result == "skipped" and ($expected[.key] == "false")) | not)
             ) |
             "\(.key)=\(.value.result) (expected=\($expected[.key]))"
           ' <<<"$NEEDS")
