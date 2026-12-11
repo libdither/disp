@@ -109,13 +109,62 @@ raw let rec meta_check_spec_sound_targets := {base_handles, spec, targets} =>
 		else { meta_check_spec_sound_targets(base_handles, spec, targets.tail) }
 	}
 
-/// Monadic per-target soundness check yielding an `IO.monotonic_ns` GC boundary after each target
+/// Monadic single-target soundness check yielding `IO.monotonic_ns` between e-graph, base x86, and memo x86 TV passes.
+raw meta_check_spec_sound_one_io := {base_handles, spec, tgt} => {
+	let verify_opt := MetaBaseHandles.verify_opt(base_handles)
+	let opt_pseudos := MetaBaseHandles.opt_pseudos(base_handles)
+	let opt_pseudos_memo := MetaBaseHandles.opt_pseudos_memo(base_handles)
+	let assemble_pseudos := MetaBaseHandles.assemble_pseudos(base_handles)
+	let verify_lower_mod := MetaBaseHandles.verify_lower_mod(base_handles)
+	let verify_lower_mod_memo := MetaBaseHandles.verify_lower_mod_memo(base_handles)
+	let eg_rules := MetaOptSpec.eg_rules(spec)
+	let x86_peeps := MetaOptSpec.x86_peeps(spec)
+	let use_memo := MetaOptSpec.use_memo(spec)
+	let name := MetaTarget.name(tgt)
+	let fo_mod := MetaTarget.fo_mod(tgt)
+	let base_cert := MetaTarget.base_cert(tgt)
+	let eg_ok :=
+		if (not(base_cert) || eg_rules.is_nil) { true }
+		else {
+			let eg_mod := meta_eg_opt_mod_with(eg_rules, fo_mod)
+			eg_mod == fo_mod || verify_opt(fo_mod, eg_mod, meta_id_remap(fo_mod)) == true
+		}
+	_ <- IO.monotonic_ns
+	if (not(eg_ok)) {
+		IO.pure(pair("Err", raw_str_concat(["e-graph rules failed Fo.verify_opt_mod on held-out target ", name])))
+	} else if (x86_peeps.is_nil) {
+		IO.pure(pair("Ok", t))
+	} else {
+		let ((opt_tramp, opt_fns), tconsts) := opt_pseudos(fo_mod)
+		let cand_fns := meta_apply_x86_peeps_mod(x86_peeps, opt_fns)
+		let cand_bytes := assemble_pseudos(opt_tramp, cand_fns)
+		let ok_base := verify_lower_mod(fo_mod, opt_tramp, cand_fns, cand_bytes, tconsts) == true
+		_ <- IO.monotonic_ns
+		if (not(ok_base)) {
+			IO.pure(pair("Err", raw_str_concat(["x86 peephole pass failed x86_verify_lower_mod on held-out target ", name])))
+		} else if (not(use_memo)) {
+			IO.pure(pair("Ok", t))
+		} else {
+			let ((m_tramp, m_fns), m_tc) := opt_pseudos_memo(fo_mod)
+			let m_cand_fns := meta_apply_x86_peeps_mod(x86_peeps, m_fns)
+			let m_bytes := assemble_pseudos(m_tramp, m_cand_fns)
+			let ok_memo := verify_lower_mod_memo(fo_mod, m_tramp, m_cand_fns, m_bytes, m_tc) == true
+			_ <- IO.monotonic_ns
+			if (not(ok_memo)) {
+				IO.pure(pair("Err", raw_str_concat(["x86 peephole pass failed x86_verify_lower_mod on held-out target ", name])))
+			} else {
+				IO.pure(pair("Ok", t))
+			}
+		}
+	}
+}
+
+/// Monadic per-target soundness check yielding `IO.monotonic_ns` GC boundaries between sub-passes
 /// so standalone ELF64 Cheney epoch GC reclaims temporary TV/codegen ASTs across multi-target corpora.
 raw let rec meta_check_spec_sound_targets_io := {base_handles, spec, targets} =>
 	if (targets.is_nil) { IO.pure(pair("Ok", t)) }
 	else {
-		let r := meta_check_spec_sound_one(base_handles, spec, targets.head)
-		_ <- IO.monotonic_ns
+		r <- meta_check_spec_sound_one_io(base_handles, spec, targets.head)
 		if (r.fst != "Ok") { IO.pure(r) }
 		else { meta_check_spec_sound_targets_io(base_handles, spec, targets.tail) }
 	}

@@ -353,13 +353,65 @@ raw let rec meta_compile_cands_go := {tools, base_mod, base_cert, id_remap, from
 		}
 	}
 
-/// Monadic candidate compiler yielding `IO.monotonic_ns` after each tactic so standalone ELF64
-/// Cheney epoch GC reclaims temporary codegen/TV ASTs between tactics (`base`, `opt`, `inline+opt`, `egraph+opt`, `linmem+opt`).
+/// Monadic single-tactic candidate compiler yielding `IO.monotonic_ns` between every heavy
+/// codegen/TV pass (`fo_cert`, `emit_raw`, `emit_opt`, `verify_x86`, `emit_memo`, `verify_x86_memo`)
+/// so standalone ELF64 Cheney epoch GC reclaims temporary ASTs per pass instead of per tactic.
+raw meta_compile_one_cand_io := {tools, base_mod, base_cert, id_remap, from_inc, require_cert, item} => {
+	let (tname, cmod) := item
+	if (from_inc && tname == "base") { IO.pure([]) }
+	else {
+		let emit_raw := MetaTools.emit_raw(tools)
+		let emit_opt := MetaTools.emit_opt(tools)
+		let emit_memo := MetaTools.emit_memo(tools)
+		let sim_x4 := MetaTools.sim_x4(tools)
+		let verify_opt := MetaTools.verify_opt(tools)
+		let verify_x86 := MetaTools.verify_x86(tools)
+		let verify_x86_memo := MetaTools.verify_x86_memo(tools)
+		let cpu_model := MetaTools.cpu_model(tools)
+		let is_orig_base := cmod == base_mod
+		let fo_cert :=
+			if (not(base_cert)) { false }
+			else if (is_orig_base) { true }
+			else {
+				verify_opt(base_mod, cmod, id_remap) == true ||
+				fw_verify_linmem_opt(verify_opt, base_mod, cmod)
+			}
+		_ <- IO.monotonic_ns
+		if (require_cert && not(fo_cert)) { IO.pure([]) }
+		else {
+			let lbl_base := if (from_inc) { raw_str_concat(["inc+", tname]) } else { tname }
+			let raw_art := emit_raw(cmod)
+			let sim_raw := sim_x4(cpu_model, cmod, false)
+			_ <- IO.monotonic_ns
+			let opt_art := emit_opt(cmod)
+			_ <- IO.monotonic_ns
+			let opt_cert := fo_cert && verify_x86(cmod, opt_art.fst, opt_art.snd) == true
+			let sim_opt := sim_x4(cpu_model, cmod, true)
+			_ <- IO.monotonic_ns
+			let c_raw := MetaCand.new(raw_str_concat([lbl_base, "+x86_raw"]), cmod, raw_art.fst, raw_art.snd, sim_raw, fo_cert, is_orig_base)
+			let c_opt := MetaCand.new(raw_str_concat([lbl_base, "+x86_opt"]), cmod, opt_art.fst, opt_art.snd, sim_opt, opt_cert, is_orig_base)
+			if (emit_memo == emit_opt) { IO.pure([c_raw, c_opt]) }
+			else {
+				let memo_art := emit_memo(cmod)
+				_ <- IO.monotonic_ns
+				if (memo_art.fst != opt_art.fst) {
+					let memo_cert := fo_cert && verify_x86_memo(cmod, memo_art.fst, memo_art.snd) == true
+					_ <- IO.monotonic_ns
+					let sim_memo := if (is_zero(sim_opt)) { 0 } else { nat_pred(sim_opt) }
+					let c_memo := MetaCand.new(raw_str_concat([lbl_base, "+x86_memo"]), cmod, memo_art.fst, memo_art.snd, sim_memo, memo_cert, false)
+					IO.pure([c_raw, c_opt, c_memo])
+				} else { IO.pure([c_raw, c_opt]) }
+			}
+		}
+	}
+}
+
+/// Monadic candidate compiler yielding `IO.monotonic_ns` after each heavy codegen/TV pass so
+/// standalone ELF64 Cheney epoch GC reclaims temporary ASTs across all tactics.
 raw let rec meta_compile_cands_io := {tools, base_mod, base_cert, id_remap, from_inc, require_cert, acc_rev, cands} =>
 	if (cands.is_nil) { IO.pure(raw_rev(acc_rev)) }
 	else {
-		let one := meta_compile_cands_go(tools, base_mod, base_cert, id_remap, from_inc, require_cert, [], [cands.head])
-		_ <- IO.monotonic_ns
+		one <- meta_compile_one_cand_io(tools, base_mod, base_cert, id_remap, from_inc, require_cert, cands.head)
 		meta_compile_cands_io(tools, base_mod, base_cert, id_remap, from_inc, require_cert, raw_append(raw_rev(one), acc_rev), cands.tail)
 	}
 
@@ -396,10 +448,11 @@ raw meta_build_local_cands := {tools, base_mod, base_cert, seed_mod, sim_top_k} 
 	}
 }
 
-/// Monadic local candidate builder yielding an `IO` GC boundary after each tactic compilation + TV pass.
+/// Monadic local candidate builder yielding an `IO` GC boundary after candidate proposal and each codegen/TV pass.
 raw meta_build_local_cands_io := {tools, base_mod, base_cert, seed_mod, sim_top_k, require_cert} => {
 	let propose_cands := MetaTools.propose_cands(tools)
 	let raw_fo_cands := meta_dedup_fo_cands([], [], propose_cands(seed_mod))
+	_ <- IO.monotonic_ns
 	let id_remap := meta_id_remap(base_mod)
 	let from_inc := seed_mod != base_mod
 	all_cands <- meta_compile_cands_io(tools, base_mod, base_cert, id_remap, from_inc, require_cert, [], raw_fo_cands)

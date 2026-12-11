@@ -313,7 +313,7 @@ raw let U64_GC_COPY_OFF := U64.shl(U64.of_nat(480), U64.of_nat(20)) // 480 MB: 1
 raw let U64_GC_FWD_OFF := U64.shl(U64.of_nat(608), U64.of_nat(20)) // 608 MB: 384 MB GC fwd table (full 48M arena)
 raw let U64_GC_DEFAULT_THRESH := U64.shl(U64_4, U64.of_nat(20)) // 4M nodes (32 MB GC trigger)
 raw let U64_GC_MAX_LIVE := U64.shl(U64_16, U64.of_nat(20)) // 16M live surviving nodes (128 MB GC_COPY cap)
-raw let U64_GC_MAX_THRESH := U64.shl(U64.of_nat(24), U64.of_nat(20)) // 24M node max GC threshold (half arena)
+raw let U64_GC_MAX_THRESH := U64.shl(U64_8, U64.of_nat(20)) // 8M node max GC threshold (>=40M headroom in 48M arena)
 raw let U64_STR_BUF_CAP := U64.sub(U64.shl(U64_16, U64.of_nat(20)), U64_16) // 16 MB - 16B
 raw let U64_OFF_PATH_BUF := U64.shl(U64_1, U64.of_nat(12)) // 0x1000 (30 KB path_buf #1)
 raw let U64_OFF_PATH_BUF2 := U64.shl(U64.of_nat(34), U64_10) // 0x8800 (30 KB path_buf #2)
@@ -2157,7 +2157,7 @@ raw let RT_IO_GC_ASM := [
 	ElfAsm.EIns(XInstr.StoreIdx(Reg.R10, Reg.RDI, 8, 0, Reg.RDX)),
 	ElfAsm.EIns(XInstr.Ret),
 	ElfAsm.ELbl(LBL_GC_OOM),
-	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64.of_nat(137))),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64.of_nat(138))),
 	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_231)),
 	RAW_SYSCALL,
 
