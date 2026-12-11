@@ -1,0 +1,508 @@
+// Compact pure-Disp surface frontend over `XIr` (`lib/x86/surface.disp`).
+// lint-allow-file(no-trivial-alias, prefer-impl-namespace)
+//
+// Provides:
+//   - Compile-time exact decimal `U64` (`u("5000000")`) and bit-exact IEEE-754 `F64` (`f("4.8414314424647209")`)
+//     parsers in pure Disp (zero large unary Nats, zero manual IEEE byte tables),
+//   - Named register aliases (`r0..r11`, `f0..f11`, `v0..v11`), counted loops (`for_`, `for_step`),
+//     scalar `F64` (`XMM4..15`), 4-wide AVX2+FMA (`YMM4..15`), single-instruction `divmod_u`,
+//     multi-core atomic spin-barrier (`par_barrier`), and compact stdout formatters (`put_s`, `put_u`, `put_i`, `put_f9`),
+//   - One-line ELF64 builders (`elf_u64`, `elf_out`, `elf_stdin`, `elf_par`).
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "isa.disp"
+raw open use raw "emit.disp"
+raw open use raw "lower.disp"
+raw open use raw "elf64.disp"
+
+// Re-export core prelude primitives so benchmark modules need only `open use "../x86/surface.disp"`.
+raw let _re_zero := zero
+raw let _re_succ := succ
+raw let _re_true := true
+raw let _re_false := false
+raw let _re_is_zero := is_zero
+raw let _re_cond := cond
+raw let _re_pair := pair
+raw let _re_cons := cons
+raw let _re_nil := nil
+raw let _re_pair_fst := pair_fst
+raw let _re_pair_snd := pair_snd
+raw let _re_is_leaf := is_leaf
+raw let _re_is_fork := is_fork
+raw let _re_is_stem := is_stem
+raw let _re_stem_child := stem_child
+raw let _re_tree_eq := tree_eq
+raw let _re_fix := fix
+
+raw zero := _re_zero
+raw succ := _re_succ
+raw true := _re_true
+raw false := _re_false
+raw is_zero := _re_is_zero
+raw cond := _re_cond
+raw pair := _re_pair
+raw cons := _re_cons
+raw nil := _re_nil
+raw nat_add := raw_nat_add
+raw nat_sub := raw_nat_sub
+raw nat_mul := raw_nat_mul
+raw pair_fst := _re_pair_fst
+raw pair_snd := _re_pair_snd
+raw is_leaf := _re_is_leaf
+raw is_fork := _re_is_fork
+raw is_stem := _re_is_stem
+raw stem_child := _re_stem_child
+raw tree_eq := _re_tree_eq
+raw fix := _re_fix
+raw v  := {s} => XIr.Var(s)
+raw fv := {s} => XIr.FVar(s)
+raw vv := {s} => XIr.VVar(s)
+
+// ---- 1. Pure-Disp O(len) decimal U64 & bit-exact IEEE-754 F64 literal parsers
+
+raw let S_U10  := U64.of_nat(10)
+raw let S_U5   := U64.of_nat(5)
+raw let S_U1   := U64.one
+raw let S_U52  := U64.of_nat(52)
+raw let S_U53  := U64.of_nat(53)
+raw let S_U63  := U64.of_nat(63)
+raw let S_M52  := U64.sub(U64.shl(U64.one, S_U52), U64.one)
+raw let S_BIT53 := U64.shl(U64.one, S_U53)
+raw let S_SIGN  := U64.shl(U64.one, S_U63)
+
+/// Parse an ASCII unsigned decimal string (e.g. `"5000000"`) into an exact 64-bit `U64`.
+raw let rec u64_parse_go := {cs, acc} =>
+	match cs {
+		[] => acc,
+		[c, ...tl] =>
+			if (nat_le(48, c) && nat_le(c, 57)) {
+				u64_parse_go(tl, U64.add(U64.mul(acc, S_U10), U64.of_nat(raw_nat_sub(c, 48))))
+			} else { u64_parse_go(tl, acc) },
+	}
+
+raw u64_parse :: {s : List(Nat)} -> U64 :=> u64_parse_go(s, U64.zero)
+
+// 128-bit unsigned arithmetic `(hi, lo)` over `U64` for exact IEEE-754 decimal-to-binary conversion.
+raw let u128_shl1 := {hi, lo} =>
+	(U64.bit_or(U64.shl(hi, S_U1), U64.shr_u(lo, S_U63)), U64.shl(lo, S_U1))
+
+raw let u128_shr1 := {hi, lo} =>
+	(U64.shr_u(hi, S_U1), U64.bit_or(U64.shr_u(lo, S_U1), U64.shl(hi, S_U63)))
+
+raw let u128_add := {a, b} => {
+	let (ah, al) := a
+	let (bh, bl) := b
+	let lo := U64.add(al, bl)
+	let carry := if (U64.lt_u(lo, al)) { S_U1 } else { U64.zero }
+	(U64.add(U64.add(ah, bh), carry), lo)
+}
+
+raw let u128_mul5 := {x} => {
+	let (h1, l1) := u128_shl1(x.fst, x.snd)
+	let (h2, l2) := u128_shl1(h1, l1)
+	u128_add((h2, l2), x)
+}
+
+raw let rec u128_div5_bit := {rem, q_hi, q_lo, x_hi, x_lo, k} =>
+	if (is_zero(k)) { ((q_hi, q_lo), rem) }
+	else {
+		let top_bit := if (U64.bit_at(x_hi, 63)) { S_U1 } else { U64.zero }
+		let r1 := U64.bit_or(U64.shl(rem, S_U1), top_bit)
+		let (nx_hi, nx_lo) := u128_shl1(x_hi, x_lo)
+		let (nq_hi, nq_lo0) := u128_shl1(q_hi, q_lo)
+		if (U64.le_u(S_U5, r1)) {
+			u128_div5_bit(U64.sub(r1, S_U5), nq_hi, U64.bit_or(nq_lo0, S_U1), nx_hi, nx_lo, nat_pred(k))
+		} else {
+			u128_div5_bit(r1, nq_hi, nq_lo0, nx_hi, nx_lo, nat_pred(k))
+		}
+	}
+
+raw let u128_div5 := {hi, lo} => u128_div5_bit(U64.zero, U64.zero, U64.zero, hi, lo, 128)
+
+// Scale `(hi, lo)` so `hi` sits in `[2^62, 2^63)` while adjusting binary exponent `exp2` and sticky bit.
+raw let rec f64_norm_up := {hi, lo, exp2} =>
+	if (U64.bit_at(hi, 62) || U64.bit_at(hi, 63)) { ((hi, lo), exp2) }
+	else {
+		let (h1, l1) := u128_shl1(hi, lo)
+		f64_norm_up(h1, l1, raw_nat_sub(exp2, 1))
+	}
+
+raw let rec f64_norm_down := {hi, lo, exp2, sticky} =>
+	if (not(U64.bit_at(hi, 63))) { ((hi, lo), (exp2, sticky)) }
+	else {
+		let st1 := sticky || U64.bit_at(lo, 0)
+		let (h1, l1) := u128_shr1(hi, lo)
+		f64_norm_down(h1, l1, succ(exp2), st1)
+	}
+
+raw let rec f64_scale_pos5 := {hi, lo, exp2, sticky, k} =>
+	if (is_zero(k)) { ((hi, lo), (exp2, sticky)) }
+	else {
+		// Ensure headroom before multiplying by 5 (`hi < 2^61`)
+		let (p0, (e0, st0)) :=
+			if (U64.bit_at(hi, 63) || U64.bit_at(hi, 62) || U64.bit_at(hi, 61)) {
+				let st_a := sticky || U64.bit_at(lo, 0)
+				let (ha, la) := u128_shr1(hi, lo)
+				let st_b := st_a || U64.bit_at(la, 0)
+				let (hb, lb) := u128_shr1(ha, la)
+				let st_c := st_b || U64.bit_at(lb, 0)
+				let (hc, lc) := u128_shr1(hb, lb)
+				((hc, lc), (exp2 + 3, st_c))
+			} else { ((hi, lo), (exp2, sticky)) }
+		let (mh, ml) := u128_mul5(p0)
+		let ((dh, dl), (e1, st1)) := f64_norm_down(mh, ml, e0, st0)
+		f64_scale_pos5(dh, dl, succ(e1), st1, nat_pred(k))
+	}
+
+raw let rec f64_scale_neg5 := {hi, lo, exp2, sticky, k} =>
+	if (is_zero(k)) { ((hi, lo), (exp2, sticky)) }
+	else {
+		let ((nh, nl), e0) := f64_norm_up(hi, lo, exp2)
+		let ((qh, ql), rem) := u128_div5(nh, nl)
+		let st1 := sticky || not(U64.is_zero(rem))
+		let ((nh2, nl2), e1) := f64_norm_up(qh, ql, raw_nat_sub(e0, 1))
+		f64_scale_neg5(nh2, nl2, e1, st1, nat_pred(k))
+	}
+
+// Parse optional decimal string `[-]digits[.frac][e[+-]exp]` -> `(neg, (mant_u64, (exp10_neg, exp10_abs)))`.
+raw let rec f64_parse_exp_digits := {cs, acc} =>
+	match cs {
+		[] => acc,
+		[c, ...tl] =>
+			if (nat_le(48, c) && nat_le(c, 57)) {
+				f64_parse_exp_digits(tl, raw_nat_add(raw_nat_mul(acc, 10), raw_nat_sub(c, 48)))
+			} else { acc },
+	}
+
+raw let rec f64_parse_scan := {cs, in_frac, mant, frac_cnt} =>
+	match cs {
+		[] => (mant, (true, frac_cnt)),
+		[c, ...tl] =>
+			if (c == 46) { f64_parse_scan(tl, true, mant, frac_cnt) }
+			else if (c == 101 || c == 69) {
+				let (eneg, rest) :=
+					match tl {
+						[ec, ...r] =>
+							if (ec == 45) { (true, r) }
+							else if (ec == 43) { (false, r) }
+							else { (false, tl) },
+						_ => (false, tl),
+					}
+				let ev := f64_parse_exp_digits(rest, 0)
+				if (eneg) { (mant, (true, raw_nat_add(frac_cnt, ev))) }
+				else if (nat_le(frac_cnt, ev)) { (mant, (false, raw_nat_sub(ev, frac_cnt))) }
+				else { (mant, (true, raw_nat_sub(frac_cnt, ev))) }
+			} else if (nat_le(48, c) && nat_le(c, 57)) {
+				let d := raw_nat_sub(c, 48)
+				// Cap decimal mantissa at 18 significant digits so `mant` never overflows U64
+				if (U64.lt_u(mant, U64.shl(S_U1, U64.of_nat(59)))) {
+					let m1 := U64.add(U64.mul(mant, S_U10), U64.of_nat(d))
+					let fc1 := if (in_frac) { succ(frac_cnt) } else { frac_cnt }
+					f64_parse_scan(tl, in_frac, m1, fc1)
+				} else {
+					let fc1 := if (in_frac) { frac_cnt } else { if (is_zero(frac_cnt)) { 0 } else { nat_pred(frac_cnt) } }
+					f64_parse_scan(tl, in_frac, mant, fc1)
+				}
+			} else { f64_parse_scan(tl, in_frac, mant, frac_cnt) },
+	}
+
+/// Parse a decimal floating-point literal string (e.g. `"-1.1603200440274284e+00"` or `"1.5"`)
+/// into its exact IEEE-754 64-bit `F64` bit pattern (`U64`) at compile time.
+raw f64_parse :: {s : List(Nat)} -> U64 :=> {
+	let (neg, body) :=
+		match s {
+			[sc, ...tl] =>
+				if (sc == 45) { (true, tl) }
+				else if (sc == 43) { (false, tl) }
+				else { (false, s) },
+			_ => (false, s),
+		}
+	let (mant, (e10_neg, e10_abs)) := f64_parse_scan(body, false, U64.zero, 0)
+	if (U64.is_zero(mant)) {
+		if (neg) { S_SIGN } else { U64.zero }
+	} else {
+		// Start with `(hi, lo) = (0, mant)` representing `mant * 2^(exp2 - 64)` where biased `exp2_b = 1023 + 64 + 62 = 1149`
+		// Specifically: value = `(hi * 2^64 + lo) * 2^(exp2_b - 1023 - 64)` with initial `exp2_b = 1023 + 64 = 1087`.
+		let ((h0, l0), e0) := f64_norm_up(U64.zero, mant, 1087)
+		// Now `h0 in [2^62, 2^63)` so MSB of `h0` is bit 62 -> true value = `(h0 + l0/2^64) * 2^(e0 - 1023)`
+		// Wait: bit 62 of `hi` represents `2^62 * 2^(e0 - 1023) = 2^(e0 - 1023 + 62)`, so unbiased exp = `e0 - 1023 + 62`.
+		let ((hf, lf), (ef, stf)) :=
+			if (e10_neg) { f64_scale_neg5(h0, l0, e0, false, e10_abs) }
+			else { f64_scale_pos5(h0, l0, e0, false, e10_abs) }
+		let ((hn, ln), en) := f64_norm_up(hf, lf, ef)
+		// Extract 53-bit significand from top 53 bits of `hn` (bits 62..10), round-to-nearest-even using bits 9..0 + `ln` + `stf`.
+		let sig0 := U64.shr_u(hn, S_U10)
+		let round_bit := U64.bit_at(hn, 9)
+		let low_mask := U64.sub(U64.shl(S_U1, U64.of_nat(9)), S_U1)
+		let rem_nz := not(U64.is_zero(U64.bit_and(hn, low_mask))) || not(U64.is_zero(ln)) || stf
+		let round_up := round_bit && (rem_nz || U64.bit_at(sig0, 0))
+		let sig1 := if (round_up) { U64.add(sig0, S_U1) } else { sig0 }
+		let carry53 := U64.le_u(S_BIT53, sig1)
+		let sig_f := if (carry53) { U64.shr_u(sig1, S_U1) } else { sig1 }
+		// True biased exponent = `en + 62 + (carry53 ? 1 : 0)` - wait: initial `e0 = 1087` had value `mant = (0*2^64 + mant) * 2^0`.
+		// Each `shl1` decreases `e` by 1 while doubling `(hi, lo)`, so `(hi*2^64 + lo) * 2^(e - 1087)` is invariant!
+		// Bit 62 of `hi` has weight `2^(62 + 64) * 2^(en - 1087) = 2^(en + 126 - 1087) = 2^(en - 961)` -> biased exp = `en + 62`!
+		// Wait: check `mant = 1`: `norm_up` shifts left 126 times -> `en = 1087 - 126 = 961`, biased exp = `961 + 62 = 1023` (2^0 = 1.0)! EXACT!
+		let biased := raw_nat_add(en, if (carry53) { 63 } else { 62 })
+		let exp_bits := U64.shl(U64.of_nat(biased), S_U52)
+		let mant_bits := U64.bit_and(sig_f, S_M52)
+		let mag := U64.bit_or(exp_bits, mant_bits)
+		if (neg) { U64.bit_or(S_SIGN, mag) } else { mag }
+	}
+}
+
+// ---- 2. Compact Surface DSL Builders (`XIr`)
+
+/// Literals: small Nat `k(n)`, decimal U64 `u("5000000")`, exact IEEE-754 F64 `f("1.5")`.
+raw k   :: {n : Nat} -> XIr :=> XIr.Const(U64.of_nat(n))
+raw k64 :: {w : U64} -> XIr :=> XIr.Const(w)
+raw u   :: {s : List(Nat)} -> XIr :=> XIr.Const(u64_parse(s))
+raw f   :: {s : List(Nat)} -> XIr :=> XIr.Const(f64_parse(s))
+
+/// Direct register variables: integer `r0..r11`, scalar F64 `f0..f11` (`XMM4..15`), AVX2 F64x4 `v0..v11` (`YMM4..15`).
+raw r0 := XIr.Var(0); raw r1 := XIr.Var(1); raw r2 := XIr.Var(2); raw r3 := XIr.Var(3)
+raw r4 := XIr.Var(4); raw r5 := XIr.Var(5); raw r6 := XIr.Var(6); raw r7 := XIr.Var(7)
+raw r8 := XIr.Var(8); raw r9 := XIr.Var(9); raw r10 := XIr.Var(10); raw r11 := XIr.Var(11)
+
+raw f0 := XIr.FVar(0); raw f1 := XIr.FVar(1); raw f2 := XIr.FVar(2); raw f3 := XIr.FVar(3)
+raw f4 := XIr.FVar(4); raw f5 := XIr.FVar(5); raw f6 := XIr.FVar(6); raw f7 := XIr.FVar(7)
+raw f8 := XIr.FVar(8); raw f9 := XIr.FVar(9); raw f10 := XIr.FVar(10); raw f11 := XIr.FVar(11)
+
+raw v0 := XIr.VVar(0); raw v1 := XIr.VVar(1); raw v2 := XIr.VVar(2); raw v3 := XIr.VVar(3)
+raw v4 := XIr.VVar(4); raw v5 := XIr.VVar(5); raw v6 := XIr.VVar(6); raw v7 := XIr.VVar(7)
+raw v8 := XIr.VVar(8); raw v9 := XIr.VVar(9); raw v10 := XIr.VVar(10); raw v11 := XIr.VVar(11)
+
+/// Register & memory statements.
+raw set  := {s, v} => XIr.Let(s, v, k(0))
+raw fset := {s, v} => XIr.FLet(s, v, k(0))
+raw vset := {s, v} => XIr.VLet(s, v, k(0))
+raw ld   := {i} => XIr.MemLoad(i)
+raw st   := {i, v} => XIr.MemStore(i, v, k(0))
+raw ld8  := {i} => XIr.MemLoad8(i)
+raw st8  := {i, v} => XIr.MemStore8(i, v, k(0))
+raw fld  := {i} => XIr.FMemLoad(i)
+raw fst  := {i, v} => XIr.FMemStore(i, v, k(0))
+raw vld  := {i} => XIr.VLoad(i)
+raw vst  := {i, v} => XIr.VStore(i, v, k(0))
+
+/// Integer arithmetic & comparisons.
+raw add  := {a, b} => XIr.Bin(XBinOp.Add, a, b)
+raw sub  := {a, b} => XIr.Bin(XBinOp.Sub, a, b)
+raw mul  := {a, b} => XIr.Bin(XBinOp.Mul, a, b)
+raw divu := {a, b} => XIr.Bin(XBinOp.DivU, a, b)
+raw modu := {a, b} => XIr.Bin(XBinOp.ModU, a, b)
+raw divs := {a, b} => XIr.Bin(XBinOp.DivS, a, b)
+raw mods := {a, b} => XIr.Bin(XBinOp.ModS, a, b)
+raw band := {a, b} => XIr.Bin(XBinOp.And, a, b)
+raw bor  := {a, b} => XIr.Bin(XBinOp.Or, a, b)
+raw bxor := {a, b} => XIr.Bin(XBinOp.Xor, a, b)
+raw shl  := {a, b} => XIr.Bin(XBinOp.Shl, a, b)
+raw shr  := {a, b} => XIr.Bin(XBinOp.Shr, a, b)
+raw eq   := {a, b} => XIr.Bin(XBinOp.Eq, a, b)
+raw ltu  := {a, b} => XIr.Bin(XBinOp.LtU, a, b)
+raw leu  := {a, b} => XIr.Bin(XBinOp.LeU, a, b)
+raw lts  := {a, b} => XIr.Bin(XBinOp.LtS, a, b)
+raw les  := {a, b} => XIr.Bin(XBinOp.LeS, a, b)
+
+/// Scalar F64 (SSE2 XMM4..15) & 4-wide F64x4 (AVX2+FMA YMM4..15) ops.
+raw fa    := {a, b} => XIr.Bin(XBinOp.FAdd, a, b)
+raw fs    := {a, b} => XIr.Bin(XBinOp.FSub, a, b)
+raw fm    := {a, b} => XIr.Bin(XBinOp.FMul, a, b)
+raw fd    := {a, b} => XIr.Bin(XBinOp.FDiv, a, b)
+raw flt   := {a, b} => XIr.Bin(XBinOp.FLt, a, b)
+raw fle   := {a, b} => XIr.Bin(XBinOp.FLe, a, b)
+raw fsqrt := {a} => XIr.Un(XUnOp.FSqrt, a)
+raw i2f   := {a} => XIr.Un(XUnOp.I2F, a)
+raw f2i   := {a} => XIr.Un(XUnOp.F2I, a)
+raw fneg  := {a} => XIr.Un(XUnOp.FNeg, a)
+
+raw vbcast := {a} => XIr.VBcast(a)
+raw va     := {a, b} => XIr.VAdd(a, b)
+raw vs     := {a, b} => XIr.VSub(a, b)
+raw vm     := {a, b} => XIr.VMul(a, b)
+raw vd     := {a, b} => XIr.VDiv(a, b)
+raw vsqrt  := {a} => XIr.VSqrt(a)
+raw vfma   := {a, b, c} => XIr.VFmadd(a, b, c)
+raw vfnm   := {a, b, c} => XIr.VFnmsub(a, b, c)
+raw vcmple := {a, b} => XIr.VCmpLeMsk(a, b)
+raw vhsum  := {a} => XIr.VHsum(a)
+
+/// Control flow: `seq`, `ife`, `when`, `while_`, `for_`, `for_step`.
+raw rec seq :: {xs : List(XIr)} -> XIr :=>
+	match xs {
+		[] => k(0),
+		[a, ...tl] => if (tl.is_nil) { a } else { XIr.Seq(a, seq(tl)) },
+	}
+
+/// Store a static list of byte values at `[R8 + base + i]` for `i = 0, 1, ...`.
+raw rec put_lut8 := {base_e, ys, i} =>
+	match ys {
+		[] => k(0),
+		[b, ...tl] => seq([st8(add(base_e, k(i)), k(b)), put_lut8(base_e, tl, succ(i))]),
+	}
+
+/// Map a compile-time function over a list, sequencing the resulting `XIr` statements.
+raw rec map_seq := {xs, fn} =>
+	match xs { [] => k(0), [h, ...tl] => seq([fn(h), map_seq(tl, fn)]) }
+
+raw ife   := {c, th, el} => XIr.If(c, th, el)
+raw when  := {c, th} => XIr.If(c, th, k(0))
+raw while_ := {c, body} => XIr.While(c, body, k(0))
+raw for_  := {s, lo, hi, body} => seq([
+	set(s, lo),
+	while_(ltu(XIr.Var(s), hi), seq([body, set(s, add(XIr.Var(s), k(1)))]))
+])
+raw for_step := {s, lo, hi, step, body} => seq([
+	set(s, lo),
+	while_(ltu(XIr.Var(s), hi), seq([body, set(s, add(XIr.Var(s), step))]))
+])
+
+/// Single-instruction hardware unsigned `divmod`: `q_slot := num_slot / den_slot; r_slot := num_slot % den_slot`.
+/// Requires `num_slot != 2` and `den_slot != 2` (or safely copies `den` to `R10`).
+raw divmod_u := {q_slot, r_slot, num_slot, den_slot} => {
+	let rn := x86_slot_reg(num_slot)
+	let rd := x86_slot_reg(den_slot)
+	let rq := x86_slot_reg(q_slot)
+	let rr := x86_slot_reg(r_slot)
+	XIr.RawAsm([
+		XInstr.MovReg(Reg.R10, rd),
+		XInstr.MovReg(Reg.RAX, rn),
+		XInstr.Push(Reg.RDX),
+		XInstr.Xor(Reg.RDX, Reg.RDX),
+		XInstr.DivU(Reg.R10),
+		XInstr.MovReg(rq, Reg.RAX),
+		XInstr.MovReg(Reg.R10, Reg.RDX),
+		XInstr.Pop(Reg.RDX),
+		XInstr.MovReg(rr, Reg.R10)
+	])
+}
+
+/// Lock-free sense-reversing barrier across `T` threads using cache-line-padded (64B = 8 words)
+/// per-thread epoch slots at `flag_base + tid*8` (zero false sharing on x86-64 TSO).
+raw tso_barrier := {flag_base, tid_slot, nthreads_slot, gen_slot, tmp_slot} => seq([
+	set(gen_slot, add(XIr.Var(gen_slot), k(1))),
+	st(add(flag_base, shl(XIr.Var(tid_slot), k(3))), XIr.Var(gen_slot)),
+	set(tmp_slot, k(0)),
+	while_(ltu(XIr.Var(tmp_slot), XIr.Var(nthreads_slot)), seq([
+		while_(ltu(ld(add(flag_base, shl(XIr.Var(tmp_slot), k(3)))), XIr.Var(gen_slot)), k(0)),
+		set(tmp_slot, add(XIr.Var(tmp_slot), k(1)))
+	]))
+])
+
+// ---- 3. Compact Stdout Formatters writing ASCII into `[R8 + out_slot ..)`
+
+raw put_b := {out_slot, byte_n} => seq([
+	st8(XIr.Var(out_slot), k(byte_n)),
+	set(out_slot, add(XIr.Var(out_slot), k(1)))
+])
+
+raw put_nl := {out_slot} => put_b(out_slot, 10)
+
+raw rec put_s :: {out_slot : Nat, s : List(Nat)} -> XIr :=>
+	match s {
+		[] => k(0),
+		[b, ...tl] => seq([
+			st8(XIr.Var(out_slot), k(b)),
+			set(out_slot, add(XIr.Var(out_slot), k(1))),
+			put_s(out_slot, tl)
+		]),
+	}
+
+raw put_u := {out_slot, val_e, buf_off, sv, sc} => seq([
+	set(sv, val_e),
+	ife(eq(XIr.Var(sv), k(0)),
+		seq([st8(XIr.Var(out_slot), k(48)), set(out_slot, add(XIr.Var(out_slot), k(1)))]),
+		seq([
+			set(sc, k(0)),
+			while_(ltu(k(0), XIr.Var(sv)), seq([
+				st8(add(k(buf_off), XIr.Var(sc)), add(k(48), modu(XIr.Var(sv), k(10)))),
+				set(sv, divu(XIr.Var(sv), k(10))),
+				set(sc, add(XIr.Var(sc), k(1)))
+			])),
+			while_(ltu(k(0), XIr.Var(sc)), seq([
+				set(sc, sub(XIr.Var(sc), k(1))),
+				st8(XIr.Var(out_slot), ld8(add(k(buf_off), XIr.Var(sc)))),
+				set(out_slot, add(XIr.Var(out_slot), k(1)))
+			]))
+		]))
+])
+
+raw put_i := {out_slot, val_e, buf_off, sv, sc} => seq([
+	set(sv, val_e),
+	when(lts(XIr.Var(sv), k(0)), seq([
+		st8(XIr.Var(out_slot), k(45)),
+		set(out_slot, add(XIr.Var(out_slot), k(1))),
+		set(sv, sub(k(0), XIr.Var(sv)))
+	])),
+	put_u(out_slot, XIr.Var(sv), buf_off, sv, sc)
+])
+
+raw let S_U1E9 := u("1000000000")
+raw let S_FHALF := f("0.5")
+
+raw put_f9 := {out_slot, f_e, buf_off, sv, sf, sc} => seq([
+	fset(11, f_e),
+	when(flt(f11, f("0.0")), seq([
+		st8(XIr.Var(out_slot), k(45)),
+		set(out_slot, add(XIr.Var(out_slot), k(1))),
+		fset(11, fneg(f11))
+	])),
+	set(sv, f2i(fa(fm(f11, i2f(S_U1E9)), S_FHALF))),
+	set(sf, modu(XIr.Var(sv), S_U1E9)),
+	put_u(out_slot, divu(XIr.Var(sv), S_U1E9), buf_off, sv, sc),
+	st8(XIr.Var(out_slot), k(46)),
+	set(out_slot, add(XIr.Var(out_slot), k(1))),
+	set(sc, k(9)),
+	while_(ltu(k(0), XIr.Var(sc)), seq([
+		set(sc, sub(XIr.Var(sc), k(1))),
+		st8(add(XIr.Var(out_slot), XIr.Var(sc)), add(k(48), modu(XIr.Var(sf), k(10)))),
+		set(sf, divu(XIr.Var(sf), k(10)))
+	])),
+	set(out_slot, add(XIr.Var(out_slot), k(9))),
+	st8(XIr.Var(out_slot), k(10)),
+	set(out_slot, add(XIr.Var(out_slot), k(1)))
+])
+
+/// Format fixed 3-decimal percentage (e.g. `30.295\n`) from `f_e` into `[R8 + out_slot ..)`.
+raw put_f3 := {out_slot, f_e, buf_off, sv, sf, sc} => seq([
+	set(sv, f2i(fa(fm(f_e, f("1000.0")), S_FHALF))),
+	set(sf, modu(XIr.Var(sv), u("1000"))),
+	put_u(out_slot, divu(XIr.Var(sv), u("1000")), buf_off, sv, sc),
+	st8(XIr.Var(out_slot), k(46)),
+	set(out_slot, add(XIr.Var(out_slot), k(1))),
+	set(sc, k(3)),
+	while_(ltu(k(0), XIr.Var(sc)), seq([
+		set(sc, sub(XIr.Var(sc), k(1))),
+		st8(add(XIr.Var(out_slot), XIr.Var(sc)), add(k(48), modu(XIr.Var(sf), k(10)))),
+		set(sf, divu(XIr.Var(sf), k(10)))
+	])),
+	set(out_slot, add(XIr.Var(out_slot), k(3))),
+	st8(XIr.Var(out_slot), k(10)),
+	set(out_slot, add(XIr.Var(out_slot), k(1)))
+])
+
+/// Write zero-padded `ndigits`-wide unsigned decimal `val_e` at `out_slot` (advancing `out_slot` by `ndigits`).
+raw put_u_pad := {out_slot, val_e, ndigits, sv, sc} => seq([
+	set(sv, val_e),
+	set(sc, k(ndigits)),
+	while_(ltu(k(0), XIr.Var(sc)), seq([
+		set(sc, sub(XIr.Var(sc), k(1))),
+		st8(add(XIr.Var(out_slot), XIr.Var(sc)), add(k(48), modu(XIr.Var(sv), k(10)))),
+		set(sv, divu(XIr.Var(sv), k(10)))
+	])),
+	set(out_slot, add(XIr.Var(out_slot), k(ndigits)))
+])
+
+// ---- 4. One-Line Standalone Linux x86-64 ELF64 Compilers
+
+raw elf_u64   := {body, mb} => x86_emit_elf64_mem_u64(x86_emit(x86_lower_ir_regs12(body)), mb)
+raw elf_out   := {body, mb} => x86_emit_elf64_mem_out(x86_emit(x86_lower_ir_regs12(body)), mb)
+raw elf_stdin := {body, mb} => x86_emit_elf64_mem_stdin(x86_emit(x86_lower_ir_regs12(body)), mb)
+raw elf_par   := {setup, worker, finish, mb, max_t} => x86_emit_elf64_mem_par(
+	x86_emit(x86_lower_ir_regs12(setup)),
+	x86_emit(x86_lower_ir_regs12(worker)),
+	x86_emit(x86_lower_ir_regs12(finish)),
+	mb, max_t
+)

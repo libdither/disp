@@ -1,0 +1,88 @@
+// Native x86-64 Arena-Allocated Multi-Core CLBG `binary-trees` (`lib/bench/binarytrees_x86.disp`).
+// Allocates real `(left, right)` binary tree nodes in per-thread linear-memory arenas and
+// traverses every node iteratively via an explicit traversal stack; parallelized over depths.
+raw open use raw "../x86/surface.disp"
+
+// Layout in 128 MiB demand-paged arena (16M words):
+//   [0..4095]      stdout & decimal scratch
+//   words [512..543] results[depth] = total check; word 544 = stretch_check; word 545 = long_lived_check
+//   words [4096 + tid * 1100000 ..]: per-thread tree arena (node = 2 words, +0=left, +1=right; 0=leaf; up to depth 18)
+//   words [4096 + tid * 1100000 + 1060000 ..]: per-thread 1024-word traversal stack
+
+// Build a complete binary tree of depth `d_slot` in arena starting at `base_slot`, returning root word idx in `root_slot`
+// and checking every allocated node with an explicit stack traversal into `chk_slot`!
+// Uses scratch slots `s_ptr`, `s_sp`, `s_cur`, `s_stk`.
+raw let bt_make_and_check := {d_slot, base_slot, stk_slot, chk_slot, s_n, s_i, s_sp} => seq([
+	set(s_n, sub(shl(k(1), add(v(d_slot), k(1))), k(1))),
+	set(s_i, shr(v(s_n), k(1))),
+	for_(s_sp, k(0), v(s_i), seq([
+		st(add(v(base_slot), shl(v(s_sp), k(1))), add(shl(v(s_sp), k(1)), k(1))),
+		st(add(add(v(base_slot), shl(v(s_sp), k(1))), k(1)), add(shl(v(s_sp), k(1)), k(2)))
+	])),
+	for_(s_sp, v(s_i), v(s_n), seq([
+		st(add(v(base_slot), shl(v(s_sp), k(1))), k(0)),
+		st(add(add(v(base_slot), shl(v(s_sp), k(1))), k(1)), k(0))
+	])),
+	st(v(stk_slot), k(0)),
+	set(s_sp, k(1)),
+	while_(ltu(k(0), v(s_sp)), seq([
+		set(s_sp, sub(v(s_sp), k(1))),
+		set(s_i, ld(add(v(stk_slot), v(s_sp)))),
+		set(chk_slot, add(v(chk_slot), k(1))),
+		set(s_n, ld(add(v(base_slot), shl(v(s_i), k(1))))),
+		when(ltu(k(0), v(s_n)), seq([
+			st(add(v(stk_slot), v(s_sp)), v(s_n)),
+			st(add(v(stk_slot), add(v(s_sp), k(1))), ld(add(add(v(base_slot), shl(v(s_i), k(1))), k(1)))),
+			set(s_sp, add(v(s_sp), k(2)))
+		]))
+	]))
+])
+
+raw binarytrees_setup := seq([
+	when(eq(r0, k(0)), set(0, k(16))),
+	when(ltu(r0, k(6)), set(0, k(6))),
+	r0
+])
+
+// Worker(r0=max_d, r1=tid, r2=nthreads):
+//   tid 0 also computes stretch (max_d+1) & long-lived (max_d); all threads share depths 4, 6, ..., max_d.
+raw binarytrees_worker := seq([
+	set(3, add(u("4096"), mul(r1, u("1100000")))), // thread arena base word
+	set(4, add(r3, u("1060000"))),                 // thread traversal stack base word
+	when(eq(r1, k(0)), seq([
+		set(5, add(r0, k(1))), set(6, k(0)),
+		bt_make_and_check(5, 3, 4, 6, 7, 8, 9),
+		st(u("544"), r6),
+		set(5, r0), set(6, k(0)),
+		bt_make_and_check(5, 3, 4, 6, 7, 8, 9),
+		st(u("545"), r6)
+	])),
+	// Assign depths d = 4 + 2*k where k % nthreads == tid
+	set(5, add(k(4), shl(r1, k(1)))),
+	while_(leu(r5, r0), seq([
+		set(10, shl(k(1), add(sub(r0, r5), k(4)))), // iterations = 1 << (max_d - d + 4)
+		set(6, k(0)), // sum check
+		for_(11, k(0), r10, bt_make_and_check(5, 3, 4, 6, 7, 8, 9)),
+		st(add(u("512"), r5), r6),
+		set(5, add(r5, shl(r2, k(1))))
+	])),
+	k(0)
+])
+
+raw binarytrees_finish := seq([
+	set(2, k(0)), // out_pos
+	put_s(2, "stretch tree of depth "), put_u(2, add(r0, k(1)), 3072, 6, 7),
+	put_b(2, 9), put_s(2, " check: "), put_u(2, ld(u("544")), 3072, 6, 7), put_nl(2),
+	set(3, k(4)),
+	while_(leu(r3, r0), seq([
+		put_u(2, shl(k(1), add(sub(r0, r3), k(4))), 3072, 6, 7),
+		put_b(2, 9), put_s(2, " trees of depth "), put_u(2, r3, 3072, 6, 7),
+		put_b(2, 9), put_s(2, " check: "), put_u(2, ld(add(u("512"), r3)), 3072, 6, 7), put_nl(2),
+		set(3, add(r3, k(2)))
+	])),
+	put_s(2, "long lived tree of depth "), put_u(2, r0, 3072, 6, 7),
+	put_b(2, 9), put_s(2, " check: "), put_u(2, ld(u("545")), 3072, 6, 7), put_nl(2),
+	r2
+])
+
+raw binarytrees_x86_elf := elf_par(binarytrees_setup, binarytrees_worker, binarytrees_finish, 128, 8)
