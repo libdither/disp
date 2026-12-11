@@ -1,14 +1,188 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import { base } from "$app/paths";
   import TreeRules from "$lib/components/TreeRules.svelte";
-  import { examples } from "$lib/disp/examples";
-  import { highlightDisp } from "$lib/editor/highlight";
+  import SyntaxCarousel from "$lib/components/SyntaxCarousel.svelte";
+  import SyntaxWheelChip, {
+    type WheelChipItem,
+  } from "$lib/playground/SyntaxWheelChip.svelte";
+  import {
+    HOMEPAGE_PRESETS,
+    HOMEPAGE_SYNTAX_ORDER,
+    type HomepagePresetId,
+    type PerfAnnotMode,
+  } from "$lib/disp/homepage-presets";
+  import { encodeShared } from "$lib/disp/share";
+  import { tokenizeViewLine, type SyntaxViewId } from "$lib/editor/syntax-view";
+  import {
+    createContinuousMorphOverlay,
+    measureProjectedViewOffscreen,
+    playDomViewMorph,
+    type ContinuousMorphOverlay,
+    type ViewMorphSnapshot,
+  } from "$lib/editor/view-morph";
 
   const REPO = "https://github.com/libdither/disp";
   const CLONE_CMD = `git clone ${REPO} && cd disp && npm i && npm test`;
 
-  const showcase = examples.find((e) => e.id === "showcase");
-  const showcaseHtml = highlightDisp((showcase?.source ?? "").trim());
+  type HomeSyntax = (typeof HOMEPAGE_SYNTAX_ORDER)[number];
+
+  let activePresetId = $state<HomepagePresetId>("types-effects");
+  let activeSyntax = $state<HomeSyntax>("disp");
+  let perfMode = $state<PerfAnnotMode>("off");
+
+  const presetItems: readonly WheelChipItem<HomepagePresetId>[] =
+    HOMEPAGE_PRESETS.map((p) => ({
+      id: p.id,
+      label: p.label,
+      summary: p.summary,
+    }));
+
+  const activePreset = $derived(
+    HOMEPAGE_PRESETS.find((p) => p.id === activePresetId) ?? HOMEPAGE_PRESETS[0],
+  );
+  const activeText = $derived(activePreset.views[activeSyntax]);
+  const activeLines = $derived(activeText.split("\n"));
+  const presetMaxLines = $derived(
+    Math.max(
+      ...HOMEPAGE_SYNTAX_ORDER.map((s) => activePreset.views[s].split("\n").length),
+    ),
+  );
+  const activePerfEntries = $derived(
+    perfMode === "off"
+      ? []
+      : Object.entries(activePreset.perf[perfMode]).map(
+          ([k, v]) => [Number(k), v] as const,
+        ),
+  );
+
+  let playgroundHref = $state(`${base}/playground/?example=showcase`);
+  $effect(() => {
+    const preset = activePreset;
+    if (preset.exampleId) {
+      playgroundHref = `${base}/playground/?example=${preset.exampleId}`;
+      return;
+    }
+    let cancelled = false;
+    playgroundHref = `${base}/playground/`;
+    void encodeShared(preset.views.disp).then((hash) => {
+      if (!cancelled) playgroundHref = `${base}/playground/#${hash}`;
+    });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  // ---- Real Playground `view-morph.ts` wiring for 60fps continuous scrubbing ----
+  let codeStageEl: HTMLDivElement | undefined = $state();
+  let codeLinesEl: HTMLDivElement | undefined = $state();
+
+  let scrubOverlay: ContinuousMorphOverlay | null = null;
+  let scrubSnaps: ViewMorphSnapshot[] = [];
+  let cancelMorph: (() => void) | null = null;
+
+  function stopMorph() {
+    cancelMorph?.();
+    cancelMorph = null;
+    scrubOverlay?.destroy();
+    scrubOverlay = null;
+    scrubSnaps = [];
+  }
+
+  function handleSyntaxScrubStart(): boolean {
+    if (!codeStageEl || !codeLinesEl) return false;
+    stopMorph();
+    const snaps: ViewMorphSnapshot[] = [];
+    for (const syn of HOMEPAGE_SYNTAX_ORDER) {
+      snaps.push(
+        measureProjectedViewOffscreen(
+          codeLinesEl,
+          syn,
+          activePreset.views[syn],
+        ),
+      );
+    }
+    scrubSnaps = snaps;
+    scrubOverlay = createContinuousMorphOverlay(codeLinesEl, codeStageEl);
+    return true;
+  }
+
+  function handleSyntaxScrub(g: number) {
+    if (!scrubOverlay || scrubSnaps.length === 0) return;
+    const last = scrubSnaps.length - 1;
+    let over = 0;
+    let clamped = g;
+    if (g < 0) {
+      over = g;
+      clamped = 0;
+    } else if (g > last) {
+      over = g - last;
+      clamped = last;
+    }
+    const lo = Math.max(0, Math.min(last, Math.floor(clamped)));
+    const hi = Math.max(0, Math.min(last, Math.ceil(clamped)));
+    const frac = lo === hi ? 0 : clamped - lo;
+    scrubOverlay.renderPair(scrubSnaps[lo], scrubSnaps[hi], frac, over);
+  }
+
+  function handleSyntaxScrubEnd(target: SyntaxViewId) {
+    activeSyntax = target as HomeSyntax;
+    scrubOverlay?.destroy();
+    scrubOverlay = null;
+    scrubSnaps = [];
+  }
+
+  function handleSyntaxSelect(target: SyntaxViewId) {
+    const next = target as HomeSyntax;
+    if (next === activeSyntax) return;
+    if (!codeStageEl || !codeLinesEl) {
+      activeSyntax = next;
+      return;
+    }
+    stopMorph();
+    const before = measureProjectedViewOffscreen(
+      codeLinesEl,
+      activeSyntax,
+      activePreset.views[activeSyntax],
+    );
+    const after = measureProjectedViewOffscreen(
+      codeLinesEl,
+      next,
+      activePreset.views[next],
+    );
+    activeSyntax = next;
+    cancelMorph = playDomViewMorph(codeLinesEl, codeStageEl, before, after, 420);
+  }
+
+  function handlePresetSelect(id: HomepagePresetId) {
+    stopMorph();
+    activePresetId = id;
+  }
+
+  function handlePresetScrub(g: number) {
+    const idx = Math.max(
+      0,
+      Math.min(HOMEPAGE_PRESETS.length - 1, Math.round(g)),
+    );
+    const id = HOMEPAGE_PRESETS[idx]?.id;
+    if (id && id !== activePresetId) {
+      stopMorph();
+      activePresetId = id;
+    }
+  }
+
+  function cyclePerfMode() {
+    const order: PerfAnnotMode[] = ["off", "naive", "opt"];
+    perfMode = order[(order.indexOf(perfMode) + 1) % order.length];
+  }
+
+  const perfButtonTitle = $derived(
+    perfMode === "off"
+      ? "Performance annotations: Off (click for Naive)"
+      : perfMode === "naive"
+        ? "Performance annotations: Naive tree evaluator (click for Opt)"
+        : "Performance annotations: Optimized U64+JIT (click to hide)",
+  );
 
   let copied = $state(false);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -20,6 +194,11 @@
       copiedTimer = setTimeout(() => (copied = false), 1600);
     } catch {}
   }
+
+  onDestroy(() => {
+    stopMorph();
+    clearTimeout(copiedTimer);
+  });
 </script>
 
 <svelte:head>
@@ -121,17 +300,161 @@
         </div>
       </div>
 
-      <div class="code-card">
-        <div class="code-head">
-          <span class="code-filename">showcase.disp</span>
-          <a
-            class="code-head-link"
-            href="{base}/playground/?example=showcase"
-          >
-            Open in Playground ↗
-          </a>
+      <!-- Borderless code directly on the page background -->
+      <div class="code-naked">
+        <div class="carousel-row">
+          <SyntaxCarousel
+            value={activeSyntax}
+            views={HOMEPAGE_SYNTAX_ORDER}
+            autoplay={true}
+            openHref={playgroundHref}
+            openTitle="Open this preset in Playground"
+            onScrubStart={handleSyntaxScrubStart}
+            onScrub={handleSyntaxScrub}
+            onScrubEnd={handleSyntaxScrubEnd}
+            onSelect={handleSyntaxSelect}
+          />
         </div>
-        <pre class="code-body"><code>{@html showcaseHtml}</code></pre>
+
+        <div class="code-stage-wrap">
+          <div class="code-controls-overlay">
+            <SyntaxWheelChip
+              value={activePresetId}
+              items={presetItems}
+              defaultId="types-effects"
+              accentWhenNonDefault={false}
+              ariaLabel="Showcase preset"
+              chipTitle="Switch showcase preset (click to expand · drag or scroll)"
+              onScrub={handlePresetScrub}
+              onScrubEnd={handlePresetSelect}
+              onSelect={handlePresetSelect}
+            />
+
+            <button
+              type="button"
+              class="perf-icon-btn {perfMode}"
+              data-perf={perfMode}
+              onclick={cyclePerfMode}
+              aria-label={perfButtonTitle}
+              title={perfButtonTitle}
+            >
+              {#if perfMode === "off"}
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path
+                    d="M3 11.5 A5.5 5.5 0 1 1 13 11.5"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.35"
+                    stroke-linecap="round"
+                    opacity="0.55"
+                  />
+                  <line
+                    x1="8"
+                    y1="10.5"
+                    x2="8"
+                    y2="6.2"
+                    stroke="currentColor"
+                    stroke-width="1.35"
+                    stroke-linecap="round"
+                    opacity="0.55"
+                  />
+                  <circle cx="8" cy="10.5" r="1.15" fill="currentColor" opacity="0.55" />
+                  <line
+                    x1="3.2"
+                    y1="13"
+                    x2="12.8"
+                    y2="3.4"
+                    stroke="currentColor"
+                    stroke-width="1.3"
+                    stroke-linecap="round"
+                  />
+                </svg>
+              {:else if perfMode === "naive"}
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path
+                    d="M3 11.5 A5.5 5.5 0 1 1 13 11.5"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.35"
+                    stroke-linecap="round"
+                    opacity="0.45"
+                  />
+                  <path
+                    d="M3 11.5 A5.5 5.5 0 0 1 5.2 6.2"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.55"
+                    stroke-linecap="round"
+                  />
+                  <line
+                    x1="8"
+                    y1="10.5"
+                    x2="5.1"
+                    y2="7.6"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                  />
+                  <circle cx="8" cy="10.5" r="1.25" fill="currentColor" />
+                </svg>
+              {:else}
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path
+                    d="M3 11.5 A5.5 5.5 0 1 1 13 11.5"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.55"
+                    stroke-linecap="round"
+                  />
+                  <line
+                    x1="8"
+                    y1="10.5"
+                    x2="11.4"
+                    y2="7.2"
+                    stroke="currentColor"
+                    stroke-width="1.55"
+                    stroke-linecap="round"
+                  />
+                  <circle cx="8" cy="10.5" r="1.3" fill="currentColor" />
+                </svg>
+              {/if}
+            </button>
+          </div>
+
+          <div
+            class="code-stage"
+            bind:this={codeStageEl}
+            style="min-height: calc({presetMaxLines} * 1.58em + 10px);"
+          >
+            <div class="code-lines" bind:this={codeLinesEl}>
+              {#each activeLines as line, idx (idx)}
+                {@const toks = tokenizeViewLine(line, activeSyntax)}
+                <div class="cline">
+                  <span class="cline-src"
+                    >{#if line.length === 0}&nbsp;{:else}{#each toks as tk, j (j)}{#if tk.role === "var"}{tk.text}{:else}<span
+                            class="svp-tok-{tk.role}">{tk.text}</span
+                          >{/if}{/each}{/if}</span
+                  >
+                </div>
+              {/each}
+            </div>
+
+            {#if activePerfEntries.length > 0}
+              <div class="perf-layer" aria-hidden="true">
+                {#each activePerfEntries as [lineIdx, perf] (lineIdx)}
+                  <div
+                    class="perf-row {perfMode}"
+                    style="top: calc({lineIdx} * 1.58em);"
+                  >
+                    <span class="cline-bigo">{perf.bigo}</span><span
+                      class="cline-range">{perf.range}</span
+                    >
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -276,7 +599,12 @@
     height: 1px;
     border: 0;
     margin: 0 0 28px;
-    background: linear-gradient(90deg, var(--g1), var(--g3) 50%, var(--border) 100%);
+    background: linear-gradient(
+      90deg,
+      var(--g1),
+      var(--g3) 50%,
+      var(--border) 100%
+    );
     opacity: 0.36;
   }
 
@@ -320,7 +648,7 @@
     gap: 6px;
     padding: 6px 6px 6px 10px;
     border-radius: 7px;
-    background: var(--bg-code);
+    background: var(--bg-panel);
     border: 1px solid var(--border);
     font-family: var(--font-mono);
     font-size: 0.65rem;
@@ -368,54 +696,159 @@
     height: 14px;
   }
 
-  .code-card {
-    background: var(--bg-elev);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    overflow: hidden;
-    box-shadow: var(--shadow-soft);
-  }
-  .code-head {
+  /* ---- Borderless right column: code directly on background ---- */
+  .code-naked {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 8px 14px;
-    border-bottom: 1px solid var(--border);
-    background: var(--bg-panel);
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-  }
-  .code-filename {
-    color: var(--fg);
-    font-weight: 500;
-  }
-  .code-head-link {
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    color: var(--fg-muted);
-    text-decoration: none;
-  }
-  .code-head-link:hover {
-    color: var(--accent);
-    text-decoration: underline;
+    flex-direction: column;
+    min-width: 0;
+    overflow-x: clip;
+    container-type: inline-size;
   }
 
-  .code-body {
-    margin: 0;
-    padding: 14px 16px;
-    background: var(--bg-code);
+  .carousel-row {
+    padding-bottom: 6px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+  }
+
+  .code-stage-wrap {
+    position: relative;
+  }
+
+  .code-controls-overlay {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 5px;
+    flex-wrap: nowrap;
+  }
+
+  @container (max-width: 379px) {
+    .code-controls-overlay {
+      position: static;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+  }
+
+  .perf-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-panel);
+    color: var(--fg-muted);
+    cursor: pointer;
+    transition:
+      background-color 0.14s ease,
+      border-color 0.14s ease,
+      color 0.14s ease;
+  }
+  .perf-icon-btn:hover {
+    border-color: var(--border-strong);
+    color: var(--fg);
+  }
+  .perf-icon-btn.naive {
+    background: color-mix(in oklab, var(--warn) 14%, var(--bg-panel));
+    border-color: color-mix(in oklab, var(--warn) 46%, transparent);
+    color: var(--warn);
+  }
+  .perf-icon-btn.opt {
+    background: color-mix(in oklab, var(--accent) 14%, var(--bg-panel));
+    border-color: color-mix(in oklab, var(--accent) 44%, transparent);
+    color: var(--accent);
+  }
+  .perf-icon-btn:focus-visible {
+    outline: 1.5px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .code-stage {
+    position: relative;
+    padding: 3px 0 4px;
+    overflow: visible;
     font-family: var(--font-mono);
-    font-size: 0.77rem;
-    line-height: 1.56;
-    overflow-x: auto;
+    font-size: 0.76rem;
+    line-height: 1.58;
+  }
+  .code-lines {
+    font-family: inherit;
+    font-size: inherit;
+    line-height: inherit;
     color: var(--hl-var);
+    white-space: pre;
     tab-size: 2;
   }
-  .code-body code {
-    background: none;
-    padding: 0;
-    font-size: inherit;
+  .cline {
+    min-height: 1.58em;
+  }
+  .perf-layer {
+    position: absolute;
+    inset: 3px 0 0 0;
+    pointer-events: none;
+    z-index: 26;
     font-family: inherit;
+    font-size: inherit;
+    line-height: inherit;
+  }
+  .perf-row {
+    position: absolute;
+    right: 0;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    font-size: 0.66rem;
+    line-height: calc(0.76rem * 1.58);
+    font-variant-numeric: tabular-nums;
+    opacity: 0.92;
+    white-space: nowrap;
+  }
+  .perf-row.naive .cline-bigo {
+    color: var(--warn);
+    font-weight: 600;
+  }
+  .perf-row.opt .cline-bigo {
+    color: var(--ok);
+    font-weight: 600;
+  }
+  .cline-range {
+    color: var(--fg-faint);
+  }
+
+  /* Token roles matching `SyntaxViewPane.svelte` and `view-morph.ts` */
+  .svp-tok-kw {
+    color: var(--hl-kw);
+    font-weight: 600;
+  }
+  .svp-tok-def {
+    color: var(--hl-fn);
+    font-weight: 600;
+  }
+  .svp-tok-type {
+    color: var(--hl-type);
+  }
+  .svp-tok-num {
+    color: var(--hl-number);
+  }
+  .svp-tok-str {
+    color: var(--hl-string);
+  }
+  .svp-tok-op {
+    color: var(--hl-op);
+  }
+  .svp-tok-punct {
+    color: var(--hl-punct);
+  }
+  .svp-tok-cmt {
+    color: var(--hl-comment);
+    font-style: italic;
   }
 </style>

@@ -7,14 +7,14 @@ test PosNat(0) = false
 
 // Algebraic data types and pattern matching
 data Shape := Circle(r : Nat) | Rect(w : Nat, h : Nat)
-area : Shape -> Nat := {s} => match s {
+area : {s : Shape} -> Nat :=> match s {
 	Circle(r) => Nat.mul(r, r)
 	Rect(w, h) => Nat.mul(w, h)
 }
 test area(Rect(3, 4)) = 12
 
 // Algebraic effects for short-circuiting
-sub_twice : Nat -> Nat -> Nat -> Option(Nat) := {a, b, c} =>
+sub_twice : {a : Nat, b : Nat, c : Nat} -> Option(Nat) :=>
 	Early.run({
 		x <- Early.unwrap(Nat.checked_sub(a, b), None)
 		y <- Early.unwrap(Nat.checked_sub(x, c), None)
