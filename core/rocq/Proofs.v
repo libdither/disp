@@ -359,7 +359,7 @@ Proof.
     pose proof (mAdvance_det _ _ _ hT' (reaches_done T)) as ->.
     pose proof (mAdvance_det _ _ _ hv' (reaches_done v)) as ->.
     assert (hsem : SemInhabits T v) by (intros lvl P hP; exact (proj1 (bridge (S (flen fuel)) lvl T P hP v) hlo)).
-    pose proof (Ty_assume_verified_sound hE (BLo_BUp (S (flen fuel)) T v hlo)) as hE'.
+    pose proof (Ty_assume_verified_sound (fl := fuel) hE (BLo_BUp (S (flen fuel)) T v hlo)) as hE'.
     exact (AllInhabitCons nm T v xr hsem (ihr _ _ hE' htail)).
 Qed.
 

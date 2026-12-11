@@ -191,7 +191,7 @@ Strategy 0 [
   env_lookup_tagged_m env_has_pair_m env_has_eq_m env_has_neq_m
   resolve_head_m check_eq_go_m env_lookup_memo_m m_steps_env_go_m m_steps_env_m
   eval_mach_m eval_goal_m Ty_wait_dat_m Ty_wait_pair_m Ty_univ_level_m
-  Ty_is_pred_go_m assume_eq_pair_m Ty_assume_m Ty_assume_val_m strip_ext_list_m strip_ext_env_m v_k_shaped_m
+  Ty_is_pred_m assume_eq_pair_m Ty_assume_m Ty_assume_val_m strip_ext_list_m strip_ext_env_m v_k_shaped_m
 ].
 
 Definition envFacts (env : Tree) : Tree :=
@@ -370,16 +370,16 @@ Proof.
   unfold eval_goal_m. repeat rewrite (eval_mach_strip hl). reflexivity.
 Qed.
 
-Lemma Ty_wait_dat_strip {env : Tree} (_hl : IsEnvRec env) (tv : Tree) :
-  Ty_wait_dat_m env tv = Ty_wait_dat_m (strip_ext_env_m env) tv.
+Lemma Ty_wait_dat_strip {env : Tree} (_hl : IsEnvRec env) (fl tv : Tree) :
+  Ty_wait_dat_m fl env tv = Ty_wait_dat_m fl (strip_ext_env_m env) tv.
 Proof. reflexivity. Qed.
 
-Lemma Ty_wait_pair_strip {env : Tree} (_hl : IsEnvRec env) (h tv : Tree) :
-  Ty_wait_pair_m env h tv = Ty_wait_pair_m (strip_ext_env_m env) h tv.
+Lemma Ty_wait_pair_strip {env : Tree} (_hl : IsEnvRec env) (fl h tv : Tree) :
+  Ty_wait_pair_m fl env h tv = Ty_wait_pair_m fl (strip_ext_env_m env) h tv.
 Proof. reflexivity. Qed.
 
-Lemma Ty_univ_level_strip {env : Tree} (_hl : IsEnvRec env) (tv : Tree) :
-  Ty_univ_level_m env tv = Ty_univ_level_m (strip_ext_env_m env) tv.
+Lemma Ty_univ_level_strip {env : Tree} (_hl : IsEnvRec env) (fl tv : Tree) :
+  Ty_univ_level_m fl env tv = Ty_univ_level_m fl (strip_ext_env_m env) tv.
 Proof. reflexivity. Qed.
 
 Lemma isEnvRec_push_subst {env l : Tree} (hl : IsEnvRec env) :
@@ -428,8 +428,8 @@ Proof.
   constructor. exists pr', s, m, p, e, f. exact (conj eq_refl hf).
 Qed.
 
-Lemma strip_ext_env_assume_eq_pair {env : Tree} (hl : IsEnvRec env) (a b : Tree) :
-  strip_ext_env_m (assume_eq_pair_m env a b) = assume_eq_pair_m (strip_ext_env_m env) a b.
+Lemma strip_ext_env_assume_eq_pair {env : Tree} (hl : IsEnvRec env) (fl a b : Tree) :
+  strip_ext_env_m (assume_eq_pair_m fl env a b) = assume_eq_pair_m fl (strip_ext_env_m env) a b.
 Proof.
   unfold assume_eq_pair_m.
   rewrite (check_eq_go_strip _ _ _ hl).
@@ -440,8 +440,8 @@ Proof.
   exact (selT_congr (fun _ => selT_congr (fun _ => eq_refl) (fun _ => eq_refl)) (fun _ => eq_refl)).
 Qed.
 
-Lemma isEnvRec_assume_eq_pair {env : Tree} (hl : IsEnvRec env) (a b : Tree) :
-  IsEnvRec (assume_eq_pair_m env a b).
+Lemma isEnvRec_assume_eq_pair {env : Tree} (hl : IsEnvRec env) (fl a b : Tree) :
+  IsEnvRec (assume_eq_pair_m fl env a b).
 Proof.
   unfold assume_eq_pair_m.
   refine (selT_ind (P := IsEnvRec) (fun _ => isEnvRec_with_pruned hl) (fun _ => _)).
@@ -450,13 +450,13 @@ Proof.
   exact (selT_ind (P := IsEnvRec) (fun _ => selT_ind (P := IsEnvRec) (fun _ => isEnvRec_push_eqs (isEnvRec_push_subst hl)) (fun _ => isEnvRec_push_eqs hl)) (fun _ => isEnvRec_push_eqs hl)).
 Qed.
 
-Lemma isEnvRec_Ty_assume_val {env : Tree} (hl : IsEnvRec env) (tv vv : Tree) :
-  IsEnvRec (Ty_assume_val_m env tv vv).
+Lemma isEnvRec_Ty_assume_val {env : Tree} (hl : IsEnvRec env) (fl tv vv : Tree) :
+  IsEnvRec (Ty_assume_val_m fl env tv vv).
 Proof.
   unfold Ty_assume_val_m.
   refine (selT_ind (P := IsEnvRec) (fun _ => hl) (fun _ => _)).
   refine (selT_ind (P := IsEnvRec) (fun _ => selT_ind (P := IsEnvRec) (fun _ => selT_ind (P := IsEnvRec) (fun _ => isEnvRec_push_facts hl) (fun _ => hl)) (fun _ => hl)) (fun _ => _)).
-  refine (selT_ind (P := IsEnvRec) (fun _ => selT_ind (P := IsEnvRec) (fun _ => isEnvRec_push_subst (isEnvRec_assume_eq_pair hl _ _)) (fun _ => isEnvRec_assume_eq_pair hl _ _)) (fun _ => _)).
+  refine (selT_ind (P := IsEnvRec) (fun _ => selT_ind (P := IsEnvRec) (fun _ => isEnvRec_push_subst (isEnvRec_assume_eq_pair hl fl _ _)) (fun _ => isEnvRec_assume_eq_pair hl fl _ _)) (fun _ => _)).
   refine (selT_ind (P := IsEnvRec) (fun _ => isEnvRec_push_facts hl) (fun _ => _)).
   refine (selT_ind (P := IsEnvRec) (fun _ => isEnvRec_push_facts hl) (fun _ => _)).
   refine (selT_ind (P := IsEnvRec) (fun _ => isEnvRec_push_facts hl) (fun _ => _)).
@@ -467,36 +467,36 @@ Proof.
     (fun _ => hl)).
 Qed.
 
-Lemma isEnvRec_Ty_assume {env : Tree} (hl : IsEnvRec env) (tv u : Tree) :
-  IsEnvRec (Ty_assume_m env tv u).
-Proof. exact (isEnvRec_Ty_assume_val hl tv (TFork N2 u)). Qed.
+Lemma isEnvRec_Ty_assume {env : Tree} (hl : IsEnvRec env) (fl tv u : Tree) :
+  IsEnvRec (Ty_assume_m fl env tv u).
+Proof. exact (isEnvRec_Ty_assume_val hl fl tv (TFork N2 u)). Qed.
 
-Lemma Ty_assume_val_strip {env : Tree} (hl : IsEnvRec env) (tv vv : Tree) :
-  strip_ext_env_m (Ty_assume_val_m env tv vv) = Ty_assume_val_m (strip_ext_env_m env) tv vv.
+Lemma Ty_assume_val_strip {env : Tree} (hl : IsEnvRec env) (fl tv vv : Tree) :
+  strip_ext_env_m (Ty_assume_val_m fl env tv vv) = Ty_assume_val_m fl (strip_ext_env_m env) tv vv.
 Proof.
   destruct hl as [[pr [s [m [p [e [f [-> hf]]]]]]]].
   set (env0 := TFork pr (TFork s (TFork m (TFork p (TFork e f))))).
   assert (hl' : IsEnvRec env0) by (constructor; exists pr, s, m, p, e, f; exact (conj eq_refl hf)).
   unfold Ty_assume_val_m.
   rewrite strip_ext_env_pruned, strip_ext_env_subst, strip_ext_env_facts.
-  generalize (resolve_head_m (natToTree 16) (pair_fst_m (pair_snd_m env0)) tv). intro r.
+  generalize (resolve_head_m fl (pair_fst_m (pair_snd_m env0)) tv). intro r.
   change (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env0))))) with f.
   rewrite (env_lookup_tagged_strip N7 _ hf (not_stem_of_fork _ _)),
-          (Ty_wait_pair_strip hl' KernelTree.t_Eq_h r),
-          (Ty_wait_pair_strip hl' KernelTree.t_Sigma_h r),
-          (Ty_wait_pair_strip hl' KernelTree.t_Pi_h r),
-          (Ty_univ_level_strip hl' r),
-          (Ty_wait_pair_strip hl' KernelTree.t_W_h r).
+          (Ty_wait_pair_strip hl' fl KernelTree.t_Eq_h r),
+          (Ty_wait_pair_strip hl' fl KernelTree.t_Sigma_h r),
+          (Ty_wait_pair_strip hl' fl KernelTree.t_Pi_h r),
+          (Ty_univ_level_strip hl' fl r),
+          (Ty_wait_pair_strip hl' fl KernelTree.t_W_h r).
   refine (selT_congr (f := strip_ext_env_m) (fun _ => eq_refl) (fun _ => _)).
   refine (selT_congr (f := strip_ext_env_m) (fun _ =>
     selT_congr (f := strip_ext_env_m) (fun _ =>
       selT_congr (f := strip_ext_env_m) (fun _ => eq_refl) (fun _ => eq_refl)) (fun _ => eq_refl)) (fun _ => _)).
   refine (selT_congr (f := strip_ext_env_m) (fun _ =>
-    selT_congr (f := strip_ext_env_m) (fun _ => _) (fun _ => strip_ext_env_assume_eq_pair hl' _ _)) (fun _ => _)).
-  - rewrite <- (strip_ext_env_assume_eq_pair hl').
-    destruct (isEnvRec_assume_eq_pair hl'
-      (pair_fst_m (pair_fst_m (Ty_wait_pair_m (strip_ext_env_m env0) t_Eq_h r)))
-      (pair_snd_m (pair_fst_m (Ty_wait_pair_m (strip_ext_env_m env0) t_Eq_h r)))) as [[pr' [s' [m' [p' [e' [f' [heq1 _]]]]]]]].
+    selT_congr (f := strip_ext_env_m) (fun _ => _) (fun _ => strip_ext_env_assume_eq_pair hl' fl _ _)) (fun _ => _)).
+  - rewrite <- (strip_ext_env_assume_eq_pair hl' fl).
+    destruct (isEnvRec_assume_eq_pair hl' fl
+      (pair_fst_m (pair_fst_m (Ty_wait_pair_m fl (strip_ext_env_m env0) t_Eq_h r)))
+      (pair_snd_m (pair_fst_m (Ty_wait_pair_m fl (strip_ext_env_m env0) t_Eq_h r)))) as [[pr' [s' [m' [p' [e' [f' [heq1 _]]]]]]]].
     rewrite heq1. reflexivity.
   - refine (selT_congr (f := strip_ext_env_m) (fun _ => eq_refl) (fun _ => _)).
     refine (selT_congr (f := strip_ext_env_m) (fun _ => eq_refl) (fun _ => _)).
@@ -508,9 +508,9 @@ Proof.
       (fun _ => eq_refl)).
 Qed.
 
-Lemma Ty_assume_strip {env : Tree} (hl : IsEnvRec env) (tv u : Tree) :
-  strip_ext_env_m (Ty_assume_m env tv u) = Ty_assume_m (strip_ext_env_m env) tv u.
-Proof. exact (Ty_assume_val_strip hl tv (TFork N2 u)). Qed.
+Lemma Ty_assume_strip {env : Tree} (hl : IsEnvRec env) (fl tv u : Tree) :
+  strip_ext_env_m (Ty_assume_m fl env tv u) = Ty_assume_m fl (strip_ext_env_m env) tv u.
+Proof. exact (Ty_assume_val_strip hl fl tv (TFork N2 u)). Qed.
 
 Lemma env_has_pair_nil (t u v : Tree) : env_has_pair_m TLeaf t u v = TStem TLeaf.
 Proof. reflexivity. Qed.
@@ -563,14 +563,14 @@ Proof.
 Qed.
 
 Lemma Ty_univ_level_conc_0 :
-  Ty_univ_level_m t_empty_env (TStem (tUniv 0)) = TStem TLeaf.
+  Ty_univ_level_m (natToTree 1) t_empty_env (TStem (tUniv 0)) = TStem TLeaf.
 Proof. vm_compute. reflexivity. Qed.
 
-Lemma Ty_is_pred_tEmpty : Ty_is_pred_m (TStem tEmpty) = TLeaf.
+Lemma Ty_is_pred_tEmpty : Ty_is_pred_m (natToTree 1) (TStem tEmpty) = TLeaf.
 Proof. reflexivity. Qed.
 
 Lemma Ty_wait_dat_conc (h d : Tree) :
-  Ty_wait_dat_m t_empty_env (TStem (TFork (TStem h) (TFork TLeaf d))) = TStem d.
+  Ty_wait_dat_m (natToTree 1) t_empty_env (TStem (TFork (TStem h) (TFork TLeaf d))) = TStem d.
 Proof. reflexivity. Qed.
 
 Lemma v_k_shaped_conc (d : Tree) :
@@ -579,7 +579,7 @@ Proof. reflexivity. Qed.
 
 Strategy opaque [
   resolve_head_m check_eq_go_m m_steps_env_go_m m_steps_env_m eval_mach_m eval_goal_m
-  Ty_wait_dat_m Ty_wait_pair_m Ty_univ_level_m Ty_is_pred_go_m v_k_shaped_m
+  Ty_wait_dat_m Ty_wait_pair_m Ty_univ_level_m Ty_is_pred_m v_k_shaped_m
   env_lookup_tagged_m env_has_pair_m env_has_eq_m env_has_neq_m
   env_lookup_memo_m strip_ext_list_m strip_ext_env_m
 ].
@@ -608,11 +608,9 @@ Proof.
     sel_hyp hb hw hW.
     + rewrite hw. sel_hyp hW hhit hW3.
       * rewrite hhit.
-        sel_hyp hW3 heqA hW4; [rewrite heqA | discriminate hW4].
-        sel_hyp hW4 heqB hW6; [rewrite heqB | discriminate hW6].
-        sel_hyp hW6 hg0 hW6b; [rewrite (hle _ hg0); reflexivity |].
-        sel_hyp hW6b hg1 hg2; [apply selT_or_right; rewrite (hle _ hg1); reflexivity |].
-        apply selT_or_right; apply selT_or_right; exact (hle _ hg2).
+        sel_hyp hW3 hnat hW3b; [rewrite hnat | discriminate hW3b].
+        sel_hyp hW3b heqA hW4; [rewrite heqA | discriminate hW4].
+        sel_hyp hW4 heqB hW6; [rewrite heqB; exact (hle _ hW6) | discriminate hW6].
       * rewrite (selT_ne hhit). sel_hyp hW3 hvf hW0; [rewrite hvf | discriminate hW0].
         sel_hyp hW0 hfk_k hW1; [rewrite hfk_k | discriminate hW1].
         destruct (and_inv hW1) as [c1 c2].
@@ -903,8 +901,8 @@ Proof.
     exact (ees_u_in _ _ _ _ _ hE u' U_v' hp).
 Qed.
 
-Lemma envFacts_assume_eq_pair {env a b : Tree} :
-  envFacts (assume_eq_pair_m env a b) = envFacts env.
+Lemma envFacts_assume_eq_pair {fl env a b : Tree} :
+  envFacts (assume_eq_pair_m fl env a b) = envFacts env.
 Proof.
   unfold assume_eq_pair_m, envFacts.
   sel_goal_; [reflexivity |].
@@ -913,8 +911,8 @@ Proof.
   sel_goal_; [sel_goal_; reflexivity | reflexivity].
 Qed.
 
-Lemma env_has_pair_stem_Ty_assume_val {s env tv vv k1 k2 : Tree} :
-  env_has_pair_m (envFacts (Ty_assume_val_m env tv vv)) (TStem s) k1 k2 = env_has_pair_m (envFacts env) (TStem s) k1 k2.
+Lemma env_has_pair_stem_Ty_assume_val {s fl env tv vv k1 k2 : Tree} :
+  env_has_pair_m (envFacts (Ty_assume_val_m fl env tv vv)) (TStem s) k1 k2 = env_has_pair_m (envFacts env) (TStem s) k1 k2.
 Proof.
   unfold Ty_assume_val_m.
   sel_goal_; [reflexivity |].
@@ -927,8 +925,8 @@ Proof.
   sel_goal_; [sel_goal_; [reflexivity | sel_goal_; reflexivity] | reflexivity].
 Qed.
 
-Lemma env_lookup_stem_Ty_assume_val {s env tv vv k : Tree} :
-  env_lookup_tagged_m (envFacts (Ty_assume_val_m env tv vv)) (TStem s) k = env_lookup_tagged_m (envFacts env) (TStem s) k.
+Lemma env_lookup_stem_Ty_assume_val {s fl env tv vv k : Tree} :
+  env_lookup_tagged_m (envFacts (Ty_assume_val_m fl env tv vv)) (TStem s) k = env_lookup_tagged_m (envFacts env) (TStem s) k.
 Proof.
   unfold Ty_assume_val_m.
   sel_goal_; [reflexivity |].
@@ -941,20 +939,20 @@ Proof.
   sel_goal_; [sel_goal_; [reflexivity | sel_goal_; reflexivity] | reflexivity].
 Qed.
 
-Lemma env_has_pair_stem_Ty_assume {s env tv u k1 k2 : Tree} :
-  env_has_pair_m (envFacts (Ty_assume_m env tv u)) (TStem s) k1 k2 = env_has_pair_m (envFacts env) (TStem s) k1 k2.
+Lemma env_has_pair_stem_Ty_assume {s fl env tv u k1 k2 : Tree} :
+  env_has_pair_m (envFacts (Ty_assume_m fl env tv u)) (TStem s) k1 k2 = env_has_pair_m (envFacts env) (TStem s) k1 k2.
 Proof. exact env_has_pair_stem_Ty_assume_val. Qed.
 
-Lemma env_lookup_stem_Ty_assume {s env tv u k : Tree} :
-  env_lookup_tagged_m (envFacts (Ty_assume_m env tv u)) (TStem s) k = env_lookup_tagged_m (envFacts env) (TStem s) k.
+Lemma env_lookup_stem_Ty_assume {s fl env tv u k : Tree} :
+  env_lookup_tagged_m (envFacts (Ty_assume_m fl env tv u)) (TStem s) k = env_lookup_tagged_m (envFacts env) (TStem s) k.
 Proof. exact env_lookup_stem_Ty_assume_val. Qed.
 
-Lemma extEnvSat_Ty_assume_core {U allowLem rho N env tv u a T}
+Lemma extEnvSat_Ty_assume_core {U allowLem rho N fl env tv u a T}
   (hE : ExtEnvSat U allowLem rho N env) (hu : symAt rho u = Some a)
   (hT : Den rho tv T) (hB : BUp (S N) T a) :
-  ExtEnvSat U allowLem rho N (Ty_assume_m env tv u).
+  ExtEnvSat U allowLem rho N (Ty_assume_m fl env tv u).
 Proof.
-  refine (mkExtEnvSat _ _ _ _ _ (isEnvRec_Ty_assume (ees_list _ _ _ _ _ hE) tv u) _ _ _ _).
+  refine (mkExtEnvSat _ _ _ _ _ (isEnvRec_Ty_assume (ees_list _ _ _ _ _ hE) fl tv u) _ _ _ _).
   - rewrite (Ty_assume_strip (ees_list _ _ _ _ _ hE)).
     exact (Ty_assume_sound (ees_core _ _ _ _ _ hE) hu hT hB).
   - intros u' U' hp. rewrite env_has_pair_stem_Ty_assume in hp. exact (ees_univ _ _ _ _ _ hE u' U' hp).
@@ -962,14 +960,14 @@ Proof.
   - intros u' U' hp. rewrite env_lookup_stem_Ty_assume in hp. exact (ees_u_in _ _ _ _ _ hE u' U' hp).
 Qed.
 
-Lemma Ty_assume_extTy_noop {rho N env tv u tag dat}
+Lemma Ty_assume_extTy_noop {rho N fl env tv u tag dat}
   (hE : EnvSat rho N env) (hT : Den rho tv (tExtTy tag dat)) :
-  Ty_assume_m env tv u = env.
+  Ty_assume_m fl env tv u = env.
 Proof.
   unfold Ty_assume_m, Ty_assume_val_m.
   refine (selT_ind (P := fun r => r = env) (fun _ => eq_refl) (fun _ => _)).
-  pose proof (resolve_env_sound hE (natToTree 16) hT) as hT'.
-  generalize (resolve_head_m (natToTree 16) (pair_fst_m (pair_snd_m env)) tv) hT'. clear hT'. intros r hT'.
+  pose proof (resolve_env_sound hE fl hT) as hT'.
+  generalize (resolve_head_m fl (pair_fst_m (pair_snd_m env)) tv) hT'. clear hT'. intros r hT'.
   refine (selT_ind (P := fun x => x = env) (fun h1 => _) (fun _ => _)).
   - destruct (v_is_sym_inv h1) as [X ->].
     refine (selT_ind (P := fun x => x = env) (fun _ => _) (fun _ => eq_refl)).
@@ -1005,11 +1003,11 @@ Proof.
                  exfalso. exact (extTy_not_pred tag dat (Ty_is_pred_sound h2 hT')).
 Qed.
 
-Lemma extEnvSat_Ty_assume_extTy {U allowLem rho N env tv u tag dat}
+Lemma extEnvSat_Ty_assume_extTy {U allowLem rho N fl env tv u tag dat}
   (hE : ExtEnvSat U allowLem rho N env) (hT : Den rho tv (tExtTy tag dat)) :
-  ExtEnvSat U allowLem rho N (Ty_assume_m env tv u).
+  ExtEnvSat U allowLem rho N (Ty_assume_m fl env tv u).
 Proof.
-  refine (mkExtEnvSat _ _ _ _ _ (isEnvRec_Ty_assume (ees_list _ _ _ _ _ hE) tv u) _ _ _ _).
+  refine (mkExtEnvSat _ _ _ _ _ (isEnvRec_Ty_assume (ees_list _ _ _ _ _ hE) fl tv u) _ _ _ _).
   - rewrite (Ty_assume_strip (ees_list _ _ _ _ _ hE)), (Ty_assume_extTy_noop (ees_core _ _ _ _ _ hE) hT).
     exact (ees_core _ _ _ _ _ hE).
   - intros u' U' hp. rewrite env_has_pair_stem_Ty_assume in hp. exact (ees_univ _ _ _ _ _ hE u' U' hp).
@@ -1129,16 +1127,16 @@ Qed.
 (* 5. Shared Extension Helpers Soundness                            *)
 (* ================================================================ *)
 
-Lemma ext_ty_dat_sound {rho N env tag tv T datv}
+Lemma ext_ty_dat_sound {rho N fl env tag tv T datv}
   (hl : IsEnvRec env) (hE : EnvSat rho N (strip_ext_env_m env))
-  (h : ext_ty_dat_m env (natToTree tag) tv = TStem datv) (hDT : Den rho tv T) :
+  (h : ext_ty_dat_m fl env (natToTree tag) tv = TStem datv) (hDT : Den rho tv T) :
   exists dat, Den rho datv dat /\ T = tExtTy tag dat.
 Proof.
   unfold ext_ty_dat_m in h.
   sel_hyp h hiw h1; [| discriminate h1].
   assert (hiw' : is_wait_of_m KernelTree.t_Univ_h tv = TLeaf) by exact hiw.
   rewrite (Ty_wait_dat_strip hl) in h1.
-  destruct (Ty_wait_dat_sound hE hiw' hDT) as [dp [-> hdp]].
+  destruct (Ty_wait_dat_sound (fl := fl) hE hiw' hDT) as [dp [-> hdp]].
   sel_hyp h1 hc hst; [| discriminate hst].
   destruct (and_inv hc) as [hfk hc1]. destruct (and_inv hc1) as [hstL hteq].
   destruct (v_is_fork_sound hfk hdp) as [tl [tr [-> [hdl hdr]]]].
@@ -1149,18 +1147,18 @@ Proof.
   exists tr. exact (conj hdr eq_refl).
 Qed.
 
-Lemma is_ext_val_sound {rho N env tag tv T}
+Lemma is_ext_val_sound {rho N fl env tag tv T}
   (hl : IsEnvRec env) (hE : EnvSat rho N (strip_ext_env_m env))
-  (h : is_ext_val_m env (natToTree tag) tv = TLeaf) (hDT : Den rho tv T) :
+  (h : is_ext_val_m fl env (natToTree tag) tv = TLeaf) (hDT : Den rho tv T) :
   exists dat, T = tExtTy tag dat.
 Proof.
   unfold is_ext_val_m in h. destruct (is_stem_inv h) as [dv hdv].
   destruct (ext_ty_dat_sound hl hE hdv hDT) as [dat [_ he]]. exists dat. exact he.
 Qed.
 
-Lemma is_ext_unit_sound {rho N env tag tv T}
+Lemma is_ext_unit_sound {rho N fl env tag tv T}
   (hl : IsEnvRec env) (hE : EnvSat rho N (strip_ext_env_m env))
-  (h : is_ext_unit_m env (natToTree tag) tv = TLeaf) (hDT : Den rho tv T) :
+  (h : is_ext_unit_m fl env (natToTree tag) tv = TLeaf) (hDT : Den rho tv T) :
   T = tExtTy tag TLeaf.
 Proof.
   unfold is_ext_unit_m in h.
@@ -1171,9 +1169,9 @@ Proof.
   pose proof (v_is_leaf_sound hleaf hd) as ->. reflexivity.
 Qed.
 
-Lemma ext_set_level_sound {rho N env tv T lv}
+Lemma ext_set_level_sound {rho N fl env tv T lv}
   (hl : IsEnvRec env) (hE : EnvSat rho N (strip_ext_env_m env))
-  (h : ext_set_level_m env tv = TStem lv) (hDT : Den rho tv T) :
+  (h : ext_set_level_m fl env tv = TStem lv) (hDT : Den rho tv T) :
   exists k, lv = natToTree k /\ T = tSetUniv k.
 Proof.
   unfold ext_set_level_m in h.
@@ -1190,9 +1188,9 @@ Proof.
   exists k. exact (conj eq_refl eq_refl).
 Qed.
 
-Lemma is_core_univ_v_sound {rho N env tv T}
+Lemma is_core_univ_v_sound {rho N fl env tv T}
   (hl : IsEnvRec env) (hE : EnvSat rho N (strip_ext_env_m env))
-  (h : is_core_univ_v_m env tv = TLeaf) (hDT : Den rho tv T) :
+  (h : is_core_univ_v_m fl env tv = TLeaf) (hDT : Den rho tv T) :
   exists k, T = tUniv k.
 Proof.
   unfold is_core_univ_v_m in h. destruct (is_stem_inv h) as [kv hkv].
@@ -1200,9 +1198,9 @@ Proof.
   destruct (Ty_univ_level_sound hE hkv hDT) as [k [_ he]]. exists k. exact he.
 Qed.
 
-Lemma is_small_or_sup_v_sound {rho N env tv T}
+Lemma is_small_or_sup_v_sound {rho N fl env tv T}
   (hl : IsEnvRec env) (hE : EnvSat rho N (strip_ext_env_m env))
-  (h : is_small_or_sup_v_m env tv = TLeaf) (hDT : Den rho tv T) :
+  (h : is_small_or_sup_v_m fl env tv = TLeaf) (hDT : Den rho tv T) :
   IsLowerPredic T.
 Proof.
   unfold is_small_or_sup_v_m in h.
@@ -1211,9 +1209,9 @@ Proof.
   - right. exact (is_ext_unit_sound (tag := 1) hl hE h2 hDT).
 Qed.
 
-Lemma is_upto_mahlo_v_sound {rho N env tv T}
+Lemma is_upto_mahlo_v_sound {rho N fl env tv T}
   (hl : IsEnvRec env) (hE : EnvSat rho N (strip_ext_env_m env))
-  (h : is_upto_mahlo_v_m env tv = TLeaf) (hDT : Den rho tv T) :
+  (h : is_upto_mahlo_v_m fl env tv = TLeaf) (hDT : Den rho tv T) :
   IsUptoMahlo T.
 Proof.
   unfold is_upto_mahlo_v_m in h.
@@ -1222,9 +1220,9 @@ Proof.
   - right. exact (is_ext_unit_sound (tag := 3) hl hE h2 hDT).
 Qed.
 
-Lemma is_upto_pi3_v_sound {rho N env tv T}
+Lemma is_upto_pi3_v_sound {rho N fl env tv T}
   (hl : IsEnvRec env) (hE : EnvSat rho N (strip_ext_env_m env))
-  (h : is_upto_pi3_v_m env tv = TLeaf) (hDT : Den rho tv T) :
+  (h : is_upto_pi3_v_m fl env tv = TLeaf) (hDT : Den rho tv T) :
   IsUptoPi3 T.
 Proof.
   unfold is_upto_pi3_v_m in h.
@@ -1233,9 +1231,9 @@ Proof.
   - right. exact (is_ext_unit_sound (tag := 4) hl hE h2 hDT).
 Qed.
 
-Lemma is_upto_iprop_v_sound {rho N env tv T}
+Lemma is_upto_iprop_v_sound {rho N fl env tv T}
   (hl : IsEnvRec env) (hE : EnvSat rho N (strip_ext_env_m env))
-  (h : is_upto_iprop_v_m env tv = TLeaf) (hDT : Den rho tv T) :
+  (h : is_upto_iprop_v_m fl env tv = TLeaf) (hDT : Den rho tv T) :
   IsUptoIProp T.
 Proof.
   unfold is_upto_iprop_v_m in h.
@@ -1244,9 +1242,9 @@ Proof.
   - right. exact (is_ext_unit_sound (tag := 5) hl hE h2 hDT).
 Qed.
 
-Lemma is_upto_set_v_sound {rho N env tv T}
+Lemma is_upto_set_v_sound {rho N fl env tv T}
   (hl : IsEnvRec env) (hE : EnvSat rho N (strip_ext_env_m env))
-  (h : is_upto_set_v_m env tv = TLeaf) (hDT : Den rho tv T) :
+  (h : is_upto_set_v_m fl env tv = TLeaf) (hDT : Den rho tv T) :
   IsUptoSet T.
 Proof.
   unfold is_upto_set_v_m in h.
@@ -1256,9 +1254,9 @@ Proof.
     destruct (ext_set_level_sound hl hE hlv hDT) as [k [_ he]]. exists k. exact he.
 Qed.
 
-Lemma is_upto_big_mahlo_v_sound {rho N env tv T}
+Lemma is_upto_big_mahlo_v_sound {rho N fl env tv T}
   (hl : IsEnvRec env) (hE : EnvSat rho N (strip_ext_env_m env))
-  (h : is_upto_bm_v_m env tv = TLeaf) (hDT : Den rho tv T) :
+  (h : is_upto_bm_v_m fl env tv = TLeaf) (hDT : Den rho tv T) :
   IsUptoBigMahlo T.
 Proof.
   unfold is_upto_bm_v_m in h.
@@ -1267,9 +1265,9 @@ Proof.
   - right. exact (is_ext_unit_sound (tag := 8) hl hE h2 hDT).
 Qed.
 
-Lemma is_upto_meas_v_sound {rho N env tv T}
+Lemma is_upto_meas_v_sound {rho N fl env tv T}
   (hl : IsEnvRec env) (hE : EnvSat rho N (strip_ext_env_m env))
-  (h : is_upto_meas_v_m env tv = TLeaf) (hDT : Den rho tv T) :
+  (h : is_upto_meas_v_m fl env tv = TLeaf) (hDT : Den rho tv T) :
   IsUptoMeas T.
 Proof.
   unfold is_upto_meas_v_m in h.
@@ -1278,9 +1276,9 @@ Proof.
   - right. exact (is_ext_unit_sound (tag := 9) hl hE h2 hDT).
 Qed.
 
-Lemma is_upto_woodin_v_sound {rho N env tv T}
+Lemma is_upto_woodin_v_sound {rho N fl env tv T}
   (hl : IsEnvRec env) (hE : EnvSat rho N (strip_ext_env_m env))
-  (h : is_upto_woodin_v_m env tv = TLeaf) (hDT : Den rho tv T) :
+  (h : is_upto_woodin_v_m fl env tv = TLeaf) (hDT : Den rho tv T) :
   IsUptoWoodin T.
 Proof.
   unfold is_upto_woodin_v_m in h.
@@ -1289,9 +1287,9 @@ Proof.
   - right. exact (is_ext_unit_sound (tag := 10) hl hE h2 hDT).
 Qed.
 
-Lemma is_ext_self_univ_sound {rho N env tv T}
+Lemma is_ext_self_univ_sound {rho N fl env tv T}
   (hl : IsEnvRec env) (hE : EnvSat rho N (strip_ext_env_m env))
-  (h : is_ext_self_univ_m env tv = TLeaf) (hDT : Den rho tv T) :
+  (h : is_ext_self_univ_m fl env tv = TLeaf) (hDT : Den rho tv T) :
   exists tag dat, T = tExtTy tag dat.
 Proof.
   unfold is_ext_self_univ_m in h.
@@ -1308,7 +1306,7 @@ Proof.
 Qed.
 
 Lemma ext_ty_dat_conc (tag : nat) (dat : Tree) :
-  ext_ty_dat_m t_empty_env (natToTree tag) (TStem (tExtTy tag dat)) = TStem (TStem dat).
+  ext_ty_dat_m (natToTree 1) t_empty_env (natToTree tag) (TStem (tExtTy tag dat)) = TStem (TStem dat).
 Proof.
   unfold ext_ty_dat_m, tExtTy.
   cbn [v_is_fork_m v_is_stem_m v_left_m v_right_m v_child_m
@@ -1320,17 +1318,17 @@ Proof.
 Qed.
 
 Lemma is_ext_unit_conc (tag : nat) :
-  is_ext_unit_m t_empty_env (natToTree tag) (TStem (tExtTy tag TLeaf)) = TLeaf.
+  is_ext_unit_m (natToTree 1) t_empty_env (natToTree tag) (TStem (tExtTy tag TLeaf)) = TLeaf.
 Proof.
   unfold is_ext_unit_m. rewrite ext_ty_dat_conc. reflexivity.
 Qed.
 
 Lemma ext_set_level_conc (k : nat) :
-  ext_set_level_m t_empty_env (TStem (tSetUniv k)) = TStem (natToTree k).
+  ext_set_level_m (natToTree 1) t_empty_env (TStem (tSetUniv k)) = TStem (natToTree k).
 Proof.
   unfold ext_set_level_m, tSetUniv.
-  change (ext_ty_dat_m t_empty_env N6 (TStem (tExtTy 6 (natToTree k))))
-    with (ext_ty_dat_m t_empty_env (natToTree 6) (TStem (tExtTy 6 (natToTree k)))).
+  change (ext_ty_dat_m (natToTree 1) t_empty_env N6 (TStem (tExtTy 6 (natToTree k))))
+    with (ext_ty_dat_m (natToTree 1) t_empty_env (natToTree 6) (TStem (tExtTy 6 (natToTree k)))).
   rewrite ext_ty_dat_conc.
   cbn [is_stem_m pair_fst_m triT selT].
   assert (hnat : Nat_m (natToTree k) = TLeaf) by (induction k as [| k IH]; [reflexivity | exact IH]).
@@ -1338,28 +1336,28 @@ Proof.
 Qed.
 
 Lemma is_core_univ_v_conc_0 :
-  is_core_univ_v_m t_empty_env (TStem (tUniv 0)) = TLeaf.
+  is_core_univ_v_m (natToTree 1) t_empty_env (TStem (tUniv 0)) = TLeaf.
 Proof. unfold is_core_univ_v_m. rewrite Ty_univ_level_conc_0. reflexivity. Qed.
 
-Lemma is_small_or_sup_v_super : is_small_or_sup_v_m t_empty_env (TStem tSuperUniv) = TLeaf.
+Lemma is_small_or_sup_v_super : is_small_or_sup_v_m (natToTree 1) t_empty_env (TStem tSuperUniv) = TLeaf.
 Proof. unfold is_small_or_sup_v_m, tSuperUniv. apply selT_or_right. exact (is_ext_unit_conc 1). Qed.
 
-Lemma is_upto_mahlo_v_mahlo : is_upto_mahlo_v_m t_empty_env (TStem tMahlo) = TLeaf.
+Lemma is_upto_mahlo_v_mahlo : is_upto_mahlo_v_m (natToTree 1) t_empty_env (TStem tMahlo) = TLeaf.
 Proof. unfold is_upto_mahlo_v_m, tMahlo. apply selT_or_right. exact (is_ext_unit_conc 3). Qed.
 
-Lemma is_upto_iprop_v_iprop : is_upto_iprop_v_m t_empty_env (TStem tIProp) = TLeaf.
+Lemma is_upto_iprop_v_iprop : is_upto_iprop_v_m (natToTree 1) t_empty_env (TStem tIProp) = TLeaf.
 Proof. unfold is_upto_iprop_v_m, tIProp. apply selT_or_right. exact (is_ext_unit_conc 5). Qed.
 
-Lemma is_upto_set_v_set0 : is_upto_set_v_m t_empty_env (TStem (tSetUniv 0)) = TLeaf.
+Lemma is_upto_set_v_set0 : is_upto_set_v_m (natToTree 1) t_empty_env (TStem (tSetUniv 0)) = TLeaf.
 Proof. unfold is_upto_set_v_m, is_set_univ_v_m. apply selT_or_right. rewrite ext_set_level_conc. reflexivity. Qed.
 
-Lemma is_upto_bm_v_bm : is_upto_bm_v_m t_empty_env (TStem tBigMahlo) = TLeaf.
+Lemma is_upto_bm_v_bm : is_upto_bm_v_m (natToTree 1) t_empty_env (TStem tBigMahlo) = TLeaf.
 Proof. unfold is_upto_bm_v_m, tBigMahlo. apply selT_or_right. exact (is_ext_unit_conc 8). Qed.
 
-Lemma is_upto_meas_v_meas : is_upto_meas_v_m t_empty_env (TStem tMeasUniv) = TLeaf.
+Lemma is_upto_meas_v_meas : is_upto_meas_v_m (natToTree 1) t_empty_env (TStem tMeasUniv) = TLeaf.
 Proof. unfold is_upto_meas_v_m, tMeasUniv. apply selT_or_right. exact (is_ext_unit_conc 9). Qed.
 
-Lemma is_upto_woodin_v_woodin : is_upto_woodin_v_m t_empty_env (TStem tWoodinUniv) = TLeaf.
+Lemma is_upto_woodin_v_woodin : is_upto_woodin_v_m (natToTree 1) t_empty_env (TStem tWoodinUniv) = TLeaf.
 Proof. unfold is_upto_woodin_v_m, tWoodinUniv. apply selT_or_right. exact (is_ext_unit_conc 10). Qed.
 
 Strategy opaque [
@@ -1369,17 +1367,17 @@ Strategy opaque [
   is_upto_woodin_v_m is_ext_self_univ_m
 ].
 
-Lemma ext_assume_sound {U allowLem rho N env tv u a TA}
+Lemma ext_assume_sound {U allowLem rho N fl env tv u a TA}
   (hU_ext : forall T v, U T v -> exists tag dat, T = tExtTy tag dat)
   (hE : ExtEnvSat U allowLem rho N env) (hu : symAt rho u = Some a)
   (hA : Den rho tv TA) (hdom : CoreElem TA a \/ U TA a) :
-  ExtEnvSat U allowLem rho N (ext_assume_m env tv u).
+  ExtEnvSat U allowLem rho N (ext_assume_m fl env tv u).
 Proof.
   unfold ext_assume_m.
   refine (selT_ind (P := ExtEnvSat U allowLem rho N) (fun _ => hE) (fun _ => _)).
-  pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) (natToTree 16) hA) as hAr.
+  pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) fl hA) as hAr.
   rewrite strip_ext_env_subst in hAr.
-  generalize (resolve_head_m (natToTree 16) (pair_fst_m (pair_snd_m env)) tv) hAr. clear hAr. intros r hAr.
+  generalize (resolve_head_m fl (pair_fst_m (pair_snd_m env)) tv) hAr. clear hAr. intros r hAr.
   refine (selT_ind (P := ExtEnvSat U allowLem rho N) (fun hsym => _) (fun _ => _)).
   - destruct (v_is_sym_inv hsym) as [x ->].
     refine (selT_ind (P := ExtEnvSat U allowLem rho N) (fun _ => _) (fun _ => _)).
@@ -1429,7 +1427,7 @@ Proof.
     rewrite (mAdvance_det _ _ _ hTu2 (reaches_done _)) in helB.
     rewrite (mAdvance_det _ _ _ hTB' (reaches_done _)) in helB.
     exact (extElem_extTy_inv helB).
-  - assert (hE1 : ExtEnvSat U allowLem (rho ++ a :: nil) N (ext_assume_m env A (lenT rho))).
+  - assert (hE1 : ExtEnvSat U allowLem (rho ++ a :: nil) N (ext_assume_m fl env A (lenT rho))).
     { exact (ext_assume_sound hU_ext (extEnvSat_ext (ext_app rho (a :: nil)) hE)
         (symAt_len rho a nil) (den_ext (ext_app rho (a :: nil)) hA) hdom). }
     rewrite <- (lenT_snoc rho a) in hgoB.
@@ -1453,11 +1451,11 @@ Proof.
   unfold ext_pi_intro_step_m in h. cbn_p_in h.
   sel_hyp h hpi h1; [| discriminate h1].
   destruct (is_stem_inv hpi) as [p hp].
-  assert (hp' : Ty_wait_pair_m (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem p).
+  assert (hp' : Ty_wait_pair_m fl (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem p).
   { rewrite <- (Ty_wait_pair_strip (ees_list _ _ _ _ _ hE)). exact hp. }
   destruct (Ty_wait_pair_sound (ees_core _ _ _ _ _ hE) hp' hDT) as [va [vf [TA [TF [-> [-> [hda hdf]]]]]]].
   rewrite hp in h1. cbn_p_in h1.
-  pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) (natToTree 16) hda) as hdar.
+  pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) fl hda) as hdar.
   rewrite strip_ext_env_subst in hdar.
   sel_hyp h1 huok h2.
   - assert (hstep : forall a, U TA a -> exists B y, EvalsTo TF a B /\ EvalsTo t a y /\ ExtElem U allowLem N B y).
@@ -1539,7 +1537,7 @@ Proof.
   - sel_hyp_ heq hsig.
     + sel_hyp hsig hp' hfam; [| discriminate hfam].
       destruct (is_stem_inv hp') as [p hp0].
-      assert (hp1 : Ty_wait_pair_m (strip_ext_env_m env) KernelTree.t_Sigma_h vv = TStem p).
+      assert (hp1 : Ty_wait_pair_m fl (strip_ext_env_m env) KernelTree.t_Sigma_h vv = TStem p).
       { rewrite <- (Ty_wait_pair_strip (ees_list _ _ _ _ _ hE)). exact hp0. }
       destruct (Ty_wait_pair_sound (ees_core _ _ _ _ _ hE) hp1 hDt) as [va [vf [TA [TF [-> [-> [hda hdf]]]]]]].
       rewrite hp0 in hfam. cbn_p_in hfam.
@@ -1548,7 +1546,7 @@ Proof.
     + sel_hyp_ hsig hpi.
       * sel_hyp hpi hp' hfam; [| discriminate hfam].
         destruct (is_stem_inv hp') as [p hp0].
-        assert (hp1 : Ty_wait_pair_m (strip_ext_env_m env) KernelTree.t_Pi_h vv = TStem p).
+        assert (hp1 : Ty_wait_pair_m fl (strip_ext_env_m env) KernelTree.t_Pi_h vv = TStem p).
         { rewrite <- (Ty_wait_pair_strip (ees_list _ _ _ _ _ hE)). exact hp0. }
         destruct (Ty_wait_pair_sound (ees_core _ _ _ _ _ hE) hp1 hDt) as [va [vf [TA [TF [-> [-> [hda hdf]]]]]]].
         rewrite hp0 in hfam. cbn_p_in hfam.
@@ -1557,7 +1555,7 @@ Proof.
       * sel_hyp_ hpi hw.
         -- sel_hyp hw hp' hfam; [| discriminate hfam].
            destruct (is_stem_inv hp') as [p hp0].
-           assert (hp1 : Ty_wait_pair_m (strip_ext_env_m env) KernelTree.t_W_h vv = TStem p).
+           assert (hp1 : Ty_wait_pair_m fl (strip_ext_env_m env) KernelTree.t_W_h vv = TStem p).
            { rewrite <- (Ty_wait_pair_strip (ees_list _ _ _ _ _ hE)). exact hp0. }
            destruct (Ty_wait_pair_sound (ees_core _ _ _ _ _ hE) hp1 hDt) as [va [vf [TA [TF [-> [-> [hda hdf]]]]]]].
            rewrite hp0 in hfam. cbn_p_in hfam.
@@ -1648,13 +1646,13 @@ Proof.
   sel_hyp_ h1 h2.
   - sel_hyp h2 hwp hstep; [| discriminate hstep].
     destruct (is_stem_inv hwp) as [pp hpp].
-    assert (hpp0 : Ty_wait_pair_m (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
+    assert (hpp0 : Ty_wait_pair_m fl1 (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
     { rewrite <- (Ty_wait_pair_strip (ees_list _ _ _ _ _ hE)). exact hpp. }
     destruct (Ty_wait_pair_sound (ees_core _ _ _ _ _ hE) hpp0 hDT) as [va [vf [TA [TF [-> [-> [hda _]]]]]]].
     rewrite hpp in hstep. cbn_p_in hstep.
     refine (ext_pi_intro_step_sound hgo hE hDT hDt _ hstep).
     intros huok A F hEq. unfold tPi in hEq. destruct (wait_pair_inv hEq) as [eA _]. subst A.
-    pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) (natToTree 16) hda) as hdar.
+    pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) fl1 hda) as hdar.
     rewrite strip_ext_env_subst in hdar.
     exists 1, TLeaf. exact (is_ext_unit_sound (tag := 1) (ees_list _ _ _ _ _ hE) (ees_core _ _ _ _ _ hE) huok hdar).
   - sel_hyp_ h2 h3; [exact (ext_abs_var_sound hE hDT hDt h3) |].
@@ -1710,13 +1708,13 @@ Proof.
   sel_hyp_ h1 h2.
   - sel_hyp h2 hwp hstep; [| discriminate hstep].
     destruct (is_stem_inv hwp) as [pp hpp].
-    assert (hpp0 : Ty_wait_pair_m (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
+    assert (hpp0 : Ty_wait_pair_m fl1 (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
     { rewrite <- (Ty_wait_pair_strip (ees_list _ _ _ _ _ hE)). exact hpp. }
     destruct (Ty_wait_pair_sound (ees_core _ _ _ _ _ hE) hpp0 hDT) as [va [vf [TA [TF [-> [-> [hda _]]]]]]].
     rewrite hpp in hstep. cbn_p_in hstep.
     refine (ext_pi_intro_step_sound hgo hE hDT hDt _ hstep).
     intros huok A F hEq. unfold tPi in hEq. destruct (wait_pair_inv hEq) as [eA _]. subst A.
-    pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) (natToTree 16) hda) as hdar.
+    pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) fl1 hda) as hdar.
     rewrite strip_ext_env_subst in hdar.
     exists 3, TLeaf. exact (is_ext_unit_sound (tag := 3) (ees_list _ _ _ _ _ hE) (ees_core _ _ _ _ _ hE) huok hdar).
   - sel_hyp_ h2 h3; [exact (ext_abs_var_sound hE hDT hDt h3) |].
@@ -1782,13 +1780,13 @@ Proof.
   sel_hyp_ h1 h2.
   - sel_hyp h2 hwp hstep; [| discriminate hstep].
     destruct (is_stem_inv hwp) as [pp hpp].
-    assert (hpp0 : Ty_wait_pair_m (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
+    assert (hpp0 : Ty_wait_pair_m fl1 (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
     { rewrite <- (Ty_wait_pair_strip (ees_list _ _ _ _ _ hE)). exact hpp. }
     destruct (Ty_wait_pair_sound (ees_core _ _ _ _ _ hE) hpp0 hDT) as [va [vf [TA [TF [-> [-> [hda _]]]]]]].
     rewrite hpp in hstep. cbn_p_in hstep.
     refine (ext_pi_intro_step_sound hgo hE hDT hDt _ hstep).
     intros huok A F hEq. unfold tPi in hEq. destruct (wait_pair_inv hEq) as [eA _]. subst A.
-    pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) (natToTree 16) hda) as hdar.
+    pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) fl1 hda) as hdar.
     rewrite strip_ext_env_subst in hdar.
     exists 4, TLeaf. exact (is_ext_unit_sound (tag := 4) (ees_list _ _ _ _ _ hE) (ees_core _ _ _ _ _ hE) huok hdar).
   - sel_hyp_ h2 h3; [exact (ext_abs_var_sound hE hDT hDt h3) |].
@@ -1830,13 +1828,13 @@ Proof.
   sel_hyp_ h1 h2.
   - sel_hyp h2 hwp hstep; [| discriminate hstep].
     destruct (is_stem_inv hwp) as [pp hpp].
-    assert (hpp0 : Ty_wait_pair_m (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
+    assert (hpp0 : Ty_wait_pair_m fl1 (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
     { rewrite <- (Ty_wait_pair_strip (ees_list _ _ _ _ _ hE)). exact hpp. }
     destruct (Ty_wait_pair_sound (ees_core _ _ _ _ _ hE) hpp0 hDT) as [va [vf [TA [TF [-> [-> [hda _]]]]]]].
     rewrite hpp in hstep. cbn_p_in hstep.
     refine (ext_pi_intro_step_sound hgo hE hDT hDt _ hstep).
     intros huok A F hEq. unfold tPi in hEq. destruct (wait_pair_inv hEq) as [eA _]. subst A.
-    pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) (natToTree 16) hda) as hdar.
+    pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) fl1 hda) as hdar.
     rewrite strip_ext_env_subst in hdar.
     exists 5, TLeaf. exact (is_ext_unit_sound (tag := 5) (ees_list _ _ _ _ _ hE) (ees_core _ _ _ _ _ hE) huok hdar).
   - sel_hyp_ h2 h3; [exact (ext_abs_var_sound hE hDT hDt h3) |].
@@ -1852,7 +1850,7 @@ Proof.
     + sel_hyp_ h6 h7.
       * sel_hyp h7 hwp hfam; [| discriminate hfam].
         destruct (is_stem_inv hwp) as [pp hpp].
-        assert (hpp0 : Ty_wait_pair_m (strip_ext_env_m env) KernelTree.t_Sigma_h vv = TStem pp).
+        assert (hpp0 : Ty_wait_pair_m fl1 (strip_ext_env_m env) KernelTree.t_Sigma_h vv = TStem pp).
         { rewrite <- (Ty_wait_pair_strip (ees_list _ _ _ _ _ hE)). exact hpp. }
         destruct (Ty_wait_pair_sound (ees_core _ _ _ _ _ hE) hpp0 hDt) as [va [vf [TA [TF [-> [-> [hda hdf]]]]]]].
         rewrite hpp in hfam. cbn_p_in hfam.
@@ -1867,7 +1865,7 @@ Proof.
         -- sel_hyp_ h8 h8b; [| discriminate h8b].
            sel_hyp h8b hwp hpi; [| discriminate hpi].
            destruct (is_stem_inv hwp) as [pp hpp].
-           assert (hpp0 : Ty_wait_pair_m (strip_ext_env_m env) KernelTree.t_Pi_h vv = TStem pp).
+           assert (hpp0 : Ty_wait_pair_m fl1 (strip_ext_env_m env) KernelTree.t_Pi_h vv = TStem pp).
            { rewrite <- (Ty_wait_pair_strip (ees_list _ _ _ _ _ hE)). exact hpp. }
            destruct (Ty_wait_pair_sound (ees_core _ _ _ _ _ hE) hpp0 hDt) as [va [vf [TA [TF [-> [-> [hda hdf]]]]]]].
            rewrite hpp in hpi. cbn_p_in hpi.
@@ -1881,9 +1879,9 @@ Proof.
               rewrite (mAdvance_det _ _ _ h1a (reaches_done _)) in helB.
               rewrite (mAdvance_det _ _ _ h1b (reaches_done _)) in helB.
               exact (extElem_extTy_inv helB).
-           ++ pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) (natToTree 16) hda) as hdar.
+           ++ pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) fl1 hda) as hdar.
               rewrite strip_ext_env_subst in hdar.
-              assert (hE1 : ExtEnvSat U allowLem (rho ++ a :: nil) N (ext_assume_m env (resolve_head_m (natToTree 16) (pair_fst_m (pair_snd_m env)) va) (lenT rho))).
+              assert (hE1 : ExtEnvSat U allowLem (rho ++ a :: nil) N (ext_assume_m fl1 env (resolve_head_m fl1 (pair_fst_m (pair_snd_m env)) va) (lenT rho))).
               { exact (ext_assume_sound (ic_ext_only _ hI) (extEnvSat_ext (ext_app rho (a :: nil)) hE)
                   (symAt_len rho a nil) (den_ext (ext_app rho (a :: nil)) hdar) hdom). }
               rewrite <- (lenT_snoc rho a) in hgoB.
@@ -1938,13 +1936,13 @@ Proof.
   sel_hyp_ h1 h2.
   - sel_hyp h2 hwp hstep; [| discriminate hstep].
     destruct (is_stem_inv hwp) as [pp hpp].
-    assert (hpp0 : Ty_wait_pair_m (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
+    assert (hpp0 : Ty_wait_pair_m fl1 (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
     { rewrite <- (Ty_wait_pair_strip (ees_list _ _ _ _ _ hE)). exact hpp. }
     destruct (Ty_wait_pair_sound (ees_core _ _ _ _ _ hE) hpp0 hDT) as [va [vf [TA [TF [-> [-> [hda _]]]]]]].
     rewrite hpp in hstep. cbn_p_in hstep.
     refine (ext_pi_intro_step_sound hgo hE hDT hDt _ hstep).
     intros huok A F hEq. unfold tPi in hEq. destruct (wait_pair_inv hEq) as [eA _]. subst A.
-    pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) (natToTree 16) hda) as hdar.
+    pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) fl1 hda) as hdar.
     rewrite strip_ext_env_subst in hdar.
     destruct (is_stem_inv huok) as [lv hlv].
     destruct (ext_set_level_sound (ees_list _ _ _ _ _ hE) (ees_core _ _ _ _ _ hE) hlv hdar) as [j [_ he]].
@@ -1966,7 +1964,7 @@ Proof.
     + sel_hyp_ h4 hlem; [| discriminate hlem].
       sel_hyp hlem hwp h6; [| discriminate h6].
       destruct (is_stem_inv hwp) as [pp hpp].
-      assert (hpp0 : Ty_wait_pair_m (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
+      assert (hpp0 : Ty_wait_pair_m fl1 (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
       { rewrite <- (Ty_wait_pair_strip (ees_list _ _ _ _ _ hE)). exact hpp. }
       destruct (Ty_wait_pair_sound (ees_core _ _ _ _ _ hE) hpp0 hDT) as [vdom [vfam [Tdom [Tfam [-> [-> [hddom hdfam]]]]]]].
       rewrite hpp in h6. cbn_p_in h6.
@@ -2010,13 +2008,13 @@ Proof.
   sel_hyp_ h1 h2.
   - sel_hyp h2 hwp hstep; [| discriminate hstep].
     destruct (is_stem_inv hwp) as [pp hpp].
-    assert (hpp0 : Ty_wait_pair_m (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
+    assert (hpp0 : Ty_wait_pair_m fl1 (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
     { rewrite <- (Ty_wait_pair_strip (ees_list _ _ _ _ _ hE)). exact hpp. }
     destruct (Ty_wait_pair_sound (ees_core _ _ _ _ _ hE) hpp0 hDT) as [va [vf [TA [TF [-> [-> [hda _]]]]]]].
     rewrite hpp in hstep. cbn_p_in hstep.
     refine (ext_pi_intro_step_sound hgo hE hDT hDt _ hstep).
     intros huok A F hEq. unfold tPi in hEq. destruct (wait_pair_inv hEq) as [eA _]. subst A.
-    pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) (natToTree 16) hda) as hdar.
+    pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) fl1 hda) as hdar.
     rewrite strip_ext_env_subst in hdar.
     destruct (is_ext_val_sound (tag := 7) (ees_list _ _ _ _ _ hE) (ees_core _ _ _ _ _ hE) huok hdar) as [d hd].
     exists 7, d. exact hd.
@@ -2069,13 +2067,13 @@ Proof.
   sel_hyp_ h1 h2.
   - sel_hyp h2 hwp hstep; [| discriminate hstep].
     destruct (is_stem_inv hwp) as [pp hpp].
-    assert (hpp0 : Ty_wait_pair_m (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
+    assert (hpp0 : Ty_wait_pair_m fl1 (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
     { rewrite <- (Ty_wait_pair_strip (ees_list _ _ _ _ _ hE)). exact hpp. }
     destruct (Ty_wait_pair_sound (ees_core _ _ _ _ _ hE) hpp0 hDT) as [va [vf [TA [TF [-> [-> [hda _]]]]]]].
     rewrite hpp in hstep. cbn_p_in hstep.
     refine (ext_pi_intro_step_sound hgo hE hDT hDt _ hstep).
     intros huok A F hEq. unfold tPi in hEq. destruct (wait_pair_inv hEq) as [eA _]. subst A.
-    pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) (natToTree 16) hda) as hdar.
+    pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) fl1 hda) as hdar.
     rewrite strip_ext_env_subst in hdar.
     exists 8, TLeaf. exact (is_ext_unit_sound (tag := 8) (ees_list _ _ _ _ _ hE) (ees_core _ _ _ _ _ hE) huok hdar).
   - sel_hyp_ h2 h3; [exact (ext_abs_var_sound hE hDT hDt h3) |].
@@ -2104,13 +2102,13 @@ Proof.
   sel_hyp_ h1 h2.
   - sel_hyp h2 hwp hstep; [| discriminate hstep].
     destruct (is_stem_inv hwp) as [pp hpp].
-    assert (hpp0 : Ty_wait_pair_m (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
+    assert (hpp0 : Ty_wait_pair_m fl1 (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
     { rewrite <- (Ty_wait_pair_strip (ees_list _ _ _ _ _ hE)). exact hpp. }
     destruct (Ty_wait_pair_sound (ees_core _ _ _ _ _ hE) hpp0 hDT) as [va [vf [TA [TF [-> [-> [hda _]]]]]]].
     rewrite hpp in hstep. cbn_p_in hstep.
     refine (ext_pi_intro_step_sound hgo hE hDT hDt _ hstep).
     intros huok A F hEq. unfold tPi in hEq. destruct (wait_pair_inv hEq) as [eA _]. subst A.
-    pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) (natToTree 16) hda) as hdar.
+    pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) fl1 hda) as hdar.
     rewrite strip_ext_env_subst in hdar.
     exists 9, TLeaf. exact (is_ext_unit_sound (tag := 9) (ees_list _ _ _ _ _ hE) (ees_core _ _ _ _ _ hE) huok hdar).
   - sel_hyp_ h2 h3; [exact (ext_abs_var_sound hE hDT hDt h3) |].
@@ -2139,13 +2137,13 @@ Proof.
   sel_hyp_ h1 h2.
   - sel_hyp h2 hwp hstep; [| discriminate hstep].
     destruct (is_stem_inv hwp) as [pp hpp].
-    assert (hpp0 : Ty_wait_pair_m (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
+    assert (hpp0 : Ty_wait_pair_m fl1 (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
     { rewrite <- (Ty_wait_pair_strip (ees_list _ _ _ _ _ hE)). exact hpp. }
     destruct (Ty_wait_pair_sound (ees_core _ _ _ _ _ hE) hpp0 hDT) as [va [vf [TA [TF [-> [-> [hda _]]]]]]].
     rewrite hpp in hstep. cbn_p_in hstep.
     refine (ext_pi_intro_step_sound hgo hE hDT hDt _ hstep).
     intros huok A F hEq. unfold tPi in hEq. destruct (wait_pair_inv hEq) as [eA _]. subst A.
-    pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) (natToTree 16) hda) as hdar.
+    pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) fl1 hda) as hdar.
     rewrite strip_ext_env_subst in hdar.
     exists 10, TLeaf. exact (is_ext_unit_sound (tag := 10) (ees_list _ _ _ _ _ hE) (ees_core _ _ _ _ _ hE) huok hdar).
   - sel_hyp_ h2 h3; [exact (ext_abs_var_sound hE hDT hDt h3) |].
@@ -2174,13 +2172,13 @@ Proof.
   sel_hyp_ h1 h2.
   - sel_hyp h2 hwp hstep; [| discriminate hstep].
     destruct (is_stem_inv hwp) as [pp hpp].
-    assert (hpp0 : Ty_wait_pair_m (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
+    assert (hpp0 : Ty_wait_pair_m fl1 (strip_ext_env_m env) KernelTree.t_Pi_h tv = TStem pp).
     { rewrite <- (Ty_wait_pair_strip (ees_list _ _ _ _ _ hE)). exact hpp. }
     destruct (Ty_wait_pair_sound (ees_core _ _ _ _ _ hE) hpp0 hDT) as [va [vf [TA [TF [-> [-> [hda _]]]]]]].
     rewrite hpp in hstep. cbn_p_in hstep.
     refine (ext_pi_intro_step_sound hgo hE hDT hDt _ hstep).
     intros huok A F hEq. unfold tPi in hEq. destruct (wait_pair_inv hEq) as [eA _]. subst A.
-    pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) (natToTree 16) hda) as hdar.
+    pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) fl1 hda) as hdar.
     rewrite strip_ext_env_subst in hdar.
     exists 11, TLeaf. exact (is_ext_unit_sound (tag := 11) (ees_list _ _ _ _ _ hE) (ees_core _ _ _ _ _ hE) huok hdar).
   - sel_hyp_ h2 h3; [exact (ext_abs_var_sound hE hDT hDt h3) |].
@@ -3441,7 +3439,7 @@ Proof.
   { step_ext_witness. unfold H_SUPER_m. cbn [is_fork_m is_stem_m pair_fst_m pair_snd_m triT tree_eq_m selT].
     unfold step_super_m. cbn [is_fork_m pair_fst_m pair_snd_m triT selT].
     rewrite eval_goal_done_2. cbn [is_stem_m pair_fst_m pair_snd_m triT tree_eq_m selT].
-    change (is_ext_unit_m t_empty_env N1 (TStem tSuperUniv)) with (is_ext_unit_m t_empty_env (natToTree 1) (TStem (tExtTy 1 TLeaf))).
+    change (is_ext_unit_m N1 t_empty_env N1 (TStem tSuperUniv)) with (is_ext_unit_m (natToTree 1) t_empty_env (natToTree 1) (TStem (tExtTy 1 TLeaf))).
     rewrite is_ext_unit_conc. cbn [selT]. exact is_core_univ_v_conc_0. }
   unfold PowerChecks, tierHandler, tTrue. rewrite <- hchk.
   exact (check_eff_run H_SUPER_l1 H_SUPER_l2 (natToTree 2) tSuperUniv (tUniv 0) (mkExtPf0 0 0)).
@@ -3460,7 +3458,7 @@ Proof.
     { step_ext_witness. unfold H_MAHLO_m. cbn [is_fork_m is_stem_m pair_fst_m pair_snd_m triT tree_eq_m selT].
       unfold step_mahlo_m. cbn [is_fork_m pair_fst_m pair_snd_m triT tree_eq_m selT].
       rewrite eval_goal_done_2. cbn [is_stem_m pair_fst_m pair_snd_m triT tree_eq_m selT].
-      change (is_ext_unit_m t_empty_env N3 (TStem tMahlo)) with (is_ext_unit_m t_empty_env (natToTree 3) (TStem (tExtTy 3 TLeaf))).
+      change (is_ext_unit_m N1 t_empty_env N3 (TStem tMahlo)) with (is_ext_unit_m (natToTree 1) t_empty_env (natToTree 3) (TStem (tExtTy 3 TLeaf))).
       rewrite is_ext_unit_conc. cbn [selT]. exact is_small_or_sup_v_super. }
     unfold PowerChecks, tierHandler, tTrue. rewrite <- hchk.
     exact (check_eff_run H_MAHLO_l1 H_MAHLO_l2 (natToTree 2) tMahlo tSuperUniv (mkExtPf0 1 16)).
@@ -3470,7 +3468,7 @@ Proof.
     { step_ext_witness. unfold H_PI3_m. cbn [is_fork_m is_stem_m pair_fst_m pair_snd_m triT tree_eq_m selT].
       unfold step_pi3_m. cbn [is_fork_m pair_fst_m pair_snd_m triT selT].
       rewrite eval_goal_done_2. cbn [is_stem_m pair_fst_m pair_snd_m triT tree_eq_m selT].
-      change (is_ext_unit_m t_empty_env N4 (TStem tPi3Univ)) with (is_ext_unit_m t_empty_env (natToTree 4) (TStem (tExtTy 4 TLeaf))).
+      change (is_ext_unit_m N1 t_empty_env N4 (TStem tPi3Univ)) with (is_ext_unit_m (natToTree 1) t_empty_env (natToTree 4) (TStem (tExtTy 4 TLeaf))).
       rewrite is_ext_unit_conc. cbn [selT]. exact is_upto_mahlo_v_mahlo. }
     unfold PowerChecks, tierHandler, tTrue. rewrite <- hchk.
     exact (check_eff_run H_PI3_l1 H_PI3_l2 (natToTree 2) tPi3Univ tMahlo (mkExtPf0 2 16)).
@@ -3480,7 +3478,7 @@ Proof.
     { step_ext_witness. unfold H_IMPRED_m. cbn [is_fork_m is_stem_m pair_fst_m pair_snd_m triT tree_eq_m selT].
       unfold step_impred_m. cbn [is_fork_m pair_fst_m pair_snd_m triT selT].
       rewrite eval_goal_done_2. cbn [is_stem_m pair_fst_m pair_snd_m triT tree_eq_m selT].
-      change (is_ext_unit_m t_empty_env N5 (TStem tIProp)) with (is_ext_unit_m t_empty_env (natToTree 5) (TStem (tExtTy 5 TLeaf))).
+      change (is_ext_unit_m N1 t_empty_env N5 (TStem tIProp)) with (is_ext_unit_m (natToTree 1) t_empty_env (natToTree 5) (TStem (tExtTy 5 TLeaf))).
       rewrite is_ext_unit_conc. cbn [selT]. exact Ty_is_pred_tEmpty. }
     unfold PowerChecks, tierHandler, tTrue. rewrite <- hchk.
     exact (check_eff_run H_IMPRED_l1 H_IMPRED_l2 (natToTree 2) tIProp tEmpty (mkExtPf0 3 1)).
@@ -3500,10 +3498,11 @@ Proof.
     { step_ext_witness. unfold H_TG_m. cbn [is_fork_m is_stem_m pair_fst_m pair_snd_m triT tree_eq_m selT].
       unfold step_tg_m. cbn [is_fork_m pair_fst_m pair_snd_m triT selT].
       rewrite eval_goal_done_2. cbn [is_stem_m pair_fst_m pair_snd_m triT tree_eq_m selT].
-      change (ext_ty_dat_m t_empty_env N7 (TStem (tGrothUniv (tSetUniv 0))))
-        with (ext_ty_dat_m t_empty_env (natToTree 7) (TStem (tExtTy 7 (tSetUniv 0)))).
+      change (ext_ty_dat_m N1 t_empty_env N7 (TStem (tGrothUniv (tSetUniv 0))))
+        with (ext_ty_dat_m (natToTree 1) t_empty_env (natToTree 7) (TStem (tExtTy 7 (tSetUniv 0)))).
       rewrite ext_ty_dat_conc. cbn [is_stem_m pair_fst_m pair_snd_m triT selT].
       rewrite check_eq_go_refl_1. cbn [tree_eq_m selT].
+      change (is_upto_set_v_m N1 t_empty_env (TStem (tSetUniv 0))) with (is_upto_set_v_m (natToTree 1) t_empty_env (TStem (tSetUniv 0))).
       rewrite is_upto_set_v_set0. reflexivity. }
     unfold PowerChecks, tierHandler, tTrue. rewrite <- hchk.
     exact (check_eff_run H_TG_l1 H_TG_l2 (natToTree 2) (tGrothUniv (tSetUniv 0)) (tSetUniv 0) (mkExtPf0 5 14)).
@@ -3513,7 +3512,7 @@ Proof.
     { step_ext_witness. unfold H_LC_MAHLO_m. cbn [is_fork_m is_stem_m pair_fst_m pair_snd_m triT tree_eq_m selT].
       unfold step_lc_mahlo_m. cbn [is_fork_m pair_fst_m pair_snd_m triT selT].
       rewrite eval_goal_done_2. cbn [is_stem_m pair_fst_m pair_snd_m triT tree_eq_m selT].
-      change (is_ext_unit_m t_empty_env N8 (TStem tBigMahlo)) with (is_ext_unit_m t_empty_env (natToTree 8) (TStem (tExtTy 8 TLeaf))).
+      change (is_ext_unit_m N1 t_empty_env N8 (TStem tBigMahlo)) with (is_ext_unit_m (natToTree 1) t_empty_env (natToTree 8) (TStem (tExtTy 8 TLeaf))).
       rewrite is_ext_unit_conc. cbn [selT]. exact is_upto_set_v_set0. }
     unfold PowerChecks, tierHandler, tTrue. rewrite <- hchk.
     exact (check_eff_run H_LC_MAHLO_l1 H_LC_MAHLO_l2 (natToTree 2) tBigMahlo (tSetUniv 0) (mkExtPf0 6 16)).
@@ -3523,7 +3522,7 @@ Proof.
     { step_ext_witness. unfold H_MEAS_m. cbn [is_fork_m is_stem_m pair_fst_m pair_snd_m triT tree_eq_m selT].
       unfold step_meas_m. cbn [is_fork_m pair_fst_m pair_snd_m triT selT].
       rewrite eval_goal_done_2. cbn [is_stem_m pair_fst_m pair_snd_m triT tree_eq_m selT].
-      change (is_ext_unit_m t_empty_env (natToTree 9) (TStem tMeasUniv)) with (is_ext_unit_m t_empty_env (natToTree 9) (TStem (tExtTy 9 TLeaf))).
+      change (is_ext_unit_m N1 t_empty_env (natToTree 9) (TStem tMeasUniv)) with (is_ext_unit_m (natToTree 1) t_empty_env (natToTree 9) (TStem (tExtTy 9 TLeaf))).
       rewrite is_ext_unit_conc. cbn [selT]. exact is_upto_bm_v_bm. }
     unfold PowerChecks, tierHandler, tTrue. rewrite <- hchk.
     exact (check_eff_run H_MEAS_l1 H_MEAS_l2 (natToTree 2) tMeasUniv tBigMahlo (mkExtPf0 7 16)).
@@ -3533,7 +3532,7 @@ Proof.
     { step_ext_witness. unfold H_WOODIN_m. cbn [is_fork_m is_stem_m pair_fst_m pair_snd_m triT tree_eq_m selT].
       unfold step_woodin_m. cbn [is_fork_m pair_fst_m pair_snd_m triT selT].
       rewrite eval_goal_done_2. cbn [is_stem_m pair_fst_m pair_snd_m triT tree_eq_m selT].
-      change (is_ext_unit_m t_empty_env (natToTree 10) (TStem tWoodinUniv)) with (is_ext_unit_m t_empty_env (natToTree 10) (TStem (tExtTy 10 TLeaf))).
+      change (is_ext_unit_m N1 t_empty_env (natToTree 10) (TStem tWoodinUniv)) with (is_ext_unit_m (natToTree 1) t_empty_env (natToTree 10) (TStem (tExtTy 10 TLeaf))).
       rewrite is_ext_unit_conc. cbn [selT]. exact is_upto_meas_v_meas. }
     unfold PowerChecks, tierHandler, tTrue. rewrite <- hchk.
     exact (check_eff_run H_WOODIN_l1 H_WOODIN_l2 (natToTree 2) tWoodinUniv tMeasUniv (mkExtPf0 8 16)).
@@ -3543,7 +3542,7 @@ Proof.
     { step_ext_witness. unfold H_VOPENKA_m. cbn [is_fork_m is_stem_m pair_fst_m pair_snd_m triT tree_eq_m selT].
       unfold step_vopenka_m. cbn [is_fork_m pair_fst_m pair_snd_m triT selT].
       rewrite eval_goal_done_2. cbn [is_stem_m pair_fst_m pair_snd_m triT tree_eq_m selT].
-      change (is_ext_unit_m t_empty_env (natToTree 11) (TStem tVopenkaUniv)) with (is_ext_unit_m t_empty_env (natToTree 11) (TStem (tExtTy 11 TLeaf))).
+      change (is_ext_unit_m N1 t_empty_env (natToTree 11) (TStem tVopenkaUniv)) with (is_ext_unit_m (natToTree 1) t_empty_env (natToTree 11) (TStem (tExtTy 11 TLeaf))).
       rewrite is_ext_unit_conc. cbn [selT]. exact is_upto_woodin_v_woodin. }
     unfold PowerChecks, tierHandler, tTrue. rewrite <- hchk.
     exact (check_eff_run H_VOPENKA_l1 H_VOPENKA_l2 (natToTree 2) tVopenkaUniv tWoodinUniv (mkExtPf0 9 16)).

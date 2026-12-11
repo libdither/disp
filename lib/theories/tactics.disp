@@ -31,6 +31,7 @@ raw pi_check    := ProofOp.Pi_Check
 raw pi_app      := ProofOp.Pi_App
 raw ind_check   := ProofOp.Ind_Check
 raw ind_app     := ProofOp.Ind_App
+raw ind_lex     := ProofOp.Ind_Lex
 raw wop_check   := ProofOp.W_Check
 raw wop_unpack  := ProofOp.W_Unpack
 raw wop_app     := ProofOp.W_App
@@ -55,7 +56,8 @@ raw rec reify_eff := {n, e} =>
 				ProofOp.Univ_Check(_)         => eff_op(op, t),
 				ProofOp.Ind_Check(_)          => eff_op(op, reify_eff(succ(n), k(n))),
 				ProofOp.Ind_App(_, _, _, _)   => eff_op(op, reify_eff(succ(n), k(n))),
-				ProofOp.W_Check(_)            => eff_op(op, reify_eff(succ(n), k(n))),
+				ProofOp.Ind_Lex(_, _)         => eff_op(op, reify_eff(succ(succ(n)), k(pair(n, succ(n))))),
+				ProofOp.W_Check(_, _)         => eff_op(op, reify_eff(succ(n), k(n))),
 				ProofOp.W_Unpack(_)           => eff_op(op, reify_eff(succ(succ(n)), k(pair(n, succ(n))))),
 				ProofOp.W_App(_, _, _, _)     => eff_op(op, reify_eff(succ(n), k(n))),
 				_                             => e,
