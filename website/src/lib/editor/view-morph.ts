@@ -213,6 +213,7 @@ function tagLineTokens(
     if (!isImportLine && !isTestLine && !sawDefOp) {
       if (
         trimmed === ':=' ||
+        trimmed === ':=>' ||
         (trimmed === '=' && (lang === 'haskell' || lang === 'dense' || lang === 'rust' || lang === 'python' || lang === 'elixir')) ||
         (trimmed === 'fn' && lang === 'rust' && idx < 4) ||
         ((trimmed === 'def' || trimmed === 'defp' || trimmed === 'define') && idx < 4)
@@ -223,6 +224,14 @@ function tagLineTokens(
       if (trimmed === '::' || (trimmed === ':' && (lang === 'disp' || lang === 'compact' || lang === 'dense'))) {
         return { tok, key: nextKey(`${itemKey}|syn:type_op`), isSyntaxSlot: true }
       }
+    }
+
+    // ADT introducer (`data` <-> `enum` <-> `type`) & pattern-match introducer (`match` <-> `case`)
+    if (trimmed === 'data' || trimmed === 'enum') {
+      return { tok, key: nextKey(`${itemKey}|syn:data`), isSyntaxSlot: true }
+    }
+    if (trimmed === 'match' || (trimmed === 'case' && lang === 'haskell')) {
+      return { tok, key: nextKey(`${itemKey}|syn:match`), isSyntaxSlot: true }
     }
 
     // Lambda introducer & arrow separator
@@ -374,16 +383,16 @@ export function captureViewMorphSnapshot(
   }
 }
 
-/// Measure any projected view text off-screen in ~0.4ms using the live editor's exact typography
-/// and padding, enabling real-time 60fps continuum scrubbing!
+/// Measure any projected view text off-screen in ~0.4ms using the live editor's (or plain DOM element's)
+/// exact typography and padding, enabling real-time 60fps continuum scrubbing!
 export function measureProjectedViewOffscreen(
-  refCmView: EditorView,
+  refView: EditorView | HTMLElement,
   lang: SyntaxViewId,
   text: string,
   spans?: ProjectedItemSpan[],
   maxLines = 70
 ): ViewMorphSnapshot {
-  const contentEl = refCmView.contentDOM
+  const contentEl = refView instanceof HTMLElement ? refView : refView.contentDOM
   const contentRect = contentEl.getBoundingClientRect()
   const cs = getComputedStyle(contentEl)
   const sampleLine = contentEl.querySelector('.cm-line') as HTMLElement | null
@@ -546,15 +555,16 @@ function clearHostOverlays(hostEl: HTMLElement) {
 }
 
 /// Create a persistent zero-flicker morph overlay over `hostEl` that can be driven continuously
-/// by a scrubbable switcher chip (60fps `setProgress`) OR by a smooth timed ease (`animateMorphPair`).
+/// by a scrubbable switcher chip (60fps `setProgress`) OR by a smooth timed ease (`playDomViewMorph`).
 export function createContinuousMorphOverlay(
-  cmView: EditorView,
+  targetView: EditorView | HTMLElement,
   hostEl: HTMLElement
 ): ContinuousMorphOverlay {
   clearHostOverlays(hostEl)
-  const contentRect = cmView.contentDOM.getBoundingClientRect()
+  const contentEl = targetView instanceof HTMLElement ? targetView : targetView.contentDOM
+  const contentRect = contentEl.getBoundingClientRect()
   const hostRect = hostEl.getBoundingClientRect()
-  const cs = getComputedStyle(cmView.contentDOM)
+  const cs = getComputedStyle(contentEl)
   const fgColor = cs.color
   const roleColors = resolveRoleColors(hostEl, fgColor)
   const accentColor = getComputedStyle(hostEl).getPropertyValue('--accent').trim() || '#2b8a52'
@@ -578,7 +588,7 @@ export function createContinuousMorphOverlay(
     transformOrigin: 'top left'
   })
 
-  cmView.contentDOM.style.opacity = '0'
+  contentEl.style.opacity = '0'
   hostEl.appendChild(overlay)
 
   let destroyed = false
@@ -588,7 +598,7 @@ export function createContinuousMorphOverlay(
     overlay.remove()
     if (activeHostCleanups.get(hostEl) === destroy) {
       activeHostCleanups.delete(hostEl)
-      cmView.contentDOM.style.opacity = ''
+      contentEl.style.opacity = ''
     }
   }
   activeHostCleanups.set(hostEl, destroy)
@@ -603,7 +613,7 @@ export function createContinuousMorphOverlay(
     nodes = []
 
     // Adjust `from` coordinates if `from` was captured from a different editor host (e.g. DispEditor -> SyntaxViewPane)
-    const curOrigin = cmView.contentDOM.getBoundingClientRect()
+    const curOrigin = contentEl.getBoundingClientRect()
     const shiftX = from.originLeft - curOrigin.left
     const shiftY = from.originTop - curOrigin.top
 
@@ -892,6 +902,69 @@ export function playViewMorph(
     ctrl.renderPair(before, after, 0)
     rafId = requestAnimationFrame(step)
   })
+
+  return cleanup
+}
+
+/// Play a smooth FLIP syntax + text morph transition on any plain DOM code container
+/// using two pre-measured snapshots (`before` -> `after`).
+export function playDomViewMorph(
+  contentEl: HTMLElement,
+  hostEl: HTMLElement,
+  before: ViewMorphSnapshot,
+  after: ViewMorphSnapshot,
+  durationMs = 460
+): () => void {
+  clearHostOverlays(hostEl)
+  if (
+    typeof window === 'undefined' ||
+    before.tokens.length === 0 ||
+    after.tokens.length === 0 ||
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  ) {
+    contentEl.style.opacity = ''
+    return () => {}
+  }
+
+  let cancelled = false
+  let rafId = 0
+  let ctrl: ContinuousMorphOverlay | null = null
+
+  const cleanup = () => {
+    if (cancelled) return
+    cancelled = true
+    if (rafId) {
+      cancelAnimationFrame(rafId)
+      rafId = 0
+    }
+    const ownCtrl = ctrl
+    ctrl = null
+    if (activeHostCleanups.get(hostEl) === cleanup) {
+      activeHostCleanups.delete(hostEl)
+      ownCtrl?.destroy()
+      contentEl.style.opacity = ''
+    } else {
+      ownCtrl?.destroy()
+    }
+  }
+
+  ctrl = createContinuousMorphOverlay(contentEl, hostEl)
+  activeHostCleanups.set(hostEl, cleanup)
+
+  const t0 = performance.now()
+  const step = (now: number) => {
+    if (cancelled || !ctrl) return
+    const k = Math.min(1, (now - t0) / durationMs)
+    const eased = 1 - Math.pow(1 - k, 3)
+    ctrl.renderPair(before, after, eased)
+    if (k < 1) {
+      rafId = requestAnimationFrame(step)
+    } else {
+      cleanup()
+    }
+  }
+  ctrl.renderPair(before, after, 0)
+  rafId = requestAnimationFrame(step)
 
   return cleanup
 }
