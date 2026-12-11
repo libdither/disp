@@ -169,6 +169,24 @@
         sourceFile: r.sourceFile ?? r.dispSpecFile,
       }
     }
+    if (target.table === 'disp-d4') {
+      const r = numbers.dispD4.find(x => x.key === target!.row)
+      if (!r) return null
+      return {
+        title: `Disp Cold Startup (ELF64) · ${r.key}`,
+        detail: `${r.startupMs.toFixed(2)} ms cold execve · ${r.minRamMb.toFixed(2)} MB peak RSS · ${r.mode}`,
+        sourceFile: r.sourceFile,
+      }
+    }
+    if (target.table === 'disp-native-elf') {
+      const r = (numbers.dispNativeElf ?? []).find(x => x.key === target!.row)
+      if (!r) return null
+      return {
+        title: `Disp Standalone x86-64 ELF64 · ${r.name}`,
+        detail: `${r.medianMs.toFixed(2)} ms median (${r.minMs.toFixed(2)} ms min) · ${r.maxRssMb.toFixed(2)} MB kernel RSS · ${r.elfBytes.toLocaleString()} B ELF64 · ${r.dispGzBytes} B .disp gz · ${r.params}`,
+        sourceFile: r.sourceFile,
+      }
+    }
     if (target.table === 'disp-d5') {
       if (target.row === 'summary') {
         const s = numbers.dispD5Summary
@@ -282,6 +300,7 @@
   <!-- Quick Table Jump Strip -->
   <nav class="jump-strip mono" aria-label="Jump to benchmark table">
     <span class="kicker">MEASURED DISP:</span>
+    <a href="#disp-native-elf">Native x86-64 ELF64 ({(numbers.dispNativeElf ?? []).length})</a>
     <a href="#disp-d5">Formal Proofs ({numbers.dispD5Pilot.length})</a>
     <a href="#disp-internal">Runtime &amp; Evaluators</a>
     <span class="sep">·</span>
@@ -292,6 +311,86 @@
     <a href="#external-snapshots" onclick={() => (extOpen = true)}>External Snapshots ({numbers.external.clbg.length + numbers.external.tfb.length + numbers.external.plb.length + numbers.external.d5.length})</a>
     <a href="#bounds-ref">Reference Bounds</a>
   </nav>
+
+  <!-- ═══ TABLE 0: REAL STANDALONE x86-64 ELF64 .DISP BENCHMARKS (GENUINELY MEASURED) ═══ -->
+  {#if (numbers.dispNativeElf ?? []).length > 0}
+    <section id="disp-native-elf" class="sec-block">
+      <div class="sec-head">
+        <div>
+          <span>DISP · STANDALONE ZERO-LIBC x86-64 ELF64 BENCHMARKS (COMPILED FROM .DISP)</span>
+          <InfoTip
+            align="left"
+            title="Real standalone Linux ELF64 executables"
+            text="Every row below compiles a real .disp file via Disp's pure-Disp x86-64 backend (lib/x86/) into a standalone zero-libc Linux ELF64 binary, verifies exact reference output on Linux x86-64, and measures real wall time and real kernel wait4 ru_maxrss (scripts/bench-x86-elf.ts). helloworld scores Startup on /status; Numeric CLBG remains unranked until all 10 tasks run on official inputs."
+          />
+        </div>
+        <a class="ext-link mono" href={`${REPO}/scripts/bench-x86-elf.ts`} target="_blank" rel="noreferrer">
+          scripts/bench-x86-elf.ts ↗
+        </a>
+      </div>
+      <div class="tbl-wrap" id="disp-d4">
+        <table class="data-tbl">
+          <thead>
+            <tr>
+              <th>Benchmark</th>
+              <th>Pipeline</th>
+              <th>Workload</th>
+              <th class="r">.disp gz</th>
+              <th class="r">ELF64 B</th>
+              <th class="r">Median</th>
+              <th class="r">Min</th>
+              <th class="r">Peak RSS</th>
+              <th>Verified Output</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each numbers.dispNativeElf ?? [] as r (r.key)}
+              {@const tbl = r.key === 'helloworld' ? 'disp-d4' : 'disp-native-elf'}
+              {@const timeCol = r.key === 'helloworld' ? 'startupMs' : 'medianMs'}
+              <tr
+                data-row-id={`${tbl}:${r.key}`}
+                class:row-hit={isRowHit(tbl, r.key) || isRowHit('disp-native-elf', r.key)}
+              >
+                <td class="mono bold">
+                  <a href={`${REPO}/${r.sourceFile}`} target="_blank" rel="noreferrer">{r.name}</a>
+                </td>
+                <td class="mono muted">{r.category === 'startup' ? 'checked IO' : r.category}</td>
+                <td class="mono muted">{r.params}</td>
+                <td
+                  class="r mono muted click-cell"
+                  data-cell-id={`${tbl}:${r.key}:dispGzBytes`}
+                  class:cell-hit={isCellHit(tbl, r.key, 'dispGzBytes')}
+                  onclick={() => selectCell(tbl, r.key, 'dispGzBytes')}
+                >{r.dispGzBytes.toLocaleString()} B</td>
+                <td
+                  class="r mono muted click-cell"
+                  data-cell-id={`${tbl}:${r.key}:elfBytes`}
+                  class:cell-hit={isCellHit(tbl, r.key, 'elfBytes')}
+                  onclick={() => selectCell(tbl, r.key, 'elfBytes')}
+                >{r.elfBytes.toLocaleString()} B</td>
+                <td
+                  class="r mono ok click-cell"
+                  data-cell-id={`${tbl}:${r.key}:${timeCol}`}
+                  class:cell-hit={isCellHit(tbl, r.key, timeCol)}
+                  onclick={() => selectCell(tbl, r.key, timeCol)}
+                >{r.medianMs >= 1000 ? `${(r.medianMs / 1000).toFixed(2)} s` : `${r.medianMs.toFixed(2)} ms`}</td>
+                <td class="r mono muted">
+                  {r.minMs >= 1000 ? `${(r.minMs / 1000).toFixed(2)} s` : `${r.minMs.toFixed(2)} ms`}
+                </td>
+                <td
+                  class="r mono click-cell"
+                  data-cell-id={`${tbl}:${r.key}:maxRssMb`}
+                  class:cell-hit={isCellHit(tbl, r.key, 'maxRssMb')}
+                  onclick={() => selectCell(tbl, r.key, 'maxRssMb')}
+                >{r.maxRssMb.toFixed(2)} MB</td>
+                <td class="mono muted">{r.sampleOutput}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {/if}
 
   <!-- ═══ TABLE 1: DISP FORMAL PROOFS PILOT (GENUINELY MEASURED .disp) ═══ -->
   <section id="disp-d5" class="sec-block">

@@ -1,0 +1,8 @@
+// Standalone zero-libc Linux x86-64 ELF64 cold-startup benchmark (`PLB 2025 helloworld`).
+// Checked by `core/kernel.disp` (zero `raw`); compile via:
+//   tsx scripts/disp.ts build lib/bench/helloworld.disp --target=x86-elf --mode=io -o helloworld
+open use "../surface.disp"
+open use "../io.disp"
+
+/// Print `"Hello world!\n"` to stdout and exit 0.
+main : IO(Unit) := IO.print("Hello world!")
