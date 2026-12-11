@@ -1,59 +1,59 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "source": "core/power_kernels.disp",
   "rootDef": "check_power",
-  "rootSha256": "77c7765b45dbf0fb31c94cc1945e93183272900e19d87c887c78d86a74705527",
+  "rootSha256": "8265c9ac1de3d1ae361806460aee6553b0cbca5111512ce8434d2dfe86d34c55",
   "handlers": {
-    "h_super": "68de5e2718790d6ef314773e325e998e2f7c19c93f1819fa69f849f47636e22a",
-    "h_mahlo": "2b00d9026fca3432deca9de2e14a416868c6d86c4d9e6bad8de0e7747f03de87",
-    "h_pi3": "c158786c5fa49d669e397501b3f48eb8b06ec4fb0d0a88909810253287bc31be",
-    "h_impred": "fd777b3e35806c5a97638d0b41856bad20825d8be6d84c03b95dccc21f190f5a",
-    "h_classical": "7c311084b7dd0f26d3b485aa031f773bbbf2bc792b2323b8affe3975de58e419",
-    "h_tg": "ccb5e898e020b24477349ae6d74f75468cd8593ce3574c0b6551b3ca10ea3340",
-    "h_lc_mahlo": "e501d90aafc8b8d136ad1bef262463b151f477820be1874ecfbf87dc81f94ef0",
-    "h_meas": "5b9331eaa34fc466351eebf0b297a401803de4319917f3bbdb458ab1b806be55",
-    "h_woodin": "538725e91154c8587f59df35d587bf51663b3f89d820f80c8664ab463f663f7b",
-    "h_vopenka": "550b4218888bc791074508eb7ae715dd74f1c4f269cb37bb609aa31cf6d11324"
+    "h_super": "674e0dc2d72c76072ea4d5fbc3c1b1347408d865f42ea9fa3bfefa1d48c2c50a",
+    "h_mahlo": "e165f532e3fe032ae7d6ea9fc6362c98276beb976f0ea3a922e4214c1b5490a9",
+    "h_pi3": "aaebb39368254a7386385d3b3f9e49ebc83576d518a115e55f8ffe3594bd0e7e",
+    "h_impred": "d344c1834a41cf3f9132b276bd7e4ba820d89b9a5cd259c1140227465d977e01",
+    "h_classical": "0408d828a4f96bba89a44d546fe56fd80f3ffdfbf16c27310d4b355e4619a4b9",
+    "h_tg": "a36306b7ba2a9a20b7ac3d13d879deb83dc282b0b16e7cf46b291b10b3071786",
+    "h_lc_mahlo": "e40365a486391a15c3fa8d23c5ccb8bc4307519c2048ec5bfec37169fee951c2",
+    "h_meas": "8307d2fb612acc75d5bddd3b9754722bd9dc98ab92c0d25cc20a5584fa1715b7",
+    "h_woodin": "f52daff2c226fe6809ff3cde9a31475368ef10aecb70929701e15f748a77ad69",
+    "h_vopenka": "5c4de6e9ae299216c83ea24dd1a53dbf1a3aa6f1e076ae504b453d03db2212b6"
   },
   "stacks": {
     "H_SUPER": {
-      "sha256": "0bd6a41f0b9ae4c38fc2be4c6a5d7f3e715754523cb958dbf29028cc67672448",
+      "sha256": "06370202a38c868826881ca1ab929de92365201c05268463c85b706e13d33af5",
       "handler": "h_super",
       "rankLabel": "SUPER-UNIVERSE",
       "strength": "MLS (> Γ₀)",
       "tier": "unconditional",
       "citation": "Palmgren 1998, On Universes in Type Theory",
-      "summary": "Predicative super-universe closed under universe operator SubUniv(A, B) above all Type_k."
+      "summary": "Predicative super-universe closed under dependent Pi/Sigma/W, SubUniv(A, B), and polymorphism over SuperUniv."
     },
     "H_MAHLO": {
-      "sha256": "d15bc1e3431769f539adb1fca804e6080739824cd107aebc5891054c92ecd1ec",
+      "sha256": "68fb4bc2fef5aa1530c65701c5a90934c1da0d6f7ee2e53ec9b0e561fe68313b",
       "handler": "h_mahlo",
       "rankLabel": "PREDICATIVE MAHLO",
       "strength": "KPM",
       "tier": "unconditional",
       "citation": "Setzer 2000, Extending Martin-Löf Type Theory by One Mahlo-Universe",
-      "summary": "Predicative Mahlo universe reflecting universe operators F : Mahlo → Mahlo (still below Z₂)."
+      "summary": "Predicative Mahlo universe reflecting universe operators F : Mahlo → Mahlo with fuel-bounded SubMahlo(F)."
     },
     "H_PI3": {
-      "sha256": "a8f059f6699d29f7b0d73d5cac1bb04be03f53d500afb6ce8ff011396ed0c270",
+      "sha256": "8c61ebf704082fbb33e2bb30f00bc1ce049b7d8afba78d458773b286152932a4",
       "handler": "h_pi3",
       "rankLabel": "Π₃-REFLECTING",
       "strength": "KP + Π₃-Ref",
       "tier": "unconditional",
       "citation": "Rathjen 1994/2005, Proof Theory of Reflection & Weakly Compact Universes",
-      "summary": "Constructive weakly-compact / Π₃-reflecting predicative universe strictly above KPM."
+      "summary": "Constructive Π₃-reflecting predicative universe strictly above KPM."
     },
     "H_IMPRED": {
-      "sha256": "790d5cf25b63824183bd21d50d361ddaa0c3f1efed2d8616e122d61f619de4cb",
+      "sha256": "b8fbadddd21d2b72460cc99a963700e35e3e55013b547cb6a2957979eb58f257",
       "handler": "h_impred",
       "rankLabel": "IMPREDICATIVE PROP",
       "strength": "Z₂ / System Fω",
       "tier": "unconditional",
       "citation": "Girard 1972; Coquand-Huet 1988, Calculus of Constructions",
-      "summary": "Impredicative IProp (quantifying over IProp / Pi3Univ lands in IProp); still verified unconditionally in Lean/Rocq Prop."
+      "summary": "Impredicative IProp with real dependent Pi formation and polymorphism over IProp; verified unconditionally in Lean/Rocq Prop."
     },
     "H_CLASSICAL": {
-      "sha256": "fcf2aa831b3a84d69075faf9ddbdf2188fd770ce77ad9fcbe2855f2774582cd2",
+      "sha256": "09e164428288feeecfcf802405c8ff1f01210ad809fa2cbf70a15743db6cf808",
       "handler": "h_classical",
       "rankLabel": "CLASSICAL ω-UNIV",
       "strength": "ZFC + {Iₙ}ₙ<ω",
@@ -62,10 +62,10 @@
       "axiomLabel": "κ_ω (inaccessible above ω inaccessibles)",
       "modelInterface": "OmegaInaccModel",
       "citation": "Werner 1997; Carneiro 2019, The Type Theory of Lean",
-      "summary": "Erased classical LEM/Choice + ω set-universes; matches Lean 4 / Rocq 9 + Classical Gödel ceiling."
+      "summary": "Erased classical DNE + ω set-universes; matches Lean 4 / Rocq 9 + Classical Gödel ceiling."
     },
     "H_TG": {
-      "sha256": "4b545760aac35c49d4e60f729d3833d6f39b8604a1c0ea761413b0ad8d58804c",
+      "sha256": "6854a441ec1c57ea9bd6bcf1705bc4c6628d812cbb46e40251247963a5bea61a",
       "handler": "h_tg",
       "rankLabel": "TARSKI-GROTHENDIECK",
       "strength": "ZFC + Unbounded Inaccessibles (TG)",
@@ -74,10 +74,10 @@
       "axiomLabel": "TG (unbounded inaccessible cardinals)",
       "modelInterface": "TGModel",
       "citation": "Tarski 1938; Grothendieck SGA 4; Petrowitsch 2026 (arXiv:2612.10708)",
-      "summary": "Grothendieck universe operator GrothUniv(X) yielding arbitrarily long inaccessible towers for elementary ∞-toposes."
+      "summary": "Grothendieck universe operator GrothUniv(X) yielding arbitrarily long inaccessible towers."
     },
     "H_LC_MAHLO": {
-      "sha256": "4d858ed04f31f877b4c34b63ac2849e5f6ef5529a58d0777f6577f8159c1227a",
+      "sha256": "4d05bfd96bce0f44aed69da86465f91c3dffd9416c728f6c45a629ce394cfb93",
       "handler": "h_lc_mahlo",
       "rankLabel": "CLASSICAL MAHLO",
       "strength": "ZFC + Mahlo",
@@ -86,10 +86,10 @@
       "axiomLabel": "Mahlo (classical Mahlo cardinal)",
       "modelInterface": "ClassicalMahloModel",
       "citation": "Mahlo 1911; Kanamori 2003, The Higher Infinite",
-      "summary": "Classical Mahlo universe closed under taking GrothUniv(X) for every member X (stationary reflection)."
+      "summary": "Classical Mahlo universe closed under GrothUniv(X) for every member X."
     },
     "H_MEAS": {
-      "sha256": "351c604ddfef59ac0913a679a7186eeda5bece134e62d1d8b47c480f9d2b1c56",
+      "sha256": "25994965af467094feddb36e337424a218bd1706dad3d1765bd85c689748de42",
       "handler": "h_meas",
       "rankLabel": "MEASURABLE",
       "strength": "ZFC + Measurable",
@@ -98,10 +98,10 @@
       "axiomLabel": "Meas (measurable cardinal)",
       "modelInterface": "MeasurableModel",
       "citation": "Ulam 1930; Scott 1961; Kanamori 2003, The Higher Infinite",
-      "summary": "Universe with κ-complete non-principal ultrafilter / elementary embedding above BigMahlo."
+      "summary": "Measurable universe above BigMahlo closed under GrothUniv(X)."
     },
     "H_WOODIN": {
-      "sha256": "1a0a31fcdadc12200f102cfc7e955ca094dafbf5ccf80b85c2ad0ee95b1513f3",
+      "sha256": "ddb19490ed2cd15b327e9fe9fb9690fd59aa3e829fc3862b050668c2519b0653",
       "handler": "h_woodin",
       "rankLabel": "WOODIN",
       "strength": "ZFC + Woodin",
@@ -110,10 +110,10 @@
       "axiomLabel": "Woodin (Woodin cardinal)",
       "modelInterface": "WoodinModel",
       "citation": "Woodin 1988; Martin-Steel 1989, Projective Determinacy",
-      "summary": "Woodin universe reflecting δ-strong embeddings above MeasUniv."
+      "summary": "Woodin universe above MeasUniv closed under GrothUniv(X)."
     },
     "H_VOPENKA": {
-      "sha256": "37dd650addf52755cc7779f9a025b7c04f9a168bcbdba2a6f6d8cb942e7eaeff",
+      "sha256": "c6385f593303deea77d7ddfebb79bf76ab1eb327f8c98ce0d9814645a28e0d5e",
       "handler": "h_vopenka",
       "rankLabel": "VOPĚNKA'S PRINCIPLE",
       "strength": "ZFC + VP",
@@ -122,7 +122,9 @@
       "axiomLabel": "VP (Vopěnka's Principle)",
       "modelInterface": "VopenkaModel",
       "citation": "Vopěnka; Adámek-Rosický 1994, Locally Presentable & Accessible Categories",
-      "summary": "Every proper class of structures admits a non-identity elementary embedding (categorical reflection apex)."
+      "summary": "Vopěnka universe above WoodinUniv closed under GrothUniv(X)."
     }
-  }
+  },
+  "sharedDagBindings": 965,
+  "exportedDefs": 119
 }
