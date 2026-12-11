@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T23:29:40.804Z",
+  "generatedAt": "2026-12-11T03:53:54.159Z",
   "metric": {
     "name": "Fixed-Box Dominated Hypervolume",
     "symbol": "HV_d^(1/d)",
@@ -839,7 +839,7 @@
           "score": 79.9,
           "rawValue": 79.9,
           "headline": "79.9",
-          "subline": "3/4 exec doms",
+          "subline": "3/4 exec suites",
           "tasksCount": 3,
           "lowerBetter": false
         },
@@ -1296,7 +1296,7 @@
           "score": 79.5,
           "rawValue": 79.5,
           "headline": "79.5",
-          "subline": "3/4 exec doms",
+          "subline": "3/4 exec suites",
           "tasksCount": 3,
           "lowerBetter": false
         },
@@ -1749,7 +1749,7 @@
           "score": 70,
           "rawValue": 70,
           "headline": "70.0",
-          "subline": "3/4 exec doms",
+          "subline": "3/4 exec suites",
           "tasksCount": 3,
           "lowerBetter": false
         },
@@ -1960,7 +1960,7 @@
           "score": 80.7,
           "rawValue": 80.7,
           "headline": "80.7",
-          "subline": "4/4 exec doms",
+          "subline": "4/4 exec suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
@@ -2018,7 +2018,7 @@
           "score": 80.4,
           "rawValue": 80.4,
           "headline": "80.4",
-          "subline": "4/4 exec doms",
+          "subline": "4/4 exec suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
@@ -2544,7 +2544,7 @@
           "score": 78.5,
           "rawValue": 78.5,
           "headline": "78.5",
-          "subline": "4/4 exec doms",
+          "subline": "4/4 exec suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
@@ -2602,7 +2602,7 @@
           "score": 78.1,
           "rawValue": 78.1,
           "headline": "78.1",
-          "subline": "4/4 exec doms",
+          "subline": "4/4 exec suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
@@ -3132,7 +3132,7 @@
           "score": 41.3,
           "rawValue": 41.3,
           "headline": "41.3",
-          "subline": "3/4 exec doms",
+          "subline": "3/4 exec suites",
           "tasksCount": 3,
           "lowerBetter": false
         },
@@ -3534,7 +3534,7 @@
           "score": 63.5,
           "rawValue": 63.5,
           "headline": "63.5",
-          "subline": "4/4 exec doms",
+          "subline": "4/4 exec suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
@@ -4065,7 +4065,7 @@
           "score": 51.5,
           "rawValue": 51.5,
           "headline": "51.5",
-          "subline": "4/4 exec doms",
+          "subline": "4/4 exec suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
@@ -4574,7 +4574,7 @@
           "score": 71,
           "rawValue": 71,
           "headline": "71.0",
-          "subline": "3/4 exec doms",
+          "subline": "3/4 exec suites",
           "tasksCount": 3,
           "lowerBetter": false
         },
@@ -4823,7 +4823,7 @@
           "score": 58.9,
           "rawValue": 58.9,
           "headline": "58.9",
-          "subline": "4/4 exec doms",
+          "subline": "4/4 exec suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
@@ -5291,7 +5291,7 @@
           "score": 50.3,
           "rawValue": 50.3,
           "headline": "50.3",
-          "subline": "2/4 exec doms",
+          "subline": "2/4 exec suites",
           "tasksCount": 2,
           "lowerBetter": false
         },
@@ -5714,7 +5714,7 @@
           "score": 63.3,
           "rawValue": 63.3,
           "headline": "63.3",
-          "subline": "2/4 exec doms",
+          "subline": "2/4 exec suites",
           "tasksCount": 2,
           "lowerBetter": false
         },
@@ -6145,7 +6145,7 @@
           "score": 59.1,
           "rawValue": 59.1,
           "headline": "59.1",
-          "subline": "3/4 exec doms",
+          "subline": "3/4 exec suites",
           "tasksCount": 3,
           "lowerBetter": false
         },
@@ -6606,7 +6606,7 @@
           "score": 51.3,
           "rawValue": 51.3,
           "headline": "51.3",
-          "subline": "4/4 exec doms",
+          "subline": "4/4 exec suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
@@ -7157,7 +7157,7 @@
           "score": 86.7,
           "rawValue": 86.7,
           "headline": "86.7",
-          "subline": "3/4 exec doms",
+          "subline": "3/4 exec suites",
           "tasksCount": 3,
           "lowerBetter": false
         },
@@ -7348,7 +7348,7 @@
           "score": 78.2,
           "rawValue": 78.2,
           "headline": "78.2",
-          "subline": "3/4 exec doms",
+          "subline": "3/4 exec suites",
           "tasksCount": 3,
           "lowerBetter": false
         },
@@ -7405,7 +7405,7 @@
           "score": 77.4,
           "rawValue": 77.4,
           "headline": "77.4",
-          "subline": "3/4 exec doms",
+          "subline": "3/4 exec suites",
           "tasksCount": 3,
           "lowerBetter": false
         },
@@ -7629,7 +7629,7 @@
           "score": 51.8,
           "rawValue": 51.8,
           "headline": "51.8",
-          "subline": "3/4 exec doms",
+          "subline": "3/4 exec suites",
           "tasksCount": 3,
           "lowerBetter": false
         },
@@ -7857,7 +7857,7 @@
           "score": 44,
           "rawValue": 44,
           "headline": "44.0",
-          "subline": "1/4 exec doms",
+          "subline": "1/4 exec suites",
           "tasksCount": 1,
           "lowerBetter": false
         },
@@ -8206,7 +8206,7 @@
           "score": 44,
           "rawValue": 44,
           "headline": "44.0",
-          "subline": "2/4 exec doms",
+          "subline": "2/4 exec suites",
           "tasksCount": 2,
           "lowerBetter": false
         },
@@ -8625,7 +8625,7 @@
           "score": 43.7,
           "rawValue": 43.7,
           "headline": "43.7",
-          "subline": "1/4 exec doms",
+          "subline": "1/4 exec suites",
           "tasksCount": 1,
           "lowerBetter": false
         },
@@ -8986,7 +8986,7 @@
           "score": 40.9,
           "rawValue": 40.9,
           "headline": "40.9",
-          "subline": "1/4 exec doms",
+          "subline": "1/4 exec suites",
           "tasksCount": 1,
           "lowerBetter": false
         },
@@ -9343,7 +9343,7 @@
           "score": 63.4,
           "rawValue": 63.4,
           "headline": "63.4",
-          "subline": "1/4 exec doms",
+          "subline": "1/4 exec suites",
           "tasksCount": 1,
           "lowerBetter": false
         },
@@ -9486,7 +9486,7 @@
           "score": 29.1,
           "rawValue": 29.1,
           "headline": "29.1",
-          "subline": "1/4 exec doms",
+          "subline": "1/4 exec suites",
           "tasksCount": 1,
           "lowerBetter": false
         },
@@ -9843,7 +9843,7 @@
           "score": 56.1,
           "rawValue": 56.1,
           "headline": "56.1",
-          "subline": "4/4 exec doms",
+          "subline": "4/4 exec suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
@@ -10386,7 +10386,7 @@
           "score": 50.5,
           "rawValue": 50.5,
           "headline": "50.5",
-          "subline": "3/4 exec doms",
+          "subline": "3/4 exec suites",
           "tasksCount": 3,
           "lowerBetter": false
         },
@@ -10651,7 +10651,7 @@
           "score": 58.3,
           "rawValue": 58.3,
           "headline": "58.3",
-          "subline": "3/4 exec doms",
+          "subline": "3/4 exec suites",
           "tasksCount": 3,
           "lowerBetter": false
         },
@@ -11080,7 +11080,7 @@
           "score": 47.7,
           "rawValue": 47.7,
           "headline": "47.7",
-          "subline": "4/4 exec doms",
+          "subline": "4/4 exec suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
@@ -11564,7 +11564,7 @@
           "score": 58.4,
           "rawValue": 58.4,
           "headline": "58.4",
-          "subline": "3/4 exec doms",
+          "subline": "3/4 exec suites",
           "tasksCount": 3,
           "lowerBetter": false
         },
@@ -12021,7 +12021,7 @@
           "score": 52.3,
           "rawValue": 52.3,
           "headline": "52.3",
-          "subline": "4/4 exec doms",
+          "subline": "4/4 exec suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
@@ -12596,7 +12596,7 @@
           "score": 47.5,
           "rawValue": 47.5,
           "headline": "47.5",
-          "subline": "4/4 exec doms",
+          "subline": "4/4 exec suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
@@ -13410,45 +13410,42 @@
       "label": "Disp (today)",
       "family": "disp",
       "tier": 4,
-      "tierNote": "471-LOC Lean/Rocq-proved kernel; measured Numeric/Dynamic Wasm-AST views (3-way verified) + 12-task proof pilot",
+      "tierNote": "471-LOC Lean/Rocq-proved kernel + 12/12 proof pilot; end-to-end compiled .disp execution benchmarks not yet recorded",
       "isDisp": true,
       "isIdeal": false,
-      "execDomsCount": 3,
-      "execHv": 66.7,
-      "execSafeHv": 66.7,
+      "execDomsCount": 0,
+      "execHv": null,
+      "execSafeHv": null,
       "univHv": null,
       "univSafeHv": null,
       "qualities": {
         "balance": {
-          "score": 66.7,
-          "rawValue": 66.7,
-          "headline": "66.7",
-          "subline": "3/4 exec doms",
-          "tasksCount": 3,
+          "score": null,
+          "rawValue": null,
+          "headline": "—",
+          "subline": "12/12 proofs · exec unmeasured",
+          "tasksCount": 0,
           "lowerBetter": false
         },
         "speed": {
-          "score": 91.2,
-          "rawValue": 1.5,
-          "headline": "1.50×",
-          "subline": "14 tasks",
-          "tasksCount": 14,
+          "score": null,
+          "rawValue": null,
+          "headline": "—",
+          "tasksCount": 0,
           "lowerBetter": true
         },
         "memory": {
-          "score": 62,
-          "rawValue": 69.7,
-          "headline": "70 MB",
-          "subline": "Numeric · 14 MB idle",
-          "tasksCount": 3,
+          "score": null,
+          "rawValue": null,
+          "headline": "—",
+          "tasksCount": 0,
           "lowerBetter": true
         },
         "conciseness": {
-          "score": 41,
-          "rawValue": 880,
-          "headline": "880 B",
-          "subline": "fastest: 1036 B",
-          "tasksCount": 10,
+          "score": null,
+          "rawValue": null,
+          "headline": "—",
+          "tasksCount": 0,
           "lowerBetter": true
         },
         "web": {
@@ -13459,11 +13456,10 @@
           "lowerBetter": false
         },
         "startup": {
-          "score": 54.4,
-          "rawValue": 5,
-          "headline": "5.0 ms",
-          "subline": "14 MB RSS",
-          "tasksCount": 1,
+          "score": null,
+          "rawValue": null,
+          "headline": "—",
+          "tasksCount": 0,
           "lowerBetter": true
         },
         "trust": {
@@ -13475,418 +13471,22 @@
           "lowerBetter": false
         }
       },
-      "d1": {
-        "hv": 60.1,
-        "hv1pt": 53.6,
-        "subs": 30,
-        "fastestSpeed": 1.76,
-        "compactGz": 880,
-        "fastestGz": 1036,
-        "leanestMemMb": 69.7,
-        "geoMemMb": 87.5,
-        "frontierSS": [
-          [
-            880,
-            1.39
-          ],
-          [
-            915,
-            1.26
-          ],
-          [
-            1036,
-            1.13
-          ]
-        ],
-        "frontierSM": [
-          [
-            69.7,
-            1.35
-          ],
-          [
-            70.3,
-            1.19
-          ],
-          [
-            73.7,
-            1.16
-          ],
-          [
-            81,
-            1.14
-          ],
-          [
-            83.5,
-            1.13
-          ]
-        ]
-      },
+      "d1": null,
       "d2": null,
-      "d3": {
-        "hv": 85.7,
-        "tasksCovered": 4,
-        "unsafePresent": false,
-        "geoMemMb": 27.2
-      },
-      "d3Safe": {
-        "hv": 85.7,
-        "tasksCovered": 4,
-        "unsafePresent": false,
-        "geoMemMb": 27.2
-      },
-      "d4": {
-        "hv": 54.4,
-        "startupMs": 5,
-        "minRamMb": 14
-      },
+      "d3": null,
+      "d3Safe": null,
+      "d4": null,
       "d5": {
         "hv": null,
         "passPct": null,
         "tcbLoc": 471,
-        "verifSpeed": 1.83,
+        "verifSpeed": null,
         "pilotPassed": 12,
         "pilotTotal": 12,
         "pilotFile": "lib/bench/verify_pilot.disp",
         "src": "471-LOC kernel proved in Lean 4 & Rocq 9; 12/12 VerifyThis/Vericoding-style pilot theorems pass. 12,504-spec automated Vericoding suite not yet run (kept unmeasured, not conflated with pilot)."
       },
       "tasks": {
-        "d1:binarytrees": {
-          "benchmarkId": "d1:binarytrees",
-          "hv": 52.7,
-          "primaryVal": 3.637,
-          "primaryDisplay": "3.64 s cal.",
-          "secondaryDisplay": "183 MB · 799 B",
-          "speedRatio": 3.61,
-          "memMb": 183,
-          "gzBytes": 799,
-          "variant": "V8 Wasm",
-          "calibrated": true,
-          "provenance": {
-            "kind": "local",
-            "label": "Numbers · binary-trees",
-            "cellId": "disp-d1:binarytrees:v8WasmMs",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactProvenance": {
-            "kind": "local",
-            "label": "Numbers · binary-trees size",
-            "cellId": "disp-d1:binarytrees:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactGzBytes": 799
-        },
-        "d1:fannkuchredux": {
-          "benchmarkId": "d1:fannkuchredux",
-          "hv": 68,
-          "primaryVal": 5.603,
-          "primaryDisplay": "5.60 s cal.",
-          "secondaryDisplay": "14 MB · 730 B",
-          "speedRatio": 2.62,
-          "memMb": 14,
-          "gzBytes": 730,
-          "variant": "Cranelift SIMD",
-          "calibrated": true,
-          "provenance": {
-            "kind": "local",
-            "label": "Numbers · fannkuch-redux",
-            "cellId": "disp-d1:fannkuchredux:craneliftSimdMs",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactProvenance": {
-            "kind": "local",
-            "label": "Numbers · fannkuch-redux size",
-            "cellId": "disp-d1:fannkuchredux:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactGzBytes": 730
-        },
-        "d1:fasta": {
-          "benchmarkId": "d1:fasta",
-          "hv": 70.5,
-          "primaryVal": 1.231,
-          "primaryDisplay": "1.23 s cal.",
-          "secondaryDisplay": "32 MB · 756 B",
-          "speedRatio": 1.58,
-          "memMb": 32,
-          "gzBytes": 756,
-          "variant": "V8 Wasm",
-          "calibrated": true,
-          "provenance": {
-            "kind": "local",
-            "label": "Numbers · fasta",
-            "cellId": "disp-d1:fasta:v8WasmMs",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactProvenance": {
-            "kind": "local",
-            "label": "Numbers · fasta size",
-            "cellId": "disp-d1:fasta:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactGzBytes": 756
-        },
-        "d1:knucleotide": {
-          "benchmarkId": "d1:knucleotide",
-          "hv": 60.6,
-          "primaryVal": 1.076,
-          "primaryDisplay": "1.08 s cal.",
-          "secondaryDisplay": "130 MB · 826 B",
-          "speedRatio": 1,
-          "memMb": 130,
-          "gzBytes": 826,
-          "variant": "Cranelift scalar",
-          "calibrated": true,
-          "provenance": {
-            "kind": "local",
-            "label": "Numbers · k-nucleotide",
-            "cellId": "disp-d1:knucleotide:craneliftScalarMs",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactProvenance": {
-            "kind": "local",
-            "label": "Numbers · k-nucleotide size",
-            "cellId": "disp-d1:knucleotide:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactGzBytes": 826
-        },
-        "d1:mandelbrot": {
-          "benchmarkId": "d1:mandelbrot",
-          "hv": 66.1,
-          "primaryVal": 1.839,
-          "primaryDisplay": "1.84 s cal.",
-          "secondaryDisplay": "52 MB · 745 B",
-          "speedRatio": 2.06,
-          "memMb": 52,
-          "gzBytes": 745,
-          "variant": "V8 Wasm",
-          "calibrated": true,
-          "provenance": {
-            "kind": "local",
-            "label": "Numbers · mandelbrot",
-            "cellId": "disp-d1:mandelbrot:v8WasmMs",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactProvenance": {
-            "kind": "local",
-            "label": "Numbers · mandelbrot size",
-            "cellId": "disp-d1:mandelbrot:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactGzBytes": 745
-        },
-        "d1:nbody": {
-          "benchmarkId": "d1:nbody",
-          "hv": 48.7,
-          "primaryVal": 4.707,
-          "primaryDisplay": "4.71 s cal.",
-          "secondaryDisplay": "32 MB · 5922 B",
-          "speedRatio": 2.31,
-          "memMb": 32,
-          "gzBytes": 5922,
-          "variant": "V8 Wasm",
-          "calibrated": true,
-          "provenance": {
-            "kind": "local",
-            "label": "Numbers · n-body",
-            "cellId": "disp-d1:nbody:v8WasmMs",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactProvenance": {
-            "kind": "local",
-            "label": "Numbers · n-body size",
-            "cellId": "disp-d1:nbody:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactGzBytes": 1711
-        },
-        "d1:pidigits": {
-          "benchmarkId": "d1:pidigits",
-          "hv": 68.1,
-          "primaryVal": 0.114,
-          "primaryDisplay": "0.11 s cal.",
-          "secondaryDisplay": "32 MB · 1036 B",
-          "speedRatio": 1,
-          "memMb": 32,
-          "gzBytes": 1036,
-          "variant": "V8 Wasm",
-          "calibrated": true,
-          "provenance": {
-            "kind": "local",
-            "label": "Numbers · pidigits",
-            "cellId": "disp-d1:pidigits:v8WasmMs",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactProvenance": {
-            "kind": "local",
-            "label": "Numbers · pidigits size",
-            "cellId": "disp-d1:pidigits:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactGzBytes": 1036
-        },
-        "d1:regexredux": {
-          "benchmarkId": "d1:regexredux",
-          "hv": 57.1,
-          "primaryVal": 1.812,
-          "primaryDisplay": "1.81 s cal.",
-          "secondaryDisplay": "150 MB · 724 B",
-          "speedRatio": 2.31,
-          "memMb": 150,
-          "gzBytes": 724,
-          "variant": "Cranelift scalar",
-          "calibrated": true,
-          "provenance": {
-            "kind": "local",
-            "label": "Numbers · regex-redux",
-            "cellId": "disp-d1:regexredux:craneliftScalarMs",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactProvenance": {
-            "kind": "local",
-            "label": "Numbers · regex-redux size",
-            "cellId": "disp-d1:regexredux:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactGzBytes": 724
-        },
-        "d1:revcomp": {
-          "benchmarkId": "d1:revcomp",
-          "hv": 50.3,
-          "primaryVal": 0.05,
-          "primaryDisplay": "50 ms cal.",
-          "secondaryDisplay": "490 MB · 615 B",
-          "speedRatio": 1,
-          "memMb": 490,
-          "gzBytes": 615,
-          "variant": "Cranelift SIMD",
-          "calibrated": true,
-          "provenance": {
-            "kind": "local",
-            "label": "Numbers · reverse-complement",
-            "cellId": "disp-d1:revcomp:craneliftSimdMs",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactProvenance": {
-            "kind": "local",
-            "label": "Numbers · reverse-complement size",
-            "cellId": "disp-d1:revcomp:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactGzBytes": 615
-        },
-        "d1:spectralnorm": {
-          "benchmarkId": "d1:spectralnorm",
-          "hv": 59.4,
-          "primaryVal": 0.693,
-          "primaryDisplay": "0.69 s cal.",
-          "secondaryDisplay": "32 MB · 1924 B",
-          "speedRatio": 1.77,
-          "memMb": 32,
-          "gzBytes": 1924,
-          "variant": "V8 Wasm",
-          "calibrated": true,
-          "provenance": {
-            "kind": "local",
-            "label": "Numbers · spectral-norm",
-            "cellId": "disp-d1:spectralnorm:v8WasmMs",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactProvenance": {
-            "kind": "local",
-            "label": "Numbers · spectral-norm size",
-            "cellId": "disp-d1:spectralnorm:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactGzBytes": 1304
-        },
-        "d3:lru": {
-          "benchmarkId": "d3:lru",
-          "hv": 87.8,
-          "primaryVal": 56.2,
-          "primaryDisplay": "56 ms cal.",
-          "secondaryDisplay": "15 MB · 2.94 ms raw · 3-way ✓",
-          "speedRatio": 1,
-          "memMb": 15,
-          "variant": "Cranelift JIT (O(1) hash + DLL (linear mem))",
-          "safe": true,
-          "calibrated": true,
-          "provenance": {
-            "kind": "local",
-            "label": "Numbers · lru",
-            "cellId": "disp-d3:lru:craneliftMs",
-            "sourceFile": "lib/lru.disp"
-          }
-        },
-        "d3:merkletrees": {
-          "benchmarkId": "d3:merkletrees",
-          "hv": 81.3,
-          "primaryVal": 148.2,
-          "primaryDisplay": "148 ms cal.",
-          "secondaryDisplay": "30 MB · 4.42 ms raw · 3-way ✓",
-          "speedRatio": 1,
-          "memMb": 30,
-          "variant": "Cranelift JIT (arena tree + hash + check)",
-          "safe": true,
-          "calibrated": true,
-          "provenance": {
-            "kind": "local",
-            "label": "Numbers · merkletrees",
-            "cellId": "disp-d3:merkletrees:craneliftMs",
-            "sourceFile": "lib/merkle.disp"
-          }
-        },
-        "d3:coro": {
-          "benchmarkId": "d3:coro",
-          "hv": 87.3,
-          "primaryVal": 371.9,
-          "primaryDisplay": "372 ms cal.",
-          "secondaryDisplay": "16 MB · 0.63 ms raw · 3-way ✓",
-          "speedRatio": 1,
-          "memMb": 16,
-          "variant": "Cranelift JIT (stackless coroutine chain (linear mem))",
-          "safe": true,
-          "calibrated": true,
-          "provenance": {
-            "kind": "local",
-            "label": "Numbers · coro-prime-sieve",
-            "cellId": "disp-d3:coro:craneliftMs",
-            "sourceFile": "lib/sieve.disp"
-          }
-        },
-        "d3:json_serde": {
-          "benchmarkId": "d3:json_serde",
-          "hv": 86.3,
-          "primaryVal": 26.4,
-          "primaryDisplay": "26 ms cal.",
-          "secondaryDisplay": "18 MB · 0.87 ms raw · 3-way ✓",
-          "speedRatio": 1,
-          "memMb": 18,
-          "variant": "Cranelift JIT (byte parser -> AST -> serializer)",
-          "safe": true,
-          "calibrated": true,
-          "provenance": {
-            "kind": "local",
-            "label": "Numbers · json-serde",
-            "cellId": "disp-d3:json_serde:craneliftMs",
-            "sourceFile": "lib/json.disp"
-          }
-        },
-        "d4:helloworld": {
-          "benchmarkId": "d4:helloworld",
-          "hv": 54.4,
-          "primaryVal": 5,
-          "primaryDisplay": "5.0 ms",
-          "secondaryDisplay": "14 MB RSS · Compiled Wasm / Cranelift cold start",
-          "memMb": 14,
-          "variant": "Compiled Wasm / Cranelift cold start",
-          "provenance": {
-            "kind": "local",
-            "label": "Numbers · Cold start",
-            "cellId": "disp-d4:wasm-compiled:startupMs",
-            "sourceFile": "evaluators/wasm-eval/README.md"
-          }
-        },
         "d5:vericoding": {
           "benchmarkId": "d5:vericoding",
           "hv": null,
@@ -13909,20 +13509,20 @@
       "label": "Disp (goal)",
       "family": "disp",
       "tier": 4,
-      "tierNote": "Unmeasured north-star goal: 471-LOC verified kernel + clean specs auto-compiling to native AOT beating/matching C/Rust across every domain",
+      "tierNote": "Unmeasured north-star goal: 471-LOC verified kernel + clean specs auto-compiling to native AOT matching/beating C and Rust",
       "isDisp": true,
       "isIdeal": true,
       "execDomsCount": 4,
-      "execHv": 91.4,
-      "execSafeHv": 91.4,
-      "univHv": 92.2,
-      "univSafeHv": 92.2,
+      "execHv": 90.9,
+      "execSafeHv": 90.9,
+      "univHv": 91.8,
+      "univSafeHv": 91.8,
       "qualities": {
         "balance": {
-          "score": 91.4,
-          "rawValue": 91.4,
-          "headline": "91.4",
-          "subline": "4/4 exec doms",
+          "score": 90.9,
+          "rawValue": 90.9,
+          "headline": "90.9",
+          "subline": "4/4 exec suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
@@ -13935,7 +13535,7 @@
           "lowerBetter": true
         },
         "memory": {
-          "score": 86,
+          "score": 84.3,
           "rawValue": 43.9,
           "headline": "44 MB",
           "subline": "Numeric · 0.6 MB idle",
@@ -13943,9 +13543,9 @@
           "lowerBetter": true
         },
         "conciseness": {
-          "score": 73,
-          "rawValue": 271,
-          "headline": "271 B",
+          "score": 75.2,
+          "rawValue": 250,
+          "headline": "250 B",
           "subline": "same as fastest",
           "tasksCount": 10,
           "lowerBetter": true
@@ -13976,17 +13576,17 @@
         }
       },
       "d1": {
-        "hv": 81.2,
-        "hv1pt": 81.2,
+        "hv": 82.3,
+        "hv1pt": 82.3,
         "subs": 10,
         "fastestSpeed": 1,
-        "compactGz": 271,
-        "fastestGz": 271,
+        "compactGz": 250,
+        "fastestGz": 250,
         "leanestMemMb": 43.9,
         "geoMemMb": 43.9,
         "frontierSS": [
           [
-            271,
+            250,
             1
           ]
         ],
@@ -14012,16 +13612,16 @@
         ]
       },
       "d3": {
-        "hv": 90.8,
+        "hv": 87.7,
         "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 17.5
+        "geoMemMb": 22.2
       },
       "d3Safe": {
-        "hv": 90.8,
+        "hv": 87.7,
         "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 17.5
+        "geoMemMb": 22.2
       },
       "d4": {
         "hv": 98.5,
@@ -14038,253 +13638,173 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 73.3,
+          "hv": 73.1,
           "primaryVal": 1.007,
           "primaryDisplay": "1.01 s goal",
-          "secondaryDisplay": "131 MB · 243 B",
+          "secondaryDisplay": "131 MB · ~250 B target",
           "speedRatio": 1,
           "memMb": 130.6,
-          "gzBytes": 243,
+          "gzBytes": 250,
           "variant": "Goal target (native AOT from clean spec)",
-          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Goal · binary-trees spec",
-            "cellId": "disp-d1:binarytrees:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
+            "label": "Goal target · Reference Bounds",
+            "cellId": "bounds-ref:d1"
           },
-          "compactProvenance": {
-            "kind": "local",
-            "label": "Numbers · binary-trees size",
-            "cellId": "disp-d1:binarytrees:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactGzBytes": 243
+          "compactGzBytes": 250
         },
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
-          "hv": 88.9,
+          "hv": 90.1,
           "primaryVal": 2.137,
           "primaryDisplay": "2.14 s goal",
-          "secondaryDisplay": "2.1 MB · 280 B",
+          "secondaryDisplay": "2.1 MB · ~250 B target",
           "speedRatio": 1,
           "memMb": 2.1,
-          "gzBytes": 280,
+          "gzBytes": 250,
           "variant": "Goal target (native AOT from clean spec)",
-          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Goal · fannkuch-redux spec",
-            "cellId": "disp-d1:fannkuchredux:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
+            "label": "Goal target · Reference Bounds",
+            "cellId": "bounds-ref:d1"
           },
-          "compactProvenance": {
-            "kind": "local",
-            "label": "Numbers · fannkuch-redux size",
-            "cellId": "disp-d1:fannkuchredux:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactGzBytes": 280
+          "compactGzBytes": 250
         },
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
-          "hv": 88.5,
+          "hv": 90.8,
           "primaryVal": 0.778,
           "primaryDisplay": "0.78 s goal",
-          "secondaryDisplay": "0.3 MB · 306 B",
+          "secondaryDisplay": "0.3 MB · ~250 B target",
           "speedRatio": 1,
           "memMb": 0.3,
-          "gzBytes": 306,
+          "gzBytes": 250,
           "variant": "Goal target (native AOT from clean spec)",
-          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Goal · fasta spec",
-            "cellId": "disp-d1:fasta:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
+            "label": "Goal target · Reference Bounds",
+            "cellId": "bounds-ref:d1"
           },
-          "compactProvenance": {
-            "kind": "local",
-            "label": "Numbers · fasta size",
-            "cellId": "disp-d1:fasta:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactGzBytes": 306
+          "compactGzBytes": 250
         },
         "d1:knucleotide": {
           "benchmarkId": "d1:knucleotide",
-          "hv": 72.2,
+          "hv": 73.3,
           "primaryVal": 2.02,
           "primaryDisplay": "2.02 s goal",
-          "secondaryDisplay": "128 MB · 281 B",
+          "secondaryDisplay": "128 MB · ~250 B target",
           "speedRatio": 1,
           "memMb": 128,
-          "gzBytes": 281,
+          "gzBytes": 250,
           "variant": "Goal target (native AOT from clean spec)",
-          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Goal · k-nucleotide spec",
-            "cellId": "disp-d1:knucleotide:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
+            "label": "Goal target · Reference Bounds",
+            "cellId": "bounds-ref:d1"
           },
-          "compactProvenance": {
-            "kind": "local",
-            "label": "Numbers · k-nucleotide size",
-            "cellId": "disp-d1:knucleotide:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactGzBytes": 281
+          "compactGzBytes": 250
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 89,
+          "hv": 90.8,
           "primaryVal": 0.893,
           "primaryDisplay": "0.89 s goal",
-          "secondaryDisplay": "0.3 MB · 295 B",
+          "secondaryDisplay": "0.3 MB · ~250 B target",
           "speedRatio": 1,
           "memMb": 0.3,
-          "gzBytes": 295,
+          "gzBytes": 250,
           "variant": "Goal target (native AOT from clean spec)",
-          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Goal · mandelbrot spec",
-            "cellId": "disp-d1:mandelbrot:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
+            "label": "Goal target · Reference Bounds",
+            "cellId": "bounds-ref:d1"
           },
-          "compactProvenance": {
-            "kind": "local",
-            "label": "Numbers · mandelbrot size",
-            "cellId": "disp-d1:mandelbrot:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactGzBytes": 295
+          "compactGzBytes": 250
         },
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
-          "hv": 88.1,
+          "hv": 90.7,
           "primaryVal": 2.037,
           "primaryDisplay": "2.04 s goal",
-          "secondaryDisplay": "0.6 MB · 314 B",
+          "secondaryDisplay": "0.6 MB · ~250 B target",
           "speedRatio": 1,
           "memMb": 0.6,
-          "gzBytes": 314,
+          "gzBytes": 250,
           "variant": "Goal target (native AOT from clean spec)",
-          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Goal · n-body spec",
-            "cellId": "disp-d1:nbody:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
+            "label": "Goal target · Reference Bounds",
+            "cellId": "bounds-ref:d1"
           },
-          "compactProvenance": {
-            "kind": "local",
-            "label": "Numbers · n-body size",
-            "cellId": "disp-d1:nbody:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactGzBytes": 314
+          "compactGzBytes": 250
         },
         "d1:pidigits": {
           "benchmarkId": "d1:pidigits",
-          "hv": 89.2,
+          "hv": 90.8,
           "primaryVal": 0.714,
           "primaryDisplay": "0.71 s goal",
-          "secondaryDisplay": "0.3 MB · 290 B",
+          "secondaryDisplay": "0.3 MB · ~250 B target",
           "speedRatio": 1,
           "memMb": 0.3,
-          "gzBytes": 290,
+          "gzBytes": 250,
           "variant": "Goal target (native AOT from clean spec)",
-          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Goal · pidigits spec",
-            "cellId": "disp-d1:pidigits:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
+            "label": "Goal target · Reference Bounds",
+            "cellId": "bounds-ref:d1"
           },
-          "compactProvenance": {
-            "kind": "local",
-            "label": "Numbers · pidigits size",
-            "cellId": "disp-d1:pidigits:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactGzBytes": 290
+          "compactGzBytes": 250
         },
         "d1:regexredux": {
           "benchmarkId": "d1:regexredux",
-          "hv": 74.4,
+          "hv": 75.2,
           "primaryVal": 0.784,
           "primaryDisplay": "0.78 s goal",
-          "secondaryDisplay": "102 MB · 274 B",
+          "secondaryDisplay": "102 MB · ~250 B target",
           "speedRatio": 1,
           "memMb": 101.6,
-          "gzBytes": 274,
+          "gzBytes": 250,
           "variant": "Goal target (native AOT from clean spec)",
-          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Goal · regex-redux spec",
-            "cellId": "disp-d1:regexredux:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
+            "label": "Goal target · Reference Bounds",
+            "cellId": "bounds-ref:d1"
           },
-          "compactProvenance": {
-            "kind": "local",
-            "label": "Numbers · regex-redux size",
-            "cellId": "disp-d1:regexredux:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactGzBytes": 274
+          "compactGzBytes": 250
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 60,
+          "hv": 57.3,
           "primaryVal": 0.44,
           "primaryDisplay": "0.44 s goal",
-          "secondaryDisplay": "489 MB · 165 B",
+          "secondaryDisplay": "489 MB · ~250 B target",
           "speedRatio": 1,
           "memMb": 489.2,
-          "gzBytes": 165,
+          "gzBytes": 250,
           "variant": "Goal target (native AOT from clean spec)",
-          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Goal · reverse-complement spec",
-            "cellId": "disp-d1:revcomp:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
+            "label": "Goal target · Reference Bounds",
+            "cellId": "bounds-ref:d1"
           },
-          "compactProvenance": {
-            "kind": "local",
-            "label": "Numbers · reverse-complement size",
-            "cellId": "disp-d1:revcomp:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactGzBytes": 165
+          "compactGzBytes": 250
         },
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
-          "hv": 88.7,
+          "hv": 90.7,
           "primaryVal": 0.391,
           "primaryDisplay": "0.39 s goal",
-          "secondaryDisplay": "0.5 MB · 300 B",
+          "secondaryDisplay": "0.5 MB · ~250 B target",
           "speedRatio": 1,
           "memMb": 0.5,
-          "gzBytes": 300,
+          "gzBytes": 250,
           "variant": "Goal target (native AOT from clean spec)",
-          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Goal · spectral-norm spec",
-            "cellId": "disp-d1:spectralnorm:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
+            "label": "Goal target · Reference Bounds",
+            "cellId": "bounds-ref:d1"
           },
-          "compactProvenance": {
-            "kind": "local",
-            "label": "Numbers · spectral-norm size",
-            "cellId": "disp-d1:spectralnorm:dispGzBytes",
-            "sourceFile": "test/clbg-simd.test.ts"
-          },
-          "compactGzBytes": 300
+          "compactGzBytes": 250
         },
         "d2:json": {
           "benchmarkId": "d2:json",
@@ -14334,72 +13854,68 @@
         "d3:lru": {
           "benchmarkId": "d3:lru",
           "hv": 99.5,
-          "primaryVal": 56.2,
-          "primaryDisplay": "56 ms goal",
+          "primaryVal": 94,
+          "primaryDisplay": "94 ms goal",
           "secondaryDisplay": "0.4 MB · native AOT from lib/lru.disp",
           "speedRatio": 1,
           "memMb": 0.4,
           "variant": "Goal target (lib/lru.disp)",
           "safe": true,
-          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Goal · lru",
-            "cellId": "disp-d3:lru:craneliftMs",
+            "label": "Goal target · Reference Bounds",
+            "cellId": "bounds-ref:d3",
             "sourceFile": "lib/lru.disp"
           }
         },
         "d3:merkletrees": {
           "benchmarkId": "d3:merkletrees",
-          "hv": 81.3,
-          "primaryVal": 148.2,
-          "primaryDisplay": "148 ms goal",
-          "secondaryDisplay": "30 MB · native AOT from lib/merkle.disp",
+          "hv": 80.1,
+          "primaryVal": 324,
+          "primaryDisplay": "324 ms goal",
+          "secondaryDisplay": "34 MB · native AOT from lib/merkle.disp",
           "speedRatio": 1,
-          "memMb": 30,
+          "memMb": 33.8,
           "variant": "Goal target (lib/merkle.disp)",
           "safe": true,
-          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Goal · merkletrees",
-            "cellId": "disp-d3:merkletrees:craneliftMs",
+            "label": "Goal target · Reference Bounds",
+            "cellId": "bounds-ref:d3",
             "sourceFile": "lib/merkle.disp"
           }
         },
         "d3:coro": {
           "benchmarkId": "d3:coro",
           "hv": 96.2,
-          "primaryVal": 371.9,
-          "primaryDisplay": "372 ms goal",
+          "primaryVal": 540,
+          "primaryDisplay": "540 ms goal",
           "secondaryDisplay": "3.3 MB · native AOT from lib/sieve.disp",
           "speedRatio": 1,
           "memMb": 3.3,
           "variant": "Goal target (lib/sieve.disp)",
           "safe": true,
-          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Goal · coro-prime-sieve",
-            "cellId": "disp-d3:coro:craneliftMs",
+            "label": "Goal target · Reference Bounds",
+            "cellId": "bounds-ref:d3",
             "sourceFile": "lib/sieve.disp"
           }
         },
         "d3:json_serde": {
           "benchmarkId": "d3:json_serde",
-          "hv": 86.3,
-          "primaryVal": 26.4,
-          "primaryDisplay": "26 ms goal",
-          "secondaryDisplay": "18 MB · native AOT from lib/json.disp",
+          "hv": 74.8,
+          "primaryVal": 216,
+          "primaryDisplay": "216 ms goal",
+          "secondaryDisplay": "53 MB · native AOT from lib/json.disp",
           "speedRatio": 1,
-          "memMb": 18,
+          "memMb": 53,
           "variant": "Goal target (lib/json.disp)",
           "safe": true,
-          "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Goal · json-serde",
-            "cellId": "disp-d3:json_serde:craneliftMs",
+            "label": "Goal target · Reference Bounds",
+            "cellId": "bounds-ref:d3",
             "sourceFile": "lib/json.disp"
           }
         },
@@ -14413,8 +13929,8 @@
           "variant": "Goal target (native AOT)",
           "provenance": {
             "kind": "local",
-            "label": "Numbers · Startup modes",
-            "cellId": "disp-d4:wasm-compiled:startupMs"
+            "label": "Goal target · Reference Bounds",
+            "cellId": "bounds-ref:d4"
           }
         },
         "d5:vericoding": {
@@ -14439,7 +13955,7 @@
   "selfRunCounts": {
     "dispClbg": 10,
     "dispD3": 4,
-    "dispD4": 2,
+    "dispD4": 0,
     "dispD5Pilot": 12
   }
 }
