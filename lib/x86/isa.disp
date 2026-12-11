@@ -40,18 +40,32 @@ raw impl Reg {
 	is_ext :: {r : Reg} -> Bool :=> nat_le(8, Reg.code(r))
 }
 
-// ---- 1b. Scalar SSE2 64-bit floating-point registers (`Xmm`)
+// ---- 1b. SSE2 / AVX2 128/256-bit floating-point registers (`Xmm`: XMM0..XMM15 / YMM0..YMM15)
 
-raw export Enum.new("Xmm", < XMM0, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7 >)
+raw export Enum.new("Xmm", <
+	XMM0, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7,
+	XMM8, XMM9, XMM10, XMM11, XMM12, XMM13, XMM14, XMM15
+>)
 
 raw impl Xmm {
-	/// Intel SDM 3-bit XMM register encoding (0..7).
+	/// Intel SDM 4-bit XMM/YMM register encoding (0..15).
 	code :: {x : Xmm} -> Nat :=>
 		match x {
-			XMM0 => 0, XMM1 => 1, XMM2 => 2, XMM3 => 3,
-			XMM4 => 4, XMM5 => 5, XMM6 => 6, XMM7 => 7,
-			_    => 0,
+			XMM0  => 0,  XMM1  => 1,  XMM2  => 2,  XMM3  => 3,
+			XMM4  => 4,  XMM5  => 5,  XMM6  => 6,  XMM7  => 7,
+			XMM8  => 8,  XMM9  => 9,  XMM10 => 10, XMM11 => 11,
+			XMM12 => 12, XMM13 => 13, XMM14 => 14, XMM15 => 15,
+			_     => 0,
 		}
+
+	/// Low 3 bits of XMM/YMM register encoding (0..7).
+	lo :: {x : Xmm} -> Nat :=> {
+		let c := Xmm.code(x)
+		if (nat_le(8, c)) { raw_nat_sub(c, 8) } else { c }
+	}
+
+	/// High bit of XMM/YMM register encoding (true for XMM8..XMM15).
+	is_ext :: {x : Xmm} -> Bool :=> nat_le(8, Xmm.code(x))
 }
 
 // ---- 2. Branch condition codes (`Cond`)
@@ -141,7 +155,21 @@ raw export Enum.new("XInstr", <
 	Sqrtsd      : [Xmm, Xmm],
 	Ucomisd     : [Xmm, Xmm],
 	MovsdLoad   : [Xmm, Reg, Nat],
-	MovsdStore  : [Reg, Nat, Xmm]
+	MovsdStore  : [Reg, Nat, Xmm],
+	// Compact SSE2/AVX2/FMA/sys extensions (5 variants to keep `XInstr` sum compact):
+	//   XmmOp(op, xa, xb): 0=MovsdReg, 1=Xorpd
+	//   XmmMemIdx(op, xr, base, idx, scale, disp): 0=MovsdLoadIdx, 1=MovsdStoreIdx, 2=VmovupdLoadIdx, 3=VmovupdStoreIdx
+	//   AvxRrr(op, yd, y1, y2): 0=Vmovapd, 1=Vaddpd, 2=Vsubpd, 3=Vmulpd, 4=Vdivpd, 5=Vsqrtpd,
+	//                           6=Vxorpd, 7=Vfmadd231pd, 8=Vfnmadd231pd, 9=VbroadcastsdXmm, 10=Vaddpd128, 11=Vhaddpd
+	//   AvxImm(op, yd, y1, y2, imm8): 0=Vcmppd, 1=Vextractf128(xd=yd, ys=y1)
+	//   AvxMisc(op, xr, r, disp): 0=Vmovmskpd(r, xr), 1=VbroadcastsdMem(xr, r, disp),
+	//                             2=VmovupdLoad(xr, r, disp), 3=VmovupdStore(xr, r, disp),
+	//                             4=Vzeroupper, 5=MulU(r), 6=Syscall
+	XmmOp       : [Nat, Xmm, Xmm],
+	XmmMemIdx   : [Nat, Xmm, Reg, Reg, Nat, Nat],
+	AvxRrr      : [Nat, Xmm, Xmm, Xmm],
+	AvxImm      : [Nat, Xmm, Xmm, Xmm, Nat],
+	AvxMisc     : [Nat, Xmm, Reg, Nat]
 >)
 
 // ---- 4. Architectural state (`Flags`, `XState`, `XStatus`)
@@ -190,3 +218,33 @@ raw x86_reg_get :: {regs : List(U64), r : Reg} -> U64 :=> raw_nth(regs, Reg.code
 /// Write `v` into register `r` of the 16-word register file.
 raw x86_reg_set :: {regs : List(U64), r : Reg, v : U64} -> List(U64) :=>
 	raw_list_set_at(regs, Reg.code(r), v)
+
+// ---- 6. Ergonomic SSE2 / AVX2 / FMA `XInstr` builder wrappers
+
+raw x_movsd_reg      := {xd, xs} => XInstr.XmmOp(0, xd, xs)
+raw x_xorpd          := {xd, xs} => XInstr.XmmOp(1, xd, xs)
+raw x_movsd_ld_idx   := {xd, b, ix, sc, d} => XInstr.XmmMemIdx(0, xd, b, ix, sc, d)
+raw x_movsd_st_idx   := {b, ix, sc, d, xs} => XInstr.XmmMemIdx(1, xs, b, ix, sc, d)
+raw x_vmovupd_ld_idx := {yd, b, ix, sc, d} => XInstr.XmmMemIdx(2, yd, b, ix, sc, d)
+raw x_vmovupd_st_idx := {b, ix, sc, d, ys} => XInstr.XmmMemIdx(3, ys, b, ix, sc, d)
+raw x_vmovapd        := {yd, ys} => XInstr.AvxRrr(0, yd, Xmm.XMM0, ys)
+raw x_vaddpd         := {yd, y1, y2} => XInstr.AvxRrr(1, yd, y1, y2)
+raw x_vsubpd         := {yd, y1, y2} => XInstr.AvxRrr(2, yd, y1, y2)
+raw x_vmulpd         := {yd, y1, y2} => XInstr.AvxRrr(3, yd, y1, y2)
+raw x_vdivpd         := {yd, y1, y2} => XInstr.AvxRrr(4, yd, y1, y2)
+raw x_vsqrtpd        := {yd, ys} => XInstr.AvxRrr(5, yd, Xmm.XMM0, ys)
+raw x_vxorpd         := {yd, y1, y2} => XInstr.AvxRrr(6, yd, y1, y2)
+raw x_vfmadd231pd    := {yd, y1, y2} => XInstr.AvxRrr(7, yd, y1, y2)
+raw x_vfnmadd231pd   := {yd, y1, y2} => XInstr.AvxRrr(8, yd, y1, y2)
+raw x_vbcast_xmm     := {yd, xs} => XInstr.AvxRrr(9, yd, Xmm.XMM0, xs)
+raw x_vaddpd128      := {xd, x1, x2} => XInstr.AvxRrr(10, xd, x1, x2)
+raw x_vhaddpd        := {xd, x1, x2} => XInstr.AvxRrr(11, xd, x1, x2)
+raw x_vcmppd         := {yd, y1, y2, imm} => XInstr.AvxImm(0, yd, y1, y2, imm)
+raw x_vextractf128   := {xd, ys, imm} => XInstr.AvxImm(1, xd, ys, Xmm.XMM0, imm)
+raw x_vmovmskpd      := {rd, ys} => XInstr.AvxMisc(0, ys, rd, 0)
+raw x_vbcast_mem     := {yd, b, d} => XInstr.AvxMisc(1, yd, b, d)
+raw x_vmovupd_ld     := {yd, b, d} => XInstr.AvxMisc(2, yd, b, d)
+raw x_vmovupd_st     := {b, d, ys} => XInstr.AvxMisc(3, ys, b, d)
+raw x_vzeroupper     := XInstr.AvxMisc(4, Xmm.XMM0, Reg.RAX, 0)
+raw x_mulu           := {r} => XInstr.AvxMisc(5, Xmm.XMM0, r, 0)
+raw x_syscall        := XInstr.AvxMisc(6, Xmm.XMM0, Reg.RAX, 0)
