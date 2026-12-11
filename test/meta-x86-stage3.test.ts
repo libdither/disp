@@ -53,9 +53,13 @@ describe.skipIf(!x86NativeAvailable())("Stage 3: Pure-Disp Outer Meta-Optimizati
           `open use raw "${join(ROOT, "lib/nat.disp")}"`,
           `open use raw "${join(ROOT, "lib/x86/isa.disp")}"`,
           `open use raw "${join(ROOT, "lib/wasm/u64.disp")}"`,
+          `open use raw "${join(ROOT, "lib/flywheel/cert.disp")}"`,
           `open use raw "${join(ROOT, "lib/flywheel/meta_driver.disp")}"`,
           `open use raw "${join(ROOT, "lib/flywheel/meta_spec.disp")}"`,
           `open use raw "${join(ROOT, "lib/flywheel/meta_outer.disp")}"`,
+          `_verify_linmem := fw_verify_linmem_equiv`,
+          `_verify_alg := fw_verify_alg_equiv`,
+          `_build_prompt := meta_build_outer_llm_prompt`,
           `_builtin_peeps := meta_builtin_x86_peeps`,
           `_default_eg_rules := meta_default_eg_rules`,
           `_check_eg_synth := meta_check_eg_rules_synth`,
@@ -259,6 +263,121 @@ describe.skipIf(!x86NativeAvailable())("Stage 3: Pure-Disp Outer Meta-Optimizati
       const [emptyTagH, emptyMsgH] = decodePair(s, emptyRes)
       expect(decodeStr(s, emptyTagH)).toBe("Err")
       expect(decodeStr(s, emptyMsgH)).toContain("empty LLM stdout")
+
+      // 5c) Flexible 1..16 hex `xp_u64_hex("0x0")` / `"0xff"`, actionable diagnostics for bad tactic/peep/eg-op, & sharper prompt
+      const shortHexPatch = [
+        "```disp",
+        "add_x86_peeps := [xp_rule(\"short_hex_ok\", [xp_ins(\"MovImm\", xp_pair(xp_var(\"r\"), xp_u64_hex(\"0x0\"))), xp_ins(\"MovReg\", xp_pair(xp_var(\"r\"), xp_var(\"r\")))], [xp_ins(\"MovImm\", xp_pair(xp_var(\"r\"), xp_u64_hex(\"0x00\")))])]",
+        "```",
+      ].join("\n")
+      const shRes = s.apply(s.apply(defOf("_parse_patch"), encodeStr(s, shortHexPatch)), minSpecH)
+      expect(decodeStr(s, decodePair(s, shRes)[0])).toBe("Ok")
+
+      const badTacticPatch = "```disp\ntactic_sched := [\"base\", \"inline+egraph+opt\"]\n```"
+      const btRes = s.apply(s.apply(defOf("_parse_patch"), encodeStr(s, badTacticPatch)), minSpecH)
+      const [btTagH, btMsgH] = decodePair(s, btRes)
+      expect(decodeStr(s, btTagH)).toBe("Err")
+      expect(decodeStr(s, btMsgH)).toContain("inline+egraph+opt")
+
+      const badPeepRulePatch = "```disp\nadd_x86_peeps := [xp_rule(\"bad_hex_len\", [xp_ins(\"MovImm\", xp_pair(xp_var(\"r\"), xp_u64_hex(\"0x1234567890abcdef0\")))], [])]\n```"
+      const bprRes = s.apply(s.apply(defOf("_parse_patch"), encodeStr(s, badPeepRulePatch)), minSpecH)
+      const [bprTagH, bprMsgH] = decodePair(s, bprRes)
+      expect(decodeStr(s, bprTagH)).toBe("Err")
+      expect(decodeStr(s, bprMsgH)).toContain("bad_hex_len")
+
+      const unknownOpPeepPatch = "```disp\nadd_x86_peeps := [xp_rule(\"bad_op_mov64\", [xp_ins(\"MovImm64\", xp_pair(xp_var(\"r\"), xp_u64(0)))], [])]\n```"
+      const [, uoSpecH] = decodePair(s, s.apply(s.apply(defOf("_parse_patch"), encodeStr(s, unknownOpPeepPatch)), minSpecH))
+      const [uoPeepsH] = decodePair(s, decodePair(s, decodePair(s, decodePair(s, uoSpecH)[1])[1])[1])
+      const uoChk = s.apply(s.apply(defOf("_check_peeps_synth"), harness.verifyX86PseudoOptFn as unknown as Tree), uoPeepsH)
+      expect(decodeStr(s, decodePair(s, uoChk)[0])).toBe("Err")
+      expect(decodeStr(s, decodePair(s, uoChk)[1])).toContain("MovImm64")
+
+      const unknownEgOpPatch = "```disp\nadd_eg_rules := [eg_rule(eg_pnode(\"Add\", [eg_pvar(\"a\"), eg_pvar(\"b\")]), eg_pnode(\"Add\", [eg_pvar(\"b\"), eg_pvar(\"a\")]))]\n```"
+      const [, uegSpecH] = decodePair(s, s.apply(s.apply(defOf("_parse_patch"), encodeStr(s, unknownEgOpPatch)), minSpecH))
+      const [uegRulesH] = decodePair(s, decodePair(s, uegSpecH)[1])
+      const uegChk = s.apply(defOf("_check_eg_synth"), uegRulesH)
+      expect(decodeStr(s, decodePair(s, uegChk)[0])).toBe("Err")
+      expect(decodeStr(s, decodePair(s, uegChk)[1])).toContain("Add")
+
+      // Prompt mentions 3-shape Disp trees (`Leaf`, `Stem`, `Fork`), valid tactics, and valid `XInstr` tags
+      const promptEval = (() => {
+        let cur = defOf("_mk_eval")
+        for (const a of [
+          s.fork(encodeStr(s, "Some"), encodeNat(s, 1000)),
+          s.apply(defOf("_u64_of_nat"), encodeNat(s, 1000)),
+          encodeNat(s, 500),
+          s.leaf(),
+          encodeStr(s, ""),
+          s.leaf(),
+        ]) cur = s.apply(cur, a)
+        return cur
+      })()
+      let promptH = defOf("_build_prompt")
+      for (const a of [minSpecH, promptEval, s.leaf(), s.leaf()]) promptH = s.apply(promptH, a)
+      const promptTxt = decodeStr(s, promptH)
+      expect(promptTxt).toContain("Leaf, Stem(c), Fork(l,r)")
+      expect(promptTxt).toContain("only these 5 names are valid")
+      expect(promptTxt).toContain("Valid XInstr tags:")
+
+      // 5d) Relational linear-memory certifier (`fw_verify_linmem_equiv`): certifies real `uf_find` & rejects tampered linmem IR
+      const egMod = runNativeFile(fe, join(ROOT, "lib/search/egraph.disp"), { raw: true })
+      const ufExt = compiler.extractFromModArt(ws, egMod.art as unknown as number, "uf_find")
+      expect(ufExt.ok).toBe(true)
+      if (ufExt.ok) {
+        const ufBaseH = ufExt.optFoModH as unknown as Tree
+        const ufLinOpt = s.apply(harness.lowerLinmemModFn as unknown as Tree, ufBaseH)
+        const [lmTagH, ufLinH] = decodePair(s, ufLinOpt)
+        expect(decodeStr(s, lmTagH)).toBe("Some")
+        expect(decodeBool(s, s.apply(s.apply(defOf("_verify_linmem"), ufBaseH), ufLinH))).toBe(true)
+
+        // Tamper: corrupt wrapper `wrap_fn` (last fn in `c_fns`) by changing its entry to `Leaf` -> MUST reject!
+        const [mTagH, mPayH] = decodePair(s, ufLinH)
+        const [cFnsH, cEntryH] = decodePair(s, mPayH)
+        const cFnsList = decodeList(s, cFnsH)
+        const tamperedWrap = s.fork(encodeStr(s, "FoFn"), s.fork(s.fork(encodeNat(s, 2), encodeNat(s, 0)), s.fork(encodeStr(s, "Leaf"), s.leaf())))
+        const badFnsH = [...cFnsList.slice(0, -1), tamperedWrap].reduceRight((acc, item) => s.fork(item, acc), s.leaf())
+        const badLinH = s.fork(mTagH, s.fork(badFnsH, cEntryH))
+        expect(decodeBool(s, s.apply(s.apply(defOf("_verify_linmem"), ufBaseH), badLinH))).toBe(false)
+
+        // Tamper 2: corrupt `init_fn` (second-to-last fn) -> MUST reject!
+        const tamperedInit = s.fork(encodeStr(s, "FoFn"), s.fork(s.fork(encodeNat(s, 1), encodeNat(s, 0)), s.fork(encodeStr(s, "Leaf"), s.leaf())))
+        const badInitFnsH = [...cFnsList.slice(0, -2), tamperedInit, cFnsList[cFnsList.length - 1]!].reduceRight((acc, item) => s.fork(item, acc), s.leaf())
+        const badInitLinH = s.fork(mTagH, s.fork(badInitFnsH, cEntryH))
+        expect(decodeBool(s, s.apply(s.apply(defOf("_verify_linmem"), ufBaseH), badInitLinH))).toBe(false)
+      }
+
+      // 5e) Structural-induction `fw_verify_alg_equiv` on `slow_len -> len_acc` (positive + off-by-one rejection)
+      const lenTmp = mkdtempSync(join(tmpdir(), "disp-cert-len-"))
+      try {
+        const lenBaseF = join(lenTmp, "len_base.disp")
+        const lenAccF = join(lenTmp, "len_acc.disp")
+        const lenBadF = join(lenTmp, "len_bad.disp")
+        const hdr = `raw open use raw "${join(ROOT, "lib/prelude.disp")}"\nraw open use raw "${join(ROOT, "lib/list.disp")}"\n`
+        writeFileSync(lenBaseF, `${hdr}raw rec slow_len := {xs} => if (xs.is_nil) { 0 } else { succ(slow_len(xs.tail)) }\n`)
+        writeFileSync(lenAccF, `${hdr}raw let rec len_go := {acc, xs} => if (xs.is_nil) { acc } else { len_go(succ(acc), xs.tail) }\nraw slow_len := {xs} => len_go(0, xs)\n`)
+        writeFileSync(lenBadF, `${hdr}raw let rec len_go := {acc, xs} => if (xs.is_nil) { acc } else { len_go(succ(acc), xs.tail) }\nraw slow_len := {xs} => len_go(1, xs)\n`)
+        const bMod = compiler.extractFromModArt(ws, runNativeFile(fe, lenBaseF, { raw: true }).art as unknown as number, "slow_len")
+        const gMod = compiler.extractFromModArt(ws, runNativeFile(fe, lenAccF, { raw: true }).art as unknown as number, "slow_len")
+        const xMod = compiler.extractFromModArt(ws, runNativeFile(fe, lenBadF, { raw: true }).art as unknown as number, "slow_len")
+        expect(bMod.ok && gMod.ok && xMod.ok).toBe(true)
+        if (bMod.ok && gMod.ok && xMod.ok) {
+          const checkAlg = (candH: number) =>
+            decodeBool(
+              s,
+              s.apply(
+                s.apply(
+                  s.apply(defOf("_verify_alg"), harness.verifyOptModFn as unknown as Tree),
+                  bMod.optFoModH as unknown as Tree,
+                ),
+                candH as unknown as Tree,
+              ),
+            )
+          expect(checkAlg(gMod.optFoModH)).toBe(true)
+          expect(checkAlg(xMod.optFoModH)).toBe(false)
+        }
+      } finally {
+        rmSync(lenTmp, { recursive: true, force: true })
+      }
 
       // 6) Promotion hysteresis (`meta_outer_should_promote` with `min_improve_pct = 102`):
       //    rejects <2% jitter (1000 -> 990), promotes >=2% speedup (1000 -> 975) & strict byte shrink at <= cycles

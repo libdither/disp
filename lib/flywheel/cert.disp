@@ -1,0 +1,860 @@
+// Pure-Disp Relational & Structural-Induction `FO_IR` Equivalence Certifiers (`lib/flywheel/cert.disp`).
+//
+// Zero trust in any optimization tactic or LLM rewrite:
+//   1. `fw_verify_linmem_equiv` / `fw_verify_linmem_opt`: independently verifies all 5 relational
+//      proof obligations connecting an assoc-list `FoMod` to a single-threaded `MemLoad`/`MemStore`
+//      linear-memory `FoMod` (first-binding-wins initializer, lookup peer mode/miss equivalence,
+//      single-threaded linearity across the call graph, and lockstep tail-prepend/MemStore bodies).
+//   2. `fw_verify_alg_equiv`: independently certifies algorithmic inner-loop rewrites on ALL finite
+//      untyped Disp trees (`Leaf`, `Stem`, `Fork`), covering:
+//        - Call-graph-remapped `Fo.verify_opt_mod` (renamed/reordered/pruned helpers),
+//        - Well-founded tree induction for monoid-append tail accumulators (e.g. `slow_rev` <-> `rev_acc`),
+//        - Well-founded tree induction for unary-Nat counting tail accumulators (e.g. `slow_len` <-> `len_acc`).
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth, prefer-match)
+raw open use raw "../prelude.disp"
+raw open use raw "../nat.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/fo_opt.disp"
+
+// ---- 1. Shared Pure `FO_IR` Inspection & Normalization Helpers ----
+
+raw let cert_is_var := {e, s} => is_fork(e) && e.fst == "Var" && e.snd == s
+raw let cert_is_leaf_expr := {e} => is_fork(e) && e.fst == "Leaf"
+raw let cert_is_head_fst := {hd, e} => is_fork(e) && e.fst == "Fst" && e.snd == hd
+raw let cert_is_head_snd := {hd, e} => is_fork(e) && e.fst == "Snd" && e.snd == hd
+
+raw let rec cert_assoc_get := {tbl, k} =>
+	if (tbl.is_nil) { pair("None", t) }
+	else if (tbl.head.fst == k) { pair("Some", tbl.head.snd) }
+	else { cert_assoc_get(tbl.tail, k) }
+
+raw let rec cert_id_remap_go := {n, i} =>
+	if (nat_le(n, i)) { [] } else { cons(pair(i, i), cert_id_remap_go(n, succ(i))) }
+
+raw let cert_id_remap := {fo_mod} =>
+	if (is_fork(fo_mod) && is_fork(fo_mod.snd)) {
+		let (_tag, fns, _entry) := fo_mod
+		cert_id_remap_go(raw_len(fns), 0)
+	} else { [] }
+
+raw let rec cert_var_args := {n, cur} =>
+	if (nat_le(n, cur)) { [] } else { cons(pair("Var", cur), cert_var_args(n, succ(cur))) }
+
+raw mutual {
+	let cert_has_mem_list := {xs} =>
+		if (xs.is_nil) { false } else { cert_has_mem_expr(xs.head) || cert_has_mem_list(xs.tail) }
+
+	let cert_has_mem_expr := {e} => {
+		let (tag, arg) := e
+		if (tag == "MemLoad" || tag == "MemStore") { true }
+		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { cert_has_mem_expr(arg) }
+		else if (tag == "IsTag") { cert_has_mem_expr(arg.snd) }
+		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") { cert_has_mem_expr(arg.fst) || cert_has_mem_expr(arg.snd) }
+		else if (tag == "Let") { let (_, r, b) := arg; cert_has_mem_expr(r) || cert_has_mem_expr(b) }
+		else if (tag == "If") { let (c, th, el) := arg; cert_has_mem_expr(c) || cert_has_mem_expr(th) || cert_has_mem_expr(el) }
+		else if (tag == "Triage") {
+			let (sc, _, ol, os, of_) := arg
+			cert_has_mem_expr(sc) || cert_has_mem_expr(ol) || cert_has_mem_expr(os) || cert_has_mem_expr(of_)
+		} else if (tag == "Call") { cert_has_mem_list(arg.snd) }
+		else { false }
+	}
+}
+
+raw let rec cert_mod_has_mem := {fns} =>
+	if (fns.is_nil) { false }
+	else {
+		let (_t, _h, body) := fns.head
+		cert_has_mem_expr(body) || cert_mod_has_mem(fns.tail)
+	}
+
+raw mutual {
+	let cert_uses_var_list := {v, xs} =>
+		if (xs.is_nil) { false } else { cert_uses_var(v, xs.head) || cert_uses_var_list(v, xs.tail) }
+
+	let cert_uses_var := {v, e} => {
+		let (tag, arg) := e
+		if (tag == "Var") { arg == v }
+		else if (tag == "Leaf" || tag == "Const" || tag == "Trap") { false }
+		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { cert_uses_var(v, arg) }
+		else if (tag == "IsTag") { cert_uses_var(v, arg.snd) }
+		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") { cert_uses_var(v, arg.fst) || cert_uses_var(v, arg.snd) }
+		else if (tag == "Let") { let (s, r, b) := arg; cert_uses_var(v, r) || s != v && cert_uses_var(v, b) }
+		else if (tag == "If") { let (c, th, el) := arg; cert_uses_var(v, c) || cert_uses_var(v, th) || cert_uses_var(v, el) }
+		else if (tag == "Triage") {
+			let (sc, s, ol, os, of_) := arg
+			cert_uses_var(v, sc) || cert_uses_var(v, ol) ||
+			s != v && cert_uses_var(v, os) ||
+			s != v && succ(s) != v && cert_uses_var(v, of_)
+		} else if (tag == "Call") { cert_uses_var_list(v, arg.snd) }
+		else { true }
+	}
+}
+
+// ---- 2. Independent Relational Linear-Memory Certifier (`fw_verify_linmem_equiv`) ----
+
+raw cert_match_lookup_peer := {fn_idx, fo_fn} => {
+	let (_tag, hdr, body) := fo_fn
+	let (arity, _locs) := hdr
+	if (arity != 2 && arity != 3) { pair("None", t) }
+	else {
+		let v0 := pair("Var", 0)
+		let v1 := pair("Var", 1)
+		let parsed_outer :=
+			if (is_fork(body) && body.fst == "If") {
+				let (c, th, el) := body.snd
+				if (c == pair("IsTag", pair(0, v0))) {
+					pair("Some", pair(th, pair(el, pair(pair("Fst", v0), pair("Snd", v0)))))
+				} else if (c == pair("Not", pair("IsTag", pair(0, v0)))) {
+					pair("Some", pair(el, pair(th, pair(pair("Fst", v0), pair("Snd", v0)))))
+				} else { pair("None", t) }
+			} else if (is_fork(body) && body.fst == "Triage") {
+				let (sc, s, ol, _os, of_) := body.snd
+				if (sc == v0) { pair("Some", pair(ol, pair(of_, pair(pair("Var", s), pair("Var", succ(s)))))) }
+				else { pair("None", t) }
+			} else { pair("None", t) }
+		if (parsed_outer.fst != "Some") { pair("None", t) }
+		else {
+			let (base_e, rest_e, hd_e, tl_e) := parsed_outer.snd
+			if (cert_uses_var(0, base_e) || not(is_fork(rest_e)) || rest_e.fst != "If") { pair("None", t) }
+			else {
+				let (kc, hit_e, miss_e) := rest_e.snd
+				let key_eq :=
+					if (is_fork(kc) && kc.fst == "Eq") {
+						let (kl, kr) := kc.snd
+						cert_is_head_fst(hd_e, kl) && kr == v1 || kl == v1 && cert_is_head_fst(hd_e, kr)
+					} else { false }
+				let exp_args := if (arity == 2) { [tl_e, v1] } else { [tl_e, v1, pair("Var", 2)] }
+				let miss_ok := miss_e == pair("Call", pair(fn_idx, exp_args))
+				if (not(key_eq) || not(miss_ok)) { pair("None", t) }
+				else if (cert_is_head_snd(hd_e, hit_e)) {
+					pair("Some", pair(arity, pair("direct", base_e)))
+				} else if (is_fork(hit_e) && hit_e.fst == "Stem" && cert_is_head_snd(hd_e, hit_e.snd)) {
+					pair("Some", pair(arity, pair("stem", base_e)))
+				} else if (is_fork(hit_e) && hit_e.fst == "Fork") {
+					let (hfl, hfr) := hit_e.snd
+					if (hfl == pair("Const", "Some") && cert_is_head_snd(hd_e, hfr)) {
+						pair("Some", pair(arity, pair("tag_some", base_e)))
+					} else { pair("None", t) }
+				} else { pair("None", t) }
+			}
+		}
+	}
+}
+
+raw cert_check_lookup_cand := {cand_fn, arity, mode, base_e} => {
+	let (ctag, chdr, cbody) := cand_fn
+	if (ctag != "FoFn" || chdr.fst != arity) { false }
+	else if (not(is_fork(cbody)) || cbody.fst != "Let") { false }
+	else {
+		let (tmp_slot, rhs, body) := cbody.snd
+		if (not(nat_le(arity, tmp_slot)) || cert_uses_var(tmp_slot, base_e)) { false }
+		else if (rhs != pair("MemLoad", pair("Var", 1))) { false }
+		else {
+			let exp_hit :=
+				if (mode == "direct") { pair("Fst", pair("Var", tmp_slot)) }
+				else if (mode == "stem") { pair("Var", tmp_slot) }
+				else { pair("Fork", pair(pair("Const", "Some"), pair("Fst", pair("Var", tmp_slot)))) }
+			body == pair("If", pair(pair("IsTag", pair(1, pair("Var", tmp_slot))), pair(exp_hit, base_e)))
+		}
+	}
+}
+
+raw cert_check_init_fn := {init_idx, init_fn} => {
+	let (itag, ihdr, ibody) := init_fn
+	if (itag != "FoFn" || ihdr.fst != 1) { false }
+	else if (not(is_fork(ibody)) || ibody.fst != "If") { false }
+	else {
+		let (c, th, el) := ibody.snd
+		if (c != pair("IsTag", pair(0, pair("Var", 0))) || not(cert_is_leaf_expr(th))) { false }
+		else if (not(is_fork(el)) || el.fst != "Let") { false }
+		else {
+			let (s1, r1, b1) := el.snd
+			if (is_zero(s1) || r1 != pair("Fst", pair("Var", 0)) || not(is_fork(b1)) || b1.fst != "Let") { false }
+			else {
+				let (s2, r2, b2) := b1.snd
+				if (is_zero(s2) || s2 == s1 || r2 != pair("Fst", pair("Var", s1))) { false }
+				else {
+					let rec_call := pair("Call", pair(init_idx, [pair("Snd", pair("Var", 0))]))
+					let exp_b2 := pair("If", pair(pair("IsTag", pair(1, pair("MemLoad", pair("Var", s2)))), pair(
+						rec_call,
+						pair("MemStore", pair(pair("Var", s2), pair(pair("Stem", pair("Snd", pair("Var", s1))), rec_call)))
+					)))
+					b2 == exp_b2
+				}
+			}
+		}
+	}
+}
+
+raw cert_match_wrapper_fn := {b_entry, b_arity, init_idx, wrap_fn} => {
+	let (wtag, whdr, wbody) := wrap_fn
+	if (wtag != "FoFn" || whdr.fst != b_arity) { pair("None", t) }
+	else if (not(is_fork(wbody)) || wbody.fst != "Let") { pair("None", t) }
+	else {
+		let (s_ign, r_e, b_e) := wbody.snd
+		let exp_tail := pair("Call", pair(b_entry, cert_var_args(b_arity, 0)))
+		if (not(nat_le(b_arity, s_ign)) || b_e != exp_tail) { pair("None", t) }
+		else if (is_fork(r_e) && r_e.fst == "Call") {
+			let (ci, args) := r_e.snd
+			if (ci == init_idx && raw_len(args) == 1 && is_fork(args.head) && args.head.fst == "Var" && nat_lt(args.head.snd, b_arity)) {
+				pair("Some", args.head.snd)
+			} else { pair("None", t) }
+		} else { pair("None", t) }
+	}
+}
+
+raw let cert_match_prepend := {map_var, a} =>
+	if (is_fork(a) && a.fst == "Fork") {
+		let (al, ar) := a.snd
+		if (is_fork(al) && al.fst == "Fork" && cert_is_var(ar, map_var)) {
+			pair("Some", al.snd)
+		} else { pair("None", t) }
+	} else { pair("None", t) }
+
+raw mutual {
+	let cert_reaches_list := {fns, target, vis, xs} =>
+		if (xs.is_nil) { false } else { cert_reaches_expr(fns, target, vis, xs.head) || cert_reaches_list(fns, target, vis, xs.tail) }
+
+	let cert_reaches_expr := {fns, target, vis, e} => {
+		let (tag, arg) := e
+		if (tag == "Call") {
+			let (ci, xs) := arg
+			if (ci == target) { true }
+			else if (cert_reaches_list(fns, target, vis, xs)) { true }
+			else if (raw_mem(vis, ci)) { false }
+			else {
+				let (_t, _h, cb) := raw_nth(fns, ci)
+				cert_reaches_expr(fns, target, cons(ci, vis), cb)
+			}
+		} else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { cert_reaches_expr(fns, target, vis, arg) }
+		else if (tag == "IsTag") { cert_reaches_expr(fns, target, vis, arg.snd) }
+		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") { cert_reaches_expr(fns, target, vis, arg.fst) || cert_reaches_expr(fns, target, vis, arg.snd) }
+		else if (tag == "Let") { let (_, r, b) := arg; cert_reaches_expr(fns, target, vis, r) || cert_reaches_expr(fns, target, vis, b) }
+		else if (tag == "If") { let (c, th, el) := arg; cert_reaches_expr(fns, target, vis, c) || cert_reaches_expr(fns, target, vis, th) || cert_reaches_expr(fns, target, vis, el) }
+		else if (tag == "Triage") {
+			let (sc, _, ol, os, of_) := arg
+			cert_reaches_expr(fns, target, vis, sc) || cert_reaches_expr(fns, target, vis, ol) ||
+			cert_reaches_expr(fns, target, vis, os) || cert_reaches_expr(fns, target, vis, of_)
+		} else { false }
+	}
+}
+
+raw let rec cert_check_call_args := {map_var, in_tail, idx, found, xs} =>
+	if (xs.is_nil) { pair(true, found) }
+	else {
+		let a := xs.head
+		if (cert_is_var(a, map_var)) {
+			if (found.fst == "Some") { pair(false, found) }
+			else { cert_check_call_args(map_var, in_tail, succ(idx), pair("Some", idx), xs.tail) }
+		} else {
+			let prep := cert_match_prepend(map_var, a)
+			if (prep.fst == "Some") {
+				let (k_e, v_e) := prep.snd
+				if (not(in_tail) || found.fst == "Some" || cert_uses_var(map_var, k_e) || cert_uses_var(map_var, v_e)) {
+					pair(false, found)
+				} else {
+					cert_check_call_args(map_var, in_tail, succ(idx), pair("Some", idx), xs.tail)
+				}
+			} else if (cert_uses_var(map_var, a)) {
+				pair(false, found)
+			} else {
+				cert_check_call_args(map_var, in_tail, succ(idx), found, xs.tail)
+			}
+		}
+	}
+
+raw mutual {
+	let cert_lm_check_list := {ctx, map_var, st, xs} =>
+		if (xs.is_nil || not(st.fst)) { st }
+		else { cert_lm_check_list(ctx, map_var, cert_lm_check_expr(ctx, map_var, false, st, xs.head), xs.tail) }
+
+	let cert_lm_check_expr := {ctx, map_var, in_tail, st, e} => {
+		let (fns, lookup_idx, lookup_ar) := ctx
+		let (ok, saw, tbl, q) := st
+		if (not(ok)) { st }
+		else {
+			let (tag, arg) := e
+			if (tag == "Leaf" || tag == "Const" || tag == "Trap") { st }
+			else if (tag == "Var") { if (arg == map_var) { pair(false, pair(saw, pair(tbl, q))) } else { st } }
+			else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { cert_lm_check_expr(ctx, map_var, false, st, arg) }
+			else if (tag == "IsTag") { cert_lm_check_expr(ctx, map_var, false, st, arg.snd) }
+			else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
+				cert_lm_check_expr(ctx, map_var, false, cert_lm_check_expr(ctx, map_var, false, st, arg.fst), arg.snd)
+			} else if (tag == "Let") {
+				let (s, r, b) := arg
+				let st1 := cert_lm_check_expr(ctx, map_var, false, st, r)
+				if (s == map_var) { st1 } else { cert_lm_check_expr(ctx, map_var, in_tail, st1, b) }
+			} else if (tag == "If") {
+				let (c, th, el) := arg
+				let st1 := cert_lm_check_expr(ctx, map_var, false, st, c)
+				let st2 := cert_lm_check_expr(ctx, map_var, in_tail, st1, th)
+				cert_lm_check_expr(ctx, map_var, in_tail, st2, el)
+			} else if (tag == "Triage") {
+				let (sc, s, ol, os, of_) := arg
+				let st1 := cert_lm_check_expr(ctx, map_var, false, st, sc)
+				let st2 := cert_lm_check_expr(ctx, map_var, in_tail, st1, ol)
+				let st3 := if (s == map_var) { st2 } else { cert_lm_check_expr(ctx, map_var, in_tail, st2, os) }
+				if (s == map_var || succ(s) == map_var) { st3 } else { cert_lm_check_expr(ctx, map_var, in_tail, st3, of_) }
+			} else if (tag == "Call") {
+				let (ci, xs) := arg
+				if (ci == lookup_idx) {
+					if (raw_len(xs) != lookup_ar || not(cert_is_var(xs.head, map_var))) {
+						pair(false, pair(saw, pair(tbl, q)))
+					} else {
+						cert_lm_check_list(ctx, map_var, pair(true, pair(true, pair(tbl, q))), xs.tail)
+					}
+				} else {
+					let (c_ok, c_found) := cert_check_call_args(map_var, in_tail, 0, pair("None", t), xs)
+					if (not(c_ok)) { pair(false, pair(saw, pair(tbl, q))) }
+					else if (c_found.fst == "Some") {
+						let pos := c_found.snd
+						let prev := cert_assoc_get(tbl, ci)
+						if (prev.fst == "Some") {
+							if (prev.snd == pos) { st } else { pair(false, pair(saw, pair(tbl, q))) }
+						} else {
+							pair(true, pair(saw, pair(cons(pair(ci, pos), tbl), cons(ci, q))))
+						}
+					} else if (cert_reaches_expr(fns, lookup_idx, [], pair("Call", pair(ci, [])))) {
+						pair(false, pair(saw, pair(tbl, q)))
+					} else {
+						cert_lm_check_list(ctx, map_var, st, xs)
+					}
+				}
+			} else { pair(false, pair(saw, pair(tbl, q))) }
+		}
+	}
+}
+
+raw let rec cert_lm_worklist := {ctx, st, vis} => {
+	let (fns, lookup_idx, _lookup_ar) := ctx
+	let (ok, saw, tbl, q) := st
+	if (not(ok) || q.is_nil) { pair(ok && saw, tbl) }
+	else {
+		let fi := q.head
+		let st_pop := pair(ok, pair(saw, pair(tbl, q.tail)))
+		if (raw_mem(vis, fi) || fi == lookup_idx) { cert_lm_worklist(ctx, st_pop, vis) }
+		else {
+			let mp := cert_assoc_get(tbl, fi)
+			if (mp.fst != "Some") { pair(false, tbl) }
+			else {
+				let (_t, _h, body) := raw_nth(fns, fi)
+				let st1 := cert_lm_check_expr(ctx, mp.snd, true, st_pop, body)
+				cert_lm_worklist(ctx, st1, cons(fi, vis))
+			}
+		}
+	}
+}
+
+raw let rec cert_lm_strip_stores := {stores_rev, e} =>
+	if (is_fork(e) && e.fst == "MemStore") {
+		let (k_e, sv_e, rest) := e.snd
+		if (is_fork(sv_e) && sv_e.fst == "Stem") {
+			cert_lm_strip_stores(cons(pair(k_e, sv_e.snd), stores_rev), rest)
+		} else { pair("Err", t) }
+	} else { pair("Ok", pair(raw_rev(stores_rev), e)) }
+
+raw let rec cert_lm_match_call_args := {map_var, stores_acc, b_xs, c_xs} =>
+	if (b_xs.is_nil) { c_xs.is_nil && stores_acc.is_nil }
+	else if (c_xs.is_nil) { false }
+	else {
+		let ba := b_xs.head
+		let ca := c_xs.head
+		let prep := cert_match_prepend(map_var, ba)
+		if (prep.fst == "Some") {
+			if (not(stores_acc.is_nil) && stores_acc.head == prep.snd && cert_is_var(ca, map_var)) {
+				cert_lm_match_call_args(map_var, stores_acc.tail, b_xs.tail, c_xs.tail)
+			} else { false }
+		} else if (ba == ca) {
+			cert_lm_match_call_args(map_var, stores_acc, b_xs.tail, c_xs.tail)
+		} else { false }
+	}
+
+raw let rec cert_lm_eq_expr := {map_var, be, ce} => {
+	let (btag, barg) := be
+	if (btag == "Let") {
+		if (is_fork(ce) && ce.fst == "Let") {
+			let (bs, br, bb) := barg
+			let (cs, cr, cb) := ce.snd
+			bs == cs && br == cr && (if (bs == map_var) { bb == cb } else { cert_lm_eq_expr(map_var, bb, cb) })
+		} else { false }
+	} else if (btag == "If") {
+		if (is_fork(ce) && ce.fst == "If") {
+			let (bc, bth, bel) := barg
+			let (cc, cth, cel) := ce.snd
+			bc == cc && cert_lm_eq_expr(map_var, bth, cth) && cert_lm_eq_expr(map_var, bel, cel)
+		} else { false }
+	} else if (btag == "Triage") {
+		if (is_fork(ce) && ce.fst == "Triage") {
+			let (bsc, bs, bol, bos, bof) := barg
+			let (csc, cs, col, cos, cof) := ce.snd
+			bsc == csc && bs == cs && cert_lm_eq_expr(map_var, bol, col) &&
+			(if (bs == map_var) { bos == cos } else { cert_lm_eq_expr(map_var, bos, cos) }) &&
+			(if (bs == map_var || succ(bs) == map_var) { bof == cof } else { cert_lm_eq_expr(map_var, bof, cof) })
+		} else { false }
+	} else if (btag == "Call") {
+		let (bci, bxs) := barg
+		let st := cert_lm_strip_stores([], ce)
+		if (st.fst != "Ok") { false }
+		else {
+			let (stores, inner) := st.snd
+			if (is_fork(inner) && inner.fst == "Call") {
+				let (cci, cxs) := inner.snd
+				bci == cci && cert_lm_match_call_args(map_var, stores, bxs, cxs)
+			} else { false }
+		}
+	} else { be == ce }
+}
+
+raw let rec cert_lm_check_all_fns := {lookup_idx, tbl, idx, b_fns, c_fns} =>
+	if (b_fns.is_nil) { true }
+	else if (c_fns.is_nil) { false }
+	else if (idx == lookup_idx) { cert_lm_check_all_fns(lookup_idx, tbl, succ(idx), b_fns.tail, c_fns.tail) }
+	else {
+		let bf := b_fns.head
+		let cf := c_fns.head
+		let mp := cert_assoc_get(tbl, idx)
+		let ok :=
+			if (mp.fst == "Some") {
+				let (bt, bhdr, bbody) := bf
+				let (ct, chdr, cbody) := cf
+				bt == ct && bhdr.fst == chdr.fst && cert_lm_eq_expr(mp.snd, bbody, cbody)
+			} else { bf == cf }
+		if (ok) { cert_lm_check_all_fns(lookup_idx, tbl, succ(idx), b_fns.tail, c_fns.tail) }
+		else { false }
+	}
+
+raw let rec cert_try_linmem_peers := {b_fns, c_fns, b_entry, p_idx, idx, rem_b} =>
+	if (rem_b.is_nil) { false }
+	else if (idx == b_entry) { cert_try_linmem_peers(b_fns, c_fns, b_entry, p_idx, succ(idx), rem_b.tail) }
+	else {
+		let hit := cert_match_lookup_peer(idx, rem_b.head)
+		let ok_here :=
+			if (hit.fst != "Some") { false }
+			else {
+				let (l_ar, mode, base_e) := hit.snd
+				if (not(cert_check_lookup_cand(raw_nth(c_fns, idx), l_ar, mode, base_e))) { false }
+				else {
+					let ctx := pair(b_fns, pair(idx, l_ar))
+					let init_tbl := [pair(b_entry, p_idx), pair(idx, 0)]
+					let init_st := pair(true, pair(false, pair(init_tbl, [b_entry])))
+					let (lin_ok, tbl) := cert_lm_worklist(ctx, init_st, [])
+					lin_ok && cert_lm_check_all_fns(idx, tbl, 0, b_fns, c_fns)
+				}
+			}
+		if (ok_here) { true }
+		else { cert_try_linmem_peers(b_fns, c_fns, b_entry, p_idx, succ(idx), rem_b.tail) }
+	}
+
+/// Independently certify that `cand_mod` is a semantics-preserving single-threaded linear-memory
+/// (`MemLoad`/`MemStore`) representation swap of assoc-list module `base_mod`.
+raw fw_verify_linmem_equiv := {base_mod, cand_mod} =>
+	if (not(is_fork(base_mod)) || base_mod.fst != "FoMod" || not(is_fork(cand_mod)) || cand_mod.fst != "FoMod") { false }
+	else {
+		let (_bt, b_fns, b_entry) := base_mod
+		let (_ct, c_fns, c_entry) := cand_mod
+		let n_b := raw_len(b_fns)
+		let n_c := raw_len(c_fns)
+		if (cert_mod_has_mem(b_fns) || n_c != raw_nat_add(n_b, 2) || c_entry != succ(n_b) || not(nat_lt(b_entry, n_b))) { false }
+		else {
+			let (_et, ehdr, _eb) := raw_nth(b_fns, b_entry)
+			let init_fn := raw_nth(c_fns, n_b)
+			let wrap_fn := raw_nth(c_fns, c_entry)
+			let w_hit := cert_match_wrapper_fn(b_entry, ehdr.fst, n_b, wrap_fn)
+			if (w_hit.fst != "Some" || not(cert_check_init_fn(n_b, init_fn))) { false }
+			else { cert_try_linmem_peers(b_fns, c_fns, b_entry, w_hit.snd, 0, b_fns) }
+		}
+	}
+
+/// Transitive linear-memory certifier: accepts either direct `base_mod -> cand_mod` OR
+/// `base_mod -> fo_opt_mod(base_mod)` (certified by `verify_opt`) -> `cand_mod`.
+raw fw_verify_linmem_opt := {verify_opt, base_mod, cand_mod} =>
+	if (fw_verify_linmem_equiv(base_mod, cand_mod)) { true }
+	else {
+		let om := fo_opt_mod(base_mod)
+		om != base_mod && verify_opt(base_mod, om, cert_id_remap(base_mod)) == true && fw_verify_linmem_equiv(om, cand_mod)
+	}
+
+// ---- 3. Certified Structural-Induction & Call-Graph-Remapped Algorithmic Verifier (`fw_verify_alg_equiv`) ----
+
+// 3a. Call-graph remap inference for `Fo.verify_opt_mod` (handles helper renaming/reordering/pruning)
+
+raw mutual {
+	let cert_infer_list := {remap, bs, cs} =>
+		if (bs.is_nil) { if (cs.is_nil) { pair("Ok", remap) } else { pair("Err", t) } }
+		else if (cs.is_nil) { pair("Err", t) }
+		else {
+			let r1 := cert_infer_expr(remap, bs.head, cs.head)
+			if (r1.fst != "Ok") { r1 } else { cert_infer_list(r1.snd, bs.tail, cs.tail) }
+		}
+
+	let cert_infer_expr := {remap, be, ce} => {
+		let (btag, barg) := be
+		let (ctag, carg) := ce
+		if (btag != ctag) { pair("Ok", remap) }
+		else if (btag == "Call") {
+			let hit := cert_assoc_get(remap, barg.fst)
+			let r1 :=
+				if (hit.fst == "Some") {
+					if (hit.snd == carg.fst) { pair("Ok", remap) } else { pair("Err", t) }
+				} else { pair("Ok", cons(pair(barg.fst, carg.fst), remap)) }
+			if (r1.fst != "Ok") { r1 } else { cert_infer_list(r1.snd, barg.snd, carg.snd) }
+		} else if (btag == "Stem" || btag == "Fst" || btag == "Snd" || btag == "Not") {
+			cert_infer_expr(remap, barg, carg)
+		} else if (btag == "IsTag") {
+			cert_infer_expr(remap, barg.snd, carg.snd)
+		} else if (btag == "Fork" || btag == "Eq" || btag == "Apply") {
+			let r1 := cert_infer_expr(remap, barg.fst, carg.fst)
+			if (r1.fst != "Ok") { r1 } else { cert_infer_expr(r1.snd, barg.snd, carg.snd) }
+		} else if (btag == "Let") {
+			let (_, br, bb) := barg
+			let (_, cr, cb) := carg
+			let r1 := cert_infer_expr(remap, br, cr)
+			if (r1.fst != "Ok") { r1 } else { cert_infer_expr(r1.snd, bb, cb) }
+		} else if (btag == "If") {
+			let (bc, bt, bel) := barg
+			let (cc, ct, cel) := carg
+			let r1 := cert_infer_expr(remap, bc, cc)
+			if (r1.fst != "Ok") { r1 }
+			else {
+				let r2 := cert_infer_expr(r1.snd, bt, ct)
+				if (r2.fst != "Ok") { r2 } else { cert_infer_expr(r2.snd, bel, cel) }
+			}
+		} else if (btag == "Triage") {
+			let (bsc, _, bol, bos, bof) := barg
+			let (csc, _, col, cos, cof) := carg
+			let r1 := cert_infer_expr(remap, bsc, csc)
+			if (r1.fst != "Ok") { r1 }
+			else {
+				let r2 := cert_infer_expr(r1.snd, bol, col)
+				if (r2.fst != "Ok") { r2 }
+				else {
+					let r3 := cert_infer_expr(r2.snd, bos, cos)
+					if (r3.fst != "Ok") { r3 } else { cert_infer_expr(r3.snd, bof, cof) }
+				}
+			}
+		} else { pair("Ok", remap) }
+	}
+}
+
+raw let rec cert_find_unvis := {vis, xs} =>
+	if (xs.is_nil) { pair("None", t) }
+	else if (raw_mem(vis, xs.head.fst)) { cert_find_unvis(vis, xs.tail) }
+	else { pair("Some", xs.head) }
+
+raw let rec cert_infer_remap_work := {b_fns, c_fns, vis, remap, fuel} =>
+	if (is_zero(fuel)) { pair("Ok", remap) }
+	else {
+		let nxt := cert_find_unvis(vis, remap)
+		if (nxt.fst != "Some") { pair("Ok", remap) }
+		else {
+			let (bi, ci) := nxt.snd
+			if (not(nat_lt(bi, raw_len(b_fns))) || not(nat_lt(ci, raw_len(c_fns)))) { pair("Err", t) }
+			else {
+				let (_bt, _bh, bbody) := raw_nth(b_fns, bi)
+				let (_ct, _ch, cbody) := raw_nth(c_fns, ci)
+				let r1 := cert_infer_expr(remap, bbody, cbody)
+				if (r1.fst != "Ok") { r1 }
+				else { cert_infer_remap_work(b_fns, c_fns, cons(bi, vis), r1.snd, nat_pred(fuel)) }
+			}
+		}
+	}
+
+// 3b. Pure `FO_IR` let-unfolding (substituting single/pure variable bindings for canonical schema matching)
+
+raw mutual {
+	let cert_subst_list := {slot, repl, xs} =>
+		if (xs.is_nil) { [] } else { cons(cert_subst_var(slot, repl, xs.head), cert_subst_list(slot, repl, xs.tail)) }
+
+	let cert_subst_var := {slot, repl, e} => {
+		let (tag, arg) := e
+		if (tag == "Var") { if (arg == slot) { repl } else { e } }
+		else if (tag == "Leaf" || tag == "Const" || tag == "Trap") { e }
+		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { pair(tag, cert_subst_var(slot, repl, arg)) }
+		else if (tag == "IsTag") { pair("IsTag", pair(arg.fst, cert_subst_var(slot, repl, arg.snd))) }
+		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
+			pair(tag, pair(cert_subst_var(slot, repl, arg.fst), cert_subst_var(slot, repl, arg.snd)))
+		} else if (tag == "Let") {
+			let (s, r, b) := arg
+			pair("Let", pair(s, pair(cert_subst_var(slot, repl, r), if (s == slot) { b } else { cert_subst_var(slot, repl, b) })))
+		} else if (tag == "If") {
+			let (c, th, el) := arg
+			pair("If", pair(cert_subst_var(slot, repl, c), pair(cert_subst_var(slot, repl, th), cert_subst_var(slot, repl, el))))
+		} else if (tag == "Triage") {
+			let (sc, s, ol, os, of_) := arg
+			pair("Triage", pair(
+				cert_subst_var(slot, repl, sc),
+				pair(s, pair(
+					cert_subst_var(slot, repl, ol),
+					pair(if (s == slot) { os } else { cert_subst_var(slot, repl, os) },
+						if (s == slot || succ(s) == slot) { of_ } else { cert_subst_var(slot, repl, of_) })
+				))
+			))
+		} else if (tag == "Call") { pair("Call", pair(arg.fst, cert_subst_list(slot, repl, arg.snd))) }
+		else { e }
+	}
+}
+
+raw let rec cert_unfold_pure_lets := {fuel, e} =>
+	if (is_zero(fuel) || not(is_fork(e)) || e.fst != "Let") { e }
+	else {
+		let (s, rhs, body) := e.snd
+		if (fo_opt_is_pure(rhs) && not(cert_uses_var(s, rhs))) {
+			cert_unfold_pure_lets(nat_pred(fuel), cert_subst_var(s, rhs, body))
+		} else { e }
+	}
+
+raw mutual {
+	let cert_count_var_list := {v, xs} =>
+		if (xs.is_nil) { 0 } else { raw_nat_add(cert_count_var(v, xs.head), cert_count_var_list(v, xs.tail)) }
+
+	cert_count_var := {v, e} => {
+		let (tag, arg) := e
+		if (tag == "Var") { if (arg == v) { 1 } else { 0 } }
+		else if (tag == "Leaf" || tag == "Const" || tag == "Trap") { 0 }
+		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { cert_count_var(v, arg) }
+		else if (tag == "IsTag") { cert_count_var(v, arg.snd) }
+		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") { raw_nat_add(cert_count_var(v, arg.fst), cert_count_var(v, arg.snd)) }
+		else if (tag == "Let") {
+			let (s, r, b) := arg
+			raw_nat_add(cert_count_var(v, r), if (s == v) { 0 } else { cert_count_var(v, b) })
+		} else if (tag == "If") {
+			let (c, th, el) := arg
+			raw_nat_add(cert_count_var(v, c), raw_nat_add(cert_count_var(v, th), cert_count_var(v, el)))
+		} else if (tag == "Call") { cert_count_var_list(v, arg.snd) }
+		else { 2 }
+	}
+}
+
+/// Unfold pure `Let`s plus single-use ANF `Let(s, Call(...), b)` when `b` contains no other side-effecting ops before `s`.
+raw let rec cert_unfold_anf := {fuel, e} =>
+	if (is_zero(fuel) || not(is_fork(e)) || e.fst != "Let") { e }
+	else {
+		let (s, rhs, body) := e.snd
+		let pure_ok := fo_opt_is_pure(rhs) && not(cert_uses_var(s, rhs))
+		let call_ok := is_fork(rhs) && rhs.fst == "Call" && not(cert_uses_var(s, rhs)) && cert_count_var(s, body) == 1
+		if (pure_ok || call_ok) {
+			cert_unfold_anf(nat_pred(fuel), cert_subst_var(s, rhs, body))
+		} else { e }
+	}
+
+/// Match a standard `IsTag(0, Var(x))` or `Eq(Var(x), Leaf)` branch returning `Some((nil_branch, step_branch, hd_expr, tl_expr))`.
+raw let cert_match_nil_branch := {x_var, raw_body} => {
+	let body := cert_unfold_pure_lets(16, raw_body)
+	let vx := pair("Var", x_var)
+	if (is_fork(body) && body.fst == "If") {
+		let (c, th, el) := body.snd
+		let is_nil_c :=
+			c == pair("IsTag", pair(0, vx)) ||
+			c == pair("Eq", pair(vx, pair("Leaf", t))) ||
+			c == pair("Eq", pair(pair("Leaf", t), vx))
+		let is_not_nil_c :=
+			c == pair("Not", pair("IsTag", pair(0, vx))) ||
+			c == pair("Not", pair("Eq", pair(vx, pair("Leaf", t)))) ||
+			c == pair("Not", pair("Eq", pair(pair("Leaf", t), vx)))
+		if (is_nil_c) {
+			pair("Some", pair(cert_unfold_anf(16, th), pair(cert_unfold_anf(16, el), pair(pair("Fst", vx), pair("Snd", vx)))))
+		} else if (is_not_nil_c) {
+			pair("Some", pair(cert_unfold_anf(16, el), pair(cert_unfold_anf(16, th), pair(pair("Fst", vx), pair("Snd", vx)))))
+		} else { pair("None", t) }
+	} else { pair("None", t) }
+}
+
+/// Verify that `fo_fn` (at index `app_idx`, arity 2) implements the standard List-Append Monoid:
+///   `app(Leaf, y) = y`
+///   `app(x, y)    = Fork(Fst(x), app(Snd(x), y))` (for non-Leaf `x`).
+/// Soundness: on every proper list `u`, `app(u, Leaf) == u` and `app(app(u, v), w) == app(u, app(v, w))`.
+raw cert_is_list_append_fn := {app_idx, fo_fn} => {
+	let (ft, hdr, body) := fo_fn
+	if (ft != "FoFn" || hdr.fst != 2) { false }
+	else {
+		let m := cert_match_nil_branch(0, body)
+		if (m.fst != "Some") { false }
+		else {
+			let (nil_e, step_e, hd_e, tl_e) := m.snd
+			nil_e == pair("Var", 1) &&
+			step_e == pair("Fork", pair(hd_e, pair("Call", pair(app_idx, [tl_e, pair("Var", 1)]))))
+		}
+	}
+}
+
+raw let rec cert_norm_elem_go := {x_var, t0} =>
+	if (t0 == pair("Fst", pair("Var", x_var))) { pair("Const", "__CERT_HD__") }
+	else if (is_fork(t0)) {
+		let (tag, arg) := t0
+		if (tag == "Var" || tag == "Leaf" || tag == "Const") { t0 }
+		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { pair(tag, cert_norm_elem_go(x_var, arg)) }
+		else if (tag == "IsTag") { pair("IsTag", pair(arg.fst, cert_norm_elem_go(x_var, arg.snd))) }
+		else if (tag == "Fork" || tag == "Eq") { pair(tag, pair(cert_norm_elem_go(x_var, arg.fst), cert_norm_elem_go(x_var, arg.snd))) }
+		else if (tag == "If") {
+			let (c, th, el) := arg
+			pair("If", pair(cert_norm_elem_go(x_var, c), pair(cert_norm_elem_go(x_var, th), cert_norm_elem_go(x_var, el))))
+		} else { t0 }
+	} else { t0 }
+
+/// Replace every `Fst(Var(0))` with a canonical placeholder marker so element expressions can be compared across param slots.
+raw let cert_norm_elem_expr := {x_var, e} =>
+	if (fo_opt_is_pure(e)) {
+		let n := cert_norm_elem_go(x_var, e)
+		// Must not still reference any variable slot after abstracting `Fst(Var(x_var))`
+		if (cert_uses_var(0, n) || cert_uses_var(1, n)) { pair("None", t) } else { pair("Some", n) }
+	} else { pair("None", t) }
+
+/// Match `cand_entry` wrapping `go_idx(Var(0), Leaf)` or `go_idx(Leaf, Var(0))`.
+/// Returns `Some((go_idx, x_pos, acc_pos))`.
+raw let cert_match_acc_wrapper := {c_fns, c_entry} => {
+	let (_t, hdr, raw_body) := raw_nth(c_fns, c_entry)
+	if (hdr.fst != 1) { pair("None", t) }
+	else {
+		let body := cert_unfold_pure_lets(16, raw_body)
+		if (is_fork(body) && body.fst == "Call") {
+			let (go_idx, args) := body.snd
+			if (not(nat_lt(go_idx, raw_len(c_fns))) || raw_len(args) != 2) { pair("None", t) }
+			else {
+				let a0 := args.head
+				let a1 := args.tail.head
+				if (cert_is_var(a0, 0) && cert_is_leaf_expr(a1)) { pair("Some", pair(go_idx, pair(0, 1))) }
+				else if (cert_is_leaf_expr(a0) && cert_is_var(a1, 0)) { pair("Some", pair(go_idx, pair(1, 0))) }
+				else { pair("None", t) }
+			}
+		} else { pair("None", t) }
+	}
+}
+
+/// Rule 2: Certify `slow_rev(xs) = if xs.is_nil { [] } else { app(slow_rev(xs.tail), [elem(xs.head)]) }`
+/// against tail-recursive `rev_acc(xs, acc) = if xs.is_nil { acc } else { rev_acc(xs.tail, cons(elem(xs.head), acc)) }`
+/// via well-founded structural induction on all finite untyped Disp trees (`Leaf`, `Stem`, `Fork`).
+raw cert_verify_rev_acc := {b_fns, b_entry, c_fns, c_entry} => {
+	let (_bt, bhdr, bbody) := raw_nth(b_fns, b_entry)
+	if (bhdr.fst != 1) { false }
+	else {
+		let bm := cert_match_nil_branch(0, bbody)
+		if (bm.fst != "Some") { false }
+		else {
+			let (b_nil, b_step, _b_hd, b_tl) := bm.snd
+			if (not(cert_is_leaf_expr(b_nil)) || not(is_fork(b_step)) || b_step.fst != "Call") { false }
+			else {
+				let (app_idx, app_args) := b_step.snd
+				if (not(nat_lt(app_idx, raw_len(b_fns))) || raw_len(app_args) != 2) { false }
+				else if (not(cert_is_list_append_fn(app_idx, raw_nth(b_fns, app_idx)))) { false }
+				else {
+					let arg_rec := app_args.head
+					let arg_sing := app_args.tail.head
+					let rec_ok := arg_rec == pair("Call", pair(b_entry, [b_tl]))
+					if (not(rec_ok) || not(is_fork(arg_sing)) || arg_sing.fst != "Fork") { false }
+					else {
+						let (sing_hd, sing_tl) := arg_sing.snd
+						if (not(cert_is_leaf_expr(sing_tl))) { false }
+						else {
+							let b_elem := cert_norm_elem_expr(0, sing_hd)
+							let wrap := cert_match_acc_wrapper(c_fns, c_entry)
+							if (b_elem.fst != "Some" || wrap.fst != "Some") { false }
+							else {
+								let (go_idx, x_pos, acc_pos) := wrap.snd
+								let (_gt, ghdr, gbody) := raw_nth(c_fns, go_idx)
+								if (ghdr.fst != 2) { false }
+								else {
+									let gm := cert_match_nil_branch(x_pos, gbody)
+									if (gm.fst != "Some") { false }
+									else {
+										let (g_nil, g_step, _g_hd, g_tl) := gm.snd
+										if (not(cert_is_var(g_nil, acc_pos)) || not(is_fork(g_step)) || g_step.fst != "Call") { false }
+										else {
+											let (g_ci, g_args) := g_step.snd
+											if (g_ci != go_idx || raw_len(g_args) != 2) { false }
+											else {
+												let gx_arg := if (is_zero(x_pos)) { g_args.head } else { g_args.tail.head }
+												let ga_arg := if (is_zero(acc_pos)) { g_args.head } else { g_args.tail.head }
+												if (gx_arg != g_tl || not(is_fork(ga_arg)) || ga_arg.fst != "Fork") { false }
+												else {
+													let (ga_hd, ga_tl) := ga_arg.snd
+													if (not(cert_is_var(ga_tl, acc_pos))) { false }
+													else {
+														let g_elem := cert_norm_elem_expr(x_pos, ga_hd)
+														g_elem.fst == "Some" && g_elem.snd == b_elem.snd
+													}
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+/// Rule 3: Certify `slow_len(xs) = if xs.is_nil { 0 } else { succ(slow_len(xs.tail)) }`
+/// against tail-recursive `len_acc(xs, acc) = if xs.is_nil { acc } else { len_acc(xs.tail, succ(acc)) }`
+/// via well-founded structural induction on all finite untyped Disp trees (`Leaf`, `Stem`, `Fork`).
+raw cert_verify_len_acc := {b_fns, b_entry, c_fns, c_entry} => {
+	let (_bt, bhdr, bbody) := raw_nth(b_fns, b_entry)
+	if (bhdr.fst != 1) { false }
+	else {
+		let bm := cert_match_nil_branch(0, bbody)
+		if (bm.fst != "Some") { false }
+		else {
+			let (b_nil, b_step, _b_hd, b_tl) := bm.snd
+			let exp_b_step := pair("Fork", pair(pair("Leaf", t), pair("Call", pair(b_entry, [b_tl]))))
+			if (not(cert_is_leaf_expr(b_nil)) || b_step != exp_b_step) { false }
+			else {
+				let wrap := cert_match_acc_wrapper(c_fns, c_entry)
+				if (wrap.fst != "Some") { false }
+				else {
+					let (go_idx, x_pos, acc_pos) := wrap.snd
+					let (_gt, ghdr, gbody) := raw_nth(c_fns, go_idx)
+					if (ghdr.fst != 2) { false }
+					else {
+						let gm := cert_match_nil_branch(x_pos, gbody)
+						if (gm.fst != "Some") { false }
+						else {
+							let (g_nil, g_step, _g_hd, g_tl) := gm.snd
+							let exp_acc := pair("Fork", pair(pair("Leaf", t), pair("Var", acc_pos)))
+							let exp_args := if (is_zero(x_pos)) { [g_tl, exp_acc] } else { [exp_acc, g_tl] }
+							cert_is_var(g_nil, acc_pos) && g_step == pair("Call", pair(go_idx, exp_args))
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+/// Independently certify equivalence of `base_mod` and `cand_mod` via:
+///   1. Call-graph-remapped `Fo.verify_opt_mod` (renamed/reordered/pruned helpers), OR
+///   2. Well-founded tree-induction accumulator proofs (`slow_rev` <-> `rev_acc`, `slow_len` <-> `len_acc`).
+/// Strictly rejects sample-overfitting, off-by-one, or semantically divergent rewrites.
+raw fw_verify_alg_equiv := {verify_opt, base_mod, cand_mod} =>
+	if (not(is_fork(base_mod)) || base_mod.fst != "FoMod" || not(is_fork(cand_mod)) || cand_mod.fst != "FoMod") { false }
+	else {
+		let (_bt, b_fns, b_entry) := base_mod
+		let (_ct, c_fns, c_entry) := cand_mod
+		if (cert_mod_has_mem(b_fns) || cert_mod_has_mem(c_fns)) { false }
+		else if (not(nat_lt(b_entry, raw_len(b_fns))) || not(nat_lt(c_entry, raw_len(c_fns)))) { false }
+		else {
+			let (_bt0, bh0, _bb0) := raw_nth(b_fns, b_entry)
+			let (_ct0, ch0, _cb0) := raw_nth(c_fns, c_entry)
+			if (bh0.fst != ch0.fst) { false }
+			else {
+				let rem_res := cert_infer_remap_work(b_fns, c_fns, [], [pair(b_entry, c_entry)], 32)
+				let remap_ok := rem_res.fst == "Ok" && verify_opt(base_mod, cand_mod, rem_res.snd) == true
+				if (remap_ok) { true }
+				else {
+					let b_opt := fo_opt_mod(base_mod)
+					let c_opt := fo_opt_mod(cand_mod)
+					let b_norm_ok := b_opt == base_mod || verify_opt(base_mod, b_opt, cert_id_remap(base_mod)) == true
+					let c_norm_ok := c_opt == cand_mod || verify_opt(cand_mod, c_opt, cert_id_remap(cand_mod)) == true
+					if (not(b_norm_ok) || not(c_norm_ok)) { false }
+					else {
+						let (_bnt, bn_fns, bn_entry) := b_opt
+						let (_cnt, cn_fns, cn_entry) := c_opt
+						cert_verify_rev_acc(bn_fns, bn_entry, cn_fns, cn_entry) ||
+						cert_verify_len_acc(bn_fns, bn_entry, cn_fns, cn_entry)
+					}
+				}
+			}
+		}
+	}

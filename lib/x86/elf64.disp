@@ -6,7 +6,7 @@
 //   - 56-byte `Elf64_Phdr` (`PT_LOAD`, `PF_R | PF_X`, vaddr `0x400000`)
 //   - Word-mode (`x86_emit_elf64`, `x86_emit_elf64_prog`): calls `fn_bytes`, exits with `RAX`.
 //   - Tree-arena mode (`x86_emit_elf64_tree_nat`, `x86_emit_elf64_tree_str`, `x86_emit_elf64_io`):
-//     `SYS_mmap`s a 256 MB demand-paged arena (240 MB packed tree nodes + 16 MB I/O scratch),
+//     `SYS_mmap`s a 1024 MB demand-paged arena (384 MB packed tree nodes + 16 MB I/O scratch + full-arena Cheney GC/hash-cons/memo tables),
 //     copies deduplicated packed-word DAG `tconsts`/`args` from `.rodata` in one `rep movsq`,
 //     wires `X86TreeCtx` (`rt_whnf_word`, `rt_mk_stem`, `rt_mk_fork`, `rt_equal`, `rt_tapply`),
 //     and runs a unary-Nat exit, stdout String write, or full freestanding `lib/io.disp` effect loop.
@@ -302,17 +302,18 @@ raw let CTX_FALSE_ID := 128
 
 raw let U64_BASE_VADDR := U64.shl(U64_1, U64_22)                             // 0x400000
 raw let U64_RT_VADDR := U64.add(U64_BASE_VADDR, U64_125)                     // 0x40007D (after Ehdr+Phdr+jmp5)
-raw let U64_BASE_LEN := U64.shl(U64.of_nat(30), U64.of_nat(20)) // 31,457,280 nodes (240 MB)
-raw let U64_IO_SCRATCH_OFF := U64.shl(U64.of_nat(240), U64.of_nat(20)) // 240 MB offset
-raw let U64_HCONS_OFF := U64.shl(U64_256, U64.of_nat(20)) // 256 MB: 32 MB hash-cons (2^22 x 8B)
-raw let U64_APPLY_MEMO_OFF := U64.shl(U64.of_nat(288), U64.of_nat(20)) // 288 MB: 32 MB apply memo
-raw let U64_CALL_MEMO_OFF := U64.shl(U64.of_nat(320), U64.of_nat(20)) // 320 MB: 2 MB CallMemo DP
-raw let U64_JIT_PARTIALS_OFF := U64.shl(U64.of_nat(324), U64.of_nat(20)) // 324 MB: 1 MB partials
+raw let U64_BASE_LEN := U64.shl(U64.of_nat(48), U64.of_nat(20)) // 50,331,648 nodes (384 MB)
+raw let U64_IO_SCRATCH_OFF := U64.shl(U64.of_nat(384), U64.of_nat(20)) // 384 MB offset (16 MB)
+raw let U64_HCONS_OFF := U64.shl(U64.of_nat(400), U64.of_nat(20)) // 400 MB: 32 MB hash-cons (2^22 x 8B)
+raw let U64_APPLY_MEMO_OFF := U64.shl(U64.of_nat(432), U64.of_nat(20)) // 432 MB: 32 MB apply memo
+raw let U64_CALL_MEMO_OFF := U64.shl(U64.of_nat(464), U64.of_nat(20)) // 464 MB: 2 MB CallMemo DP
+raw let U64_JIT_PARTIALS_OFF := U64.shl(U64.of_nat(468), U64.of_nat(20)) // 468 MB: 1 MB partials
 raw let U64_JIT_PARTIALS_CAP := U64.shl(U64_1, U64.of_nat(15)) // 32,768 partial-app slots
-raw let U64_GC_COPY_OFF := U64.shl(U64.of_nat(352), U64.of_nat(20)) // 352 MB: 64 MB GC copy buf
-raw let U64_GC_FWD_OFF := U64.shl(U64.of_nat(416), U64.of_nat(20)) // 416 MB: 96 MB GC fwd table
+raw let U64_GC_COPY_OFF := U64.shl(U64.of_nat(480), U64.of_nat(20)) // 480 MB: 128 MB GC copy buf (16M live)
+raw let U64_GC_FWD_OFF := U64.shl(U64.of_nat(608), U64.of_nat(20)) // 608 MB: 384 MB GC fwd table (full 48M arena)
 raw let U64_GC_DEFAULT_THRESH := U64.shl(U64_4, U64.of_nat(20)) // 4M nodes (32 MB GC trigger)
-raw let U64_GC_MAX_NODES := U64.shl(U64_8, U64.of_nat(20)) // 8M nodes (64 MB GC_COPY cap)
+raw let U64_GC_MAX_LIVE := U64.shl(U64_16, U64.of_nat(20)) // 16M live surviving nodes (128 MB GC_COPY cap)
+raw let U64_GC_MAX_THRESH := U64.shl(U64_8, U64.of_nat(20)) // 8M node max GC threshold (>=40M headroom in 48M arena)
 raw let U64_STR_BUF_CAP := U64.sub(U64.shl(U64_16, U64.of_nat(20)), U64_16) // 16 MB - 16B
 raw let U64_OFF_PATH_BUF := U64.shl(U64_1, U64.of_nat(12)) // 0x1000 (30 KB path_buf #1)
 raw let U64_OFF_PATH_BUF2 := U64.shl(U64.of_nat(34), U64_10) // 0x8800 (30 KB path_buf #2)
@@ -350,12 +351,12 @@ raw let U64_1000 := U64.shl(U64_125, U64_3)
 raw let U64_1E6 := U64.mul(U64_1000, U64_1000)
 raw let U64_1E9 := U64.mul(U64_1E6, U64_1000)
 
-/// Linux x86-64 `SYS_mmap(NULL, 512MB, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0)` (35 bytes).
+/// Linux x86-64 `SYS_mmap(NULL, 1024MB, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0)` (35 bytes).
 /// Demand-paged (RSS equals only touched pages). Leaves `arena_base` in `RAX` and preserves `RSP`.
 raw let MMAP_STUB := [
 	184, 9, 0, 0, 0,                  // mov eax, 9 (SYS_mmap)
 	49, 255,                          // xor edi, edi (addr = NULL)
-	190, 0, 0, 0, 32,                 // mov esi, 0x20000000 (512 MB demand-paged)
+	190, 0, 0, 0, 64,                 // mov esi, 0x40000000 (1024 MB demand-paged)
 	186, 3, 0, 0, 0,                  // mov edx, 3 (PROT_READ | PROT_WRITE)
 	65, 186, 34, 0, 0, 0,             // mov r10d, 0x22 (MAP_PRIVATE | MAP_ANONYMOUS)
 	73, 199, 192, 255, 255, 255, 255, // mov r8, -1 (fd = -1)
@@ -490,6 +491,7 @@ raw let LBL_HC_NEXT := 236
 raw let LBL_HC_NO_INS := 237
 raw let LBL_TA_JIT_MATCH := 238
 raw let LBL_TA_JIT_TRAP_FALLBACK := 239
+raw let LBL_HC_OOM := 240
 
 raw let RT_ASM := [
 	// rt_whnf_word(rdi=ctx, rsi=h) -> rax = base_ptr[h] (materializes tag-3 JIT partial on demand)
@@ -634,6 +636,9 @@ raw let RT_ASM := [
 	ElfAsm.EJcc(Cond.GE, LBL_HC_ALLOC),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.RSI)),
 	ElfAsm.ELbl(LBL_HC_ALLOC),
+	ElfAsm.EIns(XInstr.Load(Reg.R11, Reg.RDI, CTX_BASE_LEN)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.R9, Reg.R11)),
+	ElfAsm.EJcc(Cond.AE, LBL_HC_OOM),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.R9)),
 	ElfAsm.EIns(XInstr.Lea(Reg.R11, Reg.R9, Reg.RSP, 1, 1)),
 	ElfAsm.EIns(XInstr.Store(Reg.RDI, 0, Reg.R11)),
@@ -649,6 +654,10 @@ raw let RT_ASM := [
 	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
 	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
 	ElfAsm.EIns(XInstr.Ret),
+	ElfAsm.ELbl(LBL_HC_OOM),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64.of_nat(137))),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_231)),
+	ElfAsm.ERaw([15, 5]),
 
 	// rt_equal(rdi=ctx, rsi=a, rdx=b) -> rax (1 = equal, 0 = unequal; O(1) on hash-cons hits)
 	ElfAsm.ELbl(LBL_RT_EQUAL),
@@ -1660,6 +1669,8 @@ raw let LBL_OP_LD_OPEN_OK := 362
 raw let LBL_OP_LD_NAME_CHK := 363
 raw let LBL_OP_LD_DOT_CHK := 364
 raw let LBL_OP_LD_KEEP := 365
+raw let LBL_GC_OOM := 366
+raw let LBL_GC_THRESH_CAP := 367
 
 raw let RAW_SYSCALL := ElfAsm.ERaw([15, 5])
 raw let RAW_LFENCE_RDTSCP := ElfAsm.ERaw([15, 174, 232, 15, 1, 249])
@@ -2131,10 +2142,13 @@ raw let RT_IO_GC_ASM := [
 	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.RDI)),
 	ElfAsm.EIns(XInstr.Ret),
 	ElfAsm.ELbl(LBL_GC_COPY_NEW),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RBX)),
+	ElfAsm.EIns(XInstr.Sub(Reg.RSI, Reg.R8)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_GC_MAX_LIVE)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RSI, Reg.RCX)),
+	ElfAsm.EJcc(Cond.AE, LBL_GC_OOM),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.RBX)),
 	ElfAsm.EIns(XInstr.AddImm32(Reg.RBX, 1)),
-	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RAX)),
-	ElfAsm.EIns(XInstr.Sub(Reg.RSI, Reg.R8)),
 	ElfAsm.EIns(XInstr.LoadIdx(Reg.RCX, Reg.R14, Reg.RDI, 8, 0)),
 	ElfAsm.EIns(XInstr.StoreIdx(Reg.R9, Reg.RSI, 8, 0, Reg.RCX)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.R11)),
@@ -2142,6 +2156,10 @@ raw let RT_IO_GC_ASM := [
 	ElfAsm.EIns(XInstr.Or(Reg.RDX, Reg.RAX)),
 	ElfAsm.EIns(XInstr.StoreIdx(Reg.R10, Reg.RDI, 8, 0, Reg.RDX)),
 	ElfAsm.EIns(XInstr.Ret),
+	ElfAsm.ELbl(LBL_GC_OOM),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64.of_nat(138))),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_231)),
+	RAW_SYSCALL,
 
 	// rt_io_epoch_gc(): Cheney stop-and-copy epoch GC (reclaims arena[perm_watermark..next_id), updates R12 & JIT roots)
 	ElfAsm.ELbl(LBL_IO_EPOCH_GC),
@@ -2311,6 +2329,11 @@ raw let RT_IO_GC_ASM := [
 	ElfAsm.EJcc(Cond.B, LBL_GC_THRESH_OK),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.RBX)),
 	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 1)),    // 2 * live
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_GC_MAX_THRESH)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.RDX)),
+	ElfAsm.EJcc(Cond.B, LBL_GC_THRESH_CAP),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.RDX)),
+	ElfAsm.ELbl(LBL_GC_THRESH_CAP),
 	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_GC_THRESHOLD, Reg.RAX)),
 	ElfAsm.ELbl(LBL_GC_THRESH_OK),
 	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R15, CTX_CALL_MEMO)),
@@ -2339,15 +2362,12 @@ raw let RT_IO_DISPATCH_ASM :=
 		ElfAsm.EIns(XInstr.MovReg(Reg.R12, Reg.RSI)),
 		ElfAsm.ECall(LBL_IO_INIT),
 
-		// Main algebraic-effect loop (with epoch GC trigger between IO steps)
+		// Main algebraic-effect loop (with full-arena Cheney epoch GC between IO steps)
 		ElfAsm.ELbl(LBL_IO_LOOP),
 		ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R15, 0)),
 		ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.R13, OFF_GC_THRESHOLD)),
 		ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.RCX)),
 		ElfAsm.EJcc(Cond.B, LBL_IO_LOOP_NO_GC),
-		ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_GC_MAX_NODES)),
-		ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.RDX)),
-		ElfAsm.EJcc(Cond.AE, LBL_IO_LOOP_NO_GC),
 		ElfAsm.ECall(LBL_IO_EPOCH_GC),
 		ElfAsm.ELbl(LBL_IO_LOOP_NO_GC),
 		ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R15)),

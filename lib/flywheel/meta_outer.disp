@@ -51,56 +51,122 @@ raw export Record.new("MetaOuterEval", {
 /// Outer meta-optimization configuration (`min_improve_pct` = hysteresis threshold, e.g. `102` for >= 2% speedup).
 raw meta_outer_config := MetaOuterConfig.new
 
+/// Check one held-out target `tgt`'s e-graph rules & x86 peephole passes (non-memo & `use_memo`).
+raw meta_check_spec_sound_one := {base_handles, spec, tgt} => {
+	let opt_pseudos := MetaBaseHandles.opt_pseudos(base_handles)
+	let opt_pseudos_memo := MetaBaseHandles.opt_pseudos_memo(base_handles)
+	let assemble_pseudos := MetaBaseHandles.assemble_pseudos(base_handles)
+	let verify_opt := MetaBaseHandles.verify_opt(base_handles)
+	let verify_lower_mod := MetaBaseHandles.verify_lower_mod(base_handles)
+	let verify_lower_mod_memo := MetaBaseHandles.verify_lower_mod_memo(base_handles)
+	let eg_rules := MetaOptSpec.eg_rules(spec)
+	let x86_peeps := MetaOptSpec.x86_peeps(spec)
+	let use_memo := MetaOptSpec.use_memo(spec)
+	let name := MetaTarget.name(tgt)
+	let fo_mod := MetaTarget.fo_mod(tgt)
+	let base_cert := MetaTarget.base_cert(tgt)
+	let eg_ok :=
+		if (not(base_cert) || eg_rules.is_nil) { true }
+		else {
+			let eg_mod := meta_eg_opt_mod_with(eg_rules, fo_mod)
+			eg_mod == fo_mod || verify_opt(fo_mod, eg_mod, meta_id_remap(fo_mod)) == true
+		}
+	if (not(eg_ok)) {
+		pair("Err", raw_str_concat(["e-graph rules failed Fo.verify_opt_mod on held-out target ", name]))
+	} else {
+		let peep_ok :=
+			if (x86_peeps.is_nil) { true }
+			else {
+				let ((opt_tramp, opt_fns), tconsts) := opt_pseudos(fo_mod)
+				let cand_fns := meta_apply_x86_peeps_mod(x86_peeps, opt_fns)
+				let cand_bytes := assemble_pseudos(opt_tramp, cand_fns)
+				let ok_base := verify_lower_mod(fo_mod, opt_tramp, cand_fns, cand_bytes, tconsts) == true
+				let ok_memo :=
+					if (not(use_memo)) { true }
+					else {
+						let ((m_tramp, m_fns), m_tc) := opt_pseudos_memo(fo_mod)
+						let m_cand_fns := meta_apply_x86_peeps_mod(x86_peeps, m_fns)
+						let m_bytes := assemble_pseudos(m_tramp, m_cand_fns)
+						verify_lower_mod_memo(fo_mod, m_tramp, m_cand_fns, m_bytes, m_tc) == true
+					}
+				ok_base && ok_memo
+			}
+		if (not(peep_ok)) {
+			pair("Err", raw_str_concat(["x86 peephole pass failed x86_verify_lower_mod on held-out target ", name]))
+		} else {
+			pair("Ok", t)
+		}
+	}
+}
+
 /// Check that a candidate `spec`'s e-graph rules & x86 peephole passes certify cleanly on every target
 /// (both non-memo `verify_lower_mod` and, when `use_memo`, `verify_lower_mod_memo`).
 raw let rec meta_check_spec_sound_targets := {base_handles, spec, targets} =>
 	if (targets.is_nil) { pair("Ok", t) }
 	else {
-		let opt_pseudos := MetaBaseHandles.opt_pseudos(base_handles)
-		let opt_pseudos_memo := MetaBaseHandles.opt_pseudos_memo(base_handles)
-		let assemble_pseudos := MetaBaseHandles.assemble_pseudos(base_handles)
-		let verify_opt := MetaBaseHandles.verify_opt(base_handles)
-		let verify_lower_mod := MetaBaseHandles.verify_lower_mod(base_handles)
-		let verify_lower_mod_memo := MetaBaseHandles.verify_lower_mod_memo(base_handles)
-		let eg_rules := MetaOptSpec.eg_rules(spec)
-		let x86_peeps := MetaOptSpec.x86_peeps(spec)
-		let use_memo := MetaOptSpec.use_memo(spec)
-		let tgt := targets.head
-		let name := MetaTarget.name(tgt)
-		let fo_mod := MetaTarget.fo_mod(tgt)
-		let base_cert := MetaTarget.base_cert(tgt)
-		let eg_ok :=
-			if (not(base_cert) || eg_rules.is_nil) { true }
-			else {
-				let eg_mod := meta_eg_opt_mod_with(eg_rules, fo_mod)
-				eg_mod == fo_mod || verify_opt(fo_mod, eg_mod, meta_id_remap(fo_mod)) == true
-			}
-		if (not(eg_ok)) {
-			pair("Err", raw_str_concat(["e-graph rules failed Fo.verify_opt_mod on held-out target ", name]))
+		let r := meta_check_spec_sound_one(base_handles, spec, targets.head)
+		if (r.fst != "Ok") { r }
+		else { meta_check_spec_sound_targets(base_handles, spec, targets.tail) }
+	}
+
+/// Monadic single-target soundness check yielding `IO.monotonic_ns` between e-graph, base x86, and memo x86 TV passes.
+raw meta_check_spec_sound_one_io := {base_handles, spec, tgt} => {
+	let verify_opt := MetaBaseHandles.verify_opt(base_handles)
+	let opt_pseudos := MetaBaseHandles.opt_pseudos(base_handles)
+	let opt_pseudos_memo := MetaBaseHandles.opt_pseudos_memo(base_handles)
+	let assemble_pseudos := MetaBaseHandles.assemble_pseudos(base_handles)
+	let verify_lower_mod := MetaBaseHandles.verify_lower_mod(base_handles)
+	let verify_lower_mod_memo := MetaBaseHandles.verify_lower_mod_memo(base_handles)
+	let eg_rules := MetaOptSpec.eg_rules(spec)
+	let x86_peeps := MetaOptSpec.x86_peeps(spec)
+	let use_memo := MetaOptSpec.use_memo(spec)
+	let name := MetaTarget.name(tgt)
+	let fo_mod := MetaTarget.fo_mod(tgt)
+	let base_cert := MetaTarget.base_cert(tgt)
+	let eg_ok :=
+		if (not(base_cert) || eg_rules.is_nil) { true }
+		else {
+			let eg_mod := meta_eg_opt_mod_with(eg_rules, fo_mod)
+			eg_mod == fo_mod || verify_opt(fo_mod, eg_mod, meta_id_remap(fo_mod)) == true
+		}
+	_ <- IO.monotonic_ns
+	if (not(eg_ok)) {
+		IO.pure(pair("Err", raw_str_concat(["e-graph rules failed Fo.verify_opt_mod on held-out target ", name])))
+	} else if (x86_peeps.is_nil) {
+		IO.pure(pair("Ok", t))
+	} else {
+		let ((opt_tramp, opt_fns), tconsts) := opt_pseudos(fo_mod)
+		let cand_fns := meta_apply_x86_peeps_mod(x86_peeps, opt_fns)
+		let cand_bytes := assemble_pseudos(opt_tramp, cand_fns)
+		let ok_base := verify_lower_mod(fo_mod, opt_tramp, cand_fns, cand_bytes, tconsts) == true
+		_ <- IO.monotonic_ns
+		if (not(ok_base)) {
+			IO.pure(pair("Err", raw_str_concat(["x86 peephole pass failed x86_verify_lower_mod on held-out target ", name])))
+		} else if (not(use_memo)) {
+			IO.pure(pair("Ok", t))
 		} else {
-			let peep_ok :=
-				if (x86_peeps.is_nil) { true }
-				else {
-					let ((opt_tramp, opt_fns), tconsts) := opt_pseudos(fo_mod)
-					let cand_fns := meta_apply_x86_peeps_mod(x86_peeps, opt_fns)
-					let cand_bytes := assemble_pseudos(opt_tramp, cand_fns)
-					let ok_base := verify_lower_mod(fo_mod, opt_tramp, cand_fns, cand_bytes, tconsts) == true
-					let ok_memo :=
-						if (not(use_memo)) { true }
-						else {
-							let ((m_tramp, m_fns), m_tc) := opt_pseudos_memo(fo_mod)
-							let m_cand_fns := meta_apply_x86_peeps_mod(x86_peeps, m_fns)
-							let m_bytes := assemble_pseudos(m_tramp, m_cand_fns)
-							verify_lower_mod_memo(fo_mod, m_tramp, m_cand_fns, m_bytes, m_tc) == true
-						}
-					ok_base && ok_memo
-				}
-			if (not(peep_ok)) {
-				pair("Err", raw_str_concat(["x86 peephole pass failed x86_verify_lower_mod on held-out target ", name]))
+			let ((m_tramp, m_fns), m_tc) := opt_pseudos_memo(fo_mod)
+			let m_cand_fns := meta_apply_x86_peeps_mod(x86_peeps, m_fns)
+			let m_bytes := assemble_pseudos(m_tramp, m_cand_fns)
+			let ok_memo := verify_lower_mod_memo(fo_mod, m_tramp, m_cand_fns, m_bytes, m_tc) == true
+			_ <- IO.monotonic_ns
+			if (not(ok_memo)) {
+				IO.pure(pair("Err", raw_str_concat(["x86 peephole pass failed x86_verify_lower_mod on held-out target ", name])))
 			} else {
-				meta_check_spec_sound_targets(base_handles, spec, targets.tail)
+				IO.pure(pair("Ok", t))
 			}
 		}
+	}
+}
+
+/// Monadic per-target soundness check yielding `IO.monotonic_ns` GC boundaries between sub-passes
+/// so standalone ELF64 Cheney epoch GC reclaims temporary TV/codegen ASTs across multi-target corpora.
+raw let rec meta_check_spec_sound_targets_io := {base_handles, spec, targets} =>
+	if (targets.is_nil) { IO.pure(pair("Ok", t)) }
+	else {
+		r <- meta_check_spec_sound_one_io(base_handles, spec, targets.head)
+		if (r.fst != "Ok") { IO.pure(r) }
+		else { meta_check_spec_sound_targets_io(base_handles, spec, targets.tail) }
 	}
 
 /// Combined universal synthetic + per-target soundness gate for a candidate `MetaOptSpec`:
@@ -117,6 +183,18 @@ raw meta_check_spec_sound := {base_handles, spec, targets} => {
 	}
 }
 
+/// Monadic variant of `meta_check_spec_sound` that yields to `IO` between synthetic & per-target checks.
+raw meta_check_spec_sound_io := {base_handles, spec, targets} => {
+	let eg_synth := meta_check_eg_rules_synth(MetaOptSpec.eg_rules(spec))
+	if (eg_synth.fst != "Ok") { IO.pure(eg_synth) }
+	else {
+		let peep_synth := meta_check_peeps_synth(MetaBaseHandles.verify_pseudo_opt(base_handles), MetaOptSpec.x86_peeps(spec))
+		_ <- IO.monotonic_ns
+		if (peep_synth.fst != "Ok") { IO.pure(peep_synth) }
+		else { meta_check_spec_sound_targets_io(base_handles, spec, targets) }
+	}
+}
+
 raw let rec meta_sum_results := {cyc_acc, bytes_acc, all_cert, results} =>
 	if (results.is_nil) { pair(cyc_acc, pair(bytes_acc, all_cert)) }
 	else {
@@ -127,7 +205,9 @@ raw let rec meta_sum_results := {cyc_acc, bytes_acc, all_cert, results} =>
 /// Evaluate `spec` on `heldout_targets` using 3-trial median silicon cycles + full certification.
 raw meta_outer_eval_spec := {base_handles, require_cert, spend_llm_calls, spec, heldout_targets} => {
 	let sim_k := MetaOptSpec.sim_top_k(spec)
-	let sound_chk := if (require_cert) { meta_check_spec_sound(base_handles, spec, heldout_targets) } else { pair("Ok", t) }
+	sound_chk <-
+		if (require_cert) { meta_check_spec_sound_io(base_handles, spec, heldout_targets) }
+		else { IO.pure(pair("Ok", t)) }
 	if (sound_chk.fst != "Ok") {
 		IO.pure(MetaOuterEval.new(Score.inf, U64.max, 0, false, sound_chk.snd, []))
 	} else {
@@ -299,9 +379,14 @@ raw meta_build_outer_llm_prompt := {inc_spec, inc_eval, train_targets, history} 
 		"  use_memo := true | false  // enables CallMemo DP for overlapping recursion", META_NL,
 		"  sim_top_k := <nat>  // top-K candidates benchmarked on silicon", META_NL,
 		"  cpu_load_lat := <nat>  |  cpu_branch_lat := <nat>  |  cpu_store_lat := <nat>  |  cpu_issue_width := <nat>", META_NL,
-		"  tactic_sched := [", q, "base", q, ", ", q, "opt", q, ", ", q, "inline+opt", q, ", ", q, "egraph+opt", q, ", ", q, "linmem+opt", q, "]", META_NL,
+		"  tactic_sched := subset of [", q, "base", q, ", ", q, "opt", q, ", ", q, "inline+opt", q, ", ", q, "egraph+opt", q, ", ", q, "linmem+opt", q, "] (only these 5 names are valid)", META_NL,
 		"  add_eg_rules := [eg_rule(eg_pnode(", q, "Fst", q, ", [eg_pnode(", q, "Fork", q, ", [eg_pvar(", q, "l", q, "), eg_pvar(", q, "r", q, ")])]), eg_pvar(", q, "l", q, ")), ...]", META_NL,
-		"  add_x86_peeps := [xp_rule(", q, "name", q, ", [xp_ins(", q, "MovReg", q, ", xp_pair(xp_var(", q, "r", q, "), xp_var(", q, "r", q, ")))], []), ...]  // regs: xp_reg(Reg.RAX), nats: xp_nat(0), 64-bit: xp_u64_hex(", q, "0x...", q, ")", META_NL,
+		"    // Valid FO_IR e-graph ops: Leaf, Stem, Fork, Fst, Snd, Not, Eq, If, pair(", q, "IsTag", q, ", 0|1|2).", META_NL,
+		"    // Note: Disp trees have 3 shapes (Leaf, Stem(c), Fork(l,r)); Fst/Snd(Leaf)=Leaf, Fst/Snd(Stem(c))=c, so Fork(Fst(p),Snd(p))->p is UNSOUND.", META_NL,
+		"  add_x86_peeps := [xp_rule(", q, "name", q, ", [xp_ins(", q, "MovReg", q, ", xp_pair(xp_var(", q, "r", q, "), xp_var(", q, "r", q, ")))], []), ...]", META_NL,
+		"    // Valid XInstr tags: MovReg/Add/Sub/IMul/And/Or/Xor/Cmp/Test(a,b), MovImm(r,u64), Load(d,(base,off)), Store(base,(off,s)),", META_NL,
+		"    //   AddImm32/SubImm32/CmpImm32/AndImm32/TestImm32/ShlImm/ShrImm(r,nat), Push/Pop(r), CMov(cc,(d,s)).", META_NL,
+		"    // Pattern atoms: xp_var(", q, "x", q, "), xp_reg(Reg.RAX), xp_nat(0), xp_u64(0), xp_u64_hex(", q, "0x0", q, "). Rules must preserve CPU flags.", META_NL,
 		"  enable_peep := ", q, "dup_mov_cancel", q, " | ", q, "load_store_noop", q, " | ", q, "self_mov_elim", q, "  // or list of names", META_NL
 	])
 }

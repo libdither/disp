@@ -3,17 +3,256 @@
 // Thin launcher invoking the unchanged Stage 1-3 Disp meta-optimizer (`meta_run_loop`,
 // `meta_outer_loop`) directly over `lib/io.disp` inside a zero-libc Linux ELF64 executable
 // produced by `lib/x86/elf64.disp:x86_emit_elf64_io_jit` / `x86_emit_elf64_io_jit_split`.
-// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length)
+//
+// Supports runtime CLI overrides via `IO.args` + dynamic `.disp` target loading via
+// `IO.read_file` + embedded `parse_disp_source@x86` + `extract_fo_mod` so one compiled
+// ELF64 binary can optimize arbitrary `.disp` files without re-emitting.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, prefer-match)
 raw open use raw "../prelude.disp"
 raw open use raw "../nat.disp"
 raw open use raw "../list.disp"
+raw open use raw "../record.disp"
 raw open use raw "../raw_util.disp"
 raw open use raw "../io.disp"
+raw open use raw "../wasm/fo_opt.disp"
+raw open use raw "../frontend/parse.disp"
+raw open use raw "extract.disp"
 raw open use raw "meta_driver.disp"
 raw open use raw "meta_spec.disp"
 raw open use raw "meta_outer.disp"
 
 raw let eff_bind := IO.bind
+
+// ---- 1. Runtime CLI Flag Parser (`IO.args`) & Dynamic `.disp` Target Loader ----
+
+raw export Record.new("StandaloneCli", {
+	show_help        : Bool,
+	state_dir        : Tree,
+	rounds           : Tree,
+	llm_cmd          : Tree,
+	llm_args_set     : Bool,
+	llm_args_rev     : List(String),
+	llm_rounds       : Tree,
+	sim_top_k        : Tree,
+	require_cert     : Tree,
+	install_live     : Tree,
+	zero_llm         : Tree,
+	min_improve_pct  : Tree,
+	target_speedup   : Tree,
+	minimal_spec     : Bool,
+	targets_rev      : List(String),
+	train_rev        : List(String),
+	heldout_rev      : List(String),
+	probe_strs_rev   : List(String),
+	probe_nats_rev   : List(Nat)
+})
+
+raw let cli_empty := StandaloneCli.new(
+	false, pair("None", t), pair("None", t), pair("None", t),
+	false, [], pair("None", t), pair("None", t), pair("None", t),
+	pair("None", t), pair("None", t), pair("None", t), pair("None", t),
+	false, [], [], [], [], []
+)
+
+raw let rec cli_strip_prefix := {pref, s} =>
+	if (pref.is_nil) { pair("Some", s) }
+	else if (s.is_nil) { pair("None", t) }
+	else if (pref.head == s.head) { cli_strip_prefix(pref.tail, s.tail) }
+	else { pair("None", t) }
+
+raw let rec cli_parse_nat_go := {acc, seen, s} =>
+	if (s.is_nil) { if (seen) { pair("Some", acc) } else { pair("None", t) } }
+	else if (nat_le(48, s.head) && nat_le(s.head, 57)) {
+		let d := raw_nat_sub(s.head, 48)
+		cli_parse_nat_go(raw_nat_add(raw_nat_mul(acc, 10), d), true, s.tail)
+	} else { pair("None", t) }
+
+raw let cli_parse_nat := {s} => cli_parse_nat_go(0, false, s)
+
+raw let cli_opt_or := {opt, def} => if (opt.fst == "Some") { opt.snd } else { def }
+
+/// Apply one `(flag_key, raw_val)` CLI option to `StandaloneCli`.
+raw let cli_apply_kv := {st, key, val} =>
+	if (key == "state-dir") { StandaloneCli.with_state_dir(st, pair("Some", val)) }
+	else if (key == "rounds" || key == "outer-rounds") {
+		let pn := cli_parse_nat(val)
+		if (pn.fst == "Some") { StandaloneCli.with_rounds(st, pn) } else { st }
+	} else if (key == "llm") { StandaloneCli.with_llm_cmd(st, pair("Some", val)) }
+	else if (key == "llm-arg") {
+		StandaloneCli.with_llm_args_rev(
+			StandaloneCli.with_llm_args_set(st, true),
+			cons(val, StandaloneCli.llm_args_rev(st))
+		)
+	} else if (key == "llm-rounds") {
+		let pn := cli_parse_nat(val)
+		if (pn.fst == "Some") { StandaloneCli.with_llm_rounds(st, pn) } else { st }
+	} else if (key == "sim-top-k") {
+		let pn := cli_parse_nat(val)
+		if (pn.fst == "Some") { StandaloneCli.with_sim_top_k(st, pn) } else { st }
+	} else if (key == "min-improve-pct") {
+		let pn := cli_parse_nat(val)
+		if (pn.fst == "Some") { StandaloneCli.with_min_improve_pct(st, pn) } else { st }
+	} else if (key == "target-speedup-pct") {
+		let pn := cli_parse_nat(val)
+		if (pn.fst == "Some") { StandaloneCli.with_target_speedup(st, pn) } else { st }
+	} else if (key == "target") {
+		StandaloneCli.with_targets_rev(st, cons(val, StandaloneCli.targets_rev(st)))
+	} else if (key == "train-target") {
+		StandaloneCli.with_train_rev(st, cons(val, StandaloneCli.train_rev(st)))
+	} else if (key == "heldout-target") {
+		StandaloneCli.with_heldout_rev(st, cons(val, StandaloneCli.heldout_rev(st)))
+	} else if (key == "probe-str") {
+		StandaloneCli.with_probe_strs_rev(st, cons(val, StandaloneCli.probe_strs_rev(st)))
+	} else if (key == "probe-nat") {
+		let pn := cli_parse_nat(val)
+		if (pn.fst == "Some") { StandaloneCli.with_probe_nats_rev(st, cons(pn.snd, StandaloneCli.probe_nats_rev(st))) } else { st }
+	} else { st }
+
+raw let rec cli_split_eq_go := {s, acc_rev} =>
+	if (s.is_nil) { pair("None", t) }
+	else if (s.head == 61) { pair("Some", pair(raw_rev(acc_rev), s.tail)) }
+	else { cli_split_eq_go(s.tail, cons(s.head, acc_rev)) }
+
+raw let rec cli_parse_args_go := {st, argv} =>
+	if (argv.is_nil) { st }
+	else {
+		let a := argv.head
+		let rest := argv.tail
+		if (a == "--help" || a == "-h") {
+			cli_parse_args_go(StandaloneCli.with_show_help(st, true), rest)
+		} else if (a == "--strict-cert") {
+			cli_parse_args_go(StandaloneCli.with_require_cert(st, pair("Some", true)), rest)
+		} else if (a == "--no-strict-cert") {
+			cli_parse_args_go(StandaloneCli.with_require_cert(st, pair("Some", false)), rest)
+		} else if (a == "--install") {
+			cli_parse_args_go(StandaloneCli.with_install_live(st, pair("Some", true)), rest)
+		} else if (a == "--no-install") {
+			cli_parse_args_go(StandaloneCli.with_install_live(st, pair("Some", false)), rest)
+		} else if (a == "--zero-llm") {
+			cli_parse_args_go(StandaloneCli.with_zero_llm(st, pair("Some", true)), rest)
+		} else if (a == "--no-zero-llm") {
+			cli_parse_args_go(StandaloneCli.with_zero_llm(st, pair("Some", false)), rest)
+		} else if (a == "--minimal-spec") {
+			cli_parse_args_go(StandaloneCli.with_minimal_spec(st, true), rest)
+		} else {
+			let body_opt := cli_strip_prefix("--", a)
+			if (body_opt.fst != "Some") {
+				cli_parse_args_go(st, rest)
+			} else {
+				let eq := cli_split_eq_go(body_opt.snd, [])
+				if (eq.fst == "Some") {
+					let (k, v) := eq.snd
+					cli_parse_args_go(cli_apply_kv(st, k, v), rest)
+				} else if (not(rest.is_nil)) {
+					cli_parse_args_go(cli_apply_kv(st, body_opt.snd, rest.head), rest.tail)
+				} else {
+					cli_parse_args_go(st, rest)
+				}
+			}
+		}
+	}
+
+raw let rec cli_split_last_colon_go := {s, idx, last_pos} =>
+	if (s.is_nil) { last_pos }
+	else if (s.head == 58) { cli_split_last_colon_go(s.tail, succ(idx), pair("Some", idx)) }
+	else { cli_split_last_colon_go(s.tail, succ(idx), last_pos) }
+
+raw let rec cli_take_str := {n, s} =>
+	if (is_zero(n) || s.is_nil) { [] } else { cons(s.head, cli_take_str(nat_pred(n), s.tail)) }
+
+raw let rec cli_drop_str := {n, s} =>
+	if (is_zero(n) || s.is_nil) { s } else { cli_drop_str(nat_pred(n), s.tail) }
+
+raw cli_split_target_spec := {spec} => {
+	let pos := cli_split_last_colon_go(spec, 0, pair("None", t))
+	if (pos.fst != "Some" || is_zero(pos.snd)) { pair("None", t) }
+	else {
+		let p := cli_take_str(pos.snd, spec)
+		let fn_nm := cli_drop_str(succ(pos.snd), spec)
+		if (fn_nm.is_nil) { pair("None", t) } else { pair("Some", pair(p, fn_nm)) }
+	}
+}
+
+raw cli_fo_mod_arity := {fo_mod} =>
+	if (is_fork(fo_mod) && is_fork(fo_mod.snd)) {
+		let (_tag, fns, entry) := fo_mod
+		if (nat_lt(entry, raw_len(fns))) {
+			let (_ft, hdr, _body) := raw_nth(fns, entry)
+			hdr.fst
+		} else { 1 }
+	} else { 1 }
+
+raw let rec cli_wrap_single_probes := {xs} =>
+	if (xs.is_nil) { [] } else { cons([xs.head], cli_wrap_single_probes(xs.tail)) }
+
+raw let rec cli_nat_tuple := {arity, base} =>
+	if (is_zero(arity)) { [] } else { cons(base, cli_nat_tuple(nat_pred(arity), succ(base))) }
+
+raw cli_default_probes := {arity, probe_strs, probe_nats} =>
+	if (arity == 1) {
+		if (not(probe_strs.is_nil)) { cli_wrap_single_probes(probe_strs) }
+		else if (not(probe_nats.is_nil)) { cli_wrap_single_probes(probe_nats) }
+		else { [[""], ["disp"], ["disp-standalone-probe"]] }
+	} else if (arity == 2) {
+		if (not(probe_nats.is_nil) && not(probe_nats.tail.is_nil)) {
+			[[probe_nats.head, probe_nats.tail.head]]
+		} else { [[3, 5], [7, 8]] }
+	} else {
+		[cli_nat_tuple(arity, 1), cli_nat_tuple(arity, 3)]
+	}
+
+/// Load runtime `--target` / `--train-target` / `--heldout-target` `<file.disp>:<fnName>` specs
+/// directly from disk via `IO.read_file` + embedded `parse_disp_source@x86` + `extract_fo_mod`.
+raw let rec cli_load_targets_io := {probe_strs, probe_nats, specs, acc_rev} =>
+	if (specs.is_nil) { IO.pure(raw_rev(acc_rev)) }
+	else {
+		let sp := cli_split_target_spec(specs.head)
+		if (sp.fst != "Some") {
+			_ <- IO.eprint(raw_str_concat(["[standalone-elf64] invalid target spec (expected file.disp:fn): ", specs.head]))
+			cli_load_targets_io(probe_strs, probe_nats, specs.tail, acc_rev)
+		} else {
+			let (path, fn_name) := sp.snd
+			rf <- IO.read_file(path)
+			if (rf.fst != "Ok") {
+				_ <- IO.eprint(raw_str_concat(["[standalone-elf64] failed to read ", path, ": ", rf.snd]))
+				cli_load_targets_io(probe_strs, probe_nats, specs.tail, acc_rev)
+			} else {
+				let parsed := parse_disp_source(rf.snd)
+				if (parsed.fst != "Ok") {
+					_ <- IO.eprint(raw_str_concat(["[standalone-elf64] parse error in ", path, ": ", parsed.snd]))
+					cli_load_targets_io(probe_strs, probe_nats, specs.tail, acc_rev)
+				} else {
+					let ext := extract_fo_mod(parsed.snd, fn_name)
+					if (ext.fst != "Ok") {
+						_ <- IO.eprint(raw_str_concat(["[standalone-elf64] extract error for ", fn_name, ": ", ext.snd]))
+						cli_load_targets_io(probe_strs, probe_nats, specs.tail, acc_rev)
+					} else {
+						let fo_mod := fo_opt_mod(ext.snd)
+						let arity := cli_fo_mod_arity(fo_mod)
+						let samps := cli_default_probes(arity, probe_strs, probe_nats)
+						let tgt := MetaTarget.new(fn_name, t, arity, fo_mod, rf.snd, samps, 1, true)
+						cli_load_targets_io(probe_strs, probe_nats, specs.tail, cons(tgt, acc_rev))
+					}
+				}
+			}
+		}
+	}
+
+raw let cli_print_help := {mode_str} =>
+	IO.print(raw_str_concat([
+		"disp-meta-opt standalone ELF64 (mode=", mode_str, ") runtime flags:", META_NL,
+		"  --state-dir=<dir>          override state/receipt directory", META_NL,
+		"  --rounds=<n>               override inner/outer rounds (--outer-rounds=<n>)", META_NL,
+		"  --llm=<cmd>                override LLM command invoked via SYS_execve", META_NL,
+		"  --llm-arg=<arg>            append LLM argv item (repeatable)", META_NL,
+		"  --strict-cert | --no-strict-cert   --zero-llm | --no-zero-llm   --install | --no-install", META_NL,
+		"  --target=<file.disp:fn>    load runtime inner target from disk via parse_disp_source@x86", META_NL,
+		"  --train-target=<f:fn>      load runtime outer train target from disk", META_NL,
+		"  --heldout-target=<f:fn>    load runtime outer held-out target from disk", META_NL,
+		"  --probe-str=<s> | --probe-nat=<n>  override probes for runtime-loaded targets"
+	]))
+
+// ---- 2. Post-Run Live Hot-Swap Parity Probes & Standalone Entry Points ----
 
 raw let rec meta_apply_args_go := {f, args} =>
 	if (args.is_nil) { f }
@@ -32,35 +271,95 @@ raw let rec meta_run_post_probes_go := {probes} =>
 		meta_run_post_probes_go(probes.tail)
 	}
 
-/// Standalone ELF64 entry point running unchanged Stage 1-2 `meta_run_loop` over Linux syscalls.
+/// Standalone ELF64 entry point running unchanged Stage 1-2 `meta_run_loop` over Linux syscalls,
+/// with runtime `IO.args` flag overrides and on-disk `--target=file.disp:fn` loading.
 /// `bundle = pair(tools, pair(cfg, pair(targets, pair(rounds, post_probes))))`.
 raw meta_standalone_inner :: {bundle : Tree} -> IO(Unit) :=> {
-	let (tools, (cfg, (targets, (rounds, post_probes)))) := bundle
-	_ <- IO.print("[standalone-elf64] start mode=inner")
-	res <- meta_run_loop(tools, cfg, targets, rounds)
-	_ <- IO.print(raw_str_concat([
-		"[standalone-elf64] inner done rounds=", raw_nat_to_str(raw_len(res))
-	]))
-	meta_run_post_probes_go(post_probes)
+	let (tools, (cfg0, (targets0, (rounds0, post_probes0)))) := bundle
+	argv <- IO.args
+	let cli := cli_parse_args_go(cli_empty, argv)
+	if (StandaloneCli.show_help(cli)) {
+		cli_print_help("inner")
+	} else {
+		let state_dir := cli_opt_or(StandaloneCli.state_dir(cli), MetaConfig.state_dir(cfg0))
+		let llm_cmd := cli_opt_or(StandaloneCli.llm_cmd(cli), MetaConfig.llm_cmd(cfg0))
+		let llm_args :=
+			if (StandaloneCli.llm_args_set(cli)) { raw_rev(StandaloneCli.llm_args_rev(cli)) }
+			else if (StandaloneCli.llm_cmd(cli).fst == "Some") { [] }
+			else { MetaConfig.llm_args(cfg0) }
+		let max_llm := cli_opt_or(StandaloneCli.llm_rounds(cli), MetaConfig.max_llm_rounds(cfg0))
+		let sim_k := cli_opt_or(StandaloneCli.sim_top_k(cli), MetaConfig.sim_top_k(cfg0))
+		let req_cert := cli_opt_or(StandaloneCli.require_cert(cli), MetaConfig.require_cert(cfg0))
+		let inst_live := cli_opt_or(StandaloneCli.install_live(cli), MetaConfig.install_live(cfg0))
+		let tgt_spd := cli_opt_or(StandaloneCli.target_speedup(cli), MetaConfig.target_speedup_pct(cfg0))
+		let rounds := cli_opt_or(StandaloneCli.rounds(cli), rounds0)
+		let cfg := MetaConfig.new(state_dir, llm_cmd, llm_args, max_llm, sim_k, req_cert, inst_live, tgt_spd)
+		let dyn_specs := raw_rev(StandaloneCli.targets_rev(cli))
+		let p_strs := raw_rev(StandaloneCli.probe_strs_rev(cli))
+		let p_nats := raw_rev(StandaloneCli.probe_nats_rev(cli))
+		targets <-
+			if (dyn_specs.is_nil) { IO.pure(targets0) }
+			else { cli_load_targets_io(p_strs, p_nats, dyn_specs, []) }
+		let post_probes := if (dyn_specs.is_nil) { post_probes0 } else { [] }
+		_ <- IO.print("[standalone-elf64] start mode=inner")
+		res <- meta_run_loop(tools, cfg, targets, rounds)
+		_ <- IO.print(raw_str_concat([
+			"[standalone-elf64] inner done rounds=", raw_nat_to_str(raw_len(res))
+		]))
+		meta_run_post_probes_go(post_probes)
+	}
 }
 
-/// Standalone ELF64 entry point running unchanged Stage 3 `meta_outer_loop` over Linux syscalls.
+/// Standalone ELF64 entry point running unchanged Stage 3 `meta_outer_loop` over Linux syscalls,
+/// with runtime `IO.args` flag overrides and on-disk `--train-target`/`--heldout-target` loading.
 /// `bundle = pair(base_handles, pair(ocfg, pair(init_spec, pair(train_tgts, pair(heldout_tgts, pair(rounds, post_probes))))))`.
 raw meta_standalone_outer :: {bundle : Tree} -> IO(Unit) :=> {
-	let (base_handles, (ocfg, (init_spec, (train_tgts, (heldout_tgts, (rounds, post_probes)))))) := bundle
-	_ <- IO.print("[standalone-elf64] start mode=outer")
-	res <- meta_outer_loop(base_handles, ocfg, init_spec, train_tgts, heldout_tgts, rounds)
-	let (final_spec, (final_eval, (prom, (roll, (llm_c, (inst_c, _)))))) := res
-	let (_, (ev_cyc, (ev_bytes, (ev_cert, _)))) := final_eval
-	_ <- IO.print(raw_str_concat(["[standalone-elf64] spec ", meta_spec_summary(final_spec)]))
-	_ <- IO.print(raw_str_concat([
-		"[standalone-elf64] outer done promoted=", raw_nat_to_str(prom),
-		" rolled_back=", raw_nat_to_str(roll),
-		" llm_calls=", raw_nat_to_str(llm_c),
-		" installed=", raw_nat_to_str(inst_c),
-		" all_cert=", if (ev_cert) { "true" } else { "false" },
-		" heldout_cyc=", meta_u64_to_str(ev_cyc),
-		" heldout_bytes=", raw_nat_to_str(ev_bytes)
-	]))
-	meta_run_post_probes_go(post_probes)
+	let (base_handles, (ocfg0, (init_spec0, (train0, (heldout0, (rounds0, post_probes0)))))) := bundle
+	argv <- IO.args
+	let cli := cli_parse_args_go(cli_empty, argv)
+	if (StandaloneCli.show_help(cli)) {
+		cli_print_help("outer")
+	} else {
+		let state_dir := cli_opt_or(StandaloneCli.state_dir(cli), MetaOuterConfig.state_dir(ocfg0))
+		let llm_cmd := cli_opt_or(StandaloneCli.llm_cmd(cli), MetaOuterConfig.llm_cmd(ocfg0))
+		let llm_args :=
+			if (StandaloneCli.llm_args_set(cli)) { raw_rev(StandaloneCli.llm_args_rev(cli)) }
+			else if (StandaloneCli.llm_cmd(cli).fst == "Some") { [] }
+			else { MetaOuterConfig.llm_args(ocfg0) }
+		let req_cert := cli_opt_or(StandaloneCli.require_cert(cli), MetaOuterConfig.require_cert(ocfg0))
+		let inst_live := cli_opt_or(StandaloneCli.install_live(cli), MetaOuterConfig.install_live(ocfg0))
+		let zero_llm := cli_opt_or(StandaloneCli.zero_llm(cli), MetaOuterConfig.enable_zero_llm_proposals(ocfg0))
+		let min_imp := cli_opt_or(StandaloneCli.min_improve_pct(cli), MetaOuterConfig.min_improve_pct(ocfg0))
+		let rounds := cli_opt_or(StandaloneCli.rounds(cli), rounds0)
+		let ocfg := MetaOuterConfig.new(state_dir, llm_cmd, llm_args, req_cert, inst_live, zero_llm, min_imp)
+		let init_spec :=
+			if (StandaloneCli.minimal_spec(cli)) { meta_spec_minimal(MetaOptSpec.cpu_model(init_spec0)) }
+			else { init_spec0 }
+		let p_strs := raw_rev(StandaloneCli.probe_strs_rev(cli))
+		let p_nats := raw_rev(StandaloneCli.probe_nats_rev(cli))
+		let tr_specs := raw_rev(StandaloneCli.train_rev(cli))
+		let ho_specs := raw_rev(StandaloneCli.heldout_rev(cli))
+		train_tgts <-
+			if (tr_specs.is_nil) { IO.pure(train0) }
+			else { cli_load_targets_io(p_strs, p_nats, tr_specs, []) }
+		heldout_tgts <-
+			if (ho_specs.is_nil) { IO.pure(heldout0) }
+			else { cli_load_targets_io(p_strs, p_nats, ho_specs, []) }
+		let post_probes := if (ho_specs.is_nil) { post_probes0 } else { [] }
+		_ <- IO.print("[standalone-elf64] start mode=outer")
+		res <- meta_outer_loop(base_handles, ocfg, init_spec, train_tgts, heldout_tgts, rounds)
+		let (final_spec, (final_eval, (prom, (roll, (llm_c, (inst_c, _)))))) := res
+		let (_, (ev_cyc, (ev_bytes, (ev_cert, _)))) := final_eval
+		_ <- IO.print(raw_str_concat(["[standalone-elf64] spec ", meta_spec_summary(final_spec)]))
+		_ <- IO.print(raw_str_concat([
+			"[standalone-elf64] outer done promoted=", raw_nat_to_str(prom),
+			" rolled_back=", raw_nat_to_str(roll),
+			" llm_calls=", raw_nat_to_str(llm_c),
+			" installed=", raw_nat_to_str(inst_c),
+			" all_cert=", if (ev_cert) { "true" } else { "false" },
+			" heldout_cyc=", meta_u64_to_str(ev_cyc),
+			" heldout_bytes=", raw_nat_to_str(ev_bytes)
+		]))
+		meta_run_post_probes_go(post_probes)
+	}
 }

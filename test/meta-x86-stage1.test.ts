@@ -275,9 +275,9 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
       expect(r0.winCycles).toBeLessThan(r0.baseCycles)
       expect(r0.installed).toBe(true)
 
-      // Stateful Round 1 kept the fast O(n) winner without re-calling the LLM or laundering `certified`!
+      // Stateful Round 1 kept the fast O(n) winner without re-calling the LLM; `fw_verify_alg_equiv` certifies `slow_rev -> rev_acc`!
       expect(r1.llmCalls).toBe(0)
-      expect(r1.certified).toBe(false)
+      expect(r1.certified).toBe(true)
       expect(r1.winCycles).toBeLessThan(r1.baseCycles)
       expect(r1.installed).toBe(true)
 
@@ -324,18 +324,20 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
         ws2.dispose()
       }
 
-      // Strict certification guard: uncertified multi-fn LLM rewrite is rejected & certified incumbent stays protected
+      // Strict certification guard:
+      //  (a) Sound algorithmic rewrite (`slow_rev -> rev_acc`) IS certified by `fw_verify_alg_equiv` under `requireCert: true`!
+      //  (b) Uncertified sample-overfitting / sneaky rewrite IS strictly rejected under `requireCert: true`!
       const ws3 = wasmEvalBackend.createSession() as unknown as WasmEvalSession
       try {
         const s3 = ws3 as unknown as Session<Tree>
         const fe3 = loadNativeFrontend(s3, { accelerateWasm: false, accelerateX86: true })
         const harness3 = loadX86CertHarness(ws3, ROOT)
-        let strictCalls = 0
-        const strictHost = new CapabilityGuardedHost(
+        let certCalls = 0
+        const soundHost = new CapabilityGuardedHost(
           new MemoryIoHost({
             cwd: dir,
             execHandler: () => {
-              strictCalls++
+              certCalls++
               return {
                 exitCode: 0,
                 stdout: "```disp\nraw let rec rev_acc := {xs, acc} => if (xs.is_nil) { acc } else { rev_acc(xs.tail, cons(xs.head, acc)) }\nraw slow_rev := {xs} => rev_acc(xs, [])\n```\n",
@@ -349,10 +351,10 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
             proc: { allowCommands: ["mock-llm"] },
           },
         )
-        const strictRes = await runDispMetaOptimizer({
+        const soundRes = await runDispMetaOptimizer({
           targets: [{ filePath: slowFile, fnName: "slow_rev", raw: true, weight: 1, makeSamples }],
           rounds: 1,
-          stateDir: "/strict",
+          stateDir: "/strict-sound",
           llmCmd: "mock-llm",
           maxLlmRounds: 1,
           simTopK: 2,
@@ -363,10 +365,58 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
           compiler,
           frontend: fe3,
           certHarness: harness3,
-          host: strictHost,
+          host: soundHost,
           repoRoot: ROOT,
         })
-        expect(strictCalls).toBe(1)
+        expect(certCalls).toBe(1)
+        const stSound = soundRes.rounds[0]!.targets[0]!
+        expect(stSound.certified).toBe(true)
+        expect(stSound.winner).toMatch(/^llm_r1\+x86_(opt|raw|memo)$/)
+        expect(stSound.winCycles).toBeLessThan(stSound.baseCycles)
+
+        // Sneaky sample-overfitting rewrite (matches both samples via branch, fails inductive proof) MUST be rejected!
+        let sneakyCalls = 0
+        const sneakyHost = new CapabilityGuardedHost(
+          new MemoryIoHost({
+            cwd: dir,
+            execHandler: () => {
+              sneakyCalls++
+              return {
+                exitCode: 0,
+                stdout: [
+                  "```disp",
+                  "raw let rec rev_acc := {xs, acc} => if (xs.is_nil) { acc } else { rev_acc(xs.tail, cons(xs.head, acc)) }",
+                  "raw slow_rev := {xs} => if (xs == \"abcd\") { \"dcba\" } else { rev_acc(xs, []) }",
+                  "```",
+                ].join("\n") + "\n",
+                stderr: "",
+              }
+            },
+          }),
+          {
+            ...DEFAULT_STDIO_CAPS,
+            fs: { allowAllRead: true, allowAllWrite: true },
+            proc: { allowCommands: ["mock-llm"] },
+          },
+        )
+        const strictRes = await runDispMetaOptimizer({
+          targets: [{ filePath: slowFile, fnName: "slow_rev", raw: true, weight: 1, makeSamples }],
+          rounds: 1,
+          stateDir: "/strict-sneaky",
+          llmCmd: "mock-llm",
+          maxLlmRounds: 1,
+          simTopK: 2,
+          requireCert: true,
+          installLive: false,
+          targetSpeedupPct: 300,
+          session: ws3,
+          compiler,
+          frontend: fe3,
+          certHarness: harness3,
+          host: sneakyHost,
+          repoRoot: ROOT,
+        })
+        expect(sneakyCalls).toBe(1)
         const st = strictRes.rounds[0]!.targets[0]!
         expect(st.certified).toBe(true)
         expect(st.winner).not.toContain("llm_")
