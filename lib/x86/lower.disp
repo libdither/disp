@@ -19,18 +19,29 @@ raw open use raw "isa.disp"
 
 raw export Enum.new("XBinOp", <
 	Add, Sub, Mul, And, Or, Xor, Shl, Shr,
-	Eq, LtU, LeU, LtS, LeS
+	Eq, LtU, LeU, LtS, LeS,
+	DivU, ModU, DivS, ModS,
+	FAdd, FSub, FMul, FDiv, FLt, FLe, FEq
+>)
+
+raw export Enum.new("XUnOp", <
+	FSqrt, I2F, F2I, FNeg
 >)
 
 raw export Enum.new("XIr", <
-	Var      : [Nat],
-	Const    : [U64],
-	Bin      : [XBinOp, XIr, XIr],
-	If       : [XIr, XIr, XIr],
-	Let      : [Nat, XIr, XIr],
-	MemLoad  : [XIr],
-	MemStore : [XIr, XIr, XIr],
-	TailCall : [List(XIr)]
+	Var       : [Nat],
+	Const     : [U64],
+	Bin       : [XBinOp, XIr, XIr],
+	If        : [XIr, XIr, XIr],
+	Let       : [Nat, XIr, XIr],
+	MemLoad   : [XIr],
+	MemStore  : [XIr, XIr, XIr],
+	TailCall  : [List(XIr)],
+	Un        : [XUnOp, XIr],
+	MemLoad8  : [XIr],
+	MemStore8 : [XIr, XIr, XIr],
+	While     : [XIr, XIr, XIr],
+	Seq       : [XIr, XIr]
 >)
 
 raw export Enum.new("XIrStep", <
@@ -49,23 +60,38 @@ raw let xir_lt_s := {a, b} => {
 
 raw let xir_bool_u64 := {b} => if (b) { U64.one } else { U64.zero }
 
+raw let xir_divmod_s := {a, b} => {
+	let sa := U64.bit_at(a, 63)
+	let sb := U64.bit_at(b, 63)
+	let ua := if (sa) { U64.sub(U64.zero, a) } else { a }
+	let ub := if (sb) { U64.sub(U64.zero, b) } else { b }
+	let (uq, ur) := U64.divmod_u(ua, ub)
+	let q := if (sa != sb) { U64.sub(U64.zero, uq) } else { uq }
+	let rem := if (sa) { U64.sub(U64.zero, ur) } else { ur }
+	pair(q, rem)
+}
+
 /// Evaluate a 64-bit `XBinOp` on two `U64` operands.
 raw xir_eval_bin :: {op : XBinOp, a : U64, b : U64} -> U64 :=>
 	match op {
-		Add => U64.add(a, b),
-		Sub => U64.sub(a, b),
-		Mul => U64.mul(a, b),
-		And => U64.bit_and(a, b),
-		Or  => U64.bit_or(a, b),
-		Xor => U64.bit_xor(a, b),
-		Shl => U64.shl(a, b),
-		Shr => U64.shr_u(a, b),
-		Eq  => xir_bool_u64(U64.eq(a, b)),
-		LtU => xir_bool_u64(U64.lt_u(a, b)),
-		LeU => xir_bool_u64(U64.le_u(a, b)),
-		LtS => xir_bool_u64(xir_lt_s(a, b)),
-		LeS => xir_bool_u64(xir_lt_s(a, b) || U64.eq(a, b)),
-		_   => U64.zero,
+		Add  => U64.add(a, b),
+		Sub  => U64.sub(a, b),
+		Mul  => U64.mul(a, b),
+		And  => U64.bit_and(a, b),
+		Or   => U64.bit_or(a, b),
+		Xor  => U64.bit_xor(a, b),
+		Shl  => U64.shl(a, b),
+		Shr  => U64.shr_u(a, b),
+		Eq   => xir_bool_u64(U64.eq(a, b)),
+		LtU  => xir_bool_u64(U64.lt_u(a, b)),
+		LeU  => xir_bool_u64(U64.le_u(a, b)),
+		LtS  => xir_bool_u64(xir_lt_s(a, b)),
+		LeS  => xir_bool_u64(xir_lt_s(a, b) || U64.eq(a, b)),
+		DivU => U64.div_u(a, b),
+		ModU => U64.rem_u(a, b),
+		DivS => xir_divmod_s(a, b).fst,
+		ModS => xir_divmod_s(a, b).snd,
+		_    => U64.zero,
 	}
 
 raw let rec xir_pad_env := {xs, n} =>
@@ -176,13 +202,21 @@ raw xir_eval :: {body : XIr, args : List(U64), mem : List(U64), fuel : Nat} -> X
 
 raw let x86_slot_reg := {slot} =>
 	match slot {
-		0 => Reg.RDI,
-		1 => Reg.RSI,
-		2 => Reg.RDX,
-		3 => Reg.RCX,
-		4 => Reg.R11,
-		_ => Reg.R9,
+		0  => Reg.RDI,
+		1  => Reg.RSI,
+		2  => Reg.RDX,
+		3  => Reg.RCX,
+		4  => Reg.R11,
+		5  => Reg.R9,
+		6  => Reg.RBX,
+		7  => Reg.RBP,
+		8  => Reg.R12,
+		9  => Reg.R13,
+		10 => Reg.R14,
+		_  => Reg.R15,
 	}
+
+raw let X86_F64_SIGN_BIT := U64.shl(U64.one, U64.of_nat(63))
 
 raw let x86_emit_cmp_bool := {neg_cc, pc} =>
 	(pc + 4, [
@@ -195,26 +229,103 @@ raw let x86_emit_cmp_bool := {neg_cc, pc} =>
 /// Emit x86-64 instructions for `RAX := RAX op R10`, returning `(next_pc, instrs)`.
 raw x86_emit_binop :: {op : XBinOp, pc : Nat} -> Pair(Nat, List(XInstr)) :=>
 	match op {
-		Add => (pc + 1, [XInstr.Add(Reg.RAX, Reg.R10)]),
-		Sub => (pc + 1, [XInstr.Sub(Reg.RAX, Reg.R10)]),
-		Mul => (pc + 1, [XInstr.IMul(Reg.RAX, Reg.R10)]),
-		And => (pc + 1, [XInstr.And(Reg.RAX, Reg.R10)]),
-		Or  => (pc + 1, [XInstr.Or(Reg.RAX, Reg.R10)]),
-		Xor => (pc + 1, [XInstr.Xor(Reg.RAX, Reg.R10)]),
-		Shl => (pc + 4, [
+		Add  => (pc + 1, [XInstr.Add(Reg.RAX, Reg.R10)]),
+		Sub  => (pc + 1, [XInstr.Sub(Reg.RAX, Reg.R10)]),
+		Mul  => (pc + 1, [XInstr.IMul(Reg.RAX, Reg.R10)]),
+		And  => (pc + 1, [XInstr.And(Reg.RAX, Reg.R10)]),
+		Or   => (pc + 1, [XInstr.Or(Reg.RAX, Reg.R10)]),
+		Xor  => (pc + 1, [XInstr.Xor(Reg.RAX, Reg.R10)]),
+		Shl  => (pc + 4, [
 			XInstr.Push(Reg.RCX), XInstr.MovReg(Reg.RCX, Reg.R10),
 			XInstr.ShlCl(Reg.RAX), XInstr.Pop(Reg.RCX)
 		]),
-		Shr => (pc + 4, [
+		Shr  => (pc + 4, [
 			XInstr.Push(Reg.RCX), XInstr.MovReg(Reg.RCX, Reg.R10),
 			XInstr.ShrCl(Reg.RAX), XInstr.Pop(Reg.RCX)
 		]),
-		Eq  => x86_emit_cmp_bool(Cond.NE, pc),
-		LtU => x86_emit_cmp_bool(Cond.AE, pc),
-		LeU => x86_emit_cmp_bool(Cond.A, pc),
-		LtS => x86_emit_cmp_bool(Cond.GE, pc),
-		LeS => x86_emit_cmp_bool(Cond.G, pc),
+		Eq   => x86_emit_cmp_bool(Cond.NE, pc),
+		LtU  => x86_emit_cmp_bool(Cond.AE, pc),
+		LeU  => x86_emit_cmp_bool(Cond.A, pc),
+		LtS  => x86_emit_cmp_bool(Cond.GE, pc),
+		LeS  => x86_emit_cmp_bool(Cond.G, pc),
+		DivU => (pc + 4, [
+			XInstr.Push(Reg.RDX), XInstr.Xor(Reg.RDX, Reg.RDX),
+			XInstr.DivU(Reg.R10), XInstr.Pop(Reg.RDX)
+		]),
+		ModU => (pc + 5, [
+			XInstr.Push(Reg.RDX), XInstr.Xor(Reg.RDX, Reg.RDX),
+			XInstr.DivU(Reg.R10), XInstr.MovReg(Reg.RAX, Reg.RDX), XInstr.Pop(Reg.RDX)
+		]),
+		DivS => (pc + 4, [
+			XInstr.Push(Reg.RDX), XInstr.Cqo,
+			XInstr.IDiv(Reg.R10), XInstr.Pop(Reg.RDX)
+		]),
+		ModS => (pc + 5, [
+			XInstr.Push(Reg.RDX), XInstr.Cqo,
+			XInstr.IDiv(Reg.R10), XInstr.MovReg(Reg.RAX, Reg.RDX), XInstr.Pop(Reg.RDX)
+		]),
+		FAdd => (pc + 4, [
+			XInstr.MovqToXmm(Xmm.XMM0, Reg.RAX), XInstr.MovqToXmm(Xmm.XMM1, Reg.R10),
+			XInstr.Addsd(Xmm.XMM0, Xmm.XMM1), XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0)
+		]),
+		FSub => (pc + 4, [
+			XInstr.MovqToXmm(Xmm.XMM0, Reg.RAX), XInstr.MovqToXmm(Xmm.XMM1, Reg.R10),
+			XInstr.Subsd(Xmm.XMM0, Xmm.XMM1), XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0)
+		]),
+		FMul => (pc + 4, [
+			XInstr.MovqToXmm(Xmm.XMM0, Reg.RAX), XInstr.MovqToXmm(Xmm.XMM1, Reg.R10),
+			XInstr.Mulsd(Xmm.XMM0, Xmm.XMM1), XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0)
+		]),
+		FDiv => (pc + 4, [
+			XInstr.MovqToXmm(Xmm.XMM0, Reg.RAX), XInstr.MovqToXmm(Xmm.XMM1, Reg.R10),
+			XInstr.Divsd(Xmm.XMM0, Xmm.XMM1), XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0)
+		]),
+		FLt => (pc + 6, [
+			XInstr.MovqToXmm(Xmm.XMM0, Reg.RAX), XInstr.MovqToXmm(Xmm.XMM1, Reg.R10),
+			XInstr.MovImm(Reg.RAX, U64.zero),
+			XInstr.Ucomisd(Xmm.XMM1, Xmm.XMM0),
+			XInstr.Jcc(Cond.BE, pc + 6),
+			XInstr.MovImm(Reg.RAX, U64.one)
+		]),
+		FLe => (pc + 6, [
+			XInstr.MovqToXmm(Xmm.XMM0, Reg.RAX), XInstr.MovqToXmm(Xmm.XMM1, Reg.R10),
+			XInstr.MovImm(Reg.RAX, U64.zero),
+			XInstr.Ucomisd(Xmm.XMM1, Xmm.XMM0),
+			XInstr.Jcc(Cond.B, pc + 6),
+			XInstr.MovImm(Reg.RAX, U64.one)
+		]),
+		FEq => (pc + 7, [
+			XInstr.MovqToXmm(Xmm.XMM0, Reg.RAX), XInstr.MovqToXmm(Xmm.XMM1, Reg.R10),
+			XInstr.MovImm(Reg.RAX, U64.zero),
+			XInstr.Ucomisd(Xmm.XMM0, Xmm.XMM1),
+			XInstr.Jcc(Cond.NE, pc + 7),
+			XInstr.Jcc(Cond.B, pc + 7),
+			XInstr.MovImm(Reg.RAX, U64.one)
+		]),
 		_   => (pc + 1, [XInstr.Nop]),
+	}
+
+/// Emit x86-64 instructions for unary `RAX := op(RAX)`, returning `(next_pc, instrs)`.
+raw x86_emit_unop :: {op : XUnOp, pc : Nat} -> Pair(Nat, List(XInstr)) :=>
+	match op {
+		FSqrt => (pc + 3, [
+			XInstr.MovqToXmm(Xmm.XMM0, Reg.RAX),
+			XInstr.Sqrtsd(Xmm.XMM0, Xmm.XMM0),
+			XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0)
+		]),
+		I2F => (pc + 2, [
+			XInstr.Cvtsi2sd(Xmm.XMM0, Reg.RAX),
+			XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0)
+		]),
+		F2I => (pc + 2, [
+			XInstr.MovqToXmm(Xmm.XMM0, Reg.RAX),
+			XInstr.Cvttsd2si(Reg.RAX, Xmm.XMM0)
+		]),
+		FNeg => (pc + 2, [
+			XInstr.MovImm(Reg.R10, X86_F64_SIGN_BIT),
+			XInstr.Xor(Reg.RAX, Reg.R10)
+		]),
+		_ => (pc + 1, [XInstr.Nop]),
 	}
 
 raw let rec x86_pop_args_rev := {idx, acc} =>
@@ -224,43 +335,48 @@ raw let rec x86_pop_args_rev := {idx, acc} =>
 	}
 
 raw mutual {
-	let x86_push_args := {xs, cur_pc, chunks_rev} =>
+	let x86_push_args := {xs, cur_pc, base_pc, chunks_rev} =>
 		match xs {
 			[] => (cur_pc, raw_str_concat(raw_rev(chunks_rev))),
 			[h, ...tl] => {
-				let (p1, ce) := x86_lower_expr(h, cur_pc)
-				x86_push_args(tl, p1 + 1, [ce ++ [XInstr.Push(Reg.RAX)], ...chunks_rev])
+				let (p1, ce) := x86_lower_expr_at(h, cur_pc, base_pc)
+				x86_push_args(tl, p1 + 1, base_pc, [ce ++ [XInstr.Push(Reg.RAX)], ...chunks_rev])
 			},
 		}
 
-	let x86_lower_expr := {expr, pc} =>
+	let x86_lower_expr_at := {expr, pc, base_pc} =>
 		match expr {
 			Var(slot) => (pc + 1, [XInstr.MovReg(Reg.RAX, x86_slot_reg(slot))]),
 			Const(w) => (pc + 1, [XInstr.MovImm(Reg.RAX, w)]),
 			Bin(op, lhs, rhs) => {
-				let (pc1, c_lhs) := x86_lower_expr(lhs, pc)
-				let (pc2, c_rhs) := x86_lower_expr(rhs, pc1 + 1)
+				let (pc1, c_lhs) := x86_lower_expr_at(lhs, pc, base_pc)
+				let (pc2, c_rhs) := x86_lower_expr_at(rhs, pc1 + 1, base_pc)
 				let (pc3, c_op) := x86_emit_binop(op, pc2 + 2)
 				let code := c_lhs ++ [XInstr.Push(Reg.RAX), ...c_rhs]
 					++ [XInstr.MovReg(Reg.R10, Reg.RAX), XInstr.Pop(Reg.RAX), ...c_op]
 				(pc3, code)
 			},
+			Un(op, arg) => {
+				let (pc1, c_arg) := x86_lower_expr_at(arg, pc, base_pc)
+				let (pc2, c_op) := x86_emit_unop(op, pc1)
+				(pc2, c_arg ++ c_op)
+			},
 			If(c, th, el) => {
-				let (pc1, c_cond) := x86_lower_expr(c, pc)
-				let (pc2, c_th) := x86_lower_expr(th, pc1 + 2)
+				let (pc1, c_cond) := x86_lower_expr_at(c, pc, base_pc)
+				let (pc2, c_th) := x86_lower_expr_at(th, pc1 + 2, base_pc)
 				let else_pc := pc2 + 1
-				let (end_pc, c_el) := x86_lower_expr(el, else_pc)
+				let (end_pc, c_el) := x86_lower_expr_at(el, else_pc, base_pc)
 				let code := c_cond ++ [XInstr.Test(Reg.RAX, Reg.RAX), XInstr.Jcc(Cond.E, else_pc), ...c_th]
 					++ [XInstr.Jmp(end_pc), ...c_el]
 				(end_pc, code)
 			},
 			Let(slot, rhs, body) => {
-				let (pc1, c_rhs) := x86_lower_expr(rhs, pc)
-				let (pc2, c_body) := x86_lower_expr(body, pc1 + 1)
+				let (pc1, c_rhs) := x86_lower_expr_at(rhs, pc, base_pc)
+				let (pc2, c_body) := x86_lower_expr_at(body, pc1 + 1, base_pc)
 				(pc2, c_rhs ++ [XInstr.MovReg(x86_slot_reg(slot), Reg.RAX), ...c_body])
 			},
 			MemLoad(idx_e) => {
-				let (pc1, c_idx) := x86_lower_expr(idx_e, pc)
+				let (pc1, c_idx) := x86_lower_expr_at(idx_e, pc, base_pc)
 				let code := c_idx ++ [
 					XInstr.ShlImm(Reg.RAX, 3),
 					XInstr.Add(Reg.RAX, Reg.R8),
@@ -269,9 +385,9 @@ raw mutual {
 				(pc1 + 3, code)
 			},
 			MemStore(idx_e, val_e, body) => {
-				let (pc1, c_idx) := x86_lower_expr(idx_e, pc)
-				let (pc2, c_val) := x86_lower_expr(val_e, pc1 + 1)
-				let (pc3, c_body) := x86_lower_expr(body, pc2 + 5)
+				let (pc1, c_idx) := x86_lower_expr_at(idx_e, pc, base_pc)
+				let (pc2, c_val) := x86_lower_expr_at(val_e, pc1 + 1, base_pc)
+				let (pc3, c_body) := x86_lower_expr_at(body, pc2 + 5, base_pc)
 				let store_seq := [
 					XInstr.MovReg(Reg.R10, Reg.RAX),
 					XInstr.Pop(Reg.RAX),
@@ -281,20 +397,69 @@ raw mutual {
 				]
 				(pc3, c_idx ++ [XInstr.Push(Reg.RAX), ...c_val] ++ store_seq ++ c_body)
 			},
+			MemLoad8(byte_idx_e) => {
+				let (pc1, c_idx) := x86_lower_expr_at(byte_idx_e, pc, base_pc)
+				let code := c_idx ++ [
+					XInstr.Add(Reg.RAX, Reg.R8),
+					XInstr.Load8U(Reg.RAX, Reg.RAX, 0)
+				]
+				(pc1 + 2, code)
+			},
+			MemStore8(byte_idx_e, val_e, body) => {
+				let (pc1, c_idx) := x86_lower_expr_at(byte_idx_e, pc, base_pc)
+				let (pc2, c_val) := x86_lower_expr_at(val_e, pc1 + 1, base_pc)
+				let (pc3, c_body) := x86_lower_expr_at(body, pc2 + 4, base_pc)
+				let store_seq := [
+					XInstr.MovReg(Reg.R10, Reg.RAX),
+					XInstr.Pop(Reg.RAX),
+					XInstr.Add(Reg.RAX, Reg.R8),
+					XInstr.Store8(Reg.RAX, 0, Reg.R10)
+				]
+				(pc3, c_idx ++ [XInstr.Push(Reg.RAX), ...c_val] ++ store_seq ++ c_body)
+			},
+			While(c, loop_body, cont) => {
+				let (pc1, c_cond) := x86_lower_expr_at(c, pc, base_pc)
+				let (pc2, c_loop) := x86_lower_expr_at(loop_body, pc1 + 2, base_pc)
+				let end_pc := pc2 + 1
+				let (pc3, c_cont) := x86_lower_expr_at(cont, end_pc, base_pc)
+				let code := c_cond ++ [XInstr.Test(Reg.RAX, Reg.RAX), XInstr.Jcc(Cond.E, end_pc), ...c_loop]
+					++ [XInstr.Jmp(pc), ...c_cont]
+				(pc3, code)
+			},
+			Seq(a, b) => {
+				let (pc1, ca) := x86_lower_expr_at(a, pc, base_pc)
+				let (pc2, cb) := x86_lower_expr_at(b, pc1, base_pc)
+				(pc2, ca ++ cb)
+			},
 			TailCall(arg_exprs) => {
-				let (pc1, c_push) := x86_push_args(arg_exprs, pc, [])
+				let (pc1, c_push) := x86_push_args(arg_exprs, pc, base_pc, [])
 				let arity := raw_len(arg_exprs)
 				let c_pops := raw_rev(x86_pop_args_rev(arity, []))
-				(pc1 + arity + 1, c_push ++ c_pops ++ [XInstr.Jmp(0)])
+				(pc1 + arity + 1, c_push ++ c_pops ++ [XInstr.Jmp(base_pc)])
 			},
 			_ => (pc + 1, [XInstr.Nop]),
 		}
 }
 
-/// Lower an `XIr` function body into a standalone x86-64 `List(XInstr)` ending in `Ret`.
+/// Lower an `XIr` function body (slots 0..5, caller-saved) into a standalone x86-64 `List(XInstr)` ending in `Ret`.
 raw x86_lower_ir :: {body : XIr} -> List(XInstr) :=> {
-	let (_, code) := x86_lower_expr(body, 0)
+	let (_, code) := x86_lower_expr_at(body, 0, 0)
 	code ++ [XInstr.Ret]
+}
+
+/// Lower an `XIr` function body with 12 register slots (`0..5` caller-saved + `6..11` callee-saved `RBX..R15`).
+raw x86_lower_ir_regs12 :: {body : XIr} -> List(XInstr) :=> {
+	let prologue := [
+		XInstr.Push(Reg.RBX), XInstr.Push(Reg.RBP), XInstr.Push(Reg.R12),
+		XInstr.Push(Reg.R13), XInstr.Push(Reg.R14), XInstr.Push(Reg.R15)
+	]
+	let epilogue := [
+		XInstr.Pop(Reg.R15), XInstr.Pop(Reg.R14), XInstr.Pop(Reg.R13),
+		XInstr.Pop(Reg.R12), XInstr.Pop(Reg.RBP), XInstr.Pop(Reg.RBX),
+		XInstr.Ret
+	]
+	let (_, code) := x86_lower_expr_at(body, 6, 6)
+	prologue ++ code ++ epilogue
 }
 
 // ---- 4. Word-subset bridge from Disp `FO_IR` (`lib/wasm/fo_compiler.disp`) -> `XIr`

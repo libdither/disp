@@ -1,0 +1,80 @@
+// Native x86-64 Rabinowitz-Wagon Pi-Digits Spigot (`lib/bench/pidigits_x86.disp`).
+// Exercises hardware 64-bit `DivU`/`ModU`, `Mul`, `MemLoad`/`MemStore`, and `Store8` in a standalone ELF64 binary.
+// Usage: `./pidigits_x86 [N]` (default N = 1000 -> prints exact first N digits of pi).
+raw open use raw "../prelude.disp"
+raw open use raw "../x86/lower.disp"
+raw open use raw "xir_dsl.disp"
+
+// Linear memory layout:
+//   [0 .. 65535]     stdout output buffer (ASCII digits + `\n`)
+//   words [8192 ..]  spigot array `a[0 .. len-1]` (64-bit words, starting at byte 65536)
+
+raw let PIDIGITS_DEFAULT_N := XIr.Const(u64_be(0, 0, 0, 0, 0, 0, 3, 232)) // 1000
+raw let PIDIGITS_ARR_BASE  := XIr.Const(u64_be(0, 0, 0, 0, 0, 0, 32, 0))  // word 8192 (byte 65536)
+
+/// Spigot pi-digits `XIr` body: RDI = N (default 1000), writes N ASCII digits + `\n` to `[R8..R8+RAX)`.
+raw pidigits_x86_ir :: XIr := xseq([
+	xif(xeq(xv(0), xk(0)), xset(0, PIDIGITS_DEFAULT_N), xk(0)),
+	// s1 = len = (10 * n) / 3 + 1
+	xset(1, xadd(xdivu(xmul(xv(0), xk(10)), xk(3)), xk(1))),
+	// Init a[0..len-1] = 2
+	xset(2, xk(0)),
+	xwhile(xltu(xv(2), xv(1)), xseq([
+		xst(xadd(PIDIGITS_ARR_BASE, xv(2)), xk(2)),
+		xset(2, xadd(xv(2), xk(1)))
+	])),
+	// s2 = out_pos = 0, s3 = nines = 0, s4 = predigit = 0, s5 = j = 1
+	xset(2, xk(0)),
+	xset(3, xk(0)),
+	xset(4, xk(0)),
+	xset(5, xk(1)),
+	xwhile(xleu(xv(5), xv(0)), xseq([
+		// s6 = q = 0, s7 = i = len
+		xset(6, xk(0)),
+		xset(7, xv(1)),
+		xwhile(xltu(xk(0), xv(7)), xseq([
+			// idx = i - 1 (s8), x = 10 * a[idx] + q * i (s9), d = 2 * i - 1 (s10)
+			xset(8, xsub(xv(7), xk(1))),
+			xset(9, xadd(xmul(xld(xadd(PIDIGITS_ARR_BASE, xv(8))), xk(10)), xmul(xv(6), xv(7)))),
+			xset(10, xsub(xmul(xv(7), xk(2)), xk(1))),
+			xst(xadd(PIDIGITS_ARR_BASE, xv(8)), xmodu(xv(9), xv(10))),
+			xset(6, xdivu(xv(9), xv(10))),
+			xset(7, xv(8))
+		])),
+		xst(PIDIGITS_ARR_BASE, xmodu(xv(6), xk(10))),
+		xset(6, xdivu(xv(6), xk(10))),
+		xif(xeq(xv(6), xk(9)),
+			xset(3, xadd(xv(3), xk(1))),
+			xif(xeq(xv(6), xk(10)),
+				xseq([
+					xst8(xv(2), xadd(xk(49), xv(4))),
+					xset(2, xadd(xv(2), xk(1))),
+					xwhile(xltu(xk(0), xv(3)), xseq([
+						xst8(xv(2), xk(48)),
+						xset(2, xadd(xv(2), xk(1))),
+						xset(3, xsub(xv(3), xk(1)))
+					])),
+					xset(4, xk(0))
+				]),
+				xseq([
+					xif(xltu(xk(1), xv(5)),
+						xseq([xst8(xv(2), xadd(xk(48), xv(4))), xset(2, xadd(xv(2), xk(1)))]),
+						xk(0)),
+					xwhile(xltu(xk(0), xv(3)), xseq([
+						xst8(xv(2), xk(57)),
+						xset(2, xadd(xv(2), xk(1))),
+						xset(3, xsub(xv(3), xk(1)))
+					])),
+					xset(4, xv(6))
+				]))),
+		xset(5, xadd(xv(5), xk(1)))
+	])),
+	// Emit final predigit + `\n`
+	xst8(xv(2), xadd(xk(48), xv(4))),
+	xset(2, xadd(xv(2), xk(1))),
+	xst8(xv(2), xk(10)),
+	xadd(xv(2), xk(1))
+])
+
+/// Standalone zero-libc Linux x86-64 ELF64 binary (4 MiB demand-paged arena).
+raw pidigits_x86_elf :: List(Nat) := xir_compile_elf64_out(pidigits_x86_ir, 4)

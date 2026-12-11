@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-11T03:53:54.159Z",
+  "generatedAt": "2026-12-11T07:15:58.819Z",
   "metric": {
     "name": "Fixed-Box Dominated Hypervolume",
     "symbol": "HV_d^(1/d)",
@@ -13413,7 +13413,7 @@
       "tierNote": "471-LOC Lean/Rocq-proved kernel + 12/12 proof pilot; end-to-end compiled .disp execution benchmarks not yet recorded",
       "isDisp": true,
       "isIdeal": false,
-      "execDomsCount": 0,
+      "execDomsCount": 1,
       "execHv": null,
       "execSafeHv": null,
       "univHv": null,
@@ -13423,8 +13423,8 @@
           "score": null,
           "rawValue": null,
           "headline": "—",
-          "subline": "12/12 proofs · exec unmeasured",
-          "tasksCount": 0,
+          "subline": "Startup only · 1/4 exec suites",
+          "tasksCount": 1,
           "lowerBetter": false
         },
         "speed": {
@@ -13438,6 +13438,7 @@
           "score": null,
           "rawValue": null,
           "headline": "—",
+          "subline": "1.4 MB idle · workloads unmeasured",
           "tasksCount": 0,
           "lowerBetter": true
         },
@@ -13456,10 +13457,11 @@
           "lowerBetter": false
         },
         "startup": {
-          "score": null,
-          "rawValue": null,
-          "headline": "—",
-          "tasksCount": 0,
+          "score": 83.4,
+          "rawValue": 1.46,
+          "headline": "1.5 ms",
+          "subline": "1.4 MB RSS",
+          "tasksCount": 1,
           "lowerBetter": true
         },
         "trust": {
@@ -13475,7 +13477,11 @@
       "d2": null,
       "d3": null,
       "d3Safe": null,
-      "d4": null,
+      "d4": {
+        "hv": 83.4,
+        "startupMs": 1.46,
+        "minRamMb": 1.45
+      },
       "d5": {
         "hv": null,
         "passPct": null,
@@ -13487,6 +13493,21 @@
         "src": "471-LOC kernel proved in Lean 4 & Rocq 9; 12/12 VerifyThis/Vericoding-style pilot theorems pass. 12,504-spec automated Vericoding suite not yet run (kept unmeasured, not conflated with pilot)."
       },
       "tasks": {
+        "d4:helloworld": {
+          "benchmarkId": "d4:helloworld",
+          "hv": 83.4,
+          "primaryVal": 1.46,
+          "primaryDisplay": "1.5 ms",
+          "secondaryDisplay": "1.4 MB RSS · x86-64 ELF64 (16 KB, zero-libc, kernel-checked IO)",
+          "memMb": 1.4,
+          "variant": "x86-64 ELF64 (16 KB, zero-libc, kernel-checked IO)",
+          "provenance": {
+            "kind": "local",
+            "label": "Numbers · Cold start",
+            "cellId": "disp-d4:helloworld:startupMs",
+            "sourceFile": "lib/bench/helloworld.disp"
+          }
+        },
         "d5:vericoding": {
           "benchmarkId": "d5:vericoding",
           "hv": null,
@@ -13955,7 +13976,7 @@
   "selfRunCounts": {
     "dispClbg": 10,
     "dispD3": 4,
-    "dispD4": 0,
+    "dispD4": 1,
     "dispD5Pilot": 12
   }
 }
