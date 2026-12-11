@@ -43,6 +43,7 @@ export const manifest = [
   { id: 'records', file: 'records.disp', label: 'Records, sums & effects', kernel: true, landing: true },
   { id: 'proofs', file: 'proofs.disp', label: 'Proofs, induction & opacity', kernel: true, landing: true },
   { id: 'universe', file: 'universe.disp', label: 'Who checks the types?', kernel: true, landing: true },
+  { id: 'showcase', file: 'showcase.disp', label: 'Showcase (homepage)', kernel: true, landing: true },
   { id: 'hello', file: 'hello-card.disp', label: 'Hello (landing card)', kernel: true, landing: true }
 ]
 
