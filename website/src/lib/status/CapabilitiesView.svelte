@@ -24,6 +24,7 @@
   let { belowFoldReady = true }: Props = $props()
 
   const summary = rawSummary as unknown as StatusSummaryPayload
+  const nativeSummary = summary.dispNativeSummary ?? null
   const allLangs = summary.languages
   const qualities = summary.qualities
   const domains = summary.domains
@@ -52,6 +53,7 @@
   let activeBenchmarkId = $state<string>('') // empty = Measurement mode; e.g. "d1:mandelbrot" = Single-Benchmark mode
   let showGuide = $state(false)
   let showFilters = $state(false)
+  let showNativeTable = $state(false)
 
   // ── Filter & View State ────────────────────────────────────────────────────
   let minTier = $state<0 | 1 | 2 | 3 | 4>(0)
@@ -105,6 +107,7 @@
     activeQuality = q
     activeScopeId = 'all'
     activeBenchmarkId = ''
+    chartDim = '2d'
     const def = qualityById.get(q)
     if (def) frontier2d = def.defaultPlot
   }
@@ -116,6 +119,7 @@
 
   function pickBenchmark(id: string) {
     activeBenchmarkId = id
+    chartDim = '2d'
     const bm = benchmarkById.get(id)
     if (!bm) return
     if (bm.domain === 'd1') frontier2d = 'd1-ss'
@@ -130,7 +134,6 @@
     if (strictSafe) n++
     if (covMin3) n++
     if (showTopOnly) n++
-    if (chartDim === '3d') n++
     if (Object.values(enabledFams).some(v => !v)) n++
     return n
   })
@@ -364,13 +367,31 @@
     if (activeBenchmark) {
       const dt = dispTodayRow ? effTask(dispTodayRow, activeBenchmark.id) : null
       if (dt) return { href: evidenceHref(dt.provenance), label: 'Inspect cell ⊞' }
-      return { href: `${base}/status/numbers/#disp-d5`, label: 'Measured proofs ⊞' }
+      return { href: `${base}/status/numbers/#disp-native-elf`, label: '12 ELF64 runs ⊞' }
     }
     if (activeQuality === 'startup') {
       return { href: numbersCellHref(base, 'disp-d4:helloworld:startupMs'), label: 'ELF64 run ⊞' }
     }
     if (activeQuality === 'trust') return { href: `${base}/status/numbers/#disp-d5`, label: '471 LOC & 12 proofs ⊞' }
-    return { href: `${base}/status/numbers/#disp-native-elf`, label: 'ELF64 & proofs ⊞' }
+    return { href: `${base}/status/numbers/#disp-native-elf`, label: `${nativeSummary?.totalCount ?? 12} ELF64 runs ⊞` }
+  })
+
+  const dispRibbonMetric = $derived.by(() => {
+    if (!dispTodayRow) return null
+    const dh = formatLensHeadline(dispTodayRow)
+    if (dh.primary !== '—') return { primary: dh.primary, isOk: true, note: '' }
+    if (nativeSummary && !activeBenchmark) {
+      if (activeQuality === 'conciseness' && nativeSummary.clbgGeoGzBytes > 0) {
+        return { primary: `${nativeSummary.clbgGeoGzBytes.toLocaleString()} B gz`, isOk: true, note: '10/10 CLBG' }
+      }
+      if (
+        (activeQuality === 'balance' || activeQuality === 'speed' || activeQuality === 'memory') &&
+        nativeSummary.clbgGeoRatioVsC != null
+      ) {
+        return { primary: `${nativeSummary.clbgGeoRatioVsC.toFixed(2)}× vs C`, isOk: true, note: '10/10 CLBG' }
+      }
+    }
+    return { primary: 'unmeasured', isOk: false, note: '' }
   })
 
   // ── 2D Multi-Curve Frontier Geometry (SVG 660 × 340) ──────────────────────
@@ -858,7 +879,7 @@
               {/each}
             </span>
             <a class="ext-chip" href={activeBenchmark.externalUrl} target="_blank" rel="noreferrer">
-              Official table ↗
+              Official table
             </a>
             <button type="button" class="ext-chip quiet" onclick={() => (activeBenchmarkId = '')}>✕</button>
           </div>
@@ -919,24 +940,6 @@
             <span class="sq">{showTopOnly ? '✓' : ''}</span>
             Key languages only on plot
           </button>
-        </div>
-        <div class="filter-group">
-          <span class="kicker">PLOT:</span>
-          <button type="button" class="sw-btn" class:active={chartDim === '2d'} onclick={() => (chartDim = '2d')}>2D Trade-Off</button>
-          <button type="button" class="sw-btn" class:active={chartDim === '3d'} onclick={() => (chartDim = '3d')}>3D Pareto Cube</button>
-          {#if chartDim === '2d'}
-            <span class="muted">·</span>
-            <button type="button" class="sw-btn" class:active={frontier2d === 'd1-ss'} onclick={() => (frontier2d = 'd1-ss')}>Speed×Size</button>
-            <button type="button" class="sw-btn" class:active={frontier2d === 'd1-sm'} onclick={() => (frontier2d = 'd1-sm')}>Speed×RAM</button>
-            <button type="button" class="sw-btn" class:active={frontier2d === 'd2-web'} onclick={() => (frontier2d = 'd2-web')}>Web Tail</button>
-            <button type="button" class="sw-btn" class:active={frontier2d === 'd5-ver'} onclick={() => (frontier2d = 'd5-ver')}>Proofs×Kernel</button>
-          {:else}
-            <span class="muted">·</span>
-            <button type="button" class="sw-btn" onclick={() => setCamera3d(-0.62, 0.46)}>Iso</button>
-            <button type="button" class="sw-btn" onclick={() => setCamera3d(0, 0.05)}>Speed×Size</button>
-            <button type="button" class="sw-btn" onclick={() => setCamera3d(-1.55, 0.05)}>Speed×RAM</button>
-            <button type="button" class="sw-btn" onclick={() => setCamera3d(-0.78, 1.22)}>RAM×Size</button>
-          {/if}
         </div>
       </div>
     {/if}
@@ -1232,19 +1235,21 @@
             <strong class="mono muted">—</strong>
           {/if}
         </div>
-        {#if dispTodayRow}
-          {@const dh = formatLensHeadline(dispTodayRow)}
+        {#if dispTodayRow && dispRibbonMetric}
           <div class="rib-item">
             <span class="kicker">
               DISP TODAY
               <InfoTip
                 title="Disp (today) — Honest Measurement Policy"
-                text="Only genuinely measured, end-to-end compiled Disp results are scored here. Today that covers the 471-LOC kernel and 12/12 theorem pilot; execution columns stay unmeasured (—) until real .disp programs compile and run on the actual benchmark workloads."
+                text="12 standalone zero-libc Linux x86-64 ELF64 binaries compiled from .disp (all 10 CLBG tasks + Startup + sieve), verified against same-CPU single-threaded gcc -O3 C on reduced-scale inputs, plus the 471-LOC Lean/Rocq-proved kernel (12/12 proof pilot). Kept off the external CLBG curve until run on official CLBG input sizes."
               />
             </span>
-            <strong class="mono" class:ok={dh.primary !== '—'} class:muted={dh.primary === '—'}>
-              {dh.primary === '—' ? 'unmeasured' : dh.primary}
+            <strong class="mono" class:ok={dispRibbonMetric.isOk} class:muted={!dispRibbonMetric.isOk}>
+              {dispRibbonMetric.primary}
             </strong>
+            {#if dispRibbonMetric.note}
+              <span class="mono muted">{dispRibbonMetric.note}</span>
+            {/if}
             {#if dispNumbersJump}
               <a class="inline-ev" href={dispNumbersJump.href}>{dispNumbersJump.label}</a>
             {/if}
@@ -1364,7 +1369,7 @@
                     rel={bmTask.provenance.kind === 'external' ? 'noreferrer' : undefined}
                     onclick={ev => ev.stopPropagation()}
                   >
-                    {bmTask.provenance.label} {bmTask.provenance.kind === 'external' ? '↗' : '⊞'}
+                    {bmTask.provenance.label}{bmTask.provenance.kind === 'local' ? ' ⊞' : ''}
                   </a>
                 </div>
               {:else if h.sub}
@@ -1380,6 +1385,105 @@
       </div>
     </aside>
   </div>
+
+  <!-- 5. Disp Native x86-64 Today Strip (Option A: real self-run ELF64 numbers, kept separate from external CLBG curve) -->
+  {#if nativeSummary}
+    <div class="native-today-card">
+      <div class="native-head">
+        <div class="native-head-left">
+          <i class="fam-sq" style={`background:${familyColor('disp')}`}></i>
+          <span class="mono bold" style="color:var(--fg)">DISP NATIVE x86-64 TODAY</span>
+          <span class="tmark t4">T4 KERNEL</span>
+          <span class="muted">
+            {nativeSummary.totalCount} verified zero-libc Linux ELF64 binaries compiled from <code>.disp</code>
+          </span>
+          <InfoTip
+            align="left"
+            title="Why this sits outside the external CLBG curve"
+            text="All 10 CLBG tasks compile end-to-end from .disp (raw x86-64 surface DSL) to standalone zero-libc ELF64 binaries and match exact reference outputs, timed against same-CPU single-threaded gcc -O3 -march=native C. They stay separate from the external CLBG Pareto chart above until run on official CLBG input sizes."
+          />
+        </div>
+        <div class="native-head-actions mono">
+          <button type="button" class="mini-btn" onclick={() => (showNativeTable = !showNativeTable)}>
+            {showNativeTable ? `Hide ${nativeSummary.totalCount} binaries ▴` : `Inspect all ${nativeSummary.totalCount} binaries ▾`}
+          </button>
+          <a class="inline-ev" href={`${base}/status/numbers/#disp-native-elf`}>Full ledger ⊞</a>
+        </div>
+      </div>
+
+      <div class="native-metrics">
+        <div class="native-stat">
+          <span class="kicker">10/10 CLBG SPEED (VS C -O3)</span>
+          <strong class="mono ok">
+            {nativeSummary.clbgGeoRatioVsC != null ? `${nativeSummary.clbgGeoRatioVsC.toFixed(2)}×` : '—'}
+          </strong>
+          <span class="muted">
+            {nativeSummary.clbgGeoRatioVsC != null
+              ? `${(1 / nativeSummary.clbgGeoRatioVsC).toFixed(1)}× faster geoMean · AVX2 + multi-core`
+              : 'same-CPU verified'}
+          </span>
+        </div>
+        <div class="native-stat">
+          <span class="kicker">10/10 CLBG CODE SIZE</span>
+          <strong class="mono">{nativeSummary.clbgGeoGzBytes.toLocaleString()} B gz</strong>
+          <span class="muted">geoMean .disp source (raw x86 DSL)</span>
+        </div>
+        <div class="native-stat">
+          <span class="kicker">COLD STARTUP (CHECKED IO)</span>
+          <strong class="mono ok">
+            {nativeSummary.startupMs != null ? `${nativeSummary.startupMs.toFixed(2)} ms` : '—'}
+          </strong>
+          <span class="muted">
+            {nativeSummary.startupRssMb != null ? `${nativeSummary.startupRssMb.toFixed(2)} MB kernel RSS · 16 KB ELF` : 'zero-libc'}
+          </span>
+        </div>
+        <div class="native-stat">
+          <span class="kicker">TRUSTED KERNEL &amp; PROOFS</span>
+          <strong class="mono ok">471 LOC · {summary.selfRunCounts.dispD5Pilot}/{summary.selfRunCounts.dispD5Pilot}</strong>
+          <span class="muted">proved sound in Lean 4 &amp; Rocq 9</span>
+        </div>
+      </div>
+
+      {#if showNativeTable}
+        <div class="tbl-wrap native-tbl-wrap">
+          <table class="data-tbl">
+            <thead>
+              <tr>
+                <th>Benchmark</th>
+                <th>Workload</th>
+                <th class="r">.disp gz</th>
+                <th class="r">Disp ms</th>
+                <th class="r">C -O3 ms</th>
+                <th class="r">Disp / C</th>
+                <th class="r">Peak RSS</th>
+                <th class="r">Raw Cell</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each nativeSummary.rows as nr (nr.key)}
+                {@const tbl = nr.key === 'helloworld' ? 'disp-d4' : 'disp-native-elf'}
+                {@const col = nr.key === 'helloworld' ? 'startupMs' : 'medianMs'}
+                <tr>
+                  <td class="mono bold">{nr.name}</td>
+                  <td class="mono muted">{nr.params}</td>
+                  <td class="r mono muted">{nr.dispGzBytes.toLocaleString()} B</td>
+                  <td class="r mono ok">{nr.medianMs.toFixed(2)} ms</td>
+                  <td class="r mono muted">{nr.cMedianMs != null ? `${nr.cMedianMs.toFixed(2)} ms` : '—'}</td>
+                  <td class="r mono" class:ok={nr.ratioVsC != null && nr.ratioVsC <= 1}>
+                    {nr.ratioVsC != null ? `${nr.ratioVsC.toFixed(2)}×` : '—'}
+                  </td>
+                  <td class="r mono muted">{nr.maxRssMb.toFixed(2)} MB</td>
+                  <td class="r mono">
+                    <a class="ev-link local" href={numbersCellHref(base, `${tbl}:${nr.key}:${col}`)}>Inspect ⊞</a>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+    </div>
+  {/if}
 
   <!-- 6. Per-Benchmark Breakdown for the Pinned Language (showing all co-measured dimensions) -->
   {#if belowFoldReady && pinnedLang}
@@ -1433,7 +1537,7 @@
                 <th>Co-Measured Dimensions</th>
                 <th class="r">
                   Score
-                  <InfoTip align="right" title="Per-Benchmark Trade-Off Score" text="0–100 Fixed-Box Dominated Hypervolume across all dimensions co-measured by this single benchmark." />
+                  <InfoTip align="right" title="Per-Benchmark Balance Score" text="0–100 trade-off balance score across every dimension measured by this single benchmark (higher = closer to ideal on all axes)." />
                 </th>
                 {#if pinnedLang.id !== 'disp-today' && dispTodayRow}
                   <th class="r">Disp (today)</th>
@@ -1486,7 +1590,7 @@
                       target={row.entry.provenance.kind === 'external' ? '_blank' : undefined}
                       rel={row.entry.provenance.kind === 'external' ? 'noreferrer' : undefined}
                     >
-                      {row.entry.provenance.label} {row.entry.provenance.kind === 'external' ? '↗' : '⊞'}
+                      {row.entry.provenance.label}{row.entry.provenance.kind === 'local' ? ' ⊞' : ''}
                     </a>
                     {#if row.entry.compactProvenance && row.entry.compactProvenance.label !== row.entry.provenance.label}
                       <a
@@ -1497,7 +1601,7 @@
                         rel={row.entry.compactProvenance.kind === 'external' ? 'noreferrer' : undefined}
                         title="Most compact submission on this benchmark"
                       >
-                        compact ({row.entry.compactGzBytes} B) {row.entry.compactProvenance.kind === 'external' ? '↗' : '⊞'}
+                        compact ({row.entry.compactGzBytes} B){row.entry.compactProvenance.kind === 'local' ? ' ⊞' : ''}
                       </a>
                     {/if}
                   </td>
@@ -1507,7 +1611,7 @@
           </table>
         </div>
       {:else}
-        <p class="muted" style="margin:0.5rem 0">No measured benchmarks in this suite for {pinnedLang.label}.{pinnedLang.id === 'disp-today' ? ' End-to-end compiled .disp execution benchmarks are not yet recorded; raw wasm-eval backend microbenchmarks are tracked separately on /status/numbers.' : ''}</p>
+        <p class="muted" style="margin:0.5rem 0">No measured benchmarks in this external suite for {pinnedLang.label}.{pinnedLang.id === 'disp-today' ? ' Disp’s 12 standalone native x86-64 ELF64 benchmarks (all 10 CLBG tasks + Startup) are summarized above and on /status/numbers/#disp-native-elf.' : ''}</p>
       {/if}
     </div>
 
@@ -1566,13 +1670,9 @@
                 Proofs
                 <InfoTip title="Formal Proofs & Trust (%)" text={qualityById.get('trust')?.why ?? ''} />
               </th>
-              <th class="r deferred-th">
-                Locality
-                <InfoTip align="right" title="Change Locality (Deferred)" text={domainById.get('d6')?.plain ?? ''} />
-              </th>
               <th class="r" onclick={() => setScorecardSort('balance')}>
                 Balance
-                <InfoTip align="right" title="Overall Balance (0–100)" text={qualityById.get('balance')?.explainer ?? ''} />
+                <InfoTip align="right" title="Overall Balance (0–100)" text="Mean 0–100 trade-off balance score across measured execution suites (higher = closer to ideal across coupled dimensions)." />
               </th>
             </tr>
           </thead>
@@ -1667,9 +1767,6 @@
                   {/if}
                 </td>
 
-                <!-- Change Locality (deferred) -->
-                <td class="r mono muted deferred-cell">def.</td>
-
                 <!-- Overall Balance -->
                 <td class="r mono bold" title={`${l.execDomsCount}/4 execution suites measured`}>
                   {fmtHv(qBal.score)}
@@ -1686,6 +1783,7 @@
         Cell tint shows each measurement's <strong>0–100</strong> normalized score (darker green = closer to ideal); hover any cell for exact sub-details or flip to <strong>0–100 scores</strong>.
         <code>—</code> = unmeasured in that external corpus (fractional badge like <code>3/4</code> on <strong>Balance</strong> flags partial coverage);
         <code>*</code> = includes an <code>unsafe</code>/FFI Dynamic entry (toggle <strong>Strict safe</strong> in Filters).
+        Change Locality is deferred until a standardized cross-language corpus exists.
       </div>
     </div>
 
@@ -1693,12 +1791,12 @@
     <div class="ledger-card">
       <div>
         <div class="kicker">SELF-RUN DISP DATA &amp; AUDITABLE RAW SNAPSHOTS</div>
-        <div class="ledger-title">Every raw timing, <code>.wasm</code> size, 3-way parity check, and kernel theorem lives on the Numbers ledger.</div>
+        <div class="ledger-title">Every native x86-64 ELF64 timing vs <code>gcc -O3</code> C, kernel RSS, <code>.disp gz</code> size, and formal theorem lives on the Numbers ledger.</div>
       </div>
       <div class="ledger-links mono">
+        <a href={`${base}/status/numbers/#disp-native-elf`}>Native x86-64 ELF64 ({nativeSummary?.totalCount ?? 12}) ⊞</a>
         <a href={`${base}/status/numbers/#disp-d5`}>Formal Proofs ({summary.selfRunCounts.dispD5Pilot}) ⊞</a>
         <a href={`${base}/status/numbers/#disp-internal`}>Runtime &amp; Evaluators ⊞</a>
-        <a href={`${base}/status/numbers/#disp-d1`}>Wasm-AST Backend Microbenches ⊞</a>
         <a href={`${base}/status/numbers/#bounds-ref`}>Reference Bounds ⊞</a>
       </div>
     </div>
@@ -2150,6 +2248,7 @@
     white-space: nowrap;
     cursor: pointer;
   }
+  table.data-tbl th.r { text-align: right; }
   table.data-tbl th:hover { color: var(--fg); }
   table.data-tbl td {
     padding: 0.46rem 0.62rem;
@@ -2163,9 +2262,54 @@
   .cell-jump:hover { color: var(--accent); border-bottom-color: var(--accent); }
   .audit-star { color: var(--warn); font-weight: 600; margin-left: 1px; }
   .cov-sup { font-size: 0.64rem; font-weight: 400; margin-left: 0.25rem; }
-  .deferred-th { opacity: 0.6; cursor: default !important; }
-  .deferred-cell { font-size: 0.72rem; opacity: 0.55; }
   .ideal-row td { border-top: 1px dashed var(--border-strong); }
+
+  /* 5. Disp Native x86-64 Today strip */
+  .native-today-card {
+    margin-top: 1.1rem;
+    padding: 0.72rem 0.9rem;
+    border: 1px solid color-mix(in oklab, var(--ok) 45%, var(--border));
+    background: color-mix(in oklab, var(--ok) 3.5%, var(--bg-elev));
+  }
+  .native-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.45rem 0.85rem;
+    font-size: 0.75rem;
+    padding-bottom: 0.55rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .native-head-left {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  .native-head-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem;
+    font-size: 0.72rem;
+  }
+  .native-metrics {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+    padding-top: 0.55rem;
+  }
+  @media (max-width: 820px) { .native-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 480px) { .native-metrics { grid-template-columns: minmax(0, 1fr); } }
+  .native-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    font-size: 0.71rem;
+  }
+  .native-stat strong { font-size: 0.94rem; }
+  .native-tbl-wrap { margin-top: 0.7rem; background: var(--bg-elev); }
   .matrix-foot { margin-top: 0.5rem; font-size: 0.74rem; color: var(--fg-muted); line-height: 1.5; }
   td[data-heat='1'] { background: rgba(58, 157, 99, 0.05); }
   td[data-heat='2'] { background: rgba(58, 157, 99, 0.11); }

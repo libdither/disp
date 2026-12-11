@@ -41,7 +41,19 @@
   let copied = $state(false)
   let extTab = $state<'clbg' | 'tfb' | 'plb' | 'd5'>('clbg')
   let extOpen = $state(false)
+  let legacyOpen = $state(false)
   let extQuery = $state('')
+
+  const nativeRows = numbers.dispNativeElf ?? []
+  const nativeClbgRows = nativeRows.filter(r => r.isClbg)
+  const nativeGeoRatio = (() => {
+    const xs = nativeClbgRows.map(r => r.ratioVsC).filter((x): x is number => typeof x === 'number' && x > 0)
+    return xs.length > 0 ? Math.exp(xs.reduce((a, b) => a + Math.log(b), 0) / xs.length) : null
+  })()
+  const nativeGeoGz =
+    nativeClbgRows.length > 0
+      ? Math.round(Math.exp(nativeClbgRows.reduce((a, r) => a + Math.log(r.dispGzBytes), 0) / nativeClbgRows.length))
+      : null
 
   function parseHash(): CellTarget | null {
     if (typeof window === 'undefined') return null
@@ -61,11 +73,19 @@
   }
 
   async function applyHash(scroll: boolean) {
+    if (typeof window !== 'undefined') {
+      const rawHash = window.location.hash.replace(/^#/, '')
+      if (rawHash === 'disp-d1' || rawHash === 'disp-d3' || rawHash === 'legacy-wasm-ast') {
+        legacyOpen = true
+      }
+    }
     const parsed = parseHash()
     target = parsed
     if (!parsed) return
 
-    if (parsed.table === 'ext-clbg') {
+    if (parsed.table === 'disp-d1' || parsed.table === 'disp-d3') {
+      legacyOpen = true
+    } else if (parsed.table === 'ext-clbg') {
       extOpen = true
       extTab = 'clbg'
     } else if (parsed.table === 'ext-tfb') {
@@ -285,7 +305,7 @@
         <div class="hit-actions">
           {#if highlightContext.sourceFile}
             <a class="act-btn" href={`${REPO}/${highlightContext.sourceFile}`} target="_blank" rel="noreferrer">
-              Source: {highlightContext.sourceFile} ↗
+              Source: {highlightContext.sourceFile}
             </a>
           {/if}
           <button type="button" class="act-btn" onclick={copyCellLink}>
@@ -300,32 +320,29 @@
   <!-- Quick Table Jump Strip -->
   <nav class="jump-strip mono" aria-label="Jump to benchmark table">
     <span class="kicker">MEASURED DISP:</span>
-    <a href="#disp-native-elf">Native x86-64 ELF64 ({(numbers.dispNativeElf ?? []).length})</a>
+    <a href="#disp-native-elf">Native x86-64 ELF64 ({nativeRows.length})</a>
     <a href="#disp-d5">Formal Proofs ({numbers.dispD5Pilot.length})</a>
     <a href="#disp-internal">Runtime &amp; Evaluators</a>
     <span class="sep">·</span>
-    <span class="kicker">BACKEND MICROBENCHES (UNRANKED):</span>
-    <a href="#disp-d1">CLBG Wasm-AST ({numbers.dispClbg.length})</a>
-    <a href="#disp-d3">Dynamic Wasm-AST ({numbers.dispD3.length})</a>
-    <span class="sep">·</span>
+    <a href="#legacy-wasm-ast" onclick={() => (legacyOpen = true)}>Archived Wasm-AST ({numbers.dispClbg.length + numbers.dispD3.length})</a>
     <a href="#external-snapshots" onclick={() => (extOpen = true)}>External Snapshots ({numbers.external.clbg.length + numbers.external.tfb.length + numbers.external.plb.length + numbers.external.d5.length})</a>
     <a href="#bounds-ref">Reference Bounds</a>
   </nav>
 
   <!-- ═══ TABLE 0: REAL STANDALONE x86-64 ELF64 .DISP BENCHMARKS (GENUINELY MEASURED) ═══ -->
-  {#if (numbers.dispNativeElf ?? []).length > 0}
+  {#if nativeRows.length > 0}
     <section id="disp-native-elf" class="sec-block">
       <div class="sec-head">
         <div>
-          <span>DISP · STANDALONE ZERO-LIBC x86-64 ELF64 BENCHMARKS (COMPILED FROM .DISP)</span>
+          <span>DISP · STANDALONE ZERO-LIBC x86-64 ELF64 BENCHMARKS ({nativeRows.length} COMPILED FROM .DISP)</span>
           <InfoTip
             align="left"
-            title="Real standalone Linux ELF64 executables"
-            text="Every row below compiles a real .disp file via Disp's pure-Disp x86-64 backend (lib/x86/) into a standalone zero-libc Linux ELF64 binary, verifies exact reference output on Linux x86-64, and measures real wall time and real kernel wait4 ru_maxrss (scripts/bench-x86-elf.ts). helloworld scores Startup on /status; Numeric CLBG remains unranked until all 10 tasks run on official inputs."
+            title="Real standalone Linux ELF64 executables vs gcc -O3 C"
+            text="Every row compiles a real .disp file via Disp's pure-Disp x86-64 backend (lib/x86/) into a standalone zero-libc Linux ELF64 binary, verifies exact output on Linux x86-64, and times both Disp and an idiomatic single-threaded gcc -O3 -march=native C baseline on identical inputs through the same vfork/execv/wait4 harness (scripts/bench-x86-elf.ts --compare-c)."
           />
         </div>
         <a class="ext-link mono" href={`${REPO}/scripts/bench-x86-elf.ts`} target="_blank" rel="noreferrer">
-          scripts/bench-x86-elf.ts ↗
+          scripts/bench-x86-elf.ts
         </a>
       </div>
       <div class="tbl-wrap" id="disp-d4">
@@ -337,14 +354,15 @@
               <th>Workload</th>
               <th class="r">.disp gz</th>
               <th class="r">ELF64 B</th>
-              <th class="r">Median</th>
-              <th class="r">Min</th>
+              <th class="r">Disp Median</th>
+              <th class="r">C -O3</th>
+              <th class="r">Disp / C</th>
               <th class="r">Peak RSS</th>
               <th>Verified Output</th>
             </tr>
           </thead>
           <tbody>
-            {#each numbers.dispNativeElf ?? [] as r (r.key)}
+            {#each nativeRows as r (r.key)}
               {@const tbl = r.key === 'helloworld' ? 'disp-d4' : 'disp-native-elf'}
               {@const timeCol = r.key === 'helloworld' ? 'startupMs' : 'medianMs'}
               <tr
@@ -375,8 +393,19 @@
                   onclick={() => selectCell(tbl, r.key, timeCol)}
                 >{r.medianMs >= 1000 ? `${(r.medianMs / 1000).toFixed(2)} s` : `${r.medianMs.toFixed(2)} ms`}</td>
                 <td class="r mono muted">
-                  {r.minMs >= 1000 ? `${(r.minMs / 1000).toFixed(2)} s` : `${r.minMs.toFixed(2)} ms`}
+                  {#if r.cMedianMs != null}
+                    {r.cMedianMs >= 1000 ? `${(r.cMedianMs / 1000).toFixed(2)} s` : `${r.cMedianMs.toFixed(2)} ms`}
+                  {:else}
+                    —
+                  {/if}
                 </td>
+                <td
+                  class="r mono click-cell"
+                  class:ok={r.ratioVsC != null && r.ratioVsC <= 1}
+                  data-cell-id={`${tbl}:${r.key}:ratioVsC`}
+                  class:cell-hit={isCellHit(tbl, r.key, 'ratioVsC')}
+                  onclick={() => selectCell(tbl, r.key, 'ratioVsC')}
+                >{r.ratioVsC != null ? `${r.ratioVsC.toFixed(2)}×` : '—'}</td>
                 <td
                   class="r mono click-cell"
                   data-cell-id={`${tbl}:${r.key}:maxRssMb`}
@@ -387,8 +416,24 @@
               </tr>
             {/each}
           </tbody>
+          {#if nativeGeoRatio != null && nativeGeoGz != null}
+            <tfoot>
+              <tr class="summary-row">
+                <td class="mono bold" colspan="3">CLBG 10-task geometric mean (excludes helloworld &amp; sieve)</td>
+                <td class="r mono bold">{nativeGeoGz.toLocaleString()} B</td>
+                <td class="r mono muted">—</td>
+                <td class="r mono muted">—</td>
+                <td class="r mono muted">1-thread C</td>
+                <td class="r mono bold ok">{nativeGeoRatio.toFixed(2)}×</td>
+                <td class="r mono muted" colspan="2">{(1 / nativeGeoRatio).toFixed(2)}× faster than single-threaded gcc -O3 C</td>
+              </tr>
+            </tfoot>
+          {/if}
         </table>
       </div>
+      <p class="table-note muted">
+        <strong>Comparison note:</strong> <code>C -O3</code> baselines are idiomatic single-threaded C (<code>gcc -O3 -march=native -ffp-contract=off -lm</code>). Disp uses pure-VEX AVX2+FMA (<code>mandelbrot</code>, <code>spectral-norm</code>, single-core <code>n-body</code>), <code>SYS_clone</code>+<code>SYS_futex</code> multi-core workers (<code>fannkuch-redux</code>, <code>mandelbrot</code>, <code>spectral-norm</code>, <code>binary-trees</code>), and a base-10⁹ spigot (<code>pidigits</code>). All 10 CLBG tasks are kept off <code>/status</code>’s external cross-language curve until run on official CLBG input sizes.
+      </p>
     </section>
   {/if}
 
@@ -397,7 +442,7 @@
     <div class="sec-head">
       <span>DISP · FORMAL PROOFS — KERNEL TCB &amp; {numbers.dispD5Pilot.length}-THEOREM PILOT (REAL .DISP)</span>
       <a class="ext-link mono" href={`${REPO}/${numbers.dispD5Summary.pilotFile}`} target="_blank" rel="noreferrer">
-        {numbers.dispD5Summary.pilotFile} ↗
+        {numbers.dispD5Summary.pilotFile}
       </a>
     </div>
 
@@ -561,27 +606,38 @@
     {/if}
   </section>
 
-  <!-- ═══ UNRANKED BACKEND MICROBENCHMARKS NOTICE ═══ -->
-  <div class="honesty-banner">
-    <div class="kicker">BACKEND MICROBENCHMARKS ONLY · EXCLUDED FROM /STATUS LANGUAGE RANKINGS</div>
-    <p>{numbers.calibrationNote}</p>
-  </div>
-
-  <!-- ═══ TABLE 3: WASM-EVAL CLBG MICROBENCHMARKS (TS WASM-AST) ═══ -->
-  <section id="disp-d1" class="sec-block">
+  <!-- ═══ ARCHIVED WASM-EVAL BACKEND MICROBENCHMARKS (COLLAPSIBLE, UNRANKED) ═══ -->
+  <section id="legacy-wasm-ast" class="sec-block">
     <div class="sec-head">
-      <div>
-        <span>WASM-EVAL BACKEND · CLBG 10-TASK MICROBENCHMARKS (TS WASM-AST · NOT COMPILED FROM .DISP)</span>
-        <InfoTip
-          align="left"
-          title="Backend microbenchmarks, not .disp programs"
-          text="Hand-constructed TypeScript Wasm-AST modules in evaluators/wasm-eval/flywheel/clbg-bench.ts running on reduced in-memory inputs. Excluded from /status rankings until real .disp files compile and run on official workloads."
-        />
-      </div>
-      <a class="ext-link mono" href={`${REPO}/evaluators/wasm-eval/flywheel/clbg-bench.ts`} target="_blank" rel="noreferrer">
-        clbg-bench.ts ↗
-      </a>
+      <button type="button" class="toggle-head" onclick={() => (legacyOpen = !legacyOpen)}>
+        <span>{legacyOpen ? '▾' : '▸'} ARCHIVED BACKEND MICROBENCHMARKS · TS WASM-AST (UNRANKED, NOT COMPILED FROM .DISP)</span>
+        <span class="mono muted">
+          (CLBG Wasm-AST {numbers.dispClbg.length} · Dynamic Wasm-AST {numbers.dispD3.length})
+        </span>
+      </button>
     </div>
+
+    {#if legacyOpen}
+      <div class="honesty-banner" style="margin-top:0;margin-bottom:0.85rem">
+        <div class="kicker">BACKEND MICROBENCHMARKS ONLY · EXCLUDED FROM /STATUS LANGUAGE RANKINGS</div>
+        <p>{numbers.calibrationNote}</p>
+      </div>
+
+      <!-- ═══ TABLE 3: WASM-EVAL CLBG MICROBENCHMARKS (TS WASM-AST) ═══ -->
+      <div id="disp-d1" style="margin-bottom:1.1rem">
+        <div class="sec-head">
+          <div>
+            <span>WASM-EVAL BACKEND · CLBG 10-TASK MICROBENCHMARKS (TS WASM-AST)</span>
+            <InfoTip
+              align="left"
+              title="Backend microbenchmarks, not .disp programs"
+              text="Hand-constructed TypeScript Wasm-AST modules in evaluators/wasm-eval/flywheel/clbg-bench.ts running on reduced in-memory inputs. Superseded by the native .disp ELF64 table above and excluded from /status rankings."
+            />
+          </div>
+          <a class="ext-link mono" href={`${REPO}/evaluators/wasm-eval/flywheel/clbg-bench.ts`} target="_blank" rel="noreferrer">
+            clbg-bench.ts
+          </a>
+        </div>
     <div class="tbl-wrap">
       <table class="data-tbl">
         <thead>
@@ -640,26 +696,26 @@
               <td class="r mono" class:ok={r.speedupVsJs >= 2}>{r.speedupVsJs.toFixed(r.speedupVsJs >= 10 ? 1 : 2)}×</td>
             </tr>
           {/each}
-        </tbody>
-      </table>
-    </div>
-  </section>
-
-  <!-- ═══ TABLE 4: WASM-EVAL DYNAMIC MICROBENCHMARKS (TS WASM-AST) ═══ -->
-  <section id="disp-d3" class="sec-block">
-    <div class="sec-head">
-      <div>
-        <span>WASM-EVAL BACKEND · DYNAMIC 4-TASK MICROBENCHMARKS (TS WASM-AST · NOT AUTO-COMPILED FROM .DISP)</span>
-        <InfoTip
-          align="left"
-          title="Hand-built Wasm-AST kernels alongside real .disp specs"
-          text="The .disp spec files on disk are real and gzipped directly, but the timed Wasm kernels are still hand-built in TypeScript (domain3-bench.ts) on reduced inputs with no measured RSS. Excluded from /status rankings."
-        />
+          </tbody>
+        </table>
       </div>
-      <a class="ext-link mono" href={`${REPO}/evaluators/wasm-eval/flywheel/domain3-bench.ts`} target="_blank" rel="noreferrer">
-        domain3-bench.ts ↗
-      </a>
-    </div>
+      </div>
+
+      <!-- ═══ TABLE 4: WASM-EVAL DYNAMIC MICROBENCHMARKS (TS WASM-AST) ═══ -->
+      <div id="disp-d3">
+        <div class="sec-head">
+          <div>
+            <span>WASM-EVAL BACKEND · DYNAMIC 4-TASK MICROBENCHMARKS (TS WASM-AST)</span>
+            <InfoTip
+              align="left"
+              title="Hand-built Wasm-AST kernels alongside real .disp specs"
+              text="The .disp spec files on disk are real and gzipped directly, but the timed Wasm kernels are still hand-built in TypeScript (domain3-bench.ts) on reduced inputs with no measured RSS. Excluded from /status rankings."
+            />
+          </div>
+          <a class="ext-link mono" href={`${REPO}/evaluators/wasm-eval/flywheel/domain3-bench.ts`} target="_blank" rel="noreferrer">
+            domain3-bench.ts
+          </a>
+        </div>
     <div class="tbl-wrap">
       <table class="data-tbl">
         <thead>
@@ -686,7 +742,7 @@
                 <div class="sub-note muted">{r.variant} · {r.params}</div>
               </td>
               <td class="mono">
-                <a class="ext-link" href={`${REPO}/${r.dispSpecFile}`} target="_blank" rel="noreferrer">{r.dispSpecFile} ↗</a>
+                <a class="ext-link" href={`${REPO}/${r.dispSpecFile}`} target="_blank" rel="noreferrer">{r.dispSpecFile}</a>
               </td>
               <td class="r mono">{r.dispSpecGzBytes} B</td>
               <td class="r mono muted">{r.jsRefMs.toFixed(2)} ms</td>
@@ -710,6 +766,8 @@
         </tbody>
       </table>
     </div>
+      </div>
+    {/if}
   </section>
 
   <!-- ═══ EXTERNAL CORPUS SNAPSHOTS (COLLAPSIBLE & SEARCHABLE) ═══ -->
@@ -772,12 +830,12 @@
                   <td class="r mono muted">{r.fastestMemMb.toFixed(1)} MB</td>
                   <td class="r mono">
                     <a class="ext-link" href={r.fastestUrl} target="_blank" rel="noreferrer">
-                      {r.clbgLang} #{r.fastestId} ({r.fastestGzBytes} B) ↗
+                      {r.clbgLang} #{r.fastestId} ({r.fastestGzBytes} B)
                     </a>
                   </td>
                   <td class="r mono">
                     <a class="ext-link" href={r.compactUrl} target="_blank" rel="noreferrer">
-                      #{r.compactId} ({r.compactGzBytes} B) ↗
+                      #{r.compactId} ({r.compactGzBytes} B)
                     </a>
                   </td>
                   <td class="r mono muted">{r.subsCount}</td>
@@ -810,7 +868,7 @@
                   <td class="r mono muted">{r.latAvgMs.toFixed(2)} ms</td>
                   <td class="r mono">{r.latMaxMs.toFixed(2)} ms</td>
                   <td class="r mono">
-                    <a class="ext-link" href={r.taskUrl} target="_blank" rel="noreferrer">TFB R23 ↗</a>
+                    <a class="ext-link" href={r.taskUrl} target="_blank" rel="noreferrer">TFB R23</a>
                   </td>
                 </tr>
               {/each}
@@ -841,7 +899,7 @@
                   <td class="r mono muted">{r.memMb.toFixed(1)}</td>
                   <td class="mono" class:warn={!r.safe}>{r.safe ? 'safe' : 'unsafe/FFI'}</td>
                   <td class="r mono">
-                    <a class="ext-link" href={r.url} target="_blank" rel="noreferrer">{r.code} ↗</a>
+                    <a class="ext-link" href={r.url} target="_blank" rel="noreferrer">{r.code}</a>
                   </td>
                 </tr>
               {/each}
@@ -870,7 +928,7 @@
                   <td class="r mono">{r.verifSpeed != null ? `${r.verifSpeed}×` : '—'}</td>
                   <td class="r mono">{r.hv != null ? r.hv.toFixed(1) : '—'}</td>
                   <td>
-                    <a class="ext-link" href={r.url} target="_blank" rel="noreferrer">{r.src} ↗</a>
+                    <a class="ext-link" href={r.url} target="_blank" rel="noreferrer">{r.src}</a>
                   </td>
                 </tr>
               {/each}
@@ -1070,6 +1128,7 @@
     white-space: nowrap;
     background: var(--bg-panel);
   }
+  table.data-tbl th.r { text-align: right; }
   table.data-tbl td {
     padding: 0.46rem 0.62rem;
     border-bottom: 1px solid var(--border);
@@ -1192,4 +1251,14 @@
     line-height: 1.48;
   }
   .honesty-banner p { margin: 0.25rem 0 0; color: var(--fg-muted); }
+  .summary-row td {
+    border-top: 1.5px solid var(--border-strong);
+    background: color-mix(in oklab, var(--ok) 5%, var(--bg-elev));
+    font-size: 0.77rem;
+  }
+  .table-note {
+    margin: 0.55rem 0 0;
+    font-size: 0.75rem;
+    line-height: 1.5;
+  }
 </style>
