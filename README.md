@@ -21,7 +21,7 @@ The [Documentation](#documentation) section below details important docs and sou
 
 ## Disp by example 🤖
 
-This section is one file, top to bottom ([`lib/tests/by_example.test.disp`](lib/tests/by_example.test.disp)): `npm test` runs its compile-time tests, and `npm --prefix website run validate:learn` runs each region (typechecking the annotated ones through disp's self-hosted kernel `lib/kernel/`) alongside the Learn page's *Break it* counterexamples. Code blocks are tagged `rust` only to borrow GitHub's syntax highlighting; the code is disp. The website's Learn page (`website/src/lib/learn/`) runs the same examples inline in the browser.
+This section is one file, top to bottom ([`lib/tests/by_example.test.disp`](lib/tests/by_example.test.disp)): `npm test` runs its compile-time tests, and `npm --prefix website run validate:learn` runs each region (typechecking the annotated ones through disp's verified kernel `core/kernel.disp` via `lib/surface.disp`) alongside the Learn page's *Break it* counterexamples. Code blocks are tagged `rust` only to borrow GitHub's syntax highlighting; the code is disp. The website's Learn page (`website/src/lib/learn/`) runs the same examples inline in the browser.
 
 <!-- The blocks below are copied from lib/tests/by_example.test.disp, which the test
      suite runs; the website's Learn page shows the same file. Edit that file, then run
@@ -212,8 +212,8 @@ The TypeScript and Rust hosts only accelerate these in-language definitions and 
 Working today:
 
 - The full pipeline: parser, elaborator, linter (`src/lint/`), and tree-calculus evaluation (`src/`), with the surface grammar specified in [`SYNTAX.typ`](SYNTAX.typ).
-- The kernel (`lib/kernel/`): the promoted evaluator-map type system ([`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ)), where every type is a callable `(check, assume)` pair and assumptions and execution modes are composable `Eval -> Eval` morphisms on a minimal 4-field `Eval` (`app`, `resolve`, `eq`, `ext`) with zero custom runtime opcodes, structural/lexicographic totality (plus explicit `PartialFn` with Scott induction), quotients, Cartesian cubical extensions (`Interval`, `Glue`/`ua_line`, `Kan.{coe,hcom}` over `Record`, curried `Pi`, `Path`, `ADT`, `Sigma`, and circle HIT `S1` in `lib/ext/cubical.disp`), stratified cumulative universes (`Type_0..3`), sub-universes/type worlds (`TotalType`, `PureType`, `LinearType`, `FinType`, `SetType`), extensible `Eval.ext` state for substructural/effect/sensitivity/cost types (`lib/ext/resources.disp`), stream-backed refutation (`lib/ext/stream_refute.disp`), self-checking via `raw { ... }`, unified checked stdlib (`lib/*.disp`), and verified `.opt.disp` rewrite guards (`lib/nat.opt.disp`, `lib/list.opt.disp`).
-- Machine-checked soundness chain: Lean 4 and Rocq 9 proofs (`proofs/`) verify the pinned seed kernel `T_0` (`seed/seed.disp`), which checks `T_0.5` (`seed/t05/soundness.disp`), which in turn checks `T_1` (`lib/kernel/soundness_cert.disp`).
+- The verified algebraic-effect kernel (`core/`): specified in [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ), spanning `core/primitives.disp`, `core/eff.disp` (`eff_engine`), `core/sym_machine.disp` (unforgeable `Val`, 6-field bucketed `Env`), and `core/kernel.disp` (five prism-lifted handlers `h_pure`, `h_pi`, `h_univ`, `h_ind`, `h_w` supporting raw predicates, `Eq`, `Sigma`, `Pi`, cumulative `Universe(k)`, arbitrary-arity lexicographic induction `IndOp.Lex`, arbitrary-level `W`-types, and cross-entry module verification `check_module_eff`). Separate 10-tier proof-power extensions (`H_SUPER` through `H_VOPENKA`) live in `core/power_kernels.disp` (never imported by `core/kernel.disp`). Untrusted proof synthesis (`lib/theories/auto.disp`), surface wiring (`lib/surface.disp`), presheaf/cubical `Kan` libraries (`lib/presheaf/`), contextual worlds (`lib/worlds/`), unified checked stdlib (`lib/*.disp`), and verified `.opt.disp` rewrite guards (`lib/nat.opt.disp`, `lib/list.opt.disp`, `lib/growth.opt.disp`) sit cleanly above the kernel.
+- Direct machine-checked soundness: Lean 4 (`core/lean/`) and Rocq 9 (`core/rocq/`) prove soundness directly on the compiled binary trees of `core/kernel.disp` (`core/kernel.lock.json`, `./core/verify.sh --strict`) and `core/power_kernels.disp` (`core/power_kernels.lock.json`, `./core/verify_ext.sh --strict`), with zero `sorry`/`Admitted` and zero extra axioms, pinned bit-for-bit against the live evaluator by `test/soundness-pin.test.ts` and `test/power-hierarchy.test.ts`.
 - The Wasm-0/1 optimization flywheel (`lib/wasm/`, `lib/search/`, `evaluators/wasm-eval/`, `src/opt/store.ts`): CompCert-style verified `Core -> FO_IR -> Opt/TCE -> WTModule` compiler (`lib/wasm/fo_compiler.disp`, `evaluators/wasm-eval/flywheel/auto-compile.ts`), Layer 1 automatic guarded unboxed `U64` lowering and proof-producing Disp e-graph (`fo-layer1.ts`, `disp-egraph.ts`), `RefinementStore` auto-install, and kernel-certified Tier-2 checker acceleration (`advance_ev`, `seed_engine`, `app_lookup`, `app_put`, `ext_get`, `ext_put`, `raw_occurs`) under `--strict-kernel`.
 - Rust evaluator backends (`evaluators/`): `rust-eager` / `rust-eager-native` (default fast checker backend), `wasm-eval` (Wasm-0/1 graded interpreter + Cranelift JIT + `.wasm`/V8 emitter + `egg` e-graph), `rust-ic-net` M0-M2 (materialized interaction net), and `rust-ic-strands` (spatial strand lattice on `tree-net`).
 - Earlier archived kernel: [`archive/live-kernel/`](archive/live-kernel/) (the retired two-op trusted core, kept loadable for legacy host tests and website examples).
@@ -226,9 +226,10 @@ Requires Node.js. The Rust backends are optional; the test suite runs without a 
 
 ```shell
 npm install
-npm test                                               # host + object-language suites (vitest)
-npm run disp -- lib/kernel/tests/kernel.test.disp      # run a single .disp file
-npm run disp -- --evaluator=rust-eager lib/kernel/tests/kernel.test.disp   # pick a backend (if built)
+npm test                                                       # host + object-language suites (vitest)
+npm run disp -- core/kernel.test.disp                          # run a single .disp file
+npm run disp -- --evaluator=rust-eager core/kernel.test.disp   # pick a backend (if built)
+./core/verify.sh --strict && ./core/verify_ext.sh --strict     # verify Lean 4 & Rocq 9 kernel proofs
 ```
 
 A `.disp` file is a sequence of definitions and `test` declarations. Running a file elaborates it and reports test results; a test passes when both sides reduce to the identical tree.
@@ -237,9 +238,9 @@ Suggested reading order:
 
 1. [`FOUNDATIONS.md`](FOUNDATIONS.md): what disp is attempting, the lineage of every design piece, and the risk assessment. Written for a general reader.
 2. [`GOALS.md`](GOALS.md): the original goal statement.
-3. `lib/kernel/tests/kernel.test.disp`, `lib/kernel/tests/pts.test.disp`, and `lib/tests/`: the language and type system, demonstrated (the archived corpus under `archive/live-kernel/tests/` is a museum of an earlier surface).
-4. [`SYNTAX.typ`](SYNTAX.typ) and [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ): the formal surface grammar and the evaluator-map type-system specification.
-5. `lib/kernel/`: the type system's source. Reading order: `engine.disp` (layered `Eval`/`Kit` machine and protocol), `formers.disp` (composable type formers and universes), `resources.disp` & `worlds.disp` (substructural/effect/cost formers and type worlds), `kernel.disp` (entrypoints), `surface.disp` (surface `:` vocabulary, `check_module`, and verified rewrite guards), and `prelude.disp` (the barrel).
+3. [`core/kernel.test.disp`](core/kernel.test.disp), [`core/power_kernels.test.disp`](core/power_kernels.test.disp), [`lib/theories/theories.test.disp`](lib/theories/theories.test.disp), and `lib/tests/`: the language and type system, demonstrated (the archived corpus under `archive/live-kernel/tests/` is a museum of an earlier surface).
+4. [`SYNTAX.typ`](SYNTAX.typ) and [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ): the formal surface grammar and the verified algebraic-effect kernel specification.
+5. `core/`: the type system's verified source. Reading order: [`core/primitives.disp`](core/primitives.disp), [`core/eff.disp`](core/eff.disp) (free-monad proof trees & `eff_engine`), [`core/sym_machine.disp`](core/sym_machine.disp) (`Val`, 6-field `Env`, symbolic machine), [`core/kernel.disp`](core/kernel.disp) (the 5 prism-lifted handlers & `check_module_eff`), and [`core/power_kernels.disp`](core/power_kernels.disp) (separate 10-tier proof-power hierarchy), followed by [`lib/theories/auto.disp`](lib/theories/auto.disp) (untrusted proof synthesizer) and [`lib/surface_core.disp`](lib/surface_core.disp) (surface `:` wiring & guards).
 
 <a id="documentation"></a>
 
@@ -252,7 +253,7 @@ The 🧑/🤖 column estimates who typed the words; git does not record the spli
 | [`README.md`](README.md) | This file. The example section is machine-checked literate code. | 🧑 25% · 🤖 75% | 9/10 |
 | [`GOALS.md`](GOALS.md) | The long-term vision: neural-guided synthesis, self-improving optimizer. | 🧑 85% · 🤖 15% | 8/10 |
 | [`TYPE_SYSTEM_GOALS.md`](TYPE_SYSTEM_GOALS.md) | The five design goals for Disp's type system (refutation as meaning, sound shortcuts, evaluator-as-checker). | 🧑 85% · 🤖 15% | 8/10 |
-| [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ) | Specification of the promoted evaluator-map kernel (`lib/kernel/`): `(check, assume)` types, `Eval -> Eval` layers, totality, universes, cubical Kan ops, soundness chain, and verified rewrites. | 🤖 | 8/10 |
+| [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ) | Specification of the verified algebraic-effect kernel (`core/kernel.disp`): `eff_engine`, 5 prism-lifted handlers, `IndOp.Lex`, `check_module_eff`, 10-tier extensions (`core/power_kernels.disp`), and direct Lean 4 / Rocq 9 compiled-tree verification. | 🤖 | 8/10 |
 | [`FOUNDATIONS.md`](FOUNDATIONS.md) | Every design piece's precedent, why prior attempts stalled, disp's bet, and the make-or-break questions. *Interesting Read* | 🤖 | 8/10 |
 | [`EVALUATOR.md`](EVALUATOR.md) | The reduction-backend subsystem: the `Session` ABI, the five backends, the differential-oracle discipline. | 🤖 | 6/10 |
 | [`SYNTAX.typ`](SYNTAX.typ) | Surface grammar and AST. Authoritative for the parser. | 🤖 | 7/10 |
@@ -264,12 +265,13 @@ The kernel is source code written to be read: the type system is a library, so t
 
 | Source file | What it is | 🧑/🤖? | Quality |
 |---|---|---|---|
-| [`lib/prelude.disp`](lib/prelude.disp) | The raw substrate below the type system: booleans, pairs, triage, wait/fix, tree_eq. | 🤖 | 8/10 |
-| [`lib/kernel/engine.disp`](lib/kernel/engine.disp) | The layered `Eval`/`Kit` machine, `Val` algebra, case derivation, assumption layers, and callable type protocol (`engine/*`). | 🤖 | 8/10 |
-| [`lib/kernel/formers.disp`](lib/kernel/formers.disp) | Composable `(check, assume)` type formers, ADTs, polymorphism, quotients, and stratified universes (`formers/*`). | 🤖 | 8/10 |
-| [`lib/kernel/kernel.disp`](lib/kernel/kernel.disp) | Public entrypoints (`why`, `accepts`, `check_all`, `refute_at`) and kernel barrel. | 🤖 | 8/10 |
-| [`lib/kernel/surface.disp`](lib/kernel/surface.disp) | The surface `:` hook (`Pi`, `check_module`), declaration guard protocol (`default_guard`, `freeze`, `let`, `guard`, `given`), and verified rewrite guards (`rel_guard`, `fn_equiv_guard`). | 🤖 | 8/10 |
-| [`lib/kernel/prelude.disp`](lib/kernel/prelude.disp) | The kernel barrel: opens `prelude.disp`, `list.disp`, `enum.disp`, `engine.disp`, `formers.disp`, `resources.disp`, `worlds.disp`, `stream_refute.disp`, `kernel.disp`, and `surface.disp`. | 🤖 | 8/10 |
+| [`core/primitives.disp`](core/primitives.disp) | Minimal kernel substrate: booleans, pairs, triage, wait/fix, `Nat`, `List`, `tree_eq`. | 🤖 | 8/10 |
+| [`core/eff.disp`](core/eff.disp) | Free-monad proof trees (`Eff`), first-order continuations, prism-lifted handlers, and `eff_engine`. | 🤖 | 8/10 |
+| [`core/sym_machine.disp`](core/sym_machine.disp) | Unforgeable `Val`, 6-field bucketed `Env`, symbolic machine `Mach`, equality & resolution. | 🤖 | 8/10 |
+| [`core/kernel.disp`](core/kernel.disp) | The verified dependent type kernel: 5 prism-lifted handlers (`h_pure`..`h_w`), `IndOp.Lex`, `check_module_eff`. | 🤖 | 8/10 |
+| [`core/power_kernels.disp`](core/power_kernels.disp) | Separate 10-tier proof-power hierarchy (`H_SUPER`..`H_VOPENKA`) stacked on `eff_engine` (never imported by `core/kernel.disp`). | 🤖 | 8/10 |
+| [`lib/theories/auto.disp`](lib/theories/auto.disp) | Untrusted proof-tree synthesizer (`auto_cert_module_row`, `synth_goal`, `find_lex_rec`, `find_w_univ`). | 🤖 | 8/10 |
+| [`lib/surface.disp`](lib/surface.disp) | Surface barrel (`lib/surface_core.disp`, `enum.disp`, `record.disp`): `:` hooks, `Path`/`Equiv`, `check_module` (`t0-root`), and declaration guards. | 🤖 | 8/10 |
 | [`lib/claim.disp`](lib/claim.disp) | Claims and lenses: the honest search, the finite check, the lens law, implication between claims, counterexample-guided search. | 🤖 | 7/10 |
 
 The retired two-op kernel remains intact under [`archive/live-kernel/`](archive/live-kernel/) for legacy host tests and website playground examples.
@@ -288,17 +290,25 @@ src/                        -- the host implementation (TypeScript; an accelerat
   opt/                      --   content-addressed `RefinementStore` (multi-objective Pareto views, `strictKernel`)
   run.ts                    --   file runner / CLI (`--opt-objective`, `--strict-kernel`, `--stats`)
 
+core/                       -- the verified algebraic-effect kernel & direct Lean 4 / Rocq 9 proofs
+  primitives.disp, eff.disp --   substrate + free-monad `Eff` trees, prisms, and `eff_engine`
+  sym_machine.disp          --   unforgeable `Val`, 6-field bucketed `Env`, symbolic machine `Mach`
+  kernel.disp               --   5 prism-lifted handlers (`h_pure`..`h_w`), `IndOp.Lex`, `check_module_eff`
+  power_kernels.disp        --   separate 10-tier proof-power hierarchy (`H_SUPER`..`H_VOPENKA`)
+  lean/, rocq/              --   direct compiled-tree soundness proofs (`verify.sh --strict`, `verify_ext.sh --strict`)
+  *.lock.json, export*.ts   --   pinned kernel & extension SHA-256 lockfiles and tree exporters
+
 lib/                        -- the language, written in itself (unified raw + checked via `raw { ... }`)
   prelude.disp              --   the substrate: booleans, pairs, triage, wait/fix, tree_eq
-  nat.disp, list.disp, ...  --   unified stdlib (`enum`, `option`, `result`, `cmp`, `verdict`, `machine`, `trees`, `growth`, `stream`, `claim`, `cubical`, `traits/`, `worlds/`, `*.opt.disp`)
-  kernel/                   --   the promoted evaluator-map kernel (`engine/`, `formers/`, `kernel.disp`, `surface.disp`, `prelude.disp`, `soundness_cert.disp`) and kernel test suites (`tests/`)
-  ext/                      --   kernel extensions (`cubical.disp`, `resources.disp`, `worlds.disp`, `guarded.disp`, `stream_refute.disp`)
+  surface.disp, surface_core.disp -- surface `:` hooks, `Path`/`Equiv`, `check_module` (`t0-root`), guards
+  nat.disp, list.disp, ...  --   unified stdlib (`enum`, `option`, `result`, `cmp`, `verdict`, `machine`, `trees`, `growth`, `stream`, `claim`, `cubical`, `traits/`, `*.opt.disp`)
+  theories/                 --   untrusted proof synthesizer (`auto.disp`), tactics (`tactics.disp`), and embedded theories (`stlc`, `bidir`, `cubical`, `linear`, `refinement`)
+  presheaf/                 --   presheaf toposes (`trees`, `setoid`, `sierpinski`, `metric`, `kripke`, `linear`, `sep`, `cubical`, `cubical_kan`, `cubical_s1`)
+  worlds/                   --   contextual type worlds (`data`, `level0`, `metered`, `pure`, `sierpinski`)
   wasm/                     --   Wasm-0/1 ISA, graded interpreter, `U64`, morphisms, and kernel certification theorems (`proofs.disp`)
   search/                   --   tropical `Score`/`Scorer`/`View`/`Library`/`Refinement` and verified repr swaps (`repr_difflist`, `repr_binnat`, `repr_cubical`)
-  tests/                    --   substrate-level tests, cubical tests, the refuter, stream/growth tests, and `by_example.test.disp`
+  tests/                    --   substrate-level tests, presheaf/world/cubical tests, the refuter, stream/growth tests, and `by_example.test.disp`
 
-seed/                       -- pinned `T_0` seed kernel (`seed.disp`) and `T_0.5` intermediate checker (`t05/`) bridging Lean/Rocq to `T_1`
-proofs/                     -- machine-checked soundness proofs (Lean 4, Rocq 9, Disp)
 evaluators/                 -- alternative reduction backends (`rust-eager`, `wasm-eval` + flywheel, `rust-ic-net`, `rust-ic-strands`, `lambada`)
 test/                       -- vitest harness + host, flywheel, and bootstrap-cert unit tests
 bench/                      -- evaluator benchmarks

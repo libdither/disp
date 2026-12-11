@@ -1,4 +1,4 @@
-#set document(title: "Disp Type System — Evaluator-Map Type Theory")
+#set document(title: "Disp Type System — Verified Algebraic-Effect Core")
 #set page(margin: 2cm, numbering: "1")
 #set text(font: "New Computer Modern", size: 10.5pt)
 #set heading(numbering: "1.")
@@ -27,261 +27,125 @@
 
 #align(center, text(22pt, weight: "bold")[Disp Type System])
 #v(0.3em)
-#align(center, text(13pt)[Evaluator-Map Type Theory])
+#align(center, text(13pt)[Verified Algebraic-Effect Core & Modular Proof-Power Extensions])
 #v(0.5em)
 #align(center)[
-  A compositional type system over Disp's binary-tree calculus where every type is a
-  callable `(check, assume)` pair and every assumption is a map `Eval -> Eval`.
+  A small, machine-checked dependent type kernel over Disp's binary-tree calculus:
+  an algebraic-effect proof-tree checker (`core/kernel.disp`), an untrusted proof
+  synthesizer (`lib/theories/auto.disp`), and a separate 10-tier proof-power hierarchy
+  (`core/power_kernels.disp`), directly verified in Lean 4 and Rocq 9 on the compiled trees.
 ]
 #v(1em)
 
 #note[
-  *Status.* Specification of Disp's evaluator-map kernel modularized across
-  #raw("lib/kernel/engine/{val,eval,cases,base_steps,layers,protocol}.disp") (barrel #raw("lib/kernel/engine.disp")),
-  #raw("lib/kernel/formers/{core,data,universes,path}.disp") (barrel #raw("lib/kernel/formers.disp")),
-  #raw("lib/kernel/plugin_api.disp"), #raw("lib/kernel/kernel.disp"), and
-  #raw("lib/kernel/surface.disp") (opened via #raw("lib/kernel/prelude.disp")), plus extensions in
-  #raw("lib/ext/{extensions,resources,worlds,guarded,cubical,stream_refute}.disp") and world presets in
-  #raw("lib/worlds/{total,pure,linear,finite}.disp"). Validated across
-  #raw("lib/kernel/tests/{bootstrap,callable,exploits,guards,kernel,pts,resources,selfcheck,soundness,std,theories,universes,worlds}.test.disp"),
-  checked base soundness laws (#raw("lib/kernel/tests/soundness_laws.disp")), the checked standard
-  & domain libraries (#raw("lib/std.disp"), #raw("lib/domain.test.disp"), and verified
-  #raw("lib/*.opt.disp") overlays), #raw("test/checked.test.ts"), and #raw("test/guards.test.ts").
-  Core evaluator-map soundness (including `ext` ledgers, cumulative universes, and `drive_type`)
-  is independently machine-checked in Disp, Lean 4 (#raw("proofs/lean/SoundEval.lean")), and
-  Rocq 9 (#raw("proofs/rocq/SoundEval.v")), anchored via the 3-link bootstrap chain
-  `T_0` (#raw("seed/seed.disp")) #sym.arrow.r `T_0.5` (#raw("seed/t05/soundness.disp")) #sym.arrow.r
-  `T_1` (#raw("lib/kernel/soundness_cert.disp")). Cartesian cubical coercion (#raw("Kan.coe") /
-  #raw("Kan.hcom") in #raw("lib/ext/cubical.disp")) covers `Record`, curried `Pi`, `Path`, `ADT`,
-  and `Sigma`, exercised in #raw("lib/tests/cubical.test.disp") and #raw("lib/search/repr_cubical.disp").
+  *Status.* Specification of Disp's verified algebraic-effect kernel across
+  #raw("core/primitives.disp") (79 lines), #raw("core/eff.disp") (175 lines),
+  #raw("core/sym_machine.disp") (483 lines), and #raw("core/kernel.disp") (493 lines),
+  with optional proof-power extensions isolated in #raw("core/power_kernels.disp") (608 lines,
+  never imported by #raw("core/kernel.disp")). Untrusted proof synthesis and user-facing
+  tactics live in #raw("lib/theories/{auto,tactics,bidir,cubical,linear,refinement,stlc}.disp");
+  surface wiring (`check_module`, `:` hooks, declaration guards, `Path`/`Equiv`) lives in
+  #raw("lib/surface_core.disp") and #raw("lib/surface.disp"). Higher-level libraries (presheaf
+  toposes, cubical Kan coercion, contextual worlds, and verified `.opt.disp` rewrites) live
+  in #raw("lib/presheaf/"), #raw("lib/worlds/"), #raw("lib/guards.disp"), and #raw("lib/search/").
+  Every compiled tree of #raw("core/kernel.disp") and #raw("core/power_kernels.disp") is
+  exported to Lean 4 (#raw("core/lean/")) and Rocq 9 (#raw("core/rocq/")), pinned in
+  #raw("core/kernel.lock.json") and #raw("core/power_kernels.lock.json"), and audited with zero
+  #raw("sorry")/#raw("Admitted") and zero extra axioms via #raw("./core/verify.sh --strict")
+  and #raw("./core/verify_ext.sh --strict").
 ]
 
 = Overview & Design Principles
 
-Disp programs are pure binary trees evaluated by a deterministic, Turing-complete tree
-calculus (`lib/prelude.disp`, `lib/machine.disp`). Following `TYPE_SYSTEM_GOALS.md`, the
-type system adheres to five principles:
+Disp programs are pure binary trees evaluated by Barry Jay's deterministic, Turing-complete
+tree calculus (`core/primitives.disp`, `lib/machine.disp`). The kernel separates *proof
+verification* (tiny, trusted, machine-checked) from *proof search* (arbitrarily clever,
+untrusted):
 
-1. *Meaning is operational refutation.* A type's semantic meaning is defined by running a
-   candidate program on concrete trees looking for a counterexample (`Why.fault(...)`).
-   Members are programs that never fault.
-2. *Checking is sound abstract evaluation.* A type checker runs the *same* program inside
-   the *same* evaluator upgraded with sound shortcuts over symbolic unknowns. Every
-   acceptance (`"Yes"`) must never be refutable by any bounded concrete run.
-3. *Types are evaluator maps, not syntax ASTs.* There is no closed grammar of types and no
-   custom runtime opcodes. Every type is a self-contained callable carrying `(check, assume)`
-   where `assume : Eval -> Eval` installs the approved eliminators for an unknown of that
-   type; a trusted-former registry in `lib/kernel/kernel.disp` ensures only vetted former
-   bundles execute as `(check, assume)` pairs while unrecognized trees fall back to plain
-   boolean predicates.
-4. *One former serves both checking and refuting.* Type formers (`Data`, `PiRaw`,
-   `Sigma`, `Eq`, `Path`, `List`, `RecordT`, `ADT`, `ForallIn`, `QuotPi`, `BoundedPi`,
-   `Opaque`, `UsagePi`, `EffectPi`, `SensitiveNatOf`, `CostOf`, `Later`/`Nu`, `S1`/`Glue`)
-   share the same 4-field `Eval` representation, with checking (`E_trusted_base`), guarded
-   refutation (`with_refute`), and raw execution (`with_concrete`) installed as pure
-   `Eval -> Eval` mode morphisms.
-5. *Unforgeable boxed symbolic values (`Val`).* Symbolic execution wraps every runtime
-   value in a disjoint `Val` representation (`Conc`, `StemV`, `ForkV`, `Sym`). User
-   combinator rules can only construct `Conc`/`StemV`/`ForkV` and can never forge a `Sym`
-   handle — eliminating sentinel tags, O(N) token scans, and runtime anti-forging guards.
+1. *Types as callable predicates & wait-closures.* A raw boolean predicate `P` (such as
+   `Nat`, `Bool`, `Unit`, `Empty`, `Tree`, or any user tree-grammar recognizer) is a type
+   directly: `P(v) == true` means `v : P`. Built-in dependent formers (`Eq`, `Sigma`, `Pi`,
+   `Universe`, `W`) are callable *wait-closures* `wait(hd, dat) := t(t(hd), t(t, dat))` with
+   distinct heads (`Eq_h`, `Sigma_h`, `Pi_h`, `Univ_h`, `W_h`) that are disjoint from raw
+   predicates (`Ty.is_pred`).
+2. *Untrusted search, tiny trusted checker (LCF split).* Surface `:` annotations invoke the
+   untrusted synthesizer `auto_cert_module_row` (`lib/theories/auto.disp`), which emits
+   first-order `ProofOp` proof trees (`Eff` trees). The host driver (`src/elab/driver.ts`)
+   passes those proofs directly to the pinned root `check_module_eff` from
+   `core/kernel.lock.json` (`t0-root` provenance). A buggy synthesizer can fail to find a
+   proof, never forge a false theorem.
+3. *Algebraic-effect handler stack.* Proof checking is an open-recursive engine
+   `eff_engine(handler, fl, req)` (`core/eff.disp`) dispatching five prism-lifted handlers
+   (`h_pure`, `h_pi`, `h_univ`, `h_ind`, `h_w`) over a flat union `ProofOp`. Dropping
+   handlers restricts proof power (`H_PURE ⊆ H_BASE ⊆ H_IND ⊆ H_FULL`); stacking
+   extension handlers (`core/power_kernels.disp`) extends proof power without touching
+   `core/kernel.disp`.
+4. *Unforgeable boxed symbolic values (`Val`).* Symbolic execution wraps every runtime
+   value in a disjoint `Val` algebra (`VConc`, `VStem`, `VFork`, `VSym`, `VCall`).
+   Combinator reduction can never mint `VSym` handles, eliminating sentinel scans and
+   anti-forging guards.
+5. *Direct compiled-tree soundness.* Lean 4 (`core/lean/`) and Rocq 9 (`core/rocq/`) prove
+   soundness directly against the *actual* compiled binary trees of `core/kernel.disp` and
+   `core/power_kernels.disp` (`core/export.ts`, `core/export_ext.ts`), verified bit-for-bit
+   by `test/soundness-pin.test.ts` — no hand-transcribed paper model gap.
 
-= Substrate & Boxed Symbolic Values (`Val`)
+= Substrate, `Val`, and Symbolic Machine (`core/sym_machine.disp`)
 
-All Disp values are built from the leaf `t`, stems `t(x)`, and forks `t(x, y)` (written
-`pair(x, y)`). Execution is modeled explicitly in `lib/machine.disp` via small-step
-machine states `Machine.run(f, x, stack)` and `Machine.Done(v)` with continuation frames
-`MFrame.To`, `MFrame.S`, and `MFrame.Res`, accelerated natively by `Machine.advance`.
+All Disp values are built from the leaf `t`, stems `t(x)`, and forks `t(x, y)` (`pair(x, y)`).
+`core/primitives.disp` defines the minimal substrate (booleans, pairs, `triage`, `select`,
+`cond`, `wait`, `fix`, `Nat`, `List`, `tree_eq`, `nat_lt`).
 
-== The `Val` Representation
+== Boxed Symbolic Values (`Val`)
 
-Inside `Eval.run`, every runtime value is a tagged `Val` discriminated by 1--2 triages with
-zero string tags on concrete paths:
-
-- `Val.conc(x) := t(x)` — a stem wrapping a guaranteed 100% concrete raw tree (`Val.is_conc` is O(1)).
-- `Val.stem(c) := pair(t, c)` (collapsing to `Val.conc(t(x))` when `c` is `Conc(x)`).
-- `Val.fork(l, r) := pair(t(t), pair(l, r))` (collapsing to `Val.conc(pair(a, b))` when both are `Conc`).
-- `Val.sym(kind, val) := pair(pair(t, kind), val)` — unforgeable symbolic handle:
-  - `Val.unk(label) := Val.sym("U", label)` — unknown value (argument, split child, abstract parameter).
-  - `Val.call(f, x) := Val.sym("C", pair(f, x))` — neutral call (recursive function, callback, or stuck equality).
-  - `Val.teq(a) := Val.sym("TeqP", a)` — partially applied `tree_eq(a)`.
+`core/sym_machine.disp` represents symbolic values as an indexed enum `Val`:
+- `Val.VConc(x)` — concrete raw tree `x` (`v_conc(x)`).
+- `Val.VStem(c)` — symbolic stem (collapses to `VConc(t(x))` when `c = VConc(x)`).
+- `Val.VFork(l, r)` — symbolic fork (collapses to `VConc(pair(a, b))` when both are `VConc`).
+- `Val.VSym(u)` — unforgeable symbolic variable `u : Nat` (grounding `rho[u]`).
+- `Val.VCall(f, x)` — stuck partial `tree_eq(x)` call (`v_call(v_conc(tree_eq), x)`).
 
 #invariant("Structural Unforgeability")[
-  User programs execute strictly through tree-calculus combinator rules (`leaf`, `stem`, `K`,
-  `S`, `triage`), which only ever invoke `Val.stem` and `Val.fork`. Neither constructor can
-  produce `Val.sym(...)`, so arbitrary user trees (including first-class types and arbitrary
-  data containing any string) pass through `Val.conc` with zero scanning and zero possibility
-  of forging symbolic handles.
+  Tree-calculus reduction (`m_step_core`) only constructs `VConc`, `VStem`, `VFork`, and
+  `VCall(v_conc(tree_eq), _)`. Arbitrary user trees pass through `VConc` unchanged and can
+  never forge a `VSym` handle.
 ]
 
-`Val.conc` is a verified homomorphism from raw trees into `Val` (`lib/kernel/tests/soundness_laws.disp`)
-with left inverse `Val.to_raw`. Both `Eval.{deliver_m, settle_m}` and `Derive.{deliver, settle}`
-step the same `Machine` / `MFrame` states (returning `pair("Lazy", pair(v, stack))` on a symbolic
-`S`-frame head, with `Derive` keeping `cases.disp` independent of `eval.disp` so `bootstrap.test.disp`
-verifies `Derive.{deliver, settle, go}` directly with `:`).
+== 6-Field Bucketed Environment (`Env`)
 
-= The Layered Evaluator Architecture
+Instead of scanning one flat list on every lookup, `Env` (`core/sym_machine.disp`) partitions
+assumptions into six buckets:
+- `pruned : Bool` — contradiction flag (`true` closes any goal immediately).
+- `subst : List(Layer)` — `LSubst(u, v)` acyclic head substitutions (`resolve_head` / `deep_resolve`).
+- `memo : List(Layer)` — `LMemo((f, x), r)` verified call results (`f(x) = v_sym(r)`).
+- `pred : List(Layer)` — `LPred(v, P)` assumed predicate facts (`P(v) = true`).
+- `eqs : List(Layer)` — `LEq(a, b)` and `LNeq(a, b)` equality/disequality facts (`check_eq_go`, `assume_eq_pair`).
+- `facts : List(Layer)` — structural/type assumptions (`LSigma`, `LPi`, `LUniv`, `LAbs`, `LRec`, `LW`, `LWRec`, `LWF`, `LSigSnd`).
 
-An evaluator `Eval` is a minimal 4-field record separating *unified Val-dispatched semantic
-rules* (stacked by `assume` morphisms via `Eval.on_val` / `on_app` / `Eval.wrap_eq`),
-*head substitutions* (`resolve`), *relational equality* (`eq`), and *per-run state* (`ext`,
-holding threaded resource ledgers and lexically-scoped slots):
+All lookups, resolution, equality checks, and predicate-shape checks thread the remaining
+engine fuel `fl` (no hardcoded `RESOLVE_FUEL`, `EQ_FUEL`, or `PRED_FUEL` ceilings).
 
-```disp
-export Record.new("Eval") {
-  app     : Tree // t | t(t) (pruned) | t(sym_map) | pair(sym_map, fn_map)
-  resolve : Tree // t | (v) -> Val (head-resolve `Sym` only)
-  eq      : Tree // (self, a, b) -> "True" | "False" | "Stuck" | Wall
-  ext     : Tree // t (all defaults) | pair(user_ext, scope)
-}
-```
+== Symbolic Machine (`Mach` & `MFrame`)
 
-Each type installs a single unified handler `(self, fuel, next, f, x, stack, k)` on its
-value handle (`Sym` -> `sym_map`, concrete -> `fn_map`), distinguishing normal calls,
-triage inspection (`Val.is_triage(f)`), tag checks (`Val.tag_ask(tag)`), single-handle
-equality walls (`Val.eq_ask(other)`), unboxing stand-ins (`Val.unbox_ask`), and lazy `S`-tail
-forcing (`Val.lazy_arg(b, x)`). When two symbolic `Val`s are applied (`f(x)` with `x != f`),
-a targeted argument rule on `x` (e.g. a quotient normalizer or custom eliminator) runs first
-and defers (`"Defer"`) to the symbolic head `f`. Guards that narrow an already-assumed handle
-(such as `with_lex_guard` / `with_rtl_guard`) also install `block_tags` so the guarded handle
-cannot bypass the guard via a `Pi` tag fast-path.
+`Mach` steps either to `MDone(v)` or pauses at `MStuck(f, x, stack)` on symbolic heads,
+`tree_eq` comparisons, opaque triages, or `b_as_apply` cuts (`is_cut`). `decode_branch_fn`
+decodes any boolean triage `triage(then_v, K(else_v), K(K(else_v)))` (unifying `cond` and
+`select`) for branch refinement in `Ops.hyp_branch`.
 
-== Why `ext` Is Separate from Stacked Rules
+= Algebraic-Effect Kernel (`core/eff.disp` & `core/kernel.disp`)
 
-Most assumptions are *monotonic rule extensions*: once installed on `E`, handlers in
-`E.app`, `E.resolve`, and `E.eq` delegate downward via open recursion (`self` always
-points to the outermost evaluator). However, state that *changes across steps* — threaded
-resource ledgers (`user_ext`, via `Eval.get` / `Eval.put` / `Eval.upd`, used by usage ledgers,
-sensitivity grades, and stateful effect capabilities) and lexically-scoped slots (`scope`,
-holding `Cap`, `Depth`, `Sure`, `RecCtx`, `ArgTys`, `Mode`, `Diag`, `Trusted`, plus extension
-slots like guarded recursion's `Tick`/`Clock`/`AlwaysOpen`) — cannot be updated by rebuilding
-an inner layer without discarding newer layers stacked above it. Keeping `ext` on the outermost
-`Eval` lets layers update counters or protocol states in place while preserving every installed
-assumption layer, and branching (`each`) gives each branch an independent snapshot.
+`core/eff.disp` defines free-monad proof trees `Eff` (`Eff.Pure(v)` / `Eff.Op(op, k)`),
+first-order proof continuations (`leaf_k`, `branch2`, `branch3` — zero closure payloads in
+`ProofOp`), prism-lifted open handlers (`handle_prism`, `dispatch_h`), and the fueled
+interpreter `eff_engine(handler, fl, req)`:
+- At `fl == 0`, returns `false`.
+- If `env.pruned == true`, succeeds immediately (`true`).
+- Otherwise requires an `Eff.Op(op, k)` node (never accepts bare `Eff.Pure`), decrements
+  `fl` to `fl1`, and invokes `handler(go, Frame.new(fl1, ctx, goal, op, k))`.
 
-== Pure Mode Morphisms (`with_refute`, `with_concrete`, `with_step_cap`)
+== Five Composable Effect Handlers (`ProofOp`)
 
-Symbolic checking (`E_check_base = Eval.new(t, t, base_eq, t)`, upgraded with the trusted-former
-registry in `E_trusted_base`), guarded refutation (`E_refute_base(n) = with_refute(n, with_diag(E_check_base))`),
-direct concrete evaluation (`E_concrete_base = with_concrete(E_check_base)`), and step-capped
-checking (`with_step_cap`, installing `run_capped`) all share the exact same 4-field `Eval`
-representation and `Eval -> Eval` morphism algebra. Check mode is the zero-overhead default
-(`Eval.mode(E) == t`).
-
-== Core Execution Loop (`Eval.run`)
-
-`Eval.run` is a continuation-passing loop over `Val`-boxed machine states:
-1. Settle via `settle_entry`: if `m0` is `Eval.ret(v, stack)`, deliver `v` onto `stack` via
-   `Eval.deliver_m`; settle free leaf/stem builds via `Eval.settle_m`.
-2. If finished, invoke continuation `k(E, fuel, next, result)`.
-3. If `E.app` is pruned (`t(t)`), succeed immediately (or return `Why.unsure(Why.stuck("Family"))`
-   under `sure`); if `fuel == 0`, return `Why.unsure(Why.out_of("Fuel"))`.
-4. If `Lazy` (an S-combinator's first result is a symbolic `Val` that may discard its
-   argument if K-shaped), query `v`'s unified handler with `Val.lazy_arg(fb, fx)`
-   (allowing `with_split` to split before forcing).
-5. Otherwise dispatch via `run_step`: symbolic heads via `sym_map` (arg tiebreak before head),
-   concrete `K`/`S`/`shape_id`/triage via `fn_map` only when `is_fork(E.app)`, and
-   triage-on-sym via `sym_map`. When `BoundedPi` installs `with_step_cap`, `run_capped`
-   decrements `Cap` on each step and faults with `Why.step_cap("Slow")` at 0.
-
-In refutation mode, `refute_run` accelerates any top-level concrete call (`Machine.stack(m0).is_nil`
-and both resolved `rf` and `rx` satisfy O(1) `Val.is_conc`) directly through Rust-native
-`Machine.advance`.
-
-== Result Outcomes: `done`, `Why.fault`, `Why.wall`, and `Why.unsure`
-
-Structured outcomes in `Why` (`lib/kernel/engine/val.disp`) keep checking conservative without
-causing false refutations:
-- `done(fuel) := pair("Yes", fuel)` — branch succeeded.
-- `Why.fault(cause)` — a definite type violation (returned as a counterexample by `refute_at`
-  and rejected by `why`).
-- `Why.wall(cause)` / `Why.type_wall(cause)` — opacity/capability barriers (`Inspect`, `Apply`,
-  `Compare`, `Check` on `Abstract`, `AbsType`, `Callback`, `Quot`, `NonData`); `Why.wall` counts
-  as a fault in refutation, while `Why.type_wall` (type-parameter opacity) is non-refuting.
-- `Why.unsure(cause)` — inconclusive limits (`OutOf("Fuel"|"Depth")`, `NonDec`, `Stuck(...)`),
-  rejected by `why`/`accepts` and treated as `nothing` by `refute_at` so valid members are never
-  falsely refuted.
-
-= Callable Types & Stratified Universes
-
-Every built-in type is a self-contained callable tree (Goal 4 of `TYPE_SYSTEM_GOALS.md`)
-carrying its universe level `lvl`, `data`, and former bundle `fns = pair(chk, pair(asm, meta))`
-via tree calculus's S-combinator rule:
-```disp
-Former.at(lvl, data, fns) := t(drive_stem, t(t, pair(lvl, pair(data, fns))))
-```
-- *Direct invocation `T(v) -> Bool`:* Applying `T` to any value `v` reduces in two steps to
-  `drive_type(v, pair(lvl, pair(data, fns)))`, running `T`'s checker on `Val.conc(v)` and
-  returning `true` or `false` (`Nat(3) = true`, `(Nat -> Nat)(succ) = true`). Inside `Eval.run`,
-  `s_type_step` only shortcuts symbolic `T(x)` to `Val.true` when both `x` and `T` are plain data
-  (matching empty-context runtime `drive_type`), otherwise preserving `Val.call(f, x)` for
-  `if (T(x))` narrowing or raising a `NonData` wall on non-data inputs.
-- *Trusted-former registry & unrecognized predicate fallback (`check_of` / `assume_of`):*
-  `E_trusted_base` (`lib/kernel/kernel.disp`) installs `is_trusted_fns` (O(1) pointer checks
-  against all core and `lib/ext/*` former bundles). Only trusted `TypeVal`s dispatch directly to
-  `(chk, asm)`; any forged `drive_stem` tree or unrecognized predicate `P` (such as raw `NatP`,
-  `is_leaf`, or a tree-grammar recognizer) falls back to `pred_check_r` / `pred_assume_r`
-  (Goal 4: called as a plain boolean predicate with case derivation via `with_data`).
-- *Stratified cumulative universes (`Universe(i)` / `Type_0 : Type_1 : Type_2`) & `SetType_i`:*
-  `Type_i` lives at level `i + 1`, recursively validates trusted formers, honest header levels
-  (`honest_level_ok`), and strict positivity across direct and mutual `ADT` recursion, and
-  rejects `Type_i : Type_i` and forged types. Because higher types (`S1`, `Glue`) inhabit
-  `Type_0`, 0-truncated types where proof-irrelevant `t`-witnessed `Path` and UIP hold live in
-  the sub-universe `SetType_0` (`lib/ext/worlds.disp`, re-exported by `lib/kernel/surface.disp`).
-  `Pi` routes `{A : Type_i} -> ...` and `{A : SetType_i} -> ...` to `ForallIn`.
-
-The `backing` parameter unifies checking and refuting:
-- `backing == "None"` (*symbolic mode*): `u` stands for an arbitrary member of `T`.
-  `assume` installs symbolic elimination layers (case splitting, abstract barriers,
-  equality rules, callback contracts).
-- `backing == pair("Some", c_v)` (*concrete refuting mode*): `u` wraps a concrete candidate
-  `c_v` drawn from `Trees.tried(n)`. First-order data formers check membership with fueled
-  `try_call` and either substitute `u -> c_v` or `prune_ev(E)`; higher-order formers
-  (`PiRaw`, `Sigma`, `List`, `ADT`, `RecordT`) wrap `c_v` in a contract layer that validates
-  inputs and prunes bad outputs on demand.
-
-= Core `Eval -> Eval` Assumption Layers & Cut (`as`)
-
-Every assumption layer is a standalone `Eval -> Eval` combinator (with Ring-2 plug-ins in
-`lib/ext/{extensions,resources}.disp` using the restricted `ObsEval` combinators exported by
-`lib/kernel/plugin_api.disp`):
-
-- *`with_subst(u, val, E)`* — extends `E.resolve` to map `u -> E.resolve(val)`.
-- *`with_fact(cf, cx, ans, E)`* — intercepts `cf(cx)` and delivers `ans` (used by `Refine`
-  and `if`-branch path sensitivity in `base_tri_r`).
-- *`with_eq(a, b, E)`* — extends `E.eq` with symmetric, acyclic downward transitivity for
-  `a == b` (short-circuiting direct hits before transitive lookups); when either resolved side
-  is a bare unknown `"U"` passing the occurs check, also installs `with_subst`.
-- *`with_data(pred_v, u, E)`* — intercepts `pred_v(u)` to return `Val.true`, and intercepts
-  any non-identity `triage` (or lazy S-frame) touching `u`: calls `Derive.for(pred_v, u)`
-  to derive constructor shapes, decrements `depth`, and forks evaluation across every branch
-  via `each`, installing `with_subst(u, shape)` and recursive `with_data` on sub-unknowns.
-- *`with_tree_sym(u, E)`* — direct 3-way structural split (`leaf | stem(c) | fork(l, r)`)
-  for `Tree`, avoiding `Derive.cases`.
-- *`with_abstract(tag, u, E)`* / *`with_abs_type(u, real_v, E)`* / *`with_sealed(tag, u, E)`* —
-  parametricity barriers built on `with_barrier`: blocking triage, application, and (except
-  `with_sealed`) equality on sealed handles, while `with_abs_type` answers `UnboxQ` for
-  polymorphic instantiation.
-- *`ObsEval.{seal, expose_op, expose_cap, guard_call, seal_call, seal_binop, meter_val}`* —
-  soundness-preserving observation/sealing combinators in `lib/kernel/plugin_api.disp` backing
-  `Quotient`, `Opaque`, `BoundedPi`, `UsagePi`, `EffectPi`, and `SensitiveNatOf`.
-- *`with_sigma_sym` / `with_list_sym` / `record_sym` / `adt_asm`* — lazy pair/list/record/ADT
-  elimination (with `adt_asm` enforcing `adt_positive` + `adt_small` before splitting).
-- *`with_rec(subj, T_v, orig0, mode, E)`* — arms a `fix` function after unfolding its first
-  call, guarding recursive calls lexicographically (with `block_tags` on `with_lex_guard` /
-  `with_rtl_guard` so guarded partial calls cannot bypass termination via `as`). See
-  @sec:termination.
-- *Cut combinator `as(T, f)` & dual-mode primitives `mk_prim`:*
-  `as(T, f) := t(t(as_apply), t(t, pair(T, f)))` (`as_apply := {x, p} => p.snd(x)`) reduces
-  cleanly to `f(x)` at runtime. Inside `s_as_step`, `as(T, f)(arg)` verifies `f : T` via
-  `E_trusted_base`'s memoized `fast_accept(T, f)` and abstracts `f` at `T` for the call.
-  `mk_prim(rt_fn, chk_step, payload)` provides the same dual-mode pattern for extension
-  primitives (`gfix`, `Kan.coe`, `Kan.hcom`, `Glue`, `S1.loop`, `S1.elim`, `as_in_world`).
-
-= Composable Type Formers & Recreated Type Theories
-
-All type formers declare uniform `(tag, caps, shape_fn, facets)` metadata (`Shape`, `Facets`,
-`PathFacet`, `KanFacet`) shared by positivity checking, truncation (`is_set_type_v`),
-implicit instantiation, universe formation, and world policies:
+`core/kernel.disp` defines five independent effect signatures combined into the flat 0..15
+`ProofOp` union and handled by five prism-lifted handlers:
 
 #figure(
   table(
@@ -289,148 +153,128 @@ implicit instantiation, universe formation, and world policies:
     stroke: 0.4pt + gray,
     align: left,
     inset: 6pt,
-    [*Former*], [*Semantics (`check` / `assume`)*], [*Type Theory / Capability*],
-    [`Any`, `Tree`, `Empty`, `Unit`], [Trivial accept/reject; `Tree` splits 3-way (plain data only); `Empty` prunes], [Top, Raw Trees, Bottom, Unit],
-    [`Data(p)`], [Check `p(v) == true` & `raw_safe`; assume via `with_data(p)` / fueled `try_call`], [Inductive base types (`Nat`, `Bool`)],
-    [`PiRaw(A, fam)`, `Fn(A, B)`], [Quantify `arg : A`, run `f(arg) : fam(arg)`; tail-call typing; assume checks domain & mints `Val.call(g, rx)`], [STLC, LF, dependent functions, higher-order callbacks],
-    [`PartialPi`, `PartialFn`, `FnLazy`], [Scott/step-indexed induction for general recursion; K-skip-preserving functions], [Partial correctness & lazy functions],
-    [`Sigma(A, fam)`, `Pair(A, B)`], [Checks fork `(a, b)` with `a : A`, `b : fam(a)`; splits pair lazily], [Dependent pairs, existential specs],
-    [`Refine(A, p)`, `The(A, target)`], [Refinement predicate + `with_fact`; singleton equality + `with_subst`/`with_eq`], [Refinement & singleton types],
-    [`Eq(a, b)`], [Inhabited by `t` when `Eval.check_eq(E, a, b) == "True"`; assumes `with_eq(a, b)`], [Proof-irrelevant intensional equality],
-    [`Path(T, a, b)`, `Equiv(A, B)`], [Type-directed observational equality (pointwise on `Pi`, componentwise on `Sigma`/`Record`/`List`, normal-form on `Quotient`, `Equiv` on `Type_l`, `t`-paths on `SetType_0`, line paths on `S1`/`Glue`)], [OTT, funext, computational univalence, cubical paths],
-    [`List(A)`, `RecordT(fs)`, `ADT(ctors)`], [Container lists; lazy positional records; strictly-positive ADTs (checked across mutual recursion)], [Containers, records, first-class ADTs],
-    [`Abs`, `ForallIn`, `Implicit`], [Abstract type params (`Univ`/`UnivOp`/`SubUniv`); Shape-driven implicit `∀`], [System F, System F-$omega$, predicative CoC],
-    [`Universe(i)`, `UnivOp`, `SubUniverse`], [Stratified cumulative `Type_i`, type operators, and worlds (`TotalType`, `PureType`, `LinearType`, `FinType`, `SetType`)], [Cumulative universes & sub-universe worlds],
-    [`Quotient`, `QuotPi`, `Opaque`], [Normalizer-only barrier via `ObsEval.expose_op`; custom verified eliminators], [Set-level quotients & abstract types],
-    [`BoundedPi`, `CostOf`], [Disables `with_rec`; runs under `run_capped` with oracle-step debiting], [Step-bounded totality & cost specs],
-    [`UsagePi` (`AffineFn`, `LinearFn`, `GradedFn`)], [Tracks eliminations + stack/result occurrences via `Eval.ext` (`min..max`)], [Substructural, affine, linear & graded types],
-    [`EffectPi`, `SensitiveNatOf`], [Stateful capability protocols (`ObsEval.expose_cap`); Fuzz Lipschitz grades], [Effect protocols & graded sensitivity],
-    [`Later`, `Always`, `Nu`, `gfix`], [Clock/tick-scoped later modality, global clock-closure, guarded coinduction, Löb fixpoint], [Guarded recursion & coinductive streams],
-    [`Interval`, `PathOver`, `Glue`, `S1`, `Kan`], [Sealed Cartesian interval, dependent paths, computational univalence `ua_line`, circle HIT & Kan `coe`/`hcom`], [Cartesian cubical type theory & HITs],
+    [*Handler*], [*Operations (`ProofOp`)*], [*Rules Verified*],
+    [`h_pure` (`PureOp`)], [`Check`, `Step`, `Split`, `Unpack`, `SplitEq`, `StepHyp`, `Cut`], [Raw predicates `P(v)`, `Eq` refl, `Sigma` intro/unpack (`LSigSnd`), 3-way structural split, `tree_eq` case split, hypothesis stepping & branch refinement, pinned `b_as` cut],
+    [`h_pi` (`PiOp`)], [`Check`, `App`], [Dependent `Pi` introduction, `Pi` universe formation, verified `LPi` callback/lemma application],
+    [`h_univ` (`UnivOp`)], [`Check`], [Stratified cumulative universes `Universe(i) : Universe(j)` ($i < j$), `Eq`/`Sigma`/predicate formation in `Universe(k)`, abstract variable rule `LAbs`],
+    [`h_ind` (`IndOp`)], [`Check`, `App`, `Lex`], [Structural fixpoint induction (`LRec`), strict-subterm guarded recursive calls, and arbitrary-arity lexicographic induction (`IndOp.Lex`)],
+    [`h_w` (`WOp`)], [`Check(steps, lvl)`, `Unpack`, `App`], [Well-founded `W(A, B)` formation at any `Universe(lvl)`, `sup(a, f)` intro, `W`-variable hit at explicit `lvl : Nat`, `W`-unpack (`LWF`), and `W`-induction (`LWRec`)],
   ),
-  caption: [Composable type formers in `lib/kernel/formers/*` and `lib/ext/*`.],
+  caption: [The five prism-lifted handlers in `core/kernel.disp`.],
 )
 
-From the core formers alone, `lib/kernel/tests/pts.test.disp` reconstructs without extra primitives:
-- *Lambda Cube:* STLC (`compose`, rejecting `{x} => x(x)`), System F (`church_nat`,
-  `church_plus`, `church_bool`), type operators (`twice_op`), LF (`PiRaw` over families),
-  System F-$omega$ (`pair_op`, `poly_op`), $lambda P 2$ (`eq_base`, `trans_base`),
-  $lambda P underline(omega)$, and a predicative Calculus of Constructions (Leibniz
-  symmetry `sym_any`, from a hypothesis over level-1 predicates, and its negative converse;
-  the impredicative statement is rejected).
-- *System T:* `nat_iter`, `plus_t`, `times_t`, and higher-order Ackermann `ack_t`.
-- *MLTT:* `nat_ind`, `transport_nat`, inductive proofs (`plus_zero_direct`, `append_empty`,
-  `flip_twice`), existential specs (`double_proof`), and generic algebraic data types via
-  a `data_desc` compiler (`BoolD`, `ListD`, `TreeD`, `len_d`, `append_d`, `size_d`).
+The four built-in handler stacks form an inclusion chain:
+`H_PURE ⊆ H_BASE ⊆ H_IND ⊆ H_FULL`, all backed by `h_fail` at the bottom.
 
-= Termination & Totality <sec:termination>
+== Arbitrary-Arity Lexicographic Induction (`IndOp.Lex`) <sec:termination>
 
-Under `PartialPi`, `with_rec` is sound for *partial correctness* (any terminating
-concrete run finishes its recursive call in strictly fewer steps), so an infinite loop
-`spin` passes `PartialPi(Nat, {_n} => Empty)`. For total type theories (MLTT / CoC
-proofs), `PiRaw` rejects non-terminating recursion while accepting structurally recursive
-definitions.
+`IndOp.Check(steps)` checks a recursive `fix` function `f` on its first argument `u : A`
+by installing `LRec(f, (A, fam), v_sym(u))` and unfolding `unfold_fix_app(f, v_sym(u))`.
+Recursive calls `IndOp.App(f, x, steps, pf)` are permitted only when
+`v_strict_subterm(fl, deep_resolve(fl, env.subst, x), deep_resolve(fl, env.subst, orig))`
+holds — descending strictly through real constructors (`VConc`, `VStem`, `VFork`), never
+into `VSym` nodes.
 
-== Lexicographic Strict-Subtree Termination
+For multi-argument lexicographic recursion (2nd-argument recursion, natural Ackermann
+`ack(m, n)` where `if (is_zero(m))` is hoisted outside `{n} => ...`, 3rd-argument recursion,
+or recursion after interleaved splits/refinements), `IndOp.Lex(handle, steps)` arms an
+additional `LRec` on the current `Pi` goal without adding any new `Layer` tags:
+1. Looks up an active `LRec(handle, _, orig)` in `env.facts` and resolves `impl_v` via
+   `LEq` in `env.eqs` (defaulting to `handle`).
+2. Checks in `ctx.env` (where `eval_mach` never uses `LRec`) that
+   `unfold_fix_app(impl_v, orig)` evaluates to a value equal to the current goal's `vv`.
+3. Allocates fresh symbols `r` and `u2`, assumes `u2 : A`, records `LMemo((handle, orig), r)`
+   and `LEq(v_sym(r), vv)`, and pushes `LRec(v_sym(r), (A, fam), v_sym(u2))`.
 
-Because `with_data`, `with_list_sym`, `with_tree_sym`, `with_sigma_sym`, and `adt_asm`
-rewrite split unknowns via `with_subst`, `Eval.deep_resolve(self, orig)` holds the exact
-constructor tree into which an initial argument `orig` has been refined (e.g. `pair(t, n')`
-for `Nat`, `pair(hd, tl)` for `List`).
+Because `LEq(v_sym(r), vv)` chains `v_conc(f) -> v_sym(r0) -> v_sym(r1) -> ...`, `IndOp.Lex`
+supports arbitrary arity $N$ while preserving well-foundedness by nested induction on the
+outer and inner argument sizes.
 
-Define `strict_subterm(x, y)` to hold iff `x` appears strictly inside `y` by descending
-*only* through real constructors (`Conc` / `StemV` / `ForkV`), *never* into `Sym` nodes.
+== Cross-Entry Module Checking & Lemma Barrier (`check_module_eff`)
 
-#invariant("Subtree Well-Foundedness")[
-  Because `strict_subterm` never descends through `Sym`, if `strict_subterm(x, y)` holds
-  symbolically then for *every* concrete grounding $rho$, $rho(x)$ is a strict subtree of
-  $rho(y)$, so $"size"(rho(x)) < "size"(rho(y))$ in $NN$. Both LTR and RTL lexicographic
-  orders `lex_lt` over fixed-length argument tuples are proved well-founded in Lean 4
-  (`lexLt_wf`, `lexLt_rtl_wf`) and Rocq 9 (`lexLt_wf`, `lexLt_rtl_wf`).
-]
+`check_module_eff(h, fuel, entries, proofs)` verifies a module's annotated export list
+sequentially:
+1. Each entry `(name, (T, v))` is checked with `eff_engine(h, fuel, Ctx.new(env, 0), Goal(T, v), pf)`.
+2. Once verified, `Ty.assume_verified(fuel, env, T, v)` adds `v : T` to `env` for subsequent
+   entries (recording `LPi` for verified functions, `Eq` for verified equalities, and
+   `LPred` for verified predicates) while sealing non-`rec` `Pi`-into-`Eq` lemmas so later
+   proofs can apply them without re-unfolding their bodies.
+3. Standalone pinned cuts `b_as(T, f) := wait(b_as_apply, pair(T, f))` reduce to `f(x)` at
+   runtime and verify `f : T` in `empty_env` via `PureOp.Cut`.
 
-When checking a `fix` function under total `PiRaw`, the evaluator tracks the active
-quantified argument list `(orig_1, orig_2, ...)` and guards recursive calls
-lexicographically (LTR first, falling back to RTL if needed), blocking `TagQ` on guarded
-partial applications (`with_lex_guard` / `with_rtl_guard`) and rejecting non-decreasing or
-oscillating recursion with `Why.unsure(Why.non_dec)`. Explicitly partial functions remain
-available via `PartialPi` / `PartialFn`, and fixed cost bounds via `BoundedPi` / `Bounded`.
+= Modular Proof-Power Extensions (`core/power_kernels.disp`)
 
-= Surface Syntax Integration & Verified Rewrites
+To keep `core/kernel.disp` minimal (493 lines), higher proof-theoretic strength lives in a
+separate module `core/power_kernels.disp` that imports `core/kernel.disp` (never the reverse)
+and stacks 10 extension handlers on top of `H_FULL` using `eff_engine` unchanged:
 
-Disp's module driver (`src/elab/driver.ts`, `src/elab/vocab.ts`) decouples surface syntax
-from any particular kernel through a small scope protocol implemented in
-`lib/kernel/surface.disp` and `lib/kernel/formers.disp` (re-exported by `lib/kernel/prelude.disp`):
+- *Tiers 1–4 (unconditionally sound in Lean 4 and Rocq 9):*
+  `H_SUPER` (Palmgren predicative super-universe, $> Gamma_0$),
+  `H_MAHLO` (Setzer predicative Mahlo universe, KPM),
+  `H_PI3` (Rathjen $Pi_3$-reflecting universe), and
+  `H_IMPRED` (impredicative `IProp`, CoC / System F-$omega$).
+- *Tiers 5–10 (sound relative to explicit classical / large-cardinal assumptions):*
+  `H_CLASSICAL` (`SetUniv` + LEM on `IProp`, ZFC),
+  `H_TG` (Tarski–Grothendieck universes),
+  `H_LC_MAHLO` (ZFC + Mahlo),
+  `H_MEAS` (ZFC + Measurable),
+  `H_WOODIN` (ZFC + Woodin), and
+  `H_VOPENKA` (ZFC + Vopěnka's Principle).
 
-- *Binder desugaring (`Pi`):* `{x : A} -> B` desugars to `Pi(A, {x} => B)` and `A -> B`
-  to `Pi(A, {_} => B)`. Currying `Pi` on `A` lets closed domains fold at compile time,
-  routing `Pi(Type_i, fam)`, `Pi(SetType_i, fam)`, and `Pi(TypeFam, fam)` to `ForallIn`.
-- *Memoized module verification (`check_module` / `check_all`):* Whenever a non-`raw` `use`d
-  module has `check_module`, `make_record`, `list_const`, and `true` in scope, the driver
-  invokes `check_module([(name, typ), ...], make_record(names, vals))`. `check_all` checks
-  every annotated export independently via `fast_accept(T, v)` under `E_trusted_base`,
-  sharing apply-memo entries directly with `as(T, f)`, N-argument tail calls, and `accepts`.
-- *Declaration guard protocol & verified `.opt.disp` rewrites:* `lib/kernel/surface.disp`
-  provides the declaration protocol (`default_guard`, `freeze`, `base`, `let`, `sig`,
-  `guard`, `given`) and `lib/guards.disp` provides relation-generic rewrite guards
-  (`rel_guard`, `equiv_guard`, `fn_equiv_guard`, `fn2_equiv_guard`, `path_guard`,
-  `iso_guard`). A guarded export can only be rebound by supplying `{ new := fast; proof := pf }`
-  that passes `check_all` against `rel(old, new)`. Verified overlays (`lib/nat.opt.disp`,
-  `lib/list.opt.disp`, `lib/growth.opt.disp`, `lib/kernel/tests/verified_opt.opt.disp`,
-  `lib/tests/path_opt_demo.opt.disp`) upgrade specs in place.
+Extension type codes use `tExtTy(tag, dat) := wait(Univ_h, pair(t(tag), dat))` (disjoint
+from `Universe(k)` whose payload is a `Nat`), and extension `Env` layers use stem-tagged
+entries stripped by `strip_ext_env` before delegating to `H_FULL`.
 
-= Mechanized Soundness & Stream Types
+= Surface Syntax, Theories & Libraries
 
-Soundness states that checking never contradicts refutation:
-$
-  "why"(T, v) = "Yes" quad ==> quad forall n in NN, "refute_at"(T, v, n) = "Nothing".
-$
+Disp decouples surface syntax from the kernel through `lib/surface_core.disp` (re-exported
+by `lib/surface.disp`):
+- *Untrusted proof synthesis:* `lib/theories/auto.disp` (`auto_cert_module_row`, `synth_goal`)
+  searches for `ProofOp` certificates (including `find_lex_rec` for `IndOp.Lex` and
+  `find_w_univ` for arbitrary `WOp.Check(fl, lvl)`), and `lib/theories/tactics.disp` provides
+  manual proof combinators (`reify_eff`, `ind_lex`, etc.).
+- *Observational equality & presheaf libraries:* `lib/surface_core.disp` defines `Equiv` and
+  type-directed `Path` (pointwise on `Pi`, componentwise on `Sigma`, `Equiv` on `Universe`);
+  `lib/presheaf.disp` and `lib/presheaf/{trees,setoid,sierpinski,metric,kripke,linear,sep,cubical,cubical_kan,cubical_s1}.disp`
+  build guarded recursion (Löb induction), setoids, non-interference, 1-Lipschitz causal
+  transducers, linear/separation logic, and Cartesian cubical `Kan` operations directly on
+  top of `core/kernel.disp`.
+- *Contextual worlds & toy theories:* `lib/worlds/{data,level0,metered,pure,sierpinski}.disp`
+  and `lib/theories/{stlc,bidir,cubical,linear,refinement}.disp` demonstrate embedded logics
+  and world discipline.
+- *Declaration guards & verified `.opt.disp` rewrites:* `lib/guards.disp` provides
+  relation-generic rewrite guards (`rel_guard`, `fn_equiv_guard`, `path_guard`, `iso_guard`);
+  verified overlays (`lib/nat.opt.disp`, `lib/list.opt.disp`, `lib/growth.opt.disp`) and
+  whole-library refinements (`lib/search/refine.disp`, `lib/wasm/proofs.disp`) swap fast
+  implementations in place once `check_module_eff` accepts the equivalence proof.
 
-== Three-Way Mechanized Verification (Disp, Lean 4, Rocq 9)
+= Direct Machine-Checked Soundness (Lean 4 & Rocq 9)
 
-Because every type builds on the same base machine via stacked `Eval -> Eval` layers,
-soundness factors modularly into one local validity theorem per layer (`SoundEval n E -> SoundEval n (M E)`),
-proved by induction on fuel `n` with a CPS grounding simulation relation (`SoundEval`) and
-stack-composition theorem (`reaches_append_iff`). Run all three verifiers via
-`npm run verify:proofs` (`scripts/verify-proofs.sh`):
+Soundness is proved directly on the compiled binary trees exported by `core/export.ts` and
+`core/export_ext.ts` — with zero trusted intermediate translation and zero `sorry` /
+`Admitted` / custom axioms:
 
-1. *Disp (`lib/kernel/tests/soundness_laws.disp` + `lib/kernel/tests/soundness.test.disp` + `lib/kernel/tests/exploits.test.disp`):*
-   Checked `:` laws verified by Disp's own kernel (`Val` homomorphisms, `as_apply` identity,
-   1-step base dispatch, `with_subst`/`with_eq`/`with_abstract`/`with_quot_sym`/`Later`/`S1`
-   walls, `RecordT`/`ADT`/world/`Path` laws), exhaustive `Claim.over = "Proved"` checks of
-   3-way base agreement (`E_check_base` / `E_refute_base` / `E_concrete_base`), and adversarial
-   regression suites pinning every closed soundness exploit.
-2. *Lean 4 (`proofs/lean/SoundEval.lean`):* Init-only (zero Mathlib, zero `sorry`, zero
-   custom axioms) proof of concrete machine & `reaches_append_iff`, `asComb_evals_iff`,
-   `Val` unforgeability & grounding homomorphism, `strictSubterm_wf` / `lexLt_wf` /
-   `lexLt_rtl_wf`, `Derive.cases` covering preservation + Unit/Bool/Nat/List coverings,
-   fuel-indexed `sound_eval_all`, validity of every core `Eval -> Eval` map & composition
-   (`valid_map_comp`), wall enforcement, total/partial `with_rec`, `valid_as_cut`,
-   `global_soundness_pi`, `ext` layers (`valid_usage_ho_comp`, `valid_effect_protocol`,
-   `lipschitz_comp`, `valid_bounded_comp`), `no_self_universe`, `drive_type_iff`,
-   `check_implies_refute_sweep_none`, worlds, parametricity, and Ring-2 `ObsEval` combinators.
-   (Note: the mechanized Lean/Rocq models cover a closed `CoreTy` core; extended features such
-   as `Path`/`S1`/`Glue`, mutual `ADT` positivity, and the trusted-former registry are pinned
-   in Disp's own test suites.)
-3. *Rocq 9 (`proofs/rocq/SoundEval.v`):* Corelib-only, 100% constructive
-   (`Closed under the global context` — zero axioms, zero `Admitted`) parallel proof of the
-   exact same theorem suite.
-
-== Relationship to Stream Types
-
-Disp's stream layer (`lib/stream.disp`, `lib/claim.disp`) is the dual half of this
-architecture: `refute_fn_items` and `refute_stream` (`lib/ext/stream_refute.disp`)
-connect refutation to `lib/stream.disp` and `lib/verdict.disp`, separating
-`exhausted` (`"Proved"` on finite domains such as `Bool -> Bool` or `FiniteDesc.fn`) from
-`spent` (`"Open"` on infinite domains) from a yielded counterexample (`"Refuted"`).
-
-= Open Extensions
-
-Remaining milestones toward `GOALS.md`:
-1. *Mechanize extended formers in Lean 4 / Rocq 9:* extend `SoundEval` beyond the closed
-   `CoreTy` core to cover `Path`/`S1`/`Glue`, trusted-former dispatch, and mutual `ADT`
-   positivity.
-2. *Purely operational refuters:* replace `refute_if_yes` fallbacks on higher-order/universe
-   formers with independent bounded counterexample searches.
-3. *Scoring functions, metered foreign execution, and external optimizer/synthesizer loop*
-   generating verified faster `.opt.disp` rewrites from callable specs `T(prog) -> Bool`.
+1. *Core soundness (`./core/verify.sh --strict`):*
+   - *Export & runtime:* `npx tsx core/export.ts --check` pins `core/kernel.lock.json`
+     against `core/lean/{KernelTree,KernelLift}.lean` and `core/rocq/{KernelTree,KernelLift}.v`,
+     and `core/kernel.test.disp` (86 tests) exercises positive proofs and anti-cheat exploits.
+   - *Lean 4 (`core/lean/{Tree,KernelTree,Lift,KernelLift,Spec,Sem,Model,Sound,Proofs}.lean`):*
+     proves `B_SPEC` (`DispCore.bProofs`, depending only on `[propext, Quot.sound]`):
+     `b_as_identity`, `valid_stacks`, `check_eff_sound`, `check_module_eff_sound`,
+     `no_empty`, `no_unit_to_empty`, `no_false_eq`, `no_type_in_type`, `no_inf_w`,
+     `no_eff_pure`, and `stack_mono`.
+   - *Rocq 9 (`core/rocq/{Tree,KernelTree,Lift,KernelLift,Spec,Sem,Model,Sound,Proofs}.v`):*
+     100% constructive mirror — all 11 `B_SPEC` theorems print
+     `Closed under the global context` (zero axioms).
+2. *Extension soundness (`./core/verify_ext.sh --strict`):*
+   - *Export & runtime:* `npx tsx core/export_ext.ts --check` pins `core/power_kernels.lock.json`
+     and runs `core/power_kernels.test.disp` (74 tests across all 10 tiers).
+   - *Lean 4 (`core/lean/{ExtTree,ExtLift,ExtSpec,ExtProofs}.lean`) & Rocq 9
+     (`core/rocq/{ExtTree,ExtLift,ExtSpec,ExtProofs}.v`):* prove unconditional soundness
+     (`extUncondProofs`, Tiers 1–4), strict tier monotonicity and strict separation across
+     all 10 tiers (`H_FULL ⊊ H_SUPER ⊊ ... ⊊ H_VOPENKA`), and relative soundness
+     (`extRelProofs`, Tiers 5–10) — zero `sorry`/`Admitted`, `[propext, Quot.sound]` only in
+     Lean 4 and 22/22 `Closed under the global context` in Rocq 9.
+3. *Host-side compiled-tree pinning:* `test/soundness-pin.test.ts` and
+   `test/power-hierarchy.test.ts` assert bit-for-bit tree identity between the live Disp
+   evaluator, the JSON lockfiles, and the exported Lean/Rocq definitions.
