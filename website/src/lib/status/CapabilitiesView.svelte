@@ -1394,7 +1394,7 @@
   </div>
 
   <!-- 5. Disp Native x86-64 Today Strip (real self-run ELF64 numbers backing Disp (today) on the Numeric plot) -->
-  {#if nativeSummary}
+  {#if belowFoldReady && nativeSummary}
     <div class="native-today-card">
       <div class="native-head">
         <div class="native-head-left">
