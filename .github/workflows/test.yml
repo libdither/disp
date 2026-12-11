@@ -331,6 +331,7 @@ jobs:
         run: >-
           npm test -- --no-file-parallelism
           test/x86-model.test.ts
+          test/x86-isa-ext.test.ts
           test/x86-phases-1-4.test.ts
           test/x86-integration.test.ts
           test/x86-self-improve.test.ts
@@ -424,7 +425,7 @@ jobs:
           DISP_FAST_BUNDLE: require
           DISP_MEMO_CACHE: '0'
           VITEST_EXCLUDE: >-
-            test/disp.test.ts,test/host-bridge-soundness.test.ts,test/p1-kernel-trust-chain.test.ts,test/soundness-pin.test.ts,test/t1-bootstrap-cert.test.ts,test/power-hierarchy.test.ts,test/checked.test.ts,test/contextual-worlds.test.ts,test/world-bootstrap.test.ts,test/eval-wasm-eval.test.ts,test/clbg-simd.test.ts,test/clbg-mt.test.ts,test/flywheel.test.ts,test/flywheel-upgrades.test.ts,test/flywheel-f0.test.ts,test/run-defaults.test.ts,test/native-frontend.test.ts,test/self-hosting-e2e.test.ts,test/bridge4.test.ts,test/kernel-opt.test.ts,test/flywheel-apps.test.ts,test/flywheel-f1.test.ts,test/flywheel-fundamental.test.ts,test/flywheel-next4.test.ts,test/checker-opt.test.ts,test/repr-opt.test.ts,test/x86-model.test.ts,test/x86-phases-1-4.test.ts,test/x86-integration.test.ts,test/x86-self-improve.test.ts,test/disp-cli-x86.test.ts,test/x86-wave2-flywheel.test.ts,test/meta-x86-stage1.test.ts,test/meta-x86-stage2.test.ts,test/meta-x86-stage3.test.ts,test/meta-x86-stage4.test.ts
+            test/disp.test.ts,test/host-bridge-soundness.test.ts,test/p1-kernel-trust-chain.test.ts,test/soundness-pin.test.ts,test/t1-bootstrap-cert.test.ts,test/power-hierarchy.test.ts,test/checked.test.ts,test/contextual-worlds.test.ts,test/world-bootstrap.test.ts,test/eval-wasm-eval.test.ts,test/clbg-simd.test.ts,test/clbg-mt.test.ts,test/flywheel.test.ts,test/flywheel-upgrades.test.ts,test/flywheel-f0.test.ts,test/run-defaults.test.ts,test/native-frontend.test.ts,test/self-hosting-e2e.test.ts,test/bridge4.test.ts,test/kernel-opt.test.ts,test/flywheel-apps.test.ts,test/flywheel-f1.test.ts,test/flywheel-fundamental.test.ts,test/flywheel-next4.test.ts,test/checker-opt.test.ts,test/repr-opt.test.ts,test/x86-model.test.ts,test/x86-isa-ext.test.ts,test/x86-phases-1-4.test.ts,test/x86-integration.test.ts,test/x86-self-improve.test.ts,test/disp-cli-x86.test.ts,test/x86-wave2-flywheel.test.ts,test/meta-x86-stage1.test.ts,test/meta-x86-stage2.test.ts,test/meta-x86-stage3.test.ts,test/meta-x86-stage4.test.ts
         run: npm test
 
   # Gate 6b: Language, syntax, frontend, stdlib, search, and theory `.test.disp` suites on the sealed fast x86 bundle.
