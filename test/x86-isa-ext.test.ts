@@ -29,7 +29,7 @@ function u64ToF64(bits: bigint): number {
 function u64BeDisp(bits: bigint): string {
   const b: number[] = []
   for (let i = 7; i >= 0; i--) b.push(Number((bits >> BigInt(i * 8)) & 0xffn))
-  return `u64_be(${b.join(", ")})`
+  return `word_be(${b.join(", ")})`
 }
 
 describe.skipIf(!hasX86)("x86-64 ISA Extensions: DivU/IDiv, Load8U/Store8, F64 SSE2, and ELF64 Benchmarks", () => {

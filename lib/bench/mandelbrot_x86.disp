@@ -5,13 +5,13 @@ raw open use raw "../prelude.disp"
 raw open use raw "../x86/lower.disp"
 raw open use raw "xir_dsl.disp"
 
-raw let MB_DEFAULT_N  := XIr.Const(u64_be(0, 0, 0, 0, 0, 0, 7, 208)) // 2000
+raw let MB_DEFAULT_N  := XIr.Const(word_be(0, 0, 0, 0, 0, 0, 7, 208)) // 2000
 raw let MB_F64_1_0    := f64_be(63, 240, 0, 0, 0, 0, 0, 0)           // 1.0
 raw let MB_F64_1_5    := f64_be(63, 248, 0, 0, 0, 0, 0, 0)           // 1.5
 raw let MB_F64_2_0    := f64_be(64, 0, 0, 0, 0, 0, 0, 0)             // 2.0
 raw let MB_F64_4_0    := f64_be(64, 16, 0, 0, 0, 0, 0, 0)            // 4.0
-raw let MB_SCR_INV_N  := XIr.Const(u64_be(0, 0, 0, 0, 0, 63, 255, 250)) // word near top of 32 MiB
-raw let MB_SCR_Y      := XIr.Const(u64_be(0, 0, 0, 0, 0, 63, 255, 251))
+raw let MB_SCR_INV_N  := XIr.Const(word_be(0, 0, 0, 0, 0, 63, 255, 250)) // word near top of 32 MiB
+raw let MB_SCR_Y      := XIr.Const(word_be(0, 0, 0, 0, 0, 63, 255, 251))
 
 // Register map (all 8 inner-loop vars in registers, zero inner-loop memory traffic):
 //   s0=n, s1=out_pos, s2=Cr, s3=iter, s4=Ci, s5=x, s6=byte_acc, s7=bit_num,

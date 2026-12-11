@@ -5,7 +5,7 @@ raw open use raw "../prelude.disp"
 raw open use raw "../x86/lower.disp"
 raw open use raw "xir_dsl.disp"
 
-raw let SN_DEFAULT_N := XIr.Const(u64_be(0, 0, 0, 0, 0, 0, 21, 124)) // 5500
+raw let SN_DEFAULT_N := XIr.Const(word_be(0, 0, 0, 0, 0, 0, 21, 124)) // 5500
 raw let SN_F64_1_0   := f64_be(63, 240, 0, 0, 0, 0, 0, 0)            // 1.0
 
 // Linear memory layout:
