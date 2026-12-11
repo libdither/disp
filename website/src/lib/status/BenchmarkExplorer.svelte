@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import { slide } from 'svelte/transition'
   import LangLogo from '$lib/status/LangLogo.svelte'
   import InfoTip from '$lib/status/InfoTip.svelte'
@@ -94,26 +95,26 @@
 
   let anchorRaf = 0
 
-  function toggleBenchmarkRow(id: string, rowEl?: HTMLElement | null) {
+  async function toggleBenchmarkRow(id: string, rowEl?: HTMLElement | null) {
     if (anchorRaf) {
       cancelAnimationFrame(anchorRaf)
       anchorRaf = 0
     }
+    const startTop = rowEl ? rowEl.getBoundingClientRect().top : null
+
     if (activeBenchmark?.id === id) {
       onClearBenchmark()
-      return
+    } else {
+      onSelectBenchmark(id)
     }
-    const prevId = activeBenchmark?.id ?? null
-    const list = filteredBenchmarks
-    const prevIdx = prevId ? list.findIndex(b => b.id === prevId) : -1
-    const nextIdx = list.findIndex(b => b.id === id)
-    const shouldPinScroll = Boolean(rowEl && prevIdx >= 0 && prevIdx < nextIdx)
-    const startTop = shouldPinScroll && rowEl ? rowEl.getBoundingClientRect().top : 0
 
-    onSelectBenchmark(id)
-
-    // Keep the newly opened row anchored under the cursor while an upper drawer collapses
-    if (shouldPinScroll && rowEl && typeof window !== 'undefined') {
+    // Keep the clicked row glued under the cursor across any header/drawer height change (open, close, or switch)
+    if (startTop !== null && rowEl && typeof window !== 'undefined') {
+      await tick()
+      if (rowEl.isConnected) {
+        const immediate = rowEl.getBoundingClientRect().top - startTop
+        if (Math.abs(immediate) > 0.25) window.scrollBy(0, immediate)
+      }
       const startTime = performance.now()
       const step = () => {
         if (!rowEl.isConnected) return
