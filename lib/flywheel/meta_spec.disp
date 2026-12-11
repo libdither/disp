@@ -478,18 +478,63 @@ raw mutual {
 		}
 }
 
+raw let rec ms_as_small_nat := {lim, acc, x} =>
+	if (is_leaf(x)) { pair("Some", acc) }
+	else if (is_zero(lim)) { pair("None", t) }
+	else if (is_fork(x) && is_leaf(x.fst)) { ms_as_small_nat(nat_pred(lim), succ(acc), x.snd) }
+	else { pair("None", t) }
+
+raw let rec ms_is_ascii_str := {lim, seen_any, x} =>
+	if (is_leaf(x)) { seen_any }
+	else if (is_zero(lim) || not(is_fork(x))) { false }
+	else {
+		let cn := ms_as_small_nat(126, 0, x.fst)
+		if (cn.fst == "Some" && nat_le(32, cn.snd) && nat_le(cn.snd, 126)) {
+			ms_is_ascii_str(nat_pred(lim), true, x.snd)
+		} else { false }
+	}
+
+raw mutual {
+	let ms_eg_bad_op_list := {xs} =>
+		if (xs.is_nil) { pair("None", t) }
+		else {
+			let h := ms_eg_bad_op(xs.head)
+			if (h.fst == "Some") { h } else { ms_eg_bad_op_list(xs.tail) }
+		}
+
+	let ms_eg_bad_op := {p} =>
+		if (p.fst == "PVar") { pair("None", t) }
+		else if (p.fst == "PNode") {
+			let (op, chs) := p.snd
+			let ok_op :=
+				op == "Leaf" || op == "Stem" || op == "Fork" || op == "Fst" || op == "Snd" ||
+				op == "Not" || op == "Eq" || op == "If" ||
+				is_fork(op) && op.fst == "IsTag" && (is_zero(op.snd) || op.snd == 1 || op.snd == 2)
+			if (not(ok_op)) {
+				let op_nm := if (ms_is_ascii_str(64, false, op)) { op } else { "pair(...)" }
+				pair("Some", op_nm)
+			} else { ms_eg_bad_op_list(chs) }
+		} else { pair("Some", "<invalid-pattern>") }
+}
+
 /// Universally pre-check every `eg_rule(lhs, rhs)` across the complete 5-shape tree basis (Leaf,
 /// False-Stem, Non-False-Stem, asymmetric Forks), rejecting unsound rules even if unused on held-out targets.
 raw rec meta_check_eg_rules_synth := {eg_rules} =>
 	if (eg_rules.is_nil) { pair("Ok", t) }
 	else {
 		let (lhs, rhs) := eg_rules.head
+		let bad_l := ms_eg_bad_op(lhs)
+		let bad_r := ms_eg_bad_op(rhs)
 		let lvars := ms_eg_vars([], lhs)
 		let rvars := ms_eg_vars([], rhs)
-		if (not(ms_subset_str(rvars, lvars)) || nat_lt(3, raw_len(lvars))) {
+		if (bad_l.fst == "Some") {
+			pair("Err", raw_str_concat(["e-graph rule uses unknown FO_IR op '", bad_l.snd, "' (valid: Leaf, Stem, Fork, Fst, Snd, Not, Eq, If, pair('IsTag', 0|1|2))"]))
+		} else if (bad_r.fst == "Some") {
+			pair("Err", raw_str_concat(["e-graph rule uses unknown FO_IR op '", bad_r.snd, "' (valid: Leaf, Stem, Fork, Fst, Snd, Not, Eq, If, pair('IsTag', 0|1|2))"]))
+		} else if (not(ms_subset_str(rvars, lvars)) || nat_lt(3, raw_len(lvars))) {
 			pair("Err", "e-graph rule has unbound RHS var or >3 pattern variables")
 		} else if (not(ms_eg_check_assigns(lhs, rhs, [], lvars))) {
-			pair("Err", "e-graph rule failed universal synthetic soundness check (counterexample found)")
+			pair("Err", "e-graph rule failed universal synthetic soundness check (counterexample found on Leaf/Stem/Fork basis)")
 		} else {
 			meta_check_eg_rules_synth(eg_rules.tail)
 		}
@@ -570,16 +615,49 @@ raw let rec ms_bind_xp_list := {st, pats} =>
 		ms_bind_xp_list(st1, pats.tail)
 	}
 
+raw let rec ms_find_bad_xinstr_tag := {pats} =>
+	if (pats.is_nil) { pair("None", t) }
+	else {
+		let p := pats.head
+		let bad :=
+			if (p.fst == "XPPair") {
+				let (ins_tag, ins_rest) := p.snd
+				if (ins_tag == xp_const("Ins") && ins_rest.fst == "XPPair") {
+					let (itag_p, _arg_p) := ins_rest.snd
+					if (itag_p.fst == "XPConst") {
+						let itag := itag_p.snd
+						let ok_tag :=
+							itag == "MovReg" || itag == "MovImm" || itag == "Add" || itag == "Sub" ||
+							itag == "AddImm32" || itag == "SubImm32" || itag == "IMul" ||
+							itag == "And" || itag == "Or" || itag == "Xor" ||
+							itag == "ShlImm" || itag == "ShrImm" || itag == "ShlCl" || itag == "ShrCl" ||
+							itag == "Cmp" || itag == "Test" || itag == "Load" || itag == "Store" ||
+							itag == "Push" || itag == "Pop" || itag == "Nop" || itag == "CMov" ||
+							itag == "CmpImm32" || itag == "AndImm32" || itag == "TestImm32" ||
+							itag == "CallReg" || itag == "CallMem"
+						if (ok_tag) { pair("None", t) } else { pair("Some", itag) }
+					} else { pair("Some", "<non-const-tag>") }
+				} else { pair("None", t) }
+			} else { pair("None", t) }
+		if (bad.fst == "Some") { bad } else { ms_find_bad_xinstr_tag(pats.tail) }
+	}
+
 /// Universally pre-check every declarative `xp_rule(nm, lhs, rhs)` via `x86_verify_pseudo_opt` on BOTH:
 ///   1. Straight-line block `[...lhs, Ret]` vs `[...rhs, Ret]`, and
 ///   2. Live-flags block `[Cmp(RDI, RSI), ...lhs, PatchJcc(Cond.E, 1), MovImm(RAX, 1), Lbl(1), Ret]`
-/// rejecting unsound or flag-clobbering peepholes even when they don't match held-out targets.
+/// rejecting unsound, unknown-opcode, or flag-clobbering peepholes even when they don't match held-out targets.
 raw rec meta_check_peeps_synth := {verify_pseudo_opt, peeps} =>
 	if (peeps.is_nil) { pair("Ok", t) }
 	else {
 		let (nm, lhs_pats, rhs_pats) := peeps.head
+		let bad_l := ms_find_bad_xinstr_tag(lhs_pats)
+		let bad_r := ms_find_bad_xinstr_tag(rhs_pats)
 		if (lhs_pats.is_nil) {
 			pair("Err", raw_str_concat(["x86 peephole '", nm, "' has empty LHS (rejected by x86_verify_lower_mod)"]))
+		} else if (bad_l.fst == "Some") {
+			pair("Err", raw_str_concat(["x86 peephole '", nm, "' uses unknown XInstr tag '", bad_l.snd, "' (rejected by x86_verify_lower_mod)"]))
+		} else if (bad_r.fst == "Some") {
+			pair("Err", raw_str_concat(["x86 peephole '", nm, "' uses unknown XInstr tag '", bad_r.snd, "' (rejected by x86_verify_lower_mod)"]))
 		} else {
 			let st := ms_bind_xp_list(pair([], pair(0, pair(0, 0))), lhs_pats)
 			let env := st.fst
@@ -798,20 +876,24 @@ raw mutual {
 	}
 }
 
-raw let rec ms_decode_eg_rules := {xs, acc_rev} =>
-	if (xs.is_nil) { pair("Some", raw_rev(acc_rev)) }
+raw let rec ms_decode_eg_rules := {xs, idx, acc_rev} =>
+	if (xs.is_nil) { pair("Ok", raw_rev(acc_rev)) }
 	else {
 		let (hd, args) := ms_flatten_app(xs.head, [])
 		if (hd.fst == "Var" && hd.snd == "eg_rule" && raw_len(args) == 2) {
 			let l := ms_decode_eg_pat(args.head)
 			let r := ms_decode_eg_pat(args.tail.head)
 			if (l.fst == "Some" && r.fst == "Some") {
-				ms_decode_eg_rules(xs.tail, cons(eg_rule(l.snd, r.snd), acc_rev))
-			} else { pair("None", t) }
-		} else { pair("None", t) }
+				ms_decode_eg_rules(xs.tail, succ(idx), cons(eg_rule(l.snd, r.snd), acc_rev))
+			} else {
+				pair("Err", raw_str_concat(["malformed add_eg_rules entry #", raw_nat_to_str(idx), ": expected eg_pnode/eg_pvar patterns"]))
+			}
+		} else {
+			pair("Err", raw_str_concat(["malformed add_eg_rules entry #", raw_nat_to_str(idx), ": expected eg_rule(lhs, rhs)"]))
+		}
 	}
 
-// Full 64-bit lossless hex codec for `xp_u64_hex("0x...")` (zero Peano blowup on large constants up to `U64.max`)
+// Full 64-bit lossless hex codec for `xp_u64_hex("0x...")` (accepts 1..16 hex digits, left zero-padded, zero Peano blowup)
 
 raw let ms_u4_to_hex_char := {u4} => {
 	let (b01, b23) := u4
@@ -821,6 +903,9 @@ raw let ms_u4_to_hex_char := {u4} => {
 	let n := if (b23.snd) { raw_nat_add(n2, 8) } else { n2 }
 	if (nat_lt(n, 10)) { raw_nat_add(48, n) } else { raw_nat_add(87, n) }
 }
+
+raw let rec ms_pad_hex_left := {n, s} =>
+	if (is_zero(n)) { s } else { ms_pad_hex_left(nat_pred(n), cons(48, s)) }
 
 raw let rec ms_parse_16_nibbles := {acc_rev, s} =>
 	if (s.is_nil) { pair("Some", raw_rev(acc_rev)) }
@@ -845,15 +930,17 @@ raw let rec ms_parse_16_nibbles := {acc_rev, s} =>
 		}
 	}
 
-/// Losslessly decode a 16-hex-digit string (`"0x..."` or 16 hex chars) into an exact depth-6 `U64`.
+/// Losslessly decode a 1..16 hex-digit string (`"0x0"`, `"0xff"`, `"0xffffffffffffffff"`, etc.) into an exact depth-6 `U64`.
 raw meta_hex_to_u64 := {s} => {
 	let body :=
 		if (not(s.is_nil) && not(s.tail.is_nil) && s.head == 48 && (s.tail.head == 120 || s.tail.head == 88)) {
 			s.tail.tail
 		} else { s }
-	if (raw_len(body) != 16) { pair("None", t) }
+	let blen := raw_len(body)
+	if (is_zero(blen) || nat_lt(16, blen)) { pair("None", t) }
 	else {
-		let ns := ms_parse_16_nibbles([], body)
+		let padded := ms_pad_hex_left(raw_nat_sub(16, blen), body)
+		let ns := ms_parse_16_nibbles([], padded)
 		if (ns.fst != "Some") { pair("None", t) }
 		else {
 			let xs := ns.snd
@@ -948,23 +1035,39 @@ raw mutual {
 	}
 }
 
-raw let rec ms_decode_xp_rules := {xs, acc_rev} =>
-	if (xs.is_nil) { pair("Some", raw_rev(acc_rev)) }
+raw let rec ms_decode_xp_rules := {xs, idx, acc_rev} =>
+	if (xs.is_nil) { pair("Ok", raw_rev(acc_rev)) }
 	else {
 		let (hd, args) := ms_flatten_app(xs.head, [])
 		if (hd.fst == "Str") {
 			let hit := meta_lookup_builtin_peep(hd.snd)
-			if (hit.fst == "Some") { ms_decode_xp_rules(xs.tail, cons(hit.snd, acc_rev)) }
-			else { pair("None", t) }
+			if (hit.fst == "Some") { ms_decode_xp_rules(xs.tail, succ(idx), cons(hit.snd, acc_rev)) }
+			else { pair("Err", raw_str_concat(["unknown builtin peephole '", hd.snd, "' in add_x86_peeps"])) }
 		} else if (hd.fst == "Var" && hd.snd == "xp_rule" && raw_len(args) == 3 &&
 			args.head.fst == "Str" && args.tail.head.fst == "List" && args.tail.tail.head.fst == "List") {
 			let nm := args.head.snd
 			let lhs := ms_decode_xp_pat_list(args.tail.head.snd, [])
 			let rhs := ms_decode_xp_pat_list(args.tail.tail.head.snd, [])
 			if (lhs.fst == "Some" && rhs.fst == "Some") {
-				ms_decode_xp_rules(xs.tail, cons(xp_rule(nm, lhs.snd, rhs.snd), acc_rev))
-			} else { pair("None", t) }
-		} else { pair("None", t) }
+				ms_decode_xp_rules(xs.tail, succ(idx), cons(xp_rule(nm, lhs.snd, rhs.snd), acc_rev))
+			} else {
+				let side := if (lhs.fst != "Some") { "LHS" } else { "RHS" }
+				pair("Err", raw_str_concat(["malformed add_x86_peeps rule '", nm, "' (", side, " pattern invalid)"]))
+			}
+		} else {
+			pair("Err", raw_str_concat(["malformed add_x86_peeps entry #", raw_nat_to_str(idx), ": expected builtin name or xp_rule(name, [lhs], [rhs])"]))
+		}
+	}
+
+raw let rec ms_check_tactic_sched := {xs} =>
+	if (xs.is_nil) { pair("Ok", t) }
+	else {
+		let tn := xs.head
+		if (tn == "base" || tn == "opt" || tn == "inline+opt" || tn == "egraph+opt" || tn == "linmem+opt") {
+			ms_check_tactic_sched(xs.tail)
+		} else {
+			pair("Err", raw_str_concat(["unknown tactic_sched entry '", tn, "' (valid: base, opt, inline+opt, egraph+opt, linmem+opt)"]))
+		}
 	}
 
 raw let rec ms_append_unique := {base, extra} =>
@@ -1000,21 +1103,24 @@ raw let rec ms_apply_defs_go := {allow_ver, spec, changed, defs} =>
 			ms_apply_defs_go(allow_ver, MetaOptSpec.with_cpu_model(spec, cpu1), true, defs.tail)
 		} else if ((nm == "tactic_sched" || nm == "sched") && val_e.fst == "List") {
 			let sl := ms_decode_str_list(val_e.snd, [])
-			if (sl.fst == "Some") {
-				ms_apply_defs_go(allow_ver, MetaOptSpec.with_tactic_sched(spec, sl.snd), true, defs.tail)
-			} else { pair("Err", "malformed tactic_sched list") }
+			if (sl.fst != "Some") { pair("Err", "malformed tactic_sched list (expected list of strings)") }
+			else {
+				let chk := ms_check_tactic_sched(sl.snd)
+				if (chk.fst != "Ok") { chk }
+				else { ms_apply_defs_go(allow_ver, MetaOptSpec.with_tactic_sched(spec, sl.snd), true, defs.tail) }
+			}
 		} else if ((nm == "add_eg_rules" || nm == "eg_rules") && val_e.fst == "List") {
-			let er := ms_decode_eg_rules(val_e.snd, [])
-			if (er.fst == "Some") {
+			let er := ms_decode_eg_rules(val_e.snd, 0, [])
+			if (er.fst == "Ok") {
 				let next_eg := ms_append_unique(MetaOptSpec.eg_rules(spec), er.snd)
 				ms_apply_defs_go(allow_ver, MetaOptSpec.with_eg_rules(spec, next_eg), true, defs.tail)
-			} else { pair("Err", "malformed add_eg_rules list") }
+			} else { er }
 		} else if ((nm == "add_x86_peeps" || nm == "x86_peeps" || nm == "enable_peeps" || nm == "enable_peep") && val_e.fst == "List") {
-			let pr := ms_decode_xp_rules(val_e.snd, [])
-			if (pr.fst == "Some") {
+			let pr := ms_decode_xp_rules(val_e.snd, 0, [])
+			if (pr.fst == "Ok") {
 				let next_p := ms_append_unique(MetaOptSpec.x86_peeps(spec), pr.snd)
 				ms_apply_defs_go(allow_ver, MetaOptSpec.with_x86_peeps(spec, next_p), true, defs.tail)
-			} else { pair("Err", "malformed add_x86_peeps list") }
+			} else { pr }
 		} else if ((nm == "enable_peep" || nm == "add_x86_peeps") && val_e.fst == "Str") {
 			let hit := meta_lookup_builtin_peep(val_e.snd)
 			if (hit.fst == "Some") {
@@ -1087,22 +1193,6 @@ raw let rec ms_join_quoted := {xs} =>
 
 raw let rec ms_peep_names := {ps} =>
 	if (ps.is_nil) { [] } else { cons(ps.head.fst, ms_peep_names(ps.tail)) }
-
-raw let rec ms_as_small_nat := {lim, acc, x} =>
-	if (is_leaf(x)) { pair("Some", acc) }
-	else if (is_zero(lim)) { pair("None", t) }
-	else if (is_fork(x) && is_leaf(x.fst)) { ms_as_small_nat(nat_pred(lim), succ(acc), x.snd) }
-	else { pair("None", t) }
-
-raw let rec ms_is_ascii_str := {lim, seen_any, x} =>
-	if (is_leaf(x)) { seen_any }
-	else if (is_zero(lim) || not(is_fork(x))) { false }
-	else {
-		let cn := ms_as_small_nat(126, 0, x.fst)
-		if (cn.fst == "Some" && nat_le(32, cn.snd) && nat_le(cn.snd, 126)) {
-			ms_is_ascii_str(nat_pred(lim), true, x.snd)
-		} else { false }
-	}
 
 /// Map a `Reg.*` value back to its Disp register identifier (`"RAX"`..`"R15"`).
 raw xp_reg_name := {v} =>

@@ -590,4 +590,34 @@ raw main :=
       elab.cs = prevCs
     }
   })
+
+  it.skipIf(process.platform === "win32")("NodeIoHost.exec kills grandchild process groups on timeout without hanging on open stdout", async () => {
+    const pidFile = join(tmpDir, "grandchild.pid")
+    const host = createNodeIoHost(
+      { ...DEFAULT_STDIO_CAPS, proc: { allowCommands: ["sh"] } },
+      { cwd: tmpDir, execTimeoutMs: 250 },
+    )
+    const t0 = performance.now()
+    await expect(
+      host.exec!("sh", ["-c", `sleep 30 & echo $! > ${JSON.stringify(pidFile)}; wait`], ""),
+    ).rejects.toThrow(/proc\.exec timed out after 250ms/)
+    const elapsedMs = performance.now() - t0
+    expect(elapsedMs).toBeLessThan(3000)
+
+    const rawPid = readFileSync(pidFile, "utf8").trim()
+    const grandPid = Number(rawPid)
+    expect(Number.isInteger(grandPid) && grandPid > 0).toBe(true)
+    // Process group SIGKILL must have terminated the grandchild `sleep 30` (poll briefly for kernel reap)
+    let alive = true
+    for (let i = 0; i < 20; i++) {
+      try {
+        process.kill(grandPid, 0)
+        await new Promise<void>(r => setTimeout(r, 25))
+      } catch {
+        alive = false
+        break
+      }
+    }
+    expect(alive).toBe(false)
+  })
 })

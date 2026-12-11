@@ -169,29 +169,53 @@ export class NodeIoHost implements IoHost {
   }
   async exec(cmd: string, args: string[], stdin: string): Promise<IoExecResult> {
     return await new Promise<IoExecResult>((resolve, reject) => {
-      const child = spawn(cmd, args, { cwd: this.#cwd, stdio: ["pipe", "pipe", "pipe"] })
+      const useGroup = process.platform !== "win32"
+      const child = spawn(cmd, args, {
+        cwd: this.#cwd,
+        stdio: ["pipe", "pipe", "pipe"],
+        detached: useGroup,
+      })
       const outChunks: Buffer[] = []
       const errChunks: Buffer[] = []
-      let timedOut = false
+      let settled = false
+      const killTree = (): void => {
+        if (useGroup && child.pid) {
+          try {
+            process.kill(-child.pid, "SIGKILL")
+            return
+          } catch {
+            // Fall back to direct child kill if the process group already exited
+          }
+        }
+        try {
+          child.kill("SIGKILL")
+        } catch {
+          // Ignore already-exited child
+        }
+      }
+      const finish = (fn: () => void): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        fn()
+      }
       const timer = setTimeout(() => {
-        timedOut = true
-        child.kill("SIGKILL")
+        killTree()
+        child.stdin?.destroy()
+        child.stdout?.destroy()
+        child.stderr?.destroy()
+        child.unref()
+        finish(() => reject(new Error(`proc.exec timed out after ${this.#execTimeoutMs}ms (${cmd})`)))
       }, this.#execTimeoutMs)
       child.stdout.on("data", (d: Buffer) => outChunks.push(d))
       child.stderr.on("data", (d: Buffer) => errChunks.push(d))
       child.on("error", err => {
-        clearTimeout(timer)
-        reject(err)
+        finish(() => reject(err))
       })
       child.on("close", code => {
-        clearTimeout(timer)
         const stdout = Buffer.concat(outChunks).toString("utf8")
         const stderr = Buffer.concat(errChunks).toString("utf8")
-        if (timedOut) {
-          reject(new Error(`proc.exec timed out after ${this.#execTimeoutMs}ms (${cmd})`))
-          return
-        }
-        resolve({ exitCode: code ?? 1, stdout, stderr })
+        finish(() => resolve({ exitCode: code ?? 1, stdout, stderr }))
       })
       if (stdin.length > 0) child.stdin.write(stdin)
       child.stdin.end()

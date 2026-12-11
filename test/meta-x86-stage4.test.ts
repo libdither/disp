@@ -471,4 +471,176 @@ describe.skipIf(!x86LinuxNativeAvailable())("Stage 4: Zero-Host Standalone Linux
       rmSync(tmpDir, { recursive: true, force: true })
     }
   }, 180_000)
+
+  it("4. multi-target 4-fn standalone ELF64 outer loop (1GB arena + per-target GC yield + certified linmem uf_find) & runtime CLI flags without re-emitting", () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "disp-stage4-multi-"))
+    const stateDir1 = join(tmpDir, "state1")
+    const stateDir2 = join(tmpDir, "state2")
+    const elfPath = join(tmpDir, "disp-meta-multi")
+    const ws = wasmEvalBackend.createSession()
+    const compiler = createX86Compiler({ bootstrap: true, repoRoot: ROOT })
+    try {
+      const heldoutDpFile = join(tmpDir, "heldout_dp4.disp")
+      writeFileSync(
+        heldoutDpFile,
+        [
+          `raw open use raw "${join(ROOT, "lib/prelude.disp")}"`,
+          `raw open use raw "${join(ROOT, "lib/nat.disp")}"`,
+          `raw rec dp_dag_m4 := {n} =>`,
+          `  if (is_zero(n)) { 1 }`,
+          `  else if (is_zero(nat_pred(n))) { 0 }`,
+          `  else { pair(dp_dag_m4(nat_pred(n)), dp_dag_m4(nat_pred(nat_pred(n)))) }`,
+        ].join("\n") + "\n",
+      )
+
+      // Standalone runtime-loaded Disp file (parsed from disk by the compiled ELF64 binary with ZERO rebuild!)
+      const dynTargetFile = join(tmpDir, "dyn_target.disp")
+      writeFileSync(
+        dynTargetFile,
+        [
+          `raw let rec dyn_rev_go := {xs, acc} =>`,
+          `  if (xs.is_nil) { acc } else { dyn_rev_go(xs.tail, cons(xs.head, acc)) }`,
+          `raw dyn_rev := {xs} => dyn_rev_go(xs, [])`,
+        ].join("\n") + "\n",
+      )
+
+      // Exact 5-peephole + full-schedule + memo + e-graph patch that previously overflowed the 240MB standalone arena
+      const mockLlm = join(tmpDir, "mock-llm-multi.sh")
+      writeFileSync(
+        mockLlm,
+        [
+          "#!/bin/sh",
+          "cat > /dev/null",
+          "cat <<'EOF'",
+          "```disp",
+          "use_memo := true",
+          "sim_top_k := 8",
+          'tactic_sched := ["base", "opt", "inline+opt", "egraph+opt", "linmem+opt"]',
+          'add_eg_rules := [eg_rule(eg_pnode("Fst", [eg_pnode("Fork", [eg_pvar("l"), eg_pvar("r")])]), eg_pvar("l")), eg_rule(eg_pnode("Snd", [eg_pnode("Fork", [eg_pvar("l"), eg_pvar("r")])]), eg_pvar("r"))]',
+          'add_x86_peeps := [xp_rule("rev_mov_cancel", [xp_ins("MovReg", xp_pair(xp_var("a"), xp_var("b"))), xp_ins("MovReg", xp_pair(xp_var("b"), xp_var("a")))], [xp_ins("MovReg", xp_pair(xp_var("a"), xp_var("b")))]), xp_rule("dup_mov_idemp", [xp_ins("MovReg", xp_pair(xp_var("a"), xp_var("b"))), xp_ins("MovReg", xp_pair(xp_var("a"), xp_var("b")))], [xp_ins("MovReg", xp_pair(xp_var("a"), xp_var("b")))])]',
+          'enable_peep := ["self_mov_elim", "dup_mov_cancel", "load_store_noop"]',
+          "```",
+          "EOF",
+        ].join("\n") + "\n",
+      )
+      chmodSync(mockLlm, 0o755)
+
+      const built = buildStandaloneMetaOptElf64({
+        session: ws,
+        compiler,
+        outPath: elfPath,
+        mode: "outer",
+        initSpec: "minimal",
+        stateDir: stateDir1,
+        llmCmd: mockLlm,
+        llmArgs: [],
+        outerRounds: 1,
+        requireCert: true,
+        installLive: true,
+        enableZeroLlmProposals: false,
+        minImprovePct: 102,
+        includePostProbes: true,
+        trainTargets: [
+          {
+            filePath: "lib/raw_util.disp",
+            fnName: "raw_len",
+            raw: true,
+            makeSamples: sess => [
+              [encodeStr(sess as unknown as Session<Tree>, "disp-meta") as unknown as number],
+            ],
+          },
+        ],
+        heldoutTargets: [
+          {
+            filePath: "lib/raw_util.disp",
+            fnName: "raw_rev",
+            raw: true,
+            weight: 2,
+            makeSamples: sess => [
+              [encodeStr(sess as unknown as Session<Tree>, "disp-multi-target-elf64") as unknown as number],
+            ],
+          },
+          {
+            filePath: "lib/nat.disp",
+            fnName: "Nat.mul",
+            raw: true,
+            weight: 2,
+            makeSamples: sess => [
+              [encodeNat(sess as unknown as Session<Tree>, 7) as unknown as number, encodeNat(sess as unknown as Session<Tree>, 8) as unknown as number],
+            ],
+          },
+          {
+            filePath: "lib/search/egraph.disp",
+            fnName: "uf_find",
+            raw: true,
+            weight: 2,
+            makeSamples: sess => {
+              const ss = sess as unknown as Session<Tree>
+              const pairs: Tree[] = []
+              for (let i = 0; i < 10; i++) {
+                pairs.push(sess.fork(encodeNat(ss, i) as unknown as number, encodeNat(ss, i + 1) as unknown as number) as unknown as Tree)
+              }
+              return [[encodeList(ss, pairs) as unknown as number, encodeNat(ss, 0) as unknown as number]]
+            },
+          },
+          {
+            filePath: heldoutDpFile,
+            fnName: "dp_dag_m4",
+            raw: true,
+            weight: 2,
+            makeSamples: sess => [
+              [encodeNat(sess as unknown as Session<Tree>, 14) as unknown as number],
+              [encodeNat(sess as unknown as Session<Tree>, 16) as unknown as number],
+            ],
+          },
+        ],
+        repoRoot: ROOT,
+      })
+      expect(existsSync(elfPath)).toBe(true)
+
+      // 4a. Execute 4-target outer loop inside standalone ELF64: ZERO crash, certified `uf_find` (`linmem+opt` or `opt`), 4/4 live parity!
+      const t0 = performance.now()
+      const stdout1 = execFileSync(elfPath, [], { encoding: "utf8", timeout: 120_000 })
+      const runMs1 = Math.round(performance.now() - t0)
+      expect(stdout1).toContain("PROMOTED(llm:spec_patch)")
+      expect(stdout1).toContain("outer done promoted=1 rolled_back=0 llm_calls=1 installed=4 all_cert=true")
+      expect(stdout1).toContain("live_call raw_rev parity=ok")
+      expect(stdout1).toContain("live_call Nat.mul parity=ok")
+      expect(stdout1).toContain("live_call uf_find parity=ok")
+      expect(stdout1).toContain("live_call dp_dag_m4 parity=ok")
+      expect(stdout1).toContain("target=uf_find,winner=linmem+opt+x86_")
+
+      // 4b. Reuse the EXACT SAME compiled ELF64 binary with runtime CLI flags (`--help` & `--heldout-target` from disk, ZERO rebuild!)
+      const helpOut = execFileSync(elfPath, ["--help"], { encoding: "utf8", timeout: 15_000 })
+      expect(helpOut).toContain("disp-meta-opt standalone ELF64")
+      expect(helpOut).toContain("--heldout-target=")
+
+      const stdout2 = execFileSync(
+        elfPath,
+        [
+          `--state-dir=${stateDir2}`,
+          "--outer-rounds=1",
+          "--no-zero-llm",
+          "--llm=",
+          "--minimal-spec",
+          `--heldout-target=${dynTargetFile}:dyn_rev`,
+          "--probe-str=hello-runtime-elf64",
+        ],
+        { encoding: "utf8", timeout: 60_000 },
+      )
+      expect(stdout2).toContain("[standalone-elf64] start mode=outer")
+      expect(stdout2).toContain("target=dyn_rev")
+      expect(stdout2).toContain("all_cert=true")
+      expect(existsSync(join(stateDir2, "spec_active.disp"))).toBe(true)
+
+      console.log(
+        `[stage4-t4] 4-target standalone ELF64 (${(built.elfBytes / 1024 / 1024).toFixed(2)} MB, build=${Math.round(built.buildMs)}ms, `
+        + `run=${runMs1}ms) + runtime CLI target loading OK`,
+      )
+    } finally {
+      compiler.dispose()
+      ws.dispose()
+      rmSync(tmpDir, { recursive: true, force: true })
+    }
+  }, 240_000)
 })
