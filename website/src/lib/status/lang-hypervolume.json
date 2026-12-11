@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-11T16:34:41.409Z",
+  "generatedAt": "2026-12-11T17:29:25.282Z",
   "metric": {
     "name": "Fixed-Box Dominated Hypervolume",
     "symbol": "HV_d^(1/d)",
@@ -136,7 +136,7 @@
       "coMeasured": "Measured on PLB 2025 helloworld, co-measuring Cold Startup time and Idle RSS Memory.",
       "unitHint": "lower ms + lower idle MB",
       "explainer": "2D Dominated Hypervolume on Programming Language Benchmarks 2025 helloworld: pure cold process startup time (0.5–500 ms log box) × minimal RSS memory (0.5–200 MB log box).",
-      "defaultPlot": "d1-sm",
+      "defaultPlot": "d4-start",
       "feeds": "PLB 2025 helloworld (cold startup ms × idle RSS MB)"
     },
     {
@@ -258,7 +258,32 @@
         "label": "Wall Time",
         "unit": "s",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "cpp",
+          "langLabel": "C++ (g++)",
+          "valueDisplay": "1.01 s",
+          "variant": "gpp #7"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "131 MB",
+          "variant": "rust #1"
+        },
+        {
+          "category": "Shortest Code",
+          "langId": "python",
+          "langLabel": "Python 3",
+          "valueDisplay": "344 B",
+          "variant": "python3 #2"
+        }
+      ],
+      "variantCount": 113,
+      "langCount": 24
     },
     {
       "id": "d1:fannkuchredux",
@@ -284,7 +309,32 @@
         "label": "Wall Time",
         "unit": "s",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "2.14 s",
+          "variant": "gcc #6"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "2.2 MB",
+          "variant": "clang #4"
+        },
+        {
+          "category": "Shortest Code",
+          "langId": "python",
+          "langLabel": "Python 3",
+          "valueDisplay": "391 B",
+          "variant": "python3 #6"
+        }
+      ],
+      "variantCount": 99,
+      "langCount": 24
     },
     {
       "id": "d1:fasta",
@@ -310,7 +360,32 @@
         "label": "Wall Time",
         "unit": "s",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "0.78 s",
+          "variant": "rust #7"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "2.1 MB",
+          "variant": "gcc #3"
+        },
+        {
+          "category": "Shortest Code",
+          "langId": "ruby",
+          "langLabel": "Ruby",
+          "valueDisplay": "700 B",
+          "variant": "ruby #8"
+        }
+      ],
+      "variantCount": 115,
+      "langCount": 24
     },
     {
       "id": "d1:knucleotide",
@@ -336,7 +411,32 @@
         "label": "Wall Time",
         "unit": "s",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "cpp",
+          "langLabel": "C++ (g++)",
+          "valueDisplay": "2.02 s",
+          "variant": "gpp #2"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "128 MB",
+          "variant": "clang #1"
+        },
+        {
+          "category": "Shortest Code",
+          "langId": "perl",
+          "langLabel": "Perl",
+          "valueDisplay": "365 B",
+          "variant": "perl #2"
+        }
+      ],
+      "variantCount": 93,
+      "langCount": 24
     },
     {
       "id": "d1:mandelbrot",
@@ -362,7 +462,32 @@
         "label": "Wall Time",
         "unit": "s",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "cpp",
+          "langLabel": "C++ (g++)",
+          "valueDisplay": "0.89 s",
+          "variant": "gpp #4"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "2.2 MB",
+          "variant": "gcc #8"
+        },
+        {
+          "category": "Shortest Code",
+          "langId": "ruby",
+          "langLabel": "Ruby",
+          "valueDisplay": "313 B",
+          "variant": "ruby #3"
+        }
+      ],
+      "variantCount": 125,
+      "langCount": 24
     },
     {
       "id": "d1:nbody",
@@ -388,7 +513,32 @@
         "label": "Wall Time",
         "unit": "s",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "2.10 s",
+          "variant": "gcc #9"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "cpp",
+          "langLabel": "C++ (g++)",
+          "valueDisplay": "2.3 MB",
+          "variant": "gpp #0"
+        },
+        {
+          "category": "Shortest Code",
+          "langId": "chapel",
+          "langLabel": "Chapel",
+          "valueDisplay": "977 B",
+          "variant": "chapel #2"
+        }
+      ],
+      "variantCount": 120,
+      "langCount": 24
     },
     {
       "id": "d1:pidigits",
@@ -414,7 +564,32 @@
         "label": "Wall Time",
         "unit": "s",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "0.71 s",
+          "variant": "rust #4"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "3.5 MB",
+          "variant": "clang #1"
+        },
+        {
+          "category": "Shortest Code",
+          "langId": "python",
+          "langLabel": "Python 3",
+          "valueDisplay": "348 B",
+          "variant": "python3 #4"
+        }
+      ],
+      "variantCount": 70,
+      "langCount": 24
     },
     {
       "id": "d1:regexredux",
@@ -440,7 +615,32 @@
         "label": "Wall Time",
         "unit": "s",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "0.78 s",
+          "variant": "rust #7"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "102 MB",
+          "variant": "gcc #2"
+        },
+        {
+          "category": "Shortest Code",
+          "langId": "ruby",
+          "langLabel": "Ruby",
+          "valueDisplay": "340 B",
+          "variant": "ruby #9"
+        }
+      ],
+      "variantCount": 74,
+      "langCount": 24
     },
     {
       "id": "d1:revcomp",
@@ -466,7 +666,32 @@
         "label": "Wall Time",
         "unit": "s",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "0.44 s",
+          "variant": "gcc #7"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "489 MB",
+          "variant": "rust #1"
+        },
+        {
+          "category": "Shortest Code",
+          "langId": "perl",
+          "langLabel": "Perl",
+          "valueDisplay": "268 B",
+          "variant": "perl #4"
+        }
+      ],
+      "variantCount": 83,
+      "langCount": 24
     },
     {
       "id": "d1:spectralnorm",
@@ -492,7 +717,32 @@
         "label": "Wall Time",
         "unit": "s",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "0.39 s",
+          "variant": "clang #6"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "3.1 MB",
+          "variant": "gcc #6"
+        },
+        {
+          "category": "Shortest Code",
+          "langId": "ruby",
+          "langLabel": "Ruby",
+          "valueDisplay": "294 B",
+          "variant": "ruby #8"
+        }
+      ],
+      "variantCount": 98,
+      "langCount": 24
     },
     {
       "id": "d2:json",
@@ -516,7 +766,25 @@
         "label": "Throughput",
         "unit": "req/s",
         "lowerBetter": false
-      }
+      },
+      "winners": [
+        {
+          "category": "Highest RPS",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "3.12M/s",
+          "variant": "libreactor-server"
+        },
+        {
+          "category": "Tightest Tail",
+          "langId": "java",
+          "langLabel": "Java (JVM/Graal)",
+          "valueDisplay": "1.9 ms",
+          "variant": "smart-socket"
+        }
+      ],
+      "variantCount": 483,
+      "langCount": 25
     },
     {
       "id": "d2:fortune",
@@ -540,7 +808,25 @@
         "label": "Throughput",
         "unit": "req/s",
         "lowerBetter": false
-      }
+      },
+      "winners": [
+        {
+          "category": "Highest RPS",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "1.33M/s",
+          "variant": "may-minihttp"
+        },
+        {
+          "category": "Tightest Tail",
+          "langId": "cpp",
+          "langLabel": "C++ (g++)",
+          "valueDisplay": "2.8 ms",
+          "variant": "drogon-core"
+        }
+      ],
+      "variantCount": 477,
+      "langCount": 23
     },
     {
       "id": "d2:db",
@@ -564,7 +850,25 @@
         "label": "Throughput",
         "unit": "req/s",
         "lowerBetter": false
-      }
+      },
+      "winners": [
+        {
+          "category": "Highest RPS",
+          "langId": "java",
+          "langLabel": "Java (JVM/Graal)",
+          "valueDisplay": "1.37M/s",
+          "variant": "wizzardo-http"
+        },
+        {
+          "category": "Tightest Tail",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "2.1 ms",
+          "variant": "xitca-web-sync"
+        }
+      ],
+      "variantCount": 507,
+      "langCount": 24
     },
     {
       "id": "d3:lru",
@@ -588,7 +892,25 @@
         "label": "Wall Time",
         "unit": "ms",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "zig",
+          "langLabel": "Zig",
+          "valueDisplay": "94 ms",
+          "variant": "1.zig"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "go",
+          "langLabel": "Go",
+          "valueDisplay": "0.4 MB",
+          "variant": "3.go"
+        }
+      ],
+      "variantCount": 38,
+      "langCount": 14
     },
     {
       "id": "d3:merkletrees",
@@ -612,7 +934,25 @@
         "label": "Wall Time",
         "unit": "ms",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "dart",
+          "langLabel": "Dart (AOT/JIT)",
+          "valueDisplay": "324 ms",
+          "variant": "1.dart"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "34 MB",
+          "variant": "1.rs"
+        }
+      ],
+      "variantCount": 31,
+      "langCount": 16
     },
     {
       "id": "d3:coro",
@@ -636,7 +976,25 @@
         "label": "Wall Time",
         "unit": "ms",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "540 ms",
+          "variant": "3-m.rs"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "nim",
+          "langLabel": "Nim",
+          "valueDisplay": "3.3 MB",
+          "variant": "6.nim"
+        }
+      ],
+      "variantCount": 27,
+      "langCount": 13
     },
     {
       "id": "d3:json_serde",
@@ -660,7 +1018,25 @@
         "label": "Wall Time",
         "unit": "ms",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "216 ms",
+          "variant": "5-i.rs"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "53 MB",
+          "variant": "5-i.rs"
+        }
+      ],
+      "variantCount": 21,
+      "langCount": 10
     },
     {
       "id": "d4:helloworld",
@@ -684,7 +1060,25 @@
         "label": "Cold Startup",
         "unit": "ms",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "go",
+          "langLabel": "Go",
+          "valueDisplay": "0.8 ms",
+          "variant": "1.go"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "go",
+          "langLabel": "Go",
+          "valueDisplay": "0.3 MB",
+          "variant": "1.go"
+        }
+      ],
+      "variantCount": 42,
+      "langCount": 23
     },
     {
       "id": "d5:vericoding",
@@ -707,7 +1101,25 @@
         "label": "Pass Rate",
         "unit": "%",
         "lowerBetter": false
-      }
+      },
+      "winners": [
+        {
+          "category": "Highest Reach",
+          "langId": "dafny",
+          "langLabel": "Dafny (Z3)",
+          "valueDisplay": "82.2%",
+          "variant": "Z3 + Boogie"
+        },
+        {
+          "category": "Smallest Kernel",
+          "langId": "disp-today",
+          "langLabel": "Disp (today)",
+          "valueDisplay": "471 LOC",
+          "variant": "471-LOC kernel pilot"
+        }
+      ],
+      "variantCount": 4,
+      "langCount": 4
     }
   ],
   "bounds": {
