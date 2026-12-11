@@ -12,6 +12,7 @@ export {
   type IoPlatform,
   type IoFileStat,
   type IoHttpResponse,
+  type IoExecResult,
   type IoCapabilities,
   type IoHost,
 } from "./host.js"

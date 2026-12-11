@@ -105,8 +105,9 @@ describe.skipIf(!wasmEvalAvailable())("Native x86-64 self-improvement pipeline (
       for (const def of all) {
         expect(def.certResult?.ok).toBe(true)
         expect(def.certResult?.stage).toBe("ok")
+        expect(def.certResult?.tvVerified).toBe(true)
         expect(def.certKind).toBe("kernel-certified")
-        expect(def.certResult?.certName).toBe("lib/x86/proofs.disp:x86_structural_opt_v1")
+        expect(def.certResult?.certName).toBe("lib/x86/verify.disp:x86_tv_opt_v1")
         expect(def.storedView?.proof.kind).toBe("kernel-certified")
       }
 
@@ -124,7 +125,7 @@ describe.skipIf(!wasmEvalAvailable())("Native x86-64 self-improvement pipeline (
         optimized: true,
       })
       expect(tamperBytes.ok).toBe(false)
-      expect(tamperBytes.stage).toBe("x86-emit-mismatch")
+      expect(tamperBytes.stage).toBe("x86-tv-failed")
 
       const tamperEntry = verifyX86StructuralDisp(ws, harness, compiler, {
         entryHandle: ws.leaf(),
@@ -179,7 +180,7 @@ describe.skipIf(!wasmEvalAvailable())("Native x86-64 self-improvement pipeline (
       ws.dispose()
       rmSync(storeDir, { recursive: true, force: true })
     }
-  }, 120_000)
+  }, 240_000) // Cold `cert-harness-v4` builds 9 `@x86` views (incl. `verify.disp` & `fo_x86.disp`) + checked `fo_compiler.disp` once
 
   it("2. big-graph self-improvement tournament (FO tactics × x86_opt_pseudo × silicon cycles) + Stage-1->Stage-2 self-opt fixpoint", () => {
     if (!x86Ok) return

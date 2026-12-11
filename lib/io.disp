@@ -28,6 +28,10 @@ raw let io_lookup := {k, tbl} => {
 	let hit := raw_assoc_lookup(tbl, k)
 	if (is_stem(hit)) { Some(hit.fst) } else { None }
 }
+raw let rec io_remove_key := {k, tbl} =>
+	if (is_nil(tbl)) { nil }
+	else if (head(tbl).fst == k) { io_remove_key(k, tail(tbl)) }
+	else { cons(head(tbl), io_remove_key(k, tail(tbl))) }
 
 raw impl IO {
 	pure : Implicit({A} => A -> IO(A)) := Eff.pure
@@ -50,6 +54,8 @@ raw impl IO {
 	list_dir : List(Nat) -> IO(Result(List(List(Nat)), List(Nat))) := {path} => io_op("FS", "list_dir", path)
 	mkdir : List(Nat) -> IO(Result(Unit, List(Nat))) := {path} => io_op("FS", "mkdir", path)
 	remove : List(Nat) -> IO(Result(Unit, List(Nat))) := {path} => io_op("FS", "remove", path)
+	rename : List(Nat) -> List(Nat) -> IO(Result(Unit, List(Nat))) := {src, dst} =>
+		io_op("FS", "rename", pair(src, dst))
 
 	// Clock
 	now_ms : IO(List(Nat)) := io_op("Clock", "now_ms", IO_UNIT)
@@ -63,12 +69,14 @@ raw impl IO {
 	cwd : IO(List(Nat)) := io_op("Env", "cwd", IO_UNIT)
 	platform : IO(List(Nat)) := io_op("Env", "platform", IO_UNIT)
 	exit : Nat -> IO(Unit) := {code} => io_op("Proc", "exit", code)
+	exec : List(Nat) -> List(List(Nat)) -> List(Nat) -> IO(Result(Pair(Nat, Pair(List(Nat), List(Nat))), List(Nat))) :=
+		{cmd, argv, stdin} => io_op("Proc", "exec", pair(cmd, pair(argv, stdin)))
 
 	// Random & Network
 	random_u64 : IO(List(Nat)) := io_op("Rand", "u64", IO_UNIT)
 	http_get : List(Nat) -> IO(Result(Pair(Nat, List(Nat)), List(Nat))) := {url} => io_op("Net", "http_get", url)
 
-	// Self-hosting runtime ops (serialize live Disp trees to DAG images, binaries, or native x86 benchmarks)
+	// Self-hosting runtime ops (serialize live Disp trees to DAG images, binaries, native x86 benchmarks, or hot-swaps)
 	dump_dag : Tree -> IO(List(Nat)) := {prog_tree} => io_op("Runtime", "dump_dag", prog_tree)
 	pack_bin : List(Nat) -> Tree -> List(Tree) -> IO(Result(Unit, List(Nat))) := {out_path, prog_tree, cap_directives} =>
 		io_op("Runtime", "pack_bin", pair(out_path, pair(prog_tree, cap_directives)))
@@ -76,6 +84,10 @@ raw impl IO {
 		io_op("Runtime", "bench_x86", pair(code_bytes, word_args))
 	bench_x86_tree : Tree -> Tree -> Tree -> IO(Tree) := {code_bytes, tconsts, args} =>
 		io_op("Runtime", "bench_x86_tree", pair(code_bytes, pair(tconsts, args)))
+	install_x86 : Tree -> Tree -> Tree -> Nat -> List(Nat) -> IO(Result(Unit, List(Nat))) :=
+		{fn_handle, code_bytes, tconsts, arity, cert_kind} =>
+			io_op("Runtime", "install_x86", pair(fn_handle, pair(code_bytes, pair(tconsts, pair(arity, cert_kind)))))
+	read_profile : IO(Tree) := io_op("Runtime", "read_profile", IO_UNIT)
 
 	// Pure Disp-side custom effect evaluators
 
@@ -126,6 +138,25 @@ raw impl IO {
 					let hit := io_lookup(arg, files)
 					let resp := if (hit.fst == "Some") { io_tag("Ok", IO_UNIT) } else { io_tag("Err", "not found") }
 					IO.run_sandbox(st, k(resp))
+				} else if (op == "remove") {
+					let hit := io_lookup(arg, files)
+					if (hit.fst == "Some") {
+						let st1 := pair(stdin_l, pair(io_remove_key(arg, files), pair(env, pair(out_rev, clk))))
+						IO.run_sandbox(st1, k(io_tag("Ok", IO_UNIT)))
+					} else {
+						IO.run_sandbox(st, k(io_tag("Err", "not found")))
+					}
+				} else if (op == "rename") {
+					let src_p := arg.fst
+					let dst_p := arg.snd
+					let hit := io_lookup(src_p, files)
+					if (hit.fst == "Some") {
+						let files1 := cons(pair(dst_p, hit.snd), io_remove_key(src_p, files))
+						let st1 := pair(stdin_l, pair(files1, pair(env, pair(out_rev, clk))))
+						IO.run_sandbox(st1, k(io_tag("Ok", IO_UNIT)))
+					} else {
+						IO.run_sandbox(st, k(io_tag("Err", "not found")))
+					}
 				} else {
 					IO.run_sandbox(st, k(IO_UNIT))
 				}
@@ -146,6 +177,8 @@ raw impl IO {
 			} else if (eff == "Proc") {
 				if (op == "exit") {
 					pair(arg, pair(reverse(out_rev), files))
+				} else if (op == "exec") {
+					IO.run_sandbox(st, k(io_tag("Err", "exec unsupported in sandbox")))
 				} else {
 					IO.run_sandbox(st, k(IO_UNIT))
 				}
@@ -160,6 +193,10 @@ raw impl IO {
 					IO.run_sandbox(st, k(io_tag("Err", "bench_x86 unsupported in sandbox")))
 				} else if (op == "bench_x86_tree") {
 					IO.run_sandbox(st, k(io_tag("Err", "bench_x86_tree unsupported in sandbox")))
+				} else if (op == "install_x86") {
+					IO.run_sandbox(st, k(io_tag("Err", "install_x86 unsupported in sandbox")))
+				} else if (op == "read_profile") {
+					IO.run_sandbox(st, k(nil))
 				} else {
 					IO.run_sandbox(st, k(IO_UNIT))
 				}

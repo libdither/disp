@@ -3,8 +3,9 @@
 /// Always wrap with `CapabilityGuardedHost` (or construct via `createNodeIoHost(caps)`) to
 /// enforce filesystem root sandboxing, env allowlists, and network host policies.
 
+import { spawn } from "node:child_process"
 import { randomBytes as nodeRandomBytes } from "node:crypto"
-import { access, mkdir as fsMkdir, readdir, readFile as fsReadFile, rm, stat as fsStat, writeFile as fsWriteFile } from "node:fs/promises"
+import { access, mkdir as fsMkdir, readdir, readFile as fsReadFile, rename as fsRename, rm, stat as fsStat, writeFile as fsWriteFile } from "node:fs/promises"
 import { dirname, resolve as pathResolve } from "node:path"
 import { createInterface, type Interface } from "node:readline"
 import {
@@ -12,6 +13,7 @@ import {
   DEFAULT_STDIO_CAPS,
   IoExitSignal,
   type IoCapabilities,
+  type IoExecResult,
   type IoFileStat,
   type IoHost,
   type IoHttpResponse,
@@ -30,6 +32,8 @@ export interface NodeIoHostOptions {
   stdout?: NodeJS.WritableStream
   stderr?: NodeJS.WritableStream
   stdin?: NodeJS.ReadableStream
+  execTimeoutMs?: number
+  profilePath?: string
 }
 
 export class NodeIoHost implements IoHost {
@@ -39,6 +43,8 @@ export class NodeIoHost implements IoHost {
   #stdout: NodeJS.WritableStream
   #stderr: NodeJS.WritableStream
   #stdin: NodeJS.ReadableStream
+  #execTimeoutMs: number
+  #profilePath?: string
   #rl: Interface | null = null
 
   constructor(opts: NodeIoHostOptions = {}) {
@@ -47,6 +53,8 @@ export class NodeIoHost implements IoHost {
     this.#stdout = opts.stdout ?? process.stdout
     this.#stderr = opts.stderr ?? process.stderr
     this.#stdin = opts.stdin ?? process.stdin
+    this.#execTimeoutMs = opts.execTimeoutMs ?? 120_000
+    this.#profilePath = opts.profilePath ? pathResolve(this.#cwd, opts.profilePath) : undefined
   }
 
   #abs(p: string): string {
@@ -121,6 +129,11 @@ export class NodeIoHost implements IoHost {
   async remove(path: string): Promise<void> {
     await rm(this.#abs(path), { recursive: true, force: true })
   }
+  async rename(src: string, dst: string): Promise<void> {
+    const absDst = this.#abs(dst)
+    await fsMkdir(dirname(absDst), { recursive: true })
+    await fsRename(this.#abs(src), absDst)
+  }
   async stat(path: string): Promise<IoFileStat> {
     const st = await fsStat(this.#abs(path))
     return { size: st.size, isFile: st.isFile(), isDir: st.isDirectory(), mtimeMs: st.mtimeMs }
@@ -154,6 +167,36 @@ export class NodeIoHost implements IoHost {
   exit(code: number): never {
     throw new IoExitSignal(code)
   }
+  async exec(cmd: string, args: string[], stdin: string): Promise<IoExecResult> {
+    return await new Promise<IoExecResult>((resolve, reject) => {
+      const child = spawn(cmd, args, { cwd: this.#cwd, stdio: ["pipe", "pipe", "pipe"] })
+      const outChunks: Buffer[] = []
+      const errChunks: Buffer[] = []
+      let timedOut = false
+      const timer = setTimeout(() => {
+        timedOut = true
+        child.kill("SIGKILL")
+      }, this.#execTimeoutMs)
+      child.stdout.on("data", (d: Buffer) => outChunks.push(d))
+      child.stderr.on("data", (d: Buffer) => errChunks.push(d))
+      child.on("error", err => {
+        clearTimeout(timer)
+        reject(err)
+      })
+      child.on("close", code => {
+        clearTimeout(timer)
+        const stdout = Buffer.concat(outChunks).toString("utf8")
+        const stderr = Buffer.concat(errChunks).toString("utf8")
+        if (timedOut) {
+          reject(new Error(`proc.exec timed out after ${this.#execTimeoutMs}ms (${cmd})`))
+          return
+        }
+        resolve({ exitCode: code ?? 1, stdout, stderr })
+      })
+      if (stdin.length > 0) child.stdin.write(stdin)
+      child.stdin.end()
+    })
+  }
 
   async randomU64(): Promise<bigint> {
     const b = nodeRandomBytes(8)
@@ -167,6 +210,15 @@ export class NodeIoHost implements IoHost {
   async httpGet(url: string): Promise<IoHttpResponse> {
     const res = await fetch(url)
     return { status: res.status, body: await res.text() }
+  }
+
+  async readProfileSnapshot(): Promise<string> {
+    if (!this.#profilePath) return ""
+    try {
+      return await fsReadFile(this.#profilePath, "utf8")
+    } catch {
+      return ""
+    }
   }
 
   close(): void {
@@ -190,5 +242,5 @@ export function createNodeIoHost(caps: IoCapabilities = DEFAULT_STDIO_CAPS, opts
         }
       : undefined,
   }
-  return new CapabilityGuardedHost(new NodeIoHost({ ...opts, cwd }), normalizedCaps)
+  return new CapabilityGuardedHost(new NodeIoHost({ ...opts, cwd }), normalizedCaps, cwd)
 }

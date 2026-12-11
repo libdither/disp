@@ -14,6 +14,7 @@ import {
   DEFAULT_STDIO_CAPS,
   executeDispMain,
   findMainDecl,
+  type DispEffExecOptions,
   type DispIoResult,
   type IoCapabilities,
   type IoHost,
@@ -31,6 +32,8 @@ export interface DriveMainOptions {
   allowUntypedMain?: boolean
   /** Safety cap on total performed IO operations. */
   maxOps?: number
+  /** Optional custom `(effect/op)` handlers (e.g. `Runtime/read_profile`). */
+  extraOps?: DispEffExecOptions["extraOps"]
 }
 
 export function findMain(decls: Decl[]): Extract<Decl, { kind: "Def" }> | undefined {
@@ -46,5 +49,6 @@ export async function driveMain(
   return executeDispMain(session, decls, host, {
     allowUntypedMain: opts.allowUntypedMain,
     maxOps: opts.maxOps,
+    extraOps: opts.extraOps,
   })
 }

@@ -290,6 +290,393 @@ raw fw_egraph_opt_mod := {m} => {
 	fo_opt_mod(pair(tag, pair(tac_eg_fns(pay.fst), pay.snd)))
 }
 
+// ---- 3b. Tactic D: Pure-Disp Single-Threaded Assoc-List -> O(1) Linear-Memory Lowering (`fw_lower_linmem_mod`) ----
+
+raw mutual {
+	let tac_has_mem_list := {xs} =>
+		if (xs.is_nil) { false } else { tac_has_mem_expr(xs.head) || tac_has_mem_list(xs.tail) }
+
+	tac_has_mem_expr := {e} => {
+		let (tag, arg) := e
+		if (tag == "MemLoad" || tag == "MemStore") { true }
+		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { tac_has_mem_expr(arg) }
+		else if (tag == "IsTag") { tac_has_mem_expr(arg.snd) }
+		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") { tac_has_mem_expr(arg.fst) || tac_has_mem_expr(arg.snd) }
+		else if (tag == "Let") { let (_, r, b) := arg; tac_has_mem_expr(r) || tac_has_mem_expr(b) }
+		else if (tag == "If") { let (c, th, el) := arg; tac_has_mem_expr(c) || tac_has_mem_expr(th) || tac_has_mem_expr(el) }
+		else if (tag == "Triage") {
+			let (sc, _, ol, os, of_) := arg
+			tac_has_mem_expr(sc) || tac_has_mem_expr(ol) || tac_has_mem_expr(os) || tac_has_mem_expr(of_)
+		} else if (tag == "Call") { tac_has_mem_list(arg.snd) }
+		else { false }
+	}
+}
+
+raw let rec tac_mod_has_mem_fns := {fns} =>
+	if (fns.is_nil) { false }
+	else {
+		let (_t, _hdr, body) := fns.head
+		tac_has_mem_expr(body) || tac_mod_has_mem_fns(fns.tail)
+	}
+
+raw let tac_is_var := {e, s} => is_fork(e) && e.fst == "Var" && e.snd == s
+
+raw let tac_is_head_fst := {hd, e} => is_fork(e) && e.fst == "Fst" && e.snd == hd
+raw let tac_is_head_snd := {hd, e} => is_fork(e) && e.fst == "Snd" && e.snd == hd
+
+/// Recognize an assoc-list lookup peer (`uf_get`, `lm_get_or`, `lm_get`) returning `Some((fn_idx, arity, mode, base_e))`.
+/// `mode` is `"direct"` (returns `v`), `"stem"` (returns `Stem(v)` = `Some(v)`), or `"tag_some"` (`Fork(Const("Some"), v)`).
+raw tac_match_lookup_peer := {fn_idx, fo_fn} => {
+	let (_tag, hdr, body) := fo_fn
+	let (arity, _locs) := hdr
+	if (arity != 2 && arity != 3) { pair("None", t) }
+	else {
+		let v0 := pair("Var", 0)
+		let v1 := pair("Var", 1)
+		let parsed_outer :=
+			if (is_fork(body) && body.fst == "If") {
+				let (c, th, el) := body.snd
+				if (c == pair("IsTag", pair(0, v0))) {
+					pair("Some", pair(th, pair(el, pair(pair("Fst", v0), pair("Snd", v0)))))
+				} else if (c == pair("Not", pair("IsTag", pair(0, v0)))) {
+					pair("Some", pair(el, pair(th, pair(pair("Fst", v0), pair("Snd", v0)))))
+				} else { pair("None", t) }
+			} else if (is_fork(body) && body.fst == "Triage") {
+				let (sc, s, ol, _os, of_) := body.snd
+				if (sc == v0) { pair("Some", pair(ol, pair(of_, pair(pair("Var", s), pair("Var", succ(s)))))) }
+				else { pair("None", t) }
+			} else { pair("None", t) }
+		if (parsed_outer.fst != "Some") { pair("None", t) }
+		else {
+			let (base_e, rest_e, hd_e, tl_e) := parsed_outer.snd
+			if (not(is_fork(rest_e)) || rest_e.fst != "If") { pair("None", t) }
+			else {
+				let (kc, hit_e, miss_e) := rest_e.snd
+				let key_eq :=
+					if (is_fork(kc) && kc.fst == "Eq") {
+						let (kl, kr) := kc.snd
+						tac_is_head_fst(hd_e, kl) && kr == v1 || kl == v1 && tac_is_head_fst(hd_e, kr)
+					} else { false }
+				let exp_args := if (arity == 2) { [tl_e, v1] } else { [tl_e, v1, pair("Var", 2)] }
+				let miss_ok := miss_e == pair("Call", pair(fn_idx, exp_args))
+				if (not(key_eq) || not(miss_ok)) { pair("None", t) }
+				else if (tac_is_head_snd(hd_e, hit_e)) {
+					pair("Some", pair(fn_idx, pair(arity, pair("direct", base_e))))
+				} else if (is_fork(hit_e) && hit_e.fst == "Stem" && tac_is_head_snd(hd_e, hit_e.snd)) {
+					pair("Some", pair(fn_idx, pair(arity, pair("stem", base_e))))
+				} else if (is_fork(hit_e) && hit_e.fst == "Fork") {
+					let (hfl, hfr) := hit_e.snd
+					if (hfl == pair("Const", "Some") && tac_is_head_snd(hd_e, hfr)) {
+						pair("Some", pair(fn_idx, pair(arity, pair("tag_some", base_e))))
+					} else { pair("None", t) }
+				} else { pair("None", t) }
+			}
+		}
+	}
+}
+
+raw let rec tac_find_lookup_peer := {entry_idx, idx, fns} =>
+	if (fns.is_nil) { pair("None", t) }
+	else if (idx == entry_idx) { tac_find_lookup_peer(entry_idx, succ(idx), fns.tail) }
+	else {
+		let hit := tac_match_lookup_peer(idx, fns.head)
+		if (hit.fst == "Some") { hit } else { tac_find_lookup_peer(entry_idx, succ(idx), fns.tail) }
+	}
+
+raw mutual {
+	let tac_uses_var_list := {v, xs} =>
+		if (xs.is_nil) { false } else { tac_uses_var(v, xs.head) || tac_uses_var_list(v, xs.tail) }
+
+	tac_uses_var := {v, e} => {
+		let (tag, arg) := e
+		if (tag == "Var") { arg == v }
+		else if (tag == "Leaf" || tag == "Const" || tag == "Trap") { false }
+		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { tac_uses_var(v, arg) }
+		else if (tag == "IsTag") { tac_uses_var(v, arg.snd) }
+		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") { tac_uses_var(v, arg.fst) || tac_uses_var(v, arg.snd) }
+		else if (tag == "Let") { let (s, r, b) := arg; tac_uses_var(v, r) || s != v && tac_uses_var(v, b) }
+		else if (tag == "If") { let (c, th, el) := arg; tac_uses_var(v, c) || tac_uses_var(v, th) || tac_uses_var(v, el) }
+		else if (tag == "Triage") {
+			let (sc, s, ol, os, of_) := arg
+			tac_uses_var(v, sc) || tac_uses_var(v, ol) ||
+			s != v && tac_uses_var(v, os) ||
+			s != v && succ(s) != v && tac_uses_var(v, of_)
+		} else if (tag == "Call") { tac_uses_var_list(v, arg.snd) }
+		else { true }
+	}
+}
+
+raw let rec tac_assoc_get_nat := {tbl, k} =>
+	if (tbl.is_nil) { pair("None", t) }
+	else if (tbl.head.fst == k) { pair("Some", tbl.head.snd) }
+	else { tac_assoc_get_nat(tbl.tail, k) }
+
+raw mutual {
+	let tac_reaches_fn_list := {fns, target, vis, xs} =>
+		if (xs.is_nil) { false } else { tac_reaches_fn_expr(fns, target, vis, xs.head) || tac_reaches_fn_list(fns, target, vis, xs.tail) }
+
+	tac_reaches_fn_expr := {fns, target, vis, e} => {
+		let (tag, arg) := e
+		if (tag == "Call") {
+			let (ci, xs) := arg
+			if (ci == target) { true }
+			else if (tac_reaches_fn_list(fns, target, vis, xs)) { true }
+			else if (raw_mem(vis, ci)) { false }
+			else {
+				let (_t, _h, cb) := raw_nth(fns, ci)
+				tac_reaches_fn_expr(fns, target, cons(ci, vis), cb)
+			}
+		} else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { tac_reaches_fn_expr(fns, target, vis, arg) }
+		else if (tag == "IsTag") { tac_reaches_fn_expr(fns, target, vis, arg.snd) }
+		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") { tac_reaches_fn_expr(fns, target, vis, arg.fst) || tac_reaches_fn_expr(fns, target, vis, arg.snd) }
+		else if (tag == "Let") { let (_, r, b) := arg; tac_reaches_fn_expr(fns, target, vis, r) || tac_reaches_fn_expr(fns, target, vis, b) }
+		else if (tag == "If") { let (c, th, el) := arg; tac_reaches_fn_expr(fns, target, vis, c) || tac_reaches_fn_expr(fns, target, vis, th) || tac_reaches_fn_expr(fns, target, vis, el) }
+		else if (tag == "Triage") {
+			let (sc, _, ol, os, of_) := arg
+			tac_reaches_fn_expr(fns, target, vis, sc) || tac_reaches_fn_expr(fns, target, vis, ol) ||
+			tac_reaches_fn_expr(fns, target, vis, os) || tac_reaches_fn_expr(fns, target, vis, of_)
+		} else { false }
+	}
+}
+
+raw let tac_match_prepend := {map_var, a} =>
+	if (is_fork(a) && a.fst == "Fork") {
+		let (al, ar) := a.snd
+		if (is_fork(al) && al.fst == "Fork" && tac_is_var(ar, map_var)) {
+			pair("Some", al.snd)
+		} else { pair("None", t) }
+	} else { pair("None", t) }
+
+/// Scan a call's argument list for tracked map-variable passing:
+/// returns `(ok, found_pos)` (`found_pos = None` if `map_var` not referenced; `Some(j)` if cleanly passed at `j`).
+raw let rec tac_check_call_args := {map_var, in_tail, idx, found, xs} =>
+	if (xs.is_nil) { pair(true, found) }
+	else {
+		let a := xs.head
+		if (tac_is_var(a, map_var)) {
+			if (found.fst == "Some") { pair(false, found) }
+			else { tac_check_call_args(map_var, in_tail, succ(idx), pair("Some", idx), xs.tail) }
+		} else {
+			let prep := tac_match_prepend(map_var, a)
+			if (prep.fst == "Some") {
+				let (k_e, v_e) := prep.snd
+				if (not(in_tail) || found.fst == "Some" || tac_uses_var(map_var, k_e) || tac_uses_var(map_var, v_e)) {
+					pair(false, found)
+				} else {
+					tac_check_call_args(map_var, in_tail, succ(idx), pair("Some", idx), xs.tail)
+				}
+			} else if (tac_uses_var(map_var, a)) {
+				pair(false, found)
+			} else {
+				tac_check_call_args(map_var, in_tail, succ(idx), found, xs.tail)
+			}
+		}
+	}
+
+raw mutual {
+	let tac_lm_check_list := {ctx, map_var, st, xs} =>
+		if (xs.is_nil || not(st.fst)) { st }
+		else {
+			let st1 := tac_lm_check_expr(ctx, map_var, false, st, xs.head)
+			tac_lm_check_list(ctx, map_var, st1, xs.tail)
+		}
+
+	/// Linearity checker: `ctx = (fns, (lookup_idx, lookup_ar))`, `st = (ok, (saw_lookup, (tracked_tbl, queue)))`.
+	tac_lm_check_expr := {ctx, map_var, in_tail, st, e} => {
+		let (fns, lookup_idx, lookup_ar) := ctx
+		let (ok, saw, tbl, q) := st
+		if (not(ok)) { st }
+		else {
+			let (tag, arg) := e
+			if (tag == "Leaf" || tag == "Const" || tag == "Trap") { st }
+			else if (tag == "Var") { if (arg == map_var) { pair(false, pair(saw, pair(tbl, q))) } else { st } }
+			else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { tac_lm_check_expr(ctx, map_var, false, st, arg) }
+			else if (tag == "IsTag") { tac_lm_check_expr(ctx, map_var, false, st, arg.snd) }
+			else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
+				let st1 := tac_lm_check_expr(ctx, map_var, false, st, arg.fst)
+				tac_lm_check_expr(ctx, map_var, false, st1, arg.snd)
+			} else if (tag == "Let") {
+				let (s, r, b) := arg
+				let st1 := tac_lm_check_expr(ctx, map_var, false, st, r)
+				if (s == map_var) { st1 } else { tac_lm_check_expr(ctx, map_var, in_tail, st1, b) }
+			} else if (tag == "If") {
+				let (c, th, el) := arg
+				let st1 := tac_lm_check_expr(ctx, map_var, false, st, c)
+				let st2 := tac_lm_check_expr(ctx, map_var, in_tail, st1, th)
+				tac_lm_check_expr(ctx, map_var, in_tail, st2, el)
+			} else if (tag == "Triage") {
+				let (sc, s, ol, os, of_) := arg
+				let st1 := tac_lm_check_expr(ctx, map_var, false, st, sc)
+				let st2 := tac_lm_check_expr(ctx, map_var, in_tail, st1, ol)
+				let st3 := if (s == map_var) { st2 } else { tac_lm_check_expr(ctx, map_var, in_tail, st2, os) }
+				if (s == map_var || succ(s) == map_var) { st3 } else { tac_lm_check_expr(ctx, map_var, in_tail, st3, of_) }
+			} else if (tag == "Call") {
+				let (ci, xs) := arg
+				if (ci == lookup_idx) {
+					if (raw_len(xs) != lookup_ar || not(tac_is_var(xs.head, map_var))) {
+						pair(false, pair(saw, pair(tbl, q)))
+					} else {
+						tac_lm_check_list(ctx, map_var, pair(true, pair(true, pair(tbl, q))), xs.tail)
+					}
+				} else {
+					let (c_ok, c_found) := tac_check_call_args(map_var, in_tail, 0, pair("None", t), xs)
+					if (not(c_ok)) { pair(false, pair(saw, pair(tbl, q))) }
+					else if (c_found.fst == "Some") {
+						let pos := c_found.snd
+						let prev := tac_assoc_get_nat(tbl, ci)
+						if (prev.fst == "Some") {
+							if (prev.snd == pos) { st } else { pair(false, pair(saw, pair(tbl, q))) }
+						} else {
+							pair(true, pair(saw, pair(cons(pair(ci, pos), tbl), cons(ci, q))))
+						}
+					} else if (tac_reaches_fn_expr(fns, lookup_idx, [], pair("Call", pair(ci, [])))) {
+						pair(false, pair(saw, pair(tbl, q)))
+					} else {
+						tac_lm_check_list(ctx, map_var, st, xs)
+					}
+				}
+			} else { pair(false, pair(saw, pair(tbl, q))) }
+		}
+	}
+}
+
+raw let rec tac_lm_worklist := {ctx, st, vis} => {
+	let (fns, lookup_idx, _lookup_ar) := ctx
+	let (ok, saw, tbl, q) := st
+	if (not(ok) || q.is_nil) { pair(ok && saw, tbl) }
+	else {
+		let fi := q.head
+		let st_pop := pair(ok, pair(saw, pair(tbl, q.tail)))
+		if (raw_mem(vis, fi) || fi == lookup_idx) {
+			tac_lm_worklist(ctx, st_pop, vis)
+		} else {
+			let mp := tac_assoc_get_nat(tbl, fi)
+			if (mp.fst != "Some") { pair(false, tbl) }
+			else {
+				let (_t, _h, body) := raw_nth(fns, fi)
+				let st1 := tac_lm_check_expr(ctx, mp.snd, true, st_pop, body)
+				tac_lm_worklist(ctx, st1, cons(fi, vis))
+			}
+		}
+	}
+}
+
+raw let rec tac_lm_rw_args := {map_var, acc_rev, stores_rev, xs} =>
+	if (xs.is_nil) { pair(raw_rev(acc_rev), raw_rev(stores_rev)) }
+	else {
+		let a := xs.head
+		let prep := tac_match_prepend(map_var, a)
+		if (prep.fst == "Some") {
+			tac_lm_rw_args(map_var, cons(pair("Var", map_var), acc_rev), cons(prep.snd, stores_rev), xs.tail)
+		} else {
+			tac_lm_rw_args(map_var, cons(a, acc_rev), stores_rev, xs.tail)
+		}
+	}
+
+raw let rec tac_lm_wrap_stores := {stores, call_e} =>
+	if (stores.is_nil) { call_e }
+	else {
+		let (k_e, v_e) := stores.head
+		pair("MemStore", pair(k_e, pair(pair("Stem", v_e), tac_lm_wrap_stores(stores.tail, call_e))))
+	}
+
+raw rec tac_lm_rw_expr := {map_var, e} => {
+	let (tag, arg) := e
+	if (tag == "Let") { let (s, r, b) := arg; pair("Let", pair(s, pair(r, if (s == map_var) { b } else { tac_lm_rw_expr(map_var, b) }))) }
+	else if (tag == "If") { let (c, th, el) := arg; pair("If", pair(c, pair(tac_lm_rw_expr(map_var, th), tac_lm_rw_expr(map_var, el)))) }
+	else if (tag == "Triage") {
+		let (sc, s, ol, os, of_) := arg
+		pair("Triage", pair(sc, pair(s, pair(
+			tac_lm_rw_expr(map_var, ol),
+			pair(if (s == map_var) { os } else { tac_lm_rw_expr(map_var, os) },
+				if (s == map_var || succ(s) == map_var) { of_ } else { tac_lm_rw_expr(map_var, of_) })
+		))))
+	} else if (tag == "Call") {
+		let (ci, xs) := arg
+		let (xs1, stores) := tac_lm_rw_args(map_var, [], [], xs)
+		tac_lm_wrap_stores(stores, pair("Call", pair(ci, xs1)))
+	} else { e }
+}
+
+raw let rec tac_lm_rw_fns := {lookup_info, tracked_tbl, idx, fns} =>
+	if (fns.is_nil) { [] }
+	else {
+		let (lookup_idx, lookup_ar, mode, base_e) := lookup_info
+		let (ftag, hdr, body) := fns.head
+		let fn1 :=
+			if (idx == lookup_idx) {
+				let tmp_slot := lookup_ar
+				let hit_expr :=
+					if (mode == "direct") { pair("Fst", pair("Var", tmp_slot)) }
+					else if (mode == "stem") { pair("Var", tmp_slot) }
+					else { pair("Fork", pair(pair("Const", "Some"), pair("Fst", pair("Var", tmp_slot)))) }
+				let new_body := pair("Let", pair(tmp_slot, pair(
+					pair("MemLoad", pair("Var", 1)),
+					pair("If", pair(pair("IsTag", pair(1, pair("Var", tmp_slot))), pair(hit_expr, base_e)))
+				)))
+				pair(ftag, pair(pair(lookup_ar, 1), new_body))
+			} else {
+				let mp := tac_assoc_get_nat(tracked_tbl, idx)
+				if (mp.fst == "Some") { pair(ftag, pair(hdr, tac_lm_rw_expr(mp.snd, body))) }
+				else { fns.head }
+			}
+		cons(fn1, tac_lm_rw_fns(lookup_info, tracked_tbl, succ(idx), fns.tail))
+	}
+
+raw let rec tac_var_args := {n, cur} =>
+	if (nat_le(n, cur)) { [] } else { cons(pair("Var", cur), tac_var_args(n, succ(cur))) }
+
+raw let rec tac_try_entry_params := {fns, entry_idx, entry_ar, lookup_info, p_idx} =>
+	if (nat_le(entry_ar, p_idx)) { pair("None", t) }
+	else {
+		let (lookup_idx, lookup_ar, _mode, _base_e) := lookup_info
+		let ctx := pair(fns, pair(lookup_idx, lookup_ar))
+		let init_tbl := [pair(entry_idx, p_idx), pair(lookup_idx, 0)]
+		let init_st := pair(true, pair(false, pair(init_tbl, [entry_idx])))
+		let (ok, tbl) := tac_lm_worklist(ctx, init_st, [])
+		if (not(ok)) { tac_try_entry_params(fns, entry_idx, entry_ar, lookup_info, succ(p_idx)) }
+		else {
+			let rw_fns := tac_lm_rw_fns(lookup_info, tbl, 0, fns)
+			let init_idx := raw_len(rw_fns)
+			let wrap_idx := succ(init_idx)
+			// First-binding-wins linear-memory initializer walking `xs` once in O(N) tail-loop
+			let init_body := pair("If", pair(pair("IsTag", pair(0, pair("Var", 0))), pair(
+				pair("Leaf", t),
+				pair("Let", pair(1, pair(pair("Fst", pair("Var", 0)),
+					pair("Let", pair(2, pair(pair("Fst", pair("Var", 1)),
+						pair("If", pair(pair("IsTag", pair(1, pair("MemLoad", pair("Var", 2)))), pair(
+							pair("Call", pair(init_idx, [pair("Snd", pair("Var", 0))])),
+							pair("MemStore", pair(pair("Var", 2), pair(pair("Stem", pair("Snd", pair("Var", 1))),
+								pair("Call", pair(init_idx, [pair("Snd", pair("Var", 0))])))))
+						)))
+					)))
+				)))
+			)))
+			let init_fn := pair("FoFn", pair(pair(1, 2), init_body))
+			let wrap_body := pair("Let", pair(entry_ar, pair(
+				pair("Call", pair(init_idx, [pair("Var", p_idx)])),
+				pair("Call", pair(entry_idx, tac_var_args(entry_ar, 0)))
+			)))
+			let wrap_fn := pair("FoFn", pair(pair(entry_ar, 1), wrap_body))
+			pair("Some", pair("FoMod", pair(raw_append(rw_fns, [init_fn, wrap_fn]), wrap_idx)))
+		}
+	}
+
+/// Pure-Disp single-threaded assoc-list -> O(1) linear-memory (`MemLoad`/`MemStore`) lowering for `FO_IR`.
+/// Lowers `egraph.disp:uf_find` and `linmem.disp:lm_uf_find` from O(N) list scans to O(1) x86 `LoadIdx`/`StoreIdx`.
+raw fw_lower_linmem_mod := {fo_mod} => {
+	let (_tag, fns, entry_idx) := fo_mod
+	if (tac_mod_has_mem_fns(fns)) { pair("None", t) }
+	else {
+		let hit := tac_find_lookup_peer(entry_idx, 0, fns)
+		if (hit.fst != "Some") { pair("None", t) }
+		else {
+			let (_et, ehdr, _eb) := raw_nth(fns, entry_idx)
+			tac_try_entry_params(fns, entry_idx, ehdr.fst, hit.snd, 0)
+		}
+	}
+}
+
 // ---- 4. Multi-Input Graded-Cost Verified Tournament (`fw_search_best_mod`)
 
 raw let rec fw_eval_samples := {wasm_mod, samples, vals_rev, total_ops} =>
