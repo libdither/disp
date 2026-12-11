@@ -323,27 +323,32 @@ raw let rec lint_check_items := {supps, file, load_cat, is_test, is_opt, items, 
 		lint_check_items(supps, file, load_cat, is_test, is_opt, items.tail, acc1)
 	}
 
+/// Lint an already-lexed & parsed Disp source file (disjoint from `disp_lex`/`parse_disp_surface_tokens`).
+raw lint_source_body :: {src : Tree, file : Tree, load_cat : Tree, toks : List(Tree), parsed : Tree} -> List(Tree) :=> {
+	let supps := lint_parse_suppressions(src)
+	let lines := lint_split_lines(src)
+	let d1 := lint_check_lines_style(supps, file, lines, 1, [])
+	let d2 := lint_scan_toks(src, supps, file, toks, 0, d1)
+	let d3 :=
+		if (load_cat == "checked") {
+			lint_doc_findings_to_diags(supps, doc_lint_source_toks(src, file, load_cat, toks), d2)
+		} else { d2 }
+	let d4 :=
+		if (parsed.fst == "Ok") {
+			let is_test := lint_has_suffix(".test.disp", file)
+			let is_opt := lint_has_suffix(".opt.disp", file)
+			lint_check_items(supps, file, load_cat, is_test, is_opt, parsed.snd, d3)
+		} else { d3 }
+	raw_rev(d4)
+}
+
 /// Lint a single Disp source file, returning `List(LintDiag)`.
 raw lint_source :: {src : Tree, file : Tree, load_cat : Tree} -> List(Tree) :=>
 	if (dl_is_foreign_syntax(src)) { [] }
 	else {
-		let supps := lint_parse_suppressions(src)
-		let lines := lint_split_lines(src)
-		let d1 := lint_check_lines_style(supps, file, lines, 1, [])
 		let toks := disp_lex(src)
-		let d2 := lint_scan_toks(src, supps, file, toks, 0, d1)
-		let d3 :=
-			if (load_cat == "checked") {
-				lint_doc_findings_to_diags(supps, doc_lint_source(src, file, load_cat), d2)
-			} else { d2 }
 		let parsed := parse_disp_surface_tokens(toks)
-		let d4 :=
-			if (parsed.fst == "Ok") {
-				let is_test := lint_has_suffix(".test.disp", file)
-				let is_opt := lint_has_suffix(".opt.disp", file)
-				lint_check_items(supps, file, load_cat, is_test, is_opt, parsed.snd, d3)
-			} else { d3 }
-		raw_rev(d4)
+		lint_source_body(src, file, load_cat, toks, parsed)
 	}
 
 /// Count `(errors, warnings)` across a list of `LintDiag`.

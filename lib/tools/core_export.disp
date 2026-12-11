@@ -47,39 +47,66 @@ raw let rec ce_hash_defs_go := {defs, memo, acc_rev} =>
 raw core_export_hash_defs :: {defs : List(Tree)} -> List(Tree) :=>
 	ce_hash_defs_go(defs, [], []).fst
 
-/// Verify every `(name, sha256_hex)` in `hashes` appears verbatim in `lock_txt`,
-/// and that `root_hash` matches `"rootSha256": "<root_hash>"` in `lock_txt` as well as
-/// `lean_txt` and `rocq_txt` headers.
-raw let rec ce_check_lock_entries := {lock_txt, hashes} =>
-	if (hashes.is_nil) { pair("Ok", t) }
+raw let rec ce_filter_pinned_go := {root_nm, lock_txt, defs, acc_rev} =>
+	if (defs.is_nil) { raw_rev(acc_rev) }
 	else {
-		let (nm, h) := hashes.head
-		let pat := ce_json_kv(nm, h)
-		if (ce_contains(pat, lock_txt)) { ce_check_lock_entries(lock_txt, hashes.tail) }
-		else { pair("Err", raw_str_concat(["lockfile mismatch for '", nm, "': expected ", h])) }
+		let item := defs.head
+		let nm := item.fst
+		let keep :=
+			nm == root_nm ||
+			ce_contains(raw_str_concat([ce_q, nm, ce_q, ": "]), lock_txt)
+		ce_filter_pinned_go(root_nm, lock_txt, defs.tail, if (keep) { cons(item, acc_rev) } else { acc_rev })
 	}
 
-raw core_export_check_lock :: {root_name : Tree, defs : List(Tree), lock_txt : Tree, lean_txt : Tree, rocq_txt : Tree} -> Tree :=> {
-	let hashes := core_export_hash_defs(defs)
+raw core_export_filter_pinned :: {root_nm : Tree, defs : List(Tree), lock_txt : Tree} -> List(Tree) :=>
+	ce_filter_pinned_go(root_nm, lock_txt, defs, [])
+
+/// Verify every `(name, sha256_hex)` in `hashes` whose key is pinned in `lock_txt` matches
+/// verbatim (supports both flat `"name": "hash"` entries in `kernel.lock.json` and object
+/// `"name": { "sha256": "hash" }` entries in `power_kernels.lock.json`).
+raw let rec ce_check_lock_entries := {lock_txt, hashes, verified} =>
+	if (hashes.is_nil) {
+		if (is_zero(verified)) { pair("Err", "core_export: zero lockfile entries verified") }
+		else { pair("Ok", verified) }
+	} else {
+		let (nm, h) := hashes.head
+		let flat_key := raw_str_concat([ce_q, nm, ce_q, ": ", ce_q])
+		let obj_key := raw_str_concat([ce_q, nm, ce_q, ": {"])
+		if (ce_contains(flat_key, lock_txt)) {
+			let pat := ce_json_kv(nm, h)
+			if (ce_contains(pat, lock_txt)) { ce_check_lock_entries(lock_txt, hashes.tail, succ(verified)) }
+			else { pair("Err", raw_str_concat(["lockfile mismatch for '", nm, "': live=", h])) }
+		} else if (ce_contains(obj_key, lock_txt)) {
+			let pat := ce_json_kv("sha256", h)
+			if (ce_contains(pat, lock_txt)) { ce_check_lock_entries(lock_txt, hashes.tail, succ(verified)) }
+			else { pair("Err", raw_str_concat(["lockfile stack mismatch for '", nm, "': live=", h])) }
+		} else {
+			ce_check_lock_entries(lock_txt, hashes.tail, verified)
+		}
+	}
+
+raw core_export_check_hashes :: {root_name : Tree, hashes : List(Tree), lock_txt : Tree, lean_txt : Tree, rocq_txt : Tree} -> Tree :=> {
 	let root_hit := raw_assoc_lookup(hashes, root_name)
 	if (not(is_stem(root_hit))) {
 		pair("Err", raw_str_concat(["core_export: root not found: ", root_name]))
 	} else {
 		let root_h := root_hit.fst
 		let want_root_json := ce_json_kv("rootSha256", root_h)
-		let want_lean := raw_str_concat(["Root SHA-256: ", root_h])
-		let want_rocq := raw_str_concat(["Root SHA-256: ", root_h])
+		let want_hdr := raw_str_concat(["SHA-256: ", root_h])
 		if (not(ce_contains(want_root_json, lock_txt))) {
 			pair("Err", raw_str_concat(["core_export: lockfile rootSha256 mismatch (live=", root_h, ")"]))
-		} else if (not(ce_contains(want_lean, lean_txt))) {
+		} else if (not(ce_contains(want_hdr, lean_txt))) {
 			pair("Err", raw_str_concat(["core_export: Lean tree file stale (live=", root_h, ")"]))
-		} else if (not(ce_contains(want_rocq, rocq_txt))) {
+		} else if (not(ce_contains(want_hdr, rocq_txt))) {
 			pair("Err", raw_str_concat(["core_export: Rocq tree file stale (live=", root_h, ")"]))
 		} else {
-			ce_check_lock_entries(lock_txt, hashes)
+			ce_check_lock_entries(lock_txt, hashes, 0)
 		}
 	}
 }
+
+raw core_export_check_lock :: {root_name : Tree, defs : List(Tree), lock_txt : Tree, lean_txt : Tree, rocq_txt : Tree} -> Tree :=>
+	core_export_check_hashes(root_name, core_export_hash_defs(defs), lock_txt, lean_txt, rocq_txt)
 
 // ---- 2. Lean 4 & Rocq 9 tree term emitter (DAG-shared by canonical hash) ----
 

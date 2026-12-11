@@ -87,6 +87,12 @@ raw impl IO {
 	install_x86 : Tree -> Tree -> Tree -> Nat -> List(Nat) -> IO(Result(Unit, List(Nat))) :=
 		{fn_handle, code_bytes, tconsts, arity, cert_kind} =>
 			io_op("Runtime", "install_x86", pair(fn_handle, pair(code_bytes, pair(tconsts, pair(arity, cert_kind)))))
+	pack_elf_dag : List(Nat) -> List(Tree) -> IO(Result(Pair(Tree, List(Tree)), List(Nat))) :=
+		{dag_path, roots} => io_op("Runtime", "pack_elf_dag", pair(dag_path, roots))
+	write_elf64 : List(Nat) -> List(Nat) -> List(List(Nat)) -> List(Nat) -> List(Nat) -> IO(Result(List(Nat), List(Nat))) :=
+		{out_path, prefix, jit_blobs, mid_suffix, dag_path} =>
+			io_op("Runtime", "write_elf64", pair(out_path, pair(prefix, pair(jit_blobs, pair(mid_suffix, dag_path)))))
+	gc_tick : IO(Unit) := io_op("Runtime", "gc_tick", IO_UNIT)
 	read_profile : IO(Tree) := io_op("Runtime", "read_profile", IO_UNIT)
 
 	// Pure Disp-side custom effect evaluators

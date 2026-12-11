@@ -383,14 +383,12 @@ raw mutual {
 			e
 		} else if (tag == "Match") {
 			let (scrut_e, arms) := pay
-			let sv := "__match_scrut"
-			("Let", (sv, (desugar_front_expr(scrut_e), fold_match_arms(sv, desugar_match_arms(arms)))))
+			("Match", (desugar_front_expr(scrut_e), desugar_match_arms(arms)))
 		} else if (tag == "IfLet") {
 			let (pat, rest1) := pay
 			let (scrut_e, branches) := rest1
 			let (th_e, el_e) := branches
-			let sv := "__iflet_scrut"
-			("Let", (sv, (desugar_front_expr(scrut_e), desugar_pat_branch(sv, pat, desugar_front_expr(th_e), desugar_front_expr(el_e)))))
+			("Match", (desugar_front_expr(scrut_e), [(pat, desugar_front_expr(th_e)), ((("_", "_"), t), desugar_front_expr(el_e))]))
 		} else if (tag == "Tuple") {
 			fold_tuple_expr(desugar_expr_list(pay))
 		} else if (tag == "LetTup") {

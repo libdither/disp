@@ -1,0 +1,19 @@
+[package]
+name = "disp-boot"
+version = "0.1.0"
+edition = "2021"
+description = "Minimal zero-Cranelift, zero-Wasm, zero-Node bootstrap & straight-eval audit runner for Disp"
+license = "MIT"
+
+[dependencies]
+hashbrown = { version = "0.15", default-features = false }
+rustc-hash = "2"
+
+[[bin]]
+name = "disp-boot"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+panic = "abort"

@@ -19,4 +19,6 @@ research/memes
 research/barry-jay/**
 research/ignored/
 target/
+boot/disp-boot/target/
+bin/
 __pycache__/
