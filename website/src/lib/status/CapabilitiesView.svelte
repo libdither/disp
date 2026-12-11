@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
   import { pushState } from '$app/navigation'
+  import { isInViewTransition } from '$lib/afterTransition'
   import rawSummary from '$lib/status/lang-hypervolume.json'
   import InfoTip from '$lib/status/InfoTip.svelte'
   import LangLogo from '$lib/status/LangLogo.svelte'
@@ -27,6 +28,21 @@
     belowFoldReady?: boolean
   }
   let { belowFoldReady = true }: Props = $props()
+
+  // Split below-the-fold hydration across two macrotasks during in-app transitions so no single LongTask spikes > 500 ms.
+  let scorecardReady = $state(!isInViewTransition())
+  $effect(() => {
+    if (!belowFoldReady) {
+      scorecardReady = false
+      return
+    }
+    if (scorecardReady) return
+    const id = setTimeout(() => {
+      scorecardReady = true
+    }, 0)
+    return () => clearTimeout(id)
+  })
+  const showScorecard = $derived(belowFoldReady && scorecardReady)
 
   const summary = rawSummary as unknown as StatusSummaryPayload
   const nativeSummary = summary.dispNativeSummary ?? null
@@ -202,7 +218,10 @@
       applySearchParams(new URLSearchParams(window.location.search))
     }
     window.addEventListener('popstate', onPop)
-    return () => window.removeEventListener('popstate', onPop)
+    return () => {
+      window.removeEventListener('popstate', onPop)
+      if (plotAnimRaf) cancelAnimationFrame(plotAnimRaf)
+    }
   })
 
   let enabledFams = $state<Record<FamilyId, boolean>>({
@@ -510,12 +529,12 @@
   // Direct jump to the integrated Disp self-run ledger below
   const dispNumbersJump = $derived.by((): { tab: LedgerTab; label: string } => {
     if (activeBenchmark) {
-      if (activeBenchmark.domain === 'd5') return { tab: 'proofs', label: '471 LOC & 12 proofs ⊞' }
-      return { tab: 'elf', label: `${nativeSummary?.totalCount ?? 12} ELF64 runs ⊞` }
+      if (activeBenchmark.domain === 'd5') return { tab: 'proofs', label: '12 proofs ⊞' }
+      return { tab: 'elf', label: `${nativeSummary?.totalCount ?? 12} ELF64 ⊞` }
     }
-    if (activeQuality === 'startup') return { tab: 'elf', label: 'ELF64 run ⊞' }
-    if (activeQuality === 'trust') return { tab: 'proofs', label: '471 LOC & 12 proofs ⊞' }
-    return { tab: 'elf', label: `${nativeSummary?.totalCount ?? 12} ELF64 runs ⊞` }
+    if (activeQuality === 'startup') return { tab: 'elf', label: 'ELF64 ⊞' }
+    if (activeQuality === 'trust') return { tab: 'proofs', label: '12 proofs ⊞' }
+    return { tab: 'elf', label: `${nativeSummary?.totalCount ?? 12} ELF64 ⊞` }
   })
 
   const dispRibbonMetric = $derived.by(() => {
@@ -752,7 +771,7 @@
     if (frontier2d === 'overall') {
       return {
         title: 'Overall Balance vs. Compute Speed · All Measured Languages',
-        why: 'Every execution language plotted together (including Nim, Zig, Crystal, Rust, C, Go, Python, and Disp).',
+        why: 'Every execution language plotted together (Nim, Zig, Crystal, Rust, C, Go, Python, Disp).',
         xLabel: 'COMPUTE SLOWDOWN VS FASTEST (×, LOG · FASTER LEFT) →',
         yLabel: 'OVERALL BALANCE SCORE (0–100, HIGHER UP) →',
         idealText: '↖ FAST + HIGH OVERALL BALANCE',
@@ -1093,6 +1112,308 @@
     return out
   })
 
+  // ── Smooth 2D SVG Graph Interpolation (morph curves, points & labels on view switch) ──
+  interface AnimPoint {
+    x: number
+    y: number
+  }
+  interface AnimCurve {
+    lang: HvLangRow
+    pts: AnimPoint[]
+    isKey: boolean
+    score: number | null
+    alpha: number
+    exiting?: boolean
+  }
+  interface AnimLabel {
+    lang: HvLangRow
+    x: number
+    y: number
+    anchor: 'start' | 'end'
+    score: number | null
+    isKey: boolean
+    alpha: number
+  }
+
+  let animCurves = $state<AnimCurve[] | null>(null)
+  let animLabels = $state<AnimLabel[] | null>(null)
+  let plotAnimRaf = 0
+  let prevPlotGeomKey = ''
+  let prevSnapCurves: AnimCurve[] = []
+  let prevSnapLabels: AnimLabel[] = []
+
+  function resamplePts(pts: AnimPoint[], count: number): AnimPoint[] {
+    if (pts.length === count) return pts
+    if (pts.length <= 1 || count <= 1) {
+      const p = pts[0] ?? { x: PAD2.l, y: H2 - PAD2.b }
+      return Array.from({ length: Math.max(1, count) }, () => ({ x: p.x, y: p.y }))
+    }
+    const out: AnimPoint[] = []
+    const maxSeg = pts.length - 1
+    for (let i = 0; i < count; i++) {
+      const pos = (i / (count - 1)) * maxSeg
+      const idx = Math.min(maxSeg - 1, Math.floor(pos))
+      const frac = pos - idx
+      const a = pts[idx]!
+      const b = pts[idx + 1]!
+      out.push({ x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac })
+    }
+    return out
+  }
+
+  $effect(() => {
+    if (!belowFoldReady) return
+    const dim = chartDim
+    const cur = curves2d
+    const lbls = labelOffsets2d
+    const targetCurves: AnimCurve[] = cur.map(c => ({
+      lang: c.lang,
+      pts: c.pts.map(p => ({ x: p.x, y: p.y })),
+      isKey: c.isKey,
+      score: c.score,
+      alpha: 1,
+    }))
+    const targetLabels: AnimLabel[] = cur
+      .filter(c => lbls.has(c.lang.id))
+      .map(c => {
+        const lo = lbls.get(c.lang.id)!
+        return {
+          lang: c.lang,
+          x: lo.x + lo.dx,
+          y: lo.y + lo.dy,
+          anchor: lo.anchor,
+          score: c.score,
+          isKey: c.isKey,
+          alpha: 1,
+        }
+      })
+
+    const geomKey = cur
+      .map(c => `${c.lang.id}:${c.pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(';')}`)
+      .sort()
+      .join('|')
+
+    const reducedMotion =
+      typeof window === 'undefined' ||
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+    if (!prevPlotGeomKey || dim !== '2d' || reducedMotion) {
+      if (plotAnimRaf) {
+        cancelAnimationFrame(plotAnimRaf)
+        plotAnimRaf = 0
+      }
+      prevPlotGeomKey = geomKey
+      prevSnapCurves = targetCurves
+      prevSnapLabels = targetLabels
+      animCurves = null
+      animLabels = null
+      return
+    }
+
+    if (geomKey === prevPlotGeomKey) {
+      if (!plotAnimRaf) {
+        prevSnapCurves = targetCurves
+        prevSnapLabels = targetLabels
+      }
+      return
+    }
+
+    if (plotAnimRaf) {
+      cancelAnimationFrame(plotAnimRaf)
+      plotAnimRaf = 0
+    }
+
+    const startCurveMap = new Map(prevSnapCurves.map(c => [c.lang.id, c]))
+    const startLabelMap = new Map(prevSnapLabels.map(l => [l.lang.id, l]))
+    const targetIds = new Set(targetCurves.map(c => c.lang.id))
+    const targetLabelIds = new Set(targetLabels.map(l => l.lang.id))
+    prevPlotGeomKey = geomKey
+
+    interface CurveTrack {
+      lang: HvLangRow
+      fromPts: AnimPoint[]
+      toPts: AnimPoint[]
+      fromAlpha: number
+      toAlpha: number
+      isKey: boolean
+      score: number | null
+      exiting?: boolean
+    }
+    interface LabelTrack {
+      lang: HvLangRow
+      fromX: number
+      fromY: number
+      toX: number
+      toY: number
+      anchor: 'start' | 'end'
+      fromAlpha: number
+      toAlpha: number
+      isKey: boolean
+      score: number | null
+    }
+
+    const curveTracks: CurveTrack[] = []
+    for (const sc of prevSnapCurves) {
+      if (!targetIds.has(sc.lang.id) && sc.alpha > 0.02) {
+        curveTracks.push({
+          lang: sc.lang,
+          fromPts: sc.pts,
+          toPts: sc.pts,
+          fromAlpha: sc.alpha,
+          toAlpha: 0,
+          isKey: sc.isKey,
+          score: sc.score,
+          exiting: true,
+        })
+      }
+    }
+    for (const tc of targetCurves) {
+      const sc = startCurveMap.get(tc.lang.id)
+      if (sc) {
+        const n = Math.max(sc.pts.length, tc.pts.length)
+        curveTracks.push({
+          lang: tc.lang,
+          fromPts: resamplePts(sc.pts, n),
+          toPts: resamplePts(tc.pts, n),
+          fromAlpha: sc.alpha,
+          toAlpha: 1,
+          isKey: tc.isKey,
+          score: tc.score,
+        })
+      } else {
+        curveTracks.push({
+          lang: tc.lang,
+          fromPts: tc.pts,
+          toPts: tc.pts,
+          fromAlpha: 0,
+          toAlpha: 1,
+          isKey: tc.isKey,
+          score: tc.score,
+        })
+      }
+    }
+
+    const labelTracks: LabelTrack[] = []
+    for (const sl of prevSnapLabels) {
+      if (!targetLabelIds.has(sl.lang.id) && sl.alpha > 0.02) {
+        labelTracks.push({
+          lang: sl.lang,
+          fromX: sl.x,
+          fromY: sl.y,
+          toX: sl.x,
+          toY: sl.y,
+          anchor: sl.anchor,
+          fromAlpha: sl.alpha,
+          toAlpha: 0,
+          isKey: sl.isKey,
+          score: sl.score,
+        })
+      }
+    }
+    for (const tl of targetLabels) {
+      const sl = startLabelMap.get(tl.lang.id)
+      if (sl) {
+        labelTracks.push({
+          lang: tl.lang,
+          fromX: sl.x,
+          fromY: sl.y,
+          toX: tl.x,
+          toY: tl.y,
+          anchor: tl.anchor,
+          fromAlpha: sl.alpha,
+          toAlpha: 1,
+          isKey: tl.isKey,
+          score: tl.score,
+        })
+      } else {
+        labelTracks.push({
+          lang: tl.lang,
+          fromX: tl.x,
+          fromY: tl.y,
+          toX: tl.x,
+          toY: tl.y,
+          anchor: tl.anchor,
+          fromAlpha: 0,
+          toAlpha: 1,
+          isKey: tl.isKey,
+          score: tl.score,
+        })
+      }
+    }
+
+    const DURATION = 340
+    const startTs = performance.now()
+    const step = (now: number) => {
+      const rawT = Math.min(1, (now - startTs) / DURATION)
+      const e = 1 - Math.pow(1 - rawT, 3)
+
+      if (rawT >= 1) {
+        plotAnimRaf = 0
+        prevSnapCurves = targetCurves
+        prevSnapLabels = targetLabels
+        animCurves = null
+        animLabels = null
+        return
+      }
+
+      const frameCurves: AnimCurve[] = curveTracks.map(tr => ({
+        lang: tr.lang,
+        pts: tr.fromPts.map((fp, i) => {
+          const tp = tr.toPts[i]!
+          return { x: fp.x + (tp.x - fp.x) * e, y: fp.y + (tp.y - fp.y) * e }
+        }),
+        isKey: tr.isKey,
+        score: tr.score,
+        alpha: tr.fromAlpha + (tr.toAlpha - tr.fromAlpha) * e,
+        exiting: tr.exiting,
+      }))
+      const frameLabels: AnimLabel[] = labelTracks.map(tr => ({
+        lang: tr.lang,
+        x: tr.fromX + (tr.toX - tr.fromX) * e,
+        y: tr.fromY + (tr.toY - tr.fromY) * e,
+        anchor: tr.anchor,
+        score: tr.score,
+        isKey: tr.isKey,
+        alpha: tr.fromAlpha + (tr.toAlpha - tr.fromAlpha) * e,
+      }))
+      prevSnapCurves = frameCurves
+      prevSnapLabels = frameLabels
+      animCurves = frameCurves
+      animLabels = frameLabels
+      plotAnimRaf = requestAnimationFrame(step)
+    }
+    plotAnimRaf = requestAnimationFrame(step)
+  })
+
+  const displayCurves2d = $derived<AnimCurve[]>(
+    animCurves ??
+      curves2d.map(c => ({
+        lang: c.lang,
+        pts: c.pts,
+        isKey: c.isKey,
+        score: c.score,
+        alpha: 1,
+      })),
+  )
+
+  const displayLabels2d = $derived<AnimLabel[]>(
+    animLabels ??
+      curves2d
+        .filter(c => labelOffsets2d.has(c.lang.id))
+        .map(c => {
+          const lo = labelOffsets2d.get(c.lang.id)!
+          return {
+            lang: c.lang,
+            x: lo.x + lo.dx,
+            y: lo.y + lo.dy,
+            anchor: lo.anchor,
+            score: c.score,
+            isKey: c.isKey,
+            alpha: 1,
+          }
+        }),
+  )
+
   // ── Optional Full 3D Orbiting Pareto Cube (CLBG: Size × RAM × Speed) ───────
   let yaw = $state(-0.62)
   let pitch = $state(0.46)
@@ -1336,15 +1657,9 @@
       <div class="ctrl-right">
         {#if activeBenchmark}
           <div class="inline-bm-bar">
-            <span class="dim-pills">
-              {#each activeBenchmark.measuredDims as dim}
-                <span class="dim-pill mono">{dim}</span>
-              {/each}
-            </span>
-            <a class="ext-chip" href={activeBenchmark.externalUrl} target="_blank" rel="noreferrer">
-              Official table
-            </a>
-            <button type="button" class="ext-chip quiet" onclick={() => pickBenchmark('')}>✕</button>
+            <button type="button" class="ext-chip quiet" onclick={() => pickBenchmark('')}>
+              ✕ {activeBenchmark.name}
+            </button>
           </div>
         {:else if activeScopes.length > 0}
           <div class="scope-inline" role="tablist" aria-label="Workload scope">
@@ -1579,21 +1894,23 @@
             </text>
           {/if}
 
-          {#each curves2d as c (c.lang.id)}
+          {#each displayCurves2d as c (c.lang.id)}
             {@const col = familyColor(c.lang.family)}
-            {@const isPin = pinnedLang?.id === c.lang.id}
-            {@const isHov = hoveredLang?.id === c.lang.id}
+            {@const isPin = !c.exiting && pinnedLang?.id === c.lang.id}
+            {@const isHov = !c.exiting && hoveredLang?.id === c.lang.id}
             {@const active = isPin || isHov}
-            {@const opacity = active ? 1 : c.lang.isDisp ? 0.95 : c.isKey ? 0.62 : 0.22}
+            {@const baseOpacity = active ? 1 : c.lang.isDisp ? 0.95 : c.isKey ? 0.62 : 0.22}
+            {@const opacity = baseOpacity * c.alpha}
             <g
               class="pt-g"
+              class:exiting={c.exiting}
               role="button"
-              tabindex="0"
+              tabindex={c.exiting ? -1 : 0}
               aria-label={`Inspect ${c.lang.label}`}
               {opacity}
-              onmouseenter={() => (hoveredLangId = c.lang.id)}
-              onclick={() => (pinnedLangId = c.lang.id)}
-              onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pinnedLangId = c.lang.id } }}
+              onmouseenter={() => { if (!c.exiting) hoveredLangId = c.lang.id }}
+              onclick={() => { if (!c.exiting) pinnedLangId = c.lang.id }}
+              onkeydown={ev => { if (!c.exiting && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); pinnedLangId = c.lang.id } }}
             >
               {#if c.pts.length > 1}
                 <polyline
@@ -1618,7 +1935,7 @@
                     stroke={c.lang.isIdeal ? col : isPin ? 'var(--fg)' : 'var(--bg)'}
                     stroke-width={c.lang.isIdeal ? 2 : isPin ? 1.8 : 1.1}
                   />
-                {:else if isEnd || active}
+                {:else if isEnd || (active && !animCurves)}
                   <circle
                     cx={p.x}
                     cy={p.y}
@@ -1632,22 +1949,19 @@
             </g>
           {/each}
           <g class="plot-labels">
-            {#each curves2d as c (c.lang.id)}
-              {#if labelOffsets2d.has(c.lang.id)}
-                {@const lo = labelOffsets2d.get(c.lang.id)!}
-                {@const active = pinnedLang?.id === c.lang.id || hoveredLang?.id === c.lang.id}
-                <text
-                  x={lo.x + lo.dx}
-                  y={lo.y + lo.dy}
-                  text-anchor={lo.anchor}
-                  class="pt-lbl"
-                  class:bold={c.lang.isDisp || active}
-                  class:disp-lbl={c.lang.isDisp}
-                  opacity={active || c.lang.isDisp ? 1 : c.isKey ? 0.85 : 0.4}
-                >
-                  {c.lang.label}{c.score != null ? ` (${c.score.toFixed(0)})` : ''}
-                </text>
-              {/if}
+            {#each displayLabels2d as lb (lb.lang.id)}
+              {@const active = pinnedLang?.id === lb.lang.id || hoveredLang?.id === lb.lang.id}
+              <text
+                x={lb.x}
+                y={lb.y}
+                text-anchor={lb.anchor}
+                class="pt-lbl"
+                class:bold={lb.lang.isDisp || active}
+                class:disp-lbl={lb.lang.isDisp}
+                opacity={(active || lb.lang.isDisp ? 1 : lb.isKey ? 0.85 : 0.4) * lb.alpha}
+              >
+                {lb.lang.label}{lb.score != null ? ` (${lb.score.toFixed(0)})` : ''}
+              </text>
             {/each}
           </g>
         </svg>
@@ -1779,8 +2093,13 @@
               />
             </span>
             <strong class="mono info">{gh.primary}</strong>
-            <button type="button" class="inline-ev-btn" onclick={() => (showIdeal = !showIdeal)}>
-              {showIdeal ? 'Hide' : 'Show on plot'}
+            <button
+              type="button"
+              class="inline-ev-btn"
+              title="Toggle Disp (goal) target on the plot and scorecard"
+              onclick={() => (showIdeal = !showIdeal)}
+            >
+              {showIdeal ? 'Hide' : 'Show'}
             </button>
           </div>
         {/if}
@@ -1904,6 +2223,7 @@
     />
 
     <!-- 6. Measurement-First Master Scorecard (Real Units by Default, 1-Click Toggle to 0-100 Scores) -->
+    {#if showScorecard}
     <div class="sec-block scorecard-block">
       <div class="sec-head">
         <span>MEASUREMENT SCORECARD · 6 PHYSICAL QUANTITIES (CLICK ANY ROW TO HIGHLIGHT ON PLOT)</span>
@@ -2084,6 +2404,7 @@
       onSelectTab={t => (openLedgerTab = t)}
       onOpenCode={t => (codeModalTarget = t)}
     />
+    {/if}
   {/if}
 
   <CodeModal target={codeModalTarget} onClose={() => (codeModalTarget = null)} />
@@ -2200,14 +2521,6 @@
     font-weight: 600;
   }
 
-  .dim-pills { display: inline-flex; flex-wrap: wrap; gap: 0.22rem; }
-  .dim-pill {
-    font-size: 0.64rem;
-    padding: 0.06rem 0.34rem;
-    border: 1px solid var(--border-strong);
-    background: var(--bg);
-    color: var(--fg-muted);
-  }
   .ext-chip {
     display: inline-flex;
     align-items: center;
@@ -2314,12 +2627,27 @@
     flex-wrap: wrap;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 0.4rem 0.75rem;
+    align-content: flex-start;
+    gap: 0.35rem 0.75rem;
     margin-bottom: 0.3rem;
+    min-height: 90px;
+  }
+  @media (max-width: 720px) {
+    .plot-head { min-height: 0; }
   }
   .plot-head-text { min-width: 0; flex: 1 1 240px; }
   .plot-title { font-size: 0.77rem; font-weight: 600; color: var(--fg); display: flex; align-items: center; flex-wrap: wrap; }
-  .plot-hint { font-size: 0.73rem; color: var(--fg-muted); margin-top: 0.1rem; line-height: 1.35; }
+  .plot-hint {
+    font-size: 0.73rem;
+    color: var(--fg-muted);
+    margin-top: 0.1rem;
+    line-height: 1.35;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
   .plot-quick { display: flex; flex-wrap: wrap; gap: 0.22rem; max-width: 100%; }
   .mini-btn {
     padding: 0.14rem 0.42rem;
@@ -2342,7 +2670,8 @@
   .ax-title { fill: var(--fg-muted); font-family: var(--font-mono); font-size: 9.2px; letter-spacing: 0.04em; }
   .ax-ideal { fill: var(--ok); font-family: var(--font-mono); font-size: 8.8px; font-weight: 600; letter-spacing: 0.04em; }
   .ax-zone { fill: var(--fg-faint); font-family: var(--font-mono); font-size: 8.2px; letter-spacing: 0.04em; opacity: 0.78; pointer-events: none; }
-  .pt-g { cursor: pointer; transition: opacity 0.12s; }
+  .pt-g { cursor: pointer; }
+  .pt-g.exiting { pointer-events: none; }
   .pt-lbl { fill: var(--fg-muted); font-family: var(--font-mono); font-size: 9.5px; pointer-events: none; paint-order: stroke; stroke: var(--bg-elev); stroke-width: 3.2px; stroke-linejoin: round; }
   .pt-lbl.bold { fill: var(--fg); font-weight: 600; }
   .pt-lbl.disp-lbl { fill: var(--ok); font-weight: 700; }
@@ -2350,25 +2679,32 @@
   /* Compact 1-Line Stat Ribbon right beneath the plot */
   .stat-ribbon {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     justify-content: space-between;
     align-items: baseline;
-    gap: 0.4rem 1rem;
+    gap: 0.35rem 0.65rem;
     border-top: 1px solid var(--border-strong);
     margin-top: 0.45rem;
     padding-top: 0.45rem;
-    font-size: 0.76rem;
+    font-size: 0.73rem;
+    overflow: hidden;
   }
   .rib-item {
     display: inline-flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: baseline;
-    gap: 0.35rem;
+    gap: 0.28rem;
+    white-space: nowrap;
+    min-width: 0;
   }
-  .rib-item strong { font-size: 0.86rem; }
+  .rib-item strong { font-size: 0.81rem; }
+  @media (max-width: 820px) {
+    .stat-ribbon { flex-wrap: wrap; }
+    .rib-item { flex-wrap: wrap; white-space: normal; }
+  }
   .inline-ev-btn {
     font-family: var(--font-mono);
-    font-size: 0.71rem;
+    font-size: 0.7rem;
     color: var(--accent);
     text-decoration: none;
     border-bottom: 1px dotted var(--accent);
@@ -2377,13 +2713,14 @@
 
   .focus-bar {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 0.4rem;
     border-top: 1px solid var(--border);
     margin-top: 0.4rem;
     padding-top: 0.38rem;
     font-size: 0.72rem;
+    overflow: hidden;
   }
   .focus-vals {
     min-width: 0;
@@ -2460,7 +2797,14 @@
   .disp-bold { font-weight: 600; color: var(--ok); }
   .tmark { font-family: var(--font-mono); font-size: 0.62rem; color: var(--fg-faint); margin-left: 2px; }
   .tmark.t4 { color: var(--ok); font-weight: 600; }
-  .rank-bar { position: absolute; left: 0; bottom: 0; height: 2px; opacity: 0.65; }
+  .rank-bar {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 2px;
+    opacity: 0.65;
+    transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  }
 
   /* 6. Measurement Scorecard */
   .sec-block { margin-top: 1.45rem; content-visibility: auto; contain-intrinsic-size: 560px; }
