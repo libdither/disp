@@ -177,21 +177,16 @@ export interface HvLangRow {
 export interface DispClbgRun {
   key: string
   name: string
+  params: string
   jsRefMs: number
   craneliftScalarMs: number
   craneliftSimdMs: number
   v8WasmMs: number
   scalarWasmBytes: number
   simdWasmBytes: number
-  dispGzBytes: number
   hasSimd: boolean
   simdSpeedup: number | null
   speedupVsJs: number
-  clbgNodeSec?: number
-  calibratedScalarSec?: number
-  calibratedSimdSec?: number
-  calibratedV8Sec?: number
-  estMemMb?: number
   sourceFile?: string
 }
 
@@ -208,9 +203,7 @@ export interface DispD3Run {
   speedupVsJs: number
   dispSpecFile: string
   dispSpecGzBytes: number
-  plbNodeMs: number
-  calibratedPlbMs: number
-  estMemMb: number
+  sourceFile?: string
 }
 
 export interface DispD4Run {
@@ -318,7 +311,7 @@ export interface StatusNumbersPayload {
   dispD5Pilot: DispD5Theorem[]
   dispD5Summary: {
     tcbLoc: number
-    verifSpeed: number
+    verifSpeed: number | null
     pilotPassed: number
     pilotTotal: number
     pilotFile: string

@@ -88,8 +88,8 @@
     }
   }
 
-  let pinnedLangId = $state<string>('disp-today')
-  let hoveredLangId = $state<string | null>('rust')
+  let pinnedLangId = $state<string>('rust')
+  let hoveredLangId = $state<string | null>('c')
   let breakdownDomain = $state<'all' | DomainId>('all')
 
   const activeQualityDef = $derived(qualityById.get(activeQuality) ?? qualities[0]!)
@@ -364,14 +364,10 @@
     if (activeBenchmark) {
       const dt = dispTodayRow ? effTask(dispTodayRow, activeBenchmark.id) : null
       if (dt) return { href: evidenceHref(dt.provenance), label: 'Inspect cell ⊞' }
-      return null
+      return { href: `${base}/status/numbers/#disp-d5`, label: 'Measured proofs ⊞' }
     }
-    if (activeQuality === 'startup') return { href: `${base}/status/numbers/#disp-d4`, label: 'Startup timings ⊞' }
-    if (activeQuality === 'trust') return { href: `${base}/status/numbers/#disp-d5`, label: '12-theorem pilot ⊞' }
-    if (activeQuality === 'web') return null
-    if (activeScope?.id === 'd3') return { href: `${base}/status/numbers/#disp-d3`, label: 'Dynamic runs ⊞' }
-    if (activeScope?.id === 'd4') return { href: `${base}/status/numbers/#disp-d4`, label: 'Startup RSS ⊞' }
-    return { href: `${base}/status/numbers/#disp-d1`, label: 'Raw Disp runs ⊞' }
+    if (activeQuality === 'trust') return { href: `${base}/status/numbers/#disp-d5`, label: '471 LOC & 12 proofs ⊞' }
+    return { href: `${base}/status/numbers/#disp-d5`, label: 'Proof pilot ⊞' }
   })
 
   // ── 2D Multi-Curve Frontier Geometry (SVG 660 × 340) ──────────────────────
@@ -976,7 +972,7 @@
         </ul>
         <p style="margin-top:0.35rem">
           <code>↗</code> opens the exact external program/result page; <code>⊞</code> highlights the exact self-run cell on
-          <a href={`${base}/status/numbers/`}>/status/numbers</a>; <code>cal.</code> marks Disp timings scaled via same-machine <code>Disp / Node.js</code>.
+          <a href={`${base}/status/numbers/`}>/status/numbers</a>. Disp execution scores stay <code>—</code> until real <code>.disp</code> programs compile and run end-to-end.
         </p>
       </div>
     </div>
@@ -1236,8 +1232,16 @@
         {#if dispTodayRow}
           {@const dh = formatLensHeadline(dispTodayRow)}
           <div class="rib-item">
-            <span class="kicker">DISP TODAY</span>
-            <strong class="mono ok">{dh.primary}</strong>
+            <span class="kicker">
+              DISP TODAY
+              <InfoTip
+                title="Disp (today) — Honest Measurement Policy"
+                text="Only genuinely measured, end-to-end compiled Disp results are scored here. Today that covers the 471-LOC kernel and 12/12 theorem pilot; execution columns stay unmeasured (—) until real .disp programs compile and run on the actual benchmark workloads."
+              />
+            </span>
+            <strong class="mono" class:ok={dh.primary !== '—'} class:muted={dh.primary === '—'}>
+              {dh.primary === '—' ? 'unmeasured' : dh.primary}
+            </strong>
             {#if dispNumbersJump}
               <a class="inline-ev" href={dispNumbersJump.href}>{dispNumbersJump.label}</a>
             {/if}
@@ -1500,7 +1504,7 @@
           </table>
         </div>
       {:else}
-        <p class="muted" style="margin:0.5rem 0">No measured benchmarks in this suite for {pinnedLang.label}.</p>
+        <p class="muted" style="margin:0.5rem 0">No measured benchmarks in this suite for {pinnedLang.label}.{pinnedLang.id === 'disp-today' ? ' End-to-end compiled .disp execution benchmarks are not yet recorded; raw wasm-eval backend microbenchmarks are tracked separately on /status/numbers.' : ''}</p>
       {/if}
     </div>
 
@@ -1689,10 +1693,9 @@
         <div class="ledger-title">Every raw timing, <code>.wasm</code> size, 3-way parity check, and kernel theorem lives on the Numbers ledger.</div>
       </div>
       <div class="ledger-links mono">
-        <a href={`${base}/status/numbers/#disp-d1`}>Numeric CLBG ({summary.selfRunCounts.dispClbg}) ⊞</a>
-        <a href={`${base}/status/numbers/#disp-d3`}>Dynamic ({summary.selfRunCounts.dispD3}) ⊞</a>
-        <a href={`${base}/status/numbers/#disp-d4`}>Startup &amp; Runtime ⊞</a>
         <a href={`${base}/status/numbers/#disp-d5`}>Formal Proofs ({summary.selfRunCounts.dispD5Pilot}) ⊞</a>
+        <a href={`${base}/status/numbers/#disp-internal`}>Runtime &amp; Evaluators ⊞</a>
+        <a href={`${base}/status/numbers/#disp-d1`}>Wasm-AST Backend Microbenches ⊞</a>
         <a href={`${base}/status/numbers/#bounds-ref`}>Reference Bounds ⊞</a>
       </div>
     </div>

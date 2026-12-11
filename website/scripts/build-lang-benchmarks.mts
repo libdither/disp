@@ -375,8 +375,8 @@ const LANG_META: LangMeta[] = [
   { id: "dafny", label: "Dafny (Z3)", family: "verified", tier: 4, tierNote: "SMT-verified language; 82.2% Vericoding pass rate, ~500k LOC Z3+Boogie TCB" },
   { id: "verus", label: "Verus (Rust+Z3)", family: "verified", tier: 4, tierNote: "Linear-ghost SMT verifier over Rust; native Rust speed, ~500k+ LOC Z3+rustc TCB" },
   { id: "lean4", label: "Lean 4", family: "verified", tier: 4, tierNote: "Dependent-type prover + C/LLVM compiler; ~6k LOC auditable C++ kernel" },
-  { id: "disp-today", label: "Disp (today)", family: "disp", tier: 4, tierNote: "471-LOC Lean/Rocq-proved kernel; measured Numeric/Dynamic Wasm-AST views (3-way verified) + 12-task proof pilot", isDisp: true, isIdeal: false },
-  { id: "disp-ideal", label: "Disp (goal)", family: "disp", tier: 4, tierNote: "Unmeasured north-star goal: 471-LOC verified kernel + clean specs auto-compiling to native AOT beating/matching C/Rust across every domain", isDisp: true, isIdeal: true },
+  { id: "disp-today", label: "Disp (today)", family: "disp", tier: 4, tierNote: "471-LOC Lean/Rocq-proved kernel + 12/12 proof pilot; end-to-end compiled .disp execution benchmarks not yet recorded", isDisp: true, isIdeal: false },
+  { id: "disp-ideal", label: "Disp (goal)", family: "disp", tier: 4, tierNote: "Unmeasured north-star goal: 471-LOC verified kernel + clean specs auto-compiling to native AOT matching/beating C and Rust", isDisp: true, isIdeal: true },
 ]
 
 const langLabelById = new Map(LANG_META.map(m => [m.id, m.label]))
@@ -387,9 +387,9 @@ interface DispSelfRunsFile {
   recordedAt: string
   note: string
   dispClbg: DispClbgRun[]
-  dispD3: (Omit<DispD3Run, "dispSpecGzBytes" | "plbNodeMs" | "calibratedPlbMs"> & { dispSpecFile: string; estMemMb: number })[]
+  dispD3: (Omit<DispD3Run, "dispSpecGzBytes" | "sourceFile"> & { dispSpecFile: string })[]
   dispD4: DispD4Run[]
-  dispD5Summary: { tcbLoc: number; verifSpeed: number; pilotFile: string; kernelFile: string }
+  dispD5Summary: { tcbLoc: number; verifSpeed: number | null; pilotFile: string; kernelFile: string }
   dispD5Pilot: DispD5Theorem[]
 }
 
@@ -531,55 +531,23 @@ async function loadD1Clbg() {
     })
   }
 
-  const dispEstMemMb: Record<string, number> = {
-    binarytrees: 165,
-    fannkuchredux: 14,
-    fasta: 14,
-    knucleotide: 130,
-    mandelbrot: 34,
-    nbody: 14,
-    pidigits: 14,
-    regexredux: 150,
-    revcomp: 490,
-    spectralnorm: 14,
-  }
-
-  const dispTodayMap = new Map<string, ClbgSub[]>()
   const dispIdealMap = new Map<string, ClbgSub[]>()
-  const dispClbgEnriched: DispClbgRun[] = []
+  const dispClbgEnriched: DispClbgRun[] = selfRuns.dispClbg.map(d => ({
+    ...d,
+    sourceFile: "evaluators/wasm-eval/flywheel/clbg-bench.ts",
+  }))
 
-  for (const d of selfRuns.dispClbg) {
-    const nodeSec = nodeTimeByTask.get(d.key) ?? 5.0
-    const calScalar = Math.max(0.05, nodeSec * (d.craneliftScalarMs / Math.max(d.jsRefMs, 0.01)))
-    const calSimd = Math.max(0.05, nodeSec * (d.craneliftSimdMs / Math.max(d.jsRefMs, 0.01)))
-    const calV8 = Math.max(0.05, nodeSec * (d.v8WasmMs / Math.max(d.jsRefMs, 0.01)))
-    const mem = dispEstMemMb[d.key] ?? 20
-    const scalarGzToday = d.dispGzBytes + Math.max(450, Math.round(d.scalarWasmBytes * 0.52))
-    const simdGzToday = d.dispGzBytes + Math.max(450, Math.round(d.simdWasmBytes * 0.52))
-
-    dispClbgEnriched.push({
-      ...d,
-      clbgNodeSec: +nodeSec.toFixed(3),
-      calibratedScalarSec: +calScalar.toFixed(3),
-      calibratedSimdSec: +calSimd.toFixed(3),
-      calibratedV8Sec: +calV8.toFixed(3),
-      estMemMb: mem,
-      sourceFile: "test/clbg-simd.test.ts",
-    })
-
-    dispTodayMap.set(d.key, [
-      { task: d.key, lang: "disp-today", clbgLang: "disp-scalar", progId: "scalar", elapsedSec: calScalar, memMb: mem, gzBytes: scalarGzToday, isDisp: true, cellCol: "craneliftScalarMs" },
-      { task: d.key, lang: "disp-today", clbgLang: "disp-simd", progId: "simd", elapsedSec: calSimd, memMb: mem, gzBytes: simdGzToday, isDisp: true, cellCol: "craneliftSimdMs" },
-      { task: d.key, lang: "disp-today", clbgLang: "disp-v8", progId: "v8", elapsedSec: calV8, memMb: mem + 18, gzBytes: simdGzToday, isDisp: true, cellCol: "v8WasmMs" },
-    ])
-    // Disp (goal): unmeasured north-star target — clean Disp spec auto-compiling to best-in-class native speed & lean RAM
-    const goalSec = bestTimeByTask.get(d.key) ?? Math.min(calSimd, calV8)
-    const goalMem = Math.min(mem, bestMemByTask.get(d.key) ?? mem)
-    dispIdealMap.set(d.key, [
-      { task: d.key, lang: "disp-ideal", clbgLang: "disp-goal", progId: "goal", elapsedSec: goalSec, memMb: goalMem, gzBytes: d.dispGzBytes, isDisp: true, cellCol: "dispGzBytes" },
+  // Disp (today) is intentionally NOT scored in D1 CLBG: `clbg-bench.ts` runs hand-built
+  // TypeScript Wasm-AST microbenchmarks on reduced inputs, not compiled `.disp` files.
+  // Disp (goal) models the unmeasured north-star target against corpus-best bounds.
+  const GOAL_SPEC_GZ_B = 250
+  for (const t of CLBG_TASKS) {
+    const goalSec = bestTimeByTask.get(t.key) ?? 1.0
+    const goalMem = bestMemByTask.get(t.key) ?? 16
+    dispIdealMap.set(t.key, [
+      { task: t.key, lang: "disp-ideal", clbgLang: "disp-goal", progId: "goal", elapsedSec: goalSec, memMb: goalMem, gzBytes: GOAL_SPEC_GZ_B, isDisp: true },
     ])
   }
-  subsByLangTask.set("disp-today", dispTodayMap)
   subsByLangTask.set("disp-ideal", dispIdealMap)
 
   const D1_MEM_FLOOR = 16
@@ -639,32 +607,20 @@ async function loadD1Clbg() {
 
       const taskUrl = `${CLBG_SITE}/performance/${t.key}.html`
       if (fastest.isDisp) {
-        const isIdeal = langId === "disp-ideal"
-        const cellId = isIdeal
-          ? `disp-d1:${t.key}:dispGzBytes`
-          : `disp-d1:${t.key}:${fastest.cellCol ?? "craneliftSimdMs"}`
         taskEntries[`d1:${t.key}`] = {
           benchmarkId: `d1:${t.key}`,
           hv: taskHv,
           primaryVal: +fastest.elapsedSec.toFixed(3),
-          primaryDisplay: isIdeal ? `${fmtSec(fastest.elapsedSec)} goal` : `${fmtSec(fastest.elapsedSec)} cal.`,
-          secondaryDisplay: `${fmtMb(fastest.memMb)} · ${fastest.gzBytes} B`,
+          primaryDisplay: `${fmtSec(fastest.elapsedSec)} goal`,
+          secondaryDisplay: `${fmtMb(fastest.memMb)} · ~${fastest.gzBytes} B target`,
           speedRatio: +ratio.toFixed(2),
           memMb: +fastest.memMb.toFixed(1),
           gzBytes: fastest.gzBytes,
-          variant: isIdeal ? "Goal target (native AOT from clean spec)" : fastest.progId === "simd" ? "Cranelift SIMD" : fastest.progId === "v8" ? "V8 Wasm" : "Cranelift scalar",
-          calibrated: !isIdeal,
+          variant: "Goal target (native AOT from clean spec)",
           provenance: {
             kind: "local",
-            label: isIdeal ? `Goal · ${t.name} spec` : `Numbers · ${t.name}`,
-            cellId,
-            sourceFile: "test/clbg-simd.test.ts",
-          },
-          compactProvenance: {
-            kind: "local",
-            label: `Numbers · ${t.name} size`,
-            cellId: `disp-d1:${t.key}:dispGzBytes`,
-            sourceFile: "test/clbg-simd.test.ts",
+            label: "Goal target · Reference Bounds",
+            cellId: "bounds-ref:d1",
           },
           compactGzBytes: compact.gzBytes,
         }
@@ -1095,25 +1051,17 @@ async function loadD3D4Plb() {
     coro: "lib/sieve.disp",
     json_serde: "lib/json.disp",
   }
-  const dispD3MemMb: Record<Domain3BenchRow["key"], number> = {
-    lru: 15.0,
-    merkletrees: 30.0,
-    coro: 16.0,
-    json_serde: 18.0,
-  }
 
-  let dispD3Base: (Domain3BenchRow & { dispSpecFile: string; estMemMb: number })[]
+  let dispD3Base: (Domain3BenchRow & { dispSpecFile: string })[]
   if (!REUSE_DISP_FLAG && wasmEvalAvailable()) {
-    console.log("Running live Disp Domain 3 pilot (wasm-eval Cranelift + V8 Wasm)...")
+    console.log("Running live wasm-eval Domain 3 microbenchmarks (Cranelift + V8 Wasm)...")
     const sess = wasmEvalBackend.createSession()
     try {
       const liveRows = runDomain3Benchmarks(sess)
       dispD3Base = liveRows.map(r => ({
         ...r,
         dispSpecFile: dispSpecFiles[r.key],
-        estMemMb: dispD3MemMb[r.key],
       }))
-      // Keep disp-self-runs.json fresh whenever live measurements run.
       const updatedSelfRuns: DispSelfRunsFile = {
         ...selfRuns,
         recordedAt: new Date().toISOString(),
@@ -1124,22 +1072,18 @@ async function loadD3D4Plb() {
       sess.dispose()
     }
   } else {
-    console.log("Reusing recorded live Disp D3 pilot timings from disp-self-runs.json...")
+    console.log("Reusing recorded wasm-eval D3 microbenchmark timings from disp-self-runs.json...")
     dispD3Base = selfRuns.dispD3
   }
 
   const dispD3Detail: DispD3Run[] = dispD3Base.map(r => {
     const specRel = r.dispSpecFile ?? dispSpecFiles[r.key]
     const specGz = gzipSync(readFileSync(resolve(REPO, specRel)), { level: 9 }).length
-    const nodeMs = plbNodeMs[r.key] ?? 500
-    const calibratedPlbMs = +Math.max(10, nodeMs * (r.craneliftMs / Math.max(r.jsRefMs, 0.01))).toFixed(1)
     return {
       ...r,
       dispSpecFile: specRel,
       dispSpecGzBytes: specGz,
-      plbNodeMs: nodeMs,
-      calibratedPlbMs,
-      estMemMb: r.estMemMb ?? dispD3MemMb[r.key],
+      sourceFile: "evaluators/wasm-eval/flywheel/domain3-bench.ts",
     }
   })
 
@@ -1148,7 +1092,10 @@ async function loadD3D4Plb() {
   const externalSnapshot: ExternalPlbSnapshotRow[] = []
 
   function scoreLangD3(langId: string, strictSafe: boolean) {
-    if (langId === "disp-today" || langId === "disp-ideal") {
+    // Disp (today) is intentionally NOT scored in D3 Dynamic: `domain3-bench.ts` runs
+    // hand-built TypeScript Wasm-AST microbenchmarks on reduced inputs with no measured RSS.
+    if (langId === "disp-today") return null
+    if (langId === "disp-ideal") {
       const taskEntries: Record<string, TaskEntry> = {}
       const hvs: number[] = []
       const speedRatios: number[] = []
@@ -1156,15 +1103,14 @@ async function loadD3D4Plb() {
       const memMbs: number[] = []
 
       for (const r of dispD3Detail) {
-        const isIdeal = langId === "disp-ideal"
         const tBest = d3BestMs.get(r.key) ?? 100
-        const useMs = isIdeal ? Math.min(tBest, r.calibratedPlbMs) : r.calibratedPlbMs
-        const useMb = isIdeal ? Math.min(r.estMemMb, d3BestMem.get(r.key) ?? r.estMemMb) : r.estMemMb
+        const useMs = tBest
+        const useMb = d3BestMem.get(r.key) ?? 8
         const hv = rootPct(
           hv2d([[normMinLog(useMs, tBest, tBest * 100), normMinLog(useMb + D3_MEM_FLOOR, D3_MEM_FLOOR, D3_MEM_MAX)]]),
           2,
         )
-        const ratio = Math.max(1.0, useMs / tBest)
+        const ratio = 1.0
         speedRatios.push(ratio)
         memMbs.push(useMb + D3_MEM_FLOOR)
         memNorms.push(normMinLog(useMb + D3_MEM_FLOOR, D3_MEM_FLOOR, D3_MEM_MAX) * 100)
@@ -1172,19 +1118,16 @@ async function loadD3D4Plb() {
           benchmarkId: `d3:${r.key}`,
           hv,
           primaryVal: +useMs.toFixed(1),
-          primaryDisplay: isIdeal ? `${fmtMs(useMs)} goal` : `${fmtMs(useMs)} cal.`,
-          secondaryDisplay: isIdeal
-            ? `${fmtMb(useMb)} · native AOT from ${r.dispSpecFile}`
-            : `${fmtMb(useMb)} · ${r.craneliftMs.toFixed(2)} ms raw · 3-way ✓`,
-          speedRatio: +ratio.toFixed(2),
+          primaryDisplay: `${fmtMs(useMs)} goal`,
+          secondaryDisplay: `${fmtMb(useMb)} · native AOT from ${r.dispSpecFile}`,
+          speedRatio: ratio,
           memMb: +useMb.toFixed(1),
-          variant: isIdeal ? `Goal target (${r.dispSpecFile})` : `Cranelift JIT (${r.variant})`,
+          variant: `Goal target (${r.dispSpecFile})`,
           safe: true,
-          calibrated: !isIdeal,
           provenance: {
             kind: "local",
-            label: isIdeal ? `Goal · ${r.name}` : `Numbers · ${r.name}`,
-            cellId: `disp-d3:${r.key}:craneliftMs`,
+            label: "Goal target · Reference Bounds",
+            cellId: "bounds-ref:d3",
             sourceFile: r.dispSpecFile,
           },
         }
@@ -1299,8 +1242,8 @@ async function loadD3D4Plb() {
         variant: "Goal target (native AOT)",
         provenance: {
           kind: "local",
-          label: "Numbers · Startup modes",
-          cellId: "disp-d4:wasm-compiled:startupMs",
+          label: "Goal target · Reference Bounds",
+          cellId: "bounds-ref:d4",
         },
       }
       return {
@@ -1310,6 +1253,7 @@ async function loadD3D4Plb() {
       }
     }
     if (langId === "disp-today") {
+      if (selfRuns.dispD4.length === 0) return null
       const pts: [number, number][] = selfRuns.dispD4.map(m => [
         normMinLog(m.startupMs, D4_TIME_LO, D4_TIME_HI),
         normMinLog(m.minRamMb, D4_MEM_LO, D4_MEM_HI),
@@ -1603,7 +1547,12 @@ function buildQualityScores(params: {
     score: execHv,
     rawValue: execHv,
     headline: execHv != null ? `${execHv.toFixed(1)}` : "—",
-    subline: execDomsCount > 0 ? `${execDomsCount}/4 exec doms` : "prover only",
+    subline:
+      execDomsCount > 0
+        ? `${execDomsCount}/4 exec suites`
+        : d5.stats.pilotPassed != null
+          ? `${d5.stats.pilotPassed}/${d5.stats.pilotTotal} proofs · exec unmeasured`
+          : "prover only",
     tasksCount: execDomsCount,
     lowerBetter: false,
   }
@@ -1983,7 +1932,7 @@ async function main() {
   const numbersPayload: StatusNumbersPayload = {
     generatedAt,
     calibrationNote:
-      "Disp Numeric and Dynamic timings are measured live on Cranelift JIT, V8 WebAssembly, and an independent JS oracle (3-way bit-for-bit verified), then calibrated onto external CLBG / PLB hardware via the same-machine Disp / Node.js ratio anchored to official Node.js timings.",
+      "Only real end-to-end measurements are scored on /status. The wasm-eval CLBG and Dynamic tables below record raw TypeScript-built Wasm-AST microbenchmarks on reduced inputs (3-way parity verified across Graded, Cranelift JIT, and V8 Wasm); they are NOT compiled from .disp source and are excluded from /status language rankings.",
     bounds,
     dispClbg: d1Pack.dispClbgDetail,
     dispD3: d34Pack.dispD3Detail,

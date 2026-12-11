@@ -144,17 +144,15 @@
       if (!r) return null
       const colVal =
         target.col === 'craneliftSimdMs'
-          ? `Cranelift SIMD = ${r.craneliftSimdMs} ms (cal. ${r.calibratedSimdSec ?? '—'} s on CLBG via Node ${r.clbgNodeSec ?? '—'} s)`
+          ? `Cranelift SIMD = ${r.craneliftSimdMs} ms (${r.params})`
           : target.col === 'craneliftScalarMs'
-            ? `Cranelift Scalar = ${r.craneliftScalarMs} ms (cal. ${r.calibratedScalarSec ?? '—'} s on CLBG)`
+            ? `Cranelift Scalar = ${r.craneliftScalarMs} ms (${r.params})`
             : target.col === 'v8WasmMs'
-              ? `V8 Wasm = ${r.v8WasmMs} ms (cal. ${r.calibratedV8Sec ?? '—'} s on CLBG)`
-              : target.col === 'dispGzBytes'
-                ? `Clean Disp spec = ${r.dispGzBytes} B gzipped`
-                : `Cranelift SIMD ${r.craneliftSimdMs} ms · ${r.speedupVsJs}× vs JS · ${r.dispGzBytes} B spec`
+              ? `V8 Wasm = ${r.v8WasmMs} ms (${r.params})`
+              : `Cranelift SIMD ${r.craneliftSimdMs} ms · ${r.speedupVsJs}× vs inline JS (${r.params})`
       return {
-        title: `Disp Numeric (CLBG) · ${r.name}`,
-        detail: `${colVal} · 3-way parity verified (Graded ↔ Cranelift JIT ↔ V8 Wasm)`,
+        title: `wasm-eval TS Wasm-AST Microbenchmark · ${r.name}`,
+        detail: `${colVal} · 3-way parity verified (NOT compiled from .disp; excluded from /status rankings)`,
         sourceFile: r.sourceFile,
       }
     }
@@ -162,22 +160,13 @@
       const r = numbers.dispD3.find(x => x.key === target!.row)
       if (!r) return null
       const colVal =
-        target.col === 'calibratedPlbMs'
-          ? `PLB Calibrated = ${r.calibratedPlbMs} ms (anchored to PLB Node ${r.plbNodeMs} ms)`
-          : `Cranelift JIT = ${r.craneliftMs} ms (${r.speedupVsJs}× vs JS ${r.jsRefMs} ms → ${r.calibratedPlbMs} ms PLB equiv)`
+        target.col === 'v8WasmMs'
+          ? `V8 Wasm = ${r.v8WasmMs} ms (${r.params})`
+          : `Cranelift JIT = ${r.craneliftMs} ms (${r.speedupVsJs}× vs inline JS ${r.jsRefMs} ms · ${r.params})`
       return {
-        title: `Disp Dynamic & Parsing · ${r.name} (${r.params})`,
-        detail: `${colVal} · ${r.variant} · ${r.verified ? '3-way verified ✓' : 'unverified'}`,
-        sourceFile: r.dispSpecFile,
-      }
-    }
-    if (target.table === 'disp-d4') {
-      const r = numbers.dispD4.find(x => x.key === target!.row)
-      if (!r) return null
-      return {
-        title: `Disp Cold Startup · ${r.mode}`,
-        detail: `Cold start ${r.startupMs} ms · Min RSS ${r.minRamMb} MB — ${r.note}`,
-        sourceFile: r.sourceFile,
+        title: `wasm-eval TS Wasm-AST Microbenchmark · ${r.name}`,
+        detail: `${colVal} · ${r.variant} · NOT compiled from ${r.dispSpecFile} yet (excluded from /status rankings)`,
+        sourceFile: r.sourceFile ?? r.dispSpecFile,
       }
     }
     if (target.table === 'disp-d5') {
@@ -292,102 +281,81 @@
 
   <!-- Quick Table Jump Strip -->
   <nav class="jump-strip mono" aria-label="Jump to benchmark table">
-    <span class="kicker">SELF-RUN DISP:</span>
-    <a href="#disp-d1">Numeric CLBG ({numbers.dispClbg.length})</a>
-    <a href="#disp-d3">Dynamic ({numbers.dispD3.length})</a>
-    <a href="#disp-d4">Startup &amp; Runtime</a>
+    <span class="kicker">MEASURED DISP:</span>
     <a href="#disp-d5">Formal Proofs ({numbers.dispD5Pilot.length})</a>
+    <a href="#disp-internal">Runtime &amp; Evaluators</a>
+    <span class="sep">·</span>
+    <span class="kicker">BACKEND MICROBENCHES (UNRANKED):</span>
+    <a href="#disp-d1">CLBG Wasm-AST ({numbers.dispClbg.length})</a>
+    <a href="#disp-d3">Dynamic Wasm-AST ({numbers.dispD3.length})</a>
     <span class="sep">·</span>
     <a href="#external-snapshots" onclick={() => (extOpen = true)}>External Snapshots ({numbers.external.clbg.length + numbers.external.tfb.length + numbers.external.plb.length + numbers.external.d5.length})</a>
     <a href="#bounds-ref">Reference Bounds</a>
   </nav>
 
-  <!-- ═══ TABLE 1: DISP NUMERIC (CLBG) 10-TASK SUITE ═══ -->
-  <section id="disp-d1" class="sec-block">
+  <!-- ═══ TABLE 1: DISP FORMAL PROOFS PILOT (GENUINELY MEASURED .disp) ═══ -->
+  <section id="disp-d5" class="sec-block">
     <div class="sec-head">
-      <div>
-        <span>DISP · NUMERIC &amp; SYSTEMS — CLBG 10-TASK SUITE (SELF-RUN)</span>
-        <InfoTip
-          align="left"
-          title="How Disp Numeric timings are calibrated"
-          text={numbers.calibrationNote}
-        />
-      </div>
-      <span class="mono muted">3-way parity: Graded ↔ Cranelift JIT ↔ V8 Wasm SIMD</span>
+      <span>DISP · FORMAL PROOFS — KERNEL TCB &amp; {numbers.dispD5Pilot.length}-THEOREM PILOT (REAL .DISP)</span>
+      <a class="ext-link mono" href={`${REPO}/${numbers.dispD5Summary.pilotFile}`} target="_blank" rel="noreferrer">
+        {numbers.dispD5Summary.pilotFile} ↗
+      </a>
     </div>
+
+    <div class="d5-summary-strip" data-row-id="disp-d5:summary" class:row-hit={isRowHit('disp-d5', 'summary')}>
+      <button
+        type="button"
+        class="d5-stat click-cell"
+        data-cell-id="disp-d5:summary:tcbLoc"
+        class:cell-hit={isCellHit('disp-d5', 'summary', 'tcbLoc')}
+        onclick={() => selectCell('disp-d5', 'summary', 'tcbLoc')}
+      >
+        <span class="kicker">TRUSTED KERNEL TCB</span>
+        <strong class="mono ok">{numbers.dispD5Summary.tcbLoc} LOC</strong>
+        <span class="muted">core/kernel.disp · proved sound in Lean 4 &amp; Rocq 9</span>
+      </button>
+      <button
+        type="button"
+        class="d5-stat click-cell"
+        data-cell-id="disp-d5:summary:pilotPassed"
+        class:cell-hit={isCellHit('disp-d5', 'summary', 'pilotPassed')}
+        onclick={() => selectCell('disp-d5', 'summary', 'pilotPassed')}
+      >
+        <span class="kicker">PILOT THEOREMS PASSED</span>
+        <strong class="mono ok">{numbers.dispD5Summary.pilotPassed} / {numbers.dispD5Summary.pilotTotal}</strong>
+        <span class="muted">kernel-checked .disp theorems in lib/bench/verify_pilot.disp</span>
+      </button>
+      <div class="d5-stat">
+        <span class="kicker">VERICODING 12K SUITE</span>
+        <strong class="mono muted">Unmeasured</strong>
+        <span class="muted">12,504-spec automated suite not yet run on Disp</span>
+      </div>
+    </div>
+
     <div class="tbl-wrap">
       <table class="data-tbl">
         <thead>
           <tr>
-            <th>Benchmark</th>
-            <th class="r">Spec Gz</th>
-            <th class="r">JS Ref (ms)</th>
-            <th class="r">Cranelift Scalar</th>
-            <th class="r">Cranelift SIMD</th>
-            <th class="r">V8 Wasm</th>
-            <th class="r">.wasm B</th>
-            <th class="r">SIMD Gain</th>
-            <th class="r">vs JS</th>
-            <th class="r">
-              CLBG Cal (s)
-              <InfoTip align="right" title="Calibrated CLBG time" text="Scaled to CLBG hardware via (Cranelift SIMD / same-machine JS ref) × official CLBG Node.js time." />
-            </th>
-            <th class="r">Est. RAM</th>
+            <th>#</th>
+            <th>Certificate</th>
+            <th>Category</th>
+            <th>Universally Quantified Specification</th>
+            <th class="r">Kernel</th>
           </tr>
         </thead>
         <tbody>
-          {#each numbers.dispClbg as r (r.key)}
+          {#each numbers.dispD5Pilot as th (th.id)}
             <tr
-              data-row-id={`disp-d1:${r.key}`}
-              class:row-hit={isRowHit('disp-d1', r.key)}
+              data-row-id={`disp-d5:${th.name}`}
+              class:row-hit={isRowHit('disp-d5', th.name)}
+              onclick={() => selectCell('disp-d5', th.name)}
+              style="cursor:pointer"
             >
-              <td class="mono bold">{r.name}</td>
-              <td
-                class="r mono click-cell"
-                data-cell-id={`disp-d1:${r.key}:dispGzBytes`}
-                class:cell-hit={isCellHit('disp-d1', r.key, 'dispGzBytes')}
-                onclick={() => selectCell('disp-d1', r.key, 'dispGzBytes')}
-              >{r.dispGzBytes} B</td>
-              <td
-                class="r mono muted click-cell"
-                data-cell-id={`disp-d1:${r.key}:jsRefMs`}
-                class:cell-hit={isCellHit('disp-d1', r.key, 'jsRefMs')}
-                onclick={() => selectCell('disp-d1', r.key, 'jsRefMs')}
-              >{r.jsRefMs.toFixed(2)}</td>
-              <td
-                class="r mono click-cell"
-                data-cell-id={`disp-d1:${r.key}:craneliftScalarMs`}
-                class:cell-hit={isCellHit('disp-d1', r.key, 'craneliftScalarMs')}
-                onclick={() => selectCell('disp-d1', r.key, 'craneliftScalarMs')}
-              >{r.craneliftScalarMs < 0.1 ? r.craneliftScalarMs.toFixed(3) : r.craneliftScalarMs.toFixed(2)} ms</td>
-              <td
-                class="r mono click-cell"
-                class:ok={r.hasSimd}
-                data-cell-id={`disp-d1:${r.key}:craneliftSimdMs`}
-                class:cell-hit={isCellHit('disp-d1', r.key, 'craneliftSimdMs')}
-                onclick={() => selectCell('disp-d1', r.key, 'craneliftSimdMs')}
-              >{r.craneliftSimdMs < 0.01 ? r.craneliftSimdMs.toFixed(3) : r.craneliftSimdMs.toFixed(2)} ms</td>
-              <td
-                class="r mono click-cell"
-                data-cell-id={`disp-d1:${r.key}:v8WasmMs`}
-                class:cell-hit={isCellHit('disp-d1', r.key, 'v8WasmMs')}
-                onclick={() => selectCell('disp-d1', r.key, 'v8WasmMs')}
-              >{r.v8WasmMs < 0.1 ? r.v8WasmMs.toFixed(3) : r.v8WasmMs.toFixed(2)} ms</td>
-              <td
-                class="r mono muted click-cell"
-                data-cell-id={`disp-d1:${r.key}:simdWasmBytes`}
-                class:cell-hit={isCellHit('disp-d1', r.key, 'simdWasmBytes')}
-                onclick={() => selectCell('disp-d1', r.key, 'simdWasmBytes')}
-              >{r.simdWasmBytes.toLocaleString()} B</td>
-              <td class="r mono ok">{r.simdSpeedup ? `${r.simdSpeedup.toFixed(2)}×` : '—'}</td>
-              <td class="r mono" class:ok={r.speedupVsJs >= 2}>{r.speedupVsJs.toFixed(r.speedupVsJs >= 10 ? 1 : 2)}×</td>
-              <td
-                class="r mono click-cell"
-                data-cell-id={`disp-d1:${r.key}:calibratedSimdSec`}
-                class:cell-hit={isCellHit('disp-d1', r.key, 'calibratedSimdSec')}
-                onclick={() => selectCell('disp-d1', r.key, 'calibratedSimdSec')}
-              >{r.calibratedSimdSec != null ? `${r.calibratedSimdSec.toFixed(2)} s` : '—'}</td>
-              <td class="r mono muted">{r.estMemMb != null ? `${r.estMemMb} MB` : '—'}</td>
+              <td class="mono muted">{th.id}</td>
+              <td class="mono bold">{th.name}</td>
+              <td class="muted">{th.category}</td>
+              <td class="mono">{th.statement}</td>
+              <td class="r mono ok">PROVED ✓</td>
             </tr>
           {/each}
         </tbody>
@@ -395,175 +363,58 @@
     </div>
   </section>
 
-  <!-- ═══ TABLE 2: DISP DYNAMIC & PARSING ═══ -->
-  <section id="disp-d3" class="sec-block">
+  <!-- ═══ TABLE 2: DISP INTERNAL RUNTIME, HYDRATION & EVALUATORS (MEASURED) ═══ -->
+  <section id="disp-internal" class="sec-block">
     <div class="sec-head">
-      <div>
-        <span>DISP · DYNAMIC &amp; PARSING — PLB 4-TASK SUITE (SELF-RUN)</span>
-        <InfoTip
-          align="left"
-          title="Live 3-way verified pilot"
-          text="Runs in evaluators/wasm-eval/flywheel/domain3-bench.ts across Cranelift JIT, V8 WebAssembly, and an independent JS oracle with zero C-FFI."
-        />
-      </div>
-      <span class="mono muted">4/4 tasks · zero C-FFI · calibrated to PLB 2025 Node.js</span>
+      <span>DISP · INTERNAL RUNTIME, GRAPHSTORE HYDRATION &amp; EVALUATORS (MEASURED)</span>
+      <span class="mono muted">direct measurements from repo test harness (kernel {graphBench.kernelHash.slice(0, 10)}…)</span>
     </div>
     <div class="tbl-wrap">
       <table class="data-tbl">
         <thead>
           <tr>
-            <th>Benchmark</th>
-            <th>Core Spec</th>
-            <th class="r">Spec Gz</th>
-            <th class="r">JS Ref (ms)</th>
-            <th class="r">Cranelift (ms)</th>
-            <th class="r">V8 Wasm (ms)</th>
-            <th class="r">.wasm B</th>
-            <th class="r">vs JS</th>
-            <th class="r">PLB Cal (ms)</th>
-            <th class="r">Est. RAM</th>
-            <th class="r">Parity</th>
+            <th>GraphStore Hydration</th>
+            <th class="r">Cold</th>
+            <th class="r">Hydrate</th>
+            <th class="r">Speedup</th>
           </tr>
         </thead>
         <tbody>
-          {#each numbers.dispD3 as r (r.key)}
-            <tr
-              data-row-id={`disp-d3:${r.key}`}
-              class:row-hit={isRowHit('disp-d3', r.key)}
-            >
-              <td class="mono bold">
-                {r.name}
-                <div class="sub-note muted">{r.variant} · {r.params}</div>
-              </td>
-              <td class="mono">
-                <a class="ext-link" href={`${REPO}/${r.dispSpecFile}`} target="_blank" rel="noreferrer">{r.dispSpecFile} ↗</a>
-              </td>
-              <td class="r mono">{r.dispSpecGzBytes} B</td>
-              <td class="r mono muted">{r.jsRefMs.toFixed(2)}</td>
-              <td
-                class="r mono ok click-cell"
-                data-cell-id={`disp-d3:${r.key}:craneliftMs`}
-                class:cell-hit={isCellHit('disp-d3', r.key, 'craneliftMs')}
-                onclick={() => selectCell('disp-d3', r.key, 'craneliftMs')}
-              >{r.craneliftMs.toFixed(2)}</td>
-              <td
-                class="r mono click-cell"
-                data-cell-id={`disp-d3:${r.key}:v8WasmMs`}
-                class:cell-hit={isCellHit('disp-d3', r.key, 'v8WasmMs')}
-                onclick={() => selectCell('disp-d3', r.key, 'v8WasmMs')}
-              >{r.v8WasmMs.toFixed(2)}</td>
-              <td class="r mono muted">{r.wasmBytes.toLocaleString()} B</td>
-              <td class="r mono ok">{r.speedupVsJs.toFixed(2)}×</td>
-              <td
-                class="r mono click-cell"
-                data-cell-id={`disp-d3:${r.key}:calibratedPlbMs`}
-                class:cell-hit={isCellHit('disp-d3', r.key, 'calibratedPlbMs')}
-                onclick={() => selectCell('disp-d3', r.key, 'calibratedPlbMs')}
-              >{r.calibratedPlbMs.toFixed(1)}</td>
-              <td class="r mono muted">{r.estMemMb} MB</td>
-              <td class="r mono ok">{r.verified ? '3-WAY ✓' : 'FAIL'}</td>
-            </tr>
-          {/each}
+          <tr data-row-id="disp-internal:unisonRawStdlib" class:row-hit={isRowHit('disp-internal', 'unisonRawStdlib')}>
+            <td class="mono">Raw stdlib load</td>
+            <td class="r mono muted">{graphBench.benchmarks.unisonRawStdlib.coldMs.toFixed(1)} ms</td>
+            <td
+              class="r mono ok click-cell"
+              data-cell-id="disp-internal:unisonRawStdlib:hydrateMs"
+              class:cell-hit={isCellHit('disp-internal', 'unisonRawStdlib', 'hydrateMs')}
+              onclick={() => selectCell('disp-internal', 'unisonRawStdlib', 'hydrateMs')}
+            >{graphBench.benchmarks.unisonRawStdlib.hydrateMs.toFixed(2)} ms</td>
+            <td class="r mono ok">{graphBench.benchmarks.unisonRawStdlib.speedup.toFixed(1)}×</td>
+          </tr>
+          <tr data-row-id="disp-internal:unisonCheckedNat" class:row-hit={isRowHit('disp-internal', 'unisonCheckedNat')}>
+            <td class="mono">Checked Nat ({graphBench.benchmarks.unisonCheckedNat.dagBlobs} DAG blobs)</td>
+            <td class="r mono muted">{graphBench.benchmarks.unisonCheckedNat.coldMs.toFixed(1)} ms</td>
+            <td
+              class="r mono ok click-cell"
+              data-cell-id="disp-internal:unisonCheckedNat:hydrateMs"
+              class:cell-hit={isCellHit('disp-internal', 'unisonCheckedNat', 'hydrateMs')}
+              onclick={() => selectCell('disp-internal', 'unisonCheckedNat', 'hydrateMs')}
+            >{graphBench.benchmarks.unisonCheckedNat.hydrateMs.toFixed(2)} ms</td>
+            <td class="r mono ok">{graphBench.benchmarks.unisonCheckedNat.speedup.toFixed(0)}×</td>
+          </tr>
+          <tr data-row-id="disp-internal:kernelHydration" class:row-hit={isRowHit('disp-internal', 'kernelHydration')}>
+            <td class="mono">Kernel blob hydration</td>
+            <td class="r mono muted">{graphBench.benchmarks.kernelHydration.compileMs.toFixed(1)} ms</td>
+            <td
+              class="r mono ok click-cell"
+              data-cell-id="disp-internal:kernelHydration:hydrateBlobMs"
+              class:cell-hit={isCellHit('disp-internal', 'kernelHydration', 'hydrateBlobMs')}
+              onclick={() => selectCell('disp-internal', 'kernelHydration', 'hydrateBlobMs')}
+            >{graphBench.benchmarks.kernelHydration.hydrateBlobMs.toFixed(2)} ms</td>
+            <td class="r mono ok">{graphBench.benchmarks.kernelHydration.speedup.toFixed(0)}×</td>
+          </tr>
         </tbody>
       </table>
-    </div>
-    <p class="table-note">
-      Honesty note: Disp's <code>json-serde</code> pilot parses a 14.6 KiB integer-coordinate GeoJSON document × 10 iterations,
-      whereas PLB's reference workload parses a 2.2 MiB floating-point <code>canada.json</code>.
-    </p>
-  </section>
-
-  <!-- ═══ TABLE 3: DISP COLD STARTUP & INTERNAL RUNTIME ═══ -->
-  <section id="disp-d4" class="sec-block">
-    <div class="sec-head">
-      <span>DISP · COLD STARTUP, SNAPSHOT HYDRATION &amp; EVALUATORS</span>
-      <span class="mono muted">startup modes + internal GraphStore &amp; reducer timings</span>
-    </div>
-    <div class="two-col">
-      <div class="tbl-wrap">
-        <table class="data-tbl">
-          <thead>
-            <tr>
-              <th>Startup Mode</th>
-              <th class="r">Startup</th>
-              <th class="r">Min RSS</th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each numbers.dispD4 as r (r.key)}
-              <tr
-                data-row-id={`disp-d4:${r.key}`}
-                class:row-hit={isRowHit('disp-d4', r.key)}
-              >
-                <td>
-                  <div class="mono bold">{r.mode}</div>
-                  <div class="sub-note muted">{r.note}</div>
-                </td>
-                <td
-                  class="r mono ok click-cell"
-                  data-cell-id={`disp-d4:${r.key}:startupMs`}
-                  class:cell-hit={isCellHit('disp-d4', r.key, 'startupMs')}
-                  onclick={() => selectCell('disp-d4', r.key, 'startupMs')}
-                >{r.startupMs.toFixed(1)} ms</td>
-                <td
-                  class="r mono click-cell"
-                  data-cell-id={`disp-d4:${r.key}:minRamMb`}
-                  class:cell-hit={isCellHit('disp-d4', r.key, 'minRamMb')}
-                  onclick={() => selectCell('disp-d4', r.key, 'minRamMb')}
-                >{r.minRamMb.toFixed(1)} MB</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-
-      <div class="tbl-wrap" id="disp-internal">
-        <table class="data-tbl">
-          <thead>
-            <tr>
-              <th>GraphStore Hydration</th>
-              <th class="r">Cold</th>
-              <th class="r">Hydrate</th>
-              <th class="r">Speedup</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr data-row-id="disp-internal:unisonRawStdlib" class:row-hit={isRowHit('disp-internal', 'unisonRawStdlib')}>
-              <td class="mono">Raw stdlib load</td>
-              <td class="r mono muted">{graphBench.benchmarks.unisonRawStdlib.coldMs.toFixed(1)} ms</td>
-              <td
-                class="r mono ok click-cell"
-                data-cell-id="disp-internal:unisonRawStdlib:hydrateMs"
-                class:cell-hit={isCellHit('disp-internal', 'unisonRawStdlib', 'hydrateMs')}
-                onclick={() => selectCell('disp-internal', 'unisonRawStdlib', 'hydrateMs')}
-              >{graphBench.benchmarks.unisonRawStdlib.hydrateMs.toFixed(2)} ms</td>
-              <td class="r mono ok">{graphBench.benchmarks.unisonRawStdlib.speedup.toFixed(1)}×</td>
-            </tr>
-            <tr data-row-id="disp-internal:unisonCheckedNat" class:row-hit={isRowHit('disp-internal', 'unisonCheckedNat')}>
-              <td class="mono">Checked Nat ({graphBench.benchmarks.unisonCheckedNat.dagBlobs} DAG blobs)</td>
-              <td class="r mono muted">{graphBench.benchmarks.unisonCheckedNat.coldMs.toFixed(1)} ms</td>
-              <td
-                class="r mono ok click-cell"
-                data-cell-id="disp-internal:unisonCheckedNat:hydrateMs"
-                class:cell-hit={isCellHit('disp-internal', 'unisonCheckedNat', 'hydrateMs')}
-                onclick={() => selectCell('disp-internal', 'unisonCheckedNat', 'hydrateMs')}
-              >{graphBench.benchmarks.unisonCheckedNat.hydrateMs.toFixed(2)} ms</td>
-              <td class="r mono ok">{graphBench.benchmarks.unisonCheckedNat.speedup.toFixed(0)}×</td>
-            </tr>
-            <tr data-row-id="disp-internal:kernelHydration" class:row-hit={isRowHit('disp-internal', 'kernelHydration')}>
-              <td class="mono">Kernel blob hydration</td>
-              <td class="r mono muted">{graphBench.benchmarks.kernelHydration.compileMs.toFixed(1)} ms</td>
-              <td
-                class="r mono ok click-cell"
-                data-cell-id="disp-internal:kernelHydration:hydrateBlobMs"
-                class:cell-hit={isCellHit('disp-internal', 'kernelHydration', 'hydrateBlobMs')}
-                onclick={() => selectCell('disp-internal', 'kernelHydration', 'hydrateBlobMs')}
-              >{graphBench.benchmarks.kernelHydration.hydrateBlobMs.toFixed(2)} ms</td>
-              <td class="r mono ok">{graphBench.benchmarks.kernelHydration.speedup.toFixed(0)}×</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
     </div>
 
     {#if graphBench.benchmarks.evaluators && graphBench.benchmarks.evaluators.length > 0}
@@ -611,75 +462,150 @@
     {/if}
   </section>
 
-  <!-- ═══ TABLE 4: DISP FORMAL PROOFS PILOT ═══ -->
-  <section id="disp-d5" class="sec-block">
+  <!-- ═══ UNRANKED BACKEND MICROBENCHMARKS NOTICE ═══ -->
+  <div class="honesty-banner">
+    <div class="kicker">BACKEND MICROBENCHMARKS ONLY · EXCLUDED FROM /STATUS LANGUAGE RANKINGS</div>
+    <p>{numbers.calibrationNote}</p>
+  </div>
+
+  <!-- ═══ TABLE 3: WASM-EVAL CLBG MICROBENCHMARKS (TS WASM-AST) ═══ -->
+  <section id="disp-d1" class="sec-block">
     <div class="sec-head">
-      <span>DISP · FORMAL PROOFS — KERNEL TCB &amp; {numbers.dispD5Pilot.length}-THEOREM PILOT</span>
-      <a class="ext-link mono" href={`${REPO}/${numbers.dispD5Summary.pilotFile}`} target="_blank" rel="noreferrer">
-        {numbers.dispD5Summary.pilotFile} ↗
+      <div>
+        <span>WASM-EVAL BACKEND · CLBG 10-TASK MICROBENCHMARKS (TS WASM-AST · NOT COMPILED FROM .DISP)</span>
+        <InfoTip
+          align="left"
+          title="Backend microbenchmarks, not .disp programs"
+          text="Hand-constructed TypeScript Wasm-AST modules in evaluators/wasm-eval/flywheel/clbg-bench.ts running on reduced in-memory inputs. Excluded from /status rankings until real .disp files compile and run on official workloads."
+        />
+      </div>
+      <a class="ext-link mono" href={`${REPO}/evaluators/wasm-eval/flywheel/clbg-bench.ts`} target="_blank" rel="noreferrer">
+        clbg-bench.ts ↗
       </a>
     </div>
-
-    <div class="d5-summary-strip" data-row-id="disp-d5:summary" class:row-hit={isRowHit('disp-d5', 'summary')}>
-      <button
-        type="button"
-        class="d5-stat click-cell"
-        data-cell-id="disp-d5:summary:tcbLoc"
-        class:cell-hit={isCellHit('disp-d5', 'summary', 'tcbLoc')}
-        onclick={() => selectCell('disp-d5', 'summary', 'tcbLoc')}
-      >
-        <span class="kicker">TRUSTED KERNEL TCB</span>
-        <strong class="mono ok">{numbers.dispD5Summary.tcbLoc} LOC</strong>
-        <span class="muted">core/kernel.disp · proved sound in Lean 4 &amp; Rocq 9</span>
-      </button>
-      <button
-        type="button"
-        class="d5-stat click-cell"
-        data-cell-id="disp-d5:summary:pilotPassed"
-        class:cell-hit={isCellHit('disp-d5', 'summary', 'pilotPassed')}
-        onclick={() => selectCell('disp-d5', 'summary', 'pilotPassed')}
-      >
-        <span class="kicker">PILOT THEOREMS PASSED</span>
-        <strong class="mono ok">{numbers.dispD5Summary.pilotPassed} / {numbers.dispD5Summary.pilotTotal}</strong>
-        <span class="muted">kept distinct from Vericoding's 12,504-spec automated suite</span>
-      </button>
-      <button
-        type="button"
-        class="d5-stat click-cell"
-        data-cell-id="disp-d5:summary:verifSpeed"
-        class:cell-hit={isCellHit('disp-d5', 'summary', 'verifSpeed')}
-        onclick={() => selectCell('disp-d5', 'summary', 'verifSpeed')}
-      >
-        <span class="kicker">VERIFIED EXECUTION SPEED</span>
-        <strong class="mono">{numbers.dispD5Summary.verifSpeed}×</strong>
-        <span class="muted">calibrated slowdown vs best C/C++ across verified native views</span>
-      </button>
-    </div>
-
     <div class="tbl-wrap">
       <table class="data-tbl">
         <thead>
           <tr>
-            <th>#</th>
-            <th>Certificate</th>
-            <th>Category</th>
-            <th>Universally Quantified Specification</th>
-            <th class="r">Kernel</th>
+            <th>Benchmark</th>
+            <th>Input Size</th>
+            <th class="r">Inline JS Ref</th>
+            <th class="r">Cranelift Scalar</th>
+            <th class="r">Cranelift SIMD</th>
+            <th class="r">V8 Wasm</th>
+            <th class="r">.wasm B</th>
+            <th class="r">SIMD Gain</th>
+            <th class="r">vs JS</th>
           </tr>
         </thead>
         <tbody>
-          {#each numbers.dispD5Pilot as th (th.id)}
+          {#each numbers.dispClbg as r (r.key)}
             <tr
-              data-row-id={`disp-d5:${th.name}`}
-              class:row-hit={isRowHit('disp-d5', th.name)}
-              onclick={() => selectCell('disp-d5', th.name)}
-              style="cursor:pointer"
+              data-row-id={`disp-d1:${r.key}`}
+              class:row-hit={isRowHit('disp-d1', r.key)}
             >
-              <td class="mono muted">{th.id}</td>
-              <td class="mono bold">{th.name}</td>
-              <td class="muted">{th.category}</td>
-              <td class="mono">{th.statement}</td>
-              <td class="r mono ok">PROVED ✓</td>
+              <td class="mono bold">{r.name}</td>
+              <td class="mono muted">{r.params}</td>
+              <td
+                class="r mono muted click-cell"
+                data-cell-id={`disp-d1:${r.key}:jsRefMs`}
+                class:cell-hit={isCellHit('disp-d1', r.key, 'jsRefMs')}
+                onclick={() => selectCell('disp-d1', r.key, 'jsRefMs')}
+              >{r.jsRefMs.toFixed(2)} ms</td>
+              <td
+                class="r mono click-cell"
+                data-cell-id={`disp-d1:${r.key}:craneliftScalarMs`}
+                class:cell-hit={isCellHit('disp-d1', r.key, 'craneliftScalarMs')}
+                onclick={() => selectCell('disp-d1', r.key, 'craneliftScalarMs')}
+              >{r.craneliftScalarMs < 0.1 ? r.craneliftScalarMs.toFixed(3) : r.craneliftScalarMs.toFixed(2)} ms</td>
+              <td
+                class="r mono click-cell"
+                class:ok={r.hasSimd}
+                data-cell-id={`disp-d1:${r.key}:craneliftSimdMs`}
+                class:cell-hit={isCellHit('disp-d1', r.key, 'craneliftSimdMs')}
+                onclick={() => selectCell('disp-d1', r.key, 'craneliftSimdMs')}
+              >{r.craneliftSimdMs < 0.01 ? r.craneliftSimdMs.toFixed(3) : r.craneliftSimdMs.toFixed(2)} ms</td>
+              <td
+                class="r mono click-cell"
+                data-cell-id={`disp-d1:${r.key}:v8WasmMs`}
+                class:cell-hit={isCellHit('disp-d1', r.key, 'v8WasmMs')}
+                onclick={() => selectCell('disp-d1', r.key, 'v8WasmMs')}
+              >{r.v8WasmMs < 0.1 ? r.v8WasmMs.toFixed(3) : r.v8WasmMs.toFixed(2)} ms</td>
+              <td
+                class="r mono muted click-cell"
+                data-cell-id={`disp-d1:${r.key}:simdWasmBytes`}
+                class:cell-hit={isCellHit('disp-d1', r.key, 'simdWasmBytes')}
+                onclick={() => selectCell('disp-d1', r.key, 'simdWasmBytes')}
+              >{r.simdWasmBytes.toLocaleString()} B</td>
+              <td class="r mono ok">{r.simdSpeedup ? `${r.simdSpeedup.toFixed(2)}×` : '—'}</td>
+              <td class="r mono" class:ok={r.speedupVsJs >= 2}>{r.speedupVsJs.toFixed(r.speedupVsJs >= 10 ? 1 : 2)}×</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ═══ TABLE 4: WASM-EVAL DYNAMIC MICROBENCHMARKS (TS WASM-AST) ═══ -->
+  <section id="disp-d3" class="sec-block">
+    <div class="sec-head">
+      <div>
+        <span>WASM-EVAL BACKEND · DYNAMIC 4-TASK MICROBENCHMARKS (TS WASM-AST · NOT AUTO-COMPILED FROM .DISP)</span>
+        <InfoTip
+          align="left"
+          title="Hand-built Wasm-AST kernels alongside real .disp specs"
+          text="The .disp spec files on disk are real and gzipped directly, but the timed Wasm kernels are still hand-built in TypeScript (domain3-bench.ts) on reduced inputs with no measured RSS. Excluded from /status rankings."
+        />
+      </div>
+      <a class="ext-link mono" href={`${REPO}/evaluators/wasm-eval/flywheel/domain3-bench.ts`} target="_blank" rel="noreferrer">
+        domain3-bench.ts ↗
+      </a>
+    </div>
+    <div class="tbl-wrap">
+      <table class="data-tbl">
+        <thead>
+          <tr>
+            <th>Benchmark</th>
+            <th>.disp Spec (uncompiled)</th>
+            <th class="r">Spec Gz</th>
+            <th class="r">Inline JS Ref</th>
+            <th class="r">Cranelift</th>
+            <th class="r">V8 Wasm</th>
+            <th class="r">.wasm B</th>
+            <th class="r">vs JS</th>
+            <th class="r">Parity</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each numbers.dispD3 as r (r.key)}
+            <tr
+              data-row-id={`disp-d3:${r.key}`}
+              class:row-hit={isRowHit('disp-d3', r.key)}
+            >
+              <td class="mono bold">
+                {r.name}
+                <div class="sub-note muted">{r.variant} · {r.params}</div>
+              </td>
+              <td class="mono">
+                <a class="ext-link" href={`${REPO}/${r.dispSpecFile}`} target="_blank" rel="noreferrer">{r.dispSpecFile} ↗</a>
+              </td>
+              <td class="r mono">{r.dispSpecGzBytes} B</td>
+              <td class="r mono muted">{r.jsRefMs.toFixed(2)} ms</td>
+              <td
+                class="r mono ok click-cell"
+                data-cell-id={`disp-d3:${r.key}:craneliftMs`}
+                class:cell-hit={isCellHit('disp-d3', r.key, 'craneliftMs')}
+                onclick={() => selectCell('disp-d3', r.key, 'craneliftMs')}
+              >{r.craneliftMs.toFixed(2)} ms</td>
+              <td
+                class="r mono click-cell"
+                data-cell-id={`disp-d3:${r.key}:v8WasmMs`}
+                class:cell-hit={isCellHit('disp-d3', r.key, 'v8WasmMs')}
+                onclick={() => selectCell('disp-d3', r.key, 'v8WasmMs')}
+              >{r.v8WasmMs.toFixed(2)} ms</td>
+              <td class="r mono muted">{r.wasmBytes.toLocaleString()} B</td>
+              <td class="r mono ok">{r.speedupVsJs.toFixed(2)}×</td>
+              <td class="r mono ok">{r.verified ? '3-WAY ✓' : 'FAIL'}</td>
             </tr>
           {/each}
         </tbody>
@@ -1058,7 +984,6 @@
   table.data-tbl tbody tr:hover td { background: var(--bg-panel); }
 
   .sub-note { font-family: var(--font-body); font-size: 0.72rem; font-weight: 400; margin-top: 0.1rem; }
-  .table-note { margin: 0.45rem 0 0; font-size: 0.75rem; color: var(--fg-muted); }
 
   /* Row & Cell highlight states */
   tr.row-hit td,
@@ -1082,13 +1007,6 @@
     100% { box-shadow: 0 0 0 0 transparent; }
   }
 
-  .two-col {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1rem;
-    align-items: start;
-  }
-  @media (max-width: 820px) { .two-col { grid-template-columns: minmax(0, 1fr); } }
 
   .d5-summary-strip {
     display: grid;
@@ -1165,4 +1083,14 @@
     gap: 0.2rem;
     font-size: 0.75rem;
   }
+  .honesty-banner {
+    margin-top: 1.5rem;
+    padding: 0.72rem 0.95rem;
+    border: 1px solid var(--border-strong);
+    border-left: 3px solid var(--warn);
+    background: color-mix(in oklab, var(--warn) 6%, var(--bg-elev));
+    font-size: 0.79rem;
+    line-height: 1.48;
+  }
+  .honesty-banner p { margin: 0.25rem 0 0; color: var(--fg-muted); }
 </style>
