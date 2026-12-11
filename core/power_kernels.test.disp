@@ -26,18 +26,18 @@ chk_woodin    := {T, v, pf} => check_eff(H_WOODIN,    512, T, v, pf)
 chk_vopenka   := {T, v, pf} => check_eff(H_VOPENKA,   512, T, v, pf)
 
 // ---- 1. Disjointness from Core Predicates & Finite Universes (Blocks Girard's Paradox) ----
-test Ty.is_pred_go(PRED_FUEL, v_conc(SuperUniv))         = false
-test Ty.is_pred_go(PRED_FUEL, v_conc(Mahlo))             = false
-test Ty.is_pred_go(PRED_FUEL, v_conc(Pi3Univ))           = false
-test Ty.is_pred_go(PRED_FUEL, v_conc(IProp))             = false
-test Ty.is_pred_go(PRED_FUEL, v_conc(SetUniv(0)))        = false
-test Ty.is_pred_go(PRED_FUEL, v_conc(GrothUniv(Type_0))) = false
-test Ty.is_pred_go(PRED_FUEL, v_conc(BigMahlo))          = false
-test Ty.is_pred_go(PRED_FUEL, v_conc(MeasUniv))          = false
-test Ty.is_pred_go(PRED_FUEL, v_conc(WoodinUniv))        = false
-test Ty.is_pred_go(PRED_FUEL, v_conc(VopenkaUniv))       = false
-test is_core_univ_v(nil, v_conc(SuperUniv))              = false
-test is_core_univ_v(nil, v_conc(Type_0))                 = true
+test Ty.is_pred(16, v_conc(SuperUniv))         = false
+test Ty.is_pred(16, v_conc(Mahlo))             = false
+test Ty.is_pred(16, v_conc(Pi3Univ))           = false
+test Ty.is_pred(16, v_conc(IProp))             = false
+test Ty.is_pred(16, v_conc(SetUniv(0)))        = false
+test Ty.is_pred(16, v_conc(GrothUniv(Type_0))) = false
+test Ty.is_pred(16, v_conc(BigMahlo))          = false
+test Ty.is_pred(16, v_conc(MeasUniv))          = false
+test Ty.is_pred(16, v_conc(WoodinUniv))        = false
+test Ty.is_pred(16, v_conc(VopenkaUniv))       = false
+test is_core_univ_v(16, empty_env, v_conc(SuperUniv)) = false
+test is_core_univ_v(16, empty_env, v_conc(Type_0))    = true
 
 // H_FULL rejects placing any extension universe in Type_0!
 test check_eff(H_FULL, 512, Type_0, SuperUniv, ProofOp.Univ_Check(32)) = false

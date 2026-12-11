@@ -28,7 +28,8 @@ rec reify_eff := {n, e} =>
 				ProofOp.Univ_Check(_)         => eff_op(op, t),
 				ProofOp.Ind_Check(_)          => eff_op(op, reify_eff(succ(n), k(n))),
 				ProofOp.Ind_App(_, _, _, _)   => eff_op(op, reify_eff(succ(n), k(n))),
-				ProofOp.W_Check(_)            => eff_op(op, reify_eff(succ(n), k(n))),
+				ProofOp.Ind_Lex(_, _)         => eff_op(op, reify_eff(succ(succ(n)), k(pair(n, succ(n))))),
+				ProofOp.W_Check(_, _)         => eff_op(op, reify_eff(succ(n), k(n))),
 				ProofOp.W_Unpack(_)           => eff_op(op, reify_eff(succ(succ(n)), k(pair(n, succ(n))))),
 				ProofOp.W_App(_, _, _, _)     => eff_op(op, reify_eff(succ(n), k(n))),
 				_                             => e,
@@ -49,8 +50,9 @@ pi_check2   := {steps, p1, p2} => ProofOp.Pi_Check(steps).with_k(pair(p1, p2))
 pi_app      := ProofOp.Pi_App
 ind_check   := ProofOp.Ind_Check
 ind_app     := ProofOp.Ind_App
-w_check1    := {steps, pf} => ProofOp.W_Check(steps).with_k(pf)
-w_check2    := {steps, p1, p2} => ProofOp.W_Check(steps).with_k(pair(p1, p2))
+ind_lex     := ProofOp.Ind_Lex
+w_check1    := {steps, lvl, pf} => ProofOp.W_Check(steps, lvl).with_k(pf)
+w_check2    := {steps, p1, p2} => ProofOp.W_Check(steps, 0).with_k(pair(p1, p2))
 w_unpack    := ProofOp.W_Unpack
 w_app       := ProofOp.W_App
 
@@ -240,17 +242,36 @@ pf_wnat_ty_at := {u} => w_check2(32, u_check(32), reify_eff(succ(u), {
 pf_wnat_ty := pf_wnat_ty_at(0)
 test chk_full(Type_0, WNat, pf_wnat_ty) = true
 test chk_ind(Type_0, WNat, pf_wnat_ty) = false
-test chk_full(WNat, w_zero, pf_do({ _ <- p_cut(WNat, w_zero, pf_w_zero); w_check1(32, pf_wnat_ty) })) = true
+test chk_full(WNat, w_zero, pf_do({ _ <- p_cut(WNat, w_zero, pf_w_zero); w_check1(32, 0, pf_wnat_ty) })) = true
+
+// Arbitrary universe level `WOp.Check(steps, lvl)` (no `Type_0..Type_2` ceiling — `Universe(3)` works!)
+WUniv3 := W(Type_2, {_X} => Empty)
+w_univ3_zero := sup(Type_0, {_e} => t)
+pf_wuniv3_ty := w_check2(32, u_check(32), u_check(32))
+pf_wuniv3_zero := w_check2(64, u_check(32), pf_do({
+	_e <- pi_check(32)
+	p_step_hyp(0, v_conc(Empty), 32)
+}))
+test chk_full(Universe(3), WUniv3, pf_wuniv3_ty) = true
+test chk_full(WUniv3, w_univ3_zero, pf_do({ _ <- p_cut(WUniv3, w_univ3_zero, pf_wuniv3_zero); w_check1(32, 3, pf_wuniv3_ty) })) = true
+test chk_full(WUniv3, w_univ3_zero, pf_do({ _ <- p_cut(WUniv3, w_univ3_zero, pf_wuniv3_zero); w_check1(32, 2, pf_wuniv3_ty) })) = false
+
+// Deep (>16) substitution chain resolved via threaded fuel (no hardcoded `RESOLVE_FUEL = 16` ceiling)
+rec mk_deep_subst := {n, env} =>
+	if (is_zero(n)) { env }
+	else { mk_deep_subst(nat_pred(n), env.push_subst(n, v_sym(nat_pred(n)))) }
+deep_env_24 := mk_deep_subst(24, empty_env.push_subst(0, v_leaf))
+test Env.resolve(deep_env_24, 32, v_sym(24)) = v_leaf
 
 rec w_to_nat := {w} => if (w.fst) { succ(w_to_nat(w.snd(t))) } else { 0 }
 pf_w_to_nat := pf_do({
-	w <- ProofOp.W_Check(64)
+	w <- ProofOp.W_Check(64, 0)
 	uv <- w_unpack(w)
 	let (u1, u2) := uv
 	br <- p_split(u1)
 	if (br == 0) {
 		c <- w_app(v_sym(u2), v_leaf, 64, p_check(32))
-		_r <- w_app(v_conc(w_to_nat), v_sym(c), 64, w_check1(64, pf_wnat_ty_at(succ(c))))
+		_r <- w_app(v_conc(w_to_nat), v_sym(c), 64, w_check1(64, 0, pf_wnat_ty_at(succ(c))))
 		p_check(256)
 	}
 	else if (br == 1) {
@@ -347,6 +368,92 @@ rec spin := {n} => spin(n)
 test chk_full(Fn(Nat, Empty), spin, pf_do({
 	n <- ind_check(64)
 	_r <- ind_app(v_conc(spin), v_sym(n), 64, p_check(32))
+	p_check(64)
+})) = false
+
+// Arbitrary-arity lexicographic induction via `IndOp.Lex`: 2nd-arg recursion & natural Ackermann
+rec add_rhs := {a, b} => if (is_zero(b)) { a } else { succ(add_rhs(a, nat_pred(b))) }
+pf_add_rhs := pf_do({
+	_a <- ind_check(64)
+	rb <- ind_lex(v_conc(add_rhs), 64)
+	let (r0, b) := rb
+	br <- p_split(b)
+	if (br == 0) { p_check(128) }
+	else if (br == 1) { p_step_hyp(b, v_conc(Nat), 128) }
+	else {
+		let u1 := succ(b)
+		let u2 := succ(u1)
+		br_l <- p_split(u1)
+		if (br_l == 0) {
+			_ <- p_step_hyp(b, v_conc(Nat), 128)
+			_res <- ind_app(v_sym(r0), v_sym(u2), 64, p_check(32))
+			p_check(256)
+		}
+		else { p_step_hyp(b, v_conc(Nat), 128) }
+	}
+})
+test chk_ind(Fn(Nat, Fn(Nat, Nat)), add_rhs, pf_add_rhs) = true
+
+rec ack := {m, n} =>
+	if (is_zero(m)) { succ(n) }
+	else if (is_zero(n)) { ack(nat_pred(m), 1) }
+	else { ack(nat_pred(m), ack(m, nat_pred(n))) }
+pf_ack := pf_do({
+	m <- ind_check(64)
+	bm <- p_split(m)
+	if (bm == 0) {
+		_n <- pi_check(64)
+		p_check(128)
+	}
+	else if (bm == 1) { p_step_hyp(m, v_conc(Nat), 128) }
+	else {
+		let m1 := succ(m)
+		let m2 := succ(m1)
+		bml <- p_split(m1)
+		if (bml == 0) {
+			_ <- p_step_hyp(m, v_conc(Nat), 128)
+			rn <- ind_lex(v_conc(ack), 64)
+			let (r0, n) := rn
+			bn <- p_split(n)
+			if (bn == 0) {
+				fn_m <- ind_app(v_conc(ack), v_sym(m2), 64, p_check(32))
+				_res <- pi_app(v_sym(fn_m), v_conc(1), 64, p_check(128))
+				p_check(256)
+			}
+			else if (bn == 1) { p_step_hyp(n, v_conc(Nat), 128) }
+			else {
+				let n1 := succ(n)
+				let n2 := succ(n1)
+				bnl <- p_split(n1)
+				if (bnl == 0) {
+					_ <- p_step_hyp(n, v_conc(Nat), 128)
+					inner <- ind_app(v_sym(r0), v_sym(n2), 64, p_check(32))
+					fn_m <- ind_app(v_conc(ack), v_sym(m2), 64, p_check(32))
+					_res <- pi_app(v_sym(fn_m), v_sym(inner), 64, p_check(32))
+					p_check(256)
+				}
+				else { p_step_hyp(n, v_conc(Nat), 128) }
+			}
+		}
+		else { p_step_hyp(m, v_conc(Nat), 128) }
+	}
+})
+test chk_ind(Fn(Nat, Fn(Nat, Nat)), ack, pf_ack) = true
+
+// Anti-cheat: diverging 2-arg `fix` and eager-diverging outer `fix` MUST fail under `IndOp.Lex`!
+rec spin2 := {a, b} => spin2(a, b)
+test chk_ind(Fn(Nat, Fn(Nat, Empty)), spin2, pf_do({
+	_a <- ind_check(64)
+	rb <- ind_lex(v_conc(spin2), 64)
+	let (r0, b) := rb
+	_r <- ind_app(v_sym(r0), v_sym(b), 64, p_check(32))
+	p_check(64)
+})) = false
+
+rec eager_div := {a} => if (is_leaf(eager_div(a, 0))) { {_b} => 0 } else { {_b} => 0 }
+test chk_ind(Fn(Nat, Fn(Nat, Nat)), eager_div, pf_do({
+	_a <- ind_check(64)
+	_rb <- ind_lex(v_conc(eager_div), 64)
 	p_check(64)
 })) = false
 
