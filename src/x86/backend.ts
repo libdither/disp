@@ -32,8 +32,8 @@ import {
   computeNodeId,
   decodeNatHandle,
   encodeNatHandle,
+  GraphStore,
   hashTreeHandle,
-  type GraphStore,
   type HostRegistry,
   type OptimizeTermReport,
   type SeededRepoNodes,
@@ -413,7 +413,7 @@ function getCoreExtractCacheKey(repoRoot: string): string {
 }
 
 function getCertHarnessCacheKey(repoRoot: string): string {
-  return hashDispCacheKey(repoRoot, "cert-harness-v4", CERT_HARNESS_SEED_FILES, [
+  return hashDispCacheKey(repoRoot, "cert-harness-v5", CERT_HARNESS_SEED_FILES, [
     getX86BootstrapCacheKey(repoRoot),
   ])
 }
@@ -1010,6 +1010,9 @@ export function createX86Compiler(opts: {
     const wantMemo = Boolean(compOpts.memo)
     const wantOpt = Boolean(compOpts.optimize) || wantMemo
     const cpuId = compOpts.cpuId ?? targetSession.x86CpuInfo?.()?.cpuId
+    const effMemWords = compOpts.memWords !== undefined
+      ? compOpts.memWords
+      : (foModUsesLinearMem(targetSession, modHandle) ? 256 : 0)
 
     if (cached && targetSession.x86Supported?.()) {
       if (wantMemo) {
@@ -1028,7 +1031,7 @@ export function createX86Compiler(opts: {
           const tconsts = decodeHandleList(targetSession, pc.right)
           const viewCode = encodeX86ViewCode(targetSession, bytes, tconsts, {
             kind: "x86-64-tree",
-            memWords: compOpts.memWords,
+            memWords: effMemWords,
             tactic: compOpts.tactic ?? "fo_x86:emit_fo_mod_memo",
             cpuId,
           })
@@ -1051,7 +1054,7 @@ export function createX86Compiler(opts: {
           const tconsts = decodeHandleList(targetSession, pc.right)
           const viewCode = encodeX86ViewCode(targetSession, bytes, tconsts, {
             kind: "x86-64-tree",
-            memWords: compOpts.memWords,
+            memWords: effMemWords,
             tactic: compOpts.tactic ?? "fo_x86:emit_fo_mod_opt",
             cpuId,
           })
@@ -1073,7 +1076,7 @@ export function createX86Compiler(opts: {
         const tconsts = decodeHandleList(targetSession, pc.right)
         const viewCode = encodeX86ViewCode(targetSession, bytes, tconsts, {
           kind: "x86-64-tree",
-          memWords: compOpts.memWords,
+          memWords: effMemWords,
           tactic: compOpts.tactic ?? "fo_x86:emit_fo_mod",
           cpuId,
         })
@@ -1093,7 +1096,7 @@ export function createX86Compiler(opts: {
         const tconsts = decodeHandleList(targetSession, pc.right)
         const viewCode = encodeX86ViewCode(targetSession, bytes, tconsts, {
           kind: "x86-64-tree",
-          memWords: compOpts.memWords,
+          memWords: effMemWords,
           tactic: compOpts.tactic ?? "fo_x86:two_pass",
           cpuId,
         })
@@ -1140,7 +1143,7 @@ export function createX86Compiler(opts: {
     const tconsts = tconstsInterp.map(h => targetSession.loadTernary(s.dumpTernary(h)))
     const viewCode = encodeX86ViewCode(targetSession, bytes, tconsts, {
       kind: "x86-64-tree",
-      memWords: compOpts.memWords,
+      memWords: effMemWords,
       tactic: compOpts.tactic ?? (didMemo ? "fo_x86:emit_fo_mod_memo:interp" : didOpt ? "fo_x86:emit_fo_mod_opt:interp" : "fo_x86:interpreted"),
       cpuId,
     })
@@ -1286,6 +1289,28 @@ export function createX86Compiler(opts: {
   }
 }
 
+function foModUsesLinearMem(session: WasmEvalSession, foModH: number): boolean {
+  const seen = new Set<number>()
+  const stack: number[] = [foModH]
+  const memLoadH = encodeStr(session as unknown as Session<Tree>, "MemLoad") as unknown as number
+  const memStoreH = encodeStr(session as unknown as Session<Tree>, "MemStore") as unknown as number
+  const constH = encodeStr(session as unknown as Session<Tree>, "Const") as unknown as number
+  while (stack.length > 0) {
+    const h = stack.pop()!
+    if (seen.has(h)) continue
+    seen.add(h)
+    const c = session.classify!(h)
+    if (c.tag === "fork") {
+      if (c.left === memLoadH || c.left === memStoreH) return true
+      if (c.left === constH) continue
+      stack.push(c.left, c.right)
+    } else if (c.tag === "stem") {
+      stack.push(c.child)
+    }
+  }
+  return false
+}
+
 // ---- CompCert-Style Zero-Trust Structural Certification for `FO_IR -> x86-64` ----
 
 export interface X86CertHarness {
@@ -1301,6 +1326,9 @@ export interface X86CertHarness {
   verifyX86PseudoOptFn: number
   optFoModPseudosFn: number
   assemblePseudosFn: number
+  optFoModPseudosMemoFn: number
+  verifyX86LowerModMemoFn: number
+  lowerLinmemModFn: number
   acceleratedTools: string[]
 }
 
@@ -1384,7 +1412,7 @@ export function loadX86CertHarness(
   const wantAccel = opts.accelerateTools !== false && !replay && !session.strictKernel && Boolean(session.x86Supported?.())
 
   const hydrateFromCached = (cached: CachedCertHarness): X86CertHarness | null => {
-    const hs = unpackHandlesFromDag(session, cached.bundleDag, 12)
+    const hs = unpackHandlesFromDag(session, cached.bundleDag, 15)
     if (!hs) return null
     const acceleratedTools = wantAccel ? registerSerializedX86Views(session, cached.views) : []
     return {
@@ -1400,6 +1428,9 @@ export function loadX86CertHarness(
       verifyX86PseudoOptFn: hs[9]!,
       optFoModPseudosFn: hs[10]!,
       assemblePseudosFn: hs[11]!,
+      optFoModPseudosMemoFn: hs[12]!,
+      verifyX86LowerModMemoFn: hs[13]!,
+      lowerLinmemModFn: hs[14]!,
       acceleratedTools,
     }
   }
@@ -1432,6 +1463,9 @@ export function loadX86CertHarness(
     }
   }
 
+  const harnessGraphStore = !replay && x86DiskCacheEnabled()
+    ? new GraphStore(join(key, ".disp-cache", "refinements"))
+    : undefined
   const decls = parseProgram(
     [
       `open use "${join(key, "lib/wasm/fo_compiler.disp")}"`,
@@ -1452,9 +1486,16 @@ export function loadX86CertHarness(
       `_verify_x86_pseudo_opt := x86_verify_pseudo_opt`,
       `_opt_fo_mod_pseudos := x86_opt_fo_mod_pseudos`,
       `_assemble_pseudos := x86_assemble_pseudos`,
+      `_opt_fo_mod_pseudos_memo := x86_opt_fo_mod_pseudos_memo`,
+      `_verify_x86_lower_mod_memo := x86_verify_lower_mod_memo`,
+      `_lower_linmem_mod := fw_lower_linmem_mod`,
     ].join("\n") + "\n",
     join(key, "_x86_cert_harness.disp"),
-    { session: session as unknown as Session<Tree>, verifyReplay: replay },
+    {
+      session: session as unknown as Session<Tree>,
+      verifyReplay: replay,
+      ...(harnessGraphStore ? { graphStore: harnessGraphStore } : {}),
+    },
   ) as unknown as Array<{ kind: string; name: string; tree: number }>
   const by = new Map(decls.filter(d => d.kind === "Def").map(d => [d.name, d.tree]))
   const handles = [
@@ -1470,6 +1511,9 @@ export function loadX86CertHarness(
     by.get("_verify_x86_pseudo_opt")!,
     by.get("_opt_fo_mod_pseudos")!,
     by.get("_assemble_pseudos")!,
+    by.get("_opt_fo_mod_pseudos_memo")!,
+    by.get("_verify_x86_lower_mod_memo")!,
+    by.get("_lower_linmem_mod")!,
   ]
 
   // Compile FO & x86 translation-validator tool helpers to native `@x86` views in an isolated scratch session (best-effort)
@@ -1481,15 +1525,21 @@ export function loadX86CertHarness(
       const rawTargets: Array<{ file: string; names: string[]; raw: boolean }> = [
         {
           file: join(key, "lib/x86/fo_x86.disp"),
-          names: ["x86_opt_fo_mod_pseudos", "x86_assemble_pseudos"],
+          names: ["x86_opt_fo_mod_pseudos", "x86_opt_fo_mod_pseudos_memo", "x86_assemble_pseudos"],
           raw: true,
         },
         { file: join(key, "lib/frontend/bracket.disp"), names: ["cir_core_to_tree"], raw: true },
-        { file: join(key, "lib/flywheel/tactics.disp"), names: ["fw_propose_fo_candidates"], raw: true },
+        { file: join(key, "lib/flywheel/tactics.disp"), names: ["fw_propose_fo_candidates", "fw_lower_linmem_mod"], raw: true },
         { file: join(key, "lib/x86/sim.disp"), names: ["x86_sim_fo_mod_x4"], raw: true },
         {
           file: join(key, "lib/x86/verify.disp"),
-          names: ["x86_verify_opt_emit", "x86_verify_opt_emit_memo", "x86_verify_lower_mod", "x86_verify_pseudo_opt"],
+          names: [
+            "x86_verify_opt_emit",
+            "x86_verify_opt_emit_memo",
+            "x86_verify_lower_mod",
+            "x86_verify_lower_mod_memo",
+            "x86_verify_pseudo_opt",
+          ],
           raw: true,
         },
       ]
@@ -1499,7 +1549,9 @@ export function loadX86CertHarness(
             compiler: comp,
             raw: tgt.raw,
             filterNames: new Set(tgt.names),
-            optimize: true,
+            // `optimize: false` builds the 12 internal harness tools ~4x faster cold (~2% larger code,
+            // identical semantics); user optimization targets still compile and race with `optimize: true`.
+            optimize: false,
             register: false,
             repoRoot: key,
           })
@@ -1544,6 +1596,9 @@ export function loadX86CertHarness(
     verifyX86PseudoOptFn: handles[9]!,
     optFoModPseudosFn: handles[10]!,
     assemblePseudosFn: handles[11]!,
+    optFoModPseudosMemoFn: handles[12]!,
+    verifyX86LowerModMemoFn: handles[13]!,
+    lowerLinmemModFn: handles[14]!,
     acceleratedTools,
   }
 }
@@ -2069,6 +2124,7 @@ export function verifyX86CandidatePseudosDisp(
     optFnsH: number
     bytes: Uint8Array
     tconsts: readonly number[]
+    memo?: boolean
   },
 ): { ok: boolean; certName?: string; ms: number } {
   const t0 = performance.now()
@@ -2077,7 +2133,8 @@ export function verifyX86CandidatePseudosDisp(
     session.equal ? session.equal(a, b) : session.dumpTernary(a) === session.dumpTernary(b)
   const bytesListH = encodeDispByteListHandle(session, opts.bytes)
   const tconstsListH = encodeHandleList(session, opts.tconsts)
-  let tv = session.apply(harness.verifyX86LowerModFn, opts.foModH)
+  const verifierFn = opts.memo ? harness.verifyX86LowerModMemoFn : harness.verifyX86LowerModFn
+  let tv = session.apply(verifierFn, opts.foModH)
   tv = session.apply(tv, opts.optTrampH)
   tv = session.apply(tv, opts.optFnsH)
   tv = session.apply(tv, bytesListH)
@@ -2085,7 +2142,7 @@ export function verifyX86CandidatePseudosDisp(
   const ok = eq(tv, leaf)
   return {
     ok,
-    ...(ok ? { certName: "lib/x86/verify.disp:x86_tv_lower_mod_v1" } : {}),
+    ...(ok ? { certName: opts.memo ? "lib/x86/verify.disp:x86_tv_lower_mod_memo_v1" : "lib/x86/verify.disp:x86_tv_lower_mod_v1" } : {}),
     ms: performance.now() - t0,
   }
 }
@@ -2140,7 +2197,9 @@ export function recordX86View(
       for (const arg of tuple) expected = session.apply(expected, arg)
 
       if (kind === "x86-64-tree") {
-        const r = session.x86ExecTreeBytes!(opts.bytes, [...tconsts], [...tuple])
+        const r = opts.memWords && opts.memWords > 0 && session.x86BenchTreeCycles
+          ? session.x86BenchTreeCycles(opts.bytes, [...tconsts], [...tuple], { memWords: opts.memWords, warmup: 0, samples: 1 })
+          : session.x86ExecTreeBytes!(opts.bytes, [...tconsts], [...tuple])
         if (r.status !== 0) {
           throw new Error(`recordX86View(${opts.specName}): x86 tree trapped on tuple #${i} (status=${r.status})`)
         }
@@ -2150,7 +2209,7 @@ export function recordX86View(
         if (!eq) {
           throw new Error(`recordX86View(${opts.specName}): x86 tree output mismatch on tuple #${i}`)
         }
-        totalNs += r.execNs
+        totalNs += "execNs" in r ? r.execNs : Math.max(1, Math.round(r.medianCycles))
       } else {
         const words = tuple.map(a => {
           const n = decodeNatHandle(session as unknown as Session<number>, a)

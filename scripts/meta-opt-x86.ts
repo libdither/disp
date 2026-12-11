@@ -139,6 +139,8 @@ export interface RunDispOuterMetaOpts {
   requireCert?: boolean
   installLive?: boolean
   enableZeroLlmProposals?: boolean
+  /** Promotion hysteresis threshold percent (default `102` = >= 2% cycle reduction). */
+  minImprovePct?: number
   skipUnextractable?: boolean
   profilePath?: string
   host?: IoHost
@@ -531,13 +533,17 @@ export async function runDispOuterMetaOptimizer(opts: RunDispOuterMetaOpts): Pro
       bound.emitFoModOptFn as unknown as Tree,
       (bound.emitFoModMemoFn ?? bound.emitFoModOptFn) as unknown as Tree,
       harness.optFoModPseudosFn as unknown as Tree,
+      harness.optFoModPseudosMemoFn as unknown as Tree,
       harness.assemblePseudosFn as unknown as Tree,
       harness.proposeFoCandsFn as unknown as Tree,
+      harness.lowerLinmemModFn as unknown as Tree,
       harness.simFoModX4Fn as unknown as Tree,
       harness.verifyOptModFn as unknown as Tree,
       harness.verifyX86OptEmitFn as unknown as Tree,
       harness.verifyX86OptEmitMemoFn as unknown as Tree,
       harness.verifyX86LowerModFn as unknown as Tree,
+      harness.verifyX86LowerModMemoFn as unknown as Tree,
+      harness.verifyX86PseudoOptFn as unknown as Tree,
     ])
 
     const initSpecFn = opts.initSpec === "minimal" ? defOf("_meta_spec_minimal") : defOf("_meta_spec_default")
@@ -550,6 +556,7 @@ export async function runDispOuterMetaOptimizer(opts: RunDispOuterMetaOpts): Pro
       encodeBool(s, opts.requireCert ?? true),
       encodeBool(s, opts.installLive ?? true),
       encodeBool(s, opts.enableZeroLlmProposals ?? true),
+      encodeNat(s, opts.minImprovePct ?? 102),
     ])
 
     const trainExt = extractMetaTargets(

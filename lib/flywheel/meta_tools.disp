@@ -30,11 +30,15 @@ raw meta_default_base_handles := meta_base_handles(
 	x86_emit_fo_mod_opt,
 	x86_emit_fo_mod_memo,
 	x86_opt_fo_mod_pseudos,
+	x86_opt_fo_mod_pseudos_memo,
 	x86_assemble_pseudos,
 	fw_propose_fo_candidates,
+	fw_lower_linmem_mod,
 	x86_sim_fo_mod_x4,
 	Fo.verify_opt_mod,
 	x86_verify_opt_emit,
 	x86_verify_opt_emit_memo,
-	x86_verify_lower_mod
+	x86_verify_lower_mod,
+	x86_verify_lower_mod_memo,
+	x86_verify_pseudo_opt
 )

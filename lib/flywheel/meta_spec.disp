@@ -10,6 +10,7 @@
 raw open use raw "../prelude.disp"
 raw open use raw "../nat.disp"
 raw open use raw "../list.disp"
+raw open use raw "../record.disp"
 raw open use raw "../raw_util.disp"
 raw open use raw "../wasm/u64.disp"
 raw open use raw "../x86/isa.disp"
@@ -19,27 +20,50 @@ raw open use raw "../search/egraph.disp"
 raw open use raw "../frontend/parse.disp"
 raw open use raw "meta_driver.disp"
 
-// ---- 1. Versioned `MetaOptSpec` & Base Handle Bundle ----
+// ---- 1. Versioned `MetaOptSpec` & Base Handle Bundle (`Record.new`) ----
+
+raw export Record.new("MetaBaseHandles", {
+	emit_raw              : Tree,
+	emit_opt              : Tree,
+	emit_memo             : Tree,
+	opt_pseudos           : Tree,
+	opt_pseudos_memo      : Tree,
+	assemble_pseudos      : Tree,
+	base_propose          : Tree,
+	lower_linmem          : Tree,
+	sim_x4                : Tree,
+	verify_opt            : Tree,
+	verify_x86            : Tree,
+	verify_x86_memo       : Tree,
+	verify_lower_mod      : Tree,
+	verify_lower_mod_memo : Tree,
+	verify_pseudo_opt     : Tree
+})
+
+raw export Record.new("MetaOptSpec", {
+	version      : Nat,
+	eg_rules     : List(Tree),
+	tactic_sched : List(String),
+	x86_peeps    : List(Tree),
+	cpu_model    : X86CpuModel,
+	use_memo     : Bool,
+	sim_top_k    : Nat
+})
 
 /// Bundle of bootstrapped native `@x86` tool handles injected by Stage 3 runner (or pure-Disp imports in Stage 4).
-raw meta_base_handles := {
-	emit_raw, emit_opt, emit_memo, opt_pseudos, assemble_pseudos,
-	base_propose, sim_x4, verify_opt, verify_x86, verify_x86_memo, verify_lower_mod
-} =>
-	pair(emit_raw, pair(emit_opt, pair(emit_memo, pair(opt_pseudos, pair(assemble_pseudos,
-		pair(base_propose, pair(sim_x4, pair(verify_opt, pair(verify_x86, pair(verify_x86_memo, verify_lower_mod))))))))))
+raw meta_base_handles := MetaBaseHandles.new
 
 /// First-class versioned optimizer specification evolved by Stage 3 outer meta-optimization.
-raw meta_spec := {version, eg_rules, tactic_sched, x86_peeps, cpu_model, use_memo, sim_top_k} =>
-	pair(version, pair(eg_rules, pair(tactic_sched, pair(x86_peeps, pair(cpu_model, pair(use_memo, sim_top_k))))))
+raw meta_spec := MetaOptSpec.new
 
 raw meta_default_eg_rules := [
 	eg_rule(eg_pnode("Fst", [eg_pnode("Fork", [eg_pvar("l"), eg_pvar("r")])]), eg_pvar("l")),
 	eg_rule(eg_pnode("Snd", [eg_pnode("Fork", [eg_pvar("l"), eg_pvar("r")])]), eg_pvar("r")),
 	eg_rule(eg_pnode("Fst", [eg_pnode("Stem", [eg_pvar("c")])]), eg_pvar("c")),
 	eg_rule(eg_pnode("Snd", [eg_pnode("Stem", [eg_pvar("c")])]), eg_pvar("c")),
-	eg_rule(eg_pnode("Not", [eg_pnode("Not", [eg_pvar("x")])]), eg_pvar("x")),
+	eg_rule(eg_pnode("Not", [eg_pnode("Not", [eg_pnode("Not", [eg_pvar("x")])])]), eg_pnode("Not", [eg_pvar("x")])),
 	eg_rule(eg_pnode("If", [eg_pnode("Not", [eg_pvar("c")]), eg_pvar("th"), eg_pvar("el")]), eg_pnode("If", [eg_pvar("c"), eg_pvar("el"), eg_pvar("th")])),
+	eg_rule(eg_pnode("If", [eg_pnode("Not", [eg_pnode("Not", [eg_pvar("c")])]), eg_pvar("th"), eg_pvar("el")]), eg_pnode("If", [eg_pvar("c"), eg_pvar("th"), eg_pvar("el")])),
 	eg_rule(eg_pnode("If", [eg_pvar("c"), eg_pvar("x"), eg_pvar("x")]), eg_pvar("x")),
 	eg_rule(eg_pnode("If", [eg_pnode("Leaf", []), eg_pvar("th"), eg_pvar("el")]), eg_pvar("th")),
 	eg_rule(eg_pnode("If", [eg_pnode("Stem", [eg_pnode("Leaf", [])]), eg_pvar("th"), eg_pvar("el")]), eg_pvar("el")),
@@ -215,11 +239,11 @@ raw meta_lookup_builtin_peep := {nm} =>
 	else if (nm == "load_store_noop") { pair("Some", xp_rule_load_store_noop) }
 	else { pair("None", t) }
 
+/// Unconditionally flag-preserving built-in declarative x86 peephole rules.
 raw meta_builtin_x86_peeps := [
 	xp_rule_dup_mov_cancel,
 	xp_rule_load_store_noop,
-	xp_rule_self_mov_elim,
-	xp_rule_add0_elim
+	xp_rule_self_mov_elim
 ]
 
 // ---- 3. Spec-Parameterized E-Graph Saturation & Corpus Rule Mining ----
@@ -339,7 +363,7 @@ raw let rec meta_collect_tags_fns := {acc, fns} =>
 raw let rec meta_collect_tags_targets := {acc, targets} =>
 	if (targets.is_nil) { acc }
 	else {
-		let (_nm, _fh, _ar, fo_mod, _src, _samps, _w, _bc) := targets.head
+		let fo_mod := MetaTarget.fo_mod(targets.head)
 		let acc1 :=
 			if (is_fork(fo_mod)) {
 				let mpay := fo_mod.snd
@@ -372,6 +396,221 @@ raw meta_mine_eg_rules := {existing_rules, train_targets} => {
 	raw_append(core_missing, ext_missing)
 }
 
+// ---- 3b. Universal Synthetic Soundness Gates (E-Graph Rules & Declarative x86 Peepholes) ----
+
+raw let MS_EG_BASIS := [t, t(t), t(t(t)), pair(t, t(t)), pair(t(t), t)]
+
+raw mutual {
+	let ms_eg_vars_list := {acc, xs} =>
+		if (xs.is_nil) { acc } else { ms_eg_vars_list(ms_eg_vars(acc, xs.head), xs.tail) }
+
+	let ms_eg_vars := {acc, p} =>
+		if (p.fst == "PVar") {
+			if (raw_mem(acc, p.snd)) { acc } else { cons(p.snd, acc) }
+		} else if (p.fst == "PNode") {
+			let (_op, chs) := p.snd
+			ms_eg_vars_list(acc, chs)
+		} else { acc }
+}
+
+raw let rec ms_subset_str := {sub, sup} =>
+	if (sub.is_nil) { true }
+	else if (raw_mem(sup, sub.head)) { ms_subset_str(sub.tail, sup) }
+	else { false }
+
+raw let rec ms_eg_eval_pat := {env, p} =>
+	if (p.fst == "PVar") { xp_env_lookup(env, p.snd) }
+	else if (p.fst == "PNode") {
+		let (op, chs) := p.snd
+		if (op == "Leaf" && chs.is_nil) { pair("Some", t) }
+		else if ((op == "Stem" || op == "Fst" || op == "Snd" || op == "Not") && raw_len(chs) == 1) {
+			let r := ms_eg_eval_pat(env, chs.head)
+			if (r.fst != "Some") { pair("None", t) }
+			else {
+				let v := r.snd
+				let out :=
+					if (op == "Stem") { t(v) }
+					else if (op == "Fst") { v.fst }
+					else if (op == "Snd") { v.snd }
+					else { not(v) }
+				pair("Some", out)
+			}
+		} else if ((op == "Fork" || op == "Eq") && raw_len(chs) == 2) {
+			let r1 := ms_eg_eval_pat(env, chs.head)
+			let r2 := ms_eg_eval_pat(env, chs.tail.head)
+			if (r1.fst != "Some" || r2.fst != "Some") { pair("None", t) }
+			else if (op == "Fork") { pair("Some", pair(r1.snd, r2.snd)) }
+			else { pair("Some", r1.snd == r2.snd) }
+		} else if (is_fork(op) && op.fst == "IsTag" && raw_len(chs) == 1) {
+			let r := ms_eg_eval_pat(env, chs.head)
+			if (r.fst != "Some") { pair("None", t) }
+			else {
+				let k := op.snd
+				let v := r.snd
+				if (is_zero(k)) { pair("Some", is_leaf(v)) }
+				else if (k == 1) { pair("Some", is_stem(v)) }
+				else if (k == 2) { pair("Some", is_fork(v)) }
+				else { pair("None", t) }
+			}
+		} else if (op == "If" && raw_len(chs) == 3) {
+			let rc := ms_eg_eval_pat(env, chs.head)
+			let rt := ms_eg_eval_pat(env, chs.tail.head)
+			let re := ms_eg_eval_pat(env, chs.tail.tail.head)
+			if (rc.fst != "Some" || rt.fst != "Some" || re.fst != "Some") { pair("None", t) }
+			else { pair("Some", if (rc.snd) { rt.snd } else { re.snd }) }
+		} else { pair("None", t) }
+	} else { pair("None", t) }
+
+raw mutual {
+	let ms_eg_check_vals := {lhs, rhs, env, v_nm, rest_vars, vals} =>
+		if (vals.is_nil) { true }
+		else if (ms_eg_check_assigns(lhs, rhs, cons(pair(v_nm, vals.head), env), rest_vars)) {
+			ms_eg_check_vals(lhs, rhs, env, v_nm, rest_vars, vals.tail)
+		} else { false }
+
+	let ms_eg_check_assigns := {lhs, rhs, env, vars} =>
+		if (vars.is_nil) {
+			let rl := ms_eg_eval_pat(env, lhs)
+			let rr := ms_eg_eval_pat(env, rhs)
+			rl.fst == "Some" && rr.fst == "Some" && rl.snd == rr.snd
+		} else {
+			ms_eg_check_vals(lhs, rhs, env, vars.head, vars.tail, MS_EG_BASIS)
+		}
+}
+
+/// Universally pre-check every `eg_rule(lhs, rhs)` across the complete 5-shape tree basis (Leaf,
+/// False-Stem, Non-False-Stem, asymmetric Forks), rejecting unsound rules even if unused on held-out targets.
+raw rec meta_check_eg_rules_synth := {eg_rules} =>
+	if (eg_rules.is_nil) { pair("Ok", t) }
+	else {
+		let (lhs, rhs) := eg_rules.head
+		let lvars := ms_eg_vars([], lhs)
+		let rvars := ms_eg_vars([], rhs)
+		if (not(ms_subset_str(rvars, lvars)) || nat_lt(3, raw_len(lvars))) {
+			pair("Err", "e-graph rule has unbound RHS var or >3 pattern variables")
+		} else if (not(ms_eg_check_assigns(lhs, rhs, [], lvars))) {
+			pair("Err", "e-graph rule failed universal synthetic soundness check (counterexample found)")
+		} else {
+			meta_check_eg_rules_synth(eg_rules.tail)
+		}
+	}
+
+raw let MS_SYNTH_REGS := [Reg.R8, Reg.R9, Reg.R10, Reg.R11, Reg.RCX, Reg.RDX, Reg.RBX, Reg.RBP]
+raw let MS_SYNTH_OFFS := [0, 8, 16, 24, 32, 40]
+raw let MS_SYNTH_U64S := [U64.of_nat(7), U64.of_nat(13), U64.of_nat(29)]
+
+raw let ms_bind_synth := {st, kind, pat} => {
+	let (env, r_ix, o_ix, u_ix) := st
+	if (pat.fst != "XPVar") { st }
+	else {
+		let nm := pat.snd
+		if (xp_env_lookup(env, nm).fst == "Some") { st }
+		else if (kind == "Reg") {
+			let v := raw_nth(MS_SYNTH_REGS, if (nat_lt(r_ix, raw_len(MS_SYNTH_REGS))) { r_ix } else { 0 })
+			pair(cons(pair(nm, v), env), pair(succ(r_ix), pair(o_ix, u_ix)))
+		} else if (kind == "Off") {
+			let v := raw_nth(MS_SYNTH_OFFS, if (nat_lt(o_ix, raw_len(MS_SYNTH_OFFS))) { o_ix } else { 0 })
+			pair(cons(pair(nm, v), env), pair(r_ix, pair(succ(o_ix), u_ix)))
+		} else if (kind == "U64") {
+			let v := raw_nth(MS_SYNTH_U64S, if (nat_lt(u_ix, raw_len(MS_SYNTH_U64S))) { u_ix } else { 0 })
+			pair(cons(pair(nm, v), env), pair(r_ix, pair(o_ix, succ(u_ix))))
+		} else if (kind == "Cond") {
+			pair(cons(pair(nm, Cond.E), env), pair(r_ix, pair(o_ix, u_ix)))
+		} else {
+			pair(cons(pair(nm, 8), env), pair(r_ix, pair(o_ix, u_ix)))
+		}
+	}
+}
+
+raw let rec ms_bind_xp_list := {st, pats} =>
+	if (pats.is_nil) { st }
+	else {
+		let p := pats.head
+		let bind_pair := {st0, k1, k2, ap} =>
+			if (ap.fst == "XPPair") {
+				let (p1, p2) := ap.snd
+				ms_bind_synth(ms_bind_synth(st0, k1, p1), k2, p2)
+			} else { st0 }
+		let bind_triple := {st0, k1, k2, k3, ap} =>
+			if (ap.fst == "XPPair") {
+				let (p1, rest) := ap.snd
+				if (rest.fst == "XPPair") {
+					let (p2, p3) := rest.snd
+					ms_bind_synth(ms_bind_synth(ms_bind_synth(st0, k1, p1), k2, p2), k3, p3)
+				} else { st0 }
+			} else { st0 }
+		let st1 :=
+			if (p.fst == "XPPair") {
+				let (ins_tag, ins_rest) := p.snd
+				if (ins_tag == xp_const("Ins") && ins_rest.fst == "XPPair") {
+					let (itag_p, arg_p) := ins_rest.snd
+					if (itag_p.fst != "XPConst") { st }
+					else {
+						let itag := itag_p.snd
+						if (itag == "MovReg" || itag == "Add" || itag == "Sub" || itag == "IMul" ||
+							itag == "And" || itag == "Or" || itag == "Xor" || itag == "Cmp" || itag == "Test") {
+							bind_pair(st, "Reg", "Reg", arg_p)
+						} else if (itag == "MovImm") {
+							bind_pair(st, "Reg", "U64", arg_p)
+						} else if (itag == "AddImm32" || itag == "SubImm32" || itag == "CmpImm32" ||
+							itag == "AndImm32" || itag == "TestImm32" || itag == "ShlImm" || itag == "ShrImm" || itag == "CallMem") {
+							bind_pair(st, "Reg", "Off", arg_p)
+						} else if (itag == "Load") {
+							bind_triple(st, "Reg", "Reg", "Off", arg_p)
+						} else if (itag == "Store") {
+							bind_triple(st, "Reg", "Off", "Reg", arg_p)
+						} else if (itag == "Push" || itag == "Pop" || itag == "ShlCl" || itag == "ShrCl" || itag == "CallReg") {
+							ms_bind_synth(st, "Reg", arg_p)
+						} else if (itag == "CMov") {
+							bind_triple(st, "Cond", "Reg", "Reg", arg_p)
+						} else { st }
+					}
+				} else { st }
+			} else { st }
+		ms_bind_xp_list(st1, pats.tail)
+	}
+
+/// Universally pre-check every declarative `xp_rule(nm, lhs, rhs)` via `x86_verify_pseudo_opt` on BOTH:
+///   1. Straight-line block `[...lhs, Ret]` vs `[...rhs, Ret]`, and
+///   2. Live-flags block `[Cmp(RDI, RSI), ...lhs, PatchJcc(Cond.E, 1), MovImm(RAX, 1), Lbl(1), Ret]`
+/// rejecting unsound or flag-clobbering peepholes even when they don't match held-out targets.
+raw rec meta_check_peeps_synth := {verify_pseudo_opt, peeps} =>
+	if (peeps.is_nil) { pair("Ok", t) }
+	else {
+		let (nm, lhs_pats, rhs_pats) := peeps.head
+		if (lhs_pats.is_nil) {
+			pair("Err", raw_str_concat(["x86 peephole '", nm, "' has empty LHS (rejected by x86_verify_lower_mod)"]))
+		} else {
+			let st := ms_bind_xp_list(pair([], pair(0, pair(0, 0))), lhs_pats)
+			let env := st.fst
+			let lhs_inst := xp_subst_seq(env, [], lhs_pats)
+			let rhs_inst := xp_subst_seq(env, [], rhs_pats)
+			if (lhs_inst.fst != "Some" || rhs_inst.fst != "Some") {
+				pair("Err", raw_str_concat(["x86 peephole '", nm, "' has unbound/untyped vars (rejected by x86_verify_lower_mod)"]))
+			} else {
+				let l_ps := lhs_inst.snd
+				let r_ps := rhs_inst.snd
+				let ret_tail := [pair("Ins", XInstr.Ret)]
+				let ok_straight := verify_pseudo_opt(raw_append(l_ps, ret_tail), raw_append(r_ps, ret_tail)) == true
+				let fl_hd := pair("Ins", XInstr.Cmp(Reg.RDI, Reg.RSI))
+				let fl_tl := [
+					pair("PatchJcc", pair(Cond.E, 1)),
+					pair("Ins", XInstr.MovImm(Reg.RAX, U64.one)),
+					pair("Lbl", 1),
+					pair("Ins", XInstr.Ret)
+				]
+				let ok_flags := verify_pseudo_opt(cons(fl_hd, raw_append(l_ps, fl_tl)), cons(fl_hd, raw_append(r_ps, fl_tl))) == true
+				if (ok_straight && ok_flags) {
+					meta_check_peeps_synth(verify_pseudo_opt, peeps.tail)
+				} else if (not(ok_straight)) {
+					pair("Err", raw_str_concat(["x86 peephole '", nm, "' failed universal synthetic check (x86_verify_pseudo_opt / x86_verify_lower_mod)"]))
+				} else {
+					pair("Err", raw_str_concat(["x86 peephole '", nm, "' clobbers live flags (x86_verify_pseudo_opt / x86_verify_lower_mod)"]))
+				}
+			}
+		}
+	}
+
 // ---- 4. Compile `MetaOptSpec` -> `MetaTools` Bundle ----
 
 raw let rec meta_lookup_cand := {nm, xs} =>
@@ -379,7 +618,7 @@ raw let rec meta_lookup_cand := {nm, xs} =>
 	else if (xs.head.fst == nm) { pair("Some", xs.head.snd) }
 	else { meta_lookup_cand(nm, xs.tail) }
 
-raw let rec meta_build_sched_cands := {eg_rules, base_cands, m, acc_rev, sched} =>
+raw let rec meta_build_sched_cands := {eg_rules, lower_linmem, base_cands, m, acc_rev, sched} =>
 	if (sched.is_nil) { raw_rev(acc_rev) }
 	else {
 		let tname := sched.head
@@ -387,18 +626,39 @@ raw let rec meta_build_sched_cands := {eg_rules, base_cands, m, acc_rev, sched} 
 			if (tname == "base") { cons(pair("base", m), acc_rev) }
 			else if (tname == "opt") { cons(pair("opt", fo_opt_mod(m)), acc_rev) }
 			else if (tname == "egraph+opt") { cons(pair("egraph+opt", meta_eg_opt_mod_with(eg_rules, m)), acc_rev) }
-			else {
+			else if (tname == "linmem+opt") {
+				let lm := lower_linmem(fo_opt_mod(m))
+				if (lm.fst == "Some") { cons(pair("linmem+opt", lm.snd), acc_rev) } else { acc_rev }
+			} else {
 				let hit := meta_lookup_cand(tname, base_cands)
 				if (hit.fst == "Some") { cons(pair(tname, hit.snd), acc_rev) } else { acc_rev }
 			}
-		meta_build_sched_cands(eg_rules, base_cands, m, next_acc, sched.tail)
+		meta_build_sched_cands(eg_rules, lower_linmem, base_cands, m, next_acc, sched.tail)
 	}
 
 /// Compile a `MetaOptSpec` + `base_handles` into a first-class `MetaTools` bundle usable directly by `meta_driver.disp`.
-/// Any `spec.x86_peeps` pass runs over `opt_pseudos` -> `assemble_pseudos` and is 100% certified by `verify_lower_mod`!
+/// Any `spec.x86_peeps` pass composes cleanly on BOTH non-memo (`opt_pseudos` + `verify_lower_mod`)
+/// AND `use_memo` (`opt_pseudos_memo` + `verify_lower_mod_memo`)!
 raw meta_spec_to_tools := {base_handles, spec} => {
-	let (emit_raw, emit_opt, emit_memo, opt_pseudos, assemble_pseudos, base_propose, sim_x4, verify_opt, verify_x86, verify_x86_memo, verify_lower_mod) := base_handles
-	let (_ver, eg_rules, tactic_sched, x86_peeps, cpu_model, use_memo, _sim_top_k) := spec
+	let emit_raw := MetaBaseHandles.emit_raw(base_handles)
+	let emit_opt := MetaBaseHandles.emit_opt(base_handles)
+	let emit_memo := MetaBaseHandles.emit_memo(base_handles)
+	let opt_pseudos := MetaBaseHandles.opt_pseudos(base_handles)
+	let opt_pseudos_memo := MetaBaseHandles.opt_pseudos_memo(base_handles)
+	let assemble_pseudos := MetaBaseHandles.assemble_pseudos(base_handles)
+	let base_propose := MetaBaseHandles.base_propose(base_handles)
+	let lower_linmem := MetaBaseHandles.lower_linmem(base_handles)
+	let sim_x4 := MetaBaseHandles.sim_x4(base_handles)
+	let verify_opt := MetaBaseHandles.verify_opt(base_handles)
+	let verify_x86 := MetaBaseHandles.verify_x86(base_handles)
+	let verify_x86_memo := MetaBaseHandles.verify_x86_memo(base_handles)
+	let verify_lower_mod := MetaBaseHandles.verify_lower_mod(base_handles)
+	let verify_lower_mod_memo := MetaBaseHandles.verify_lower_mod_memo(base_handles)
+	let eg_rules := MetaOptSpec.eg_rules(spec)
+	let tactic_sched := MetaOptSpec.tactic_sched(spec)
+	let x86_peeps := MetaOptSpec.x86_peeps(spec)
+	let cpu_model := MetaOptSpec.cpu_model(spec)
+	let use_memo := MetaOptSpec.use_memo(spec)
 	let spec_emit_opt :=
 		if (x86_peeps.is_nil) { emit_opt }
 		else {
@@ -420,15 +680,36 @@ raw meta_spec_to_tools := {base_handles, spec} => {
 				}
 			}
 		}
-	let spec_emit_memo := if (use_memo) { emit_memo } else { spec_emit_opt }
-	let spec_verify_memo := if (use_memo) { verify_x86_memo } else { spec_verify_x86 }
-	meta_tools(
+	let spec_emit_memo :=
+		if (not(use_memo)) { spec_emit_opt }
+		else if (x86_peeps.is_nil) { emit_memo }
+		else {
+			{m} => {
+				let ((opt_tramp, opt_fns), tconsts) := opt_pseudos_memo(m)
+				let cand_fns := meta_apply_x86_peeps_mod(x86_peeps, opt_fns)
+				pair(assemble_pseudos(opt_tramp, cand_fns), tconsts)
+			}
+		}
+	let spec_verify_memo :=
+		if (not(use_memo)) { spec_verify_x86 }
+		else if (x86_peeps.is_nil) { verify_x86_memo }
+		else {
+			{m, bytes, tconsts} => {
+				let ((opt_tramp, opt_fns), opt_tc) := opt_pseudos_memo(m)
+				if (tconsts != opt_tc) { false }
+				else {
+					let cand_fns := meta_apply_x86_peeps_mod(x86_peeps, opt_fns)
+					verify_lower_mod_memo(m, opt_tramp, cand_fns, bytes, tconsts)
+				}
+			}
+		}
+	MetaTools.new(
 		emit_raw,
 		spec_emit_opt,
 		spec_emit_memo,
 		{m} => {
 			let base_cands := if (raw_mem(tactic_sched, "inline+opt")) { base_propose(m) } else { [] }
-			meta_build_sched_cands(eg_rules, base_cands, m, [], tactic_sched)
+			meta_build_sched_cands(eg_rules, lower_linmem, base_cands, m, [], tactic_sched)
 		},
 		sim_x4,
 		verify_opt,
@@ -530,6 +811,97 @@ raw let rec ms_decode_eg_rules := {xs, acc_rev} =>
 		} else { pair("None", t) }
 	}
 
+// Full 64-bit lossless hex codec for `xp_u64_hex("0x...")` (zero Peano blowup on large constants up to `U64.max`)
+
+raw let ms_u4_to_hex_char := {u4} => {
+	let (b01, b23) := u4
+	let n0 := if (b01.fst) { 1 } else { 0 }
+	let n1 := if (b01.snd) { raw_nat_add(n0, 2) } else { n0 }
+	let n2 := if (b23.fst) { raw_nat_add(n1, 4) } else { n1 }
+	let n := if (b23.snd) { raw_nat_add(n2, 8) } else { n2 }
+	if (nat_lt(n, 10)) { raw_nat_add(48, n) } else { raw_nat_add(87, n) }
+}
+
+raw let rec ms_parse_16_nibbles := {acc_rev, s} =>
+	if (s.is_nil) { pair("Some", raw_rev(acc_rev)) }
+	else {
+		let c := s.head
+		let d :=
+			if (nat_le(48, c) && nat_le(c, 57)) { pair("Some", raw_nat_sub(c, 48)) }
+			else if (nat_le(97, c) && nat_le(c, 102)) { pair("Some", raw_nat_add(10, raw_nat_sub(c, 97))) }
+			else if (nat_le(65, c) && nat_le(c, 70)) { pair("Some", raw_nat_add(10, raw_nat_sub(c, 65))) }
+			else { pair("None", t) }
+		if (d.fst != "Some") { pair("None", t) }
+		else {
+			let n := d.snd
+			let b3 := nat_le(8, n)
+			let r3 := if (b3) { raw_nat_sub(n, 8) } else { n }
+			let b2 := nat_le(4, r3)
+			let r2 := if (b2) { raw_nat_sub(r3, 4) } else { r3 }
+			let b1 := nat_le(2, r2)
+			let r1 := if (b1) { raw_nat_sub(r2, 2) } else { r2 }
+			let u4 := pair(pair(not(is_zero(r1)), b1), pair(b2, b3))
+			ms_parse_16_nibbles(cons(u4, acc_rev), s.tail)
+		}
+	}
+
+/// Losslessly decode a 16-hex-digit string (`"0x..."` or 16 hex chars) into an exact depth-6 `U64`.
+raw meta_hex_to_u64 := {s} => {
+	let body :=
+		if (not(s.is_nil) && not(s.tail.is_nil) && s.head == 48 && (s.tail.head == 120 || s.tail.head == 88)) {
+			s.tail.tail
+		} else { s }
+	if (raw_len(body) != 16) { pair("None", t) }
+	else {
+		let ns := ms_parse_16_nibbles([], body)
+		if (ns.fst != "Some") { pair("None", t) }
+		else {
+			let xs := ns.snd
+			let n15 := raw_nth(xs, 0)
+			let n14 := raw_nth(xs, 1)
+			let n13 := raw_nth(xs, 2)
+			let n12 := raw_nth(xs, 3)
+			let n11 := raw_nth(xs, 4)
+			let n10 := raw_nth(xs, 5)
+			let n9 := raw_nth(xs, 6)
+			let n8 := raw_nth(xs, 7)
+			let n7 := raw_nth(xs, 8)
+			let n6 := raw_nth(xs, 9)
+			let n5 := raw_nth(xs, 10)
+			let n4 := raw_nth(xs, 11)
+			let n3 := raw_nth(xs, 12)
+			let n2 := raw_nth(xs, 13)
+			let n1 := raw_nth(xs, 14)
+			let n0 := raw_nth(xs, 15)
+			let lo32 := pair(pair(pair(n0, n1), pair(n2, n3)), pair(pair(n4, n5), pair(n6, n7)))
+			let hi32 := pair(pair(pair(n8, n9), pair(n10, n11)), pair(pair(n12, n13), pair(n14, n15)))
+			pair("Some", pair(lo32, hi32))
+		}
+	}
+}
+
+/// Losslessly format any depth-6 `U64` word as `"0x..."` (16 lowercase hex digits, zero Peano blowup).
+raw meta_u64_to_hex := {w} => {
+	let (lo32, hi32) := w
+	let (l0, l1) := lo32
+	let (h0, h1) := hi32
+	let (u0, u1) := l0
+	let (u2, u3) := l1
+	let (u4, u5) := h0
+	let (u6, u7) := h1
+	[
+		48, 120,
+		ms_u4_to_hex_char(u7.snd), ms_u4_to_hex_char(u7.fst),
+		ms_u4_to_hex_char(u6.snd), ms_u4_to_hex_char(u6.fst),
+		ms_u4_to_hex_char(u5.snd), ms_u4_to_hex_char(u5.fst),
+		ms_u4_to_hex_char(u4.snd), ms_u4_to_hex_char(u4.fst),
+		ms_u4_to_hex_char(u3.snd), ms_u4_to_hex_char(u3.fst),
+		ms_u4_to_hex_char(u2.snd), ms_u4_to_hex_char(u2.fst),
+		ms_u4_to_hex_char(u1.snd), ms_u4_to_hex_char(u1.fst),
+		ms_u4_to_hex_char(u0.snd), ms_u4_to_hex_char(u0.fst)
+	]
+}
+
 raw mutual {
 	let ms_decode_xp_pat_list := {xs, acc_rev} =>
 		if (xs.is_nil) { pair("Some", raw_rev(acc_rev)) }
@@ -550,6 +922,9 @@ raw mutual {
 			pair("Some", xp_const(args.head.snd))
 		} else if (hd.snd == "xp_u64" && raw_len(args) == 1 && args.head.fst == "Num") {
 			pair("Some", xp_const(U64.of_nat(args.head.snd)))
+		} else if (hd.snd == "xp_u64_hex" && raw_len(args) == 1 && args.head.fst == "Str") {
+			let h := meta_hex_to_u64(args.head.snd)
+			if (h.fst == "Some") { pair("Some", xp_const(h.snd)) } else { pair("None", t) }
 		} else if (hd.snd == "xp_reg" && raw_len(args) == 1) {
 			let ra := args.head
 			let rnm :=
@@ -597,41 +972,54 @@ raw let rec ms_append_unique := {base, extra} =>
 	else if (raw_mem(base, extra.head)) { ms_append_unique(base, extra.tail) }
 	else { ms_append_unique(raw_append(base, [extra.head]), extra.tail) }
 
+raw let ms_clamp_pos := {n} => if (is_zero(n)) { 1 } else { n }
+
 raw let rec ms_apply_defs_go := {allow_ver, spec, changed, defs} =>
 	if (defs.is_nil) {
 		if (changed) { pair("Ok", spec) } else { pair("Err", "no recognized MetaOptSpec patch bindings") }
 	} else {
-		let (ver, eg_rules, sched, peeps, cpu, use_memo, sim_k) := spec
+		let cpu := MetaOptSpec.cpu_model(spec)
 		let (nm, val_e) := defs.head
 		if (allow_ver && nm == "spec_version" && val_e.fst == "Num") {
-			ms_apply_defs_go(allow_ver, meta_spec(val_e.snd, eg_rules, sched, peeps, cpu, use_memo, sim_k), true, defs.tail)
+			ms_apply_defs_go(allow_ver, MetaOptSpec.with_version(spec, val_e.snd), true, defs.tail)
 		} else if (nm == "use_memo" && val_e.fst == "Var" && (val_e.snd == "true" || val_e.snd == "false")) {
-			let b := val_e.snd == "true"
-			ms_apply_defs_go(allow_ver, meta_spec(ver, eg_rules, sched, peeps, cpu, b, sim_k), true, defs.tail)
+			ms_apply_defs_go(allow_ver, MetaOptSpec.with_use_memo(spec, val_e.snd == "true"), true, defs.tail)
 		} else if (nm == "sim_top_k" && val_e.fst == "Num") {
-			ms_apply_defs_go(allow_ver, meta_spec(ver, eg_rules, sched, peeps, cpu, use_memo, val_e.snd), true, defs.tail)
+			ms_apply_defs_go(allow_ver, MetaOptSpec.with_sim_top_k(spec, val_e.snd), true, defs.tail)
+		} else if (nm == "cpu_load_lat" && val_e.fst == "Num") {
+			let cpu1 := X86CpuModel.with_op_load(cpu, X86OpSpec.with_lat(X86CpuModel.op_load(cpu), ms_clamp_pos(val_e.snd)))
+			ms_apply_defs_go(allow_ver, MetaOptSpec.with_cpu_model(spec, cpu1), true, defs.tail)
+		} else if (nm == "cpu_branch_lat" && val_e.fst == "Num") {
+			let cpu1 := X86CpuModel.with_op_branch(cpu, X86OpSpec.with_lat(X86CpuModel.op_branch(cpu), ms_clamp_pos(val_e.snd)))
+			ms_apply_defs_go(allow_ver, MetaOptSpec.with_cpu_model(spec, cpu1), true, defs.tail)
+		} else if (nm == "cpu_store_lat" && val_e.fst == "Num") {
+			let cpu1 := X86CpuModel.with_op_store(cpu, X86OpSpec.with_lat(X86CpuModel.op_store(cpu), ms_clamp_pos(val_e.snd)))
+			ms_apply_defs_go(allow_ver, MetaOptSpec.with_cpu_model(spec, cpu1), true, defs.tail)
+		} else if (nm == "cpu_issue_width" && val_e.fst == "Num") {
+			let cpu1 := X86CpuModel.with_issue_width(cpu, ms_clamp_pos(val_e.snd))
+			ms_apply_defs_go(allow_ver, MetaOptSpec.with_cpu_model(spec, cpu1), true, defs.tail)
 		} else if (nm == "tactic_sched" && val_e.fst == "List") {
 			let sl := ms_decode_str_list(val_e.snd, [])
 			if (sl.fst == "Some") {
-				ms_apply_defs_go(allow_ver, meta_spec(ver, eg_rules, sl.snd, peeps, cpu, use_memo, sim_k), true, defs.tail)
+				ms_apply_defs_go(allow_ver, MetaOptSpec.with_tactic_sched(spec, sl.snd), true, defs.tail)
 			} else { pair("Err", "malformed tactic_sched list") }
 		} else if (nm == "add_eg_rules" && val_e.fst == "List") {
 			let er := ms_decode_eg_rules(val_e.snd, [])
 			if (er.fst == "Some") {
-				let next_eg := ms_append_unique(eg_rules, er.snd)
-				ms_apply_defs_go(allow_ver, meta_spec(ver, next_eg, sched, peeps, cpu, use_memo, sim_k), true, defs.tail)
+				let next_eg := ms_append_unique(MetaOptSpec.eg_rules(spec), er.snd)
+				ms_apply_defs_go(allow_ver, MetaOptSpec.with_eg_rules(spec, next_eg), true, defs.tail)
 			} else { pair("Err", "malformed add_eg_rules list") }
 		} else if (nm == "add_x86_peeps" && val_e.fst == "List") {
 			let pr := ms_decode_xp_rules(val_e.snd, [])
 			if (pr.fst == "Some") {
-				let next_p := ms_append_unique(peeps, pr.snd)
-				ms_apply_defs_go(allow_ver, meta_spec(ver, eg_rules, sched, next_p, cpu, use_memo, sim_k), true, defs.tail)
+				let next_p := ms_append_unique(MetaOptSpec.x86_peeps(spec), pr.snd)
+				ms_apply_defs_go(allow_ver, MetaOptSpec.with_x86_peeps(spec, next_p), true, defs.tail)
 			} else { pair("Err", "malformed add_x86_peeps list") }
 		} else if (nm == "enable_peep" && val_e.fst == "Str") {
 			let hit := meta_lookup_builtin_peep(val_e.snd)
 			if (hit.fst == "Some") {
-				let next_p := ms_append_unique(peeps, [hit.snd])
-				ms_apply_defs_go(allow_ver, meta_spec(ver, eg_rules, sched, next_p, cpu, use_memo, sim_k), true, defs.tail)
+				let next_p := ms_append_unique(MetaOptSpec.x86_peeps(spec), [hit.snd])
+				ms_apply_defs_go(allow_ver, MetaOptSpec.with_x86_peeps(spec, next_p), true, defs.tail)
 			} else { pair("Err", raw_str_concat(["unknown builtin peephole: ", val_e.snd])) }
 		} else {
 			ms_apply_defs_go(allow_ver, spec, changed, defs.tail)
@@ -751,7 +1139,7 @@ raw mutual {
 				let sn := ms_as_small_nat(4096, 0, pay)
 				if (sn.fst == "Some") { raw_str_concat(["xp_nat(", raw_nat_to_str(sn.snd), ")"]) }
 				else if (ms_is_ascii_str(64, false, pay)) { raw_str_concat(["xp_str(", ms_quote(pay), ")"]) }
-				else { raw_str_concat(["xp_u64(", raw_nat_to_str(U64.to_nat(pay)), ")"]) }
+				else { raw_str_concat(["xp_u64_hex(", ms_quote(meta_u64_to_hex(pay)), ")"]) }
 			}
 		} else {
 			let (a, b) := pay
@@ -780,12 +1168,22 @@ raw let rec ms_fmt_xp_rules := {rs} =>
 
 /// Render a `MetaOptSpec` as a lossless, parseable Disp file for atomic persistence & resume.
 raw meta_spec_to_disp := {spec} => {
-	let (ver, eg_rules, sched, peeps, _cpu, use_memo, sim_k) := spec
+	let ver := MetaOptSpec.version(spec)
+	let eg_rules := MetaOptSpec.eg_rules(spec)
+	let sched := MetaOptSpec.tactic_sched(spec)
+	let peeps := MetaOptSpec.x86_peeps(spec)
+	let cpu := MetaOptSpec.cpu_model(spec)
+	let use_memo := MetaOptSpec.use_memo(spec)
+	let sim_k := MetaOptSpec.sim_top_k(spec)
 	raw_str_concat([
 		"// Promoted MetaOptSpec v", raw_nat_to_str(ver), META_NL,
 		"spec_version := ", raw_nat_to_str(ver), META_NL,
 		"use_memo := ", if (use_memo) { "true" } else { "false" }, META_NL,
 		"sim_top_k := ", raw_nat_to_str(sim_k), META_NL,
+		"cpu_load_lat := ", raw_nat_to_str(X86OpSpec.lat(X86CpuModel.op_load(cpu))), META_NL,
+		"cpu_branch_lat := ", raw_nat_to_str(X86OpSpec.lat(X86CpuModel.op_branch(cpu))), META_NL,
+		"cpu_store_lat := ", raw_nat_to_str(X86OpSpec.lat(X86CpuModel.op_store(cpu))), META_NL,
+		"cpu_issue_width := ", raw_nat_to_str(X86CpuModel.issue_width(cpu)), META_NL,
 		"tactic_sched := [", ms_join_quoted(sched), "]", META_NL,
 		"add_eg_rules := [", ms_join_sep(", ", ms_fmt_eg_rules(eg_rules)), "]", META_NL,
 		"add_x86_peeps := [", ms_join_sep(", ", ms_fmt_xp_rules(peeps)), "]", META_NL
@@ -794,11 +1192,19 @@ raw meta_spec_to_disp := {spec} => {
 
 /// Compact one-line summary of a `MetaOptSpec` for logs and LLM prompts.
 raw meta_spec_summary := {spec} => {
-	let (ver, eg_rules, sched, peeps, _cpu, use_memo, sim_k) := spec
+	let ver := MetaOptSpec.version(spec)
+	let eg_rules := MetaOptSpec.eg_rules(spec)
+	let sched := MetaOptSpec.tactic_sched(spec)
+	let peeps := MetaOptSpec.x86_peeps(spec)
+	let cpu := MetaOptSpec.cpu_model(spec)
+	let use_memo := MetaOptSpec.use_memo(spec)
+	let sim_k := MetaOptSpec.sim_top_k(spec)
 	raw_str_concat([
 		"v", raw_nat_to_str(ver),
 		"(memo=", if (use_memo) { "true" } else { "false" },
 		",topK=", raw_nat_to_str(sim_k),
+		",loadLat=", raw_nat_to_str(X86OpSpec.lat(X86CpuModel.op_load(cpu))),
+		",brLat=", raw_nat_to_str(X86OpSpec.lat(X86CpuModel.op_branch(cpu))),
 		",sched=[", ms_join_quoted(sched), "]",
 		",eg=", raw_nat_to_str(raw_len(eg_rules)),
 		",peeps=[", ms_join_quoted(ms_peep_names(peeps)), "])"

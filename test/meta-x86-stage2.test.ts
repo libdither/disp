@@ -12,16 +12,20 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { parseProgram, type Decl } from "../src/compile.js"
 import type { Tree } from "../src/eval/eager.js"
 import type { Session } from "../src/eval/types.js"
 import { wasmEvalAvailable, wasmEvalBackend, type WasmEvalSession } from "../src/eval/wasm-eval.js"
 import {
+  decodeBool,
   decodeList,
   decodeNat,
   decodePair,
+  decodeStr,
   encodeList,
   encodeNat,
   loadNativeFrontend,
+  runNativeFile,
 } from "../src/frontend/native_driver.js"
 import {
   compileDispFileNativeX86,
@@ -66,6 +70,9 @@ describe.skipIf(!wasmEvalAvailable())("Stage 2: Certified x86 Translation Valida
       expect(harness.acceleratedTools).toContain("x86_verify_opt_emit@x86")
       expect(harness.acceleratedTools).toContain("x86_verify_opt_emit_memo@x86")
       expect(harness.acceleratedTools).toContain("x86_verify_lower_mod@x86")
+      expect(harness.acceleratedTools).toContain("x86_verify_lower_mod_memo@x86")
+      expect(harness.acceleratedTools).toContain("x86_opt_fo_mod_pseudos_memo@x86")
+      expect(harness.acceleratedTools).toContain("fw_lower_linmem_mod@x86")
 
       // Compile & TV-certify stdlib + egraph helpers
       const utilRes = compileDispFileNativeX86(ws, join(ROOT, "lib/raw_util.disp"), ["raw_rev", "raw_nat_to_str"], {
@@ -335,6 +342,162 @@ describe.skipIf(!wasmEvalAvailable())("Stage 2: Certified x86 Translation Valida
     } finally {
       ws.dispose()
       rmSync(tmpDir, { recursive: true, force: true })
+    }
+  }, 120_000)
+
+  it("4. liveness register coloring (0 spills), unboxed U64Nat/U64Bool, and O(1) pure-Disp linmem lowering", () => {
+    if (!x86Ok) return
+    const ws = wasmEvalBackend.createSession()
+    const s = ws as unknown as Session<Tree>
+    try {
+      const fe = loadNativeFrontend(s, { accelerateWasm: false, accelerateX86: true })
+      const harness = loadX86CertHarness(ws, ROOT)
+
+      // 4a. Liveness register coloring: 7 sequential slots (0..6, <= 2 simultaneously live) -> 0 stack spills!
+      // 4b. Multi-op unboxed U64Nat / U64Bool module compiled by `fo_x86.disp` & independently decoded by TV
+      const decls = parseProgram(
+        [
+          `open use raw "${join(ROOT, "lib/prelude.disp")}"`,
+          `open use raw "${join(ROOT, "lib/wasm/u64.disp")}"`,
+          `open use raw "${join(ROOT, "lib/x86/fo_x86.disp")}"`,
+          `let fo := {k, v} => pair(k, v)`,
+          `_body_col := fo("Let", pair(1, pair(fo("Stem", fo("Var", 0)),`,
+          `  fo("Let", pair(2, pair(fo("Stem", fo("Var", 1)),`,
+          `    fo("Let", pair(3, pair(fo("Stem", fo("Var", 2)),`,
+          `      fo("Let", pair(4, pair(fo("Stem", fo("Var", 3)),`,
+          `        fo("Let", pair(5, pair(fo("Stem", fo("Var", 4)),`,
+          `          fo("Let", pair(6, pair(fo("Stem", fo("Var", 5)), fo("Var", 6))))`,
+          `        )))`,
+          `      )))`,
+          `    )))`,
+          `  )))`,
+          `)))`,
+          `_smap_col := x86_plan_fn_slot_map(1, 7, false, _body_col)`,
+          `_m_col := fo("FoMod", pair([fo("FoFn", pair(pair(1, 6), _body_col))], 0))`,
+          `_m_u64 := fo("FoMod", pair([`,
+          `  fo("FoFn", pair(pair(2, 0), fo("If", pair(`,
+          `    fo("U64Bool", pair("U64Lt", pair(fo("U64Decode", fo("Var", 0)), fo("U64Decode", fo("Var", 1))))),`,
+          `    pair(`,
+          `      fo("U64Nat", fo("U64Add", pair(fo("U64Mul", pair(fo("U64Decode", fo("Var", 0)), fo("U64Const", U64.of_nat(3)))), fo("U64Decode", fo("Var", 1))))),`,
+          `      fo("U64Nat", fo("U64Dist", pair(fo("U64Decode", fo("Var", 0)), fo("U64Decode", fo("Var", 1)))))`,
+          `    )`,
+          `  ))))`,
+          `], 0))`,
+        ].join("\n") + "\n",
+        join(ROOT, "_stage2_color_u64.disp"),
+        { session: s },
+      )
+      const defOf = (nm: string): number => {
+        const d = decls.find((x): x is Extract<Decl, { kind: "Def" }> => x.kind === "Def" && x.name === nm)
+        if (!d) throw new Error(`missing '${nm}'`)
+        return d.tree as unknown as number
+      }
+
+      // Every virtual slot 0..6 is colored into physical regs 0..4 (zero stack spills!)
+      const smap = decodeList(s, defOf("_smap_col") as unknown as Tree).map(x => decodeNat(s, x))
+      expect(smap).toHaveLength(7)
+      expect(Math.max(...smap)).toBeLessThan(5)
+
+      const mColH = defOf("_m_col")
+      const artCol = compiler.compileFoModHandle(ws, mColH, { optimize: true })
+      const psCol = ws.apply(harness.optFoModPseudosFn, mColH)
+      const [tfCol, tcCol] = decodePair(s, psCol as unknown as Tree)
+      const [trCol, fnsCol] = decodePair(s, tfCol)
+      const tvCol = verifyX86CandidatePseudosDisp(ws, harness, {
+        foModH: mColH,
+        optTrampH: trCol as unknown as number,
+        optFnsH: fnsCol as unknown as number,
+        bytes: artCol.bytes,
+        tconsts: decodeList(s, tcCol) as unknown as number[],
+      })
+      expect(tvCol.ok).toBe(true)
+      const rCol = ws.x86ExecTreeBytes!(artCol.bytes, artCol.tconsts, [ws.leaf()])
+      expect(rCol.status).toBe(0)
+      let expectedCol = ws.leaf()
+      for (let i = 0; i < 6; i++) expectedCol = ws.stem(expectedCol)
+      expect(ws.equal!(rCol.valueHandle, expectedCol)).toBe(true)
+
+      // 4b. Unboxed `U64Nat`/`U64Bool` compiles, validates via independent byte decode, and computes exact silicon results
+      const mU64H = defOf("_m_u64")
+      const artU64 = compiler.compileFoModHandle(ws, mU64H, { optimize: true })
+      const psU64 = ws.apply(harness.optFoModPseudosFn, mU64H)
+      const [tfU64, tcU64] = decodePair(s, psU64 as unknown as Tree)
+      const [trU64, fnsU64] = decodePair(s, tfU64)
+      const candU64 = verifyX86CandidatePseudosDisp(ws, harness, {
+        foModH: mU64H,
+        optTrampH: trU64 as unknown as number,
+        optFnsH: fnsU64 as unknown as number,
+        bytes: artU64.bytes,
+        tconsts: decodeList(s, tcU64) as unknown as number[],
+      })
+      expect(candU64.ok).toBe(true)
+      const rLt = ws.x86ExecTreeBytes!(artU64.bytes, artU64.tconsts, [
+        encodeNat(s, 4) as unknown as number,
+        encodeNat(s, 10) as unknown as number,
+      ])
+      expect(rLt.status).toBe(0)
+      expect(decodeNat(s, rLt.valueHandle as unknown as Tree)).toBe(22) // 4 < 10 => 4*3 + 10 = 22
+      const rGe = ws.x86ExecTreeBytes!(artU64.bytes, artU64.tconsts, [
+        encodeNat(s, 17) as unknown as number,
+        encodeNat(s, 5) as unknown as number,
+      ])
+      expect(rGe.status).toBe(0)
+      expect(decodeNat(s, rGe.valueHandle as unknown as Tree)).toBe(12) // 17 >= 5 => |17 - 5| = 12
+
+      // 4c. Pure-Disp `fw_lower_linmem_mod` lowers `lib/search/egraph.disp:uf_find` to O(1) x86 `MemLoad`/`MemStore`
+      const egMod = runNativeFile(fe, join(ROOT, "lib/search/egraph.disp"), { raw: true })
+      const extUf = compiler.extractFromModArt(ws, egMod.art as unknown as number, "uf_find")
+      expect(extUf.ok).toBe(true)
+      if (!extUf.ok) return
+      const lmOptH = ws.apply(harness.lowerLinmemModFn, extUf.optFoModH)
+      const [lmTagH, lmModH] = decodePair(s, lmOptH as unknown as Tree)
+      expect(decodeStr(s, lmTagH)).toBe("Some")
+
+      const artBaseUf = compiler.compileFoModHandle(ws, extUf.optFoModH, { optimize: true })
+      const artLmUf = compiler.compileFoModHandle(ws, lmModH as unknown as number, { optimize: true })
+      expect(artLmUf.viewCode.memWords).toBe(256)
+
+      // Validate the lowered linear-memory x86 artifact through `x86_verify_lower_mod`!
+      const psLm = ws.apply(harness.optFoModPseudosFn, lmModH as unknown as number)
+      const [tfLm, tcLm] = decodePair(s, psLm as unknown as Tree)
+      const [trLm, fnsLm] = decodePair(s, tfLm)
+      const tvLm = verifyX86CandidatePseudosDisp(ws, harness, {
+        foModH: lmModH as unknown as number,
+        optTrampH: trLm as unknown as number,
+        optFnsH: fnsLm as unknown as number,
+        bytes: artLmUf.bytes,
+        tconsts: decodeList(s, tcLm) as unknown as number[],
+      })
+      expect(tvLm.ok).toBe(true)
+
+      // Build a 25-node union-find chain `0->1->2->...->25` (root 25) and verify exact parity + speedup!
+      const chainEntries: Tree[] = []
+      for (let i = 0; i < 25; i++) {
+        chainEntries.push(ws.fork(encodeNat(s, i) as unknown as number, encodeNat(s, i + 1) as unknown as number) as unknown as Tree)
+      }
+      const ufTableH = encodeList(s, chainEntries) as unknown as number
+      const id0H = encodeNat(s, 0) as unknown as number
+      const bBaseUf = ws.x86BenchTreeCycles!(artBaseUf.bytes, artBaseUf.tconsts, [ufTableH, id0H], {
+        warmup: 2,
+        samples: 5,
+      })
+      const bLmUf = ws.x86BenchTreeCycles!(artLmUf.bytes, artLmUf.tconsts, [ufTableH, id0H], {
+        warmup: 2,
+        samples: 5,
+        memWords: 256,
+      })
+      expect(bBaseUf.status).toBe(0)
+      expect(bLmUf.status).toBe(0)
+      expect(decodeNat(s, bBaseUf.valueHandle as unknown as Tree)).toBe(25)
+      expect(decodeNat(s, bLmUf.valueHandle as unknown as Tree)).toBe(25)
+      expect(bLmUf.medianCycles).toBeLessThan(bBaseUf.medianCycles)
+
+      console.log(
+        `[stage2] uf_find(chain=25): assoc-list=${Math.round(bBaseUf.medianCycles)}cyc -> ` +
+          `linmem O(1)=${Math.round(bLmUf.medianCycles)}cyc (${(bBaseUf.medianCycles / bLmUf.medianCycles).toFixed(2)}x speedup)`,
+      )
+    } finally {
+      ws.dispose()
     }
   }, 120_000)
 })

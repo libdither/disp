@@ -2,19 +2,21 @@
 //
 // Evolves the compiler/optimizer specification itself (`eg_rules`, `tactic_sched`, `x86_peeps`,
 // `cpu_model`, `use_memo`, `sim_top_k`) purely inside Disp over `lib/io.disp` & `lib/search/scorer.disp`:
-//   1. Runs train-set diagnostics & mines corpus algebraic rules (`meta_mine_eg_rules`).
-//   2. Proposes candidate `MetaOptSpec'` bundles (zero-LLM corpus/memo/peephole/CPU proposals +
+//   1. Runs train-set diagnostics, mines corpus algebraic rules (`meta_mine_eg_rules`), and
+//      actively calibrates `X86CpuModel` when simulator rankings disagree with silicon.
+//   2. Proposes candidate `MetaOptSpec'` bundles (zero-LLM corpus/memo/linmem/peephole/CPU proposals +
 //      optional `IO.exec` LLM Disp-patch proposals parsed via `parse_disp_source`, zero JSON).
-//   3. Evaluates every candidate on a strict **held-out corpus** via real silicon cycles
-//      (`IO.bench_x86_tree`) + zero-trust certification (`Fo.verify_opt_mod` & Stage 2's
-//      `x86_verify_lower_mod`), scoring `Score.inf` (`+∞`) on ANY unsound rule/peephole.
-//   4. Promotes ONLY on strict held-out `Score.total` / cycle improvement with zero cert regressions,
-//      atomically persisting `spec_active.disp` & `spec_v<N>.disp` via `FS.write_file` + `FS.rename`,
-//      and rolling back automatically otherwise.
+//   3. Enforces universal synthetic soundness pre-checks (5-shape tree basis for `eg_rules`,
+//      straight-line + live-flags `x86_verify_pseudo_opt` for `x86_peeps`) PLUS per-target held-out
+//      certification (`Fo.verify_opt_mod`, `x86_verify_lower_mod`, `x86_verify_lower_mod_memo`),
+//      scoring `Score.inf` (`+∞`) on ANY unsound rule/peephole.
+//   4. Promotes ONLY on 3-trial median held-out improvement passing `min_improve_pct` hysteresis with
+//      zero cert regressions, atomically persisting `spec_active.disp` & `spec_v<N>.disp`.
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, prefer-match)
 raw open use raw "../prelude.disp"
 raw open use raw "../nat.disp"
 raw open use raw "../list.disp"
+raw open use raw "../record.disp"
 raw open use raw "../raw_util.disp"
 raw open use raw "../wasm/u64.disp"
 raw open use raw "../io.disp"
@@ -25,21 +27,48 @@ raw open use raw "meta_spec.disp"
 
 raw let eff_bind := IO.bind
 
-// ---- 1. Outer Config & Spec Soundness Gate on Held-Out Targets ----
+// ---- 1. Outer Config & Eval Records (`Record.new`) + Universal & Held-Out Soundness Gates ----
 
-/// Outer meta-optimization configuration.
-raw meta_outer_config := {state_dir, llm_cmd, llm_args, require_cert, install_live, enable_zero_llm_proposals} =>
-	pair(state_dir, pair(llm_cmd, pair(llm_args, pair(require_cert, pair(install_live, enable_zero_llm_proposals)))))
+raw export Record.new("MetaOuterConfig", {
+	state_dir                 : String,
+	llm_cmd                   : String,
+	llm_args                  : List(String),
+	require_cert              : Bool,
+	install_live              : Bool,
+	enable_zero_llm_proposals : Bool,
+	min_improve_pct           : Nat
+})
 
-/// Check that a candidate `spec`'s e-graph rules & x86 peephole passes certify cleanly on every target.
-/// Returns `Ok(t)` if every target passes both `Fo.verify_opt_mod` and `x86_verify_lower_mod`,
-/// or `Err(reason)` naming the first failing target (forcing `Score.inf` and rollback).
-raw let rec meta_check_spec_sound_go := {base_handles, spec, targets} =>
+raw export Record.new("MetaOuterEval", {
+	score       : Tree,
+	total_cyc   : U64,
+	total_bytes : Nat,
+	all_cert    : Bool,
+	err_msg     : String,
+	states      : List(MetaTargetState)
+})
+
+/// Outer meta-optimization configuration (`min_improve_pct` = hysteresis threshold, e.g. `102` for >= 2% speedup).
+raw meta_outer_config := MetaOuterConfig.new
+
+/// Check that a candidate `spec`'s e-graph rules & x86 peephole passes certify cleanly on every target
+/// (both non-memo `verify_lower_mod` and, when `use_memo`, `verify_lower_mod_memo`).
+raw let rec meta_check_spec_sound_targets := {base_handles, spec, targets} =>
 	if (targets.is_nil) { pair("Ok", t) }
 	else {
-		let (_er, _eo, _em, opt_pseudos, assemble_pseudos, _bp, _sim, verify_opt, _vx, _vxm, verify_lower_mod) := base_handles
-		let (_ver, eg_rules, _sched, x86_peeps, _cpu, _use_memo, _sim_k) := spec
-		let (name, _fh, _ar, fo_mod, _src, _samps, _w, base_cert) := targets.head
+		let opt_pseudos := MetaBaseHandles.opt_pseudos(base_handles)
+		let opt_pseudos_memo := MetaBaseHandles.opt_pseudos_memo(base_handles)
+		let assemble_pseudos := MetaBaseHandles.assemble_pseudos(base_handles)
+		let verify_opt := MetaBaseHandles.verify_opt(base_handles)
+		let verify_lower_mod := MetaBaseHandles.verify_lower_mod(base_handles)
+		let verify_lower_mod_memo := MetaBaseHandles.verify_lower_mod_memo(base_handles)
+		let eg_rules := MetaOptSpec.eg_rules(spec)
+		let x86_peeps := MetaOptSpec.x86_peeps(spec)
+		let use_memo := MetaOptSpec.use_memo(spec)
+		let tgt := targets.head
+		let name := MetaTarget.name(tgt)
+		let fo_mod := MetaTarget.fo_mod(tgt)
+		let base_cert := MetaTarget.base_cert(tgt)
 		let eg_ok :=
 			if (not(base_cert) || eg_rules.is_nil) { true }
 			else {
@@ -55,15 +84,38 @@ raw let rec meta_check_spec_sound_go := {base_handles, spec, targets} =>
 					let ((opt_tramp, opt_fns), tconsts) := opt_pseudos(fo_mod)
 					let cand_fns := meta_apply_x86_peeps_mod(x86_peeps, opt_fns)
 					let cand_bytes := assemble_pseudos(opt_tramp, cand_fns)
-					verify_lower_mod(fo_mod, opt_tramp, cand_fns, cand_bytes, tconsts) == true
+					let ok_base := verify_lower_mod(fo_mod, opt_tramp, cand_fns, cand_bytes, tconsts) == true
+					let ok_memo :=
+						if (not(use_memo)) { true }
+						else {
+							let ((m_tramp, m_fns), m_tc) := opt_pseudos_memo(fo_mod)
+							let m_cand_fns := meta_apply_x86_peeps_mod(x86_peeps, m_fns)
+							let m_bytes := assemble_pseudos(m_tramp, m_cand_fns)
+							verify_lower_mod_memo(fo_mod, m_tramp, m_cand_fns, m_bytes, m_tc) == true
+						}
+					ok_base && ok_memo
 				}
 			if (not(peep_ok)) {
 				pair("Err", raw_str_concat(["x86 peephole pass failed x86_verify_lower_mod on held-out target ", name]))
 			} else {
-				meta_check_spec_sound_go(base_handles, spec, targets.tail)
+				meta_check_spec_sound_targets(base_handles, spec, targets.tail)
 			}
 		}
 	}
+
+/// Combined universal synthetic + per-target soundness gate for a candidate `MetaOptSpec`:
+///   1. Universal 5-shape tree basis check on EVERY `eg_rule` (rejects unsound rules even if unused).
+///   2. Universal straight-line + live-flags `x86_verify_pseudo_opt` check on EVERY `xp_rule`.
+///   3. Per-target `Fo.verify_opt_mod` + `x86_verify_lower_mod[_memo]` on every held-out target.
+raw meta_check_spec_sound := {base_handles, spec, targets} => {
+	let eg_synth := meta_check_eg_rules_synth(MetaOptSpec.eg_rules(spec))
+	if (eg_synth.fst != "Ok") { eg_synth }
+	else {
+		let peep_synth := meta_check_peeps_synth(MetaBaseHandles.verify_pseudo_opt(base_handles), MetaOptSpec.x86_peeps(spec))
+		if (peep_synth.fst != "Ok") { peep_synth }
+		else { meta_check_spec_sound_targets(base_handles, spec, targets) }
+	}
+}
 
 raw let rec meta_sum_results := {cyc_acc, bytes_acc, all_cert, results} =>
 	if (results.is_nil) { pair(cyc_acc, pair(bytes_acc, all_cert)) }
@@ -72,16 +124,15 @@ raw let rec meta_sum_results := {cyc_acc, bytes_acc, all_cert, results} =>
 		meta_sum_results(U64.add(cyc_acc, wcyc), raw_nat_add(bytes_acc, wbytes), all_cert && wcert, results.tail)
 	}
 
-/// Evaluate `spec` on `heldout_targets` using real silicon cycles + full certification.
-/// Returns `IO(pair(score, pair(total_cyc_u64, pair(total_bytes, pair(all_cert, pair(err_msg, states))))))`.
+/// Evaluate `spec` on `heldout_targets` using 3-trial median silicon cycles + full certification.
 raw meta_outer_eval_spec := {base_handles, require_cert, spend_llm_calls, spec, heldout_targets} => {
-	let (_ver, _eg, _sched, _peeps, _cpu, _use_memo, sim_k) := spec
-	let sound_chk := if (require_cert) { meta_check_spec_sound_go(base_handles, spec, heldout_targets) } else { pair("Ok", t) }
+	let sim_k := MetaOptSpec.sim_top_k(spec)
+	let sound_chk := if (require_cert) { meta_check_spec_sound(base_handles, spec, heldout_targets) } else { pair("Ok", t) }
 	if (sound_chk.fst != "Ok") {
-		IO.pure(pair(Score.inf, pair(U64.max, pair(0, pair(false, pair(sound_chk.snd, []))))))
+		IO.pure(MetaOuterEval.new(Score.inf, U64.max, 0, false, sound_chk.snd, []))
 	} else {
 		let tools := meta_spec_to_tools(base_handles, spec)
-		let eval_cfg := meta_config("", "", [], 0, sim_k, require_cert, false, 0)
+		let eval_cfg := MetaConfig.new("", "", [], 0, sim_k, require_cert, false, 0)
 		rr <- meta_run_states_go(tools, eval_cfg, [], [], [], 0, 0, meta_init_states(heldout_targets))
 		let (results, next_states, score_parts, _inner_llm, _inst_cnt) := rr
 		let spend_part := pair(1, Score.ok(raw_nat_add(1, raw_nat_mul(10, spend_llm_calls))))
@@ -92,37 +143,47 @@ raw meta_outer_eval_spec := {base_handles, require_cert, spend_llm_calls, spec, 
 			else if (require_cert && not(all_cert)) { "held-out target not certified" }
 			else { "" }
 		let final_score := if (err_msg == "") { total_score } else { Score.inf }
-		IO.pure(pair(final_score, pair(tot_cyc, pair(tot_bytes, pair(all_cert, pair(err_msg, next_states))))))
+		IO.pure(MetaOuterEval.new(final_score, tot_cyc, tot_bytes, all_cert, err_msg, next_states))
 	}
 }
 
-// ---- 2. Strict Tropical Promotion Gate & Atomic Spec Persistence ----
+// ---- 2. Strict Tropical Promotion Gate with Hysteresis & Atomic Spec Persistence ----
 
-/// True iff candidate evaluation strictly improves over incumbent on held-out targets with zero regressions.
-/// Primary order: finite `Score.total` (`cand < inc`); tie-breaker (for quantized cycles >2048):
-/// strictly fewer exact hardware cycles `U64.lt_u(cand_cyc, inc_cyc)` (or strictly fewer code bytes at `<=` cycles).
-raw meta_outer_should_promote := {require_cert, inc_eval, cand_eval} => {
-	let (inc_sc, inc_cyc, inc_bytes, inc_cert, _inc_err, _inc_st) := inc_eval
-	let (cand_sc, cand_cyc, cand_bytes, cand_cert, _cand_err, _cand_st) := cand_eval
+/// True iff candidate evaluation improves over incumbent on held-out targets by at least `min_improve_pct`%
+/// (e.g. `102` = >= 2% cycle reduction, suppressing single-run hardware jitter) with zero cert regressions,
+/// OR strictly reduces code size at `<=` cycles and `<=` tropical score.
+raw meta_outer_should_promote := {require_cert, min_improve_pct, inc_eval, cand_eval} => {
+	let inc_sc := MetaOuterEval.score(inc_eval)
+	let inc_cyc := MetaOuterEval.total_cyc(inc_eval)
+	let inc_bytes := MetaOuterEval.total_bytes(inc_eval)
+	let inc_cert := MetaOuterEval.all_cert(inc_eval)
+	let cand_sc := MetaOuterEval.score(cand_eval)
+	let cand_cyc := MetaOuterEval.total_cyc(cand_eval)
+	let cand_bytes := MetaOuterEval.total_bytes(cand_eval)
+	let cand_cert := MetaOuterEval.all_cert(cand_eval)
 	if (cand_sc.fst != "Some") { false }
 	else if (require_cert && not(cand_cert)) { false }
 	else if (inc_sc.fst != "Some") { true }
 	else if (require_cert && not(inc_cert)) { true }
-	else if (nat_lt(cand_sc.snd, inc_sc.snd)) { true }
-	else if (cand_sc.snd == inc_sc.snd && U64.lt_u(cand_cyc, inc_cyc)) { true }
-	else { cand_sc.snd == inc_sc.snd && U64.le_u(cand_cyc, inc_cyc) && nat_lt(cand_bytes, inc_bytes) }
+	else {
+		let cyc_beats :=
+			if (nat_lt(100, min_improve_pct)) { meta_meets_speedup(inc_cyc, cand_cyc, min_improve_pct) }
+			else { U64.lt_u(cand_cyc, inc_cyc) }
+		let sc_ok := nat_le(cand_sc.snd, inc_sc.snd)
+		cyc_beats && sc_ok || sc_ok && U64.le_u(cand_cyc, inc_cyc) && nat_lt(cand_bytes, inc_bytes)
+	}
 }
 
 raw meta_persist_spec := {state_dir, spec} =>
 	if (state_dir == "") { IO.pure(pair("Ok", pair(t, t))) }
 	else {
-		let ver := spec.fst
+		let ver := MetaOptSpec.version(spec)
 		let txt := meta_spec_to_disp(spec)
 		_ <- meta_write_atomic(raw_str_concat([state_dir, "/spec_v", raw_nat_to_str(ver), ".disp"]), txt)
 		meta_write_atomic(raw_str_concat([state_dir, "/spec_active.disp"]), txt)
 	}
 
-// ---- 3. Zero-LLM & `IO.exec` LLM Spec Candidate Proposers ----
+// ---- 3. Zero-LLM (Corpus, Memo, Linmem, Peephole, Active CPU Calibration) & `IO.exec` LLM Proposers ----
 
 raw let rec meta_first_unused_peep := {active_peeps, builtins} =>
 	if (builtins.is_nil) { pair("None", t) }
@@ -131,48 +192,96 @@ raw let rec meta_first_unused_peep := {active_peeps, builtins} =>
 
 /// Zero-LLM data-driven `MetaOptSpec'` proposals derived from `train_targets` and current `inc_spec`.
 raw meta_propose_zero_llm_specs := {inc_spec, train_targets} => {
-	let (ver, eg_rules, sched, peeps, cpu, use_memo, sim_k) := inc_spec
+	let eg_rules := MetaOptSpec.eg_rules(inc_spec)
+	let sched := MetaOptSpec.tactic_sched(inc_spec)
+	let peeps := MetaOptSpec.x86_peeps(inc_spec)
+	let use_memo := MetaOptSpec.use_memo(inc_spec)
 	let mined := meta_mine_eg_rules(eg_rules, train_targets)
-	let full_sched := ["base", "opt", "inline+opt", "egraph+opt"]
+	let full_sched := ["base", "opt", "inline+opt", "egraph+opt", "linmem+opt"]
 	let p0 := []
-	// Proposal A: enable full tactic schedule + mined corpus e-graph rules
+	// Proposal A: enable full tactic schedule (incl. `linmem+opt`) + mined corpus e-graph rules
 	let p1 :=
 		if (not(mined.is_nil) || sched != full_sched) {
-			let s_eg := meta_spec(ver, raw_append(eg_rules, mined), full_sched, peeps, cpu, use_memo, sim_k)
+			let s_eg := MetaOptSpec.with_tactic_sched(MetaOptSpec.with_eg_rules(inc_spec, raw_append(eg_rules, mined)), full_sched)
 			cons(pair("zero_llm:corpus_eg_and_sched", s_eg), p0)
 		} else { p0 }
 	// Proposal B: enable native CallMemo DP instrumentation (with full schedule if missing)
 	let p2 :=
 		if (not(use_memo)) {
 			let next_eg := if (mined.is_nil) { eg_rules } else { raw_append(eg_rules, mined) }
-			let s_memo := meta_spec(ver, next_eg, full_sched, peeps, cpu, true, sim_k)
+			let s_memo := MetaOptSpec.with_use_memo(MetaOptSpec.with_tactic_sched(MetaOptSpec.with_eg_rules(inc_spec, next_eg), full_sched), true)
 			cons(pair("zero_llm:enable_memo_and_corpus", s_memo), p1)
 		} else { p1 }
-	// Proposal C: try next unused declarative x86 peephole from built-in library
+	// Proposal C: try next unused flag-preserving declarative x86 peephole from built-in library
 	let unused_peep := meta_first_unused_peep(peeps, meta_builtin_x86_peeps)
 	let p3 :=
 		if (unused_peep.fst == "Some") {
 			let up := unused_peep.snd
-			let s_peep := meta_spec(ver, eg_rules, sched, raw_append(peeps, [up]), cpu, use_memo, sim_k)
+			let s_peep := MetaOptSpec.with_x86_peeps(inc_spec, raw_append(peeps, [up]))
 			cons(pair(raw_str_concat(["zero_llm:x86_peep:", up.fst]), s_peep), p2)
 		} else { p2 }
 	raw_rev(p3)
 }
 
+/// Active zero-LLM `X86CpuModel` calibration: compares simulator ranking (`sim_x4(raw)` vs `sim_x4(opt)`)
+/// against real silicon cycles on `train_targets` and proposes an adjusted `op_load`/`op_branch` latency
+/// model whenever the simulator misranks real hardware.
+raw meta_propose_cpu_cal_spec := {base_handles, inc_spec, train_targets} =>
+	if (train_targets.is_nil) { IO.pure([]) }
+	else {
+		let tgt := train_targets.head
+		let samps := MetaTarget.samples(tgt)
+		if (samps.is_nil) { IO.pure([]) }
+		else {
+			let emit_raw := MetaBaseHandles.emit_raw(base_handles)
+			let emit_opt := MetaBaseHandles.emit_opt(base_handles)
+			let sim_x4 := MetaBaseHandles.sim_x4(base_handles)
+			let fo_mod := MetaTarget.fo_mod(tgt)
+			let cpu := MetaOptSpec.cpu_model(inc_spec)
+			let raw_art := emit_raw(fo_mod)
+			let opt_art := emit_opt(fo_mod)
+			br_raw <- meta_bench_samples_median3(raw_art.fst, raw_art.snd, samps)
+			br_opt <- meta_bench_samples_median3(opt_art.fst, opt_art.snd, samps)
+			if (br_raw.fst != "Ok" || br_opt.fst != "Ok") { IO.pure([]) }
+			else {
+				let (_or, raw_cyc) := br_raw.snd
+				let (_oo, opt_cyc) := br_opt.snd
+				let sim_raw := sim_x4(cpu, fo_mod, false)
+				let sim_opt := sim_x4(cpu, fo_mod, true)
+				let real_opt_faster := U64.lt_u(opt_cyc, raw_cyc)
+				let sim_opt_faster := nat_lt(sim_opt, sim_raw)
+				if (real_opt_faster == sim_opt_faster) { IO.pure([]) }
+				else {
+					let cur_load := X86OpSpec.lat(X86CpuModel.op_load(cpu))
+					let cur_br := X86OpSpec.lat(X86CpuModel.op_branch(cpu))
+					let next_load := if (real_opt_faster) { raw_nat_add(cur_load, 2) } else if (nat_lt(2, cur_load)) { raw_nat_sub(cur_load, 1) } else { 2 }
+					let next_br := if (real_opt_faster) { raw_nat_add(cur_br, 1) } else { 1 }
+					let cpu1 := X86CpuModel.with_op_branch(
+						X86CpuModel.with_op_load(cpu, X86OpSpec.with_lat(X86CpuModel.op_load(cpu), next_load)),
+						X86OpSpec.with_lat(X86CpuModel.op_branch(cpu), next_br)
+					)
+					IO.pure([pair("zero_llm:calibrate_cpu_model", MetaOptSpec.with_cpu_model(inc_spec, cpu1))])
+				}
+			}
+		}
+	}
+
 raw let rec meta_fmt_train_diag := {targets} =>
 	if (targets.is_nil) { "" }
 	else {
-		let (nm, _fh, ar, _fo, _src, samps, w, _bc) := targets.head
+		let tgt := targets.head
 		let line := raw_str_concat([
-			"- ", nm, " (arity=", raw_nat_to_str(ar),
-			", weight=", raw_nat_to_str(w),
-			", samples=", raw_nat_to_str(raw_len(samps)), ")", META_NL
+			"- ", MetaTarget.name(tgt), " (arity=", raw_nat_to_str(MetaTarget.arity(tgt)),
+			", weight=", raw_nat_to_str(MetaTarget.weight(tgt)),
+			", samples=", raw_nat_to_str(raw_len(MetaTarget.samples(tgt))), ")", META_NL
 		])
 		raw_str_concat([line, meta_fmt_train_diag(targets.tail)])
 	}
 
 raw meta_build_outer_llm_prompt := {inc_spec, inc_eval, train_targets, history} => {
-	let (inc_sc, inc_cyc, inc_bytes, _inc_cert, _err, _st) := inc_eval
+	let inc_sc := MetaOuterEval.score(inc_eval)
+	let inc_cyc := MetaOuterEval.total_cyc(inc_eval)
+	let inc_bytes := MetaOuterEval.total_bytes(inc_eval)
 	let sc_str := if (inc_sc.fst == "Some") { raw_nat_to_str(inc_sc.snd) } else { "+inf" }
 	let hist_block :=
 		if (history.is_nil) { "" }
@@ -188,10 +297,11 @@ raw meta_build_outer_llm_prompt := {inc_spec, inc_eval, train_targets, history} 
 		"Return ONLY a ```disp ... ``` block containing any subset of:", META_NL,
 		"  use_memo := true | false", META_NL,
 		"  sim_top_k := <nat>", META_NL,
-		"  tactic_sched := [", q, "base", q, ", ", q, "opt", q, ", ", q, "inline+opt", q, ", ", q, "egraph+opt", q, "]", META_NL,
+		"  cpu_load_lat := <nat>  |  cpu_branch_lat := <nat>  |  cpu_store_lat := <nat>  |  cpu_issue_width := <nat>", META_NL,
+		"  tactic_sched := [", q, "base", q, ", ", q, "opt", q, ", ", q, "inline+opt", q, ", ", q, "egraph+opt", q, ", ", q, "linmem+opt", q, "]", META_NL,
 		"  add_eg_rules := [eg_rule(lhs, rhs), ...]", META_NL,
-		"  add_x86_peeps := [xp_rule(", q, "name", q, ", [xp_ins(...)], [xp_ins(...)]), ...]", META_NL,
-		"  enable_peep := ", q, "dup_mov_cancel", q, " | ", q, "load_store_noop", q, " | ", q, "self_mov_elim", q, " | ", q, "mov0_to_xor", q, " | ", q, "add0_elim", q, META_NL
+		"  add_x86_peeps := [xp_rule(", q, "name", q, ", [xp_ins(...)], [xp_ins(...)]), ...] (64-bit imms: xp_u64_hex(", q, "0x...", q, "))", META_NL,
+		"  enable_peep := ", q, "dup_mov_cancel", q, " | ", q, "load_store_noop", q, " | ", q, "self_mov_elim", q, META_NL
 	])
 }
 
@@ -217,14 +327,15 @@ raw meta_propose_llm_spec := {llm_cmd, llm_args, inc_spec, inc_eval, train_targe
 
 // ---- 4. Candidate Tournament & Outer Meta-Optimization Loop ----
 
-raw let rec meta_eval_spec_cands_go := {base_handles, require_cert, heldout_targets, best_pair, rej_rev, cands} =>
+raw let rec meta_eval_spec_cands_go := {base_handles, require_cert, min_improve_pct, heldout_targets, best_pair, rej_rev, cands} =>
 	if (cands.is_nil) { IO.pure(pair(best_pair, raw_rev(rej_rev))) }
 	else {
 		let (lbl, cspec) := cands.head
 		ev <- meta_outer_eval_spec(base_handles, require_cert, 0, cspec, heldout_targets)
-		let (sc, _cyc, _bytes, _cert, err_msg, _st) := ev
+		let sc := MetaOuterEval.score(ev)
+		let err_msg := MetaOuterEval.err_msg(ev)
 		let (_best_lbl, _best_spec, best_ev) := best_pair
-		let is_better := meta_outer_should_promote(require_cert, best_ev, ev)
+		let is_better := meta_outer_should_promote(require_cert, min_improve_pct, best_ev, ev)
 		let next_best := if (is_better) { pair(lbl, pair(cspec, ev)) } else { best_pair }
 		let next_rej :=
 			if (sc.fst != "Some") {
@@ -232,23 +343,27 @@ raw let rec meta_eval_spec_cands_go := {base_handles, require_cert, heldout_targ
 			} else if (not(is_better)) {
 				cons(raw_str_concat([lbl, " NO_IMPROVEMENT (score=", raw_nat_to_str(sc.snd), ")"]), rej_rev)
 			} else { rej_rev }
-		meta_eval_spec_cands_go(base_handles, require_cert, heldout_targets, next_best, next_rej, cands.tail)
+		meta_eval_spec_cands_go(base_handles, require_cert, min_improve_pct, heldout_targets, next_best, next_rej, cands.tail)
 	}
 
 raw let rec meta_install_heldout_winners := {require_cert, acc, states} =>
 	if (states.is_nil) { IO.pure(acc) }
 	else {
-		let (tgt, inc_opt, _ce, _fails, _inst) := states.head
-		let (_nm, fn_handle, arity, _fo, _src, _samps, _w, _bc) := tgt
+		let st := states.head
+		let tgt := MetaTargetState.target(st)
+		let inc_opt := MetaTargetState.inc_opt(st)
+		let fn_handle := MetaTarget.fn_handle(tgt)
+		let arity := MetaTarget.arity(tgt)
 		if (inc_opt.fst != "Some" || is_leaf(fn_handle)) {
 			meta_install_heldout_winners(require_cert, acc, states.tail)
 		} else {
-			let (_lbl, _wfo, _wsrc, wbytes, wtc, _wcyc, wcert) := inc_opt.snd
+			let win := inc_opt.snd
+			let wcert := MetaWinner.cert(win)
 			if (require_cert && not(wcert)) {
 				meta_install_heldout_winners(require_cert, acc, states.tail)
 			} else {
 				let cert_str := if (wcert) { "kernel-certified" } else { "bounded-exhaustive" }
-				ir <- IO.install_x86(fn_handle, wbytes, wtc, arity, cert_str)
+				ir <- IO.install_x86(fn_handle, MetaWinner.bytes(win), MetaWinner.tconsts(win), arity, cert_str)
 				let acc1 := if (ir.fst == "Ok") { succ(acc) } else { acc }
 				meta_install_heldout_winners(require_cert, acc1, states.tail)
 			}
@@ -260,17 +375,27 @@ raw let rec meta_outer_loop_go := {
 	history, llm_calls, promoted_cnt, rollback_cnt, max_rounds, reports_rev, r_idx
 } =>
 	if (nat_le(max_rounds, r_idx)) {
-		let (_sd, _lc, _la, require_cert, install_live, _ez) := ocfg
-		let (_sc, _cyc, _bytes, _cert, _err, inc_states) := inc_eval
+		let require_cert := MetaOuterConfig.require_cert(ocfg)
+		let install_live := MetaOuterConfig.install_live(ocfg)
+		let inc_states := MetaOuterEval.states(inc_eval)
 		inst_cnt <-
 			if (install_live) { meta_install_heldout_winners(require_cert, 0, inc_states) }
 			else { IO.pure(0) }
 		IO.pure(pair(inc_spec, pair(inc_eval, pair(promoted_cnt, pair(rollback_cnt, pair(llm_calls, pair(inst_cnt, raw_rev(reports_rev))))))))
 	} else {
-		let (state_dir, llm_cmd, llm_args, require_cert, _install_live, enable_zero_llm) := ocfg
-		let zero_cands :=
+		let state_dir := MetaOuterConfig.state_dir(ocfg)
+		let llm_cmd := MetaOuterConfig.llm_cmd(ocfg)
+		let llm_args := MetaOuterConfig.llm_args(ocfg)
+		let require_cert := MetaOuterConfig.require_cert(ocfg)
+		let enable_zero_llm := MetaOuterConfig.enable_zero_llm_proposals(ocfg)
+		let min_improve_pct := MetaOuterConfig.min_improve_pct(ocfg)
+		let zero_base :=
 			if (enable_zero_llm) { meta_propose_zero_llm_specs(inc_spec, train_targets) }
 			else { [] }
+		cpu_cands <-
+			if (enable_zero_llm) { meta_propose_cpu_cal_spec(base_handles, inc_spec, train_targets) }
+			else { IO.pure([]) }
+		let zero_cands := raw_append(zero_base, cpu_cands)
 		llm_prop <- meta_propose_llm_spec(llm_cmd, llm_args, inc_spec, inc_eval, train_targets, history)
 		let llm_calls1 := if (llm_cmd != "") { succ(llm_calls) } else { llm_calls }
 		let cands :=
@@ -280,20 +405,21 @@ raw let rec meta_outer_loop_go := {
 			if (llm_prop.fst == "Err") { [raw_str_concat(["round ", raw_nat_to_str(r_idx), ": ", llm_prop.snd])] }
 			else { [] }
 		let init_best := pair("__incumbent__", pair(inc_spec, inc_eval))
-		eval_res <- meta_eval_spec_cands_go(base_handles, require_cert, heldout_targets, init_best, [], cands)
+		eval_res <- meta_eval_spec_cands_go(base_handles, require_cert, min_improve_pct, heldout_targets, init_best, [], cands)
 		let (best_pair, rej_msgs) := eval_res
 		let (best_lbl, best_spec_raw, best_ev) := best_pair
 		let promoted := best_lbl != "__incumbent__"
 		let next_spec :=
-			if (promoted) {
-				let (ver, eg, sched, peeps, cpu, um, sk) := best_spec_raw
-				meta_spec(succ(ver), eg, sched, peeps, cpu, um, sk)
-			} else { inc_spec }
+			if (promoted) { MetaOptSpec.with_version(best_spec_raw, succ(MetaOptSpec.version(best_spec_raw))) }
+			else { inc_spec }
 		let next_eval := if (promoted) { best_ev } else { inc_eval }
 		let prom1 := if (promoted) { succ(promoted_cnt) } else { promoted_cnt }
 		let roll1 := if (promoted) { rollback_cnt } else { succ(rollback_cnt) }
 		_ <- if (promoted) { meta_persist_spec(state_dir, next_spec) } else { IO.pure(pair("Ok", pair(t, t))) }
-		let (n_sc, n_cyc, n_bytes, n_cert, _n_err, _n_st) := next_eval
+		let n_sc := MetaOuterEval.score(next_eval)
+		let n_cyc := MetaOuterEval.total_cyc(next_eval)
+		let n_bytes := MetaOuterEval.total_bytes(next_eval)
+		let n_cert := MetaOuterEval.all_cert(next_eval)
 		let n_sc_str := if (n_sc.fst == "Some") { raw_nat_to_str(n_sc.snd) } else { "+inf" }
 		let status_str := if (promoted) { raw_str_concat(["PROMOTED(", best_lbl, ")"]) } else { "ROLLBACK" }
 		let rej_line := if (rej_msgs.is_nil) { "" } else { raw_str_concat([" | ", meta_join_lines(rej_msgs)]) }
@@ -312,7 +438,7 @@ raw let rec meta_outer_loop_go := {
 		_ <- IO.print(raw_str_concat(["meta_outer[disp]: ", summary]))
 		let h_entry := raw_str_concat(["- round ", raw_nat_to_str(r_idx), ": ", status_str, rej_line])
 		let next_hist := raw_append(llm_err_hist, cons(h_entry, history))
-		let rep := pair(r_idx, pair(promoted, pair(best_lbl, pair(next_spec.fst, pair(n_sc, pair(n_cyc, pair(n_bytes, n_cert)))))))
+		let rep := pair(r_idx, pair(promoted, pair(best_lbl, pair(MetaOptSpec.version(next_spec), pair(n_sc, pair(n_cyc, pair(n_bytes, n_cert)))))))
 		meta_outer_loop_go(
 			base_handles, ocfg, next_spec, next_eval, train_targets, heldout_targets,
 			next_hist, llm_calls1, prom1, roll1, max_rounds, cons(rep, reports_rev), succ(r_idx)
@@ -330,8 +456,7 @@ raw meta_load_active_spec := {state_dir, fallback_spec} =>
 			rf <- IO.read_file(p)
 			if (rf.fst != "Ok") { IO.pure(pair(false, fallback_spec)) }
 			else {
-				let (_v, _eg, _sc, _pp, fallback_cpu, _um, _sk) := fallback_spec
-				let loaded := meta_load_spec_disp(rf.snd, fallback_cpu)
+				let loaded := meta_load_spec_disp(rf.snd, MetaOptSpec.cpu_model(fallback_spec))
 				if (loaded.fst == "Ok") { IO.pure(pair(true, loaded.snd)) }
 				else { IO.pure(pair(false, fallback_spec)) }
 			}
@@ -341,10 +466,11 @@ raw meta_load_active_spec := {state_dir, fallback_spec} =>
 /// Top-level Stage 3 outer meta-optimization entry point:
 ///   1. Resumes `<state_dir>/spec_active.disp` if present (else persists `init_spec` as `spec_v0.disp`).
 ///   2. Evaluates the starting spec on `heldout_targets` and iterates `max_rounds` outer rounds.
-///   3. Promotes strictly improving certified specs (atomic persistence), rolls back any regression
-///      or unsound rule/peephole, and installs final held-out winners via `IO.install_x86`.
+///   3. Promotes strictly improving certified specs (with hysteresis + atomic persistence), rolls back any
+///      regression or unsound rule/peephole, and installs final held-out winners via `IO.install_x86`.
 raw meta_outer_loop := {base_handles, ocfg, init_spec, train_targets, heldout_targets, max_rounds} => {
-	let (state_dir, _lc, _la, require_cert, _inst, _ez) := ocfg
+	let state_dir := MetaOuterConfig.state_dir(ocfg)
+	let require_cert := MetaOuterConfig.require_cert(ocfg)
 	ld <- meta_load_active_spec(state_dir, init_spec)
 	let (resumed, start_spec) := ld
 	_ <- if (resumed) { IO.pure(pair("Ok", pair(t, t))) } else { meta_persist_spec(state_dir, start_spec) }

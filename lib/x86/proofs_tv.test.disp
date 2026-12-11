@@ -5,3 +5,6 @@ open use "proofs_tv.disp"
 test cert_x86_tv_accepts_opt_pseudo(t) = YES
 test cert_x86_tv_rejects_unsound(t) = YES
 test cert_x86_tv_lower_mod_sound(t) = YES
+test cert_x86_tv_rules_universal(t) = YES
+test cert_x86_emit_decode_roundtrip(t) = YES
+test cert_x86_tv_tconsts_and_coloring(t) = YES

@@ -322,7 +322,7 @@ function buildStandardOpHandlers(
       if (bytes.length === 0) throw new Error("empty")
       const tconsts = c.decodeList(p2[0]) as unknown as number[]
       const args = c.decodeList(p2[1]) as unknown as number[]
-      const bench = x86Sess.x86BenchTreeCycles(bytes, tconsts, args, { warmup: 2, samples: 5, useMemo: true })
+      const bench = x86Sess.x86BenchTreeCycles(bytes, tconsts, args, { warmup: 2, samples: 5, memWords: 256, useMemo: true })
       if (bench.status !== 0) throw new Error("trap")
       const measuredCyc = BigInt(Math.max(1, Math.round(bench.medianCycles)))
       const cyc = host.recordTiming ? await host.recordTiming("bench_x86_tree", measuredCyc) : measuredCyc
@@ -345,7 +345,7 @@ function buildStandardOpHandlers(
       const tconsts = c.decodeList(p3[0]) as unknown as number[]
       const arity = Number(c.decodeNat(p4[0]))
       const certKind = c.decodeStr(p4[1]) || "kernel-certified"
-      const ok = x86Sess.registerX86Morphism(fnHandle, bytes, tconsts, arity, { isTree: true, useMemo: true, certKind })
+      const ok = x86Sess.registerX86Morphism(fnHandle, bytes, tconsts, arity, { isTree: true, memWords: 256, useMemo: true, certKind })
       if (!ok) throw new Error("registerX86Morphism rejected view")
       return c.unit
     }),

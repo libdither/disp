@@ -55,7 +55,16 @@ describe.skipIf(!x86NativeAvailable())("Stage 3: Pure-Disp Outer Meta-Optimizati
           `open use raw "${join(ROOT, "lib/wasm/u64.disp")}"`,
           `open use raw "${join(ROOT, "lib/flywheel/meta_driver.disp")}"`,
           `open use raw "${join(ROOT, "lib/flywheel/meta_spec.disp")}"`,
+          `open use raw "${join(ROOT, "lib/flywheel/meta_outer.disp")}"`,
           `_builtin_peeps := meta_builtin_x86_peeps`,
+          `_default_eg_rules := meta_default_eg_rules`,
+          `_check_eg_synth := meta_check_eg_rules_synth`,
+          `_check_peeps_synth := meta_check_peeps_synth`,
+          `_peep_mov0 := xp_rule_mov0_to_xor`,
+          `_peep_add0 := xp_rule_add0_elim`,
+          `_should_promote := meta_outer_should_promote`,
+          `_mk_eval := MetaOuterEval.new`,
+          `_u64_of_nat := U64.of_nat`,
           `_apply_fn := meta_apply_x86_peeps_fn`,
           `_apply_mod := meta_apply_x86_peeps_mod`,
           `_eg_opt_with := meta_eg_opt_mod_with`,
@@ -72,7 +81,6 @@ describe.skipIf(!x86NativeAvailable())("Stage 3: Pure-Disp Outer Meta-Optimizati
           `  pair("Ins", pair("MovReg", pair(Reg.RAX, Reg.RBX))),`,
           `  pair("Ins", pair("Load", pair(Reg.RCX, pair(Reg.RSP, 16)))),`,
           `  pair("Ins", pair("Store", pair(Reg.RSP, pair(16, Reg.RCX)))),`,
-          `  pair("Ins", pair("AddImm32", pair(Reg.RDX, 0))),`,
           `  pair("Ins", pair("Ret", t))`,
           `]`,
         ].join("\n") + "\n",
@@ -90,13 +98,29 @@ describe.skipIf(!x86NativeAvailable())("Stage 3: Pure-Disp Outer Meta-Optimizati
       const optSynth = s.apply(s.apply(defOf("_apply_fn"), defOf("_builtin_peeps")), origSynth)
       const origList = decodeList(s, origSynth)
       const optList = decodeList(s, optSynth)
-      expect(origList.length).toBe(7)
+      expect(origList.length).toBe(6)
       expect(optList.length).toBe(3) // MovReg(RBX, RAX), Load(RCX, [RSP+16]), Ret
       const synthTvOk = decodeBool(
         s,
         s.apply(s.apply(harness.verifyX86PseudoOptFn as unknown as Tree, origSynth), optSynth),
       )
       expect(synthTvOk).toBe(true)
+
+      // 1b) Universal synthetic soundness pre-checks (`meta_check_eg_rules_synth` & `meta_check_peeps_synth`):
+      //     accept all sound defaults and reject unsound/flag-clobbering rules EVEN WITHOUT held-out targets!
+      expect(decodeStr(s, decodePair(s, s.apply(defOf("_check_eg_synth"), defOf("_default_eg_rules")))[0])).toBe("Ok")
+      expect(
+        decodeStr(
+          s,
+          decodePair(s, s.apply(s.apply(defOf("_check_peeps_synth"), harness.verifyX86PseudoOptFn as unknown as Tree), defOf("_builtin_peeps")))[0],
+        ),
+      ).toBe("Ok")
+      // Flag-clobbering `mov0_to_xor` and `add0_elim` MUST be rejected by the live-flags synthetic witness!
+      for (const badPeep of [defOf("_peep_mov0"), defOf("_peep_add0")]) {
+        const oneList = s.fork(badPeep, s.leaf())
+        const res = s.apply(s.apply(defOf("_check_peeps_synth"), harness.verifyX86PseudoOptFn as unknown as Tree), oneList)
+        expect(decodeStr(s, decodePair(s, res)[0])).toBe("Err")
+      }
 
       // 2) Real module `lib/raw_util.disp:raw_rev`: sound built-in peeps pass `x86_verify_lower_mod` & match silicon outputs
       const modRes = runNativeFile(fe, join(ROOT, "lib/raw_util.disp"), { raw: true })
@@ -143,7 +167,7 @@ describe.skipIf(!x86NativeAvailable())("Stage 3: Pure-Disp Outer Meta-Optimizati
       for (const a of [foModH, trampH, badFnsH, badBytesH, tconstsH]) badTv = s.apply(badTv, a)
       expect(decodeBool(s, badTv)).toBe(false)
 
-      // 4) Unsound e-graph rule (`Fst(x) -> Snd(x)`) parsed via Disp patch MUST FAIL `Fo.verify_opt_mod`!
+      // 4) Unsound e-graph rules (`Fst(x) -> Snd(x)` AND `Not(Not(x)) -> x`) MUST FAIL universal synthetic check AND `Fo.verify_opt_mod`!
       const badEgPatch = [
         "```disp",
         "add_eg_rules := [eg_rule(eg_pnode(\"Fst\", [eg_pvar(\"x\")]), eg_pnode(\"Snd\", [eg_pvar(\"x\")]))]",
@@ -154,26 +178,84 @@ describe.skipIf(!x86NativeAvailable())("Stage 3: Pure-Disp Outer Meta-Optimizati
       expect(decodeStr(s, egTagH)).toBe("Ok")
       const [, egS1] = decodePair(s, egSpecH)
       const [badEgRulesH] = decodePair(s, egS1)
+      expect(decodeStr(s, decodePair(s, s.apply(defOf("_check_eg_synth"), badEgRulesH))[0])).toBe("Err")
       const badEgModH = s.apply(s.apply(defOf("_eg_opt_with"), badEgRulesH), foModH)
       expect(badEgModH).not.toBe(foModH)
       const idRemapH = s.apply(defOf("_id_remap"), foModH)
       const egCertH = s.apply(s.apply(s.apply(harness.verifyOptModFn as unknown as Tree, foModH), badEgModH), idRemapH)
       expect(decodeBool(s, egCertH)).toBe(false)
 
-      // 5) Lossless `meta_spec_to_disp` -> `meta_load_spec_disp` exact round-trip (built-in + custom `xp_rule` + `eg_rules`)
+      // Even an UNUSED unsound rule like `Not(Not(x)) -> x` (false on `Fork(t, stem(t))`) fails universal check!
+      const badNotNotPatch = [
+        "```disp",
+        "add_eg_rules := [eg_rule(eg_pnode(\"Not\", [eg_pnode(\"Not\", [eg_pvar(\"x\")])]), eg_pvar(\"x\"))]",
+        "```",
+      ].join("\n")
+      const [, nnSpecH] = decodePair(s, s.apply(s.apply(defOf("_parse_patch"), encodeStr(s, badNotNotPatch)), minSpecH))
+      const [nnRulesH] = decodePair(s, decodePair(s, nnSpecH)[1])
+      expect(decodeStr(s, decodePair(s, s.apply(defOf("_check_eg_synth"), nnRulesH))[0])).toBe("Err")
+
+      // 4b) `x86_peeps` composes cleanly on top of `use_memo` (`optFoModPseudosMemoFn` + `verifyX86LowerModMemoFn`)
+      const memoPsRes = s.apply(harness.optFoModPseudosMemoFn as unknown as Tree, foModH)
+      const [mTrampFnsH, mTcH] = decodePair(s, memoPsRes)
+      const [mTrampH, mOptFnsH] = decodePair(s, mTrampFnsH)
+      const mSoundFnsH = s.apply(s.apply(defOf("_apply_mod"), defOf("_builtin_peeps")), mOptFnsH)
+      const mSoundBytesH = s.apply(s.apply(harness.assemblePseudosFn as unknown as Tree, mTrampH), mSoundFnsH)
+      let mSoundTv = harness.verifyX86LowerModMemoFn as unknown as Tree
+      for (const a of [foModH, mTrampH, mSoundFnsH, mSoundBytesH, mTcH]) mSoundTv = s.apply(mSoundTv, a)
+      expect(decodeBool(s, mSoundTv)).toBe(true)
+
+      // 5) Lossless `meta_spec_to_disp` -> `meta_load_spec_disp` exact round-trip (incl. 64-bit `xp_u64_hex` + CPU model params!)
       const defSpecH = s.apply(defOf("_spec_default"), harness.defaultCpuModelH as unknown as Tree)
       const richPatch = [
         "```disp",
+        "cpu_load_lat := 6",
+        "cpu_branch_lat := 2",
         "enable_peep := \"dup_mov_cancel\"",
-        "add_x86_peeps := [xp_rule(\"custom_self_mov\", [xp_ins(\"MovReg\", xp_pair(xp_var(\"r\"), xp_var(\"r\")))], [])]",
+        "add_x86_peeps := [",
+        "  xp_rule(\"custom_self_mov\", [xp_ins(\"MovReg\", xp_pair(xp_var(\"r\"), xp_var(\"r\")))], []),",
+        "  xp_rule(\"max_u64_noop\", [xp_ins(\"MovImm\", xp_pair(xp_var(\"r\"), xp_u64_hex(\"0xffffffffffffffff\"))), xp_ins(\"MovReg\", xp_pair(xp_var(\"r\"), xp_var(\"r\")))], [xp_ins(\"MovImm\", xp_pair(xp_var(\"r\"), xp_u64_hex(\"0xffffffffffffffff\")))])",
+        "]",
         "```",
       ].join("\n")
       const [, richSpecH] = decodePair(s, s.apply(s.apply(defOf("_parse_patch"), encodeStr(s, richPatch)), defSpecH))
       const dispTxtH = s.apply(defOf("_spec_to_disp"), richSpecH)
+      const dispTxt = decodeStr(s, dispTxtH)
+      expect(dispTxt).toContain("xp_u64_hex(\"0xffffffffffffffff\")")
+      expect(dispTxt).toContain("cpu_load_lat := 6")
+      expect(dispTxt).toContain("cpu_branch_lat := 2")
       const rtRes = s.apply(s.apply(defOf("_load_spec_disp"), dispTxtH), harness.defaultCpuModelH as unknown as Tree)
       const [rtTagH, rtSpecH] = decodePair(s, rtRes)
       expect(decodeStr(s, rtTagH)).toBe("Ok")
       expect(rtSpecH).toBe(richSpecH)
+
+      // 6) Promotion hysteresis (`meta_outer_should_promote` with `min_improve_pct = 102`):
+      //    rejects <2% jitter (1000 -> 990), promotes >=2% speedup (1000 -> 975) & strict byte shrink at <= cycles
+      const mkEv = (sc: number, cyc: number, bytes: number): Tree => {
+        let cur = defOf("_mk_eval")
+        const args: Tree[] = [
+          s.fork(encodeStr(s, "Some"), encodeNat(s, sc)),
+          s.apply(defOf("_u64_of_nat"), encodeNat(s, cyc)),
+          encodeNat(s, bytes),
+          s.leaf(),
+          encodeStr(s, ""),
+          s.leaf(),
+        ]
+        for (const a of args) cur = s.apply(cur, a)
+        return cur
+      }
+      const evInc = mkEv(1000, 1000, 500)
+      const evJitter = mkEv(990, 990, 500)
+      const evReal = mkEv(975, 975, 500)
+      const evSmaller = mkEv(1000, 1000, 480)
+      const checkProm = (cand: Tree): boolean => {
+        let cur = defOf("_should_promote")
+        for (const a of [s.leaf(), encodeNat(s, 102), evInc, cand]) cur = s.apply(cur, a)
+        return decodeBool(s, cur)
+      }
+      expect(checkProm(evJitter)).toBe(false)
+      expect(checkProm(evReal)).toBe(true)
+      expect(checkProm(evSmaller)).toBe(true)
     } finally {
       compiler.dispose()
       ws.dispose()
@@ -373,7 +455,7 @@ if (!prompt.includes("REJECTED")) {
     "tactic_sched := [\\"base\\", \\"opt\\", \\"inline+opt\\", \\"egraph+opt\\"]",
     "add_eg_rules := [",
     "  eg_rule(eg_pnode(\\"Fst\\", [eg_pnode(\\"Fork\\", [eg_pvar(\\"l\\"), eg_pvar(\\"r\\")])]), eg_pvar(\\"l\\")),",
-    "  eg_rule(eg_pnode(\\"Not\\", [eg_pnode(\\"Not\\", [eg_pvar(\\"x\\")])]), eg_pvar(\\"x\\"))",
+    "  eg_rule(eg_pnode(\\"Not\\", [eg_pnode(\\"Not\\", [eg_pnode(\\"Not\\", [eg_pvar(\\"x\\")])])]), eg_pnode(\\"Not\\", [eg_pvar(\\"x\\")]))",
     "]",
     "enable_peep := \\"dup_mov_cancel\\"",
     "\`\`\`",
