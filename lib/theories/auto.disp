@@ -815,6 +815,10 @@ raw let rec synth_goal := {row, fl, init_d, depth, has_snd, ctx, goal} =>
 		}
 	}
 
+/// Untrusted cert-generator over an explicit `(ctx, goal)`: returns `Some(pf)` or `None` (`t`).
+raw auto_cert_goal := {row, depth, fuel, ctx, goal} =>
+	synth_goal(row, fuel, depth, depth, false, ctx, goal)
+
 /// Untrusted cert-generator in an ambient verified `env`: returns `Some(pf)` or `None` (`t`).
 raw auto_cert_env := {row, depth, fuel, env, T, v} =>
 	synth_goal(row, fuel, depth, depth, false, Ctx.new(env, 0), Goal.new(Mach.MDone(v_conc(T)), Mach.MDone(v_conc(v))))
@@ -835,7 +839,10 @@ raw rec auto_cert_module_go := {row, depth, fuel, env, entries} =>
 		else {
 			let (_name, T, v) := entry
 			let pf_o0 := auto_cert_env(row, depth, fuel, env.with_facts(nil), T, v)
-			let pf_o := if (is_stem(pf_o0)) { pf_o0 } else { auto_cert_env(row, depth, fuel, env, T, v) }
+			let pf_o :=
+				if (is_stem(pf_o0)) { pf_o0 }
+				else if (is_nil(env.facts)) { t }
+				else { auto_cert_env(row, depth, fuel, env, T, v) }
 			if (is_stem(pf_o)) {
 				let rest_o := auto_cert_module_go(row, depth, fuel, Ty.assume_verified(fuel, env, T, v), rest)
 				if (is_stem(rest_o)) { t(cons(stem_child(pf_o), stem_child(rest_o))) }

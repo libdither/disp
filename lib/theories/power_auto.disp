@@ -1,0 +1,300 @@
+// ============================================================================
+// Opt-In Power-Hierarchy Proof Synthesizer (`lib/theories/power_auto.disp`)
+// lint-allow-file(no-tree-type, no-raw-tag-pair, max-params, max-line-length, max-nesting-depth, inline-single-use-lambda)
+// ============================================================================
+// UNTRUSTED companion synthesizer for `core/power_kernels.disp` (never imported
+// by `core/kernel.disp`!). Automatically synthesizes `Eff` proof trees targeting
+// all 10 monotone extension handler layers `H_SUPER .. H_VOPENKA` (plus core
+// fallback via `lib/theories/auto.disp`), and verifies every synthesized proof
+// directly through `check_power(stack, fuel, T, v, pf)` (`eff_engine`).
+
+raw open use raw "../../core/primitives.disp"
+raw open use raw "../../core/eff.disp"
+raw open use raw "../../core/sym_machine.disp"
+raw open use "../../core/kernel.disp"
+raw open use "../../core/power_kernels.disp"
+raw open use raw "auto.disp"
+
+// ---- 1. Monotone Tier Indices (0..10) & Stack Dispatch ----
+
+raw TIER_FULL      := 0
+raw TIER_SUPER     := 1
+raw TIER_MAHLO     := 2
+raw TIER_PI3       := 3
+raw TIER_IMPRED    := 4
+raw TIER_CLASSICAL := 5
+raw TIER_TG        := 6
+raw TIER_LC_MAHLO  := 7
+raw TIER_MEAS      := 8
+raw TIER_WOODIN    := 9
+raw TIER_VOPENKA   := 10
+
+raw power_stack_of_tier := {tier} =>
+	if (tier == 0) { H_FULL }
+	else if (tier == 1) { H_SUPER }
+	else if (tier == 2) { H_MAHLO }
+	else if (tier == 3) { H_PI3 }
+	else if (tier == 4) { H_IMPRED }
+	else if (tier == 5) { H_CLASSICAL }
+	else if (tier == 6) { H_TG }
+	else if (tier == 7) { H_LC_MAHLO }
+	else if (tier == 8) { H_MEAS }
+	else if (tier == 9) { H_WOODIN }
+	else { H_VOPENKA }
+
+/// Find the minimal `OP_*` tag that authorizes `Pi`-intro over extension universe `A` at `<= tier`.
+/// Returns `Some(op_tag)` or `None` (`t`).
+raw let ext_pi_op_tag := {tier, fl, env, A} =>
+	if (nat_le(1, tier) && is_ext_unit(fl, env, TY_SUPER_UNIV, A)) { t(OP_SUPER) }
+	else if (nat_le(2, tier) && is_ext_unit(fl, env, TY_MAHLO, A)) { t(OP_MAHLO) }
+	else if (nat_le(3, tier) && is_ext_unit(fl, env, TY_PI3, A)) { t(OP_PI3) }
+	else if (nat_le(4, tier) && is_ext_unit(fl, env, TY_IPROP, A)) { t(OP_IMPRED) }
+	else if (nat_le(5, tier) && is_set_univ_v(fl, env, A)) { t(OP_CLASSICAL) }
+	else if (nat_le(6, tier) && is_ext_val(fl, env, TY_GROTH, A)) { t(OP_TG) }
+	else if (nat_le(7, tier) && is_ext_unit(fl, env, TY_BIG_MAHLO, A)) { t(OP_LC_MAHLO) }
+	else if (nat_le(8, tier) && is_ext_unit(fl, env, TY_MEAS, A)) { t(OP_MEAS) }
+	else if (nat_le(9, tier) && is_ext_unit(fl, env, TY_WOODIN, A)) { t(OP_WOODIN) }
+	else if (nat_le(10, tier) && is_ext_unit(fl, env, TY_VOPENKA, A)) { t(OP_VOPENKA) }
+	else { t }
+
+// ---- 2. Recursive Extension Proof Synthesizer ----
+
+raw let synth_ext_univ_fam := {go, fl, ctx, U_v, A, fam, op_tag, sub} => {
+	let u_ty := Mach.MDone(U_v)
+	let ra := go(ctx, Goal.new(u_ty, Mach.MDone(A)))
+	if (is_stem(ra)) {
+		let rb :=
+			if (v_k_shaped(fam)) {
+				go(ctx, Goal.new(u_ty, Mach.MDone(v_right(fam))))
+			} else {
+				let u := ctx.next
+				go(Ctx.new(ext_assume(fl, ctx.env, A, u), succ(u)), Goal.new(u_ty, Mach.MRun(fam, v_sym(u), nil)))
+			}
+		if (is_stem(rb)) { t(ext_pf2(op_tag, sub, fl, stem_child(ra), stem_child(rb))) }
+		else { t }
+	} else { t }
+}
+
+raw let synth_ext_univ_closure := {go, fl, ctx, U_v, vv, op_tag} =>
+	if (Ty.is_pred(fl, vv)) { t(ext_pf0(op_tag, SUB_PRED, fl)) }
+	else if (is_stem(Ty.wait_pair(fl, ctx.env, Eq_h, vv))) { t(ext_pf0(op_tag, SUB_EQ, fl)) }
+	else if let Stem((A, fam)) = Ty.wait_pair(fl, ctx.env, Sigma_h, vv) {
+		synth_ext_univ_fam(go, fl, ctx, U_v, A, fam, op_tag, SUB_PAIR)
+	}
+	else if let Stem((A, fam)) = Ty.wait_pair(fl, ctx.env, Pi_h, vv) {
+		synth_ext_univ_fam(go, fl, ctx, U_v, A, fam, op_tag, SUB_FN)
+	}
+	else if let Stem((A, fam)) = Ty.wait_pair(fl, ctx.env, W_h, vv) {
+		synth_ext_univ_fam(go, fl, ctx, U_v, A, fam, op_tag, SUB_W)
+	}
+	else if let Val.VSym(y) = vv {
+		if (env_has_pair(ctx.env.facts, EXT_L_UNIV, y, U_v)) { t(ext_pf0(op_tag, SUB_VAR, fl)) }
+		else { t }
+	}
+	else { t }
+
+raw let synth_subuniv_form := {go, fl, ctx, U_v, vv, op_tag} =>
+	if let Stem(ab) = ext_ty_dat(fl, ctx.env, TY_SUB_UNIV, vv) {
+		if (v_is_fork(ab)) {
+			let r1 := go(ctx, Goal.new(Mach.MDone(U_v), Mach.MDone(v_left(ab))))
+			if (is_stem(r1)) {
+				let r2 := go(ctx, Goal.new(Mach.MDone(U_v), Mach.MDone(v_right(ab))))
+				if (is_stem(r2)) { t(ext_pf2(op_tag, SUB_SUBUNIV, fl, stem_child(r1), stem_child(r2))) }
+				else { t }
+			} else { t }
+		} else { t }
+	} else { t }
+
+raw let synth_groth_form := {go, fl, ctx, U_v, vv, op_tag} =>
+	if let Stem(X) = ext_ty_dat(fl, ctx.env, TY_GROTH, vv) {
+		let rx := go(ctx, Goal.new(Mach.MDone(U_v), Mach.MDone(X)))
+		if (is_stem(rx)) { t(ext_pf1(op_tag, SUB_NEXT_GROTH, fl, stem_child(rx))) }
+		else { t }
+	} else { t }
+
+/// Main recursive synthesizer for all 10 power-hierarchy tiers (`H_SUPER .. H_VOPENKA`) + core fallback.
+raw rec power_synth_goal := {tier, depth, fl, ctx, goal} =>
+	if (is_zero(fl)) { t }
+	else if (env_pruned(ctx.env)) { t(ProofOp.Pure_Check(0)) }
+	else {
+		let fl1 := nat_pred(fl)
+		let go := {c, g} => power_synth_goal(tier, depth, fl1, c, g)
+		let core_fallback := {c, g} =>
+			auto_cert_goal(ROW_FULL, depth, fl, Ctx.new(strip_ext_env(c.env), c.next), g)
+		if let Stem((tv, vv)) = eval_goal(fl, ctx.env, goal, fl) {
+			// 1. Abstract extension variable `y : X` where `X : U` is in `EXT_L_UNIV`
+			if (nat_le(1, tier) && ext_abs_var(ctx, tv, vv)) {
+				t(ext_pf0(OP_SUPER, SUB_ABS_VAR, fl))
+			}
+			// 2. Classical LEM `((P -> Empty) -> Empty) -> P` with `lem_witness` (`tier >= 5`)
+			else if (nat_le(5, tier) && check_eq_go(fl, ctx.env, vv, v_conc(lem_witness)) == EQ_YES &&
+				is_stem(Ty.wait_pair(fl, ctx.env, Pi_h, tv))) {
+				let (dom, fam) := stem_child(Ty.wait_pair(fl, ctx.env, Pi_h, tv))
+				if (v_k_shaped(fam)) {
+					let P := v_right(fam)
+					let empty_v := v_conc(Empty)
+					let expected_dom := Ty.v_fn(Ty.v_fn(P, empty_v), empty_v)
+					if (check_eq_go(fl, ctx.env, dom, expected_dom) == EQ_YES) {
+						let rp := go(ctx, Goal.new(Mach.MDone(v_conc(IProp)), Mach.MDone(P)))
+						if (is_stem(rp)) { t(ext_pf1(OP_CLASSICAL, SUB_LEM, fl, stem_child(rp))) }
+						else { core_fallback(ctx, goal) }
+					} else { core_fallback(ctx, goal) }
+				} else { core_fallback(ctx, goal) }
+			}
+			// 3. Polymorphic `Pi(A, fam)` over an extension universe or abstract `X : U`
+			else if let Stem((A0, fam)) = Ty.wait_pair(fl, ctx.env, Pi_h, tv) {
+				let A := Env.resolve(ctx.env, fl, A0)
+				let op_o := ext_pi_op_tag(tier, fl, ctx.env, A)
+				if (is_stem(op_o)) {
+					let u := ctx.next
+					let env1 := ctx.env.push_fact(pair(EXT_L_UNIV, pair(u, A)))
+					let rb := go(Ctx.new(env1, succ(u)), Goal.new(Mach.MRun(fam, v_sym(u), nil), Mach.MRun(vv, v_sym(u), nil)))
+					if (is_stem(rb)) { t(ext_pf1(stem_child(op_o), SUB_PI_INTRO, fl, stem_child(rb))) }
+					else { t }
+				} else if (nat_le(1, tier) && v_is_sym(A) && is_stem(env_lookup_tagged(ctx.env.facts, EXT_L_UNIV, A.snd))) {
+					let u := ctx.next
+					let env1 := ctx.env.push_fact(pair(EXT_L_ABS, pair(u, A.snd)))
+					let rb := go(Ctx.new(env1, succ(u)), Goal.new(Mach.MRun(fam, v_sym(u), nil), Mach.MRun(vv, v_sym(u), nil)))
+					if (is_stem(rb)) { t(ext_pf1(OP_SUPER, SUB_PI_INTRO, fl, stem_child(rb))) }
+					else { t }
+				} else {
+					core_fallback(ctx, goal)
+				}
+			}
+			// 4. Tier 1: `SuperUniv` & `SubUniv(A, B)`
+			else if (nat_le(1, tier) && is_ext_unit(fl, ctx.env, TY_SUPER_UNIV, tv)) {
+				if (is_core_univ_v(fl, ctx.env, vv)) { t(ext_pf0(OP_SUPER, SUB_UNIV_INTRO, fl)) }
+				else if (is_ext_val(fl, ctx.env, TY_SUB_UNIV, vv)) { synth_subuniv_form(go, fl, ctx, tv, vv, OP_SUPER) }
+				else { synth_ext_univ_closure(go, fl, ctx, tv, vv, OP_SUPER) }
+			}
+			else if (nat_le(1, tier) && is_ext_val(fl, ctx.env, TY_SUB_UNIV, tv)) {
+				let ab := stem_child(ext_ty_dat(fl, ctx.env, TY_SUB_UNIV, tv))
+				if (v_is_fork(ab) && (check_eq_go(fl, ctx.env, vv, v_left(ab)) == EQ_YES || check_eq_go(fl, ctx.env, vv, v_right(ab)) == EQ_YES)) {
+					t(ext_pf0(OP_SUPER, SUB_SEED, fl))
+				} else { synth_ext_univ_closure(go, fl, ctx, tv, vv, OP_SUPER) }
+			}
+			// 5. Tier 2: `Mahlo` & `SubMahlo(F)`
+			else if (nat_le(2, tier) && is_ext_unit(fl, ctx.env, TY_MAHLO, tv)) {
+				if (is_small_or_sup_v(fl, ctx.env, vv)) { t(ext_pf0(OP_MAHLO, SUB_LOWER_UNIV, fl)) }
+				else if (is_ext_val(fl, ctx.env, TY_SUB_UNIV, vv)) { synth_subuniv_form(go, fl, ctx, tv, vv, OP_MAHLO) }
+				else if let Stem(F) = ext_ty_dat(fl, ctx.env, TY_SUB_MAHLO, vv) {
+					let rf := go(ctx, Goal.new(Mach.MDone(Ty.v_fn(tv, tv)), Mach.MDone(F)))
+					if (is_stem(rf)) { t(ext_pf1(OP_MAHLO, SUB_SUBMAHLO, fl, stem_child(rf))) } else { t }
+				}
+				else { synth_ext_univ_closure(go, fl, ctx, tv, vv, OP_MAHLO) }
+			}
+			else if (nat_le(2, tier) && is_ext_val(fl, ctx.env, TY_SUB_MAHLO, tv)) {
+				if (is_small_or_sup_v(fl, ctx.env, vv)) { t(ext_pf0(OP_MAHLO, SUB_LOWER_UNIV, fl)) }
+				else { synth_ext_univ_closure(go, fl, ctx, tv, vv, OP_MAHLO) }
+			}
+			// 6. Tier 3: `Pi3Univ`
+			else if (nat_le(3, tier) && is_ext_unit(fl, ctx.env, TY_PI3, tv)) {
+				if (is_upto_mahlo_v(fl, ctx.env, vv)) { t(ext_pf0(OP_PI3, SUB_LOWER_UNIV, fl)) }
+				else if (is_ext_val(fl, ctx.env, TY_SUB_UNIV, vv)) { synth_subuniv_form(go, fl, ctx, tv, vv, OP_PI3) }
+				else if let Stem(F) = ext_ty_dat(fl, ctx.env, TY_SUB_MAHLO, vv) {
+					let m_v := v_conc(Mahlo)
+					let rf := go(ctx, Goal.new(Mach.MDone(Ty.v_fn(m_v, m_v)), Mach.MDone(F)))
+					if (is_stem(rf)) { t(ext_pf1(OP_PI3, SUB_SUBMAHLO, fl, stem_child(rf))) } else { t }
+				}
+				else { synth_ext_univ_closure(go, fl, ctx, tv, vv, OP_PI3) }
+			}
+			// 7. Tier 4: Impredicative `IProp`
+			else if (nat_le(4, tier) && is_ext_unit(fl, ctx.env, TY_IPROP, tv)) {
+				if (Ty.is_pred(fl, vv)) { t(ext_pf0(OP_IMPRED, SUB_PRED, fl)) }
+				else if (is_stem(Ty.wait_pair(fl, ctx.env, Eq_h, vv))) { t(ext_pf0(OP_IMPRED, SUB_EQ, fl)) }
+				else if let Stem((A, fam)) = Ty.wait_pair(fl, ctx.env, Sigma_h, vv) {
+					synth_ext_univ_fam(go, fl, ctx, tv, A, fam, OP_IMPRED, SUB_PAIR)
+				}
+				else if let Stem((A0, fam)) = Ty.wait_pair(fl, ctx.env, Pi_h, vv) {
+					let A := Env.resolve(ctx.env, fl, A0)
+					let dom_ok :=
+						is_upto_iprop_v(fl, ctx.env, A) ||
+						Ty.is_pred(fl, A) ||
+						(if let Val.VSym(x) = A {
+							is_stem(env_lookup_tagged(ctx.env.facts, EXT_L_UNIV, x)) || is_stem(Env.univ(ctx.env, A))
+						} else { false })
+					if (dom_ok) {
+						let u_ty := Mach.MDone(tv)
+						let rb :=
+							if (v_k_shaped(fam)) { go(ctx, Goal.new(u_ty, Mach.MDone(v_right(fam)))) }
+							else {
+								let u := ctx.next
+								go(Ctx.new(ext_assume(fl, ctx.env, A, u), succ(u)), Goal.new(u_ty, Mach.MRun(fam, v_sym(u), nil)))
+							}
+						if (is_stem(rb)) { t(ext_pf1(OP_IMPRED, SUB_FORALL_IP, fl, stem_child(rb))) } else { t }
+					} else { t }
+				}
+				else if let Val.VSym(y) = vv {
+					if (env_has_pair(ctx.env.facts, EXT_L_UNIV, y, tv)) { t(ext_pf0(OP_IMPRED, SUB_VAR, fl)) } else { t }
+				}
+				else { t }
+			}
+			// 8. Tier 5: Classical `SetUniv(k)`
+			else if (nat_le(5, tier) && is_set_univ_v(fl, ctx.env, tv)) {
+				let lvl := stem_child(ext_set_level(fl, ctx.env, tv))
+				if (is_upto_iprop_v(fl, ctx.env, vv)) { t(ext_pf0(OP_CLASSICAL, SUB_LOWER_UNIV, fl)) }
+				else if let Stem(j) = ext_set_level(fl, ctx.env, vv) {
+					if (nat_lt(j, lvl)) { t(ext_pf0(OP_CLASSICAL, SUB_SET_CUMUL, fl)) } else { t }
+				}
+				else { synth_ext_univ_closure(go, fl, ctx, tv, vv, OP_CLASSICAL) }
+			}
+			// 9. Tier 6: Tarski-Grothendieck `GrothUniv(seed)`
+			else if (nat_le(6, tier) && is_ext_val(fl, ctx.env, TY_GROTH, tv)) {
+				let seed := stem_child(ext_ty_dat(fl, ctx.env, TY_GROTH, tv))
+				if (check_eq_go(fl, ctx.env, vv, seed) == EQ_YES &&
+					(is_upto_set_v(fl, ctx.env, seed) || is_ext_val(fl, ctx.env, TY_GROTH, seed))) {
+					t(ext_pf0(OP_TG, SUB_GROTH_IN, fl))
+				}
+				else if (is_upto_set_v(fl, ctx.env, vv)) { t(ext_pf0(OP_TG, SUB_LOWER_UNIV, fl)) }
+				else {
+					let cl := synth_ext_univ_closure(go, fl, ctx, tv, vv, OP_TG)
+					if (is_stem(cl)) { cl }
+					else if (is_ext_val(fl, ctx.env, TY_GROTH, seed)) {
+						let rn := go(ctx, Goal.new(Mach.MDone(seed), Mach.MDone(vv)))
+						if (is_stem(rn)) { t(ext_pf1(OP_TG, SUB_NEXT_GROTH, fl, stem_child(rn))) } else { t }
+					} else { t }
+				}
+			}
+			// 10. Tier 7: Classical Mahlo `BigMahlo`
+			else if (nat_le(7, tier) && is_ext_unit(fl, ctx.env, TY_BIG_MAHLO, tv)) {
+				if (is_upto_set_v(fl, ctx.env, vv)) { t(ext_pf0(OP_LC_MAHLO, SUB_LOWER_UNIV, fl)) }
+				else if (is_ext_val(fl, ctx.env, TY_GROTH, vv)) { synth_groth_form(go, fl, ctx, tv, vv, OP_LC_MAHLO) }
+				else { synth_ext_univ_closure(go, fl, ctx, tv, vv, OP_LC_MAHLO) }
+			}
+			// 11. Tier 8: Measurable `MeasUniv`
+			else if (nat_le(8, tier) && is_ext_unit(fl, ctx.env, TY_MEAS, tv)) {
+				if (is_upto_bm_v(fl, ctx.env, vv)) { t(ext_pf0(OP_MEAS, SUB_LOWER_UNIV, fl)) }
+				else if (is_ext_val(fl, ctx.env, TY_GROTH, vv)) { synth_groth_form(go, fl, ctx, tv, vv, OP_MEAS) }
+				else { synth_ext_univ_closure(go, fl, ctx, tv, vv, OP_MEAS) }
+			}
+			// 12. Tier 9: Woodin `WoodinUniv`
+			else if (nat_le(9, tier) && is_ext_unit(fl, ctx.env, TY_WOODIN, tv)) {
+				if (is_upto_meas_v(fl, ctx.env, vv)) { t(ext_pf0(OP_WOODIN, SUB_LOWER_UNIV, fl)) }
+				else if (is_ext_val(fl, ctx.env, TY_GROTH, vv)) { synth_groth_form(go, fl, ctx, tv, vv, OP_WOODIN) }
+				else { synth_ext_univ_closure(go, fl, ctx, tv, vv, OP_WOODIN) }
+			}
+			// 13. Tier 10: Vopenka `VopenkaUniv`
+			else if (nat_le(10, tier) && is_ext_unit(fl, ctx.env, TY_VOPENKA, tv)) {
+				if (is_upto_woodin_v(fl, ctx.env, vv)) { t(ext_pf0(OP_VOPENKA, SUB_LOWER_UNIV, fl)) }
+				else if (is_ext_val(fl, ctx.env, TY_GROTH, vv)) { synth_groth_form(go, fl, ctx, tv, vv, OP_VOPENKA) }
+				else { synth_ext_univ_closure(go, fl, ctx, tv, vv, OP_VOPENKA) }
+			}
+			// 14. Core `H_FULL` fallback via `lib/theories/auto.disp`
+			else {
+				core_fallback(ctx, goal)
+			}
+		} else {
+			core_fallback(ctx, goal)
+		}
+	}
+
+/// Untrusted power-hierarchy proof synthesizer: returns `Some(pf)` or `None` (`t`).
+raw power_cert := {tier, depth, fuel, T, v} =>
+	power_synth_goal(tier, depth, fuel, Ctx.new(empty_env, 0), Goal.new(Mach.MDone(v_conc(T)), Mach.MDone(v_conc(v))))
+
+/// Synthesize + verify directly via `core/power_kernels.disp`'s `check_power` (`eff_engine`).
+/// ZERO TRUST in `power_cert`: returns `true` ONLY when `check_power` accepts `pf`.
+raw power_check := {tier, depth, fuel, T, v} => {
+	let pf_o := power_cert(tier, depth, fuel, T, v)
+	is_stem(pf_o) && check_power(power_stack_of_tier(tier), fuel, T, v, stem_child(pf_o)) == true
+}

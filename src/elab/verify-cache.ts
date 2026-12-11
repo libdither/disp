@@ -98,8 +98,10 @@ const HEX64 = /^[0-9a-f]{64}$/
 
 const kernelLocksCache = new Map<string, TrustedKernelLocks | null>()
 const sessionProvenance = new WeakMap<object, ModuleProvenance[]>()
-// Per-session Merkle hash memo (identical tree handles hash once per session).
+// Per-session Merkle hash & small-Nat Peano memos (identical tree handles hash/encode/decode once per session).
 const sessionHashMemo = new WeakMap<object, Map<unknown, string>>()
+const sessionNatEncodeMemo = new WeakMap<object, Map<number, unknown>>()
+const sessionNatDecodeMemo = new WeakMap<object, Map<unknown, number>>()
 
 function sha256(s: string): string {
   return createHash("sha256").update(s).digest("hex")
@@ -272,9 +274,11 @@ export function isPinnedRootHash(hash: string, root = repoRoot()): boolean {
   return hash === locks.rootSha256 || (locks.rowRootSha256 != null && hash === locks.rowRootSha256)
 }
 
-/// Drop per-session Merkle hash memo (call before `endScope`, which may recycle arena handle IDs).
+/// Drop per-session Merkle hash & Nat memos (call before `endScope`, which may recycle arena handle IDs).
 export function clearSessionHashMemo(session: object): void {
   sessionHashMemo.delete(session)
+  sessionNatEncodeMemo.delete(session)
+  sessionNatDecodeMemo.delete(session)
 }
 
 /// DAG-memoized Merkle SHA-256 of a tree handle (bit-identical to `core/export.ts` and `src/opt/store.ts`).
@@ -289,13 +293,25 @@ export function sessionHashTree<H>(session: Session<H>, handle: H): string | nul
 }
 
 /// Decode a Disp Peano Nat tree (`leaf = 0`, `fork(leaf, n) = n + 1`) bounded by `max`.
+/// Memoized per session so repeated `seed_fuel` (`16384`) decodes avoid 32k FFI calls per module.
 export function decodeSmallNat<H>(session: Session<H>, handle: H, fallback: number, max = 100_000): number {
   if (!session.classify) return fallback
+  const skey = session as unknown as object
+  let memo = sessionNatDecodeMemo.get(skey)
+  if (!memo) {
+    memo = new Map()
+    sessionNatDecodeMemo.set(skey, memo)
+  }
+  const hit = memo.get(handle)
+  if (hit !== undefined) return hit <= max ? hit : fallback
   let cur = handle
   let n = 0
   while (n <= max) {
     const c = session.classify(cur)
-    if (c.tag === "leaf") return n
+    if (c.tag === "leaf") {
+      memo.set(handle, n)
+      return n
+    }
     if (c.tag === "fork" && session.classify(c.left).tag === "leaf") {
       cur = c.right
       n++
@@ -307,10 +323,20 @@ export function decodeSmallNat<H>(session: Session<H>, handle: H, fallback: numb
 }
 
 /// Encode a JS non-negative integer as a Disp Peano Nat tree (`0 = leaf`, `n+1 = fork(leaf, n)`).
+/// Memoized per session so repeated `seed_fuel` (`16384`) encodes reuse one hash-consed spine.
 export function encodeSmallNat<H>(session: Session<H>, n: number): H {
+  const skey = session as unknown as object
+  let memo = sessionNatEncodeMemo.get(skey)
+  if (!memo) {
+    memo = new Map()
+    sessionNatEncodeMemo.set(skey, memo)
+  }
+  const hit = memo.get(n)
+  if (hit !== undefined) return hit as H
   let acc = session.leaf()
   const leaf = session.leaf()
   for (let i = 0; i < n; i++) acc = session.fork(leaf, acc)
+  memo.set(n, acc)
   return acc
 }
 

@@ -67,7 +67,7 @@ function findTestFiles(dir: string, rel = ""): string[] {
 // Relative runtime weights (measured CI cold seconds) for LPT sharding so CI shards
 // finish evenly instead of stacking heavy proof files onto one shard.
 const FILE_WEIGHTS: Record<string, number> = {
-  "tests/x86_pcm_proofs.test.disp": 1085,
+  "tests/x86_pcm_proofs.test.disp": 1400,
   "tests/presheaf_ext.test.disp": 545,
   "search/repr_binnat.test.disp": 490,
   "x86/proofs.test.disp": 430,

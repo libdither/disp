@@ -227,7 +227,7 @@ export type EnumVariantMeta = { enumType: string; tag: string; fieldTypes: (Expr
 // Unified record body member — shared by file bodies and inline { ... } recValues.
 // "field" (name := expr) is exported; "let" is private; "test"/"open" are side-effects.
 export type RecMember =
-  | { tag: "field"; name: string; type: Expr | null; docType?: Expr; value: Expr | null; pun?: boolean; head?: Expr; line?: number; endLine?: number; isRaw?: boolean; isRec?: boolean; isMutual?: boolean; recordField?: { type: string; field: string; fieldType: Expr | null; generated?: boolean }; enumVariant?: EnumVariantMeta }
+  | { tag: "field"; name: string; type: Expr | null; docType?: Expr; value: Expr | null; proof?: Expr; pun?: boolean; head?: Expr; line?: number; endLine?: number; isRaw?: boolean; isRec?: boolean; isMutual?: boolean; recordField?: { type: string; field: string; fieldType: Expr | null; generated?: boolean }; enumVariant?: EnumVariantMeta }
   | { tag: "let"; name: string; type: Expr | null; body: Expr; isRaw?: boolean }
   | { tag: "bind"; name: string; expr: Expr; isRaw?: boolean }
   | { tag: "test"; lhs: Expr; rhs: Expr; line?: number; endLine?: number; isRaw?: boolean }
@@ -739,7 +739,8 @@ const makeApp = (atomP: P<Expr>, allowBrace = true): P<Expr> => (ts, i) => {
     result = more.v
     pos = more.pos
   }
-  if (startsAtom(ts[pos])) return err(`line ${tokLine(ts, pos)}: application is written f(x), not f x`, pos)
+  const nextTokAfterApp = ts[pos]
+  if (startsAtom(nextTokAfterApp) && !(nextTokAfterApp.t === "id" && nextTokAfterApp.v === "by")) return err(`line ${tokLine(ts, pos)}: application is written f(x), not f x`, pos)
   return ok(result, pos)
 }
 const app: P<Expr> = makeApp(atom)
@@ -1579,7 +1580,7 @@ const bindWrap = (ann: { ty: Expr } | null | undefined, value: Expr, recName: st
   const outerParams = groups.slice(0, -1).flat()
   return outerParams.length === 0 ? loop : { tag: "binder", fat: true, params: outerParams, body: loop }
 }
-const makeFieldP = (valParser: P<Expr>, allowQualified = false, ownerType?: string): P<{ tag: "field"; name: string; type: Expr | null; docType?: Expr; value: Expr; faced?: boolean; keyExpr?: Expr; recordField?: { type: string; field: string; fieldType: Expr | null }; line?: number; endLine?: number }> =>
+const makeFieldP = (valParser: P<Expr>, allowQualified = false, ownerType?: string): P<{ tag: "field"; name: string; type: Expr | null; docType?: Expr; value: Expr; proof?: Expr; faced?: boolean; keyExpr?: Expr; recordField?: { type: string; field: string; fieldType: Expr | null }; line?: number; endLine?: number }> =>
   nl((ts, i) => {
     // `#name := v` marks the record's FACE field (compiled through the
     // scope-bound `faced` former; see the recValue case in expr.ts).
@@ -1613,13 +1614,26 @@ const makeFieldP = (valParser: P<Expr>, allowQualified = false, ownerType?: stri
       asnP, skipNl, lazy(() => valParser))(ts, i)
     if (!r.ok) return r
     const [hash, key, ann, asn, , value] = r.v
+    let pos = r.pos
+    let proof: Expr | undefined
+    const checkedType = ann && !ann.doc ? ann.ty : null
+    const byTok = ts[pos]
+    if (checkedType !== null && byTok?.t === "id" && byTok.v === "by") {
+      const afterBy = skipNl(ts, pos + 1).pos
+      const pfR = valParser(ts, afterBy)
+      if (!pfR.ok) return err(`line ${tokLine(ts, pos)}: expected proof expression after 'by'`, pos)
+      proof = pfR.v
+      pos = pfR.pos
+    }
     return ok({
       tag: "field" as const, name: key.name, keyExpr: key.keyExpr,
-      type: ann && !ann.doc ? ann.ty : null, docType: ann && ann.doc ? ann.ty : undefined,
-      value: asn.bind ? bindWrap(ann, value) : value, faced: hash != null ? true : undefined,
+      type: checkedType, docType: ann && ann.doc ? ann.ty : undefined,
+      value: asn.bind ? bindWrap(ann, value) : value,
+      ...(proof ? { proof } : {}),
+      faced: hash != null ? true : undefined,
       recordField: key.recordField,
-      line: tokLine(ts, i), endLine: endTokLine(ts, r.pos),
-    }, r.pos)
+      line: tokLine(ts, i), endLine: endTokLine(ts, pos),
+    }, pos)
   })
 const bracedFieldP = makeFieldP(lineExpr, false)
 const topFieldP = makeFieldP(lazy(() => expr), true)
@@ -2359,6 +2373,7 @@ const makeHeadFieldP = (ownerType?: string): P<RecMember | RecMember[]> => (ts, 
     return ok(recordItems(declName, type ?? docType, type === null, tokLine(ts, i), endTokLine(ts, pos)), pos)
   }
   let value: Expr | null = null
+  let proof: Expr | undefined
   let bound = false
   const asn = optional(seq(asnP, skipNl, lazy(() => expr)))(ts, pos)
   if (asn.ok && asn.v) {
@@ -2366,6 +2381,16 @@ const makeHeadFieldP = (ownerType?: string): P<RecMember | RecMember[]> => (ts, 
     bound = asn.v[0].bind
     value = bound ? bindWrap(src, asn.v[2], isRec ? declName : null) : asn.v[2]
     pos = asn.pos
+    // Optional explicit kernel proof script on a typed declaration: `x : T := v by <proof>`
+    // Contextual `by` (not a reserved keyword): matched only on the same line right after `v`.
+    const byTok = ts[pos]
+    if (type !== null && byTok?.t === "id" && byTok.v === "by") {
+      const afterBy = skipNl(ts, pos + 1).pos
+      const pfR = expr(ts, afterBy)
+      if (!pfR.ok) return err(`line ${tokLine(ts, pos)}: expected proof expression after 'by'`, pos)
+      proof = pfR.v
+      pos = pfR.pos
+    }
   }
   if (type === null && value === null && atoms[0].tag === "var" && atoms[0].name === "let")
     return err("'let NAME = value' is no longer a binding — write 'let NAME := value'", pos)
@@ -2376,7 +2401,7 @@ const makeHeadFieldP = (ownerType?: string): P<RecMember | RecMember[]> => (ts, 
     if (value === null) throw new Error(`parse: 'rec' requires a value to take the fixpoint of`)
     value = { tag: "app", f: { tag: "var", name: "fix" }, x: { tag: "binder", fat: true, params: [{ name: declName, type: null }], body: value } }
   }
-  return ok({ tag: "field" as const, name: declName, type, docType, value, head, recordField, isRec: isRec || undefined, line: tokLine(ts, i), endLine: endTokLine(ts, pos) }, pos)
+  return ok({ tag: "field" as const, name: declName, type, docType, value, ...(proof ? { proof } : {}), head, recordField, isRec: isRec || undefined, line: tokLine(ts, i), endLine: endTokLine(ts, pos) }, pos)
 }
 const headFieldP = makeHeadFieldP()
 

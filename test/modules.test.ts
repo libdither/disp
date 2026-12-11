@@ -176,12 +176,13 @@ checked_only : Nat -> Nat := {n} => base_fn(base_fn(n))
     const fresh = getBackend(process.env.DISP_EVALUATOR ?? defaultBackendName)
       .createSession() as unknown as ScopedSession
     loadMemoCache(fresh, { exactName: ARCHIVE_MEMO })
-    const runFresh = (src: string) => parseProgram(src, HERE, { session: fresh })
+    const runFresh = (src: string, allowUnverified = false) =>
+      parseProgram(src, HERE, { session: fresh, allowUnverified })
     try {
       expect(() => runFresh(
         `open use raw "${LIB}/prelude.disp"\nopen use "${LIB}/surface.disp"\ncheck := Nat(2)\n`))
         .not.toThrow()
-      expect(() => runFresh(K + `check := succ(zero)\n`)).not.toThrow()
+      expect(() => runFresh(K + `check := succ(zero)\n`, true)).not.toThrow()
     } finally {
       fresh.dispose?.()
     }

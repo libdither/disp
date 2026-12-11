@@ -18,6 +18,7 @@ import type { Session } from "../eval/types.js"
 import type { Tree } from "../eval/eager.js"
 import type { ScopeEntry, LicenseCert } from "../elab/state.js"
 import type { BundleVariantMeta } from "../core/frontend.js"
+import { isKernelTrusted, type ProvenanceRecord } from "../core/provenance.js"
 import { computeNodeId, GraphStore, sha256 } from "./store.js"
 import type {
   ElabSnapshotNode,
@@ -28,7 +29,7 @@ import type {
 } from "./types.js"
 
 /// Bump whenever parser/elaborator semantics or `ScopeEntry` encoding changes.
-export const PARSER_SNAPSHOT_VERSION = "disp-elab-v3"
+export const PARSER_SNAPSHOT_VERSION = "disp-elab-v4"
 
 /// Serialize a compiled module's `ScopeEntry` into content-addressed `TermNode`s + `SerializedExport[]`.
 export function serializeScopeEntry(
@@ -246,6 +247,7 @@ export interface SaveModuleOpts {
   repoRoot?: string
   parserVersion?: string
   verifiedCheckerHash?: string | null
+  provenance?: ProvenanceRecord | null
   memo?: Map<Tree, string>
 }
 
@@ -330,9 +332,11 @@ export function saveModuleSnapshot(
     store.setName(`mod:${pathHint}`, snapshot.moduleRecordId)
 
     // For checked (non-raw) modules with typed exports, record an explicit `inhabits` edge
-    // so cached hydration enforces kernel-hash freshness and respects `--verify-replay`.
+    // ONLY when kernel-trusted (or carrying explicit provenance) so `--allow-unverified` runs
+    // can never poison `GraphStore` for subsequent verified runs.
     const hasTypedExports = snapshot.exports.some(e => e.typeId != null)
-    if (!opts.raw && hasTypedExports && opts.verifiedCheckerHash) {
+    const provTrusted = opts.provenance ? isKernelTrusted(opts.provenance.tier) : false
+    if (!opts.raw && hasTypedExports && opts.verifiedCheckerHash && (opts.provenance == null || provTrusted)) {
       const checkerNode = store.ensureKernelChecker(opts.verifiedCheckerHash)
       store.putEdge({
         kind: "inhabits",
@@ -343,6 +347,7 @@ export function saveModuleSnapshot(
           metaCheckerId: checkerNode.id,
           verifiedByKernelHash: store.kernelHash,
           certName: `module_check:${pathHint}`,
+          ...(opts.provenance ? { provenance: opts.provenance } : {}),
           verifiedAt: new Date().toISOString(),
         },
       })
@@ -369,6 +374,8 @@ export function loadModuleSnapshot(
     raw: boolean
     fillSignature: string
     parserVersion?: string
+    allowUnverified?: boolean
+    expectedRootLockHash?: string | null
   },
 ): { snapshot: ElabSnapshotNode; entry: ScopeEntry } | null {
   const imports = scanModuleImports(opts.sourceText)
@@ -390,14 +397,21 @@ export function loadModuleSnapshot(
   const snap = store.getNode<ElabSnapshotNode>(snapId)
   if (!snap || snap.kind !== "elab") return null
 
-  // For checked (non-raw) modules with typed exports, verify a non-refuted, fresh `inhabits` edge exists!
+  // For checked (non-raw) modules with typed exports, verify a non-refuted, fresh,
+  // kernel-trusted `inhabits` edge exists (refusing unverified snapshots unless opted out).
   if (!opts.raw && snap.exports.some(e => e.typeId != null)) {
     if (!snap.moduleRecordId) return null
     const inhabEdges = store.edgesFrom(snap.moduleRecordId, { kind: "inhabits" })
     const validInhab = inhabEdges.some(
-      e =>
-        e.status.tag === "proved_by" &&
-        (!e.status.verifiedByKernelHash || e.status.verifiedByKernelHash === store.kernelHash),
+      e => {
+        if (e.status.tag !== "proved_by") return false
+        if (e.status.verifiedByKernelHash && e.status.verifiedByKernelHash !== store.kernelHash) return false
+        if (opts.allowUnverified) return true
+        const prov = e.status.provenance
+        if (!prov || !isKernelTrusted(prov.tier)) return false
+        if (opts.expectedRootLockHash && prov.rootLockHash !== opts.expectedRootLockHash) return false
+        return true
+      },
     )
     if (!validInhab) return null
   }
