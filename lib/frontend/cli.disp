@@ -132,7 +132,7 @@ raw cli_verify_batch := {batch, next_st} => {
 			let stack := if (is_stem(srow) && is_stem(ssor)) { ssor.fst(row) } else { shs.fst }
 			let check_one := {es_in} => {
 				let co := scg.fst(row, depth, fuel, es_in)
-				is_stem(co) && seff.fst(stack, fuel, stem_child(co)) == true
+				is_stem(co) && seff.fst(stack, fuel, es_in, stem_child(co)) == true
 			}
 			if (check_one(entries) == true) { pair("Ok", raw_len(batch)) }
 			else { pair("Err", raw_str_concat(["kernel verification failed: ", cli_find_failing_entry(check_one, entries)])) }

@@ -87,7 +87,6 @@ export const F0B_CERTIFIABLE_KERNEL_HELPERS = [
 /// (`core/sym_machine.disp`, `core/kernel.disp`, `core/eff.disp`).
 export const CORE_KERNEL_AUTO_HELPERS = new Set<string>([
   "m_step_env",
-  "eval_conc",
   "eval_goal",
   "eval_mach",
   "check_module_eff",

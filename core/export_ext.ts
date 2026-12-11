@@ -481,8 +481,8 @@ const EXT_SKIP = new Set([
 const REC_ARG: Record<string, number> = {
   stack_caps: 0,
   eff_engine: 1,
-  check_module_eff: 2,
-  strip_ext_env: 0,
+  check_module_go: 3,
+  strip_ext_list: 0,
   run_full: 0,
 }
 const EXPLICIT: Record<string, { params: string[]; rec: number | null }> = {

@@ -367,7 +367,7 @@ const KERNEL_SKIP = new Set([
 const KERNEL_REC_ARG: Record<string, number> = {
   stack_caps: 0,
   eff_engine: 1,
-  check_module_eff: 2,
+  check_module_go: 2,
 }
 const KERNEL_EXPLICIT: Record<string, { params: string[]; rec: number | null }> = {
   tree_eq: { params: ["a", "b"], rec: 0 },
