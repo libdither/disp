@@ -220,7 +220,8 @@ export interface DispD4Run {
 export interface DispNativeElfRun {
   key: string
   name: string
-  category: 'startup' | 'integer' | 'f64-sse2'
+  category: 'startup' | 'integer' | 'f64-sse2' | 'avx2-par' | 'text-io'
+  isClbg?: boolean
   sourceFile: string
   dispGzBytes: number
   elfBytes: number
@@ -228,8 +229,22 @@ export interface DispNativeElfRun {
   medianMs: number
   minMs: number
   maxRssMb: number
+  cMedianMs?: number
+  cMinMs?: number
+  cMaxRssMb?: number
+  ratioVsC?: number
   verified: boolean
   sampleOutput: string
+}
+
+export interface DispNativeSummary {
+  totalCount: number
+  clbgCount: number
+  clbgGeoRatioVsC: number | null
+  clbgGeoGzBytes: number
+  startupMs: number | null
+  startupRssMb: number | null
+  rows: DispNativeElfRun[]
 }
 
 export interface DispD5Theorem {
@@ -264,7 +279,9 @@ export interface StatusSummaryPayload {
     dispD3: number
     dispD4: number
     dispD5Pilot: number
+    dispNativeElf?: number
   }
+  dispNativeSummary?: DispNativeSummary
 }
 
 export interface ExternalClbgSnapshotRow {

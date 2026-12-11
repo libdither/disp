@@ -376,7 +376,7 @@ const LANG_META: LangMeta[] = [
   { id: "dafny", label: "Dafny (Z3)", family: "verified", tier: 4, tierNote: "SMT-verified language; 82.2% Vericoding pass rate, ~500k LOC Z3+Boogie TCB" },
   { id: "verus", label: "Verus (Rust+Z3)", family: "verified", tier: 4, tierNote: "Linear-ghost SMT verifier over Rust; native Rust speed, ~500k+ LOC Z3+rustc TCB" },
   { id: "lean4", label: "Lean 4", family: "verified", tier: 4, tierNote: "Dependent-type prover + C/LLVM compiler; ~6k LOC auditable C++ kernel" },
-  { id: "disp-today", label: "Disp (today)", family: "disp", tier: 4, tierNote: "471-LOC Lean/Rocq-proved kernel + 12/12 proof pilot; end-to-end compiled .disp execution benchmarks not yet recorded", isDisp: true, isIdeal: false },
+  { id: "disp-today", label: "Disp (today)", family: "disp", tier: 4, tierNote: "471-LOC Lean/Rocq-proved kernel + 12/12 proof pilot + 12 standalone zero-libc x86-64 ELF64 benchmarks (all 10 CLBG + Startup); kept off external CLBG ranking until run on official CLBG input sizes", isDisp: true, isIdeal: false },
   { id: "disp-ideal", label: "Disp (goal)", family: "disp", tier: 4, tierNote: "Unmeasured north-star goal: 471-LOC verified kernel + clean specs auto-compiling to native AOT matching/beating C and Rust", isDisp: true, isIdeal: true },
 ]
 
@@ -1909,6 +1909,22 @@ async function main() {
     d5: { passPct: [0, 100], tcbLoc: [D5_TCB_LO, D5_TCB_HI], verifSpeed: [D5_SPD_LO, D5_SPD_HI] },
   }
 
+  const nativeRows = selfRuns.dispNativeElf ?? []
+  const nativeClbg = nativeRows.filter(r => r.isClbg)
+  const nativeRatios = nativeClbg.map(r => r.ratioVsC).filter((x): x is number => typeof x === "number" && x > 0)
+  const nativeHw = nativeRows.find(r => r.key === "helloworld")
+  const dispNativeSummary = nativeRows.length > 0
+    ? {
+        totalCount: nativeRows.length,
+        clbgCount: nativeClbg.length,
+        clbgGeoRatioVsC: nativeRatios.length > 0 ? +geoMean(nativeRatios).toFixed(2) : null,
+        clbgGeoGzBytes: nativeClbg.length > 0 ? Math.round(geoMean(nativeClbg.map(r => r.dispGzBytes))) : 0,
+        startupMs: nativeHw ? nativeHw.medianMs : null,
+        startupRssMb: nativeHw ? nativeHw.maxRssMb : null,
+        rows: nativeRows,
+      }
+    : undefined
+
   const summaryPayload: StatusSummaryPayload = {
     generatedAt,
     metric: {
@@ -1939,7 +1955,9 @@ async function main() {
       dispD3: d34Pack.dispD3Detail.length,
       dispD4: selfRuns.dispD4.length,
       dispD5Pilot: selfRuns.dispD5Pilot.length,
+      dispNativeElf: nativeRows.length,
     },
+    ...(dispNativeSummary ? { dispNativeSummary } : {}),
   }
 
   const numbersPayload: StatusNumbersPayload = {
