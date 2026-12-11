@@ -174,16 +174,11 @@
     }
   }
 
-  function cyclePerfMode() {
-    const order: PerfAnnotMode[] = ["off", "naive", "opt"];
-    perfMode = order[(order.indexOf(perfMode) + 1) % order.length];
-  }
-
-  function perfLabel(m: PerfAnnotMode): string {
-    if (m === "off") return "Perf: Off";
-    if (m === "naive") return "Perf: Naive";
-    return "Perf: Opt";
-  }
+  const PERF_MODES: readonly { id: PerfAnnotMode; label: string }[] = [
+    { id: "off", label: "Off" },
+    { id: "naive", label: "Naive" },
+    { id: "opt", label: "Opt" },
+  ];
 
   let copied = $state(false);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -303,66 +298,80 @@
 
       <!-- Borderless code directly on the page background -->
       <div class="code-naked">
-        <SyntaxCarousel
-          value={activeSyntax}
-          views={HOMEPAGE_SYNTAX_ORDER}
-          onScrubStart={handleSyntaxScrubStart}
-          onScrub={handleSyntaxScrub}
-          onScrubEnd={handleSyntaxScrubEnd}
-          onSelect={handleSyntaxSelect}
-        />
-
-        <div class="code-controls-row">
-          <SyntaxWheelChip
-            value={activePresetId}
-            items={presetItems}
-            defaultId="types-effects"
-            accentWhenNonDefault={false}
-            ariaLabel="Showcase preset"
-            chipTitle="Switch showcase preset (click to expand · drag or scroll)"
-            onScrub={handlePresetScrub}
-            onScrubEnd={handlePresetSelect}
-            onSelect={handlePresetSelect}
+        <div class="carousel-row">
+          <SyntaxCarousel
+            value={activeSyntax}
+            views={HOMEPAGE_SYNTAX_ORDER}
+            autoplay={true}
+            onScrubStart={handleSyntaxScrubStart}
+            onScrub={handleSyntaxScrub}
+            onScrubEnd={handleSyntaxScrubEnd}
+            onSelect={handleSyntaxSelect}
           />
-
-          <button
-            type="button"
-            class="annot-btn"
-            class:on-opt={perfMode === "opt"}
-            class:on-naive={perfMode === "naive"}
-            onclick={cyclePerfMode}
-            title="Cycle line performance annotations: Off → Naive (tree) → Optimized (U64+JIT)"
-          >
-            {#if perfMode !== "off"}<span class="annot-dot" aria-hidden="true"
-              ></span>{/if}{perfLabel(perfMode)}
-          </button>
-
-          <a
-            class="play-link"
-            href={playgroundHref}
-            title="Open this preset in Playground"
-          >
-            ↗
-          </a>
         </div>
 
-        <div class="code-stage" bind:this={codeStageEl}>
-          <div class="code-lines" bind:this={codeLinesEl}>
-            {#each activeLines as line, idx (idx)}
-              {@const toks = tokenizeViewLine(line, activeSyntax)}
-              {@const perf = activePerf[idx]}
-              <div class="cline">
-                <span class="cline-src"
-                  >{#if line.length === 0}&nbsp;{:else}{#each toks as tk, j (j)}{#if tk.role === "var"}{tk.text}{:else}<span
-                          class="svp-tok-{tk.role}">{tk.text}</span
-                        >{/if}{/each}{/if}</span
-                >{#if perf && !morphing}<span class="cline-perf {perfMode}"
-                    ><span class="cline-bigo">{perf.bigo}</span><span
-                      class="cline-range">{perf.range}</span
-                    ></span
-                  >{/if}
-              </div>
-            {/each}
+        <div class="code-stage-wrap">
+          <div class="code-controls-overlay">
+            <SyntaxWheelChip
+              value={activePresetId}
+              items={presetItems}
+              defaultId="types-effects"
+              accentWhenNonDefault={false}
+              ariaLabel="Showcase preset"
+              chipTitle="Switch showcase preset (click to expand · drag or scroll)"
+              onScrub={handlePresetScrub}
+              onScrubEnd={handlePresetSelect}
+              onSelect={handlePresetSelect}
+            />
+
+            <div
+              class="perf-seg"
+              role="radiogroup"
+              aria-label="Line performance annotations"
+              title="Line performance annotations: Off · Naive (tree) · Opt (U64+JIT)"
+            >
+              <span class="perf-seg-lbl" aria-hidden="true">Perf</span>
+              {#each PERF_MODES as m (m.id)}
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={perfMode === m.id}
+                  class="perf-seg-btn {m.id}"
+                  class:active={perfMode === m.id}
+                  onclick={() => (perfMode = m.id)}
+                >
+                  {m.label}
+                </button>
+              {/each}
+            </div>
+
+            <a
+              class="play-link"
+              href={playgroundHref}
+              title="Open this preset in Playground"
+            >
+              ↗
+            </a>
+          </div>
+
+          <div class="code-stage" bind:this={codeStageEl}>
+            <div class="code-lines" bind:this={codeLinesEl}>
+              {#each activeLines as line, idx (idx)}
+                {@const toks = tokenizeViewLine(line, activeSyntax)}
+                {@const perf = activePerf[idx]}
+                <div class="cline">
+                  <span class="cline-src"
+                    >{#if line.length === 0}&nbsp;{:else}{#each toks as tk, j (j)}{#if tk.role === "var"}{tk.text}{:else}<span
+                            class="svp-tok-{tk.role}">{tk.text}</span
+                          >{/if}{/each}{/if}</span
+                  >{#if perf && !morphing}<span class="cline-perf {perfMode}"
+                      ><span class="cline-bigo">{perf.bigo}</span><span
+                        class="cline-range">{perf.range}</span
+                      ></span
+                    >{/if}
+                </div>
+              {/each}
+            </div>
           </div>
         </div>
       </div>
@@ -611,57 +620,95 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
+    container-type: inline-size;
   }
 
-  .code-controls-row {
+  .carousel-row {
+    padding-bottom: 6px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+  }
+
+  .code-stage-wrap {
+    position: relative;
+  }
+
+  .code-controls-overlay {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 30;
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 6px;
-    flex-wrap: wrap;
-    padding: 7px 0 12px;
-    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
-    margin-top: 4px;
+    gap: 5px;
+    flex-wrap: nowrap;
   }
 
-  .annot-btn {
+  @container (max-width: 509px) {
+    .code-controls-overlay {
+      position: static;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+  }
+
+  .perf-seg {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
     height: 24px;
-    padding: 0 8px;
+    padding: 2px;
+    gap: 1px;
     border-radius: 6px;
     border: 1px solid var(--border);
     background: var(--bg-panel);
-    color: var(--fg-muted);
     font-family: var(--font-mono);
-    font-size: 0.72rem;
-    font-weight: 600;
+  }
+  .perf-seg-lbl {
+    font-size: 0.65rem;
+    font-weight: 500;
+    color: var(--fg-faint);
+    padding: 0 4px 0 5px;
+    user-select: none;
+  }
+  .perf-seg-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: 4px;
+    border: 0;
+    background: transparent;
+    color: var(--fg-muted);
+    font-family: inherit;
+    font-size: 0.68rem;
+    font-weight: 500;
     cursor: pointer;
     transition:
-      background-color 0.15s ease,
-      border-color 0.15s ease,
-      color 0.15s ease;
+      background-color 0.14s ease,
+      color 0.14s ease;
   }
-  .annot-btn:hover {
-    border-color: var(--border-strong);
+  .perf-seg-btn:hover:not(.active) {
     color: var(--fg);
   }
-  .annot-btn.on-opt {
-    background: color-mix(in oklab, var(--accent) 13%, var(--bg-panel));
-    border-color: color-mix(in oklab, var(--accent) 44%, transparent);
-    color: var(--accent);
+  .perf-seg-btn.active {
+    background: var(--bg-elev);
+    color: var(--fg);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
   }
-  .annot-btn.on-naive {
-    background: color-mix(in oklab, var(--warn) 12%, var(--bg-panel));
-    border-color: color-mix(in oklab, var(--warn) 46%, transparent);
+  .perf-seg-btn.naive.active {
+    background: color-mix(in oklab, var(--warn) 16%, var(--bg-elev));
     color: var(--warn);
   }
-  .annot-dot {
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: currentColor;
+  .perf-seg-btn.opt.active {
+    background: color-mix(in oklab, var(--accent) 16%, var(--bg-elev));
+    color: var(--accent);
+  }
+  .perf-seg-btn:focus-visible {
+    outline: 1.5px solid var(--accent);
+    outline-offset: -1px;
   }
 
   .play-link {
@@ -669,7 +716,7 @@
     align-items: center;
     justify-content: center;
     height: 24px;
-    padding: 0 5px;
+    padding: 0 4px;
     font-family: var(--font-mono);
     font-size: 0.75rem;
     color: var(--fg-faint);
@@ -682,7 +729,7 @@
 
   .code-stage {
     position: relative;
-    padding: 2px 0 4px;
+    padding: 3px 0 4px;
     min-height: 410px;
     overflow-x: auto;
   }
@@ -698,12 +745,11 @@
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: 12px;
+    gap: 10px;
     min-height: 1.58em;
   }
   .cline-src {
-    flex: 1 1 auto;
-    min-width: 0;
+    flex: 1 0 auto;
   }
   .cline-perf {
     flex: 0 0 auto;
