@@ -55,9 +55,9 @@ raw regexredux_x86_ir := seq([
 			set(8, band(bor(shl(r8, k(4)), r10), u("4294967295"))),
 			set(9, add(r9, k(1))),
 			when(leu(k(8), r9), map_seq(RE_PATS, {p} => {
-				let idx := p.fst
-				let ml := p.snd.snd.fst
-				let mr := p.snd.snd.snd
+				let (idx, rest) := p
+				let (_lbl, masks) := rest
+				let (ml, mr) := masks
 				when(bor(eq(band(r8, ml), r8), eq(band(r8, mr), r8)),
 					st(add(CNT_W, k(idx)), add(ld(add(CNT_W, k(idx))), k(1))))
 			}))
@@ -133,10 +133,14 @@ raw regexredux_x86_ir := seq([
 	])),
 	// 4. Format stdout: 9 pattern counts, blank line, init_len, clean_len, final_len
 	set(3, k(0)),
-	map_seq(RE_PATS, {p} => seq([
-		put_s(3, p.snd.fst), put_b(3, 32),
-		put_u(3, ld(add(CNT_W, k(p.fst))), 4608, 9, 10), put_nl(3)
-	])),
+	map_seq(RE_PATS, {p} => {
+		let (idx, rest) := p
+		let (lbl, _masks) := rest
+		seq([
+			put_s(3, lbl), put_b(3, 32),
+			put_u(3, ld(add(CNT_W, k(idx))), 4608, 9, 10), put_nl(3)
+		])
+	}),
 	put_nl(3),
 	put_u(3, r1, 4608, 9, 10), put_nl(3),
 	put_u(3, r6, 4608, 9, 10), put_nl(3),

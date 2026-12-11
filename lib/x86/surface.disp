@@ -1,4 +1,5 @@
 // Compact pure-Disp surface frontend over `XIr` (`lib/x86/surface.disp`).
+// lint-allow-file(no-trivial-alias, prefer-impl-namespace)
 //
 // Provides:
 //   - Compile-time exact decimal `U64` (`u("5000000")`) and bit-exact IEEE-754 `F64` (`f("4.8414314424647209")`)
@@ -67,11 +68,8 @@ raw let S_U1   := U64.one
 raw let S_U52  := U64.of_nat(52)
 raw let S_U53  := U64.of_nat(53)
 raw let S_U63  := U64.of_nat(63)
-raw let S_BIAS := U64.of_nat(1023)
 raw let S_M52  := U64.sub(U64.shl(U64.one, S_U52), U64.one)
-raw let S_BIT52 := U64.shl(U64.one, S_U52)
 raw let S_BIT53 := U64.shl(U64.one, S_U53)
-raw let S_BIT54 := U64.shl(U64.one, U64.of_nat(54))
 raw let S_SIGN  := U64.shl(U64.one, S_U63)
 
 /// Parse an ASCII unsigned decimal string (e.g. `"5000000"`) into an exact 64-bit `U64`.
