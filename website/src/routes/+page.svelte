@@ -30,7 +30,6 @@
   let activePresetId = $state<HomepagePresetId>("types-effects");
   let activeSyntax = $state<HomeSyntax>("disp");
   let perfMode = $state<PerfAnnotMode>("off");
-  let morphing = $state(false);
 
   const presetItems: readonly WheelChipItem<HomepagePresetId>[] =
     HOMEPAGE_PRESETS.map((p) => ({
@@ -44,8 +43,17 @@
   );
   const activeText = $derived(activePreset.views[activeSyntax]);
   const activeLines = $derived(activeText.split("\n"));
-  const activePerf = $derived(
-    perfMode === "off" ? {} : activePreset.perf[perfMode],
+  const presetMaxLines = $derived(
+    Math.max(
+      ...HOMEPAGE_SYNTAX_ORDER.map((s) => activePreset.views[s].split("\n").length),
+    ),
+  );
+  const activePerfEntries = $derived(
+    perfMode === "off"
+      ? []
+      : Object.entries(activePreset.perf[perfMode]).map(
+          ([k, v]) => [Number(k), v] as const,
+        ),
   );
 
   let playgroundHref = $state(`${base}/playground/?example=showcase`);
@@ -79,7 +87,6 @@
     scrubOverlay?.destroy();
     scrubOverlay = null;
     scrubSnaps = [];
-    morphing = false;
   }
 
   function handleSyntaxScrubStart(): boolean {
@@ -97,7 +104,6 @@
     }
     scrubSnaps = snaps;
     scrubOverlay = createContinuousMorphOverlay(codeLinesEl, codeStageEl);
-    morphing = true;
     return true;
   }
 
@@ -124,7 +130,6 @@
     scrubOverlay?.destroy();
     scrubOverlay = null;
     scrubSnaps = [];
-    morphing = false;
   }
 
   function handleSyntaxSelect(target: SyntaxViewId) {
@@ -146,15 +151,7 @@
       activePreset.views[next],
     );
     activeSyntax = next;
-    morphing = true;
-    const cancel = playDomViewMorph(codeLinesEl, codeStageEl, before, after, 420);
-    cancelMorph = () => {
-      cancel();
-      morphing = false;
-    };
-    setTimeout(() => {
-      if (cancelMorph) morphing = false;
-    }, 430);
+    cancelMorph = playDomViewMorph(codeLinesEl, codeStageEl, before, after, 420);
   }
 
   function handlePresetSelect(id: HomepagePresetId) {
@@ -174,11 +171,18 @@
     }
   }
 
-  const PERF_MODES: readonly { id: PerfAnnotMode; label: string }[] = [
-    { id: "off", label: "Off" },
-    { id: "naive", label: "Naive" },
-    { id: "opt", label: "Opt" },
-  ];
+  function cyclePerfMode() {
+    const order: PerfAnnotMode[] = ["off", "naive", "opt"];
+    perfMode = order[(order.indexOf(perfMode) + 1) % order.length];
+  }
+
+  const perfButtonTitle = $derived(
+    perfMode === "off"
+      ? "Performance annotations: Off (click for Naive)"
+      : perfMode === "naive"
+        ? "Performance annotations: Naive tree evaluator (click for Opt)"
+        : "Performance annotations: Optimized U64+JIT (click to hide)",
+  );
 
   let copied = $state(false);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -303,6 +307,8 @@
             value={activeSyntax}
             views={HOMEPAGE_SYNTAX_ORDER}
             autoplay={true}
+            openHref={playgroundHref}
+            openTitle="Open this preset in Playground"
             onScrubStart={handleSyntaxScrubStart}
             onScrub={handleSyntaxScrub}
             onScrubEnd={handleSyntaxScrubEnd}
@@ -324,54 +330,129 @@
               onSelect={handlePresetSelect}
             />
 
-            <div
-              class="perf-seg"
-              role="radiogroup"
-              aria-label="Line performance annotations"
-              title="Line performance annotations: Off · Naive (tree) · Opt (U64+JIT)"
+            <button
+              type="button"
+              class="perf-icon-btn {perfMode}"
+              data-perf={perfMode}
+              onclick={cyclePerfMode}
+              aria-label={perfButtonTitle}
+              title={perfButtonTitle}
             >
-              <span class="perf-seg-lbl" aria-hidden="true">Perf</span>
-              {#each PERF_MODES as m (m.id)}
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={perfMode === m.id}
-                  class="perf-seg-btn {m.id}"
-                  class:active={perfMode === m.id}
-                  onclick={() => (perfMode = m.id)}
-                >
-                  {m.label}
-                </button>
-              {/each}
-            </div>
-
-            <a
-              class="play-link"
-              href={playgroundHref}
-              title="Open this preset in Playground"
-            >
-              ↗
-            </a>
+              {#if perfMode === "off"}
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path
+                    d="M3 11.5 A5.5 5.5 0 1 1 13 11.5"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.35"
+                    stroke-linecap="round"
+                    opacity="0.55"
+                  />
+                  <line
+                    x1="8"
+                    y1="10.5"
+                    x2="8"
+                    y2="6.2"
+                    stroke="currentColor"
+                    stroke-width="1.35"
+                    stroke-linecap="round"
+                    opacity="0.55"
+                  />
+                  <circle cx="8" cy="10.5" r="1.15" fill="currentColor" opacity="0.55" />
+                  <line
+                    x1="3.2"
+                    y1="13"
+                    x2="12.8"
+                    y2="3.4"
+                    stroke="currentColor"
+                    stroke-width="1.3"
+                    stroke-linecap="round"
+                  />
+                </svg>
+              {:else if perfMode === "naive"}
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path
+                    d="M3 11.5 A5.5 5.5 0 1 1 13 11.5"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.35"
+                    stroke-linecap="round"
+                    opacity="0.45"
+                  />
+                  <path
+                    d="M3 11.5 A5.5 5.5 0 0 1 5.2 6.2"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.55"
+                    stroke-linecap="round"
+                  />
+                  <line
+                    x1="8"
+                    y1="10.5"
+                    x2="5.1"
+                    y2="7.6"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                  />
+                  <circle cx="8" cy="10.5" r="1.25" fill="currentColor" />
+                </svg>
+              {:else}
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path
+                    d="M3 11.5 A5.5 5.5 0 1 1 13 11.5"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.55"
+                    stroke-linecap="round"
+                  />
+                  <line
+                    x1="8"
+                    y1="10.5"
+                    x2="11.4"
+                    y2="7.2"
+                    stroke="currentColor"
+                    stroke-width="1.55"
+                    stroke-linecap="round"
+                  />
+                  <circle cx="8" cy="10.5" r="1.3" fill="currentColor" />
+                </svg>
+              {/if}
+            </button>
           </div>
 
-          <div class="code-stage" bind:this={codeStageEl}>
+          <div
+            class="code-stage"
+            bind:this={codeStageEl}
+            style="min-height: calc({presetMaxLines} * 1.58em + 10px);"
+          >
             <div class="code-lines" bind:this={codeLinesEl}>
               {#each activeLines as line, idx (idx)}
                 {@const toks = tokenizeViewLine(line, activeSyntax)}
-                {@const perf = activePerf[idx]}
                 <div class="cline">
                   <span class="cline-src"
                     >{#if line.length === 0}&nbsp;{:else}{#each toks as tk, j (j)}{#if tk.role === "var"}{tk.text}{:else}<span
                             class="svp-tok-{tk.role}">{tk.text}</span
                           >{/if}{/each}{/if}</span
-                  >{#if perf && !morphing}<span class="cline-perf {perfMode}"
-                      ><span class="cline-bigo">{perf.bigo}</span><span
-                        class="cline-range">{perf.range}</span
-                      ></span
-                    >{/if}
+                  >
                 </div>
               {/each}
             </div>
+
+            {#if activePerfEntries.length > 0}
+              <div class="perf-layer" aria-hidden="true">
+                {#each activePerfEntries as [lineIdx, perf] (lineIdx)}
+                  <div
+                    class="perf-row {perfMode}"
+                    style="top: calc({lineIdx} * 1.58em);"
+                  >
+                    <span class="cline-bigo">{perf.bigo}</span><span
+                      class="cline-range">{perf.range}</span
+                    >
+                  </div>
+                {/each}
+              </div>
+            {/if}
           </div>
         </div>
       </div>
@@ -620,6 +701,7 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
+    overflow-x: clip;
     container-type: inline-size;
   }
 
@@ -645,7 +727,7 @@
     flex-wrap: nowrap;
   }
 
-  @container (max-width: 509px) {
+  @container (max-width: 379px) {
     .code-controls-overlay {
       position: static;
       flex-wrap: wrap;
@@ -653,118 +735,87 @@
     }
   }
 
-  .perf-seg {
+  .perf-icon-btn {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
+    width: 24px;
     height: 24px;
-    padding: 2px;
-    gap: 1px;
+    padding: 0;
     border-radius: 6px;
     border: 1px solid var(--border);
     background: var(--bg-panel);
-    font-family: var(--font-mono);
-  }
-  .perf-seg-lbl {
-    font-size: 0.65rem;
-    font-weight: 500;
-    color: var(--fg-faint);
-    padding: 0 4px 0 5px;
-    user-select: none;
-  }
-  .perf-seg-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    height: 18px;
-    padding: 0 6px;
-    border-radius: 4px;
-    border: 0;
-    background: transparent;
     color: var(--fg-muted);
-    font-family: inherit;
-    font-size: 0.68rem;
-    font-weight: 500;
     cursor: pointer;
     transition:
       background-color 0.14s ease,
+      border-color 0.14s ease,
       color 0.14s ease;
   }
-  .perf-seg-btn:hover:not(.active) {
+  .perf-icon-btn:hover {
+    border-color: var(--border-strong);
     color: var(--fg);
   }
-  .perf-seg-btn.active {
-    background: var(--bg-elev);
-    color: var(--fg);
-    font-weight: 600;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
-  }
-  .perf-seg-btn.naive.active {
-    background: color-mix(in oklab, var(--warn) 16%, var(--bg-elev));
+  .perf-icon-btn.naive {
+    background: color-mix(in oklab, var(--warn) 14%, var(--bg-panel));
+    border-color: color-mix(in oklab, var(--warn) 46%, transparent);
     color: var(--warn);
   }
-  .perf-seg-btn.opt.active {
-    background: color-mix(in oklab, var(--accent) 16%, var(--bg-elev));
+  .perf-icon-btn.opt {
+    background: color-mix(in oklab, var(--accent) 14%, var(--bg-panel));
+    border-color: color-mix(in oklab, var(--accent) 44%, transparent);
     color: var(--accent);
   }
-  .perf-seg-btn:focus-visible {
+  .perf-icon-btn:focus-visible {
     outline: 1.5px solid var(--accent);
-    outline-offset: -1px;
-  }
-
-  .play-link {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    height: 24px;
-    padding: 0 4px;
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-    color: var(--fg-faint);
-    text-decoration: none;
-  }
-  .play-link:hover {
-    color: var(--accent);
-    text-decoration: none;
+    outline-offset: 2px;
   }
 
   .code-stage {
     position: relative;
     padding: 3px 0 4px;
-    min-height: 410px;
-    overflow-x: auto;
-  }
-  .code-lines {
+    overflow: visible;
     font-family: var(--font-mono);
     font-size: 0.76rem;
     line-height: 1.58;
+  }
+  .code-lines {
+    font-family: inherit;
+    font-size: inherit;
+    line-height: inherit;
     color: var(--hl-var);
     white-space: pre;
     tab-size: 2;
   }
   .cline {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 10px;
     min-height: 1.58em;
   }
-  .cline-src {
-    flex: 1 0 auto;
+  .perf-layer {
+    position: absolute;
+    inset: 3px 0 0 0;
+    pointer-events: none;
+    z-index: 26;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: inherit;
   }
-  .cline-perf {
-    flex: 0 0 auto;
+  .perf-row {
+    position: absolute;
+    right: 0;
     display: inline-flex;
     align-items: baseline;
     gap: 5px;
     font-size: 0.66rem;
+    line-height: calc(0.76rem * 1.58);
     font-variant-numeric: tabular-nums;
-    opacity: 0.9;
+    opacity: 0.92;
+    white-space: nowrap;
   }
-  .cline-perf.naive .cline-bigo {
+  .perf-row.naive .cline-bigo {
     color: var(--warn);
     font-weight: 600;
   }
-  .cline-perf.opt .cline-bigo {
+  .perf-row.opt .cline-bigo {
     color: var(--ok);
     font-weight: 600;
   }
