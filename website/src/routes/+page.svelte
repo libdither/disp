@@ -143,7 +143,7 @@
     inset: 0 0 auto 0;
     height: 45vh;
     z-index: -1;
-    opacity: var(--flair);
+    opacity: calc(var(--flair) * 0.62);
     background: radial-gradient(
         44.2% 10000px at 11.6% 0%,
         color-mix(in oklab, var(--g1) 15.1%, transparent),
@@ -175,7 +175,7 @@
   .aurora {
     position: absolute;
     inset: -20% -10%;
-    opacity: var(--flair);
+    opacity: calc(var(--flair) * 0.6);
     background: radial-gradient(
         38% 45% at 18% 22%,
         color-mix(in oklab, var(--g1) 20%, transparent),
@@ -215,6 +215,18 @@
     letter-spacing: -0.03em;
     line-height: 1.02;
     margin: 0 0 10px;
+  }
+  h1 .grad-text {
+    background: linear-gradient(
+      118deg,
+      color-mix(in oklab, var(--g1) 62%, var(--fg)) 0%,
+      color-mix(in oklab, var(--g2) 66%, var(--fg)) 42%,
+      color-mix(in oklab, var(--g3) 64%, var(--fg)) 74%,
+      color-mix(in oklab, var(--g4) 50%, var(--fg)) 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
   }
   .hero-lead {
     margin: 0;
@@ -265,7 +277,7 @@
     border: 0;
     margin: 0 0 28px;
     background: linear-gradient(90deg, var(--g1), var(--g3) 50%, var(--border) 100%);
-    opacity: 0.55;
+    opacity: 0.36;
   }
 
   .hero-grid {
