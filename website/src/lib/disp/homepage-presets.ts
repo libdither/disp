@@ -382,7 +382,7 @@ export const HOMEPAGE_PRESETS: readonly HomepagePreset[] = [
         6: { bigo: '14 st', range: '~1.1 µs' },
         9: { bigo: 'kernel', range: 'opaque ✓' },
         10: { bigo: 'kernel', range: 'leak caught ✓' },
-        13: { bigo: 'O(b+c)', range: '40–394+ st' },
+        13: { bigo: 'O(b+c)', range: '~394 st' },
         19: { bigo: '394 st', range: '~29 µs' }
       },
       opt: {

@@ -574,12 +574,13 @@ export function createContinuousMorphOverlay(
   const overlay = document.createElement('div')
   overlay.className = 'disp-morph-overlay'
   overlay.setAttribute('aria-hidden', 'true')
+  const topOffset = contentRect.top - hostRect.top
   Object.assign(overlay.style, {
     position: 'absolute',
     left: `${contentRect.left - hostRect.left}px`,
-    top: `${contentRect.top - hostRect.top}px`,
+    top: `${topOffset}px`,
     width: `${contentRect.width}px`,
-    height: `${Math.max(contentRect.height, hostRect.height)}px`,
+    height: `${Math.max(contentRect.height, hostRect.height - Math.max(0, topOffset))}px`,
     overflow: 'visible',
     pointerEvents: 'none',
     zIndex: '25',

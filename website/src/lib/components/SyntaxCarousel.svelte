@@ -18,6 +18,8 @@
     views?: readonly SyntaxViewId[]
     autoplay?: boolean
     autoplayIntervalMs?: number
+    openHref?: string
+    openTitle?: string
     onScrubStart?: () => boolean | void
     onScrub?: (g: number) => void
     onScrubEnd?: (target: SyntaxViewId) => void
@@ -29,6 +31,8 @@
     views = SYNTAX_VIEW_ORDER,
     autoplay = false,
     autoplayIntervalMs = 3400,
+    openHref,
+    openTitle = 'Open in Playground',
     onScrubStart,
     onScrub,
     onScrubEnd,
@@ -376,6 +380,25 @@
       {/each}
     </div>
   </div>
+  {#if openHref}
+    <a
+      class="hwheel-icon-btn hwheel-open"
+      href={openHref}
+      aria-label={openTitle}
+      title={openTitle}
+    >
+      <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+        <path
+          d="M3.2 8.8 L8.8 3.2 M4.2 3.2 H8.8 V7.8"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.45"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+    </a>
+  {/if}
 </div>
 
 <style>
@@ -385,7 +408,8 @@
     gap: 4px;
     width: 100%;
   }
-  .hwheel-play {
+  .hwheel-play,
+  .hwheel-icon-btn {
     flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
@@ -397,18 +421,22 @@
     border: 1px solid transparent;
     background: transparent;
     color: var(--fg-muted);
+    text-decoration: none;
     cursor: pointer;
     transition:
       background-color 0.14s ease,
       border-color 0.14s ease,
       color 0.14s ease;
   }
-  .hwheel-play:hover {
+  .hwheel-play:hover,
+  .hwheel-icon-btn:hover {
     background: var(--bg-panel);
     border-color: var(--border);
     color: var(--fg);
+    text-decoration: none;
   }
-  .hwheel-play:focus-visible {
+  .hwheel-play:focus-visible,
+  .hwheel-icon-btn:focus-visible {
     outline: 1.5px solid var(--accent);
     outline-offset: 2px;
   }
