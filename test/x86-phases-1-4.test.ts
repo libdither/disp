@@ -498,13 +498,16 @@ describe.skipIf(!wasmEvalAvailable())("x86-64 Phases 3–4: Cycle Harness, Optim
       0xc3,
     ])
     const opts = { warmup: 16, samples: 15, innerReps: 4, alignOffsets: [0, 8, 16, 24] }
-    const b200 = session.x86BenchCycles!(loopCode, [200n], [], opts)
-    const b600 = session.x86BenchCycles!(loopCode, [600n], [], opts)
-    expect(BigInt(b200.value)).toBe(200n)
-    expect(BigInt(b600.value)).toBe(600n)
-    expect(b200.alignMedians.length).toBe(4)
-    expect(b200.samplesCollected).toBe(60)
-    expect(b600.netCycles).toBeGreaterThan(b200.netCycles * 1.8)
+    // Pre-warm the vCPU out of idle P-state before timing under constant-rate RDTSCP on cloud VMs,
+    // and compare a 10x iteration ratio (400 vs 4000) so DVFS frequency shifts cannot invert scaling.
+    session.x86BenchCycles!(loopCode, [4000n], [], { warmup: 32, samples: 4, innerReps: 4, alignOffsets: [0] })
+    const b400 = session.x86BenchCycles!(loopCode, [400n], [], opts)
+    const b4000 = session.x86BenchCycles!(loopCode, [4000n], [], opts)
+    expect(BigInt(b400.value)).toBe(400n)
+    expect(BigInt(b4000.value)).toBe(4000n)
+    expect(b400.alignMedians.length).toBe(4)
+    expect(b400.samplesCollected).toBe(60)
+    expect(b4000.netCycles).toBeGreaterThan(b400.netCycles * 3.0)
 
     // Sandboxed infinite loop (`jmp $` = 0xeb 0xfe) must terminate cleanly with a timeout error
     const infLoop = new Uint8Array([0xeb, 0xfe])
