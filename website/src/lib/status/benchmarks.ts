@@ -432,7 +432,7 @@ export const TIER_EXPLAINERS: Record<0 | 1 | 2 | 3 | 4, { short: string; label: 
   },
 }
 
-/// Canonical URL hash helper for linking directly to a highlighted cell on `/status/numbers`.
+/// Canonical URL hash helper for linking directly to the integrated Disp ledger on `/status`.
 export function numbersCellHref(base: string, cellId: string): string {
-  return `${base}/status/numbers/#cell=${encodeURIComponent(cellId)}`
+  return `${base}/status/#cell=${encodeURIComponent(cellId)}`
 }
