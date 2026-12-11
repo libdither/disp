@@ -288,44 +288,58 @@ theorem check_module_eff_eval {h : Tree} {hC1 : Tree → (Tree → Tree) → Tre
     {hM : Tree → (Tree → Tree) → Tree → Tree}
     (hh1 : ∀ go goM, (∀ r, EvalsTo go r (goM r)) → EvalsTo h go (hC1 go goM))
     (hh2 : ∀ go goM, (∀ r, EvalsTo go r (goM r)) → ∀ fr, EvalsTo (hC1 go goM) fr (hM go goM fr))
-    {fuel entries r : Tree}
-    (hev : EvalsTo3 KernelTree.t_check_module_eff h fuel entries r) :
-    r = check_module_eff_m h hC1 hM fuel entries := by
-  obtain ⟨r2, ⟨r1, h1, h2⟩, h3⟩ := hev
+    {fuel entries proofs r : Tree}
+    (hev : EvalsTo4 KernelTree.t_check_module_eff h fuel entries proofs r) :
+    r = check_module_eff_m h hC1 hM fuel entries proofs := by
+  obtain ⟨r3, ⟨r2, ⟨r1, h1, h2⟩, h3⟩, h4⟩ := hev
   have e1 := evalsTo_det h1 (check_module_eff_l1 h hC1 hM hh1 hh2); subst e1
   have e2 := evalsTo_det h2 (check_module_eff_l2 h hC1 hM hh1 hh2 fuel); subst e2
-  exact evalsTo_det h3 (check_module_eff_l3 h hC1 hM hh1 hh2 fuel entries)
+  have e3 := evalsTo_det h3 (check_module_eff_l3 h hC1 hM hh1 hh2 fuel entries); subst e3
+  exact evalsTo_det h4 (check_module_eff_l4 h hC1 hM hh1 hh2 fuel entries proofs)
 
-theorem check_module_eff_m_sound {h : Tree} {hC1 : Tree → (Tree → Tree) → Tree}
+theorem check_module_go_m_sound {h : Tree} {hC1 : Tree → (Tree → Tree) → Tree}
     {hM : Tree → (Tree → Tree) → Tree → Tree} (hsound : SoundHandler hM) (fuel : Tree) :
-    ∀ entries, check_module_eff_m h hC1 hM fuel entries = Tree.leaf → AllInhabitCert entries := by
+    ∀ entries env proofs,
+      EnvSat [] (flen fuel) env →
+      check_module_go_m h hC1 hM fuel entries env proofs = Tree.leaf →
+      AllInhabit entries := by
   intro entries
   induction entries with
-  | leaf => intro _; exact AllInhabitCert.nil
-  | stem _ => intro hr; exact Tree.noConfusion hr
+  | leaf => intro _ _ _ _; exact AllInhabit.nil
+  | stem _ => intro _ _ _ hr; exact Tree.noConfusion hr
   | fork xl xr _ ihr =>
-    intro hr
-    rcases selT_cases hr with ⟨h1, hr1⟩ | ⟨_, hf⟩
-    · obtain ⟨nm, tvp, rfl⟩ := is_fork_inv h1
-      rcases selT_cases hr1 with ⟨h2, hr2⟩ | ⟨_, hf⟩
-      · obtain ⟨T, vp, rfl⟩ := is_fork_inv h2
-        rcases selT_cases hr2 with ⟨h3, hrest⟩ | ⟨_, hf⟩
-        · obtain ⟨v, pf, rfl⟩ := is_fork_inv h3
+    intro env proofs hE hr
+    rcases selT_cases hr with ⟨hpf, hr0⟩ | ⟨_, hf⟩
+    · obtain ⟨pf, pf_rest, rfl⟩ := is_fork_inv hpf
+      rcases selT_cases hr0 with ⟨h1, hr1⟩ | ⟨_, hf⟩
+      · obtain ⟨nm, tv, rfl⟩ := is_fork_inv h1
+        rcases selT_cases hr1 with ⟨h2, hrest⟩ | ⟨_, hf⟩
+        · obtain ⟨T, v, rfl⟩ := is_fork_inv h2
           rcases selT_cases hrest with ⟨hc, htail⟩ | ⟨_, hf⟩
-          · exact AllInhabitCert.cons nm T v pf xr (check_eff_m_sound hsound hc) (ihr htail)
+          · have hg := eff_engine_sound h hC1 hM hsound fuel [] env
+              (Tree.fork (Tree.fork Tree.leaf (Tree.stem T)) (Tree.fork Tree.leaf (Tree.stem v))) pf hc
+              (Machine.done T) (Machine.done v) hE
+              (sim_den (DenMach.done (Den.conc T))) (sim_den (DenMach.done (Den.conc v)))
+            obtain ⟨T', v', hT', hv', hlo⟩ := hg
+            have e1 : T' = T := mAdvance_det hT' (reaches_done T); subst T'
+            have e2 : v' = v := mAdvance_det hv' (reaches_done v); subst v'
+            have hsem : SemInhabits T v := fun lvl P hP => (bridge (flen fuel + 1) hP v).1 hlo
+            have hE' : EnvSat [] (flen fuel) (Ty_assume_verified_m env T v) :=
+              Ty_assume_verified_sound hE (BLo_BUp (flen fuel + 1) T v hlo)
+            exact AllInhabit.cons nm T v xr hsem (ihr _ _ hE' htail)
           · exact Tree.noConfusion hf
         · exact Tree.noConfusion hf
       · exact Tree.noConfusion hf
     · exact Tree.noConfusion hf
 
 theorem check_module_eff_sound_proved :
-    ∀ h fuel entries,
+    ∀ h fuel entries proofs,
       ValidStack h →
-      EvalsTo3 KernelTree.t_B h (natToTree fuel) entries tTrue →
-      AllInhabitCert entries := by
-  intro h fuel entries hv hev
+      EvalsTo4 KernelTree.t_B h (natToTree fuel) entries proofs tTrue →
+      AllInhabit entries := by
+  intro h fuel entries proofs hv hev
   obtain ⟨hC1, hM, hh1, hh2, hsound⟩ := validStack_lifted_sound hv
-  exact check_module_eff_m_sound hsound (natToTree fuel) entries
+  exact check_module_go_m_sound hsound (natToTree fuel) entries t_empty_env proofs EnvSat.empty
     (check_module_eff_eval hh1 hh2 hev).symm
 
 -- ================================================================

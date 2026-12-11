@@ -928,8 +928,10 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     const isDirectT0 = cmFormers?.seedRoot != null && t0Hash != null && srHash === t0Hash
     const isDirectT0Row = cmFormers?.seedRow != null && cmFormers?.seedRootRow != null && t0RowHash != null && srrHash === t0RowHash
 
-    // Helper: run untrusted `seedCertGen` to synthesize `[(name, (T, (v, pf)))]` and verify
-    // directly with pinned `T_0` `check_module_eff(stackTree, fuelTree, certEntries)`.
+    // Helper: run untrusted `seedCertGen` to synthesize `[pf_1, ..., pf_n]` and verify
+    // directly with pinned `T_0` `check_module_eff(stackTree, fuelTree, entriesList, proofs)`.
+    // `entriesList` is passed directly from the driver, so untrusted `seedCertGen` can never
+    // drop, reorder, or substitute module entries.
     const verifyViaEffRoot = (
       stackTree: Tree,
       rowTree: Tree,
@@ -938,10 +940,23 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       entriesList: Tree,
       okTT: Tree,
     ): Tree => {
-      const certOpt = vApply(vApply(vApply(vApply(cmFormers!.seedCertGen!, rowTree), dTree), fTree), entriesList)
+      const scoped = elab.cs as Session<Tree> & { beginScope?(): void; endScope?(keep: Tree[]): void }
+      const useScope = !lazyVerify && Boolean(scoped.beginScope && scoped.endScope)
+      let certOpt: Tree = okTT
+      if (useScope) {
+        scoped.beginScope!()
+        try {
+          certOpt = vApply(vApply(vApply(vApply(cmFormers!.seedCertGen!, rowTree), dTree), fTree), entriesList)
+        } finally {
+          clearSessionHashMemo(elab.cs)
+          scoped.endScope!([certOpt])
+        }
+      } else {
+        certOpt = vApply(vApply(vApply(vApply(cmFormers!.seedCertGen!, rowTree), dTree), fTree), entriesList)
+      }
       const c = elab.cs.classify?.(certOpt)
       if (!c || c.tag !== "stem") return elab.cs.stem(okTT) // cert-gen failed -> false
-      return vApply(vApply(vApply(cmFormers!.seedEffRoot!, stackTree), fTree), c.child)
+      return vApply(vApply(vApply(vApply(cmFormers!.seedEffRoot!, stackTree), fTree), entriesList), c.child)
     }
 
     // Validate a `T_1+` certified module checker (`SeedCertDirect` or `SeedCertWrap`) by checking
@@ -1339,11 +1354,9 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
             })
           } else {
             const stTree = effStackTree!
-            const verdict = runDirectScoped(
-              (single) => verifyViaEffRoot(stTree, rowTree, dTree, fTree, single, okTT),
-              () => verifyViaEffRoot(stTree, rowTree, dTree, fTree, seedEntries, okTT),
-              okTT,
-            )
+            // Run the full module through `check_module_eff(stack, fuel, entries, proofs)` so
+            // earlier verified entries accumulate in `env` for later entries (lemma barrier).
+            const verdict = verifyViaEffRoot(stTree, rowTree, dTree, fTree, seedEntries, okTT)
             pendingVerifications.push({
               label, verdict, okTT, markKey: verKey, markSet: verSet,
               entries: checkedEntries, formers: cmFormers,
@@ -1930,14 +1943,38 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           }
         }
         const r = declareBinding(it.name, it.type, it.value, it.head, it.headName, sinks, raw, it.docType)
-        // Auto-cut verified `rec` bindings under `core/kernel.disp`: bind & export
-        // `b_as(T, f)` (proved runtime-identical to `f` in Lean 4 & Rocq 9) while
-        // keeping the raw `fix` tree in `checkTree` for this binding's own check.
+        // Auto-cut verified `rec` bindings (and non-`rec` erased `Pi`-into-`Eq` lemmas)
+        // under `core/kernel.disp`: bind & export `b_as(T, f)` (proved runtime-identical
+        // to `f` in Lean 4 & Rocq 9) while keeping the raw tree in `checkTree` for this
+        // binding's own check. Pin `b_as` and `b_as_apply` against `core/kernel.lock.json`
+        // so a shadowed/forged `as` or `b_as` is never silently injected.
         let exportedTree = r.tree
         let checkTree: Tree | undefined
-        if (!raw && it.isRec && r.pushDef && r.type != null && r.tree != null && lookupEntry("b_as_apply")?.tree != null) {
-          const asFn = lookupEntry("as")?.tree ?? lookupEntry("b_as")?.tree
-          if (asFn != null) {
+        const isEqLemmaTypeExpr = (ex: Expr | null | undefined): boolean => {
+          let cur = ex
+          let sawBinder = false
+          for (let d = 0; cur && d < 16; d++) {
+            if (cur.tag === "binder" && !cur.fat) {
+              sawBinder = true
+              cur = cur.body
+            } else if (cur.tag === "app" && cur.f.tag === "app" && cur.f.f.tag === "var" &&
+                       (cur.f.f.name === "Eq" || cur.f.f.name === "TEq")) {
+              return sawBinder
+            } else {
+              return false
+            }
+          }
+          return false
+        }
+        if (!raw && (it.isRec || isEqLemmaTypeExpr(it.type as Expr | null | undefined)) &&
+            r.pushDef && r.type != null && r.tree != null) {
+          const bAsApply = lookupEntry("b_as_apply")?.tree
+          const asFn = lookupEntry("b_as")?.tree ?? lookupEntry("as")?.tree
+          const kLocks = trustedKernelLocks()
+          const bAsPinned = kLocks != null && bAsApply != null && asFn != null &&
+            sessionHashTree(elab.cs, bAsApply) === kLocks.defs.b_as_apply &&
+            sessionHashTree(elab.cs, asFn) === kLocks.defs.b_as
+          if (bAsPinned) {
             const cutTree = elab.cs.apply(elab.cs.apply(asFn, r.type, B()), r.tree, B())
             const cur = lookupEntry(it.name)
             if (cur) define(it.name, { ...cur, tree: cutTree })

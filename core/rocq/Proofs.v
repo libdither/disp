@@ -322,43 +322,56 @@ Lemma check_module_eff_eval {h : Tree} {hC1 : Tree -> (Tree -> Tree) -> Tree}
   {hM : Tree -> (Tree -> Tree) -> Tree -> Tree}
   (hh1 : forall go goM, (forall r, EvalsTo go r (goM r)) -> EvalsTo h go (hC1 go goM))
   (hh2 : forall go goM, (forall r, EvalsTo go r (goM r)) -> forall fr, EvalsTo (hC1 go goM) fr (hM go goM fr))
-  {fuel entries r : Tree}
-  (hev : EvalsTo3 KernelTree.t_check_module_eff h fuel entries r) :
-  r = check_module_eff_m h hC1 hM fuel entries.
+  {fuel entries proofs r : Tree}
+  (hev : EvalsTo4 KernelTree.t_check_module_eff h fuel entries proofs r) :
+  r = check_module_eff_m h hC1 hM fuel entries proofs.
 Proof.
-  destruct hev as [r2 [[r1 [h1 h2]] h3]].
+  destruct hev as [r3 [[r2 [[r1 [h1 h2]] h3]] h4]].
   rewrite (evalsTo_det _ _ _ _ h1 (check_module_eff_l1 h hC1 hM hh1 hh2)) in h2.
   rewrite (evalsTo_det _ _ _ _ h2 (check_module_eff_l2 h hC1 hM hh1 hh2 fuel)) in h3.
-  exact (evalsTo_det _ _ _ _ h3 (check_module_eff_l3 h hC1 hM hh1 hh2 fuel entries)).
+  rewrite (evalsTo_det _ _ _ _ h3 (check_module_eff_l3 h hC1 hM hh1 hh2 fuel entries)) in h4.
+  exact (evalsTo_det _ _ _ _ h4 (check_module_eff_l4 h hC1 hM hh1 hh2 fuel entries proofs)).
 Qed.
 
-Lemma check_module_eff_m_sound {h : Tree} {hC1 : Tree -> (Tree -> Tree) -> Tree}
+Lemma check_module_go_m_sound {h : Tree} {hC1 : Tree -> (Tree -> Tree) -> Tree}
   {hM : Tree -> (Tree -> Tree) -> Tree -> Tree} (hsound : SoundHandler hM) (fuel : Tree) :
-  forall entries, check_module_eff_m h hC1 hM fuel entries = TLeaf -> AllInhabitCert entries.
+  forall entries env proofs,
+    EnvSat nil (flen fuel) env ->
+    check_module_go_m h hC1 hM fuel entries env proofs = TLeaf ->
+    AllInhabit entries.
 Proof.
   intro entries.
-  induction entries as [| s | xl _ xr ihr]; intro hr.
-  - exact AllCertNil.
+  induction entries as [| s | xl _ xr ihr]; intros env proofs hE hr.
+  - exact AllInhabitNil.
   - discriminate hr.
-  - sel_hyp hr h1 hr1; [| discriminate hr1].
-    destruct (is_fork_inv h1) as [nm [tvp ->]]. cbn_p_in hr1.
-    sel_hyp hr1 h2 hr2; [| discriminate hr2].
-    destruct (is_fork_inv h2) as [T [vp ->]]. cbn_p_in hr2.
-    sel_hyp hr2 h3 hrest; [| discriminate hrest].
-    destruct (is_fork_inv h3) as [v [pf ->]]. cbn_p_in hrest.
+  - sel_hyp hr hpf hr0; [| discriminate hr0].
+    destruct (is_fork_inv hpf) as [pf [pf_rest ->]]. cbn_p_in hr0.
+    sel_hyp hr0 h1 hr1; [| discriminate hr1].
+    destruct (is_fork_inv h1) as [nm [tv ->]]. cbn_p_in hr1.
+    sel_hyp hr1 h2 hrest; [| discriminate hrest].
+    destruct (is_fork_inv h2) as [T [v ->]]. cbn_p_in hrest.
     sel_hyp hrest hc htail; [| discriminate htail].
-    exact (AllCertCons nm T v pf xr (check_eff_m_sound hsound hc) (ihr htail)).
+    destruct (eff_engine_sound h hC1 hM hsound fuel nil env
+        (TFork (TFork TLeaf (TStem T)) (TFork TLeaf (TStem v))) pf hc
+        (MDone T) (MDone v) hE
+        (sim_den (DMDone _ (DConc _ T))) (sim_den (DMDone _ (DConc _ v))))
+      as [T' [v' [hT' [hv' hlo]]]].
+    pose proof (mAdvance_det _ _ _ hT' (reaches_done T)) as ->.
+    pose proof (mAdvance_det _ _ _ hv' (reaches_done v)) as ->.
+    assert (hsem : SemInhabits T v) by (intros lvl P hP; exact (proj1 (bridge (S (flen fuel)) lvl T P hP v) hlo)).
+    pose proof (Ty_assume_verified_sound hE (BLo_BUp (S (flen fuel)) T v hlo)) as hE'.
+    exact (AllInhabitCons nm T v xr hsem (ihr _ _ hE' htail)).
 Qed.
 
 Theorem check_module_eff_sound_proved :
-  forall h fuel entries,
+  forall h fuel entries proofs,
     ValidStack h ->
-    EvalsTo3 KernelTree.t_B h (natToTree fuel) entries tTrue ->
-    AllInhabitCert entries.
+    EvalsTo4 KernelTree.t_B h (natToTree fuel) entries proofs tTrue ->
+    AllInhabit entries.
 Proof.
-  intros h fuel entries hv hev.
+  intros h fuel entries proofs hv hev.
   destruct (validStack_lifted_sound hv) as [hC1 [hM [hh1 [hh2 hsound]]]].
-  exact (check_module_eff_m_sound hsound (natToTree fuel) entries
+  exact (check_module_go_m_sound hsound (natToTree fuel) entries t_empty_env proofs ESEmpty
     (eq_sym (check_module_eff_eval hh1 hh2 hev))).
 Qed.
 
