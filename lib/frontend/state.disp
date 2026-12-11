@@ -64,6 +64,9 @@ raw mk_mod_art_with_core :: {exports : List(Tree), rec_meta : List(Tree), tests 
 raw mk_mod_art_full :: {exports : List(Tree), rec_meta : List(Tree), tests : List(Tree), deltas : List(Tree), core_map : List(Tree), export_cirs : List(Tree)} -> Tree :=>
 	pair("ModArt", [exports, rec_meta, tests, deltas, core_map, export_cirs])
 
+raw mk_mod_art_all :: {exports : List(Tree), rec_meta : List(Tree), tests : List(Tree), deltas : List(Tree), core_map : List(Tree), export_cirs : List(Tree), all_bindings : List(Tree)} -> Tree :=>
+	pair("ModArt", [exports, rec_meta, tests, deltas, core_map, export_cirs, all_bindings])
+
 raw art_exports     :: {a : Tree} -> List(Tree) :=> raw_nth(a.snd, 0)
 raw art_rec_meta    :: {a : Tree} -> List(Tree) :=> raw_nth(a.snd, 1)
 raw art_tests       :: {a : Tree} -> List(Tree) :=> raw_nth(a.snd, 2)
@@ -72,6 +75,8 @@ raw art_core_map    :: {a : Tree} -> List(Tree) :=>
 	if (nat_le(5, raw_len(a.snd))) { raw_nth(a.snd, 4) } else { [] }
 raw art_export_cirs :: {a : Tree} -> List(Tree) :=>
 	if (nat_le(6, raw_len(a.snd))) { raw_nth(a.snd, 5) } else { [] }
+raw art_all_bindings :: {a : Tree} -> List(Tree) :=>
+	if (nat_le(7, raw_len(a.snd))) { raw_nth(a.snd, 6) } else { art_exports(a) }
 
 raw mk_mod_req :: {path : Tree, is_raw : Tree, fills : List(Tree)} -> Tree :=>
 	pair("ModReq", [path, is_raw, fills])

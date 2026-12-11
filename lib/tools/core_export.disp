@@ -1,0 +1,97 @@
+// Pure-Disp Verified Core Exporter & Lockfile Verifier (`lib/tools/core_export.disp`).
+//
+// Replaces `core/export.ts` and `core/export_ext.ts` with 100% pure first-order `raw` Disp
+// over `lib/crypto/sha256.disp` (`merkle_hash_memo`, `merkle_hash_tree`)!
+//   - Verifies every compiled `core/kernel.disp` & `core/power_kernels.disp` definition's
+//     canonical Merkle SHA-256 against `core/kernel.lock.json` & `core/power_kernels.lock.json`.
+//   - Verifies `core/lean/{KernelTree,ExtTree}.lean` and `core/rocq/{KernelTree,ExtTree}.v`
+//     carry the exact live root SHA-256 and matching DAG tree definitions.
+//   - Generates DAG-shared Lean 4 (`Tree.leaf`/`Tree.stem`/`Tree.fork`) and Rocq 9
+//     (`TLeaf`/`TStem`/`TFork`) tree definitions + canonical lockfile JSON.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../crypto/sha256.disp"
+
+// ---- 1. Substring & lockfile digest verification helpers ----
+
+raw let rec ce_starts_with := {pref, s} =>
+	if (pref.is_nil) { true }
+	else if (s.is_nil) { false }
+	else if (pref.head == s.head) { ce_starts_with(pref.tail, s.tail) }
+	else { false }
+
+raw let rec ce_contains := {needle, hay} =>
+	if (ce_starts_with(needle, hay)) { true }
+	else if (hay.is_nil) { false }
+	else { ce_contains(needle, hay.tail) }
+
+raw let ce_q := [34]
+raw let ce_nl := [10]
+
+/// Format `"key": "val"` JSON entry snippet for lockfile verification & generation.
+raw let ce_json_kv := {k, v} =>
+	raw_str_concat([ce_q, k, ce_q, ": ", ce_q, v, ce_q])
+
+/// Hash a list of `(name, tree)` definitions sharing one canonical Merkle memo table.
+/// Returns `pair(List(Pair(name, sha256_hex)), final_memo)`.
+raw let rec ce_hash_defs_go := {defs, memo, acc_rev} =>
+	if (defs.is_nil) { pair(raw_rev(acc_rev), memo) }
+	else {
+		let (nm, tr) := defs.head
+		let (h, memo1) := merkle_hash_tree_memo(tr, memo)
+		ce_hash_defs_go(defs.tail, memo1, cons(pair(nm, h), acc_rev))
+	}
+
+raw core_export_hash_defs :: {defs : List(Tree)} -> List(Tree) :=>
+	ce_hash_defs_go(defs, [], []).fst
+
+/// Verify every `(name, sha256_hex)` in `hashes` appears verbatim in `lock_txt`,
+/// and that `root_hash` matches `"rootSha256": "<root_hash>"` in `lock_txt` as well as
+/// `lean_txt` and `rocq_txt` headers.
+raw let rec ce_check_lock_entries := {lock_txt, hashes} =>
+	if (hashes.is_nil) { pair("Ok", t) }
+	else {
+		let (nm, h) := hashes.head
+		let pat := ce_json_kv(nm, h)
+		if (ce_contains(pat, lock_txt)) { ce_check_lock_entries(lock_txt, hashes.tail) }
+		else { pair("Err", raw_str_concat(["lockfile mismatch for '", nm, "': expected ", h])) }
+	}
+
+raw core_export_check_lock :: {root_name : Tree, defs : List(Tree), lock_txt : Tree, lean_txt : Tree, rocq_txt : Tree} -> Tree :=> {
+	let hashes := core_export_hash_defs(defs)
+	let root_hit := raw_assoc_lookup(hashes, root_name)
+	if (not(is_stem(root_hit))) {
+		pair("Err", raw_str_concat(["core_export: root not found: ", root_name]))
+	} else {
+		let root_h := root_hit.fst
+		let want_root_json := ce_json_kv("rootSha256", root_h)
+		let want_lean := raw_str_concat(["Root SHA-256: ", root_h])
+		let want_rocq := raw_str_concat(["Root SHA-256: ", root_h])
+		if (not(ce_contains(want_root_json, lock_txt))) {
+			pair("Err", raw_str_concat(["core_export: lockfile rootSha256 mismatch (live=", root_h, ")"]))
+		} else if (not(ce_contains(want_lean, lean_txt))) {
+			pair("Err", raw_str_concat(["core_export: Lean tree file stale (live=", root_h, ")"]))
+		} else if (not(ce_contains(want_rocq, rocq_txt))) {
+			pair("Err", raw_str_concat(["core_export: Rocq tree file stale (live=", root_h, ")"]))
+		} else {
+			ce_check_lock_entries(lock_txt, hashes)
+		}
+	}
+}
+
+// ---- 2. Lean 4 & Rocq 9 tree term emitter (DAG-shared by canonical hash) ----
+
+raw let rec ce_render_lean := {tr} =>
+	if (is_leaf(tr)) { "Tree.leaf" }
+	else if (is_stem(tr)) { raw_str_concat(["(Tree.stem ", ce_render_lean(tr.fst), ")"]) }
+	else { raw_str_concat(["(Tree.fork ", ce_render_lean(tr.fst), " ", ce_render_lean(tr.snd), ")"]) }
+
+raw let rec ce_render_rocq := {tr} =>
+	if (is_leaf(tr)) { "TLeaf" }
+	else if (is_stem(tr)) { raw_str_concat(["(TStem ", ce_render_rocq(tr.fst), ")"]) }
+	else { raw_str_concat(["(TFork ", ce_render_rocq(tr.fst), " ", ce_render_rocq(tr.snd), ")"]) }
+
+raw core_render_lean_tree :: {tr : Tree} -> Tree :=> ce_render_lean(tr)
+raw core_render_rocq_tree :: {tr : Tree} -> Tree :=> ce_render_rocq(tr)

@@ -216,6 +216,118 @@ raw let rec prefix_impl_items := {ns, items} =>
 		} else { [items.head, ...rest] }
 	}
 
+raw let rec desugar_wrap_implicits := {ps, body} =>
+	if (ps == []) { body }
+	else { ("App", (("Sugar", "Implicit"), ("Lam", (ps.head, desugar_wrap_implicits(ps.tail, body))))) }
+
+raw let rec data_var_list := {ps} =>
+	if (ps == []) { [] } else { [("Var", ps.head), ...data_var_list(ps.tail)] }
+
+raw let rec data_field_names := {fs} =>
+	if (fs == []) { [] } else { [fs.head.fst, ...data_field_names(fs.tail)] }
+
+raw let rec data_wrap_pis := {fs, ret_ty} =>
+	if (fs == []) { ret_ty }
+	else {
+		let (fnm, fty) := fs.head
+		let tag := if (fs.tail == []) { "PiEnd" } else { "Pi" }
+		(tag, (fnm, (fty, data_wrap_pis(fs.tail, ret_ty))))
+	}
+
+raw let data_pair_e := {a, b} => ("App", (("App", (("Sugar", "pair"), a)), b))
+
+raw let rec data_list_e := {es} =>
+	if (es == []) { ("Leaf", t) }
+	else { data_pair_e(es.head, data_list_e(es.tail)) }
+
+raw let rec data_payload_e := {fs} =>
+	if (fs == []) { ("Leaf", t) }
+	else if (fs.tail == []) { ("Var", fs.head.fst) }
+	else { data_pair_e(("Var", fs.head.fst), data_payload_e(fs.tail)) }
+
+raw let rec data_flatten_app := {e, acc} =>
+	if (e.fst == "App") {
+		let (f, x) := e.snd
+		data_flatten_app(f, [x, ...acc])
+	} else { (e, acc) }
+
+raw let rec data_rewrite_self := {tnm, ps, self_nm, e} => {
+	let (tag, pay) := e
+	if (tag == "Var") {
+		if (ps == [] && pay == tnm) { ("Var", self_nm) } else { e }
+	} else if (tag == "App") {
+		let (hd, args) := data_flatten_app(e, [])
+		if (ps != [] && hd.fst == "Var" && hd.snd == tnm && raw_len(args) == raw_len(ps)) {
+			("Var", self_nm)
+		} else {
+			let (f, x) := pay
+			("App", (data_rewrite_self(tnm, ps, self_nm, f), data_rewrite_self(tnm, ps, self_nm, x)))
+		}
+	} else if (tag == "Arrow") {
+		let (a, b) := pay
+		("Arrow", (data_rewrite_self(tnm, ps, self_nm, a), data_rewrite_self(tnm, ps, self_nm, b)))
+	} else if (tag == "Pi" || tag == "PiEnd") {
+		let (nm, dc) := pay
+		(tag, (nm, (data_rewrite_self(tnm, ps, self_nm, dc.fst), data_rewrite_self(tnm, ps, self_nm, dc.snd))))
+	} else { e }
+}
+
+raw let rec data_rw_field_tys := {tnm, ps, self_nm, fs} =>
+	if (fs == []) { [] }
+	else { [data_rewrite_self(tnm, ps, self_nm, fs.head.snd), ...data_rw_field_tys(tnm, ps, self_nm, fs.tail)] }
+
+raw let rec data_ctor_specs := {tnm, ps, self_nm, vs} =>
+	if (vs == []) { [] }
+	else {
+		let (cnm, fs) := vs.head
+		[data_pair_e(("Str", cnm), data_list_e(data_rw_field_tys(tnm, ps, self_nm, fs))), ...data_ctor_specs(tnm, ps, self_nm, vs.tail)]
+	}
+
+raw let rec data_ctor_defs := {ps, ret_ty, vs} =>
+	if (vs == []) { [] }
+	else {
+		let (cnm, fs) := vs.head
+		let tagged := data_pair_e(("Str", cnm), data_payload_e(fs))
+		let ctor_val := if (fs == []) { tagged } else { wrap_lams_p(data_field_names(fs), tagged) }
+		let inner_ty := if (fs == []) { ret_ty } else { data_wrap_pis(fs, ret_ty) }
+		let ctor_ty := desugar_wrap_implicits(ps, inner_ty)
+		[("Def", (cnm, (t(ctor_ty), ctor_val))), ...data_ctor_defs(ps, ret_ty, vs.tail)]
+	}
+
+raw let rec data_call_handler := {h_e, cur_e, fs} =>
+	if (fs == []) { h_e }
+	else if (fs.tail == []) { ("App", (h_e, cur_e)) }
+	else {
+		let arg := ("App", (("Sugar", "pair_fst"), cur_e))
+		let nxt := ("App", (("Sugar", "pair_snd"), cur_e))
+		data_call_handler(("App", (h_e, arg)), nxt, fs.tail)
+	}
+
+raw let rec data_elim_body := {x_var, vs} => {
+	let (cnm, fs) := vs.head
+	let h_nm := "on_" ++ cnm
+	let call := data_call_handler(("Var", h_nm), ("App", (("Sugar", "pair_snd"), ("Var", x_var))), fs)
+	if (vs.tail == []) { call }
+	else {
+		let tag_e := ("App", (("Sugar", "pair_fst"), ("Var", x_var)))
+		let cond := ("App", (("App", (("Sugar", "tree_eq"), tag_e)), ("Str", cnm)))
+		("If", (cond, (call, data_elim_body(x_var, vs.tail))))
+	}
+}
+
+raw let rec data_handler_names := {vs} =>
+	if (vs == []) { [] } else { ["on_" ++ vs.head.fst, ...data_handler_names(vs.tail)] }
+
+raw let rec data_handler_pis := {r_var, vs} =>
+	if (vs == []) { ("Var", r_var) }
+	else {
+		let (cnm, fs) := vs.head
+		let h_nm := "on_" ++ cnm
+		let h_ty := if (fs == []) { ("Var", r_var) } else { data_wrap_pis(fs, ("Var", r_var)) }
+		let tag := if (vs.tail == []) { "PiEnd" } else { "Pi" }
+		(tag, (h_nm, (h_ty, data_handler_pis(r_var, vs.tail))))
+	}
+
 // ---- 4. `desugar_front_expr` (`FrontSyntax` expression -> core `FrontExpr`)
 
 raw mutual {
@@ -232,9 +344,16 @@ raw mutual {
 	let desugar_params := {ps} =>
 		if (ps == []) { [] }
 		else {
-			let (nm, opt_ty) := ps.head
-			let opt_d := if (is_stem(opt_ty)) { t(desugar_front_expr(opt_ty.fst)) } else { t }
-			[(nm, opt_d), ...desugar_params(ps.tail)]
+			let (nm, slot) := ps.head
+			let slot_d :=
+				if (is_fork(slot) && slot.fst == "OptTyDef") {
+					let (opt_ty, df_e) := slot.snd
+					let opt_d := if (is_stem(opt_ty)) { t(desugar_front_expr(opt_ty.fst)) } else { t }
+					("OptTyDef", (opt_d, desugar_front_expr(df_e)))
+				} else if (is_stem(slot)) {
+					t(desugar_front_expr(slot.fst))
+				} else { t }
+			[(nm, slot_d), ...desugar_params(ps.tail)]
 		}
 
 	let desugar_match_arms := {arms} =>
@@ -283,6 +402,9 @@ raw mutual {
 			let (op, b_e) := op_b
 			let bin_op := if (op == "++") { "+" } else { "-" }
 			("Let", (nm, (("BinOp", (bin_op, (("Var", nm), ("Num", 1)))), desugar_front_expr(b_e))))
+		} else if (tag == "ImplicitBinder") {
+			let (ps, body) := pay
+			desugar_wrap_implicits(ps, desugar_front_expr(body))
 		} else if (tag == "ArrowDef") {
 			let (is_rec, r1) := pay
 			let (_, r2) := r1
@@ -360,6 +482,31 @@ raw mutual {
 
 // ---- 5. `desugar_front_items` (`List(FrontSyntaxItem)` -> `List(FrontItem)`)
 
+raw let rec desugar_data_fields := {fs} =>
+	if (fs == []) { [] }
+	else { [(fs.head.fst, desugar_front_expr(fs.head.snd)), ...desugar_data_fields(fs.tail)] }
+
+raw let rec desugar_data_variants := {vs} =>
+	if (vs == []) { [] }
+	else { [(vs.head.fst, desugar_data_fields(vs.head.snd)), ...desugar_data_variants(vs.tail)] }
+
+raw let desugar_data_decl := {dnm, ps, vs_raw} => {
+	let vs := desugar_data_variants(vs_raw)
+	let self_nm := if (ps == []) { dnm } else { "__self_" ++ dnm }
+	let ret_ty := wrap_apps_p(("Var", dnm), data_var_list(ps))
+	let adt_e := ("App", (("Sugar", "ADT"), ("Lam", (self_nm, data_list_e(data_ctor_specs(dnm, ps, self_nm, vs))))))
+	let ty_val := if (ps == []) { adt_e } else { wrap_lams_p(ps, adt_e) }
+	let ty_def := ("Def", (dnm, (t, ty_val)))
+	let ctors := data_ctor_defs(ps, ret_ty, vs)
+	let r_var := "__R_" ++ dnm
+	let x_var := "__x"
+	let elim_val := wrap_lams_p([x_var, ...data_handler_names(vs)], data_elim_body(x_var, vs))
+	let elim_inner_ty := ("Pi", (x_var, (ret_ty, data_handler_pis(r_var, vs))))
+	let elim_ty := desugar_wrap_implicits(ps ++ [r_var], elim_inner_ty)
+	let elim_def := ("Def", (dnm ++ "_elim", (t(elim_ty), elim_val)))
+	("ItemGroup", [ty_def, ...ctors ++ [elim_def]])
+}
+
 raw let desugar_opt_expr := {opt_e} =>
 	if (is_stem(opt_e)) { t(desugar_front_expr(opt_e.fst)) } else { t }
 
@@ -389,6 +536,10 @@ raw rec desugar_front_items :: {items : List(Tree)} -> List(Tree) :=>
 			} else if (tag == "ImplBlock") {
 				let (ns_nm, its) := pay
 				("ItemGroup", prefix_impl_items(ns_nm, desugar_front_items(its)))
+			} else if (tag == "DataDecl") {
+				let (dnm, pvs) := pay
+				let (ps, vs) := pvs
+				desugar_data_decl(dnm, ps, vs)
 			} else if (tag == "RecordDecl") {
 				let (ctor_nm, tf) := pay
 				let (ty_nm, fnames) := tf

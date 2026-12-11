@@ -1,0 +1,32 @@
+// Tests for pure-Disp WebAssembly 1.0 binary emitter (`lib/wasm/emit.disp`).
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+open use raw "u64.disp"
+open use raw "isa.disp"
+open use raw "emit.disp"
+
+// Word function: add(a, b) = a + b
+raw let fn_add := WFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.Add])
+raw let bytes_add := wasm_emit_bytes(fn_add)
+
+// Magic header `\0asm\x01\x00\x00\x00`
+test raw_nth(bytes_add, 0) = 0
+test raw_nth(bytes_add, 1) = 97
+test raw_nth(bytes_add, 2) = 115
+test raw_nth(bytes_add, 3) = 109
+test raw_nth(bytes_add, 4) = 1
+
+// Multi-function word module: double(x) = add(x, x)
+raw let mod_dbl := WModule.new([
+	fn_add,
+	WFunc.new(1, 0, 0, [WInstr.LGet(0), WInstr.LGet(0), WInstr.Call(0)])
+], 1)
+raw let bytes_dbl := wasm_emit_bytes(mod_dbl)
+test nat_lt(30, raw_len(bytes_dbl)) = true
+
+// Tree module collects deduplicated `TConst`s cleanly
+raw let fn_tconst := WTFunc.new(0, 0, 0, [WInstr.TConst("hello"), WInstr.TConst("hello"), WInstr.TMkFork])
+raw let res_tconst := wasm_emit_module_with_tconsts(fn_tconst)
+test raw_len(res_tconst.snd) = 1
+test res_tconst.snd.head = "hello"

@@ -1,0 +1,242 @@
+// Pure-Disp load-graph classifier & doc-annotation (`::`) linter (`lib/tools/doc_lint.disp`).
+//
+// Ports `src/tools/load-graph.ts` and `scripts/lint-doc-annotations.ts` cleanly into first-order
+// `raw` Disp over `lib/frontend/parse.disp:disp_lex`.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../frontend/parse.disp"
+
+// ---- 1. Path & line/col helpers ----
+
+raw let rec dl_split_slash_go := {cs, cur_rev, acc_rev} =>
+	if (cs.is_nil) { raw_rev(cons(raw_rev(cur_rev), acc_rev)) }
+	else if (cs.head == 47) { dl_split_slash_go(cs.tail, [], cons(raw_rev(cur_rev), acc_rev)) }
+	else { dl_split_slash_go(cs.tail, cons(cs.head, cur_rev), acc_rev) }
+
+raw let rec dl_join_slash_go := {segs} =>
+	if (segs.is_nil) { "" }
+	else if (segs.tail.is_nil) { segs.head }
+	else { raw_append(segs.head, cons(47, dl_join_slash_go(segs.tail))) }
+
+raw let rec dl_norm_segs := {segs, acc_rev} =>
+	if (segs.is_nil) { raw_rev(acc_rev) }
+	else {
+		let seg := segs.head
+		if (seg.is_nil || seg == ".") { dl_norm_segs(segs.tail, acc_rev) }
+		else if (seg == "..") {
+			if (not(acc_rev.is_nil) && acc_rev.head != "..") { dl_norm_segs(segs.tail, acc_rev.tail) }
+			else { dl_norm_segs(segs.tail, cons("..", acc_rev)) }
+		} else { dl_norm_segs(segs.tail, cons(seg, acc_rev)) }
+	}
+
+raw let rec dl_drop_last := {xs} =>
+	if (xs.is_nil || xs.tail.is_nil) { [] }
+	else { cons(xs.head, dl_drop_last(xs.tail)) }
+
+raw dl_dirname :: {p : Tree} -> Tree :=> {
+	let joined := dl_join_slash_go(dl_drop_last(dl_split_slash_go(p, [], [])))
+	if (not(p.is_nil) && p.head == 47) { cons(47, joined) }
+	else if (joined.is_nil) { "." }
+	else { joined }
+}
+
+raw dl_join_path :: {base_dir : Tree, rel : Tree} -> Tree :=>
+	if (not(rel.is_nil) && rel.head == 47) { cons(47, dl_join_slash_go(dl_norm_segs(dl_split_slash_go(rel, [], []), []))) }
+	else if (base_dir == "." || base_dir.is_nil) { dl_join_slash_go(dl_norm_segs(dl_split_slash_go(rel, [], []), [])) }
+	else { dl_join_slash_go(dl_norm_segs(dl_split_slash_go(raw_append(base_dir, cons(47, rel)), [], []), [])) }
+
+raw let rec dl_starts_with := {pref, s} =>
+	if (pref.is_nil) { true }
+	else if (s.is_nil) { false }
+	else if (pref.head == s.head) { dl_starts_with(pref.tail, s.tail) }
+	else { false }
+
+raw let rec dl_strip_prefix := {pref, s} =>
+	if (pref.is_nil) { pair("Some", s) }
+	else if (s.is_nil) { pair("None", t) }
+	else if (pref.head == s.head) { dl_strip_prefix(pref.tail, s.tail) }
+	else { pair("None", t) }
+
+raw let rec dl_trim_ws_front := {cs} =>
+	if (cs.is_nil) { [] }
+	else if (cs.head == 32 || cs.head == 9 || cs.head == 13) { dl_trim_ws_front(cs.tail) }
+	else { cs }
+
+raw let rec dl_take_line := {cs, acc_rev} =>
+	if (cs.is_nil || cs.head == 10) { raw_rev(acc_rev) }
+	else { dl_take_line(cs.tail, cons(cs.head, acc_rev)) }
+
+/// Check if source starts with a non-disp `// syntax: <dialect>` header.
+raw dl_is_foreign_syntax :: {src : Tree} -> Bool :=> {
+	let line1 := dl_trim_ws_front(dl_take_line(src, []))
+	let p1 := dl_strip_prefix("//", line1)
+	if (p1.fst != "Some") { false }
+	else {
+		let p2 := dl_strip_prefix("syntax:", dl_trim_ws_front(p1.snd))
+		if (p2.fst != "Some") { false }
+		else {
+			let spec := dl_trim_ws_front(p2.snd)
+			not(dl_starts_with("disp", spec))
+		}
+	}
+}
+
+/// Convert a 0-based character offset in `src` to 1-based `pair(line, col)`.
+raw let rec dl_line_col_go := {cs, rem, line, col} =>
+	if (is_zero(rem) || cs.is_nil) { pair(line, col) }
+	else if (cs.head == 10) { dl_line_col_go(cs.tail, nat_pred(rem), succ(line), 1) }
+	else { dl_line_col_go(cs.tail, nat_pred(rem), line, succ(col)) }
+
+raw dl_line_col :: {src : Tree, off : Nat} -> Pair(Nat, Nat) :=>
+	dl_line_col_go(src, off, 1, 1)
+
+// ---- 2. Load-graph classification (`checked` | `bootstrap` | `raw` | `root`) ----
+
+raw let dl_tk_kind := {tk} => raw_nth(tk.snd, 1)
+raw let dl_tk_text := {tk} => raw_nth(tk.snd, 2)
+raw let dl_tk_soff := {tk} => raw_nth(tk.snd, 4)
+
+raw let rec dl_unescape_str := {cs, acc_rev} =>
+	if (cs.is_nil) { raw_rev(acc_rev) }
+	else if (cs.head == 34 && cs.tail.is_nil) { raw_rev(acc_rev) }
+	else if (cs.head == 92 && not(cs.tail.is_nil)) { dl_unescape_str(cs.tail.tail, cons(cs.tail.head, acc_rev)) }
+	else { dl_unescape_str(cs.tail, cons(cs.head, acc_rev)) }
+
+raw let dl_decode_str := {s} =>
+	if (not(s.is_nil) && s.head == 34) { dl_unescape_str(s.tail, []) } else { s }
+
+/// Extract all `use ["raw"] "<path>"` edges from a tokenized file -> `List(Pair(target_path, is_raw))`.
+raw let rec dl_use_edges_toks := {base_dir, toks, acc_rev} =>
+	if (toks.is_nil) { raw_rev(acc_rev) }
+	else {
+		let tk := toks.head
+		if (dl_tk_kind(tk) == "id" && dl_tk_text(tk) == "use" && not(toks.tail.is_nil)) {
+			let t1 := toks.tail
+			let is_raw := dl_tk_kind(t1.head) == "id" && dl_tk_text(t1.head) == "raw"
+			let t2 := if (is_raw) { t1.tail } else { t1 }
+			if (not(t2.is_nil) && dl_tk_kind(t2.head) == "str") {
+				let target := dl_join_path(base_dir, dl_decode_str(dl_tk_text(t2.head)))
+				dl_use_edges_toks(base_dir, t2.tail, cons(pair(target, is_raw), acc_rev))
+			} else {
+				dl_use_edges_toks(base_dir, toks.tail, acc_rev)
+			}
+		} else {
+			dl_use_edges_toks(base_dir, toks.tail, acc_rev)
+		}
+	}
+
+raw dl_use_edges :: {file : Tree, src : Tree} -> List(Tree) :=>
+	dl_use_edges_toks(dl_dirname(file), disp_lex(src), [])
+
+raw let rec dl_add_edges := {edges, checked, raw_s} =>
+	if (edges.is_nil) { pair(checked, raw_s) }
+	else {
+		let (to, is_r) := edges.head
+		let c1 := if (not(is_r) && not(raw_mem(checked, to))) { cons(to, checked) } else { checked }
+		let r1 := if (is_r && not(raw_mem(raw_s, to))) { cons(to, raw_s) } else { raw_s }
+		dl_add_edges(edges.tail, c1, r1)
+	}
+
+raw let rec dl_collect_sets := {file_srcs, checked, raw_s} =>
+	if (file_srcs.is_nil) { pair(checked, raw_s) }
+	else {
+		let (f, src) := file_srcs.head
+		let edges := dl_use_edges(f, src)
+		let (c1, r1) := dl_add_edges(edges, checked, raw_s)
+		dl_collect_sets(file_srcs.tail, c1, r1)
+	}
+
+raw let rec dl_tag_files := {file_srcs, checked, raw_s} =>
+	if (file_srcs.is_nil) { [] }
+	else {
+		let f := file_srcs.head.fst
+		let in_c := raw_mem(checked, f)
+		let in_r := raw_mem(raw_s, f)
+		let cat :=
+			if (in_c && in_r) { "bootstrap" }
+			else if (in_c) { "checked" }
+			else if (in_r) { "raw" }
+			else { "root" }
+		cons(pair(f, cat), dl_tag_files(file_srcs.tail, checked, raw_s))
+	}
+
+/// Classify `List(Pair(rel_path, src))` into `List(Pair(rel_path, "checked"|"bootstrap"|"raw"|"root"))`.
+raw dl_classify_files :: {file_srcs : List(Tree)} -> List(Tree) :=> {
+	let (checked, raw_s) := dl_collect_sets(file_srcs, [], [])
+	dl_tag_files(file_srcs, checked, raw_s)
+}
+
+// ---- 3. Doc-annotation (`::`) site scanner ----
+
+raw let dl_is_open := {s} => s == "(" || s == "[" || s == "{"
+raw let dl_is_close := {s} => s == ")" || s == "]" || s == "}"
+
+raw let rec dl_scan_bound := {toks, depth} =>
+	if (toks.is_nil) { false }
+	else {
+		let k := dl_tk_kind(toks.head)
+		let txt := dl_tk_text(toks.head)
+		if (k == "eof") { false }
+		else if (k == "sym" && dl_is_open(txt)) { dl_scan_bound(toks.tail, succ(depth)) }
+		else if (k == "sym" && dl_is_close(txt)) {
+			if (is_zero(depth)) { false } else { dl_scan_bound(toks.tail, nat_pred(depth)) }
+		} else if (is_zero(depth) && k == "sym" && (txt == ":=>" || txt == ":=")) {
+			txt == ":=>"
+		} else {
+			dl_scan_bound(toks.tail, depth)
+		}
+	}
+
+// Scan tokens keeping track of brace/paren depth, previous identifier, and whether current decl started with `record`.
+raw let rec dl_scan_toks := {src, file, load_cat, toks, depth, prev_id, is_rec_decl, acc_rev} =>
+	if (toks.is_nil) { raw_rev(acc_rev) }
+	else {
+		let tk := toks.head
+		let k := dl_tk_kind(tk)
+		let txt := dl_tk_text(tk)
+		if (k == "eof") { raw_rev(acc_rev) }
+		else if (k == "sym" && txt == "::") {
+			let (line, col) := dl_line_col(src, dl_tk_soff(tk))
+			let kind :=
+				if (is_rec_decl && is_zero(depth)) { "record" }
+				else if (not(is_zero(depth))) { "nested" }
+				else { "decl" }
+			let bound := if (kind == "decl") { dl_scan_bound(toks.tail, 0) } else { false }
+			let finding := pair("DocFinding", [file, line, col, kind, prev_id, bound, load_cat])
+			dl_scan_toks(src, file, load_cat, toks.tail, depth, "(key)", false, cons(finding, acc_rev))
+		} else if (k == "sym" && dl_is_open(txt)) {
+			dl_scan_toks(src, file, load_cat, toks.tail, succ(depth), "(key)", is_rec_decl, acc_rev)
+		} else if (k == "sym" && dl_is_close(txt)) {
+			let d1 := if (is_zero(depth)) { 0 } else { nat_pred(depth) }
+			dl_scan_toks(src, file, load_cat, toks.tail, d1, "(key)", if (is_zero(d1)) { false } else { is_rec_decl }, acc_rev)
+		} else if (k == "id") {
+			let rec_next := if (is_zero(depth) && txt == "record") { true } else { is_rec_decl }
+			dl_scan_toks(src, file, load_cat, toks.tail, depth, txt, rec_next, acc_rev)
+		} else {
+			dl_scan_toks(src, file, load_cat, toks.tail, depth, prev_id, is_rec_decl, acc_rev)
+		}
+	}
+
+/// Find every `::` doc-annotation site in one source file.
+raw doc_lint_source :: {src : Tree, file : Tree, load_cat : Tree} -> List(Tree) :=>
+	if (dl_is_foreign_syntax(src)) { [] }
+	else { dl_scan_toks(src, file, load_cat, disp_lex(src), 0, "(key)", false, []) }
+
+/// Format a `DocFinding` as a GCC-style warning line.
+raw doc_lint_format :: {f : Tree} -> Tree :=> {
+	let file := raw_nth(f.snd, 0)
+	let line := raw_nth(f.snd, 1)
+	let col  := raw_nth(f.snd, 2)
+	let kind := raw_nth(f.snd, 3)
+	let nm   := raw_nth(f.snd, 4)
+	let bnd  := raw_nth(f.snd, 5)
+	let load := raw_nth(f.snd, 6)
+	let what :=
+		if (kind == "record") { raw_str_concat(["record '", nm, "'"]) }
+		else if (kind == "nested") { raw_str_concat(["nested field '", nm, "'"]) }
+		else if (bnd) { raw_str_concat(["declaration '", nm, "' (bound with ':=>')"]) }
+		else { raw_str_concat(["declaration '", nm, "'"]) }
+	raw_str_concat([file, ":", raw_nat_to_str(line), ":", raw_nat_to_str(col), ": warning: doc annotation '::' on ", what, " [", load, "]"])
+}
