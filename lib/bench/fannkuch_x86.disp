@@ -1,101 +1,99 @@
-// Native x86-64 CLBG `fannkuch-redux` benchmark (`lib/bench/fannkuch_x86.disp`).
-// Exercises `Load8U`, `Store8`, `DivU`, `ModU`, and 12-register `While` loops in a standalone ELF64 binary.
-// Usage: `./fannkuch_x86 [N]` (default N = 10 -> `73196\nPfannkuchen(10) = 38\n`; N = 11 -> `556355\nPfannkuchen(11) = 51\n`).
-raw open use raw "../prelude.disp"
-raw open use raw "../x86/lower.disp"
-raw open use raw "xir_dsl.disp"
+// Native x86-64 Multi-Core CLBG `fannkuch-redux` (`lib/bench/fannkuch_x86.disp`).
+// Uses CLBG factoradic unranking to partition N! permutations evenly across `SYS_clone`/`SYS_futex` threads.
+raw open use raw "../x86/surface.disp"
 
-// Linear memory layout:
-//   [0..127]    stdout output buffer
-//   [128..159]  decimal formatter scratch
-//   [160..191]  p[0..n-1]     (current permutation, bytes)
-//   [192..223]  pp[0..n-1]    (working flip buffer, bytes)
-//   [224..255]  count[0..n-1] (Lehmer counters, bytes)
+// Shared layout:
+//   [0..127]      stdout & decimal scratch
+//   words [16..31] fact[0..15]
+//   words [32..63] per-thread results: [32 + tid*2] = checksum, [33 + tid*2] = maxflips
+//   bytes [1024 + tid*128 ..]: p[0..15] (+0), pp[0..15] (+16), cnt[0..15] (+32), lo/hi/cs/mf (+64..95)
 
-/// CLBG `fannkuch-redux` `XIr` body: RDI = N (default 10), writes CLBG 2-line output to `[R8..R8+RAX)`.
-raw fannkuch_x86_ir :: XIr := xseq([
-	xif(xeq(xv(0), xk(0)), xset(0, xk(10)), xk(0)),
-	// Init p[i] = i, count[i] = i + 1
-	xset(1, xk(0)),
-	xwhile(xltu(xv(1), xv(0)), xseq([
-		xst8(xadd(xk(160), xv(1)), xv(1)),
-		xst8(xadd(xk(224), xv(1)), xadd(xv(1), xk(1))),
-		xset(1, xadd(xv(1), xk(1)))
-	])),
-	// s2 = checksum (signed i64), s3 = maxFlips, s4 = sign (0 = +, 1 = -), s5 = running (1)
-	xset(2, xk(0)),
-	xset(3, xk(0)),
-	xset(4, xk(0)),
-	xset(5, xk(1)),
-	xwhile(xv(5), xseq([
-		// s6 = first = p[0]
-		xset(6, xld8(xk(160))),
-		xif(xv(6),
-			xseq([
-				// Copy p[0..n-1] -> pp[0..n-1]
-				xset(7, xk(0)),
-				xwhile(xltu(xv(7), xv(0)), xseq([
-					xst8(xadd(xk(192), xv(7)), xld8(xadd(xk(160), xv(7)))),
-					xset(7, xadd(xv(7), xk(1)))
-				])),
-				// Flip until pp[0] == 0 (s7 = flips, s8 = lo, s9 = hi, s10 = tmp)
-				xset(7, xk(0)),
-				xwhile(xv(6), xseq([
-					xset(7, xadd(xv(7), xk(1))),
-					xset(8, xk(0)),
-					xset(9, xv(6)),
-					xwhile(xltu(xv(8), xv(9)), xseq([
-						xset(10, xld8(xadd(xk(192), xv(8)))),
-						xst8(xadd(xk(192), xv(8)), xld8(xadd(xk(192), xv(9)))),
-						xst8(xadd(xk(192), xv(9)), xv(10)),
-						xset(8, xadd(xv(8), xk(1))),
-						xset(9, xsub(xv(9), xk(1)))
-					])),
-					xset(6, xld8(xk(192)))
-				])),
-				xif(xltu(xv(3), xv(7)), xset(3, xv(7)), xk(0)),
-				xif(xeq(xv(4), xk(0)),
-					xset(2, xadd(xv(2), xv(7))),
-					xset(2, xsub(xv(2), xv(7))))
-			]),
-			xk(0)),
-		// Advance permutation: s6 = r = 1, s7 = rotating = 1
-		xset(6, xk(1)),
-		xset(7, xk(1)),
-		xwhile(xv(7), xseq([
-			xif(xeq(xv(6), xv(0)),
-				xseq([xset(5, xk(0)), xset(7, xk(0))]),
-				xseq([
-					// Rotate p[0..r] left by 1
-					xset(8, xld8(xk(160))),
-					xset(9, xk(0)),
-					xwhile(xltu(xv(9), xv(6)), xseq([
-						xst8(xadd(xk(160), xv(9)), xld8(xadd(xk(161), xv(9)))),
-						xset(9, xadd(xv(9), xk(1)))
-					])),
-					xst8(xadd(xk(160), xv(6)), xv(8)),
-					xset(10, xsub(xld8(xadd(xk(224), xv(6))), xk(1))),
-					xst8(xadd(xk(224), xv(6)), xv(10)),
-					xif(xv(10),
-						xset(7, xk(0)),
-						xseq([
-							xst8(xadd(xk(224), xv(6)), xadd(xv(6), xk(1))),
-							xset(6, xadd(xv(6), xk(1)))
-						]))
-				]))
-		])),
-		xset(4, xsub(xk(1), xv(4)))
-	])),
-	// Format "<checksum>\nPfannkuchen(<N>) = <maxFlips>\n" into [0..s1)
-	xset(1, xk(0)),
-	xir_write_i64(1, xv(2), 128, 8, 9),
-	xir_write_bytes(1, [10, 80, 102, 97, 110, 110, 107, 117, 99, 104, 101, 110, 40]),
-	xir_write_u64(1, xv(0), 128, 8, 9),
-	xir_write_bytes(1, [41, 32, 61, 32]),
-	xir_write_u64(1, xv(3), 128, 8, 9),
-	xir_write_bytes(1, [10]),
-	xv(1)
+raw fannkuch_setup := seq([
+	when(eq(r0, k(0)), set(0, k(11))),
+	st(k(16), k(1)),
+	for_(3, k(1), add(r0, k(1)), st(add(k(16), r3), mul(ld(add(k(15), r3)), r3))),
+	r0
 ])
 
-/// Standalone zero-libc Linux x86-64 ELF64 binary (1 MiB demand-paged arena).
-raw fannkuch_x86_elf :: List(Nat) := xir_compile_elf64_out(fannkuch_x86_ir, 1)
+// Worker(r0=n, r1=tid, r2=nthreads)
+raw fannkuch_worker := seq([
+	set(3, add(u("1024"), shl(r1, k(7)))), // byte base for this thread
+	set(4, ld(add(k(16), r0))),            // total = n!
+	set(5, divu(mul(r1, r4), r2)),         // cur = start
+	set(6, divu(mul(add(r1, k(1)), r4), r2)), // end
+	// Init p[0..n-1] = 0..n-1 and factoradic unrank `start` -> (p[], cnt[])
+	for_(7, k(0), r0, seq([st8(add(r3, r7), r7), st8(add(add(r3, k(32)), r7), k(0))])),
+	set(8, r5), // idx = start
+	set(7, sub(r0, k(1))), // i = n - 1
+	while_(ltu(k(0), r7), seq([
+		set(9, ld(add(k(16), r7))), // fact[i]
+		divmod_u(10, 8, 8, 9),      // r10 = d = idx / fact[i], r8 = idx % fact[i]
+		st8(add(add(r3, k(32)), r7), r10),
+		for_(11, k(0), add(r7, k(1)), st8(add(add(r3, k(16)), r11), ld8(add(r3, r11)))),
+		for_(11, k(0), add(r7, k(1)), seq([
+			set(9, add(r11, r10)),
+			when(leu(add(r7, k(1)), r9), set(9, sub(r9, add(r7, k(1))))),
+			st8(add(r3, r11), ld8(add(add(r3, k(16)), r9)))
+		])),
+		set(7, sub(r7, k(1)))
+	])),
+	// Main permutation loop: r4=maxflips, r11=checksum, r5=cur, r6=end
+	set(4, k(0)), set(11, k(0)),
+	st(add(k(32), shl(r1, k(1))), k(0)),
+	st(add(k(33), shl(r1, k(1))), k(0)),
+	while_(ltu(r5, r6), seq([
+		set(7, ld8(r3)), // p[0]
+		when(ltu(k(0), r7), seq([
+			for_(8, k(0), r0, st8(add(add(r3, k(16)), r8), ld8(add(r3, r8)))),
+			set(8, k(0)), // flips
+			while_(ltu(k(0), r7), seq([
+				set(9, k(0)), set(10, r7),
+				while_(ltu(r9, r10), seq([
+					set(2, ld8(add(add(r3, k(16)), r9))),
+					st8(add(add(r3, k(16)), r9), ld8(add(add(r3, k(16)), r10))),
+					st8(add(add(r3, k(16)), r10), r2),
+					set(9, add(r9, k(1))), set(10, sub(r10, k(1)))
+				])),
+				set(8, add(r8, k(1))),
+				set(7, ld8(add(r3, k(16))))
+			])),
+			when(ltu(r4, r8), set(4, r8)),
+			ife(eq(band(r5, k(1)), k(0)), set(11, add(r11, r8)), set(11, sub(r11, r8)))
+		])),
+		set(5, add(r5, k(1))),
+		when(ltu(r5, r6), seq([
+			set(7, k(1)), // i = 1
+			set(2, k(1)), // go = 1
+			while_(r2, seq([
+				set(8, ld8(r3)), // t = p[0]
+				for_(9, k(0), r7, st8(add(r3, r9), ld8(add(r3, add(r9, k(1)))))),
+				st8(add(r3, r7), r8),
+				set(10, add(ld8(add(add(r3, k(32)), r7)), k(1))),
+				st8(add(add(r3, k(32)), r7), r10),
+				ife(leu(r10, r7), set(2, k(0)), seq([
+					st8(add(add(r3, k(32)), r7), k(0)),
+					set(7, add(r7, k(1)))
+				]))
+			]))
+		]))
+	])),
+	st(add(k(32), shl(r1, k(1))), r11),
+	st(add(k(33), shl(r1, k(1))), r4),
+	k(0)
+])
+
+raw fannkuch_finish := seq([
+	set(3, k(0)), set(4, k(0)),
+	for_(5, k(0), r1, seq([
+		set(3, add(r3, ld(add(k(32), shl(r5, k(1)))))),
+		set(6, ld(add(k(33), shl(r5, k(1))))),
+		when(ltu(r4, r6), set(4, r6))
+	])),
+	set(2, k(0)),
+	put_i(2, r3, 64, 5, 6), put_nl(2), put_s(2, "Pfannkuchen("),
+	put_u(2, r0, 64, 5, 6), put_s(2, ") = "),
+	put_u(2, r4, 64, 5, 6), put_nl(2),
+	r2
+])
+
+raw fannkuch_x86_elf := elf_par(fannkuch_setup, fannkuch_worker, fannkuch_finish, 2, 16)

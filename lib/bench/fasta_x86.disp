@@ -1,0 +1,68 @@
+// Native x86-64 LUT-Accelerated CLBG `fasta` DNA Generator (`lib/bench/fasta_x86.disp`).
+raw open use raw "../x86/surface.disp"
+
+// Layout in 64 MiB arena:
+//   [0 .. 60 MiB) stdout FASTA output; [62 MiB ..) ALU (287B), IUB LUT (139968B), HS LUT (139968B)
+raw let ALU_S := "GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGATCACCTGAGGTCAGGAGTTCGAGACCAGCCTGGCCAACATGGTGAAACCCCGTCTCTACTAAAAATACAAAAATTAGCCGGGCGTGGTGGCGCGCGCCTGTAATCCCAGCTACTCGGGAGGCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTGCAGTGAGCCGAGATCGCGCCACTGCACTCCAGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA"
+raw let ALU_B := u("65000000")
+raw let LUT1  := u("65001024")
+raw let LUT2  := u("65142000")
+raw let IM    := u("139968")
+
+raw let fill_lut := {lut_base, entries} => seq([
+	set(3, k(0)),
+	map_seq(entries, {e} =>
+		while_(band(ltu(r3, IM), fle(fd(i2f(r3), f("139968.0")), f(e.fst))), seq([
+			st8(add(lut_base, r3), k(e.snd)), set(3, add(r3, k(1)))
+		])))
+])
+
+// Emit `tot` random bases from `lut_base` at 60 chars/line, updating LCG `r2` and `out=r1`.
+raw let emit_rand := {lut_base, tot_e} => seq([
+	set(5, tot_e),
+	while_(ltu(k(0), r5), seq([
+		set(6, ife(ltu(k(60), r5), k(60), r5)),
+		for_(7, k(0), r6, seq([
+			set(2, modu(add(mul(r2, u("3877")), u("29573")), IM)),
+			st8(r1, ld8(add(lut_base, r2))),
+			set(1, add(r1, k(1)))
+		])),
+		put_nl(1), set(5, sub(r5, r6))
+	]))
+])
+
+raw fasta_x86_ir := seq([
+	when(eq(r0, k(0)), set(0, u("250000"))),
+	put_lut8(ALU_B, ALU_S, 0),
+	// Exact CLBG cumulative probability LUTs (`seed / 139968.0 < p`)
+	fill_lut(LUT1, [
+		("0.27", 97), ("0.39", 99), ("0.51", 103), ("0.78", 116),
+		("0.80", 66), ("0.82", 68), ("0.84", 72), ("0.86", 75),
+		("0.88", 77), ("0.90", 78), ("0.92", 82), ("0.94", 83),
+		("0.96", 86), ("0.98", 87), ("1.00", 89)
+	]),
+	fill_lut(LUT2, [
+		("0.3029549426680", 97), ("0.5009432431601", 99),
+		("0.6984905497992", 103), ("1.0", 116)
+	]),
+	set(1, k(0)), // out_pos
+	set(2, k(42)), // LCG seed
+	// >ONE Homo sapiens alu (2*N)
+	put_s(1, ">ONE Homo sapiens alu"), put_nl(1),
+	set(5, add(r0, r0)), set(8, k(0)),
+	while_(ltu(k(0), r5), seq([
+		set(6, ife(ltu(k(60), r5), k(60), r5)),
+		for_(7, k(0), r6, seq([
+			st8(r1, ld8(add(ALU_B, r8))),
+			set(1, add(r1, k(1))), set(8, add(r8, k(1))),
+			when(eq(r8, u("287")), set(8, k(0)))
+		])),
+		put_nl(1), set(5, sub(r5, r6))
+	])),
+	// >TWO IUB ambiguity codes (3*N) & >THREE Homo sapiens frequency (5*N)
+	put_s(1, ">TWO IUB ambiguity codes"), put_nl(1), emit_rand(LUT1, mul(r0, k(3))),
+	put_s(1, ">THREE Homo sapiens frequency"), put_nl(1), emit_rand(LUT2, mul(r0, k(5))),
+	r1
+])
+
+raw fasta_x86_elf := elf_out(fasta_x86_ir, 64)

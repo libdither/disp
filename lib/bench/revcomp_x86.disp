@@ -1,0 +1,53 @@
+// Native x86-64 LUT CLBG `reverse-complement` (`lib/bench/revcomp_x86.disp`).
+// Reads FASTA on stdin (`elf_stdin`), reverses & IUPAC-complements each record at 60 cols/line.
+raw open use raw "../x86/surface.disp"
+
+// 64 MiB arena: [0..16 MiB) stdout, [16 MiB..31 MiB) seq scratch, [31 MiB..31 MiB+256) LUT, [32 MiB..) stdin
+raw let SEQ_B := u("16777216")
+raw let LUT_B := u("32505856")
+
+raw let rc_pairs := [
+	(65, 84), (97, 84), (84, 65), (116, 65), (85, 65), (117, 65),
+	(67, 71), (99, 71), (71, 67), (103, 67),
+	(77, 75), (109, 75), (75, 77), (107, 77),
+	(82, 89), (114, 89), (89, 82), (121, 82),
+	(86, 66), (118, 66), (66, 86), (98, 86),
+	(72, 68), (104, 68), (68, 72), (100, 72),
+	(87, 87), (119, 87), (83, 83), (115, 83), (78, 78), (110, 78)
+]
+
+// r1=stdin_len, r2=stdin_off, r3=out, r4=pos, r5=end, r6=slen, r7=ch, r8=k, r9=lim
+raw revcomp_x86_ir := seq([
+	for_(4, k(0), u("256"), st8(add(LUT_B, r4), r4)),
+	map_seq(rc_pairs, {p} => st8(add(LUT_B, k(p.fst)), k(p.snd))),
+	set(3, k(0)), set(4, r2), set(5, add(r2, r1)),
+	while_(ltu(r4, r5), seq([
+		// Copy `>header\n` line verbatim
+		when(eq(ld8(r4), k(62)), seq([
+			set(7, k(0)),
+			while_(band(ltu(r4, r5), ltu(k(0), bxor(r7, k(10)))), seq([
+				set(7, ld8(r4)), st8(r3, r7),
+				set(3, add(r3, k(1))), set(4, add(r4, k(1)))
+			]))
+		])),
+		// Gather non-newline sequence bytes until next '>' or EOF
+		set(6, k(0)),
+		while_(band(ltu(r4, r5), ltu(k(0), bxor(ld8(r4), k(62)))), seq([
+			set(7, ld8(r4)),
+			when(ltu(k(32), r7), seq([st8(add(SEQ_B, r6), ld8(add(LUT_B, r7))), set(6, add(r6, k(1)))])),
+			set(4, add(r4, k(1)))
+		])),
+		// Emit reversed complemented sequence in 60-byte lines
+		set(8, k(0)),
+		while_(ltu(k(0), r6), seq([
+			set(6, sub(r6, k(1))),
+			st8(r3, ld8(add(SEQ_B, r6))),
+			set(3, add(r3, k(1))), set(8, add(r8, k(1))),
+			when(eq(r8, k(60)), seq([put_nl(3), set(8, k(0))]))
+		])),
+		when(ltu(k(0), r8), put_nl(3))
+	])),
+	r3
+])
+
+raw revcomp_x86_elf := elf_stdin(revcomp_x86_ir, 64)

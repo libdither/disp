@@ -568,6 +568,10 @@ export function extractFoModule(
   }
   // Memoized peer `FoFunc`s lifted from `opts.coreByHandle` (handle -> { fnIdx, arity } | null if unliftable)
   const peerByHandle = new Map<number, { fnIdx: number; arity: number } | null>()
+  // Active stack of handles currently being lifted: prevents eta-equivalent wrappers whose
+  // `cir` contains `lit(ownHandle)` (e.g. `v_call := {f, x} => Val.VCall(f, x)`) from lowering
+  // into a bogus infinite self-call instead of `TApply(const(handle), ...)`.
+  const liftingHandles = new Set<number>(opts.selfHandle !== undefined ? [opts.selfHandle] : [])
   // Memoized rec-callback-specialized peers: key -> { fnIdx, arity } | null
   const specPeerByKey = new Map<string, { fnIdx: number; arity: number } | null>()
   const maxFns = opts.maxFns ?? 160
@@ -601,6 +605,7 @@ export function extractFoModule(
 
   const tryLiftPeer = (handle: number, inlineDepth: number): { fnIdx: number; arity: number } | null => {
     if (handle === prelude.leaf) return null
+    if (liftingHandles.has(handle)) return null
     if (peerByHandle.has(handle)) return peerByHandle.get(handle)!
     if (!opts.coreByHandle || fns.length >= maxFns) return null
     const info = opts.coreByHandle.get(handle)
@@ -613,8 +618,6 @@ export function extractFoModule(
     }
     const fnIdx = fns.length
     const entry = { fnIdx, arity: top.params.length }
-    // Register BEFORE lowering body to support direct/mutual recursion!
-    peerByHandle.set(handle, entry)
     fns.push({ name: info.name, params: top.params, body: { tag: "leaf" } })
     fnSpecs.push({ kind: "top", handle, cir: info.cir })
     const recs = new Map<string, RecTarget>()
@@ -622,7 +625,13 @@ export function extractFoModule(
       const selfArity = top.params.length - top.capturedForSelf.length
       recs.set(top.selfName, { fnIdx, arity: selfArity, captured: top.capturedForSelf })
     }
-    const lowered = lowerExpr(top.body, new Set(top.params), recs, inlineDepth)
+    liftingHandles.add(handle)
+    let lowered: FoExpr | null
+    try {
+      lowered = lowerExpr(top.body, new Set(top.params), recs, inlineDepth)
+    } finally {
+      liftingHandles.delete(handle)
+    }
     if (!lowered) {
       // Roll back this peer and any child peers lifted during its failed lowering
       rollbackFns(fnIdx)
@@ -630,6 +639,7 @@ export function extractFoModule(
       return null
     }
     fns[fnIdx].body = lowered
+    peerByHandle.set(handle, entry)
     return entry
   }
 
@@ -673,6 +683,7 @@ export function extractFoModule(
     inlineDepth: number,
   ): { fnIdx: number; arity: number } | null => {
     const key = `${handle}:${paramIdx}:${targetFnIdx}:${capCount}:${remArity}`
+    if (liftingHandles.has(handle)) return null
     if (specPeerByKey.has(key)) return specPeerByKey.get(key)!
     if (!opts.coreByHandle || fns.length >= maxFns) return null
     const info = opts.coreByHandle.get(handle)
@@ -691,7 +702,6 @@ export function extractFoModule(
 
     const fnIdx = fns.length
     const entry = { fnIdx, arity: top.params.length }
-    specPeerByKey.set(key, entry)
     fns.push({ name: `${info.name}__spec_${fnIdx}`, params: specParams, body: { tag: "leaf" } })
     fnSpecs.push({ kind: "spec", peerHandle: handle, paramIdx, targetFnIdx, capCount, remArity })
     specMeta.set(fnIdx, { peerHandle: handle, paramIdx, targetFnIdx, capCount, remArity, origArity: top.params.length })
@@ -706,13 +716,20 @@ export function extractFoModule(
         dropParam: { idx: paramIdx, expectedVar: cbParam },
       })
     }
-    const lowered = lowerExpr(top.body, new Set(specParams), childRecs, inlineDepth)
+    liftingHandles.add(handle)
+    let lowered: FoExpr | null
+    try {
+      lowered = lowerExpr(top.body, new Set(specParams), childRecs, inlineDepth)
+    } finally {
+      liftingHandles.delete(handle)
+    }
     if (!lowered) {
       rollbackFns(fnIdx)
       specPeerByKey.set(key, null)
       return null
     }
     fns[fnIdx].body = lowered
+    specPeerByKey.set(key, entry)
     return entry
   }
 
@@ -969,7 +986,7 @@ export function extractFoModule(
     //     as peer `FoFunc`s so calls compile to direct native `WInstr::Call` (0 host bounces!).
     if (head.tag === "lit" && opts.coreByHandle) {
       const h = head.t as unknown as number
-      const known = opts.coreByHandle.get(h)
+      const known = liftingHandles.has(h) ? undefined : opts.coreByHandle.get(h)
       if (known) {
         const hasLamArg = args.some(a => a.tag === "lam")
         const unwrapped = unwrapRoot(known.cir)
