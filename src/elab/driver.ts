@@ -943,8 +943,16 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     ): Tree => {
       const scoped = elab.cs as Session<Tree> & { beginScope?(): void; endScope?(keep: Tree[]): void }
       const useScope = !lazyVerify && Boolean(scoped.beginScope && scoped.endScope)
-      let certOpt: Tree = okTT
-      if (useScope) {
+      if (!useScope) {
+        const certOpt = vApply(vApply(vApply(vApply(cmFormers!.seedCertGen!, rowTree), dTree), fTree), entriesList)
+        const c = elab.cs.classify?.(certOpt)
+        if (!c || c.tag !== "stem") return elab.cs.stem(okTT) // cert-gen failed -> false
+        return vApply(vApply(vApply(vApply(cmFormers!.seedEffRoot!, stackTree), fTree), entriesList), c.child)
+      }
+      let verdict: Tree = okTT
+      scoped.beginScope!()
+      try {
+        let certOpt: Tree = okTT
         scoped.beginScope!()
         try {
           certOpt = vApply(vApply(vApply(vApply(cmFormers!.seedCertGen!, rowTree), dTree), fTree), entriesList)
@@ -952,12 +960,17 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           clearSessionHashMemo(elab.cs)
           scoped.endScope!([certOpt])
         }
-      } else {
-        certOpt = vApply(vApply(vApply(vApply(cmFormers!.seedCertGen!, rowTree), dTree), fTree), entriesList)
+        const c = elab.cs.classify?.(certOpt)
+        if (!c || c.tag !== "stem") {
+          verdict = elab.cs.stem(okTT) // cert-gen failed -> false
+        } else {
+          verdict = vApply(vApply(vApply(vApply(cmFormers!.seedEffRoot!, stackTree), fTree), entriesList), c.child)
+        }
+      } finally {
+        clearSessionHashMemo(elab.cs)
+        scoped.endScope!([verdict])
       }
-      const c = elab.cs.classify?.(certOpt)
-      if (!c || c.tag !== "stem") return elab.cs.stem(okTT) // cert-gen failed -> false
-      return vApply(vApply(vApply(vApply(cmFormers!.seedEffRoot!, stackTree), fTree), entriesList), c.child)
+      return verdict
     }
 
     // Validate a `T_1+` certified module checker (`SeedCertDirect` or `SeedCertWrap`) by checking
