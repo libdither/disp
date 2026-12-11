@@ -1220,6 +1220,7 @@ async function loadD2TechEmpower() {
 interface PlbRow {
   lang: string
   code: string
+  compiler: string
   url: string
   timeMs: number
   memMb: number
@@ -1241,12 +1242,13 @@ function parsePlbTable(html: string, tableIndex: number, fallbackUrl: string): P
     const cells = rawCells.map(c => c.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim())
     const lang = cells[0]!.toLowerCase()
     const code = cells[1]!
+    const compiler = (cells[7] ?? "").trim()
     const timeMs = parseUnitMs(cells[2])
     const memMb = parseUnitMb(cells[4])
     if (timeMs == null || memMb == null || timeMs <= 0) continue
     const lower = code.toLowerCase()
     const safe = !lower.includes("unsafe") && !lower.includes("-ffi")
-    out.push({ lang, code, url, timeMs, memMb, safe })
+    out.push({ lang, code, compiler, url, timeMs, memMb, safe })
   }
   return out
 }
@@ -1591,19 +1593,21 @@ async function loadD3D4Plb() {
       const meta = langMetaById.get(langId)
       if (!meta) continue
       const bestRow = arr.reduce((a, b) => (a.timeMs <= b.timeMs ? a : b))
-      for (const r of arr) {
+      for (let ri = 0; ri < arr.length; ri++) {
+        const r = arr[ri]!
         const hv = rootPct(
           hv2d([[normMinLog(r.timeMs, tBest, tBest * 100), normMinLog(r.memMb + D3_MEM_FLOOR, D3_MEM_FLOOR, D3_MEM_MAX)]]),
           2,
         )
+        const varLabel = r.compiler ? `${r.code} (${r.compiler})` : r.code
         rows.push({
-          id: `${langId}:${r.code}`,
+          id: `${langId}:${r.code}:${r.compiler || ri}:${ri}`,
           langId,
           langLabel: meta.label,
           family: meta.family,
           tier: meta.tier,
           ...(r === bestRow ? { isBestForLang: true } : {}),
-          variant: r.code,
+          variant: varLabel,
           safe: r.safe,
           timeMs: +r.timeMs.toFixed(1),
           memMb: +r.memMb.toFixed(1),
@@ -1642,16 +1646,18 @@ async function loadD3D4Plb() {
       const meta = langMetaById.get(langId)
       if (!meta) continue
       const bestRow = arr.reduce((a, b) => (a.timeMs <= b.timeMs ? a : b))
-      for (const r of arr) {
+      for (let ri = 0; ri < arr.length; ri++) {
+        const r = arr[ri]!
         const hv = rootPct(hv2d([[normMinLog(r.timeMs, D4_TIME_LO, D4_TIME_HI), normMinLog(r.memMb, D4_MEM_LO, D4_MEM_HI)]]), 2)
+        const varLabel = r.compiler ? `${r.code} (${r.compiler})` : r.code
         rows.push({
-          id: `${langId}:${r.code}`,
+          id: `${langId}:${r.code}:${r.compiler || ri}:${ri}`,
           langId,
           langLabel: meta.label,
           family: meta.family,
           tier: meta.tier,
           ...(r === bestRow ? { isBestForLang: true } : {}),
-          variant: r.code,
+          variant: varLabel,
           safe: r.safe,
           timeMs: +r.timeMs.toFixed(2),
           memMb: +r.memMb.toFixed(2),

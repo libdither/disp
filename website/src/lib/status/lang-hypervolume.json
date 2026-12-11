@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-11T18:03:56.386Z",
+  "generatedAt": "2026-12-11T18:42:51.373Z",
   "metric": {
     "name": "Fixed-Box Dominated Hypervolume",
     "symbol": "HV_d^(1/d)",
@@ -899,14 +899,14 @@
           "langId": "zig",
           "langLabel": "Zig",
           "valueDisplay": "94 ms",
-          "variant": "1.zig"
+          "variant": "1.zig (zig 0.14.1)"
         },
         {
           "category": "Leanest RAM",
           "langId": "go",
           "langLabel": "Go",
           "valueDisplay": "0.4 MB",
-          "variant": "3.go"
+          "variant": "3.go (tinygo 0.38.0)"
         }
       ],
       "variantCount": 38,
@@ -941,14 +941,14 @@
           "langId": "dart",
           "langLabel": "Dart (AOT/JIT)",
           "valueDisplay": "324 ms",
-          "variant": "1.dart"
+          "variant": "1.dart (dart/exe 3.8.2)"
         },
         {
           "category": "Leanest RAM",
           "langId": "rust",
           "langLabel": "Rust",
           "valueDisplay": "34 MB",
-          "variant": "1.rs"
+          "variant": "1.rs (rustc 1.88.0)"
         }
       ],
       "variantCount": 31,
@@ -983,14 +983,14 @@
           "langId": "rust",
           "langLabel": "Rust",
           "valueDisplay": "540 ms",
-          "variant": "3-m.rs"
+          "variant": "3-m.rs (rustc 1.88.0)"
         },
         {
           "category": "Leanest RAM",
           "langId": "nim",
           "langLabel": "Nim",
           "valueDisplay": "3.3 MB",
-          "variant": "6.nim"
+          "variant": "6.nim (nim/clang 2.2.4)"
         }
       ],
       "variantCount": 27,
@@ -1025,14 +1025,14 @@
           "langId": "rust",
           "langLabel": "Rust",
           "valueDisplay": "216 ms",
-          "variant": "5-i.rs"
+          "variant": "5-i.rs (rustc 1.88.0)"
         },
         {
           "category": "Leanest RAM",
           "langId": "rust",
           "langLabel": "Rust",
           "valueDisplay": "53 MB",
-          "variant": "5-i.rs"
+          "variant": "5-i.rs (rustc 1.88.0)"
         }
       ],
       "variantCount": 21,
@@ -1067,14 +1067,14 @@
           "langId": "go",
           "langLabel": "Go",
           "valueDisplay": "0.8 ms",
-          "variant": "1.go"
+          "variant": "1.go (tinygo 0.38.0)"
         },
         {
           "category": "Leanest RAM",
           "langId": "go",
           "langLabel": "Go",
           "valueDisplay": "0.3 MB",
-          "variant": "1.go"
+          "variant": "1.go (tinygo 0.38.0)"
         }
       ],
       "variantCount": 42,
