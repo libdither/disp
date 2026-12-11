@@ -1,26 +1,29 @@
 // ============================================================================
 // Disp Power-Hierarchy Extension Kernels (`core/power_kernels.disp`)
 // ============================================================================
-// Composes 10 literature-grounded proof-power handler layers directly over
-// `core/kernel.disp`'s `H_FULL` without altering a single bit of `core/kernel.lock.json`:
+// Separate optional module (never imported by `core/kernel.disp`) that composes
+// 10 real `eff_engine` `Frame`-handler layers directly over `H_FULL` without
+// changing a single bit of `core/kernel.disp` or `core/kernel.lock.json`:
 //
-//   Unconditionally verifiable in Lean 4 & Rocq 9 (computational realizability):
-//     H_FULL < H_SUPER (Palmgren 1998)
-//            < H_MAHLO (Setzer 1998/2000, KPM)
-//            < H_PI3   (Rathjen 1994/2005, KP + Pi_3-Ref)
-//            < H_IMPRED (System F_w / Z_2, impredicative Prop)
+//   Unconditionally verifiable in Lean 4 & Rocq 9 (0 extra axioms):
+//     H_FULL < H_SUPER  (Palmgren 1998 — SuperUniv & SubUniv)
+//            < H_MAHLO  (Setzer 1998/2000 — Mahlo & SubMahlo, KPM)
+//            < H_PI3    (Rathjen 1994/2005 — Pi3Univ, KP + Pi_3-Ref)
+//            < H_IMPRED (Girard 1972; Coquand-Huet 1988 — impredicative IProp)
 //
-//   Relatively verifiable in Lean 4 & Rocq 9 (classical / large-cardinal model hypotheses):
+//   Relatively verifiable in Lean 4 & Rocq 9 (explicit model records, 0 axioms):
 //     H_IMPRED < H_CLASSICAL (Werner 1997; Carneiro 2019, ZFC + {I_n})
-//              < H_TG        (Tarski 1938; Grothendieck; Petrowitsch 2612.10708, TG)
+//              < H_TG        (Tarski 1938; Grothendieck; Petrowitsch 2612.10708)
 //              < H_LC_MAHLO  (ZFC + classical Mahlo cardinal)
 //              < H_MEAS      (Ulam 1930; Scott 1961; Kanamori 2003, measurable)
 //              < H_WOODIN    (Woodin 1988; Martin-Steel 1989, Woodin cardinal)
 //              < H_VOPENKA   (Vopenka; Adamek-Rosicky 1994, Vopenka's Principle)
 //
-// Every extension type former uses `seal(Univ_h, pair(t(ty_tag), dat))`, which is
-// provably disjoint from `IsPredShape`, `Eq`/`Sigma`/`Pi`/`W`, and `Universe(k)` for
-// all `k : Nat`, blocking Girard's paradox by construction across every tier.
+// Every extension type former uses `seal(Univ_h, pair(t(ty_tag), dat))`, provably
+// disjoint from `IsPredShape`, `Eq`/`Sigma`/`Pi`/`W`, and `Universe(k)` for all `k`.
+// Every extension op uses `pair(t(op_tag), dat)`, provably disjoint from `ProofOp`'s
+// Nat tags `0..14`. Every continuation & operator call is fuel-bounded through
+// `eval_goal`, `eval_mach`, and `Ops.call_k`, running directly inside `eff_engine`.
 
 open use raw "primitives.disp"
 open use raw "../lib/enum.disp"
@@ -72,285 +75,522 @@ OP_MEAS       := 7
 OP_WOODIN     := 8
 OP_VOPENKA    := 9
 
-ext_pf  := {tag, dat, k} => eff_op(pair(t(tag), dat), k)
-ext_pf0 := {tag, dat}    => eff_op(pair(t(tag), dat), {_} => t)
-ext_pf1 := {tag, dat, p} => eff_op(pair(t(tag), dat), {_} => p)
-ext_pf2 := {tag, dat, p1, p2} => eff_op(pair(t(tag), dat), {b} => if (is_leaf(b)) { p1 } else { p2 })
-
 // Sub-op tags for extension rules
-SUB_UNIV_INTRO  := 0
-SUB_PRED        := 1
-SUB_EQ          := 2
-SUB_PAIR        := 3
-SUB_FN          := 4
-SUB_W           := 5
-SUB_SEED        := 6
-SUB_SUBUNIV     := 7
-SUB_SUBMAHLO    := 8
-SUB_OP_CLOSE    := 9
-SUB_FORALL_IP   := 10
-SUB_POLY_ID     := 11
-SUB_LEM         := 12
-SUB_SET_CUMUL   := 13
-SUB_GROTH_IN    := 14
-SUB_NEXT_GROTH  := 15
-SUB_LOWER_UNIV  := 16
+SUB_UNIV_INTRO := 0
+SUB_PRED       := 1
+SUB_EQ         := 2
+SUB_PAIR       := 3
+SUB_FN         := 4
+SUB_W          := 5
+SUB_SEED       := 6
+SUB_SUBUNIV    := 7
+SUB_SUBMAHLO   := 8
+SUB_OP_CLOSE   := 9
+SUB_FORALL_IP  := 10
+SUB_PI_INTRO   := 11
+SUB_LEM        := 12
+SUB_SET_CUMUL  := 13
+SUB_GROTH_IN   := 14
+SUB_NEXT_GROTH := 15
+SUB_LOWER_UNIV := 16
+SUB_VAR        := 17
+SUB_ABS_VAR    := 18
 
-// --- 3. Concrete Shape Recognizers (strictly disjoint from core formers) ---
+// Stem-tagged extension environment layers (provably disjoint from `Layer`'s Nat tags `0..15`)
+EXT_L_UNIV := t(0)
+EXT_L_ABS  := t(1)
 
-is_seal_of := {hd, X} =>
-	is_fork(X) && is_stem(X.fst) && stem_child(X.fst) == hd &&
-	is_fork(X.snd) && is_leaf(X.snd.fst)
+ext_pf  := {tag, sub, steps, k} => eff_op(pair(t(tag), pair(sub, steps)), k)
+ext_pf0 := {tag, sub, steps}    => eff_op(pair(t(tag), pair(sub, steps)), {_} => t)
+ext_pf1 := {tag, sub, steps, p} => eff_op(pair(t(tag), pair(sub, steps)), {_} => p)
+ext_pf2 := {tag, sub, steps, p1, p2} => eff_op(pair(t(tag), pair(sub, steps)), {b} => if (is_leaf(b)) { p1 } else { p2 })
+ext_op_close_pf := {steps, X, p} => eff_op(pair(t(OP_MAHLO), pair(SUB_OP_CLOSE, pair(steps, X))), {_} => p)
 
-seal_payload := {X} => X.snd.snd
-
-is_ext_of := {tag, X} =>
-	is_seal_of(Univ_h, X) && {
-		let p := seal_payload(X)
-		is_fork(p) && is_stem(p.fst) && stem_child(p.fst) == tag
-	}
-
-ext_dat := {X} => seal_payload(X).snd
-
-is_core_univ := {X} => is_seal_of(Univ_h, X) && Nat(seal_payload(X))
-is_core_eq   := {X} => is_seal_of(Eq_h, X) && is_fork(seal_payload(X))
-is_core_pair := {X} => is_seal_of(Sigma_h, X) && is_fork(seal_payload(X)) && is_fork(seal_payload(X).snd) && is_leaf(seal_payload(X).snd.fst)
-is_core_fn   := {X} => is_seal_of(Pi_h, X) && is_fork(seal_payload(X)) && is_fork(seal_payload(X).snd) && is_leaf(seal_payload(X).snd.fst)
-is_core_w    := {X} => is_seal_of(W_h, X) && is_fork(seal_payload(X)) && is_fork(seal_payload(X).snd) && is_leaf(seal_payload(X).snd.fst)
-
-/// Strictly disjoint raw predicate check (matches `IsPredShape` in `core/lean/Spec.lean`)
-is_raw_pred := {X} =>
-	if (is_fork(X) && is_stem(X.fst) && is_fork(X.snd) && is_leaf(X.snd.fst)) {
-		let hd := stem_child(X.fst)
-		hd != Eq_h && hd != Sigma_h && hd != Pi_h && hd != Univ_h && hd != W_h
-	} else { true }
-
-/// Shared closure checker for any universe `U`: Eq, raw predicates, non-dep Pair/Fn/W
-check_univ_closure := {go, U, v, dat, k} =>
-	if (dat == SUB_PRED) { is_raw_pred(v) }
-	else if (dat == SUB_EQ) { is_core_eq(v) }
-	else if (dat == SUB_PAIR) {
-		is_core_pair(v) && {
-			let p := seal_payload(v)
-			go(U, p.fst, k(true)) && go(U, p.snd.snd, k(false))
-		}
-	}
-	else if (dat == SUB_FN) {
-		is_core_fn(v) && {
-			let p := seal_payload(v)
-			go(U, p.fst, k(true)) && go(U, p.snd.snd, k(false))
-		}
-	}
-	else if (dat == SUB_W) {
-		is_core_w(v) && {
-			let p := seal_payload(v)
-			go(U, p.fst, k(true)) && go(U, p.snd.snd, k(false))
-		}
-	}
-	else { false }
-
-/// Any lower predicative universe (`Universe(k)`, `SuperUniv`, `Mahlo`, `Pi3Univ`)
-is_small_or_super := {X} => is_core_univ(X) || is_ext_of(TY_SUPER_UNIV, X)
-is_upto_mahlo     := {X} => is_small_or_super(X) || is_ext_of(TY_MAHLO, X)
-is_upto_pi3       := {X} => is_upto_mahlo(X) || is_ext_of(TY_PI3, X)
-is_upto_iprop     := {X} => is_upto_pi3(X) || is_ext_of(TY_IPROP, X)
-is_set_univ       := {X} => is_ext_of(TY_SET_UNIV, X) && Nat(ext_dat(X))
-is_upto_set       := {X} => is_upto_iprop(X) || is_set_univ(X)
-is_upto_big_mahlo := {X} => is_upto_set(X) || is_ext_of(TY_BIG_MAHLO, X)
-is_upto_meas      := {X} => is_upto_big_mahlo(X) || is_ext_of(TY_MEAS, X)
-is_upto_woodin    := {X} => is_upto_meas(X) || is_ext_of(TY_WOODIN, X)
-
-/// Canonical polymorphic identity combinator `{_X, x} => x` (witness for `{P : IProp} -> P -> P`)
-poly_id_comb := {_X, x} => x
-
-/// Canonical classical double-negation witness tag (erased classical proof term, never run)
+/// Canonical erased classical double-negation witness tag
 lem_witness := pair(t(TY_SET_UNIV), t(SUB_LEM))
 
-// --- 4. The 10 Composable Power-Hierarchy Handler Steps ---
+// --- 3. Symbolic/Concrete Extension Type Recognizers (on `Val` through `ctx.env`) ---
+
+/// Recognize `seal(Univ_h, pair(t(tag), dat))` inside `Val` and return `Some(dat)`
+ext_ty_dat := {env, tag, tv} =>
+	if (is_wait_of(Univ_h, tv)) {
+		let dat := Ty.wait_dat(env, tv)
+		if (v_is_fork(dat) && v_is_stem(v_left(dat)) && v_child(v_left(dat)) == v_conc(tag)) {
+			t(v_right(dat))
+		} else { t }
+	} else { t }
+
+is_ext_val  := {env, tag, tv} => is_stem(ext_ty_dat(env, tag, tv))
+is_ext_unit := {env, tag, tv} =>
+	if let Stem(d) = ext_ty_dat(env, tag, tv) { v_is_leaf(d) } else { false }
+
+ext_set_level := {env, tv} =>
+	if let Stem(kv) = ext_ty_dat(env, TY_SET_UNIV, tv) {
+		if (v_is_conc(kv) && Nat(v_conc_val(kv))) { t(v_conc_val(kv)) } else { t }
+	} else { t }
+
+is_core_univ_v    := {env, tv} => is_stem(Ty.univ_level(env, tv))
+is_small_or_sup_v := {env, tv} => is_core_univ_v(env, tv) || is_ext_unit(env, TY_SUPER_UNIV, tv)
+is_upto_mahlo_v   := {env, tv} => is_small_or_sup_v(env, tv) || is_ext_unit(env, TY_MAHLO, tv)
+is_upto_pi3_v     := {env, tv} => is_upto_mahlo_v(env, tv) || is_ext_unit(env, TY_PI3, tv)
+is_upto_iprop_v   := {env, tv} => is_upto_pi3_v(env, tv) || is_ext_unit(env, TY_IPROP, tv)
+is_set_univ_v     := {env, tv} => is_stem(ext_set_level(env, tv))
+is_upto_set_v     := {env, tv} => is_upto_iprop_v(env, tv) || is_set_univ_v(env, tv)
+is_upto_bm_v      := {env, tv} => is_upto_set_v(env, tv) || is_ext_unit(env, TY_BIG_MAHLO, tv)
+is_upto_meas_v    := {env, tv} => is_upto_bm_v(env, tv) || is_ext_unit(env, TY_MEAS, tv)
+is_upto_woodin_v  := {env, tv} => is_upto_meas_v(env, tv) || is_ext_unit(env, TY_WOODIN, tv)
+
+is_ext_self_univ := {env, tv} =>
+	is_ext_unit(env, TY_SUPER_UNIV, tv) ||
+	is_ext_unit(env, TY_MAHLO, tv) ||
+	is_ext_unit(env, TY_PI3, tv) ||
+	is_ext_unit(env, TY_IPROP, tv) ||
+	is_set_univ_v(env, tv) ||
+	is_ext_val(env, TY_GROTH, tv) ||
+	is_ext_unit(env, TY_BIG_MAHLO, tv) ||
+	is_ext_unit(env, TY_MEAS, tv) ||
+	is_ext_unit(env, TY_WOODIN, tv) ||
+	is_ext_unit(env, TY_VOPENKA, tv)
+
+// --- 4. Extension Context & Fuel-Bounded Shared Proof Helpers ---
+
+/// Strip stem-tagged extension layers before delegating a core `ProofOp` to `H_FULL`
+rec strip_ext_env := {env} =>
+	match env {
+		Leaf => nil,
+		Fork(hd, tl) =>
+			if (is_fork(hd) && is_stem(hd.fst)) { strip_ext_env(tl) }
+			else { cons(hd, strip_ext_env(tl)) },
+		_ => nil,
+	}
+
+/// Extend `env` with `u : tv0`, handling extension universes, abstract extension vars, and core types
+ext_assume := {env, tv0, u} =>
+	if (env_pruned(env)) { env }
+	else {
+		let tv := Env.resolve(env, tv0)
+		if let Val.VSym(x) = tv {
+			if (is_stem(env_lookup_tagged(env, EXT_L_UNIV, x))) {
+				cons(pair(EXT_L_ABS, pair(u, x)), env)
+			} else { Ty.assume(env, tv, u) }
+		}
+		else if (is_ext_self_univ(env, tv)) { cons(pair(EXT_L_UNIV, pair(u, tv)), env) }
+		else { Ty.assume(env, tv, u) }
+	}
+
+/// Dependent type-family closure `(A : U) ∧ (∀ u : A, fam(u) : U)` inside `eff_engine`
+ext_univ_fam := {go, fl, ctx, U_v, A, fam, k} => {
+	let u_ty := Mach.MDone(U_v)
+	Ops.call_k(go, fl, ctx, Goal.new(u_ty, Mach.MDone(A)), k, true) &&
+	if (v_k_shaped(fam)) {
+		Ops.call_k(go, fl, ctx, Goal.new(u_ty, Mach.MDone(v_right(fam))), k, false)
+	} else {
+		let u := ctx.next
+		Ops.call_k(go, fl, Ctx.new(ext_assume(ctx.env, A, u), succ(u)), Goal.new(u_ty, Mach.MRun(fam, v_sym(u), nil)), k, false)
+	}
+}
+
+/// Shared universe closure for any extension universe `U_v`: Pred, Eq, dependent Sigma/Pi/W, Var
+ext_univ_closure := {go, fl, ctx, U_v, vv, sub, k} =>
+	if (sub == SUB_PRED) { Ty.is_pred_go(PRED_FUEL, vv) }
+	else if (sub == SUB_EQ) { is_stem(Ty.wait_pair(ctx.env, Eq_h, vv)) }
+	else if (sub == SUB_PAIR) {
+		if let Stem((A, fam)) = Ty.wait_pair(ctx.env, Sigma_h, vv) { ext_univ_fam(go, fl, ctx, U_v, A, fam, k) } else { false }
+	}
+	else if (sub == SUB_FN) {
+		if let Stem((A, fam)) = Ty.wait_pair(ctx.env, Pi_h, vv) { ext_univ_fam(go, fl, ctx, U_v, A, fam, k) } else { false }
+	}
+	else if (sub == SUB_W) {
+		if let Stem((A, fam)) = Ty.wait_pair(ctx.env, W_h, vv) { ext_univ_fam(go, fl, ctx, U_v, A, fam, k) } else { false }
+	}
+	else if (sub == SUB_VAR) {
+		if let Val.VSym(y) = vv { env_has_pair(ctx.env, EXT_L_UNIV, y, U_v) } else { false }
+	}
+	else { false }
+
+/// Introduce a polymorphic `Pi(A, fam)` over a tier-authorized extension universe `U` or abstract `X : U`
+ext_pi_intro_step := {go, fl, ctx, tv, vv, u_ok, k} =>
+	if let Stem((A0, fam)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
+		let A := Env.resolve(ctx.env, A0)
+		if (u_ok) {
+			let u := ctx.next
+			let env1 := cons(pair(EXT_L_UNIV, pair(u, A)), ctx.env)
+			Ops.call_k(go, fl, Ctx.new(env1, succ(u)), Goal.new(Mach.MRun(fam, v_sym(u), nil), Mach.MRun(vv, v_sym(u), nil)), k, u)
+		} else if let Val.VSym(x) = A {
+			if (is_stem(env_lookup_tagged(ctx.env, EXT_L_UNIV, x))) {
+				let u := ctx.next
+				let env1 := cons(pair(EXT_L_ABS, pair(u, x)), ctx.env)
+				Ops.call_k(go, fl, Ctx.new(env1, succ(u)), Goal.new(Mach.MRun(fam, v_sym(u), nil), Mach.MRun(vv, v_sym(u), nil)), k, u)
+			} else { false }
+		} else { false }
+	} else { false }
+
+/// Check an abstract variable `y : X` where `X : U` and `y : X` are in `ctx.env`
+ext_abs_var := {ctx, tv, vv} =>
+	if let Val.VSym(x) = tv {
+		if (is_stem(env_lookup_tagged(ctx.env, EXT_L_UNIV, x))) {
+			if let Val.VSym(y) = vv { env_has_pair(ctx.env, EXT_L_ABS, y, x) } else { false }
+		} else { false }
+	} else { false }
+
+/// Shared `SubUniv(A, B)` formation inside a target universe `U_v`
+ext_subuniv_form := {go, fl, ctx, U_v, vv, k} =>
+	if let Stem(ab) = ext_ty_dat(ctx.env, TY_SUB_UNIV, vv) {
+		v_is_fork(ab) &&
+		Ops.call_k(go, fl, ctx, Goal.new(Mach.MDone(U_v), Mach.MDone(v_left(ab))), k, true) &&
+		Ops.call_k(go, fl, ctx, Goal.new(Mach.MDone(U_v), Mach.MDone(v_right(ab))), k, false)
+	} else { false }
+
+/// Shared `GrothUniv(X)` formation inside a large-cardinal universe `U_v`
+ext_groth_form := {go, fl, ctx, U_v, vv, k} =>
+	if let Stem(X) = ext_ty_dat(ctx.env, TY_GROTH, vv) {
+		Ops.call_k(go, fl, ctx, Goal.new(Mach.MDone(U_v), Mach.MDone(X)), k, true)
+	} else { false }
+
+// --- 5. The 10 Composable `eff_engine` Extension Handler Steps ---
 
 /// Tier 1 (Unconditional): Palmgren's Super-Universe (`SubUniv(A, B)` & `SuperUniv`)
-step_super := {go, _fl, T, v, dat, k} =>
-	if (is_ext_of(TY_SUPER_UNIV, T)) {
-		if (dat == SUB_UNIV_INTRO) { is_core_univ(v) }
-		else if (dat == SUB_SUBUNIV) {
-			is_ext_of(TY_SUB_UNIV, v) && {
-				let ab := ext_dat(v)
-				is_fork(ab) && go(SuperUniv, ab.fst, k(true)) && go(SuperUniv, ab.snd, k(false))
+step_super := {go, frame} => {
+	let (fl, ctx, goal, op, k) := frame
+	if (is_fork(op)) {
+		let (sub, steps) := op
+		if let Stem((tv, vv)) = eval_goal(fl, ctx.env, goal, steps) {
+			if (sub == SUB_PI_INTRO) {
+				if let Stem((A0, _)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
+					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(ctx.env, TY_SUPER_UNIV, Env.resolve(ctx.env, A0)), k)
+				} else { false }
 			}
-		}
-		else { check_univ_closure(go, SuperUniv, v, dat, k) }
-	}
-	else if (is_ext_of(TY_SUB_UNIV, T)) {
-		let ab := ext_dat(T)
-		if (is_fork(ab)) {
-			if (dat == SUB_SEED) { v == ab.fst || v == ab.snd }
-			else { check_univ_closure(go, T, v, dat, k) }
+			else if (sub == SUB_ABS_VAR) { ext_abs_var(ctx, tv, vv) }
+			else if (is_ext_unit(ctx.env, TY_SUPER_UNIV, tv)) {
+				if (sub == SUB_UNIV_INTRO) { is_core_univ_v(ctx.env, vv) }
+				else if (sub == SUB_SUBUNIV) { ext_subuniv_form(go, fl, ctx, tv, vv, k) }
+				else { ext_univ_closure(go, fl, ctx, tv, vv, sub, k) }
+			}
+			else if let Stem(ab) = ext_ty_dat(ctx.env, TY_SUB_UNIV, tv) {
+				if (v_is_fork(ab)) {
+					if (sub == SUB_SEED) {
+						check_eq_go(fl, ctx.env, vv, v_left(ab)) == EQ_YES ||
+						check_eq_go(fl, ctx.env, vv, v_right(ab)) == EQ_YES
+					}
+					else { ext_univ_closure(go, fl, ctx, tv, vv, sub, k) }
+				} else { false }
+			}
+			else { false }
 		} else { false }
-	}
-	else { false }
+	} else { false }
+}
 
 /// Tier 2 (Unconditional): Setzer's Predicative Mahlo Universe (`SubMahlo(F)` & `Mahlo`, KPM)
-step_mahlo := {go, _fl, T, v, dat, k} =>
-	if (is_ext_of(TY_MAHLO, T)) {
-		if (dat == SUB_LOWER_UNIV) { is_small_or_super(v) }
-		else if (dat == SUB_SUBUNIV) {
-			is_ext_of(TY_SUB_UNIV, v) && {
-				let ab := ext_dat(v)
-				is_fork(ab) && go(Mahlo, ab.fst, k(true)) && go(Mahlo, ab.snd, k(false))
+step_mahlo := {go, frame} => {
+	let (fl, ctx, goal, op, k) := frame
+	if (is_fork(op)) {
+		let (sub, arg) := op
+		let steps := if (sub == SUB_OP_CLOSE && is_fork(arg)) { arg.fst } else { arg }
+		if let Stem((tv, vv)) = eval_goal(fl, ctx.env, goal, steps) {
+			if (sub == SUB_PI_INTRO) {
+				if let Stem((A0, _)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
+					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(ctx.env, TY_MAHLO, Env.resolve(ctx.env, A0)), k)
+				} else { false }
 			}
-		}
-		else if (dat == SUB_SUBMAHLO) {
-			is_ext_of(TY_SUB_MAHLO, v) && go(Fn(Mahlo, Mahlo), ext_dat(v), k(true))
-		}
-		else { check_univ_closure(go, Mahlo, v, dat, k) }
-	}
-	else if (is_ext_of(TY_SUB_MAHLO, T)) {
-		if (dat == SUB_LOWER_UNIV) { is_small_or_super(v) }
-		else if (is_fork(dat) && dat.fst == SUB_OP_CLOSE) {
-			let X := dat.snd
-			v == ext_dat(T)(X) && go(T, X, k(true))
-		}
-		else { check_univ_closure(go, T, v, dat, k) }
-	}
-	else { false }
+			else if (sub == SUB_ABS_VAR) { ext_abs_var(ctx, tv, vv) }
+			else if (is_ext_unit(ctx.env, TY_MAHLO, tv)) {
+				if (sub == SUB_LOWER_UNIV) { is_small_or_sup_v(ctx.env, vv) }
+				else if (sub == SUB_SUBUNIV) { ext_subuniv_form(go, fl, ctx, tv, vv, k) }
+				else if (sub == SUB_SUBMAHLO) {
+					if let Stem(F) = ext_ty_dat(ctx.env, TY_SUB_MAHLO, vv) {
+						Ops.call_k(go, fl, ctx, Goal.new(Mach.MDone(Ty.v_fn(tv, tv)), Mach.MDone(F)), k, true)
+					} else { false }
+				}
+				else { ext_univ_closure(go, fl, ctx, tv, vv, sub, k) }
+			}
+			else if let Stem(F) = ext_ty_dat(ctx.env, TY_SUB_MAHLO, tv) {
+				if (sub == SUB_LOWER_UNIV) { is_small_or_sup_v(ctx.env, vv) }
+				else if (sub == SUB_OP_CLOSE && is_fork(arg)) {
+					let Xv := v_conc(arg.snd)
+					if let Stem(fx) = eval_mach(fl, ctx.env, steps, Mach.MRun(F, Xv, nil)) {
+						check_eq_go(fl, ctx.env, vv, fx) == EQ_YES &&
+						Ops.call_k(go, fl, ctx, Goal.new(Mach.MDone(tv), Mach.MDone(Xv)), k, true)
+					} else { false }
+				}
+				else { ext_univ_closure(go, fl, ctx, tv, vv, sub, k) }
+			}
+			else { false }
+		} else { false }
+	} else { false }
+}
 
 /// Tier 3 (Unconditional): Rathjen's Pi_3-Reflecting Predicative Universe (`Pi3Univ`, KP + Pi_3-Ref)
-step_pi3 := {go, _fl, T, v, dat, k} =>
-	if (is_ext_of(TY_PI3, T)) {
-		if (dat == SUB_LOWER_UNIV) { is_upto_mahlo(v) }
-		else if (dat == SUB_SUBUNIV) {
-			is_ext_of(TY_SUB_UNIV, v) && {
-				let ab := ext_dat(v)
-				is_fork(ab) && go(Pi3Univ, ab.fst, k(true)) && go(Pi3Univ, ab.snd, k(false))
+step_pi3 := {go, frame} => {
+	let (fl, ctx, goal, op, k) := frame
+	if (is_fork(op)) {
+		let (sub, steps) := op
+		if let Stem((tv, vv)) = eval_goal(fl, ctx.env, goal, steps) {
+			if (sub == SUB_PI_INTRO) {
+				if let Stem((A0, _)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
+					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(ctx.env, TY_PI3, Env.resolve(ctx.env, A0)), k)
+				} else { false }
 			}
-		}
-		else if (dat == SUB_SUBMAHLO) {
-			is_ext_of(TY_SUB_MAHLO, v) && go(Fn(Mahlo, Mahlo), ext_dat(v), k(true))
-		}
-		else { check_univ_closure(go, Pi3Univ, v, dat, k) }
-	}
-	else { false }
-
-/// Tier 4 (Unconditional): Impredicative `IProp` (System F_w / Z_2)
-step_impred := {go, _fl, T, v, dat, k} =>
-	if (is_ext_of(TY_IPROP, T)) {
-		if (dat == SUB_PRED) { is_raw_pred(v) }
-		else if (dat == SUB_EQ) { is_core_eq(v) }
-		else if (dat == SUB_PAIR) {
-			is_core_pair(v) && {
-				let p := seal_payload(v)
-				go(IProp, p.fst, k(true)) && go(IProp, p.snd.snd, k(false))
+			else if (sub == SUB_ABS_VAR) { ext_abs_var(ctx, tv, vv) }
+			else if (is_ext_unit(ctx.env, TY_PI3, tv)) {
+				if (sub == SUB_LOWER_UNIV) { is_upto_mahlo_v(ctx.env, vv) }
+				else if (sub == SUB_SUBUNIV) { ext_subuniv_form(go, fl, ctx, tv, vv, k) }
+				else if (sub == SUB_SUBMAHLO) {
+					if let Stem(F) = ext_ty_dat(ctx.env, TY_SUB_MAHLO, vv) {
+						let m_v := v_conc(Mahlo)
+						Ops.call_k(go, fl, ctx, Goal.new(Mach.MDone(Ty.v_fn(m_v, m_v)), Mach.MDone(F)), k, true)
+					} else { false }
+				}
+				else { ext_univ_closure(go, fl, ctx, tv, vv, sub, k) }
 			}
-		}
-		else if (dat == SUB_FORALL_IP) {
-			// Impredicative quantification: `Pi(A, {_} => B) : IProp` for ANY domain `A`
-			// (including `IProp` itself, `Universe(k)`, `SuperUniv`, `Mahlo`, `Pi3Univ`) when `B : IProp`!
-			is_core_fn(v) && {
-				let p := seal_payload(v)
-				(is_upto_iprop(p.fst) || is_raw_pred(p.fst)) && go(IProp, p.snd.snd, k(true))
+			else { false }
+		} else { false }
+	} else { false }
+}
+
+/// Tier 4 (Unconditional): Impredicative `IProp` (System F_w / Z_2, real polymorphism & dependent Pi)
+step_impred := {go, frame} => {
+	let (fl, ctx, goal, op, k) := frame
+	if (is_fork(op)) {
+		let (sub, steps) := op
+		if let Stem((tv, vv)) = eval_goal(fl, ctx.env, goal, steps) {
+			if (sub == SUB_PI_INTRO) {
+				if let Stem((A0, _)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
+					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(ctx.env, TY_IPROP, Env.resolve(ctx.env, A0)), k)
+				} else { false }
 			}
-		}
-		else if (dat == SUB_POLY_ID) {
-			// Impredicative System F proposition `{P : IProp} -> P -> P : IProp`
-			v == Pi(IProp, {P} => Fn(P, P))
-		}
-		else { false }
-	}
-	else if (dat == SUB_POLY_ID) {
-		// Polymorphic identity inhabits `{P : IProp} -> P -> P`
-		T == Pi(IProp, {P} => Fn(P, P)) && v == poly_id_comb
-	}
-	else { false }
+			else if (sub == SUB_ABS_VAR) { ext_abs_var(ctx, tv, vv) }
+			else if (is_ext_unit(ctx.env, TY_IPROP, tv)) {
+				if (sub == SUB_PRED) { Ty.is_pred_go(PRED_FUEL, vv) }
+				else if (sub == SUB_EQ) { is_stem(Ty.wait_pair(ctx.env, Eq_h, vv)) }
+				else if (sub == SUB_PAIR) {
+					if let Stem((A, fam)) = Ty.wait_pair(ctx.env, Sigma_h, vv) { ext_univ_fam(go, fl, ctx, tv, A, fam, k) } else { false }
+				}
+				else if (sub == SUB_VAR) {
+					if let Val.VSym(y) = vv { env_has_pair(ctx.env, EXT_L_UNIV, y, tv) } else { false }
+				}
+				else if (sub == SUB_FORALL_IP) {
+					// True impredicative dependent quantification: `Pi(A, fam) : IProp` for ANY
+					// domain `A` (including `IProp` itself, lower universes, assumed type vars, or raw predicates)
+					// whenever `∀ u : A, fam(u) : IProp`!
+					if let Stem((A0, fam)) = Ty.wait_pair(ctx.env, Pi_h, vv) {
+						let A := Env.resolve(ctx.env, A0)
+						let dom_ok :=
+							is_upto_iprop_v(ctx.env, A) ||
+							Ty.is_pred_go(PRED_FUEL, A) ||
+							(if let Val.VSym(x) = A {
+								is_stem(env_lookup_tagged(ctx.env, EXT_L_UNIV, x)) || is_stem(Env.univ(ctx.env, x))
+							} else { false })
+						dom_ok && {
+							let u_ty := Mach.MDone(tv)
+							if (v_k_shaped(fam)) {
+								Ops.call_k(go, fl, ctx, Goal.new(u_ty, Mach.MDone(v_right(fam))), k, true)
+							} else {
+								let u := ctx.next
+								Ops.call_k(go, fl, Ctx.new(ext_assume(ctx.env, A, u), succ(u)), Goal.new(u_ty, Mach.MRun(fam, v_sym(u), nil)), k, true)
+							}
+						}
+					} else { false }
+				}
+				else { false }
+			}
+			else { false }
+		} else { false }
+	} else { false }
+}
 
-/// Tier 5 (Relative to `OmegaInaccModel` / `κ_ω`): Classical Choice + omega Set-Universes (ZFC + {I_n})
-step_classical := {go, _fl, T, v, dat, k} =>
-	if (is_set_univ(T)) {
-		let lvl := ext_dat(T)
-		if (dat == SUB_LOWER_UNIV) { is_upto_iprop(v) }
-		else if (dat == SUB_SET_CUMUL) { is_set_univ(v) && nat_lt(ext_dat(v), lvl) }
-		else { check_univ_closure(go, T, v, dat, k) }
-	}
-	else if (dat == SUB_LEM) {
-		// Erased classical double-negation elimination: `((P -> Empty) -> Empty) -> P` for `P : IProp`
-		is_core_fn(T) && {
-			let p := seal_payload(T)
-			let P := p.snd.snd
-			p.fst == Fn(Fn(P, Empty), Empty) && v == lem_witness && go(IProp, P, k(true))
-		}
-	}
-	else { false }
+/// Tier 5 (Relative to `OmegaInaccModel` / `κ_ω`): Classical LEM + omega Set-Universes (ZFC + {I_n})
+step_classical := {go, frame} => {
+	let (fl, ctx, goal, op, k) := frame
+	if (is_fork(op)) {
+		let (sub, steps) := op
+		if let Stem((tv, vv)) = eval_goal(fl, ctx.env, goal, steps) {
+			if (sub == SUB_PI_INTRO) {
+				if let Stem((A0, _)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
+					ext_pi_intro_step(go, fl, ctx, tv, vv, is_set_univ_v(ctx.env, Env.resolve(ctx.env, A0)), k)
+				} else { false }
+			}
+			else if (sub == SUB_ABS_VAR) { ext_abs_var(ctx, tv, vv) }
+			else if let Stem(lvl) = ext_set_level(ctx.env, tv) {
+				if (sub == SUB_LOWER_UNIV) { is_upto_iprop_v(ctx.env, vv) }
+				else if (sub == SUB_SET_CUMUL) {
+					if let Stem(j) = ext_set_level(ctx.env, vv) { nat_lt(j, lvl) } else { false }
+				}
+				else { ext_univ_closure(go, fl, ctx, tv, vv, sub, k) }
+			}
+			else if (sub == SUB_LEM) {
+				// Erased classical double-negation elimination: `((P -> Empty) -> Empty) -> P` for `P : IProp`
+				if let Stem((dom, fam)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
+					v_k_shaped(fam) && {
+						let P := v_right(fam)
+						let empty_v := v_conc(Empty)
+						let expected_dom := Ty.v_fn(Ty.v_fn(P, empty_v), empty_v)
+						check_eq_go(fl, ctx.env, dom, expected_dom) == EQ_YES &&
+						check_eq_go(fl, ctx.env, vv, v_conc(lem_witness)) == EQ_YES &&
+						Ops.call_k(go, fl, ctx, Goal.new(Mach.MDone(v_conc(IProp)), Mach.MDone(P)), k, true)
+					}
+				} else { false }
+			}
+			else { false }
+		} else { false }
+	} else { false }
+}
 
-/// Tier 6 (Relative to `TGModel`): Tarski-Grothendieck Unbounded Inaccessible Cardinals (Petrowitsch 2612.10708)
-step_tg := {go, _fl, T, v, dat, k} =>
-	if (is_ext_of(TY_GROTH, T)) {
-		let seed := ext_dat(T)
-		if (dat == SUB_GROTH_IN) { v == seed && (is_upto_set(seed) || is_ext_of(TY_GROTH, seed)) }
-		else if (dat == SUB_LOWER_UNIV) { is_upto_set(v) }
-		else if (dat == SUB_NEXT_GROTH) {
-			// Cumulative lifting: if `seed` is itself a `GrothUniv`, any inhabitant of `seed` lives in `GrothUniv(seed)`
-			is_ext_of(TY_GROTH, seed) && go(seed, v, k(true))
-		}
-		else { check_univ_closure(go, T, v, dat, k) }
-	}
-	else { false }
+/// Tier 6 (Relative to `TGModel`): Tarski-Grothendieck Unbounded Inaccessible Cardinals
+step_tg := {go, frame} => {
+	let (fl, ctx, goal, op, k) := frame
+	if (is_fork(op)) {
+		let (sub, steps) := op
+		if let Stem((tv, vv)) = eval_goal(fl, ctx.env, goal, steps) {
+			if (sub == SUB_PI_INTRO) {
+				if let Stem((A0, _)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
+					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_val(ctx.env, TY_GROTH, Env.resolve(ctx.env, A0)), k)
+				} else { false }
+			}
+			else if (sub == SUB_ABS_VAR) { ext_abs_var(ctx, tv, vv) }
+			else if let Stem(seed) = ext_ty_dat(ctx.env, TY_GROTH, tv) {
+				if (sub == SUB_GROTH_IN) {
+					check_eq_go(fl, ctx.env, vv, seed) == EQ_YES &&
+					(is_upto_set_v(ctx.env, seed) || is_ext_val(ctx.env, TY_GROTH, seed))
+				}
+				else if (sub == SUB_LOWER_UNIV) { is_upto_set_v(ctx.env, vv) }
+				else if (sub == SUB_NEXT_GROTH) {
+					is_ext_val(ctx.env, TY_GROTH, seed) &&
+					Ops.call_k(go, fl, ctx, Goal.new(Mach.MDone(seed), Mach.MDone(vv)), k, true)
+				}
+				else { ext_univ_closure(go, fl, ctx, tv, vv, sub, k) }
+			}
+			else { false }
+		} else { false }
+	} else { false }
+}
 
 /// Tier 7 (Relative to `ClassicalMahloModel`): ZFC + Classical Mahlo Cardinal
-step_lc_mahlo := {go, _fl, T, v, dat, k} =>
-	if (is_ext_of(TY_BIG_MAHLO, T)) {
-		if (dat == SUB_LOWER_UNIV) { is_upto_set(v) }
-		else if (dat == SUB_NEXT_GROTH) { is_ext_of(TY_GROTH, v) && go(BigMahlo, ext_dat(v), k(true)) }
-		else { check_univ_closure(go, BigMahlo, v, dat, k) }
-	}
-	else { false }
+step_lc_mahlo := {go, frame} => {
+	let (fl, ctx, goal, op, k) := frame
+	if (is_fork(op)) {
+		let (sub, steps) := op
+		if let Stem((tv, vv)) = eval_goal(fl, ctx.env, goal, steps) {
+			if (sub == SUB_PI_INTRO) {
+				if let Stem((A0, _)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
+					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(ctx.env, TY_BIG_MAHLO, Env.resolve(ctx.env, A0)), k)
+				} else { false }
+			}
+			else if (sub == SUB_ABS_VAR) { ext_abs_var(ctx, tv, vv) }
+			else if (is_ext_unit(ctx.env, TY_BIG_MAHLO, tv)) {
+				if (sub == SUB_LOWER_UNIV) { is_upto_set_v(ctx.env, vv) }
+				else if (sub == SUB_NEXT_GROTH) { ext_groth_form(go, fl, ctx, tv, vv, k) }
+				else { ext_univ_closure(go, fl, ctx, tv, vv, sub, k) }
+			}
+			else { false }
+		} else { false }
+	} else { false }
+}
 
 /// Tier 8 (Relative to `MeasurableModel`): ZFC + Measurable Cardinal
-step_meas := {go, _fl, T, v, dat, k} =>
-	if (is_ext_of(TY_MEAS, T)) {
-		if (dat == SUB_LOWER_UNIV) { is_upto_big_mahlo(v) }
-		else if (dat == SUB_NEXT_GROTH) { is_ext_of(TY_GROTH, v) && go(MeasUniv, ext_dat(v), k(true)) }
-		else { check_univ_closure(go, MeasUniv, v, dat, k) }
-	}
-	else { false }
+step_meas := {go, frame} => {
+	let (fl, ctx, goal, op, k) := frame
+	if (is_fork(op)) {
+		let (sub, steps) := op
+		if let Stem((tv, vv)) = eval_goal(fl, ctx.env, goal, steps) {
+			if (sub == SUB_PI_INTRO) {
+				if let Stem((A0, _)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
+					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(ctx.env, TY_MEAS, Env.resolve(ctx.env, A0)), k)
+				} else { false }
+			}
+			else if (sub == SUB_ABS_VAR) { ext_abs_var(ctx, tv, vv) }
+			else if (is_ext_unit(ctx.env, TY_MEAS, tv)) {
+				if (sub == SUB_LOWER_UNIV) { is_upto_bm_v(ctx.env, vv) }
+				else if (sub == SUB_NEXT_GROTH) { ext_groth_form(go, fl, ctx, tv, vv, k) }
+				else { ext_univ_closure(go, fl, ctx, tv, vv, sub, k) }
+			}
+			else { false }
+		} else { false }
+	} else { false }
+}
 
 /// Tier 9 (Relative to `WoodinModel`): ZFC + Woodin Cardinal
-step_woodin := {go, _fl, T, v, dat, k} =>
-	if (is_ext_of(TY_WOODIN, T)) {
-		if (dat == SUB_LOWER_UNIV) { is_upto_meas(v) }
-		else if (dat == SUB_NEXT_GROTH) { is_ext_of(TY_GROTH, v) && go(WoodinUniv, ext_dat(v), k(true)) }
-		else { check_univ_closure(go, WoodinUniv, v, dat, k) }
-	}
-	else { false }
+step_woodin := {go, frame} => {
+	let (fl, ctx, goal, op, k) := frame
+	if (is_fork(op)) {
+		let (sub, steps) := op
+		if let Stem((tv, vv)) = eval_goal(fl, ctx.env, goal, steps) {
+			if (sub == SUB_PI_INTRO) {
+				if let Stem((A0, _)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
+					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(ctx.env, TY_WOODIN, Env.resolve(ctx.env, A0)), k)
+				} else { false }
+			}
+			else if (sub == SUB_ABS_VAR) { ext_abs_var(ctx, tv, vv) }
+			else if (is_ext_unit(ctx.env, TY_WOODIN, tv)) {
+				if (sub == SUB_LOWER_UNIV) { is_upto_meas_v(ctx.env, vv) }
+				else if (sub == SUB_NEXT_GROTH) { ext_groth_form(go, fl, ctx, tv, vv, k) }
+				else { ext_univ_closure(go, fl, ctx, tv, vv, sub, k) }
+			}
+			else { false }
+		} else { false }
+	} else { false }
+}
 
 /// Tier 10 (Relative to `VopenkaModel`): ZFC + Vopenka's Principle
-step_vopenka := {go, _fl, T, v, dat, k} =>
-	if (is_ext_of(TY_VOPENKA, T)) {
-		if (dat == SUB_LOWER_UNIV) { is_upto_woodin(v) }
-		else if (dat == SUB_NEXT_GROTH) { is_ext_of(TY_GROTH, v) && go(VopenkaUniv, ext_dat(v), k(true)) }
-		else { check_univ_closure(go, VopenkaUniv, v, dat, k) }
+step_vopenka := {go, frame} => {
+	let (fl, ctx, goal, op, k) := frame
+	if (is_fork(op)) {
+		let (sub, steps) := op
+		if let Stem((tv, vv)) = eval_goal(fl, ctx.env, goal, steps) {
+			if (sub == SUB_PI_INTRO) {
+				if let Stem((A0, _)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
+					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(ctx.env, TY_VOPENKA, Env.resolve(ctx.env, A0)), k)
+				} else { false }
+			}
+			else if (sub == SUB_ABS_VAR) { ext_abs_var(ctx, tv, vv) }
+			else if (is_ext_unit(ctx.env, TY_VOPENKA, tv)) {
+				if (sub == SUB_LOWER_UNIV) { is_upto_woodin_v(ctx.env, vv) }
+				else if (sub == SUB_NEXT_GROTH) { ext_groth_form(go, fl, ctx, tv, vv, k) }
+				else { ext_univ_closure(go, fl, ctx, tv, vv, sub, k) }
+			}
+			else { false }
+		} else { false }
+	} else { false }
+}
+
+// --- 6. Direct `eff_engine` Handler Composition Over `H_FULL` ---
+
+/// Core bridge: strips stem-tagged extension layers and delegates core `ProofOp`s to `H_FULL`
+rec run_full := {fl, req} =>
+	if (is_zero(fl)) { false }
+	else {
+		let (ctx, goal, pf) := req
+		if (env_pruned(ctx.env)) { true }
+		else if (is_eff_op(pf)) {
+			let fl1 := nat_pred(fl)
+			H_FULL(run_full(fl1), Frame.new(fl1, ctx, goal, eff_op_val(pf), eff_op_k(pf)))
+		} else { false }
 	}
-	else { false }
 
-// --- 5. Composable Handler Stack & Op-Agnostic Power Interpreter ---
+h_ext_core := {go, frame} => {
+	let (fl, ctx, goal, op, k) := frame
+	H_FULL(run_full(fl), Frame.new(fl, Ctx.new(strip_ext_env(ctx.env), ctx.next), goal, op, k))
+}
 
-h_ext_fail := {_go, _fl, _T, _v, _tag, _dat, _k} => false
+handle_ext := {my_tag, step, h} => {go, frame} => {
+	let op := Frame.op(frame)
+	if (is_fork(op) && is_stem(op.fst) && stem_child(op.fst) == my_tag) {
+		step(go, Frame.with_op(frame, op.snd))
+	} else { h(go, frame) }
+}
 
-handle_ext := {my_tag, step, next} => {go, fl, T, v, tag, dat, k} =>
-	if (tag == my_tag) { step(go, fl, T, v, dat, k) }
-	else { next(go, fl, T, v, tag, dat, k) }
+h_super     := {h, go, frame} => handle_ext(OP_SUPER,     step_super,     h, go, frame)
+h_mahlo     := {h, go, frame} => handle_ext(OP_MAHLO,     step_mahlo,     h, go, frame)
+h_pi3       := {h, go, frame} => handle_ext(OP_PI3,       step_pi3,       h, go, frame)
+h_impred    := {h, go, frame} => handle_ext(OP_IMPRED,    step_impred,    h, go, frame)
+h_classical := {h, go, frame} => handle_ext(OP_CLASSICAL, step_classical, h, go, frame)
+h_tg        := {h, go, frame} => handle_ext(OP_TG,        step_tg,        h, go, frame)
+h_lc_mahlo  := {h, go, frame} => handle_ext(OP_LC_MAHLO,  step_lc_mahlo,  h, go, frame)
+h_meas      := {h, go, frame} => handle_ext(OP_MEAS,      step_meas,      h, go, frame)
+h_woodin    := {h, go, frame} => handle_ext(OP_WOODIN,    step_woodin,    h, go, frame)
+h_vopenka   := {h, go, frame} => handle_ext(OP_VOPENKA,   step_vopenka,   h, go, frame)
 
-h_super     := {next} => handle_ext(OP_SUPER,     step_super,     next)
-h_mahlo     := {next} => handle_ext(OP_MAHLO,     step_mahlo,     next)
-h_pi3       := {next} => handle_ext(OP_PI3,       step_pi3,       next)
-h_impred    := {next} => handle_ext(OP_IMPRED,    step_impred,    next)
-h_classical := {next} => handle_ext(OP_CLASSICAL, step_classical, next)
-h_tg        := {next} => handle_ext(OP_TG,        step_tg,        next)
-h_lc_mahlo  := {next} => handle_ext(OP_LC_MAHLO,  step_lc_mahlo,  next)
-h_meas      := {next} => handle_ext(OP_MEAS,      step_meas,      next)
-h_woodin    := {next} => handle_ext(OP_WOODIN,    step_woodin,    next)
-h_vopenka   := {next} => handle_ext(OP_VOPENKA,   step_vopenka,   next)
-
-/// The monotone 10-layer extension handler ladder above `H_FULL`
-H_SUPER     := h_super(h_ext_fail)
+/// The monotone 10-layer extension handler ladder wired directly into `eff_engine` over `H_FULL`
+H_SUPER     := h_super(h_ext_core)
 H_MAHLO     := h_mahlo(H_SUPER)
 H_PI3       := h_pi3(H_MAHLO)
 H_IMPRED    := h_impred(H_PI3)
@@ -361,17 +601,5 @@ H_MEAS      := h_meas(H_LC_MAHLO)
 H_WOODIN    := h_woodin(H_MEAS)
 H_VOPENKA   := h_vopenka(H_WOODIN)
 
-/// Core op-agnostic power-hierarchy interpreter (`eff_pure` never succeeds; non-ext ops run `H_FULL`)
-rec power_engine := {h_ext, fl, T, v, pf} =>
-	if (is_zero(fl)) { false }
-	else if (is_eff_op(pf)) {
-		let op := eff_op_val(pf)
-		if (is_fork(op) && is_stem(op.fst)) {
-			let fl1 := nat_pred(fl)
-			h_ext(power_engine(h_ext, fl1), fl1, T, v, stem_child(op.fst), op.snd, eff_op_k(pf))
-		} else {
-			check_eff(H_FULL, fl, T, v, pf)
-		}
-	} else { false }
-
-check_power := {h_ext, fuel, T, v, pf} => power_engine(h_ext, fuel, T, v, pf)
+/// Runs any extension stack directly through `core/kernel.disp`'s `check_eff` (`eff_engine`)
+check_power := check_eff

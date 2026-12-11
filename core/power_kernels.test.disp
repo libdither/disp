@@ -1,6 +1,11 @@
 // ============================================================================
 // Power-Hierarchy Extension Kernels Test Suite (`core/power_kernels.test.disp`)
 // ============================================================================
+// Tests real `eff_engine`-wired extension handlers (`check_eff(H_TIER, ...)`)
+// with dependent `Pi`/`Sigma`/`W` closure, real System F / `SuperUniv`
+// polymorphism (`SUB_PI_INTRO` + `SUB_ABS_VAR`), fuel-bounded `SubMahlo`
+// reflection, core `H_FULL` interop, 10-tier separation, and anti-cheat checks.
+
 open use raw "primitives.disp"
 open use raw "../lib/enum.disp"
 open use raw "eff.disp"
@@ -8,31 +13,31 @@ open use raw "sym_machine.disp"
 open use "kernel.disp"
 open use "power_kernels.disp"
 
-// ---- Shorthand Checkers Across the 10-Tier Ladder ----
-chk_super     := {T, v, pf} => check_power(H_SUPER,     512, T, v, pf)
-chk_mahlo     := {T, v, pf} => check_power(H_MAHLO,     512, T, v, pf)
-chk_pi3       := {T, v, pf} => check_power(H_PI3,       512, T, v, pf)
-chk_impred    := {T, v, pf} => check_power(H_IMPRED,    512, T, v, pf)
-chk_classical := {T, v, pf} => check_power(H_CLASSICAL, 512, T, v, pf)
-chk_tg        := {T, v, pf} => check_power(H_TG,        512, T, v, pf)
-chk_lc_mahlo  := {T, v, pf} => check_power(H_LC_MAHLO,  512, T, v, pf)
-chk_meas      := {T, v, pf} => check_power(H_MEAS,      512, T, v, pf)
-chk_woodin    := {T, v, pf} => check_power(H_WOODIN,    512, T, v, pf)
-chk_vopenka   := {T, v, pf} => check_power(H_VOPENKA,   512, T, v, pf)
+// ---- Shorthand Checkers Across the 10-Tier Ladder (all run `core/kernel.disp`'s `check_eff`!) ----
+chk_super     := {T, v, pf} => check_eff(H_SUPER,     512, T, v, pf)
+chk_mahlo     := {T, v, pf} => check_eff(H_MAHLO,     512, T, v, pf)
+chk_pi3       := {T, v, pf} => check_eff(H_PI3,       512, T, v, pf)
+chk_impred    := {T, v, pf} => check_eff(H_IMPRED,    512, T, v, pf)
+chk_classical := {T, v, pf} => check_eff(H_CLASSICAL, 512, T, v, pf)
+chk_tg        := {T, v, pf} => check_eff(H_TG,        512, T, v, pf)
+chk_lc_mahlo  := {T, v, pf} => check_eff(H_LC_MAHLO,  512, T, v, pf)
+chk_meas      := {T, v, pf} => check_eff(H_MEAS,      512, T, v, pf)
+chk_woodin    := {T, v, pf} => check_eff(H_WOODIN,    512, T, v, pf)
+chk_vopenka   := {T, v, pf} => check_eff(H_VOPENKA,   512, T, v, pf)
 
 // ---- 1. Disjointness from Core Predicates & Finite Universes (Blocks Girard's Paradox) ----
-test is_raw_pred(SuperUniv)   = false
-test is_raw_pred(Mahlo)       = false
-test is_raw_pred(Pi3Univ)     = false
-test is_raw_pred(IProp)       = false
-test is_raw_pred(SetUniv(0))  = false
-test is_raw_pred(GrothUniv(Type_0)) = false
-test is_raw_pred(BigMahlo)    = false
-test is_raw_pred(MeasUniv)    = false
-test is_raw_pred(WoodinUniv)  = false
-test is_raw_pred(VopenkaUniv) = false
-test is_core_univ(SuperUniv)  = false
-test is_core_univ(Type_0)     = true
+test Ty.is_pred_go(PRED_FUEL, v_conc(SuperUniv))         = false
+test Ty.is_pred_go(PRED_FUEL, v_conc(Mahlo))             = false
+test Ty.is_pred_go(PRED_FUEL, v_conc(Pi3Univ))           = false
+test Ty.is_pred_go(PRED_FUEL, v_conc(IProp))             = false
+test Ty.is_pred_go(PRED_FUEL, v_conc(SetUniv(0)))        = false
+test Ty.is_pred_go(PRED_FUEL, v_conc(GrothUniv(Type_0))) = false
+test Ty.is_pred_go(PRED_FUEL, v_conc(BigMahlo))          = false
+test Ty.is_pred_go(PRED_FUEL, v_conc(MeasUniv))          = false
+test Ty.is_pred_go(PRED_FUEL, v_conc(WoodinUniv))        = false
+test Ty.is_pred_go(PRED_FUEL, v_conc(VopenkaUniv))       = false
+test is_core_univ_v(nil, v_conc(SuperUniv))              = false
+test is_core_univ_v(nil, v_conc(Type_0))                 = true
 
 // H_FULL rejects placing any extension universe in Type_0!
 test check_eff(H_FULL, 512, Type_0, SuperUniv, ProofOp.Univ_Check(32)) = false
@@ -41,64 +46,105 @@ test check_eff(H_FULL, 512, Type_0, IProp, ProofOp.Univ_Check(32))     = false
 
 // ---- 2. Backward Compatibility: H_FULL Proofs Pass Through Every Power Layer ----
 pf_core_nat := ProofOp.Pure_Check(256)
-test chk_super(Nat, 3, pf_core_nat)     = true
-test chk_mahlo(Nat, 3, pf_core_nat)     = true
-test chk_impred(Nat, 3, pf_core_nat)    = true
-test chk_tg(Nat, 3, pf_core_nat)        = true
-test chk_vopenka(Nat, 3, pf_core_nat)   = true
+test chk_super(Nat, 3, pf_core_nat)   = true
+test chk_mahlo(Nat, 3, pf_core_nat)   = true
+test chk_impred(Nat, 3, pf_core_nat)  = true
+test chk_tg(Nat, 3, pf_core_nat)      = true
+test chk_vopenka(Nat, 3, pf_core_nat) = true
 
-// ---- 3. Tier 1: H_SUPER (Palmgren's Super-Universe) ----
-pf_type0_in_super := ext_pf0(OP_SUPER, SUB_UNIV_INTRO)
-pf_type5_in_super := ext_pf0(OP_SUPER, SUB_UNIV_INTRO)
-pf_subuniv_in_super := ext_pf2(OP_SUPER, SUB_SUBUNIV, ext_pf0(OP_SUPER, SUB_PRED), ext_pf0(OP_SUPER, SUB_UNIV_INTRO))
-pf_seed_in_sub := ext_pf0(OP_SUPER, SUB_SEED)
+// Interleaving extension Pi-intro with core H_FULL `PiOp.Check` + `PureOp.Check`!
+pf_super_to_succ := ext_pf1(OP_SUPER, SUB_PI_INTRO, 64,
+	ProofOp.Pi_Check(64).with_k({_u} => ProofOp.Pure_Check(128)))
+test chk_super(Fn(SuperUniv, Fn(Nat, Nat)), {_X, n} => succ(n), pf_super_to_succ) = true
+
+// ---- 3. Tier 1: H_SUPER (Palmgren's Super-Universe + Real Polymorphism & Dependent Closure) ----
+pf_type0_in_super   := ext_pf0(OP_SUPER, SUB_UNIV_INTRO, 32)
+pf_subuniv_in_super := ext_pf2(OP_SUPER, SUB_SUBUNIV, 32,
+	ext_pf0(OP_SUPER, SUB_PRED, 32), ext_pf0(OP_SUPER, SUB_UNIV_INTRO, 32))
+pf_seed_in_sub      := ext_pf0(OP_SUPER, SUB_SEED, 32)
+
+// Real polymorphic identity over `SuperUniv`: `{X : SuperUniv, x : X} => x`
+pf_super_id := ext_pf1(OP_SUPER, SUB_PI_INTRO, 64,
+	ext_pf1(OP_SUPER, SUB_PI_INTRO, 64,
+		ext_pf0(OP_SUPER, SUB_ABS_VAR, 64)))
+
+// Real dependent Sigma inside `SuperUniv`: `Sigma(Bool, {b} => if (b) { Type_0 } else { Type_1 })`
+pf_dep_sigma_super := ext_pf2(OP_SUPER, SUB_PAIR, 64,
+	ext_pf0(OP_SUPER, SUB_PRED, 32),
+	ext_pf0(OP_SUPER, SUB_UNIV_INTRO, 64))
+// And dependent Pi over `SuperUniv`: `Pi(Nat, {n} => Eq(n, n)) : SuperUniv`
+pf_dep_pi_super := ext_pf2(OP_SUPER, SUB_FN, 64,
+	ext_pf0(OP_SUPER, SUB_PRED, 32),
+	ext_pf0(OP_SUPER, SUB_EQ, 64))
 
 test check_eff(H_FULL, 512, SuperUniv, Type_0, pf_type0_in_super) = false
 test chk_super(SuperUniv, Type_0, pf_type0_in_super)              = true
-test chk_super(SuperUniv, Universe(5), pf_type5_in_super)         = true
+test chk_super(SuperUniv, Universe(5), pf_type0_in_super)         = true
 test chk_super(SuperUniv, SubUniv(Nat, Type_0), pf_subuniv_in_super) = true
 test chk_super(SubUniv(Nat, Bool), Nat, pf_seed_in_sub)           = true
 test chk_super(SubUniv(Nat, Bool), Bool, pf_seed_in_sub)          = true
+test chk_super(Pi(SuperUniv, {X} => Fn(X, X)), {_X, x} => x, pf_super_id) = true
+test chk_super(SuperUniv, Pi(Nat, {n} => Eq(n, n)), pf_dep_pi_super)      = true
 // Anti-cheat: no SuperUniv : SuperUniv
 test chk_super(SuperUniv, SuperUniv, pf_type0_in_super)           = false
-test chk_super(SuperUniv, SuperUniv, ext_pf0(OP_SUPER, SUB_PRED)) = false
+test chk_super(SuperUniv, SuperUniv, ext_pf0(OP_SUPER, SUB_PRED, 32)) = false
 
 // ---- 4. Tier 2: H_MAHLO (Setzer's Predicative Mahlo Universe, KPM) ----
-pf_super_in_mahlo := ext_pf0(OP_MAHLO, SUB_LOWER_UNIV)
-pf_subm_refl := ext_pf1(OP_MAHLO, pair(SUB_OP_CLOSE, Type_0), ext_pf0(OP_MAHLO, SUB_LOWER_UNIV))
+pf_super_in_mahlo := ext_pf0(OP_MAHLO, SUB_LOWER_UNIV, 32)
+pf_subm_refl      := ext_op_close_pf(64, Type_0, ext_pf0(OP_MAHLO, SUB_LOWER_UNIV, 32))
 F_pair := {X} => Pair(X, X)
 
-test chk_super(Mahlo, SuperUniv, pf_super_in_mahlo)               = false
-test chk_mahlo(Mahlo, SuperUniv, pf_super_in_mahlo)               = true
-test chk_mahlo(SubMahlo(F_pair), Pair(Type_0, Type_0), pf_subm_refl) = true
+test chk_super(Mahlo, SuperUniv, pf_super_in_mahlo)                   = false
+test chk_mahlo(Mahlo, SuperUniv, pf_super_in_mahlo)                   = true
+test chk_mahlo(SubMahlo(F_pair), Pair(Type_0, Type_0), pf_subm_refl)  = true
 // Anti-cheat: no Mahlo : Mahlo, no Mahlo : SuperUniv
-test chk_mahlo(Mahlo, Mahlo, pf_super_in_mahlo)                   = false
-test chk_mahlo(SuperUniv, Mahlo, pf_type0_in_super)               = false
+test chk_mahlo(Mahlo, Mahlo, pf_super_in_mahlo)                       = false
+test chk_mahlo(SuperUniv, Mahlo, pf_type0_in_super)                   = false
 
 // ---- 5. Tier 3: H_PI3 (Rathjen's Pi_3-Reflecting Universe) ----
-pf_mahlo_in_pi3 := ext_pf0(OP_PI3, SUB_LOWER_UNIV)
+pf_mahlo_in_pi3 := ext_pf0(OP_PI3, SUB_LOWER_UNIV, 32)
 test chk_mahlo(Pi3Univ, Mahlo, pf_mahlo_in_pi3) = false
 test chk_pi3(Pi3Univ, Mahlo, pf_mahlo_in_pi3)   = true
 // Anti-cheat: no Pi3Univ : Pi3Univ
 test chk_pi3(Pi3Univ, Pi3Univ, pf_mahlo_in_pi3) = false
 
-// ---- 6. Tier 4: H_IMPRED (Impredicative IProp / System F_w / Z_2) ----
-pf_forall_ip := ext_pf1(OP_IMPRED, SUB_FORALL_IP, ext_pf0(OP_IMPRED, SUB_PRED))
-pf_poly_id_ty := ext_pf0(OP_IMPRED, SUB_POLY_ID)
-pf_poly_id_val := ext_pf0(OP_IMPRED, SUB_POLY_ID)
+// ---- 6. Tier 4: H_IMPRED (Impredicative IProp / System F_w — Real Derivation, Zero Hardcoded Comb!) ----
+PolyIdTy   := Pi(IProp, {P} => Fn(P, P))
+ChurchBool := Pi(IProp, {P} => Fn(P, Fn(P, P)))
+ChurchFalse := Pi(IProp, {P} => P)
 
-test chk_pi3(IProp, Fn(IProp, Unit), pf_forall_ip)                        = false
-test chk_impred(IProp, Fn(IProp, Unit), pf_forall_ip)                     = true
-test chk_impred(IProp, Fn(Pi3Univ, Unit), pf_forall_ip)                   = true
-test chk_impred(IProp, Pi(IProp, {P} => Fn(P, P)), pf_poly_id_ty)         = true
-test chk_impred(Pi(IProp, {P} => Fn(P, P)), poly_id_comb, pf_poly_id_val) = true
-// Anti-cheat: no IProp : IProp (blocks Girard's paradox in impredicative Prop!)
-test chk_impred(IProp, IProp, ext_pf0(OP_IMPRED, SUB_PRED))               = false
+pf_forall_ip := ext_pf1(OP_IMPRED, SUB_FORALL_IP, 64, ext_pf0(OP_IMPRED, SUB_PRED, 32))
+pf_poly_id_ty := ext_pf1(OP_IMPRED, SUB_FORALL_IP, 64,
+	ext_pf1(OP_IMPRED, SUB_FORALL_IP, 64,
+		ext_pf0(OP_IMPRED, SUB_VAR, 64)))
+pf_church_bool_ty := ext_pf1(OP_IMPRED, SUB_FORALL_IP, 64,
+	ext_pf1(OP_IMPRED, SUB_FORALL_IP, 64,
+		ext_pf1(OP_IMPRED, SUB_FORALL_IP, 64,
+			ext_pf0(OP_IMPRED, SUB_VAR, 64))))
+pf_poly_id_val := ext_pf1(OP_IMPRED, SUB_PI_INTRO, 64,
+	ext_pf1(OP_IMPRED, SUB_PI_INTRO, 64,
+		ext_pf0(OP_IMPRED, SUB_ABS_VAR, 64)))
+pf_church_bool_val := ext_pf1(OP_IMPRED, SUB_PI_INTRO, 64,
+	ext_pf1(OP_IMPRED, SUB_PI_INTRO, 64,
+		ext_pf1(OP_IMPRED, SUB_PI_INTRO, 64,
+			ext_pf0(OP_IMPRED, SUB_ABS_VAR, 64))))
 
-// ---- 7. Tier 5: H_CLASSICAL (Classical Choice + omega Set-Universes, ZFC + {I_n}) ----
-pf_lem_nat := ext_pf1(OP_CLASSICAL, SUB_LEM, ext_pf0(OP_IMPRED, SUB_PRED))
-pf_set_cumul := ext_pf0(OP_CLASSICAL, SUB_SET_CUMUL)
-pf_iprop_in_set0 := ext_pf0(OP_CLASSICAL, SUB_LOWER_UNIV)
+test chk_pi3(IProp, Fn(IProp, Unit), pf_forall_ip)           = false
+test chk_impred(IProp, Fn(IProp, Unit), pf_forall_ip)        = true
+test chk_impred(IProp, Fn(Pi3Univ, Unit), pf_forall_ip)      = true
+test chk_impred(IProp, PolyIdTy, pf_poly_id_ty)              = true
+test chk_impred(IProp, ChurchBool, pf_church_bool_ty)        = true
+test chk_impred(PolyIdTy, {_P, x} => x, pf_poly_id_val)      = true
+test chk_impred(ChurchBool, {_P, x, _y} => x, pf_church_bool_val) = true
+test chk_impred(ChurchBool, {_P, _x, y} => y, pf_church_bool_val) = true
+// Anti-cheat: no IProp : IProp and no inhabitant of impredicative False (`Pi(IProp, {P} => P)`)
+test chk_impred(IProp, IProp, ext_pf0(OP_IMPRED, SUB_PRED, 32)) = false
+test chk_impred(ChurchFalse, {_P} => t, ext_pf1(OP_IMPRED, SUB_PI_INTRO, 64, ext_pf0(OP_IMPRED, SUB_ABS_VAR, 64))) = false
+
+// ---- 7. Tier 5: H_CLASSICAL (Classical LEM + omega Set-Universes, ZFC + {I_n}) ----
+pf_lem_nat       := ext_pf1(OP_CLASSICAL, SUB_LEM, 64, ext_pf0(OP_IMPRED, SUB_PRED, 32))
+pf_set_cumul     := ext_pf0(OP_CLASSICAL, SUB_SET_CUMUL, 32)
+pf_iprop_in_set0 := ext_pf0(OP_CLASSICAL, SUB_LOWER_UNIV, 32)
 
 test chk_impred(Fn(Fn(Fn(Nat, Empty), Empty), Nat), lem_witness, pf_lem_nat)    = false
 test chk_classical(Fn(Fn(Fn(Nat, Empty), Empty), Nat), lem_witness, pf_lem_nat) = true
@@ -110,8 +156,8 @@ test chk_classical(SetUniv(1), SetUniv(1), pf_set_cumul)                        
 // ---- 8. Tier 6: H_TG (Tarski-Grothendieck: Unbounded Inaccessible Cardinals) ----
 G0 := GrothUniv(SetUniv(0))
 G1 := GrothUniv(G0)
-pf_groth_in := ext_pf0(OP_TG, SUB_GROTH_IN)
-pf_groth_cumul := ext_pf1(OP_TG, SUB_NEXT_GROTH, pf_groth_in)
+pf_groth_in    := ext_pf0(OP_TG, SUB_GROTH_IN, 32)
+pf_groth_cumul := ext_pf1(OP_TG, SUB_NEXT_GROTH, 32, pf_groth_in)
 
 test chk_classical(G0, SetUniv(0), pf_groth_in) = false
 test chk_tg(G0, SetUniv(0), pf_groth_in)        = true
@@ -122,10 +168,10 @@ test chk_tg(G0, G0, pf_groth_in)                = false
 test chk_tg(G0, G0, pf_groth_cumul)             = false
 
 // ---- 9. Tiers 7-10: H_LC_MAHLO < H_MEAS < H_WOODIN < H_VOPENKA ----
-pf_g0_in_big_mahlo := ext_pf1(OP_LC_MAHLO, SUB_NEXT_GROTH, ext_pf0(OP_LC_MAHLO, SUB_LOWER_UNIV))
-pf_big_mahlo_in_meas := ext_pf0(OP_MEAS, SUB_LOWER_UNIV)
-pf_meas_in_woodin := ext_pf0(OP_WOODIN, SUB_LOWER_UNIV)
-pf_woodin_in_vopenka := ext_pf0(OP_VOPENKA, SUB_LOWER_UNIV)
+pf_g0_in_big_mahlo   := ext_pf1(OP_LC_MAHLO, SUB_NEXT_GROTH, 32, ext_pf0(OP_LC_MAHLO, SUB_LOWER_UNIV, 32))
+pf_big_mahlo_in_meas := ext_pf0(OP_MEAS, SUB_LOWER_UNIV, 32)
+pf_meas_in_woodin    := ext_pf0(OP_WOODIN, SUB_LOWER_UNIV, 32)
+pf_woodin_in_vopenka := ext_pf0(OP_VOPENKA, SUB_LOWER_UNIV, 32)
 
 test chk_tg(BigMahlo, G0, pf_g0_in_big_mahlo)                 = false
 test chk_lc_mahlo(BigMahlo, G0, pf_g0_in_big_mahlo)           = true

@@ -12,6 +12,9 @@ export type LiftOptions = {
   always?: Set<string>
   ctor?: Set<string>
   skip?: Set<string>
+  prelifted?: Set<string>
+  extraLeanImports?: string[]
+  extraRocqImports?: string[]
   explicit?: Record<string, { params: string[]; rec: number | null }>
   recArg?: Record<string, number>
   treeModule?: string
@@ -97,6 +100,9 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
   const alwaysSet = opts.always ?? ALWAYS
   const ctorSet = opts.ctor ?? CTOR
   const skipSet = opts.skip ?? SKIP
+  const preliftedSet = opts.prelifted ?? new Set<string>()
+  const extraLeanImports = opts.extraLeanImports ?? []
+  const extraRocqImports = opts.extraRocqImports ?? []
   const explicitMap = opts.explicit ?? EXPLICIT
   const recArgMap = opts.recArg ?? REC_ARG
   const treeMod = opts.treeModule ?? "SeedTree"
@@ -775,6 +781,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     "  derivation that the exported tree computes it.",
     "-/",
     "import Tree",
+    ...extraLeanImports.map(m => `import ${m}`),
     `import ${treeMod}`,
     "import Lift",
     "",
@@ -784,7 +791,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     "",
     `namespace ${ns}`,
     `namespace ${liftMod}`,
-    `open ${treeMod}`,
+    `open ${[...extraLeanImports, treeMod].join(" ")}`,
     "",
   )
   rocq.push(
@@ -794,9 +801,9 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     "  derivation that the exported tree computes it.",
     "*)",
     ...(rocqTreePkg === rocqLibPkg
-      ? [`From ${rocqLibPkg} Require Import Tree ${treeMod} Lift.`]
-      : [`From ${rocqLibPkg} Require Import Tree Lift.`, `From ${rocqTreePkg} Require Import ${treeMod}.`]),
-    `Import ${treeMod}.`,
+      ? [`From ${rocqLibPkg} Require Import ${["Tree", ...extraRocqImports, treeMod, "Lift"].join(" ")}.`]
+      : [`From ${rocqLibPkg} Require Import ${["Tree", ...extraRocqImports, "Lift"].join(" ")}.`, `From ${rocqTreePkg} Require Import ${treeMod}.`]),
+    `Import ${[...extraRocqImports, treeMod].join(" ")}.`,
     "Set Warnings \"-non-recursive\".",
     "",
     `Module ${liftMod}.`,
@@ -811,6 +818,18 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     if (d.policy === "always" || d.policy === "skip") continue
     const h = hash(d.tree)
     if (registry.has(h)) continue
+    if (preliftedSet.has(d.name)) {
+      d.stages = buildStages(d)
+      registry.set(h, { d, pre: [] })
+      if (d.rec === 0 && d.params.length >= 2 && d.goArg < 0 && !d.ho)
+        for (const m of ctx.source.matchAll(new RegExp(`\\b${d.name}\\((\\d+|[A-Z][A-Z0-9_]*),`, "g"))) {
+          const n = /^\d+$/.test(m[1]!) ? Number(m[1]!) : numeralConsts.get(m[1]!)
+          if (n === undefined) continue
+          const t = force(ctx.applyNumeral(d.tree, n))
+          if (!registry.has(hash(t))) registry.set(hash(t), { d, pre: [numeralSV(n)] })
+        }
+      continue
+    }
     if (d.rec !== null) liftRec(d)
     else liftPlain(d)
     registry.set(h, { d, pre: [] })
