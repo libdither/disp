@@ -1,0 +1,142 @@
+// Native x86-64 Open-Addressing Hash-Table CLBG `k-nucleotide` (`lib/bench/knucleotide_x86.disp`).
+// Reads FASTA on stdin (`elf_stdin`), extracts `>THREE`, computes 1-mer/2-mer sorted frequencies
+// and counts the 5 target oligos (`GGT`..`GGTATTTTAATTTATAGT`) via a linear-memory hash table.
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/surface.disp"
+
+// 128 MiB demand-paged arena:
+//   [0..4095] stdout, [4096..8191] LUT/sort, [16384..16 MiB) 2-bit seq[0..slen-1],
+//   words [2097152 .. 6291455] open-addressing hash table (up to 2^21 buckets × 2 words: key+1, count),
+//   [64 MiB..128 MiB) stdin
+raw let SEQ_B  := u("16384")
+raw let LUT_B  := u("4096")
+raw let CNT_W  := u("640")
+raw let HT_W   := u("2097152")
+raw let GOLDEN := u("11400714819323198485")
+
+// Compile-time DNA string -> 2-bit `U64` code (A=0, C=1, G=2, T=3)
+raw let rec dna_code_u64 := {cs, acc} =>
+	match cs {
+		[] => acc,
+		[c, ...tl] => {
+			let b := if (c == 65) { U64.zero } else if (c == 67) { U64.one } else if (c == 71) { U64.of_nat(2) } else { U64.of_nat(3) }
+			dna_code_u64(tl, U64.bit_or(U64.shl(acc, U64.of_nat(2)), b))
+		},
+	}
+
+raw let emit_freq := {klen, n_ent} => seq([
+	for_(7, k(0), k(n_ent), st(add(add(CNT_W, k(32)), r7), r7)),
+	for_(7, k(0), k(n_ent),
+		for_(8, add(r7, k(1)), k(n_ent), seq([
+			set(9, ld(add(add(CNT_W, k(32)), r7))),
+			set(10, ld(add(add(CNT_W, k(32)), r8))),
+			set(11, ld(add(CNT_W, r9))),
+			set(0, ld(add(CNT_W, r10))),
+			when(bor(ltu(r11, r0), band(eq(r11, r0), ltu(r10, r9))), seq([
+				st(add(add(CNT_W, k(32)), r7), r10),
+				st(add(add(CNT_W, k(32)), r8), r9)
+			]))
+		]))),
+	fset(0, fd(f("100.0"), i2f(sub(r6, k(nat_sub(klen, 1)))))),
+	for_(7, k(0), k(n_ent), seq([
+		set(9, ld(add(add(CNT_W, k(32)), r7))),
+		if (klen == 2) {
+			seq([
+				st8(r3, ld8(add(add(LUT_B, u("256")), shr(r9, k(2))))),
+				st8(add(r3, k(1)), ld8(add(add(LUT_B, u("256")), band(r9, k(3))))),
+				set(3, add(r3, k(2)))
+			])
+		} else {
+			seq([st8(r3, ld8(add(add(LUT_B, u("256")), r9))), set(3, add(r3, k(1)))])
+		},
+		put_b(3, 32),
+		put_f3(3, fm(i2f(ld(add(CNT_W, r9))), f0), 4608, 8, 10, 11)
+	])),
+	put_nl(3)
+])
+
+// Direct-indexed frequency table for short oligos (`k <= 6`, <= 4096 entries)
+raw let count_short := {klen, sz_str, mask_str, pat} => seq([
+	for_(7, k(0), u(sz_str), st(add(HT_W, r7), k(0))),
+	set(8, k(0)),
+	for_(7, k(0), r6, seq([
+		set(8, band(bor(shl(r8, k(2)), ld8(add(SEQ_B, r7))), u(mask_str))),
+		when(leu(k(nat_sub(klen, 1)), r7),
+			st(add(HT_W, r8), add(ld(add(HT_W, r8)), k(1))))
+	])),
+	put_u(3, ld(add(HT_W, k64(dna_code_u64(pat, U64.zero)))), 4608, 7, 10),
+	put_b(3, 9), put_s(3, pat), put_nl(3)
+])
+
+// 2^21-bucket open-addressing hash table for long oligos (`k = 12, 18`)
+raw let count_hash := {klen, mask_str, pat} => seq([
+	for_(7, k(0), u("2097152"), st(add(HT_W, shl(r7, k(1))), k(0))),
+	set(8, k(0)),
+	for_(7, k(0), r6, seq([
+		set(8, band(bor(shl(r8, k(2)), ld8(add(SEQ_B, r7))), u(mask_str))),
+		when(leu(k(nat_sub(klen, 1)), r7), seq([
+			set(9, add(r8, k(1))),
+			set(10, band(shr(mul(r9, GOLDEN), k(43)), u("2097151"))),
+			set(11, k(1)),
+			while_(r11, seq([
+				set(0, ld(add(HT_W, shl(r10, k(1))))),
+				ife(eq(r0, r9), seq([
+					st(add(add(HT_W, shl(r10, k(1))), k(1)), add(ld(add(add(HT_W, shl(r10, k(1))), k(1))), k(1))),
+					set(11, k(0))
+				]), ife(eq(r0, k(0)), seq([
+					st(add(HT_W, shl(r10, k(1))), r9),
+					st(add(add(HT_W, shl(r10, k(1))), k(1)), k(1)),
+					set(11, k(0))
+				]), set(10, band(add(r10, k(1)), u("2097151")))))
+			]))
+		]))
+	])),
+	set(9, k64(U64.add(dna_code_u64(pat, U64.zero), U64.one))),
+	set(10, band(shr(mul(r9, GOLDEN), k(43)), u("2097151"))),
+	set(8, k(0)), set(11, k(1)),
+	while_(r11, seq([
+		set(0, ld(add(HT_W, shl(r10, k(1))))),
+		ife(eq(r0, r9), seq([set(8, ld(add(add(HT_W, shl(r10, k(1))), k(1)))), set(11, k(0))]),
+			ife(eq(r0, k(0)), set(11, k(0)), set(10, band(add(r10, k(1)), u("2097151")))))
+	])),
+	put_u(3, r8, 4608, 7, 10), put_b(3, 9), put_s(3, pat), put_nl(3)
+])
+
+// r1=stdin_len, r2=stdin_off, r3=out, r4=pos, r5=end, r6=slen
+raw knucleotide_x86_ir := seq([
+	for_(4, k(0), u("256"), st8(add(LUT_B, r4), k(255))),
+	map_seq([(65, 0), (97, 0), (67, 1), (99, 1), (71, 2), (103, 2), (84, 3), (116, 3)],
+		{p} => st8(add(LUT_B, k(p.fst)), k(p.snd))),
+	put_lut8(add(LUT_B, u("256")), "ACGT", 0),
+	set(3, k(0)), set(4, r2), set(5, add(r2, r1)),
+	set(7, k(1)),
+	while_(band(ltu(add(r4, k(6)), r5), r7), seq([
+		ife(band(eq(ld8(r4), k(62)), band(eq(ld8(add(r4, k(1))), k(84)), eq(ld8(add(r4, k(2))), k(72)))),
+			set(7, k(0)), set(4, add(r4, k(1))))
+	])),
+	while_(band(ltu(r4, r5), ltu(k(0), bxor(ld8(r4), k(10)))), set(4, add(r4, k(1)))),
+	when(ltu(r4, r5), set(4, add(r4, k(1)))),
+	set(6, k(0)),
+	while_(band(ltu(r4, r5), ltu(k(0), bxor(ld8(r4), k(62)))), seq([
+		set(7, ld8(add(LUT_B, ld8(r4)))),
+		when(ltu(r7, k(4)), seq([st8(add(SEQ_B, r6), r7), set(6, add(r6, k(1)))])),
+		set(4, add(r4, k(1)))
+	])),
+	for_(7, k(0), k(4), st(add(CNT_W, r7), k(0))),
+	for_(7, k(0), r6, seq([set(8, ld8(add(SEQ_B, r7))), st(add(CNT_W, r8), add(ld(add(CNT_W, r8)), k(1)))])),
+	emit_freq(1, 4),
+	for_(7, k(0), k(16), st(add(CNT_W, r7), k(0))),
+	for_(7, k(0), sub(r6, k(1)), seq([
+		set(8, bor(shl(ld8(add(SEQ_B, r7)), k(2)), ld8(add(SEQ_B, add(r7, k(1)))))),
+		st(add(CNT_W, r8), add(ld(add(CNT_W, r8)), k(1)))
+	])),
+	emit_freq(2, 16),
+	count_short(3, "64",   "63",         "GGT"),
+	count_short(4, "256",  "255",        "GGTA"),
+	count_short(6, "4096", "4095",       "GGTATT"),
+	count_hash(12, "16777215",    "GGTATTTTAATT"),
+	count_hash(18, "68719476735", "GGTATTTTAATTTATAGT"),
+	r3
+])
+
+raw knucleotide_x86_elf := elf_stdin(knucleotide_x86_ir, 128)

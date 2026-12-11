@@ -1,77 +1,47 @@
-// Native x86-64 IEEE-754 F64 SSE2 CLBG `mandelbrot` benchmark (`lib/bench/mandelbrot_x86.disp`).
-// Exercises `FAdd`, `FSub`, `FMul`, `FDiv`, `FLe`, `I2F`, and `Store8` emitting exact PBM (`P4`) stdout.
-// Usage: `./mandelbrot_x86 [N]` (default N = 2000; supports up to N = 16000 in 32 MiB demand-paged arena).
-raw open use raw "../prelude.disp"
-raw open use raw "../x86/lower.disp"
-raw open use raw "xir_dsl.disp"
+// Native x86-64 4-Wide AVX2+FMA Multi-Core CLBG `mandelbrot` (`lib/bench/mandelbrot_x86.disp`).
+raw open use raw "../x86/surface.disp"
 
-raw let MB_DEFAULT_N  := XIr.Const(word_be(0, 0, 0, 0, 0, 0, 7, 208)) // 2000
-raw let MB_F64_1_0    := f64_be(63, 240, 0, 0, 0, 0, 0, 0)           // 1.0
-raw let MB_F64_1_5    := f64_be(63, 248, 0, 0, 0, 0, 0, 0)           // 1.5
-raw let MB_F64_2_0    := f64_be(64, 0, 0, 0, 0, 0, 0, 0)             // 2.0
-raw let MB_F64_4_0    := f64_be(64, 16, 0, 0, 0, 0, 0, 0)            // 4.0
-raw let MB_SCR_INV_N  := XIr.Const(word_be(0, 0, 0, 0, 0, 63, 255, 250)) // word near top of 32 MiB
-raw let MB_SCR_Y      := XIr.Const(word_be(0, 0, 0, 0, 0, 63, 255, 251))
+raw let M := u("3800000")
+raw let L := u("30400256")
+raw let R := [0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15]
 
-// Register map (all 8 inner-loop vars in registers, zero inner-loop memory traffic):
-//   s0=n, s1=out_pos, s2=Cr, s3=iter, s4=Ci, s5=x, s6=byte_acc, s7=bit_num,
-//   s8=Zr, s9=Zi, s10=Tr, s11=Ti
-
-/// CLBG `mandelbrot` `XIr` body: RDI = N (default 2000), writes exact binary `P4` PBM to `[R8..R8+RAX)`.
-raw mandelbrot_x86_ir :: XIr := xseq([
-	xif(xeq(xv(0), xk(0)), xset(0, MB_DEFAULT_N), xk(0)),
-	// Write header "P4\n<N> <N>\n" at [0..s1), using bytes [64..95] as temp decimal buffer
-	xset(1, xk(0)),
-	xir_write_bytes(1, [80, 52, 10]),
-	xir_write_u64(1, xv(0), 64, 8, 9),
-	xir_write_bytes(1, [32]),
-	xir_write_u64(1, xv(0), 64, 8, 9),
-	xir_write_bytes(1, [10]),
-	// inv_n = 2.0 / i2f(n); y = 0
-	xst(MB_SCR_INV_N, xfdiv(MB_F64_2_0, xi2f(xv(0)))),
-	xst(MB_SCR_Y, xk(0)),
-	xwhile(xltu(xld(MB_SCR_Y), xv(0)), xseq([
-		// Ci = i2f(y) * inv_n - 1.0
-		xset(4, xfsub(xfmul(xi2f(xld(MB_SCR_Y)), xld(MB_SCR_INV_N)), MB_F64_1_0)),
-		xset(6, xk(0)), // byte_acc
-		xset(7, xk(0)), // bit_num
-		xset(5, xk(0)), // x = 0
-		xwhile(xltu(xv(5), xv(0)), xseq([
-			xset(2, xfsub(xfmul(xi2f(xv(5)), xld(MB_SCR_INV_N)), MB_F64_1_5)),
-			xset(8, xk(0)),  // Zr = 0.0 (IEEE-754 +0.0 is all-zero bits)
-			xset(9, xk(0)),  // Zi = 0.0
-			xset(10, xk(0)), // Tr = 0.0
-			xset(11, xk(0)), // Ti = 0.0
-			xset(3, xk(0)),  // iter = 0
-			xwhile(xand(xltu(xv(3), xk(50)), xfle(xfadd(xv(10), xv(11)), MB_F64_4_0)), xseq([
-				xset(9, xfadd(xfmul(xfmul(MB_F64_2_0, xv(8)), xv(9)), xv(4))),
-				xset(8, xfadd(xfsub(xv(10), xv(11)), xv(2))),
-				xset(10, xfmul(xv(8), xv(8))),
-				xset(11, xfmul(xv(9), xv(9))),
-				xset(3, xadd(xv(3), xk(1)))
-			])),
-			xset(6, xor_(xshl(xv(6), xk(1)), xfle(xfadd(xv(10), xv(11)), MB_F64_4_0))),
-			xset(7, xadd(xv(7), xk(1))),
-			xif(xeq(xv(7), xk(8)),
-				xseq([
-					xst8(xv(1), xv(6)),
-					xset(1, xadd(xv(1), xk(1))),
-					xset(6, xk(0)),
-					xset(7, xk(0))
-				]),
-				xk(0)),
-			xset(5, xadd(xv(5), xk(1)))
-		])),
-		xif(xv(7),
-			xseq([
-				xst8(xv(1), xshl(xv(6), xsub(xk(8), xv(7)))),
-				xset(1, xadd(xv(1), xk(1)))
-			]),
-			xk(0)),
-		xst(MB_SCR_Y, xadd(xld(MB_SCR_Y), xk(1)))
-	])),
-	xv(1)
+raw mandelbrot_setup := seq([
+	when(eq(r0, k(0)), set(0, u("2000"))),
+	set(2, k(0)),
+	put_s(2, "P4"), put_nl(2), put_u(2, r0, 96, 8, 9), put_b(2, 32), put_u(2, r0, 96, 8, 9), put_nl(2),
+	st(M, r2), st(add(M, k(1)), shr(add(r0, k(7)), k(3))),
+	fset(0, fd(f("2.0"), i2f(r0))), fst(add(M, k(2)), f0),
+	for_(3, k(0), k(8), fst(add(add(M, k(4)), r3), fs(fm(i2f(r3), f0), f("1.5")))),
+	put_lut8(L, R, 0), r0
 ])
 
-/// Standalone zero-libc Linux x86-64 ELF64 binary (32 MiB demand-paged arena).
-raw mandelbrot_x86_elf :: List(Nat) := xir_compile_elf64_out(mandelbrot_x86_ir, 32)
+raw let vec4 := seq([
+	vset(4, vbcast(f("0.0"))), vset(5, vbcast(f("0.0"))),
+	vset(6, vbcast(f("0.0"))), vset(7, vbcast(f("0.0"))),
+	set(9, k(0)), set(11, k(15)),
+	while_(band(ltu(r9, k(50)), ltu(k(0), r11)), seq([
+		vset(8, va(v4, v4)), vset(5, vfma(v8, v5, v1)),
+		vset(4, va(vs(v6, v7), v0)), vset(6, vm(v4, v4)), vset(7, vm(v5, v5)),
+		set(11, vcmple(va(v6, v7), v3)), set(9, add(r9, k(1)))
+	]))
+])
+
+raw mandelbrot_worker := seq([
+	set(3, ld(M)), set(4, ld(add(M, k(1)))), fset(2, fld(add(M, k(2)))),
+	vset(3, vbcast(f("4.0"))), vset(9, vld(add(M, k(4)))), vset(10, vld(add(M, k(8)))),
+	for_step(5, r1, r0, r2, seq([
+		vset(1, vbcast(fs(fm(i2f(r5), f2), f("1.0")))),
+		set(6, add(r3, mul(r5, r4))),
+		for_step(7, k(0), r0, k(8), seq([
+			vset(11, vbcast(fm(i2f(r7), f2))),
+			vset(0, va(v11, v9)), vec4, set(10, shl(ld8(add(L, r11)), k(4))),
+			vset(0, va(v11, v10)), vec4, set(10, bor(r10, ld8(add(L, r11)))),
+			when(ltu(r0, add(r7, k(8))), set(10, band(r10, shl(k(255), sub(add(r7, k(8)), r0))))),
+			st8(r6, r10), set(6, add(r6, k(1)))
+		]))
+	])),
+	k(0)
+])
+
+raw mandelbrot_finish := add(ld(M), mul(r0, ld(add(M, k(1)))))
+raw mandelbrot_x86_elf := elf_par(mandelbrot_setup, mandelbrot_worker, mandelbrot_finish, 32, 16)
