@@ -953,43 +953,66 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       const scoped = elab.cs as Session<Tree> & { beginScope?(): void; endScope?(keep: Tree[]): void }
       const useScope = !lazyVerify && Boolean(scoped.beginScope && scoped.endScope)
       const hasExplicit = explicitProofs != null && rawEntries != null && explicitProofs.some(p => p != null)
-      let proofsTree: Tree | null = null
-      if (hasExplicit) {
-        const pfs: Tree[] = []
-        for (let i = 0; i < rawEntries!.length; i++) {
-          const ep = explicitProofs![i]
-          if (ep != null) {
-            pfs.push(ep)
-          } else {
-            const e = rawEntries![i]!
-            const single = elab.cs.fork(elab.cs.fork(stringToTree(e.name), elab.cs.fork(e.ty, e.val)), okTT)
-            const oneOpt = vApply(vApply(vApply(vApply(cmFormers!.seedCertGen!, rowTree), dTree), fTree), single)
-            const oc = elab.cs.classify?.(oneOpt)
-            if (!oc || oc.tag !== "stem") return elab.cs.stem(okTT)
-            const listCls = elab.cs.classify?.(oc.child)
-            if (!listCls || listCls.tag !== "fork") return elab.cs.stem(okTT)
-            pfs.push(listCls.left)
+      const runUnscoped = (): Tree => {
+        let proofsTree: Tree | null = null
+        if (hasExplicit) {
+          const pfs: Tree[] = []
+          for (let i = 0; i < rawEntries!.length; i++) {
+            const ep = explicitProofs![i]
+            if (ep != null) {
+              pfs.push(ep)
+            } else {
+              const e = rawEntries![i]!
+              const single = elab.cs.fork(elab.cs.fork(stringToTree(e.name), elab.cs.fork(e.ty, e.val)), okTT)
+              let oneOpt: Tree = okTT
+              if (useScope) {
+                scoped.beginScope!()
+                try {
+                  oneOpt = vApply(vApply(vApply(vApply(cmFormers!.seedCertGen!, rowTree), dTree), fTree), single)
+                } finally {
+                  clearSessionHashMemo(elab.cs)
+                  scoped.endScope!([oneOpt])
+                }
+              } else {
+                oneOpt = vApply(vApply(vApply(vApply(cmFormers!.seedCertGen!, rowTree), dTree), fTree), single)
+              }
+              const oc = elab.cs.classify?.(oneOpt)
+              if (!oc || oc.tag !== "stem") return elab.cs.stem(okTT)
+              const listCls = elab.cs.classify?.(oc.child)
+              if (!listCls || listCls.tag !== "fork") return elab.cs.stem(okTT)
+              pfs.push(listCls.left)
+            }
           }
-        }
-        proofsTree = pfs.reduceRight<Tree>((acc, h) => elab.cs.fork(h, acc), okTT)
-      } else {
-        let certOpt: Tree = okTT
-        if (useScope) {
-          scoped.beginScope!()
-          try {
-            certOpt = vApply(vApply(vApply(vApply(cmFormers!.seedCertGen!, rowTree), dTree), fTree), entriesList)
-          } finally {
-            clearSessionHashMemo(elab.cs)
-            scoped.endScope!([certOpt])
-          }
+          proofsTree = pfs.reduceRight<Tree>((acc, h) => elab.cs.fork(h, acc), okTT)
         } else {
-          certOpt = vApply(vApply(vApply(vApply(cmFormers!.seedCertGen!, rowTree), dTree), fTree), entriesList)
+          let certOpt: Tree = okTT
+          if (useScope) {
+            scoped.beginScope!()
+            try {
+              certOpt = vApply(vApply(vApply(vApply(cmFormers!.seedCertGen!, rowTree), dTree), fTree), entriesList)
+            } finally {
+              clearSessionHashMemo(elab.cs)
+              scoped.endScope!([certOpt])
+            }
+          } else {
+            certOpt = vApply(vApply(vApply(vApply(cmFormers!.seedCertGen!, rowTree), dTree), fTree), entriesList)
+          }
+          const c = elab.cs.classify?.(certOpt)
+          if (!c || c.tag !== "stem") return elab.cs.stem(okTT) // cert-gen failed -> false
+          proofsTree = c.child
         }
-        const c = elab.cs.classify?.(certOpt)
-        if (!c || c.tag !== "stem") return elab.cs.stem(okTT) // cert-gen failed -> false
-        proofsTree = c.child
+        return vApply(vApply(vApply(vApply(cmFormers!.seedEffRoot!, stackTree), fTree), entriesList), proofsTree)
       }
-      return vApply(vApply(vApply(vApply(cmFormers!.seedEffRoot!, stackTree), fTree), entriesList), proofsTree)
+      if (!useScope) return runUnscoped()
+      let verdict: Tree = okTT
+      scoped.beginScope!()
+      try {
+        verdict = runUnscoped()
+      } finally {
+        clearSessionHashMemo(elab.cs)
+        scoped.endScope!([verdict])
+      }
+      return verdict
     }
 
     // Validate a `T_1+` certified module checker (`SeedCertDirect` or `SeedCertWrap`) by checking
