@@ -3,7 +3,7 @@
 export type FamilyId = 'disp' | 'verified' | 'systems' | 'functional' | 'compiled-gc' | 'jit' | 'scripting'
 export type DomainId = 'd1' | 'd2' | 'd3' | 'd4' | 'd5'
 export type QualityId = 'balance' | 'speed' | 'memory' | 'conciseness' | 'web' | 'startup' | 'trust'
-export type FrontierPlotId = 'd1-ss' | 'd1-sm' | 'd2-web' | 'd5-ver'
+export type FrontierPlotId = 'd1-ss' | 'd1-sm' | 'd2-web' | 'd4-start' | 'd5-ver'
 
 export type EvidenceRef =
   | {
@@ -62,6 +62,45 @@ export interface DomainMeta {
   sourceUrl?: string
 }
 
+export interface BenchmarkWinner {
+  category: string
+  langId: string
+  langLabel: string
+  valueDisplay: string
+  variant?: string
+}
+
+export interface BenchmarkVariantRow {
+  id: string
+  langId: string
+  langLabel: string
+  family: FamilyId
+  tier: 0 | 1 | 2 | 3 | 4
+  isDisp?: boolean
+  isBestForLang?: boolean
+  variant: string
+  safe?: boolean
+  calibrated?: boolean
+  elapsedSec?: number
+  timeMs?: number
+  memMb?: number
+  gzBytes?: number
+  rps?: number
+  latAvgMs?: number
+  latMaxMs?: number
+  passPct?: number
+  tcbLoc?: number
+  verifSpeed?: number
+  speedRatio?: number
+  hv: number | null
+  provenance: EvidenceRef
+}
+
+export interface BenchmarkVariantsPayload {
+  generatedAt: string
+  byBenchmark: Record<string, BenchmarkVariantRow[]>
+}
+
 export interface BenchmarkTaskMeta {
   id: string
   domain: DomainId
@@ -78,6 +117,9 @@ export interface BenchmarkTaskMeta {
     unit: string
     lowerBetter: boolean
   }
+  winners?: BenchmarkWinner[]
+  variantCount?: number
+  langCount?: number
 }
 
 export interface TaskEntry {
