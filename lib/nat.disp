@@ -55,3 +55,10 @@ guard(fn2_equiv_guard(Nat, Nat)) Nat.pow : Nat -> Nat -> Nat := nat_pow_spec
 
 Nat.cmp : Nat -> Nat -> Ordering := {a, b} =>
 	if ((nat_le : Nat -> Nat -> Bool)(a, b)) { if ((nat_le : Nat -> Nat -> Bool)(b, a)) { Equal } else { Less } } else { Greater }
+
+// lint-allow(no-tree-type)
+raw let rec tree_size : Tree -> Nat := {x} =>
+	triage(1, {c} => Nat.add(1, tree_size(c)), {l, r} => Nat.add(1, Nat.add(tree_size(l), tree_size(r))), x)
+
+/// Structural node count of any value (leaf = 1, stem = 1 + child, fork = 1 + left + right)
+raw size_of : [A : Type_0] -> A -> Nat := tree_size

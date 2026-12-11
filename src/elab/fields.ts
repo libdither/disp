@@ -313,6 +313,141 @@ export const typeName = (ty: Expr | null | undefined): string | null => {
   return cur != null && cur.tag === "var" ? bareName(cur.name) : null
 }
 
+/// Unfold `Refine(T, _)`, `The(T, _)`, `Lift(T)`, `LiftTo(_, T)`, and `Type`-annotated
+/// type aliases (`Prob : Type := Refine(Nat, ...)`) to find the underlying carrier type.
+export function resolveUnderlyingType(
+  ty: Expr | null | undefined,
+  lookupEntry: (name: string) => ScopeEntry | undefined,
+): Expr | null {
+  let cur = unwrapTypeExpr(ty)
+  const seen = new Set<string>()
+  for (let steps = 0; cur != null && steps < 16; steps++) {
+    // Peel `Refine(A, P)`, `The(A, x)`, `Lift(A)`, `LiftTo(R, A)`
+    if (cur.tag === "app") {
+      if (cur.f.tag === "var" && bareName(cur.f.name) === "Lift") {
+        cur = unwrapTypeExpr(cur.x)
+        continue
+      }
+      if (cur.f.tag === "app" && cur.f.f.tag === "var") {
+        const hd = bareName(cur.f.f.name)
+        if (hd === "Refine" || hd === "The") {
+          cur = unwrapTypeExpr(cur.f.x)
+          continue
+        }
+        if (hd === "LiftTo") {
+          cur = unwrapTypeExpr(cur.x)
+          continue
+        }
+      }
+    }
+    // Unfold a plain or applied type alias (`Prob` or `GeNat(k)` where `aliasExpr` is tracked)
+    let head: Expr = cur
+    const args: Expr[] = []
+    while (head.tag === "app") { args.unshift(head.x); head = head.f }
+    if (head.tag === "var") {
+      const name = bareName(head.name)
+      if (!seen.has(name)) {
+        const alias = lookupEntry(name)?.aliasExpr
+        if (alias != null) {
+          seen.add(name)
+          if (args.length === 0) {
+            cur = unwrapTypeExpr(alias)
+            continue
+          }
+          if (alias.tag === "binder" && alias.fat && alias.params.length <= args.length) {
+            const subst = new Map<string, Expr>()
+            for (let i = 0; i < alias.params.length; i++) {
+              const pn = alias.params[i].name
+              if (pn) subst.set(pn, args[i])
+            }
+            let body = substTypeExpr(alias.body, subst)
+            for (let i = alias.params.length; i < args.length; i++) {
+              body = { tag: "app", f: body, x: args[i] }
+            }
+            cur = unwrapTypeExpr(body)
+            continue
+          }
+        }
+      }
+    }
+    break
+  }
+  return cur
+}
+
+/// Unwrap the payload type of a `?`-compatible carrier (`Option(A)` → `A`, `Result(T, E)` → `T`, `Either(L, R)` → `R`).
+export function unwrapTryType(
+  ty: Expr | null | undefined,
+  lookupEntry: (name: string) => ScopeEntry | undefined,
+): Expr | null {
+  const cur = resolveUnderlyingType(ty, lookupEntry)
+  if (!cur || cur.tag !== "app") return null
+  if (cur.f.tag === "var" && bareName(cur.f.name) === "Option") return cur.x
+  if (cur.f.tag === "app" && cur.f.f.tag === "var") {
+    const hd = bareName(cur.f.f.name)
+    if (hd === "Result") return cur.f.x
+    if (hd === "Either") return cur.x
+  }
+  return null
+}
+
+/// Propagate declared `:` / `::` parameter types onto unannotated fat-lambda parameters
+/// (and `fix` self-binders) as compile-time `doc` hints for operator / dot / `?` dispatch.
+export function attachAnnParamTypes(body: Expr, type: Expr): Expr {
+  const peelImplicit = (t: Expr): Expr => {
+    let cur = t
+    while (
+      cur.tag === "app"
+      && cur.f.tag === "var"
+      && (cur.f.name === "Implicit" || cur.f.name === "@sugar:Implicit")
+      && cur.x.tag === "binder" && cur.x.fat
+    ) {
+      cur = cur.x.body
+    }
+    return cur
+  }
+  const walk = (e: Expr, ty: Expr): Expr => {
+    const t = peelImplicit(ty)
+    if (e.tag === "app" && e.f.tag === "var" && e.f.name === "fix" && e.x.tag === "binder" && e.x.fat && e.x.params.length >= 1) {
+      const selfP = e.x.params[0]
+      const nextSelf = selfP.type == null && selfP.doc == null ? { ...selfP, doc: ty } : selfP
+      if (e.x.params.length === 1) {
+        return { ...e, x: { ...e.x, params: [nextSelf], body: walk(e.x.body, t) } }
+      }
+      const restBinder: Expr = { ...e.x, params: e.x.params.slice(1) }
+      const walkedRest = walk(restBinder, t) as Extract<Expr, { tag: "binder" }>
+      return { ...e, x: { ...walkedRest, params: [nextSelf, ...walkedRest.params] } }
+    }
+    if (e.tag !== "binder" || !e.fat) return e
+    let curTy: Expr = t
+    let changed = false
+    const params = e.params.map(p => {
+      curTy = peelImplicit(curTy)
+      if (curTy.tag === "binder" && !curTy.fat && curTy.params.length > 0) {
+        const pt = curTy.params[0].type
+        curTy = curTy.params.length === 1 ? curTy.body : { ...curTy, params: curTy.params.slice(1) }
+        if (pt != null && p.type == null && p.doc == null) {
+          changed = true
+          return { ...p, doc: pt }
+        }
+      }
+      return p
+    })
+    const nextBody = walk(e.body, curTy)
+    if (!changed && nextBody === e.body) return e
+    return { ...e, params, body: nextBody }
+  }
+  return walk(body, type)
+}
+
+/// Underlying type name after unfolding `Refine`/`The`/`Lift` and type aliases.
+export function underlyingTypeName(
+  ty: Expr | null | undefined,
+  lookupEntry: (name: string) => ScopeEntry | undefined,
+): string | null {
+  return typeName(resolveUnderlyingType(ty, lookupEntry))
+}
+
 const KNOWN_SMALL_TYPES = new Set(["Nat", "Bool", "Unit", "Empty"])
 const KNOWN_TYPE_FORMERS_1 = new Set(["Option", "List"])
 const KNOWN_TYPE_FORMERS_2 = new Set(["Either", "Result", "Pair"])
@@ -338,6 +473,7 @@ export function typeOf(e: Expr, lookupEntry: (name: string) => ScopeEntry | unde
     case "ann": return e.type
     case "binder": return e.fat ? null : { tag: "var", name: "Type" }
     case "path": return { tag: "var", name: "Type" }
+    case "try": return unwrapTryType(typeOf(e.expr, lookupEntry), lookupEntry)
     case "if": return typeOf(e.thenBody, lookupEntry) ?? typeOf(e.elseBody, lookupEntry)
     case "match": {
       for (const arm of e.arms) {
@@ -360,7 +496,9 @@ export function typeOf(e: Expr, lookupEntry: (name: string) => ScopeEntry | unde
       }
       const targetTy = typeOf(e.target, lookupEntry)
       const type = typeName(targetTy)
+      const baseType = type != null ? underlyingTypeName(targetTy, lookupEntry) : null
       const owner = pickOwner(type, e.field, lookupEntry, false)
+        ?? (baseType && baseType !== type ? pickOwner(baseType, e.field, lookupEntry, false) : null)
       if (!owner) {
         // Bare UFCS dot call (`xs.head`, `xs.reverse`, `xs.zip(ys)`): peel the
         // receiver parameter from the bare function's declared type so chained
@@ -402,9 +540,12 @@ export function typeOf(e: Expr, lookupEntry: (name: string) => ScopeEntry | unde
         if (hd === "Either" || hd === "Pair" || hd === "op_sub") {
           const ta = typeOf(e.f.x, lookupEntry)
           const tb = typeOf(e.x, lookupEntry)
+          const isUniv = (n: string | null) =>
+            n === "Type" || n === "Type_0" || n === "Type_1" || n === "Type_2"
+            || n === "SetType_0" || n === "TotalType_0" || n === "TypeFam"
           const tna = typeName(ta), tnb = typeName(tb)
-          if (tna && tna !== "Type") return ta
-          if (tnb && tnb !== "Type") return tb
+          if (tna && !isUniv(tna)) return ta
+          if (tnb && !isUniv(tnb)) return tb
           if (hd === "op_sub") return { tag: "var", name: "Nat" }
         }
         if (hd === "op_append") {
