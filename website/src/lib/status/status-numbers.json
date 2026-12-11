@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-11T17:29:25.282Z",
+  "generatedAt": "2026-12-11T18:03:56.386Z",
   "calibrationNote": "Disp (today) on /status Numeric (CLBG 10/10) is compiled directly from .disp (raw x86-64 surface DSL) to standalone zero-libc ELF64 binaries and calibrated onto CLBG hardware via same-CPU matched-algorithm / matched-thread gcc -O3 -march=native -fopenmp C ratios (code size is direct uncalibrated gzipped .disp bytes). Startup is direct cold vfork+execv+wait4 timing of kernel-checked helloworld.disp. The archived Wasm-AST tables below are NOT compiled from .disp and stay excluded from /status rankings.",
   "bounds": {
     "d1": {
