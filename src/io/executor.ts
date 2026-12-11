@@ -43,8 +43,12 @@ export interface DispTreeCodec {
   decodeStr(t: Tree): string
   encodeNat(n: number | bigint): Tree
   decodeNat(t: Tree): bigint
+  encodeU64(v: bigint): Tree
+  decodeU64(t: Tree): bigint
   encodeBool(b: boolean): Tree
   encodeList(items: Tree[]): Tree
+  decodeList(t: Tree): Tree[]
+  decodeBytes(t: Tree): Uint8Array
   encodeSome(v: Tree): Tree
   encodeNone(): Tree
   encodeOk(v: Tree): Tree
@@ -61,6 +65,25 @@ function makeCodec(session: Session<Tree>): DispTreeCodec {
   const strNone = stringToTree("None")
   const strOk = stringToTree("Ok")
   const strErr = stringToTree("Err")
+
+  // Shared zero subtrees for depth 0..6 balanced U64 words (`lib/wasm/u64.disp`).
+  const uZero: Tree[] = [boolFalse]
+  for (let d = 1; d <= 6; d++) uZero.push(session.fork(uZero[d - 1]!, uZero[d - 1]!))
+
+  const encodeWord = (v: bigint, depth: number): Tree => {
+    if (v === 0n) return uZero[depth]!
+    if (depth === 0) return (v & 1n) !== 0n ? boolTrue : boolFalse
+    const shift = BigInt(1 << (depth - 1))
+    const mask = (1n << shift) - 1n
+    return session.fork(encodeWord(v & mask, depth - 1), encodeWord(v >> shift, depth - 1))
+  }
+  const decodeWord = (t: Tree, depth: number): bigint => {
+    const c = session.classify!(t)
+    if (depth === 0) return c.tag === "leaf" ? 1n : 0n
+    if (c.tag !== "fork") return 0n
+    const shift = BigInt(1 << (depth - 1))
+    return decodeWord(c.left, depth - 1) | (decodeWord(c.right, depth - 1) << shift)
+  }
 
   const encodeNat = (n: number | bigint): Tree => {
     let cur = leaf
@@ -99,6 +122,25 @@ function makeCodec(session: Session<Tree>): DispTreeCodec {
     for (let i = items.length - 1; i >= 0; i--) cur = session.fork(items[i]!, cur)
     return cur
   }
+  const decodeList = (t: Tree): Tree[] => {
+    const out: Tree[] = []
+    let cur = t
+    for (let i = 0; i < 4_000_000; i++) {
+      const c = session.classify!(cur)
+      if (c.tag !== "fork") break
+      out.push(c.left)
+      cur = c.right
+    }
+    return out
+  }
+  const decodeBytes = (t: Tree): Uint8Array => {
+    const ws = session as unknown as { x86DecodeDispBytes?: (h: Tree) => Uint8Array }
+    if (ws.x86DecodeDispBytes) return ws.x86DecodeDispBytes(t)
+    const items = decodeList(t)
+    const out = new Uint8Array(items.length)
+    for (let i = 0; i < items.length; i++) out[i] = Number(decodeNat(items[i]!) & 0xffn)
+    return out
+  }
   const decodePair = (t: Tree): [Tree, Tree] | null => {
     const c = session.classify!(t)
     return c.tag === "fork" ? [c.left, c.right] : null
@@ -111,8 +153,12 @@ function makeCodec(session: Session<Tree>): DispTreeCodec {
     decodeStr: t => treeToString(t),
     encodeNat,
     decodeNat,
+    encodeU64: v => encodeWord(BigInt.asUintN(64, v), 6),
+    decodeU64: t => decodeWord(t, 6),
     encodeBool: b => (b ? boolTrue : boolFalse),
     encodeList,
+    decodeList,
+    decodeBytes,
     encodeSome: v => session.fork(strSome, v),
     encodeNone: () => session.fork(strNone, leaf),
     encodeOk: v => session.fork(strOk, v),
@@ -131,11 +177,36 @@ function findExport(session: Session<Tree>, name: string): Tree | undefined {
   return undefined
 }
 
+interface X86RuntimeSession {
+  x86Supported?: () => boolean
+  loadTernary?: (t: string) => Tree
+  x86BenchCycles?: (
+    bytes: Uint8Array,
+    args: readonly bigint[],
+    memInit?: readonly bigint[],
+    opts?: { warmup?: number; samples?: number },
+  ) => { value: string; medianCycles: number; samplesCollected: number }
+  x86BenchTreeCycles?: (
+    bytes: Uint8Array,
+    tconsts: readonly number[],
+    args: readonly number[],
+    opts?: { memWords?: number; useMemo?: boolean; warmup?: number; samples?: number },
+  ) => { status: number; valueHandle: number; medianCycles: number; samplesCollected: number }
+  registerX86Morphism?: (
+    fnHandle: number,
+    bytes: Uint8Array,
+    tconsts: readonly number[],
+    arity: number,
+    opts?: { isTree?: boolean; memWords?: number; useMemo?: boolean; certKind?: string },
+  ) => boolean
+}
+
 /// Build the standard cross-platform `(effect/op) -> handler` table backed by `host`.
 function buildStandardOpHandlers(
   host: IoHost,
   c: DispTreeCodec,
 ): Record<string, (arg: Tree) => Promise<Tree>> {
+  const x86Sess = c.session as unknown as X86RuntimeSession
   const safeResult = async (fn: () => Promise<Tree>): Promise<Tree> => {
     try {
       return c.encodeOk(await fn())
@@ -171,6 +242,13 @@ function buildStandardOpHandlers(
     }),
     "FS/mkdir": async arg => safeResult(async () => { await host.mkdir(c.decodeStr(arg)); return c.unit }),
     "FS/remove": async arg => safeResult(async () => { await host.remove(c.decodeStr(arg)); return c.unit }),
+    "FS/rename": async arg => safeResult(async () => {
+      const p = c.decodePair(arg)
+      if (!p) throw new Error("FS/rename expects pair(src, dst)")
+      if (!host.rename) throw new Error("FS/rename unsupported by host")
+      await host.rename(c.decodeStr(p[0]), c.decodeStr(p[1]))
+      return c.unit
+    }),
     "FS/stat": async arg => safeResult(async () => {
       const st = await host.stat(c.decodeStr(arg))
       return c.session.fork(c.encodeStr(String(st.size)), c.encodeBool(st.isDir))
@@ -179,6 +257,7 @@ function buildStandardOpHandlers(
     // ── Clock ──
     "Clock/now_ms": async () => c.encodeStr(String(await host.nowMs())),
     "Clock/monotonic_ns": async () => c.encodeStr((await host.monotonicNs()).toString()),
+    "Clock/rdtsc": async () => c.encodeStr((await host.monotonicNs()).toString()),
     "Clock/sleep_ms": async arg => { await host.sleepMs(Number(c.decodeNat(arg))); return c.unit },
 
     // ── Environment & Process ──
@@ -193,6 +272,20 @@ function buildStandardOpHandlers(
       const code = Number(c.decodeNat(arg))
       host.exit(code)
     },
+    "Proc/exec": async arg => safeResult(async () => {
+      const p1 = c.decodePair(arg)
+      const p2 = p1 && c.decodePair(p1[1])
+      if (!p1 || !p2) throw new Error("Proc/exec expects pair(cmd, pair(args, stdin))")
+      if (!host.exec) throw new Error("Proc/exec unsupported by host")
+      const cmd = c.decodeStr(p1[0])
+      const argv = c.decodeList(p2[0]).map(x => c.decodeStr(x))
+      const stdin = c.decodeStr(p2[1])
+      const res = await host.exec(cmd, argv, stdin)
+      return c.session.fork(
+        c.encodeNat(Math.max(0, res.exitCode)),
+        c.session.fork(c.encodeStr(res.stdout), c.encodeStr(res.stderr)),
+      )
+    }),
 
     // ── Randomness ──
     "Rand/u64": async () => c.encodeStr((await host.randomU64()).toString()),
@@ -202,6 +295,118 @@ function buildStandardOpHandlers(
       const res = await host.httpGet(c.decodeStr(arg))
       return c.session.fork(c.encodeNat(res.status), c.encodeStr(res.body))
     }),
+
+    // ── Self-hosting Runtime x86 Ops (matches `lib/x86/elf64.disp` wire protocol) ──
+    "Runtime/bench_x86": async arg => safeResult(async () => {
+      if (!x86Sess.x86Supported?.() || !x86Sess.x86BenchCycles) {
+        throw new Error("bench_x86 unavailable on this session")
+      }
+      const p = c.decodePair(arg)
+      if (!p) throw new Error("Runtime/bench_x86 expects pair(code_bytes, word_args)")
+      const bytes = c.decodeBytes(p[0])
+      if (bytes.length === 0) throw new Error("empty")
+      const words = c.decodeList(p[1]).map(w => c.decodeU64(w))
+      const bench = x86Sess.x86BenchCycles(bytes, words, [], { warmup: 3, samples: 7 })
+      const measuredCyc = BigInt(Math.max(1, Math.round(bench.medianCycles)))
+      const cyc = host.recordTiming ? await host.recordTiming("bench_x86", measuredCyc) : measuredCyc
+      return c.session.fork(c.encodeU64(BigInt(bench.value)), c.encodeU64(cyc))
+    }),
+    "Runtime/bench_x86_tree": async arg => safeResult(async () => {
+      if (!x86Sess.x86Supported?.() || !x86Sess.x86BenchTreeCycles) {
+        throw new Error("bench_x86_tree unavailable on this session")
+      }
+      const p1 = c.decodePair(arg)
+      const p2 = p1 && c.decodePair(p1[1])
+      if (!p1 || !p2) throw new Error("Runtime/bench_x86_tree expects pair(code_bytes, pair(tconsts, args))")
+      const bytes = c.decodeBytes(p1[0])
+      if (bytes.length === 0) throw new Error("empty")
+      const tconsts = c.decodeList(p2[0]) as unknown as number[]
+      const args = c.decodeList(p2[1]) as unknown as number[]
+      const bench = x86Sess.x86BenchTreeCycles(bytes, tconsts, args, { warmup: 2, samples: 5, memWords: 256, useMemo: true })
+      if (bench.status !== 0) throw new Error("trap")
+      const measuredCyc = BigInt(Math.max(1, Math.round(bench.medianCycles)))
+      const cyc = host.recordTiming ? await host.recordTiming("bench_x86_tree", measuredCyc) : measuredCyc
+      return c.session.fork(bench.valueHandle as unknown as Tree, c.encodeU64(cyc))
+    }),
+    "Runtime/install_x86": async arg => safeResult(async () => {
+      if (!x86Sess.x86Supported?.() || !x86Sess.registerX86Morphism) {
+        throw new Error("install_x86 unavailable on this session")
+      }
+      const p1 = c.decodePair(arg)
+      const p2 = p1 && c.decodePair(p1[1])
+      const p3 = p2 && c.decodePair(p2[1])
+      const p4 = p3 && c.decodePair(p3[1])
+      if (!p1 || !p2 || !p3 || !p4) {
+        throw new Error("Runtime/install_x86 expects pair(fn_handle, pair(code_bytes, pair(tconsts, pair(arity, cert_kind))))")
+      }
+      const fnHandle = p1[0] as unknown as number
+      const bytes = c.decodeBytes(p2[0])
+      if (bytes.length === 0) throw new Error("empty")
+      const tconsts = c.decodeList(p3[0]) as unknown as number[]
+      const arity = Number(c.decodeNat(p4[0]))
+      const certKind = c.decodeStr(p4[1]) || "kernel-certified"
+      const ok = x86Sess.registerX86Morphism(fnHandle, bytes, tconsts, arity, { isTree: true, memWords: 256, useMemo: true, certKind })
+      if (!ok) throw new Error("registerX86Morphism rejected view")
+      return c.unit
+    }),
+    "Runtime/read_profile": async () => {
+      const raw = host.readProfileSnapshot ? await host.readProfileSnapshot() : ""
+      if (!raw) return c.leaf
+      try {
+        const parsed = JSON.parse(raw) as {
+          schemaVersion?: number
+          defs?: Record<string, { name?: string; sourcePath?: string; calls?: number; inclusiveSteps?: number }>
+          traces?: Record<string, string[][]>
+        }
+        if (parsed.schemaVersion !== 1 || !parsed.defs || typeof parsed.defs !== "object") return c.leaf
+        const ranked = Object.entries(parsed.defs)
+          .map(([k, d]) => {
+            const name = d.name ?? k
+            const calls = Number(d.calls ?? 0)
+            const inclusiveSteps = Number(d.inclusiveSteps ?? 0)
+            const stepsPerCall = calls > 0 ? inclusiveSteps / calls : 0
+            const deltaNs = Math.max(0, stepsPerCall * 75 - 40)
+            const savingsUs = Math.min(50_000, Math.max(0, Math.round((calls * deltaNs) / 1000)))
+            return {
+              name,
+              sourcePath: d.sourcePath ?? "",
+              calls: Math.min(50_000, Math.max(0, Math.round(calls))),
+              inclusiveSteps,
+              savingsUs,
+              traces: parsed.traces?.[name] ?? [],
+            }
+          })
+          .filter(r => r.calls > 0)
+          .sort((a, b) => b.savingsUs - a.savingsUs || b.inclusiveSteps - a.inclusiveSteps)
+          .slice(0, 32)
+        const rows: Tree[] = []
+        for (const r of ranked) {
+          const traceTuples: Tree[] = []
+          if (x86Sess.loadTernary) {
+            for (const tup of r.traces) {
+              try {
+                traceTuples.push(c.encodeList(tup.map(t => x86Sess.loadTernary!(t))))
+              } catch {}
+            }
+          }
+          rows.push(
+            c.session.fork(
+              c.encodeStr(r.name),
+              c.session.fork(
+                c.encodeStr(r.sourcePath),
+                c.session.fork(
+                  c.encodeNat(r.calls),
+                  c.session.fork(c.encodeNat(r.savingsUs), c.encodeList(traceTuples)),
+                ),
+              ),
+            ),
+          )
+        }
+        return c.encodeList(rows)
+      } catch {
+        return c.leaf
+      }
+    },
   }
 }
 

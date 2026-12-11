@@ -288,6 +288,8 @@ export type ParseCoreExprInfo = {
 
 export type ParseProgramOptions = {
   onItem?: (item: ParseItemStats) => void
+  /// Optional hook capturing evaluated argument tuples of top-level `test fn(a1, ...) = ...` calls (for profile trace capture).
+  onTestCall?: (fnName: string, args: Tree[]) => void
   /// Optional hook receiving each value binding's lowered `CoreExpr` before bracket abstraction.
   onCoreExpr?: (info: ParseCoreExprInfo) => void
   /// Optional opt-in proof-hole synthesizer for `name : T := auto` declarations; returned `Expr`
@@ -666,6 +668,17 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
             if (dot > 0 && entry.fieldTypeExprs?.[i]) {
               registerField(nm.slice(0, dot), nm.slice(dot + 1), null, entry.fieldTypeExprs[i])
             }
+          }
+          if (options.onItem) {
+            options.onItem({
+              kind: "field",
+              name: nm,
+              sourcePath: abs,
+              depth: sourceStack.length,
+              tree: ft,
+              arity: entry.fieldParams?.[i]?.length,
+              stats: elab.cs.stats!(),
+            })
           }
         }
         modCache.set(cacheKey, entry)
@@ -1976,6 +1989,32 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
         if (ctx.abstract) return
         compiledTestIndex++
         const lhsE = curFrontend.preprocessTestLhs ? curFrontend.preprocessTestLhs(it.lhs, makeEnv(sinks)) : it.lhs
+        if (options.onTestCall) {
+          try {
+            let callE: Expr = lhsE
+            // Unwrap `tree_eq(call, expected)` when `test a == b` is written as a boolean test
+            if (callE.tag === "app" && callE.f.tag === "app" && callE.f.f.tag === "var" &&
+                (callE.f.f.name === "tree_eq" || callE.f.f.name.endsWith("tree_eq"))) {
+              callE = callE.f.x
+            }
+            const argExprs: Expr[] = []
+            while (callE.tag === "app") {
+              argExprs.push(callE.x)
+              callE = callE.f
+            }
+            argExprs.reverse()
+            if (argExprs.length > 0) {
+              const fnName =
+                callE.tag === "var" ? callE.name
+                  : callE.tag === "proj" && callE.target.tag === "var" ? `${callE.target.name}.${callE.field}`
+                  : null
+              if (fnName && !fnName.startsWith("__") && !fnName.startsWith("$")) {
+                const argTrees = argExprs.map(a => compileExpr(a, sinks))
+                options.onTestCall(fnName, argTrees)
+              }
+            }
+          } catch {}
+        }
         target.push({
           kind: "Test",
           lhs: compileExpr(lhsE, sinks),

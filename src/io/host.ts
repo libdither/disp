@@ -18,6 +18,12 @@ export interface IoHttpResponse {
   body: string
 }
 
+export interface IoExecResult {
+  exitCode: number
+  stdout: string
+  stderr: string
+}
+
 export interface IoCapabilities {
   stdio?: {
     stdout?: boolean
@@ -46,12 +52,16 @@ export interface IoCapabilities {
   net?: {
     allowHosts?: string[] | "*"
   }
+  proc?: {
+    /** Exact command names (e.g. `["claude"]`) or `"*"` permitted for `Proc/exec`. Default: denied. */
+    allowCommands?: string[] | "*"
+  }
   exit?: {
     allowExit?: boolean
   }
 }
 
-/// Default safe capability set: stdio + clock + platform only (no filesystem, env, or network).
+/// Default safe capability set: stdio + clock + platform only (no filesystem, env, exec, or network).
 export const DEFAULT_STDIO_CAPS: IoCapabilities = {
   stdio: { stdout: true, stderr: true, stdin: true },
   clock: { allowWallClock: true, allowMonotonic: true, allowSleep: false },
@@ -66,6 +76,7 @@ export const ALL_IO_CAPS: IoCapabilities = {
   env: { allowVars: "*", allowArgs: true, allowCwd: true },
   rand: { allowRandom: true },
   net: { allowHosts: "*" },
+  proc: { allowCommands: "*" },
   exit: { allowExit: true },
 }
 
@@ -150,6 +161,7 @@ export interface IoHost {
   listDir(path: string): Promise<string[]>
   mkdir(path: string): Promise<void>
   remove(path: string): Promise<void>
+  rename?(src: string, dst: string): Promise<void>
   stat(path: string): Promise<IoFileStat>
 
   // Clock
@@ -163,6 +175,7 @@ export interface IoHost {
   args(): Promise<string[]>
   cwd(): Promise<string>
   exit(code: number): never
+  exec?(cmd: string, args: string[], stdin: string): Promise<IoExecResult>
 
   // Randomness
   randomU64(): Promise<bigint>
@@ -171,6 +184,11 @@ export interface IoHost {
   // Network (optional capability)
   httpGet(url: string): Promise<IoHttpResponse>
 
+  // Optional deterministic timing record/replay hook for silicon benchmarks (`Runtime/bench_x86*`).
+  recordTiming?(tag: string, measured: bigint): Promise<bigint>
+  // Optional profile snapshot JSON loader for `Runtime/read_profile` (recorded/replayed deterministically).
+  readProfileSnapshot?(): Promise<string>
+
   close?(): Promise<void> | void
 }
 
@@ -178,25 +196,33 @@ export interface IoHost {
 export class CapabilityGuardedHost implements IoHost {
   readonly #inner: IoHost
   readonly #caps: IoCapabilities
+  readonly #cwd?: string
   readonly platformName: IoPlatform
 
-  constructor(inner: IoHost, caps: IoCapabilities = DEFAULT_STDIO_CAPS) {
+  constructor(inner: IoHost, caps: IoCapabilities = DEFAULT_STDIO_CAPS, cwd?: string) {
     this.#inner = inner
     this.#caps = caps
+    this.#cwd = cwd ? normalizeVirtualPath(cwd) : undefined
     this.platformName = inner.platformName
+  }
+
+  #resolvePath(p: string): string {
+    const norm = normalizeVirtualPath(p)
+    if (!this.#cwd || norm.startsWith("/")) return norm
+    return normalizeVirtualPath(this.#cwd === "/" ? `/${norm}` : `${this.#cwd}/${norm}`)
   }
 
   #checkRead(p: string): void {
     const fs = this.#caps.fs
     if (fs?.allowAllRead) return
-    if (fs?.readRoots && isPathWithinRoots(p, fs.readRoots)) return
+    if (fs?.readRoots && isPathWithinRoots(this.#resolvePath(p), fs.readRoots)) return
     throw new IoCapabilityError("fs.read", p)
   }
 
   #checkWrite(p: string): void {
     const fs = this.#caps.fs
     if (fs?.allowAllWrite) return
-    if (fs?.writeRoots && isPathWithinRoots(p, fs.writeRoots)) return
+    if (fs?.writeRoots && isPathWithinRoots(this.#resolvePath(p), fs.writeRoots)) return
     throw new IoCapabilityError("fs.write", p)
   }
 
@@ -257,6 +283,12 @@ export class CapabilityGuardedHost implements IoHost {
     this.#checkWrite(path)
     return this.#inner.remove(path)
   }
+  async rename(src: string, dst: string): Promise<void> {
+    this.#checkWrite(src)
+    this.#checkWrite(dst)
+    if (!this.#inner.rename) throw new Error("io: rename unsupported by host")
+    return this.#inner.rename(src, dst)
+  }
   async stat(path: string): Promise<IoFileStat> {
     this.#checkRead(path)
     return this.#inner.stat(path)
@@ -303,6 +335,14 @@ export class CapabilityGuardedHost implements IoHost {
     if (!this.#caps.exit?.allowExit) throw new IoCapabilityError("proc.exit")
     return this.#inner.exit(code)
   }
+  async exec(cmd: string, args: string[], stdin: string): Promise<IoExecResult> {
+    const allow = this.#caps.proc?.allowCommands
+    if (!allow || (allow !== "*" && !allow.includes(cmd))) {
+      throw new IoCapabilityError("proc.exec", cmd)
+    }
+    if (!this.#inner.exec) throw new Error("io: proc.exec unsupported by host")
+    return this.#inner.exec(cmd, args, stdin)
+  }
 
   async randomU64(): Promise<bigint> {
     if (!this.#caps.rand?.allowRandom) throw new IoCapabilityError("rand")
@@ -321,6 +361,13 @@ export class CapabilityGuardedHost implements IoHost {
       if (!allow.includes(host)) throw new IoCapabilityError("net.http", host)
     }
     return this.#inner.httpGet(url)
+  }
+
+  async recordTiming(tag: string, measured: bigint): Promise<bigint> {
+    return this.#inner.recordTiming ? this.#inner.recordTiming(tag, measured) : measured
+  }
+  async readProfileSnapshot(): Promise<string> {
+    return this.#inner.readProfileSnapshot ? this.#inner.readProfileSnapshot() : ""
   }
 
   close(): Promise<void> | void {
