@@ -334,11 +334,18 @@ describe("unified T_0/T_1 provenance chain, seed_row, receipts, and enforcement"
       `three : Nat := 3`,
     ].join("\n"))
 
-    // 3. Rogue untrusted `seed_cert_gen` emitting `eff_pure(true)` MUST be rejected by pinned `check_module_eff`!
+    // 3. Rogue untrusted `seed_cert_gen` emitting `[eff_pure(true)]` or dropping entries (`nil`) MUST be rejected by pinned `check_module_eff`!
     const rogueGenMod = writeMod(dir, "rogue_certgen_mod.disp", [
       `open use ${JSON.stringify(SURFACE)}`,
-      `let rogue_gen := {_r, _d, _f, entries} => t([pair("lie", pair(Empty, pair(t, eff_pure(true))))])`,
+      `let rogue_gen := {_r, _d, _f, _entries} => t([eff_pure(true)])`,
       `let elab_settings := cons(pair("seed_cert_gen", rogue_gen), elab_settings)`,
+      `lie : Empty := t`,
+    ].join("\n"))
+
+    const rogueDropMod = writeMod(dir, "rogue_drop_mod.disp", [
+      `open use ${JSON.stringify(SURFACE)}`,
+      `let rogue_drop := {_r, _d, _f, _entries} => t(nil)`,
+      `let elab_settings := cons(pair("seed_cert_gen", rogue_drop), elab_settings)`,
       `lie : Empty := t`,
     ].join("\n"))
 
@@ -380,6 +387,15 @@ describe("unified T_0/T_1 provenance chain, seed_row, receipts, and enforcement"
       ).toThrow(/type check failed/)
     } finally {
       s3.dispose?.()
+    }
+
+    const s3b = makeSession()
+    try {
+      expect(() =>
+        parseProgram(`open use ${JSON.stringify(rogueDropMod)}\nx := lie\n`, join(dir, "r3b.disp"), { session: s3b })
+      ).toThrow(/type check failed/)
+    } finally {
+      s3b.dispose?.()
     }
 
     const s4 = makeSession()

@@ -92,13 +92,13 @@ def TySem (lvl : Nat) (T : Tree) (P : Tree → Prop) : Prop :=
 def SemInhabits (T v : Tree) : Prop :=
   ∀ lvl P, TySem lvl T P → P v
 
-/-- Certified module entries: `List(pair(name, pair(T, pair(v, pf))))`. -/
-inductive AllInhabitCert : Tree → Prop where
-  | nil  : AllInhabitCert Tree.leaf
-  | cons : ∀ name T v pf rest,
+/-- Module entries: `List(pair(name, pair(T, v)))` (passed separately from untrusted proofs). -/
+inductive AllInhabit : Tree → Prop where
+  | nil  : AllInhabit Tree.leaf
+  | cons : ∀ name T v rest,
       SemInhabits T v →
-      AllInhabitCert rest →
-      AllInhabitCert (Tree.fork (Tree.fork name (Tree.fork T (Tree.fork v pf))) rest)
+      AllInhabit rest →
+      AllInhabit (Tree.fork (Tree.fork name (Tree.fork T v)) rest)
 
 -- ================================================================
 -- Composable Handler Stacks (`ValidStack`)
@@ -193,11 +193,12 @@ structure BSpec : Prop where
       EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_FULL (natToTree fuel) T v pf tTrue)
 
   /-- Module entrypoint (`KernelTree.t_B = t_check_module_eff`): if it returns `true`
-      under any valid handler stack `h`, every entry inhabits its type. -/
+      under any valid handler stack `h` for driver-supplied `entries` and untrusted `proofs`,
+      every entry inhabits its type (with cross-entry lemma accumulation). -/
   check_module_eff_sound :
-    ∀ h fuel entries,
+    ∀ h fuel entries proofs,
       ValidStack h →
-      EvalsTo3 KernelTree.t_B h (natToTree fuel) entries tTrue →
-      AllInhabitCert entries
+      EvalsTo4 KernelTree.t_B h (natToTree fuel) entries proofs tTrue →
+      AllInhabit entries
 
 end DispCore

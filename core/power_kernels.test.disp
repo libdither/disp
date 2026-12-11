@@ -54,7 +54,7 @@ test chk_vopenka(Nat, 3, pf_core_nat) = true
 
 // Interleaving extension Pi-intro with core H_FULL `PiOp.Check` + `PureOp.Check`!
 pf_super_to_succ := ext_pf1(OP_SUPER, SUB_PI_INTRO, 64,
-	ProofOp.Pi_Check(64).with_k({_u} => ProofOp.Pure_Check(128)))
+	ProofOp.Pi_Check(64).with_k(ProofOp.Pure_Check(128)))
 test chk_super(Fn(SuperUniv, Fn(Nat, Nat)), {_X, n} => succ(n), pf_super_to_succ) = true
 
 // ---- 3. Tier 1: H_SUPER (Palmgren's Super-Universe + Real Polymorphism & Dependent Closure) ----
