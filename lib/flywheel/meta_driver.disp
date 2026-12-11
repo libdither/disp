@@ -120,23 +120,27 @@ raw let rec meta_skip_to_nl := {s} =>
 	else if (s.head == 10) { s.tail }
 	else { meta_skip_to_nl(s.tail) }
 
-raw let rec meta_take_until_fence := {acc_rev, s} =>
-	if (s.is_nil) { raw_rev(acc_rev) }
-	else if (meta_str_has_prefix("```", s)) { raw_rev(acc_rev) }
-	else { meta_take_until_fence(cons(s.head, acc_rev), s.tail) }
+raw let rec meta_take_until_fence_rest := {acc_rev, s} =>
+	if (s.is_nil) { pair(raw_rev(acc_rev), []) }
+	else if (meta_str_has_prefix("```", s)) { pair(raw_rev(acc_rev), meta_skip_to_nl(s.tail.tail.tail)) }
+	else { meta_take_until_fence_rest(cons(s.head, acc_rev), s.tail) }
 
-raw let rec meta_find_fence_body := {s} =>
-	if (s.is_nil) { pair("None", t) }
+raw let rec meta_extract_fences_go := {acc_rev, s} =>
+	if (s.is_nil) { raw_rev(acc_rev) }
 	else if (meta_str_has_prefix("```", s)) {
-		pair("Some", meta_take_until_fence([], meta_skip_to_nl(s.tail.tail.tail)))
+		let (body, rest) := meta_take_until_fence_rest([], meta_skip_to_nl(s.tail.tail.tail))
+		meta_extract_fences_go(cons(body, acc_rev), rest)
 	} else {
-		meta_find_fence_body(s.tail)
+		meta_extract_fences_go(acc_rev, s.tail)
 	}
+
+/// Extract all fenced markdown blocks from an LLM response in order (empty list if none).
+raw meta_extract_disp_fences := {text} => meta_extract_fences_go([], text)
 
 /// Extract Disp source from an LLM response (either inside a ```disp ... ``` fence or raw text).
 raw meta_extract_disp_code := {text} => {
-	let hit := meta_find_fence_body(text)
-	if (hit.fst == "Some") { hit.snd } else { text }
+	let fs := meta_extract_disp_fences(text)
+	if (fs.is_nil) { text } else { fs.head }
 }
 
 // ---- 3. First-Class Record Types (`MetaTools`, `MetaConfig`, `MetaTarget`, `MetaWinner`, `MetaCand`, `MetaTargetState`) ----
@@ -422,6 +426,7 @@ raw meta_build_llm_prompt := {name, arity, disp_src, best_lbl, best_bytes_len, b
 		else { raw_str_concat([META_NL, "Previous failed attempts (FIX THESE EXACT ISSUES):", META_NL, meta_join_lines(raw_rev(failures)), META_NL]) }
 	raw_str_concat([
 		"Optimize this Disp function for faster direct x86-64 execution.", META_NL,
+		"Answer directly in one message; do NOT run shell commands, call tools, or inspect files.", META_NL,
 		"Target: ", name, " (arity=", raw_nat_to_str(arity), ")", META_NL,
 		"Baseline cycles: ", meta_u64_to_str(base_cyc),
 		" | Current best (", best_lbl, "): ", meta_u64_to_str(best_cyc),
@@ -845,5 +850,8 @@ raw let rec meta_loop_go := {tools, cfg, states, max_rounds, reports_rev, round_
 ///      counterexamples, and LLM failure logs monotonically across rounds (with automatic rollback
 ///      if a newly observed trace falsifies an earlier uncertified incumbent).
 ///   3. Scores every round with Disp's tropical `Score.total` and hot-swaps winners via `IO.install_x86`.
-raw meta_run_loop := {tools, cfg, targets, max_rounds} =>
+raw meta_run_loop := {tools, cfg, targets, max_rounds} => {
+	let state_dir := MetaConfig.state_dir(cfg)
+	_ <- if (state_dir != "") { IO.mkdir(state_dir) } else { IO.pure(pair("Ok", pair(t, t))) }
 	meta_loop_go(tools, cfg, meta_init_states(targets), max_rounds, [], 0)
+}

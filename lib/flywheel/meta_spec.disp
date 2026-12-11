@@ -998,24 +998,24 @@ raw let rec ms_apply_defs_go := {allow_ver, spec, changed, defs} =>
 		} else if (nm == "cpu_issue_width" && val_e.fst == "Num") {
 			let cpu1 := X86CpuModel.with_issue_width(cpu, ms_clamp_pos(val_e.snd))
 			ms_apply_defs_go(allow_ver, MetaOptSpec.with_cpu_model(spec, cpu1), true, defs.tail)
-		} else if (nm == "tactic_sched" && val_e.fst == "List") {
+		} else if ((nm == "tactic_sched" || nm == "sched") && val_e.fst == "List") {
 			let sl := ms_decode_str_list(val_e.snd, [])
 			if (sl.fst == "Some") {
 				ms_apply_defs_go(allow_ver, MetaOptSpec.with_tactic_sched(spec, sl.snd), true, defs.tail)
 			} else { pair("Err", "malformed tactic_sched list") }
-		} else if (nm == "add_eg_rules" && val_e.fst == "List") {
+		} else if ((nm == "add_eg_rules" || nm == "eg_rules") && val_e.fst == "List") {
 			let er := ms_decode_eg_rules(val_e.snd, [])
 			if (er.fst == "Some") {
 				let next_eg := ms_append_unique(MetaOptSpec.eg_rules(spec), er.snd)
 				ms_apply_defs_go(allow_ver, MetaOptSpec.with_eg_rules(spec, next_eg), true, defs.tail)
 			} else { pair("Err", "malformed add_eg_rules list") }
-		} else if (nm == "add_x86_peeps" && val_e.fst == "List") {
+		} else if ((nm == "add_x86_peeps" || nm == "x86_peeps" || nm == "enable_peeps" || nm == "enable_peep") && val_e.fst == "List") {
 			let pr := ms_decode_xp_rules(val_e.snd, [])
 			if (pr.fst == "Some") {
 				let next_p := ms_append_unique(MetaOptSpec.x86_peeps(spec), pr.snd)
 				ms_apply_defs_go(allow_ver, MetaOptSpec.with_x86_peeps(spec, next_p), true, defs.tail)
 			} else { pair("Err", "malformed add_x86_peeps list") }
-		} else if (nm == "enable_peep" && val_e.fst == "Str") {
+		} else if ((nm == "enable_peep" || nm == "add_x86_peeps") && val_e.fst == "Str") {
 			let hit := meta_lookup_builtin_peep(val_e.snd)
 			if (hit.fst == "Some") {
 				let next_p := ms_append_unique(MetaOptSpec.x86_peeps(spec), [hit.snd])
@@ -1026,16 +1026,39 @@ raw let rec ms_apply_defs_go := {allow_ver, spec, changed, defs} =>
 		}
 	}
 
-/// Parse an LLM Disp patch block via `parse_disp_source` and apply it to `base_spec` (zero JSON!).
-raw meta_parse_llm_spec_patch := {stdout, base_spec} => {
-	let code := meta_extract_disp_code(stdout)
-	let parsed := parse_disp_source(code)
-	if (parsed.fst != "Ok") { pair("Err", raw_str_concat(["Disp patch parse error: ", parsed.snd])) }
+raw let rec ms_is_blank_str := {s} =>
+	if (s.is_nil) { true }
+	else if (nat_le(s.head, 32)) { ms_is_blank_str(s.tail) }
+	else { false }
+
+raw let ms_try_parse_patch_block := {code, base_spec} =>
+	if (ms_is_blank_str(code)) { pair("Err", "empty LLM patch block") }
 	else {
-		let defs := raw_rev(ms_collect_defs(parsed.snd, []))
-		ms_apply_defs_go(false, base_spec, false, defs)
+		let parsed := parse_disp_source(code)
+		if (parsed.fst != "Ok") { pair("Err", raw_str_concat(["Disp patch parse error: ", parsed.snd])) }
+		else {
+			let defs := raw_rev(ms_collect_defs(parsed.snd, []))
+			ms_apply_defs_go(false, base_spec, false, defs)
+		}
 	}
-}
+
+raw let rec ms_try_patch_fences := {base_spec, last_err, blocks} =>
+	if (blocks.is_nil) { pair("Err", last_err) }
+	else {
+		let r := ms_try_parse_patch_block(blocks.head, base_spec)
+		if (r.fst == "Ok") { r }
+		else { ms_try_patch_fences(base_spec, r.snd, blocks.tail) }
+	}
+
+/// Parse an LLM Disp patch block via `parse_disp_source` and apply it to `base_spec` (zero JSON!).
+/// Scans fenced blocks from last to first so prose or quoted incumbent blocks never shadow the proposed patch.
+raw meta_parse_llm_spec_patch := {stdout, base_spec} =>
+	if (ms_is_blank_str(stdout)) { pair("Err", "empty LLM stdout (disable agent tools or inspect stderr)") }
+	else {
+		let fences := meta_extract_disp_fences(stdout)
+		if (fences.is_nil) { ms_try_parse_patch_block(stdout, base_spec) }
+		else { ms_try_patch_fences(base_spec, "no valid MetaOptSpec patch fence", raw_rev(fences)) }
+	}
 
 /// Losslessly load a persisted `spec_active.disp` file via `parse_disp_source` (zero JSON!).
 raw meta_load_spec_disp := {text, fallback_cpu} => {

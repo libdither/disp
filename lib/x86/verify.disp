@@ -1763,9 +1763,15 @@ raw x86_verify_pseudo_opt_ex :: {conserv_call : Bool, orig_tc : List(Tree), opt_
 raw x86_verify_pseudo_opt_with :: {conserv_call : Bool, orig_ps : List(XPseudo), opt_ps : List(XPseudo)} -> Bool :=>
 	x86_verify_pseudo_opt_ex(conserv_call, [], [], orig_ps, opt_ps)
 
+/// Arity-1 core for `x86_verify_pseudo_opt` (direct `@x86` dispatch from Disp wrappers).
+raw x86_verify_pseudo_opt_core :: {arg : Tree} -> Bool :=> {
+	let (orig_ps, opt_ps) := arg
+	x86_verify_pseudo_opt_ex(true, [], [], orig_ps, opt_ps)
+}
+
 /// Standard entry point (conservative across calls) for validating `orig_ps -> opt_ps`.
 raw x86_verify_pseudo_opt :: {orig_ps : List(XPseudo), opt_ps : List(XPseudo)} -> Bool :=>
-	x86_verify_pseudo_opt_ex(true, [], [], orig_ps, opt_ps)
+	x86_verify_pseudo_opt_core(pair(orig_ps, opt_ps))
 
 raw let rec tv_verify_fn_pairs_go := {orig_tc, opt_tc, opt_fns, orig_pairs} =>
 	if (orig_pairs.is_nil && opt_fns.is_nil) { true }
@@ -1777,43 +1783,42 @@ raw let rec tv_verify_fn_pairs_go := {orig_tc, opt_tc, opt_fns, orig_pairs} =>
 		} else { false }
 	}
 
-/// End-to-end certified `FO_IR -> x86-64` translation validator for arbitrary candidate pseudo-IR:
-///   1. Independently verifies liveness-based slot coloring (`tv_verify_slot_coloring`) on every function.
+/// Arity-1 end-to-end certified `FO_IR -> x86-64` translation validator core (shared across standard &
+/// `CallMemo` entry points; arity 1 dispatches directly to native `@x86` inside Disp combinator wrappers):
+///   1. Checks `CallMemo` purity (when `use_memo == true`) and liveness slot coloring (`tv_verify_slot_coloring`).
 ///   2. Validates trampoline & every function's `(orig_ps -> opt_ps)` via `x86_verify_pseudo_opt_ex`
 ///      (supporting sound `tconsts` reordering/deduplication via `TConstVal`).
 ///   3. Independently decodes `bytes` via `x86_decode_bytes` (zero `x86_emit` trust!) and checks
 ///      exact instruction-for-instruction equality against resolved `(opt_tramp, opt_fns)`.
-raw x86_verify_lower_mod :: {fo_mod : Tree, opt_tramp : List(XPseudo), opt_fns : List(List(XPseudo)), bytes : List(Nat), tconsts : List(Tree)} -> Bool :=> {
+raw x86_verify_lower_mod_core :: {arg : Tree} -> Bool :=> {
+	let (fo_mod, opt_tramp, opt_fns, bytes, tconsts, use_memo) := arg
 	let (_mtag, mfns, _mentry) := fo_mod
-	let ((ref_tramp, ref_fn_pairs), ref_tconsts) := x86_fo_mod_pseudos(fo_mod)
-	if (not(tv_verify_mod_coloring_go(false, mfns))) { false }
+	let ((ref_tramp, ref_fn_pairs), ref_tconsts) := x86_fo_mod_pseudos_with(fo_mod, use_memo)
+	let memo_ok := not(use_memo) || not(tv_fns_have_memo_call(opt_fns)) || tv_mod_memo_pure_fns(mfns)
+	if (not(memo_ok) || not(tv_verify_mod_coloring_go(use_memo, mfns))) { false }
 	else if (not(x86_verify_pseudo_opt_ex(true, ref_tconsts, tconsts, ref_tramp, opt_tramp))) { false }
 	else if (not(tv_verify_fn_pairs_go(ref_tconsts, tconsts, opt_fns, ref_fn_pairs))) { false }
 	else { tv_verify_mod_bytes(opt_tramp, opt_fns, bytes) }
 }
 
-/// End-to-end certified `FO_IR -> x86-64` validator for arbitrary candidate pseudo-IR on top of `CallMemo`
-/// (verifies memo purity, slot coloring, symbolic block equivalence with `TConstVal`, and independent byte decoding).
-raw x86_verify_lower_mod_memo :: {fo_mod : Tree, opt_tramp : List(XPseudo), opt_fns : List(List(XPseudo)), bytes : List(Nat), tconsts : List(Tree)} -> Bool :=> {
-	let (_mtag, mfns, _mentry) := fo_mod
-	let ((ref_tramp, ref_fn_pairs), ref_tconsts) := x86_fo_mod_pseudos_memo(fo_mod)
-	let memo_ok := not(tv_fns_have_memo_call(opt_fns)) || tv_mod_memo_pure_fns(mfns)
-	if (not(memo_ok) || not(tv_verify_mod_coloring_go(true, mfns))) { false }
-	else if (not(x86_verify_pseudo_opt_ex(true, ref_tconsts, tconsts, ref_tramp, opt_tramp))) { false }
-	else if (not(tv_verify_fn_pairs_go(ref_tconsts, tconsts, opt_fns, ref_fn_pairs))) { false }
-	else { tv_verify_mod_bytes(opt_tramp, opt_fns, bytes) }
-}
+/// End-to-end certified `FO_IR -> x86-64` translation validator for arbitrary candidate pseudo-IR.
+raw x86_verify_lower_mod :: {fo_mod : Tree, opt_tramp : List(XPseudo), opt_fns : List(List(XPseudo)), bytes : List(Nat), tconsts : List(Tree)} -> Bool :=>
+	x86_verify_lower_mod_core(pair(fo_mod, pair(opt_tramp, pair(opt_fns, pair(bytes, pair(tconsts, false))))))
+
+/// End-to-end certified `FO_IR -> x86-64` translation validator for arbitrary candidate pseudo-IR on top of `CallMemo`.
+raw x86_verify_lower_mod_memo :: {fo_mod : Tree, opt_tramp : List(XPseudo), opt_fns : List(List(XPseudo)), bytes : List(Nat), tconsts : List(Tree)} -> Bool :=>
+	x86_verify_lower_mod_core(pair(fo_mod, pair(opt_tramp, pair(opt_fns, pair(bytes, pair(tconsts, true))))))
 
 /// Validate a compiled `(bytes, tconsts)` artifact produced from `fo_mod` by `x86_emit_fo_mod_opt`.
 raw x86_verify_opt_emit :: {fo_mod : Tree, bytes : List(Nat), tconsts : List(Tree)} -> Bool :=> {
-	let ((opt_tramp, opt_fns), opt_tconsts) := x86_opt_fo_mod_pseudos(fo_mod)
+	let ((opt_tramp, opt_fns), opt_tconsts) := x86_opt_fo_mod_pseudos_core(pair(fo_mod, false))
 	if (tconsts != opt_tconsts) { false }
-	else { x86_verify_lower_mod(fo_mod, opt_tramp, opt_fns, bytes, tconsts) }
+	else { x86_verify_lower_mod_core(pair(fo_mod, pair(opt_tramp, pair(opt_fns, pair(bytes, pair(tconsts, false)))))) }
 }
 
 /// Validate a compiled `(bytes, tconsts)` artifact produced from `fo_mod` by `x86_emit_fo_mod_memo`.
 raw x86_verify_opt_emit_memo :: {fo_mod : Tree, bytes : List(Nat), tconsts : List(Tree)} -> Bool :=> {
-	let ((opt_tramp, opt_fns), opt_tconsts) := x86_opt_fo_mod_pseudos_memo(fo_mod)
+	let ((opt_tramp, opt_fns), opt_tconsts) := x86_opt_fo_mod_pseudos_core(pair(fo_mod, true))
 	if (tconsts != opt_tconsts) { false }
-	else { x86_verify_lower_mod_memo(fo_mod, opt_tramp, opt_fns, bytes, tconsts) }
+	else { x86_verify_lower_mod_core(pair(fo_mod, pair(opt_tramp, pair(opt_fns, pair(bytes, pair(tconsts, true)))))) }
 }

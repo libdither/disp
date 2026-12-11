@@ -13,6 +13,7 @@ import { elab } from "../../../src/elab/state.js"
 import type { Tree } from "../../../src/eval/eager.js"
 import type { Session } from "../../../src/eval/types.js"
 import type { WasmEvalSession } from "../../../src/eval/wasm-eval.js"
+import type { GraphStore } from "../../../src/graph/index.js"
 import { W, buildWModule, dumpTreeDag, instrCount, loadTreeDag, treeBuilder, type TreeConstPayload, type TreeDagNode, type WFunc, type WInstr, type WModule } from "./ast.js"
 import {
   lowerUnboxedNatRegions,
@@ -2598,6 +2599,8 @@ export function autoCompileDispFiles(
     egraphOpt?: boolean
     /// Run Layer 1 automatic guarded unboxed `U64` lowering on `Nat` arithmetic & comparison regions.
     unboxedNat?: boolean
+    /// Optional `GraphStore` for fast snapshot hits on checked transitive imports during `parseProgram`.
+    graphStore?: GraphStore
   } = {},
 ): { compiled: AutoCompiledDef[]; skipped: string[]; prelude: PreludeHandles; coreByHandle: Map<number, { name: string; cir: CoreExpr }> } {
   const captured: ParseCoreExprInfo[] = []
@@ -2607,6 +2610,7 @@ export function autoCompileDispFiles(
   const driverSrc = moduleFiles.map(f => `open use ${rawKw}"${resolve(f)}"`).join("\n") + "\n"
   parseProgram(driverSrc, resolve("_auto_compile_driver.disp"), {
     session: session as unknown as Session<Tree>,
+    ...(opts.graphStore ? { graphStore: opts.graphStore } : {}),
     onCoreExpr: info => {
       const h = info.tree as unknown as number
       if (!coreByHandle.has(h)) coreByHandle.set(h, { name: info.name, cir: info.cir })

@@ -413,13 +413,13 @@ function getCoreExtractCacheKey(repoRoot: string): string {
 }
 
 function getCertHarnessCacheKey(repoRoot: string): string {
-  return hashDispCacheKey(repoRoot, "cert-harness-v5", CERT_HARNESS_SEED_FILES, [
+  return hashDispCacheKey(repoRoot, "cert-harness-v6", CERT_HARNESS_SEED_FILES, [
     getX86BootstrapCacheKey(repoRoot),
   ])
 }
 
 function getElf64EmitterCacheKey(repoRoot: string): string {
-  return hashDispCacheKey(repoRoot, "elf64-x86-v1", ELF64_EMITTER_SEED_FILES, [
+  return hashDispCacheKey(repoRoot, "elf64-x86-v4", ELF64_EMITTER_SEED_FILES, [
     getX86BootstrapCacheKey(repoRoot),
   ])
 }
@@ -879,6 +879,14 @@ export interface X86CompiledArtifact {
   memo?: boolean
 }
 
+export interface X86StaticJitView {
+  name: string
+  fnHandle: number
+  arity: number
+  tconsts: number[]
+  bytes: Uint8Array
+}
+
 export interface X86NativeCompiler {
   readonly bootstrapped: boolean
   readonly bootstrapMode: "emit_fo_mod" | "two_pass" | "interpreted"
@@ -912,7 +920,13 @@ export interface X86NativeCompiler {
   /// directly as callable Disp handles in `targetSession` so pure-Disp drivers invoke them natively.
   bindEmitHandles(
     targetSession: WasmEvalSession,
-  ): { emitFoModFn: number; emitFoModOptFn: number; emitFoModMemoFn?: number; keepHandles: number[] } | null
+  ): {
+    emitFoModFn: number
+    emitFoModOptFn: number
+    emitFoModMemoFn?: number
+    keepHandles: number[]
+    jitViews: X86StaticJitView[]
+  } | null
   dispose(): void
 }
 
@@ -1258,6 +1272,10 @@ export function createX86Compiler(opts: {
       })
       if (!ok1 || !ok2) return null
       const keepHandles = [emitFoModFn, emitFoModOptFn, ...rawTconsts, ...optTconsts]
+      const jitViews: X86StaticJitView[] = [
+        { name: "x86_emit_fo_mod", fnHandle: emitFoModFn, arity: 1, tconsts: rawTconsts, bytes: cached.emitFoBytes },
+        { name: "x86_emit_fo_mod_opt", fnHandle: emitFoModOptFn, arity: 1, tconsts: optTconsts, bytes: optBin.bytes },
+      ]
       let emitFoModMemoFn: number | undefined
       const memoBin = ensureStage1EmitFoMemo(repoRoot, cached)
       if (memoBin) {
@@ -1272,6 +1290,13 @@ export function createX86Compiler(opts: {
         })) {
           emitFoModMemoFn = candMemoFn
           keepHandles.push(candMemoFn, ...memoTconsts)
+          jitViews.push({
+            name: "x86_emit_fo_mod_memo",
+            fnHandle: candMemoFn,
+            arity: 1,
+            tconsts: memoTconsts,
+            bytes: memoBin.bytes,
+          })
         }
       }
       return {
@@ -1279,6 +1304,7 @@ export function createX86Compiler(opts: {
         emitFoModOptFn,
         ...(emitFoModMemoFn !== undefined ? { emitFoModMemoFn } : {}),
         keepHandles,
+        jitViews,
       }
     },
 
@@ -1330,6 +1356,7 @@ export interface X86CertHarness {
   verifyX86LowerModMemoFn: number
   lowerLinmemModFn: number
   acceleratedTools: string[]
+  jitViews: X86StaticJitView[]
 }
 
 function encodeHandleList(session: WasmEvalSession, hs: readonly number[]): number {
@@ -1369,6 +1396,7 @@ function serializeX86CompiledViews(
 function registerSerializedX86Views(
   session: WasmEvalSession,
   views: readonly SerializedX86View[],
+  outViews?: X86StaticJitView[],
 ): string[] {
   if (session.strictKernel || !session.registerX86Morphism || !session.x86Supported?.()) return []
   const registered: string[] = []
@@ -1385,7 +1413,10 @@ function registerSerializedX86Views(
         memWords: v.memWords ?? 0,
         certKind: "bounded-exhaustive",
       })
-      if (ok) registered.push(`${v.name}@x86`)
+      if (ok) {
+        registered.push(`${v.name}@x86`)
+        outViews?.push({ name: v.name, fnHandle: specH, arity: v.arity, tconsts, bytes })
+      }
     } catch {
       // Skip malformed cached view cleanly
     }
@@ -1414,7 +1445,8 @@ export function loadX86CertHarness(
   const hydrateFromCached = (cached: CachedCertHarness): X86CertHarness | null => {
     const hs = unpackHandlesFromDag(session, cached.bundleDag, 15)
     if (!hs) return null
-    const acceleratedTools = wantAccel ? registerSerializedX86Views(session, cached.views) : []
+    const jitViews: X86StaticJitView[] = []
+    const acceleratedTools = wantAccel ? registerSerializedX86Views(session, cached.views, jitViews) : []
     return {
       verifyCoreModFn: hs[0]!,
       verifyOptModFn: hs[1]!,
@@ -1432,6 +1464,7 @@ export function loadX86CertHarness(
       verifyX86LowerModMemoFn: hs[13]!,
       lowerLinmemModFn: hs[14]!,
       acceleratedTools,
+      jitViews,
     }
   }
 
@@ -1516,57 +1549,55 @@ export function loadX86CertHarness(
     by.get("_lower_linmem_mod")!,
   ]
 
-  // Compile FO & x86 translation-validator tool helpers to native `@x86` views in an isolated scratch session (best-effort)
+  // Compile shared FO & x86 translation-validator core helpers to native `@x86` views in ONE batched
+  // pass (with `GraphStore` so checked transitive imports hit cache, and compiling the shared
+  // `x86_opt_fo_mod_pseudos_with` / `x86_verify_lower_mod_with` cores once instead of 4-6×).
   const views: SerializedX86View[] = []
   if (!replay && session.x86Supported?.()) {
     const scratch = wasmEvalBackend.createSession()
     const comp = createX86Compiler({ bootstrap: true, repoRoot: key })
     try {
-      const rawTargets: Array<{ file: string; names: string[]; raw: boolean }> = [
+      const built = compileDispFilesToX86Store(
+        scratch,
+        [
+          join(key, "lib/x86/fo_x86.disp"),
+          join(key, "lib/frontend/bracket.disp"),
+          join(key, "lib/flywheel/tactics.disp"),
+          join(key, "lib/x86/sim.disp"),
+          join(key, "lib/x86/verify.disp"),
+        ],
         {
-          file: join(key, "lib/x86/fo_x86.disp"),
-          names: ["x86_opt_fo_mod_pseudos", "x86_opt_fo_mod_pseudos_memo", "x86_assemble_pseudos"],
+          compiler: comp,
+          graphStore: harnessGraphStore,
           raw: true,
+          filterNames: new Set([
+            "x86_opt_fo_mod_pseudos_core",
+            "x86_assemble_pseudos_core",
+            "cir_core_to_tree",
+            "fw_propose_fo_candidates",
+            "fw_lower_linmem_mod",
+            "x86_sim_fo_mod_x4_core",
+            "x86_verify_pseudo_opt_core",
+            "x86_verify_lower_mod_core",
+          ]),
+          // `optimize: false` builds the 8 shared internal harness tools ~4x faster cold (~2% larger code,
+          // identical semantics); user optimization targets still compile and race with `optimize: true`.
+          optimize: false,
+          register: false,
+          repoRoot: key,
         },
-        { file: join(key, "lib/frontend/bracket.disp"), names: ["cir_core_to_tree"], raw: true },
-        { file: join(key, "lib/flywheel/tactics.disp"), names: ["fw_propose_fo_candidates", "fw_lower_linmem_mod"], raw: true },
-        { file: join(key, "lib/x86/sim.disp"), names: ["x86_sim_fo_mod_x4"], raw: true },
-        {
-          file: join(key, "lib/x86/verify.disp"),
-          names: [
-            "x86_verify_opt_emit",
-            "x86_verify_opt_emit_memo",
-            "x86_verify_lower_mod",
-            "x86_verify_lower_mod_memo",
-            "x86_verify_pseudo_opt",
-          ],
-          raw: true,
-        },
-      ]
-      for (const tgt of rawTargets) {
-        try {
-          const built = compileDispFilesToX86Store(scratch, [tgt.file], {
-            compiler: comp,
-            raw: tgt.raw,
-            filterNames: new Set(tgt.names),
-            // `optimize: false` builds the 12 internal harness tools ~4x faster cold (~2% larger code,
-            // identical semantics); user optimization targets still compile and race with `optimize: true`.
-            optimize: false,
-            register: false,
-            repoRoot: key,
-          })
-          views.push(...serializeX86CompiledViews(scratch, built.compiled))
-        } catch {
-          // Best-effort acceleration: harness still works via Disp evaluation if any tool fails to lift
-        }
-      }
+      )
+      views.push(...serializeX86CompiledViews(scratch, built.compiled))
+    } catch {
+      // Best-effort acceleration: harness still works via Disp evaluation if any tool fails to lift
     } finally {
       comp.dispose()
       scratch.dispose()
     }
   }
 
-  const acceleratedTools = wantAccel ? registerSerializedX86Views(session, views) : []
+  const jitViews: X86StaticJitView[] = []
+  const acceleratedTools = wantAccel ? registerSerializedX86Views(session, views, jitViews) : []
   const serialized: CachedCertHarness = {
     bundleDag: packHandlesToDag(session, handles),
     views,
@@ -1600,11 +1631,14 @@ export function loadX86CertHarness(
     verifyX86LowerModMemoFn: handles[13]!,
     lowerLinmemModFn: handles[14]!,
     acceleratedTools,
+    jitViews,
   }
 }
 
 export interface X86Elf64Emitter {
   emitIo: number
+  emitIoJit: number
+  emitIoJitSplit: number
   emitTreeStr: number
   emitTreeNat: number
   emitWord: number
@@ -1612,10 +1646,10 @@ export interface X86Elf64Emitter {
   accelerated: string[]
 }
 
-/// Load `lib/x86/elf64.disp` standalone ELF64 emitters (`x86_emit_elf64_io`, `x86_emit_elf64_tree_str`,
-/// `x86_emit_elf64_tree_nat`, `x86_emit_elf64`, `elf64_pack_trees_dag`) with persistent DAG & native
-/// `@x86` disk caching under `.disp-cache/x86-bootstrap/elf64-x86-<sha>.json`.
-/// Eliminates re-parsing 2,179 lines of `elf64.disp` and re-assembling `RT_IO_FULL_ASM` on every build.
+/// Load `lib/x86/elf64.disp` standalone ELF64 emitters (`x86_emit_elf64_io`, `x86_emit_elf64_io_jit`,
+/// `x86_emit_elf64_io_jit_split`, `x86_emit_elf64_tree_str`, `x86_emit_elf64_tree_nat`,
+/// `x86_emit_elf64`, `elf64_pack_trees_dag`) with persistent DAG & native `@x86` disk caching under
+/// `.disp-cache/x86-bootstrap/elf64-x86-<sha>.json`.
 export function loadX86Elf64Emitter(
   session: WasmEvalSession,
   repoRoot: string = DEFAULT_ROOT,
@@ -1629,15 +1663,17 @@ export function loadX86Elf64Emitter(
   const wantAccel = !replay && !session.strictKernel && Boolean(session.x86Supported?.())
 
   const hydrate = (cached: CachedElf64Emitter): X86Elf64Emitter | null => {
-    const hs = unpackHandlesFromDag(session, cached.bundleDag, 5)
+    const hs = unpackHandlesFromDag(session, cached.bundleDag, 7)
     if (!hs) return null
     const accelerated = wantAccel ? registerSerializedX86Views(session, cached.views) : []
     return {
       emitIo: hs[0]!,
-      emitTreeStr: hs[1]!,
-      emitTreeNat: hs[2]!,
-      emitWord: hs[3]!,
-      packTreesDag: hs[4]!,
+      emitIoJit: hs[1]!,
+      emitIoJitSplit: hs[2]!,
+      emitTreeStr: hs[3]!,
+      emitTreeNat: hs[4]!,
+      emitWord: hs[5]!,
+      packTreesDag: hs[6]!,
       accelerated,
     }
   }
@@ -1676,6 +1712,8 @@ export function loadX86Elf64Emitter(
       `open use raw "${join(key, "lib/prelude.disp")}"`,
       `open use raw "${elfFile}"`,
       `_emit_io := x86_emit_elf64_io`,
+      `_emit_io_jit := x86_emit_elf64_io_jit`,
+      `_emit_io_jit_split := x86_emit_elf64_io_jit_split`,
       `_emit_str := x86_emit_elf64_tree_str`,
       `_emit_nat := x86_emit_elf64_tree_nat`,
       `_emit_word := x86_emit_elf64`,
@@ -1687,6 +1725,8 @@ export function loadX86Elf64Emitter(
   const by = new Map(decls.filter(d => d.kind === "Def").map(d => [d.name, d.tree]))
   const handles = [
     by.get("_emit_io")!,
+    by.get("_emit_io_jit")!,
+    by.get("_emit_io_jit_split")!,
     by.get("_emit_str")!,
     by.get("_emit_nat")!,
     by.get("_emit_word")!,
@@ -1702,11 +1742,10 @@ export function loadX86Elf64Emitter(
         compiler: comp,
         raw: true,
         filterNames: new Set([
-          "x86_emit_elf64_io",
-          "x86_emit_elf64_tree_str",
-          "x86_emit_elf64_tree_nat",
           "x86_emit_elf64",
+          "x86_emit_elf64_prog",
           "elf64_pack_trees_dag",
+          "elf64_emit_tree_packed_core",
         ]),
         optimize: true,
         register: false,
@@ -1736,12 +1775,217 @@ export function loadX86Elf64Emitter(
   }
   return {
     emitIo: handles[0]!,
-    emitTreeStr: handles[1]!,
-    emitTreeNat: handles[2]!,
-    emitWord: handles[3]!,
-    packTreesDag: handles[4]!,
+    emitIoJit: handles[1]!,
+    emitIoJitSplit: handles[2]!,
+    emitTreeStr: handles[3]!,
+    emitTreeNat: handles[4]!,
+    emitWord: handles[5]!,
+    packTreesDag: handles[6]!,
     accelerated,
   }
+}
+
+/// 4-byte tree-ABI identity trampoline (`mov rax, [rsi]; ret`): returns `args[0]` as the initial `IO` `Eff` tree.
+export const IDENTITY_TREE_FN_BYTES = new Uint8Array([0x48, 0x8b, 0x06, 0xc3])
+
+function encodeU64Handle(session: WasmEvalSession, val: bigint, depth = 6): number {
+  const leaf = session.leaf()
+  const zero = session.stem(leaf)
+  const go = (v: bigint, d: number): number => {
+    if (d === 0) return (v & 1n) !== 0n ? leaf : zero
+    const half = 1n << BigInt(d - 1)
+    const mask = (1n << half) - 1n
+    return session.fork(go(v & mask, d - 1), go(v >> half, d - 1))
+  }
+  return go(val, depth)
+}
+
+function encodeBytesHandle(session: WasmEvalSession, bytes: Uint8Array): number {
+  const leaf = session.leaf()
+  const natTbl = new Int32Array(256)
+  natTbl[0] = leaf
+  for (let i = 1; i < 256; i++) natTbl[i] = session.fork(leaf, natTbl[i - 1]!)
+  let acc = leaf
+  for (let i = bytes.length - 1; i >= 0; i--) acc = session.fork(natTbl[bytes[i]!]!, acc)
+  return acc
+}
+
+/// O(N) iterative bottom-up DAG packer over `session`'s hash-consed arena.
+/// Produces bit-for-bit identical packed node words and root IDs as `lib/x86/elf64.disp:elf64_pack_trees_dag_u64`.
+function packTreesDagFast(
+  session: WasmEvalSession,
+  roots: readonly number[],
+): { dagBytes: Uint8Array; rootIds: bigint[]; nodeCount: bigint } {
+  const memo = new Map<number, bigint>()
+  const words: bigint[] = []
+  const rootIds: bigint[] = []
+  const stkPhase: number[] = []
+  const stkHandle: number[] = []
+  const valStack: bigint[] = []
+
+  for (const rootH of roots) {
+    stkPhase.push(0)
+    stkHandle.push(rootH)
+    while (stkPhase.length > 0) {
+      const phase = stkPhase.pop()!
+      const h = stkHandle.pop()!
+      if (phase === 0) {
+        const hit = memo.get(h)
+        if (hit !== undefined) {
+          valStack.push(hit)
+          continue
+        }
+        const cls = session.classify!(h)
+        if (cls.tag === "leaf") {
+          memo.set(h, 1n)
+          valStack.push(1n)
+        } else if (cls.tag === "stem") {
+          if (session.classify!(cls.child).tag === "leaf") {
+            memo.set(h, 2n)
+            valStack.push(2n)
+          } else {
+            stkPhase.push(1)
+            stkHandle.push(h)
+            stkPhase.push(0)
+            stkHandle.push(cls.child)
+          }
+        } else {
+          stkPhase.push(2)
+          stkHandle.push(h)
+          stkPhase.push(0)
+          stkHandle.push(cls.right)
+          stkPhase.push(0)
+          stkHandle.push(cls.left)
+        }
+      } else if (phase === 1) {
+        const idC = valStack.pop()!
+        const existing = memo.get(h)
+        if (existing !== undefined) {
+          valStack.push(existing)
+        } else {
+          const nid = 3n + BigInt(words.length)
+          words.push((idC << 2n) | 1n)
+          memo.set(h, nid)
+          valStack.push(nid)
+        }
+      } else {
+        const idR = valStack.pop()!
+        const idL = valStack.pop()!
+        const existing = memo.get(h)
+        if (existing !== undefined) {
+          valStack.push(existing)
+        } else {
+          const nid = 3n + BigInt(words.length)
+          words.push((idR << 33n) | (idL << 2n) | 2n)
+          memo.set(h, nid)
+          valStack.push(nid)
+        }
+      }
+    }
+    rootIds.push(valStack.pop() ?? 1n)
+  }
+
+  const dagBytes = new Uint8Array(words.length * 8)
+  const dv = new DataView(dagBytes.buffer)
+  for (let i = 0; i < words.length; i++) {
+    dv.setBigUint64(i * 8, words[i]!, true)
+  }
+  return { dagBytes, rootIds, nodeCount: BigInt(words.length) }
+}
+
+/// Emit a standalone zero-libc Linux ELF64 `lib/io.disp` executable embedding pre-compiled static native
+/// `@x86` tool views (`jitViews`) directly in `.text` via `lib/x86/elf64.disp:x86_emit_elf64_io_jit_split`.
+/// Bit-for-bit identical to `x86_emit_elf64_io_jit`, with O(N) DAG packing and zero boxing of multi-MB blobs.
+export function emitStandaloneElf64IoWithJit(
+  session: WasmEvalSession,
+  elfEmitter: X86Elf64Emitter,
+  opts: {
+    fnBytes: Uint8Array
+    tconsts?: readonly number[]
+    args?: readonly number[]
+    jitViews?: readonly X86StaticJitView[]
+  },
+): Uint8Array {
+  const leaf = session.leaf()
+  const tconsts = opts.tconsts ?? []
+  const args = opts.args ?? []
+  const jitViews = opts.jitViews ?? []
+
+  // Deduplicate jitViews by fnHandle (last wins)
+  const deduped: X86StaticJitView[] = []
+  const seen = new Map<number, number>()
+  for (const v of jitViews) {
+    const idx = seen.get(v.fnHandle)
+    if (idx !== undefined) {
+      deduped[idx] = v
+    } else {
+      seen.set(v.fnHandle, deduped.length)
+      deduped.push(v)
+    }
+  }
+
+  // Pack all roots in exact `[...tconsts, ...args, ...(fnHandle, ...tool.tconsts)]` order (O(N))
+  const allRoots: number[] = [...tconsts, ...args]
+  for (const v of deduped) {
+    allRoots.push(v.fnHandle)
+    for (const tc of v.tconsts) allRoots.push(tc)
+  }
+  const { dagBytes, rootIds, nodeCount } = packTreesDagFast(session, allRoots)
+
+  let cursor = 0
+  const tcIdHandles = tconsts.map(() => encodeU64Handle(session, rootIds[cursor++]!))
+  const argIdHandles = args.map(() => encodeU64Handle(session, rootIds[cursor++]!))
+
+  const natSmall = (n: number): number => {
+    let cur = leaf
+    for (let i = 0; i < n; i++) cur = session.fork(leaf, cur)
+    return cur
+  }
+  const jitPackedHandles = deduped.map(v => {
+    const fnIdH = encodeU64Handle(session, rootIds[cursor++]!)
+    const toolTcIdHs = v.tconsts.map(() => encodeU64Handle(session, rootIds[cursor++]!))
+    return session.fork(
+      fnIdH,
+      session.fork(
+        natSmall(v.arity),
+        session.fork(encodeHandleList(session, toolTcIdHs), encodeU64Handle(session, BigInt(v.bytes.length))),
+      ),
+    )
+  })
+
+  const fnBytesH = encodeBytesHandle(session, opts.fnBytes)
+  const tcIdsH = encodeHandleList(session, tcIdHandles)
+  const argIdsH = encodeHandleList(session, argIdHandles)
+  const jitPackedH = encodeHandleList(session, jitPackedHandles)
+  const kU64H = encodeU64Handle(session, nodeCount)
+
+  let res = session.apply(elfEmitter.emitIoJitSplit, fnBytesH)
+  res = session.apply(res, tcIdsH)
+  res = session.apply(res, argIdsH)
+  res = session.apply(res, jitPackedH)
+  res = session.apply(res, kU64H)
+
+  const pairCls = session.classify!(res)
+  if (pairCls.tag !== "fork") {
+    throw new Error("emitStandaloneElf64IoWithJit: x86_emit_elf64_io_jit_split did not return (prefix, mid_suffix)")
+  }
+  const prefix = session.x86DecodeDispBytes!(pairCls.left)
+  const midSuffix = session.x86DecodeDispBytes!(pairCls.right)
+
+  let jitTotal = 0
+  for (const v of deduped) jitTotal += v.bytes.length
+  const out = new Uint8Array(prefix.length + jitTotal + midSuffix.length + dagBytes.length)
+  let off = 0
+  out.set(prefix, off)
+  off += prefix.length
+  for (const v of deduped) {
+    out.set(v.bytes, off)
+    off += v.bytes.length
+  }
+  out.set(midSuffix, off)
+  off += midSuffix.length
+  out.set(dagBytes, off)
+  return out
 }
 
 export interface X86WordLowerer {
@@ -2814,6 +3058,7 @@ export function compileDispFilesToX86Store(
   moduleFiles: readonly string[],
   opts: {
     store?: RefinementStore
+    graphStore?: GraphStore
     compiler?: X86NativeCompiler
     filterNames?: ReadonlySet<string>
     arities?: ReadonlyMap<string, number>
@@ -2830,6 +3075,7 @@ export function compileDispFilesToX86Store(
     raw: opts.raw,
     filterNames: opts.filterNames,
     arities: opts.arities,
+    graphStore: opts.graphStore,
   })
 
   const ownCompiler = opts.compiler ? null : createX86Compiler({
