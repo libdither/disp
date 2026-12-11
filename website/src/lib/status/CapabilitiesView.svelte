@@ -2,10 +2,14 @@
   import { base } from '$app/paths'
   import rawSummary from '$lib/status/lang-hypervolume.json'
   import InfoTip from '$lib/status/InfoTip.svelte'
+  import LangLogo from '$lib/status/LangLogo.svelte'
+  import BenchmarkExplorer from '$lib/status/BenchmarkExplorer.svelte'
   import {
     TIER_EXPLAINERS,
     numbersCellHref,
     type BenchmarkTaskMeta,
+    type BenchmarkVariantRow,
+    type BenchmarkVariantsPayload,
     type DomainId,
     type EvidenceRef,
     type FamilyId,
@@ -53,7 +57,31 @@
   let activeBenchmarkId = $state<string>('') // empty = Measurement mode; e.g. "d1:mandelbrot" = Single-Benchmark mode
   let showGuide = $state(false)
   let showFilters = $state(false)
-  let showNativeTable = $state(false)
+
+  // Lazy-loaded full per-benchmark variants (zero parse cost on initial /status load)
+  let variantsByBm = $state<Record<string, BenchmarkVariantRow[]> | null>(null)
+  let variantsLoading = $state(false)
+
+  async function ensureVariantsLoaded() {
+    if (variantsByBm || variantsLoading) return
+    variantsLoading = true
+    try {
+      const mod = (await import('$lib/status/benchmark-variants.json')) as { default: BenchmarkVariantsPayload }
+      variantsByBm = mod.default.byBenchmark
+    } finally {
+      variantsLoading = false
+    }
+  }
+
+  $effect(() => {
+    if (activeBenchmarkId) {
+      void ensureVariantsLoaded()
+    }
+  })
+
+  const activeVariants = $derived<BenchmarkVariantRow[] | null>(
+    activeBenchmarkId && variantsByBm ? (variantsByBm[activeBenchmarkId] ?? []) : null,
+  )
 
   // ── Filter & View State ────────────────────────────────────────────────────
   let minTier = $state<0 | 1 | 2 | 3 | 4>(0)
@@ -91,8 +119,7 @@
   }
 
   let pinnedLangId = $state<string>('rust')
-  let hoveredLangId = $state<string | null>('c')
-  let breakdownDomain = $state<'all' | DomainId>('all')
+  let hoveredLangId = $state<string | null>(null)
 
   const activeQualityDef = $derived(qualityById.get(activeQuality) ?? qualities[0]!)
   const activeScopes = $derived<MeasurementScope[]>(activeQualityDef.scopes ?? [])
@@ -120,10 +147,12 @@
   function pickBenchmark(id: string) {
     activeBenchmarkId = id
     chartDim = '2d'
+    if (id) void ensureVariantsLoaded()
     const bm = benchmarkById.get(id)
     if (!bm) return
-    if (bm.domain === 'd1') frontier2d = 'd1-ss'
+    if (bm.domain === 'd1') frontier2d = frontier2d === 'd1-sm' ? 'd1-sm' : 'd1-ss'
     else if (bm.domain === 'd2') frontier2d = 'd2-web'
+    else if (bm.domain === 'd4') frontier2d = 'd4-start'
     else if (bm.domain === 'd5') frontier2d = 'd5-ver'
     else frontier2d = 'd1-sm'
   }
@@ -348,20 +377,6 @@
     }))
   })
 
-  // Breakdown rows for the currently pinned language
-  const pinnedBreakdownRows = $derived.by(() => {
-    if (!pinnedLang) return []
-    const out: { meta: BenchmarkTaskMeta; entry: TaskEntry; dispEntry: TaskEntry | null }[] = []
-    for (const bm of benchmarks) {
-      if (breakdownDomain !== 'all' && bm.domain !== breakdownDomain) continue
-      const entry = effTask(pinnedLang, bm.id)
-      if (!entry) continue
-      const dispEntry = dispTodayRow && pinnedLang.id !== 'disp-today' ? effTask(dispTodayRow, bm.id) : null
-      out.push({ meta: bm, entry, dispEntry })
-    }
-    return out
-  })
-
   // Direct jump anchor on `/status/numbers` for Disp (today) in the active measurement
   const dispNumbersJump = $derived.by(() => {
     if (activeBenchmark) {
@@ -380,17 +395,6 @@
     if (!dispTodayRow) return null
     const dh = formatLensHeadline(dispTodayRow)
     if (dh.primary !== '—') return { primary: dh.primary, isOk: true, note: '' }
-    if (nativeSummary && !activeBenchmark) {
-      if (activeQuality === 'conciseness' && nativeSummary.clbgGeoGzBytes > 0) {
-        return { primary: `${nativeSummary.clbgGeoGzBytes.toLocaleString()} B gz`, isOk: true, note: '10/10 CLBG' }
-      }
-      if (
-        (activeQuality === 'balance' || activeQuality === 'speed' || activeQuality === 'memory') &&
-        nativeSummary.clbgGeoRatioVsC != null
-      ) {
-        return { primary: `${nativeSummary.clbgGeoRatioVsC.toFixed(2)}× vs C`, isOk: true, note: '10/10 CLBG' }
-      }
-    }
     return { primary: 'unmeasured', isOk: false, note: '' }
   })
 
@@ -399,7 +403,225 @@
   const H2 = 340
   const PAD2 = { l: 58, r: 24, t: 22, b: 40 }
 
+  function paretoMinPts(pts: [number, number][]): [number, number][] {
+    const sorted = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1])
+    const out: [number, number][] = []
+    let bestY = Infinity
+    for (const p of sorted) {
+      if (p[1] < bestY - 1e-9) {
+        out.push(p)
+        bestY = p[1]
+      }
+    }
+    return out
+  }
+
+  function paretoMinXMaxYPts(pts: [number, number][]): [number, number][] {
+    const sorted = [...pts].sort((a, b) => a[0] - b[0] || b[1] - a[1])
+    const out: [number, number][] = []
+    let bestY = -Infinity
+    for (const p of sorted) {
+      if (p[1] > bestY + 1e-9) {
+        out.push(p)
+        bestY = p[1]
+      }
+    }
+    return out
+  }
+
+  function niceLogTicks(min: number, max: number): number[] {
+    const lo = Math.max(1e-6, min)
+    const hi = Math.max(lo * 1.5, max)
+    const e0 = Math.floor(Math.log10(lo))
+    const e1 = Math.ceil(Math.log10(hi))
+    const out: number[] = []
+    for (let e = e0; e <= e1; e++) {
+      const base10 = Math.pow(10, e)
+      for (const m of [1, 2, 5]) {
+        const v = +(m * base10).toPrecision(2)
+        if (v >= lo * 1.01 && v <= hi * 0.99) out.push(v)
+      }
+    }
+    if (out.length <= 6) return out
+    const step = Math.ceil(out.length / 6)
+    return out.filter((_, i) => i % step === 0)
+  }
+
+  // Per-benchmark raw curves (computed whenever a single benchmark is selected)
+  const singleBmData = $derived.by(() => {
+    const bm = activeBenchmark
+    if (!bm || bm.domain === 'd5') return null
+
+    const mode: 'd1-ss' | 'd1-sm' | 'd2-web' | 'd3-sm' | 'd4-start' =
+      bm.domain === 'd1'
+        ? frontier2d === 'd1-sm'
+          ? 'd1-sm'
+          : 'd1-ss'
+        : bm.domain === 'd2'
+          ? 'd2-web'
+          : bm.domain === 'd4'
+            ? 'd4-start'
+            : 'd3-sm'
+
+    const visibleSet = new Map(visibleLangs.map(l => [l.id, l]))
+    const rawByLang = new Map<string, [number, number][]>()
+
+    if (activeVariants && activeVariants.length > 0) {
+      for (const v of activeVariants) {
+        if (!visibleSet.has(v.langId)) continue
+        if (strictSafe && v.safe === false) continue
+        let pt: [number, number] | null = null
+        if (mode === 'd1-ss' && v.gzBytes != null && v.elapsedSec != null) pt = [v.gzBytes, v.elapsedSec]
+        else if (mode === 'd1-sm' && v.memMb != null && v.elapsedSec != null) pt = [Math.max(0.5, v.memMb), v.elapsedSec]
+        else if (mode === 'd2-web' && v.latMaxMs != null && v.rps != null) pt = [Math.max(0.2, v.latMaxMs), v.rps]
+        else if ((mode === 'd3-sm' || mode === 'd4-start') && v.memMb != null && v.timeMs != null) {
+          pt = [Math.max(0.2, v.memMb), Math.max(0.2, v.timeMs)]
+        }
+        if (!pt) continue
+        const arr = rawByLang.get(v.langId) ?? []
+        arr.push(pt)
+        rawByLang.set(v.langId, arr)
+      }
+    }
+
+    // Immediate fallback from `effTask` (also supplies `disp-ideal` when `showIdeal` is enabled)
+    for (const l of visibleLangs) {
+      if (rawByLang.has(l.id)) continue
+      const te = effTask(l, bm.id)
+      if (!te || te.primaryVal == null) continue
+      let pt: [number, number] | null = null
+      if (mode === 'd1-ss' && te.gzBytes != null) pt = [te.gzBytes, te.primaryVal]
+      else if (mode === 'd1-sm' && te.memMb != null) pt = [Math.max(0.5, te.memMb), te.primaryVal]
+      else if (mode === 'd2-web' && te.latMaxMs != null) pt = [Math.max(0.2, te.latMaxMs), te.primaryVal]
+      else if ((mode === 'd3-sm' || mode === 'd4-start') && te.memMb != null) pt = [Math.max(0.2, te.memMb), Math.max(0.2, te.primaryVal)]
+      if (pt) rawByLang.set(l.id, [pt])
+    }
+
+    const curves = new Map<string, [number, number][]>()
+    let minX = Infinity
+    let maxX = -Infinity
+    let minY = Infinity
+    let maxY = -Infinity
+
+    for (const [lid, pts] of rawByLang.entries()) {
+      const frontier = mode === 'd2-web' ? paretoMinXMaxYPts(pts) : paretoMinPts(pts)
+      if (frontier.length === 0) continue
+      curves.set(lid, frontier)
+      for (const [x, y] of frontier) {
+        if (x < minX) minX = x
+        if (x > maxX) maxX = x
+        if (y < minY) minY = y
+        if (y > maxY) maxY = y
+      }
+    }
+
+    if (!Number.isFinite(minX)) return null
+    return {
+      mode,
+      curves,
+      xMin: Math.max(0.2, minX * 0.8),
+      xMax: maxX * 1.25,
+      yMin: Math.max(0.05, minY * 0.8),
+      yMax: maxY * 1.35,
+    }
+  })
+
   const f2Meta = $derived.by(() => {
+    const bm = activeBenchmark
+    const sb = singleBmData
+    if (bm && sb) {
+      const xTicks = niceLogTicks(sb.xMin, sb.xMax)
+      const yTicks = niceLogTicks(sb.yMin, sb.yMax)
+      const fmtSecAxis = (v: number) => (v < 1 ? `${v.toFixed(2)}s` : v < 10 ? `${v.toFixed(1)}s` : `${Math.round(v)}s`)
+      const fmtMsAxis = (v: number) => (v < 1 ? `${v.toFixed(1)}ms` : v < 1000 ? `${Math.round(v)}ms` : `${(v / 1000).toFixed(1)}s`)
+      const fmtMbAxis = (v: number) => (v < 10 ? `${v.toFixed(1)}MB` : `${Math.round(v)}MB`)
+      const fmtRpsAxis = (v: number) => (v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : `${Math.round(v / 1000)}k`)
+      const varCountNote = activeVariants ? `${activeVariants.length} variants across ${sb.curves.size} languages` : `${sb.curves.size} languages`
+
+      if (sb.mode === 'd1-ss') {
+        return {
+          title: `${bm.name} · Wall Time vs. Code Size`,
+          why: `${bm.summary} Each line connects a language’s shortest-to-fastest passing variants (${varCountNote}).`,
+          xLabel: 'GZIPPED CODE SIZE (B, LOG · SHORTER LEFT) →',
+          yLabel: 'WALL TIME (S, LOG · FASTER UP) →',
+          idealText: '↖ FASTER + SHORTER CODE',
+          trNote: 'FAST, VERBOSE ↗',
+          blNote: '↙ SHORT, SLOWER',
+          brNote: varCountNote,
+          xMin: sb.xMin,
+          xMax: sb.xMax,
+          yMin: sb.yMin,
+          yMax: sb.yMax,
+          xTicks,
+          yTicks,
+          invertY: false,
+          fmtX: (v: number) => `${Math.round(v)}B`,
+          fmtY: fmtSecAxis,
+        }
+      }
+      if (sb.mode === 'd1-sm') {
+        return {
+          title: `${bm.name} · Wall Time vs. Peak RAM`,
+          why: `${bm.summary} Pareto frontier from leanest RAM to fastest time per language (${varCountNote}).`,
+          xLabel: 'PEAK RAM (MB, LOG · LEANER LEFT) →',
+          yLabel: 'WALL TIME (S, LOG · FASTER UP) →',
+          idealText: '↖ FASTER + LEANER RAM',
+          trNote: 'FAST, RAM-HEAVY ↗',
+          blNote: '↙ LEAN RAM, SLOWER',
+          brNote: varCountNote,
+          xMin: sb.xMin,
+          xMax: sb.xMax,
+          yMin: sb.yMin,
+          yMax: sb.yMax,
+          xTicks,
+          yTicks,
+          invertY: false,
+          fmtX: fmtMbAxis,
+          fmtY: fmtSecAxis,
+        }
+      }
+      if (sb.mode === 'd2-web') {
+        return {
+          title: `${bm.name} · Throughput vs. Max Tail Latency`,
+          why: `${bm.summary} Realistic frameworks only (${varCountNote}).`,
+          xLabel: 'MAX TAIL LATENCY (MS, LOG · TIGHTER LEFT) →',
+          yLabel: 'THROUGHPUT (REQ/S, LOG · HIGHER UP) →',
+          idealText: '↖ HIGH RPS + TIGHT TAIL',
+          trNote: 'HIGH RPS, TAIL SPIKES ↗',
+          blNote: '',
+          brNote: varCountNote,
+          xMin: sb.xMin,
+          xMax: sb.xMax,
+          yMin: sb.yMin,
+          yMax: sb.yMax,
+          xTicks,
+          yTicks,
+          invertY: true,
+          fmtX: (v: number) => `${v < 10 ? v.toFixed(1) : Math.round(v)}ms`,
+          fmtY: fmtRpsAxis,
+        }
+      }
+      return {
+        title: `${bm.name} · ${sb.mode === 'd4-start' ? 'Cold Startup vs. Idle RAM' : 'Wall Time vs. Peak RAM'}`,
+        why: `${bm.summary} (${varCountNote}).`,
+        xLabel: sb.mode === 'd4-start' ? 'IDLE RSS RAM (MB, LOG · LEANER LEFT) →' : 'PEAK RAM (MB, LOG · LEANER LEFT) →',
+        yLabel: sb.mode === 'd4-start' ? 'COLD STARTUP (MS, LOG · FASTER UP) →' : 'WALL TIME (MS, LOG · FASTER UP) →',
+        idealText: sb.mode === 'd4-start' ? '↖ INSTANT START + TINY RAM' : '↖ FASTER + LEANER RAM',
+        trNote: 'FAST, HIGHER RAM ↗',
+        blNote: '↙ LEAN RAM, SLOWER',
+        brNote: varCountNote,
+        xMin: sb.xMin,
+        xMax: sb.xMax,
+        yMin: sb.yMin,
+        yMax: sb.yMax,
+        xTicks,
+        yTicks,
+        invertY: false,
+        fmtX: fmtMbAxis,
+        fmtY: fmtMsAxis,
+      }
+    }
+
     if (frontier2d === 'd1-ss') {
       return {
         title: 'Speed vs. Code Size · 10 Numeric benchmarks',
@@ -440,6 +662,27 @@
         invertY: false,
         fmtX: (v: number) => `${v}MB`,
         fmtY: (v: number) => `${v}×`,
+      }
+    }
+    if (frontier2d === 'd4-start') {
+      return {
+        title: 'Cold Startup vs. Idle RAM · Hello World',
+        why: 'CLI tools and compiler passes should boot in ~1 ms without hauling a 30–100 MB VM.',
+        xLabel: 'IDLE RSS RAM (MB, LOG · LEANER LEFT) →',
+        yLabel: 'COLD STARTUP (MS, LOG · FASTER UP) →',
+        idealText: '↖ INSTANT BOOT + TINY IDLE RAM',
+        trNote: 'FAST BOOT, LARGER RSS ↗',
+        blNote: '',
+        brNote: 'SLOW VM BOOT + HEAVY RAM ↘',
+        xMin: 0.25,
+        xMax: 220,
+        yMin: 0.45,
+        yMax: 450,
+        xTicks: [0.5, 1, 2, 5, 15, 50, 150],
+        yTicks: [0.5, 1, 2, 5, 15, 50, 200],
+        invertY: false,
+        fmtX: (v: number) => (v < 1 ? `${v}MB` : `${v}MB`),
+        fmtY: (v: number) => `${v}ms`,
       }
     }
     if (frontier2d === 'd2-web') {
@@ -494,7 +737,7 @@
 
   function sy2(v: number) {
     const m = f2Meta
-    if (frontier2d === 'd5-ver') {
+    if (frontier2d === 'd5-ver' && (!activeBenchmark || activeBenchmark.domain === 'd5')) {
       const t = Math.max(0, Math.min(1, (v - m.yMin) / (m.yMax - m.yMin)))
       return H2 - PAD2.b - t * (H2 - PAD2.t - PAD2.b)
     }
@@ -514,6 +757,30 @@
   const KEY_CURVES = new Set(['disp-today', 'disp-ideal', 'c', 'rust', 'go', 'csharp', 'java', 'ocaml', 'haskell', 'julia', 'python', 'ruby', 'javascript'])
 
   const curves2d = $derived.by<Curve2D[]>(() => {
+    const bm = activeBenchmark
+    const sb = singleBmData
+    if (bm && sb) {
+      const out: Curve2D[] = []
+      for (const l of visibleLangs) {
+        const rawPts = sb.curves.get(l.id)
+        if (!rawPts || rawPts.length === 0) continue
+        const te = effTask(l, bm.id)
+        const isKey = l.isDisp || KEY_CURVES.has(l.id) || pinnedLang?.id === l.id || hoveredLang?.id === l.id
+        if (showTopOnly && !isKey) continue
+        out.push({
+          lang: l,
+          pts: rawPts.map(([rx, ry]) => ({ x: sx2(rx), y: sy2(ry), rawX: rx, rawY: ry })),
+          isKey,
+          score: te?.hv ?? null,
+        })
+      }
+      return out.sort((a, b) => {
+        const pa = a.lang.id === pinnedLang?.id ? 4 : a.lang.id === hoveredLang?.id ? 3 : a.lang.isDisp ? 2 : a.isKey ? 1 : 0
+        const pb = b.lang.id === pinnedLang?.id ? 4 : b.lang.id === hoveredLang?.id ? 3 : b.lang.isDisp ? 2 : b.isKey ? 1 : 0
+        return pa - pb
+      })
+    }
+
     if (frontier2d === 'd5-ver') {
       return visibleLangs
         .filter(l => l.tier === 4 && l.d5.tcbLoc != null && l.d5.passPct != null)
@@ -534,6 +801,9 @@
       } else if (frontier2d === 'd1-sm' && l.d1) {
         rawPts = l.d1.frontierSM
         score = l.d1.hv
+      } else if (frontier2d === 'd4-start' && l.d4) {
+        rawPts = [[Math.max(0.25, l.d4.minRamMb), Math.max(0.45, l.d4.startupMs)]]
+        score = l.d4.hv
       } else if (frontier2d === 'd2-web' && l.d2 && l.d2.frontierWeb.length > 0) {
         rawPts = l.d2.frontierWeb
         score = l.d2.hv
@@ -743,47 +1013,6 @@
     }
   }
 
-  function formatCoMeasured(meta: BenchmarkTaskMeta, entry: TaskEntry): string {
-    if (meta.domain === 'd1') {
-      const parts: string[] = []
-      if (entry.speedRatio != null) parts.push(`${fmtSlowdown(entry.speedRatio)} vs fastest`)
-      if (entry.memMb != null) parts.push(fmtMb(entry.memMb))
-      if (entry.gzBytes != null) {
-        const minTxt = entry.compactGzBytes != null && entry.compactGzBytes < entry.gzBytes ? ` (min ${entry.compactGzBytes} B)` : ''
-        parts.push(`${entry.gzBytes} B${minTxt}`)
-      }
-      return parts.join(' · ') || entry.secondaryDisplay || '—'
-    }
-    if (meta.domain === 'd2') {
-      const parts: string[] = []
-      if (entry.latAvgMs != null) parts.push(`${entry.latAvgMs} ms avg`)
-      if (entry.latMaxMs != null) parts.push(`${entry.latMaxMs} ms max tail`)
-      if (entry.variant) parts.push(entry.variant)
-      return parts.join(' · ') || entry.secondaryDisplay || '—'
-    }
-    if (meta.domain === 'd3') {
-      const parts: string[] = []
-      if (entry.speedRatio != null) parts.push(`${fmtSlowdown(entry.speedRatio)} vs fastest`)
-      if (entry.memMb != null) parts.push(fmtMb(entry.memMb))
-      if (entry.variant) parts.push(`${entry.variant}${entry.safe === false ? ' (unsafe/FFI)' : ''}`)
-      return parts.join(' · ') || entry.secondaryDisplay || '—'
-    }
-    if (meta.domain === 'd4') {
-      const parts: string[] = []
-      if (entry.memMb != null) parts.push(`${fmtMb(entry.memMb)} idle RSS`)
-      if (entry.variant) parts.push(entry.variant)
-      return parts.join(' · ') || entry.secondaryDisplay || '—'
-    }
-    if (meta.domain === 'd5') {
-      const parts: string[] = []
-      if (entry.tcbLoc != null) parts.push(`${fmtLoc(entry.tcbLoc)} kernel`)
-      if (entry.speedRatio != null) parts.push(`~${entry.speedRatio}× verified speed`)
-      else if (entry.variant) parts.push(entry.variant)
-      return parts.join(' · ') || entry.secondaryDisplay || '—'
-    }
-    return entry.secondaryDisplay ?? entry.variant ?? '—'
-  }
-
   function scorecardCellDisplay(l: HvLangRow, qid: QualityId): string {
     const q = effQuality(l, qid)
     if (scorecardMode === 'scores') {
@@ -802,9 +1031,30 @@
     return parts.join(' · ') || 'Not measured in this corpus'
   }
 
-  function inspectLanguage(id: string, dom?: 'all' | DomainId) {
+  function inspectLanguage(id: string) {
     pinnedLangId = id
-    if (dom) breakdownDomain = dom
+  }
+
+  const focusLang = $derived(
+    (hoveredLangId ? visibleLangs.find(l => l.id === hoveredLangId) : null) ?? pinnedLang,
+  )
+
+  function focusReadout(l: HvLangRow): string {
+    if (activeBenchmark) {
+      const te = effTask(l, activeBenchmark.id)
+      if (!te) return 'not measured on this benchmark'
+      return `${te.primaryDisplay}${te.secondaryDisplay ? ` · ${te.secondaryDisplay}` : ''}`
+    }
+    const spd = scopedQuality(l, 'speed', activeQuality === 'speed' ? (activeScope?.id ?? 'all') : 'all')
+    const parts: string[] = []
+    if (spd.headline !== '—') parts.push(`Speed ${spd.headline}`)
+    const mem = effQuality(l, 'memory')
+    if (mem.headline !== '—') parts.push(`Mem ${mem.headline}`)
+    const sz = effQuality(l, 'conciseness')
+    if (sz.headline !== '—') parts.push(`Size ${sz.headline}`)
+    const st = effQuality(l, 'startup')
+    if (st.headline !== '—') parts.push(`Start ${st.headline}`)
+    return parts.join(' · ') || l.tierNote
   }
 </script>
 
@@ -1006,36 +1256,64 @@
           </div>
         </div>
         <div class="plot-quick">
-          <button
-            type="button"
-            class="mini-btn"
-            class:active={chartDim === '2d' && frontier2d === 'd1-ss'}
-            onclick={() => { chartDim = '2d'; frontier2d = 'd1-ss' }}
-          >Speed×Size</button>
-          <button
-            type="button"
-            class="mini-btn"
-            class:active={chartDim === '2d' && frontier2d === 'd1-sm'}
-            onclick={() => { chartDim = '2d'; frontier2d = 'd1-sm' }}
-          >Speed×RAM</button>
-          <button
-            type="button"
-            class="mini-btn"
-            class:active={chartDim === '2d' && frontier2d === 'd2-web'}
-            onclick={() => { chartDim = '2d'; frontier2d = 'd2-web' }}
-          >Web Tail</button>
-          <button
-            type="button"
-            class="mini-btn"
-            class:active={chartDim === '2d' && frontier2d === 'd5-ver'}
-            onclick={() => { chartDim = '2d'; frontier2d = 'd5-ver' }}
-          >Proofs</button>
-          <button
-            type="button"
-            class="mini-btn"
-            class:active={chartDim === '3d'}
-            onclick={() => (chartDim = chartDim === '3d' ? '2d' : '3d')}
-          >3D</button>
+          {#if activeBenchmark}
+            <button
+              type="button"
+              class="mini-btn back-chip"
+              onclick={() => (activeBenchmarkId = '')}
+            >← All</button>
+            {#if activeBenchmark.domain === 'd1'}
+              <button
+                type="button"
+                class="mini-btn"
+                class:active={chartDim === '2d' && frontier2d === 'd1-ss'}
+                onclick={() => { chartDim = '2d'; frontier2d = 'd1-ss' }}
+              >Speed×Size</button>
+              <button
+                type="button"
+                class="mini-btn"
+                class:active={chartDim === '2d' && frontier2d === 'd1-sm'}
+                onclick={() => { chartDim = '2d'; frontier2d = 'd1-sm' }}
+              >Speed×RAM</button>
+            {/if}
+          {:else}
+            <button
+              type="button"
+              class="mini-btn"
+              class:active={chartDim === '2d' && frontier2d === 'd1-ss'}
+              onclick={() => { chartDim = '2d'; frontier2d = 'd1-ss' }}
+            >Speed×Size</button>
+            <button
+              type="button"
+              class="mini-btn"
+              class:active={chartDim === '2d' && frontier2d === 'd1-sm'}
+              onclick={() => { chartDim = '2d'; frontier2d = 'd1-sm' }}
+            >Speed×RAM</button>
+            <button
+              type="button"
+              class="mini-btn"
+              class:active={chartDim === '2d' && frontier2d === 'd4-start'}
+              onclick={() => { chartDim = '2d'; frontier2d = 'd4-start' }}
+            >Startup</button>
+            <button
+              type="button"
+              class="mini-btn"
+              class:active={chartDim === '2d' && frontier2d === 'd2-web'}
+              onclick={() => { chartDim = '2d'; frontier2d = 'd2-web' }}
+            >Web Tail</button>
+            <button
+              type="button"
+              class="mini-btn"
+              class:active={chartDim === '2d' && frontier2d === 'd5-ver'}
+              onclick={() => { chartDim = '2d'; frontier2d = 'd5-ver' }}
+            >Proofs</button>
+            <button
+              type="button"
+              class="mini-btn"
+              class:active={chartDim === '3d'}
+              onclick={() => (chartDim = chartDim === '3d' ? '2d' : '3d')}
+            >3D</button>
+          {/if}
         </div>
       </div>
 
@@ -1236,6 +1514,7 @@
           <span class="kicker">TOP ({TIER_EXPLAINERS[minTier].short}+)</span>
           {#if lensLeader}
             {@const h = formatLensHeadline(lensLeader)}
+            <LangLogo id={lensLeader.id} size={15} />
             <strong class="mono">{h.primary}</strong>
             <span>{lensLeader.label}</span>
           {:else}
@@ -1251,12 +1530,10 @@
                 text="Compiled end-to-end from .disp to standalone zero-libc Linux x86-64 ELF64 binaries: 10/10 CLBG Numeric tasks (raw x86-64 surface DSL, calibrated onto CLBG via same-CPU matched-algorithm / matched-thread gcc -O3 -fopenmp C; direct gzipped .disp code size), kernel-checked IO Startup, and the 471-LOC Lean/Rocq-proved kernel (12/12 proof pilot)."
               />
             </span>
+            <LangLogo id="disp-today" size={15} />
             <strong class="mono" class:ok={dispRibbonMetric.isOk} class:muted={!dispRibbonMetric.isOk}>
               {dispRibbonMetric.primary}
             </strong>
-            {#if dispRibbonMetric.note}
-              <span class="mono muted">{dispRibbonMetric.note}</span>
-            {/if}
             {#if dispNumbersJump}
               <a class="inline-ev" href={dispNumbersJump.href}>{dispNumbersJump.label}</a>
             {/if}
@@ -1281,41 +1558,14 @@
         {/if}
       </div>
 
-      <!-- Compact Pinned vs Hovered Real-Units Strip -->
-      {#if pinnedLang && hoveredLang}
-        {@const pSpd = scopedQuality(pinnedLang, 'speed', activeQuality === 'speed' ? (activeScope?.id ?? 'all') : 'all')}
-        {@const hSpd = scopedQuality(hoveredLang, 'speed', activeQuality === 'speed' ? (activeScope?.id ?? 'all') : 'all')}
-        {@const pExec = effExec(pinnedLang)}
-        {@const hExec = effExec(hoveredLang)}
-        {@const dExec = pExec != null && hExec != null ? pExec - hExec : null}
-        <div class="compare-strip">
-          <div>
-            <span class="kicker">PINNED · T{pinnedLang.tier}</span>
-            <strong class="mono">{pinnedLang.label}</strong>
-            <div class="cmp-sub mono">
-              Speed {pSpd.headline} · Mem {effQuality(pinnedLang, 'memory').headline} · Size {effQuality(pinnedLang, 'conciseness').headline}
-            </div>
-          </div>
-          <div>
-            <span class="kicker">HOVERED · T{hoveredLang.tier}</span>
-            <strong class="mono">{hoveredLang.label}</strong>
-            <div class="cmp-sub mono">
-              Speed {hSpd.headline} · Mem {effQuality(hoveredLang, 'memory').headline} · Size {effQuality(hoveredLang, 'conciseness').headline}
-            </div>
-          </div>
-          <div>
-            <span class="kicker">DELTA</span>
-            <strong class="mono" class:ok={dExec != null && dExec >= 0} class:warn={dExec != null && dExec < 0}>
-              {dExec == null ? 'Disjoint suites' : `${dExec >= 0 ? '+' : ''}${dExec.toFixed(1)} pts Balance`}
-            </strong>
-            <div class="cmp-sub mono">
-              {#if pSpd.rawValue != null && hSpd.rawValue != null}
-                Speed: {pSpd.rawValue <= hSpd.rawValue ? `${(hSpd.rawValue / pSpd.rawValue).toFixed(2)}× faster` : `${(pSpd.rawValue / hSpd.rawValue).toFixed(2)}× slower`}
-              {:else}
-                Tier T{pinnedLang.tier} vs T{hoveredLang.tier}
-              {/if}
-            </div>
-          </div>
+      <!-- Subtle 1-Line Focus Readout (hovered or pinned language) -->
+      {#if focusLang}
+        <div class="focus-bar mono">
+          <span class="kicker">{hoveredLangId ? 'HOVER' : 'SELECTED'}</span>
+          <LangLogo id={focusLang.id} size={14} />
+          <strong class:ok={focusLang.isDisp}>{focusLang.label}</strong>
+          <span class="tmark" class:t4={focusLang.tier === 4}>T{focusLang.tier}</span>
+          <span class="muted focus-vals">{focusReadout(focusLang)}</span>
         </div>
       {/if}
     </div>
@@ -1362,7 +1612,7 @@
             <span class="mono muted">{idx + 1}</span>
             <div class="rank-mid">
               <div class="rank-name">
-                <i class="fam-sq" style={`background:${familyColor(l.family)}`}></i>
+                <LangLogo id={l.id} size={15} />
                 <span class:disp-bold={l.isDisp}>{l.label}</span>
                 <span class="tmark" class:t4={l.tier === 4}>T{l.tier}</span>
               </div>
@@ -1393,241 +1643,26 @@
     </aside>
   </div>
 
-  <!-- 5. Disp Native x86-64 Today Strip (real self-run ELF64 numbers backing Disp (today) on the Numeric plot) -->
-  {#if belowFoldReady && nativeSummary}
-    <div class="native-today-card">
-      <div class="native-head">
-        <div class="native-head-left">
-          <i class="fam-sq" style={`background:${familyColor('disp')}`}></i>
-          <span class="mono bold" style="color:var(--fg)">DISP NATIVE x86-64 TODAY</span>
-          <span class="tmark t4">T4 KERNEL</span>
-          <span class="muted">
-            {nativeSummary.totalCount} verified zero-libc Linux ELF64 binaries compiled from <code>.disp</code>
-          </span>
-          <InfoTip
-            align="left"
-            title="How Disp (today) is calibrated onto the Numeric graph"
-            text="All 10 CLBG tasks compile end-to-end from .disp (raw x86-64 surface DSL) to standalone zero-libc Linux ELF64 binaries and match exact reference outputs. Each binary is timed against a matched-algorithm, matched-thread gcc -O3 -march=native -fopenmp C baseline on the same CPU (scripts/bench-x86-elf.ts --compare-c), and that same-CPU Disp/C ratio calibrates Disp (today) onto the CLBG Speed × Code Size and Speed × RAM plots above (code size is direct uncalibrated gzipped .disp bytes)."
-          />
-        </div>
-        <div class="native-head-actions mono">
-          <button type="button" class="mini-btn" onclick={() => (showNativeTable = !showNativeTable)}>
-            {showNativeTable ? `Hide ${nativeSummary.totalCount} binaries ▴` : `Inspect all ${nativeSummary.totalCount} binaries ▾`}
-          </button>
-          <a class="inline-ev" href={`${base}/status/numbers/#disp-native-elf`}>Full ledger ⊞</a>
-        </div>
-      </div>
+  <!-- 5. Benchmarks & Category Winners -> Click any benchmark for full sortable ranking + all variants -->
+  {#if belowFoldReady}
+    <BenchmarkExplorer
+      {benchmarks}
+      {domains}
+      {activeBenchmark}
+      variants={activeVariants}
+      {variantsLoading}
+      {dispTodayRow}
+      {strictSafe}
+      onSelectBenchmark={pickBenchmark}
+      onClearBenchmark={() => (activeBenchmarkId = '')}
+      onHoverLang={id => (hoveredLangId = id)}
+      onPinLang={id => (pinnedLangId = id)}
+    />
 
-      <div class="native-metrics">
-        <div class="native-stat">
-          <span class="kicker">10/10 CLBG SPEED (VS MATCHED C)</span>
-          <strong class="mono ok">
-            {nativeSummary.clbgGeoRatioVsC != null ? `${nativeSummary.clbgGeoRatioVsC.toFixed(2)}×` : '—'}
-          </strong>
-          <span class="muted">
-            {nativeSummary.clbgGeoRatioVsC != null
-              ? nativeSummary.clbgGeoRatioVsC <= 1
-                ? `${(1 / nativeSummary.clbgGeoRatioVsC).toFixed(2)}× faster vs matched OpenMP/AVX2 C`
-                : `geoMean vs matched OpenMP/AVX2 C -O3`
-              : 'same-CPU verified'}
-          </span>
-        </div>
-        <div class="native-stat">
-          <span class="kicker">10/10 CLBG CODE SIZE</span>
-          <strong class="mono">{nativeSummary.clbgGeoGzBytes.toLocaleString()} B gz</strong>
-          <span class="muted">direct .disp source (raw x86 DSL)</span>
-        </div>
-        <div class="native-stat">
-          <span class="kicker">COLD STARTUP (CHECKED IO)</span>
-          <strong class="mono ok">
-            {nativeSummary.startupMs != null ? `${nativeSummary.startupMs.toFixed(2)} ms` : '—'}
-          </strong>
-          <span class="muted">
-            {nativeSummary.startupRssMb != null ? `${nativeSummary.startupRssMb.toFixed(2)} MB kernel RSS · 16 KB ELF` : 'zero-libc'}
-          </span>
-        </div>
-        <div class="native-stat">
-          <span class="kicker">TRUSTED KERNEL &amp; PROOFS</span>
-          <strong class="mono ok">471 LOC · {summary.selfRunCounts.dispD5Pilot}/{summary.selfRunCounts.dispD5Pilot}</strong>
-          <span class="muted">proved sound in Lean 4 &amp; Rocq 9</span>
-        </div>
-      </div>
-
-      {#if showNativeTable}
-        <div class="tbl-wrap native-tbl-wrap">
-          <table class="data-tbl">
-            <thead>
-              <tr>
-                <th>Benchmark</th>
-                <th>Workload</th>
-                <th class="r">.disp gz</th>
-                <th class="r">Disp ms</th>
-                <th class="r">Matched C -O3</th>
-                <th class="r">Disp / C</th>
-                <th class="r">Peak RSS</th>
-                <th class="r">Raw Cell</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each nativeSummary.rows as nr (nr.key)}
-                {@const tbl = nr.key === 'helloworld' ? 'disp-d4' : 'disp-native-elf'}
-                {@const col = nr.key === 'helloworld' ? 'startupMs' : 'medianMs'}
-                <tr>
-                  <td class="mono bold">{nr.name}</td>
-                  <td class="mono muted">{nr.params}</td>
-                  <td class="r mono muted">{nr.dispGzBytes.toLocaleString()} B</td>
-                  <td class="r mono ok">{nr.medianMs.toFixed(2)} ms</td>
-                  <td class="r mono muted">{nr.cMedianMs != null ? `${nr.cMedianMs.toFixed(2)} ms` : '—'}</td>
-                  <td class="r mono" class:ok={nr.ratioVsC != null && nr.ratioVsC <= 1}>
-                    {nr.ratioVsC != null ? `${nr.ratioVsC.toFixed(2)}×` : '—'}
-                  </td>
-                  <td class="r mono muted">{nr.maxRssMb.toFixed(2)} MB</td>
-                  <td class="r mono">
-                    <a class="ev-link local" href={numbersCellHref(base, `${tbl}:${nr.key}:${col}`)}>Inspect ⊞</a>
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      {/if}
-    </div>
-  {/if}
-
-  <!-- 6. Per-Benchmark Breakdown for the Pinned Language (showing all co-measured dimensions) -->
-  {#if belowFoldReady && pinnedLang}
-    <div class="sec-block breakdown-block">
-      <div class="sec-head">
-        <div class="bd-head-left">
-          <i class="fam-sq" style={`background:${familyColor(pinnedLang.family)}`}></i>
-          <span class="bold" style="color:var(--fg)">{pinnedLang.label.toUpperCase()} · EVIDENCE BY BENCHMARK</span>
-          <span class="tmark" class:t4={pinnedLang.tier === 4}>T{pinnedLang.tier}</span>
-          <span class="muted">({pinnedBreakdownRows.length} benchmarks · each row shows every dimension that benchmark co-measures)</span>
-        </div>
-        <div class="bd-dom-tabs">
-          {#each [['all', 'All'], ['d1', 'Numeric'], ['d2', 'Web'], ['d3', 'Dynamic'], ['d4', 'Startup'], ['d5', 'Proofs']] as [did, lbl]}
-            <button
-              type="button"
-              class="sw-btn"
-              class:active={breakdownDomain === did}
-              onclick={() => (breakdownDomain = did as 'all' | DomainId)}
-            >{lbl}</button>
-          {/each}
-        </div>
-      </div>
-
-      <!-- Measurement summary chips for pinned language -->
-      <div class="qual-strip">
-        {#each qualities as q (q.id)}
-          {@const qs = effQuality(pinnedLang, q.id)}
-          <button
-            type="button"
-            class="qual-chip"
-            class:active={!activeBenchmark && activeQuality === q.id}
-            onclick={() => pickQuality(q.id)}
-          >
-            <span class="kicker">{q.short}</span>
-            <strong class="mono">{qs.headline}</strong>
-            {#if qs.score != null}
-              <span class="mono muted">{qs.score.toFixed(0)}/100</span>
-            {/if}
-          </button>
-        {/each}
-      </div>
-
-      {#if pinnedBreakdownRows.length > 0}
-        <div class="tbl-wrap">
-          <table class="data-tbl">
-            <thead>
-              <tr>
-                <th>Benchmark</th>
-                <th>Measures</th>
-                <th class="r">Primary</th>
-                <th>Co-Measured Dimensions</th>
-                <th class="r">
-                  Score
-                  <InfoTip align="right" title="Per-Benchmark Balance Score" text="0–100 trade-off balance score across every dimension measured by this single benchmark (higher = closer to ideal on all axes)." />
-                </th>
-                {#if pinnedLang.id !== 'disp-today' && dispTodayRow}
-                  <th class="r">Disp (today)</th>
-                {/if}
-                <th class="r">Evidence / Source</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each pinnedBreakdownRows as row (row.meta.id)}
-                <tr class:sel-row={activeBenchmarkId === row.meta.id}>
-                  <td>
-                    <button
-                      type="button"
-                      class="bm-row-btn mono"
-                      title={`Rank all languages on ${row.meta.name}`}
-                      onclick={() => pickBenchmark(row.meta.id)}
-                    >
-                      {row.meta.name}
-                    </button>
-                    <span class="suite-tag mono muted">{domainById.get(row.meta.domain)?.short ?? row.meta.domain}</span>
-                  </td>
-                  <td class="mono muted dims-cell">{row.meta.measuredDims.join(' · ')}</td>
-                  <td class="r mono bold">
-                    {row.entry.primaryDisplay}
-                    {#if row.entry.calibrated}
-                      <InfoTip
-                        title="Calibrated Disp native ELF64 run"
-                        text="Compiled from .disp (raw x86-64 surface DSL) to standalone zero-libc ELF64 and calibrated onto external CLBG hardware using the same-CPU matched-algorithm / matched-thread Disp / gcc -O3 -fopenmp ratio. Code size is direct uncalibrated gzipped .disp bytes."
-                      />
-                    {/if}
-                  </td>
-                  <td class="mono muted">{formatCoMeasured(row.meta, row.entry)}</td>
-                  <td class="r mono" data-heat={heatLevel(row.entry.hv)}>{fmtHv(row.entry.hv)}</td>
-                  {#if pinnedLang.id !== 'disp-today' && dispTodayRow}
-                    <td class="r mono muted">
-                      {#if row.dispEntry}
-                        <a class="ev-link local" href={evidenceHref(row.dispEntry.provenance)}>
-                          {row.dispEntry.primaryDisplay} ⊞
-                        </a>
-                      {:else}
-                        —
-                      {/if}
-                    </td>
-                  {/if}
-                  <td class="r mono ev-cell">
-                    <a
-                      class="ev-link"
-                      class:local={row.entry.provenance.kind === 'local'}
-                      href={evidenceHref(row.entry.provenance)}
-                      target={row.entry.provenance.kind === 'external' ? '_blank' : undefined}
-                      rel={row.entry.provenance.kind === 'external' ? 'noreferrer' : undefined}
-                    >
-                      {row.entry.provenance.label}{row.entry.provenance.kind === 'local' ? ' ⊞' : ''}
-                    </a>
-                    {#if row.entry.compactProvenance && row.entry.compactProvenance.label !== row.entry.provenance.label}
-                      <a
-                        class="ev-link sub-ev"
-                        class:local={row.entry.compactProvenance.kind === 'local'}
-                        href={evidenceHref(row.entry.compactProvenance)}
-                        target={row.entry.compactProvenance.kind === 'external' ? '_blank' : undefined}
-                        rel={row.entry.compactProvenance.kind === 'external' ? 'noreferrer' : undefined}
-                        title="Most compact submission on this benchmark"
-                      >
-                        compact ({row.entry.compactGzBytes} B){row.entry.compactProvenance.kind === 'local' ? ' ⊞' : ''}
-                      </a>
-                    {/if}
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      {:else}
-        <p class="muted" style="margin:0.5rem 0">No measured benchmarks in this external suite for {pinnedLang.label}.{pinnedLang.id === 'disp-today' ? ' Disp’s 12 standalone native x86-64 ELF64 benchmarks (all 10 CLBG tasks + Startup) are summarized above and on /status/numbers/#disp-native-elf.' : ''}</p>
-      {/if}
-    </div>
-
-    <!-- 7. Measurement-First Master Scorecard (Real Units by Default, 1-Click Toggle to 0-100 Scores) -->
+    <!-- 6. Measurement-First Master Scorecard (Real Units by Default, 1-Click Toggle to 0-100 Scores) -->
     <div class="sec-block scorecard-block">
       <div class="sec-head">
-        <span>MEASUREMENT SCORECARD · 6 PHYSICAL QUANTITIES (CLICK ANY ROW TO INSPECT BENCHMARKS)</span>
+        <span>MEASUREMENT SCORECARD · 6 PHYSICAL QUANTITIES (CLICK ANY ROW TO HIGHLIGHT ON PLOT)</span>
         <div class="sc-head-right">
           <span class="mono muted">{scorecardLangs.length} languages</span>
           <div class="mode-switch" role="group" aria-label="Scorecard cell display">
@@ -1700,11 +1735,13 @@
                 class:ideal-row={l.isIdeal}
                 class:sel-row={pinnedLang?.id === l.id}
                 onmouseenter={() => (hoveredLangId = l.id)}
-                onclick={() => inspectLanguage(l.id, 'all')}
+                onclick={() => inspectLanguage(l.id)}
               >
                 <td>
-                  <i class="fam-sq" style={`background:${familyColor(l.family)}`}></i>
-                  <span class="mono" class:disp-bold={l.isDisp}>{l.label}</span>
+                  <span class="sc-lang-cell">
+                    <LangLogo id={l.id} size={16} />
+                    <span class="mono" class:disp-bold={l.isDisp}>{l.label}</span>
+                  </span>
                 </td>
                 <td class="mono"><span class="tmark" class:t4={l.tier === 4}>T{l.tier}</span></td>
 
@@ -1818,7 +1855,6 @@
   .bold { font-weight: 600; }
   .r { text-align: right; }
   .ok { color: var(--ok); }
-  .warn { color: var(--warn); }
   .info { color: var(--accent-2); }
   .kicker {
     font-family: var(--font-mono);
@@ -2032,6 +2068,7 @@
     border: 1px solid var(--border);
     background: var(--bg-elev);
     padding: 0.65rem 0.85rem;
+    min-width: 0;
   }
   .plot-head {
     display: flex;
@@ -2041,10 +2078,10 @@
     gap: 0.4rem 0.75rem;
     margin-bottom: 0.3rem;
   }
-  .plot-head-text { min-width: 0; flex: 1 1 280px; }
+  .plot-head-text { min-width: 0; flex: 1 1 240px; }
   .plot-title { font-size: 0.77rem; font-weight: 600; color: var(--fg); display: flex; align-items: center; flex-wrap: wrap; }
   .plot-hint { font-size: 0.73rem; color: var(--fg-muted); margin-top: 0.1rem; line-height: 1.35; }
-  .plot-quick { display: inline-flex; flex-wrap: wrap; gap: 0.22rem; flex-shrink: 0; }
+  .plot-quick { display: flex; flex-wrap: wrap; gap: 0.22rem; max-width: 100%; }
   .mini-btn {
     padding: 0.14rem 0.42rem;
     font-family: var(--font-mono);
@@ -2055,6 +2092,7 @@
   }
   .mini-btn:hover { color: var(--fg); border-color: var(--border-strong); }
   .mini-btn.active { color: var(--fg); border-color: var(--accent); font-weight: 600; }
+  .mini-btn.back-chip { color: var(--accent); border-color: var(--accent); font-weight: 600; }
 
   .plot-svg { display: block; width: 100%; height: auto; }
   .plot-3d { cursor: grab; touch-action: none; user-select: none; }
@@ -2100,17 +2138,28 @@
   .inline-ev:hover,
   .inline-ev-btn:hover { border-bottom-style: solid; }
 
-  .compare-strip {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.7rem;
+  .focus-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
     border-top: 1px solid var(--border);
-    margin-top: 0.45rem;
-    padding-top: 0.45rem;
+    margin-top: 0.4rem;
+    padding-top: 0.38rem;
+    font-size: 0.72rem;
   }
-  @media (max-width: 680px) { .compare-strip { grid-template-columns: minmax(0, 1fr); } }
-  .compare-strip strong { display: block; font-size: 0.8rem; margin-top: 0.08rem; }
-  .cmp-sub { font-size: 0.7rem; color: var(--fg-muted); margin-top: 0.1rem; }
+  .focus-vals {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sc-lang-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.42rem;
+    white-space: nowrap;
+  }
 
   /* Reactive Ranking Sidebar */
   .rank-panel {
@@ -2171,12 +2220,11 @@
   .rank-ev-line { margin-top: 0.1rem; }
   .rank-val { font-weight: 600; white-space: nowrap; }
   .disp-bold { font-weight: 600; color: var(--ok); }
-  .fam-sq { display: inline-block; width: 7px; height: 7px; flex-shrink: 0; vertical-align: middle; margin-right: 2px; }
   .tmark { font-family: var(--font-mono); font-size: 0.62rem; color: var(--fg-faint); margin-left: 2px; }
   .tmark.t4 { color: var(--ok); font-weight: 600; }
   .rank-bar { position: absolute; left: 0; bottom: 0; height: 2px; opacity: 0.65; }
 
-  /* 6 & 7. Breakdown & Measurement Scorecard */
+  /* 6. Measurement Scorecard */
   .sec-block { margin-top: 1.45rem; content-visibility: auto; contain-intrinsic-size: 560px; }
   .sec-head {
     display: flex;
@@ -2192,46 +2240,9 @@
     padding-bottom: 0.45rem;
     margin-bottom: 0.55rem;
   }
-  .bd-head-left { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
-  .bd-dom-tabs { display: inline-flex; flex-wrap: wrap; gap: 0.65rem; }
   .sc-head-right { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; }
   .mode-switch { display: inline-flex; gap: 0.22rem; }
 
-  .qual-strip {
-    display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 0.4rem;
-    margin-bottom: 0.65rem;
-  }
-  @media (max-width: 820px) { .qual-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-  @media (max-width: 520px) { .qual-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  .qual-chip {
-    display: flex;
-    flex-direction: column;
-    gap: 0.1rem;
-    text-align: left;
-    padding: 0.45rem 0.55rem;
-    border: 1px solid var(--border);
-    background: var(--bg-elev);
-    font-size: 0.72rem;
-  }
-  .qual-chip:hover { border-color: var(--border-strong); }
-  .qual-chip.active { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 6%, var(--bg-elev)); }
-  .qual-chip strong { font-size: 0.85rem; }
-
-  .bm-row-btn {
-    color: var(--fg);
-    border-bottom: 1px dotted var(--border-strong);
-    text-align: left;
-    white-space: nowrap;
-  }
-  .bm-row-btn:hover { color: var(--accent); border-bottom-color: var(--accent); }
-  .suite-tag { font-size: 0.65rem; margin-left: 0.4rem; opacity: 0.8; white-space: nowrap; }
-  .dims-cell { font-size: 0.71rem; }
-  .breakdown-block table.data-tbl td,
-  .breakdown-block table.data-tbl th { padding: 0.42rem 0.48rem; }
-
-  .ev-cell { white-space: nowrap; }
   .ev-link {
     display: inline-block;
     color: var(--accent-2);
@@ -2240,7 +2251,6 @@
   }
   .ev-link:hover { text-decoration: underline; }
   .ev-link.local { color: var(--ok); }
-  .sub-ev { margin-left: 0.5rem; color: var(--fg-muted); }
 
   /* Tables */
   .tbl-wrap { overflow-x: auto; border: 1px solid var(--border); }
@@ -2274,52 +2284,6 @@
   .cov-sup { font-size: 0.64rem; font-weight: 400; margin-left: 0.25rem; }
   .ideal-row td { border-top: 1px dashed var(--border-strong); }
 
-  /* 5. Disp Native x86-64 Today strip */
-  .native-today-card {
-    margin-top: 1.1rem;
-    padding: 0.72rem 0.9rem;
-    border: 1px solid color-mix(in oklab, var(--ok) 45%, var(--border));
-    background: color-mix(in oklab, var(--ok) 3.5%, var(--bg-elev));
-  }
-  .native-head {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.45rem 0.85rem;
-    font-size: 0.75rem;
-    padding-bottom: 0.55rem;
-    border-bottom: 1px solid var(--border);
-  }
-  .native-head-left {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.35rem;
-  }
-  .native-head-actions {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.65rem;
-    font-size: 0.72rem;
-  }
-  .native-metrics {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0.75rem;
-    padding-top: 0.55rem;
-  }
-  @media (max-width: 820px) { .native-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 480px) { .native-metrics { grid-template-columns: minmax(0, 1fr); } }
-  .native-stat {
-    display: flex;
-    flex-direction: column;
-    gap: 0.1rem;
-    font-size: 0.71rem;
-  }
-  .native-stat strong { font-size: 0.94rem; }
-  .native-tbl-wrap { margin-top: 0.7rem; background: var(--bg-elev); }
   .matrix-foot { margin-top: 0.5rem; font-size: 0.74rem; color: var(--fg-muted); line-height: 1.5; }
   td[data-heat='1'] { background: rgba(58, 157, 99, 0.05); }
   td[data-heat='2'] { background: rgba(58, 157, 99, 0.11); }
