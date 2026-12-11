@@ -16,6 +16,24 @@ let runner: DispRunner | null = null
 // the shipped kernel snapshot, kept for re-restores after 'reset'
 let snapBytes: Uint8Array | null = null
 let snapUrl: string | null = null
+let snapPending: { url: string; promise: Promise<Uint8Array> } | null = null
+
+function fetchSnapshot(url: string): Promise<Uint8Array> {
+  if (snapBytes && snapUrl === url) return Promise.resolve(snapBytes)
+  if (snapPending && snapPending.url === url) return snapPending.promise
+  const promise = fetch(url).then(async (r) => {
+    if (!r.ok) throw new Error(`no kernel snapshot at ${url}: ${r.status}`)
+    const bytes = new Uint8Array(await r.arrayBuffer())
+    snapBytes = bytes
+    snapUrl = url
+    return bytes
+  })
+  snapPending = { url, promise }
+  promise.catch(() => {
+    if (snapPending?.promise === promise) snapPending = null
+  })
+  return promise
+}
 
 const post = (msg: WorkerResponse) => (self as unknown as Worker).postMessage(msg)
 
@@ -24,6 +42,8 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
   try {
     switch (msg.type) {
       case 'init': {
+        // Kick off kernel.snap download immediately in parallel with runner.ts + rust_eager.wasm
+        if (msg.snapshotUrl) void fetchSnapshot(msg.snapshotUrl).catch(() => {})
         const [{ DispRunner }, bytes] = await Promise.all([
           import('./runner.ts'),
           fetch(msg.wasmUrl).then((r) => {
@@ -37,13 +57,8 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
       }
       case 'restore': {
         if (!runner) throw new Error('worker not initialized')
-        if (!snapBytes || snapUrl !== msg.snapshotUrl) {
-          const r = await fetch(msg.snapshotUrl)
-          if (!r.ok) throw new Error(`no kernel snapshot at ${msg.snapshotUrl}: ${r.status}`)
-          snapBytes = new Uint8Array(await r.arrayBuffer())
-          snapUrl = msg.snapshotUrl
-        }
-        await runner.restoreSnapshot(snapBytes)
+        const bytes = await fetchSnapshot(msg.snapshotUrl)
+        await runner.restoreSnapshot(bytes)
         post({ type: 'ready', id: msg.id })
         break
       }

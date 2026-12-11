@@ -30,6 +30,7 @@
     FAMILIAR_SKIN_VIEWS,
     SYNTAX_VIEWS,
     classifyEscapeLines,
+    projectDispToView,
     tokenizeEscapeLine,
     tokenizeViewLine,
     type SyntaxViewId
@@ -44,13 +45,19 @@
   import { loadLensWasm, type LensWasmEngine } from '$lib/disp/lens-wasm'
   import { loadSynWasm, type SynWasmEngine } from '$lib/disp/syn-wasm'
   import {
+    SYNTAX_VIEW_ORDER,
     buildLinkedProvenanceDecos,
     captureViewMorphSnapshot,
+    createContinuousMorphOverlay,
+    measureProjectedViewOffscreen,
     playViewMorph,
     tokenTextAtPos,
-    type LinkedProvenance
+    type ContinuousMorphOverlay,
+    type LinkedProvenance,
+    type ViewMorphSnapshot
   } from '$lib/editor/view-morph'
   import { synWasmAutocompleteExtension } from '$lib/editor/syn-wasm-cm'
+  import SyntaxWheelChip from '$lib/playground/SyntaxWheelChip.svelte'
 
   interface Showcase {
     id: string
@@ -163,6 +170,7 @@ test apply_twice(succ, 3) = 5
 
   const DIALECT_OPTIONS = DISP_DIALECT_VIEWS.filter((v) => v.id !== 'disp')
   const SKIN_OPTIONS = FAMILIAR_SKIN_VIEWS
+  const PROJECTION_VIEW_ORDER: readonly SyntaxViewId[] = SYNTAX_VIEW_ORDER.filter((v) => v !== 'disp')
 
   let engine = $state.raw<LensWasmEngine | null>(null)
   let synEngine = $state.raw<SynWasmEngine | null>(null)
@@ -188,6 +196,9 @@ test apply_twice(succ, 3) = 5
   let viewHost: HTMLDivElement | undefined
   let viewCm: EditorView | undefined
   let cancelMorph: (() => void) | null = null
+  let skipNextMorphOnce = false
+  let scrubOverlay: ContinuousMorphOverlay | null = null
+  let scrubSnaps: ViewMorphSnapshot[] = []
   let suppressViewEvent = false
   let lastSyncedDisp = ''
   let lastSyncedView: SyntaxViewId | '' = ''
@@ -441,6 +452,50 @@ test apply_twice(succ, 3) = 5
     }
   }
 
+  function startWbScrub(): boolean {
+    if (!viewCm || !viewHost) return false
+    scrubOverlay?.destroy()
+    scrubOverlay = null
+    cancelMorph?.()
+    cancelMorph = null
+    const cm = viewCm
+    const src = dispSource
+    scrubSnaps = PROJECTION_VIEW_ORDER.map((id) => {
+      if (id === viewId) {
+        return captureViewMorphSnapshot(cm, id, projection?.spans)
+      }
+      if (engine) {
+        const proj = projectDispWithLens(src, id, engine, synEngine)
+        return measureProjectedViewOffscreen(cm, id, proj.text, proj.spans)
+      }
+      const proj = projectDispToView(src, id)
+      return measureProjectedViewOffscreen(cm, id, proj.text)
+    })
+    scrubOverlay = createContinuousMorphOverlay(cm, viewHost)
+    return true
+  }
+
+  function stepWbScrub(g: number) {
+    if (!scrubOverlay || scrubSnaps.length === 0) return
+    const last = scrubSnaps.length - 1
+    const gc = Math.max(0, Math.min(last, g))
+    const ai = Math.floor(gc)
+    const bi = Math.min(last, ai + 1)
+    const t = gc - ai
+    const over = g < 0 ? g : g > last ? g - last : 0
+    scrubOverlay.renderPair(scrubSnaps[ai], scrubSnaps[bi], t, over)
+  }
+
+  function endWbScrub(targetId: SyntaxViewId) {
+    scrubOverlay?.destroy()
+    scrubOverlay = null
+    scrubSnaps = []
+    if (targetId !== viewId) {
+      skipNextMorphOnce = true
+      viewId = targetId
+    }
+  }
+
   function selectShowcase(sc: Showcase) {
     showcaseId = sc.id
     viewId = sc.defaultView
@@ -490,8 +545,10 @@ test apply_twice(succ, 3) = 5
       (proj.synRecoveryCount > 0 && curText !== proj.text)
     if (needsSync && viewCm) {
       const prevLang = lastSyncedView
+      const suppressMorph = skipNextMorphOnce
+      skipNextMorphOnce = false
       const beforeSnap =
-        viewSwitched && prevLang
+        !suppressMorph && viewSwitched && prevLang
           ? captureViewMorphSnapshot(viewCm, prevLang, prevSpans)
           : null
       if (cancelMorph) {
@@ -653,6 +710,8 @@ test apply_twice(succ, 3) = 5
 
   onDestroy(() => {
     clearTimeout(runTimer)
+    scrubOverlay?.destroy()
+    scrubOverlay = null
     cancelMorph?.()
     viewCm?.destroy()
   })
@@ -764,7 +823,14 @@ test apply_twice(succ, 3) = 5
     <section class="wb-pane" aria-label="{viewMeta.label} editable projection">
       <div class="wb-pane-hd">
         <span class="wb-pane-title">
-          {viewMeta.label} {viewMeta.group === 'dialect' ? 'Dialect' : 'Skin'}
+          <SyntaxWheelChip
+            value={viewId}
+            views={PROJECTION_VIEW_ORDER}
+            onScrubStart={startWbScrub}
+            onScrub={stepWbScrub}
+            onScrubEnd={endWbScrub}
+            onSelect={(id) => (viewId = id)}
+          />
           <span class="wb-tag accent">live editable lens</span>
           <button
             class="wb-legend-btn"
@@ -1068,6 +1134,8 @@ test apply_twice(succ, 3) = 5
   }
   .wb-pane-hd {
     flex: none;
+    position: relative;
+    z-index: 45;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1111,6 +1179,7 @@ test apply_twice(succ, 3) = 5
     flex: 1;
     min-height: 0;
     position: relative;
+    overflow: hidden;
   }
   .wb-cm-host {
     display: flex;
