@@ -420,7 +420,7 @@ export function runDispProgram(
     return {
       exitCode: res.status ?? 1,
       stdout: res.stdout ?? "",
-      stderr: res.stderr ?? "",
+      stderr: res.stderr || res.error?.message || "",
       morphismCount,
     }
   } finally {

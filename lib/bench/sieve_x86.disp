@@ -1,36 +1,27 @@
-// Native x86-64 byte-packed Sieve of Eratosthenes (`lib/bench/sieve_x86.disp`).
-// Exercises `Load8U`, `Store8`, `While`, and demand-paged linear memory in a standalone ELF64 binary.
-// Usage: `./sieve_x86 [N]` (default N = 1,000,000 -> prints `78498`).
-raw open use raw "../prelude.disp"
-raw open use raw "../x86/lower.disp"
-raw open use raw "xir_dsl.disp"
+// Native x86-64 Odd-Only Byte Sieve of Eratosthenes (`lib/bench/sieve_x86.disp`).
+raw open use raw "../x86/surface.disp"
 
-raw let SIEVE_DEFAULT_N := XIr.Const(word_be(0, 0, 0, 0, 0, 15, 66, 64)) // 1_000_000
-
-/// Byte-packed Sieve of Eratosthenes `XIr` body: RDI = N (or 0 for default 1,000,000), returns prime count.
-raw sieve_x86_ir :: XIr := xseq([
-	xif(xeq(xv(0), xk(0)), xset(0, SIEVE_DEFAULT_N), xk(0)),
-	xset(1, xk(2)),
-	xwhile(xleu(xmul(xv(1), xv(1)), xv(0)), xseq([
-		xif(xeq(xld8(xv(1)), xk(0)),
-			xseq([
-				xset(2, xmul(xv(1), xv(1))),
-				xwhile(xleu(xv(2), xv(0)), xseq([
-					xst8(xv(2), xk(1)),
-					xset(2, xadd(xv(2), xv(1)))
-				]))
-			]),
-			xk(0)),
-		xset(1, xadd(xv(1), xk(1)))
+// s0=n, s1=cnt, s2=p, s3=j, s4=step(2*p)
+raw sieve_x86_ir := seq([
+	when(eq(r0, k(0)), set(0, u("10000000"))),
+	ife(ltu(r0, k(2)), set(1, k(0)), seq([
+		set(1, k(1)),
+		set(2, k(3)),
+		while_(leu(mul(r2, r2), r0), seq([
+			when(eq(ld8(r2), k(0)), seq([
+				set(4, add(r2, r2)),
+				set(3, mul(r2, r2)),
+				while_(leu(r3, r0), seq([st8(r3, k(1)), set(3, add(r3, r4))]))
+			])),
+			set(2, add(r2, k(2)))
+		])),
+		set(2, k(3)),
+		while_(leu(r2, r0), seq([
+			when(eq(ld8(r2), k(0)), set(1, add(r1, k(1)))),
+			set(2, add(r2, k(2)))
+		]))
 	])),
-	xset(3, xk(0)),
-	xset(4, xk(2)),
-	xwhile(xleu(xv(4), xv(0)), xseq([
-		xif(xeq(xld8(xv(4)), xk(0)), xset(3, xadd(xv(3), xk(1))), xk(0)),
-		xset(4, xadd(xv(4), xk(1)))
-	])),
-	xv(3)
+	r1
 ])
 
-/// Standalone zero-libc Linux x86-64 ELF64 binary (16 MiB demand-paged arena).
-raw sieve_x86_elf :: List(Nat) := xir_compile_elf64_u64(sieve_x86_ir, 16)
+raw sieve_x86_elf := elf_u64(sieve_x86_ir, 32)

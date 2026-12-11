@@ -17,6 +17,7 @@ import { ALL_IO_CAPS, DEFAULT_STDIO_CAPS, RecordingIoHost, ReplayIoHost, type Io
 import { createNodeIoHost } from "./io/node.js"
 import { parseProgramNative } from "./frontend/native_driver.js"
 import { RefinementStore, computeKernelHash, hashTreeHandle, objectiveScorer, resolveReadStoreDir, type ObjectiveId, type StoredView } from "./opt/store.js"
+import { createFastBundleInstaller, type FastBundleMode } from "./opt/fast-bundle.js"
 import { DEFAULT_PROFILE_CACHE_PATH, mergeProfileSnapshot, recordProfileTraces } from "./opt/profile-cache.js"
 import {
   GraphStore,
@@ -54,39 +55,62 @@ export function createOptInstaller(
     warnMissingHot?: boolean
     requireKernelHash?: string
     trustPolicy?: TrustPolicy
+    fastBundleMode?: FastBundleMode
+    fastBundleLockPath?: string
+    fastBundleDir?: string
+    repoRoot?: string
   } = {},
 ): OptInstaller | null {
   if (!session || !opts.objective || !("registerWasmMorphism" in session)) return null
   const wasmSess = session as unknown as WasmEvalSession
-  const dir = resolveReadStoreDir(opts.storeDir)
-  const store = new RefinementStore(dir)
-  const storeEmpty = store.stats().specs === 0
-  if (opts.requireExisting && storeEmpty && !opts.warnMissingHot) return null
-  const expectedKernelHash = opts.requireKernelHash ?? (wasmSess.strictKernel ? computeKernelHash() : undefined)
-  const policy: TrustPolicy | null = opts.trustPolicy ?? null
   const x86Available = Boolean(wasmSess.x86Supported?.() && wasmSess.registerX86Morphism)
   const requestedTarget = opts.target ?? (opts.objective === "x86-cycles" ? "x86-64" : "any")
   const allowedTargets = new Set<string>()
   if (requestedTarget === "wasm-0" || requestedTarget === "any") allowedTargets.add("wasm-0")
   if ((requestedTarget === "x86-64" || requestedTarget === "any") && x86Available) allowedTargets.add("x86-64")
+  const allowFastBundle =
+    allowedTargets.has("x86-64") &&
+    (opts.fastBundleMode !== undefined || opts.fastBundleDir !== undefined || opts.storeDir === undefined)
+  const fast = allowFastBundle
+    ? createFastBundleInstaller(wasmSess, {
+        mode: opts.fastBundleMode,
+        root: opts.repoRoot,
+        lockPath: opts.fastBundleLockPath,
+        bundleDir: opts.fastBundleDir,
+      })
+    : null
+  const dir = resolveReadStoreDir(opts.storeDir)
+  const store = new RefinementStore(dir)
+  const storeEmpty = store.stats().specs === 0
+  if (opts.requireExisting && storeEmpty && !fast && !opts.warnMissingHot) return null
+  const expectedKernelHash = opts.requireKernelHash ?? (wasmSess.strictKernel ? computeKernelHash() : undefined)
+  const policy: TrustPolicy | null = opts.trustPolicy ?? null
   const scoreFn = objectiveScorer(opts.objective as ObjectiveId)
   const hashMemo = new Map<number, string>()
   const seen = new Set<number>()
-  const installed: string[] = []
+  const installed: string[] = fast ? [...fast.installed] : []
   const skippedStrict: string[] = []
   const missedWatched: string[] = []
   const progHandles: number[] = []
   const onParseItem = (item: ParseItemStats) => {
     if ((item.kind !== "let" && item.kind !== "field") || !item.name || item.tree === undefined) return
+    const handle = item.tree as unknown as number
+    if (seen.has(handle)) return
+    seen.add(handle)
+    if (fast) {
+      const before = fast.installed.length
+      fast.onParseItem(item)
+      if (fast.installed.length > before) {
+        installed.push(fast.installed[fast.installed.length - 1]!)
+        return
+      }
+    }
     if (storeEmpty) {
       if (HOT_WATCHED_ENGINE_NAMES.has(item.name) && !missedWatched.includes(item.name)) {
         missedWatched.push(item.name)
       }
       return
     }
-    const handle = item.tree as unknown as number
-    if (seen.has(handle)) return
-    seen.add(handle)
     const specHash = hashTreeHandle(wasmSess, handle, hashMemo)
     const allTier2 = store.viewsFor(specHash, { tier: 2 }).filter(v => allowedTargets.has(v.target))
     if (allTier2.length === 0) {
@@ -143,7 +167,13 @@ export function createOptInstaller(
       skippedStrict.push(item.name)
     }
   }
-  return { onParseItem, installed, skippedStrict, missedWatched, keepHandles: () => progHandles as unknown as Tree[] }
+  return {
+    onParseItem,
+    installed,
+    skippedStrict,
+    missedWatched,
+    keepHandles: () => [...(fast ? fast.keepHandles() : []), ...(progHandles as unknown as Tree[])],
+  }
 }
 
 interface RunResult { defs: number; tests: number; passed: number; failed: { i: number; msg: string; line?: number }[] }

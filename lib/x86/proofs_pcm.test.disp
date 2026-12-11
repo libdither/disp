@@ -1,0 +1,28 @@
+// Kernel-checked MaskPCM non-aliasing and `x86_opt_pseudo` hoisting proofs (`lib/x86/proofs.disp`).
+open use "../surface.disp"
+open use "../raw_util.disp"
+open use "../presheaf/pcm.disp"
+open use "proofs.disp"
+
+test MaskPCM.disjoint(MaskPCM.slot(0), MaskPCM.slot(1)) = true
+test MaskPCM.disjoint(MaskPCM.slot(1), MaskPCM.slot(17)) = true
+
+// `x86_pcm_disjoint_slots` rejects aliasing `Eq(i, j)` under `(cell(i) * cell(j))`
+test accepts(
+	(MaskPCM.star(MaskPCM.cell(1), MaskPCM.cell(17))).fst(
+		MaskPCM.union(MaskPCM.slot(1), MaskPCM.slot(17))
+	),
+	MaskPCM.star_intro(
+		MaskPCM.cell(1), MaskPCM.cell(17),
+		MaskPCM.slot(1), MaskPCM.slot(17),
+		qed, qed, qed
+	)
+) = true
+
+// `x86_pcm_store_frame`: storing to slot 0 preserves reading slot 2
+test x86_pcm_store_frame(0, 2, [10, 20, 30], 99, qed) = qed
+test raw_nth(raw_list_set_at([10, 20, 30], 0, 99), 2) = 30
+
+// Symbolic `why_at` certificates for Pass A cross-base non-aliasing & Pass B ctx hoisting
+test cert_x86_opt_pseudo_pcm_non_alias(unit) = YES
+test cert_x86_opt_pseudo_ctx_hoist(unit) = YES

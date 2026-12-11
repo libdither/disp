@@ -41,7 +41,29 @@ raw export Enum.new("XIr", <
 	MemLoad8  : [XIr],
 	MemStore8 : [XIr, XIr, XIr],
 	While     : [XIr, XIr, XIr],
-	Seq       : [XIr, XIr]
+	Seq       : [XIr, XIr],
+	// Direct XMM4..XMM15 scalar F64 registers & memory
+	FVar      : [Nat],
+	FLet      : [Nat, XIr, XIr],
+	FMemLoad  : [XIr],
+	FMemStore : [XIr, XIr, XIr],
+	// Direct YMM4..YMM15 4-wide AVX2 F64x4 registers, arithmetic, FMA, compare-mask, hsum
+	VVar      : [Nat],
+	VLet      : [Nat, XIr, XIr],
+	VLoad     : [XIr],
+	VStore    : [XIr, XIr, XIr],
+	VBcast    : [XIr],
+	VAdd      : [XIr, XIr],
+	VSub      : [XIr, XIr],
+	VMul      : [XIr, XIr],
+	VDiv      : [XIr, XIr],
+	VSqrt     : [XIr],
+	VFmadd    : [XIr, XIr, XIr],
+	VFnmsub   : [XIr, XIr, XIr],
+	VCmpLeMsk : [XIr, XIr],
+	VHsum     : [XIr],
+	// Straight-line embedded x86 instructions (zero relative branches inside)
+	RawAsm    : [List(XInstr)]
 >)
 
 raw export Enum.new("XIrStep", <
@@ -200,7 +222,7 @@ raw xir_eval :: {body : XIr, args : List(U64), mem : List(U64), fuel : Nat} -> X
 
 // ---- 3. Pure-Disp `XIr -> List(XInstr)` lowering
 
-raw let x86_slot_reg := {slot} =>
+raw x86_slot_reg := {slot} =>
 	match slot {
 		0  => Reg.RDI,
 		1  => Reg.RSI,
@@ -446,24 +468,1049 @@ raw mutual {
 		}
 }
 
+// ---- 3b. Fast register-direct, fused-branch, SIB-indexed, XMM + AVX2 lowering (`x86_lower_ir_regs12`)
+
+raw let x86_fslot_reg := {slot} =>
+	match slot {
+		0  => Xmm.XMM4,
+		1  => Xmm.XMM5,
+		2  => Xmm.XMM6,
+		3  => Xmm.XMM7,
+		4  => Xmm.XMM8,
+		5  => Xmm.XMM9,
+		6  => Xmm.XMM10,
+		7  => Xmm.XMM11,
+		8  => Xmm.XMM12,
+		9  => Xmm.XMM13,
+		10 => Xmm.XMM14,
+		_  => Xmm.XMM15,
+	}
+
+raw let x86_fscratch := {depth} =>
+	match depth {
+		0 => Xmm.XMM0,
+		1 => Xmm.XMM1,
+		2 => Xmm.XMM2,
+		_ => Xmm.XMM3,
+	}
+
+raw let X86_U32_ZERO := U64.zero.fst
+raw let X86_U16_ZERO := X86_U32_ZERO.fst
+raw let X86_U8_ZERO  := X86_U16_ZERO.fst
+
+raw let x86_u8_nat := {u8} => {
+	let (lo4, hi4) := u8
+	let (b01, b23) := lo4
+	let (b45, b67) := hi4
+	let n0 := if (b01.fst) { 1 } else { 0 }
+	let n1 := if (b01.snd) { n0 + 2 } else { n0 }
+	let n2 := if (b23.fst) { n1 + 4 } else { n1 }
+	let n3 := if (b23.snd) { n2 + 8 } else { n2 }
+	let n4 := if (b45.fst) { n3 + 16 } else { n3 }
+	let n5 := if (b45.snd) { n4 + 32 } else { n4 }
+	let n6 := if (b67.fst) { n5 + 64 } else { n5 }
+	if (b67.snd) { n6 + 128 } else { n6 }
+}
+
+/// O(1) safe conversion for small `U64` constants (`0..255`) without building large unary `Nat`s.
+raw let x86_u64_u8 := {w} => {
+	let (lo32, hi32) := w
+	if (hi32 != X86_U32_ZERO) { None }
+	else {
+		let (lo16, hi16) := lo32
+		if (hi16 != X86_U16_ZERO) { None }
+		else if (lo16.snd != X86_U8_ZERO) { None }
+		else { Some(x86_u8_nat(lo16.fst)) }
+	}
+}
+
+/// Negated branch condition for integer compare ops (branch when compare is FALSE).
+raw let x86_cmp_neg_cc := {op} =>
+	match op {
+		Eq  => Some(Cond.NE),
+		LtU => Some(Cond.AE),
+		LeU => Some(Cond.A),
+		LtS => Some(Cond.GE),
+		LeS => Some(Cond.G),
+		_   => None,
+	}
+
+raw let x86_is_f64_binop := {op} =>
+	match op {
+		FAdd => true, FSub => true, FMul => true, FDiv => true,
+		_    => false,
+	}
+
+raw let x86_emit_binop_reg := {op, rhs_r, pc} =>
+	match op {
+		Add  => (pc + 1, [XInstr.Add(Reg.RAX, rhs_r)]),
+		Sub  => (pc + 1, [XInstr.Sub(Reg.RAX, rhs_r)]),
+		Mul  => (pc + 1, [XInstr.IMul(Reg.RAX, rhs_r)]),
+		And  => (pc + 1, [XInstr.And(Reg.RAX, rhs_r)]),
+		Or   => (pc + 1, [XInstr.Or(Reg.RAX, rhs_r)]),
+		Xor  => (pc + 1, [XInstr.Xor(Reg.RAX, rhs_r)]),
+		Shl  => (pc + 4, [
+			XInstr.Push(Reg.RCX), XInstr.MovReg(Reg.RCX, rhs_r),
+			XInstr.ShlCl(Reg.RAX), XInstr.Pop(Reg.RCX)
+		]),
+		Shr  => (pc + 4, [
+			XInstr.Push(Reg.RCX), XInstr.MovReg(Reg.RCX, rhs_r),
+			XInstr.ShrCl(Reg.RAX), XInstr.Pop(Reg.RCX)
+		]),
+		DivU =>
+			if (Reg.code(rhs_r) == 2) {
+				(pc + 5, [
+					XInstr.MovReg(Reg.R10, Reg.RDX), XInstr.Push(Reg.RDX),
+					XInstr.Xor(Reg.RDX, Reg.RDX), XInstr.DivU(Reg.R10), XInstr.Pop(Reg.RDX)
+				])
+			} else {
+				(pc + 4, [
+					XInstr.Push(Reg.RDX), XInstr.Xor(Reg.RDX, Reg.RDX),
+					XInstr.DivU(rhs_r), XInstr.Pop(Reg.RDX)
+				])
+			},
+		ModU =>
+			if (Reg.code(rhs_r) == 2) {
+				(pc + 6, [
+					XInstr.MovReg(Reg.R10, Reg.RDX), XInstr.Push(Reg.RDX),
+					XInstr.Xor(Reg.RDX, Reg.RDX), XInstr.DivU(Reg.R10),
+					XInstr.MovReg(Reg.RAX, Reg.RDX), XInstr.Pop(Reg.RDX)
+				])
+			} else {
+				(pc + 5, [
+					XInstr.Push(Reg.RDX), XInstr.Xor(Reg.RDX, Reg.RDX),
+					XInstr.DivU(rhs_r), XInstr.MovReg(Reg.RAX, Reg.RDX), XInstr.Pop(Reg.RDX)
+				])
+			},
+		DivS =>
+			if (Reg.code(rhs_r) == 2) {
+				(pc + 5, [
+					XInstr.MovReg(Reg.R10, Reg.RDX), XInstr.Push(Reg.RDX),
+					XInstr.Cqo, XInstr.IDiv(Reg.R10), XInstr.Pop(Reg.RDX)
+				])
+			} else {
+				(pc + 4, [
+					XInstr.Push(Reg.RDX), XInstr.Cqo,
+					XInstr.IDiv(rhs_r), XInstr.Pop(Reg.RDX)
+				])
+			},
+		ModS =>
+			if (Reg.code(rhs_r) == 2) {
+				(pc + 6, [
+					XInstr.MovReg(Reg.R10, Reg.RDX), XInstr.Push(Reg.RDX),
+					XInstr.Cqo, XInstr.IDiv(Reg.R10),
+					XInstr.MovReg(Reg.RAX, Reg.RDX), XInstr.Pop(Reg.RDX)
+				])
+			} else {
+				(pc + 5, [
+					XInstr.Push(Reg.RDX), XInstr.Cqo,
+					XInstr.IDiv(rhs_r), XInstr.MovReg(Reg.RAX, Reg.RDX), XInstr.Pop(Reg.RDX)
+				])
+			},
+		Eq  => (pc + 4, [XInstr.Cmp(Reg.RAX, rhs_r), XInstr.MovImm(Reg.RAX, U64.zero), XInstr.Jcc(Cond.NE, pc + 4), XInstr.MovImm(Reg.RAX, U64.one)]),
+		LtU => (pc + 4, [XInstr.Cmp(Reg.RAX, rhs_r), XInstr.MovImm(Reg.RAX, U64.zero), XInstr.Jcc(Cond.AE, pc + 4), XInstr.MovImm(Reg.RAX, U64.one)]),
+		LeU => (pc + 4, [XInstr.Cmp(Reg.RAX, rhs_r), XInstr.MovImm(Reg.RAX, U64.zero), XInstr.Jcc(Cond.A,  pc + 4), XInstr.MovImm(Reg.RAX, U64.one)]),
+		LtS => (pc + 4, [XInstr.Cmp(Reg.RAX, rhs_r), XInstr.MovImm(Reg.RAX, U64.zero), XInstr.Jcc(Cond.GE, pc + 4), XInstr.MovImm(Reg.RAX, U64.one)]),
+		LeS => (pc + 4, [XInstr.Cmp(Reg.RAX, rhs_r), XInstr.MovImm(Reg.RAX, U64.zero), XInstr.Jcc(Cond.G,  pc + 4), XInstr.MovImm(Reg.RAX, U64.one)]),
+		_ => {
+			if (Reg.code(rhs_r) == 10) { x86_emit_binop_ext(op, pc) }
+			else {
+				let (pc1, c1) := x86_emit_binop_ext(op, pc + 1)
+				(pc1, [XInstr.MovReg(Reg.R10, rhs_r), ...c1])
+			}
+		},
+	}
+
+raw let x86_emit_sse_bin := {op, xd, xs} =>
+	match op {
+		FAdd => XInstr.Addsd(xd, xs),
+		FSub => XInstr.Subsd(xd, xs),
+		FMul => XInstr.Mulsd(xd, xs),
+		FDiv => XInstr.Divsd(xd, xs),
+		_    => XInstr.Nop,
+	}
+
+raw let x86_emit_avx_bin := {op_tag, yd, y1, y2} =>
+	match op_tag {
+		0 => x_vaddpd(yd, y1, y2),
+		1 => x_vsubpd(yd, y1, y2),
+		2 => x_vmulpd(yd, y1, y2),
+		_ => x_vdivpd(yd, y1, y2),
+	}
+
+raw let x86_scale_disp := {k, scale} =>
+	if (scale == 8) {
+		let k2 := raw_nat_add(k, k)
+		let k4 := raw_nat_add(k2, k2)
+		raw_nat_add(k4, k4)
+	} else { k }
+
+/// Match simple linear-memory address expressions `(base, idx, disp_bytes)` with element scale `1` or `8`.
+raw let x86_addr_shape := {idx_e, scale} =>
+	match idx_e {
+		Const(w) =>
+			match x86_u64_u8(w) {
+				Some(k) => (1, (Reg.R8, (Reg.RSP, x86_scale_disp(k, scale)))),
+				_ => (0, (Reg.R8, (Reg.RSP, 0))),
+			},
+		Var(s) => (2, (Reg.R8, (x86_slot_reg(s), 0))),
+		Bin(op, a, b) =>
+			match op {
+				Add =>
+					match a {
+						Var(s) =>
+							match b {
+								Const(w) =>
+									match x86_u64_u8(w) {
+										Some(k) => (2, (Reg.R8, (x86_slot_reg(s), x86_scale_disp(k, scale)))),
+										_ => (0, (Reg.R8, (Reg.RSP, 0))),
+									},
+								_ => (0, (Reg.R8, (Reg.RSP, 0))),
+							},
+						Const(w) =>
+							match b {
+								Var(s) =>
+									match x86_u64_u8(w) {
+										Some(k) => (2, (Reg.R8, (x86_slot_reg(s), x86_scale_disp(k, scale)))),
+										_ => (0, (Reg.R8, (Reg.RSP, 0))),
+									},
+								_ => (0, (Reg.R8, (Reg.RSP, 0))),
+							},
+						_ => (0, (Reg.R8, (Reg.RSP, 0))),
+					},
+				_ => (0, (Reg.R8, (Reg.RSP, 0))),
+			},
+		_ => (0, (Reg.R8, (Reg.RSP, 0))),
+	}
+
+raw mutual {
+	let x86_fast_push_args := {xs, cur_pc, base_pc, chunks_rev} =>
+		match xs {
+			[] => (cur_pc, raw_str_concat(raw_rev(chunks_rev))),
+			[h, ...tl] => {
+				let (p1, ce) := x86_lower_fast_at(h, cur_pc, base_pc)
+				x86_fast_push_args(tl, p1 + 1, base_pc, [ce ++ [XInstr.Push(Reg.RAX)], ...chunks_rev])
+			},
+		}
+
+	/// Lower a 4-wide AVX2 F64x4 expression into `x86_fscratch(depth)` (`YMM0..YMM3`).
+	let x86_lower_v4_at := {expr, depth, pc, base_pc} => {
+		let dst := x86_fscratch(depth)
+		match expr {
+			VVar(slot) => (pc + 1, [x_vmovapd(dst, x86_fslot_reg(slot))]),
+			VLoad(idx_e) => {
+				let (kind, (base, (idx_r, disp))) := x86_addr_shape(idx_e, 8)
+				if (kind == 1) { (pc + 1, [x_vmovupd_ld(dst, base, disp)]) }
+				else if (kind == 2) { (pc + 1, [x_vmovupd_ld_idx(dst, base, idx_r, 8, disp)]) }
+				else {
+					let (pc1, c_idx) := x86_lower_fast_at(idx_e, pc, base_pc)
+					(pc1 + 1, c_idx ++ [x_vmovupd_ld_idx(dst, Reg.R8, Reg.RAX, 8, 0)])
+				}
+			},
+			VBcast(arg) =>
+				match arg {
+					FVar(s) => (pc + 1, [x_vbcast_xmm(dst, x86_fslot_reg(s))]),
+					Const(w) =>
+						if (U64.is_zero(w)) { (pc + 1, [x_vxorpd(dst, dst, dst)]) }
+						else { (pc + 3, [XInstr.MovImm(Reg.RAX, w), XInstr.MovqToXmm(dst, Reg.RAX), x_vbcast_xmm(dst, dst)]) },
+					_ => {
+						let (pc1, c_a) := x86_lower_f64_at(arg, depth, pc, base_pc)
+						(pc1 + 1, c_a ++ [x_vbcast_xmm(dst, dst)])
+					},
+				},
+			VSqrt(arg) =>
+				match arg {
+					VVar(s) => (pc + 1, [x_vsqrtpd(dst, x86_fslot_reg(s))]),
+					_ => {
+						let (pc1, c_a) := x86_lower_v4_at(arg, depth, pc, base_pc)
+						(pc1 + 1, c_a ++ [x_vsqrtpd(dst, dst)])
+					},
+				},
+			VAdd(a, b) => x86_lower_v4_bin(0, a, b, depth, pc, base_pc),
+			VSub(a, b) => x86_lower_v4_bin(1, a, b, depth, pc, base_pc),
+			VMul(a, b) => x86_lower_v4_bin(2, a, b, depth, pc, base_pc),
+			VDiv(a, b) => x86_lower_v4_bin(3, a, b, depth, pc, base_pc),
+			VFmadd(a, b, c) => x86_lower_v4_fma(false, a, b, c, depth, pc, base_pc),
+			VFnmsub(a, b, c) => x86_lower_v4_fma(true, a, b, c, depth, pc, base_pc),
+			_ => (pc + 1, [x_vxorpd(dst, dst, dst)]),
+		}
+	}
+
+	let x86_lower_v4_bin := {op_tag, a, b, depth, pc, base_pc} => {
+		let dst := x86_fscratch(depth)
+		let fallback := {_} => {
+			let (pc1, c_a) := x86_lower_v4_at(a, depth, pc, base_pc)
+			if (nat_le(3, depth)) {
+				let (pc2, c_b) := x86_lower_v4_at(b, 0, pc1 + 5, base_pc)
+				let save := [
+					XInstr.SubImm32(Reg.RSP, 128),
+					x_vmovupd_st(Reg.RSP, 0, Xmm.XMM0),
+					x_vmovupd_st(Reg.RSP, 32, Xmm.XMM1),
+					x_vmovupd_st(Reg.RSP, 64, Xmm.XMM2),
+					x_vmovupd_st(Reg.RSP, 96, Xmm.XMM3)
+				]
+				let rest := [
+					x_vmovupd_ld(Xmm.XMM3, Reg.RSP, 96),
+					x86_emit_avx_bin(op_tag, Xmm.XMM3, Xmm.XMM3, Xmm.XMM0),
+					x_vmovupd_ld(Xmm.XMM0, Reg.RSP, 0),
+					x_vmovupd_ld(Xmm.XMM1, Reg.RSP, 32),
+					x_vmovupd_ld(Xmm.XMM2, Reg.RSP, 64),
+					XInstr.AddImm32(Reg.RSP, 128)
+				]
+				(pc2 + 6, c_a ++ save ++ c_b ++ rest)
+			} else {
+				let rhs_r := x86_fscratch(succ(depth))
+				let (pc2, c_b) := x86_lower_v4_at(b, succ(depth), pc1, base_pc)
+				(pc2 + 1, c_a ++ c_b ++ [x86_emit_avx_bin(op_tag, dst, dst, rhs_r)])
+			}
+		}
+		match a {
+			VVar(sa) =>
+				match b {
+					VVar(sb) => (pc + 1, [x86_emit_avx_bin(op_tag, dst, x86_fslot_reg(sa), x86_fslot_reg(sb))]),
+					_ => {
+						let (pc1, c_b) := x86_lower_v4_at(b, depth, pc, base_pc)
+						(pc1 + 1, c_b ++ [x86_emit_avx_bin(op_tag, dst, x86_fslot_reg(sa), dst)])
+					},
+				},
+			_ =>
+				match b {
+					VVar(sb) => {
+						let (pc1, c_a) := x86_lower_v4_at(a, depth, pc, base_pc)
+						(pc1 + 1, c_a ++ [x86_emit_avx_bin(op_tag, dst, dst, x86_fslot_reg(sb))])
+					},
+					_ => fallback(0),
+				},
+		}
+	}
+
+	let x86_lower_v4_fma := {is_neg, a, b, c, depth, pc, base_pc} => {
+		let dst := x86_fscratch(depth)
+		let emit_f := {d, r1, r2} => if (is_neg) { x_vfnmadd231pd(d, r1, r2) } else { x_vfmadd231pd(d, r1, r2) }
+		match b {
+			VVar(sb) =>
+				match a {
+					VVar(sa) => {
+						let (pc1, c_c) := x86_lower_v4_at(c, depth, pc, base_pc)
+						(pc1 + 1, c_c ++ [emit_f(dst, x86_fslot_reg(sa), x86_fslot_reg(sb))])
+					},
+					_ => {
+						let (pc1, c_c) := x86_lower_v4_at(c, depth, pc, base_pc)
+						let r1 := x86_fscratch(succ(depth))
+						let (pc2, c_a) := x86_lower_v4_at(a, succ(depth), pc1, base_pc)
+						(pc2 + 1, c_c ++ c_a ++ [emit_f(dst, r1, x86_fslot_reg(sb))])
+					},
+				},
+			_ => {
+				let (pc1, c_c) := x86_lower_v4_at(c, depth, pc, base_pc)
+				let r1 := x86_fscratch(succ(depth))
+				let (pc2, c_a) := x86_lower_v4_at(a, succ(depth), pc1, base_pc)
+				let r2 := x86_fscratch(succ(succ(depth)))
+				let (pc3, c_b) := x86_lower_v4_at(b, succ(succ(depth)), pc2, base_pc)
+				(pc3 + 1, c_c ++ c_a ++ c_b ++ [emit_f(dst, r1, r2)])
+			},
+		}
+	}
+
+	/// Lower a scalar IEEE-754 `F64` expression directly into `x86_fscratch(depth)` (`XMM0..XMM3`), zero GPR bounces!
+	let x86_lower_f64_at := {expr, depth, pc, base_pc} => {
+		let dst := x86_fscratch(depth)
+		match expr {
+			FVar(slot) => (pc + 1, [x_movsd_reg(dst, x86_fslot_reg(slot))]),
+			Const(w) =>
+				if (U64.is_zero(w)) { (pc + 1, [x_xorpd(dst, dst)]) }
+				else { (pc + 2, [XInstr.MovImm(Reg.RAX, w), XInstr.MovqToXmm(dst, Reg.RAX)]) },
+			Var(slot) => (pc + 1, [XInstr.MovqToXmm(dst, x86_slot_reg(slot))]),
+			FMemLoad(idx_e) => {
+				let (kind, (base, (idx_r, disp))) := x86_addr_shape(idx_e, 8)
+				if (kind == 1) { (pc + 1, [XInstr.MovsdLoad(dst, base, disp)]) }
+				else if (kind == 2) { (pc + 1, [x_movsd_ld_idx(dst, base, idx_r, 8, disp)]) }
+				else {
+					let (pc1, c_idx) := x86_lower_fast_at(idx_e, pc, base_pc)
+					(pc1 + 1, c_idx ++ [x_movsd_ld_idx(dst, Reg.R8, Reg.RAX, 8, 0)])
+				}
+			},
+			MemLoad(idx_e) => {
+				let (kind, (base, (idx_r, disp))) := x86_addr_shape(idx_e, 8)
+				if (kind == 1) { (pc + 1, [XInstr.MovsdLoad(dst, base, disp)]) }
+				else if (kind == 2) { (pc + 1, [x_movsd_ld_idx(dst, base, idx_r, 8, disp)]) }
+				else {
+					let (pc1, c_idx) := x86_lower_fast_at(idx_e, pc, base_pc)
+					(pc1 + 1, c_idx ++ [x_movsd_ld_idx(dst, Reg.R8, Reg.RAX, 8, 0)])
+				}
+			},
+			Un(op, arg) =>
+				match op {
+					I2F =>
+						match arg {
+							Var(s) => (pc + 1, [XInstr.Cvtsi2sd(dst, x86_slot_reg(s))]),
+							_ => {
+								let (pc1, c_a) := x86_lower_fast_at(arg, pc, base_pc)
+								(pc1 + 1, c_a ++ [XInstr.Cvtsi2sd(dst, Reg.RAX)])
+							},
+						},
+					FSqrt =>
+						match arg {
+							FVar(s) => (pc + 1, [XInstr.Sqrtsd(dst, x86_fslot_reg(s))]),
+							_ => {
+								let (pc1, c_a) := x86_lower_f64_at(arg, depth, pc, base_pc)
+								(pc1 + 1, c_a ++ [XInstr.Sqrtsd(dst, dst)])
+							},
+						},
+					FNeg => {
+						let (pc1, c_a) := x86_lower_f64_at(arg, depth, pc, base_pc)
+						let sign_x := if (depth == 3) { Xmm.XMM2 } else { Xmm.XMM3 }
+						(pc1 + 3, c_a ++ [XInstr.MovImm(Reg.R10, X86_F64_SIGN_BIT), XInstr.MovqToXmm(sign_x, Reg.R10), x_xorpd(dst, sign_x)])
+					},
+					_ => {
+						let (pc1, c_g) := x86_lower_fast_at(expr, pc, base_pc)
+						(pc1 + 1, c_g ++ [XInstr.MovqToXmm(dst, Reg.RAX)])
+					},
+				},
+			VHsum(v_e) => {
+				let (pc1, c_v) := x86_lower_v4_at(v_e, depth, pc, base_pc)
+				let hi_x := x86_fscratch(if (nat_le(3, depth)) { 0 } else { succ(depth) })
+				(pc1 + 3, c_v ++ [
+					x_vextractf128(hi_x, dst, 1),
+					x_vaddpd128(dst, dst, hi_x),
+					x_vhaddpd(dst, dst, dst)
+				])
+			},
+			Bin(op, lhs, rhs) =>
+				if (x86_is_f64_binop(op)) {
+					let (pc1, c_lhs) := x86_lower_f64_at(lhs, depth, pc, base_pc)
+					match rhs {
+						FVar(s) => (pc1 + 1, c_lhs ++ [x86_emit_sse_bin(op, dst, x86_fslot_reg(s))]),
+						_ =>
+							if (nat_le(3, depth)) {
+								let (pc2, c_rhs) := x86_lower_f64_at(rhs, 0, pc1 + 5, base_pc)
+								let save := [
+									XInstr.SubImm32(Reg.RSP, 32),
+									XInstr.MovsdStore(Reg.RSP, 0, Xmm.XMM0),
+									XInstr.MovsdStore(Reg.RSP, 8, Xmm.XMM1),
+									XInstr.MovsdStore(Reg.RSP, 16, Xmm.XMM2),
+									XInstr.MovsdStore(Reg.RSP, 24, Xmm.XMM3)
+								]
+								let rest := [
+									XInstr.MovsdLoad(Xmm.XMM3, Reg.RSP, 24),
+									x86_emit_sse_bin(op, Xmm.XMM3, Xmm.XMM0),
+									XInstr.MovsdLoad(Xmm.XMM0, Reg.RSP, 0),
+									XInstr.MovsdLoad(Xmm.XMM1, Reg.RSP, 8),
+									XInstr.MovsdLoad(Xmm.XMM2, Reg.RSP, 16),
+									XInstr.AddImm32(Reg.RSP, 32)
+								]
+								(pc2 + 6, c_lhs ++ save ++ c_rhs ++ rest)
+							} else {
+								let r_rhs := x86_fscratch(succ(depth))
+								let (pc2, c_rhs) := x86_lower_f64_at(rhs, succ(depth), pc1, base_pc)
+								(pc2 + 1, c_lhs ++ c_rhs ++ [x86_emit_sse_bin(op, dst, r_rhs)])
+							},
+					}
+				} else {
+					let (pc1, c_g) := x86_lower_fast_at(expr, pc, base_pc)
+					(pc1 + 1, c_g ++ [XInstr.MovqToXmm(dst, Reg.RAX)])
+				},
+			_ => {
+				let (pc1, c_g) := x86_lower_fast_at(expr, pc, base_pc)
+				(pc1 + 1, c_g ++ [XInstr.MovqToXmm(dst, Reg.RAX)])
+			},
+		}
+	}
+
+	/// Lower a boolean condition expression to a fused compare-and-branch jumping to `false_pc` when false.
+	let x86_lower_branch_false := {cond_e, false_pc, pc, base_pc} =>
+		match cond_e {
+			Bin(op, lhs, rhs) =>
+				match x86_cmp_neg_cc(op) {
+					Some(neg_cc) =>
+						match rhs {
+							Var(s2) =>
+								match lhs {
+									Var(s1) => (pc + 2, [XInstr.Cmp(x86_slot_reg(s1), x86_slot_reg(s2)), XInstr.Jcc(neg_cc, false_pc)]),
+									_ => {
+										let (pc1, c_lhs) := x86_lower_fast_at(lhs, pc, base_pc)
+										(pc1 + 2, c_lhs ++ [XInstr.Cmp(Reg.RAX, x86_slot_reg(s2)), XInstr.Jcc(neg_cc, false_pc)])
+									},
+								},
+							Const(w) =>
+								match lhs {
+									Var(s1) =>
+										match x86_u64_u8(w) {
+											Some(k) => (pc + 2, [XInstr.CmpImm32(x86_slot_reg(s1), k), XInstr.Jcc(neg_cc, false_pc)]),
+											_ => (pc + 3, [XInstr.MovImm(Reg.R10, w), XInstr.Cmp(x86_slot_reg(s1), Reg.R10), XInstr.Jcc(neg_cc, false_pc)]),
+										},
+									_ => {
+										let (pc1, c_lhs) := x86_lower_fast_at(lhs, pc, base_pc)
+										match x86_u64_u8(w) {
+											Some(k) => (pc1 + 2, c_lhs ++ [XInstr.CmpImm32(Reg.RAX, k), XInstr.Jcc(neg_cc, false_pc)]),
+											_ => (pc1 + 3, c_lhs ++ [XInstr.MovImm(Reg.R10, w), XInstr.Cmp(Reg.RAX, Reg.R10), XInstr.Jcc(neg_cc, false_pc)]),
+										}
+									},
+								},
+							_ => {
+								let (pc1, c_lhs) := x86_lower_fast_at(lhs, pc, base_pc)
+								let (pc2, c_rhs) := x86_lower_fast_at(rhs, pc1 + 1, base_pc)
+								(pc2 + 4, c_lhs ++ [XInstr.Push(Reg.RAX), ...c_rhs] ++ [XInstr.MovReg(Reg.R10, Reg.RAX), XInstr.Pop(Reg.RAX), XInstr.Cmp(Reg.RAX, Reg.R10), XInstr.Jcc(neg_cc, false_pc)])
+							},
+						},
+					_ =>
+						match op {
+							FLt => {
+								let (pc1, c_a) := x86_lower_f64_at(lhs, 0, pc, base_pc)
+								let (pc2, c_b) := x86_lower_f64_at(rhs, 1, pc1, base_pc)
+								(pc2 + 2, c_a ++ c_b ++ [XInstr.Ucomisd(Xmm.XMM1, Xmm.XMM0), XInstr.Jcc(Cond.BE, false_pc)])
+							},
+							FLe => {
+								let (pc1, c_a) := x86_lower_f64_at(lhs, 0, pc, base_pc)
+								let (pc2, c_b) := x86_lower_f64_at(rhs, 1, pc1, base_pc)
+								(pc2 + 2, c_a ++ c_b ++ [XInstr.Ucomisd(Xmm.XMM1, Xmm.XMM0), XInstr.Jcc(Cond.B, false_pc)])
+							},
+							And => {
+								let (pc1, c1) := x86_lower_branch_false(lhs, false_pc, pc, base_pc)
+								let (pc2, c2) := x86_lower_branch_false(rhs, false_pc, pc1, base_pc)
+								(pc2, c1 ++ c2)
+							},
+							_ => {
+								let (pc1, c_c) := x86_lower_fast_at(cond_e, pc, base_pc)
+								(pc1 + 2, c_c ++ [XInstr.Test(Reg.RAX, Reg.RAX), XInstr.Jcc(Cond.E, false_pc)])
+							},
+						},
+				},
+			Var(s) => {
+				let r := x86_slot_reg(s)
+				(pc + 2, [XInstr.Test(r, r), XInstr.Jcc(Cond.E, false_pc)])
+			},
+			_ => {
+				let (pc1, c_c) := x86_lower_fast_at(cond_e, pc, base_pc)
+				(pc1 + 2, c_c ++ [XInstr.Test(Reg.RAX, Reg.RAX), XInstr.Jcc(Cond.E, false_pc)])
+			},
+		}
+
+	/// Lower an `XIr` expression with register-direct ALU, SIB addressing, fused branches, XMM4..15 & YMM4..15.
+	let x86_lower_fast_at := {expr, pc, base_pc} =>
+		match expr {
+			Var(slot) => (pc + 1, [XInstr.MovReg(Reg.RAX, x86_slot_reg(slot))]),
+			Const(w) =>
+				if (U64.is_zero(w)) { (pc + 1, [XInstr.Xor(Reg.RAX, Reg.RAX)]) }
+				else { (pc + 1, [XInstr.MovImm(Reg.RAX, w)]) },
+			FVar(slot) => (pc + 1, [XInstr.MovqFromXmm(Reg.RAX, x86_fslot_reg(slot))]),
+			FMemLoad(idx_e) => {
+				let (pc1, c_f) := x86_lower_f64_at(expr, 0, pc, base_pc)
+				(pc1 + 1, c_f ++ [XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0)])
+			},
+			VHsum(_) => {
+				let (pc1, c_f) := x86_lower_f64_at(expr, 0, pc, base_pc)
+				(pc1 + 1, c_f ++ [XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0)])
+			},
+			VCmpLeMsk(a, b) => {
+				let (pc1, c_a) := x86_lower_v4_at(a, 0, pc, base_pc)
+				match b {
+					VVar(sb) => (pc1 + 2, c_a ++ [x_vcmppd(Xmm.XMM0, Xmm.XMM0, x86_fslot_reg(sb), 2), x_vmovmskpd(Reg.RAX, Xmm.XMM0)]),
+					_ => {
+						let (pc2, c_b) := x86_lower_v4_at(b, 1, pc1, base_pc)
+						(pc2 + 2, c_a ++ c_b ++ [x_vcmppd(Xmm.XMM0, Xmm.XMM0, Xmm.XMM1, 2), x_vmovmskpd(Reg.RAX, Xmm.XMM0)])
+					},
+				}
+			},
+			Bin(op, lhs, rhs) =>
+				if (x86_is_f64_binop(op)) {
+					let (pc1, c_f) := x86_lower_f64_at(expr, 0, pc, base_pc)
+					(pc1 + 1, c_f ++ [XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0)])
+				} else {
+					match op {
+						FLt => {
+							let (pc1, c_a) := x86_lower_f64_at(lhs, 0, pc, base_pc)
+							let (pc2, c_b) := x86_lower_f64_at(rhs, 1, pc1, base_pc)
+							(pc2 + 4, c_a ++ c_b ++ [XInstr.Xor(Reg.RAX, Reg.RAX), XInstr.Ucomisd(Xmm.XMM1, Xmm.XMM0), XInstr.Jcc(Cond.BE, pc2 + 4), XInstr.MovImm(Reg.RAX, U64.one)])
+						},
+						FLe => {
+							let (pc1, c_a) := x86_lower_f64_at(lhs, 0, pc, base_pc)
+							let (pc2, c_b) := x86_lower_f64_at(rhs, 1, pc1, base_pc)
+							(pc2 + 4, c_a ++ c_b ++ [XInstr.Xor(Reg.RAX, Reg.RAX), XInstr.Ucomisd(Xmm.XMM1, Xmm.XMM0), XInstr.Jcc(Cond.B, pc2 + 4), XInstr.MovImm(Reg.RAX, U64.one)])
+						},
+						FEq => {
+							let (pc1, c_a) := x86_lower_f64_at(lhs, 0, pc, base_pc)
+							let (pc2, c_b) := x86_lower_f64_at(rhs, 1, pc1, base_pc)
+							(pc2 + 5, c_a ++ c_b ++ [XInstr.Xor(Reg.RAX, Reg.RAX), XInstr.Ucomisd(Xmm.XMM0, Xmm.XMM1), XInstr.Jcc(Cond.NE, pc2 + 5), XInstr.Jcc(Cond.B, pc2 + 5), XInstr.MovImm(Reg.RAX, U64.one)])
+						},
+						_ =>
+							match rhs {
+								Var(s) => {
+									let (pc1, c_lhs) := x86_lower_fast_at(lhs, pc, base_pc)
+									let (pc2, c_op) := x86_emit_binop_reg(op, x86_slot_reg(s), pc1)
+									(pc2, c_lhs ++ c_op)
+								},
+								Const(w) => {
+									let (pc1, c_lhs) := x86_lower_fast_at(lhs, pc, base_pc)
+									match x86_u64_u8(w) {
+										Some(k) =>
+											match op {
+												Add => (pc1 + 1, c_lhs ++ [XInstr.AddImm32(Reg.RAX, k)]),
+												Sub => (pc1 + 1, c_lhs ++ [XInstr.SubImm32(Reg.RAX, k)]),
+												And => (pc1 + 1, c_lhs ++ [XInstr.AndImm32(Reg.RAX, k)]),
+												Shl => (pc1 + 1, c_lhs ++ [XInstr.ShlImm(Reg.RAX, k)]),
+												Shr => (pc1 + 1, c_lhs ++ [XInstr.ShrImm(Reg.RAX, k)]),
+												_ => {
+													let (pc2, c_op) := x86_emit_binop_reg(op, Reg.R10, pc1 + 1)
+													(pc2, c_lhs ++ [XInstr.MovImm(Reg.R10, w), ...c_op])
+												},
+											},
+										_ => {
+											let (pc2, c_op) := x86_emit_binop_reg(op, Reg.R10, pc1 + 1)
+											(pc2, c_lhs ++ [XInstr.MovImm(Reg.R10, w), ...c_op])
+										},
+									}
+								},
+								_ =>
+									match lhs {
+										Var(s) => {
+											let (pc1, c_rhs) := x86_lower_fast_at(rhs, pc, base_pc)
+											let (pc2, c_op) := x86_emit_binop_reg(op, Reg.R10, pc1 + 2)
+											(pc2, c_rhs ++ [XInstr.MovReg(Reg.R10, Reg.RAX), XInstr.MovReg(Reg.RAX, x86_slot_reg(s)), ...c_op])
+										},
+										Const(w) => {
+											let (pc1, c_rhs) := x86_lower_fast_at(rhs, pc, base_pc)
+											let (pc2, c_op) := x86_emit_binop_reg(op, Reg.R10, pc1 + 2)
+											let c_l := if (U64.is_zero(w)) { XInstr.Xor(Reg.RAX, Reg.RAX) } else { XInstr.MovImm(Reg.RAX, w) }
+											(pc2, c_rhs ++ [XInstr.MovReg(Reg.R10, Reg.RAX), c_l, ...c_op])
+										},
+										_ => {
+											let (pc1, c_lhs) := x86_lower_fast_at(lhs, pc, base_pc)
+											let (pc2, c_rhs) := x86_lower_fast_at(rhs, pc1 + 1, base_pc)
+											let (pc3, c_op) := x86_emit_binop_reg(op, Reg.R10, pc2 + 2)
+											(pc3, c_lhs ++ [XInstr.Push(Reg.RAX), ...c_rhs] ++ [XInstr.MovReg(Reg.R10, Reg.RAX), XInstr.Pop(Reg.RAX), ...c_op])
+										},
+									},
+							},
+					}
+				},
+			Un(op, arg) =>
+				match op {
+					F2I => {
+						let (pc1, c_f) := x86_lower_f64_at(arg, 0, pc, base_pc)
+						(pc1 + 1, c_f ++ [XInstr.Cvttsd2si(Reg.RAX, Xmm.XMM0)])
+					},
+					_ => {
+						let (pc1, c_f) := x86_lower_f64_at(expr, 0, pc, base_pc)
+						(pc1 + 1, c_f ++ [XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0)])
+					},
+				},
+			If(c, th, el) => {
+				let (pc1_probe, _) := x86_lower_branch_false(c, 0, pc, base_pc)
+				let (pc2, c_th) := x86_lower_fast_at(th, pc1_probe, base_pc)
+				let else_pc := pc2 + 1
+				let (_pc1, c_cond) := x86_lower_branch_false(c, else_pc, pc, base_pc)
+				let (end_pc, c_el) := x86_lower_fast_at(el, else_pc, base_pc)
+				(end_pc, c_cond ++ c_th ++ [XInstr.Jmp(end_pc), ...c_el])
+			},
+			Let(slot, rhs, body) => {
+				let dst_r := x86_slot_reg(slot)
+				let fallback_let := {_} => {
+					let (pa, ca) := x86_lower_fast_at(rhs, pc, base_pc)
+					(pa + 1, ca ++ [XInstr.MovReg(dst_r, Reg.RAX)])
+				}
+				let (pc1, c_rhs) :=
+					match rhs {
+						Var(s2) =>
+							if (slot == s2) { (pc, []) }
+							else { (pc + 1, [XInstr.MovReg(dst_r, x86_slot_reg(s2))]) },
+						Const(w) =>
+							if (U64.is_zero(w)) { (pc + 1, [XInstr.Xor(dst_r, dst_r)]) }
+							else { (pc + 1, [XInstr.MovImm(dst_r, w)]) },
+						Bin(op, a, b) =>
+							match op {
+								Add =>
+									match a {
+										Var(s2) =>
+											match b {
+												Const(w) =>
+													if (slot == s2) {
+														match x86_u64_u8(w) {
+															Some(k) => (pc + 1, [XInstr.AddImm32(dst_r, k)]),
+															_ => fallback_let(0),
+														}
+													} else { fallback_let(0) },
+												Var(s3) =>
+													if (slot == s2) { (pc + 1, [XInstr.Add(dst_r, x86_slot_reg(s3))]) }
+													else if (slot == s3) { (pc + 1, [XInstr.Add(dst_r, x86_slot_reg(s2))]) }
+													else { (pc + 1, [XInstr.Lea(dst_r, x86_slot_reg(s2), x86_slot_reg(s3), 1, 0)]) },
+												_ => fallback_let(0),
+											},
+										_ => fallback_let(0),
+									},
+								Sub =>
+									match a {
+										Var(s2) =>
+											match b {
+												Const(w) =>
+													if (slot == s2) {
+														match x86_u64_u8(w) {
+															Some(k) => (pc + 1, [XInstr.SubImm32(dst_r, k)]),
+															_ => fallback_let(0),
+														}
+													} else { fallback_let(0) },
+												_ => fallback_let(0),
+											},
+										_ => fallback_let(0),
+									},
+								_ => fallback_let(0),
+							},
+						MemLoad(idx_e) => {
+							let (kind, (base, (idx_r, disp))) := x86_addr_shape(idx_e, 8)
+							if (kind == 1) { (pc + 1, [XInstr.Load(dst_r, base, disp)]) }
+							else if (kind == 2) { (pc + 1, [XInstr.LoadIdx(dst_r, base, idx_r, 8, disp)]) }
+							else {
+								let (pa, ca) := x86_lower_fast_at(idx_e, pc, base_pc)
+								(pa + 1, ca ++ [XInstr.LoadIdx(dst_r, Reg.R8, Reg.RAX, 8, 0)])
+							}
+						},
+						MemLoad8(idx_e) => {
+							let (kind, (base, (idx_r, disp))) := x86_addr_shape(idx_e, 1)
+							if (kind == 1) { (pc + 1, [XInstr.Load8U(dst_r, base, disp)]) }
+							else if (kind == 2) { (pc + 1, [XInstr.Load8UIdx(dst_r, base, idx_r, 1, disp)]) }
+							else {
+								let (pa, ca) := x86_lower_fast_at(idx_e, pc, base_pc)
+								(pa + 1, ca ++ [XInstr.Load8UIdx(dst_r, Reg.R8, Reg.RAX, 1, 0)])
+							}
+						},
+						_ => fallback_let(0),
+					}
+				let is_noop_body := match body { Const(w) => U64.is_zero(w), _ => false }
+				if (is_noop_body) { (pc1, c_rhs) }
+				else {
+					let (pc2, c_body) := x86_lower_fast_at(body, pc1, base_pc)
+					(pc2, c_rhs ++ c_body)
+				}
+			},
+			FLet(slot, rhs, body) => {
+				let dst_x := x86_fslot_reg(slot)
+				let fallback_fl := {_} => {
+					let (pa, ca) := x86_lower_f64_at(rhs, 0, pc, base_pc)
+					(pa + 1, ca ++ [x_movsd_reg(dst_x, Xmm.XMM0)])
+				}
+				let (pc1, c_rhs) :=
+					match rhs {
+						Const(w) =>
+							if (U64.is_zero(w)) { (pc + 1, [x_xorpd(dst_x, dst_x)]) }
+							else { (pc + 2, [XInstr.MovImm(Reg.RAX, w), XInstr.MovqToXmm(dst_x, Reg.RAX)]) },
+						FVar(s2) =>
+							if (slot == s2) { (pc, []) }
+							else { (pc + 1, [x_movsd_reg(dst_x, x86_fslot_reg(s2))]) },
+						FMemLoad(idx_e) => {
+							let (kind, (base, (idx_r, disp))) := x86_addr_shape(idx_e, 8)
+							if (kind == 1) { (pc + 1, [XInstr.MovsdLoad(dst_x, base, disp)]) }
+							else if (kind == 2) { (pc + 1, [x_movsd_ld_idx(dst_x, base, idx_r, 8, disp)]) }
+							else {
+								let (pa, ca) := x86_lower_fast_at(idx_e, pc, base_pc)
+								(pa + 1, ca ++ [x_movsd_ld_idx(dst_x, Reg.R8, Reg.RAX, 8, 0)])
+							}
+						},
+						Bin(op, a, b) =>
+							if (x86_is_f64_binop(op)) {
+								match a {
+									FVar(s1) =>
+										if (slot == s1) {
+											match b {
+												FVar(s2) => (pc + 1, [x86_emit_sse_bin(op, dst_x, x86_fslot_reg(s2))]),
+												_ => fallback_fl(0),
+											}
+										} else { fallback_fl(0) },
+									_ => fallback_fl(0),
+								}
+							} else { fallback_fl(0) },
+						_ => fallback_fl(0),
+					}
+				let is_noop_body := match body { Const(w) => U64.is_zero(w), _ => false }
+				if (is_noop_body) { (pc1, c_rhs) }
+				else {
+					let (pc2, c_body) := x86_lower_fast_at(body, pc1, base_pc)
+					(pc2, c_rhs ++ c_body)
+				}
+			},
+			VLet(slot, rhs, body) => {
+				let dst_y := x86_fslot_reg(slot)
+				let fallback_vl := {_} => {
+					let (pa, ca) := x86_lower_v4_at(rhs, 0, pc, base_pc)
+					(pa + 1, ca ++ [x_vmovapd(dst_y, Xmm.XMM0)])
+				}
+				let vlet_bin := {op_tag, a, b} =>
+					match a {
+						VVar(sa) =>
+							match b {
+								VVar(sb) => (pc + 1, [x86_emit_avx_bin(op_tag, dst_y, x86_fslot_reg(sa), x86_fslot_reg(sb))]),
+								_ => fallback_vl(0),
+							},
+						_ => fallback_vl(0),
+					}
+				let vlet_fma := {is_neg, a, b, c} =>
+					match a {
+						VVar(sa) =>
+							match b {
+								VVar(sb) =>
+									match c {
+										VVar(sc) => {
+											let ins := if (is_neg) { x_vfnmadd231pd(dst_y, x86_fslot_reg(sa), x86_fslot_reg(sb)) } else { x_vfmadd231pd(dst_y, x86_fslot_reg(sa), x86_fslot_reg(sb)) }
+											if (slot == sc) { (pc + 1, [ins]) }
+											else if (slot == sa || slot == sb) {
+												let ins0 := if (is_neg) { x_vfnmadd231pd(Xmm.XMM0, x86_fslot_reg(sa), x86_fslot_reg(sb)) } else { x_vfmadd231pd(Xmm.XMM0, x86_fslot_reg(sa), x86_fslot_reg(sb)) }
+												(pc + 3, [x_vmovapd(Xmm.XMM0, x86_fslot_reg(sc)), ins0, x_vmovapd(dst_y, Xmm.XMM0)])
+											}
+											else { (pc + 2, [x_vmovapd(dst_y, x86_fslot_reg(sc)), ins]) }
+										},
+										_ => fallback_vl(0),
+									},
+								_ => fallback_vl(0),
+							},
+						_ => fallback_vl(0),
+					}
+				let (pc1, c_rhs) :=
+					match rhs {
+						VVar(s2) =>
+							if (slot == s2) { (pc, []) }
+							else { (pc + 1, [x_vmovapd(dst_y, x86_fslot_reg(s2))]) },
+						VLoad(idx_e) => {
+							let (kind, (base, (idx_r, disp))) := x86_addr_shape(idx_e, 8)
+							if (kind == 1) { (pc + 1, [x_vmovupd_ld(dst_y, base, disp)]) }
+							else if (kind == 2) { (pc + 1, [x_vmovupd_ld_idx(dst_y, base, idx_r, 8, disp)]) }
+							else {
+								let (pa, ca) := x86_lower_fast_at(idx_e, pc, base_pc)
+								(pa + 1, ca ++ [x_vmovupd_ld_idx(dst_y, Reg.R8, Reg.RAX, 8, 0)])
+							}
+						},
+						VBcast(arg) =>
+							match arg {
+								Const(w) =>
+									if (U64.is_zero(w)) { (pc + 1, [x_vxorpd(dst_y, dst_y, dst_y)]) }
+									else { (pc + 3, [XInstr.MovImm(Reg.RAX, w), XInstr.MovqToXmm(dst_y, Reg.RAX), x_vbcast_xmm(dst_y, dst_y)]) },
+								FVar(fs) => (pc + 1, [x_vbcast_xmm(dst_y, x86_fslot_reg(fs))]),
+								_ => fallback_vl(0),
+							},
+						VAdd(a, b) => vlet_bin(0, a, b),
+						VSub(a, b) => vlet_bin(1, a, b),
+						VMul(a, b) => vlet_bin(2, a, b),
+						VDiv(a, b) => vlet_bin(3, a, b),
+						VSqrt(a) =>
+							match a {
+								VVar(sa) => (pc + 1, [x_vsqrtpd(dst_y, x86_fslot_reg(sa))]),
+								_ => fallback_vl(0),
+							},
+						VFmadd(a, b, c) => vlet_fma(false, a, b, c),
+						VFnmsub(a, b, c) => vlet_fma(true, a, b, c),
+						_ => fallback_vl(0),
+					}
+				let is_noop_body := match body { Const(w) => U64.is_zero(w), _ => false }
+				if (is_noop_body) { (pc1, c_rhs) }
+				else {
+					let (pc2, c_body) := x86_lower_fast_at(body, pc1, base_pc)
+					(pc2, c_rhs ++ c_body)
+				}
+			},
+			MemLoad(idx_e) => {
+				let (kind, (base, (idx_r, disp))) := x86_addr_shape(idx_e, 8)
+				if (kind == 1) { (pc + 1, [XInstr.Load(Reg.RAX, base, disp)]) }
+				else if (kind == 2) { (pc + 1, [XInstr.LoadIdx(Reg.RAX, base, idx_r, 8, disp)]) }
+				else {
+					let (pc1, c_idx) := x86_lower_fast_at(idx_e, pc, base_pc)
+					(pc1 + 1, c_idx ++ [XInstr.LoadIdx(Reg.RAX, Reg.R8, Reg.RAX, 8, 0)])
+				}
+			},
+			MemStore(idx_e, val_e, body) => {
+				let (kind, (base, (idx_r, disp))) := x86_addr_shape(idx_e, 8)
+				let (pc1, c_st) :=
+					if (kind == 1) {
+						match val_e {
+							Var(sv) => (pc + 1, [XInstr.Store(base, disp, x86_slot_reg(sv))]),
+							_ => {
+								let (pv, cv) := x86_lower_fast_at(val_e, pc, base_pc)
+								(pv + 1, cv ++ [XInstr.Store(base, disp, Reg.RAX)])
+							},
+						}
+					} else if (kind == 2) {
+						match val_e {
+							Var(sv) => (pc + 1, [XInstr.StoreIdx(base, idx_r, 8, disp, x86_slot_reg(sv))]),
+							_ => {
+								let (pv, cv) := x86_lower_fast_at(val_e, pc, base_pc)
+								(pv + 1, cv ++ [XInstr.StoreIdx(base, idx_r, 8, disp, Reg.RAX)])
+							},
+						}
+					} else {
+						match val_e {
+							Var(sv) => {
+								let (pi, ci) := x86_lower_fast_at(idx_e, pc, base_pc)
+								(pi + 1, ci ++ [XInstr.StoreIdx(Reg.R8, Reg.RAX, 8, 0, x86_slot_reg(sv))])
+							},
+							_ => {
+								let (pi, ci) := x86_lower_fast_at(idx_e, pc, base_pc)
+								let (pv, cv) := x86_lower_fast_at(val_e, pi + 1, base_pc)
+								(pv + 2, ci ++ [XInstr.Push(Reg.RAX), ...cv] ++ [XInstr.Pop(Reg.R10), XInstr.StoreIdx(Reg.R8, Reg.R10, 8, 0, Reg.RAX)])
+							},
+						}
+					}
+				let is_noop_body := match body { Const(w) => U64.is_zero(w), _ => false }
+				if (is_noop_body) { (pc1, c_st) }
+				else {
+					let (pc2, c_body) := x86_lower_fast_at(body, pc1, base_pc)
+					(pc2, c_st ++ c_body)
+				}
+			},
+			FMemStore(idx_e, val_e, body) => {
+				let (kind, (base, (idx_r, disp))) := x86_addr_shape(idx_e, 8)
+				let (pc1, c_st) :=
+					if (kind == 1) {
+						match val_e {
+							FVar(sv) => (pc + 1, [XInstr.MovsdStore(base, disp, x86_fslot_reg(sv))]),
+							_ => {
+								let (pv, cv) := x86_lower_f64_at(val_e, 0, pc, base_pc)
+								(pv + 1, cv ++ [XInstr.MovsdStore(base, disp, Xmm.XMM0)])
+							},
+						}
+					} else if (kind == 2) {
+						match val_e {
+							FVar(sv) => (pc + 1, [x_movsd_st_idx(base, idx_r, 8, disp, x86_fslot_reg(sv))]),
+							_ => {
+								let (pv, cv) := x86_lower_f64_at(val_e, 0, pc, base_pc)
+								(pv + 1, cv ++ [x_movsd_st_idx(base, idx_r, 8, disp, Xmm.XMM0)])
+							},
+						}
+					} else {
+						let (pv, cv) := x86_lower_f64_at(val_e, 3, pc, base_pc)
+						let (pi, ci) := x86_lower_fast_at(idx_e, pv, base_pc)
+						(pi + 1, cv ++ ci ++ [x_movsd_st_idx(Reg.R8, Reg.RAX, 8, 0, Xmm.XMM3)])
+					}
+				let is_noop_body := match body { Const(w) => U64.is_zero(w), _ => false }
+				if (is_noop_body) { (pc1, c_st) }
+				else {
+					let (pc2, c_body) := x86_lower_fast_at(body, pc1, base_pc)
+					(pc2, c_st ++ c_body)
+				}
+			},
+			VStore(idx_e, val_e, body) => {
+				let (kind, (base, (idx_r, disp))) := x86_addr_shape(idx_e, 8)
+				let (pc1, c_st) :=
+					if (kind == 1) {
+						match val_e {
+							VVar(sv) => (pc + 1, [x_vmovupd_st(base, disp, x86_fslot_reg(sv))]),
+							_ => {
+								let (pv, cv) := x86_lower_v4_at(val_e, 0, pc, base_pc)
+								(pv + 1, cv ++ [x_vmovupd_st(base, disp, Xmm.XMM0)])
+							},
+						}
+					} else if (kind == 2) {
+						match val_e {
+							VVar(sv) => (pc + 1, [x_vmovupd_st_idx(base, idx_r, 8, disp, x86_fslot_reg(sv))]),
+							_ => {
+								let (pv, cv) := x86_lower_v4_at(val_e, 0, pc, base_pc)
+								(pv + 1, cv ++ [x_vmovupd_st_idx(base, idx_r, 8, disp, Xmm.XMM0)])
+							},
+						}
+					} else {
+						let (pv, cv) := x86_lower_v4_at(val_e, 3, pc, base_pc)
+						let (pi, ci) := x86_lower_fast_at(idx_e, pv, base_pc)
+						(pi + 1, cv ++ ci ++ [x_vmovupd_st_idx(Reg.R8, Reg.RAX, 8, 0, Xmm.XMM3)])
+					}
+				let is_noop_body := match body { Const(w) => U64.is_zero(w), _ => false }
+				if (is_noop_body) { (pc1, c_st) }
+				else {
+					let (pc2, c_body) := x86_lower_fast_at(body, pc1, base_pc)
+					(pc2, c_st ++ c_body)
+				}
+			},
+			MemLoad8(idx_e) => {
+				let (kind, (base, (idx_r, disp))) := x86_addr_shape(idx_e, 1)
+				if (kind == 1) { (pc + 1, [XInstr.Load8U(Reg.RAX, base, disp)]) }
+				else if (kind == 2) { (pc + 1, [XInstr.Load8UIdx(Reg.RAX, base, idx_r, 1, disp)]) }
+				else {
+					let (pc1, c_idx) := x86_lower_fast_at(idx_e, pc, base_pc)
+					(pc1 + 1, c_idx ++ [XInstr.Load8UIdx(Reg.RAX, Reg.R8, Reg.RAX, 1, 0)])
+				}
+			},
+			MemStore8(idx_e, val_e, body) => {
+				let (kind, (base, (idx_r, disp))) := x86_addr_shape(idx_e, 1)
+				let (pc1, c_st) :=
+					if (kind == 1) {
+						match val_e {
+							Var(sv) => (pc + 1, [XInstr.Store8(base, disp, x86_slot_reg(sv))]),
+							_ => {
+								let (pv, cv) := x86_lower_fast_at(val_e, pc, base_pc)
+								(pv + 1, cv ++ [XInstr.Store8(base, disp, Reg.RAX)])
+							},
+						}
+					} else if (kind == 2) {
+						match val_e {
+							Var(sv) => (pc + 1, [XInstr.Store8Idx(base, idx_r, 1, disp, x86_slot_reg(sv))]),
+							_ => {
+								let (pv, cv) := x86_lower_fast_at(val_e, pc, base_pc)
+								(pv + 1, cv ++ [XInstr.Store8Idx(base, idx_r, 1, disp, Reg.RAX)])
+							},
+						}
+					} else {
+						match val_e {
+							Var(sv) => {
+								let (pi, ci) := x86_lower_fast_at(idx_e, pc, base_pc)
+								(pi + 1, ci ++ [XInstr.Store8Idx(Reg.R8, Reg.RAX, 1, 0, x86_slot_reg(sv))])
+							},
+							_ => {
+								let (pi, ci) := x86_lower_fast_at(idx_e, pc, base_pc)
+								let (pv, cv) := x86_lower_fast_at(val_e, pi + 1, base_pc)
+								(pv + 2, ci ++ [XInstr.Push(Reg.RAX), ...cv] ++ [XInstr.Pop(Reg.R10), XInstr.Store8Idx(Reg.R8, Reg.R10, 1, 0, Reg.RAX)])
+							},
+						}
+					}
+				let is_noop_body := match body { Const(w) => U64.is_zero(w), _ => false }
+				if (is_noop_body) { (pc1, c_st) }
+				else {
+					let (pc2, c_body) := x86_lower_fast_at(body, pc1, base_pc)
+					(pc2, c_st ++ c_body)
+				}
+			},
+			While(c, loop_body, cont) => {
+				let (pc1_probe, _) := x86_lower_branch_false(c, 0, pc, base_pc)
+				let (pc2, c_loop) := x86_lower_fast_at(loop_body, pc1_probe, base_pc)
+				let end_pc := pc2 + 1
+				let (_pc1, c_cond) := x86_lower_branch_false(c, end_pc, pc, base_pc)
+				let is_noop_cont := match cont { Const(w) => U64.is_zero(w), _ => false }
+				if (is_noop_cont) { (end_pc, c_cond ++ c_loop ++ [XInstr.Jmp(pc)]) }
+				else {
+					let (pc3, c_cont) := x86_lower_fast_at(cont, end_pc, base_pc)
+					(pc3, c_cond ++ c_loop ++ [XInstr.Jmp(pc), ...c_cont])
+				}
+			},
+			Seq(a, b) => {
+				let (pc1, ca) := x86_lower_fast_at(a, pc, base_pc)
+				let (pc2, cb) := x86_lower_fast_at(b, pc1, base_pc)
+				(pc2, ca ++ cb)
+			},
+			TailCall(arg_exprs) => {
+				let (pc1, c_push) := x86_fast_push_args(arg_exprs, pc, base_pc, [])
+				let arity := raw_len(arg_exprs)
+				let c_pops := raw_rev(x86_pop_args_rev(arity, []))
+				(pc1 + arity + 1, c_push ++ c_pops ++ [XInstr.Jmp(base_pc)])
+			},
+			RawAsm(ins) => (raw_nat_add(pc, raw_len(ins)), ins),
+			_ => (pc + 1, [XInstr.Nop]),
+		}
+}
+
 /// Lower an `XIr` function body (slots 0..5, caller-saved) into a standalone x86-64 `List(XInstr)` ending in `Ret`.
 raw x86_lower_ir :: {body : XIr} -> List(XInstr) :=> {
 	let (_, code) := x86_lower_expr_at(body, 0, 0)
 	code ++ [XInstr.Ret]
 }
 
-/// Lower an `XIr` function body with 12 register slots (`0..5` caller-saved + `6..11` callee-saved `RBX..R15`).
+/// Lower an `XIr` function body with 12 register slots (`0..5` caller-saved + `6..11` callee-saved `RBX..R15`),
+/// register-direct ALU/SIB/fused-branch lowering, 12 dedicated `XMM4..XMM15`/`YMM4..YMM15` float/SIMD slots.
 raw x86_lower_ir_regs12 :: {body : XIr} -> List(XInstr) :=> {
 	let prologue := [
 		XInstr.Push(Reg.RBX), XInstr.Push(Reg.RBP), XInstr.Push(Reg.R12),
 		XInstr.Push(Reg.R13), XInstr.Push(Reg.R14), XInstr.Push(Reg.R15)
 	]
 	let epilogue := [
+		x_vzeroupper,
 		XInstr.Pop(Reg.R15), XInstr.Pop(Reg.R14), XInstr.Pop(Reg.R13),
 		XInstr.Pop(Reg.R12), XInstr.Pop(Reg.RBP), XInstr.Pop(Reg.RBX),
 		XInstr.Ret
 	]
-	let (_, code) := x86_lower_expr_at(body, 6, 6)
+	let (_, code) := x86_lower_fast_at(body, 6, 6)
 	prologue ++ code ++ epilogue
 }
 

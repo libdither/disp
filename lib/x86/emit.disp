@@ -64,6 +64,9 @@ raw let x86_mod64 := {n} => U64.low_nat(U64.of_nat(n), 6)
 
 // ---- 2. Pass 1: exact instruction byte length & PC-to-offset table
 
+raw let sse_rr_len := {xa, xb} =>
+	if (Xmm.is_ext(xa) || Xmm.is_ext(xb)) { 5 } else { 4 }
+
 raw let x86_instr_len_ext := {instr} =>
 	match instr {
 		DivU(_)                  => 3,
@@ -77,14 +80,26 @@ raw let x86_instr_len_ext := {instr} =>
 		MovqFromXmm(_, _)        => 5,
 		Cvtsi2sd(_, _)           => 5,
 		Cvttsd2si(_, _)          => 5,
-		Addsd(_, _)              => 4,
-		Subsd(_, _)              => 4,
-		Mulsd(_, _)              => 4,
-		Divsd(_, _)              => 4,
-		Sqrtsd(_, _)             => 4,
-		Ucomisd(_, _)            => 4,
+		Addsd(xa, xb)            => sse_rr_len(xa, xb),
+		Subsd(xa, xb)            => sse_rr_len(xa, xb),
+		Mulsd(xa, xb)            => sse_rr_len(xa, xb),
+		Divsd(xa, xb)            => sse_rr_len(xa, xb),
+		Sqrtsd(xa, xb)           => sse_rr_len(xa, xb),
+		Ucomisd(xa, xb)          => sse_rr_len(xa, xb),
 		MovsdLoad(_, base, _)    => if (Reg.lo(base) == 4) { 10 } else { 9 },
 		MovsdStore(base, _, _)   => if (Reg.lo(base) == 4) { 10 } else { 9 },
+		XmmOp(_, xa, xb)         => sse_rr_len(xa, xb),
+		XmmMemIdx(_, _, _, _, _, _) => 10,
+		AvxRrr(_, _, _, _)       => 5,
+		AvxImm(_, _, _, _, _)    => 6,
+		AvxMisc(op, _, b, _)     =>
+			match op {
+				0 => 5,
+				4 => 3,
+				5 => 3,
+				6 => 2,
+				_ => if (Reg.lo(b) == 4) { 10 } else { 9 },
+			},
 		_                        => 1,
 	}
 
@@ -163,6 +178,72 @@ raw let emit_mem_op := {op, reg, base, disp} => {
 	if (Reg.lo(base) == 4) { [r_b, op, mrm, 36, ...d4] } else { [r_b, op, mrm, ...d4] }
 }
 
+raw let emit_sse_rr := {pfx, op, xa, xb} => {
+	let mrm := x86_modrm(3, Xmm.lo(xa), Xmm.lo(xb))
+	if (Xmm.is_ext(xa) || Xmm.is_ext(xb)) {
+		[pfx, x86_rex(false, Xmm.is_ext(xa), false, Xmm.is_ext(xb)), 15, op, mrm]
+	} else {
+		[pfx, 15, op, mrm]
+	}
+}
+
+raw let emit_sse_sib := {op, xr, base, idx, sc_disp} => {
+	let (scale, disp) := sc_disp
+	let ss := match scale { 2 => 1, 4 => 2, 8 => 3, _ => 0 }
+	let r_b := x86_rex(false, Xmm.is_ext(xr), Reg.is_ext(idx), Reg.is_ext(base))
+	let mrm := x86_modrm(2, Xmm.lo(xr), 4)
+	let sib := ss * 64 + Reg.lo(idx) * 8 + Reg.lo(base)
+	[242, r_b, 15, op, mrm, sib, ...x86_u64_le32(U64.of_nat(disp))]
+}
+
+/// Build 3-byte VEX prefix `[0xC4, RXB|mmmmm, W|~vvvv|L|pp]`.
+raw let emit_vex3 := {r_ext, x_ext, b_ext, mmmmm, w, vvvv, l256, pp} => {
+	let b1_0 := if (r_ext) { mmmmm } else { 128 + mmmmm }
+	let b1_1 := if (x_ext) { b1_0 } else { 64 + b1_0 }
+	let b1 := if (b_ext) { b1_1 } else { 32 + b1_1 }
+	let b2_0 := raw_nat_sub(15, vvvv) * 8 + pp
+	let b2_1 := if (l256) { b2_0 + 4 } else { b2_0 }
+	let b2 := if (w) { b2_1 + 128 } else { b2_1 }
+	[196, b1, b2]
+}
+
+raw let emit_avx_rrr := {mmmmm, w, l256, op, yd, y1, y2} =>
+	emit_vex3(Xmm.is_ext(yd), false, Xmm.is_ext(y2), mmmmm, w, Xmm.code(y1), l256, 1)
+		++ [op, x86_modrm(3, Xmm.lo(yd), Xmm.lo(y2))]
+
+raw let emit_avx_mem := {mmmmm, op, yr, base, disp} => {
+	let v := emit_vex3(Xmm.is_ext(yr), false, Reg.is_ext(base), mmmmm, false, 0, true, 1)
+	let mrm := x86_modrm(2, Xmm.lo(yr), Reg.lo(base))
+	let d4 := x86_u64_le32(U64.of_nat(disp))
+	if (Reg.lo(base) == 4) { v ++ [op, mrm, 36, ...d4] } else { v ++ [op, mrm, ...d4] }
+}
+
+raw let emit_avx_sib := {op, yr, base, idx, sc_disp} => {
+	let (scale, disp) := sc_disp
+	let ss := match scale { 2 => 1, 4 => 2, 8 => 3, _ => 0 }
+	let v := emit_vex3(Xmm.is_ext(yr), Reg.is_ext(idx), Reg.is_ext(base), 1, false, 0, true, 1)
+	let mrm := x86_modrm(2, Xmm.lo(yr), 4)
+	let sib := ss * 64 + Reg.lo(idx) * 8 + Reg.lo(base)
+	v ++ [op, mrm, sib, ...x86_u64_le32(U64.of_nat(disp))]
+}
+
+raw let x86_emit_avx_rrr := {op, yd, y1, y2} =>
+	match op {
+		0  => emit_avx_rrr(1, false, true,  40,  yd, Xmm.XMM0, y2), // Vmovapd
+		1  => emit_avx_rrr(1, false, true,  88,  yd, y1, y2),       // Vaddpd
+		2  => emit_avx_rrr(1, false, true,  92,  yd, y1, y2),       // Vsubpd
+		3  => emit_avx_rrr(1, false, true,  89,  yd, y1, y2),       // Vmulpd
+		4  => emit_avx_rrr(1, false, true,  94,  yd, y1, y2),       // Vdivpd
+		5  => emit_avx_rrr(1, false, true,  81,  yd, Xmm.XMM0, y2), // Vsqrtpd
+		6  => emit_avx_rrr(1, false, true,  87,  yd, y1, y2),       // Vxorpd
+		7  => emit_avx_rrr(2, true,  true,  184, yd, y1, y2),       // Vfmadd231pd
+		8  => emit_avx_rrr(2, true,  true,  188, yd, y1, y2),       // Vfnmadd231pd
+		9  => emit_avx_rrr(2, false, true,  25,  yd, Xmm.XMM0, y2), // VbroadcastsdXmm
+		10 => emit_avx_rrr(1, false, false, 88,  yd, y1, y2),       // Vaddpd128
+		11 => emit_avx_rrr(1, false, false, 124, yd, y1, y2),       // Vhaddpd
+		_  => [144],
+	}
+
 raw let x86_emit_instr_ext := {instr} =>
 	match instr {
 		DivU(r) => [x86_rex(true, false, false, Reg.is_ext(r)), 247, x86_modrm(3, 6, Reg.lo(r))],
@@ -195,39 +276,66 @@ raw let x86_emit_instr_ext := {instr} =>
 			[r_b, 136, mrm, sib, ...x86_u64_le32(U64.of_nat(disp))]
 		},
 		MovqToXmm(xd, r) => [
-			102, x86_rex(true, false, false, Reg.is_ext(r)),
-			15, 110, x86_modrm(3, Xmm.code(xd), Reg.lo(r))
+			102, x86_rex(true, Xmm.is_ext(xd), false, Reg.is_ext(r)),
+			15, 110, x86_modrm(3, Xmm.lo(xd), Reg.lo(r))
 		],
 		MovqFromXmm(r, xs) => [
-			102, x86_rex(true, false, false, Reg.is_ext(r)),
-			15, 126, x86_modrm(3, Xmm.code(xs), Reg.lo(r))
+			102, x86_rex(true, Xmm.is_ext(xs), false, Reg.is_ext(r)),
+			15, 126, x86_modrm(3, Xmm.lo(xs), Reg.lo(r))
 		],
 		Cvtsi2sd(xd, r) => [
-			242, x86_rex(true, false, false, Reg.is_ext(r)),
-			15, 42, x86_modrm(3, Xmm.code(xd), Reg.lo(r))
+			242, x86_rex(true, Xmm.is_ext(xd), false, Reg.is_ext(r)),
+			15, 42, x86_modrm(3, Xmm.lo(xd), Reg.lo(r))
 		],
 		Cvttsd2si(r, xs) => [
-			242, x86_rex(true, Reg.is_ext(r), false, false),
-			15, 44, x86_modrm(3, Reg.lo(r), Xmm.code(xs))
+			242, x86_rex(true, Reg.is_ext(r), false, Xmm.is_ext(xs)),
+			15, 44, x86_modrm(3, Reg.lo(r), Xmm.lo(xs))
 		],
-		Addsd(xd, xs)   => [242, 15, 88, x86_modrm(3, Xmm.code(xd), Xmm.code(xs))],
-		Subsd(xd, xs)   => [242, 15, 92, x86_modrm(3, Xmm.code(xd), Xmm.code(xs))],
-		Mulsd(xd, xs)   => [242, 15, 89, x86_modrm(3, Xmm.code(xd), Xmm.code(xs))],
-		Divsd(xd, xs)   => [242, 15, 94, x86_modrm(3, Xmm.code(xd), Xmm.code(xs))],
-		Sqrtsd(xd, xs)  => [242, 15, 81, x86_modrm(3, Xmm.code(xd), Xmm.code(xs))],
-		Ucomisd(xa, xb) => [102, 15, 46, x86_modrm(3, Xmm.code(xa), Xmm.code(xb))],
+		Addsd(xd, xs)    => emit_sse_rr(242, 88, xd, xs),
+		Subsd(xd, xs)    => emit_sse_rr(242, 92, xd, xs),
+		Mulsd(xd, xs)    => emit_sse_rr(242, 89, xd, xs),
+		Divsd(xd, xs)    => emit_sse_rr(242, 94, xd, xs),
+		Sqrtsd(xd, xs)   => emit_sse_rr(242, 81, xd, xs),
+		Ucomisd(xa, xb)  => emit_sse_rr(102, 46, xa, xb),
 		MovsdLoad(xd, base, disp) => {
-			let r_b := x86_rex(false, false, false, Reg.is_ext(base))
-			let mrm := x86_modrm(2, Xmm.code(xd), Reg.lo(base))
+			let r_b := x86_rex(false, Xmm.is_ext(xd), false, Reg.is_ext(base))
+			let mrm := x86_modrm(2, Xmm.lo(xd), Reg.lo(base))
 			let d4 := x86_u64_le32(U64.of_nat(disp))
 			if (Reg.lo(base) == 4) { [242, r_b, 15, 16, mrm, 36, ...d4] } else { [242, r_b, 15, 16, mrm, ...d4] }
 		},
 		MovsdStore(base, disp, xs) => {
-			let r_b := x86_rex(false, false, false, Reg.is_ext(base))
-			let mrm := x86_modrm(2, Xmm.code(xs), Reg.lo(base))
+			let r_b := x86_rex(false, Xmm.is_ext(xs), false, Reg.is_ext(base))
+			let mrm := x86_modrm(2, Xmm.lo(xs), Reg.lo(base))
 			let d4 := x86_u64_le32(U64.of_nat(disp))
 			if (Reg.lo(base) == 4) { [242, r_b, 15, 17, mrm, 36, ...d4] } else { [242, r_b, 15, 17, mrm, ...d4] }
 		},
+		XmmOp(op, xa, xb) =>
+			if (is_zero(op)) { emit_sse_rr(242, 16, xa, xb) } else { emit_sse_rr(102, 87, xa, xb) },
+		XmmMemIdx(op, xr, base, idx, scale, disp) =>
+			match op {
+				0 => emit_sse_sib(16, xr, base, idx, (scale, disp)),
+				1 => emit_sse_sib(17, xr, base, idx, (scale, disp)),
+				2 => emit_avx_sib(16, xr, base, idx, (scale, disp)),
+				_ => emit_avx_sib(17, xr, base, idx, (scale, disp)),
+			},
+		AvxRrr(op, yd, y1, y2) => x86_emit_avx_rrr(op, yd, y1, y2),
+		AvxImm(op, yd, y1, y2, imm) =>
+			if (is_zero(op)) { emit_avx_rrr(1, false, true, 194, yd, y1, y2) ++ [imm] }
+			else {
+				emit_vex3(Xmm.is_ext(y1), false, Xmm.is_ext(yd), 3, false, 0, true, 1)
+					++ [25, x86_modrm(3, Xmm.lo(y1), Xmm.lo(yd)), imm]
+			},
+		AvxMisc(op, xr, r, disp) =>
+			match op {
+				0 => emit_vex3(Reg.is_ext(r), false, Xmm.is_ext(xr), 1, false, 0, true, 1) ++ [80, x86_modrm(3, Reg.lo(r), Xmm.lo(xr))],
+				1 => emit_avx_mem(2, 25, xr, r, disp),
+				2 => emit_avx_mem(1, 16, xr, r, disp),
+				3 => emit_avx_mem(1, 17, xr, r, disp),
+				4 => [197, 248, 119],
+				5 => [x86_rex(true, false, false, Reg.is_ext(r)), 247, x86_modrm(3, 4, Reg.lo(r))],
+				6 => [15, 5],
+				_ => [144],
+			},
 		_ => [144],
 	}
 

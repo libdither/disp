@@ -1488,12 +1488,22 @@ mod tests {
             pin_core: None,
             sandbox_timeout_ms: None,
         };
-        let r200 = bench_x86_cycles(&code, &[200], &[], &opts).unwrap();
-        let r600 = bench_x86_cycles(&code, &[600], &[], &opts).unwrap();
-        assert_eq!(r200.value, 200);
-        assert_eq!(r600.value, 600);
-        assert!(r200.median_cycles > 50.0);
-        assert!(r600.net_cycles > r200.net_cycles * 1.8);
+        // Pre-warm the core out of idle P-state before timing under constant-rate RDTSCP,
+        // and use a 10x iteration ratio (400 vs 4000) so DVFS transitions cannot invert scaling.
+        let _ = bench_x86_cycles(&code, &[4000], &[], &X86BenchOpts {
+            warmup: 32,
+            samples: 4,
+            inner_reps: 4,
+            align_offsets: vec![0],
+            pin_core: None,
+            sandbox_timeout_ms: None,
+        });
+        let r400 = bench_x86_cycles(&code, &[400], &[], &opts).unwrap();
+        let r4000 = bench_x86_cycles(&code, &[4000], &[], &opts).unwrap();
+        assert_eq!(r400.value, 400);
+        assert_eq!(r4000.value, 4000);
+        assert!(r400.median_cycles > 50.0);
+        assert!(r4000.net_cycles > r400.net_cycles * 3.0);
     }
 
     #[test]
