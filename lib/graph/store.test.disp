@@ -1,0 +1,60 @@
+// Unit tests for pure-Disp content-addressed GraphStore & Gödel–Löb auditor (`lib/graph/store.disp`).
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+open use raw "store.disp"
+
+// 1. Content-addressed TermNode + Unison namespace + deduplication
+raw let r1 := graph_put_term(graph_empty, "three", 3)
+raw let id_three := r1.fst
+raw let gs1 := graph_set_name(r1.snd, "std.three", id_three)
+test graph_resolve_name(gs1, "std.three").fst = id_three
+test graph_get_blob(gs1, id_three).fst = 3
+// Identical tree content hashes identically even under a different label
+raw let r1b := graph_put_term(gs1, "trois", 3)
+test r1b.fst = id_three
+
+// 2. Gödel–Löb acyclicity auditor & logical anchor cuts
+raw let rc_lean := graph_put_checker(gs1, "Lean4", true, "lean4-ext")
+raw let id_lean := rc_lean.fst
+raw let rc_hfull := graph_put_checker(rc_lean.snd, "H_FULL", false, "hfull-term")
+raw let id_hfull := rc_hfull.fst
+raw let rc_x86 := graph_put_checker(rc_hfull.snd, "x86-tv", false, "x86tv-term")
+raw let id_x86 := rc_x86.fst
+raw let gs2 := rc_x86.snd
+
+// Valid DAG: Lean4 -> H_FULL -> x86-tv
+raw let p1 := graph_add_soundness_proof(gs2, id_lean, id_hfull, "Sound.lean")
+test p1.fst = "Ok"
+raw let p2 := graph_add_soundness_proof(p1.snd, id_hfull, id_x86, "verify_laws.disp")
+test p2.fst = "Ok"
+raw let gs3 := p2.snd
+
+// Self-loop and back-edge MUST be rejected (Gödel–Löb invariant)
+test graph_add_soundness_proof(gs3, id_x86, id_x86, "bogus-self").fst = "Err"
+test graph_add_soundness_proof(gs3, id_x86, id_lean, "bogus-cycle").fst = "Err"
+test graph_has_soundness_cycle(gs3) = false
+
+// Logical anchor cut for x86-tv is `[Lean4]`
+test graph_logical_anchors(gs3, id_x86) = [id_lean]
+test graph_audit_node(gs3, [id_lean], id_x86) = "Anchored"
+test graph_audit_node(gs3, [], id_x86) = "Unproved"
+
+// 3. Red-team CEGIS refutation overrides anchoring
+raw let gs_ref := graph_put_edge(gs3, graph_mk_edge("refutes", "cegis", id_x86, "cex=42"))
+test graph_audit_node(gs_ref, [id_lean], id_x86) = "Refuted"
+
+// 4. Policy-gated 2-hop spotwise execution (`runner --simulates--> view --refines--> term`)
+raw let rm_cpu := graph_put_machine(gs3, "x86-64-cpu", true, "x86-64")
+raw let id_cpu := rm_cpu.fst
+raw let rv := graph_put_view(rm_cpu.snd, "three@x86", "x86-64", "abc123", 12)
+raw let id_view := rv.fst
+raw let gs4 := graph_put_edge(graph_put_edge(rv.snd, graph_mk_edge("refines", id_view, id_three, "tv")), graph_mk_edge("simulates", id_cpu, id_view, "native"))
+test graph_find_spotwise_runner(gs4, [id_cpu], id_three) = pair("Some", pair(id_view, id_cpu))
+test graph_find_spotwise_runner(gs4, [], id_three) = pair("None", t)
+
+// 5. Unison-style module elaboration snapshot caching
+raw let rs := graph_put_snapshot(gs4, "src-hash-1", ["dep-a"], [pair("three", 3)])
+raw let gs5 := rs.snd
+test graph_get_snapshot(gs5, "src-hash-1", ["dep-a"]) = pair("Some", [pair("three", 3)])
+test graph_get_snapshot(gs5, "src-hash-1", ["dep-b"]) = pair("None", t)

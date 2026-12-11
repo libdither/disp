@@ -102,6 +102,52 @@ raw let rec meta_find_params := {ms} =>
 	else if (is_fork(ms.head) && ms.head.fst == "Params") { t(ms.head.snd) }
 	else { meta_find_params(ms.tail) }
 
+raw let rec extract_rectype_defaults_fields := {fs, rt_fields} =>
+	if (rt_fields.is_nil) { [] }
+	else {
+		let (fnm, slot) := rt_fields.head
+		let rest := extract_rectype_defaults_fields(fs, rt_fields.tail)
+		if (is_fork(slot) && slot.fst == "OptTyDef") {
+			let rv := eval_expr_in(fs, slot.snd.snd)
+			if (rv.fst == "Ok") { cons(pair(fnm, rv.snd.fst), rest) } else { rest }
+		} else { rest }
+	}
+
+raw let rec extract_rectype_defaults := {fs, e} => {
+	let (tag, pay) := e
+	if (tag == "RecType") { extract_rectype_defaults_fields(fs, pay) }
+	else if (tag == "App") {
+		let l := extract_rectype_defaults(fs, pay.fst)
+		let r := extract_rectype_defaults(fs, pay.snd)
+		st_append(l, r)
+	} else if (tag == "Lam") {
+		extract_rectype_defaults(fs, pay.snd)
+	} else { [] }
+}
+
+raw let rec bundle_entries_to_params := {es, dflts} =>
+	if (es.is_nil) { [] }
+	else {
+		let (nm, rest) := es.head
+		let meta := rest.snd.snd
+		let ps_opt := meta_find_params(meta)
+		let tail_p := bundle_entries_to_params(es.tail, dflts)
+		if (is_stem(ps_opt)) { cons(pair(pair("__params__", nm), pair(ps_opt.fst, dflts)), tail_p) }
+		else { tail_p }
+	}
+
+raw let rec bundle_entries_to_verifs := {es, acc} =>
+	if (es.is_nil) { acc }
+	else {
+		let (nm, rest) := es.head
+		let val := rest.fst
+		let opt_ty := rest.snd.fst
+		let acc1 :=
+			if (is_fork(opt_ty) && opt_ty.fst == "Some") { cons(pair(nm, pair(val, opt_ty.snd)), acc) }
+			else { acc }
+		bundle_entries_to_verifs(es.tail, acc1)
+	}
+
 raw let rec bundle_mk_payload := {nm, xs} =>
 	if (xs.tail.is_nil) { cir_var(nm) }
 	else { cir_app(cir_app(cir_lit(t), cir_var(nm)), bundle_mk_payload(cons(118, nm), xs.tail)) }
@@ -198,9 +244,10 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_rec_fields, is_
 		not(fs_raw_mode(fs)) &&
 		(is_stem(existing_g) || is_stem(opt_guard_tree) || dg_shadowed || let_shadowed)
 
-	// Optional type expression compilation (only when checked `:` and not `raw_mode`)
+	// Optional type expression compilation (only when checked `:`, not `raw_mode`, and a checker/Pi is in scope)
+	let has_checker_scope := is_stem(st_lookup(bindings, "elab_settings")) || is_stem(st_lookup(bindings, "Pi"))
 	let r_ty :=
-		if (not(fs_raw_mode(fs)) && is_stem(opt_ty_e)) {
+		if (not(fs_raw_mode(fs)) && has_checker_scope && is_stem(opt_ty_e)) {
 			let rt := eval_expr_in(fs, opt_ty_e.fst)
 			if (rt.fst != "Ok") { rt } else { pair("Ok", t(rt.snd.fst)) }
 		} else { pair("Ok", t) }
@@ -414,13 +461,14 @@ raw front_step :: {fs : Tree} -> Tree :=>
 					if (is_abs && not(hyps_rev.is_nil)) {
 						abstract_exports_go(st_rev(hyps_rev), raw_exports)
 					} else { raw_exports }
-				let art := mk_mod_art_full(
+				let art := mk_mod_art_all(
 					final_exports,
 					fs_rec_meta(fs),
 					st_rev(fs_tests_rev(fs)),
 					st_rev(fs_deltas_rev(fs)),
 					fs_core_map(fs),
-					fs_export_cirs(fs)
+					fs_export_cirs(fs),
+					fs_bindings(fs)
 				)
 				step_done(art)
 			}
@@ -498,11 +546,16 @@ raw front_step :: {fs : Tree} -> Tree :=>
 						if (is_fork(bval) && bval.fst == "Bundle") {
 							let kvs := bundle_entries_to_kvs(bval.snd)
 							let tvs := bundle_entries_to_tagvals(bval.snd)
+							let dflts := extract_rectype_defaults(fs, pay)
+							let pms := bundle_entries_to_params(bval.snd, dflts)
 							let bindings1 := st_splice_bindings(kvs, fs_bindings(fs))
 							let exports1 := st_splice_bindings(kvs, fs_exports_rev(fs))
-							let rec_meta1 := st_splice_bindings(tvs, fs_rec_meta(fs))
+							let rec_meta1 := st_splice_bindings(st_append(tvs, pms), fs_rec_meta(fs))
 							let core_map1 := bundle_entries_to_core(bval.snd, fs_core_map(fs))
-							let fs1 := fs_set(fs_set(fs_set(fs_set(fs_set(fs, 0, bindings1), 1, exports1), 2, rec_meta1), 5, rest), 15, core_map1)
+							let verifs1 :=
+								if (fs_raw_mode(fs)) { fs_pending_verifs(fs) }
+								else { bundle_entries_to_verifs(bval.snd, fs_pending_verifs(fs)) }
+							let fs1 := fs_set(fs_set(fs_set(fs_set(fs_set(fs_set(fs, 0, bindings1), 1, exports1), 2, rec_meta1), 5, rest), 6, verifs1), 15, core_map1)
 							step_emit_item(pair("Export", "bundle"), fs1)
 						} else if (is_fork(bval) && bval.fst == "BundleError") {
 							step_failed(bval.snd)

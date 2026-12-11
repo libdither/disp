@@ -1,0 +1,15 @@
+// Tests for pure-Disp FIPS 180-4 SHA-256 and canonical Merkle tree hasher (`lib/crypto/sha256.disp`).
+open use raw "../prelude.disp"
+open use raw "../raw_util.disp"
+open use raw "sha256.disp"
+
+// Standard FIPS 180-4 test vectors (empty, 1-block, multi-block)
+test sha256_hex("") = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+test sha256_hex("abc") = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+test sha256_hex("L") = "72dfcfb0c470ac255cde83fb8fe38de8a128188e03ea5ba5b2a93adbea1062fa"
+test sha256_hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") = "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+
+// Canonical Merkle tree hashes match `core/export.ts` / `core/kernel.lock.json`
+test merkle_hash_tree(t) = "72dfcfb0c470ac255cde83fb8fe38de8a128188e03ea5ba5b2a93adbea1062fa"
+test merkle_hash_tree(t(t)) = sha256_hex(raw_append("S:", merkle_hash_tree(t)))
+test merkle_hash_tree(pair(t, t(t))) = sha256_hex(raw_str_concat(["F:", merkle_hash_tree(t), ":", merkle_hash_tree(t(t))]))

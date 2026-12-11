@@ -160,6 +160,9 @@ raw let rec pretty_go := {mode, x} =>
 		} else if (tag == "Arrow") {
 			let (a, b) := pay
 			"(" ++ pretty_go(0, a) ++ " -> " ++ pretty_go(0, b) ++ ")"
+		} else if (tag == "ImplicitBinder") {
+			let (ps, body) := pay
+			"[" ++ join_comma_strs(ps) ++ "] -> " ++ pretty_go(0, body)
 		} else if (tag == "Pi" || tag == "PiEnd") {
 			let (ps_s, cod_e) := pretty_go(7, x)
 			"{" ++ ps_s ++ "} -> " ++ pretty_go(0, cod_e)
@@ -178,8 +181,14 @@ raw let rec pretty_go := {mode, x} =>
 	} else if (mode == 3) {
 		if (x == []) { [] }
 		else {
-			let (nm, opt_ty) := x.head
-			let part := if (is_stem(opt_ty)) { nm ++ " : " ++ pretty_go(0, opt_ty.fst) } else { nm }
+			let (nm, slot) := x.head
+			let part :=
+				if (is_fork(slot) && slot.fst == "OptTyDef") {
+					let (opt_ty, df_e) := slot.snd
+					let base := if (is_stem(opt_ty)) { nm ++ " : " ++ pretty_go(0, opt_ty.fst) } else { nm }
+					base ++ " := " ++ pretty_go(0, df_e)
+				} else if (is_stem(slot)) { nm ++ " : " ++ pretty_go(0, slot.fst) }
+				else { nm }
 			if (x.tail == []) { part } else { part ++ ", " ++ pretty_go(3, x.tail) }
 		}
 	} else if (mode == 4) {
