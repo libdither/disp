@@ -9,83 +9,239 @@ raw open use raw "../list.disp"
 raw open use raw "../raw_util.disp"
 raw open use raw "../wasm/u64.disp"
 
-// ---- 1. Exact 32-bit Bit-Tree Primitives (`U32`)
+// ---- 1. Exact 32-bit Bit-Tree Primitives (`U32`) — Barrel Rotator/Shifter & Carry-Chain Adder
 
-raw let rec u32_not := {a} => triage(false, {_} => true, {lo, hi} => pair(u32_not(lo), u32_not(hi)), a)
-raw let rec u32_and := {a, b} => triage(b, {_} => false, {lo, hi} => pair(u32_and(lo, b.fst), u32_and(hi, b.snd)), a)
-raw let rec u32_xor := {a, b} => triage(not(b), {_} => b, {lo, hi} => pair(u32_xor(lo, b.fst), u32_xor(hi, b.snd)), a)
+raw let u4_add_c := {a, b, cin} => {
+	let ((a0, a1), (a2, a3)) := a
+	let ((b0, b1), (b2, b3)) := b
+	let s0 := if (cin) { a0 == b0 } else { a0 != b0 }
+	let c0 := if (cin) { a0 || b0 } else { a0 && b0 }
+	let s1 := if (c0) { a1 == b1 } else { a1 != b1 }
+	let c1 := if (c0) { a1 || b1 } else { a1 && b1 }
+	let s2 := if (c1) { a2 == b2 } else { a2 != b2 }
+	let c2 := if (c1) { a2 || b2 } else { a2 && b2 }
+	let s3 := if (c2) { a3 == b3 } else { a3 != b3 }
+	let c3 := if (c2) { a3 || b3 } else { a3 && b3 }
+	pair(pair(pair(s0, s1), pair(s2, s3)), c3)
+}
 
-raw let rec u32_add_c := {z, a, b, c} =>
-	if (is_fork(a)) {
-		if (not(c) && b == z) { pair(a, false) }
-		else if (not(c) && a == z) { pair(b, false) }
-		else {
-			let lo := u32_add_c(z.fst, a.fst, b.fst, c)
-			let hi := u32_add_c(z.fst, a.snd, b.snd, lo.snd)
-			pair(pair(lo.fst, hi.fst), hi.snd)
-		}
-	}
-	else if (a) { pair(not(u32_xor(b, c)), b || c) }
-	else { pair(u32_xor(b, c), b && c) }
+raw let u8_add_c := {a, b, cin} => {
+	let (r0, c0) := u4_add_c(a.fst, b.fst, cin)
+	let (r1, c1) := u4_add_c(a.snd, b.snd, c0)
+	pair(pair(r0, r1), c1)
+}
 
-raw let u32_add := {a, b} => u32_add_c(u32_zero, a, b, false).fst
+raw let u16_add_c := {a, b, cin} => {
+	let (r0, c0) := u8_add_c(a.fst, b.fst, cin)
+	let (r1, c1) := u8_add_c(a.snd, b.snd, c0)
+	pair(pair(r0, r1), c1)
+}
 
-raw let rec u32_shift_down := {d, fill, w} =>
-	if (is_zero(d)) { pair(fill, w) }
-	else {
-		let hi := u32_shift_down(nat_pred(d), fill, w.snd)
-		let lo := u32_shift_down(nat_pred(d), hi.snd, w.fst)
-		pair(pair(lo.fst, hi.fst), lo.snd)
-	}
+raw let u32_add := {a, b} => {
+	let (r0, c0) := u16_add_c(a.fst, b.fst, false)
+	let (r1, _) := u16_add_c(a.snd, b.snd, c0)
+	pair(r0, r1)
+}
 
-raw let rec u32_lowest_block := {d, w} =>
-	if (is_zero(d)) { w } else { u32_lowest_block(nat_pred(d), w.fst) }
+raw let u4_shr1_c := {n, hi1} => {
+	let ((b0, b1), (b2, b3)) := n
+	pair(pair(pair(b1, b2), pair(b3, hi1)), b0)
+}
 
-raw let u32_rotr_pow := {d, w} => u32_shift_down(d, u32_lowest_block(d, w), w).fst
-raw let u32_shr1 := {w} => u32_shift_down(5, false, w).fst
-raw let u32_shr2 := {w} => u32_shift_down(4, u2_zero, w).fst
-raw let u32_shr8 := {w} => u32_shift_down(2, u8_zero, w).fst
-raw let u32_rotr1 := {w} => u32_rotr_pow(5, w)
-raw let u32_rotr2 := {w} => u32_rotr_pow(4, w)
-raw let u32_rotr4 := {w} => u32_rotr_pow(3, w)
-raw let u32_rotr8 := {w} => u32_rotr_pow(2, w)
+raw let u8_shr1_c := {b, hi1} => {
+	let (n0, n1) := b
+	let (nn1, c1) := u4_shr1_c(n1, hi1)
+	let (nn0, c0) := u4_shr1_c(n0, c1)
+	pair(pair(nn0, nn1), c0)
+}
+
+raw let u8_shr2_c := {b, hi2} => {
+	let ((p0, p1), (p2, p3)) := b
+	pair(pair(pair(p1, p2), pair(p3, hi2)), p0)
+}
+
+raw let u32_shr1_with := {w, hi1} => {
+	let ((b0, b1), (b2, b3)) := w
+	let (nb3, c3) := u8_shr1_c(b3, hi1)
+	let (nb2, c2) := u8_shr1_c(b2, c3)
+	let (nb1, c1) := u8_shr1_c(b1, c2)
+	let (nb0, _) := u8_shr1_c(b0, c1)
+	pair(pair(nb0, nb1), pair(nb2, nb3))
+}
+
+raw let u32_shr2_with := {w, hi2} => {
+	let ((b0, b1), (b2, b3)) := w
+	let (nb3, c3) := u8_shr2_c(b3, hi2)
+	let (nb2, c2) := u8_shr2_c(b2, c3)
+	let (nb1, c1) := u8_shr2_c(b1, c2)
+	let (nb0, _) := u8_shr2_c(b0, c1)
+	pair(pair(nb0, nb1), pair(nb2, nb3))
+}
+
+raw let u32_rotr1 := {w} => u32_shr1_with(w, w.fst.fst.fst.fst.fst)
+raw let u32_shr1 := {w} => u32_shr1_with(w, false)
+raw let u32_rotr2 := {w} => u32_shr2_with(w, w.fst.fst.fst.fst)
+raw let u32_shr2 := {w} => u32_shr2_with(w, pair(false, false))
+
+raw let u32_rotr4 := {w} => {
+	let ((b0, b1), (b2, b3)) := w
+	let nb0 := pair(b0.snd, b1.fst)
+	let nb1 := pair(b1.snd, b2.fst)
+	let nb2 := pair(b2.snd, b3.fst)
+	let nb3 := pair(b3.snd, b0.fst)
+	pair(pair(nb0, nb1), pair(nb2, nb3))
+}
+
+raw let u32_rotr8 := {w} => {
+	let ((b0, b1), (b2, b3)) := w
+	pair(pair(b1, b2), pair(b3, b0))
+}
+
+raw let u32_shr8 := {w} => {
+	let ((b0, b1), (b2, b3)) := w
+	pair(pair(b1, b2), pair(b3, u8_zero))
+}
+
 raw let u32_rotr16 := {w} => pair(w.snd, w.fst)
 
-// SHA-256 bit-mixing functions
-raw let sha_Sigma0 := {x} => {
-	let r2 := u32_rotr2(x)
-	let r13 := u32_rotr1(u32_rotr4(u32_rotr8(x)))
-	let r22 := u32_rotr2(u32_rotr4(u32_rotr16(x)))
-	u32_xor(u32_xor(r2, r13), r22)
+raw let u4_xor3 := {x, y, z} => {
+	let ((x0, x1), (x2, x3)) := x
+	let ((y0, y1), (y2, y3)) := y
+	let ((z0, z1), (z2, z3)) := z
+	let r0 := if (x0) { y0 == z0 } else { y0 != z0 }
+	let r1 := if (x1) { y1 == z1 } else { y1 != z1 }
+	let r2 := if (x2) { y2 == z2 } else { y2 != z2 }
+	let r3 := if (x3) { y3 == z3 } else { y3 != z3 }
+	pair(pair(r0, r1), pair(r2, r3))
 }
 
-raw let sha_Sigma1 := {x} => {
-	let r6 := u32_rotr2(u32_rotr4(x))
-	let r11 := u32_rotr1(u32_rotr2(u32_rotr8(x)))
-	let r25 := u32_rotr1(u32_rotr8(u32_rotr16(x)))
-	u32_xor(u32_xor(r6, r11), r25)
+raw let u8_xor3 := {x, y, z} => pair(u4_xor3(x.fst, y.fst, z.fst), u4_xor3(x.snd, y.snd, z.snd))
+raw let u16_xor3 := {x, y, z} => pair(u8_xor3(x.fst, y.fst, z.fst), u8_xor3(x.snd, y.snd, z.snd))
+raw let u32_xor3 := {x, y, z} => pair(u16_xor3(x.fst, y.fst, z.fst), u16_xor3(x.snd, y.snd, z.snd))
+
+raw let sha_Sigma0 := {w} =>
+	u32_xor3(
+		u32_rotr2(w),
+		u32_rotr1(u32_rotr4(u32_rotr8(w))),
+		u32_rotr2(u32_rotr4(u32_rotr16(w)))
+	)
+
+raw let sha_Sigma1 := {w} =>
+	u32_xor3(
+		u32_rotr2(u32_rotr4(w)),
+		u32_rotr1(u32_rotr2(u32_rotr8(w))),
+		u32_rotr1(u32_rotr8(u32_rotr16(w)))
+	)
+
+raw let sha_sigma0 := {w} =>
+	u32_xor3(
+		u32_rotr1(u32_rotr2(u32_rotr4(w))),
+		u32_rotr2(u32_rotr16(w)),
+		u32_shr1(u32_shr2(w))
+	)
+
+raw let sha_sigma1 := {w} =>
+	u32_xor3(
+		u32_rotr1(u32_rotr16(w)),
+		u32_rotr1(u32_rotr2(u32_rotr16(w))),
+		u32_shr2(u32_shr8(w))
+	)
+
+raw let u4_ch := {x, y, z} => {
+	let ((x0, x1), (x2, x3)) := x
+	let ((y0, y1), (y2, y3)) := y
+	let ((z0, z1), (z2, z3)) := z
+	pair(
+		pair(if (x0) { y0 } else { z0 }, if (x1) { y1 } else { z1 }),
+		pair(if (x2) { y2 } else { z2 }, if (x3) { y3 } else { z3 })
+	)
 }
 
-raw let sha_sigma0 := {x} => {
-	let r7 := u32_rotr1(u32_rotr2(u32_rotr4(x)))
-	let r18 := u32_rotr2(u32_rotr16(x))
-	let s3 := u32_shr1(u32_shr2(x))
-	u32_xor(u32_xor(r7, r18), s3)
+raw let u8_ch := {x, y, z} => pair(u4_ch(x.fst, y.fst, z.fst), u4_ch(x.snd, y.snd, z.snd))
+raw let u16_ch := {x, y, z} => pair(u8_ch(x.fst, y.fst, z.fst), u8_ch(x.snd, y.snd, z.snd))
+raw let sha_ch := {x, y, z} => pair(u16_ch(x.fst, y.fst, z.fst), u16_ch(x.snd, y.snd, z.snd))
+
+raw let u4_maj := {x, y, z} => {
+	let ((x0, x1), (x2, x3)) := x
+	let ((y0, y1), (y2, y3)) := y
+	let ((z0, z1), (z2, z3)) := z
+	pair(
+		pair(if (x0) { y0 || z0 } else { y0 && z0 }, if (x1) { y1 || z1 } else { y1 && z1 }),
+		pair(if (x2) { y2 || z2 } else { y2 && z2 }, if (x3) { y3 || z3 } else { y3 && z3 })
+	)
 }
 
-raw let sha_sigma1 := {x} => {
-	let r17 := u32_rotr1(u32_rotr16(x))
-	let r19 := u32_rotr1(u32_rotr2(u32_rotr16(x)))
-	let s10 := u32_shr2(u32_shr8(x))
-	u32_xor(u32_xor(r17, r19), s10)
-}
-
-raw let sha_ch := {x, y, z} => u32_xor(u32_and(x, y), u32_and(u32_not(x), z))
-raw let sha_maj := {x, y, z} => u32_xor(u32_xor(u32_and(x, y), u32_and(x, z)), u32_and(y, z))
+raw let u8_maj := {x, y, z} => pair(u4_maj(x.fst, y.fst, z.fst), u4_maj(x.snd, y.snd, z.snd))
+raw let u16_maj := {x, y, z} => pair(u8_maj(x.fst, y.fst, z.fst), u8_maj(x.snd, y.snd, z.snd))
+raw let sha_maj := {x, y, z} => pair(u16_maj(x.fst, y.fst, z.fst), u16_maj(x.snd, y.snd, z.snd))
 
 // ---- 2. Byte / Word / Hex Encodings
 
-raw let u8_of_nat := {n} => Bits.of_nat(u8_zero, n).fst
+raw let u8_of_nat_slow := {n} => {
+	let b7 := nat_le(128, n)
+	let n6 := if (b7) { raw_nat_sub(n, 128) } else { n }
+	let b6 := nat_le(64, n6)
+	let n5 := if (b6) { raw_nat_sub(n6, 64) } else { n6 }
+	let b5 := nat_le(32, n5)
+	let n4 := if (b5) { raw_nat_sub(n5, 32) } else { n5 }
+	let b4 := nat_le(16, n4)
+	let n3 := if (b4) { raw_nat_sub(n4, 16) } else { n4 }
+	let b3 := nat_le(8, n3)
+	let n2 := if (b3) { raw_nat_sub(n3, 8) } else { n3 }
+	let b2 := nat_le(4, n2)
+	let n1 := if (b2) { raw_nat_sub(n2, 4) } else { n2 }
+	let b1 := nat_le(2, n1)
+	let n0 := if (b1) { raw_nat_sub(n1, 2) } else { n1 }
+	let b0 := not(is_zero(n0))
+	pair(pair(pair(b0, b1), pair(b2, b3)), pair(pair(b4, b5), pair(b6, b7)))
+}
+
+raw let U8_48  := u8_of_nat_slow(48)
+raw let U8_49  := u8_of_nat_slow(49)
+raw let U8_50  := u8_of_nat_slow(50)
+raw let U8_51  := u8_of_nat_slow(51)
+raw let U8_52  := u8_of_nat_slow(52)
+raw let U8_53  := u8_of_nat_slow(53)
+raw let U8_54  := u8_of_nat_slow(54)
+raw let U8_55  := u8_of_nat_slow(55)
+raw let U8_56  := u8_of_nat_slow(56)
+raw let U8_57  := u8_of_nat_slow(57)
+raw let U8_58  := u8_of_nat_slow(58)
+raw let U8_70  := u8_of_nat_slow(70)
+raw let U8_76  := u8_of_nat_slow(76)
+raw let U8_83  := u8_of_nat_slow(83)
+raw let U8_97  := u8_of_nat_slow(97)
+raw let U8_98  := u8_of_nat_slow(98)
+raw let U8_99  := u8_of_nat_slow(99)
+raw let U8_100 := u8_of_nat_slow(100)
+raw let U8_101 := u8_of_nat_slow(101)
+raw let U8_102 := u8_of_nat_slow(102)
+raw let U8_128 := u8_of_nat_slow(128)
+
+raw let u8_of_nat := {n} =>
+	if (is_zero(n)) { u8_zero }
+	else if (n == 48) { U8_48 }
+	else if (n == 49) { U8_49 }
+	else if (n == 50) { U8_50 }
+	else if (n == 51) { U8_51 }
+	else if (n == 52) { U8_52 }
+	else if (n == 53) { U8_53 }
+	else if (n == 54) { U8_54 }
+	else if (n == 55) { U8_55 }
+	else if (n == 56) { U8_56 }
+	else if (n == 57) { U8_57 }
+	else if (n == 97) { U8_97 }
+	else if (n == 98) { U8_98 }
+	else if (n == 99) { U8_99 }
+	else if (n == 100) { U8_100 }
+	else if (n == 101) { U8_101 }
+	else if (n == 102) { U8_102 }
+	else if (n == 128) { U8_128 }
+	else if (n == 58) { U8_58 }
+	else if (n == 70) { U8_70 }
+	else if (n == 83) { U8_83 }
+	else if (n == 76) { U8_76 }
+	else { u8_of_nat_slow(n) }
 
 raw let u32_be := {b0, b1, b2, b3} =>
 	pair(pair(u8_of_nat(b3), u8_of_nat(b2)), pair(u8_of_nat(b1), u8_of_nat(b0)))
@@ -186,10 +342,13 @@ raw let rec sha_expand_w := {rem, w_rev} =>
 	if (is_zero(rem)) { raw_rev(w_rev) }
 	else {
 		// head is W[t-1]: index 1 = W[t-2], index 6 = W[t-7], index 14 = W[t-15], index 15 = W[t-16]
-		let w_m2 := raw_nth(w_rev, 1)
-		let w_m7 := raw_nth(w_rev, 6)
-		let w_m15 := raw_nth(w_rev, 14)
-		let w_m16 := raw_nth(w_rev, 15)
+		let w1 := w_rev.tail
+		let w_m2 := w1.head
+		let w6 := w1.tail.tail.tail.tail.tail
+		let w_m7 := w6.head
+		let w14 := w6.tail.tail.tail.tail.tail.tail.tail.tail
+		let w_m15 := w14.head
+		let w_m16 := w14.tail.head
 		let wt := u32_add(u32_add(sha_sigma1(w_m2), w_m7), u32_add(sha_sigma0(w_m15), w_m16))
 		sha_expand_w(nat_pred(rem), cons(wt, w_rev))
 	}
@@ -268,3 +427,128 @@ raw merkle_hash_tree_memo :: {x : Tree, memo : List(Tree)} -> Pair(String, List(
 	merkle_hash_memo(memo, x)
 
 raw merkle_hash_tree :: {x : Tree} -> String :=> merkle_hash_memo([], x).fst
+
+// ---- 6. 1024-Bucket Persistent Memo & Budgeted Iterative Merkle Stepper (GC-safe for huge DAGs)
+
+raw sha256_memo_empty :: Tree := {
+	let b1 := pair([], [])
+	let b2 := pair(b1, b1)
+	let b3 := pair(b2, b2)
+	let b4 := pair(b3, b3)
+	let b5 := pair(b4, b4)
+	let b6 := pair(b5, b5)
+	let b7 := pair(b6, b6)
+	let b8 := pair(b7, b7)
+	let b9 := pair(b8, b8)
+	pair(b9, b9)
+}
+
+raw let sha256_shape_bits := {x} => {
+	let b0 := is_fork(x)
+	let c1 := x.fst
+	let c2 := if (b0) { x.snd } else { c1 }
+	let b1 := is_fork(c1)
+	let b2 := is_fork(c2)
+	let c11 := c1.fst
+	let c12 := if (b1) { c1.snd } else { c11 }
+	let c21 := c2.fst
+	let c22 := if (b2) { c2.snd } else { c21 }
+	let b3 := is_fork(c11)
+	let b4 := is_fork(c12)
+	let b5 := is_fork(c21)
+	let b6 := is_fork(c22)
+	let b7 := is_leaf(c11.fst) != is_leaf(c12.snd)
+	let b8 := is_leaf(c21.fst) != is_leaf(c22.snd)
+	let b9 := is_stem(c11) != is_stem(c22)
+	pair(pair(b0, pair(b1, pair(b2, pair(b3, b4)))), pair(b5, pair(b6, pair(b7, pair(b8, b9)))))
+}
+
+raw let sha256_b6_get := {m, x} => {
+	let ((b0, (b1, (b2, (b3, b4)))), (b5, (b6, (b7, (b8, b9))))) := sha256_shape_bits(x)
+	let m1 := if (b0) { m.snd } else { m.fst }
+	let m2 := if (b1) { m1.snd } else { m1.fst }
+	let m3 := if (b2) { m2.snd } else { m2.fst }
+	let m4 := if (b3) { m3.snd } else { m3.fst }
+	let m5 := if (b4) { m4.snd } else { m4.fst }
+	let m6 := if (b5) { m5.snd } else { m5.fst }
+	let m7 := if (b6) { m6.snd } else { m6.fst }
+	let m8 := if (b7) { m7.snd } else { m7.fst }
+	let m9 := if (b8) { m8.snd } else { m8.fst }
+	let bucket := if (b9) { m9.snd } else { m9.fst }
+	raw_assoc_lookup(bucket, x)
+}
+
+raw let sha256_b6_put := {m, x, h} => {
+	let ((b0, (b1, (b2, (b3, b4)))), (b5, (b6, (b7, (b8, b9))))) := sha256_shape_bits(x)
+	let m1 := if (b0) { m.snd } else { m.fst }
+	let m2 := if (b1) { m1.snd } else { m1.fst }
+	let m3 := if (b2) { m2.snd } else { m2.fst }
+	let m4 := if (b3) { m3.snd } else { m3.fst }
+	let m5 := if (b4) { m4.snd } else { m4.fst }
+	let m6 := if (b5) { m5.snd } else { m5.fst }
+	let m7 := if (b6) { m6.snd } else { m6.fst }
+	let m8 := if (b7) { m7.snd } else { m7.fst }
+	let m9 := if (b8) { m8.snd } else { m8.fst }
+	let bucket := if (b9) { m9.snd } else { m9.fst }
+	let b_new := cons(pair(x, h), bucket)
+	let n9 := if (b9) { pair(m9.fst, b_new) } else { pair(b_new, m9.snd) }
+	let n8 := if (b8) { pair(m8.fst, n9) } else { pair(n9, m8.snd) }
+	let n7 := if (b7) { pair(m7.fst, n8) } else { pair(n8, m7.snd) }
+	let n6 := if (b6) { pair(m6.fst, n7) } else { pair(n7, m6.snd) }
+	let n5 := if (b5) { pair(m5.fst, n6) } else { pair(n6, m5.snd) }
+	let n4 := if (b4) { pair(m4.fst, n5) } else { pair(n5, m4.snd) }
+	let n3 := if (b3) { pair(m3.fst, n4) } else { pair(n4, m3.snd) }
+	let n2 := if (b2) { pair(m2.fst, n3) } else { pair(n3, m2.snd) }
+	let n1 := if (b1) { pair(m1.fst, n2) } else { pair(n2, m1.snd) }
+	if (b0) { pair(m.fst, n1) } else { pair(n1, m.snd) }
+}
+
+/// Budgeted iterative post-order Merkle SHA-256 stepper (`budget` = max new SHA-256 calls per slice).
+/// `state = pair(work_stack, val_stack)` initialized with `pair([pair("Eval", root)], [])`.
+/// Returns `pair("Done", pair(hex, memo))` or `pair("More", pair(next_state, memo))`.
+raw rec merkle_hash_step :: {budget : Nat, state : Tree, memo : Tree} -> Tree :=> {
+	let (stk, vals) := state
+	if (stk.is_nil) { pair("Done", pair(vals.head, memo)) }
+	else if (is_zero(budget)) { pair("More", pair(state, memo)) }
+	else {
+		let (ftag, nd) := stk.head
+		let rest := stk.tail
+		if (ftag == "Eval") {
+			if (is_leaf(nd)) {
+				merkle_hash_step(budget, pair(rest, cons(SHA256_LEAF_HEX, vals)), memo)
+			} else {
+				let hit := sha256_b6_get(memo, nd)
+				if (is_stem(hit)) {
+					merkle_hash_step(budget, pair(rest, cons(hit.fst, vals)), memo)
+				} else if (is_stem(nd)) {
+					let stk1 := cons(pair("Eval", nd.fst), cons(pair("StemDone", nd), rest))
+					merkle_hash_step(budget, pair(stk1, vals), memo)
+				} else {
+					let stk1 := cons(pair("Eval", nd.fst), cons(pair("Eval", nd.snd), cons(pair("ForkDone", nd), rest)))
+					merkle_hash_step(budget, pair(stk1, vals), memo)
+				}
+			}
+		} else if (ftag == "StemDone") {
+			let hc := vals.head
+			let vrest := vals.tail
+			let hit := sha256_b6_get(memo, nd)
+			if (is_stem(hit)) {
+				merkle_hash_step(budget, pair(rest, cons(hit.fst, vrest)), memo)
+			} else {
+				let h := sha256_hex(raw_append("S:", hc))
+				merkle_hash_step(nat_pred(budget), pair(rest, cons(h, vrest)), sha256_b6_put(memo, nd, h))
+			}
+		} else {
+			let hr := vals.head
+			let hl := vals.tail.head
+			let vrest := vals.tail.tail
+			let hit := sha256_b6_get(memo, nd)
+			if (is_stem(hit)) {
+				merkle_hash_step(budget, pair(rest, cons(hit.fst, vrest)), memo)
+			} else {
+				let h := sha256_hex(raw_str_concat(["F:", hl, ":", hr]))
+				merkle_hash_step(nat_pred(budget), pair(rest, cons(h, vrest)), sha256_b6_put(memo, nd, h))
+			}
+		}
+	}
+}

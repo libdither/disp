@@ -108,7 +108,7 @@ raw let dl_decode_str := {s} =>
 	if (not(s.is_nil) && s.head == 34) { dl_unescape_str(s.tail, []) } else { s }
 
 /// Extract all `use ["raw"] "<path>"` edges from a tokenized file -> `List(Pair(target_path, is_raw))`.
-raw let rec dl_use_edges_toks := {base_dir, toks, acc_rev} =>
+raw rec dl_use_edges_toks := {base_dir, toks, acc_rev} =>
 	if (toks.is_nil) { raw_rev(acc_rev) }
 	else {
 		let tk := toks.head
@@ -219,10 +219,14 @@ raw let rec dl_scan_toks := {src, file, load_cat, toks, depth, prev_id, is_rec_d
 		}
 	}
 
+/// Find every `::` doc-annotation site in one already-tokenized source file.
+raw doc_lint_source_toks :: {src : Tree, file : Tree, load_cat : Tree, toks : List(Tree)} -> List(Tree) :=>
+	dl_scan_toks(src, file, load_cat, toks, 0, "(key)", false, [])
+
 /// Find every `::` doc-annotation site in one source file.
 raw doc_lint_source :: {src : Tree, file : Tree, load_cat : Tree} -> List(Tree) :=>
 	if (dl_is_foreign_syntax(src)) { [] }
-	else { dl_scan_toks(src, file, load_cat, disp_lex(src), 0, "(key)", false, []) }
+	else { doc_lint_source_toks(src, file, load_cat, disp_lex(src)) }
 
 /// Format a `DocFinding` as a GCC-style warning line.
 raw doc_lint_format :: {f : Tree} -> Tree :=> {

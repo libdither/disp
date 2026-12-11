@@ -244,12 +244,14 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_rec_fields, is_
 		not(fs_raw_mode(fs)) &&
 		(is_stem(existing_g) || is_stem(opt_guard_tree) || dg_shadowed || let_shadowed)
 
-	// Optional type expression compilation (only when checked `:`, not `raw_mode`, and a checker/Pi is in scope)
+	// Optional type expression compilation (outside `raw_mode`; if no checker/Pi is in scope, ignore unresolvable type sugars)
 	let has_checker_scope := is_stem(st_lookup(bindings, "elab_settings")) || is_stem(st_lookup(bindings, "Pi"))
 	let r_ty :=
-		if (not(fs_raw_mode(fs)) && has_checker_scope && is_stem(opt_ty_e)) {
+		if (not(fs_raw_mode(fs)) && is_stem(opt_ty_e)) {
 			let rt := eval_expr_in(fs, opt_ty_e.fst)
-			if (rt.fst != "Ok") { rt } else { pair("Ok", t(rt.snd.fst)) }
+			if (rt.fst == "Ok") { pair("Ok", t(rt.snd.fst)) }
+			else if (has_checker_scope) { rt }
+			else { pair("Ok", t) }
 		} else { pair("Ok", t) }
 
 	if (r_ty.fst != "Ok") { step_failed(r_ty.snd) }

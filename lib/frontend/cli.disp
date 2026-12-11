@@ -1,10 +1,21 @@
-// Milestone 2: Self-Hosted Pure-Disp CLI Compiler over `lib/io.disp` + `lib/frontend/frontend.disp`.
+// Unified Self-Hosted Pure-Disp CLI (`lib/frontend/cli.disp`).
 //
-// Zero Node.js and zero TypeScript: reads `.disp` source files and transitive `use` dependencies
-// directly via `IO.read_file`, drives `front_start_source` / `front_step` / `front_supply_module`,
-// verifies inline `test` equations and checked annotations, and prints diagnostics via `IO.print`.
+// Zero Node.js and zero TypeScript: runs both on lean Rust `disp-boot` (bootstrap / straight-eval
+// audit) and inside the standalone zero-libc Linux x86-64 ELF64 `disp` binary emitted by
+// `disp self-build` (`lib/x86/elf64.disp:x86_emit_elf64_io_jit`).
 //
-// Runs both purely inside Disp (`IO.run_sandbox`) and standalone in native Rust (`wasm-cli disp-io`).
+// Subcommands:
+//   disp [--raw] [--verify] <file.disp>         compile & verify inline `test` equations
+//   disp run [--raw] [--verify] <file.disp>     compile & execute exported `main` IO effect
+//   disp test [--raw] [--verify] [--shard=i/n] [files/dirs...]
+//   disp lint [--strict] [--docs] [--all] [files/dirs...]
+//   disp inlays <file.disp>
+//   disp core-export [--check] [--ext]
+//   disp graph <hash|audit> [args...]
+//   disp build [--target=x86-elf|wasm|dag|bin] [--raw] [--entry=main] -o <out> <file.disp>
+//   disp wasm-run [--entry=main] <file.disp> [-- <i64 args...>]
+//   disp opt [meta_standalone flags...]
+//   disp self-build -o <out>
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth, inline-single-use-lambda)
 raw open use "../../core/kernel.disp"
 raw open use raw "../prelude.disp"
@@ -12,12 +23,23 @@ raw open use raw "../nat.disp"
 raw open use raw "../list.disp"
 raw open use raw "../raw_util.disp"
 raw open use raw "../io.disp"
+raw open use raw "../crypto/sha256.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../wasm/emit.disp"
+raw open use raw "../tools/doc_lint.disp"
+raw open use raw "../tools/lint.disp"
+raw open use raw "../tools/inlays.disp"
+raw open use raw "../tools/core_export.disp"
+raw open use raw "../graph/store.disp"
+raw open use raw "../x86/emit.disp"
+raw open use raw "../x86/fo_x86.disp"
+raw open use raw "../flywheel/core_extract.disp"
 raw open use raw "frontend.disp"
 raw open use raw "state.disp"
 
 raw let eff_bind := IO.bind
 
-// ---- 1. Pure-Disp Nat formatting & POSIX path helpers
+// ---- 1. Pure-Disp Nat, String & POSIX Path Helpers ----
 
 raw cli_nat_str := {n} => raw_nat_to_str(n)
 
@@ -65,7 +87,43 @@ raw cli_join_path := {base_dir, rel} =>
 	else if (base_dir == "." || base_dir.is_nil) { cli_normalize_path(rel) }
 	else { cli_normalize_path(raw_append(base_dir, cons(47, rel))) }
 
-// ---- 2. Pure-Disp `test` evaluator & kernel verification batch helper
+raw let rec cli_strip_prefix := {pref, s} =>
+	if (pref.is_nil) { t(s) }
+	else if (s.is_nil) { t }
+	else if (pref.head == s.head) { cli_strip_prefix(pref.tail, s.tail) }
+	else { t }
+
+raw let cli_ends_with := {suf, s} => is_stem(cli_strip_prefix(raw_rev(suf), raw_rev(s)))
+
+raw let rec cli_parse_nat_go := {s, acc, seen} =>
+	if (s.is_nil) { if (seen) { t(acc) } else { t } }
+	else if (nat_le(48, s.head) && nat_le(s.head, 57)) {
+		cli_parse_nat_go(s.tail, raw_nat_add(raw_nat_mul(acc, 10), raw_nat_sub(s.head, 48)), true)
+	} else { t }
+
+raw let cli_parse_nat := {s} => cli_parse_nat_go(s, 0, false)
+
+raw let rec cli_split_char_go := {ch, s, acc_rev} =>
+	if (s.is_nil) { t }
+	else if (s.head == ch) { t(pair(raw_rev(acc_rev), s.tail)) }
+	else { cli_split_char_go(ch, s.tail, cons(s.head, acc_rev)) }
+
+raw let rec cli_nat_mod := {a, b} =>
+	if (is_zero(b) || nat_lt(a, b)) { a }
+	else { cli_nat_mod(raw_nat_sub(a, b), b) }
+
+raw let cli_die := {code, msg} => {
+	_ <- IO.eprint(msg)
+	IO.exit(code)
+}
+
+raw let cli_get_root := {
+	ev <- IO.get_env("DISP_ROOT")
+	if (is_fork(ev) && ev.fst == "Some" && not(ev.snd.is_nil)) { IO.pure(ev.snd) }
+	else { IO.pure(".") }
+}
+
+// ---- 2. Pure-Disp `test` Evaluator & Kernel Verification Batch Helper ----
 
 raw let rec count_tests_go := {ts, passed, failed} =>
 	if (ts.is_nil) { pair(passed, failed) }
@@ -74,17 +132,6 @@ raw let rec count_tests_go := {ts, passed, failed} =>
 		if (lhs == rhs) { count_tests_go(ts.tail, succ(passed), failed) }
 		else { count_tests_go(ts.tail, passed, succ(failed)) }
 	}
-
-raw let rec cli_strip_prefix := {pref, s} =>
-	if (pref.is_nil) { t(s) }
-	else if (s.is_nil) { t }
-	else if (pref.head == s.head) { cli_strip_prefix(pref.tail, s.tail) }
-	else { t }
-
-raw let cli_die := {code, msg} => {
-	_ <- IO.eprint(msg)
-	IO.exit(code)
-}
 
 raw let rec cli_verify_pred_batch := {batch, acc} =>
 	if (batch.is_nil) { pair("Ok", acc) }
@@ -120,10 +167,6 @@ raw let rec cli_pure_proofs := {fuel, xs} =>
 
 /// Verify a `NeedVerify` batch strictly against the pinned `core/kernel.disp` `check_module_eff`
 /// and pinned handler stacks (`H_PURE`, `H_BASE`, `H_IND`, `H_FULL`, or `stack_of_row(row)`).
-/// `pins` (`pair(alt_cmes, alt_stacks)`) optionally registers build-pinned native-frontend trees
-/// for the same `core/kernel.disp` definitions while still executing `check_module_eff` directly.
-/// Rejects shadowed `seed_eff_root`, unpinned `seed_handler_stack`, or bare `seed_root` unless
-/// `allow_unverified` is explicitly enabled.
 raw cli_verify_batch_with_pins := {batch, next_st, allow_unverified, pins} => {
 	let (alt_cmes, alt_stacks) := pins
 	let bs := fs_bindings(next_st)
@@ -182,12 +225,13 @@ raw cli_verify_batch_opts := {batch, next_st, allow_unverified} =>
 
 raw cli_verify_batch := {batch, next_st} => cli_verify_batch_opts(batch, next_st, false)
 
-// ---- 3. Pure-Disp pull-driven module compiler over `lib/io.disp` (`raw mutual`)
+// ---- 3. Pull-Driven Module Compiler over `lib/io.disp` ----
 
 raw mutual {
 	let cli_step_loop := {cur_path, stack, do_verify, st, mod_cache, pins} => {
 		let (tag, pay) := front_step(st)
 		if (tag == "EmitItem") {
+			_ <- IO.gc_tick
 			cli_step_loop(cur_path, stack, do_verify, pay.snd, mod_cache, pins)
 		} else if (tag == "NeedVerify") {
 			let (batch, next_st) := pay
@@ -214,7 +258,9 @@ raw mutual {
 					if (sup.fst != "Ok") { IO.pure(sup) }
 					else { cli_step_loop(cur_path, stack, do_verify, sup.snd, mod_cache, pins) }
 				} else {
-					dep_r <- cli_compile_file_pinned(dep_path, is_r, fills, stack, do_verify, mod_cache, pins)
+					// Imported non-raw modules ALWAYS verify when `do_verify` is enabled; raw modules skip verification.
+					let dep_verify := if (is_r) { false } else { do_verify }
+					dep_r <- cli_compile_file_pinned(dep_path, is_r, fills, stack, dep_verify, mod_cache, pins)
 					if (dep_r.fst != "Ok") { IO.pure(dep_r) }
 					else {
 						let (dep_art, cache1) := dep_r.snd
@@ -241,7 +287,10 @@ raw mutual {
 			let cfg := mk_front_config(is_raw, fills, false, stack1, [])
 			let r0 := front_start_source(cfg, rf.snd)
 			if (r0.fst != "Ok") { IO.pure(r0) }
-			else { cli_step_loop(file_path, stack1, do_verify, r0.snd, mod_cache, pins) }
+			else {
+				_ <- IO.gc_tick
+				cli_step_loop(file_path, stack1, do_verify, r0.snd, mod_cache, pins)
+			}
 		}
 	}
 }
@@ -249,26 +298,304 @@ raw mutual {
 raw cli_compile_file := {file_path, is_raw, fills, import_stack, do_verify, mod_cache} =>
 	cli_compile_file_pinned(file_path, is_raw, fills, import_stack, do_verify, mod_cache, pair([], []))
 
-/// Compile a `.disp` file completely in Disp over `lib/io.disp`, check inline `test` equations
-/// (and type annotations when `do_verify` is true), and print a concise summary.
+// ---- 4. Recursive Directory Discovery & Test Runner (`disp test`) ----
+
+raw let rec cli_filter_dir_entries := {base, names, acc_rev} =>
+	if (names.is_nil) { raw_rev(acc_rev) }
+	else {
+		let nm := names.head
+		let skip :=
+			nm.is_nil || nm.head == 46
+			|| nm == "archive" || nm == "node_modules" || nm == "target" || nm == "website" || nm == "editors"
+		if (skip) { cli_filter_dir_entries(base, names.tail, acc_rev) }
+		else { cli_filter_dir_entries(base, names.tail, cons(cli_join_path(base, nm), acc_rev)) }
+	}
+
+raw let rec cli_walk_disp_go := {dirs_or_files, want_tests, acc_rev} =>
+	if (dirs_or_files.is_nil) { IO.pure(raw_rev(acc_rev)) }
+	else {
+		let p := dirs_or_files.head
+		let rest := dirs_or_files.tail
+		if (cli_ends_with(".disp", p)) {
+			let keep := if (want_tests) { cli_ends_with(".test.disp", p) } else { true }
+			cli_walk_disp_go(rest, want_tests, if (keep) { cons(p, acc_rev) } else { acc_rev })
+		} else {
+			ld <- IO.list_dir(p)
+			if (ld.fst != "Ok") {
+				cli_walk_disp_go(rest, want_tests, acc_rev)
+			} else {
+				let children := cli_filter_dir_entries(p, ld.snd, [])
+				cli_walk_disp_go(raw_append(children, rest), want_tests, acc_rev)
+			}
+		}
+	}
+
+raw let rec cli_shard_select := {xs, idx, shard_i, shard_n, acc_rev} =>
+	if (xs.is_nil) { raw_rev(acc_rev) }
+	else {
+		let m := cli_nat_mod(idx, shard_n)
+		let acc1 := if (succ(m) == shard_i) { cons(xs.head, acc_rev) } else { acc_rev }
+		cli_shard_select(xs.tail, succ(idx), shard_i, shard_n, acc1)
+	}
+
+raw let rec cli_run_test_files_go := {files, is_raw, do_verify, pins, mod_cache, ok_files, bad_files, tot_passed, tot_failed} =>
+	if (files.is_nil) {
+		_ <- IO.print(raw_str_concat([
+			"disp test: ", raw_nat_to_str(ok_files), " file(s) ok, ", raw_nat_to_str(bad_files),
+			" failed (", raw_nat_to_str(tot_passed), " passed, ", raw_nat_to_str(tot_failed), " failed)"
+		]))
+		if (is_zero(bad_files) && is_zero(tot_failed)) { IO.pure(t) }
+		else { IO.exit(1) }
+	} else {
+		let f := files.head
+		// Root `.test.disp` compiles its own tests without verifying root annotations unless `--verify` is passed
+		res <- cli_compile_file_pinned(f, is_raw, [], [], do_verify, mod_cache, pins)
+		if (res.fst != "Ok") {
+			_ <- IO.eprint(raw_str_concat(["FAIL ", f, ": ", res.snd]))
+			_ <- IO.gc_tick
+			cli_run_test_files_go(files.tail, is_raw, do_verify, pins, mod_cache, ok_files, succ(bad_files), tot_passed, tot_failed)
+		} else {
+			let (art, cache1) := res.snd
+			let (t_ok, t_bad) := count_tests_go(art_tests(art), 0, 0)
+			if (is_zero(t_bad)) {
+				_ <- IO.print(raw_str_concat(["PASS ", f, " (", raw_nat_to_str(t_ok), "/", raw_nat_to_str(t_ok), ")"]))
+				_ <- IO.gc_tick
+				cli_run_test_files_go(files.tail, is_raw, do_verify, pins, cache1, succ(ok_files), bad_files, raw_nat_add(tot_passed, t_ok), tot_failed)
+			} else {
+				_ <- IO.eprint(raw_str_concat(["FAIL ", f, " (", raw_nat_to_str(t_ok), "/", raw_nat_to_str(raw_nat_add(t_ok, t_bad)), " passed)"]))
+				_ <- IO.gc_tick
+				cli_run_test_files_go(files.tail, is_raw, do_verify, pins, cache1, ok_files, succ(bad_files), raw_nat_add(tot_passed, t_ok), raw_nat_add(tot_failed, t_bad))
+			}
+		}
+	}
+
+raw let rec cli_parse_test_args := {argv, is_raw, do_verify, shard_i, shard_n, paths_rev} =>
+	if (argv.is_nil) {
+		pair(is_raw, pair(do_verify, pair(pair(shard_i, shard_n), raw_rev(paths_rev))))
+	} else {
+		let a := argv.head
+		let rest := argv.tail
+		if (a == "--raw") { cli_parse_test_args(rest, true, do_verify, shard_i, shard_n, paths_rev) }
+		else if (a == "--verify") { cli_parse_test_args(rest, is_raw, true, shard_i, shard_n, paths_rev) }
+		else {
+			let ps := cli_strip_prefix("--shard=", a)
+			if (is_stem(ps)) {
+				let sp := cli_split_char_go(47, ps.fst, [])
+				if (is_stem(sp)) {
+					let pi := cli_parse_nat(sp.fst.fst)
+					let pn := cli_parse_nat(sp.fst.snd)
+					if (is_stem(pi) && is_stem(pn)) {
+						cli_parse_test_args(rest, is_raw, do_verify, pi.fst, pn.fst, paths_rev)
+					} else { cli_parse_test_args(rest, is_raw, do_verify, shard_i, shard_n, paths_rev) }
+				} else { cli_parse_test_args(rest, is_raw, do_verify, shard_i, shard_n, paths_rev) }
+			} else {
+				cli_parse_test_args(rest, is_raw, do_verify, shard_i, shard_n, cons(a, paths_rev))
+			}
+		}
+	}
+
+raw let cli_test_cmd := {argv, pins} => {
+	let parsed := cli_parse_test_args(argv, false, false, 1, 1, [])
+	let (is_raw, (do_verify, ((shard_i, shard_n), paths))) := parsed
+	let roots := if (paths.is_nil) { ["core", "lib"] } else { paths }
+	all_files <- cli_walk_disp_go(roots, true, [])
+	let selected := if (nat_lt(1, shard_n)) { cli_shard_select(all_files, 0, shard_i, shard_n, []) } else { all_files }
+	cli_run_test_files_go(selected, is_raw, do_verify, pins, [], 0, 0, 0, 0)
+}
+
+// ---- 5. `disp lint`, `disp inlays`, `disp core-export`, `disp graph` ----
+
+raw let rec cli_read_files_go := {files, acc_rev} =>
+	if (files.is_nil) { IO.pure(raw_rev(acc_rev)) }
+	else {
+		rf <- IO.read_file(files.head)
+		let acc1 := if (rf.fst == "Ok") { cons(pair(files.head, rf.snd), acc_rev) } else { acc_rev }
+		cli_read_files_go(files.tail, acc1)
+	}
+
+raw let rec cli_print_lines := {xs} =>
+	if (xs.is_nil) { IO.pure(t) }
+	else {
+		_ <- IO.print(xs.head)
+		cli_print_lines(xs.tail)
+	}
+
+raw let rec cli_format_diags := {ds} =>
+	if (ds.is_nil) { [] } else { cons(lint_format_diag(ds.head), cli_format_diags(ds.tail)) }
+
+raw let rec cli_format_doc_findings := {fs} =>
+	if (fs.is_nil) { [] } else { cons(doc_lint_format(fs.head), cli_format_doc_findings(fs.tail)) }
+
+raw let rec cli_lint_add_edges := {edges, checked, raw_s} =>
+	if (edges.is_nil) { pair(checked, raw_s) }
+	else {
+		let (to, is_r) := edges.head
+		let c1 := if (not(is_r) && not(raw_mem(checked, to))) { cons(to, checked) } else { checked }
+		let r1 := if (is_r && not(raw_mem(raw_s, to))) { cons(to, raw_s) } else { raw_s }
+		cli_lint_add_edges(edges.tail, c1, r1)
+	}
+
+raw let rec cli_lint_collect_sets_io := {files, checked, raw_s} =>
+	if (files.is_nil) { IO.pure(pair(checked, raw_s)) }
+	else {
+		let f := files.head
+		rf <- IO.read_file(f)
+		let nxt :=
+			if (rf.fst == "Ok") { cli_lint_add_edges(dl_use_edges(f, rf.snd), checked, raw_s) }
+			else { pair(checked, raw_s) }
+		_ <- IO.gc_tick
+		cli_lint_collect_sets_io(files.tail, nxt.fst, nxt.snd)
+	}
+
+raw let rec cli_lint_stream_io := {files, checked, raw_s, docs_only, tot_err, tot_warn, n_files} =>
+	if (files.is_nil) { IO.pure(pair(tot_err, pair(tot_warn, n_files))) }
+	else {
+		let f := files.head
+		rf <- IO.read_file(f)
+		if (rf.fst != "Ok") {
+			_ <- IO.gc_tick
+			cli_lint_stream_io(files.tail, checked, raw_s, docs_only, tot_err, tot_warn, n_files)
+		} else {
+			let in_c := raw_mem(checked, f)
+			let in_r := raw_mem(raw_s, f)
+			let cat :=
+				if (in_c && in_r) { "bootstrap" }
+				else if (in_c) { "checked" }
+				else if (in_r) { "raw" }
+				else { "root" }
+			if (docs_only) {
+				if (cat == "checked") {
+					let fs := doc_lint_source(rf.snd, f, cat)
+					_ <- cli_print_lines(cli_format_doc_findings(fs))
+					_ <- IO.gc_tick
+					cli_lint_stream_io(files.tail, checked, raw_s, docs_only, raw_nat_add(tot_err, raw_len(fs)), tot_warn, succ(n_files))
+				} else {
+					_ <- IO.gc_tick
+					cli_lint_stream_io(files.tail, checked, raw_s, docs_only, tot_err, tot_warn, succ(n_files))
+				}
+			} else {
+				let ds := lint_source(rf.snd, f, cat)
+				let (ne, nw) := lint_count_sevs(ds)
+				_ <- cli_print_lines(cli_format_diags(ds))
+				_ <- IO.gc_tick
+				cli_lint_stream_io(files.tail, checked, raw_s, docs_only, raw_nat_add(tot_err, ne), raw_nat_add(tot_warn, nw), succ(n_files))
+			}
+		}
+	}
+
+raw let rec cli_parse_lint_args := {argv, strict, docs, paths_rev} =>
+	if (argv.is_nil) { pair(strict, pair(docs, raw_rev(paths_rev))) }
+	else if (argv.head == "--strict") { cli_parse_lint_args(argv.tail, true, docs, paths_rev) }
+	else if (argv.head == "--docs") { cli_parse_lint_args(argv.tail, strict, true, paths_rev) }
+	else if (argv.head == "--all") { cli_parse_lint_args(argv.tail, strict, docs, paths_rev) }
+	else { cli_parse_lint_args(argv.tail, strict, docs, cons(argv.head, paths_rev)) }
+
+raw let cli_lint_cmd := {argv} => {
+	let (strict, (docs, paths)) := cli_parse_lint_args(argv, false, false, [])
+	let roots := if (paths.is_nil) { ["core", "lib"] } else { paths }
+	files <- cli_walk_disp_go(roots, false, [])
+	sets <- cli_lint_collect_sets_io(files, [], [])
+	res <- cli_lint_stream_io(files, sets.fst, sets.snd, docs, 0, 0, 0)
+	let (ne, (nw, nf)) := res
+	_ <- IO.print(raw_str_concat([
+		"disp lint: ", raw_nat_to_str(ne), " error(s), ", raw_nat_to_str(nw), " warning(s) (",
+		raw_nat_to_str(nf), " files)"
+	]))
+	if (strict && not(is_zero(ne))) { IO.exit(1) } else { IO.pure(t) }
+}
+
+raw let rec cli_format_inlays := {inls} =>
+	if (inls.is_nil) { [] } else { cons(format_inlay(inls.head), cli_format_inlays(inls.tail)) }
+
+raw let cli_inlays_cmd := {argv} =>
+	if (argv.is_nil) { cli_die(2, "usage: disp inlays <file.disp>") }
+	else {
+		rf <- IO.read_file(argv.head)
+		if (rf.fst != "Ok") { cli_die(1, raw_str_concat(["disp inlays: cannot read ", argv.head, ": ", rf.snd])) }
+		else {
+			let inls := compute_type_inlays(rf.snd)
+			cli_print_lines(cli_format_inlays(inls))
+		}
+	}
+
+raw let rec cli_merkle_hash_io := {state, memo} => {
+	let r := merkle_hash_step(512, state, memo)
+	_ <- IO.gc_tick
+	if (r.fst == "Done") { IO.pure(r.snd) }
+	else { cli_merkle_hash_io(r.snd.fst, r.snd.snd) }
+}
+
+raw let CLI_EXT_PINNED := [
+	"check_power",
+	"h_super", "h_mahlo", "h_pi3", "h_impred", "h_classical",
+	"h_tg", "h_lc_mahlo", "h_meas", "h_woodin", "h_vopenka",
+	"H_SUPER", "H_MAHLO", "H_PI3", "H_IMPRED", "H_CLASSICAL",
+	"H_TG", "H_LC_MAHLO", "H_MEAS", "H_WOODIN", "H_VOPENKA"
+]
+
+raw let rec cli_filter_names := {names, defs, acc_rev} =>
+	if (defs.is_nil) { raw_rev(acc_rev) }
+	else if (raw_mem(names, defs.head.fst)) { cli_filter_names(names, defs.tail, cons(defs.head, acc_rev)) }
+	else { cli_filter_names(names, defs.tail, acc_rev) }
+
+raw let rec cli_hash_defs_io := {defs, memo, acc_rev} =>
+	if (defs.is_nil) { IO.pure(raw_rev(acc_rev)) }
+	else {
+		let (nm, tr) := defs.head
+		r <- cli_merkle_hash_io(pair([pair("Eval", tr)], []), memo)
+		cli_hash_defs_io(defs.tail, r.snd, cons(pair(nm, r.fst), acc_rev))
+	}
+
+raw let cli_core_export_cmd := {argv, pins} => {
+	let is_ext := raw_mem(argv, "--ext")
+	root <- cli_get_root
+	let src_p  := cli_join_path(root, if (is_ext) { "core/power_kernels.disp" } else { "core/kernel.disp" })
+	let lock_p := cli_join_path(root, if (is_ext) { "core/power_kernels.lock.json" } else { "core/kernel.lock.json" })
+	let lean_p := cli_join_path(root, if (is_ext) { "core/lean/ExtTree.lean" } else { "core/lean/KernelTree.lean" })
+	let rocq_p := cli_join_path(root, if (is_ext) { "core/rocq/ExtTree.v" } else { "core/rocq/KernelTree.v" })
+	let root_nm := if (is_ext) { "check_power" } else { "check_module_eff" }
+	res <- cli_compile_file_pinned(src_p, false, [], [], false, [], pins)
+	if (res.fst != "Ok") { cli_die(1, raw_str_concat(["disp core-export: compile failed: ", res.snd])) }
+	else {
+		let (art, _cache) := res.snd
+		r_lock <- IO.read_file(lock_p)
+		r_lean <- IO.read_file(lean_p)
+		r_rocq <- IO.read_file(rocq_p)
+		if (r_lock.fst != "Ok" || r_lean.fst != "Ok" || r_rocq.fst != "Ok") {
+			cli_die(1, "disp core-export: failed reading lockfile or Lean/Rocq tree files")
+		} else {
+			let to_hash := if (is_ext) { cli_filter_names(CLI_EXT_PINNED, art_exports(art), []) } else { art_exports(art) }
+			hashes <- cli_hash_defs_io(to_hash, sha256_memo_empty, [])
+			let chk := core_export_check_hashes(root_nm, hashes, r_lock.snd, r_lean.snd, r_rocq.snd)
+			if (chk.fst != "Ok") { cli_die(1, raw_str_concat(["disp core-export: FAIL: ", chk.snd])) }
+			else {
+				_ <- IO.print(raw_str_concat(["disp core-export --check: OK (", root_nm, ", ", raw_nat_to_str(chk.snd), " pinned defs verified)"]))
+				IO.pure(t)
+			}
+		}
+	}
+}
+
+// ---- 6. `disp run`, `disp build` (`x86-elf` / `wasm` / `dag` / `bin`), `disp wasm-run`, `disp self-build`, `disp opt` ----
+
 raw cli_run_file_pinned := {file_path, is_raw, do_verify, pins} => {
 	res <- cli_compile_file_pinned(file_path, is_raw, [], [], do_verify, [], pins)
 	if (res.fst != "Ok") {
-		cli_die("1", raw_str_concat(["disp-native: FAIL ", file_path, ": ", res.snd]))
+		cli_die(1, raw_str_concat(["disp: FAIL ", file_path, ": ", res.snd]))
 	} else {
 		let (art, _cache) := res.snd
 		let n_exp := raw_len(art_exports(art))
 		let (t_ok, t_bad) := count_tests_go(art_tests(art), 0, 0)
 		let t_tot := Nat.add(t_ok, t_bad)
 		let msg := raw_str_concat([
-			"disp-native: OK ", file_path,
+			"disp: OK ", file_path,
 			" (exports=", raw_nat_to_str(n_exp),
 			", tests=", raw_nat_to_str(t_ok), "/", raw_nat_to_str(t_tot),
 			if (do_verify) { ", verified=true)" } else { ")" }
 		])
 		_ <- IO.print(msg)
 		if (is_zero(t_bad)) { IO.pure(art) }
-		else { cli_die("1", raw_str_concat(["disp-native: ", raw_nat_to_str(t_bad), " test(s) failed"])) }
+		else { cli_die(1, raw_str_concat(["disp: ", raw_nat_to_str(t_bad), " test(s) failed"])) }
 	}
 }
 
@@ -277,134 +604,410 @@ raw cli_run_file_opts := {file_path, is_raw, do_verify} =>
 
 raw cli_run_file := {file_path, is_raw} => cli_run_file_opts(file_path, is_raw, false)
 
-/// Compile a `.disp` file in pure Disp and execute its exported `main` IO effect tree directly.
 raw cli_exec_main := {file_path, is_raw} => {
 	res <- cli_compile_file(file_path, is_raw, [], [], false, [])
 	if (res.fst != "Ok") {
-		cli_die("1", raw_str_concat(["disp-native: FAIL ", file_path, ": ", res.snd]))
+		cli_die(1, raw_str_concat(["disp: FAIL ", file_path, ": ", res.snd]))
 	} else {
 		let (art, _cache) := res.snd
 		let hit := raw_assoc_lookup(art_exports(art), "main")
 		if (is_stem(hit)) { hit.fst }
-		else { cli_die("1", raw_str_concat(["disp-native: ", file_path, " has no exported 'main'"])) }
+		else { cli_die(1, raw_str_concat(["disp: ", file_path, " has no exported 'main'"])) }
 	}
 }
 
-// ---- 4. `disp-native build` argument parser & emitter
+// 4-byte identity tree thunk (`mov rax, [rsi]; ret`) for zero-libc ELF64 `IO` entrypoints.
+raw let ELF64_ID_TREE_FN := [72, 139, 6, 195]
 
 raw record mk_build_args :: {
 	ba_file : Tree, ba_out : Tree, ba_entry : Tree,
-	ba_raw : Bool, ba_dag : Bool, ba_dirs : List(Tree)
+	ba_raw : Bool, ba_target : Tree, ba_dirs : List(Tree)
 } -> BuildArgs
 
 raw let rec cli_parse_build_args := {argv, st} =>
 	if (argv.is_nil) {
-		mk_build_args(st.ba_file, st.ba_out, st.ba_entry, st.ba_raw, st.ba_dag, raw_rev(st.ba_dirs))
+		mk_build_args(st.ba_file, st.ba_out, st.ba_entry, st.ba_raw, st.ba_target, raw_rev(st.ba_dirs))
 	} else {
 		let a := argv.head
 		let rest := argv.tail
 		if (a == "--raw") {
-			cli_parse_build_args(rest, mk_build_args(st.ba_file, st.ba_out, st.ba_entry, true, st.ba_dag, st.ba_dirs))
+			cli_parse_build_args(rest, mk_build_args(st.ba_file, st.ba_out, st.ba_entry, true, st.ba_target, st.ba_dirs))
 		} else if (a == "--emit-dag") {
-			cli_parse_build_args(rest, mk_build_args(st.ba_file, st.ba_out, st.ba_entry, st.ba_raw, true, st.ba_dirs))
+			cli_parse_build_args(rest, mk_build_args(st.ba_file, st.ba_out, st.ba_entry, st.ba_raw, "dag", st.ba_dirs))
 		} else if (a == "--strict-kernel") {
-			cli_parse_build_args(rest, mk_build_args(st.ba_file, st.ba_out, st.ba_entry, st.ba_raw, st.ba_dag, cons("STRICT_KERNEL", st.ba_dirs)))
+			cli_parse_build_args(rest, mk_build_args(st.ba_file, st.ba_out, st.ba_entry, st.ba_raw, st.ba_target, cons("STRICT_KERNEL", st.ba_dirs)))
 		} else if (a == "--allow-all-io") {
-			cli_parse_build_args(rest, mk_build_args(st.ba_file, st.ba_out, st.ba_entry, st.ba_raw, st.ba_dag, cons("ALLOW_ALL_IO", st.ba_dirs)))
+			cli_parse_build_args(rest, mk_build_args(st.ba_file, st.ba_out, st.ba_entry, st.ba_raw, st.ba_target, cons("ALLOW_ALL_IO", st.ba_dirs)))
 		} else if (a == "--allow-rand") {
-			cli_parse_build_args(rest, mk_build_args(st.ba_file, st.ba_out, st.ba_entry, st.ba_raw, st.ba_dag, cons("ALLOW_RAND", st.ba_dirs)))
+			cli_parse_build_args(rest, mk_build_args(st.ba_file, st.ba_out, st.ba_entry, st.ba_raw, st.ba_target, cons("ALLOW_RAND", st.ba_dirs)))
 		} else if ((a == "-o" || a == "--out") && not(rest.is_nil)) {
-			cli_parse_build_args(rest.tail, mk_build_args(st.ba_file, rest.head, st.ba_entry, st.ba_raw, st.ba_dag, st.ba_dirs))
+			cli_parse_build_args(rest.tail, mk_build_args(st.ba_file, rest.head, st.ba_entry, st.ba_raw, st.ba_target, st.ba_dirs))
+		} else if (a == "--target" && not(rest.is_nil)) {
+			cli_parse_build_args(rest.tail, mk_build_args(st.ba_file, st.ba_out, st.ba_entry, st.ba_raw, rest.head, st.ba_dirs))
 		} else {
 			let p_out := cli_strip_prefix("-o=", a)
+			let p_tgt := cli_strip_prefix("--target=", a)
+			let p_ent := cli_strip_prefix("--entry=", a)
 			if (is_stem(p_out)) {
-				cli_parse_build_args(rest, mk_build_args(st.ba_file, p_out.fst, st.ba_entry, st.ba_raw, st.ba_dag, st.ba_dirs))
+				cli_parse_build_args(rest, mk_build_args(st.ba_file, p_out.fst, st.ba_entry, st.ba_raw, st.ba_target, st.ba_dirs))
+			} else if (is_stem(p_tgt)) {
+				cli_parse_build_args(rest, mk_build_args(st.ba_file, st.ba_out, st.ba_entry, st.ba_raw, p_tgt.fst, st.ba_dirs))
+			} else if (is_stem(p_ent)) {
+				cli_parse_build_args(rest, mk_build_args(st.ba_file, st.ba_out, p_ent.fst, st.ba_raw, st.ba_target, st.ba_dirs))
 			} else {
-				let p_ent := cli_strip_prefix("--entry=", a)
-				if (is_stem(p_ent)) {
-					cli_parse_build_args(rest, mk_build_args(st.ba_file, st.ba_out, p_ent.fst, st.ba_raw, st.ba_dag, st.ba_dirs))
+				let p_rd := cli_strip_prefix("--allow-read=", a)
+				let p_wr := cli_strip_prefix("--allow-write=", a)
+				let p_ev := cli_strip_prefix("--allow-env=", a)
+				if (is_stem(p_rd)) {
+					cli_parse_build_args(rest, mk_build_args(st.ba_file, st.ba_out, st.ba_entry, st.ba_raw, st.ba_target, cons(raw_append("ALLOW_READ ", p_rd.fst), st.ba_dirs)))
+				} else if (is_stem(p_wr)) {
+					cli_parse_build_args(rest, mk_build_args(st.ba_file, st.ba_out, st.ba_entry, st.ba_raw, st.ba_target, cons(raw_append("ALLOW_WRITE ", p_wr.fst), st.ba_dirs)))
+				} else if (is_stem(p_ev)) {
+					cli_parse_build_args(rest, mk_build_args(st.ba_file, st.ba_out, st.ba_entry, st.ba_raw, st.ba_target, cons(raw_append("ALLOW_ENV ", p_ev.fst), st.ba_dirs)))
 				} else {
-					let p_rd := cli_strip_prefix("--allow-read=", a)
-					let p_wr := cli_strip_prefix("--allow-write=", a)
-					let p_ev := cli_strip_prefix("--allow-env=", a)
-					if (is_stem(p_rd)) {
-						let d := raw_append("ALLOW_READ ", p_rd.fst)
-						cli_parse_build_args(rest, mk_build_args(st.ba_file, st.ba_out, st.ba_entry, st.ba_raw, st.ba_dag, cons(d, st.ba_dirs)))
-					} else if (is_stem(p_wr)) {
-						let d := raw_append("ALLOW_WRITE ", p_wr.fst)
-						cli_parse_build_args(rest, mk_build_args(st.ba_file, st.ba_out, st.ba_entry, st.ba_raw, st.ba_dag, cons(d, st.ba_dirs)))
-					} else if (is_stem(p_ev)) {
-						let d := raw_append("ALLOW_ENV ", p_ev.fst)
-						cli_parse_build_args(rest, mk_build_args(st.ba_file, st.ba_out, st.ba_entry, st.ba_raw, st.ba_dag, cons(d, st.ba_dirs)))
-					} else {
-						cli_parse_build_args(rest, mk_build_args(a, st.ba_out, st.ba_entry, st.ba_raw, st.ba_dag, st.ba_dirs))
+					cli_parse_build_args(rest, mk_build_args(a, st.ba_out, st.ba_entry, st.ba_raw, st.ba_target, st.ba_dirs))
+				}
+			}
+		}
+	}
+
+raw let rec cli_bits_inc := {x} =>
+	if (is_fork(x)) {
+		let (lo, c) := cli_bits_inc(x.fst)
+		if (c) {
+			let (hi, c2) := cli_bits_inc(x.snd)
+			pair(pair(lo, hi), c2)
+		} else { pair(pair(lo, x.snd), false) }
+	} else if (x) { pair(false, true) }
+	else { pair(true, false) }
+
+raw let cli_skip8 := {xs} =>
+	if (is_fork(xs)) {
+		let t1 := xs.tail
+		if (is_fork(t1)) {
+			let t2 := t1.tail
+			if (is_fork(t2)) {
+				let t3 := t2.tail
+				if (is_fork(t3)) {
+					let t4 := t3.tail
+					if (is_fork(t4)) {
+						let t5 := t4.tail
+						if (is_fork(t5)) {
+							let t6 := t5.tail
+							if (is_fork(t6)) {
+								let t7 := t6.tail
+								if (is_fork(t7)) { pair(true, t7.tail) } else { pair(false, xs) }
+							} else { pair(false, xs) }
+						} else { pair(false, xs) }
+					} else { pair(false, xs) }
+				} else { pair(false, xs) }
+			} else { pair(false, xs) }
+		} else { pair(false, xs) }
+	} else { pair(false, xs) }
+
+raw let rec cli_skip_n8 := {k, xs} =>
+	if (is_zero(k)) { pair(true, xs) }
+	else {
+		let r := cli_skip8(xs)
+		if (r.fst) { cli_skip_n8(nat_pred(k), r.snd) }
+		else { pair(false, xs) }
+	}
+
+raw let rec cli_len_u64_go := {xs, blk64} => {
+	let r := cli_skip_n8(8, xs)
+	if (r.fst) { cli_len_u64_go(r.snd, cli_bits_inc(blk64).fst) }
+	else { U64.add(U64.shl(blk64, U64.of_nat(6)), U64.of_nat(raw_len(xs))) }
+}
+
+raw let cli_len_u64 := {xs} => cli_len_u64_go(xs, U64.zero)
+
+raw let rec cli_rev_acc := {xs, acc} =>
+	if (xs.is_nil) { acc } else { cli_rev_acc(xs.tail, cons(xs.head, acc)) }
+
+raw let rec cli_split_n := {n, xs, acc_rev} =>
+	if (is_zero(n) || xs.is_nil) { pair(raw_rev(acc_rev), xs) }
+	else { cli_split_n(nat_pred(n), xs.tail, cons(xs.head, acc_rev)) }
+
+raw let rec cli_jit_roots_go := {specs, acc_rev} =>
+	if (specs.is_nil) { raw_rev(acc_rev) }
+	else {
+		let (fn_h, (_, (tcs, _))) := specs.head
+		cli_jit_roots_go(specs.tail, cli_rev_acc(tcs, cons(fn_h, acc_rev)))
+	}
+
+raw let rec cli_jit_blobs_go := {specs, acc_rev} =>
+	if (specs.is_nil) { raw_rev(acc_rev) }
+	else {
+		let (_, (_, (_, code_bs))) := specs.head
+		cli_jit_blobs_go(specs.tail, cons(code_bs, acc_rev))
+	}
+
+raw let rec cli_jit_zip_packed := {specs, rem_ids, acc_rev} =>
+	if (specs.is_nil || rem_ids.is_nil) { raw_rev(acc_rev) }
+	else {
+		let (_, (arity_nat, (tcs, code_bs))) := specs.head
+		let fn_id := rem_ids.head
+		let (tc_ids, next_rem) := cli_split_n(raw_len(tcs), rem_ids.tail, [])
+		let len_u64 := cli_len_u64(code_bs)
+		cli_jit_zip_packed(
+			specs.tail,
+			next_rem,
+			cons(pair(fn_id, pair(arity_nat, pair(tc_ids, len_u64))), acc_rev)
+		)
+	}
+
+raw let cli_emit_elf64_file := {out_p, eff_tree, jit_specs, mod_cache, pins} => {
+	root <- cli_get_root
+	let elf_mod_p := cli_join_path(root, "lib/x86/elf64.disp")
+	er <- cli_compile_file_pinned(elf_mod_p, true, [], [], false, mod_cache, pins)
+	if (er.fst != "Ok") { cli_die(1, raw_str_concat(["disp build: failed loading elf64 emitter: ", er.snd])) }
+	else {
+		let (eart, _) := er.snd
+		let emit_hit := raw_assoc_lookup(art_exports(eart), "x86_emit_elf64_io_jit_split")
+		if (not(is_stem(emit_hit))) { cli_die(1, "disp build: x86_emit_elf64_io_jit_split not found") }
+		else {
+			let dag_p := raw_append(out_p, ".dag.tmp")
+			let all_roots := cons(eff_tree, cli_jit_roots_go(jit_specs, []))
+			pr <- IO.pack_elf_dag(dag_p, all_roots)
+			if (pr.fst != "Ok") { cli_die(1, raw_str_concat(["disp build: pack_elf_dag failed: ", pr.snd])) }
+			else {
+				_ <- IO.gc_tick
+				let (k_u64, all_ids) := pr.snd
+				let eff_id := all_ids.head
+				let jit_packed := cli_jit_zip_packed(jit_specs, all_ids.tail, [])
+				let jit_blobs := cli_jit_blobs_go(jit_specs, [])
+				_ <- IO.gc_tick
+				let (prefix, mid_suffix) := emit_hit.fst(ELF64_ID_TREE_FN, [], [eff_id], jit_packed, k_u64)
+				wr <- IO.write_elf64(out_p, prefix, jit_blobs, mid_suffix, dag_p)
+				_ <- IO.remove(dag_p)
+				if (wr.fst != "Ok") { cli_die(1, raw_str_concat(["disp build: write_elf64 failed: ", wr.snd])) }
+				else { IO.pure(wr.snd) }
+			}
+		}
+	}
+}
+
+raw cli_build_cmd := {argv, pins} => {
+	let cfg := cli_parse_build_args(argv, mk_build_args("", "", "main", false, "x86-elf", []))
+	let file_p := cfg.ba_file
+	let out_p := cfg.ba_out
+	let entry_nm := cfg.ba_entry
+	let tgt := cfg.ba_target
+	if (file_p.is_nil || out_p.is_nil) {
+		cli_die(2, "usage: disp build [--target=x86-elf|wasm|dag|bin] [--raw] [--entry=main] -o <out> <file.disp>")
+	} else {
+		res <- cli_compile_file_pinned(file_p, cfg.ba_raw, [], [], false, [], pins)
+		if (res.fst != "Ok") {
+			cli_die(1, raw_str_concat(["disp build: FAIL ", file_p, ": ", res.snd]))
+		} else {
+			let (art, _cache) := res.snd
+			let hit := raw_assoc_lookup(art_exports(art), entry_nm)
+			if (not(is_stem(hit))) {
+				cli_die(1, raw_str_concat(["disp build: ", file_p, " has no exported '", entry_nm, "'"]))
+			} else if (tgt == "dag") {
+				dag_txt <- IO.dump_dag(hit.fst)
+				wr <- IO.write_file(out_p, dag_txt)
+				if (wr.fst != "Ok") { cli_die(1, raw_str_concat(["disp build: write failed: ", wr.snd])) }
+				else {
+					_ <- IO.print(raw_str_concat(["disp: BUILT ", out_p, " (entry=", entry_nm, ", target=dag)"]))
+					IO.pure(t)
+				}
+			} else if (tgt == "wasm") {
+				let wbytes := wasm_emit_bytes(hit.fst)
+				wr <- IO.write_file(out_p, wbytes)
+				if (wr.fst != "Ok") { cli_die(1, raw_str_concat(["disp build: write failed: ", wr.snd])) }
+				else {
+					_ <- IO.print(raw_str_concat(["disp: BUILT ", out_p, " (entry=", entry_nm, ", target=wasm, bytes=", raw_nat_to_str(raw_len(wbytes)), ")"]))
+					IO.pure(t)
+				}
+			} else if (tgt == "bin") {
+				pr <- IO.pack_bin(out_p, hit.fst, cfg.ba_dirs)
+				if (pr.fst != "Ok") { cli_die(1, raw_str_concat(["disp build: pack failed: ", pr.snd])) }
+				else {
+					_ <- IO.print(raw_str_concat(["disp: BUILT ", out_p, " (entry=", entry_nm, ", target=bin)"]))
+					IO.pure(t)
+				}
+			} else {
+				nbytes_s <- cli_emit_elf64_file(out_p, hit.fst, [], _cache, pins)
+				_ <- IO.print(raw_str_concat(["disp: BUILT ", out_p, " (entry=", entry_nm, ", target=x86-elf, bytes=", nbytes_s, ")"]))
+				IO.pure(t)
+			}
+		}
+	}
+}
+
+/// Emit a Wasm word program (`WFunc`/`WModule`) to a temporary `.wasm` file and run it via external `wasmtime`.
+raw let cli_wasm_run_cmd := {argv, pins} =>
+	if (argv.is_nil) { cli_die(2, "usage: disp wasm-run <file.disp> [entry] [args...]") }
+	else {
+		let file_p := argv.head
+		let rest := argv.tail
+		let entry_nm := if (rest.is_nil) { "main" } else { rest.head }
+		let wargs := if (rest.is_nil) { [] } else { rest.tail }
+		res <- cli_compile_file_pinned(file_p, true, [], [], false, [], pins)
+		if (res.fst != "Ok") { cli_die(1, raw_str_concat(["disp wasm-run: compile failed: ", res.snd])) }
+		else {
+			let (art, _) := res.snd
+			let hit := raw_assoc_lookup(art_exports(art), entry_nm)
+			if (not(is_stem(hit))) { cli_die(1, raw_str_concat(["disp wasm-run: missing export ", entry_nm])) }
+			else {
+				let wbytes := wasm_emit_bytes(hit.fst)
+				ns <- IO.monotonic_ns
+				let tmp_w := raw_str_concat(["/tmp/disp-wasm-run-", raw_nat_to_str(U64.to_nat(U64.bit_and(ns, U64.of_nat(65535)))), ".wasm"])
+				wr <- IO.write_file(tmp_w, wbytes)
+				if (wr.fst != "Ok") { cli_die(1, raw_str_concat(["disp wasm-run: write failed: ", wr.snd])) }
+				else {
+					let cmd_args := raw_append(["--invoke", "run", tmp_w], wargs)
+					ex <- IO.exec("wasmtime", cmd_args, "")
+					_ <- IO.remove(tmp_w)
+					if (ex.fst != "Ok") { cli_die(1, raw_str_concat(["disp wasm-run: wasmtime failed: ", ex.snd])) }
+					else {
+						let (code, (out_s, err_s)) := ex.snd
+						_ <- if (not(out_s.is_nil)) { IO.write_stdout(out_s) } else { IO.pure(0) }
+						_ <- if (not(err_s.is_nil)) { IO.eprint(err_s) } else { IO.pure(t) }
+						if (is_zero(code)) { IO.pure(t) } else { IO.exit(code) }
 					}
 				}
 			}
 		}
 	}
 
-/// Compile a `.disp` file completely in Disp (zero Node.js / zero TS) and emit either a
-/// standalone executable binary (`IO.pack_bin`) or a portable `.dag` image (`IO.dump_dag`).
-raw cli_build_cmd := {argv} => {
-	let cfg := cli_parse_build_args(argv, mk_build_args("", "", "main", false, false, []))
-	let file_p := cfg.ba_file
-	let out_p := cfg.ba_out
-	let entry_nm := cfg.ba_entry
-	if (file_p.is_nil || out_p.is_nil) {
-		cli_die("2", "usage: disp-native build [--raw] [--entry=main] [--emit-dag] [--allow-*] -o <out> <file.disp>")
-	} else {
-		res <- cli_compile_file(file_p, cfg.ba_raw, [], [], false, [])
-		if (res.fst != "Ok") {
-			cli_die("1", raw_str_concat(["disp-native: FAIL ", file_p, ": ", res.snd]))
+/// Ordered list of 15 hot pure-Disp compiler + frontend + tool functions compiled to native `@x86`
+/// and embedded into standalone ELF64 `disp`. Matches `boot/disp-boot/src/lib.rs:SELF_JIT_TARGETS` verbatim.
+raw let CLI_SELF_JIT_TARGETS := [
+	"x86_emit_instr",
+	"x86_emit_fo_mod",
+	"core_extract_fo_mod",
+	"disp_lex",
+	"parse_disp_surface_tokens",
+	"desugar_front_items",
+	"front_step",
+	"front_supply_module",
+	"sha256_hex",
+	"merkle_hash_step",
+	"core_export_check_hashes",
+	"wasm_emit_bytes",
+	"dl_use_edges_toks",
+	"doc_lint_source_toks",
+	"lint_source_body"
+]
+
+raw let cli_fomod_arity := {fo_mod} => {
+	let (fns, idx) := fo_mod.snd
+	let fn_def := raw_nth(fns, idx)
+	fn_def.snd.fst.fst
+}
+
+raw let rec cli_build_jit_specs_go := {names, cli_art, acc_rev} =>
+	if (names.is_nil) { IO.pure(raw_rev(acc_rev)) }
+	else {
+		let nm := names.head
+		let hit_exp0 := raw_assoc_lookup(art_exports(cli_art), nm)
+		let hit_exp :=
+			if (is_stem(hit_exp0)) { hit_exp0 }
+			else { raw_assoc_lookup(art_all_bindings(cli_art), nm) }
+		if (not(is_stem(hit_exp))) {
+			cli_build_jit_specs_go(names.tail, cli_art, acc_rev)
 		} else {
-			let (art, _cache) := res.snd
-			let hit := raw_assoc_lookup(art_exports(art), entry_nm)
-			if (not(is_stem(hit))) {
-				cli_die("1", raw_str_concat(["disp-native: ", file_p, " has no exported '", entry_nm, "'"]))
-			} else if (cfg.ba_dag) {
-				dag_txt <- IO.dump_dag(hit.fst)
-				wr <- IO.write_file(out_p, dag_txt)
-				if (wr.fst != "Ok") { cli_die("1", raw_str_concat(["disp-native: write failed: ", wr.snd])) }
-				else {
-					_ <- IO.print(raw_str_concat(["disp-native: BUILT ", out_p, " (entry=", entry_nm, ", mode=dag)"]))
-					IO.pure(t)
-				}
+			let fn_val := hit_exp.fst
+			let er := core_extract_from_art(cli_art, nm)
+			_ <- IO.gc_tick
+			if (er.fst != "Ok") {
+				cli_build_jit_specs_go(names.tail, cli_art, acc_rev)
 			} else {
-				pr <- IO.pack_bin(out_p, hit.fst, cfg.ba_dirs)
-				if (pr.fst != "Ok") { cli_die("1", raw_str_concat(["disp-native: pack failed: ", pr.snd])) }
-				else {
-					_ <- IO.print(raw_str_concat(["disp-native: BUILT ", out_p, " (entry=", entry_nm, ", mode=binary)"]))
-					IO.pure(t)
-				}
+				let opt_fo_mod := er.snd.snd.fst
+				let arity := cli_fomod_arity(opt_fo_mod)
+				let (code_bs, tcs) := x86_emit_fo_mod(opt_fo_mod)
+				_ <- IO.gc_tick
+				let acc1 :=
+					if (not(is_zero(arity)) && nat_le(arity, 6)) {
+						cons(pair(fn_val, pair(arity, pair(tcs, code_bs))), acc_rev)
+					} else { acc_rev }
+				cli_build_jit_specs_go(names.tail, cli_art, acc1)
+			}
+		}
+	}
+
+/// Self-build standalone zero-libc Linux x86-64 ELF64 `disp` binary from `lib/frontend/cli.disp`
+/// with all `CLI_SELF_JIT_TARGETS` compiled to native `@x86` and embedded in `.text`.
+raw let cli_self_build_cmd := {argv, pins} => {
+	let out_p :=
+		if (not(argv.is_nil) && (argv.head == "-o" || argv.head == "--out") && not(argv.tail.is_nil)) { argv.tail.head }
+		else if (not(argv.is_nil)) {
+			let po := cli_strip_prefix("-o=", argv.head)
+			if (is_stem(po)) { po.fst } else { argv.head }
+		} else { "" }
+	if (out_p.is_nil) { cli_die(2, "usage: disp self-build -o <out>") }
+	else {
+		root <- cli_get_root
+		let cli_p := cli_join_path(root, "lib/frontend/cli.disp")
+		res <- cli_compile_file_pinned(cli_p, true, [], [], false, [], pins)
+		if (res.fst != "Ok") { cli_die(1, raw_str_concat(["disp self-build: compile cli.disp failed: ", res.snd])) }
+		else {
+			let (art, cache1) := res.snd
+			let main_hit := raw_assoc_lookup(art_exports(art), "cli_main")
+			if (not(is_stem(main_hit))) { cli_die(1, "disp self-build: cli_main not found") }
+			else {
+				jit_specs <- cli_build_jit_specs_go(CLI_SELF_JIT_TARGETS, art, [])
+				nbytes_s <- cli_emit_elf64_file(out_p, main_hit.fst, jit_specs, cache1, pins)
+				_ <- IO.print(raw_str_concat([
+					"disp self-build: BUILT standalone ELF64 ", out_p,
+					" (", nbytes_s, " bytes, ", raw_nat_to_str(raw_len(jit_specs)), " @x86 views)"
+				]))
+				IO.pure(t)
 			}
 		}
 	}
 }
 
-/// Standalone CLI entrypoint parameterized by build-pinned native-frontend trees for
-/// `core/kernel.disp` (`check_module_eff`, `H_FULL`, `H_IND`, `H_BASE`, `H_PURE`).
+/// Dispatch `disp opt ...` to pure-Disp closed flywheel (`lib/flywheel/meta_standalone.disp`).
+raw let cli_opt_cmd := {argv, pins} => {
+	root <- cli_get_root
+	let fw_p := cli_join_path(root, "lib/flywheel/meta_standalone.disp")
+	res <- cli_compile_file_pinned(fw_p, true, [], [], false, [], pins)
+	if (res.fst != "Ok") { cli_die(1, raw_str_concat(["disp opt: compile meta_standalone.disp failed: ", res.snd])) }
+	else {
+		let (art, _) := res.snd
+		let is_outer := raw_mem(argv, "--outer")
+		let fn_nm := if (is_outer) { "meta_standalone_outer_cli" } else { "meta_standalone_inner_cli" }
+		let hit := raw_assoc_lookup(art_exports(art), fn_nm)
+		if (is_stem(hit)) { hit.fst(argv) }
+		else { cli_die(1, raw_str_concat(["disp opt: ", fn_nm, " not found in meta_standalone.disp"])) }
+	}
+}
+
+// ---- 7. Top-Level CLI Dispatcher ----
+
 raw cli_main_with_pins := {pins} => {
 	argv <- IO.args
 	if (argv.is_nil) {
-		cli_die("2", "usage: disp-native [build|run] [--raw] <file.disp>")
-	} else if (argv.head == "build") {
-		cli_build_cmd(argv.tail)
-	} else if (argv.head == "run") {
-		let rest := argv.tail
-		if (rest.is_nil) { cli_die("2", "usage: disp-native run [--raw] <file.disp>") }
-		else if (rest.head == "--raw") {
-			if (rest.tail.is_nil) { cli_die("2", "usage: disp-native run [--raw] <file.disp>") }
-			else { cli_exec_main(rest.tail.head, true) }
-		} else { cli_exec_main(rest.head, false) }
-	} else if (argv.head == "--verify") {
-		if (argv.tail.is_nil) { cli_die("2", "usage: disp-native --verify <file.disp>") }
-		else { cli_run_file_pinned(argv.tail.head, false, true, pins) }
-	} else if (argv.head == "--raw") {
-		if (argv.tail.is_nil) { cli_die("2", "usage: disp-native [--raw] <file.disp>") }
-		else { cli_run_file(argv.tail.head, true) }
+		cli_die(2, "usage: disp [run|test|lint|inlays|core-export|build|wasm-run|opt|self-build] [--raw|--verify] <args...>")
 	} else {
-		cli_run_file(argv.head, false)
+		let cmd := argv.head
+		let rest := argv.tail
+		if (cmd == "build") { cli_build_cmd(rest, pins) }
+		else if (cmd == "test") { cli_test_cmd(rest, pins) }
+		else if (cmd == "lint") { cli_lint_cmd(rest) }
+		else if (cmd == "inlays") { cli_inlays_cmd(rest) }
+		else if (cmd == "core-export") { cli_core_export_cmd(rest, pins) }
+		else if (cmd == "wasm-run") { cli_wasm_run_cmd(rest, pins) }
+		else if (cmd == "self-build") { cli_self_build_cmd(rest, pins) }
+		else if (cmd == "opt") { cli_opt_cmd(rest, pins) }
+		else if (cmd == "run") {
+			if (rest.is_nil) { cli_die(2, "usage: disp run [--raw] <file.disp>") }
+			else if (rest.head == "--raw") {
+				if (rest.tail.is_nil) { cli_die(2, "usage: disp run [--raw] <file.disp>") }
+				else { cli_exec_main(rest.tail.head, true) }
+			} else { cli_exec_main(rest.head, false) }
+		} else if (cmd == "--verify") {
+			if (rest.is_nil) { cli_die(2, "usage: disp --verify <file.disp>") }
+			else { cli_run_file_pinned(rest.head, false, true, pins) }
+		} else if (cmd == "--raw") {
+			if (rest.is_nil) { cli_die(2, "usage: disp [--raw] <file.disp>") }
+			else { cli_run_file(rest.head, true) }
+		} else {
+			cli_run_file_pinned(cmd, false, false, pins)
+		}
 	}
 }
 
@@ -414,5 +1017,4 @@ raw cli_main_pinned := {nat_cme, nat_full, nat_ind, nat_base, nat_pure} =>
 		[pair(nat_full, H_FULL), pair(nat_ind, H_IND), pair(nat_base, H_BASE), pair(nat_pure, H_PURE)]
 	))
 
-/// Standalone CLI entrypoint (`wasm-cli disp-io <cli.dag> --allow-read=. -- [build|run] [--raw] <file.disp>`).
 raw cli_main := cli_main_with_pins(pair([], []))
