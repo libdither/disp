@@ -63,12 +63,35 @@
   let hoveredEdgeKey = $state<string | null>(null)
   let selectedEdgeKey = $state<string | null>(null)
 
-  // Smooth animated camera (zoom 1× .. 5× + full-bounds pan)
-  const camZoom = new Tween(1, { duration: 0, easing: cubicOut })
-  const camPanX = new Tween(0, { duration: 0, easing: cubicOut })
-  const camPanY = new Tween(0, { duration: 0, easing: cubicOut })
+  // Smooth rAF-driven camera state (plain vars for 60/120fps pan/zoom with zero Svelte churn)
+  const MIN_ZOOM = 0.85
+  const MAX_ZOOM = 8.0
+  let curZ = 1
+  let curX = 0
+  let curY = 0
+  let targetZ = 1
+  let targetX = 0
+  let targetY = 0
+  let velX = 0
+  let velY = 0
+  let smoothRate = 18
+  let rafId = 0
+  let lastFrameTs = 0
+  let needsDraw = true
+
+  // Lightweight reactive projections of camera state for UI controls
+  let displayZoomPct = $state<number>(100)
+  let isZoomedOrPanned = $state<boolean>(false)
+  let showMinimap = $state<boolean>(false)
+  let canTouchPan = $state<boolean>(false)
   let wheelZoomLocked = $state<boolean>(false)
   let isDragging = $state<boolean>(false)
+
+  // Fullscreen state (native Fullscreen API with fixed-viewport fallback)
+  let isFullscreen = $state<boolean>(false)
+  let isPseudoFullscreen = $state<boolean>(false)
+  let showFsControls = $state<boolean>(true)
+  let showFsSidebar = $state<boolean>(true)
 
   let labeledCount = $state<number>(0)
   let totalCount = $state<number>(0)
@@ -84,9 +107,10 @@
     arrows: true,
   })
 
+  let workspaceEl: HTMLDivElement | undefined = $state()
+  let viewportEl: HTMLDivElement | undefined = $state()
   let canvasEl: HTMLCanvasElement | undefined = $state()
   let minimapEl: HTMLCanvasElement | undefined = $state()
-  let stageEl: HTMLDivElement | undefined = $state()
   let minimapDragging = false
 
   function edgeKey(e: CanopyEdge): string {
@@ -112,7 +136,24 @@
     return ids
   })
   const soundnessAssumptions = $derived(computeSoundnessAssumptions(allEdges, visibleNodeIds))
-  const showMinimap = $derived(camZoom.current > 1.35 && canvasWidth >= 420)
+  const tierBuckets = $derived.by(() => {
+    const byU = new Map<number, { tr: (typeof CANOPY_TIERS)[number]; idx: number }[]>()
+    CANOPY_TIERS.forEach((tr, idx) => {
+      const U = tr[modelKey]
+      if (!U) return
+      const arr = byU.get(U) ?? []
+      arr.push({ tr, idx })
+      byU.set(U, arr)
+    })
+    const descUs = [...byU.keys()].sort((a, b) => b - a)
+    const ascUs = [...byU.keys()].sort((a, b) => a - b)
+    return { byU, descUs, ascUs }
+  })
+  const modeTag = $derived(
+    targetView === 'A'
+      ? `Empirical Horizon · ${tierBuckets.ascUs.length} verified U* rims on ${modelKey.toUpperCase()}`
+      : `Logical Canopy · 14 nested Disp checker tiers`,
+  )
   const arrowCounts = $derived.by(() => {
     const counts: Record<CanopyEdgeKind, number> = {
       proves_sound: 0,
@@ -136,6 +177,9 @@
     return allEdges.filter(e => e.kind === pinnedArrowKind)
   })
 
+  const hoveredMeta = $derived<CanopyNodeMeta | null>(
+    hoveredId ? (catalog.get(hoveredId) ?? null) : null,
+  )
   const selectedMeta = $derived<CanopyNodeMeta | null>(
     selectedId ? (catalog.get(selectedId) ?? null) : null,
   )
@@ -219,16 +263,33 @@
     ensureLayerVisibleFor(e.to)
   }
 
-  // ── Camera Zoom & Pan Helpers (1× .. 5×) ───────────────────────────────────
-  const MAX_ZOOM = 5.0
+  // ── Smooth rAF Camera Engine (0.85× .. 8×, Inertia, Pivot-Exact Damping) ───
+  function syncCameraUI() {
+    const pct = Math.round(curZ * 100)
+    if (pct !== displayZoomPct) displayZoomPct = pct
+    const moved =
+      Math.abs(curZ - 1) > 0.01 ||
+      Math.abs(curX) > 2 ||
+      Math.abs(curY) > 2 ||
+      Math.abs(targetZ - 1) > 0.01 ||
+      Math.abs(targetX) > 2 ||
+      Math.abs(targetY) > 2
+    if (moved !== isZoomedOrPanned) isZoomedOrPanned = moved
+    const mm = curZ > 1.25 && canvasWidth >= 360
+    if (mm !== showMinimap) showMinimap = mm
+    const touchPan = curZ > 1.01 || isFullscreen
+    if (touchPan !== canTouchPan) canTouchPan = touchPan
+  }
 
   function clampCamera(z: number, x: number, y: number): { z: number; x: number; y: number } {
-    const cz = Math.max(1, Math.min(MAX_ZOOM, z))
-    if (cz <= 1.001) return { z: 1, x: 0, y: 0 }
-    const minX = canvasWidth * 0.5 - canvasWidth * cz
-    const maxX = canvasWidth * 0.5
-    const minY = canvasHeight * 0.5 - canvasHeight * cz
-    const maxY = canvasHeight * 0.5
+    const cz = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z))
+    // Keep at least 25% of the world bounds reachable so the user can never lose the map
+    const marginX = canvasWidth * 0.65
+    const marginY = canvasHeight * 0.65
+    const minX = canvasWidth - canvasWidth * cz - marginX
+    const maxX = marginX
+    const minY = canvasHeight - canvasHeight * cz - marginY
+    const maxY = marginY
     return {
       z: cz,
       x: Math.max(minX, Math.min(maxX, x)),
@@ -236,38 +297,121 @@
     }
   }
 
-  function setCamera(z: number, x: number, y: number, animate = false) {
-    const c = clampCamera(z, x, y)
-    const dur = animate && !prefersReducedMotion.current ? 260 : 0
-    camZoom.set(c.z, { duration: dur, easing: cubicOut })
-    camPanX.set(c.x, { duration: dur, easing: cubicOut })
-    camPanY.set(c.y, { duration: dur, easing: cubicOut })
+  function scheduleRender() {
+    needsDraw = true
+    if (rafId || typeof window === 'undefined') return
+    lastFrameTs = 0
+    rafId = requestAnimationFrame(tickFrame)
   }
 
-  function setZoom(next: number, pivotX?: number, pivotY?: number, animate = false) {
-    const clamped = Math.max(1, Math.min(MAX_ZOOM, next))
-    if (clamped <= 1.001) {
-      setCamera(1, 0, 0, animate)
-      return
+  function tickFrame(ts: number) {
+    rafId = 0
+    const dt = lastFrameTs ? Math.min(0.05, Math.max(0.001, (ts - lastFrameTs) / 1000)) : 1 / 60
+    lastFrameTs = ts
+
+    let moving = false
+
+    // Apply pointer-release pan inertia when not dragging
+    if (!isDragging && (Math.abs(velX) > 6 || Math.abs(velY) > 6)) {
+      const next = clampCamera(targetZ, targetX + velX * dt, targetY + velY * dt)
+      if (next.x === targetX) velX = 0
+      if (next.y === targetY) velY = 0
+      targetX = next.x
+      targetY = next.y
+      curX = next.x
+      curY = next.y
+      const decay = Math.exp(-dt * 8.5)
+      velX *= decay
+      velY *= decay
+      if (Math.hypot(velX, velY) < 8) {
+        velX = 0
+        velY = 0
+      } else {
+        moving = true
+      }
+      needsDraw = true
     }
-    const curZ = camZoom.current
-    const curX = camPanX.current
-    const curY = camPanY.current
+
+    // Exponentially damp cur -> target with one shared scalar so zoom pivot stays pixel-exact
+    const dz = targetZ - curZ
+    const dx = targetX - curX
+    const dy = targetY - curY
+    if (Math.abs(dz) > 0.0004 || Math.abs(dx) > 0.15 || Math.abs(dy) > 0.15) {
+      if (prefersReducedMotion.current) {
+        curZ = targetZ
+        curX = targetX
+        curY = targetY
+      } else {
+        const alpha = 1 - Math.exp(-dt * smoothRate)
+        curZ += dz * alpha
+        curX += dx * alpha
+        curY += dy * alpha
+        moving = true
+      }
+      needsDraw = true
+    } else if (dz !== 0 || dx !== 0 || dy !== 0) {
+      curZ = targetZ
+      curX = targetX
+      curY = targetY
+      needsDraw = true
+    }
+
+    syncCameraUI()
+
+    if (needsDraw) {
+      needsDraw = false
+      drawScene()
+    }
+
+    if (moving) {
+      rafId = requestAnimationFrame(tickFrame)
+    } else {
+      lastFrameTs = 0
+    }
+  }
+
+  function setCamera(z: number, x: number, y: number, animate = false, rate = 13) {
+    velX = 0
+    velY = 0
+    const c = clampCamera(z, x, y)
+    targetZ = c.z
+    targetX = c.x
+    targetY = c.y
+    if (!animate || prefersReducedMotion.current) {
+      curZ = c.z
+      curX = c.x
+      curY = c.y
+    } else {
+      smoothRate = rate
+    }
+    syncCameraUI()
+    scheduleRender()
+  }
+
+  function setZoom(next: number, pivotX?: number, pivotY?: number, animate = false, rate = 14) {
+    velX = 0
+    velY = 0
+    const clamped = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, next))
     const px = pivotX ?? canvasWidth / 2
     const py = pivotY ?? canvasHeight / 2
-    const ratio = clamped / curZ
-    const nx = px - (px - curX) * ratio
-    const ny = py - (py - curY) * ratio
-    setCamera(clamped, nx, ny, animate)
+    // Compute against target state so rapid wheel ticks / clicks accumulate seamlessly
+    const ratio = clamped / targetZ
+    const nx = px - (px - targetX) * ratio
+    const ny = py - (py - targetY) * ratio
+    setCamera(clamped, nx, ny, animate, rate)
   }
 
-  function focusOnLandmark(id: string, targetZ = 2.4) {
+  function resetCamera(animate = true) {
+    setCamera(1, 0, 0, animate, 13)
+  }
+
+  function focusOnLandmark(id: string, focusZ = 2.6) {
     const wp = worldPositions.get(id)
     if (!wp) return
-    const z = Math.max(targetZ, camZoom.current)
+    const z = Math.max(focusZ, targetZ)
     const nx = canvasWidth * 0.5 - wp.px * z
     const ny = canvasHeight * 0.52 - wp.py * z
-    setCamera(z, nx, ny, true)
+    setCamera(z, nx, ny, true, 11)
   }
 
   function focusOnEdge(e: CanopyEdge) {
@@ -277,8 +421,8 @@
     const mx = (a.px + b.px) * 0.5
     const my = (a.py + b.py) * 0.5
     const span = Math.hypot(a.px - b.px, a.py - b.py)
-    const desired = Math.max(1.8, Math.min(3.4, (Math.min(canvasWidth, canvasHeight) * 0.52) / Math.max(40, span)))
-    setCamera(desired, canvasWidth * 0.5 - mx * desired, canvasHeight * 0.52 - my * desired, true)
+    const desired = Math.max(1.8, Math.min(3.8, (Math.min(canvasWidth, canvasHeight) * 0.52) / Math.max(40, span)))
+    setCamera(desired, canvasWidth * 0.5 - mx * desired, canvasHeight * 0.52 - my * desired, true, 11)
   }
 
   function panFromMinimap(ev: PointerEvent, animate: boolean) {
@@ -289,8 +433,7 @@
     const fy = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height))
     const wx = fx * canvasWidth
     const wy = fy * canvasHeight
-    const z = camZoom.current
-    setCamera(z, canvasWidth * 0.5 - wx * z, canvasHeight * 0.5 - wy * z, animate)
+    setCamera(targetZ, canvasWidth * 0.5 - wx * targetZ, canvasHeight * 0.5 - wy * targetZ, animate, 16)
   }
 
   function onMinimapDown(ev: PointerEvent) {
@@ -311,6 +454,37 @@
     if (!minimapDragging) return
     ev.stopPropagation()
     minimapDragging = false
+  }
+
+  // ── Fullscreen Toggle (Native Fullscreen API + Fixed-Viewport Fallback) ────
+  async function toggleFullscreen() {
+    if (isFullscreen) {
+      if (document.fullscreenElement) {
+        try {
+          await document.exitFullscreen()
+        } catch {
+          // ignore
+        }
+      }
+      isPseudoFullscreen = false
+      isFullscreen = false
+      syncCameraUI()
+      return
+    }
+    if (workspaceEl && typeof workspaceEl.requestFullscreen === 'function') {
+      try {
+        await workspaceEl.requestFullscreen()
+        isFullscreen = true
+        isPseudoFullscreen = false
+        syncCameraUI()
+        return
+      } catch {
+        // Fall through to viewport-fixed fullscreen
+      }
+    }
+    isPseudoFullscreen = true
+    isFullscreen = true
+    syncCameraUI()
   }
 
   // ── Canvas Hit Registries (Nodes + Quadratic Bézier Arrows + Multi-touch) ──
@@ -339,6 +513,9 @@
   let dragStartY = 0
   let panStartX = 0
   let panStartY = 0
+  let lastDragClientX = 0
+  let lastDragClientY = 0
+  let lastDragTs = 0
   let pointerMoved = false
   let pinchStartDist = 0
   let pinchStartZoom = 1
@@ -397,6 +574,13 @@
 
   function onPointerDown(ev: PointerEvent) {
     if (!canvasEl) return
+    if (ev.button !== 0 && ev.pointerType === 'mouse') return
+    velX = 0
+    velY = 0
+    // Snap any ongoing ease to current position so drag starts cleanly right under cursor
+    targetZ = curZ
+    targetX = curX
+    targetY = curY
     const rect = canvasEl.getBoundingClientRect()
     const lx = ev.clientX - rect.left
     const ly = ev.clientY - rect.top
@@ -408,9 +592,9 @@
       pinchStartDist = Math.max(10, Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y))
       pinchStartMidX = (pts[0]!.x + pts[1]!.x) * 0.5
       pinchStartMidY = (pts[0]!.y + pts[1]!.y) * 0.5
-      pinchStartZoom = camZoom.current
-      pinchStartPanX = camPanX.current
-      pinchStartPanY = camPanY.current
+      pinchStartZoom = curZ
+      pinchStartPanX = curX
+      pinchStartPanY = curY
       pointerMoved = true
       isDragging = true
       return
@@ -419,8 +603,11 @@
     pointerMoved = false
     dragStartX = ev.clientX
     dragStartY = ev.clientY
-    panStartX = camPanX.current
-    panStartY = camPanY.current
+    lastDragClientX = ev.clientX
+    lastDragClientY = ev.clientY
+    lastDragTs = performance.now()
+    panStartX = curX
+    panStartY = curY
   }
 
   function onPointerMove(ev: PointerEvent) {
@@ -439,7 +626,7 @@
       const dist = Math.max(10, Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y))
       const midX = (pts[0]!.x + pts[1]!.x) * 0.5
       const midY = (pts[0]!.y + pts[1]!.y) * 0.5
-      const nextZ = Math.max(1, Math.min(MAX_ZOOM, pinchStartZoom * (dist / pinchStartDist)))
+      const nextZ = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, pinchStartZoom * (dist / pinchStartDist)))
       const ratio = nextZ / pinchStartZoom
       const nx = midX - (pinchStartMidX - pinchStartPanX) * ratio
       const ny = midY - (pinchStartMidY - pinchStartPanY) * ratio
@@ -447,14 +634,42 @@
       return
     }
 
-    // Single-pointer drag-to-pan when zoomed
-    if (activePointers.size === 1 && camZoom.current > 1.01) {
+    // Single-pointer drag-to-pan (mouse at any zoom; touch when zoomed or fullscreen)
+    const allowSingleDrag = ev.pointerType !== 'touch' || curZ > 1.01 || isFullscreen
+    if (activePointers.size === 1 && allowSingleDrag) {
       const dx = ev.clientX - dragStartX
       const dy = ev.clientY - dragStartY
-      if (pointerMoved || Math.hypot(dx, dy) > 5) {
+      if (!pointerMoved && Math.hypot(dx, dy) > 4) {
         pointerMoved = true
         isDragging = true
-        setCamera(camZoom.current, panStartX + dx, panStartY + dy, false)
+        // Rebase start to current point to eliminate the 4px deadzone snap
+        dragStartX = ev.clientX
+        dragStartY = ev.clientY
+        panStartX = curX
+        panStartY = curY
+        lastDragClientX = ev.clientX
+        lastDragClientY = ev.clientY
+        lastDragTs = performance.now()
+        return
+      }
+      if (pointerMoved) {
+        const now = performance.now()
+        const dt = Math.max(0.004, (now - lastDragTs) / 1000)
+        const instVx = (ev.clientX - lastDragClientX) / dt
+        const instVy = (ev.clientY - lastDragClientY) / dt
+        velX = velX * 0.55 + instVx * 0.45
+        velY = velY * 0.55 + instVy * 0.45
+        lastDragClientX = ev.clientX
+        lastDragClientY = ev.clientY
+        lastDragTs = now
+
+        const next = clampCamera(curZ, panStartX + (ev.clientX - dragStartX), panStartY + (ev.clientY - dragStartY))
+        curX = next.x
+        curY = next.y
+        targetX = next.x
+        targetY = next.y
+        syncCameraUI()
+        scheduleRender()
         return
       }
     }
@@ -475,7 +690,42 @@
   function onPointerUp(ev: PointerEvent) {
     if (!canvasEl) return
     const wasTracked = activePointers.delete(ev.pointerId)
-    if (activePointers.size === 0) isDragging = false
+
+    // Smoothly rebase if dropping from 2-finger pinch to 1 finger
+    if (activePointers.size === 1) {
+      const rem = [...activePointers.values()][0]!
+      const rect = canvasEl.getBoundingClientRect()
+      dragStartX = rect.left + rem.x
+      dragStartY = rect.top + rem.y
+      panStartX = curX
+      panStartY = curY
+      velX = 0
+      velY = 0
+      return
+    }
+
+    if (activePointers.size === 0) {
+      const wasDragging = isDragging
+      isDragging = false
+      if (wasDragging) {
+        // Drop stale velocity if finger/mouse paused before release
+        if (performance.now() - lastDragTs > 75 || prefersReducedMotion.current) {
+          velX = 0
+          velY = 0
+        } else {
+          const speed = Math.hypot(velX, velY)
+          if (speed > 2600) {
+            velX = (velX / speed) * 2600
+            velY = (velY / speed) * 2600
+          }
+          if (speed > 35) scheduleRender()
+          else {
+            velX = 0
+            velY = 0
+          }
+        }
+      }
+    }
     if (!wasTracked || pointerMoved || activePointers.size > 0) return
 
     const rect = canvasEl.getBoundingClientRect()
@@ -493,7 +743,7 @@
       selectedEdgeKey = eHit === selectedEdgeKey ? null : eHit
       return
     }
-    if (ev.pointerType !== 'touch' || camZoom.current <= 1.01) {
+    if (ev.pointerType !== 'touch' || curZ <= 1.01) {
       selectedId = null
       selectedEdgeKey = null
     }
@@ -501,7 +751,11 @@
 
   function onPointerCancel(ev: PointerEvent) {
     activePointers.delete(ev.pointerId)
-    if (activePointers.size === 0) isDragging = false
+    if (activePointers.size === 0) {
+      isDragging = false
+      velX = 0
+      velY = 0
+    }
   }
 
   function onPointerLeave() {
@@ -514,72 +768,165 @@
     const rect = canvasEl.getBoundingClientRect()
     const mx = ev.clientX - rect.left
     const my = ev.clientY - rect.top
-    if (camZoom.current >= 4.0) {
-      setZoom(1, mx, my, true)
+    if (ev.shiftKey) {
+      setZoom(targetZ / 1.85, mx, my, true, 12)
+    } else if (targetZ >= 5.5) {
+      resetCamera(true)
     } else {
-      setZoom(camZoom.current * 1.85, mx, my, true)
+      setZoom(targetZ * 1.9, mx, my, true, 12)
     }
   }
 
   function onWheel(ev: WheelEvent) {
     if (!canvasEl) return
-    // Zoom directly if Ctrl/Meta (or trackpad pinch), scroll-zoom toggle is on, or already zoomed
-    const shouldZoom = ev.ctrlKey || ev.metaKey || wheelZoomLocked || camZoom.current > 1.01
-    if (!shouldZoom) return
+    const isPinch = ev.ctrlKey || ev.metaKey
+    const active = isPinch || wheelZoomLocked || isFullscreen || targetZ > 1.01
+    if (!active) return
     ev.preventDefault()
+
+    const scale = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? 400 : 1
+    const dx = ev.deltaX * scale
+    const dy = ev.deltaY * scale
+
+    // Shift+scroll or horizontal trackpad swipe pans smoothly
+    if (!isPinch && (ev.shiftKey || (Math.abs(dx) > 0 && Math.abs(dx) > Math.abs(dy) * 1.15))) {
+      const panDx = ev.shiftKey && Math.abs(dx) < 1 ? -dy : -dx
+      const panDy = ev.shiftKey ? 0 : -dy
+      setCamera(targetZ, targetX + panDx, targetY + panDy, true, 22)
+      return
+    }
+
     const rect = canvasEl.getBoundingClientRect()
     const mx = ev.clientX - rect.left
     const my = ev.clientY - rect.top
-    // Normalize small trackpad pinch deltas vs discrete mouse-wheel ticks
-    const step = Math.abs(ev.deltaY) < 25 ? (ev.deltaY < 0 ? 1.08 : 0.925) : ev.deltaY < 0 ? 1.2 : 0.83
-    setZoom(camZoom.current * step, mx, my, false)
+    const clampedDy = Math.max(-220, Math.min(220, dy))
+    const sensitivity = isPinch ? 0.0085 : 0.0024
+    const factor = Math.exp(-clampedDy * sensitivity)
+    setZoom(targetZ * factor, mx, my, true, isPinch ? 28 : 18)
   }
 
   function onKeyDown(ev: KeyboardEvent) {
+    if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement) return
     if (ev.key === 'Escape') {
-      selectedId = null
-      selectedEdgeKey = null
-      pinnedArrowKind = null
+      if (isPseudoFullscreen) {
+        isPseudoFullscreen = false
+        isFullscreen = false
+        syncCameraUI()
+      } else if (!document.fullscreenElement) {
+        selectedId = null
+        selectedEdgeKey = null
+        pinnedArrowKind = null
+      }
+    } else if ((ev.key === 'f' || ev.key === 'F') && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      ev.preventDefault()
+      toggleFullscreen()
     } else if (ev.key === '+' || ev.key === '=') {
-      setZoom(camZoom.current * 1.35, undefined, undefined, true)
+      setZoom(targetZ * 1.35, undefined, undefined, true, 13)
     } else if (ev.key === '-') {
-      setZoom(camZoom.current / 1.35, undefined, undefined, true)
+      setZoom(targetZ / 1.35, undefined, undefined, true, 13)
     } else if (ev.key === '0') {
-      setZoom(1, undefined, undefined, true)
-    } else if (camZoom.current > 1.01) {
-      const step = 48
+      resetCamera(true)
+    } else {
+      const step = 64
       if (ev.key === 'ArrowLeft') {
         ev.preventDefault()
-        setCamera(camZoom.current, camPanX.current + step, camPanY.current, true)
+        setCamera(targetZ, targetX + step, targetY, true, 16)
       } else if (ev.key === 'ArrowRight') {
         ev.preventDefault()
-        setCamera(camZoom.current, camPanX.current - step, camPanY.current, true)
+        setCamera(targetZ, targetX - step, targetY, true, 16)
       } else if (ev.key === 'ArrowUp') {
         ev.preventDefault()
-        setCamera(camZoom.current, camPanX.current, camPanY.current + step, true)
+        setCamera(targetZ, targetX, targetY + step, true, 16)
       } else if (ev.key === 'ArrowDown') {
         ev.preventDefault()
-        setCamera(camZoom.current, camPanX.current, camPanY.current - step, true)
+        setCamera(targetZ, targetX, targetY - step, true, 16)
       }
     }
   }
 
-  // ── ResizeObserver for Fluid Desktop & Mobile Canvas Sizing ────────────────
+  // ── ResizeObserver + Fullscreen Sync (Preserves Focused Region) ────────────
   onMount(() => {
-    if (!stageEl) return
+    if (!viewportEl) return
     const updateSize = () => {
-      if (!stageEl) return
-      const w = Math.max(280, Math.round(stageEl.clientWidth))
-      canvasWidth = w
-      canvasHeight = w < 520 ? Math.max(255, Math.round(w * 0.62 + 54)) : w < 720 ? 420 : 500
+      if (!viewportEl) return
+      const prevW = canvasWidth
+      const prevH = canvasHeight
+      const w = Math.max(280, Math.round(viewportEl.clientWidth))
+      let h: number
+      if (isFullscreen) {
+        h = Math.max(280, Math.round(viewportEl.clientHeight))
+      } else {
+        h = w < 520 ? Math.max(270, Math.round(w * 0.64 + 54)) : w < 720 ? 430 : 520
+      }
+      if (w === prevW && h === prevH) return
+
+      // Keep the same fractional viewport center anchored across resize / fullscreen
+      if (prevW > 0 && prevH > 0 && (Math.abs(curZ - 1) > 0.01 || Math.abs(curX) > 1 || Math.abs(curY) > 1)) {
+        const fx = (prevW * 0.5 - targetX) / (prevW * targetZ)
+        const fy = (prevH * 0.5 - targetY) / (prevH * targetZ)
+        canvasWidth = w
+        canvasHeight = h
+        const c = clampCamera(targetZ, w * 0.5 - fx * w * targetZ, h * 0.5 - fy * h * targetZ)
+        curZ = targetZ = c.z
+        curX = targetX = c.x
+        curY = targetY = c.y
+      } else {
+        canvasWidth = w
+        canvasHeight = h
+      }
+      syncCameraUI()
+      scheduleRender()
     }
+
+    const onFsChange = () => {
+      const nativeFs = document.fullscreenElement === workspaceEl
+      if (!nativeFs && !isPseudoFullscreen) {
+        isFullscreen = false
+      } else if (nativeFs) {
+        isFullscreen = true
+      }
+      syncCameraUI()
+      requestAnimationFrame(updateSize)
+    }
+
+    const onWindowKeyDown = (ev: KeyboardEvent) => {
+      if (isFullscreen && ev.key === 'Escape' && isPseudoFullscreen) {
+        isPseudoFullscreen = false
+        isFullscreen = false
+        syncCameraUI()
+        requestAnimationFrame(updateSize)
+      }
+    }
+
     updateSize()
-    if (stageEl.clientWidth < 520 && detail === 54) {
+    if (viewportEl.clientWidth < 520 && detail === 54) {
       detail = 42
     }
     const ro = new ResizeObserver(updateSize)
-    ro.observe(stageEl)
-    return () => ro.disconnect()
+    ro.observe(viewportEl)
+    const cv = canvasEl
+    cv?.addEventListener('wheel', onWheel, { passive: false })
+    document.addEventListener('fullscreenchange', onFsChange)
+    window.addEventListener('keydown', onWindowKeyDown)
+    return () => {
+      ro.disconnect()
+      cv?.removeEventListener('wheel', onWheel)
+      document.removeEventListener('fullscreenchange', onFsChange)
+      window.removeEventListener('keydown', onWindowKeyDown)
+      if (rafId) cancelAnimationFrame(rafId)
+    }
+  })
+
+  // Lock page scroll only during pseudo-fullscreen fallback
+  $effect(() => {
+    if (typeof document === 'undefined') return
+    if (isPseudoFullscreen) {
+      const prev = document.body.style.overflow
+      document.body.style.overflow = 'hidden'
+      return () => {
+        document.body.style.overflow = prev
+      }
+    }
   })
 
   // ── Pure Drawing Helpers ───────────────────────────────────────────────────
@@ -680,17 +1027,45 @@
     ctx.restore()
   }
 
-  // ── Main Reactive Canvas Renderer ──────────────────────────────────────────
+  // ── Main Canvas Renderer (Driven by rAF Loop; Reactive State Schedules Draw) ─
   $effect(() => {
+    // Subscribe to every non-camera reactive dependency and schedule one rAF draw
+    void canvasEl
+    void theme.resolved
+    void theme.mix
+    void canvasWidth
+    void canvasHeight
+    void morph.current
+    void modelKey
+    void detail
+    void earlyW
+    void stalledK
+    void selectedId
+    void hoveredId
+    void activeArrowKind
+    void activeEdgeKey
+    void activeEdge
+    void layers.code
+    void layers.provers
+    void layers.incomp
+    void layers.math
+    void layers.hunters
+    void layers.arrows
+    void allEdges
+    void soundnessAssumptions
+    void tierBuckets
+    void minimapEl
+    void showMinimap
+    scheduleRender()
+  })
+
+  function drawScene() {
     const cv = canvasEl
     if (!cv) return
     const ctx = cv.getContext('2d')
     if (!ctx) return
 
-    // Read all reactive dependencies
     const dark = theme.resolved === 'dark'
-    const _mix = theme.mix
-    void _mix
     const W = canvasWidth
     const H = canvasHeight
     const t = morph.current
@@ -704,9 +1079,9 @@
     const hiArrowKind = activeArrowKind
     const hiEdgeKey = activeEdgeKey
     const hiEdge = activeEdge
-    const zm = camZoom.current
-    const pxOff = camPanX.current
-    const pyOff = camPanY.current
+    const zm = curZ
+    const pxOff = curX
+    const pyOff = curY
     const showCode = layers.code
     const showProvers = layers.provers
     const showIncomp = layers.incomp
@@ -717,6 +1092,7 @@
     const ml = MODEL_LANDMARKS[mk]
     const edges = allEdges
     const assumptions = soundnessAssumptions
+    const { byU, descUs, ascUs } = tierBuckets
     const mmCv = minimapEl
     const showMm = showMinimap
 
@@ -744,7 +1120,7 @@
     const isNarrow = W < 520
     const cx = W * 0.5
     const cy = H - (isNarrow ? 18 : 24)
-    const Rmax = Math.min(H - (isNarrow ? 30 : 38), W * (isNarrow ? 0.58 : 0.51))
+    const Rmax = Math.min(H - (isNarrow ? 26 : 32), W * (isNarrow ? 0.58 : 0.51))
     const arcDeg = isNarrow ? 156 : 163
     const arcL = (-arcDeg * Math.PI) / 180
     const arcR = (-(180 - arcDeg) * Math.PI) / 180
@@ -784,16 +1160,6 @@
     ctx.translate(pxOff, pyOff)
     ctx.scale(zm, zm)
 
-    const byU = new Map<number, { tr: (typeof CANOPY_TIERS)[number]; idx: number }[]>()
-    CANOPY_TIERS.forEach((tr, idx) => {
-      const U = tr[mk]
-      if (!U) return
-      const arr = byU.get(U) ?? []
-      arr.push({ tr, idx })
-      byU.set(U, arr)
-    })
-    const descUs = [...byU.keys()].sort((a, b) => b - a)
-    const ascUs = [...byU.keys()].sort((a, b) => a - b)
     const dimContext = !!focus || !!hiArrowKind || !!hiEdgeKey
 
     // ── 2A. Empirical Survival Nested Gradients (View A) ────────────────────
@@ -1556,9 +1922,11 @@
         b => box.x0 < b.x1 + padX && box.x1 + padX > b.x0 && box.y0 < b.y1 + padY && box.y1 + padY > b.y0,
       )
 
+    const clampLabelsToEdge = zm <= 1.02 && Math.abs(pxOff) < 2 && Math.abs(pyOff) < 2
+
     for (const n of sorted) {
       const { sx, sy } = screenPts.get(n.id)!
-      if (sx < 4 || sx > W - 4 || sy < 10 || sy > H - 4) continue
+      if (sx < -60 || sx > W + 60 || sy < -20 || sy > H + 20) continue
       const isEdgeEnd = !!hiEdge && (hiEdge.from === n.id || hiEdge.to === n.id)
       const hi = focus === n.id || isEdgeEnd
       const isConn = connectedToFocus.has(n.id)
@@ -1609,20 +1977,20 @@
         let x0: number
         let x1: number
         if (c.align === 'center') {
-          tx = Math.max(tw / 2 + 5, Math.min(W - tw / 2 - 5, tx))
+          if (clampLabelsToEdge) tx = Math.max(tw / 2 + 5, Math.min(W - tw / 2 - 5, tx))
           x0 = tx - tw / 2
           x1 = tx + tw / 2
         } else if (c.align === 'left') {
-          tx = Math.min(W - tw - 5, tx)
+          if (clampLabelsToEdge) tx = Math.min(W - tw - 5, tx)
           x0 = tx
           x1 = tx + tw
         } else {
-          tx = Math.max(tw + 5, tx)
+          if (clampLabelsToEdge) tx = Math.max(tw + 5, tx)
           x0 = tx - tw
           x1 = tx
         }
         const box = { x0, x1, y0: ty - th + 1, y1: ty + 2 }
-        if (box.y0 < 12 || box.y1 > H - 3) continue
+        if (clampLabelsToEdge && (box.y0 < 8 || box.y1 > H - 3)) continue
         if (hi || !overlaps(box)) {
           chosen = { tx, ty, align: c.align, box }
           break
@@ -1631,7 +1999,9 @@
       if (!chosen) continue
 
       placedBoxes.push(chosen.box)
-      labeled++
+      if (chosen.box.x1 >= 0 && chosen.box.x0 <= W && chosen.box.y1 >= 0 && chosen.box.y0 <= H) {
+        labeled++
+      }
 
       const alpha = hi ? 1.0 : dimContext && !isConn ? 0.3 : 0.72 + 0.28 * impT
       const textCol =
@@ -1649,23 +2019,13 @@
       ctx.restore()
     }
 
-    labeledCount = labeled
-    totalCount = allNodes.length
+    if (labeled !== labeledCount) labeledCount = labeled
+    if (allNodes.length !== totalCount) totalCount = allNodes.length
 
-    // Corner mode whisper
-    const modeTag =
-      t < 0.5
-        ? `Empirical radius · ${ascUs.length} verified U* rims on ${mk.toUpperCase()}`
-        : `Logical canopy · 14 nested Disp checker tiers`
-    ctx.font = `500 9px ${mono}`
-    ctx.textAlign = 'left'
-    ctx.fillStyle = faintFg
-    ctx.fillText(modeTag, 10, 16)
-
-    // ── 6. Interactive Zoom Mini-Map Inset (renders when zoomed > 1.35×) ────
+    // ── 6. Docked Zoom Overview Mini-Map (rendered in sidebar, never overlayed) ──
     if (showMm && mmCv) {
-      const mW = 144
-      const mH = Math.round((H / W) * mW)
+      const mW = Math.max(160, Math.round(mmCv.clientWidth || 280))
+      const mH = Math.max(84, Math.min(170, Math.round((H / W) * mW)))
       if (mmCv.width !== Math.round(mW * dpr) || mmCv.height !== Math.round(mH * dpr)) {
         mmCv.width = Math.round(mW * dpr)
         mmCv.height = Math.round(mH * dpr)
@@ -1682,7 +2042,7 @@
         mctx.fillRect(0, 0, mW, mH)
         mctx.beginPath()
         mctx.moveTo(cx * sxM, cy * syM)
-        mctx.arc(cx * sxM, cy * syM, Rmax * sxM, arcL, arcR)
+        mctx.arc(cx * sxM, cy * syM, Rmax * Math.min(sxM, syM), arcL, arcR)
         mctx.closePath()
         mctx.fillStyle = hexRgba(okCol, dark ? 0.12 : 0.14)
         mctx.fill()
@@ -1693,7 +2053,7 @@
         // Mini soundness chains
         if (showArrows) {
           mctx.strokeStyle = hexRgba(tealCol, 0.45)
-          mctx.lineWidth = 0.75
+          mctx.lineWidth = 0.8
           for (const e of edges) {
             if (e.kind !== 'proves_sound') continue
             const a = pos[e.from]
@@ -1713,7 +2073,7 @@
           const isAssm = showArrows && assumptions.has(n.id)
           if (isAssm) {
             mctx.beginPath()
-            mctx.arc(mx, my, 4.2, 0, Math.PI * 2)
+            mctx.arc(mx, my, 4.5, 0, Math.PI * 2)
             mctx.fillStyle = hexRgba(assumeCol, 0.34)
             mctx.fill()
             mctx.strokeStyle = assumeCol
@@ -1721,7 +2081,7 @@
             mctx.stroke()
           }
           mctx.beginPath()
-          mctx.arc(mx, my, n.id === sel ? 2.4 : n.kind === 'tier' ? 1.5 : 1.1, 0, Math.PI * 2)
+          mctx.arc(mx, my, n.id === sel ? 2.8 : n.kind === 'tier' ? 1.8 : 1.3, 0, Math.PI * 2)
           mctx.fillStyle = n.id === sel ? fg : isAssm ? assumeCol : n.col
           mctx.fill()
         }
@@ -1734,354 +2094,273 @@
         mctx.fillStyle = hexRgba(okCol, dark ? 0.14 : 0.12)
         mctx.fillRect(vx, vy, vw, vh)
         mctx.strokeStyle = okCol
-        mctx.lineWidth = 1.25
+        mctx.lineWidth = 1.4
         mctx.strokeRect(vx + 0.5, vy + 0.5, Math.max(4, vw - 1), Math.max(4, vh - 1))
       }
     }
-  })
+  }
 </script>
 
 <div class="canopy-wrap" data-testid="canopy-horizon">
   <!-- Author-voice introductory context (disp / dither.link voice) -->
   <div class="canopy-lede">
     <p>
-      In disp, a type checker is an ordinary program that checks other programs—confirming that halting ones
-      finish and looping ones don't sneak through as proofs. Stronger checkers can certify more programs
-      (tree recursion, W-trees, impredicative polymorphism), at the cost of trusting stronger math or a bigger
-      kernel. Because a sound checker cannot prove its own consistency (Gödel), every checker eventually runs
-      into programs it cannot settle, no matter how long you wait.
+      In disp, a type is any <strong>property</strong> of a program—a return shape, an equivalence
+      (<code>fast_dbl ≡ dbl</code>), a safety invariant, termination, or even a guaranteed infinite loop—and a
+      type checker is an ordinary program that verifies proofs of those properties without letting broken ones
+      slip through. Every universal safety property ("no input breaks this spec", including a checker's own
+      soundness) reduces to proving that a counterexample-searcher (<strong>bug-hunter</strong>) loops forever.
+      By Gödel, no sound checker can settle its own bug-hunter, so every checker hits a
+      <strong>property-checking horizon</strong> where tiny programs exist that it can never decide.
     </p>
     <p>
-      Every ring or center-spine dot on this map is one of disp's <strong>14 runnable checker layers</strong>:
-      the bottom four (<code>Concrete Eval</code> → <code>W-tree Kernel</code>) are the live everyday stack
-      inside <code>core/kernel.disp</code>; the middle four (<code>Universe Factory</code> →
-      <code>Impredicative (Fω)</code>) are stronger computational extensions in
-      <code>core/power_kernels.disp</code>, still proved sound in bare Lean 4 and Rocq 9 with zero extra
-      axioms; the top six (<code>Classical ZFC</code> → <code>Vopěnka</code>) cross the Gödel ceiling into
-      classical and large-cardinal tiers proved relatively sound modulo set-theory model assumptions. The
-      small green and red <strong>squares</strong> down near the origin aren't checker rungs—they're concrete
-      disp programs (<code>Nat.add</code>, <code>List.reverse</code>, <code>Wasm.add_checked</code>,
-      <code>fast_dbl ≡ dbl</code>, and caught bugs like <code>buggy_dbl</code>) sitting close to the center
-      because they're tiny everyday code well inside the live kernel's reach.
+      Each ring or spine dot is one of disp's <strong>14 runnable checker layers</strong>: rungs 1–4
+      (<code>Concrete Eval</code> → <code>W-tree Kernel</code> in <code>core/kernel.disp</code>) are the live
+      everyday stack; rungs 5–8 (<code>Universe Factory</code> → <code>Impredicative (Fω)</code> in
+      <code>core/power_kernels.disp</code>) add constructive power while staying proved sound in bare Lean 4
+      and Rocq 9 with zero extra axioms; rungs 9–14 (<code>Classical ZFC</code> → <code>Vopěnka</code>) cross
+      that ceiling under explicit set-theory model assumptions. The green and red <strong>squares</strong> near
+      the origin are concrete disp programs and proofs (<code>Nat.add</code>, <code>List.reverse</code>,
+      <code>Wasm.add_checked</code>, <code>fast_dbl ≡ dbl</code>, and caught bugs like <code>buggy_dbl</code>)
+      well inside the live kernel's reach.
     </p>
     <p class="lede-note">
-      <strong>Empirical Horizon</strong> (default) maps distance from the center to program size (Turing
-      states, tree-calculus nodes, or BLC bits) past the solved frontier <code>L</code>; each nested gradient
-      fades with our estimated chance that a checker still decides every program up to that size, hitting zero
-      at a verified bug-hunter diamond (<code>U*</code>). <strong>Logical Canopy</strong> spaces all 14 tiers
-      evenly so you can read the ladder without bunching. By default, teal <strong>soundness proof arrows</strong>
-      (<code>⊢s</code>) arc across the sky—and the unproved <strong>assumptions</strong> at the ends of those
-      chains (<code>Lean 4</code>, <code>Rocq 9</code>, <code>Vopěnka</code>) glow in an <strong>orange halo</strong>.
-      <em>Hover or click any arrow type below to spotlight those relations, hover an arrow directly on the
-      canvas to read it, or double-click / pinch to zoom up to 5×.</em>
+      <strong>Empirical Horizon</strong> maps radius to program size (TM states, tree nodes, or BLC bits) past
+      the solved frontier <code>L</code>: each gradient fades with our estimated chance that a checker settles
+      every program up to that size, hitting zero at a verified bug-hunter diamond (<code>U*</code>).
+      <strong>Logical Canopy</strong> spaces all 14 tiers evenly to show the ladder and incomparable branches.
+      Teal <strong>soundness arrows</strong> (<code>⊢s</code>) trace which systems prove which others sound,
+      ending at unproved <strong>trust assumptions</strong> (<code>Lean 4</code>, <code>Rocq 9</code>,
+      <code>Vopěnka</code>) in an <strong>orange halo</strong>.
     </p>
   </div>
 
-  <!-- Primary Controls -->
-  <div class="canopy-bar">
-    <div class="bar-grp">
-      <span class="kicker">View</span>
-      <div class="seg" role="tablist" aria-label="Canopy projection mode">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={targetView === 'A'}
-          class:on={targetView === 'A'}
-          data-testid="canopy-view-empirical"
-          onclick={() => setView('A')}
-        >
-          Empirical Horizon
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={targetView === 'B'}
-          class:on={targetView === 'B'}
-          data-testid="canopy-view-logical"
-          onclick={() => setView('B')}
-        >
-          Logical Canopy
-        </button>
-      </div>
-    </div>
-
-    <div class="bar-grp">
-      <span class="kicker">Model</span>
-      <div class="seg" role="group" aria-label="Computation model">
-        {#each ['tm', 'bt', 'blc'] as m (m)}
-          <button
-            type="button"
-            class:on={modelKey === m}
-            data-testid={`canopy-model-${m}`}
-            onclick={() => (modelKey = m as CredenceModelKey)}
-          >
-            {MODEL_CONFIGS[m as CredenceModelKey].shortLabel}
-          </button>
-        {/each}
-      </div>
-    </div>
-
-    <label class="bar-grp kicker">
-      Detail
-      <input
-        type="range"
-        min="0"
-        max="100"
-        step="1"
-        aria-label="Landmark detail and clutter threshold"
-        data-testid="canopy-detail-slider"
-        bind:value={detail}
-      />
-      <span class="val">{detail}</span>
-    </label>
-
-    <div class="bar-grp">
-      <span class="kicker">Prior</span>
-      <div class="seg" role="group" aria-label="Early-takeoff prior weight">
-        <button type="button" class:on={earlyW === 0.2} onclick={() => (earlyW = 0.2)}>Golf</button>
-        <button type="button" class:on={earlyW === 0.5} onclick={() => (earlyW = 0.5)}>Balanced</button>
-        <button type="button" class:on={earlyW === 0.8} onclick={() => (earlyW = 0.8)}>Early</button>
-      </div>
-    </div>
-
-    <label class="bar-grp kicker">
-      Stalled
-      <input
-        type="range"
-        min="0"
-        max="8"
-        step="1"
-        aria-label="Failed golf attempts since record"
-        class="short-range"
-        bind:value={stalledK}
-      />
-      <span class="val">{stalledK}</span>
-    </label>
-  </div>
-
-  <!-- Layer Chips + Live Density Count -->
-  <div class="canopy-chips">
-    <span class="kicker chip-kicker">Layers</span>
-    <button type="button" class="lchip" class:on={layers.code} onclick={() => (layers.code = !layers.code)}>
-      <i class="sw sw-sq sw-ok"></i>Disp programs
-    </button>
-    <button type="button" class="lchip" class:on={layers.provers} onclick={() => (layers.provers = !layers.provers)}>
-      <i class="sw sw-teal"></i>Provers
-    </button>
-    <button type="button" class="lchip" class:on={layers.incomp} onclick={() => (layers.incomp = !layers.incomp)}>
-      <i class="sw sw-blossom"></i>Incomparables
-    </button>
-    <button type="button" class="lchip" class:on={layers.math} onclick={() => (layers.math = !layers.math)}>
-      <i class="sw sw-warn"></i>Math &amp; open
-    </button>
-    <button type="button" class="lchip" class:on={layers.hunters} onclick={() => (layers.hunters = !layers.hunters)}>
-      <i class="sw sw-dia sw-iris"></i>Bug-hunters &amp; refuted
-    </button>
-    <button type="button" class="lchip" class:on={layers.arrows} onclick={() => (layers.arrows = !layers.arrows)}>
-      <i class="sw sw-muted"></i>Arrows
-    </button>
-    <span class="density-pill" data-testid="canopy-density-stat">
-      {labeledCount} / {totalCount} labeled
-    </span>
-  </div>
-
-  <!-- Interactive Arrow Type Highlight Bar -->
-  <div class="canopy-arrows" role="group" aria-label="Highlight arrows by relation type" data-testid="canopy-arrow-bar">
-    <span class="kicker chip-kicker">Arrows</span>
-    {#each ARROW_TYPES as at (at.kind)}
-      <button
-        type="button"
-        class="achip"
-        class:pinned={pinnedArrowKind === at.kind}
-        class:lit={activeArrowKind === at.kind}
-        data-color={at.colorToken}
-        data-testid={`canopy-arrow-${at.kind}`}
-        title={at.desc}
-        onmouseenter={() => (hoveredArrowKind = at.kind)}
-        onmouseleave={() => {
-          if (hoveredArrowKind === at.kind) hoveredArrowKind = null
-        }}
-        onclick={() => toggleArrowKind(at.kind)}
-      >
-        <svg class="aswatch" viewBox="0 0 24 10" width="22" height="10" aria-hidden="true">
-          {#if at.strokeStyle === 'double'}
-            <line x1="1" y1="3.4" x2="23" y2="3.4" stroke="currentColor" stroke-width="1.35" />
-            <line x1="1" y1="6.8" x2="23" y2="6.8" stroke="currentColor" stroke-width="1.35" />
-          {:else if at.strokeStyle === 'short-dash'}
-            <line x1="1" y1="5" x2="23" y2="5" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3.2 2.4" />
-          {:else}
-            <line
-              x1="1"
-              y1="5"
-              x2="18.5"
-              y2="5"
-              stroke="currentColor"
-              stroke-width="1.6"
-              stroke-dasharray={at.strokeStyle === 'dot-arrow'
-                ? '2 2.4'
-                : at.strokeStyle === 'long-dash-arrow'
-                  ? '5 2.4'
-                  : at.strokeStyle === 'err-dash-arrow'
-                    ? '3.6 2'
-                    : undefined}
-            />
-            <polygon points="23.5,5 17.5,2 17.5,8" fill="currentColor" />
-          {/if}
-        </svg>
-        <span class="achip-lbl">{at.shortLabel}</span>
-        <span class="achip-cnt">{arrowCounts[at.kind]}</span>
-      </button>
-    {/each}
-    {#if pinnedArrowKind}
-      <button
-        type="button"
-        class="aclear"
-        data-testid="canopy-arrow-clear"
-        onclick={() => (pinnedArrowKind = null)}
-      >
-        Clear ×
-      </button>
-    {/if}
-  </div>
-
-  <!-- Main Responsive Split: Canvas + Click-to-Inspect Sidebar -->
-  <div class="canopy-grid">
-    <div class="canopy-stage" bind:this={stageEl}>
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-      <canvas
-        bind:this={canvasEl}
-        tabindex="0"
-        aria-label="Interactive proof-power canopy and Busy Horizon map. Click or tap any landmark or arrow to inspect it, double-click or pinch to zoom."
-        class:can-pan={camZoom.current > 1.01}
-        class:is-panning={isDragging}
-        class:is-pointer={!!hoveredId || !!hoveredEdgeKey}
-        style:height={`${canvasHeight}px`}
-        style:touch-action={camZoom.current > 1.01 ? 'none' : 'pan-y'}
-        onpointerdown={onPointerDown}
-        onpointermove={onPointerMove}
-        onpointerup={onPointerUp}
-        onpointercancel={onPointerCancel}
-        onpointerleave={onPointerLeave}
-        ondblclick={onDblClick}
-        onwheel={onWheel}
-        onkeydown={onKeyDown}
-      ></canvas>
-
-      <!-- Live hovered / selected arrow readout pill -->
-      {#if activeEdge}
-        {@const fromNode = catalog.get(activeEdge.from)}
-        {@const toNode = catalog.get(activeEdge.to)}
-        {@const aMeta = ARROW_TYPE_BY_KIND[activeEdge.kind]}
-        {#if fromNode && toNode}
-          <div
-            class="edge-toast"
-            class:above-minimap={showMinimap}
-            data-color={aMeta.colorToken}
-            data-testid="canopy-edge-toast"
-          >
-            <span class="edge-toast-kind">{aMeta.symbol} {aMeta.shortLabel}</span>
-            <span class="edge-toast-pair">{fromNode.name} → {toNode.name}</span>
-            {#if activeEdge.note}<span class="edge-toast-note">· {activeEdge.note}</span>{/if}
-          </div>
-        {/if}
-      {:else if camZoom.current <= 1.01}
-        <div class="canvas-hint" aria-hidden="true">
-          Double-click or Ctrl+scroll to zoom · hover arrows to inspect
-        </div>
-      {/if}
-
-      <!-- Interactive Zoom Mini-Map Inset (visible when zoomed > 1.35×) -->
-      {#if showMinimap}
-        <div class="minimap-box" data-testid="canopy-minimap" aria-label="Zoom overview mini-map">
+  <!-- Fullscreenable Atlas Workspace: Unobstructed Canvas + Docked Info/Controls Underneath -->
+  <div
+    class="canopy-workspace"
+    class:is-fullscreen={isFullscreen}
+    class:is-pseudo-fs={isPseudoFullscreen}
+    bind:this={workspaceEl}
+    data-testid="canopy-workspace"
+  >
+    <!-- Main Responsive Split: Canvas Stage + Click-to-Inspect Sidebar -->
+    <div class="canopy-grid" class:fs-no-side={isFullscreen && !showFsSidebar}>
+      <div class="canopy-stage">
+        <div class="canvas-viewport" bind:this={viewportEl}>
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
           <canvas
-            bind:this={minimapEl}
-            class="minimap-canvas"
-            style:width="144px"
-            style:height={`${Math.round((canvasHeight / canvasWidth) * 144)}px`}
-            onpointerdown={onMinimapDown}
-            onpointermove={onMinimapMove}
-            onpointerup={onMinimapUp}
-            onpointercancel={onMinimapUp}
+            bind:this={canvasEl}
+            tabindex="0"
+            aria-label="Interactive proof-power canopy and Empirical Horizon map. Drag to pan, Ctrl+scroll or pinch to zoom, click any landmark or arrow to inspect it, press F for fullscreen."
+            class:can-pan={true}
+            class:is-panning={isDragging}
+            class:is-pointer={!!hoveredId || !!hoveredEdgeKey}
+            style:height={isFullscreen ? '100%' : `${canvasHeight}px`}
+            style:touch-action={canTouchPan ? 'none' : 'pan-y'}
+            onpointerdown={onPointerDown}
+            onpointermove={onPointerMove}
+            onpointerup={onPointerUp}
+            onpointercancel={onPointerCancel}
+            onpointerleave={onPointerLeave}
+            ondblclick={onDblClick}
+            onkeydown={onKeyDown}
           ></canvas>
-          <span class="minimap-lbl">overview · drag to pan</span>
         </div>
-      {/if}
 
-      <!-- Upgraded zoom controls (up to 5×, smooth animation, Focus, wheel-zoom toggle) -->
-      <div class="zoom-bar" aria-label="Zoom controls" data-testid="canopy-zoom-bar">
-        <button
-          type="button"
-          title="Zoom out (−)"
-          aria-label="Zoom out"
-          data-testid="canopy-zoom-out"
-          onclick={() => setZoom(camZoom.current / 1.4, undefined, undefined, true)}
-        >
-          −
-        </button>
-        <span class="zoom-val" data-testid="canopy-zoom-val">{Math.round(camZoom.current * 100)}%</span>
-        <button
-          type="button"
-          title="Zoom in (+)"
-          aria-label="Zoom in"
-          data-testid="canopy-zoom-in"
-          onclick={() => setZoom(camZoom.current * 1.4, undefined, undefined, true)}
-        >
-          +
-        </button>
-        {#if selectedId}
-          <button
-            type="button"
-            class="z-pill z-focus"
-            title="Zoom and center on selected landmark"
-            data-testid="canopy-zoom-focus"
-            onclick={() => selectedId && focusOnLandmark(selectedId, 2.4)}
-          >
-            Focus
-          </button>
-        {:else if activeEdge}
-          <button
-            type="button"
-            class="z-pill z-focus"
-            title="Zoom and center on this arrow"
-            onclick={() => activeEdge && focusOnEdge(activeEdge)}
-          >
-            Focus
-          </button>
-        {/if}
-        <button
-          type="button"
-          class="z-pill z-wheel"
-          class:on={wheelZoomLocked}
-          title={wheelZoomLocked ? 'Disable direct mouse-wheel zoom' : 'Enable direct mouse-wheel zoom'}
-          aria-pressed={wheelZoomLocked}
-          data-testid="canopy-wheel-toggle"
-          onclick={() => (wheelZoomLocked = !wheelZoomLocked)}
-        >
-          Wheel
-        </button>
-        {#if camZoom.current > 1.01}
-          <button
-            type="button"
-            class="z-pill"
-            title="Reset zoom (0)"
-            data-testid="canopy-zoom-reset"
-            onclick={() => setZoom(1, undefined, undefined, true)}
-          >
-            Reset
-          </button>
-        {/if}
+        <!-- Docked Status Info + Zoom & Fullscreen Bar Underneath Canvas (Zero Overlays) -->
+        <div class="stage-bar" data-testid="canopy-stage-bar">
+          <div class="stage-info" aria-live="polite">
+            {#if activeEdge}
+              {@const fromNode = catalog.get(activeEdge.from)}
+              {@const toNode = catalog.get(activeEdge.to)}
+              {@const aMeta = ARROW_TYPE_BY_KIND[activeEdge.kind]}
+              {#if fromNode && toNode}
+                <div
+                  class="edge-readout"
+                  data-color={aMeta.colorToken}
+                  data-testid="canopy-edge-toast"
+                >
+                  <span class="edge-readout-kind">{aMeta.symbol} {aMeta.shortLabel}</span>
+                  <span class="edge-readout-pair">{fromNode.name} → {toNode.name}</span>
+                  {#if activeEdge.note}<span class="edge-readout-note">· {activeEdge.note}</span>{/if}
+                </div>
+              {/if}
+            {:else if hoveredMeta}
+              <div class="hover-readout" data-testid="canopy-hover-info">
+                <span class="kind-pill" data-kind={hoveredMeta.kind}>{kindLabel(hoveredMeta.kind)}</span>
+                <span class="hover-name">{hoveredMeta.name}</span>
+                {#if hoveredMeta.subtitle}<span class="hover-sub">· {hoveredMeta.subtitle}</span>{/if}
+              </div>
+            {:else}
+              <div class="mode-readout">
+                <span class="mode-tag" data-testid="canopy-mode-tag">{modeTag}</span>
+                <span class="mode-hint">
+                  {isFullscreen
+                    ? 'Drag to pan · scroll or pinch to zoom · dbl-click to zoom · Esc to exit'
+                    : 'Drag to pan · Ctrl+scroll or pinch to zoom · dbl-click to zoom'}
+                </span>
+              </div>
+            {/if}
+          </div>
+
+          <div class="stage-controls">
+            <div class="zoom-bar" aria-label="Zoom and viewport controls" data-testid="canopy-zoom-bar">
+              <button
+                type="button"
+                title="Zoom out (−)"
+                aria-label="Zoom out"
+                data-testid="canopy-zoom-out"
+                onclick={() => setZoom(targetZ / 1.4, undefined, undefined, true, 13)}
+              >
+                −
+              </button>
+              <span class="zoom-val" data-testid="canopy-zoom-val">{displayZoomPct}%</span>
+              <button
+                type="button"
+                title="Zoom in (+)"
+                aria-label="Zoom in"
+                data-testid="canopy-zoom-in"
+                onclick={() => setZoom(targetZ * 1.4, undefined, undefined, true, 13)}
+              >
+                +
+              </button>
+              {#if selectedId}
+                <button
+                  type="button"
+                  class="z-pill z-focus"
+                  title="Zoom and center on selected landmark"
+                  data-testid="canopy-zoom-focus"
+                  onclick={() => selectedId && focusOnLandmark(selectedId, 2.6)}
+                >
+                  Focus
+                </button>
+              {:else if activeEdge}
+                <button
+                  type="button"
+                  class="z-pill z-focus"
+                  title="Zoom and center on this arrow"
+                  onclick={() => activeEdge && focusOnEdge(activeEdge)}
+                >
+                  Focus
+                </button>
+              {/if}
+              {#if !isFullscreen}
+                <button
+                  type="button"
+                  class="z-pill z-wheel"
+                  class:on={wheelZoomLocked}
+                  title={wheelZoomLocked ? 'Disable direct mouse-wheel zoom' : 'Enable direct mouse-wheel zoom without Ctrl'}
+                  aria-pressed={wheelZoomLocked}
+                  data-testid="canopy-wheel-toggle"
+                  onclick={() => (wheelZoomLocked = !wheelZoomLocked)}
+                >
+                  Scroll
+                </button>
+              {/if}
+              {#if isZoomedOrPanned}
+                <button
+                  type="button"
+                  class="z-pill"
+                  title="Reset view (0)"
+                  data-testid="canopy-zoom-reset"
+                  onclick={() => resetCamera(true)}
+                >
+                  Reset
+                </button>
+              {/if}
+            </div>
+
+            {#if isFullscreen}
+              <button
+                type="button"
+                class="fs-toggle-btn"
+                class:on={showFsControls}
+                title={showFsControls ? 'Hide bottom filters' : 'Show bottom filters'}
+                aria-pressed={showFsControls}
+                onclick={() => (showFsControls = !showFsControls)}
+              >
+                Filters
+              </button>
+              <button
+                type="button"
+                class="fs-toggle-btn"
+                class:on={showFsSidebar}
+                title={showFsSidebar ? 'Hide inspector sidebar' : 'Show inspector sidebar'}
+                aria-pressed={showFsSidebar}
+                onclick={() => (showFsSidebar = !showFsSidebar)}
+              >
+                Info
+              </button>
+            {/if}
+
+            <button
+              type="button"
+              class="fs-btn"
+              class:on={isFullscreen}
+              title={isFullscreen ? 'Exit fullscreen (F or Esc)' : 'Fullscreen map (F)'}
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+              aria-pressed={isFullscreen}
+              data-testid="canopy-fullscreen-btn"
+              onclick={toggleFullscreen}
+            >
+              {#if isFullscreen}
+                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                  <path
+                    d="M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+                <span>Exit</span>
+              {:else}
+                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                  <path
+                    d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+                <span>Fullscreen</span>
+              {/if}
+            </button>
+          </div>
+        </div>
       </div>
-    </div>
 
-    <!-- Detail Sidebar (desktop right rail / mobile card below canvas) -->
-    <aside class="canopy-side" aria-label="Landmark and arrow details" data-testid="canopy-sidebar">
-      {#if pinnedArrowKind && selectedMeta}
-        {@const am = ARROW_TYPE_BY_KIND[pinnedArrowKind]}
-        <div class="pin-banner" data-color={am.colorToken}>
-          <span>Highlighting <strong>{am.symbol} {am.label}</strong></span>
-          <button type="button" onclick={() => (pinnedArrowKind = null)}>×</button>
-        </div>
-      {/if}
+      <!-- Detail Sidebar (desktop right rail / mobile card below canvas) -->
+      {#if !isFullscreen || showFsSidebar}
+        <aside class="canopy-side" aria-label="Landmark and arrow details" data-testid="canopy-sidebar">
+          {#if showMinimap}
+            <div class="minimap-card" data-testid="canopy-minimap" aria-label="Zoom overview mini-map">
+              <div class="minimap-head">
+                <span class="box-k">Overview · drag to pan</span>
+                <span class="minimap-z">{displayZoomPct}%</span>
+              </div>
+              <canvas
+                bind:this={minimapEl}
+                class="minimap-canvas"
+                style:height={`${Math.max(84, Math.min(165, Math.round((canvasHeight / canvasWidth) * 290)))}px`}
+                onpointerdown={onMinimapDown}
+                onpointermove={onMinimapMove}
+                onpointerup={onMinimapUp}
+                onpointercancel={onMinimapUp}
+              ></canvas>
+            </div>
+          {/if}
+
+          {#if pinnedArrowKind && selectedMeta}
+            {@const am = ARROW_TYPE_BY_KIND[pinnedArrowKind]}
+            <div class="pin-banner" data-color={am.colorToken}>
+              <span>Highlighting <strong>{am.symbol} {am.label}</strong></span>
+              <button type="button" onclick={() => (pinnedArrowKind = null)}>×</button>
+            </div>
+          {/if}
 
       {#if selectedMeta}
         <div class="side-head">
@@ -2359,7 +2638,7 @@
         <div class="side-empty">
           <div class="box-k">Inspect any landmark or arrow</div>
           <p class="side-desc">
-            Click any dot or arrow on the map—or click an arrow type above to spotlight all relations of that
+            Click any dot or arrow on the map—or click an arrow type below to spotlight all relations of that
             kind across the canopy.
           </p>
 
@@ -2410,6 +2689,177 @@
         </div>
       {/if}
     </aside>
+      {/if}
+    </div>
+
+    <!-- All Filter, View, Layer & Arrow Controls Docked Underneath the Map -->
+    {#if !isFullscreen || showFsControls}
+      <div class="canopy-controls" data-testid="canopy-controls">
+        <div class="canopy-bar">
+          <div class="bar-grp">
+            <span class="kicker">View</span>
+            <div class="seg" role="tablist" aria-label="Canopy projection mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={targetView === 'A'}
+                class:on={targetView === 'A'}
+                data-testid="canopy-view-empirical"
+                onclick={() => setView('A')}
+              >
+                Empirical Horizon
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={targetView === 'B'}
+                class:on={targetView === 'B'}
+                data-testid="canopy-view-logical"
+                onclick={() => setView('B')}
+              >
+                Logical Canopy
+              </button>
+            </div>
+          </div>
+
+          <div class="bar-grp">
+            <span class="kicker">Model</span>
+            <div class="seg" role="group" aria-label="Computation model">
+              {#each ['tm', 'bt', 'blc'] as m (m)}
+                <button
+                  type="button"
+                  class:on={modelKey === m}
+                  data-testid={`canopy-model-${m}`}
+                  onclick={() => (modelKey = m as CredenceModelKey)}
+                >
+                  {MODEL_CONFIGS[m as CredenceModelKey].shortLabel}
+                </button>
+              {/each}
+            </div>
+          </div>
+
+          <label class="bar-grp kicker">
+            Detail
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              aria-label="Landmark detail and clutter threshold"
+              data-testid="canopy-detail-slider"
+              bind:value={detail}
+            />
+            <span class="val">{detail}</span>
+          </label>
+
+          <div class="bar-grp">
+            <span class="kicker">Prior</span>
+            <div class="seg" role="group" aria-label="Early-takeoff prior weight">
+              <button type="button" class:on={earlyW === 0.2} onclick={() => (earlyW = 0.2)}>Golf</button>
+              <button type="button" class:on={earlyW === 0.5} onclick={() => (earlyW = 0.5)}>Balanced</button>
+              <button type="button" class:on={earlyW === 0.8} onclick={() => (earlyW = 0.8)}>Early</button>
+            </div>
+          </div>
+
+          <label class="bar-grp kicker">
+            Stalled
+            <input
+              type="range"
+              min="0"
+              max="8"
+              step="1"
+              aria-label="Failed golf attempts since record"
+              class="short-range"
+              bind:value={stalledK}
+            />
+            <span class="val">{stalledK}</span>
+          </label>
+        </div>
+
+        <div class="canopy-chips">
+          <span class="kicker chip-kicker">Layers</span>
+          <button type="button" class="lchip" class:on={layers.code} onclick={() => (layers.code = !layers.code)}>
+            <i class="sw sw-sq sw-ok"></i>Disp programs
+          </button>
+          <button type="button" class="lchip" class:on={layers.provers} onclick={() => (layers.provers = !layers.provers)}>
+            <i class="sw sw-teal"></i>Provers
+          </button>
+          <button type="button" class="lchip" class:on={layers.incomp} onclick={() => (layers.incomp = !layers.incomp)}>
+            <i class="sw sw-blossom"></i>Incomparables
+          </button>
+          <button type="button" class="lchip" class:on={layers.math} onclick={() => (layers.math = !layers.math)}>
+            <i class="sw sw-warn"></i>Math &amp; open
+          </button>
+          <button type="button" class="lchip" class:on={layers.hunters} onclick={() => (layers.hunters = !layers.hunters)}>
+            <i class="sw sw-dia sw-iris"></i>Bug-hunters &amp; refuted
+          </button>
+          <button type="button" class="lchip" class:on={layers.arrows} onclick={() => (layers.arrows = !layers.arrows)}>
+            <i class="sw sw-muted"></i>Arrows
+          </button>
+          <span class="density-pill" data-testid="canopy-density-stat">
+            {labeledCount} / {totalCount} labeled
+          </span>
+        </div>
+
+        <div class="canopy-arrows" role="group" aria-label="Highlight arrows by relation type" data-testid="canopy-arrow-bar">
+          <span class="kicker chip-kicker">Arrows</span>
+          {#each ARROW_TYPES as at (at.kind)}
+            <button
+              type="button"
+              class="achip"
+              class:pinned={pinnedArrowKind === at.kind}
+              class:lit={activeArrowKind === at.kind}
+              data-color={at.colorToken}
+              data-testid={`canopy-arrow-${at.kind}`}
+              title={at.desc}
+              onmouseenter={() => (hoveredArrowKind = at.kind)}
+              onmouseleave={() => {
+                if (hoveredArrowKind === at.kind) hoveredArrowKind = null
+              }}
+              onclick={() => toggleArrowKind(at.kind)}
+            >
+              <svg class="aswatch" viewBox="0 0 24 10" width="22" height="10" aria-hidden="true">
+                {#if at.strokeStyle === 'double'}
+                  <line x1="1" y1="3.4" x2="23" y2="3.4" stroke="currentColor" stroke-width="1.35" />
+                  <line x1="1" y1="6.8" x2="23" y2="6.8" stroke="currentColor" stroke-width="1.35" />
+                {:else if at.strokeStyle === 'short-dash'}
+                  <line x1="1" y1="5" x2="23" y2="5" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3.2 2.4" />
+                {:else}
+                  <line
+                    x1="1"
+                    y1="5"
+                    x2="18.5"
+                    y2="5"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    stroke-dasharray={at.strokeStyle === 'dot-arrow'
+                      ? '2 2.4'
+                      : at.strokeStyle === 'long-dash-arrow'
+                        ? '5 2.4'
+                        : at.strokeStyle === 'err-dash-arrow'
+                          ? '3.6 2'
+                          : undefined}
+                  />
+                  <polygon points="23.5,5 17.5,2 17.5,8" fill="currentColor" />
+                {/if}
+              </svg>
+              <span class="achip-lbl">{at.shortLabel}</span>
+              <span class="achip-cnt">{arrowCounts[at.kind]}</span>
+            </button>
+          {/each}
+          {#if pinnedArrowKind}
+            <button
+              type="button"
+              class="aclear"
+              data-testid="canopy-arrow-clear"
+              onclick={() => (pinnedArrowKind = null)}
+            >
+              Clear ×
+            </button>
+          {/if}
+        </div>
+      </div>
+    {/if}
   </div>
 </div>
 
@@ -2438,9 +2888,6 @@
     color: var(--fg);
     font-weight: 600;
   }
-  .canopy-lede em {
-    color: var(--fg);
-  }
   .canopy-lede .lede-note {
     font-size: 0.85rem;
   }
@@ -2454,13 +2901,67 @@
     border-radius: 4px;
   }
 
-  /* Controls */
+  /* Fullscreenable Workspace Container */
+  .canopy-workspace {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    min-width: 0;
+  }
+  .canopy-workspace:fullscreen,
+  .canopy-workspace.is-pseudo-fs {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    width: 100vw;
+    height: 100vh;
+    background: var(--bg);
+    padding: 0.7rem;
+    box-sizing: border-box;
+    overflow: hidden;
+    gap: 0.5rem;
+  }
+  .canopy-workspace:fullscreen {
+    position: relative;
+    inset: auto;
+    z-index: auto;
+  }
+  .canopy-workspace.is-fullscreen .canopy-grid {
+    flex: 1;
+    min-height: 0;
+    align-items: stretch;
+  }
+  .canopy-workspace.is-fullscreen .canopy-grid.fs-no-side {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .canopy-workspace.is-fullscreen .canopy-stage {
+    height: 100%;
+    min-height: 0;
+  }
+  .canopy-workspace.is-fullscreen .canvas-viewport {
+    flex: 1;
+    min-height: 0;
+  }
+  .canopy-workspace.is-fullscreen .canopy-side {
+    max-height: none;
+    height: 100%;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  /* Controls Tray Docked Underneath */
+  .canopy-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    min-width: 0;
+  }
   .canopy-bar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.4rem 0.65rem;
-    padding: 0.5rem 0.68rem;
+    gap: 0.35rem 0.55rem;
+    padding: 0.44rem 0.62rem;
     border: 1px solid var(--border);
     border-radius: 10px;
     background: var(--bg-elev);
@@ -2468,12 +2969,12 @@
   .bar-grp {
     display: inline-flex;
     align-items: center;
-    gap: 0.32rem;
+    gap: 0.3rem;
     min-width: 0;
   }
   .kicker {
     font-family: var(--font-mono);
-    font-size: 0.66rem;
+    font-size: 0.65rem;
     letter-spacing: 0.04em;
     text-transform: uppercase;
     color: var(--fg-faint);
@@ -2484,7 +2985,7 @@
   .val {
     color: var(--fg);
     font-weight: 600;
-    min-width: 1.25rem;
+    min-width: 1.2rem;
     display: inline-block;
   }
   .seg {
@@ -2499,8 +3000,8 @@
     border-right: 1px solid var(--border);
     background: transparent;
     color: var(--fg-muted);
-    padding: 0.25rem 0.5rem;
-    font-size: 0.7rem;
+    padding: 0.23rem 0.44rem;
+    font-size: 0.69rem;
     font-family: var(--font-mono);
     cursor: pointer;
     white-space: nowrap;
@@ -2522,13 +3023,13 @@
     color: var(--fg);
   }
   input[type='range'] {
-    width: 60px;
+    width: 54px;
     accent-color: var(--accent);
     cursor: pointer;
     vertical-align: middle;
   }
   input[type='range'].short-range {
-    width: 40px;
+    width: 38px;
   }
 
   /* Layer filter chips */
@@ -2537,8 +3038,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.32rem 0.42rem;
-    padding: 0.42rem 0.68rem;
+    gap: 0.3rem 0.4rem;
+    padding: 0.38rem 0.62rem;
     border: 1px solid var(--border);
     border-radius: 9px;
     background: var(--bg-elev);
@@ -2665,12 +3166,19 @@
   }
 
   .canopy-stage {
-    position: relative;
+    display: flex;
+    flex-direction: column;
     border: 1px solid var(--border);
     border-radius: 11px;
     background: var(--bg-elev);
     overflow: hidden;
     min-width: 0;
+  }
+  .canvas-viewport {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+    overflow: hidden;
   }
   canvas {
     display: block;
@@ -2691,107 +3199,107 @@
     outline-offset: -2px;
   }
 
-  .canvas-hint {
-    position: absolute;
-    right: 10px;
-    top: 8px;
+  /* Docked Info + Zoom & Fullscreen Footer Underneath Canvas (Zero Overlays) */
+  .stage-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.38rem 0.65rem;
+    padding: 0.42rem 0.6rem;
+    border-top: 1px solid var(--border);
+    background: var(--bg-elev);
+    min-height: 36px;
+  }
+  .stage-info {
+    flex: 1 1 260px;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+  }
+  .mode-readout {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.18rem 0.6rem;
+    min-width: 0;
     font-family: var(--font-mono);
-    font-size: 0.62rem;
+  }
+  .mode-tag {
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: var(--fg);
+    white-space: nowrap;
+  }
+  .mode-hint {
+    font-size: 0.63rem;
     color: var(--fg-faint);
-    pointer-events: none;
-    max-width: 54%;
-    text-align: right;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  @media (max-width: 680px) {
-    .canvas-hint {
-      display: none;
-    }
+  .hover-readout {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.34rem;
+    min-width: 0;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
   }
-
-  .edge-toast {
-    position: absolute;
-    left: 8px;
-    bottom: 8px;
-    max-width: calc(100% - 210px);
+  .hover-name {
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .hover-sub {
+    color: var(--fg-muted);
+    font-size: 0.65rem;
+  }
+  .edge-readout {
     display: inline-flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: 0.28rem;
-    padding: 0.25rem 0.52rem;
+    padding: 0.12rem 0.45rem;
     border: 1px solid var(--toast-c, var(--border));
-    border-radius: 7px;
-    background: color-mix(in oklab, var(--bg-elev) 92%, transparent);
-    backdrop-filter: blur(5px);
+    border-radius: 6px;
+    background: color-mix(in oklab, var(--toast-c, var(--accent)) 10%, var(--bg-code));
     font-family: var(--font-mono);
     font-size: 0.67rem;
-    pointer-events: none;
   }
-  .edge-toast.above-minimap {
-    bottom: 124px;
-  }
-
-  .minimap-box {
-    position: absolute;
-    left: 8px;
-    bottom: 8px;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 4px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: color-mix(in oklab, var(--bg-elev) 90%, transparent);
-    backdrop-filter: blur(5px);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
-  }
-  .minimap-canvas {
-    display: block;
-    width: 144px;
-    border-radius: 5px;
-    cursor: move;
-    touch-action: none;
-  }
-  .minimap-lbl {
-    font-family: var(--font-mono);
-    font-size: 0.57rem;
-    color: var(--fg-faint);
-    text-align: center;
-    letter-spacing: 0.02em;
-    pointer-events: none;
-  }
-  .edge-toast[data-color='teal'] { --toast-c: var(--hl-number); }
-  .edge-toast[data-color='ok'] { --toast-c: var(--ok); }
-  .edge-toast[data-color='blossom'] { --toast-c: var(--blossom); }
-  .edge-toast[data-color='warn'] { --toast-c: var(--warn); }
-  .edge-toast[data-color='iris'] { --toast-c: var(--hl-kw); }
-  .edge-toast[data-color='err'] { --toast-c: var(--err); }
-  .edge-toast-kind {
+  .edge-readout[data-color='teal'] { --toast-c: var(--hl-number); }
+  .edge-readout[data-color='ok'] { --toast-c: var(--ok); }
+  .edge-readout[data-color='blossom'] { --toast-c: var(--blossom); }
+  .edge-readout[data-color='warn'] { --toast-c: var(--warn); }
+  .edge-readout[data-color='iris'] { --toast-c: var(--hl-kw); }
+  .edge-readout[data-color='err'] { --toast-c: var(--err); }
+  .edge-readout-kind {
     color: var(--toast-c, var(--accent));
     font-weight: 700;
   }
-  .edge-toast-pair {
+  .edge-readout-pair {
     color: var(--fg);
     font-weight: 600;
   }
-  .edge-toast-note {
+  .edge-readout-note {
     color: var(--fg-muted);
   }
 
+  .stage-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.36rem;
+    flex-wrap: wrap;
+    margin-left: auto;
+  }
   .zoom-bar {
-    position: absolute;
-    right: 8px;
-    bottom: 8px;
     display: inline-flex;
     align-items: center;
     gap: 2px;
     padding: 2px 4px;
     border: 1px solid var(--border);
     border-radius: 7px;
-    background: color-mix(in oklab, var(--bg-elev) 90%, transparent);
-    backdrop-filter: blur(5px);
+    background: var(--bg-panel);
     font-family: var(--font-mono);
     font-size: 0.68rem;
   }
@@ -2804,6 +3312,7 @@
     font-family: var(--font-mono);
     font-size: 0.72rem;
     cursor: pointer;
+    transition: background 0.14s, color 0.14s;
   }
   .zoom-bar button:hover {
     background: var(--bg-panel-hover);
@@ -2813,7 +3322,7 @@
     font-size: 0.64rem;
     border-left: 1px solid var(--border);
     border-radius: 3px;
-    padding: 0.15rem 0.38rem;
+    padding: 0.15rem 0.4rem;
   }
   .zoom-bar button.z-pill.on {
     background: var(--accent);
@@ -2827,8 +3336,70 @@
     color: var(--fg);
     padding: 0 0.22rem;
     font-size: 0.66rem;
-    min-width: 2.3rem;
+    min-width: 2.35rem;
     text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .fs-btn,
+  .fs-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    padding: 0.22rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--bg-panel);
+    color: var(--fg-muted);
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color 0.14s, background 0.14s, color 0.14s;
+  }
+  .fs-btn:hover,
+  .fs-toggle-btn:hover {
+    color: var(--fg);
+    background: var(--bg-panel-hover);
+    border-color: var(--accent);
+  }
+  .fs-btn.on,
+  .fs-toggle-btn.on {
+    color: var(--fg);
+    border-color: var(--accent);
+    background: var(--bg-code);
+    font-weight: 600;
+  }
+
+  /* Docked Zoom Overview Mini-Map Card (in Sidebar, Never Overlayed) */
+  .minimap-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 0.45rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-code);
+  }
+  .minimap-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+  .minimap-z {
+    font-family: var(--font-mono);
+    font-size: 0.63rem;
+    color: var(--fg-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .minimap-canvas {
+    display: block;
+    width: 100%;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    cursor: move;
+    touch-action: none;
   }
 
   /* Detail Sidebar */
@@ -2844,7 +3415,7 @@
   }
   @media (min-width: 921px) {
     .canopy-side {
-      max-height: 517px;
+      max-height: 576px;
       overflow-y: auto;
     }
   }
@@ -3254,31 +3825,34 @@
   /* Mobile ergonomics */
   @media (max-width: 600px) {
     .canopy-bar {
-      padding: 0.5rem 0.55rem;
-      gap: 0.45rem 0.55rem;
+      padding: 0.45rem 0.52rem;
+      gap: 0.4rem 0.5rem;
     }
     .seg button {
-      padding: 0.28rem 0.46rem;
-      font-size: 0.68rem;
+      padding: 0.26rem 0.44rem;
+      font-size: 0.67rem;
     }
     .canopy-chips,
     .canopy-arrows {
-      padding: 0.38rem 0.52rem;
+      padding: 0.36rem 0.5rem;
     }
     .density-pill {
       margin-left: 0;
     }
-    .edge-toast {
-      max-width: calc(100% - 16px);
-      bottom: 42px;
+    .stage-bar {
+      padding: 0.38rem 0.48rem;
+    }
+    .mode-hint {
+      display: none;
     }
     .zoom-bar {
-      right: 6px;
-      bottom: 6px;
       padding: 1px 3px;
     }
     .zoom-bar .z-wheel,
     .zoom-bar .z-focus {
+      display: none;
+    }
+    .fs-btn span {
       display: none;
     }
   }
