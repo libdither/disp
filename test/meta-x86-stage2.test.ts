@@ -66,12 +66,10 @@ describe.skipIf(!wasmEvalAvailable())("Stage 2: Certified x86 Translation Valida
     try {
       const fe = loadNativeFrontend(s, { accelerateWasm: false, accelerateX86: true })
       const harness = loadX86CertHarness(ws, ROOT)
-      expect(harness.acceleratedTools).toContain("x86_verify_pseudo_opt@x86")
-      expect(harness.acceleratedTools).toContain("x86_verify_opt_emit@x86")
-      expect(harness.acceleratedTools).toContain("x86_verify_opt_emit_memo@x86")
-      expect(harness.acceleratedTools).toContain("x86_verify_lower_mod@x86")
-      expect(harness.acceleratedTools).toContain("x86_verify_lower_mod_memo@x86")
-      expect(harness.acceleratedTools).toContain("x86_opt_fo_mod_pseudos_memo@x86")
+      expect(harness.acceleratedTools).toContain("x86_verify_pseudo_opt_core@x86")
+      expect(harness.acceleratedTools).toContain("x86_verify_lower_mod_core@x86")
+      expect(harness.acceleratedTools).toContain("x86_opt_fo_mod_pseudos_core@x86")
+      expect(harness.acceleratedTools).toContain("x86_assemble_pseudos_core@x86")
       expect(harness.acceleratedTools).toContain("fw_lower_linmem_mod@x86")
 
       // Compile & TV-certify stdlib + egraph helpers

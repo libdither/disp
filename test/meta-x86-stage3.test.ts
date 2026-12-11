@@ -42,9 +42,9 @@ describe.skipIf(!x86NativeAvailable())("Stage 3: Pure-Disp Outer Meta-Optimizati
     try {
       const fe = loadNativeFrontend(s, { accelerateWasm: false, accelerateX86: true })
       const harness = loadX86CertHarness(ws, ROOT)
-      expect(harness.acceleratedTools).toContain("x86_verify_lower_mod@x86")
-      expect(harness.acceleratedTools).toContain("x86_opt_fo_mod_pseudos@x86")
-      expect(harness.acceleratedTools).toContain("x86_assemble_pseudos@x86")
+      expect(harness.acceleratedTools).toContain("x86_verify_lower_mod_core@x86")
+      expect(harness.acceleratedTools).toContain("x86_opt_fo_mod_pseudos_core@x86")
+      expect(harness.acceleratedTools).toContain("x86_assemble_pseudos_core@x86")
 
       // Load `lib/flywheel/meta_spec.disp` + `lib/x86/isa.disp` to test the pattern engine & Disp patch parser directly
       const decls = parseProgram(
@@ -228,6 +228,37 @@ describe.skipIf(!x86NativeAvailable())("Stage 3: Pure-Disp Outer Meta-Optimizati
       const [rtTagH, rtSpecH] = decodePair(s, rtRes)
       expect(decodeStr(s, rtTagH)).toBe("Ok")
       expect(rtSpecH).toBe(richSpecH)
+
+      // 5b) Real-LLM patch parser hardening: multi-fence last-to-first scan, list alias `enable_peep := [...]`,
+      // empty stdout diagnostic, and rejection of the unsound tree-calculus eta rule `Fork(Fst(p), Snd(p)) -> p`.
+      const multiFenceOut = [
+        "> build · live-llm",
+        "Current baseline:",
+        "```text",
+        "not a disp patch",
+        "```",
+        "Proposed patch:",
+        "```disp",
+        "use_memo := true",
+        "sched := [\"base\", \"opt\"]",
+        "enable_peep := [\"dup_mov_cancel\", \"self_mov_elim\"]",
+        "eg_rules := [eg_rule(eg_pnode(\"Fork\", [eg_pnode(\"Fst\", [eg_pvar(\"p\")]), eg_pnode(\"Snd\", [eg_pvar(\"p\")])]), eg_pvar(\"p\"))]",
+        "```",
+      ].join("\n")
+      const mfRes = s.apply(s.apply(defOf("_parse_patch"), encodeStr(s, multiFenceOut)), minSpecH)
+      const [mfTagH, mfSpecH] = decodePair(s, mfRes)
+      expect(decodeStr(s, mfTagH)).toBe("Ok")
+      const mfSummary = decodeStr(s, s.apply(defOf("_spec_summary"), mfSpecH))
+      expect(mfSummary).toContain("memo=true")
+      expect(mfSummary).toContain("dup_mov_cancel")
+      expect(mfSummary).toContain("self_mov_elim")
+      const [etaRulesH] = decodePair(s, decodePair(s, mfSpecH)[1])
+      expect(decodeStr(s, decodePair(s, s.apply(defOf("_check_eg_synth"), etaRulesH))[0])).toBe("Err")
+
+      const emptyRes = s.apply(s.apply(defOf("_parse_patch"), encodeStr(s, "   \n  ")), minSpecH)
+      const [emptyTagH, emptyMsgH] = decodePair(s, emptyRes)
+      expect(decodeStr(s, emptyTagH)).toBe("Err")
+      expect(decodeStr(s, emptyMsgH)).toContain("empty LLM stdout")
 
       // 6) Promotion hysteresis (`meta_outer_should_promote` with `min_improve_pct = 102`):
       //    rejects <2% jitter (1000 -> 990), promotes >=2% speedup (1000 -> 975) & strict byte shrink at <= cycles

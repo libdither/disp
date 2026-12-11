@@ -11,7 +11,7 @@
 //     [--state-dir=.disp-cache/meta] [--llm=claude --allow-exec=claude] [--strict-cert] \
 //     [--record-io=trace.json | --replay-io=trace.json] [--profile=.disp-cache/profiles.json]
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parseProgram, type Decl } from "../src/compile.js"
@@ -45,11 +45,16 @@ import {
 import { createNodeIoHost } from "../src/io/node.js"
 import { DEFAULT_PROFILE_CACHE_PATH, loadProfileCache, rankHotDefsFromProfile } from "../src/opt/profile-cache.js"
 import {
+  IDENTITY_TREE_FN_BYTES,
   createX86Compiler,
+  emitStandaloneElf64IoWithJit,
   loadX86CertHarness,
+  loadX86Elf64Emitter,
   verifyX86StructuralDisp,
   type X86CertHarness,
+  type X86Elf64Emitter,
   type X86NativeCompiler,
+  type X86StaticJitView,
 } from "../src/x86/backend.js"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
@@ -312,10 +317,11 @@ function extractMetaTargets(
   specs: readonly DispMetaTargetSpec[],
   repoRoot: string,
   opts: { skipUnextractable?: boolean; maxTargets?: number } = {},
-): { targetHandles: Map<string, number>; targetTrees: Tree[] } {
+): { targetHandles: Map<string, number>; targetTrees: Tree[]; firstSamples: Map<string, number[]> } {
   const s = ws as unknown as Session<Tree>
   const targetHandles = new Map<string, number>()
   const targetTrees: Tree[] = []
+  const firstSamples = new Map<string, number[]>()
   for (const spec of specs) {
     if (opts.maxTargets !== undefined && targetTrees.length >= opts.maxTargets) break
     const absFile = resolve(repoRoot, spec.filePath)
@@ -345,6 +351,7 @@ function extractMetaTargets(
     const arity = decodeFoModEntryArity(ws, baseFoModH)
     const srcSlice = extractTargetSourceSlice(readFileSync(absFile, "utf8"), spec.fnName)
     const rawSamples = spec.makeSamples ? spec.makeSamples(ws, arity) : makeArityDefaultProbes(ws, arity)
+    if (rawSamples.length > 0) firstSamples.set(spec.fnName, rawSamples[0]!)
     const samples = rawSamples.map(tup => encodeList(s, tup as unknown as Tree[]))
     const tgtH = applyN(s, metaTargetFn, [
       encodeStr(s, spec.fnName),
@@ -358,7 +365,7 @@ function extractMetaTargets(
     ])
     targetTrees.push(tgtH)
   }
-  return { targetHandles, targetTrees }
+  return { targetHandles, targetTrees, firstSamples }
 }
 
 function decodeOuterRounds(session: Session<Tree>, listH: Tree): DispOuterRoundOutcome[] {
@@ -624,6 +631,231 @@ export async function runDispOuterMetaOptimizer(opts: RunDispOuterMetaOpts): Pro
   }
 }
 
+export interface BuildStandaloneMetaOptElfOpts {
+  outPath: string
+  mode?: "outer" | "inner"
+  trainTargets?: readonly DispMetaTargetSpec[]
+  heldoutTargets?: readonly DispMetaTargetSpec[]
+  targets?: readonly DispMetaTargetSpec[]
+  outerRounds?: number
+  rounds?: number
+  initSpec?: "default" | "minimal"
+  stateDir?: string
+  llmCmd?: string
+  llmArgs?: readonly string[]
+  maxLlmRounds?: number
+  simTopK?: number
+  requireCert?: boolean
+  installLive?: boolean
+  enableZeroLlmProposals?: boolean
+  minImprovePct?: number
+  targetSpeedupPct?: number
+  includePostProbes?: boolean
+  skipUnextractable?: boolean
+  session?: WasmEvalSession
+  compiler?: X86NativeCompiler
+  frontend?: NativeFrontendRuntime
+  certHarness?: X86CertHarness
+  elfEmitter?: X86Elf64Emitter
+  repoRoot?: string
+}
+
+export interface BuildStandaloneMetaOptElfResult {
+  outPath: string
+  elfBytes: number
+  embeddedJitViews: string[]
+  buildMs: number
+}
+
+/// Stage 4: Compile the unchanged Stage 1-3 Disp meta-optimizer (`lib/flywheel/meta_standalone.disp`)
+/// straight to a zero-libc, zero-Node, zero-Rust standalone Linux x86-64 ELF64 executable with all
+/// pre-compiled native `@x86` compiler, translator-validator, and parser views embedded in `.text`.
+export function buildStandaloneMetaOptElf64(opts: BuildStandaloneMetaOptElfOpts): BuildStandaloneMetaOptElfResult {
+  const t0 = performance.now()
+  const repoRoot = resolve(opts.repoRoot ?? ROOT)
+  const ownsSession = !opts.session
+  const ws = opts.session ?? wasmEvalBackend.createSession()
+  const s = ws as unknown as Session<Tree>
+  const ownCompiler = opts.compiler ? null : createX86Compiler({ bootstrap: true, repoRoot })
+  const compiler = opts.compiler ?? ownCompiler!
+  try {
+    const fe = opts.frontend ?? loadNativeFrontend(s, {
+      accelerateWasm: false,
+      accelerateX86: !ws.strictKernel && Boolean(ws.x86Supported?.()),
+    })
+    const harness = opts.certHarness ?? loadX86CertHarness(ws, repoRoot)
+    const elfEmitter = opts.elfEmitter ?? loadX86Elf64Emitter(ws, repoRoot)
+    const bound = compiler.bindEmitHandles(ws)
+    if (!bound) throw new Error("buildStandaloneMetaOptElf64: failed to bind bootstrapped x86_emit_fo_mod handles")
+
+    const driverPath = join(repoRoot, "lib", "flywheel", "meta_driver.disp")
+    const specPath = join(repoRoot, "lib", "flywheel", "meta_spec.disp")
+    const outerPath = join(repoRoot, "lib", "flywheel", "meta_outer.disp")
+    const standalonePath = join(repoRoot, "lib", "flywheel", "meta_standalone.disp")
+    const decls = parseProgram(
+      [
+        `open use raw "${driverPath}"`,
+        `open use raw "${specPath}"`,
+        `open use raw "${outerPath}"`,
+        `open use raw "${standalonePath}"`,
+        `_meta_tools := meta_tools`,
+        `_meta_config := meta_config`,
+        `_meta_target := meta_target`,
+        `_meta_base_handles := meta_base_handles`,
+        `_meta_spec_default := meta_spec_default`,
+        `_meta_spec_minimal := meta_spec_minimal`,
+        `_meta_outer_config := meta_outer_config`,
+        `_meta_standalone_inner := meta_standalone_inner`,
+        `_meta_standalone_outer := meta_standalone_outer`,
+      ].join("\n") + "\n",
+      join(repoRoot, "_meta_standalone_entry.disp"),
+      { session: s },
+    )
+    const defOf = (nm: string): Tree => {
+      const d = decls.find((x): x is Extract<Decl, { kind: "Def" }> => x.kind === "Def" && x.name === nm)
+      if (!d) throw new Error(`buildStandaloneMetaOptElf64: missing export '${nm}'`)
+      return d.tree
+    }
+
+    const buildPostProbes = (handles: Map<string, number>, firstSamples: Map<string, number[]>): Tree => {
+      if (opts.includePostProbes === false) return encodeList(s, [])
+      const probes: Tree[] = []
+      for (const [name, fnH] of handles) {
+        const samp = firstSamples.get(name)
+        if (!samp || samp.length === 0) continue
+        const expected = applyN(s, fnH as unknown as Tree, samp as unknown as Tree[])
+        probes.push(
+          s.fork(
+            encodeStr(s, name),
+            s.fork(
+              fnH as unknown as Tree,
+              s.fork(encodeList(s, samp as unknown as Tree[]), expected),
+            ),
+          ),
+        )
+      }
+      return encodeList(s, probes)
+    }
+
+    const mode = opts.mode ?? "outer"
+    let effTree: Tree
+    if (mode === "inner") {
+      const toolsH = applyN(s, defOf("_meta_tools"), [
+        bound.emitFoModFn as unknown as Tree,
+        bound.emitFoModOptFn as unknown as Tree,
+        (bound.emitFoModMemoFn ?? bound.emitFoModOptFn) as unknown as Tree,
+        harness.proposeFoCandsFn as unknown as Tree,
+        harness.simFoModX4Fn as unknown as Tree,
+        harness.verifyOptModFn as unknown as Tree,
+        harness.verifyX86OptEmitFn as unknown as Tree,
+        harness.verifyX86OptEmitMemoFn as unknown as Tree,
+        harness.defaultCpuModelH as unknown as Tree,
+      ])
+      const cfgH = applyN(s, defOf("_meta_config"), [
+        encodeStr(s, opts.stateDir ?? ""),
+        encodeStr(s, opts.llmCmd ?? ""),
+        encodeList(s, (opts.llmArgs ?? []).map(a => encodeStr(s, a))),
+        encodeNat(s, opts.maxLlmRounds ?? 1),
+        encodeNat(s, opts.simTopK ?? 4),
+        encodeBool(s, opts.requireCert ?? true),
+        encodeBool(s, opts.installLive ?? true),
+        encodeNat(s, opts.targetSpeedupPct ?? 110),
+      ])
+      const ext = extractMetaTargets(
+        ws, fe, harness, compiler, defOf("_meta_target"), opts.targets ?? [], repoRoot,
+        { skipUnextractable: opts.skipUnextractable },
+      )
+      const probesH = buildPostProbes(ext.targetHandles, ext.firstSamples)
+      const bundleH = s.fork(
+        toolsH,
+        s.fork(cfgH, s.fork(encodeList(s, ext.targetTrees), s.fork(encodeNat(s, opts.rounds ?? 1), probesH))),
+      )
+      effTree = s.apply(defOf("_meta_standalone_inner"), bundleH)
+    } else {
+      const baseHandlesH = applyN(s, defOf("_meta_base_handles"), [
+        bound.emitFoModFn as unknown as Tree,
+        bound.emitFoModOptFn as unknown as Tree,
+        (bound.emitFoModMemoFn ?? bound.emitFoModOptFn) as unknown as Tree,
+        harness.optFoModPseudosFn as unknown as Tree,
+        harness.optFoModPseudosMemoFn as unknown as Tree,
+        harness.assemblePseudosFn as unknown as Tree,
+        harness.proposeFoCandsFn as unknown as Tree,
+        harness.lowerLinmemModFn as unknown as Tree,
+        harness.simFoModX4Fn as unknown as Tree,
+        harness.verifyOptModFn as unknown as Tree,
+        harness.verifyX86OptEmitFn as unknown as Tree,
+        harness.verifyX86OptEmitMemoFn as unknown as Tree,
+        harness.verifyX86LowerModFn as unknown as Tree,
+        harness.verifyX86LowerModMemoFn as unknown as Tree,
+        harness.verifyX86PseudoOptFn as unknown as Tree,
+      ])
+      const initSpecFn = opts.initSpec === "minimal" ? defOf("_meta_spec_minimal") : defOf("_meta_spec_default")
+      const initSpecH = s.apply(initSpecFn, harness.defaultCpuModelH as unknown as Tree)
+      const ocfgH = applyN(s, defOf("_meta_outer_config"), [
+        encodeStr(s, opts.stateDir ?? ""),
+        encodeStr(s, opts.llmCmd ?? ""),
+        encodeList(s, (opts.llmArgs ?? []).map(a => encodeStr(s, a))),
+        encodeBool(s, opts.requireCert ?? true),
+        encodeBool(s, opts.installLive ?? true),
+        encodeBool(s, opts.enableZeroLlmProposals ?? true),
+        encodeNat(s, opts.minImprovePct ?? 102),
+      ])
+      const trainExt = extractMetaTargets(
+        ws, fe, harness, compiler, defOf("_meta_target"), opts.trainTargets ?? [], repoRoot,
+        { skipUnextractable: opts.skipUnextractable },
+      )
+      const heldoutExt = extractMetaTargets(
+        ws, fe, harness, compiler, defOf("_meta_target"), opts.heldoutTargets ?? [], repoRoot,
+        { skipUnextractable: opts.skipUnextractable },
+      )
+      if (heldoutExt.targetTrees.length === 0) {
+        throw new Error("buildStandaloneMetaOptElf64: requires at least one extractable held-out target")
+      }
+      const probesH = buildPostProbes(heldoutExt.targetHandles, heldoutExt.firstSamples)
+      const bundleH = s.fork(
+        baseHandlesH,
+        s.fork(
+          ocfgH,
+          s.fork(
+            initSpecH,
+            s.fork(
+              encodeList(s, trainExt.targetTrees),
+              s.fork(encodeList(s, heldoutExt.targetTrees), s.fork(encodeNat(s, opts.outerRounds ?? 1), probesH)),
+            ),
+          ),
+        ),
+      )
+      effTree = s.apply(defOf("_meta_standalone_outer"), bundleH)
+    }
+
+    // Collect pre-compiled native `@x86` tools: compiler (3) + cert harness (8) + parser (`parse_disp_source`)
+    const jitViews: X86StaticJitView[] = [...bound.jitViews, ...harness.jitViews]
+    const parseView = fe.x86Views?.find(v => v.name === "parse_disp_source")
+    if (parseView) jitViews.push(parseView)
+
+    const elfBytes = emitStandaloneElf64IoWithJit(ws, elfEmitter, {
+      fnBytes: IDENTITY_TREE_FN_BYTES,
+      tconsts: [],
+      args: [effTree as unknown as number],
+      jitViews,
+    })
+
+    const absOut = resolve(repoRoot, opts.outPath)
+    writeFileSync(absOut, elfBytes)
+    chmodSync(absOut, 0o755)
+
+    return {
+      outPath: absOut,
+      elfBytes: elfBytes.length,
+      embeddedJitViews: jitViews.map(v => v.name),
+      buildMs: performance.now() - t0,
+    }
+  } finally {
+    ownCompiler?.dispose()
+    if (ownsSession) ws.dispose()
+  }
+}
+
 // ---- CLI entry point ----
 
 async function main(): Promise<void> {
@@ -647,7 +879,7 @@ async function main(): Promise<void> {
   if (args.includes("--help") || args.includes("-h")) {
     console.log(
       "usage: tsx scripts/meta-opt-x86.ts [--target=file.disp:fnName ...] [--max-targets=3] [--rounds=1] [--state-dir=.disp-cache/meta] [--profile=.disp-cache/profiles.json] [--llm=claude] [--llm-arg=...] [--llm-rounds=2] [--allow-exec=claude] [--strict-cert] [--record-io=trace.json | --replay-io=trace.json]\n" +
-      "       tsx scripts/meta-opt-x86.ts --meta-outer [--outer-rounds=2] [--train-target=file.disp:fnName ...] [--heldout-target=file.disp:fnName ...] [--minimal-spec] [--no-zero-llm] [...]",
+      "       tsx scripts/meta-opt-x86.ts --meta-outer [--outer-rounds=2] [--train-target=file.disp:fnName ...] [--heldout-target=file.disp:fnName ...] [--minimal-spec] [--no-zero-llm] [--emit-elf=/path/to/bin] [...]",
     )
     process.exit(0)
   }
@@ -677,6 +909,36 @@ async function main(): Promise<void> {
     : createNodeIoHost(caps, { cwd: ROOT, profilePath })
   const recorder = recordIo ? new RecordingIoHost(host) : null
   if (recorder) host = recorder
+
+  const emitElf = valOf("emit-elf")
+  if (emitElf) {
+    const isOuter = args.includes("--meta-outer")
+    const trainRaw = valsOf("train-target")
+    const heldoutRaw = valsOf("heldout-target")
+    const targetRaw = valsOf("target")
+    const built = buildStandaloneMetaOptElf64({
+      outPath: emitElf,
+      mode: isOuter ? "outer" : "inner",
+      trainTargets: (trainRaw.length > 0 ? trainRaw : ["lib/raw_util.disp:raw_len"]).map(t => parseTargetArg(t, "--train-target")),
+      heldoutTargets: (heldoutRaw.length > 0 ? heldoutRaw : ["lib/raw_util.disp:raw_rev"]).map(t => parseTargetArg(t, "--heldout-target")),
+      targets: (targetRaw.length > 0 ? targetRaw : ["lib/raw_util.disp:raw_rev"]).map(t => parseTargetArg(t, "--target")),
+      outerRounds: Number(valOf("outer-rounds") ?? 1),
+      rounds: Number(valOf("rounds") ?? 1),
+      initSpec: args.includes("--minimal-spec") ? "minimal" : "default",
+      stateDir,
+      llmCmd,
+      llmArgs,
+      maxLlmRounds: Number(valOf("llm-rounds") ?? 1),
+      requireCert: !args.includes("--no-strict-cert"),
+      installLive: !args.includes("--no-install"),
+      enableZeroLlmProposals: !args.includes("--no-zero-llm"),
+    })
+    console.log(
+      `[meta-opt-x86:elf64] emitted=${built.outPath} bytes=${built.elfBytes} ` +
+      `jitViews=${built.embeddedJitViews.length} (${built.embeddedJitViews.join(",")}) buildMs=${Math.round(built.buildMs)}`,
+    )
+    return
+  }
 
   if (args.includes("--meta-outer")) {
     const trainRaw = valsOf("train-target")

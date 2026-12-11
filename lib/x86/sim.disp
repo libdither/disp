@@ -402,7 +402,14 @@ raw x86_sim_block_x4 :: {model : X86CpuModel, block : List(XInstr)} -> Nat :=>
 raw x86_sim_pseudos_x4 :: {model : X86CpuModel, ps : List(XPseudo)} -> Nat :=>
 	x86_sim_block_x4(model, x86_pseudos_hot_instrs(ps))
 
+/// Arity-1 core for `x86_sim_fo_mod_x4` (direct `@x86` dispatch from Disp wrappers).
+// lint-allow(no-tree-type)
+raw x86_sim_fo_mod_x4_core :: {arg : Tree} -> Nat :=> {
+	let (model, fo_mod, opt_flag) := arg
+	x86_sim_block_x4(model, x86_fo_mod_hot_instrs(fo_mod, opt_flag))
+}
+
 /// Predict steady-state quarter-cycles per iteration for fn 0 of `fo_mod` (`opt_flag` runs `x86_opt_pseudo`).
 // lint-allow(no-tree-type)
 raw x86_sim_fo_mod_x4 :: {model : X86CpuModel, fo_mod : Tree, opt_flag : Bool} -> Nat :=>
-	x86_sim_block_x4(model, x86_fo_mod_hot_instrs(fo_mod, opt_flag))
+	x86_sim_fo_mod_x4_core(pair(model, pair(fo_mod, opt_flag)))
