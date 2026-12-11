@@ -337,8 +337,8 @@
           <span>DISP · STANDALONE ZERO-LIBC x86-64 ELF64 BENCHMARKS ({nativeRows.length} COMPILED FROM .DISP)</span>
           <InfoTip
             align="left"
-            title="Real standalone Linux ELF64 executables vs gcc -O3 C"
-            text="Every row compiles a real .disp file via Disp's pure-Disp x86-64 backend (lib/x86/) into a standalone zero-libc Linux ELF64 binary, verifies exact output on Linux x86-64, and times both Disp and an idiomatic single-threaded gcc -O3 -march=native C baseline on identical inputs through the same vfork/execv/wait4 harness (scripts/bench-x86-elf.ts --compare-c)."
+            title="Real standalone Linux ELF64 executables vs matched gcc -O3 -fopenmp C"
+            text="Every row compiles a real .disp file via Disp's pure-Disp x86-64 backend (lib/x86/) into a standalone zero-libc Linux ELF64 binary, verifies exact output on Linux x86-64, and times both Disp and a matched-algorithm, matched-thread gcc -O3 -march=native -fopenmp C baseline on identical inputs through the same vfork/execv/wait4 harness (scripts/bench-x86-elf.ts --compare-c). The 10 CLBG ratios calibrate Disp (today) onto the /status Numeric Pareto charts."
           />
         </div>
         <a class="ext-link mono" href={`${REPO}/scripts/bench-x86-elf.ts`} target="_blank" rel="noreferrer">
@@ -355,7 +355,7 @@
               <th class="r">.disp gz</th>
               <th class="r">ELF64 B</th>
               <th class="r">Disp Median</th>
-              <th class="r">C -O3</th>
+              <th class="r">Matched C -O3</th>
               <th class="r">Disp / C</th>
               <th class="r">Peak RSS</th>
               <th>Verified Output</th>
@@ -423,16 +423,20 @@
                 <td class="r mono bold">{nativeGeoGz.toLocaleString()} B</td>
                 <td class="r mono muted">—</td>
                 <td class="r mono muted">—</td>
-                <td class="r mono muted">1-thread C</td>
-                <td class="r mono bold ok">{nativeGeoRatio.toFixed(2)}×</td>
-                <td class="r mono muted" colspan="2">{(1 / nativeGeoRatio).toFixed(2)}× faster than single-threaded gcc -O3 C</td>
+                <td class="r mono muted">matched C</td>
+                <td class="r mono bold" class:ok={nativeGeoRatio <= 1}>{nativeGeoRatio.toFixed(2)}×</td>
+                <td class="r mono muted" colspan="2">
+                  {nativeGeoRatio <= 1
+                    ? `${(1 / nativeGeoRatio).toFixed(2)}× faster than matched OpenMP/AVX2 gcc -O3 C`
+                    : `${nativeGeoRatio.toFixed(2)}× of matched OpenMP/AVX2 gcc -O3 C`}
+                </td>
               </tr>
             </tfoot>
           {/if}
         </table>
       </div>
       <p class="table-note muted">
-        <strong>Comparison note:</strong> <code>C -O3</code> baselines are idiomatic single-threaded C (<code>gcc -O3 -march=native -ffp-contract=off -lm</code>). Disp uses pure-VEX AVX2+FMA (<code>mandelbrot</code>, <code>spectral-norm</code>, single-core <code>n-body</code>), <code>SYS_clone</code>+<code>SYS_futex</code> multi-core workers (<code>fannkuch-redux</code>, <code>mandelbrot</code>, <code>spectral-norm</code>, <code>binary-trees</code>), and a base-10⁹ spigot (<code>pidigits</code>). All 10 CLBG tasks are kept off <code>/status</code>’s external cross-language curve until run on official CLBG input sizes.
+        <strong>Calibration &amp; comparison note:</strong> <code>Matched C -O3</code> baselines use the same algorithms, SIMD (AVX2+FMA), and thread counts as Disp, compiled with <code>gcc -O3 -march=native -ffp-contract=off -fopenmp -lm</code> so the <code>Disp / C</code> ratio isolates pure codegen overhead rather than single-threaded vs. multi-core skew. On <code>/status</code>, each CLBG task’s calibrated time is <code>CLBG C fastest × (Disp / Matched C)</code>, calibrated RAM scales with CLBG C’s working set (floored at Disp’s measured RSS), and code size is the direct uncalibrated gzipped <code>.disp</code> source (<code>raw</code> x86-64 surface DSL).
       </p>
     </section>
   {/if}

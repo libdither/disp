@@ -978,7 +978,7 @@
         </ul>
         <p style="margin-top:0.35rem">
           <code>↗</code> opens the exact external program/result page; <code>⊞</code> highlights the exact self-run cell on
-          <a href={`${base}/status/numbers/`}>/status/numbers</a>. Disp execution scores stay <code>—</code> until real <code>.disp</code> programs compile and run end-to-end.
+          <a href={`${base}/status/numbers/`}>/status/numbers</a>. Disp (today) Numeric scores come from standalone zero-libc x86-64 ELF64 binaries compiled from <code>.disp</code> (<code>raw</code> x86-64 DSL), calibrated via matched-algorithm / matched-thread <code>gcc -O3 -fopenmp</code> C; Web and Dynamic stay <code>—</code> until compiled from <code>.disp</code>.
         </p>
       </div>
     </div>
@@ -1125,20 +1125,27 @@
                   />
                 {/if}
               {/each}
+            </g>
+          {/each}
+          <g class="plot-labels">
+            {#each curves2d as c (c.lang.id)}
               {#if labelOffsets2d.has(c.lang.id)}
                 {@const lo = labelOffsets2d.get(c.lang.id)!}
+                {@const active = pinnedLang?.id === c.lang.id || hoveredLang?.id === c.lang.id}
                 <text
                   x={lo.x + lo.dx}
                   y={lo.y + lo.dy}
                   text-anchor={lo.anchor}
                   class="pt-lbl"
                   class:bold={c.lang.isDisp || active}
+                  class:disp-lbl={c.lang.isDisp}
+                  opacity={active || c.lang.isDisp ? 1 : c.isKey ? 0.85 : 0.4}
                 >
                   {c.lang.label}{c.score != null ? ` (${c.score.toFixed(0)})` : ''}
                 </text>
               {/if}
-            </g>
-          {/each}
+            {/each}
+          </g>
         </svg>
       {:else}
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -1241,7 +1248,7 @@
               DISP TODAY
               <InfoTip
                 title="Disp (today) — Honest Measurement Policy"
-                text="12 standalone zero-libc Linux x86-64 ELF64 binaries compiled from .disp (all 10 CLBG tasks + Startup + sieve), verified against same-CPU single-threaded gcc -O3 C on reduced-scale inputs, plus the 471-LOC Lean/Rocq-proved kernel (12/12 proof pilot). Kept off the external CLBG curve until run on official CLBG input sizes."
+                text="Compiled end-to-end from .disp to standalone zero-libc Linux x86-64 ELF64 binaries: 10/10 CLBG Numeric tasks (raw x86-64 surface DSL, calibrated onto CLBG via same-CPU matched-algorithm / matched-thread gcc -O3 -fopenmp C; direct gzipped .disp code size), kernel-checked IO Startup, and the 471-LOC Lean/Rocq-proved kernel (12/12 proof pilot)."
               />
             </span>
             <strong class="mono" class:ok={dispRibbonMetric.isOk} class:muted={!dispRibbonMetric.isOk}>
@@ -1386,7 +1393,7 @@
     </aside>
   </div>
 
-  <!-- 5. Disp Native x86-64 Today Strip (Option A: real self-run ELF64 numbers, kept separate from external CLBG curve) -->
+  <!-- 5. Disp Native x86-64 Today Strip (real self-run ELF64 numbers backing Disp (today) on the Numeric plot) -->
   {#if nativeSummary}
     <div class="native-today-card">
       <div class="native-head">
@@ -1399,8 +1406,8 @@
           </span>
           <InfoTip
             align="left"
-            title="Why this sits outside the external CLBG curve"
-            text="All 10 CLBG tasks compile end-to-end from .disp (raw x86-64 surface DSL) to standalone zero-libc ELF64 binaries and match exact reference outputs, timed against same-CPU single-threaded gcc -O3 -march=native C. They stay separate from the external CLBG Pareto chart above until run on official CLBG input sizes."
+            title="How Disp (today) is calibrated onto the Numeric graph"
+            text="All 10 CLBG tasks compile end-to-end from .disp (raw x86-64 surface DSL) to standalone zero-libc Linux ELF64 binaries and match exact reference outputs. Each binary is timed against a matched-algorithm, matched-thread gcc -O3 -march=native -fopenmp C baseline on the same CPU (scripts/bench-x86-elf.ts --compare-c), and that same-CPU Disp/C ratio calibrates Disp (today) onto the CLBG Speed × Code Size and Speed × RAM plots above (code size is direct uncalibrated gzipped .disp bytes)."
           />
         </div>
         <div class="native-head-actions mono">
@@ -1413,20 +1420,22 @@
 
       <div class="native-metrics">
         <div class="native-stat">
-          <span class="kicker">10/10 CLBG SPEED (VS C -O3)</span>
+          <span class="kicker">10/10 CLBG SPEED (VS MATCHED C)</span>
           <strong class="mono ok">
             {nativeSummary.clbgGeoRatioVsC != null ? `${nativeSummary.clbgGeoRatioVsC.toFixed(2)}×` : '—'}
           </strong>
           <span class="muted">
             {nativeSummary.clbgGeoRatioVsC != null
-              ? `${(1 / nativeSummary.clbgGeoRatioVsC).toFixed(1)}× faster geoMean · AVX2 + multi-core`
+              ? nativeSummary.clbgGeoRatioVsC <= 1
+                ? `${(1 / nativeSummary.clbgGeoRatioVsC).toFixed(2)}× faster vs matched OpenMP/AVX2 C`
+                : `geoMean vs matched OpenMP/AVX2 C -O3`
               : 'same-CPU verified'}
           </span>
         </div>
         <div class="native-stat">
           <span class="kicker">10/10 CLBG CODE SIZE</span>
           <strong class="mono">{nativeSummary.clbgGeoGzBytes.toLocaleString()} B gz</strong>
-          <span class="muted">geoMean .disp source (raw x86 DSL)</span>
+          <span class="muted">direct .disp source (raw x86 DSL)</span>
         </div>
         <div class="native-stat">
           <span class="kicker">COLD STARTUP (CHECKED IO)</span>
@@ -1453,7 +1462,7 @@
                 <th>Workload</th>
                 <th class="r">.disp gz</th>
                 <th class="r">Disp ms</th>
-                <th class="r">C -O3 ms</th>
+                <th class="r">Matched C -O3</th>
                 <th class="r">Disp / C</th>
                 <th class="r">Peak RSS</th>
                 <th class="r">Raw Cell</th>
@@ -1564,8 +1573,8 @@
                     {row.entry.primaryDisplay}
                     {#if row.entry.calibrated}
                       <InfoTip
-                        title="Calibrated Disp run"
-                        text="Measured live on Cranelift/V8 and calibrated onto external CLBG/PLB hardware using the same-machine Disp / Node.js ratio."
+                        title="Calibrated Disp native ELF64 run"
+                        text="Compiled from .disp (raw x86-64 surface DSL) to standalone zero-libc ELF64 and calibrated onto external CLBG hardware using the same-CPU matched-algorithm / matched-thread Disp / gcc -O3 -fopenmp ratio. Code size is direct uncalibrated gzipped .disp bytes."
                       />
                     {/if}
                   </td>
@@ -1702,7 +1711,7 @@
                 <!-- Speed -->
                 <td class="r mono" data-heat={heatLevel(qSpd.score)} title={scorecardCellTitle(l, 'speed')}>
                   {#if l.isDisp && qSpd.score != null}
-                    <a class="cell-jump" href={`${base}/status/numbers/#disp-d1`} onclick={ev => ev.stopPropagation()}>
+                    <a class="cell-jump" href={`${base}/status/numbers/#disp-native-elf`} onclick={ev => ev.stopPropagation()}>
                       {scorecardCellDisplay(l, 'speed')}
                     </a>
                   {:else}
@@ -1713,7 +1722,7 @@
                 <!-- Memory -->
                 <td class="r mono" data-heat={heatLevel(qMem.score)} title={scorecardCellTitle(l, 'memory')}>
                   {#if l.isDisp && qMem.score != null}
-                    <a class="cell-jump" href={`${base}/status/numbers/#disp-d1`} onclick={ev => ev.stopPropagation()}>
+                    <a class="cell-jump" href={`${base}/status/numbers/#disp-native-elf`} onclick={ev => ev.stopPropagation()}>
                       {scorecardCellDisplay(l, 'memory')}
                     </a>
                   {:else}
@@ -1724,7 +1733,7 @@
                 <!-- Code Size -->
                 <td class="r mono" data-heat={heatLevel(qSz.score)} title={scorecardCellTitle(l, 'conciseness')}>
                   {#if l.isDisp && qSz.score != null}
-                    <a class="cell-jump" href={`${base}/status/numbers/#disp-d1`} onclick={ev => ev.stopPropagation()}>
+                    <a class="cell-jump" href={`${base}/status/numbers/#disp-native-elf`} onclick={ev => ev.stopPropagation()}>
                       {scorecardCellDisplay(l, 'conciseness')}
                     </a>
                   {:else}
@@ -2057,8 +2066,9 @@
   .ax-ideal { fill: var(--ok); font-family: var(--font-mono); font-size: 8.8px; font-weight: 600; letter-spacing: 0.04em; }
   .ax-zone { fill: var(--fg-faint); font-family: var(--font-mono); font-size: 8.2px; letter-spacing: 0.04em; opacity: 0.78; pointer-events: none; }
   .pt-g { cursor: pointer; transition: opacity 0.12s; }
-  .pt-lbl { fill: var(--fg-muted); font-family: var(--font-mono); font-size: 9.5px; pointer-events: none; paint-order: stroke; stroke: var(--bg-elev); stroke-width: 3px; stroke-linejoin: round; }
+  .pt-lbl { fill: var(--fg-muted); font-family: var(--font-mono); font-size: 9.5px; pointer-events: none; paint-order: stroke; stroke: var(--bg-elev); stroke-width: 3.2px; stroke-linejoin: round; }
   .pt-lbl.bold { fill: var(--fg); font-weight: 600; }
+  .pt-lbl.disp-lbl { fill: var(--ok); font-weight: 700; }
 
   /* Compact 1-Line Stat Ribbon right beneath the plot */
   .stat-ribbon {
