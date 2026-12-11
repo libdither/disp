@@ -101,7 +101,7 @@ raw rec bidir_go := {is_chk, tenv, venv, tm, ty_v} =>
 		let tv := v_conc(ty_v)
 		match tm {
 			BTerm.BLam(body) =>
-				if let Stem(af) = Ty.wait_pair(nil, Pi_h, tv) {
+				if let Stem(af) = Ty.wait_pair(16, empty_env, Pi_h, tv) {
 					let A := v_conc_val(af.fst)
 					let fam := v_conc_val(af.snd)
 					let sample := if (A == Type_0) { Nat } else { t }
@@ -109,14 +109,14 @@ raw rec bidir_go := {is_chk, tenv, venv, tm, ty_v} =>
 				}
 				else { false },
 			BTerm.BPair(a, b) =>
-				if let Stem(af) = Ty.wait_pair(nil, Sigma_h, tv) {
+				if let Stem(af) = Ty.wait_pair(16, empty_env, Sigma_h, tv) {
 					let A := v_conc_val(af.fst)
 					let fam := v_conc_val(af.snd)
 					bidir_go(true, tenv, venv, a, A) && bidir_go(true, tenv, venv, b, fam(bidir_eval(venv, a)))
 				}
 				else { false },
 			BTerm.BRefl =>
-				if let Stem(ab) = Ty.wait_pair(nil, Eq_h, tv) { ab.fst == ab.snd }
+				if let Stem(ab) = Ty.wait_pair(16, empty_env, Eq_h, tv) { ab.fst == ab.snd }
 				else { false },
 			_ => {
 				let inf := bidir_go(false, tenv, venv, tm, t)
@@ -142,26 +142,26 @@ raw rec bidir_go := {is_chk, tenv, venv, tm, ty_v} =>
 			BTerm.BEq(_a, _b) => t(Type_0),
 			BTerm.BPi(A, B) => {
 				let tA := bidir_go(false, tenv, venv, A, t)
-				if (is_stem(tA) && is_stem(Ty.univ_level(nil, v_conc(stem_child(tA))))) {
+				if (is_stem(tA) && is_stem(Ty.univ_level(16, empty_env, v_conc(stem_child(tA))))) {
 					let Av := bidir_eval(venv, A)
 					let tB := bidir_go(false, cons(t(Av), tenv), cons(t, venv), B, t)
-					if (is_stem(tB) && is_stem(Ty.univ_level(nil, v_conc(stem_child(tB))))) { tA } else { t }
+					if (is_stem(tB) && is_stem(Ty.univ_level(16, empty_env, v_conc(stem_child(tB))))) { tA } else { t }
 				}
 				else { t }
 			},
 			BTerm.BSigma(A, B) => {
 				let tA := bidir_go(false, tenv, venv, A, t)
-				if (is_stem(tA) && is_stem(Ty.univ_level(nil, v_conc(stem_child(tA))))) {
+				if (is_stem(tA) && is_stem(Ty.univ_level(16, empty_env, v_conc(stem_child(tA))))) {
 					let Av := bidir_eval(venv, A)
 					let tB := bidir_go(false, cons(t(Av), tenv), cons(t, venv), B, t)
-					if (is_stem(tB) && is_stem(Ty.univ_level(nil, v_conc(stem_child(tB))))) { tA } else { t }
+					if (is_stem(tB) && is_stem(Ty.univ_level(16, empty_env, v_conc(stem_child(tB))))) { tA } else { t }
 				}
 				else { t }
 			},
 			BTerm.BApp(f, a) => {
 				let tf := bidir_go(false, tenv, venv, f, t)
 				if (is_stem(tf)) {
-					if let Stem(af) = Ty.wait_pair(nil, Pi_h, v_conc(stem_child(tf))) {
+					if let Stem(af) = Ty.wait_pair(16, empty_env, Pi_h, v_conc(stem_child(tf))) {
 						let A := v_conc_val(af.fst)
 						let fam := v_conc_val(af.snd)
 						if (bidir_go(true, tenv, venv, a, A)) { t(fam(bidir_eval(venv, a))) } else { t }

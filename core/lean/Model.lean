@@ -698,48 +698,8 @@ theorem inv_s_mach {ρ : List Tree} {c b x st tc tb tx : Tree} {fs : List Frame}
   · exact Or.inr ⟨_, DenMach.run hc hx (DenStack.s hb hx hst), reaches_S_inv hr⟩
 
 -- ================================================================
--- `is_sel_fn` and `cond` evaluation lemmas (for `RInv`)
+-- `decode_branch_fn` evaluation lemma (for `RInv`, handles `cond` natively)
 -- ================================================================
-
-theorem is_sel_fn_sound {ρ : List Tree} {sf tsf : Tree}
-    (h : is_sel_fn_m sf = Tree.leaf) (hsf : Den ρ sf tsf) :
-    ∃ tth tel,
-      Den ρ (v_left_m (v_left_m sf)) tth ∧
-      Den ρ (v_right_m (v_right_m (v_left_m sf))) tel ∧
-      EvalsTo tsf Tree.leaf tth ∧
-      (∀ r, r ≠ Tree.leaf → EvalsTo tsf r tel) := by
-  unfold is_sel_fn_m at h
-  obtain ⟨hf, h⟩ := and_inv h
-  obtain ⟨hfl, h⟩ := and_inv h
-  obtain ⟨hk1, h⟩ := and_inv h
-  obtain ⟨hk2, h⟩ := and_inv h
-  obtain ⟨hk3, heq⟩ := and_inv h
-  obtain ⟨fl, fr, rfl, hdl, hdr⟩ := v_is_fork_sound hf hsf
-  obtain ⟨fll, flr, rfl, hdll, hdlr⟩ := v_is_fork_sound hfl hdl
-  obtain ⟨el1, rfl, hel1⟩ := v_k_shaped_sound hk1 hdlr
-  obtain ⟨frr, rfl, hfrr⟩ := v_k_shaped_sound hk2 hdr
-  obtain ⟨el2, rfl, hel2⟩ := v_k_shaped_sound hk3 hfrr
-  have eel_v := tree_eq_inv _ _ heq
-  rw [eel_v] at hel1
-  have eel : el1 = el2 := den_det hel1 hel2
-  subst eel
-  rw [← eel_v] at hel1
-  refine ⟨fll, el1, hdll, hel1, evals_triage_leaf _ _ _, fun r hr => ?_⟩
-  cases r with
-  | leaf => exact absurd rfl hr
-  | stem c => exact evals_triage_stem (evals_K el1 c)
-  | fork a b => exact evals_triage_fork (evals_K _ a) (evals_K el1 b)
-
-theorem cond_eval_true : EvalsTo t_cond Tree.leaf t_cond_t := by
-  unfold EvalsTo mStart
-  rw [reaches_iff_step]
-  exact ⟨0, rfl⟩
-
-theorem cond_eval_false {r : Tree} (hr : r ≠ Tree.leaf) : EvalsTo t_cond r t_cond_f := by
-  cases r with
-  | leaf => exact absurd rfl hr
-  | stem c => exact evals_triage_stem (evals_K t_cond_f c)
-  | fork a b => exact evals_triage_fork (evals_K _ a) (evals_K t_cond_f b)
 
 theorem decode_branch_fn_sound {ρ : List Tree} {sf tsf tv_br fv_br : Tree}
     (h : decode_branch_fn_m sf = Tree.stem (Tree.fork tv_br fv_br)) (hsf : Den ρ sf tsf) :
@@ -747,15 +707,30 @@ theorem decode_branch_fn_sound {ρ : List Tree} {sf tsf tv_br fv_br : Tree}
       Den ρ tv_br tth ∧ Den ρ fv_br tel ∧
       EvalsTo tsf Tree.leaf tth ∧ (∀ r, r ≠ Tree.leaf → EvalsTo tsf r tel) := by
   unfold decode_branch_fn_m at h
-  rcases selT_cases h with ⟨heq, h1⟩ | ⟨_, h2⟩
-  · injection h1 with h1; injection h1 with etv efv; subst etv; subst efv
-    have ec := tree_eq_inv _ _ heq; rw [ec] at hsf
-    have ec2 := den_conc_inv hsf; subst ec2
-    exact ⟨t_cond_t, t_cond_f, Den.conc _, Den.conc _, cond_eval_true, fun _ hr => cond_eval_false hr⟩
-  · rcases selT_cases h2 with ⟨hisel, h3⟩ | ⟨_, hf⟩
-    · injection h3 with h3; injection h3 with etv efv; subst etv; subst efv
-      exact is_sel_fn_sound hisel hsf
+  rcases selT_cases h with ⟨hff, h1⟩ | ⟨_, hf⟩
+  · obtain ⟨hf, hfl⟩ := and_inv hff
+    rcases selT_cases h1 with ⟨hkall, h2⟩ | ⟨_, hf⟩
+    · injection h2 with h2; injection h2 with etv efv; subst etv; subst efv
+      obtain ⟨hk1, hk23⟩ := and_inv hkall
+      obtain ⟨hk2, hk3e⟩ := and_inv hk23
+      obtain ⟨hk3, heq⟩ := and_inv hk3e
+      obtain ⟨fl, fr, rfl, hdl, hdr⟩ := v_is_fork_sound hf hsf
+      obtain ⟨fll, flr, rfl, hdll, hdlr⟩ := v_is_fork_sound hfl hdl
+      obtain ⟨el1, rfl, hel1⟩ := v_k_shaped_sound hk1 hdlr
+      obtain ⟨frr, rfl, hfrr⟩ := v_k_shaped_sound hk2 hdr
+      obtain ⟨el2, rfl, hel2⟩ := v_k_shaped_sound hk3 hfrr
+      have eel_v := tree_eq_inv _ _ heq
+      rw [eel_v] at hel1
+      have eel : el1 = el2 := den_det hel1 hel2
+      subst eel
+      rw [← eel_v] at hel1
+      refine ⟨fll, el1, hdll, hel1, evals_triage_leaf _ _ _, fun r hr => ?_⟩
+      cases r with
+      | leaf => exact absurd rfl hr
+      | stem c => exact evals_triage_stem (evals_K el1 c)
+      | fork a b => exact evals_triage_fork (evals_K _ a) (evals_K el1 b)
     · exact Tree.noConfusion hf
+  · exact Tree.noConfusion hf
 
 theorem v_teq_lhs_sound {ρ : List Tree} {v tv lhs : Tree}
     (h : v_teq_lhs_m v = Tree.stem lhs) (hv : Den ρ v tv) :
@@ -1598,14 +1573,14 @@ theorem env_lookup_memo_sound {ρ : List Tree} {n0 n : Nat} {full_env : Tree}
 -- Assumptions (`assume_ty`) & Wait-Closures
 -- ================================================================
 
-theorem assume_eq_pair_sound {ρ : List Tree} {M : Nat} {env a0 b0 t : Tree}
+theorem assume_eq_pair_sound {ρ : List Tree} {M : Nat} {fl env a0 b0 t : Tree}
     (hE : EnvSat ρ M env) (hda : Den ρ a0 t) (hdb : Den ρ b0 t) :
-    EnvSat ρ M (assume_eq_pair_m env a0 b0) := by
+    EnvSat ρ M (assume_eq_pair_m fl env a0 b0) := by
   unfold assume_eq_pair_m
-  have hda' := resolve_env_sound hE (natToTree 16) hda
-  have hdb' := resolve_env_sound hE (natToTree 16) hdb
-  generalize resolve_head_m (natToTree 16) (pair_fst_m (pair_snd_m env)) a0 = ra at hda' ⊢
-  generalize resolve_head_m (natToTree 16) (pair_fst_m (pair_snd_m env)) b0 = rb at hdb' ⊢
+  have hda' := resolve_env_sound hE fl hda
+  have hdb' := resolve_env_sound hE fl hdb
+  generalize resolve_head_m fl (pair_fst_m (pair_snd_m env)) a0 = ra at hda' ⊢
+  generalize resolve_head_m fl (pair_fst_m (pair_snd_m env)) b0 = rb at hdb' ⊢
   refine selT_ind (P := EnvSat ρ M) (fun h2 => ?_) (fun _ => ?_)
   · exact absurd rfl ((check_eq_sound hE _ hda' hdb').2 (tree_eq_inv _ _ h2))
   · refine selT_ind (P := EnvSat ρ M) (fun _ => hE) (fun _ => ?_)
@@ -1636,14 +1611,14 @@ theorem is_wait_of_sound {ρ : List Tree} {h tv T : Tree}
   obtain ⟨p, rfl, hp⟩ := v_k_shaped_sound hk htr
   exact ⟨p, rfl, hp⟩
 
-theorem Ty_wait_dat_sound {ρ : List Tree} {n : Nat} {env h tv T : Tree}
+theorem Ty_wait_dat_sound {ρ : List Tree} {n : Nat} {fl env h tv T : Tree}
     (hE : EnvSat ρ n env) (hw : is_wait_of_m h tv = Tree.leaf) (hT : Den ρ tv T) :
-    ∃ p, T = Tree.fork (Tree.stem h) (Tree.fork Tree.leaf p) ∧ Den ρ (Ty_wait_dat_m env tv) p := by
+    ∃ p, T = Tree.fork (Tree.stem h) (Tree.fork Tree.leaf p) ∧ Den ρ (Ty_wait_dat_m fl env tv) p := by
   obtain ⟨p, rfl, hp⟩ := is_wait_of_sound hw hT
-  exact ⟨p, rfl, resolve_env_sound hE (natToTree 16) hp⟩
+  exact ⟨p, rfl, resolve_env_sound hE fl hp⟩
 
-theorem Ty_wait_pair_sound {ρ : List Tree} {n : Nat} {env h tv T p : Tree}
-    (hE : EnvSat ρ n env) (hw : Ty_wait_pair_m env h tv = Tree.stem p) (hT : Den ρ tv T) :
+theorem Ty_wait_pair_sound {ρ : List Tree} {n : Nat} {fl env h tv T p : Tree}
+    (hE : EnvSat ρ n env) (hw : Ty_wait_pair_m fl env h tv = Tree.stem p) (hT : Den ρ tv T) :
     ∃ a b ta tb, p = Tree.fork a b ∧
       T = Tree.fork (Tree.stem h) (Tree.fork Tree.leaf (Tree.fork ta tb)) ∧
       Den ρ a ta ∧ Den ρ b tb := by
@@ -1656,8 +1631,8 @@ theorem Ty_wait_pair_sound {ρ : List Tree} {n : Nat} {env h tv T p : Tree}
     · exact Tree.noConfusion hf
   · exact Tree.noConfusion hf
 
-theorem Ty_univ_level_sound {ρ : List Tree} {n : Nat} {env tv T k : Tree}
-    (hE : EnvSat ρ n env) (hw : Ty_univ_level_m env tv = Tree.stem k) (hT : Den ρ tv T) :
+theorem Ty_univ_level_sound {ρ : List Tree} {n : Nat} {fl env tv T k : Tree}
+    (hE : EnvSat ρ n env) (hw : Ty_univ_level_m fl env tv = Tree.stem k) (hT : Den ρ tv T) :
     ∃ k0 : Nat, k = natToTree k0 ∧ T = tUniv k0 := by
   unfold Ty_univ_level_m at hw
   rcases selT_cases hw with ⟨hiw, h1⟩ | ⟨_, hf⟩
@@ -1673,7 +1648,7 @@ theorem Ty_univ_level_sound {ρ : List Tree} {n : Nat} {env tv T k : Tree}
   · exact Tree.noConfusion hf
 
 private theorem Ty_is_pred_not_wait {ρ : List Tree} {fl tv T hw : Tree}
-    (hp : Ty_is_pred_go_m fl tv = Tree.leaf) (hT : Den ρ tv T)
+    (hp : Ty_is_pred_m fl tv = Tree.leaf) (hT : Den ρ tv T)
     (hcheck : ∀ c, Den ρ (v_child_m (v_left_m tv)) c →
       check_eq_go_m fl t_empty_env (v_child_m (v_left_m tv)) (Tree.stem t_Eq_h) = N1 →
       check_eq_go_m fl t_empty_env (v_child_m (v_left_m tv)) (Tree.stem t_Sigma_h) = N1 →
@@ -1683,7 +1658,7 @@ private theorem Ty_is_pred_not_wait {ρ : List Tree} {fl tv T hw : Tree}
       c ≠ hw) :
     ∀ p, T ≠ Tree.fork (Tree.stem hw) (Tree.fork Tree.leaf p) := by
   intro p e
-  unfold Ty_is_pred_go_m at hp
+  unfold Ty_is_pred_m at hp
   rcases or_inv hp with hl | h1
   · rw [v_is_leaf_sound hl hT] at e; exact Tree.noConfusion e
   rcases or_inv h1 with hs | hfk_rest
@@ -1708,7 +1683,7 @@ private theorem Ty_is_pred_not_wait {ρ : List Tree} {fl tv T hw : Tree}
     (tree_eq_inv _ _ hne4) (tree_eq_inv _ _ hne5) ec'
 
 theorem Ty_is_pred_sound {ρ : List Tree} {fl tv T : Tree}
-    (hp : Ty_is_pred_go_m fl tv = Tree.leaf) (hT : Den ρ tv T) : IsPredShape T := by
+    (hp : Ty_is_pred_m fl tv = Tree.leaf) (hT : Den ρ tv T) : IsPredShape T := by
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · exact Ty_is_pred_not_wait hp hT (fun _ hc h1 _ _ _ _ =>
       (check_eq_sound (n := 0) EnvSat.empty fl hc (Den.conc t_Eq_h)).2 h1)
@@ -1721,13 +1696,13 @@ theorem Ty_is_pred_sound {ρ : List Tree} {fl tv T : Tree}
   · exact Ty_is_pred_not_wait hp hT (fun _ hc _ _ _ _ h5 =>
       (check_eq_sound (n := 0) EnvSat.empty fl hc (Den.conc t_W_h)).2 h5)
 
-theorem Ty_assume_val_sound {ρ : List Tree} {M : Nat} {env tv vv a T : Tree}
+theorem Ty_assume_val_sound {ρ : List Tree} {M : Nat} {fl env tv vv a T : Tree}
     (hE : EnvSat ρ M env) (hvv : Den ρ vv a) (hT : Den ρ tv T)
-    (hB : BUp (M + 1) T a) : EnvSat ρ M (Ty_assume_val_m env tv vv) := by
+    (hB : BUp (M + 1) T a) : EnvSat ρ M (Ty_assume_val_m fl env tv vv) := by
   unfold Ty_assume_val_m
   refine selT_ind (P := EnvSat ρ M) (fun _ => hE) (fun _ => ?_)
-  have hT' := resolve_env_sound hE (natToTree 16) hT
-  generalize resolve_head_m (natToTree 16) (pair_fst_m (pair_snd_m env)) tv = tv' at hT' ⊢
+  have hT' := resolve_env_sound hE fl hT
+  generalize resolve_head_m fl (pair_fst_m (pair_snd_m env)) tv = tv' at hT' ⊢
   refine selT_ind (P := EnvSat ρ M) (fun h1 => ?_) (fun _ => ?_)
   · obtain ⟨X, rfl⟩ := v_is_sym_inv h1
     refine selT_ind (P := EnvSat ρ M) (fun h2 => ?_) (fun _ => hE)
@@ -1742,7 +1717,7 @@ theorem Ty_assume_val_sound {ρ : List Tree} {M : Nat} {env tv vv a T : Tree}
     rw [show Tree.fork (Tree.stem t_Eq_h) (Tree.fork Tree.leaf (Tree.fork ta tb)) = tEq ta tb from rfl, tyKind_eq] at hUp
     obtain ⟨e3, e4⟩ : a = Tree.leaf ∧ ta = tb := hUp
     subst e3; subst e4
-    have hE1 := assume_eq_pair_sound hE hda hdb
+    have hE1 := assume_eq_pair_sound (fl := fl) hE hda hdb
     refine selT_ind (P := EnvSat ρ M) (fun h2 => ?_) (fun _ => hE1)
     obtain ⟨u, rfl⟩ := v_is_sym_inv h2
     exact envSat_push_subst hE1 (LayerSat.subst (den_sym_inv hvv) (Den.conc _))
@@ -1789,9 +1764,9 @@ theorem Ty_assume_val_sound {ρ : List Tree} {M : Nat} {env tv vv a T : Tree}
     refine selT_ind (P := EnvSat ρ M) (fun _ => hE) (fun _ => ?_)
     exact envSat_push_pred hE (LayerSat.pred hvv hT' hUp)
 
-theorem Ty_assume_sound {ρ : List Tree} {M : Nat} {env tv u a T : Tree}
+theorem Ty_assume_sound {ρ : List Tree} {M : Nat} {fl env tv u a T : Tree}
     (hE : EnvSat ρ M env) (hu : symAt ρ u = some a) (hT : Den ρ tv T)
-    (hB : BUp (M + 1) T a) : EnvSat ρ M (Ty_assume_m env tv u) :=
+    (hB : BUp (M + 1) T a) : EnvSat ρ M (Ty_assume_m fl env tv u) :=
   Ty_assume_val_sound hE (Den.sym hu) hT hB
 
 -- ================================================================
@@ -1807,15 +1782,15 @@ theorem cut_apply {p x y : Tree} (h : EvalsTo (pair_snd_m p) x y) :
   evals_S (evals_S (evals_K _ _) (evals_stem _ _) (evals_stem _ _)) (evals_K _ _)
     (evals_S (pair_snd_l1 p) (evals_K _ _) h)
 
-theorem Ty_assume_verified_sound {ρ : List Tree} {M : Nat} {env T_v val_v : Tree}
+theorem Ty_assume_verified_sound {ρ : List Tree} {M : Nat} {fl env T_v val_v : Tree}
     (hE : EnvSat ρ M env) (hB : BUp (M + 1) T_v val_v) :
-    EnvSat ρ M (Ty_assume_verified_m env T_v val_v) := by
+    EnvSat ρ M (Ty_assume_verified_m fl env T_v val_v) := by
   unfold Ty_assume_verified_m
-  have hE1 : EnvSat ρ M (Ty_assume_val_m env (Tree.stem T_v) (Tree.stem val_v)) :=
+  have hE1 : EnvSat ρ M (Ty_assume_val_m fl env (Tree.stem T_v) (Tree.stem val_v)) :=
     Ty_assume_val_sound hE (Den.conc val_v) (Den.conc T_v) hB
   refine selT_ind (P := EnvSat ρ M) (fun hwp => ?_) (fun _ => hE1)
   obtain ⟨af, haf⟩ := is_stem_inv hwp
-  have haf' : Ty_wait_pair_m t_empty_env t_Pi_h (Tree.stem T_v) = Tree.stem af := haf
+  have haf' : Ty_wait_pair_m fl t_empty_env t_Pi_h (Tree.stem T_v) = Tree.stem af := haf
   obtain ⟨a1, f1, ta, tb, rfl, eT, hda, hdb⟩ := Ty_wait_pair_sound (ρ := ρ) (n := 0) EnvSat.empty haf' (Den.conc T_v)
   rw [haf]; simp only [pair_fst_m, pair_snd_m, triT]
   have hUp := BUp_upK hB
@@ -1960,10 +1935,10 @@ theorem m_step_env_sim {ρ : List Tree} {n : Nat} {fl env m : Tree} {M : Machine
     have hpf2 : pair_fst_m (pair_snd_m (pair_snd_m (Tree.fork N1 (Tree.fork f0 (Tree.fork x0 st))))) = x0 := rfl
     have hpf3 : pair_snd_m (pair_snd_m (pair_snd_m (Tree.fork N1 (Tree.fork f0 (Tree.fork x0 st))))) = st := rfl
     rw [hpf1, hpf2, hpf3]; simp only [selT]
-    have hf := resolve_env_sound hE (natToTree 16) hf0
-    have hx := resolve_env_sound hE (natToTree 16) hx0
-    generalize resolve_head_m (natToTree 16) (pair_fst_m (pair_snd_m env)) f0 = f at hf ⊢
-    generalize resolve_head_m (natToTree 16) (pair_fst_m (pair_snd_m env)) x0 = x at hx ⊢
+    have hf := resolve_env_sound hE fl hf0
+    have hx := resolve_env_sound hE fl hx0
+    generalize resolve_head_m fl (pair_fst_m (pair_snd_m env)) f0 = f at hf ⊢
+    generalize resolve_head_m fl (pair_fst_m (pair_snd_m env)) x0 = x at hx ⊢
     refine selT_ind (P := fun m' => Sim ρ m' (Machine.run tf tx fs)) (fun h1 => ?_) (fun _ => ?_)
     · obtain ⟨u, hu⟩ := is_stem_inv h1
       obtain ⟨tu, hsu, hev⟩ := env_lookup_memo_sound hE hE.memo hf hx hu
@@ -2027,10 +2002,10 @@ theorem m_step_env_inv {ρ : List Tree} {n : Nat} {fl env m : Tree}
     have hpf2 : pair_fst_m (pair_snd_m (pair_snd_m (Tree.fork N1 (Tree.fork f0 (Tree.fork x0 st))))) = x0 := rfl
     have hpf3 : pair_snd_m (pair_snd_m (pair_snd_m (Tree.fork N1 (Tree.fork f0 (Tree.fork x0 st))))) = st := rfl
     rw [hpf1, hpf2, hpf3]; simp only [selT]
-    have hf := resolve_env_sound hE (natToTree 16) hf0
-    have hx := resolve_env_sound hE (natToTree 16) hx0
-    generalize resolve_head_m (natToTree 16) (pair_fst_m (pair_snd_m env)) f0 = f at hf ⊢
-    generalize resolve_head_m (natToTree 16) (pair_fst_m (pair_snd_m env)) x0 = x at hx ⊢
+    have hf := resolve_env_sound hE fl hf0
+    have hx := resolve_env_sound hE fl hx0
+    generalize resolve_head_m fl (pair_fst_m (pair_snd_m env)) f0 = f at hf ⊢
+    generalize resolve_head_m fl (pair_fst_m (pair_snd_m env)) x0 = x at hx ⊢
     refine selT_ind (P := InvSim ρ) (fun h1 => ?_) (fun _ => ?_)
     · obtain ⟨u, hu⟩ := is_stem_inv h1
       obtain ⟨tu, hsu, hev⟩ := env_lookup_memo_sound hE hE.memo hf hx hu
@@ -2130,12 +2105,12 @@ theorem eval_mach_sim {ρ : List Tree} {n : Nat} {fl env steps m0 v : Tree} {M :
   generalize m_steps_env_m fl env (Tree.stem Tree.leaf) steps (m_resume_m m0) = m1 at hS1 he
   rcases selT_cases he with ⟨hd, hst⟩ | ⟨_, hf⟩
   · obtain ⟨v1, rfl⟩ := v_is_stem_v_inv hd
-    have ev : resolve_head_m (natToTree 16) (pair_fst_m (pair_snd_m env)) v1 = v := Tree.stem.inj hst
+    have ev : resolve_head_m fl (pair_fst_m (pair_snd_m env)) v1 = v := Tree.stem.inj hst
     obtain ⟨M', hdm, hreach⟩ := hS1
     cases hdm with
     | done hv1 =>
       subst ev
-      exact ⟨_, hreach _ (reaches_done _), resolve_env_sound hE (natToTree 16) hv1⟩
+      exact ⟨_, hreach _ (reaches_done _), resolve_env_sound hE fl hv1⟩
   · exact Tree.noConfusion hf
 
 theorem eval_goal_sim {ρ : List Tree} {n : Nat} {fl env goal steps p : Tree} {M_T M_v : Machine}
@@ -2162,8 +2137,7 @@ theorem unfold_fix_app_sim {ρ : List Tree} {f x tf tx : Tree}
   refine selT_ind (P := fun m => Sim ρ m (Machine.run tf tx [])) (fun hfix => ?_)
     (fun _ => sim_den (DenMach.run hf hx DenStack.nil))
   unfold is_fix_val_m at hfix
-  obtain ⟨hfk, hrest⟩ := and_inv hfix
-  obtain ⟨hl, _⟩ := and_inv hrest
+  obtain ⟨hfk, hl⟩ := and_inv hfix
   obtain ⟨a, b, rfl, ha, hb⟩ := v_is_fork_sound hfk hf
   have ea := tree_eq_inv _ _ hl; rw [ea] at ha; have ea2 := den_conc_inv ha; subst ea2
   obtain ⟨c0, hc0⟩ := fix_sig_stem
@@ -2174,9 +2148,9 @@ theorem unfold_fix_app_sim {ρ : List Tree} {f x tf tx : Tree}
     rw [hc0]; exact Den.conc c0
   exact sim_s_mach hc hb hx DenStack.nil
 
-theorem learn_stuck_sound {ρ : List Tree} {M : Nat} {env q w tq tw : Tree}
+theorem learn_stuck_sound {ρ : List Tree} {M : Nat} {fl env q w tq tw : Tree}
     (hE : EnvSat ρ M env) (hq : Den ρ q tq) (hw : Den ρ w tw) (hev : EvalsTo tq tw tTrue) :
-    EnvSat ρ M (learn_stuck_m env q w) := by
+    EnvSat ρ M (learn_stuck_m fl env q w) := by
   unfold learn_stuck_m
   refine selT_ind (P := EnvSat ρ M) (fun h1 => ?_) (fun _ => ?_)
   · obtain ⟨lhs, hlhs⟩ := is_stem_inv h1

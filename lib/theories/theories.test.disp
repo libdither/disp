@@ -66,6 +66,28 @@ test b_check(4, 4096, Fn(Nat, Fn(Nat, Nat)), add_a_raw) = true
 rec add_zero_r_a := {n} => if (is_zero(n)) { t } else { add_zero_r_a(nat_pred(n)) }
 test b_check(4, 4096, Pi(Nat, {n} => Eq(add_a(n, 0), n)), add_zero_r_a) = true
 
+// Arbitrary-arity lexicographic induction via `auto.disp`: 2nd-arg, Ackermann, 3rd-arg, and negative
+rec add_rhs_a := {a, b} => if (is_zero(b)) { a } else { succ(add_rhs_a(a, nat_pred(b))) }
+test b_check(4, 4096, Fn(Nat, Fn(Nat, Nat)), add_rhs_a) = true
+
+rec ack_a := {m, n} =>
+	if (is_zero(m)) { succ(n) }
+	else if (is_zero(n)) { ack_a(nat_pred(m), 1) }
+	else { ack_a(nat_pred(m), ack_a(m, nat_pred(n))) }
+test b_check(4, 4096, Fn(Nat, Fn(Nat, Nat)), ack_a) = true
+
+rec add_third_a := {a, b, c} => if (is_zero(c)) { a } else { succ(add_third_a(a, b, nat_pred(c))) }
+test b_check(4, 4096, Fn(Nat, Fn(Nat, Fn(Nat, Nat))), add_third_a) = true
+
+rec bad_ack_a := {m, n} => if (is_zero(m)) { succ(n) } else { bad_ack_a(m, succ(n)) }
+test b_check(4, 2048, Fn(Nat, Fn(Nat, Nat)), bad_ack_a) = false
+
+// W-types at arbitrary universe level `Universe(3)` via `auto.disp`
+WUniv3_a := W(Type_2, {_X} => Empty)
+w_univ3_zero_a := sup(Type_0, {_e} => t)
+test b_check_row(ROW_FULL, 4, 4096, Universe(3), WUniv3_a) = true
+test b_check_row(ROW_FULL, 4, 4096, WUniv3_a, w_univ3_zero_a) = true
+
 // W-types via `auto_cert` + `H_FULL`, rejected at `ROW_BASE`!
 WNat_a := W(Bool, {b} => if (b) { Unit } else { Empty })
 w_zero_a := sup(false, {_e} => t)

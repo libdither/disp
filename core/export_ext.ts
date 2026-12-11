@@ -474,7 +474,7 @@ const KERNEL_ALWAYS = new Set([
 ])
 const KERNEL_CTOR = new Set(["is_leaf", "is_stem", "is_fork", "pair_fst", "pair_snd"])
 const EXT_SKIP = new Set([
-  "seal", "b_as_apply", "Sigma_h", "Bool", "row_has", "Ty.v_fn", "Ty.is_pred",
+  "seal", "b_as_apply", "Sigma_h", "Bool", "row_has", "Ty.v_fn",
   "eff_bind", "peel", "eff_map_op", "handle_prism",
   "h_fail", "handle_ext", "check_power",
 ])

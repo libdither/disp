@@ -112,45 +112,45 @@ lem_witness := pair(t(TY_SET_UNIV), t(SUB_LEM))
 // --- 3. Symbolic/Concrete Extension Type Recognizers (on `Val` through `ctx.env`) ---
 
 /// Recognize `seal(Univ_h, pair(t(tag), dat))` inside `Val` and return `Some(dat)`
-ext_ty_dat := {env, tag, tv} =>
+ext_ty_dat := {fl, env, tag, tv} =>
 	if (is_wait_of(Univ_h, tv)) {
-		let dat := Ty.wait_dat(env, tv)
+		let dat := Ty.wait_dat(fl, env, tv)
 		if (v_is_fork(dat) && v_is_stem(v_left(dat)) && v_child(v_left(dat)) == v_conc(tag)) {
 			t(v_right(dat))
 		} else { t }
 	} else { t }
 
-is_ext_val  := {env, tag, tv} => is_stem(ext_ty_dat(env, tag, tv))
-is_ext_unit := {env, tag, tv} =>
-	if let Stem(d) = ext_ty_dat(env, tag, tv) { v_is_leaf(d) } else { false }
+is_ext_val  := {fl, env, tag, tv} => is_stem(ext_ty_dat(fl, env, tag, tv))
+is_ext_unit := {fl, env, tag, tv} =>
+	if let Stem(d) = ext_ty_dat(fl, env, tag, tv) { v_is_leaf(d) } else { false }
 
-ext_set_level := {env, tv} =>
-	if let Stem(kv) = ext_ty_dat(env, TY_SET_UNIV, tv) {
+ext_set_level := {fl, env, tv} =>
+	if let Stem(kv) = ext_ty_dat(fl, env, TY_SET_UNIV, tv) {
 		if (v_is_conc(kv) && Nat(v_conc_val(kv))) { t(v_conc_val(kv)) } else { t }
 	} else { t }
 
-is_core_univ_v    := {env, tv} => is_stem(Ty.univ_level(env, tv))
-is_small_or_sup_v := {env, tv} => is_core_univ_v(env, tv) || is_ext_unit(env, TY_SUPER_UNIV, tv)
-is_upto_mahlo_v   := {env, tv} => is_small_or_sup_v(env, tv) || is_ext_unit(env, TY_MAHLO, tv)
-is_upto_pi3_v     := {env, tv} => is_upto_mahlo_v(env, tv) || is_ext_unit(env, TY_PI3, tv)
-is_upto_iprop_v   := {env, tv} => is_upto_pi3_v(env, tv) || is_ext_unit(env, TY_IPROP, tv)
-is_set_univ_v     := {env, tv} => is_stem(ext_set_level(env, tv))
-is_upto_set_v     := {env, tv} => is_upto_iprop_v(env, tv) || is_set_univ_v(env, tv)
-is_upto_bm_v      := {env, tv} => is_upto_set_v(env, tv) || is_ext_unit(env, TY_BIG_MAHLO, tv)
-is_upto_meas_v    := {env, tv} => is_upto_bm_v(env, tv) || is_ext_unit(env, TY_MEAS, tv)
-is_upto_woodin_v  := {env, tv} => is_upto_meas_v(env, tv) || is_ext_unit(env, TY_WOODIN, tv)
+is_core_univ_v    := {fl, env, tv} => is_stem(Ty.univ_level(fl, env, tv))
+is_small_or_sup_v := {fl, env, tv} => is_core_univ_v(fl, env, tv) || is_ext_unit(fl, env, TY_SUPER_UNIV, tv)
+is_upto_mahlo_v   := {fl, env, tv} => is_small_or_sup_v(fl, env, tv) || is_ext_unit(fl, env, TY_MAHLO, tv)
+is_upto_pi3_v     := {fl, env, tv} => is_upto_mahlo_v(fl, env, tv) || is_ext_unit(fl, env, TY_PI3, tv)
+is_upto_iprop_v   := {fl, env, tv} => is_upto_pi3_v(fl, env, tv) || is_ext_unit(fl, env, TY_IPROP, tv)
+is_set_univ_v     := {fl, env, tv} => is_stem(ext_set_level(fl, env, tv))
+is_upto_set_v     := {fl, env, tv} => is_upto_iprop_v(fl, env, tv) || is_set_univ_v(fl, env, tv)
+is_upto_bm_v      := {fl, env, tv} => is_upto_set_v(fl, env, tv) || is_ext_unit(fl, env, TY_BIG_MAHLO, tv)
+is_upto_meas_v    := {fl, env, tv} => is_upto_bm_v(fl, env, tv) || is_ext_unit(fl, env, TY_MEAS, tv)
+is_upto_woodin_v  := {fl, env, tv} => is_upto_meas_v(fl, env, tv) || is_ext_unit(fl, env, TY_WOODIN, tv)
 
-is_ext_self_univ := {env, tv} =>
-	is_ext_unit(env, TY_SUPER_UNIV, tv) ||
-	is_ext_unit(env, TY_MAHLO, tv) ||
-	is_ext_unit(env, TY_PI3, tv) ||
-	is_ext_unit(env, TY_IPROP, tv) ||
-	is_set_univ_v(env, tv) ||
-	is_ext_val(env, TY_GROTH, tv) ||
-	is_ext_unit(env, TY_BIG_MAHLO, tv) ||
-	is_ext_unit(env, TY_MEAS, tv) ||
-	is_ext_unit(env, TY_WOODIN, tv) ||
-	is_ext_unit(env, TY_VOPENKA, tv)
+is_ext_self_univ := {fl, env, tv} =>
+	is_ext_unit(fl, env, TY_SUPER_UNIV, tv) ||
+	is_ext_unit(fl, env, TY_MAHLO, tv) ||
+	is_ext_unit(fl, env, TY_PI3, tv) ||
+	is_ext_unit(fl, env, TY_IPROP, tv) ||
+	is_set_univ_v(fl, env, tv) ||
+	is_ext_val(fl, env, TY_GROTH, tv) ||
+	is_ext_unit(fl, env, TY_BIG_MAHLO, tv) ||
+	is_ext_unit(fl, env, TY_MEAS, tv) ||
+	is_ext_unit(fl, env, TY_WOODIN, tv) ||
+	is_ext_unit(fl, env, TY_VOPENKA, tv)
 
 // --- 4. Extension Context & Fuel-Bounded Shared Proof Helpers ---
 
@@ -167,17 +167,17 @@ rec strip_ext_list := {xs} =>
 strip_ext_env := {env} => env.with_facts(strip_ext_list(env.facts))
 
 /// Extend `env` with `u : tv0`, handling extension universes, abstract extension vars, and core types
-ext_assume := {env, tv0, u} =>
+ext_assume := {fl, env, tv0, u} =>
 	if (env_pruned(env)) { env }
 	else {
-		let tv := Env.resolve(env, tv0)
+		let tv := Env.resolve(env, fl, tv0)
 		if let Val.VSym(x) = tv {
 			if (is_stem(env_lookup_tagged(env.facts, EXT_L_UNIV, x))) {
 				env.push_fact(pair(EXT_L_ABS, pair(u, x)))
-			} else { Ty.assume(env, tv, u) }
+			} else { Ty.assume(fl, env, tv, u) }
 		}
-		else if (is_ext_self_univ(env, tv)) { env.push_fact(pair(EXT_L_UNIV, pair(u, tv))) }
-		else { Ty.assume(env, tv, u) }
+		else if (is_ext_self_univ(fl, env, tv)) { env.push_fact(pair(EXT_L_UNIV, pair(u, tv))) }
+		else { Ty.assume(fl, env, tv, u) }
 	}
 
 /// Dependent type-family closure `(A : U) ∧ (∀ u : A, fam(u) : U)` inside `eff_engine`
@@ -189,22 +189,22 @@ ext_univ_fam := {go, fl, ctx, U_v, A, fam, k} => {
 		go(Req.new(ctx, Goal.new(u_ty, Mach.MDone(v_right(fam))), k.snd))
 	} else {
 		let u := ctx.next
-		go(Req.new(Ctx.new(ext_assume(ctx.env, A, u), succ(u)), Goal.new(u_ty, Mach.MRun(fam, v_sym(u), nil)), k.snd))
+		go(Req.new(Ctx.new(ext_assume(fl, ctx.env, A, u), succ(u)), Goal.new(u_ty, Mach.MRun(fam, v_sym(u), nil)), k.snd))
 	}
 }
 
 /// Shared universe closure for any extension universe `U_v`: Pred, Eq, dependent Sigma/Pi/W, Var
 ext_univ_closure := {go, fl, ctx, U_v, vv, sub, k} =>
-	if (sub == SUB_PRED) { Ty.is_pred_go(PRED_FUEL, vv) }
-	else if (sub == SUB_EQ) { is_stem(Ty.wait_pair(ctx.env, Eq_h, vv)) }
+	if (sub == SUB_PRED) { Ty.is_pred(fl, vv) }
+	else if (sub == SUB_EQ) { is_stem(Ty.wait_pair(fl, ctx.env, Eq_h, vv)) }
 	else if (sub == SUB_PAIR) {
-		if let Stem((A, fam)) = Ty.wait_pair(ctx.env, Sigma_h, vv) { ext_univ_fam(go, fl, ctx, U_v, A, fam, k) } else { false }
+		if let Stem((A, fam)) = Ty.wait_pair(fl, ctx.env, Sigma_h, vv) { ext_univ_fam(go, fl, ctx, U_v, A, fam, k) } else { false }
 	}
 	else if (sub == SUB_FN) {
-		if let Stem((A, fam)) = Ty.wait_pair(ctx.env, Pi_h, vv) { ext_univ_fam(go, fl, ctx, U_v, A, fam, k) } else { false }
+		if let Stem((A, fam)) = Ty.wait_pair(fl, ctx.env, Pi_h, vv) { ext_univ_fam(go, fl, ctx, U_v, A, fam, k) } else { false }
 	}
 	else if (sub == SUB_W) {
-		if let Stem((A, fam)) = Ty.wait_pair(ctx.env, W_h, vv) { ext_univ_fam(go, fl, ctx, U_v, A, fam, k) } else { false }
+		if let Stem((A, fam)) = Ty.wait_pair(fl, ctx.env, W_h, vv) { ext_univ_fam(go, fl, ctx, U_v, A, fam, k) } else { false }
 	}
 	else if (sub == SUB_VAR) {
 		if let Val.VSym(y) = vv { env_has_pair(ctx.env.facts, EXT_L_UNIV, y, U_v) } else { false }
@@ -213,8 +213,8 @@ ext_univ_closure := {go, fl, ctx, U_v, vv, sub, k} =>
 
 /// Introduce a polymorphic `Pi(A, fam)` over a tier-authorized extension universe `U` or abstract `X : U`
 ext_pi_intro_step := {go, fl, ctx, tv, vv, u_ok, k} =>
-	if let Stem((A0, fam)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
-		let A := Env.resolve(ctx.env, A0)
+	if let Stem((A0, fam)) = Ty.wait_pair(fl, ctx.env, Pi_h, tv) {
+		let A := Env.resolve(ctx.env, fl, A0)
 		if (u_ok) {
 			let u := ctx.next
 			let env1 := ctx.env.push_fact(pair(EXT_L_UNIV, pair(u, A)))
@@ -238,7 +238,7 @@ ext_abs_var := {ctx, tv, vv} =>
 
 /// Shared `SubUniv(A, B)` formation inside a target universe `U_v`
 ext_subuniv_form := {go, fl, ctx, U_v, vv, k} =>
-	if let Stem(ab) = ext_ty_dat(ctx.env, TY_SUB_UNIV, vv) {
+	if let Stem(ab) = ext_ty_dat(fl, ctx.env, TY_SUB_UNIV, vv) {
 		v_is_fork(ab) && is_fork(k) &&
 		go(Req.new(ctx, Goal.new(Mach.MDone(U_v), Mach.MDone(v_left(ab))), k.fst)) &&
 		go(Req.new(ctx, Goal.new(Mach.MDone(U_v), Mach.MDone(v_right(ab))), k.snd))
@@ -246,7 +246,7 @@ ext_subuniv_form := {go, fl, ctx, U_v, vv, k} =>
 
 /// Shared `GrothUniv(X)` formation inside a large-cardinal universe `U_v`
 ext_groth_form := {go, fl, ctx, U_v, vv, k} =>
-	if let Stem(X) = ext_ty_dat(ctx.env, TY_GROTH, vv) {
+	if let Stem(X) = ext_ty_dat(fl, ctx.env, TY_GROTH, vv) {
 		go(Req.new(ctx, Goal.new(Mach.MDone(U_v), Mach.MDone(X)), k))
 	} else { false }
 
@@ -259,17 +259,17 @@ step_super := {go, frame} => {
 		let (sub, steps) := op
 		if let Stem((tv, vv)) = eval_goal(fl, ctx.env, goal, steps) {
 			if (sub == SUB_PI_INTRO) {
-				if let Stem((A0, _)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
-					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(ctx.env, TY_SUPER_UNIV, Env.resolve(ctx.env, A0)), k)
+				if let Stem((A0, _)) = Ty.wait_pair(fl, ctx.env, Pi_h, tv) {
+					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(fl, ctx.env, TY_SUPER_UNIV, Env.resolve(ctx.env, fl, A0)), k)
 				} else { false }
 			}
 			else if (sub == SUB_ABS_VAR) { ext_abs_var(ctx, tv, vv) }
-			else if (is_ext_unit(ctx.env, TY_SUPER_UNIV, tv)) {
-				if (sub == SUB_UNIV_INTRO) { is_core_univ_v(ctx.env, vv) }
+			else if (is_ext_unit(fl, ctx.env, TY_SUPER_UNIV, tv)) {
+				if (sub == SUB_UNIV_INTRO) { is_core_univ_v(fl, ctx.env, vv) }
 				else if (sub == SUB_SUBUNIV) { ext_subuniv_form(go, fl, ctx, tv, vv, k) }
 				else { ext_univ_closure(go, fl, ctx, tv, vv, sub, k) }
 			}
-			else if let Stem(ab) = ext_ty_dat(ctx.env, TY_SUB_UNIV, tv) {
+			else if let Stem(ab) = ext_ty_dat(fl, ctx.env, TY_SUB_UNIV, tv) {
 				if (v_is_fork(ab)) {
 					if (sub == SUB_SEED) {
 						check_eq_go(fl, ctx.env, vv, v_left(ab)) == EQ_YES ||
@@ -291,23 +291,23 @@ step_mahlo := {go, frame} => {
 		let steps := if (sub == SUB_OP_CLOSE && is_fork(arg)) { arg.fst } else { arg }
 		if let Stem((tv, vv)) = eval_goal(fl, ctx.env, goal, steps) {
 			if (sub == SUB_PI_INTRO) {
-				if let Stem((A0, _)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
-					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(ctx.env, TY_MAHLO, Env.resolve(ctx.env, A0)), k)
+				if let Stem((A0, _)) = Ty.wait_pair(fl, ctx.env, Pi_h, tv) {
+					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(fl, ctx.env, TY_MAHLO, Env.resolve(ctx.env, fl, A0)), k)
 				} else { false }
 			}
 			else if (sub == SUB_ABS_VAR) { ext_abs_var(ctx, tv, vv) }
-			else if (is_ext_unit(ctx.env, TY_MAHLO, tv)) {
-				if (sub == SUB_LOWER_UNIV) { is_small_or_sup_v(ctx.env, vv) }
+			else if (is_ext_unit(fl, ctx.env, TY_MAHLO, tv)) {
+				if (sub == SUB_LOWER_UNIV) { is_small_or_sup_v(fl, ctx.env, vv) }
 				else if (sub == SUB_SUBUNIV) { ext_subuniv_form(go, fl, ctx, tv, vv, k) }
 				else if (sub == SUB_SUBMAHLO) {
-					if let Stem(F) = ext_ty_dat(ctx.env, TY_SUB_MAHLO, vv) {
+					if let Stem(F) = ext_ty_dat(fl, ctx.env, TY_SUB_MAHLO, vv) {
 						go(Req.new(ctx, Goal.new(Mach.MDone(Ty.v_fn(tv, tv)), Mach.MDone(F)), k))
 					} else { false }
 				}
 				else { ext_univ_closure(go, fl, ctx, tv, vv, sub, k) }
 			}
-			else if let Stem(F) = ext_ty_dat(ctx.env, TY_SUB_MAHLO, tv) {
-				if (sub == SUB_LOWER_UNIV) { is_small_or_sup_v(ctx.env, vv) }
+			else if let Stem(F) = ext_ty_dat(fl, ctx.env, TY_SUB_MAHLO, tv) {
+				if (sub == SUB_LOWER_UNIV) { is_small_or_sup_v(fl, ctx.env, vv) }
 				else if (sub == SUB_OP_CLOSE && is_fork(arg)) {
 					let Xv := v_conc(arg.snd)
 					if let Stem(fx) = eval_mach(fl, ctx.env, steps, Mach.MRun(F, Xv, nil)) {
@@ -329,16 +329,16 @@ step_pi3 := {go, frame} => {
 		let (sub, steps) := op
 		if let Stem((tv, vv)) = eval_goal(fl, ctx.env, goal, steps) {
 			if (sub == SUB_PI_INTRO) {
-				if let Stem((A0, _)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
-					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(ctx.env, TY_PI3, Env.resolve(ctx.env, A0)), k)
+				if let Stem((A0, _)) = Ty.wait_pair(fl, ctx.env, Pi_h, tv) {
+					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(fl, ctx.env, TY_PI3, Env.resolve(ctx.env, fl, A0)), k)
 				} else { false }
 			}
 			else if (sub == SUB_ABS_VAR) { ext_abs_var(ctx, tv, vv) }
-			else if (is_ext_unit(ctx.env, TY_PI3, tv)) {
-				if (sub == SUB_LOWER_UNIV) { is_upto_mahlo_v(ctx.env, vv) }
+			else if (is_ext_unit(fl, ctx.env, TY_PI3, tv)) {
+				if (sub == SUB_LOWER_UNIV) { is_upto_mahlo_v(fl, ctx.env, vv) }
 				else if (sub == SUB_SUBUNIV) { ext_subuniv_form(go, fl, ctx, tv, vv, k) }
 				else if (sub == SUB_SUBMAHLO) {
-					if let Stem(F) = ext_ty_dat(ctx.env, TY_SUB_MAHLO, vv) {
+					if let Stem(F) = ext_ty_dat(fl, ctx.env, TY_SUB_MAHLO, vv) {
 						let m_v := v_conc(Mahlo)
 						go(Req.new(ctx, Goal.new(Mach.MDone(Ty.v_fn(m_v, m_v)), Mach.MDone(F)), k))
 					} else { false }
@@ -357,16 +357,16 @@ step_impred := {go, frame} => {
 		let (sub, steps) := op
 		if let Stem((tv, vv)) = eval_goal(fl, ctx.env, goal, steps) {
 			if (sub == SUB_PI_INTRO) {
-				if let Stem((A0, _)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
-					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(ctx.env, TY_IPROP, Env.resolve(ctx.env, A0)), k)
+				if let Stem((A0, _)) = Ty.wait_pair(fl, ctx.env, Pi_h, tv) {
+					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(fl, ctx.env, TY_IPROP, Env.resolve(ctx.env, fl, A0)), k)
 				} else { false }
 			}
 			else if (sub == SUB_ABS_VAR) { ext_abs_var(ctx, tv, vv) }
-			else if (is_ext_unit(ctx.env, TY_IPROP, tv)) {
-				if (sub == SUB_PRED) { Ty.is_pred_go(PRED_FUEL, vv) }
-				else if (sub == SUB_EQ) { is_stem(Ty.wait_pair(ctx.env, Eq_h, vv)) }
+			else if (is_ext_unit(fl, ctx.env, TY_IPROP, tv)) {
+				if (sub == SUB_PRED) { Ty.is_pred(fl, vv) }
+				else if (sub == SUB_EQ) { is_stem(Ty.wait_pair(fl, ctx.env, Eq_h, vv)) }
 				else if (sub == SUB_PAIR) {
-					if let Stem((A, fam)) = Ty.wait_pair(ctx.env, Sigma_h, vv) { ext_univ_fam(go, fl, ctx, tv, A, fam, k) } else { false }
+					if let Stem((A, fam)) = Ty.wait_pair(fl, ctx.env, Sigma_h, vv) { ext_univ_fam(go, fl, ctx, tv, A, fam, k) } else { false }
 				}
 				else if (sub == SUB_VAR) {
 					if let Val.VSym(y) = vv { env_has_pair(ctx.env.facts, EXT_L_UNIV, y, tv) } else { false }
@@ -375,11 +375,11 @@ step_impred := {go, frame} => {
 					// True impredicative dependent quantification: `Pi(A, fam) : IProp` for ANY
 					// domain `A` (including `IProp` itself, lower universes, assumed type vars, or raw predicates)
 					// whenever `∀ u : A, fam(u) : IProp`!
-					if let Stem((A0, fam)) = Ty.wait_pair(ctx.env, Pi_h, vv) {
-						let A := Env.resolve(ctx.env, A0)
+					if let Stem((A0, fam)) = Ty.wait_pair(fl, ctx.env, Pi_h, vv) {
+						let A := Env.resolve(ctx.env, fl, A0)
 						let dom_ok :=
-							is_upto_iprop_v(ctx.env, A) ||
-							Ty.is_pred_go(PRED_FUEL, A) ||
+							is_upto_iprop_v(fl, ctx.env, A) ||
+							Ty.is_pred(fl, A) ||
 							(if let Val.VSym(x) = A {
 								is_stem(env_lookup_tagged(ctx.env.facts, EXT_L_UNIV, x)) || is_stem(Env.univ(ctx.env, A))
 							} else { false })
@@ -389,7 +389,7 @@ step_impred := {go, frame} => {
 								go(Req.new(ctx, Goal.new(u_ty, Mach.MDone(v_right(fam))), k))
 							} else {
 								let u := ctx.next
-								go(Req.new(Ctx.new(ext_assume(ctx.env, A, u), succ(u)), Goal.new(u_ty, Mach.MRun(fam, v_sym(u), nil)), k))
+								go(Req.new(Ctx.new(ext_assume(fl, ctx.env, A, u), succ(u)), Goal.new(u_ty, Mach.MRun(fam, v_sym(u), nil)), k))
 							}
 						}
 					} else { false }
@@ -408,21 +408,21 @@ step_classical := {go, frame} => {
 		let (sub, steps) := op
 		if let Stem((tv, vv)) = eval_goal(fl, ctx.env, goal, steps) {
 			if (sub == SUB_PI_INTRO) {
-				if let Stem((A0, _)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
-					ext_pi_intro_step(go, fl, ctx, tv, vv, is_set_univ_v(ctx.env, Env.resolve(ctx.env, A0)), k)
+				if let Stem((A0, _)) = Ty.wait_pair(fl, ctx.env, Pi_h, tv) {
+					ext_pi_intro_step(go, fl, ctx, tv, vv, is_set_univ_v(fl, ctx.env, Env.resolve(ctx.env, fl, A0)), k)
 				} else { false }
 			}
 			else if (sub == SUB_ABS_VAR) { ext_abs_var(ctx, tv, vv) }
-			else if let Stem(lvl) = ext_set_level(ctx.env, tv) {
-				if (sub == SUB_LOWER_UNIV) { is_upto_iprop_v(ctx.env, vv) }
+			else if let Stem(lvl) = ext_set_level(fl, ctx.env, tv) {
+				if (sub == SUB_LOWER_UNIV) { is_upto_iprop_v(fl, ctx.env, vv) }
 				else if (sub == SUB_SET_CUMUL) {
-					if let Stem(j) = ext_set_level(ctx.env, vv) { nat_lt(j, lvl) } else { false }
+					if let Stem(j) = ext_set_level(fl, ctx.env, vv) { nat_lt(j, lvl) } else { false }
 				}
 				else { ext_univ_closure(go, fl, ctx, tv, vv, sub, k) }
 			}
 			else if (sub == SUB_LEM) {
 				// Erased classical double-negation elimination: `((P -> Empty) -> Empty) -> P` for `P : IProp`
-				if let Stem((dom, fam)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
+				if let Stem((dom, fam)) = Ty.wait_pair(fl, ctx.env, Pi_h, tv) {
 					v_k_shaped(fam) && {
 						let P := v_right(fam)
 						let empty_v := v_conc(Empty)
@@ -445,19 +445,19 @@ step_tg := {go, frame} => {
 		let (sub, steps) := op
 		if let Stem((tv, vv)) = eval_goal(fl, ctx.env, goal, steps) {
 			if (sub == SUB_PI_INTRO) {
-				if let Stem((A0, _)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
-					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_val(ctx.env, TY_GROTH, Env.resolve(ctx.env, A0)), k)
+				if let Stem((A0, _)) = Ty.wait_pair(fl, ctx.env, Pi_h, tv) {
+					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_val(fl, ctx.env, TY_GROTH, Env.resolve(ctx.env, fl, A0)), k)
 				} else { false }
 			}
 			else if (sub == SUB_ABS_VAR) { ext_abs_var(ctx, tv, vv) }
-			else if let Stem(seed) = ext_ty_dat(ctx.env, TY_GROTH, tv) {
+			else if let Stem(seed) = ext_ty_dat(fl, ctx.env, TY_GROTH, tv) {
 				if (sub == SUB_GROTH_IN) {
 					check_eq_go(fl, ctx.env, vv, seed) == EQ_YES &&
-					(is_upto_set_v(ctx.env, seed) || is_ext_val(ctx.env, TY_GROTH, seed))
+					(is_upto_set_v(fl, ctx.env, seed) || is_ext_val(fl, ctx.env, TY_GROTH, seed))
 				}
-				else if (sub == SUB_LOWER_UNIV) { is_upto_set_v(ctx.env, vv) }
+				else if (sub == SUB_LOWER_UNIV) { is_upto_set_v(fl, ctx.env, vv) }
 				else if (sub == SUB_NEXT_GROTH) {
-					is_ext_val(ctx.env, TY_GROTH, seed) &&
+					is_ext_val(fl, ctx.env, TY_GROTH, seed) &&
 					go(Req.new(ctx, Goal.new(Mach.MDone(seed), Mach.MDone(vv)), k))
 				}
 				else { ext_univ_closure(go, fl, ctx, tv, vv, sub, k) }
@@ -474,13 +474,13 @@ step_lc_mahlo := {go, frame} => {
 		let (sub, steps) := op
 		if let Stem((tv, vv)) = eval_goal(fl, ctx.env, goal, steps) {
 			if (sub == SUB_PI_INTRO) {
-				if let Stem((A0, _)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
-					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(ctx.env, TY_BIG_MAHLO, Env.resolve(ctx.env, A0)), k)
+				if let Stem((A0, _)) = Ty.wait_pair(fl, ctx.env, Pi_h, tv) {
+					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(fl, ctx.env, TY_BIG_MAHLO, Env.resolve(ctx.env, fl, A0)), k)
 				} else { false }
 			}
 			else if (sub == SUB_ABS_VAR) { ext_abs_var(ctx, tv, vv) }
-			else if (is_ext_unit(ctx.env, TY_BIG_MAHLO, tv)) {
-				if (sub == SUB_LOWER_UNIV) { is_upto_set_v(ctx.env, vv) }
+			else if (is_ext_unit(fl, ctx.env, TY_BIG_MAHLO, tv)) {
+				if (sub == SUB_LOWER_UNIV) { is_upto_set_v(fl, ctx.env, vv) }
 				else if (sub == SUB_NEXT_GROTH) { ext_groth_form(go, fl, ctx, tv, vv, k) }
 				else { ext_univ_closure(go, fl, ctx, tv, vv, sub, k) }
 			}
@@ -496,13 +496,13 @@ step_meas := {go, frame} => {
 		let (sub, steps) := op
 		if let Stem((tv, vv)) = eval_goal(fl, ctx.env, goal, steps) {
 			if (sub == SUB_PI_INTRO) {
-				if let Stem((A0, _)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
-					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(ctx.env, TY_MEAS, Env.resolve(ctx.env, A0)), k)
+				if let Stem((A0, _)) = Ty.wait_pair(fl, ctx.env, Pi_h, tv) {
+					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(fl, ctx.env, TY_MEAS, Env.resolve(ctx.env, fl, A0)), k)
 				} else { false }
 			}
 			else if (sub == SUB_ABS_VAR) { ext_abs_var(ctx, tv, vv) }
-			else if (is_ext_unit(ctx.env, TY_MEAS, tv)) {
-				if (sub == SUB_LOWER_UNIV) { is_upto_bm_v(ctx.env, vv) }
+			else if (is_ext_unit(fl, ctx.env, TY_MEAS, tv)) {
+				if (sub == SUB_LOWER_UNIV) { is_upto_bm_v(fl, ctx.env, vv) }
 				else if (sub == SUB_NEXT_GROTH) { ext_groth_form(go, fl, ctx, tv, vv, k) }
 				else { ext_univ_closure(go, fl, ctx, tv, vv, sub, k) }
 			}
@@ -518,13 +518,13 @@ step_woodin := {go, frame} => {
 		let (sub, steps) := op
 		if let Stem((tv, vv)) = eval_goal(fl, ctx.env, goal, steps) {
 			if (sub == SUB_PI_INTRO) {
-				if let Stem((A0, _)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
-					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(ctx.env, TY_WOODIN, Env.resolve(ctx.env, A0)), k)
+				if let Stem((A0, _)) = Ty.wait_pair(fl, ctx.env, Pi_h, tv) {
+					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(fl, ctx.env, TY_WOODIN, Env.resolve(ctx.env, fl, A0)), k)
 				} else { false }
 			}
 			else if (sub == SUB_ABS_VAR) { ext_abs_var(ctx, tv, vv) }
-			else if (is_ext_unit(ctx.env, TY_WOODIN, tv)) {
-				if (sub == SUB_LOWER_UNIV) { is_upto_meas_v(ctx.env, vv) }
+			else if (is_ext_unit(fl, ctx.env, TY_WOODIN, tv)) {
+				if (sub == SUB_LOWER_UNIV) { is_upto_meas_v(fl, ctx.env, vv) }
 				else if (sub == SUB_NEXT_GROTH) { ext_groth_form(go, fl, ctx, tv, vv, k) }
 				else { ext_univ_closure(go, fl, ctx, tv, vv, sub, k) }
 			}
@@ -540,13 +540,13 @@ step_vopenka := {go, frame} => {
 		let (sub, steps) := op
 		if let Stem((tv, vv)) = eval_goal(fl, ctx.env, goal, steps) {
 			if (sub == SUB_PI_INTRO) {
-				if let Stem((A0, _)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
-					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(ctx.env, TY_VOPENKA, Env.resolve(ctx.env, A0)), k)
+				if let Stem((A0, _)) = Ty.wait_pair(fl, ctx.env, Pi_h, tv) {
+					ext_pi_intro_step(go, fl, ctx, tv, vv, is_ext_unit(fl, ctx.env, TY_VOPENKA, Env.resolve(ctx.env, fl, A0)), k)
 				} else { false }
 			}
 			else if (sub == SUB_ABS_VAR) { ext_abs_var(ctx, tv, vv) }
-			else if (is_ext_unit(ctx.env, TY_VOPENKA, tv)) {
-				if (sub == SUB_LOWER_UNIV) { is_upto_woodin_v(ctx.env, vv) }
+			else if (is_ext_unit(fl, ctx.env, TY_VOPENKA, tv)) {
+				if (sub == SUB_LOWER_UNIV) { is_upto_woodin_v(fl, ctx.env, vv) }
 				else if (sub == SUB_NEXT_GROTH) { ext_groth_form(go, fl, ctx, tv, vv, k) }
 				else { ext_univ_closure(go, fl, ctx, tv, vv, sub, k) }
 			}

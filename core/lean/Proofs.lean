@@ -324,7 +324,7 @@ theorem check_module_go_m_sound {h : Tree} {hC1 : Tree → (Tree → Tree) → T
             have e1 : T' = T := mAdvance_det hT' (reaches_done T); subst T'
             have e2 : v' = v := mAdvance_det hv' (reaches_done v); subst v'
             have hsem : SemInhabits T v := fun lvl P hP => (bridge (flen fuel + 1) hP v).1 hlo
-            have hE' : EnvSat [] (flen fuel) (Ty_assume_verified_m env T v) :=
+            have hE' : EnvSat [] (flen fuel) (Ty_assume_verified_m fuel env T v) :=
               Ty_assume_verified_sound hE (BLo_BUp (flen fuel + 1) T v hlo)
             exact AllInhabit.cons nm T v xr hsem (ihr _ _ hE' htail)
           · exact Tree.noConfusion hf
