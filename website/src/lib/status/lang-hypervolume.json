@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-11T17:29:25.282Z",
+  "generatedAt": "2026-12-11T18:03:56.386Z",
   "metric": {
     "name": "Fixed-Box Dominated Hypervolume",
     "symbol": "HV_d^(1/d)",
@@ -21,7 +21,7 @@
       "coMeasured": "Each underlying benchmark co-measures 2–3 physical dimensions at once (e.g. Speed × Memory × Code Size) so you can't game one metric by blowing up another.",
       "unitHint": "0–100 composite (higher = closer to ideal corner across trade-offs)",
       "explainer": "Average of each language's Fixed-Box Dominated Hypervolume scores across its measured execution suites (Numeric, Web, Dynamic, Startup). Fixed reference bounds mean adding or removing a language never changes anyone else's score.",
-      "defaultPlot": "d1-ss",
+      "defaultPlot": "overall",
       "feeds": "Mean of measured execution suites (Numeric, Web, Dynamic, Startup)"
     },
     {
@@ -34,7 +34,7 @@
       "coMeasured": "Those same benchmarks also co-measure Memory (14/14 tasks) and Code Size (10/14 Numeric tasks).",
       "unitHint": "lower × = faster (1.00× = fastest language per task)",
       "explainer": "Geometric mean slowdown relative to the fastest language on every measured task across Numeric loops (10 CLBG tasks) and Dynamic & parsing (4 PLB tasks). Normalized on a 1×–100× log scale to 0–100.",
-      "defaultPlot": "d1-ss",
+      "defaultPlot": "speed-all",
       "feeds": "Numeric loops (10 CLBG tasks) + Dynamic & parsing (4 PLB tasks)",
       "scopes": [
         {

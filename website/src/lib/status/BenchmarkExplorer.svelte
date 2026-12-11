@@ -46,6 +46,26 @@
   let showAllVariants = $state(true)
   let localSafeOnly = $state(false)
   let query = $state('')
+  let expandedCodeId = $state<string | null>(null)
+  let dispSources = $state<Record<string, string> | null>(null)
+  let dispSourcesLoading = $state(false)
+
+  async function toggleInlineCode(rowId: string) {
+    if (expandedCodeId === rowId) {
+      expandedCodeId = null
+      return
+    }
+    expandedCodeId = rowId
+    if (!dispSources && !dispSourcesLoading) {
+      dispSourcesLoading = true
+      try {
+        const mod = await import('$lib/status/disp-bench-sources')
+        dispSources = mod.DISP_BENCH_SOURCES
+      } finally {
+        dispSourcesLoading = false
+      }
+    }
+  }
 
   type SortCol =
     | 'lang'
@@ -70,6 +90,7 @@
     const bm = activeBenchmark
     if (!bm) return
     query = ''
+    expandedCodeId = null
     localSafeOnly = strictSafe
     if (bm.domain === 'd1') {
       sortCol = 'elapsedSec'
@@ -385,11 +406,13 @@
                 Balance{sortArrow('hv')}
                 <InfoTip align="right" title="Per-Variant Balance Score" text="0–100 single-point hypervolume across all dimensions measured by this benchmark (higher = closer to ideal on every axis)." />
               </th>
-              <th class="r">Source</th>
+              <th class="r">Implementation Code</th>
             </tr>
           </thead>
           <tbody>
             {#each filteredAndSortedVariants as r, idx (r.id)}
+              {@const codeHref = r.codeUrl ?? (r.provenance.kind === 'external' ? r.provenance.url : null)}
+              {@const colSpan = activeBenchmark.domain === 'd1' ? 9 : activeBenchmark.domain === 'd5' ? 7 : 8}
               <tr
                 class:disp-row={r.isDisp}
                 onmouseenter={() => onHoverLang(r.langId)}
@@ -432,19 +455,75 @@
                 {/if}
 
                 <td class="r mono" data-heat={heatLevel(r.hv)}>{r.hv != null ? r.hv.toFixed(1) : '—'}</td>
-                <td class="r mono">
-                  <a
-                    class="ev-link"
-                    class:local={r.provenance.kind === 'local'}
-                    href={evidenceHref(r.provenance)}
-                    target={r.provenance.kind === 'external' ? '_blank' : undefined}
-                    rel={r.provenance.kind === 'external' ? 'noreferrer' : undefined}
-                    onclick={ev => ev.stopPropagation()}
-                  >
-                    {r.provenance.label}{r.provenance.kind === 'local' ? ' ⊞' : ''}
-                  </a>
+                <td class="r mono code-col">
+                  {#if r.sourceFile}
+                    <button
+                      type="button"
+                      class="code-btn inline-code-btn"
+                      class:open={expandedCodeId === r.id}
+                      onclick={ev => { ev.stopPropagation(); void toggleInlineCode(r.id) }}
+                    >
+                      {expandedCodeId === r.id ? 'Hide .disp ▴' : 'View .disp ▾'}
+                    </button>
+                    {#if codeHref}
+                      <a
+                        class="code-btn"
+                        href={codeHref}
+                        target="_blank"
+                        rel="noreferrer"
+                        onclick={ev => ev.stopPropagation()}
+                      >GitHub</a>
+                    {/if}
+                    <a
+                      class="ev-link local num-link"
+                      href={evidenceHref(r.provenance)}
+                      title="Inspect raw measurement on /status/numbers"
+                      onclick={ev => ev.stopPropagation()}
+                    >⊞</a>
+                  {:else if codeHref}
+                    <a
+                      class="code-btn"
+                      href={codeHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={`Open ${r.langLabel} (${r.variant}) source code`}
+                      onclick={ev => ev.stopPropagation()}
+                    >
+                      View code
+                    </a>
+                  {:else}
+                    <a
+                      class="ev-link"
+                      class:local={r.provenance.kind === 'local'}
+                      href={evidenceHref(r.provenance)}
+                      target={r.provenance.kind === 'external' ? '_blank' : undefined}
+                      rel={r.provenance.kind === 'external' ? 'noreferrer' : undefined}
+                      onclick={ev => ev.stopPropagation()}
+                    >
+                      {r.provenance.label}{r.provenance.kind === 'local' ? ' ⊞' : ''}
+                    </a>
+                  {/if}
                 </td>
               </tr>
+              {#if r.sourceFile && expandedCodeId === r.id}
+                <tr class="code-expand-row">
+                  <td colspan={colSpan}>
+                    <div class="code-box">
+                      <div class="code-box-head mono">
+                        <span>{r.sourceFile}</span>
+                        {#if codeHref}
+                          <a href={codeHref} target="_blank" rel="noreferrer">Open on GitHub</a>
+                        {/if}
+                      </div>
+                      {#if dispSourcesLoading && !dispSources}
+                        <div class="code-loading mono muted">Loading source…</div>
+                      {:else}
+                        <pre class="code-pre"><code>{dispSources?.[r.sourceFile] ?? '// Source unavailable'}</code></pre>
+                      {/if}
+                    </div>
+                  </td>
+                </tr>
+              {/if}
             {/each}
           </tbody>
         </table>
@@ -784,6 +863,69 @@
   }
   .ev-link.local {
     color: var(--ok);
+  }
+  .code-col {
+    white-space: nowrap;
+  }
+  .code-btn {
+    display: inline-block;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--fg);
+    padding: 0.12rem 0.42rem;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    text-decoration: none;
+    cursor: pointer;
+    margin-left: 0.25rem;
+  }
+  .code-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .inline-code-btn.open {
+    border-color: var(--ok);
+    color: var(--ok);
+    background: rgba(16, 185, 129, 0.08);
+  }
+  .num-link {
+    margin-left: 0.3rem;
+  }
+  .code-expand-row td {
+    padding: 0 !important;
+    background: var(--bg);
+  }
+  .code-box {
+    border-top: 1px dashed var(--border);
+    padding: 0.55rem 0.75rem;
+  }
+  .code-box-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.7rem;
+    color: var(--fg-muted);
+    margin-bottom: 0.4rem;
+  }
+  .code-box-head a {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .code-pre {
+    margin: 0;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    font-family: var(--font-mono);
+    font-size: 0.71rem;
+    line-height: 1.45;
+    max-height: 300px;
+    overflow: auto;
+    white-space: pre;
+  }
+  .code-loading {
+    font-size: 0.72rem;
+    padding: 0.5rem 0;
   }
   .ext-link {
     font-size: 0.71rem;

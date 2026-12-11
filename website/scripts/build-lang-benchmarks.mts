@@ -55,6 +55,36 @@ const OUT_SUMMARY_PATH = resolve(HERE, "..", "src", "lib", "status", "lang-hyper
 const OUT_NUMBERS_PATH = resolve(HERE, "..", "src", "lib", "status", "status-numbers.json")
 const OUT_VARIANTS_PATH = resolve(HERE, "..", "src", "lib", "status", "benchmark-variants.json")
 
+const DISP_GITHUB_BLOB = "https://github.com/libdither/disp/blob/main"
+const TFB_GITHUB_TREE = "https://github.com/TechEmpower/FrameworkBenchmarks/tree/master/frameworks"
+const TFB_GITHUB_DIR: Record<string, string> = {
+  c: "C",
+  cpp: "C++",
+  zig: "Zig",
+  rust: "Rust",
+  go: "Go",
+  csharp: "CSharp",
+  java: "Java",
+  kotlin: "Kotlin",
+  ocaml: "OCaml",
+  haskell: "Haskell",
+  fsharp: "FSharp",
+  swift: "Swift",
+  dart: "Dart",
+  nim: "Nim",
+  crystal: "Crystal",
+  d: "D",
+  julia: "Julia",
+  elixir: "Elixir",
+  javascript: "JavaScript",
+  typescript: "TypeScript",
+  lua: "Lua",
+  php: "PHP",
+  perl: "Perl",
+  python: "Python",
+  ruby: "Ruby",
+}
+
 const CLBG_URL = "https://salsa.debian.org/benchmarksgame-team/benchmarksgame/-/raw/master/public/data/data.csv"
 const CLBG_SITE = "https://benchmarksgame-team.pages.debian.net/benchmarksgame"
 const TFB_URL = "https://www.techempower.com/benchmarks/results/round23/ph.json"
@@ -196,7 +226,7 @@ const QUALITIES: QualityDef[] = [
     unitHint: "0–100 composite (higher = closer to ideal corner across trade-offs)",
     explainer:
       "Average of each language's Fixed-Box Dominated Hypervolume scores across its measured execution suites (Numeric, Web, Dynamic, Startup). Fixed reference bounds mean adding or removing a language never changes anyone else's score.",
-    defaultPlot: "d1-ss",
+    defaultPlot: "overall",
     feeds: "Mean of measured execution suites (Numeric, Web, Dynamic, Startup)",
   },
   {
@@ -210,7 +240,7 @@ const QUALITIES: QualityDef[] = [
     unitHint: "lower × = faster (1.00× = fastest language per task)",
     explainer:
       "Geometric mean slowdown relative to the fastest language on every measured task across Numeric loops (10 CLBG tasks) and Dynamic & parsing (4 PLB tasks). Normalized on a 1×–100× log scale to 0–100.",
-    defaultPlot: "d1-ss",
+    defaultPlot: "speed-all",
     feeds: "Numeric loops (10 CLBG tasks) + Dynamic & parsing (4 PLB tasks)",
     scopes: [
       {
@@ -830,6 +860,10 @@ async function loadD1Clbg() {
           gzBytes: s.gzBytes,
           speedRatio: +ratio.toFixed(2),
           hv,
+          codeUrl: isNative
+            ? `${DISP_GITHUB_BLOB}/${s.nativeRun!.sourceFile}`
+            : `${CLBG_SITE}/program/${t.key}-${s.clbgLang}-${s.progId}.html`,
+          ...(isNative ? { sourceFile: s.nativeRun!.sourceFile } : {}),
           provenance: isNative
             ? {
                 kind: "local",
@@ -908,7 +942,7 @@ async function loadD2TechEmpower() {
   console.log("Fetching D2 TechEmpower R23 ph.json...")
   const raw = JSON.parse(await fetchText(TFB_URL)) as {
     duration?: number
-    testMetadata: { name: string; language?: string; approach?: string }[]
+    testMetadata: { name: string; project_name?: string; language?: string; approach?: string }[]
     rawData: Record<
       string,
       Record<
@@ -928,10 +962,14 @@ async function loadD2TechEmpower() {
   for (const m of LANG_META) for (const tl of m.tfbLangs ?? []) tfbToCanonical.set(tl.toLowerCase(), m.id)
 
   const realisticLang = new Map<string, string>()
+  const fwProjectName = new Map<string, string>()
   for (const meta of raw.testMetadata ?? []) {
     if ((meta.approach ?? "").toLowerCase() !== "realistic") continue
     const canon = tfbToCanonical.get((meta.language ?? "").toLowerCase())
-    if (canon) realisticLang.set(meta.name, canon)
+    if (canon) {
+      realisticLang.set(meta.name, canon)
+      if (meta.project_name) fwProjectName.set(meta.name, meta.project_name)
+    }
   }
 
   const entriesByLangTask = new Map<string, Map<string, TfbEntry[]>>()
@@ -1109,6 +1147,9 @@ async function loadD2TechEmpower() {
           normMinLog(e.latMaxMs, 1.0, 500),
         ]
         const hv = rootPct(hv3d([pt]), 3)
+        const ghDir = TFB_GITHUB_DIR[langId]
+        const proj = fwProjectName.get(e.framework) ?? e.framework.split("-")[0]
+        const codeUrl = ghDir && proj ? `${TFB_GITHUB_TREE}/${encodeURIComponent(ghDir)}/${encodeURIComponent(proj)}` : taskUrl
         rows.push({
           id: `${langId}:${e.framework}`,
           langId,
@@ -1121,6 +1162,7 @@ async function loadD2TechEmpower() {
           latAvgMs: +e.latAvgMs.toFixed(2),
           latMaxMs: +e.latMaxMs.toFixed(2),
           hv,
+          codeUrl,
           provenance: {
             kind: "external",
             label: `TFB · ${e.framework}`,
@@ -1567,6 +1609,7 @@ async function loadD3D4Plb() {
           memMb: +r.memMb.toFixed(1),
           speedRatio: +Math.max(1.0, r.timeMs / tBest).toFixed(2),
           hv,
+          codeUrl: r.url,
           provenance: { kind: "external", label: `PLB ${r.code}`, url: r.url, taskUrl },
         })
       }
@@ -1614,6 +1657,7 @@ async function loadD3D4Plb() {
           memMb: +r.memMb.toFixed(2),
           speedRatio: +Math.max(1.0, r.timeMs / hwBestMs).toFixed(2),
           hv,
+          codeUrl: r.url,
           provenance: { kind: "external", label: `PLB ${r.code}`, url: r.url, taskUrl: hwUrl },
         })
       }
@@ -1635,6 +1679,8 @@ async function loadD3D4Plb() {
         memMb: +d4.minRamMb.toFixed(2),
         speedRatio: +Math.max(1.0, d4.startupMs / hwBestMs).toFixed(2),
         hv,
+        codeUrl: `${DISP_GITHUB_BLOB}/${d4.sourceFile}`,
+        sourceFile: d4.sourceFile,
         provenance: { kind: "local", label: "Numbers · ELF64 Startup", cellId: `disp-d4:${d4.key}:startupMs`, sourceFile: d4.sourceFile },
       })
     }
@@ -2227,6 +2273,7 @@ async function main() {
         ...(l.d5.tcbLoc != null ? { tcbLoc: l.d5.tcbLoc } : {}),
         ...(l.d5.verifSpeed != null ? { verifSpeed: l.d5.verifSpeed } : {}),
         hv: l.d5.hv,
+        ...(l.isDisp ? { codeUrl: `${DISP_GITHUB_BLOB}/${selfRuns.dispD5Summary.pilotFile}`, sourceFile: selfRuns.dispD5Summary.pilotFile } : { codeUrl: VERICODING_URL }),
         provenance: te.provenance,
       }
     })

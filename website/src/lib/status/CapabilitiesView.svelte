@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onMount } from 'svelte'
+  import { pushState } from '$app/navigation'
   import { base } from '$app/paths'
   import rawSummary from '$lib/status/lang-hypervolume.json'
   import InfoTip from '$lib/status/InfoTip.svelte'
@@ -90,7 +92,94 @@
   let covMin3 = $state(false)
   let showTopOnly = $state(false)
   let chartDim = $state<'2d' | '3d'>('2d')
-  let frontier2d = $state<FrontierPlotId>('d1-ss')
+  let frontier2d = $state<FrontierPlotId>('overall')
+
+  const VALID_QUALITIES = new Set<QualityId>(['balance', 'speed', 'memory', 'conciseness', 'startup', 'web', 'trust'])
+  const VALID_PLOTS = new Set<FrontierPlotId>(['overall', 'speed-all', 'd1-ss', 'd1-sm', 'd3-sm', 'd2-web', 'd4-start', 'd5-ver'])
+
+  let urlReady = $state(false)
+
+  function applySearchParams(sp: URLSearchParams) {
+    const qParam = sp.get('m') as QualityId | null
+    const nextQ: QualityId = qParam && VALID_QUALITIES.has(qParam) ? qParam : 'balance'
+    const nextScope = sp.get('s') || 'all'
+    const bmParam = sp.get('bm') || ''
+    const nextBm = bmParam && benchmarkById.has(bmParam) ? bmParam : ''
+    const plotParam = sp.get('plot')
+
+    activeQuality = nextQ
+    activeScopeId = nextScope
+    activeBenchmarkId = nextBm
+    if (nextBm) void ensureVariantsLoaded()
+
+    if (plotParam === '3d' && !nextBm) {
+      chartDim = '3d'
+    } else if (plotParam && VALID_PLOTS.has(plotParam as FrontierPlotId)) {
+      chartDim = '2d'
+      frontier2d = plotParam as FrontierPlotId
+    } else {
+      chartDim = '2d'
+      if (nextBm) {
+        const bm = benchmarkById.get(nextBm)!
+        frontier2d = bm.domain === 'd1' ? 'd1-ss' : bm.domain === 'd2' ? 'd2-web' : bm.domain === 'd4' ? 'd4-start' : bm.domain === 'd5' ? 'd5-ver' : 'd1-sm'
+      } else {
+        frontier2d = plotForQualityScope(nextQ, nextScope)
+      }
+    }
+  }
+
+  function plotForQualityScope(q: QualityId, scopeId: string): FrontierPlotId {
+    if (q === 'speed') {
+      if (scopeId === 'd1') return 'd1-ss'
+      if (scopeId === 'd3') return 'd3-sm'
+      return 'speed-all'
+    }
+    if (q === 'memory') {
+      if (scopeId === 'd3') return 'd3-sm'
+      if (scopeId === 'd4') return 'd4-start'
+      return 'd1-sm'
+    }
+    return qualityById.get(q)?.defaultPlot ?? 'overall'
+  }
+
+  function pushUrlState() {
+    if (!urlReady || typeof window === 'undefined') return
+    const url = new URL(window.location.href)
+    const sp = url.searchParams
+    if (activeQuality !== 'balance') sp.set('m', activeQuality)
+    else sp.delete('m')
+    if (activeScopeId !== 'all') sp.set('s', activeScopeId)
+    else sp.delete('s')
+    if (activeBenchmarkId) sp.set('bm', activeBenchmarkId)
+    else sp.delete('bm')
+
+    const defPlot = activeBenchmarkId
+      ? (() => {
+          const bm = benchmarkById.get(activeBenchmarkId)
+          return bm?.domain === 'd1' ? 'd1-ss' : bm?.domain === 'd2' ? 'd2-web' : bm?.domain === 'd4' ? 'd4-start' : bm?.domain === 'd5' ? 'd5-ver' : 'd1-sm'
+        })()
+      : plotForQualityScope(activeQuality, activeScopeId)
+
+    if (chartDim === '3d') sp.set('plot', '3d')
+    else if (frontier2d !== defPlot) sp.set('plot', frontier2d)
+    else sp.delete('plot')
+
+    const next = `${url.pathname}${sp.toString() ? `?${sp.toString()}` : ''}${url.hash}`
+    const cur = `${window.location.pathname}${window.location.search}${window.location.hash}`
+    if (next !== cur) {
+      pushState(next, {})
+    }
+  }
+
+  onMount(() => {
+    applySearchParams(new URLSearchParams(window.location.search))
+    urlReady = true
+    const onPop = () => {
+      applySearchParams(new URLSearchParams(window.location.search))
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  })
 
   let enabledFams = $state<Record<FamilyId, boolean>>({
     disp: true,
@@ -135,13 +224,16 @@
     activeScopeId = 'all'
     activeBenchmarkId = ''
     chartDim = '2d'
-    const def = qualityById.get(q)
-    if (def) frontier2d = def.defaultPlot
+    frontier2d = plotForQualityScope(q, 'all')
+    pushUrlState()
   }
 
   function pickScope(scopeId: string) {
     activeScopeId = scopeId
     activeBenchmarkId = ''
+    chartDim = '2d'
+    frontier2d = plotForQualityScope(activeQuality, scopeId)
+    pushUrlState()
   }
 
   function pickBenchmark(id: string) {
@@ -149,12 +241,26 @@
     chartDim = '2d'
     if (id) void ensureVariantsLoaded()
     const bm = benchmarkById.get(id)
-    if (!bm) return
-    if (bm.domain === 'd1') frontier2d = frontier2d === 'd1-sm' ? 'd1-sm' : 'd1-ss'
-    else if (bm.domain === 'd2') frontier2d = 'd2-web'
-    else if (bm.domain === 'd4') frontier2d = 'd4-start'
-    else if (bm.domain === 'd5') frontier2d = 'd5-ver'
-    else frontier2d = 'd1-sm'
+    if (bm) {
+      if (bm.domain === 'd1') frontier2d = frontier2d === 'd1-sm' ? 'd1-sm' : 'd1-ss'
+      else if (bm.domain === 'd2') frontier2d = 'd2-web'
+      else if (bm.domain === 'd4') frontier2d = 'd4-start'
+      else if (bm.domain === 'd5') frontier2d = 'd5-ver'
+      else frontier2d = 'd1-sm'
+    } else {
+      frontier2d = plotForQualityScope(activeQuality, activeScopeId)
+    }
+    pushUrlState()
+  }
+
+  function selectPlot(p: FrontierPlotId | '3d') {
+    if (p === '3d') {
+      chartDim = chartDim === '3d' ? '2d' : '3d'
+    } else {
+      chartDim = '2d'
+      frontier2d = p
+    }
+    pushUrlState()
   }
 
   const activeFiltersCount = $derived.by(() => {
@@ -622,6 +728,72 @@
       }
     }
 
+    if (frontier2d === 'overall') {
+      return {
+        title: 'Overall Balance vs. Compute Speed · All Measured Languages',
+        why: 'Every execution language plotted together (including Nim, Zig, Crystal, Rust, C, Go, Python, and Disp).',
+        xLabel: 'COMPUTE SLOWDOWN VS FASTEST (×, LOG · FASTER LEFT) →',
+        yLabel: 'OVERALL BALANCE SCORE (0–100, HIGHER UP) →',
+        idealText: '↖ FAST + HIGH OVERALL BALANCE',
+        trNote: 'HIGH BALANCE, SLOWER COMPUTE ↗',
+        blNote: '↙ FAST, LOWER BALANCE',
+        brNote: 'Numeric + Web + Dynamic + Startup',
+        xMin: 0.9,
+        xMax: 120,
+        yMin: 25,
+        yMax: 100,
+        xTicks: [1, 2, 5, 10, 30, 100],
+        yTicks: [30, 50, 70, 85, 100],
+        invertY: true,
+        linearY: true,
+        fmtX: (v: number) => `${v}×`,
+        fmtY: (v: number) => `${v}`,
+      }
+    }
+    if (frontier2d === 'speed-all') {
+      return {
+        title: 'Runtime Speed vs. Memory · All Compute Workloads (14 tasks)',
+        why: 'Geometric mean slowdown across Numeric + Dynamic tasks vs. working-set RAM (includes Nim, Zig, Crystal, Rust, C, Disp).',
+        xLabel: 'WORKING-SET RAM (MB, LOG · LEANER LEFT) →',
+        yLabel: 'SLOWDOWN VS FASTEST (×, LOG · FASTER UP) →',
+        idealText: '↖ FASTEST + LEANEST RAM',
+        trNote: 'FAST, RAM-HEAVY ↗',
+        blNote: '↙ LEAN RAM, SLOWER',
+        brNote: '10 Numeric + 4 Dynamic tasks',
+        xMin: 12,
+        xMax: 500,
+        yMin: 0.9,
+        yMax: 140,
+        xTicks: [15, 30, 60, 120, 250, 500],
+        yTicks: [1, 2, 5, 10, 30, 100],
+        invertY: false,
+        linearY: false,
+        fmtX: (v: number) => `${v}MB`,
+        fmtY: (v: number) => `${v}×`,
+      }
+    }
+    if (frontier2d === 'd3-sm') {
+      return {
+        title: 'Dynamic & Parsing · Speed vs. Memory (4 PLB tasks)',
+        why: 'Pointer-heavy allocator, coroutine, and parser workloads (LRU, Merkle trees, Coroutine sieve, JSON) — includes Nim, Zig, Crystal, Rust, Go.',
+        xLabel: 'WORKING-SET RAM (MB, LOG · LEANER LEFT) →',
+        yLabel: 'SLOWDOWN VS FASTEST (×, LOG · FASTER UP) →',
+        idealText: '↖ FAST DYNAMIC + LEAN RAM',
+        trNote: 'FAST, RAM-HEAVY ↗',
+        blNote: '↙ LEAN RAM, SLOWER',
+        brNote: '4 PLB 2025 benchmarks',
+        xMin: 8,
+        xMax: 500,
+        yMin: 0.9,
+        yMax: 120,
+        xTicks: [10, 20, 40, 80, 160, 320],
+        yTicks: [1, 2, 5, 10, 30, 100],
+        invertY: false,
+        linearY: false,
+        fmtX: (v: number) => `${v}MB`,
+        fmtY: (v: number) => `${v}×`,
+      }
+    }
     if (frontier2d === 'd1-ss') {
       return {
         title: 'Speed vs. Code Size · 10 Numeric benchmarks',
@@ -737,7 +909,8 @@
 
   function sy2(v: number) {
     const m = f2Meta
-    if (frontier2d === 'd5-ver' && (!activeBenchmark || activeBenchmark.domain === 'd5')) {
+    const isLinear = (!activeBenchmark && (frontier2d === 'overall' || frontier2d === 'd5-ver')) || (activeBenchmark?.domain === 'd5')
+    if (isLinear) {
       const t = Math.max(0, Math.min(1, (v - m.yMin) / (m.yMax - m.yMin)))
       return H2 - PAD2.b - t * (H2 - PAD2.t - PAD2.b)
     }
@@ -754,7 +927,7 @@
     score: number | null
   }
 
-  const KEY_CURVES = new Set(['disp-today', 'disp-ideal', 'c', 'rust', 'go', 'csharp', 'java', 'ocaml', 'haskell', 'julia', 'python', 'ruby', 'javascript'])
+  const KEY_CURVES = new Set(['disp-today', 'disp-ideal', 'nim', 'zig', 'crystal', 'c', 'rust', 'go', 'csharp', 'java', 'ocaml', 'haskell', 'julia', 'python', 'ruby', 'javascript', 'typescript'])
 
   const curves2d = $derived.by<Curve2D[]>(() => {
     const bm = activeBenchmark
@@ -795,7 +968,28 @@
     for (const l of visibleLangs) {
       let rawPts: [number, number][] = []
       let score: number | null = null
-      if (frontier2d === 'd1-ss' && l.d1) {
+      if (frontier2d === 'overall') {
+        const bal = effExec(l)
+        const spd = effQuality(l, 'speed').rawValue
+        if (bal != null && spd != null) {
+          rawPts = [[Math.max(0.95, spd), bal]]
+          score = bal
+        }
+      } else if (frontier2d === 'speed-all') {
+        const spd = effQuality(l, 'speed').rawValue
+        const mem = effQuality(l, 'memory').rawValue
+        if (spd != null && mem != null) {
+          rawPts = [[Math.max(12, mem), Math.max(0.95, spd)]]
+          score = effQuality(l, 'speed').score
+        }
+      } else if (frontier2d === 'd3-sm') {
+        const d3 = effD3(l)
+        const spd = scopedQuality(l, 'speed', 'd3').rawValue
+        if (d3 && d3.geoMemMb != null && spd != null) {
+          rawPts = [[Math.max(8, d3.geoMemMb), Math.max(0.95, spd)]]
+          score = d3.hv
+        }
+      } else if (frontier2d === 'd1-ss' && l.d1) {
         rawPts = l.d1.frontierSS
         score = l.d1.hv
       } else if (frontier2d === 'd1-sm' && l.d1) {
@@ -824,6 +1018,8 @@
       return pa - pb
     })
   })
+
+  const plottedLangIds = $derived(new Set(curves2d.map(c => c.lang.id)))
 
   const labelOffsets2d = $derived.by(() => {
     const out = new Map<string, { x: number; y: number; dx: number; dy: number; anchor: 'start' | 'end' }>()
@@ -1131,7 +1327,7 @@
             <a class="ext-chip" href={activeBenchmark.externalUrl} target="_blank" rel="noreferrer">
               Official table
             </a>
-            <button type="button" class="ext-chip quiet" onclick={() => (activeBenchmarkId = '')}>✕</button>
+            <button type="button" class="ext-chip quiet" onclick={() => pickBenchmark('')}>✕</button>
           </div>
         {:else if activeScopes.length > 0}
           <div class="scope-inline" role="tablist" aria-label="Workload scope">
@@ -1260,58 +1456,70 @@
             <button
               type="button"
               class="mini-btn back-chip"
-              onclick={() => (activeBenchmarkId = '')}
+              onclick={() => pickBenchmark('')}
             >← All</button>
             {#if activeBenchmark.domain === 'd1'}
               <button
                 type="button"
                 class="mini-btn"
                 class:active={chartDim === '2d' && frontier2d === 'd1-ss'}
-                onclick={() => { chartDim = '2d'; frontier2d = 'd1-ss' }}
+                onclick={() => selectPlot('d1-ss')}
               >Speed×Size</button>
               <button
                 type="button"
                 class="mini-btn"
                 class:active={chartDim === '2d' && frontier2d === 'd1-sm'}
-                onclick={() => { chartDim = '2d'; frontier2d = 'd1-sm' }}
+                onclick={() => selectPlot('d1-sm')}
               >Speed×RAM</button>
             {/if}
           {:else}
             <button
               type="button"
               class="mini-btn"
+              class:active={chartDim === '2d' && frontier2d === 'overall'}
+              onclick={() => selectPlot('overall')}
+            >Overall</button>
+            <button
+              type="button"
+              class="mini-btn"
               class:active={chartDim === '2d' && frontier2d === 'd1-ss'}
-              onclick={() => { chartDim = '2d'; frontier2d = 'd1-ss' }}
+              onclick={() => selectPlot('d1-ss')}
             >Speed×Size</button>
             <button
               type="button"
               class="mini-btn"
-              class:active={chartDim === '2d' && frontier2d === 'd1-sm'}
-              onclick={() => { chartDim = '2d'; frontier2d = 'd1-sm' }}
+              class:active={chartDim === '2d' && (frontier2d === 'd1-sm' || frontier2d === 'speed-all')}
+              onclick={() => selectPlot('d1-sm')}
             >Speed×RAM</button>
             <button
               type="button"
               class="mini-btn"
+              class:active={chartDim === '2d' && frontier2d === 'd3-sm'}
+              onclick={() => selectPlot('d3-sm')}
+            >Dynamic</button>
+            <button
+              type="button"
+              class="mini-btn"
               class:active={chartDim === '2d' && frontier2d === 'd4-start'}
-              onclick={() => { chartDim = '2d'; frontier2d = 'd4-start' }}
+              onclick={() => selectPlot('d4-start')}
             >Startup</button>
             <button
               type="button"
               class="mini-btn"
               class:active={chartDim === '2d' && frontier2d === 'd2-web'}
-              onclick={() => { chartDim = '2d'; frontier2d = 'd2-web' }}
+              onclick={() => selectPlot('d2-web')}
             >Web Tail</button>
             <button
               type="button"
               class="mini-btn"
               class:active={chartDim === '2d' && frontier2d === 'd5-ver'}
-              onclick={() => { chartDim = '2d'; frontier2d = 'd5-ver' }}
+              onclick={() => selectPlot('d5-ver')}
             >Proofs</button>
             <button
               type="button"
               class="mini-btn"
               class:active={chartDim === '3d'}
-              onclick={() => (chartDim = chartDim === '3d' ? '2d' : '3d')}
+              onclick={() => selectPlot('3d')}
             >3D</button>
           {/if}
         </div>
@@ -1630,7 +1838,9 @@
                   </a>
                 </div>
               {:else if h.sub}
-                <div class="rank-subline muted">{h.sub}</div>
+                <div class="rank-subline muted">
+                  {h.sub}{#if chartDim === '2d' && !plottedLangIds.has(l.id)}<span class="off-plot" title={`${l.label} has no entries in this plot's benchmark corpus`}> · not on plot</span>{/if}
+                </div>
               {/if}
             </div>
             <span class="mono r rank-val" class:ok={l.isDisp}>{h.primary}</span>
@@ -1654,7 +1864,7 @@
       {dispTodayRow}
       {strictSafe}
       onSelectBenchmark={pickBenchmark}
-      onClearBenchmark={() => (activeBenchmarkId = '')}
+      onClearBenchmark={() => pickBenchmark('')}
       onHoverLang={id => (hoveredLangId = id)}
       onPinLang={id => (pinnedLangId = id)}
     />
@@ -2217,6 +2427,7 @@
     white-space: nowrap;
   }
   .rank-subline { font-size: 0.68rem; margin-top: 0.06rem; }
+  .off-plot { color: var(--fg-faint); font-style: italic; }
   .rank-ev-line { margin-top: 0.1rem; }
   .rank-val { font-weight: 600; white-space: nowrap; }
   .disp-bold { font-weight: 600; color: var(--ok); }
