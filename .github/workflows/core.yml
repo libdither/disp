@@ -5,10 +5,12 @@ on:
     branches: [main]
     paths:
       - 'core/**'
+      - '!core/fast-cache.lock.json'
       - '.github/workflows/core.yml'
   pull_request:
     paths:
       - 'core/**'
+      - '!core/fast-cache.lock.json'
       - '.github/workflows/core.yml'
   workflow_dispatch:
 

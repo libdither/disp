@@ -57,29 +57,36 @@ describe("worktree and memo-cache helpers", () => {
 
   it.skipIf(!wasmEvalAvailable())("atomically saves and reloads a native reduction snapshot without leaving staging files", () => {
     const cacheDir = mkTmp("disp-snap-")
+    const prevMemoCache = process.env.DISP_MEMO_CACHE
+    delete process.env.DISP_MEMO_CACHE
     process.env.DISP_MEMO_CACHE_DIR = cacheDir
     const target = join(cacheDir, "memo-unit.bin")
 
-    const s1 = wasmEvalBackend.createSession()
     try {
-      s1.recordCosts?.()
-      const id = s1.loadTernary("21100")
-      expect(s1.dumpTernary(s1.apply(id, s1.leaf()))).toBe("0")
-      const saved = saveMemoCache(s1, target, 0)
-      expect(saved.outcome).toBe(1)
-      expect(existsSync(target)).toBe(true)
-      expect(readdirSync(cacheDir)).toEqual(["memo-unit.bin"])
-    } finally {
-      s1.dispose()
-    }
+      const s1 = wasmEvalBackend.createSession()
+      try {
+        s1.recordCosts?.()
+        const id = s1.loadTernary("21100")
+        expect(s1.dumpTernary(s1.apply(id, s1.leaf()))).toBe("0")
+        const saved = saveMemoCache(s1, target, 0)
+        expect(saved.outcome).toBe(1)
+        expect(existsSync(target)).toBe(true)
+        expect(readdirSync(cacheDir)).toEqual(["memo-unit.bin"])
+      } finally {
+        s1.dispose()
+      }
 
-    const s2 = wasmEvalBackend.createSession()
-    try {
-      const loaded = loadMemoCache(s2, { exactName: "memo-unit.bin" })
-      expect(loaded.loaded).toBe(true)
-      expect(loaded.path).toBe(target)
+      const s2 = wasmEvalBackend.createSession()
+      try {
+        const loaded = loadMemoCache(s2, { exactName: "memo-unit.bin" })
+        expect(loaded.loaded).toBe(true)
+        expect(loaded.path).toBe(target)
+      } finally {
+        s2.dispose()
+      }
     } finally {
-      s2.dispose()
+      if (prevMemoCache === undefined) delete process.env.DISP_MEMO_CACHE
+      else process.env.DISP_MEMO_CACHE = prevMemoCache
     }
   })
 })
