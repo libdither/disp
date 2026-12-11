@@ -15,37 +15,84 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Decide whether code/test/evaluator paths changed. Docs/website-only PRs skip the heavy
-  # builds so the single required `check` gate still runs and auto-merge fires cleanly.
+  # Path-based 6-gate router:
+  #   - Gate 1 (`kernel`): `.github/workflows/core.yml` (Lean 4 + Rocq 9 + core export/tests on `core/**`)
+  #   - Gate 2 (`host-trust`): straight-eval host/kernel bridge & trust-chain tests
+  #   - Gate 3 (`presheaves`): presheaf, cubical, path, bridge, and world tests (fast sealed x86 cache)
+  #   - Gate 4 (`target-x86`): straight-eval x86 soundness proofs (`target-x86-proofs`) + fast x86 runtime/meta suites
+  #   - Gate 5 (`target-wasm`): straight-eval wasm soundness proofs + wasm/flywheel/E2E runtime suites
+  #   - Gate 6 (`lang-and-stdlib`): typecheck, doc lint, remaining TS unit tests, and `DISP_TEST_GROUP=lang`
+  # On pushes to `main` or manual dispatches, every gate runs.
   changes:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
       code: ${{ steps.changes.outputs.code }}
+      core_or_x86_or_auto: ${{ steps.changes.outputs.core_or_x86_or_auto }}
+      host_trust: ${{ steps.changes.outputs.host_trust }}
+      presheaves: ${{ steps.changes.outputs.presheaves }}
+      target_x86: ${{ steps.changes.outputs.target_x86 }}
+      target_x86_proofs: ${{ steps.changes.outputs.target_x86_proofs }}
+      target_wasm: ${{ steps.changes.outputs.target_wasm }}
+      target_wasm_proofs: ${{ steps.changes.outputs.target_wasm_proofs }}
+      lang: ${{ steps.changes.outputs.lang }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - id: changes
         run: |
+          emit() {
+            echo "$1=$2" >> "$GITHUB_OUTPUT"
+            echo "  $1=$2"
+          }
           if [ "${{ github.event_name }}" != "pull_request" ]; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
-            echo "code=true (${{ github.event_name }} event)"
+            echo "Non-PR event (${{ github.event_name }}): enabling all gates"
+            for k in code core_or_x86_or_auto host_trust presheaves target_x86 target_x86_proofs target_wasm target_wasm_proofs lang; do
+              emit "$k" true
+            done
             exit 0
           fi
+
           files=$(git diff --name-only HEAD^1 HEAD || true)
+          echo "Changed files:"
           echo "$files"
-          if [ -z "$files" ] || printf '%s\n' "$files" | grep -qE '^(core/|src/|lib/|archive/live-kernel/|test/|scripts/|evaluators/wasm-eval/|package\.json$|package-lock\.json$|vitest\.config\.ts$|tsconfig\.json$|\.github/workflows/test\.yml$)'; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
-            echo "code=true: code/test/evaluator paths changed"
-          else
-            echo "code=false" >> "$GITHUB_OUTPUT"
-            echo "code=false: no code/test/evaluator paths changed"
+
+          if [ -z "$files" ]; then
+            echo "Empty diff fallback: enabling all gates"
+            for k in code core_or_x86_or_auto host_trust presheaves target_x86 target_x86_proofs target_wasm target_wasm_proofs lang; do
+              emit "$k" true
+            done
+            exit 0
           fi
 
-  # Evaluator artifacts are gitignored; build the single active Rust crate (`wasm-eval` =
-  # hash-consed eager reducer + native Cranelift JIT + standalone `wasm-cli`) once and hand
-  # it to all test jobs (unit, disp-suite, wasm-eval).
+          match() {
+            if printf '%s\n' "$files" | grep -qE "$1"; then echo true; else echo false; fi
+          }
+
+          code=$(match '^(core/|src/|lib/|archive/live-kernel/|test/|scripts/|evaluators/wasm-eval/|package\.json$|package-lock\.json$|vitest\.config\.ts$|tsconfig\.json$|\.github/workflows/test\.yml$)')
+          core_or_x86_or_auto=$(match '^(core/|lib/presheaf/pcm\.disp$|lib/x86/|lib/wasm/(u64|fo_compiler|fo_opt)\.disp$|lib/flywheel/(cert|core_extract|kernel_cert|meta_.*)\.disp$|lib/theories/(auto|tactics)\.disp$|evaluators/wasm-eval/flywheel/auto-compile\.ts$|src/x86/|src/opt/fast-bundle\.ts$|scripts/build-fast-cache\.ts$)')
+          host_trust=$(match '^(core/|src/(elab|core|graph|eval)/|src/opt/(fast-bundle|store)\.ts$|src/(run|compile)\.ts$|evaluators/wasm-eval/crate/|lib/frontend/cli\.disp$|test/(host-bridge-soundness|p1-kernel-trust-chain|soundness-pin|t1-bootstrap-cert|power-hierarchy|checked|fast-bundle|disp-groups|guards|modules|run-defaults|eval-wasm-eval)\.test\.ts$|package\.json$|package-lock\.json$|\.github/workflows/test\.yml$)')
+          presheaves=$(match '^(core/|src/|evaluators/wasm-eval/|lib/presheaf/|lib/worlds/|lib/surface.*\.disp$|lib/prelude\.disp$|lib/nat\.disp$|lib/search/repr_binnat\.disp$|lib/tests/(presheaf.*|cubical|path|contextual_worlds|bridge_ua_binnat)\.test\.disp$|test/(contextual-worlds|world-bootstrap|disp|disp-groups)\.test\.ts$|package\.json$|package-lock\.json$|\.github/workflows/test\.yml$)')
+          target_x86=$(match '^(core/|src/(x86|opt|frontend|eval)/|src/(run|compile)\.ts$|evaluators/wasm-eval/|lib/presheaf/pcm\.disp$|lib/x86/|lib/wasm/(u64|fo_compiler|fo_opt)\.disp$|lib/flywheel/(cert|core_extract|kernel_cert|meta_.*)\.disp$|test/(x86-.*|disp-cli-x86|meta-x86-stage.*|native-frontend|self-hosting-e2e|disp|disp-groups)\.test\.ts$|package\.json$|package-lock\.json$|\.github/workflows/test\.yml$)')
+          target_x86_proofs=$(match '^(core/|lib/presheaf/pcm\.disp$|lib/x86/|lib/wasm/(u64|fo_compiler|fo_opt)\.disp$|lib/flywheel/(cert|core_extract|kernel_cert|meta_.*)\.disp$|evaluators/wasm-eval/|src/x86/|src/elab/|src/core/|\.github/workflows/test\.yml$)')
+          target_wasm=$(match '^(core/|src/(eval|opt)/|src/(run|compile)\.ts$|evaluators/wasm-eval/|lib/wasm/|lib/flywheel/|test/(eval-wasm-eval|clbg-simd|clbg-mt|flywheel-upgrades|flywheel-f0|run-defaults|native-frontend|self-hosting-e2e|disp|disp-groups)\.test\.ts$|package\.json$|package-lock\.json$|\.github/workflows/test\.yml$)')
+          target_wasm_proofs=$(match '^(core/|lib/wasm/|evaluators/wasm-eval/|src/elab/|src/core/|\.github/workflows/test\.yml$)')
+          lang="$code"
+
+          echo "Gate routing:"
+          emit code "$code"
+          emit core_or_x86_or_auto "$core_or_x86_or_auto"
+          emit host_trust "$host_trust"
+          emit presheaves "$presheaves"
+          emit target_x86 "$target_x86"
+          emit target_x86_proofs "$target_x86_proofs"
+          emit target_wasm "$target_wasm"
+          emit target_wasm_proofs "$target_wasm_proofs"
+          emit lang "$lang"
+
+  # Build the single active Rust crate (`wasm-eval` = hash-consed eager reducer + native
+  # Cranelift JIT + standalone `wasm-cli`) once and hand it to all test jobs.
   build-evaluators:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -62,17 +109,117 @@ jobs:
             evaluators/wasm-eval/crate
       - name: Build wasm-eval (native Cranelift JIT addon + standalone wasm-cli)
         run: ./evaluators/wasm-eval/build-native.sh
-      # Preserves evaluators/wasm-eval/artifacts/ relative to evaluators/.
       - uses: actions/upload-artifact@v7
         with:
           name: evaluator-artifacts
           path: evaluators/wasm-eval/artifacts/
           retention-days: 1
 
-  # Everything except the disp language suite and the heavy wasm-eval/flywheel/E2E job:
-  # parser/tree/eval-backend conformance, driver, guards, modules, lint, mutual-rec — plus typecheck.
-  unit:
-    needs: build-evaluators
+  # Sealed, hash-linked fast x86-64 kernel + `auto.disp` cache:
+  #   - When `core`, the x86 compiler/TV pipeline, or `auto.disp` changed (or on cache miss),
+  #     rebuilds and CompCert-certifies all 23 views from scratch and asserts bit-for-bit equality
+  #     with committed `core/fast-cache.lock.json` (`--check-lock`).
+  #   - Otherwise restores the content-addressed payload by exact `bundleSha256` and runs the
+  #     fail-closed <50ms tamper + kernel-pin + RWX smoke-parity check (`--verify-only`).
+  fast-cache:
+    needs: [changes, build-evaluators]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: evaluator-artifacts
+          path: evaluators/wasm-eval/artifacts/
+      - id: lock
+        run: |
+          sha=$(jq -r '.bundleSha256' core/fast-cache.lock.json)
+          if [ -z "$sha" ] || [ "$sha" = "null" ]; then
+            echo "Missing bundleSha256 in core/fast-cache.lock.json" >&2
+            exit 1
+          fi
+          echo "bundle_sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "fast-cache bundleSha256=$sha"
+      - id: fast_cache
+        uses: actions/cache@v4
+        with:
+          path: .disp-cache/fast-bundle
+          key: disp-fast-x86-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.lock.outputs.bundle_sha }}
+      - name: Restore x86-bootstrap cache (used only if rebuilding fast-bundle)
+        if: needs.changes.outputs.core_or_x86_or_auto == 'true' || steps.fast_cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: .disp-cache/x86-bootstrap
+          key: disp-x86-bootstrap-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('core/kernel.lock.json', 'lib/x86/*.disp', 'lib/wasm/fo_compiler.disp', 'lib/flywheel/core_extract.disp') }}
+          restore-keys: |
+            disp-x86-bootstrap-v2-${{ runner.os }}-${{ runner.arch }}-
+      - name: Rebuild, CompCert-certify & check core/fast-cache.lock.json
+        if: needs.changes.outputs.core_or_x86_or_auto == 'true' || steps.fast_cache.outputs.cache-hit != 'true'
+        env:
+          DISP_MEMO_CACHE: '0'
+          DISP_OPT_OBJECTIVE: none
+          DISP_FAST_BUNDLE: '0'
+        run: npm run opt:fast-cache -- --check-lock
+      - name: Tamper-verify cached fast x86 bundle (<50ms)
+        if: needs.changes.outputs.core_or_x86_or_auto != 'true' && steps.fast_cache.outputs.cache-hit == 'true'
+        env:
+          DISP_MEMO_CACHE: '0'
+        run: npm run opt:fast-cache -- --verify-only
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fast-x86-bundle
+          path: .disp-cache/fast-bundle/
+          retention-days: 1
+
+  # Gate 2: Straight-eval host & kernel trust-chain verification (zero fast-cache trust).
+  host-trust:
+    needs: [changes, build-evaluators, fast-cache]
+    if: needs.changes.outputs.host_trust == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: evaluator-artifacts
+          path: evaluators/wasm-eval/artifacts/
+      - uses: actions/download-artifact@v8
+        with:
+          name: fast-x86-bundle
+          path: .disp-cache/fast-bundle/
+      - name: Straight-eval kernel trust chain & host soundness tests
+        env:
+          DISP_OPT_OBJECTIVE: none
+          DISP_FAST_BUNDLE: '0'
+          DISP_VERIFY_CACHE: '0'
+          DISP_GRAPH_CACHE: '0'
+          DISP_MEMO_CACHE: '0'
+        run: >-
+          npm test -- --no-file-parallelism
+          test/host-bridge-soundness.test.ts
+          test/p1-kernel-trust-chain.test.ts
+          test/soundness-pin.test.ts
+          test/t1-bootstrap-cert.test.ts
+          test/power-hierarchy.test.ts
+          test/checked.test.ts
+          test/fast-bundle.test.ts
+          test/disp-groups.test.ts
+
+  # Gate 3: Presheaves, cubical Kan, path types, bridge transport, and contextual worlds.
+  presheaves:
+    needs: [changes, build-evaluators, fast-cache]
+    if: needs.changes.outputs.presheaves == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
@@ -86,41 +233,31 @@ jobs:
         with:
           name: evaluator-artifacts
           path: evaluators/wasm-eval/artifacts/
-      - name: Restore GraphStore & verify-cache
-        uses: actions/cache@v4
+      - uses: actions/download-artifact@v8
         with:
-          path: |
-            .disp-cache/refinements
-            .disp-cache/verify-cache.json
-            .disp-cache/x86-bootstrap
-            .disp-cache/modart
-          key: disp-graph-v2-${{ hashFiles('core/kernel.lock.json', 'src/**/*.ts', 'lib/**/*.disp') }}
-          restore-keys: |
-            disp-graph-v2-${{ hashFiles('core/kernel.lock.json', 'src/**/*.ts') }}-
-            disp-graph-v2-${{ hashFiles('core/kernel.lock.json') }}-
-      - name: Typecheck
-        run: npx tsc --noEmit
-      - name: Doc annotations in checked modules
-        run: npx tsx scripts/lint-doc-annotations.ts --strict --only checked
-      - name: Test
+          name: fast-x86-bundle
+          path: .disp-cache/fast-bundle/
+      - name: Presheaf, cubical, bridge & world suites (fast sealed x86 bundle)
         env:
-          VITEST_EXCLUDE: >-
-            test/disp.test.ts,test/eval-wasm-eval.test.ts,test/clbg-simd.test.ts,test/clbg-mt.test.ts,test/flywheel.test.ts,test/flywheel-upgrades.test.ts,test/flywheel-f0.test.ts,test/run-defaults.test.ts,test/native-frontend.test.ts,test/self-hosting-e2e.test.ts,test/bridge4.test.ts,test/kernel-opt.test.ts,test/flywheel-apps.test.ts,test/flywheel-f1.test.ts,test/flywheel-fundamental.test.ts,test/flywheel-next4.test.ts,test/checker-opt.test.ts,test/repr-opt.test.ts,test/x86-phases-1-4.test.ts,test/x86-integration.test.ts,test/x86-self-improve.test.ts,test/disp-cli-x86.test.ts,test/x86-wave2-flywheel.test.ts,test/meta-x86-stage1.test.ts,test/meta-x86-stage2.test.ts,test/meta-x86-stage3.test.ts
-        run: npm test
+          DISP_TEST_GROUP: presheaves
+          DISP_FAST_BUNDLE: require
+          DISP_MEMO_CACHE: '0'
+        run: >-
+          npm test -- --no-file-parallelism
+          test/disp.test.ts
+          test/contextual-worlds.test.ts
+          test/world-bootstrap.test.ts
 
-  # The disp language suite: the kernel corpus under lib/ (lib/kernel/ plus
-  # lib/tests/) runs serially on one shared session inside a single vitest
-  # file, sharded round-robin across jobs via DISP_TEST_SHARD (i/n,
-  # implemented in test/disp.test.ts). Each shard pays its own kernel
-  # elaboration once, then runs its slice.
-  disp-suite:
-    needs: build-evaluators
+  # Gate 4a: x86 soundness proofs (`lib/x86/proofs*.test.disp` + `verify_laws.disp`) in straight-eval.
+  target-x86-proofs:
+    needs: [changes, build-evaluators]
+    if: needs.changes.outputs.target_x86_proofs == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/4', '2/4', '3/4', '4/4']
+        shard: ['1/2', '2/2']
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -132,33 +269,135 @@ jobs:
         with:
           name: evaluator-artifacts
           path: evaluators/wasm-eval/artifacts/
-      - name: Restore GraphStore & verify-cache
+      - name: Straight-eval x86 soundness proofs (shard ${{ matrix.shard }})
+        env:
+          DISP_TEST_GROUP: x86-proofs
+          DISP_TEST_SHARD: ${{ matrix.shard }}
+          DISP_EVALUATOR: wasm-eval
+          DISP_OPT_OBJECTIVE: none
+          DISP_FAST_BUNDLE: '0'
+          DISP_VERIFY_CACHE: '0'
+          DISP_GRAPH_CACHE: '0'
+          DISP_X86_CACHE: '0'
+          DISP_MEMO_CACHE: '0'
+        run: npm test -- test/disp.test.ts
+      - name: Straight-eval verify_laws.disp universal TV soundness laws
+        if: matrix.shard == '1/2'
+        env:
+          DISP_OPT_OBJECTIVE: none
+          DISP_FAST_BUNDLE: '0'
+          DISP_VERIFY_CACHE: '0'
+          DISP_GRAPH_CACHE: '0'
+          DISP_MEMO_CACHE: '0'
+        run: npm test -- test/p1-kernel-trust-chain.test.ts
+
+  # Gate 4b: x86 runtime, lowering, CLI, and Stages 1-4 self-improvement suites.
+  target-x86-runtime:
+    needs: [changes, build-evaluators, fast-cache]
+    if: needs.changes.outputs.target_x86 == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [core, stages]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: evaluator-artifacts
+          path: evaluators/wasm-eval/artifacts/
+      - name: Ensure wasm-cli is executable
+        run: chmod +x evaluators/wasm-eval/artifacts/wasm-cli
+      - uses: actions/download-artifact@v8
+        with:
+          name: fast-x86-bundle
+          path: .disp-cache/fast-bundle/
+      - name: Restore x86-bootstrap cache
         uses: actions/cache@v4
         with:
           path: |
-            .disp-cache/refinements
-            .disp-cache/verify-cache.json
             .disp-cache/x86-bootstrap
             .disp-cache/modart
-          key: disp-graph-v2-shard-${{ matrix.shard }}-${{ hashFiles('core/kernel.lock.json', 'src/**/*.ts', 'lib/**/*.disp') }}
+          key: disp-x86-bootstrap-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('core/kernel.lock.json', 'lib/x86/*.disp', 'lib/wasm/fo_compiler.disp', 'lib/flywheel/core_extract.disp') }}
           restore-keys: |
-            disp-graph-v2-${{ hashFiles('core/kernel.lock.json', 'src/**/*.ts') }}-
-            disp-graph-v2-${{ hashFiles('core/kernel.lock.json') }}-
-      # The persistent reduction cache (test/disp.test.ts) is a LOCAL iteration
-      # accelerator: snapshots run ~1.2 GB per shard, so shipping them through
-      # actions/cache costs about what the warm run saves and would evict the
-      # cargo caches. CI runs cold by design.
-      - name: Test (shard ${{ matrix.shard }})
+            disp-x86-bootstrap-v2-${{ runner.os }}-${{ runner.arch }}-
+      - name: x86 runtime Disp tests (`x86.test.disp`, `u64_sim.test.disp`)
+        if: matrix.slice == 'core'
         env:
+          DISP_TEST_GROUP: x86-runtime
+          DISP_FAST_BUNDLE: require
+          DISP_MEMO_CACHE: '0'
+        run: npm test -- test/disp.test.ts
+      - name: x86 model, ISA extensions, phases 1-4, integration & self-improve suites
+        if: matrix.slice == 'core'
+        env:
+          DISP_FAST_BUNDLE: require
+          DISP_MEMO_CACHE: '0'
+        run: >-
+          npm test -- --no-file-parallelism
+          test/x86-model.test.ts
+          test/x86-isa-ext.test.ts
+          test/x86-phases-1-4.test.ts
+          test/x86-integration.test.ts
+          test/x86-self-improve.test.ts
+      - name: x86 CLI, wave2 flywheel, and Stages 1-4 self-improvement suites
+        if: matrix.slice == 'stages'
+        env:
+          DISP_FAST_BUNDLE: require
+          DISP_MEMO_CACHE: '0'
+        run: >-
+          npm test -- --no-file-parallelism
+          test/disp-cli-x86.test.ts
+          test/x86-wave2-flywheel.test.ts
+          test/meta-x86-stage1.test.ts
+          test/meta-x86-stage2.test.ts
+          test/meta-x86-stage3.test.ts
+          test/meta-x86-stage4.test.ts
+
+  # Gate 5a: Wasm soundness proofs (`lib/wasm/proofs*.test.disp`) in straight-eval.
+  target-wasm-proofs:
+    needs: [changes, build-evaluators]
+    if: needs.changes.outputs.target_wasm_proofs == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/2', '2/2']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: evaluator-artifacts
+          path: evaluators/wasm-eval/artifacts/
+      - name: Straight-eval wasm soundness proofs (shard ${{ matrix.shard }})
+        env:
+          DISP_TEST_GROUP: wasm-proofs
           DISP_TEST_SHARD: ${{ matrix.shard }}
+          DISP_EVALUATOR: wasm-eval
+          DISP_OPT_OBJECTIVE: none
+          DISP_FAST_BUNDLE: '0'
+          DISP_VERIFY_CACHE: '0'
+          DISP_GRAPH_CACHE: '0'
+          DISP_X86_CACHE: '0'
           DISP_MEMO_CACHE: '0'
         run: npm test -- test/disp.test.ts
 
-  # Native Cranelift JIT evaluator (`wasm-eval`), Flywheel F0a/F0b auto-compiler,
-  # CLI default checks, and self-hosting native frontend. Reuses the single artifact
-  # built by `build-evaluators` (no duplicate Rust build).
-  wasm-eval:
-    needs: build-evaluators
+  # Gate 5b: Wasm runtime, Cranelift JIT, CLBG, Flywheel F0, defaults, native frontend & self-hosting E2E.
+  target-wasm-runtime:
+    needs: [changes, build-evaluators, fast-cache]
+    if: needs.changes.outputs.target_wasm == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
@@ -174,19 +413,19 @@ jobs:
           path: evaluators/wasm-eval/artifacts/
       - name: Ensure wasm-cli is executable
         run: chmod +x evaluators/wasm-eval/artifacts/wasm-cli
-      - name: Restore x86-bootstrap & pure-wasm cache
-        uses: actions/cache@v4
+      - uses: actions/download-artifact@v8
         with:
-          path: |
-            .disp-cache/x86-bootstrap
-            .disp-cache/modart
-            .disp-cache/refinements
-            .disp-cache/verify-cache.json
-          key: disp-x86-bootstrap-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('core/kernel.lock.json', 'lib/x86/*.disp', 'lib/frontend/*.disp', 'lib/flywheel/core_extract.disp', 'lib/wasm/fo_compiler.disp') }}
-          restore-keys: |
-            disp-x86-bootstrap-v1-${{ runner.os }}-${{ runner.arch }}-
-      - name: Test (wasm-eval, flywheel F0, defaults, native frontend, self-hosting E2E)
+          name: fast-x86-bundle
+          path: .disp-cache/fast-bundle/
+      - name: Wasm runtime Disp tests (`lib/wasm/wasm.test.disp`)
         env:
+          DISP_TEST_GROUP: wasm-runtime
+          DISP_FAST_BUNDLE: require
+          DISP_MEMO_CACHE: '0'
+        run: npm test -- test/disp.test.ts
+      - name: Cranelift JIT, CLBG, Flywheel F0, defaults, native frontend & self-hosting E2E
+        env:
+          DISP_FAST_BUNDLE: require
           DISP_MEMO_CACHE: '0'
         run: >-
           npm test -- --no-file-parallelism
@@ -198,20 +437,90 @@ jobs:
           test/run-defaults.test.ts
           test/native-frontend.test.ts
           test/self-hosting-e2e.test.ts
-          test/x86-phases-1-4.test.ts
-          test/x86-integration.test.ts
-          test/x86-self-improve.test.ts
-          test/disp-cli-x86.test.ts
-          test/x86-wave2-flywheel.test.ts
-          test/meta-x86-stage1.test.ts
-          test/meta-x86-stage2.test.ts
-          test/meta-x86-stage3.test.ts
 
-  # Branch protection requires this job by name. It passes only when every job passed,
-  # or was skipped solely because `changes` said the PR does not touch code/tests/evaluators.
-  # It runs on failure and cancellation too, so it never reads as skipped (which GitHub counts as passed).
+  # Gate 6a: Typecheck, doc lint, and remaining TS unit suites on the sealed fast x86 bundle.
+  lang-unit:
+    needs: [changes, build-evaluators, fast-cache]
+    if: needs.changes.outputs.lang == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: evaluator-artifacts
+          path: evaluators/wasm-eval/artifacts/
+      - name: Ensure wasm-cli is executable
+        run: chmod +x evaluators/wasm-eval/artifacts/wasm-cli
+      - uses: actions/download-artifact@v8
+        with:
+          name: fast-x86-bundle
+          path: .disp-cache/fast-bundle/
+      - name: Typecheck
+        run: npx tsc --noEmit
+      - name: Doc annotations in checked modules
+        run: npx tsx scripts/lint-doc-annotations.ts --strict --only checked
+      - name: Language, syntax, parser, frontend & stdlib TS unit tests
+        env:
+          DISP_FAST_BUNDLE: require
+          DISP_MEMO_CACHE: '0'
+          VITEST_EXCLUDE: >-
+            test/disp.test.ts,test/host-bridge-soundness.test.ts,test/p1-kernel-trust-chain.test.ts,test/soundness-pin.test.ts,test/t1-bootstrap-cert.test.ts,test/power-hierarchy.test.ts,test/checked.test.ts,test/contextual-worlds.test.ts,test/world-bootstrap.test.ts,test/eval-wasm-eval.test.ts,test/clbg-simd.test.ts,test/clbg-mt.test.ts,test/flywheel.test.ts,test/flywheel-upgrades.test.ts,test/flywheel-f0.test.ts,test/run-defaults.test.ts,test/native-frontend.test.ts,test/self-hosting-e2e.test.ts,test/bridge4.test.ts,test/kernel-opt.test.ts,test/flywheel-apps.test.ts,test/flywheel-f1.test.ts,test/flywheel-fundamental.test.ts,test/flywheel-next4.test.ts,test/checker-opt.test.ts,test/repr-opt.test.ts,test/x86-model.test.ts,test/x86-isa-ext.test.ts,test/x86-phases-1-4.test.ts,test/x86-integration.test.ts,test/x86-self-improve.test.ts,test/disp-cli-x86.test.ts,test/x86-wave2-flywheel.test.ts,test/meta-x86-stage1.test.ts,test/meta-x86-stage2.test.ts,test/meta-x86-stage3.test.ts,test/meta-x86-stage4.test.ts
+        run: npm test
+
+  # Gate 6b: Language, syntax, frontend, stdlib, search, and theory `.test.disp` suites on the sealed fast x86 bundle.
+  lang-disp:
+    needs: [changes, build-evaluators, fast-cache]
+    if: needs.changes.outputs.lang == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/2', '2/2']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: evaluator-artifacts
+          path: evaluators/wasm-eval/artifacts/
+      - uses: actions/download-artifact@v8
+        with:
+          name: fast-x86-bundle
+          path: .disp-cache/fast-bundle/
+      - name: Language & stdlib Disp suites (shard ${{ matrix.shard }}, fast sealed x86 bundle)
+        env:
+          DISP_TEST_GROUP: lang
+          DISP_TEST_SHARD: ${{ matrix.shard }}
+          DISP_FAST_BUNDLE: require
+          DISP_MEMO_CACHE: '0'
+        run: npm test -- test/disp.test.ts
+
+  # Branch protection requires this job by name. It passes only when every enabled gate passed
+  # and every skipped gate was explicitly skipped by its corresponding `changes` output.
   check:
-    needs: [changes, build-evaluators, unit, disp-suite, wasm-eval]
+    needs:
+      - changes
+      - build-evaluators
+      - fast-cache
+      - host-trust
+      - presheaves
+      - target-x86-proofs
+      - target-x86-runtime
+      - target-wasm-proofs
+      - target-wasm-runtime
+      - lang-unit
+      - lang-disp
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -220,7 +529,31 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
-          code=$(jq -r '.changes.outputs.code // ""' <<<"$NEEDS")
-          bad=$(jq -r --arg code "$code" 'to_entries[] | select(.value.result != "success" and (.key == "changes" or .value.result != "skipped" or $code != "false")) | .key' <<<"$NEEDS")
-          if [ -n "$bad" ]; then echo "not passed: $(echo $bad)"; exit 1; fi
-          echo "code=$code: all passed"
+          bad=$(jq -r '
+            .changes.outputs as $o |
+            {
+              "changes": "true",
+              "build-evaluators": ($o.code // "true"),
+              "fast-cache": ($o.code // "true"),
+              "host-trust": ($o.host_trust // "true"),
+              "presheaves": ($o.presheaves // "true"),
+              "target-x86-proofs": ($o.target_x86_proofs // "true"),
+              "target-x86-runtime": ($o.target_x86 // "true"),
+              "target-wasm-proofs": ($o.target_wasm_proofs // "true"),
+              "target-wasm-runtime": ($o.target_wasm // "true"),
+              "lang-unit": ($o.lang // "true"),
+              "lang-disp": ($o.lang // "true")
+            } as $expected |
+            to_entries[] |
+            select(
+              .value.result != "success" and
+              ((.value.result == "skipped" and ($expected[.key] == "false")) | not)
+            ) |
+            "\(.key)=\(.value.result) (expected=\($expected[.key]))"
+          ' <<<"$NEEDS")
+          if [ -n "$bad" ]; then
+            echo "Failed or unexpectedly skipped gates:"
+            printf '%s\n' "$bad"
+            exit 1
+          fi
+          echo "All enabled gates passed."
