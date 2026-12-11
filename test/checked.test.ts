@@ -966,4 +966,42 @@ raw {
       bad_branch : InfTree := InfTree.Branch({_n} => InfTree.Leaf)
     `)).toThrow(/InfTree\.Branch \(/)
   }, 120000)
+
+  it("verifyViaEffRoot reclaims seedEffRoot scratch nodes immediately after verifying each module", () => {
+    const statsFn = (session as unknown as { stats?: () => { nodes?: number; free?: number } }).stats
+    if (!session.beginScope || !session.endScope || !statsFn) return
+    const dir = mkdtempSync(join(tmpdir(), "disp-eff-scope-"))
+    try {
+      const warmMod = join(dir, "warm.disp")
+      writeFileSync(warmMod, `open use "${LIB}/surface.disp"\nopen use "${LIB}/nat.disp"\nw : Nat := 0\n`)
+      parseProgram(`open use "${warmMod}"\n`, join(dir, "warm_root.disp"), { session, verifyReplay: true })
+
+      const before = statsFn.call(session)
+      const beforeLive = (before.nodes ?? 0) - (before.free ?? 0)
+
+      const proofMod = join(dir, "proof_scope.disp")
+      writeFileSync(
+        proofMod,
+        `open use "${LIB}/surface.disp"
+open use "${LIB}/nat.disp"
+rec my_add : {a : Nat, b : Nat} -> Nat :=>
+  if (is_zero(a)) { b } else { succ(my_add(nat_pred(a), b)) }
+rec my_add_zero : {a : Nat} -> Eq(my_add(a, 0), a) :=>
+  if (is_zero(a)) { qed } else { my_add_zero(nat_pred(a)) }
+rec my_add_succ : {a : Nat, b : Nat} -> Eq(my_add(a, succ(b)), succ(my_add(a, b))) :=>
+  if (is_zero(a)) { qed } else { my_add_succ(nat_pred(a), b) }
+`,
+      )
+      parseProgram(`open use "${proofMod}"\n`, join(dir, "proof_root.disp"), { session, verifyReplay: true })
+
+      const after = statsFn.call(session)
+      const afterLive = (after.nodes ?? 0) - (after.free ?? 0)
+      const retainedDelta = afterLive - beforeLive
+      // Without scoping `seedEffRoot`, verifying these 3 recursive Nat entries retains ~477k scratch nodes.
+      // With `verifyViaEffRoot` scoped around both `seedCertGen` and `seedEffRoot`, only the module exports survive.
+      expect(retainedDelta).toBeLessThan(100_000)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 120000)
 })
