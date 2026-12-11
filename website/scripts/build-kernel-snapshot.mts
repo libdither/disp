@@ -16,16 +16,16 @@ const repoRoot = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/,
 // Mirror the browser's import.meta.glob roots: every .disp file under core/,
 // lib/, and archive/live-kernel/, keyed by its virtual (repo-relative) path.
 const vfs = new Map<string, string>()
-const walk = (dir: string): void => {
+const walk = (dir: string, includeLockJson = false): void => {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     if (e.name.startsWith('__site_example_')) continue // validate-examples.mts temp files (excluded from the vfs glob too)
     const p = join(dir, e.name)
-    if (e.isDirectory()) walk(p)
-    else if (e.isFile() && e.name.endsWith('.disp'))
+    if (e.isDirectory()) walk(p, false)
+    else if (e.isFile() && (e.name.endsWith('.disp') || (includeLockJson && e.name.endsWith('.lock.json'))))
       vfs.set(p.slice(repoRoot.length), readFileSync(p, 'utf-8'))
   }
 }
-walk(join(repoRoot, 'core'))
+walk(join(repoRoot, 'core'), true)
 walk(join(repoRoot, 'lib'))
 walk(join(repoRoot, 'archive', 'live-kernel'))
 vfs.set('/IDEAS.disp', readFileSync(join(repoRoot, 'IDEAS.disp'), 'utf-8'))

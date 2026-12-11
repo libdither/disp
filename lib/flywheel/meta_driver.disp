@@ -552,9 +552,21 @@ raw meta_try_faster_art := {base_outs, samples, require_cert, llm_fo, llm_code, 
 		}
 	}
 
-/// Compile, parity-check, TV-validate, and race `emit_opt` / `emit_raw` / `emit_memo` for one LLM `FO_IR`.
+/// Extract an optional second markdown fence (e.g. a Disp proof / lemma block) from an LLM response.
+/// Returns `pair("Some", code)` when >= 2 fences are present, else `pair("None", t)`.
+raw meta_extract_proof_fence := {text} => {
+	let fs := meta_extract_disp_fences(text)
+	if (fs.is_nil || fs.tail.is_nil) { pair("None", t) }
+	else { pair("Some", fs.tail.head) }
+}
+
+/// Compile, parity-check, TV-validate, and race `emit_opt` / `emit_raw` / `emit_memo` for one LLM `FO_IR`,
+/// with an optional `core/kernel.disp` (`t0-root`) algorithmic equivalence certifier `verify_kernel`
+/// (`t` = disabled, else `{base_mod, llm_fo} => Bool`). When `Fo.verify_opt_mod` cannot certify an
+/// algorithmic rewrite (e.g. `slow_rev -> rev_acc` or `linmem` transforms), `verify_kernel` can upgrade
+/// `llm_fo_cert` via a pinned `check_module_eff` proof while keeping full x86 TV validation downstream.
 /// Returns `IO(Ok(pair(winner, ce_pool)) | Err(pair(failure_msg, ce_pool)))`.
-raw meta_eval_llm_fo := {tools, base_mod, base_cert, base_outs, samples, require_cert, round_num, llm_code, llm_fo, ce_pool} => {
+raw meta_eval_llm_fo_with_kernel := {tools, verify_kernel, base_mod, base_cert, base_outs, samples, require_cert, round_num, llm_code, llm_fo, ce_pool} => {
 	let emit_raw := MetaTools.emit_raw(tools)
 	let emit_opt := MetaTools.emit_opt(tools)
 	let emit_memo := MetaTools.emit_memo(tools)
@@ -562,15 +574,20 @@ raw meta_eval_llm_fo := {tools, base_mod, base_cert, base_outs, samples, require
 	let verify_x86 := MetaTools.verify_x86(tools)
 	let verify_x86_memo := MetaTools.verify_x86_memo(tools)
 	let id_remap := meta_id_remap(base_mod)
+	let fo_struct_cert := base_cert && verify_opt(base_mod, llm_fo, id_remap) == true
+	let alg_kernel_cert :=
+		if (fo_struct_cert) { false }
+		else if (is_leaf(verify_kernel)) { false }
+		else { base_cert && verify_kernel(base_mod, llm_fo) == true }
 	let llm_fo_cert :=
+		fo_struct_cert || alg_kernel_cert ||
 		base_cert && (
-			verify_opt(base_mod, llm_fo, id_remap) == true ||
 			fw_verify_alg_equiv(verify_opt, base_mod, llm_fo) ||
 			fw_verify_linmem_opt(verify_opt, base_mod, llm_fo)
 		)
 	let opt_art := emit_opt(llm_fo)
 	let raw_art := emit_raw(llm_fo)
-	let memo_art := emit_memo(llm_fo)
+	let memo_art := if (emit_memo == emit_opt) { opt_art } else { emit_memo(llm_fo) }
 	let opt_cert := llm_fo_cert && verify_x86(llm_fo, opt_art.fst, opt_art.snd) == true
 	br_opt <- meta_bench_samples_median3(opt_art.fst, opt_art.snd, samples)
 	if (br_opt.fst != "Ok") {
@@ -589,15 +606,16 @@ raw meta_eval_llm_fo := {tools, base_mod, base_cert, base_outs, samples, require
 			])
 			IO.pure(pair("Err", pair(msg, ce1)))
 		} else if (require_cert && not(opt_cert) && not(llm_fo_cert)) {
-			IO.pure(pair("Err", pair("parity ok but Fo.verify_opt_mod / x86 TV certification failed", ce_pool)))
+			IO.pure(pair("Err", pair("parity ok but Fo.verify_opt_mod / kernel / x86 TV certification failed", ce_pool)))
 		} else {
 			let r_str := raw_nat_to_str(round_num)
-			let opt_win := MetaWinner.new(raw_str_concat(["llm_r", r_str, "+x86_opt"]), llm_fo, llm_code, opt_art.fst, opt_art.snd, opt_cyc, opt_cert)
-			win1 <- meta_try_faster_art(base_outs, samples, require_cert, llm_fo, llm_code, raw_str_concat(["llm_r", r_str, "+x86_raw"]), raw_art, llm_fo_cert, opt_win)
+			let tag_alg := if (alg_kernel_cert) { "+t0_alg" } else { "" }
+			let opt_win := MetaWinner.new(raw_str_concat(["llm_r", r_str, tag_alg, "+x86_opt"]), llm_fo, llm_code, opt_art.fst, opt_art.snd, opt_cyc, opt_cert)
+			win1 <- meta_try_faster_art(base_outs, samples, require_cert, llm_fo, llm_code, raw_str_concat(["llm_r", r_str, tag_alg, "+x86_raw"]), raw_art, llm_fo_cert, opt_win)
 			win2 <-
 				if (memo_art.fst != opt_art.fst) {
 					let memo_cert := llm_fo_cert && verify_x86_memo(llm_fo, memo_art.fst, memo_art.snd) == true
-					meta_try_faster_art(base_outs, samples, require_cert, llm_fo, llm_code, raw_str_concat(["llm_r", r_str, "+x86_memo"]), memo_art, memo_cert, win1)
+					meta_try_faster_art(base_outs, samples, require_cert, llm_fo, llm_code, raw_str_concat(["llm_r", r_str, tag_alg, "+x86_memo"]), memo_art, memo_cert, win1)
 				} else {
 					IO.pure(win1)
 				}
@@ -609,6 +627,10 @@ raw meta_eval_llm_fo := {tools, base_mod, base_cert, base_outs, samples, require
 		}
 	}
 }
+
+/// Backwards-compatible wrapper for `meta_eval_llm_fo_with_kernel` with no algorithmic kernel certifier.
+raw meta_eval_llm_fo := {tools, base_mod, base_cert, base_outs, samples, require_cert, round_num, llm_code, llm_fo, ce_pool} =>
+	meta_eval_llm_fo_with_kernel(tools, t, base_mod, base_cert, base_outs, samples, require_cert, round_num, llm_code, llm_fo, ce_pool)
 
 raw let rec meta_llm_cegis_go := {tools, cfg, target, base_outs, base_cyc, samples, failures, best, ce_pool, llm_calls, round} => {
 	let llm_cmd := MetaConfig.llm_cmd(cfg)

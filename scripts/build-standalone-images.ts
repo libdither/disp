@@ -15,7 +15,7 @@ import type { Session } from "../src/eval/types.js"
 import { dumpTreeDag, loadTreeDag, type TreeConstPayload } from "../src/eval/wasm-ast.js"
 import { wasmEvalBackend, type WasmEvalSession } from "../src/eval/wasm-eval.js"
 import { findMainCheckoutRoot } from "../src/eval/worktree.js"
-import { decodeList, encodeList } from "../src/frontend/native_driver.js"
+import { decodeList, encodeList, loadNativeFrontend, runNativeFile } from "../src/frontend/native_driver.js"
 import {
   hashDispCacheKey,
   readX86DiskCacheJson,
@@ -94,8 +94,8 @@ export function buildCliDagImage(session?: WasmEvalSession): BuiltDagImage {
   const allowDisk = x86DiskCacheEnabled() && process.env.DISP_VERIFY_REPLAY !== "1"
   const cacheKey = hashDispCacheKey(
     DEFAULT_ROOT,
-    "cli-dag-image",
-    [...CLI_FRONTEND_FILES, "lib/frontend/cli.disp"],
+    "cli-dag-image-v2",
+    [...CLI_FRONTEND_FILES, "lib/frontend/cli.disp", "core/kernel.disp"],
     [[...CLI_HOT_FNS].sort().join(",")],
   )
   const cacheFileName = `cli-dag-image-${cacheKey}.json`
@@ -135,11 +135,38 @@ export function buildCliDagImage(session?: WasmEvalSession): BuiltDagImage {
       session: s as unknown as Session<Tree>,
       raw: true,
     })
+    const mainPinned = decls.find(d => d.kind === "Def" && d.name === "cli_main_pinned")
     const mainDecl = decls.find(d => d.kind === "Def" && d.name === "cli_main")
     if (!mainDecl || mainDecl.kind !== "Def") {
       throw new Error("lib/frontend/cli.disp missing required export 'cli_main'")
     }
-    const dag = s.wasmDumpDagImage?.(mainDecl.tree as unknown as number, morphisms)
+    let entryTree = mainDecl.tree
+    if (mainPinned && mainPinned.kind === "Def") {
+      // Pin the authentic native-frontend-compiled `core/kernel.disp` checker & handler stacks
+      // at image build time so standalone `wasm-cli --verify` accepts real `lib/surface.disp`
+      // files while still rejecting any tampered/shadowed `seed_eff_root` or `seed_handler_stack`.
+      const fe = loadNativeFrontend(s as unknown as Session<Tree>, {
+        accelerateWasm: false,
+        accelerateX86: false,
+      })
+      const natKern = runNativeFile(fe, resolve(DEFAULT_ROOT, "core/kernel.disp"))
+      const natCme = natKern.exports.get("check_module_eff")
+      const natFull = natKern.exports.get("H_FULL")
+      const natInd = natKern.exports.get("H_IND")
+      const natBase = natKern.exports.get("H_BASE")
+      const natPure = natKern.exports.get("H_PURE")
+      if (!natCme || !natFull || !natInd || !natBase || !natPure) {
+        throw new Error("core/kernel.disp native compile missing check_module_eff / H_* exports")
+      }
+      const sess = s as unknown as Session<Tree>
+      const B = { remaining: 100_000_000 }
+      let app = sess.apply(mainPinned.tree, natCme, B)
+      app = sess.apply(app, natFull, B)
+      app = sess.apply(app, natInd, B)
+      app = sess.apply(app, natBase, B)
+      entryTree = sess.apply(app, natPure, B)
+    }
+    const dag = s.wasmDumpDagImage?.(entryTree as unknown as number, morphisms)
     if (!dag) throw new Error("wasmDumpDagImage unavailable on session")
     const built: BuiltDagImage = {
       dag,

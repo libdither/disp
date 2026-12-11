@@ -1,0 +1,154 @@
+// ============================================================================
+// Universal Kernel-Checked (`t0-root`) Soundness Laws for `lib/x86/verify.disp`
+// lint-allow-file(no-tree-type, no-raw-tag-pair, max-line-length, max-params)
+// ============================================================================
+// Lifts the core algebraic, separation-logic (`MaskPCM`), register-file,
+// store-forwarding, and canonical-select invariants of the pure-Disp x86-64
+// translation validator (`lib/x86/verify.disp`) into universally quantified
+// theorems verified directly by pinned `core/kernel.disp` (`check_module_eff`).
+
+open use raw "../wasm/u64.disp"
+open use raw "isa.disp"
+open use raw "eval.disp"
+open use raw "verify.disp"
+open use "../surface.disp"
+
+// ---- 1. `MaskPCM` Separation-Logic Non-Aliasing Laws (`tv_mem_disjoint_ex`) ----
+
+/// Irreflexivity: no `(base, off)` cell is ever disjoint from itself (prevents aliasing blind spots)
+tv_mem_disjoint_irrefl : {has_frame : Bool, b : Tree, o : Tree} ->
+	Eq(tv_mem_disjoint_ex(has_frame, b, o, b, o), false) :=> qed
+
+/// Stack frame (`InitR(RSP)`) and `X86TreeCtx` (`InitR(R15)`) are universally disjoint in both directions
+tv_mem_disjoint_rsp_r15 : {has_frame : Bool, o1 : Tree, o2 : Tree} ->
+	Eq(tv_mem_disjoint_ex(has_frame, tv_init_reg(Reg.RSP), o1, tv_init_reg(Reg.R15), o2), true) :=> qed
+
+tv_mem_disjoint_r15_rsp : {has_frame : Bool, o1 : Tree, o2 : Tree} ->
+	Eq(tv_mem_disjoint_ex(has_frame, tv_init_reg(Reg.R15), o1, tv_init_reg(Reg.RSP), o2), true) :=> qed
+
+/// Distinct offsets from the same symbolic base are universally disjoint
+tv_mem_disjoint_distinct_off : {has_frame : Bool, b : Tree, o1 : Tree, o2 : Tree} ->
+	Eq(o1 == o2, false) -> Eq(tv_mem_disjoint_ex(has_frame, b, o1, b, o2), true) :=> {_h} => qed
+
+/// Symmetry of same-base non-aliasing for all `(has_frame, b, o1, o2)`
+tv_mem_disjoint_same_base_sym : {has_frame : Bool, b : Tree, o1 : Tree, o2 : Tree} ->
+	Eq(tv_mem_disjoint_ex(has_frame, b, o1, b, o2), tv_mem_disjoint_ex(has_frame, b, o2, b, o1)) :=>
+	if (o1 == o2) { qed } else { qed }
+
+/// Symmetry of non-escaping private frame (`has_frame = true`) for `RSP` vs any arbitrary base `b`
+tv_mem_disjoint_frame_sym : {b : Tree, o1 : Tree, o2 : Tree} ->
+	Eq(tv_mem_disjoint_ex(true, tv_init_reg(Reg.RSP), o1, b, o2),
+		tv_mem_disjoint_ex(true, b, o2, tv_init_reg(Reg.RSP), o1)) :=>
+	if (b == tv_init_reg(Reg.RSP)) {
+		if (o1 == o2) { qed } else { qed }
+	} else if (b == tv_init_reg(Reg.R15)) { qed }
+	else { qed }
+
+/// Symmetry of two-region `tv_mem_disjoint` (`has_frame = false`) for `RSP` vs any base `b`
+tv_mem_disjoint_rsp_sym : {b : Tree, o1 : Tree, o2 : Tree} ->
+	Eq(tv_mem_disjoint(tv_init_reg(Reg.RSP), o1, b, o2), tv_mem_disjoint(b, o2, tv_init_reg(Reg.RSP), o1)) :=>
+	if (b == tv_init_reg(Reg.RSP)) {
+		if (o1 == o2) { qed } else { qed }
+	} else if (b == tv_init_reg(Reg.R15)) { qed }
+	else { qed }
+
+/// Symmetry of two-region `tv_mem_disjoint` (`has_frame = false`) for `R15` vs any base `b`
+tv_mem_disjoint_r15_sym : {b : Tree, o1 : Tree, o2 : Tree} ->
+	Eq(tv_mem_disjoint(tv_init_reg(Reg.R15), o1, b, o2), tv_mem_disjoint(b, o2, tv_init_reg(Reg.R15), o1)) :=>
+	if (b == tv_init_reg(Reg.R15)) {
+		if (o1 == o2) { qed } else { qed }
+	} else if (b == tv_init_reg(Reg.RSP)) { qed }
+	else { qed }
+
+// ---- 2. Symbolic Register-File Read-After-Write & Frame Laws (`tv_reg_get` / `tv_reg_set`) ----
+
+/// Empty register file reads back symbolic initial register `InitR(r)`
+tv_reg_get_empty : {r : Tree} -> Eq(tv_reg_get([], r), tv_init_reg(r)) :=> qed
+
+/// Setting register `r` on an empty register file and reading `r` yields `v`
+tv_reg_get_set_empty : {r : Tree, v : Tree} -> Eq(tv_reg_get(tv_reg_set([], r, v), r), v) :=> qed
+
+/// Setting `r1` on an empty register file never disturbs any distinct `r2`
+tv_reg_get_set_empty_other : {r1 : Tree, r2 : Tree, v : Tree} ->
+	Eq(r1 == r2, false) -> Eq(tv_reg_get(tv_reg_set([], r1, v), r2), tv_init_reg(r2)) :=> {_h} => qed
+
+/// Read-after-write when overwriting the head entry `(r, v0)` of any register file `tl`
+tv_reg_get_set_head : {r : Tree, v0 : Tree, tl : Tree, v : Tree} ->
+	Eq(tv_reg_get(tv_reg_set(cons(pair(r, v0), tl), r, v), r), v) :=> qed
+
+// ---- 3. Symbolic Memory Store-Forwarding & Read-Cache Laws (`tv_mem_get` / `tv_mem_set` / `tv_mem_cache`) ----
+
+/// Store-to-load forwarding on empty memory: `tv_mem_get(tv_mem_set(..., [], effs, b, o, v).fst, b, o) == Some(v)`
+tv_mem_get_set_empty : {has_frame : Bool, effs : Tree, b : Tree, o : Tree, v : Tree} ->
+	Eq(tv_mem_get(tv_mem_set(has_frame, [], effs, b, o, v).fst, b, o), pair("Some", v)) :=> qed
+
+/// Store-to-load forwarding after overwriting/preserving a single-entry memory `[(b0, o0) -> (v0, d0)]`
+tv_mem_get_set_single : {has_frame : Bool, effs : Tree, b0 : Tree, o0 : Tree, v0 : Tree, d0 : Bool, b : Tree, o : Tree, v : Tree} ->
+	Eq(tv_mem_get(tv_mem_set(has_frame, [pair(pair(b0, o0), pair(v0, d0))], effs, b, o, v).fst, b, o), pair("Some", v)) :=>
+	if (b0 == b && o0 == o) { qed }
+	else if (tv_mem_disjoint_ex(has_frame, b, o, b0, o0)) { qed }
+	else { qed }
+
+/// Read-cache read-after-cache law: `tv_mem_get(tv_mem_cache(mem, b, o, v), b, o) == Some(v)` for ALL `mem`
+tv_mem_get_cache_same : {mem : Tree, b : Tree, o : Tree, v : Tree} ->
+	Eq(tv_mem_get(tv_mem_cache(mem, b, o, v), b, o), pair("Some", v)) :=> qed
+
+/// Read-cache frame law (distinct base): caching `(b1, o1)` never disturbs reads of `(b2, o2)` when `b1 != b2`
+tv_mem_get_cache_other_base : {b1 : Tree, o1 : Tree, b2 : Tree, o2 : Tree, v : Tree, v2 : Tree, d2 : Bool} ->
+	Eq(b1 == b2, false) ->
+	Eq(tv_mem_get(tv_mem_cache([pair(pair(b2, o2), pair(v2, d2))], b1, o1, v), b2, o2), pair("Some", v2)) :=> {_h} => qed
+
+/// Read-cache frame law (distinct offset): caching `(b, o1)` never disturbs reads of `(b, o2)` when `o1 != o2`
+tv_mem_get_cache_other_off : {b : Tree, o1 : Tree, o2 : Tree, v : Tree, v2 : Tree, d2 : Bool} ->
+	Eq(o1 == o2, false) ->
+	Eq(tv_mem_get(tv_mem_cache([pair(pair(b, o2), pair(v2, d2))], b, o1, v), b, o2), pair("Some", v2)) :=> {_h} => qed
+
+// ---- 4. Condition-Code Negation & Canonical `CMov` Normalization Laws ----
+
+/// Condition-code negation is an exact involution across all 10 x86-64 `Cond` variants
+tv_cond_negate_inv_all :
+	Eq(
+		tv_cond_negate(tv_cond_negate(Cond.E)) == Cond.E &&
+		tv_cond_negate(tv_cond_negate(Cond.NE)) == Cond.NE &&
+		tv_cond_negate(tv_cond_negate(Cond.B)) == Cond.B &&
+		tv_cond_negate(tv_cond_negate(Cond.AE)) == Cond.AE &&
+		tv_cond_negate(tv_cond_negate(Cond.BE)) == Cond.BE &&
+		tv_cond_negate(tv_cond_negate(Cond.A)) == Cond.A &&
+		tv_cond_negate(tv_cond_negate(Cond.L)) == Cond.L &&
+		tv_cond_negate(tv_cond_negate(Cond.GE)) == Cond.GE &&
+		tv_cond_negate(tv_cond_negate(Cond.LE)) == Cond.LE &&
+		tv_cond_negate(tv_cond_negate(Cond.G)) == Cond.G,
+		true
+	) := qed
+
+/// `tv_norm_sel` collapses identical branches unconditionally
+tv_norm_sel_idemp : {cc : Tree, fl : Tree, x : Tree} -> Eq(tv_norm_sel(cc, fl, x, x), x) :=> qed
+
+/// Universal `CMov` negation symmetry across all 5 complementary condition pairs for ALL symbolic `(fl, th, el)`
+tv_make_sel_neg_e  : {fl : Tree, th : Tree, el : Tree} -> Eq(tv_make_sel(Cond.NE, fl, el, th), tv_make_sel(Cond.E, fl, th, el)) :=> if (th == el) { qed } else { qed }
+tv_make_sel_neg_b  : {fl : Tree, th : Tree, el : Tree} -> Eq(tv_make_sel(Cond.AE, fl, el, th), tv_make_sel(Cond.B, fl, th, el)) :=> if (th == el) { qed } else { qed }
+tv_make_sel_neg_be : {fl : Tree, th : Tree, el : Tree} -> Eq(tv_make_sel(Cond.A,  fl, el, th), tv_make_sel(Cond.BE, fl, th, el)) :=> if (th == el) { qed } else { qed }
+tv_make_sel_neg_l  : {fl : Tree, th : Tree, el : Tree} -> Eq(tv_make_sel(Cond.GE, fl, el, th), tv_make_sel(Cond.L, fl, th, el)) :=> if (th == el) { qed } else { qed }
+tv_make_sel_neg_le : {fl : Tree, th : Tree, el : Tree} -> Eq(tv_make_sel(Cond.G,  fl, el, th), tv_make_sel(Cond.LE, fl, th, el)) :=> if (th == el) { qed } else { qed }
+
+/// Additive zero identity laws for symbolic `tv_norm_add`
+tv_norm_add_zero_r : {a : Tree} -> Eq(tv_norm_add(a, pair("Imm", U64.zero)), a) :=> qed
+tv_norm_add_zero_l : {b : Tree} -> Eq(tv_norm_add(pair("Imm", U64.zero), b), b) :=> qed
+
+// ---- 5. Callee-Saved & Immutable `X86TreeCtx` Safety Guards ----
+
+/// Volatile / ABI-reserved registers (`RAX`, `RSP`, `R15`) are never classified as callee-saved hoist slots
+tv_volatile_not_callee_saved :
+	Eq(tv_is_callee_saved(Reg.RAX) || tv_is_callee_saved(Reg.RSP) || tv_is_callee_saved(Reg.R15), false) := qed
+
+/// Mutable arena cursor offset `0` in `X86TreeCtx` is never classified as an immutable hoist offset
+tv_cursor_not_immut_ctx : Eq(tv_is_immut_ctx_off(0), false) := qed
+
+// ---- 6. Symbolic `x86_decode_instr` Operational Semantics Laws ----
+
+/// `Nop` returns `x86_ok` (`pair(true, ...)`) with `pc := succ(pc)`, `halted := false`, and all other state preserved
+x86_decode_nop_law : {pc : Nat, alu : Tree, regs : Tree, fl : Tree, mem : Tree, pc0 : Nat, cs : Tree, vs : Tree, halted : Bool} ->
+	Eq(
+		x86_decode_instr(pc, XInstr.Nop)(alu, XState.new(regs, fl, mem, pc0, cs, vs, halted)),
+		pair(true, XState.new(regs, fl, mem, succ(pc), cs, vs, false))
+	) :=> qed

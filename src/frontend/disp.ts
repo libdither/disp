@@ -32,6 +32,7 @@ function memberToCoreItem(it: RecMember): CoreItem<Expr> {
         headName: it.head?.tag === "var" ? it.head.name : undefined,
         type: it.type,
         value: it.value,
+        ...(it.proof ? { proof: it.proof } : {}),
         docType: it.docType,
         line: it.line,
         endLine: it.endLine,

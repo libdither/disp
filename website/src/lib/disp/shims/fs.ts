@@ -20,7 +20,7 @@
 let modules: Record<string, string> = {}
 try {
   modules = import.meta.glob(
-    ['../../../../../core/**/*.disp', '../../../../../lib/**/*.disp', '../../../../../IDEAS.disp', '../../../../../archive/live-kernel/**/*.disp', '!**/__site_example_*'],
+    ['../../../../../core/**/*.disp', '../../../../../core/*.lock.json', '../../../../../lib/**/*.disp', '../../../../../IDEAS.disp', '../../../../../archive/live-kernel/**/*.disp', '!**/__site_example_*'],
     {
       query: '?raw',
       import: 'default',

@@ -67,6 +67,8 @@ export type CoreItem<SExpr = unknown> =
       headName?: string
       type: SExpr | null
       value: SExpr | null
+      /// Optional explicit kernel proof script (`x : T := v by <proof>`).
+      proof?: SExpr
       docType?: SExpr
       line?: number
       endLine?: number
