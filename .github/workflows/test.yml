@@ -312,6 +312,8 @@ jobs:
         with:
           name: evaluator-artifacts
           path: evaluators/wasm-eval/artifacts/
+      - name: Ensure wasm-cli is executable
+        run: chmod +x evaluators/wasm-eval/artifacts/wasm-cli
       - uses: actions/download-artifact@v8
         with:
           name: fast-x86-bundle
@@ -358,8 +360,42 @@ jobs:
           test/meta-x86-stage3.test.ts
           test/meta-x86-stage4.test.ts
 
-  # Gate 5: Wasm target soundness proofs (straight-eval when wasm/core changed) + Cranelift JIT & flywheel suites.
-  target-wasm:
+  # Gate 5a: Wasm soundness proofs (`lib/wasm/proofs*.test.disp`) in straight-eval.
+  target-wasm-proofs:
+    needs: [changes, build-evaluators]
+    if: needs.changes.outputs.target_wasm_proofs == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/2', '2/2']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: evaluator-artifacts
+          path: evaluators/wasm-eval/artifacts/
+      - name: Straight-eval wasm soundness proofs (shard ${{ matrix.shard }})
+        env:
+          DISP_TEST_GROUP: wasm-proofs
+          DISP_TEST_SHARD: ${{ matrix.shard }}
+          DISP_EVALUATOR: wasm-eval
+          DISP_OPT_OBJECTIVE: none
+          DISP_FAST_BUNDLE: '0'
+          DISP_VERIFY_CACHE: '0'
+          DISP_GRAPH_CACHE: '0'
+          DISP_X86_CACHE: '0'
+          DISP_MEMO_CACHE: '0'
+        run: npm test -- test/disp.test.ts
+
+  # Gate 5b: Wasm runtime, Cranelift JIT, CLBG, Flywheel F0, defaults, native frontend & self-hosting E2E.
+  target-wasm-runtime:
     needs: [changes, build-evaluators, fast-cache]
     if: needs.changes.outputs.target_wasm == 'true'
     runs-on: ubuntu-26.04
@@ -381,18 +417,6 @@ jobs:
         with:
           name: fast-x86-bundle
           path: .disp-cache/fast-bundle/
-      - name: Straight-eval wasm soundness proofs (`lib/wasm/proofs*.test.disp`)
-        if: needs.changes.outputs.target_wasm_proofs == 'true'
-        env:
-          DISP_TEST_GROUP: wasm-proofs
-          DISP_EVALUATOR: wasm-eval
-          DISP_OPT_OBJECTIVE: none
-          DISP_FAST_BUNDLE: '0'
-          DISP_VERIFY_CACHE: '0'
-          DISP_GRAPH_CACHE: '0'
-          DISP_X86_CACHE: '0'
-          DISP_MEMO_CACHE: '0'
-        run: npm test -- test/disp.test.ts
       - name: Wasm runtime Disp tests (`lib/wasm/wasm.test.disp`)
         env:
           DISP_TEST_GROUP: wasm-runtime
@@ -431,6 +455,8 @@ jobs:
         with:
           name: evaluator-artifacts
           path: evaluators/wasm-eval/artifacts/
+      - name: Ensure wasm-cli is executable
+        run: chmod +x evaluators/wasm-eval/artifacts/wasm-cli
       - uses: actions/download-artifact@v8
         with:
           name: fast-x86-bundle
@@ -491,7 +517,8 @@ jobs:
       - presheaves
       - target-x86-proofs
       - target-x86-runtime
-      - target-wasm
+      - target-wasm-proofs
+      - target-wasm-runtime
       - lang-unit
       - lang-disp
     if: always()
@@ -512,7 +539,8 @@ jobs:
               "presheaves": ($o.presheaves // "true"),
               "target-x86-proofs": ($o.target_x86_proofs // "true"),
               "target-x86-runtime": ($o.target_x86 // "true"),
-              "target-wasm": ($o.target_wasm // "true"),
+              "target-wasm-proofs": ($o.target_wasm_proofs // "true"),
+              "target-wasm-runtime": ($o.target_wasm // "true"),
               "lang-unit": ($o.lang // "true"),
               "lang-disp": ($o.lang // "true")
             } as $expected |
