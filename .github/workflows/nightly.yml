@@ -1,0 +1,104 @@
+name: Nightly Straight-Eval Audit
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-straight-eval
+  cancel-in-progress: false
+
+jobs:
+  build-evaluators:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            evaluators/wasm-eval/crate
+      - name: Build wasm-eval
+        run: ./evaluators/wasm-eval/build-native.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: evaluator-artifacts
+          path: evaluators/wasm-eval/artifacts/
+          retention-days: 1
+
+  audit-core-and-lock:
+    needs: build-evaluators
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: evaluator-artifacts
+          path: evaluators/wasm-eval/artifacts/
+      - name: Core export & straight-eval runtime tests
+        run: ./core/verify.sh --export && CORE_EAGER=1 ./core/verify.sh --test
+      - name: Zero-trust fast-cache rebuild & lockfile check
+        env:
+          DISP_OPT_OBJECTIVE: none
+          DISP_FAST_BUNDLE: '0'
+          DISP_MEMO_CACHE: '0'
+        run: npm run opt:fast-cache -- --check-lock
+      - name: Straight-eval host & kernel trust suites
+        env:
+          DISP_OPT_OBJECTIVE: none
+          DISP_FAST_BUNDLE: '0'
+          DISP_VERIFY_CACHE: '0'
+          DISP_GRAPH_CACHE: '0'
+          DISP_MEMO_CACHE: '0'
+        run: >-
+          npm test -- --no-file-parallelism
+          test/host-bridge-soundness.test.ts
+          test/p1-kernel-trust-chain.test.ts
+          test/soundness-pin.test.ts
+          test/t1-bootstrap-cert.test.ts
+          test/power-hierarchy.test.ts
+          test/checked.test.ts
+          test/fast-bundle.test.ts
+          test/disp-groups.test.ts
+
+  audit-disp-straight-eval:
+    needs: build-evaluators
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/4', '2/4', '3/4', '4/4']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: evaluator-artifacts
+          path: evaluators/wasm-eval/artifacts/
+      - name: Full Disp corpus in pure straight-eval (shard ${{ matrix.shard }})
+        env:
+          DISP_TEST_GROUP: all
+          DISP_TEST_SHARD: ${{ matrix.shard }}
+          DISP_OPT_OBJECTIVE: none
+          DISP_FAST_BUNDLE: '0'
+          DISP_VERIFY_REPLAY: '1'
+          DISP_MEMO_CACHE: '0'
+        run: npm test -- test/disp.test.ts

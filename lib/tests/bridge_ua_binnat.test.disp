@@ -1,0 +1,25 @@
+// Kernel-checked `Bridge.equiv_to_ua` transport-agreement tests for `bin_equiv`.
+open use "../surface.disp"
+open use "../presheaf/cubical.disp"
+open use "../presheaf/cubical_kan.disp"
+open use "../presheaf/bridge.disp"
+open use "../nat.disp"
+open use "../search/repr_binnat.disp"
+
+bin_equiv_ua_beta : {n : Nat} ->
+	Eq(
+		Kan.transport(Cube.discrete(Nat), Cube.discrete(BinNat), Bridge.equiv_to_ua(Nat, BinNat, bin_equiv), n),
+		bin_of_nat(n)
+	) :=> qed
+
+test accepts(
+	{n : Nat} -> Eq(
+		Kan.transport(Cube.discrete(Nat), Cube.discrete(BinNat), Bridge.equiv_to_ua(Nat, BinNat, bin_equiv), n),
+		bin_of_nat(n)
+	),
+	{_n} => qed
+) = true
+test Kan.transport(
+	Cube.discrete(Nat), Cube.discrete(BinNat), Bridge.equiv_to_ua(Nat, BinNat, bin_equiv), 13
+) = bin_of_nat(13)
+test bin_equiv_ua_beta(13) = qed

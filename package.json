@@ -22,6 +22,7 @@
     "disp:build": "./scripts/capped.sh tsx scripts/disp.ts build",
     "disp:run": "./scripts/capped.sh tsx scripts/disp.ts run",
     "opt:build": "tsx scripts/opt-build.ts",
+    "opt:fast-cache": "tsx scripts/build-fast-cache.ts",
     "prove": "tsx scripts/prove.ts",
     "build:wasm": "tsx scripts/build-wasm.ts",
     "lint": "tsx scripts/lint.ts --strict",
