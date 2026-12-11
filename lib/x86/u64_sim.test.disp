@@ -1,0 +1,57 @@
+// `x86_fo_mod_hot_instrs` + `x86_sim_fo_mod_x4` & `U64*` word-subset lowering tests (`lib/x86/`).
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+open use "../raw_util.disp"
+open use raw "../wasm/u64.disp"
+open use raw "isa.disp"
+open use raw "eval.disp"
+open use raw "lower.disp"
+open use raw "fo_x86.disp"
+open use raw "sim.disp"
+
+let fo_sel_mod := pair("FoMod", pair([
+	pair("FoFn", pair(pair(2, 0),
+		pair("If", pair(
+			pair("IsTag", pair(0, pair("Var", 0))),
+			pair(pair("Var", 1), pair("Leaf", true))
+		))
+	))
+], 0))
+test nat_lt(0, raw_len(x86_fo_mod_hot_instrs(fo_sel_mod, true))) = true
+test nat_lt(0, x86_sim_fo_mod_x4(X86CpuModel.zen3_prior, fo_sel_mod, true)) = true
+
+// Unboxed `U64Add` / `U64Mul` / `U64Sub` / `U64Lt` / `U64Le` / `U64Eq` lowering in `lib/x86/lower.disp`
+let fo_u64_arith := pair("FoFn", pair(pair(3, 0),
+	pair("If", pair(
+		pair("U64Bool", pair("U64Lt", pair(pair("U64Decode", pair("Var", 0)), pair("U64Decode", pair("Var", 1))))),
+		pair(
+			pair("U64Nat", pair("U64Add", pair(
+				pair("U64Mul", pair(pair("U64Decode", pair("Var", 0)), pair("U64Decode", pair("Var", 1)))),
+				pair("U64Decode", pair("Var", 2))
+			))),
+			pair("U64Nat", pair("U64Sub", pair(pair("U64Decode", pair("Var", 0)), pair("U64Decode", pair("Var", 1)))))
+		)
+	))
+))
+let prog_u64_arith := match x86_lower_fo_fn(fo_u64_arith) { Some(p) => p, _ => [] }
+test x86_exec(prog_u64_arith, [U64.of_nat(6), U64.of_nat(7), U64.of_nat(5)], [], 100) =
+	XStatus.Done(U64.of_nat(47), [])
+test x86_exec(prog_u64_arith, [U64.of_nat(9), U64.of_nat(4), U64.of_nat(5)], [], 100) =
+	XStatus.Done(U64.of_nat(5), [])
+
+let fo_u64_le_eq := pair("FoFn", pair(pair(2, 0),
+	pair("If", pair(
+		pair("U64Bool", pair("U64Eq", pair(pair("U64Decode", pair("Var", 0)), pair("U64Decode", pair("Var", 1))))),
+		pair(
+			pair("Const", 100),
+			pair("If", pair(
+				pair("U64Bool", pair("U64Le", pair(pair("U64Decode", pair("Var", 0)), pair("U64Decode", pair("Var", 1))))),
+				pair(pair("Const", 200), pair("Const", 300))
+			))
+		)
+	))
+))
+let prog_u64_le_eq := match x86_lower_fo_fn(fo_u64_le_eq) { Some(p) => p, _ => [] }
+test x86_exec(prog_u64_le_eq, [U64.of_nat(5), U64.of_nat(5)], [], 100) = XStatus.Done(U64.of_nat(100), [])
+test x86_exec(prog_u64_le_eq, [U64.of_nat(3), U64.of_nat(5)], [], 100) = XStatus.Done(U64.of_nat(200), [])
+test x86_exec(prog_u64_le_eq, [U64.of_nat(8), U64.of_nat(5)], [], 100) = XStatus.Done(U64.of_nat(300), [])

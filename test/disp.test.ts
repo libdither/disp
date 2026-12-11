@@ -1,7 +1,6 @@
 // Disp language tests: runs all *.test.disp files through the parser/driver.
 
 import { afterAll, describe, it, expect } from "vitest"
-import { readdirSync } from "node:fs"
 import { join } from "node:path"
 import { createOptInstaller, runFile } from "../src/run.js"
 import { collectSessionRoots } from "../src/compile.js"
@@ -10,6 +9,7 @@ import { GraphStore, DEFAULT_GRAPH_DIR } from "../src/graph/store.js"
 import { loadMemoCache, memoCacheEnabled, memoCacheStamp, primaryMemoCacheDir, saveMemoCache } from "../src/eval/memo-cache.js"
 import type { Session } from "../src/eval/types.js"
 import type { Tree } from "../src/eval/eager.js"
+import { filterDispTestFiles, findDispTestFiles, lptShard } from "./disp-groups.js"
 
 const testsDir = join(import.meta.dirname, "..", "lib")
 
@@ -53,67 +53,16 @@ let peakNodes = 0
 let finalNodes = 0
 let finalFree = 0
 
-// Recursively find all .test.disp files under lib/ (lib/kernel/, lib/tests/, ...).
-function findTestFiles(dir: string, rel = ""): string[] {
-  const entries = readdirSync(dir, { withFileTypes: true })
-  const out: string[] = []
-  for (const e of entries) {
-    const p = rel ? `${rel}/${e.name}` : e.name
-    if (e.isDirectory()) out.push(...findTestFiles(join(dir, e.name), p))
-    else if (e.name.endsWith(".test.disp")) out.push(p)
-  }
-  return out
-}
-// Relative runtime weights (measured CI cold seconds) for LPT sharding so CI shards
-// finish evenly instead of stacking heavy proof files onto one shard.
-const FILE_WEIGHTS: Record<string, number> = {
-  "tests/x86_pcm_proofs.test.disp": 1400,
-  "tests/presheaf_ext.test.disp": 545,
-  "search/repr_binnat.test.disp": 490,
-  "x86/proofs.test.disp": 430,
-  "tests/cubical.test.disp": 350,
-  "wasm/proofs_loops.test.disp": 305,
-  "x86/proofs_fo.test.disp": 290,
-  "tests/presheaf.test.disp": 280,
-  "wasm/proofs.test.disp": 275,
-  "tests/presheaf_laws.test.disp": 150,
-  "search/repr_difflist.test.disp": 110,
-  "bench/verify_pilot.test.disp": 110,
-  "domain.test.disp": 100,
-  "search/refine.test.disp": 95,
-  "search/scorer.test.disp": 70,
-  "std.test.disp": 70,
-  "tests/contextual_worlds.test.disp": 55,
-  "x86/proofs_opt.test.disp": 50,
-  "tests/posthoc_check.test.disp": 45,
-  "tests/core_stack.test.disp": 35,
-  "tests/path.test.disp": 30,
-  "wasm/wasm.test.disp": 15,
-  "theories/theories.test.disp": 10,
-  "syntax/lens_proofs.test.disp": 10,
-}
+// DISP_TEST_GROUP=all|x86|x86-proofs|x86-runtime|wasm|wasm-proofs|wasm-runtime|presheaves|lang
+const groupSpec = process.env.DISP_TEST_GROUP ?? "all"
 
-function lptShard(files: string[], idx1: number, count: number): string[] {
-  if (count <= 1) return files
-  const buckets: string[][] = Array.from({ length: count }, () => [])
-  const loads = new Array<number>(count).fill(0)
-  const weighted = [...files].sort((a, b) => (FILE_WEIGHTS[b] ?? 5) - (FILE_WEIGHTS[a] ?? 5) || a.localeCompare(b))
-  for (const f of weighted) {
-    let best = 0
-    for (let i = 1; i < count; i++) if (loads[i]! < loads[best]!) best = i
-    buckets[best]!.push(f)
-    loads[best]! += FILE_WEIGHTS[f] ?? 5
-  }
-  return buckets[idx1 - 1]!.sort()
-}
-
-// DISP_TEST_SHARD=i/n (1-based): run the i-th balanced slice of the sorted file list.
+// DISP_TEST_SHARD=i/n (1-based): run the i-th balanced slice of the selected group's file list.
 const shardSpec = process.env.DISP_TEST_SHARD
 const shardMatch = shardSpec?.match(/^(\d+)\/(\d+)$/)
 if (shardSpec && !shardMatch) throw new Error(`DISP_TEST_SHARD must be i/n (got '${shardSpec}')`)
 const [shardIdx, shardCount] = shardMatch ? [Number(shardMatch[1]), Number(shardMatch[2])] : [1, 1]
 if (shardIdx < 1 || shardIdx > shardCount) throw new Error(`DISP_TEST_SHARD(out, of) range: ${shardSpec}`)
-const testFiles = lptShard(findTestFiles(testsDir).sort(), shardIdx, shardCount)
+const testFiles = lptShard(filterDispTestFiles(findDispTestFiles(testsDir), groupSpec), shardIdx, shardCount)
 
 // --- Persistent reduction cache (rust-eager-native snapshots). ---
 // Every test always RUNS; what persists across runs is the evaluator's arena +
@@ -123,7 +72,10 @@ const testFiles = lptShard(findTestFiles(testsDir).sort(), shardIdx, shardCount)
 // which the stamp encodes (a hash of the addon binary): a stale or foreign
 // snapshot is refused and the run proceeds cold. Per-shard snapshot files (the
 // shards run disjoint suites); DISP_MEMO_CACHE=0 disables.
-const shardName = `memo-${shardIdx}of${shardCount}.bin`
+const groupSlug = groupSpec.replace(/[^a-z0-9_-]+/gi, "_")
+const shardName = groupSpec === "all"
+  ? `memo-${shardIdx}of${shardCount}.bin`
+  : `memo-${groupSlug}-${shardIdx}of${shardCount}.bin`
 const memoPath = join(primaryMemoCacheDir(), shardName)
 const memoStamp = memoCacheEnabled() && sharedSession?.loadSnapshot ? memoCacheStamp(backendName) : null
 const cacheLoad = memoStamp
