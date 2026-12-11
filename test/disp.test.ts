@@ -64,32 +64,33 @@ function findTestFiles(dir: string, rel = ""): string[] {
   }
   return out
 }
-// Relative runtime weights for LPT (longest-processing-time-first) sharding so CI shards
+// Relative runtime weights (measured CI cold seconds) for LPT sharding so CI shards
 // finish evenly instead of stacking heavy proof files onto one shard.
 const FILE_WEIGHTS: Record<string, number> = {
-  "wasm/proofs.test.disp": 395,
-  "wasm/proofs_loops.test.disp": 395,
-  "tests/cubical.test.disp": 340,
-  "search/repr_binnat.test.disp": 290,
-  "tests/presheaf.test.disp": 240,
-  "tests/presheaf_ext.test.disp": 240,
-  "x86/proofs_opt.test.disp": 85,
-  "x86/proofs.test.disp": 80,
-  "x86/proofs_fo.test.disp": 55,
-  "domain.test.disp": 85,
-  "tests/core_stack.test.disp": 65,
-  "theories/theories.test.disp": 60,
-  "bench/verify_pilot.test.disp": 55,
-  "syntax/lens_proofs.test.disp": 55,
-  "syntax/cst_proofs.test.disp": 50,
-  "syntax/ext_proofs.test.disp": 45,
-  "tests/path.test.disp": 45,
-  "tests/gadt.test.disp": 40,
-  "tests/refuter.test.disp": 35,
-  "std.test.disp": 30,
-  "tests/by_example.test.disp": 25,
-  "tests/record.test.disp": 20,
-  "syntax/vm.test.disp": 20,
+  "tests/x86_pcm_proofs.test.disp": 1085,
+  "tests/presheaf_ext.test.disp": 545,
+  "search/repr_binnat.test.disp": 490,
+  "x86/proofs.test.disp": 430,
+  "tests/cubical.test.disp": 350,
+  "wasm/proofs_loops.test.disp": 305,
+  "x86/proofs_fo.test.disp": 290,
+  "tests/presheaf.test.disp": 280,
+  "wasm/proofs.test.disp": 275,
+  "tests/presheaf_laws.test.disp": 150,
+  "search/repr_difflist.test.disp": 110,
+  "bench/verify_pilot.test.disp": 110,
+  "domain.test.disp": 100,
+  "search/refine.test.disp": 95,
+  "search/scorer.test.disp": 70,
+  "std.test.disp": 70,
+  "tests/contextual_worlds.test.disp": 55,
+  "x86/proofs_opt.test.disp": 50,
+  "tests/posthoc_check.test.disp": 45,
+  "tests/core_stack.test.disp": 35,
+  "tests/path.test.disp": 30,
+  "wasm/wasm.test.disp": 15,
+  "theories/theories.test.disp": 10,
+  "syntax/lens_proofs.test.disp": 10,
 }
 
 function lptShard(files: string[], idx1: number, count: number): string[] {
