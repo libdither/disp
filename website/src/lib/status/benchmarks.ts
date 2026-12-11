@@ -3,7 +3,7 @@
 export type FamilyId = 'disp' | 'verified' | 'systems' | 'functional' | 'compiled-gc' | 'jit' | 'scripting'
 export type DomainId = 'd1' | 'd2' | 'd3' | 'd4' | 'd5'
 export type QualityId = 'balance' | 'speed' | 'memory' | 'conciseness' | 'web' | 'startup' | 'trust'
-export type FrontierPlotId = 'd1-ss' | 'd1-sm' | 'd2-web' | 'd4-start' | 'd5-ver'
+export type FrontierPlotId = 'overall' | 'speed-all' | 'd1-ss' | 'd1-sm' | 'd3-sm' | 'd2-web' | 'd4-start' | 'd5-ver'
 
 export type EvidenceRef =
   | {
@@ -93,6 +93,8 @@ export interface BenchmarkVariantRow {
   verifSpeed?: number
   speedRatio?: number
   hv: number | null
+  codeUrl?: string
+  sourceFile?: string
   provenance: EvidenceRef
 }
 
