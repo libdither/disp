@@ -5,7 +5,8 @@
 // verifies inline `test` equations and checked annotations, and prints diagnostics via `IO.print`.
 //
 // Runs both purely inside Disp (`IO.run_sandbox`) and standalone in native Rust (`wasm-cli disp-io`).
-// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth)
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth, inline-single-use-lambda)
+raw open use "../../core/kernel.disp"
 raw open use raw "../prelude.disp"
 raw open use raw "../nat.disp"
 raw open use raw "../list.disp"
@@ -109,40 +110,68 @@ raw let rec batch_to_kernel_entries := {xs} =>
 		cons(pair(nm, pair(vt.snd, vt.fst)), batch_to_kernel_entries(xs.tail))
 	}
 
-raw cli_verify_batch := {batch, next_st} => {
+raw let cli_is_pinned_stack := {st} =>
+	st == H_FULL || st == H_IND || st == H_BASE || st == H_PURE
+
+raw let rec cli_pure_proofs := {fuel, xs} =>
+	if (xs.is_nil) { [] }
+	else { cons(ProofOp.Pure_Check(fuel), cli_pure_proofs(fuel, xs.tail)) }
+
+/// Verify a `NeedVerify` batch strictly against the pinned `core/kernel.disp` `check_module_eff`
+/// and pinned handler stacks (`H_PURE`, `H_BASE`, `H_IND`, `H_FULL`, or `stack_of_row(row)`).
+/// Rejects shadowed `seed_eff_root`, unpinned `seed_handler_stack`, or bare `seed_root` unless
+/// `allow_unverified` is explicitly enabled.
+raw cli_verify_batch_opts := {batch, next_st, allow_unverified} => {
 	let bs := fs_bindings(next_st)
 	let es_hit := raw_assoc_lookup(bs, "elab_settings")
+	let entries := batch_to_kernel_entries(batch)
 	if (is_stem(es_hit)) {
 		let es := es_hit.fst
 		let seff := raw_assoc_lookup(es, "seed_eff_root")
 		let shs := raw_assoc_lookup(es, "seed_handler_stack")
-		let ssor := raw_assoc_lookup(es, "seed_stack_of_row")
 		let srow := raw_assoc_lookup(es, "seed_row")
 		let scg := raw_assoc_lookup(es, "seed_cert_gen")
-		let sr := raw_assoc_lookup(es, "seed_root")
 		let sd := raw_assoc_lookup(es, "seed_depth")
 		let sf := raw_assoc_lookup(es, "seed_fuel")
 		let depth := if (is_stem(sd)) { sd.fst } else { 5 }
 		let fuel := if (is_stem(sf)) { sf.fst } else { 16384 }
-		let entries := batch_to_kernel_entries(batch)
-		let has_eff_stack := is_stem(shs) || is_stem(srow) && is_stem(ssor)
+		let has_eff_stack := is_stem(shs) || is_stem(srow)
 		if (is_stem(seff) && is_stem(scg) && has_eff_stack) {
-			let row_full := raw_assoc_lookup(bs, "ROW_FULL")
-			let row := if (is_stem(srow)) { srow.fst } else if (is_stem(row_full)) { row_full.fst } else { [] }
-			let stack := if (is_stem(srow) && is_stem(ssor)) { ssor.fst(row) } else { shs.fst }
-			let check_one := {es_in} => {
-				let co := scg.fst(row, depth, fuel, es_in)
-				is_stem(co) && seff.fst(stack, fuel, es_in, stem_child(co)) == true
+			if (seff.fst != check_module_eff) {
+				pair("Err", "unverified checker provenance: seed_eff_root does not match pinned core/kernel.disp check_module_eff")
+			} else {
+				let row := if (is_stem(srow)) { srow.fst } else { ROW_FULL }
+				let stack := if (is_stem(srow)) { stack_of_row(row) } else { shs.fst }
+				if (not(is_stem(srow)) && not(cli_is_pinned_stack(stack))) {
+					pair("Err", "unverified checker provenance: seed_handler_stack is not a pinned core/kernel.disp handler stack")
+				} else {
+					let check_one := {es_in} => {
+						let co := scg.fst(row, depth, fuel, es_in)
+						is_stem(co) && check_module_eff(stack, fuel, es_in, stem_child(co)) == true
+					}
+					if (check_one(entries) == true) { pair("Ok", raw_len(batch)) }
+					else { pair("Err", raw_str_concat(["kernel verification failed: ", cli_find_failing_entry(check_one, entries)])) }
+				}
 			}
-			if (check_one(entries) == true) { pair("Ok", raw_len(batch)) }
-			else { pair("Err", raw_str_concat(["kernel verification failed: ", cli_find_failing_entry(check_one, entries)])) }
-		} else if (is_stem(sr)) {
-			let check_one := {es_in} => sr.fst(depth, fuel, es_in) == true
-			if (check_one(entries) == true) { pair("Ok", raw_len(batch)) }
-			else { pair("Err", raw_str_concat(["kernel verification failed: ", cli_find_failing_entry(check_one, entries)])) }
-		} else { cli_verify_pred_batch(batch, 0) }
-	} else { cli_verify_pred_batch(batch, 0) }
+		} else if (allow_unverified) {
+			let sr := raw_assoc_lookup(es, "seed_root")
+			if (is_stem(sr)) {
+				let check_one := {es_in} => sr.fst(depth, fuel, es_in) == true
+				if (check_one(entries) == true) { pair("Ok", raw_len(batch)) }
+				else { pair("Err", raw_str_concat(["kernel verification failed: ", cli_find_failing_entry(check_one, entries)])) }
+			} else { cli_verify_pred_batch(batch, 0) }
+		} else {
+			pair("Err", "unverified checker provenance: missing pinned check_module_eff / handler stack in elab_settings")
+		}
+	} else {
+		let fuel := 16384
+		let check_one := {es_in} => check_module_eff(H_PURE, fuel, es_in, cli_pure_proofs(fuel, es_in)) == true
+		if (check_one(entries) == true) { pair("Ok", raw_len(batch)) }
+		else { pair("Err", raw_str_concat(["kernel verification failed: ", cli_find_failing_entry(check_one, entries)])) }
+	}
 }
+
+raw cli_verify_batch := {batch, next_st} => cli_verify_batch_opts(batch, next_st, false)
 
 // ---- 3. Pure-Disp pull-driven module compiler over `lib/io.disp` (`raw mutual`)
 

@@ -136,7 +136,7 @@ open use \"prelude.disp\"     // import",
 
 #rule(
   "field",
-  "field    ::= head? IDENT ((\":\" | \"::\") expr)? ((\":=\" | \":=>\") expr)?
+  "field    ::= head? IDENT ((\":\" | \"::\") expr)? ((\":=\" | \":=>\") expr (\"by\" expr)?)?
 head     ::= expr        // top-level only; one decorator expression",
   "true := t
 id : {A : Type} -> A -> A

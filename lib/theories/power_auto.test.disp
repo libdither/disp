@@ -1,0 +1,62 @@
+// ============================================================================
+// Tests for `lib/theories/power_auto.disp` — Automatic Synthesis Across All 10 Tiers
+// ============================================================================
+// Exercises `power_check` (which synthesizes an `Eff` proof tree via untrusted
+// `power_cert` and verifies it directly through `core/power_kernels.disp`'s
+// `check_power` / `eff_engine`) across all 10 tiers + core fallback + rejections.
+
+open use raw "../../core/primitives.disp"
+open use raw "../../core/eff.disp"
+open use raw "../../core/sym_machine.disp"
+open use "../../core/kernel.disp"
+open use "../../core/power_kernels.disp"
+open use raw "power_auto.disp"
+
+let F := 128
+let D := 4
+
+// Core fallback through `power_check` (`H_FULL` & `H_SUPER`)
+test power_check(TIER_FULL, D, F, Nat, 3) = true
+test power_check(TIER_SUPER, D, F, Fn(Nat, Nat), {n} => succ(n)) = true
+
+// Tier 1: Palmgren Super-Universe (`SuperUniv` & `SubUniv`)
+test power_check(TIER_SUPER, D, F, SuperUniv, Type_0) = true
+test power_check(TIER_SUPER, D, F, SuperUniv, SubUniv(Nat, Bool)) = true
+test power_check(TIER_SUPER, D, F, SubUniv(Nat, Bool), Fn(Nat, Bool)) = true
+test power_check(TIER_SUPER, D, F, Pi(SuperUniv, {X} => Fn(X, X)), {_X, x} => x) = true
+
+// Tier 2: Setzer Predicative Mahlo (`Mahlo` & `SubMahlo`)
+test power_check(TIER_MAHLO, D, F, Mahlo, SuperUniv) = true
+test power_check(TIER_MAHLO, D, F, Mahlo, SubMahlo({X} => Fn(X, X))) = true
+test power_check(TIER_MAHLO, D, F, SubMahlo({X} => X), SuperUniv) = true
+
+// Tier 3: Rathjen Pi_3-Reflecting (`Pi3Univ`)
+test power_check(TIER_PI3, D, F, Pi3Univ, Mahlo) = true
+test power_check(TIER_PI3, D, F, Pi3Univ, SubMahlo({X} => Fn(X, X))) = true
+
+// Tier 4: Impredicative `IProp` (polymorphic `Pi` over `IProp` itself!)
+test power_check(TIER_IMPRED, D, F, IProp, Pi(IProp, {P} => Fn(P, P))) = true
+test power_check(TIER_IMPRED, D, F, Pi(IProp, {P} => Fn(P, P)), {_P, x} => x) = true
+
+// Tier 5: Classical `SetUniv(k)` & Polymorphic Double-Negation Elimination (`LEM`)
+test power_check(TIER_CLASSICAL, D, F, SetUniv(0), IProp) = true
+test power_check(TIER_CLASSICAL, D, F, SetUniv(2), SetUniv(0)) = true
+test power_check(TIER_CLASSICAL, D, F, Pi(IProp, {P} => Fn(Fn(Fn(P, Empty), Empty), P)), {_P} => lem_witness) = true
+
+// Tier 6: Tarski-Grothendieck (`GrothUniv`)
+test power_check(TIER_TG, D, F, GrothUniv(SetUniv(0)), SetUniv(0)) = true
+test power_check(TIER_TG, D, F, GrothUniv(GrothUniv(SetUniv(0))), SetUniv(0)) = true
+
+// Tiers 7..10: Large-Cardinal Hierarchy (`BigMahlo`, `MeasUniv`, `WoodinUniv`, `VopenkaUniv`)
+test power_check(TIER_LC_MAHLO, D, F, BigMahlo, GrothUniv(SetUniv(0))) = true
+test power_check(TIER_MEAS, D, F, MeasUniv, BigMahlo) = true
+test power_check(TIER_WOODIN, D, F, WoodinUniv, MeasUniv) = true
+test power_check(TIER_VOPENKA, D, F, VopenkaUniv, WoodinUniv) = true
+test power_check(TIER_VOPENKA, D, F, VopenkaUniv, GrothUniv(WoodinUniv)) = true
+
+// Negative anti-cheat & strict tier-separation rejections
+test power_check(TIER_VOPENKA, D, F, Empty, t) = false
+test power_check(TIER_SUPER, D, F, Mahlo, SuperUniv) = false
+test power_check(TIER_IMPRED, D, F, Pi(IProp, {P} => Fn(Fn(Fn(P, Empty), Empty), P)), {_P} => lem_witness) = false
+test power_check(TIER_CLASSICAL, D, F, SetUniv(0), SetUniv(0)) = false
+test power_check(TIER_WOODIN, D, F, VopenkaUniv, WoodinUniv) = false

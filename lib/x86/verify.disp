@@ -98,10 +98,10 @@ raw let rec tv_has_rsp_mem := {xs} =>
 		} else { tv_has_rsp_mem(xs.tail) }
 	}
 
-raw let tv_is_immut_ctx_off := {off} =>
+raw tv_is_immut_ctx_off := {off} =>
 	off == TV_CTX_BASE_PTR || off == TV_CTX_BASE_LEN || off == TV_CTX_TCONSTS_PTR || off == TV_CTX_FALSE_ID
 
-raw let tv_is_callee_saved := {r} =>
+raw tv_is_callee_saved := {r} =>
 	r == Reg.RBX || r == Reg.RBP || r == Reg.R12 || r == Reg.R13 || r == Reg.R14
 
 /// Symbolic initial register value constructor (for callers of `tv_mem_disjoint`).
@@ -124,7 +124,7 @@ raw tv_mem_disjoint_ex := {has_frame, b1, o1, b2, o2} => {
 /// Public two-region `MaskPCM` non-aliasing predicate (without non-escaping frame assumption).
 raw tv_mem_disjoint := {b1, o1, b2, o2} => tv_mem_disjoint_ex(false, b1, o1, b2, o2)
 
-raw let tv_cond_negate := {cc} => {
+raw tv_cond_negate := {cc} => {
 	let (ctag, _) := cc
 	if (ctag == "E") { Cond.NE }
 	else if (ctag == "NE") { Cond.E }
@@ -179,12 +179,12 @@ raw let rec tv_div8_exact := {n, q} =>
 raw let tv_sym_init := {hoisted} =>
 	TvSymState.new(hoisted, [], pair("InitF", 0), [], TvEpochs.new(0, 0, 0), [])
 
-raw let rec tv_reg_get := {regs, r} =>
+raw rec tv_reg_get := {regs, r} =>
 	if (regs.is_nil) { pair("InitR", r) }
 	else if (regs.head.fst == r) { regs.head.snd }
 	else { tv_reg_get(regs.tail, r) }
 
-raw let rec tv_reg_set := {regs, r, v} =>
+raw rec tv_reg_set := {regs, r, v} =>
 	if (regs.is_nil) { [pair(r, v)] }
 	else if (regs.head.fst == r) { cons(pair(r, v), regs.tail) }
 	else { cons(regs.head, tv_reg_set(regs.tail, r, v)) }
@@ -198,7 +198,7 @@ raw let tv_init_mem_val := {bv, off, h_ep, s_ep} =>
 		pair("InitM", pair(pair("H", h_ep), pair(bv, off)))
 	}
 
-raw let rec tv_mem_get := {mem, base, off} =>
+raw rec tv_mem_get := {mem, base, off} =>
 	if (mem.is_nil) { pair("None", t) }
 	else {
 		let (k, entry) := mem.head
@@ -226,15 +226,15 @@ raw let rec tv_mem_filter_store := {has_frame, base, off, acc_rev, effs, mem} =>
 		}
 	}
 
-raw let tv_mem_set := {has_frame, mem, effs, base, off, v} => {
+raw tv_mem_set := {has_frame, mem, effs, base, off, v} => {
 	let (kept, effs1) := tv_mem_filter_store(has_frame, base, off, [], effs, mem)
 	pair(cons(pair(pair(base, off), pair(v, true)), kept), effs1)
 }
 
-raw let tv_mem_cache := {mem, base, off, v} =>
+raw tv_mem_cache := {mem, base, off, v} =>
 	cons(pair(pair(base, off), pair(v, false)), mem)
 
-raw let tv_norm_add := {a, b} =>
+raw tv_norm_add := {a, b} =>
 	if (b.fst == "Imm" && b.snd == U64.zero) { a }
 	else if (a.fst == "Imm" && a.snd == U64.zero) { b }
 	else { pair("Op2", pair("Add", pair(a, b))) }
@@ -247,7 +247,7 @@ raw let tv_norm_lea := {bv, iv, scale, disp} =>
 		pair("Lea", pair(bv, pair(iv, pair(scale, disp))))
 	}
 
-raw let tv_norm_sel := {cc, fl, th, el} =>
+raw tv_norm_sel := {cc, fl, th, el} =>
 	if (th == el) { th }
 	else { pair("Sel", pair(pair(cc, fl), pair(th, el))) }
 
@@ -258,7 +258,7 @@ raw let tv_cond_is_neg_half := {cc} => {
 	ctag == "NE" || ctag == "AE" || ctag == "A" || ctag == "GE" || ctag == "G"
 }
 
-raw let tv_make_sel := {cc, fl, th, el} =>
+raw tv_make_sel := {cc, fl, th, el} =>
 	if (tv_cond_is_neg_half(cc)) { tv_norm_sel(tv_cond_negate(cc), fl, el, th) }
 	else { tv_norm_sel(cc, fl, th, el) }
 

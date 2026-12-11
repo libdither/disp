@@ -62,6 +62,10 @@ export function lookupRegisteredFieldType(type: string, field: string): Expr | n
   return owners.get(field)?.get(type)?.fieldType ?? null
 }
 
+export function hasRegisteredField(type: string, field: string): boolean {
+  return Boolean(owners.get(field)?.has(type))
+}
+
 export function registerVariant(
   enumType: string,
   tag: string,

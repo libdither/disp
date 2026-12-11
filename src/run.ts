@@ -147,7 +147,7 @@ export function createOptInstaller(
 }
 
 interface RunResult { defs: number; tests: number; passed: number; failed: { i: number; msg: string; line?: number }[] }
-interface RunOptions { onParseItem?: (item: ParseItemStats) => void; onTestCall?: (fnName: string, args: Tree[]) => void; session?: Session<Tree>; onDecls?: (decls: Decl[]) => void; exposeLocals?: boolean; frontendMode?: "ts" | "native"; allowUnverified?: boolean; verifyReplay?: boolean; graphStore?: GraphStore }
+interface RunOptions { onParseItem?: (item: ParseItemStats) => void; onTestCall?: (fnName: string, args: Tree[]) => void; session?: Session<Tree>; onDecls?: (decls: Decl[]) => void; exposeLocals?: boolean; frontendMode?: "ts" | "native"; allowUnverified?: boolean; verifyReplay?: boolean; checkRoot?: boolean; graphStore?: GraphStore }
 
 export function runFile(path: string, options: RunOptions = {}): RunResult {
   // One fresh session per file: isolates the apply memo / stats (replacing the
@@ -165,6 +165,7 @@ export function runFile(path: string, options: RunOptions = {}): RunResult {
         exposeLocals: options.exposeLocals,
         allowUnverified: options.allowUnverified,
         verifyReplay: options.verifyReplay,
+        checkRoot: options.checkRoot,
         graphStore: options.graphStore,
       })
   options.onDecls?.(decls)
@@ -287,6 +288,7 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
   const strictKernel = args.includes("--strict-kernel")
   // Provenance opt-out & zero-trust receipt replay flags.
   const allowUnverified = args.includes("--allow-unverified")
+  const checkRoot = args.includes("--check-root")
   // Optimization store: install verified Tier-2 Wasm-0/1 views from `.disp-cache/refinements/`.
   // Enabled by default on `wasm-eval` (`x86-latency`); opt out via `--opt-objective=none`,
   // `DISP_OPT_OBJECTIVE=none`, `--no-native-intercept`, or `--verify-replay`.
@@ -325,7 +327,9 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
       recordCosts: Boolean(saveCachePath),
     })
     if (cacheLoad.loaded) console.error(`[memo] warm: ${cacheLoad.path}`)
-    const activeGraphStore = graphCacheEnabled ? new GraphStore(resolveReadStoreDir(graphDir)) : undefined
+    // Always write GraphStore snapshots to the local checkout (or explicit `--graph-dir`),
+    // never into a parent worktree's `.disp-cache/refinements/`.
+    const activeGraphStore = graphCacheEnabled ? new GraphStore(graphDir ? resolve(graphDir) : undefined) : undefined
     // --emit=<binding>: compile the file and print the binding's self-contained
     // ternary blob (definitions inline by construction; see EVALUATOR.md), then exit.
     if (emitName) {
@@ -439,7 +443,7 @@ if (process.argv[1] && process.argv[1].endsWith("run.ts")) {
     let decls: Decl[] = []
     const scoped = session as Session<Tree> & { beginScope?(): void; endScope?(keep: Tree[]): void }
     if (saveCachePath) scoped.beginScope?.()
-    const r = runFile(file, { session, exposeLocals, frontendMode, onDecls: ds => { decls = ds }, onParseItem, onTestCall, allowUnverified, verifyReplay, graphStore: activeGraphStore })
+    const r = runFile(file, { session, exposeLocals, frontendMode, onDecls: ds => { decls = ds }, onParseItem, onTestCall, allowUnverified, verifyReplay, checkRoot, graphStore: activeGraphStore })
     if (optInstaller && optObjective && (explicitOptObjective || optInstaller.installed.length > 0 || optInstaller.skippedStrict.length > 0)) {
       const skipNote = optInstaller.skippedStrict.length > 0 ? `, skipped-strict=${optInstaller.skippedStrict.length}` : ""
       console.error(`[opt] objective=${optObjective}: installed ${optInstaller.installed.length} view(s)${skipNote}${optInstaller.installed.length > 0 ? ` [${optInstaller.installed.join(", ")}]` : ""}`)
