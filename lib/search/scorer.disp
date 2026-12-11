@@ -61,20 +61,20 @@ Case : Type_0 -> Type := {I} => Pair(I, Scorer)
 
 impl Scorer {
 	/// Valid when `T(x)` holds, at cost `cost(x)`
-	of : [A : Type_0] -> {T : A -> Bool, cost : A -> Nat} -> ScorerOf(A) :=> {x} =>
+	of : Implicit({A} => {T : A -> Bool, cost : A -> Nat} -> ScorerOf(A)) :=> {x} =>
 		if (T(x)) { Some(cost(x)) } else { None }
 
 	/// Free for exactly `want`, invalid for anything else
-	exactly : [A : Type_0] -> {want : A} -> ScorerOf(A) :=> {x} =>
+	exactly : Implicit({A} => {want : A} -> ScorerOf(A)) :=> {x} =>
 		if (x == want) { Some(0) } else { None }
 
 	/// Valid when both are, at the summed cost
-	add : [A : Type_0] -> {a : ScorerOf(A), b : ScorerOf(A)} -> ScorerOf(A) :=> {x} => Score.add(a(x), b(x))
+	add : Implicit({A} => {a : ScorerOf(A), b : ScorerOf(A)} -> ScorerOf(A)) :=> {x} => Score.add(a(x), b(x))
 
-	scale : [A : Type_0] -> {w : Nat, L : ScorerOf(A)} -> ScorerOf(A) :=> {x} => Score.scale(w, L(x))
+	scale : Implicit({A} => {w : Nat, L : ScorerOf(A)} -> ScorerOf(A)) :=> {x} => Score.scale(w, L(x))
 
 	/// `L`, but invalid at or above `bound`
-	under : [A : Type_0] -> {bound : Score, L : ScorerOf(A)} -> ScorerOf(A) :=> {x} => {
+	under : Implicit({A} => {bound : Score, L : ScorerOf(A)} -> ScorerOf(A)) :=> {x} => {
 		let s := L(x)
 		if (Score.ge(s, bound)) { None } else { s }
 	}
