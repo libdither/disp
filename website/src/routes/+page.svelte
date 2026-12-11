@@ -29,7 +29,7 @@
 
   let activePresetId = $state<HomepagePresetId>("types-effects");
   let activeSyntax = $state<HomeSyntax>("disp");
-  let perfMode = $state<PerfAnnotMode>("off");
+  let perfMode = $state<PerfAnnotMode>("opt");
 
   const presetItems: readonly WheelChipItem<HomepagePresetId>[] =
     HOMEPAGE_PRESETS.map((p) => ({
@@ -178,10 +178,10 @@
 
   const perfButtonTitle = $derived(
     perfMode === "off"
-      ? "Performance annotations: Off (click for Naive)"
+      ? "Perf annotations: Off (click for Naive tree steps)"
       : perfMode === "naive"
-        ? "Performance annotations: Naive tree evaluator (click for Opt)"
-        : "Performance annotations: Optimized U64+JIT (click to hide)",
+        ? "Perf annotations: Naive wasm-eval steps (click for x86 sim)"
+        : "Perf annotations: x86-64 OOO sim cycles on zen3_prior (click to hide)",
   );
 
   let copied = $state(false);
@@ -424,7 +424,7 @@
           <div
             class="code-stage"
             bind:this={codeStageEl}
-            style="min-height: calc({presetMaxLines} * 1.58em + 10px);"
+            style="min-height: calc({presetMaxLines} * var(--line-h) + 10px);"
           >
             <div class="code-lines" bind:this={codeLinesEl}>
               {#each activeLines as line, idx (idx)}
@@ -444,7 +444,7 @@
                 {#each activePerfEntries as [lineIdx, perf] (lineIdx)}
                   <div
                     class="perf-row {perfMode}"
-                    style="top: calc({lineIdx} * 1.58em);"
+                    style="top: calc({lineIdx} * var(--line-h));"
                   >
                     <span class="cline-bigo">{perf.bigo}</span><span
                       class="cline-range">{perf.range}</span
@@ -772,23 +772,25 @@
   }
 
   .code-stage {
+    --line-h: calc(0.76rem * 1.58);
     position: relative;
     padding: 3px 0 4px;
     overflow: visible;
     font-family: var(--font-mono);
     font-size: 0.76rem;
-    line-height: 1.58;
+    line-height: var(--line-h);
   }
   .code-lines {
     font-family: inherit;
     font-size: inherit;
-    line-height: inherit;
+    line-height: var(--line-h);
     color: var(--hl-var);
     white-space: pre;
     tab-size: 2;
   }
   .cline {
-    min-height: 1.58em;
+    height: var(--line-h);
+    line-height: var(--line-h);
   }
   .perf-layer {
     position: absolute;
@@ -796,17 +798,16 @@
     pointer-events: none;
     z-index: 26;
     font-family: inherit;
-    font-size: inherit;
-    line-height: inherit;
   }
   .perf-row {
     position: absolute;
     right: 0;
+    height: var(--line-h);
     display: inline-flex;
     align-items: baseline;
     gap: 5px;
     font-size: 0.66rem;
-    line-height: calc(0.76rem * 1.58);
+    line-height: var(--line-h);
     font-variant-numeric: tabular-nums;
     opacity: 0.92;
     white-space: nowrap;
