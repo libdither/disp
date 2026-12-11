@@ -1,14 +1,189 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import { base } from "$app/paths";
   import TreeRules from "$lib/components/TreeRules.svelte";
-  import { examples } from "$lib/disp/examples";
-  import { highlightDisp } from "$lib/editor/highlight";
+  import SyntaxCarousel from "$lib/components/SyntaxCarousel.svelte";
+  import SyntaxWheelChip, {
+    type WheelChipItem,
+  } from "$lib/playground/SyntaxWheelChip.svelte";
+  import {
+    HOMEPAGE_PRESETS,
+    HOMEPAGE_SYNTAX_ORDER,
+    type HomepagePresetId,
+    type PerfAnnotMode,
+  } from "$lib/disp/homepage-presets";
+  import { encodeShared } from "$lib/disp/share";
+  import { tokenizeViewLine, type SyntaxViewId } from "$lib/editor/syntax-view";
+  import {
+    createContinuousMorphOverlay,
+    measureProjectedViewOffscreen,
+    playDomViewMorph,
+    type ContinuousMorphOverlay,
+    type ViewMorphSnapshot,
+  } from "$lib/editor/view-morph";
 
   const REPO = "https://github.com/libdither/disp";
   const CLONE_CMD = `git clone ${REPO} && cd disp && npm i && npm test`;
 
-  const showcase = examples.find((e) => e.id === "showcase");
-  const showcaseHtml = highlightDisp((showcase?.source ?? "").trim());
+  type HomeSyntax = (typeof HOMEPAGE_SYNTAX_ORDER)[number];
+
+  let activePresetId = $state<HomepagePresetId>("types-effects");
+  let activeSyntax = $state<HomeSyntax>("disp");
+  let perfMode = $state<PerfAnnotMode>("off");
+  let morphing = $state(false);
+
+  const presetItems: readonly WheelChipItem<HomepagePresetId>[] =
+    HOMEPAGE_PRESETS.map((p) => ({
+      id: p.id,
+      label: p.label,
+      summary: p.summary,
+    }));
+
+  const activePreset = $derived(
+    HOMEPAGE_PRESETS.find((p) => p.id === activePresetId) ?? HOMEPAGE_PRESETS[0],
+  );
+  const activeText = $derived(activePreset.views[activeSyntax]);
+  const activeLines = $derived(activeText.split("\n"));
+  const activePerf = $derived(
+    perfMode === "off" ? {} : activePreset.perf[perfMode],
+  );
+
+  let playgroundHref = $state(`${base}/playground/?example=showcase`);
+  $effect(() => {
+    const preset = activePreset;
+    if (preset.exampleId) {
+      playgroundHref = `${base}/playground/?example=${preset.exampleId}`;
+      return;
+    }
+    let cancelled = false;
+    playgroundHref = `${base}/playground/`;
+    void encodeShared(preset.views.disp).then((hash) => {
+      if (!cancelled) playgroundHref = `${base}/playground/#${hash}`;
+    });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  // ---- Real Playground `view-morph.ts` wiring for 60fps continuous scrubbing ----
+  let codeStageEl: HTMLDivElement | undefined = $state();
+  let codeLinesEl: HTMLDivElement | undefined = $state();
+
+  let scrubOverlay: ContinuousMorphOverlay | null = null;
+  let scrubSnaps: ViewMorphSnapshot[] = [];
+  let cancelMorph: (() => void) | null = null;
+
+  function stopMorph() {
+    cancelMorph?.();
+    cancelMorph = null;
+    scrubOverlay?.destroy();
+    scrubOverlay = null;
+    scrubSnaps = [];
+    morphing = false;
+  }
+
+  function handleSyntaxScrubStart(): boolean {
+    if (!codeStageEl || !codeLinesEl) return false;
+    stopMorph();
+    const snaps: ViewMorphSnapshot[] = [];
+    for (const syn of HOMEPAGE_SYNTAX_ORDER) {
+      snaps.push(
+        measureProjectedViewOffscreen(
+          codeLinesEl,
+          syn,
+          activePreset.views[syn],
+        ),
+      );
+    }
+    scrubSnaps = snaps;
+    scrubOverlay = createContinuousMorphOverlay(codeLinesEl, codeStageEl);
+    morphing = true;
+    return true;
+  }
+
+  function handleSyntaxScrub(g: number) {
+    if (!scrubOverlay || scrubSnaps.length === 0) return;
+    const last = scrubSnaps.length - 1;
+    let over = 0;
+    let clamped = g;
+    if (g < 0) {
+      over = g;
+      clamped = 0;
+    } else if (g > last) {
+      over = g - last;
+      clamped = last;
+    }
+    const lo = Math.max(0, Math.min(last, Math.floor(clamped)));
+    const hi = Math.max(0, Math.min(last, Math.ceil(clamped)));
+    const frac = lo === hi ? 0 : clamped - lo;
+    scrubOverlay.renderPair(scrubSnaps[lo], scrubSnaps[hi], frac, over);
+  }
+
+  function handleSyntaxScrubEnd(target: SyntaxViewId) {
+    activeSyntax = target as HomeSyntax;
+    scrubOverlay?.destroy();
+    scrubOverlay = null;
+    scrubSnaps = [];
+    morphing = false;
+  }
+
+  function handleSyntaxSelect(target: SyntaxViewId) {
+    const next = target as HomeSyntax;
+    if (next === activeSyntax) return;
+    if (!codeStageEl || !codeLinesEl) {
+      activeSyntax = next;
+      return;
+    }
+    stopMorph();
+    const before = measureProjectedViewOffscreen(
+      codeLinesEl,
+      activeSyntax,
+      activePreset.views[activeSyntax],
+    );
+    const after = measureProjectedViewOffscreen(
+      codeLinesEl,
+      next,
+      activePreset.views[next],
+    );
+    activeSyntax = next;
+    morphing = true;
+    const cancel = playDomViewMorph(codeLinesEl, codeStageEl, before, after, 420);
+    cancelMorph = () => {
+      cancel();
+      morphing = false;
+    };
+    setTimeout(() => {
+      if (cancelMorph) morphing = false;
+    }, 430);
+  }
+
+  function handlePresetSelect(id: HomepagePresetId) {
+    stopMorph();
+    activePresetId = id;
+  }
+
+  function handlePresetScrub(g: number) {
+    const idx = Math.max(
+      0,
+      Math.min(HOMEPAGE_PRESETS.length - 1, Math.round(g)),
+    );
+    const id = HOMEPAGE_PRESETS[idx]?.id;
+    if (id && id !== activePresetId) {
+      stopMorph();
+      activePresetId = id;
+    }
+  }
+
+  function cyclePerfMode() {
+    const order: PerfAnnotMode[] = ["off", "naive", "opt"];
+    perfMode = order[(order.indexOf(perfMode) + 1) % order.length];
+  }
+
+  function perfLabel(m: PerfAnnotMode): string {
+    if (m === "off") return "Perf: Off";
+    if (m === "naive") return "Perf: Naive";
+    return "Perf: Opt";
+  }
 
   let copied = $state(false);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -20,6 +195,11 @@
       copiedTimer = setTimeout(() => (copied = false), 1600);
     } catch {}
   }
+
+  onDestroy(() => {
+    stopMorph();
+    clearTimeout(copiedTimer);
+  });
 </script>
 
 <svelte:head>
@@ -121,17 +301,70 @@
         </div>
       </div>
 
-      <div class="code-card">
-        <div class="code-head">
-          <span class="code-filename">showcase.disp</span>
-          <a
-            class="code-head-link"
-            href="{base}/playground/?example=showcase"
+      <!-- Borderless code directly on the page background -->
+      <div class="code-naked">
+        <SyntaxCarousel
+          value={activeSyntax}
+          views={HOMEPAGE_SYNTAX_ORDER}
+          onScrubStart={handleSyntaxScrubStart}
+          onScrub={handleSyntaxScrub}
+          onScrubEnd={handleSyntaxScrubEnd}
+          onSelect={handleSyntaxSelect}
+        />
+
+        <div class="code-controls-row">
+          <SyntaxWheelChip
+            value={activePresetId}
+            items={presetItems}
+            defaultId="types-effects"
+            accentWhenNonDefault={false}
+            ariaLabel="Showcase preset"
+            chipTitle="Switch showcase preset (click to expand · drag or scroll)"
+            onScrub={handlePresetScrub}
+            onScrubEnd={handlePresetSelect}
+            onSelect={handlePresetSelect}
+          />
+
+          <button
+            type="button"
+            class="annot-btn"
+            class:on-opt={perfMode === "opt"}
+            class:on-naive={perfMode === "naive"}
+            onclick={cyclePerfMode}
+            title="Cycle line performance annotations: Off → Naive (tree) → Optimized (U64+JIT)"
           >
-            Open in Playground ↗
+            {#if perfMode !== "off"}<span class="annot-dot" aria-hidden="true"
+              ></span>{/if}{perfLabel(perfMode)}
+          </button>
+
+          <a
+            class="play-link"
+            href={playgroundHref}
+            title="Open this preset in Playground"
+          >
+            ↗
           </a>
         </div>
-        <pre class="code-body"><code>{@html showcaseHtml}</code></pre>
+
+        <div class="code-stage" bind:this={codeStageEl}>
+          <div class="code-lines" bind:this={codeLinesEl}>
+            {#each activeLines as line, idx (idx)}
+              {@const toks = tokenizeViewLine(line, activeSyntax)}
+              {@const perf = activePerf[idx]}
+              <div class="cline">
+                <span class="cline-src"
+                  >{#if line.length === 0}&nbsp;{:else}{#each toks as tk, j (j)}{#if tk.role === "var"}{tk.text}{:else}<span
+                          class="svp-tok-{tk.role}">{tk.text}</span
+                        >{/if}{/each}{/if}</span
+                >{#if perf && !morphing}<span class="cline-perf {perfMode}"
+                    ><span class="cline-bigo">{perf.bigo}</span><span
+                      class="cline-range">{perf.range}</span
+                    ></span
+                  >{/if}
+              </div>
+            {/each}
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -276,7 +509,12 @@
     height: 1px;
     border: 0;
     margin: 0 0 28px;
-    background: linear-gradient(90deg, var(--g1), var(--g3) 50%, var(--border) 100%);
+    background: linear-gradient(
+      90deg,
+      var(--g1),
+      var(--g3) 50%,
+      var(--border) 100%
+    );
     opacity: 0.36;
   }
 
@@ -320,7 +558,7 @@
     gap: 6px;
     padding: 6px 6px 6px 10px;
     border-radius: 7px;
-    background: var(--bg-code);
+    background: var(--bg-panel);
     border: 1px solid var(--border);
     font-family: var(--font-mono);
     font-size: 0.65rem;
@@ -368,54 +606,152 @@
     height: 14px;
   }
 
-  .code-card {
-    background: var(--bg-elev);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    overflow: hidden;
-    box-shadow: var(--shadow-soft);
-  }
-  .code-head {
+  /* ---- Borderless right column: code directly on background ---- */
+  .code-naked {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 8px 14px;
-    border-bottom: 1px solid var(--border);
-    background: var(--bg-panel);
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-  }
-  .code-filename {
-    color: var(--fg);
-    font-weight: 500;
-  }
-  .code-head-link {
-    font-family: var(--font-body);
-    font-size: 0.78rem;
-    color: var(--fg-muted);
-    text-decoration: none;
-  }
-  .code-head-link:hover {
-    color: var(--accent);
-    text-decoration: underline;
+    flex-direction: column;
+    min-width: 0;
   }
 
-  .code-body {
-    margin: 0;
-    padding: 14px 16px;
-    background: var(--bg-code);
+  .code-controls-row {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 7px 0 12px;
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+    margin-top: 4px;
+  }
+
+  .annot-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-panel);
+    color: var(--fg-muted);
     font-family: var(--font-mono);
-    font-size: 0.77rem;
-    line-height: 1.56;
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      color 0.15s ease;
+  }
+  .annot-btn:hover {
+    border-color: var(--border-strong);
+    color: var(--fg);
+  }
+  .annot-btn.on-opt {
+    background: color-mix(in oklab, var(--accent) 13%, var(--bg-panel));
+    border-color: color-mix(in oklab, var(--accent) 44%, transparent);
+    color: var(--accent);
+  }
+  .annot-btn.on-naive {
+    background: color-mix(in oklab, var(--warn) 12%, var(--bg-panel));
+    border-color: color-mix(in oklab, var(--warn) 46%, transparent);
+    color: var(--warn);
+  }
+  .annot-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  .play-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 24px;
+    padding: 0 5px;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    color: var(--fg-faint);
+    text-decoration: none;
+  }
+  .play-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+
+  .code-stage {
+    position: relative;
+    padding: 2px 0 4px;
+    min-height: 410px;
     overflow-x: auto;
+  }
+  .code-lines {
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+    line-height: 1.58;
     color: var(--hl-var);
+    white-space: pre;
     tab-size: 2;
   }
-  .code-body code {
-    background: none;
-    padding: 0;
-    font-size: inherit;
-    font-family: inherit;
+  .cline {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 1.58em;
+  }
+  .cline-src {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .cline-perf {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    font-size: 0.66rem;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.9;
+  }
+  .cline-perf.naive .cline-bigo {
+    color: var(--warn);
+    font-weight: 600;
+  }
+  .cline-perf.opt .cline-bigo {
+    color: var(--ok);
+    font-weight: 600;
+  }
+  .cline-range {
+    color: var(--fg-faint);
+  }
+
+  /* Token roles matching `SyntaxViewPane.svelte` and `view-morph.ts` */
+  .svp-tok-kw {
+    color: var(--hl-kw);
+    font-weight: 600;
+  }
+  .svp-tok-def {
+    color: var(--hl-fn);
+    font-weight: 600;
+  }
+  .svp-tok-type {
+    color: var(--hl-type);
+  }
+  .svp-tok-num {
+    color: var(--hl-number);
+  }
+  .svp-tok-str {
+    color: var(--hl-string);
+  }
+  .svp-tok-op {
+    color: var(--hl-op);
+  }
+  .svp-tok-punct {
+    color: var(--hl-punct);
+  }
+  .svp-tok-cmt {
+    color: var(--hl-comment);
+    font-style: italic;
   }
 </style>
