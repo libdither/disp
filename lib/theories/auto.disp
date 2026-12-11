@@ -51,9 +51,15 @@ raw let search_step_core := {row, fl, env, m} =>
 					let (cT, cf) := v_conc_val(p)
 					let tv_c := v_conc(cT)
 					if let Stem(sig) = Ty.wait_pair(empty_env, Pi_h, tv_c) {
-						if (not(env_has_pair(env.facts, ENV_PI, v_conc(cf), sig))) { Mach.MStuck(f, x, st) }
-						else if (not(is_fix_val(v_conc(cf))) && v_is_sym(x)) { Mach.MStuck(v_conc(cf), x, st) }
-						else { Mach.MRun(v_conc(cf), x, st) }
+						if (env_has_pair(env.facts, ENV_PI, v_conc(cf), sig)) {
+							if (not(is_fix_val(v_conc(cf))) && v_is_sym(x)) { Mach.MStuck(v_conc(cf), x, st) }
+							else { Mach.MRun(v_conc(cf), x, st) }
+						}
+						else if (env_has_pair(env.facts, ENV_PI, f, sig)) {
+							if (v_is_sym(x)) { Mach.MStuck(f, x, st) }
+							else { Mach.MRun(v_conc(cf), x, st) }
+						}
+						else { Mach.MStuck(f, x, st) }
 					}
 					else { Mach.MStuck(f, x, st) }
 				}
@@ -78,8 +84,16 @@ raw let rec search_run := {row, fl, env, budget, used, m} =>
 	if (is_zero(budget)) { pair(used, m) }
 	else if (Mach.is_m_run(m)) {
 		let m1 := search_step_core(row, fl, env, m)
-		if (Mach.is_m_stuck(m1)) { pair(used, m1) }
-		else { search_run(row, fl, env, nat_pred(budget), succ(used), m1) }
+		match m1 {
+			Mach.MStuck(f1, _, _) =>
+				match m {
+					Mach.MRun(f0, _, _) =>
+						if (resolve_head(16, env.subst, f0) != f1) { pair(succ(used), m1) }
+						else { pair(used, m1) },
+					_ => pair(used, m1),
+				},
+			_ => search_run(row, fl, env, nat_pred(budget), succ(used), m1),
+		}
 	}
 	else { pair(used, m) }
 
@@ -800,7 +814,8 @@ raw rec auto_cert_module_go := {row, depth, fuel, env, entries} =>
 		if (not(is_fork(entry) && is_fork(entry.snd))) { t }
 		else {
 			let (_name, T, v) := entry
-			let pf_o := auto_cert_env(row, depth, fuel, env, T, v)
+			let pf_o0 := auto_cert_env(row, depth, fuel, env.with_facts(nil), T, v)
+			let pf_o := if (is_stem(pf_o0)) { pf_o0 } else { auto_cert_env(row, depth, fuel, env, T, v) }
 			if (is_stem(pf_o)) {
 				let rest_o := auto_cert_module_go(row, depth, fuel, Ty.assume_verified(env, T, v), rest)
 				if (is_stem(rest_o)) { t(cons(stem_child(pf_o), stem_child(rest_o))) }
