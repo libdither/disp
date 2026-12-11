@@ -1,0 +1,77 @@
+// Native x86-64 IEEE-754 F64 SSE2 CLBG `mandelbrot` benchmark (`lib/bench/mandelbrot_x86.disp`).
+// Exercises `FAdd`, `FSub`, `FMul`, `FDiv`, `FLe`, `I2F`, and `Store8` emitting exact PBM (`P4`) stdout.
+// Usage: `./mandelbrot_x86 [N]` (default N = 2000; supports up to N = 16000 in 32 MiB demand-paged arena).
+raw open use raw "../prelude.disp"
+raw open use raw "../x86/lower.disp"
+raw open use raw "xir_dsl.disp"
+
+raw let MB_DEFAULT_N  := XIr.Const(word_be(0, 0, 0, 0, 0, 0, 7, 208)) // 2000
+raw let MB_F64_1_0    := f64_be(63, 240, 0, 0, 0, 0, 0, 0)           // 1.0
+raw let MB_F64_1_5    := f64_be(63, 248, 0, 0, 0, 0, 0, 0)           // 1.5
+raw let MB_F64_2_0    := f64_be(64, 0, 0, 0, 0, 0, 0, 0)             // 2.0
+raw let MB_F64_4_0    := f64_be(64, 16, 0, 0, 0, 0, 0, 0)            // 4.0
+raw let MB_SCR_INV_N  := XIr.Const(word_be(0, 0, 0, 0, 0, 63, 255, 250)) // word near top of 32 MiB
+raw let MB_SCR_Y      := XIr.Const(word_be(0, 0, 0, 0, 0, 63, 255, 251))
+
+// Register map (all 8 inner-loop vars in registers, zero inner-loop memory traffic):
+//   s0=n, s1=out_pos, s2=Cr, s3=iter, s4=Ci, s5=x, s6=byte_acc, s7=bit_num,
+//   s8=Zr, s9=Zi, s10=Tr, s11=Ti
+
+/// CLBG `mandelbrot` `XIr` body: RDI = N (default 2000), writes exact binary `P4` PBM to `[R8..R8+RAX)`.
+raw mandelbrot_x86_ir :: XIr := xseq([
+	xif(xeq(xv(0), xk(0)), xset(0, MB_DEFAULT_N), xk(0)),
+	// Write header "P4\n<N> <N>\n" at [0..s1), using bytes [64..95] as temp decimal buffer
+	xset(1, xk(0)),
+	xir_write_bytes(1, [80, 52, 10]),
+	xir_write_u64(1, xv(0), 64, 8, 9),
+	xir_write_bytes(1, [32]),
+	xir_write_u64(1, xv(0), 64, 8, 9),
+	xir_write_bytes(1, [10]),
+	// inv_n = 2.0 / i2f(n); y = 0
+	xst(MB_SCR_INV_N, xfdiv(MB_F64_2_0, xi2f(xv(0)))),
+	xst(MB_SCR_Y, xk(0)),
+	xwhile(xltu(xld(MB_SCR_Y), xv(0)), xseq([
+		// Ci = i2f(y) * inv_n - 1.0
+		xset(4, xfsub(xfmul(xi2f(xld(MB_SCR_Y)), xld(MB_SCR_INV_N)), MB_F64_1_0)),
+		xset(6, xk(0)), // byte_acc
+		xset(7, xk(0)), // bit_num
+		xset(5, xk(0)), // x = 0
+		xwhile(xltu(xv(5), xv(0)), xseq([
+			xset(2, xfsub(xfmul(xi2f(xv(5)), xld(MB_SCR_INV_N)), MB_F64_1_5)),
+			xset(8, xk(0)),  // Zr = 0.0 (IEEE-754 +0.0 is all-zero bits)
+			xset(9, xk(0)),  // Zi = 0.0
+			xset(10, xk(0)), // Tr = 0.0
+			xset(11, xk(0)), // Ti = 0.0
+			xset(3, xk(0)),  // iter = 0
+			xwhile(xand(xltu(xv(3), xk(50)), xfle(xfadd(xv(10), xv(11)), MB_F64_4_0)), xseq([
+				xset(9, xfadd(xfmul(xfmul(MB_F64_2_0, xv(8)), xv(9)), xv(4))),
+				xset(8, xfadd(xfsub(xv(10), xv(11)), xv(2))),
+				xset(10, xfmul(xv(8), xv(8))),
+				xset(11, xfmul(xv(9), xv(9))),
+				xset(3, xadd(xv(3), xk(1)))
+			])),
+			xset(6, xor_(xshl(xv(6), xk(1)), xfle(xfadd(xv(10), xv(11)), MB_F64_4_0))),
+			xset(7, xadd(xv(7), xk(1))),
+			xif(xeq(xv(7), xk(8)),
+				xseq([
+					xst8(xv(1), xv(6)),
+					xset(1, xadd(xv(1), xk(1))),
+					xset(6, xk(0)),
+					xset(7, xk(0))
+				]),
+				xk(0)),
+			xset(5, xadd(xv(5), xk(1)))
+		])),
+		xif(xv(7),
+			xseq([
+				xst8(xv(1), xshl(xv(6), xsub(xk(8), xv(7)))),
+				xset(1, xadd(xv(1), xk(1)))
+			]),
+			xk(0)),
+		xst(MB_SCR_Y, xadd(xld(MB_SCR_Y), xk(1)))
+	])),
+	xv(1)
+])
+
+/// Standalone zero-libc Linux x86-64 ELF64 binary (32 MiB demand-paged arena).
+raw mandelbrot_x86_elf :: List(Nat) := xir_compile_elf64_out(mandelbrot_x86_ir, 32)

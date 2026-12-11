@@ -46,6 +46,34 @@ raw let rec tv_lbl_used_once_go := {target, seen_one, xs} =>
 		}
 	}
 
+raw let tv_one_ins_uses_reg_ext := {itag, iarg, r} =>
+	if (itag == "Load8U") {
+		let (d, b, _o) := iarg
+		d == r || b == r
+	} else if (itag == "Store8") {
+		let (b, _o, s) := iarg
+		b == r || s == r
+	} else if (itag == "Load8UIdx") {
+		let (d, b, ix, _rest) := iarg
+		d == r || b == r || ix == r
+	} else if (itag == "Store8Idx") {
+		let (b, ix, _sc, _dp, s) := iarg
+		b == r || ix == r || s == r
+	} else if (itag == "DivU" || itag == "IDiv") {
+		iarg == r || r == Reg.RAX || r == Reg.RDX
+	} else if (itag == "Cqo") {
+		r == Reg.RAX || r == Reg.RDX
+	} else if (itag == "MovqToXmm" || itag == "Cvtsi2sd") {
+		iarg.snd == r
+	} else if (itag == "MovqFromXmm" || itag == "Cvttsd2si") {
+		iarg.fst == r
+	} else if (itag == "MovsdLoad") {
+		let (_x, b, _o) := iarg
+		b == r
+	} else if (itag == "MovsdStore") {
+		iarg.fst == r
+	} else { false }
+
 raw let tv_one_ins_uses_reg := {ins, r} => {
 	let (itag, iarg) := ins
 	if (itag == "MovImm" || itag == "AddImm32" || itag == "SubImm32" || itag == "ShlImm" ||
@@ -74,7 +102,7 @@ raw let tv_one_ins_uses_reg := {ins, r} => {
 	} else if (itag == "StoreIdx") {
 		let (b, ix, _sc, _dp, s) := iarg
 		b == r || ix == r || s == r
-	} else { false }
+	} else { tv_one_ins_uses_reg_ext(itag, iarg, r) }
 }
 
 raw let tv_rsp_access_only := {ins} => {

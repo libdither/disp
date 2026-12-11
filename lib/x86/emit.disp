@@ -64,6 +64,30 @@ raw let x86_mod64 := {n} => U64.low_nat(U64.of_nat(n), 6)
 
 // ---- 2. Pass 1: exact instruction byte length & PC-to-offset table
 
+raw let x86_instr_len_ext := {instr} =>
+	match instr {
+		DivU(_)                  => 3,
+		Cqo                      => 2,
+		IDiv(_)                  => 3,
+		Load8U(_, base, _)       => if (Reg.lo(base) == 4) { 9 } else { 8 },
+		Load8UIdx(_, _, _, _, _) => 9,
+		Store8(base, _, _)       => if (Reg.lo(base) == 4) { 8 } else { 7 },
+		Store8Idx(_, _, _, _, _) => 8,
+		MovqToXmm(_, _)          => 5,
+		MovqFromXmm(_, _)        => 5,
+		Cvtsi2sd(_, _)           => 5,
+		Cvttsd2si(_, _)          => 5,
+		Addsd(_, _)              => 4,
+		Subsd(_, _)              => 4,
+		Mulsd(_, _)              => 4,
+		Divsd(_, _)              => 4,
+		Sqrtsd(_, _)             => 4,
+		Ucomisd(_, _)            => 4,
+		MovsdLoad(_, base, _)    => if (Reg.lo(base) == 4) { 10 } else { 9 },
+		MovsdStore(base, _, _)   => if (Reg.lo(base) == 4) { 10 } else { 9 },
+		_                        => 1,
+	}
+
 /// Exact encoded byte length of one `XInstr` (matches `x86_emit_instr` byte-for-byte).
 raw x86_instr_len :: {instr : XInstr} -> Nat :=>
 	match instr {
@@ -101,7 +125,7 @@ raw x86_instr_len :: {instr : XInstr} -> Nat :=>
 		TestImm32(_, _)        => 7,
 		CallReg(_)             => 3,
 		CallMem(base, _)       => if (Reg.lo(base) == 4) { 8 } else { 7 },
-		_                      => 1,
+		_                      => x86_instr_len_ext(instr),
 	}
 
 raw let rec x86_offsets_go := {xs, cur, acc_rev} =>
@@ -138,6 +162,74 @@ raw let emit_mem_op := {op, reg, base, disp} => {
 	let d4 := x86_u64_le32(U64.of_nat(disp))
 	if (Reg.lo(base) == 4) { [r_b, op, mrm, 36, ...d4] } else { [r_b, op, mrm, ...d4] }
 }
+
+raw let x86_emit_instr_ext := {instr} =>
+	match instr {
+		DivU(r) => [x86_rex(true, false, false, Reg.is_ext(r)), 247, x86_modrm(3, 6, Reg.lo(r))],
+		Cqo => [72, 153],
+		IDiv(r) => [x86_rex(true, false, false, Reg.is_ext(r)), 247, x86_modrm(3, 7, Reg.lo(r))],
+		Load8U(dst, base, disp) => {
+			let r_b := x86_rex(true, Reg.is_ext(dst), false, Reg.is_ext(base))
+			let mrm := x86_modrm(2, Reg.lo(dst), Reg.lo(base))
+			let d4 := x86_u64_le32(U64.of_nat(disp))
+			if (Reg.lo(base) == 4) { [r_b, 15, 182, mrm, 36, ...d4] } else { [r_b, 15, 182, mrm, ...d4] }
+		},
+		Load8UIdx(dst, base, idx, scale, disp) => {
+			let ss := match scale { 2 => 1, 4 => 2, 8 => 3, _ => 0 }
+			let r_b := x86_rex(true, Reg.is_ext(dst), Reg.is_ext(idx), Reg.is_ext(base))
+			let mrm := x86_modrm(2, Reg.lo(dst), 4)
+			let sib := ss * 64 + Reg.lo(idx) * 8 + Reg.lo(base)
+			[r_b, 15, 182, mrm, sib, ...x86_u64_le32(U64.of_nat(disp))]
+		},
+		Store8(base, disp, src) => {
+			let r_b := x86_rex(false, Reg.is_ext(src), false, Reg.is_ext(base))
+			let mrm := x86_modrm(2, Reg.lo(src), Reg.lo(base))
+			let d4 := x86_u64_le32(U64.of_nat(disp))
+			if (Reg.lo(base) == 4) { [r_b, 136, mrm, 36, ...d4] } else { [r_b, 136, mrm, ...d4] }
+		},
+		Store8Idx(base, idx, scale, disp, src) => {
+			let ss := match scale { 2 => 1, 4 => 2, 8 => 3, _ => 0 }
+			let r_b := x86_rex(false, Reg.is_ext(src), Reg.is_ext(idx), Reg.is_ext(base))
+			let mrm := x86_modrm(2, Reg.lo(src), 4)
+			let sib := ss * 64 + Reg.lo(idx) * 8 + Reg.lo(base)
+			[r_b, 136, mrm, sib, ...x86_u64_le32(U64.of_nat(disp))]
+		},
+		MovqToXmm(xd, r) => [
+			102, x86_rex(true, false, false, Reg.is_ext(r)),
+			15, 110, x86_modrm(3, Xmm.code(xd), Reg.lo(r))
+		],
+		MovqFromXmm(r, xs) => [
+			102, x86_rex(true, false, false, Reg.is_ext(r)),
+			15, 126, x86_modrm(3, Xmm.code(xs), Reg.lo(r))
+		],
+		Cvtsi2sd(xd, r) => [
+			242, x86_rex(true, false, false, Reg.is_ext(r)),
+			15, 42, x86_modrm(3, Xmm.code(xd), Reg.lo(r))
+		],
+		Cvttsd2si(r, xs) => [
+			242, x86_rex(true, Reg.is_ext(r), false, false),
+			15, 44, x86_modrm(3, Reg.lo(r), Xmm.code(xs))
+		],
+		Addsd(xd, xs)   => [242, 15, 88, x86_modrm(3, Xmm.code(xd), Xmm.code(xs))],
+		Subsd(xd, xs)   => [242, 15, 92, x86_modrm(3, Xmm.code(xd), Xmm.code(xs))],
+		Mulsd(xd, xs)   => [242, 15, 89, x86_modrm(3, Xmm.code(xd), Xmm.code(xs))],
+		Divsd(xd, xs)   => [242, 15, 94, x86_modrm(3, Xmm.code(xd), Xmm.code(xs))],
+		Sqrtsd(xd, xs)  => [242, 15, 81, x86_modrm(3, Xmm.code(xd), Xmm.code(xs))],
+		Ucomisd(xa, xb) => [102, 15, 46, x86_modrm(3, Xmm.code(xa), Xmm.code(xb))],
+		MovsdLoad(xd, base, disp) => {
+			let r_b := x86_rex(false, false, false, Reg.is_ext(base))
+			let mrm := x86_modrm(2, Xmm.code(xd), Reg.lo(base))
+			let d4 := x86_u64_le32(U64.of_nat(disp))
+			if (Reg.lo(base) == 4) { [242, r_b, 15, 16, mrm, 36, ...d4] } else { [242, r_b, 15, 16, mrm, ...d4] }
+		},
+		MovsdStore(base, disp, xs) => {
+			let r_b := x86_rex(false, false, false, Reg.is_ext(base))
+			let mrm := x86_modrm(2, Xmm.code(xs), Reg.lo(base))
+			let d4 := x86_u64_le32(U64.of_nat(disp))
+			if (Reg.lo(base) == 4) { [242, r_b, 15, 17, mrm, 36, ...d4] } else { [242, r_b, 15, 17, mrm, ...d4] }
+		},
+		_ => [144],
+	}
 
 /// Emit exact x86-64 machine-code bytes for one instruction at `cur_off` using offset table `offs`.
 raw x86_emit_instr :: {offs : List(Nat), cur_off : Nat, instr : XInstr} -> List(Nat) :=>
@@ -205,8 +297,10 @@ raw x86_emit_instr :: {offs : List(Nat), cur_off : Nat, instr : XInstr} -> List(
 			let d4 := x86_u64_le32(U64.of_nat(disp))
 			if (Reg.lo(base) == 4) { [r_b, 255, mrm, 36, ...d4] } else { [r_b, 255, mrm, ...d4] }
 		},
-		_   => [144],
+		_ => x86_emit_instr_ext(instr),
 	}
+
+raw let U64_9 := U64.of_nat(9)
 
 raw let U64_1 := U64.of_nat(1)
 raw let U64_2 := U64.of_nat(2)
@@ -228,6 +322,7 @@ raw let x86_len_u64 := {n} =>
 		6 => U64_6,
 		7 => U64_7,
 		8 => U64_8,
+		9 => U64_9,
 		10 => U64_10,
 		_ => U64.of_nat(n),
 	}
