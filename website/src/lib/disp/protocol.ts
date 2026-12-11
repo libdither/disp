@@ -22,7 +22,7 @@ export type ValueNode =
 export type RawTree = 0 | [RawTree] | [RawTree, RawTree]
 
 export type WorkerRequest =
-  | { id: number; type: 'init'; wasmUrl: string }
+  | { id: number; type: 'init'; wasmUrl: string; snapshotUrl?: string }
   // Restore the shipped precompiled kernel (static/kernel.snap) into the
   // session's module cache. Bytes are fetched once and kept for re-restores
   // after 'reset'. Fails (fatal for this id, worker stays alive) when the

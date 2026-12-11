@@ -109,11 +109,13 @@ class DispClient {
     this.status = 'booting'
     this.#worker = this.#spawn()
     this.#initPromise = (async () => {
+      const snapshotUrl = new URL(`${base}/kernel.snap`, location.href).href
       await this.#request({
         type: 'init',
-        wasmUrl: new URL(`${base}/rust_eager.wasm`, location.href).href
+        wasmUrl: new URL(`${base}/rust_eager.wasm`, location.href).href,
+        snapshotUrl
       })
-      await this.#restore()
+      await this.#restore(snapshotUrl)
       this.status = 'ready'
     })()
     this.#initPromise.catch(() => {
@@ -123,12 +125,12 @@ class DispClient {
   }
 
   /** Install the precompiled kernel; resolves false when unavailable/stale. */
-  async #restore(): Promise<boolean> {
+  async #restore(snapshotUrl = new URL(`${base}/kernel.snap`, location.href).href): Promise<boolean> {
     this.status = 'restoring-kernel'
     try {
       await this.#request({
         type: 'restore',
-        snapshotUrl: new URL(`${base}/kernel.snap`, location.href).href
+        snapshotUrl
       })
       this.kernelLoaded = true
       return true
