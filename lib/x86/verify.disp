@@ -46,32 +46,17 @@ raw let rec tv_lbl_used_once_go := {target, seen_one, xs} =>
 		}
 	}
 
-raw let tv_one_ins_uses_reg := {ins, r} => {
-	let (itag, iarg) := ins
-	if (itag == "MovImm" || itag == "AddImm32" || itag == "SubImm32" || itag == "ShlImm" ||
-		itag == "ShrImm" || itag == "CmpImm32" || itag == "AndImm32" || itag == "TestImm32" ||
-		itag == "CallMem") {
-		iarg.fst == r
-	} else if (itag == "MovReg" || itag == "Add" || itag == "Sub" || itag == "IMul" ||
-		itag == "And" || itag == "Or" || itag == "Xor" || itag == "Cmp" || itag == "Test") {
-		iarg.fst == r || iarg.snd == r
-	} else if (itag == "ShlCl" || itag == "ShrCl") {
-		iarg == r || r == Reg.RCX
-	} else if (itag == "Push" || itag == "Pop" || itag == "CallReg") {
-		iarg == r
-	} else if (itag == "Load" || itag == "Load8U") {
+raw let tv_one_ins_uses_reg_ext := {itag, iarg, r} =>
+	if (itag == "Load8U") {
 		let (d, b, _o) := iarg
 		d == r || b == r
-	} else if (itag == "Store" || itag == "Store8") {
+	} else if (itag == "Store8") {
 		let (b, _o, s) := iarg
 		b == r || s == r
-	} else if (itag == "CMov") {
-		let (_cc, d, s) := iarg
-		d == r || s == r
-	} else if (itag == "Lea" || itag == "LoadIdx" || itag == "Load8UIdx") {
+	} else if (itag == "Load8UIdx") {
 		let (d, b, ix, _rest) := iarg
 		d == r || b == r || ix == r
-	} else if (itag == "StoreIdx" || itag == "Store8Idx") {
+	} else if (itag == "Store8Idx") {
 		let (b, ix, _sc, _dp, s) := iarg
 		b == r || ix == r || s == r
 	} else if (itag == "DivU" || itag == "IDiv") {
@@ -88,6 +73,36 @@ raw let tv_one_ins_uses_reg := {ins, r} => {
 	} else if (itag == "MovsdStore") {
 		iarg.fst == r
 	} else { false }
+
+raw let tv_one_ins_uses_reg := {ins, r} => {
+	let (itag, iarg) := ins
+	if (itag == "MovImm" || itag == "AddImm32" || itag == "SubImm32" || itag == "ShlImm" ||
+		itag == "ShrImm" || itag == "CmpImm32" || itag == "AndImm32" || itag == "TestImm32" ||
+		itag == "CallMem") {
+		iarg.fst == r
+	} else if (itag == "MovReg" || itag == "Add" || itag == "Sub" || itag == "IMul" ||
+		itag == "And" || itag == "Or" || itag == "Xor" || itag == "Cmp" || itag == "Test") {
+		iarg.fst == r || iarg.snd == r
+	} else if (itag == "ShlCl" || itag == "ShrCl") {
+		iarg == r || r == Reg.RCX
+	} else if (itag == "Push" || itag == "Pop" || itag == "CallReg") {
+		iarg == r
+	} else if (itag == "Load") {
+		let (d, b, _o) := iarg
+		d == r || b == r
+	} else if (itag == "Store") {
+		let (b, _o, s) := iarg
+		b == r || s == r
+	} else if (itag == "CMov") {
+		let (_cc, d, s) := iarg
+		d == r || s == r
+	} else if (itag == "Lea" || itag == "LoadIdx") {
+		let (d, b, ix, _rest) := iarg
+		d == r || b == r || ix == r
+	} else if (itag == "StoreIdx") {
+		let (b, ix, _sc, _dp, s) := iarg
+		b == r || ix == r || s == r
+	} else { tv_one_ins_uses_reg_ext(itag, iarg, r) }
 }
 
 raw let tv_rsp_access_only := {ins} => {

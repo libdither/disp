@@ -226,28 +226,8 @@ raw let x86_emit_cmp_bool := {neg_cc, pc} =>
 		XInstr.MovImm(Reg.RAX, U64.one)
 	])
 
-/// Emit x86-64 instructions for `RAX := RAX op R10`, returning `(next_pc, instrs)`.
-raw x86_emit_binop :: {op : XBinOp, pc : Nat} -> Pair(Nat, List(XInstr)) :=>
+raw let x86_emit_binop_ext := {op, pc} =>
 	match op {
-		Add  => (pc + 1, [XInstr.Add(Reg.RAX, Reg.R10)]),
-		Sub  => (pc + 1, [XInstr.Sub(Reg.RAX, Reg.R10)]),
-		Mul  => (pc + 1, [XInstr.IMul(Reg.RAX, Reg.R10)]),
-		And  => (pc + 1, [XInstr.And(Reg.RAX, Reg.R10)]),
-		Or   => (pc + 1, [XInstr.Or(Reg.RAX, Reg.R10)]),
-		Xor  => (pc + 1, [XInstr.Xor(Reg.RAX, Reg.R10)]),
-		Shl  => (pc + 4, [
-			XInstr.Push(Reg.RCX), XInstr.MovReg(Reg.RCX, Reg.R10),
-			XInstr.ShlCl(Reg.RAX), XInstr.Pop(Reg.RCX)
-		]),
-		Shr  => (pc + 4, [
-			XInstr.Push(Reg.RCX), XInstr.MovReg(Reg.RCX, Reg.R10),
-			XInstr.ShrCl(Reg.RAX), XInstr.Pop(Reg.RCX)
-		]),
-		Eq   => x86_emit_cmp_bool(Cond.NE, pc),
-		LtU  => x86_emit_cmp_bool(Cond.AE, pc),
-		LeU  => x86_emit_cmp_bool(Cond.A, pc),
-		LtS  => x86_emit_cmp_bool(Cond.GE, pc),
-		LeS  => x86_emit_cmp_bool(Cond.G, pc),
 		DivU => (pc + 4, [
 			XInstr.Push(Reg.RDX), XInstr.Xor(Reg.RDX, Reg.RDX),
 			XInstr.DivU(Reg.R10), XInstr.Pop(Reg.RDX)
@@ -302,7 +282,32 @@ raw x86_emit_binop :: {op : XBinOp, pc : Nat} -> Pair(Nat, List(XInstr)) :=>
 			XInstr.Jcc(Cond.B, pc + 7),
 			XInstr.MovImm(Reg.RAX, U64.one)
 		]),
-		_   => (pc + 1, [XInstr.Nop]),
+		_ => (pc + 1, [XInstr.Nop]),
+	}
+
+/// Emit x86-64 instructions for `RAX := RAX op R10`, returning `(next_pc, instrs)`.
+raw x86_emit_binop :: {op : XBinOp, pc : Nat} -> Pair(Nat, List(XInstr)) :=>
+	match op {
+		Add  => (pc + 1, [XInstr.Add(Reg.RAX, Reg.R10)]),
+		Sub  => (pc + 1, [XInstr.Sub(Reg.RAX, Reg.R10)]),
+		Mul  => (pc + 1, [XInstr.IMul(Reg.RAX, Reg.R10)]),
+		And  => (pc + 1, [XInstr.And(Reg.RAX, Reg.R10)]),
+		Or   => (pc + 1, [XInstr.Or(Reg.RAX, Reg.R10)]),
+		Xor  => (pc + 1, [XInstr.Xor(Reg.RAX, Reg.R10)]),
+		Shl  => (pc + 4, [
+			XInstr.Push(Reg.RCX), XInstr.MovReg(Reg.RCX, Reg.R10),
+			XInstr.ShlCl(Reg.RAX), XInstr.Pop(Reg.RCX)
+		]),
+		Shr  => (pc + 4, [
+			XInstr.Push(Reg.RCX), XInstr.MovReg(Reg.RCX, Reg.R10),
+			XInstr.ShrCl(Reg.RAX), XInstr.Pop(Reg.RCX)
+		]),
+		Eq   => x86_emit_cmp_bool(Cond.NE, pc),
+		LtU  => x86_emit_cmp_bool(Cond.AE, pc),
+		LeU  => x86_emit_cmp_bool(Cond.A, pc),
+		LtS  => x86_emit_cmp_bool(Cond.GE, pc),
+		LeS  => x86_emit_cmp_bool(Cond.G, pc),
+		_    => x86_emit_binop_ext(op, pc),
 	}
 
 /// Emit x86-64 instructions for unary `RAX := op(RAX)`, returning `(next_pc, instrs)`.
