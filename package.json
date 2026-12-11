@@ -11,6 +11,7 @@
   },
   "scripts": {
     "test": "NODE_OPTIONS=--max-old-space-size=8192 ./scripts/capped.sh vitest run",
+    "test:x86-meta": "./scripts/capped.sh vitest run --fileParallelism=false test/meta-x86-stage1.test.ts test/meta-x86-stage2.test.ts test/meta-x86-stage3.test.ts test/meta-x86-stage4.test.ts",
     "test:watch": "NODE_OPTIONS=--max-old-space-size=8192 vitest",
     "cache:warm": "NODE_OPTIONS=--max-old-space-size=8192 vitest run test/disp.test.ts test/modules.test.ts test/guards.test.ts && tsx src/run.ts --save-cache examples/hello.disp >/dev/null",
     "bench": "vitest bench",

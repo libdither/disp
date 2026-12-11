@@ -3390,32 +3390,29 @@ raw let rec fx_collect_fn_pseudos_go := {use_memo, idx, tc_st, acc_rev, fns} =>
 	}
 
 /// Lower `fo_mod` to unoptimized canonical pseudo-IR: `((tramp_ps, List((fn_ps, conserv_call))), tconsts)`.
-raw x86_fo_mod_pseudos :: {fo_mod : Tree} ->
+/// (`fo_mod` is the first argument so partial calls with constant `use_memo` never constant-fold away the handle.)
+raw x86_fo_mod_pseudos_with :: {fo_mod : Tree, use_memo : Bool} ->
 	Pair(Pair(List(XPseudo), List(Pair(List(XPseudo), Bool))), List(Tree)) :=> {
 	let (_, payload) := fo_mod
 	let (fns, entry_idx) := payload
 	if (fns == []) { (([XPseudo.Ins(XInstr.Ret)], []), []) }
 	else {
 		let tramp_ps := raw_rev(fx_build_tramp_rev(fns, entry_idx))
-		let (fn_pairs, tc_st) := fx_collect_fn_pseudos_go(false, 0, ([], 0), [], fns)
+		let (fn_pairs, tc_st) := fx_collect_fn_pseudos_go(use_memo, 0, ([], 0), [], fns)
 		let (tc_rev, _) := tc_st
 		((tramp_ps, fn_pairs), raw_rev(tc_rev))
 	}
 }
 
+/// Lower `fo_mod` to unoptimized canonical pseudo-IR (without `CallMemo`).
+raw x86_fo_mod_pseudos :: {fo_mod : Tree} ->
+	Pair(Pair(List(XPseudo), List(Pair(List(XPseudo), Bool))), List(Tree)) :=>
+	x86_fo_mod_pseudos_with(fo_mod, false)
+
 /// Lower `fo_mod` with `CallMemo` instrumentation to unoptimized canonical pseudo-IR.
 raw x86_fo_mod_pseudos_memo :: {fo_mod : Tree} ->
-	Pair(Pair(List(XPseudo), List(Pair(List(XPseudo), Bool))), List(Tree)) :=> {
-	let (_, payload) := fo_mod
-	let (fns, entry_idx) := payload
-	if (fns == []) { (([XPseudo.Ins(XInstr.Ret)], []), []) }
-	else {
-		let tramp_ps := raw_rev(fx_build_tramp_rev(fns, entry_idx))
-		let (fn_pairs, tc_st) := fx_collect_fn_pseudos_go(true, 0, ([], 0), [], fns)
-		let (tc_rev, _) := tc_st
-		((tramp_ps, fn_pairs), raw_rev(tc_rev))
-	}
-}
+	Pair(Pair(List(XPseudo), List(Pair(List(XPseudo), Bool))), List(Tree)) :=>
+	x86_fo_mod_pseudos_with(fo_mod, true)
 
 raw let rec fx_opt_fn_pairs_go := {acc_rev, pairs} =>
 	match pairs {
@@ -3426,21 +3423,24 @@ raw let rec fx_opt_fn_pairs_go := {acc_rev, pairs} =>
 		},
 	}
 
-/// Lower and optimize `fo_mod` to `((opt_tramp_ps, List(opt_fn_ps)), tconsts)` via `x86_opt_pseudo`.
-raw x86_opt_fo_mod_pseudos :: {fo_mod : Tree} -> Pair(Pair(List(XPseudo), List(List(XPseudo))), List(Tree)) :=> {
-	let ((tramp_ps, fn_pairs), tconsts) := x86_fo_mod_pseudos(fo_mod)
+/// Arity-1 core for `x86_opt_fo_mod_pseudos*` (arity 1 dispatches directly to native `@x86` even inside
+/// Disp combinator wrappers without creating `Susp` nodes).
+raw x86_opt_fo_mod_pseudos_core :: {arg : Tree} ->
+	Pair(Pair(List(XPseudo), List(List(XPseudo))), List(Tree)) :=> {
+	let (fo_mod, use_memo) := arg
+	let ((tramp_ps, fn_pairs), tconsts) := x86_fo_mod_pseudos_with(fo_mod, use_memo)
 	let opt_tramp := x86_opt_pseudo(tramp_ps)
 	let opt_fns := fx_opt_fn_pairs_go([], fn_pairs)
 	((opt_tramp, opt_fns), tconsts)
 }
 
+/// Lower and optimize `fo_mod` to `((opt_tramp_ps, List(opt_fn_ps)), tconsts)` via `x86_opt_pseudo`.
+raw x86_opt_fo_mod_pseudos :: {fo_mod : Tree} -> Pair(Pair(List(XPseudo), List(List(XPseudo))), List(Tree)) :=>
+	x86_opt_fo_mod_pseudos_core((fo_mod, false))
+
 /// Lower with `CallMemo` and optimize `fo_mod` to `((opt_tramp_ps, List(opt_fn_ps)), tconsts)`.
-raw x86_opt_fo_mod_pseudos_memo :: {fo_mod : Tree} -> Pair(Pair(List(XPseudo), List(List(XPseudo))), List(Tree)) :=> {
-	let ((tramp_ps, fn_pairs), tconsts) := x86_fo_mod_pseudos_memo(fo_mod)
-	let opt_tramp := x86_opt_pseudo(tramp_ps)
-	let opt_fns := fx_opt_fn_pairs_go([], fn_pairs)
-	((opt_tramp, opt_fns), tconsts)
-}
+raw x86_opt_fo_mod_pseudos_memo :: {fo_mod : Tree} -> Pair(Pair(List(XPseudo), List(List(XPseudo))), List(Tree)) :=>
+	x86_opt_fo_mod_pseudos_core((fo_mod, true))
 
 raw let rec fx_assemble_fns_go := {cur_off, fn_offs_rev, chunks_rev, fns_ps} =>
 	match fns_ps {
@@ -3452,9 +3452,14 @@ raw let rec fx_assemble_fns_go := {cur_off, fn_offs_rev, chunks_rev, fns_ps} =>
 		},
 	}
 
-/// Assemble any validated `(tramp_ps, List(fn_ps))` directly into x86-64 machine-code bytes in O(N).
-raw x86_assemble_pseudos :: {tramp_ps : List(XPseudo), fns_ps : List(List(XPseudo))} -> List(Nat) :=> {
+/// Arity-1 core for `x86_assemble_pseudos` (direct `@x86` dispatch from Disp wrappers).
+raw x86_assemble_pseudos_core :: {arg : Tree} -> List(Nat) :=> {
+	let (tramp_ps, fns_ps) := arg
 	let (tramp_end_off, chunks_rev0) := fx_emit_pseudos_bytes([], U64.zero, [], tramp_ps)
 	let (fn_offs, chunks_rev) := fx_assemble_fns_go(tramp_end_off, [], chunks_rev0, fns_ps)
 	fx_resolve_byte_chunks(fn_offs, [], chunks_rev)
 }
+
+/// Assemble any validated `(tramp_ps, List(fn_ps))` directly into x86-64 machine-code bytes in O(N).
+raw x86_assemble_pseudos :: {tramp_ps : List(XPseudo), fns_ps : List(List(XPseudo))} -> List(Nat) :=>
+	x86_assemble_pseudos_core((tramp_ps, fns_ps))

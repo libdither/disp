@@ -30,6 +30,7 @@ import {
   x86CacheDir,
   x86CacheSchemaVersion,
   x86DiskCacheEnabled,
+  type X86StaticJitView,
 } from "../x86/backend.js"
 import { autoCompileDispFiles } from "../../evaluators/wasm-eval/flywheel/auto-compile.js"
 import { decodeDispCst, type CstGreenNode, type CstGreenTok } from "../graph/cst_codec.js"
@@ -395,6 +396,8 @@ export interface NativeFrontendRuntime {
   exports: Map<string, Tree>
   /** Names of functions accelerated via Wasm/x86 morphisms. */
   accelerated: string[]
+  /** Hydrated native `@x86` views registered on `session` (reusable for standalone ELF64 static JIT). */
+  x86Views?: X86StaticJitView[]
   /** Shared per-runtime host module artifact cache keyed by `(absPath, raw, isAbstract, fillsKey)`. */
   moduleCache: Map<string, Tree>
   /** Content-hash key of the default frontend barrel (`null` for Stage-2 / custom barrels so disk `ModArt` cache is skipped). */
@@ -428,6 +431,7 @@ export function createNativeFrontendFromExports(
   exportsMap: Map<string, Tree>,
   accelerated: string[] = [],
   frontendCacheKey: string | null = null,
+  x86Views?: X86StaticJitView[],
 ): NativeFrontendRuntime {
   const handles = {} as NativeFrontendHandles
   for (const k of REQUIRED_EXPORTS) {
@@ -437,7 +441,15 @@ export function createNativeFrontendFromExports(
   }
   const coreMapH = exportsMap.get("art_core_map")
   if (coreMapH !== undefined) handles.art_core_map = coreMapH
-  return { session, handles, exports: new Map(exportsMap), accelerated, moduleCache: new Map(), frontendCacheKey }
+  return {
+    session,
+    handles,
+    exports: new Map(exportsMap),
+    accelerated,
+    ...(x86Views ? { x86Views } : {}),
+    moduleCache: new Map(),
+    frontendCacheKey,
+  }
 }
 
 export interface LoadNativeFrontendOptions {
@@ -535,6 +547,7 @@ export function loadNativeFrontend(
   const isDefaultBarrel = barrel === FRONTEND_BARREL
   const frontendCacheKey = isDefaultBarrel ? defaultFrontendCacheKey(DEFAULT_ROOT) : null
   const accelerated: string[] = []
+  const x86Views: X86StaticJitView[] = []
   const wantX86 = opts.accelerateX86 ?? false
   const wantWasm = opts.accelerateWasm ?? !wantX86
   const forceCold = opts.forceCold ?? false
@@ -586,7 +599,10 @@ export function loadNativeFrontend(
                 memWords: view.memWords ?? 0,
                 certKind: "bounded-exhaustive",
               })
-              if (ok) regNames.push(`${view.name}@x86`)
+              if (ok) {
+                regNames.push(`${view.name}@x86`)
+                x86Views.push({ name: view.name, fnHandle: specHandle, arity: view.arity, tconsts, bytes })
+              }
             }
             if (regNames.length > 0) {
               accelerated.push(...regNames)
@@ -595,13 +611,14 @@ export function loadNativeFrontend(
               if (isDefaultBarrel && candidate.frontendExportNames && candidate.exportsDag) {
                 const exportsMap = hydrateExportsFromDag(session, candidate.frontendExportNames, candidate.exportsDag)
                 if (exportsMap) {
-                  return createNativeFrontendFromExports(session, exportsMap, accelerated, frontendCacheKey)
+                  return createNativeFrontendFromExports(session, exportsMap, accelerated, frontendCacheKey, x86Views)
                 }
               }
             }
           } catch {
             // Corrupt cache entry — fall back to fresh compilation
             accelerated.length = 0
+            x86Views.length = 0
             hydratedFromCache = false
           }
         }
@@ -619,6 +636,7 @@ export function loadNativeFrontend(
         for (const fn of compiled.compiled) {
           if (!fn.registered) continue
           accelerated.push(`${fn.name}@x86`)
+          x86Views.push({ name: fn.name, fnHandle: fn.handle, arity: fn.arity, tconsts: fn.tconsts, bytes: fn.bytes })
           const specPacked = dumpTreeDag(wasmSess, fn.handle, MAX_INLINE_TERNARY_CHARS)
           const rawTconstsTernary = fn.viewCode.tconstsTernary ?? []
           let tconstsLen = 0
@@ -658,7 +676,7 @@ export function loadNativeFrontend(
           FRONTEND_X86_MEM_CACHE.set(feX86Key, payload)
           writeX86DiskCacheJson(cachePath, payload)
         }
-        return createNativeFrontendFromExports(session, exportsMap, accelerated, frontendCacheKey)
+        return createNativeFrontendFromExports(session, exportsMap, accelerated, frontendCacheKey, x86Views)
       }
     }
   } else if (wantWasm && "registerWasmMorphism" in session) {
@@ -700,7 +718,7 @@ export function loadNativeFrontend(
                   for (let i = 0; i < candidate.frontendExportNames.length; i++) {
                     exportsMap.set(candidate.frontendExportNames[i]!, items[vCount * 2 + i]!)
                   }
-                  return createNativeFrontendFromExports(session, exportsMap, accelerated, frontendCacheKey)
+                  return createNativeFrontendFromExports(session, exportsMap, accelerated, frontendCacheKey, x86Views)
                 }
               }
             }
@@ -766,7 +784,7 @@ export function loadNativeFrontend(
             // Non-fatal: continue without persisting cache
           }
         }
-        return createNativeFrontendFromExports(session, exportsMap, accelerated, frontendCacheKey)
+        return createNativeFrontendFromExports(session, exportsMap, accelerated, frontendCacheKey, x86Views)
       }
     }
   }
@@ -787,7 +805,7 @@ export function loadNativeFrontend(
         const exportsMap = hydrateExportsFromDag(session, candidate.frontendExportNames, candidate.exportsDag)
         if (exportsMap) {
           if (!memHit) FRONTEND_BARREL_MEM_CACHE.set(frontendCacheKey, candidate)
-          return createNativeFrontendFromExports(session, exportsMap, accelerated, frontendCacheKey)
+          return createNativeFrontendFromExports(session, exportsMap, accelerated, frontendCacheKey, x86Views)
         }
       }
     }

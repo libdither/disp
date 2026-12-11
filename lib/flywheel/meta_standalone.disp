@@ -1,0 +1,66 @@
+// Stage 4: Zero-Host Standalone Linux ELF64 Entry Points (`lib/flywheel/meta_standalone.disp`).
+//
+// Thin launcher invoking the unchanged Stage 1-3 Disp meta-optimizer (`meta_run_loop`,
+// `meta_outer_loop`) directly over `lib/io.disp` inside a zero-libc Linux ELF64 executable
+// produced by `lib/x86/elf64.disp:x86_emit_elf64_io_jit` / `x86_emit_elf64_io_jit_split`.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length)
+raw open use raw "../prelude.disp"
+raw open use raw "../nat.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../io.disp"
+raw open use raw "meta_driver.disp"
+raw open use raw "meta_spec.disp"
+raw open use raw "meta_outer.disp"
+
+raw let eff_bind := IO.bind
+
+raw let rec meta_apply_args_go := {f, args} =>
+	if (args.is_nil) { f }
+	else { meta_apply_args_go(f(args.head), args.tail) }
+
+raw let rec meta_run_post_probes_go := {probes} =>
+	if (probes.is_nil) {
+		IO.pure(pair(t, t))
+	} else {
+		let (name, (fn_h, (args, expected))) := probes.head
+		let got := meta_apply_args_go(fn_h, args)
+		let ok := got == expected
+		_ <- IO.print(raw_str_concat([
+			"[standalone-elf64] live_call ", name, " parity=", if (ok) { "ok" } else { "MISMATCH" }
+		]))
+		meta_run_post_probes_go(probes.tail)
+	}
+
+/// Standalone ELF64 entry point running unchanged Stage 1-2 `meta_run_loop` over Linux syscalls.
+/// `bundle = pair(tools, pair(cfg, pair(targets, pair(rounds, post_probes))))`.
+raw meta_standalone_inner :: {bundle : Tree} -> IO(Unit) :=> {
+	let (tools, (cfg, (targets, (rounds, post_probes)))) := bundle
+	_ <- IO.print("[standalone-elf64] start mode=inner")
+	res <- meta_run_loop(tools, cfg, targets, rounds)
+	_ <- IO.print(raw_str_concat([
+		"[standalone-elf64] inner done rounds=", raw_nat_to_str(raw_len(res))
+	]))
+	meta_run_post_probes_go(post_probes)
+}
+
+/// Standalone ELF64 entry point running unchanged Stage 3 `meta_outer_loop` over Linux syscalls.
+/// `bundle = pair(base_handles, pair(ocfg, pair(init_spec, pair(train_tgts, pair(heldout_tgts, pair(rounds, post_probes))))))`.
+raw meta_standalone_outer :: {bundle : Tree} -> IO(Unit) :=> {
+	let (base_handles, (ocfg, (init_spec, (train_tgts, (heldout_tgts, (rounds, post_probes)))))) := bundle
+	_ <- IO.print("[standalone-elf64] start mode=outer")
+	res <- meta_outer_loop(base_handles, ocfg, init_spec, train_tgts, heldout_tgts, rounds)
+	let (final_spec, (final_eval, (prom, (roll, (llm_c, (inst_c, _)))))) := res
+	let (_, (ev_cyc, (ev_bytes, (ev_cert, _)))) := final_eval
+	_ <- IO.print(raw_str_concat(["[standalone-elf64] spec ", meta_spec_summary(final_spec)]))
+	_ <- IO.print(raw_str_concat([
+		"[standalone-elf64] outer done promoted=", raw_nat_to_str(prom),
+		" rolled_back=", raw_nat_to_str(roll),
+		" llm_calls=", raw_nat_to_str(llm_c),
+		" installed=", raw_nat_to_str(inst_c),
+		" all_cert=", if (ev_cert) { "true" } else { "false" },
+		" heldout_cyc=", meta_u64_to_str(ev_cyc),
+		" heldout_bytes=", raw_nat_to_str(ev_bytes)
+	]))
+	meta_run_post_probes_go(post_probes)
+}

@@ -119,18 +119,51 @@ raw let U64_8 := U64.of_nat(8)
 raw let U64_9 := U64.of_nat(9)
 raw let U64_10 := U64.of_nat(10)
 raw let U64_11 := U64.of_nat(11)
+raw let U64_12 := U64.of_nat(12)
+raw let U64_13 := U64.of_nat(13)
+raw let U64_14 := U64.of_nat(14)
+raw let U64_15 := U64.of_nat(15)
+raw let U64_16 := U64.of_nat(16)
 raw let U64_18 := U64.of_nat(18)
 raw let U64_21 := U64.of_nat(21)
+raw let U64_22 := U64.of_nat(22)
 raw let U64_31 := U64.of_nat(31)
+raw let U64_32 := U64.of_nat(32)
 raw let U64_33 := U64.of_nat(33)
 raw let U64_34 := U64.of_nat(34)
 raw let U64_35 := U64.of_nat(35)
+raw let U64_57 := U64.of_nat(57)
+raw let U64_59 := U64.of_nat(59)
+raw let U64_61 := U64.of_nat(61)
 raw let U64_63 := U64.of_nat(63)
+raw let U64_82 := U64.of_nat(82)
+raw let U64_83 := U64.of_nat(83)
+raw let U64_84 := U64.of_nat(84)
+raw let U64_87 := U64.of_nat(87)
 raw let U64_90 := U64.of_nat(90)
 raw let U64_125 := U64.of_nat(125)
+raw let U64_127 := U64.of_nat(127)
+raw let U64_128 := U64.of_nat(128)
+raw let U64_217 := U64.of_nat(217)
 raw let U64_228 := U64.of_nat(228)
 raw let U64_231 := U64.of_nat(231)
+raw let U64_256 := U64.shl(U64_1, U64_8)
 raw let U64_257 := U64.of_nat(257)
+
+/// 64-bit Fibonacci/Golden-Ratio hash multiplier `0x9E3779B97F4A7C15`.
+raw let U64_GOLDEN := {
+	let lo := U64.bit_or(
+		U64.bit_or(U64.of_nat(21), U64.shl(U64.of_nat(124), U64_8)),
+		U64.bit_or(U64.shl(U64.of_nat(74), U64_16), U64.shl(U64.of_nat(127), U64.of_nat(24)))
+	)
+	let hi := U64.bit_or(
+		U64.bit_or(U64.of_nat(185), U64.shl(U64.of_nat(121), U64_8)),
+		U64.bit_or(U64.shl(U64.of_nat(55), U64_16), U64.shl(U64.of_nat(158), U64.of_nat(24)))
+	)
+	U64.bit_or(lo, U64.shl(hi, U64_32))
+}
+/// High bit marker for dynamic writable `jit_tbl` entries whose `tconsts` live in `OFF_JIT_TCONSTS`.
+raw let U64_JIT_DYN_FLAG := U64.shl(U64_1, U64_63)
 
 raw let elf64_len_small_u64 := {n} =>
 	match n {
@@ -267,32 +300,62 @@ raw let CTX_MEM_PTR := 112
 raw let CTX_MEM_LEN := 120
 raw let CTX_FALSE_ID := 128
 
-raw let U64_BASE_VADDR := U64.shl(U64_1, U64.of_nat(22))                   // 0x400000
-raw let U64_RT_VADDR := U64.add(U64_BASE_VADDR, U64_125)                   // 0x40007D (after Ehdr+Phdr+jmp5)
-raw let U64_BASE_LEN := U64.shl(U64.of_nat(30), U64.of_nat(20))            // 31,457,280 nodes (240 MB / 8)
-raw let U64_IO_SCRATCH_OFF := U64.shl(U64.of_nat(240), U64.of_nat(20))     // 240 MB offset inside 256 MB arena
-raw let U64_STR_BUF_CAP := U64.sub(U64.shl(U64.of_nat(16), U64.of_nat(20)), U64.of_nat(16)) // 16 MB - 16B headroom
-raw let U64_OFF_PATH_BUF := U64.shl(U64_1, U64.of_nat(12))                 // 4096 (0x1000)
-raw let U64_PATH_CAP := U64.sub(U64.shl(U64.of_nat(60), U64_10), U64.of_nat(16)) // 60 KB - 16B
-raw let U64_OFF_DATA_BUF := U64.shl(U64_1, U64.of_nat(16))                 // 65536 (0x10000)
-raw let U64_DATA_CAP := U64.sub(U64.shl(U64.of_nat(15), U64.of_nat(20)), U64.of_nat(16)) // 15 MB - 16B
-raw let U64_OFF_BENCH_AREA := U64.add(U64_OFF_DATA_BUF, U64.shl(U64.of_nat(15), U64.of_nat(20))) // 0xF10000
-raw let U64_BENCH_TCONSTS_CAP := U64.shl(U64_1, U64.of_nat(14))            // 16,384 tconsts (128 KB)
+raw let U64_BASE_VADDR := U64.shl(U64_1, U64_22)                             // 0x400000
+raw let U64_RT_VADDR := U64.add(U64_BASE_VADDR, U64_125)                     // 0x40007D (after Ehdr+Phdr+jmp5)
+raw let U64_BASE_LEN := U64.shl(U64.of_nat(30), U64.of_nat(20)) // 31,457,280 nodes (240 MB)
+raw let U64_IO_SCRATCH_OFF := U64.shl(U64.of_nat(240), U64.of_nat(20)) // 240 MB offset
+raw let U64_HCONS_OFF := U64.shl(U64_256, U64.of_nat(20)) // 256 MB: 32 MB hash-cons (2^22 x 8B)
+raw let U64_APPLY_MEMO_OFF := U64.shl(U64.of_nat(288), U64.of_nat(20)) // 288 MB: 32 MB apply memo
+raw let U64_CALL_MEMO_OFF := U64.shl(U64.of_nat(320), U64.of_nat(20)) // 320 MB: 2 MB CallMemo DP
+raw let U64_JIT_PARTIALS_OFF := U64.shl(U64.of_nat(324), U64.of_nat(20)) // 324 MB: 1 MB partials
+raw let U64_JIT_PARTIALS_CAP := U64.shl(U64_1, U64.of_nat(15)) // 32,768 partial-app slots
+raw let U64_GC_COPY_OFF := U64.shl(U64.of_nat(352), U64.of_nat(20)) // 352 MB: 64 MB GC copy buf
+raw let U64_GC_FWD_OFF := U64.shl(U64.of_nat(416), U64.of_nat(20)) // 416 MB: 96 MB GC fwd table
+raw let U64_GC_DEFAULT_THRESH := U64.shl(U64_4, U64.of_nat(20)) // 4M nodes (32 MB GC trigger)
+raw let U64_GC_MAX_NODES := U64.shl(U64_8, U64.of_nat(20)) // 8M nodes (64 MB GC_COPY cap)
+raw let U64_STR_BUF_CAP := U64.sub(U64.shl(U64_16, U64.of_nat(20)), U64_16) // 16 MB - 16B
+raw let U64_OFF_PATH_BUF := U64.shl(U64_1, U64.of_nat(12)) // 0x1000 (30 KB path_buf #1)
+raw let U64_OFF_PATH_BUF2 := U64.shl(U64.of_nat(34), U64_10) // 0x8800 (30 KB path_buf #2)
+raw let U64_PATH_CAP := U64.sub(U64.shl(U64.of_nat(30), U64_10), U64_16) // 30 KB - 16B
+raw let U64_OFF_DATA_BUF := U64.shl(U64_1, U64_16) // 0x10000 (15 MB data_buf / exec stdout)
+raw let U64_DATA_CAP := U64.sub(U64.shl(U64.of_nat(15), U64.of_nat(20)), U64_16) // 15 MB - 16B
+raw let U64_OFF_BENCH_AREA :=
+	U64.add(U64_OFF_DATA_BUF, U64.shl(U64.of_nat(15), U64.of_nat(20))) // 0xF10000
+raw let U64_BENCH_TCONSTS_CAP := U64.shl(U64_1, U64_14) // 16,384 tconsts (128 KB)
+raw let U64_OFF_MEM_BUF := U64.add(U64_OFF_BENCH_AREA, U64.shl(U64.of_nat(132), U64_10)) // 0xF31000
+raw let U64_OFF_JIT_TBL := U64.add(U64_OFF_MEM_BUF, U64.shl(U64_4, U64_10)) // 0xF32000 (128 x 32B)
+raw let U64_OFF_JIT_PARTIALS := U64.add(U64_OFF_JIT_TBL, U64.shl(U64_4, U64_10)) // 0xF33000
+raw let U64_OFF_JIT_TCONSTS :=
+	U64.add(U64_OFF_JIT_PARTIALS, U64.shl(U64_4, U64_10)) // 0xF34000 (16384 qwords)
+raw let U64_OFF_DIRENT_BUF :=
+	U64.add(U64_OFF_JIT_TCONSTS, U64.shl(U64_128, U64_10)) // 0xF54000 (64 KB dirent/argv)
+raw let U64_OFF_EXEC_ARGV_STRS :=
+	U64.add(U64_OFF_DIRENT_BUF, U64.shl(U64_4, U64_10)) // 0xF55000 (60 KB argv strings)
+raw let U64_OFF_EXEC_STDERR :=
+	U64.add(U64_OFF_DIRENT_BUF, U64.shl(U64.of_nat(64), U64_10)) // 0xF64000 (256 KB stderr)
+raw let U64_EXEC_STDERR_CAP := U64.sub(U64.shl(U64_256, U64_10), U64_16) // 256 KB - 16B
+raw let U64_OFF_EXEC_STDIN :=
+	U64.add(U64_OFF_EXEC_STDERR, U64.shl(U64_256, U64_10)) // 0xFA4000 (360 KB stdin)
+raw let U64_EXEC_STDIN_CAP := U64.shl(U64.of_nat(360), U64_10) // 360 KB
+raw let U64_DIRENT_CAP := U64.shl(U64.of_nat(64), U64_10) // 64 KB
 raw let U64_4095 := U64.sub(U64_OFF_PATH_BUF, U64_1)
-raw let U64_AT_FDCWD := U64.sub(U64.zero, U64.of_nat(100))                 // -100
-raw let U64_O_WRONLY_CREAT_TRUNC := U64.add(U64.shl(U64_9, U64_6), U64_1)  // 0x241 (577)
-raw let U64_MODE_644 := U64.shl(U64.of_nat(105), U64_2)                    // 0o644 (420)
-raw let U64_MODE_755 := U64.add(U64.shl(U64.of_nat(123), U64_2), U64_1)    // 0o755 (493)
+raw let U64_AT_FDCWD := U64.sub(U64.zero, U64.of_nat(100))                   // -100
+raw let U64_NEG_EEXIST := U64.sub(U64.zero, U64.of_nat(17))                  // -17 (-EEXIST)
+raw let U64_NEG_EINTR := U64.sub(U64.zero, U64_4)                            // -4 (-EINTR)
+raw let U64_O_DIRECTORY := U64.shl(U64_1, U64_16)                            // 0x10000
+raw let U64_O_WRONLY_CREAT_TRUNC := U64.add(U64.shl(U64_9, U64_6), U64_1)    // 0x241 (577)
+raw let U64_MODE_644 := U64.shl(U64.of_nat(105), U64_2)                      // 0o644 (420)
+raw let U64_MODE_755 := U64.add(U64.shl(U64.of_nat(123), U64_2), U64_1)      // 0o755 (493)
 raw let U64_1000 := U64.shl(U64_125, U64_3)
 raw let U64_1E6 := U64.mul(U64_1000, U64_1000)
 raw let U64_1E9 := U64.mul(U64_1E6, U64_1000)
 
-/// Linux x86-64 `SYS_mmap(NULL, 256MB, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0)` (35 bytes).
+/// Linux x86-64 `SYS_mmap(NULL, 512MB, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0)` (35 bytes).
 /// Demand-paged (RSS equals only touched pages). Leaves `arena_base` in `RAX` and preserves `RSP`.
 raw let MMAP_STUB := [
 	184, 9, 0, 0, 0,                  // mov eax, 9 (SYS_mmap)
 	49, 255,                          // xor edi, edi (addr = NULL)
-	190, 0, 0, 0, 16,                 // mov esi, 0x10000000 (256 MB)
+	190, 0, 0, 0, 32,                 // mov esi, 0x20000000 (512 MB demand-paged)
 	186, 3, 0, 0, 0,                  // mov edx, 3 (PROT_READ | PROT_WRITE)
 	65, 186, 34, 0, 0, 0,             // mov r10d, 0x22 (MAP_PRIVATE | MAP_ANONYMOUS)
 	73, 199, 192, 255, 255, 255, 255, // mov r8, -1 (fd = -1)
@@ -323,7 +386,50 @@ raw let EXIT_STUB_STR := [
 	15, 5                             // syscall (2B, off 38)
 ]
 
-// ---- 4. Freestanding `X86TreeCtx` vtable runtime (`rt_whnf_word`, `rt_mk_stem`, `rt_mk_fork`, `rt_equal`, `rt_tapply`)
+// ---- 4. Freestanding `X86TreeCtx` vtable runtime (`rt_whnf_word`, `rt_mk_stem`, `rt_mk_fork`, `rt_equal`, `rt_tapply`, `rt_memo_get`, `rt_memo_put`)
+
+raw let OFF_ORIG_RSP := 0
+raw let OFF_ID_OK := 8
+raw let OFF_ID_ERR := 16
+raw let OFF_ID_UNIT := 24
+raw let OFF_TS_SEC := 32
+raw let OFF_TS_NSEC := 40
+raw let OFF_BENCH_ARGS := 48
+raw let OFF_BENCH_ARG1 := 56
+raw let OFF_BENCH_ARG2 := 64
+raw let OFF_BENCH_ARG3 := 72
+raw let OFF_BENCH_PTR := 80
+raw let OFF_BENCH_LEN := 88
+raw let OFF_BENCH_TSC0 := 96
+raw let OFF_BENCH_RES := 104
+raw let OFF_BENCH_CYC := 112
+raw let OFF_DEC_BUF := 128
+raw let OFF_DEC_END := 160
+raw let OFF_EFF_BUF := 192
+raw let OFF_OP_BUF := 256
+raw let OFF_NAT_TBL := 320
+raw let OFF_NAT_TBL_1 := 328
+raw let OFF_ID_SOME := 2400
+raw let OFF_ID_NONE := 2408
+raw let OFF_PERM_WATERMARK := 2416
+raw let OFF_GC_EPOCH := 2424
+raw let OFF_GC_THRESHOLD := 2432
+raw let OFF_GC_RUNS := 2440
+raw let OFF_JIT_COUNT := 2448
+raw let OFF_JIT_TC_NEXT := 2456
+raw let OFF_JIT_PART_COUNT := 2464
+raw let OFF_ENVP_PTR := 2472
+raw let OFF_EXEC_PID := 2480
+raw let OFF_EXEC_WSTATUS := 2488
+raw let OFF_EXEC_PIPE_IN := 2496
+raw let OFF_EXEC_PIPE_OUT := 2504
+raw let OFF_EXEC_PIPE_ERR := 2512
+raw let OFF_EXEC_STDOUT_LEN := 2520
+raw let OFF_EXEC_STDERR_LEN := 2528
+raw let OFF_EXEC_STDIN_LEN := 2536
+raw let OFF_EXEC_ARGC := 2544
+raw let OFF_BCTX_ARGS := 192
+raw let OFF_BCTX_TCONSTS := 320
 
 raw let LBL_RT_WHNF := 0
 raw let LBL_RT_MK_STEM := 1
@@ -336,47 +442,215 @@ raw let LBL_EQ_FALSE := 7
 raw let LBL_RT_TAPPLY := 8
 raw let LBL_TA_NOT_LEAF := 9
 raw let LBL_TA_FORK := 10
-raw let LBL_TA_Y_NOT_LEAF := 11
 raw let LBL_TA_S_EVAL_ZX := 12
 raw let LBL_TA_TRIAGE := 13
 raw let LBL_TA_X_NOT_LEAF := 14
 raw let LBL_TA_X_FORK := 15
+raw let LBL_HC_INTERN := 16
+raw let LBL_HC_PROBE := 17
+raw let LBL_HC_ALLOC := 18
+raw let LBL_HC_HIT := 19
+raw let LBL_RT_MEMO_GET := 200
+raw let LBL_MG_SLOT1 := 201
+raw let LBL_MG_MISS := 202
+raw let LBL_RT_MEMO_PUT := 203
+raw let LBL_MP_WRITE := 204
+raw let LBL_MP_RET := 205
+raw let LBL_RT_TAPPLY_RAW := 206
+raw let LBL_TA_MEMO_CHK := 207
+raw let LBL_TA_MEMO_MISS := 208
+raw let LBL_TA_MEMO_STORE := 209
+raw let LBL_RT_MAT_PARTIAL := 210
+raw let LBL_RT_MAT_UNWIND := 211
+raw let LBL_RT_MAT_APPLY := 212
+raw let LBL_RT_MAT_DONE := 213
+raw let LBL_TA_JIT_CHECK := 214
+raw let LBL_TA_JIT_SCAN := 215
+raw let LBL_TA_JIT_SCAN_NEXT := 216
+raw let LBL_TA_JIT_MISS := 217
+raw let LBL_TA_JIT_PARTIAL := 218
+raw let LBL_TA_JIT_UNWIND := 219
+raw let LBL_TA_JIT_INVOKE := 220
+raw let LBL_TA_JIT_NO_MEMO := 221
+raw let LBL_TA_JIT_FALLBACK := 222
+raw let LBL_TA_JIT_MAKE_PART := 223
+raw let LBL_RT_MAT_LOOP := 224
+raw let LBL_RT_MAT_RET := 225
+raw let LBL_TA_JIT_UNW_DONE := 226
+raw let LBL_MP_SLOT1 := 227
+raw let LBL_TA_JIT_CALL_NOW := 228
+raw let LBL_EQ_MAT_A := 229
+raw let LBL_EQ_MAT_B := 230
+raw let LBL_TA_MAT_F := 231
+raw let LBL_TA_MAT_Y := 232
+raw let LBL_TA_MAT_X := 233
+raw let LBL_HC_EMPTY := 234
+raw let LBL_HC_TOMB := 235
+raw let LBL_HC_NEXT := 236
+raw let LBL_HC_NO_INS := 237
+raw let LBL_TA_JIT_MATCH := 238
+raw let LBL_TA_JIT_TRAP_FALLBACK := 239
 
 raw let RT_ASM := [
-	// rt_whnf_word(rdi=ctx, rsi=h) -> rax = base_ptr[h]
+	// rt_whnf_word(rdi=ctx, rsi=h) -> rax = base_ptr[h] (materializes tag-3 JIT partial on demand)
 	ElfAsm.ELbl(LBL_RT_WHNF),
 	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.RDI, CTX_BASE_PTR)),
 	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.RAX, Reg.RSI, 8, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 3)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 3)),
+	ElfAsm.EJcc(Cond.E, LBL_RT_MAT_PARTIAL),
 	ElfAsm.EIns(XInstr.Ret),
 
-	// rt_mk_stem(rdi=ctx, rsi=c) -> rax = id; base_ptr[id] = (c << 2) | 1
+	// Materialize a tag-3 multi-arg JIT partial handle into its real tree-calculus WHNF word
+	ElfAsm.ELbl(LBL_RT_MAT_PARTIAL),
+	ElfAsm.EIns(XInstr.Push(Reg.RBX)),
+	ElfAsm.EIns(XInstr.Push(Reg.RBP)),
+	ElfAsm.EIns(XInstr.Push(Reg.R12)),
+	ElfAsm.EIns(XInstr.Push(Reg.R13)),
+	ElfAsm.EIns(XInstr.Push(Reg.R14)),
+	ElfAsm.EIns(XInstr.SubImm32(Reg.RSP, 64)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.RDI)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R12, Reg.RSI)),
+	ElfAsm.EIns(XInstr.Load(Reg.R13, Reg.RBX, CTX_BASE_PTR)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R14, U64_JIT_PARTIALS_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.R14, Reg.R13)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RBP, Reg.RBP)), // max_k
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.R12)),
+	ElfAsm.ELbl(LBL_RT_MAT_UNWIND),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.R13, Reg.RSI, 8, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 3)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 3)),
+	ElfAsm.EJcc(Cond.NE, LBL_RT_MAT_APPLY),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 2)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 5)),
+	ElfAsm.EIns(XInstr.Add(Reg.RAX, Reg.R14)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDX, Reg.RAX, 8)),  // k (1..6)
+	ElfAsm.EIns(XInstr.Test(Reg.RBP, Reg.RBP)),
+	ElfAsm.EJcc(Cond.NE, LBL_RT_MAT_DONE),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBP, Reg.RDX)),
+	ElfAsm.ELbl(LBL_RT_MAT_DONE),
+	ElfAsm.EIns(XInstr.SubImm32(Reg.RDX, 1)),
+	ElfAsm.EIns(XInstr.Load(Reg.R8, Reg.RAX, 24)),  // arg_id
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.RSP, Reg.RDX, 8, 0, Reg.R8)),
+	ElfAsm.EIns(XInstr.Load(Reg.RSI, Reg.RAX, 16)), // prev_id
+	ElfAsm.EJmp(LBL_RT_MAT_UNWIND),
+	ElfAsm.ELbl(LBL_RT_MAT_APPLY),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R14, Reg.RSI)),   // cur_fn = base fn_id
+	ElfAsm.EIns(XInstr.Xor(Reg.R13, Reg.R13)),      // i = 0
+	ElfAsm.ELbl(LBL_RT_MAT_LOOP),
+	ElfAsm.EIns(XInstr.Cmp(Reg.R13, Reg.RBP)),
+	ElfAsm.EJcc(Cond.AE, LBL_RT_MAT_RET),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RBX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.R14)),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RDX, Reg.RSP, Reg.R13, 8, 0)),
+	ElfAsm.ECall(LBL_RT_TAPPLY_RAW),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R14, Reg.RAX)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.R13, 1)),
+	ElfAsm.EJmp(LBL_RT_MAT_LOOP),
+	ElfAsm.ELbl(LBL_RT_MAT_RET),
+	ElfAsm.EIns(XInstr.Load(Reg.R8, Reg.RBX, CTX_BASE_PTR)),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.R8, Reg.R14, 8, 0)),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.R8, Reg.R12, 8, 0, Reg.RAX)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RSP, 64)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R14)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R13)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R12)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
+	ElfAsm.EIns(XInstr.Ret),
+
+	// rt_mk_stem(rdi=ctx, rsi=c) -> rax = hash-consed id; base_ptr[id] = (c << 2) | 1
 	ElfAsm.ELbl(LBL_RT_MK_STEM),
-	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.RDI, 0)),
-	ElfAsm.EIns(XInstr.Lea(Reg.R8, Reg.RAX, Reg.RSP, 1, 1)),
-	ElfAsm.EIns(XInstr.Store(Reg.RDI, 0, Reg.R8)),
-	ElfAsm.EIns(XInstr.Load(Reg.RDX, Reg.RDI, CTX_BASE_PTR)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RSI)),
 	ElfAsm.EIns(XInstr.ShlImm(Reg.RCX, 2)),
 	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1)),
-	ElfAsm.EIns(XInstr.StoreIdx(Reg.RDX, Reg.RAX, 8, 0, Reg.RCX)),
-	ElfAsm.EIns(XInstr.Ret),
+	ElfAsm.EJmp(LBL_HC_INTERN),
 
-	// rt_mk_fork(rdi=ctx, rsi=l, rdx=r) -> rax = id; base_ptr[id] = (r << 33) | (l << 2) | 2
+	// rt_mk_fork(rdi=ctx, rsi=l, rdx=r) -> rax = hash-consed id; base_ptr[id] = (r << 33) | (l << 2) | 2
 	ElfAsm.ELbl(LBL_RT_MK_FORK),
-	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.RDI, 0)),
-	ElfAsm.EIns(XInstr.Lea(Reg.R8, Reg.RAX, Reg.RSP, 1, 1)),
-	ElfAsm.EIns(XInstr.Store(Reg.RDI, 0, Reg.R8)),
-	ElfAsm.EIns(XInstr.Load(Reg.R8, Reg.RDI, CTX_BASE_PTR)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RDX)),
 	ElfAsm.EIns(XInstr.ShlImm(Reg.RCX, 33)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.R9, Reg.RSI)),
 	ElfAsm.EIns(XInstr.ShlImm(Reg.R9, 2)),
 	ElfAsm.EIns(XInstr.Or(Reg.RCX, Reg.R9)),
 	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 2)),
+
+	// Shared 8-way open-addressed hash-cons interner (tombstone-aware, pins < perm_watermark, epoch-GC safe)
+	ElfAsm.ELbl(LBL_HC_INTERN),
+	ElfAsm.EIns(XInstr.Push(Reg.RBX)),
+	ElfAsm.EIns(XInstr.Push(Reg.RBP)),
+	ElfAsm.EIns(XInstr.Load(Reg.R8, Reg.RDI, CTX_BASE_PTR)),
+	ElfAsm.EIns(XInstr.Load(Reg.R9, Reg.RDI, 0)), // next_id
+	ElfAsm.EIns(XInstr.MovImm(Reg.RBP, U64_IO_SCRATCH_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RBP, Reg.R8)),
+	ElfAsm.EIns(XInstr.Load(Reg.RBP, Reg.RBP, OFF_PERM_WATERMARK)), // perm_watermark
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.RCX)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R11, U64_GOLDEN)),
+	ElfAsm.EIns(XInstr.IMul(Reg.RAX, Reg.R11)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 42)), // idx in 0..2^22-1
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RAX)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R10, U64_HCONS_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.R10, Reg.R8)),
+	// RBX tracks best write slot: U64.max = none, bit63=1 = live non-perm fallback, bit63=0 = tombstone/empty
+	ElfAsm.EIns(XInstr.MovImm(Reg.RBX, U64.max)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RDX, Reg.RDX)),
+	ElfAsm.ELbl(LBL_HC_PROBE),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.R10, Reg.RSI, 8, 0)),
+	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.E, LBL_HC_EMPTY),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.R9)),
+	ElfAsm.EJcc(Cond.AE, LBL_HC_TOMB),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.R11, Reg.R8, Reg.RAX, 8, 0)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.R11, Reg.RCX)),
+	ElfAsm.EJcc(Cond.E, LBL_HC_HIT),
+	// Live non-matching slot: remember as fallback ONLY if >= perm_watermark and no slot recorded yet
+	ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.RBP)),
+	ElfAsm.EJcc(Cond.B, LBL_HC_NEXT),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R11, U64.max)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RBX, Reg.R11)),
+	ElfAsm.EJcc(Cond.NE, LBL_HC_NEXT),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R11, U64_JIT_DYN_FLAG)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.RSI)),
+	ElfAsm.EIns(XInstr.Or(Reg.RBX, Reg.R11)),
+	ElfAsm.EJmp(LBL_HC_NEXT),
+	ElfAsm.ELbl(LBL_HC_TOMB),
+	// Stale (>= next_id) tombstone: upgrade if RBX is none or live-fallback (bit 63 == 1), then KEEP PROBING!
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RBX, 0)),
+	ElfAsm.EJcc(Cond.GE, LBL_HC_NEXT),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.RSI)),
+	ElfAsm.ELbl(LBL_HC_NEXT),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RSI, 1)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RSI, 42)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RSI, 42)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RDX, 1)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RDX, 8)),
+	ElfAsm.EJcc(Cond.B, LBL_HC_PROBE),
+	ElfAsm.EJmp(LBL_HC_ALLOC),
+	ElfAsm.ELbl(LBL_HC_EMPTY),
+	// True empty (0) terminates probe chain; use it unless an earlier tombstone was already found
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RBX, 0)),
+	ElfAsm.EJcc(Cond.GE, LBL_HC_ALLOC),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.RSI)),
+	ElfAsm.ELbl(LBL_HC_ALLOC),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.R9)),
+	ElfAsm.EIns(XInstr.Lea(Reg.R11, Reg.R9, Reg.RSP, 1, 1)),
+	ElfAsm.EIns(XInstr.Store(Reg.RDI, 0, Reg.R11)),
 	ElfAsm.EIns(XInstr.StoreIdx(Reg.R8, Reg.RAX, 8, 0, Reg.RCX)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R11, U64.max)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RBX, Reg.R11)),
+	ElfAsm.EJcc(Cond.E, LBL_HC_NO_INS),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RBX, 1)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RBX, 1)),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.R10, Reg.RBX, 8, 0, Reg.RAX)),
+	ElfAsm.ELbl(LBL_HC_NO_INS),
+	ElfAsm.ELbl(LBL_HC_HIT),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
 	ElfAsm.EIns(XInstr.Ret),
 
-	// rt_equal(rdi=ctx, rsi=a, rdx=b) -> rax (1 = equal, 0 = unequal)
+	// rt_equal(rdi=ctx, rsi=a, rdx=b) -> rax (1 = equal, 0 = unequal; O(1) on hash-cons hits)
 	ElfAsm.ELbl(LBL_RT_EQUAL),
 	ElfAsm.EIns(XInstr.Cmp(Reg.RSI, Reg.RDX)),
 	ElfAsm.EJcc(Cond.E, LBL_EQ_TRUE),
@@ -385,8 +659,12 @@ raw let RT_ASM := [
 	ElfAsm.EIns(XInstr.LoadIdx(Reg.R10, Reg.R8, Reg.RDX, 8, 0)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.R9)),
 	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 3)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 3)),
+	ElfAsm.EJcc(Cond.E, LBL_EQ_MAT_A),
 	ElfAsm.EIns(XInstr.MovReg(Reg.R11, Reg.R10)),
 	ElfAsm.EIns(XInstr.AndImm32(Reg.R11, 3)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.R11, 3)),
+	ElfAsm.EJcc(Cond.E, LBL_EQ_MAT_B),
 	ElfAsm.EIns(XInstr.Cmp(Reg.RCX, Reg.R11)),
 	ElfAsm.EJcc(Cond.NE, LBL_EQ_FALSE),
 	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 0)),
@@ -399,6 +677,27 @@ raw let RT_ASM := [
 	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.R10)),
 	ElfAsm.EIns(XInstr.ShlImm(Reg.RDX, 31)),
 	ElfAsm.EIns(XInstr.ShrImm(Reg.RDX, 33)),
+	ElfAsm.EJmp(LBL_RT_EQUAL),
+
+	ElfAsm.ELbl(LBL_EQ_MAT_A),
+	ElfAsm.EIns(XInstr.Push(Reg.RDI)),
+	ElfAsm.EIns(XInstr.Push(Reg.RSI)),
+	ElfAsm.EIns(XInstr.Push(Reg.RDX)),
+	ElfAsm.ECall(LBL_RT_WHNF),
+	ElfAsm.EIns(XInstr.Pop(Reg.RDX)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RSI)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RDI)),
+	ElfAsm.EJmp(LBL_RT_EQUAL),
+
+	ElfAsm.ELbl(LBL_EQ_MAT_B),
+	ElfAsm.EIns(XInstr.Push(Reg.RDI)),
+	ElfAsm.EIns(XInstr.Push(Reg.RSI)),
+	ElfAsm.EIns(XInstr.Push(Reg.RDX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RDX)),
+	ElfAsm.ECall(LBL_RT_WHNF),
+	ElfAsm.EIns(XInstr.Pop(Reg.RDX)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RSI)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RDI)),
 	ElfAsm.EJmp(LBL_RT_EQUAL),
 
 	ElfAsm.ELbl(LBL_EQ_FORK),
@@ -441,16 +740,152 @@ raw let RT_ASM := [
 	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
 	ElfAsm.EIns(XInstr.Ret),
 
-	// rt_tapply(rdi=ctx, rsi=f, rdx=x) -> rax (tree-calculus delta reduction)
+	// rt_memo_get(rdi=ctx, rsi=func_idx, rdx=a0, rcx=a1, r8=a2) -> rax (U64.max on miss)
+	ElfAsm.ELbl(LBL_RT_MEMO_GET),
+	ElfAsm.EIns(XInstr.Load(Reg.R10, Reg.RDI, CTX_CALL_MEMO)),
+	ElfAsm.EIns(XInstr.Test(Reg.R10, Reg.R10)),
+	ElfAsm.EJcc(Cond.E, LBL_MG_MISS),
+	ElfAsm.EIns(XInstr.Push(Reg.RBX)),
+	ElfAsm.EIns(XInstr.Push(Reg.RBP)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.RCX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RBX, 32)),
+	ElfAsm.EIns(XInstr.Or(Reg.RBX, Reg.RDX)), // k0 = (a1 << 32) | a0
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBP, Reg.R8)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RBP, 32)),
+	ElfAsm.EIns(XInstr.Or(Reg.RBP, Reg.RSI)), // k1 = (a2 << 32) | func_idx
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.RBP)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R11, U64_GOLDEN)),
+	ElfAsm.EIns(XInstr.IMul(Reg.RAX, Reg.R11)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RBX)),
+	ElfAsm.EIns(XInstr.IMul(Reg.RAX, Reg.R11)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 48)), // h in 0..65535
+	ElfAsm.EIns(XInstr.Load(Reg.R11, Reg.R10, 0)), // gen
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDX, 5)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RDX, 64)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDX, Reg.R10)),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.RDX, 16)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RCX, Reg.R11)),
+	ElfAsm.EJcc(Cond.NE, LBL_MG_SLOT1),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.RDX, 0)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RCX, Reg.RBX)),
+	ElfAsm.EJcc(Cond.NE, LBL_MG_SLOT1),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.RDX, 8)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RCX, Reg.RBP)),
+	ElfAsm.EJcc(Cond.NE, LBL_MG_SLOT1),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.RDX, 24)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
+	ElfAsm.EIns(XInstr.Ret),
+	ElfAsm.ELbl(LBL_MG_SLOT1),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_1)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RCX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 5)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RAX, 64)),
+	ElfAsm.EIns(XInstr.Add(Reg.RAX, Reg.R10)),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.RAX, 16)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RCX, Reg.R11)),
+	ElfAsm.EJcc(Cond.NE, LBL_MG_MISS),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.RAX, 0)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RCX, Reg.RBX)),
+	ElfAsm.EJcc(Cond.NE, LBL_MG_MISS),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.RAX, 8)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RCX, Reg.RBP)),
+	ElfAsm.EJcc(Cond.NE, LBL_MG_MISS),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.RAX, 24)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
+	ElfAsm.EIns(XInstr.Ret),
+	ElfAsm.ELbl(LBL_MG_MISS),
+	ElfAsm.EIns(XInstr.Test(Reg.R10, Reg.R10)),
+	ElfAsm.EJcc(Cond.E, LBL_MP_SLOT1),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
+	ElfAsm.ELbl(LBL_MP_SLOT1),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64.max)),
+	ElfAsm.EIns(XInstr.Ret),
+
+	// rt_memo_put(rdi=ctx, rsi=func_idx, rdx=a0, rcx=a1, r8=a2, r9=val) -> rax = val
+	ElfAsm.ELbl(LBL_RT_MEMO_PUT),
+	ElfAsm.EIns(XInstr.Load(Reg.R10, Reg.RDI, CTX_CALL_MEMO)),
+	ElfAsm.EIns(XInstr.Test(Reg.R10, Reg.R10)),
+	ElfAsm.EJcc(Cond.E, LBL_MP_RET),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R11, U64.max)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.R9, Reg.R11)),
+	ElfAsm.EJcc(Cond.E, LBL_MP_RET),
+	ElfAsm.EIns(XInstr.Push(Reg.RBX)),
+	ElfAsm.EIns(XInstr.Push(Reg.RBP)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.RCX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RBX, 32)),
+	ElfAsm.EIns(XInstr.Or(Reg.RBX, Reg.RDX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBP, Reg.R8)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RBP, 32)),
+	ElfAsm.EIns(XInstr.Or(Reg.RBP, Reg.RSI)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.RBP)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R11, U64_GOLDEN)),
+	ElfAsm.EIns(XInstr.IMul(Reg.RAX, Reg.R11)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RBX)),
+	ElfAsm.EIns(XInstr.IMul(Reg.RAX, Reg.R11)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 48)),
+	ElfAsm.EIns(XInstr.Load(Reg.R11, Reg.R10, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDX, 5)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RDX, 64)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDX, Reg.R10)),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.RDX, 16)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RCX, Reg.R11)),
+	ElfAsm.EJcc(Cond.NE, LBL_MP_WRITE),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.RDX, 0)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RCX, Reg.RBX)),
+	ElfAsm.EJcc(Cond.E, LBL_MP_WRITE),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_1)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RCX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 5)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RAX, 64)),
+	ElfAsm.EIns(XInstr.Add(Reg.RAX, Reg.R10)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.RAX)),
+	ElfAsm.ELbl(LBL_MP_WRITE),
+	ElfAsm.EIns(XInstr.Store(Reg.RDX, 0, Reg.RBX)),
+	ElfAsm.EIns(XInstr.Store(Reg.RDX, 8, Reg.RBP)),
+	ElfAsm.EIns(XInstr.Store(Reg.RDX, 16, Reg.R11)),
+	ElfAsm.EIns(XInstr.Store(Reg.RDX, 24, Reg.R9)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
+	ElfAsm.ELbl(LBL_MP_RET),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.R9)),
+	ElfAsm.EIns(XInstr.Ret),
+
+	// rt_tapply(rdi=ctx, rsi=f, rdx=x) -> rax (live JIT dispatch + memoized tree-calculus reduction)
 	ElfAsm.ELbl(LBL_RT_TAPPLY),
+	ElfAsm.EIns(XInstr.Load(Reg.R8, Reg.RDI, CTX_BASE_PTR)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R9, U64_IO_SCRATCH_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.R9, Reg.R8)),
+	ElfAsm.EIns(XInstr.Load(Reg.R10, Reg.R9, OFF_JIT_COUNT)),
+	ElfAsm.EIns(XInstr.Test(Reg.R10, Reg.R10)),
+	ElfAsm.EJcc(Cond.NE, LBL_TA_JIT_CHECK),
+
+	// Raw combinator entry (bypasses JIT; also used on trap fallback & partial materialization)
+	ElfAsm.ELbl(LBL_RT_TAPPLY_RAW),
 	ElfAsm.EIns(XInstr.Load(Reg.R8, Reg.RDI, CTX_BASE_PTR)),
 	ElfAsm.EIns(XInstr.LoadIdx(Reg.R9, Reg.R8, Reg.RSI, 8, 0)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.R9)),
 	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 3)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 3)),
+	ElfAsm.EJcc(Cond.E, LBL_TA_MAT_F),
 	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 0)),
 	ElfAsm.EJcc(Cond.NE, LBL_TA_NOT_LEAF),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RDX)),
 	ElfAsm.EJmp(LBL_RT_MK_STEM),
+
+	ElfAsm.ELbl(LBL_TA_MAT_F),
+	ElfAsm.EIns(XInstr.Push(Reg.RDI)),
+	ElfAsm.EIns(XInstr.Push(Reg.RSI)),
+	ElfAsm.EIns(XInstr.Push(Reg.RDX)),
+	ElfAsm.ECall(LBL_RT_WHNF),
+	ElfAsm.EIns(XInstr.Pop(Reg.RDX)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RSI)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RDI)),
+	ElfAsm.EJmp(LBL_RT_TAPPLY_RAW),
 
 	ElfAsm.ELbl(LBL_TA_NOT_LEAF),
 	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 1)),
@@ -468,24 +903,74 @@ raw let RT_ASM := [
 	ElfAsm.EIns(XInstr.LoadIdx(Reg.R11, Reg.R8, Reg.R9, 8, 0)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.R11)),
 	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 3)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 3)),
+	ElfAsm.EJcc(Cond.E, LBL_TA_MAT_Y),
 	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 0)),
-	ElfAsm.EJcc(Cond.NE, LBL_TA_Y_NOT_LEAF),
+	ElfAsm.EJcc(Cond.NE, LBL_TA_MEMO_CHK),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.R10)),
 	ElfAsm.EIns(XInstr.Ret),
 
-	ElfAsm.ELbl(LBL_TA_Y_NOT_LEAF),
-	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 1)),
-	ElfAsm.EJcc(Cond.NE, LBL_TA_TRIAGE),
-	// S rule: Fork(Stem(u), z) x -> (u x) (z x), with lazy-K shortcut if (u x) = Fork(Leaf, cr)
+	ElfAsm.ELbl(LBL_TA_MAT_Y),
+	ElfAsm.EIns(XInstr.Push(Reg.RDI)),
+	ElfAsm.EIns(XInstr.Push(Reg.RSI)),
+	ElfAsm.EIns(XInstr.Push(Reg.RDX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.R9)),
+	ElfAsm.ECall(LBL_RT_WHNF),
+	ElfAsm.EIns(XInstr.Pop(Reg.RDX)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RSI)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RDI)),
+	ElfAsm.EJmp(LBL_RT_TAPPLY_RAW),
+
+	// Epoch-tagged reduction memo table (`APPLY_MEMO`: 2^21 x 16B) for S-rule & Triage reductions
+	ElfAsm.ELbl(LBL_TA_MEMO_CHK),
 	ElfAsm.EIns(XInstr.Push(Reg.RBX)),
 	ElfAsm.EIns(XInstr.Push(Reg.RBP)),
 	ElfAsm.EIns(XInstr.Push(Reg.R12)),
-	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.RDI)),
-	ElfAsm.EIns(XInstr.MovReg(Reg.RBP, Reg.R10)),
-	ElfAsm.EIns(XInstr.MovReg(Reg.R12, Reg.RDX)),
+	ElfAsm.EIns(XInstr.Push(Reg.R13)),
+	ElfAsm.EIns(XInstr.Push(Reg.R14)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.RDI)), // ctx
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBP, Reg.R10)), // z
+	ElfAsm.EIns(XInstr.MovReg(Reg.R12, Reg.RDX)), // x
+	ElfAsm.EIns(XInstr.MovReg(Reg.R13, Reg.RDX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.R13, 32)),
+	ElfAsm.EIns(XInstr.Or(Reg.R13, Reg.RSI)),     // key = (x << 32) | f
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R9, U64_GOLDEN)),
+	ElfAsm.EIns(XInstr.IMul(Reg.RAX, Reg.R9)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 43)),      // idx in 0..2^21-1
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 4)),       // * 16
+	ElfAsm.EIns(XInstr.MovImm(Reg.R14, U64_APPLY_MEMO_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.R14, Reg.R8)),
+	ElfAsm.EIns(XInstr.Add(Reg.R14, Reg.RAX)),    // R14 = memo_slot_ptr
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_IO_SCRATCH_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RAX, Reg.R8)),
+	ElfAsm.EIns(XInstr.Load(Reg.R9, Reg.RAX, OFF_GC_EPOCH)),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R14, 0)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.R13)),
+	ElfAsm.EJcc(Cond.NE, LBL_TA_MEMO_MISS),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R14, 8)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDX, 32)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RDX, Reg.R9)),
+	ElfAsm.EJcc(Cond.NE, LBL_TA_MEMO_MISS),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 32)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 32)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R14)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R13)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R12)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
+	ElfAsm.EIns(XInstr.Ret),
+
+	ElfAsm.ELbl(LBL_TA_MEMO_MISS),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 1)),
+	ElfAsm.EJcc(Cond.NE, LBL_TA_TRIAGE),
+	// S rule: Fork(Stem(u), z) x -> (u x) (z x), with lazy-K shortcut if (u x) = Fork(Leaf, cr)
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RBX)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.R11)),
 	ElfAsm.EIns(XInstr.ShlImm(Reg.RSI, 31)),
 	ElfAsm.EIns(XInstr.ShrImm(Reg.RSI, 33)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.R12)),
 	ElfAsm.ECall(LBL_RT_TAPPLY),
 	ElfAsm.EIns(XInstr.Load(Reg.R8, Reg.RBX, CTX_BASE_PTR)),
 	ElfAsm.EIns(XInstr.LoadIdx(Reg.R9, Reg.R8, Reg.RAX, 8, 0)),
@@ -502,10 +987,7 @@ raw let RT_ASM := [
 	ElfAsm.EJcc(Cond.NE, LBL_TA_S_EVAL_ZX),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.R9)),
 	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 33)),
-	ElfAsm.EIns(XInstr.Pop(Reg.R12)),
-	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
-	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
-	ElfAsm.EIns(XInstr.Ret),
+	ElfAsm.EJmp(LBL_TA_MEMO_STORE),
 
 	ElfAsm.ELbl(LBL_TA_S_EVAL_ZX),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RBX)),
@@ -516,52 +998,269 @@ raw let RT_ASM := [
 	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RBX)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RBP)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.RAX)),
-	ElfAsm.EIns(XInstr.Pop(Reg.R12)),
-	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
-	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
-	ElfAsm.EJmp(LBL_RT_TAPPLY),
+	ElfAsm.ECall(LBL_RT_TAPPLY),
+	ElfAsm.EJmp(LBL_TA_MEMO_STORE),
 
 	// Triage rule: Fork(Fork(w, u), z) x
 	ElfAsm.ELbl(LBL_TA_TRIAGE),
-	ElfAsm.EIns(XInstr.LoadIdx(Reg.R9, Reg.R8, Reg.RDX, 8, 0)),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.R9, Reg.R8, Reg.R12, 8, 0)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.R9)),
 	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 3)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 3)),
+	ElfAsm.EJcc(Cond.E, LBL_TA_MAT_X),
 	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 0)),
 	ElfAsm.EJcc(Cond.NE, LBL_TA_X_NOT_LEAF),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.R11)),
 	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 31)),
 	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 33)),
-	ElfAsm.EIns(XInstr.Ret),
+	ElfAsm.EJmp(LBL_TA_MEMO_STORE),
+
+	ElfAsm.ELbl(LBL_TA_MAT_X),
+	ElfAsm.EIns(XInstr.Push(Reg.R11)),
+	ElfAsm.EIns(XInstr.SubImm32(Reg.RSP, 8)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RBX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.R12)),
+	ElfAsm.ECall(LBL_RT_WHNF),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RSP, 8)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R11)),
+	ElfAsm.EIns(XInstr.Load(Reg.R8, Reg.RBX, CTX_BASE_PTR)),
+	ElfAsm.EJmp(LBL_TA_TRIAGE),
 
 	ElfAsm.ELbl(LBL_TA_X_NOT_LEAF),
 	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 1)),
 	ElfAsm.EJcc(Cond.NE, LBL_TA_X_FORK),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RBX)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.R11)),
 	ElfAsm.EIns(XInstr.ShrImm(Reg.RSI, 33)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.R9)),
 	ElfAsm.EIns(XInstr.ShlImm(Reg.RDX, 31)),
 	ElfAsm.EIns(XInstr.ShrImm(Reg.RDX, 33)),
-	ElfAsm.EJmp(LBL_RT_TAPPLY),
+	ElfAsm.ECall(LBL_RT_TAPPLY),
+	ElfAsm.EJmp(LBL_TA_MEMO_STORE),
 
 	ElfAsm.ELbl(LBL_TA_X_FORK),
-	ElfAsm.EIns(XInstr.Push(Reg.RBX)),
-	ElfAsm.EIns(XInstr.Push(Reg.RBP)),
-	ElfAsm.EIns(XInstr.Push(Reg.R12)),
-	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.RDI)),
-	ElfAsm.EIns(XInstr.MovReg(Reg.RBP, Reg.R9)),
-	ElfAsm.EIns(XInstr.ShrImm(Reg.RBP, 33)),
-	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.R10)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R12, Reg.R9)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.R12, 33)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RBX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RBP)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.R9)),
 	ElfAsm.EIns(XInstr.ShlImm(Reg.RDX, 31)),
 	ElfAsm.EIns(XInstr.ShrImm(Reg.RDX, 33)),
 	ElfAsm.ECall(LBL_RT_TAPPLY),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RBX)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RAX)),
-	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.RBP)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.R12)),
+	ElfAsm.ECall(LBL_RT_TAPPLY),
+
+	ElfAsm.ELbl(LBL_TA_MEMO_STORE),
+	ElfAsm.EIns(XInstr.Load(Reg.R8, Reg.RBX, CTX_BASE_PTR)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R9, U64_IO_SCRATCH_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.R9, Reg.R8)),
+	ElfAsm.EIns(XInstr.Load(Reg.R9, Reg.R9, OFF_GC_EPOCH)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.R9, 32)),
+	ElfAsm.EIns(XInstr.Or(Reg.R9, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Store(Reg.R14, 0, Reg.R13)),
+	ElfAsm.EIns(XInstr.Store(Reg.R14, 8, Reg.R9)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R14)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R13)),
 	ElfAsm.EIns(XInstr.Pop(Reg.R12)),
 	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
 	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
-	ElfAsm.EJmp(LBL_RT_TAPPLY)
+	ElfAsm.EIns(XInstr.Ret),
+
+	// Live JIT table dispatch (`OFF_JIT_TBL` & `U64_JIT_PARTIALS_OFF`, supports arities 1..6)
+	ElfAsm.ELbl(LBL_TA_JIT_CHECK),
+	ElfAsm.EIns(XInstr.Push(Reg.RBX)),
+	ElfAsm.EIns(XInstr.Push(Reg.RBP)),
+	ElfAsm.EIns(XInstr.Push(Reg.R12)),
+	ElfAsm.EIns(XInstr.Push(Reg.R13)),
+	ElfAsm.EIns(XInstr.Push(Reg.R14)),
+	ElfAsm.EIns(XInstr.Push(Reg.R15)),
+	ElfAsm.EIns(XInstr.SubImm32(Reg.RSP, 232)), // 48+232+8 = 288 (16B-aligned)
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.RDI)), // orig ctx
+	ElfAsm.EIns(XInstr.Store(Reg.RSP, 216, Reg.RSI)), // saved f
+	ElfAsm.EIns(XInstr.Store(Reg.RSP, 224, Reg.RDX)), // saved x
+	ElfAsm.EIns(XInstr.MovReg(Reg.R14, Reg.R8)),  // arena_base
+	ElfAsm.EIns(XInstr.MovReg(Reg.R13, Reg.R9)),  // io_scratch
+	ElfAsm.EIns(XInstr.MovImm(Reg.R15, U64_OFF_JIT_TBL)),
+	ElfAsm.EIns(XInstr.Add(Reg.R15, Reg.R13)),    // jit_tbl
+	// Check if `f` is already a tag-3 multi-arg partial handle; save word(f) at [RSP+208] for structural JIT match
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.R14, Reg.RSI, 8, 0)),
+	ElfAsm.EIns(XInstr.Store(Reg.RSP, 208, Reg.RAX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 3)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 3)),
+	ElfAsm.EJcc(Cond.E, LBL_TA_JIT_PARTIAL),
+	// Scan jit_tbl[0..jit_cnt) for fn_id == f (or exact same packed arena word)
+	ElfAsm.EIns(XInstr.Xor(Reg.RBP, Reg.RBP)), // idx = 0
+	ElfAsm.ELbl(LBL_TA_JIT_SCAN),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RBP, Reg.R10)),
+	ElfAsm.EJcc(Cond.AE, LBL_TA_JIT_MISS),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R12, Reg.RBP)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.R12, 5)),
+	ElfAsm.EIns(XInstr.Add(Reg.R12, Reg.R15)),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R12, 0)), // entry.fn_id
+	ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.RSI)),
+	ElfAsm.EJcc(Cond.E, LBL_TA_JIT_MATCH),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.R14, Reg.RAX, 8, 0)),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.RSP, 208)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.RCX)),
+	ElfAsm.EJcc(Cond.NE, LBL_TA_JIT_SCAN_NEXT),
+	ElfAsm.ELbl(LBL_TA_JIT_MATCH),
+	// Hit! Check arity (low 16 bits of entry.meta at +24)
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.R12, 24)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 255)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 1)),
+	ElfAsm.EJcc(Cond.A, LBL_TA_JIT_MAKE_PART),
+	// Arity 1: store [x] at [RSP+144] and invoke natively!
+	ElfAsm.EIns(XInstr.Store(Reg.RSP, 144, Reg.RDX)),
+	ElfAsm.EJmp(LBL_TA_JIT_INVOKE),
+	ElfAsm.ELbl(LBL_TA_JIT_SCAN_NEXT),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RBP, 1)),
+	ElfAsm.EJmp(LBL_TA_JIT_SCAN),
+
+	// Multi-arg partial application step (f has tag 3; RAX = arena[f])
+	ElfAsm.ELbl(LBL_TA_JIT_PARTIAL),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R8, U64_JIT_PARTIALS_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.R8, Reg.R14)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 2)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 5)),
+	ElfAsm.EIns(XInstr.Add(Reg.RAX, Reg.R8)),
+	ElfAsm.EIns(XInstr.Load(Reg.RBP, Reg.RAX, 0)), // entry_idx
+	ElfAsm.EIns(XInstr.Load(Reg.R9, Reg.RAX, 8)),  // k
+	ElfAsm.EIns(XInstr.MovReg(Reg.R12, Reg.RBP)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.R12, 5)),
+	ElfAsm.EIns(XInstr.Add(Reg.R12, Reg.R15)),     // entry ptr
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.R12, 24)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 255)),    // arity
+	ElfAsm.EIns(XInstr.Lea(Reg.R10, Reg.R9, Reg.RSP, 1, 1)), // k + 1
+	ElfAsm.EIns(XInstr.Cmp(Reg.R10, Reg.RCX)),
+	ElfAsm.EJcc(Cond.B, LBL_TA_JIT_MAKE_PART),     // still unsaturated: RBP=entry_idx, R10=k+1
+	// Saturated! Store final arg x at args[k], unwind k previous args into args[0..k-1]
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.RSP, Reg.R9, 8, 144, Reg.RDX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RSI)),  // cur = f
+	ElfAsm.ELbl(LBL_TA_JIT_UNWIND),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.R14, Reg.RSI, 8, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 3)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 3)),
+	ElfAsm.EJcc(Cond.NE, LBL_TA_JIT_UNW_DONE),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 2)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 5)),
+	ElfAsm.EIns(XInstr.Add(Reg.RAX, Reg.R8)),
+	ElfAsm.EIns(XInstr.Load(Reg.R9, Reg.RAX, 8)),   // cur_k (1..k)
+	ElfAsm.EIns(XInstr.SubImm32(Reg.R9, 1)),
+	ElfAsm.EIns(XInstr.Load(Reg.R11, Reg.RAX, 24)), // arg_id
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.RSP, Reg.R9, 8, 144, Reg.R11)),
+	ElfAsm.EIns(XInstr.Load(Reg.RSI, Reg.RAX, 16)), // prev_id
+	ElfAsm.EJmp(LBL_TA_JIT_UNWIND),
+	ElfAsm.ELbl(LBL_TA_JIT_UNW_DONE),
+	ElfAsm.EJmp(LBL_TA_JIT_INVOKE),
+
+	// Create a new tag-3 partial record: RBP=entry_idx, [RSP+216]=prev_f, [RSP+224]=x
+	ElfAsm.ELbl(LBL_TA_JIT_MAKE_PART),
+	// Compute new_k: if f was tag-3, R10 already has k+1; if fresh hit, R10 is jit_cnt so check tag of f
+	ElfAsm.EIns(XInstr.Load(Reg.RSI, Reg.RSP, 216)),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.R14, Reg.RSI, 8, 0)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RAX, 3)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RAX, 3)),
+	ElfAsm.EJcc(Cond.E, LBL_TA_JIT_NO_MEMO),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R10, U64_1)),
+	ElfAsm.ELbl(LBL_TA_JIT_NO_MEMO),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R13, OFF_JIT_PART_COUNT)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R11, U64_JIT_PARTIALS_CAP)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.R11)),
+	ElfAsm.EJcc(Cond.AE, LBL_TA_JIT_FALLBACK),
+	ElfAsm.EIns(XInstr.Lea(Reg.RCX, Reg.RAX, Reg.RSP, 1, 1)),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_JIT_PART_COUNT, Reg.RCX)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R8, U64_JIT_PARTIALS_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.R8, Reg.R14)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R9, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.R9, 5)),
+	ElfAsm.EIns(XInstr.Add(Reg.R9, Reg.R8)),
+	ElfAsm.EIns(XInstr.Store(Reg.R9, 0, Reg.RBP)),  // entry_idx
+	ElfAsm.EIns(XInstr.Store(Reg.R9, 8, Reg.R10)),  // k
+	ElfAsm.EIns(XInstr.Store(Reg.R9, 16, Reg.RSI)), // prev_id
+	ElfAsm.EIns(XInstr.Load(Reg.RDX, Reg.RSP, 224)),
+	ElfAsm.EIns(XInstr.Store(Reg.R9, 24, Reg.RDX)), // arg_id
+	// Allocate arena node with word = (pidx << 2) | 3
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 2)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RAX, 3)),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.RBX, 0)),
+	ElfAsm.EIns(XInstr.Lea(Reg.R11, Reg.RCX, Reg.RSP, 1, 1)),
+	ElfAsm.EIns(XInstr.Store(Reg.RBX, 0, Reg.R11)),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.R14, Reg.RCX, 8, 0, Reg.RAX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.RCX)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RSP, 232)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R15)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R14)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R13)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R12)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
+	ElfAsm.EIns(XInstr.Ret),
+
+	// Invoke native JIT entry (`R12 = entry`, args in `[RSP+144..]`, cloned ctx in `[RSP+0..143]`)
+	ElfAsm.ELbl(LBL_TA_JIT_INVOKE),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RSP)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RBX)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_18)),
+	ElfAsm.ERaw([252, 243, 72, 165]), // cld; rep movsq
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R12, 16)), // entry.tconsts_ptr
+	ElfAsm.EIns(XInstr.Store(Reg.RSP, CTX_TCONSTS_PTR, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Store(Reg.RSP, CTX_STATUS_OUT, Reg.RAX)),
+	// Zero 256-word linmem scratch & attach
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_OFF_MEM_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R13)),
+	ElfAsm.EIns(XInstr.Store(Reg.RSP, CTX_MEM_PTR, Reg.RDI)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_256)),
+	ElfAsm.EIns(XInstr.Store(Reg.RSP, CTX_MEM_LEN, Reg.RCX)),
+	ElfAsm.ERaw([252, 243, 72, 171]), // cld; rep stosq
+	// Bump CallMemo generation if present
+	ElfAsm.EIns(XInstr.Load(Reg.R8, Reg.RSP, CTX_CALL_MEMO)),
+	ElfAsm.EIns(XInstr.Test(Reg.R8, Reg.R8)),
+	ElfAsm.EJcc(Cond.E, LBL_TA_JIT_CALL_NOW),
+	ElfAsm.EIns(XInstr.Load(Reg.R9, Reg.R8, 0)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.R9, 1)),
+	ElfAsm.EIns(XInstr.Store(Reg.R8, 0, Reg.R9)),
+	ElfAsm.ELbl(LBL_TA_JIT_CALL_NOW),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RSP)),
+	ElfAsm.EIns(XInstr.Lea(Reg.RSI, Reg.RSP, Reg.RSP, 1, 144)),
+	ElfAsm.EIns(XInstr.Load(Reg.R10, Reg.R12, 8)), // entry.code_ptr
+	ElfAsm.EIns(XInstr.CallReg(Reg.R10)),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.RSP, CTX_STATUS_OUT)),
+	ElfAsm.EIns(XInstr.Test(Reg.RCX, Reg.RCX)),
+	ElfAsm.EJcc(Cond.NE, LBL_TA_JIT_TRAP_FALLBACK),
+	// Sync next_id back into outer ctx
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.RSP, 0)),
+	ElfAsm.EIns(XInstr.Store(Reg.RBX, 0, Reg.RCX)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RSP, 232)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R15)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R14)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R13)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R12)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
+	ElfAsm.EIns(XInstr.Ret),
+
+	ElfAsm.ELbl(LBL_TA_JIT_TRAP_FALLBACK),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R13, OFF_GC_EPOCH)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RAX, 1)),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_GC_EPOCH, Reg.RAX)),
+	ElfAsm.ELbl(LBL_TA_JIT_MISS),
+	ElfAsm.ELbl(LBL_TA_JIT_FALLBACK),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RBX)),
+	ElfAsm.EIns(XInstr.Load(Reg.RSI, Reg.RSP, 216)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDX, Reg.RSP, 224)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RSP, 232)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R15)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R14)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R13)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R12)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
+	ElfAsm.EJmp(LBL_RT_TAPPLY_RAW)
 ]
 
 raw let RT_ASSEMBLED := elf64_assemble(RT_ASM)
@@ -577,62 +1276,104 @@ raw let VADDR_MK_STEM := rt_lbl_vaddr(LBL_RT_MK_STEM)
 raw let VADDR_MK_FORK := rt_lbl_vaddr(LBL_RT_MK_FORK)
 raw let VADDR_EQUAL := rt_lbl_vaddr(LBL_RT_EQUAL)
 raw let VADDR_TAPPLY := rt_lbl_vaddr(LBL_RT_TAPPLY)
+raw let VADDR_MEMO_GET := rt_lbl_vaddr(LBL_RT_MEMO_GET)
+raw let VADDR_MEMO_PUT := rt_lbl_vaddr(LBL_RT_MEMO_PUT)
 raw let VADDR_FN := U64.add(U64_RT_VADDR, RT_LEN_U64)
 
 // ---- 5. Deduplicated packed-word DAG serializer (`elf64_pack_trees_dag`)
 
-raw let elf64_b16_empty := {
+raw let elf64_b64_empty := {
 	let b2 := ([], [])
 	let b4 := (b2, b2)
 	let b8 := (b4, b4)
-	(b8, b8)
+	let b16 := (b8, b8)
+	let b32 := (b16, b16)
+	(b32, b32)
 }
 
-raw let rec elf64_pack_node := {node, st} =>
-	triage(
-		(U64_1, st),
-		{c} =>
-			if (is_leaf(c)) { (U64_2, st) }
-			else {
-				let (_, _, stem_memo, _) := st
-				let hit := raw_assoc_lookup(stem_memo, node)
-				if (is_stem(hit)) { (hit.fst, st) }
-				else {
-					let (id_c, st1) := elf64_pack_node(c, st)
-					let (nid1, w1, sm1, fm1) := st1
-					let word := U64.bit_or(U64_1, U64.shl(id_c, U64_2))
-					let st2 := (U64.inc(nid1), [word, ...w1], [(node, nid1), ...sm1], fm1)
-					(nid1, st2)
+// Explicit-stack tail-recursive bottom-up DAG packer (O(1) native stack depth on arbitrary deep trees/lists)
+raw let rec elf64_pack_work_go := {work, vals, st} =>
+	match work {
+		[] => {
+			let res_id := match vals { [v, ..._] => v, [] => U64_1 }
+			(res_id, st)
+		},
+		[item, ...wtl] => {
+			let (tag, node) := item
+			if (is_zero(tag)) {
+				if (is_leaf(node)) {
+					elf64_pack_work_go(wtl, [U64_1, ...vals], st)
+				} else {
+					triage(
+						(U64_1, st),
+						{c} =>
+							if (is_leaf(c)) {
+								elf64_pack_work_go(wtl, [U64_2, ...vals], st)
+							} else {
+								let (_, _, stem_memo, _) := st
+								let hit := raw_assoc_lookup(stem_memo, node)
+								if (is_stem(hit)) {
+									elf64_pack_work_go(wtl, [hit.fst, ...vals], st)
+								} else {
+									elf64_pack_work_go([(0, c), (1, node), ...wtl], vals, st)
+								}
+							},
+						{l, r} => {
+							let (_, _, _, fork_memo) := st
+							let b0 := is_fork(l)
+							let b1 := is_fork(r)
+							let b2 := if (b0) { is_leaf(l.fst) } else { is_leaf(l) }
+							let b3 := if (b1) { is_leaf(r.fst) } else { is_leaf(r) }
+							let b4 := if (b0) { is_fork(l.snd) } else { is_stem(l) }
+							let b5 := if (b1) { is_fork(r.snd) } else { is_stem(r) }
+							let t1 := if (b0) { fork_memo.fst } else { fork_memo.snd }
+							let t2 := if (b1) { t1.fst } else { t1.snd }
+							let t3 := if (b2) { t2.fst } else { t2.snd }
+							let t4 := if (b3) { t3.fst } else { t3.snd }
+							let t5 := if (b4) { t4.fst } else { t4.snd }
+							let bucket := if (b5) { t5.fst } else { t5.snd }
+							let hit := raw_assoc_lookup(bucket, node)
+							if (is_stem(hit)) {
+								elf64_pack_work_go(wtl, [hit.fst, ...vals], st)
+							} else {
+								let bits := ((b0, b1), ((b2, b3), (b4, b5)))
+								elf64_pack_work_go([(0, l), (0, r), (2, (node, bits)), ...wtl], vals, st)
+							}
+						},
+						node
+					)
 				}
-			},
-		{l, r} => {
-			let (_, _, _, fork_memo) := st
-			let b0 := is_fork(l)
-			let b1 := is_fork(r)
-			let b2 := if (b0) { is_leaf(l.fst) } else { is_leaf(l) }
-			let b3 := if (b1) { is_leaf(r.fst) } else { is_leaf(r) }
-			let t1 := if (b0) { fork_memo.fst } else { fork_memo.snd }
-			let t2 := if (b1) { t1.fst } else { t1.snd }
-			let t3 := if (b2) { t2.fst } else { t2.snd }
-			let bucket := if (b3) { t3.fst } else { t3.snd }
-			let hit := raw_assoc_lookup(bucket, node)
-			if (is_stem(hit)) { (hit.fst, st) }
-			else {
-				let (id_l, st1) := elf64_pack_node(l, st)
-				let (id_r, st2) := elf64_pack_node(r, st1)
-				let (nid2, w2, sm2, fm2) := st2
+			} else if (is_zero(nat_pred(tag))) {
+				// FinishStem: vals = [id_c, ...vtl]
+				let (id_c, vtl) := match vals { [a, ...r] => (a, r), [] => (U64_1, []) }
+				let (nid, w_rev, sm, fm) := st
+				let word := U64.bit_or(U64_1, U64.shl(id_c, U64_2))
+				let st1 := (U64.inc(nid), [word, ...w_rev], [(node, nid), ...sm], fm)
+				elf64_pack_work_go(wtl, [nid, ...vtl], st1)
+			} else {
+				// FinishFork: vals = [id_r, id_l, ...vtl], node = (orig_fork, bits)
+				let (orig_node, bits) := node
+				let (id_r, rest1) := match vals { [a, ...r] => (a, r), [] => (U64_1, []) }
+				let (id_l, vtl) := match rest1 { [a, ...r] => (a, r), [] => (U64_1, []) }
+				let (nid, w_rev, sm, fm) := st
 				let word := U64.bit_or(U64_2, U64.bit_or(U64.shl(id_l, U64_2), U64.shl(id_r, U64_33)))
-				let entry := (node, nid2)
-				let put1 := {u3} => if (b3) { ([entry, ...u3.fst], u3.snd) } else { (u3.fst, [entry, ...u3.snd]) }
-				let put2 := {u2} => if (b2) { (put1(u2.fst), u2.snd) } else { (u2.fst, put1(u2.snd)) }
-				let put3 := {u1} => if (b1) { (put2(u1.fst), u1.snd) } else { (u1.fst, put2(u1.snd)) }
-				let fm3 := if (b0) { (put3(fm2.fst), fm2.snd) } else { (fm2.fst, put3(fm2.snd)) }
-				let st3 := (U64.inc(nid2), [word, ...w2], sm2, fm3)
-				(nid2, st3)
+				let (p01, p25) := bits
+				let (b0, b1) := p01
+				let (p23, p45) := p25
+				let (b2, b3) := p23
+				let (b4, b5) := p45
+				let entry := (orig_node, nid)
+				let p5 := {u} => if (b5) { ([entry, ...u.fst], u.snd) } else { (u.fst, [entry, ...u.snd]) }
+				let p4 := {u} => if (b4) { (p5(u.fst), u.snd) } else { (u.fst, p5(u.snd)) }
+				let p3 := {u} => if (b3) { (p4(u.fst), u.snd) } else { (u.fst, p4(u.snd)) }
+				let p2 := {u} => if (b2) { (p3(u.fst), u.snd) } else { (u.fst, p3(u.snd)) }
+				let p1 := {u} => if (b1) { (p2(u.fst), u.snd) } else { (u.fst, p2(u.snd)) }
+				let fm1 := if (b0) { (p1(fm.fst), fm.snd) } else { (fm.fst, p1(fm.snd)) }
+				let st1 := (U64.inc(nid), [word, ...w_rev], sm, fm1)
+				elf64_pack_work_go(wtl, [nid, ...vtl], st1)
 			}
 		},
-		node
-	)
+	}
 
 raw let rec elf64_pack_list_go := {xs, st, ids_rev} =>
 	match xs {
@@ -641,13 +1382,13 @@ raw let rec elf64_pack_list_go := {xs, st, ids_rev} =>
 			(raw_rev(words_rev), raw_rev(ids_rev))
 		},
 		[h, ...tl] => {
-			let (id, st1) := elf64_pack_node(h, st)
+			let (id, st1) := elf64_pack_work_go([(0, h)], [], st)
 			elf64_pack_list_go(tl, st1, [id, ...ids_rev])
 		},
 	}
 
 raw let elf64_pack_trees_dag_u64 := {trees} =>
-	elf64_pack_list_go(trees, (U64_3, [], [], elf64_b16_empty), [])
+	elf64_pack_list_go(trees, (U64_3, [], [], elf64_b64_empty), [])
 
 raw let rec elf64_u64s_to_nats_rev := {xs, acc_rev} =>
 	match xs {
@@ -689,29 +1430,7 @@ raw let rec elf64_u64s_to_bytes_go := {xs, chunks_rev} =>
 //     +0x1000..+0xFFFF: path_buf (60 KB), +0x10000..+0xF0FFFF: data_buf (15 MB),
 //     +0xF10000..+0xF3013F: bench_area (+0: bench_ctx 144B, +192: bench_tree_args 128B, +320: bench_tconsts 128KB).
 
-raw let OFF_ORIG_RSP := 0
-raw let OFF_ID_OK := 8
-raw let OFF_ID_ERR := 16
-raw let OFF_ID_UNIT := 24
-raw let OFF_TS_SEC := 32
-raw let OFF_TS_NSEC := 40
-raw let OFF_BENCH_ARGS := 48
-raw let OFF_BENCH_ARG1 := 56
-raw let OFF_BENCH_ARG2 := 64
-raw let OFF_BENCH_ARG3 := 72
-raw let OFF_BENCH_PTR := 80
-raw let OFF_BENCH_LEN := 88
-raw let OFF_BENCH_TSC0 := 96
-raw let OFF_BENCH_RES := 104
-raw let OFF_BENCH_CYC := 112
-raw let OFF_DEC_BUF := 128
-raw let OFF_DEC_END := 160
-raw let OFF_EFF_BUF := 192
-raw let OFF_OP_BUF := 256
-raw let OFF_NAT_TBL := 320
-raw let OFF_NAT_TBL_1 := 328
-raw let OFF_BCTX_ARGS := 192
-raw let OFF_BCTX_TCONSTS := 320
+// `OFF_*` constants are defined above Section 4 so `RT_ASM` and `RT_IO_*` share them.
 
 raw let LBL_IO_RUN := 20
 raw let LBL_IO_LOOP := 21
@@ -829,6 +1548,119 @@ raw let LBL_OP_BXT_ARGS_LOOP := 133
 raw let LBL_OP_BXT_ARGS_DONE := 134
 raw let LBL_OP_BXT_UNMAP_TRAP := 135
 
+// Stage 4 IO/GC/Syscall labels (250..360)
+raw let LBL_IO_ENV_LOOKUP := 250
+raw let LBL_IO_ENV_LOOP := 251
+raw let LBL_IO_ENV_CMP := 252
+raw let LBL_IO_ENV_EQ_CHK := 253
+raw let LBL_IO_ENV_NEXT := 254
+raw let LBL_IO_ENV_VLEN := 255
+raw let LBL_IO_ENV_DONE := 256
+raw let LBL_IO_ENV_MISS := 257
+raw let LBL_IO_INIT_GC_LOOP := 258
+raw let LBL_IO_INIT_GC_DONE := 259
+raw let LBL_IO_ENC_NAT := 260
+raw let LBL_IO_ENC_NAT_LOOP := 261
+raw let LBL_IO_ENC_NAT_DONE := 262
+raw let LBL_IO_EPOCH_GC := 263
+raw let LBL_GC_COPY_ID := 264
+raw let LBL_GC_RET_SAME := 265
+raw let LBL_GC_COPY_NEW := 266
+raw let LBL_GC_JIT_LOOP := 267
+raw let LBL_GC_JIT_TC_LOOP := 268
+raw let LBL_GC_JIT_NEXT := 269
+raw let LBL_GC_JIT_DONE := 270
+raw let LBL_GC_SCAN_LOOP := 273
+raw let LBL_GC_SCAN_FORK := 274
+raw let LBL_GC_SCAN_NEXT := 275
+raw let LBL_GC_SCAN_DONE := 276
+raw let LBL_GC_NO_CM := 277
+raw let LBL_IO_LOOP_NO_GC := 278
+
+raw let LBL_OP_ENV_GET := 280
+raw let LBL_OP_ENV_NONE := 281
+raw let LBL_OP_RENAME := 282
+raw let LBL_OP_RN_ERR := 283
+raw let LBL_OP_MKDIR := 284
+raw let LBL_OP_MK_OK := 285
+raw let LBL_OP_MK_ERR := 286
+raw let LBL_OP_REMOVE := 287
+raw let LBL_OP_RM_ERR := 288
+raw let LBL_OP_LIST_DIR := 289
+raw let LBL_OP_LD_READ := 290
+raw let LBL_OP_LD_ENTRY := 291
+raw let LBL_OP_LD_SKIP := 292
+raw let LBL_OP_LD_SLEN := 293
+raw let LBL_OP_LD_SDONE := 294
+raw let LBL_OP_LD_EOF := 295
+raw let LBL_OP_LD_ERR := 296
+raw let LBL_OP_EXEC := 297
+raw let LBL_OP_EX_ARGV_LOOP := 298
+raw let LBL_OP_EX_ARGV_DONE := 299
+raw let LBL_OP_EX_CHILD := 300
+raw let LBL_OP_EX_SLASH_LOOP := 301
+raw let LBL_OP_EX_DIRECT := 302
+raw let LBL_OP_EX_PATH_LOOP := 303
+raw let LBL_OP_EX_PATH_COPY := 304
+raw let LBL_OP_EX_PATH_CMD := 305
+raw let LBL_OP_EX_PATH_CMD_DONE := 306
+raw let LBL_OP_EX_PATH_NEXT := 307
+raw let LBL_OP_EX_CHILD_FAIL := 308
+raw let LBL_OP_EX_OUT_LOOP := 309
+raw let LBL_OP_EX_OUT_DONE := 310
+raw let LBL_OP_EX_ERR_LOOP := 311
+raw let LBL_OP_EX_ERR_DONE := 312
+raw let LBL_OP_EX_WAIT := 313
+raw let LBL_OP_EX_SIG := 314
+raw let LBL_OP_EX_GOT_CODE := 315
+raw let LBL_OP_EX_FAIL := 316
+raw let LBL_OP_INSTALL_X86 := 317
+raw let LBL_OP_IX_TC_LOOP := 318
+raw let LBL_OP_IX_TC_DONE := 319
+raw let LBL_OP_IX_SCAN := 320
+raw let LBL_OP_IX_STORE := 321
+raw let LBL_OP_IX_ERR := 322
+raw let LBL_OP_READ_PROFILE := 323
+raw let LBL_OP_BXT_NO_MEMO1 := 324
+raw let LBL_OP_BXT_NO_MEMO2 := 325
+
+raw let LBL_STR_GET := 330
+raw let LBL_STR_RENAME := 331
+raw let LBL_STR_MKDIR := 332
+raw let LBL_STR_REMOVE := 333
+raw let LBL_STR_LIST_DIR := 334
+raw let LBL_STR_EXEC := 335
+raw let LBL_STR_INSTALL_X86 := 336
+raw let LBL_STR_READ_PROFILE := 337
+raw let LBL_STR_SOME := 338
+raw let LBL_STR_NONE := 339
+raw let LBL_STR_PATH_ENV := 340
+raw let LBL_STR_GC_ENV := 341
+raw let LBL_STR_RN_ERR := 342
+raw let LBL_STR_MK_ERR := 343
+raw let LBL_STR_RM_ERR := 344
+raw let LBL_STR_LD_ERR := 345
+raw let LBL_STR_EX_ERR := 346
+raw let LBL_STR_IX_ERR := 347
+raw let LBL_IO_INIT_RET := 348
+raw let LBL_IO_ENC_NAT_BIG := 349
+raw let LBL_GC_SCAN_PART := 350
+raw let LBL_GC_KEEP_PART := 351
+raw let LBL_GC_THRESH_OK := 352
+raw let LBL_OP_MK_SCAN := 353
+raw let LBL_OP_MK_NEXT := 354
+raw let LBL_OP_MK_LAST := 355
+raw let LBL_OP_EX_PATH_COPY_DONE := 356
+raw let LBL_OP_EX_PATH_SEP := 357
+raw let LBL_OP_EX_PATH_FIN := 358
+raw let LBL_OP_EX_STDIN_SKIP := 359
+raw let LBL_OP_IX_SCAN_NEXT := 360
+raw let LBL_OP_IX_APPEND := 361
+raw let LBL_OP_LD_OPEN_OK := 362
+raw let LBL_OP_LD_NAME_CHK := 363
+raw let LBL_OP_LD_DOT_CHK := 364
+raw let LBL_OP_LD_KEEP := 365
+
 raw let RAW_SYSCALL := ElfAsm.ERaw([15, 5])
 raw let RAW_LFENCE_RDTSCP := ElfAsm.ERaw([15, 174, 232, 15, 1, 249])
 
@@ -889,6 +1721,51 @@ raw let RT_IO_HELPERS_ASM := [
 	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_3)),
 	ElfAsm.ECall(LBL_IO_ENCODE_STR),
 	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_ID_ERR, Reg.RAX)),
+	ElfAsm.ELeaLbl(Reg.RDI, LBL_STR_SOME),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_4)),
+	ElfAsm.ECall(LBL_IO_ENCODE_STR),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_ID_SOME, Reg.RAX)),
+	ElfAsm.ELeaLbl(Reg.RDI, LBL_STR_NONE),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_4)),
+	ElfAsm.ECall(LBL_IO_ENCODE_STR),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_ID_NONE, Reg.RAX)),
+	// Compute envp_ptr = orig_rsp + (argc + 2) * 8
+	ElfAsm.EIns(XInstr.Load(Reg.R8, Reg.R13, OFF_ORIG_RSP)),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RAX, 2)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 3)),
+	ElfAsm.EIns(XInstr.Add(Reg.RAX, Reg.R8)),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_ENVP_PTR, Reg.RAX)),
+	// Record permanent watermark (nodes 0..perm_watermark never move during epoch GC)
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R15, 0)),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_PERM_WATERMARK, Reg.RAX)),
+	// Optional DISP_ELF_GC_THRESHOLD env override (decimal >= 1024) for stress testing
+	ElfAsm.ELeaLbl(Reg.RDI, LBL_STR_GC_ENV),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_21)),
+	ElfAsm.ECall(LBL_IO_ENV_LOOKUP),
+	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.E, LBL_IO_INIT_GC_DONE),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RCX, Reg.RCX)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R9, U64_10)),
+	ElfAsm.ELbl(LBL_IO_INIT_GC_LOOP),
+	ElfAsm.ERaw([15, 182, 20, 14]), // movzx edx, byte ptr [rsi + rcx]
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RDX, 48)),
+	ElfAsm.EJcc(Cond.B, LBL_IO_INIT_GC_DONE),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RDX, 57)),
+	ElfAsm.EJcc(Cond.A, LBL_IO_INIT_GC_DONE),
+	ElfAsm.EIns(XInstr.SubImm32(Reg.RDX, 48)),
+	ElfAsm.EIns(XInstr.IMul(Reg.RAX, Reg.R9)),
+	ElfAsm.EIns(XInstr.Add(Reg.RAX, Reg.RDX)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1)),
+	ElfAsm.EJmp(LBL_IO_INIT_GC_LOOP),
+	ElfAsm.ELbl(LBL_IO_INIT_GC_DONE),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R8, U64_1000)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.R8)),
+	ElfAsm.EJcc(Cond.B, LBL_IO_INIT_RET),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_GC_THRESHOLD, Reg.RAX)),
+	ElfAsm.ELbl(LBL_IO_INIT_RET),
 	ElfAsm.EIns(XInstr.Pop(Reg.R12)),
 	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
 	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
@@ -1174,6 +2051,281 @@ raw let RT_IO_HELPERS_ASM := [
 	ElfAsm.EIns(XInstr.Ret)
 ]
 
+raw let RT_IO_GC_ASM := [
+	// rt_io_env_lookup(rdi=key_ptr, rsi=key_len) -> rax=val_cstr_ptr (or 0)
+	ElfAsm.ELbl(LBL_IO_ENV_LOOKUP),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R10, Reg.RSI)),
+	ElfAsm.EIns(XInstr.Load(Reg.R11, Reg.R13, OFF_ENVP_PTR)),
+	ElfAsm.EIns(XInstr.Test(Reg.R11, Reg.R11)),
+	ElfAsm.EJcc(Cond.E, LBL_IO_ENV_MISS),
+	ElfAsm.ELbl(LBL_IO_ENV_LOOP),
+	ElfAsm.EIns(XInstr.Load(Reg.RSI, Reg.R11, 0)),
+	ElfAsm.EIns(XInstr.Test(Reg.RSI, Reg.RSI)),
+	ElfAsm.EJcc(Cond.E, LBL_IO_ENV_MISS),
+	ElfAsm.EIns(XInstr.Xor(Reg.RCX, Reg.RCX)),
+	ElfAsm.ELbl(LBL_IO_ENV_CMP),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RCX, Reg.R10)),
+	ElfAsm.EJcc(Cond.AE, LBL_IO_ENV_EQ_CHK),
+	ElfAsm.ERaw([15, 182, 4, 15]),       // movzx eax, byte ptr [rdi + rcx]
+	ElfAsm.ERaw([68, 15, 182, 4, 14]),   // movzx r8d, byte ptr [rsi + rcx]
+	ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.R8)),
+	ElfAsm.EJcc(Cond.NE, LBL_IO_ENV_NEXT),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1)),
+	ElfAsm.EJmp(LBL_IO_ENV_CMP),
+	ElfAsm.ELbl(LBL_IO_ENV_EQ_CHK),
+	ElfAsm.ERaw([68, 15, 182, 4, 14]),   // movzx r8d, byte ptr [rsi + rcx]
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.R8, 61)), // '='
+	ElfAsm.EJcc(Cond.NE, LBL_IO_ENV_NEXT),
+	ElfAsm.EIns(XInstr.Lea(Reg.RAX, Reg.RSI, Reg.RCX, 1, 1)),
+	ElfAsm.EIns(XInstr.Ret),
+	ElfAsm.ELbl(LBL_IO_ENV_NEXT),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.R11, 8)),
+	ElfAsm.EJmp(LBL_IO_ENV_LOOP),
+	ElfAsm.ELbl(LBL_IO_ENV_MISS),
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Ret),
+
+	// rt_io_enc_nat(rdi=n) -> rax = unary Nat tree ID (O(1) for n < 256)
+	ElfAsm.ELbl(LBL_IO_ENC_NAT),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RDI, 256)),
+	ElfAsm.EJcc(Cond.AE, LBL_IO_ENC_NAT_BIG),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.R13, Reg.RDI, 8, OFF_NAT_TBL)),
+	ElfAsm.EIns(XInstr.Ret),
+	ElfAsm.ELbl(LBL_IO_ENC_NAT_BIG),
+	ElfAsm.EIns(XInstr.Push(Reg.RBX)),
+	ElfAsm.EIns(XInstr.Push(Reg.RBP)),
+	ElfAsm.EIns(XInstr.SubImm32(Reg.RSP, 8)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.RDI)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RBP, U64_1)),
+	ElfAsm.ELbl(LBL_IO_ENC_NAT_LOOP),
+	ElfAsm.EIns(XInstr.Test(Reg.RBX, Reg.RBX)),
+	ElfAsm.EJcc(Cond.E, LBL_IO_ENC_NAT_DONE),
+	ElfAsm.EIns(XInstr.SubImm32(Reg.RBX, 1)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R15)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_1)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.RBP)),
+	ElfAsm.ECall(LBL_RT_MK_FORK),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBP, Reg.RAX)),
+	ElfAsm.EJmp(LBL_IO_ENC_NAT_LOOP),
+	ElfAsm.ELbl(LBL_IO_ENC_NAT_DONE),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.RBP)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RSP, 8)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
+	ElfAsm.EIns(XInstr.Ret),
+
+	// gc_copy_id(rdi=old_id) -> rax=new_id (uses R8=perm, R9=copy, R10=fwd, R11=epoch, RBX=copy_next)
+	ElfAsm.ELbl(LBL_GC_COPY_ID),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RDI, Reg.R8)),
+	ElfAsm.EJcc(Cond.B, LBL_GC_RET_SAME),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RDX, Reg.R10, Reg.RDI, 8, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RDX)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RCX, 32)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RCX, Reg.R11)),
+	ElfAsm.EJcc(Cond.NE, LBL_GC_COPY_NEW),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.RDX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 32)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 32)),
+	ElfAsm.EIns(XInstr.Ret),
+	ElfAsm.ELbl(LBL_GC_RET_SAME),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.RDI)),
+	ElfAsm.EIns(XInstr.Ret),
+	ElfAsm.ELbl(LBL_GC_COPY_NEW),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.RBX)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RBX, 1)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Sub(Reg.RSI, Reg.R8)),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RCX, Reg.R14, Reg.RDI, 8, 0)),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.R9, Reg.RSI, 8, 0, Reg.RCX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.R11)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDX, 32)),
+	ElfAsm.EIns(XInstr.Or(Reg.RDX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.R10, Reg.RDI, 8, 0, Reg.RDX)),
+	ElfAsm.EIns(XInstr.Ret),
+
+	// rt_io_epoch_gc(): Cheney stop-and-copy epoch GC (reclaims arena[perm_watermark..next_id), updates R12 & JIT roots)
+	ElfAsm.ELbl(LBL_IO_EPOCH_GC),
+	ElfAsm.EIns(XInstr.Push(Reg.RBX)),
+	ElfAsm.EIns(XInstr.Push(Reg.RBP)),
+	ElfAsm.EIns(XInstr.SubImm32(Reg.RSP, 56)), // 56+16+8 = 80 (16B-aligned)
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Store(Reg.RSP, 16, Reg.RAX)), // saw_partial = 0
+	ElfAsm.EIns(XInstr.Load(Reg.R8, Reg.R13, OFF_PERM_WATERMARK)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R9, U64_GC_COPY_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.R9, Reg.R14)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R10, U64_GC_FWD_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.R10, Reg.R14)),
+	ElfAsm.EIns(XInstr.Load(Reg.R11, Reg.R13, OFF_GC_EPOCH)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.R8)), // copy_next_id = perm_watermark
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBP, Reg.R8)), // scan_id = perm_watermark
+	// Root 1: R12 (current Eff program tree)
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R12)),
+	ElfAsm.ECall(LBL_GC_COPY_ID),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R12, Reg.RAX)),
+	// Root 2: jit_tbl[0..jit_cnt) (fn_id + dynamic tconsts)
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R13, OFF_JIT_COUNT)),
+	ElfAsm.EIns(XInstr.Store(Reg.RSP, 32, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Store(Reg.RSP, 24, Reg.RAX)),
+	ElfAsm.ELbl(LBL_GC_JIT_LOOP),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.RSP, 24)),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.RSP, 32)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.RCX)),
+	ElfAsm.EJcc(Cond.AE, LBL_GC_JIT_DONE),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 5)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_OFF_JIT_TBL)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDX, Reg.R13)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Store(Reg.RSP, 8, Reg.RDX)), // entry_ptr
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.RDX, 0)),
+	ElfAsm.ECall(LBL_GC_COPY_ID),
+	ElfAsm.EIns(XInstr.Load(Reg.RDX, Reg.RSP, 8)),
+	ElfAsm.EIns(XInstr.Store(Reg.RDX, 0, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.RDX, 24)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RCX)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RSI, 63)),
+	ElfAsm.EIns(XInstr.Test(Reg.RSI, Reg.RSI)),
+	ElfAsm.EJcc(Cond.E, LBL_GC_JIT_NEXT), // static .rodata tconsts (< perm_watermark)
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RCX, 32)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RCX, 48)),
+	ElfAsm.EIns(XInstr.Store(Reg.RSP, 48, Reg.RCX)), // tc_cnt
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.RDX, 16)),
+	ElfAsm.EIns(XInstr.Store(Reg.RSP, 40, Reg.RAX)), // tc_ptr
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Store(Reg.RSP, 0, Reg.RAX)),  // tc_j = 0
+	ElfAsm.ELbl(LBL_GC_JIT_TC_LOOP),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.RSP, 0)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDX, Reg.RSP, 48)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RCX, Reg.RDX)),
+	ElfAsm.EJcc(Cond.AE, LBL_GC_JIT_NEXT),
+	ElfAsm.EIns(XInstr.Load(Reg.RSI, Reg.RSP, 40)),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RDI, Reg.RSI, Reg.RCX, 8, 0)),
+	ElfAsm.ECall(LBL_GC_COPY_ID),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.RSP, 0)),
+	ElfAsm.EIns(XInstr.Load(Reg.RSI, Reg.RSP, 40)),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.RSI, Reg.RCX, 8, 0, Reg.RAX)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1)),
+	ElfAsm.EIns(XInstr.Store(Reg.RSP, 0, Reg.RCX)),
+	ElfAsm.EJmp(LBL_GC_JIT_TC_LOOP),
+	ElfAsm.ELbl(LBL_GC_JIT_NEXT),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.RSP, 24)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RAX, 1)),
+	ElfAsm.EIns(XInstr.Store(Reg.RSP, 24, Reg.RAX)),
+	ElfAsm.EJmp(LBL_GC_JIT_LOOP),
+	ElfAsm.ELbl(LBL_GC_JIT_DONE),
+	// Cheney BFS scan over copied nodes [perm_watermark .. copy_next_id)
+	ElfAsm.ELbl(LBL_GC_SCAN_LOOP),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RBP, Reg.RBX)),
+	ElfAsm.EJcc(Cond.AE, LBL_GC_SCAN_DONE),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RBP)),
+	ElfAsm.EIns(XInstr.Sub(Reg.RSI, Reg.R8)),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.R9, Reg.RSI, 8, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 3)),
+	ElfAsm.EIns(XInstr.Test(Reg.RCX, Reg.RCX)),
+	ElfAsm.EJcc(Cond.E, LBL_GC_SCAN_NEXT),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 2)),
+	ElfAsm.EJcc(Cond.E, LBL_GC_SCAN_FORK),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 3)),
+	ElfAsm.EJcc(Cond.E, LBL_GC_SCAN_PART),
+	// Tag 1: Stem(c)
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDI, 31)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 33)),
+	ElfAsm.ECall(LBL_GC_COPY_ID),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 2)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RAX, 1)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RBP)),
+	ElfAsm.EIns(XInstr.Sub(Reg.RSI, Reg.R8)),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.R9, Reg.RSI, 8, 0, Reg.RAX)),
+	ElfAsm.EJmp(LBL_GC_SCAN_NEXT),
+	// Tag 2: Fork(l, r)
+	ElfAsm.ELbl(LBL_GC_SCAN_FORK),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDX, 33)),
+	ElfAsm.EIns(XInstr.Store(Reg.RSP, 0, Reg.RDX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDI, 31)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 33)),
+	ElfAsm.ECall(LBL_GC_COPY_ID),
+	ElfAsm.EIns(XInstr.Store(Reg.RSP, 8, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.RSP, 0)),
+	ElfAsm.ECall(LBL_GC_COPY_ID),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 33)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDX, Reg.RSP, 8)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDX, 2)),
+	ElfAsm.EIns(XInstr.Or(Reg.RAX, Reg.RDX)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RAX, 2)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RBP)),
+	ElfAsm.EIns(XInstr.Sub(Reg.RSI, Reg.R8)),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.R9, Reg.RSI, 8, 0, Reg.RAX)),
+	ElfAsm.EJmp(LBL_GC_SCAN_NEXT),
+	// Tag 3: JIT partial handle (1-to-1 with jit_partials[pidx])
+	ElfAsm.ELbl(LBL_GC_SCAN_PART),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_1)),
+	ElfAsm.EIns(XInstr.Store(Reg.RSP, 16, Reg.RDX)), // saw_partial = 1
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 2)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 5)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_JIT_PARTIALS_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R14)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Store(Reg.RSP, 0, Reg.RSI)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.RSI, 16)),
+	ElfAsm.ECall(LBL_GC_COPY_ID),
+	ElfAsm.EIns(XInstr.Load(Reg.RSI, Reg.RSP, 0)),
+	ElfAsm.EIns(XInstr.Store(Reg.RSI, 16, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.RSI, 24)),
+	ElfAsm.ECall(LBL_GC_COPY_ID),
+	ElfAsm.EIns(XInstr.Load(Reg.RSI, Reg.RSP, 0)),
+	ElfAsm.EIns(XInstr.Store(Reg.RSI, 24, Reg.RAX)),
+	ElfAsm.ELbl(LBL_GC_SCAN_NEXT),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RBP, 1)),
+	ElfAsm.EJmp(LBL_GC_SCAN_LOOP),
+	// Copy compacted nodes back to arena[perm_watermark..copy_next_id), bump epoch & CallMemo gen
+	ElfAsm.ELbl(LBL_GC_SCAN_DONE),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RBX)),
+	ElfAsm.EIns(XInstr.Sub(Reg.RCX, Reg.R8)),
+	ElfAsm.EIns(XInstr.Lea(Reg.RDI, Reg.R14, Reg.R8, 8, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.R9)),
+	ElfAsm.ERaw([252, 243, 72, 165]), // cld; rep movsq
+	ElfAsm.EIns(XInstr.Store(Reg.R15, 0, Reg.RBX)),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.RSP, 16)),
+	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.NE, LBL_GC_KEEP_PART),
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_JIT_PART_COUNT, Reg.RAX)),
+	ElfAsm.ELbl(LBL_GC_KEEP_PART),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.R11, 1)),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_GC_EPOCH, Reg.R11)),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R13, OFF_GC_RUNS)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RAX, 1)),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_GC_RUNS, Reg.RAX)),
+	// Grow GC threshold only when live working set exceeds 75% of current threshold (prevents thrashing)
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.R13, OFF_GC_THRESHOLD)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.RCX)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDX, Reg.RCX)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDX, Reg.RCX)), // 3 * thresh
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.RBX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 2)),    // 4 * live
+	ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.RDX)),
+	ElfAsm.EJcc(Cond.B, LBL_GC_THRESH_OK),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.RBX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 1)),    // 2 * live
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_GC_THRESHOLD, Reg.RAX)),
+	ElfAsm.ELbl(LBL_GC_THRESH_OK),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R15, CTX_CALL_MEMO)),
+	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.E, LBL_GC_NO_CM),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.RAX, 0)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1)),
+	ElfAsm.EIns(XInstr.Store(Reg.RAX, 0, Reg.RCX)),
+	ElfAsm.ELbl(LBL_GC_NO_CM),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RSP, 56)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
+	ElfAsm.EIns(XInstr.Ret)
+]
+
 raw let RT_IO_DISPATCH_ASM :=
 	[
 		// io_run(rdi=ctx, rsi=initial_m, rdx=orig_rsp) -> never returns (SYS_exit_group)
@@ -1187,8 +2339,17 @@ raw let RT_IO_DISPATCH_ASM :=
 		ElfAsm.EIns(XInstr.MovReg(Reg.R12, Reg.RSI)),
 		ElfAsm.ECall(LBL_IO_INIT),
 
-		// Main algebraic-effect loop
+		// Main algebraic-effect loop (with epoch GC trigger between IO steps)
 		ElfAsm.ELbl(LBL_IO_LOOP),
+		ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R15, 0)),
+		ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.R13, OFF_GC_THRESHOLD)),
+		ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.RCX)),
+		ElfAsm.EJcc(Cond.B, LBL_IO_LOOP_NO_GC),
+		ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_GC_MAX_NODES)),
+		ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.RDX)),
+		ElfAsm.EJcc(Cond.AE, LBL_IO_LOOP_NO_GC),
+		ElfAsm.ECall(LBL_IO_EPOCH_GC),
+		ElfAsm.ELbl(LBL_IO_LOOP_NO_GC),
 		ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R15)),
 		ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.R12)),
 		ElfAsm.ECall(LBL_RT_WHNF),
@@ -1265,6 +2426,7 @@ raw let RT_IO_DISPATCH_ASM :=
 
 	// Effect "Env"
 	++ [ElfAsm.ELbl(LBL_EFF_ENV)]
+	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_GET, 3, LBL_OP_ENV_GET)
 	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_ARGS, 4, LBL_OP_ARGS)
 	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_PLATFORM, 8, LBL_OP_PLATFORM)
 	++ [ElfAsm.EJmp(LBL_EFF_UNKNOWN)]
@@ -1275,6 +2437,10 @@ raw let RT_IO_DISPATCH_ASM :=
 	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_READ_FILE, 9, LBL_OP_READ_FILE)
 	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_WRITE_FILE, 10, LBL_OP_WRITE_FILE)
 	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_CHMOD_EXEC, 10, LBL_OP_CHMOD_EXEC)
+	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_RENAME, 6, LBL_OP_RENAME)
+	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_MKDIR, 5, LBL_OP_MKDIR)
+	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_REMOVE, 6, LBL_OP_REMOVE)
+	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_LIST_DIR, 8, LBL_OP_LIST_DIR)
 	++ [ElfAsm.EJmp(LBL_EFF_UNKNOWN)]
 
 	// Effect "Clock"
@@ -1287,12 +2453,15 @@ raw let RT_IO_DISPATCH_ASM :=
 	// Effect "Proc"
 	++ [ElfAsm.ELbl(LBL_EFF_PROC)]
 	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_EXIT, 4, LBL_OP_EXIT)
+	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_EXEC, 4, LBL_OP_EXEC)
 	++ [ElfAsm.EJmp(LBL_EFF_UNKNOWN)]
 
 	// Effect "Runtime"
 	++ [ElfAsm.ELbl(LBL_EFF_RUNTIME)]
 	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_BENCH_X86, 9, LBL_OP_BENCH_X86)
 	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_BENCH_X86_TREE, 14, LBL_OP_BENCH_X86_TREE)
+	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_INSTALL_X86, 11, LBL_OP_INSTALL_X86)
+	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_READ_PROFILE, 12, LBL_OP_READ_PROFILE)
 	++ [ElfAsm.EJmp(LBL_EFF_UNKNOWN)]
 
 raw let RT_IO_HANDLERS_ASM :=
@@ -1778,7 +2947,7 @@ raw let RT_IO_HANDLERS_ASM :=
 		ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
 		ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RBX)),
 		ElfAsm.ERaw([252, 243, 164]),                 // cld; rep movsb
-		// Clone 144B X86TreeCtx (18 qwords) from [R15] to [R12], wire bench_tconsts & zero status_out
+		// Clone 144B X86TreeCtx (18 qwords) from [R15] to [R12], wire bench_tconsts, linmem, CallMemo & zero status_out
 		ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R12)),
 		ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.R15)),
 		ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_18)),
@@ -1786,7 +2955,23 @@ raw let RT_IO_HANDLERS_ASM :=
 		ElfAsm.EIns(XInstr.Lea(Reg.RAX, Reg.R12, Reg.RSP, 1, OFF_BCTX_TCONSTS)),
 		ElfAsm.EIns(XInstr.Store(Reg.R12, CTX_TCONSTS_PTR, Reg.RAX)),
 		ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
-		ElfAsm.EIns(XInstr.Store(Reg.R12, CTX_STATUS_OUT, Reg.RAX))
+		ElfAsm.EIns(XInstr.Store(Reg.R12, CTX_STATUS_OUT, Reg.RAX)),
+		ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_OFF_MEM_BUF)),
+		ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R13)),
+		ElfAsm.EIns(XInstr.Store(Reg.R12, CTX_MEM_PTR, Reg.RDI)),
+		ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_256)),
+		ElfAsm.EIns(XInstr.Store(Reg.R12, CTX_MEM_LEN, Reg.RCX)),
+		ElfAsm.ERaw([252, 243, 72, 171]),             // cld; rep stosq (zero linmem before warmup)
+		ElfAsm.EIns(XInstr.Load(Reg.R8, Reg.R12, CTX_CALL_MEMO)),
+		ElfAsm.EIns(XInstr.Test(Reg.R8, Reg.R8)),
+		ElfAsm.EJcc(Cond.E, LBL_OP_BXT_NO_MEMO1),
+		ElfAsm.EIns(XInstr.Load(Reg.R9, Reg.R8, 0)),
+		ElfAsm.EIns(XInstr.AddImm32(Reg.R9, 1)),
+		ElfAsm.EIns(XInstr.Store(Reg.R8, 0, Reg.R9)),
+		ElfAsm.ELbl(LBL_OP_BXT_NO_MEMO1),
+		ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R13, OFF_GC_EPOCH)),
+		ElfAsm.EIns(XInstr.AddImm32(Reg.RAX, 1)),
+		ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_GC_EPOCH, Reg.RAX))
 	]
 	++ io_bench_tree_call_seq // warmup call
 	++ [
@@ -1795,6 +2980,22 @@ raw let RT_IO_HANDLERS_ASM :=
 		ElfAsm.EJcc(Cond.NE, LBL_OP_BXT_UNMAP_TRAP),
 		ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R15, 0)),
 		ElfAsm.EIns(XInstr.Store(Reg.R12, 0, Reg.RAX)),
+		// Bump APPLY_MEMO epoch whenever rewinding next_id so timed call never reads invalidated warmup IDs
+		ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R13, OFF_GC_EPOCH)),
+		ElfAsm.EIns(XInstr.AddImm32(Reg.RAX, 1)),
+		ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_GC_EPOCH, Reg.RAX)),
+		ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
+		ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_OFF_MEM_BUF)),
+		ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R13)),
+		ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_256)),
+		ElfAsm.ERaw([252, 243, 72, 171]),             // cld; rep stosq (zero linmem before timed call)
+		ElfAsm.EIns(XInstr.Load(Reg.R8, Reg.R12, CTX_CALL_MEMO)),
+		ElfAsm.EIns(XInstr.Test(Reg.R8, Reg.R8)),
+		ElfAsm.EJcc(Cond.E, LBL_OP_BXT_NO_MEMO2),
+		ElfAsm.EIns(XInstr.Load(Reg.R9, Reg.R8, 0)),
+		ElfAsm.EIns(XInstr.AddImm32(Reg.R9, 1)),
+		ElfAsm.EIns(XInstr.Store(Reg.R8, 0, Reg.R9)),
+		ElfAsm.ELbl(LBL_OP_BXT_NO_MEMO2),
 		RAW_LFENCE_RDTSCP,
 		ElfAsm.EIns(XInstr.ShlImm(Reg.RDX, 32)),
 		ElfAsm.EIns(XInstr.Or(Reg.RAX, Reg.RDX)),
@@ -1863,6 +3064,783 @@ raw let RT_IO_HANDLERS_ASM :=
 		RAW_SYSCALL
 	]
 
+raw let RT_IO_STAGE4_HANDLERS_ASM := [
+	// 11. Env.get (walk envp -> Some(val) or None)
+	ElfAsm.ELbl(LBL_OP_ENV_GET),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RBX)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_OFF_PATH_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_PATH_CAP)),
+	ElfAsm.ECall(LBL_IO_DECODE_STR),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_OFF_PATH_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RAX)),
+	ElfAsm.ECall(LBL_IO_ENV_LOOKUP),
+	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_ENV_NONE),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RSI, Reg.RSI)),
+	ElfAsm.ELbl(LBL_IO_ENV_VLEN),
+	ElfAsm.ERaw([15, 182, 4, 55]), // movzx eax, byte ptr [rdi + rsi]
+	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.E, LBL_IO_ENV_DONE),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RSI, 1)),
+	ElfAsm.EJmp(LBL_IO_ENV_VLEN),
+	ElfAsm.ELbl(LBL_IO_ENV_DONE),
+	ElfAsm.ECall(LBL_IO_ENCODE_STR),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Load(Reg.RSI, Reg.R13, OFF_ID_SOME)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R15)),
+	ElfAsm.ECall(LBL_RT_MK_FORK),
+	ElfAsm.EJmp(LBL_IO_RESUME),
+	ElfAsm.ELbl(LBL_OP_ENV_NONE),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_1)),
+	ElfAsm.EIns(XInstr.Load(Reg.RSI, Reg.R13, OFF_ID_NONE)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R15)),
+	ElfAsm.ECall(LBL_RT_MK_FORK),
+	ElfAsm.EJmp(LBL_IO_RESUME),
+
+	// 12. FS.rename (SYS_rename 82)
+	ElfAsm.ELbl(LBL_OP_RENAME),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.R14, Reg.RBX, 8, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 3)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 2)),
+	ElfAsm.EJcc(Cond.NE, LBL_OP_RN_ERR),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R12, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.R12, 33)), // dst_str
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDI, 31)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 33)), // src_str
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_OFF_PATH_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_PATH_CAP)),
+	ElfAsm.ECall(LBL_IO_DECODE_STR),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R12)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_OFF_PATH_BUF2)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_PATH_CAP)),
+	ElfAsm.ECall(LBL_IO_DECODE_STR),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_82)), // SYS_rename
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_OFF_PATH_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_OFF_PATH_BUF2)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.NE, LBL_OP_RN_ERR),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_ID_UNIT)),
+	ElfAsm.ECall(LBL_IO_MAKE_OK),
+	ElfAsm.EJmp(LBL_IO_RESUME),
+	ElfAsm.ELbl(LBL_OP_RN_ERR),
+	ElfAsm.ELeaLbl(Reg.RDI, LBL_STR_RN_ERR),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_13)),
+	ElfAsm.ECall(LBL_IO_MAKE_ERR),
+	ElfAsm.EJmp(LBL_IO_RESUME),
+
+	// 13. FS.mkdir (recursive mkdir -p via SYS_mkdir 83, ignores -EEXIST)
+	ElfAsm.ELbl(LBL_OP_MKDIR),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RBX)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_OFF_PATH_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_PATH_CAP)),
+	ElfAsm.ECall(LBL_IO_DECODE_STR),
+	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_MK_ERR),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R12, Reg.RAX)), // len
+	ElfAsm.EIns(XInstr.MovImm(Reg.RBX, U64_1)),   // i = 1
+	ElfAsm.ELbl(LBL_OP_MK_SCAN),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RBX, Reg.R12)),
+	ElfAsm.EJcc(Cond.AE, LBL_OP_MK_LAST),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_OFF_PATH_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RBX)),
+	ElfAsm.ERaw([15, 182, 4, 15]), // movzx eax, byte ptr [rdi + rcx]
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RAX, 47)), // '/'
+	ElfAsm.EJcc(Cond.NE, LBL_OP_MK_NEXT),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.RBX)),
+	ElfAsm.ERaw([198, 4, 23, 0]), // mov byte ptr [rdi + rdx], 0
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_83)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_MODE_755)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_OFF_PATH_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.RBX)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64.of_nat(47))),
+	ElfAsm.ERaw([136, 12, 23]), // mov byte ptr [rdi + rdx], cl
+	ElfAsm.ELbl(LBL_OP_MK_NEXT),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RBX, 1)),
+	ElfAsm.EJmp(LBL_OP_MK_SCAN),
+	ElfAsm.ELbl(LBL_OP_MK_LAST),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_83)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_OFF_PATH_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_MODE_755)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_MK_OK),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_NEG_EEXIST)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.RCX)),
+	ElfAsm.EJcc(Cond.NE, LBL_OP_MK_ERR),
+	ElfAsm.ELbl(LBL_OP_MK_OK),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_ID_UNIT)),
+	ElfAsm.ECall(LBL_IO_MAKE_OK),
+	ElfAsm.EJmp(LBL_IO_RESUME),
+	ElfAsm.ELbl(LBL_OP_MK_ERR),
+	ElfAsm.ELeaLbl(Reg.RDI, LBL_STR_MK_ERR),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_12)),
+	ElfAsm.ECall(LBL_IO_MAKE_ERR),
+	ElfAsm.EJmp(LBL_IO_RESUME),
+
+	// 14. FS.remove (SYS_unlink 87, fallback SYS_rmdir 84)
+	ElfAsm.ELbl(LBL_OP_REMOVE),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RBX)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_OFF_PATH_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_PATH_CAP)),
+	ElfAsm.ECall(LBL_IO_DECODE_STR),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_87)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_OFF_PATH_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R13)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_MK_OK),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_84)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_OFF_PATH_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R13)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_MK_OK),
+	ElfAsm.ELbl(LBL_OP_RM_ERR),
+	ElfAsm.ELeaLbl(Reg.RDI, LBL_STR_RM_ERR),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_13)),
+	ElfAsm.ECall(LBL_IO_MAKE_ERR),
+	ElfAsm.EJmp(LBL_IO_RESUME),
+
+	// 15. FS.list_dir (SYS_openat O_DIRECTORY + SYS_getdents64 217, skips "." and "..")
+	ElfAsm.ELbl(LBL_OP_LIST_DIR),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RBX)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_OFF_PATH_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_PATH_CAP)),
+	ElfAsm.ECall(LBL_IO_DECODE_STR),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_257)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_AT_FDCWD)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_OFF_PATH_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_O_DIRECTORY)),
+	ElfAsm.EIns(XInstr.Xor(Reg.R10, Reg.R10)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RAX, 0)),
+	ElfAsm.EJcc(Cond.L, LBL_OP_LD_ERR),
+	ElfAsm.ELbl(LBL_OP_LD_OPEN_OK),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_EXEC_ARGC, Reg.RAX)), // dir_fd
+	ElfAsm.EIns(XInstr.MovImm(Reg.R12, U64_1)),                 // acc_list = nil
+	ElfAsm.ELbl(LBL_OP_LD_READ),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_217)),               // SYS_getdents64
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_EXEC_ARGC)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_OFF_DIRENT_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_DIRENT_CAP)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RAX, 0)),
+	ElfAsm.EJcc(Cond.LE, LBL_OP_LD_EOF),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_EXEC_STDIN_LEN, Reg.RAX)), // nread
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_EXEC_STDOUT_LEN, Reg.RAX)), // pos = 0
+	ElfAsm.ELbl(LBL_OP_LD_ENTRY),
+	ElfAsm.EIns(XInstr.Load(Reg.RBX, Reg.R13, OFF_EXEC_STDOUT_LEN)),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R13, OFF_EXEC_STDIN_LEN)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RBX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.AE, LBL_OP_LD_READ),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_OFF_DIRENT_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDX, Reg.R13)),
+	ElfAsm.EIns(XInstr.Add(Reg.RBX, Reg.RDX)), // ent_ptr
+	ElfAsm.ERaw([15, 183, 75, 16]),            // movzx ecx, word ptr [rbx + 16] (d_reclen)
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R13, OFF_EXEC_STDOUT_LEN)),
+	ElfAsm.EIns(XInstr.Add(Reg.RAX, Reg.RCX)),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_EXEC_STDOUT_LEN, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Lea(Reg.RDI, Reg.RBX, Reg.RSP, 1, 19)), // d_name
+	ElfAsm.ELbl(LBL_OP_LD_NAME_CHK),
+	ElfAsm.EIns(XInstr.Xor(Reg.RCX, Reg.RCX)),
+	ElfAsm.ERaw([15, 182, 4, 15]), // d_name[0]
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RAX, 46)), // '.'
+	ElfAsm.EJcc(Cond.NE, LBL_OP_LD_KEEP),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_1)),
+	ElfAsm.ERaw([15, 182, 4, 15]), // d_name[1]
+	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_LD_SKIP), // "."
+	ElfAsm.ELbl(LBL_OP_LD_DOT_CHK),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RAX, 46)), // '.'
+	ElfAsm.EJcc(Cond.NE, LBL_OP_LD_KEEP),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_2)),
+	ElfAsm.ERaw([15, 182, 4, 15]), // d_name[2]
+	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_LD_SKIP), // ".."
+	ElfAsm.ELbl(LBL_OP_LD_KEEP),
+	ElfAsm.EIns(XInstr.Xor(Reg.RSI, Reg.RSI)),
+	ElfAsm.ELbl(LBL_OP_LD_SLEN),
+	ElfAsm.ERaw([15, 182, 4, 55]), // movzx eax, byte ptr [rdi + rsi]
+	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_LD_SDONE),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RSI, 1)),
+	ElfAsm.EJmp(LBL_OP_LD_SLEN),
+	ElfAsm.ELbl(LBL_OP_LD_SDONE),
+	ElfAsm.ECall(LBL_IO_ENCODE_STR),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RAX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R15)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.R12)),
+	ElfAsm.ECall(LBL_RT_MK_FORK),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R12, Reg.RAX)),
+	ElfAsm.ELbl(LBL_OP_LD_SKIP),
+	ElfAsm.EJmp(LBL_OP_LD_ENTRY),
+	ElfAsm.ELbl(LBL_OP_LD_EOF),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_3)), // SYS_close
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_EXEC_ARGC)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R12)),
+	ElfAsm.ECall(LBL_IO_MAKE_OK),
+	ElfAsm.EJmp(LBL_IO_RESUME),
+	ElfAsm.ELbl(LBL_OP_LD_ERR),
+	ElfAsm.ELeaLbl(Reg.RDI, LBL_STR_LD_ERR),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_15)),
+	ElfAsm.ECall(LBL_IO_MAKE_ERR),
+	ElfAsm.EJmp(LBL_IO_RESUME),
+
+	// 16. Proc.exec (SYS_pipe + SYS_fork + SYS_dup2 + PATH-search SYS_execve + SYS_wait4)
+	ElfAsm.ELbl(LBL_OP_EXEC),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.R14, Reg.RBX, 8, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 3)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 2)),
+	ElfAsm.EJcc(Cond.NE, LBL_OP_EX_FAIL),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R8, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.R8, 33)),  // pair(args_list, stdin_str)
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDI, 31)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 33)), // cmd_str
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.R14, Reg.R8, 8, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 3)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 2)),
+	ElfAsm.EJcc(Cond.NE, LBL_OP_EX_FAIL),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RBX, 31)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RBX, 33)), // args_list
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 33)),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_EXEC_PID, Reg.RAX)), // stash stdin_str ID
+	// Decode cmd_str -> path_buf; argv[0] = &path_buf
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_OFF_PATH_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_PATH_CAP)),
+	ElfAsm.ECall(LBL_IO_DECODE_STR),
+	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_EX_FAIL),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R8, U64_OFF_DIRENT_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.R8, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R9, U64_OFF_PATH_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.R9, Reg.R13)),
+	ElfAsm.EIns(XInstr.Store(Reg.R8, 0, Reg.R9)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_1)),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_EXEC_ARGC, Reg.RAX)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R12, U64_OFF_EXEC_ARGV_STRS)),
+	ElfAsm.EIns(XInstr.Add(Reg.R12, Reg.R13)), // str_cursor
+	ElfAsm.ELbl(LBL_OP_EX_ARGV_LOOP),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.R13, OFF_EXEC_ARGC)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 500)),
+	ElfAsm.EJcc(Cond.AE, LBL_OP_EX_ARGV_DONE),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.R14, Reg.RBX, 8, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RDX, 3)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RDX, 2)),
+	ElfAsm.EJcc(Cond.NE, LBL_OP_EX_ARGV_DONE),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDI, 31)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 33)), // arg_str
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 33)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.RAX)), // next args_list
+	ElfAsm.EIns(XInstr.MovImm(Reg.R8, U64_OFF_EXEC_STDERR)),
+	ElfAsm.EIns(XInstr.Add(Reg.R8, Reg.R13)),
+	ElfAsm.EIns(XInstr.SubImm32(Reg.R8, 16)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.R12, Reg.R8)),
+	ElfAsm.EJcc(Cond.AE, LBL_OP_EX_ARGV_DONE),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.R8)),
+	ElfAsm.EIns(XInstr.Sub(Reg.RDX, Reg.R12)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.R12)),
+	ElfAsm.ECall(LBL_IO_DECODE_STR),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.R13, OFF_EXEC_ARGC)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R8, U64_OFF_DIRENT_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.R8, Reg.R13)),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.R8, Reg.RCX, 8, 0, Reg.R12)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1)),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_EXEC_ARGC, Reg.RCX)),
+	ElfAsm.EIns(XInstr.Add(Reg.R12, Reg.RAX)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.R12, 1)),
+	ElfAsm.EJmp(LBL_OP_EX_ARGV_LOOP),
+	ElfAsm.ELbl(LBL_OP_EX_ARGV_DONE),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.R13, OFF_EXEC_ARGC)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R8, U64_OFF_DIRENT_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.R8, Reg.R13)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.R8, Reg.RCX, 8, 0, Reg.RAX)), // argv[argc] = NULL
+	// Decode stdin_str -> exec_stdin
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_EXEC_PID)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_OFF_EXEC_STDIN)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_EXEC_STDIN_CAP)),
+	ElfAsm.ECall(LBL_IO_DECODE_STR),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_EXEC_STDIN_LEN, Reg.RAX)),
+	// Create 3 pipes (in, out, err)
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_22)),
+	ElfAsm.EIns(XInstr.Lea(Reg.RDI, Reg.R13, Reg.RSP, 1, OFF_EXEC_PIPE_IN)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RAX, 0)),
+	ElfAsm.EJcc(Cond.L, LBL_OP_EX_FAIL),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_22)),
+	ElfAsm.EIns(XInstr.Lea(Reg.RDI, Reg.R13, Reg.RSP, 1, OFF_EXEC_PIPE_OUT)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RAX, 0)),
+	ElfAsm.EJcc(Cond.L, LBL_OP_EX_FAIL),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_22)),
+	ElfAsm.EIns(XInstr.Lea(Reg.RDI, Reg.R13, Reg.RSP, 1, OFF_EXEC_PIPE_ERR)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RAX, 0)),
+	ElfAsm.EJcc(Cond.L, LBL_OP_EX_FAIL),
+	// SYS_fork (57)
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_57)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RAX, 0)),
+	ElfAsm.EJcc(Cond.L, LBL_OP_EX_FAIL),
+	ElfAsm.EJcc(Cond.E, LBL_OP_EX_CHILD),
+	// Parent path: save pid, close child fds, write stdin, drain stdout & stderr, wait4
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_EXEC_PID, Reg.RAX)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_3)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_EXEC_PIPE_IN)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDI, 32)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 32)), // in_r
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_3)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_EXEC_PIPE_OUT)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 32)), // out_w
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_3)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_EXEC_PIPE_ERR)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 32)), // err_w
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.Load(Reg.RDX, Reg.R13, OFF_EXEC_STDIN_LEN)),
+	ElfAsm.EIns(XInstr.Test(Reg.RDX, Reg.RDX)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_EX_STDIN_SKIP),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_EXEC_PIPE_IN)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 32)), // in_w
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_OFF_EXEC_STDIN)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
+	ElfAsm.ECall(LBL_IO_WRITE_ALL),
+	ElfAsm.ELbl(LBL_OP_EX_STDIN_SKIP),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_3)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_EXEC_PIPE_IN)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 32)), // close in_w -> EOF to child
+	RAW_SYSCALL,
+	// Drain stdout -> data_buf
+	ElfAsm.EIns(XInstr.Load(Reg.RBX, Reg.R13, OFF_EXEC_PIPE_OUT)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RBX, 32)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RBX, 32)), // out_r
+	ElfAsm.EIns(XInstr.Xor(Reg.R12, Reg.R12)),
+	ElfAsm.ELbl(LBL_OP_EX_OUT_LOOP),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_DATA_CAP)),
+	ElfAsm.EIns(XInstr.Sub(Reg.RDX, Reg.R12)),
+	ElfAsm.EIns(XInstr.Test(Reg.RDX, Reg.RDX)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_EX_OUT_DONE),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_OFF_DATA_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R12)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RBX)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)), // SYS_read
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RAX, 0)),
+	ElfAsm.EJcc(Cond.LE, LBL_OP_EX_OUT_DONE),
+	ElfAsm.EIns(XInstr.Add(Reg.R12, Reg.RAX)),
+	ElfAsm.EJmp(LBL_OP_EX_OUT_LOOP),
+	ElfAsm.ELbl(LBL_OP_EX_OUT_DONE),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_EXEC_STDOUT_LEN, Reg.R12)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_3)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RBX)),
+	RAW_SYSCALL,
+	// Drain stderr -> exec_stderr
+	ElfAsm.EIns(XInstr.Load(Reg.RBX, Reg.R13, OFF_EXEC_PIPE_ERR)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RBX, 32)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RBX, 32)), // err_r
+	ElfAsm.EIns(XInstr.Xor(Reg.R12, Reg.R12)),
+	ElfAsm.ELbl(LBL_OP_EX_ERR_LOOP),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_EXEC_STDERR_CAP)),
+	ElfAsm.EIns(XInstr.Sub(Reg.RDX, Reg.R12)),
+	ElfAsm.EIns(XInstr.Test(Reg.RDX, Reg.RDX)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_EX_ERR_DONE),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_OFF_EXEC_STDERR)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R12)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RBX)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)), // SYS_read
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RAX, 0)),
+	ElfAsm.EJcc(Cond.LE, LBL_OP_EX_ERR_DONE),
+	ElfAsm.EIns(XInstr.Add(Reg.R12, Reg.RAX)),
+	ElfAsm.EJmp(LBL_OP_EX_ERR_LOOP),
+	ElfAsm.ELbl(LBL_OP_EX_ERR_DONE),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_EXEC_STDERR_LEN, Reg.R12)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_3)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RBX)),
+	RAW_SYSCALL,
+	// SYS_wait4(61, pid, &wstatus, 0, 0)
+	ElfAsm.ELbl(LBL_OP_EX_WAIT),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_61)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_EXEC_PID)),
+	ElfAsm.EIns(XInstr.Lea(Reg.RSI, Reg.R13, Reg.RSP, 1, OFF_EXEC_WSTATUS)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RDX, Reg.RDX)),
+	ElfAsm.EIns(XInstr.Xor(Reg.R10, Reg.R10)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_NEG_EINTR)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.RCX)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_EX_WAIT),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R13, OFF_EXEC_WSTATUS)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 32)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 32)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 127)),
+	ElfAsm.EIns(XInstr.Test(Reg.RCX, Reg.RCX)),
+	ElfAsm.EJcc(Cond.NE, LBL_OP_EX_SIG),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 8)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RAX, 255)),
+	ElfAsm.EJmp(LBL_OP_EX_GOT_CODE),
+	ElfAsm.ELbl(LBL_OP_EX_SIG),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.RCX)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RAX, 128)),
+	ElfAsm.ELbl(LBL_OP_EX_GOT_CODE),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_EXEC_WSTATUS, Reg.RAX)),
+	// Encode Ok(pair(Nat(exit_code), pair(stdout_str, stderr_str)))
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_OFF_DATA_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R13)),
+	ElfAsm.EIns(XInstr.Load(Reg.RSI, Reg.R13, OFF_EXEC_STDOUT_LEN)),
+	ElfAsm.ECall(LBL_IO_ENCODE_STR),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_OFF_EXEC_STDERR)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R13)),
+	ElfAsm.EIns(XInstr.Load(Reg.RSI, Reg.R13, OFF_EXEC_STDERR_LEN)),
+	ElfAsm.ECall(LBL_IO_ENCODE_STR),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RBX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R15)),
+	ElfAsm.ECall(LBL_RT_MK_FORK),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R12, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_EXEC_WSTATUS)),
+	ElfAsm.ECall(LBL_IO_ENC_NAT),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RAX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.R12)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R15)),
+	ElfAsm.ECall(LBL_RT_MK_FORK),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RAX)),
+	ElfAsm.ECall(LBL_IO_MAKE_OK),
+	ElfAsm.EJmp(LBL_IO_RESUME),
+	// Child path: dup2 stdin/stdout/stderr, close 6 pipe fds, PATH walk + execve
+	ElfAsm.ELbl(LBL_OP_EX_CHILD),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_33)), // SYS_dup2
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_EXEC_PIPE_IN)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDI, 32)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 32)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RSI, Reg.RSI)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_33)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_EXEC_PIPE_OUT)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 32)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_1)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_33)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_EXEC_PIPE_ERR)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 32)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_2)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_3)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_EXEC_PIPE_IN)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDI, 32)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 32)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_3)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_EXEC_PIPE_IN)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 32)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_3)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_EXEC_PIPE_OUT)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDI, 32)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 32)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_3)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_EXEC_PIPE_OUT)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 32)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_3)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_EXEC_PIPE_ERR)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDI, 32)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 32)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_3)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_EXEC_PIPE_ERR)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 32)),
+	RAW_SYSCALL,
+	// Check if cmd contains '/'
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_OFF_PATH_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R13)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RCX, Reg.RCX)),
+	ElfAsm.ELbl(LBL_OP_EX_SLASH_LOOP),
+	ElfAsm.ERaw([15, 182, 4, 15]),
+	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_EX_PATH_NEXT),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RAX, 47)), // '/'
+	ElfAsm.EJcc(Cond.E, LBL_OP_EX_DIRECT),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1)),
+	ElfAsm.EJmp(LBL_OP_EX_SLASH_LOOP),
+	ElfAsm.ELbl(LBL_OP_EX_PATH_NEXT),
+	ElfAsm.ELeaLbl(Reg.RDI, LBL_STR_PATH_ENV),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_4)),
+	ElfAsm.ECall(LBL_IO_ENV_LOOKUP),
+	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_EX_DIRECT),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.RAX)), // path_cursor
+	ElfAsm.ELbl(LBL_OP_EX_PATH_LOOP),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_OFF_PATH_BUF2)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RBX)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RDX, Reg.RDX)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RCX, Reg.RCX)),
+	ElfAsm.ELbl(LBL_OP_EX_PATH_COPY),
+	ElfAsm.ERaw([68, 15, 182, 4, 14]), // movzx r8d, byte ptr [rsi + rcx]
+	ElfAsm.EIns(XInstr.Test(Reg.R8, Reg.R8)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_EX_PATH_COPY_DONE),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.R8, 58)), // ':'
+	ElfAsm.EJcc(Cond.E, LBL_OP_EX_PATH_COPY_DONE),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R9, Reg.RCX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.R8)),
+	ElfAsm.ERaw([136, 12, 23]), // mov byte ptr [rdi + rdx], cl
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.R9)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RDX, 1)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1)),
+	ElfAsm.EJmp(LBL_OP_EX_PATH_COPY),
+	ElfAsm.ELbl(LBL_OP_EX_PATH_COPY_DONE),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R12, Reg.RBX)),
+	ElfAsm.EIns(XInstr.Add(Reg.R12, Reg.RCX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R10, Reg.R8)), // delim (0 or ':')
+	ElfAsm.EIns(XInstr.Test(Reg.RDX, Reg.RDX)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_EX_PATH_SEP),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64.of_nat(47))), // '/'
+	ElfAsm.ERaw([136, 12, 23]),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RDX, 1)),
+	ElfAsm.ELbl(LBL_OP_EX_PATH_SEP),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_OFF_PATH_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RCX, Reg.RCX)),
+	ElfAsm.ELbl(LBL_OP_EX_PATH_CMD),
+	ElfAsm.ERaw([68, 15, 182, 4, 14]),
+	ElfAsm.EIns(XInstr.Test(Reg.R8, Reg.R8)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_EX_PATH_CMD_DONE),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R9, Reg.RCX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.R8)),
+	ElfAsm.ERaw([136, 12, 23]),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.R9)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RDX, 1)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1)),
+	ElfAsm.EJmp(LBL_OP_EX_PATH_CMD),
+	ElfAsm.ELbl(LBL_OP_EX_PATH_CMD_DONE),
+	ElfAsm.ERaw([198, 4, 23, 0]), // NUL terminator
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_59)), // SYS_execve
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_OFF_PATH_BUF2)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_OFF_DIRENT_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDX, Reg.R13, OFF_ENVP_PTR)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.Test(Reg.R10, Reg.R10)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_EX_PATH_FIN),
+	ElfAsm.EIns(XInstr.Lea(Reg.RBX, Reg.R12, Reg.RSP, 1, 1)),
+	ElfAsm.EJmp(LBL_OP_EX_PATH_LOOP),
+	ElfAsm.ELbl(LBL_OP_EX_PATH_FIN),
+	ElfAsm.ELbl(LBL_OP_EX_DIRECT),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_59)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_OFF_PATH_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_OFF_DIRENT_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDX, Reg.R13, OFF_ENVP_PTR)),
+	RAW_SYSCALL,
+	ElfAsm.ELbl(LBL_OP_EX_CHILD_FAIL),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_127)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_231)),
+	RAW_SYSCALL,
+	ElfAsm.ELbl(LBL_OP_EX_FAIL),
+	ElfAsm.ELeaLbl(Reg.RDI, LBL_STR_EX_ERR),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_11)),
+	ElfAsm.ECall(LBL_IO_MAKE_ERR),
+	ElfAsm.EJmp(LBL_IO_RESUME),
+
+	// 17. Runtime.install_x86 (persistent RWX mmap + jit_tbl hot-swap + APPLY_MEMO epoch bump)
+	ElfAsm.ELbl(LBL_OP_INSTALL_X86),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.R14, Reg.RBX, 8, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 3)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 2)),
+	ElfAsm.EJcc(Cond.NE, LBL_OP_IX_ERR),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R8, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.R8, 31)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.R8, 33)),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_BENCH_ARGS, Reg.R8)), // fn_handle
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 33)), // p2
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.R14, Reg.RAX, 8, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 3)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 2)),
+	ElfAsm.EJcc(Cond.NE, LBL_OP_IX_ERR),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R12, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.R12, 31)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.R12, 33)), // code_bytes_list
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 33)), // p3
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.R14, Reg.RAX, 8, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 3)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 2)),
+	ElfAsm.EJcc(Cond.NE, LBL_OP_IX_ERR),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R8, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.R8, 31)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.R8, 33)),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_BENCH_ARG1, Reg.R8)), // tconsts_list
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 33)), // p4 = pair(arity, cert_kind)
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.R14, Reg.RAX, 8, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 3)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 2)),
+	ElfAsm.EJcc(Cond.NE, LBL_OP_IX_ERR),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDI, 31)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 33)), // arity_nat
+	ElfAsm.ECall(LBL_IO_DEC_EXIT),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RAX, 1)),
+	ElfAsm.EJcc(Cond.B, LBL_OP_IX_ERR),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RAX, 6)),
+	ElfAsm.EJcc(Cond.A, LBL_OP_IX_ERR),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_BENCH_ARG2, Reg.RAX)), // arity (1..6)
+	// Decode code_bytes -> data_buf -> persistent RWX mmap
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R12)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_OFF_DATA_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_DATA_CAP)),
+	ElfAsm.ECall(LBL_IO_DECODE_STR),
+	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_IX_ERR),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.RAX)), // code_len
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RBX)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R8, U64_4095)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R8)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RSI, 12)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RSI, 12)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_9)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RDI, Reg.RDI)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_7)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R10, U64_34)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R8, U64.max)),
+	ElfAsm.EIns(XInstr.Xor(Reg.R9, Reg.R9)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RAX, 0)),
+	ElfAsm.EJcc(Cond.L, LBL_OP_IX_ERR),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_BENCH_PTR, Reg.RAX)), // code_ptr
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RAX)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_OFF_DATA_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RBX)),
+	ElfAsm.ERaw([252, 243, 164]), // cld; rep movsb
+	// Copy tconsts into OFF_JIT_TCONSTS[jit_tc_next..]
+	ElfAsm.EIns(XInstr.MovImm(Reg.R8, U64_OFF_JIT_TCONSTS)),
+	ElfAsm.EIns(XInstr.Add(Reg.R8, Reg.R13)),
+	ElfAsm.EIns(XInstr.Load(Reg.R9, Reg.R13, OFF_JIT_TC_NEXT)),
+	ElfAsm.EIns(XInstr.Lea(Reg.R10, Reg.R8, Reg.R9, 8, 0)),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_BENCH_ARG3, Reg.R10)), // tc_ptr
+	ElfAsm.EIns(XInstr.Load(Reg.R12, Reg.R13, OFF_BENCH_ARG1)),  // tconsts_list
+	ElfAsm.EIns(XInstr.Xor(Reg.RDX, Reg.RDX)),                   // tc_cnt = 0
+	ElfAsm.EIns(XInstr.MovImm(Reg.RBX, U64_BENCH_TCONSTS_CAP)),
+	ElfAsm.ELbl(LBL_OP_IX_TC_LOOP),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.R9)),
+	ElfAsm.EIns(XInstr.Add(Reg.RAX, Reg.RDX)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.RBX)),
+	ElfAsm.EJcc(Cond.AE, LBL_OP_IX_TC_DONE),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.R14, Reg.R12, 8, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 3)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 2)),
+	ElfAsm.EJcc(Cond.NE, LBL_OP_IX_TC_DONE),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R11, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.R11, 31)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.R11, 33)),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.R10, Reg.RDX, 8, 0, Reg.R11)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 33)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R12, Reg.RAX)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RDX, 1)),
+	ElfAsm.EJmp(LBL_OP_IX_TC_LOOP),
+	ElfAsm.ELbl(LBL_OP_IX_TC_DONE),
+	ElfAsm.EIns(XInstr.Add(Reg.R9, Reg.RDX)),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_JIT_TC_NEXT, Reg.R9)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.RDX)), // tc_cnt
+	// Upsert jit_tbl entry for fn_handle
+	ElfAsm.EIns(XInstr.MovImm(Reg.R8, U64_OFF_JIT_TBL)),
+	ElfAsm.EIns(XInstr.Add(Reg.R8, Reg.R13)),
+	ElfAsm.EIns(XInstr.Load(Reg.R9, Reg.R13, OFF_JIT_COUNT)),
+	ElfAsm.EIns(XInstr.Load(Reg.R10, Reg.R13, OFF_BENCH_ARGS)), // fn_handle
+	ElfAsm.EIns(XInstr.Xor(Reg.RCX, Reg.RCX)),
+	ElfAsm.ELbl(LBL_OP_IX_SCAN),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RCX, Reg.R9)),
+	ElfAsm.EJcc(Cond.AE, LBL_OP_IX_APPEND),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R11, Reg.RCX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.R11, 5)),
+	ElfAsm.EIns(XInstr.Add(Reg.R11, Reg.R8)),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R11, 0)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.R10)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_IX_STORE),
+	ElfAsm.ELbl(LBL_OP_IX_SCAN_NEXT),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1)),
+	ElfAsm.EJmp(LBL_OP_IX_SCAN),
+	ElfAsm.ELbl(LBL_OP_IX_APPEND),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.R9, 128)),
+	ElfAsm.EJcc(Cond.AE, LBL_OP_IX_ERR),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R11, Reg.R9)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.R11, 5)),
+	ElfAsm.EIns(XInstr.Add(Reg.R11, Reg.R8)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.R9, 1)),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_JIT_COUNT, Reg.R9)),
+	ElfAsm.ELbl(LBL_OP_IX_STORE),
+	ElfAsm.EIns(XInstr.Store(Reg.R11, 0, Reg.R10)),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R13, OFF_BENCH_PTR)),
+	ElfAsm.EIns(XInstr.Store(Reg.R11, 8, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R13, OFF_BENCH_ARG3)),
+	ElfAsm.EIns(XInstr.Store(Reg.R11, 16, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RBX, 16)),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R13, OFF_BENCH_ARG2)),
+	ElfAsm.EIns(XInstr.Or(Reg.RAX, Reg.RBX)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_JIT_DYN_FLAG)),
+	ElfAsm.EIns(XInstr.Or(Reg.RAX, Reg.RCX)),
+	ElfAsm.EIns(XInstr.Store(Reg.R11, 24, Reg.RAX)),
+	// Bump APPLY_MEMO epoch so future calls to fn_handle immediately hit the new native view
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R13, OFF_GC_EPOCH)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RAX, 1)),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_GC_EPOCH, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_ID_UNIT)),
+	ElfAsm.ECall(LBL_IO_MAKE_OK),
+	ElfAsm.EJmp(LBL_IO_RESUME),
+	ElfAsm.ELbl(LBL_OP_IX_ERR),
+	ElfAsm.ELeaLbl(Reg.RDI, LBL_STR_IX_ERR),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_18)),
+	ElfAsm.ECall(LBL_IO_MAKE_ERR),
+	ElfAsm.EJmp(LBL_IO_RESUME),
+
+	// 18. Runtime.read_profile (returns empty list `[]` in standalone binary)
+	ElfAsm.ELbl(LBL_OP_READ_PROFILE),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_1)),
+	ElfAsm.EJmp(LBL_IO_RESUME)
+]
+
 raw let RT_IO_STRINGS_ASM := [
 	ElfAsm.ELbl(LBL_STR_IO),           ElfAsm.ERaw("IO"),
 	ElfAsm.ELbl(LBL_STR_ENV),          ElfAsm.ERaw("Env"),
@@ -1893,14 +3871,38 @@ raw let RT_IO_STRINGS_ASM := [
 	ElfAsm.ELbl(LBL_STR_MMAP),         ElfAsm.ERaw("mmap failed"),
 	ElfAsm.ELbl(LBL_STR_LINUX),        ElfAsm.ERaw("linux"),
 	ElfAsm.ELbl(LBL_STR_BENCH_X86_TREE), ElfAsm.ERaw("bench_x86_tree"),
-	ElfAsm.ELbl(LBL_STR_TRAP),         ElfAsm.ERaw("trap")
+	ElfAsm.ELbl(LBL_STR_TRAP),         ElfAsm.ERaw("trap"),
+	ElfAsm.ELbl(LBL_STR_GET),          ElfAsm.ERaw("get"),
+	ElfAsm.ELbl(LBL_STR_RENAME),       ElfAsm.ERaw("rename"),
+	ElfAsm.ELbl(LBL_STR_MKDIR),        ElfAsm.ERaw("mkdir"),
+	ElfAsm.ELbl(LBL_STR_REMOVE),       ElfAsm.ERaw("remove"),
+	ElfAsm.ELbl(LBL_STR_LIST_DIR),     ElfAsm.ERaw("list_dir"),
+	ElfAsm.ELbl(LBL_STR_EXEC),         ElfAsm.ERaw("exec"),
+	ElfAsm.ELbl(LBL_STR_INSTALL_X86),  ElfAsm.ERaw("install_x86"),
+	ElfAsm.ELbl(LBL_STR_READ_PROFILE), ElfAsm.ERaw("read_profile"),
+	ElfAsm.ELbl(LBL_STR_SOME),         ElfAsm.ERaw("Some"),
+	ElfAsm.ELbl(LBL_STR_NONE),         ElfAsm.ERaw("None"),
+	ElfAsm.ELbl(LBL_STR_PATH_ENV),     ElfAsm.ERaw("PATH"),
+	ElfAsm.ELbl(LBL_STR_GC_ENV),       ElfAsm.ERaw("DISP_ELF_GC_THRESHOLD"),
+	ElfAsm.ELbl(LBL_STR_RN_ERR),       ElfAsm.ERaw("rename failed"),
+	ElfAsm.ELbl(LBL_STR_MK_ERR),       ElfAsm.ERaw("mkdir failed"),
+	ElfAsm.ELbl(LBL_STR_RM_ERR),       ElfAsm.ERaw("remove failed"),
+	ElfAsm.ELbl(LBL_STR_LD_ERR),       ElfAsm.ERaw("list_dir failed"),
+	ElfAsm.ELbl(LBL_STR_EX_ERR),       ElfAsm.ERaw("exec failed"),
+	ElfAsm.ELbl(LBL_STR_IX_ERR),       ElfAsm.ERaw("install_x86 failed")
 ]
 
 raw let RT_IO_FULL_ASM := elf64_cat(
 	RT_ASM,
 	elf64_cat(
 		RT_IO_HELPERS_ASM,
-		elf64_cat(RT_IO_DISPATCH_ASM, elf64_cat(RT_IO_HANDLERS_ASM, RT_IO_STRINGS_ASM))
+		elf64_cat(
+			RT_IO_GC_ASM,
+			elf64_cat(
+				RT_IO_DISPATCH_ASM,
+				elf64_cat(RT_IO_HANDLERS_ASM, elf64_cat(RT_IO_STAGE4_HANDLERS_ASM, RT_IO_STRINGS_ASM))
+			)
+		)
 	)
 )
 raw let RT_IO_ASSEMBLED := elf64_assemble(RT_IO_FULL_ASM)
@@ -1915,7 +3917,114 @@ raw let VADDR_FN_IO := U64.add(U64_RT_VADDR, RT_IO_LEN_U64)
 
 raw let LBL_DRV_RODATA := 200
 
-raw let elf64_emit_tree_core := {mode, fn_bytes, tconsts, args} => {
+raw let rec elf64_jit_trees_go := {specs, acc_rev} =>
+	match specs {
+		[] => raw_rev(acc_rev),
+		[sp, ...tl] => {
+			let (fn_h, rest1) := sp
+			let (_, rest2) := rest1
+			let (tool_tcs, _) := rest2
+			elf64_jit_trees_go(tl, elf64_rev_acc8(tool_tcs, [fn_h, ...acc_rev]))
+		},
+	}
+
+raw let rec elf64_jit_split_specs_go := {specs, meta_rev, rev_chunks} =>
+	match specs {
+		[] => (raw_rev(meta_rev), rev_chunks),
+		[sp, ...tl] => {
+			let (fn_h, rest1) := sp
+			let (arity_nat, rest2) := rest1
+			let (tool_tcs, code_bs) := rest2
+			let (code_rev, len_u64) := elf64_rev_len_u64_go(code_bs, [], U64.zero)
+			elf64_jit_split_specs_go(
+				tl,
+				[(fn_h, (arity_nat, (tool_tcs, len_u64))), ...meta_rev],
+				[code_rev, ...rev_chunks]
+			)
+		},
+	}
+
+raw let rec elf64_jit_vaddrs_go := {jit_meta, vaddr_cur, vaddrs_rev, total_u64} =>
+	match jit_meta {
+		[] => (raw_rev(vaddrs_rev), total_u64),
+		[sp, ...tl] => {
+			let (_, rest1) := sp
+			let (_, rest2) := rest1
+			let (_, len_u64) := rest2
+			elf64_jit_vaddrs_go(
+				tl,
+				U64.add(vaddr_cur, len_u64),
+				[vaddr_cur, ...vaddrs_rev],
+				U64.add(total_u64, len_u64)
+			)
+		},
+	}
+
+raw let rec elf64_jit_flatten_rev_chunks := {rev_chunks, tail} =>
+	match rev_chunks {
+		[] => tail,
+		[code_rev, ...tl] => elf64_jit_flatten_rev_chunks(tl, elf64_rev_acc8(code_rev, tail)),
+	}
+
+raw let rec elf64_jit_zip_ids_go := {jit_meta, rem_ids, acc_rev} =>
+	match jit_meta {
+		[] => raw_rev(acc_rev),
+		[sp, ...stl] =>
+			match rem_ids {
+				[] => raw_rev(acc_rev),
+				[fn_id, ...after_fn] => {
+					let (_, rest1) := sp
+					let (arity_nat, rest2) := rest1
+					let (tool_tcs, len_u64) := rest2
+					let (this_tcs, next_rem) := elf64_split_at_go(raw_len(tool_tcs), after_fn, [])
+					elf64_jit_zip_ids_go(
+						stl,
+						next_rem,
+						[(fn_id, (arity_nat, (this_tcs, len_u64))), ...acc_rev]
+					)
+				},
+			},
+	}
+
+raw let rec elf64_jit_build_packed_tables_go := {jit_packed, vaddrs, cur_tc_off_u64, acc} => {
+	let (jit_tc_rev, jit_desc_rev) := acc
+	match jit_packed {
+		[] => (raw_rev(jit_tc_rev), raw_rev(jit_desc_rev)),
+		[sp, ...stl] =>
+			match vaddrs {
+				[] => (raw_rev(jit_tc_rev), raw_rev(jit_desc_rev)),
+				[va, ...vtl] => {
+					let (fn_id, rest1) := sp
+					let (arity_nat, rest2) := rest1
+					let (this_tcs, _) := rest2
+					let arity_u64 := U64.of_nat(arity_nat)
+					let this_tc_words := if (this_tcs == []) { [U64_1] } else { this_tcs }
+					let tc_cnt_u64 := elf64_len_u64(this_tcs, U64.zero)
+					let slots_u64 := elf64_len_u64(this_tc_words, U64.zero)
+					let meta_u64 := U64.bit_or(U64.shl(tc_cnt_u64, U64_16), arity_u64)
+					let next_tc_off := U64.add(cur_tc_off_u64, U64.shl(slots_u64, U64_3))
+					elf64_jit_build_packed_tables_go(
+						stl,
+						vtl,
+						next_tc_off,
+						(
+							elf64_rev_acc8(this_tc_words, jit_tc_rev),
+							[meta_u64, cur_tc_off_u64, va, fn_id, ...jit_desc_rev]
+						)
+					)
+				},
+			},
+	}
+}
+
+/// Shared arity-1 standalone ELF64 frame builder taking pre-packed `U64` root IDs & `k_u64` DAG word count.
+/// Returns `pair(prefix_bytes, mid_suffix_bytes)` so `prefix ++ jit_blobs ++ mid_suffix ++ dag_bytes` is the exact ELF64.
+raw elf64_emit_tree_packed_core :: {arg : Tree} -> Pair(List(Nat), List(Nat)) :=> {
+	let (mode, rest1) := arg
+	let (fn_bytes, rest2) := rest1
+	let (tc_ids, rest3) := rest2
+	let (arg_ids, rest4) := rest3
+	let (jit_packed, k_u64) := rest4
 	// mode: 0 = Nat exit-code, 1 = String stdout, 2 = freestanding lib/io.disp effect runtime
 	let is_io := mode == 2
 	let is_str := mode == 1
@@ -1923,21 +4032,35 @@ raw let elf64_emit_tree_core := {mode, fn_bytes, tconsts, args} => {
 	let rt_len_u64 := if (is_io) { RT_IO_LEN_U64 } else { RT_LEN_U64 }
 	let vaddr_fn := if (is_io) { VADDR_FN_IO } else { VADDR_FN }
 
-	// Pack tconsts + args together into a single deduplicated DAG word table
-	let tc_len := raw_len(tconsts)
-	let (dag_words, all_ids) := elf64_pack_trees_dag_u64(elf64_cat(tconsts, args))
-	let (tc_ids, arg_ids) := elf64_split_at_go(tc_len, all_ids, [])
+	let fn_len_u64 := elf64_len_u64(fn_bytes, U64.zero)
+	let jit_base_vaddr := U64.add(vaddr_fn, fn_len_u64)
+	let (jit_vaddrs, jit_code_len_u64) := elf64_jit_vaddrs_go(jit_packed, jit_base_vaddr, [], U64.zero)
+	let jit_cnt_u64 := elf64_len_u64(jit_packed, U64.zero)
+
 	let tc_words := if (tc_ids == []) { [U64_1] } else { tc_ids }
 	let arg_words := if (arg_ids == []) { [U64_1] } else { arg_ids }
 	let tc_slots_u64 := elf64_len_u64(tc_words, U64.zero)
 	let arg_slots_u64 := elf64_len_u64(arg_words, U64.zero)
-	let k_u64 := elf64_len_u64(dag_words, U64.zero)
 	let tc_bytes_u64 := U64.shl(tc_slots_u64, U64_3)
 	let arg_bytes_u64 := U64.shl(arg_slots_u64, U64_3)
-	let rodata_len_u64 := U64.shl(U64.add(tc_slots_u64, U64.add(arg_slots_u64, k_u64)), U64_3)
+	let jit_tc_rodata_off_u64 := U64.add(tc_bytes_u64, arg_bytes_u64)
+	let (jit_tc_words, jit_desc_words) := elf64_jit_build_packed_tables_go(
+		jit_packed, jit_vaddrs, jit_tc_rodata_off_u64, ([], [])
+	)
+	let jit_tc_slots_u64 := elf64_len_u64(jit_tc_words, U64.zero)
+	let jit_desc_slots_u64 := elf64_len_u64(jit_desc_words, U64.zero)
+	let jit_tc_bytes_u64 := U64.shl(jit_tc_slots_u64, U64_3)
+	let jit_desc_bytes_u64 := U64.shl(jit_desc_slots_u64, U64_3)
+	let jit_desc_rodata_off_u64 := U64.add(jit_tc_rodata_off_u64, jit_tc_bytes_u64)
+	let dag_rodata_off_u64 := U64.add(jit_desc_rodata_off_u64, jit_desc_bytes_u64)
+	let total_ro_slots_u64 := U64.add(
+		U64.add(tc_slots_u64, arg_slots_u64),
+		U64.add(U64.add(jit_tc_slots_u64, jit_desc_slots_u64), k_u64)
+	)
+	let rodata_len_u64 := U64.shl(total_ro_slots_u64, U64_3)
 
 	// Prologue: save orig_rsp (RBX) & arena_base (R14), allocate fixed 144B 16B-aligned ctx frame,
-	// point R13/R12 directly at read-only tconsts/args tables in `.rodata`, copy DAG words if K > 0
+	// wire CallMemo + linmem + epoch GC state + hash-consed DAG + static JIT table
 	let st0 := elf64_emit_ins(([], 0), [
 		XInstr.MovReg(Reg.RBX, Reg.RSP),
 		XInstr.MovReg(Reg.R14, Reg.RAX),
@@ -1951,18 +4074,19 @@ raw let elf64_emit_tree_core := {mode, fn_bytes, tconsts, args} => {
 		XInstr.Xor(Reg.RAX, Reg.RAX),
 		XInstr.Store(Reg.R14, 0, Reg.RAX),
 		XInstr.Store(Reg.R14, 8, Reg.RAX),
-		XInstr.Store(Reg.R15, CTX_CALL_MEMO, Reg.RAX),
-		XInstr.Store(Reg.R15, CTX_FN_MEMO_GET, Reg.RAX),
-		XInstr.Store(Reg.R15, CTX_FN_MEMO_PUT, Reg.RAX),
 		XInstr.Store(Reg.R15, CTX_STATUS_OUT, Reg.RAX),
-		XInstr.Store(Reg.R15, CTX_MEM_PTR, Reg.RAX),
-		XInstr.Store(Reg.R15, CTX_MEM_LEN, Reg.RAX),
 		XInstr.MovImm(Reg.RAX, U64_5),
 		XInstr.Store(Reg.R14, 16, Reg.RAX),
 		XInstr.Store(Reg.R15, CTX_BASE_PTR, Reg.R14),
 		XInstr.Store(Reg.R15, CTX_NODES_ADJ, Reg.R14),
 		XInstr.MovImm(Reg.RAX, U64_BASE_LEN),
 		XInstr.Store(Reg.R15, CTX_BASE_LEN, Reg.RAX),
+		// Wire CallMemo DP table (gen = 1)
+		XInstr.MovImm(Reg.RAX, U64_CALL_MEMO_OFF),
+		XInstr.Add(Reg.RAX, Reg.R14),
+		XInstr.Store(Reg.R15, CTX_CALL_MEMO, Reg.RAX),
+		XInstr.MovImm(Reg.RCX, U64_1),
+		XInstr.Store(Reg.RAX, 0, Reg.RCX),
 		XInstr.MovImm(Reg.RAX, VADDR_WHNF),
 		XInstr.Store(Reg.R15, CTX_FN_WHNF, Reg.RAX),
 		XInstr.MovImm(Reg.RAX, VADDR_MK_STEM),
@@ -1973,20 +4097,36 @@ raw let elf64_emit_tree_core := {mode, fn_bytes, tconsts, args} => {
 		XInstr.Store(Reg.R15, CTX_FN_EQUAL, Reg.RAX),
 		XInstr.MovImm(Reg.RAX, VADDR_TAPPLY),
 		XInstr.Store(Reg.R15, CTX_FN_TAPPLY, Reg.RAX),
+		XInstr.MovImm(Reg.RAX, VADDR_MEMO_GET),
+		XInstr.Store(Reg.R15, CTX_FN_MEMO_GET, Reg.RAX),
+		XInstr.MovImm(Reg.RAX, VADDR_MEMO_PUT),
+		XInstr.Store(Reg.R15, CTX_FN_MEMO_PUT, Reg.RAX),
 		XInstr.Store(Reg.R15, CTX_TCONSTS_PTR, Reg.R13),
 		XInstr.MovImm(Reg.RAX, U64_2),
-		XInstr.Store(Reg.R15, CTX_FALSE_ID, Reg.RAX)
+		XInstr.Store(Reg.R15, CTX_FALSE_ID, Reg.RAX),
+		// Initialize io_scratch GC epoch = 1, GC threshold, and 256-word linmem scratch
+		XInstr.MovImm(Reg.R8, U64_IO_SCRATCH_OFF),
+		XInstr.Add(Reg.R8, Reg.R14),
+		XInstr.MovImm(Reg.RAX, U64_1),
+		XInstr.Store(Reg.R8, OFF_GC_EPOCH, Reg.RAX),
+		XInstr.MovImm(Reg.RAX, U64_GC_DEFAULT_THRESH),
+		XInstr.Store(Reg.R8, OFF_GC_THRESHOLD, Reg.RAX),
+		XInstr.MovImm(Reg.RAX, U64_OFF_MEM_BUF),
+		XInstr.Add(Reg.RAX, Reg.R8),
+		XInstr.Store(Reg.R15, CTX_MEM_PTR, Reg.RAX),
+		XInstr.MovImm(Reg.RAX, U64_256),
+		XInstr.Store(Reg.R15, CTX_MEM_LEN, Reg.RAX)
 	])
 	let st_dag :=
-		if (dag_words == []) {
+		if (k_u64 == U64.zero) {
 			elf64_emit_ins(st2, [
 				XInstr.MovImm(Reg.RAX, U64_3),
 				XInstr.Store(Reg.R15, 0, Reg.RAX)
 			])
 		} else {
 			let sd0 := elf64_emit_ins(st2, [
-				XInstr.MovImm(Reg.RSI, arg_bytes_u64),
-				XInstr.Add(Reg.RSI, Reg.R12),
+				XInstr.MovImm(Reg.RSI, dag_rodata_off_u64),
+				XInstr.Add(Reg.RSI, Reg.R13),
 				XInstr.Lea(Reg.RDI, Reg.R14, Reg.RSP, 1, 24),
 				XInstr.MovImm(Reg.RCX, k_u64)
 			])
@@ -1997,8 +4137,93 @@ raw let elf64_emit_tree_core := {mode, fn_bytes, tconsts, args} => {
 			])
 		}
 
+	// Intern arena[2 .. 3 + K) into HCONS_TBL (8-way) and initialize perm_watermark for all modes
+	let lbl_hc_init := 100
+	let lbl_hc_done := 101
+	let lbl_hc_p := 102
+	let lbl_hc_set := 103
+	let lbl_hc_skip := 105
+	let sh0 := elf64_emit_ins(st_dag, [
+		XInstr.MovImm(Reg.RCX, U64_2),
+		XInstr.Load(Reg.R9, Reg.R15, 0),
+		XInstr.MovImm(Reg.R8, U64_IO_SCRATCH_OFF),
+		XInstr.Add(Reg.R8, Reg.R14),
+		XInstr.Store(Reg.R8, OFF_PERM_WATERMARK, Reg.R9),
+		XInstr.MovImm(Reg.R10, U64_HCONS_OFF),
+		XInstr.Add(Reg.R10, Reg.R14),
+		XInstr.MovImm(Reg.R11, U64_GOLDEN)
+	])
+	let sh1 := elf64_push_asm(sh0, ElfAsm.ELbl(lbl_hc_init))
+	let sh2 := elf64_emit_ins(sh1, [XInstr.Cmp(Reg.RCX, Reg.R9)])
+	let sh3 := elf64_push_asm(sh2, ElfAsm.EJcc(Cond.AE, lbl_hc_done))
+	let sh4 := elf64_emit_ins(sh3, [
+		XInstr.LoadIdx(Reg.RAX, Reg.R14, Reg.RCX, 8, 0),
+		XInstr.IMul(Reg.RAX, Reg.R11),
+		XInstr.ShrImm(Reg.RAX, 42),
+		XInstr.Xor(Reg.RDX, Reg.RDX)
+	])
+	let sh5 := elf64_push_asm(sh4, ElfAsm.ELbl(lbl_hc_p))
+	let sh6 := elf64_emit_ins(sh5, [
+		XInstr.LoadIdx(Reg.RSI, Reg.R10, Reg.RAX, 8, 0),
+		XInstr.Test(Reg.RSI, Reg.RSI)
+	])
+	let sh7 := elf64_push_asm(sh6, ElfAsm.EJcc(Cond.E, lbl_hc_set))
+	let sh8 := elf64_emit_ins(sh7, [
+		XInstr.AddImm32(Reg.RAX, 1),
+		XInstr.ShlImm(Reg.RAX, 42),
+		XInstr.ShrImm(Reg.RAX, 42),
+		XInstr.AddImm32(Reg.RDX, 1),
+		XInstr.CmpImm32(Reg.RDX, 8)
+	])
+	let sh9 := elf64_push_asm(sh8, ElfAsm.EJcc(Cond.B, lbl_hc_p))
+	let sh9b := elf64_push_asm(sh9, ElfAsm.EJmp(lbl_hc_skip))
+	let sh10 := elf64_push_asm(sh9b, ElfAsm.ELbl(lbl_hc_set))
+	let sh11 := elf64_emit_ins(sh10, [
+		XInstr.StoreIdx(Reg.R10, Reg.RAX, 8, 0, Reg.RCX)
+	])
+	let sh11b := elf64_push_asm(sh11, ElfAsm.ELbl(lbl_hc_skip))
+	let sh11c := elf64_emit_ins(sh11b, [
+		XInstr.AddImm32(Reg.RCX, 1)
+	])
+	let sh12 := elf64_push_asm(sh11c, ElfAsm.EJmp(lbl_hc_init))
+	let st_hc := elf64_push_asm(sh12, ElfAsm.ELbl(lbl_hc_done))
+
+	// Populate static JIT table from `.rodata` descriptors (if jit_packed non-empty)
+	let st_jit :=
+		if (jit_packed == []) {
+			st_hc
+		} else {
+			let lbl_jit_init := 104
+			let sj0 := elf64_emit_ins(st_hc, [
+				XInstr.MovImm(Reg.R8, U64_IO_SCRATCH_OFF),
+				XInstr.Add(Reg.R8, Reg.R14),
+				XInstr.MovImm(Reg.RCX, jit_cnt_u64),
+				XInstr.Store(Reg.R8, OFF_JIT_COUNT, Reg.RCX),
+				XInstr.MovImm(Reg.RDI, U64_OFF_JIT_TBL),
+				XInstr.Add(Reg.RDI, Reg.R8),
+				XInstr.MovImm(Reg.RSI, jit_desc_rodata_off_u64),
+				XInstr.Add(Reg.RSI, Reg.R13)
+			])
+			let sj1 := elf64_push_asm(sj0, ElfAsm.ELbl(lbl_jit_init))
+			let sj2 := elf64_emit_ins(sj1, [
+				XInstr.Load(Reg.RAX, Reg.RSI, 0),
+				XInstr.Store(Reg.RDI, 0, Reg.RAX),
+				XInstr.Load(Reg.RAX, Reg.RSI, 8),
+				XInstr.Store(Reg.RDI, 8, Reg.RAX),
+				XInstr.Load(Reg.RAX, Reg.RSI, 16),
+				XInstr.Add(Reg.RAX, Reg.R13),
+				XInstr.Store(Reg.RDI, 16, Reg.RAX),
+				XInstr.Load(Reg.RAX, Reg.RSI, 24),
+				XInstr.Store(Reg.RDI, 24, Reg.RAX),
+				XInstr.AddImm32(Reg.RSI, 32),
+				XInstr.AddImm32(Reg.RDI, 32),
+				XInstr.SubImm32(Reg.RCX, 1)
+			])
+			elf64_push_asm(sj2, ElfAsm.EJcc(Cond.NE, lbl_jit_init))
+		}
+
 	// Invoke `fn_bytes(ctx=R15, args_ptr=R12)`
-	let st3 := elf64_emit_ins(st_dag, [
+	let st3 := elf64_emit_ins(st_jit, [
 		XInstr.MovReg(Reg.RDI, Reg.R15),
 		XInstr.MovReg(Reg.RSI, Reg.R12),
 		XInstr.MovImm(Reg.RAX, vaddr_fn),
@@ -2152,28 +4377,61 @@ raw let elf64_emit_tree_core := {mode, fn_bytes, tconsts, args} => {
 		}
 
 	let (driver_bytes, (_, driver_len_u64)) := elf64_assemble(raw_rev(st_end.fst))
-	let rodata_bytes := elf64_u64s_to_bytes_go(elf64_cat(tc_words, elf64_cat(arg_words, dag_words)), [])
-	let (fn_rev, fn_len_u64) := elf64_rev_len_u64_go(fn_bytes, [], U64.zero)
-	let skip_u64 := U64.add(rt_len_u64, fn_len_u64)
+	let mid_rodata_words := elf64_cat(
+		tc_words,
+		elf64_cat(arg_words, elf64_cat(jit_tc_words, jit_desc_words))
+	)
+	let mid_rodata_bytes := elf64_u64s_to_bytes_go(mid_rodata_words, [])
+	let skip_u64 := U64.add(rt_len_u64, U64.add(fn_len_u64, jit_code_len_u64))
 	let entry_jmp := [233, ...x86_u64_le32(skip_u64)]
-	let tail := elf64_cat(MMAP_STUB, elf64_cat(driver_bytes, rodata_bytes))
+	let mid_suffix := elf64_cat(MMAP_STUB, elf64_cat(driver_bytes, mid_rodata_bytes))
 	let tail_len_u64 := U64.add(U64_35, U64.add(driver_len_u64, rodata_len_u64))
-	let payload := elf64_cat(entry_jmp, elf64_cat(rt_bytes, elf64_rev_acc8(fn_rev, tail)))
 	let total_u64 := U64.add(U64.add(U64_125, skip_u64), tail_len_u64)
-	elf64_wrap_payload(payload, total_u64)
+	let prefix := elf64_wrap_payload(elf64_cat(entry_jmp, elf64_cat(rt_bytes, fn_bytes)), total_u64)
+	(prefix, mid_suffix)
+}
+
+raw let elf64_emit_tree_core := {mode, fn_bytes, tconsts, args, jit_specs} => {
+	let (jit_meta, rev_chunks) := elf64_jit_split_specs_go(jit_specs, [], [])
+	let tc_len := raw_len(tconsts)
+	let arg_len := raw_len(args)
+	let jit_trees := elf64_jit_trees_go(jit_meta, [])
+	let (dag_words, all_ids) := elf64_pack_trees_dag_u64(elf64_cat(tconsts, elf64_cat(args, jit_trees)))
+	let (tc_ids, after_tc_ids) := elf64_split_at_go(tc_len, all_ids, [])
+	let (arg_ids, jit_ids) := elf64_split_at_go(arg_len, after_tc_ids, [])
+	let jit_packed := elf64_jit_zip_ids_go(jit_meta, jit_ids, [])
+	let k_u64 := elf64_len_u64(dag_words, U64.zero)
+	let (prefix, mid_suffix) := elf64_emit_tree_packed_core((mode, (fn_bytes, (tc_ids, (arg_ids, (jit_packed, k_u64))))))
+	let suffix := elf64_cat(mid_suffix, elf64_u64s_to_bytes_go(dag_words, []))
+	elf64_cat(prefix, elf64_jit_flatten_rev_chunks(rev_chunks, suffix))
 }
 
 /// Emit a standalone zero-libc Linux x86-64 ELF64 binary running a `fo_x86.disp` function returning a unary `Nat`
 /// and exiting with that decoded `Nat` (or `125` on trap/invalid result).
 raw x86_emit_elf64_tree_nat :: {fn_bytes : List(Nat), tconsts : List(Tree), args : List(Tree)} -> List(Nat) :=>
-	elf64_emit_tree_core(0, fn_bytes, tconsts, args)
+	elf64_emit_tree_core(0, fn_bytes, tconsts, args, [])
 
 /// Emit a standalone zero-libc Linux x86-64 ELF64 binary running a `fo_x86.disp` function returning a Disp `String`
 /// (`List(Nat)`), writing the decoded bytes to stdout and exiting with `0` (or `125` on trap/invalid result).
 raw x86_emit_elf64_tree_str :: {fn_bytes : List(Nat), tconsts : List(Tree), args : List(Tree)} -> List(Nat) :=>
-	elf64_emit_tree_core(1, fn_bytes, tconsts, args)
+	elf64_emit_tree_core(1, fn_bytes, tconsts, args, [])
 
 /// Emit a standalone zero-libc Linux x86-64 ELF64 binary running a `fo_x86.disp` function returning a `lib/io.disp`
 /// `Eff` program and executing all IO/FS/Env/Clock/Proc/Runtime effects directly against Linux syscalls.
 raw x86_emit_elf64_io :: {fn_bytes : List(Nat), tconsts : List(Tree), args : List(Tree)} -> List(Nat) :=>
-	elf64_emit_tree_core(2, fn_bytes, tconsts, args)
+	elf64_emit_tree_core(2, fn_bytes, tconsts, args, [])
+
+/// Emit a standalone zero-libc Linux x86-64 ELF64 `lib/io.disp` binary with pre-installed static native `@x86`
+/// tool bundles (`jit_specs` = `List(pair(fn_handle, pair(arity, pair(tconsts, code_bytes))))`) embedded in `.text`.
+raw x86_emit_elf64_io_jit
+	:: {fn_bytes : List(Nat), tconsts : List(Tree), args : List(Tree), jit_specs : List(Tree)}
+	-> List(Nat)
+	:=> elf64_emit_tree_core(2, fn_bytes, tconsts, args, jit_specs)
+
+/// Emit `pair(prefix_bytes, mid_suffix_bytes)` for a standalone ELF64 binary using pre-packed `U64` root IDs
+/// and `k_u64` DAG word count so `prefix ++ jit_blobs ++ mid_suffix ++ dag_bytes` matches `x86_emit_elf64_io_jit`
+/// bit-for-bit at O(N) packing speed.
+raw x86_emit_elf64_io_jit_split
+	:: {fn_bytes : List(Nat), tc_ids : List(U64), arg_ids : List(U64), jit_packed : List(Tree), k_u64 : U64}
+	-> Pair(List(Nat), List(Nat))
+	:=> elf64_emit_tree_packed_core((2, (fn_bytes, (tc_ids, (arg_ids, (jit_packed, k_u64))))))

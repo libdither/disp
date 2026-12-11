@@ -289,19 +289,20 @@ raw meta_build_outer_llm_prompt := {inc_spec, inc_eval, train_targets, history} 
 	let q := [34]
 	raw_str_concat([
 		"Propose an improved Disp `MetaOptSpec` patch to reduce held-out x86-64 cycles under strict certification.", META_NL,
+		"Answer directly in one message; do NOT run shell commands, call tools, or inspect files.", META_NL,
 		"Active spec: ", meta_spec_summary(inc_spec), META_NL,
 		"Held-out incumbent: score=", sc_str, ", total_cyc=", meta_u64_to_str(inc_cyc),
 		", total_bytes=", raw_nat_to_str(inc_bytes), META_NL,
 		"Training targets:", META_NL, meta_fmt_train_diag(train_targets),
 		hist_block,
 		"Return ONLY a ```disp ... ``` block containing any subset of:", META_NL,
-		"  use_memo := true | false", META_NL,
-		"  sim_top_k := <nat>", META_NL,
+		"  use_memo := true | false  // enables CallMemo DP for overlapping recursion", META_NL,
+		"  sim_top_k := <nat>  // top-K candidates benchmarked on silicon", META_NL,
 		"  cpu_load_lat := <nat>  |  cpu_branch_lat := <nat>  |  cpu_store_lat := <nat>  |  cpu_issue_width := <nat>", META_NL,
 		"  tactic_sched := [", q, "base", q, ", ", q, "opt", q, ", ", q, "inline+opt", q, ", ", q, "egraph+opt", q, ", ", q, "linmem+opt", q, "]", META_NL,
-		"  add_eg_rules := [eg_rule(lhs, rhs), ...]", META_NL,
-		"  add_x86_peeps := [xp_rule(", q, "name", q, ", [xp_ins(...)], [xp_ins(...)]), ...] (64-bit imms: xp_u64_hex(", q, "0x...", q, "))", META_NL,
-		"  enable_peep := ", q, "dup_mov_cancel", q, " | ", q, "load_store_noop", q, " | ", q, "self_mov_elim", q, META_NL
+		"  add_eg_rules := [eg_rule(eg_pnode(", q, "Fst", q, ", [eg_pnode(", q, "Fork", q, ", [eg_pvar(", q, "l", q, "), eg_pvar(", q, "r", q, ")])]), eg_pvar(", q, "l", q, ")), ...]", META_NL,
+		"  add_x86_peeps := [xp_rule(", q, "name", q, ", [xp_ins(", q, "MovReg", q, ", xp_pair(xp_var(", q, "r", q, "), xp_var(", q, "r", q, ")))], []), ...]  // regs: xp_reg(Reg.RAX), nats: xp_nat(0), 64-bit: xp_u64_hex(", q, "0x...", q, ")", META_NL,
+		"  enable_peep := ", q, "dup_mov_cancel", q, " | ", q, "load_store_noop", q, " | ", q, "self_mov_elim", q, "  // or list of names", META_NL
 	])
 }
 
@@ -471,6 +472,7 @@ raw meta_load_active_spec := {state_dir, fallback_spec} =>
 raw meta_outer_loop := {base_handles, ocfg, init_spec, train_targets, heldout_targets, max_rounds} => {
 	let state_dir := MetaOuterConfig.state_dir(ocfg)
 	let require_cert := MetaOuterConfig.require_cert(ocfg)
+	_ <- if (state_dir != "") { IO.mkdir(state_dir) } else { IO.pure(pair("Ok", pair(t, t))) }
 	ld <- meta_load_active_spec(state_dir, init_spec)
 	let (resumed, start_spec) := ld
 	_ <- if (resumed) { IO.pure(pair("Ok", pair(t, t))) } else { meta_persist_spec(state_dir, start_spec) }
