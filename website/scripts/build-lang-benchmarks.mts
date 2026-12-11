@@ -29,6 +29,7 @@ import type {
   DispD3Run,
   DispD4Run,
   DispD5Theorem,
+  DispNativeElfRun,
   DomainMeta,
   ExternalClbgSnapshotRow,
   ExternalD5SnapshotRow,
@@ -389,6 +390,7 @@ interface DispSelfRunsFile {
   dispClbg: DispClbgRun[]
   dispD3: (Omit<DispD3Run, "dispSpecGzBytes" | "sourceFile"> & { dispSpecFile: string })[]
   dispD4: DispD4Run[]
+  dispNativeElf?: DispNativeElfRun[]
   dispD5Summary: { tcbLoc: number; verifSpeed: number | null; pilotFile: string; kernelFile: string }
   dispD5Pilot: DispD5Theorem[]
 }
@@ -1548,11 +1550,13 @@ function buildQualityScores(params: {
     rawValue: execHv,
     headline: execHv != null ? `${execHv.toFixed(1)}` : "—",
     subline:
-      execDomsCount > 0
+      execHv != null
         ? `${execDomsCount}/4 exec suites`
-        : d5.stats.pilotPassed != null
-          ? `${d5.stats.pilotPassed}/${d5.stats.pilotTotal} proofs · exec unmeasured`
-          : "prover only",
+        : d4 != null
+          ? `Startup only · 1/4 exec suites`
+          : d5.stats.pilotPassed != null
+            ? `${d5.stats.pilotPassed}/${d5.stats.pilotTotal} proofs · exec unmeasured`
+            : "prover only",
     tasksCount: execDomsCount,
     lowerBetter: false,
   }
@@ -1574,17 +1578,15 @@ function buildQualityScores(params: {
     speed = { score: null, rawValue: null, headline: "—", tasksCount: 0, lowerBetter: true }
   }
 
-  // 3. Memory Efficiency (average normalized memory across D1, D3, D4)
+  // 3. Memory Efficiency (average normalized memory across D1, D3, D4; requires at least one workload suite D1/D3)
   const memNorms = [d1?.memNorm, d3?.memNorm, d4?.memNorm].filter((x): x is number => typeof x === "number")
   let memory: QualityScore
-  if (memNorms.length > 0) {
+  if ((d1 || d3) && memNorms.length > 0) {
     const score = +(memNorms.reduce((a, b) => a + b, 0) / memNorms.length).toFixed(1)
     const headlineMb = d1 ? d1.stats.leanestMemMb : d3?.stats.geoMemMb ?? (d4 ? d4.stats.minRamMb : null)
     const subline = d1
       ? `Numeric · ${d4 ? `${fmtMb(d4.stats.minRamMb)} idle` : `${memNorms.length} suites`}`
-      : d3?.stats.geoMemMb != null
-        ? `Dynamic · ${d4 ? `${fmtMb(d4.stats.minRamMb)} idle` : `${d3.stats.tasksCovered} tasks`}`
-        : "helloworld RSS"
+      : `Dynamic · ${d4 ? `${fmtMb(d4.stats.minRamMb)} idle` : `${d3!.stats.tasksCovered} tasks`}`
     memory = {
       score,
       rawValue: headlineMb ?? null,
@@ -1594,7 +1596,14 @@ function buildQualityScores(params: {
       lowerBetter: true,
     }
   } else {
-    memory = { score: null, rawValue: null, headline: "—", tasksCount: 0, lowerBetter: true }
+    memory = {
+      score: null,
+      rawValue: null,
+      headline: "—",
+      subline: d4 ? `${fmtMb(d4.stats.minRamMb)} idle · workloads unmeasured` : undefined,
+      tasksCount: 0,
+      lowerBetter: true,
+    }
   }
 
   // 4. Code Conciseness (D1 CLBG compact gzipped source size)
@@ -1718,9 +1727,13 @@ async function main() {
 
     const execVals = [d1Res?.stats.hv, d2Res?.stats.hv, d3Res?.stats.hv, d4Res?.stats.hv].filter((v): v is number => typeof v === "number")
     const execSafeVals = [d1Res?.stats.hv, d2Res?.stats.hv, d3SafeRes?.stats.hv, d4Res?.stats.hv].filter((v): v is number => typeof v === "number")
-    const execHv = execVals.length > 0 ? +(execVals.reduce((a, b) => a + b, 0) / execVals.length).toFixed(1) : null
+    // Require at least one compute/web suite (D1, D2, or D3) before assigning a composite Overall Balance score
+    // so a startup-only `helloworld` measurement does not produce a misleading aggregate rank.
+    const hasWorkloadSuite = Boolean(d1Res || d2Res || d3Res)
+    const hasSafeWorkloadSuite = Boolean(d1Res || d2Res || d3SafeRes)
+    const execHv = hasWorkloadSuite && execVals.length > 0 ? +(execVals.reduce((a, b) => a + b, 0) / execVals.length).toFixed(1) : null
     const execSafeHv =
-      execSafeVals.length > 0 ? +(execSafeVals.reduce((a, b) => a + b, 0) / execSafeVals.length).toFixed(1) : null
+      hasSafeWorkloadSuite && execSafeVals.length > 0 ? +(execSafeVals.reduce((a, b) => a + b, 0) / execSafeVals.length).toFixed(1) : null
 
     const univHv = execHv != null && d5Res.stats.hv != null ? +((execHv * 4 + d5Res.stats.hv) / 5).toFixed(1) : null
     const univSafeHv =
@@ -1937,6 +1950,7 @@ async function main() {
     dispClbg: d1Pack.dispClbgDetail,
     dispD3: d34Pack.dispD3Detail,
     dispD4: selfRuns.dispD4,
+    dispNativeElf: selfRuns.dispNativeElf ?? [],
     dispD5Pilot: selfRuns.dispD5Pilot,
     dispD5Summary: {
       tcbLoc: selfRuns.dispD5Summary.tcbLoc,

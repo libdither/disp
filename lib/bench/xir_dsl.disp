@@ -1,0 +1,171 @@
+// Compact pure-Disp builder DSL over `XIr` (`lib/x86/lower.disp`) for native x86-64 ELF64 benchmarks.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/emit.disp"
+raw open use raw "../x86/lower.disp"
+raw open use raw "../x86/elf64.disp"
+
+raw let X_SH8  := U64.of_nat(8)
+raw let X_SH16 := U64.of_nat(16)
+raw let X_SH24 := U64.of_nat(24)
+raw let X_SH32 := U64.of_nat(32)
+
+/// Construct an exact 64-bit `U64` from 8 big-endian bytes `(b7..b0)` in `0..255` (fast, zero large unary Nats).
+raw word_be :: {b7 : Nat, b6 : Nat, b5 : Nat, b4 : Nat, b3 : Nat, b2 : Nat, b1 : Nat, b0 : Nat} -> U64 :=> {
+	let lo := U64.bit_or(
+		U64.bit_or(U64.of_nat(b0), U64.shl(U64.of_nat(b1), X_SH8)),
+		U64.bit_or(U64.shl(U64.of_nat(b2), X_SH16), U64.shl(U64.of_nat(b3), X_SH24))
+	)
+	let hi := U64.bit_or(
+		U64.bit_or(U64.of_nat(b4), U64.shl(U64.of_nat(b5), X_SH8)),
+		U64.bit_or(U64.shl(U64.of_nat(b6), X_SH16), U64.shl(U64.of_nat(b7), X_SH24))
+	)
+	U64.bit_or(lo, U64.shl(hi, X_SH32))
+}
+
+/// Construct an `XIr.Const` holding exact big-endian IEEE-754 `F64` (or `U64`) bytes.
+raw f64_be :: {b7 : Nat, b6 : Nat, b5 : Nat, b4 : Nat, b3 : Nat, b2 : Nat, b1 : Nat, b0 : Nat} -> XIr :=>
+	XIr.Const(word_be(b7, b6, b5, b4, b3, b2, b1, b0))
+
+/// Small integer constant `XIr.Const(U64.of_nat(n))`.
+raw xk :: {n : Nat} -> XIr :=> XIr.Const(U64.of_nat(n))
+
+/// Register variable slot `0..11`.
+raw xv :: {s : Nat} -> XIr :=> XIr.Var(s)
+
+/// Integer arithmetic & comparisons.
+raw xadd  :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.Add, a, b)
+raw xsub  :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.Sub, a, b)
+raw xmul  :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.Mul, a, b)
+raw xand  :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.And, a, b)
+raw xor_  :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.Or, a, b)
+raw xshl  :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.Shl, a, b)
+raw xshr  :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.Shr, a, b)
+raw xdivu :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.DivU, a, b)
+raw xmodu :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.ModU, a, b)
+raw xdivs :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.DivS, a, b)
+raw xmods :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.ModS, a, b)
+raw xeq   :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.Eq, a, b)
+raw xltu  :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.LtU, a, b)
+raw xleu  :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.LeU, a, b)
+raw xlts  :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.LtS, a, b)
+raw xles  :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.LeS, a, b)
+
+/// IEEE-754 F64 SSE2 arithmetic, sqrt, comparisons, and conversions.
+raw xfadd  :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.FAdd, a, b)
+raw xfsub  :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.FSub, a, b)
+raw xfmul  :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.FMul, a, b)
+raw xfdiv  :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.FDiv, a, b)
+raw xflt   :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.FLt, a, b)
+raw xfle   :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.FLe, a, b)
+raw xfeq   :: {a : XIr, b : XIr} -> XIr :=> XIr.Bin(XBinOp.FEq, a, b)
+raw xfsqrt :: {a : XIr} -> XIr :=> XIr.Un(XUnOp.FSqrt, a)
+raw xi2f   :: {a : XIr} -> XIr :=> XIr.Un(XUnOp.I2F, a)
+raw xf2i   :: {a : XIr} -> XIr :=> XIr.Un(XUnOp.F2I, a)
+raw xfneg  :: {a : XIr} -> XIr :=> XIr.Un(XUnOp.FNeg, a)
+
+/// Linear memory (64-bit words and unsigned 8-bit bytes) & control flow.
+raw xld  :: {i : XIr} -> XIr :=> XIr.MemLoad(i)
+raw xst  :: {i : XIr, v : XIr} -> XIr :=> XIr.MemStore(i, v, xk(0))
+raw xld8 :: {i : XIr} -> XIr :=> XIr.MemLoad8(i)
+raw xst8 :: {i : XIr, v : XIr} -> XIr :=> XIr.MemStore8(i, v, xk(0))
+raw xset :: {s : Nat, v : XIr} -> XIr :=> XIr.Let(s, v, xk(0))
+raw xif  :: {c : XIr, th : XIr, el : XIr} -> XIr :=> XIr.If(c, th, el)
+raw xwhile :: {c : XIr, body : XIr} -> XIr :=> XIr.While(c, body, xk(0))
+
+/// Sequence a non-empty list of `XIr` statements, returning the last expression's value.
+raw rec xseq :: {xs : List(XIr)} -> XIr :=>
+	match xs {
+		[] => xk(0),
+		[a, ...tl] => if (tl.is_nil) { a } else { XIr.Seq(a, xseq(tl)) },
+	}
+
+/// Compile an `XIr` program into a standalone Linux x86-64 ELF64 binary printing `RAX` as unsigned decimal.
+raw xir_compile_elf64_u64 :: {body : XIr, mem_mb : Nat} -> List(Nat) :=>
+	x86_emit_elf64_mem_u64(x86_emit(x86_lower_ir_regs12(body)), mem_mb)
+
+/// Compile an `XIr` program into a standalone Linux x86-64 ELF64 binary writing `[R8 .. R8 + RAX)` to stdout.
+raw xir_compile_elf64_out :: {body : XIr, mem_mb : Nat} -> List(Nat) :=>
+	x86_emit_elf64_mem_out(x86_emit(x86_lower_ir_regs12(body)), mem_mb)
+
+// ---- Stdout formatting helpers writing ASCII bytes into `[R8 + out_slot ..)`
+
+/// Append a static list of ASCII byte values at `xv(out_slot)`, advancing `out_slot`.
+raw rec xir_write_bytes :: {out_slot : Nat, bs : List(Nat)} -> XIr :=>
+	match bs {
+		[] => xk(0),
+		[b, ...tl] => xseq([
+			xst8(xv(out_slot), xk(b)),
+			xset(out_slot, xadd(xv(out_slot), xk(1))),
+			xir_write_bytes(out_slot, tl)
+		]),
+	}
+
+/// Append unsigned decimal `val_e` at `xv(out_slot)` using scratch byte buffer `buf_off` (32B) and slots `sv, sc`.
+raw xir_write_u64 :: {out_slot : Nat, val_e : XIr, buf_off : Nat, sv : Nat, sc : Nat} -> XIr :=>
+	xseq([
+		xset(sv, val_e),
+		xif(xeq(xv(sv), xk(0)),
+			xseq([xst8(xv(out_slot), xk(48)), xset(out_slot, xadd(xv(out_slot), xk(1)))]),
+			xseq([
+				xset(sc, xk(0)),
+				xwhile(xltu(xk(0), xv(sv)), xseq([
+					xst8(xadd(xk(buf_off), xv(sc)), xadd(xk(48), xmodu(xv(sv), xk(10)))),
+					xset(sv, xdivu(xv(sv), xk(10))),
+					xset(sc, xadd(xv(sc), xk(1)))
+				])),
+				xwhile(xltu(xk(0), xv(sc)), xseq([
+					xset(sc, xsub(xv(sc), xk(1))),
+					xst8(xv(out_slot), xld8(xadd(xk(buf_off), xv(sc)))),
+					xset(out_slot, xadd(xv(out_slot), xk(1)))
+				]))
+			]))
+	])
+
+/// Append signed decimal `val_e` at `xv(out_slot)` using scratch byte buffer `buf_off` (32B) and slots `sv, sc`.
+raw xir_write_i64 :: {out_slot : Nat, val_e : XIr, buf_off : Nat, sv : Nat, sc : Nat} -> XIr :=>
+	xseq([
+		xset(sv, val_e),
+		xif(xlts(xv(sv), xk(0)),
+			xseq([
+				xst8(xv(out_slot), xk(45)),
+				xset(out_slot, xadd(xv(out_slot), xk(1))),
+				xset(sv, xsub(xk(0), xv(sv)))
+			]),
+			xk(0)),
+		xir_write_u64(out_slot, xv(sv), buf_off, sv, sc)
+	])
+
+raw let XIR_U64_1E9 := XIr.Const(word_be(0, 0, 0, 0, 59, 154, 202, 0))
+raw let XIR_F64_HALF := f64_be(63, 224, 0, 0, 0, 0, 0, 0)
+
+/// Append IEEE-754 `F64` `f_e` formatted with 9 decimal places + `\n` at `xv(out_slot)`.
+raw xir_write_fixed9 :: {out_slot : Nat, f_e : XIr, buf_off : Nat, sv : Nat, sf : Nat, sc : Nat} -> XIr :=>
+	xseq([
+		xset(sv, f_e),
+		xif(xflt(xv(sv), xi2f(xk(0))),
+			xseq([
+				xst8(xv(out_slot), xk(45)),
+				xset(out_slot, xadd(xv(out_slot), xk(1))),
+				xset(sv, xfneg(xv(sv)))
+			]),
+			xk(0)),
+		xset(sv, xf2i(xfadd(xfmul(xv(sv), xi2f(XIR_U64_1E9)), XIR_F64_HALF))),
+		xset(sf, xmodu(xv(sv), XIR_U64_1E9)),
+		xir_write_u64(out_slot, xdivu(xv(sv), XIR_U64_1E9), buf_off, sv, sc),
+		xst8(xv(out_slot), xk(46)),
+		xset(out_slot, xadd(xv(out_slot), xk(1))),
+		xset(sc, xk(9)),
+		xwhile(xltu(xk(0), xv(sc)), xseq([
+			xset(sc, xsub(xv(sc), xk(1))),
+			xst8(xadd(xv(out_slot), xv(sc)), xadd(xk(48), xmodu(xv(sf), xk(10)))),
+			xset(sf, xdivu(xv(sf), xk(10)))
+		])),
+		xset(out_slot, xadd(xv(out_slot), xk(9))),
+		xst8(xv(out_slot), xk(10)),
+		xset(out_slot, xadd(xv(out_slot), xk(1)))
+	])
+

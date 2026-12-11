@@ -175,6 +175,7 @@ raw let elf64_len_small_u64 := {n} =>
 		6 => U64_6,
 		7 => U64_7,
 		8 => U64_8,
+		9 => U64_9,
 		10 => U64_10,
 		_ => U64.of_nat(n),
 	}
@@ -493,7 +494,7 @@ raw let LBL_TA_JIT_MATCH := 238
 raw let LBL_TA_JIT_TRAP_FALLBACK := 239
 raw let LBL_HC_OOM := 240
 
-raw let RT_ASM := [
+raw let RT_ASM_A := [
 	// rt_whnf_word(rdi=ctx, rsi=h) -> rax = base_ptr[h] (materializes tag-3 JIT partial on demand)
 	ElfAsm.ELbl(LBL_RT_WHNF),
 	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.RDI, CTX_BASE_PTR)),
@@ -747,8 +748,10 @@ raw let RT_ASM := [
 
 	ElfAsm.ELbl(LBL_EQ_FALSE),
 	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
-	ElfAsm.EIns(XInstr.Ret),
+	ElfAsm.EIns(XInstr.Ret)
+]
 
+raw let RT_ASM_B := [
 	// rt_memo_get(rdi=ctx, rsi=func_idx, rdx=a0, rcx=a1, r8=a2) -> rax (U64.max on miss)
 	ElfAsm.ELbl(LBL_RT_MEMO_GET),
 	ElfAsm.EIns(XInstr.Load(Reg.R10, Reg.RDI, CTX_CALL_MEMO)),
@@ -1008,8 +1011,10 @@ raw let RT_ASM := [
 	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RBP)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.RAX)),
 	ElfAsm.ECall(LBL_RT_TAPPLY),
-	ElfAsm.EJmp(LBL_TA_MEMO_STORE),
+	ElfAsm.EJmp(LBL_TA_MEMO_STORE)
+]
 
+raw let RT_ASM_C := [
 	// Triage rule: Fork(Fork(w, u), z) x
 	ElfAsm.ELbl(LBL_TA_TRIAGE),
 	ElfAsm.EIns(XInstr.LoadIdx(Reg.R9, Reg.R8, Reg.R12, 8, 0)),
@@ -1271,6 +1276,8 @@ raw let RT_ASM := [
 	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
 	ElfAsm.EJmp(LBL_RT_TAPPLY_RAW)
 ]
+
+raw let RT_ASM := elf64_cat(RT_ASM_A, elf64_cat(RT_ASM_B, RT_ASM_C))
 
 raw let RT_ASSEMBLED := elf64_assemble(RT_ASM)
 raw let RT_BYTES := RT_ASSEMBLED.fst
@@ -4455,3 +4462,118 @@ raw x86_emit_elf64_io_jit_split
 	:: {fn_bytes : List(Nat), tc_ids : List(U64), arg_ids : List(U64), jit_packed : List(Tree), k_u64 : U64}
 	-> Pair(List(Nat), List(Nat))
 	:=> elf64_emit_tree_packed_core((2, (fn_bytes, (tc_ids, (arg_ids, (jit_packed, k_u64))))))
+
+// ---- 6. Standalone word + demand-paged linear-memory + stdout ELF64 emitters
+
+raw let elf64_emit_word_mem := {print_mode, fn_bytes, mem_mb} => {
+	let lbl_parse_loop := 0
+	let lbl_parse_done := 1
+	let lbl_io_loop := 2
+	let lbl_exit := 3
+	let lbl_fn := 4
+	let mem_bytes := U64.shl(U64.of_nat(mem_mb), U64.of_nat(20))
+	let mem_words := U64.shr_u(mem_bytes, U64_3)
+	let st_head := [
+		// Parse optional decimal unsigned integer `argv[1]` into R12 (default 0)
+		ElfAsm.EIns(XInstr.Xor(Reg.R12, Reg.R12)),
+		ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.RSP, 0)),
+		ElfAsm.EIns(XInstr.CmpImm32(Reg.RAX, 2)),
+		ElfAsm.EJcc(Cond.B, lbl_parse_done),
+		ElfAsm.EIns(XInstr.Load(Reg.RBX, Reg.RSP, 16)),
+		ElfAsm.EIns(XInstr.MovImm(Reg.R14, U64_10)),
+		ElfAsm.ELbl(lbl_parse_loop),
+		ElfAsm.EIns(XInstr.Load8U(Reg.RCX, Reg.RBX, 0)),
+		ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 48)),
+		ElfAsm.EJcc(Cond.B, lbl_parse_done),
+		ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 57)),
+		ElfAsm.EJcc(Cond.A, lbl_parse_done),
+		ElfAsm.EIns(XInstr.IMul(Reg.R12, Reg.R14)),
+		ElfAsm.EIns(XInstr.SubImm32(Reg.RCX, 48)),
+		ElfAsm.EIns(XInstr.Add(Reg.R12, Reg.RCX)),
+		ElfAsm.EIns(XInstr.AddImm32(Reg.RBX, 1)),
+		ElfAsm.EJmp(lbl_parse_loop),
+		ElfAsm.ELbl(lbl_parse_done),
+		// Demand-paged anonymous mmap (`PROT_READ|PROT_WRITE`, `MAP_PRIVATE|MAP_ANON`)
+		ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_9)),
+		ElfAsm.EIns(XInstr.Xor(Reg.RDI, Reg.RDI)),
+		ElfAsm.EIns(XInstr.MovImm(Reg.RSI, mem_bytes)),
+		ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_3)),
+		ElfAsm.EIns(XInstr.MovImm(Reg.R10, U64_34)),
+		ElfAsm.EIns(XInstr.MovImm(Reg.R8, U64.max)),
+		ElfAsm.EIns(XInstr.Xor(Reg.R9, Reg.R9)),
+		ElfAsm.ERaw([15, 5]),
+		ElfAsm.EIns(XInstr.MovReg(Reg.R13, Reg.RAX)),
+		// Invoke compiled word function: RDI=argv1, RSI..RCX=0, R8=mem_base, R9=mem_words
+		ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R12)),
+		ElfAsm.EIns(XInstr.Xor(Reg.RSI, Reg.RSI)),
+		ElfAsm.EIns(XInstr.Xor(Reg.RDX, Reg.RDX)),
+		ElfAsm.EIns(XInstr.Xor(Reg.RCX, Reg.RCX)),
+		ElfAsm.EIns(XInstr.MovReg(Reg.R8, Reg.R13)),
+		ElfAsm.EIns(XInstr.MovImm(Reg.R9, mem_words)),
+		ElfAsm.ECall(lbl_fn)
+	]
+	let st_io :=
+		if (is_zero(print_mode)) {
+			// Mode 0 (`out`): write `[R13 .. R13 + RAX)` to stdout
+			[
+				ElfAsm.EIns(XInstr.MovReg(Reg.R14, Reg.RAX)),
+				ElfAsm.EIns(XInstr.MovReg(Reg.R12, Reg.R13)),
+				ElfAsm.ELbl(lbl_io_loop),
+				ElfAsm.EIns(XInstr.Test(Reg.R14, Reg.R14)),
+				ElfAsm.EJcc(Cond.E, lbl_exit),
+				ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_1)),
+				ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_1)),
+				ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.R12)),
+				ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.R14)),
+				ElfAsm.ERaw([15, 5]),
+				ElfAsm.EIns(XInstr.CmpImm32(Reg.RAX, 0)),
+				ElfAsm.EJcc(Cond.LE, lbl_exit),
+				ElfAsm.EIns(XInstr.Add(Reg.R12, Reg.RAX)),
+				ElfAsm.EIns(XInstr.Sub(Reg.R14, Reg.RAX)),
+				ElfAsm.EJmp(lbl_io_loop)
+			]
+		} else {
+			// Mode 1 (`u64`): format unsigned decimal `RAX` + `\n` using `DivU(10)` and write to stdout
+			[
+				ElfAsm.EIns(XInstr.SubImm32(Reg.RSP, 32)),
+				ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RSP)),
+				ElfAsm.EIns(XInstr.AddImm32(Reg.RSI, 31)),
+				ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_10)),
+				ElfAsm.EIns(XInstr.Store8(Reg.RSI, 0, Reg.RCX)),
+				ElfAsm.EIns(XInstr.MovImm(Reg.R12, U64_1)),
+				ElfAsm.ELbl(lbl_io_loop),
+				ElfAsm.EIns(XInstr.Xor(Reg.RDX, Reg.RDX)),
+				ElfAsm.EIns(XInstr.DivU(Reg.RCX)),
+				ElfAsm.EIns(XInstr.AddImm32(Reg.RDX, 48)),
+				ElfAsm.EIns(XInstr.SubImm32(Reg.RSI, 1)),
+				ElfAsm.EIns(XInstr.Store8(Reg.RSI, 0, Reg.RDX)),
+				ElfAsm.EIns(XInstr.AddImm32(Reg.R12, 1)),
+				ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
+				ElfAsm.EJcc(Cond.NE, lbl_io_loop),
+				ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_1)),
+				ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_1)),
+				ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.R12)),
+				ElfAsm.ERaw([15, 5])
+			]
+		}
+	let st_tail := [
+		ElfAsm.ELbl(lbl_exit),
+		ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_231)),
+		ElfAsm.EIns(XInstr.Xor(Reg.RDI, Reg.RDI)),
+		ElfAsm.ERaw([15, 5]),
+		ElfAsm.ELbl(lbl_fn),
+		ElfAsm.ERaw(fn_bytes)
+	]
+	let (payload, (_, payload_len_u64)) := elf64_assemble(elf64_cat(st_head, elf64_cat(st_io, st_tail)))
+	elf64_wrap_payload(payload, U64.add(U64.of_nat(120), payload_len_u64))
+}
+
+/// Emit a standalone Linux x86-64 ELF64 binary with `mem_mb` MiB demand-paged linear memory (`R8`),
+/// optional decimal `argv[1]` in `RDI`, writing `[R8 .. R8 + RAX)` to stdout and exiting 0.
+raw x86_emit_elf64_mem_out :: {fn_bytes : List(Nat), mem_mb : Nat} -> List(Nat) :=>
+	elf64_emit_word_mem(0, fn_bytes, mem_mb)
+
+/// Emit a standalone Linux x86-64 ELF64 binary with `mem_mb` MiB demand-paged linear memory (`R8`),
+/// optional decimal `argv[1]` in `RDI`, printing `RAX` as unsigned decimal + `\n` and exiting 0.
+raw x86_emit_elf64_mem_u64 :: {fn_bytes : List(Nat), mem_mb : Nat} -> List(Nat) :=>
+	elf64_emit_word_mem(1, fn_bytes, mem_mb)

@@ -211,8 +211,25 @@ export interface DispD4Run {
   mode: string
   startupMs: number
   minRamMb: number
+  elfBytes?: number
+  dispGzBytes?: number
   note: string
   sourceFile: string
+}
+
+export interface DispNativeElfRun {
+  key: string
+  name: string
+  category: 'startup' | 'integer' | 'f64-sse2'
+  sourceFile: string
+  dispGzBytes: number
+  elfBytes: number
+  params: string
+  medianMs: number
+  minMs: number
+  maxRssMb: number
+  verified: boolean
+  sampleOutput: string
 }
 
 export interface DispD5Theorem {
@@ -308,6 +325,7 @@ export interface StatusNumbersPayload {
   dispClbg: DispClbgRun[]
   dispD3: DispD3Run[]
   dispD4: DispD4Run[]
+  dispNativeElf?: DispNativeElfRun[]
   dispD5Pilot: DispD5Theorem[]
   dispD5Summary: {
     tcbLoc: number
