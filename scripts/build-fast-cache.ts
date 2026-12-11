@@ -321,6 +321,16 @@ function main(): void {
       console.error(
         `[fast-cache] LOCKFILE MISMATCH: committed bundleSha256=${existing.bundleSha256 ?? "<none>"} != rebuilt ${lock.bundleSha256}`,
       )
+      if (existing.inputs) {
+        for (const k of Object.keys(lock.inputs) as Array<keyof typeof lock.inputs>) {
+          if (existing.inputs[k] !== lock.inputs[k]) {
+            console.error(`  inputs.${k}: committed=${existing.inputs[k]} != rebuilt=${lock.inputs[k]}`)
+          }
+        }
+      }
+      if (existing.specsDagSha256 !== lock.specsDagSha256) {
+        console.error(`  specsDagSha256: committed=${existing.specsDagSha256} != rebuilt=${lock.specsDagSha256}`)
+      }
       console.error("Run `npm run opt:fast-cache -- --write-lock` and commit `core/fast-cache.lock.json`.")
       process.exit(1)
     }
