@@ -273,9 +273,12 @@ jobs:
         env:
           DISP_TEST_GROUP: x86-proofs
           DISP_TEST_SHARD: ${{ matrix.shard }}
+          DISP_EVALUATOR: wasm-eval
           DISP_OPT_OBJECTIVE: none
           DISP_FAST_BUNDLE: '0'
-          DISP_VERIFY_REPLAY: '1'
+          DISP_VERIFY_CACHE: '0'
+          DISP_GRAPH_CACHE: '0'
+          DISP_X86_CACHE: '0'
           DISP_MEMO_CACHE: '0'
         run: npm test -- test/disp.test.ts
       - name: Straight-eval verify_laws.disp universal TV soundness laws
@@ -294,6 +297,10 @@ jobs:
     if: needs.changes.outputs.target_x86 == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [core, stages]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -319,12 +326,14 @@ jobs:
           restore-keys: |
             disp-x86-bootstrap-v2-${{ runner.os }}-${{ runner.arch }}-
       - name: x86 runtime Disp tests (`x86.test.disp`, `u64_sim.test.disp`)
+        if: matrix.slice == 'core'
         env:
           DISP_TEST_GROUP: x86-runtime
           DISP_FAST_BUNDLE: require
           DISP_MEMO_CACHE: '0'
         run: npm test -- test/disp.test.ts
-      - name: x86 integration, CLI, flywheel, and Stages 1-4 suites
+      - name: x86 model, ISA extensions, phases 1-4, integration & self-improve suites
+        if: matrix.slice == 'core'
         env:
           DISP_FAST_BUNDLE: require
           DISP_MEMO_CACHE: '0'
@@ -335,6 +344,13 @@ jobs:
           test/x86-phases-1-4.test.ts
           test/x86-integration.test.ts
           test/x86-self-improve.test.ts
+      - name: x86 CLI, wave2 flywheel, and Stages 1-4 self-improvement suites
+        if: matrix.slice == 'stages'
+        env:
+          DISP_FAST_BUNDLE: require
+          DISP_MEMO_CACHE: '0'
+        run: >-
+          npm test -- --no-file-parallelism
           test/disp-cli-x86.test.ts
           test/x86-wave2-flywheel.test.ts
           test/meta-x86-stage1.test.ts
@@ -369,9 +385,12 @@ jobs:
         if: needs.changes.outputs.target_wasm_proofs == 'true'
         env:
           DISP_TEST_GROUP: wasm-proofs
+          DISP_EVALUATOR: wasm-eval
           DISP_OPT_OBJECTIVE: none
           DISP_FAST_BUNDLE: '0'
-          DISP_VERIFY_REPLAY: '1'
+          DISP_VERIFY_CACHE: '0'
+          DISP_GRAPH_CACHE: '0'
+          DISP_X86_CACHE: '0'
           DISP_MEMO_CACHE: '0'
         run: npm test -- test/disp.test.ts
       - name: Wasm runtime Disp tests (`lib/wasm/wasm.test.disp`)

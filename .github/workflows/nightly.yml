@@ -97,8 +97,11 @@ jobs:
         env:
           DISP_TEST_GROUP: all
           DISP_TEST_SHARD: ${{ matrix.shard }}
+          DISP_EVALUATOR: wasm-eval
           DISP_OPT_OBJECTIVE: none
           DISP_FAST_BUNDLE: '0'
-          DISP_VERIFY_REPLAY: '1'
+          DISP_VERIFY_CACHE: '0'
+          DISP_GRAPH_CACHE: '0'
+          DISP_X86_CACHE: '0'
           DISP_MEMO_CACHE: '0'
         run: npm test -- test/disp.test.ts
