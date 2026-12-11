@@ -376,7 +376,7 @@ const LANG_META: LangMeta[] = [
   { id: "dafny", label: "Dafny (Z3)", family: "verified", tier: 4, tierNote: "SMT-verified language; 82.2% Vericoding pass rate, ~500k LOC Z3+Boogie TCB" },
   { id: "verus", label: "Verus (Rust+Z3)", family: "verified", tier: 4, tierNote: "Linear-ghost SMT verifier over Rust; native Rust speed, ~500k+ LOC Z3+rustc TCB" },
   { id: "lean4", label: "Lean 4", family: "verified", tier: 4, tierNote: "Dependent-type prover + C/LLVM compiler; ~6k LOC auditable C++ kernel" },
-  { id: "disp-today", label: "Disp (today)", family: "disp", tier: 4, tierNote: "471-LOC Lean/Rocq-proved kernel + 12/12 proof pilot + 12 standalone zero-libc x86-64 ELF64 benchmarks (all 10 CLBG + Startup); kept off external CLBG ranking until run on official CLBG input sizes", isDisp: true, isIdeal: false },
+  { id: "disp-today", label: "Disp (today)", family: "disp", tier: 4, tierNote: "471-LOC Lean/Rocq-proved kernel + 12/12 proof pilot + checked-IO ELF64 Startup + 10/10 CLBG compiled from .disp (raw x86-64 surface DSL) to zero-libc ELF64, calibrated onto CLBG via matched-algorithm / matched-thread gcc -O3 -fopenmp C", isDisp: true, isIdeal: false },
   { id: "disp-ideal", label: "Disp (goal)", family: "disp", tier: 4, tierNote: "Unmeasured north-star goal: 471-LOC verified kernel + clean specs auto-compiling to native AOT matching/beating C and Rust", isDisp: true, isIdeal: true },
 ]
 
@@ -454,6 +454,7 @@ interface ClbgSub {
   gzBytes: number
   isDisp?: boolean
   cellCol?: string
+  nativeRun?: DispNativeElfRun
 }
 
 async function loadD1Clbg() {
@@ -533,14 +534,45 @@ async function loadD1Clbg() {
     })
   }
 
+  const dispTodayMap = new Map<string, ClbgSub[]>()
   const dispIdealMap = new Map<string, ClbgSub[]>()
   const dispClbgEnriched: DispClbgRun[] = selfRuns.dispClbg.map(d => ({
     ...d,
     sourceFile: "evaluators/wasm-eval/flywheel/clbg-bench.ts",
   }))
 
-  // Disp (today) is intentionally NOT scored in D1 CLBG: `clbg-bench.ts` runs hand-built
-  // TypeScript Wasm-AST microbenchmarks on reduced inputs, not compiled `.disp` files.
+  // Disp (today) in D1 CLBG: calibrated from real standalone zero-libc x86-64 ELF64 binaries
+  // compiled from `.disp` (`raw` x86-64 surface DSL) using same-CPU matched-algorithm /
+  // matched-thread `gcc -O3 -march=native -fopenmp` C baselines (`scripts/bench-x86-elf.ts --compare-c`).
+  // Code size is the direct uncalibrated gzipped `.disp` source size.
+  const nativeByKey = new Map((selfRuns.dispNativeElf ?? []).filter(r => r.isClbg).map(r => [r.key, r]))
+  const cByTask = subsByLangTask.get("c")
+  for (const t of CLBG_TASKS) {
+    const nr = nativeByKey.get(t.key)
+    const cSubs = cByTask?.get(t.key)
+    if (!nr || nr.ratioVsC == null || !cSubs || cSubs.length === 0) continue
+    const cFast = cSubs.reduce((a, b) => (a.elapsedSec <= b.elapsedSec ? a : b))
+    const estSec = Math.max(0.01, cFast.elapsedSec * nr.ratioVsC)
+    const rssRatio = nr.maxRssMb / Math.max(0.5, nr.cMaxRssMb ?? nr.maxRssMb)
+    const estMemMb = Math.max(nr.maxRssMb, cFast.memMb * rssRatio)
+    dispTodayMap.set(t.key, [
+      {
+        task: t.key,
+        lang: "disp-today",
+        clbgLang: "disp-native-elf",
+        progId: nr.key,
+        elapsedSec: estSec,
+        memMb: estMemMb,
+        gzBytes: nr.dispGzBytes,
+        isDisp: true,
+        nativeRun: nr,
+      },
+    ])
+  }
+  if (dispTodayMap.size === CLBG_TASKS.length) {
+    subsByLangTask.set("disp-today", dispTodayMap)
+  }
+
   // Disp (goal) models the unmeasured north-star target against corpus-best bounds.
   const GOAL_SPEC_GZ_B = 250
   for (const t of CLBG_TASKS) {
@@ -608,7 +640,28 @@ async function loadD1Clbg() {
       memNorms.push(normMinLog(leanestMem, D1_MEM_FLOOR, D1_MEM_MAX) * 100)
 
       const taskUrl = `${CLBG_SITE}/performance/${t.key}.html`
-      if (fastest.isDisp) {
+      if (fastest.nativeRun) {
+        const nr = fastest.nativeRun
+        taskEntries[`d1:${t.key}`] = {
+          benchmarkId: `d1:${t.key}`,
+          hv: taskHv,
+          primaryVal: +fastest.elapsedSec.toFixed(3),
+          primaryDisplay: `${fmtSec(fastest.elapsedSec)} cal`,
+          secondaryDisplay: `${fmtMb(fastest.memMb)} · ${fastest.gzBytes} B`,
+          speedRatio: +ratio.toFixed(2),
+          memMb: +fastest.memMb.toFixed(1),
+          gzBytes: fastest.gzBytes,
+          calibrated: true,
+          variant: `Native ELF64 (${nr.ratioVsC!.toFixed(2)}× vs matched C -O3 -fopenmp)`,
+          provenance: {
+            kind: "local",
+            label: "Numbers · Native ELF64",
+            cellId: `disp-native-elf:${nr.key}:medianMs`,
+            sourceFile: nr.sourceFile,
+          },
+          compactGzBytes: compact.gzBytes,
+        }
+      } else if (fastest.isDisp) {
         taskEntries[`d1:${t.key}`] = {
           benchmarkId: `d1:${t.key}`,
           hv: taskHv,
@@ -701,9 +754,9 @@ async function loadD1Clbg() {
           }
         }
         ssGzs.push(bestSS.gzBytes)
-        ssSpds.push(bestSS.elapsedSec / tBest)
+        ssSpds.push(Math.max(1.0, bestSS.elapsedSec / tBest))
         smMems.push(bestSM.memMb + D1_MEM_FLOOR)
-        smSpds.push(bestSM.elapsedSec / tBest)
+        smSpds.push(Math.max(1.0, bestSM.elapsedSec / tBest))
       }
       rawSS.push([Math.round(geoMean(ssGzs)), +geoMean(ssSpds).toFixed(2)])
       rawSM.push([+geoMean(smMems).toFixed(1), +geoMean(smSpds).toFixed(2)])
@@ -1963,7 +2016,7 @@ async function main() {
   const numbersPayload: StatusNumbersPayload = {
     generatedAt,
     calibrationNote:
-      "Only real end-to-end measurements are scored on /status. The wasm-eval CLBG and Dynamic tables below record raw TypeScript-built Wasm-AST microbenchmarks on reduced inputs (3-way parity verified across Graded, Cranelift JIT, and V8 Wasm); they are NOT compiled from .disp source and are excluded from /status language rankings.",
+      "Disp (today) on /status Numeric (CLBG 10/10) is compiled directly from .disp (raw x86-64 surface DSL) to standalone zero-libc ELF64 binaries and calibrated onto CLBG hardware via same-CPU matched-algorithm / matched-thread gcc -O3 -march=native -fopenmp C ratios (code size is direct uncalibrated gzipped .disp bytes). Startup is direct cold vfork+execv+wait4 timing of kernel-checked helloworld.disp. The archived Wasm-AST tables below are NOT compiled from .disp and stay excluded from /status rankings.",
     bounds,
     dispClbg: d1Pack.dispClbgDetail,
     dispD3: d34Pack.dispD3Detail,
