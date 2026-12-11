@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { pushState } from '$app/navigation'
-  import { base } from '$app/paths'
   import { afterViewTransition, isInViewTransition } from '$lib/afterTransition'
   import graphData from '$lib/status/graph-data.json'
   import categoryData from '$lib/status/category-data.json'
@@ -503,9 +502,6 @@
       <span class="vnum">03</span>Category &amp; Optimizations
       <span class="vcnt">{cData.stats.totalObjects}</span>
     </button>
-    <a class="vtab vtab-right" href={`${base}/status/numbers/`}>
-      <span class="vnum">04</span>Raw Numbers ⊞
-    </a>
   </nav>
 
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
@@ -1072,7 +1068,6 @@
   .vnum { font-family: var(--font-mono); font-size: 0.72rem; color: var(--fg-faint); }
   .vcnt { font-family: var(--font-mono); font-size: 0.72rem; color: var(--fg-faint); }
 
-  .vtab-right { margin-left: auto; text-decoration: none; }
   .kicker {
     font-family: var(--font-mono);
     font-size: 0.68rem;

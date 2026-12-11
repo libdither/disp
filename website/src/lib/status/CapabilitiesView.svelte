@@ -1,19 +1,18 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import { pushState } from '$app/navigation'
-  import { base } from '$app/paths'
   import rawSummary from '$lib/status/lang-hypervolume.json'
   import InfoTip from '$lib/status/InfoTip.svelte'
   import LangLogo from '$lib/status/LangLogo.svelte'
   import BenchmarkExplorer from '$lib/status/BenchmarkExplorer.svelte'
+  import CodeModal, { type CodeModalTarget } from '$lib/status/CodeModal.svelte'
+  import DispLedgerSection, { type LedgerTab } from '$lib/status/DispLedgerSection.svelte'
   import {
     TIER_EXPLAINERS,
-    numbersCellHref,
     type BenchmarkTaskMeta,
     type BenchmarkVariantRow,
     type BenchmarkVariantsPayload,
     type DomainId,
-    type EvidenceRef,
     type FamilyId,
     type FrontierPlotId,
     type HvLangRow,
@@ -59,6 +58,21 @@
   let activeBenchmarkId = $state<string>('') // empty = Measurement mode; e.g. "d1:mandelbrot" = Single-Benchmark mode
   let showGuide = $state(false)
   let showFilters = $state(false)
+  let codeModalTarget = $state<CodeModalTarget | null>(null)
+  let openLedgerTab = $state<LedgerTab | null>(null)
+  let plotPanelEl = $state<HTMLDivElement | null>(null)
+
+  async function openLedger(tab: LedgerTab) {
+    openLedgerTab = tab
+    await tick()
+    if (typeof document !== 'undefined') {
+      document.getElementById('disp-ledger')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }
+
+  function scrollToPlot() {
+    plotPanelEl?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
 
   // Lazy-loaded full per-benchmark variants (zero parse cost on initial /status load)
   let variantsByBm = $state<Record<string, BenchmarkVariantRow[]> | null>(null)
@@ -173,6 +187,16 @@
 
   onMount(() => {
     applySearchParams(new URLSearchParams(window.location.search))
+    const hash = window.location.hash
+    if (hash === '#disp-native-elf' || hash === '#disp-d4' || hash === '#disp-ledger' || hash.startsWith('#cell=disp-d1') || hash.startsWith('#cell=disp-d4')) {
+      openLedgerTab = 'elf'
+    } else if (hash === '#disp-d5' || hash.startsWith('#cell=disp-d5')) {
+      openLedgerTab = 'proofs'
+    } else if (hash === '#disp-internal') {
+      openLedgerTab = 'runtime'
+    } else if (hash === '#bounds-ref') {
+      openLedgerTab = 'bounds'
+    }
     urlReady = true
     const onPop = () => {
       applySearchParams(new URLSearchParams(window.location.search))
@@ -483,18 +507,15 @@
     }))
   })
 
-  // Direct jump anchor on `/status/numbers` for Disp (today) in the active measurement
-  const dispNumbersJump = $derived.by(() => {
+  // Direct jump to the integrated Disp self-run ledger below
+  const dispNumbersJump = $derived.by((): { tab: LedgerTab; label: string } => {
     if (activeBenchmark) {
-      const dt = dispTodayRow ? effTask(dispTodayRow, activeBenchmark.id) : null
-      if (dt) return { href: evidenceHref(dt.provenance), label: 'Inspect cell ⊞' }
-      return { href: `${base}/status/numbers/#disp-native-elf`, label: '12 ELF64 runs ⊞' }
+      if (activeBenchmark.domain === 'd5') return { tab: 'proofs', label: '471 LOC & 12 proofs ⊞' }
+      return { tab: 'elf', label: `${nativeSummary?.totalCount ?? 12} ELF64 runs ⊞` }
     }
-    if (activeQuality === 'startup') {
-      return { href: numbersCellHref(base, 'disp-d4:helloworld:startupMs'), label: 'ELF64 run ⊞' }
-    }
-    if (activeQuality === 'trust') return { href: `${base}/status/numbers/#disp-d5`, label: '471 LOC & 12 proofs ⊞' }
-    return { href: `${base}/status/numbers/#disp-native-elf`, label: `${nativeSummary?.totalCount ?? 12} ELF64 runs ⊞` }
+    if (activeQuality === 'startup') return { tab: 'elf', label: 'ELF64 run ⊞' }
+    if (activeQuality === 'trust') return { tab: 'proofs', label: '471 LOC & 12 proofs ⊞' }
+    return { tab: 'elf', label: `${nativeSummary?.totalCount ?? 12} ELF64 runs ⊞` }
   })
 
   const dispRibbonMetric = $derived.by(() => {
@@ -1187,10 +1208,6 @@
     return v == null ? '—' : v.toFixed(1)
   }
 
-  function evidenceHref(ev: EvidenceRef): string {
-    return ev.kind === 'external' ? ev.url : numbersCellHref(base, ev.cellId)
-  }
-
   function formatLensHeadline(l: HvLangRow): { primary: string; sub: string; barPct: number } {
     if (activeBenchmark) {
       const t = effTask(l, activeBenchmark.id)
@@ -1423,8 +1440,9 @@
           {/each}
         </ul>
         <p style="margin-top:0.35rem">
-          <code>↗</code> opens the exact external program/result page; <code>⊞</code> highlights the exact self-run cell on
-          <a href={`${base}/status/numbers/`}>/status/numbers</a>. Disp (today) Numeric scores come from standalone zero-libc x86-64 ELF64 binaries compiled from <code>.disp</code> (<code>raw</code> x86-64 DSL), calibrated via matched-algorithm / matched-thread <code>gcc -O3 -fopenmp</code> C; Web and Dynamic stay <code>—</code> until compiled from <code>.disp</code>.
+          Click any row in a benchmark table to view its source code inline; <code>⊞</code> jumps to Disp’s
+          <button type="button" class="inline-ev-btn" onclick={() => openLedger('elf')}>Self-Run Ledger</button>
+          below. Disp (today) Numeric scores come from standalone zero-libc x86-64 ELF64 binaries compiled from <code>.disp</code> (<code>raw</code> x86-64 DSL), calibrated via matched-algorithm / matched-thread <code>gcc -O3 -fopenmp</code> C; Web and Dynamic stay <code>—</code> until compiled from <code>.disp</code>.
         </p>
       </div>
     </div>
@@ -1432,7 +1450,7 @@
 
   <!-- 2. Front-and-Center Studio Grid: Trade-Off Plot (with on-graph explainers) + Reactive Ranking Sidebar -->
   <div class="studio-grid">
-    <div class="plot-panel">
+    <div class="plot-panel" bind:this={plotPanelEl}>
       <div class="plot-head">
         <div class="plot-head-text">
           <div class="plot-title mono">
@@ -1743,7 +1761,9 @@
               {dispRibbonMetric.primary}
             </strong>
             {#if dispNumbersJump}
-              <a class="inline-ev" href={dispNumbersJump.href}>{dispNumbersJump.label}</a>
+              <button type="button" class="inline-ev-btn" onclick={() => openLedger(dispNumbersJump.tab)}>
+                {dispNumbersJump.label}
+              </button>
             {/if}
           </div>
         {/if}
@@ -1826,16 +1846,28 @@
               </div>
               {#if bmTask}
                 <div class="rank-ev-line">
-                  <a
-                    class="ev-link mono"
-                    class:local={bmTask.provenance.kind === 'local'}
-                    href={evidenceHref(bmTask.provenance)}
-                    target={bmTask.provenance.kind === 'external' ? '_blank' : undefined}
-                    rel={bmTask.provenance.kind === 'external' ? 'noreferrer' : undefined}
-                    onclick={ev => ev.stopPropagation()}
-                  >
-                    {bmTask.provenance.label}{bmTask.provenance.kind === 'local' ? ' ⊞' : ''}
-                  </a>
+                  {#if bmTask.provenance.kind === 'external'}
+                    <a
+                      class="ev-link mono"
+                      href={bmTask.provenance.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      onclick={ev => ev.stopPropagation()}
+                    >
+                      {bmTask.provenance.label}
+                    </a>
+                  {:else}
+                    <button
+                      type="button"
+                      class="ev-link local mono"
+                      onclick={ev => {
+                        ev.stopPropagation()
+                        openLedger(activeBenchmark?.domain === 'd5' ? 'proofs' : 'elf')
+                      }}
+                    >
+                      {bmTask.provenance.label} ⊞
+                    </button>
+                  {/if}
                 </div>
               {:else if h.sub}
                 <div class="rank-subline muted">
@@ -1867,6 +1899,8 @@
       onClearBenchmark={() => pickBenchmark('')}
       onHoverLang={id => (hoveredLangId = id)}
       onPinLang={id => (pinnedLangId = id)}
+      onOpenCode={t => (codeModalTarget = t)}
+      onScrollToPlot={scrollToPlot}
     />
 
     <!-- 6. Measurement-First Master Scorecard (Real Units by Default, 1-Click Toggle to 0-100 Scores) -->
@@ -1958,9 +1992,9 @@
                 <!-- Speed -->
                 <td class="r mono" data-heat={heatLevel(qSpd.score)} title={scorecardCellTitle(l, 'speed')}>
                   {#if l.isDisp && qSpd.score != null}
-                    <a class="cell-jump" href={`${base}/status/numbers/#disp-native-elf`} onclick={ev => ev.stopPropagation()}>
+                    <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('elf') }}>
                       {scorecardCellDisplay(l, 'speed')}
-                    </a>
+                    </button>
                   {:else}
                     {scorecardCellDisplay(l, 'speed')}{#if d3?.unsafePresent}<span class="audit-star" title={strictSafe ? 'Unsafe/FFI entries excluded' : 'Includes unsafe/FFI entry in Dynamic; toggle Strict safe in Filters to audit'}>*</span>{/if}
                   {/if}
@@ -1969,9 +2003,9 @@
                 <!-- Memory -->
                 <td class="r mono" data-heat={heatLevel(qMem.score)} title={scorecardCellTitle(l, 'memory')}>
                   {#if l.isDisp && qMem.score != null}
-                    <a class="cell-jump" href={`${base}/status/numbers/#disp-native-elf`} onclick={ev => ev.stopPropagation()}>
+                    <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('elf') }}>
                       {scorecardCellDisplay(l, 'memory')}
-                    </a>
+                    </button>
                   {:else}
                     {scorecardCellDisplay(l, 'memory')}
                   {/if}
@@ -1980,9 +2014,9 @@
                 <!-- Code Size -->
                 <td class="r mono" data-heat={heatLevel(qSz.score)} title={scorecardCellTitle(l, 'conciseness')}>
                   {#if l.isDisp && qSz.score != null}
-                    <a class="cell-jump" href={`${base}/status/numbers/#disp-native-elf`} onclick={ev => ev.stopPropagation()}>
+                    <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('elf') }}>
                       {scorecardCellDisplay(l, 'conciseness')}
-                    </a>
+                    </button>
                   {:else}
                     {scorecardCellDisplay(l, 'conciseness')}
                   {/if}
@@ -1991,9 +2025,9 @@
                 <!-- Startup -->
                 <td class="r mono" data-heat={heatLevel(qSt.score)} title={scorecardCellTitle(l, 'startup')}>
                   {#if l.isDisp && qSt.score != null}
-                    <a class="cell-jump" href={`${base}/status/numbers/#disp-d4`} onclick={ev => ev.stopPropagation()}>
+                    <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('elf') }}>
                       {scorecardCellDisplay(l, 'startup')}
-                    </a>
+                    </button>
                   {:else}
                     {scorecardCellDisplay(l, 'startup')}
                   {/if}
@@ -2008,16 +2042,16 @@
                 <td class="r mono" data-heat={heatLevel(qTr.score)} title={scorecardCellTitle(l, 'trust')}>
                   {#if l.d5.hv != null && l.d5.hv > 0}
                     {#if l.isDisp}
-                      <a class="cell-jump" href={numbersCellHref(base, 'disp-d5:summary:tcbLoc')} onclick={ev => ev.stopPropagation()}>
+                      <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('proofs') }}>
                         {scorecardCellDisplay(l, 'trust')}
-                      </a>
+                      </button>
                     {:else}
                       {scorecardCellDisplay(l, 'trust')}
                     {/if}
                   {:else if l.d5.pilotPassed != null}
-                    <a class="cell-jump ok" href={numbersCellHref(base, 'disp-d5:summary:pilotPassed')} onclick={ev => ev.stopPropagation()} title={l.d5.src}>
+                    <button type="button" class="cell-jump ok" onclick={ev => { ev.stopPropagation(); openLedger('proofs') }} title={l.d5.src}>
                       {l.d5.pilotPassed}/{l.d5.pilotTotal} pilot ⊞
-                    </a>
+                    </button>
                   {:else}
                     <span class="muted">{scorecardCellDisplay(l, 'trust')}</span>
                   {/if}
@@ -2043,20 +2077,16 @@
       </div>
     </div>
 
-    <!-- 8. Clean Footer Link Card to /status/numbers -->
-    <div class="ledger-card">
-      <div>
-        <div class="kicker">SELF-RUN DISP DATA &amp; AUDITABLE RAW SNAPSHOTS</div>
-        <div class="ledger-title">Every native x86-64 ELF64 timing vs <code>gcc -O3</code> C, kernel RSS, <code>.disp gz</code> size, and formal theorem lives on the Numbers ledger.</div>
-      </div>
-      <div class="ledger-links mono">
-        <a href={`${base}/status/numbers/#disp-native-elf`}>Native x86-64 ELF64 ({nativeSummary?.totalCount ?? 12}) ⊞</a>
-        <a href={`${base}/status/numbers/#disp-d5`}>Formal Proofs ({summary.selfRunCounts.dispD5Pilot}) ⊞</a>
-        <a href={`${base}/status/numbers/#disp-internal`}>Runtime &amp; Evaluators ⊞</a>
-        <a href={`${base}/status/numbers/#bounds-ref`}>Reference Bounds ⊞</a>
-      </div>
-    </div>
+    <!-- 7. Integrated Disp Self-Run Ledger & Methodology (lazy-loaded on click) -->
+    <DispLedgerSection
+      {summary}
+      openTab={openLedgerTab}
+      onSelectTab={t => (openLedgerTab = t)}
+      onOpenCode={t => (codeModalTarget = t)}
+    />
   {/if}
+
+  <CodeModal target={codeModalTarget} onClose={() => (codeModalTarget = null)} />
 </section>
 
 <style>
@@ -2251,7 +2281,6 @@
   }
   @media (max-width: 820px) { .guide-box { grid-template-columns: minmax(0, 1fr); } }
   .guide-box p { margin: 0.22rem 0 0; color: var(--fg-muted); }
-  .guide-box a { color: var(--accent); }
   .map-list,
   .tier-legend {
     list-style: none;
@@ -2337,7 +2366,6 @@
     gap: 0.35rem;
   }
   .rib-item strong { font-size: 0.86rem; }
-  .inline-ev,
   .inline-ev-btn {
     font-family: var(--font-mono);
     font-size: 0.71rem;
@@ -2345,7 +2373,6 @@
     text-decoration: none;
     border-bottom: 1px dotted var(--accent);
   }
-  .inline-ev:hover,
   .inline-ev-btn:hover { border-bottom-style: solid; }
 
   .focus-bar {
@@ -2500,21 +2527,4 @@
   td[data-heat='2'] { background: rgba(58, 157, 99, 0.11); }
   td[data-heat='3'] { background: rgba(58, 157, 99, 0.17); }
   td[data-heat='4'] { background: rgba(58, 157, 99, 0.24); }
-
-  /* 8. Bottom ledger footer card */
-  .ledger-card {
-    margin-top: 1.35rem;
-    padding: 0.85rem 1rem;
-    border: 1px solid var(--border);
-    background: var(--bg-elev);
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.65rem 1rem;
-  }
-  .ledger-title { font-size: 0.84rem; margin-top: 0.15rem; color: var(--fg); }
-  .ledger-links { display: flex; flex-wrap: wrap; gap: 0.6rem 0.95rem; font-size: 0.74rem; }
-  .ledger-links a { color: var(--accent); text-decoration: none; border-bottom: 1px dotted var(--accent); }
-  .ledger-links a:hover { border-bottom-style: solid; }
 </style>

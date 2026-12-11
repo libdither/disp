@@ -10,14 +10,77 @@
   }
 
   let { label = 'More info', title, text, align = 'center', children }: Props = $props()
+
+  let btnEl = $state<HTMLButtonElement | null>(null)
+  let open = $state(false)
+  let posStyle = $state('')
+
+  function computePos() {
+    if (!btnEl || typeof window === 'undefined') return
+    const r = btnEl.getBoundingClientRect()
+    const tipW = Math.min(280, window.innerWidth - 24)
+    const pad = 12
+    let left =
+      align === 'left'
+        ? r.left
+        : align === 'right'
+          ? r.right - tipW
+          : r.left + r.width / 2 - tipW / 2
+    left = Math.max(pad, Math.min(window.innerWidth - tipW - pad, left))
+
+    // Open above when there's comfortable room, otherwise flip below so it never clips at the top
+    const openAbove = r.top > 150
+    if (openAbove) {
+      const bottom = Math.max(pad, window.innerHeight - r.top + 8)
+      posStyle = `left:${Math.round(left)}px;bottom:${Math.round(bottom)}px;width:${Math.round(tipW)}px;`
+    } else {
+      const top = Math.min(window.innerHeight - 60, r.bottom + 8)
+      posStyle = `left:${Math.round(left)}px;top:${Math.round(top)}px;width:${Math.round(tipW)}px;`
+    }
+  }
+
+  function portal(node: HTMLElement) {
+    if (typeof document !== 'undefined') document.body.appendChild(node)
+    return {
+      destroy() {
+        node.remove()
+      },
+    }
+  }
+
+  function show() {
+    computePos()
+    open = true
+  }
+
+  function hide() {
+    open = false
+  }
+
+  function toggle(ev: MouseEvent) {
+    ev.stopPropagation()
+    if (open) {
+      open = false
+    } else {
+      show()
+    }
+  }
 </script>
 
-<span class="itip" class:align-left={align === 'left'} class:align-right={align === 'right'}>
+<span
+  class="itip"
+  role="presentation"
+  onmouseenter={show}
+  onmouseleave={hide}
+  onfocusin={show}
+  onfocusout={hide}
+>
   <button
+    bind:this={btnEl}
     type="button"
     class="itip-btn"
     aria-label={label}
-    onclick={ev => ev.stopPropagation()}
+    onclick={toggle}
   >
     {#if children}
       {@render children()}
@@ -25,10 +88,12 @@
       <span class="itip-glyph" aria-hidden="true">i</span>
     {/if}
   </button>
-  <span class="itip-box" role="tooltip">
-    {#if title}<strong class="itip-title">{title}</strong>{/if}
-    <span>{text}</span>
-  </span>
+  {#if open}
+    <span use:portal class="itip-box" role="tooltip" style={posStyle}>
+      {#if title}<strong class="itip-title">{title}</strong>{/if}
+      <span>{text}</span>
+    </span>
+  {/if}
 </span>
 
 <style>
@@ -72,19 +137,14 @@
     opacity: 0.85;
   }
   .itip-box {
-    position: absolute;
-    left: 50%;
-    bottom: calc(100% + 8px);
-    transform: translateX(-50%);
-    width: max-content;
-    max-width: 280px;
+    position: fixed;
     padding: 0.5rem 0.7rem;
-    background: var(--bg-hi);
+    background: var(--bg-hi, var(--bg-elev));
     color: var(--fg);
     border: 1px solid var(--border-strong);
     border-left: 3px solid var(--accent);
     border-radius: 6px;
-    box-shadow: var(--shadow-lift);
+    box-shadow: var(--shadow-lift, 0 8px 24px rgba(0, 0, 0, 0.14));
     font-family: var(--font-body);
     font-size: 0.74rem;
     font-weight: 400;
@@ -93,18 +153,8 @@
     text-transform: none;
     text-align: left;
     white-space: normal;
-    z-index: 80;
-    display: none;
+    z-index: 9999;
     pointer-events: none;
-  }
-  .itip.align-left .itip-box {
-    left: 0;
-    transform: none;
-  }
-  .itip.align-right .itip-box {
-    left: auto;
-    right: 0;
-    transform: none;
   }
   .itip-title {
     display: block;
@@ -112,9 +162,5 @@
     font-weight: 650;
     color: var(--fg);
     margin-bottom: 0.18rem;
-  }
-  .itip:hover .itip-box,
-  .itip:focus-within .itip-box {
-    display: block;
   }
 </style>
