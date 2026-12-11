@@ -230,51 +230,58 @@ describe("unified T_0/T_1 provenance chain, seed_row, receipts, and enforcement"
   it("enforces schema-v2 receipt integrity, rejects tampered/stale receipts, and supports zero-trust verifyReplay", () => {
     const dir = mkTmp("disp-receipt-")
     const cacheDir = mkTmp("disp-vcache-")
+    const prevVerifyCache = process.env.DISP_VERIFY_CACHE
+    delete process.env.DISP_VERIFY_CACHE
     process.env.DISP_VERIFY_CACHE_DIR = cacheDir
 
-    const goodMod = writeMod(dir, "good_receipt.disp", [
-      `open use ${JSON.stringify(SURFACE)}`,
-      `two : Nat := 2`,
-    ].join("\n"))
-
-    // 1. Cold run writes a schema-v2 VerificationReceipt
-    let verifyKey = ""
-    const s1 = makeSession()
     try {
-      parseProgram(`open use ${JSON.stringify(goodMod)}\nx := two\n`, join(dir, "r1.disp"), { session: s1 })
-      const p1 = getSessionProvenance(s1).find(p => p.label.includes("good_receipt.disp"))
-      expect(p1?.tier).toBe("t0-root")
-      expect(p1?.fromCache).toBe(false)
-      verifyKey = p1!.verifyKey
+      const goodMod = writeMod(dir, "good_receipt.disp", [
+        `open use ${JSON.stringify(SURFACE)}`,
+        `two : Nat := 2`,
+      ].join("\n"))
+
+      // 1. Cold run writes a schema-v2 VerificationReceipt
+      let verifyKey = ""
+      const s1 = makeSession()
+      try {
+        parseProgram(`open use ${JSON.stringify(goodMod)}\nx := two\n`, join(dir, "r1.disp"), { session: s1 })
+        const p1 = getSessionProvenance(s1).find(p => p.label.includes("good_receipt.disp"))
+        expect(p1?.tier).toBe("t0-root")
+        expect(p1?.fromCache).toBe(false)
+        verifyKey = p1!.verifyKey
+      } finally {
+        s1.dispose?.()
+      }
+
+      // 2. Receipt on disk passes integrity check
+      const cacheFile = join(cacheDir, "verify-cache.json")
+      const raw = JSON.parse(readFileSync(cacheFile, "utf-8")) as { schemaVersion: number; entries: Record<string, VerificationReceipt> }
+      expect(raw.schemaVersion).toBe(2)
+      const receipt = raw.entries[verifyKey]!
+      expect(verifyReceiptIntegrity(receipt, verifyKey).ok).toBe(true)
+
+      // 3. `verifyReplay: true` bypasses the valid cache and re-verifies cold
+      verifiedModules.delete(goodMod)
+      const s2 = makeSession()
+      try {
+        parseProgram(`open use ${JSON.stringify(goodMod)}\nx := two\n`, join(dir, "r2.disp"), { session: s2, verifyReplay: true })
+        const p2 = getSessionProvenance(s2).find(p => p.label.includes("good_receipt.disp"))
+        expect(p2?.tier).toBe("t0-root")
+        expect(p2?.fromCache).toBe(false)
+      } finally {
+        s2.dispose?.()
+      }
+
+      // 4. Tampering with `rootLockHash` or `tier` invalidates receipt integrity and causes a cache miss
+      const tampered = { ...receipt, rootLockHash: "0".repeat(64) }
+      expect(verifyReceiptIntegrity(tampered, verifyKey).ok).toBe(false)
+      raw.entries[verifyKey] = tampered
+      writeFileSync(cacheFile, JSON.stringify(raw, null, 2))
+      expect(lookupVerifyCache(verifyKey)).toBeNull()
     } finally {
-      s1.dispose?.()
+      if (prevVerifyCache === undefined) delete process.env.DISP_VERIFY_CACHE
+      else process.env.DISP_VERIFY_CACHE = prevVerifyCache
     }
-
-    // 2. Receipt on disk passes integrity check
-    const cacheFile = join(cacheDir, "verify-cache.json")
-    const raw = JSON.parse(readFileSync(cacheFile, "utf-8")) as { schemaVersion: number; entries: Record<string, VerificationReceipt> }
-    expect(raw.schemaVersion).toBe(2)
-    const receipt = raw.entries[verifyKey]!
-    expect(verifyReceiptIntegrity(receipt, verifyKey).ok).toBe(true)
-
-    // 3. `verifyReplay: true` bypasses the valid cache and re-verifies cold
-    verifiedModules.delete(goodMod)
-    const s2 = makeSession()
-    try {
-      parseProgram(`open use ${JSON.stringify(goodMod)}\nx := two\n`, join(dir, "r2.disp"), { session: s2, verifyReplay: true })
-      const p2 = getSessionProvenance(s2).find(p => p.label.includes("good_receipt.disp"))
-      expect(p2?.tier).toBe("t0-root")
-      expect(p2?.fromCache).toBe(false)
-    } finally {
-      s2.dispose?.()
-    }
-
-    // 4. Tampering with `rootLockHash` or `tier` invalidates receipt integrity and causes a cache miss
-    const tampered = { ...receipt, rootLockHash: "0".repeat(64) }
-    expect(verifyReceiptIntegrity(tampered, verifyKey).ok).toBe(false)
-    raw.entries[verifyKey] = tampered
-    writeFileSync(cacheFile, JSON.stringify(raw, null, 2))
-    expect(lookupVerifyCache(verifyKey)).toBeNull()
   }, 60_000)
 
   it("unifies TrustTier and ProvenanceRecord across module checking and RefinementStore views", () => {
