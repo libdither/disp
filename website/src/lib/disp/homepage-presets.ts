@@ -36,7 +36,7 @@ const showcaseDisp = (examples.find((e) => e.id === 'showcase')?.source ?? '').t
 export const HOMEPAGE_PRESETS: readonly HomepagePreset[] = [
   {
     id: 'types-effects',
-    label: 'Preset: Types & Effects',
+    label: 'Types & Effects',
     summary: 'Refinement types, ADTs & match, and Early algebraic effects',
     exampleId: 'showcase',
     perf: {
@@ -46,7 +46,7 @@ export const HOMEPAGE_PRESETS: readonly HomepagePreset[] = [
         5: { bigo: '6 st', range: '~0.5 µs' },
         9: { bigo: 'O(w·h)', range: '12–164+ st' },
         13: { bigo: '164 st', range: '~12 µs' },
-        16: { bigo: 'O(b+c)', range: '40–394+ st' },
+        16: { bigo: 'O(b+c)', range: '~394 st' },
         22: { bigo: '394 st', range: '~29 µs' }
       },
       opt: {
@@ -216,7 +216,7 @@ export const HOMEPAGE_PRESETS: readonly HomepagePreset[] = [
   },
   {
     id: 'expr-proofs',
-    label: 'Preset: Expr & Proofs',
+    label: 'Expr & Proofs',
     summary: 'Symbolic refinement check, recursive Expr evaluator, and inductive proof',
     perf: {
       naive: {
@@ -373,7 +373,7 @@ export const HOMEPAGE_PRESETS: readonly HomepagePreset[] = [
   },
   {
     id: 'dependent-opacity',
-    label: 'Preset: Dependent & Opacity',
+    label: 'Dependent & Opacity',
     summary: 'Dependent return types, parametricity opacity barrier, and Early effects',
     perf: {
       naive: {

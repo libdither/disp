@@ -4,7 +4,7 @@
   // overscroll (`SLIDE_GIVE`), 240ms cubic-out settle RAF (`finishScrub`), and
   // continuous `onScrubStart` / `onScrub(g)` / `onScrubEnd(target)` / `onSelect(target)`
   // protocol so dragging, wheeling, or clicking drives `view-morph.ts` at 60fps.
-  import { onDestroy } from 'svelte'
+  import { onDestroy, onMount } from 'svelte'
   import { SYNTAX_VIEWS, type SyntaxViewId } from '$lib/editor/syntax-view'
   import {
     SLIDE_GIVE,
@@ -16,6 +16,8 @@
   interface Props {
     value: SyntaxViewId
     views?: readonly SyntaxViewId[]
+    autoplay?: boolean
+    autoplayIntervalMs?: number
     onScrubStart?: () => boolean | void
     onScrub?: (g: number) => void
     onScrubEnd?: (target: SyntaxViewId) => void
@@ -25,6 +27,8 @@
   let {
     value,
     views = SYNTAX_VIEW_ORDER,
+    autoplay = false,
+    autoplayIntervalMs = 3400,
     onScrubStart,
     onScrub,
     onScrubEnd,
@@ -67,6 +71,65 @@
   } | null = null
   let settleRaf = 0
   let wheelTimer: ReturnType<typeof setTimeout> | undefined
+  let playing = $state(false)
+  let autoDir: 1 | -1 = 1
+  let autoTimer: ReturnType<typeof setTimeout> | undefined
+
+  function stopAutoTimer() {
+    if (autoTimer) {
+      clearTimeout(autoTimer)
+      autoTimer = undefined
+    }
+  }
+
+  function stepAutoplay() {
+    if (!playing || last <= 0) return
+    if (typeof document !== 'undefined' && document.hidden) {
+      scheduleAutoplay(autoplayIntervalMs)
+      return
+    }
+    if (scrubbing || settleRaf || drag) {
+      scheduleAutoplay(autoplayIntervalMs)
+      return
+    }
+    let next = currentIdx + autoDir
+    if (next > last || next < 0) {
+      autoDir = autoDir === 1 ? -1 : 1
+      next = clamp(currentIdx + autoDir, 0, last)
+    }
+    if (next !== currentIdx) {
+      animateToIndex(next, 520)
+    }
+    scheduleAutoplay(autoplayIntervalMs)
+  }
+
+  function scheduleAutoplay(delayMs: number) {
+    stopAutoTimer()
+    if (!playing) return
+    autoTimer = setTimeout(stepAutoplay, delayMs)
+  }
+
+  function pauseAutoplay() {
+    if (!playing) return
+    playing = false
+    stopAutoTimer()
+  }
+
+  function togglePlay() {
+    if (playing) {
+      pauseAutoplay()
+    } else {
+      playing = true
+      scheduleAutoplay(360)
+    }
+  }
+
+  onMount(() => {
+    if (autoplay && !prefersReducedMotion()) {
+      playing = true
+      scheduleAutoplay(autoplayIntervalMs)
+    }
+  })
 
   const displayG = $derived(scrubbing ? scrubG : currentIdx)
   const isContinuous = $derived(scrubbing && Math.abs(displayG - Math.round(displayG)) > 0.06)
@@ -157,6 +220,7 @@
 
   function onPointerDown(e: PointerEvent) {
     if (e.button !== 0) return
+    pauseAutoplay()
     clearTimeout(wheelTimer)
     stopSettleRaf()
     const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-syn]')
@@ -214,6 +278,7 @@
 
   function onWheel(e: WheelEvent) {
     e.preventDefault()
+    pauseAutoplay()
     stopSettleRaf()
     const cur = scrubbing ? rawPos : currentIdx
     const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
@@ -225,16 +290,19 @@
   function onKeyDown(e: KeyboardEvent) {
     if (e.key === 'ArrowRight') {
       e.preventDefault()
+      pauseAutoplay()
       const next = Math.min(last, currentIdx + 1)
       if (next !== currentIdx) animateToIndex(next, 320)
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault()
+      pauseAutoplay()
       const prev = Math.max(0, currentIdx - 1)
       if (prev !== currentIdx) animateToIndex(prev, 320)
     }
   }
 
   onDestroy(() => {
+    stopAutoTimer()
     clearTimeout(wheelTimer)
     stopSettleRaf()
   })
@@ -242,55 +310,113 @@
 
 <svelte:window onpointerup={() => endDrag(false)} onblur={() => endDrag(false)} />
 
-<div
-  bind:this={trackEl}
-  class="hwheel"
-  class:scrubbing
-  role="listbox"
-  aria-orientation="horizontal"
-  aria-label="Syntax view carousel"
-  tabindex="0"
-  title="Click, drag, or scroll horizontally to morph syntax"
-  onpointerdown={onPointerDown}
-  onpointermove={onPointerMove}
-  onpointerup={() => endDrag(true)}
-  onpointercancel={() => endDrag(false)}
-  onlostpointercapture={() => endDrag(false)}
-  onwheel={onWheel}
-  onkeydown={onKeyDown}
->
-  <div class="hwheel-slot" class:cont={isContinuous} aria-hidden="true"></div>
+<div class="hwheel-bar">
+  {#if autoplay}
+    <button
+      type="button"
+      class="hwheel-play"
+      class:playing
+      aria-pressed={playing}
+      aria-label={playing ? 'Pause syntax carousel' : 'Play syntax carousel'}
+      title={playing ? 'Pause syntax auto-morph' : 'Play syntax auto-morph'}
+      onclick={togglePlay}
+    >
+      {#if playing}
+        <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+          <rect x="2.2" y="2" width="2.5" height="8" rx="0.7" fill="currentColor" />
+          <rect x="7.3" y="2" width="2.5" height="8" rx="0.7" fill="currentColor" />
+        </svg>
+      {:else}
+        <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+          <path d="M3 2.1 L10.2 6 L3 9.9 Z" fill="currentColor" />
+        </svg>
+      {/if}
+    </button>
+  {/if}
   <div
-    class="hwheel-reel"
-    class:scrub={scrubbing}
-    style="transform: translate3d({reelOffsetPx}px, 0, 0);"
+    bind:this={trackEl}
+    class="hwheel"
+    class:scrubbing
+    role="listbox"
+    aria-orientation="horizontal"
+    aria-label="Syntax view carousel"
+    tabindex="0"
+    title="Click, drag, or scroll horizontally to morph syntax"
+    onpointerdown={onPointerDown}
+    onpointermove={onPointerMove}
+    onpointerup={() => endDrag(true)}
+    onpointercancel={() => endDrag(false)}
+    onlostpointercapture={() => endDrag(false)}
+    onwheel={onWheel}
+    onkeydown={onKeyDown}
   >
-    {#each views as id, i (id)}
-      {@const m = metaMap.get(id)}
-      {@const isCur = Math.round(clamp(displayG, 0, last)) === i}
-      {@const itemOpacity = Math.max(0.24, 1 - Math.abs(i - displayG) * 0.24)}
-      <button
-        type="button"
-        role="option"
-        aria-selected={id === value}
-        tabindex="-1"
-        class="hwheel-item"
-        class:cur={isCur}
-        data-syn={id}
-        title={m?.summary ?? id}
-        style="width: {ITEM_W}px; opacity: {itemOpacity};"
-      >
-        {m?.label ?? id}
-      </button>
-    {/each}
+    <div class="hwheel-slot" class:cont={isContinuous} aria-hidden="true"></div>
+    <div
+      class="hwheel-reel"
+      class:scrub={scrubbing}
+      style="transform: translate3d({reelOffsetPx}px, 0, 0);"
+    >
+      {#each views as id, i (id)}
+        {@const m = metaMap.get(id)}
+        {@const isCur = Math.round(clamp(displayG, 0, last)) === i}
+        {@const itemOpacity = Math.max(0.24, 1 - Math.abs(i - displayG) * 0.24)}
+        <button
+          type="button"
+          role="option"
+          aria-selected={id === value}
+          tabindex="-1"
+          class="hwheel-item"
+          class:cur={isCur}
+          data-syn={id}
+          title={m?.summary ?? id}
+          style="width: {ITEM_W}px; opacity: {itemOpacity};"
+        >
+          {m?.label ?? id}
+        </button>
+      {/each}
+    </div>
   </div>
 </div>
 
 <style>
+  .hwheel-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+  }
+  .hwheel-play {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--fg-muted);
+    cursor: pointer;
+    transition:
+      background-color 0.14s ease,
+      border-color 0.14s ease,
+      color 0.14s ease;
+  }
+  .hwheel-play:hover {
+    background: var(--bg-panel);
+    border-color: var(--border);
+    color: var(--fg);
+  }
+  .hwheel-play:focus-visible {
+    outline: 1.5px solid var(--accent);
+    outline-offset: 2px;
+  }
   .hwheel {
     position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
     height: 30px;
-    width: 100%;
     overflow: hidden;
     cursor: ew-resize;
     user-select: none;
