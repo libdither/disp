@@ -165,9 +165,10 @@
       return 'speed-all'
     }
     if (q === 'memory') {
+      if (scopeId === 'd1') return 'd1-sm'
       if (scopeId === 'd3') return 'd3-sm'
       if (scopeId === 'd4') return 'd4-start'
-      return 'd1-sm'
+      return 'speed-all'
     }
     return qualityById.get(q)?.defaultPlot ?? 'overall'
   }
@@ -271,11 +272,11 @@
     pushUrlState()
   }
 
-  function pickScope(scopeId: string) {
+  function pickSubView(scopeId: string, plot: FrontierPlotId) {
     activeScopeId = scopeId
     activeBenchmarkId = ''
     chartDim = '2d'
-    frontier2d = plotForQualityScope(activeQuality, scopeId)
+    frontier2d = plot
     pushUrlState()
   }
 
@@ -792,8 +793,11 @@
     }
     if (frontier2d === 'speed-all') {
       return {
-        title: 'Runtime Speed vs. Memory · All Compute Workloads (14 tasks)',
-        why: 'Geometric mean slowdown across Numeric + Dynamic tasks vs. working-set RAM (includes Nim, Zig, Crystal, Rust, C, Disp).',
+        title:
+          activeQuality === 'memory'
+            ? 'Working-Set RAM vs. Speed · All Suites'
+            : 'Speed vs. Memory · All Compute (14)',
+        why: 'Geometric mean slowdown vs. working-set RAM across Numeric + Dynamic tasks (Nim, Zig, Crystal, Rust, C, Disp).',
         xLabel: 'WORKING-SET RAM (MB, LOG · LEANER LEFT) →',
         yLabel: 'SLOWDOWN VS FASTEST (×, LOG · FASTER UP) →',
         idealText: '↖ FASTEST + LEANEST RAM',
@@ -1661,19 +1665,6 @@
               ✕ {activeBenchmark.name}
             </button>
           </div>
-        {:else if activeScopes.length > 0}
-          <div class="scope-inline" role="tablist" aria-label="Workload scope">
-            <span class="kicker">SCOPE:</span>
-            {#each activeScopes as sc (sc.id)}
-              <button
-                type="button"
-                class="scope-chip mono"
-                class:active={activeScope?.id === sc.id}
-                title={sc.note}
-                onclick={() => pickScope(sc.id)}
-              >{sc.label}</button>
-            {/each}
-          </div>
         {/if}
 
         <button
@@ -1767,7 +1758,7 @@
   <div class="studio-grid">
     <div class="plot-panel" bind:this={plotPanelEl}>
       <div class="plot-head">
-        <div class="plot-head-text">
+        <div class="plot-head-top">
           <div class="plot-title mono">
             {chartDim === '2d' ? f2Meta.title : '3D Pareto Cube · Code Size × RAM × Speed (10 Numeric tasks)'}
             <InfoTip
@@ -1778,83 +1769,122 @@
                 : `${activeQualityDef.why} — ${activeQualityDef.measures} ${activeQualityDef.coMeasured}`}
             />
           </div>
-          <div class="plot-hint">
-            {chartDim === '2d'
-              ? f2Meta.why
-              : 'Drag to orbit the 10 benchmarks that co-measure Speed, RAM, and Code Size simultaneously.'}
-          </div>
-        </div>
-        <div class="plot-quick">
-          {#if activeBenchmark}
-            <button
-              type="button"
-              class="mini-btn back-chip"
-              onclick={() => pickBenchmark('')}
-            >← All</button>
-            {#if activeBenchmark.domain === 'd1'}
+          <div class="plot-quick">
+            {#if activeBenchmark}
+              <button
+                type="button"
+                class="mini-btn back-chip"
+                onclick={() => pickBenchmark('')}
+              >← All</button>
+              {#if activeBenchmark.domain === 'd1'}
+                <button
+                  type="button"
+                  class="mini-btn"
+                  class:active={chartDim === '2d' && frontier2d === 'd1-ss'}
+                  onclick={() => selectPlot('d1-ss')}
+                >Speed×Size</button>
+                <button
+                  type="button"
+                  class="mini-btn"
+                  class:active={chartDim === '2d' && frontier2d === 'd1-sm'}
+                  onclick={() => selectPlot('d1-sm')}
+                >Speed×RAM</button>
+              {/if}
+            {:else if activeQuality === 'balance'}
+              <button
+                type="button"
+                class="mini-btn"
+                class:active={chartDim === '2d'}
+                onclick={() => selectPlot('overall')}
+              >2D</button>
+              <button
+                type="button"
+                class="mini-btn"
+                class:active={chartDim === '3d'}
+                onclick={() => selectPlot('3d')}
+              >3D Cube</button>
+            {:else if activeQuality === 'speed'}
+              <button
+                type="button"
+                class="mini-btn"
+                class:active={chartDim === '2d' && frontier2d === 'speed-all'}
+                onclick={() => pickSubView('all', 'speed-all')}
+              >All (14)</button>
               <button
                 type="button"
                 class="mini-btn"
                 class:active={chartDim === '2d' && frontier2d === 'd1-ss'}
-                onclick={() => selectPlot('d1-ss')}
-              >Speed×Size</button>
+                onclick={() => pickSubView('d1', 'd1-ss')}
+              >Num×Size</button>
               <button
                 type="button"
                 class="mini-btn"
                 class:active={chartDim === '2d' && frontier2d === 'd1-sm'}
-                onclick={() => selectPlot('d1-sm')}
-              >Speed×RAM</button>
+                onclick={() => pickSubView('d1', 'd1-sm')}
+              >Num×RAM</button>
+              <button
+                type="button"
+                class="mini-btn"
+                class:active={chartDim === '2d' && frontier2d === 'd3-sm'}
+                onclick={() => pickSubView('d3', 'd3-sm')}
+              >Dynamic (4)</button>
+              <button
+                type="button"
+                class="mini-btn"
+                class:active={chartDim === '3d'}
+                onclick={() => selectPlot('3d')}
+              >3D</button>
+            {:else if activeQuality === 'memory'}
+              <button
+                type="button"
+                class="mini-btn"
+                class:active={chartDim === '2d' && frontier2d === 'speed-all'}
+                onclick={() => pickSubView('all', 'speed-all')}
+              >All (15)</button>
+              <button
+                type="button"
+                class="mini-btn"
+                class:active={chartDim === '2d' && frontier2d === 'd1-sm'}
+                onclick={() => pickSubView('d1', 'd1-sm')}
+              >Numeric (10)</button>
+              <button
+                type="button"
+                class="mini-btn"
+                class:active={chartDim === '2d' && frontier2d === 'd3-sm'}
+                onclick={() => pickSubView('d3', 'd3-sm')}
+              >Dynamic (4)</button>
+              <button
+                type="button"
+                class="mini-btn"
+                class:active={chartDim === '2d' && frontier2d === 'd4-start'}
+                onclick={() => pickSubView('d4', 'd4-start')}
+              >Idle RSS</button>
+              <button
+                type="button"
+                class="mini-btn"
+                class:active={chartDim === '3d'}
+                onclick={() => selectPlot('3d')}
+              >3D</button>
+            {:else if activeQuality === 'conciseness'}
+              <button
+                type="button"
+                class="mini-btn"
+                class:active={chartDim === '2d'}
+                onclick={() => selectPlot('d1-ss')}
+              >2D</button>
+              <button
+                type="button"
+                class="mini-btn"
+                class:active={chartDim === '3d'}
+                onclick={() => selectPlot('3d')}
+              >3D Cube</button>
             {/if}
-          {:else}
-            <button
-              type="button"
-              class="mini-btn"
-              class:active={chartDim === '2d' && frontier2d === 'overall'}
-              onclick={() => selectPlot('overall')}
-            >Overall</button>
-            <button
-              type="button"
-              class="mini-btn"
-              class:active={chartDim === '2d' && frontier2d === 'd1-ss'}
-              onclick={() => selectPlot('d1-ss')}
-            >Speed×Size</button>
-            <button
-              type="button"
-              class="mini-btn"
-              class:active={chartDim === '2d' && (frontier2d === 'd1-sm' || frontier2d === 'speed-all')}
-              onclick={() => selectPlot('d1-sm')}
-            >Speed×RAM</button>
-            <button
-              type="button"
-              class="mini-btn"
-              class:active={chartDim === '2d' && frontier2d === 'd3-sm'}
-              onclick={() => selectPlot('d3-sm')}
-            >Dynamic</button>
-            <button
-              type="button"
-              class="mini-btn"
-              class:active={chartDim === '2d' && frontier2d === 'd4-start'}
-              onclick={() => selectPlot('d4-start')}
-            >Startup</button>
-            <button
-              type="button"
-              class="mini-btn"
-              class:active={chartDim === '2d' && frontier2d === 'd2-web'}
-              onclick={() => selectPlot('d2-web')}
-            >Web Tail</button>
-            <button
-              type="button"
-              class="mini-btn"
-              class:active={chartDim === '2d' && frontier2d === 'd5-ver'}
-              onclick={() => selectPlot('d5-ver')}
-            >Proofs</button>
-            <button
-              type="button"
-              class="mini-btn"
-              class:active={chartDim === '3d'}
-              onclick={() => selectPlot('3d')}
-            >3D</button>
-          {/if}
+          </div>
+        </div>
+        <div class="plot-hint">
+          {chartDim === '2d'
+            ? f2Meta.why
+            : 'Drag to orbit the 10 benchmarks that co-measure Speed, RAM, and Code Size simultaneously.'}
         </div>
       </div>
 
@@ -2499,28 +2529,12 @@
   }
   .guide-btn:hover { color: var(--accent); border-bottom-color: var(--accent); }
 
-  .scope-inline,
   .inline-bm-bar {
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.3rem;
   }
-  .scope-chip {
-    font-size: 0.69rem;
-    padding: 0.12rem 0.42rem;
-    border: 1px solid var(--border-strong);
-    background: var(--bg);
-    color: var(--fg-muted);
-  }
-  .scope-chip:hover { color: var(--fg); border-color: var(--accent); }
-  .scope-chip.active {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #fff;
-    font-weight: 600;
-  }
-
   .ext-chip {
     display: inline-flex;
     align-items: center;
@@ -2624,23 +2638,23 @@
   }
   .plot-head {
     display: flex;
+    flex-direction: column;
+    gap: 0.18rem;
+    margin-bottom: 0.32rem;
+    min-height: 60px;
+  }
+  .plot-head-top {
+    display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
-    align-items: flex-start;
-    align-content: flex-start;
-    gap: 0.35rem 0.75rem;
-    margin-bottom: 0.3rem;
-    min-height: 90px;
+    align-items: center;
+    gap: 0.3rem 0.65rem;
+    min-height: 24px;
   }
-  @media (max-width: 720px) {
-    .plot-head { min-height: 0; }
-  }
-  .plot-head-text { min-width: 0; flex: 1 1 240px; }
   .plot-title { font-size: 0.77rem; font-weight: 600; color: var(--fg); display: flex; align-items: center; flex-wrap: wrap; }
   .plot-hint {
     font-size: 0.73rem;
     color: var(--fg-muted);
-    margin-top: 0.1rem;
     line-height: 1.35;
     display: -webkit-box;
     -webkit-line-clamp: 2;
