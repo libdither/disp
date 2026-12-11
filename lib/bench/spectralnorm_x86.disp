@@ -1,0 +1,79 @@
+// Native x86-64 IEEE-754 F64 SSE2 CLBG `spectral-norm` benchmark (`lib/bench/spectralnorm_x86.disp`).
+// Exercises `FAdd`, `FMul`, `FDiv`, `FSqrt`, `I2F`, `F2I`, `DivU`/`ModU`, and linear memory in ELF64.
+// Usage: `./spectralnorm_x86 [N]` (default N = 5500 -> `1.274224153`; N = 100 -> `1.274219991`).
+raw open use raw "../prelude.disp"
+raw open use raw "../x86/lower.disp"
+raw open use raw "xir_dsl.disp"
+
+raw let SN_DEFAULT_N := XIr.Const(u64_be(0, 0, 0, 0, 0, 0, 21, 124)) // 5500
+raw let SN_F64_1_0   := f64_be(63, 240, 0, 0, 0, 0, 0, 0)            // 1.0
+
+// Linear memory layout:
+//   [0..63]          stdout output buffer
+//   [128..159]       decimal formatter scratch
+//   words [64 ..)    u[0..n-1], v[0..n-1], t[0..n-1]
+// Register map:
+//   s0=n, s1=rep, s2=i, s3=j, s4=sum, s5=base_u, s6=base_v, s7=base_t, s8=ij, s9=vBv, s10=vv
+
+raw let sn_matvec := {src_slot, dst_slot, transpose} =>
+	xseq([
+		xset(2, xk(0)),
+		xwhile(xltu(xv(2), xv(0)), xseq([
+			xset(4, xk(0)), // sum = 0.0
+			xset(3, xk(0)), // j = 0
+			xwhile(xltu(xv(3), xv(0)), xseq([
+				xset(8, xadd(xv(2), xv(3))),
+				xset(4, xfadd(xv(4),
+					xfdiv(
+						xld(xadd(xv(src_slot), xv(3))),
+						xi2f(xadd(
+							xshr(xmul(xv(8), xadd(xv(8), xk(1))), xk(1)),
+							xadd(if (transpose) { xv(3) } else { xv(2) }, xk(1))
+						))
+					))),
+				xset(3, xadd(xv(3), xk(1)))
+			])),
+			xst(xadd(xv(dst_slot), xv(2)), xv(4)),
+			xset(2, xadd(xv(2), xk(1)))
+		]))
+	])
+
+/// CLBG `spectral-norm` `XIr` body: RDI = N (default 5500), writes 9-decimal eigenvalue + `\n` to `[R8..R8+RAX)`.
+raw spectralnorm_x86_ir :: XIr := xseq([
+	xif(xeq(xv(0), xk(0)), xset(0, SN_DEFAULT_N), xk(0)),
+	xset(5, xk(64)),
+	xset(6, xadd(xv(5), xv(0))),
+	xset(7, xadd(xv(6), xv(0))),
+	// u[i] = 1.0
+	xset(2, xk(0)),
+	xwhile(xltu(xv(2), xv(0)), xseq([
+		xst(xadd(xv(5), xv(2)), SN_F64_1_0),
+		xset(2, xadd(xv(2), xk(1)))
+	])),
+	// 10 iterations of v = At*A*u; u = At*A*v
+	xset(1, xk(0)),
+	xwhile(xltu(xv(1), xk(10)), xseq([
+		sn_matvec(5, 7, false),
+		sn_matvec(7, 6, true),
+		sn_matvec(6, 7, false),
+		sn_matvec(7, 5, true),
+		xset(1, xadd(xv(1), xk(1)))
+	])),
+	// vBv = sum(u[i] * v[i]), vv = sum(v[i] * v[i])
+	xset(9, xk(0)),
+	xset(10, xk(0)),
+	xset(2, xk(0)),
+	xwhile(xltu(xv(2), xv(0)), xseq([
+		xset(4, xld(xadd(xv(6), xv(2)))),
+		xset(9, xfadd(xv(9), xfmul(xld(xadd(xv(5), xv(2))), xv(4)))),
+		xset(10, xfadd(xv(10), xfmul(xv(4), xv(4)))),
+		xset(2, xadd(xv(2), xk(1)))
+	])),
+	// Format sqrt(vBv / vv) with 9 decimal places into [0..s1)
+	xset(1, xk(0)),
+	xir_write_fixed9(1, xfsqrt(xfdiv(xv(9), xv(10))), 128, 2, 3, 4),
+	xv(1)
+])
+
+/// Standalone zero-libc Linux x86-64 ELF64 binary (4 MiB demand-paged arena).
+raw spectralnorm_x86_elf :: List(Nat) := xir_compile_elf64_out(spectralnorm_x86_ir, 4)

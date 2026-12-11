@@ -366,8 +366,11 @@
       if (dt) return { href: evidenceHref(dt.provenance), label: 'Inspect cell ⊞' }
       return { href: `${base}/status/numbers/#disp-d5`, label: 'Measured proofs ⊞' }
     }
+    if (activeQuality === 'startup') {
+      return { href: numbersCellHref(base, 'disp-d4:helloworld:startupMs'), label: 'ELF64 run ⊞' }
+    }
     if (activeQuality === 'trust') return { href: `${base}/status/numbers/#disp-d5`, label: '471 LOC & 12 proofs ⊞' }
-    return { href: `${base}/status/numbers/#disp-d5`, label: 'Proof pilot ⊞' }
+    return { href: `${base}/status/numbers/#disp-native-elf`, label: 'ELF64 & proofs ⊞' }
   })
 
   // ── 2D Multi-Curve Frontier Geometry (SVG 660 × 340) ──────────────────────

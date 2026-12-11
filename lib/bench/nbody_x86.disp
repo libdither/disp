@@ -1,0 +1,154 @@
+// Native x86-64 IEEE-754 F64 SSE2 CLBG `n-body` Jovian solar system benchmark (`lib/bench/nbody_x86.disp`).
+// Exercises `FAdd`, `FSub`, `FMul`, `FDiv`, `FSqrt`, `FNeg`, `F2I`, and linear memory in a standalone ELF64 binary.
+// Usage: `./nbody_x86 [N]` (default N = 5,000,000; N = 1000 -> `-0.169075164\n-0.169087605\n`;
+//   N = 50,000,000 -> `-0.169075164\n-0.169059907\n`).
+raw open use raw "../prelude.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../x86/lower.disp"
+raw open use raw "xir_dsl.disp"
+
+raw let NB_DEFAULT_N := XIr.Const(u64_be(0, 0, 0, 0, 0, 76, 75, 64)) // 5_000_000
+raw let NB_DT        := f64_be(63, 132, 122, 225, 71, 174, 20, 123)  // 0.01
+raw let NB_HALF      := f64_be(63, 224, 0, 0, 0, 0, 0, 0)            // 0.5
+raw let NB_SUN_M     := f64_be(64, 67, 189, 60, 201, 190, 69, 222)   // 4 * PI^2
+
+raw let NB_JUP_X  := f64_be(64, 19, 93, 160, 52, 60, 217, 44)
+raw let NB_JUP_Y  := f64_be(191, 242, 144, 171, 192, 31, 219, 124)
+raw let NB_JUP_Z  := f64_be(191, 186, 134, 249, 108, 37, 235, 240)
+raw let NB_JUP_VX := f64_be(63, 227, 103, 6, 155, 147, 204, 188)
+raw let NB_JUP_VY := f64_be(64, 6, 126, 242, 245, 125, 148, 155)
+raw let NB_JUP_VZ := f64_be(191, 153, 210, 215, 154, 90, 7, 21)
+raw let NB_JUP_M  := f64_be(63, 163, 76, 149, 217, 171, 51, 216)
+
+raw let NB_SAT_X  := f64_be(64, 32, 175, 205, 195, 50, 202, 103)
+raw let NB_SAT_Y  := f64_be(64, 16, 127, 203, 49, 222, 1, 176)
+raw let NB_SAT_Z  := f64_be(191, 217, 211, 83, 225, 235, 70, 124)
+raw let NB_SAT_VX := f64_be(191, 240, 44, 33, 184, 135, 148, 66)
+raw let NB_SAT_VY := f64_be(63, 253, 53, 233, 191, 31, 143, 19)
+raw let NB_SAT_VZ := f64_be(63, 129, 60, 72, 95, 17, 35, 180)
+raw let NB_SAT_M  := f64_be(63, 135, 29, 73, 13, 7, 198, 55)
+
+raw let NB_URA_X  := f64_be(64, 41, 201, 234, 206, 167, 217, 207)
+raw let NB_URA_Y  := f64_be(192, 46, 56, 232, 214, 38, 102, 126)
+raw let NB_URA_Z  := f64_be(191, 204, 149, 87, 190, 37, 125, 160)
+raw let NB_URA_VX := f64_be(63, 241, 83, 28, 169, 145, 27, 239)
+raw let NB_URA_VY := f64_be(63, 235, 204, 127, 62, 84, 187, 197)
+raw let NB_URA_VZ := f64_be(191, 134, 47, 107, 250, 242, 62, 124)
+raw let NB_URA_M  := f64_be(63, 92, 61, 210, 156, 244, 30, 179)
+
+raw let NB_NEP_X  := f64_be(64, 46, 194, 103, 169, 5, 87, 42)
+raw let NB_NEP_Y  := f64_be(192, 57, 235, 88, 51, 200, 162, 32)
+raw let NB_NEP_Z  := f64_be(63, 198, 241, 243, 147, 171, 229, 64)
+raw let NB_NEP_VX := f64_be(63, 239, 84, 182, 22, 89, 188, 74)
+raw let NB_NEP_VY := f64_be(63, 227, 7, 198, 49, 196, 251, 163)
+raw let NB_NEP_VZ := f64_be(191, 161, 203, 136, 88, 118, 101, 246)
+raw let NB_NEP_M  := f64_be(63, 96, 168, 243, 83, 23, 153, 172)
+
+// Memory layout:
+//   [0..63]        stdout output buffer
+//   [128..159]     decimal formatter scratch
+//   words [32..71] 5 bodies × 8-word stride: +0=x, +1=y, +2=z, +3=vx, +4=vy, +5=vz, +6=mass
+
+raw let nb_init_body := {b, x, y, z, vx, vy, vz, m} => {
+	let base := 32 + b * 8
+	xseq([
+		xst(xk(base), x), xst(xk(base + 1), y), xst(xk(base + 2), z),
+		xst(xk(base + 3), vx), xst(xk(base + 4), vy), xst(xk(base + 5), vz),
+		xst(xk(base + 6), m)
+	])
+}
+
+// Compute total mechanical energy across the 5 bodies into `res_slot` (uses scratch s2..s9).
+raw let nb_energy := {res_slot} =>
+	xseq([
+		xset(res_slot, xk(0)),
+		xset(2, xk(32)), // i_off = 32, 40, 48, 56, 64
+		xwhile(xltu(xv(2), xk(72)), xseq([
+			xset(4, xld(xadd(xv(2), xk(3)))), // vx
+			xset(5, xld(xadd(xv(2), xk(4)))), // vy
+			xset(6, xld(xadd(xv(2), xk(5)))), // vz
+			xset(8, xld(xadd(xv(2), xk(6)))), // mi
+			xset(res_slot, xfadd(xv(res_slot),
+				xfmul(xfmul(NB_HALF, xv(8)),
+					xfadd(xfadd(xfmul(xv(4), xv(4)), xfmul(xv(5), xv(5))), xfmul(xv(6), xv(6)))))),
+			xset(3, xadd(xv(2), xk(8))), // j_off = i_off + 8
+			xwhile(xltu(xv(3), xk(72)), xseq([
+				xset(4, xfsub(xld(xv(2)), xld(xv(3)))),
+				xset(5, xfsub(xld(xadd(xv(2), xk(1))), xld(xadd(xv(3), xk(1))))),
+				xset(6, xfsub(xld(xadd(xv(2), xk(2))), xld(xadd(xv(3), xk(2))))),
+				xset(7, xfsqrt(xfadd(xfadd(xfmul(xv(4), xv(4)), xfmul(xv(5), xv(5))), xfmul(xv(6), xv(6))))),
+				xset(res_slot, xfsub(xv(res_slot), xfdiv(xfmul(xv(8), xld(xadd(xv(3), xk(6)))), xv(7)))),
+				xset(3, xadd(xv(3), xk(8)))
+			])),
+			xset(2, xadd(xv(2), xk(8)))
+		]))
+	])
+
+/// CLBG `n-body` `XIr` body: RDI = N steps (default 5,000,000), writes initial & final energy to `[R8..R8+RAX)`.
+raw nbody_x86_ir :: XIr := xseq([
+	xif(xeq(xv(0), xk(0)), xset(0, NB_DEFAULT_N), xk(0)),
+	nb_init_body(0, xk(0), xk(0), xk(0), xk(0), xk(0), xk(0), NB_SUN_M),
+	nb_init_body(1, NB_JUP_X, NB_JUP_Y, NB_JUP_Z, NB_JUP_VX, NB_JUP_VY, NB_JUP_VZ, NB_JUP_M),
+	nb_init_body(2, NB_SAT_X, NB_SAT_Y, NB_SAT_Z, NB_SAT_VX, NB_SAT_VY, NB_SAT_VZ, NB_SAT_M),
+	nb_init_body(3, NB_URA_X, NB_URA_Y, NB_URA_Z, NB_URA_VX, NB_URA_VY, NB_URA_VZ, NB_URA_M),
+	nb_init_body(4, NB_NEP_X, NB_NEP_Y, NB_NEP_Z, NB_NEP_VX, NB_NEP_VY, NB_NEP_VZ, NB_NEP_M),
+	// Offset Sun momentum: px, py, pz in s4, s5, s6
+	xset(4, xk(0)), xset(5, xk(0)), xset(6, xk(0)),
+	xset(2, xk(32)),
+	xwhile(xltu(xv(2), xk(72)), xseq([
+		xset(8, xld(xadd(xv(2), xk(6)))),
+		xset(4, xfadd(xv(4), xfmul(xld(xadd(xv(2), xk(3))), xv(8)))),
+		xset(5, xfadd(xv(5), xfmul(xld(xadd(xv(2), xk(4))), xv(8)))),
+		xset(6, xfadd(xv(6), xfmul(xld(xadd(xv(2), xk(5))), xv(8)))),
+		xset(2, xadd(xv(2), xk(8)))
+	])),
+	xst(xk(35), xfdiv(xfneg(xv(4)), NB_SUN_M)),
+	xst(xk(36), xfdiv(xfneg(xv(5)), NB_SUN_M)),
+	xst(xk(37), xfdiv(xfneg(xv(6)), NB_SUN_M)),
+	// Initial energy -> s10
+	nb_energy(10),
+	// Advance N symplectic steps (s1 = step)
+	xset(1, xk(0)),
+	xwhile(xltu(xv(1), xv(0)), xseq([
+		xset(2, xk(32)),
+		xwhile(xltu(xv(2), xk(72)), xseq([
+			xset(8, xld(xadd(xv(2), xk(6)))),
+			xset(3, xadd(xv(2), xk(8))),
+			xwhile(xltu(xv(3), xk(72)), xseq([
+				xset(4, xfsub(xld(xv(2)), xld(xv(3)))),
+				xset(5, xfsub(xld(xadd(xv(2), xk(1))), xld(xadd(xv(3), xk(1))))),
+				xset(6, xfsub(xld(xadd(xv(2), xk(2))), xld(xadd(xv(3), xk(2))))),
+				xset(9, xfadd(xfadd(xfmul(xv(4), xv(4)), xfmul(xv(5), xv(5))), xfmul(xv(6), xv(6)))),
+				xset(7, xfdiv(NB_DT, xfmul(xv(9), xfsqrt(xv(9))))),
+				xset(9, xfmul(xld(xadd(xv(3), xk(6))), xv(7))), // mj * mag
+				xst(xadd(xv(2), xk(3)), xfsub(xld(xadd(xv(2), xk(3))), xfmul(xv(4), xv(9)))),
+				xst(xadd(xv(2), xk(4)), xfsub(xld(xadd(xv(2), xk(4))), xfmul(xv(5), xv(9)))),
+				xst(xadd(xv(2), xk(5)), xfsub(xld(xadd(xv(2), xk(5))), xfmul(xv(6), xv(9)))),
+				xset(9, xfmul(xv(8), xv(7))), // mi * mag
+				xst(xadd(xv(3), xk(3)), xfadd(xld(xadd(xv(3), xk(3))), xfmul(xv(4), xv(9)))),
+				xst(xadd(xv(3), xk(4)), xfadd(xld(xadd(xv(3), xk(4))), xfmul(xv(5), xv(9)))),
+				xst(xadd(xv(3), xk(5)), xfadd(xld(xadd(xv(3), xk(5))), xfmul(xv(6), xv(9)))),
+				xset(3, xadd(xv(3), xk(8)))
+			])),
+			xset(2, xadd(xv(2), xk(8)))
+		])),
+		xset(2, xk(32)),
+		xwhile(xltu(xv(2), xk(72)), xseq([
+			xst(xv(2), xfadd(xld(xv(2)), xfmul(NB_DT, xld(xadd(xv(2), xk(3)))))),
+			xst(xadd(xv(2), xk(1)), xfadd(xld(xadd(xv(2), xk(1))), xfmul(NB_DT, xld(xadd(xv(2), xk(4)))))),
+			xst(xadd(xv(2), xk(2)), xfadd(xld(xadd(xv(2), xk(2))), xfmul(NB_DT, xld(xadd(xv(2), xk(5)))))),
+			xset(2, xadd(xv(2), xk(8)))
+		])),
+		xset(1, xadd(xv(1), xk(1)))
+	])),
+	// Final energy -> s11
+	nb_energy(11),
+	// Format initial & final energies to 9 decimal places into [0..s1)
+	xset(1, xk(0)),
+	xir_write_fixed9(1, xv(10), 128, 2, 3, 4),
+	xir_write_fixed9(1, xv(11), 128, 2, 3, 4),
+	xv(1)
+])
+
+/// Standalone zero-libc Linux x86-64 ELF64 binary (1 MiB demand-paged arena).
+raw nbody_x86_elf :: List(Nat) := xir_compile_elf64_out(nbody_x86_ir, 1)
