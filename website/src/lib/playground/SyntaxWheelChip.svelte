@@ -1,9 +1,18 @@
-<script lang="ts">
-  // Unified same-width syntax-view switcher:
+<script lang="ts" module>
+  export interface WheelChipItem<K extends string = string> {
+    id: K
+    label: string
+    summary?: string
+  }
+</script>
+
+<script lang="ts" generics="T extends string = SyntaxViewId">
+  // Unified same-width wheel-chip dropdown (used for Playground syntax views and
+  // homepage presets):
   // - Click closed chip: expands above & below around the selected item (clamped to viewport,
   //   scrollable if tight) and stays stationary while you click or scrub inside it.
   // - Drag or scroll closed chip: opens a bounded rolling drum (up to 3 rows, no blank rows)
-  //   that scrubs the syntax morph live and collapses cleanly on release.
+  //   that scrubs live and collapses cleanly on release.
   import { onDestroy, tick } from 'svelte'
   import { SYNTAX_VIEWS, type SyntaxViewId } from '$lib/editor/syntax-view'
   import {
@@ -14,17 +23,33 @@
   } from '$lib/editor/view-morph'
 
   interface Props {
-    value: SyntaxViewId
-    views?: readonly SyntaxViewId[]
+    value: T
+    /** Syntax-view ids (Playground default). Ignored when `items` is supplied. */
+    views?: readonly T[]
+    /** Optional generic item list so any selector can reuse this exact wheel chip. */
+    items?: readonly WheelChipItem<T>[]
+    /** Optional index after which to draw a subtle horizontal divider inside the menu. */
+    splitAfter?: number | null
+    /** Optional default id (when `accentWhenNonDefault` is true, other values get accent tint). */
+    defaultId?: T
+    accentWhenNonDefault?: boolean
+    ariaLabel?: string
+    chipTitle?: string
     onScrubStart?: () => boolean | void
     onScrub?: (g: number) => void
-    onScrubEnd?: (target: SyntaxViewId) => void
-    onSelect: (target: SyntaxViewId) => void
+    onScrubEnd?: (target: T) => void
+    onSelect: (target: T) => void
   }
 
   let {
     value,
-    views = SYNTAX_VIEW_ORDER,
+    views = SYNTAX_VIEW_ORDER as unknown as readonly T[],
+    items,
+    splitAfter,
+    defaultId = 'disp' as T,
+    accentWhenNonDefault = true,
+    ariaLabel,
+    chipTitle = 'Switch syntax view (click to expand · drag or scroll to morph)',
     onScrubStart,
     onScrub,
     onScrubEnd,
@@ -61,11 +86,28 @@
   }
 
   const metaMap = new Map(SYNTAX_VIEWS.map((v) => [v.id, v]))
-  const last = $derived(Math.max(0, views.length - 1))
-  const currentIdx = $derived(Math.max(0, views.indexOf(value)))
-  const dialectCount = $derived(views.filter((id) => metaMap.get(id)?.group === 'dialect').length)
-  const hasSplit = $derived(dialectCount > 0 && dialectCount < views.length)
-  const isNonDefault = $derived(value !== 'disp')
+  const resolvedItems = $derived<readonly WheelChipItem<T>[]>(
+    items ??
+      views.map((id) => {
+        const m = metaMap.get(id as unknown as SyntaxViewId)
+        return {
+          id,
+          label: `${m?.group === 'skin' ? 'Skin' : 'View'}: ${m?.label ?? id}`,
+          summary: m?.summary
+        }
+      })
+  )
+  const itemIds = $derived(resolvedItems.map((it) => it.id))
+  const itemById = $derived(new Map(resolvedItems.map((it) => [it.id, it])))
+  const last = $derived(Math.max(0, resolvedItems.length - 1))
+  const currentIdx = $derived(Math.max(0, itemIds.indexOf(value)))
+  const resolvedSplitAfter = $derived.by<number | null>(() => {
+    if (splitAfter !== undefined) return splitAfter
+    if (items) return null
+    const dc = views.filter((id) => metaMap.get(id as unknown as SyntaxViewId)?.group === 'dialect').length
+    return dc > 0 && dc < views.length ? dc - 1 : null
+  })
+  const isNonDefault = $derived(accentWhenNonDefault && value !== defaultId)
 
   function clamp(x: number, lo: number, hi: number): number {
     return Math.max(lo, Math.min(hi, x))
@@ -73,9 +115,8 @@
   function lerp(a: number, b: number, t: number): number {
     return a + (b - a) * t
   }
-  function chipLabel(id: SyntaxViewId): string {
-    const m = metaMap.get(id)
-    return `${m?.group === 'skin' ? 'Skin' : 'View'}: ${m?.label ?? id}`
+  function chipLabel(id: T): string {
+    return itemById.get(id)?.label ?? String(id)
   }
   function prefersReducedMotion(): boolean {
     return (
@@ -189,7 +230,7 @@
     const vh = window.innerHeight
     const availUp = Math.max(0, Math.floor(a.top - PAD_EDGE))
     const availDown = Math.max(0, Math.floor(vh - PAD_EDGE - a.bottom))
-    const fullH = views.length * ROW_H + 2
+    const fullH = itemIds.length * ROW_H + 2
 
     if (nextMode === 'drum') {
       const capUp = Math.floor(availUp / ROW_H)
@@ -295,12 +336,12 @@
     animateOpenToOne(nextMode === 'menu' ? 175 : 135)
   }
 
-  function abortActiveScrub(commitTarget?: SyntaxViewId) {
+  function abortActiveScrub(commitTarget?: T) {
     clearTimeout(wheelTimer)
     stopSettleRaf()
     if (!scrubbing) return
     const wasNotified = scrubNotified
-    const fallbackId = commitTarget ?? views[settleIndex(scrubG, last)]
+    const fallbackId = commitTarget ?? itemIds[settleIndex(scrubG, last)]
     scrubNotified = false
     scrubbing = false
     if (wasNotified && fallbackId) onScrubEnd?.(fallbackId)
@@ -373,7 +414,7 @@
     const fromG = scrubG
     const fromOpen = openK
     const targetIdx = settleIndex(fromG, last)
-    const targetId = views[targetIdx]
+    const targetId = itemIds[targetIdx]
     const dur = prefersReducedMotion() ? 0 : 240
 
     const commit = () => {
@@ -426,7 +467,7 @@
       if (mode === 'drum') {
         clearTimeout(wheelTimer)
         stopAllAnims()
-        const targetId = views[settleIndex(scrubG, last)]
+        const targetId = itemIds[settleIndex(scrubG, last)]
         const wasNotified = scrubNotified
         scrubNotified = false
         scrubbing = false
@@ -516,7 +557,7 @@
     }
     if (cancelled || !e || geo?.closing) return
     const idx = menuIdxAtClientY(e.clientY)
-    const targetId = views[idx]
+    const targetId = itemIds[idx]
     if (!targetId) return
     if (targetId === value) {
       closeMenuAnimated()
@@ -552,8 +593,8 @@
       if (geo?.closing) return
       const next = Math.min(last, currentIdx + 1)
       if (next !== currentIdx) {
-        abortActiveScrub(views[next])
-        onSelect(views[next])
+        abortActiveScrub(itemIds[next])
+        onSelect(itemIds[next])
         if (scrollReady && popEl) {
           popEl.querySelectorAll<HTMLElement>('[role="option"]')[next]?.scrollIntoView({
             block: 'nearest'
@@ -565,8 +606,8 @@
       if (geo?.closing) return
       const prev = Math.max(0, currentIdx - 1)
       if (prev !== currentIdx) {
-        abortActiveScrub(views[prev])
-        onSelect(views[prev])
+        abortActiveScrub(itemIds[prev])
+        onSelect(itemIds[prev])
         if (scrollReady && popEl) {
           popEl.querySelectorAll<HTMLElement>('[role="option"]')[prev]?.scrollIntoView({
             block: 'nearest'
@@ -609,10 +650,10 @@
     class:accented={isNonDefault}
     class:hidden-drum={mode === 'drum'}
     class:hidden-menu={mode === 'menu'}
-    aria-label="Syntax view: {metaMap.get(value)?.label ?? value}"
+    aria-label={ariaLabel ?? chipLabel(value)}
     aria-haspopup="listbox"
     aria-expanded={mode === 'menu'}
-    title="Switch syntax view (click to expand · drag or scroll to morph)"
+    title={chipTitle}
     onpointerdown={chipPointerDown}
     onpointermove={chipPointerMove}
     onpointerup={() => endChipDrag(true)}
@@ -623,9 +664,9 @@
   >
     <!-- Invisible sizer locks chip width across all labels -->
     <span class="schip-size" aria-hidden="true">
-      {#each views as id (id)}
+      {#each resolvedItems as item (item.id)}
         <span class="schip-face">
-          <span>{chipLabel(id)}</span>
+          <span>{item.label}</span>
           <span class="schip-grip">↕</span>
         </span>
       {/each}
@@ -660,8 +701,8 @@
       class:scrollable={scrollReady}
       role="listbox"
       tabindex={mode === 'menu' ? -1 : undefined}
-      aria-label="Syntax views"
-      title={mode === 'menu' && hotIdx != null ? (metaMap.get(views[hotIdx])?.summary ?? '') : ''}
+      aria-label={ariaLabel ?? 'Options'}
+      title={mode === 'menu' && hotIdx != null ? (resolvedItems[hotIdx]?.summary ?? '') : ''}
       style="left: {layout.left}px; top: {layout.top}px; width: {layout.width}px; height: {layout.height}px;"
       onpointerdown={popPointerDown}
       onpointermove={popPointerMove}
@@ -694,22 +735,21 @@
             aria-hidden="true"
           ></div>
 
-          {#each views as id, i (id)}
-            {@const m = metaMap.get(id)}
+          {#each resolvedItems as item, i (item.id)}
             {@const isCur = Math.round(clamp(displayG, 0, last)) === i}
             {@const rowOpacity =
               mode === 'drum' ? Math.max(0.18, 1 - Math.abs(i - displayG) * 0.42) : 1}
             <div
               role="option"
-              aria-selected={id === value}
+              aria-selected={item.id === value}
               class="schip-row"
               class:cur={isCur}
               class:hot={mode === 'menu' && hotIdx === i && !isCur}
-              class:sep={hasSplit && i === dialectCount - 1}
-              title={m?.summary ?? id}
+              class:sep={resolvedSplitAfter !== null && i === resolvedSplitAfter}
+              title={item.summary ?? item.label}
               style="height: {ROW_H}px; opacity: {rowOpacity};"
             >
-              <span>{chipLabel(id)}</span>
+              <span>{item.label}</span>
             </div>
           {/each}
         </div>
