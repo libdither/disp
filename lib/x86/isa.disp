@@ -40,6 +40,20 @@ raw impl Reg {
 	is_ext :: {r : Reg} -> Bool :=> nat_le(8, Reg.code(r))
 }
 
+// ---- 1b. Scalar SSE2 64-bit floating-point registers (`Xmm`)
+
+raw export Enum.new("Xmm", < XMM0, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7 >)
+
+raw impl Xmm {
+	/// Intel SDM 3-bit XMM register encoding (0..7).
+	code :: {x : Xmm} -> Nat :=>
+		match x {
+			XMM0 => 0, XMM1 => 1, XMM2 => 2, XMM3 => 3,
+			XMM4 => 4, XMM5 => 5, XMM6 => 6, XMM7 => 7,
+			_    => 0,
+		}
+}
+
 // ---- 2. Branch condition codes (`Cond`)
 
 raw export Enum.new("Cond", < E, NE, B, BE, A, AE, L, LE, G, GE >)
@@ -105,7 +119,29 @@ raw export Enum.new("XInstr", <
 	AndImm32 : [Reg, Nat],
 	TestImm32: [Reg, Nat],
 	CallReg  : [Reg],
-	CallMem  : [Reg, Nat]
+	CallMem  : [Reg, Nat],
+	// Integer division & sign extension (Intel SDM Vol. 2: DIV r64, CQO, IDIV r64)
+	DivU     : [Reg],
+	Cqo,
+	IDiv     : [Reg],
+	// Byte memory ops (MOVZX r64, byte ptr [...] and MOV byte ptr [...], r8)
+	Load8U   : [Reg, Reg, Nat],
+	Load8UIdx: [Reg, Reg, Reg, Nat, Nat],
+	Store8   : [Reg, Nat, Reg],
+	Store8Idx: [Reg, Reg, Nat, Nat, Reg],
+	// Scalar IEEE-754 F64 SSE2 ops (`Xmm` <-> `Reg`, arithmetic, sqrt, compare, mem)
+	MovqToXmm   : [Xmm, Reg],
+	MovqFromXmm : [Reg, Xmm],
+	Cvtsi2sd    : [Xmm, Reg],
+	Cvttsd2si   : [Reg, Xmm],
+	Addsd       : [Xmm, Xmm],
+	Subsd       : [Xmm, Xmm],
+	Mulsd       : [Xmm, Xmm],
+	Divsd       : [Xmm, Xmm],
+	Sqrtsd      : [Xmm, Xmm],
+	Ucomisd     : [Xmm, Xmm],
+	MovsdLoad   : [Xmm, Reg, Nat],
+	MovsdStore  : [Reg, Nat, Xmm]
 >)
 
 // ---- 4. Architectural state (`Flags`, `XState`, `XStatus`)
