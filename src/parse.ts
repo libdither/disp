@@ -8,7 +8,7 @@
 //   4. Grammar productions
 
 import { type Span, attachSpan, spanOf } from "./core/ir.js"
-import { sugarVarName } from "./elab/vocab.js"
+import { sugarVarName } from "./elab/sugar-names.js"
 
 // ───────────────────────────── 1. Tokens ─────────────────────────────────
 

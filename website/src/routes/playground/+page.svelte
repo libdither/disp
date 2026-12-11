@@ -3,6 +3,7 @@
   // inline; an inspector on the right that follows the cursor and shows the
   // tree under it, or runs it step by step. A palette (ctrl-K) reaches the rest.
   import { onMount, untrack } from 'svelte'
+  import { base } from '$app/paths'
   import type { EditorState } from '@codemirror/state'
   import type { EditorView } from '@codemirror/view'
   import { disp } from '$lib/disp/client.svelte'
@@ -22,7 +23,6 @@
     DEFAULT_PRESET_ID,
     loadCustomPresets,
     loadDefaultPresetId,
-    NATIVE_SYNTAX_PRESETS,
     RAW_STARTER_SOURCE,
     saveCustomPresets,
     saveDefaultPresetId,
@@ -51,16 +51,27 @@
     synAnalyzerField
   } from '$lib/editor/syn-analyzer'
   import {
-    DISP_DIALECT_VIEWS,
-    FAMILIAR_SKIN_VIEWS,
     SYNTAX_VIEWS,
+    projectDispToView,
     type SyntaxViewId
   } from '$lib/editor/syntax-view'
+  import type {
+    ProjectedItemSpan,
+    projectDispWithLens as ProjectDispWithLensFn
+  } from '$lib/editor/bidirectional-lens'
+  import type { LensWasmEngine } from '$lib/disp/lens-wasm'
+  import type { SynWasmEngine } from '$lib/disp/syn-wasm'
+  import type SyntaxViewPaneComponent from '$lib/playground/SyntaxViewPane.svelte'
   import {
+    SYNTAX_VIEW_ORDER,
     captureViewMorphSnapshot,
+    createContinuousMorphOverlay,
+    measureProjectedViewOffscreen,
     playViewMorph,
+    type ContinuousMorphOverlay,
     type ViewMorphSnapshot
   } from '$lib/editor/view-morph'
+  import SyntaxWheelChip from '$lib/playground/SyntaxWheelChip.svelte'
   import { playgroundChrome } from '$lib/playground/chrome.svelte'
 
   const DEFAULT_WS_PATH = '/lib/tests/playground.disp'
@@ -105,7 +116,21 @@
   let editorHostEl: HTMLDivElement | undefined
   let pendingViewMorph = $state.raw<ViewMorphSnapshot | null>(null)
   let captureSyntaxPaneMorph: (() => ViewMorphSnapshot | null) | null = null
+  let syntaxPaneTarget: {
+    view: EditorView
+    host: HTMLElement
+    getSpans: () => ProjectedItemSpan[] | undefined
+    skipNextMorph: () => void
+    cancelMorph: () => void
+  } | null = null
   let cancelDispMorph: (() => void) | null = null
+  let scrubLensEngine = $state.raw<LensWasmEngine | null>(null)
+  let scrubSynEngine = $state.raw<SynWasmEngine | null>(null)
+  let syntaxPaneComp = $state.raw<typeof SyntaxViewPaneComponent | null>(null)
+  let scrubProjectFn: typeof ProjectDispWithLensFn | null = null
+  let scrubPreloadStarted = false
+  let scrubOverlay: ContinuousMorphOverlay | null = null
+  let scrubSnaps: ViewMorphSnapshot[] = []
   let liveSynDiags = $state(0)
   let liveSynMs = $state(0)
   let liveSynDiagItems = $state<InspectorError[]>([])
@@ -236,20 +261,113 @@
     readLiveSynStatus()
   }
 
-  function setSyntaxView(id: SyntaxViewId, save = true) {
+  function preloadScrubEngines() {
+    if (scrubPreloadStarted) return
+    scrubPreloadStarted = true
+    void import('$lib/playground/SyntaxViewPane.svelte')
+      .then((m) => {
+        syntaxPaneComp = m.default
+      })
+      .catch(() => {})
+    void import('$lib/editor/bidirectional-lens')
+      .then((m) => {
+        scrubProjectFn = m.projectDispWithLens
+      })
+      .catch(() => {})
+    void import('$lib/disp/lens-wasm')
+      .then((m) => m.loadLensWasm(`${base}/lens_kernel.wasm`))
+      .then((eng) => {
+        scrubLensEngine = eng
+      })
+      .catch(() => {})
+    void import('$lib/disp/syn-wasm')
+      .then((m) => m.loadSynWasm(`${base}/syn_engine.wasm`))
+      .then((eng) => {
+        scrubSynEngine = eng
+      })
+      .catch(() => {})
+  }
+
+  function startPlaygroundScrub(): boolean {
+    preloadScrubEngines()
+    const target =
+      isExternalView && syntaxPaneTarget
+        ? {
+            view: syntaxPaneTarget.view,
+            host: syntaxPaneTarget.host,
+            spans: syntaxPaneTarget.getSpans()
+          }
+        : !isExternalView && editorHostEl && editorApi?.view()
+          ? { view: editorApi.view(), host: editorHostEl, spans: undefined }
+          : null
+    if (!target) return false
+    const docText = editorApi?.getDoc() ?? currentDoc
+    scrubOverlay?.destroy()
+    scrubOverlay = null
+    cancelDispMorph?.()
+    cancelDispMorph = null
+    syntaxPaneTarget?.cancelMorph()
+    scrubSnaps = SYNTAX_VIEW_ORDER.map((id) => {
+      if (id === syntaxView) {
+        return captureViewMorphSnapshot(target.view, id, target.spans)
+      }
+      if (id === 'disp') {
+        return measureProjectedViewOffscreen(target.view, 'disp', docText)
+      }
+      if (scrubLensEngine && scrubProjectFn) {
+        const proj = scrubProjectFn(docText, id, scrubLensEngine, scrubSynEngine)
+        return measureProjectedViewOffscreen(target.view, id, proj.text, proj.spans)
+      }
+      const proj = projectDispToView(docText, id)
+      return measureProjectedViewOffscreen(target.view, id, proj.text)
+    })
+    scrubOverlay = createContinuousMorphOverlay(target.view, target.host)
+    return true
+  }
+
+  function stepPlaygroundScrub(g: number) {
+    if (!scrubOverlay || scrubSnaps.length === 0) return
+    const last = scrubSnaps.length - 1
+    const gc = Math.max(0, Math.min(last, g))
+    const ai = Math.floor(gc)
+    const bi = Math.min(last, ai + 1)
+    const t = gc - ai
+    const over = g < 0 ? g : g > last ? g - last : 0
+    scrubOverlay.renderPair(scrubSnaps[ai], scrubSnaps[bi], t, over)
+  }
+
+  function endPlaygroundScrub(targetId: SyntaxViewId) {
+    scrubOverlay?.destroy()
+    scrubOverlay = null
+    scrubSnaps = []
+    if (targetId !== syntaxView) {
+      if (isExternalView && targetId !== 'disp') {
+        syntaxPaneTarget?.skipNextMorph()
+      }
+      setSyntaxView(targetId, true, { skipMorph: true })
+    }
+  }
+
+  function setSyntaxView(id: SyntaxViewId, save = true, opts?: { skipMorph?: boolean }) {
+    if (id !== 'disp') preloadScrubEngines()
     const prev = syntaxView
     if (prev !== id) {
+      scrubOverlay?.destroy()
+      scrubOverlay = null
+      scrubSnaps = []
+      cancelDispMorph?.()
+      cancelDispMorph = null
+      syntaxPaneTarget?.cancelMorph()
       if (prev === 'disp' && id !== 'disp') {
         const cm = editorApi?.view()
-        pendingViewMorph = cm ? captureViewMorphSnapshot(cm, 'disp') : null
+        pendingViewMorph = opts?.skipMorph ? null : cm ? captureViewMorphSnapshot(cm, 'disp') : null
       } else if (prev !== 'disp' && id === 'disp') {
-        const beforeSnap = captureSyntaxPaneMorph?.() ?? null
+        const beforeSnap = opts?.skipMorph ? null : captureSyntaxPaneMorph?.() ?? null
         pendingViewMorph = null
         syntaxView = id
         if (beforeSnap && editorHostEl) {
           const cm = editorApi?.view()
           if (cm) {
-            cancelDispMorph?.()
             cancelDispMorph = playViewMorph(cm, editorHostEl, beforeSnap, 'disp')
           }
         }
@@ -265,13 +383,6 @@
       try {
         localStorage.setItem(LS_SYNTAX_VIEW, id)
       } catch {}
-  }
-
-  function openNativeSyntaxTab(viewId: SyntaxViewId) {
-    const preset = NATIVE_SYNTAX_PRESETS.find((p) => p.id === `syn-${viewId}`)
-    if (!preset) return
-    setSyntaxView('disp')
-    void applyPreset(preset, { forceNewTab: true })
   }
 
   // ---- tabs -----------------------------------------------------------------
@@ -1791,6 +1902,16 @@
         } catch {}
         const doc = editorApi?.getDoc() ?? currentDoc
         await syncSyntax(doc)
+        if (syntaxView !== 'disp') {
+          preloadScrubEngines()
+        } else {
+          // Defer lens/skin bundles until after first check settles (hover/focus also warms them).
+          const scheduleIdle =
+            typeof window !== 'undefined' && 'requestIdleCallback' in window
+              ? (window as Window & { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback
+              : (cb: () => void) => window.setTimeout(cb, 2000)
+          scheduleIdle(() => preloadScrubEngines(), { timeout: 2500 })
+        }
         if (live && canAutoRun(doc) && !busy && liveSynDiags === 0) void execute(doc, 'checking')
       }
       if (isInViewTransition()) {
@@ -1804,6 +1925,10 @@
       clearTimeout(editTimer)
       clearTimeout(indexTimer)
       clearTimeout(cursorTimer)
+      scrubOverlay?.destroy()
+      scrubOverlay = null
+      cancelDispMorph?.()
+      cancelDispMorph = null
       playgroundChrome.set(false)
     }
   })
@@ -2011,25 +2136,16 @@
     <span class="grow"></span>
     <div class="actions">
       {#if activeSyntaxId === 'disp'}
-        <select
-          class="stsyn"
-          class:active-view={syntaxView !== 'disp'}
-          aria-label="Syntax view"
-          title="Bidirectional syntax view over canonical Disp (edit directly — untouched lines stay verbatim)"
-          value={syntaxView}
-          onchange={(e) => setSyntaxView((e.currentTarget as HTMLSelectElement).value as SyntaxViewId)}
-        >
-          <optgroup label="Disp Dialects">
-            {#each DISP_DIALECT_VIEWS as v}
-              <option value={v.id}>View: {v.label}</option>
-            {/each}
-          </optgroup>
-          <optgroup label="Familiar Skins (Disp subset)">
-            {#each FAMILIAR_SKIN_VIEWS as v}
-              <option value={v.id}>Skin: {v.label}</option>
-            {/each}
-          </optgroup>
-        </select>
+        <div class="stsyn-slot" role="presentation" onpointerenter={preloadScrubEngines} onfocusin={preloadScrubEngines}>
+          <SyntaxWheelChip
+            value={syntaxView}
+            views={SYNTAX_VIEW_ORDER}
+            onScrubStart={startPlaygroundScrub}
+            onScrub={stepPlaygroundScrub}
+            onScrubEnd={endPlaygroundScrub}
+            onSelect={(id) => setSyntaxView(id)}
+          />
+        </div>
       {:else}
         <span class="native-syn" title="This file uses a carved #syntax frontend (open from Presets). External View projection applies to Disp files.">
           #syntax "{activeSyntaxId}"
@@ -2040,9 +2156,16 @@
           <i class="livedot" class:on={checkTypes}></i>Types
         </button>
       {/if}
-      {#if activeSyntaxId === 'disp' && !isExternalView}
-        <button class="stlink stact" class:quiet={!showInlays} onclick={() => setShowInlays(!showInlays)} title="Show inferred inline type hints in the editor" aria-pressed={showInlays}>
-          <i class="livedot" class:on={showInlays}></i>Hints
+      {#if activeSyntaxId === 'disp'}
+        <button
+          class="stlink stact"
+          class:quiet={!showInlays || isExternalView}
+          disabled={isExternalView}
+          onclick={() => setShowInlays(!showInlays)}
+          title={isExternalView ? 'Inline type hints (available in Disp view)' : 'Show inferred inline type hints in the editor'}
+          aria-pressed={!isExternalView && showInlays}
+        >
+          <i class="livedot" class:on={!isExternalView && showInlays}></i>Hints
         </button>
       {/if}
       <button class="stlink stact" class:quiet={live} onclick={() => setLive(!live)} title="Re-check as you type" aria-pressed={live}>
@@ -2220,7 +2343,7 @@
       <div class="grip" onpointerdown={(e) => drag('side', e)}></div>
     {/if}
     <div class="codepane">
-      {#if !guideOpen && !welcomed && !isExternalView}
+      {#if !guideOpen && !welcomed}
         <div class="welcome-strip" role="note">
           <span>New to disp? Try the interactive Guide — lessons open in separate tabs so your workspace stays untouched.</span>
           <div class="welcome-acts">
@@ -2254,49 +2377,40 @@
             <pre class="editor-fallback"><code>{currentDoc || initialDoc}</code></pre>
           {/if}
         </div>
-        {#if isExternalView}
-          {#await import('$lib/playground/SyntaxViewPane.svelte') then { default: SyntaxViewPane }}
-            <SyntaxViewPane
-              source={currentDoc}
-              viewId={syntaxView}
-              filename={activeTab().title}
-              activeLine={cursorLine}
-              {outcome}
-              errors={inspectorErrors}
-              {activeErrorId}
-              hasNativePreset={NATIVE_SYNTAX_PRESETS.some((p) => p.id === `syn-${syntaxView}`)}
-              isFunctionName={(name) => Boolean(paramsOf(name)?.length || paramsOf(name.slice(name.lastIndexOf('.') + 1))?.length)}
-              initialMorph={pendingViewMorph}
-              onMorphConsumed={() => (pendingViewMorph = null)}
-              onRegisterMorphSnap={(fn) => (captureSyntaxPaneMorph = fn)}
-              onCanonicalPatch={(nextDisp) => {
-                const v = editorApi?.view()
-                if (v && v.state.doc.toString() !== nextDisp) {
-                  v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: nextDisp } })
-                } else {
-                  onEdit(nextDisp)
-                }
-              }}
-              onSelectLine={(canonLine) => {
-                cursorLine = canonLine
-                const v = editorApi?.view()
-                if (v && canonLine >= 1 && canonLine <= v.state.doc.lines) {
-                  const ln = v.state.doc.line(canonLine)
-                  v.dispatch({ selection: { anchor: ln.from } })
-                }
-                setTimeout(updateSubject, 30)
-              }}
-              onEditInDisp={(canonLine) => {
-                setSyntaxView('disp')
-                setTimeout(() => {
-                  editorApi?.gotoLine(canonLine)
-                  editorApi?.view().focus()
-                }, 20)
-              }}
-              onOpenNativeSyntax={openNativeSyntaxTab}
-              onSelectError={(err) => selectError(err, { openPanel: true })}
-            />
-          {/await}
+        {#if isExternalView && syntaxPaneComp}
+          {@const SyntaxViewPane = syntaxPaneComp}
+          <SyntaxViewPane
+            source={currentDoc}
+            viewId={syntaxView}
+            {outcome}
+            errors={inspectorErrors}
+            {activeErrorId}
+            isFunctionName={(name) => Boolean(paramsOf(name)?.length || paramsOf(name.slice(name.lastIndexOf('.') + 1))?.length)}
+            initialEngine={scrubLensEngine}
+            initialSynEngine={scrubSynEngine}
+            initialMorph={pendingViewMorph}
+            onMorphConsumed={() => (pendingViewMorph = null)}
+            onRegisterMorphSnap={(fn) => (captureSyntaxPaneMorph = fn)}
+            onRegisterMorphTarget={(t) => (syntaxPaneTarget = t)}
+            onCanonicalPatch={(nextDisp) => {
+              const v = editorApi?.view()
+              if (v && v.state.doc.toString() !== nextDisp) {
+                v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: nextDisp } })
+              } else {
+                onEdit(nextDisp)
+              }
+            }}
+            onSelectLine={(canonLine) => {
+              cursorLine = canonLine
+              const v = editorApi?.view()
+              if (v && canonLine >= 1 && canonLine <= v.state.doc.lines) {
+                const ln = v.state.doc.line(canonLine)
+                v.dispatch({ selection: { anchor: ln.from } })
+              }
+              setTimeout(updateSubject, 30)
+            }}
+            onSelectError={(err) => selectError(err, { openPanel: true })}
+          />
         {/if}
         {#if problems.length > 0 && editorApi && !isExternalView}
           <div class="ruler" aria-hidden="true">
@@ -2656,6 +2770,11 @@
   .stact:hover {
     background: var(--bg-panel-hover);
   }
+  .stact:disabled {
+    opacity: 0.36;
+    cursor: default;
+    pointer-events: none;
+  }
   .pos {
     align-self: center;
     margin-bottom: 0.2rem;
@@ -2783,6 +2902,7 @@
   .editor-host {
     position: absolute;
     inset: 0;
+    overflow: hidden;
   }
   .editor-host.hidden {
     display: none;
@@ -3009,33 +3129,11 @@
     font-size: 1.15rem;
     color: var(--fg);
   }
-  .stsyn {
+  .stsyn-slot {
     align-self: center;
     margin-bottom: 0.2rem;
-    width: 9.2rem;
-    background: var(--bg-panel);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 0.2rem 0.45rem;
-    color: var(--fg);
-    font-family: var(--font-mono);
-    font-size: 0.74rem;
-    cursor: pointer;
-    outline: none;
-  }
-  .stsyn.active-view {
-    border-color: color-mix(in oklab, var(--accent) 55%, transparent);
-    background: color-mix(in oklab, var(--accent) 12%, var(--bg-panel));
-    color: var(--accent);
-  }
-  .stsyn:hover,
-  .stsyn:focus-visible {
-    border-color: var(--accent);
-    outline: none;
-  }
-  .stsyn option {
-    background: var(--bg-elev);
-    color: var(--fg);
+    display: inline-flex;
+    align-items: center;
   }
   .native-syn {
     align-self: center;
@@ -3058,9 +3156,6 @@
   @media (max-width: 1220px) {
     .pos {
       display: none;
-    }
-    .stsyn {
-      width: 8.2rem;
     }
   }
   .about p {
@@ -3152,9 +3247,6 @@
   .pg.narrow .kbdish,
   .pg.narrow .status {
     display: none;
-  }
-  .pg.narrow .stsyn {
-    width: 7.5rem;
   }
   @media (max-width: 720px) {
     .pg {

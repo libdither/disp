@@ -842,11 +842,29 @@ export function tokenizeEscapeLine(line: string, kind: EscapeLineKind): ViewToke
 
 // ---- Main projector ---------------------------------------------------------
 
+/// Split an unquoted trailing comment starting with `cmt` (`//`, `--`, `#`, `;`) from `line`.
+export function splitTrailingComment(line: string, cmt: string): { code: string; comment: string | null } {
+  let inStr = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (ch === '"' && line[i - 1] !== '\\') {
+      inStr = !inStr
+      continue
+    }
+    if (!inStr && line.startsWith(cmt, i)) {
+      return { code: line.slice(0, i).trimEnd(), comment: line.slice(i) }
+    }
+  }
+  return { code: line, comment: null }
+}
+
 function translateComment(rawLine: string, lang: SyntaxViewId): string {
   const meta = VIEW_META.get(lang)!
-  const m = rawLine.match(/^(\s*)\/\/\/?(.*)$/)
+  const m = rawLine.match(/^(\s*)(\/\/\/?)(.*)$/)
   if (!m) return rawLine
-  return `${m[1]}${meta.comment}${m[2]}`
+  // Preserve `///` doc-comment slashes in `//`-comment dialects/skins
+  const sigil = meta.comment === '//' ? m[2] : meta.comment
+  return `${m[1]}${sigil}${m[3]}`
 }
 
 /// Project a canonical Disp buffer into an external syntax view with exact line mapping.
@@ -914,14 +932,35 @@ export function projectDispToView(dispSource: string, viewId: SyntaxViewId): Pro
     // Parsed item starting on this line
     const hit = byStart.get(ln)
     if (hit) {
+      const endLine = Math.min(hit.endLine, rawLines.length)
       const renderedLines = fmtMember(hit.member, viewId).split('\n')
+      // Preserve interior whole-line comments inside multi-line items above the projected item
+      const interiorComments: string[] = []
+      if (endLine > ln) {
+        for (let k = ln; k < endLine; k++) {
+          if (rawLines[k].trim().startsWith('//')) {
+            interiorComments.push(translateComment(rawLines[k].trimStart(), viewId))
+          }
+        }
+      }
+      // Preserve trailing inline comment on the item's final source line
+      const lastRaw = rawLines[endLine - 1]
+      const trailing = lastRaw.trim().startsWith('//') ? null : splitTrailingComment(lastRaw, '//').comment
+      if (trailing && renderedLines.length > 0) {
+        const translated = translateComment(trailing, viewId)
+        renderedLines[renderedLines.length - 1] = `${renderedLines[renderedLines.length - 1]}  ${translated}`
+      }
       const firstViewLine = outLines.length + 1
+      for (const ic of interiorComments) {
+        const viewLine = outLines.length + 1
+        outLines.push({ viewLine, canonLine: ln, text: ic, tokens: tokenizeViewLine(ic, viewId) })
+      }
       for (const rl of renderedLines) {
         const viewLine = outLines.length + 1
         outLines.push({ viewLine, canonLine: ln, text: rl, tokens: tokenizeViewLine(rl, viewId) })
       }
       // Map every canonical line covered by this item to its first projected line
-      for (let c = ln; c <= Math.min(hit.endLine, rawLines.length); c++) {
+      for (let c = ln; c <= endLine; c++) {
         canonToView.set(c, firstViewLine)
       }
       ln = Math.max(ln + 1, hit.endLine + 1)
@@ -930,7 +969,17 @@ export function projectDispToView(dispSource: string, viewId: SyntaxViewId): Pro
 
     // Open statement (parseItems omits `line` on `open`)
     if (!fallback && /^open\b/.test(trimmed) && openIdx < openQueue.length) {
-      const rendered = fmtMember(openQueue[openIdx++], viewId)
+      let rendered = fmtMember(openQueue[openIdx++], viewId)
+      const trailing = splitTrailingComment(raw, '//').comment
+      if (trailing) {
+        const body = trailing.replace(/^\/\/\/?\s*/, '')
+        const meta = VIEW_META.get(viewId)!
+        if ((viewId === 'python' || viewId === 'elixir') && /\s#\s*raw$/.test(rendered)) {
+          rendered = body ? `${rendered} | ${body}` : rendered
+        } else {
+          rendered = `${rendered}  ${meta.comment}${body ? ` ${body}` : ''}`
+        }
+      }
       const viewLine = outLines.length + 1
       canonToView.set(ln, viewLine)
       outLines.push({ viewLine, canonLine: ln, text: rendered, tokens: tokenizeViewLine(rendered, viewId) })
