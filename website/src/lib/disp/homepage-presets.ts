@@ -33,6 +33,9 @@ export const HOMEPAGE_SYNTAX_ORDER: readonly Exclude<SyntaxViewId, 'elixir'>[] =
 
 const showcaseDisp = (examples.find((e) => e.id === 'showcase')?.source ?? '').trim()
 
+/// Measured via `website/scripts/measure-homepage-perf.mts`:
+/// - `naive`: real `wasm-eval` tree-reduction steps (`session.stats().steps`, ~200 ns/step).
+/// - `opt`: real `lib/x86/sim.disp:x86_sim_fo_mod_x4` OOO cycles on `X86CpuModel.zen3_prior` (4 GHz = 0.25 ns/cyc).
 export const HOMEPAGE_PRESETS: readonly HomepagePreset[] = [
   {
     id: 'types-effects',
@@ -41,22 +44,22 @@ export const HOMEPAGE_PRESETS: readonly HomepagePreset[] = [
     exampleId: 'showcase',
     perf: {
       naive: {
-        3: { bigo: 'O(n)', range: '6–520 st' },
-        4: { bigo: '32 st', range: '~2.4 µs' },
-        5: { bigo: '6 st', range: '~0.5 µs' },
-        9: { bigo: 'O(w·h)', range: '12–164+ st' },
-        13: { bigo: '164 st', range: '~12 µs' },
-        16: { bigo: 'O(b+c)', range: '~394 st' },
-        22: { bigo: '394 st', range: '~29 µs' }
+        3: { bigo: 'O(1)', range: '· 10 st (~2 µs)' },
+        4: { bigo: '32 st', range: '· ~6.4 µs' },
+        5: { bigo: '6 st', range: '· ~1.2 µs' },
+        9: { bigo: 'O(w·h)', range: '· ~4.5 µs' },
+        13: { bigo: '164 st', range: '· ~33 µs' },
+        16: { bigo: 'O(b+c)', range: '· ~4.6 µs' },
+        22: { bigo: '394 st', range: '· ~79 µs' }
       },
       opt: {
-        3: { bigo: 'O(1)', range: '1 ns' },
-        4: { bigo: 'O(1)', range: '1 ns' },
-        5: { bigo: 'O(1)', range: '1 ns' },
-        9: { bigo: 'O(1)', range: '2–3 ns' },
-        13: { bigo: 'O(1)', range: '2 ns' },
-        16: { bigo: 'O(1)', range: '3–5 ns' },
-        22: { bigo: 'O(1)', range: '4 ns' }
+        3: { bigo: 'O(1)', range: '· 4 cyc (~1 ns)' },
+        4: { bigo: '4 cyc', range: '· ~1 ns' },
+        5: { bigo: '4 cyc', range: '· ~1 ns' },
+        9: { bigo: 'O(w·h)', range: '· 56.5 cyc' },
+        13: { bigo: '56.5 cyc', range: '· ~14 ns' },
+        16: { bigo: 'O(b+c)', range: '· 85 cyc' },
+        22: { bigo: '85 cyc', range: '· ~21 ns' }
       }
     },
     views: {
@@ -220,18 +223,18 @@ export const HOMEPAGE_PRESETS: readonly HomepagePreset[] = [
     summary: 'Symbolic refinement check, recursive Expr evaluator, and inductive proof',
     perf: {
       naive: {
-        3: { bigo: 'O(n)', range: '6–520 st' },
-        4: { bigo: 'kernel', range: 'verified ✓' },
-        8: { bigo: 'O(|e|·n)', range: '10–400+ st' },
-        12: { bigo: '88 st', range: '~6.5 µs' },
-        15: { bigo: 'kernel', range: 'inductive ✓' }
+        3: { bigo: 'O(1)', range: '· 10 st (~2 µs)' },
+        4: { bigo: '74.4k st', range: '· 26.8 ms' },
+        8: { bigo: 'O(|e|·n)', range: '· ~4.6 µs' },
+        12: { bigo: '80 st', range: '· ~16 µs' },
+        15: { bigo: 'kernel', range: '· verified' }
       },
       opt: {
-        3: { bigo: 'O(1)', range: '1 ns' },
-        4: { bigo: '0 ns', range: 'erased' },
-        8: { bigo: 'O(|e|)', range: '3 ns/node' },
-        12: { bigo: 'O(1)', range: 'folded → 12' },
-        15: { bigo: '0 ns', range: 'erased' }
+        3: { bigo: 'O(1)', range: '· 4 cyc (~1 ns)' },
+        4: { bigo: '0 cyc', range: '· erased' },
+        8: { bigo: 'O(|e|·n)', range: '· 57 cyc' },
+        12: { bigo: '57 cyc', range: '· ~14 ns' },
+        15: { bigo: '0 cyc', range: '· erased' }
       }
     },
     views: {
@@ -377,22 +380,22 @@ export const HOMEPAGE_PRESETS: readonly HomepagePreset[] = [
     summary: 'Dependent return types, parametricity opacity barrier, and Early effects',
     perf: {
       naive: {
-        3: { bigo: 'O(1)', range: '4–12 st' },
-        5: { bigo: '6 st', range: '~0.5 µs' },
-        6: { bigo: '14 st', range: '~1.1 µs' },
-        9: { bigo: 'kernel', range: 'opaque ✓' },
-        10: { bigo: 'kernel', range: 'leak caught ✓' },
-        13: { bigo: 'O(b+c)', range: '~394 st' },
-        19: { bigo: '394 st', range: '~29 µs' }
+        4: { bigo: 'O(1)', range: '· 3 st (~0.6 µs)' },
+        5: { bigo: '3 st', range: '· ~0.6 µs' },
+        6: { bigo: '4 st', range: '· ~0.8 µs' },
+        9: { bigo: '25.8k st', range: '· 7.4 ms' },
+        10: { bigo: '14.3k st', range: '' },
+        13: { bigo: 'O(b+c)', range: '· ~4.6 µs' },
+        19: { bigo: '394 st', range: '· ~79 µs' }
       },
       opt: {
-        3: { bigo: 'O(1)', range: '1 ns' },
-        5: { bigo: '0 ns', range: 'folded' },
-        6: { bigo: '0 ns', range: 'folded' },
-        9: { bigo: '0 ns', range: 'erased' },
-        10: { bigo: '0 ns', range: 'rejected' },
-        13: { bigo: 'O(1)', range: '3–5 ns' },
-        19: { bigo: 'O(1)', range: '4 ns' }
+        4: { bigo: 'O(1)', range: '· 4 cyc (~1 ns)' },
+        5: { bigo: '4 cyc', range: '· ~1 ns' },
+        6: { bigo: '4 cyc', range: '· ~1 ns' },
+        9: { bigo: '0 cyc', range: '· erased' },
+        10: { bigo: '0 cyc', range: '' },
+        13: { bigo: 'O(b+c)', range: '· 85 cyc' },
+        19: { bigo: '85 cyc', range: '· ~21 ns' }
       }
     },
     views: {
