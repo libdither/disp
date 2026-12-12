@@ -134,6 +134,42 @@ fn scoped_reclamation() {
     assert_eq!(a.reduce(i, s, &mut b).ok().unwrap(), s, "I s = s over a survivor");
 }
 
+#[test]
+fn scoped_reclamation_tracks_reused_slots() {
+    let mut a = Arena::new();
+    let k = a.stem(LEAF_ID);
+    a.begin_scope();
+    let junk = a.stem(k);
+    a.fork(junk, junk);
+    let root = a.fork(k, LEAF_ID);
+    a.end_scope(&[root]);
+    let top = a.node_count();
+    assert_eq!(a.free_count(), 2);
+
+    // Both allocations fit below the watermark. Only the inner survivor
+    // remains live until its parent scope closes.
+    a.begin_scope();
+    a.begin_scope();
+    let child = a.stem(root);
+    a.fork(child, child);
+    assert_eq!(a.node_count(), top);
+    a.end_scope(&[child]);
+    assert_eq!(a.free_count(), 1);
+    assert_eq!(a.stem(root), child);
+    a.end_scope(&[]);
+    assert_eq!(a.free_count(), 2);
+
+    // A new high slot can also reach a child in a recycled low slot.
+    a.begin_scope();
+    let child = a.stem(root);
+    a.fork(root, root);
+    let parent = a.fork(child, root);
+    a.end_scope(&[parent]);
+    assert_eq!(a.free_count(), 1);
+    assert_eq!(a.stem(root), child);
+    assert_eq!(a.fork(child, root), parent);
+}
+
 // Eager and lazy must agree on NF (confluence).
 #[test]
 fn eager_lazy_agree() {
