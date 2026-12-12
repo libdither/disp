@@ -52,10 +52,11 @@
   interface Props {
     source: string
     viewId: SyntaxViewId
-    outcome: RunOutcome | null
-    errors: InspectorError[]
-    activeErrorId: string | null
-    isFunctionName: (name: string) => boolean
+    outcome?: RunOutcome | null
+    errors?: InspectorError[]
+    activeErrorId?: string | null
+    isFunctionName?: (name: string) => boolean
+    onRunFile?: () => void
     initialEngine?: LensWasmEngine | null
     initialSynEngine?: SynWasmEngine | null
     initialMorph?: ViewMorphSnapshot | null
@@ -71,17 +72,18 @@
       } | null
     ) => void
     onCanonicalPatch: (nextDispSource: string) => void
-    onSelectLine: (canonLine: number) => void
-    onSelectError: (err: InspectorError) => void
+    onSelectLine?: (canonLine: number) => void
+    onSelectError?: (err: InspectorError) => void
   }
 
   let {
     source,
     viewId,
-    outcome,
-    errors,
-    activeErrorId,
-    isFunctionName,
+    outcome = null,
+    errors = [],
+    activeErrorId = null,
+    isFunctionName = () => false,
+    onRunFile,
     initialEngine = null,
     initialSynEngine = null,
     initialMorph = null,
@@ -235,7 +237,7 @@
                 ln.to,
                 ln.to,
                 Decoration.widget({
-                  widget: new InlineBadgeWidget(sp, (err) => onSelectError(err)),
+                  widget: new InlineBadgeWidget(sp, (err) => onSelectError?.(err)),
                   side: 1
                 })
               )
@@ -418,7 +420,14 @@
         highlightActiveLine(),
         highlightActiveLineGutter(),
         history(),
-        keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+        keymap.of([
+          { key: 'Mod-Enter', run: () => {
+            if (!onRunFile) return false
+            onRunFile()
+            return true
+          } },
+          ...defaultKeymap, ...historyKeymap, indentWithTab
+        ]),
         viewLangField,
         tokenHighlightField,
         badgesField,
@@ -434,7 +443,7 @@
             const vLine = upd.state.doc.lineAt(head).number
             const span = projection.spans.find((s) => vLine >= s.viewStartLine && vLine <= s.viewEndLine)
             const cLine = span?.canonStartLine ?? projection.viewToCanon.get(vLine) ?? 1
-            onSelectLine(cLine)
+            onSelectLine?.(cLine)
           }
           if (upd.docChanged && !suppressDocChange) {
             handleViewEdit(upd.state.doc.toString())

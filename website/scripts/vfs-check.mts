@@ -19,6 +19,7 @@ try {
     resolve: (...p: string[]) => string
     dirname: (p: string) => string
   }
+  const { fileURLToPath } = await server.ssrLoadModule('/src/lib/disp/shims/url.ts')
 
   console.log(`vfs entries: ${fs.vfs.size}`)
   const expected = [
@@ -29,6 +30,12 @@ try {
     '/archive/live-kernel/std/nat.disp'
   ]
   let bad = 0
+  const worker = fileURLToPath('https://example.com/site/_app/immutable/workers/chunks/compiler.js')
+  const lock = path.resolve(path.dirname(worker), '..', '..', 'core/kernel.lock.json')
+  if (lock !== '/core/kernel.lock.json' || !fs.vfs.has(lock)) {
+    console.error(`Missing kernel pins at ${lock} from the bundled compiler`)
+    bad++
+  }
   for (const p of expected) {
     if (!fs.vfs.has(p)) {
       console.error(`MISSING: ${p}`)
