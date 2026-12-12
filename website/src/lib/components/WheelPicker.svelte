@@ -69,10 +69,9 @@
   const selected = $derived(value === undefined ? -1 : itemIds.indexOf(value))
   const currentIdx = $derived(Math.max(0, selected))
   const label = $derived(items[selected]?.label ?? placeholder ?? String(value ?? ''))
-  // Compact text chips are monospace. Size them from one label, including on pages with many examples.
-  const sizingItems = $derived(compact && !icon && items.length
-    ? [items.reduce((a, b) => b.label.length > a.label.length ? b : a)]
-    : items)
+  // One preformatted text column measures the widest label without mounting every option.
+  const labels = $derived([placeholder, ...items.map(item => item.label)].join('\n'))
+  const hints = $derived(items.map(item => item.hint).filter(Boolean).join('\n'))
   let cursor = $state<number | null>(null)
   let search = ''
   let lastKeyTime = 0
@@ -673,16 +672,11 @@
     onwheel={handleWheel}
   >
     <!-- Invisible sizer locks chip width across all labels -->
-    <span class="schip-size" bind:this={sizer} aria-hidden="true">
-      {#if placeholder}<span class="schip-face">{placeholder} ↕</span>{/if}
-      {#each sizingItems as item (item.id)}
-        <span class="schip-face">
-          {@render icon?.(item.id)}
-          <span>{item.label}</span>
-          {#if item.hint}<small>{item.hint}</small>{/if}
-          <span class="schip-grip">↕</span>
-        </span>
-      {/each}
+    <span class="schip-size schip-face" bind:this={sizer} aria-hidden="true">
+      {#if items.length}{@render icon?.(itemIds[0])}{/if}
+      <span>{labels}</span>
+      {#if hints}<small>{hints}</small>{/if}
+      <span class="schip-grip">↕</span>
     </span>
     <span class="schip-face schip-live">
       {#if selected >= 0}{@render icon?.(itemIds[selected])}{/if}
@@ -837,13 +831,12 @@
     pointer-events: none;
   }
   .schip-size {
-    display: grid;
     visibility: hidden;
     width: max-content;
-    height: 22px;
+    overflow: hidden;
   }
-  .schip-size > .schip-face {
-    grid-area: 1 / 1;
+  .schip-size > * {
+    white-space: pre;
   }
   .schip-face {
     display: flex;
