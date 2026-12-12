@@ -6,11 +6,27 @@ import runpy
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 
 gen = runpy.run_path(str(Path(__file__).with_name("native-generation.py")))
 
 
 class GenerationTests(unittest.TestCase):
+    def test_proposals_must_match_verified_targets(self):
+        with patch("subprocess.run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stderr = b""
+            verified = b"verified lex 1 0\n"
+            for label in ("simplify", "accumulate-length", "accumulate-reverse", "x86"):
+                proposal = f"proposal lex {label}\n".encode()
+                run.return_value.stdout = proposal + verified
+                result = gen["build"]("compiler", "candidate", [], ["lex"])
+                self.assertEqual(result["proposals"], [f"proposal lex {label}"])
+            for wrong in (verified, proposal, proposal * 2 + verified, b"proposal parse x86\n" + verified):
+                run.return_value.stdout = wrong
+                with self.assertRaisesRegex(ValueError, "missing compiler evidence"):
+                    gen["build"]("compiler", "candidate", [], ["lex"])
+
     def test_only_verified_bytes_can_replace_a_view(self):
         image = bytearray(288)
         image[:6] = b"\x7fELF\x02\x01"

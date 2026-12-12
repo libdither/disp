@@ -144,10 +144,11 @@ def run(exe, args, profile=False, *, receipts=None):
                                 pass_fds=(fd,) if profile else ())
         elapsed = time.monotonic_ns() - t0
         require(result.returncode == 0, f"{args} exited {result.returncode}: {result.stderr[-1024:]!r}")
-        if receipts is not None:
-            receipts.extend(line for line in result.stdout.decode().splitlines()
-                            if re.fullmatch(r"verified \w+ [0-9]+ [0-9]+", line))
         report = {"ns": elapsed, "output": [digest(result.stdout), digest(result.stderr)]}
+        if receipts is not None:
+            lines = result.stdout.decode().splitlines()
+            receipts.extend(line for line in lines if re.fullmatch(r"verified \w+ [0-9]+ [0-9]+", line))
+            report["proposals"] = [line for line in lines if re.fullmatch(r"proposal \w+ [\w+-]+", line)]
         if profile:
             counters.seek(0)
             data = counters.read()
@@ -241,7 +242,9 @@ def build(exe, out, memo, code):
         return run(exe, args)
     receipts = []
     result = run(exe, args, receipts=receipts)
-    require(sorted(s.split()[1] for s in receipts) == sorted(code), "missing compiler evidence")
+    for field, evidence in (("receipts", receipts), ("proposals", result["proposals"])):
+        require(sorted(s.split()[1] for s in evidence) == sorted(code),
+                f"missing compiler evidence ({field}) for {code}, got {evidence}")
     return dict(result, receipts=receipts)
 
 
@@ -289,7 +292,8 @@ def io_request(directory, report, op, *args):
         replay = directory / "replay"
         report["replay"] = build(new, replay, report["memo"], report["code"])
         require(new.read_bytes() == replay.read_bytes() and
-                report["replay"].get("receipts") == report["build"].get("receipts"), "failed replay")
+                all(report["replay"].get(k) == report["build"].get(k)
+                    for k in ("receipts", "proposals")), "failed replay")
     elif op == "check":
         reference = run(old, CHECK)
         report["checks"] = run(new, CHECK)
