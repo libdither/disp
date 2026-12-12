@@ -492,14 +492,14 @@
   <!-- Quiet inline view switcher (no heavy header bar, strictly zero pills) -->
   <nav class="view-tabs" aria-label="Status sections">
     <button type="button" class="vtab" class:active={activeView === 'capabilities'} onclick={() => pickView('capabilities')}>
-      <span class="vnum">01</span>Capabilities &amp; Pareto
+      <span class="vnum">01</span><span>Capabilities<span class="detail">&nbsp;&amp; Pareto</span></span>
     </button>
     <button type="button" class="vtab" class:active={activeView === 'checkers'} onclick={() => pickView('checkers')}>
-      <span class="vnum">02</span>Trust &amp; Horizon
+      <span class="vnum">02</span><span>Trust<span class="detail">&nbsp;&amp; Horizon</span></span>
       <span class="vcnt">{checkerNodes.length}</span>
     </button>
     <button type="button" class="vtab" class:active={activeView === 'codebase'} onclick={() => pickView('codebase')}>
-      <span class="vnum">03</span>Category &amp; Optimizations
+      <span class="vnum">03</span><span><span class="detail">Category &amp;&nbsp;</span>Optimizations</span>
       <span class="vcnt">{cData.stats.totalObjects}</span>
     </button>
   </nav>
@@ -1068,6 +1068,13 @@
   .vnum { font-family: var(--font-mono); font-size: 0.72rem; color: var(--fg-faint); }
   .vcnt { font-family: var(--font-mono); font-size: 0.72rem; color: var(--fg-faint); }
 
+  @media (max-width: 760px) {
+    .status-shell { padding: 0.3rem 0.75rem 2rem; }
+    .view-tabs { justify-content: space-between; gap: 0; margin-bottom: 0.65rem; }
+    .vtab { font-size: 0.82rem; min-height: 44px; }
+    .vnum, .vcnt, .detail { display: none; }
+  }
+
   .kicker {
     font-family: var(--font-mono);
     font-size: 0.68rem;
@@ -1123,8 +1130,6 @@
     line-height: 1;
   }
   .sq-toggle.on .sq { background: var(--accent); border-color: var(--accent); color: #fff; }
-
-  .fam-sq { display: inline-block; width: 7px; height: 7px; flex-shrink: 0; vertical-align: middle; margin-right: 3px; }
 
   /* Data tables */
   .sec-block { margin-top: 1.5rem; content-visibility: auto; contain-intrinsic-size: 640px; }

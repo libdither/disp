@@ -362,6 +362,50 @@ async function runProfile(name: string, viewport: { width: number; height: numbe
         recordCheck(`${name}: Compare hydrates full language matrix after transition`, rowsOk)
       }
 
+      if (hop.label === 'Play -> Status') {
+        const chart = page.getByRole('img', { name: 'Overall Capabilities vs. Safety Tier' })
+        const box = await chart.boundingBox()
+        const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+        recordCheck(`${name}: Status shows the whole chart on arrival`, fits && !!box && box.y >= 0 && box.y + box.height <= viewport.height)
+
+        if (isMobile) {
+          const point = page.locator('.pt-g[aria-label="Inspect Go"] circle')
+          await point.tap()
+          const picker = page.getByRole('dialog', { name: /Nearby languages/ })
+          await picker.getByRole('button', { name: /^Crystal / }).tap()
+          await picker.waitFor({ state: 'hidden' })
+          recordCheck('Mobile: A tap can select a neighboring language',
+            (await page.locator('.focus-bar strong').innerText()) === 'Crystal' && new URL(page.url()).searchParams.get('lang') === 'crystal')
+        }
+
+        const edit = page.getByRole('button', { name: 'Edit axes' })
+        await edit.click()
+        const add = page.getByLabel('Add metric to Horizontal (X)', { exact: true })
+        await add.selectOption('webTail')
+        await page.getByRole('button', { name: 'Remove Web Tail from Horizontal (X)' }).waitFor()
+        recordCheck(`${name}: Status can add another metric to the same axis`, (await add.inputValue()) === '')
+        await edit.click()
+
+        await page.getByRole('button', { name: 'Filters' }).click()
+        const family = page.getByLabel('Scripting', { exact: true })
+        await family.uncheck()
+        const customUrl = page.url()
+        await page.getByLabel('Minimum safety').selectOption({ index: 2 })
+        const filteredUrl = page.url()
+        const params = new URL(filteredUrl).searchParams
+        recordCheck(`${name}: Status link keeps custom axes and filters`,
+          params.get('tier') === '2' && params.get('hide') === 'scripting' && params.get('x') === 'safety,webTail')
+        await page.goBack()
+        await page.waitForURL(customUrl)
+        recordCheck(`${name}: Back restores the previous filters`,
+          (await page.getByLabel('Minimum safety').inputValue()) === '0' && !(await family.isChecked()))
+        await page.goForward()
+        await page.waitForURL(filteredUrl)
+        recordCheck(`${name}: Forward restores minimum safety`, (await page.getByLabel('Minimum safety').inputValue()) === '2')
+        await page.getByRole('button', { name: 'Reset', exact: true }).click()
+        await page.getByRole('button', { name: 'Filters' }).click()
+      }
+
       if (hop.label === 'Compare -> Playground') {
         const pgCm = await page
           .waitForFunction(() => !!document.querySelector('.editor-host .cm-editor'), undefined, { timeout: 6000 })
