@@ -151,3 +151,8 @@ test desugar_front_items(reparsed_surf.snd) = full_parsed.snd
 let reparsed_full := parse_disp_source(pretty_src)
 test reparsed_full.fst = "Ok"
 test reparsed_full.snd = full_parsed.snd
+
+let literal := s_cat("raw text := ", s_cat(q, s_cat([97, 92, 110, 10, 98], q)))
+let literal_items := parse_disp_surface(literal)
+test literal_items.fst = "Ok"
+test parse_disp_surface(pretty_front_items(literal_items.snd)) = literal_items

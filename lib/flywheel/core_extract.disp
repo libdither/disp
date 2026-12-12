@@ -1816,8 +1816,7 @@ raw core_extract_fo_mod :: {prelude : Tree, core_map : List(Tree), entry_val : T
 raw let ce_prelude_for_art := {pre, art} =>
 	if (pre_as_opt(pre).fst == "Some") { pre }
 	else {
-		let b_as := raw_assoc_lookup(art_all_bindings(art), "b_as")
-		let as_h := if (is_stem(b_as)) { b_as } else { raw_assoc_lookup(art_all_bindings(art), "as") }
+		let as_h := st_pinned_cut(art_all_bindings(art))
 		if (not(is_stem(as_h))) { pre }
 		else {
 			let (tag, groups) := pre

@@ -298,7 +298,9 @@ raw let rec abstract_exports_go := {hyps, exps} =>
 // ---- 2. Guard protocol + binding commit helper (`commit_decl`)
 
 raw let rec expr_is_rec := {e} =>
-	if (e.fst == "Lam") { expr_is_rec(e.snd.snd) } else { e.fst == "Rec" }
+	if (e.fst == "Lam") { expr_is_rec(e.snd.snd) }
+	else if (e.fst == "TypedLam") { expr_is_rec(e.snd.snd.snd) }
+	else { e.fst == "Rec" }
 
 /// A type `{x : A} -> ... -> Eq(a, b)` (or `TEq`): a lemma, cut like a `rec` (`driver.ts` `isEqLemmaTypeExpr`).
 raw let rec ty_is_eq_lemma := {ty, saw_binder, depth} =>
@@ -392,10 +394,7 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_rec_fields, is_
 			let (act_k, check_v) := act_res
 			let did_bind := act_k != "InstallOnly"
 			let as_opt :=
-				if (wants_cut && did_bind && is_stem(ty_opt) && is_stem(st_lookup(bindings, "b_as_apply"))) {
-					let b_as := st_lookup(bindings, "b_as")
-					if (is_stem(b_as)) { b_as } else { st_lookup(bindings, "as") }
-				} else { t }
+				if (wants_cut && did_bind && is_stem(ty_opt)) { st_pinned_cut(bindings) } else { t }
 			let bound_v := if (is_stem(as_opt)) { as_opt.fst(ty_opt.fst, check_v) } else { check_v }
 
 			let bindings1 := if (did_bind) { cons(pair(nm, bound_v), bindings) } else { bindings }
@@ -412,8 +411,14 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_rec_fields, is_
 			let guards1 :=
 				if (is_stem(new_g_opt)) { set_guard(guards, nm, new_g_opt.fst) }
 				else { guards }
-			let ty_entry := pair(pair(nm, bound_v), if (is_stem(opt_ty_e)) { opt_ty_e.fst } else if (is_fork(opt_ty_e)) { opt_ty_e.snd } else { t })
-			let typed := did_bind && (is_stem(opt_ty_e) || is_fork(opt_ty_e))
+			// A guard-approved optimization still has the receiver type of its spec.
+			let decl_ty :=
+				if (is_fork(opt_ty_e)) { t(opt_ty_e.snd) }
+				else if (is_stem(opt_ty_e)) { opt_ty_e }
+				else if (needs_guard && is_stem(existing_g) && check_v != val_tree) { fld_decl_type(bindings, fs_types(fs), nm) }
+				else { t }
+			let ty_entry := pair(pair(nm, bound_v), if (is_stem(decl_ty)) { decl_ty.fst } else { t })
+			let typed := did_bind && is_stem(decl_ty)
 			let types1 := if (typed) { cons(ty_entry, fs_types(fs)) } else { fs_types(fs) }
 			let export_types1 := if (typed && not(is_priv)) { cons(ty_entry, fs_export_types(fs)) } else { fs_export_types(fs) }
 			let owners1 := if (did_bind) { fld_owners_of_bindings([pair(nm, bound_v)], fs_owners(fs)) } else { fs_owners(fs) }
@@ -429,7 +434,12 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_rec_fields, is_
 				} else {
 					cons(delta_export(nm, bound_v), fs_deltas_rev(fs))
 				}
-			let d2 := if (did_bind && is_stem(ty_opt)) { cons(delta_verify(nm), d1) } else { d1 }
+			// Preserve the request so an opener with its own guard can replay it.
+			let requests :=
+				if (needs_guard && is_stem(existing_g) && did_bind && not(is_priv) && check_v != val_tree) {
+					cons(pair("GuardRequest", pair(pair(nm, pair(existing_val, bound_v)), val_tree)), d1)
+				} else { d1 }
+			let d2 := if (did_bind && is_stem(ty_opt)) { cons(delta_verify(nm), requests) } else { requests }
 			// A cut value's core IR is `as(T, ir)`: it rebuilds to exactly `bound_v`, and extraction unwraps it.
 			let bound_cir :=
 				if (is_stem(opt_cir) && is_stem(as_opt)) {
@@ -472,18 +482,73 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_rec_fields, is_
 	}
 }
 
+raw let rec guard_requests := {ds} =>
+	if (ds.is_nil) { [] }
+	else if (ds.head.fst == "GuardRequest") { cons(ds.head, guard_requests(ds.tail)) }
+	else { guard_requests(ds.tail) }
+
+raw let rec open_request := {ds, key, fallback} =>
+	if (ds.is_nil) { fallback }
+	else if (ds.head.fst == "GuardRequest" && ds.head.snd.fst == key) { ds.head.snd.snd }
+	else { open_request(ds.tail, key, fallback) }
+
+// Preserve an incumbent guard even on a same-tree re-export. A different
+// value is a declaration request, and only its guard's result can be bound.
+raw let rec open_guarded := {fs, fields, guards, requests, acc} =>
+	if (fields.is_nil) { pair("Ok", pair(st_rev(acc), guards)) }
+	else if (guards.is_nil) { pair("Ok", pair(st_append(st_rev(acc), fields), guards)) }
+	else {
+		let (nm, val) := fields.head
+		let g := st_lookup(guards, nm)
+		let old := if (is_stem(g)) { st_lookup(fs_bindings(fs), nm) } else { t }
+		if (not(is_stem(g)) || old == t(val)) {
+			open_guarded(fs, fields.tail, guards, requests, cons(fields.head, acc))
+		} else if (is_stem(old) && st_same_mod_cuts(old.fst, val)) {
+			open_guarded(fs, fields.tail, guards, requests, cons(pair(nm, old.fst), acc))
+		} else {
+			let payload := open_request(requests, pair(nm, pair(old, val)), val)
+			let ans := g.fst(old, build_decl_req(fs, t(payload), t, t, false))
+			if (ans.fst != "Ok") { pair("Err", raw_str_concat(["open: '", nm, "' rejected by its guard: ", ans.snd])) }
+			else {
+				let (action, pay) := ans.snd
+				if (action == "Bind") { open_guarded(fs, fields.tail, guards, requests, cons(pair(nm, pay), acc)) }
+				else if (action == "Install") { open_guarded(fs, fields.tail, set_guard(guards, nm, pay), requests, acc) }
+				else if (action == "Both") { open_guarded(fs, fields.tail, set_guard(guards, nm, pay.snd), requests, cons(pair(nm, pay.fst), acc)) }
+				else { pair("Err", "open: invalid guard action") }
+			}
+		}
+	}
+
+raw let rec adopt_guards := {incoming, guards} =>
+	if (incoming.is_nil) { guards }
+	else {
+		let nm := incoming.head.fst
+		let next := if (is_stem(st_lookup(guards, nm))) { guards } else { cons(incoming.head, guards) }
+		adopt_guards(incoming.tail, next)
+	}
+
+// A guard may transform the payload or only install a policy. Do not attach
+// the payload's record fields or extraction recipe to a different tree.
+raw let rec open_metadata := {entries, src, bound} =>
+	if (entries.is_nil || src == bound) { entries }
+	else {
+		let nm := entries.head.fst
+		let rest := open_metadata(entries.tail, src, bound)
+		if (st_lookup(src, nm) == st_lookup(bound, nm)) { cons(entries.head, rest) } else { rest }
+	}
+
 /// Splice a resolved `ModArt` into `fs` for an `open use ...` item.
 /// Barrel files (zero own `Def`/`GuardDef`/`Export`) re-export opened bindings, matching `src/elab/driver.ts`.
-raw let splice_open_art := {fs, path, mod_art, cache_key, rest_items} => {
-	let exps := art_exports(mod_art)
+raw let splice_checked_art := {fs, path, mod_art, cache_key, rest_items, exps, guards} => {
 	let bindings1 := st_splice_bindings(exps, fs_bindings(fs))
 	let exports1 := if (fs_is_barrel(fs)) { st_splice_bindings(exps, fs_exports_rev(fs)) } else { fs_exports_rev(fs) }
-	let rec_meta1 := st_splice_bindings(art_rec_meta(mod_art), fs_rec_meta(fs))
+	let rec_meta1 := st_splice_bindings(open_metadata(art_rec_meta(mod_art), art_exports(mod_art), exps), fs_rec_meta(fs))
 	let cache1 := cons(pair(cache_key, mod_art), fs_mod_cache(fs))
-	let deltas1 := cons(delta_open(path), fs_deltas_rev(fs))
+	let prior := if (fs_is_barrel(fs)) { st_append(guard_requests(art_deltas(mod_art)), fs_deltas_rev(fs)) } else { fs_deltas_rev(fs) }
+	let deltas1 := cons(delta_open(path), prior)
 	let core_map1 := st_merge_core_map(art_core_map(mod_art), fs_core_map(fs))
 	let export_cirs1 :=
-		if (fs_is_barrel(fs)) { st_splice_bindings(art_export_cirs(mod_art), fs_export_cirs(fs)) }
+		if (fs_is_barrel(fs)) { st_splice_bindings(open_metadata(art_export_cirs(mod_art), art_exports(mod_art), exps), fs_export_cirs(fs)) }
 		else { fs_export_cirs(fs) }
 	let types1 := st_append(art_export_types(mod_art), fs_types(fs))
 	let export_types1 :=
@@ -493,7 +558,7 @@ raw let splice_open_art := {fs, path, mod_art, cache_key, rest_items} => {
 		bindings1,
 		exports1,
 		rec_meta1,
-		st_splice_bindings(art_export_guards(mod_art), fs_guards(fs)),
+		adopt_guards(art_export_guards(mod_art), guards),
 		fs_raw_mode(fs),
 		rest_items,
 		fs_pending_verifs(fs),
@@ -511,6 +576,29 @@ raw let splice_open_art := {fs, path, mod_art, cache_key, rest_items} => {
 		fld_owners_of_bindings(exps, fs_owners(fs)),
 		export_types1
 	])
+}
+
+// A checked module may also import the bootstrap version of a dependency.
+// Keep the checked tree when the raw export only erases its cuts.
+raw let rec keep_checked := {bs, fields} =>
+	if (fields.is_nil) { [] }
+	else {
+		let (nm, v) := fields.head
+		let old := st_lookup(bs, nm)
+		let item :=
+			if (is_stem(old) && old.fst != v && st_same_mod_cuts(old.fst, v)) { pair(nm, old.fst) }
+			else { fields.head }
+		cons(item, keep_checked(bs, fields.tail))
+	}
+
+raw let splice_open_art := {fs, path, mod_art, cache_key, rest_items} => {
+	let (is_raw, _fills) := cache_key.snd
+	let fields :=
+		if (is_raw && not(fs_raw_mode(fs))) { keep_checked(fs_bindings(fs), art_exports(mod_art)) }
+		else { art_exports(mod_art) }
+	let checked := open_guarded(fs, fields, fs_guards(fs), art_deltas(mod_art), [])
+	if (checked.fst != "Ok") { checked }
+	else { pair("Ok", splice_checked_art(fs, path, mod_art, cache_key, rest_items, checked.snd.fst, checked.snd.snd)) }
 }
 
 /// Filter top-level items to only `RawBlock`s when loaded via `use raw` (matching `src/elab/driver.ts`).
@@ -628,7 +716,7 @@ raw front_step :: {fs : Tree} -> Tree :=>
 						let hit := st_lookup(fs_mod_cache(fs), cache_key)
 						if (is_stem(hit)) {
 							let fs1 := splice_open_art(fs, path, hit.fst, cache_key, rest)
-							step_emit_item(pair("Open", path), fs1)
+							if (fs1.fst == "Ok") { step_emit_item(pair("Open", path), fs1.snd) } else { step_failed(fs1.snd) }
 						} else {
 							let susp := pair("SuspOpen", pair(path, pair(eff_raw, fills)))
 							let fs1 := fs_set(fs_set(fs, 5, rest), 12, susp)
@@ -639,11 +727,16 @@ raw front_step :: {fs : Tree} -> Tree :=>
 					let hit := st_lookup(fs_rec_meta(fs), pay.snd)
 					if (not(is_stem(hit))) { step_failed("open: unknown record binding") }
 					else {
-						let bindings1 := st_splice_bindings(hit.fst, fs_bindings(fs))
-						let exports1 := if (fs_is_barrel(fs)) { st_splice_bindings(hit.fst, fs_exports_rev(fs)) } else { fs_exports_rev(fs) }
-						let deltas1 := cons(delta_open(pay.snd), fs_deltas_rev(fs))
-						let fs1 := fs_set(fs_set(fs_set(fs_set(fs, 0, bindings1), 1, exports1), 5, rest), 8, deltas1)
-						step_emit_item(pair("Open", pay.snd), fs1)
+						let checked := open_guarded(fs, hit.fst, fs_guards(fs), [], [])
+						if (checked.fst != "Ok") { step_failed(checked.snd) }
+						else {
+							let (exps, guards) := checked.snd
+							let bindings1 := st_splice_bindings(exps, fs_bindings(fs))
+							let exports1 := if (fs_is_barrel(fs)) { st_splice_bindings(exps, fs_exports_rev(fs)) } else { fs_exports_rev(fs) }
+							let deltas1 := cons(delta_open(pay.snd), fs_deltas_rev(fs))
+							let fs1 := fs_set(fs_set(fs_set(fs_set(fs, 0, bindings1), 1, exports1), 5, rest), 8, deltas1)
+							step_emit_item(pair("Open", pay.snd), fs_set(fs1, 3, guards))
+						}
 					}
 				} else { step_failed("open: unsupported target expression") }
 			} else if (tag == "Export") {
@@ -838,8 +931,7 @@ raw front_supply_module :: {fs : Tree, canonical_id : Tree, mod_art : Tree} -> T
 		} else if (susp.fst == "SuspOpen") {
 			let cache_key := susp.snd
 			let path := cache_key.fst
-			let next_fs := splice_open_art(fs, path, mod_art, cache_key, fs_items_rem(fs))
-			pair("Ok", next_fs)
+			splice_open_art(fs, path, mod_art, cache_key, fs_items_rem(fs))
 		} else if (susp.fst == "SuspDef") {
 			let (nm, rest1) := susp.snd
 			let (opt_ty_e, rest2) := rest1

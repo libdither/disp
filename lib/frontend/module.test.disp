@@ -105,3 +105,13 @@ test nv5r_pay.fst.head.fst = "id"
 let raw_cfg := mk_front_config(true, [], false, [], [])
 let done5r := front_run_local(front_start_source(raw_cfg, raw_ann_src).snd)
 test done5r.fst = "Done"
+
+// A fresh open must respect the incumbent guard, including the same-tree case.
+let guarded_dep := front_run_local(front_start_source(base_cfg, "x := t(t)").snd)
+let guarded_open := front_run_local(front_start_source(base_cfg, s_cat(freeze_src, s_cat("open use ", s_cat(q, s_cat("dep.disp", q))))).snd)
+test guarded_open.fst = "NeedFile"
+let waiting_guard := guarded_open.snd
+test front_supply_module(waiting_guard.snd, "dep.disp", guarded_dep.snd).fst = "Err"
+let same_dep := front_run_local(front_start_source(base_cfg, "x := t").snd)
+let dup := front_supply_module(waiting_guard.snd, "dep.disp", same_dep.snd)
+test dup.fst = "Ok"

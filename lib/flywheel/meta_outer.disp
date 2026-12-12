@@ -217,9 +217,11 @@ raw meta_outer_eval_spec := {base_handles, require_cert, spend_llm_calls, spec, 
 		let (results, next_states, score_parts, _inner_llm, _inst_cnt) := rr
 		let spend_part := pair(1, Score.ok(raw_nat_add(1, raw_nat_mul(10, spend_llm_calls))))
 		let total_score := Score.total(cons(spend_part, score_parts))
-		let (tot_cyc, tot_bytes, all_cert) := meta_sum_results(U64.zero, 0, true, results)
+		let complete := not(heldout_targets.is_nil) && raw_len(results) == raw_len(heldout_targets)
+		let (tot_cyc, tot_bytes, all_cert) := meta_sum_results(U64.zero, 0, complete, results)
 		let err_msg :=
-			if (total_score.fst != "Some") { "held-out target scored +inf (trap or cert failure)" }
+			if (not(complete)) { "incomplete held-out evaluation" }
+			else if (total_score.fst != "Some") { "held-out target scored +inf (trap or cert failure)" }
 			else if (require_cert && not(all_cert)) { "held-out target not certified" }
 			else { "" }
 		let final_score := if (err_msg == "") { total_score } else { Score.inf }
@@ -432,27 +434,16 @@ raw let rec meta_eval_spec_cands_go := {base_handles, require_cert, min_improve_
 		meta_eval_spec_cands_go(base_handles, require_cert, min_improve_pct, heldout_targets, next_best, next_rej, cands.tail)
 	}
 
-raw let rec meta_install_heldout_winners := {require_cert, acc, states} =>
+raw let rec meta_install_heldout_winners := {tools, acc, states} =>
 	if (states.is_nil) { IO.pure(acc) }
 	else {
 		let st := states.head
-		let tgt := MetaTargetState.target(st)
-		let inc_opt := MetaTargetState.inc_opt(st)
-		let fn_handle := MetaTarget.fn_handle(tgt)
-		let arity := MetaTarget.arity(tgt)
-		if (inc_opt.fst != "Some" || is_leaf(fn_handle)) {
-			meta_install_heldout_winners(require_cert, acc, states.tail)
-		} else {
-			let win := inc_opt.snd
-			let wcert := MetaWinner.cert(win)
-			if (require_cert && not(wcert)) {
-				meta_install_heldout_winners(require_cert, acc, states.tail)
-			} else {
-				let cert_str := if (wcert) { "kernel-certified" } else { "bounded-exhaustive" }
-				ir <- IO.install_x86(fn_handle, MetaWinner.bytes(win), MetaWinner.tconsts(win), arity, cert_str)
-				let acc1 := if (ir.fst == "Ok") { succ(acc) } else { acc }
-				meta_install_heldout_winners(require_cert, acc1, states.tail)
-			}
+		let inc := MetaTargetState.inc_opt(st)
+		if (inc.fst != "Some") { meta_install_heldout_winners(tools, acc, states.tail) }
+		else {
+			ir <- meta_install_checked(tools, MetaTargetState.target(st), inc.snd)
+			let next := if (ir.fst == "Ok") { succ(acc) } else { acc }
+			meta_install_heldout_winners(tools, next, states.tail)
 		}
 	}
 
@@ -465,7 +456,7 @@ raw let rec meta_outer_loop_go := {
 		let install_live := MetaOuterConfig.install_live(ocfg)
 		let inc_states := MetaOuterEval.states(inc_eval)
 		inst_cnt <-
-			if (install_live) { meta_install_heldout_winners(require_cert, 0, inc_states) }
+			if (install_live && (not(require_cert) || MetaOuterEval.all_cert(inc_eval))) { meta_install_heldout_winners(meta_spec_to_tools(base_handles, inc_spec), 0, inc_states) }
 			else { IO.pure(0) }
 		IO.pure(pair(inc_spec, pair(inc_eval, pair(promoted_cnt, pair(rollback_cnt, pair(llm_calls, pair(inst_cnt, raw_rev(reports_rev))))))))
 	} else {

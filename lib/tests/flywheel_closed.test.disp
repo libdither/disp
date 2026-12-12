@@ -83,3 +83,25 @@ test StandaloneCli.self_play(parsed_cli) = true
 test StandaloneCli.force_rebuild(parsed_cli) = true
 test StandaloneCli.self_rebuild(parsed_cli) = pair("Some", "/tmp/disp-s2")
 test StandaloneCli.rounds(parsed_cli) = pair("Some", 3)
+
+// Empirical checks must cover the entire nonempty sample set.
+test meta_check_spec_samples(spec_double, [], []).fst = "Incomplete"
+test meta_check_spec_samples(spec_double, [[0], [3]], [0]).fst = "Incomplete"
+test meta_check_spec_samples(spec_double, [[0]], [0, 6]).fst = "Incomplete"
+
+// A certified bit cannot rescue stale bytes, constants, an ABI mismatch or a missing base.
+let reject_view := {_m, _b, _c} => false
+let raw_only := meta_tools(x86_emit_fo_mod, t, t, t, t, reject_view, reject_view, reject_view, t)
+let div_art := x86_emit_fo_mod(mod_divu)
+let view_candidate := {code, constants, cert} => meta_winner("raw", mod_divu, "", code, constants, U64.zero, cert)
+let div_target := {arity, cert} => meta_target("div", t(t), arity, mod_divu, "", [[1, 1]], 1, cert)
+let view_ok := view_candidate(div_art.fst, div_art.snd, true)
+test meta_checked_view(raw_only, div_target(2, true), view_ok).fst = "Ok"
+test meta_checked_view(raw_only, div_target(1, true), view_ok).fst = "Err"
+test meta_checked_view(raw_only, div_target(2, false), view_ok).fst = "Err"
+let wrong_code := view_candidate(cons(0, div_art.fst), div_art.snd, true)
+let wrong_consts := view_candidate(div_art.fst, cons(t, div_art.snd), true)
+let sample_only := view_candidate(div_art.fst, div_art.snd, false)
+test meta_checked_view(raw_only, div_target(2, true), wrong_code).fst = "Err"
+test meta_checked_view(raw_only, div_target(2, true), wrong_consts).fst = "Err"
+test meta_checked_view(raw_only, div_target(2, true), sample_only).fst = "Err"

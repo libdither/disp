@@ -77,6 +77,24 @@ raw let rec settings_lookup := {settings, key} =>
 		else { settings_lookup(rest, key) }
 	} else { pair("None", t) }
 
+raw let env_with_type := {env, nm, ty} =>
+	pair("Env", [env_bindings(env), env_rec_meta(env), env_raw_mode(env), env_types(env),
+		env_owners(env), cons(pair(nm, t(ty)), env_ltys(env)), env_params(env)])
+
+raw let try_method := {bs, ty} => {
+	let owner := ty_name(ty)
+	if (is_stem(owner)) {
+		let nm := fld_qualified(owner.fst, "and_then")
+		if (is_stem(raw_assoc_lookup(bs, nm))) { pair("Ok", nm) }
+		else { pair("Err", raw_str_concat(["'?' requires ", nm])) }
+	} else {
+		let opt := is_stem(raw_assoc_lookup(bs, "Option.and_then"))
+		let res := is_stem(raw_assoc_lookup(bs, "Result.and_then"))
+		if (opt != res) { pair("Ok", if (opt) { "Option.and_then" } else { "Result.and_then" }) }
+		else { pair("Err", "'?' on value of unknown type") }
+	}
+}
+
 /// Resolve a sugar vocabulary name through `elab_settings` first, then bare scope binding.
 raw elab_sugar_lookup :: {env : Tree, name : Tree} -> Tree :=> {
 	let bs := env_bindings(env)
@@ -221,19 +239,20 @@ raw mutual {
 			expr_mentions(nm, pay.fst) || expr_mentions(nm, pay.snd)
 		} else if (tag == "Lam" || tag == "Rec") {
 			if (pay.fst == nm) { false } else { expr_mentions(nm, pay.snd) }
-		} else if (tag == "Pi" || tag == "PiEnd") {
+		} else if (tag == "Pi" || tag == "PiEnd" || tag == "TypedLam") {
 			let (pnm, dc) := pay
 			expr_mentions(nm, dc.fst) || pnm != nm && expr_mentions(nm, dc.snd)
 		} else if (tag == "Field") {
 			expr_mentions(nm, pay.fst)
-		} else if (tag == "If") {
+		} else if (tag == "If" || tag == "TryIf") {
 			let (c, te) := pay
 			expr_mentions(nm, c) || expr_mentions(nm, te.fst) || expr_mentions(nm, te.snd)
 		} else if (tag == "BinOp") {
 			let (_, lr) := pay
 			expr_mentions(nm, lr.fst) || expr_mentions(nm, lr.snd)
-		} else if (tag == "Let") {
-			let (lnm, vb) := pay
+		} else if (tag == "Let" || tag == "TryBind" || tag == "TypedLet") {
+			let (lnm, rest) := pay
+			let vb := if (tag == "TypedLet") { rest.snd } else { rest }
 			expr_mentions(nm, vb.fst) || lnm != nm && expr_mentions(nm, vb.snd)
 		} else if (tag == "List") {
 			expr_list_mentions(nm, pay)
@@ -863,9 +882,48 @@ raw mutual {
 				}
 			}
 		}
-		else if (tag == "Lam") {
-			let (nm, b_e) := pay
-			let rb := elab_one(env_bind_local(env, nm), cons(nm, bound), b_e, deps)
+		else if (tag == "TryBind") {
+			let (nm, value, body) := pay
+			let bs := env_bindings(env)
+			let ty := fld_type_of(bs, env_types(env), env_owners(env), env_ltys(env), bound, value)
+			let method := try_method(bs, ty)
+			if (method.fst != "Ok") { method }
+			else {
+				let head := pair("App", pair(pair("Var", method.snd), value))
+				let u := if (is_stem(ty)) { ty_unwrap(ty.fst) } else { pair("Var", "") }
+				let cont :=
+					if (u.fst == "App") {
+						let (ctor, last) := u.snd
+						let inner := if (ctor.fst == "App") { let (_, first) := ctor.snd; first } else { last }
+						pair("TypedLam", pair(nm, pair(inner, body)))
+					} else { pair("Lam", pair(nm, body)) }
+				elab_one(env, bound, pair("App", pair(head, cont)), deps)
+			}
+		}
+		else if (tag == "TryIf") { elab_one(env, bound, pair("If", pay), deps) }
+		else if (tag == "TypedLet") {
+			let (nm, ty, v, b) := pay
+			let params := fld_param_types(ty, v)
+			let ve := mk_elab_env_typed(env_bindings(env), env_rec_meta(env), env_raw_mode(env), env_types(env), env_owners(env), params)
+			let padded := pair("Env", raw_list_set_at(ve.snd, 5, env_ltys(env)))
+			let rv := elab_one(padded, bound, v, deps)
+			if (rv.fst != "Ok") { rv }
+			else {
+				let (vc, d1) := rv.snd
+				let rb := elab_one(env_with_type(env, nm, ty), cons(nm, bound), b, d1)
+				if (rb.fst != "Ok") { rb }
+				else {
+					let (bc, d2) := rb.snd
+					pair("Ok", pair(cir_app(cir_lam(nm, bc), vc), d2))
+				}
+			}
+		}
+		else if (tag == "Lam" || tag == "TypedLam") {
+			let (nm, rest) := pay
+			let b_e := if (tag == "Lam") { rest } else { rest.snd }
+			let scoped := env_bind_local(env, nm)
+			let local_env := if (tag == "Lam") { scoped } else { env_with_type(scoped, nm, rest.fst) }
+			let rb := elab_one(local_env, cons(nm, bound), b_e, deps)
 			if (rb.fst != "Ok") { rb }
 			else {
 				let (bc, d1) := rb.snd
@@ -879,7 +937,14 @@ raw mutual {
 		else if (tag == "Let") {
 			let (nm, vb) := pay
 			let (v_e, b_e) := vb
-			elab_one(env, bound, pair("App", pair(pair("Lam", pair(nm, b_e)), v_e)), deps)
+			// Carry a known result type across the binding for chained field dispatch.
+			let inferred :=
+				if (env_raw_mode(env)) { t }
+				else { fld_type_of(env_bindings(env), env_types(env), env_owners(env), env_ltys(env), bound, v_e) }
+			let body :=
+				if (is_stem(inferred)) { pair("TypedLam", pair(nm, pair(inferred.fst, b_e))) }
+				else { pair("Lam", pair(nm, b_e)) }
+			elab_one(env, bound, pair("App", pair(body, v_e)), deps)
 		}
 		else if (tag == "LetPair") {
 			let (ab, vb) := pay
@@ -1109,35 +1174,38 @@ raw mutual {
 						// function (UFCS), the latest `T.fld` (`__method__`), else the record cut `recv (acc fld)`.
 						let bs := env_bindings(env)
 						let rty := if (fld_any_owner(env_owners(env), fld)) { fld_type_of(bs, env_types(env), env_owners(env), env_ltys(env), bound, recv_e) } else { t }
-						let po := fld_pick_owner(bs, env_owners(env), ty_name(rty), fld, false, false)
-						let callee :=
-							if (is_stem(po.snd)) {
-								let owner_opt := po.snd
-								let q := fld_qualified(owner_opt.fst, fld)
-								let acc := assoc_find(bs, q)
-								pair("Some", pair(cir_lit(acc.snd), cons(dep_read_bind(q, acc.snd), deps)))
-							} else {
-								let dot_h := elab_sugar_lookup(env, "dot")
-								if (dot_h.fst == "Some") {
-									pair("Some", pair(cir_app(cir_lit(dot_h.snd), cir_lit(fld)), cons(dep_read_sugar("dot", dot_h.snd), deps)))
+						let po := fld_pick_owner(bs, env_owners(env), ty_name(rty), fld, not(env_raw_mode(env)), false)
+						if (po.fst != "Ok") { po }
+						else {
+							let callee :=
+								if (is_stem(po.snd)) {
+									let owner_opt := po.snd
+									let q := fld_qualified(owner_opt.fst, fld)
+									let acc := assoc_find(bs, q)
+									pair("Some", pair(cir_lit(acc.snd), cons(dep_read_bind(q, acc.snd), deps)))
 								} else {
-									let top_fn := assoc_find(bs, fld)
-									if (top_fn.fst == "Some") { pair("Some", pair(cir_lit(top_fn.snd), cons(dep_read_bind(fld, top_fn.snd), deps))) }
-									else {
-										let meth_hit := assoc_find(env_rec_meta(env), pair("__method__", fld))
-										if (meth_hit.fst == "Some") { pair("Some", pair(cir_lit(meth_hit.snd), deps)) }
-										else { pair("None", pair(t, deps)) }
+									let dot_h := elab_sugar_lookup(env, "dot")
+									if (dot_h.fst == "Some") {
+										pair("Some", pair(cir_app(cir_lit(dot_h.snd), cir_lit(fld)), cons(dep_read_sugar("dot", dot_h.snd), deps)))
+									} else {
+										let top_fn := assoc_find(bs, fld)
+										if (top_fn.fst == "Some") { pair("Some", pair(cir_lit(top_fn.snd), cons(dep_read_bind(fld, top_fn.snd), deps))) }
+										else {
+											let meth_hit := assoc_find(env_rec_meta(env), pair("__method__", fld))
+											if (meth_hit.fst == "Some") { pair("Some", pair(cir_lit(meth_hit.snd), deps)) }
+											else { pair("None", pair(t, deps)) }
+										}
 									}
 								}
+							let (callee_tag, callee_pay) := callee
+							let (callee_c, callee_deps) := callee_pay
+							let rr := elab_one(env, bound, recv_e, callee_deps)
+							if (rr.fst != "Ok") { rr }
+							else {
+								let (rc, d1) := rr.snd
+								if (callee_tag == "Some") { pair("Ok", pair(cir_app(callee_c, rc), d1)) }
+								else { pair("Ok", pair(cir_app(rc, cir_lit(pair(fld, t))), d1)) }
 							}
-						let (callee_tag, callee_pay) := callee
-						let (callee_c, callee_deps) := callee_pay
-						let rr := elab_one(env, bound, recv_e, callee_deps)
-						if (rr.fst != "Ok") { rr }
-						else {
-							let (rc, d1) := rr.snd
-							if (callee_tag == "Some") { pair("Ok", pair(cir_app(callee_c, rc), d1)) }
-							else { pair("Ok", pair(cir_app(rc, cir_lit(pair(fld, t))), d1)) }
 						}
 					}
 				}

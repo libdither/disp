@@ -118,9 +118,9 @@ raw let mut_make_wrapper := {mut_nm, tag_e, arity} => {
 }
 
 raw let rec mut_peel_lams := {e, ps_rev} =>
-	if (e.fst == "Lam") {
-		let (nm, body) := e.snd
-		mut_peel_lams(body, [nm, ...ps_rev])
+	if (e.fst == "Lam" || e.fst == "TypedLam") {
+		let (nm, rest) := e.snd
+		mut_peel_lams(if (e.fst == "Lam") { rest } else { rest.snd }, [nm, ...ps_rev])
 	} else { (raw_rev(ps_rev), e) }
 
 raw let rec mut_flatten_app := {e, acc} =>
@@ -198,22 +198,27 @@ raw mutual {
 		} else if (tag == "Lam") {
 			let (nm, b) := pay
 			("Lam", (nm, mut_subst_e(targets, [nm, ...sh], b)))
+		} else if (tag == "TypedLam") {
+			let (nm, ty, b) := pay
+			(tag, (nm, (ty, mut_subst_e(targets, [nm, ...sh], b))))
 		} else if (tag == "Rec") {
 			let (nm, b) := pay
 			("Rec", (nm, mut_subst_e(targets, [nm, ...sh], b)))
-		} else if (tag == "Let") {
-			let (nm, vb) := pay
+		} else if (tag == "Let" || tag == "TypedLet" || tag == "TryBind") {
+			let (nm, rest) := pay
+			let vb := if (tag == "TypedLet") { rest.snd } else { rest }
 			let (v, b) := vb
-			("Let", (nm, (mut_subst_e(targets, sh, v), mut_subst_e(targets, [nm, ...sh], b))))
+			let sub := (mut_subst_e(targets, sh, v), mut_subst_e(targets, [nm, ...sh], b))
+			(tag, (nm, if (tag == "TypedLet") { (rest.fst, sub) } else { sub }))
 		} else if (tag == "LetPair") {
 			let (ab, vb) := pay
 			let (a, b_nm) := ab
 			let (v, body) := vb
 			("LetPair", (ab, (mut_subst_e(targets, sh, v), mut_subst_e(targets, [a, b_nm, ...sh], body))))
-		} else if (tag == "If") {
+		} else if (tag == "If" || tag == "TryIf") {
 			let (c, te) := pay
 			let (th, el) := te
-			("If", (mut_subst_e(targets, sh, c), (mut_subst_e(targets, sh, th), mut_subst_e(targets, sh, el))))
+			(tag, (mut_subst_e(targets, sh, c), (mut_subst_e(targets, sh, th), mut_subst_e(targets, sh, el))))
 		} else if (tag == "Match") {
 			let (scrut_e, arms) := pay
 			("Match", (mut_subst_e(targets, sh, scrut_e), mut_subst_arms(targets, sh, arms)))

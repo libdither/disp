@@ -246,6 +246,42 @@ raw let rec meta_bench_samples_go := {code_bytes, tconsts, outs_rev, cyc_acc, sa
 		}
 	}
 
+/// Recheck the actual winner at both live and persistent installation boundaries.
+/// Bind the calling convention, semantic rewrite, machine bytes and constant table together.
+raw meta_checked_view := {tools, target, winner} => {
+	let base := MetaTarget.fo_mod(target)
+	let cand := MetaWinner.fo_mod(winner)
+	let fn_h := MetaTarget.fn_handle(target)
+	let arity := MetaTarget.arity(target)
+	let bytes := MetaWinner.bytes(winner)
+	let tcs := MetaWinner.tconsts(winner)
+	let verify_opt := MetaTools.verify_opt(tools)
+	let (_tag, fns, entry) := cand
+	if (not(MetaTarget.base_cert(target)) || not(MetaWinner.cert(winner)) || is_leaf(fn_h)) { pair("Err", "missing evidence") }
+	else if (bytes.is_nil || is_zero(arity) || not(nat_le(arity, 6)) || not(nat_lt(entry, raw_len(fns)))) { pair("Err", "invalid view") }
+	else {
+		let (_fn, sig, _body) := raw_nth(fns, entry)
+		if (sig.fst != arity) { pair("Err", "wrong arity") }
+		else if (cand != base && verify_opt(base, cand, meta_id_remap(base)) != true &&
+			not(fw_verify_alg_equiv(verify_opt, base, cand)) && not(fw_verify_linmem_opt(verify_opt, base, cand))) {
+			pair("Err", "unverified replacement")
+		} else if (MetaTools.emit_raw(tools)(cand) == pair(bytes, tcs) ||
+			MetaTools.verify_x86(tools)(cand, bytes, tcs) == true ||
+			MetaTools.verify_x86_memo(tools)(cand, bytes, tcs) == true) {
+			pair("Ok", pair(fn_h, pair(arity, pair(tcs, bytes))))
+		} else { pair("Err", "unverified bytes or constants") }
+	}
+}
+
+raw meta_install_checked := {tools, target, winner} => {
+	let checked := meta_checked_view(tools, target, winner)
+	if (checked.fst != "Ok") { IO.pure(checked) }
+	else {
+		let (fn_h, arity, tcs, bytes) := checked.snd
+		IO.install_x86(fn_h, bytes, tcs, arity, "kernel-certified")
+	}
+}
+
 /// Benchmark `code_bytes` + `tconsts` across all `samples` via `IO.bench_x86_tree`.
 /// Returns `IO(Ok(pair(outputs, total_cycles_u64)) | Err(reason))`.
 raw meta_bench_samples := {code_bytes, tconsts, samples} =>
@@ -757,7 +793,6 @@ raw meta_optimize_target := {tools, cfg, t_state} => {
 	let prev_inst := MetaTargetState.installed(t_state)
 	let name := MetaTarget.name(target)
 	let fn_handle := MetaTarget.fn_handle(target)
-	let arity := MetaTarget.arity(target)
 	let base_mod := MetaTarget.fo_mod(target)
 	let disp_src := MetaTarget.disp_src(target)
 	let samples := MetaTarget.samples(target)
@@ -805,13 +840,13 @@ raw meta_optimize_target := {tools, cfg, t_state} => {
 			let win_score :=
 				if (require_cert && not(win_cert)) { Score.inf }
 				else { Score.ok(meta_u64_to_score_nat(win_cyc)) }
-			let cert_str := if (win_cert) { "kernel-certified" } else { "bounded-exhaustive" }
-			let unchanged_inc := kept_inc && prev_inst && win_bytes == init_bytes
+			let cert_str := if (win_cert) { "kernel-certified" } else { "sample-only" }
+			let unchanged_inc := kept_inc && prev_inst && win_bytes == init_bytes && win_tc == MetaWinner.tconsts(init_best)
 			inst_ok <-
 				if (unchanged_inc) {
 					IO.pure(true)
-				} else if (install_live && not(is_leaf(fn_handle)) && (win_cert || not(require_cert))) {
-					ir <- IO.install_x86(fn_handle, win_bytes, win_tc, arity, cert_str)
+				} else if (install_live && not(is_leaf(fn_handle)) && win_cert) {
+					ir <- meta_install_checked(tools, target, win)
 					IO.pure(ir.fst == "Ok")
 				} else {
 					IO.pure(false)
@@ -985,7 +1020,8 @@ raw export Record.new("SpecTarget", {
 raw meta_spec_target := SpecTarget.new
 
 raw let rec meta_check_spec_samples_go := {spec_pred, samples, outs, idx} =>
-	if (samples.is_nil || outs.is_nil) { pair("Ok", t) }
+	if (samples.is_nil && outs.is_nil && not(is_zero(idx))) { pair("Ok", t) }
+	else if (samples.is_nil || outs.is_nil) { pair("Incomplete", idx) }
 	else if (spec_pred(samples.head, outs.head) == true) {
 		meta_check_spec_samples_go(spec_pred, samples.tail, outs.tail, succ(idx))
 	} else {
@@ -1028,7 +1064,8 @@ raw meta_eval_spec_cand := {tools, require_cert, spec_tgt, lbl, disp_src, ce_poo
 				} else {
 					let (outs, cyc) := br.snd
 					let chk := meta_check_spec_samples(spec_pred, all_samples, outs)
-					if (chk.fst != "Ok") {
+					if (chk.fst == "Incomplete") { IO.pure(pair("Err", pair("incomplete sample set", ce_pool))) }
+					else if (chk.fst != "Ok") {
 						let (bad_idx, (bad_args, bad_out)) := chk.snd
 						let ce1 := if (raw_mem(ce_pool, bad_args)) { ce_pool } else { cons(bad_args, ce_pool) }
 						let msg := raw_str_concat([
@@ -1037,7 +1074,8 @@ raw meta_eval_spec_cand := {tools, require_cert, spec_tgt, lbl, disp_src, ce_poo
 						])
 						IO.pure(pair("Err", pair(msg, ce1)))
 					} else {
-						IO.pure(pair("Ok", pair(MetaWinner.new(lbl, cmod, disp_src, bytes, tcs, cyc, tv_ok), ce_pool)))
+						if (require_cert) { IO.pure(pair("Err", pair("sample agreement lacks a semantic proof", ce_pool))) }
+						else { IO.pure(pair("Ok", pair(MetaWinner.new(lbl, cmod, disp_src, bytes, tcs, cyc, false), ce_pool))) }
 					}
 				}
 			}
@@ -1128,29 +1166,24 @@ raw let rec meta_synth_llm_go := {tools, cfg, spec_tgt, best_opt, ce_pool, failu
 
 /// Checked-spec synthesis driver: races candidate Disp implementations (enumerated `init_cands` +
 /// optional LLM CEGIS rounds), filters strictly through `spec_pred` & x86 TV cert (`verify_x86`),
-/// scores via `Score.total`, and optionally installs the winner live via `IO.install_x86`.
+/// scores via `Score.total`. Sample-only winners cannot be installed.
 raw meta_synth_from_spec := {tools, cfg, spec_tgt, init_cands} => {
 	let require_cert := MetaConfig.require_cert(cfg)
-	let install_live := MetaConfig.install_live(cfg)
+	_ <- if (MetaConfig.install_live(cfg) && not(is_leaf(SpecTarget.fn_handle(spec_tgt)))) {
+		IO.eprint("spec synthesis: sample-only candidates cannot be installed")
+	} else { IO.pure(t) }
 	let seed_src := SpecTarget.seed_src(spec_tgt)
 	let all_cands := if (seed_src == "") { init_cands } else { cons(pair("seed", seed_src), init_cands) }
 	r0 <- meta_synth_cands_go(tools, require_cert, spec_tgt, pair("None", t), [], [], all_cands)
 	let (b0, (ce0, fails0)) := r0
 	r1 <- meta_synth_llm_go(tools, cfg, spec_tgt, b0, ce0, fails0, 0)
 	let (best_opt, (ce1, fails1)) := r1
-	let fn_handle := SpecTarget.fn_handle(spec_tgt)
-	let arity := SpecTarget.arity(spec_tgt)
 	let w_part := if (is_zero(SpecTarget.weight(spec_tgt))) { 1 } else { SpecTarget.weight(spec_tgt) }
 	if (best_opt.fst != "Some") {
 		IO.pure(pair(best_opt, pair(Score.inf, pair(ce1, fails1))))
 	} else {
 		let win := best_opt.snd
 		let sc := Score.total([pair(w_part, Score.ok(meta_u64_to_score_nat(MetaWinner.cyc(win))))])
-		_ <-
-			if (install_live && not(is_leaf(fn_handle)) && (MetaWinner.cert(win) || not(require_cert))) {
-				let cert_str := if (MetaWinner.cert(win)) { "kernel-certified" } else { "spec-verified" }
-				IO.install_x86(fn_handle, MetaWinner.bytes(win), MetaWinner.tconsts(win), arity, cert_str)
-			} else { IO.pure(pair("Ok", t)) }
 		IO.pure(pair(best_opt, pair(sc, pair(ce1, fails1))))
 	}
 }

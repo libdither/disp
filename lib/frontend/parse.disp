@@ -91,8 +91,14 @@ raw let ident_to_expr := {txt} => {
 	fold_fields(base, parts.tail)
 }
 
-raw let rec p_param_names := {ps} =>
-	if (ps == []) { [] } else { [ps.head.fst, ...p_param_names(ps.tail)] }
+raw let rec p_wrap_params := {ps, body} =>
+	if (ps.is_nil) { body }
+	else {
+		let (nm, ty) := ps.head
+		let rest := p_wrap_params(ps.tail, body)
+		if (is_stem(ty)) { ("TypedLam", (nm, (ty.fst, rest))) }
+		else { ("Lam", (nm, rest)) }
+	}
 
 raw let rec p_wrap_pis := {ps, cod} =>
 	if (ps == []) { cod }
@@ -276,7 +282,11 @@ raw let is_postfix_sum_start := {after_lt} =>
 
 raw let rec p_postfix_loop :: {p_args : Tree, p_brace : Tree, p_sum : Tree} -> {st : Tree} -> Tree :=> {
 	let (e, toks) := st
-	if (is_sym(toks, "(") && !has_nl_before(toks.head) && !is_tup_bind_start(toks)) {
+	if (is_sym(toks, "?")) {
+		// The offset makes nested continuation binders unique. '?' cannot start an identifier.
+		let nm := cons(63, raw_nat_to_str(raw_nth(toks.head.snd, 4)))
+		p_postfix_loop((("Try", (nm, e)), toks.tail))
+	} else if (is_sym(toks, "(") && !has_nl_before(toks.head) && !is_tup_bind_start(toks)) {
 		if (is_sym(toks.tail, ")")) { p_postfix_loop((("App", (e, ("Leaf", t))), toks.tail.tail)) }
 		else {
 			let ra := p_args(toks.tail)
@@ -650,7 +660,7 @@ raw mutual {
 			ps <- p_params
 			sym("=>")
 			body <- p_expr
-			pure(wrap_lams_p(p_param_names(ps), body))
+			pure(p_wrap_params(ps, body))
 		} else if (kind == "pi") {
 			ps <- p_params
 			sym("->")
@@ -750,10 +760,14 @@ raw mutual {
 				pure(("LetTup", (nms, (v_e, b_e))))
 			} else {
 				nm <- ident
-				(_, v_e) <- p_binding_rhs(p_expr, nm, is_rec)
+				(ty, v_e) <- p_binding_rhs(p_expr, nm, is_rec)
 				skip_semi
 				b_e <- p_block
-				pure(("Let", (nm, (v_e, b_e))))
+				if (is_leaf(ty)) { pure(("Let", (nm, (v_e, b_e)))) }
+				else {
+					let declared := if (is_stem(ty)) { ty.fst } else { ty.snd }
+					pure(("TypedLet", (nm, (declared, (v_e, b_e)))))
+				}
 			}
 		} else if (is_incdec_stmt(toks)) {
 			nm <- eat
@@ -867,8 +881,7 @@ raw mutual {
 			sym("->")
 			ty_e <- p_expr
 			let ty_nm := if (ty_e.fst == "Var") { ty_e.snd } else { ctor_nm }
-			let fnames := p_param_names(ps)
-			pure(("RecordDecl", (ctor_nm, (ty_nm, fnames))))
+			pure(("RecordDecl", (ctor_nm, (ty_nm, ps))))
 		} else if (is_kw(toks, "impl") && peek_k(toks.tail) == "id") {
 			eat
 			ns_nm <- read_decl_name

@@ -96,14 +96,28 @@ raw let rec mk_pos_get_expr := {idx, total, cur_e} =>
 	else if (idx == 0) { ("Field", (cur_e, "fst")) }
 	else { mk_pos_get_expr(idx - 1, total - 1, ("Field", (cur_e, "snd"))) }
 
-raw let rec mk_record_getters := {ty_nm, fnames, idx, total} =>
-	if (fnames == []) { [] }
+raw let rec record_param_names := {ps} =>
+	if (ps == []) { [] } else { [ps.head.fst, ...record_param_names(ps.tail)] }
+
+raw let rec record_constructor_type := {ps, result} =>
+	if (ps.is_nil) { result }
 	else {
-		let fnm := fnames.head
+		let (_, slot) := ps.head
+		let ty := if (is_stem(slot)) { slot.fst } else { ("Var", "Tree") }
+		("Arrow", (ty, record_constructor_type(ps.tail, result)))
+	}
+
+// Record fields are dispatch metadata, like a :: annotation. Both names
+// must carry the result type so a chain can resolve the following field.
+raw let rec mk_record_getters := {ty_nm, ps, idx, total} =>
+	if (ps == []) { [] }
+	else {
+		let (fnm, slot) := ps.head
 		let get_fn := ("Lam", ("__r", mk_pos_get_expr(idx, total, ("Var", "__r"))))
 		let full_nm := ty_nm ++ [46, ...fnm]
-		let rest := mk_record_getters(ty_nm, fnames.tail, idx + 1, total)
-		[("Def", (full_nm, (t, get_fn))), ("Def", (fnm, (t, get_fn))), ...rest]
+		let ty := if (is_stem(slot)) { (t, ("Arrow", (("Var", ty_nm), slot.fst))) } else { t }
+		let rest := mk_record_getters(ty_nm, ps.tail, idx + 1, total)
+		[("Def", (full_nm, (ty, get_fn))), ("Def", (fnm, (ty, get_fn))), ...rest]
 	}
 
 raw let rec prefix_impl_items := {ns, items} =>
@@ -251,6 +265,29 @@ raw let rec data_handler_pis := {r_var, vs} =>
 
 // ---- 3. `desugar_front_expr` (`FrontSyntax` expression -> core `FrontExpr`)
 
+// Bubble short-circuiting binds through expression contexts, stopping at
+// lambdas. A conditional keeps the continuation inside its chosen branch.
+raw let has_try := {e} => e.fst == "TryBind" || e.fst == "TryIf"
+
+raw let rec try_plug := {e, frame} => {
+	let (tag, arg) := frame
+	if (e.fst == "TryBind") {
+		let (nm, value, rest) := e.snd
+		if (tag == "Let" && rest == ("Var", nm)) { ("TryBind", (arg.fst, (value, arg.snd))) }
+		else { ("TryBind", (nm, (value, try_plug(rest, frame)))) }
+	} else if (e.fst == "TryIf") {
+		let (c, a, b) := e.snd
+		("TryIf", (c, (try_plug(a, frame), try_plug(b, frame))))
+	} else if (tag == "Try") { ("TryBind", (arg, (e, ("Var", arg)))) }
+	else if (tag == "Field") { ("Field", (e, arg)) }
+	else if (tag == "Let") { ("Let", (arg.fst, (e, arg.snd))) }
+	else if (tag == "If") { (if (has_try(arg.fst) || has_try(arg.snd)) { "TryIf" } else { "If" }, (e, arg)) }
+	else if (tag == "Right") {
+		let (op, left) := arg
+		if (op == "App" || op == "Pipe") { (op, (left, e)) } else { ("BinOp", (op, (left, e))) }
+	} else { try_plug(arg, ("Right", (tag, e))) }
+}
+
 raw mutual {
 	let desugar_expr_list := {es} =>
 		if (es == []) { [] } else { [desugar_front_expr(es.head), ...desugar_expr_list(es.tail)] }
@@ -331,16 +368,21 @@ raw mutual {
 			lower_arrow_def("__anon", is_rec, opt_ty, desugar_front_expr(raw_val))
 		} else if (tag == "App") {
 			let (f, x) := pay
-			("App", (desugar_front_expr(f), desugar_front_expr(x)))
+			try_plug(desugar_front_expr(f), ("App", desugar_front_expr(x)))
+		} else if (tag == "Try") {
+			try_plug(desugar_front_expr(pay.snd), ("Try", pay.fst))
+		} else if (tag == "TypedLam") {
+			let (nm, ty, body) := pay
+			("TypedLam", (nm, (desugar_front_expr(ty), desugar_front_expr(body))))
 		} else if (tag == "Lam") {
 			let (nm, b) := pay
 			("Lam", (nm, desugar_front_expr(b)))
 		} else if (tag == "Rec") {
 			let (nm, b) := pay
 			("Rec", (nm, desugar_front_expr(b)))
-		} else if (tag == "Let") {
+		} else if (tag == "Let" || tag == "TypedLet") {
 			let (nm, vb) := pay
-			let (v_e, b_e) := vb
+			let (v_e, b_e) := if (tag == "Let") { vb } else { vb.snd }
 			let v_d :=
 				if (is_fork(v_e) && v_e.fst == "ArrowDef") {
 					let (is_rec, r1) := v_e.snd
@@ -350,7 +392,9 @@ raw mutual {
 				} else {
 					desugar_front_expr(v_e)
 				}
-			("Let", (nm, (v_d, desugar_front_expr(b_e))))
+			let b_d := desugar_front_expr(b_e)
+			if (tag == "TypedLet") { ("TypedLet", (nm, (vb.fst, (v_d, b_d)))) }
+			else { try_plug(v_d, ("Let", (nm, b_d))) }
 		} else if (tag == "LetPair") {
 			let (ab, vb) := pay
 			let (v_e, b_e) := vb
@@ -358,17 +402,17 @@ raw mutual {
 		} else if (tag == "If") {
 			let (c, te) := pay
 			let (th, el) := te
-			("If", (desugar_front_expr(c), (desugar_front_expr(th), desugar_front_expr(el))))
+			try_plug(desugar_front_expr(c), ("If", (desugar_front_expr(th), desugar_front_expr(el))))
 		} else if (tag == "BinOp") {
 			let (op, lr) := pay
 			let (l, r) := lr
-			("BinOp", (op, (desugar_front_expr(l), desugar_front_expr(r))))
+			try_plug(desugar_front_expr(l), (op, desugar_front_expr(r)))
 		} else if (tag == "Pipe") {
 			let (a, b) := pay
-			("Pipe", (desugar_front_expr(a), desugar_front_expr(b)))
+			try_plug(desugar_front_expr(a), ("Pipe", desugar_front_expr(b)))
 		} else if (tag == "Field") {
 			let (recv, fld) := pay
-			("Field", (desugar_front_expr(recv), fld))
+			try_plug(desugar_front_expr(recv), ("Field", fld))
 		} else if (tag == "List") {
 			("List", desugar_expr_list(pay))
 		} else if (tag == "ListSpread") {
@@ -463,10 +507,12 @@ raw rec desugar_front_items :: {items : List(Tree)} -> List(Tree) :=>
 				desugar_data_decl(dnm, ps, vs)
 			} else if (tag == "RecordDecl") {
 				let (ctor_nm, tf) := pay
-				let (ty_nm, fnames) := tf
+				let (ty_nm, ps) := tf
+				let fnames := record_param_names(ps)
+				let ctor_ty := (t, record_constructor_type(ps, ("Var", ty_nm)))
 				let ctor_fn := wrap_lams_p(fnames, mk_pos_pair_expr(fnames))
-				let getters := mk_record_getters(ty_nm, fnames, 0, raw_len(fnames))
-				("ItemGroup", [("Def", (ctor_nm, (t, ctor_fn))), ...getters])
+				let getters := mk_record_getters(ty_nm, ps, 0, raw_len(fnames))
+				("ItemGroup", [("Def", (ctor_nm, (ctor_ty, ctor_fn))), ...getters])
 			} else if (tag == "Open") {
 				("Open", desugar_front_expr(pay))
 			} else if (tag == "Export") {
