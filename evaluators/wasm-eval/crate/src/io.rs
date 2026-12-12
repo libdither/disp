@@ -1325,6 +1325,9 @@ impl Arena {
                 // Randomness
                 ("Rand", "u64") => host.random_u64().map(|v| self.encode_disp_string(&v.to_string())),
 
+                // GC hint from long-running pure-Disp loops; this arena has no incremental collector.
+                ("Runtime", "gc_tick") => Ok(unit),
+
                 // Self-hosting runtime ops: emit portable DAG image or pack a standalone executable binary
                 ("Runtime", "dump_dag") => {
                     let active = self.morphisms.entries();

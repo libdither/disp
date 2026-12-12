@@ -64,6 +64,13 @@ raw mk_mod_art_with_core :: {exports : List(Tree), rec_meta : List(Tree), tests 
 raw mk_mod_art_full :: {exports : List(Tree), rec_meta : List(Tree), tests : List(Tree), deltas : List(Tree), core_map : List(Tree), export_cirs : List(Tree)} -> Tree :=>
 	pair("ModArt", [exports, rec_meta, tests, deltas, core_map, export_cirs])
 
+raw mk_mod_art_all :: {exports : List(Tree), rec_meta : List(Tree), tests : List(Tree), deltas : List(Tree), core_map : List(Tree), export_cirs : List(Tree), all_bindings : List(Tree)} -> Tree :=>
+	pair("ModArt", [exports, rec_meta, tests, deltas, core_map, export_cirs, all_bindings])
+
+/// `mk_mod_art_all` plus the declared types of the exports (`fields.disp` `types` entries) and the guards they carry.
+raw mk_mod_art_typed :: {exports : List(Tree), rec_meta : List(Tree), tests : List(Tree), deltas : List(Tree), core_map : List(Tree), export_cirs : List(Tree), all_bindings : List(Tree), export_types : List(Tree), export_guards : List(Tree)} -> Tree :=>
+	pair("ModArt", [exports, rec_meta, tests, deltas, core_map, export_cirs, all_bindings, export_types, export_guards])
+
 raw art_exports     :: {a : Tree} -> List(Tree) :=> raw_nth(a.snd, 0)
 raw art_rec_meta    :: {a : Tree} -> List(Tree) :=> raw_nth(a.snd, 1)
 raw art_tests       :: {a : Tree} -> List(Tree) :=> raw_nth(a.snd, 2)
@@ -72,6 +79,18 @@ raw art_core_map    :: {a : Tree} -> List(Tree) :=>
 	if (nat_le(5, raw_len(a.snd))) { raw_nth(a.snd, 4) } else { [] }
 raw art_export_cirs :: {a : Tree} -> List(Tree) :=>
 	if (nat_le(6, raw_len(a.snd))) { raw_nth(a.snd, 5) } else { [] }
+raw art_all_bindings :: {a : Tree} -> List(Tree) :=>
+	if (nat_le(7, raw_len(a.snd))) { raw_nth(a.snd, 6) } else { art_exports(a) }
+raw art_export_types :: {a : Tree} -> List(Tree) :=>
+	if (nat_le(8, raw_len(a.snd))) { raw_nth(a.snd, 7) } else { [] }
+raw art_export_guards :: {a : Tree} -> List(Tree) :=>
+	if (nat_le(9, raw_len(a.snd))) { raw_nth(a.snd, 8) } else { [] }
+
+/// The `(name, guard)` entries of `guards` whose name is exported in `exps`.
+raw rec st_guards_of_exports :: {guards : List(Tree), exps : List(Tree)} -> List(Tree) :=>
+	if (guards.is_nil) { [] }
+	else if (is_stem(raw_assoc_lookup(exps, guards.head.fst))) { cons(guards.head, st_guards_of_exports(guards.tail, exps)) }
+	else { st_guards_of_exports(guards.tail, exps) }
 
 raw mk_mod_req :: {path : Tree, is_raw : Tree, fills : List(Tree)} -> Tree :=>
 	pair("ModReq", [path, is_raw, fills])
@@ -118,6 +137,13 @@ raw fs_core_map       :: {s : Tree} -> List(Tree) :=>
 	if (nat_le(16, raw_len(s.snd))) { raw_nth(s.snd, 15) } else { [] }
 raw fs_export_cirs    :: {s : Tree} -> List(Tree) :=>
 	if (nat_le(17, raw_len(s.snd))) { raw_nth(s.snd, 16) } else { [] }
+/// Declared types in scope, owners of qualified names in scope, and declared types of the exports (`fields.disp`).
+raw fs_types          :: {s : Tree} -> List(Tree) :=>
+	if (nat_le(18, raw_len(s.snd))) { raw_nth(s.snd, 17) } else { [] }
+raw fs_owners         :: {s : Tree} -> List(Tree) :=>
+	if (nat_le(19, raw_len(s.snd))) { raw_nth(s.snd, 18) } else { [] }
+raw fs_export_types   :: {s : Tree} -> List(Tree) :=>
+	if (nat_le(20, raw_len(s.snd))) { raw_nth(s.snd, 19) } else { [] }
 
 raw fs_set :: {s : Tree, idx : Nat, v : Tree} -> Tree :=>
 	pair("FState", raw_list_set_at(s.snd, idx, v))

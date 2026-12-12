@@ -1,0 +1,23 @@
+// Type-directed field dispatch helpers (`fields.disp`): name splitting, declared types, owner picking.
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "fields.disp"
+
+let opt_a := ("App", (("Var", "Option"), ("Var", "A")))
+let some_ty := ("App", (("Sugar", "Implicit"), ("Lam", ("A", ("Arrow", (("Var", "A"), opt_a))))))
+let bs := [("Some", 7), ("Less", 8), ("Ordering.reverse", 9), ("Option.map", 10), ("List.map", 11)]
+let types := [(("Some", 7), some_ty), (("Less", 8), ("Var", "Ordering"))]
+let owners := fld_owners_of_bindings(bs, [])
+
+test fld_split_qualified("Option.map") = t(("Option", "map"))
+test fld_split_qualified("map") = t
+test ty_name(fld_type_of(bs, types, owners, [], [], ("Var", "Less"))) = t("Ordering")
+test ty_name(fld_type_of(bs, types, owners, [], [], ("App", (("Var", "Some"), ("Num", 3))))) = t("Option")
+test fld_pick_owner(bs, owners, t("Option"), "map", true, false) = ("Ok", t("Option"))
+test fld_pick_owner(bs, owners, t, "reverse", true, false) = ("Ok", t("Ordering"))
+test fld_pick_owner(bs, owners, t, "map", false, false) = ("Ok", t)
+test (fld_pick_owner(bs, owners, t, "map", true, true)).fst = "Err"
+test ty_name(fld_type_of(bs, types, owners, [], ["Less"], ("Var", "Less"))) = t
+test ty_name(fld_type_of(bs, types, owners, [], [], ("List", []))) = t("List")
+test fld_param_types(("Pi", ("l", (("Var", "Line"), ("Var", "Nat")))), ("Lam", ("l", ("Var", "l")))) = [("l", t(("Var", "Line")))]
+test ty_name(fld_type_of(bs, types, owners, [("p", t(("Var", "Ordering")))], ["p"], ("Var", "p"))) = t("Ordering")

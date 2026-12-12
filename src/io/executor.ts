@@ -297,6 +297,8 @@ function buildStandardOpHandlers(
     }),
 
     // ── Self-hosting Runtime x86 Ops (matches `lib/x86/elf64.disp` wire protocol) ──
+    // GC hint from long-running pure-Disp loops; the hosted evaluators collect on their own.
+    "Runtime/gc_tick": async () => c.unit,
     "Runtime/bench_x86": async arg => safeResult(async () => {
       if (!x86Sess.x86Supported?.() || !x86Sess.x86BenchCycles) {
         throw new Error("bench_x86 unavailable on this session")

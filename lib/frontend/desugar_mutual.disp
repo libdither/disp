@@ -20,20 +20,45 @@ raw rec wrap_apps_p :: {f : Tree, args : List(Tree)} -> Tree :=>
 
 raw is_tup_slot :: {slot : Tree} -> Bool :=> is_fork(slot) && slot.fst == "Tup"
 
-raw rec wrap_let_pair_slots :: {nms : List(Tree), cur_e : Tree, body_e : Tree} -> Tree :=>
-	if (nms == []) { body_e }
-	else if (nms.tail == []) {
-		let s := nms.head
-		if (is_tup_slot(s)) { wrap_let_pair_slots(s.snd, cur_e, body_e) }
-		else if (s == "_") { body_e }
-		else { ("Let", (s, (cur_e, body_e))) }
-	} else {
-		let rest_body := wrap_let_pair_slots(nms.tail, ("Field", (cur_e, "snd")), body_e)
-		let s := nms.head
-		if (is_tup_slot(s)) { wrap_let_pair_slots(s.snd, ("Field", (cur_e, "fst")), rest_body) }
-		else if (s == "_") { rest_body }
-		else { ("Let", (s, (("Field", (cur_e, "fst")), rest_body))) }
+raw let rec slot_names_flat := {slots} =>
+	if (slots == []) { [] }
+	else {
+		let s := slots.head
+		if (is_tup_slot(s)) { slot_names_flat(s.snd) ++ slot_names_flat(slots.tail) }
+		else { [s, ...slot_names_flat(slots.tail)] }
 	}
+
+raw let rec proj_snd_k := {k, cur_e} =>
+	if (is_zero(k)) { cur_e } else { proj_snd_k(nat_pred(k), ("Field", (cur_e, "snd"))) }
+
+raw let rec emit_pair_bindings_go := {slots, src_e, prefix, k, total, acc_rev} =>
+	if (slots == []) { acc_rev }
+	else {
+		let sub := slots.head
+		let acc1 :=
+			if (!is_tup_slot(sub) && sub == "_") { acc_rev }
+			else {
+				let cur0 := proj_snd_k(k, src_e)
+				let cur := if (nat_lt(succ(k), total)) { ("Field", (cur0, "fst")) } else { cur0 }
+				if (is_tup_slot(sub)) {
+					let tmp := prefix ++ [95, ...raw_nat_to_str(k)]
+					emit_pair_bindings_go(sub.snd, ("Var", tmp), tmp, 0, raw_len(sub.snd), [(tmp, cur), ...acc_rev])
+				} else {
+					[(sub, cur), ...acc_rev]
+				}
+			}
+		emit_pair_bindings_go(slots.tail, src_e, prefix, succ(k), total, acc1)
+	}
+
+raw let rec wrap_lets_rev := {lets_rev, body_e} =>
+	if (lets_rev == []) { body_e }
+	else {
+		let (nm, v_e) := lets_rev.head
+		wrap_lets_rev(lets_rev.tail, ("Let", (nm, (v_e, body_e))))
+	}
+
+raw wrap_let_pair_slots :: {nms : List(Tree), cur_e : Tree, body_e : Tree} -> Tree :=>
+	wrap_lets_rev(emit_pair_bindings_go(nms, cur_e, "__pb", 0, raw_len(nms), []), body_e)
 
 // ---- 2. Tag tree & argument packing helpers
 
@@ -126,6 +151,15 @@ raw mutual {
 			[(k, mut_subst_e(targets, sh, v)), ...mut_subst_rec_fields(targets, sh, fs.tail)]
 		}
 
+	let mut_subst_arms := {targets, sh, arms} =>
+		if (arms == []) { [] }
+		else {
+			let (pat, body_e) := arms.head
+			let (_, opt_bs) := pat
+			let sh1 := if (is_stem(opt_bs)) { slot_names_flat(opt_bs.fst) ++ sh } else { sh }
+			[(pat, mut_subst_e(targets, sh1, body_e)), ...mut_subst_arms(targets, sh, arms.tail)]
+		}
+
 	mut_subst_e := {targets, sh, e} => {
 		let (tag, pay) := e
 		if (tag == "Leaf" || tag == "Num" || tag == "Str" || tag == "Lit" || tag == "Sugar" || tag == "TagLit" || tag == "Use" || tag == "SumType" || tag == "RecType") {
@@ -180,6 +214,9 @@ raw mutual {
 			let (c, te) := pay
 			let (th, el) := te
 			("If", (mut_subst_e(targets, sh, c), (mut_subst_e(targets, sh, th), mut_subst_e(targets, sh, el))))
+		} else if (tag == "Match") {
+			let (scrut_e, arms) := pay
+			("Match", (mut_subst_e(targets, sh, scrut_e), mut_subst_arms(targets, sh, arms)))
 		} else if (tag == "BinOp") {
 			let (op, lr) := pay
 			let (l, r) := lr

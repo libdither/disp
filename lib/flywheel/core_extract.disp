@@ -450,8 +450,22 @@ raw let st_set_used := {st, u} =>
 raw let st_mark_peer_fail := {st, h} =>
 	pair(st_next_idx(st), pair(st_fns_rev(st), pair(st_specs_rev(st), pair(cons(pair(h, "Fail"), st_peers(st)), pair(st_spec_cache(st), pair(st_spec_prov(st), st_used(st)))))))
 
+raw let rec ce_drop_peer_lifting := {ps, h} =>
+	if (ps.is_nil) { [] }
+	else if (ps.head.fst == h && ps.head.snd == "Lifting") { ps.tail }
+	else { cons(ps.head, ce_drop_peer_lifting(ps.tail, h)) }
+
+raw let st_mark_peer_lifting := {st, h} =>
+	pair(st_next_idx(st), pair(st_fns_rev(st), pair(st_specs_rev(st), pair(cons(pair(h, "Lifting"), st_peers(st)), pair(st_spec_cache(st), pair(st_spec_prov(st), st_used(st)))))))
+
+raw let st_clear_peer_lifting := {st, h} =>
+	pair(st_next_idx(st), pair(st_fns_rev(st), pair(st_specs_rev(st), pair(ce_drop_peer_lifting(st_peers(st), h), pair(st_spec_cache(st), pair(st_spec_prov(st), st_used(st)))))))
+
 raw let st_mark_spec_fail := {st, key} =>
 	pair(st_next_idx(st), pair(st_fns_rev(st), pair(st_specs_rev(st), pair(st_peers(st), pair(cons(pair(key, "Fail"), st_spec_cache(st)), pair(st_spec_prov(st), st_used(st)))))))
+
+raw let st_mark_spec_lifting := {st, key} =>
+	pair(st_next_idx(st), pair(st_fns_rev(st), pair(st_specs_rev(st), pair(st_peers(st), pair(cons(pair(key, "Lifting"), st_spec_cache(st)), pair(st_spec_prov(st), st_used(st)))))))
 
 raw let st_reserve_fn := {st, fn_spec} => {
 	let idx := st_next_idx(st)
@@ -598,7 +612,7 @@ raw mutual {
 		else {
 			let hit := raw_assoc_lookup(st_peers(st), h)
 			if (is_stem(hit)) {
-				if (hit.fst == "Fail") { pair("No", st) }
+				if (hit.fst == "Fail" || hit.fst == "Lifting") { pair("No", st) }
 				else { pair("Ok", pair(hit.fst, st)) }
 			} else if (nat_le(max_fns, st_next_idx(st))) {
 				pair("No", st)
@@ -617,7 +631,7 @@ raw mutual {
 					} else {
 						let st_u := st_set_used(st, used2)
 						let (fn_idx, st_res) := st_reserve_fn(st_u, pair("Top", pair(peer_cir, pair("None", t))))
-						let st_reg := st_add_peer(st_res, h, fn_idx, arity)
+						let st_lift := st_mark_peer_lifting(st_res, h)
 						let env0 := ce_zip_slots(params, 0)
 						let cap_cnt := raw_len(caps)
 						let recs0 :=
@@ -625,13 +639,14 @@ raw mutual {
 								[pair(sn_opt.snd, ce_mk_rec(fn_idx, raw_nat_sub(arity, cap_cnt), ce_range_nats(0, cap_cnt)))]
 							} else { [] }
 						let child_lctx := pair(env0, pair(recs0, pair(arity, pair(0, inline_depth))))
-						let rb := ce_lower_expr(cfg, child_lctx, st_reg, body_c)
+						let rb := ce_lower_expr(cfg, child_lctx, st_lift, body_c)
 						if (rb.fst != "Ok") { pair("No", st_mark_peer_fail(st, h)) }
 						else {
 							let (fo_body, max_slot, st_done) := rb.snd
 							let num_loc := raw_nat_sub(raw_nat_max(arity, max_slot), arity)
 							let fo_fn := pair("FoFn", pair(pair(arity, num_loc), fo_body))
-							pair("Ok", pair(pair(fn_idx, arity), st_finish_fn(st_done, fn_idx, fo_fn)))
+							let st_fin := st_add_peer(st_clear_peer_lifting(st_finish_fn(st_done, fn_idx, fo_fn), h), h, fn_idx, arity)
+							pair("Ok", pair(pair(fn_idx, arity), st_fin))
 						}
 					}
 				}
@@ -643,9 +658,12 @@ raw mutual {
 		let (pre, core_map, max_fns) := cfg
 		let (h, k, target_idx, cap_cnt, rem_arity) := spec_req
 		let key := spec_req
+		let ph := raw_assoc_lookup(st_peers(st), h)
 		let hit := raw_assoc_lookup(st_spec_cache(st), key)
-		if (is_stem(hit)) {
-			if (hit.fst == "Fail") { pair("No", st) }
+		if (is_stem(ph) && ph.fst == "Lifting") {
+			pair("No", st)
+		} else if (is_stem(hit)) {
+			if (hit.fst == "Fail" || hit.fst == "Lifting") { pair("No", st) }
 			else { pair("Ok", pair(hit.fst, st)) }
 		} else if (pre_is_reserved(pre, h) || nat_le(max_fns, st_next_idx(st))) {
 			pair("No", st)
@@ -669,7 +687,7 @@ raw mutual {
 					let fn_spec := pair("Spec", pair(h, pair(k, pair(target_idx, pair(cap_cnt, rem_arity)))))
 					let (fn_idx, st_res) := st_reserve_fn(st_u, fn_spec)
 					let prov_e := pair(h, pair(k, pair(target_idx, pair(cap_cnt, pair(rem_arity, orig_arity)))))
-					let st_reg := st_add_spec(st_res, key, fn_idx, prov_e)
+					let st_lift := st_mark_spec_lifting(st_mark_peer_lifting(st_res, h), key)
 					let env0 := ce_zip_slots(other_params, cap_cnt)
 					let cap_slots := ce_range_nats(0, cap_cnt)
 					let cb_rec := pair(cb_param, ce_mk_rec(target_idx, rem_arity, cap_slots))
@@ -678,13 +696,14 @@ raw mutual {
 							[pair(sn_opt.snd, ce_mk_rec_drop(fn_idx, orig_arity, cap_slots, k, cb_param)), cb_rec]
 						} else { [cb_rec] }
 					let child_lctx := pair(env0, pair(recs0, pair(total_ar, pair(0, inline_depth))))
-					let rb := ce_lower_expr(cfg, child_lctx, st_reg, body_c)
+					let rb := ce_lower_expr(cfg, child_lctx, st_lift, body_c)
 					if (rb.fst != "Ok") { pair("No", st_mark_spec_fail(st, key)) }
 					else {
 						let (fo_body, max_slot, st_done) := rb.snd
 						let num_loc := raw_nat_sub(raw_nat_max(total_ar, max_slot), total_ar)
 						let fo_fn := pair("FoFn", pair(pair(total_ar, num_loc), fo_body))
-						pair("Ok", pair(pair(fn_idx, orig_arity), st_finish_fn(st_done, fn_idx, fo_fn)))
+						let st_fin := st_add_spec(st_clear_peer_lifting(st_finish_fn(st_done, fn_idx, fo_fn), h), key, fn_idx, prov_e)
+						pair("Ok", pair(pair(fn_idx, orig_arity), st_fin))
 					}
 				}
 			}
@@ -694,7 +713,8 @@ raw mutual {
 	let ce_lower_app_known := {cfg, lctx, st, h, args} => {
 		let (pre, core_map, _) := cfg
 		let (env, recs, next_slot, depth, inline_depth) := lctx
-		if (pre_is_reserved(pre, h)) { pair("Fallback", st) }
+		let ph := raw_assoc_lookup(st_peers(st), h)
+		if (pre_is_reserved(pre, h) || is_stem(ph) && ph.fst == "Lifting") { pair("Fallback", st) }
 		else {
 			let kh := raw_assoc_lookup(core_map, h)
 			if (not(is_stem(kh))) { pair("Fallback", st) }
@@ -1664,7 +1684,7 @@ raw let rec ce_ordered_by_idx := {alist, idx, total} =>
 
 raw let rec ce_clean_peers := {ps} =>
 	if (ps.is_nil) { [] }
-	else if (ps.head.snd == "Fail") { ce_clean_peers(ps.tail) }
+	else if (ps.head.snd == "Fail" || ps.head.snd == "Lifting") { ce_clean_peers(ps.tail) }
 	else { cons(ps.head, ce_clean_peers(ps.tail)) }
 
 raw let ce_finish_mod := {pre, st} => {
@@ -1765,7 +1785,7 @@ raw core_extract_fo_mod :: {prelude : Tree, core_map : List(Tree), entry_val : T
 		let (entry_idx, st1) := st_reserve_fn(st0, pair("Top", pair(entry_cir, exp_opt)))
 		let st2 :=
 			if (entry_val != t && not(pre_is_reserved(prelude, entry_val))) {
-				st_add_peer(st1, entry_val, entry_idx, arity)
+				st_mark_peer_lifting(st1, entry_val)
 			} else { st1 }
 		let env0 := ce_zip_slots(params, 0)
 		let cap_cnt := raw_len(caps)
@@ -1780,15 +1800,41 @@ raw core_extract_fo_mod :: {prelude : Tree, core_map : List(Tree), entry_val : T
 			let (fo_body, max_slot, st3) := rb.snd
 			let num_loc := raw_nat_sub(raw_nat_max(arity, max_slot), arity)
 			let fo_fn := pair("FoFn", pair(pair(arity, num_loc), fo_body))
-			ce_finish_mod(prelude, st_finish_fn(st3, entry_idx, fo_fn))
+			let st4 :=
+				if (entry_val != t && not(pre_is_reserved(prelude, entry_val))) {
+					st_add_peer(st_clear_peer_lifting(st_finish_fn(st3, entry_idx, fo_fn), entry_val), entry_val, entry_idx, arity)
+				} else { st_finish_fn(st3, entry_idx, fo_fn) }
+			ce_finish_mod(prelude, st4)
 		}
 	}
 }
 
 /// Extract `fn_name` directly from a native frontend `ModArt` (`art_exports` + `art_core_map`)
 /// using a custom prelude handle bundle and optional expected arity.
-raw core_extract_from_art_with :: {prelude : Tree, art : Tree, fn_name : Tree, opt_arity : Tree} -> Tree :=> {
-	let hit_exp := raw_assoc_lookup(art_exports(art), fn_name)
+/// `pre` with its `as` handle taken from `art` (`b_as`, else `as`) when it has none:
+/// checked `rec` bindings are bound as `as(T, f)` cuts, which extraction unwraps.
+raw let ce_prelude_for_art := {pre, art} =>
+	if (pre_as_opt(pre).fst == "Some") { pre }
+	else {
+		let b_as := raw_assoc_lookup(art_all_bindings(art), "b_as")
+		let as_h := if (is_stem(b_as)) { b_as } else { raw_assoc_lookup(art_all_bindings(art), "as") }
+		if (not(is_stem(as_h))) { pre }
+		else {
+			let (tag, groups) := pre
+			let (g_ctrl, g_rest) := groups
+			let (g_data, g_rest2) := g_rest
+			let (g_pred, g_extra) := g_rest2
+			let (_as_none, enum_tag_opt) := g_extra
+			pair(tag, pair(g_ctrl, pair(g_data, pair(g_pred, pair(pair("Some", as_h.fst), enum_tag_opt)))))
+		}
+	}
+
+raw core_extract_from_art_with :: {prelude0 : Tree, art : Tree, fn_name : Tree, opt_arity : Tree} -> Tree :=> {
+	let prelude := ce_prelude_for_art(prelude0, art)
+	let hit_exp0 := raw_assoc_lookup(art_exports(art), fn_name)
+	let hit_exp :=
+		if (is_stem(hit_exp0)) { hit_exp0 }
+		else { raw_assoc_lookup(art_all_bindings(art), fn_name) }
 	if (not(is_stem(hit_exp))) { pair("Err", raw_append("core_extract: export not found: ", fn_name)) }
 	else {
 		let entry_val := hit_exp.fst

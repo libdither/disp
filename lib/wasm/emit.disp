@@ -1,0 +1,397 @@
+// Pure-Disp WebAssembly 1.0 Binary Emitter (`lib/wasm/emit.disp`).
+//
+// Encodes `lib/wasm/isa.disp` `WFunc`, `WModule`, `WTFunc`, and `WTModule` trees directly into
+// standard WebAssembly 1.0 binary bytes (`List(Nat)`).
+//   - Word programs (`WFunc` / `WModule`) import nothing and export `run(i64, ...) -> i64`
+//     (plus `memory` when `mem_words > 0`), runnable directly by external `wasmtime --invoke run`.
+//   - Tree programs (`WTFunc` / `WTModule`) import `"env"` tree-host ops (`t_leaf`, `t_tag`,
+//     `t_child0`, `t_child1`, `t_mk_stem`, `t_mk_fork`, `t_eq`, `t_apply`, `t_const`) and return
+//     `pair(wasm_bytes, tconsts)`.
+//
+// Written 100% first-order `raw` Disp so `lib/x86/fo_x86.disp` compiles it cleanly to native x86-64.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, prefer-match)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "u64.disp"
+raw open use raw "isa.disp"
+
+// ---- 1. LEB128, Byte-List & Section Helpers
+
+raw let WASM_I32 := 127     // 0x7f
+raw let WASM_I64 := 126     // 0x7e
+raw let WASM_VOID := 64     // 0x40
+raw let WASM_MAGIC := [0, 97, 115, 109, 1, 0, 0, 0]
+
+raw let rec we_rev_acc := {xs, acc} =>
+	if (xs.is_nil) { acc } else { we_rev_acc(xs.tail, cons(xs.head, acc)) }
+
+raw let we_cat := {xs, ys} => we_rev_acc(we_rev_acc(xs, []), ys)
+
+raw let rec we_cat_all := {xss} =>
+	if (xss.is_nil) { [] } else { we_cat(xss.head, we_cat_all(xss.tail)) }
+
+raw let rec we_divmod_128_go := {n, q} =>
+	if (nat_lt(n, 128)) { pair(q, n) }
+	else { we_divmod_128_go(raw_nat_sub(n, 128), succ(q)) }
+
+/// Unsigned LEB128 encoding for a `Nat`.
+raw let rec we_uleb_nat := {n} => {
+	let (q, r) := we_divmod_128_go(n, 0)
+	if (is_zero(q)) { [r] }
+	else { cons(raw_nat_add(r, 128), we_uleb_nat(q)) }
+}
+
+/// Signed LEB128 encoding for a non-negative `Nat` (e.g. `i32.const` pool index).
+raw let rec we_sleb_nat := {n} => {
+	let (q, r) := we_divmod_128_go(n, 0)
+	if (is_zero(q) && nat_lt(r, 64)) { [r] }
+	else { cons(raw_nat_add(r, 128), we_sleb_nat(q)) }
+}
+
+// Signed 64-bit arithmetic right shift by 7 bits on `U64` (sign-extending bit 63).
+raw let we_u64_sign_bit := {w} => U64.bit_at(w, 63)
+
+raw let we_u64_mask_top7 := U64.shl(U64.of_nat(127), U64.of_nat(57))
+
+raw let we_u64_sar7 := {w} => {
+	let shifted := U64.shr_u(w, U64.of_nat(7))
+	if (we_u64_sign_bit(w)) { U64.bit_or(shifted, we_u64_mask_top7) } else { shifted }
+}
+
+/// Signed 64-bit LEB128 encoding for a two's-complement `U64` (`i64.const`).
+raw let rec we_sleb_u64_go := {w, fuel} => {
+	let b := U64.low_nat(w, 7)
+	let next := we_u64_sar7(w)
+	let sign6 := nat_le(64, b)
+	let done :=
+		is_zero(fuel)
+		|| U64.eq(next, U64.zero) && not(sign6)
+		|| U64.eq(next, U64.max) && sign6
+	if (done) { [b] }
+	else { cons(raw_nat_add(b, 128), we_sleb_u64_go(next, nat_pred(fuel))) }
+}
+
+raw let we_sleb_u64 := {w} => we_sleb_u64_go(w, 10)
+
+raw let we_name := {s} => we_cat(we_uleb_nat(raw_len(s)), s)
+
+raw let we_section := {sec_id, body} =>
+	cons(sec_id, we_cat(we_uleb_nat(raw_len(body)), body))
+
+raw let rec we_repeat := {n, x} =>
+	if (is_zero(n)) { [] } else { cons(x, we_repeat(nat_pred(n), x)) }
+
+// ---- 2. Module Normalization & Static Stack-Delta Analysis
+
+raw let we_normalize_input := {prog} => {
+	let tag := prog.fst
+	if (tag == "WFunc") { pair(false, pair([prog], 0)) }
+	else if (tag == "WTFunc") { pair(true, pair([prog], 0)) }
+	else if (tag == "WModule") { pair(false, prog.snd) }
+	else if (tag == "WTModule") { pair(true, prog.snd) }
+	else { pair(false, pair([], 0)) }
+}
+
+raw let rec we_max_mem_words := {fns, acc} =>
+	if (fns.is_nil) { acc }
+	else { we_max_mem_words(fns.tail, raw_nat_max(acc, WFunc.mem_words(fns.head))) }
+
+raw let rec we_fn_arities := {fns} =>
+	if (fns.is_nil) { [] }
+	else { cons(WFunc.arity(fns.head), we_fn_arities(fns.tail)) }
+
+// Signed small integer as `pair(is_neg, mag)` for static stack-delta calculation
+raw let si_pos := {n} => pair(false, n)
+raw let si_neg := {n} => if (is_zero(n)) { pair(false, 0) } else { pair(true, n) }
+
+raw let si_add := {a, b} => {
+	let (na, ma) := a
+	let (nb, mb) := b
+	if (na == nb) { pair(na, raw_nat_add(ma, mb)) }
+	else if (nat_le(mb, ma)) { pair(na, raw_nat_sub(ma, mb)) }
+	else { pair(nb, raw_nat_sub(mb, ma)) }
+}
+
+raw let si_is_pos := {a} => not(a.fst) && not(is_zero(a.snd))
+
+raw mutual {
+	let we_instr_delta := {arities, ins} => {
+		let op := ins.fst
+		if (op == "Const" || op == "TConst" || op == "TLeaf" || op == "LGet") { si_pos(1) }
+		else if (op == "LSet" || op == "Drop" || op == "BrIf") { si_neg(1) }
+		else if (op == "LTee" || op == "TTag" || op == "TChild0" || op == "TChild1"
+			|| op == "TMkStem" || op == "Load" || op == "Ret" || op == "Trap" || op == "Br") { si_pos(0) }
+		else if (op == "Store") { si_neg(2) }
+		else if (op == "Call") {
+			let ar := raw_nth(arities, ins.snd)
+			si_add(si_pos(1), si_neg(ar))
+		}
+		else if (op == "Block" || op == "Loop") { we_seq_delta(arities, ins.snd) }
+		else if (op == "If") {
+			let (then_ins, _else_ins) := ins.snd
+			si_add(si_neg(1), we_seq_delta(arities, then_ins))
+		}
+		else { si_neg(1) }
+	}
+
+	let we_seq_delta := {arities, seq} =>
+		if (seq.is_nil) { si_pos(0) }
+		else { si_add(we_instr_delta(arities, seq.head), we_seq_delta(arities, seq.tail)) }
+}
+
+// ---- 3. TConst Interning & Instruction Bytecode Emission
+
+raw let rec we_intern_tconst_go := {pool_rev, idx, v} =>
+	if (pool_rev.is_nil) { pair("None", t) }
+	else if (pool_rev.head == v) { pair("Some", idx) }
+	else { we_intern_tconst_go(pool_rev.tail, nat_pred(idx), v) }
+
+raw let we_intern_tconst := {pool_rev, pool_len, v} => {
+	let hit := if (is_zero(pool_len)) { pair("None", t) } else { we_intern_tconst_go(pool_rev, nat_pred(pool_len), v) }
+	if (hit.fst == "Some") { pair(hit.snd, pair(pool_rev, pool_len)) }
+	else { pair(pool_len, pair(cons(v, pool_rev), succ(pool_len))) }
+}
+
+// Fixed tree-host import table indices (used only for `WTFunc` / `WTModule`)
+raw let IMP_T_LEAF := 0
+raw let IMP_T_TAG := 1
+raw let IMP_T_CHILD0 := 2
+raw let IMP_T_CHILD1 := 3
+raw let IMP_T_MK_STEM := 4
+raw let IMP_T_MK_FORK := 5
+raw let IMP_T_EQ := 6
+raw let IMP_T_APPLY := 7
+raw let IMP_T_CONST := 8
+raw let TREE_IMPORT_COUNT := 9
+
+// `ctx = pair(arities, pair(call_base, scratch_idx))`
+// `tpool = pair(pool_rev, pool_len)`
+// Returns `pair(bytes, tpool')`
+raw mutual {
+	let we_emit_seq := {ctx, seq, tpool} =>
+		if (seq.is_nil) { pair([], tpool) }
+		else {
+			let (b1, tp1) := we_emit_instr(ctx, seq.head, tpool)
+			let (b2, tp2) := we_emit_seq(ctx, seq.tail, tp1)
+			pair(we_cat(b1, b2), tp2)
+		}
+
+	let we_emit_instr := {ctx, ins, tpool} => {
+		let (arities, (call_base, scratch_idx)) := ctx
+		let (op, pay) := ins
+		if (op == "Const") { pair(cons(66, we_sleb_u64(pay)), tpool) }
+		else if (op == "LGet") { pair(cons(32, we_uleb_nat(pay)), tpool) }
+		else if (op == "LSet") { pair(cons(33, we_uleb_nat(pay)), tpool) }
+		else if (op == "LTee") { pair(cons(34, we_uleb_nat(pay)), tpool) }
+		else if (op == "Drop") { pair([26], tpool) }
+		else if (op == "Ret") { pair([15], tpool) }
+		else if (op == "Trap") { pair([0], tpool) }
+		else if (op == "Add") { pair([124], tpool) }
+		else if (op == "Sub") { pair([125], tpool) }
+		else if (op == "Mul") { pair([126], tpool) }
+		else if (op == "DivU") { pair([128], tpool) }
+		else if (op == "RemU") { pair([130], tpool) }
+		else if (op == "And") { pair([131], tpool) }
+		else if (op == "Or") { pair([132], tpool) }
+		else if (op == "Xor") { pair([133], tpool) }
+		else if (op == "Shl") { pair([134], tpool) }
+		else if (op == "ShrU") { pair([136], tpool) }
+		else if (op == "Eq") { pair([81, 173], tpool) }
+		else if (op == "LtU") { pair([84, 173], tpool) }
+		else if (op == "LeU") { pair([88, 173], tpool) }
+		else if (op == "Load") {
+			// Address (word index as i64) on stack -> i32.wrap_i64; i32.const 3; i32.shl; i64.load align=3 offset=8*pay
+			let byte_off := raw_nat_mul(pay, 8)
+			pair(we_cat([167, 65, 3, 116, 41, 3], we_uleb_nat(byte_off)), tpool)
+		}
+		else if (op == "Store") {
+			// Stack: [addr: i64, val: i64]
+			// local.set scratch; i32.wrap_i64; i32.const 3; i32.shl; local.get scratch; i64.store align=3 offset=8*pay
+			let byte_off := raw_nat_mul(pay, 8)
+			let p1 := cons(33, we_uleb_nat(scratch_idx))
+			let p2 := [167, 65, 3, 116]
+			let p3 := cons(32, we_uleb_nat(scratch_idx))
+			let p4 := we_cat([55, 3], we_uleb_nat(byte_off))
+			pair(we_cat_all([p1, p2, p3, p4]), tpool)
+		}
+		else if (op == "TLeaf") { pair([16, IMP_T_LEAF], tpool) }
+		else if (op == "TConst") {
+			let (idx, tp1) := we_intern_tconst(tpool.fst, tpool.snd, pay)
+			pair(we_cat(cons(65, we_sleb_nat(idx)), [16, IMP_T_CONST]), tp1)
+		}
+		else if (op == "TTag") { pair([16, IMP_T_TAG], tpool) }
+		else if (op == "TChild0") { pair([16, IMP_T_CHILD0], tpool) }
+		else if (op == "TChild1") { pair([16, IMP_T_CHILD1], tpool) }
+		else if (op == "TMkStem") { pair([16, IMP_T_MK_STEM], tpool) }
+		else if (op == "TMkFork") { pair([16, IMP_T_MK_FORK], tpool) }
+		else if (op == "TEq") { pair([16, IMP_T_EQ], tpool) }
+		else if (op == "TApply") { pair([16, IMP_T_APPLY], tpool) }
+		else if (op == "Call") { pair(cons(16, we_uleb_nat(raw_nat_add(call_base, pay))), tpool) }
+		else if (op == "Br") { pair(cons(12, we_uleb_nat(pay)), tpool) }
+		else if (op == "BrIf") {
+			// `eval.disp` `BrIf` pops an `i64` condition (`!= 0`); Wasm `br_if` takes `i32`
+			pair(we_cat([80, 69, 13], we_uleb_nat(pay)), tpool)
+		}
+		else if (op == "Block") {
+			let bt := if (si_is_pos(we_seq_delta(arities, pay))) { WASM_I64 } else { WASM_VOID }
+			let (bb, tp1) := we_emit_seq(ctx, pay, tpool)
+			pair(cons(2, cons(bt, we_cat(bb, [11]))), tp1)
+		}
+		else if (op == "Loop") {
+			let bt := if (si_is_pos(we_seq_delta(arities, pay))) { WASM_I64 } else { WASM_VOID }
+			let (bb, tp1) := we_emit_seq(ctx, pay, tpool)
+			pair(cons(3, cons(bt, we_cat(bb, [11]))), tp1)
+		}
+		else if (op == "If") {
+			let (th, el) := pay
+			let bt := if (si_is_pos(we_seq_delta(arities, th))) { WASM_I64 } else { WASM_VOID }
+			let (b_th, tp1) := we_emit_seq(ctx, th, tpool)
+			let (b_el, tp2) := we_emit_seq(ctx, el, tp1)
+			// `eval.disp` `If` pops an `i64` condition (`!= 0`): `i64.eqz; i32.eqz; if bt ... else ... end`
+			let tail_bytes :=
+				if (el.is_nil) { we_cat(b_th, [11]) }
+				else { we_cat(b_th, cons(5, we_cat(b_el, [11]))) }
+			pair(we_cat([80, 69, 4, bt], tail_bytes), tp2)
+		}
+		else { pair([0], tpool) }
+	}
+}
+
+// ---- 4. Type Section, Import Section, Function/Memory/Export/Code Sections
+
+raw let we_encode_type_sig := {params, results} =>
+	cons(96, we_cat_all([we_uleb_nat(raw_len(params)), params, we_uleb_nat(raw_len(results)), results]))
+
+raw let rec we_intern_type_go := {sigs, idx, sig} =>
+	if (sigs.is_nil) { pair("None", t) }
+	else if (sigs.head == sig) { pair("Some", idx) }
+	else { we_intern_type_go(sigs.tail, succ(idx), sig) }
+
+raw let we_intern_type := {sigs, sig} => {
+	let hit := we_intern_type_go(sigs, 0, sig)
+	if (hit.fst == "Some") { pair(hit.snd, sigs) }
+	else { pair(raw_len(sigs), raw_append(sigs, [sig])) }
+}
+
+raw let TREE_IMP_SPECS := [
+	pair("t_leaf", pair([], [WASM_I64])),
+	pair("t_tag", pair([WASM_I64], [WASM_I64])),
+	pair("t_child0", pair([WASM_I64], [WASM_I64])),
+	pair("t_child1", pair([WASM_I64], [WASM_I64])),
+	pair("t_mk_stem", pair([WASM_I64], [WASM_I64])),
+	pair("t_mk_fork", pair([WASM_I64, WASM_I64], [WASM_I64])),
+	pair("t_eq", pair([WASM_I64, WASM_I64], [WASM_I64])),
+	pair("t_apply", pair([WASM_I64, WASM_I64], [WASM_I64])),
+	pair("t_const", pair([WASM_I32], [WASM_I64]))
+]
+
+raw let rec we_register_imports := {specs, sigs} =>
+	if (specs.is_nil) { pair([], sigs) }
+	else {
+		let (nm, sig) := specs.head
+		let (tid, sigs1) := we_intern_type(sigs, sig)
+		let (rest, sigs2) := we_register_imports(specs.tail, sigs1)
+		pair(cons(pair(nm, tid), rest), sigs2)
+	}
+
+raw let rec we_register_fns := {arities, sigs} =>
+	if (arities.is_nil) { pair([], sigs) }
+	else {
+		let sig := pair(we_repeat(arities.head, WASM_I64), [WASM_I64])
+		let (tid, sigs1) := we_intern_type(sigs, sig)
+		let (rest, sigs2) := we_register_fns(arities.tail, sigs1)
+		pair(cons(tid, rest), sigs2)
+	}
+
+raw let rec we_encode_types_go := {sigs} =>
+	if (sigs.is_nil) { [] }
+	else { we_cat(we_encode_type_sig(sigs.head.fst, sigs.head.snd), we_encode_types_go(sigs.tail)) }
+
+raw let rec we_encode_imports_go := {imps} =>
+	if (imps.is_nil) { [] }
+	else {
+		let (nm, tid) := imps.head
+		let entry := we_cat_all([we_name("env"), we_name(nm), [0], we_uleb_nat(tid)])
+		we_cat(entry, we_encode_imports_go(imps.tail))
+	}
+
+raw let rec we_encode_u32_vec_go := {xs} =>
+	if (xs.is_nil) { [] }
+	else { we_cat(we_uleb_nat(xs.head), we_encode_u32_vec_go(xs.tail)) }
+
+raw let rec we_init_tree_locals := {start_idx, count} =>
+	if (is_zero(count)) { [] }
+	else {
+		let init1 := we_cat([16, IMP_T_LEAF, 33], we_uleb_nat(start_idx))
+		we_cat(init1, we_init_tree_locals(succ(start_idx), nat_pred(count)))
+	}
+
+raw let we_emit_one_fn := {arities, call_base, is_tree, fn, tpool} => {
+	let ar := WFunc.arity(fn)
+	let nl := WFunc.num_locals(fn)
+	// Add 1 extra i64 scratch local (at index `ar + nl`) for `Store` lowering
+	let total_extra := succ(nl)
+	let scratch_idx := raw_nat_add(ar, nl)
+	let local_decl := we_cat([1], we_cat(we_uleb_nat(total_extra), [WASM_I64]))
+	let pre_init := if (is_tree && not(is_zero(nl))) { we_init_tree_locals(ar, nl) } else { [] }
+	let (body_b, tp1) := we_emit_seq(pair(arities, pair(call_base, scratch_idx)), WFunc.body(fn), tpool)
+	let fn_bytes := we_cat_all([local_decl, pre_init, body_b, [11]])
+	pair(we_cat(we_uleb_nat(raw_len(fn_bytes)), fn_bytes), tp1)
+}
+
+raw let rec we_emit_all_fns := {arities, call_base, is_tree, fns, tpool} =>
+	if (fns.is_nil) { pair([], tpool) }
+	else {
+		let (b1, tp1) := we_emit_one_fn(arities, call_base, is_tree, fns.head, tpool)
+		let (b2, tp2) := we_emit_all_fns(arities, call_base, is_tree, fns.tail, tp1)
+		pair(we_cat(b1, b2), tp2)
+	}
+
+raw let rec we_div_ceil_pages := {words, pages} =>
+	if (is_zero(words)) { pages }
+	else if (nat_le(words, 8192)) { succ(pages) }
+	else { we_div_ceil_pages(raw_nat_sub(words, 8192), succ(pages)) }
+
+/// Emit a `WFunc`, `WModule`, `WTFunc`, or `WTModule` into `pair(wasm_bytes, tconsts)`.
+/// Word modules (`WFunc`/`WModule`) emit zero imports and export `run` (plus `memory` if needed),
+/// runnable directly with `wasmtime --invoke run`.
+// lint-allow(prefer-impl-namespace)
+raw wasm_emit_module_with_tconsts :: {prog : Tree} -> Pair(List(Nat), List(Tree)) :=> {
+	let (is_tree, (fns, entry_idx)) := we_normalize_input(prog)
+	let arities := we_fn_arities(fns)
+	let call_base := if (is_tree) { TREE_IMPORT_COUNT } else { 0 }
+	let (imps, sigs1) := if (is_tree) { we_register_imports(TREE_IMP_SPECS, []) } else { pair([], []) }
+	let (fn_tids, sigs2) := we_register_fns(arities, sigs1)
+
+	let sec_type := we_section(1, we_cat(we_uleb_nat(raw_len(sigs2)), we_encode_types_go(sigs2)))
+	let sec_imp :=
+		if (is_tree) { we_section(2, we_cat(we_uleb_nat(raw_len(imps)), we_encode_imports_go(imps))) }
+		else { [] }
+	let sec_func := we_section(3, we_cat(we_uleb_nat(raw_len(fn_tids)), we_encode_u32_vec_go(fn_tids)))
+
+	let max_mem := we_max_mem_words(fns, 0)
+	let has_mem := not(is_zero(max_mem))
+	let sec_mem :=
+		if (has_mem) {
+			let pages := we_div_ceil_pages(max_mem, 0)
+			we_section(5, we_cat([1, 0], we_uleb_nat(pages)))
+		} else { [] }
+
+	let run_export := we_cat_all([we_name("run"), [0], we_uleb_nat(raw_nat_add(call_base, entry_idx))])
+	let mem_export := if (has_mem) { we_cat_all([we_name("memory"), [2, 0]]) } else { [] }
+	let exp_cnt := if (has_mem) { 2 } else { 1 }
+	let sec_export := we_section(7, we_cat_all([we_uleb_nat(exp_cnt), run_export, mem_export]))
+
+	let (code_bodies, final_tp) := we_emit_all_fns(arities, call_base, is_tree, fns, pair([], 0))
+	let sec_code := we_section(10, we_cat(we_uleb_nat(raw_len(fns)), code_bodies))
+
+	let wasm_bytes := we_cat_all([WASM_MAGIC, sec_type, sec_imp, sec_func, sec_mem, sec_export, sec_code])
+	pair(wasm_bytes, raw_rev(final_tp.fst))
+}
+
+/// Emit a word-mode `WFunc` or `WModule` directly to WebAssembly 1.0 binary bytes (`List(Nat)`).
+/// Kept top-level: JIT spec lists and the Rust boot binary look it up by this name.
+// lint-allow(prefer-impl-namespace)
+raw wasm_emit_bytes :: {prog : Tree} -> List(Nat) :=>
+	wasm_emit_module_with_tconsts(prog).fst

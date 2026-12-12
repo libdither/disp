@@ -1,0 +1,23 @@
+// Unit tests for pure-Disp type-inlay analyzer (`lib/tools/inlays.disp`).
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+open use raw "inlays.disp"
+
+raw let nl := [10]
+raw let sample := raw_str_concat([
+	"let a := 42", nl,
+	"let b := true", nl,
+	"let c := Some(a)", nl,
+	"let d := (a, b)", nl,
+	"let e := d.fst", nl,
+	"annotated : Nat := 7", nl
+])
+raw let inls := compute_type_inlays(sample)
+// 5 unannotated lets get inlays; `annotated` already has `: Nat` so gets no inlay
+test raw_len(inls) = 5
+test inlay_text(raw_nth(inls, 0)) = ": Nat"
+test inlay_text(raw_nth(inls, 1)) = ": Bool"
+test inlay_text(raw_nth(inls, 2)) = ": Option(Nat)"
+test inlay_text(raw_nth(inls, 3)) = ": Pair(Nat, Bool)"
+test inlay_text(raw_nth(inls, 4)) = ": Nat"

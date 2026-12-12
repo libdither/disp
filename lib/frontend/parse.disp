@@ -54,25 +54,28 @@ raw let rec decode_nat_go := {cs, acc} =>
 	if (cs == []) { acc }
 	else { decode_nat_go(cs.tail, raw_nat_add(raw_nat_mul(acc, 10), cs.head - 48)) }
 
+/// Strip the closing quote; string bodies are verbatim, with no escapes (`src/parse.ts` `tokenize`).
 raw let rec unescape_str_go := {cs, acc_rev} =>
 	if (cs == []) { raw_rev(acc_rev) }
 	else if (cs.head == 34 && cs.tail == []) { raw_rev(acc_rev) }
-	else if (cs.head == 92 && !(cs.tail == [])) {
-		let c2 := cs.tail.head
-		let ch :=
+	else { unescape_str_go(cs.tail, [cs.head, ...acc_rev]) }
+
+raw let decode_str := {raw_s} =>
+	if (raw_s != [] && raw_s.head == 34) { unescape_str_go(raw_s.tail, []) }
+	else { raw_s }
+
+raw let decode_chr := {raw_c} =>
+	if (raw_c != [] && raw_c.head == 39 && raw_c.tail != []) {
+		let c1 := raw_c.tail.head
+		if (c1 == 92 && raw_c.tail.tail != []) {
+			let c2 := raw_c.tail.tail.head
 			if (c2 == 110) { 10 }
 			else if (c2 == 116) { 9 }
 			else if (c2 == 114) { 13 }
 			else if (c2 == 48) { 0 }
 			else { c2 }
-		unescape_str_go(cs.tail.tail, [ch, ...acc_rev])
-	} else {
-		unescape_str_go(cs.tail, [cs.head, ...acc_rev])
-	}
-
-raw let decode_str := {raw_s} =>
-	if (raw_s != [] && raw_s.head == 34) { unescape_str_go(raw_s.tail, []) }
-	else { raw_s }
+		} else { c1 }
+	} else { 0 }
 
 raw let rec split_dot_go := {cs, cur_rev, acc_rev} =>
 	if (cs == []) { raw_rev([raw_rev(cur_rev), ...acc_rev]) }
@@ -173,6 +176,9 @@ raw let parse_pat := {toks} => ({
 	if (k == "num") {
 		eat
 		pure((("LitNum", decode_nat_go(txt, 0)), t))
+	} else if (k == "chr") {
+		eat
+		pure((("LitNum", decode_chr(txt)), t))
 	} else if (k == "str") {
 		eat
 		pure((("LitStr", decode_str(txt)), t))
@@ -259,7 +265,16 @@ raw let is_incdec_stmt := {toks} =>
 		is_sym(after, ";") || is_sym(after, "}") || !at_eof(after) && has_nl_before(after.head)
 	}
 
-raw let rec p_postfix_loop :: {p_args : Tree, p_brace : Tree} -> {st : Tree} -> Tree :=> {
+raw let is_upper_id := {toks} =>
+	peek_k(toks) == "id" && {
+		let txt := peek_t(toks)
+		txt != [] && 65 <= txt.head && txt.head <= 90
+	}
+
+raw let is_postfix_sum_start := {after_lt} =>
+	is_sym(after_lt, ">") || is_upper_id(after_lt) || peek_k(after_lt) == "id" && is_sym(after_lt.tail, ":")
+
+raw let rec p_postfix_loop :: {p_args : Tree, p_brace : Tree, p_sum : Tree} -> {st : Tree} -> Tree :=> {
 	let (e, toks) := st
 	if (is_sym(toks, "(") && !has_nl_before(toks.head) && !is_tup_bind_start(toks)) {
 		if (is_sym(toks.tail, ")")) { p_postfix_loop((("App", (e, ("Leaf", t))), toks.tail.tail)) }
@@ -284,6 +299,13 @@ raw let rec p_postfix_loop :: {p_args : Tree, p_brace : Tree} -> {st : Tree} -> 
 		else {
 			let (arg, rem) := rb.snd
 			p_postfix_loop((("App", (e, arg)), rem))
+		}
+	} else if (is_sym(toks, "<") && !has_nl_before(toks.head) && is_postfix_sum_start(toks.tail)) {
+		let rs := p_sum(toks.tail)
+		if (rs.fst != "Ok") { p_ok(e, toks) }
+		else {
+			let (vs, rem) := rs.snd
+			p_postfix_loop((("App", (e, ("SumType", vs))), rem))
 		}
 	} else { p_ok(e, toks) }
 }
@@ -337,7 +359,8 @@ raw let p_binding_rhs := {p_e, nm, is_rec, toks} => ({
 	is_arrow <- maybe_sym(":=>")
 	if (is_arrow) { pure(":=>") } else { sym(":=") }
 	raw_val <- p_e
-	let chk_ty := if (is_chk) { opt_ty } else { t }
+	// An unchecked `::` type rides as `pair(t, ty)` (not a stem), kept for picking fields by type.
+	let chk_ty := if (is_chk) { opt_ty } else if (is_doc) { pair(t, opt_ty.fst) } else { t }
 	if (is_arrow) {
 		pure((chk_ty, ("ArrowDef", (is_rec, (is_chk, (opt_ty, raw_val))))))
 	} else if (is_rec) {
@@ -355,6 +378,126 @@ raw let p_param_one := {p_e, toks} => ({
 		pure((nm, t(ty_e)))
 	} else { pure((nm, t)) }
 })(toks)
+
+raw let p_rectype_field_one := {p_e, toks} => ({
+	nm <- ident
+	has_ty <- maybe_sym(":")
+	opt_ty <- if (has_ty) { ty_e <- p_e; pure(t(ty_e)) } else { pure(t) }
+	has_df <- maybe_sym(":=")
+	if (has_df) {
+		df_e <- p_e
+		pure((nm, ("OptTyDef", (opt_ty, df_e))))
+	} else { pure((nm, opt_ty)) }
+})(toks)
+
+raw let rec p_data_fields_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
+	let (idx, (acc_rev, toks)) := st
+	if (is_sym(toks, ")")) { p_ok(raw_rev(acc_rev), toks.tail) }
+	else {
+		let rf :=
+			if (peek_k(toks) == "id" && is_sym(toks.tail, ":")) {
+				let fnm := peek_t(toks)
+				let rt := p_e(toks.tail.tail)
+				if (rt.fst != "Ok") { rt }
+				else {
+					let (fe, rest) := rt.snd
+					p_ok((fnm, fe), rest)
+				}
+			} else {
+				let rt := p_e(toks)
+				if (rt.fst != "Ok") { rt }
+				else {
+					let (fe, rest) := rt.snd
+					p_ok(("_" ++ raw_nat_to_str(idx), fe), rest)
+				}
+			}
+		if (rf.fst != "Ok") { rf }
+		else {
+			let (fld, rem) := rf.snd
+			let acc1 := [fld, ...acc_rev]
+			if (is_sym(rem, ",")) { p_data_fields_loop((idx + 1, (acc1, rem.tail))) }
+			else if (is_sym(rem, ")")) { p_ok(raw_rev(acc1), rem.tail) }
+			else { p_err("expected ',' or ')' in data constructor") }
+		}
+	}
+}
+
+raw let rec p_data_variants_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
+	let (acc_rev, toks) := st
+	if (peek_k(toks) != "id") { p_err("expected data constructor name") }
+	else {
+		let cnm := peek_t(toks)
+		let t1 := toks.tail
+		let r_fs :=
+			if (is_sym(t1, "(") && !has_nl_before(t1.head)) {
+				p_data_fields_loop(p_e, (0, ([], t1.tail)))
+			} else { p_ok([], t1) }
+		if (r_fs.fst != "Ok") { r_fs }
+		else {
+			let (fs, rem) := r_fs.snd
+			let acc1 := [(cnm, fs), ...acc_rev]
+			if (is_sym(rem, "|")) { p_data_variants_loop((acc1, rem.tail)) }
+			else { p_ok(raw_rev(acc1), rem) }
+		}
+	}
+}
+
+raw let rec p_data_params_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
+	let (acc_rev, toks) := st
+	if (peek_k(toks) != "id") { p_err("expected data parameter name") }
+	else {
+		let pnm := peek_t(toks)
+		let t1 := toks.tail
+		let r_after :=
+			if (is_sym(t1, ":")) {
+				let rt := p_e(t1.tail)
+				if (rt.fst != "Ok") { rt }
+				else {
+					let (_ty, rest) := rt.snd
+					p_ok(t, rest)
+				}
+			} else { p_ok(t, t1) }
+		if (r_after.fst != "Ok") { r_after }
+		else {
+			let (_, rem) := r_after.snd
+			let acc1 := [pnm, ...acc_rev]
+			if (is_sym(rem, ",")) { p_data_params_loop((acc1, rem.tail)) }
+			else if (is_sym(rem, ")")) { p_ok(raw_rev(acc1), rem.tail) }
+			else { p_err("expected ',' or ')' in data parameters") }
+		}
+	}
+}
+
+raw let is_implicit_bracket := {after_open} => {
+	let after_close := skip_balanced(after_open, 0)
+	is_sym(after_close, "->")
+}
+
+raw let rec p_implicit_params_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
+	let (acc_rev, toks) := st
+	if (peek_k(toks) != "id") { p_err("expected implicit parameter name") }
+	else {
+		let pnm := peek_t(toks)
+		let t1 := toks.tail
+		let r_after :=
+			if (is_sym(t1, ":")) {
+				let rt := p_e(t1.tail)
+				if (rt.fst != "Ok") { rt }
+				else {
+					let (_ty, rest) := rt.snd
+					p_ok(t, rest)
+				}
+			} else { p_ok(t, t1) }
+		if (r_after.fst != "Ok") { r_after }
+		else {
+			let (_, rem) := r_after.snd
+			let acc1 := [pnm, ...acc_rev]
+			if (is_sym(rem, ",")) { p_implicit_params_loop((acc1, rem.tail)) }
+			else if (is_sym(rem, "]")) { p_ok(raw_rev(acc1), rem.tail) }
+			else { p_err("expected ',' or ']' in implicit binder") }
+		}
+	}
+}
 
 raw let p_rec_field_one := {p_e, toks} => ({
 	nm <- ident
@@ -443,7 +586,7 @@ raw mutual {
 
 	let p_postfix := {
 		e <- p_atom
-		{toks} => p_postfix_loop(p_comma_exprs, p_brace_expr, (e, toks))
+		{toks} => p_postfix_loop(p_comma_exprs, p_brace_expr, p_sum_variants, (e, toks))
 	}
 
 	let p_comma_exprs := {
@@ -452,7 +595,7 @@ raw mutual {
 	}
 
 	let p_params         := ({tk} => p_param_one(p_expr, tk)).sep_until_sym(skip_comma, "}")
-	let p_rectype_fields := ({tk} => p_param_one(p_expr, tk)).sep_until_sym(skip_sep, "}")
+	let p_rectype_fields := ({tk} => p_rectype_field_one(p_expr, tk)).sep_until_sym(skip_sep, "}")
 	let p_rec_fields     := ({tk} => p_rec_field_one(p_expr, tk)).sep_until_sym(skip_sep, "}")
 	let p_given_entries := ({tk} => p_given_entry(p_expr, tk)).sep_until_sym(skip_sep, "}")
 	let p_sum_type_expr := p_add.chainr(sym("->"), {_op, a, b} => ("Arrow", (a, b)))
@@ -531,6 +674,9 @@ raw mutual {
 			if (k == "num") {
 				eat
 				pure(("Num", decode_nat_go(txt, 0)))
+			} else if (k == "chr") {
+				eat
+				pure(("Num", decode_chr(txt)))
 			} else if (k == "str") {
 				eat
 				pure(("Str", decode_str(txt)))
@@ -569,8 +715,16 @@ raw mutual {
 					}
 				}
 			} else if (k == "sym" && txt == "[") {
-				eat
-				{tk} => p_list_elems_loop(p_expr, ([], tk))
+				if (is_implicit_bracket(toks.tail)) {
+					eat
+					ps <- {tk} => p_implicit_params_loop(p_expr, ([], tk))
+					sym("->")
+					body <- p_expr
+					pure(("ImplicitBinder", (ps, body)))
+				} else {
+					eat
+					{tk} => p_list_elems_loop(p_expr, ([], tk))
+				}
 			} else if (k == "sym" && txt == "{") {
 				eat; p_brace_expr
 			} else if (k == "sym" && txt == "<") {
@@ -694,6 +848,15 @@ raw mutual {
 			has_df <- maybe_sym(":=")
 			opt_df <- if (has_df) { df_e <- p_expr; pure(t(df_e)) } else { pure(t) }
 			pure(("Given", (nm, (opt_ty, opt_df))))
+		} else if (is_kw(toks, "data") && peek_k(toks.tail) == "id") {
+			eat
+			dnm <- ident
+			has_ps <- maybe_sym("(")
+			ps <- if (has_ps) { {tk} => p_data_params_loop(p_expr, ([], tk)) } else { pure([]) }
+			sym(":=")
+			maybe_sym("|")
+			vs <- {tk} => p_data_variants_loop(p_expr, ([], tk))
+			pure(("DataDecl", (dnm, (ps, vs))))
 		} else if (is_kw(toks, "record") && peek_k(toks.tail) == "id") {
 			eat
 			ctor_nm <- read_decl_name

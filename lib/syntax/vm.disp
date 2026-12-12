@@ -269,13 +269,16 @@ raw let rec take_ident_fo := {cs, pos, acc} =>
 
 raw let rec take_str_fo := {cs, pos, acc} =>
 	if (cs.is_nil) { pair(pair(raw_rev(acc), pos), []) }
-	else if (cs.head == 92 && not(cs.tail.is_nil)) {
-		let c1 := cs.head
-		let c2 := cs.tail.head
-		take_str_fo(cs.tail.tail, succ(succ(pos)), pair(c2, pair(c1, acc)))
-	} else if (cs.head == 34) {
+	else if (cs.head == 34) {
 		pair(pair(raw_rev(pair(34, acc)), succ(pos)), cs.tail)
 	} else { take_str_fo(cs.tail, succ(pos), pair(cs.head, acc)) }
+
+raw let try_chr_fo := {r, p0} =>
+	if (not(r.is_nil) && r.head == 92 && not(r.tail.is_nil) && not(r.tail.tail.is_nil) && r.tail.tail.head == 39) {
+		some_v(pair(pair([39, 92, r.tail.head, 39], succ(succ(succ(succ(p0))))), r.tail.tail.tail))
+	} else if (not(r.is_nil) && r.head != 39 && r.head != 10 && not(r.tail.is_nil) && r.tail.head == 39) {
+		some_v(pair(pair([39, r.head, 39], succ(succ(succ(p0)))), r.tail.tail))
+	} else { NONE_V }
 
 raw let rec vm_lex_go := {syms, lcmt, bopen, bclose, cs, pos, acc_rev} => {
 	let tr := lex_trivia_fo(lcmt, bopen, bclose, cs, pos, [])
@@ -303,6 +306,16 @@ raw let rec vm_lex_go := {syms, lcmt, bopen, bclose, cs, pos, acc_rev} => {
 					let sr := take_str_fo(r, succ(p0), [34])
 					let (txt, p1) := sr.fst
 					vm_lex_go(syms, lcmt, bopen, bclose, sr.snd, p1, pair(mk_gtok(lead, "str", txt, [], p0, p1), acc_rev))
+				} else if (c == 39) {
+					let cr := try_chr_fo(r, p0)
+					if (cr.fst == "Some") {
+						let (chr_tok, r1) := cr.snd
+						let (txt, p1) := chr_tok
+						vm_lex_go(syms, lcmt, bopen, bclose, r1, p1, pair(mk_gtok(lead, "chr", txt, [], p0, p1), acc_rev))
+					} else {
+						let p1 := succ(p0)
+						vm_lex_go(syms, lcmt, bopen, bclose, r, p1, pair(mk_gtok(lead, "sym", [c], [], p0, p1), acc_rev))
+					}
 				} else if (is_digit_v(c)) {
 					let nr := take_digits_fo(r, succ(p0), [c])
 					let (txt, p1) := nr.fst

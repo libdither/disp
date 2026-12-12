@@ -1,0 +1,278 @@
+// Pure-Disp Content-Addressed Theory / Checker / Machine / Refinement Graph (`lib/graph/store.disp`).
+//
+// Ports `src/graph/{types,store,audit,credence,unison,flywheel}.ts` into pure first-order `raw`
+// Disp backed by `lib/crypto/sha256.disp` (`sha256_hex`, `merkle_hash_tree`)!
+//   - Immutable content-addressed nodes (`Term`, `ViewCode`, `Checker`, `Machine`, `Codec`, `Source`, `ElabSnapshot`)
+//   - Immutable provenance & refinement edges (`proves_sound`, `refines`, `simulates`, `refutes`, `depends_on`)
+//   - Mutable Unison-style namespace table strictly outside content hashes
+//   - Gödel–Löb acyclicity auditor (`graph_has_soundness_cycle`, `graph_audit_soundness`)
+//   - Separate logical vs execution anchor cuts (`graph_logical_anchors`, `graph_exec_anchors`)
+//   - Credence propagation & red-team refutation tracking (`graph_credence`)
+//   - TrustPolicy-gated 2-hop spotwise runner selection (`graph_find_spotwise_runner`)
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../crypto/sha256.disp"
+
+// ---- 1. Canonical content-addressed Node & Edge IDs (SHA-256) ----
+
+raw graph_hash_str :: {kind : Tree, payload_str : Tree} -> Tree :=>
+	sha256_hex(raw_str_concat([kind, ":", payload_str]))
+
+raw graph_hash_term :: {t_val : Tree} -> Tree :=>
+	merkle_hash_tree(t_val)
+
+// Node = `pair("GNode", [id, kind, label, payload])`
+raw graph_mk_node :: {id : Tree, kind : Tree, label : Tree, payload : Tree} -> Tree :=>
+	pair("GNode", [id, kind, label, payload])
+
+raw gnode_id      :: {n : Tree} -> Tree :=> raw_nth(n.snd, 0)
+raw gnode_kind    :: {n : Tree} -> Tree :=> raw_nth(n.snd, 1)
+raw gnode_label   :: {n : Tree} -> Tree :=> raw_nth(n.snd, 2)
+raw gnode_payload :: {n : Tree} -> Tree :=> raw_nth(n.snd, 3)
+
+// Edge = `pair("GEdge", [id, kind, from_id, to_id, meta])`
+// Kinds: `"proves_sound"`, `"refines"`, `"simulates"`, `"refutes"`, `"depends_on"`, `"checked_by"`
+raw graph_mk_edge :: {kind : Tree, from_id : Tree, to_id : Tree, meta : Tree} -> Tree :=> {
+	let id := graph_hash_str("edge", raw_str_concat([kind, ":", from_id, "->", to_id]))
+	pair("GEdge", [id, kind, from_id, to_id, meta])
+}
+
+raw gedge_id   :: {e : Tree} -> Tree :=> raw_nth(e.snd, 0)
+raw gedge_kind :: {e : Tree} -> Tree :=> raw_nth(e.snd, 1)
+raw gedge_from :: {e : Tree} -> Tree :=> raw_nth(e.snd, 2)
+raw gedge_to   :: {e : Tree} -> Tree :=> raw_nth(e.snd, 3)
+raw gedge_meta :: {e : Tree} -> Tree :=> raw_nth(e.snd, 4)
+
+// ---- 2. Immutable GraphStore (`nodes`, `edges`, `blobs`, `namespaces`) ----
+
+// Store = `pair("GStore", [nodes_alist, edges_list, blobs_alist, namespaces_alist])`
+raw GRAPH_EMPTY :: Tree := pair("GStore", [[], [], [], []])
+
+raw gs_nodes :: {gs : Tree} -> List(Tree) :=> raw_nth(gs.snd, 0)
+raw gs_edges :: {gs : Tree} -> List(Tree) :=> raw_nth(gs.snd, 1)
+raw gs_blobs :: {gs : Tree} -> List(Tree) :=> raw_nth(gs.snd, 2)
+raw gs_names :: {gs : Tree} -> List(Tree) :=> raw_nth(gs.snd, 3)
+
+raw let gs_mk := {ns, es, bs, nms} => pair("GStore", [ns, es, bs, nms])
+
+/// Insert or deduplicate a `GNode` by content-addressed `id`.
+raw graph_put_node :: {gs : Tree, node : Tree} -> Tree :=> {
+	let id := gnode_id(node)
+	if (is_stem(raw_assoc_lookup(gs_nodes(gs), id))) { gs }
+	else { gs_mk(cons(pair(id, node), gs_nodes(gs)), gs_edges(gs), gs_blobs(gs), gs_names(gs)) }
+}
+
+/// Content-address a Disp `Tree` value into a `Term` node + blob store; returns `pair(term_id, gs')`.
+raw graph_put_term :: {gs : Tree, label : Tree, val : Tree} -> Pair(Tree, Tree) :=> {
+	let id := graph_hash_term(val)
+	let node := graph_mk_node(id, "term", label, pair("TermBlob", id))
+	let gs1 := graph_put_node(gs, node)
+	let bs := gs_blobs(gs1)
+	let bs1 := if (is_stem(raw_assoc_lookup(bs, id))) { bs } else { cons(pair(id, val), bs) }
+	pair(id, gs_mk(gs_nodes(gs1), gs_edges(gs1), bs1, gs_names(gs1)))
+}
+
+/// Put a `Checker` node (`in_lang` or `external`, e.g. `H_FULL`, `Lean4`, `Rocq9`).
+raw graph_put_checker :: {gs : Tree, label : Tree, is_external : Bool, term_id : Tree} -> Pair(Tree, Tree) :=> {
+	let id := graph_hash_str("checker", raw_str_concat([label, ":", if (is_external) { "ext" } else { "in" }, ":", term_id]))
+	let node := graph_mk_node(id, "checker", label, pair(is_external, term_id))
+	pair(id, graph_put_node(gs, node))
+}
+
+/// Put a `Machine` node (`model` or `external_runner`, e.g. `Machine.advance`, `x86-cpu`, `wasmtime`).
+raw graph_put_machine :: {gs : Tree, label : Tree, is_external : Bool, target : Tree} -> Pair(Tree, Tree) :=> {
+	let id := graph_hash_str("machine", raw_str_concat([label, ":", if (is_external) { "ext" } else { "mod" }, ":", target]))
+	let node := graph_mk_node(id, "machine", label, pair(is_external, target))
+	pair(id, graph_put_node(gs, node))
+}
+
+/// Put a `ViewCode` node (`target`, `x86-64` / `wasm-0`, compiled bytes hash & metrics).
+raw graph_put_view :: {gs : Tree, label : Tree, target : Tree, bytes_hash : Tree, metrics : Tree} -> Pair(Tree, Tree) :=> {
+	let id := graph_hash_str("view_code", raw_str_concat([target, ":", bytes_hash]))
+	let node := graph_mk_node(id, "view_code", label, pair(target, pair(bytes_hash, metrics)))
+	pair(id, graph_put_node(gs, node))
+}
+
+/// Look up a `GNode` or hydrated `Term` blob by `id`.
+raw graph_get_node :: {gs : Tree, id : Tree} -> Tree :=> raw_assoc_lookup(gs_nodes(gs), id)
+raw graph_get_blob :: {gs : Tree, id : Tree} -> Tree :=> raw_assoc_lookup(gs_blobs(gs), id)
+
+/// Bind a mutable human name (`Unison` namespace) strictly outside content hashes.
+raw graph_set_name :: {gs : Tree, name : Tree, id : Tree} -> Tree :=>
+	gs_mk(gs_nodes(gs), gs_edges(gs), gs_blobs(gs), raw_assoc_set(gs_names(gs), name, id))
+
+raw graph_resolve_name :: {gs : Tree, name : Tree} -> Tree :=>
+	raw_assoc_lookup(gs_names(gs), name)
+
+/// Add a deduplicated `GEdge` to the store.
+raw let rec gs_has_edge_id := {es, eid} =>
+	if (es.is_nil) { false }
+	else if (gedge_id(es.head) == eid) { true }
+	else { gs_has_edge_id(es.tail, eid) }
+
+raw graph_put_edge :: {gs : Tree, edge : Tree} -> Tree :=> {
+	let eid := gedge_id(edge)
+	if (gs_has_edge_id(gs_edges(gs), eid)) { gs }
+	else { gs_mk(gs_nodes(gs), cons(edge, gs_edges(gs)), gs_blobs(gs), gs_names(gs)) }
+}
+
+/// Add a `proves_sound(prover -> target)` edge, rejecting Gödel–Löb self/mutual cycles!
+raw let rec gs_neighbors_by_kind := {es, kind, from_id, acc_rev} =>
+	if (es.is_nil) { raw_rev(acc_rev) }
+	else {
+		let e := es.head
+		if (gedge_kind(e) == kind && gedge_from(e) == from_id) {
+			gs_neighbors_by_kind(es.tail, kind, from_id, cons(gedge_to(e), acc_rev))
+		} else {
+			gs_neighbors_by_kind(es.tail, kind, from_id, acc_rev)
+		}
+	}
+
+raw let rec gs_in_neighbors_by_kind := {es, kind, to_id, acc_rev} =>
+	if (es.is_nil) { raw_rev(acc_rev) }
+	else {
+		let e := es.head
+		if (gedge_kind(e) == kind && gedge_to(e) == to_id) {
+			gs_in_neighbors_by_kind(es.tail, kind, to_id, cons(gedge_from(e), acc_rev))
+		} else {
+			gs_in_neighbors_by_kind(es.tail, kind, to_id, acc_rev)
+		}
+	}
+
+raw let rec gs_can_reach_go := {es, kind, goal, queue, visited} =>
+	if (queue.is_nil) { false }
+	else {
+		let cur := queue.head
+		let rest := queue.tail
+		if (cur == goal) { true }
+		else if (raw_mem(visited, cur)) { gs_can_reach_go(es, kind, goal, rest, visited) }
+		else {
+			let nexts := gs_neighbors_by_kind(es, kind, cur, [])
+			gs_can_reach_go(es, kind, goal, raw_append(nexts, rest), cons(cur, visited))
+		}
+	}
+
+/// Check if `src` reaches `dst` along edges of `kind`.
+raw graph_reaches :: {gs : Tree, kind : Tree, src : Tree, dst : Tree} -> Bool :=>
+	gs_can_reach_go(gs_edges(gs), kind, dst, [src], [])
+
+/// Check if the `proves_sound` subgraph contains ANY cycle (Gödel–Löb invariant violation).
+raw let rec gs_any_cycle_go := {all_es, scan_es} =>
+	if (scan_es.is_nil) { false }
+	else {
+		let e := scan_es.head
+		if (gedge_kind(e) == "proves_sound") {
+			if (gedge_from(e) == gedge_to(e) || gs_can_reach_go(all_es, "proves_sound", gedge_from(e), [gedge_to(e)], [])) { true }
+			else { gs_any_cycle_go(all_es, scan_es.tail) }
+		} else {
+			gs_any_cycle_go(all_es, scan_es.tail)
+		}
+	}
+
+raw graph_has_soundness_cycle :: {gs : Tree} -> Bool :=>
+	gs_any_cycle_go(gs_edges(gs), gs_edges(gs))
+
+/// Checked insertion of `proves_sound`: returns `Ok(gs')` iff acyclic, else `Err("circular trust cycle")`.
+raw graph_add_soundness_proof :: {gs : Tree, prover_id : Tree, target_id : Tree, meta : Tree} -> Tree :=>
+	if (prover_id == target_id || graph_reaches(gs, "proves_sound", target_id, prover_id)) {
+		pair("Err", "Godel-Lob violation: circular proves_sound cycle rejected")
+	} else {
+		pair("Ok", graph_put_edge(gs, graph_mk_edge("proves_sound", prover_id, target_id, meta)))
+	}
+
+// ---- 3. Separate Logical vs Execution Anchor Cuts & Credence Audit ----
+
+raw let rec gs_collect_ancestors := {es, kind, queue, visited} =>
+	if (queue.is_nil) { visited }
+	else {
+		let cur := queue.head
+		if (raw_mem(visited, cur)) { gs_collect_ancestors(es, kind, queue.tail, visited) }
+		else {
+			let ps := gs_in_neighbors_by_kind(es, kind, cur, [])
+			gs_collect_ancestors(es, kind, raw_append(ps, queue.tail), cons(cur, visited))
+		}
+	}
+
+raw let rec gs_filter_roots := {es, kind, nodes, acc_rev} =>
+	if (nodes.is_nil) { raw_rev(acc_rev) }
+	else {
+		let n := nodes.head
+		let ps := gs_in_neighbors_by_kind(es, kind, n, [])
+		if (ps.is_nil) { gs_filter_roots(es, kind, nodes.tail, cons(n, acc_rev)) }
+		else { gs_filter_roots(es, kind, nodes.tail, acc_rev) }
+	}
+
+/// Compute the unproved logical trust anchors (roots of incoming `proves_sound` DAG) for `target_id`.
+raw graph_logical_anchors :: {gs : Tree, target_id : Tree} -> List(Tree) :=> {
+	let anc := gs_collect_ancestors(gs_edges(gs), "proves_sound", [target_id], [])
+	gs_filter_roots(gs_edges(gs), "proves_sound", anc, [])
+}
+
+/// Compute the execution trust anchors (machines reached via `simulates` for a target view).
+raw graph_exec_anchors :: {gs : Tree, view_id : Tree} -> List(Tree) :=>
+	gs_in_neighbors_by_kind(gs_edges(gs), "simulates", view_id, [])
+
+/// Check if a node has any incoming `refutes` counterexample edge (red-team CEGIS).
+raw graph_is_refuted :: {gs : Tree, node_id : Tree} -> Bool :=>
+	not(gs_in_neighbors_by_kind(gs_edges(gs), "refutes", node_id, []).is_nil)
+
+raw let rec gs_all_in := {xs, allowed} =>
+	if (xs.is_nil) { true }
+	else if (raw_mem(allowed, xs.head)) { gs_all_in(xs.tail, allowed) }
+	else { false }
+
+/// Compute trust verdict for `node_id`: `"Refuted"` | `"Circular"` | `"Anchored"` | `"Unproved"`.
+raw graph_audit_node :: {gs : Tree, trusted_anchors : List(Tree), node_id : Tree} -> Tree :=>
+	if (graph_is_refuted(gs, node_id)) { "Refuted" }
+	else if (graph_has_soundness_cycle(gs)) { "Circular" }
+	else {
+		let anchors := graph_logical_anchors(gs, node_id)
+		let all_ok := gs_all_in(anchors, trusted_anchors)
+		if (not(anchors.is_nil) && all_ok) { "Anchored" } else { "Unproved" }
+	}
+
+raw let rec gs_first_allowed := {gs, allowed, xs} =>
+	if (xs.is_nil) { pair("None", t) }
+	else if (raw_mem(allowed, xs.head) && not(graph_is_refuted(gs, xs.head))) { pair("Some", xs.head) }
+	else { gs_first_allowed(gs, allowed, xs.tail) }
+
+/// Policy-gated 2-hop spotwise runner lookup:
+/// Finds `(view_id, runner_id)` such that `view_id --refines--> term_id` AND
+/// `runner_id --simulates--> view_id` AND `runner_id` is allowed by `trusted_runners`
+/// AND neither `view_id` nor `runner_id` is refuted.
+raw let rec gs_find_runner_for_views := {gs, trusted_runners, views} =>
+	if (views.is_nil) { pair("None", t) }
+	else {
+		let vid := views.head
+		if (graph_is_refuted(gs, vid)) { gs_find_runner_for_views(gs, trusted_runners, views.tail) }
+		else {
+			let runners := gs_in_neighbors_by_kind(gs_edges(gs), "simulates", vid, [])
+			let hit := gs_first_allowed(gs, trusted_runners, runners)
+			if (hit.fst == "Some") { pair("Some", pair(vid, hit.snd)) }
+			else { gs_find_runner_for_views(gs, trusted_runners, views.tail) }
+		}
+	}
+
+raw graph_find_spotwise_runner :: {gs : Tree, trusted_runners : List(Tree), term_id : Tree} -> Tree :=> {
+	let views := gs_in_neighbors_by_kind(gs_edges(gs), "refines", term_id, [])
+	gs_find_runner_for_views(gs, trusted_runners, views)
+}
+
+// ---- 4. Unison-style Module Snapshot Cache (`ElabSnapshot`) ----
+
+/// Store a content-addressed module elaboration snapshot keyed by `(source_sha256, dep_hashes)`.
+raw graph_put_snapshot :: {gs : Tree, src_hash : Tree, dep_hashes : List(Tree), exports : List(Tree)} -> Pair(Tree, Tree) :=> {
+	let key_str := raw_str_concat([src_hash, "|", raw_str_concat(dep_hashes)])
+	let snap_id := graph_hash_str("elab_snapshot", key_str)
+	let node := graph_mk_node(snap_id, "elab_snapshot", src_hash, pair(dep_hashes, exports))
+	pair(snap_id, graph_put_node(gs, node))
+}
+
+raw graph_get_snapshot :: {gs : Tree, src_hash : Tree, dep_hashes : List(Tree)} -> Tree :=> {
+	let key_str := raw_str_concat([src_hash, "|", raw_str_concat(dep_hashes)])
+	let snap_id := graph_hash_str("elab_snapshot", key_str)
+	let hit := graph_get_node(gs, snap_id)
+	if (is_stem(hit)) { pair("Some", gnode_payload(hit.fst).snd) } else { pair("None", t) }
+}
