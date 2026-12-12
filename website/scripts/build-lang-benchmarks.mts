@@ -25,6 +25,9 @@ import { wasmEvalAvailable, wasmEvalBackend } from "../../src/eval/wasm-eval.js"
 import { runDomain3Benchmarks, type Domain3BenchRow } from "../../evaluators/wasm-eval/flywheel/domain3-bench.js"
 import type {
   BenchmarkTaskMeta,
+  BenchmarkVariantRow,
+  BenchmarkVariantsPayload,
+  BenchmarkWinner,
   DispClbgRun,
   DispD3Run,
   DispD4Run,
@@ -50,6 +53,37 @@ const REPO = resolve(HERE, "..", "..")
 const DISP_SELF_RUNS_PATH = resolve(HERE, "..", "src", "lib", "status", "disp-self-runs.json")
 const OUT_SUMMARY_PATH = resolve(HERE, "..", "src", "lib", "status", "lang-hypervolume.json")
 const OUT_NUMBERS_PATH = resolve(HERE, "..", "src", "lib", "status", "status-numbers.json")
+const OUT_VARIANTS_PATH = resolve(HERE, "..", "src", "lib", "status", "benchmark-variants.json")
+
+const DISP_GITHUB_BLOB = "https://github.com/libdither/disp/blob/main"
+const TFB_GITHUB_TREE = "https://github.com/TechEmpower/FrameworkBenchmarks/tree/master/frameworks"
+const TFB_GITHUB_DIR: Record<string, string> = {
+  c: "C",
+  cpp: "C++",
+  zig: "Zig",
+  rust: "Rust",
+  go: "Go",
+  csharp: "CSharp",
+  java: "Java",
+  kotlin: "Kotlin",
+  ocaml: "OCaml",
+  haskell: "Haskell",
+  fsharp: "FSharp",
+  swift: "Swift",
+  dart: "Dart",
+  nim: "Nim",
+  crystal: "Crystal",
+  d: "D",
+  julia: "Julia",
+  elixir: "Elixir",
+  javascript: "JavaScript",
+  typescript: "TypeScript",
+  lua: "Lua",
+  php: "PHP",
+  perl: "Perl",
+  python: "Python",
+  ruby: "Ruby",
+}
 
 const CLBG_URL = "https://salsa.debian.org/benchmarksgame-team/benchmarksgame/-/raw/master/public/data/data.csv"
 const CLBG_SITE = "https://benchmarksgame-team.pages.debian.net/benchmarksgame"
@@ -192,7 +226,7 @@ const QUALITIES: QualityDef[] = [
     unitHint: "0–100 composite (higher = closer to ideal corner across trade-offs)",
     explainer:
       "Average of each language's Fixed-Box Dominated Hypervolume scores across its measured execution suites (Numeric, Web, Dynamic, Startup). Fixed reference bounds mean adding or removing a language never changes anyone else's score.",
-    defaultPlot: "d1-ss",
+    defaultPlot: "overall",
     feeds: "Mean of measured execution suites (Numeric, Web, Dynamic, Startup)",
   },
   {
@@ -206,7 +240,7 @@ const QUALITIES: QualityDef[] = [
     unitHint: "lower × = faster (1.00× = fastest language per task)",
     explainer:
       "Geometric mean slowdown relative to the fastest language on every measured task across Numeric loops (10 CLBG tasks) and Dynamic & parsing (4 PLB tasks). Normalized on a 1×–100× log scale to 0–100.",
-    defaultPlot: "d1-ss",
+    defaultPlot: "speed-all",
     feeds: "Numeric loops (10 CLBG tasks) + Dynamic & parsing (4 PLB tasks)",
     scopes: [
       {
@@ -294,7 +328,7 @@ const QUALITIES: QualityDef[] = [
     unitHint: "lower ms + lower idle MB",
     explainer:
       "2D Dominated Hypervolume on Programming Language Benchmarks 2025 helloworld: pure cold process startup time (0.5–500 ms log box) × minimal RSS memory (0.5–200 MB log box).",
-    defaultPlot: "d1-sm",
+    defaultPlot: "d4-start",
     feeds: "PLB 2025 helloworld (cold startup ms × idle RSS MB)",
   },
   {
@@ -376,11 +410,12 @@ const LANG_META: LangMeta[] = [
   { id: "dafny", label: "Dafny (Z3)", family: "verified", tier: 4, tierNote: "SMT-verified language; 82.2% Vericoding pass rate, ~500k LOC Z3+Boogie TCB" },
   { id: "verus", label: "Verus (Rust+Z3)", family: "verified", tier: 4, tierNote: "Linear-ghost SMT verifier over Rust; native Rust speed, ~500k+ LOC Z3+rustc TCB" },
   { id: "lean4", label: "Lean 4", family: "verified", tier: 4, tierNote: "Dependent-type prover + C/LLVM compiler; ~6k LOC auditable C++ kernel" },
-  { id: "disp-today", label: "Disp (today)", family: "disp", tier: 4, tierNote: "471-LOC Lean/Rocq-proved kernel + 12/12 proof pilot; end-to-end compiled .disp execution benchmarks not yet recorded", isDisp: true, isIdeal: false },
+  { id: "disp-today", label: "Disp (today)", family: "disp", tier: 4, tierNote: "471-LOC Lean/Rocq-proved kernel + 12/12 proof pilot + checked-IO ELF64 Startup + 10/10 CLBG compiled from .disp (raw x86-64 surface DSL) to zero-libc ELF64, calibrated onto CLBG via matched-algorithm / matched-thread gcc -O3 -fopenmp C", isDisp: true, isIdeal: false },
   { id: "disp-ideal", label: "Disp (goal)", family: "disp", tier: 4, tierNote: "Unmeasured north-star goal: 471-LOC verified kernel + clean specs auto-compiling to native AOT matching/beating C and Rust", isDisp: true, isIdeal: true },
 ]
 
 const langLabelById = new Map(LANG_META.map(m => [m.id, m.label]))
+const langMetaById = new Map(LANG_META.map(m => [m.id, m]))
 
 // ─── Self-Run Input Loader ───────────────────────────────────────────────────
 
@@ -454,6 +489,7 @@ interface ClbgSub {
   gzBytes: number
   isDisp?: boolean
   cellCol?: string
+  nativeRun?: DispNativeElfRun
 }
 
 async function loadD1Clbg() {
@@ -533,14 +569,45 @@ async function loadD1Clbg() {
     })
   }
 
+  const dispTodayMap = new Map<string, ClbgSub[]>()
   const dispIdealMap = new Map<string, ClbgSub[]>()
   const dispClbgEnriched: DispClbgRun[] = selfRuns.dispClbg.map(d => ({
     ...d,
     sourceFile: "evaluators/wasm-eval/flywheel/clbg-bench.ts",
   }))
 
-  // Disp (today) is intentionally NOT scored in D1 CLBG: `clbg-bench.ts` runs hand-built
-  // TypeScript Wasm-AST microbenchmarks on reduced inputs, not compiled `.disp` files.
+  // Disp (today) in D1 CLBG: calibrated from real standalone zero-libc x86-64 ELF64 binaries
+  // compiled from `.disp` (`raw` x86-64 surface DSL) using same-CPU matched-algorithm /
+  // matched-thread `gcc -O3 -march=native -fopenmp` C baselines (`scripts/bench-x86-elf.ts --compare-c`).
+  // Code size is the direct uncalibrated gzipped `.disp` source size.
+  const nativeByKey = new Map((selfRuns.dispNativeElf ?? []).filter(r => r.isClbg).map(r => [r.key, r]))
+  const cByTask = subsByLangTask.get("c")
+  for (const t of CLBG_TASKS) {
+    const nr = nativeByKey.get(t.key)
+    const cSubs = cByTask?.get(t.key)
+    if (!nr || nr.ratioVsC == null || !cSubs || cSubs.length === 0) continue
+    const cFast = cSubs.reduce((a, b) => (a.elapsedSec <= b.elapsedSec ? a : b))
+    const estSec = Math.max(0.01, cFast.elapsedSec * nr.ratioVsC)
+    const rssRatio = nr.maxRssMb / Math.max(0.5, nr.cMaxRssMb ?? nr.maxRssMb)
+    const estMemMb = Math.max(nr.maxRssMb, cFast.memMb * rssRatio)
+    dispTodayMap.set(t.key, [
+      {
+        task: t.key,
+        lang: "disp-today",
+        clbgLang: "disp-native-elf",
+        progId: nr.key,
+        elapsedSec: estSec,
+        memMb: estMemMb,
+        gzBytes: nr.dispGzBytes,
+        isDisp: true,
+        nativeRun: nr,
+      },
+    ])
+  }
+  if (dispTodayMap.size === CLBG_TASKS.length) {
+    subsByLangTask.set("disp-today", dispTodayMap)
+  }
+
   // Disp (goal) models the unmeasured north-star target against corpus-best bounds.
   const GOAL_SPEC_GZ_B = 250
   for (const t of CLBG_TASKS) {
@@ -608,7 +675,28 @@ async function loadD1Clbg() {
       memNorms.push(normMinLog(leanestMem, D1_MEM_FLOOR, D1_MEM_MAX) * 100)
 
       const taskUrl = `${CLBG_SITE}/performance/${t.key}.html`
-      if (fastest.isDisp) {
+      if (fastest.nativeRun) {
+        const nr = fastest.nativeRun
+        taskEntries[`d1:${t.key}`] = {
+          benchmarkId: `d1:${t.key}`,
+          hv: taskHv,
+          primaryVal: +fastest.elapsedSec.toFixed(3),
+          primaryDisplay: `${fmtSec(fastest.elapsedSec)} cal`,
+          secondaryDisplay: `${fmtMb(fastest.memMb)} · ${fastest.gzBytes} B`,
+          speedRatio: +ratio.toFixed(2),
+          memMb: +fastest.memMb.toFixed(1),
+          gzBytes: fastest.gzBytes,
+          calibrated: true,
+          variant: `Native ELF64 (${nr.ratioVsC!.toFixed(2)}× vs matched C -O3 -fopenmp)`,
+          provenance: {
+            kind: "local",
+            label: "Numbers · Native ELF64",
+            cellId: `disp-native-elf:${nr.key}:medianMs`,
+            sourceFile: nr.sourceFile,
+          },
+          compactGzBytes: compact.gzBytes,
+        }
+      } else if (fastest.isDisp) {
         taskEntries[`d1:${t.key}`] = {
           benchmarkId: `d1:${t.key}`,
           hv: taskHv,
@@ -701,9 +789,9 @@ async function loadD1Clbg() {
           }
         }
         ssGzs.push(bestSS.gzBytes)
-        ssSpds.push(bestSS.elapsedSec / tBest)
+        ssSpds.push(Math.max(1.0, bestSS.elapsedSec / tBest))
         smMems.push(bestSM.memMb + D1_MEM_FLOOR)
-        smSpds.push(bestSM.elapsedSec / tBest)
+        smSpds.push(Math.max(1.0, bestSM.elapsedSec / tBest))
       }
       rawSS.push([Math.round(geoMean(ssGzs)), +geoMean(ssSpds).toFixed(2)])
       rawSM.push([+geoMean(smMems).toFixed(1), +geoMean(smSpds).toFixed(2)])
@@ -732,6 +820,81 @@ async function loadD1Clbg() {
     }
   }
 
+  // Build full per-benchmark variant list & category winners (excluding unmeasured disp-ideal).
+  const variantsByBenchmark: Record<string, BenchmarkVariantRow[]> = {}
+  const winnersByTask = new Map<string, BenchmarkWinner[]>()
+  const langCountByTask = new Map<string, number>()
+
+  for (const t of CLBG_TASKS) {
+    const tBest = bestTimeByTask.get(t.key) ?? 1.0
+    const rows: BenchmarkVariantRow[] = []
+    const seenLangs = new Set<string>()
+    for (const [langId, byTask] of subsByLangTask.entries()) {
+      if (langId === "disp-ideal") continue
+      const meta = langMetaById.get(langId)
+      const subs = byTask.get(t.key)
+      if (!meta || !subs || subs.length === 0) continue
+      seenLangs.add(langId)
+      const bestSub = subs.reduce((a, b) => (a.elapsedSec <= b.elapsedSec ? a : b))
+      for (const s of subs) {
+        const pt: [number, number, number] = [
+          normMinLog(s.elapsedSec, tBest, tBest * 100),
+          normMinLog(s.memMb + D1_MEM_FLOOR, D1_MEM_FLOOR, D1_MEM_MAX),
+          normMinLog(s.gzBytes, D1_GZ_MIN, D1_GZ_MAX),
+        ]
+        const hv = rootPct(hv3d([pt]), 3)
+        const ratio = Math.max(1.0, s.elapsedSec / tBest)
+        const isNative = Boolean(s.nativeRun)
+        rows.push({
+          id: `${langId}:${s.clbgLang}:${s.progId}`,
+          langId,
+          langLabel: meta.label,
+          family: meta.family,
+          tier: meta.tier,
+          ...(meta.isDisp ? { isDisp: true } : {}),
+          ...(s === bestSub ? { isBestForLang: true } : {}),
+          variant: isNative ? `Native ELF64 (${s.nativeRun!.ratioVsC!.toFixed(2)}× vs C)` : `${s.clbgLang} #${s.progId}`,
+          ...(isNative ? { calibrated: true } : {}),
+          elapsedSec: +s.elapsedSec.toFixed(3),
+          memMb: +s.memMb.toFixed(1),
+          gzBytes: s.gzBytes,
+          speedRatio: +ratio.toFixed(2),
+          hv,
+          codeUrl: isNative
+            ? `${DISP_GITHUB_BLOB}/${s.nativeRun!.sourceFile}`
+            : `${CLBG_SITE}/program/${t.key}-${s.clbgLang}-${s.progId}.html`,
+          ...(isNative ? { sourceFile: s.nativeRun!.sourceFile } : {}),
+          provenance: isNative
+            ? {
+                kind: "local",
+                label: "Numbers · Native ELF64",
+                cellId: `disp-native-elf:${s.nativeRun!.key}:medianMs`,
+                sourceFile: s.nativeRun!.sourceFile,
+              }
+            : {
+                kind: "external",
+                label: `${s.clbgLang} #${s.progId}`,
+                url: `${CLBG_SITE}/program/${t.key}-${s.clbgLang}-${s.progId}.html`,
+              },
+        })
+      }
+    }
+    rows.sort((a, b) => (a.elapsedSec ?? Infinity) - (b.elapsedSec ?? Infinity))
+    variantsByBenchmark[`d1:${t.key}`] = rows
+    langCountByTask.set(t.key, seenLangs.size)
+
+    const measured = rows.filter(r => !r.calibrated)
+    const winPool = measured.length > 0 ? measured : rows
+    const fastest = winPool.reduce((a, b) => ((a.elapsedSec ?? Infinity) <= (b.elapsedSec ?? Infinity) ? a : b))
+    const leanest = winPool.reduce((a, b) => ((a.memMb ?? Infinity) <= (b.memMb ?? Infinity) ? a : b))
+    const shortest = winPool.reduce((a, b) => ((a.gzBytes ?? Infinity) <= (b.gzBytes ?? Infinity) ? a : b))
+    winnersByTask.set(t.key, [
+      { category: "Fastest", langId: fastest.langId, langLabel: fastest.langLabel, valueDisplay: fmtSec(fastest.elapsedSec!), variant: fastest.variant },
+      { category: "Leanest RAM", langId: leanest.langId, langLabel: leanest.langLabel, valueDisplay: fmtMb(leanest.memMb!), variant: leanest.variant },
+      { category: "Shortest Code", langId: shortest.langId, langLabel: shortest.langLabel, valueDisplay: `${shortest.gzBytes} B`, variant: shortest.variant },
+    ])
+  }
+
   const taskMetas: BenchmarkTaskMeta[] = CLBG_TASKS.map(t => ({
     id: `d1:${t.key}`,
     domain: "d1",
@@ -743,6 +906,9 @@ async function loadD1Clbg() {
     externalUrl: `${CLBG_SITE}/performance/${t.key}.html`,
     baselineLabel: `Best: ${fmtSec(bestTimeByTask.get(t.key) ?? 0)}`,
     primaryMetric: { key: "elapsedSec", label: "Wall Time", unit: "s", lowerBetter: true },
+    winners: winnersByTask.get(t.key) ?? [],
+    variantCount: variantsByBenchmark[`d1:${t.key}`]?.length ?? 0,
+    langCount: langCountByTask.get(t.key) ?? 0,
   }))
 
   return {
@@ -751,6 +917,7 @@ async function loadD1Clbg() {
     dispClbgDetail: dispClbgEnriched,
     taskMetas,
     externalSnapshot,
+    variantsByBenchmark,
   }
 }
 
@@ -775,7 +942,7 @@ async function loadD2TechEmpower() {
   console.log("Fetching D2 TechEmpower R23 ph.json...")
   const raw = JSON.parse(await fetchText(TFB_URL)) as {
     duration?: number
-    testMetadata: { name: string; language?: string; approach?: string }[]
+    testMetadata: { name: string; project_name?: string; language?: string; approach?: string }[]
     rawData: Record<
       string,
       Record<
@@ -795,10 +962,14 @@ async function loadD2TechEmpower() {
   for (const m of LANG_META) for (const tl of m.tfbLangs ?? []) tfbToCanonical.set(tl.toLowerCase(), m.id)
 
   const realisticLang = new Map<string, string>()
+  const fwProjectName = new Map<string, string>()
   for (const meta of raw.testMetadata ?? []) {
     if ((meta.approach ?? "").toLowerCase() !== "realistic") continue
     const canon = tfbToCanonical.get((meta.language ?? "").toLowerCase())
-    if (canon) realisticLang.set(meta.name, canon)
+    if (canon) {
+      realisticLang.set(meta.name, canon)
+      if (meta.project_name) fwProjectName.set(meta.name, meta.project_name)
+    }
   }
 
   const entriesByLangTask = new Map<string, Map<string, TfbEntry[]>>()
@@ -954,6 +1125,70 @@ async function loadD2TechEmpower() {
     }
   }
 
+  const variantsByBenchmark: Record<string, BenchmarkVariantRow[]> = {}
+  const winnersByTask = new Map<string, BenchmarkWinner[]>()
+  const langCountByTask = new Map<string, number>()
+
+  for (const t of TFB_TASKS) {
+    const rBest = bestRpsByTask.get(t.key) ?? 1_000_000
+    const taskUrl = `${TFB_WEB}#section=data-r23&test=${t.key}`
+    const rows: BenchmarkVariantRow[] = []
+    const seenLangs = new Set<string>()
+    for (const [langId, byTask] of entriesByLangTask.entries()) {
+      const meta = langMetaById.get(langId)
+      const arr = byTask.get(t.key)
+      if (!meta || !arr || arr.length === 0) continue
+      seenLangs.add(langId)
+      const bestFw = arr.reduce((a, b) => (a.rps >= b.rps ? a : b))
+      for (const e of arr) {
+        const pt: [number, number, number] = [
+          normMaxLog(e.rps, rBest * 0.005, rBest),
+          normMinLog(e.latAvgMs, 0.2, 100),
+          normMinLog(e.latMaxMs, 1.0, 500),
+        ]
+        const hv = rootPct(hv3d([pt]), 3)
+        const ghDir = TFB_GITHUB_DIR[langId]
+        const proj = fwProjectName.get(e.framework) ?? e.framework.split("-")[0]
+        const codeUrl = ghDir && proj ? `${TFB_GITHUB_TREE}/${encodeURIComponent(ghDir)}/${encodeURIComponent(proj)}` : taskUrl
+        rows.push({
+          id: `${langId}:${e.framework}`,
+          langId,
+          langLabel: meta.label,
+          family: meta.family,
+          tier: meta.tier,
+          ...(e === bestFw ? { isBestForLang: true } : {}),
+          variant: e.framework,
+          rps: Math.round(e.rps),
+          latAvgMs: +e.latAvgMs.toFixed(2),
+          latMaxMs: +e.latMaxMs.toFixed(2),
+          hv,
+          codeUrl,
+          provenance: {
+            kind: "external",
+            label: `TFB · ${e.framework}`,
+            url: taskUrl,
+            taskUrl,
+          },
+        })
+      }
+    }
+    rows.sort((a, b) => (b.rps ?? 0) - (a.rps ?? 0))
+    variantsByBenchmark[`d2:${t.key}`] = rows
+    langCountByTask.set(t.key, seenLangs.size)
+
+    if (rows.length > 0) {
+      const topRps = rows[0]!
+      // Tightest tail among frameworks achieving at least 25% of top RPS (avoids idle slow servers trivially winning low latency).
+      const fastPool = rows.filter(r => (r.rps ?? 0) >= (topRps.rps ?? 1) * 0.25)
+      const tightPool = fastPool.length > 0 ? fastPool : rows
+      const tightTail = tightPool.reduce((a, b) => ((a.latMaxMs ?? Infinity) <= (b.latMaxMs ?? Infinity) ? a : b))
+      winnersByTask.set(t.key, [
+        { category: "Highest RPS", langId: topRps.langId, langLabel: topRps.langLabel, valueDisplay: fmtRps(topRps.rps!), variant: topRps.variant },
+        { category: "Tightest Tail", langId: tightTail.langId, langLabel: tightTail.langLabel, valueDisplay: `${tightTail.latMaxMs!.toFixed(1)} ms`, variant: tightTail.variant },
+      ])
+    }
+  }
+
   const taskMetas: BenchmarkTaskMeta[] = TFB_TASKS.map(t => ({
     id: `d2:${t.key}`,
     domain: "d2",
@@ -965,6 +1200,9 @@ async function loadD2TechEmpower() {
     externalUrl: `${TFB_WEB}#section=data-r23&test=${t.key}`,
     baselineLabel: `Best: ${fmtRps(bestRpsByTask.get(t.key) ?? 0)}`,
     primaryMetric: { key: "rps", label: "Throughput", unit: "req/s", lowerBetter: false },
+    winners: winnersByTask.get(t.key) ?? [],
+    variantCount: variantsByBenchmark[`d2:${t.key}`]?.length ?? 0,
+    langCount: langCountByTask.get(t.key) ?? 0,
   }))
 
   return {
@@ -973,6 +1211,7 @@ async function loadD2TechEmpower() {
     realisticFrameworkCount: realisticLang.size,
     taskMetas,
     externalSnapshot,
+    variantsByBenchmark,
   }
 }
 
@@ -981,6 +1220,7 @@ async function loadD2TechEmpower() {
 interface PlbRow {
   lang: string
   code: string
+  compiler: string
   url: string
   timeMs: number
   memMb: number
@@ -1002,12 +1242,13 @@ function parsePlbTable(html: string, tableIndex: number, fallbackUrl: string): P
     const cells = rawCells.map(c => c.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim())
     const lang = cells[0]!.toLowerCase()
     const code = cells[1]!
+    const compiler = (cells[7] ?? "").trim()
     const timeMs = parseUnitMs(cells[2])
     const memMb = parseUnitMb(cells[4])
     if (timeMs == null || memMb == null || timeMs <= 0) continue
     const lower = code.toLowerCase()
     const safe = !lower.includes("unsafe") && !lower.includes("-ffi")
-    out.push({ lang, code, url, timeMs, memMb, safe })
+    out.push({ lang, code, compiler, url, timeMs, memMb, safe })
   }
   return out
 }
@@ -1331,6 +1572,137 @@ async function loadD3D4Plb() {
     }
   }
 
+  const variantsByBenchmark: Record<string, BenchmarkVariantRow[]> = {}
+  const winnersByTask = new Map<string, BenchmarkWinner[]>()
+  const langCountByTask = new Map<string, number>()
+
+  for (const spec of D3_SPECS) {
+    const taskUrl = `${PLB_BASE}/${spec.slug}`
+    const tBest = d3BestMs.get(spec.key) ?? 100
+    const raw = d3ByTask.get(spec.key) ?? []
+    const byLang = new Map<string, PlbRow[]>()
+    for (const r of raw) {
+      const langId = plbToCanonical.get(r.lang)
+      if (!langId) continue
+      const arr = byLang.get(langId) ?? []
+      arr.push(r)
+      byLang.set(langId, arr)
+    }
+    const rows: BenchmarkVariantRow[] = []
+    for (const [langId, arr] of byLang.entries()) {
+      const meta = langMetaById.get(langId)
+      if (!meta) continue
+      const bestRow = arr.reduce((a, b) => (a.timeMs <= b.timeMs ? a : b))
+      for (let ri = 0; ri < arr.length; ri++) {
+        const r = arr[ri]!
+        const hv = rootPct(
+          hv2d([[normMinLog(r.timeMs, tBest, tBest * 100), normMinLog(r.memMb + D3_MEM_FLOOR, D3_MEM_FLOOR, D3_MEM_MAX)]]),
+          2,
+        )
+        const varLabel = r.compiler ? `${r.code} (${r.compiler})` : r.code
+        rows.push({
+          id: `${langId}:${r.code}:${r.compiler || ri}:${ri}`,
+          langId,
+          langLabel: meta.label,
+          family: meta.family,
+          tier: meta.tier,
+          ...(r === bestRow ? { isBestForLang: true } : {}),
+          variant: varLabel,
+          safe: r.safe,
+          timeMs: +r.timeMs.toFixed(1),
+          memMb: +r.memMb.toFixed(1),
+          speedRatio: +Math.max(1.0, r.timeMs / tBest).toFixed(2),
+          hv,
+          codeUrl: r.url,
+          provenance: { kind: "external", label: `PLB ${r.code}`, url: r.url, taskUrl },
+        })
+      }
+    }
+    rows.sort((a, b) => (a.timeMs ?? Infinity) - (b.timeMs ?? Infinity))
+    variantsByBenchmark[`d3:${spec.key}`] = rows
+    langCountByTask.set(`d3:${spec.key}`, byLang.size)
+    if (rows.length > 0) {
+      const fastest = rows[0]!
+      const leanest = rows.reduce((a, b) => ((a.memMb ?? Infinity) <= (b.memMb ?? Infinity) ? a : b))
+      winnersByTask.set(`d3:${spec.key}`, [
+        { category: "Fastest", langId: fastest.langId, langLabel: fastest.langLabel, valueDisplay: fmtMs(fastest.timeMs!), variant: fastest.variant },
+        { category: "Leanest RAM", langId: leanest.langId, langLabel: leanest.langLabel, valueDisplay: fmtMb(leanest.memMb!), variant: leanest.variant },
+      ])
+    }
+  }
+
+  // D4: helloworld startup variants (PLB + Disp today)
+  {
+    const byLang = new Map<string, PlbRow[]>()
+    for (const r of hwRows) {
+      const langId = plbToCanonical.get(r.lang)
+      if (!langId) continue
+      const arr = byLang.get(langId) ?? []
+      arr.push(r)
+      byLang.set(langId, arr)
+    }
+    const rows: BenchmarkVariantRow[] = []
+    for (const [langId, arr] of byLang.entries()) {
+      const meta = langMetaById.get(langId)
+      if (!meta) continue
+      const bestRow = arr.reduce((a, b) => (a.timeMs <= b.timeMs ? a : b))
+      for (let ri = 0; ri < arr.length; ri++) {
+        const r = arr[ri]!
+        const hv = rootPct(hv2d([[normMinLog(r.timeMs, D4_TIME_LO, D4_TIME_HI), normMinLog(r.memMb, D4_MEM_LO, D4_MEM_HI)]]), 2)
+        const varLabel = r.compiler ? `${r.code} (${r.compiler})` : r.code
+        rows.push({
+          id: `${langId}:${r.code}:${r.compiler || ri}:${ri}`,
+          langId,
+          langLabel: meta.label,
+          family: meta.family,
+          tier: meta.tier,
+          ...(r === bestRow ? { isBestForLang: true } : {}),
+          variant: varLabel,
+          safe: r.safe,
+          timeMs: +r.timeMs.toFixed(2),
+          memMb: +r.memMb.toFixed(2),
+          speedRatio: +Math.max(1.0, r.timeMs / hwBestMs).toFixed(2),
+          hv,
+          codeUrl: r.url,
+          provenance: { kind: "external", label: `PLB ${r.code}`, url: r.url, taskUrl: hwUrl },
+        })
+      }
+    }
+    for (const d4 of selfRuns.dispD4) {
+      const meta = langMetaById.get("disp-today")!
+      const hv = rootPct(hv2d([[normMinLog(d4.startupMs, D4_TIME_LO, D4_TIME_HI), normMinLog(d4.minRamMb, D4_MEM_LO, D4_MEM_HI)]]), 2)
+      rows.push({
+        id: `disp-today:${d4.key}`,
+        langId: "disp-today",
+        langLabel: meta.label,
+        family: meta.family,
+        tier: meta.tier,
+        isDisp: true,
+        isBestForLang: true,
+        variant: d4.mode,
+        safe: true,
+        timeMs: +d4.startupMs.toFixed(2),
+        memMb: +d4.minRamMb.toFixed(2),
+        speedRatio: +Math.max(1.0, d4.startupMs / hwBestMs).toFixed(2),
+        hv,
+        codeUrl: `${DISP_GITHUB_BLOB}/${d4.sourceFile}`,
+        sourceFile: d4.sourceFile,
+        provenance: { kind: "local", label: "Numbers · ELF64 Startup", cellId: `disp-d4:${d4.key}:startupMs`, sourceFile: d4.sourceFile },
+      })
+    }
+    rows.sort((a, b) => (a.timeMs ?? Infinity) - (b.timeMs ?? Infinity))
+    variantsByBenchmark["d4:helloworld"] = rows
+    langCountByTask.set("d4:helloworld", new Set(rows.map(r => r.langId)).size)
+    if (rows.length > 0) {
+      const fastest = rows[0]!
+      const leanest = rows.reduce((a, b) => ((a.memMb ?? Infinity) <= (b.memMb ?? Infinity) ? a : b))
+      winnersByTask.set("d4:helloworld", [
+        { category: "Fastest", langId: fastest.langId, langLabel: fastest.langLabel, valueDisplay: fmtMs(fastest.timeMs!), variant: fastest.variant },
+        { category: "Leanest RAM", langId: leanest.langId, langLabel: leanest.langLabel, valueDisplay: fmtMb(leanest.memMb!), variant: leanest.variant },
+      ])
+    }
+  }
+
   const taskMetas: BenchmarkTaskMeta[] = [
     ...D3_SPECS.map(s => ({
       id: `d3:${s.key}`,
@@ -1343,6 +1715,9 @@ async function loadD3D4Plb() {
       externalUrl: `${PLB_BASE}/${s.slug}`,
       baselineLabel: `Best: ${fmtMs(d3BestMs.get(s.key) ?? 0)}`,
       primaryMetric: { key: "ms", label: "Wall Time", unit: "ms", lowerBetter: true },
+      winners: winnersByTask.get(`d3:${s.key}`) ?? [],
+      variantCount: variantsByBenchmark[`d3:${s.key}`]?.length ?? 0,
+      langCount: langCountByTask.get(`d3:${s.key}`) ?? 0,
     })),
     {
       id: "d4:helloworld",
@@ -1355,6 +1730,9 @@ async function loadD3D4Plb() {
       externalUrl: hwUrl,
       baselineLabel: `Best: ${fmtMs(hwBestMs)}`,
       primaryMetric: { key: "startupMs", label: "Cold Startup", unit: "ms", lowerBetter: true },
+      winners: winnersByTask.get("d4:helloworld") ?? [],
+      variantCount: variantsByBenchmark["d4:helloworld"]?.length ?? 0,
+      langCount: langCountByTask.get("d4:helloworld") ?? 0,
     },
   ]
 
@@ -1366,6 +1744,7 @@ async function loadD3D4Plb() {
     plbNodeMs,
     taskMetas,
     externalSnapshot,
+    variantsByBenchmark,
   }
 }
 
@@ -1883,6 +2262,39 @@ async function main() {
     },
   ]
 
+  const d5VariantRows: BenchmarkVariantRow[] = languages
+    .filter(l => l.tier === 4 && !l.isIdeal && l.tasks["d5:vericoding"])
+    .map(l => {
+      const te = l.tasks["d5:vericoding"]!
+      return {
+        id: `${l.id}:vericoding`,
+        langId: l.id,
+        langLabel: l.label,
+        family: l.family,
+        tier: l.tier,
+        ...(l.isDisp ? { isDisp: true } : {}),
+        isBestForLang: true,
+        variant: te.variant ?? l.label,
+        ...(l.d5.passPct != null ? { passPct: l.d5.passPct } : {}),
+        ...(l.d5.tcbLoc != null ? { tcbLoc: l.d5.tcbLoc } : {}),
+        ...(l.d5.verifSpeed != null ? { verifSpeed: l.d5.verifSpeed } : {}),
+        hv: l.d5.hv,
+        ...(l.isDisp ? { codeUrl: `${DISP_GITHUB_BLOB}/${selfRuns.dispD5Summary.pilotFile}`, sourceFile: selfRuns.dispD5Summary.pilotFile } : { codeUrl: VERICODING_URL }),
+        provenance: te.provenance,
+      }
+    })
+    .sort((a, b) => (b.passPct ?? -1) - (a.passPct ?? -1))
+
+  const d5Winners: BenchmarkWinner[] = []
+  const d5TopPass = d5VariantRows.find(r => r.passPct != null)
+  if (d5TopPass) {
+    d5Winners.push({ category: "Highest Reach", langId: d5TopPass.langId, langLabel: d5TopPass.langLabel, valueDisplay: `${d5TopPass.passPct!.toFixed(1)}%`, variant: d5TopPass.variant })
+  }
+  const d5MinTcb = d5VariantRows.filter(r => r.tcbLoc != null).reduce<BenchmarkVariantRow | null>((a, b) => (!a || b.tcbLoc! < a.tcbLoc! ? b : a), null)
+  if (d5MinTcb) {
+    d5Winners.push({ category: "Smallest Kernel", langId: d5MinTcb.langId, langLabel: d5MinTcb.langLabel, valueDisplay: `${d5MinTcb.tcbLoc!.toLocaleString()} LOC`, variant: d5MinTcb.variant })
+  }
+
   const benchmarks: BenchmarkTaskMeta[] = [
     ...d1Pack.taskMetas,
     ...d2Pack.taskMetas,
@@ -1898,8 +2310,21 @@ async function main() {
       externalUrl: VERICODING_URL,
       baselineLabel: "Best pass: 82.2% (Dafny) · Smallest TCB: 471 LOC (Disp)",
       primaryMetric: { key: "passPct", label: "Pass Rate", unit: "%", lowerBetter: false },
+      winners: d5Winners,
+      variantCount: d5VariantRows.length,
+      langCount: d5VariantRows.length,
     },
   ]
+
+  const variantsPayload: BenchmarkVariantsPayload = {
+    generatedAt,
+    byBenchmark: {
+      ...d1Pack.variantsByBenchmark,
+      ...d2Pack.variantsByBenchmark,
+      ...d34Pack.variantsByBenchmark,
+      "d5:vericoding": d5VariantRows,
+    },
+  }
 
   const bounds: StatusSummaryPayload["bounds"] = {
     d1: { memFloorMb: 16, memMaxMb: 1600, gzMinB: 100, gzMaxB: 4000, timeSpanX: 100, taskBestSec: d1Pack.bestTimeByTask },
@@ -1908,6 +2333,22 @@ async function main() {
     d4: { startupMs: [0.5, 500], minRamMb: [0.5, 200] },
     d5: { passPct: [0, 100], tcbLoc: [D5_TCB_LO, D5_TCB_HI], verifSpeed: [D5_SPD_LO, D5_SPD_HI] },
   }
+
+  const nativeRows = selfRuns.dispNativeElf ?? []
+  const nativeClbg = nativeRows.filter(r => r.isClbg)
+  const nativeRatios = nativeClbg.map(r => r.ratioVsC).filter((x): x is number => typeof x === "number" && x > 0)
+  const nativeHw = nativeRows.find(r => r.key === "helloworld")
+  const dispNativeSummary = nativeRows.length > 0
+    ? {
+        totalCount: nativeRows.length,
+        clbgCount: nativeClbg.length,
+        clbgGeoRatioVsC: nativeRatios.length > 0 ? +geoMean(nativeRatios).toFixed(2) : null,
+        clbgGeoGzBytes: nativeClbg.length > 0 ? Math.round(geoMean(nativeClbg.map(r => r.dispGzBytes))) : 0,
+        startupMs: nativeHw ? nativeHw.medianMs : null,
+        startupRssMb: nativeHw ? nativeHw.maxRssMb : null,
+        rows: nativeRows,
+      }
+    : undefined
 
   const summaryPayload: StatusSummaryPayload = {
     generatedAt,
@@ -1939,13 +2380,15 @@ async function main() {
       dispD3: d34Pack.dispD3Detail.length,
       dispD4: selfRuns.dispD4.length,
       dispD5Pilot: selfRuns.dispD5Pilot.length,
+      dispNativeElf: nativeRows.length,
     },
+    ...(dispNativeSummary ? { dispNativeSummary } : {}),
   }
 
   const numbersPayload: StatusNumbersPayload = {
     generatedAt,
     calibrationNote:
-      "Only real end-to-end measurements are scored on /status. The wasm-eval CLBG and Dynamic tables below record raw TypeScript-built Wasm-AST microbenchmarks on reduced inputs (3-way parity verified across Graded, Cranelift JIT, and V8 Wasm); they are NOT compiled from .disp source and are excluded from /status language rankings.",
+      "Disp (today) on /status Numeric (CLBG 10/10) is compiled directly from .disp (raw x86-64 surface DSL) to standalone zero-libc ELF64 binaries and calibrated onto CLBG hardware via same-CPU matched-algorithm / matched-thread gcc -O3 -march=native -fopenmp C ratios (code size is direct uncalibrated gzipped .disp bytes). Startup is direct cold vfork+execv+wait4 timing of kernel-checked helloworld.disp. The archived Wasm-AST tables below are NOT compiled from .disp and stay excluded from /status rankings.",
     bounds,
     dispClbg: d1Pack.dispClbgDetail,
     dispD3: d34Pack.dispD3Detail,
@@ -1970,7 +2413,10 @@ async function main() {
 
   writeFileSync(OUT_SUMMARY_PATH, JSON.stringify(summaryPayload, null, 2) + "\n")
   writeFileSync(OUT_NUMBERS_PATH, JSON.stringify(numbersPayload, null, 2) + "\n")
+  writeFileSync(OUT_VARIANTS_PATH, JSON.stringify(variantsPayload) + "\n")
+  const totalVariants = Object.values(variantsPayload.byBenchmark).reduce((s, arr) => s + arr.length, 0)
   console.log(`Wrote ${OUT_SUMMARY_PATH} (${languages.length} languages, ${benchmarks.length} benchmarks)`)
+  console.log(`Wrote ${OUT_VARIANTS_PATH} (${totalVariants} variants across ${Object.keys(variantsPayload.byBenchmark).length} benchmarks)`)
   console.log(
     `Wrote ${OUT_NUMBERS_PATH} (CLBG=${d1Pack.externalSnapshot.length}, TFB=${d2Pack.externalSnapshot.length}, PLB=${d34Pack.externalSnapshot.length}, D5=${externalD5.length})`,
   )

@@ -360,45 +360,64 @@ int main(int argc, char **argv){
     return 0;
 }`,
 
-  fannkuchredux: `#include <stdio.h>
+  fannkuchredux: `#include <omp.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 int main(int argc, char **argv){
     int n = argc > 1 ? atoi(argv[1]) : 11;
-    int p[16], pp[16], count[16];
-    for(int i=0;i<n;i++){ p[i]=i; count[i]=i; }
-    int sign=1, maxflips=0, sum=0;
-    for(;;){
-        int q0=p[0];
-        if(q0!=0){
-            for(int i=0;i<n;i++) pp[i]=p[i];
-            int flips=1;
-            for(;;){
-                int qq=pp[q0];
-                if(qq==0){
-                    sum += sign*flips;
-                    if(flips>maxflips) maxflips=flips;
-                    break;
-                }
-                pp[q0]=q0;
-                for(int lo=1,hi=q0-1;lo<hi;lo++,hi--){ int t=pp[lo]; pp[lo]=pp[hi]; pp[hi]=t; }
-                q0=qq; flips++;
+    int64_t fact[16]; fact[0]=1;
+    for(int i=1;i<=n;i++) fact[i]=fact[i-1]*i;
+    int nchunks = n;
+    int64_t chunk_sz = fact[n - 1];
+    int64_t sum = 0;
+    int maxflips = 0;
+    #pragma omp parallel for schedule(dynamic,1) reduction(+:sum) reduction(max:maxflips)
+    for(int ch = 0; ch < nchunks; ch++){
+        int p[16], pp[16], count[16];
+        for(int i=0;i<n;i++) p[i]=i;
+        int64_t idx = (int64_t)ch * chunk_sz;
+        for(int i=n-1;i>0;i--){
+            int d = (int)(idx / fact[i]);
+            idx %= fact[i];
+            count[i] = d;
+            for(int r=0;r<d;r++){
+                int t=p[0]; for(int j=0;j<i;j++) p[j]=p[j+1]; p[i]=t;
             }
         }
-        if(sign==1){ int t=p[1]; p[1]=p[0]; p[0]=t; sign=-1; }
-        else {
-            int t=p[1]; p[1]=p[2]; p[2]=t; sign=1;
-            int i=2;
-            for(;i<n;i++){
-                int sx=p[0];
-                for(int j=0;j<i;j++) p[j]=p[j+1];
-                p[i]=sx;
-                if(count[i]>0){ count[i]--; break; }
-                count[i]=i;
+        int sign = 1;
+        for(int64_t k=0;k<chunk_sz;k++){
+            int q0=p[0];
+            if(q0!=0){
+                for(int i=0;i<n;i++) pp[i]=p[i];
+                int flips=1;
+                for(;;){
+                    int qq=pp[q0];
+                    if(qq==0){
+                        sum += sign*flips;
+                        if(flips>maxflips) maxflips=flips;
+                        break;
+                    }
+                    pp[q0]=q0;
+                    for(int lo=1,hi=q0-1;lo<hi;lo++,hi--){ int t=pp[lo]; pp[lo]=pp[hi]; pp[hi]=t; }
+                    q0=qq; flips++;
+                }
             }
-            if(i>=n) break;
+            if(sign==1){ int t=p[1]; p[1]=p[0]; p[0]=t; sign=-1; }
+            else {
+                int t=p[1]; p[1]=p[2]; p[2]=t; sign=1;
+                int i=2;
+                for(;i<n;i++){
+                    int sx=p[0];
+                    for(int j=0;j<i;j++) p[j]=p[j+1];
+                    p[i]=sx;
+                    if(++count[i] <= i) break;
+                    count[i]=0;
+                }
+            }
         }
     }
-    printf("%d\\nPfannkuchen(%d) = %d\\n", sum, n, maxflips);
+    printf("%lld\\nPfannkuchen(%d) = %d\\n", (long long)sum, n, maxflips);
     return 0;
 }`,
 
@@ -407,74 +426,130 @@ int main(int argc, char **argv){
 #include <stdint.h>
 int main(int argc, char **argv){
     int n = argc > 1 ? atoi(argv[1]) : 2000;
-    int len = (10 * n) / 3 + 2;
-    uint32_t *a = malloc((size_t)len * sizeof(uint32_t));
-    for(int i=0;i<len;i++) a[i]=2;
-    int nines=0, pred=0, out=0;
-    for(int j=0;j<n+1;j++){
-        uint64_t q=0;
-        for(int i=len-1;i>=0;i--){
-            uint64_t x = 10ULL*a[i] + q*(uint64_t)(i+1);
+    const uint64_t B = 1000000000ULL;
+    int groups = (n + 7) / 9 + 1;
+    int m = groups * 30 + 40;
+    uint64_t *a = malloc((size_t)m * sizeof(uint64_t));
+    for(int i=0;i<m;i++) a[i]=2;
+    char *out = malloc((size_t)n + 64);
+    int op = 0, nines = 0, pred = 0;
+    for(int j=0;j<=groups;j++){
+        uint64_t q = 0;
+        for(int i=m-1;i>=1;i--){
+            uint64_t x = a[i] * B + q * (uint64_t)(i + 1);
             uint64_t d = 2ULL*i + 1;
-            a[i] = (uint32_t)(x % d);
+            a[i] = x % d;
             q = x / d;
         }
-        a[0] = (uint32_t)(q % 10);
-        q /= 10;
-        if(q == 9) nines++;
-        else if(q == 10){
-            if(j>0 && out<n){ putchar('0'+pred+1); out++; }
-            for(int k=0;k<nines && out<n;k++){ putchar('0'); out++; }
-            pred=0; nines=0;
+        uint64_t x0 = a[0] * B + q;
+        a[0] = x0 % B;
+        uint64_t dig = x0 / B;
+        if(dig == B - 1){ nines++; }
+        else if(dig == B){
+            op += sprintf(out + op, op == 0 ? "%d" : "%09d", pred + 1);
+            for(int k=0;k<nines;k++) op += sprintf(out + op, "000000000");
+            pred = 0; nines = 0;
         } else {
-            if(j>0 && out<n){ putchar('0'+pred); out++; }
-            for(int k=0;k<nines && out<n;k++){ putchar('9'); out++; }
-            pred=(int)q; nines=0;
+            if(j > 0) op += sprintf(out + op, op == 0 ? "%d" : "%09d", pred);
+            for(int k=0;k<nines;k++) op += sprintf(out + op, "999999999");
+            pred = (int)dig; nines = 0;
         }
+        m = m > 31 ? m - 29 : 2;
     }
-    if(out<n) putchar('0'+pred);
-    putchar('\\n');
-    free(a);
+    op += sprintf(out + op, "%09d", pred);
+    out[n] = '\\n';
+    fwrite(out, 1, (size_t)n + 1, stdout);
+    free(out); free(a);
     return 0;
 }`,
 
-  mandelbrot: `#include <stdio.h>
+  mandelbrot: `#include <immintrin.h>
+#include <omp.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+static const uint8_t REV4[16] = {0,8,4,12,2,10,6,14,1,9,5,13,3,11,7,15};
+static inline int mand4(__m256d cr, __m256d ci){
+    __m256d zr = _mm256_setzero_pd(), zi = _mm256_setzero_pd();
+    __m256d tr = _mm256_setzero_pd(), ti = _mm256_setzero_pd();
+    __m256d four = _mm256_set1_pd(4.0);
+    int msk = 15;
+    for(int it=0; it<50 && msk; it++){
+        zi = _mm256_fmadd_pd(_mm256_add_pd(zr, zr), zi, ci);
+        zr = _mm256_add_pd(_mm256_sub_pd(tr, ti), cr);
+        tr = _mm256_mul_pd(zr, zr);
+        ti = _mm256_mul_pd(zi, zi);
+        msk = _mm256_movemask_pd(_mm256_cmp_pd(_mm256_add_pd(tr, ti), four, _CMP_LE_OQ));
+    }
+    return REV4[msk];
+}
 int main(int argc, char **argv){
     int n = argc > 1 ? atoi(argv[1]) : 2000;
     printf("P4\\n%d %d\\n", n, n);
     int rowb = (n + 7) / 8;
     uint8_t *buf = malloc((size_t)n * rowb);
     double inv = 2.0 / n;
+    double c_off[8];
+    for(int i=0;i<8;i++) c_off[i] = i*inv - 1.5;
+    __m256d voff0 = _mm256_loadu_pd(c_off), voff1 = _mm256_loadu_pd(c_off + 4);
+    #pragma omp parallel for schedule(static,1)
     for(int y=0;y<n;y++){
-        double ci = y*inv - 1.0;
+        __m256d ci = _mm256_set1_pd(y*inv - 1.0);
         uint8_t *row = buf + (size_t)y * rowb;
-        uint8_t acc = 0; int bits = 0, pos = 0;
-        for(int x=0;x<n;x++){
-            double cr = x*inv - 1.5, zr=0, zi=0, tr=0, ti=0;
-            for(int it=0;it<50 && tr+ti<=4.0;it++){
-                zi = 2.0*zr*zi + ci; zr = tr - ti + cr; tr = zr*zr; ti = zi*zi;
-            }
-            acc = (uint8_t)((acc << 1) | (tr+ti<=4.0));
-            if(++bits==8){ row[pos++]=acc; acc=0; bits=0; }
+        for(int x=0;x<n;x+=8){
+            __m256d base = _mm256_set1_pd(x*inv);
+            int b = (mand4(_mm256_add_pd(base, voff0), ci) << 4)
+                  |  mand4(_mm256_add_pd(base, voff1), ci);
+            if(x + 8 > n) b &= (0xff << (x + 8 - n));
+            row[x >> 3] = (uint8_t)b;
         }
-        if(bits>0) row[pos++]=(uint8_t)(acc<<(8-bits));
     }
     fwrite(buf, 1, (size_t)n * rowb, stdout);
     free(buf);
     return 0;
 }`,
 
-  spectralnorm: `#include <math.h>
+  spectralnorm: `#include <immintrin.h>
+#include <math.h>
+#include <omp.h>
 #include <stdio.h>
 #include <stdlib.h>
 static inline double A(int i, int j){ return 1.0 / ((i+j)*(i+j+1)/2 + i + 1); }
 static void Av(int n, const double *v, double *u){
-    for(int i=0;i<n;i++){ double s=0; for(int j=0;j<n;j++) s+=A(i,j)*v[j]; u[i]=s; }
+    #pragma omp parallel for num_threads(8) schedule(static)
+    for(int i=0;i<n;i++){
+        __m256d acc = _mm256_setzero_pd();
+        int j = 0;
+        for(; j + 4 <= n; j += 4){
+            __m256d d = _mm256_set_pd(
+                (i+j+3)*(i+j+4)/2+i+1, (i+j+2)*(i+j+3)/2+i+1,
+                (i+j+1)*(i+j+2)/2+i+1, (i+j)*(i+j+1)/2+i+1);
+            acc = _mm256_add_pd(acc, _mm256_div_pd(_mm256_loadu_pd(v + j), d));
+        }
+        __m128d lo = _mm256_castpd256_pd128(acc), hi = _mm256_extractf128_pd(acc, 1);
+        __m128d s2 = _mm_add_pd(lo, hi);
+        double s = _mm_cvtsd_f64(_mm_hadd_pd(s2, s2));
+        for(; j < n; j++) s += A(i, j) * v[j];
+        u[i] = s;
+    }
 }
 static void Atv(int n, const double *v, double *u){
-    for(int i=0;i<n;i++){ double s=0; for(int j=0;j<n;j++) s+=A(j,i)*v[j]; u[i]=s; }
+    #pragma omp parallel for num_threads(8) schedule(static)
+    for(int i=0;i<n;i++){
+        __m256d acc = _mm256_setzero_pd();
+        int j = 0;
+        for(; j + 4 <= n; j += 4){
+            __m256d d = _mm256_set_pd(
+                (i+j+3)*(i+j+4)/2+j+4, (i+j+2)*(i+j+3)/2+j+3,
+                (i+j+1)*(i+j+2)/2+j+2, (i+j)*(i+j+1)/2+j+1);
+            acc = _mm256_add_pd(acc, _mm256_div_pd(_mm256_loadu_pd(v + j), d));
+        }
+        __m128d lo = _mm256_castpd256_pd128(acc), hi = _mm256_extractf128_pd(acc, 1);
+        __m128d s2 = _mm_add_pd(lo, hi);
+        double s = _mm_cvtsd_f64(_mm_hadd_pd(s2, s2));
+        for(; j < n; j++) s += A(j, i) * v[j];
+        u[i] = s;
+    }
 }
 int main(int argc, char **argv){
     int n = argc > 1 ? atoi(argv[1]) : 1000;
@@ -484,6 +559,7 @@ int main(int argc, char **argv){
     double vbv=0, vv=0;
     for(int i=0;i<n;i++){ vbv+=u[i]*v[i]; vv+=v[i]*v[i]; }
     printf("%.9f\\n", sqrt(vbv/vv));
+    free(u); free(v); free(t);
     return 0;
 }`,
 
@@ -538,60 +614,90 @@ static const char ALU[] = "GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGC
 typedef struct { char c; double p; } AA;
 static AA iub[] = {{'a',0.27},{'c',0.12},{'g',0.12},{'t',0.27},{'B',0.02},{'D',0.02},{'H',0.02},{'K',0.02},{'M',0.02},{'N',0.02},{'R',0.02},{'S',0.02},{'V',0.02},{'W',0.02},{'Y',0.02}};
 static AA hs[] = {{'a',0.3029549426680},{'c',0.1979883004921},{'g',0.1975473066391},{'t',0.3015094502008}};
+static char lut1[139968], lut2[139968];
+static void build_lut(char *lut, AA *t, int tn){
+    double acc=0; int idx=0;
+    for(int i=0;i<tn;i++){
+        acc += t[i].p;
+        while(idx < 139968 && (idx / 139968.0) <= acc) lut[idx++] = t[i].c;
+    }
+    while(idx < 139968) lut[idx++] = t[tn-1].c;
+}
 static unsigned seed = 42;
-static void emit_rand(const char *hdr, AA *t, int tn, int tot){
-    puts(hdr);
-    double acc=0; for(int i=0;i<tn;i++){ acc+=t[i].p; t[i].p=acc; }
-    char line[64];
-    while(tot>0){
-        int m = tot<60 ? tot : 60;
+static size_t emit_rand(char *out, size_t op, const char *hdr, const char *lut, int tot){
+    op += (size_t)sprintf(out + op, "%s\\n", hdr);
+    while(tot > 0){
+        int m = tot < 60 ? tot : 60;
         for(int i=0;i<m;i++){
             seed = (seed*3877 + 29573) % 139968;
-            double r = seed / 139968.0;
-            int k=0; while(k+1<tn && t[k].p < r) k++;
-            line[i]=t[k].c;
+            out[op++] = lut[seed];
         }
-        line[m]='\\n'; fwrite(line,1,m+1,stdout); tot-=m;
+        out[op++] = '\\n'; tot -= m;
     }
+    return op;
 }
 int main(int argc, char **argv){
     int n = argc > 1 ? atoi(argv[1]) : 250000;
-    puts(">ONE Homo sapiens alu");
-    int k=0, rem=2*n, alen=(int)strlen(ALU); char line[64];
-    while(rem>0){
-        int m = rem<60 ? rem : 60;
-        for(int i=0;i<m;i++){ line[i]=ALU[k]; if(++k==alen) k=0; }
-        line[m]='\\n'; fwrite(line,1,m+1,stdout); rem-=m;
+    build_lut(lut1, iub, 15); build_lut(lut2, hs, 4);
+    char *out = malloc((size_t)n * 11 + 1024);
+    size_t op = (size_t)sprintf(out, ">ONE Homo sapiens alu\\n");
+    int k=0, rem=2*n, alen=(int)strlen(ALU);
+    while(rem > 0){
+        int m = rem < 60 ? rem : 60;
+        for(int i=0;i<m;i++){ out[op++] = ALU[k]; if(++k == alen) k = 0; }
+        out[op++] = '\\n'; rem -= m;
     }
-    emit_rand(">TWO IUB ambiguity codes", iub, 15, 3*n);
-    emit_rand(">THREE Homo sapiens frequency", hs, 4, 5*n);
+    op = emit_rand(out, op, ">TWO IUB ambiguity codes", lut1, 3*n);
+    op = emit_rand(out, op, ">THREE Homo sapiens frequency", lut2, 5*n);
+    fwrite(out, 1, op, stdout);
+    free(out);
     return 0;
 }`,
 
-  binarytrees: `#include <stdio.h>
+  binarytrees: `#include <omp.h>
+#include <stdio.h>
 #include <stdlib.h>
-typedef struct Node { struct Node *l, *r; } Node;
-static Node *mk(int d){
-    Node *n = malloc(sizeof(Node));
-    if(d > 0){ n->l = mk(d-1); n->r = mk(d-1); } else { n->l = n->r = 0; }
-    return n;
+#include <stdint.h>
+typedef struct { uint32_t l, r; } Node;
+static int make_and_check(int d, Node *arena, uint32_t *stk){
+    uint32_t n = (1U << (d + 1)) - 1;
+    uint32_t half = n >> 1;
+    for(uint32_t i=0;i<half;i++){ arena[i].l = 2*i + 1; arena[i].r = 2*i + 2; }
+    for(uint32_t i=half;i<n;i++){ arena[i].l = 0; arena[i].r = 0; }
+    int sp = 1, chk = 0; stk[0] = 0;
+    while(sp > 0){
+        uint32_t cur = stk[--sp];
+        chk++;
+        if(arena[cur].l){ stk[sp++] = arena[cur].l; stk[sp++] = arena[cur].r; }
+    }
+    return chk;
 }
-static int chk(const Node *n){ return n->l ? 1 + chk(n->l) + chk(n->r) : 1; }
-static void del(Node *n){ if(n->l){ del(n->l); del(n->r); } free(n); }
 int main(int argc, char **argv){
     int maxd = argc > 1 ? atoi(argv[1]) : 16;
     if(maxd < 6) maxd = 6;
-    Node *st = mk(maxd + 1);
-    printf("stretch tree of depth %d\\t check: %d\\n", maxd+1, chk(st));
-    del(st);
-    Node *ll = mk(maxd);
-    for(int d=4; d<=maxd; d+=2){
-        int iters = 1 << (maxd - d + 4), sum = 0;
-        for(int i=0;i<iters;i++){ Node *t = mk(d); sum += chk(t); del(t); }
-        printf("%d\\t trees of depth %d\\t check: %d\\n", iters, d, sum);
+    int stretch_chk = 0, ll_chk = 0;
+    int results[32] = {0};
+    #pragma omp parallel num_threads(8)
+    {
+        Node *arena = malloc(((size_t)1 << (maxd + 2)) * sizeof(Node));
+        uint32_t stk[1024];
+        #pragma omp single nowait
+        {
+            stretch_chk = make_and_check(maxd + 1, arena, stk);
+            ll_chk = make_and_check(maxd, arena, stk);
+        }
+        #pragma omp for schedule(dynamic,1)
+        for(int d = 4; d <= maxd; d += 2){
+            int iters = 1 << (maxd - d + 4), sum = 0;
+            for(int i=0;i<iters;i++) sum += make_and_check(d, arena, stk);
+            results[d] = sum;
+        }
+        free(arena);
     }
-    printf("long lived tree of depth %d\\t check: %d\\n", maxd, chk(ll));
-    del(ll);
+    printf("stretch tree of depth %d\\t check: %d\\n", maxd+1, stretch_chk);
+    for(int d=4; d<=maxd; d+=2)
+        printf("%d\\t trees of depth %d\\t check: %d\\n", 1<<(maxd-d+4), d, results[d]);
+    printf("long lived tree of depth %d\\t check: %d\\n", maxd, ll_chk);
     return 0;
 }`,
 
@@ -634,6 +740,16 @@ static uint64_t code(const char *s){
     uint64_t c=0;
     for(;*s;s++) c=(c<<2)|(*s=='A'?0:*s=='C'?1:*s=='G'?2:3);
     return c;
+}
+static void count_short(const uint8_t *seq, size_t n, int k, const char *pat){
+    size_t sz = (size_t)1 << (2*k);
+    uint64_t mask = sz - 1, roll = 0;
+    memset(hv, 0, sz * sizeof(uint64_t));
+    for(size_t i=0;i<n;i++){
+        roll = ((roll<<2)|seq[i]) & mask;
+        if(i+1 >= (size_t)k) hv[roll]++;
+    }
+    printf("%llu\\t%s\\n", (unsigned long long)hv[code(pat)], pat);
 }
 static void count_k(const uint8_t *seq, size_t n, int k, const char *pat){
     memset(hk, 0, sizeof(hk));
@@ -680,60 +796,82 @@ int main(void){
         }
         putchar('\\n');
     }
-    count_k(seq,sl,3,"GGT"); count_k(seq,sl,4,"GGTA"); count_k(seq,sl,6,"GGTATT");
+    count_short(seq,sl,3,"GGT"); count_short(seq,sl,4,"GGTA"); count_short(seq,sl,6,"GGTATT");
     count_k(seq,sl,12,"GGTATTTTAATT"); count_k(seq,sl,18,"GGTATTTTAATTTATAGT");
     return 0;
 }`,
 
-  regexredux: `#include <regex.h>
-#include <stdio.h>
+  regexredux: `#include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
-static size_t sub_re(const char *src, size_t len, const char *pat, const char *rep, char **dst){
-    regex_t re; regcomp(&re, pat, REG_EXTENDED);
-    size_t rlen=strlen(rep), cap=len*2+64, op=0; char *out=malloc(cap);
-    regmatch_t m; const char *p=src, *end=src+len;
-    while(p<end && regexec(&re, p, 1, &m, 0)==0){
-        size_t pre=(size_t)m.rm_so;
-        if(op+pre+rlen+16>cap){ cap=cap*2+pre+rlen+64; out=realloc(out,cap); }
-        memcpy(out+op, p, pre); op+=pre;
-        memcpy(out+op, rep, rlen); op+=rlen;
-        p += m.rm_eo;
-    }
-    size_t tail=(size_t)(end-p);
-    if(op+tail+1>cap){ cap=op+tail+1; out=realloc(out,cap); }
-    memcpy(out+op, p, tail); op+=tail; out[op]=0;
-    regfree(&re); *dst=out; return op;
-}
 int main(void){
-    size_t cap=4<<20, init_len=0; char *in=malloc(cap);
+    size_t cap=4<<20, init_len=0; uint8_t *in=malloc(cap);
     for(;;){ if(init_len==cap){cap*=2;in=realloc(in,cap);} size_t r=fread(in+init_len,1,cap-init_len,stdin); if(!r)break; init_len+=r; }
-    char *s=malloc(init_len+1); size_t sl=0;
+    uint8_t *a=malloc(init_len*2+64), *b=malloc(init_len*2+64);
+    size_t sl=0;
     for(size_t i=0;i<init_len;){
         if(in[i]=='>'){ while(i<init_len && in[i]!='\\n') i++; if(i<init_len) i++; }
         else if(in[i]=='\\n'){ i++; }
-        else s[sl++]=in[i++];
+        else a[sl++]=in[i++];
     }
-    s[sl]=0;
-    const char *pats[9]={
+    uint8_t lut[256]={0};
+    lut['A']=lut['a']=1; lut['C']=lut['c']=2; lut['G']=lut['g']=4; lut['T']=lut['t']=8;
+    const char *names[9]={
         "agggtaaa|tttaccct","[cgt]gggtaaa|tttaccc[acg]","a[act]ggtaaa|tttacc[agt]t",
         "ag[act]gtaaa|tttac[agt]ct","agg[act]taaa|ttta[agt]cct","aggg[acg]aaa|ttt[cgt]ccct",
         "agggt[cgt]aa|tt[acg]accct","agggta[cgt]a|t[acg]taccct","agggtaa[cgt]|[acg]ttaccct"
     };
-    for(int i=0;i<9;i++){
-        regex_t re; regcomp(&re, pats[i], REG_EXTENDED|REG_ICASE);
-        regmatch_t m; const char *p=s; size_t c=0;
-        while(regexec(&re, p, 1, &m, 0)==0){ c++; p+=m.rm_eo; }
-        regfree(&re);
-        printf("%s %zu\\n", pats[i], c);
+    const uint32_t ml[9]={0x14448111u,0xe4448111u,0x1b448111u,0x14b48111u,0x144b8111u,0x14447111u,0x14448e11u,0x144481e1u,0x1444811eu};
+    const uint32_t mr[9]={0x88812228u,0x88812227u,0x888122d8u,0x88812d28u,0x8881d228u,0x888e2228u,0x88712228u,0x87812228u,0x78812228u};
+    size_t cnt[9]={0};
+    uint32_t win=0; int good=0;
+    for(size_t i=0;i<sl;i++){
+        uint32_t m=lut[a[i]];
+        if(!m){ good=0; continue; }
+        win = (win<<4)|m;
+        if(++good >= 8){
+            for(int k=0;k<9;k++) if(((win & ml[k])==win) || ((win & mr[k])==win)) cnt[k]++;
+        }
     }
-    char *t1,*t2,*t3,*t4,*t5;
-    size_t l1=sub_re(s,sl,"tHa[Nt]","<4>",&t1);
-    size_t l2=sub_re(t1,l1,"aND|caN|Ha[DS]|WaS","<3>",&t2);
-    size_t l3=sub_re(t2,l2,"a[NSt]|BY","<2>",&t3);
-    size_t l4=sub_re(t3,l3,"<[^>]*>","|",&t4);
-    size_t l5=sub_re(t4,l4,"\\\\|[^|][^|]*\\\\|","-",&t5);
+    for(int k=0;k<9;k++) printf("%s %zu\\n", names[k], cnt[k]);
+    size_t l1=0, l2=0, l3=0, l4=0, l5=0;
+    for(size_t i=0;i<sl;){
+        if(i+4<=sl && a[i]=='t' && a[i+1]=='H' && a[i+2]=='a' && (a[i+3]=='N'||a[i+3]=='t')){ b[l1++]='<'; b[l1++]='4'; b[l1++]='>'; i+=4; }
+        else b[l1++]=a[i++];
+    }
+    for(size_t i=0;i<l1;){
+        int hit=0;
+        if(i+3<=l1){
+            uint8_t c0=b[i],c1=b[i+1],c2=b[i+2];
+            hit=(c0=='a'&&c1=='N'&&c2=='D')||(c0=='c'&&c1=='a'&&c2=='N')||(c0=='H'&&c1=='a'&&(c2=='D'||c2=='S'))||(c0=='W'&&c1=='a'&&c2=='S');
+        }
+        if(hit){ a[l2++]='<'; a[l2++]='3'; a[l2++]='>'; i+=3; } else a[l2++]=b[i++];
+    }
+    for(size_t i=0;i<l2;){
+        int hit=0;
+        if(i+2<=l2){
+            uint8_t c0=a[i],c1=a[i+1];
+            hit=(c0=='a'&&(c1=='N'||c1=='S'||c1=='t'))||(c0=='B'&&c1=='Y');
+        }
+        if(hit){ b[l3++]='<'; b[l3++]='2'; b[l3++]='>'; i+=2; } else b[l3++]=a[i++];
+    }
+    for(size_t i=0;i<l3;){
+        if(b[i]=='<'){
+            size_t j=i+1; while(j<l3 && b[j]!='>') j++;
+            if(j<l3){ a[l4++]='|'; i=j+1; continue; }
+        }
+        a[l4++]=b[i++];
+    }
+    for(size_t i=0;i<l4;){
+        if(a[i]=='|' && i+2<l4 && a[i+1]!='|'){
+            size_t j=i+2; while(j<l4 && a[j]!='|') j++;
+            if(j<l4){ l5++; i=j+1; continue; }
+        }
+        l5++; i++;
+    }
     printf("\\n%zu\\n%zu\\n%zu\\n", init_len, sl, l5);
+    free(in); free(a); free(b);
     return 0;
 }`,
 }
@@ -742,7 +880,9 @@ function compileCBaseline(tmpDir: string, key: string): string {
   const cPath = join(tmpDir, `${key}_ref.c`)
   const binPath = join(tmpDir, `${key}_ref`)
   writeFileSync(cPath, C_BASELINES[key]!, "utf8")
-  execFileSync("cc", ["-O3", "-march=native", "-ffp-contract=off", cPath, "-lm", "-o", binPath], { stdio: "inherit" })
+  execFileSync("cc", ["-O3", "-march=native", "-ffp-contract=off", "-fopenmp", cPath, "-lm", "-o", binPath], {
+    stdio: "inherit",
+  })
   return binPath
 }
 
@@ -863,7 +1003,7 @@ async function main() {
             if (s !== "73196\nPfannkuchen(10) = 38\n") {
               throw new Error(`fannkuch 10 mismatch: ${JSON.stringify(s)}`)
             }
-            return s.replace(/\n/g, " | ").trim()
+            return s.trim().replace(/\n/g, " | ")
           },
         },
         {
@@ -874,8 +1014,8 @@ async function main() {
           sourceFile: "lib/bench/pidigits_x86.disp",
           defName: "pidigits_x86_elf",
           verifyArg: "50",
-          benchArg: "2000",
-          params: "N=2,000 digits (spigot)",
+          benchArg: "5000",
+          params: "N=5,000 digits (spigot)",
           reps: 9,
           check: buf => {
             const s = buf.toString("utf8").trim()
@@ -892,8 +1032,8 @@ async function main() {
           sourceFile: "lib/bench/mandelbrot_x86.disp",
           defName: "mandelbrot_x86_elf",
           verifyArg: "200",
-          benchArg: "2000",
-          params: "2000×2000 (PBM stdout)",
+          benchArg: "4000",
+          params: "4000×4000 (PBM stdout)",
           reps: 9,
           check: buf => {
             const ref = referenceMandelbrotPbm(200)
@@ -912,8 +1052,8 @@ async function main() {
           sourceFile: "lib/bench/spectralnorm_x86.disp",
           defName: "spectralnorm_x86_elf",
           verifyArg: "100",
-          benchArg: "1000",
-          params: "N=1,000 (10 iters)",
+          benchArg: "3000",
+          params: "N=3,000 (10 iters)",
           reps: 9,
           check: buf => {
             const s = buf.toString("utf8").trim()

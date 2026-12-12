@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { base } from '$app/paths'
+  import { pushState } from '$app/navigation'
   import { afterViewTransition, isInViewTransition } from '$lib/afterTransition'
   import graphData from '$lib/status/graph-data.json'
   import categoryData from '$lib/status/category-data.json'
@@ -80,13 +80,41 @@
 
   // ── Top-level view state ───────────────────────────────────────────────────
   let activeView = $state<'capabilities' | 'checkers' | 'codebase'>('capabilities')
+  let viewUrlReady = $state(false)
+
+  function readViewFromSearch(search: string): 'capabilities' | 'checkers' | 'codebase' {
+    const v = new URLSearchParams(search).get('view')
+    return v === 'checkers' || v === 'codebase' ? v : 'capabilities'
+  }
+
+  function pickView(v: 'capabilities' | 'checkers' | 'codebase') {
+    activeView = v
+    if (!viewUrlReady || typeof window === 'undefined') return
+    const url = new URL(window.location.href)
+    if (v === 'capabilities') url.searchParams.delete('view')
+    else url.searchParams.set('view', v)
+    const next = `${url.pathname}${url.search}${url.hash}`
+    const cur = `${window.location.pathname}${window.location.search}${window.location.hash}`
+    if (next !== cur) pushState(next, {})
+  }
+
   // Defer below-the-fold matrix & breakdown during in-app View Transitions (SSR/direct loads render immediately).
   let belowFoldReady = $state(!isInViewTransition())
   onMount(() => {
-    if (!belowFoldReady) {
-      return afterViewTransition(() => {
-        belowFoldReady = true
-      })
+    activeView = readViewFromSearch(window.location.search)
+    viewUrlReady = true
+    const onPop = () => {
+      activeView = readViewFromSearch(window.location.search)
+    }
+    window.addEventListener('popstate', onPop)
+    const cancelVt = !belowFoldReady
+      ? afterViewTransition(() => {
+          belowFoldReady = true
+        })
+      : undefined
+    return () => {
+      window.removeEventListener('popstate', onPop)
+      cancelVt?.()
     }
   })
 
@@ -463,20 +491,17 @@
 <div class="status-shell">
   <!-- Quiet inline view switcher (no heavy header bar, strictly zero pills) -->
   <nav class="view-tabs" aria-label="Status sections">
-    <button type="button" class="vtab" class:active={activeView === 'capabilities'} onclick={() => (activeView = 'capabilities')}>
+    <button type="button" class="vtab" class:active={activeView === 'capabilities'} onclick={() => pickView('capabilities')}>
       <span class="vnum">01</span>Capabilities &amp; Pareto
     </button>
-    <button type="button" class="vtab" class:active={activeView === 'checkers'} onclick={() => (activeView = 'checkers')}>
+    <button type="button" class="vtab" class:active={activeView === 'checkers'} onclick={() => pickView('checkers')}>
       <span class="vnum">02</span>Trust &amp; Horizon
       <span class="vcnt">{checkerNodes.length}</span>
     </button>
-    <button type="button" class="vtab" class:active={activeView === 'codebase'} onclick={() => (activeView = 'codebase')}>
+    <button type="button" class="vtab" class:active={activeView === 'codebase'} onclick={() => pickView('codebase')}>
       <span class="vnum">03</span>Category &amp; Optimizations
       <span class="vcnt">{cData.stats.totalObjects}</span>
     </button>
-    <a class="vtab vtab-right" href={`${base}/status/numbers/`}>
-      <span class="vnum">04</span>Raw Numbers ⊞
-    </a>
   </nav>
 
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
@@ -1043,7 +1068,6 @@
   .vnum { font-family: var(--font-mono); font-size: 0.72rem; color: var(--fg-faint); }
   .vcnt { font-family: var(--font-mono); font-size: 0.72rem; color: var(--fg-faint); }
 
-  .vtab-right { margin-left: auto; text-decoration: none; }
   .kicker {
     font-family: var(--font-mono);
     font-size: 0.68rem;

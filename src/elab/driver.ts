@@ -19,7 +19,7 @@ import { extractSyntaxHeader, makeDispHostedFrontend } from "../frontend/disp_ho
 import { elab, B, verifiedModules, moduleCacheBySession, registerVocab, isPristineVocab, VOCAB_NAMES, internTreeId, verifiedFilledBySession, registerVerifiedRoots, type ScopeEntry, type CompileSinks, type LicenseCert, type SigParam } from "./state.js"
 import { type Cir, cap, cirToTree, eliminateLams, coreToTree } from "./cir.js"
 import { stringToTree, accTree, recordFieldsFromTree } from "./literals.js"
-import { registerField, registerVariant, lookupRegisteredFieldType, hasRegisteredField } from "./fields.js"
+import { registerField, registerVariant, lookupRegisteredFieldType, hasRegisteredField, attachAnnParamTypes } from "./fields.js"
 import { sugarTree } from "./vocab.js"
 import { hashTreeHandle, type GraphStore } from "../graph/store.js"
 import { loadModuleSnapshot, saveModuleSnapshot } from "../graph/unison.js"
@@ -88,7 +88,7 @@ const defaultResolveFrontend: FrontendResolver = (absPath, current) =>
   absPath.endsWith(".disp") ? dispFrontend : current
 
 export type Decl =
-  | { kind: "Def"; name: string; tree: Tree; checkTree?: Tree; proofTree?: Tree; type?: Tree | null; typeExpr?: Expr | null; guard?: Tree | null; cert?: LicenseCert | null; params?: SigParam[]; variant?: BundleVariantMeta | null; verifiedBy?: string | null }
+  | { kind: "Def"; name: string; tree: Tree; checkTree?: Tree; proofTree?: Tree; type?: Tree | null; typeExpr?: Expr | null; aliasExpr?: Expr | null; guard?: Tree | null; cert?: LicenseCert | null; params?: SigParam[]; variant?: BundleVariantMeta | null; verifiedBy?: string | null }
   // `line`/`endLine` are the equation's 1-based source extent (absent for tests
   // emitted by inline recValue blocks, which have no surface line of their own).
   | { kind: "Test"; lhs: Tree; rhs: Tree; line?: number; endLine?: number }
@@ -816,6 +816,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     const fieldTypes: (Tree | null)[] = []
     const fieldVerifiedBy: (string | null)[] = []
     const fieldTypeExprs: (Expr | null)[] = []
+    const fieldAliasExprs: (Expr | null)[] = []
     const fieldGuards: (Tree | null)[] = []
     const fieldCerts: (LicenseCert | null)[] = []
     const fieldParams: (SigParam[] | undefined)[] = []
@@ -843,6 +844,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
         fieldTypes.push(d.type ?? null)
         fieldVerifiedBy.push(d.verifiedBy ?? null)
         fieldTypeExprs.push(d.typeExpr ?? null)
+        fieldAliasExprs.push(d.aliasExpr ?? null)
         fieldGuards.push(d.guard ?? null)
         fieldCerts.push(d.cert ?? null)
       }
@@ -1696,7 +1698,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     const cir: Cir = { tag: "lam", x: selName, body }
     const tree = cirToTree(eliminateLams(cir))
     const outVerifiedBy = fieldTypes.map((t, i) => (t != null && !raw && currentCheckerHash != null ? currentCheckerHash : (fieldVerifiedBy[i] ?? null)))
-    const record: ScopeEntry = { tree, fields: fieldNames, fieldTrees, fieldTypes, fieldVerifiedBy: outVerifiedBy, fieldTypeExprs, fieldGuards, fieldCerts, fieldParams, fieldMethods, fieldVariants }
+    const record: ScopeEntry = { tree, fields: fieldNames, fieldTrees, fieldTypes, fieldVerifiedBy: outVerifiedBy, fieldTypeExprs, fieldAliasExprs, fieldGuards, fieldCerts, fieldParams, fieldMethods, fieldVariants }
     modCache.set(cacheKey, record)
     if (options.graphStore && !abstract && elab.cs.classify) {
       const store = options.graphStore
@@ -1787,7 +1789,9 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       // compile the body in type mode as well. Verifying the value inhabits the
       // type is the in-language kernel's job, never the host's.
       const type_tree = compileType(type)
-      tree = (Type && elab.cs.equal!(type_tree, Type))
+      const isUniv = Boolean(Type && elab.cs.equal!(type_tree, Type))
+      if (!isUniv) effectiveBody = attachAnnParamTypesMaybe(effectiveBody, type)
+      tree = isUniv
         ? compileType(effectiveBody)
         : (options.onCoreExpr ? compileExprWithCir(_name, effectiveBody, sinks) : compileExpr(effectiveBody, sinks))
       inferredType = type_tree
@@ -1797,9 +1801,18 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       tree = compileType(body)
     } else {
       // Untyped, raw value, or no kernel — plain value compilation.
-      tree = options.onCoreExpr ? compileExprWithCir(_name, body, sinks) : compileExpr(body, sinks)
+      const effectiveBody = type != null ? attachAnnParamTypesMaybe(body, type) : body
+      tree = options.onCoreExpr ? compileExprWithCir(_name, effectiveBody, sinks) : compileExpr(effectiveBody, sinks)
     }
     return { tree, type: inferredType }
+  }
+
+  /// Propagate declared `:` / `::` parameter types onto unannotated fat-lambda parameters
+  /// (and `fix` self-binders) as compile-time `doc` hints for operator / dot / `?` dispatch.
+  function attachAnnParamTypesMaybe(body: unknown, type: unknown): unknown {
+    if (!body || typeof body !== "object" || !("tag" in (body as Record<string, unknown>))) return body
+    if (!type || typeof type !== "object" || !("tag" in (type as Record<string, unknown>))) return body
+    return attachAnnParamTypes(body as Expr, type as Expr)
   }
 
   // finishDefine: bind a tree in scope with its metadata. `body` is the source
@@ -1825,7 +1838,33 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       if (expr.tag === "var") params = lookupEntry(expr.name)?.params
       else if (expr.tag === "proj" && expr.target.tag === "var") params = lookupEntry(`${expr.target.name}.${expr.field}`)?.params
     }
-    define(name, { tree, type: typeTree, typeExpr: (typeExpr as Expr | null | undefined) ?? null, fields: record?.fields, fieldTrees: record?.fieldTrees, fieldTypes: record?.fieldTypes, fieldVerifiedBy: record?.fieldVerifiedBy, fieldTypeExprs: record?.fieldTypeExprs, fieldGuards: record?.fieldGuards, fieldMethods: record?.fieldMethods, fieldVariants: record?.fieldVariants, params, guard })
+    const aliasExpr = extractTypeAliasExpr(name, (typeExpr as Expr | null | undefined) ?? null, body)
+    define(name, { tree, type: typeTree, typeExpr: (typeExpr as Expr | null | undefined) ?? null, aliasExpr, fields: record?.fields, fieldTrees: record?.fieldTrees, fieldTypes: record?.fieldTypes, fieldVerifiedBy: record?.fieldVerifiedBy, fieldTypeExprs: record?.fieldTypeExprs, fieldAliasExprs: record?.fieldAliasExprs, fieldGuards: record?.fieldGuards, fieldMethods: record?.fieldMethods, fieldVariants: record?.fieldVariants, params, guard })
+  }
+
+  function extractTypeAliasExpr(name: string, typeExpr: Expr | null, body: unknown | null): Expr | null {
+    if (!body || typeof body !== "object" || !("tag" in (body as Record<string, unknown>))) return null
+    const expr = body as Expr
+    if (expr.tag === "var" && expr.name === name) return null
+    const isUnivReturn = (ty: Expr | null): boolean => {
+      let cur = ty
+      while (cur != null && cur.tag === "binder" && !cur.fat) cur = cur.body
+      if (!cur || cur.tag !== "var") return false
+      return cur.name === "Type" || cur.name === "Type_0" || cur.name === "Type_1" || cur.name === "Type_2"
+        || cur.name === "SetType_0" || cur.name === "TotalType_0" || cur.name === "TypeFam"
+    }
+    if (isUnivReturn(typeExpr)) return expr
+    // Also capture unannotated `Refine`/`The`/`Lift` aliases (`let PosNat := Refine(Nat, ...)`, `GeNat := {k} => Refine(Nat, ...)`)
+    let inner = expr
+    while (inner.tag === "binder" && inner.fat) inner = inner.body
+    if (inner.tag === "app") {
+      let hd: Expr = inner
+      while (hd.tag === "app") hd = hd.f
+      if (hd.tag === "var" && (hd.name === "Refine" || hd.name === "The" || hd.name === "Lift" || hd.name === "LiftTo")) {
+        return expr
+      }
+    }
+    return null
   }
 
   function compileBinding(
@@ -2199,14 +2238,15 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           // error, relocated here from the parser (the parser can't see guards).
           const idx = target.findIndex(d => d.kind === "Def" && d.name === it.name)
           const declTypeExpr = ((it.type ?? it.docType) as Expr | null | undefined) ?? null
-          const decl: Decl = { kind: "Def", name: it.name, tree: exportedTree!, checkTree, ...(proofTree != null ? { proofTree } : {}), type: r.type, typeExpr: declTypeExpr, guard: r.guard ?? null, cert: r.cert ?? null, params: lookupEntry(it.name)?.params }
+          const declAliasExpr = lookupEntry(it.name)?.aliasExpr ?? null
+          const decl: Decl = { kind: "Def", name: it.name, tree: exportedTree!, checkTree, ...(proofTree != null ? { proofTree } : {}), type: r.type, typeExpr: declTypeExpr, aliasExpr: declAliasExpr, guard: r.guard ?? null, cert: r.cert ?? null, params: lookupEntry(it.name)?.params }
           if (idx >= 0) {
             const prev = target[idx] as Extract<Decl, { kind: "Def" }>
             if (r.viaFast && !(prev.type == null && decl.type != null && elab.cs.equal!(prev.tree, r.tree!)))
               throw new Error(`duplicate exported field '${it.name}'`)
             // A rebind without its own annotation keeps the name's contract: the
             // original Def's type survives (and re-verifies against the new tree).
-            target[idx] = { ...decl, type: decl.type ?? prev.type, typeExpr: decl.typeExpr ?? prev.typeExpr }
+            target[idx] = { ...decl, type: decl.type ?? prev.type, typeExpr: decl.typeExpr ?? prev.typeExpr, aliasExpr: decl.aliasExpr ?? prev.aliasExpr }
           } else target.push(decl)
         }
         // Register a standard native's canonical tree id with the runtime fast-path on
@@ -2301,6 +2341,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           const name = record.fields[i]
           const fieldType = record.fieldTypes?.[i] ?? null
           const fieldTypeExpr = record.fieldTypeExprs?.[i] ?? null
+          const fieldAliasExpr = record.fieldAliasExprs?.[i] ?? null
           const inGuard = record.fieldGuards?.[i] ?? undefined
           const inCert = record.fieldCerts?.[i] ?? undefined
           const inParams = record.fieldParams?.[i]
@@ -2371,17 +2412,18 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
             //     strip it, or open order would decide whether a name is owned).
             if (incumbent.tree && elab.cs.equal!(incumbent.tree, fieldTree)) {
               adoptMeta()
-              if ((inGuard && !incumbent.guard) || (inCert && !incumbent.cert) || (fieldTypeExpr && !incumbent.typeExpr) || (fieldType && !incumbent.type) || (inParams && !incumbent.params)) {
+              if ((inGuard && !incumbent.guard) || (inCert && !incumbent.cert) || (fieldTypeExpr && !incumbent.typeExpr) || (fieldAliasExpr && !incumbent.aliasExpr) || (fieldType && !incumbent.type) || (inParams && !incumbent.params)) {
                 const mergedGuard = incumbent.guard ?? inGuard
                 const mergedCert = incumbent.cert ?? inCert
                 const mergedType = incumbent.type ?? fieldType
                 const mergedTypeExpr = incumbent.typeExpr ?? fieldTypeExpr
+                const mergedAliasExpr = incumbent.aliasExpr ?? fieldAliasExpr
                 const mergedParams = incumbent.params ?? inParams
-                define(name, { ...incumbent, type: mergedType, guard: mergedGuard, cert: mergedCert, typeExpr: mergedTypeExpr, params: mergedParams })
+                define(name, { ...incumbent, type: mergedType, guard: mergedGuard, cert: mergedCert, typeExpr: mergedTypeExpr, aliasExpr: mergedAliasExpr, params: mergedParams })
                 const idx = target.findIndex(d => d.kind === "Def" && d.name === name)
                 if (idx >= 0) {
                   const prev = target[idx] as Extract<Decl, { kind: "Def" }>
-                  target[idx] = { ...prev, guard: prev.guard ?? mergedGuard ?? null, cert: prev.cert ?? mergedCert ?? null, typeExpr: prev.typeExpr ?? mergedTypeExpr ?? null, params: prev.params ?? mergedParams }
+                  target[idx] = { ...prev, guard: prev.guard ?? mergedGuard ?? null, cert: prev.cert ?? mergedCert ?? null, typeExpr: prev.typeExpr ?? mergedTypeExpr ?? null, aliasExpr: prev.aliasExpr ?? mergedAliasExpr ?? null, params: prev.params ?? mergedParams }
                 }
               }
               return true
@@ -2468,11 +2510,11 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           const fieldVariant = record.fieldVariants?.[i]
           if (fieldVariant) registerVariant(fieldVariant.enumType, fieldVariant.tag, fieldVariant.fieldTypes, fieldVariant.tagTree)
           const inVerifiedBy = record.fieldVerifiedBy?.[i] ?? null
-          define(name, { tree: fieldTree, type: fieldType, typeExpr: fieldTypeExpr, guard: inGuard, cert: inCert, params: inParams })
+          define(name, { tree: fieldTree, type: fieldType, typeExpr: fieldTypeExpr, aliasExpr: fieldAliasExpr, guard: inGuard, cert: inCert, params: inParams })
           if (isExport) {
             // Barrel re-export: guard, cert, and checker hash ride along, so an owned/licensed
             // name keeps its policy and skips re-checking only under the same checker.
-            target.push({ kind: "Def", name, tree: fieldTree, type: fieldType, typeExpr: fieldTypeExpr, guard: inGuard ?? null, cert: inCert ?? null, params: inParams, variant: fieldVariant ?? null, verifiedBy: inVerifiedBy })
+            target.push({ kind: "Def", name, tree: fieldTree, type: fieldType, typeExpr: fieldTypeExpr, aliasExpr: fieldAliasExpr, guard: inGuard ?? null, cert: inCert ?? null, params: inParams, variant: fieldVariant ?? null, verifiedBy: inVerifiedBy })
           }
         }
         recordItem("open")

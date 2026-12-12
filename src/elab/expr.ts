@@ -12,7 +12,7 @@ import { cirToTree, eliminateLams, containsFree, collectFreeVars } from "./cir.j
 import { tryRewriteSelectLazy, tryNamedCall, binderToPi, peelTestMarker, exprMentions } from "./sugar.js"
 import { stringToTree, accTree, recordFieldsFromTree, isSchemaTree } from "./literals.js"
 import { sugarTree, sugarVarName, pairAccessor, SUGAR_PREFIX, type SugarName } from "./vocab.js"
-import { qualified, pickOwner, typeOf, typeName, inferPathType, withLocals, isLocal, lookupVariantFieldTypes, lookupVariantTagTree, isRegisteredVariant } from "./fields.js"
+import { qualified, pickOwner, typeOf, typeName, resolveUnderlyingType, underlyingTypeName, unwrapTryType, attachAnnParamTypes, inferPathType, withLocals, isLocal, lookupVariantFieldTypes, lookupVariantTagTree, isRegisteredVariant } from "./fields.js"
 
 // Local aliases: exprToCir produces strictly S/K/I-free CoreExpr nodes.
 type Cir = CoreExpr
@@ -81,6 +81,263 @@ function compileFills(
 const atSpan = (e: Expr, msg: string): string => {
   const s = spanOf(e)
   return s ? `${msg} (at ${formatSpan(s)})` : msg
+}
+
+const isBlockLetApp = (e: Expr): e is Extract<Expr, { tag: "app" }> & { f: Extract<Expr, { tag: "binder" }> } =>
+  e.tag === "app" && e.f.tag === "binder" && Boolean(e.f.fat) && e.f.params.length === 1
+
+const isEffBindApp = (e: Expr): e is Extract<Expr, { tag: "app" }> & {
+  f: Extract<Expr, { tag: "app" }>
+  x: Extract<Expr, { tag: "binder" }>
+} =>
+  e.tag === "app"
+  && e.f.tag === "app"
+  && e.f.f.tag === "var"
+  && e.f.f.name === sugarVarName("eff_bind")
+  && e.x.tag === "binder"
+  && Boolean(e.x.fat)
+  && e.x.params.length === 1
+
+/// True when `e` contains a postfix `?` (`try`) within the current function/block boundary
+/// (stopping at nested closures, which form their own `?` return boundaries).
+function hasTryInBoundary(e: Expr): boolean {
+  switch (e.tag) {
+    case "try": return true
+    case "leaf": case "num": case "str": case "var": case "hole": case "use":
+    case "binder": case "recType": case "sumType": case "recValue":
+      return false
+    case "app":
+      if (isBlockLetApp(e)) return hasTryInBoundary(e.x) || hasTryInBoundary(e.f.body)
+      if (isEffBindApp(e)) return hasTryInBoundary(e.f.x) || hasTryInBoundary(e.x.body)
+      return hasTryInBoundary(e.f) || hasTryInBoundary(e.x)
+    case "proj": return hasTryInBoundary(e.target)
+    case "index": return hasTryInBoundary(e.target) || hasTryInBoundary(e.index)
+    case "ann": return hasTryInBoundary(e.expr)
+    case "if": return hasTryInBoundary(e.cond) || hasTryInBoundary(e.thenBody) || hasTryInBoundary(e.elseBody)
+    case "match": return hasTryInBoundary(e.cond) || e.arms.some(a => hasTryInBoundary(a.body))
+    case "path": return hasTryInBoundary(e.lhs) || hasTryInBoundary(e.rhs)
+  }
+}
+
+/// Lower postfix `e?` inside one function/block boundary into `.and_then` chains
+/// (`Option.and_then`, `Result.and_then`, or any receiver type's `.and_then`).
+function lowerTryBoundary(
+  root: Expr,
+  lookupEntry: (name: string) => ScopeEntry | undefined,
+): Expr {
+  if (!hasTryInBoundary(root)) return root
+  let nextId = 0
+
+  const resolveBindExpr = (
+    target: Expr,
+    spanNode: Expr,
+    curLookup: (name: string) => ScopeEntry | undefined,
+  ): Expr => {
+    const ty = typeOf(target, curLookup)
+    const direct = typeName(ty)
+    const base = ty ? underlyingTypeName(ty, curLookup) : null
+    for (const tyName of [direct, base]) {
+      if (!tyName) continue
+      const q = qualified(tyName, "and_then")
+      if (curLookup(q)?.tree != null) return { tag: "var", name: q }
+    }
+    if (direct != null) {
+      throw new Error(atSpan(
+        spanNode,
+        `'?' on value of type '${direct}': no '${direct}.and_then'${base && base !== direct ? ` or '${base}.and_then'` : ""} method in scope`,
+      ))
+    }
+    if (isLocal("eff_bind")) return { tag: "var", name: "eff_bind" }
+    const hasOpt = curLookup("Option.and_then")?.tree != null
+    const hasRes = curLookup("Result.and_then")?.tree != null
+    if (hasOpt && !hasRes) return { tag: "var", name: "Option.and_then" }
+    if (hasRes && !hasOpt) return { tag: "var", name: "Result.and_then" }
+    throw new Error(atSpan(
+      spanNode,
+      `'?' on value of unknown type: annotate the value or parameter as 'Option(...)' or 'Result(...)'`,
+    ))
+  }
+
+  const mkBind = (
+    bindFn: Expr,
+    scrut: Expr,
+    varName: string,
+    varDoc: Expr | null,
+    body: Expr,
+    spanNode: Expr,
+  ): Expr =>
+    copySpan(spanNode, {
+      tag: "app",
+      f: { tag: "app", f: bindFn, x: scrut },
+      x: {
+        tag: "binder",
+        fat: true,
+        params: [{ name: varName, type: null, ...(varDoc ? { doc: varDoc } : {}) }],
+        body,
+      },
+    })
+
+  const extract = (
+    e: Expr,
+    k: ((v: Expr) => Expr) | null,
+    curLookup: (name: string) => ScopeEntry | undefined,
+  ): Expr => {
+    if (!hasTryInBoundary(e)) return k ? k(e) : e
+    switch (e.tag) {
+      case "try":
+        return extract(e.expr, innerVal => {
+          const bindFn = resolveBindExpr(innerVal, e, curLookup)
+          const unwrappedTy = unwrapTryType(typeOf(innerVal, curLookup), curLookup)
+          const tmp = `__try_${nextId++}`
+          const body = withLocals(new Map([[tmp, unwrappedTy]]), () => {
+            const v: Expr = { tag: "var", name: tmp }
+            return k ? k(v) : v
+          })
+          return mkBind(bindFn, innerVal, tmp, unwrappedTy, body, e)
+        }, curLookup)
+
+      case "app": {
+        if (isBlockLetApp(e)) {
+          const p0 = e.f.params[0]
+          const xName = p0.name ?? `_try_let_${nextId++}`
+          const restLookup = (n: string) => (n === xName ? undefined : curLookup(n))
+          // Direct fast path: `let x := inner?; rest` → `<Type>.and_then(inner, {x} => rest)` (no dummy redex)
+          if (e.x.tag === "try") {
+            const tryNode = e.x
+            return extract(tryNode.expr, innerVal => {
+              const bindFn = resolveBindExpr(innerVal, tryNode, curLookup)
+              const xTy = p0.type ?? p0.doc ?? unwrapTryType(typeOf(innerVal, curLookup), curLookup)
+              const loweredRest = withLocals(new Map([[xName, xTy]]), () => extract(e.f.body, k, restLookup))
+              return mkBind(bindFn, innerVal, xName, xTy, loweredRest, tryNode)
+            }, curLookup)
+          }
+          return extract(e.x, valPure => {
+            const xTy = p0.type ?? p0.doc ?? typeOf(valPure, curLookup)
+            const loweredRest = withLocals(new Map([[xName, xTy]]), () => extract(e.f.body, k, restLookup))
+            const nextParam = xTy && p0.type == null && p0.doc == null ? { ...p0, doc: xTy } : p0
+            return copySpan(e, {
+              tag: "app",
+              f: { ...e.f, params: [nextParam], body: loweredRest },
+              x: valPure,
+            })
+          }, curLookup)
+        }
+        if (isEffBindApp(e)) {
+          const p0 = e.x.params[0]
+          const xName = p0.name ?? `_try_bind_${nextId++}`
+          const restLookup = (n: string) => (n === xName ? undefined : curLookup(n))
+          return extract(e.f.x, rhsPure => {
+            const loweredRest = withLocals(new Map([[xName, p0.doc ?? p0.type ?? null]]), () =>
+              extract(e.x.body, k, restLookup))
+            return copySpan(e, {
+              tag: "app",
+              f: copySpan(e.f, { tag: "app", f: e.f.f, x: rhsPure }),
+              x: { ...e.x, body: loweredRest },
+            })
+          }, curLookup)
+        }
+        return extract(e.f, fP =>
+          extract(e.x, xP => {
+            const app: Expr = copySpan(e, { tag: "app" as const, f: fP, x: xP })
+            return k ? k(app) : app
+          }, curLookup), curLookup)
+      }
+
+      case "proj":
+        return extract(e.target, tP => {
+          const p: Expr = copySpan(e, { tag: "proj" as const, target: tP, field: e.field })
+          return k ? k(p) : p
+        }, curLookup)
+
+      case "index":
+        return extract(e.target, tP =>
+          extract(e.index, iP => {
+            const idx: Expr = copySpan(e, { tag: "index" as const, target: tP, index: iP })
+            return k ? k(idx) : idx
+          }, curLookup), curLookup)
+
+      case "ann":
+        return extract(e.expr, vP => {
+          const a: Expr = copySpan(e, { ...e, expr: vP })
+          return k ? k(a) : a
+        }, curLookup)
+
+      case "if":
+        return extract(e.cond, cP => {
+          if (k === null) {
+            return copySpan(e, {
+              tag: "if",
+              cond: cP,
+              thenBody: extract(e.thenBody, null, curLookup),
+              elseBody: extract(e.elseBody, null, curLookup),
+            })
+          }
+          // Non-tail `if` containing `?` in a branch: bind continuation once to avoid duplicating `k`.
+          const kName = `__try_k_${nextId++}`
+          const rName = `__try_r_${nextId++}`
+          const resTy = typeOf(e, curLookup)
+          const kBody = withLocals(new Map([[rName, resTy]]), () => k({ tag: "var", name: rName }))
+          const callK = (v: Expr): Expr => ({ tag: "app", f: { tag: "var", name: kName }, x: v })
+          const branched: Expr = copySpan(e, {
+            tag: "if",
+            cond: cP,
+            thenBody: extract(e.thenBody, callK, curLookup),
+            elseBody: extract(e.elseBody, callK, curLookup),
+          })
+          return {
+            tag: "app",
+            f: { tag: "binder", fat: true, params: [{ name: kName, type: null }], body: branched },
+            x: {
+              tag: "binder",
+              fat: true,
+              params: [{ name: rName, type: null, ...(resTy ? { doc: resTy } : {}) }],
+              body: kBody,
+            },
+          }
+        }, curLookup)
+
+      case "match":
+        return extract(e.cond, cP => {
+          const lowerArms = (armK: ((v: Expr) => Expr) | null) =>
+            e.arms.map(arm => {
+              const bset = new Set(arm.binders.filter(b => b && b !== "_"))
+              const armLookup = (n: string) => (bset.has(n) ? undefined : curLookup(n))
+              return { ...arm, body: extract(arm.body, armK, armLookup) }
+            })
+          if (k === null) {
+            return copySpan(e, { ...e, cond: cP, arms: lowerArms(null) })
+          }
+          const kName = `__try_k_${nextId++}`
+          const rName = `__try_r_${nextId++}`
+          const resTy = typeOf(e, curLookup)
+          const kBody = withLocals(new Map([[rName, resTy]]), () => k({ tag: "var", name: rName }))
+          const callK = (v: Expr): Expr => ({ tag: "app", f: { tag: "var", name: kName }, x: v })
+          const matched: Expr = copySpan(e, { ...e, cond: cP, arms: lowerArms(callK) })
+          return {
+            tag: "app",
+            f: { tag: "binder", fat: true, params: [{ name: kName, type: null }], body: matched },
+            x: {
+              tag: "binder",
+              fat: true,
+              params: [{ name: rName, type: null, ...(resTy ? { doc: resTy } : {}) }],
+              body: kBody,
+            },
+          }
+        }, curLookup)
+
+      case "path":
+        return extract(e.lhs, lP =>
+          extract(e.rhs, rP => {
+            const p = copySpan(e, { ...e, lhs: lP, rhs: rP })
+            return k ? k(p) : p
+          }, curLookup), curLookup)
+
+      default:
+        return k ? k(e) : e
+    }
+  }
+
+  return extract(root, null, lookupEntry)
 }
 
 // Expr → Cir, with scope lookup and use-resolution.
@@ -162,22 +419,56 @@ function exprToCirInner(
         }
       }
       // Rust-style binary operator dispatch on `+`, `*`, `-`, `<`, `<=`, `++`:
-      // Checks receiver/operand type's `.add`/`.mul`/`.sub`/`.lt`/`.le`/`.append` method first;
+      // Checks receiver/operand type's `.add`/`.mul`/`.sub`/`.lt`/`.le`/`.append` method first
+      // (unfolding `Refine`/`The`/`Lift` and type aliases when the outer alias has no method);
       // `+` keeps `Enum.merge` on schemas and `Either` on types, `*` keeps `Pair` on types.
       if (e.f.tag === "app" && e.f.f.tag === "var" && e.f.f.name.startsWith(SUGAR_PREFIX)) {
         const opName = e.f.f.name.slice(SUGAR_PREFIX.length)
         const lhsE = e.f.x
         const rhsE = e.x
-        const valueTypeOfPair = (): string | null => {
-          const ta = typeName(typeOf(lhsE, lookupEntry))
-          if (ta && ta !== "Type" && ta !== "Tree") return ta
-          const tb = typeName(typeOf(rhsE, lookupEntry))
-          if (tb && tb !== "Type" && tb !== "Tree") return tb
-          return null
+        const isUnivName = (n: string | null): boolean =>
+          n === "Type" || n === "Type_0" || n === "Type_1" || n === "Type_2"
+          || n === "SetType_0" || n === "TotalType_0" || n === "TypeFam"
+        const valueTypesOfPair = (): { direct: string | null; base: string | null } => {
+          const taExpr = typeOf(lhsE, lookupEntry)
+          const ta = typeName(taExpr)
+          if (ta && !isUnivName(ta) && ta !== "Tree") {
+            return { direct: ta, base: underlyingTypeName(taExpr, lookupEntry) ?? ta }
+          }
+          const tbExpr = typeOf(rhsE, lookupEntry)
+          const tb = typeName(tbExpr)
+          if (tb && !isUnivName(tb) && tb !== "Tree") {
+            return { direct: tb, base: underlyingTypeName(tbExpr, lookupEntry) ?? tb }
+          }
+          return { direct: null, base: null }
+        }
+        const lookupOpMethod = (
+          vty: { direct: string | null; base: string | null },
+          methods: readonly string[],
+        ): Tree | undefined => {
+          for (const ty of [vty.direct, vty.base]) {
+            if (!ty) continue
+            for (const m of methods) {
+              const hit = lookupEntry(qualified(ty, m))?.tree
+              if (hit) return hit
+            }
+          }
+          return undefined
         }
         const isNumLit = (x: Expr, n?: number): boolean => x.tag === "num" && (n === undefined || x.value === n)
         const isTypeLike = (x: Expr): boolean => {
-          if (typeName(typeOf(x, lookupEntry)) === "Type") return true
+          if (x.tag === "app" && x.f.tag === "app" && x.f.f.tag === "var") {
+            const hd = x.f.f.name
+            if (hd === sugarVarName("Either") || hd === sugarVarName("Pair")) {
+              return isTypeLike(x.f.x) || isTypeLike(x.x)
+            }
+            if (hd === sugarVarName("op_sub") || hd === sugarVarName("op_lt")
+                || hd === sugarVarName("op_le") || hd === sugarVarName("op_append")
+                || hd === sugarVarName("tree_eq")) {
+              return false
+            }
+          }
+          if (isUnivName(typeName(typeOf(x, lookupEntry)))) return true
           if (x.tag === "recType" || x.tag === "sumType" || (x.tag === "binder" && !x.fat)) return true
           let head: Expr = x
           while (head.tag === "app") head = head.f
@@ -217,46 +508,52 @@ function exprToCirInner(
           }
           // 2. Rust-style value `.add` dispatch (`x + 1` on Nat fast-paths to `succ(x)`)
           if (!hasTypeSide()) {
-            const vty = valueTypeOfPair()
-            if ((vty === "Nat" || vty === null) && (isNumLit(lhsE, 1) || isNumLit(rhsE, 1))) {
+            const vty = valueTypesOfPair()
+            if ((vty.base === "Nat" || vty.base === null) && (isNumLit(lhsE, 1) || isNumLit(rhsE, 1))) {
               const succTree = sugarTree(lookupEntry, "succ")
               if (succTree) {
                 const other = isNumLit(rhsE, 1) ? lhsE : rhsE
                 return cap({ tag: "lit", t: succTree }, exprToCir(other, lookupEntry, resolveUse, sinks))
               }
             }
-            const addTree = (vty != null ? lookupEntry(qualified(vty, "add"))?.tree : undefined)
-              ?? (vty === "Nat" || vty === null ? (lookupEntry("Nat.add")?.tree ?? lookupEntry("raw_nat_add")?.tree) : undefined)
+            const addTree = lookupOpMethod(vty, ["add"])
+              ?? (vty.base === "Nat" || vty.base === null ? (lookupEntry("Nat.add")?.tree ?? lookupEntry("raw_nat_add")?.tree) : undefined)
             if (addTree) {
               return cap(
                 cap({ tag: "lit", t: addTree }, exprToCir(lhsE, lookupEntry, resolveUse, sinks)),
                 exprToCir(rhsE, lookupEntry, resolveUse, sinks),
               )
             }
+            if (vty.direct != null) {
+              throw new Error(atSpan(e, `'+' operator on '${vty.direct}': no '${vty.direct}.add'${vty.base && vty.base !== vty.direct ? ` or '${vty.base}.add'` : ""} method in scope`))
+            }
           }
           // 3. Fall through to type-level `Either(lhs, rhs)`.
         } else if (opName === "Pair") {
           if (!hasTypeSide()) {
-            const vty = valueTypeOfPair()
-            const mulTree = (vty != null ? lookupEntry(qualified(vty, "mul"))?.tree : undefined)
-              ?? (vty === "Nat" || vty === null ? (lookupEntry("Nat.mul")?.tree ?? lookupEntry("raw_nat_mul")?.tree) : undefined)
+            const vty = valueTypesOfPair()
+            const mulTree = lookupOpMethod(vty, ["mul"])
+              ?? (vty.base === "Nat" || vty.base === null ? (lookupEntry("Nat.mul")?.tree ?? lookupEntry("raw_nat_mul")?.tree) : undefined)
             if (mulTree) {
               return cap(
                 cap({ tag: "lit", t: mulTree }, exprToCir(lhsE, lookupEntry, resolveUse, sinks)),
                 exprToCir(rhsE, lookupEntry, resolveUse, sinks),
               )
             }
+            if (vty.direct != null) {
+              throw new Error(atSpan(e, `'*' operator on '${vty.direct}': no '${vty.direct}.mul'${vty.base && vty.base !== vty.direct ? ` or '${vty.base}.mul'` : ""} method in scope`))
+            }
           }
           // Fall through to type-level `Pair(lhs, rhs)`.
         } else if (opName === "op_sub") {
-          const vty = valueTypeOfPair()
-          if ((vty === "Nat" || vty === null) && isNumLit(rhsE, 1)) {
+          const vty = valueTypesOfPair()
+          if ((vty.base === "Nat" || vty.base === null) && isNumLit(rhsE, 1)) {
             const predTree = lookupEntry("nat_pred")?.tree ?? lookupEntry("Nat.pred")?.tree
             if (predTree) {
               return cap({ tag: "lit", t: predTree }, exprToCir(lhsE, lookupEntry, resolveUse, sinks))
             }
           }
-          const subTree = (vty ? lookupEntry(qualified(vty, "sub"))?.tree : undefined)
+          const subTree = lookupOpMethod(vty, ["sub"])
             ?? lookupEntry("Nat.sub")?.tree
             ?? lookupEntry("Nat.saturating_sub")?.tree
             ?? lookupEntry("raw_nat_sub")?.tree
@@ -269,11 +566,8 @@ function exprToCirInner(
           )
         } else if (opName === "op_lt" || opName === "op_le") {
           const isLt = opName === "op_lt"
-          const vty = valueTypeOfPair()
-          const cmpTree = (vty
-            ? (lookupEntry(qualified(vty, isLt ? "lt" : "le"))?.tree
-              ?? lookupEntry(qualified(vty, isLt ? "lt_u" : "le_u"))?.tree)
-            : undefined)
+          const vty = valueTypesOfPair()
+          const cmpTree = lookupOpMethod(vty, isLt ? ["lt", "lt_u"] : ["le", "le_u"])
             ?? lookupEntry(isLt ? "nat_lt" : "nat_le")?.tree
             ?? lookupEntry(isLt ? "Nat.lt" : "Nat.le")?.tree
           if (!cmpTree) {
@@ -284,10 +578,14 @@ function exprToCirInner(
             exprToCir(rhsE, lookupEntry, resolveUse, sinks),
           )
         } else if (opName === "op_append") {
-          const vty = valueTypeOfPair()
-          const appTree = (vty && vty !== "List" ? lookupEntry(qualified(vty, "append"))?.tree : undefined)
+          const vty = valueTypesOfPair()
+          const nonListVty = {
+            direct: vty.direct && vty.direct !== "List" ? vty.direct : null,
+            base: vty.base && vty.base !== "List" ? vty.base : null,
+          }
+          const appTree = lookupOpMethod(nonListVty, ["append"])
             ?? lookupEntry("raw_append")?.tree
-            ?? (vty ? lookupEntry(qualified(vty, "append"))?.tree : undefined)
+            ?? lookupOpMethod(vty, ["append"])
             ?? lookupEntry("append")?.tree
             ?? lookupEntry("List.append")?.tree
           if (!appTree) {
@@ -319,8 +617,9 @@ function exprToCirInner(
       // erase at runtime. Inline parenthesized ascriptions `(e : T)` compile
       // through the scope vocabulary (`as`) to `as(T, e)` whenever `as` is in
       // scope, and erase otherwise (raw / kernel-less scopes).
-      const inner = exprToCir(e.expr, lookupEntry, resolveUse, sinks)
-      if (e.letName) {
+      const innerExpr = attachAnnParamTypes(e.expr, e.type)
+      const inner = exprToCir(innerExpr, lookupEntry, resolveUse, sinks)
+      if (e.letName && !e.isRec) {
         if (sinks?.recordAnn) {
           const vfv: string[] = []
           collectFreeVars(inner, new Set(), vfv, new Set())
@@ -368,7 +667,10 @@ function exprToCirInner(
       }
 
       const locals = new Map(e.params.map((p, i) => [p.name ?? `_anon${i}`, p.doc ?? p.type ?? null]))
-      let body = withLocals(locals, () => exprToCir(e.body, shadowedLookup, resolveUse, sinks))
+      let body = withLocals(locals, () => {
+        const lowered = e.fat ? lowerTryBoundary(e.body, shadowedLookup) : e.body
+        return exprToCir(lowered, shadowedLookup, resolveUse, sinks)
+      })
       for (let i = e.params.length - 1; i >= 0; i--) {
         const name = e.params[i].name ?? `_anon${i}`
         body = { tag: "lam", x: name, body }
@@ -662,7 +964,7 @@ function exprToCirInner(
       if (e.trailing) {
         if (e.fields.length !== 0)
           throw new Error("recValue: 'trailing' is only valid when fields are empty")
-        return exprToCir(e.trailing, fieldLookup, resolveUse, sinks)
+        return exprToCir(lowerTryBoundary(e.trailing, fieldLookup), fieldLookup, resolveUse, sinks)
       }
       // §2.6 record: {x := a; y := b} → make_record ["x","y"] [list_const a, list_const b]
       // — a `prod` over a string-interned name header, read by name through the
@@ -728,7 +1030,7 @@ function exprToCirInner(
         const priorNames = new Set(e.fields.slice(0, i).map(f => f.name))
         const shadowedLookup = (n: string): ScopeEntry | undefined =>
           priorNames.has(n) ? {} : fieldLookup(n)
-        const vc = exprToCir(e.fields[i].value, shadowedLookup, resolveUse, sinks)
+        const vc = exprToCir(lowerTryBoundary(e.fields[i].value, shadowedLookup), shadowedLookup, resolveUse, sinks)
         result = cap({ tag: "lam", x: e.fields[i].name, body: result }, vc)
       }
       return result
@@ -763,10 +1065,14 @@ function exprToCirInner(
           if (accessor?.tree) return { tag: "lit", t: accessor.tree }
         }
       }
-      const targetType = typeName(typeOf(e.target, lookupEntry))
+      const targetTy = typeOf(e.target, lookupEntry)
+      const targetType = typeName(targetTy)
+      const baseTargetType = targetType != null ? underlyingTypeName(targetTy, lookupEntry) : null
       if (targetType != null && isLocal(qualified(targetType, e.field)))
         return cap({ tag: "var", name: qualified(targetType, e.field) }, exprToCir(e.target, lookupEntry, resolveUse, sinks))
-      const owner = pickOwner(targetType, e.field, lookupEntry)
+      const owner = (baseTargetType && baseTargetType !== targetType
+        ? pickOwner(targetType, e.field, lookupEntry, false) ?? pickOwner(baseTargetType, e.field, lookupEntry)
+        : pickOwner(targetType, e.field, lookupEntry))
       if (owner)
         return cap({ tag: "lit", t: lookupEntry(qualified(owner, e.field))!.tree! }, exprToCir(e.target, lookupEntry, resolveUse, sinks))
       const target = exprToCir(e.target, lookupEntry, resolveUse, sinks)
@@ -1265,6 +1571,8 @@ function exprToCirInner(
       const rhsCir = exprToCir(e.rhs, lookupEntry, resolveUse, sinks)
       return cap(cap(cap({ tag: "lit", t: pathTree }, tyCir), lhsCir), rhsCir)
     }
+    case "try":
+      return exprToCir(lowerTryBoundary(e, lookupEntry), lookupEntry, resolveUse, sinks)
   }
 }
 
@@ -1276,17 +1584,17 @@ export function resolveExprRecord(
   e: Expr,
   lookupEntry: (name: string) => ScopeEntry | undefined,
   resolveUse: ResolveUseFn,
-): { fields: string[]; fieldTrees?: Tree[]; fieldTypes?: (Tree | null)[]; fieldVerifiedBy?: (string | null)[]; fieldTypeExprs?: (Expr | null)[]; fieldGuards?: (Tree | null)[]; fieldCerts?: (LicenseCert | null)[]; fieldParams?: (SigParam[] | undefined)[]; fieldMethods?: (BundleMethodMeta | null)[]; fieldVariants?: (BundleVariantMeta | null)[] } | undefined {
+): { fields: string[]; fieldTrees?: Tree[]; fieldTypes?: (Tree | null)[]; fieldVerifiedBy?: (string | null)[]; fieldTypeExprs?: (Expr | null)[]; fieldAliasExprs?: (Expr | null)[]; fieldGuards?: (Tree | null)[]; fieldCerts?: (LicenseCert | null)[]; fieldParams?: (SigParam[] | undefined)[]; fieldMethods?: (BundleMethodMeta | null)[]; fieldVariants?: (BundleVariantMeta | null)[] } | undefined {
   // fieldGuards/fieldCerts ride along so `open` can propagate a module export's
   // installed guard and license stamps (dropping them here silently un-guarded
   // opened names).
   if (e.tag === "var") {
     const entry = lookupEntry(e.name)
-    return entry?.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerifiedBy: entry.fieldVerifiedBy, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
+    return entry?.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerifiedBy: entry.fieldVerifiedBy, fieldTypeExprs: entry.fieldTypeExprs, fieldAliasExprs: entry.fieldAliasExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
   }
   if (e.tag === "use") {
     const entry = resolveUse(e.path, e.raw)
-    return entry.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerifiedBy: entry.fieldVerifiedBy, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
+    return entry.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerifiedBy: entry.fieldVerifiedBy, fieldTypeExprs: entry.fieldTypeExprs, fieldAliasExprs: entry.fieldAliasExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
   }
   // A filled instantiation `use "f" { … }` resolves like a plain use — this is what
   // lets `open use "f" { … }` and module-metadata propagation see the instantiated
@@ -1294,7 +1602,7 @@ export function resolveExprRecord(
   if (e.tag === "app" && e.f.tag === "use" && e.x.tag === "recValue") {
     const { fills, fillEntries } = compileFills(e.x, lookupEntry, resolveUse)
     const entry = resolveUse(e.f.path, e.f.raw, fills, fillEntries)
-    return entry.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerifiedBy: entry.fieldVerifiedBy, fieldTypeExprs: entry.fieldTypeExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
+    return entry.fields ? { fields: entry.fields, fieldTrees: entry.fieldTrees, fieldTypes: entry.fieldTypes, fieldVerifiedBy: entry.fieldVerifiedBy, fieldTypeExprs: entry.fieldTypeExprs, fieldAliasExprs: entry.fieldAliasExprs, fieldGuards: entry.fieldGuards, fieldCerts: entry.fieldCerts, fieldParams: entry.fieldParams, fieldMethods: entry.fieldMethods, fieldVariants: entry.fieldVariants } : undefined
   }
   return undefined
 }
@@ -1305,7 +1613,7 @@ export function compileExpr(
   resolveUse: ResolveUseFn,
   sinks?: CompileSinks,
 ): Tree {
-  return cirToTree(eliminateLams(exprToCir(e, lookupEntry, resolveUse, sinks)))
+  return cirToTree(eliminateLams(exprToCir(lowerTryBoundary(e, lookupEntry), lookupEntry, resolveUse, sinks)))
 }
 
 // The lhs an equation actually compiles. The conventional `test` marker is peeled
