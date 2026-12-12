@@ -260,11 +260,11 @@ raw let rec pretty_go := {mode, x} =>
 			pfx ++ rec_s ++ nm ++ ty_s ++ " :=> " ++ pretty_go(0, raw_val)
 		} else if (is_fork(val_e) && val_e.fst == "Rec") {
 			let (rnm, rb) := val_e.snd
-			let ty_s := if (is_stem(opt_ty)) { " : " ++ pretty_go(0, opt_ty.fst) } else { "" }
+			let ty_s := if (is_stem(opt_ty)) { " : " ++ pretty_go(0, opt_ty.fst) } else if (is_fork(opt_ty)) { " :: " ++ pretty_go(0, opt_ty.snd) } else { "" }
 			if (rnm == nm) { pfx ++ "rec " ++ nm ++ ty_s ++ " := " ++ pretty_go(0, rb) }
 			else { pfx ++ nm ++ ty_s ++ " := " ++ pretty_go(0, val_e) }
 		} else {
-			let ty_s := if (is_stem(opt_ty)) { " : " ++ pretty_go(0, opt_ty.fst) } else { "" }
+			let ty_s := if (is_stem(opt_ty)) { " : " ++ pretty_go(0, opt_ty.fst) } else if (is_fork(opt_ty)) { " :: " ++ pretty_go(0, opt_ty.snd) } else { "" }
 			pfx ++ nm ++ ty_s ++ " := " ++ pretty_go(0, val_e)
 		}
 	}
