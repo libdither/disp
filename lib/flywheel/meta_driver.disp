@@ -65,14 +65,14 @@ raw meta_id_remap := {fo_mod} =>
 	} else { [] }
 
 /// Bounded small-Nat recognizer: returns `Some(n)` if `x` is a unary Nat <= `lim`, else `None`.
-raw let rec meta_as_small_nat := {lim, acc, x} =>
+raw rec meta_as_small_nat := {lim, acc, x} =>
 	if (is_leaf(x)) { pair("Some", acc) }
 	else if (is_zero(lim)) { pair("None", t) }
 	else if (is_fork(x) && is_leaf(x.fst)) { meta_as_small_nat(nat_pred(lim), succ(acc), x.snd) }
 	else { pair("None", t) }
 
 /// Check whether `x` is a short printable ASCII string (1..`lim` chars in 32..126).
-raw let rec meta_is_ascii_str_go := {lim, seen_any, x} =>
+raw rec meta_is_ascii_str_go := {lim, seen_any, x} =>
 	if (is_leaf(x)) { seen_any }
 	else if (is_zero(lim) || not(is_fork(x))) { false }
 	else {
@@ -110,7 +110,8 @@ raw meta_show_args := {xs} => raw_str_concat(["[", meta_show_args_go(xs), "]"])
 
 // ---- 2. Markdown Fence Extractor (LLM returns Disp code directly, zero JSON parser needed) ----
 
-raw let rec meta_str_has_prefix := {pref, s} =>
+/// True iff `s` starts with `pref`.
+raw rec meta_str_has_prefix := {pref, s} =>
 	if (pref.is_nil) { true }
 	else if (s.is_nil) { false }
 	else if (pref.head == s.head) { meta_str_has_prefix(pref.tail, s.tail) }
@@ -842,7 +843,7 @@ raw meta_optimize_target := {tools, cfg, t_state} => {
 // ---- 9. Profile-Guided Prioritization (`IO.read_profile`) & Stateful Multi-Round Loop ----
 
 /// Merge arity-compatible probe tuples into `base`, deduplicating by exact tree equality.
-raw let rec meta_merge_samples_arity := {arity, base, extra} =>
+raw rec meta_merge_samples_arity := {arity, base, extra} =>
 	if (extra.is_nil) { base }
 	else if (raw_len(extra.head) != arity || raw_mem(base, extra.head)) {
 		meta_merge_samples_arity(arity, base, extra.tail)
@@ -966,4 +967,190 @@ raw meta_run_loop := {tools, cfg, targets, max_rounds} => {
 	let state_dir := MetaConfig.state_dir(cfg)
 	_ <- if (state_dir != "") { IO.mkdir(state_dir) } else { IO.pure(pair("Ok", pair(t, t))) }
 	meta_loop_go(tools, cfg, meta_init_states(targets), max_rounds, [], 0)
+}
+
+// ---- 10. Checked-Spec Synthesis (`SpecTarget` + `meta_synth_from_spec`) ----
+
+raw export Record.new("SpecTarget", {
+	name      : String,
+	fn_handle : Tree,
+	arity     : Nat,
+	spec_pred : Tree,
+	seed_src  : String,
+	samples   : List(List(Tree)),
+	weight    : Nat
+})
+
+/// Construct a checked-spec synthesis target (`spec_pred(args_list, out_val) -> Bool`).
+raw meta_spec_target := SpecTarget.new
+
+raw let rec meta_check_spec_samples_go := {spec_pred, samples, outs, idx} =>
+	if (samples.is_nil || outs.is_nil) { pair("Ok", t) }
+	else if (spec_pred(samples.head, outs.head) == true) {
+		meta_check_spec_samples_go(spec_pred, samples.tail, outs.tail, succ(idx))
+	} else {
+		pair("Fail", pair(idx, pair(samples.head, outs.head)))
+	}
+
+/// Verify `spec_pred(args, out) == true` across all `(samples, outs)` pairs.
+raw meta_check_spec_samples := {spec_pred, samples, outs} =>
+	meta_check_spec_samples_go(spec_pred, samples, outs, 0)
+
+/// Evaluate one Disp source candidate against `SpecTarget`:
+/// parse -> extract `FO_IR` -> `fo_opt_mod` -> `emit_opt` -> TV cert (`verify_x86`) ->
+/// 3-trial median silicon race (`IO.bench_x86_tree`) -> checked-spec predicate verification.
+raw meta_eval_spec_cand := {tools, require_cert, spec_tgt, lbl, disp_src, ce_pool} => {
+	let name := SpecTarget.name(spec_tgt)
+	let arity := SpecTarget.arity(spec_tgt)
+	let spec_pred := SpecTarget.spec_pred(spec_tgt)
+	let all_samples := meta_merge_samples_arity(arity, SpecTarget.samples(spec_tgt), ce_pool)
+	let parsed := parse_disp_source(disp_src)
+	if (parsed.fst != "Ok") {
+		IO.pure(pair("Err", pair(raw_str_concat([lbl, ": parse error: ", parsed.snd]), ce_pool)))
+	} else {
+		let ext := extract_fo_mod(parsed.snd, name)
+		if (ext.fst != "Ok") {
+			IO.pure(pair("Err", pair(raw_str_concat([lbl, ": extract error: ", ext.snd]), ce_pool)))
+		} else {
+			let cmod := fo_opt_mod(ext.snd)
+			let emit_opt := MetaTools.emit_opt(tools)
+			let verify_x86 := MetaTools.verify_x86(tools)
+			let art := emit_opt(cmod)
+			let bytes := art.fst
+			let tcs := art.snd
+			let tv_ok := verify_x86(cmod, bytes, tcs) == true
+			if (require_cert && not(tv_ok)) {
+				IO.pure(pair("Err", pair(raw_str_concat([lbl, ": x86 TV cert failed"]), ce_pool)))
+			} else {
+				br <- meta_bench_samples_median3(bytes, tcs, all_samples)
+				if (br.fst != "Ok") {
+					IO.pure(pair("Err", pair(raw_str_concat([lbl, ": silicon trap: ", br.snd]), ce_pool)))
+				} else {
+					let (outs, cyc) := br.snd
+					let chk := meta_check_spec_samples(spec_pred, all_samples, outs)
+					if (chk.fst != "Ok") {
+						let (bad_idx, (bad_args, bad_out)) := chk.snd
+						let ce1 := if (raw_mem(ce_pool, bad_args)) { ce_pool } else { cons(bad_args, ce_pool) }
+						let msg := raw_str_concat([
+							lbl, ": spec_pred failed on sample #", raw_nat_to_str(bad_idx),
+							" args=", meta_show_args(bad_args), " got=", meta_show_tree(bad_out)
+						])
+						IO.pure(pair("Err", pair(msg, ce1)))
+					} else {
+						IO.pure(pair("Ok", pair(MetaWinner.new(lbl, cmod, disp_src, bytes, tcs, cyc, tv_ok), ce_pool)))
+					}
+				}
+			}
+		}
+	}
+}
+
+raw let rec meta_synth_cands_go := {tools, require_cert, spec_tgt, best_opt, ce_pool, fails_rev, cands} =>
+	if (cands.is_nil) { IO.pure(pair(best_opt, pair(ce_pool, raw_rev(fails_rev)))) }
+	else {
+		let (lbl, src) := cands.head
+		r <- meta_eval_spec_cand(tools, require_cert, spec_tgt, lbl, src, ce_pool)
+		if (r.fst != "Ok") {
+			let (err_s, ce1) := r.snd
+			meta_synth_cands_go(tools, require_cert, spec_tgt, best_opt, ce1, cons(err_s, fails_rev), cands.tail)
+		} else {
+			let (w, ce1) := r.snd
+			let next_best :=
+				if (best_opt.fst != "Some") { pair("Some", w) }
+				else {
+					let b := best_opt.snd
+					if (meta_is_better(require_cert, MetaWinner.cyc(b), MetaWinner.cert(b), MetaWinner.cyc(w), MetaWinner.cert(w))) {
+						pair("Some", w)
+					} else { best_opt }
+				}
+			meta_synth_cands_go(tools, require_cert, spec_tgt, next_best, ce1, fails_rev, cands.tail)
+		}
+	}
+
+raw meta_build_spec_llm_prompt := {spec_tgt, best_opt, ce_pool, failures} => {
+	let name := SpecTarget.name(spec_tgt)
+	let seed := SpecTarget.seed_src(spec_tgt)
+	let cur_info :=
+		if (best_opt.fst == "Some") {
+			raw_str_concat(["Current best: ", MetaWinner.lbl(best_opt.snd), " (", meta_u64_to_str(MetaWinner.cyc(best_opt.snd)), " cyc)", META_NL])
+		} else { raw_str_concat(["No passing implementation yet.", META_NL]) }
+	let fail_info :=
+		if (failures.is_nil) { "" }
+		else { raw_str_concat(["Previous rejected attempts:", META_NL, meta_join_lines(failures), META_NL]) }
+	raw_str_concat([
+		"Synthesize a fast pure first-order Disp implementation of `", name, "` satisfying its specification.", META_NL,
+		cur_info,
+		"Seed/spec sketch:", META_NL, seed, META_NL,
+		fail_info,
+		"Return ONLY one ```disp ... ``` block defining `", name, "` with no external dependencies."
+	])
+}
+
+raw let rec meta_synth_llm_go := {tools, cfg, spec_tgt, best_opt, ce_pool, failures, r_idx} => {
+	let llm_cmd := MetaConfig.llm_cmd(cfg)
+	let max_r := MetaConfig.max_llm_rounds(cfg)
+	let require_cert := MetaConfig.require_cert(cfg)
+	if (llm_cmd == "" || nat_le(max_r, r_idx)) {
+		IO.pure(pair(best_opt, pair(ce_pool, failures)))
+	} else {
+		let prompt := meta_build_spec_llm_prompt(spec_tgt, best_opt, ce_pool, failures)
+		ex <- IO.exec(llm_cmd, MetaConfig.llm_args(cfg), prompt)
+		if (ex.fst != "Ok") {
+			IO.pure(pair(best_opt, pair(ce_pool, raw_append(failures, [raw_str_concat(["llm exec error: ", ex.snd])]))))
+		} else {
+			let (code, stdout, stderr) := ex.snd
+			if (not(is_zero(code))) {
+				let em := raw_str_concat(["llm exit ", raw_nat_to_str(code), ": ", stderr])
+				meta_synth_llm_go(tools, cfg, spec_tgt, best_opt, ce_pool, raw_append(failures, [em]), succ(r_idx))
+			} else {
+				let code_src := meta_extract_disp_code(stdout)
+				let lbl := raw_str_concat(["spec_llm_r", raw_nat_to_str(r_idx)])
+				ev <- meta_eval_spec_cand(tools, require_cert, spec_tgt, lbl, code_src, ce_pool)
+				if (ev.fst != "Ok") {
+					let (err_s, ce1) := ev.snd
+					meta_synth_llm_go(tools, cfg, spec_tgt, best_opt, ce1, raw_append(failures, [err_s]), succ(r_idx))
+				} else {
+					let (w, ce1) := ev.snd
+					let next_best :=
+						if (best_opt.fst != "Some") { pair("Some", w) }
+						else {
+							let b := best_opt.snd
+							if (meta_is_better(require_cert, MetaWinner.cyc(b), MetaWinner.cert(b), MetaWinner.cyc(w), MetaWinner.cert(w))) {
+								pair("Some", w)
+							} else { best_opt }
+						}
+					meta_synth_llm_go(tools, cfg, spec_tgt, next_best, ce1, failures, succ(r_idx))
+				}
+			}
+		}
+	}
+}
+
+/// Checked-spec synthesis driver: races candidate Disp implementations (enumerated `init_cands` +
+/// optional LLM CEGIS rounds), filters strictly through `spec_pred` & x86 TV cert (`verify_x86`),
+/// scores via `Score.total`, and optionally installs the winner live via `IO.install_x86`.
+raw meta_synth_from_spec := {tools, cfg, spec_tgt, init_cands} => {
+	let require_cert := MetaConfig.require_cert(cfg)
+	let install_live := MetaConfig.install_live(cfg)
+	let seed_src := SpecTarget.seed_src(spec_tgt)
+	let all_cands := if (seed_src == "") { init_cands } else { cons(pair("seed", seed_src), init_cands) }
+	r0 <- meta_synth_cands_go(tools, require_cert, spec_tgt, pair("None", t), [], [], all_cands)
+	let (b0, (ce0, fails0)) := r0
+	r1 <- meta_synth_llm_go(tools, cfg, spec_tgt, b0, ce0, fails0, 0)
+	let (best_opt, (ce1, fails1)) := r1
+	let fn_handle := SpecTarget.fn_handle(spec_tgt)
+	let arity := SpecTarget.arity(spec_tgt)
+	let w_part := if (is_zero(SpecTarget.weight(spec_tgt))) { 1 } else { SpecTarget.weight(spec_tgt) }
+	if (best_opt.fst != "Some") {
+		IO.pure(pair(best_opt, pair(Score.inf, pair(ce1, fails1))))
+	} else {
+		let win := best_opt.snd
+		let sc := Score.total([pair(w_part, Score.ok(meta_u64_to_score_nat(MetaWinner.cyc(win))))])
+		_ <-
+			if (install_live && not(is_leaf(fn_handle)) && (MetaWinner.cert(win) || not(require_cert))) {
+				let cert_str := if (MetaWinner.cert(win)) { "kernel-certified" } else { "spec-verified" }
+				IO.install_x86(fn_handle, MetaWinner.bytes(win), MetaWinner.tconsts(win), arity, cert_str)
+			} else { IO.pure(pair("Ok", t)) }
+		IO.pure(pair(best_opt, pair(sc, pair(ce1, fails1))))
+	}
 }

@@ -9,6 +9,7 @@
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, no-deep-pair-chain, max-nesting-depth, prefer-match, inline-single-use-lambda)
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
 raw open use raw "cir.disp"
 raw open use raw "bracket.disp"
 raw open use raw "readback.disp"
@@ -17,6 +18,8 @@ raw open use raw "parse.disp"
 raw open use raw "state.disp"
 
 // ---- 1. Pure expression & record-value helpers in the current `FrontState`
+
+raw let err_in_def := {nm, msg} => raw_str_concat(["in ", nm, ": ", msg])
 
 raw let eval_expr_in := {fs, e} => {
 	let env := mk_elab_env(fs_bindings(fs), fs_rec_meta(fs), fs_raw_mode(fs))
@@ -29,7 +32,9 @@ raw let eval_expr_with_cir := {fs, e} => {
 	if (r.fst != "Ok") { r }
 	else {
 		let (cir, deps) := r.snd
-		pair("Ok", pair(cir_core_to_tree(cir), pair(cir, deps)))
+		let lowered := cir_core_to_tree_checked(cir)
+		if (lowered.fst != "Ok") { lowered }
+		else { pair("Ok", pair(lowered.snd, pair(cir, deps))) }
 	}
 }
 
@@ -478,9 +483,8 @@ raw front_step :: {fs : Tree} -> Tree :=>
 			let (tag, pay) := items.head
 			let rest := items.tail
 			if (tag == "RawBlock") {
-				let prev_raw := fs_raw_mode(fs)
-				let items1 := st_append(pay, cons(pair("RestoreRaw", prev_raw), rest))
-				let fs1 := fs_set(fs_set(fs, 4, true), 5, items1)
+				// `raw` only marks items for `use raw`; a checked load elaborates them checked (`driver.ts` `activeItems`).
+				let fs1 := fs_set(fs, 5, st_append(pay, rest))
 				step_emit_item(pair("RawBlock", t), fs1)
 			} else if (tag == "ItemGroup") {
 				let items1 := st_append(pay, rest)
@@ -661,19 +665,21 @@ raw front_step :: {fs : Tree} -> Tree :=>
 					}
 				} else {
 					let rv := eval_expr_with_cir(fs, val_e)
-					if (rv.fst != "Ok") { step_failed(rv.snd) }
+					if (rv.fst != "Ok") { step_failed(err_in_def(nm, rv.snd)) }
 					else { commit_decl(fs, nm, opt_ty_e, rv.snd.fst, t(rv.snd.snd.fst), t, is_priv, t, rest) }
 				}
 			} else if (tag == "GuardDef") {
 				let (g_e, ntv) := pay
 				let (nm, tv) := ntv
 				let (opt_ty_e, val_e) := tv
-				let rg := eval_expr_in(fs, g_e)
-				if (rg.fst != "Ok") { step_failed(rg.snd) }
+				// Raw mode takes the fast path and never evaluates the `guard(...)` head (`driver.ts` `declare`).
+				let rg := if (fs_raw_mode(fs)) { pair("Ok", pair(t, [])) } else { eval_expr_in(fs, g_e) }
+				if (rg.fst != "Ok") { step_failed(err_in_def(nm, rg.snd)) }
 				else {
 					let rv := eval_expr_with_cir(fs, val_e)
-					if (rv.fst != "Ok") { step_failed(rv.snd) }
-					else { commit_decl(fs, nm, opt_ty_e, rv.snd.fst, t(rv.snd.snd.fst), t, false, t(rg.snd.fst), rest) }
+					let g_opt := if (fs_raw_mode(fs)) { t } else { t(rg.snd.fst) }
+					if (rv.fst != "Ok") { step_failed(err_in_def(nm, rv.snd)) }
+					else { commit_decl(fs, nm, opt_ty_e, rv.snd.fst, t(rv.snd.snd.fst), t, false, g_opt, rest) }
 				}
 			} else if (tag == "Test") {
 				let (lhs_e, rhs_e) := pay

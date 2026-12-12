@@ -1445,6 +1445,8 @@ raw elab_expr_to_tree :: {env : Tree, expr : Tree} -> Tree :=> {
 	if (r.fst != "Ok") { r }
 	else {
 		let (cir, deps) := r.snd
-		pair("Ok", pair(cir_core_to_tree(cir), deps))
+		let lowered := cir_core_to_tree_checked(cir)
+		if (lowered.fst != "Ok") { lowered }
+		else { pair("Ok", pair(lowered.snd, deps)) }
 	}
 }

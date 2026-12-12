@@ -567,3 +567,104 @@ raw meta_outer_loop := {base_handles, ocfg, init_spec, train_targets, heldout_ta
 		[], 0, 0, 0, max_rounds, [], 0
 	)
 }
+
+// ---- 5. Self-Play Task & Stress-Probe Generation (`meta_self_play_generate`) ----
+
+raw let meta_sp_escalate_val := {v} =>
+	if (is_leaf(v)) { pair(t, pair(t, t)) }
+	else {
+		let sn := meta_as_small_nat(16, 0, v)
+		if (sn.fst == "Some") {
+			let n := sn.snd
+			let n2 := if (nat_lt(n, 10)) { raw_nat_add(n, 2) } else { succ(n) }
+			if (is_zero(n2)) { 2 } else { n2 }
+		} else if (is_stem(v)) {
+			pair(v, v.fst)
+		} else if (meta_is_ascii_str_go(16, false, v)) {
+			raw_append(v, v)
+		} else {
+			pair(v.snd, v.fst)
+		}
+	}
+
+raw let rec meta_sp_escalate_tuple := {args} =>
+	if (args.is_nil) { [] }
+	else { cons(meta_sp_escalate_val(args.head), meta_sp_escalate_tuple(args.tail)) }
+
+raw let rec meta_sp_leaf_tuple := {n} =>
+	if (is_zero(n)) { [] } else { cons(t, meta_sp_leaf_tuple(nat_pred(n))) }
+
+raw let rec meta_sp_stem_tuple := {n} =>
+	if (is_zero(n)) { [] } else { cons(t(t), meta_sp_stem_tuple(nat_pred(n))) }
+
+raw let rec meta_sp_derive_probes_go := {xs, acc_rev} =>
+	if (xs.is_nil) { raw_rev(acc_rev) }
+	else { meta_sp_derive_probes_go(xs.tail, cons(meta_sp_escalate_tuple(xs.head), acc_rev)) }
+
+/// Synthesize boundary & escalated stress probe tuples matching `arity` from existing samples & counterexamples.
+raw meta_self_play_probes := {arity, existing_samples, ce_pool} => {
+	let base_extra := [meta_sp_leaf_tuple(arity), meta_sp_stem_tuple(arity)]
+	let esc_s := meta_sp_derive_probes_go(existing_samples, [])
+	let esc_ce := meta_sp_derive_probes_go(ce_pool, [])
+	let s1 := meta_merge_samples_arity(arity, existing_samples, ce_pool)
+	let s2 := meta_merge_samples_arity(arity, s1, base_extra)
+	let s3 := meta_merge_samples_arity(arity, s2, esc_s)
+	meta_merge_samples_arity(arity, s3, esc_ce)
+}
+
+raw let rec meta_sp_drop := {n, xs} =>
+	if (is_zero(n) || xs.is_nil) { xs } else { meta_sp_drop(nat_pred(n), xs.tail) }
+
+raw let meta_str_has_suffix := {suf, s} => {
+	let ls := raw_len(s)
+	let lf := raw_len(suf)
+	if (nat_lt(ls, lf)) { false }
+	else { meta_str_has_prefix(suf, meta_sp_drop(raw_nat_sub(ls, lf), s)) }
+}
+
+/// Derive a harder self-composed `f_x2(x) = f(f(x))` `FO_IR` stress target from an arity-1 `MetaTarget`.
+raw meta_self_play_derive_target := {tgt} => {
+	let nm := MetaTarget.name(tgt)
+	let arity := MetaTarget.arity(tgt)
+	let fo_mod := MetaTarget.fo_mod(tgt)
+	if (arity != 1 || meta_str_has_suffix("_x2", nm) || not(is_fork(fo_mod)) || not(is_fork(fo_mod.snd))) {
+		pair("None", t)
+	} else {
+		let (mtag, fns, entry) := fo_mod
+		let new_entry := raw_len(fns)
+		let inner_call := pair("Call", pair(entry, [pair("Var", 0)]))
+		let outer_call := pair("Call", pair(entry, [inner_call]))
+		let wrap_fn := pair("FoFn", pair(pair(1, 0), outer_call))
+		let new_mod := pair(mtag, pair(raw_append(fns, [wrap_fn]), new_entry))
+		let new_nm := raw_append(nm, "_x2")
+		let samps := meta_self_play_probes(1, MetaTarget.samples(tgt), [])
+		pair("Some", MetaTarget.new(
+			new_nm, t, 1, new_mod, MetaTarget.disp_src(tgt),
+			samps, MetaTarget.weight(tgt), MetaTarget.base_cert(tgt)
+		))
+	}
+}
+
+raw let rec meta_self_play_gen_go := {targets, ce_pool, acc_rev} =>
+	if (targets.is_nil) { raw_rev(acc_rev) }
+	else {
+		let tgt := targets.head
+		let samps1 := meta_self_play_probes(MetaTarget.arity(tgt), MetaTarget.samples(tgt), ce_pool)
+		let tgt1 := MetaTarget.with_samples(tgt, samps1)
+		let derived := meta_self_play_derive_target(tgt1)
+		let acc1 :=
+			if (derived.fst == "Some") { cons(derived.snd, cons(tgt1, acc_rev)) }
+			else { cons(tgt1, acc_rev) }
+		meta_self_play_gen_go(targets.tail, ce_pool, acc1)
+	}
+
+/// Self-play task & stress-probe generator: expands `train_targets` with boundary/escalated probes
+/// and derived composite `*_x2` stress targets from the incumbent corpus and counterexample pool.
+raw meta_self_play_generate := {train_targets, ce_pool} =>
+	meta_self_play_gen_go(train_targets, ce_pool, [])
+
+/// Outer meta-optimization loop with optional closed self-play task/probe expansion.
+raw meta_outer_loop_with_self_play := {base_handles, ocfg, init_spec, train_targets, heldout_targets, max_rounds, enable_self_play} => {
+	let eff_train := if (enable_self_play) { meta_self_play_generate(train_targets, []) } else { train_targets }
+	meta_outer_loop(base_handles, ocfg, init_spec, eff_train, heldout_targets, max_rounds)
+}

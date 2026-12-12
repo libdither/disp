@@ -1,24 +1,25 @@
 #!/usr/bin/env bash
 # Build lean Rust bootstrapper `disp-boot` (zero Cranelift/Wasm/egg/N-API) and bootstrap
-# the standalone zero-libc Linux x86-64 ELF64 `bin/disp` compiler binary.
+# the standalone zero-libc Linux x86-64 ELF64 `bin/disp-native` compiler binary
+# (`bin/disp` stays the TypeScript-host wrapper until that host is retired).
 #
 # Usage:
-#   ./scripts/bootstrap.sh                    # build boot/disp-boot + bin/disp
-#   ./scripts/bootstrap.sh -o <out>           # custom output path (default: bin/disp)
-#   ./scripts/bootstrap.sh --verify-fixpoint  # also run Stage-1 -> Stage-2 -> Stage-3 SHA-256 fixpoint check
+#   ./scripts/bootstrap.sh                    # build boot/disp-boot + bin/disp-native
+#   ./scripts/bootstrap.sh -o <out>           # custom output path (default: bin/disp-native)
+#   ./scripts/bootstrap.sh --verify-fixpoint  # also check Stage-2 == Stage-3 (two self-builds) by SHA-256
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-OUT="bin/disp"
+OUT="bin/disp-native"
 VERIFY_FIXPOINT=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     -o|--out) OUT="$2"; shift 2 ;;
     --verify-fixpoint) VERIFY_FIXPOINT=1; shift ;;
-    -h|--help) sed -n '2,8p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -55,21 +56,11 @@ if [ "$VERIFY_FIXPOINT" -eq 1 ]; then
   echo "  Stage-1: $S1_SHA"
   echo "  Stage-2: $S2_SHA"
   echo "  Stage-3: $S3_SHA"
-  if [ "$S2_SHA" = "$S3_SHA" ]; then
-    cp "$TMPD/disp-stage2" "$OUT"
-    chmod +x "$OUT"
-    echo "==> Fixpoint verified: Stage-2 == Stage-3 bit-for-bit ($S2_SHA), installed at $OUT"
-  else
-    echo "==> [fixpoint] Stage-1 (Rust) -> Stage-2 watermark transition; verifying Stage-3 == Stage-4..."
-    run_capped 6G 300 "$TMPD/disp-stage3" self-build -o "$TMPD/disp-stage4"
-    S4_SHA="$(sha256sum "$TMPD/disp-stage4" | awk '{print $1}')"
-    echo "  Stage-4: $S4_SHA"
-    if [ "$S3_SHA" != "$S4_SHA" ]; then
-      echo "ERROR: Stage-3 != Stage-4 fixpoint mismatch!" >&2
-      exit 1
-    fi
-    cp "$TMPD/disp-stage3" "$OUT"
-    chmod +x "$OUT"
-    echo "==> Fixpoint verified: Stage-3 == Stage-4 bit-for-bit ($S3_SHA), installed at $OUT"
+  if [ "$S2_SHA" != "$S3_SHA" ]; then
+    echo "ERROR: Stage-2 != Stage-3: self-build is not deterministic" >&2
+    exit 1
   fi
+  cp "$TMPD/disp-stage2" "$OUT"
+  chmod +x "$OUT"
+  echo "==> Fixpoint verified: Stage-2 == Stage-3 bit-for-bit ($S2_SHA), installed at $OUT"
 fi

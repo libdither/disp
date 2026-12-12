@@ -261,7 +261,7 @@ raw mutual {
 					// Imported non-raw modules ALWAYS verify when `do_verify` is enabled; raw modules skip verification.
 					let dep_verify := if (is_r) { false } else { do_verify }
 					dep_r <- cli_compile_file_pinned(dep_path, is_r, fills, stack, dep_verify, mod_cache, pins)
-					if (dep_r.fst != "Ok") { IO.pure(dep_r) }
+					if (dep_r.fst != "Ok") { IO.pure(pair("Err", raw_str_concat([dep_path, ": ", dep_r.snd]))) }
 					else {
 						let (dep_art, cache1) := dep_r.snd
 						let cache2 := cons(pair(cache_key, dep_art), cache1)
@@ -338,6 +338,42 @@ raw let rec cli_shard_select := {xs, idx, shard_i, shard_n, acc_rev} =>
 		cli_shard_select(xs.tail, succ(idx), shard_i, shard_n, acc1)
 	}
 
+raw let rec cli_failed_ordinals := {ts, i, acc_rev} =>
+	if (ts.is_nil) { raw_rev(acc_rev) }
+	else {
+		let (lhs, rhs) := ts.head
+		cli_failed_ordinals(ts.tail, succ(i), if (lhs == rhs) { acc_rev } else { cons(i, acc_rev) })
+	}
+
+/// 1-based line numbers of the `test` statements of `cs`, in source order.
+raw let rec cli_test_lines_go := {cs, line, at_bol, acc_rev} =>
+	if (cs.is_nil) { raw_rev(acc_rev) }
+	else if (cs.head == 10) { cli_test_lines_go(cs.tail, succ(line), true, acc_rev) }
+	else if (at_bol && (cs.head == 9 || cs.head == 32)) { cli_test_lines_go(cs.tail, line, true, acc_rev) }
+	else if (at_bol && is_stem(cli_strip_prefix("test ", cs))) { cli_test_lines_go(cs.tail, line, false, cons(line, acc_rev)) }
+	else { cli_test_lines_go(cs.tail, line, false, acc_rev) }
+
+raw let rec cli_nth_or_zero := {xs, i} =>
+	if (xs.is_nil) { 0 }
+	else if (is_zero(i)) { xs.head }
+	else { cli_nth_or_zero(xs.tail, nat_pred(i)) }
+
+raw let rec cli_print_failed_go := {f, ords, lines} =>
+	if (ords.is_nil) { IO.pure(t) }
+	else {
+		let ln := cli_nth_or_zero(lines, nat_pred(ords.head))
+		let at := if (is_zero(ln)) { f } else { raw_str_concat([f, ":", raw_nat_to_str(ln)]) }
+		_ <- IO.eprint(raw_str_concat(["  ", at, ": test #", raw_nat_to_str(ords.head), " failed"]))
+		cli_print_failed_go(f, ords.tail, lines)
+	}
+
+/// Print `file:line: test #n failed` for each failing `test` equation of `art`.
+raw let cli_print_failed_tests := {f, art} => {
+	rf <- IO.read_file(f)
+	let lines := if (rf.fst == "Ok") { cli_test_lines_go(rf.snd, 1, true, []) } else { [] }
+	cli_print_failed_go(f, cli_failed_ordinals(art_tests(art), 1, []), lines)
+}
+
 raw let rec cli_run_test_files_go := {files, is_raw, do_verify, pins, mod_cache, ok_files, bad_files, tot_passed, tot_failed} =>
 	if (files.is_nil) {
 		_ <- IO.print(raw_str_concat([
@@ -363,6 +399,7 @@ raw let rec cli_run_test_files_go := {files, is_raw, do_verify, pins, mod_cache,
 				cli_run_test_files_go(files.tail, is_raw, do_verify, pins, cache1, succ(ok_files), bad_files, raw_nat_add(tot_passed, t_ok), tot_failed)
 			} else {
 				_ <- IO.eprint(raw_str_concat(["FAIL ", f, " (", raw_nat_to_str(t_ok), "/", raw_nat_to_str(raw_nat_add(t_ok, t_bad)), " passed)"]))
+				_ <- cli_print_failed_tests(f, art)
 				_ <- IO.gc_tick
 				cli_run_test_files_go(files.tail, is_raw, do_verify, pins, cache1, ok_files, succ(bad_files), raw_nat_add(tot_passed, t_ok), raw_nat_add(tot_failed, t_bad))
 			}
@@ -595,7 +632,10 @@ raw cli_run_file_pinned := {file_path, is_raw, do_verify, pins} => {
 		])
 		_ <- IO.print(msg)
 		if (is_zero(t_bad)) { IO.pure(art) }
-		else { cli_die(1, raw_str_concat(["disp: ", raw_nat_to_str(t_bad), " test(s) failed"])) }
+		else {
+			_ <- cli_print_failed_tests(file_path, art)
+			cli_die(1, raw_str_concat(["disp: ", raw_nat_to_str(t_bad), " test(s) failed"]))
+		}
 	}
 }
 
