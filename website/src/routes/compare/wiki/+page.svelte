@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WheelPicker from '$lib/components/WheelPicker.svelte'
   import { base } from '$app/paths'
   import AxisIcon from '$lib/langs/AxisIcon.svelte'
   import ClauseDots from '$lib/langs/ClauseDots.svelte'
@@ -85,14 +86,14 @@
     </div>
     <label class="sort-lbl">
       Sort
-      <select bind:value={sortBy}>
-        <option value="average">Overall avg</option>
-        <option value="name">Name (A–Z)</option>
-        <option value="refs">Most cited</option>
-        {#each data.axes as ax (ax.id)}
-          <option value={ax.id}>{ax.id} {ax.short}</option>
-        {/each}
-      </select>
+      <WheelPicker ariaLabel="Sort" value={sortBy}
+        items={[
+          { id: 'average', label: 'Overall avg' },
+          { id: 'name', label: 'Name (A–Z)' },
+          { id: 'refs', label: 'Most cited' },
+          ...data.axes.map(ax => ({ id: ax.id, label: `${ax.id} ${ax.short}` })),
+        ] as const}
+        onSelect={id => sortBy = id} />
     </label>
   </div>
 
@@ -236,15 +237,6 @@
     font-size: 0.78rem;
     color: var(--fg-faint);
   }
-  .sort-lbl select {
-    font: inherit;
-    font-size: 0.78rem;
-    padding: 0.26rem 0.48rem;
-    border: 1px solid var(--border-strong);
-    border-radius: 7px;
-    background: var(--bg-elev);
-    color: var(--fg);
-  }
   .count-line {
     margin: 0 0 0.75rem;
     font-size: 0.78rem;
@@ -253,7 +245,7 @@
 
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(19.5rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 19.5rem), 1fr));
     gap: 0.85rem;
   }
   .wcard {

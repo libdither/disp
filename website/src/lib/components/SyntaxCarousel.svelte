@@ -5,13 +5,9 @@
   // continuous `onScrubStart` / `onScrub(g)` / `onScrubEnd(target)` / `onSelect(target)`
   // protocol so dragging, wheeling, or clicking drives `view-morph.ts` at 60fps.
   import { onDestroy, onMount } from 'svelte'
-  import { SYNTAX_VIEWS, type SyntaxViewId } from '$lib/editor/syntax-view'
-  import {
-    SLIDE_GIVE,
-    SYNTAX_VIEW_ORDER,
-    settleIndex,
-    slidePosition
-  } from '$lib/editor/view-morph'
+  import { SYNTAX_VIEWS, SYNTAX_VIEW_ORDER, type SyntaxViewId } from '$lib/editor/syntax-options'
+  import SyntaxWheelChip from '$lib/playground/SyntaxWheelChip.svelte'
+  import { SLIDE_GIVE, settleIndex, slidePosition } from './wheel-motion'
 
   interface Props {
     value: SyntaxViewId
@@ -117,6 +113,12 @@
     if (!playing) return
     playing = false
     stopAutoTimer()
+  }
+
+  function takeControl() {
+    pauseAutoplay()
+    clearTimeout(wheelTimer)
+    if (scrubbing) animateToIndex(settleIndex(scrubG, last), 0)
   }
 
   function togglePlay() {
@@ -380,6 +382,12 @@
       {/each}
     </div>
   </div>
+  <div class="syntax-menu" onfocusin={takeControl}>
+    <SyntaxWheelChip {value} {views} onScrubStart={() => {
+      takeControl()
+      return onScrubStart?.()
+    }} {onScrub} {onScrubEnd} {onSelect} />
+  </div>
   {#if openHref}
     <a
       class="hwheel-icon-btn hwheel-open"
@@ -408,6 +416,10 @@
     gap: 4px;
     width: 100%;
   }
+  .syntax-menu { display: flex; width: 26px; }
+  .syntax-menu :global(.schip-live) { justify-content: center; }
+  .syntax-menu :global(.schip-live > span:first-child) { display: none; }
+  .syntax-menu :global(.schip-grip) { font-size: 0.88rem; opacity: 1; }
   .hwheel-play,
   .hwheel-icon-btn {
     flex: 0 0 auto;

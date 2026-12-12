@@ -355,6 +355,27 @@ async function runProfile(name: string, viewport: { width: number; height: numbe
         recordCheck(`${name}: Learn runnable Code block activates CodeMirror on interaction`, cmMounted)
       }
 
+      if (hop.label === 'Compare -> Learn (2)') {
+        const block = page.locator('.codeblock.editable').first()
+        const syntax = block.getByRole('combobox', { name: 'Syntax view' })
+        await syntax.scrollIntoViewIfNeeded()
+        const source = block.locator('.editor-host .cm-content')
+        const original = await source.innerText()
+        await syntax.press('p')
+        await syntax.press('Enter')
+        await block.locator('.svp .cm-line').filter({ hasText: /\S/ }).first().waitFor()
+        recordCheck(`${name}: Learn can open a Python view with the keyboard`,
+          (await syntax.getAttribute('data-value')) === 'python' &&
+          (await block.locator('.pglink').getAttribute('href'))?.includes('syntax=python') === true)
+        const disp = page.getByRole('option', { name: 'View: Disp', exact: true })
+        if (isMobile) await disp.tap()
+        else await disp.click()
+        await page.keyboard.press('Escape')
+        await page.getByRole('listbox', { name: 'Syntax view' }).waitFor({ state: 'hidden' })
+        recordCheck(`${name}: Switching back preserves the original Disp example`,
+          (await source.isVisible()) && (await source.innerText()) === original)
+      }
+
       if (hop.label === 'Learn -> Compare') {
         const rowsOk = await page
           .waitForFunction(() => document.querySelectorAll('.matrix tbody tr').length >= 30, undefined, { timeout: 6000 })
@@ -380,17 +401,21 @@ async function runProfile(name: string, viewport: { width: number; height: numbe
 
         const edit = page.getByRole('button', { name: 'Edit axes' })
         await edit.click()
-        const add = page.getByLabel('Add metric to Horizontal (X)', { exact: true })
-        await add.selectOption('webTail')
+        const add = page.getByRole('combobox', { name: 'Add metric to Horizontal (X)' })
+        await add.click()
+        await page.getByRole('option', { name: 'Web Tail', exact: true }).click()
         await page.getByRole('button', { name: 'Remove Web Tail from Horizontal (X)' }).waitFor()
-        recordCheck(`${name}: Status can add another metric to the same axis`, (await add.inputValue()) === '')
+        recordCheck(`${name}: Status can add another metric to the same axis`,
+          (await add.getAttribute('data-value')) === null && await add.getByText('+ Add metric', { exact: true }).isVisible())
         await edit.click()
 
         await page.getByRole('button', { name: 'Filters' }).click()
         const family = page.getByLabel('Scripting', { exact: true })
         await family.uncheck()
         const customUrl = page.url()
-        await page.getByLabel('Minimum safety').selectOption({ index: 2 })
+        const safety = page.getByRole('combobox', { name: 'Minimum safety' })
+        await safety.click()
+        await page.getByRole('option', { name: 'Static Safe (T2+)' }).click()
         const filteredUrl = page.url()
         const params = new URL(filteredUrl).searchParams
         recordCheck(`${name}: Status link keeps custom axes and filters`,
@@ -398,10 +423,10 @@ async function runProfile(name: string, viewport: { width: number; height: numbe
         await page.goBack()
         await page.waitForURL(customUrl)
         recordCheck(`${name}: Back restores the previous filters`,
-          (await page.getByLabel('Minimum safety').inputValue()) === '0' && !(await family.isChecked()))
+          (await safety.getAttribute('data-value')) === '0' && !(await family.isChecked()))
         await page.goForward()
         await page.waitForURL(filteredUrl)
-        recordCheck(`${name}: Forward restores minimum safety`, (await page.getByLabel('Minimum safety').inputValue()) === '2')
+        recordCheck(`${name}: Forward restores minimum safety`, (await safety.getAttribute('data-value')) === '2')
         await page.getByRole('button', { name: 'Reset', exact: true }).click()
         await page.getByRole('button', { name: 'Filters' }).click()
       }

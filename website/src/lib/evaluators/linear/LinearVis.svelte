@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WheelPicker from '$lib/components/WheelPicker.svelte'
   // The nine-rule linear tree calculus, step by step, on a clone of the playground's tree view. A program is
   // written with binders; bracket abstraction takes them off one step at a time (the binder steps), then the
   // tree runs one rule at a time. The reel under the tree is the whole run; drag it to scrub.
@@ -236,7 +237,7 @@
     clearTimeout(timer)
   }
   function onKey(e: KeyboardEvent) {
-    if ((e.target as HTMLElement).closest('textarea, input, select')) return
+    if ((e.target as HTMLElement).closest('textarea, input, [role="combobox"]')) return
     if (e.key === 'ArrowRight') stepForward()
     else if (e.key === 'ArrowLeft') stepBack()
     else if (e.key === ' ') togglePlay()
@@ -335,9 +336,8 @@
   <div class="top">
     <label class="ex">
       <span>Example</span>
-      <select value={exampleId} onchange={(e) => pick((e.target as HTMLSelectElement).value)}>
-        {#each EXAMPLES as ex (ex.id)}<option value={ex.id}>{ex.title}</option>{/each}
-      </select>
+      <WheelPicker ariaLabel="Example" value={exampleId}
+        items={EXAMPLES.map(ex => ({ id: ex.id, label: ex.title }))} onSelect={pick} />
     </label>
     {#if example && example.source === source}<p class="blurb">{example.blurb}</p>{/if}
   </div>
@@ -382,8 +382,11 @@
     <label><input type="checkbox" bind:checked={sk} /> Show combinators</label>
     <label><input type="checkbox" bind:checked={labels} /> Fold named parts and numbers</label>
     <label title="Steps that only build a stem or a fork are taken in with the step before"><input type="checkbox" bind:checked={hideBuild} /> Skip steps that only build</label>
-    <label>Order <select bind:value={mode}><option value="eager">one at a time</option><option value="parallel">all ready at once</option></select></label>
-    <label>Look <select bind:value={look}>{#each LOOKS as l (l)}<option value={l}>{l}</option>{/each}</select></label>
+    <label>Order <WheelPicker ariaLabel="Order" value={mode}
+      items={[{ id: 'eager', label: 'one at a time' }, { id: 'parallel', label: 'all ready at once' }] as const}
+      onSelect={id => mode = id} /></label>
+    <label>Look <WheelPicker ariaLabel="Look" value={look}
+      items={LOOKS.map(id => ({ id, label: id }))} onSelect={id => look = id} /></label>
   </div>
 </div>
 
@@ -402,6 +405,7 @@
   }
   .ex {
     display: flex;
+    min-width: 0;
     gap: 8px;
     align-items: baseline;
     font-size: 0.9rem;

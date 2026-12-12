@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WheelPicker from '$lib/components/WheelPicker.svelte'
   // Two-way programs on the site's tree-calculus instrument (TreeVis), one local move at a time. Two
   // actions: ▸ fires (a round of moves, every node that can move when parallel is on; ▶ keeps firing),
   // and ⇆ flips (every dot turned around, nothing computed, so firing runs it back). Clicking a live dot
@@ -232,7 +233,7 @@
   }
 
   function onKey(e: KeyboardEvent) {
-    const inEdit = (e.target as HTMLElement).tagName === "INPUT" || (e.target as HTMLElement).tagName === "SELECT";
+    const inEdit = (e.target as HTMLElement).closest('input, [role="combobox"]');
     if (inEdit) return;
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       e.preventDefault();
@@ -338,13 +339,15 @@
       autocomplete="off"
       aria-label="input"
     />
-    <select class="reads" bind:value={reads} aria-label="read values as">
-      <option value="bool">booleans</option>
-      <option value="nat">numbers</option>
-      <option value="bits">a word</option>
-      <option value="regs">registers</option>
-      <option value="tree">plain trees</option>
-    </select>
+    <WheelPicker ariaLabel="Read values as" value={reads}
+      items={[
+        { id: "bool", label: "booleans" },
+        { id: "nat", label: "numbers" },
+        { id: "bits", label: "a word" },
+        { id: "regs", label: "registers" },
+        { id: "tree", label: "plain trees" },
+      ] as const}
+      onSelect={id => reads = id} />
     <span class="info">
       <button type="button" class="info-btn" aria-label="what can I type here?">i</button>
       <span class="info-pop" role="tooltip">
@@ -605,15 +608,6 @@
   .on {
     color: var(--fg-faint);
     font-size: 0.78rem;
-  }
-  .reads {
-    font: inherit;
-    font-size: 0.75rem;
-    color: var(--fg-muted);
-    background: none;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 0.05rem 0.2rem;
   }
   .info {
     position: relative;

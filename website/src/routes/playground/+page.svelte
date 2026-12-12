@@ -1863,6 +1863,8 @@
       }
       const params = new URLSearchParams(location.search)
       if (params.get('verify') === '1') checkTypes = true
+      const requestedView = SYNTAX_VIEWS.find(v => v.id === params.get('syntax'))
+      if (requestedView) syntaxView = requestedView.id
       const wantedLesson = params.get('lesson')
       if (!deepLinked && wantedLesson && lessonById(wantedLesson)) {
         openGuideMode(wantedLesson)
@@ -3203,9 +3205,11 @@
     display: none;
   }
   .pg.narrow[data-pane='side'] .sidepane,
-  .pg.narrow[data-pane='tree'] .insppane,
-  .pg.narrow[data-pane='code'] .codepane {
+  .pg.narrow[data-pane='tree'] .insppane {
     display: block;
+  }
+  .pg.narrow[data-pane='code'] .codepane {
+    display: flex;
   }
   .pg.narrow .panes {
     flex: none;
