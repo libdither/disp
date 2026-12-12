@@ -43,8 +43,11 @@ impl Score {
 }
 
 // ================================================================ THE THREE ROLES
+/// Says how good any candidate of type `T` is
+ScorerOf : Type_0 -> Type := {T} => T -> Score
+
 /// Says how good any candidate tree is
-Scorer : Type := Tree -> Score
+Scorer : Type := ScorerOf(Tree)
 
 /// Runs a candidate on an input of type `I` at a metered cost: `Some(pair(output, cost))`, or `None` out of budget
 Evaluator : Type_0 -> Type := {I} => Tree -> I -> Option(Pair(Tree, Nat))
@@ -58,20 +61,20 @@ Case : Type_0 -> Type := {I} => Pair(I, Scorer)
 
 impl Scorer {
 	/// Valid when `T(x)` holds, at cost `cost(x)`
-	of : {T : Tree -> Bool, cost : Tree -> Nat} -> Scorer :=> {x} =>
+	of : Implicit({A} => {T : A -> Bool, cost : A -> Nat} -> ScorerOf(A)) :=> {x} =>
 		if (T(x)) { Some(cost(x)) } else { None }
 
 	/// Free for exactly `want`, invalid for anything else
-	exactly : {want : Tree} -> Scorer :=> {x} =>
+	exactly : Implicit({A} => {want : A} -> ScorerOf(A)) :=> {x} =>
 		if (x == want) { Some(0) } else { None }
 
 	/// Valid when both are, at the summed cost
-	add : {a : Scorer, b : Scorer} -> Scorer :=> {x} => Score.add(a(x), b(x))
+	add : Implicit({A} => {a : ScorerOf(A), b : ScorerOf(A)} -> ScorerOf(A)) :=> {x} => Score.add(a(x), b(x))
 
-	scale : {w : Nat, L : Scorer} -> Scorer :=> {x} => Score.scale(w, L(x))
+	scale : Implicit({A} => {w : Nat, L : ScorerOf(A)} -> ScorerOf(A)) :=> {x} => Score.scale(w, L(x))
 
 	/// `L`, but invalid at or above `bound`
-	under : {bound : Score, L : Scorer} -> Scorer :=> {x} => {
+	under : Implicit({A} => {bound : Score, L : ScorerOf(A)} -> ScorerOf(A)) :=> {x} => {
 		let s := L(x)
 		if (Score.ge(s, bound)) { None } else { s }
 	}

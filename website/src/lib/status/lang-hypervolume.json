@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-11T07:15:58.819Z",
+  "generatedAt": "2026-12-11T18:42:51.373Z",
   "metric": {
     "name": "Fixed-Box Dominated Hypervolume",
     "symbol": "HV_d^(1/d)",
@@ -21,7 +21,7 @@
       "coMeasured": "Each underlying benchmark co-measures 2–3 physical dimensions at once (e.g. Speed × Memory × Code Size) so you can't game one metric by blowing up another.",
       "unitHint": "0–100 composite (higher = closer to ideal corner across trade-offs)",
       "explainer": "Average of each language's Fixed-Box Dominated Hypervolume scores across its measured execution suites (Numeric, Web, Dynamic, Startup). Fixed reference bounds mean adding or removing a language never changes anyone else's score.",
-      "defaultPlot": "d1-ss",
+      "defaultPlot": "overall",
       "feeds": "Mean of measured execution suites (Numeric, Web, Dynamic, Startup)"
     },
     {
@@ -34,7 +34,7 @@
       "coMeasured": "Those same benchmarks also co-measure Memory (14/14 tasks) and Code Size (10/14 Numeric tasks).",
       "unitHint": "lower × = faster (1.00× = fastest language per task)",
       "explainer": "Geometric mean slowdown relative to the fastest language on every measured task across Numeric loops (10 CLBG tasks) and Dynamic & parsing (4 PLB tasks). Normalized on a 1×–100× log scale to 0–100.",
-      "defaultPlot": "d1-ss",
+      "defaultPlot": "speed-all",
       "feeds": "Numeric loops (10 CLBG tasks) + Dynamic & parsing (4 PLB tasks)",
       "scopes": [
         {
@@ -136,7 +136,7 @@
       "coMeasured": "Measured on PLB 2025 helloworld, co-measuring Cold Startup time and Idle RSS Memory.",
       "unitHint": "lower ms + lower idle MB",
       "explainer": "2D Dominated Hypervolume on Programming Language Benchmarks 2025 helloworld: pure cold process startup time (0.5–500 ms log box) × minimal RSS memory (0.5–200 MB log box).",
-      "defaultPlot": "d1-sm",
+      "defaultPlot": "d4-start",
       "feeds": "PLB 2025 helloworld (cold startup ms × idle RSS MB)"
     },
     {
@@ -258,7 +258,32 @@
         "label": "Wall Time",
         "unit": "s",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "cpp",
+          "langLabel": "C++ (g++)",
+          "valueDisplay": "1.01 s",
+          "variant": "gpp #7"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "131 MB",
+          "variant": "rust #1"
+        },
+        {
+          "category": "Shortest Code",
+          "langId": "python",
+          "langLabel": "Python 3",
+          "valueDisplay": "344 B",
+          "variant": "python3 #2"
+        }
+      ],
+      "variantCount": 113,
+      "langCount": 24
     },
     {
       "id": "d1:fannkuchredux",
@@ -284,7 +309,32 @@
         "label": "Wall Time",
         "unit": "s",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "2.14 s",
+          "variant": "gcc #6"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "2.2 MB",
+          "variant": "clang #4"
+        },
+        {
+          "category": "Shortest Code",
+          "langId": "python",
+          "langLabel": "Python 3",
+          "valueDisplay": "391 B",
+          "variant": "python3 #6"
+        }
+      ],
+      "variantCount": 99,
+      "langCount": 24
     },
     {
       "id": "d1:fasta",
@@ -310,7 +360,32 @@
         "label": "Wall Time",
         "unit": "s",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "0.78 s",
+          "variant": "rust #7"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "2.1 MB",
+          "variant": "gcc #3"
+        },
+        {
+          "category": "Shortest Code",
+          "langId": "ruby",
+          "langLabel": "Ruby",
+          "valueDisplay": "700 B",
+          "variant": "ruby #8"
+        }
+      ],
+      "variantCount": 115,
+      "langCount": 24
     },
     {
       "id": "d1:knucleotide",
@@ -336,7 +411,32 @@
         "label": "Wall Time",
         "unit": "s",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "cpp",
+          "langLabel": "C++ (g++)",
+          "valueDisplay": "2.02 s",
+          "variant": "gpp #2"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "128 MB",
+          "variant": "clang #1"
+        },
+        {
+          "category": "Shortest Code",
+          "langId": "perl",
+          "langLabel": "Perl",
+          "valueDisplay": "365 B",
+          "variant": "perl #2"
+        }
+      ],
+      "variantCount": 93,
+      "langCount": 24
     },
     {
       "id": "d1:mandelbrot",
@@ -362,7 +462,32 @@
         "label": "Wall Time",
         "unit": "s",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "cpp",
+          "langLabel": "C++ (g++)",
+          "valueDisplay": "0.89 s",
+          "variant": "gpp #4"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "2.2 MB",
+          "variant": "gcc #8"
+        },
+        {
+          "category": "Shortest Code",
+          "langId": "ruby",
+          "langLabel": "Ruby",
+          "valueDisplay": "313 B",
+          "variant": "ruby #3"
+        }
+      ],
+      "variantCount": 125,
+      "langCount": 24
     },
     {
       "id": "d1:nbody",
@@ -388,7 +513,32 @@
         "label": "Wall Time",
         "unit": "s",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "2.10 s",
+          "variant": "gcc #9"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "cpp",
+          "langLabel": "C++ (g++)",
+          "valueDisplay": "2.3 MB",
+          "variant": "gpp #0"
+        },
+        {
+          "category": "Shortest Code",
+          "langId": "chapel",
+          "langLabel": "Chapel",
+          "valueDisplay": "977 B",
+          "variant": "chapel #2"
+        }
+      ],
+      "variantCount": 120,
+      "langCount": 24
     },
     {
       "id": "d1:pidigits",
@@ -414,7 +564,32 @@
         "label": "Wall Time",
         "unit": "s",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "0.71 s",
+          "variant": "rust #4"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "3.5 MB",
+          "variant": "clang #1"
+        },
+        {
+          "category": "Shortest Code",
+          "langId": "python",
+          "langLabel": "Python 3",
+          "valueDisplay": "348 B",
+          "variant": "python3 #4"
+        }
+      ],
+      "variantCount": 70,
+      "langCount": 24
     },
     {
       "id": "d1:regexredux",
@@ -440,7 +615,32 @@
         "label": "Wall Time",
         "unit": "s",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "0.78 s",
+          "variant": "rust #7"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "102 MB",
+          "variant": "gcc #2"
+        },
+        {
+          "category": "Shortest Code",
+          "langId": "ruby",
+          "langLabel": "Ruby",
+          "valueDisplay": "340 B",
+          "variant": "ruby #9"
+        }
+      ],
+      "variantCount": 74,
+      "langCount": 24
     },
     {
       "id": "d1:revcomp",
@@ -466,7 +666,32 @@
         "label": "Wall Time",
         "unit": "s",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "0.44 s",
+          "variant": "gcc #7"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "489 MB",
+          "variant": "rust #1"
+        },
+        {
+          "category": "Shortest Code",
+          "langId": "perl",
+          "langLabel": "Perl",
+          "valueDisplay": "268 B",
+          "variant": "perl #4"
+        }
+      ],
+      "variantCount": 83,
+      "langCount": 24
     },
     {
       "id": "d1:spectralnorm",
@@ -492,7 +717,32 @@
         "label": "Wall Time",
         "unit": "s",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "0.39 s",
+          "variant": "clang #6"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "3.1 MB",
+          "variant": "gcc #6"
+        },
+        {
+          "category": "Shortest Code",
+          "langId": "ruby",
+          "langLabel": "Ruby",
+          "valueDisplay": "294 B",
+          "variant": "ruby #8"
+        }
+      ],
+      "variantCount": 98,
+      "langCount": 24
     },
     {
       "id": "d2:json",
@@ -516,7 +766,25 @@
         "label": "Throughput",
         "unit": "req/s",
         "lowerBetter": false
-      }
+      },
+      "winners": [
+        {
+          "category": "Highest RPS",
+          "langId": "c",
+          "langLabel": "C (gcc/clang)",
+          "valueDisplay": "3.12M/s",
+          "variant": "libreactor-server"
+        },
+        {
+          "category": "Tightest Tail",
+          "langId": "java",
+          "langLabel": "Java (JVM/Graal)",
+          "valueDisplay": "1.9 ms",
+          "variant": "smart-socket"
+        }
+      ],
+      "variantCount": 483,
+      "langCount": 25
     },
     {
       "id": "d2:fortune",
@@ -540,7 +808,25 @@
         "label": "Throughput",
         "unit": "req/s",
         "lowerBetter": false
-      }
+      },
+      "winners": [
+        {
+          "category": "Highest RPS",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "1.33M/s",
+          "variant": "may-minihttp"
+        },
+        {
+          "category": "Tightest Tail",
+          "langId": "cpp",
+          "langLabel": "C++ (g++)",
+          "valueDisplay": "2.8 ms",
+          "variant": "drogon-core"
+        }
+      ],
+      "variantCount": 477,
+      "langCount": 23
     },
     {
       "id": "d2:db",
@@ -564,7 +850,25 @@
         "label": "Throughput",
         "unit": "req/s",
         "lowerBetter": false
-      }
+      },
+      "winners": [
+        {
+          "category": "Highest RPS",
+          "langId": "java",
+          "langLabel": "Java (JVM/Graal)",
+          "valueDisplay": "1.37M/s",
+          "variant": "wizzardo-http"
+        },
+        {
+          "category": "Tightest Tail",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "2.1 ms",
+          "variant": "xitca-web-sync"
+        }
+      ],
+      "variantCount": 507,
+      "langCount": 24
     },
     {
       "id": "d3:lru",
@@ -588,7 +892,25 @@
         "label": "Wall Time",
         "unit": "ms",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "zig",
+          "langLabel": "Zig",
+          "valueDisplay": "94 ms",
+          "variant": "1.zig (zig 0.14.1)"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "go",
+          "langLabel": "Go",
+          "valueDisplay": "0.4 MB",
+          "variant": "3.go (tinygo 0.38.0)"
+        }
+      ],
+      "variantCount": 38,
+      "langCount": 14
     },
     {
       "id": "d3:merkletrees",
@@ -612,7 +934,25 @@
         "label": "Wall Time",
         "unit": "ms",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "dart",
+          "langLabel": "Dart (AOT/JIT)",
+          "valueDisplay": "324 ms",
+          "variant": "1.dart (dart/exe 3.8.2)"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "34 MB",
+          "variant": "1.rs (rustc 1.88.0)"
+        }
+      ],
+      "variantCount": 31,
+      "langCount": 16
     },
     {
       "id": "d3:coro",
@@ -636,7 +976,25 @@
         "label": "Wall Time",
         "unit": "ms",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "540 ms",
+          "variant": "3-m.rs (rustc 1.88.0)"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "nim",
+          "langLabel": "Nim",
+          "valueDisplay": "3.3 MB",
+          "variant": "6.nim (nim/clang 2.2.4)"
+        }
+      ],
+      "variantCount": 27,
+      "langCount": 13
     },
     {
       "id": "d3:json_serde",
@@ -660,7 +1018,25 @@
         "label": "Wall Time",
         "unit": "ms",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "216 ms",
+          "variant": "5-i.rs (rustc 1.88.0)"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "rust",
+          "langLabel": "Rust",
+          "valueDisplay": "53 MB",
+          "variant": "5-i.rs (rustc 1.88.0)"
+        }
+      ],
+      "variantCount": 21,
+      "langCount": 10
     },
     {
       "id": "d4:helloworld",
@@ -684,7 +1060,25 @@
         "label": "Cold Startup",
         "unit": "ms",
         "lowerBetter": true
-      }
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "go",
+          "langLabel": "Go",
+          "valueDisplay": "0.8 ms",
+          "variant": "1.go (tinygo 0.38.0)"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "go",
+          "langLabel": "Go",
+          "valueDisplay": "0.3 MB",
+          "variant": "1.go (tinygo 0.38.0)"
+        }
+      ],
+      "variantCount": 42,
+      "langCount": 23
     },
     {
       "id": "d5:vericoding",
@@ -707,7 +1101,25 @@
         "label": "Pass Rate",
         "unit": "%",
         "lowerBetter": false
-      }
+      },
+      "winners": [
+        {
+          "category": "Highest Reach",
+          "langId": "dafny",
+          "langLabel": "Dafny (Z3)",
+          "valueDisplay": "82.2%",
+          "variant": "Z3 + Boogie"
+        },
+        {
+          "category": "Smallest Kernel",
+          "langId": "disp-today",
+          "langLabel": "Disp (today)",
+          "valueDisplay": "471 LOC",
+          "variant": "471-LOC kernel pilot"
+        }
+      ],
+      "variantCount": 4,
+      "langCount": 4
     }
   ],
   "bounds": {
@@ -13410,43 +13822,45 @@
       "label": "Disp (today)",
       "family": "disp",
       "tier": 4,
-      "tierNote": "471-LOC Lean/Rocq-proved kernel + 12/12 proof pilot; end-to-end compiled .disp execution benchmarks not yet recorded",
+      "tierNote": "471-LOC Lean/Rocq-proved kernel + 12/12 proof pilot + checked-IO ELF64 Startup + 10/10 CLBG compiled from .disp (raw x86-64 surface DSL) to zero-libc ELF64, calibrated onto CLBG via matched-algorithm / matched-thread gcc -O3 -fopenmp C",
       "isDisp": true,
       "isIdeal": false,
-      "execDomsCount": 1,
-      "execHv": null,
-      "execSafeHv": null,
+      "execDomsCount": 2,
+      "execHv": 72,
+      "execSafeHv": 72,
       "univHv": null,
       "univSafeHv": null,
       "qualities": {
         "balance": {
-          "score": null,
-          "rawValue": null,
-          "headline": "—",
-          "subline": "Startup only · 1/4 exec suites",
-          "tasksCount": 1,
+          "score": 72,
+          "rawValue": 72,
+          "headline": "72.0",
+          "subline": "2/4 exec suites",
+          "tasksCount": 2,
           "lowerBetter": false
         },
         "speed": {
-          "score": null,
-          "rawValue": null,
-          "headline": "—",
-          "tasksCount": 0,
+          "score": 89.5,
+          "rawValue": 1.62,
+          "headline": "1.62×",
+          "subline": "10 tasks",
+          "tasksCount": 10,
           "lowerBetter": true
         },
         "memory": {
-          "score": null,
-          "rawValue": null,
-          "headline": "—",
-          "subline": "1.4 MB idle · workloads unmeasured",
-          "tasksCount": 0,
+          "score": 78.8,
+          "rawValue": 48.6,
+          "headline": "49 MB",
+          "subline": "Numeric · 1.5 MB idle",
+          "tasksCount": 2,
           "lowerBetter": true
         },
         "conciseness": {
-          "score": null,
-          "rawValue": null,
-          "headline": "—",
-          "tasksCount": 0,
+          "score": 32.9,
+          "rawValue": 1188,
+          "headline": "1188 B",
+          "subline": "same as fastest",
+          "tasksCount": 10,
           "lowerBetter": true
         },
         "web": {
@@ -13457,10 +13871,10 @@
           "lowerBetter": false
         },
         "startup": {
-          "score": 83.4,
-          "rawValue": 1.46,
-          "headline": "1.5 ms",
-          "subline": "1.4 MB RSS",
+          "score": 84.5,
+          "rawValue": 1.19,
+          "headline": "1.2 ms",
+          "subline": "1.5 MB RSS",
           "tasksCount": 1,
           "lowerBetter": true
         },
@@ -13473,14 +13887,35 @@
           "lowerBetter": false
         }
       },
-      "d1": null,
+      "d1": {
+        "hv": 59.6,
+        "hv1pt": 59.6,
+        "subs": 10,
+        "fastestSpeed": 1.62,
+        "compactGz": 1188,
+        "fastestGz": 1188,
+        "leanestMemMb": 48.6,
+        "geoMemMb": 48.6,
+        "frontierSS": [
+          [
+            1188,
+            1.62
+          ]
+        ],
+        "frontierSM": [
+          [
+            48.6,
+            1.62
+          ]
+        ]
+      },
       "d2": null,
       "d3": null,
       "d3Safe": null,
       "d4": {
-        "hv": 83.4,
-        "startupMs": 1.46,
-        "minRamMb": 1.45
+        "hv": 84.5,
+        "startupMs": 1.19,
+        "minRamMb": 1.5
       },
       "d5": {
         "hv": null,
@@ -13493,13 +13928,203 @@
         "src": "471-LOC kernel proved in Lean 4 & Rocq 9; 12/12 VerifyThis/Vericoding-style pilot theorems pass. 12,504-spec automated Vericoding suite not yet run (kept unmeasured, not conflated with pilot)."
       },
       "tasks": {
+        "d1:binarytrees": {
+          "benchmarkId": "d1:binarytrees",
+          "hv": 44.9,
+          "primaryVal": 3.695,
+          "primaryDisplay": "3.69 s cal",
+          "secondaryDisplay": "198 MB · 1382 B",
+          "speedRatio": 3.67,
+          "memMb": 198,
+          "gzBytes": 1382,
+          "calibrated": true,
+          "variant": "Native ELF64 (2.37× vs matched C -O3 -fopenmp)",
+          "provenance": {
+            "kind": "local",
+            "label": "Numbers · Native ELF64",
+            "cellId": "disp-native-elf:binarytrees:medianMs",
+            "sourceFile": "lib/bench/binarytrees_x86.disp"
+          },
+          "compactGzBytes": 1382
+        },
+        "d1:fannkuchredux": {
+          "benchmarkId": "d1:fannkuchredux",
+          "hv": 63,
+          "primaryVal": 4.53,
+          "primaryDisplay": "4.53 s cal",
+          "secondaryDisplay": "1.5 MB · 1301 B",
+          "speedRatio": 2.12,
+          "memMb": 1.5,
+          "gzBytes": 1301,
+          "calibrated": true,
+          "variant": "Native ELF64 (2.12× vs matched C -O3 -fopenmp)",
+          "provenance": {
+            "kind": "local",
+            "label": "Numbers · Native ELF64",
+            "cellId": "disp-native-elf:fannkuchredux:medianMs",
+            "sourceFile": "lib/bench/fannkuch_x86.disp"
+          },
+          "compactGzBytes": 1301
+        },
+        "d1:fasta": {
+          "benchmarkId": "d1:fasta",
+          "hv": 68.2,
+          "primaryVal": 0.839,
+          "primaryDisplay": "0.84 s cal",
+          "secondaryDisplay": "2.6 MB · 1167 B",
+          "speedRatio": 1.08,
+          "memMb": 2.6,
+          "gzBytes": 1167,
+          "calibrated": true,
+          "variant": "Native ELF64 (1.07× vs matched C -O3 -fopenmp)",
+          "provenance": {
+            "kind": "local",
+            "label": "Numbers · Native ELF64",
+            "cellId": "disp-native-elf:fasta:medianMs",
+            "sourceFile": "lib/bench/fasta_x86.disp"
+          },
+          "compactGzBytes": 1167
+        },
+        "d1:knucleotide": {
+          "benchmarkId": "d1:knucleotide",
+          "hv": 43.4,
+          "primaryVal": 5.695,
+          "primaryDisplay": "5.70 s cal",
+          "secondaryDisplay": "120 MB · 1927 B",
+          "speedRatio": 2.82,
+          "memMb": 120.5,
+          "gzBytes": 1927,
+          "calibrated": true,
+          "variant": "Native ELF64 (1.59× vs matched C -O3 -fopenmp)",
+          "provenance": {
+            "kind": "local",
+            "label": "Numbers · Native ELF64",
+            "cellId": "disp-native-elf:knucleotide:medianMs",
+            "sourceFile": "lib/bench/knucleotide_x86.disp"
+          },
+          "compactGzBytes": 1927
+        },
+        "d1:mandelbrot": {
+          "benchmarkId": "d1:mandelbrot",
+          "hv": 70.6,
+          "primaryVal": 1.269,
+          "primaryDisplay": "1.27 s cal",
+          "secondaryDisplay": "13 MB · 793 B",
+          "speedRatio": 1.42,
+          "memMb": 13.1,
+          "gzBytes": 793,
+          "calibrated": true,
+          "variant": "Native ELF64 (1.03× vs matched C -O3 -fopenmp)",
+          "provenance": {
+            "kind": "local",
+            "label": "Numbers · Native ELF64",
+            "cellId": "disp-native-elf:mandelbrot:medianMs",
+            "sourceFile": "lib/bench/mandelbrot_x86.disp"
+          },
+          "compactGzBytes": 793
+        },
+        "d1:nbody": {
+          "benchmarkId": "d1:nbody",
+          "hv": 64.9,
+          "primaryVal": 1.744,
+          "primaryDisplay": "1.74 s cal",
+          "secondaryDisplay": "1.4 MB · 1433 B",
+          "speedRatio": 1,
+          "memMb": 1.4,
+          "gzBytes": 1433,
+          "calibrated": true,
+          "variant": "Native ELF64 (0.83× vs matched C -O3 -fopenmp)",
+          "provenance": {
+            "kind": "local",
+            "label": "Numbers · Native ELF64",
+            "cellId": "disp-native-elf:nbody:medianMs",
+            "sourceFile": "lib/bench/nbody_x86.disp"
+          },
+          "compactGzBytes": 1433
+        },
+        "d1:pidigits": {
+          "benchmarkId": "d1:pidigits",
+          "hv": 80,
+          "primaryVal": 0.7,
+          "primaryDisplay": "0.70 s cal",
+          "secondaryDisplay": "1.9 MB · 579 B",
+          "speedRatio": 1,
+          "memMb": 1.9,
+          "gzBytes": 579,
+          "calibrated": true,
+          "variant": "Native ELF64 (0.95× vs matched C -O3 -fopenmp)",
+          "provenance": {
+            "kind": "local",
+            "label": "Numbers · Native ELF64",
+            "cellId": "disp-native-elf:pidigits:medianMs",
+            "sourceFile": "lib/bench/pidigits_x86.disp"
+          },
+          "compactGzBytes": 579
+        },
+        "d1:regexredux": {
+          "benchmarkId": "d1:regexredux",
+          "hv": 41.1,
+          "primaryVal": 2.341,
+          "primaryDisplay": "2.34 s cal",
+          "secondaryDisplay": "112 MB · 2170 B",
+          "speedRatio": 2.99,
+          "memMb": 111.8,
+          "gzBytes": 2170,
+          "calibrated": true,
+          "variant": "Native ELF64 (2.88× vs matched C -O3 -fopenmp)",
+          "provenance": {
+            "kind": "local",
+            "label": "Numbers · Native ELF64",
+            "cellId": "disp-native-elf:regexredux:medianMs",
+            "sourceFile": "lib/bench/regexredux_x86.disp"
+          },
+          "compactGzBytes": 2170
+        },
+        "d1:revcomp": {
+          "benchmarkId": "d1:revcomp",
+          "hv": 49.6,
+          "primaryVal": 0.546,
+          "primaryDisplay": "0.55 s cal",
+          "secondaryDisplay": "351 MB · 914 B",
+          "speedRatio": 1.24,
+          "memMb": 350.7,
+          "gzBytes": 914,
+          "calibrated": true,
+          "variant": "Native ELF64 (1.24× vs matched C -O3 -fopenmp)",
+          "provenance": {
+            "kind": "local",
+            "label": "Numbers · Native ELF64",
+            "cellId": "disp-native-elf:revcomp:medianMs",
+            "sourceFile": "lib/bench/revcomp_x86.disp"
+          },
+          "compactGzBytes": 914
+        },
+        "d1:spectralnorm": {
+          "benchmarkId": "d1:spectralnorm",
+          "hv": 70.4,
+          "primaryVal": 0.266,
+          "primaryDisplay": "0.27 s cal",
+          "secondaryDisplay": "2.4 MB · 1059 B",
+          "speedRatio": 1,
+          "memMb": 2.4,
+          "gzBytes": 1059,
+          "calibrated": true,
+          "variant": "Native ELF64 (0.68× vs matched C -O3 -fopenmp)",
+          "provenance": {
+            "kind": "local",
+            "label": "Numbers · Native ELF64",
+            "cellId": "disp-native-elf:spectralnorm:medianMs",
+            "sourceFile": "lib/bench/spectralnorm_x86.disp"
+          },
+          "compactGzBytes": 1059
+        },
         "d4:helloworld": {
           "benchmarkId": "d4:helloworld",
-          "hv": 83.4,
-          "primaryVal": 1.46,
-          "primaryDisplay": "1.5 ms",
-          "secondaryDisplay": "1.4 MB RSS · x86-64 ELF64 (16 KB, zero-libc, kernel-checked IO)",
-          "memMb": 1.4,
+          "hv": 84.5,
+          "primaryVal": 1.19,
+          "primaryDisplay": "1.2 ms",
+          "secondaryDisplay": "1.5 MB RSS · x86-64 ELF64 (16 KB, zero-libc, kernel-checked IO)",
+          "memMb": 1.5,
           "variant": "x86-64 ELF64 (16 KB, zero-libc, kernel-checked IO)",
           "provenance": {
             "kind": "local",
@@ -13977,6 +14602,293 @@
     "dispClbg": 10,
     "dispD3": 4,
     "dispD4": 1,
-    "dispD5Pilot": 12
+    "dispD5Pilot": 12,
+    "dispNativeElf": 12
+  },
+  "dispNativeSummary": {
+    "totalCount": 12,
+    "clbgCount": 10,
+    "clbgGeoRatioVsC": 1.33,
+    "clbgGeoGzBytes": 1188,
+    "startupMs": 1.191,
+    "startupRssMb": 1.5,
+    "rows": [
+      {
+        "key": "helloworld",
+        "name": "helloworld",
+        "category": "startup",
+        "isClbg": false,
+        "sourceFile": "lib/bench/helloworld.disp",
+        "dispGzBytes": 288,
+        "elfBytes": 16439,
+        "params": "cold execve (100 runs)",
+        "cliArg": "",
+        "reps": 100,
+        "medianMs": 1.191,
+        "minMs": 0.926,
+        "p90Ms": 1.398,
+        "maxRssKb": 1536,
+        "maxRssMb": 1.5,
+        "verified": true,
+        "sampleOutput": "Hello world!",
+        "cMedianMs": 0.765,
+        "cMinMs": 0.601,
+        "cMaxRssMb": 2.52,
+        "ratioVsC": 1.56
+      },
+      {
+        "key": "sieve",
+        "name": "sieve",
+        "category": "integer",
+        "isClbg": false,
+        "sourceFile": "lib/bench/sieve_x86.disp",
+        "dispGzBytes": 356,
+        "elfBytes": 718,
+        "params": "N=10,000,000 (byte sieve)",
+        "cliArg": "10000000",
+        "reps": 11,
+        "medianMs": 25.111,
+        "minMs": 17.075,
+        "p90Ms": 41.562,
+        "maxRssKb": 9728,
+        "maxRssMb": 9.5,
+        "verified": true,
+        "sampleOutput": "pi(1e6)=78498",
+        "cMedianMs": 17.762,
+        "cMinMs": 16.157,
+        "cMaxRssMb": 11.87,
+        "ratioVsC": 1.41
+      },
+      {
+        "key": "fannkuchredux",
+        "name": "fannkuch-redux",
+        "category": "avx2-par",
+        "isClbg": true,
+        "sourceFile": "lib/bench/fannkuch_x86.disp",
+        "dispGzBytes": 1301,
+        "elfBytes": 3490,
+        "params": "N=11 (39.9M perms)",
+        "cliArg": "11",
+        "reps": 5,
+        "medianMs": 319.775,
+        "minMs": 294.666,
+        "p90Ms": 353.784,
+        "maxRssKb": 1432,
+        "maxRssMb": 1.4,
+        "verified": true,
+        "sampleOutput": "73196 | Pfannkuchen(10) = 38",
+        "cMedianMs": 150.54,
+        "cMinMs": 148.736,
+        "cMaxRssMb": 2.43,
+        "ratioVsC": 2.12
+      },
+      {
+        "key": "pidigits",
+        "name": "pidigits",
+        "category": "integer",
+        "isClbg": true,
+        "sourceFile": "lib/bench/pidigits_x86.disp",
+        "dispGzBytes": 579,
+        "elfBytes": 2028,
+        "params": "N=5,000 digits (spigot)",
+        "cliArg": "5000",
+        "reps": 9,
+        "medianMs": 17.643,
+        "minMs": 17.484,
+        "p90Ms": 17.789,
+        "maxRssKb": 1316,
+        "maxRssMb": 1.29,
+        "verified": true,
+        "sampleOutput": "3141592653589793... (50 digits exact)",
+        "cMedianMs": 18.62,
+        "cMinMs": 18.298,
+        "cMaxRssMb": 2.65,
+        "ratioVsC": 0.95
+      },
+      {
+        "key": "mandelbrot",
+        "name": "mandelbrot",
+        "category": "avx2-par",
+        "isClbg": true,
+        "sourceFile": "lib/bench/mandelbrot_x86.disp",
+        "dispGzBytes": 793,
+        "elfBytes": 3186,
+        "params": "4000×4000 (PBM stdout)",
+        "cliArg": "4000",
+        "reps": 9,
+        "medianMs": 35.211,
+        "minMs": 34.336,
+        "p90Ms": 64.671,
+        "maxRssKb": 1536,
+        "maxRssMb": 1.5,
+        "verified": true,
+        "sampleOutput": "200×200 PBM 5011B sha256:976104737507 (exact)",
+        "cMedianMs": 34.194,
+        "cMinMs": 26.589,
+        "cMaxRssMb": 3.99,
+        "ratioVsC": 1.03
+      },
+      {
+        "key": "spectralnorm",
+        "name": "spectral-norm",
+        "category": "avx2-par",
+        "isClbg": true,
+        "sourceFile": "lib/bench/spectralnorm_x86.disp",
+        "dispGzBytes": 1059,
+        "elfBytes": 4033,
+        "params": "N=3,000 (10 iters)",
+        "cliArg": "3000",
+        "reps": 9,
+        "medianMs": 25.879,
+        "minMs": 25.401,
+        "p90Ms": 26.794,
+        "maxRssKb": 1368,
+        "maxRssMb": 1.34,
+        "verified": true,
+        "sampleOutput": "N=100 -> 1.274219991",
+        "cMedianMs": 38.295,
+        "cMinMs": 26.205,
+        "cMaxRssMb": 2.52,
+        "ratioVsC": 0.68
+      },
+      {
+        "key": "nbody",
+        "name": "n-body",
+        "category": "avx2-par",
+        "isClbg": true,
+        "sourceFile": "lib/bench/nbody_x86.disp",
+        "dispGzBytes": 1433,
+        "elfBytes": 6278,
+        "params": "N=5,000,000 steps",
+        "cliArg": "5000000",
+        "reps": 5,
+        "medianMs": 194.651,
+        "minMs": 193.961,
+        "p90Ms": 197.097,
+        "maxRssKb": 1432,
+        "maxRssMb": 1.4,
+        "verified": true,
+        "sampleOutput": "-0.169075164 -> -0.169087605",
+        "cMedianMs": 234.622,
+        "cMinMs": 225.912,
+        "cMaxRssMb": 2.42,
+        "ratioVsC": 0.83
+      },
+      {
+        "key": "fasta",
+        "name": "fasta",
+        "category": "text-io",
+        "isClbg": true,
+        "sourceFile": "lib/bench/fasta_x86.disp",
+        "dispGzBytes": 1167,
+        "elfBytes": 16325,
+        "params": "N=250,000 (2.54 MB)",
+        "cliArg": "250000",
+        "reps": 9,
+        "medianMs": 9.195,
+        "minMs": 9.068,
+        "p90Ms": 9.861,
+        "maxRssKb": 2688,
+        "maxRssMb": 2.63,
+        "verified": true,
+        "sampleOutput": "N=1000 10245B sha256:62d1e8d0df79 (exact)",
+        "cMedianMs": 8.562,
+        "cMinMs": 8.055,
+        "cMaxRssMb": 5.04,
+        "ratioVsC": 1.07
+      },
+      {
+        "key": "binarytrees",
+        "name": "binary-trees",
+        "category": "avx2-par",
+        "isClbg": true,
+        "sourceFile": "lib/bench/binarytrees_x86.disp",
+        "dispGzBytes": 1382,
+        "elfBytes": 6705,
+        "params": "depth=16 (arena)",
+        "cliArg": "16",
+        "reps": 7,
+        "medianMs": 9.351,
+        "minMs": 8.667,
+        "p90Ms": 12.199,
+        "maxRssKb": 6784,
+        "maxRssMb": 6.63,
+        "verified": true,
+        "sampleOutput": "d=10 stretch:4095 long:2047 (exact)",
+        "cMedianMs": 3.952,
+        "cMinMs": 3.695,
+        "cMaxRssMb": 5.58,
+        "ratioVsC": 2.37
+      },
+      {
+        "key": "revcomp",
+        "name": "reverse-complement",
+        "category": "text-io",
+        "isClbg": true,
+        "sourceFile": "lib/bench/revcomp_x86.disp",
+        "dispGzBytes": 914,
+        "elfBytes": 2225,
+        "params": "2.54 MB FASTA stdin",
+        "cliArg": "<fasta250k",
+        "reps": 9,
+        "medianMs": 9.046,
+        "minMs": 8.706,
+        "p90Ms": 9.465,
+        "maxRssKb": 6144,
+        "maxRssMb": 6,
+        "verified": true,
+        "sampleOutput": "10245B sha256:549dcdcc7df2 (exact)",
+        "cMedianMs": 7.311,
+        "cMinMs": 6.704,
+        "cMaxRssMb": 8.39,
+        "ratioVsC": 1.24
+      },
+      {
+        "key": "knucleotide",
+        "name": "k-nucleotide",
+        "category": "text-io",
+        "isClbg": true,
+        "sourceFile": "lib/bench/knucleotide_x86.disp",
+        "dispGzBytes": 1927,
+        "elfBytes": 8717,
+        "params": "2.54 MB FASTA (1.25M bp)",
+        "cliArg": "<fasta250k",
+        "reps": 7,
+        "medianMs": 106.766,
+        "minMs": 102.068,
+        "p90Ms": 133.163,
+        "maxRssKb": 36480,
+        "maxRssMb": 35.63,
+        "verified": true,
+        "sampleOutput": "25k freq + 5 oligos (exact)",
+        "cMedianMs": 67.077,
+        "cMinMs": 66.183,
+        "cMaxRssMb": 38.14,
+        "ratioVsC": 1.59
+      },
+      {
+        "key": "regexredux",
+        "name": "regex-redux",
+        "category": "text-io",
+        "isClbg": true,
+        "sourceFile": "lib/bench/regexredux_x86.disp",
+        "dispGzBytes": 2170,
+        "elfBytes": 16038,
+        "params": "2.54 MB FASTA (9 re + 5 sub)",
+        "cliArg": "<fasta250k",
+        "reps": 9,
+        "medianMs": 103.694,
+        "minMs": 102.628,
+        "p90Ms": 119.585,
+        "maxRssKb": 7424,
+        "maxRssMb": 7.25,
+        "verified": true,
+        "sampleOutput": "25k 9 pats + 136381B (exact)",
+        "cMedianMs": 36.063,
+        "cMinMs": 35.365,
+        "cMaxRssMb": 9.74,
+        "ratioVsC": 2.88
+      }
+    ]
   }
 }

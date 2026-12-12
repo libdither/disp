@@ -36,7 +36,7 @@ const KEYWORDS = new Set(["use", "open", "match", "if", "then", "else"])
 // `<`/`>` are the sum-type-literal delimiters (`< Tag : T, … >`). They are single
 // chars with no multi-char punctuation built on them, and `->`/`=>`/`→` are
 // matched first, so a bare `>` never steals an arrow's tail.
-const PUNCT = ["#", ":=>", ":=", "::", "<->[", "<->", "...", "==", "!=", "<=", ">=", "&&", "||", "|>", "++", "--", "|", "=>", "->", "<-", "→", "*", "+", "-", "!", ".", ",", ";", "(", ")", "=", ":", "{", "}", "[", "]", "<", ">"] as const
+const PUNCT = ["#", ":=>", ":=", "::", "<->[", "<->", "...", "==", "!=", "<=", ">=", "&&", "||", "|>", "++", "--", "|", "=>", "->", "<-", "→", "*", "+", "-", "!", "?", ".", ",", ";", "(", ")", "=", ":", "{", "}", "[", "]", "<", ">"] as const
 const IDENT_HEAD = /[A-Za-z_]/
 const IDENT_TAIL = /[A-Za-z0-9_']/
 
@@ -188,7 +188,7 @@ export type Expr =
   | { tag: "app"; f: Expr; x: Expr }
   | { tag: "binder"; params: Param[]; body: Expr; fat?: boolean } // fat: {x} => body (value lambda); thin -> is the Pi/type form
   | { tag: "index"; target: Expr; index: Expr } // xs[k] — list indexing (fst∘snd^k; computed k runs idx)
-  | { tag: "ann"; expr: Expr; type: Expr; letName?: string }
+  | { tag: "ann"; expr: Expr; type: Expr; letName?: string; isRec?: boolean }
   | { tag: "proj"; target: Expr; field: string }
   | { tag: "recType"; fields: TypedField[] }
   // `< Tag1 : T1, Tag2, … >` — the coproduct (sum) type literal; the DUAL of
@@ -205,6 +205,7 @@ export type Expr =
   | { tag: "if"; cond: Expr; thenBody: Expr; elseBody: Expr }
   | { tag: "match"; cond: Expr; arms: Arm[]; matcher?: Expr; ifLet?: boolean }
   | { tag: "path"; lhs: Expr; rhs: Expr; type?: Expr }
+  | { tag: "try"; expr: Expr } // `e?` — Rust-style short-circuiting unwrap via `.and_then`
 
 // A binder parameter. `default` (a `:= expr` suffix) is the named-argument
 // fallback: when a function declared `{x : A, y : B := d} -> …` is *named-called*
@@ -228,7 +229,7 @@ export type EnumVariantMeta = { enumType: string; tag: string; fieldTypes: (Expr
 // "field" (name := expr) is exported; "let" is private; "test"/"open" are side-effects.
 export type RecMember =
   | { tag: "field"; name: string; type: Expr | null; docType?: Expr; value: Expr | null; proof?: Expr; pun?: boolean; head?: Expr; line?: number; endLine?: number; isRaw?: boolean; isRec?: boolean; isMutual?: boolean; recordField?: { type: string; field: string; fieldType: Expr | null; generated?: boolean }; enumVariant?: EnumVariantMeta }
-  | { tag: "let"; name: string; type: Expr | null; body: Expr; isRaw?: boolean }
+  | { tag: "let"; name: string; type: Expr | null; body: Expr; isRaw?: boolean; isRec?: boolean }
   | { tag: "bind"; name: string; expr: Expr; isRaw?: boolean }
   | { tag: "test"; lhs: Expr; rhs: Expr; line?: number; endLine?: number; isRaw?: boolean }
   | { tag: "open"; expr: Expr; isRaw?: boolean }
@@ -427,7 +428,12 @@ const withProj = (base: P<Expr>): P<Expr> => (ts, i) => {
 // all equally tight and applied left to right (makeApp adds brace calls to it).
 const postfix = (ts: Tok[], start: Expr, from: Pos): Res<Expr> => {
   let result = start, pos = from
-  while (ts[pos].t === "punct" && ((ts[pos] as any).v === "." || (ts[pos] as any).v === "idx[" || (ts[pos] as any).v === "call(")) {
+  while (ts[pos].t === "punct" && ((ts[pos] as any).v === "." || (ts[pos] as any).v === "idx[" || (ts[pos] as any).v === "call(" || (ts[pos] as any).v === "?")) {
+    if ((ts[pos] as any).v === "?") {
+      pos++
+      result = attachSpan({ tag: "try", expr: result }, extendSpan(result, ts, pos))
+      continue
+    }
     if ((ts[pos] as any).v === "call(") {
       // x.f(a, b): comma-separated args applied to the chain so far; x.f() adds none.
       let q = pos + 1
@@ -1653,22 +1659,38 @@ const expandPairDestruct = (pat: TuplePat[], tmp: string, first: RecMember): Rec
 const tupleNamesP: P<TuplePat[]> = tuplePatP
 
 // Braced `let` is the LEXICAL binding form (desugars to a lambda redex / a scoped
-// member); supports plain `let x [: T] := e` and right-nested pair destructuring
-// `let (a, b, ...) := e`.
+// member); supports `let x [: T] := e`, `let rec f [: T] := e` (and `:=>`),
+// and right-nested pair destructuring `let (a, b, ...) := e`.
 const bracedLetP: P<RecMember | RecMember[]> = (ts, i) => {
   const kw = idVarP("let")(ts, i)
   if (!kw.ok) return kw
-  const tup = seq(tupleNamesP, nl(punctP(":=")), skipNl, lazy(() => lineExpr), semiP)(ts, kw.pos)
-  if (tup.ok) {
-    const tmp = `__tup_${i}`
-    return ok(expandPairDestruct(tup.v[0], tmp, { tag: "let", name: tmp, type: null, body: tup.v[3] }), tup.pos)
+  const recKw = idVarP("rec")(ts, kw.pos)
+  const isRec = recKw.ok
+  const afterKw = isRec ? recKw.pos : kw.pos
+  if (!isRec) {
+    const tup = seq(tupleNamesP, nl(punctP(":=")), skipNl, lazy(() => lineExpr), semiP)(ts, afterKw)
+    if (tup.ok) {
+      const tmp = `__tup_${i}`
+      return ok(expandPairDestruct(tup.v[0], tmp, { tag: "let", name: tmp, type: null, body: tup.v[3] }), tup.pos)
+    }
   }
   const plain = seq(nl(idP),
     optional(seq(nl(punctP(":")), skipNl, lazy(() => expr))),
-    nl(punctP(":=")), skipNl, lazy(() => lineExpr), semiP)(ts, kw.pos)
+    asnP, skipNl, lazy(() => lineExpr), semiP)(ts, afterKw)
   if (!plain.ok) return plain
-  const [name, ann, , , body] = plain.v
-  return ok({ tag: "let" as const, name, type: ann ? ann[2] : null, body }, plain.pos)
+  const [name, ann, asn, , rawBody] = plain.v
+  const annTy = ann ? ann[2] : null
+  let body: Expr = asn.bind
+    ? bindWrap(annTy ? { ty: annTy } : null, rawBody, isRec ? name : null)
+    : rawBody
+  if (isRec && !asn.bind) {
+    body = {
+      tag: "app",
+      f: { tag: "var", name: "fix" },
+      x: { tag: "binder", fat: true, params: [{ name, type: null, ...(annTy ? { doc: annTy } : {}) }], body },
+    }
+  }
+  return ok({ tag: "let" as const, name, type: annTy, body, ...(isRec ? { isRec: true } : {}) }, plain.pos)
 }
 
 // Shared post-parse checks for an equation's lhs. A bare-atom lhs is almost always
@@ -1886,7 +1908,7 @@ const unifiedBracedInner: P<Expr> = (ts, startPos) => {
 
   const exportedFields: NamedField[] = []
   // Block steps in member ORDER: lexical lets and monadic binds interleave.
-  type BlockStep = { k: "let"; name: string; type: Expr | null; body: Expr } | { k: "bind"; name: string; expr: Expr }
+  type BlockStep = { k: "let"; name: string; type: Expr | null; body: Expr; isRec?: boolean } | { k: "bind"; name: string; expr: Expr }
   const steps: BlockStep[] = []
   for (const m of members) {
     if (m.tag === "field") {
@@ -1896,7 +1918,7 @@ const unifiedBracedInner: P<Expr> = (ts, startPos) => {
         return err(`duplicate exported field '${m.name}'`, startPos)
       exportedFields.push({ name: m.name, type: m.type, value: m.value!, faced: (m as any).faced, keyExpr: (m as any).keyExpr }) // braced fields always carry a value
     }
-    if (m.tag === "let") steps.push({ k: "let", name: m.name, type: m.type, body: m.body })
+    if (m.tag === "let") steps.push({ k: "let", name: m.name, type: m.type, body: m.body, isRec: m.isRec })
     if (m.tag === "bind") steps.push({ k: "bind", name: m.name, expr: m.expr })
   }
   const hasBinds = steps.some(s => s.k === "bind")
@@ -1971,7 +1993,7 @@ const unifiedBracedInner: P<Expr> = (ts, startPos) => {
     const s = steps[i]
     if (s.k === "let") {
       const val: Expr = s.type
-        ? { tag: "ann", expr: s.body, type: s.type, letName: s.name }
+        ? { tag: "ann", expr: s.body, type: s.type, letName: s.name, ...(s.isRec ? { isRec: true } : {}) }
         : s.body
       result = {
         tag: "app",
@@ -2483,6 +2505,8 @@ const rewriteSelfType = (e: Expr, typeName: string, paramNames: string[], selfNa
         rhs: rewriteSelfType(e.rhs, typeName, paramNames, selfName),
         ...(e.type ? { type: rewriteSelfType(e.type, typeName, paramNames, selfName) } : {}),
       }
+    case "try":
+      return { tag: "try", expr: rewriteSelfType(e.expr, typeName, paramNames, selfName) }
     default:
       return e
   }
@@ -2968,6 +2992,8 @@ const substMutualExpr = (
       return copySpan({ ...e, expr: go(e.expr), type: go(e.type) })
     case "path":
       return copySpan({ ...e, lhs: go(e.lhs), rhs: go(e.rhs), type: e.type ? go(e.type) : undefined })
+    case "try":
+      return copySpan({ tag: "try", expr: go(e.expr) })
     case "recValue":
       return copySpan({
         ...e,

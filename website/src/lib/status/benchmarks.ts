@@ -3,7 +3,7 @@
 export type FamilyId = 'disp' | 'verified' | 'systems' | 'functional' | 'compiled-gc' | 'jit' | 'scripting'
 export type DomainId = 'd1' | 'd2' | 'd3' | 'd4' | 'd5'
 export type QualityId = 'balance' | 'speed' | 'memory' | 'conciseness' | 'web' | 'startup' | 'trust'
-export type FrontierPlotId = 'd1-ss' | 'd1-sm' | 'd2-web' | 'd5-ver'
+export type FrontierPlotId = 'overall' | 'speed-all' | 'd1-ss' | 'd1-sm' | 'd3-sm' | 'd2-web' | 'd4-start' | 'd5-ver'
 
 export type EvidenceRef =
   | {
@@ -62,6 +62,47 @@ export interface DomainMeta {
   sourceUrl?: string
 }
 
+export interface BenchmarkWinner {
+  category: string
+  langId: string
+  langLabel: string
+  valueDisplay: string
+  variant?: string
+}
+
+export interface BenchmarkVariantRow {
+  id: string
+  langId: string
+  langLabel: string
+  family: FamilyId
+  tier: 0 | 1 | 2 | 3 | 4
+  isDisp?: boolean
+  isBestForLang?: boolean
+  variant: string
+  safe?: boolean
+  calibrated?: boolean
+  elapsedSec?: number
+  timeMs?: number
+  memMb?: number
+  gzBytes?: number
+  rps?: number
+  latAvgMs?: number
+  latMaxMs?: number
+  passPct?: number
+  tcbLoc?: number
+  verifSpeed?: number
+  speedRatio?: number
+  hv: number | null
+  codeUrl?: string
+  sourceFile?: string
+  provenance: EvidenceRef
+}
+
+export interface BenchmarkVariantsPayload {
+  generatedAt: string
+  byBenchmark: Record<string, BenchmarkVariantRow[]>
+}
+
 export interface BenchmarkTaskMeta {
   id: string
   domain: DomainId
@@ -78,6 +119,9 @@ export interface BenchmarkTaskMeta {
     unit: string
     lowerBetter: boolean
   }
+  winners?: BenchmarkWinner[]
+  variantCount?: number
+  langCount?: number
 }
 
 export interface TaskEntry {
@@ -220,7 +264,8 @@ export interface DispD4Run {
 export interface DispNativeElfRun {
   key: string
   name: string
-  category: 'startup' | 'integer' | 'f64-sse2'
+  category: 'startup' | 'integer' | 'f64-sse2' | 'avx2-par' | 'text-io'
+  isClbg?: boolean
   sourceFile: string
   dispGzBytes: number
   elfBytes: number
@@ -228,8 +273,22 @@ export interface DispNativeElfRun {
   medianMs: number
   minMs: number
   maxRssMb: number
+  cMedianMs?: number
+  cMinMs?: number
+  cMaxRssMb?: number
+  ratioVsC?: number
   verified: boolean
   sampleOutput: string
+}
+
+export interface DispNativeSummary {
+  totalCount: number
+  clbgCount: number
+  clbgGeoRatioVsC: number | null
+  clbgGeoGzBytes: number
+  startupMs: number | null
+  startupRssMb: number | null
+  rows: DispNativeElfRun[]
 }
 
 export interface DispD5Theorem {
@@ -264,7 +323,9 @@ export interface StatusSummaryPayload {
     dispD3: number
     dispD4: number
     dispD5Pilot: number
+    dispNativeElf?: number
   }
+  dispNativeSummary?: DispNativeSummary
 }
 
 export interface ExternalClbgSnapshotRow {
@@ -371,7 +432,7 @@ export const TIER_EXPLAINERS: Record<0 | 1 | 2 | 3 | 4, { short: string; label: 
   },
 }
 
-/// Canonical URL hash helper for linking directly to a highlighted cell on `/status/numbers`.
+/// Canonical URL hash helper for linking directly to the integrated Disp ledger on `/status`.
 export function numbersCellHref(base: string, cellId: string): string {
-  return `${base}/status/numbers/#cell=${encodeURIComponent(cellId)}`
+  return `${base}/status/#cell=${encodeURIComponent(cellId)}`
 }
