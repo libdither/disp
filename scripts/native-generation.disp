@@ -1,0 +1,90 @@
+// The host supplies counters, binary audits, isolated child processes and the generation store.
+raw open use raw "../lib/prelude.disp"
+raw open use raw "../lib/nat.disp"
+raw open use raw "../lib/list.disp"
+raw open use raw "../lib/raw_util.disp"
+raw open use raw "../lib/io.disp"
+raw open use raw "../lib/wasm/u64.disp"
+raw open use raw "../lib/flywheel/generation.disp"
+raw let eff_bind := IO.bind
+
+raw let stop := {msg} => {
+	_ <- IO.eprint(msg)
+	IO.exit(1)
+}
+
+raw let rec split := {cs, sep, acc} =>
+	if (cs.is_nil) { pair(raw_rev(acc), []) }
+	else if (cs.head == sep) { pair(raw_rev(acc), cs.tail) }
+	else { split(cs.tail, sep, cons(cs.head, acc)) }
+
+raw let rec decimal := {cs, n} =>
+	if (cs.is_nil) { n }
+	else if (nat_lt(cs.head, 48) || nat_lt(57, cs.head)) { U64.zero }
+	else {
+		let digit := U64.of_nat(raw_nat_sub(cs.head, 48))
+		decimal(cs.tail, U64.add(U64.mul(n, U64.of_nat(10)), digit))
+	}
+
+raw let number := {s} => decimal(s, U64.zero)
+
+raw let rec rows := {s} =>
+	if (s.is_nil) { [] }
+	else {
+		let (line, rest) := split(s, 10, [])
+		let (nm, a) := split(line, 32, [])
+		let (arity, b) := split(a, 32, [])
+		let (calls, c) := split(b, 32, [])
+		let (cycles, d) := split(c, 32, [])
+		let (traps, e) := split(d, 32, [])
+		let (cache, code) := split(e, 32, [])
+		let row := (nm, arity, number(calls), number(cycles), number(traps), cache, code)
+		cons(row, rows(rest))
+	}
+
+raw let rec race := {host, path, n, reverse_order, pairs} =>
+	if (is_zero(n)) { IO.pure(generation_gain(pairs)) }
+	else {
+		let order := if (reverse_order) { "new" } else { "old" }
+		times <- host(["pair", path, order])
+		let (a, b) := split(times, 32, [])
+		race(host, path, nat_pred(n), not(reverse_order), cons(pair(number(a), number(b)), pairs))
+	}
+
+raw let evaluate := {host, path} => {
+	_ <- host(["profile", path])
+	race(host, path, 5, false, [])
+}
+
+raw main := {
+	argv <- IO.args
+	let args := argv.tail.tail.tail
+	if (raw_len(args) != 3) { stop("expected a host, policy and use count") }
+	else {
+		let python := args.head
+		let host := {args} => {
+			res <- IO.exec(python, cons("scripts/native-generation.py", cons("--io", args)), "")
+			if (res.fst != "Ok") { stop("failed to start measurement host") }
+			else {
+				let (status, out, err) := res.snd
+				if (is_zero(status)) { IO.pure(out) }
+				else { stop(err) }
+			}
+		}
+		profile <- host(["train", "lib/frontend"])
+		let (kind, name) := generation_choose(args.tail.head, rows(profile))
+		if (kind == "") { stop("no eligible profiled view") }
+		else {
+			_ <- IO.print(raw_str_concat(["Proposing ", kind, " for ", name]))
+			_ <- host(["build", kind, name])
+			_ <- host(["replay"])
+			_ <- host(["check"])
+			tools <- evaluate(host, "lib/tools")
+			flywheel <- evaluate(host, "lib/flywheel")
+			cost <- host(["cost"])
+			if (generation_pays(number(cost), number(args.tail.tail.head), tools, flywheel)) {
+				IO.print("promote")
+			} else { stop("inconclusive or uneconomic gain") }
+		}
+	}
+}

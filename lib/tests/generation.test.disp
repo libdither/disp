@@ -1,0 +1,33 @@
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../flywheel/generation.disp"
+
+let w := U64.of_nat
+let row := {arity, cache, code} => ("lex", arity, w(8), w(90), w(0), cache, code)
+let trapped := ("bad", "1", w(8), w(120), w(1), "free", "free")
+let cold := ("cold", "1", w(0), w(140), w(0), "free", "free")
+let other := ("parse", "1", w(2), w(60), w(0), "free", "free")
+let views := [trapped, cold, other, row("1", "free", "free")]
+
+test generation_choose("auto", views) = pair("memo", "lex")
+test generation_choose("x86", views) = pair("x86", "lex")
+test generation_choose("auto", [row("1", "busy", "free")]) = pair("x86", "lex")
+test generation_choose("auto", [row("2", "free", "free")]) = pair("x86", "lex")
+test generation_choose("memo", [row("2", "free", "free")]) = pair("", "")
+test generation_choose("auto", [trapped, cold, row("1", "busy", "busy")]) = pair("", "")
+
+let run_pair := {n} => pair(w(100), w(n))
+let win := run_pair(89)
+let edge := run_pair(95)
+let close := run_pair(99)
+let loss := run_pair(101)
+test generation_gain([loss, win, close, edge, win]) = w(5)
+test generation_gain([win, win, close, close, close]) = U64.zero
+test generation_gain([win, loss, win, loss, win]) = U64.zero
+test generation_gain([win, win, win, win]) = U64.zero
+test generation_gain([win, win, win, win, run_pair(0)]) = U64.zero
+test generation_gain([win, win, win, win, win, win]) = U64.zero
+test generation_pays(w(99), w(10), w(4), w(6)) = true
+test generation_pays(w(100), w(10), w(4), w(6)) = false
+test generation_pays(w(1), w(10), w(0), w(6)) = false

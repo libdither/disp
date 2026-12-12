@@ -154,39 +154,54 @@ The following commands only change the compiler in the experiment's store.
     scripts/bootstrap.sh --verify-fixpoint
     scripts/capped.sh python scripts/native-check.py bin/disp-native
     store=$(mktemp -d)
-    DISP_TIMEOUT=1200 scripts/capped.sh python scripts/native-generation.py --compiler bin/disp-native --store "$store"
+    DISP_TIMEOUT=3000 scripts/capped.sh python scripts/native-generation.py --compiler bin/disp-native --store "$store"
 
-The compiler can already reuse the result of a pure, single-argument
-operation. The search enables this for one additional hot operation per
-generation. It ranks eligible operations by cycles on the frontend lint
-workload. Two other directories, tools and flywheel, are reserved for
-evaluation. The driver requires all of the following.
+The active compiler runs [the Disp driver](scripts/native-generation.disp).
+It profiles linting the frontend and ranks eligible compiler functions by
+cycles. Only functions that ran without trapping are eligible. The driver
+tries one change to the hottest eligible function. It prefers caching
+results for a pure unary function and otherwise tries replacing the
+machine code. Use `--strategy memo` or `--strategy x86` to restrict the
+search to one kind. The driver still selects the target. Allow more time
+for a replacement because both builds run the verifier.
 
-* A byte comparison against the incumbent allows exactly one dispatch
-  policy bit to change. Instructions, roots and constants stay identical.
-  The successor must reproduce itself and match the incumbent's core tests.
-* Both held-out workloads must exercise the change and produce identical
-  output. For each, the median ratio of successor time to incumbent time
-  must be at most 0.95, with four wins in five alternating pairs.
+    DISP_TIMEOUT=3000 scripts/capped.sh python scripts/native-generation.py --store "$store" --strategy x86
+
+The [promotion rules](lib/flywheel/generation.disp) apply to both strategies.
+
+* Caching may change exactly one dispatch bit in the executable. Both
+  evaluation workloads must show fewer executions and actual cache hits.
+* For a replacement, [the selector](scripts/native-view.disp) checks the
+  extracted module against the source tree and resolved definitions, checks
+  its rewrites and validates the optimized x86 translation. The reference
+  bytes must match the incumbent. Arity and constants must match. The body
+  must fit its original slot. The host checks that the only change is the
+  verified code followed by trap padding. Other code addresses stay fixed.
+* The successor must rebuild itself byte for byte, match the incumbent's
+  core test output and exercise the selected function without trapping.
+  Two directories, tools and flywheel, are reserved for evaluation. Each
+  must produce identical output, win at least four of five alternating
+  timing pairs and have a median successor/incumbent time ratio at most 0.95.
 * The projected savings over 1,000 repetitions of the combined workload
-  must cover the search. Set `--expected-uses` before the run to change
-  this assumption. This measures a lint workload, not overall compiler speed.
+  must exceed the search cost. Set `--expected-uses` before the run to
+  change this assumption. The result applies only to these lint workloads.
 
 Inspect `$store/active/manifest.json` and the winner's `experiment.json`.
 The following commands run another search from the active compiler and
 then restore its parent. A rejected trial returns a failure status and
-leaves the active link alone. Its observations under `rejected/` keep
-the next search from proposing the same change to that parent.
+leaves the active link alone. Its observations under `rejected/` exclude
+only that policy and function on that parent. Rollback always goes back
+one accepted generation, even after a rejection.
 
-    DISP_TIMEOUT=1200 scripts/capped.sh python scripts/native-generation.py --store "$store"
+    DISP_TIMEOUT=3000 scripts/capped.sh python scripts/native-generation.py --store "$store"
     python scripts/native-generation.py --store "$store" --rollback
 
-The Python driver is temporary measurement and publication tooling.
-It trusts the initial compiler and the runtime's tree equality and cache
-invalidation. The byte comparison covers only this policy change. General
-code replacement still needs the separate extraction and translation
-checks in the optimizer. The CLI can stage a rebuilt executable but never
-publishes that executable as a measured improvement on its own.
+[The Python host](scripts/native-generation.py) runs isolated processes,
+reads counters, audits executable bytes, checks the evidence and switches
+the active link under a lock. The initial compiler, runtime tree equality,
+cache invalidation and reference emitter remain trusted. A compiler built
+with `self-build --x86=NAME` writes the raw and checked bodies next to its
+output for the audit. A successful build by itself establishes no speedup.
 
 For diagnostics, `disp test --profile` reports per-test timestamps on
 stderr. `DISP_ELF_PROFILE=1` writes little-endian 64-bit counters to file
@@ -199,8 +214,10 @@ runs every library suite in a separate process spread across 12 shards.
 
 ### C. Retire the TypeScript optimizer
 
-Move all automatic compilation callers onto the same extraction and
-certification pipeline. Preserve enumeration, equality saturation,
+The TypeScript meta-optimizer launchers now delegate raw and optimized
+extraction checks, arity and default samples to Disp. Keep explicit sample
+overrides. Move the remaining automatic compilation callers onto this
+same certification pipeline. Preserve enumeration, equality saturation,
 representation changes, counterexample reuse, template mining, cost models,
 bounded workers, oracle replay and fast-cache construction. Use the graph
 store for content-addressed objects, persistent indexes and provenance.
