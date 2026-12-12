@@ -7,7 +7,7 @@
 // Subcommands:
 //   disp [--raw] [--verify] <file.disp>         compile & verify inline `test` equations
 //   disp run [--raw] [--verify] <file.disp>     compile & execute exported `main` IO effect
-//   disp test [--raw] [--verify] [--shard=i/n] [files/dirs...]
+//   disp test [--raw] [--verify] [--profile] [--shard=i/n] [files/dirs...]
 //   disp lint [--strict] [--docs] [--all] [files/dirs...]
 //   disp inlays <file.disp>
 //   disp core-export [--check] [--ext]
@@ -175,7 +175,7 @@ raw let cli_print_failed_tests := {f, art} => {
 	cli_print_failed_go(f, cli_failed_ordinals(art_tests(art), 1, []), lines)
 }
 
-raw let rec cli_run_test_files_go := {files, is_raw, do_verify, pins, mod_cache, ok_files, bad_files, tot_passed, tot_failed} =>
+raw let rec cli_run_test_files_go := {files, is_raw, do_verify, profile, pins, mod_cache, ok_files, bad_files, tot_passed, tot_failed} =>
 	if (files.is_nil) {
 		_ <- IO.print(raw_str_concat([
 			"disp test: ", raw_nat_to_str(ok_files), " file(s) ok, ", raw_nat_to_str(bad_files),
@@ -186,23 +186,23 @@ raw let rec cli_run_test_files_go := {files, is_raw, do_verify, pins, mod_cache,
 	} else {
 		let f := files.head
 		// Root `.test.disp` compiles its own tests without verifying root annotations unless `--verify` is passed
-		res <- cli_compile_file_pinned(f, is_raw, [], [], do_verify, mod_cache, pins)
+		res <- cli_compile_file_profiled(f, is_raw, [], [], do_verify, mod_cache, pins, profile)
 		if (res.fst != "Ok") {
 			_ <- IO.eprint(raw_str_concat(["FAIL ", f, ": ", res.snd]))
 			_ <- IO.gc_tick
-			cli_run_test_files_go(files.tail, is_raw, do_verify, pins, mod_cache, ok_files, succ(bad_files), tot_passed, tot_failed)
+			cli_run_test_files_go(files.tail, is_raw, do_verify, profile, pins, mod_cache, ok_files, succ(bad_files), tot_passed, tot_failed)
 		} else {
 			let (art, cache1) := res.snd
 			let (t_ok, t_bad) := count_tests_go(art_tests(art), 0, 0)
 			if (is_zero(t_bad)) {
 				_ <- IO.print(raw_str_concat(["PASS ", f, " (", raw_nat_to_str(t_ok), "/", raw_nat_to_str(t_ok), ")"]))
 				_ <- IO.gc_tick
-				cli_run_test_files_go(files.tail, is_raw, do_verify, pins, cache1, succ(ok_files), bad_files, raw_nat_add(tot_passed, t_ok), tot_failed)
+				cli_run_test_files_go(files.tail, is_raw, do_verify, profile, pins, cache1, succ(ok_files), bad_files, raw_nat_add(tot_passed, t_ok), tot_failed)
 			} else {
 				_ <- IO.eprint(raw_str_concat(["FAIL ", f, " (", raw_nat_to_str(t_ok), "/", raw_nat_to_str(raw_nat_add(t_ok, t_bad)), " passed)"]))
 				_ <- cli_print_failed_tests(f, art)
 				_ <- IO.gc_tick
-				cli_run_test_files_go(files.tail, is_raw, do_verify, pins, cache1, ok_files, succ(bad_files), raw_nat_add(tot_passed, t_ok), raw_nat_add(tot_failed, t_bad))
+				cli_run_test_files_go(files.tail, is_raw, do_verify, profile, pins, cache1, ok_files, succ(bad_files), raw_nat_add(tot_passed, t_ok), raw_nat_add(tot_failed, t_bad))
 			}
 		}
 	}
@@ -214,6 +214,7 @@ raw let rec cli_parse_test_args := {argv, is_raw, do_verify, shard_i, shard_n, p
 		let a := argv.head
 		let rest := argv.tail
 		if (a == "--raw") { cli_parse_test_args(rest, true, do_verify, shard_i, shard_n, paths_rev) }
+		else if (a == "--profile") { cli_parse_test_args(rest, is_raw, do_verify, shard_i, shard_n, paths_rev) }
 		else if (a == "--verify") { cli_parse_test_args(rest, is_raw, true, shard_i, shard_n, paths_rev) }
 		else {
 			let ps := cli_strip_prefix("--shard=", a)
@@ -239,7 +240,7 @@ raw let cli_test_cmd := {argv, pins} => {
 	let roots := if (paths.is_nil) { ["core", "lib"] } else { paths }
 	all_files <- cli_walk_disp_go(roots, true, [])
 	let selected := if (nat_lt(1, shard_n)) { cli_shard_select(all_files, 0, shard_i, shard_n, []) } else { all_files }
-	cli_run_test_files_go(selected, is_raw, do_verify, pins, [], 0, 0, 0, 0)
+	cli_run_test_files_go(selected, is_raw, do_verify, raw_mem(argv, "--profile"), pins, [], 0, 0, 0, 0)
 }
 
 // ---- 5. `disp lint`, `disp inlays`, `disp core-export`, `disp graph` ----

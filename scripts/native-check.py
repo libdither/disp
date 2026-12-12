@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def check(exe, args, reject=None, expected_exit=1):
     start = time.monotonic()
-    result = subprocess.run([exe, *args], env=dict(os.environ, DISP_TEST_PROFILE="1", DISP_ROOT=str(ROOT)),
+    command = ["test", "--profile", *args[1:]] if args[0] == "test" else args
+    result = subprocess.run([exe, *command], env=dict(os.environ, DISP_ROOT=str(ROOT)),
                             cwd=ROOT, text=True, capture_output=True, timeout=1200)
     elapsed = time.monotonic() - start
     rss = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss

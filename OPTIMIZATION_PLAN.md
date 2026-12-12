@@ -188,7 +188,7 @@ code replacement still needs the separate extraction and translation
 checks in the optimizer. The CLI can stage a rebuilt executable but never
 publishes that executable as a measured improvement on its own.
 
-For diagnostics, `DISP_TEST_PROFILE=1` reports per-test timestamps on
+For diagnostics, `disp test --profile` reports per-test timestamps on
 stderr. `DISP_ELF_PROFILE=1` writes little-endian 64-bit counters to file
 descriptor 3. The first four are emergency sweeps, copying collections,
 peak live nodes observed at collection and cache hits. Each compiler view

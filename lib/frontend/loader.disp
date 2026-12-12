@@ -189,7 +189,7 @@ raw mutual {
 				} else {
 					// The root flag never weakens the verification of an ordinary import.
 					let dep_verify := not(is_r)
-					dep_r <- cli_compile_file_pinned(dep_path, is_r, fills, stack, dep_verify, mod_cache, pins)
+					dep_r <- cli_compile_file_profiled(dep_path, is_r, fills, stack, dep_verify, mod_cache, pins, false)
 					if (dep_r.fst != "Ok") { IO.pure(pair("Err", raw_str_concat([dep_path, ": ", dep_r.snd]))) }
 					else {
 						let (dep_art, cache1) := dep_r.snd
@@ -207,7 +207,7 @@ raw mutual {
 		}
 	}
 
-	cli_compile_file_pinned := {file_path, is_raw, fills, import_stack, do_verify, mod_cache, pins} => {
+	cli_compile_file_profiled := {file_path, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile} => {
 		let stack1 := cons(pair(file_path, is_raw), import_stack)
 		rf <- IO.read_file(file_path)
 		if (rf.fst != "Ok") {
@@ -218,12 +218,14 @@ raw mutual {
 			if (r0.fst != "Ok") { IO.pure(r0) }
 			else {
 				_ <- IO.gc_tick
-				profiling <- if (import_stack.is_nil) { IO.get_env("DISP_TEST_PROFILE") } else { IO.pure(pair("None", t)) }
-				cli_step_loop(file_path, stack1, do_verify, r0.snd, mod_cache, pins, profiling.fst == "Some")
+				cli_step_loop(file_path, stack1, do_verify, r0.snd, mod_cache, pins, profile)
 			}
 		}
 	}
 }
+
+raw cli_compile_file_pinned := {file_path, is_raw, fills, import_stack, do_verify, mod_cache, pins} =>
+	cli_compile_file_profiled(file_path, is_raw, fills, import_stack, do_verify, mod_cache, pins, false)
 
 raw cli_compile_file := {file_path, is_raw, fills, import_stack, do_verify, mod_cache} =>
 	cli_compile_file_pinned(file_path, is_raw, fills, import_stack, do_verify, mod_cache, pair([], []))
