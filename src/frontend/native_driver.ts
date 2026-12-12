@@ -629,7 +629,6 @@ export function loadNativeFrontend(
           raw: true,
           filterNames: new Set(HOT_WASM_FNS),
           register: true,
-          certKind: "bounded-exhaustive",
           repoRoot: DEFAULT_ROOT,
         })
         const views: DiskFrontendX86Entry[] = []

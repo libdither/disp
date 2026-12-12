@@ -12,14 +12,20 @@ raw let grounds_tree := {handle, cir} => {
 
 raw let rec grounds_map := {known} =>
 	if (known.is_nil) { true }
+	else if (not(is_fork(known)) || not(is_fork(known.head))) { false }
 	else { grounds_tree(known.head.fst, known.head.snd) && grounds_map(known.tail) }
+
+raw let rec has_fields := {record_tree, fields} =>
+	if (is_zero(fields)) { true }
+	else { is_fork(record_tree) && has_fields(record_tree.snd, nat_pred(fields)) }
 
 /// Verify the raw module against the entry and all resolved references.
 raw certify_raw_extraction := {handle, extraction} => {
 	let (code, _opt, provenance) := extraction
 	let (known, peers, specs, cut, fns, _remap) := provenance
 	let (_, _, entry) := code
-	if (fns.is_nil || not(is_zero(entry))) { pair("Err", "invalid entry") }
+	if (not(has_fields(provenance, 5)) || not(is_fork(fns)) || not(has_fields(fns.head, 2))) { pair("Err", "malformed provenance") }
+	else if (not(is_zero(entry))) { pair("Err", "invalid entry") }
 	else {
 		let (kind, source, _) := fns.head
 		if (kind != "Top" || not(grounds_tree(handle, source))) { pair("Err", "entry tree mismatch") }

@@ -43,7 +43,7 @@ import { canonicalJson, hashTreeHandle } from "../src/opt/store.js"
 import {
   createX86Compiler,
   loadX86CertHarness,
-  verifyX86StructuralDisp,
+  verifyX86Emission,
 } from "../src/x86/backend.js"
 import {
   autoCompileDispFiles,
@@ -105,12 +105,11 @@ function buildAndCertify(root: string): { lock: FastCacheLockfile; payload: Fast
   const certS = wasmEvalBackend.createSession() as unknown as WasmEvalSession
   const compiler = createX86Compiler({ bootstrap: true, repoRoot: root })
   try {
-    const foHarness = loadFoKernelCertHarness(certS, root)
+    const foHarness = loadFoKernelCertHarness(certS)
     const x86Harness = loadX86CertHarness(certS, root)
 
     const hashMemo = new Map<number, string>()
     const xferMemo = new Map<number, number>()
-    const verifiedHandles = new Set<number>()
     const seenSpecHash = new Set<string>()
     const specHandles: number[] = []
     const viewEntries: FastBundleViewEntry[] = []
@@ -153,22 +152,17 @@ function buildAndCertify(root: string): { lock: FastCacheLockfile; payload: Fast
           def.foModule,
           auto.coreByHandle,
           xferMemo,
-          verifiedHandles,
         )
         if (!base.ok || base.baseFoModH === undefined) {
           throw new Error(`[fast-cache] base FO provenance verification failed for '${name}': ${base.stage}`)
         }
         const tconstsDag = packTconstsToDag(compileS, art.tconsts)
         const certTconsts = unpackTconstsFromDag(certS, tconstsDag, art.tconsts.length)
-        const cert = verifyX86StructuralDisp(certS, x86Harness, compiler, {
-          entryHandle: 0,
-          rawFoModH: 0,
+        const cert = verifyX86Emission(certS, x86Harness, compiler, {
           optFoModH: base.baseFoModH,
-          provenanceH: 0,
           bytes: art.bytes,
           tconsts: certTconsts,
           optimized: false,
-          preverifiedCore: true,
         })
         if (!cert.ok || !cert.tvVerified) {
           throw new Error(`[fast-cache] x86 structural certification failed for '${name}': ${cert.stage}`)
