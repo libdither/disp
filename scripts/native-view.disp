@@ -7,6 +7,10 @@ raw open use raw "../lib/io.disp"
 raw open use raw "../lib/frontend/state.disp"
 raw open use raw "../lib/flywheel/core_extract.disp"
 raw open use raw "../lib/flywheel/certified_extract.disp"
+raw open use raw "../lib/flywheel/accumulate.disp"
+raw open use raw "../lib/flywheel/cert.disp"
+raw open use "../lib/wasm/fo_compiler.disp"
+raw open use raw "../lib/wasm/fo_opt.disp"
 raw open use raw "../lib/x86/fo_x86.disp"
 raw open use raw "../lib/x86/verify.disp"
 
@@ -22,6 +26,33 @@ raw let rec fit := {room, code, acc} =>
 	else if (code.is_nil) { fit(room.tail, [], cons(204, acc)) }
 	else { fit(room.tail, code.tail, cons(code.head, acc)) }
 
+raw let proposals := {base} => {
+	let simple := fo_opt_mod(base)
+	let fallback := [pair("x86", base)]
+	let local := if (simple == base) { fallback } else { cons(pair("simplify", simple), fallback) }
+	raw_append(fw_accumulator_candidates(base), local)
+}
+
+/// Select the first checked implementation that fits the incumbent's slot and constant table.
+raw let rec choose_code := {base, reference, choices} =>
+	if (choices.is_nil) { fail("no verified replacement fits the slot and constants") }
+	else {
+		let (label, cand) := choices.head
+		let (ref_bytes, ref_tc) := reference
+		_ <- IO.gc_tick
+		if (not(fw_verify_replacement(Fo.verify_opt_mod, base, cand))) {
+			choose_code(base, reference, choices.tail)
+		} else {
+			let (bytes, tc) := x86_emit_fo_mod_opt(cand)
+			_ <- IO.gc_tick
+			let slot := fit(ref_bytes, bytes, [])
+			if (bytes.is_nil || bytes == ref_bytes || tc != ref_tc || slot.is_nil) {
+				choose_code(base, reference, choices.tail)
+			} else if (x86_verify_opt_emit(cand, bytes, tc) != true) { fail("translation rejected") }
+			else { IO.pure((label, bytes, slot)) }
+		}
+	}
+
 raw build_view := {art, nm, out} => {
 	let hit := raw_assoc_lookup(art_all_bindings(art), nm)
 	let ext := core_extract_from_art(art, nm)
@@ -34,26 +65,20 @@ raw build_view := {art, nm, out} => {
 			let fo := proof.snd
 			let (_, fns, idx) := fo
 			let (_, sig, _) := raw_nth(fns, idx)
-			let (ref_bytes, ref_tc) := x86_emit_fo_mod(fo)
+			let reference := x86_emit_fo_mod(fo)
+			let (ref_bytes, tc) := reference
 			_ <- IO.gc_tick
-			let (bytes, tc) := x86_emit_fo_mod_opt(fo)
+			chosen <- choose_code(fo, reference, proposals(fo))
+			let (label, bytes, slot) := chosen
 			_ <- IO.gc_tick
-			if (bytes.is_nil || bytes == ref_bytes || tc != ref_tc) { fail("unchanged code or different constants") }
-			else if (x86_verify_opt_emit(fo, bytes, tc) != true) { fail("translation rejected") }
+			a <- IO.write_file(raw_str_concat([out, ".raw.", nm]), ref_bytes)
+			b <- IO.write_file(raw_str_concat([out, ".checked.", nm]), bytes)
+			if (a.fst != "Ok" || b.fst != "Ok") { fail("cannot save evidence") }
 			else {
-				_ <- IO.gc_tick
-				let slot := fit(ref_bytes, bytes, [])
-				if (slot.is_nil) { fail("implementation exceeds its slot") }
-				else {
-					a <- IO.write_file(raw_str_concat([out, ".raw.", nm]), ref_bytes)
-					b <- IO.write_file(raw_str_concat([out, ".checked.", nm]), bytes)
-					if (a.fst != "Ok" || b.fst != "Ok") { fail("cannot save evidence") }
-					else {
-						let count := raw_nat_to_str(raw_len(tc))
-						_ <- IO.print(raw_str_concat(["verified ", nm, " ", raw_nat_to_str(sig.fst), " ", count]))
-						IO.pure(pair(hit.fst, pair(sig.fst, pair(tc, slot))))
-					}
-				}
+				let count := raw_nat_to_str(raw_len(tc))
+				_ <- IO.print(raw_str_concat(["proposal ", nm, " ", label]))
+				_ <- IO.print(raw_str_concat(["verified ", nm, " ", raw_nat_to_str(sig.fst), " ", count]))
+				IO.pure((hit.fst, sig.fst, tc, slot))
 			}
 		}
 	}
