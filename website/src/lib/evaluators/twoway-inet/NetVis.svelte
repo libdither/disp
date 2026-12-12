@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WheelPicker from '$lib/components/WheelPicker.svelte'
   // The interaction net of a two-way program (net.ts), drawn as the strand lattice's net player
   // (evaluators/rust-ic-strands/player/rev.html) draws its nets: agents on wires, laid out by springs, the
   // pairs about to meet in gold, and a bar under it with the whole history, which can be scrubbed either
@@ -833,8 +834,7 @@
     dirty = true;
   }
   function onKey(ev: KeyboardEvent) {
-    const tag = (ev.target as HTMLElement).tagName;
-    if (tag === "INPUT" || tag === "SELECT") return;
+    if ((ev.target as HTMLElement).closest('input, [role="combobox"]')) return;
     const k = ev.key;
     if (k === "ArrowRight") (mode = 0), forward(1);
     else if (k === "ArrowLeft") (mode = 0), back(1);
@@ -907,9 +907,8 @@
   </div>
   <div class="dock">
     <div class="row">
-      <select aria-label="examples" value={preset} onchange={(e) => pick(+(e.target as HTMLSelectElement).value)}>
-        {#each EXAMPLES as ex, i}<option value={i}>{ex.name}</option>{/each}
-      </select>
+      <WheelPicker ariaLabel="Examples" value={preset}
+        items={EXAMPLES.map((ex, id) => ({ id, label: ex.name }))} onSelect={pick} />
       <input class="prog" spellcheck="false" bind:value={progSrc} onkeydown={(e) => e.key === "Enter" && loadRun()} aria-label="program" />
       <span class="on">on</span>
       <input class="inp" spellcheck="false" bind:value={inputSrc} onkeydown={(e) => e.key === "Enter" && loadRun()} aria-label="input" />
@@ -1030,7 +1029,6 @@
     width: 10rem;
   }
   .row input,
-  .row select,
   .row button {
     font: inherit;
     font-family: var(--font-mono);

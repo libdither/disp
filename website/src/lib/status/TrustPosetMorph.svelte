@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WheelPicker from '$lib/components/WheelPicker.svelte'
   import { Tween, prefersReducedMotion } from 'svelte/motion'
   import { cubicOut, linear } from 'svelte/easing'
   import {
@@ -665,17 +666,9 @@
 
       <label class="tpm-select-lbl">
         <span class="tpm-lbl">probe</span>
-        <select
-          class="tpm-select"
-          data-testid="morph-probe"
-          bind:value={activeProbeId}
-          aria-label="Halting threshold probe"
-        >
-          <option value="none">— none —</option>
-          {#each HALTING_PROBES as p (p.id)}
-            <option value={p.id}>{p.label}</option>
-          {/each}
-        </select>
+        <WheelPicker ariaLabel="Halting threshold probe" testId="morph-probe" value={activeProbeId}
+          items={[{ id: 'none', label: '— none —' }, ...HALTING_PROBES]}
+          onSelect={id => activeProbeId = id} />
       </label>
     </div>
 
@@ -1515,20 +1508,11 @@
     font-weight: 600;
   }
 
+  .tpm-select-lbl :global(.schip-wrap) { max-width: 162px; }
   .tpm-select-lbl {
     display: inline-flex;
     align-items: center;
     gap: 0.3rem;
-  }
-  .tpm-select {
-    font-family: var(--font-mono);
-    font-size: 0.67rem;
-    padding: 0.19rem 0.36rem;
-    border: 1px solid var(--border-strong);
-    border-radius: 5px;
-    background: var(--bg-elev);
-    color: var(--fg);
-    max-width: 162px;
   }
 
   .tpm-pill {

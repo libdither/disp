@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WheelPicker from '$lib/components/WheelPicker.svelte'
   // The landing page's live code card: a real disp editor wired to the shared
   // compiler worker (the same session the Playground uses), with test results
   // rendered inline in the code — rechecked on a debounce after every edit.
@@ -247,16 +248,9 @@
   <div class="flipper" class:snap>
     <div class="face front" style:pointer-events={flipped ? 'none' : 'auto'}>
       <div class="toolbar">
-        <select
-          class="picker"
-          value={exampleId}
-          onchange={(e) => pickExample((e.currentTarget as HTMLSelectElement).value)}
-          aria-label="example"
-        >
-          {#each landingExamples as ex (ex.id)}
-            <option value={ex.id}>{ex.label.replace(/ \(.*\)/, '')}</option>
-          {/each}
-        </select>
+        <WheelPicker ariaLabel="Example" value={exampleId}
+          items={landingExamples.map(ex => ({ id: ex.id, label: ex.label.replace(/ \(.*\)/, '') }))}
+          onSelect={pickExample} />
         <span class="status {statusKind}">{statusText}</span>
         <button class="tbtn run" onclick={() => void run()} disabled={running || disp.status === 'dead'} title="run (Ctrl/⌘-Enter)">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7.2-4.5z" fill="currentColor" /></svg>
@@ -394,20 +388,6 @@
     border-bottom: 1px solid var(--border);
     background: color-mix(in oklab, var(--g2) 4%, var(--bg-elev));
     flex: none;
-  }
-  .picker {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    color: var(--fg);
-    background: var(--bg-elev);
-    border: 1px solid var(--border-strong);
-    border-radius: 8px;
-    padding: 0.28em 0.5em;
-    max-width: 11rem;
-    cursor: pointer;
-  }
-  .picker:hover {
-    border-color: var(--accent);
   }
   .status {
     margin-left: auto;
