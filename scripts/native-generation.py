@@ -108,7 +108,6 @@ def run(exe, args, profile=False):
     env = dict(os.environ, DISP_ROOT=str(ROOT))
     env.pop("DISP_ELF_PROFILE", None)
     env.pop("DISP_ELF_GC_THRESHOLD", None)
-    env.pop("DISP_TEST_PROFILE", None)
     with tempfile.TemporaryFile() as counters:
         fd = counters.fileno()
         if profile:
