@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Evidence from './Evidence.svelte'
   import { tick } from 'svelte'
   import { slide } from 'svelte/transition'
   import LangLogo from '$lib/status/LangLogo.svelte'
@@ -271,7 +272,7 @@
       langLabel: r.langLabel,
       tier: r.tier,
       variant: r.variant,
-      metrics: formatVariantMetrics(bm, r),
+      metrics: formatVariantMetrics(bm, r) + (r.calibrated ? ' · Calibrated time and RAM · Direct code size' : ''),
       sourceFile: r.sourceFile,
       codeUrl,
     })
@@ -338,7 +339,8 @@
           <span class="r mono disp-col">
             {#if dispEntry}
               <span class="disp-pill">
-                <LangLogo id="disp-today" size={14} />
+                <span class="phone-label">Disp</span>
+                <Evidence kind={dispEntry.calibrated ? 'Calibrated' : 'Direct'} />
                 <span class="ok">{dispEntry.primaryDisplay}</span>
                 {#if dispEntry.gzBytes}
                   <span class="muted">· {dispEntry.gzBytes} B</span>
@@ -350,7 +352,7 @@
           </span>
 
           <span class="r mono muted var-cta">
-            {bm.variantCount ?? 0}
+            {bm.variantCount ?? 0}<span class="phone-label">&nbsp;variants</span>
           </span>
         </button>
 
@@ -454,12 +456,12 @@
                             <span class="mono" class:disp-bold={r.isDisp}>{r.langLabel}</span>
                             <span class="tmark" class:t4={r.tier === 4}>T{r.tier}</span>
                           </span>
+                          {#if r.isDisp}
+                            <div><Evidence kind={r.calibrated ? 'Calibrated' : 'Direct'} /></div>
+                          {/if}
                         </td>
                         <td class="mono muted var-name">
                           <span class="var-text">{r.variant}</span>
-                          {#if r.calibrated}
-                            <span class="tag cal" title="Calibrated from standalone zero-libc ELF64 via matched-algorithm / matched-thread gcc -O3 -fopenmp C ratio">cal</span>
-                          {/if}
                           {#if r.safe === false}
                             <span class="tag unsafe" title="Uses unsafe code or C FFI">unsafe/FFI</span>
                           {/if}
@@ -553,7 +555,7 @@
   }
   .bm-list-head {
     display: grid;
-    grid-template-columns: minmax(175px, 1.1fr) minmax(300px, 2.5fr) minmax(130px, 0.9fr) 64px;
+    grid-template-columns: minmax(175px, 1.1fr) minmax(300px, 2.5fr) minmax(175px, 1fr) 64px;
     gap: 0.6rem;
     padding: 0.42rem 0.65rem;
     background: var(--bg-soft, var(--bg));
@@ -575,7 +577,7 @@
   }
   .bm-row {
     display: grid;
-    grid-template-columns: minmax(175px, 1.1fr) minmax(300px, 2.5fr) minmax(130px, 0.9fr) 64px;
+    grid-template-columns: minmax(175px, 1.1fr) minmax(300px, 2.5fr) minmax(175px, 1fr) 64px;
     align-items: center;
     gap: 0.6rem;
     width: 100%;
@@ -594,18 +596,24 @@
   .bm-item.open .bm-link-title {
     color: var(--accent);
   }
+  .phone-label { display: none; }
   @media (max-width: 820px) {
+    .phone-label { display: inline; }
     .bm-list-head {
       display: none;
     }
     .bm-row {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 0.35rem;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 0.4rem;
     }
-    .disp-col,
-    .var-cta {
-      text-align: left;
-    }
+    .bm-name-cell, .winner-chips { grid-column: 1 / -1; }
+    .disp-col .disp-pill { justify-content: flex-start; font-size: 0.71rem; }
+    .bm-row .disp-col { text-align: left; }
+    .bm-row .var-cta { font-size: 0.68rem; }
+  }
+  @media (max-width: 360px) {
+    .bm-row .disp-col { grid-column: 1 / -1; }
+    .bm-row .var-cta { justify-self: start; }
   }
 
   .chev {
@@ -674,6 +682,8 @@
 
   .disp-pill {
     display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     align-items: center;
     gap: 0.3rem;
     white-space: nowrap;
@@ -836,10 +846,6 @@
     margin-left: 0.25rem;
     border: 1px solid var(--border);
     vertical-align: middle;
-  }
-  .tag.cal {
-    border-color: var(--ok);
-    color: var(--ok);
   }
   .tag.unsafe {
     border-color: #d97706;

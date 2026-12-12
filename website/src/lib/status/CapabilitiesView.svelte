@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Evidence from './Evidence.svelte'
   import { onMount, tick } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import { pushState } from '$app/navigation'
@@ -64,7 +65,6 @@
   const showScorecard = $derived(belowFoldReady && scorecardReady)
 
   const summary = rawSummary as unknown as StatusSummaryPayload
-  const nativeSummary = summary.dispNativeSummary ?? null
   const allLangs = summary.languages
   const qualities = summary.qualities
   const domains = summary.domains
@@ -1372,7 +1372,7 @@
       .map(l => {
         const d1 = l.d1!
         const u = normLogCube(d1.fastestGz, 220, 2600)
-        const v = normLogCube(d1.geoMemMb, 16, 600)
+        const v = normLogCube(d1.geoMemMb, 0.5, 600)
         const w = -normLogCube(d1.fastestSpeed, 1, 80)
         const pt = proj3d(u, v, w)
         const floor = proj3d(u, v, -1)
@@ -1520,8 +1520,31 @@
     }
   }
 
+  function dispEvidence(lang: HvLangRow, ranking = false) {
+    if (lang.isIdeal) return 'Projected'
+    if (!lang.isDisp) return null
+    if (activeBenchmark) {
+      const task = effTask(lang, activeBenchmark.id)
+      return task ? (task.calibrated ? 'Calibrated' : 'Direct') : null
+    }
+    if (plotMode === '3d') return 'Mixed'
+    const metrics = plotMode === 'profile' ? profileOrder
+      : ranking && effRankSort === 'y' ? ySet
+      : ranking && effRankSort === 'x' ? xSet
+      : [...ySet, ...xSet]
+    const available = metrics.filter(id => id !== 'safety' && readLangMetric(lang, id, strictSafe).norm != null)
+    const calibrated = available.filter(id => id === 'speed' || id === 'memory')
+    if (!available.length) return null
+    if (!calibrated.length) return 'Direct'
+    // Normalized memory includes the direct idle RSS score. The physical axis uses only numeric MB.
+    const memoryIndex = [xSet, ySet].some(axis => axis.length > 1 && axis.includes('memory'))
+    if (metrics.includes('memory') && (plotMode === 'profile' || memoryIndex || (ranking && effRankSort === 'combined'))) return 'Mixed'
+    return calibrated.length === available.length ? 'Calibrated' : 'Mixed'
+  }
+
   const rankedEntries = $derived.by<RankedEntry[]>(() =>
     visibleLangs
+      .filter(l => !l.isIdeal)
       .map(rankEntryFor)
       .sort((a, b) => {
         if (a.sortKey == null && b.sortKey == null) return a.lang.label.localeCompare(b.lang.label)
@@ -1532,7 +1555,7 @@
       }),
   )
 
-  const lensLeader = $derived(rankedEntries.find(r => !r.lang.isIdeal && r.sortKey != null) ?? null)
+  const lensLeader = $derived(rankedEntries.find(r => r.sortKey != null) ?? null)
   const dispRibbonEntry = $derived(dispTodayRow ? rankEntryFor(dispTodayRow) : null)
   const goalRibbonEntry = $derived(dispIdealRow ? rankEntryFor(dispIdealRow) : null)
 
@@ -1542,17 +1565,17 @@
 
   const dispNumbersJump = $derived.by((): { tab: LedgerTab; label: string } => {
     if (activeBenchmark?.domain === 'd5') return { tab: 'proofs', label: '12 proofs ⊞' }
-    if (ySet.includes('proofs') || xSet.includes('proofs') || xSet.includes('tcbLoc') || ySet.includes('tcbLoc')) {
+    if (!activeBenchmark && plotMode === '2d' && (ySet.includes('proofs') || xSet.includes('proofs') || xSet.includes('tcbLoc') || ySet.includes('tcbLoc'))) {
       return { tab: 'proofs', label: '12 proofs ⊞' }
     }
-    return { tab: 'elf', label: `${nativeSummary?.totalCount ?? 12} ELF64 ⊞` }
+    return { tab: 'elf', label: 'Raw data ↓' }
   })
 
   function focusReadout(l: HvLangRow): string {
     if (activeBenchmark) {
       const te = effTask(l, activeBenchmark.id)
       if (!te) return 'not measured on this benchmark'
-      return `${te.primaryDisplay}${te.secondaryDisplay ? ` · ${te.secondaryDisplay}` : ''}`
+      return `${te.primaryDisplay}${te.secondaryDisplay ? ` · ${te.secondaryDisplay}` : ''}${te.calibrated ? ' · code size direct' : ''}`
     }
     if (plotMode === 'profile') {
       return profileOrder
@@ -1587,6 +1610,7 @@
 
   const scorecardLangs = $derived.by(() =>
     [...visibleLangs].sort((a, b) => {
+      if (a.isIdeal !== b.isIdeal) return a.isIdeal ? 1 : -1
       if (scorecardSortCol === 'label') return a.label.localeCompare(b.label) * scorecardSortDir
       const qa = effQuality(a, scorecardSortCol)
       const qb = effQuality(b, scorecardSortCol)
@@ -1821,11 +1845,10 @@
             <li><span class="tmark" class:t4={lvl === 4}>T{lvl}</span> {TIER_EXPLAINERS[lvl].desc}</li>
           {/each}
         </ul>
-        <p style="margin-top:0.3rem">
-          Select a run to see its code. <code>⊞</code> opens Disp’s
-          <button type="button" class="inline-ev-btn" onclick={() => openLedger('elf')}>Self-Run Ledger</button>
-          below.
-        </p>
+        <p><Evidence kind="Direct" /> Startup, idle RAM and source size come from local runs. T4 describes Disp’s kernel. The numeric programs use unchecked low-level operations.</p>
+        <p><Evidence kind="Calibrated" /> Numeric time and RAM use local Disp-to-C ratios to estimate Benchmarks Game results.</p>
+        <p><Evidence kind="Mixed" /> combines both. Memory scores include idle RAM.</p>
+        <p><Evidence kind="Projected" /> shows the Disp goal as a hollow point. It never affects rankings.</p>
       </div>
     </div>
   {/if}
@@ -2151,15 +2174,16 @@
           {/if}
         </div>
         {#if dispTodayRow && dispRibbonEntry}
+          {@const evidence = dispEvidence(dispTodayRow, true)}
           <div class="rib-item">
             <span class="kicker">
               DISP TODAY
               <InfoTip
-                title="Disp (today) — Honest Measurement Policy"
-                text="Compiled end-to-end from .disp to standalone zero-libc Linux x86-64 ELF64 binaries: 10/10 CLBG Numeric tasks (calibrated via matched-algorithm / matched-thread gcc -O3 -fopenmp C; direct gzipped .disp code size), kernel-checked IO Startup, and the 471-LOC Lean/Rocq-proved kernel (12/12 proof pilot)."
+                title="How Disp is measured"
+                text="Direct measurements cover code size and startup. Numeric time and RAM are calibrated from local Disp-to-C ratios. Mixed scores include both kinds of data. The 10 numeric tasks use low-level x86-64 operations. Startup uses checked IO."
               />
             </span>
-            <LangLogo id="disp-today" size={15} />
+            {#if evidence && dispRibbonEntry.sortKey != null}<Evidence kind={evidence} />{/if}
             <strong class="mono" class:ok={dispRibbonEntry.primary !== '—'} class:muted={dispRibbonEntry.primary === '—'}>
               {dispRibbonEntry.primary === '—' ? 'unmeasured' : dispRibbonEntry.primary}
             </strong>
@@ -2171,11 +2195,11 @@
         {#if dispIdealRow && goalRibbonEntry}
           <div class="rib-item">
             <span class="kicker">
-              GOAL
+              <Evidence kind="Projected" label="Disp goal" />
               <InfoTip
                 align="right"
                 title="Disp (goal) — Unmeasured Target"
-                text="Unmeasured north-star target: clean Disp specs compiling to native AOT matching/beating C and Rust with proofs on the 471-LOC kernel. Hidden from rankings by default."
+                text="This goal models future compiler performance. Show it on the chart and at the end of the scorecard. It never affects ranks."
               />
             </span>
             <strong class="mono info">{goalRibbonEntry.primary}</strong>
@@ -2195,11 +2219,13 @@
       {/if}
 
       {#if focusLang}
+        {@const evidence = dispEvidence(focusLang)}
         <div class="focus-bar mono">
           <span class="kicker">{hoveredLangId ? 'HOVER' : 'SELECTED'}</span>
           <LangLogo id={focusLang.id} size={14} />
           <strong class:ok={focusLang.isDisp}>{focusLang.label}</strong>
           <span class="tmark" class:t4={focusLang.tier === 4}>T{focusLang.tier}</span>
+          {#if evidence}<Evidence kind={evidence} />{/if}
           <span class="muted focus-vals">{focusReadout(focusLang)}</span>
         </div>
       {/if}
@@ -2229,6 +2255,7 @@
         {#each (belowFoldReady ? rankedEntries : rankedEntries.slice(0, phone.current ? 4 : 10)) as entry, idx (entry.lang.id)}
           {@const l = entry.lang}
           {@const bmTask = activeBenchmark ? effTask(l, activeBenchmark.id) : null}
+          {@const evidence = dispEvidence(l, true)}
           <div
             class="rank-row"
             class:pinned={pinnedLang?.id === l.id}
@@ -2273,7 +2300,10 @@
                 </div>
               {/if}
             </div>
-            <span class="mono r rank-val" class:ok={l.isDisp}>{entry.primary}</span>
+            <span class="mono r rank-val" class:ok={l.isDisp}>
+              {entry.primary}
+              {#if evidence && entry.sortKey != null}<Evidence kind={evidence} />{/if}
+            </span>
             {#if entry.barPct > 0}
               <span class="rank-bar" style={`width:${Math.min(100, entry.barPct)}%;background:${familyColor(l.family)}`}></span>
             {/if}
@@ -2374,33 +2404,38 @@
                     <span class="sc-lang-cell">
                       <LangLogo id={l.id} size={16} />
                       <span class="mono" class:disp-bold={l.isDisp}>{l.label}</span>
+                      {#if l.isIdeal}<Evidence kind="Projected" />{/if}
                     </span>
                   </td>
                   <td class="mono"><span class="tmark" class:t4={l.tier === 4}>T{l.tier}</span></td>
                   <td class="r mono" data-heat={heatLevel(qSpd.score)} title={scorecardCellTitle(l, 'speed')}>
-                    {#if l.isDisp && qSpd.score != null}
+                    {#if l.isDisp && !l.isIdeal && qSpd.score != null}
                       <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('elf') }}>{scorecardCellDisplay(l, 'speed')}</button>
+                      <div><Evidence kind="Calibrated" /></div>
                     {:else}
                       {scorecardCellDisplay(l, 'speed')}{#if d3?.unsafePresent}<span class="audit-star" title={strictSafe ? 'Unsafe/FFI entries excluded' : 'Includes unsafe/FFI entry in Dynamic; toggle Strict safe in Filters to audit'}>*</span>{/if}
                     {/if}
                   </td>
                   <td class="r mono" data-heat={heatLevel(qMem.score)} title={scorecardCellTitle(l, 'memory')}>
-                    {#if l.isDisp && qMem.score != null}
+                    {#if l.isDisp && !l.isIdeal && qMem.score != null}
                       <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('elf') }}>{scorecardCellDisplay(l, 'memory')}</button>
+                      <div><Evidence kind={scorecardMode === 'scores' ? 'Mixed' : 'Calibrated'} /></div>
                     {:else}
                       {scorecardCellDisplay(l, 'memory')}
                     {/if}
                   </td>
                   <td class="r mono" data-heat={heatLevel(qSz.score)} title={scorecardCellTitle(l, 'conciseness')}>
-                    {#if l.isDisp && qSz.score != null}
+                    {#if l.isDisp && !l.isIdeal && qSz.score != null}
                       <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('elf') }}>{scorecardCellDisplay(l, 'conciseness')}</button>
+                      <div><Evidence kind="Direct" /></div>
                     {:else}
                       {scorecardCellDisplay(l, 'conciseness')}
                     {/if}
                   </td>
                   <td class="r mono" data-heat={heatLevel(qSt.score)} title={scorecardCellTitle(l, 'startup')}>
-                    {#if l.isDisp && qSt.score != null}
+                    {#if l.isDisp && !l.isIdeal && qSt.score != null}
                       <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('elf') }}>{scorecardCellDisplay(l, 'startup')}</button>
+                      <div><Evidence kind="Direct" /></div>
                     {:else}
                       {scorecardCellDisplay(l, 'startup')}
                     {/if}
@@ -2410,7 +2445,7 @@
                   </td>
                   <td class="r mono" data-heat={heatLevel(qTr.score)} title={scorecardCellTitle(l, 'trust')}>
                     {#if l.d5.hv != null && l.d5.hv > 0}
-                      {#if l.isDisp}
+                      {#if l.isDisp && !l.isIdeal}
                         <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('proofs') }}>{scorecardCellDisplay(l, 'trust')}</button>
                       {:else}
                         {scorecardCellDisplay(l, 'trust')}
@@ -2428,6 +2463,7 @@
                     {#if l.execDomsCount > 0 && l.execDomsCount < 4}
                       <span class="cov-sup muted">{l.execDomsCount}/4</span>
                     {/if}
+                    {#if l.isDisp && !l.isIdeal}<div><Evidence kind="Mixed" /></div>{/if}
                   </td>
                 </tr>
               {/each}
@@ -2706,7 +2742,7 @@
 
   .stat-ribbon {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: baseline;
     gap: 0.35rem 0.65rem;
@@ -2719,7 +2755,6 @@
   .rib-item { display: inline-flex; flex-wrap: nowrap; align-items: baseline; gap: 0.28rem; white-space: nowrap; min-width: 0; }
   .rib-item strong { font-size: 0.81rem; }
   @media (max-width: 820px) {
-    .stat-ribbon { flex-wrap: wrap; }
     .rib-item { flex-wrap: wrap; white-space: normal; }
   }
   .inline-ev-btn {
@@ -2804,7 +2839,7 @@
   .rank-subline { font-size: 0.68rem; margin-top: 0.06rem; }
   .off-plot { color: var(--fg-faint); font-style: italic; }
   .rank-ev-line { margin-top: 0.1rem; }
-  .rank-val { font-weight: 600; white-space: nowrap; }
+  .rank-val { display: grid; justify-items: end; gap: 0.16rem; font-weight: 600; white-space: nowrap; }
   .disp-bold { font-weight: 600; color: var(--ok); }
   .tmark { font-family: var(--font-mono); font-size: 0.62rem; color: var(--fg-faint); margin-left: 2px; }
   .tmark.t4 { color: var(--ok); font-weight: 600; }

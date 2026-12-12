@@ -8,120 +8,26 @@
 /// (`helloworld`, `sieve`, and all 10 CLBG benchmarks), and measures real cold wall-clock time,
 /// real Linux kernel `wait4` peak RSS (`ru_maxrss`), ELF64 binary size, and gzipped `.disp` size.
 ///
-/// Pass `--compare-c` to also compile and verify matching idiomatic `gcc -O3 -march=native` C
-/// baselines on identical inputs through the exact same `measure` harness.
+/// Rebuild Status from the repo root (Linux x86-64 with AVX2/FMA, GCC and wasm_eval.node):
+///   npx tsx scripts/bench-x86-elf.ts --compare-c --artifact=website/static/benchmarks/native.json
+///   cd website && npm run lang-benchmarks -- --reuse-disp
+/// Each pair starts fresh processes. Filesystem caches are warm, execution order alternates.
 
-import { execFileSync, spawnSync } from "node:child_process"
+import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { cpus, release, tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { gzipSync } from "node:zlib"
 import { parseProgram } from "../src/compile.js"
 import type { Tree } from "../src/eval/eager.js"
 import type { Session } from "../src/eval/types.js"
-import { wasmEvalAvailable, wasmEvalBackend, type WasmEvalSession } from "../src/eval/wasm-eval.js"
+import { wasmEvalArtifactPath, wasmEvalAvailable, wasmEvalBackend, type WasmEvalSession } from "../src/eval/wasm-eval.js"
 import { buildDispBinary } from "./disp.js"
+import { matchedResults, parseSamples, summarize, type NativeRun, type Workload } from "./native-measurements.js"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
-
-const MEASURE_C = `#define _GNU_SOURCE
-#include <fcntl.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/resource.h>
-#include <sys/wait.h>
-#include <time.h>
-#include <unistd.h>
-
-static int cmp_dbl(const void *a, const void *b) {
-    double x = *(const double*)a, y = *(const double*)b;
-    return (x > y) - (x < y);
-}
-
-int main(int argc, char **argv) {
-    if (argc < 4) return 2;
-    int reps = atoi(argv[1]);
-    const char *stdin_path = argv[2];
-    int use_stdin = strcmp(stdin_path, "-") != 0;
-    int devnull = open("/dev/null", O_WRONLY);
-    double *ms = calloc(reps, sizeof(double));
-    long max_rss_kb = 0;
-    for (int i = 0; i < reps; i++) {
-        int in_fd = use_stdin ? open(stdin_path, O_RDONLY) : -1;
-        struct timespec t0, t1;
-        clock_gettime(CLOCK_MONOTONIC, &t0);
-        pid_t pid = vfork();
-        if (pid == 0) {
-            if (in_fd >= 0) { dup2(in_fd, 0); close(in_fd); }
-            dup2(devnull, 1);
-            execv(argv[3], argv + 3);
-            _exit(127);
-        }
-        int st = 0;
-        struct rusage ru;
-        wait4(pid, &st, 0, &ru);
-        clock_gettime(CLOCK_MONOTONIC, &t1);
-        if (in_fd >= 0) close(in_fd);
-        if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) {
-            fprintf(stderr, "child failed status=%d\\n", st);
-            return 1;
-        }
-        ms[i] = (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) * 1e-6;
-        if (ru.ru_maxrss > max_rss_kb) max_rss_kb = ru.ru_maxrss;
-    }
-    qsort(ms, reps, sizeof(double), cmp_dbl);
-    printf("%.3f %.3f %.3f %ld\\n", ms[reps / 2], ms[0], ms[(reps * 9) / 10], max_rss_kb);
-    return 0;
-}
-`
-
-export interface NativeElfBenchRow {
-  key: string
-  name: string
-  category: "startup" | "integer" | "f64-sse2" | "avx2-par" | "text-io"
-  isClbg: boolean
-  sourceFile: string
-  dispGzBytes: number
-  elfBytes: number
-  params: string
-  cliArg: string
-  reps: number
-  medianMs: number
-  minMs: number
-  p90Ms: number
-  maxRssKb: number
-  maxRssMb: number
-  cMedianMs?: number
-  cMinMs?: number
-  cMaxRssMb?: number
-  ratioVsC?: number
-  verified: boolean
-  sampleOutput: string
-}
-
-function compileMeasureHarness(tmpDir: string): string {
-  const cPath = join(tmpDir, "measure.c")
-  const binPath = join(tmpDir, "measure")
-  writeFileSync(cPath, MEASURE_C, "utf8")
-  execFileSync("cc", ["-O2", cPath, "-o", binPath], { stdio: "inherit" })
-  return binPath
-}
-
-function measureBinary(
-  measureBin: string,
-  targetBin: string,
-  args: string[],
-  reps: number,
-  stdinPath = "-",
-): { medianMs: number; minMs: number; p90Ms: number; maxRssKb: number } {
-  const out = execFileSync(measureBin, [String(reps), stdinPath, targetBin, ...args], {
-    encoding: "utf8",
-  }).trim()
-  const [med, min, p90, rss] = out.split(/\s+/).map(Number)
-  return { medianMs: med!, minMs: min!, p90Ms: p90!, maxRssKb: rss! }
-}
 
 function compileXirBenchElf(
   ws: WasmEvalSession,
@@ -339,7 +245,7 @@ function referenceRegexRedux(fasta: string): string {
   return out.join("")
 }
 
-// ---- Idiomatic single-threaded C baselines (`gcc -O3 -march=native -lm`) for `--compare-c`
+// ---- C baselines with the same worker counts as the Disp programs for `--compare-c`
 
 const C_BASELINES: Record<string, string> = {
   helloworld: `#include <stdio.h>
@@ -368,8 +274,9 @@ int main(int argc, char **argv){
     int n = argc > 1 ? atoi(argv[1]) : 11;
     int64_t fact[16]; fact[0]=1;
     for(int i=1;i<=n;i++) fact[i]=fact[i-1]*i;
-    int nchunks = n;
-    int64_t chunk_sz = fact[n - 1];
+    int nchunks = omp_get_max_threads();
+    if (fact[n] % (2 * nchunks)) return 2;
+    int64_t chunk_sz = fact[n] / nchunks;
     int64_t sum = 0;
     int maxflips = 0;
     #pragma omp parallel for schedule(dynamic,1) reduction(+:sum) reduction(max:maxflips)
@@ -876,424 +783,199 @@ int main(void){
 }`,
 }
 
-function compileCBaseline(tmpDir: string, key: string): string {
-  const cPath = join(tmpDir, `${key}_ref.c`)
-  const binPath = join(tmpDir, `${key}_ref`)
-  writeFileSync(cPath, C_BASELINES[key]!, "utf8")
-  execFileSync("cc", ["-O3", "-march=native", "-ffp-contract=off", "-fopenmp", cPath, "-lm", "-o", binPath], {
-    stdio: "inherit",
-  })
-  return binPath
+const flags = ["-O3", "-march=native", "-ffp-contract=off", "-fopenmp", "-lm"]
+
+function sha256(data: Buffer | string) {
+  return createHash("sha256").update(data).digest("hex")
 }
 
-function geoMean(xs: number[]): number {
-  return Math.exp(xs.reduce((a, b) => a + Math.log(b), 0) / xs.length)
-}
-
-async function main() {
-  if (!wasmEvalAvailable()) {
-    throw new Error("wasm-eval native addon not built")
+/// Machin's formula with guard digits, independent of the spigot implementations.
+function referencePi(n: number) {
+  const scale = 10n ** BigInt(n + 20)
+  function atanReciprocal(k: bigint) {
+    let sum = 0n
+    for (let x = scale / k, i = 1n; x; x /= -k * k, i += 2n) sum += x / i
+    return sum
   }
-  const jsonOut = process.argv.includes("--json")
-  const compareC = process.argv.includes("--compare-c")
-  const tmpDir = mkdtempSync("/tmp/disp-x86-bench-")
-  try {
-    const measureBin = compileMeasureHarness(tmpDir)
-    const rows: NativeElfBenchRow[] = []
+  return (16n * atanReciprocal(5n) - 4n * atanReciprocal(239n)).toString().slice(0, n) + "\n"
+}
 
-    // 1. Checked zero-raw `lib/bench/helloworld.disp` (`PLB 2025 helloworld`)
-    const hwPath = join(tmpDir, "helloworld")
-    const hwBuilt = buildDispBinary(resolve(ROOT, "lib/bench/helloworld.disp"), {
-      outPath: hwPath,
-      target: "x86-elf",
-      mode: "io",
-    })
-    const hwOut = spawnSync(hwPath, [], { encoding: "utf8", timeout: 10_000 })
-    if (hwOut.status !== 0 || hwOut.stdout !== "Hello world!\n") {
-      throw new Error(`helloworld failed: status=${hwOut.status} stdout=${JSON.stringify(hwOut.stdout)}`)
-    }
-    const hwM = measureBinary(measureBin, hwPath, [], 100)
-    const hwRow: NativeElfBenchRow = {
-      key: "helloworld",
-      name: "helloworld",
-      category: "startup",
-      isClbg: false,
-      sourceFile: "lib/bench/helloworld.disp",
-      dispGzBytes: gzipSync(readFileSync(resolve(ROOT, "lib/bench/helloworld.disp"))).length,
-      elfBytes: hwBuilt.elfBytes!,
-      params: "cold execve (100 runs)",
-      cliArg: "",
-      reps: 100,
-      medianMs: hwM.medianMs,
-      minMs: hwM.minMs,
-      p90Ms: hwM.p90Ms,
-      maxRssKb: hwM.maxRssKb,
-      maxRssMb: +(hwM.maxRssKb / 1024).toFixed(2),
-      verified: true,
-      sampleOutput: hwOut.stdout.trim(),
-    }
-    if (compareC) {
-      const cBin = compileCBaseline(tmpDir, "helloworld")
-      const cOut = spawnSync(cBin, [], { encoding: "utf8", timeout: 10_000 })
-      if (cOut.stdout !== "Hello world!\n") throw new Error("C helloworld mismatch")
-      const cM = measureBinary(measureBin, cBin, [], 100)
-      hwRow.cMedianMs = cM.medianMs
-      hwRow.cMinMs = cM.minMs
-      hwRow.cMaxRssMb = +(cM.maxRssKb / 1024).toFixed(2)
-      hwRow.ratioVsC = +(hwRow.medianMs / cM.medianMs).toFixed(2)
-    }
-    rows.push(hwRow)
+interface Spec extends Workload {
+  expected: string | Buffer
+  stdin?: string
+  small?: { arg?: string, stdin?: string, expected: string | Buffer }
+}
 
-    // Pre-generate shared FASTA stdin fixtures for `revcomp`, `knucleotide`, `regexredux`
-    const fasta1kStr = referenceFasta(1000)
-    const fasta1kBuf = Buffer.from(fasta1kStr, "ascii")
-    const fasta25kStr = referenceFasta(25000)
-    const fasta25kBuf = Buffer.from(fasta25kStr, "ascii")
-    const fasta250kPath = join(tmpDir, "fasta_250k.txt")
+function workloads(): Spec[] {
+  const fasta = referenceFasta(250000)
+  const short = referenceFasta(1000)
+  const medium = referenceFasta(25000)
+  return [
+    {
+      key: "helloworld", name: "helloworld", category: "startup", isClbg: false, workers: 1,
+      sourceFile: "lib/bench/helloworld.disp", params: "fresh process", cliArg: "",
+      expected: "Hello world!\n",
+    },
+    {
+      key: "sieve", name: "sieve", category: "integer", isClbg: false, workers: 1,
+      sourceFile: "lib/bench/sieve_x86.disp", params: "N=10,000,000", cliArg: "10000000",
+      small: { arg: "1000000", expected: "78498\n" }, expected: "664579\n",
+    },
+    {
+      key: "fannkuchredux", name: "fannkuch-redux", category: "avx2-par", isClbg: true, workers: 16,
+      sourceFile: "lib/bench/fannkuch_x86.disp", params: "N=11 (39.9M permutations)", cliArg: "11",
+      small: { arg: "10", expected: "73196\nPfannkuchen(10) = 38\n" },
+      expected: "556355\nPfannkuchen(11) = 51\n",
+    },
+    {
+      key: "pidigits", name: "pidigits", category: "integer", isClbg: true, workers: 1,
+      sourceFile: "lib/bench/pidigits_x86.disp", params: "5,000 digits", cliArg: "5000",
+      small: { arg: "50", expected: "31415926535897932384626433832795028841971693993751\n" },
+      expected: referencePi(5000),
+    },
+    {
+      key: "mandelbrot", name: "mandelbrot", category: "avx2-par", isClbg: true, workers: 16,
+      sourceFile: "lib/bench/mandelbrot_x86.disp", params: "4000×4000 PBM", cliArg: "4000",
+      small: { arg: "200", expected: referenceMandelbrotPbm(200) }, expected: referenceMandelbrotPbm(4000),
+    },
+    {
+      key: "spectralnorm", name: "spectral-norm", category: "avx2-par", isClbg: true, workers: 8,
+      sourceFile: "lib/bench/spectralnorm_x86.disp", params: "N=3,000 (10 iterations)", cliArg: "3000",
+      small: { arg: "100", expected: "1.274219991\n" }, expected: "1.274224153\n",
+    },
+    {
+      key: "nbody", name: "n-body", category: "avx2-par", isClbg: true, workers: 1,
+      sourceFile: "lib/bench/nbody_x86.disp", params: "5,000,000 steps", cliArg: "5000000",
+      small: { arg: "1000", expected: "-0.169075164\n-0.169087605\n" },
+      expected: "-0.169075164\n-0.169083134\n",
+    },
+    {
+      key: "fasta", name: "fasta", category: "text-io", isClbg: true, workers: 1,
+      sourceFile: "lib/bench/fasta_x86.disp", params: "N=250,000 (2.54 MB)", cliArg: "250000",
+      small: { arg: "1000", expected: short }, expected: fasta,
+    },
+    {
+      key: "binarytrees", name: "binary-trees", category: "avx2-par", isClbg: true, workers: 8,
+      sourceFile: "lib/bench/binarytrees_x86.disp", params: "depth=16 (arena)", cliArg: "16",
+      small: { arg: "10", expected: referenceBinaryTrees(10) }, expected: referenceBinaryTrees(16),
+    },
+    {
+      key: "revcomp", name: "reverse-complement", category: "text-io", isClbg: true, workers: 1,
+      sourceFile: "lib/bench/revcomp_x86.disp", params: "2.54 MB FASTA", cliArg: "", stdin: fasta,
+      small: { stdin: short, expected: referenceRevcomp(short) }, expected: referenceRevcomp(fasta),
+    },
+    {
+      key: "knucleotide", name: "k-nucleotide", category: "text-io", isClbg: true, workers: 1,
+      sourceFile: "lib/bench/knucleotide_x86.disp", params: "2.54 MB FASTA (1.25M bp)", cliArg: "", stdin: fasta,
+      small: { stdin: medium, expected: referenceKnucleotide(medium) }, expected: referenceKnucleotide(fasta),
+    },
+    {
+      key: "regexredux", name: "regex-redux", category: "text-io", isClbg: true, workers: 1,
+      sourceFile: "lib/bench/regexredux_x86.disp", params: "2.54 MB FASTA (9 patterns, 5 substitutions)", cliArg: "", stdin: fasta,
+      small: { stdin: medium, expected: referenceRegexRedux(medium) }, expected: referenceRegexRedux(fasta),
+    },
+  ]
+}
 
-    // 2–12. Pure-Disp `surface.disp` -> `lower.disp` -> `emit.disp` -> `elf64.disp` native ELF64 benchmarks
+function build(spec: Spec, dir: string, compareC: boolean) {
+  const disp = join(dir, spec.key)
+  const source = resolve(ROOT, spec.sourceFile)
+  if (spec.category === "startup") {
+    const result = buildDispBinary(source, { outPath: disp, target: "x86-elf", mode: "io" })
+    if (!result.certified) throw new Error("Startup requires a checked IO entry")
+  } else {
     const ws = wasmEvalBackend.createSession() as unknown as WasmEvalSession
     try {
-      const specs: Array<{
-        key: string
-        name: string
-        category: NativeElfBenchRow["category"]
-        isClbg: boolean
-        sourceFile: string
-        defName: string
-        verifyArg?: string
-        verifyStdin?: Buffer
-        benchArg?: string
-        benchStdinPath?: () => string
-        params: string
-        reps: number
-        check: (buf: Buffer) => string
-        onBuilt?: (binPath: string) => void
-      }> = [
-        {
-          key: "sieve",
-          name: "sieve",
-          category: "integer",
-          isClbg: false,
-          sourceFile: "lib/bench/sieve_x86.disp",
-          defName: "sieve_x86_elf",
-          verifyArg: "1000000",
-          benchArg: "10000000",
-          params: "N=10,000,000 (byte sieve)",
-          reps: 11,
-          check: buf => {
-            const s = buf.toString("utf8").trim()
-            if (s !== "78498") throw new Error(`sieve 1000000 expected 78498, got ${JSON.stringify(s)}`)
-            return `pi(1e6)=${s}`
-          },
-        },
-        {
-          key: "fannkuchredux",
-          name: "fannkuch-redux",
-          category: "avx2-par",
-          isClbg: true,
-          sourceFile: "lib/bench/fannkuch_x86.disp",
-          defName: "fannkuch_x86_elf",
-          verifyArg: "10",
-          benchArg: "11",
-          params: "N=11 (39.9M perms)",
-          reps: 5,
-          check: buf => {
-            const s = buf.toString("utf8")
-            if (s !== "73196\nPfannkuchen(10) = 38\n") {
-              throw new Error(`fannkuch 10 mismatch: ${JSON.stringify(s)}`)
-            }
-            return s.trim().replace(/\n/g, " | ")
-          },
-        },
-        {
-          key: "pidigits",
-          name: "pidigits",
-          category: "integer",
-          isClbg: true,
-          sourceFile: "lib/bench/pidigits_x86.disp",
-          defName: "pidigits_x86_elf",
-          verifyArg: "50",
-          benchArg: "5000",
-          params: "N=5,000 digits (spigot)",
-          reps: 9,
-          check: buf => {
-            const s = buf.toString("utf8").trim()
-            const pi50 = "31415926535897932384626433832795028841971693993751"
-            if (s !== pi50) throw new Error(`pidigits 50 mismatch: got ${JSON.stringify(s)}`)
-            return `${s.slice(0, 16)}... (50 digits exact)`
-          },
-        },
-        {
-          key: "mandelbrot",
-          name: "mandelbrot",
-          category: "avx2-par",
-          isClbg: true,
-          sourceFile: "lib/bench/mandelbrot_x86.disp",
-          defName: "mandelbrot_x86_elf",
-          verifyArg: "200",
-          benchArg: "4000",
-          params: "4000×4000 (PBM stdout)",
-          reps: 9,
-          check: buf => {
-            const ref = referenceMandelbrotPbm(200)
-            if (!buf.equals(ref)) {
-              throw new Error(`mandelbrot 200 PBM mismatch: got ${buf.length}B vs ref ${ref.length}B`)
-            }
-            const h = createHash("sha256").update(buf).digest("hex").slice(0, 12)
-            return `200×200 PBM ${buf.length}B sha256:${h} (exact)`
-          },
-        },
-        {
-          key: "spectralnorm",
-          name: "spectral-norm",
-          category: "avx2-par",
-          isClbg: true,
-          sourceFile: "lib/bench/spectralnorm_x86.disp",
-          defName: "spectralnorm_x86_elf",
-          verifyArg: "100",
-          benchArg: "3000",
-          params: "N=3,000 (10 iters)",
-          reps: 9,
-          check: buf => {
-            const s = buf.toString("utf8").trim()
-            if (s !== "1.274219991") throw new Error(`spectralnorm 100 expected 1.274219991, got ${JSON.stringify(s)}`)
-            return `N=100 -> ${s}`
-          },
-        },
-        {
-          key: "nbody",
-          name: "n-body",
-          category: "avx2-par",
-          isClbg: true,
-          sourceFile: "lib/bench/nbody_x86.disp",
-          defName: "nbody_x86_elf",
-          verifyArg: "1000",
-          benchArg: "5000000",
-          params: "N=5,000,000 steps",
-          reps: 5,
-          check: buf => {
-            const s = buf.toString("utf8").trim()
-            if (s !== "-0.169075164\n-0.169087605") {
-              throw new Error(`nbody 1000 mismatch: ${JSON.stringify(s)}`)
-            }
-            return s.replace(/\n/g, " -> ")
-          },
-        },
-        {
-          key: "fasta",
-          name: "fasta",
-          category: "text-io",
-          isClbg: true,
-          sourceFile: "lib/bench/fasta_x86.disp",
-          defName: "fasta_x86_elf",
-          verifyArg: "1000",
-          benchArg: "250000",
-          params: "N=250,000 (2.54 MB)",
-          reps: 9,
-          check: buf => {
-            if (!buf.equals(fasta1kBuf)) {
-              throw new Error(`fasta 1000 mismatch: got ${buf.length}B vs ref ${fasta1kBuf.length}B`)
-            }
-            const h = createHash("sha256").update(buf).digest("hex").slice(0, 12)
-            return `N=1000 ${buf.length}B sha256:${h} (exact)`
-          },
-          onBuilt: binPath => {
-            // Generate the 2.54 MB FASTA fixture for stdin benchmarks using the verified native fasta binary!
-            const gen = spawnSync(binPath, ["250000"], { maxBuffer: 64 * 1024 * 1024, timeout: 30_000 })
-            if (gen.status !== 0 || gen.stdout.length < 2_500_000) {
-              throw new Error(`failed to generate fasta 250000 fixture: status=${gen.status}`)
-            }
-            writeFileSync(fasta250kPath, gen.stdout)
-          },
-        },
-        {
-          key: "binarytrees",
-          name: "binary-trees",
-          category: "avx2-par",
-          isClbg: true,
-          sourceFile: "lib/bench/binarytrees_x86.disp",
-          defName: "binarytrees_x86_elf",
-          verifyArg: "10",
-          benchArg: "16",
-          params: "depth=16 (arena)",
-          reps: 7,
-          check: buf => {
-            const s = buf.toString("utf8")
-            const ref = referenceBinaryTrees(10)
-            if (s !== ref) {
-              throw new Error(`binarytrees 10 mismatch:\ngot:\n${s}\nref:\n${ref}`)
-            }
-            return "d=10 stretch:4095 long:2047 (exact)"
-          },
-        },
-        {
-          key: "revcomp",
-          name: "reverse-complement",
-          category: "text-io",
-          isClbg: true,
-          sourceFile: "lib/bench/revcomp_x86.disp",
-          defName: "revcomp_x86_elf",
-          verifyStdin: fasta1kBuf,
-          benchStdinPath: () => fasta250kPath,
-          params: "2.54 MB FASTA stdin",
-          reps: 9,
-          check: buf => {
-            const ref = Buffer.from(referenceRevcomp(fasta1kStr), "ascii")
-            if (!buf.equals(ref)) {
-              throw new Error(`revcomp(fasta 1000) mismatch: got ${buf.length}B vs ref ${ref.length}B`)
-            }
-            const h = createHash("sha256").update(buf).digest("hex").slice(0, 12)
-            return `10245B sha256:${h} (exact)`
-          },
-        },
-        {
-          key: "knucleotide",
-          name: "k-nucleotide",
-          category: "text-io",
-          isClbg: true,
-          sourceFile: "lib/bench/knucleotide_x86.disp",
-          defName: "knucleotide_x86_elf",
-          verifyStdin: fasta25kBuf,
-          benchStdinPath: () => fasta250kPath,
-          params: "2.54 MB FASTA (1.25M bp)",
-          reps: 7,
-          check: buf => {
-            const s = buf.toString("utf8")
-            const ref = referenceKnucleotide(fasta25kStr)
-            if (s !== ref) {
-              throw new Error(`knucleotide(fasta 25000) mismatch:\ngot:\n${s}\nref:\n${ref}`)
-            }
-            return "25k freq + 5 oligos (exact)"
-          },
-        },
-        {
-          key: "regexredux",
-          name: "regex-redux",
-          category: "text-io",
-          isClbg: true,
-          sourceFile: "lib/bench/regexredux_x86.disp",
-          defName: "regexredux_x86_elf",
-          verifyStdin: fasta25kBuf,
-          benchStdinPath: () => fasta250kPath,
-          params: "2.54 MB FASTA (9 re + 5 sub)",
-          reps: 9,
-          check: buf => {
-            const s = buf.toString("utf8")
-            const ref = referenceRegexRedux(fasta25kStr)
-            if (s !== ref) {
-              throw new Error(`regexredux(fasta 25000) mismatch:\ngot:\n${s}\nref:\n${ref}`)
-            }
-            return "25k 9 pats + 136381B (exact)"
-          },
-        },
-      ]
-
-      for (const sp of specs) {
-        const outBin = join(tmpDir, sp.key)
-        const elfBytes = compileXirBenchElf(ws, sp.sourceFile, sp.defName, outBin)
-        const vArgs = sp.verifyArg ? [sp.verifyArg] : []
-        const vRun = spawnSync(outBin, vArgs, {
-          input: sp.verifyStdin,
-          maxBuffer: 64 * 1024 * 1024,
-          timeout: 60_000,
-        })
-        if (vRun.status !== 0) {
-          throw new Error(`${sp.key} verify failed: status=${vRun.status} err=${vRun.stderr?.toString()}`)
-        }
-        const sampleOutput = sp.check(vRun.stdout)
-        sp.onBuilt?.(outBin)
-
-        const bArgs = sp.benchArg ? [sp.benchArg] : []
-        const stdinPath = sp.benchStdinPath ? sp.benchStdinPath() : "-"
-        const m = measureBinary(measureBin, outBin, bArgs, sp.reps, stdinPath)
-
-        const row: NativeElfBenchRow = {
-          key: sp.key,
-          name: sp.name,
-          category: sp.category,
-          isClbg: sp.isClbg,
-          sourceFile: sp.sourceFile,
-          dispGzBytes: gzipSync(readFileSync(resolve(ROOT, sp.sourceFile))).length,
-          elfBytes,
-          params: sp.params,
-          cliArg: sp.benchArg ?? "<fasta250k",
-          reps: sp.reps,
-          medianMs: m.medianMs,
-          minMs: m.minMs,
-          p90Ms: m.p90Ms,
-          maxRssKb: m.maxRssKb,
-          maxRssMb: +(m.maxRssKb / 1024).toFixed(2),
-          verified: true,
-          sampleOutput,
-        }
-
-        if (compareC && C_BASELINES[sp.key]) {
-          const cBin = compileCBaseline(tmpDir, sp.key)
-          const cv = spawnSync(cBin, vArgs, {
-            input: sp.verifyStdin,
-            maxBuffer: 64 * 1024 * 1024,
-            timeout: 60_000,
-          })
-          if (cv.status !== 0) {
-            throw new Error(`C ${sp.key} verify failed: status=${cv.status}`)
-          }
-          sp.check(cv.stdout)
-          const cM = measureBinary(measureBin, cBin, bArgs, sp.reps, stdinPath)
-          row.cMedianMs = cM.medianMs
-          row.cMinMs = cM.minMs
-          row.cMaxRssMb = +(cM.maxRssKb / 1024).toFixed(2)
-          row.ratioVsC = +(row.medianMs / cM.medianMs).toFixed(2)
-        }
-
-        rows.push(row)
-      }
+      const defName = spec.sourceFile.split("/").pop()!.replace(".disp", "_elf")
+      compileXirBenchElf(ws, spec.sourceFile, defName, disp)
     } finally {
       ws.dispose()
     }
-
-    if (jsonOut) {
-      console.log(JSON.stringify(rows, null, 2))
-    } else if (compareC) {
-      console.log(
-        "Benchmark          | .disp gz | ELF64 B | Params                       | Disp ms  | C -O3 ms | Disp/C | Max RSS | Verified Output",
-      )
-      console.log(
-        "-------------------+----------+---------+------------------------------+----------+----------+--------+---------+----------------",
-      )
-      for (const r of rows) {
-        const cStr = r.cMedianMs !== undefined ? r.cMedianMs.toFixed(2).padStart(8) : "     n/a"
-        const ratStr = r.ratioVsC !== undefined ? `${r.ratioVsC.toFixed(2)}×`.padStart(6) : "   n/a"
-        console.log(
-          `${r.name.padEnd(18)} | ${String(r.dispGzBytes).padStart(6)} B | ${String(r.elfBytes).padStart(7)} | ${r.params.padEnd(28)} | ${r.medianMs.toFixed(2).padStart(8)} | ${cStr} | ${ratStr} | ${r.maxRssMb.toFixed(2).padStart(5)}MB | ${r.sampleOutput}`,
-        )
-      }
-      const clbg = rows.filter(r => r.isClbg)
-      const gmGz = geoMean(clbg.map(r => r.dispGzBytes))
-      const gmRatio = geoMean(clbg.map(r => r.ratioVsC!))
-      console.log("")
-      console.log(
-        `CLBG 10-task geometric mean: Disp/C(-O3 -march=native) = ${gmRatio.toFixed(2)}× (${(1 / gmRatio).toFixed(2)}× faster than single-threaded C), .disp gz = ${gmGz.toFixed(0)} B`,
-      )
-    } else {
-      console.log(
-        "Benchmark          | Category | .disp gz | ELF64 B | Params                       | Median ms | Min ms  | Max RSS | Verified Output",
-      )
-      console.log(
-        "-------------------+----------+----------+---------+------------------------------+-----------+---------+---------+----------------",
-      )
-      for (const r of rows) {
-        console.log(
-          `${r.name.padEnd(18)} | ${r.category.padEnd(8)} | ${String(r.dispGzBytes).padStart(6)} B | ${String(r.elfBytes).padStart(7)} | ${r.params.padEnd(28)} | ${r.medianMs.toFixed(2).padStart(9)} | ${r.minMs.toFixed(2).padStart(7)} | ${r.maxRssMb.toFixed(2).padStart(5)}MB | ${r.sampleOutput}`,
-        )
-      }
+  }
+  const c = compareC ? disp + "_ref" : undefined
+  if (c) {
+    writeFileSync(c + ".c", C_BASELINES[spec.key]!)
+    execFileSync("cc", [c + ".c", ...flags, "-o", c], { stdio: "inherit" })
+  }
+  const env = {
+    ...process.env, OMP_NUM_THREADS: String(spec.workers), OMP_THREAD_LIMIT: String(spec.workers),
+    OMP_DYNAMIC: "FALSE", OMP_PROC_BIND: "FALSE",
+  }
+  const verify = (program: string, expected: Buffer | string, arg?: string, input?: string) => {
+    const output = execFileSync(program, arg ? [arg] : [], { input, env, maxBuffer: 8 << 20, timeout: 30000 })
+    if (!output.equals(Buffer.from(expected))) {
+      throw new Error(`${spec.key} (${program === disp ? "Disp" : "C"}, ${arg || input?.length || "no input"}) output mismatch: expected sha256 ${sha256(expected)}, got ${sha256(output)}`)
     }
-  } finally {
-    rmSync(tmpDir, { recursive: true, force: true })
+  }
+  for (const program of c ? [disp, c] : [disp]) {
+    if (spec.small) verify(program, spec.small.expected, spec.small.arg, spec.small.stdin)
+    verify(program, spec.expected, spec.cliArg, spec.stdin)
+  }
+  const stdinPath = spec.stdin ? disp + ".in" : ""
+  if (spec.stdin) writeFileSync(stdinPath, spec.stdin)
+  const { small, expected, stdin, ...meta } = spec
+  const binary = readFileSync(disp)
+  const src = readFileSync(source)
+  const stdoutSha256 = sha256(expected)
+  const record = {
+    ...meta, sourceSha256: sha256(src), binarySha256: sha256(binary), cBinarySha256: c && sha256(readFileSync(c)),
+    stdinSha256: stdin && sha256(stdin), stdoutSha256,
+    dispGzBytes: gzipSync(src, { level: 9 }).length, elfBytes: binary.length,
+    sampleOutput: expected.length < 64 ? expected.toString().trim() : `${expected.length} B · ${stdoutSha256.slice(0, 12)}`,
+  }
+  return (timer: string, warmups: number) => {
+    const reps = spec.category === "startup" ? 100 : 32
+    const args = [String(reps), String(warmups), stdinPath, spec.cliArg, disp]
+    if (c) args.push(c)
+    const output = execFileSync(timer, args, { env, encoding: "utf8", timeout: 180000 })
+    return { ...record, ...parseSamples(output, reps, compareC) }
   }
 }
 
-main().catch(err => {
-  console.error(err)
-  process.exit(1)
-})
+function main() {
+  const compareC = process.argv.includes("--compare-c")
+  const artifact = process.argv.find(a => a.startsWith("--artifact="))?.slice("--artifact=".length)
+  if (artifact && !compareC) throw new Error("--artifact requires --compare-c")
+  if (!wasmEvalAvailable()) throw new Error("Build the wasm-eval native addon first")
+  const dir = mkdtempSync(join(tmpdir(), "disp-x86-bench-"))
+  try {
+    const timer = join(dir, "measure")
+    execFileSync("cc", ["-O2", resolve(ROOT, "scripts/measure-elf.c"), "-o", timer])
+    const run: NativeRun = {
+      version: 1, recordedAt: new Date().toISOString(),
+      revision: execFileSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim(),
+      harnessSha256: sha256(Buffer.concat(["bench-x86-elf.ts", "measure-elf.c", "native-measurements.ts"].map(f => readFileSync(join(ROOT, "scripts", f))))),
+      evaluatorSha256: sha256(readFileSync(wasmEvalArtifactPath())),
+      machine: {
+        cpu: cpus()[0]!.model, logicalCpus: cpus().length,
+        system: `${process.platform} ${process.arch} ${release().split(".").slice(0, 2).join(".")}`,
+        compiler: "GCC " + execFileSync("cc", ["-dumpfullversion"], { encoding: "utf8" }).trim(),
+        flags, node: process.version,
+      },
+      warmups: 2, order: "alternating, Disp first", units: "wall us, peak RSS KiB, CPU us", records: [],
+    }
+    const jobs = workloads().map(spec => {
+      const job = build(spec, dir, compareC)
+      console.error(`Verified ${spec.key} · ${spec.params}`)
+      return job
+    })
+    run.recordedAt = new Date().toISOString()
+    for (const job of jobs) {
+      const record = job(timer, run.warmups)
+      run.records.push(record)
+      console.error(`Timed ${record.key} · ${record.samples.length} samples per program`)
+    }
+    const rows = compareC ? matchedResults(run) : run.records.map(summarize)
+    if (artifact) {
+      mkdirSync(dirname(artifact), { recursive: true })
+      writeFileSync(artifact, JSON.stringify(run, null, 2).replace(/\[\s+(\d+),\s+(\d+),\s+(\d+)\s+\]/g, "[$1, $2, $3]") + "\n")
+    }
+    if (process.argv.includes("--json")) console.log(JSON.stringify(rows, null, 2))
+    else console.table(rows.map(({ name, medianMs, p90Ms, maxRssMb, cMedianMs, ratioVsC, ratio95 }) =>
+      ({ name, medianMs, p90Ms, maxRssMb, cMedianMs, ratioVsC, ratio95: ratio95?.join("–") })))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+main()

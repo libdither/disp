@@ -15,8 +15,9 @@
 ///
 /// Writes:
 ///   - `website/src/lib/status/lang-hypervolume.json` (summary, qualities, Pareto curves, per-task links for `/status`)
-///   - `website/src/lib/status/status-numbers.json`   (full self-run tables + external snapshots for `/status/numbers`)
+///   - `website/src/lib/status/status-numbers.json`   (full self-run tables + external snapshots for the Status ledger)
 
+import { matchedResults, type NativeRun } from "../../scripts/native-measurements.js"
 import { readFileSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -269,11 +270,11 @@ const QUALITIES: QualityDef[] = [
     short: "Memory",
     question: "Which languages use the least working-set RAM under load and at idle?",
     why: "Garbage-collected and JIT runtimes often buy speed with 3–10× memory bloat, hurting cloud density and edge/embedded deployment. Disp aims for zero-GC, value-oriented memory layouts that stay lean without manual free().",
-    measures: "Working-set RAM in MB (with +16 MB Numeric / +8 MB Dynamic floors to filter empty-process noise) plus cold idle RSS; lower is better.",
+    measures: "Working-set RAM in MB and idle RSS. Only normalized scores add 16 MB for Numeric or 8 MB for Dynamic to reduce sensitivity to small processes.",
     coMeasured: "Co-measured alongside Runtime Speed (14 tasks), Code Size (10 Numeric tasks), and Cold Startup (1 task).",
     unitHint: "lower MB = leaner working-set RAM",
     explainer:
-      "Working-set RAM efficiency across Numeric (+16 MB floor), Dynamic (+8 MB floor), and Cold Startup RSS. Pick a workload scope chip for an apples-to-apples MB comparison on a single suite.",
+      "The MB readout uses the geometric mean of the leanest submissions. The score also accounts for idle RSS and uses offsets of 16 MB for Numeric and 8 MB for Dynamic.",
     defaultPlot: "d1-sm",
     feeds: "Numeric (10) + Dynamic (4) + Cold Startup RSS (1)",
     scopes: [
@@ -287,13 +288,13 @@ const QUALITIES: QualityDef[] = [
         id: "d1",
         label: "Numeric (10)",
         domains: ["d1"],
-        note: "CLBG leanest working-set RAM (+16 MB floor) across 10 numeric tasks — exact apples-to-apples MB.",
+        note: "CLBG leanest working-set RAM across 10 numeric tasks.",
       },
       {
         id: "d3",
         label: "Dynamic (4)",
         domains: ["d3"],
-        note: "PLB working-set RAM (+8 MB floor) across LRU, Merkle trees, Coroutine sieve, and JSON.",
+        note: "PLB working-set RAM across LRU, Merkle trees, Coroutine sieve, and JSON.",
       },
       {
         id: "d4",
@@ -410,7 +411,7 @@ const LANG_META: LangMeta[] = [
   { id: "dafny", label: "Dafny (Z3)", family: "verified", tier: 4, tierNote: "SMT-verified language; 82.2% Vericoding pass rate, ~500k LOC Z3+Boogie TCB" },
   { id: "verus", label: "Verus (Rust+Z3)", family: "verified", tier: 4, tierNote: "Linear-ghost SMT verifier over Rust; native Rust speed, ~500k+ LOC Z3+rustc TCB" },
   { id: "lean4", label: "Lean 4", family: "verified", tier: 4, tierNote: "Dependent-type prover + C/LLVM compiler; ~6k LOC auditable C++ kernel" },
-  { id: "disp-today", label: "Disp (today)", family: "disp", tier: 4, tierNote: "471-LOC Lean/Rocq-proved kernel + 12/12 proof pilot + checked-IO ELF64 Startup + 10/10 CLBG compiled from .disp (raw x86-64 surface DSL) to zero-libc ELF64, calibrated onto CLBG via matched-algorithm / matched-thread gcc -O3 -fopenmp C", isDisp: true, isIdeal: false },
+  { id: "disp-today", label: "Disp (today)", family: "disp", tier: 4, tierNote: "471-LOC Lean/Rocq-proved kernel + 12/12 proof pilot + checked-IO ELF64 Startup + 10/10 CLBG compiled from .disp (raw x86-64 surface DSL) to zero-libc ELF64, calibrated onto CLBG via same-workload / same-thread gcc -O3 -fopenmp C", isDisp: true, isIdeal: false },
   { id: "disp-ideal", label: "Disp (goal)", family: "disp", tier: 4, tierNote: "Unmeasured north-star goal: 471-LOC verified kernel + clean specs auto-compiling to native AOT matching/beating C and Rust", isDisp: true, isIdeal: true },
 ]
 
@@ -424,13 +425,20 @@ interface DispSelfRunsFile {
   note: string
   dispClbg: DispClbgRun[]
   dispD3: (Omit<DispD3Run, "dispSpecGzBytes" | "sourceFile"> & { dispSpecFile: string })[]
-  dispD4: DispD4Run[]
-  dispNativeElf?: DispNativeElfRun[]
   dispD5Summary: { tcbLoc: number; verifSpeed: number | null; pilotFile: string; kernelFile: string }
   dispD5Pilot: DispD5Theorem[]
 }
 
 const selfRuns = JSON.parse(readFileSync(DISP_SELF_RUNS_PATH, "utf8")) as DispSelfRunsFile
+const nativeRun = JSON.parse(readFileSync(resolve(HERE, "../static/benchmarks/native.json"), "utf8")) as NativeRun
+const nativeRows = matchedResults(nativeRun)
+const startup = nativeRows.find(r => r.key === "helloworld")!
+const dispD4: DispD4Run[] = [{
+  key: startup.key, mode: "x86-64 ELF64 (kernel-checked IO)",
+  startupMs: startup.medianMs, minRamMb: startup.maxRssMb, elfBytes: startup.elfBytes,
+  dispGzBytes: startup.dispGzBytes, sourceFile: startup.sourceFile,
+  note: `Median of ${startup.reps} fresh processes, peak RSS from wait4. Checked hello world, compiled by scripts/disp.ts.`,
+}]
 
 // ─── Fetch Helpers ───────────────────────────────────────────────────────────
 
@@ -577,10 +585,10 @@ async function loadD1Clbg() {
   }))
 
   // Disp (today) in D1 CLBG: calibrated from real standalone zero-libc x86-64 ELF64 binaries
-  // compiled from `.disp` (`raw` x86-64 surface DSL) using same-CPU matched-algorithm /
-  // matched-thread `gcc -O3 -march=native -fopenmp` C baselines (`scripts/bench-x86-elf.ts --compare-c`).
+  // compiled from `.disp` (`raw` x86-64 surface DSL) using same-CPU same-workload /
+  // same-thread `gcc -O3 -march=native -fopenmp` C baselines (`scripts/bench-x86-elf.ts --compare-c`).
   // Code size is the direct uncalibrated gzipped `.disp` source size.
-  const nativeByKey = new Map((selfRuns.dispNativeElf ?? []).filter(r => r.isClbg).map(r => [r.key, r]))
+  const nativeByKey = new Map(nativeRows.filter(r => r.isClbg).map(r => [r.key, r]))
   const cByTask = subsByLangTask.get("c")
   for (const t of CLBG_TASKS) {
     const nr = nativeByKey.get(t.key)
@@ -619,6 +627,7 @@ async function loadD1Clbg() {
   }
   subsByLangTask.set("disp-ideal", dispIdealMap)
 
+  // Offsets stabilize normalized scores only. Physical axes and readouts use actual MB.
   const D1_MEM_FLOOR = 16
   const D1_MEM_MAX = 1600
   const D1_GZ_MIN = 100
@@ -656,7 +665,7 @@ async function loadD1Clbg() {
 
       const fastest = subs.reduce((a, b) => (a.elapsedSec <= b.elapsedSec ? a : b))
       const compact = subs.reduce((a, b) => (a.gzBytes < b.gzBytes || (a.gzBytes === b.gzBytes && a.elapsedSec < b.elapsedSec) ? a : b))
-      const leanestMem = Math.min(...subs.map(s => s.memMb + D1_MEM_FLOOR))
+      const leanestMem = Math.min(...subs.map(s => s.memMb))
 
       const pt1: [number, number, number] = [
         normMinLog(fastest.elapsedSec, tBest, tBest * 100),
@@ -669,10 +678,10 @@ async function loadD1Clbg() {
       fastestSpeeds.push(ratio)
       speedRatios.push(ratio)
       fastestGzs.push(fastest.gzBytes)
-      fastestMems.push(fastest.memMb + D1_MEM_FLOOR)
+      fastestMems.push(fastest.memMb)
       compactGzs.push(compact.gzBytes)
       leanestMems.push(leanestMem)
-      memNorms.push(normMinLog(leanestMem, D1_MEM_FLOOR, D1_MEM_MAX) * 100)
+      memNorms.push(normMinLog(leanestMem + D1_MEM_FLOOR, D1_MEM_FLOOR, D1_MEM_MAX) * 100)
 
       const taskUrl = `${CLBG_SITE}/performance/${t.key}.html`
       if (fastest.nativeRun) {
@@ -681,7 +690,7 @@ async function loadD1Clbg() {
           benchmarkId: `d1:${t.key}`,
           hv: taskHv,
           primaryVal: +fastest.elapsedSec.toFixed(3),
-          primaryDisplay: `${fmtSec(fastest.elapsedSec)} cal`,
+          primaryDisplay: fmtSec(fastest.elapsedSec),
           secondaryDisplay: `${fmtMb(fastest.memMb)} · ${fastest.gzBytes} B`,
           speedRatio: +ratio.toFixed(2),
           memMb: +fastest.memMb.toFixed(1),
@@ -690,7 +699,7 @@ async function loadD1Clbg() {
           variant: `Native ELF64 (${nr.ratioVsC!.toFixed(2)}× vs matched C -O3 -fopenmp)`,
           provenance: {
             kind: "local",
-            label: "Numbers · Native ELF64",
+            label: "Native timings",
             cellId: `disp-native-elf:${nr.key}:medianMs`,
             sourceFile: nr.sourceFile,
           },
@@ -701,7 +710,7 @@ async function loadD1Clbg() {
           benchmarkId: `d1:${t.key}`,
           hv: taskHv,
           primaryVal: +fastest.elapsedSec.toFixed(3),
-          primaryDisplay: `${fmtSec(fastest.elapsedSec)} goal`,
+          primaryDisplay: fmtSec(fastest.elapsedSec),
           secondaryDisplay: `${fmtMb(fastest.memMb)} · ~${fastest.gzBytes} B target`,
           speedRatio: +ratio.toFixed(2),
           memMb: +fastest.memMb.toFixed(1),
@@ -709,7 +718,7 @@ async function loadD1Clbg() {
           variant: "Goal target (native AOT from clean spec)",
           provenance: {
             kind: "local",
-            label: "Goal target · Reference Bounds",
+            label: "Reference bounds",
             cellId: "bounds-ref:d1",
           },
           compactGzBytes: compact.gzBytes,
@@ -790,7 +799,7 @@ async function loadD1Clbg() {
         }
         ssGzs.push(bestSS.gzBytes)
         ssSpds.push(Math.max(1.0, bestSS.elapsedSec / tBest))
-        smMems.push(bestSM.memMb + D1_MEM_FLOOR)
+        smMems.push(bestSM.memMb)
         smSpds.push(Math.max(1.0, bestSM.elapsedSec / tBest))
       }
       rawSS.push([Math.round(geoMean(ssGzs)), +geoMean(ssSpds).toFixed(2)])
@@ -867,7 +876,7 @@ async function loadD1Clbg() {
           provenance: isNative
             ? {
                 kind: "local",
-                label: "Numbers · Native ELF64",
+                label: "Native timings",
                 cellId: `disp-native-elf:${s.nativeRun!.key}:medianMs`,
                 sourceFile: s.nativeRun!.sourceFile,
               }
@@ -1037,7 +1046,7 @@ async function loadD2TechEmpower() {
           variant: "Goal target (unmeasured)",
           provenance: {
             kind: "local",
-            label: "Goal target · Reference Bounds",
+            label: "Reference bounds",
             cellId: "bounds-ref:d2",
           },
         }
@@ -1355,7 +1364,7 @@ async function loadD3D4Plb() {
         )
         const ratio = 1.0
         speedRatios.push(ratio)
-        memMbs.push(useMb + D3_MEM_FLOOR)
+        memMbs.push(useMb)
         memNorms.push(normMinLog(useMb + D3_MEM_FLOOR, D3_MEM_FLOOR, D3_MEM_MAX) * 100)
         taskEntries[`d3:${r.key}`] = {
           benchmarkId: `d3:${r.key}`,
@@ -1369,7 +1378,7 @@ async function loadD3D4Plb() {
           safe: true,
           provenance: {
             kind: "local",
-            label: "Goal target · Reference Bounds",
+            label: "Reference bounds",
             cellId: "bounds-ref:d3",
             sourceFile: r.dispSpecFile,
           },
@@ -1408,11 +1417,11 @@ async function loadD3D4Plb() {
       ])
       const hv = rootPct(hv2d(pts2), 2)
       const bestRow = rows.reduce((a, b) => (a.timeMs <= b.timeMs ? a : b))
-      const leanMem = Math.min(...rows.map(r => r.memMb + D3_MEM_FLOOR))
+      const leanMem = Math.min(...rows.map(r => r.memMb))
       const ratio = Math.max(1.0, bestRow.timeMs / tBest)
       speedRatios.push(ratio)
       memMbs.push(leanMem)
-      memNorms.push(normMinLog(leanMem, D3_MEM_FLOOR, D3_MEM_MAX) * 100)
+      memNorms.push(normMinLog(leanMem + D3_MEM_FLOOR, D3_MEM_FLOOR, D3_MEM_MAX) * 100)
       taskEntries[`d3:${spec.key}`] = {
         benchmarkId: `d3:${spec.key}`,
         hv,
@@ -1485,7 +1494,7 @@ async function loadD3D4Plb() {
         variant: "Goal target (native AOT)",
         provenance: {
           kind: "local",
-          label: "Goal target · Reference Bounds",
+          label: "Reference bounds",
           cellId: "bounds-ref:d4",
         },
       }
@@ -1496,13 +1505,13 @@ async function loadD3D4Plb() {
       }
     }
     if (langId === "disp-today") {
-      if (selfRuns.dispD4.length === 0) return null
-      const pts: [number, number][] = selfRuns.dispD4.map(m => [
+      if (dispD4.length === 0) return null
+      const pts: [number, number][] = dispD4.map(m => [
         normMinLog(m.startupMs, D4_TIME_LO, D4_TIME_HI),
         normMinLog(m.minRamMb, D4_MEM_LO, D4_MEM_HI),
       ])
       const hv = rootPct(hv2d(pts), 2)
-      const best = selfRuns.dispD4.reduce((a, b) => (a.startupMs <= b.startupMs ? a : b))
+      const best = dispD4.reduce((a, b) => (a.startupMs <= b.startupMs ? a : b))
       const entry: TaskEntry = {
         benchmarkId: "d4:helloworld",
         hv,
@@ -1513,7 +1522,7 @@ async function loadD3D4Plb() {
         variant: best.mode,
         provenance: {
           kind: "local",
-          label: "Numbers · Cold start",
+          label: "Startup timings",
           cellId: `disp-d4:${best.key}:startupMs`,
           sourceFile: best.sourceFile,
         },
@@ -1668,7 +1677,7 @@ async function loadD3D4Plb() {
         })
       }
     }
-    for (const d4 of selfRuns.dispD4) {
+    for (const d4 of dispD4) {
       const meta = langMetaById.get("disp-today")!
       const hv = rootPct(hv2d([[normMinLog(d4.startupMs, D4_TIME_LO, D4_TIME_HI), normMinLog(d4.minRamMb, D4_MEM_LO, D4_MEM_HI)]]), 2)
       rows.push({
@@ -1687,7 +1696,7 @@ async function loadD3D4Plb() {
         hv,
         codeUrl: `${DISP_GITHUB_BLOB}/${d4.sourceFile}`,
         sourceFile: d4.sourceFile,
-        provenance: { kind: "local", label: "Numbers · ELF64 Startup", cellId: `disp-d4:${d4.key}:startupMs`, sourceFile: d4.sourceFile },
+        provenance: { kind: "local", label: "Startup timings", cellId: `disp-d4:${d4.key}:startupMs`, sourceFile: d4.sourceFile },
       })
     }
     rows.sort((a, b) => (a.timeMs ?? Infinity) - (b.timeMs ?? Infinity))
@@ -1862,7 +1871,7 @@ function buildD5(langId: string) {
         variant: "471-LOC kernel pilot",
         provenance: {
           kind: "local",
-          label: `Numbers · Proof Pilot (${pilot.length}/${pilot.length})`,
+          label: `Proof pilot (${pilot.length}/${pilot.length})`,
           cellId: "disp-d5:summary:pilotPassed",
           sourceFile: d5Sum.pilotFile,
         },
@@ -1890,7 +1899,7 @@ function buildD5(langId: string) {
         variant: "Goal target (proof flywheel)",
         provenance: {
           kind: "local",
-          label: "Numbers · Kernel TCB",
+          label: "Kernel size",
           cellId: "disp-d5:summary:tcbLoc",
           sourceFile: d5Sum.kernelFile,
         },
@@ -2201,7 +2210,7 @@ async function main() {
       label: "Numeric & Systems",
       status: "active",
       dims: 3,
-      axes: "Wall Time × Working-Set RAM (+16MB floor) × Gzipped Code Size",
+      axes: "Wall Time × Working-Set RAM × Gzipped Code Size",
       plain: "10 classic CPU & memory algorithms from the Benchmarks Game (mandelbrot, n-body, binary-trees, regex, etc.).",
       source: "Debian Salsa CLBG data.csv (10 tasks)",
       sourceUrl: `${CLBG_SITE}/`,
@@ -2223,7 +2232,7 @@ async function main() {
       label: "Dynamic & Parsing",
       status: "active",
       dims: 2,
-      axes: "Wall Time × Working-Set RAM (+8MB floor), safe/no-FFI audited",
+      axes: "Wall Time × Working-Set RAM, safe/no-FFI audited",
       plain: "Pointer-heavy data structures, coroutines, and JSON parsing where allocators, GC, and ownership rules really matter.",
       source: "Programming Language Benchmarks 2025 (lru, merkletrees, coro-prime-sieve, json-serde) + Disp 4-task pilot",
       sourceUrl: `${PLB_BASE}/lru`,
@@ -2334,12 +2343,15 @@ async function main() {
     d5: { passPct: [0, 100], tcbLoc: [D5_TCB_LO, D5_TCB_HI], verifSpeed: [D5_SPD_LO, D5_SPD_HI] },
   }
 
-  const nativeRows = selfRuns.dispNativeElf ?? []
   const nativeClbg = nativeRows.filter(r => r.isClbg)
   const nativeRatios = nativeClbg.map(r => r.ratioVsC).filter((x): x is number => typeof x === "number" && x > 0)
   const nativeHw = nativeRows.find(r => r.key === "helloworld")
   const dispNativeSummary = nativeRows.length > 0
     ? {
+        recordedAt: nativeRun.recordedAt,
+        revision: nativeRun.revision,
+        machine: nativeRun.machine,
+        warmups: nativeRun.warmups,
         totalCount: nativeRows.length,
         clbgCount: nativeClbg.length,
         clbgGeoRatioVsC: nativeRatios.length > 0 ? +geoMean(nativeRatios).toFixed(2) : null,
@@ -2378,7 +2390,7 @@ async function main() {
     selfRunCounts: {
       dispClbg: d1Pack.dispClbgDetail.length,
       dispD3: d34Pack.dispD3Detail.length,
-      dispD4: selfRuns.dispD4.length,
+      dispD4: dispD4.length,
       dispD5Pilot: selfRuns.dispD5Pilot.length,
       dispNativeElf: nativeRows.length,
     },
@@ -2388,12 +2400,12 @@ async function main() {
   const numbersPayload: StatusNumbersPayload = {
     generatedAt,
     calibrationNote:
-      "Disp (today) on /status Numeric (CLBG 10/10) is compiled directly from .disp (raw x86-64 surface DSL) to standalone zero-libc ELF64 binaries and calibrated onto CLBG hardware via same-CPU matched-algorithm / matched-thread gcc -O3 -march=native -fopenmp C ratios (code size is direct uncalibrated gzipped .disp bytes). Startup is direct cold vfork+execv+wait4 timing of kernel-checked helloworld.disp. The archived Wasm-AST tables below are NOT compiled from .disp and stay excluded from /status rankings.",
+      "Disp (today) on /status Numeric (CLBG 10/10) is compiled directly from .disp (raw x86-64 surface DSL) to standalone zero-libc ELF64 binaries and calibrated onto CLBG hardware via same-CPU same-workload / same-thread gcc -O3 -march=native -fopenmp C ratios (code size is direct uncalibrated gzipped .disp bytes). Startup is direct fresh-process vfork+execv+wait4 timing of kernel-checked helloworld.disp. The archived Wasm-AST tables below are NOT compiled from .disp and stay excluded from /status rankings.",
     bounds,
     dispClbg: d1Pack.dispClbgDetail,
     dispD3: d34Pack.dispD3Detail,
-    dispD4: selfRuns.dispD4,
-    dispNativeElf: selfRuns.dispNativeElf ?? [],
+    dispD4,
+    dispNativeElf: nativeRows,
     dispD5Pilot: selfRuns.dispD5Pilot,
     dispD5Summary: {
       tcbLoc: selfRuns.dispD5Summary.tcbLoc,
