@@ -420,6 +420,8 @@ raw elab_settings := [
 	pair("seed_handler_stack", H_FULL),
 	pair("seed_stack_of_row", stack_of_row),
 	pair("seed_cert_gen", auto_cert_module_row),
+	pair("seed_cert_imports", {gen, imports} =>
+		if (gen == auto_cert_module_row) { auto_cert_using(imports) } else { gen }),
 	pair("seed_root", b_check_module),
 	pair("seed_root_row", b_check_module_row),
 	pair("seed_depth", CHECK_DEPTH),

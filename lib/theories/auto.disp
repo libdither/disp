@@ -828,23 +828,53 @@ raw auto_cert_row := {row, depth, fuel, T, v} =>
 
 raw auto_cert := {depth, fuel, T, v} => auto_cert_row(ROW_FULL, depth, fuel, T, v)
 
-/// Synthesize a list of certificates `Some(List(pf))` for `List((name, (T, v)))`,
-/// accumulating earlier verified entries into `env` (mirrors `check_module_go`)!
-raw rec auto_cert_module_go := {row, depth, fuel, env, entries} =>
+/// The memo key is the closed (T, v) query under this row, depth and fuel.
+/// Return the proof itself (or nil) so its handle survives in the certificate list.
+raw auto_closed := {row, depth, fuel, query} =>
+	if let Stem(pf) = auto_cert_row(row, depth, fuel, query.fst, query.snd) { pf }
+	else { nil }
+
+/// Replay a checked import as a cut. The kernel checks its proof from empty_env.
+raw let rec try_imports := {search, fuel, env, query, imports} =>
+	if (is_nil(imports) || is_zero(fuel)) { t }
+	else {
+		let (closed, contextual) := search
+		let (candidate, rest) := imports
+		let (T, v) := candidate
+		let pf := if (is_cut(v_conc(v))) { nil } else { closed(candidate) }
+		if (is_nil(pf)) { try_imports(search, fuel, env, query, rest) }
+		else {
+			let fl := nat_pred(fuel)
+			let env1 := Ty.assume_verified(fl, env, T, v)
+			let direct := contextual(fl, env1, query.fst, query.snd)
+			let cont := if (is_stem(direct)) { direct }
+				else { try_imports(search, fl, env1, query, rest) }
+			if let Stem(k) = cont { t(ProofOp.Pure_Cut(T, v, pf).with_k(k)) }
+			else { t }
+		}
+	}
+
+raw let rec certify_entries := {search, imports, fuel, env, entries} =>
 	if (is_nil(entries)) { t(nil) }
 	else if (not(is_fork(entries))) { t }
 	else {
 		let (entry, rest) := entries
 		if (not(is_fork(entry) && is_fork(entry.snd))) { t }
 		else {
+			let (closed, contextual) := search
 			let (_name, T, v) := entry
-			let pf_o0 := auto_cert_env(row, depth, fuel, env.with_facts(nil), T, v)
-			let pf_o :=
-				if (is_stem(pf_o0)) { pf_o0 }
-				else if (is_nil(env.facts)) { t }
-				else { auto_cert_env(row, depth, fuel, env, T, v) }
+			let base := env.with_facts(nil)
+			let first := if (base == empty_env) {
+				let pf := closed(entry.snd)
+				if (is_nil(pf)) { t } else { t(pf) }
+			} else { contextual(fuel, base, T, v) }
+			let local := if (is_stem(first) || is_nil(env.facts)) { first }
+				else { contextual(fuel, env, T, v) }
+			let pf_o := if (is_stem(local)) { local }
+				else { try_imports(search, fuel, env, entry.snd, imports) }
 			if (is_stem(pf_o)) {
-				let rest_o := auto_cert_module_go(row, depth, fuel, Ty.assume_verified(fuel, env, T, v), rest)
+				let env1 := Ty.assume_verified(fuel, env, T, v)
+				let rest_o := certify_entries(search, imports, fuel, env1, rest)
 				if (is_stem(rest_o)) { t(cons(stem_child(pf_o), stem_child(rest_o))) }
 				else { t }
 			}
@@ -852,8 +882,17 @@ raw rec auto_cert_module_go := {row, depth, fuel, env, entries} =>
 		}
 	}
 
+raw let proof_search := {row, depth, fuel} =>
+	pair(auto_closed(row, depth, fuel), auto_cert_env(row, depth))
+
+raw auto_cert_module_go := {row, depth, fuel, env, entries} =>
+	certify_entries(proof_search(row, depth, fuel), nil, fuel, env, entries)
+
+raw auto_cert_using := {imports, row, depth, fuel} =>
+	certify_entries(proof_search(row, depth, fuel), imports, fuel, empty_env)
+
 raw auto_cert_module_row := {row, depth, fuel, entries} =>
-	auto_cert_module_go(row, depth, fuel, empty_env, entries)
+	auto_cert_using(nil, row, depth, fuel, entries)
 
 raw auto_cert_module := {depth, fuel, entries} => auto_cert_module_row(ROW_FULL, depth, fuel, entries)
 

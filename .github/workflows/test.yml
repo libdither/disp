@@ -72,7 +72,7 @@ jobs:
 
           code=$(match '^(core/|src/|lib/|archive/live-kernel/|test/|scripts/|evaluators/wasm-eval/|package\.json$|package-lock\.json$|vitest\.config\.ts$|tsconfig\.json$|\.github/workflows/test\.yml$)')
           core_or_x86_or_auto=$(match '^(core/|lib/presheaf/pcm\.disp$|lib/x86/|lib/wasm/(u64|fo_compiler|fo_opt)\.disp$|lib/flywheel/(cert|core_extract|kernel_cert|meta_.*)\.disp$|lib/theories/(auto|tactics)\.disp$|evaluators/wasm-eval/flywheel/auto-compile\.ts$|src/x86/|src/opt/fast-bundle\.ts$|scripts/build-fast-cache\.ts$)')
-          host_trust=$(match '^(core/|src/(elab|core|graph|eval)/|src/opt/(fast-bundle|store)\.ts$|src/(run|compile)\.ts$|evaluators/wasm-eval/crate/|lib/frontend/cli\.disp$|test/(host-bridge-soundness|p1-kernel-trust-chain|soundness-pin|t1-bootstrap-cert|power-hierarchy|checked|fast-bundle|disp-groups|guards|modules|run-defaults|eval-wasm-eval)\.test\.ts$|package\.json$|package-lock\.json$|\.github/workflows/test\.yml$)')
+          host_trust=$(match '^(core/|src/(elab|core|graph|eval)/|src/opt/(fast-bundle|store)\.ts$|src/(run|compile)\.ts$|evaluators/wasm-eval/crate/|lib/frontend/cli\.disp$|test/(host-bridge-soundness|p1-kernel-trust-chain|soundness-pin|t1-bootstrap-cert|power-hierarchy|checked|import-proofs|fast-bundle|disp-groups|guards|modules|run-defaults|eval-wasm-eval)\.test\.ts$|package\.json$|package-lock\.json$|\.github/workflows/test\.yml$)')
           presheaves=$(match '^(core/|src/|evaluators/wasm-eval/|lib/presheaf/|lib/worlds/|lib/surface.*\.disp$|lib/prelude\.disp$|lib/nat\.disp$|lib/search/repr_binnat\.disp$|lib/tests/(presheaf.*|cubical|path|contextual_worlds|bridge_ua_binnat)\.test\.disp$|test/(contextual-worlds|world-bootstrap|disp|disp-groups)\.test\.ts$|package\.json$|package-lock\.json$|\.github/workflows/test\.yml$)')
           target_x86=$(match '^(core/|src/(x86|opt|frontend|eval)/|src/(run|compile)\.ts$|evaluators/wasm-eval/|lib/presheaf/pcm\.disp$|lib/x86/|lib/wasm/(u64|fo_compiler|fo_opt)\.disp$|lib/flywheel/(cert|core_extract|kernel_cert|meta_.*)\.disp$|test/(x86-.*|disp-cli-x86|meta-x86-stage.*|native-frontend|self-hosting-e2e|disp|disp-groups)\.test\.ts$|package\.json$|package-lock\.json$|\.github/workflows/test\.yml$)')
           target_x86_proofs=$(match '^(core/|lib/presheaf/pcm\.disp$|lib/x86/|lib/wasm/(u64|fo_compiler|fo_opt)\.disp$|lib/flywheel/(cert|core_extract|kernel_cert|meta_.*)\.disp$|evaluators/wasm-eval/|src/x86/|src/elab/|src/core/|\.github/workflows/test\.yml$)')
@@ -213,6 +213,7 @@ jobs:
           test/t1-bootstrap-cert.test.ts
           test/power-hierarchy.test.ts
           test/checked.test.ts
+          test/import-proofs.test.ts
           test/fast-bundle.test.ts
           test/disp-groups.test.ts
 
