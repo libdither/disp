@@ -837,6 +837,7 @@
   }
   .schip-size > * {
     white-space: pre;
+    max-height: 1.2em;
   }
   .schip-face {
     display: flex;
