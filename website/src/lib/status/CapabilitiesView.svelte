@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WheelPicker from '$lib/components/WheelPicker.svelte'
   import Evidence from './Evidence.svelte'
   import { onMount, tick } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
@@ -335,12 +336,6 @@
     pushUrlState()
   }
 
-  function takeMetric(select: HTMLSelectElement): MetricId {
-    const id = select.value as MetricId
-    select.value = ''
-    return id
-  }
-
   function addMetricTo(axis: 'y' | 'x', id: MetricId) {
     activeBenchmarkId = ''
     plotMode = '2d'
@@ -474,13 +469,16 @@
   const dispTodayRow = $derived(allLangs.find(l => l.id === 'disp-today') ?? null)
   const dispIdealRow = $derived(allLangs.find(l => l.id === 'disp-ideal') ?? null)
 
-  const BENCHMARKS_BY_DOMAIN = $derived.by(() => {
-    const order: DomainId[] = ['d1', 'd2', 'd3', 'd4', 'd5']
-    return order.map(did => ({
-      domain: domainById.get(did)!,
-      tasks: benchmarks.filter(b => b.domain === did),
-    }))
-  })
+  const domainOrder: DomainId[] = ['d1', 'd2', 'd3', 'd4', 'd5']
+  const benchmarkOptions = $derived([
+    { id: '', label: plotMode === '3d' ? 'Numeric suite' : 'All benchmarks' },
+    ...domainOrder.flatMap(group => {
+      const domain = domainById.get(group)!
+      return benchmarks.filter(b => b.domain === group).map(b => ({
+        id: b.id, label: b.name, summary: b.summary, group, hint: domain.short,
+      }))
+    }),
+  ])
 
   // ── Axis Specs & Active Preset Detection ───────────────────────────────────
   const chartY = $derived<MetricId[]>(activeBenchmark?.domain === 'd5' ? ['proofs'] : ySet)
@@ -1675,21 +1673,15 @@
       <div class="comparison" class:profile={plotMode === 'profile'}>
         {#if activeBenchmark}
           {#if activeBenchmark.domain === 'd1'}
-            <select aria-label="Compare benchmark results" value={singleBmAxis}
-              onchange={ev => { singleBmAxis = ev.currentTarget.value === 'sm' ? 'sm' : 'ss'; pushUrlState() }}>
-              <option value="ss">Time vs size</option>
-              <option value="sm">Time vs RAM</option>
-            </select>
+            <WheelPicker ariaLabel="Compare benchmark results" value={singleBmAxis}
+              items={[{ id: 'ss', label: 'Time vs size' }, { id: 'sm', label: 'Time vs RAM' }] as const}
+              onSelect={id => { singleBmAxis = id; pushUrlState() }} />
           {/if}
           <button type="button" class="action" onclick={() => pickBenchmark('')}>← All<span class="wide">benchmarks</span></button>
         {:else if plotMode !== '3d'}
           {#if plotMode === '2d'}
-            <select aria-label="Comparison" value={activePreset?.id ?? ''} onchange={ev => applyPreset(ev.currentTarget.value)}>
-              {#if !activePreset}<option disabled value="">Custom axes</option>{/if}
-              {#each AXIS_PRESETS as preset}
-                <option value={preset.id}>{preset.label}</option>
-              {/each}
-            </select>
+            <WheelPicker ariaLabel="Comparison" value={activePreset?.id} placeholder="Custom axes"
+              items={AXIS_PRESETS} onSelect={applyPreset} />
           {/if}
           <button type="button" class="action" aria-label="Edit axes" aria-expanded={drawer === 'axes'}
             onclick={() => toggleDrawer('axes')}>
@@ -1699,17 +1691,10 @@
         {/if}
       </div>
 
-      <select class="bm-select" aria-label="Benchmark" value={activeBenchmarkId}
-        onchange={ev => pickBenchmark(ev.currentTarget.value)}>
-        <option value="">{plotMode === '3d' ? 'Numeric suite' : 'All benchmarks'}</option>
-        {#each BENCHMARKS_BY_DOMAIN as grp (grp.domain.id)}
-          <optgroup label={grp.domain.label}>
-            {#each grp.tasks as t (t.id)}
-              <option value={t.id}>{t.name}</option>
-            {/each}
-          </optgroup>
-        {/each}
-      </select>
+      <div class="bm-select">
+        <WheelPicker ariaLabel="Benchmark" value={activeBenchmarkId} items={benchmarkOptions}
+          onSelect={pickBenchmark} />
+      </div>
       <div class="tools">
         <button type="button" class="action" aria-expanded={drawer === 'filters'} onclick={() => toggleDrawer('filters')}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 4h16l-6.5 7v5l-3 1v-6Z"/></svg>
@@ -1746,13 +1731,8 @@
                 </span>
               {/each}
             </div>
-            <select aria-label={`Add metric to ${name}`} value="" disabled={!unusedMetrics.length}
-              onchange={ev => addMetricTo(axis, takeMetric(ev.currentTarget))}>
-              <option disabled value="">+ Add metric</option>
-              {#each unusedMetrics as mid}
-                <option value={mid}>{METRIC_DEFS[mid].label}</option>
-              {/each}
-            </select>
+            <WheelPicker ariaLabel={`Add metric to ${name}`} placeholder="+ Add metric"
+              items={unusedMetrics.map(id => METRIC_DEFS[id])} onSelect={id => addMetricTo(axis, id)} />
           </div>
         {/each}
         <div class="drawer-footer">
@@ -1764,13 +1744,8 @@
       <div class="drawer">
         <div class="drawer-footer">
           <strong>Axis order</strong>
-          <select aria-label="Add profile axis" value="" disabled={!inactiveProfileMetrics.length}
-            onchange={ev => toggleProfileAxis(takeMetric(ev.currentTarget))}>
-            <option disabled value="">+ Add axis</option>
-            {#each inactiveProfileMetrics as mid}
-              <option value={mid}>{METRIC_DEFS[mid].label}</option>
-            {/each}
-          </select>
+          <WheelPicker ariaLabel="Add profile axis" placeholder="+ Add axis"
+            items={inactiveProfileMetrics.map(id => METRIC_DEFS[id])} onSelect={toggleProfileAxis} />
         </div>
         <div class="metrics profile-order">
           {#each profileOrder as mid, i (mid)}
@@ -1796,11 +1771,9 @@
       <div class="drawer" onchange={pushUrlState}>
         <div class="drawer-footer">
           <label>Minimum safety
-            <select bind:value={minTier}>
-              {#each TIER_LEVELS as lvl}
-                <option value={lvl}>{TIER_EXPLAINERS[lvl].label}</option>
-              {/each}
-            </select>
+            <WheelPicker ariaLabel="Minimum safety" value={minTier}
+              items={TIER_LEVELS.map(id => ({ id, label: TIER_EXPLAINERS[id].label }))}
+              onSelect={id => { minTier = id; pushUrlState() }} />
           </label>
           <button type="button" class="action" disabled={!activeFiltersCount} onclick={resetFilters}>Reset</button>
         </div>
@@ -2236,11 +2209,13 @@
       <div class="rank-top">
         {#if !activeBenchmark && plotMode === '2d'}
           <label>Rank by
-            <select value={effRankSort} onchange={ev => { rankSortMode = ev.currentTarget.value as typeof effRankSort; pushUrlState() }}>
-              <option value="y">{ySpec.title}</option>
-              <option value="combined">Both axes · average</option>
-              <option value="x">{xSpec.title}</option>
-            </select>
+            <WheelPicker ariaLabel="Rank by" value={effRankSort}
+              items={[
+                { id: 'y', label: ySpec.title },
+                { id: 'combined', label: 'Both axes · average' },
+                { id: 'x', label: xSpec.title },
+              ] as const}
+              onSelect={id => { rankSortMode = id; pushUrlState() }} />
           </label>
         {:else}
           <strong>{activeBenchmark?.name ?? (plotMode === 'profile' ? 'Profile average' : '3D numeric balance')}</strong>
@@ -2513,7 +2488,7 @@
     cursor: pointer;
   }
 
-  .control-bar { margin-bottom: 0.7rem; font-size: 0.8rem; }
+  .control-bar { --picker-height: 34px; margin-bottom: 0.7rem; font-size: 0.8rem; }
   .toolbar, .modes, .tools, .action, .modes button, .comparison {
     display: flex;
     align-items: center;
@@ -2533,7 +2508,7 @@
     background: var(--bg-elev);
     border-radius: 6px;
   }
-  .modes button, .action, select {
+  .modes button, .action {
     min-height: 34px;
     padding: 0 0.65rem;
     gap: 0.34rem;
@@ -2551,19 +2526,9 @@
   .modes button[aria-pressed="true"] svg, .action[aria-expanded="true"] svg { color: var(--ok); }
   .count { color: var(--ok); font-weight: 700; }
   .comparison { min-width: 0; gap: 0.3rem; }
-  select {
-    min-width: 0;
-    max-width: 100%;
-    font: inherit;
-    color: var(--fg);
-    border: 1px solid var(--border-strong);
-    background: var(--bg-elev);
-    cursor: pointer;
-    text-overflow: ellipsis;
-  }
-  select:hover { border-color: var(--accent); }
+  .bm-select :global(.schip-wrap) { width: 100%; }
   .bm-select { margin-left: auto; width: 12rem; }
-  .comparison select { font-weight: 550; width: 11rem; }
+  .comparison :global(.schip-wrap) { font-weight: 550; width: 11rem; }
   .comparison .action { color: var(--accent-2); }
   .toolbar button { -webkit-tap-highlight-color: transparent; }
   .toolbar button:active { background: var(--bg-panel); }
@@ -2618,22 +2583,22 @@
     .tools { grid-area: 1 / 2; justify-self: end; }
     .comparison { grid-area: 2 / 1; }
     .bm-select { grid-area: 2 / 2; width: 100%; max-width: 12rem; }
-    .modes button, .action, select { min-height: 40px; }
+    .modes button, .action { min-height: 40px; }
     .metric, .metric button { min-height: 38px; }
     .metric button { min-width: 34px; }
     .filter-group { display: grid; grid-template-columns: 1fr 1fr; }
     .drawer label { min-height: 38px; }
   }
   @media (max-width: 620px) {
-    .control-bar { font-size: 0.77rem; margin-bottom: 0.55rem; }
+    .control-bar { --picker-height: 40px; font-size: 0.77rem; margin-bottom: 0.55rem; }
     .toolbar { grid-template-columns: minmax(0, 1fr) auto; gap: 0.45rem 0.25rem; }
-    .modes button, .action, select { padding-inline: 0.45rem; gap: 0.25rem; }
+    .modes button, .action { padding-inline: 0.45rem; gap: 0.25rem; }
     .wide, .comparison svg { display: none; }
     .comparison .action { text-transform: capitalize; font-weight: 550; }
     .comparison.profile .wide, .comparison.profile svg { display: inline; }
     .comparison.profile .action { text-transform: none; }
     .comparison:empty + .bm-select { grid-column: 1 / -1; width: 100%; max-width: none; }
-    .comparison select { flex: 1; }
+    .comparison :global(.schip-wrap) { flex: 1; }
     .bm-select { width: 8.6rem; }
     .drawer { padding: 0.5rem 0.6rem; }
     .axis-row { grid-template-columns: 1fr auto; }
@@ -2651,7 +2616,6 @@
     .modes svg, .tools button:first-child svg { display: none; }
     .bm-select { width: 7.8rem; }
     .toolbar { font-size: 0.72rem; }
-    .toolbar select { padding-inline: 0.2rem; }
   }
   @media (max-width: 355px) {
     .toolbar .bm-select { width: 7.1rem; }
@@ -2811,7 +2775,7 @@
   .rank-top { margin-bottom: 0.4rem; display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; font-size: 0.78rem; }
   .rank-unit { font-size: 0.68rem; text-transform: uppercase; }
   .rank-top label { display: flex; align-items: center; gap: 0.5rem; width: 100%; font-weight: 600; }
-  .rank-top select { flex: 1; font-weight: 500; }
+  .rank-top :global(.schip-wrap) { flex: 1; font-weight: 500; }
   .rank-sub {
     font-size: 0.68rem;
     padding-bottom: 0.4rem;

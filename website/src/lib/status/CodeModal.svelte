@@ -1,6 +1,7 @@
 <script lang="ts">
   /// Universal implementation code popup modal for any benchmark variant (Disp, CLBG, PLB, TechEmpower).
   import { fade, scale } from 'svelte/transition'
+  import ReadOnlySyntaxPicker from '$lib/components/ReadOnlySyntaxPicker.svelte'
   import LangLogo from '$lib/status/LangLogo.svelte'
 
   export interface CodeModalTarget {
@@ -42,6 +43,8 @@
   let loaded = $state<LoadedSource | null>(null)
   let activeFilePath = $state<string>('')
   let copied = $state(false)
+  let projection = $state<string | null>(null)
+  const displayed = $derived(projection ?? loaded?.code ?? '')
 
   const CODE_EXT_RE = /\.(rs|c|cc|cpp|cxx|h|hpp|go|zig|nim|py|js|mjs|ts|java|kt|cs|fs|hs|ml|rb|ex|exs|erl|cr|dart|swift|jl|php|pl|lua|d|adb|ads|chpl|lisp|rkt|disp)$/i
   const ENTRY_NAME_RE = /(main|server|app|index|program|handler|benchmark|http|web)/i
@@ -86,6 +89,8 @@
   }
 
   async function loadTarget(t: CodeModalTarget) {
+    copied = false
+    projection = null
     const key = t.sourceFile || t.codeUrl || `${t.langId}:${t.variant}`
     if (cache.has(key)) {
       const hit = cache.get(key)!
@@ -97,7 +102,6 @@
 
     loading = true
     loaded = null
-    copied = false
 
     try {
       // 1. Local Disp `.disp` source (lazy Vite raw import)
@@ -178,6 +182,7 @@
 
   async function selectRepoFile(f: RepoFile) {
     if (!loaded) return
+    projection = null
     activeFilePath = f.path
     loading = true
     copied = false
@@ -195,7 +200,7 @@
   async function copyCode() {
     if (!loaded?.code) return
     try {
-      await navigator.clipboard.writeText(loaded.code)
+      await navigator.clipboard.writeText(displayed)
       copied = true
       setTimeout(() => (copied = false), 1400)
     } catch {}
@@ -217,7 +222,7 @@
     }
   }
 
-  const lineCount = $derived(loaded?.code ? loaded.code.replace(/\n$/, '').split('\n').length : 0)
+  const lineCount = $derived(displayed ? displayed.replace(/\n$/, '').split('\n').length : 0)
 </script>
 
 <svelte:window onkeydown={onKeydown} />
@@ -259,7 +264,7 @@
         <div class="modal-actions mono">
           {#if loaded?.code}
             <button type="button" class="act-btn" onclick={copyCode}>
-              {copied ? 'Copied ✓' : 'Copy'}
+              {copied ? 'Copied ✓' : projection === null ? 'Copy' : 'Copy view'}
             </button>
           {/if}
           {#if target.codeUrl}
@@ -299,9 +304,17 @@
         {:else if loaded?.code}
           <div class="code-meta mono muted">
             <span>{loaded.filename}</span>
-            <span>{lineCount.toLocaleString()} lines · {loaded.code.length.toLocaleString()} chars</span>
+            {#if loaded.filename.endsWith('.disp')}
+              {#key loaded.filename}
+                <ReadOnlySyntaxPicker source={loaded.code} onChange={text => {
+                  copied = false
+                  projection = text
+                }} />
+              {/key}
+            {/if}
+            <span>{lineCount.toLocaleString()} lines · {displayed.length.toLocaleString()} chars</span>
           </div>
-          <pre class="modal-pre"><code>{loaded.code}</code></pre>
+          <pre class="modal-pre"><code>{displayed}</code></pre>
         {/if}
       </div>
     </div>
@@ -419,6 +432,9 @@
   }
   .code-meta {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    overflow-wrap: anywhere;
     justify-content: space-between;
     gap: 0.5rem;
     padding: 0.35rem 0.9rem;

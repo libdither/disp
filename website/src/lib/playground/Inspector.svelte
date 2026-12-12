@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WheelPicker from '$lib/components/WheelPicker.svelte'
   // One view of whatever the cursor is on, as a single reel: binders coming off
   // one rewrite at a time, as one more kind of step beside the tree's own rule
   // firings. Every frame is compiled by the real elaborator; a function reduces
@@ -1269,16 +1270,11 @@
       <button class="ic" class:on={!labels} aria-label="fold named parts" onclick={() => { labels = !labels; draw(260) }} title={labels ? 'Named parts and big data are folded. Click to draw everything open' : 'Everything is drawn open. Click to fold named parts and big data'} aria-pressed={!labels}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="3.4" r="1.7" fill="currentColor" /><circle cx="4" cy="12" r="1.7" fill="currentColor" /><circle cx="12" cy="12" r="1.7" fill="currentColor" /><path d="M8 4 4 12M8 4l4 8" stroke="currentColor" stroke-width="1.3" /></svg>
       </button>
-      <div class="lookpick">
-        <button class="lookchip" onclick={() => setLook(LOOKS[(LOOKS.indexOf(look) + 1) % LOOKS.length])} title="Tree style: {look}, {LOOK_TEXT[look]}. Click for the next style, hover to pick" aria-label="tree style {look}">
-          <i class="sw sw-{look}"></i>{look}
-        </button>
-        <div class="lookmenu" role="menu">
-          {#each LOOKS as l (l)}
-            <button role="menuitemradio" tabindex="-1" aria-checked={look === l} class:on={look === l} onclick={() => setLook(l)} title={LOOK_TEXT[l]}><i class="sw sw-{l}"></i>{l}</button>
-          {/each}
-        </div>
-      </div>
+      <WheelPicker compact ariaLabel="Tree style" value={look}
+        items={LOOKS.map(id => ({ id, label: id, summary: LOOK_TEXT[id] }))}
+        onSelect={setLook}>
+        {#snippet icon(id)}<i class="sw sw-{id}"></i>{/snippet}
+      </WheelPicker>
       <button class="ic sk" class:on={sk} onclick={toggleSk} data-tour="sk" title={sk ? 'Reading the tree as S, K and I. Click for the plain tree' : 'Showing the plain tree. Click to read it as S, K and I'} aria-pressed={sk}>SK</button>
       <button class="ic" onclick={resetFolds} title="Reset what you've opened and folded" aria-label="reset folds">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3v4h4M3.4 7A5 5 0 1 1 3 9.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
@@ -1562,53 +1558,6 @@
     display: flex;
     gap: 1px;
     flex: none;
-  }
-  .lookpick {
-    position: relative;
-  }
-  .lookchip,
-  .lookmenu button {
-    display: flex;
-    align-items: center;
-    gap: 0.35em;
-    padding: 0.12rem 0.5rem 0.12rem 0.35rem;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: var(--bg-elev);
-    color: var(--fg-muted);
-    font: 500 0.7rem var(--font-body);
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  /* one width for every style's name, so switching doesn't reflow the header */
-  .lookchip {
-    min-width: 4.5rem;
-  }
-  .lookchip:hover {
-    color: var(--fg);
-    border-color: var(--border-strong);
-  }
-  /* the other styles hang under the chip on hover, like the theme menu */
-  .lookmenu {
-    position: absolute;
-    top: 100%;
-    right: 0;
-    z-index: 30;
-    display: none;
-    flex-direction: column;
-    gap: 0.2rem;
-    padding: 0.35rem 0 0;
-  }
-  .lookpick:hover .lookmenu,
-  .lookpick:focus-within .lookmenu {
-    display: flex;
-  }
-  .lookmenu button {
-    box-shadow: var(--shadow-lift);
-  }
-  .lookmenu button.on {
-    color: var(--fg);
-    border-color: var(--accent);
   }
   .sw {
     display: inline-block;
@@ -2190,8 +2139,7 @@
       width: 2.4rem;
       height: 2.4rem;
     }
-    .phase,
-    .lookchip {
+    .phase, .tools :global(.schip) {
       min-height: 2.2rem;
     }
     .tb {
