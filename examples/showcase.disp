@@ -1,0 +1,23 @@
+open use "../std.disp"
+
+// Types are functions — refine Nat with any predicate
+PosNat : Type := Refine(Nat, is_succ)
+test PosNat(3) = true
+test PosNat(0) = false
+
+// Algebraic data types and pattern matching
+data Shape := Circle(r : Nat) | Rect(w : Nat, h : Nat)
+area : {s : Shape} -> Nat :=> match s {
+	Circle(r) => Nat.mul(r, r)
+	Rect(w, h) => Nat.mul(w, h)
+}
+test area(Rect(3, 4)) = 12
+
+// Algebraic effects for short-circuiting
+sub_twice : {a : Nat, b : Nat, c : Nat} -> Option(Nat) :=>
+	Early.run({
+		x <- Early.unwrap(Nat.checked_sub(a, b), None)
+		y <- Early.unwrap(Nat.checked_sub(x, c), None)
+		Eff.pure(Some(y))
+	})
+test sub_twice(10, 3, 2) = Some(5)
