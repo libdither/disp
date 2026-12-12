@@ -1,0 +1,231 @@
+// Shared module loader for the CLI and optimizer. Only the root can opt out of checking.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth, inline-single-use-lambda)
+raw open use "../../core/kernel.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../nat.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../io.disp"
+raw open use raw "frontend.disp"
+raw open use raw "state.disp"
+
+raw let eff_bind := IO.bind
+
+raw let rec str_split_slash_go := {cs, cur_rev, acc_rev} =>
+	if (cs.is_nil) { raw_rev(cons(raw_rev(cur_rev), acc_rev)) }
+	else if (cs.head == 47) { str_split_slash_go(cs.tail, [], cons(raw_rev(cur_rev), acc_rev)) }
+	else { str_split_slash_go(cs.tail, cons(cs.head, cur_rev), acc_rev) }
+
+raw let rec str_join_slash_go := {segs} =>
+	if (segs.is_nil) { "" }
+	else if (segs.tail.is_nil) { segs.head }
+	else { raw_append(segs.head, cons(47, str_join_slash_go(segs.tail))) }
+
+raw let rec norm_path_segs := {segs, acc_rev} =>
+	if (segs.is_nil) { raw_rev(acc_rev) }
+	else {
+		let seg := segs.head
+		if (seg.is_nil || seg == ".") { norm_path_segs(segs.tail, acc_rev) }
+		else if (seg == "..") {
+			if (not(acc_rev.is_nil) && acc_rev.head != "..") { norm_path_segs(segs.tail, acc_rev.tail) }
+			else { norm_path_segs(segs.tail, cons("..", acc_rev)) }
+		} else { norm_path_segs(segs.tail, cons(seg, acc_rev)) }
+	}
+
+raw cli_normalize_path := {p} => {
+	let is_abs := not(p.is_nil) && p.head == 47
+	let joined := str_join_slash_go(norm_path_segs(str_split_slash_go(p, [], []), []))
+	if (is_abs) { cons(47, joined) } else { joined }
+}
+
+raw let rec drop_last_seg := {xs} =>
+	if (xs.is_nil || xs.tail.is_nil) { [] }
+	else { cons(xs.head, drop_last_seg(xs.tail)) }
+
+raw cli_dirname := {p} => {
+	let is_abs := not(p.is_nil) && p.head == 47
+	let joined := str_join_slash_go(drop_last_seg(str_split_slash_go(p, [], [])))
+	if (is_abs) { cons(47, joined) }
+	else if (joined.is_nil) { "." }
+	else { joined }
+}
+
+raw cli_join_path := {base_dir, rel} =>
+	if (not(rel.is_nil) && rel.head == 47) { cli_normalize_path(rel) }
+	else if (base_dir == "." || base_dir.is_nil) { cli_normalize_path(rel) }
+	else { cli_normalize_path(raw_append(base_dir, cons(47, rel))) }
+
+raw let rec cli_verify_pred_batch := {batch, acc} =>
+	if (batch.is_nil) { pair("Ok", acc) }
+	else {
+		let (nm, vt) := batch.head
+		let (val, ty) := vt
+		if (ty(val) == true) { cli_verify_pred_batch(batch.tail, succ(acc)) }
+		else { pair("Err", raw_str_concat(["verification failed: ", nm])) }
+	}
+
+raw let rec cli_find_failing_entry := {check_one, entries} =>
+	if (entries.is_nil) { "unknown" }
+	else {
+		let entry := entries.head
+		if (check_one([entry]) == true) { cli_find_failing_entry(check_one, entries.tail) }
+		else { entry.fst }
+	}
+
+raw let rec batch_to_kernel_entries := {xs} =>
+	if (xs.is_nil) { [] }
+	else {
+		let (nm, vt) := xs.head
+		cons(pair(nm, pair(vt.snd, vt.fst)), batch_to_kernel_entries(xs.tail))
+	}
+
+raw let cli_resolve_pinned_stack := {st, alt_stacks} =>
+	if (st == H_FULL || st == H_IND || st == H_BASE || st == H_PURE) { t(st) }
+	else { raw_assoc_lookup(alt_stacks, st) }
+
+raw let rec cli_pure_proofs := {fuel, xs} =>
+	if (xs.is_nil) { [] }
+	else { cons(ProofOp.Pure_Check(fuel), cli_pure_proofs(fuel, xs.tail)) }
+
+/// Verify a `NeedVerify` batch strictly against the pinned `core/kernel.disp` `check_module_eff`
+/// and pinned handler stacks (`H_PURE`, `H_BASE`, `H_IND`, `H_FULL`, or `stack_of_row(row)`).
+raw cli_verify_batch_with_pins := {batch, next_st, allow_unverified, pins} => {
+	let (alt_cmes, alt_stacks) := pins
+	let bs := fs_bindings(next_st)
+	let es_hit := raw_assoc_lookup(bs, "elab_settings")
+	let entries := batch_to_kernel_entries(batch)
+	if (is_stem(es_hit)) {
+		let es := es_hit.fst
+		let seff := raw_assoc_lookup(es, "seed_eff_root")
+		let shs := raw_assoc_lookup(es, "seed_handler_stack")
+		let srow := raw_assoc_lookup(es, "seed_row")
+		let scg := raw_assoc_lookup(es, "seed_cert_gen")
+		let sd := raw_assoc_lookup(es, "seed_depth")
+		let sf := raw_assoc_lookup(es, "seed_fuel")
+		let depth := if (is_stem(sd)) { sd.fst } else { 5 }
+		let fuel := if (is_stem(sf)) { sf.fst } else { 16384 }
+		let has_eff_stack := is_stem(shs) || is_stem(srow)
+		if (is_stem(seff) && is_stem(scg) && has_eff_stack) {
+			let cme_ok := seff.fst == check_module_eff || raw_mem(alt_cmes, seff.fst)
+			if (not(cme_ok)) {
+				pair("Err", "unverified checker provenance: seed_eff_root does not match pinned core/kernel.disp check_module_eff")
+			} else {
+				let row := if (is_stem(srow)) { srow.fst } else { ROW_FULL }
+				let stack_opt := if (is_stem(srow)) { t(stack_of_row(row)) } else { cli_resolve_pinned_stack(shs.fst, alt_stacks) }
+				if (not(is_stem(stack_opt))) {
+					pair("Err", "unverified checker provenance: seed_handler_stack is not a pinned core/kernel.disp handler stack")
+				} else {
+					let stack := stem_child(stack_opt)
+					let check_one := {es_in} => {
+						let co := scg.fst(row, depth, fuel, es_in)
+						is_stem(co) && check_module_eff(stack, fuel, es_in, stem_child(co)) == true
+					}
+					if (check_one(entries) == true) { pair("Ok", raw_len(batch)) }
+					else { pair("Err", raw_str_concat(["kernel verification failed: ", cli_find_failing_entry(check_one, entries)])) }
+				}
+			}
+		} else if (allow_unverified) {
+			let sr := raw_assoc_lookup(es, "seed_root")
+			if (is_stem(sr)) {
+				let check_one := {es_in} => sr.fst(depth, fuel, es_in) == true
+				if (check_one(entries) == true) { pair("Ok", raw_len(batch)) }
+				else { pair("Err", raw_str_concat(["kernel verification failed: ", cli_find_failing_entry(check_one, entries)])) }
+			} else { cli_verify_pred_batch(batch, 0) }
+		} else {
+			pair("Err", "unverified checker provenance: missing pinned check_module_eff / handler stack in elab_settings")
+		}
+	} else {
+		let fuel := 16384
+		let check_one := {es_in} => check_module_eff(H_PURE, fuel, es_in, cli_pure_proofs(fuel, es_in)) == true
+		if (check_one(entries) == true) { pair("Ok", raw_len(batch)) }
+		else { pair("Err", raw_str_concat(["kernel verification failed: ", cli_find_failing_entry(check_one, entries)])) }
+	}
+}
+
+raw cli_verify_batch_opts := {batch, next_st, allow_unverified} =>
+	cli_verify_batch_with_pins(batch, next_st, allow_unverified, pair([], []))
+
+raw cli_verify_batch := {batch, next_st} => cli_verify_batch_opts(batch, next_st, false)
+
+// Pull-driven module compiler
+
+raw mutual {
+	let cli_step_loop := {cur_path, stack, do_verify, st, mod_cache, pins, profile} => {
+		let items := fs_items_rem(st)
+		let timing := profile && not(items.is_nil) && items.head.fst == "Test"
+		start <- if (timing) { IO.monotonic_ns } else { IO.pure("") }
+		let (tag, pay) := front_step(st)
+		if (tag == "EmitItem") {
+			_ <- if (timing) {
+				stop <- IO.monotonic_ns
+				IO.eprint(raw_str_concat(["test_ns ", cur_path, " ", raw_nat_to_str(succ(raw_len(fs_tests_rev(st)))), " ", start, " ", stop]))
+			} else { IO.pure(t) }
+			_ <- IO.gc_tick
+			cli_step_loop(cur_path, stack, do_verify, pay.snd, mod_cache, pins, profile)
+		} else if (tag == "NeedVerify") {
+			let (batch, next_st) := pay
+			if (do_verify) {
+				let vr := cli_verify_batch_with_pins(batch, next_st, false, pins)
+				if (vr.fst != "Ok") { IO.pure(vr) }
+				else { cli_step_loop(cur_path, stack, do_verify, front_verify_ok(next_st), mod_cache, pins, profile) }
+			} else {
+				cli_step_loop(cur_path, stack, do_verify, front_verify_ok(next_st), mod_cache, pins, profile)
+			}
+		} else if (tag == "NeedFile") {
+			let (req, next_st) := pay
+			let dep_path := cli_join_path(cli_dirname(cur_path), req_path(req))
+			let is_r := req_is_raw(req)
+			let fills := req_fills(req)
+			let dep_stack_key := pair(dep_path, is_r)
+			if (raw_mem(stack, dep_stack_key)) {
+				IO.pure(pair("Err", raw_str_concat(["import cycle: ", dep_path])))
+			} else {
+				let cache_key := pair(dep_path, pair(is_r, fills))
+				let hit := raw_assoc_lookup(mod_cache, cache_key)
+				if (is_stem(hit)) {
+					let sup := front_supply_module(next_st, dep_stack_key, hit.fst)
+					if (sup.fst != "Ok") { IO.pure(sup) }
+					else { cli_step_loop(cur_path, stack, do_verify, sup.snd, mod_cache, pins, profile) }
+				} else {
+					// The root flag never weakens the verification of an ordinary import.
+					let dep_verify := not(is_r)
+					dep_r <- cli_compile_file_profiled(dep_path, is_r, fills, stack, dep_verify, mod_cache, pins, false)
+					if (dep_r.fst != "Ok") { IO.pure(pair("Err", raw_str_concat([dep_path, ": ", dep_r.snd]))) }
+					else {
+						let (dep_art, cache1) := dep_r.snd
+						let cache2 := cons(pair(cache_key, dep_art), cache1)
+						let sup := front_supply_module(next_st, dep_stack_key, dep_art)
+						if (sup.fst != "Ok") { IO.pure(sup) }
+						else { cli_step_loop(cur_path, stack, do_verify, sup.snd, cache2, pins, profile) }
+					}
+				}
+			}
+		} else if (tag == "Done") {
+			IO.pure(pair("Ok", pair(pay, mod_cache)))
+		} else {
+			IO.pure(pair("Err", pay))
+		}
+	}
+
+	cli_compile_file_profiled := {file_path, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile} => {
+		let stack1 := cons(pair(file_path, is_raw), import_stack)
+		rf <- IO.read_file(file_path)
+		if (rf.fst != "Ok") {
+			IO.pure(pair("Err", raw_str_concat(["cannot read ", file_path, ": ", rf.snd])))
+		} else {
+			let cfg := mk_front_config(is_raw, fills, false, stack1, [])
+			let r0 := front_start_source(cfg, rf.snd)
+			if (r0.fst != "Ok") { IO.pure(r0) }
+			else {
+				_ <- IO.gc_tick
+				cli_step_loop(file_path, stack1, do_verify, r0.snd, mod_cache, pins, profile)
+			}
+		}
+	}
+}
+
+raw cli_compile_file_pinned := {file_path, is_raw, fills, import_stack, do_verify, mod_cache, pins} =>
+	cli_compile_file_profiled(file_path, is_raw, fills, import_stack, do_verify, mod_cache, pins, false)
+
+raw cli_compile_file := {file_path, is_raw, fills, import_stack, do_verify, mod_cache} =>
+	cli_compile_file_pinned(file_path, is_raw, fills, import_stack, do_verify, mod_cache, pair([], []))

@@ -45,7 +45,11 @@ export const FAST_CACHE_CORE_FILES: readonly string[] = [
 /// x86 compiler, translation-validator, and FO extractor files hashed into `inputs.x86PipelineSha256`.
 export const FAST_CACHE_X86_PIPELINE_FILES: readonly string[] = [
   "evaluators/wasm-eval/flywheel/auto-compile.ts",
+  "lib/flywheel/accumulate.disp",
   "lib/flywheel/cert.disp",
+  "lib/flywheel/certified_extract.disp",
+  "lib/frontend/bracket.disp",
+  "lib/frontend/cir.disp",
   "lib/flywheel/core_extract.disp",
   "lib/presheaf/pcm.disp",
   "lib/wasm/fo_compiler.disp",

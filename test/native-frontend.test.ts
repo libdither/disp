@@ -341,6 +341,20 @@ describe("Native Disp Frontend (Phases A–E)", () => {
       expect(treeEq(session, cstTree!, d.tree), `DISPCST bit-for-bit match on '${d.name}'`).toBe(true)
     }
 
+    const sugarPath = resolve("inline-local-binding.disp")
+    const sugar = [
+      'raw open use raw "lib/prelude.disp"',
+      "raw typed := {x : Tree} => x",
+      "raw nested := {x} => { let rec local := {z} => z; local(x) }",
+      'raw text := "one\\two\nthree"',
+    ].join("\n")
+    const local = runNativeSource(rt, sugar, sugarPath, { raw: true })
+    const exports = parseProgram(sugar, sugarPath, { session }).filter(d => d.kind === "Def")
+    expect(exports.map(d => d.name)).toEqual(["typed", "nested", "text"])
+    for (const d of exports) {
+      expect(treeEq(session, local.exports.get(d.name)!, d.tree), d.name).toBe(true)
+    }
+
     // 2. Checked annotation triggers `NeedVerify` callback
     const verifiedNames: string[] = []
     const annRes = runNativeSource(rt, "T := t\nid : T := {x} => x\n", resolve("inline-ann.disp"), {
@@ -455,7 +469,6 @@ describe("Native Disp Frontend (Phases A–E)", () => {
         { file: resolve("lib/frontend/module.disp"), fns: ["front_step"], certify: ["front_step"] },
       ]
       const xferMemo = new Map<number, number>()
-      const verifiedHandleCache = new Set<string>()
       let sharedFrontend: ReturnType<typeof pureCompileDispFiles>["frontend"] | undefined
       for (const t of targets) {
         const res = pureCompileDispFiles(compSess, [t.file], {
@@ -470,7 +483,6 @@ describe("Native Disp Frontend (Phases A–E)", () => {
           if (!certifySet.has(fn.name)) continue
           const cv = verifyPureWasmStructural(compSess, certSess, harness, fn, {
             xferMemo,
-            verifiedHandleCache,
           })
           expect(cv.ok, `kernel-certified ${fn.name}: ${cv.ok ? "ok" : cv.stage}`).toBe(true)
           expect(cv.certKind).toBe("kernel-certified")

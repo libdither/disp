@@ -1,0 +1,30 @@
+// Unit tests for pure-Disp Core Exporter & Lockfile Verifier (`lib/tools/core_export.disp`).
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+open use raw "../crypto/sha256.disp"
+open use raw "core_export.disp"
+
+// 1. Canonical Merkle hashes match `core/kernel.lock.json` for primitives (`true = leaf`, `false = stem(leaf)`)
+raw let h_true := merkle_hash_tree(true)
+raw let h_false := merkle_hash_tree(false)
+test h_true = "72dfcfb0c470ac255cde83fb8fe38de8a128188e03ea5ba5b2a93adbea1062fa"
+test h_false = "6f7d78be1d7e6e8a26070785618b2e1d6c4b7b6ac28d372e70411c7b106c539e"
+
+// 2. Lean & Rocq tree rendering
+test core_render_lean_tree(t) = "Tree.leaf"
+test core_render_lean_tree(t(t)) = "(Tree.stem Tree.leaf)"
+test core_render_lean_tree(t(t, t(t))) = "(Tree.fork Tree.leaf (Tree.stem Tree.leaf))"
+test core_render_rocq_tree(t) = "TLeaf"
+test core_render_rocq_tree(t(t)) = "(TStem TLeaf)"
+test core_render_rocq_tree(t(t, t(t))) = "(TFork TLeaf (TStem TLeaf))"
+
+// 3. Lockfile verifier accepts matching root/def digests and rejects tampered digests
+raw let q := [34]
+raw let defs := [pair("true", true), pair("false", false)]
+raw let lock_ok := raw_str_concat(["{ ", q, "rootSha256", q, ": ", q, h_false, q, ", ", q, "true", q, ": ", q, h_true, q, ", ", q, "false", q, ": ", q, h_false, q, " }"])
+raw let lean_ok := raw_append("Root SHA-256: ", h_false)
+raw let rocq_ok := raw_append("Root SHA-256: ", h_false)
+test core_export_check_lock("false", defs, lock_ok, lean_ok, rocq_ok).fst = "Ok"
+test core_export_check_lock("false", defs, lock_ok, "Root SHA-256: 0000", rocq_ok).fst = "Err"
+test core_export_check_lock("false", defs, "{}", lean_ok, rocq_ok).fst = "Err"

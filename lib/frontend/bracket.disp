@@ -17,36 +17,48 @@ raw open use raw "cir.disp"
 //   S (K p) I            -> p         (eta after recursing)
 //   S (K p) (K q)        -> K (p q)   (K-composition)
 
-/// Abstract a single variable `name` out of a lambda-free `FlatCir` term `body`.
-raw rec cir_abstract_name :: {name : Tree, body : Tree} -> Tree :=>
-	if (not(cir_contains_free(body, name))) { cir_app(CIR_K, body) }
-	else {
-		let (tag, pay) := body
-		if (tag == "CVar") { CIR_I }
-		else if (tag == "CApp") {
-			let (bf, bx) := pay
-			if (bx.fst == "CVar" && bx.snd == name && not(cir_contains_free(bf, name))) {
-				bf
+/// Single-pass O(N) bottom-up bracket abstraction (`FlatCir -> Pair(Bool, FlatCir)`).
+/// Returns `(false, body)` when `name ∉ body` (zero K-wrapping until needed), or `(true, abstracted)`
+/// producing bit-for-bit identical output to the 5 rules of `src/elab/cir.ts:89-114`.
+raw let rec cir_abstract_one := {name, body} => {
+	let (tag, pay) := body
+	if (tag == "CVar") {
+		if (pay == name) { pair(true, CIR_I) } else { pair(false, body) }
+	} else if (tag == "CApp") {
+		let (bf, bx) := pay
+		let (hf, rf) := cir_abstract_one(name, bf)
+		let (hx, rx) := cir_abstract_one(name, bx)
+		if (not(hf) && not(hx)) {
+			pair(false, body)
+		} else if (not(hf) && rx.fst == "CI") {
+			pair(true, bf)
+		} else {
+			let af := if (hf) { rf } else { cir_app(CIR_K, bf) }
+			let ax := if (hx) { rx } else { cir_app(CIR_K, bx) }
+			let (aft, afpay) := af
+			let (axt, axpay) := ax
+			let (aff, afx) := afpay
+			let (axf, axx) := axpay
+			let af_is_k := aft == "CApp" && aff.fst == "CK"
+			let ax_is_k := axt == "CApp" && axf.fst == "CK"
+			if (af_is_k && axt == "CI") {
+				pair(true, afx)
+			} else if (af_is_k && ax_is_k) {
+				pair(true, cir_app(CIR_K, cir_app(afx, axx)))
 			} else {
-				let af := cir_abstract_name(name, bf)
-				let ax := cir_abstract_name(name, bx)
-				let (aft, afpay) := af
-				let (axt, axpay) := ax
-				let (aff, afx) := afpay
-				let (axf, axx) := axpay
-				let af_is_k := aft == "CApp" && aff.fst == "CK"
-				let ax_is_k := axt == "CApp" && axf.fst == "CK"
-				if (af_is_k && axt == "CI") {
-					afx
-				} else if (af_is_k && ax_is_k) {
-					cir_app(CIR_K, cir_app(afx, axx))
-				} else {
-					cir_app(cir_app(CIR_S, af), ax)
-				}
+				pair(true, cir_app(cir_app(CIR_S, af), ax))
 			}
 		}
-		else { cir_app(CIR_K, body) }
+	} else {
+		pair(false, body)
 	}
+}
+
+/// Abstract a single variable `name` out of a lambda-free `FlatCir` term `body`.
+raw cir_abstract_name :: {name : Tree, body : Tree} -> Tree :=> {
+	let (has_free, res) := cir_abstract_one(name, body)
+	if (has_free) { res } else { cir_app(CIR_K, body) }
+}
 
 // ---- 2. Multi-binder currying & `COLLECT_MIN = 7` balanced-tuple argument collector
 
@@ -169,3 +181,11 @@ raw rec cir_eliminate :: {e : Tree} -> Tree :=> {
 
 /// Canonical `PreCir -> Tree` lowering (exact hash-consed match to `src/elab/cir.ts:coreToTree`).
 raw cir_core_to_tree :: {e : Tree} -> Tree :=> cir_to_tree(cir_eliminate(e))
+
+/// `PreCir -> Ok(Tree) | Err(msg)`: rejects an unresolved name like `cirToTree`'s throw.
+raw cir_core_to_tree_checked :: {e : Tree} -> Tree :=> {
+	let flat := cir_eliminate(e)
+	let fv := cir_first_free_var(flat)
+	if (is_stem(fv)) { pair("Err", raw_append("unresolved free variable ", fv.fst)) }
+	else { pair("Ok", cir_to_tree(flat)) }
+}

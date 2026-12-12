@@ -145,10 +145,95 @@ selected code is exercised and continues search from it. Test the failure
 path too. A forced rebuild or deliberately weakened starting point is a
 useful fixture, insufficient evidence of improvement over the normal build.
 
+### Running the first experiment
+
+On Linux x86-64, build the ordinary compiler and run its acceptance checks
+from the repository root. Use a **new private store** for a new source tree.
+The following commands only change the compiler in the experiment's store.
+
+    scripts/bootstrap.sh --verify-fixpoint
+    scripts/capped.sh python scripts/native-check.py bin/disp-native
+    store=$(mktemp -d)
+    DISP_TIMEOUT=3000 scripts/capped.sh python scripts/native-generation.py --compiler bin/disp-native --store "$store"
+
+The active compiler runs [the Disp driver](scripts/native-generation.disp).
+It profiles linting the frontend and ranks eligible compiler functions by
+cycles. Only functions that ran without trapping are eligible. The driver
+tries one change to the hottest eligible function. It prefers caching
+results for a pure unary function and otherwise tries replacing the
+machine code. Use `--strategy memo` or `--strategy x86` to restrict the
+search to one kind. The driver still selects the target. Allow more time
+for a replacement because both builds run the verifier.
+
+    DISP_TIMEOUT=3000 scripts/capped.sh python scripts/native-generation.py --store "$store" --strategy x86
+
+The [promotion rules](lib/flywheel/generation.disp) apply to both strategies.
+
+* Caching may change exactly one dispatch bit in the executable. Both
+  evaluation workloads must show fewer executions and actual cache hits.
+* For a replacement, [the selector](scripts/native-view.disp) checks the
+  extracted module against the source tree and resolved definitions. It tries
+  a matching accumulator loop, first-order simplification and the original
+  module, in that order. Each choice needs a verified rewrite and a checked
+  x86 translation. The first one that fits goes to measurement. Replay
+  checks the same choice, evidence and compiler bytes. The reference
+  bytes must match the incumbent. Arity and constants must match. The body
+  must fit its original slot. The host checks that the only change is the
+  verified code followed by trap padding. Other code addresses stay fixed.
+* The successor must rebuild itself byte for byte, match the incumbent's
+  core test output and exercise the selected function without trapping.
+  Two directories, tools and flywheel, are reserved for evaluation. Each
+  must produce identical output, win at least four of five alternating
+  timing pairs and have a median successor/incumbent time ratio at most 0.95.
+* The projected savings over 1,000 repetitions of the combined workload
+  must exceed the search cost. Set `--expected-uses` before the run to
+  change this assumption. The result applies only to these lint workloads.
+
+Inspect `$store/active/manifest.json` and the winner's `experiment.json`.
+The following commands run another search from the active compiler and
+then restore its parent. A rejected trial returns a failure status and
+leaves the active link alone. Its observations under `rejected/` exclude
+only that policy and function on that parent. Rollback always goes back
+one accepted generation, even after a rejection.
+
+    DISP_TIMEOUT=3000 scripts/capped.sh python scripts/native-generation.py --store "$store"
+    python scripts/native-generation.py --store "$store" --rollback
+
+[The Python host](scripts/native-generation.py) runs isolated processes,
+reads counters, audits executable bytes, checks the evidence and switches
+the active link under a lock. The initial compiler, runtime tree equality,
+cache invalidation and reference emitter remain trusted. A compiler built
+with `self-build --x86=NAME` writes the raw and checked bodies next to its
+output for the audit. A successful build by itself establishes no speedup.
+
+For diagnostics, `disp test --profile` reports per-test timestamps on
+stderr. `DISP_ELF_PROFILE=1` writes little-endian 64-bit counters to file
+descriptor 3. The first four are emergency sweeps, copying collections,
+peak live nodes observed at collection and cache hits. Each compiler view
+then reports successful executions, inclusive cycles, bump allocations
+and traps. Recycled slots are excluded from the allocation count. Disable
+both options for timings. The library job in the manual Tests workflow
+runs every library suite in a separate process spread across 12 shards.
+
 ### C. Retire the TypeScript optimizer
 
-Move all automatic compilation callers onto the same extraction and
-certification pipeline. Preserve enumeration, equality saturation,
+The automatic compiler, Wasm and x86 optimizers, fast-cache builder and
+meta-optimizer launchers use [the same Disp verifier](lib/flywheel/certified_extract.disp)
+for extraction. It reconstructs the entry and dependencies, checks the
+first-order module and verifies the rewrite. The host still packages
+evidence and compares emitted artifacts. An unchecked bootstrap compilation
+cannot request a kernel certificate by passing a label.
+
+The [local proposer](lib/flywheel/accumulate.disp) recognizes recursive
+unary counting and append-based list reversal. It builds a loop carrying
+the partial result. The [replacement checker](lib/flywheel/cert.disp)
+compares the original and proposed recurrences before installation.
+The offline optimizer measures these candidates even if its static cost
+estimate would discard them. Explicit model runs retain their existing
+proposal and replay order. These two patterns are hand-written. Learning
+a pattern from a successful proposal is still open.
+
+Port the remaining host code for enumeration, equality saturation,
 representation changes, counterexample reuse, template mining, cost models,
 bounded workers, oracle replay and fast-cache construction. Use the graph
 store for content-addressed objects, persistent indexes and provenance.

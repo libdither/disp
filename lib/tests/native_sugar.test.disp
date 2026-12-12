@@ -1,0 +1,61 @@
+open use "../surface.disp"
+open use "../nat.disp"
+open use "../option.disp"
+open use "../result.disp"
+open use raw "../record.disp"
+
+// 1. Block-level let rec (:= and :=>)
+let tri : Nat -> Nat := {n} => {
+	let rec go := {k} => if (k == 0) { 0 } else { k + go(k - 1) }
+	go(n)
+}
+test tri(5) = 15
+
+let fact_local : Nat -> Nat := {n} => {
+	let rec go : {k : Nat} -> Nat :=> if (k == 0) { 1 } else { k * go(k - 1) }
+	go(n)
+}
+test fact_local(5) = 120
+
+// 2. Postfix '?' on Option (inline, let-bound, chained projection, non-tail if)
+let add_opts : Option(Nat) -> Option(Nat) -> Option(Nat) := {a, b} =>
+	Some(a? + b?)
+test add_opts(Some(3), Some(4)) = Some(7)
+test add_opts(None, Some(4)) = None
+test add_opts(Some(3), None) = None
+
+let mul_opts : {a : Option(Nat), b : Option(Nat)} -> Option(Nat) :=> {
+	let x := a?
+	let y := b?
+	Some(x * y)
+}
+test mul_opts(Some(6), Some(7)) = Some(42)
+test mul_opts(Some(6), None) = None
+
+raw export Record.new("Pt", { x : Nat, y : Nat })
+let get_x : Option(Pt) -> Option(Nat) := {p} => Some(p?.x)
+test get_x(Some(Pt.new(9, 2))) = Some(9)
+test get_x(None) = None
+
+let cond_try : Bool -> Option(Nat) -> Option(Nat) := {flag, a} => {
+	let z := if (flag) { a? } else { 10 }
+	Some(z + 1)
+}
+test cond_try(true, Some(5)) = Some(6)
+test cond_try(true, None) = None
+test cond_try(false, None) = Some(11)
+
+// 3. Postfix '?' on Result
+let add_res : Result(Nat, Nat) -> Result(Nat, Nat) -> Result(Nat, Nat) := {a, b} =>
+	Ok(a? + b?)
+test add_res(Ok(10), Ok(20)) = Ok(30)
+test add_res(Err(99), Ok(20)) = Err(99)
+test add_res(Ok(10), Err(77)) = Err(77)
+
+// 4. Nested closure forms its own '?' boundary
+let map_inc : Option(Nat) -> Option(Nat) := {o} => {
+	let inner : Option(Nat) -> Option(Nat) := {v} => Some(v? + 1)
+	inner(o)
+}
+test map_inc(Some(4)) = Some(5)
+test map_inc(None) = None

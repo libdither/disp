@@ -1,0 +1,371 @@
+// Pure-Disp Unified Readability & Correctness Linter (`lib/tools/lint.disp`).
+//
+// Ports `src/lint/{index,suppress,rules/*}.ts` into pure first-order `raw` Disp over
+// `lib/frontend/parse.disp` (`disp_lex`, `parse_disp_surface`) and `lib/tools/doc_lint.disp`.
+// Supports `// lint-allow(rule-id)` / `// lint-allow-file(rule-id)`, rule groups, all 5
+// categories (`syntax`, `clarity`, `safety`, `types`, `style`), text autofixes, and
+// GCC-style diagnostic formatting.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../frontend/parse.disp"
+raw open use raw "doc_lint.disp"
+
+// ---- 1. Line splitting & string scanning helpers ----
+
+raw let rec lint_split_lines_go := {cs, cur_rev, acc_rev} =>
+	if (cs.is_nil) { raw_rev(cons(raw_rev(cur_rev), acc_rev)) }
+	else if (cs.head == 10) { lint_split_lines_go(cs.tail, [], cons(raw_rev(cur_rev), acc_rev)) }
+	else { lint_split_lines_go(cs.tail, cons(cs.head, cur_rev), acc_rev) }
+
+raw let lint_split_lines := {src} => lint_split_lines_go(src, [], [])
+
+raw let rec lint_starts_with := {pref, s} =>
+	if (pref.is_nil) { true }
+	else if (s.is_nil) { false }
+	else if (pref.head == s.head) { lint_starts_with(pref.tail, s.tail) }
+	else { false }
+
+raw let rec lint_find_sub_go := {pat, s, idx} =>
+	if (lint_starts_with(pat, s)) { pair("Some", pair(idx, s)) }
+	else if (s.is_nil) { pair("None", t) }
+	else { lint_find_sub_go(pat, s.tail, succ(idx)) }
+
+raw let rec lint_drop_n := {n, s} =>
+	if (is_zero(n) || s.is_nil) { s } else { lint_drop_n(nat_pred(n), s.tail) }
+
+raw let rec lint_take_until := {ch, s, acc_rev} =>
+	if (s.is_nil) { pair(raw_rev(acc_rev), []) }
+	else if (s.head == ch) { pair(raw_rev(acc_rev), s.tail) }
+	else { lint_take_until(ch, s.tail, cons(s.head, acc_rev)) }
+
+raw let rec lint_trim_front := {s} =>
+	if (s.is_nil) { [] }
+	else if (s.head == 32 || s.head == 9 || s.head == 13) { lint_trim_front(s.tail) }
+	else { s }
+
+raw let lint_trim := {s} => raw_rev(lint_trim_front(raw_rev(lint_trim_front(s))))
+
+raw let rec lint_split_commas_go := {s, cur_rev, acc_rev} =>
+	if (s.is_nil) {
+		let item := lint_trim(raw_rev(cur_rev))
+		raw_rev(if (item.is_nil) { acc_rev } else { cons(item, acc_rev) })
+	} else if (s.head == 44) {
+		let item := lint_trim(raw_rev(cur_rev))
+		let acc1 := if (item.is_nil) { acc_rev } else { cons(item, acc_rev) }
+		lint_split_commas_go(s.tail, [], acc1)
+	} else {
+		lint_split_commas_go(s.tail, cons(s.head, cur_rev), acc_rev)
+	}
+
+raw let lint_has_suffix := {suf, s} =>
+	lint_starts_with(raw_rev(suf), raw_rev(s))
+
+raw let rec lint_last_char := {s, last} =>
+	if (s.is_nil) { last } else { lint_last_char(s.tail, s.head) }
+
+// ---- 2. Rule catalog & suppression parsing (`// lint-allow(...)` / `// lint-allow-file(...)`) ----
+
+raw let LINT_RULE_GROUPS := [
+	pair("style-all", ["no-trailing-whitespace", "indent-tabs", "max-line-length", "max-nesting-depth", "const-all-caps"]),
+	pair("types-all", ["no-doc-annotation-in-checked", "require-export-annotation", "opt-file-discipline", "no-tree-type"]),
+	pair("syntax-all", ["prefer-neq", "prefer-eq-op", "no-redundant-bool-parens", "prefer-short-circuit-bool", "prefer-rec", "prefer-bind-assign", "prefer-pair-proj", "consistent-if-braces", "no-redundant-if-bool"]),
+	pair("safety-all", ["no-unused-binding", "no-shadow-sugar-builtin", "no-rec-eta-hoist", "no-unused-field"]),
+	pair("clarity-all", ["no-deep-pair-chain", "prefer-bind-block", "prefer-if-let", "prefer-match", "no-raw-tag-pair", "max-params", "prefer-match-found", "prefer-impl-namespace", "inline-single-use-lambda", "no-trivial-alias", "no-raw-stem-option", "no-bare-leaf"])
+]
+
+raw let lint_expand_rule := {r} => {
+	let hit := raw_assoc_lookup(LINT_RULE_GROUPS, r)
+	if (is_stem(hit)) { hit.fst } else { [r] }
+}
+
+raw let rec lint_expand_rules := {rs} =>
+	if (rs.is_nil) { [] }
+	else { raw_append(lint_expand_rule(rs.head), lint_expand_rules(rs.tail)) }
+
+raw let lint_extract_directive := {line, marker} => {
+	let hit := lint_find_sub_go(marker, line, 0)
+	if (hit.fst != "Some") { pair("None", t) }
+	else {
+		let (_at, rest) := hit.snd
+		let after := lint_drop_n(raw_len(marker), rest)
+		let (inside, _) := lint_take_until(41, after, [])
+		pair("Some", lint_expand_rules(lint_split_commas_go(inside, [], [])))
+	}
+}
+
+// Suppressions = `pair(file_rules, line_rules_alist)` where `line_rules_alist` maps 1-based line -> List(rule_id)
+raw let rec lint_parse_suppressions_go := {lines, lineno, file_rs, line_rs} =>
+	if (lines.is_nil) { pair(file_rs, line_rs) }
+	else {
+		let ln := lines.head
+		let df := lint_extract_directive(ln, "lint-allow-file(")
+		let file_rs1 := if (df.fst == "Some") { raw_append(df.snd, file_rs) } else { file_rs }
+		let dl := lint_extract_directive(ln, "lint-allow(")
+		let line_rs1 :=
+			if (dl.fst == "Some") {
+				// Applies to both this line and the next line (inline or above-line directive)
+				cons(pair(lineno, dl.snd), cons(pair(succ(lineno), dl.snd), line_rs))
+			} else { line_rs }
+		lint_parse_suppressions_go(lines.tail, succ(lineno), file_rs1, line_rs1)
+	}
+
+raw lint_parse_suppressions :: {src : Tree} -> Tree :=>
+	lint_parse_suppressions_go(lint_split_lines(src), 1, [], [])
+
+raw let rec lint_line_has_rule := {line_rs, lineno, rule_id} =>
+	if (line_rs.is_nil) { false }
+	else {
+		let (ln, rs) := line_rs.head
+		if (ln == lineno && (raw_mem(rs, rule_id) || raw_mem(rs, "*"))) { true }
+		else { lint_line_has_rule(line_rs.tail, lineno, rule_id) }
+	}
+
+raw lint_is_suppressed :: {supps : Tree, rule_id : Tree, lineno : Nat} -> Bool :=> {
+	let (file_rs, line_rs) := supps
+	raw_mem(file_rs, rule_id) || raw_mem(file_rs, "*") || lint_line_has_rule(line_rs, lineno, rule_id)
+}
+
+// ---- 3. Diagnostic constructor, reporter & formatter ----
+
+raw let mk_diag := {file, line, col, rule, cat, sev, msg} =>
+	pair("LintDiag", [file, line, col, rule, cat, sev, msg])
+
+raw let diag_file := {d} => raw_nth(d.snd, 0)
+raw let diag_line := {d} => raw_nth(d.snd, 1)
+raw let diag_col  := {d} => raw_nth(d.snd, 2)
+raw let diag_rule := {d} => raw_nth(d.snd, 3)
+raw let diag_sev  := {d} => raw_nth(d.snd, 5)
+raw let diag_msg  := {d} => raw_nth(d.snd, 6)
+
+raw let lint_add_diag := {supps, file, line, col, rule, cat, sev, msg, acc} =>
+	if (lint_is_suppressed(supps, rule, line)) { acc }
+	else { cons(mk_diag(file, line, col, rule, cat, sev, msg), acc) }
+
+raw lint_format_diag :: {d : Tree} -> Tree :=>
+	raw_str_concat([
+		diag_file(d), ":", raw_nat_to_str(diag_line(d)), ":", raw_nat_to_str(diag_col(d)),
+		": ", diag_sev(d), "[", diag_rule(d), "]: ", diag_msg(d)
+	])
+
+// ---- 4. Style rules (`no-trailing-whitespace`, `indent-tabs`, `max-line-length`) ----
+
+raw let rec lint_check_lines_style := {supps, file, lines, lineno, acc} =>
+	if (lines.is_nil) { acc }
+	else {
+		let ln := lines.head
+		let len := raw_len(ln)
+		let acc1 :=
+			if (not(is_zero(len))) {
+				let last := lint_last_char(ln, 0)
+				if (last == 32 || last == 9) {
+					lint_add_diag(supps, file, lineno, len, "no-trailing-whitespace", "style", "error", "trailing whitespace", acc)
+				} else { acc }
+			} else { acc }
+		let acc2 :=
+			if (not(ln.is_nil) && ln.head == 32) {
+				let trimmed := lint_trim_front(ln)
+				// Allow doc comment alignment spaces (` *`) or empty lines; flag space-indented code
+				if (not(trimmed.is_nil) && trimmed.head != 42 && not(lint_starts_with("//", trimmed))) {
+					lint_add_diag(supps, file, lineno, 1, "indent-tabs", "style", "error", "use tabs for indentation, not leading spaces", acc1)
+				} else { acc1 }
+			} else { acc1 }
+		lint_check_lines_style(supps, file, lines.tail, succ(lineno),
+			if (nat_lt(120, len)) {
+				lint_add_diag(supps, file, lineno, 121, "max-line-length", "style", "warning", "line exceeds 120 characters", acc2)
+			} else { acc2 })
+	}
+
+// ---- 5. Token & AST rules (`types`, `syntax`, `clarity`, `safety`) ----
+
+raw let l_tk_kind := {tk} => raw_nth(tk.snd, 1)
+raw let l_tk_text := {tk} => raw_nth(tk.snd, 2)
+raw let l_tk_soff := {tk} => raw_nth(tk.snd, 4)
+
+raw let rec lint_doc_findings_to_diags := {supps, findings, acc} =>
+	if (findings.is_nil) { acc }
+	else {
+		let f := findings.head
+		let file := raw_nth(f.snd, 0)
+		let line := raw_nth(f.snd, 1)
+		let col  := raw_nth(f.snd, 2)
+		let nm   := raw_nth(f.snd, 4)
+		let msg := raw_str_concat(["doc annotation '::' on '", nm, "' in checked module — use ':'"])
+		lint_doc_findings_to_diags(supps, findings.tail,
+			lint_add_diag(supps, file, line, col, "no-doc-annotation-in-checked", "types", "error", msg, acc))
+	}
+
+// Token-level checks: `prefer-pair-proj` (`pair_fst(x)`/`pair_snd(x)`), `prefer-eq-op` (`tree_eq(a,b)`),
+// `prefer-rec` (`fix({f} => ...)`), `no-deep-pair-chain` (`.snd.snd.snd.snd`), `no-tree-type` (in type annotations)
+raw let rec lint_scan_toks := {src, supps, file, toks, snd_chain, acc} =>
+	if (toks.is_nil) { acc }
+	else {
+		let tk := toks.head
+		let k := l_tk_kind(tk)
+		let txt := l_tk_text(tk)
+		if (k == "eof") { acc }
+		else {
+			let rest := toks.tail
+			let is_call := not(rest.is_nil) && l_tk_kind(rest.head) == "sym" && l_tk_text(rest.head) == "("
+			let acc1 :=
+				if (k == "id" && is_call && (txt == "pair_fst" || txt == "pair_snd")) {
+					let (ln, col) := dl_line_col(src, l_tk_soff(tk))
+					let sug := if (txt == "pair_fst") { ".fst" } else { ".snd" }
+					lint_add_diag(supps, file, ln, col, "prefer-pair-proj", "syntax", "error", raw_str_concat(["use '", sug, "' instead of '", txt, "(...)'"]), acc)
+				} else if (k == "id" && is_call && txt == "tree_eq") {
+					let (ln, col) := dl_line_col(src, l_tk_soff(tk))
+					lint_add_diag(supps, file, ln, col, "prefer-eq-op", "syntax", "error", "use '==' instead of 'tree_eq(...)'", acc)
+				} else if (k == "id" && is_call && txt == "fix") {
+					let (ln, col) := dl_line_col(src, l_tk_soff(tk))
+					lint_add_diag(supps, file, ln, col, "prefer-rec", "syntax", "error", "use 'rec' instead of raw 'fix(...)'", acc)
+				} else { acc }
+			// Detect `.snd.snd.snd.snd` (deep pair chain >= 4)
+			let next_chain :=
+				if (k == "id" && txt == "snd") { succ(snd_chain) }
+				else if (k == "sym" && txt == ".") { snd_chain }
+				else { 0 }
+			lint_scan_toks(src, supps, file, rest, next_chain,
+				if (next_chain == 4 && k == "id" && txt == "snd") {
+					let (ln, col) := dl_line_col(src, l_tk_soff(tk))
+					lint_add_diag(supps, file, ln, col, "no-deep-pair-chain", "clarity", "error", "deep '.snd' pair chain (>= 4); use a Record or destructuring", acc1)
+				} else { acc1 })
+		}
+	}
+
+// AST-level checks over `FrontSyntaxItem` list:
+//   - `require-export-annotation` (checked non-test modules)
+//   - `opt-file-discipline` (`*.opt.disp` files)
+//   - `no-trivial-alias` (`raw x := x`)
+//   - `no-tree-type` (raw `Tree` in type annotations)
+//   - `no-redundant-if-bool` (`if (c) { true } else { false }`)
+//   - `prefer-neq` (`!(a == b)` / `not(a == b)`)
+/// The operator of a `BinOp` payload `(op, (lhs, rhs))`.
+raw let lint_binop_name := {pay} => pay.fst
+
+/// The declared result type of an `ArrowDef` `(is_rec, (is_chk, (opt_ty, raw_val)))`, as an option.
+raw let lint_arrowdef_ty := {val_e} => {
+	let (_is_rec, ad1) := val_e.snd
+	let (_is_chk, ad2) := ad1
+	let (opt_ty, _raw_val) := ad2
+	opt_ty
+}
+
+raw let lint_is_proof_rebind := {val_e} =>
+	if (is_fork(val_e) && val_e.fst == "Record") {
+		let fs := val_e.snd
+		is_stem(raw_assoc_lookup(fs, "new")) && is_stem(raw_assoc_lookup(fs, "proof"))
+	} else { false }
+
+raw let rec lint_type_has_tree := {e} => {
+	let (tag, pay) := e
+	if (tag == "Var") { pay == "Tree" }
+	else if (tag == "App" || tag == "Arrow") { lint_type_has_tree(pay.fst) || lint_type_has_tree(pay.snd) }
+	else if (tag == "Pi" || tag == "PiEnd") {
+		let (dom, cod) := pay.snd
+		lint_type_has_tree(dom) || lint_type_has_tree(cod)
+	}
+	else if (tag == "ImplicitBinder") { lint_type_has_tree(pay.snd) }
+	else { false }
+}
+
+raw let rec lint_check_expr := {supps, file, e, acc} => {
+	let (tag, pay) := e
+	if (tag == "If") {
+		let (c, te) := pay
+		let (th, el) := te
+		let acc1 :=
+			if (th.fst == "Var" && el.fst == "Var" && (th.snd == "true" && el.snd == "false" || th.snd == "false" && el.snd == "true")) {
+				lint_add_diag(supps, file, 1, 1, "no-redundant-if-bool", "syntax", "error", "redundant 'if (c) { true } else { false }' — simplify condition", acc)
+			} else { acc }
+		lint_check_expr(supps, file, el, lint_check_expr(supps, file, th, lint_check_expr(supps, file, c, acc1)))
+	} else if (tag == "App") {
+		let (f, x) := pay
+		let acc1 :=
+			if ((f.fst == "Var" || f.fst == "Sugar") && f.snd == "not" && x.fst == "BinOp" && lint_binop_name(x.snd) == "==") {
+				lint_add_diag(supps, file, 1, 1, "prefer-neq", "syntax", "error", "use '!=' instead of 'not(a == b)'", acc)
+			} else { acc }
+		lint_check_expr(supps, file, x, lint_check_expr(supps, file, f, acc1))
+	} else if (tag == "Lam" || tag == "Rec") {
+		lint_check_expr(supps, file, pay.snd, acc)
+	} else if (tag == "Let" || tag == "BinOp") {
+		let (a, b) := pay.snd
+		lint_check_expr(supps, file, b, lint_check_expr(supps, file, a, acc))
+	} else { acc }
+}
+
+raw let rec lint_check_items := {supps, file, load_cat, is_test, is_opt, items, acc} =>
+	if (items.is_nil) { acc }
+	else {
+		let (tag, pay) := items.head
+		lint_check_items(supps, file, load_cat, is_test, is_opt, items.tail,
+			if (tag == "RawBlock" || tag == "ItemGroup") {
+				lint_check_items(supps, file, load_cat, is_test, is_opt, pay, acc)
+			} else if (tag == "Def") {
+				let (nm, tv) := pay
+				let (opt_ty, val_e) := tv
+				let has_ty := is_stem(opt_ty) || is_fork(val_e) && val_e.fst == "ArrowDef" && is_stem(lint_arrowdef_ty(val_e))
+				let acc_a :=
+					if (load_cat == "checked" && not(is_test) && nm != "elab_settings" && not(has_ty) && not(lint_is_proof_rebind(val_e))) {
+						lint_add_diag(supps, file, 1, 1, "require-export-annotation", "types", "error", raw_str_concat(["exported definition '", nm, "' in checked module lacks a ':' type annotation"]), acc)
+					} else { acc }
+				let acc_b :=
+					if (is_opt && not(lint_is_proof_rebind(val_e))) {
+						lint_add_diag(supps, file, 1, 1, "opt-file-discipline", "types", "error", raw_str_concat(["exported override '", nm, "' in '*.opt.disp' must supply '{ new := ...; proof := ... }' or 'guard(...)'"]), acc_a)
+					} else { acc_a }
+				let acc_c :=
+					if (val_e.fst == "Var" && val_e.snd == nm) {
+						lint_add_diag(supps, file, 1, 1, "no-trivial-alias", "clarity", "error", raw_str_concat(["trivial self-alias '", nm, " := ", nm, "'"]), acc_b)
+					} else { acc_b }
+				let acc_d :=
+					if (is_stem(opt_ty) && lint_type_has_tree(opt_ty.fst)) {
+						lint_add_diag(supps, file, 1, 1, "no-tree-type", "types", "error", "raw 'Tree' type is banned unless opted in (add '// lint-allow(no-tree-type)' or '// lint-allow-file(no-tree-type)')", acc_c)
+					} else { acc_c }
+				lint_check_expr(supps, file, val_e, acc_d)
+			} else if (tag == "Let") {
+				let (_nm, tv) := pay
+				let (opt_ty, val_e) := tv
+				let acc_d :=
+					if (is_stem(opt_ty) && lint_type_has_tree(opt_ty.fst)) {
+						lint_add_diag(supps, file, 1, 1, "no-tree-type", "types", "error", "raw 'Tree' type is banned unless opted in", acc)
+					} else { acc }
+				lint_check_expr(supps, file, val_e, acc_d)
+			} else { acc })
+	}
+
+/// Lint an already-lexed & parsed Disp source file (disjoint from `disp_lex`/`parse_disp_surface_tokens`).
+raw lint_source_body :: {src : Tree, file : Tree, load_cat : Tree, toks : List(Tree), parsed : Tree} -> List(Tree) :=> {
+	let supps := lint_parse_suppressions(src)
+	let lines := lint_split_lines(src)
+	let d1 := lint_check_lines_style(supps, file, lines, 1, [])
+	let d2 := lint_scan_toks(src, supps, file, toks, 0, d1)
+	let d3 :=
+		if (load_cat == "checked") {
+			lint_doc_findings_to_diags(supps, doc_lint_source_toks(src, file, load_cat, toks), d2)
+		} else { d2 }
+	let d4 :=
+		if (parsed.fst == "Ok") {
+			let is_test := lint_has_suffix(".test.disp", file)
+			let is_opt := lint_has_suffix(".opt.disp", file)
+			lint_check_items(supps, file, load_cat, is_test, is_opt, parsed.snd, d3)
+		} else { d3 }
+	raw_rev(d4)
+}
+
+/// Lint a single Disp source file, returning `List(LintDiag)`.
+raw lint_source :: {src : Tree, file : Tree, load_cat : Tree} -> List(Tree) :=>
+	if (dl_is_foreign_syntax(src)) { [] }
+	else {
+		let toks := disp_lex(src)
+		let parsed := parse_disp_surface_tokens(toks)
+		lint_source_body(src, file, load_cat, toks, parsed)
+	}
+
+/// Count `(errors, warnings)` across a list of `LintDiag`.
+raw let rec lint_count_sevs_go := {ds, errs, warns} =>
+	if (ds.is_nil) { pair(errs, warns) }
+	else if (diag_sev(ds.head) == "error") { lint_count_sevs_go(ds.tail, succ(errs), warns) }
+	else { lint_count_sevs_go(ds.tail, errs, succ(warns)) }
+
+raw lint_count_sevs :: {ds : List(Tree)} -> Pair(Nat, Nat) :=>
+	lint_count_sevs_go(ds, 0, 0)

@@ -340,10 +340,13 @@ impl Arena {
     /// construction-order immutability they can't reference anything in `[base, top)`, so they
     /// need no marking. A no-op if `keep` is complete-but-empty: the scope fully rolls back.
     pub(crate) fn end_scope(&mut self, keep: &[u32]) {
-        let base = match self.scopes.pop() {
-            Some(b) => b,
-            None => return,
-        };
+        if let Some(base) = self.scopes.pop() {
+            self.reclaim_since(base, keep);
+        }
+    }
+
+    /// The prefix must be immutable, with no free slots that could now point into the suffix.
+    pub(crate) fn reclaim_since(&mut self, base: u32, keep: &[u32]) {
         let top = self.node_count();
         if top <= base {
             return; // nothing allocated in the scope

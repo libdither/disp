@@ -5,7 +5,7 @@
 ///   - `lib/frontend/frontend.disp` (`ModArt` with transitive `art_core_map`)
 ///   - `lib/flywheel/core_extract.disp` (`core_extract_from_art_arity` -> `(rawFoMod, optFoMod, provenance)`)
 ///   - `lib/wasm/fo_compiler.disp` (`Fo.compile_mod_tce`, `Fo.verify_core_mod`, `Fo.verify_opt_mod`)
-///   - `lib/frontend/bracket.disp` (`cir_core_to_tree` for zero-trust grounding)
+///   - `lib/frontend/bracket.disp` (`cir_core_to_tree_checked` for zero-trust grounding)
 ///
 /// Reuses process-cached Stage-1 `core_extract_from_art_arity` (native x86-64 when already
 /// bootstrapped/requested, Cranelift Wasm-0 by default on `wasm-eval`, or interpreted Disp
@@ -60,10 +60,9 @@ import {
 } from "./ast.js"
 import {
   autoCompileDispFiles,
-  encodeCoreExprToDisp,
+  checkExtraction,
   loadFoKernelCertHarness,
   verifyAutoCompiledDefStructural,
-  type AutoCompiledDef,
   type FoExpr,
   type FoFunc,
   type FoKernelCertHarness,
@@ -107,6 +106,7 @@ const PURE_WASM_SEED_FILES = [
 ] as const
 
 const PURE_CERT_HARNESS_SEED_FILES = [
+  "lib/flywheel/certified_extract.disp",
   "core/kernel.lock.json",
   "lib/surface.disp",
   "lib/wasm/fo_compiler.disp",
@@ -632,7 +632,7 @@ interface CachedPureRuntime {
   hotFrontendWasm: Array<{ name: string; arity: number; wasmModule: WModule }>
 }
 
-type CertifiedHarnessKey = "cirCoreToTreeFn" | "verifyCoreModFn" | "verifyOptModFn" | "compileModTceFn"
+type CertifiedHarnessKey = "cirCoreToTreeCheckedFn" | "verifyCoreModFn" | "verifyOptModFn" | "compileModTceFn"
 
 interface CertifiedHarnessViewMeta {
   key: CertifiedHarnessKey
@@ -642,7 +642,7 @@ interface CertifiedHarnessViewMeta {
 
 interface CachedPureCertHarness {
   bundleDag: TreeConstPayload
-  keys: readonly (keyof Omit<FoKernelCertHarness, "session"> | "cirCoreToTreeFn")[]
+  keys: readonly (keyof Omit<FoKernelCertHarness, "session"> | "cirCoreToTreeCheckedFn")[]
   certifiedViews?: CertifiedHarnessViewMeta[]
 }
 
@@ -969,6 +969,7 @@ const CERT_HARNESS_KEYS = [
   "certifyCoreLoweringFn",
   "certifyPassesFn",
   "certifyAllFn",
+  "certifyExtractionFn",
   "verifyCoreModFn",
   "verifyOptModFn",
   "certifyFn1",
@@ -984,12 +985,12 @@ const CERT_HARNESS_KEYS = [
   "certifyMod3",
   "certifyMod4",
   "certifyMod4P3",
-  "cirCoreToTreeFn",
+  "cirCoreToTreeCheckedFn",
 ] as const
 
 export interface PureWasmCertHarness {
   fo: FoKernelCertHarness
-  cirCoreToTreeFn: number
+  cirCoreToTreeCheckedFn: number
 }
 
 let buildingCertViews = false
@@ -1012,15 +1013,15 @@ function hydratePureCertHarnessBundle(
     )
     if (hs.length < cached.keys.length) return null
     const fo: Record<string, unknown> = { session: certSession }
-    let cirCoreToTreeFn = 0
+    let cirCoreToTreeCheckedFn = 0
     for (let i = 0; i < cached.keys.length; i++) {
       const k = cached.keys[i]!
-      if (k === "cirCoreToTreeFn") cirCoreToTreeFn = hs[i]!
+      if (k === "cirCoreToTreeCheckedFn") cirCoreToTreeCheckedFn = hs[i]!
       else fo[k] = hs[i]!
     }
     const harness: PureWasmCertHarness = {
       fo: fo as unknown as FoKernelCertHarness,
-      cirCoreToTreeFn,
+      cirCoreToTreeCheckedFn,
     }
     if (
       allowRegisterCertified
@@ -1030,7 +1031,7 @@ function hydratePureCertHarnessBundle(
     ) {
       for (let i = 0; i < cached.certifiedViews.length; i++) {
         const v = cached.certifiedViews[i]!
-        const specH = v.key === "cirCoreToTreeFn" ? cirCoreToTreeFn : harness.fo[v.key]
+        const specH = v.key === "cirCoreToTreeCheckedFn" ? cirCoreToTreeCheckedFn : harness.fo[v.key]
         const progH = hs[cached.keys.length + i]!
         certSession.registerWasmMorphism(specH, progH, v.arity, "kernel-certified")
       }
@@ -1042,9 +1043,9 @@ function hydratePureCertHarnessBundle(
 }
 
 /// Non-circularly certify pure-Disp Wasm-0 views for the structural certifier's own hot entrypoints
-/// (`cir_core_to_tree`, `Fo.verify_opt_mod`, `Fo.compile_mod_tce`, `Fo.verify_core_mod`) under
+/// (`cir_core_to_tree_checked`, `Fo.verify_opt_mod`, `Fo.compile_mod_tce`, `Fo.verify_core_mod`) under
 /// `strictKernel: true`. Each view is verified BEFORE it is registered so no view ever participates
-/// in certifying itself, and every CoreExpr handle is grounded via pure-Disp `cir_core_to_tree`.
+/// in certifying itself, and every CoreExpr handle is grounded via pure-Disp `cir_core_to_tree_checked`.
 function buildNonCircularCertifiedHarnessViews(
   certSession: WasmEvalSession,
   rawHarness: PureWasmCertHarness,
@@ -1058,34 +1059,32 @@ function buildNonCircularCertifiedHarnessViews(
   const compSess = wasmEvalBackend.createSession()
   try {
     const xferMemo = new Map<number, number>()
-    const verifiedHandleCache = new Set<string>()
     const eq = (a: number, b: number) =>
       certSession.equal ? certSession.equal(a, b) : certSession.dumpTernary(a) === certSession.dumpTernary(b)
 
-    // Step 1: Certify `cir_core_to_tree` with 0 morphisms registered (100% pure Tier-0!)
+    // Step 1: Certify `cir_core_to_tree_checked` with 0 morphisms registered (100% pure Tier-0!)
     const cirRes = pureCompileDispFiles(compSess, [join(repoRoot, "lib/frontend/bracket.disp")], {
       raw: true,
-      filterNames: new Set(["cir_core_to_tree"]),
+      filterNames: new Set(["cir_core_to_tree_checked"]),
       repoRoot,
     })
-    const cirDef = cirRes.compiled.find(c => c.name === "cir_core_to_tree")
+    const cirDef = cirRes.compiled.find(c => c.name === "cir_core_to_tree_checked")
     if (cirDef) {
       const cvCir = verifyPureWasmStructural(compSess, certSession, rawHarness, cirDef, {
         xferMemo,
-        verifiedHandleCache,
       })
       const cEntryCir = xferMemo.get(cirDef.handle)
-      if (cvCir.ok && cvCir.certKind === "kernel-certified" && cEntryCir !== undefined && eq(cEntryCir, rawHarness.cirCoreToTreeFn)) {
+      if (cvCir.ok && cvCir.certKind === "kernel-certified" && cEntryCir !== undefined && eq(cEntryCir, rawHarness.cirCoreToTreeCheckedFn)) {
         const progH = buildWModule(certSession, cirDef.wasmModule)
-        if (certSession.registerWasmMorphism(rawHarness.cirCoreToTreeFn, progH, cirDef.arity, "kernel-certified")) {
-          views.push({ key: "cirCoreToTreeFn", name: cirDef.name, arity: cirDef.arity })
+        if (certSession.registerWasmMorphism(rawHarness.cirCoreToTreeCheckedFn, progH, cirDef.arity, "kernel-certified")) {
+          views.push({ key: "cirCoreToTreeCheckedFn", name: cirDef.name, arity: cirDef.arity })
           progHandles.push(progH)
         }
       }
     }
 
     // Steps 2-4: Compile `Fo.verify_opt_mod`, `Fo.compile_mod_tce`, `Fo.verify_core_mod` and certify
-    // each one non-circularly (BEFORE registering it) with pure-Disp `cir_core_to_tree` grounding +
+    // each one non-circularly (BEFORE registering it) with pure-Disp `cir_core_to_tree_checked` grounding +
     // `Fo.verify_core_mod` + `Fo.verify_opt_mod` + `Fo.compile_mod_tce` bit-for-bit equality!
     const foAuto = autoCompileDispFiles(compSess, [join(repoRoot, "lib/wasm/fo_compiler.disp")], {
       raw: false,
@@ -1093,33 +1092,7 @@ function buildNonCircularCertifiedHarnessViews(
     })
     const autoByName = new Map(foAuto.compiled.map(c => [c.name, c]))
     const autoXfer = new Map<number, number>()
-    const autoVerified = new Set<number>()
-    const pureGrounded = new Set<number>()
-
-    const verifyPureGround = (def: AutoCompiledDef): boolean => {
-      const prov = def.provenance
-      if (!prov) return false
-      const entrySpec = prov.fnSpecs[prov.rawFoModule.entry]
-      if (!entrySpec || entrySpec.kind !== "top") return false
-      const checkOne = (srcH: number, cir: Parameters<typeof encodeCoreExprToDisp>[2]): boolean => {
-        if (pureGrounded.has(srcH)) return true
-        const dstH = autoXfer.get(srcH) ?? loadTreeDag(certSession, dumpTreeDag(compSess, srcH, 0), certSession.leaf())
-        autoXfer.set(srcH, dstH)
-        const cirH = encodeCoreExprToDisp(compSess, certSession, cir, autoXfer)
-        const rebuilt = certSession.apply(rawHarness.cirCoreToTreeFn, cirH)
-        if (!eq(rebuilt, dstH)) return false
-        pureGrounded.add(srcH)
-        return true
-      }
-      if (!checkOne(def.handle, entrySpec.cir)) return false
-      for (const h of prov.usedHandles) {
-        const info = foAuto.coreByHandle.get(h)
-        if (!info || !checkOne(h, info.cir)) return false
-      }
-      return true
-    }
-
-    const ladder: ReadonlyArray<{ name: string; key: Exclude<CertifiedHarnessKey, "cirCoreToTreeFn"> }> = [
+    const ladder: ReadonlyArray<{ name: string; key: Exclude<CertifiedHarnessKey, "cirCoreToTreeCheckedFn"> }> = [
       { name: "Fo.verify_opt_mod", key: "verifyOptModFn" },
       { name: "Fo.compile_mod_tce", key: "compileModTceFn" },
       { name: "Fo.verify_core_mod", key: "verifyCoreModFn" },
@@ -1127,7 +1100,6 @@ function buildNonCircularCertifiedHarnessViews(
     for (const { name, key } of ladder) {
       const def = autoByName.get(name)
       if (!def) continue
-      if (!verifyPureGround(def)) continue
       const cv = verifyAutoCompiledDefStructural(
         compSess,
         certSession,
@@ -1135,7 +1107,6 @@ function buildNonCircularCertifiedHarnessViews(
         def,
         foAuto.coreByHandle,
         autoXfer,
-        autoVerified,
       )
       if (!cv.ok) continue
       const expectedSpecH = rawHarness.fo[key]
@@ -1156,7 +1127,7 @@ function buildNonCircularCertifiedHarnessViews(
   return { views, progHandles }
 }
 
-/// Load `FoKernelCertHarness` (`lib/wasm/fo_compiler.disp`) + pure-Disp `cir_core_to_tree`
+/// Load `FoKernelCertHarness` (`lib/wasm/fo_compiler.disp`) + pure-Disp `cir_core_to_tree_checked`
 /// (`lib/frontend/bracket.disp`) into `certSession`, caching the DAG-shared bundle per process
 /// and on disk (`.disp-cache/x86-bootstrap/pure-cert-harness-<sha>.json`).
 export function loadPureWasmCertHarness(
@@ -1197,20 +1168,20 @@ export function loadPureWasmCertHarness(
 
   const fo = loadFoKernelCertHarness(certSession)
   const cirDecls = parseProgram(
-    `open use raw "${join(key, "lib/frontend/bracket.disp")}"\n_cir_core_to_tree := cir_core_to_tree\n`,
+    `open use raw "${join(key, "lib/frontend/bracket.disp")}"\n_cir_core_to_tree_checked := cir_core_to_tree_checked\n`,
     join(key, "_pure_wasm_cert_cir.disp"),
     { session: certSession as unknown as Session<Tree> },
   )
-  const cirCoreToTreeFn = cirDecls.find(
-    (d): d is Extract<Decl, { kind: "Def" }> => d.kind === "Def" && d.name === "_cir_core_to_tree",
+  const cirCoreToTreeCheckedFn = cirDecls.find(
+    (d): d is Extract<Decl, { kind: "Def" }> => d.kind === "Def" && d.name === "_cir_core_to_tree_checked",
   )!.tree as unknown as number
 
-  const rawHarness: PureWasmCertHarness = { fo, cirCoreToTreeFn }
+  const rawHarness: PureWasmCertHarness = { fo, cirCoreToTreeCheckedFn }
   const certified = allowAccel
     ? buildNonCircularCertifiedHarnessViews(certSession, rawHarness, key)
     : { views: [] as CertifiedHarnessViewMeta[], progHandles: [] as number[] }
 
-  const baseHandles = CERT_HARNESS_KEYS.map(k => (k === "cirCoreToTreeFn" ? cirCoreToTreeFn : fo[k]))
+  const baseHandles = CERT_HARNESS_KEYS.map(k => (k === "cirCoreToTreeCheckedFn" ? cirCoreToTreeCheckedFn : fo[k]))
   const allHandles = [...baseHandles, ...certified.progHandles]
   let listH = certSession.leaf()
   for (let i = allHandles.length - 1; i >= 0; i--) listH = certSession.fork(allHandles[i]!, listH)
@@ -1249,13 +1220,7 @@ export interface PureWasmStructuralCertResult {
   ms: number
 }
 
-/// CompCert-style O(|AST|) zero-trust structural certification for any Wasm view produced by
-/// pure-Disp `lib/flywheel/core_extract.disp` (ZERO TS `extractFoModule` or `coreToTree`!):
-///   1. Re-verifies `cir_core_to_tree(entryCir) === entryHandle` and every `(h, cir)` in `known_map`.
-///   2. Runs kernel-proved `Fo.verify_core_mod` (all 19 proved extraction rules).
-///   3. Runs kernel-proved `Fo.verify_opt_mod` (all 6 proved FO_IR optimization rules).
-///   4. Runs kernel-proved `Fo.compile_mod_tce(optFoModH)` and verifies bit-for-bit equality
-///      (`===`) against `buildWModule(certSession, wasmModule)`!
+/// Verify extraction in Disp and compare the exact Wasm module against Fo.compile_mod_tce.
 export function verifyPureWasmStructural(
   compileSession: Session<number>,
   certSession: WasmEvalSession,
@@ -1270,13 +1235,11 @@ export function verifyPureWasmStructural(
   },
   opts: {
     xferMemo?: Map<number, number>
-    verifiedHandleCache?: Set<string>
   } = {},
 ): PureWasmStructuralCertResult {
   const t0 = performance.now()
   const sameSession = (compileSession as unknown) === (certSession as unknown)
   const xferMemo = opts.xferMemo ?? new Map<number, number>()
-  const verifiedCache = opts.verifiedHandleCache ?? new Set<string>()
 
   let cEntry: number
   let cRaw: number
@@ -1326,79 +1289,13 @@ export function verifyPureWasmStructural(
     }
   }
 
-  const leaf = certSession.leaf()
   const eq = (a: number, b: number) =>
     certSession.equal ? certSession.equal(a, b) : certSession.dumpTernary(a) === certSession.dumpTernary(b)
 
-  // Unpack `provenance = (known_map, (peer_table, (spec_table, (as_opt, (fn_specs, remap)))))`
-  const p0 = certSession.classify!(cProv)
-  if (p0.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-  const knownMapH = p0.left
-  const p1 = certSession.classify!(p0.right)
-  if (p1.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-  const peerTableH = p1.left
-  const p2 = certSession.classify!(p1.right)
-  if (p2.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-  const specTableH = p2.left
-  const p3 = certSession.classify!(p2.right)
-  if (p3.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-  const asOptH = p3.left
-  const p4 = certSession.classify!(p3.right)
-  if (p4.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-  const fnSpecsH = p4.left
-  const remapH = p4.right
+  const checked = checkExtraction(certSession, harness.fo.certifyExtractionFn, cEntry, cRaw, cOpt, cProv)
+  if (!checked.ok) return { ...checked, ms: performance.now() - t0 }
 
-  const cSess = certSession as unknown as Session<Tree>
-  const verifyGrounded = (h: number, cir: number): boolean => {
-    const cacheKey = `${h}:${cir}`
-    if (verifiedCache.has(cacheKey)) return true
-    const rebuilt = certSession.apply(harness.cirCoreToTreeFn, cir)
-    if (!eq(rebuilt, h)) return false
-    verifiedCache.add(cacheKey)
-    return true
-  }
-
-  // 1. Zero-trust grounding via pure-Disp `cir_core_to_tree`
-  const fnSpecsList = decodeList(cSess, fnSpecsH as unknown as Tree).map(x => x as unknown as number)
-  if (fnSpecsList.length === 0) return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-  const sp0 = certSession.classify!(fnSpecsList[0]!)
-  if (sp0.tag !== "fork" || decodeStr(cSess, sp0.left as unknown as Tree) !== "Top") {
-    return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-  }
-  const sp0Pay = certSession.classify!(sp0.right)
-  if (sp0Pay.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-  if (!verifyGrounded(cEntry, sp0Pay.left)) {
-    return { ok: false, stage: "cir-core-to-tree-mismatch", ms: performance.now() - t0 }
-  }
-  for (const kvT of decodeList(cSess, knownMapH as unknown as Tree)) {
-    const kvc = certSession.classify!(kvT as unknown as number)
-    if (kvc.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-    if (!verifyGrounded(kvc.left, kvc.right)) {
-      return { ok: false, stage: "cir-core-to-tree-mismatch", ms: performance.now() - t0 }
-    }
-  }
-
-  // 2. Kernel-proved `Fo.verify_core_mod` (19 proved extraction rules)
-  let vc = certSession.apply(harness.fo.verifyCoreModFn, knownMapH)
-  vc = certSession.apply(vc, peerTableH)
-  vc = certSession.apply(vc, specTableH)
-  vc = certSession.apply(vc, asOptH)
-  vc = certSession.apply(vc, fnSpecsH)
-  vc = certSession.apply(vc, cRaw)
-  if (!eq(vc, leaf)) {
-    return { ok: false, stage: "verify-core-mod", ms: performance.now() - t0 }
-  }
-
-  // 3. Kernel-proved `Fo.verify_opt_mod` (6 proved FO_IR optimization rules)
-  let vo = certSession.apply(harness.fo.verifyOptModFn, cRaw)
-  vo = certSession.apply(vo, cOpt)
-  vo = certSession.apply(vo, remapH)
-  if (!eq(vo, leaf)) {
-    return { ok: false, stage: "verify-opt-mod", ms: performance.now() - t0 }
-  }
-
-  // 4. Exact bit-for-bit `WTModule` equality: `Fo.compile_mod_tce(optFoModH) === buildWModule(wasmModule)`
-  const dispProgH = certSession.apply(harness.fo.compileModTceFn, cOpt)
+  const dispProgH = certSession.apply(harness.fo.compileModTceFn, checked.module)
   const tsProgH = buildWModule(certSession, def.wasmModule)
   if (!eq(dispProgH, tsProgH)) {
     return { ok: false, stage: "compile-mod-tce-mismatch", ms: performance.now() - t0 }
@@ -1454,7 +1351,6 @@ export interface PureCompileOpts {
   compileViaDisp?: boolean
   repoRoot?: string
   xferMemo?: Map<number, number>
-  verifiedHandleCache?: Set<string>
 }
 
 export interface PureCompileResult {
@@ -1544,7 +1440,6 @@ export function pureCompileDispFiles(
   }
 
   const xferMemo = opts.xferMemo ?? new Map<number, number>()
-  const verifiedHandleCache = opts.verifiedHandleCache ?? new Set<string>()
   const compiled: PureCompiledDef[] = []
   const skipped: string[] = []
   const skippedReasons: Array<{ name: string; reason: string }> = []
@@ -1646,7 +1541,6 @@ export function pureCompileDispFiles(
         if (opts.certify && certSess && certHarness) {
           const cert = verifyPureWasmStructural(session, certSess, certHarness, def, {
             xferMemo,
-            verifiedHandleCache,
           })
           def.certResult = cert
           if (cert.ok && cert.certKind) def.certKind = cert.certKind

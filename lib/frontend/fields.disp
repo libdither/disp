@@ -1,0 +1,419 @@
+// Record fields picked by type, after `src/elab/fields.ts`: which `T.f` a `x.f` (or a bare `f`) means.
+// Types come from `::`/`:` annotations kept as surface type expressions, never checked, so a type only breaks a tie.
+//
+// `types`: `List(Pair(Pair(name, value), type_expr))`, keyed by the binding's value so a rebind drops a stale type.
+// `owners`: `List(Pair(field, type_name))`, one entry per bound qualified name `T.f`.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, prefer-match, max-nesting-depth)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+
+// ---- 1. Names
+
+/// `t(pair(T, f))` for a qualified name `T.f`, split at its first dot like `driver.ts`, else leaf.
+raw let rec fld_split_go := {cs, pre_rev} =>
+	if (cs.is_nil) { t }
+	else if (cs.head == 46) {
+		if (pre_rev.is_nil || cs.tail.is_nil) { t } else { t(pair(raw_rev(pre_rev), cs.tail)) }
+	}
+	else { fld_split_go(cs.tail, cons(cs.head, pre_rev)) }
+
+raw fld_split_qualified :: {nm : Tree} -> Tree :=> fld_split_go(nm, [])
+
+raw fld_qualified :: {ty_nm : Tree, f : Tree} -> Tree :=> raw_str_concat([ty_nm, ".", f])
+
+/// Owner entries `pair(f, T)` for the qualified names among `kvs` (`List(Pair(name, value))`), prepended to `acc`.
+raw rec fld_owners_of_bindings :: {kvs : List(Tree), acc : List(Tree)} -> List(Tree) :=>
+	if (kvs.is_nil) { acc }
+	else {
+		let q := fld_split_qualified(kvs.head.fst)
+		let acc1 := if (is_stem(q)) {
+			let (owner, f) := q.fst
+			cons(pair(f, owner), acc)
+		} else { acc }
+		fld_owners_of_bindings(kvs.tail, acc1)
+	}
+
+// ---- 2. Type expressions
+
+/// Strip `Span` wrappers.
+raw rec ty_strip :: {e : Tree} -> Tree :=>
+	if (is_fork(e) && e.fst == "Span") {
+		let (_sp, inner) := e.snd
+		ty_strip(inner)
+	} else { e }
+
+/// The name of a `Var` or `Sugar` node as `t(name)`, else leaf.
+raw ty_var_name :: {e : Tree} -> Tree :=>
+	if (is_fork(e) && (e.fst == "Var" || e.fst == "Sugar")) { t(e.snd) } else { t }
+
+raw ty_var :: {nm : Tree} -> Tree :=> pair("Var", nm)
+
+/// One quantifier layer `Implicit({A} => B)`, `Forall({A} => B)` or `{A : Type} -> B` as `t(pair(A, B))`.
+raw ty_quant_layer :: {ty : Tree} -> Tree :=> {
+	let (tag, pay) := ty
+	if (tag == "App") {
+		let hd := ty_var_name(ty_strip(pay.fst))
+		let lam := ty_strip(pay.snd)
+		if (is_stem(hd) && (hd.fst == "Implicit" || hd.fst == "Forall") && lam.fst == "Lam") { t(lam.snd) }
+		else { t }
+	} else if (tag == "Pi" || tag == "PiEnd") {
+		let (nm, dc) := pay
+		let dom := ty_strip(dc.fst)
+		if (dom.fst == "Var" && (dom.snd == "Type" || dom.snd == "TypeFam")) { t(pair(nm, dc.snd)) } else { t }
+	} else { t }
+}
+
+/// `ty` without its leading quantifiers.
+raw rec ty_unwrap :: {ty : Tree} -> Tree :=> {
+	let s := ty_strip(ty)
+	let q := ty_quant_layer(s)
+	if (is_stem(q)) {
+		let (_nm, body) := q.fst
+		ty_unwrap(body)
+	} else { s }
+}
+
+/// Names bound by `ty`'s leading quantifiers, prepended to `acc`.
+raw rec ty_quantified :: {ty : Tree, acc : List(Tree)} -> List(Tree) :=> {
+	let s := ty_strip(ty)
+	let q := ty_quant_layer(s)
+	if (is_stem(q)) {
+		let (nm, body) := q.fst
+		ty_quantified(body, cons(nm, acc))
+	} else { acc }
+}
+
+/// `t(pair(dom, cod))` for a function type `A -> B`, `{x : A} -> B` or `PartialFn(A, B)`.
+raw ty_fn_parts :: {ty : Tree} -> Tree :=> {
+	let f := ty_unwrap(ty)
+	let (tag, pay) := f
+	if (tag == "Arrow") { t(pay) }
+	else if (tag == "Pi" || tag == "PiEnd") { t(pay.snd) }
+	else if (tag == "App") {
+		let (itag, ipay) := ty_strip(pay.fst)
+		let hd := if (itag == "App") { ty_var_name(ty_strip(ipay.fst)) } else { t }
+		if (is_stem(hd) && hd.fst == "PartialFn") { t(pair(ipay.snd, pay.snd)) } else { t }
+	} else { t }
+}
+
+/// Leading parameter type of a function type, as `t(ty)`.
+raw ty_receiver :: {ty : Tree} -> Tree :=> {
+	let p := ty_fn_parts(ty)
+	if (is_stem(p)) {
+		let (dom, _cod) := p.fst
+		t(dom)
+	} else { t }
+}
+
+/// A function type with its first parameter peeled off, as `t(ty)`.
+raw ty_peel :: {ty : Tree} -> Tree :=> {
+	let p := ty_fn_parts(ty)
+	if (is_stem(p)) {
+		let (_dom, cod) := p.fst
+		t(cod)
+	} else { t }
+}
+
+raw rec ty_head :: {ty : Tree} -> Tree :=> {
+	let s := ty_strip(ty)
+	let (tag, pay) := s
+	if (tag == "App") { ty_head(pay.fst) } else { s }
+}
+
+/// A type's head constructor name (`List(Nat)` → `"List"`), as `t(name)`, from an optional type.
+raw ty_name :: {ty_opt : Tree} -> Tree :=>
+	if (is_stem(ty_opt)) { ty_var_name(ty_head(ty_unwrap(ty_opt.fst))) } else { t }
+
+raw rec ty_primes_digits :: {cs : List(Nat)} -> Bool :=>
+	if (cs.is_nil) { true }
+	else if (nat_le(48, cs.head) && nat_le(cs.head, 57) || cs.head == 39) { ty_primes_digits(cs.tail) }
+	else { false }
+
+/// A quantified name, or one that looks like a type variable (`A`, `B2`, `T'`).
+raw ty_is_var_name :: {nm : Tree, q : List(Tree)} -> Bool :=>
+	raw_mem(q, nm) || not(nm.is_nil) && nat_le(65, nm.head) && nat_le(nm.head, 90) && ty_primes_digits(nm.tail)
+
+/// Bind type variables of pattern `p0` (`List(A)`) to the matching parts of `a0` (`List(Nat)`), first binding wins.
+raw rec ty_match :: {p0 : Tree, a0 : Tree, q : List(Tree), sub : List(Tree)} -> List(Tree) :=> {
+	let p := ty_unwrap(p0)
+	let a := ty_unwrap(a0)
+	if (p.fst == "Var") {
+		if (ty_is_var_name(p.snd, q) && not(is_stem(raw_assoc_lookup(sub, p.snd)))) { cons(pair(p.snd, a), sub) }
+		else { sub }
+	} else if (p.fst == "App" && a.fst == "App") {
+		let (pf, px) := p.snd
+		let (af, ax) := a.snd
+		ty_match(px, ax, q, ty_match(pf, af, q, sub))
+	} else {
+		let pf := ty_fn_parts(p)
+		let af := ty_fn_parts(a)
+		if (is_stem(pf) && is_stem(af)) {
+			let (pd, pc) := pf.fst
+			let (ad, ac) := af.fst
+			ty_match(pc, ac, q, ty_match(pd, ad, q, sub))
+		} else { sub }
+	}
+}
+
+raw rec ty_assoc_drop :: {sub : List(Tree), nm : Tree} -> List(Tree) :=>
+	if (sub.is_nil) { [] }
+	else if (sub.head.fst == nm) { ty_assoc_drop(sub.tail, nm) }
+	else { cons(sub.head, ty_assoc_drop(sub.tail, nm)) }
+
+/// Substitute bound type variables into a type expression.
+raw rec ty_subst :: {ty : Tree, sub : List(Tree)} -> Tree :=>
+	if (sub.is_nil) { ty }
+	else {
+		let s := ty_strip(ty)
+		let (tag, pay) := s
+		if (tag == "Var") {
+			let h := raw_assoc_lookup(sub, pay)
+			if (is_stem(h)) { h.fst } else { s }
+		} else if (tag == "App" || tag == "Arrow" || tag == "Ann") {
+			pair(tag, pair(ty_subst(pay.fst, sub), ty_subst(pay.snd, sub)))
+		} else if (tag == "Pi" || tag == "PiEnd") {
+			let (nm, dc) := pay
+			pair(tag, pair(nm, pair(ty_subst(dc.fst, sub), ty_subst(dc.snd, ty_assoc_drop(sub, nm)))))
+		} else if (tag == "Lam") {
+			pair(tag, pair(pay.fst, ty_subst(pay.snd, ty_assoc_drop(sub, pay.fst))))
+		} else { s }
+	}
+
+/// `ret` (a result of `fn_ty`) with `fn_ty`'s receiver matched against `arg_ty_opt`; leaf when it is a bare quantified variable.
+raw ty_instantiate :: {fn_ty : Tree, ret : Tree, arg_ty_opt : Tree} -> Tree :=> {
+	let q := ty_quantified(fn_ty, [])
+	let param := ty_receiver(fn_ty)
+	let res := if (is_stem(arg_ty_opt) && is_stem(param)) { ty_subst(ret, ty_match(param.fst, arg_ty_opt.fst, q, [])) } else { ret }
+	let rs := ty_strip(res)
+	if (rs.fst == "Var" && raw_mem(q, rs.snd)) { t } else { t(res) }
+}
+
+/// A type descriptor from a bundle (`TName`, `TApp`, `TFn`, or a bare name string) as a type expression `t(ty)`.
+raw rec ty_of_desc :: {d : Tree} -> Tree :=>
+	if (not(is_fork(d))) { t }
+	else if (d.fst == "TName") { t(ty_var(d.snd)) }
+	else if (d.fst == "TApp" || d.fst == "TFn") {
+		let (da, db) := d.snd
+		let a := ty_of_desc(da)
+		let b := ty_of_desc(db)
+		if (is_stem(a) && is_stem(b)) { t(pair(if (d.fst == "TApp") { "App" } else { "Arrow" }, pair(a.fst, b.fst))) } else { t }
+	}
+	else { t(ty_var(d)) }
+
+// ---- 3. Scope lookups
+
+/// Declared type of top-level binding `nm`, as `t(ty)`.
+raw fld_decl_type :: {bs : List(Tree), types : List(Tree), nm : Tree} -> Tree :=> {
+	let v := raw_assoc_lookup(bs, nm)
+	if (is_stem(v)) { raw_assoc_lookup(types, pair(nm, v.fst)) } else { t }
+}
+
+raw rec fld_owners_go :: {bs : List(Tree), owners : List(Tree), f : Tree, acc : List(Tree)} -> List(Tree) :=>
+	if (owners.is_nil) { raw_rev(acc) }
+	else {
+		let (of, ot) := owners.head
+		let keep := of == f && not(raw_mem(acc, ot)) && is_stem(raw_assoc_lookup(bs, fld_qualified(ot, f)))
+		fld_owners_go(bs, owners.tail, f, if (keep) { cons(ot, acc) } else { acc })
+	}
+
+/// Whether any qualified name `T.f` has been bound for field `f`.
+raw rec fld_any_owner :: {owners : List(Tree), f : Tree} -> Bool :=>
+	if (owners.is_nil) { false } else if (owners.head.fst == f) { true } else { fld_any_owner(owners.tail, f) }
+
+/// Record types with a bound accessor `T.f` in this scope.
+raw fld_owners_in_scope :: {bs : List(Tree), owners : List(Tree), f : Tree} -> List(Tree) :=>
+	fld_owners_go(bs, owners, f, [])
+
+raw rec fld_quote_join :: {xs : List(Tree), sep : Tree} -> Tree :=>
+	if (xs.is_nil) { [] }
+	else if (xs.tail.is_nil) { raw_str_concat(["'", xs.head, "'"]) }
+	else { raw_str_concat(["'", xs.head, "'", sep, fld_quote_join(xs.tail, sep)]) }
+
+raw rec fld_qualified_join :: {xs : List(Tree), f : Tree} -> Tree :=>
+	if (xs.is_nil) { [] }
+	else if (xs.tail.is_nil) { fld_qualified(xs.head, f) }
+	else { raw_str_concat([fld_qualified(xs.head, f), " or ", fld_qualified_join(xs.tail, f)]) }
+
+/// The record whose accessor `f` reads a receiver of type `ty_nm_opt`: `Ok(t(T))`, `Ok(leaf)` when none
+/// (or a function named `f` should win), or `Err(msg)` on an unresolvable tie when `strict`; `bare` is `f` named alone.
+raw fld_pick_owner :: {bs : List(Tree), owners : List(Tree), ty_nm_opt : Tree, f : Tree, strict : Bool, bare : Bool} -> Tree :=> {
+	let found := fld_owners_in_scope(bs, owners, f)
+	if (found.is_nil) { pair("Ok", t) }
+	else if (is_stem(ty_nm_opt) && raw_mem(found, ty_nm_opt.fst)) { pair("Ok", t(ty_nm_opt.fst)) }
+	else {
+		let fn := raw_assoc_lookup(bs, f)
+		let lone := found.tail.is_nil && (not(is_stem(fn)) || raw_assoc_lookup(bs, fld_qualified(found.head, f)).fst == fn.fst)
+		if (lone) { pair("Ok", t(found.head)) }
+		else if (is_stem(ty_nm_opt) && is_stem(fn) || not(strict)) { pair("Ok", t) }
+		else {
+			let choices := fld_quote_join(found, ", ")
+			if (bare) {
+				pair("Err", raw_str_concat(["'", f, "' is a field of ", choices, "; write ", fld_qualified_join(found, f)]))
+			} else if (is_stem(ty_nm_opt)) {
+				pair("Err", raw_str_concat(["'.", f, "' on a '", ty_nm_opt.fst, "': ", ty_nm_opt.fst, " has no field '", f, "', and it is a field of ", choices]))
+			} else {
+				let fn_part := if (is_stem(fn)) { raw_str_concat(["the function '", f, "' or "]) } else { "" }
+				pair("Err", raw_str_concat(["'.", f, "' is ambiguous: ", fn_part, "a field of ", choices, "; annotate the receiver's type"]))
+			}
+		}
+	}
+}
+
+// ---- 4. The declared type of an expression
+
+raw ty_bool :: {u : Tree} -> Tree :=> t(ty_var("Bool"))
+
+/// `ta` or `tb` when its head is a real type (not `Type`), for `Either`/`Pair`/`-` operands.
+raw ty_first_concrete :: {ta : Tree, tb : Tree} -> Tree :=> {
+	let na := ty_name(ta)
+	let nb := ty_name(tb)
+	if (is_stem(na) && na.fst != "Type") { ta }
+	else if (is_stem(nb) && nb.fst != "Type") { tb }
+	else { t }
+}
+
+raw mutual {
+	/// The declared type of `e0` as far as annotations tell, as `t(ty)`; a local in `bound` is typed only through `ltys`.
+	let ty_of := {bs, types, owners, ltys, bound, e0} => {
+		let e := ty_strip(e0)
+		let (tag, pay) := e
+		if (tag == "List" || tag == "ListSpread") { t(ty_var("List")) }
+		else if (tag == "Var" || tag == "Sugar") {
+			if (raw_mem(bound, pay)) {
+				let lt := raw_assoc_lookup(ltys, pay)
+				if (is_stem(lt)) { lt.fst } else { t }
+			}
+			else {
+				let d := fld_decl_type(bs, types, pay)
+				if (is_stem(d)) { d }
+				else if (pay == "true" || pay == "false") { ty_bool(t) }
+				else if (pay == "Nat" || pay == "Bool" || pay == "Unit" || pay == "Empty") { t(ty_var("Type")) }
+				else { t }
+			}
+		}
+		else if (tag == "Num") { t(ty_var("Nat")) }
+		else if (tag == "Ann") { t(pay.snd) }
+		else if (tag == "Arrow" || tag == "Pi" || tag == "PiEnd") { t(ty_var("Type")) }
+		else if (tag == "If") {
+			let (then_e, else_e) := pay.snd
+			let r := ty_of(bs, types, owners, ltys, bound, then_e)
+			if (is_stem(r)) { r } else { ty_of(bs, types, owners, ltys, bound, else_e) }
+		}
+		else if (tag == "Match") { ty_of_arms(bs, types, owners, ltys, bound, pay.snd) }
+		else if (tag == "Field") { ty_of_field(bs, types, owners, ltys, bound, pay.fst, pay.snd) }
+		else if (tag == "App") { ty_of_app(bs, types, owners, ltys, bound, pay.fst, pay.snd) }
+		else if (tag == "Pipe") { ty_of_app(bs, types, owners, ltys, bound, pay.snd, pay.fst) }
+		else if (tag == "BinOp") {
+			let (op, lr) := pay
+			if (op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=" || op == "&&" || op == "||") { ty_bool(t) }
+			else if (op == "-") {
+				let c := ty_first_concrete(ty_of(bs, types, owners, ltys, bound, lr.fst), ty_of(bs, types, owners, ltys, bound, lr.snd))
+				if (is_stem(c)) { c } else { t(ty_var("Nat")) }
+			}
+			else if (op == "++") {
+				let l := ty_of(bs, types, owners, ltys, bound, lr.fst)
+				if (is_stem(l)) { l } else { ty_of(bs, types, owners, ltys, bound, lr.snd) }
+			}
+			else { t }
+		}
+		else { t }
+	}
+
+	let ty_of_arms := {bs, types, owners, ltys, bound, arms} =>
+		if (arms.is_nil) { t }
+		else {
+			let r := ty_of(bs, types, owners, ltys, bound, arms.head.snd)
+			if (is_stem(r)) { r } else { ty_of_arms(bs, types, owners, ltys, bound, arms.tail) }
+		}
+
+	/// `recv.f`: a pair half, a qualified `X.f`, an owner's method (receiver peeled), or a UFCS function's result.
+	let ty_of_field := {bs, types, owners, ltys, bound, recv, f} => {
+		let pair_half :=
+			if (f == "fst" || f == "snd") {
+				let rt := ty_of(bs, types, owners, ltys, bound, recv)
+				let u := if (is_stem(rt)) { ty_unwrap(rt.fst) } else { t }
+				let (uf, ux) := if (is_fork(u) && u.fst == "App") { u.snd } else { pair(t, t) }
+				let inner := if (is_fork(uf)) { ty_strip(uf) } else { t }
+				let (ihd, ia) := if (is_fork(inner) && inner.fst == "App") { inner.snd } else { pair(t, t) }
+				let hd := if (is_fork(ihd)) { ty_var_name(ty_strip(ihd)) } else { t }
+				if (is_stem(hd) && hd.fst == "Pair") { t(if (f == "fst") { ia } else { ux }) } else { t }
+			} else { t }
+		if (is_stem(pair_half)) { pair_half }
+		else {
+			let r := ty_strip(recv)
+			let direct :=
+				if (r.fst == "Var" && not(raw_mem(bound, r.snd))) { fld_decl_type(bs, types, fld_qualified(r.snd, f)) }
+				else { t }
+			if (is_stem(direct)) { direct }
+			else {
+				let rt := ty_of(bs, types, owners, ltys, bound, recv)
+				let po := fld_pick_owner(bs, owners, ty_name(rt), f, false, false)
+				let owner_opt := po.snd
+				let fn_ty := if (is_stem(owner_opt)) { fld_decl_type(bs, types, fld_qualified(owner_opt.fst, f)) } else { fld_decl_type(bs, types, f) }
+				let ret := if (is_stem(fn_ty)) { ty_peel(fn_ty.fst) } else { t }
+				if (is_stem(ret)) { ty_instantiate(fn_ty.fst, ret.fst, rt) } else { t }
+			}
+		}
+	}
+
+	/// `fe(xe)`: tuples, comparisons and `not`, else the applied function type's result.
+	let ty_of_app := {bs, types, owners, ltys, bound, fe, xe} => {
+		let fs := ty_strip(fe)
+		let (bin_f, bin_a) := if (fs.fst == "App") { fs.snd } else { pair(t, t) }
+		let bin := if (fs.fst == "App") { ty_var_name(ty_strip(bin_f)) } else { t }
+		let bin_nm := if (is_stem(bin)) { bin.fst } else { "" }
+		let special :=
+			if (bin_nm == "pair") {
+				let ta := ty_of(bs, types, owners, ltys, bound, bin_a)
+				let tb := ty_of(bs, types, owners, ltys, bound, xe)
+				if (is_stem(ta) && is_stem(tb)) { t(pair("App", pair(pair("App", pair(ty_var("Pair"), ta.fst)), tb.fst))) } else { t }
+			}
+			else if (bin_nm == "tree_eq" || bin_nm == "op_lt" || bin_nm == "op_le") { ty_bool(t) }
+			else if (bin_nm == "Either" || bin_nm == "Pair" || bin_nm == "op_sub") {
+				let c := ty_first_concrete(ty_of(bs, types, owners, ltys, bound, bin_a), ty_of(bs, types, owners, ltys, bound, xe))
+				if (is_stem(c)) { c } else if (bin_nm == "op_sub") { t(ty_var("Nat")) } else { t }
+			}
+			else if (bin_nm == "op_append") {
+				let l := ty_of(bs, types, owners, ltys, bound, bin_a)
+				if (is_stem(l)) { l } else { ty_of(bs, types, owners, ltys, bound, xe) }
+			}
+			else if (fs.fst == "Var" && fs.snd == "not") { ty_bool(t) }
+			else { t }
+		if (is_stem(special)) { special }
+		else {
+			let ft := ty_of(bs, types, owners, ltys, bound, fe)
+			let ret := if (is_stem(ft)) { ty_peel(ft.fst) } else { t }
+			if (is_stem(ret)) {
+				let arg_ty := if (is_stem(ty_receiver(ft.fst))) { ty_of(bs, types, owners, ltys, bound, xe) } else { t }
+				ty_instantiate(ft.fst, ret.fst, arg_ty)
+			}
+			else if (fs.fst == "Var" && (fs.snd == "Option" || fs.snd == "List")) { t(ty_var("Type")) }
+			else if (bin_nm == "Either" || bin_nm == "Result" || bin_nm == "Pair") { t(ty_var("Type")) }
+			else { t }
+		}
+	}
+}
+
+/// The declared type of `e` as `t(ty)`; `bound` are the local binders in scope and `ltys` maps some of them to `t(type)` (or leaf).
+raw fld_type_of :: {bs : List(Tree), types : List(Tree), owners : List(Tree), ltys : List(Tree), bound : List(Tree), e : Tree} -> Tree :=>
+	ty_of(bs, types, owners, ltys, bound, e)
+
+/// Types of a definition's leading parameters, `List(Pair(name, t(type)))`, from its declared type
+/// (`{l : Line} -> Nat :=> body` lowers to `Lam(l, body)`, so `l : Line`).
+raw rec fld_param_types :: {ty : Tree, val : Tree} -> List(Tree) :=> {
+	let u := ty_unwrap(ty)
+	let (tag, pay) := val
+	if (tag != "Rec" && tag != "Lam") { [] }
+	else {
+		let (nm, body) := pay
+		if (tag == "Rec") { cons(pair(nm, t(u)), fld_param_types(u, body)) }
+		else {
+			let p := ty_fn_parts(u)
+			if (is_stem(p)) {
+				let (dom, cod) := p.fst
+				cons(pair(nm, t(dom)), fld_param_types(cod, body))
+			} else { [] }
+		}
+	}
+}

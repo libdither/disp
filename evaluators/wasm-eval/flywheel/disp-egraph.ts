@@ -765,7 +765,7 @@ export function verifyDispEquivInKernel(
   }
 
   const prog = [
-    `open use "lib/kernel/prelude.disp"`,
+    `open use "lib/surface.disp"`,
     `open use raw "lib/prelude.disp"`,
     `open use raw "lib/nat.disp"`,
     `open use raw "lib/list.disp"`,

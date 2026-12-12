@@ -1,0 +1,32 @@
+// Unit tests for pure-Disp load-graph classifier & doc-annotation linter (`lib/tools/doc_lint.disp`).
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+open use raw "doc_lint.disp"
+
+raw let q := [34]
+raw let nl := [10]
+raw let mk_use := {is_r, p} => raw_str_concat([if (is_r) { "open use raw " } else { "open use " }, q, p, q, nl])
+
+// 1. Load-graph classification (`checked`, `bootstrap`, `raw`, `root`)
+raw let files := [
+	pair("lib/a.disp", raw_append(mk_use(false, "b.disp"), mk_use(true, "c.disp"))),
+	pair("lib/b.disp", raw_append(mk_use(true, "d.disp"), mk_use(false, "c.disp"))),
+	pair("lib/c.disp", "raw let x := 1"),
+	pair("lib/d.disp", "raw let y := 2")
+]
+raw let cats := dl_classify_files(files)
+test raw_assoc_lookup(cats, "lib/a.disp").fst = "root"
+test raw_assoc_lookup(cats, "lib/b.disp").fst = "checked"
+test raw_assoc_lookup(cats, "lib/c.disp").fst = "bootstrap"
+test raw_assoc_lookup(cats, "lib/d.disp").fst = "raw"
+
+// 2. Doc-annotation site detection + GCC formatting
+raw let sample := raw_str_concat(["foo :: {x : Nat} -> Nat :=> x", nl, "bar : Nat := 3", nl, "// baz :: Nat := 4", nl])
+raw let fs := doc_lint_source(sample, "lib/sample.disp", "checked")
+test raw_len(fs) = 1
+test doc_lint_format(fs.head) = "lib/sample.disp:1:5: warning: doc annotation '::' on declaration 'foo' (bound with ':=>') [checked]"
+
+// 3. Foreign syntax files (`// syntax: py`) are skipped
+raw let foreign := raw_str_concat(["// syntax: py", nl, "foo :: Nat := 1", nl])
+test doc_lint_source(foreign, "examples/foo.disp", "checked") = []

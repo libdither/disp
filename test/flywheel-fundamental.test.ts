@@ -22,6 +22,8 @@ import { createOptInstaller } from "../src/run.js"
 import { W, buildWModule, treeBuilder } from "../evaluators/wasm-eval/flywheel/ast.js"
 import {
   autoCompileDispFiles,
+  checkExtraction,
+  verifyBaseFoProvenance,
   encodeFoModuleToDisp,
   loadFoKernelCertHarness,
   lowerFoModuleToWasm,
@@ -44,6 +46,35 @@ import {
 import { mineDispTermRules } from "../evaluators/wasm-eval/flywheel/rule-miner.js"
 
 describe.skipIf(!wasmEvalAvailable())("Fundamental Flywheel Upgrades (Pillars 1-4)", () => {
+  it("checks changed evidence even when the source handle has already been transferred", () => {
+    const source = wasmEvalBackend.createSession()
+    const verifier = wasmEvalBackend.createSession({ strictKernel: true })
+    try {
+      const harness = loadFoKernelCertHarness(verifier)
+      const { compiled, coreByHandle } = autoCompileDispFiles(source, ["lib/nat.disp"], {
+        raw: true, filterNames: new Set(["Nat.add"]),
+      })
+      const def = compiled.find(d => d.name === "Nat.add")!
+      const memo = new Map<number, number>()
+      const check = (candidate: typeof def) =>
+        verifyBaseFoProvenance(source, verifier, harness, candidate, def.foModule, coreByHandle, memo)
+      const checked = check(def)
+      expect(checked.ok).toBe(true)
+      const provenance = def.provenance!
+      const fnSpecs = [...provenance.fnSpecs]
+      fnSpecs[0] = { kind: "top", cir: { tag: "lit", t: source.leaf() as unknown as Tree } }
+      expect(check({ ...def, provenance: { ...provenance, fnSpecs } })).toMatchObject({
+        ok: false, stage: "coreToTree-mismatch",
+      })
+      const mod = checked.baseFoModH!
+      expect(checkExtraction(verifier, harness.certifyExtractionFn, memo.get(def.handle)!, mod, mod, verifier.leaf()))
+        .toEqual({ ok: false, stage: "malformed-provenance" })
+    } finally {
+      source.dispose()
+      verifier.dispose()
+    }
+  }, 120_000)
+
   it("Pillar 1: closes InnerFix entry/peer bypass and enforces strictKernel + requireKernelHash + ts-validated tier", () => {
     const dir = mkdtempSync(join(tmpdir(), "disp-p1-sound-"))
     try {
