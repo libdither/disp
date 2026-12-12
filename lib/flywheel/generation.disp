@@ -1,0 +1,52 @@
+// One generation of compiler search. Counts, cycles and elapsed times are unsigned 64-bit words.
+raw open use raw "../prelude.disp"
+raw open use raw "../nat.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+
+// An unprofitable policy is excluded for this parent only. A different policy
+// for the same function remains a candidate, including after a cache win.
+raw let rec choose := {mode, rows, best} =>
+	if (rows.is_nil) { best.snd }
+	else {
+		let (name, arity, calls, cycles, traps, cache, code) := rows.head
+		let kind :=
+			if ((mode == "auto" || mode == "memo") && arity == "1" && cache == "free") { "memo" }
+			else if ((mode == "auto" || mode == "x86") && code == "free") { "x86" }
+			else { "" }
+		if (kind != "" && U64.is_zero(traps) && not(U64.is_zero(calls)) && U64.lt_u(best.fst, cycles)) {
+			choose(mode, rows.tail, pair(cycles, pair(kind, name)))
+		} else { choose(mode, rows.tail, best) }
+	}
+
+raw generation_choose := {mode, rows} => choose(mode, rows, pair(U64.zero, pair("", "")))
+
+raw let rec insert_gain := {gain, xs} =>
+	if (xs.is_nil || U64.le_u(gain, xs.head)) { cons(gain, xs) }
+	else { cons(xs.head, insert_gain(gain, xs.tail)) }
+
+// For five ratios the median is <= 0.95 exactly when three satisfy 100b <= 95a.
+// With four wins, clamping the single loss at zero leaves the median saving unchanged.
+raw let rec assess := {pairs, wins, useful, gains} =>
+	if (pairs.is_nil) {
+		if (raw_len(gains) == 5 && nat_le(4, wins) && nat_le(3, useful)) { gains.tail.tail.head }
+		else { U64.zero }
+	} else {
+		let (a, b) := pairs.head
+		let win := U64.lt_u(b, a)
+		let good := U64.le_u(U64.mul(b, U64.of_nat(100)), U64.mul(a, U64.of_nat(95)))
+		let gain := if (win) { U64.sub(a, b) } else { U64.zero }
+		if (U64.is_zero(a) || U64.is_zero(b)) { U64.zero }
+		else {
+			assess(pairs.tail, if (win) { succ(wins) } else { wins },
+				if (good) { succ(useful) } else { useful }, insert_gain(gain, gains))
+		}
+	}
+
+raw generation_gain := {pairs} => assess(pairs, 0, 0, [])
+
+// Each process has a 360 second limit and the host caps forecast uses at one million.
+raw generation_pays := {cost, uses, tools, flywheel} =>
+	not(U64.is_zero(tools)) && not(U64.is_zero(flywheel)) &&
+	U64.lt_u(cost, U64.mul(uses, U64.add(tools, flywheel)))

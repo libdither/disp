@@ -1,0 +1,69 @@
+// Build from the same frontend artifact that supplies the checked replacements.
+raw open use raw "../lib/prelude.disp"
+raw open use raw "../lib/nat.disp"
+raw open use raw "../lib/list.disp"
+raw open use raw "../lib/raw_util.disp"
+raw open use raw "../lib/io.disp"
+raw open use raw "../lib/frontend/state.disp"
+raw open use raw "../lib/flywheel/core_extract.disp"
+raw open use raw "../lib/flywheel/certified_extract.disp"
+raw open use raw "../lib/x86/fo_x86.disp"
+raw open use raw "../lib/x86/verify.disp"
+
+raw let eff_bind := IO.bind
+raw let fail := {msg} => {
+	_ <- IO.eprint(msg)
+	IO.exit(1)
+}
+
+// Keep every other address stable. Fill unused space after the verified body with traps.
+raw let rec fit := {room, code, acc} =>
+	if (room.is_nil) { if (code.is_nil) { raw_rev(acc) } else { [] } }
+	else if (code.is_nil) { fit(room.tail, [], cons(204, acc)) }
+	else { fit(room.tail, code.tail, cons(code.head, acc)) }
+
+raw build_view := {art, nm, out} => {
+	let hit := raw_assoc_lookup(art_all_bindings(art), nm)
+	let ext := core_extract_from_art(art, nm)
+	if (not(is_stem(hit)) || ext.fst != "Ok") { fail(raw_append("cannot extract ", nm)) }
+	else {
+		_ <- IO.gc_tick
+		let proof := certify_extraction(hit.fst, ext.snd)
+		if (proof.fst != "Ok") { fail(proof.snd) }
+		else {
+			let fo := proof.snd
+			let (_, fns, idx) := fo
+			let (_, sig, _) := raw_nth(fns, idx)
+			let (ref_bytes, ref_tc) := x86_emit_fo_mod(fo)
+			_ <- IO.gc_tick
+			let (bytes, tc) := x86_emit_fo_mod_opt(fo)
+			_ <- IO.gc_tick
+			if (bytes.is_nil || bytes == ref_bytes || tc != ref_tc) { fail("unchanged code or different constants") }
+			else if (x86_verify_opt_emit(fo, bytes, tc) != true) { fail("translation rejected") }
+			else {
+				_ <- IO.gc_tick
+				let slot := fit(ref_bytes, bytes, [])
+				if (slot.is_nil) { fail("implementation exceeds its slot") }
+				else {
+					a <- IO.write_file(raw_str_concat([out, ".raw.", nm]), ref_bytes)
+					b <- IO.write_file(raw_str_concat([out, ".checked.", nm]), bytes)
+					if (a.fst != "Ok" || b.fst != "Ok") { fail("cannot save evidence") }
+					else {
+						let count := raw_nat_to_str(raw_len(tc))
+						_ <- IO.print(raw_str_concat(["verified ", nm, " ", raw_nat_to_str(sig.fst), " ", count]))
+						IO.pure(pair(hit.fst, pair(sig.fst, pair(tc, slot))))
+					}
+				}
+			}
+		}
+	}
+}
+
+raw let rec selections := {art, out, names, acc} =>
+	if (names.is_nil) { IO.pure(acc) }
+	else {
+		view <- build_view(art, names.head, out)
+		selections(art, out, names.tail, cons(pair(names.head, view), acc))
+	}
+
+raw select_checked_views := {art, out, names} => selections(art, out, names, [])
