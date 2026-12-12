@@ -362,6 +362,21 @@ async function runProfile(name: string, viewport: { width: number; height: numbe
         recordCheck(`${name}: Compare hydrates full language matrix after transition`, rowsOk)
       }
 
+      if (hop.label === 'Play -> Status') {
+        const chart = page.getByRole('img', { name: 'Overall Capabilities vs. Safety Tier' })
+        const box = await chart.boundingBox()
+        const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+        recordCheck(`${name}: Status shows the whole chart on arrival`, fits && !!box && box.y >= 0 && box.y + box.height <= viewport.height)
+
+        const edit = page.getByRole('button', { name: 'Edit axes' })
+        await edit.click()
+        const add = page.getByLabel('Add metric to Horizontal (X)', { exact: true })
+        await add.selectOption('webTail')
+        await page.getByRole('button', { name: 'Remove Web Tail from Horizontal (X)' }).waitFor()
+        recordCheck(`${name}: Status can add another metric to the same axis`, (await add.inputValue()) === '')
+        await edit.click()
+      }
+
       if (hop.label === 'Compare -> Playground') {
         const pgCm = await page
           .waitForFunction(() => !!document.querySelector('.editor-host .cm-editor'), undefined, { timeout: 6000 })
