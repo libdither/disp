@@ -269,11 +269,7 @@ raw let rec take_ident_fo := {cs, pos, acc} =>
 
 raw let rec take_str_fo := {cs, pos, acc} =>
 	if (cs.is_nil) { pair(pair(raw_rev(acc), pos), []) }
-	else if (cs.head == 92 && not(cs.tail.is_nil)) {
-		let c1 := cs.head
-		let c2 := cs.tail.head
-		take_str_fo(cs.tail.tail, succ(succ(pos)), pair(c2, pair(c1, acc)))
-	} else if (cs.head == 34) {
+	else if (cs.head == 34) {
 		pair(pair(raw_rev(pair(34, acc)), succ(pos)), cs.tail)
 	} else { take_str_fo(cs.tail, succ(pos), pair(cs.head, acc)) }
 

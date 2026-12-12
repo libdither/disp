@@ -212,6 +212,11 @@ raw mutual {
 			"U64Pred" => fx_u64_stats(arg),
 			"U64Dbl" => fx_u64_stats(arg),
 			"U64Halve" => fx_u64_stats(arg),
+			"F64Sqrt" => fx_u64_stats(arg),
+			"F64FromU64" => fx_u64_stats(arg),
+			"F64FromI64" => fx_u64_stats(arg),
+			"F64ToU64" => fx_u64_stats(arg),
+			"F64ToI64" => fx_u64_stats(arg),
 			_ =>
 				if (is_fork(arg)) { fx_stats_bin(fx_u64_stats(arg.fst), fx_u64_stats(arg.snd)) }
 				else { FX_STATS_ZERO },
@@ -288,6 +293,27 @@ raw mutual {
 				let (_op, ab) := arg
 				fx_stats_bin(fx_u64_stats(ab.fst), fx_u64_stats(ab.snd))
 			},
+			"ByteLoad8U" =>
+				if (fx_is_nat_arg(arg)) { XFnStats.new(0, 2, 0) }
+				else {
+					let si := fx_analyze_expr(arg)
+					XFnStats.with_max_temp(si, raw_nat_max(XFnStats.max_temp(si), 2))
+				},
+			"ByteStore8" => {
+				let (idx_x, rest) := arg
+				let (val_e, body_e) := rest
+				let sv := fx_analyze_expr(val_e)
+				let sb := fx_analyze_expr(body_e)
+				if (fx_is_nat_arg(idx_x)) {
+					let sm := fx_stats_merge(sv, sb)
+					XFnStats.with_max_temp(sm, raw_nat_max(XFnStats.max_temp(sm), 2))
+				} else {
+					let si := fx_analyze_expr(idx_x)
+					let need_i := succ(raw_nat_max(XFnStats.max_temp(si), 2))
+					let sm := fx_stats_merge(sv, fx_stats_merge(si, sb))
+					XFnStats.with_max_temp(sm, raw_nat_max(need_i, XFnStats.max_temp(sm)))
+				}
+			},
 			_ => FX_STATS_ZERO,
 		}
 	}
@@ -321,6 +347,11 @@ raw mutual {
 			"U64Pred" => fx_u64_writes_phys(fr, p_target, arg),
 			"U64Dbl" => fx_u64_writes_phys(fr, p_target, arg),
 			"U64Halve" => fx_u64_writes_phys(fr, p_target, arg),
+			"F64Sqrt" => fx_u64_writes_phys(fr, p_target, arg),
+			"F64FromU64" => fx_u64_writes_phys(fr, p_target, arg),
+			"F64FromI64" => fx_u64_writes_phys(fr, p_target, arg),
+			"F64ToU64" => fx_u64_writes_phys(fr, p_target, arg),
+			"F64ToI64" => fx_u64_writes_phys(fr, p_target, arg),
 			_ =>
 				if (is_fork(arg)) {
 					fx_u64_writes_phys(fr, p_target, arg.fst) || fx_u64_writes_phys(fr, p_target, arg.snd)
@@ -385,6 +416,13 @@ raw mutual {
 				let (_op, ab) := arg
 				fx_u64_writes_phys(fr, p_target, ab.fst) || fx_u64_writes_phys(fr, p_target, ab.snd)
 			},
+			"ByteLoad8U" => if (fx_is_nat_arg(arg)) { false } else { fx_expr_writes_phys(fr, p_target, arg) },
+			"ByteStore8" => {
+				let (idx_x, rest) := arg
+				let (val_e, body_e) := rest
+				let wi := if (fx_is_nat_arg(idx_x)) { false } else { fx_expr_writes_phys(fr, p_target, idx_x) }
+				wi || fx_expr_writes_phys(fr, p_target, val_e) || fx_expr_writes_phys(fr, p_target, body_e)
+			},
 			_ => true,
 		}
 	}
@@ -398,6 +436,11 @@ raw mutual {
 			"U64Pred" => fx_u64_uses_phys(fr, p_target, arg),
 			"U64Dbl" => fx_u64_uses_phys(fr, p_target, arg),
 			"U64Halve" => fx_u64_uses_phys(fr, p_target, arg),
+			"F64Sqrt" => fx_u64_uses_phys(fr, p_target, arg),
+			"F64FromU64" => fx_u64_uses_phys(fr, p_target, arg),
+			"F64FromI64" => fx_u64_uses_phys(fr, p_target, arg),
+			"F64ToU64" => fx_u64_uses_phys(fr, p_target, arg),
+			"F64ToI64" => fx_u64_uses_phys(fr, p_target, arg),
 			_ =>
 				if (is_fork(arg)) {
 					fx_u64_uses_phys(fr, p_target, arg.fst) || fx_u64_uses_phys(fr, p_target, arg.snd)
@@ -462,6 +505,13 @@ raw mutual {
 				let (_op, ab) := arg
 				fx_u64_uses_phys(fr, p_target, ab.fst) || fx_u64_uses_phys(fr, p_target, ab.snd)
 			},
+			"ByteLoad8U" => if (fx_is_nat_arg(arg)) { false } else { fx_expr_uses_phys(fr, p_target, arg) },
+			"ByteStore8" => {
+				let (idx_x, rest) := arg
+				let (val_e, body_e) := rest
+				let hi := if (fx_is_nat_arg(idx_x)) { false } else { fx_expr_uses_phys(fr, p_target, idx_x) }
+				hi || fx_expr_uses_phys(fr, p_target, val_e) || fx_expr_uses_phys(fr, p_target, body_e)
+			},
 			_ => true,
 		}
 	}
@@ -493,6 +543,11 @@ raw mutual {
 			"U64Pred" => fx_u64_memo(self_idx, arity, arg),
 			"U64Dbl" => fx_u64_memo(self_idx, arity, arg),
 			"U64Halve" => fx_u64_memo(self_idx, arity, arg),
+			"F64Sqrt" => fx_u64_memo(self_idx, arity, arg),
+			"F64FromU64" => fx_u64_memo(self_idx, arity, arg),
+			"F64FromI64" => fx_u64_memo(self_idx, arity, arg),
+			"F64ToU64" => fx_u64_memo(self_idx, arity, arg),
+			"F64ToI64" => fx_u64_memo(self_idx, arity, arg),
 			_ =>
 				if (is_fork(arg)) {
 					fx_memo_merge(fx_u64_memo(self_idx, arity, arg.fst), fx_u64_memo(self_idx, arity, arg.snd))
@@ -569,6 +624,8 @@ raw mutual {
 			},
 			"MemLoad" => (false, (false, (false, true))),
 			"MemStore" => (false, (false, (false, true))),
+			"ByteLoad8U" => (false, (false, (false, true))),
+			"ByteStore8" => (false, (false, (false, true))),
 			"U64Nat" => fx_u64_memo(self_idx, arity, arg),
 			"U64Bool" => {
 				let (_op, ab) := arg
@@ -606,6 +663,11 @@ raw mutual {
 			"U64Pred" => fx_u64_count(w, cs, arg),
 			"U64Dbl" => fx_u64_count(w, cs, arg),
 			"U64Halve" => fx_u64_count(w, cs, arg),
+			"F64Sqrt" => fx_u64_count(w, cs, arg),
+			"F64FromU64" => fx_u64_count(w, cs, arg),
+			"F64FromI64" => fx_u64_count(w, cs, arg),
+			"F64ToU64" => fx_u64_count(w, cs, arg),
+			"F64ToI64" => fx_u64_count(w, cs, arg),
 			_ =>
 				if (is_fork(arg)) { fx_u64_count(w, fx_u64_count(w, cs, arg.fst), arg.snd) }
 				else { cs },
@@ -657,6 +719,13 @@ raw mutual {
 			"U64Bool" => {
 				let (_op, ab) := arg
 				fx_u64_count(w, fx_u64_count(w, cs, ab.fst), ab.snd)
+			},
+			"ByteLoad8U" => if (fx_is_nat_arg(arg)) { cs } else { fx_count_expr(w, cs, arg) },
+			"ByteStore8" => {
+				let (idx_x, rest) := arg
+				let (val_e, body_e) := rest
+				let c0 := if (fx_is_nat_arg(idx_x)) { cs } else { fx_count_expr(w, cs, idx_x) }
+				fx_count_expr(w, fx_count_expr(w, c0, val_e), body_e)
 			},
 			_ => cs,
 		}
@@ -726,6 +795,11 @@ raw mutual {
 			"U64Pred" => fx_u64_live(live_out, stars, arg),
 			"U64Dbl" => fx_u64_live(live_out, stars, arg),
 			"U64Halve" => fx_u64_live(live_out, stars, arg),
+			"F64Sqrt" => fx_u64_live(live_out, stars, arg),
+			"F64FromU64" => fx_u64_live(live_out, stars, arg),
+			"F64FromI64" => fx_u64_live(live_out, stars, arg),
+			"F64ToU64" => fx_u64_live(live_out, stars, arg),
+			"F64ToI64" => fx_u64_live(live_out, stars, arg),
 			_ =>
 				if (is_fork(arg)) {
 					let (l1, s1) := fx_u64_live(live_out, stars, arg.snd)
@@ -808,6 +882,14 @@ raw mutual {
 				let (_op, ab) := arg
 				let (l1, s1) := fx_u64_live(live_out, stars, ab.snd)
 				fx_u64_live(l1, s1, ab.fst)
+			},
+			"ByteLoad8U" => if (fx_is_nat_arg(arg)) { (live_out, stars) } else { fx_live_expr(live_out, stars, arg) },
+			"ByteStore8" => {
+				let (idx_x, rest) := arg
+				let (val_e, body_e) := rest
+				let (lb, s1) := fx_live_expr(live_out, stars, body_e)
+				let (li, s2) := if (fx_is_nat_arg(idx_x)) { (lb, s1) } else { fx_live_expr(lb, s1, idx_x) }
+				fx_live_expr(li, s2, val_e)
 			},
 			_ => (live_out, stars),
 		}
@@ -1515,6 +1597,80 @@ raw mutual {
 		}
 	}
 
+	let fx_emit_byte_load8u := {fr, depth, st, arg} => {
+		let trap_lbl := XFnFrame.trap_lbl(fr)
+		if (fx_is_nat_arg(arg)) {
+			let st1 := fx_emit_all(st, [
+				XInstr.Load(Reg.R10, Reg.R15, CTX_MEM_LEN),
+				XInstr.ShlImm(Reg.R10, 3),
+				XInstr.MovImm(Reg.R11, U64.of_nat(arg)),
+				XInstr.Cmp(Reg.R11, Reg.R10)
+			])
+			let st2 := fx_push(st1, XPseudo.PatchJcc(Cond.AE, trap_lbl))
+			let st3 := fx_emit_all(st2, [
+				XInstr.Load(Reg.R10, Reg.R15, CTX_MEM_PTR),
+				XInstr.Load8U(Reg.RAX, Reg.R10, arg)
+			])
+			x86_emit_encode_nat(fr, depth, st3)
+		} else {
+			let st1 := fx_emit_expr(fr, depth, false, st, arg)
+			let st2 := x86_emit_decode_u64_nat(fr, depth, st1)
+			let st3 := fx_emit_all(st2, [
+				XInstr.Load(Reg.R10, Reg.R15, CTX_MEM_LEN),
+				XInstr.ShlImm(Reg.R10, 3),
+				XInstr.Cmp(Reg.RAX, Reg.R10)
+			])
+			let st4 := fx_push(st3, XPseudo.PatchJcc(Cond.AE, trap_lbl))
+			let st5 := fx_emit_all(st4, [
+				XInstr.Load(Reg.R10, Reg.R15, CTX_MEM_PTR),
+				XInstr.Load8UIdx(Reg.RAX, Reg.R10, Reg.RAX, 1, 0)
+			])
+			x86_emit_encode_nat(fr, depth, st5)
+		}
+	}
+
+	let fx_emit_byte_store8 := {fr, depth, is_tail, st, arg} => {
+		let (idx_x, rest) := arg
+		let (val_e, body_e) := rest
+		let trap_lbl := XFnFrame.trap_lbl(fr)
+		if (fx_is_nat_arg(idx_x)) {
+			let st1 := fx_emit_expr(fr, depth, false, st, val_e)
+			let st2 := x86_emit_decode_u64_nat(fr, depth, st1)
+			let st3 := fx_emit_all(st2, [
+				XInstr.Load(Reg.R10, Reg.R15, CTX_MEM_LEN),
+				XInstr.ShlImm(Reg.R10, 3),
+				XInstr.MovImm(Reg.R11, U64.of_nat(idx_x)),
+				XInstr.Cmp(Reg.R11, Reg.R10)
+			])
+			let st4 := fx_push(st3, XPseudo.PatchJcc(Cond.AE, trap_lbl))
+			let st5 := fx_emit_all(st4, [
+				XInstr.Load(Reg.R10, Reg.R15, CTX_MEM_PTR),
+				XInstr.Store8(Reg.R10, idx_x, Reg.RAX)
+			])
+			fx_emit_expr(fr, depth, is_tail, st5, body_e)
+		} else {
+			let voff := fx_temp_off(fr, depth)
+			let st1 := fx_emit_expr(fr, depth, false, st, val_e)
+			let st2 := x86_emit_decode_u64_nat(fr, depth, st1)
+			let st3 := fx_emit1(st2, XInstr.Store(Reg.RSP, voff, Reg.RAX))
+			let st4 := fx_emit_expr(fr, succ(depth), false, st3, idx_x)
+			let st5 := x86_emit_decode_u64_nat(fr, succ(depth), st4)
+			let st6 := fx_emit_all(st5, [
+				XInstr.Load(Reg.R10, Reg.R15, CTX_MEM_LEN),
+				XInstr.ShlImm(Reg.R10, 3),
+				XInstr.Cmp(Reg.RAX, Reg.R10)
+			])
+			let st7 := fx_push(st6, XPseudo.PatchJcc(Cond.AE, trap_lbl))
+			let st8 := fx_emit_all(st7, [
+				XInstr.MovReg(Reg.RCX, Reg.RAX),
+				XInstr.Load(Reg.RAX, Reg.RSP, voff),
+				XInstr.Load(Reg.R10, Reg.R15, CTX_MEM_PTR),
+				XInstr.Store8Idx(Reg.R10, Reg.RCX, 1, 0, Reg.RAX)
+			])
+			fx_emit_expr(fr, depth, is_tail, st8, body_e)
+		}
+	}
+
 	let fx_emit_u64_bin := {fr, depth, st, a, b} => {
 		let toff := fx_temp_off(fr, depth)
 		let st1 := fx_emit_u64_expr(fr, depth, st, a)
@@ -1632,6 +1788,150 @@ raw mutual {
 					XInstr.ShrCl(Reg.RAX)
 				])
 			},
+			"U64Div" => {
+				let st1 := fx_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				let st2 := fx_emit_all(st1, [XInstr.MovReg(Reg.R11, Reg.RAX), XInstr.Test(Reg.R11, Reg.R11)])
+				let st3 := fx_push(st2, XPseudo.PatchJcc(Cond.E, trap_lbl))
+				fx_emit_all(st3, [XInstr.MovReg(Reg.RAX, Reg.R10), XInstr.Xor(Reg.RDX, Reg.RDX), XInstr.DivU(Reg.R11)])
+			},
+			"div_u" => {
+				let st1 := fx_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				let st2 := fx_emit_all(st1, [XInstr.MovReg(Reg.R11, Reg.RAX), XInstr.Test(Reg.R11, Reg.R11)])
+				let st3 := fx_push(st2, XPseudo.PatchJcc(Cond.E, trap_lbl))
+				fx_emit_all(st3, [XInstr.MovReg(Reg.RAX, Reg.R10), XInstr.Xor(Reg.RDX, Reg.RDX), XInstr.DivU(Reg.R11)])
+			},
+			"U64Rem" => {
+				let st1 := fx_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				let st2 := fx_emit_all(st1, [XInstr.MovReg(Reg.R11, Reg.RAX), XInstr.Test(Reg.R11, Reg.R11)])
+				let st3 := fx_push(st2, XPseudo.PatchJcc(Cond.E, trap_lbl))
+				fx_emit_all(st3, [
+					XInstr.MovReg(Reg.RAX, Reg.R10),
+					XInstr.Xor(Reg.RDX, Reg.RDX),
+					XInstr.DivU(Reg.R11),
+					XInstr.MovReg(Reg.RAX, Reg.RDX)
+				])
+			},
+			"rem_u" => {
+				let st1 := fx_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				let st2 := fx_emit_all(st1, [XInstr.MovReg(Reg.R11, Reg.RAX), XInstr.Test(Reg.R11, Reg.R11)])
+				let st3 := fx_push(st2, XPseudo.PatchJcc(Cond.E, trap_lbl))
+				fx_emit_all(st3, [
+					XInstr.MovReg(Reg.RAX, Reg.R10),
+					XInstr.Xor(Reg.RDX, Reg.RDX),
+					XInstr.DivU(Reg.R11),
+					XInstr.MovReg(Reg.RAX, Reg.RDX)
+				])
+			},
+			"U64IDiv" => {
+				let (ok_lbl, st0) := fx_alloc_lbl(st)
+				let st1 := fx_emit_u64_bin(fr, depth, st0, arg.fst, arg.snd)
+				let st2 := fx_emit_all(st1, [XInstr.MovReg(Reg.R11, Reg.RAX), XInstr.Test(Reg.R11, Reg.R11)])
+				let st3 := fx_push(st2, XPseudo.PatchJcc(Cond.E, trap_lbl))
+				let st4 := fx_emit_all(st3, [
+					XInstr.MovReg(Reg.RAX, Reg.R10),
+					XInstr.MovImm(Reg.RCX, U64.max),
+					XInstr.Cmp(Reg.R11, Reg.RCX)
+				])
+				let st5 := fx_push(st4, XPseudo.PatchJcc(Cond.NE, ok_lbl))
+				let st6 := fx_emit_all(st5, [
+					XInstr.MovImm(Reg.RCX, U64.shl(U64.one, U64.of_nat(63))),
+					XInstr.Cmp(Reg.RAX, Reg.RCX)
+				])
+				let st7 := fx_push(st6, XPseudo.PatchJcc(Cond.E, trap_lbl))
+				let st8 := fx_push(st7, XPseudo.Lbl(ok_lbl))
+				fx_emit_all(st8, [XInstr.Cqo, XInstr.IDiv(Reg.R11)])
+			},
+			"U64IRem" => {
+				let (ok_lbl, st0) := fx_alloc_lbl(st)
+				let st1 := fx_emit_u64_bin(fr, depth, st0, arg.fst, arg.snd)
+				let st2 := fx_emit_all(st1, [XInstr.MovReg(Reg.R11, Reg.RAX), XInstr.Test(Reg.R11, Reg.R11)])
+				let st3 := fx_push(st2, XPseudo.PatchJcc(Cond.E, trap_lbl))
+				let st4 := fx_emit_all(st3, [
+					XInstr.MovReg(Reg.RAX, Reg.R10),
+					XInstr.MovImm(Reg.RCX, U64.max),
+					XInstr.Cmp(Reg.R11, Reg.RCX)
+				])
+				let st5 := fx_push(st4, XPseudo.PatchJcc(Cond.NE, ok_lbl))
+				let st6 := fx_emit_all(st5, [
+					XInstr.MovImm(Reg.RCX, U64.shl(U64.one, U64.of_nat(63))),
+					XInstr.Cmp(Reg.RAX, Reg.RCX)
+				])
+				let st7 := fx_push(st6, XPseudo.PatchJcc(Cond.E, trap_lbl))
+				let st8 := fx_push(st7, XPseudo.Lbl(ok_lbl))
+				fx_emit_all(st8, [XInstr.Cqo, XInstr.IDiv(Reg.R11), XInstr.MovReg(Reg.RAX, Reg.RDX)])
+			},
+			"F64Add" => {
+				let st1 := fx_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				fx_emit_all(st1, [
+					XInstr.MovqToXmm(Xmm.XMM0, Reg.R10),
+					XInstr.MovqToXmm(Xmm.XMM1, Reg.RAX),
+					XInstr.Addsd(Xmm.XMM0, Xmm.XMM1),
+					XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0)
+				])
+			},
+			"F64Sub" => {
+				let st1 := fx_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				fx_emit_all(st1, [
+					XInstr.MovqToXmm(Xmm.XMM0, Reg.R10),
+					XInstr.MovqToXmm(Xmm.XMM1, Reg.RAX),
+					XInstr.Subsd(Xmm.XMM0, Xmm.XMM1),
+					XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0)
+				])
+			},
+			"F64Mul" => {
+				let st1 := fx_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				fx_emit_all(st1, [
+					XInstr.MovqToXmm(Xmm.XMM0, Reg.R10),
+					XInstr.MovqToXmm(Xmm.XMM1, Reg.RAX),
+					XInstr.Mulsd(Xmm.XMM0, Xmm.XMM1),
+					XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0)
+				])
+			},
+			"F64Div" => {
+				let st1 := fx_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				fx_emit_all(st1, [
+					XInstr.MovqToXmm(Xmm.XMM0, Reg.R10),
+					XInstr.MovqToXmm(Xmm.XMM1, Reg.RAX),
+					XInstr.Divsd(Xmm.XMM0, Xmm.XMM1),
+					XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0)
+				])
+			},
+			"F64Sqrt" => {
+				let st1 := fx_emit_u64_expr(fr, depth, st, arg)
+				fx_emit_all(st1, [
+					XInstr.MovqToXmm(Xmm.XMM0, Reg.RAX),
+					XInstr.Sqrtsd(Xmm.XMM0, Xmm.XMM0),
+					XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0)
+				])
+			},
+			"F64FromU64" => {
+				let st1 := fx_emit_u64_expr(fr, depth, st, arg)
+				fx_emit_all(st1, [
+					XInstr.Cvtsi2sd(Xmm.XMM0, Reg.RAX),
+					XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0)
+				])
+			},
+			"F64FromI64" => {
+				let st1 := fx_emit_u64_expr(fr, depth, st, arg)
+				fx_emit_all(st1, [
+					XInstr.Cvtsi2sd(Xmm.XMM0, Reg.RAX),
+					XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0)
+				])
+			},
+			"F64ToU64" => {
+				let st1 := fx_emit_u64_expr(fr, depth, st, arg)
+				fx_emit_all(st1, [
+					XInstr.MovqToXmm(Xmm.XMM0, Reg.RAX),
+					XInstr.Cvttsd2si(Reg.RAX, Xmm.XMM0)
+				])
+			},
+			"F64ToI64" => {
+				let st1 := fx_emit_u64_expr(fr, depth, st, arg)
+				fx_emit_all(st1, [
+					XInstr.MovqToXmm(Xmm.XMM0, Reg.RAX),
+					XInstr.Cvttsd2si(Reg.RAX, Xmm.XMM0)
+				])
+			},
 			_ => fx_push(st, XPseudo.PatchJmp(trap_lbl)),
 		}
 	}
@@ -1639,24 +1939,54 @@ raw mutual {
 	let fx_emit_u64_bool := {fr, depth, st, arg} => {
 		let (op, ab) := arg
 		let st1 := fx_emit_u64_bin(fr, depth, st, ab.fst, ab.snd)
-		let neg_cc :=
-			match op {
-				"U64Eq" => Cond.NE,
-				"eq"    => Cond.NE,
-				"U64Lt" => Cond.AE,
-				"lt"    => Cond.AE,
-				"lt_u"  => Cond.AE,
-				"U64Le" => Cond.A,
-				"le"    => Cond.A,
-				"le_u"  => Cond.A,
-				_       => Cond.NE,
-			}
-		fx_emit_all(st1, [
-			XInstr.Cmp(Reg.R10, Reg.RAX),
-			XInstr.MovImm(Reg.RAX, U64.one),
-			XInstr.Load(Reg.R10, Reg.R15, CTX_FALSE_ID),
-			XInstr.CMov(neg_cc, Reg.RAX, Reg.R10)
-		])
+		if (op == "F64Lt" || op == "F64Le") {
+			// NaN-safe via reversed operands: `Ucomisd(rhs, lhs)` sets CF=0,ZF=0 iff lhs < rhs (non-NaN), CF=0 iff lhs <= rhs (non-NaN).
+			let pos_cc := if (op == "F64Lt") { Cond.A } else { Cond.AE }
+			fx_emit_all(st1, [
+				XInstr.MovqToXmm(Xmm.XMM0, Reg.R10),
+				XInstr.MovqToXmm(Xmm.XMM1, Reg.RAX),
+				XInstr.Ucomisd(Xmm.XMM1, Xmm.XMM0),
+				XInstr.Load(Reg.RAX, Reg.R15, CTX_FALSE_ID),
+				XInstr.MovImm(Reg.R10, U64.one),
+				XInstr.CMov(pos_cc, Reg.RAX, Reg.R10)
+			])
+		} else if (op == "F64Eq") {
+			// NaN-safe IEEE-754 equality: `a == b` iff `(a <= b) && (b <= a)` (both Ucomisd leave CF=0).
+			let (false_lbl, st0) := fx_alloc_lbl(st1)
+			let (done_lbl, st2) := fx_alloc_lbl(st0)
+			let st3 := fx_emit_all(st2, [
+				XInstr.MovqToXmm(Xmm.XMM0, Reg.R10),
+				XInstr.MovqToXmm(Xmm.XMM1, Reg.RAX),
+				XInstr.Ucomisd(Xmm.XMM0, Xmm.XMM1)
+			])
+			let st4 := fx_push(st3, XPseudo.PatchJcc(Cond.B, false_lbl))
+			let st5 := fx_emit1(st4, XInstr.Ucomisd(Xmm.XMM1, Xmm.XMM0))
+			let st6 := fx_push(st5, XPseudo.PatchJcc(Cond.B, false_lbl))
+			let st7 := fx_emit1(st6, XInstr.MovImm(Reg.RAX, U64.one))
+			let st8 := fx_push(st7, XPseudo.PatchJmp(done_lbl))
+			let st9 := fx_push(st8, XPseudo.Lbl(false_lbl))
+			let st10 := fx_emit1(st9, XInstr.Load(Reg.RAX, Reg.R15, CTX_FALSE_ID))
+			fx_push(st10, XPseudo.Lbl(done_lbl))
+		} else {
+			let neg_cc :=
+				match op {
+					"U64Eq" => Cond.NE,
+					"eq"    => Cond.NE,
+					"U64Lt" => Cond.AE,
+					"lt"    => Cond.AE,
+					"lt_u"  => Cond.AE,
+					"U64Le" => Cond.A,
+					"le"    => Cond.A,
+					"le_u"  => Cond.A,
+					_       => Cond.NE,
+				}
+			fx_emit_all(st1, [
+				XInstr.Cmp(Reg.R10, Reg.RAX),
+				XInstr.MovImm(Reg.RAX, U64.one),
+				XInstr.Load(Reg.R10, Reg.R15, CTX_FALSE_ID),
+				XInstr.CMov(neg_cc, Reg.RAX, Reg.R10)
+			])
+		}
 	}
 
 	let fx_emit_expr := {fr, depth, is_tail, st, e} => {
@@ -1781,6 +2111,8 @@ raw mutual {
 			"Trap" => fx_push(st, XPseudo.PatchJmp(trap_lbl)),
 			"MemLoad" => fx_emit_mem_load(fr, depth, st, arg),
 			"MemStore" => fx_emit_mem_store(fr, depth, is_tail, st, arg),
+			"ByteLoad8U" => fx_emit_byte_load8u(fr, depth, st, arg),
+			"ByteStore8" => fx_emit_byte_store8(fr, depth, is_tail, st, arg),
 			"U64Nat" => {
 				let st1 := fx_emit_u64_expr(fr, depth, st, arg)
 				x86_emit_encode_nat(fr, depth, st1)

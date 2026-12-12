@@ -1,0 +1,85 @@
+// Tests for the closed self-rebuilding & checked-spec flywheel (Step 6):
+//   1. `lib/x86/fo_x86.disp` PR #187 F64 / Div / Rem / ByteLoad8U / ByteStore8 lowering
+//   2. `lib/flywheel/meta_driver.disp` `SpecTarget` + `meta_check_spec_samples`
+//   3. `lib/flywheel/meta_outer.disp` `meta_self_play_probes` + `meta_self_play_derive_target` + `meta_self_play_generate`
+//   4. `lib/flywheel/meta_standalone.disp` CLI flags (`--self-rebuild`, `--self-play`, `--force-rebuild`)
+// lint-allow-file(no-tree-type, no-raw-tag-pair)
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../x86/fo_x86.disp"
+open use raw "../flywheel/meta_driver.disp"
+open use raw "../flywheel/meta_outer.disp"
+open use raw "../flywheel/meta_standalone.disp"
+
+// ---- 1. `fo_x86.disp` F64 / Div / Rem / ByteLoad8U / ByteStore8 codegen ----
+
+let mk_u64_fn := {arity, uexpr} =>
+	pair("FoMod", pair([pair("FoFn", pair(pair(arity, 0), pair("U64Nat", uexpr)))], 0))
+
+let mk_u64_bool_fn := {arity, op, a, b} =>
+	pair("FoMod", pair([pair("FoFn", pair(pair(arity, 0), pair("U64Bool", pair(op, pair(a, b)))))], 0))
+
+let d0 := pair("U64Decode", pair("Var", 0))
+let d1 := pair("U64Decode", pair("Var", 1))
+
+let mod_divu := mk_u64_fn(2, pair("U64Div", pair(d0, d1)))
+let mod_remu := mk_u64_fn(2, pair("U64Rem", pair(d0, d1)))
+let mod_idiv := mk_u64_fn(2, pair("U64IDiv", pair(d0, d1)))
+let mod_f64_sqrt := mk_u64_fn(1, pair("F64ToU64", pair("F64Sqrt", pair("F64FromU64", d0))))
+let mod_f64_add := mk_u64_fn(2, pair("F64ToU64", pair("F64Add", pair(pair("F64FromU64", d0), pair("F64FromU64", d1)))))
+let mod_f64_lt := mk_u64_bool_fn(2, "F64Lt", pair("F64FromU64", d0), pair("F64FromU64", d1))
+let mod_f64_eq := mk_u64_bool_fn(2, "F64Eq", pair("F64FromU64", d0), pair("F64FromU64", d1))
+let mod_byte_rw := pair("FoMod", pair([
+	pair("FoFn", pair(pair(2, 0),
+		pair("ByteStore8", pair(pair("Var", 0), pair(pair("Var", 1), pair("ByteLoad8U", pair("Var", 0)))))
+	))
+], 0))
+
+test not(x86_emit_fo_mod(mod_divu).fst.is_nil) = true
+test not(x86_emit_fo_mod(mod_remu).fst.is_nil) = true
+test not(x86_emit_fo_mod(mod_idiv).fst.is_nil) = true
+test not(x86_emit_fo_mod(mod_f64_sqrt).fst.is_nil) = true
+test not(x86_emit_fo_mod(mod_f64_add).fst.is_nil) = true
+test not(x86_emit_fo_mod(mod_f64_lt).fst.is_nil) = true
+test not(x86_emit_fo_mod(mod_f64_eq).fst.is_nil) = true
+test not(x86_emit_fo_mod(mod_byte_rw).fst.is_nil) = true
+
+// ---- 2. `SpecTarget` checked-spec predicate verification ----
+
+let spec_double := {args, out} => out == raw_nat_add(args.head, args.head)
+let stgt := meta_spec_target("dbl", t, 1, spec_double, "", [[0], [3], [5]], 1)
+test SpecTarget.name(stgt) = "dbl"
+test SpecTarget.arity(stgt) = 1
+test meta_check_spec_samples(spec_double, [[0], [3], [5]], [0, 6, 10]).fst = "Ok"
+test meta_check_spec_samples(spec_double, [[0], [3], [5]], [0, 7, 10]).fst = "Fail"
+
+// ---- 3. Self-play probe & composite target generation ----
+
+let sp_probes := meta_self_play_probes(1, [[3]], [[5]])
+test nat_le(4, raw_len(sp_probes)) = true
+test raw_mem(sp_probes, [3]) = true
+test raw_mem(sp_probes, [5]) = true
+test raw_mem(sp_probes, [7]) = true
+
+let base_id_mod := pair("FoMod", pair([pair("FoFn", pair(pair(1, 0), pair("Var", 0)))], 0))
+let base_tgt := meta_target("id_fn", t, 1, base_id_mod, "", [[1], [2]], 1, true)
+let derived_opt := meta_self_play_derive_target(base_tgt)
+test derived_opt.fst = "Some"
+test MetaTarget.name(derived_opt.snd) = "id_fn_x2"
+// Must not double-nest `*_x2_x2`
+test meta_self_play_derive_target(derived_opt.snd).fst = "None"
+
+let sp_corpus := meta_self_play_generate([base_tgt], [[4]])
+test raw_len(sp_corpus) = 2
+test MetaTarget.name(sp_corpus.head) = "id_fn"
+test MetaTarget.name(sp_corpus.tail.head) = "id_fn_x2"
+
+// ---- 4. `meta_standalone.disp` CLI flags (`--self-rebuild`, `--self-play`, `--force-rebuild`) ----
+
+let parsed_cli := cli_parse_args(["--outer", "--self-play", "--force-rebuild", "--self-rebuild=/tmp/disp-s2", "--rounds=3"])
+test StandaloneCli.self_play(parsed_cli) = true
+test StandaloneCli.force_rebuild(parsed_cli) = true
+test StandaloneCli.self_rebuild(parsed_cli) = pair("Some", "/tmp/disp-s2")
+test StandaloneCli.rounds(parsed_cli) = pair("Some", 3)

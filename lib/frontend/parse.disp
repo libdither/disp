@@ -54,21 +54,11 @@ raw let rec decode_nat_go := {cs, acc} =>
 	if (cs == []) { acc }
 	else { decode_nat_go(cs.tail, raw_nat_add(raw_nat_mul(acc, 10), cs.head - 48)) }
 
+/// Strip the closing quote; string bodies are verbatim, with no escapes (`src/parse.ts` `tokenize`).
 raw let rec unescape_str_go := {cs, acc_rev} =>
 	if (cs == []) { raw_rev(acc_rev) }
 	else if (cs.head == 34 && cs.tail == []) { raw_rev(acc_rev) }
-	else if (cs.head == 92 && !(cs.tail == [])) {
-		let c2 := cs.tail.head
-		let ch :=
-			if (c2 == 110) { 10 }
-			else if (c2 == 116) { 9 }
-			else if (c2 == 114) { 13 }
-			else if (c2 == 48) { 0 }
-			else { c2 }
-		unescape_str_go(cs.tail.tail, [ch, ...acc_rev])
-	} else {
-		unescape_str_go(cs.tail, [cs.head, ...acc_rev])
-	}
+	else { unescape_str_go(cs.tail, [cs.head, ...acc_rev]) }
 
 raw let decode_str := {raw_s} =>
 	if (raw_s != [] && raw_s.head == 34) { unescape_str_go(raw_s.tail, []) }

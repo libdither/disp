@@ -317,6 +317,7 @@ raw let U64_STACK_TOP_OFF := U64.sub(U64.shl(U64.of_nat(2368), U64.of_nat(20)), 
 raw let U64_64M := U64.shl(U64.of_nat(64), U64.of_nat(20))
 raw let U64_96M := U64.shl(U64.of_nat(96), U64.of_nat(20))
 raw let U64_PACK_MAX_WORDS := U64.shl(U64_8, U64.of_nat(20)) // 8,388,608 packed DAG words (64 MB)
+raw let U64_PACK_TBL_BYTES := U64.shl(U64.of_nat(128), U64.of_nat(20)) // 2^24 content-dedup slots (2x max packed words)
 raw let U64_PHASE1_BIT := U64.shl(U64_1, U64.of_nat(60))
 raw let U64_PHASE2_BIT := U64.shl(U64_2, U64.of_nat(60))
 raw let U64_GC_DEFAULT_THRESH := U64.shl(U64_8, U64.of_nat(20)) // 8M nodes (64 MB GC trigger)
@@ -1742,6 +1743,12 @@ raw let LBL_GC_HC_PROBE := 401
 raw let LBL_GC_HC_SET := 402
 raw let LBL_GC_HC_SKIP := 403
 raw let LBL_GC_HC_DONE := 404
+raw let LBL_OP_PD_DEDUP := 405
+raw let LBL_OP_PD_DD_PROBE := 406
+raw let LBL_OP_PD_DD_HIT := 407
+raw let LBL_OP_PD_DD_MISS := 408
+raw let LBL_OP_PD_DD_RET := 409
+raw let LBL_OP_PD_FIN := 410
 
 raw let RAW_SYSCALL := ElfAsm.ERaw([15, 5])
 raw let RAW_LFENCE_RDTSCP := ElfAsm.ERaw([15, 174, 232, 15, 1, 249])
@@ -4010,6 +4017,8 @@ raw let RT_IO_STAGE4_B2_ASM := [
 raw let RT_IO_STAGE4_C_ASM := [
 	// 19. Runtime.pack_elf_dag(pair(dag_path, roots)) -> Ok(pair(k_u64, root_ids_u64))
 	// O(N) iterative post-order DFS matching `pack_trees_dag_fast` / `elf64_pack_trees_dag` bit-for-bit.
+	// Packed words are deduped by content (`LBL_OP_PD_DEDUP`): the arena's hash-cons table is lossy, so
+	// equal trees can sit at several arena ids, and the image must depend on the tree alone.
 	ElfAsm.ELbl(LBL_OP_PACK_ELF_DAG),
 	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.R14, Reg.RBX, 8, 0)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RAX)),
@@ -4026,6 +4035,17 @@ raw let RT_IO_STAGE4_C_ASM := [
 	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
 	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_PATH_CAP)),
 	ElfAsm.ECall(LBL_IO_DECODE_STR),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_9)),                  // SYS_mmap zeroed content-dedup table
+	ElfAsm.EIns(XInstr.Xor(Reg.RDI, Reg.RDI)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_PACK_TBL_BYTES)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_3)),                  // PROT_READ | PROT_WRITE
+	ElfAsm.EIns(XInstr.MovImm(Reg.R10, U64_34)),                 // MAP_PRIVATE | MAP_ANONYMOUS
+	ElfAsm.EIns(XInstr.MovImm(Reg.R8, U64.max)),                 // fd = -1
+	ElfAsm.EIns(XInstr.Xor(Reg.R9, Reg.R9)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RAX, 0)),
+	ElfAsm.EJcc(Cond.L, LBL_OP_PD_ERR),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_BENCH_PTR, Reg.RAX)),  // dedup_tbl
 	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
 	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_BENCH_ARG1, Reg.RAX)), // root_count = 0
 	ElfAsm.EIns(XInstr.Xor(Reg.R12, Reg.R12)),                   // k_words = 0
@@ -4089,10 +4109,16 @@ raw let RT_IO_STAGE4_C_ASM := [
 	ElfAsm.EIns(XInstr.ShlImm(Reg.RCX, 2)),
 	ElfAsm.EIns(XInstr.Or(Reg.RDX, Reg.RCX)),
 	ElfAsm.EIns(XInstr.AddImm32(Reg.RDX, 2)),
+	ElfAsm.ECall(LBL_OP_PD_DEDUP),
+	ElfAsm.EIns(XInstr.Test(Reg.RCX, Reg.RCX)),
+	ElfAsm.EJcc(Cond.NE, LBL_OP_PD_FIN),
 	ElfAsm.EIns(XInstr.StoreIdx(Reg.R8, Reg.R12, 8, 0, Reg.RDX)),
-	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.R12)),
-	ElfAsm.EIns(XInstr.AddImm32(Reg.RDX, 3)), // nid = 3 + k
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.R12)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 3)), // nid = 3 + k
 	ElfAsm.EIns(XInstr.AddImm32(Reg.R12, 1)),
+	// Shared tail: RCX = packed nid of arena node RAX (fresh or content-deduped)
+	ElfAsm.ELbl(LBL_OP_PD_FIN),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.RCX)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RBX)),
 	ElfAsm.EIns(XInstr.ShlImm(Reg.RCX, 32)),
 	ElfAsm.EIns(XInstr.Or(Reg.RCX, Reg.RDX)),
@@ -4113,20 +4139,53 @@ raw let RT_IO_STAGE4_C_ASM := [
 	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_PACK_MAX_WORDS)),
 	ElfAsm.EIns(XInstr.Cmp(Reg.R12, Reg.RCX)),
 	ElfAsm.EJcc(Cond.AE, LBL_OP_PD_ERR),
-	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.R13, OFF_BENCH_ARG3)), // id_c
-	ElfAsm.EIns(XInstr.ShlImm(Reg.RCX, 2)),
-	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1)),
-	ElfAsm.EIns(XInstr.StoreIdx(Reg.R8, Reg.R12, 8, 0, Reg.RCX)),
-	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.R12)),
-	ElfAsm.EIns(XInstr.AddImm32(Reg.RDX, 3)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDX, Reg.R13, OFF_BENCH_ARG3)), // id_c
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDX, 2)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RDX, 1)),
+	ElfAsm.ECall(LBL_OP_PD_DEDUP),
+	ElfAsm.EIns(XInstr.Test(Reg.RCX, Reg.RCX)),
+	ElfAsm.EJcc(Cond.NE, LBL_OP_PD_FIN),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.R8, Reg.R12, 8, 0, Reg.RDX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.R12)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 3)),
 	ElfAsm.EIns(XInstr.AddImm32(Reg.R12, 1)),
-	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RBX)),
-	ElfAsm.EIns(XInstr.ShlImm(Reg.RCX, 32)),
-	ElfAsm.EIns(XInstr.Or(Reg.RCX, Reg.RDX)),
-	ElfAsm.EIns(XInstr.StoreIdx(Reg.R11, Reg.RAX, 8, 0, Reg.RCX)),
-	ElfAsm.EIns(XInstr.StoreIdx(Reg.R10, Reg.RDI, 8, 0, Reg.RDX)),
-	ElfAsm.EIns(XInstr.AddImm32(Reg.RDI, 1)),
-	ElfAsm.EJmp(LBL_OP_PD_DFS_LOOP),
+	ElfAsm.EJmp(LBL_OP_PD_FIN),
+	// dedup(rdx = packed word) -> rcx = nid of an equal packed word, or 0 after claiming its slot for words[k_words]
+	ElfAsm.ELbl(LBL_OP_PD_DEDUP),
+	ElfAsm.EIns(XInstr.Push(Reg.RBP)),
+	ElfAsm.EIns(XInstr.Push(Reg.RSI)),
+	ElfAsm.EIns(XInstr.Push(Reg.RDI)),
+	ElfAsm.EIns(XInstr.Load(Reg.RBP, Reg.R13, OFF_BENCH_PTR)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RDX)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_GOLDEN)),
+	ElfAsm.EIns(XInstr.IMul(Reg.RCX, Reg.RSI)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RCX, 40)), // slot in 0..2^24-1
+	ElfAsm.ELbl(LBL_OP_PD_DD_PROBE),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RSI, Reg.RBP, Reg.RCX, 8, 0)), // k + 1, or 0 when empty
+	ElfAsm.EIns(XInstr.Test(Reg.RSI, Reg.RSI)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_PD_DD_MISS),
+	ElfAsm.EIns(XInstr.SubImm32(Reg.RSI, 1)),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RDI, Reg.R8, Reg.RSI, 8, 0)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RDI, Reg.RDX)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_PD_DD_HIT),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RCX, 40)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RCX, 40)),
+	ElfAsm.EJmp(LBL_OP_PD_DD_PROBE),
+	ElfAsm.ELbl(LBL_OP_PD_DD_HIT),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RSI)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 3)),
+	ElfAsm.EJmp(LBL_OP_PD_DD_RET),
+	ElfAsm.ELbl(LBL_OP_PD_DD_MISS),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.R12)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RSI, 1)),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.RBP, Reg.RCX, 8, 0, Reg.RSI)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RCX, Reg.RCX)),
+	ElfAsm.ELbl(LBL_OP_PD_DD_RET),
+	ElfAsm.EIns(XInstr.Pop(Reg.RDI)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RSI)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
+	ElfAsm.EIns(XInstr.Ret),
 	// Already memoized hit: push low 32 bits of RDX
 	ElfAsm.ELbl(LBL_OP_PD_PUSH_EXIST),
 	ElfAsm.EIns(XInstr.ShlImm(Reg.RDX, 32)),
@@ -4212,6 +4271,10 @@ raw let RT_IO_STAGE4_C_ASM := [
 	// All roots packed: save k_words, bump GC_EPOCH, write words[0..k) to dag_path, return Ok(pair(k_u64, root_ids_u64))
 	ElfAsm.ELbl(LBL_OP_PD_ROOTS_DONE),
 	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_BENCH_ARG2, Reg.R12)), // k_words
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_11)),                 // SYS_munmap dedup_tbl
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R13, OFF_BENCH_PTR)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_PACK_TBL_BYTES)),
+	RAW_SYSCALL,
 	ElfAsm.EIns(XInstr.AddImm32(Reg.RBX, 1)),
 	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_GC_EPOCH, Reg.RBX)),   // invalidate fwd_base
 	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_257)),                // SYS_openat

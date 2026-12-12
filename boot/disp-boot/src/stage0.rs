@@ -95,25 +95,12 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
                     closed = true;
                     break;
                 }
-                if ch == '\\' && i + 1 < n {
-                    let c2 = chars[i + 1];
-                    match c2 {
-                        'n' => s.push('\n'),
-                        't' => s.push('\t'),
-                        'r' => s.push('\r'),
-                        '0' => s.push('\0'),
-                        '\\' => s.push('\\'),
-                        '"' => s.push('"'),
-                        other => s.push(other),
-                    }
-                    i += 2;
-                } else {
-                    if ch == '\n' {
-                        line += 1;
-                    }
-                    s.push(ch);
-                    i += 1;
+                // String bodies are verbatim: no escapes, matching the reference lexer.
+                if ch == '\n' {
+                    line += 1;
                 }
+                s.push(ch);
+                i += 1;
             }
             if !closed {
                 return Err(format!("line {start_line}: unterminated string literal"));

@@ -181,3 +181,11 @@ raw rec cir_eliminate :: {e : Tree} -> Tree :=> {
 
 /// Canonical `PreCir -> Tree` lowering (exact hash-consed match to `src/elab/cir.ts:coreToTree`).
 raw cir_core_to_tree :: {e : Tree} -> Tree :=> cir_to_tree(cir_eliminate(e))
+
+/// `PreCir -> Ok(Tree) | Err(msg)`: rejects an unresolved name like `cirToTree`'s throw.
+raw cir_core_to_tree_checked :: {e : Tree} -> Tree :=> {
+	let flat := cir_eliminate(e)
+	let fv := cir_first_free_var(flat)
+	if (is_stem(fv)) { pair("Err", raw_append("unresolved free variable ", fv.fst)) }
+	else { pair("Ok", cir_to_tree(flat)) }
+}
