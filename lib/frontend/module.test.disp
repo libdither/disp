@@ -81,7 +81,7 @@ test done_abs.fst = "Done"
 // `wrap` was abstracted over `base`: applying `wrap(t(t))(t)` produces `t(t(t), t)`!
 test art_exports(done_abs.snd).head.snd(t(t))(t) = t(t(t), t)
 
-// 5. Checked annotation `:` emits `NeedVerify` outside `raw`, skipped inside `raw { ... }`!
+// 5. Checked annotation `:` emits `NeedVerify` under a checked load (`raw` items too), skipped under `use raw`.
 let ann_src := "T := t
 id : T := {x} => x"
 let st5 := front_start_source(base_cfg, ann_src)
@@ -97,5 +97,21 @@ let raw_ann_src := "raw {
 	T := t
 	id : T := {x} => x
 }"
-let done5r := front_run_local(front_start_source(base_cfg, raw_ann_src).snd)
+// `raw` only marks items for `use raw`: a checked load still verifies their annotations.
+let nv5r := front_run_local(front_start_source(base_cfg, raw_ann_src).snd)
+test nv5r.fst = "NeedVerify"
+let nv5r_pay := nv5r.snd
+test nv5r_pay.fst.head.fst = "id"
+let raw_cfg := mk_front_config(true, [], false, [], [])
+let done5r := front_run_local(front_start_source(raw_cfg, raw_ann_src).snd)
 test done5r.fst = "Done"
+
+// A fresh open must respect the incumbent guard, including the same-tree case.
+let guarded_dep := front_run_local(front_start_source(base_cfg, "x := t(t)").snd)
+let guarded_open := front_run_local(front_start_source(base_cfg, s_cat(freeze_src, s_cat("open use ", s_cat(q, s_cat("dep.disp", q))))).snd)
+test guarded_open.fst = "NeedFile"
+let waiting_guard := guarded_open.snd
+test front_supply_module(waiting_guard.snd, "dep.disp", guarded_dep.snd).fst = "Err"
+let same_dep := front_run_local(front_start_source(base_cfg, "x := t").snd)
+let dup := front_supply_module(waiting_guard.snd, "dep.disp", same_dep.snd)
+test dup.fst = "Ok"

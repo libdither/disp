@@ -15,21 +15,8 @@ raw open use raw "../raw_util.disp"
 
 // ---- 1. Character, string & pattern helpers
 
-raw let rec escape_str_chars := {cs} =>
-	if (cs == []) { [] }
-	else {
-		let c := cs.head
-		let rest := escape_str_chars(cs.tail)
-		if (c == 92) { [92, 92, ...rest] }
-		else if (c == 34) { [92, 34, ...rest] }
-		else if (c == 10) { [92, 110, ...rest] }
-		else if (c == 9) { [92, 116, ...rest] }
-		else if (c == 13) { [92, 114, ...rest] }
-		else if (c == 0) { [92, 48, ...rest] }
-		else { [c, ...rest] }
-	}
-
-raw let quote_str := {s} => [34, ...escape_str_chars(s)] ++ [34]
+// String tokens are verbatim. Backslashes and newlines round-trip unchanged.
+raw let quote_str := {s} => [34, ...s] ++ [34]
 
 raw let rec join_comma_strs := {xs} =>
 	if (xs == []) { [] }
@@ -89,6 +76,14 @@ raw let rec pretty_go := {mode, x} =>
 			} else {
 				pretty_go(8, f) ++ "(" ++ pretty_go(0, arg_e) ++ ")"
 			}
+		} else if (tag == "Try") {
+			pretty_go(8, pay.snd) ++ "?"
+		} else if (tag == "TypedLam") {
+			let (nm, ty, b) := pay
+			"{" ++ nm ++ " : " ++ pretty_go(0, ty) ++ "} => " ++ pretty_go(0, b)
+		} else if (tag == "TypedLet") {
+			let (nm, ty, v, b) := pay
+			"{ let " ++ nm ++ " : " ++ pretty_go(0, ty) ++ " := " ++ pretty_go(0, v) ++ "; " ++ pretty_go(0, b) ++ " }"
 		} else if (tag == "Lam") {
 			let (nm, b) := pay
 			"{" ++ nm ++ "} => " ++ pretty_go(0, b)
@@ -160,6 +155,9 @@ raw let rec pretty_go := {mode, x} =>
 		} else if (tag == "Arrow") {
 			let (a, b) := pay
 			"(" ++ pretty_go(0, a) ++ " -> " ++ pretty_go(0, b) ++ ")"
+		} else if (tag == "ImplicitBinder") {
+			let (ps, body) := pay
+			"[" ++ join_comma_strs(ps) ++ "] -> " ++ pretty_go(0, body)
 		} else if (tag == "Pi" || tag == "PiEnd") {
 			let (ps_s, cod_e) := pretty_go(7, x)
 			"{" ++ ps_s ++ "} -> " ++ pretty_go(0, cod_e)
@@ -178,8 +176,14 @@ raw let rec pretty_go := {mode, x} =>
 	} else if (mode == 3) {
 		if (x == []) { [] }
 		else {
-			let (nm, opt_ty) := x.head
-			let part := if (is_stem(opt_ty)) { nm ++ " : " ++ pretty_go(0, opt_ty.fst) } else { nm }
+			let (nm, slot) := x.head
+			let part :=
+				if (is_fork(slot) && slot.fst == "OptTyDef") {
+					let (opt_ty, df_e) := slot.snd
+					let base := if (is_stem(opt_ty)) { nm ++ " : " ++ pretty_go(0, opt_ty.fst) } else { nm }
+					base ++ " := " ++ pretty_go(0, df_e)
+				} else if (is_stem(slot)) { nm ++ " : " ++ pretty_go(0, slot.fst) }
+				else { nm }
 			if (x.tail == []) { part } else { part ++ ", " ++ pretty_go(3, x.tail) }
 		}
 	} else if (mode == 4) {
@@ -251,11 +255,11 @@ raw let rec pretty_go := {mode, x} =>
 			pfx ++ rec_s ++ nm ++ ty_s ++ " :=> " ++ pretty_go(0, raw_val)
 		} else if (is_fork(val_e) && val_e.fst == "Rec") {
 			let (rnm, rb) := val_e.snd
-			let ty_s := if (is_stem(opt_ty)) { " : " ++ pretty_go(0, opt_ty.fst) } else { "" }
+			let ty_s := if (is_stem(opt_ty)) { " : " ++ pretty_go(0, opt_ty.fst) } else if (is_fork(opt_ty)) { " :: " ++ pretty_go(0, opt_ty.snd) } else { "" }
 			if (rnm == nm) { pfx ++ "rec " ++ nm ++ ty_s ++ " := " ++ pretty_go(0, rb) }
 			else { pfx ++ nm ++ ty_s ++ " := " ++ pretty_go(0, val_e) }
 		} else {
-			let ty_s := if (is_stem(opt_ty)) { " : " ++ pretty_go(0, opt_ty.fst) } else { "" }
+			let ty_s := if (is_stem(opt_ty)) { " : " ++ pretty_go(0, opt_ty.fst) } else if (is_fork(opt_ty)) { " :: " ++ pretty_go(0, opt_ty.snd) } else { "" }
 			pfx ++ nm ++ ty_s ++ " := " ++ pretty_go(0, val_e)
 		}
 	}
@@ -283,8 +287,8 @@ raw rec pretty_front_items :: {items : List(Tree)} -> Tree :=>
 				"impl " ++ ns_nm ++ " {" ++ nl ++ pretty_front_items(its) ++ nl ++ "}"
 			} else if (tag == "RecordDecl") {
 				let (ctor_nm, tf) := pay
-				let (ty_nm, fnames) := tf
-				"record " ++ ctor_nm ++ " :: {" ++ join_comma_strs(fnames) ++ "} -> " ++ ty_nm
+				let (ty_nm, ps) := tf
+				"record " ++ ctor_nm ++ " :: {" ++ pretty_go(3, ps) ++ "} -> " ++ ty_nm
 			} else if (tag == "Open") {
 				"open " ++ pretty_go(0, pay)
 			} else if (tag == "Export") {

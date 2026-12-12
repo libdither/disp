@@ -91,6 +91,41 @@ jobs:
           emit target_wasm_proofs "$target_wasm_proofs"
           emit lang "$lang"
 
+  native-bootstrap:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: python scripts/test-native-generation.py
+      - run: ./scripts/bootstrap.sh --verify-fixpoint
+      - run: python scripts/native-check.py bin/disp-native
+      - uses: actions/upload-artifact@v7
+        with:
+          name: disp-native
+          path: bin/disp-native
+          retention-days: 1
+
+  # The complete checked corpus is substantially slower than the bootstrap smoke tests.
+  native-library:
+    needs: native-bootstrap
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: disp-native
+          path: bin
+      - run: chmod +x bin/disp-native
+      - run: python scripts/native-check.py bin/disp-native --shard ${{ matrix.shard }}/12
+
   # Build the single active Rust crate (`wasm-eval` = hash-consed eager reducer + native
   # Cranelift JIT + standalone `wasm-cli`) once and hand it to all test jobs.
   build-evaluators:
@@ -511,6 +546,8 @@ jobs:
   check:
     needs:
       - changes
+      - native-bootstrap
+      - native-library
       - build-evaluators
       - fast-cache
       - host-trust
@@ -527,12 +564,15 @@ jobs:
     steps:
       - env:
           NEEDS: ${{ toJSON(needs) }}
+          FULL_NATIVE: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
           bad=$(jq -r '
             .changes.outputs as $o |
             {
               "changes": "true",
+              "native-bootstrap": ($o.code // "true"),
+              "native-library": env.FULL_NATIVE,
               "build-evaluators": ($o.code // "true"),
               "fast-cache": ($o.code // "true"),
               "host-trust": ($o.host_trust // "true"),

@@ -64,6 +64,17 @@ raw let rec collect_fvs_go := {e, bound, seen_rev} => {
 raw cir_collect_free_vars :: {e : Tree, bound : List(Tree)} -> List(Tree) :=>
 	raw_rev(collect_fvs_go(e, bound, []))
 
+/// First unresolved `CVar` name of a lambda-free `FlatCir` as `t(name)`, or leaf when it is closed.
+raw rec cir_first_free_var :: {e : Tree} -> Tree :=> {
+	let (tag, pay) := e
+	if (tag == "CVar") { t(pay) }
+	else if (tag == "CApp") {
+		let l := cir_first_free_var(pay.fst)
+		if (is_stem(l)) { l } else { cir_first_free_var(pay.snd) }
+	}
+	else { t }
+}
+
 // ---- 4. Simultaneous variable substitution on `FlatCir` (lambda-free)
 
 /// Replace each free `CVar(k)` bound in `env : List(Pair(Name, FlatCir))` with its mapped `FlatCir`.

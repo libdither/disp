@@ -498,6 +498,7 @@ describe.skipIf(!x86LinuxNativeAvailable())("Stage 4: Zero-Host Standalone Linux
       writeFileSync(
         dynTargetFile,
         [
+          `raw open use raw "${join(ROOT, "lib/prelude.disp")}"`,
           `raw let rec dyn_rev_go := {xs, acc} =>`,
           `  if (xs.is_nil) { acc } else { dyn_rev_go(xs.tail, cons(xs.head, acc)) }`,
           `raw dyn_rev := {xs} => dyn_rev_go(xs, [])`,

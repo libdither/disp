@@ -1,0 +1,33 @@
+// Unit tests for pure-Disp linter (`lib/tools/lint.disp`).
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+open use raw "lint.disp"
+
+raw let nl := [10]
+
+// 1. Suppression comment parsing (`lint-allow-file` & `lint-allow`)
+raw let s_supp := raw_str_concat(["// lint-allow-file(no-tree-type)", nl, "// lint-allow(prefer-eq-op)", nl, "let x := tree_eq(1, 2)", nl])
+raw let supps := lint_parse_suppressions(s_supp)
+test lint_is_suppressed(supps, "no-tree-type", 99) = true
+test lint_is_suppressed(supps, "prefer-eq-op", 3) = true
+test lint_is_suppressed(supps, "prefer-eq-op", 5) = false
+
+// 2. Clean code passes with 0 diagnostics
+raw let s_clean := raw_str_concat(["foo : Nat -> Nat := {x} => x", nl])
+test lint_source(s_clean, "lib/clean.disp", "checked") = []
+
+// 3. Detects doc annotation in checked module, trailing whitespace, prefer-eq-op, and prefer-neq
+raw let s_bad := raw_str_concat(["foo :: Nat := 1   ", nl, "bar : Bool := not(1 == 2)", nl, "baz : Bool := tree_eq(1, 2)", nl])
+raw let ds_bad := lint_source(s_bad, "lib/bad.disp", "checked")
+test nat_le(4, lint_count_sevs(ds_bad).fst) = true
+
+// 4. Suppressions silence flagged diagnostics
+raw let s_silenced := raw_str_concat(["// lint-allow-file(prefer-eq-op, prefer-neq)", nl, "bar : Bool := not(1 == 2)", nl, "baz : Bool := tree_eq(1, 2)", nl])
+test lint_count_sevs(lint_source(s_silenced, "lib/ok.disp", "checked")).fst = 0
+
+// 5. `.opt.disp` file discipline rejects bare override, accepts `{ new; proof }`
+raw let s_opt_bad := raw_str_concat(["foo := {x} => x", nl])
+test lint_count_sevs(lint_source(s_opt_bad, "lib/foo.opt.disp", "raw")).fst = 1
+raw let s_opt_ok := raw_str_concat(["foo := { new := {x} => x; proof := qed }", nl])
+test lint_count_sevs(lint_source(s_opt_ok, "lib/foo.opt.disp", "raw")).fst = 0

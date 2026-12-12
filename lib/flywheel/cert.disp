@@ -639,7 +639,7 @@ raw let rec cert_unfold_anf := {fuel, e} =>
 	}
 
 /// Match a standard `IsTag(0, Var(x))` or `Eq(Var(x), Leaf)` branch returning `Some((nil_branch, step_branch, hd_expr, tl_expr))`.
-raw let cert_match_nil_branch := {x_var, raw_body} => {
+raw cert_match_nil_branch := {x_var, raw_body} => {
 	let body := cert_unfold_pure_lets(16, raw_body)
 	let vx := pair("Var", x_var)
 	if (is_fork(body) && body.fst == "If") {
@@ -679,10 +679,11 @@ raw cert_is_list_append_fn := {app_idx, fo_fn} => {
 }
 
 raw let rec cert_norm_elem_go := {x_var, t0} =>
-	if (t0 == pair("Fst", pair("Var", x_var))) { pair("Const", "__CERT_HD__") }
+	if (t0 == pair("Fst", pair("Var", x_var))) { pair("Const", t) }
 	else if (is_fork(t0)) {
 		let (tag, arg) := t0
-		if (tag == "Var" || tag == "Leaf" || tag == "Const") { t0 }
+		if (tag == "Var" || tag == "Leaf") { t0 }
+		else if (tag == "Const") { pair("Const", t(arg)) }
 		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { pair(tag, cert_norm_elem_go(x_var, arg)) }
 		else if (tag == "IsTag") { pair("IsTag", pair(arg.fst, cert_norm_elem_go(x_var, arg.snd))) }
 		else if (tag == "Fork" || tag == "Eq") { pair(tag, pair(cert_norm_elem_go(x_var, arg.fst), cert_norm_elem_go(x_var, arg.snd))) }
@@ -692,7 +693,7 @@ raw let rec cert_norm_elem_go := {x_var, t0} =>
 		} else { t0 }
 	} else { t0 }
 
-/// Replace every `Fst(Var(0))` with a canonical placeholder marker so element expressions can be compared across param slots.
+/// Leaf denotes the head and Stem(value) denotes a literal, so no literal can impersonate the head.
 raw let cert_norm_elem_expr := {x_var, e} =>
 	if (fo_opt_is_pure(e)) {
 		let n := cert_norm_elem_go(x_var, e)
@@ -858,3 +859,7 @@ raw fw_verify_alg_equiv := {verify_opt, base_mod, cand_mod} =>
 			}
 		}
 	}
+
+raw fw_verify_replacement := {verify_opt, base, cand} =>
+	base == cand || verify_opt(base, cand, cert_id_remap(base)) == true ||
+	fw_verify_alg_equiv(verify_opt, base, cand) || fw_verify_linmem_opt(verify_opt, base, cand)

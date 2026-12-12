@@ -1,7 +1,7 @@
 // Wave 2 Native x86-64 Flywheel Verification Suite:
 //   1. Kernel-checked `Equiv` + `Transport.coe` + guarded `Nat <-> U64` word-ABI repr-changing promotion:
 //      - `Nat.mul`: unary tree-ABI vs `Equiv(Nat, BinNat)` (`view_mul_binnat`) vs `x86-64-word` (`lower.disp`).
-//      - `rev_spec_nat` O(n^2) vs `DiffList` `rev_difflist` O(n) (`view_rev_difflist`) purely in `x86-64-tree`.
+//      - Quadratic `rev_spec_nat` vs linear difference-list and generated accumulator implementations.
 //   2. Calibrated OOO `lib/x86/sim.disp` scoring & pre-filtering + Pass A–D `x86_opt_pseudo` gains
 //      + disk-cached `@x86` tool views (`loadX86CertHarness` & `loadX86Elf64Emitter`).
 //   3. Standalone zero-libc Linux ELF64 flywheel binary racing two compiled tree-ABI x86-64 candidates
@@ -10,6 +10,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest"
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { spawnSync } from "node:child_process"
+import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parseProgram } from "../src/compile.js"
@@ -42,7 +43,7 @@ describe.skipIf(!hasX86)("Wave 2: Equiv/Transport/U64 flywheel, OOO sim pre-filt
   })
 
   it("1. Equiv + Transport.coe + guarded U64 word-ABI representation promotion wins big on real silicon", () => {
-    const graphDir = mkdtempSync("/tmp/disp-w2-equiv-")
+    const graphDir = mkdtempSync(join(tmpdir(), "disp-w2-equiv-"))
     const ws = wasmEvalBackend.createSession() as unknown as WasmEvalSession
     const s = ws as unknown as Session<Tree>
     try {
@@ -116,7 +117,7 @@ describe.skipIf(!hasX86)("Wave 2: Equiv/Transport/U64 flywheel, OOO sim pre-filt
       expect(wordCand.x86Cycles!).toBeLessThan(unaryOpt.x86Cycles! / 5)
       expect(mulReport.bestLabel).toBe("u64-word+x86_opt")
 
-      // 1b. `rev_spec_nat` O(n^2) vs kernel-certified `DiffList` `rev_difflist` O(n) purely in `x86-64-tree`
+      // 1b. Both linear rewrites must beat the quadratic baseline.
       const seq24 = Array.from({ length: 24 }, (_, i) => i + 1)
       const revReport = selfImproveX86Target({
         store,
@@ -155,18 +156,35 @@ describe.skipIf(!hasX86)("Wave 2: Equiv/Transport/U64 flywheel, OOO sim pre-filt
 
       const revQuad = revReport.candidates.find(c => c.label === "base+x86_opt")!
       const revDiff = revReport.candidates.find(c => c.label === "difflist-rev+x86_opt")!
+      const revAcc = revReport.candidates.find(c => c.label === "accumulate-reverse+x86_opt")!
       expect(revQuad).toBeDefined()
       expect(revDiff).toBeDefined()
+      expect(revAcc).toBeDefined()
+      expect(revQuad.certified).toBe(true)
       expect(revDiff.certified).toBe(true)
+      expect(revAcc.certified).toBe(true)
       expect(revDiff.equivName).toBe("lib/search/repr_difflist.disp:view_rev_difflist")
-      expect(revDiff.x86Cycles!).toBeLessThan(revQuad.x86Cycles!)
-      expect(revReport.bestLabel).toBe("difflist-rev+x86_opt")
+      expect(revAcc.x86Cycles!).toBeLessThan(revQuad.x86Cycles!)
+
+      // The difference list must still beat the original compiler passes, even if a new algorithm wins.
+      const passes = ["base", "opt", "inline+opt", "egraph+opt"]
+      const ranked = revReport.candidates.filter(c => c.certified)
+      for (const c of ranked) {
+        expect(c.x86Cycles, c.label).toBeGreaterThan(0)
+        if (passes.some(pass => c.label.startsWith(`${pass}+x86_`))) {
+          expect(revDiff.x86Cycles!, c.label).toBeLessThan(c.x86Cycles!)
+        }
+      }
+      ranked.sort((a, b) => a.x86Cycles! - b.x86Cycles!)
+      expect(revReport.bestLabel).toBe(ranked[0]!.label)
+      expect(revReport.bestCycles).toBe(ranked[0]!.x86Cycles)
 
       console.log(
         `[x86-w2] Test 1 repr promotion: Nat.mul(12,13) unary=${unaryOpt.x86Cycles}cyc (${unaryOpt.bytes}B) `
         + `| BinNat=${binnatCand.x86Cycles}cyc (${binnatCand.bytes}B) `
         + `| U64-word=${wordCand.x86Cycles}cyc (${wordCand.bytes}B, ${(unaryOpt.x86Cycles! / wordCand.x86Cycles!).toFixed(1)}x); `
-        + `rev(24) O(n^2)=${revQuad.x86Cycles}cyc -> DiffList O(n)=${revDiff.x86Cycles}cyc (${(revQuad.x86Cycles! / revDiff.x86Cycles!).toFixed(1)}x)`,
+        + `rev(24) baseline=${revQuad.x86Cycles}cyc, DiffList=${revDiff.x86Cycles}cyc, `
+        + `accumulator=${revAcc.x86Cycles}cyc, winner=${revReport.bestLabel}`,
       )
     } finally {
       ws.dispose()

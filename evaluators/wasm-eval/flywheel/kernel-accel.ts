@@ -446,10 +446,9 @@ export function populateKernelAutoViews(
     compilerCertMs = comp.certMs
     if (compilerCertified) {
       const xferMemo = new Map<number, number>()
-      const verifiedHandles = new Set<number>()
       for (const def of compiled) {
         if (def.provenance) {
-          const st = verifyAutoCompiledDefStructural(s, certSess, harness, def, coreByHandle, xferMemo, verifiedHandles)
+          const st = verifyAutoCompiledDefStructural(s, certSess, harness, def, coreByHandle, xferMemo)
           if (st.ok) {
             certVerdicts.set(def.name, {
               ok: true,
@@ -762,7 +761,7 @@ export interface Layer1CertResult {
 
 /// Zero-trust structural + kernel-theorem certification of ANY Layer 0 or Layer 1 `AutoCompiledDef`
 /// (`Core -> FO_IR`, optional `optimizeFoWithEgraph`, optional `lowerUnboxedNatRegions`, `FO_IR -> WTModule`):
-///   1. Zero-trust `verifyBaseFoProvenance` (`coreToTree === handle` + `Fo.verify_core_mod` + `Fo.verify_opt_mod`).
+///   1. Check extraction and the initial rewrite in Disp with `certify_extraction`.
 ///   2. If `egraphReport?.improved`: verifies every cited lemma is in `certifiedEgraphLemmas` (checked in
 ///      `lib/search/laws.disp` / `repr_difflist.disp` under `strictKernel: true`), deterministically replays
 ///      `optimizeFoWithEgraph` from exact session handles, and checks exact post-egraph `FoModule` identity.
@@ -783,7 +782,6 @@ export function verifyLayer1AutoCompiledDef(
     listHandles?: ListHandles
     natHandles?: NatHandles
     xferMemo?: Map<number, number>
-    verifiedHandleCache?: Set<number>
   } = {},
 ): Layer1CertResult {
   const t0 = performance.now()
@@ -800,7 +798,6 @@ export function verifyLayer1AutoCompiledDef(
       def,
       coreByHandle,
       opts.xferMemo,
-      opts.verifiedHandleCache,
     )
     return {
       ok: st.ok,
@@ -820,7 +817,6 @@ export function verifyLayer1AutoCompiledDef(
     baseFo,
     coreByHandle,
     opts.xferMemo ?? new Map(),
-    opts.verifiedHandleCache ?? new Set(),
   )
   if (!base.ok) {
     return { ok: false, stage: base.stage, certName: "", ms: performance.now() - t0 }
@@ -976,9 +972,7 @@ export function populateLayer1StdlibViews(
   let natHandles: NatHandles | undefined
   let listHandles: ListHandles | undefined
   const natXfer = new Map<number, number>()
-  const natVerified = new Set<number>()
   const listXfer = new Map<number, number>()
-  const listVerified = new Set<number>()
 
   const ownedCertSess = opts.certifyInKernel && !opts.certHarness
   if (opts.certifyInKernel) {
@@ -1020,7 +1014,6 @@ export function populateLayer1StdlibViews(
         certifiedU64Ops,
         natHandles,
         xferMemo: natXfer,
-        verifiedHandleCache: natVerified,
       })
       if (cv.ok) {
         isCert = true
@@ -1092,7 +1085,6 @@ export function populateLayer1StdlibViews(
         certifiedEgraphLemmas,
         listHandles,
         xferMemo: listXfer,
-        verifiedHandleCache: listVerified,
       })
       if (cv.ok) {
         isCert = true
@@ -1249,9 +1241,8 @@ export function populateSeedAutoViews(
     })
     if (comp.ok) {
       const xferMemo = new Map<number, number>()
-      const verifiedHandles = new Set<number>()
       for (const def of compiled) {
-        const st = verifyAutoCompiledDefStructural(s, certSess, harness, def, coreByHandle, xferMemo, verifiedHandles)
+        const st = verifyAutoCompiledDefStructural(s, certSess, harness, def, coreByHandle, xferMemo)
         certVerdicts.set(def.name, { ok: st.ok, ms: st.ms })
       }
     }

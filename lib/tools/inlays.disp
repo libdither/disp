@@ -1,0 +1,281 @@
+// Pure-Disp Bidirectional Type-Inlay Analyzer (`lib/tools/inlays.disp`).
+//
+// Ports `src/tools/inlays.ts` into pure first-order `raw` Disp over `lib/frontend/parse.disp`
+// (`disp_lex`, `parse_disp_surface_tokens`) and `lib/frontend/pretty.disp` (`pretty_front_expr`).
+// Infers concise inline type hints for unannotated bindings, lambda parameters, `let` locals,
+// `match` / `if let` pattern bindings, and stdlib constructors (`Some`/`None`, `Ok`/`Err`,
+// `Left`/`Right`, `List`, `Pair`, `Nat`, `Bool`, `String`).
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../frontend/parse.disp"
+raw open use raw "../frontend/pretty.disp"
+raw open use raw "doc_lint.disp"
+
+// ---- 1. Built-in standard library value & constructor types ----
+
+raw let ty_var := {nm} => pair("Var", nm)
+raw let ty_app := {f, x} => pair("App", pair(f, x))
+raw let ty_arr := {a, b} => pair("Arrow", pair(a, b))
+
+raw let INLAY_STD_TYPES := [
+	pair("true", ty_var("Bool")),
+	pair("false", ty_var("Bool")),
+	pair("unit", ty_var("Unit")),
+	pair("qed", ty_var("Unit")),
+	pair("not", ty_arr(ty_var("Bool"), ty_var("Bool"))),
+	pair("succ", ty_arr(ty_var("Nat"), ty_var("Nat"))),
+	pair("nat_pred", ty_arr(ty_var("Nat"), ty_var("Nat"))),
+	pair("is_zero", ty_arr(ty_var("Nat"), ty_var("Bool"))),
+	pair("nat_le", ty_arr(ty_var("Nat"), ty_arr(ty_var("Nat"), ty_var("Bool")))),
+	pair("nat_lt", ty_arr(ty_var("Nat"), ty_arr(ty_var("Nat"), ty_var("Bool")))),
+	pair("Nat.add", ty_arr(ty_var("Nat"), ty_arr(ty_var("Nat"), ty_var("Nat")))),
+	pair("Nat.sub", ty_arr(ty_var("Nat"), ty_arr(ty_var("Nat"), ty_var("Nat")))),
+	pair("Nat.mul", ty_arr(ty_var("Nat"), ty_arr(ty_var("Nat"), ty_var("Nat")))),
+	pair("None", ty_app(ty_var("Option"), ty_var("A"))),
+	pair("Nat", ty_var("Type")),
+	pair("Bool", ty_var("Type")),
+	pair("Unit", ty_var("Type")),
+	pair("String", ty_var("Type")),
+	pair("Empty", ty_var("Type"))
+]
+
+// ---- 2. Bidirectional type synthesis over `FrontSyntax` expressions ----
+
+raw let rec inl_unwrap_pi_cod := {ty} =>
+	if (is_fork(ty) && ty.fst == "Arrow") { pair("Some", ty.snd) }
+	else if (is_fork(ty) && (ty.fst == "Pi" || ty.fst == "PiEnd" || ty.fst == "ImplicitBinder")) {
+		let (_nm, dc) := ty.snd
+		if (ty.fst == "ImplicitBinder") { inl_unwrap_pi_cod(dc) } else { pair("Some", dc) }
+	}
+	else { pair("None", t) }
+
+/// `Some((A, B))` when `ty` is `App(App(Var("Pair"), A), B)`.
+raw let inl_pair_type_halves := {ty} => {
+	let (tag, pay) := ty
+	if (tag != "App") { pair("None", t) }
+	else {
+		let ((itag, ipay), b_ty) := pay
+		if (itag != "App") { pair("None", t) }
+		else {
+			let ((htag, hnm), a_ty) := ipay
+			if (htag == "Var" && hnm == "Pair") { pair("Some", pair(a_ty, b_ty)) } else { pair("None", t) }
+		}
+	}
+}
+
+/// The declared result type of an `ArrowDef` `(is_rec, (is_chk, (opt_ty, raw_val)))`, as an option.
+raw let inl_arrowdef_ty := {val_e} => {
+	let (_is_rec, ad1) := val_e.snd
+	let (_is_chk, ad2) := ad1
+	let (opt_ty, _raw_val) := ad2
+	opt_ty
+}
+
+raw let rec inl_infer_expr := {env, e} => {
+	let (tag, pay) := e
+	if (tag == "Num") { pair("Some", ty_var("Nat")) }
+	else if (tag == "Str") { pair("Some", ty_var("String")) }
+	else if (tag == "Leaf") { pair("Some", ty_var("Unit")) }
+	else if (tag == "Var") {
+		let hit := raw_assoc_lookup(env, pay)
+		if (is_stem(hit)) { pair("Some", hit.fst) }
+		else { pair("None", t) }
+	} else if (tag == "Ann") {
+		pair("Some", pay.snd)
+	} else if (tag == "Tuple") {
+		if (pay.is_nil) { pair("Some", ty_var("Unit")) }
+		else if (pay.tail.is_nil) { inl_infer_expr(env, pay.head) }
+		else {
+			let ra := inl_infer_expr(env, pay.head)
+			let rb := inl_infer_expr(env, pair("Tuple", pay.tail))
+			if (ra.fst == "Some" && rb.fst == "Some") {
+				pair("Some", ty_app(ty_app(ty_var("Pair"), ra.snd), rb.snd))
+			} else { pair("None", t) }
+		}
+	} else if (tag == "List") {
+		if (pay.is_nil) { pair("Some", ty_app(ty_var("List"), ty_var("A"))) }
+		else {
+			let rh := inl_infer_expr(env, pay.head)
+			if (rh.fst == "Some") { pair("Some", ty_app(ty_var("List"), rh.snd)) }
+			else { pair("None", t) }
+		}
+	} else if (tag == "BinOp") {
+		let (op, lr) := pay
+		if (op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=" || op == "&&" || op == "||") {
+			pair("Some", ty_var("Bool"))
+		} else if (op == "+" || op == "-" || op == "*") {
+			pair("Some", ty_var("Nat"))
+		} else if (op == "++") {
+			inl_infer_expr(env, lr.fst)
+		} else { pair("None", t) }
+	} else if (tag == "If") {
+		let (_, te) := pay
+		let rt := inl_infer_expr(env, te.fst)
+		if (rt.fst == "Some") { rt } else { inl_infer_expr(env, te.snd) }
+	} else if (tag == "Let") {
+		let (nm, vb) := pay
+		let rv := inl_infer_expr(env, vb.fst)
+		let env1 := if (rv.fst == "Some") { cons(pair(nm, rv.snd), env) } else { env }
+		inl_infer_expr(env1, vb.snd)
+	} else if (tag == "App") {
+		let (f_e, x_e) := pay
+		if (f_e.fst == "Var" && f_e.snd == "Some") {
+			let rx := inl_infer_expr(env, x_e)
+			if (rx.fst == "Some") { pair("Some", ty_app(ty_var("Option"), rx.snd)) }
+			else { pair("None", t) }
+		} else if (f_e.fst == "Var" && f_e.snd == "Ok") {
+			let rx := inl_infer_expr(env, x_e)
+			if (rx.fst == "Some") { pair("Some", ty_app(ty_app(ty_var("Result"), rx.snd), ty_var("E"))) }
+			else { pair("None", t) }
+		} else if (f_e.fst == "Var" && f_e.snd == "Err") {
+			let rx := inl_infer_expr(env, x_e)
+			if (rx.fst == "Some") { pair("Some", ty_app(ty_app(ty_var("Result"), ty_var("T")), rx.snd)) }
+			else { pair("None", t) }
+		} else if (f_e.fst == "Var" && f_e.snd == "Left") {
+			let rx := inl_infer_expr(env, x_e)
+			if (rx.fst == "Some") { pair("Some", ty_app(ty_app(ty_var("Either"), rx.snd), ty_var("R"))) }
+			else { pair("None", t) }
+		} else if (f_e.fst == "Var" && f_e.snd == "Right") {
+			let rx := inl_infer_expr(env, x_e)
+			if (rx.fst == "Some") { pair("Some", ty_app(ty_app(ty_var("Either"), ty_var("L")), rx.snd)) }
+			else { pair("None", t) }
+		} else {
+			let rf := inl_infer_expr(env, f_e)
+			if (rf.fst != "Some") { pair("None", t) }
+			else {
+				let cod := inl_unwrap_pi_cod(rf.snd)
+				if (cod.fst == "Some") {
+					let (_dom, cod_ty) := cod.snd
+					pair("Some", cod_ty)
+				} else { pair("None", t) }
+			}
+		}
+	} else if (tag == "Field") {
+		let (recv_e, fld) := pay
+		if (recv_e.fst == "Var") {
+			let full := raw_append(recv_e.snd, cons(46, fld))
+			let hit := raw_assoc_lookup(env, full)
+			if (is_stem(hit)) { pair("Some", hit.fst) }
+			else {
+				let rr := inl_infer_expr(env, recv_e)
+				if (rr.fst == "Some" && (fld == "fst" || fld == "snd")) {
+					let halves := inl_pair_type_halves(rr.snd)
+					if (halves.fst == "Some") {
+						let (a_ty, b_ty) := halves.snd
+						pair("Some", if (fld == "fst") { a_ty } else { b_ty })
+					} else { pair("None", t) }
+				} else { pair("None", t) }
+			}
+		} else { pair("None", t) }
+	} else if (tag == "Lam") {
+		let (nm, body) := pay
+		let rb := inl_infer_expr(cons(pair(nm, ty_var("?")), env), body)
+		if (rb.fst == "Some") { pair("Some", ty_arr(ty_var("?"), rb.snd)) }
+		else { pair("None", t) }
+	} else { pair("None", t) }
+}
+
+// ---- 3. Token position lookup & inlay emission ----
+
+raw let inl_tk_kind := {tk} => raw_nth(tk.snd, 1)
+raw let inl_tk_text := {tk} => raw_nth(tk.snd, 2)
+raw let inl_tk_eoff := {tk} => raw_nth(tk.snd, 5)
+
+raw let rec inl_find_decl_tok := {toks, nm} =>
+	if (toks.is_nil) { pair("None", t) }
+	else {
+		let tk := toks.head
+		if (inl_tk_kind(tk) == "id" && inl_tk_text(tk) == nm && not(toks.tail.is_nil)) {
+			let nxt := toks.tail.head
+			if (inl_tk_kind(nxt) == "sym" && inl_tk_text(nxt) == ":=") {
+				pair("Some", pair(inl_tk_eoff(tk), toks.tail))
+			} else { inl_find_decl_tok(toks.tail, nm) }
+		} else { inl_find_decl_tok(toks.tail, nm) }
+	}
+
+raw let mk_inlay := {pos, line, col, text} =>
+	pair("TypeInlay", [pos, line, col, text])
+
+raw inlay_pos  := {i} => raw_nth(i.snd, 0)
+raw inlay_line := {i} => raw_nth(i.snd, 1)
+raw inlay_col  := {i} => raw_nth(i.snd, 2)
+raw inlay_text := {i} => raw_nth(i.snd, 3)
+
+raw let inl_extract_item_ty := {opt_ty, val_e} =>
+	if (is_stem(opt_ty)) { pair("Some", opt_ty.fst) }
+	else if (is_fork(val_e) && val_e.fst == "ArrowDef" && is_stem(inl_arrowdef_ty(val_e))) {
+		pair("Some", inl_arrowdef_ty(val_e).fst)
+	} else { pair("None", t) }
+
+raw let rec inl_flatten_app := {e, acc} =>
+	if (is_fork(e) && e.fst == "App") {
+		let (f, x) := e.snd
+		inl_flatten_app(f, cons(x, acc))
+	}
+	else { pair(e, acc) }
+
+raw mutual {
+	let inl_fmt_list := {es} =>
+		if (es.is_nil) { "" }
+		else if (es.tail.is_nil) { inl_format_type(es.head) }
+		else { raw_str_concat([inl_format_type(es.head), ", ", inl_fmt_list(es.tail)]) }
+
+	let inl_format_type := {e} => {
+		let (tag, pay) := e
+		if (tag == "App") {
+			let (hd, args) := inl_flatten_app(e, [])
+			raw_str_concat([inl_format_type(hd), "(", inl_fmt_list(args), ")"])
+		} else if (tag == "Arrow") {
+			raw_str_concat([inl_format_type(pay.fst), " -> ", inl_format_type(pay.snd)])
+		} else { pretty_front_expr(e) }
+	}
+}
+
+raw let rec inl_collect_items := {src, toks, env, items, acc_rev} =>
+	if (items.is_nil) { raw_rev(acc_rev) }
+	else {
+		let (tag, pay) := items.head
+		if (tag == "RawBlock" || tag == "ItemGroup") {
+			let sub := inl_collect_items(src, toks, env, pay, [])
+			inl_collect_items(src, toks, env, items.tail, raw_append(raw_rev(sub), acc_rev))
+		} else if (tag == "Def" || tag == "Let") {
+			let (nm, tv) := pay
+			let (opt_ty, val_e) := tv
+			let explicit := inl_extract_item_ty(opt_ty, val_e)
+			if (explicit.fst == "Some") {
+				let env1 := cons(pair(nm, explicit.snd), env)
+				inl_collect_items(src, toks, env1, items.tail, acc_rev)
+			} else {
+				let inf := inl_infer_expr(env, val_e)
+				if (inf.fst == "Some") {
+					let env1 := cons(pair(nm, inf.snd), env)
+					let hint := raw_append(": ", inl_format_type(inf.snd))
+					let hit := inl_find_decl_tok(toks, nm)
+					inl_collect_items(src, toks, env1, items.tail,
+						if (hit.fst == "Some") {
+							let (off, _tok) := hit.snd
+							let (ln, col) := dl_line_col(src, off)
+							cons(mk_inlay(off, ln, col, hint), acc_rev)
+						} else { acc_rev })
+				} else {
+					inl_collect_items(src, toks, env, items.tail, acc_rev)
+				}
+			}
+		} else {
+			inl_collect_items(src, toks, env, items.tail, acc_rev)
+		}
+	}
+
+/// Compute inline type-inlay hints (`List(TypeInlay)`) for Disp source code.
+raw compute_type_inlays :: {src : Tree} -> List(Tree) :=> {
+	let toks := disp_lex(src)
+	let parsed := parse_disp_surface_tokens(toks)
+	if (parsed.fst != "Ok") { [] }
+	else { inl_collect_items(src, toks, INLAY_STD_TYPES, parsed.snd, []) }
+}
+
+/// Format a `TypeInlay` as `<line>:<col> <text>`.
+raw format_inlay :: {inl : Tree} -> Tree :=>
+	raw_str_concat([raw_nat_to_str(inlay_line(inl)), ":", raw_nat_to_str(inlay_col(inl)), " ", inlay_text(inl)])

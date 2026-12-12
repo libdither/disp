@@ -170,7 +170,7 @@ describe.skipIf(!wasmEvalAvailable())("Full Self-Hosting E2E (Milestones 1-3)", 
         ],
         { encoding: "utf8" },
       )
-      expect(out1).toContain(`disp-native: OK ${sampleFile}`)
+      expect(out1).toContain(`disp: OK ${sampleFile}`)
       expect(out1).toContain("exports=1, tests=1/1")
       expect(existsSync(tracePath)).toBe(true)
       // Verify trace is valid JSON compatible with `src/io/`
@@ -220,7 +220,7 @@ describe.skipIf(!wasmEvalAvailable())("Full Self-Hosting E2E (Milestones 1-3)", 
         ["disp-io", dagPath, `--allow-read=${dir}`, `--allow-read=${resolve(".")}`, "--", "--verify", goodAnn],
         { encoding: "utf8" },
       )
-      expect(verOk).toContain(`disp-native: OK ${goodAnn}`)
+      expect(verOk).toContain(`disp: OK ${goodAnn}`)
       expect(verOk).toContain("verified=true")
 
       const verBad = spawnSync(
@@ -251,7 +251,7 @@ describe.skipIf(!wasmEvalAvailable())("Full Self-Hosting E2E (Milestones 1-3)", 
         ["disp-io", dagPath, `--allow-read=${dir}`, `--allow-read=${resolve(".")}`, "--", "--verify", goodKern],
         { encoding: "utf8" },
       )
-      expect(kernOk).toContain(`disp-native: OK ${goodKern}`)
+      expect(kernOk).toContain(`disp: OK ${goodKern}`)
       expect(kernOk).toContain("verified=true")
 
       const kernBad = spawnSync(
@@ -268,7 +268,7 @@ describe.skipIf(!wasmEvalAvailable())("Full Self-Hosting E2E (Milestones 1-3)", 
         ["disp-io", dagPath, `--allow-read=${resolve(".")}`, "--", "--raw", "lib/option.disp"],
         { encoding: "utf8" },
       )
-      expect(outLib).toContain("disp-native: OK lib/option.disp")
+      expect(outLib).toContain("disp: OK lib/option.disp")
       expect(outLib).toContain("exports=")
     },
     240_000,
@@ -392,6 +392,7 @@ raw main :=
         cliBinPath,
         [
           "build",
+          "--target=bin",
           "--raw",
           "--entry=cli_main",
           `--allow-read=${dir}`,
@@ -403,16 +404,16 @@ raw main :=
         ],
         { encoding: "utf8" },
       )
-      expect(selfBuildOut).toContain(`disp-native: BUILT ${cliStage2Path}`)
+      expect(selfBuildOut).toContain(`disp: BUILT ${cliStage2Path}`)
       expect(existsSync(cliStage2Path)).toBe(true)
 
       const appStage2Bin = join(dir, process.platform === "win32" ? "hello-s2.exe" : "hello-s2")
       const appBuildOut = execFileSync(
         cliStage2Path,
-        ["build", "--raw", "-o", appStage2Bin, targetProg],
+        ["build", "--target=bin", "--raw", "-o", appStage2Bin, targetProg],
         { encoding: "utf8" },
       )
-      expect(appBuildOut).toContain(`disp-native: BUILT ${appStage2Bin}`)
+      expect(appBuildOut).toContain(`disp: BUILT ${appStage2Bin}`)
       const appStage2Out = execFileSync(appStage2Bin, [], { encoding: "utf8" })
       expect(appStage2Out.trim()).toBe("ran-from-disp-native")
 

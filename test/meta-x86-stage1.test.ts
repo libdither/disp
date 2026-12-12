@@ -15,6 +15,7 @@
 //      an earlier uncertified Round 0 incumbent, demotes it, and drives Round 1 CEGIS to the true fix.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest"
+import { tmpdir } from "node:os"
 import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
@@ -37,6 +38,21 @@ import { createX86Compiler, loadX86CertHarness, type X86NativeCompiler } from ".
 import { extractTargetSourceSlice, runDispMetaOptimizer } from "../scripts/meta-opt-x86.js"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
+
+function writeSlowReverse(dir: string): string {
+  const slowFile = join(dir, "slow_rev.disp")
+  writeFileSync(
+    slowFile,
+    [
+      `raw open use raw "${join(ROOT, "lib/prelude.disp")}"`,
+      `raw open use raw "${join(ROOT, "lib/list.disp")}"`,
+      `raw let rec slow_app := {xs, ys} => if (xs.is_nil) { ys } else { cons(xs.head, slow_app(xs.tail, ys)) }`,
+      `raw rec slow_rev := {xs} => if (xs.is_nil) { [] } else { slow_app(slow_rev(xs.tail), [xs.head]) }`,
+    ].join("\n") + "\n",
+    "utf8",
+  )
+  return slowFile
+}
 
 function x86NativeAvailable(): boolean {
   if (!wasmEvalAvailable()) return false
@@ -178,19 +194,48 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
     }
   }, 180_000)
 
+  it("finds and installs a checked accumulator without model calls", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "disp-accumulate-"))
+    const slowFile = writeSlowReverse(dir)
+
+    const ws = wasmEvalBackend.createSession()
+    const s = ws as unknown as Session<Tree>
+    const host = new MemoryIoHost()
+    try {
+      const res = await runDispMetaOptimizer({
+        targets: [{
+          filePath: slowFile, fnName: "slow_rev", raw: true, weight: 1,
+          makeSamples: () => [[encodeStr(s, "abcdefghijklmnopqrstuvwxyz".repeat(4)) as unknown as number]],
+        }],
+        rounds: 1,
+        stateDir: "/state",
+        maxLlmRounds: 0,
+        simTopK: 1,
+        requireCert: true,
+        installLive: true,
+        session: ws,
+        compiler,
+        host,
+        repoRoot: ROOT,
+      })
+      const result = res.rounds[0]!.targets[0]!
+      expect(result.llmCalls).toBe(0)
+      expect(result.winner).toMatch(/^accumulate-reverse\+x86_/)
+      expect(result.certified).toBe(true)
+      expect(result.installed).toBe(true)
+      expect(result.winCycles).toBeLessThan(result.baseCycles)
+      expect(await host.exists("/state/slow_rev.meta")).toBe(true)
+      const reversed = ws.apply(res.targetHandles.get("slow_rev")!, encodeStr(s, "drawer") as unknown as number)
+      expect(ws.equal!(reversed, encodeStr(s, "reward") as unknown as number)).toBe(true)
+    } finally {
+      ws.dispose()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 180_000)
+
   it("2. Disp -> IO.exec (LLM) -> rich CEGIS feedback -> stateful Round 1 ratchet -> offline replay + strict guard", async () => {
     const dir = mkdtempSync("/tmp/disp-stage1-llm-")
-    const slowFile = join(dir, "slow_rev.disp")
-    writeFileSync(
-      slowFile,
-      [
-        `raw open use raw "${join(ROOT, "lib/prelude.disp")}"`,
-        `raw open use raw "${join(ROOT, "lib/list.disp")}"`,
-        `raw let rec slow_app := {xs, ys} => if (xs.is_nil) { ys } else { cons(xs.head, slow_app(xs.tail, ys)) }`,
-        `raw rec slow_rev := {xs} => if (xs.is_nil) { [] } else { slow_app(slow_rev(xs.tail), [xs.head]) }`,
-      ].join("\n") + "\n",
-      "utf8",
-    )
+    const slowFile = writeSlowReverse(dir)
 
     const ws1 = wasmEvalBackend.createSession() as unknown as WasmEvalSession
     const s1 = ws1 as unknown as Session<Tree>
@@ -269,7 +314,27 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
 
       const r0 = res.rounds[0]!.targets[0]!
       const r1 = res.rounds[1]!.targets[0]!
-      expect(r0.winner).toMatch(/^llm_r2\+x86_(opt|raw)$/)
+      // The second proposal races three emitters. Recover the winner from the measured cycles.
+      const proposal = rec.trace.filter(e => e.op === "Proc/exec")[1]!
+      const saved = rec.trace.find(e => e.op === "FS/write_file" &&
+        (e.arg as { path: string }).path === "/state/slow_rev.meta.tmp")!
+      const cycles = rec.trace
+        .filter(e => proposal.seq < e.seq && e.seq < saved.seq && e.op === "Runtime/timing" && e.arg === "bench_x86_tree")
+        .map(e => BigInt(String(e.response)))
+      const emitters = ["opt", "raw", "memo"]
+      const samples = makeSamples(ws1).length
+      expect(cycles).toHaveLength(emitters.length * 3 * samples)
+      const scores = emitters.map((name, i) => {
+        const totals = [0, 1, 2].map(trial => {
+          const offset = (3 * i + trial) * samples
+          return cycles.slice(offset, offset + samples).reduce((sum, n) => sum + n, 0n)
+        })
+        return { name, median: totals.sort((a, b) => Number(a - b))[1]! }
+      })
+      const best = scores.reduce((a, b) => a.median <= b.median ? a : b)
+      expect(r0.winner).toBe(`llm_r2+x86_${best.name}`)
+      expect(r0.winCycles).toBe(best.median)
+      expect(r0.certified).toBe(true)
       expect(r0.llmCalls).toBe(2)
       expect(r0.ceCount).toBeGreaterThanOrEqual(1)
       expect(r0.winCycles).toBeLessThan(r0.baseCycles)
@@ -317,8 +382,7 @@ describe.skipIf(!x86NativeAvailable())("Stage 1: Disp-Native Direct-to-x86 Meta-
           host: replay,
           repoRoot: ROOT,
         })
-        expect(replayRes.rounds[0]!.metaScore).toBe(res.rounds[0]!.metaScore)
-        expect(replayRes.rounds[1]!.metaScore).toBe(res.rounds[1]!.metaScore)
+        expect(replayRes.rounds).toEqual(res.rounds)
         expect(replay.remaining).toBe(0)
       } finally {
         ws2.dispose()

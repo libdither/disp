@@ -43,6 +43,7 @@ import { buildDispCpuModelExpr } from "./calibrate.js"
 import type { ProofReceipt, RefinementStore, RepresentationInfo, StoredView } from "../opt/store.js"
 import {
   autoCompileDispFiles,
+  checkExtraction,
   encodeFoModuleToDisp,
   type FoModule,
 } from "../../evaluators/wasm-eval/flywheel/auto-compile.js"
@@ -230,6 +231,9 @@ const CERT_HARNESS_SEED_FILES = [
   "lib/frontend/cir.disp",
   "lib/frontend/bracket.disp",
   "lib/flywheel/tactics.disp",
+  "lib/flywheel/certified_extract.disp",
+  "lib/flywheel/cert.disp",
+  "lib/flywheel/accumulate.disp",
   "lib/wasm/fo_opt.disp",
   "lib/search/egraph.disp",
   "lib/wasm/isa.disp",
@@ -1340,9 +1344,9 @@ function foModUsesLinearMem(session: WasmEvalSession, foModH: number): boolean {
 // ---- CompCert-Style Zero-Trust Structural Certification for `FO_IR -> x86-64` ----
 
 export interface X86CertHarness {
-  verifyCoreModFn: number
+  certifyExtractionFn: number
   verifyOptModFn: number
-  cirCoreToTreeFn: number
+  verifyReplacementFn: number
   proposeFoCandsFn: number
   simFoModX4Fn: number
   defaultCpuModelH: number
@@ -1355,6 +1359,7 @@ export interface X86CertHarness {
   optFoModPseudosMemoFn: number
   verifyX86LowerModMemoFn: number
   lowerLinmemModFn: number
+  proposeAlgorithmsFn: number
   acceleratedTools: string[]
   jitViews: X86StaticJitView[]
 }
@@ -1424,8 +1429,7 @@ function registerSerializedX86Views(
   return registered
 }
 
-/// Load the kernel-checked structural verifiers (`Fo.verify_core_mod`, `Fo.verify_opt_mod`),
-/// pure-Disp `cir_core_to_tree`, `fw_propose_fo_candidates`, and calibrated OOO simulator
+/// Load the shared Disp extraction and replacement checks, proposers, and calibrated OOO simulator
 /// `x86_sim_fo_mod_x4` into `session` (cached per process and on disk under
 /// `.disp-cache/x86-bootstrap/cert-harness-<sha>.json`, with compiled `@x86` tool views
 /// registered on non-`strictKernel` sessions unless `opts.forceCold`, `opts.verifyReplay`,
@@ -1443,14 +1447,14 @@ export function loadX86CertHarness(
   const wantAccel = opts.accelerateTools !== false && !replay && !session.strictKernel && Boolean(session.x86Supported?.())
 
   const hydrateFromCached = (cached: CachedCertHarness): X86CertHarness | null => {
-    const hs = unpackHandlesFromDag(session, cached.bundleDag, 15)
+    const hs = unpackHandlesFromDag(session, cached.bundleDag, 16)
     if (!hs) return null
     const jitViews: X86StaticJitView[] = []
     const acceleratedTools = wantAccel ? registerSerializedX86Views(session, cached.views, jitViews) : []
     return {
-      verifyCoreModFn: hs[0]!,
+      certifyExtractionFn: hs[0]!,
       verifyOptModFn: hs[1]!,
-      cirCoreToTreeFn: hs[2]!,
+      verifyReplacementFn: hs[2]!,
       proposeFoCandsFn: hs[3]!,
       simFoModX4Fn: hs[4]!,
       defaultCpuModelH: hs[5]!,
@@ -1463,6 +1467,7 @@ export function loadX86CertHarness(
       optFoModPseudosMemoFn: hs[12]!,
       verifyX86LowerModMemoFn: hs[13]!,
       lowerLinmemModFn: hs[14]!,
+      proposeAlgorithmsFn: hs[15]!,
       acceleratedTools,
       jitViews,
     }
@@ -1502,14 +1507,16 @@ export function loadX86CertHarness(
   const decls = parseProgram(
     [
       `open use "${join(key, "lib/wasm/fo_compiler.disp")}"`,
-      `open use raw "${join(key, "lib/frontend/bracket.disp")}"`,
+      `open use raw "${join(key, "lib/flywheel/certified_extract.disp")}"`,
+      `open use raw "${join(key, "lib/flywheel/cert.disp")}"`,
+      `open use raw "${join(key, "lib/flywheel/accumulate.disp")}"`,
       `open use raw "${join(key, "lib/flywheel/tactics.disp")}"`,
       `open use raw "${join(key, "lib/x86/sim.disp")}"`,
       `open use raw "${join(key, "lib/x86/fo_x86.disp")}"`,
       `open use raw "${join(key, "lib/x86/verify.disp")}"`,
-      `_verify_core_mod := Fo.verify_core_mod`,
+      `_certify_extraction := certify_extraction`,
       `_verify_opt_mod := Fo.verify_opt_mod`,
-      `_cir_core_to_tree := cir_core_to_tree`,
+      `_verify_replacement := fw_verify_replacement(Fo.verify_opt_mod)`,
       `_propose_fo_cands := fw_propose_fo_candidates`,
       `_sim_fo_mod_x4 := x86_sim_fo_mod_x4`,
       `_default_cpu_model := X86CpuModel.zen3_prior`,
@@ -1522,6 +1529,7 @@ export function loadX86CertHarness(
       `_opt_fo_mod_pseudos_memo := x86_opt_fo_mod_pseudos_memo`,
       `_verify_x86_lower_mod_memo := x86_verify_lower_mod_memo`,
       `_lower_linmem_mod := fw_lower_linmem_mod`,
+      `_propose_algorithms := fw_accumulator_candidates`,
     ].join("\n") + "\n",
     join(key, "_x86_cert_harness.disp"),
     {
@@ -1532,9 +1540,9 @@ export function loadX86CertHarness(
   ) as unknown as Array<{ kind: string; name: string; tree: number }>
   const by = new Map(decls.filter(d => d.kind === "Def").map(d => [d.name, d.tree]))
   const handles = [
-    by.get("_verify_core_mod")!,
+    by.get("_certify_extraction")!,
     by.get("_verify_opt_mod")!,
-    by.get("_cir_core_to_tree")!,
+    by.get("_verify_replacement")!,
     by.get("_propose_fo_cands")!,
     by.get("_sim_fo_mod_x4")!,
     by.get("_default_cpu_model")!,
@@ -1547,6 +1555,7 @@ export function loadX86CertHarness(
     by.get("_opt_fo_mod_pseudos_memo")!,
     by.get("_verify_x86_lower_mod_memo")!,
     by.get("_lower_linmem_mod")!,
+    by.get("_propose_algorithms")!,
   ]
 
   // Compile shared FO & x86 translation-validator core helpers to native `@x86` views in ONE batched
@@ -1615,9 +1624,9 @@ export function loadX86CertHarness(
     writeX86DiskCacheJson(diskPath, payload)
   }
   return {
-    verifyCoreModFn: handles[0]!,
+    certifyExtractionFn: handles[0]!,
     verifyOptModFn: handles[1]!,
-    cirCoreToTreeFn: handles[2]!,
+    verifyReplacementFn: handles[2]!,
     proposeFoCandsFn: handles[3]!,
     simFoModX4Fn: handles[4]!,
     defaultCpuModelH: handles[5]!,
@@ -1630,6 +1639,7 @@ export function loadX86CertHarness(
     optFoModPseudosMemoFn: handles[12]!,
     verifyX86LowerModMemoFn: handles[13]!,
     lowerLinmemModFn: handles[14]!,
+    proposeAlgorithmsFn: handles[15]!,
     acceleratedTools,
     jitViews,
   }
@@ -2206,112 +2216,41 @@ export interface X86StructuralCertResult {
   ms: number
 }
 
-/// CompCert-style O(|AST|) zero-trust structural & translation-validated certification for `FO_IR -> x86-64`:
-///   1. Re-verifies `cir_core_to_tree(entryCir) === entryHandle` and every `(h, cir)` in `known_map`.
-///   2. Runs kernel-proved `Fo.verify_core_mod` (19 proved extraction rules).
-///   3. Runs kernel-proved `Fo.verify_opt_mod` (6 proved FO_IR optimization rules).
-///   4. For optimized / memoized code: validates via pure-Disp `lib/x86/verify.disp` (`x86_verify_opt_emit`
-///      / `x86_verify_opt_emit_memo`, `MaskPCM` symbolic block translation validator + exact re-assembly);
-///      for raw unoptimized code: verifies bit-for-bit agreement with canonical `x86_emit_fo_mod`.
+interface X86Emission {
+  optFoModH: number
+  bytes: Uint8Array
+  tconsts: readonly number[]
+  optimized?: boolean
+  memo?: boolean
+}
+
 export function verifyX86StructuralDisp(
   session: WasmEvalSession,
   harness: X86CertHarness,
   compiler: X86NativeCompiler,
-  opts: {
-    entryHandle: number
-    rawFoModH: number
-    optFoModH: number
-    provenanceH: number
-    bytes: Uint8Array
-    tconsts: readonly number[]
-    optimized?: boolean
-    memo?: boolean
-    /** Skip re-running steps 1–3 when the caller already verified `(entryHandle, rawFoModH, optFoModH, provenanceH)`. */
-    preverifiedCore?: boolean
-    /** Verify only steps 1–3 (Core->FO extraction + optional FO opt proof) without re-emitting x86 bytes. */
-    verifyCoreOnly?: boolean
-    /** Skip step 3 (`Fo.verify_opt_mod(raw, opt, remap)`) when certifying `rawFoModH` directly. */
-    skipOptVerify?: boolean
-  },
+  opts: X86Emission & { entryHandle: number; rawFoModH: number; provenanceH: number },
+): X86StructuralCertResult {
+  const t0 = performance.now()
+  const checked = checkExtraction(session, harness.certifyExtractionFn, opts.entryHandle,
+    opts.rawFoModH, opts.optFoModH, opts.provenanceH)
+  if (!checked.ok) return { ...checked, ms: performance.now() - t0 }
+  const result = verifyX86Emission(session, harness, compiler, { ...opts, optFoModH: checked.module })
+  return { ...result, ms: performance.now() - t0 }
+}
+
+/// Check bytes and constants against a separately verified first-order module.
+export function verifyX86Emission(
+  session: WasmEvalSession,
+  harness: X86CertHarness,
+  compiler: X86NativeCompiler,
+  opts: X86Emission,
 ): X86StructuralCertResult {
   const t0 = performance.now()
   const leaf = session.leaf()
   const eq = (a: number, b: number) =>
     session.equal ? session.equal(a, b) : session.dumpTernary(a) === session.dumpTernary(b)
 
-  if (!opts.preverifiedCore) {
-    // Unpack `provenance = (known_map, (peer_table, (spec_table, (as_opt, (fn_specs, remap)))))`
-    const p0 = session.classify!(opts.provenanceH)
-    if (p0.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-    const knownMapH = p0.left
-    const p1 = session.classify!(p0.right)
-    if (p1.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-    const peerTableH = p1.left
-    const p2 = session.classify!(p1.right)
-    if (p2.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-    const specTableH = p2.left
-    const p3 = session.classify!(p2.right)
-    if (p3.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-    const asOptH = p3.left
-    const p4 = session.classify!(p3.right)
-    if (p4.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-    const fnSpecsH = p4.left
-    const remapH = p4.right
-
-    // 1. Zero-trust grounding: verify `cir_core_to_tree(entryCir) === entryHandle` and all `known_map` entries
-    const fnSpecsList = decodeHandleList(session, fnSpecsH)
-    if (fnSpecsList.length === 0) return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-    const sp0 = session.classify!(fnSpecsList[0]!)
-    if (sp0.tag !== "fork" || decodeDispString(session, sp0.left) !== "Top") {
-      return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-    }
-    const sp0Pay = session.classify!(sp0.right)
-    if (sp0Pay.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-    const rebuiltEntry = session.apply(harness.cirCoreToTreeFn, sp0Pay.left)
-    if (!eq(rebuiltEntry, opts.entryHandle)) {
-      return { ok: false, stage: "cir-core-to-tree-mismatch", ms: performance.now() - t0 }
-    }
-    for (const kv of decodeHandleList(session, knownMapH)) {
-      const kvc = session.classify!(kv)
-      if (kvc.tag !== "fork") return { ok: false, stage: "malformed-provenance", ms: performance.now() - t0 }
-      const rebuilt = session.apply(harness.cirCoreToTreeFn, kvc.right)
-      if (!eq(rebuilt, kvc.left)) {
-        return { ok: false, stage: "cir-core-to-tree-mismatch", ms: performance.now() - t0 }
-      }
-    }
-
-    // 2. Kernel-proved `Fo.verify_core_mod` (19 proved extraction rules)
-    let vc = session.apply(harness.verifyCoreModFn, knownMapH)
-    vc = session.apply(vc, peerTableH)
-    vc = session.apply(vc, specTableH)
-    vc = session.apply(vc, asOptH)
-    vc = session.apply(vc, fnSpecsH)
-    vc = session.apply(vc, opts.rawFoModH)
-    if (!eq(vc, leaf)) {
-      return { ok: false, stage: "verify-core-mod", ms: performance.now() - t0 }
-    }
-
-    // 3. Kernel-proved `Fo.verify_opt_mod` (6 proved FO_IR optimization rules)
-    if (!opts.skipOptVerify) {
-      let vo = session.apply(harness.verifyOptModFn, opts.rawFoModH)
-      vo = session.apply(vo, opts.optFoModH)
-      vo = session.apply(vo, remapH)
-      if (!eq(vo, leaf)) {
-        return { ok: false, stage: "verify-opt-mod", ms: performance.now() - t0 }
-      }
-    }
-  }
-
-  if (opts.verifyCoreOnly) {
-    return {
-      ok: true,
-      stage: "ok",
-      certName: "lib/x86/proofs.disp:x86_structural_core_v1",
-      ms: performance.now() - t0,
-    }
-  }
-
-  // 4. Certified x86-64 translation validation (`lib/x86/verify.disp`) for optimized/memo views,
+  // Certified x86-64 translation validation (`lib/x86/verify.disp`) for optimized/memo views,
   //    or canonical bit-for-bit agreement with `x86_emit_fo_mod` for unoptimized views.
   if (opts.optimized || opts.memo) {
     const bytesListH = encodeDispByteListHandle(session, opts.bytes)
@@ -2686,20 +2625,6 @@ export interface X86SelfImproveReport {
   simPreFilteredCount: number
 }
 
-function buildIdentityRemap(session: WasmEvalSession, foModH: number): number {
-  const modPair = session.classify!(foModH)
-  if (modPair.tag !== "fork") return session.leaf()
-  const inner = session.classify!(modPair.right)
-  if (inner.tag !== "fork") return session.leaf()
-  const fns = decodeHandleList(session, inner.left)
-  const idList: number[] = []
-  for (let i = 0; i < fns.length; i++) {
-    const n = encodeDispNatHandle(session, i)
-    idList.push(session.fork(n, n))
-  }
-  return encodeHandleList(session, idList)
-}
-
 function resolveSimCpuModel(
   session: WasmEvalSession,
   harness: X86CertHarness,
@@ -2756,7 +2681,7 @@ export function selfImproveX86Target(opts: {
   extraCandidates?: readonly X86BridgeCandidate[]
   /** Run calibrated OOO `x86_sim_fo_mod_x4` scoring on FO×x86 candidates (default: true). */
   simulateOoo?: boolean
-  /** Keep only the top-K simulated FO×x86 candidates before hardware bench (always preserves certified base). */
+  /** Keep only the top-K simulated FO×x86 candidates before hardware bench (preserves the certified base and algorithm changes). */
   simPreFilterTopK?: number
 }): X86SelfImproveReport {
   const { store, registry, seeded, session } = opts
@@ -2784,9 +2709,10 @@ export function selfImproveX86Target(opts: {
 
     // Propose high-level FO tactics via `lib/flywheel/tactics.disp:fw_propose_fo_candidates`
     const candListH = session.apply(harness.proposeFoCandsFn, ext.optFoModH)
-    const foCands: Array<{ name: string; modH: number; isCertifiedBase: boolean }> = []
+    const foCands: Array<{ name: string; modH: number; isBase: boolean; algorithm: boolean }> = []
     const seenModTernary = new Set<string>()
-    for (const pairH of decodeHandleList(session, candListH)) {
+    const algorithms = decodeHandleList(session, session.apply(harness.proposeAlgorithmsFn, ext.optFoModH))
+    for (const pairH of [...decodeHandleList(session, candListH), ...algorithms]) {
       const pc = session.classify!(pairH)
       if (pc.tag !== "fork") continue
       const tacName = decodeDispString(session, pc.left)
@@ -2794,7 +2720,7 @@ export function selfImproveX86Target(opts: {
       const key = session.dumpTernary(modH)
       if (seenModTernary.has(key)) continue
       seenModTernary.add(key)
-      foCands.push({ name: tacName, modH, isCertifiedBase: tacName === "base" })
+      foCands.push({ name: tacName, modH, isBase: eq(modH, ext.optFoModH), algorithm: algorithms.includes(pairH) })
     }
 
     const wantSim = opts.simulateOoo !== false && harness.simFoModX4Fn !== undefined
@@ -2813,55 +2739,26 @@ export function selfImproveX86Target(opts: {
       }
     }
 
-    // Deduplicate steps 1–3 of structural verification across `optimize = false` and `optimize = true` on `base`
-    let baseCoreVerified = false
-    const idRemapH = buildIdentityRemap(session, ext.optFoModH)
-    const foBridgeCands: Array<{ cand: X86BridgeCandidate; isBase: boolean; simCycles: number }> = []
+    const base = opts.certify === false ? undefined : checkExtraction(
+      session, harness.certifyExtractionFn, specHandle, ext.rawFoModH, ext.optFoModH, ext.provenanceH,
+    )
+    const foBridgeCands: Array<{ cand: X86BridgeCandidate; alwaysRace: boolean; simCycles: number }> = []
 
     for (const fc of foCands) {
-      let tacticFoCertified = false
-      if (opts.certify !== false && !fc.isCertifiedBase) {
-        let vo = session.apply(harness.verifyOptModFn, ext.optFoModH)
-        vo = session.apply(vo, fc.modH)
-        vo = session.apply(vo, idRemapH)
-        if (eq(vo, leaf)) tacticFoCertified = true
-      }
+      const certified = base?.ok &&
+        (fc.isBase || eq(session.apply(session.apply(harness.verifyReplacementFn, base.module), fc.modH), leaf))
 
       for (const optimize of [false, true] as const) {
         const label = `${fc.name}+${optimize ? "x86_opt" : "x86_raw"}`
         const art = compiler.compileFoModHandle(session, fc.modH, { optimize, tactic: label })
         const simCycles = scoreSim(fc.modH, optimize)
-        let certName: string | undefined
-        if (opts.certify !== false && fc.isCertifiedBase) {
-          const cert = verifyX86StructuralDisp(session, harness, compiler, {
-            entryHandle: specHandle,
-            rawFoModH: ext.rawFoModH,
-            optFoModH: ext.optFoModH,
-            provenanceH: ext.provenanceH,
-            bytes: art.bytes,
-            tconsts: art.tconsts,
-            optimized: optimize,
-            preverifiedCore: baseCoreVerified,
-          })
-          if (cert.ok) {
-            baseCoreVerified = true
-            certName = cert.certName
-          }
-        } else if (opts.certify !== false && tacticFoCertified && baseCoreVerified) {
-          const tvCert = verifyX86StructuralDisp(session, harness, compiler, {
-            entryHandle: specHandle,
-            rawFoModH: ext.rawFoModH,
-            optFoModH: fc.modH,
-            provenanceH: ext.provenanceH,
-            bytes: art.bytes,
-            tconsts: art.tconsts,
-            optimized: optimize,
-            preverifiedCore: true,
-          })
-          if (tvCert.ok) {
-            certName = tvCert.certName
-          }
-        }
+        const cert = certified ? verifyX86Emission(session, harness, compiler, {
+          optFoModH: fc.modH,
+          bytes: art.bytes,
+          tconsts: art.tconsts,
+          optimized: optimize,
+        }) : undefined
+        const certName = cert?.ok ? cert.certName : undefined
         foBridgeCands.push({
           cand: {
             label,
@@ -2869,20 +2766,20 @@ export function selfImproveX86Target(opts: {
             ...(certName ? { certName } : {}),
             ...(simCycles !== undefined ? { metrics: { x86SimCycles: simCycles } } : {}),
           },
-          isBase: fc.isCertifiedBase,
+          alwaysRace: fc.isBase || fc.algorithm,
           simCycles: simCycles ?? Number.POSITIVE_INFINITY,
         })
       }
     }
 
-    // Optional calibrated OOO pre-filtering (keeps top-K by simulated cycles, always preserving certified base)
+    // Optional calibrated OOO pre-filtering (keeps top-K by simulated cycles, preserving the certified base and algorithm changes)
     let simPreFilteredCount = 0
     let selectedFoCands = foBridgeCands
     if (opts.simPreFilterTopK !== undefined && opts.simPreFilterTopK > 0 && foBridgeCands.length > opts.simPreFilterTopK) {
       const sorted = [...foBridgeCands].sort((a, b) => a.simCycles - b.simCycles)
       const keep = new Set(sorted.slice(0, opts.simPreFilterTopK))
       for (const item of foBridgeCands) {
-        if (item.isBase && item.cand.certName) keep.add(item)
+        if (item.alwaysRace && item.cand.certName) keep.add(item)
       }
       selectedFoCands = foBridgeCands.filter(x => keep.has(x))
       simPreFilteredCount = foBridgeCands.length - selectedFoCands.length
@@ -3065,8 +2962,6 @@ export function compileDispFilesToX86Store(
     raw?: boolean
     optimize?: boolean
     register?: boolean
-    certKind?: CertKind
-    certName?: string
     bootstrap?: boolean
     repoRoot?: string
   } = {},
@@ -3083,7 +2978,7 @@ export function compileDispFilesToX86Store(
     repoRoot: opts.repoRoot,
   })
   const compiler = opts.compiler ?? ownCompiler!
-  const certKind: CertKind = opts.certKind ?? "bounded-exhaustive"
+  const certKind: CertKind = "bounded-exhaustive"
 
   try {
     const out: X86CompiledDef[] = []
@@ -3103,7 +2998,6 @@ export function compileDispFilesToX86Store(
           cpuId: art.viewCode.cpuId,
           proof: {
             kind: certKind,
-            ...(opts.certName ? { certName: opts.certName } : {}),
             verifiedByKernelHash: opts.store.kernelHash,
           },
         })
