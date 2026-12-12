@@ -1,8 +1,12 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
+  import { MediaQuery } from 'svelte/reactivity'
   import { pushState } from '$app/navigation'
   import { isInViewTransition } from '$lib/afterTransition'
   import rawSummary from '$lib/status/lang-hypervolume.json'
+  import ComparisonLink from './ComparisonLink.svelte'
+  import NearbyLanguages from './NearbyLanguages.svelte'
+  import { nearbyLanguages } from './chart-picking'
   import InfoTip from '$lib/status/InfoTip.svelte'
   import LangLogo from '$lib/status/LangLogo.svelte'
   import BenchmarkExplorer from '$lib/status/BenchmarkExplorer.svelte'
@@ -95,16 +99,24 @@
   let singleBmAxis = $state<'ss' | 'sm'>('ss')
   let rankSortMode = $state<'auto' | 'y' | 'x' | 'combined'>('auto')
 
-  let showComposer = $state(typeof window === 'undefined' ? true : window.innerWidth >= 760)
-  let showGuide = $state(false)
-  let showFilters = $state(false)
+  const chartTypes = [
+    { id: '2d', label: 'Scatter', path: 'M3 3v14h14M7 11h.5v.5H7zM10 7h.5v.5H10zM14 9h.5v.5H14zM16 4h.5v.5H16z' },
+    { id: 'profile', label: 'Profile', path: 'M3 3v14m7-14v14m7-14v14M3 12l7-6 7 3M3 7l7 7 7-2' },
+    { id: '3d', label: '3D', path: 'M10 2l7 4v8l-7 4-7-4V6zM3 6l7 4 7-4m-7 4v8' },
+  ] as const
+  type Drawer = 'axes' | 'filters' | 'guide'
+  let drawer = $state<Drawer | null>(null)
+  function toggleDrawer(next: Drawer) {
+    drawer = drawer === next ? null : next
+  }
+
   let codeModalTarget = $state<CodeModalTarget | null>(null)
   let openLedgerTab = $state<LedgerTab | null>(null)
   let plotPanelEl = $state<HTMLDivElement | null>(null)
 
   // Drag-and-drop state for axis composer & profile reordering
   let dragMetric = $state<MetricId | null>(null)
-  let dragSource = $state<'y' | 'x' | 'pool' | 'profile' | null>(null)
+  let dragSource = $state<'y' | 'x' | 'profile' | null>(null)
   let dragOverSlot = $state<'y' | 'x' | null>(null)
 
   // Filter state
@@ -122,11 +134,18 @@
     jit: true,
     scripting: true,
   })
-  function toggleFamily(id: FamilyId) {
-    enabledFams[id] = !enabledFams[id]
+  function resetFilters() {
+    minTier = 0
+    strictSafe = false
+    showIdeal = false
+    requireFullCov = false
+    showTopOnly = false
+    for (const f of FAMILIES) enabledFams[f.id] = true
+    pushUrlState()
   }
 
-  let pinnedLangId = $state<string>('rust')
+  const defaultLanguage = 'rust'
+  let pinnedLangId = $state<string>(defaultLanguage)
   let hoveredLangId = $state<string | null>(null)
 
   // Lazy-loaded full per-benchmark variants (zero parse cost on initial /status load)
@@ -171,6 +190,20 @@
   let urlReady = $state(false)
 
   function applySearchParams(sp: URLSearchParams) {
+    const filters = sp.get('filters')?.split(',') ?? []
+    const hidden = sp.get('hide')?.split(',') ?? []
+    minTier = TIER_LEVELS.find(t => String(t) === sp.get('tier')) ?? 0
+    strictSafe = filters.includes('safe')
+    showIdeal = filters.includes('target')
+    requireFullCov = filters.includes('full')
+    showTopOnly = filters.includes('key')
+    for (const f of FAMILIES) enabledFams[f.id] = !hidden.includes(f.id)
+    const rank = sp.get('rank')
+    rankSortMode = rank === 'x' || rank === 'y' || rank === 'combined' ? rank : 'auto'
+    pinnedLangId = allLangs.find(l => l.id === sp.get('lang'))?.id ?? defaultLanguage
+    hoveredLangId = null
+    nearby = []
+
     const bmParam = sp.get('bm') || ''
     const nextBm = bmParam && benchmarkById.has(bmParam) ? bmParam : ''
     activeBenchmarkId = nextBm
@@ -184,12 +217,12 @@
     }
 
     if (sp.has('y') || sp.has('x')) {
-      ySet = parseMetricList(sp.get('y'), DEFAULT_Y_SET, 1)
+      ySet = parseMetricList(sp.get('y'), DEFAULT_Y_SET, 1).slice(0, ALL_METRIC_IDS.length - 1)
       xSet = parseMetricList(sp.get('x'), DEFAULT_X_SET, 1)
       // Keep sets disjoint
       xSet = xSet.filter(id => !ySet.includes(id))
       if (xSet.length === 0) xSet = [ALL_METRIC_IDS.find(id => !ySet.includes(id)) ?? 'safety']
-    } else if (!nextBm) {
+    } else if (!nextBm && plotMode === '2d') {
       // Back-compat with legacy `?m=` links
       const legacyM = sp.get('m')
       if (legacyM === 'speed') { ySet = ['speed']; xSet = ['memory'] }
@@ -201,61 +234,58 @@
       else { ySet = [...DEFAULT_Y_SET]; xSet = [...DEFAULT_X_SET] }
     }
 
-    if (sp.has('axes')) {
-      profileOrder = parseMetricList(sp.get('axes'), DEFAULT_PROFILE_ORDER, 2)
-    }
+    if (plotMode === 'profile') profileOrder = parseMetricList(sp.get('axes'), DEFAULT_PROFILE_ORDER, 2)
+    if (drawer === 'axes' && (nextBm || plotMode === '3d')) drawer = null
     if (sp.get('bmAxis') === 'sm') singleBmAxis = 'sm'
     else singleBmAxis = 'ss'
   }
 
-  function pushUrlState() {
-    if (!urlReady || typeof window === 'undefined') return
-    const url = new URL(window.location.href)
-    const sp = url.searchParams
-    sp.delete('m')
-    sp.delete('s')
-    sp.delete('plot')
-
-    if (activeBenchmarkId) {
-      sp.set('bm', activeBenchmarkId)
-      if (singleBmAxis === 'sm') sp.set('bmAxis', 'sm')
-      else sp.delete('bmAxis')
-      sp.delete('mode')
-      sp.delete('y')
-      sp.delete('x')
-      sp.delete('axes')
-    } else {
-      sp.delete('bm')
-      sp.delete('bmAxis')
-      if (plotMode !== '2d') sp.set('mode', plotMode)
-      else sp.delete('mode')
-
-      const isDefault2d = sameMetricSet(ySet, DEFAULT_Y_SET) && sameMetricSet(xSet, DEFAULT_X_SET)
-      if (plotMode === '2d' && !isDefault2d) {
-        sp.set('y', ySet.join(','))
-        sp.set('x', xSet.join(','))
-      } else {
-        sp.delete('y')
-        sp.delete('x')
-      }
-
-      const isDefaultProfile =
-        profileOrder.length === DEFAULT_PROFILE_ORDER.length &&
-        profileOrder.every((v, i) => v === DEFAULT_PROFILE_ORDER[i])
-      if (plotMode === 'profile' && !isDefaultProfile) {
-        sp.set('axes', profileOrder.join(','))
-      } else {
-        sp.delete('axes')
-      }
+  function writeComparison(sp: URLSearchParams) {
+    function param(key: string, value: string | false) {
+      if (value) sp.set(key, value)
+      else sp.delete(key)
     }
 
-    const next = `${url.pathname}${sp.toString() ? `?${sp.toString()}` : ''}${url.hash}`
-    const cur = `${window.location.pathname}${window.location.search}${window.location.hash}`
-    if (next !== cur) pushState(next, {})
+    const filters = [strictSafe && 'safe', showIdeal && 'target', requireFullCov && 'full', showTopOnly && 'key']
+    param('tier', minTier > 0 && String(minTier))
+    param('filters', filters.filter(Boolean).join(','))
+    param('hide', FAMILIES.filter(f => !enabledFams[f.id]).map(f => f.id).join(','))
+    param('lang', pinnedLangId !== defaultLanguage && pinnedLangId)
+    param('bm', activeBenchmarkId)
+    param('bmAxis', activeBenchmark?.domain === 'd1' && singleBmAxis === 'sm' && 'sm')
+    param('mode', plotMode !== '2d' && plotMode)
+
+    const scatter = plotMode === '2d' && !activeBenchmarkId
+    const custom = scatter && (!sameMetricSet(ySet, DEFAULT_Y_SET) || !sameMetricSet(xSet, DEFAULT_X_SET))
+    param('rank', scatter && rankSortMode !== 'auto' && rankSortMode)
+    param('y', custom && ySet.join(','))
+    param('x', custom && xSet.join(','))
+    const axes = profileOrder.join(',')
+    param('axes', plotMode === 'profile' && axes !== DEFAULT_PROFILE_ORDER.join(',') && axes)
+  }
+
+  function comparisonLink() {
+    const url = new URL(window.location.pathname, window.location.origin)
+    writeComparison(url.searchParams)
+    return url.href
+  }
+
+  function pushUrlState() {
+    if (!urlReady) return
+    const url = new URL(window.location.href)
+    for (const key of ['m', 's', 'plot']) url.searchParams.delete(key)
+    writeComparison(url.searchParams)
+    if (url.href !== window.location.href) pushState(url, {})
+  }
+
+  function pinLanguage(id: string) {
+    pinnedLangId = id
+    hoveredLangId = null
+    pushUrlState()
   }
 
   onMount(() => {
-    applySearchParams(new URLSearchParams(window.location.search))
+    if (window.location.search) applySearchParams(new URLSearchParams(window.location.search))
     const hash = window.location.hash
     if (hash === '#disp-native-elf' || hash === '#disp-d4' || hash === '#disp-ledger' || hash.startsWith('#cell=disp-d1') || hash.startsWith('#cell=disp-d4')) {
       openLedgerTab = 'elf'
@@ -280,6 +310,7 @@
   function setMode(m: PlotViewMode) {
     activeBenchmarkId = ''
     plotMode = m
+    if (drawer === 'axes') drawer = null
     rankSortMode = 'auto'
     pushUrlState()
   }
@@ -302,6 +333,12 @@
     ySet = xSet
     xSet = prevY
     pushUrlState()
+  }
+
+  function takeMetric(select: HTMLSelectElement): MetricId {
+    const id = select.value as MetricId
+    select.value = ''
+    return id
   }
 
   function addMetricTo(axis: 'y' | 'x', id: MetricId) {
@@ -362,13 +399,14 @@
   function pickBenchmark(id: string) {
     activeBenchmarkId = id
     if (id) {
+      if (drawer === 'axes') drawer = null
       plotMode = '2d'
       void ensureVariantsLoaded()
     }
     pushUrlState()
   }
 
-  function onDragStart(ev: DragEvent, id: MetricId, src: 'y' | 'x' | 'pool' | 'profile') {
+  function onDragStart(ev: DragEvent, id: MetricId, src: 'y' | 'x' | 'profile') {
     dragMetric = id
     dragSource = src
     if (ev.dataTransfer) {
@@ -387,7 +425,7 @@
     ev.preventDefault()
     dragOverSlot = null
     const id = dragMetric
-    if (!id) return
+    if (!id || dragSource === target) return
     addMetricTo(target, id)
     onDragEnd()
   }
@@ -415,12 +453,12 @@
     (strictSafe && l.tasksSafe?.[bmId]) || l.tasks[bmId] || null
 
   const activeFiltersCount = $derived.by(() => {
-    let n = 0
+    let n = minTier > 0 ? 1 : 0
     if (showIdeal) n++
     if (strictSafe) n++
     if (requireFullCov) n++
     if (showTopOnly) n++
-    if (Object.values(enabledFams).some(v => !v)) n++
+    n += Object.values(enabledFams).filter(v => !v).length
     return n
   })
 
@@ -445,14 +483,17 @@
   })
 
   // ── Axis Specs & Active Preset Detection ───────────────────────────────────
-  const ySpec = $derived(buildAxisSpec(ySet, false))
-  const xSpec = $derived(buildAxisSpec(xSet, true))
-  const paretoPair = $derived(detectParetoPair(xSet, ySet))
+  const chartY = $derived<MetricId[]>(activeBenchmark?.domain === 'd5' ? ['proofs'] : ySet)
+  const chartX = $derived<MetricId[]>(activeBenchmark?.domain === 'd5' ? ['tcbLoc'] : xSet)
+  const ySpec = $derived(buildAxisSpec(chartY, false))
+  const xSpec = $derived(buildAxisSpec(chartX, true))
+  const paretoPair = $derived(detectParetoPair(chartX, chartY))
   const activePreset = $derived(
     !activeBenchmark && plotMode === '2d'
       ? AXIS_PRESETS.find(p => sameMetricSet(p.y, ySet) && sameMetricSet(p.x, xSet)) ?? null
       : null,
   )
+  const plotAxes = ['y', 'x'] as const
   const unusedMetrics = $derived(ALL_METRIC_IDS.filter(id => !ySet.includes(id) && !xSet.includes(id)))
   const inactiveProfileMetrics = $derived(ALL_METRIC_IDS.filter(id => !profileOrder.includes(id)))
 
@@ -466,10 +507,10 @@
           : 'combined',
   )
 
-  // ── 2D Geometry (SVG 660 × 340) ────────────────────────────────────────────
-  const W2 = 660
-  const H2 = 340
-  const PAD2 = { l: 58, r: 24, t: 22, b: 40 }
+  const phone = new MediaQuery('(max-width: 620px)')
+  const W2 = $derived(phone.current ? 370 : 660)
+  const H2 = $derived(phone.current ? 296 : 340)
+  const PAD2 = $derived(phone.current ? { l: 52, r: 22, t: 19, b: 43 } : { l: 58, r: 24, t: 22, b: 40 })
 
   function paretoMinPts(pts: [number, number][]): [number, number][] {
     const sorted = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1])
@@ -638,23 +679,18 @@
 
     const xs = xSpec
     const ys = ySpec
-    const showTcbLine =
-      (xSet.length === 1 && xSet[0] === 'tcbLoc' && ySet.length === 1 && ySet[0] === 'proofs') ||
-      (bm?.domain === 'd5')
-
-    const note = activePreset
-      ? activePreset.note
-      : ySet.length > 1 || xSet.length > 1
-        ? `Multi-metric slots auto-average into a 0–100 capability index; single-metric slots plot real physical units.`
-        : `Direct physical trade-off in real units${paretoPair.kind ? ' (multi-point Pareto frontiers)' : ''}. Drag another metric onto X or Y to compose an index.`
+    const showTcbLine = chartX.length === 1 && chartX[0] === 'tcbLoc' && chartY.length === 1 && chartY[0] === 'proofs'
+    const note = bm?.summary ?? activePreset?.note ?? (ys.isIndex || xs.isIndex
+      ? 'Each index averages the available scores out of 100.'
+      : `Each point represents a language${paretoPair.kind ? ' and lines connect its best trade-offs' : ''}.`)
 
     return {
-      title: `${ys.title} vs. ${xs.title}`,
+      title: bm?.name ?? `${ys.title} vs. ${xs.title}`,
       why: note,
       xLabel: xs.axisLabel,
       yLabel: ys.axisLabel,
       idealRight: xs.betterHigh,
-      idealText: xs.betterHigh ? `IDEAL: HIGH ${ys.title.toUpperCase()} + ${xs.title.toUpperCase()} ↗` : `↖ IDEAL: BEST ${ys.title.toUpperCase()} + ${xs.title.toUpperCase()}`,
+      idealText: xs.betterHigh ? 'BETTER ↗' : '↖ BETTER',
       xScale: xs.scale,
       yScale: ys.scale,
       xMin: xs.min,
@@ -666,10 +702,16 @@
       yBetterHigh: ys.betterHigh,
       fmtX: xs.fmtTick,
       fmtY: ys.fmtTick,
-      xPadInset: xs.scale === 'tier' ? 36 : 0,
+      xPadInset: xs.scale === 'tier' ? (phone.current ? 16 : 36) : 0,
       showDispTcbLine: showTcbLine,
     }
   })
+
+  function axisCaption(label: string, spec: ReturnType<typeof buildAxisSpec>) {
+    if (phone.current && label.startsWith('SAFETY')) return 'SAFETY TIER · T0 MANUAL TO T4 VERIFIED'
+    if (spec.isIndex && label.length > 45 && !singleBmData) return 'AVERAGE SCORE (0–100)'
+    return label
+  }
 
   function px2X(val: number): number {
     const m = plot2dMeta
@@ -681,6 +723,19 @@
       false,
     )
   }
+
+  const visibleXTicks = $derived.by(() => {
+    const { xTicks, fmtX, xScale } = plot2dMeta
+    if (!phone.current || xScale === 'tier') return xTicks
+    let edge = -Infinity
+    return xTicks.filter(t => {
+      const half = fmtX(t).length * 3.5
+      const x = px2X(t)
+      if (x - half < edge) return false
+      edge = x + half + 4
+      return true
+    })
+  })
 
   function px2Y(val: number): number {
     const m = plot2dMeta
@@ -705,8 +760,8 @@
     const map = new Map<string, { x: ReturnType<typeof evalAxisSet>; y: ReturnType<typeof evalAxisSet> }>()
     for (const l of allLangs) {
       map.set(l.id, {
-        x: evalAxisSet(xSet, l, strictSafe, requireFullCov),
-        y: evalAxisSet(ySet, l, strictSafe, requireFullCov),
+        x: evalAxisSet(chartX, l, strictSafe, requireFullCov),
+        y: evalAxisSet(chartY, l, strictSafe, requireFullCov),
       })
     }
     return map
@@ -715,6 +770,7 @@
   const curves2d = $derived.by<Curve2D[]>(() => {
     const bm = activeBenchmark
     const sb = singleBmData
+    if (bm && !sb && bm.domain !== 'd5') return []
     if (bm && sb) {
       const out: Curve2D[] = []
       for (const l of visibleLangs) {
@@ -771,7 +827,7 @@
         lang: l,
         pts: rawPts.map(([rx, ry]) => ({ x: px2X(rx), y: px2Y(ry) })),
         isKey,
-        score,
+        score: bm ? (effTask(l, bm.id)?.hv ?? null) : score,
       }
       out.push(rec)
       if (plot2dMeta.xScale === 'tier') tierBuckets[l.tier]?.push(rec)
@@ -798,14 +854,14 @@
 
   const plottedLangIds = $derived(new Set(curves2d.map(c => c.lang.id)))
 
+  function plotName(lang: HvLangRow) {
+    return phone.current && !lang.isIdeal ? lang.label.split(' (')[0]! : lang.label
+  }
+
   const labelOffsets2d = $derived.by(() => {
     const out = new Map<string, { x: number; y: number; dx: number; dy: number; anchor: 'start' | 'end' }>()
-    const placed: { x: number; y: number; w: number }[] = [
-      { x: PAD2.l + 2, y: PAD2.t + 12, w: 230 },
-      { x: W2 - PAD2.r - 230, y: PAD2.t + 12, w: 230 },
-      { x: PAD2.l + 2, y: H2 - PAD2.b - 7, w: 170 },
-      { x: W2 - PAD2.r - 190, y: H2 - PAD2.b - 7, w: 190 },
-    ]
+    const placed: { x: number; y: number; w: number }[] = []
+    const dots = curves2d.flatMap(c => c.pts.length > 1 ? [c.pts[0]!, c.pts.at(-1)!] : c.pts)
     const prio = [...curves2d]
       .filter(c => c.isKey || c.lang.isDisp || c.lang.id === pinnedLang?.id || c.lang.id === hoveredLang?.id)
       .sort((a, b) => {
@@ -825,24 +881,26 @@
     ]
     for (const c of prio) {
       const pt = c.pts[c.pts.length - 1]!
-      const estW = (c.lang.label.length + 6) * 6.0
+      const estW = phone.current ? plotName(c.lang).length * 7 : (c.lang.label.length + 6) * 6
       const preferEnd = pt.x > W2 - 150 || c.lang.id === 'disp-today'
       const ordered = preferEnd ? [...tries.filter(t => t[2] === 'end'), ...tries.filter(t => t[2] === 'start')] : tries
       const mustShow = c.lang.isDisp || c.lang.id === pinnedLang?.id || c.lang.id === hoveredLang?.id
       let pick: [number, number, 'start' | 'end'] | null = null
+      let fallback = ordered[0]!
       for (const cand of ordered) {
         const lx = cand[2] === 'start' ? pt.x + cand[0] : pt.x + cand[0] - estW
         const ly = pt.y + cand[1]
         if (lx < PAD2.l + 2 || lx + estW > W2 - 4 || ly < PAD2.t + 10 || ly > H2 - PAD2.b - 3) continue
         const hits = placed.some(p => lx < p.x + p.w + 6 && lx + estW + 6 > p.x && Math.abs(ly - p.y) < 14)
-        if (!hits) {
-          pick = cand
-          break
-        }
+        if (hits) continue
+        fallback = cand
+        if (dots.some(p => p.x >= lx - 5 && p.x <= lx + estW + 5 && p.y >= ly - 12 && p.y <= ly + 5)) continue
+        pick = cand
+        break
       }
       if (!pick) {
         if (!mustShow) continue
-        pick = ordered[0]!
+        pick = fallback
       }
       const lx = pick[2] === 'start' ? pt.x + pick[0] : pt.x + pick[0] - estW
       placed.push({ x: lx, y: pt.y + pick[1], w: estW })
@@ -1115,8 +1173,10 @@
   const profileAxisXMap = $derived.by(() => {
     const map = new Map<MetricId, number>()
     const n = Math.max(2, profileOrder.length)
+    const left = phone.current ? 46 : PAD2.l + 26
+    const right = phone.current ? 30 : PAD2.r + 26
     profileOrder.forEach((id, i) => {
-      const x = PAD2.l + 26 + (i / (n - 1)) * (W2 - PAD2.l - PAD2.r - 52)
+      const x = left + (i / (n - 1)) * (W2 - left - right)
       map.set(id, x)
     })
     return map
@@ -1179,7 +1239,7 @@
     const modeNow = plotMode
     const order = profileOrder
     const targetX = profileAxisXMap
-    const key = order.join(',')
+    const key = W2 + ':' + order.join(',')
     const reducedMotion =
       typeof window === 'undefined' ||
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -1245,19 +1305,23 @@
   let yaw = $state(-0.62)
   let pitch = $state(0.46)
   let dragging3d = $state(false)
+  let moved3d = false
   let drag3dX = 0
   let drag3dY = 0
 
   function on3dDown(ev: PointerEvent) {
     dragging3d = true
+    moved3d = false
     drag3dX = ev.clientX
     drag3dY = ev.clientY
-    ;(ev.currentTarget as Element).setPointerCapture(ev.pointerId)
+    ;(ev.target as Element).setPointerCapture(ev.pointerId)
   }
   function on3dMove(ev: PointerEvent) {
     if (!dragging3d) return
     const dx = ev.clientX - drag3dX
     const dy = ev.clientY - drag3dY
+    if (!moved3d && Math.hypot(dx, dy) < 6) return
+    moved3d = true
     drag3dX = ev.clientX
     drag3dY = ev.clientY
     yaw += dx * 0.009
@@ -1282,7 +1346,9 @@
     const t = (Math.log10(Math.max(lo, val)) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo))
     return Math.max(-1, Math.min(1, t * 2 - 1))
   }
-  const d1CubeLangs = $derived(visibleLangs.filter(l => l.d1 != null))
+  const d1CubeLangs = $derived(visibleLangs.filter(l =>
+    l.d1 != null && (!showTopOnly || l.isDisp || KEY_CURVES.has(l.id) || l.id === pinnedLang?.id || l.id === hoveredLangId),
+  ))
   const pareto3dIds = $derived.by(() => {
     const set = new Set<string>()
     for (const a of d1CubeLangs) {
@@ -1333,6 +1399,26 @@
       bestCorner: proj3d(-1, -1, 1),
     }
   })
+
+  let nearby = $state.raw<HvLangRow[]>([])
+
+  function inspectTap(ev: MouseEvent & { currentTarget: SVGSVGElement }) {
+    if (!ev.detail) return
+    if (plotMode === '3d' && moved3d) {
+      ev.stopPropagation()
+      return
+    }
+    if (!phone.current && !('pointerType' in ev && ev.pointerType === 'touch')) return
+    const traces = plotMode === 'profile' ? displayProfileTraces
+      : plotMode === '3d' ? points3d.map(p => ({ lang: p.lang, segments: [[p]] }))
+      : displayCurves2d.filter(c => !c.exiting).map(c => ({ lang: c.lang, segments: [c.pts] }))
+    const hits = nearbyLanguages(ev.currentTarget, ev, traces)
+    if (!hits.length) return
+    ev.stopPropagation()
+    hoveredLangId = null
+    if (hits.length === 1) pinLanguage(hits[0]!.id)
+    else nearby = hits
+  }
 
   // ── Ranking Sidebar & Stat Ribbon Computations ─────────────────────────────
   interface RankedEntry {
@@ -1427,8 +1513,8 @@
     const comb = +((rx.norm + ry.norm) / 2).toFixed(1)
     return {
       lang: l,
-      primary: `${ry.text}`,
-      sub: `${xSpec.title}: ${rx.text} · ${comb.toFixed(0)}/100`,
+      primary: comb.toFixed(1),
+      sub: `${ySpec.title} ${ry.text} · ${xSpec.title} ${rx.text}`,
       barPct: comb,
       sortKey: comb,
     }
@@ -1477,10 +1563,11 @@
         .filter(Boolean)
         .join(' · ')
     }
+    if (plotMode === '3d') return rankEntryFor(l).sub
     const ev = composedEvalByLang.get(l.id)
     const parts: string[] = []
-    if (ev?.y) parts.push(`Y ${ySpec.title}: ${ev.y.text}`)
-    if (ev?.x) parts.push(`X ${xSpec.title}: ${ev.x.text}`)
+    if (ev?.y) parts.push(`${ySpec.title} ${ev.y.text}`)
+    if (ev?.x) parts.push(`${xSpec.title} ${ev.x.text}`)
     return parts.join(' · ') || l.tierNote
   }
 
@@ -1546,290 +1633,176 @@
 </script>
 
 <section class="view-body">
-  <!-- 1. Unified Control Bar: View Mode + 1-Click Presets + Safety Filter + Composable Axis / Profile Builder -->
   <div class="control-bar">
-    <div class="ctrl-row">
-      <div class="sw-group" role="tablist" aria-label="Choose plot visualization mode">
-        <span class="kicker">PLOT:</span>
-        <button
-          type="button"
-          class="sw-btn"
-          class:active={!activeBenchmark && plotMode === '2d'}
-          onclick={() => setMode('2d')}
-        >2D Plot (X vs Y)</button>
-        <button
-          type="button"
-          class="sw-btn"
-          class:active={!activeBenchmark && plotMode === 'profile'}
-          onclick={() => setMode('profile')}
-        >Multi-Axis Profile</button>
-        <button
-          type="button"
-          class="sw-btn"
-          class:active={!activeBenchmark && plotMode === '3d'}
-          onclick={() => setMode('3d')}
-        >3D Cube</button>
-      </div>
-
-      <div class="ctrl-right">
-        <label class="bm-picker">
-          <span class="kicker">BENCHMARK:</span>
-          <select
-            class="bm-select mono"
-            value={activeBenchmarkId}
-            onchange={ev => pickBenchmark((ev.currentTarget as HTMLSelectElement).value)}
-          >
-            <option value="">All benchmarks</option>
-            {#each BENCHMARKS_BY_DOMAIN as grp (grp.domain.id)}
-              <optgroup label={grp.domain.label}>
-                {#each grp.tasks as t (t.id)}
-                  <option value={t.id}>{t.name} ({t.measuredDims.join(' · ')})</option>
-                {/each}
-              </optgroup>
-            {/each}
-          </select>
-        </label>
-        <button type="button" class="guide-btn mono" onclick={() => (showGuide = !showGuide)}>
-          {showGuide ? 'Guide ▴' : 'Guide ▾'}
-        </button>
-      </div>
-    </div>
-
-    <div class="ctrl-row ctrl-row-sub">
-      <div class="sw-group">
-        <span class="kicker">
-          SAFETY:
-          <InfoTip
-            align="left"
-            title="Assurance Floor (T0–T4)"
-            text="Filter languages by minimum memory/type/formal-verification guarantee. T0 includes manual-memory C/C++/Zig; T2 requires static memory safety; T3 requires zero-GC ownership; T4 requires machine-checked functional proofs."
-          />
-        </span>
-        {#each TIER_LEVELS as lvl}
+    <div class="toolbar">
+      <div class="modes" role="group" aria-label="Chart type">
+        {#each chartTypes as mode}
           <button
             type="button"
-            class="sw-btn"
-            class:active={minTier === lvl}
-            title={TIER_EXPLAINERS[lvl].desc}
-            onclick={() => (minTier = lvl)}
-          >{TIER_EXPLAINERS[lvl].label}</button>
+            aria-pressed={plotMode === mode.id}
+            onclick={() => { if (plotMode !== mode.id) setMode(mode.id) }}
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d={mode.path} /></svg>
+            {mode.label}
+          </button>
         {/each}
       </div>
 
-      <div class="ctrl-right">
+      <div class="comparison" class:profile={plotMode === 'profile'}>
         {#if activeBenchmark}
-          <button type="button" class="ext-chip quiet" onclick={() => pickBenchmark('')}>
-            ✕ {activeBenchmark.name}
-          </button>
+          {#if activeBenchmark.domain === 'd1'}
+            <select aria-label="Compare benchmark results" value={singleBmAxis}
+              onchange={ev => { singleBmAxis = ev.currentTarget.value === 'sm' ? 'sm' : 'ss'; pushUrlState() }}>
+              <option value="ss">Time vs size</option>
+              <option value="sm">Time vs RAM</option>
+            </select>
+          {/if}
+          <button type="button" class="action" onclick={() => pickBenchmark('')}>← All<span class="wide">benchmarks</span></button>
         {:else if plotMode !== '3d'}
-          <button
-            type="button"
-            class="filter-toggle"
-            class:open={showComposer}
-            onclick={() => (showComposer = !showComposer)}
-          >
-            {plotMode === 'profile' ? 'Axes' : 'Compose axes'} {showComposer ? '▴' : '▾'}
+          {#if plotMode === '2d'}
+            <select aria-label="Comparison" value={activePreset?.id ?? ''} onchange={ev => applyPreset(ev.currentTarget.value)}>
+              {#if !activePreset}<option disabled value="">Custom axes</option>{/if}
+              {#each AXIS_PRESETS as preset}
+                <option value={preset.id}>{preset.label}</option>
+              {/each}
+            </select>
+          {/if}
+          <button type="button" class="action" aria-label="Edit axes" aria-expanded={drawer === 'axes'}
+            onclick={() => toggleDrawer('axes')}>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h5m4 0h5M3 14h8m4 0h2M8 4v4m4 4v4"/></svg>
+            <span><span class="wide">Edit&nbsp;</span>axes</span>
           </button>
         {/if}
-        <button
-          type="button"
-          class="filter-toggle"
-          class:open={showFilters}
-          onclick={() => (showFilters = !showFilters)}
-        >
-          Filters{activeFiltersCount > 0 ? ` (${activeFiltersCount})` : ''} {showFilters ? '▴' : '▾'}
+      </div>
+
+      <select class="bm-select" aria-label="Benchmark" value={activeBenchmarkId}
+        onchange={ev => pickBenchmark(ev.currentTarget.value)}>
+        <option value="">{plotMode === '3d' ? 'Numeric suite' : 'All benchmarks'}</option>
+        {#each BENCHMARKS_BY_DOMAIN as grp (grp.domain.id)}
+          <optgroup label={grp.domain.label}>
+            {#each grp.tasks as t (t.id)}
+              <option value={t.id}>{t.name}</option>
+            {/each}
+          </optgroup>
+        {/each}
+      </select>
+      <div class="tools">
+        <button type="button" class="action" aria-expanded={drawer === 'filters'} onclick={() => toggleDrawer('filters')}>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 4h16l-6.5 7v5l-3 1v-6Z"/></svg>
+          Filters{#if activeFiltersCount}<span class="count">{activeFiltersCount}</span>{/if}
+        </button>
+        <button type="button" class="action" aria-label="Guide" aria-expanded={drawer === 'guide'} onclick={() => toggleDrawer('guide')}>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M7.5 7.5a2.5 2.5 0 1 1 4 2C10.5 10 10 10.6 10 11.5M10 14h.01"/></svg>
+          <span class="wide">Guide</span>
         </button>
       </div>
     </div>
 
-    <!-- Composable Axis Tray (2D presets + drag/click X/Y sets, OR Profile custom axis order) -->
-    {#if showComposer && plotMode !== '3d'}
-      <div class="composer-tray">
-        {#if plotMode === '2d'}
-          <div class="preset-row">
-            <span class="kicker">PRESETS:</span>
-            {#each AXIS_PRESETS as p (p.id)}
-              <button
-                type="button"
-                class="preset-btn mono"
-                class:active={activePreset?.id === p.id}
-                title={p.note}
-                onclick={() => applyPreset(p.id)}
-              >{p.label}</button>
-            {/each}
-          </div>
-
-          <div class="axis-slots-row">
-            <!-- Y axis drop slot -->
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <div
-              class="axis-slot"
-              class:over={dragOverSlot === 'y'}
-              ondragover={ev => { ev.preventDefault(); dragOverSlot = 'y' }}
-              ondragleave={() => { if (dragOverSlot === 'y') dragOverSlot = null }}
-              ondrop={ev => onDropSlot(ev, 'y')}
-            >
-              <span class="slot-tag mono">Y:</span>
-              {#each ySet as mid (mid)}
-                <span
-                  class="metric-pill mono"
-                  draggable="true"
-                  role="listitem"
-                  ondragstart={ev => onDragStart(ev, mid, 'y')}
-                  ondragend={onDragEnd}
-                >
+    {#if drawer === 'axes' && !activeBenchmark && plotMode === '2d'}
+      <div class="drawer">
+        {#each plotAxes as axis}
+          {@const vertical = axis === 'y'}
+          {@const metrics = vertical ? ySet : xSet}
+          {@const name = vertical ? 'Vertical (Y)' : 'Horizontal (X)'}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="axis-row" class:over={dragOverSlot === axis}
+            ondragover={ev => { ev.preventDefault(); dragOverSlot = axis }}
+            ondragleave={() => (dragOverSlot = null)}
+            ondrop={ev => onDropSlot(ev, axis)}>
+            <strong>{name}</strong>
+            <div class="metrics">
+              {#each metrics as mid (mid)}
+                <span class="metric" draggable="true" role="group"
+                  ondragstart={ev => onDragStart(ev, mid, axis)} ondragend={onDragEnd}>
                   {METRIC_DEFS[mid].label}
-                  {#if ySet.length > 1}
-                    <button
-                      type="button"
-                      class="pill-rm"
-                      aria-label={`Remove ${METRIC_DEFS[mid].label} from Y axis`}
-                      onclick={() => removeMetricFrom('y', mid)}
-                    >×</button>
+                  {#if metrics.length > 1}
+                    <button type="button" aria-label={`Remove ${METRIC_DEFS[mid].label} from ${name}`}
+                      onclick={() => removeMetricFrom(axis, mid)}>×</button>
                   {/if}
                 </span>
               {/each}
-              <span class="slot-kind mono">{ySet.length > 1 ? '0–100 index' : 'physical'}</span>
             </div>
-
-            <!-- X axis drop slot -->
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <div
-              class="axis-slot"
-              class:over={dragOverSlot === 'x'}
-              ondragover={ev => { ev.preventDefault(); dragOverSlot = 'x' }}
-              ondragleave={() => { if (dragOverSlot === 'x') dragOverSlot = null }}
-              ondrop={ev => onDropSlot(ev, 'x')}
-            >
-              <span class="slot-tag mono">X:</span>
-              {#each xSet as mid (mid)}
-                <span
-                  class="metric-pill mono"
-                  draggable="true"
-                  role="listitem"
-                  ondragstart={ev => onDragStart(ev, mid, 'x')}
-                  ondragend={onDragEnd}
-                >
-                  {METRIC_DEFS[mid].label}
-                  {#if xSet.length > 1}
-                    <button
-                      type="button"
-                      class="pill-rm"
-                      aria-label={`Remove ${METRIC_DEFS[mid].label} from X axis`}
-                      onclick={() => removeMetricFrom('x', mid)}
-                    >×</button>
-                  {/if}
-                </span>
+            <select aria-label={`Add metric to ${name}`} value="" disabled={!unusedMetrics.length}
+              onchange={ev => addMetricTo(axis, takeMetric(ev.currentTarget))}>
+              <option disabled value="">+ Add metric</option>
+              {#each unusedMetrics as mid}
+                <option value={mid}>{METRIC_DEFS[mid].label}</option>
               {/each}
-              <span class="slot-kind mono">{xSet.length > 1 ? '0–100 index' : 'physical'}</span>
-            </div>
-
-            <button type="button" class="swap-btn mono" title="Swap X and Y axes" onclick={swapAxes}>⇄</button>
+            </select>
           </div>
-
-          <div class="pool-row">
-            <span class="kicker">ADD METRIC (DRAG OR CLICK Y/X):</span>
-            {#if unusedMetrics.length === 0}
-              <span class="mono muted" style="font-size:0.69rem">All 10 metrics assigned</span>
-            {:else}
-              {#each unusedMetrics as mid (mid)}
-                <span
-                  class="pool-pill mono"
-                  draggable="true"
-                  role="listitem"
-                  ondragstart={ev => onDragStart(ev, mid, 'pool')}
-                  ondragend={onDragEnd}
-                >
-                  <span>{METRIC_DEFS[mid].label}</span>
-                  <button type="button" class="add-yx" title={`Add ${METRIC_DEFS[mid].label} to Y`} onclick={() => addMetricTo('y', mid)}>Y</button>
-                  <button type="button" class="add-yx" title={`Add ${METRIC_DEFS[mid].label} to X`} onclick={() => addMetricTo('x', mid)}>X</button>
-                </span>
-              {/each}
-            {/if}
-          </div>
-        {:else if plotMode === 'profile'}
-          <div class="prof-row">
-            <span class="kicker">AXIS ORDER (DRAG OR ‹ ›):</span>
-            {#each profileOrder as mid, i (mid)}
-              <!-- svelte-ignore a11y_no_static_element_interactions -->
-              <span
-                class="metric-pill mono"
-                draggable="true"
-                ondragstart={ev => onDragStart(ev, mid, 'profile')}
-                ondragend={onDragEnd}
-                ondragover={ev => ev.preventDefault()}
-                ondrop={ev => onDropProfileChip(ev, i)}
-              >
-                {#if i > 0}
-                  <button type="button" class="ord-arrow" aria-label={`Move ${METRIC_DEFS[mid].label} left`} onclick={() => moveProfileAxis(i, -1)}>‹</button>
-                {/if}
-                <span>{METRIC_DEFS[mid].label}</span>
-                {#if i < profileOrder.length - 1}
-                  <button type="button" class="ord-arrow" aria-label={`Move ${METRIC_DEFS[mid].label} right`} onclick={() => moveProfileAxis(i, 1)}>›</button>
-                {/if}
-                {#if profileOrder.length > 2}
-                  <button type="button" class="pill-rm" aria-label={`Remove ${METRIC_DEFS[mid].label}`} onclick={() => toggleProfileAxis(mid)}>×</button>
-                {/if}
-              </span>
-            {/each}
-          </div>
-          {#if inactiveProfileMetrics.length > 0}
-            <div class="pool-row">
-              <span class="kicker">ADD AXIS:</span>
-              {#each inactiveProfileMetrics as mid (mid)}
-                <button type="button" class="preset-btn mono" onclick={() => toggleProfileAxis(mid)}>
-                  + {METRIC_DEFS[mid].label}
-                </button>
-              {/each}
-            </div>
-          {/if}
-        {/if}
+        {/each}
+        <div class="drawer-footer">
+          <span>One metric uses its own units. Multiple metrics average to a score out of 100.</span>
+          <button type="button" class="action" onclick={swapAxes}>⇄ Swap axes</button>
+        </div>
       </div>
-    {/if}
-
-    {#if showFilters}
-      <div class="filter-drawer">
-        <div class="filter-group">
-          <span class="kicker">FAMILIES:</span>
-          {#each FAMILIES as f (f.id)}
-            <button type="button" class="sq-toggle" class:on={enabledFams[f.id]} onclick={() => toggleFamily(f.id)}>
-              <span class="sq" style={enabledFams[f.id] ? `background:${f.color};border-color:${f.color};color:#fff` : ''}>
-                {enabledFams[f.id] ? '✓' : ''}
-              </span>
-              {f.label}
-            </button>
+    {:else if drawer === 'axes' && plotMode === 'profile'}
+      <div class="drawer">
+        <div class="drawer-footer">
+          <strong>Axis order</strong>
+          <select aria-label="Add profile axis" value="" disabled={!inactiveProfileMetrics.length}
+            onchange={ev => toggleProfileAxis(takeMetric(ev.currentTarget))}>
+            <option disabled value="">+ Add axis</option>
+            {#each inactiveProfileMetrics as mid}
+              <option value={mid}>{METRIC_DEFS[mid].label}</option>
+            {/each}
+          </select>
+        </div>
+        <div class="metrics profile-order">
+          {#each profileOrder as mid, i (mid)}
+            {@const label = METRIC_DEFS[mid].label}
+            <span class="metric" draggable="true" role="group"
+              ondragstart={ev => onDragStart(ev, mid, 'profile')} ondragend={onDragEnd}
+              ondragover={ev => ev.preventDefault()} ondrop={ev => onDropProfileChip(ev, i)}>
+              {#if i > 0}
+                <button type="button" aria-label={`Move ${label} left`} onclick={() => moveProfileAxis(i, -1)}>‹</button>
+              {/if}
+              <span>{label}</span>
+              {#if i < profileOrder.length - 1}
+                <button type="button" aria-label={`Move ${label} right`} onclick={() => moveProfileAxis(i, 1)}>›</button>
+              {/if}
+              {#if profileOrder.length > 2}
+                <button type="button" aria-label={`Remove ${label}`} onclick={() => toggleProfileAxis(mid)}>×</button>
+              {/if}
+            </span>
           {/each}
         </div>
+      </div>
+    {:else if drawer === 'filters'}
+      <div class="drawer" onchange={pushUrlState}>
+        <div class="drawer-footer">
+          <label>Minimum safety
+            <select bind:value={minTier}>
+              {#each TIER_LEVELS as lvl}
+                <option value={lvl}>{TIER_EXPLAINERS[lvl].label}</option>
+              {/each}
+            </select>
+          </label>
+          <button type="button" class="action" disabled={!activeFiltersCount} onclick={resetFilters}>Reset</button>
+        </div>
         <div class="filter-group">
-          <span class="kicker">OPTIONS:</span>
-          <button type="button" class="sq-toggle" class:on={showIdeal} onclick={() => (showIdeal = !showIdeal)}>
-            <span class="sq">{showIdeal ? '✓' : ''}</span>
-            Show Disp (goal) target
-          </button>
-          <button type="button" class="sq-toggle" class:on={requireFullCov} onclick={() => (requireFullCov = !requireFullCov)}>
-            <span class="sq">{requireFullCov ? '✓' : ''}</span>
-            Require all metrics in index
-          </button>
-          <button type="button" class="sq-toggle" class:on={strictSafe} onclick={() => (strictSafe = !strictSafe)}>
-            <span class="sq">{strictSafe ? '✓' : ''}</span>
-            Strict safe / no-FFI in Dynamic
-          </button>
-          <button type="button" class="sq-toggle" class:on={showTopOnly} onclick={() => (showTopOnly = !showTopOnly)}>
-            <span class="sq">{showTopOnly ? '✓' : ''}</span>
-            Key languages only on plot
-          </button>
+          {#each FAMILIES as f}
+            <label><input type="checkbox" style:accent-color={f.color} bind:checked={enabledFams[f.id]} />{f.label}</label>
+          {/each}
+        </div>
+        <div class="filter-group options">
+          <label><input type="checkbox" bind:checked={showIdeal} />Show Disp’s target</label>
+          <label><input type="checkbox" bind:checked={requireFullCov} />Require all metrics in an average</label>
+          <label><input type="checkbox" bind:checked={strictSafe} />Exclude unsafe and FFI runs in Dynamic</label>
+          <label><input type="checkbox" bind:checked={showTopOnly} />Show key languages only on the chart</label>
         </div>
       </div>
     {/if}
   </div>
 
-  {#if showGuide}
+  {#if drawer === 'guide'}
     <div class="guide-box">
       <div>
-        <div class="kicker">COMPOSABLE AXES (1 METRIC = PHYSICAL · 2+ = INDEX)</div>
-        <p style="margin-bottom:0.3rem">
-          Place any single metric on <strong>X</strong> or <strong>Y</strong> to plot real physical units (<code>×</code>, <code>MB</code>, <code>B</code>, <code>ms</code>, <code>req/s</code>, <code>%</code>, <code>T0–T4</code>) with automatic multi-point Pareto curves on co-measured pairs. Drop 2+ metrics on an axis to auto-compose a <strong>0–100 capability index</strong>.
-        </p>
+        <div class="kicker">Reading the charts</div>
+        <p><strong>Scatter</strong> compares two axes. Choose a comparison or edit the axes. A line connects the best trade-offs for a language when the same runs measured both metrics.</p>
+        <p><strong>Profile</strong> compares each metric on a 0–100 scale. Drag the axes or use the arrows to reorder them.</p>
+        <p><strong>3D</strong> compares speed, memory and code size. Choose an individual benchmark to see its scatter plot.</p>
+        <p>Averages use available scores. In Filters, require all metrics to compare only complete results.</p>
       </div>
       <div>
         <div class="kicker">BENCHMARKS → METRICS</div>
@@ -1849,7 +1822,7 @@
           {/each}
         </ul>
         <p style="margin-top:0.3rem">
-          Click any row in a benchmark table to view its source code inline; <code>⊞</code> jumps to Disp’s
+          Select a run to see its code. <code>⊞</code> opens Disp’s
           <button type="button" class="inline-ev-btn" onclick={() => openLedger('elf')}>Self-Run Ledger</button>
           below.
         </p>
@@ -1861,8 +1834,8 @@
   <div class="studio-grid">
     <div class="plot-panel" bind:this={plotPanelEl}>
       <div class="plot-head">
-        <div class="plot-head-top">
-          <div class="plot-title mono">
+        <div class="plot-heading">
+          <div class="plot-title">
             {#if plotMode === '2d' || activeBenchmark}
               {plot2dMeta.title}
               <InfoTip
@@ -1873,66 +1846,48 @@
                   : plot2dMeta.why}
               />
             {:else if plotMode === 'profile'}
-              Multi-Axis Capability Profile ({profileOrder.length} axes · custom order)
+              Language profiles · {profileOrder.length} metrics
               <InfoTip
                 align="left"
                 title="Multi-Axis Profile"
                 text="Each vertical bar is one metric normalized 0–100 (higher = better). Reorder axes in the bar above to place any two dimensions side by side and inspect their correlation."
               />
             {:else}
-              3D Pareto Cube · Code Size × RAM × Speed (10 Numeric tasks)
+              Speed, memory and code size
             {/if}
           </div>
-          <div class="plot-quick">
-            {#if activeBenchmark}
-              <button type="button" class="mini-btn back-chip" onclick={() => pickBenchmark('')}>← Back to composer</button>
-              {#if activeBenchmark.domain === 'd1'}
-                <button
-                  type="button"
-                  class="mini-btn"
-                  class:active={singleBmAxis === 'ss'}
-                  onclick={() => { singleBmAxis = 'ss'; pushUrlState() }}
-                >Speed×Size</button>
-                <button
-                  type="button"
-                  class="mini-btn"
-                  class:active={singleBmAxis === 'sm'}
-                  onclick={() => { singleBmAxis = 'sm'; pushUrlState() }}
-                >Speed×RAM</button>
-              {/if}
-            {/if}
-          </div>
+          <ComparisonLink getLink={comparisonLink} />
         </div>
         <div class="plot-hint">
           {#if plotMode === '2d' || activeBenchmark}
             {plot2dMeta.why}
           {:else if plotMode === 'profile'}
-            Every axis is normalized 0–100 (higher = better). Hover or click any language to inspect its exact physical values across all {profileOrder.length} axes.
+            Higher scores are better. Select a language to see its measurements.
           {:else}
-            Drag to orbit the 10 Numeric benchmarks that co-measure Speed, RAM, and Code Size simultaneously.
+            Drag to rotate. Each point combines results from 10 numeric benchmarks.
           {/if}
         </div>
       </div>
 
       {#if plotMode === '2d' || activeBenchmark}
-        <svg class="plot-svg" viewBox={`0 0 ${W2} ${H2}`} role="img" aria-label={plot2dMeta.title}>
+        <svg class="plot-svg" onclickcapture={inspectTap} viewBox={`0 0 ${W2} ${H2}`} role="img" aria-label={plot2dMeta.title}>
           {#each plot2dMeta.yTicks as t}
             {@const y = px2Y(t)}
             <line x1={PAD2.l} y1={y} x2={W2 - PAD2.r} y2={y} class="gridline" />
-            <text x={PAD2.l - 8} y={y + 3.5} text-anchor="end" class="ax-tick">{plot2dMeta.fmtY(t)}</text>
+            <text x={PAD2.l - 8} y={y + 3.5} text-anchor="end" class="ax-tick">{plot2dMeta.yScale === 'tier' ? `T${t}` : plot2dMeta.fmtY(t)}</text>
           {/each}
-          {#each plot2dMeta.xTicks as t}
+          {#each visibleXTicks as t}
             {@const x = px2X(t)}
             <line x1={x} y1={PAD2.t} x2={x} y2={H2 - PAD2.b} class="gridline" />
-            <text x={x} y={H2 - PAD2.b + 15} text-anchor="middle" class="ax-tick">{plot2dMeta.fmtX(t)}</text>
+            <text x={x} y={H2 - PAD2.b + 15} text-anchor="middle" class="ax-tick">{phone.current && plot2dMeta.xScale === 'tier' ? `T${t}` : plot2dMeta.fmtX(t)}</text>
           {/each}
 
-          <text x={W2 / 2} y={H2 - 6} text-anchor="middle" class="ax-title">{plot2dMeta.xLabel}</text>
-          <text x={14} y={H2 / 2} transform={`rotate(-90 14 ${H2 / 2})`} text-anchor="middle" class="ax-title">{plot2dMeta.yLabel}</text>
+          <text x={W2 / 2} y={H2 - 6} text-anchor="middle" class="ax-title">{axisCaption(plot2dMeta.xLabel, xSpec)}</text>
+          <text x={14} y={H2 / 2} transform={`rotate(-90 14 ${H2 / 2})`} text-anchor="middle" class="ax-title">{axisCaption(plot2dMeta.yLabel, ySpec)}</text>
 
           <text
             x={plot2dMeta.idealRight ? W2 - PAD2.r - 4 : PAD2.l + 6}
-            y={PAD2.t + 12}
+            y={12}
             text-anchor={plot2dMeta.idealRight ? 'end' : 'start'}
             class="ax-ideal"
           >{plot2dMeta.idealText}</text>
@@ -1941,10 +1896,15 @@
             {@const xDisp = px2X(dispTodayRow.d5.tcbLoc)}
             <line x1={xDisp} y1={PAD2.t + 18} x2={xDisp} y2={H2 - PAD2.b} stroke="var(--ok)" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.7" />
             <text x={xDisp + 6} y={H2 - PAD2.b - 18} class="ax-ideal">
-              Disp (today): 471 LOC TCB · {summary.selfRunCounts.dispD5Pilot}/{summary.selfRunCounts.dispD5Pilot} pilot (12k Vericoding unmeasured)
+              Disp · 471 LOC (pilot only)
             </text>
           {/if}
 
+          {#if !displayCurves2d.length}
+            <text x={W2 / 2} y={H2 / 2} text-anchor="middle" class="pt-lbl bold">
+              {variantsLoading ? 'Loading results…' : 'No matching data for these axes and filters'}
+            </text>
+          {/if}
           {#each displayCurves2d as c (c.lang.id)}
             {@const col = familyColor(c.lang.family)}
             {@const isPin = !c.exiting && pinnedLang?.id === c.lang.id}
@@ -1961,8 +1921,8 @@
               {opacity}
               onmouseenter={() => { if (!c.exiting) hoveredLangId = c.lang.id }}
               onmouseleave={() => { if (hoveredLangId === c.lang.id) hoveredLangId = null }}
-              onclick={() => { if (!c.exiting) pinnedLangId = c.lang.id }}
-              onkeydown={ev => { if (!c.exiting && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); pinnedLangId = c.lang.id } }}
+              onclick={() => { if (!c.exiting) pinLanguage(c.lang.id) }}
+              onkeydown={ev => { if (!c.exiting && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); pinLanguage(c.lang.id) } }}
             >
               {#if c.pts.length > 1}
                 <polyline
@@ -2013,23 +1973,23 @@
                 class:disp-lbl={lb.lang.isDisp}
                 opacity={(active || lb.lang.isDisp ? 1 : lb.isKey ? 0.85 : 0.4) * lb.alpha}
               >
-                {lb.lang.label}{lb.score != null ? ` (${lb.score.toFixed(0)})` : ''}
+                {plotName(lb.lang)}{!phone.current && lb.score != null ? ` (${lb.score.toFixed(0)})` : ''}
               </text>
             {/each}
           </g>
         </svg>
 
       {:else if plotMode === 'profile'}
-        <svg class="plot-svg" viewBox={`0 0 ${W2} ${H2}`} role="img" aria-label="Multi-Axis Capability Profile">
+        <svg class="plot-svg" onclickcapture={inspectTap} viewBox={`0 0 ${W2} ${H2}`} role="img" aria-label="Multi-Axis Capability Profile">
           {#each [0, 25, 50, 75, 100] as yv}
             {@const y = profY(yv)}
-            <line x1={PAD2.l} y1={y} x2={W2 - PAD2.r} y2={y} class="gridline" />
-            <text x={PAD2.l - 8} y={y + 3.5} text-anchor="end" class="ax-tick">{yv}</text>
+            <line x1={phone.current ? 31 : PAD2.l} y1={y} x2={W2 - PAD2.r} y2={y} class="gridline" />
+            <text x={phone.current ? 23 : PAD2.l - 8} y={y + 3.5} text-anchor="end" class="ax-tick">{yv}</text>
           {/each}
 
-          {#each displayProfileAxes as ax (ax.id)}
+          {#each displayProfileAxes as ax, i (ax.id)}
             <line x1={ax.x} y1={PAD2.t} x2={ax.x} y2={H2 - PAD2.b} class="prof-axis" />
-            <text x={ax.x} y={H2 - PAD2.b + 16} text-anchor="middle" class="ax-title">{ax.label}</text>
+            <text x={ax.x} y={H2 - PAD2.b + 16 + (phone.current && i % 2 ? 14 : 0)} text-anchor="middle" class="ax-title">{ax.label}</text>
           {/each}
 
           <text x={W2 - PAD2.r} y={11} text-anchor="end" class="ax-ideal">↑ HIGHER = BETTER ON EVERY AXIS (0–100)</text>
@@ -2048,8 +2008,8 @@
               opacity={op}
               onmouseenter={() => (hoveredLangId = tr.lang.id)}
               onmouseleave={() => { if (hoveredLangId === tr.lang.id) hoveredLangId = null }}
-              onclick={() => (pinnedLangId = tr.lang.id)}
-              onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pinnedLangId = tr.lang.id } }}
+              onclick={() => pinLanguage(tr.lang.id)}
+              onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pinLanguage(tr.lang.id) } }}
             >
               {#each tr.segments as seg}
                 {#if seg.length > 1}
@@ -2084,7 +2044,7 @@
                       stroke-width="1.4"
                     />
                   {/if}
-                  {#if active}
+                  {#if active && !phone.current}
                     <text x={nd.x} y={nd.y - 8} text-anchor="middle" class="pt-lbl bold">{nd.rawText}</text>
                   {/if}
                 {/each}
@@ -2098,9 +2058,10 @@
         <svg
           class="plot-svg plot-3d"
           class:grabbing={dragging3d}
-          viewBox="0 0 660 365"
+          viewBox={phone.current ? "72 -62 516 505" : "0 -44 660 465"}
           role="application"
           aria-label="Interactive 3D Pareto cube of Numeric Gzipped Code Size, Working-Set RAM, and Speed"
+          onclickcapture={inspectTap}
           onpointerdown={on3dDown}
           onpointermove={on3dMove}
           onpointerup={on3dUp}
@@ -2113,7 +2074,7 @@
           <text x={projectedCube.axMem.x} y={projectedCube.axMem.y} text-anchor="middle" class="ax-title">RAM (MB) →</text>
           <text x={projectedCube.axSpeed.x} y={projectedCube.axSpeed.y} text-anchor="middle" class="ax-title">↑ SPEED</text>
           <circle cx={projectedCube.bestCorner.x} cy={projectedCube.bestCorner.y} r="4" fill="none" stroke="var(--ok)" stroke-width="1.5" />
-          <text x={projectedCube.bestCorner.x + 7} y={projectedCube.bestCorner.y + 3} class="ax-ideal">IDEAL (FAST·LEAN·SHORT)</text>
+          <text x={projectedCube.bestCorner.x + 7} y={projectedCube.bestCorner.y + 3} class="ax-ideal">IDEAL</text>
 
           {#each points3d.filter(p => p.pareto3d) as fp, i}
             {@const next = points3d.filter(p => p.pareto3d)[i + 1]}
@@ -2132,8 +2093,8 @@
               aria-label={`Pin ${p.lang.label}`}
               onmouseenter={() => (hoveredLangId = p.lang.id)}
               onmouseleave={() => { if (hoveredLangId === p.lang.id) hoveredLangId = null }}
-              onclick={ev => { ev.stopPropagation(); pinnedLangId = p.lang.id }}
-              onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pinnedLangId = p.lang.id } }}
+              onclick={ev => { ev.stopPropagation(); pinLanguage(p.lang.id) }}
+              onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pinLanguage(p.lang.id) } }}
             >
               <line
                 x1={p.x}
@@ -2166,14 +2127,14 @@
                   stroke-width={isPin ? 2 : 1.2}
                 />
               {/if}
-              {#if p.pareto3d || p.lang.isDisp || isPin || isHov}
+              {#if (p.pareto3d && !phone.current) || p.lang.isDisp || isPin || isHov}
                 <text x={p.x + 7} y={p.y + 3} class="pt-lbl" class:bold={p.lang.isDisp || isPin || isHov}>
-                  {p.lang.label}
+                  {plotName(p.lang)}
                 </text>
               {/if}
             </g>
           {/each}
-          <text x="12" y="357" class="ax-tick">drag to rotate 3D cube · click any point to inspect its benchmarks</text>
+
         </svg>
       {/if}
 
@@ -2184,7 +2145,7 @@
           {#if lensLeader}
             <LangLogo id={lensLeader.lang.id} size={15} />
             <strong class="mono">{lensLeader.primary}</strong>
-            <span>{lensLeader.lang.label}</span>
+            <span>{plotName(lensLeader.lang)}</span>
           {:else}
             <strong class="mono muted">—</strong>
           {/if}
@@ -2222,11 +2183,16 @@
               type="button"
               class="inline-ev-btn"
               title="Toggle Disp (goal) target on the plot and scorecard"
-              onclick={() => (showIdeal = !showIdeal)}
+              onclick={() => { showIdeal = !showIdeal; pushUrlState() }}
             >{showIdeal ? 'Hide' : 'Show'}</button>
           </div>
         {/if}
       </div>
+
+      {#if nearby.length}
+        <NearbyLanguages languages={nearby} selected={pinnedLang?.id} readout={focusReadout}
+          onPick={pinLanguage} onDismiss={() => (nearby = [])} />
+      {/if}
 
       {#if focusLang}
         <div class="focus-bar mono">
@@ -2242,45 +2208,25 @@
     <!-- Reactive Ranking Sidebar -->
     <aside class="rank-panel">
       <div class="rank-top">
-        <span class="mono bold">
-          {#if activeBenchmark}
-            {activeBenchmark.name}
-          {:else if plotMode === 'profile'}
-            Profile Average
-          {:else if plotMode === '3d'}
-            3D Numeric Balance
-          {:else}
-            {effRankSort === 'y' ? ySpec.title : effRankSort === 'x' ? xSpec.title : '2D Combined'}
-          {/if}
-        </span>
         {#if !activeBenchmark && plotMode === '2d'}
-          <div class="sort-pills mono" role="group" aria-label="Sort sidebar by">
-            <button type="button" class="sp-btn" class:on={effRankSort === 'y'} onclick={() => (rankSortMode = 'y')}>Y</button>
-            <button type="button" class="sp-btn" class:on={effRankSort === 'combined'} onclick={() => (rankSortMode = 'combined')}>Y+X</button>
-            <button type="button" class="sp-btn" class:on={effRankSort === 'x'} onclick={() => (rankSortMode = 'x')}>X</button>
-          </div>
+          <label>Rank by
+            <select value={effRankSort} onchange={ev => { rankSortMode = ev.currentTarget.value as typeof effRankSort; pushUrlState() }}>
+              <option value="y">{ySpec.title}</option>
+              <option value="combined">Both axes · average</option>
+              <option value="x">{xSpec.title}</option>
+            </select>
+          </label>
         {:else}
+          <strong>{activeBenchmark?.name ?? (plotMode === 'profile' ? 'Profile average' : '3D numeric balance')}</strong>
           <span class="mono muted rank-unit">{activeBenchmark ? activeBenchmark.primaryMetric.label : '0–100'}</span>
         {/if}
       </div>
-      <div class="rank-sub muted">
-        {#if activeBenchmark}
-          {activeBenchmark.baselineLabel}
-        {:else if plotMode === 'profile'}
-          Mean across {profileOrder.length} active profile axes
-        {:else if plotMode === '3d'}
-          Size × RAM × Speed (10 Numeric tasks)
-        {:else}
-          {effRankSort === 'y'
-            ? `Ranked by Y: ${ySpec.title}`
-            : effRankSort === 'x'
-              ? `Ranked by X: ${xSpec.title}`
-              : `Combined normalized Y (${ySpec.title}) + X (${xSpec.title})`}
-        {/if}
-      </div>
+      {#if activeBenchmark}
+        <div class="rank-sub muted">{activeBenchmark.baselineLabel}</div>
+      {/if}
 
       <div class="rank-list">
-        {#each (belowFoldReady ? rankedEntries : rankedEntries.slice(0, 10)) as entry, idx (entry.lang.id)}
+        {#each (belowFoldReady ? rankedEntries : rankedEntries.slice(0, phone.current ? 4 : 10)) as entry, idx (entry.lang.id)}
           {@const l = entry.lang}
           {@const bmTask = activeBenchmark ? effTask(l, activeBenchmark.id) : null}
           <div
@@ -2290,8 +2236,8 @@
             tabindex="0"
             onmouseenter={() => (hoveredLangId = l.id)}
             onmouseleave={() => { if (hoveredLangId === l.id) hoveredLangId = null }}
-            onclick={() => (pinnedLangId = l.id)}
-            onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pinnedLangId = l.id } }}
+            onclick={() => pinLanguage(l.id)}
+            onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pinLanguage(l.id) } }}
           >
             <span class="mono muted">{idx + 1}</span>
             <div class="rank-mid">
@@ -2350,7 +2296,7 @@
       onSelectBenchmark={pickBenchmark}
       onClearBenchmark={() => pickBenchmark('')}
       onHoverLang={id => (hoveredLangId = id)}
-      onPinLang={id => (pinnedLangId = id)}
+      onPinLang={pinLanguage}
       onOpenCode={t => (codeModalTarget = t)}
       onScrollToPlot={scrollToPlot}
     />
@@ -2422,7 +2368,7 @@
                   class:ideal-row={l.isIdeal}
                   class:sel-row={pinnedLang?.id === l.id}
                   onmouseenter={() => (hoveredLangId = l.id)}
-                  onclick={() => (pinnedLangId = l.id)}
+                  onclick={() => pinLanguage(l.id)}
                 >
                   <td>
                     <span class="sc-lang-cell">
@@ -2531,233 +2477,151 @@
     cursor: pointer;
   }
 
-  /* 1. Control Bar & Composable Axis Tray */
-  .control-bar {
-    border: 1px solid var(--border);
+  .control-bar { margin-bottom: 0.7rem; font-size: 0.8rem; }
+  .toolbar, .modes, .tools, .action, .modes button, .comparison {
+    display: flex;
+    align-items: center;
+  }
+  .toolbar { gap: 0.65rem; }
+  .toolbar svg {
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.65;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .modes {
+    border: 1px solid var(--border-strong);
     background: var(--bg-elev);
-    padding: 0.48rem 0.8rem;
-    margin-bottom: 0.65rem;
+    border-radius: 6px;
   }
-  .ctrl-row {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.45rem 1rem;
-  }
-  .ctrl-row-sub {
-    margin-top: 0.42rem;
-    padding-top: 0.42rem;
-    border-top: 1px solid var(--border);
-  }
-  .ctrl-right {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.45rem 0.6rem;
-    max-width: 100%;
-    min-width: 0;
-  }
-  .sw-group { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; }
-  .sw-btn {
+  .modes button, .action, select {
+    min-height: 34px;
+    padding: 0 0.65rem;
+    gap: 0.34rem;
+    border-radius: 5px;
     color: var(--fg-muted);
-    border-bottom: 1.5px solid transparent;
-    padding: 0.08rem 0;
-    font-size: 0.78rem;
+    white-space: nowrap;
   }
-  .sw-btn:hover { color: var(--fg); }
-  .sw-btn.active { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
-
-  .bm-picker {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.3rem 0.4rem;
-    max-width: 100%;
-    min-width: 0;
-  }
-  .bm-select {
-    font-size: 0.74rem;
-    padding: 0.18rem 0.4rem;
-    border: 1px solid var(--border-strong);
-    background: var(--bg);
+  .modes button:hover, .action:hover { background: var(--bg-panel); color: var(--fg); }
+  .modes button[aria-pressed="true"], .action[aria-expanded="true"] {
+    background: color-mix(in oklab, var(--accent) 12%, var(--bg-elev));
     color: var(--fg);
-    max-width: 225px;
-  }
-  @media (max-width: 520px) {
-    .bm-select { width: 100%; max-width: 100%; }
-  }
-
-  .guide-btn {
-    font-size: 0.73rem;
-    color: var(--accent-2);
-    border-bottom: 1px dotted var(--accent-2);
-    padding-bottom: 1px;
-  }
-  .guide-btn:hover { color: var(--accent); border-bottom-color: var(--accent); }
-
-  .ext-chip {
-    display: inline-flex;
-    align-items: center;
-    padding: 0.14rem 0.45rem;
-    border: 1px solid var(--border-strong);
-    background: var(--bg);
-    color: var(--fg-muted);
-    font-family: var(--font-mono);
-    font-size: 0.69rem;
-  }
-  .ext-chip:hover { border-color: var(--accent); color: var(--accent); }
-  .ext-chip.quiet { color: var(--fg-muted); }
-
-  .filter-toggle {
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
-    color: var(--fg-muted);
-    padding: 0.14rem 0.48rem;
-    border: 1px solid var(--border-strong);
-    background: var(--bg);
-  }
-  .filter-toggle:hover, .filter-toggle.open { border-color: var(--accent); color: var(--fg); }
-
-  /* Composable Axis Tray */
-  .composer-tray {
-    margin-top: 0.46rem;
-    padding-top: 0.48rem;
-    border-top: 1px dashed var(--border-strong);
-    display: flex;
-    flex-direction: column;
-    gap: 0.42rem;
-  }
-  .preset-row,
-  .pool-row,
-  .prof-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.3rem 0.4rem;
-  }
-  .preset-btn {
-    font-size: 0.68rem;
-    padding: 0.14rem 0.46rem;
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--fg-muted);
-  }
-  .preset-btn:hover { color: var(--fg); border-color: var(--border-strong); }
-  .preset-btn.active {
-    border-color: var(--accent);
-    color: var(--fg);
-    background: color-mix(in oklab, var(--accent) 10%, var(--bg));
+    box-shadow: 0 0 0 1px var(--accent);
     font-weight: 600;
   }
-
-  .axis-slots-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) auto;
-    gap: 0.45rem;
-    align-items: stretch;
-  }
-  @media (max-width: 820px) {
-    .axis-slots-row { grid-template-columns: minmax(0, 1fr); }
-  }
-  .axis-slot {
-    border: 1px dashed var(--border-strong);
-    background: var(--bg);
-    padding: 0.28rem 0.48rem;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.28rem;
-    min-height: 30px;
-    transition: border-color 0.12s, background 0.12s;
-  }
-  .axis-slot.over {
-    border-style: solid;
-    border-color: var(--accent);
-    background: color-mix(in oklab, var(--accent) 8%, var(--bg));
-  }
-  .slot-tag { font-size: 0.68rem; font-weight: 700; color: var(--fg-faint); margin-right: 0.15rem; }
-  .slot-kind { font-size: 0.63rem; color: var(--accent); margin-left: auto; opacity: 0.85; }
-
-  .metric-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.24rem;
-    padding: 0.08rem 0.38rem;
-    border: 1px solid var(--accent);
-    background: color-mix(in oklab, var(--accent) 8%, var(--bg-elev));
+  .modes button[aria-pressed="true"] svg, .action[aria-expanded="true"] svg { color: var(--ok); }
+  .count { color: var(--ok); font-weight: 700; }
+  .comparison { min-width: 0; gap: 0.3rem; }
+  select {
+    min-width: 0;
+    max-width: 100%;
+    font: inherit;
     color: var(--fg);
-    font-size: 0.69rem;
-    cursor: grab;
-    user-select: none;
-  }
-  .pill-rm {
-    font-size: 0.78rem;
-    line-height: 1;
-    color: var(--fg-muted);
-    padding: 0 0.08rem;
-  }
-  .pill-rm:hover { color: var(--warn, #e11d48); }
-  .ord-arrow {
-    font-size: 0.78rem;
-    line-height: 1;
-    color: var(--fg-muted);
-    padding: 0 0.1rem;
-  }
-  .ord-arrow:hover { color: var(--accent); }
-
-  .swap-btn {
-    border: 1px solid var(--border-strong);
-    background: var(--bg);
-    color: var(--fg-muted);
-    padding: 0 0.55rem;
-    font-size: 0.82rem;
-    min-height: 30px;
-  }
-  .swap-btn:hover { border-color: var(--accent); color: var(--accent); }
-
-  .pool-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.22rem;
-    padding: 0.08rem 0.34rem;
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--fg-muted);
-    font-size: 0.68rem;
-    cursor: grab;
-    user-select: none;
-  }
-  .add-yx {
-    font-size: 0.61rem;
-    font-weight: 700;
-    padding: 0.02rem 0.26rem;
     border: 1px solid var(--border-strong);
     background: var(--bg-elev);
-    color: var(--fg-muted);
+    cursor: pointer;
+    text-overflow: ellipsis;
   }
-  .add-yx:hover {
-    border-color: var(--accent);
-    background: var(--accent);
-    color: #fff;
-  }
-
-  .filter-drawer {
-    margin-top: 0.5rem;
-    padding-top: 0.5rem;
-    border-top: 1px dashed var(--border-strong);
-    display: flex;
-    flex-direction: column;
+  select:hover { border-color: var(--accent); }
+  .bm-select { margin-left: auto; width: 12rem; }
+  .comparison select { font-weight: 550; width: 11rem; }
+  .comparison .action { color: var(--accent-2); }
+  .toolbar button { -webkit-tap-highlight-color: transparent; }
+  .toolbar button:active { background: var(--bg-panel); }
+  :disabled { opacity: 0.55; cursor: default; }
+  .drawer {
+    margin-top: 0.65rem;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    padding: 0.6rem 0.85rem;
+    display: grid;
     gap: 0.45rem;
   }
-  .filter-group { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.85rem; }
-  .sq-toggle { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.75rem; color: var(--fg-muted); }
-  .sq-toggle:hover, .sq-toggle.on { color: var(--fg); }
-  .sq {
-    width: 12px; height: 12px; flex-shrink: 0; border: 1px solid var(--border-strong);
-    display: inline-flex; align-items: center; justify-content: center; font-size: 9px; line-height: 1;
+  .drawer strong { font-weight: 600; }
+  .drawer-footer, .filter-group, .drawer label, .metrics, .metric {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
   }
-  .sq-toggle.on .sq { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .drawer-footer { justify-content: space-between; color: var(--fg-muted); }
+  .drawer-footer .action { font-weight: 550; color: var(--accent-2); }
+  .filter-group, .axis-row + .axis-row {
+    border-top: 1px solid var(--border);
+    padding-top: 0.45rem;
+  }
+  .filter-group { flex-wrap: wrap; gap: 0.25rem 1.2rem; }
+  .drawer label { min-height: 32px; cursor: pointer; }
+  .drawer input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+  .axis-row {
+    display: grid;
+    grid-template-columns: 7rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  .axis-row.over { outline: 1px dashed var(--accent); outline-offset: 3px; }
+  .metrics { flex-wrap: wrap; }
+  .metric {
+    border-radius: 4px;
+    background: color-mix(in oklab, var(--accent) 9%, var(--bg-elev));
+    padding-inline: 0.5rem;
+    min-height: 32px;
+    cursor: grab;
+    user-select: none;
+  }
+  .metric button { color: var(--fg-muted); font-size: 1rem; line-height: 1; min-width: 28px; min-height: 32px; }
+  .metric button:hover { background: var(--bg-panel); color: var(--fg); }
+  .metric button:first-child:not(:only-child) { margin-left: -0.4rem; }
+  .metric button:last-child { margin-right: -0.4rem; }
+
+  @media (max-width: 960px) {
+    .toolbar { display: grid; grid-template-columns: 1fr auto; gap: 0.5rem; }
+    .modes { justify-self: start; }
+    .tools { grid-area: 1 / 2; justify-self: end; }
+    .comparison { grid-area: 2 / 1; }
+    .bm-select { grid-area: 2 / 2; width: 100%; max-width: 12rem; }
+    .modes button, .action, select { min-height: 40px; }
+    .metric, .metric button { min-height: 38px; }
+    .metric button { min-width: 34px; }
+    .filter-group { display: grid; grid-template-columns: 1fr 1fr; }
+    .drawer label { min-height: 38px; }
+  }
+  @media (max-width: 620px) {
+    .control-bar { font-size: 0.77rem; margin-bottom: 0.55rem; }
+    .toolbar { grid-template-columns: minmax(0, 1fr) auto; gap: 0.45rem 0.25rem; }
+    .modes button, .action, select { padding-inline: 0.45rem; gap: 0.25rem; }
+    .wide, .comparison svg { display: none; }
+    .comparison .action { text-transform: capitalize; font-weight: 550; }
+    .comparison.profile .wide, .comparison.profile svg { display: inline; }
+    .comparison.profile .action { text-transform: none; }
+    .comparison:empty + .bm-select { grid-column: 1 / -1; width: 100%; max-width: none; }
+    .comparison select { flex: 1; }
+    .bm-select { width: 8.6rem; }
+    .drawer { padding: 0.5rem 0.6rem; }
+    .axis-row { grid-template-columns: 1fr auto; }
+    .profile-order { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .profile-order .metric { gap: 0; padding-inline: 0.4rem; line-height: 1.25; }
+    .profile-order .metric span { flex: 1; text-align: center; }
+    .profile-order .metric button { min-width: clamp(26px, 8vw, 36px); }
+    .axis-row .metrics { grid-area: 2 / 1 / 3 / 3; }
+    .drawer-footer { font-size: 0.75rem; }
+    .filter-group { column-gap: 0.4rem; }
+    .filter-group.options { grid-template-columns: 1fr; }
+    .drawer label { flex-wrap: wrap; }
+  }
+  @media (max-width: 385px) {
+    .modes svg, .tools button:first-child svg { display: none; }
+    .bm-select { width: 7.8rem; }
+    .toolbar { font-size: 0.72rem; }
+    .toolbar select { padding-inline: 0.2rem; }
+  }
+  @media (max-width: 355px) {
+    .toolbar .bm-select { width: 7.1rem; }
+    .profile-order .metric { font-size: 0.7rem; }
+    .toolbar .action { padding-inline: 0.28rem; }
+  }
 
   .guide-box {
     display: grid;
@@ -2800,19 +2664,12 @@
     flex-direction: column;
     gap: 0.18rem;
     margin-bottom: 0.32rem;
-    min-height: 60px;
+    min-height: 48px;
   }
-  .plot-head-top {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.3rem 0.65rem;
-    min-height: 24px;
-  }
-  .plot-title { font-size: 0.77rem; font-weight: 600; color: var(--fg); display: flex; align-items: center; flex-wrap: wrap; }
+  .plot-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.4rem; align-items: start; }
+  .plot-title { min-height: 24px; font-size: 0.98rem; letter-spacing: -0.02em; font-weight: 600; color: var(--fg); display: flex; align-items: center; flex-wrap: wrap; }
   .plot-hint {
-    font-size: 0.73rem;
+    font-size: 0.79rem;
     color: var(--fg-muted);
     line-height: 1.35;
     display: -webkit-box;
@@ -2821,7 +2678,6 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
-  .plot-quick { display: flex; flex-wrap: wrap; gap: 0.22rem; max-width: 100%; }
   .mini-btn {
     padding: 0.14rem 0.42rem;
     font-family: var(--font-mono);
@@ -2832,10 +2688,9 @@
   }
   .mini-btn:hover { color: var(--fg); border-color: var(--border-strong); }
   .mini-btn.active { color: var(--fg); border-color: var(--accent); font-weight: 600; }
-  .mini-btn.back-chip { color: var(--accent); border-color: var(--accent); font-weight: 600; }
 
-  .plot-svg { display: block; width: 100%; height: auto; }
-  .plot-3d { cursor: grab; touch-action: none; user-select: none; }
+  .plot-svg { display: block; width: 100%; height: auto; -webkit-tap-highlight-color: transparent; }
+  .plot-3d { max-height: 415px; cursor: grab; touch-action: none; user-select: none; }
   .plot-3d.grabbing { cursor: grabbing; }
   .gridline { stroke: var(--border); stroke-dasharray: 3 4; }
   .prof-axis { stroke: var(--border-strong); stroke-width: 1.3; }
@@ -2890,6 +2745,25 @@
   .focus-vals { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sc-lang-cell { display: inline-flex; align-items: center; gap: 0.42rem; white-space: nowrap; }
 
+  @media (max-width: 620px) {
+    .studio-grid { gap: 0.65rem; }
+    .plot-panel { padding: 0.6rem; }
+    .plot-title { font-size: 0.92rem; display: block; text-wrap: balance; }
+    .plot-hint { font-size: 0.75rem; display: block; }
+    .plot-svg { max-height: 365px; }
+    .ax-tick, .pt-lbl { font-size: 11.5px; }
+    .ax-title, .ax-ideal { font-size: 10.5px; }
+    .plot-3d :is(.pt-lbl, .ax-title, .ax-ideal) { font-size: 15px; }
+    .stat-ribbon { display: grid; grid-template-columns: 1fr 1.25fr 0.9fr; align-items: start; gap: 0.35rem; }
+    .rib-item { gap: 0.16rem 0.3rem; }
+    .rib-item .kicker { flex-basis: 100%; white-space: nowrap; letter-spacing: 0; }
+    .rib-item strong { font-size: 0.74rem; }
+    .rib-item .inline-ev-btn { white-space: nowrap; }
+    .rib-item:first-child span:last-child { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .focus-bar { flex-wrap: wrap; gap: 0.25rem; }
+    .focus-vals { flex-basis: 100%; white-space: normal; }
+  }
+
   /* Reactive Sidebar */
   .rank-panel {
     border: 1px solid var(--border);
@@ -2899,17 +2773,10 @@
     overflow-y: auto;
     contain: layout paint;
   }
-  .rank-top { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; font-size: 0.78rem; }
+  .rank-top { margin-bottom: 0.4rem; display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; font-size: 0.78rem; }
   .rank-unit { font-size: 0.68rem; text-transform: uppercase; }
-  .sort-pills { display: inline-flex; gap: 0.16rem; }
-  .sp-btn {
-    font-size: 0.64rem;
-    padding: 0.06rem 0.32rem;
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--fg-muted);
-  }
-  .sp-btn.on { border-color: var(--accent); color: var(--fg); font-weight: 600; }
+  .rank-top label { display: flex; align-items: center; gap: 0.5rem; width: 100%; font-weight: 600; }
+  .rank-top select { flex: 1; font-weight: 500; }
   .rank-sub {
     font-size: 0.68rem;
     padding-bottom: 0.4rem;
