@@ -50,7 +50,6 @@ import {
   emitStandaloneElf64IoWithJit,
   loadX86CertHarness,
   loadX86Elf64Emitter,
-  verifyX86StructuralDisp,
   type X86CertHarness,
   type X86Elf64Emitter,
   type X86NativeCompiler,
@@ -191,24 +190,6 @@ function decodeDispScore(session: Session<Tree>, h: Tree): number | null {
   return decodeNat(session, valH)
 }
 
-function decodeFoModEntryArity(session: WasmEvalSession, foModH: number): number {
-  const top = session.classify!(foModH)
-  if (top.tag !== "fork") return 1
-  const pay = session.classify!(top.right)
-  if (pay.tag !== "fork") return 1
-  const fns = decodeList(session as unknown as Session<Tree>, pay.left as unknown as Tree)
-  const entryIdx = decodeNat(session as unknown as Session<Tree>, pay.right as unknown as Tree)
-  const fnH = fns[entryIdx] ?? fns[0]
-  if (!fnH) return 1
-  const f1 = session.classify!(fnH as unknown as number)
-  if (f1.tag !== "fork") return 1
-  const f2 = session.classify!(f1.right)
-  if (f2.tag !== "fork") return 1
-  const hdr = session.classify!(f2.left)
-  if (hdr.tag !== "fork") return 1
-  return decodeNat(session as unknown as Session<Tree>, hdr.left as unknown as Tree)
-}
-
 /// Extract a focused Disp source window around `fnName` (plus file imports) so large modules never truncate the target def.
 export function extractTargetSourceSlice(srcText: string, fnName: string, maxChars = 2400): string {
   if (srcText.length <= maxChars) return srcText
@@ -226,38 +207,16 @@ export function extractTargetSourceSlice(srcText: string, fnName: string, maxCha
   return (prefix + body).slice(0, maxChars)
 }
 
-/// Generate deterministic arity-aware fallback probe tuples when a target has no captured profile traces yet.
-export function makeArityDefaultProbes(ws: WasmEvalSession, arity: number): number[][] {
-  const s = ws as unknown as Session<Tree>
-  const leaf = ws.leaf()
-  const poolA: number[] = [
-    encodeStr(s, "") as unknown as number,
-    encodeStr(s, "disp") as unknown as number,
-    encodeStr(s, "disp-meta-stage1-probe") as unknown as number,
-    encodeNat(s, 3) as unknown as number,
-    encodeNat(s, 7) as unknown as number,
-    ws.fork(encodeNat(s, 2) as unknown as number, ws.fork(encodeNat(s, 5) as unknown as number, leaf)),
+function targetHelpers(repoRoot: string): string[] {
+  return [
+    `open use raw "${join(repoRoot, "lib", "flywheel", "meta_standalone.disp")}"`,
+    `open use raw "${join(repoRoot, "lib", "flywheel", "certified_extract.disp")}"`,
+    "_meta_target := meta_target",
+    "_entry_arity := cli_fo_mod_arity",
+    "_default_probes := cli_default_probes",
+    "_certify_raw := certify_raw_extraction",
+    "_certify := certify_extraction",
   ]
-  const poolB: number[] = [
-    encodeNat(s, 0) as unknown as number,
-    encodeNat(s, 4) as unknown as number,
-    encodeStr(s, "xyz") as unknown as number,
-    encodeNat(s, 6) as unknown as number,
-    encodeNat(s, 2) as unknown as number,
-    ws.fork(leaf, encodeNat(s, 1) as unknown as number),
-  ]
-  const k = Math.max(1, arity)
-  const tups: number[][] = []
-  const count = k === 1 ? 3 : 3
-  for (let i = 0; i < count; i++) {
-    const row: number[] = []
-    for (let j = 0; j < k; j++) {
-      const src = j % 2 === 0 ? poolA : poolB
-      row.push(src[(i + j) % src.length]!)
-    }
-    tups.push(row)
-  }
-  return tups
 }
 
 function decodeMetaRounds(session: Session<Tree>, listH: Tree): DispMetaRoundOutcome[] {
@@ -311,9 +270,8 @@ function applyN(s: Session<Tree>, fn: Tree, args: readonly Tree[]): Tree {
 function extractMetaTargets(
   ws: WasmEvalSession,
   fe: NativeFrontendRuntime,
-  harness: X86CertHarness,
   compiler: X86NativeCompiler,
-  metaTargetFn: Tree,
+  defOf: (name: string) => Tree,
   specs: readonly DispMetaTargetSpec[],
   repoRoot: string,
   opts: { skipUnextractable?: boolean; maxTargets?: number } = {},
@@ -337,31 +295,31 @@ function extractMetaTargets(
       throw new Error(`meta-opt-x86: extraction failed for ${spec.fnName}: ${ext.error}`)
     }
     targetHandles.set(spec.fnName, fnHandle)
-    const baseFoModH = spec.useRawBaseline ? ext.rawFoModH : ext.optFoModH
-    const coreCert = verifyX86StructuralDisp(ws, harness, compiler, {
-      entryHandle: fnHandle,
-      rawFoModH: ext.rawFoModH,
-      optFoModH: ext.optFoModH,
-      provenanceH: ext.provenanceH,
-      bytes: new Uint8Array(0),
-      tconsts: [],
-      verifyCoreOnly: true,
-      skipOptVerify: Boolean(spec.useRawBaseline),
-    })
-    const arity = decodeFoModEntryArity(ws, baseFoModH)
+    const extraction = ws.fork(ext.rawFoModH, ws.fork(ext.optFoModH, ext.provenanceH))
+    const certify = defOf(spec.useRawBaseline ? "_certify_raw" : "_certify")
+    const [status, checked] = decodePair(s, applyN(s, certify, [
+      fnHandle as unknown as Tree, extraction as unknown as Tree,
+    ]))
+    const certified = decodeStr(s, status) === "Ok"
+    const fallback = spec.useRawBaseline ? ext.rawFoModH : ext.optFoModH
+    const baseFoModH = certified ? checked : fallback as unknown as Tree
+    const arityH = s.apply(defOf("_entry_arity"), baseFoModH)
+    const arity = decodeNat(s, arityH)
     const srcSlice = extractTargetSourceSlice(readFileSync(absFile, "utf8"), spec.fnName)
-    const rawSamples = spec.makeSamples ? spec.makeSamples(ws, arity) : makeArityDefaultProbes(ws, arity)
-    if (rawSamples.length > 0) firstSamples.set(spec.fnName, rawSamples[0]!)
-    const samples = rawSamples.map(tup => encodeList(s, tup as unknown as Tree[]))
-    const tgtH = applyN(s, metaTargetFn, [
+    const samples = spec.makeSamples
+      ? encodeList(s, spec.makeSamples(ws, arity).map(tup => encodeList(s, tup as unknown as Tree[])))
+      : applyN(s, defOf("_default_probes"), [arityH, s.leaf(), s.leaf()])
+    const first = decodeList(s, samples)[0]
+    if (first !== undefined) firstSamples.set(spec.fnName, decodeList(s, first) as unknown as number[])
+    const tgtH = applyN(s, defOf("_meta_target"), [
       encodeStr(s, spec.fnName),
       fnHandle as unknown as Tree,
-      encodeNat(s, arity),
-      baseFoModH as unknown as Tree,
+      arityH,
+      baseFoModH,
       encodeStr(s, srcSlice),
-      encodeList(s, samples),
+      samples,
       encodeNat(s, spec.weight ?? 1),
-      encodeBool(s, coreCert.ok),
+      encodeBool(s, certified),
     ])
     targetTrees.push(tgtH)
   }
@@ -411,14 +369,13 @@ export async function runDispMetaOptimizer(opts: RunDispMetaOpts): Promise<RunDi
     const bound = compiler.bindEmitHandles(ws)
     if (!bound) throw new Error("meta-opt-x86: failed to bind bootstrapped x86_emit_fo_mod handles")
 
-    // Load `lib/flywheel/meta_driver.disp` (fast — no fo_x86/fo_compiler re-elaboration needed!)
     const driverPath = join(repoRoot, "lib", "flywheel", "meta_driver.disp")
     const decls = parseProgram(
       [
         `open use raw "${driverPath}"`,
         `_meta_tools := meta_tools`,
         `_meta_config := meta_config`,
-        `_meta_target := meta_target`,
+        ...targetHelpers(repoRoot),
         `_meta_run_loop := meta_run_loop`,
       ].join("\n") + "\n",
       join(repoRoot, "_meta_driver_entry.disp"),
@@ -457,7 +414,7 @@ export async function runDispMetaOptimizer(opts: RunDispMetaOpts): Promise<RunDi
 
     // Extract & structurally verify each target's baseline via Disp's native frontend + `core_extract.disp`
     const { targetHandles, targetTrees } = extractMetaTargets(
-      ws, fe, harness, compiler, defOf("_meta_target"), opts.targets, repoRoot,
+      ws, fe, compiler, defOf, opts.targets, repoRoot,
       { skipUnextractable: opts.skipUnextractable, maxTargets: opts.maxTargets },
     )
 
@@ -524,7 +481,7 @@ export async function runDispOuterMetaOptimizer(opts: RunDispOuterMetaOpts): Pro
         `_meta_spec_to_disp := meta_spec_to_disp`,
         `_meta_outer_config := meta_outer_config`,
         `_meta_outer_loop := meta_outer_loop`,
-        `_meta_target := meta_target`,
+        ...targetHelpers(repoRoot),
       ].join("\n") + "\n",
       join(repoRoot, "_meta_outer_entry.disp"),
       { session: s },
@@ -567,11 +524,11 @@ export async function runDispOuterMetaOptimizer(opts: RunDispOuterMetaOpts): Pro
     ])
 
     const trainExt = extractMetaTargets(
-      ws, fe, harness, compiler, defOf("_meta_target"), opts.trainTargets, repoRoot,
+      ws, fe, compiler, defOf, opts.trainTargets, repoRoot,
       { skipUnextractable: opts.skipUnextractable },
     )
     const heldoutExt = extractMetaTargets(
-      ws, fe, harness, compiler, defOf("_meta_target"), opts.heldoutTargets, repoRoot,
+      ws, fe, compiler, defOf, opts.heldoutTargets, repoRoot,
       { skipUnextractable: opts.skipUnextractable },
     )
     if (heldoutExt.targetTrees.length === 0) {
@@ -691,16 +648,14 @@ export function buildStandaloneMetaOptElf64(opts: BuildStandaloneMetaOptElfOpts)
     const driverPath = join(repoRoot, "lib", "flywheel", "meta_driver.disp")
     const specPath = join(repoRoot, "lib", "flywheel", "meta_spec.disp")
     const outerPath = join(repoRoot, "lib", "flywheel", "meta_outer.disp")
-    const standalonePath = join(repoRoot, "lib", "flywheel", "meta_standalone.disp")
     const decls = parseProgram(
       [
         `open use raw "${driverPath}"`,
         `open use raw "${specPath}"`,
         `open use raw "${outerPath}"`,
-        `open use raw "${standalonePath}"`,
         `_meta_tools := meta_tools`,
         `_meta_config := meta_config`,
-        `_meta_target := meta_target`,
+        ...targetHelpers(repoRoot),
         `_meta_base_handles := meta_base_handles`,
         `_meta_spec_default := meta_spec_default`,
         `_meta_spec_minimal := meta_spec_minimal`,
@@ -762,7 +717,7 @@ export function buildStandaloneMetaOptElf64(opts: BuildStandaloneMetaOptElfOpts)
         encodeNat(s, opts.targetSpeedupPct ?? 110),
       ])
       const ext = extractMetaTargets(
-        ws, fe, harness, compiler, defOf("_meta_target"), opts.targets ?? [], repoRoot,
+        ws, fe, compiler, defOf, opts.targets ?? [], repoRoot,
         { skipUnextractable: opts.skipUnextractable },
       )
       const probesH = buildPostProbes(ext.targetHandles, ext.firstSamples)
@@ -801,11 +756,11 @@ export function buildStandaloneMetaOptElf64(opts: BuildStandaloneMetaOptElfOpts)
         encodeNat(s, opts.minImprovePct ?? 102),
       ])
       const trainExt = extractMetaTargets(
-        ws, fe, harness, compiler, defOf("_meta_target"), opts.trainTargets ?? [], repoRoot,
+        ws, fe, compiler, defOf, opts.trainTargets ?? [], repoRoot,
         { skipUnextractable: opts.skipUnextractable },
       )
       const heldoutExt = extractMetaTargets(
-        ws, fe, harness, compiler, defOf("_meta_target"), opts.heldoutTargets ?? [], repoRoot,
+        ws, fe, compiler, defOf, opts.heldoutTargets ?? [], repoRoot,
         { skipUnextractable: opts.skipUnextractable },
       )
       if (heldoutExt.targetTrees.length === 0) {
