@@ -69,13 +69,13 @@ untrusted):
    distinct heads (`Eq_h`, `Sigma_h`, `Pi_h`, `Univ_h`, `W_h`) that are disjoint from raw
    predicates (`Ty.is_pred`).
 2. *Untrusted search, tiny trusted checker (LCF split).* Surface `:` annotations invoke the
-   untrusted synthesizer `auto_cert_module_row` (`lib/theories/auto.disp`), which emits
+   untrusted synthesizer `auto_cert_module_row` or `auto_cert_using` (`lib/theories/auto.disp`), which emits
    first-order `ProofOp` proof trees (`Eff` trees). The host driver (`src/elab/driver.ts`)
    passes those proofs directly to the pinned root `check_module_eff` from
    `core/kernel.lock.json` (`t0-root` provenance). A buggy synthesizer can fail to find a
    proof, never forge a false theorem.
 3. *Algebraic-effect handler stack.* Proof checking is an open-recursive engine
-   `eff_engine(handler, fl, req)` (`core/eff.disp`) dispatching five prism-lifted handlers
+   `eff_engine(handler, fl, req)` (`core/kernel.disp`) dispatching five prism-lifted handlers
    (`h_pure`, `h_pi`, `h_univ`, `h_ind`, `h_w`) over a flat union `ProofOp`. Dropping
    handlers restricts proof power (`H_PURE ⊆ H_BASE ⊆ H_IND ⊆ H_FULL`); stacking
    extension handlers (`core/power_kernels.disp`) extends proof power without touching
@@ -193,14 +193,35 @@ outer and inner argument sizes.
 == Cross-Entry Module Checking & Lemma Barrier (`check_module_eff`)
 
 `check_module_eff(h, fuel, entries, proofs)` verifies a module's annotated export list
-sequentially:
-1. Each entry `(name, (T, v))` is checked with `eff_engine(h, fuel, Ctx.new(env, 0), Goal(T, v), pf)`.
+in declaration order.
+1. For each entry `(name, (T, v))`, the kernel calls `eff_engine(h, fuel, req)` with the
+   current environment, the goal `v : T` and its proof in one request.
 2. Once verified, `Ty.assume_verified(fuel, env, T, v)` adds `v : T` to `env` for subsequent
    entries (recording `LPi` for verified functions, `Eq` for verified equalities, and
    `LPred` for verified predicates) while sealing non-`rec` `Pi`-into-`Eq` lemmas so later
    proofs can apply them without re-unfolding their bodies.
 3. Standalone pinned cuts `b_as(T, f) := wait(b_as_apply, pair(T, f))` reduce to `f(x)` at
    runtime and verify `f : T` in `empty_env` via `PureOp.Cut`.
+
+=== Reusing closed proofs across imports
+
+The driver collects the distinct `(T, v)` pairs for values referenced from direct
+checked imports. A raw import supplies no hints. The default surface passes these
+pairs to the untrusted generator through `seed_cert_imports`. A custom generator
+keeps its own search policy.
+
+For example, a proof about `Nat.le(n, n)` can use the type declared for `Nat.le` in
+`lib/nat.disp`. If ordinary search fails, `try_imports` asks for a closed proof of
+that signature. It puts the proof in a `PureOp.Cut` and continues with the new fact.
+The kernel checks the cut in an empty environment before checking the continuation.
+The exported function tree stays unchanged.
+
+Both modules ask `auto_closed(row, depth, fuel)` about the same pair `(T, v)`.
+Names and unrelated local facts stay out of this application. The driver keeps
+the partially applied generator and its returned proofs alive across module checks.
+The evaluator can reuse the reduction or recompute it after eviction. Queries that
+depend on local assumptions still include their environment. A signature that
+needs a local lemma or a manual proof may fail to synthesize independently.
 
 = Modular Proof-Power Extensions (`core/power_kernels.disp`)
 

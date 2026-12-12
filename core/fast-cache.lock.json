@@ -5,7 +5,7 @@
     "kernelRootSha256": "acba3143ea911901491fee0a1cfe6603777e6f12595718a8d008303fe7019a82",
     "coreSourcesSha256": "a0ee46eaea302f2a24a63170d2f64787df104b132546ec0a5cc1600a3211944b",
     "x86PipelineSha256": "9a60b88509978cda0e842579338baf80cf11315a18b421833c4b04c3199a0fac",
-    "autoSourceSha256": "d055d1207dcc86de77df55d76d18c8004b2a5db269a2b709c2a1dbc4759ea285",
+    "autoSourceSha256": "ca575ecda2f3caaa3ccf75b511522f523c69ed374093a95926c93f6e2fe5c7dd",
     "targetArch": "linux-x64"
   },
   "soundnessProofs": {
@@ -40,7 +40,7 @@
       }
     ]
   },
-  "specsDagSha256": "dc87647437e75d3f5a75f254bbf9e3e4d6674ef9c853ea930e66b3ee8b62b3d2",
+  "specsDagSha256": "4ea7fcc9b12cfba295e4ccfb776714cb9a5e9f0dd800b3ee0d9bcceba1b74b5a",
   "views": [
     {
       "name": "env_lookup_tagged",
@@ -565,81 +565,81 @@
     {
       "name": "auto_cert_module_go",
       "sourceFile": "lib/theories/auto.disp",
-      "specHash": "1ee36c622d8054fcdd828961c141eb14c57e5c9f91f2b853e09c6de17b267a33",
+      "specHash": "e4055fc7fb48452bfd57f4e4d5dd75b26e19ab8b26beda75a73d954b29b9f83a",
       "inKernelLock": false,
       "arity": 5,
       "memWords": 0,
-      "rawFoModSha256": "7b068aa26983af1d7efdd766d7c2d32cea263cf4f651b32ad3c6af4098dada8a",
-      "optFoModSha256": "aac9c9f75de6946d07e7c779208c298e6d9da7357df62d1f5128d35652cf81dc",
-      "x86BytesSha256": "cb02cd749283a9c00889bba351748af2642186b8e7ffcf095f1a13b05e1a524a",
-      "x86BytesLen": 4244,
-      "tconstsSha256": "4c60cb8bdf5ecdef7b0589d2a7a9eaf1c487687fc18158c5919a5fec3bb4b456",
+      "rawFoModSha256": "a82613794eaef5fdccb4b282b79d68728561e076f0077127acc0589f16505408",
+      "optFoModSha256": "5faaf38baaf2f931b9a22539181aa7bf48c0990fdbcbacdf20f8de6497939189",
+      "x86BytesSha256": "8b673a3dcdc4be0020757ee99a46f44b11721505cf1f6e9151a6be769a657047",
+      "x86BytesLen": 8781,
+      "tconstsSha256": "330b437e6e2fb57900b810137d484f920aaca55f80bc9d9fd026dc4e897e4d87",
+      "tconstsCount": 9,
+      "certKind": "kernel-certified",
+      "certStage": "ok",
+      "tvVerified": true,
+      "certChain": [
+        "acba3143ea911901491fee0a1cfe6603777e6f12595718a8d008303fe7019a82",
+        "e4055fc7fb48452bfd57f4e4d5dd75b26e19ab8b26beda75a73d954b29b9f83a",
+        "a82613794eaef5fdccb4b282b79d68728561e076f0077127acc0589f16505408",
+        "5faaf38baaf2f931b9a22539181aa7bf48c0990fdbcbacdf20f8de6497939189",
+        "8b673a3dcdc4be0020757ee99a46f44b11721505cf1f6e9151a6be769a657047",
+        "330b437e6e2fb57900b810137d484f920aaca55f80bc9d9fd026dc4e897e4d87"
+      ],
+      "viewDigest": "c7628ca1274d827049cbb7148a8507f12bcefe9596b66735c3ea3ea3c5895e27"
+    },
+    {
+      "name": "auto_cert_module_row",
+      "sourceFile": "lib/theories/auto.disp",
+      "specHash": "25ae41ec4e00c070d2033ec943f40e2310f35830d81e281c427e13a7a9ccbfab",
+      "inKernelLock": false,
+      "arity": 4,
+      "memWords": 0,
+      "rawFoModSha256": "426ad2edf0868ebed168891804ef3c49fafd916971e1b3d7ad20a174d8a3b123",
+      "optFoModSha256": "30e041664b43b38fb6100e7f68667feb09a8ed3b7c66353c866691d632a1cb66",
+      "x86BytesSha256": "333c1b545b4875aa5b37733eaad436e056051b57ce8570c0d13828ddad364f48",
+      "x86BytesLen": 640,
+      "tconstsSha256": "28dad0454a5fe0305084446b9dfbcdc1341a71f5b3eb8e46a262d4387fd400ab",
+      "tconstsCount": 4,
+      "certKind": "kernel-certified",
+      "certStage": "ok",
+      "tvVerified": true,
+      "certChain": [
+        "acba3143ea911901491fee0a1cfe6603777e6f12595718a8d008303fe7019a82",
+        "25ae41ec4e00c070d2033ec943f40e2310f35830d81e281c427e13a7a9ccbfab",
+        "426ad2edf0868ebed168891804ef3c49fafd916971e1b3d7ad20a174d8a3b123",
+        "30e041664b43b38fb6100e7f68667feb09a8ed3b7c66353c866691d632a1cb66",
+        "333c1b545b4875aa5b37733eaad436e056051b57ce8570c0d13828ddad364f48",
+        "28dad0454a5fe0305084446b9dfbcdc1341a71f5b3eb8e46a262d4387fd400ab"
+      ],
+      "viewDigest": "12e468bf26bae983739c31a3a4e1585e71a720da224300a83b13a24b1bf4e1f2"
+    },
+    {
+      "name": "auto_cert_module",
+      "sourceFile": "lib/theories/auto.disp",
+      "specHash": "68af81e5b4f14784deef2695a5a1c92e14b775e84b0706bad798d16e92921e08",
+      "inKernelLock": false,
+      "arity": 3,
+      "memWords": 0,
+      "rawFoModSha256": "7ddfa4cb26aa1a52a32edc894ee112b79150ab76960ae7a8b74c58c69865ecc2",
+      "optFoModSha256": "e3793e14bdc0f31ff8f988f6f6fafbb14f5f3ad5ad5f884fb7171b0caaedc7f0",
+      "x86BytesSha256": "57b6de7b2bba9cf8ebc2be50cc93bbebfeab1744182d583961e5bd088720aa80",
+      "x86BytesLen": 800,
+      "tconstsSha256": "03821b63d8bc533688b4beff6448e2269856a4673c5559ac50aa7a42f076f628",
       "tconstsCount": 5,
       "certKind": "kernel-certified",
       "certStage": "ok",
       "tvVerified": true,
       "certChain": [
         "acba3143ea911901491fee0a1cfe6603777e6f12595718a8d008303fe7019a82",
-        "1ee36c622d8054fcdd828961c141eb14c57e5c9f91f2b853e09c6de17b267a33",
-        "7b068aa26983af1d7efdd766d7c2d32cea263cf4f651b32ad3c6af4098dada8a",
-        "aac9c9f75de6946d07e7c779208c298e6d9da7357df62d1f5128d35652cf81dc",
-        "cb02cd749283a9c00889bba351748af2642186b8e7ffcf095f1a13b05e1a524a",
-        "4c60cb8bdf5ecdef7b0589d2a7a9eaf1c487687fc18158c5919a5fec3bb4b456"
+        "68af81e5b4f14784deef2695a5a1c92e14b775e84b0706bad798d16e92921e08",
+        "7ddfa4cb26aa1a52a32edc894ee112b79150ab76960ae7a8b74c58c69865ecc2",
+        "e3793e14bdc0f31ff8f988f6f6fafbb14f5f3ad5ad5f884fb7171b0caaedc7f0",
+        "57b6de7b2bba9cf8ebc2be50cc93bbebfeab1744182d583961e5bd088720aa80",
+        "03821b63d8bc533688b4beff6448e2269856a4673c5559ac50aa7a42f076f628"
       ],
-      "viewDigest": "ff77b135d6525fde1459080a6d1d9f74fa5dfc819502f89177df3ff1447c7908"
-    },
-    {
-      "name": "auto_cert_module_row",
-      "sourceFile": "lib/theories/auto.disp",
-      "specHash": "7c411cde32aedf8515782b728650067b2c5b16754b657c4ffbb2b412c97daee0",
-      "inKernelLock": false,
-      "arity": 4,
-      "memWords": 0,
-      "rawFoModSha256": "a4fd06ed4a28c92569a1adc45184f15ac76af4d3c3339ddbbd13179571089acf",
-      "optFoModSha256": "1cb2bc9513190adf98a0e51cfc18fc23d946fca3bd0ca5e99033eb7acc3fe10a",
-      "x86BytesSha256": "3f8ad3a037a0dddfa8f908ed91ad6537e24a4817e58e2fbaf70bca092fb9a754",
-      "x86BytesLen": 4426,
-      "tconstsSha256": "b14f44ebfafe22b13ac1a49bbf012d83fcdbaf369e73ddfec47abc422aeaa908",
-      "tconstsCount": 6,
-      "certKind": "kernel-certified",
-      "certStage": "ok",
-      "tvVerified": true,
-      "certChain": [
-        "acba3143ea911901491fee0a1cfe6603777e6f12595718a8d008303fe7019a82",
-        "7c411cde32aedf8515782b728650067b2c5b16754b657c4ffbb2b412c97daee0",
-        "a4fd06ed4a28c92569a1adc45184f15ac76af4d3c3339ddbbd13179571089acf",
-        "1cb2bc9513190adf98a0e51cfc18fc23d946fca3bd0ca5e99033eb7acc3fe10a",
-        "3f8ad3a037a0dddfa8f908ed91ad6537e24a4817e58e2fbaf70bca092fb9a754",
-        "b14f44ebfafe22b13ac1a49bbf012d83fcdbaf369e73ddfec47abc422aeaa908"
-      ],
-      "viewDigest": "021216330b95811890c2fcdbe60051941d3e26ab2c5f96129566095ff082952a"
-    },
-    {
-      "name": "auto_cert_module",
-      "sourceFile": "lib/theories/auto.disp",
-      "specHash": "687938c0df96327849d87542749a385473b3becbf9d38108fd5685a7a3a75281",
-      "inKernelLock": false,
-      "arity": 3,
-      "memWords": 0,
-      "rawFoModSha256": "540f6dd5934adea69aa246c0b24462c0620355461fa75e015eefba3b2631c0ed",
-      "optFoModSha256": "06f6017445c6ef1f1bd523a4006b2fbe399956eb738445b575b62396f22ad29e",
-      "x86BytesSha256": "3b61b414956d26fd3a576ab3a2e5ee595c1a302d47ec95bfd30a36fa44bfc02a",
-      "x86BytesLen": 4586,
-      "tconstsSha256": "5077bd6dc033768cd13406f757a7c012565a0c0b07c9acea81facfff48d1ac56",
-      "tconstsCount": 7,
-      "certKind": "kernel-certified",
-      "certStage": "ok",
-      "tvVerified": true,
-      "certChain": [
-        "acba3143ea911901491fee0a1cfe6603777e6f12595718a8d008303fe7019a82",
-        "687938c0df96327849d87542749a385473b3becbf9d38108fd5685a7a3a75281",
-        "540f6dd5934adea69aa246c0b24462c0620355461fa75e015eefba3b2631c0ed",
-        "06f6017445c6ef1f1bd523a4006b2fbe399956eb738445b575b62396f22ad29e",
-        "3b61b414956d26fd3a576ab3a2e5ee595c1a302d47ec95bfd30a36fa44bfc02a",
-        "5077bd6dc033768cd13406f757a7c012565a0c0b07c9acea81facfff48d1ac56"
-      ],
-      "viewDigest": "ca06b43da98bf0efcf7827e8cdc69f45b83199eb70c7e5a45488ef9a75e48c56"
+      "viewDigest": "3d2d2737cf4a03e857caa8a1bbf49453c6dd1b769cb26dd21b32a128e96c18ca"
     }
   ],
-  "bundleSha256": "b928f2ab3fef6951d97ec4e8749a54d4bd0c2a2396a682ff8adc0f1aad621e89"
+  "bundleSha256": "0d3e8f4bf52829c7b8bc61998af037f8af17f8022b173300a1d000e3807848e3"
 }

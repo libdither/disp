@@ -37,6 +37,7 @@ export type SugarName =
   | "seed_handler_stack" // pinned handler stack (`H_PURE` / `H_BASE` / `H_IND` / `H_FULL`) in `core/kernel.lock.json`
   | "seed_stack_of_row"  // row-to-handler-stack selector (`stack_of_row`) in `core/kernel.lock.json`
   | "seed_cert_gen"      // UNTRUSTED cert-generator (`(row, depth, fuel, entries) -> Option(certEntries)`)
+  | "seed_cert_imports"  // optional untrusted (generator, List((T, v))) -> generator
   | "seed_root"          // legacy/compat root (`b_check_module`)
   | "seed_root_row"      // legacy/compat row root (`b_check_module_row`)
   | "seed_row"           // optional checking effect row (`ROW_PURE` / `ROW_BASE` / `ROW_FULL`)

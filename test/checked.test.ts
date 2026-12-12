@@ -967,7 +967,7 @@ raw {
     `)).toThrow(/InfTree\.Branch \(/)
   }, 120000)
 
-  it("verifyViaEffRoot reclaims seedEffRoot scratch nodes immediately after verifying each module", () => {
+  it("verification reclaims seedEffRoot scratch nodes immediately after verifying each module", () => {
     const statsFn = (session as unknown as { stats?: () => { nodes?: number; free?: number } }).stats
     if (!session.beginScope || !session.endScope || !statsFn) return
     const dir = mkdtempSync(join(tmpdir(), "disp-eff-scope-"))
@@ -998,7 +998,7 @@ rec my_add_succ : {a : Nat, b : Nat} -> Eq(my_add(a, succ(b)), succ(my_add(a, b)
       const afterLive = (after.nodes ?? 0) - (after.free ?? 0)
       const retainedDelta = afterLive - beforeLive
       // Without scoping `seedEffRoot`, verifying these 3 recursive Nat entries retains ~477k scratch nodes.
-      // With `verifyViaEffRoot` scoped around both `seedCertGen` and `seedEffRoot`, only the module exports survive.
+      // Retain the generator and certificate trees for memo reuse while reclaiming scratch from both calls.
       expect(retainedDelta).toBeLessThan(100_000)
     } finally {
       rmSync(dir, { recursive: true, force: true })
