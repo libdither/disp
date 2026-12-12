@@ -506,7 +506,9 @@ raw let desugar_data_decl := {dnm, ps, vs_raw} => {
 }
 
 raw let desugar_opt_expr := {opt_e} =>
-	if (is_stem(opt_e)) { t(desugar_front_expr(opt_e.fst)) } else { t }
+	if (is_stem(opt_e)) { t(desugar_front_expr(opt_e.fst)) }
+	else if (is_fork(opt_e)) { pair(t, desugar_front_expr(opt_e.snd)) }
+	else { t }
 
 raw let desugar_binding_val := {nm, v_e} =>
 	if (is_fork(v_e) && v_e.fst == "ArrowDef") {

@@ -359,7 +359,8 @@ raw let p_binding_rhs := {p_e, nm, is_rec, toks} => ({
 	is_arrow <- maybe_sym(":=>")
 	if (is_arrow) { pure(":=>") } else { sym(":=") }
 	raw_val <- p_e
-	let chk_ty := if (is_chk) { opt_ty } else { t }
+	// An unchecked `::` type rides as `pair(t, ty)` (not a stem), kept for picking fields by type.
+	let chk_ty := if (is_chk) { opt_ty } else if (is_doc) { pair(t, opt_ty.fst) } else { t }
 	if (is_arrow) {
 		pure((chk_ty, ("ArrowDef", (is_rec, (is_chk, (opt_ty, raw_val))))))
 	} else if (is_rec) {
