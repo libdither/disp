@@ -100,6 +100,7 @@ function controlDepth(node: Expr, depth = 0): number {
       case "proj": visit(e.target, d); break
       case "index": visit(e.target, d); visit(e.index, d); break
       case "path": visit(e.lhs, d); visit(e.rhs, d); if (e.type) visit(e.type, d); break
+      case "try": visit(e.expr, d); break
       default: break
     }
   }

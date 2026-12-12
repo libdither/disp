@@ -1,6 +1,7 @@
 // Scorers, evaluators, optimizers and the meta-scorer, each shown on a real instance.
 open use "../surface.disp"
 open use raw "../guards.disp"
+open use "../nat.disp"
 open use "../option.disp"
 open use "../machine.disp"
 open use "scorer.disp"
@@ -163,3 +164,19 @@ let pf_prune_sound := {lo, hi, b} =>
 let T_prune_sound := {lo : Score} -> {hi : Score} -> {b : Score} ->
 	Eq(if (Score.le(lo, hi)) { if (Score.ge(lo, b)) { Score.ge(hi, b) } else { true } } else { true }, true)
 test accepts(T_prune_sound, pf_prune_sound) = true
+
+// ---- 7. Polymorphic `ScorerOf(T)` and `size_of`
+test size_of(0) = 1
+test size_of(1) = 3
+test size_of(pair(0, 0)) = 3
+test (size_of(Some(1)) > size_of(0)) = true
+
+let nat_size_scorer : ScorerOf(Nat) := Scorer.of({n} => nat_le(1, n), {n} => size_of(n))
+test nat_size_scorer(0) = Score.inf
+test nat_size_scorer(1) = Score.ok(3)
+
+let nat_combined : ScorerOf(Nat) := Scorer.under(
+	Score.ok(10),
+	Scorer.add(nat_size_scorer, Scorer.scale(2, Scorer.exactly(1))))
+test nat_combined(1) = Score.ok(3)
+test nat_combined(2) = Score.inf
