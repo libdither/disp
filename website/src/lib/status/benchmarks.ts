@@ -261,27 +261,13 @@ export interface DispD4Run {
   sourceFile: string
 }
 
-export interface DispNativeElfRun {
-  key: string
-  name: string
-  category: 'startup' | 'integer' | 'f64-sse2' | 'avx2-par' | 'text-io'
-  isClbg?: boolean
-  sourceFile: string
-  dispGzBytes: number
-  elfBytes: number
-  params: string
-  medianMs: number
-  minMs: number
-  maxRssMb: number
-  cMedianMs?: number
-  cMinMs?: number
-  cMaxRssMb?: number
-  ratioVsC?: number
-  verified: boolean
-  sampleOutput: string
-}
+export type DispNativeElfRun = ReturnType<typeof import('../../../../scripts/native-measurements.js').summarize>
 
 export interface DispNativeSummary {
+  recordedAt: string
+  revision: string
+  machine: import('../../../../scripts/native-measurements.js').NativeRun['machine']
+  warmups: number
   totalCount: number
   clbgCount: number
   clbgGeoRatioVsC: number | null
