@@ -312,7 +312,7 @@ raw let rec ty_is_eq_lemma := {ty, saw_binder, depth} =>
 	else { false }
 
 raw let decl_wants_cut := {opt_ty_e, val_e} =>
-	expr_is_rec(val_e) || (is_stem(opt_ty_e) && ty_is_eq_lemma(opt_ty_e.fst, false, 0))
+	expr_is_rec(val_e) || is_stem(opt_ty_e) && ty_is_eq_lemma(opt_ty_e.fst, false, 0)
 
 /// Commit a declaration `(nm, opt_ty_e, val_tree, opt_cir, opt_rec_fields, is_priv, opt_guard_tree, wants_cut)` into `fs`.
 /// `wants_cut`: a `rec` or `Eq`-lemma definition, bound as `as(T, value)` once checked (`driver.ts` auto-cut).
@@ -430,13 +430,19 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_rec_fields, is_
 					cons(delta_export(nm, bound_v), fs_deltas_rev(fs))
 				}
 			let d2 := if (did_bind && is_stem(ty_opt)) { cons(delta_verify(nm), d1) } else { d1 }
+			// A cut value's core IR is `as(T, ir)`: it rebuilds to exactly `bound_v`, and extraction unwraps it.
+			let bound_cir :=
+				if (is_stem(opt_cir) && is_stem(as_opt)) {
+					cir_app(cir_app(cir_lit(as_opt.fst), cir_lit(ty_opt.fst)), opt_cir.fst)
+				} else if (is_stem(opt_cir)) { opt_cir.fst } else { t }
 			let core_map1 :=
 				if (did_bind && is_stem(opt_cir) && check_v == val_tree) {
-					st_add_core_entry(fs_core_map(fs), check_v, opt_cir.fst)
+					let cm := st_add_core_entry(fs_core_map(fs), check_v, opt_cir.fst)
+					if (bound_v == check_v) { cm } else { st_add_core_entry(cm, bound_v, bound_cir) }
 				} else { fs_core_map(fs) }
 			let export_cirs1 :=
-				if (did_bind && not(is_priv) && is_stem(opt_cir) && bound_v == val_tree) {
-					cons(pair(nm, opt_cir.fst), fs_export_cirs(fs))
+				if (did_bind && not(is_priv) && is_stem(opt_cir) && check_v == val_tree) {
+					cons(pair(nm, bound_cir), fs_export_cirs(fs))
 				} else { fs_export_cirs(fs) }
 
 			let next_fs := mk_front_state([

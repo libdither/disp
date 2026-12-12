@@ -44,10 +44,34 @@ raw let INLAY_STD_TYPES := [
 // ---- 2. Bidirectional type synthesis over `FrontSyntax` expressions ----
 
 raw let rec inl_unwrap_pi_cod := {ty} =>
-	if (is_fork(ty) && (ty.fst == "Arrow")) { pair("Some", ty.snd) }
-	else if (is_fork(ty) && (ty.fst == "Pi" || ty.fst == "PiEnd")) { pair("Some", ty.snd.snd) }
-	else if (is_fork(ty) && ty.fst == "ImplicitBinder") { inl_unwrap_pi_cod(ty.snd.snd) }
+	if (is_fork(ty) && ty.fst == "Arrow") { pair("Some", ty.snd) }
+	else if (is_fork(ty) && (ty.fst == "Pi" || ty.fst == "PiEnd" || ty.fst == "ImplicitBinder")) {
+		let (_nm, dc) := ty.snd
+		if (ty.fst == "ImplicitBinder") { inl_unwrap_pi_cod(dc) } else { pair("Some", dc) }
+	}
 	else { pair("None", t) }
+
+/// `Some((A, B))` when `ty` is `App(App(Var("Pair"), A), B)`.
+raw let inl_pair_type_halves := {ty} => {
+	let (tag, pay) := ty
+	if (tag != "App") { pair("None", t) }
+	else {
+		let ((itag, ipay), b_ty) := pay
+		if (itag != "App") { pair("None", t) }
+		else {
+			let ((htag, hnm), a_ty) := ipay
+			if (htag == "Var" && hnm == "Pair") { pair("Some", pair(a_ty, b_ty)) } else { pair("None", t) }
+		}
+	}
+}
+
+/// The declared result type of an `ArrowDef` `(is_rec, (is_chk, (opt_ty, raw_val)))`, as an option.
+raw let inl_arrowdef_ty := {val_e} => {
+	let (_is_rec, ad1) := val_e.snd
+	let (_is_chk, ad2) := ad1
+	let (opt_ty, _raw_val) := ad2
+	opt_ty
+}
 
 raw let rec inl_infer_expr := {env, e} => {
 	let (tag, pay) := e
@@ -122,7 +146,10 @@ raw let rec inl_infer_expr := {env, e} => {
 			if (rf.fst != "Some") { pair("None", t) }
 			else {
 				let cod := inl_unwrap_pi_cod(rf.snd)
-				if (cod.fst == "Some") { pair("Some", cod.snd.snd) } else { pair("None", t) }
+				if (cod.fst == "Some") {
+					let (_dom, cod_ty) := cod.snd
+					pair("Some", cod_ty)
+				} else { pair("None", t) }
 			}
 		}
 	} else if (tag == "Field") {
@@ -134,9 +161,10 @@ raw let rec inl_infer_expr := {env, e} => {
 			else {
 				let rr := inl_infer_expr(env, recv_e)
 				if (rr.fst == "Some" && (fld == "fst" || fld == "snd")) {
-					if (rr.snd.fst == "App" && rr.snd.snd.fst.fst == "App" && rr.snd.snd.fst.snd.fst.fst == "Var" && rr.snd.snd.fst.snd.fst.snd == "Pair") {
-						if (fld == "fst") { pair("Some", rr.snd.snd.fst.snd.snd) }
-						else { pair("Some", rr.snd.snd.snd) }
+					let halves := inl_pair_type_halves(rr.snd)
+					if (halves.fst == "Some") {
+						let (a_ty, b_ty) := halves.snd
+						pair("Some", if (fld == "fst") { a_ty } else { b_ty })
 					} else { pair("None", t) }
 				} else { pair("None", t) }
 			}
@@ -175,14 +203,17 @@ raw inlay_line := {i} => raw_nth(i.snd, 1)
 raw inlay_col  := {i} => raw_nth(i.snd, 2)
 raw inlay_text := {i} => raw_nth(i.snd, 3)
 
-raw let rec inl_extract_item_ty := {opt_ty, val_e} =>
+raw let inl_extract_item_ty := {opt_ty, val_e} =>
 	if (is_stem(opt_ty)) { pair("Some", opt_ty.fst) }
-	else if (is_fork(val_e) && val_e.fst == "ArrowDef" && is_stem(val_e.snd.snd.snd.fst)) {
-		pair("Some", val_e.snd.snd.snd.fst.fst)
+	else if (is_fork(val_e) && val_e.fst == "ArrowDef" && is_stem(inl_arrowdef_ty(val_e))) {
+		pair("Some", inl_arrowdef_ty(val_e).fst)
 	} else { pair("None", t) }
 
 raw let rec inl_flatten_app := {e, acc} =>
-	if (is_fork(e) && e.fst == "App") { inl_flatten_app(e.snd.fst, cons(e.snd.snd, acc)) }
+	if (is_fork(e) && e.fst == "App") {
+		let (f, x) := e.snd
+		inl_flatten_app(f, cons(x, acc))
+	}
 	else { pair(e, acc) }
 
 raw mutual {
@@ -222,13 +253,12 @@ raw let rec inl_collect_items := {src, toks, env, items, acc_rev} =>
 					let env1 := cons(pair(nm, inf.snd), env)
 					let hint := raw_append(": ", inl_format_type(inf.snd))
 					let hit := inl_find_decl_tok(toks, nm)
-					let acc1 :=
+					inl_collect_items(src, toks, env1, items.tail,
 						if (hit.fst == "Some") {
-							let off := hit.snd.fst
+							let (off, _tok) := hit.snd
 							let (ln, col) := dl_line_col(src, off)
 							cons(mk_inlay(off, ln, col, hint), acc_rev)
-						} else { acc_rev }
-					inl_collect_items(src, toks, env1, items.tail, acc1)
+						} else { acc_rev })
 				} else {
 					inl_collect_items(src, toks, env, items.tail, acc_rev)
 				}

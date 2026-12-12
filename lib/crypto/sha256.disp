@@ -78,9 +78,16 @@ raw let u32_shr2_with := {w, hi2} => {
 	pair(pair(nb0, nb1), pair(nb2, nb3))
 }
 
-raw let u32_rotr1 := {w} => u32_shr1_with(w, w.fst.fst.fst.fst.fst)
+/// The two lowest bits of a word, `(bit0, bit1)`.
+raw let u32_low2 := {w} => {
+	let ((b0, _b1), _hi) := w
+	let ((lo2, _n0_hi), _n1) := b0
+	lo2
+}
+
+raw let u32_rotr1 := {w} => u32_shr1_with(w, u32_low2(w).fst)
 raw let u32_shr1 := {w} => u32_shr1_with(w, false)
-raw let u32_rotr2 := {w} => u32_shr2_with(w, w.fst.fst.fst.fst)
+raw let u32_rotr2 := {w} => u32_shr2_with(w, u32_low2(w))
 raw let u32_shr2 := {w} => u32_shr2_with(w, pair(false, false))
 
 raw let u32_rotr4 := {w} => {
@@ -98,7 +105,7 @@ raw let u32_rotr8 := {w} => {
 }
 
 raw let u32_shr8 := {w} => {
-	let ((b0, b1), (b2, b3)) := w
+	let ((_b0, b1), (b2, b3)) := w
 	pair(pair(b1, b2), pair(b3, u8_zero))
 }
 

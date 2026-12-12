@@ -100,7 +100,8 @@ let raw_ann_src := "raw {
 // `raw` only marks items for `use raw`: a checked load still verifies their annotations.
 let nv5r := front_run_local(front_start_source(base_cfg, raw_ann_src).snd)
 test nv5r.fst = "NeedVerify"
-test nv5r.snd.fst.head.fst = "id"
+let nv5r_pay := nv5r.snd
+test nv5r_pay.fst.head.fst = "id"
 let raw_cfg := mk_front_config(true, [], false, [], [])
 let done5r := front_run_local(front_start_source(raw_cfg, raw_ann_src).snd)
 test done5r.fst = "Done"

@@ -350,7 +350,8 @@ raw let rec cli_load_targets_io := {probe_strs, probe_nats, specs, acc_rev} =>
 						if (ex.fst == "Ok") {
 							let fn_hit := raw_assoc_lookup(art_exports(art), fn_name)
 							let fn_h := if (is_stem(fn_hit)) { fn_hit.fst } else { t }
-							pair("Ok", pair(fn_h, ex.snd.snd.fst))
+							let (_core, ex_rest) := ex.snd
+							pair("Ok", pair(fn_h, ex_rest.fst))
 						} else { pair("Err", ex.snd) }
 					} else { pair("Err", mf.snd) }
 				if (mf_ext.fst == "Ok") {
@@ -416,8 +417,8 @@ raw let rec ms_bits_inc := {x} =>
 
 raw let ms_skip8 := {xs} =>
 	if (is_fork(xs) && is_fork(xs.tail) && is_fork(xs.tail.tail) && is_fork(xs.tail.tail.tail) &&
-	    is_fork(xs.tail.tail.tail.tail) && is_fork(xs.tail.tail.tail.tail.tail) &&
-	    is_fork(xs.tail.tail.tail.tail.tail.tail) && is_fork(xs.tail.tail.tail.tail.tail.tail.tail)) {
+			is_fork(xs.tail.tail.tail.tail) && is_fork(xs.tail.tail.tail.tail.tail) &&
+			is_fork(xs.tail.tail.tail.tail.tail.tail) && is_fork(xs.tail.tail.tail.tail.tail.tail.tail)) {
 		pair(true, xs.tail.tail.tail.tail.tail.tail.tail.tail)
 	} else { pair(false, xs) }
 
@@ -477,15 +478,15 @@ raw let rec ms_build_jit_specs_go := {emit_fn, names, cli_art, acc_rev} =>
 			_ <- IO.gc_tick
 			if (er.fst != "Ok") { ms_build_jit_specs_go(emit_fn, names.tail, cli_art, acc_rev) }
 			else {
-				let opt_fo_mod := er.snd.snd.fst
+				let (_core, ex_rest) := er.snd
+				let opt_fo_mod := ex_rest.fst
 				let arity := cli_fo_mod_arity(opt_fo_mod)
 				let (code_bs, tcs) := emit_fn(opt_fo_mod)
 				_ <- IO.gc_tick
-				let acc1 :=
+				ms_build_jit_specs_go(emit_fn, names.tail, cli_art,
 					if (not(is_zero(arity)) && nat_le(arity, 6)) {
 						cons(pair(hit.fst, pair(arity, pair(tcs, code_bs))), acc_rev)
-					} else { acc_rev }
-				ms_build_jit_specs_go(emit_fn, names.tail, cli_art, acc1)
+					} else { acc_rev })
 			}
 		}
 	}
@@ -683,7 +684,7 @@ raw meta_standalone_outer :: {bundle : Tree} -> IO(Unit) :=> {
 }
 
 /// Lazily compile `lib/flywheel/meta_tools.disp` and extract `(meta_default_tools, meta_default_base_handles)`.
-raw let ms_load_tools_io := {unit} => {
+raw let ms_load_tools_io := {_unit} => {
 	r_root <- IO.get_env("DISP_ROOT")
 	root <- if (r_root.fst == "Some") { IO.pure(r_root.snd) } else { ms_abs_path_io(".") }
 	let tools_p := ms_join_path(root, "lib/flywheel/meta_tools.disp")

@@ -27,12 +27,11 @@ raw let rec ce_contains := {needle, hay} =>
 	else if (hay.is_nil) { false }
 	else { ce_contains(needle, hay.tail) }
 
-raw let ce_q := [34]
-raw let ce_nl := [10]
+raw let CE_Q := [34]
 
 /// Format `"key": "val"` JSON entry snippet for lockfile verification & generation.
 raw let ce_json_kv := {k, v} =>
-	raw_str_concat([ce_q, k, ce_q, ": ", ce_q, v, ce_q])
+	raw_str_concat([CE_Q, k, CE_Q, ": ", CE_Q, v, CE_Q])
 
 /// Hash a list of `(name, tree)` definitions sharing one canonical Merkle memo table.
 /// Returns `pair(List(Pair(name, sha256_hex)), final_memo)`.
@@ -54,7 +53,7 @@ raw let rec ce_filter_pinned_go := {root_nm, lock_txt, defs, acc_rev} =>
 		let nm := item.fst
 		let keep :=
 			nm == root_nm ||
-			ce_contains(raw_str_concat([ce_q, nm, ce_q, ": "]), lock_txt)
+			ce_contains(raw_str_concat([CE_Q, nm, CE_Q, ": "]), lock_txt)
 		ce_filter_pinned_go(root_nm, lock_txt, defs.tail, if (keep) { cons(item, acc_rev) } else { acc_rev })
 	}
 
@@ -70,8 +69,8 @@ raw let rec ce_check_lock_entries := {lock_txt, hashes, verified} =>
 		else { pair("Ok", verified) }
 	} else {
 		let (nm, h) := hashes.head
-		let flat_key := raw_str_concat([ce_q, nm, ce_q, ": ", ce_q])
-		let obj_key := raw_str_concat([ce_q, nm, ce_q, ": {"])
+		let flat_key := raw_str_concat([CE_Q, nm, CE_Q, ": ", CE_Q])
+		let obj_key := raw_str_concat([CE_Q, nm, CE_Q, ": {"])
 		if (ce_contains(flat_key, lock_txt)) {
 			let pat := ce_json_kv(nm, h)
 			if (ce_contains(pat, lock_txt)) { ce_check_lock_entries(lock_txt, hashes.tail, succ(verified)) }

@@ -1067,7 +1067,7 @@ raw let rec meta_synth_cands_go := {tools, require_cert, spec_tgt, best_opt, ce_
 		}
 	}
 
-raw meta_build_spec_llm_prompt := {spec_tgt, best_opt, ce_pool, failures} => {
+raw meta_build_spec_llm_prompt := {spec_tgt, best_opt, _ce_pool, failures} => {
 	let name := SpecTarget.name(spec_tgt)
 	let seed := SpecTarget.seed_src(spec_tgt)
 	let cur_info :=

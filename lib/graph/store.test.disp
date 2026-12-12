@@ -5,7 +5,7 @@ open use raw "../raw_util.disp"
 open use raw "store.disp"
 
 // 1. Content-addressed TermNode + Unison namespace + deduplication
-raw let r1 := graph_put_term(graph_empty, "three", 3)
+raw let r1 := graph_put_term(GRAPH_EMPTY, "three", 3)
 raw let id_three := r1.fst
 raw let gs1 := graph_set_name(r1.snd, "std.three", id_three)
 test graph_resolve_name(gs1, "std.three").fst = id_three

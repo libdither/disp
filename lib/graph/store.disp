@@ -48,7 +48,7 @@ raw gedge_meta :: {e : Tree} -> Tree :=> raw_nth(e.snd, 4)
 // ---- 2. Immutable GraphStore (`nodes`, `edges`, `blobs`, `namespaces`) ----
 
 // Store = `pair("GStore", [nodes_alist, edges_list, blobs_alist, namespaces_alist])`
-raw graph_empty :: Tree := pair("GStore", [[], [], [], []])
+raw GRAPH_EMPTY :: Tree := pair("GStore", [[], [], [], []])
 
 raw gs_nodes :: {gs : Tree} -> List(Tree) :=> raw_nth(gs.snd, 0)
 raw gs_edges :: {gs : Tree} -> List(Tree) :=> raw_nth(gs.snd, 1)
