@@ -66,8 +66,8 @@ raw let rec we_sleb_u64_go := {w, fuel} => {
 	let sign6 := nat_le(64, b)
 	let done :=
 		is_zero(fuel)
-		|| (U64.eq(next, U64.zero) && not(sign6))
-		|| (U64.eq(next, U64.max) && sign6)
+		|| U64.eq(next, U64.zero) && not(sign6)
+		|| U64.eq(next, U64.max) && sign6
 	if (done) { [b] }
 	else { cons(raw_nat_add(b, 128), we_sleb_u64_go(next, nat_pred(fuel))) }
 }
@@ -128,7 +128,10 @@ raw mutual {
 			si_add(si_pos(1), si_neg(ar))
 		}
 		else if (op == "Block" || op == "Loop") { we_seq_delta(arities, ins.snd) }
-		else if (op == "If") { si_add(si_neg(1), we_seq_delta(arities, ins.snd.fst)) }
+		else if (op == "If") {
+			let (then_ins, _else_ins) := ins.snd
+			si_add(si_neg(1), we_seq_delta(arities, then_ins))
+		}
 		else { si_neg(1) }
 	}
 
@@ -353,6 +356,7 @@ raw let rec we_div_ceil_pages := {words, pages} =>
 /// Emit a `WFunc`, `WModule`, `WTFunc`, or `WTModule` into `pair(wasm_bytes, tconsts)`.
 /// Word modules (`WFunc`/`WModule`) emit zero imports and export `run` (plus `memory` if needed),
 /// runnable directly with `wasmtime --invoke run`.
+// lint-allow(prefer-impl-namespace)
 raw wasm_emit_module_with_tconsts :: {prog : Tree} -> Pair(List(Nat), List(Tree)) :=> {
 	let (is_tree, (fns, entry_idx)) := we_normalize_input(prog)
 	let arities := we_fn_arities(fns)
@@ -387,5 +391,7 @@ raw wasm_emit_module_with_tconsts :: {prog : Tree} -> Pair(List(Nat), List(Tree)
 }
 
 /// Emit a word-mode `WFunc` or `WModule` directly to WebAssembly 1.0 binary bytes (`List(Nat)`).
+/// Kept top-level: JIT spec lists and the Rust boot binary look it up by this name.
+// lint-allow(prefer-impl-namespace)
 raw wasm_emit_bytes :: {prog : Tree} -> List(Nat) :=>
 	wasm_emit_module_with_tconsts(prog).fst

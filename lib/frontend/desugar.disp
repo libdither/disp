@@ -84,86 +84,7 @@ raw let wrap_let_pairs := {nms, v_e, body_e} =>
 		("Let", ("__pair_tmp", (v_e, wrap_let_pair_slots(nms, ("Var", "__pair_tmp"), body_e))))
 	}
 
-// ---- 2. Pattern matching (`match` / `if let`) desugaring
-
-raw let rec build_list_cons_arm := {cur_e, elems, has_spread, th_e, el_e} =>
-	if (elems == []) {
-		if (has_spread) { th_e }
-		else { ("If", (("App", (("Var", "is_leaf"), cur_e)), (th_e, el_e))) }
-	} else if (elems.tail == [] && has_spread) {
-		let s := elems.head
-		if (s == "_") { th_e } else { ("Let", (s, (cur_e, th_e))) }
-	} else {
-		let h_nm := elems.head
-		let next_e := ("Field", (cur_e, "snd"))
-		let inner := build_list_cons_arm(next_e, elems.tail, has_spread, th_e, el_e)
-		let bound_inner := if (h_nm == "_") { inner } else { ("Let", (h_nm, (("Field", (cur_e, "fst")), inner))) }
-		("If", (("App", (("Var", "is_fork"), cur_e)), (bound_inner, el_e)))
-	}
-
-raw let desugar_pat_branch := {sv, pat, th_e, el_e} => {
-	let (nm_pair, opt_bs) := pat
-	let (pkind, pnm) := nm_pair
-	let sv_e := ("Var", sv)
-	if (pkind == "LitNum") {
-		let cond_e :=
-			if (pnm == 0) { ("App", (("Var", "is_leaf"), sv_e)) }
-			else { ("BinOp", ("==", (sv_e, ("Num", pnm)))) }
-		("If", (cond_e, (th_e, el_e)))
-	} else if (pkind == "LitStr") {
-		("If", (("BinOp", ("==", (sv_e, ("Str", pnm)))), (th_e, el_e)))
-	} else if (pkind == "ListNil") {
-		("If", (("App", (("Var", "is_leaf"), sv_e)), (th_e, el_e)))
-	} else if (pkind == "ListCons") {
-		build_list_cons_arm(sv_e, opt_bs.fst, pnm, th_e, el_e)
-	} else if (pnm == "_") {
-		th_e
-	} else if (pnm == "succ" && is_stem(opt_bs) && !(opt_bs.fst == [])) {
-		let k_nm := opt_bs.fst.head
-		let bind_body :=
-			if (k_nm == "_") { th_e }
-			else { ("Let", (k_nm, (("App", (("Var", "stem_child"), sv_e)), th_e))) }
-		("If", (("App", (("Var", "is_stem"), sv_e)), (bind_body, el_e)))
-	} else if (pnm == "Leaf") {
-		("If", (("App", (("Var", "is_leaf"), sv_e)), (th_e, el_e)))
-	} else if (pnm == "Stem") {
-		let bind_body :=
-			if (is_stem(opt_bs) && !(opt_bs.fst == [])) {
-				wrap_let_pairs(opt_bs.fst, ("App", (("Var", "stem_child"), sv_e)), th_e)
-			} else { th_e }
-		("If", (("App", (("Var", "is_stem"), sv_e)), (bind_body, el_e)))
-	} else if (pnm == "Fork") {
-		let bind_body :=
-			if (is_stem(opt_bs) && !(opt_bs.fst == [])) {
-				wrap_let_pairs(opt_bs.fst, sv_e, th_e)
-			} else { th_e }
-		("If", (("App", (("Var", "is_fork"), sv_e)), (bind_body, el_e)))
-	} else {
-		let eq_tag := ("BinOp", ("==", (("Field", (sv_e, "fst")), ("TagLit", nm_pair))))
-		let cond_e := ("BinOp", ("&&", (("App", (("Var", "is_fork"), sv_e)), eq_tag)))
-		let bind_body :=
-			if (is_stem(opt_bs) && !(opt_bs.fst == [])) {
-				wrap_let_pairs(opt_bs.fst, ("Field", (sv_e, "snd")), th_e)
-			} else { th_e }
-		("If", (cond_e, (bind_body, el_e)))
-	}
-}
-
-raw let rec fold_match_arms := {sv, arms} =>
-	if (arms == []) { ("Leaf", t) }
-	else {
-		let (pat, body_e) := arms.head
-		let (nm_pair, _) := pat
-		if (nm_pair.fst != "LitNum" && nm_pair.fst != "LitStr" && nm_pair.fst != "ListNil" && nm_pair.fst != "ListCons" && nm_pair.snd == "_") {
-			body_e
-		} else if (arms.tail == []) {
-			desugar_pat_branch(sv, pat, body_e, ("Leaf", t))
-		} else {
-			desugar_pat_branch(sv, pat, body_e, fold_match_arms(sv, arms.tail))
-		}
-	}
-
-// ---- 3. `record` and `impl` item lowering helpers
+// ---- 2. `record` and `impl` item lowering helpers
 
 raw let rec mk_pos_pair_expr := {nms} =>
 	if (nms == []) { ("Leaf", t) }
@@ -310,8 +231,8 @@ raw let rec data_elim_body := {x_var, vs} => {
 	if (vs.tail == []) { call }
 	else {
 		let tag_e := ("App", (("Sugar", "pair_fst"), ("Var", x_var)))
-		let cond := ("App", (("App", (("Sugar", "tree_eq"), tag_e)), ("Str", cnm)))
-		("If", (cond, (call, data_elim_body(x_var, vs.tail))))
+		let is_tag := ("App", (("App", (("Sugar", "tree_eq"), tag_e)), ("Str", cnm)))
+		("If", (is_tag, (call, data_elim_body(x_var, vs.tail))))
 	}
 }
 
@@ -328,7 +249,7 @@ raw let rec data_handler_pis := {r_var, vs} =>
 		(tag, (h_nm, (h_ty, data_handler_pis(r_var, vs.tail))))
 	}
 
-// ---- 4. `desugar_front_expr` (`FrontSyntax` expression -> core `FrontExpr`)
+// ---- 3. `desugar_front_expr` (`FrontSyntax` expression -> core `FrontExpr`)
 
 raw mutual {
 	let desugar_expr_list := {es} =>
@@ -478,7 +399,7 @@ raw mutual {
 	}
 }
 
-// ---- 5. `desugar_front_items` (`List(FrontSyntaxItem)` -> `List(FrontItem)`)
+// ---- 4. `desugar_front_items` (`List(FrontSyntaxItem)` -> `List(FrontItem)`)
 
 raw let rec desugar_data_fields := {fs} =>
 	if (fs == []) { [] }

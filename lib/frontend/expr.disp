@@ -196,7 +196,10 @@ raw let rec raw_sum_variants := {vs} =>
 	}
 
 raw let unwrap_rt_opt_ty := {slot} =>
-	if (is_fork(slot) && slot.fst == "OptTyDef") { slot.snd.fst } else { slot }
+	if (is_fork(slot) && slot.fst == "OptTyDef") {
+		let (ty, _rest) := slot.snd
+		ty
+	} else { slot }
 
 raw let rec raw_rec_fields := {fs} =>
 	if (fs.is_nil) { [] }
@@ -220,7 +223,7 @@ raw mutual {
 			if (pay.fst == nm) { false } else { expr_mentions(nm, pay.snd) }
 		} else if (tag == "Pi" || tag == "PiEnd") {
 			let (pnm, dc) := pay
-			expr_mentions(nm, dc.fst) || (pnm != nm && expr_mentions(nm, dc.snd))
+			expr_mentions(nm, dc.fst) || pnm != nm && expr_mentions(nm, dc.snd)
 		} else if (tag == "Field") {
 			expr_mentions(nm, pay.fst)
 		} else if (tag == "If") {
@@ -231,7 +234,7 @@ raw mutual {
 			expr_mentions(nm, lr.fst) || expr_mentions(nm, lr.snd)
 		} else if (tag == "Let") {
 			let (lnm, vb) := pay
-			expr_mentions(nm, vb.fst) || (lnm != nm && expr_mentions(nm, vb.snd))
+			expr_mentions(nm, vb.fst) || lnm != nm && expr_mentions(nm, vb.snd)
 		} else if (tag == "List") {
 			expr_list_mentions(nm, pay)
 		} else if (tag == "Match") {
@@ -280,8 +283,9 @@ raw let rec rt_is_dep_by_later := {nm, later_fs} =>
 raw let rec expr_dotted_name := {e} =>
 	if (e.fst == "Var") { pair("Some", e.snd) }
 	else if (e.fst == "Field") {
-		let base := expr_dotted_name(e.snd.fst)
-		if (base.fst == "Some") { pair("Some", raw_append(base.snd, cons(46, e.snd.snd))) }
+		let (recv, fld) := e.snd
+		let base := expr_dotted_name(recv)
+		if (base.fst == "Some") { pair("Some", raw_append(base.snd, cons(46, fld))) }
 		else { pair("None", t) }
 	} else { pair("None", t) }
 
@@ -443,7 +447,7 @@ raw let pat_is_rich := {pat} => {
 	let (nm_pair, opt_bs) := pat
 	let (k, s) := nm_pair
 	k == "LitNum" || k == "LitStr" || k == "ListNil" || k == "ListCons"
-	|| (k == "succ" && s == "succ" && is_stem(opt_bs) && not(opt_bs.fst.is_nil))
+	|| k == "succ" && s == "succ" && is_stem(opt_bs) && not(opt_bs.fst.is_nil)
 }
 
 raw let pat_is_tree_ctor := {rm, pat} => {
@@ -487,9 +491,15 @@ raw let rec match_split_arms := {arms, named_rev, opt_wild} =>
 		}
 	}
 
+/// The elaborated body of a match arm `(pat, (binders, body))`.
+raw let match_arm_body := {arm} => {
+	let (_pat, b_body) := arm
+	b_body.snd
+}
+
 raw let rec match_all_bodies_dummy := {arms, acc} =>
 	if (arms.is_nil) { acc }
-	else { match_all_bodies_dummy(arms.tail, cir_app(acc, arms.head.snd.snd)) }
+	else { match_all_bodies_dummy(arms.tail, cir_app(acc, match_arm_body(arms.head))) }
 
 raw let rec cir_apply_ps_k := {ps, k, cur} =>
 	if (is_zero(k)) { cur }
@@ -503,7 +513,7 @@ raw let cir_proj_of := {pf, ps, base, k, total} => {
 raw let tree_arm_body := {sc, pf, ps, s_expr, arm} => {
 	let (pat, b_body) := arm
 	let (binders, body_cir) := b_body
-	let short := pat.fst.snd
+	let (_full, short) := pat.fst
 	if (short == "Leaf" || short == "_") { body_cir }
 	else if (short == "Stem") {
 		let b := if (binders.is_nil) { "_" } else { binders.head }
@@ -520,7 +530,8 @@ raw let tree_arm_body := {sc, pf, ps, s_expr, arm} => {
 }
 
 raw let tree_arm_test := {il, is_h, ifk, s_expr, arm} => {
-	let short := arm.fst.fst.snd
+	let (pat, _b_body) := arm
+	let (_full, short) := pat.fst
 	let pred := if (short == "Leaf") { il } else if (short == "Stem") { is_h } else { ifk }
 	cir_app(cir_lit(pred), s_expr)
 }
@@ -604,7 +615,8 @@ raw let variant_arm_body := {pf, ps, s_expr, arm} => {
 }
 
 raw let variant_tag_eq := {rm, tree_eq_h, pf, s_expr, arm} => {
-	let (full, short) := arm.fst.fst
+	let (pat, _b_body) := arm
+	let (full, short) := pat.fst
 	let h1 := assoc_find(rm, pair("__tagval__", full))
 	let tv :=
 		if (h1.fst == "Some") { h1.snd }
@@ -643,10 +655,9 @@ raw let rec rich_listcons_collect := {pf, ps, s_expr, binders, k, m, has_spread,
 	if (binders.is_nil) { raw_rev(acc_rev) }
 	else if (nat_lt(k, m)) {
 		let b := binders.head
-		let acc1 :=
+		rich_listcons_collect(pf, ps, s_expr, binders.tail, succ(k), m, has_spread,
 			if (b == "_") { acc_rev }
-			else { cons(pair(b, cir_app(cir_lit(pf), cir_apply_ps_k(ps, k, s_expr))), acc_rev) }
-		rich_listcons_collect(pf, ps, s_expr, binders.tail, succ(k), m, has_spread, acc1)
+			else { cons(pair(b, cir_app(cir_lit(pf), cir_apply_ps_k(ps, k, s_expr))), acc_rev) })
 	} else if (has_spread && binders.head != "_") {
 		raw_rev(cons(pair(binders.head, cir_apply_ps_k(ps, m, s_expr)), acc_rev))
 	} else {
@@ -683,8 +694,8 @@ raw let rec rich_listcons_cond_go := {cond_h, ifk, ps, false_h, s_expr, k, m, co
 	if (not(nat_lt(k, m))) { cond_c }
 	else {
 		let cur := cir_apply_ps_k(ps, k, s_expr)
-		let c1 := mk_lazy_if(cond_h, cond_c, cir_app(cir_lit(ifk), cur), cir_lit(false_h))
-		rich_listcons_cond_go(cond_h, ifk, ps, false_h, s_expr, succ(k), m, c1)
+		rich_listcons_cond_go(cond_h, ifk, ps, false_h, s_expr, succ(k), m,
+			mk_lazy_if(cond_h, cond_c, cir_app(cir_lit(ifk), cur), cir_lit(false_h)))
 	}
 
 raw let rich_arm_test := {env, cond_h, tree_eq_h, il, ifk, pf, ps, false_h, s_expr, arm} => {
@@ -806,7 +817,8 @@ raw mutual {
 					let po := fld_pick_owner(env_bindings(env), env_owners(env), t, pay, true, true)
 					if (po.fst != "Ok") { po }
 					else if (is_stem(po.snd)) {
-						let q := fld_qualified(po.snd.fst, pay)
+						let owner_opt := po.snd
+						let q := fld_qualified(owner_opt.fst, pay)
 						let acc := assoc_find(env_bindings(env), q)
 						pair("Ok", pair(cir_lit(acc.snd), cons(dep_read_bind(q, acc.snd), cons(dep_absent_bind(pay), deps))))
 					}
@@ -1100,7 +1112,8 @@ raw mutual {
 						let po := fld_pick_owner(bs, env_owners(env), ty_name(rty), fld, false, false)
 						let callee :=
 							if (is_stem(po.snd)) {
-								let q := fld_qualified(po.snd.fst, fld)
+								let owner_opt := po.snd
+								let q := fld_qualified(owner_opt.fst, fld)
 								let acc := assoc_find(bs, q)
 								pair("Some", pair(cir_lit(acc.snd), cons(dep_read_bind(q, acc.snd), deps)))
 							} else {
@@ -1117,11 +1130,13 @@ raw mutual {
 									}
 								}
 							}
-						let rr := elab_one(env, bound, recv_e, callee.snd.snd)
+						let (callee_tag, callee_pay) := callee
+						let (callee_c, callee_deps) := callee_pay
+						let rr := elab_one(env, bound, recv_e, callee_deps)
 						if (rr.fst != "Ok") { rr }
 						else {
 							let (rc, d1) := rr.snd
-							if (callee.fst == "Some") { pair("Ok", pair(cir_app(callee.snd.fst, rc), d1)) }
+							if (callee_tag == "Some") { pair("Ok", pair(cir_app(callee_c, rc), d1)) }
 							else { pair("Ok", pair(cir_app(rc, cir_lit(pair(fld, t))), d1)) }
 						}
 					}
@@ -1260,20 +1275,29 @@ raw mutual {
 					let b1 := match_add_bound(flat_names, bound)
 					let rb := elab_one(env, b1, wrapped, deps)
 					if (rb.fst != "Ok") { rb }
-					else { pair("Ok", pair(pair(pat, pair(flat_names, rb.snd.fst)), rb.snd.snd)) }
+					else {
+						let (body_c, d1) := rb.snd
+						pair("Ok", pair(pair(pat, pair(flat_names, body_c)), d1))
+					}
 				} else {
 					let bs := match_slots_flat(slots)
 					let b1 := match_add_bound(bs, bound)
 					let rb := elab_one(env, b1, body_e, deps)
 					if (rb.fst != "Ok") { rb }
-					else { pair("Ok", pair(pair(pat, pair(bs, rb.snd.fst)), rb.snd.snd)) }
+					else {
+						let (body_c, d1) := rb.snd
+						pair("Ok", pair(pair(pat, pair(bs, body_c)), d1))
+					}
 				}
 			if (r_arm.fst != "Ok") { r_arm }
 			else {
 				let (arm_c, d1) := r_arm.snd
 				let rt := elab_match_arms(env, bound, raw_arms.tail, d1)
 				if (rt.fst != "Ok") { rt }
-				else { pair("Ok", pair(cons(arm_c, rt.snd.fst), rt.snd.snd)) }
+				else {
+					let (arms_c, d2) := rt.snd
+					pair("Ok", pair(cons(arm_c, arms_c), d2))
+				}
 			}
 		}
 
@@ -1308,7 +1332,7 @@ raw mutual {
 					let s_var := if (wrap_scrut) { cir_fresh_for("__ms", all_dummy) } else { cond_cir.snd }
 					let s_expr := cir_var(s_var)
 					if (named.is_nil) {
-						let base_c := if (opt_wild.fst == "Some") { opt_wild.snd.snd.snd } else { cir_lit(t) }
+						let base_c := if (opt_wild.fst == "Some") { match_arm_body(opt_wild.snd) } else { cir_lit(t) }
 						pair("Ok", pair(match_wrap_scrut(wrap_scrut, s_var, cond_cir, base_c), d2))
 					} else if (is_tree_match) {
 						let ch := tree_build_chain(
@@ -1341,7 +1365,7 @@ raw mutual {
 							let ps := pair_snd_h.snd
 							let ch :=
 								if (opt_wild.fst == "Some") {
-									let w_body := opt_wild.snd.snd.snd
+									let w_body := match_arm_body(opt_wild.snd)
 									if (named.tail.is_nil) {
 										let fh := assoc_find(env_bindings(env), "false")
 										let false_h := if (fh.fst == "Some") { fh.snd } else { t }
@@ -1437,7 +1461,7 @@ raw mutual {
 			let opt_ty := unwrap_rt_opt_ty(slot)
 			let ty_e := if (is_stem(opt_ty)) { opt_ty.fst } else { pair("Var", "Tree") }
 			let is_dep := rt_is_dep_by_later(fnm, fs.tail)
-			let dep_c := cir_lit(if (is_dep) { true } else { false })
+			let dep_c := cir_lit(is_dep)
 			let bound1 := raw_append(priors_rev, bound)
 			let rh := elab_one(env, bound1, ty_e, deps)
 			if (rh.fst != "Ok") { rh }

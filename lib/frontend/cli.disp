@@ -419,8 +419,9 @@ raw let rec cli_parse_test_args := {argv, is_raw, do_verify, shard_i, shard_n, p
 			if (is_stem(ps)) {
 				let sp := cli_split_char_go(47, ps.fst, [])
 				if (is_stem(sp)) {
-					let pi := cli_parse_nat(sp.fst.fst)
-					let pn := cli_parse_nat(sp.fst.snd)
+					let (i_str, n_str) := sp.fst
+					let pi := cli_parse_nat(i_str)
+					let pn := cli_parse_nat(n_str)
 					if (is_stem(pi) && is_stem(pn)) {
 						cli_parse_test_args(rest, is_raw, do_verify, pi.fst, pn.fst, paths_rev)
 					} else { cli_parse_test_args(rest, is_raw, do_verify, shard_i, shard_n, paths_rev) }
@@ -441,14 +442,6 @@ raw let cli_test_cmd := {argv, pins} => {
 }
 
 // ---- 5. `disp lint`, `disp inlays`, `disp core-export`, `disp graph` ----
-
-raw let rec cli_read_files_go := {files, acc_rev} =>
-	if (files.is_nil) { IO.pure(raw_rev(acc_rev)) }
-	else {
-		rf <- IO.read_file(files.head)
-		let acc1 := if (rf.fst == "Ok") { cons(pair(files.head, rf.snd), acc_rev) } else { acc_rev }
-		cli_read_files_go(files.tail, acc1)
-	}
 
 raw let rec cli_print_lines := {xs} =>
 	if (xs.is_nil) { IO.pure(t) }
@@ -559,7 +552,10 @@ raw let rec cli_merkle_hash_io := {state, memo} => {
 	let r := merkle_hash_step(512, state, memo)
 	_ <- IO.gc_tick
 	if (r.fst == "Done") { IO.pure(r.snd) }
-	else { cli_merkle_hash_io(r.snd.fst, r.snd.snd) }
+	else {
+		let (state1, memo1) := r.snd
+		cli_merkle_hash_io(state1, memo1)
+	}
 }
 
 raw let CLI_EXT_PINNED := [
@@ -934,8 +930,9 @@ raw let CLI_SELF_JIT_TARGETS := [
 
 raw let cli_fomod_arity := {fo_mod} => {
 	let (fns, idx) := fo_mod.snd
-	let fn_def := raw_nth(fns, idx)
-	fn_def.snd.fst.fst
+	let (_nm, fn_body) := raw_nth(fns, idx)
+	let (sig, _code) := fn_body
+	sig.fst
 }
 
 raw let rec cli_build_jit_specs_go := {names, cli_art, acc_rev} =>
@@ -955,7 +952,8 @@ raw let rec cli_build_jit_specs_go := {names, cli_art, acc_rev} =>
 			if (er.fst != "Ok") {
 				cli_build_jit_specs_go(names.tail, cli_art, acc_rev)
 			} else {
-				let opt_fo_mod := er.snd.snd.fst
+				let (_core, ex_rest) := er.snd
+				let opt_fo_mod := ex_rest.fst
 				let arity := cli_fomod_arity(opt_fo_mod)
 				let (code_bs, tcs) := x86_emit_fo_mod(opt_fo_mod)
 				_ <- IO.gc_tick

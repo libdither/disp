@@ -272,7 +272,7 @@ raw let is_upper_id := {toks} =>
 	}
 
 raw let is_postfix_sum_start := {after_lt} =>
-	is_sym(after_lt, ">") || is_upper_id(after_lt) || (peek_k(after_lt) == "id" && is_sym(after_lt.tail, ":"))
+	is_sym(after_lt, ">") || is_upper_id(after_lt) || peek_k(after_lt) == "id" && is_sym(after_lt.tail, ":")
 
 raw let rec p_postfix_loop :: {p_args : Tree, p_brace : Tree, p_sum : Tree} -> {st : Tree} -> Tree :=> {
 	let (e, toks) := st
@@ -399,11 +399,17 @@ raw let rec p_data_fields_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
 				let fnm := peek_t(toks)
 				let rt := p_e(toks.tail.tail)
 				if (rt.fst != "Ok") { rt }
-				else { p_ok((fnm, rt.snd.fst), rt.snd.snd) }
+				else {
+					let (fe, rest) := rt.snd
+					p_ok((fnm, fe), rest)
+				}
 			} else {
 				let rt := p_e(toks)
 				if (rt.fst != "Ok") { rt }
-				else { p_ok(("_" ++ raw_nat_to_str(idx), rt.snd.fst), rt.snd.snd) }
+				else {
+					let (fe, rest) := rt.snd
+					p_ok(("_" ++ raw_nat_to_str(idx), fe), rest)
+				}
 			}
 		if (rf.fst != "Ok") { rf }
 		else {
@@ -445,7 +451,11 @@ raw let rec p_data_params_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
 		let r_after :=
 			if (is_sym(t1, ":")) {
 				let rt := p_e(t1.tail)
-				if (rt.fst != "Ok") { rt } else { p_ok(t, rt.snd.snd) }
+				if (rt.fst != "Ok") { rt }
+				else {
+					let (_ty, rest) := rt.snd
+					p_ok(t, rest)
+				}
 			} else { p_ok(t, t1) }
 		if (r_after.fst != "Ok") { r_after }
 		else {
@@ -472,7 +482,11 @@ raw let rec p_implicit_params_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
 		let r_after :=
 			if (is_sym(t1, ":")) {
 				let rt := p_e(t1.tail)
-				if (rt.fst != "Ok") { rt } else { p_ok(t, rt.snd.snd) }
+				if (rt.fst != "Ok") { rt }
+				else {
+					let (_ty, rest) := rt.snd
+					p_ok(t, rest)
+				}
 			} else { p_ok(t, t1) }
 		if (r_after.fst != "Ok") { r_after }
 		else {

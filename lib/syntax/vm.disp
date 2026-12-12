@@ -309,8 +309,9 @@ raw let rec vm_lex_go := {syms, lcmt, bopen, bclose, cs, pos, acc_rev} => {
 				} else if (c == 39) {
 					let cr := try_chr_fo(r, p0)
 					if (cr.fst == "Some") {
-						let (txt, p1) := cr.snd.fst
-						vm_lex_go(syms, lcmt, bopen, bclose, cr.snd.snd, p1, pair(mk_gtok(lead, "chr", txt, [], p0, p1), acc_rev))
+						let (chr_tok, r1) := cr.snd
+						let (txt, p1) := chr_tok
+						vm_lex_go(syms, lcmt, bopen, bclose, r1, p1, pair(mk_gtok(lead, "chr", txt, [], p0, p1), acc_rev))
 					} else {
 						let p1 := succ(p0)
 						vm_lex_go(syms, lcmt, bopen, bclose, r, p1, pair(mk_gtok(lead, "sym", [c], [], p0, p1), acc_rev))
