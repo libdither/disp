@@ -3205,9 +3205,11 @@
     display: none;
   }
   .pg.narrow[data-pane='side'] .sidepane,
-  .pg.narrow[data-pane='tree'] .insppane,
-  .pg.narrow[data-pane='code'] .codepane {
+  .pg.narrow[data-pane='tree'] .insppane {
     display: block;
+  }
+  .pg.narrow[data-pane='code'] .codepane {
+    display: flex;
   }
   .pg.narrow .panes {
     flex: none;

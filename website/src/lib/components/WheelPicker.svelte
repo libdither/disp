@@ -69,6 +69,10 @@
   const selected = $derived(value === undefined ? -1 : itemIds.indexOf(value))
   const currentIdx = $derived(Math.max(0, selected))
   const label = $derived(items[selected]?.label ?? placeholder ?? String(value ?? ''))
+  // Compact text chips are monospace. Size them from one label, including on pages with many examples.
+  const sizingItems = $derived(compact && !icon && items.length
+    ? [items.reduce((a, b) => b.label.length > a.label.length ? b : a)]
+    : items)
   let cursor = $state<number | null>(null)
   let search = ''
   let lastKeyTime = 0
@@ -671,7 +675,7 @@
     <!-- Invisible sizer locks chip width across all labels -->
     <span class="schip-size" bind:this={sizer} aria-hidden="true">
       {#if placeholder}<span class="schip-face">{placeholder} ↕</span>{/if}
-      {#each items as item (item.id)}
+      {#each sizingItems as item (item.id)}
         <span class="schip-face">
           {@render icon?.(item.id)}
           <span>{item.label}</span>
