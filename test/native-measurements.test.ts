@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { expect, test } from "vitest"
 import { matchedResults, parseSamples, summarize, tasks, type NativeRecord, type NativeRun } from "../scripts/native-measurements.js"
 
@@ -50,4 +51,25 @@ test("publishes only a complete matched suite, in canonical order", () => {
   expect(() => matchedResults({ ...run, records: run.records.slice(1) })).toThrow()
   run.records[0]!.cSamples = undefined
   expect(() => matchedResults(run)).toThrow()
+})
+
+test("the published native ledger and startup value come from the same raw pairs", () => {
+  const website = (file: string) => JSON.parse(readFileSync(new URL("../website/" + file, import.meta.url), "utf8"))
+  const run: NativeRun = website("static/benchmarks/native.json")
+  const expected = matchedResults(run)
+  const summary = website("src/lib/status/lang-hypervolume.json")
+  const ledger = website("src/lib/status/status-numbers.json")
+  expect(summary.dispNativeSummary.rows).toEqual(expected)
+  expect(summary.dispNativeSummary.revision).toBe(run.revision)
+  expect(ledger.dispNativeElf).toEqual(expected)
+  expect(ledger.dispD4[0].startupMs).toBe(expected.find(r => r.key === "helloworld")!.medianMs)
+  const variants = website("src/lib/status/benchmark-variants.json").byBenchmark
+  for (const r of expected.filter(r => r.isClbg)) {
+    const entries: { langId: string, elapsedSec: number, calibrated?: boolean, gzBytes: number }[] = variants["d1:" + r.key]
+    const bestC = Math.min(...entries.filter(v => v.langId === "c").map(v => v.elapsedSec))
+    const disp = entries.find(v => v.langId === "disp-today")!
+    expect(disp.calibrated).toBe(true)
+    expect(disp.elapsedSec).toBeCloseTo(Math.max(0.01, bestC * r.ratioVsC!), 2)
+    expect(disp.gzBytes).toBe(r.dispGzBytes)
+  }
 })
