@@ -4,6 +4,9 @@
   import { pushState } from '$app/navigation'
   import { isInViewTransition } from '$lib/afterTransition'
   import rawSummary from '$lib/status/lang-hypervolume.json'
+  import ComparisonLink from './ComparisonLink.svelte'
+  import NearbyLanguages from './NearbyLanguages.svelte'
+  import { nearbyLanguages } from './chart-picking'
   import InfoTip from '$lib/status/InfoTip.svelte'
   import LangLogo from '$lib/status/LangLogo.svelte'
   import BenchmarkExplorer from '$lib/status/BenchmarkExplorer.svelte'
@@ -138,9 +141,11 @@
     requireFullCov = false
     showTopOnly = false
     for (const f of FAMILIES) enabledFams[f.id] = true
+    pushUrlState()
   }
 
-  let pinnedLangId = $state<string>('rust')
+  const defaultLanguage = 'rust'
+  let pinnedLangId = $state<string>(defaultLanguage)
   let hoveredLangId = $state<string | null>(null)
 
   // Lazy-loaded full per-benchmark variants (zero parse cost on initial /status load)
@@ -185,6 +190,20 @@
   let urlReady = $state(false)
 
   function applySearchParams(sp: URLSearchParams) {
+    const filters = sp.get('filters')?.split(',') ?? []
+    const hidden = sp.get('hide')?.split(',') ?? []
+    minTier = TIER_LEVELS.find(t => String(t) === sp.get('tier')) ?? 0
+    strictSafe = filters.includes('safe')
+    showIdeal = filters.includes('target')
+    requireFullCov = filters.includes('full')
+    showTopOnly = filters.includes('key')
+    for (const f of FAMILIES) enabledFams[f.id] = !hidden.includes(f.id)
+    const rank = sp.get('rank')
+    rankSortMode = rank === 'x' || rank === 'y' || rank === 'combined' ? rank : 'auto'
+    pinnedLangId = allLangs.find(l => l.id === sp.get('lang'))?.id ?? defaultLanguage
+    hoveredLangId = null
+    nearby = []
+
     const bmParam = sp.get('bm') || ''
     const nextBm = bmParam && benchmarkById.has(bmParam) ? bmParam : ''
     activeBenchmarkId = nextBm
@@ -198,7 +217,7 @@
     }
 
     if (sp.has('y') || sp.has('x')) {
-      ySet = parseMetricList(sp.get('y'), DEFAULT_Y_SET, 1)
+      ySet = parseMetricList(sp.get('y'), DEFAULT_Y_SET, 1).slice(0, ALL_METRIC_IDS.length - 1)
       xSet = parseMetricList(sp.get('x'), DEFAULT_X_SET, 1)
       // Keep sets disjoint
       xSet = xSet.filter(id => !ySet.includes(id))
@@ -221,50 +240,48 @@
     else singleBmAxis = 'ss'
   }
 
-  function pushUrlState() {
-    if (!urlReady || typeof window === 'undefined') return
-    const url = new URL(window.location.href)
-    const sp = url.searchParams
-    sp.delete('m')
-    sp.delete('s')
-    sp.delete('plot')
-
-    if (activeBenchmarkId) {
-      sp.set('bm', activeBenchmarkId)
-      if (singleBmAxis === 'sm') sp.set('bmAxis', 'sm')
-      else sp.delete('bmAxis')
-      sp.delete('mode')
-      sp.delete('y')
-      sp.delete('x')
-      sp.delete('axes')
-    } else {
-      sp.delete('bm')
-      sp.delete('bmAxis')
-      if (plotMode !== '2d') sp.set('mode', plotMode)
-      else sp.delete('mode')
-
-      const isDefault2d = sameMetricSet(ySet, DEFAULT_Y_SET) && sameMetricSet(xSet, DEFAULT_X_SET)
-      if (plotMode === '2d' && !isDefault2d) {
-        sp.set('y', ySet.join(','))
-        sp.set('x', xSet.join(','))
-      } else {
-        sp.delete('y')
-        sp.delete('x')
-      }
-
-      const isDefaultProfile =
-        profileOrder.length === DEFAULT_PROFILE_ORDER.length &&
-        profileOrder.every((v, i) => v === DEFAULT_PROFILE_ORDER[i])
-      if (plotMode === 'profile' && !isDefaultProfile) {
-        sp.set('axes', profileOrder.join(','))
-      } else {
-        sp.delete('axes')
-      }
+  function writeComparison(sp: URLSearchParams) {
+    function param(key: string, value: string | false) {
+      if (value) sp.set(key, value)
+      else sp.delete(key)
     }
 
-    const next = `${url.pathname}${sp.toString() ? `?${sp.toString()}` : ''}${url.hash}`
-    const cur = `${window.location.pathname}${window.location.search}${window.location.hash}`
-    if (next !== cur) pushState(next, {})
+    const filters = [strictSafe && 'safe', showIdeal && 'target', requireFullCov && 'full', showTopOnly && 'key']
+    param('tier', minTier > 0 && String(minTier))
+    param('filters', filters.filter(Boolean).join(','))
+    param('hide', FAMILIES.filter(f => !enabledFams[f.id]).map(f => f.id).join(','))
+    param('lang', pinnedLangId !== defaultLanguage && pinnedLangId)
+    param('bm', activeBenchmarkId)
+    param('bmAxis', activeBenchmark?.domain === 'd1' && singleBmAxis === 'sm' && 'sm')
+    param('mode', plotMode !== '2d' && plotMode)
+
+    const scatter = plotMode === '2d' && !activeBenchmarkId
+    const custom = scatter && (!sameMetricSet(ySet, DEFAULT_Y_SET) || !sameMetricSet(xSet, DEFAULT_X_SET))
+    param('rank', scatter && rankSortMode !== 'auto' && rankSortMode)
+    param('y', custom && ySet.join(','))
+    param('x', custom && xSet.join(','))
+    const axes = profileOrder.join(',')
+    param('axes', plotMode === 'profile' && axes !== DEFAULT_PROFILE_ORDER.join(',') && axes)
+  }
+
+  function comparisonLink() {
+    const url = new URL(window.location.pathname, window.location.origin)
+    writeComparison(url.searchParams)
+    return url.href
+  }
+
+  function pushUrlState() {
+    if (!urlReady) return
+    const url = new URL(window.location.href)
+    for (const key of ['m', 's', 'plot']) url.searchParams.delete(key)
+    writeComparison(url.searchParams)
+    if (url.href !== window.location.href) pushState(url, {})
+  }
+
+  function pinLanguage(id: string) {
+    pinnedLangId = id
+    hoveredLangId = null
+    pushUrlState()
   }
 
   onMount(() => {
@@ -1288,19 +1305,23 @@
   let yaw = $state(-0.62)
   let pitch = $state(0.46)
   let dragging3d = $state(false)
+  let moved3d = false
   let drag3dX = 0
   let drag3dY = 0
 
   function on3dDown(ev: PointerEvent) {
     dragging3d = true
+    moved3d = false
     drag3dX = ev.clientX
     drag3dY = ev.clientY
-    ;(ev.currentTarget as Element).setPointerCapture(ev.pointerId)
+    ;(ev.target as Element).setPointerCapture(ev.pointerId)
   }
   function on3dMove(ev: PointerEvent) {
     if (!dragging3d) return
     const dx = ev.clientX - drag3dX
     const dy = ev.clientY - drag3dY
+    if (!moved3d && Math.hypot(dx, dy) < 6) return
+    moved3d = true
     drag3dX = ev.clientX
     drag3dY = ev.clientY
     yaw += dx * 0.009
@@ -1378,6 +1399,26 @@
       bestCorner: proj3d(-1, -1, 1),
     }
   })
+
+  let nearby = $state.raw<HvLangRow[]>([])
+
+  function inspectTap(ev: MouseEvent & { currentTarget: SVGSVGElement }) {
+    if (!ev.detail) return
+    if (plotMode === '3d' && moved3d) {
+      ev.stopPropagation()
+      return
+    }
+    if (!phone.current && !('pointerType' in ev && ev.pointerType === 'touch')) return
+    const traces = plotMode === 'profile' ? displayProfileTraces
+      : plotMode === '3d' ? points3d.map(p => ({ lang: p.lang, segments: [[p]] }))
+      : displayCurves2d.filter(c => !c.exiting).map(c => ({ lang: c.lang, segments: [c.pts] }))
+    const hits = nearbyLanguages(ev.currentTarget, ev, traces)
+    if (!hits.length) return
+    ev.stopPropagation()
+    hoveredLangId = null
+    if (hits.length === 1) pinLanguage(hits[0]!.id)
+    else nearby = hits
+  }
 
   // ── Ranking Sidebar & Stat Ribbon Computations ─────────────────────────────
   interface RankedEntry {
@@ -1728,7 +1769,7 @@
         </div>
       </div>
     {:else if drawer === 'filters'}
-      <div class="drawer">
+      <div class="drawer" onchange={pushUrlState}>
         <div class="drawer-footer">
           <label>Minimum safety
             <select bind:value={minTier}>
@@ -1793,26 +1834,29 @@
   <div class="studio-grid">
     <div class="plot-panel" bind:this={plotPanelEl}>
       <div class="plot-head">
-        <div class="plot-title">
-          {#if plotMode === '2d' || activeBenchmark}
-            {plot2dMeta.title}
-            <InfoTip
-              align="left"
-              title={activeBenchmark ? activeBenchmark.name : plot2dMeta.title}
-              text={activeBenchmark
-                ? `${activeBenchmark.summary} Measures: ${activeBenchmark.measuredDims.join(', ')}.`
-                : plot2dMeta.why}
-            />
-          {:else if plotMode === 'profile'}
-            Language profiles · {profileOrder.length} metrics
-            <InfoTip
-              align="left"
-              title="Multi-Axis Profile"
-              text="Each vertical bar is one metric normalized 0–100 (higher = better). Reorder axes in the bar above to place any two dimensions side by side and inspect their correlation."
-            />
-          {:else}
-            Speed, memory and code size
-          {/if}
+        <div class="plot-heading">
+          <div class="plot-title">
+            {#if plotMode === '2d' || activeBenchmark}
+              {plot2dMeta.title}
+              <InfoTip
+                align="left"
+                title={activeBenchmark ? activeBenchmark.name : plot2dMeta.title}
+                text={activeBenchmark
+                  ? `${activeBenchmark.summary} Measures: ${activeBenchmark.measuredDims.join(', ')}.`
+                  : plot2dMeta.why}
+              />
+            {:else if plotMode === 'profile'}
+              Language profiles · {profileOrder.length} metrics
+              <InfoTip
+                align="left"
+                title="Multi-Axis Profile"
+                text="Each vertical bar is one metric normalized 0–100 (higher = better). Reorder axes in the bar above to place any two dimensions side by side and inspect their correlation."
+              />
+            {:else}
+              Speed, memory and code size
+            {/if}
+          </div>
+          <ComparisonLink getLink={comparisonLink} />
         </div>
         <div class="plot-hint">
           {#if plotMode === '2d' || activeBenchmark}
@@ -1826,7 +1870,7 @@
       </div>
 
       {#if plotMode === '2d' || activeBenchmark}
-        <svg class="plot-svg" viewBox={`0 0 ${W2} ${H2}`} role="img" aria-label={plot2dMeta.title}>
+        <svg class="plot-svg" onclickcapture={inspectTap} viewBox={`0 0 ${W2} ${H2}`} role="img" aria-label={plot2dMeta.title}>
           {#each plot2dMeta.yTicks as t}
             {@const y = px2Y(t)}
             <line x1={PAD2.l} y1={y} x2={W2 - PAD2.r} y2={y} class="gridline" />
@@ -1877,8 +1921,8 @@
               {opacity}
               onmouseenter={() => { if (!c.exiting) hoveredLangId = c.lang.id }}
               onmouseleave={() => { if (hoveredLangId === c.lang.id) hoveredLangId = null }}
-              onclick={() => { if (!c.exiting) pinnedLangId = c.lang.id }}
-              onkeydown={ev => { if (!c.exiting && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); pinnedLangId = c.lang.id } }}
+              onclick={() => { if (!c.exiting) pinLanguage(c.lang.id) }}
+              onkeydown={ev => { if (!c.exiting && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); pinLanguage(c.lang.id) } }}
             >
               {#if c.pts.length > 1}
                 <polyline
@@ -1936,7 +1980,7 @@
         </svg>
 
       {:else if plotMode === 'profile'}
-        <svg class="plot-svg" viewBox={`0 0 ${W2} ${H2}`} role="img" aria-label="Multi-Axis Capability Profile">
+        <svg class="plot-svg" onclickcapture={inspectTap} viewBox={`0 0 ${W2} ${H2}`} role="img" aria-label="Multi-Axis Capability Profile">
           {#each [0, 25, 50, 75, 100] as yv}
             {@const y = profY(yv)}
             <line x1={phone.current ? 31 : PAD2.l} y1={y} x2={W2 - PAD2.r} y2={y} class="gridline" />
@@ -1964,8 +2008,8 @@
               opacity={op}
               onmouseenter={() => (hoveredLangId = tr.lang.id)}
               onmouseleave={() => { if (hoveredLangId === tr.lang.id) hoveredLangId = null }}
-              onclick={() => (pinnedLangId = tr.lang.id)}
-              onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pinnedLangId = tr.lang.id } }}
+              onclick={() => pinLanguage(tr.lang.id)}
+              onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pinLanguage(tr.lang.id) } }}
             >
               {#each tr.segments as seg}
                 {#if seg.length > 1}
@@ -2017,6 +2061,7 @@
           viewBox={phone.current ? "72 -62 516 505" : "0 -44 660 465"}
           role="application"
           aria-label="Interactive 3D Pareto cube of Numeric Gzipped Code Size, Working-Set RAM, and Speed"
+          onclickcapture={inspectTap}
           onpointerdown={on3dDown}
           onpointermove={on3dMove}
           onpointerup={on3dUp}
@@ -2048,8 +2093,8 @@
               aria-label={`Pin ${p.lang.label}`}
               onmouseenter={() => (hoveredLangId = p.lang.id)}
               onmouseleave={() => { if (hoveredLangId === p.lang.id) hoveredLangId = null }}
-              onclick={ev => { ev.stopPropagation(); pinnedLangId = p.lang.id }}
-              onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pinnedLangId = p.lang.id } }}
+              onclick={ev => { ev.stopPropagation(); pinLanguage(p.lang.id) }}
+              onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pinLanguage(p.lang.id) } }}
             >
               <line
                 x1={p.x}
@@ -2138,11 +2183,16 @@
               type="button"
               class="inline-ev-btn"
               title="Toggle Disp (goal) target on the plot and scorecard"
-              onclick={() => (showIdeal = !showIdeal)}
+              onclick={() => { showIdeal = !showIdeal; pushUrlState() }}
             >{showIdeal ? 'Hide' : 'Show'}</button>
           </div>
         {/if}
       </div>
+
+      {#if nearby.length}
+        <NearbyLanguages languages={nearby} selected={pinnedLang?.id} readout={focusReadout}
+          onPick={pinLanguage} onDismiss={() => (nearby = [])} />
+      {/if}
 
       {#if focusLang}
         <div class="focus-bar mono">
@@ -2160,7 +2210,7 @@
       <div class="rank-top">
         {#if !activeBenchmark && plotMode === '2d'}
           <label>Rank by
-            <select value={effRankSort} onchange={ev => (rankSortMode = ev.currentTarget.value as typeof effRankSort)}>
+            <select value={effRankSort} onchange={ev => { rankSortMode = ev.currentTarget.value as typeof effRankSort; pushUrlState() }}>
               <option value="y">{ySpec.title}</option>
               <option value="combined">Both axes · average</option>
               <option value="x">{xSpec.title}</option>
@@ -2186,8 +2236,8 @@
             tabindex="0"
             onmouseenter={() => (hoveredLangId = l.id)}
             onmouseleave={() => { if (hoveredLangId === l.id) hoveredLangId = null }}
-            onclick={() => (pinnedLangId = l.id)}
-            onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pinnedLangId = l.id } }}
+            onclick={() => pinLanguage(l.id)}
+            onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pinLanguage(l.id) } }}
           >
             <span class="mono muted">{idx + 1}</span>
             <div class="rank-mid">
@@ -2246,7 +2296,7 @@
       onSelectBenchmark={pickBenchmark}
       onClearBenchmark={() => pickBenchmark('')}
       onHoverLang={id => (hoveredLangId = id)}
-      onPinLang={id => (pinnedLangId = id)}
+      onPinLang={pinLanguage}
       onOpenCode={t => (codeModalTarget = t)}
       onScrollToPlot={scrollToPlot}
     />
@@ -2318,7 +2368,7 @@
                   class:ideal-row={l.isIdeal}
                   class:sel-row={pinnedLang?.id === l.id}
                   onmouseenter={() => (hoveredLangId = l.id)}
-                  onclick={() => (pinnedLangId = l.id)}
+                  onclick={() => pinLanguage(l.id)}
                 >
                   <td>
                     <span class="sc-lang-cell">
@@ -2616,6 +2666,7 @@
     margin-bottom: 0.32rem;
     min-height: 48px;
   }
+  .plot-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.4rem; align-items: start; }
   .plot-title { min-height: 24px; font-size: 0.98rem; letter-spacing: -0.02em; font-weight: 600; color: var(--fg); display: flex; align-items: center; flex-wrap: wrap; }
   .plot-hint {
     font-size: 0.79rem;
@@ -2638,7 +2689,7 @@
   .mini-btn:hover { color: var(--fg); border-color: var(--border-strong); }
   .mini-btn.active { color: var(--fg); border-color: var(--accent); font-weight: 600; }
 
-  .plot-svg { display: block; width: 100%; height: auto; }
+  .plot-svg { display: block; width: 100%; height: auto; -webkit-tap-highlight-color: transparent; }
   .plot-3d { max-height: 415px; cursor: grab; touch-action: none; user-select: none; }
   .plot-3d.grabbing { cursor: grabbing; }
   .gridline { stroke: var(--border); stroke-dasharray: 3 4; }
@@ -2697,7 +2748,7 @@
   @media (max-width: 620px) {
     .studio-grid { gap: 0.65rem; }
     .plot-panel { padding: 0.6rem; }
-    .plot-title { font-size: 0.92rem; }
+    .plot-title { font-size: 0.92rem; display: block; text-wrap: balance; }
     .plot-hint { font-size: 0.75rem; display: block; }
     .plot-svg { max-height: 365px; }
     .ax-tick, .pt-lbl { font-size: 11.5px; }
