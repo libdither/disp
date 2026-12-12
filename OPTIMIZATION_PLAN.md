@@ -145,6 +145,58 @@ selected code is exercised and continues search from it. Test the failure
 path too. A forced rebuild or deliberately weakened starting point is a
 useful fixture, insufficient evidence of improvement over the normal build.
 
+### Running the first experiment
+
+On Linux x86-64, build the ordinary compiler and run its acceptance checks
+from the repository root. Use a **new private store** for a new source tree.
+The following commands only change the compiler in the experiment's store.
+
+    scripts/bootstrap.sh --verify-fixpoint
+    scripts/capped.sh python scripts/native-check.py bin/disp-native
+    store=$(mktemp -d)
+    DISP_TIMEOUT=1200 scripts/capped.sh python scripts/native-generation.py --compiler bin/disp-native --store "$store"
+
+The compiler can already reuse the result of a pure, single-argument
+operation. The search enables this for one additional hot operation per
+generation. It ranks eligible operations by cycles on the frontend lint
+workload. Two other directories, tools and flywheel, are reserved for
+evaluation. The driver requires all of the following.
+
+* A byte comparison against the incumbent allows exactly one dispatch
+  policy bit to change. Instructions, roots and constants stay identical.
+  The successor must reproduce itself and match the incumbent's core tests.
+* Both held-out workloads must exercise the change and produce identical
+  output. For each, the median ratio of successor time to incumbent time
+  must be at most 0.95, with four wins in five alternating pairs.
+* The projected savings over 1,000 repetitions of the combined workload
+  must cover the search. Set `--expected-uses` before the run to change
+  this assumption. This measures a lint workload, not overall compiler speed.
+
+Inspect `$store/active/manifest.json` and the winner's `experiment.json`.
+The following commands run another search from the active compiler and
+then restore its parent. A rejected trial returns a failure status and
+leaves the active link alone. Its observations under `rejected/` keep
+the next search from proposing the same change to that parent.
+
+    DISP_TIMEOUT=1200 scripts/capped.sh python scripts/native-generation.py --store "$store"
+    python scripts/native-generation.py --store "$store" --rollback
+
+The Python driver is temporary measurement and publication tooling.
+It trusts the initial compiler and the runtime's tree equality and cache
+invalidation. The byte comparison covers only this policy change. General
+code replacement still needs the separate extraction and translation
+checks in the optimizer. The CLI can stage a rebuilt executable but never
+publishes that executable as a measured improvement on its own.
+
+For diagnostics, `DISP_TEST_PROFILE=1` reports per-test timestamps on
+stderr. `DISP_ELF_PROFILE=1` writes little-endian 64-bit counters to file
+descriptor 3. The first four are emergency sweeps, copying collections,
+peak live nodes observed at collection and cache hits. Each compiler view
+then reports successful executions, inclusive cycles, bump allocations
+and traps. Recycled slots are excluded from the allocation count. Disable
+both options for timings. The library job in the manual Tests workflow
+runs every library suite in a separate process spread across 12 shards.
+
 ### C. Retire the TypeScript optimizer
 
 Move all automatic compilation callers onto the same extraction and

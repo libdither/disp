@@ -35,11 +35,12 @@ run_capped() {
 }
 
 echo "==> [1/2] Building lean Rust disp-boot (release)..."
-run_capped 6G 240 cargo build --release --manifest-path boot/disp-boot/Cargo.toml
+TARGET_DIR="${CARGO_TARGET_DIR:-boot/disp-boot/target}"
+run_capped 6G 240 cargo build --locked --release --manifest-path boot/disp-boot/Cargo.toml --target-dir "$TARGET_DIR"
 
 mkdir -p "$(dirname "$OUT")"
 echo "==> [2/2] Bootstrapping standalone ELF64 $OUT..."
-run_capped 6G 420 ./boot/disp-boot/target/release/disp-boot bootstrap -o "$OUT"
+run_capped 6G 420 "$TARGET_DIR/release/disp-boot" bootstrap -o "$OUT"
 chmod +x "$OUT"
 ls -lh "$OUT"
 
