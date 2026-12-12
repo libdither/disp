@@ -1161,6 +1161,17 @@ impl Arena {
         max_ops: u64,
         step_budget: i64,
     ) -> Result<DispIoExecResult, IoError> {
+        self.exec_disp_io_with_interval(root, host, max_ops, step_budget, 8 << 20)
+    }
+
+    pub(crate) fn exec_disp_io_with_interval<H: IoHost>(
+        &mut self,
+        root: u32,
+        host: &mut H,
+        max_ops: u64,
+        step_budget: i64,
+        interval: u32,
+    ) -> Result<DispIoExecResult, IoError> {
         let str_pure = self.encode_disp_string("Pure");
         let str_op = self.encode_disp_string("Op");
         let unit = self.fork(LEAF_ID, LEAF_ID);
@@ -1169,6 +1180,11 @@ impl Arena {
             self.fork(lbl, LEAF_ID)
         };
 
+        // Preserve the caller's handles and the labels above. Reuse the same boundary
+        // at every tick so a continuation kept once can die at a later tick.
+        let base = self.node_count();
+        let can_collect = self.free_count() == 0;
+        let mut next_gc = base.saturating_add(interval);
         let mut cur = root;
         let mut performed = 0u64;
         let mut budget = step_budget;
@@ -1325,8 +1341,14 @@ impl Arena {
                 // Randomness
                 ("Rand", "u64") => host.random_u64().map(|v| self.encode_disp_string(&v.to_string())),
 
-                // GC hint from long-running pure-Disp loops; this arena has no incremental collector.
-                ("Runtime", "gc_tick") => Ok(unit),
+                ("Runtime", "gc_tick") => {
+                    let live = self.node_count() - self.free_count();
+                    if can_collect && live >= next_gc {
+                        self.reclaim_since(base, &[k]);
+                        next_gc = (self.node_count() - self.free_count()).saturating_add(interval);
+                    }
+                    Ok(unit)
+                }
 
                 // Self-hosting runtime ops: emit portable DAG image or pack a standalone executable binary
                 ("Runtime", "dump_dag") => {

@@ -2017,6 +2017,42 @@ fn wasm_eval_batch_parallel_parity() {
 }
 
 #[test]
+fn io_ticks_keep_the_continuation_and_reclaim_discarded_input() {
+    use crate::io::MemoryIoHost;
+
+    fn run(interval: u32) -> u32 {
+        let mut a = Arena::new();
+        let prior = a.encode_disp_string("caller handle");
+        let pure = a.encode_disp_string("Pure");
+        let op = a.encode_disp_string("Op");
+        let io = a.encode_disp_string("IO");
+        let line = a.encode_disp_string("read_line");
+        let read = a.fork(io, line);
+        let runtime = a.encode_disp_string("Runtime");
+        let gc = a.encode_disp_string("gc_tick");
+        let tick = a.fork(runtime, gc);
+        let unit = a.fork(LEAF_ID, LEAF_ID);
+        let pair = |l, r| ap2(Tr(LEAF_ID), l, r);
+        let request = |tag, k| pair(Tr(op), pair(Tr(tag), pair(Tr(unit), k)));
+        let mut body = pair(Tr(pure), Var("saved"));
+        for _ in 0..3 {
+            body = request(tick, lam("_", body));
+            body = request(read, lam("_", body));
+        }
+        let root = compile(&mut a, request(read, lam("saved", body)));
+        let mut host = MemoryIoHost::default();
+        host.stdin_lines = vec!["live".into(), "a".repeat(1600), "b".repeat(1600), "c".repeat(1600)];
+        let result = a.exec_disp_io_with_interval(root, &mut host, 7, 1 << 30, interval).unwrap();
+        assert_eq!(result.performed, 7);
+        assert_eq!(a.decode_disp_string(result.exit_tree).as_deref(), Some("live"));
+        assert_eq!(a.decode_disp_string(prior).as_deref(), Some("caller handle"));
+        a.node_count() - a.free_count()
+    }
+
+    assert!(run(1) + 3 * 1600 <= run(u32::MAX));
+}
+
+#[test]
 fn rust_io_executor_memory_capabilities_os_and_replay() {
     use crate::io::{
         is_path_within_roots, normalize_virtual_path, CapabilityGuardedHost, IoCapabilities,
