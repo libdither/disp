@@ -15,21 +15,8 @@ raw open use raw "../raw_util.disp"
 
 // ---- 1. Character, string & pattern helpers
 
-raw let rec escape_str_chars := {cs} =>
-	if (cs == []) { [] }
-	else {
-		let c := cs.head
-		let rest := escape_str_chars(cs.tail)
-		if (c == 92) { [92, 92, ...rest] }
-		else if (c == 34) { [92, 34, ...rest] }
-		else if (c == 10) { [92, 110, ...rest] }
-		else if (c == 9) { [92, 116, ...rest] }
-		else if (c == 13) { [92, 114, ...rest] }
-		else if (c == 0) { [92, 48, ...rest] }
-		else { [c, ...rest] }
-	}
-
-raw let quote_str := {s} => [34, ...escape_str_chars(s)] ++ [34]
+// String tokens are verbatim. Backslashes and newlines round-trip unchanged.
+raw let quote_str := {s} => [34, ...s] ++ [34]
 
 raw let rec join_comma_strs := {xs} =>
 	if (xs == []) { [] }
@@ -89,6 +76,14 @@ raw let rec pretty_go := {mode, x} =>
 			} else {
 				pretty_go(8, f) ++ "(" ++ pretty_go(0, arg_e) ++ ")"
 			}
+		} else if (tag == "Try") {
+			pretty_go(8, pay.snd) ++ "?"
+		} else if (tag == "TypedLam") {
+			let (nm, ty, b) := pay
+			"{" ++ nm ++ " : " ++ pretty_go(0, ty) ++ "} => " ++ pretty_go(0, b)
+		} else if (tag == "TypedLet") {
+			let (nm, ty, v, b) := pay
+			"{ let " ++ nm ++ " : " ++ pretty_go(0, ty) ++ " := " ++ pretty_go(0, v) ++ "; " ++ pretty_go(0, b) ++ " }"
 		} else if (tag == "Lam") {
 			let (nm, b) := pay
 			"{" ++ nm ++ "} => " ++ pretty_go(0, b)
@@ -292,8 +287,8 @@ raw rec pretty_front_items :: {items : List(Tree)} -> Tree :=>
 				"impl " ++ ns_nm ++ " {" ++ nl ++ pretty_front_items(its) ++ nl ++ "}"
 			} else if (tag == "RecordDecl") {
 				let (ctor_nm, tf) := pay
-				let (ty_nm, fnames) := tf
-				"record " ++ ctor_nm ++ " :: {" ++ join_comma_strs(fnames) ++ "} -> " ++ ty_nm
+				let (ty_nm, ps) := tf
+				"record " ++ ctor_nm ++ " :: {" ++ pretty_go(3, ps) ++ "} -> " ++ ty_nm
 			} else if (tag == "Open") {
 				"open " ++ pretty_go(0, pay)
 			} else if (tag == "Export") {

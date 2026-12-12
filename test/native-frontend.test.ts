@@ -341,6 +341,20 @@ describe("Native Disp Frontend (Phases A–E)", () => {
       expect(treeEq(session, cstTree!, d.tree), `DISPCST bit-for-bit match on '${d.name}'`).toBe(true)
     }
 
+    const sugarPath = resolve("inline-local-binding.disp")
+    const sugar = [
+      'raw open use raw "lib/prelude.disp"',
+      "raw typed := {x : Tree} => x",
+      "raw nested := {x} => { let rec local := {z} => z; local(x) }",
+      'raw text := "one\\two\nthree"',
+    ].join("\n")
+    const local = runNativeSource(rt, sugar, sugarPath, { raw: true })
+    const exports = parseProgram(sugar, sugarPath, { session }).filter(d => d.kind === "Def")
+    expect(exports.map(d => d.name)).toEqual(["typed", "nested", "text"])
+    for (const d of exports) {
+      expect(treeEq(session, local.exports.get(d.name)!, d.tree), d.name).toBe(true)
+    }
+
     // 2. Checked annotation triggers `NeedVerify` callback
     const verifiedNames: string[] = []
     const annRes = runNativeSource(rt, "T := t\nid : T := {x} => x\n", resolve("inline-ann.disp"), {

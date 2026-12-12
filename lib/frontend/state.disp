@@ -21,6 +21,36 @@ raw st_append :: {xs : List(Tree), ys : List(Tree)} -> List(Tree) :=> raw_append
 raw st_lookup :: {alist : List(Tree), k : Tree} -> Tree :=> raw_assoc_lookup(alist, k)
 raw st_mem :: {xs : List(Tree), x : Tree} -> Bool :=> raw_mem(xs, x)
 
+// Closed trees matching core/sym_machine.disp. Never call an ambient cut by name alone.
+raw let st_cut_apply := {x, p} => p.snd(x)
+raw let st_cut := {T, f} => seal(st_cut_apply, pair(T, f))
+
+raw st_pinned_cut :: {bindings : List(Tree)} -> Tree :=> {
+	let named := st_lookup(bindings, "b_as")
+	let cut := if (is_stem(named)) { named } else { st_lookup(bindings, "as") }
+	if (cut == t(st_cut) && st_lookup(bindings, "b_as_apply") == t(st_cut_apply)) { cut } else { t }
+}
+
+// Raw and checked imports can expose the same guarded definition with
+// different automatic cuts. Strip only the pinned seal, at any depth.
+raw let st_cut_body := {x} =>
+	if (is_fork(x) && x.fst == t(st_cut_apply) && is_fork(x.snd)) {
+		let (head, payload) := x.snd
+		if (is_leaf(head) && is_fork(payload)) { t(payload.snd) } else { t }
+	} else { t }
+
+raw rec st_same_mod_cuts :: {a : Tree, b : Tree} -> Bool :=>
+	if (a == b) { true }
+	else {
+		let ca := st_cut_body(a)
+		let cb := st_cut_body(b)
+		if (is_stem(ca)) { st_same_mod_cuts(ca.fst, b) }
+		else if (is_stem(cb)) { st_same_mod_cuts(a, cb.fst) }
+		else if (is_stem(a) && is_stem(b)) { st_same_mod_cuts(a.fst, b.fst) }
+		else if (is_fork(a) && is_fork(b)) { st_same_mod_cuts(a.fst, b.fst) && st_same_mod_cuts(a.snd, b.snd) }
+		else { false }
+	}
+
 /// Prepend all entries from `src` (in order so `src`'s later entries win on lookup) onto `dst`.
 raw rec st_splice_bindings :: {src : List(Tree), dst : List(Tree)} -> List(Tree) :=>
 	if (src.is_nil) { dst }

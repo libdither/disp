@@ -1,0 +1,31 @@
+// Check the connection between a live definition and the optimized first-order module.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, max-line-length)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../frontend/bracket.disp"
+raw open use "../wasm/fo_compiler.disp"
+
+raw let grounds_tree := {handle, cir} => {
+	let r := cir_core_to_tree_checked(cir)
+	r.fst == "Ok" && r.snd == handle
+}
+
+raw let rec grounds_map := {known} =>
+	if (known.is_nil) { true }
+	else { grounds_tree(known.head.fst, known.head.snd) && grounds_map(known.tail) }
+
+/// Check the entry and all resolved references before trusting either structural verifier.
+raw certify_extraction := {handle, extraction} => {
+	let (code, opt, provenance) := extraction
+	let (known, peers, specs, cut, fns, remap) := provenance
+	let (_, _, entry) := code
+	if (fns.is_nil || not(is_zero(entry))) { pair("Err", "invalid entry") }
+	else {
+		let (kind, source, _) := fns.head
+		if (kind != "Top" || not(grounds_tree(handle, source))) { pair("Err", "entry tree mismatch") }
+		else if (not(grounds_map(known))) { pair("Err", "dependency tree mismatch") }
+		else if (Fo.verify_core_mod(known, peers, specs, cut, fns, code) != true) { pair("Err", "unverified extraction") }
+		else if (Fo.verify_opt_mod(code, opt, remap) != true) { pair("Err", "unverified rewrite") }
+		else { pair("Ok", opt) }
+	}
+}
