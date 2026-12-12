@@ -210,10 +210,9 @@ export function populateProfileGuidedProofViews(
     })
     if (comp.ok) {
       const xferMemo = new Map<number, number>()
-      const verifiedHandles = new Set<number>()
       for (const def of compiled) {
         if (!def.provenance) continue
-        const st = verifyAutoCompiledDefStructural(s, certSess, harness, def, coreByHandle, xferMemo, verifiedHandles)
+        const st = verifyAutoCompiledDefStructural(s, certSess, harness, def, coreByHandle, xferMemo)
         if (st.ok) certVerdicts.set(def.name, true)
       }
     }
@@ -314,7 +313,7 @@ export function benchmarkProofCheckingAcceleration(
     if (warmKernel) {
       // Load kernel prelude once (amortizing kernel elaboration & JIT compile across the session,
       // matching how `disp.test.ts` and multi-file checks reuse one kernel session).
-      parseProgram(`open use "${resolve("lib/kernel/prelude.disp")}"\n`, resolve("_proof_accel_prelude.disp"), {
+      parseProgram(`open use "${resolve("lib/surface.disp")}"\n`, resolve("_proof_accel_prelude.disp"), {
         session: s as unknown as Session<Tree>,
         onItem: installer?.onParseItem,
       })

@@ -119,7 +119,6 @@ export function autoOptimizeModule(
   const moduleOps = (m: WModule) => m.fns.reduce((sum, f) => sum + instrCount(f), 0)
   const hashMemo = new Map<number, string>()
   const xferMemo = new Map<number, number>()
-  const verifiedHandles = new Set<number>()
   const entries: AutoOptEntry[] = []
   let kernelCertifiedCount = 0
 
@@ -213,7 +212,7 @@ export function autoOptimizeModule(
     let verifiedByKernelHash: string | undefined
 
     if (opts.certifyInKernel && compilerCertified && certSess && harness && provenanceIntact && def.provenance) {
-      const st = verifyAutoCompiledDefStructural(s, certSess, harness, def, coreByHandle, xferMemo, verifiedHandles)
+      const st = verifyAutoCompiledDefStructural(s, certSess, harness, def, coreByHandle, xferMemo)
       if (st.ok) {
         proofKind = "kernel-certified"
         certName = `AutoOpt.Fo.verify(${def.name})`
@@ -307,10 +306,10 @@ export function benchmarkSpecVsHandOptVsAuto(opts: {
       ? createOptInstaller(s as unknown as Session<Tree>, { objective: "x86-latency", storeDir: opts.store.dir })
       : undefined
     const header = mode === "handOpt"
-      ? `open use "${resolve("lib/kernel/prelude.disp")}"\nopen use "${handOptAbs}"\n`
+      ? `open use "${resolve("lib/surface.disp")}"\nopen use "${handOptAbs}"\n`
       : rawSpec
         ? `open use raw "${resolve("lib/prelude.disp")}"\nopen use raw "${specAbs}"\n`
-        : `open use "${resolve("lib/kernel/prelude.disp")}"\nopen use "${specAbs}"\n`
+        : `open use "${resolve("lib/surface.disp")}"\nopen use "${specAbs}"\n`
     const body = opts.workloads
       .map((w, i) => `_w${i} := {arg} => ${w.expr}`)
       .join("\n")

@@ -469,7 +469,6 @@ describe("Native Disp Frontend (Phases A–E)", () => {
         { file: resolve("lib/frontend/module.disp"), fns: ["front_step"], certify: ["front_step"] },
       ]
       const xferMemo = new Map<number, number>()
-      const verifiedHandleCache = new Set<string>()
       let sharedFrontend: ReturnType<typeof pureCompileDispFiles>["frontend"] | undefined
       for (const t of targets) {
         const res = pureCompileDispFiles(compSess, [t.file], {
@@ -484,7 +483,6 @@ describe("Native Disp Frontend (Phases A–E)", () => {
           if (!certifySet.has(fn.name)) continue
           const cv = verifyPureWasmStructural(compSess, certSess, harness, fn, {
             xferMemo,
-            verifiedHandleCache,
           })
           expect(cv.ok, `kernel-certified ${fn.name}: ${cv.ok ? "ok" : cv.stage}`).toBe(true)
           expect(cv.certKind).toBe("kernel-certified")

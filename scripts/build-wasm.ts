@@ -108,7 +108,6 @@ let certifiedU64Ops: ReadonlySet<string> = new Set()
 let listHandles: ReturnType<typeof resolveListHandles> | undefined
 let natHandles: ReturnType<typeof resolveNatHandles> | undefined
 const xferMemo = new Map<number, number>()
-const verifiedHandleCache = new Set<number>()
 
 if (certify) {
   certSess = wasmEvalBackend.createSession({ strictKernel: true })
@@ -181,7 +180,6 @@ for (const def of compiled) {
       listHandles,
       natHandles,
       xferMemo,
-      verifiedHandleCache,
     })
     if (cv.ok) {
       proofKind = "kernel-certified"

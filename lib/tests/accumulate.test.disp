@@ -1,0 +1,36 @@
+// lint-allow-file(no-tree-type, no-raw-tag-pair)
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../flywheel/accumulate.disp"
+open use raw "../flywheel/cert.disp"
+open use "../wasm/fo_compiler.disp"
+
+let xs := pair("Var", 0)
+let ys := pair("Var", 1)
+let hd := pair("Fst", xs)
+let tl := pair("Snd", xs)
+let nil := pair("Leaf", t)
+let empty := ("IsTag", 0, xs)
+let recur := ("Call", 0, [tl])
+let unary := {step} => ("FoFn", pair(1, 0), ("If", empty, nil, step))
+let count := ("FoMod", [unary(("Fork", nil, recur))], 0)
+let append_fn := ("FoFn", pair(2, 0), ("If", empty, ys, ("Fork", hd, ("Call", 1, [tl, ys]))))
+let reverse := {elem, helper} => {
+	let step := ("Call", 1, [recur, ("Fork", elem, nil)])
+	("FoMod", [unary(step), helper], 0)
+}
+let rev := reverse(hd, append_fn)
+let lengths := fw_accumulator_candidates(count)
+let reversals := fw_accumulator_candidates(rev)
+let verify := fw_verify_replacement(Fo.verify_opt_mod)
+
+test lengths.head.fst = "accumulate-length"
+test reversals.head.fst = "accumulate-reverse"
+test verify(count, lengths.head.snd) = true
+test verify(rev, reversals.head.snd) = true
+test verify(count, reversals.head.snd) = false
+test verify(reverse(pair("Const", "__CERT_HD__"), append_fn), reversals.head.snd) = false
+test fw_accumulator_candidates(reverse(hd, unary(xs))) = []
+test fw_accumulator_candidates(reverse(tl, append_fn)) = []
+test fw_accumulator_candidates(("FoMod", [unary(("Fork", hd, recur))], 0)) = []
+test fw_accumulator_candidates(reversals.head.snd) = []

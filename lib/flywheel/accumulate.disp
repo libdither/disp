@@ -1,0 +1,54 @@
+// lint-allow-file(no-tree-type, no-raw-tag-pair)
+raw open use raw "../prelude.disp"
+raw open use raw "../nat.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "cert.disp"
+
+/// Move the work after a recursive call into a second parameter.
+raw let accumulator_loop := {elem} => {
+	let xs := pair("Var", 0)
+	let acc := pair("Var", 1)
+	let start := ("Call", 1, [xs, pair("Leaf", t)])
+	let step := ("Call", 1, [pair("Snd", xs), ("Fork", elem, acc)])
+	let loop := ("If", ("IsTag", 0, xs), acc, step)
+	[("FoFn", pair(1, 0), start), ("FoFn", pair(2, 0), loop)]
+}
+
+raw let propose_loop := {fns, entry, step} => {
+	let (op, payload) := step
+	if (op == "Call") {
+		let (_, args) := payload
+		if (raw_len(args) != 2) { [] }
+		else {
+			let (tag, elem, _) := args.tail.head
+			let loop := accumulator_loop(elem)
+			if (tag == "Fork" && cert_verify_rev_acc(fns, entry, loop, 0)) {
+				[pair("accumulate-reverse", ("FoMod", loop, 0))]
+			} else { [] }
+		}
+	} else {
+		let loop := accumulator_loop(pair("Leaf", t))
+		if (cert_verify_len_acc(fns, entry, loop, 0)) {
+			[pair("accumulate-length", ("FoMod", loop, 0))]
+		} else { [] }
+	}
+}
+
+/// Recognize counting and append-based reversal by structure, independent of definition names.
+raw fw_accumulator_candidates := {base} => {
+	let (tag, fns, entry) := base
+	if (tag != "FoMod" || not(nat_lt(entry, raw_len(fns)))) { [] }
+	else {
+		let (fn_tag, hdr, body) := raw_nth(fns, entry)
+		if (fn_tag != "FoFn" || hdr.fst != 1) { [] }
+		else {
+			let m := cert_match_nil_branch(0, body)
+			if (m.fst != "Some") { [] }
+			else {
+				let (_, step, _, _) := m.snd
+				propose_loop(fns, entry, step)
+			}
+		}
+	}
+}
