@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { mount, unmount } from 'svelte'
+  import ReadOnlySyntaxPicker from '$lib/components/ReadOnlySyntaxPicker.svelte'
   import { goto } from '$app/navigation'
   import { base } from '$app/paths'
   import AxisIcon from '$lib/langs/AxisIcon.svelte'
@@ -8,6 +10,20 @@
   import type { PageData } from './$types'
 
   let { data }: { data: PageData } = $props()
+
+  function enhanceDisp(node: HTMLElement) {
+    const pickers = Array.from(node.querySelectorAll('code.lang-disp'), code => {
+      const badge = code.closest('.code-wrap')?.querySelector('.code-lang')
+      if (!badge) return
+      const source = code.textContent ?? ''
+      badge.textContent = ''
+      return mount(ReadOnlySyntaxPicker, {
+        target: badge,
+        props: { source, onChange: (text: string | null) => code.textContent = text ?? source }
+      })
+    })
+    return { destroy: () => pickers.forEach(picker => { if (picker) void unmount(picker) }) }
+  }
 
   const article = $derived(data.article)
   const lang = $derived(article.lang)
@@ -205,9 +221,11 @@
         </dl>
       {/if}
 
-      <div class="prose">
-        {@html article.leadHtml}
-      </div>
+      {#key article.leadHtml}
+        <div class="prose" use:enhanceDisp>
+          {@html article.leadHtml}
+        </div>
+      {/key}
 
       {#if article.scorecard && lang}
         <section class="sc-section" aria-labelledby="scorecard">
@@ -249,9 +267,11 @@
       {/if}
 
       {#if article.afterHtml}
-        <div class="prose">
-          {@html article.afterHtml}
-        </div>
+        {#key article.afterHtml}
+          <div class="prose" use:enhanceDisp>
+            {@html article.afterHtml}
+          </div>
+        {/key}
       {/if}
 
       {#if article.references.length}
@@ -763,6 +783,7 @@
     letter-spacing: 0.04em;
     color: var(--fg-faint);
   }
+  .prose :global(.code-wrap:has(.lang-disp) pre) { padding-top: 2.5rem; }
   .prose :global(pre) {
     margin: 0;
     padding: 0.85rem 1rem;

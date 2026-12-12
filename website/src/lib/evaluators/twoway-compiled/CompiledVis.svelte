@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WheelPicker from '$lib/components/WheelPicker.svelte'
   // The compiled net of a two-way program (net.ts), drawn as the tree it is: the program's nodes laid
   // out from the top, each run (a value's top, or a head or reader in the middle of a step) drawn on the
   // wire it sits on with its value hanging beside it. A tick on each node marks its principal port, so
@@ -368,9 +369,8 @@
 
 <div class="cvis">
   <div class="row">
-    <select value={preset} onchange={(e) => pick(+e.currentTarget.value)} aria-label="example">
-      {#each EXAMPLES as ex, i}<option value={i}>{ex.name}</option>{/each}
-    </select>
+    <WheelPicker ariaLabel="Example" value={preset}
+      items={EXAMPLES.map((ex, id) => ({ id, label: ex.name }))} onSelect={pick} />
     <input class="prog" spellcheck="false" bind:value={progSrc} onkeydown={(e) => e.key === "Enter" && loadRun()} aria-label="program" />
     <span class="on">on</span>
     <input class="inp" spellcheck="false" bind:value={inputSrc} onkeydown={(e) => e.key === "Enter" && loadRun()} aria-label="input" />
@@ -594,7 +594,6 @@
     width: 11rem;
   }
   .row input,
-  .row select,
   .row button {
     font: inherit;
     font-family: var(--font-mono);

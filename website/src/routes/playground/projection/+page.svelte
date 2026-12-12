@@ -1145,6 +1145,9 @@ test apply_twice(succ, 3) = 5
     border-bottom: 1px solid var(--border);
     font-size: 0.75rem;
   }
+  @media (max-width: 580px) {
+    .wb-pane-hd, .wb-pane-title { flex-wrap: wrap; }
+  }
   .wb-pane-title {
     font-weight: 600;
     display: inline-flex;
@@ -1254,11 +1257,11 @@ test apply_twice(succ, 3) = 5
     display: flex;
     flex-direction: column;
     gap: 0.35rem;
-    min-width: 17rem;
+    min-width: min(100%, 17rem);
   }
   .wb-inspect-col.grow {
     flex: 1;
-    min-width: 20rem;
+    min-width: min(100%, 20rem);
   }
   .wb-inspect-hd {
     display: flex;

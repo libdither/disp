@@ -3,17 +3,16 @@
   import { base } from "$app/paths";
   import TreeRules from "$lib/components/TreeRules.svelte";
   import SyntaxCarousel from "$lib/components/SyntaxCarousel.svelte";
-  import SyntaxWheelChip, {
+  import WheelPicker, {
     type WheelChipItem,
-  } from "$lib/playground/SyntaxWheelChip.svelte";
+  } from "$lib/components/WheelPicker.svelte";
   import {
     HOMEPAGE_PRESETS,
-    HOMEPAGE_SYNTAX_ORDER,
     type HomepagePresetId,
     type PerfAnnotMode,
   } from "$lib/disp/homepage-presets";
   import { encodeShared } from "$lib/disp/share";
-  import { tokenizeViewLine, type SyntaxViewId } from "$lib/editor/syntax-view";
+  import { SYNTAX_VIEW_ORDER, tokenizeViewLine, type SyntaxViewId } from "$lib/editor/syntax-view";
   import {
     createContinuousMorphOverlay,
     measureProjectedViewOffscreen,
@@ -25,10 +24,8 @@
   const REPO = "https://github.com/libdither/disp";
   const CLONE_CMD = `git clone ${REPO} && cd disp && npm i && npm test`;
 
-  type HomeSyntax = (typeof HOMEPAGE_SYNTAX_ORDER)[number];
-
   let activePresetId = $state<HomepagePresetId>("types-effects");
-  let activeSyntax = $state<HomeSyntax>("disp");
+  let activeSyntax = $state<SyntaxViewId>("disp");
   let perfMode = $state<PerfAnnotMode>("opt");
 
   const presetItems: readonly WheelChipItem<HomepagePresetId>[] =
@@ -45,7 +42,7 @@
   const activeLines = $derived(activeText.split("\n"));
   const presetMaxLines = $derived(
     Math.max(
-      ...HOMEPAGE_SYNTAX_ORDER.map((s) => activePreset.views[s].split("\n").length),
+      ...SYNTAX_VIEW_ORDER.map((s) => activePreset.views[s].split("\n").length),
     ),
   );
   const activePerfEntries = $derived(
@@ -56,17 +53,18 @@
         ),
   );
 
-  let playgroundHref = $state(`${base}/playground/?example=showcase`);
+  let shareHash = $state("");
+  const playgroundHref = $derived(
+    `${base}/playground/?syntax=${activeSyntax}` +
+    (activePreset.exampleId ? `&example=${activePreset.exampleId}` : shareHash)
+  );
   $effect(() => {
     const preset = activePreset;
-    if (preset.exampleId) {
-      playgroundHref = `${base}/playground/?example=${preset.exampleId}`;
-      return;
-    }
+    shareHash = "";
+    if (preset.exampleId) return;
     let cancelled = false;
-    playgroundHref = `${base}/playground/`;
     void encodeShared(preset.views.disp).then((hash) => {
-      if (!cancelled) playgroundHref = `${base}/playground/#${hash}`;
+      if (!cancelled) shareHash = `#${hash}`;
     });
     return () => {
       cancelled = true;
@@ -93,7 +91,7 @@
     if (!codeStageEl || !codeLinesEl) return false;
     stopMorph();
     const snaps: ViewMorphSnapshot[] = [];
-    for (const syn of HOMEPAGE_SYNTAX_ORDER) {
+    for (const syn of SYNTAX_VIEW_ORDER) {
       snaps.push(
         measureProjectedViewOffscreen(
           codeLinesEl,
@@ -126,14 +124,14 @@
   }
 
   function handleSyntaxScrubEnd(target: SyntaxViewId) {
-    activeSyntax = target as HomeSyntax;
+    activeSyntax = target;
     scrubOverlay?.destroy();
     scrubOverlay = null;
     scrubSnaps = [];
   }
 
   function handleSyntaxSelect(target: SyntaxViewId) {
-    const next = target as HomeSyntax;
+    const next = target;
     if (next === activeSyntax) return;
     if (!codeStageEl || !codeLinesEl) {
       activeSyntax = next;
@@ -305,7 +303,6 @@
         <div class="carousel-row">
           <SyntaxCarousel
             value={activeSyntax}
-            views={HOMEPAGE_SYNTAX_ORDER}
             autoplay={true}
             openHref={playgroundHref}
             openTitle="Open this preset in Playground"
@@ -318,11 +315,11 @@
 
         <div class="code-stage-wrap">
           <div class="code-controls-overlay">
-            <SyntaxWheelChip
+            <WheelPicker
               value={activePresetId}
               items={presetItems}
-              defaultId="types-effects"
-              accentWhenNonDefault={false}
+              compact
+              stayOpen
               ariaLabel="Showcase preset"
               chipTitle="Switch showcase preset (click to expand · drag or scroll)"
               onScrub={handlePresetScrub}
@@ -616,7 +613,7 @@
   }
   @media (max-width: 860px) {
     .hero-grid {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       gap: 28px;
     }
   }
@@ -727,14 +724,6 @@
     flex-wrap: nowrap;
   }
 
-  @container (max-width: 379px) {
-    .code-controls-overlay {
-      position: static;
-      flex-wrap: wrap;
-      margin-bottom: 8px;
-    }
-  }
-
   .perf-icon-btn {
     display: inline-flex;
     align-items: center;
@@ -771,10 +760,16 @@
     outline-offset: 2px;
   }
 
+  @container (max-width: 530px) {
+    .code-stage-wrap { overflow-x: auto; }
+    .code-stage { width: max-content; min-width: 100%; padding-right: 9rem; }
+    .code-controls-overlay { position: sticky; left: 0; padding-bottom: 6px; }
+  }
+
   .code-stage {
     --line-h: calc(0.76rem * 1.58);
     position: relative;
-    padding: 3px 0 4px;
+    padding-block: 3px 4px;
     overflow: visible;
     font-family: var(--font-mono);
     font-size: 0.76rem;

@@ -37,6 +37,9 @@
   import { onMount } from 'svelte'
   import { base } from '$app/paths'
   import { goto } from '$app/navigation'
+  import ReadOnlySyntaxPicker from '$lib/components/ReadOnlySyntaxPicker.svelte'
+  import SyntaxWheelChip from '$lib/playground/SyntaxWheelChip.svelte'
+  import type { SyntaxViewId } from '$lib/editor/syntax-options'
   import { highlightDisp } from '$lib/editor/highlight'
   import { disp } from '$lib/disp/client.svelte'
   import { encodeShared } from '$lib/disp/share'
@@ -75,13 +78,16 @@
   let outcome = $state<RunOutcome | null>(null)
   let error = $state<string | null>(null)
   let kernelNote = $state(false)
-  let playgroundHref = $state('')
+  let syntax = $state<SyntaxViewId>('disp')
+  let staticView = $state<string | null>(null)
+  let playgroundHash = $state('')
 
   const baseline = $derived(broken && breakIt ? breakIt.code : code)
   const currentDoc = $derived(editedDoc ?? baseline)
   const edited = $derived(editedDoc !== null && editedDoc !== baseline)
   const activeContext = $derived(broken && breakIt?.context != null ? breakIt.context : context)
   const activeVerify = $derived(broken && breakIt?.verifyTypes != null ? breakIt.verifyTypes : verifyTypes)
+  const playgroundUrl = $derived(`${base}/playground/?syntax=${syntax}${activeVerify ? '&verify=1' : ''}`)
 
   // Is the reader currently looking at an unedited "Break it" snippet whose run
   // behaved as expected (rejected by kernel/guard, or silently accepted for a loophole demo)?
@@ -145,19 +151,18 @@
   }
 
   // Compute the share-hash href lazily on hover/focus instead of gzip-compressing
-  // all 11 examples synchronously when /learn/ mounts.
+  // all the examples synchronously when /learn/ mounts.
   let hrefKey = ''
   function warmPlaygroundHref(): void {
     if (!runnable) return
     const doc = editor ? editor.getDoc() : currentDoc
     const key = `${activeVerify ? '1' : '0'}:${activeContext}\0${doc}`
-    if (key === hrefKey && playgroundHref) return
+    if (key === hrefKey && playgroundHash) return
     hrefKey = key
     const { src } = fullSource(doc, activeContext)
     void encodeShared(src.trimEnd() + '\n').then((hash) => {
       if (hrefKey !== key) return
-      const q = activeVerify ? '?verify=1' : ''
-      playgroundHref = `${base}/playground/${q}#${hash}`
+      playgroundHash = hash
     })
   }
 
@@ -236,8 +241,7 @@
     const doc = editor ? editor.getDoc() : currentDoc
     const { src } = fullSource(doc, activeContext)
     const hash = await encodeShared(src.trimEnd() + '\n')
-    const q = activeVerify ? '?verify=1' : ''
-    await goto(`${base}/playground/${q}#${hash}`)
+    await goto(`${playgroundUrl}#${hash}`)
   }
 
   const formatInlineCode = (text: string): string =>
@@ -267,8 +271,25 @@
 </script>
 
 <div class="codeblock" class:editable={runnable} class:broken={broken && !resolved} class:fixed={resolved} bind:this={hostEl}>
-  {#if runnable && mounted}
+  {#if !runnable}
+    <ReadOnlySyntaxPicker source={code} onChange={text => staticView = text} />
+    <pre class="code-static">{#if staticView === null}{@html highlightDisp(code)}{:else}{staticView}{/if}</pre>
+  {:else if syntax !== 'disp'}
     <div class="edwrap">
+      {#await import('$lib/playground/SyntaxViewPane.svelte')}
+        <pre class="code-static">{currentDoc}</pre>
+      {:then pane}
+        <pane.default source={currentDoc} viewId={syntax}
+          onRunFile={run}
+          onCanonicalPatch={next => {
+            editedDoc = next
+            editor?.setDoc(next)
+          }} />
+      {/await}
+    </div>
+  {/if}
+  {#if runnable && mounted}
+    <div class="edwrap" hidden={syntax !== 'disp'}>
       <DispEditor
         doc={currentDoc}
         inline
@@ -277,11 +298,9 @@
         api={(a) => (editor = a)}
       />
     </div>
-  {:else if runnable}
+  {:else if runnable && syntax === 'disp'}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <pre class="code-static" onpointerdown={activateEditor}>{@html highlightDisp(currentDoc)}</pre>
-  {:else}
-    <pre class="code-static">{@html highlightDisp(currentDoc)}</pre>
   {/if}
 
   {#if runnable}
@@ -316,6 +335,7 @@
       </div>
 
       <div class="bar-right">
+        <SyntaxWheelChip value={syntax} onSelect={id => syntax = id} />
         {#if edited}
           <button class="toolbtn" onclick={reset} title="Reset edits">Reset</button>
         {/if}
@@ -332,7 +352,7 @@
         {/if}
         <a
           class="toolbtn pglink"
-          href={playgroundHref || `${base}/playground/${activeVerify ? '?verify=1' : ''}`}
+          href={playgroundHash ? `${playgroundUrl}#${playgroundHash}` : playgroundUrl}
           onpointerenter={warmPlaygroundHref}
           onfocus={warmPlaygroundHref}
           onclick={openInPlayground}
@@ -393,6 +413,11 @@
     max-height: 36rem;
     overflow: auto;
     background: var(--bg-panel);
+  }
+  .edwrap :global(.svp) {
+    position: relative;
+    inset: auto;
+    z-index: auto;
   }
   .edwrap :global(.editor-host) {
     height: auto;

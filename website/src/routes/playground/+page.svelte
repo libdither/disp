@@ -1863,6 +1863,8 @@
       }
       const params = new URLSearchParams(location.search)
       if (params.get('verify') === '1') checkTypes = true
+      const requestedView = SYNTAX_VIEWS.find(v => v.id === params.get('syntax'))
+      if (requestedView) syntaxView = requestedView.id
       const wantedLesson = params.get('lesson')
       if (!deepLinked && wantedLesson && lessonById(wantedLesson)) {
         openGuideMode(wantedLesson)

@@ -1,4 +1,4 @@
-import type { SyntaxViewId } from '$lib/editor/syntax-view'
+import type { SyntaxViewId } from '$lib/editor/syntax-options'
 import { examples } from '$lib/disp/examples'
 
 export type HomepagePresetId = 'types-effects' | 'expr-proofs' | 'dependent-opacity'
@@ -14,22 +14,12 @@ export interface HomepagePreset {
   label: string
   summary: string
   exampleId?: string
-  views: Record<Exclude<SyntaxViewId, 'elixir'>, string>
+  views: Record<SyntaxViewId, string>
   perf: {
     naive: Record<number, LinePerfAnnot>
     opt: Record<number, LinePerfAnnot>
   }
 }
-
-export const HOMEPAGE_SYNTAX_ORDER: readonly Exclude<SyntaxViewId, 'elixir'>[] = [
-  'dense',
-  'compact',
-  'disp',
-  'haskell',
-  'rust',
-  'python',
-  'scheme'
-]
 
 const showcaseDisp = (examples.find((e) => e.id === 'showcase')?.source ?? '').trim()
 
@@ -188,6 +178,32 @@ export const HOMEPAGE_PRESETS: readonly HomepagePreset[] = [
         '    y = Early.unwrap(Nat.checked_sub(x, c), None)',
         '    return Eff.pure(Some(y))',
         '',
+        'assert sub_twice(10, 3, 2) == Some(5)'
+      ].join('\n'),
+      elixir: [
+        'import "../std.disp"',
+        '',
+        '# Types are functions — refine Nat with any predicate',
+        'PosNat = Refine(Nat, is_succ)',
+        'assert PosNat.(3) == true',
+        'assert PosNat.(0) == false',
+        '',
+        '# Algebraic data types and pattern matching',
+        'type Shape = Circle(r: Nat) | Rect(w: Nat, h: Nat)',
+        'def area(s), do: case s do',
+        '  Circle(r) -> Nat.mul(r, r)',
+        '  Rect(w, h) -> Nat.mul(w, h)',
+        'end',
+        'assert area(Rect(3, 4)) == 12',
+        '',
+        '# Algebraic effects for composable early exit',
+        'def sub_twice(a, b, c) do',
+        '  Early.run do',
+        '    x <- Early.unwrap(Nat.checked_sub(a, b), None)',
+        '    y <- Early.unwrap(Nat.checked_sub(x, c), None)',
+        '    Eff.pure(Some(y))',
+        '  end',
+        'end',
         'assert sub_twice(10, 3, 2) == Some(5)'
       ].join('\n'),
       scheme: [
@@ -352,6 +368,25 @@ export const HOMEPAGE_PRESETS: readonly HomepagePreset[] = [
         '# Proofs are programs — induction checked by the kernel',
         'def add_zero_r(n: Nat) -> Eq(Nat.add(n, 0), n):',
         '  return qed if is_zero(n) else add_zero_r(nat_pred(n))'
+      ].join('\n'),
+      elixir: [
+        'import "../std.disp"',
+        '',
+        '# Types are predicates — refine Nat and check symbolically',
+        'PosNat = Refine(Nat, is_succ)',
+        'assert why(Nat -> PosNat, fn n -> succ(n) end) == true',
+        '',
+        '# Recursive algebraic data types and pattern matching',
+        'type Expr = Lit(n: Nat) | Add(l: Expr, r: Expr)',
+        'def eval(e), do: case e do',
+        '  Lit(n) -> n',
+        '  Add(l, r) -> Nat.add(eval(l), eval(r))',
+        'end',
+        'assert eval(Add(Lit(4), Lit(8))) == 12',
+        '',
+        '# Proofs are programs — induction checked by the kernel',
+        'def add_zero_r(n), do:',
+        '  if is_zero(n), do: qed, else: add_zero_r(nat_pred(n))'
       ].join('\n'),
       scheme: [
         '(open-use "../std.disp")',
@@ -531,6 +566,29 @@ export const HOMEPAGE_PRESETS: readonly HomepagePreset[] = [
         '    y = Early.unwrap(Nat.checked_sub(x, c), None)',
         '    return Eff.pure(Some(y))',
         '',
+        'assert sub_twice(10, 3, 2) == Some(5)'
+      ].join('\n'),
+      elixir: [
+        'import "../std.disp"',
+        '',
+        '# Dependent return types — computed from the argument',
+        'def zero_or_nat(n), do:',
+        '  if is_zero(n), do: unit, else: n',
+        'assert zero_or_nat(0) == unit',
+        'assert zero_or_nat(7) == 7',
+        '',
+        '# Opacity barriers — polymorphic code cannot inspect shape',
+        'assert why(forall(A, A -> A), fn x -> x end) == true',
+        'assert why(forall(A, A -> Bool), fn x -> is_fork(x) end) == false',
+        '',
+        '# Algebraic effects for composable early exit',
+        'def sub_twice(a, b, c) do',
+        '  Early.run do',
+        '    x <- Early.unwrap(Nat.checked_sub(a, b), None)',
+        '    y <- Early.unwrap(Nat.checked_sub(x, c), None)',
+        '    Eff.pure(Some(y))',
+        '  end',
+        'end',
         'assert sub_twice(10, 3, 2) == Some(5)'
       ].join('\n'),
       scheme: [
