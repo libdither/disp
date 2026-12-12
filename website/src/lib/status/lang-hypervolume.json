@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-11T18:42:51.373Z",
+  "generatedAt": "2026-12-12T19:09:31.136Z",
   "metric": {
     "name": "Fixed-Box Dominated Hypervolume",
     "symbol": "HV_d^(1/d)",
@@ -70,10 +70,10 @@
       "short": "Memory",
       "question": "Which languages use the least working-set RAM under load and at idle?",
       "why": "Garbage-collected and JIT runtimes often buy speed with 3–10× memory bloat, hurting cloud density and edge/embedded deployment. Disp aims for zero-GC, value-oriented memory layouts that stay lean without manual free().",
-      "measures": "Working-set RAM in MB (with +16 MB Numeric / +8 MB Dynamic floors to filter empty-process noise) plus cold idle RSS; lower is better.",
+      "measures": "Working-set RAM in MB and idle RSS. Only normalized scores add 16 MB for Numeric or 8 MB for Dynamic to reduce sensitivity to small processes.",
       "coMeasured": "Co-measured alongside Runtime Speed (14 tasks), Code Size (10 Numeric tasks), and Cold Startup (1 task).",
       "unitHint": "lower MB = leaner working-set RAM",
-      "explainer": "Working-set RAM efficiency across Numeric (+16 MB floor), Dynamic (+8 MB floor), and Cold Startup RSS. Pick a workload scope chip for an apples-to-apples MB comparison on a single suite.",
+      "explainer": "The MB readout uses the geometric mean of the leanest submissions. The score also accounts for idle RSS and uses offsets of 16 MB for Numeric and 8 MB for Dynamic.",
       "defaultPlot": "d1-sm",
       "feeds": "Numeric (10) + Dynamic (4) + Cold Startup RSS (1)",
       "scopes": [
@@ -93,7 +93,7 @@
           "domains": [
             "d1"
           ],
-          "note": "CLBG leanest working-set RAM (+16 MB floor) across 10 numeric tasks — exact apples-to-apples MB."
+          "note": "CLBG leanest working-set RAM across 10 numeric tasks."
         },
         {
           "id": "d3",
@@ -101,7 +101,7 @@
           "domains": [
             "d3"
           ],
-          "note": "PLB working-set RAM (+8 MB floor) across LRU, Merkle trees, Coroutine sieve, and JSON."
+          "note": "PLB working-set RAM across LRU, Merkle trees, Coroutine sieve, and JSON."
         },
         {
           "id": "d4",
@@ -173,7 +173,7 @@
       "label": "Numeric & Systems",
       "status": "active",
       "dims": 3,
-      "axes": "Wall Time × Working-Set RAM (+16MB floor) × Gzipped Code Size",
+      "axes": "Wall Time × Working-Set RAM × Gzipped Code Size",
       "plain": "10 classic CPU & memory algorithms from the Benchmarks Game (mandelbrot, n-body, binary-trees, regex, etc.).",
       "source": "Debian Salsa CLBG data.csv (10 tasks)",
       "sourceUrl": "https://benchmarksgame-team.pages.debian.net/benchmarksgame/"
@@ -195,7 +195,7 @@
       "label": "Dynamic & Parsing",
       "status": "active",
       "dims": 2,
-      "axes": "Wall Time × Working-Set RAM (+8MB floor), safe/no-FFI audited",
+      "axes": "Wall Time × Working-Set RAM, safe/no-FFI audited",
       "plain": "Pointer-heavy data structures, coroutines, and JSON parsing where allocators, GC, and ownership rules really matter.",
       "source": "Programming Language Benchmarks 2025 (lru, merkletrees, coro-prime-sieve, json-serde) + Disp 4-task pilot",
       "sourceUrl": "https://programming-language-benchmarks.vercel.app/problem/lru"
@@ -1265,8 +1265,8 @@
         },
         "memory": {
           "score": 80.3,
-          "rawValue": 47,
-          "headline": "47 MB",
+          "rawValue": 13.6,
+          "headline": "14 MB",
           "subline": "Numeric · 1.3 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
@@ -1311,8 +1311,8 @@
         "fastestSpeed": 1.15,
         "compactGz": 688,
         "fastestGz": 1161,
-        "leanestMemMb": 47,
-        "geoMemMb": 55.7,
+        "leanestMemMb": 13.6,
+        "geoMemMb": 20.4,
         "frontierSS": [
           [
             688,
@@ -1349,27 +1349,27 @@
         ],
         "frontierSM": [
           [
-            47,
+            13.6,
             2.68
           ],
           [
-            47.1,
+            13.9,
             1.73
           ],
           [
-            52.1,
+            18.3,
             1.28
           ],
           [
-            54,
+            19,
             1.18
           ],
           [
-            55.3,
+            19.6,
             1.16
           ],
           [
-            55.7,
+            20.4,
             1.15
           ]
         ]
@@ -1722,8 +1722,8 @@
         },
         "memory": {
           "score": 78.4,
-          "rawValue": 52.7,
-          "headline": "53 MB",
+          "rawValue": 17.6,
+          "headline": "18 MB",
           "subline": "Numeric · 1.4 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
@@ -1768,8 +1768,8 @@
         "fastestSpeed": 1.23,
         "compactGz": 705,
         "fastestGz": 1639,
-        "leanestMemMb": 52.7,
-        "geoMemMb": 62.5,
+        "leanestMemMb": 17.6,
+        "geoMemMb": 27.2,
         "frontierSS": [
           [
             705,
@@ -1802,23 +1802,27 @@
         ],
         "frontierSM": [
           [
-            52.7,
+            17.6,
+            3.42
+          ],
+          [
+            17.7,
             3.1
           ],
           [
-            54.8,
+            19.7,
             2.11
           ],
           [
-            55.8,
+            21.7,
             1.83
           ],
           [
-            61.2,
+            26.5,
             1.3
           ],
           [
-            62.4,
+            27.2,
             1.23
           ]
         ]
@@ -2175,8 +2179,8 @@
         },
         "memory": {
           "score": 81.9,
-          "rawValue": 23,
-          "headline": "23 MB",
+          "rawValue": 10.7,
+          "headline": "11 MB",
           "subline": "Dynamic · 1.1 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
@@ -2232,13 +2236,13 @@
         "hv": 82.9,
         "tasksCovered": 2,
         "unsafePresent": false,
-        "geoMemMb": 23
+        "geoMemMb": 10.7
       },
       "d3Safe": {
         "hv": 82.9,
         "tasksCovered": 2,
         "unsafePresent": false,
-        "geoMemMb": 23
+        "geoMemMb": 10.7
       },
       "d4": {
         "hv": 89.1,
@@ -2386,8 +2390,8 @@
         },
         "memory": {
           "score": 76.3,
-          "rawValue": 52.2,
-          "headline": "52 MB",
+          "rawValue": 19.4,
+          "headline": "19 MB",
           "subline": "Numeric · 1.8 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
@@ -2444,8 +2448,8 @@
         },
         "memory": {
           "score": 76.3,
-          "rawValue": 52.2,
-          "headline": "52 MB",
+          "rawValue": 19.4,
+          "headline": "19 MB",
           "subline": "Numeric · 1.8 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
@@ -2458,8 +2462,8 @@
         "fastestSpeed": 1.2,
         "compactGz": 918,
         "fastestGz": 1504,
-        "leanestMemMb": 52.2,
-        "geoMemMb": 55.6,
+        "leanestMemMb": 19.4,
+        "geoMemMb": 22.4,
         "frontierSS": [
           [
             918,
@@ -2496,19 +2500,19 @@
         ],
         "frontierSM": [
           [
-            52.2,
+            19.4,
             1.79
           ],
           [
-            52.4,
+            19.7,
             1.35
           ],
           [
-            52.8,
+            20.5,
             1.23
           ],
           [
-            55.6,
+            22.4,
             1.2
           ]
         ]
@@ -2543,13 +2547,13 @@
         "hv": 83.9,
         "tasksCovered": 4,
         "unsafePresent": true,
-        "geoMemMb": 24.1
+        "geoMemMb": 11.6
       },
       "d3Safe": {
         "hv": 82.7,
         "tasksCovered": 4,
         "unsafePresent": true,
-        "geoMemMb": 24.2
+        "geoMemMb": 11.7
       },
       "d4": {
         "hv": 82.9,
@@ -2970,8 +2974,8 @@
         },
         "memory": {
           "score": 80.7,
-          "rawValue": 59.1,
-          "headline": "59 MB",
+          "rawValue": 20.6,
+          "headline": "21 MB",
           "subline": "Numeric · 0.3 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
@@ -3028,8 +3032,8 @@
         },
         "memory": {
           "score": 80.7,
-          "rawValue": 59.1,
-          "headline": "59 MB",
+          "rawValue": 20.6,
+          "headline": "21 MB",
           "subline": "Numeric · 0.3 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
@@ -3042,8 +3046,8 @@
         "fastestSpeed": 3.58,
         "compactGz": 639,
         "fastestGz": 963,
-        "leanestMemMb": 59.1,
-        "geoMemMb": 79.3,
+        "leanestMemMb": 20.6,
+        "geoMemMb": 36.3,
         "frontierSS": [
           [
             639,
@@ -3076,35 +3080,31 @@
         ],
         "frontierSM": [
           [
-            59.1,
+            20.6,
             7.46
           ],
           [
-            59.4,
+            21.1,
             5.45
           ],
           [
-            59.9,
-            4.98
-          ],
-          [
-            60.1,
+            22.2,
             4.91
           ],
           [
-            68.5,
+            29.4,
             3.74
           ],
           [
-            71.3,
+            32.5,
             3.64
           ],
           [
-            74.4,
+            34,
             3.59
           ],
           [
-            79.3,
+            36.3,
             3.58
           ]
         ]
@@ -3131,13 +3131,13 @@
         "hv": 75,
         "tasksCovered": 4,
         "unsafePresent": true,
-        "geoMemMb": 31.2
+        "geoMemMb": 12.3
       },
       "d3Safe": {
         "hv": 73.3,
         "tasksCovered": 4,
         "unsafePresent": true,
-        "geoMemMb": 31.2
+        "geoMemMb": 12.3
       },
       "d4": {
         "hv": 96.5,
@@ -3558,8 +3558,8 @@
         },
         "memory": {
           "score": 34,
-          "rawValue": 83.1,
-          "headline": "83 MB",
+          "rawValue": 48.3,
+          "headline": "48 MB",
           "subline": "Numeric · 29 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
@@ -3603,8 +3603,8 @@
         "fastestSpeed": 2.01,
         "compactGz": 607,
         "fastestGz": 705,
-        "leanestMemMb": 83.1,
-        "geoMemMb": 99.3,
+        "leanestMemMb": 48.3,
+        "geoMemMb": 58.3,
         "frontierSS": [
           [
             607,
@@ -3629,19 +3629,19 @@
         ],
         "frontierSM": [
           [
-            83.1,
+            48.3,
             3.49
           ],
           [
-            83.4,
+            48.7,
             2.36
           ],
           [
-            83.6,
+            48.8,
             2.31
           ],
           [
-            99.3,
+            58.3,
             2.01
           ]
         ]
@@ -3651,13 +3651,13 @@
         "hv": 19.6,
         "tasksCovered": 1,
         "unsafePresent": false,
-        "geoMemMb": 619.9
+        "geoMemMb": 611.9
       },
       "d3Safe": {
         "hv": 19.6,
         "tasksCovered": 1,
         "unsafePresent": false,
-        "geoMemMb": 619.9
+        "geoMemMb": 611.9
       },
       "d4": {
         "hv": 42.8,
@@ -3960,8 +3960,8 @@
         },
         "memory": {
           "score": 56.6,
-          "rawValue": 71.3,
-          "headline": "71 MB",
+          "rawValue": 32.3,
+          "headline": "32 MB",
           "subline": "Numeric · 9.5 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
@@ -4006,8 +4006,8 @@
         "fastestSpeed": 1.82,
         "compactGz": 685,
         "fastestGz": 1440,
-        "leanestMemMb": 71.3,
-        "geoMemMb": 85.5,
+        "leanestMemMb": 32.3,
+        "geoMemMb": 47.9,
         "frontierSS": [
           [
             685,
@@ -4040,19 +4040,19 @@
         ],
         "frontierSM": [
           [
-            71.3,
+            32.3,
             3.59
           ],
           [
-            71.7,
+            32.9,
             2.42
           ],
           [
-            72.1,
+            33.5,
             2.26
           ],
           [
-            78.8,
+            40.3,
             1.82
           ]
         ]
@@ -4083,13 +4083,13 @@
         "hv": 60.3,
         "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 75.5
+        "geoMemMb": 61.2
       },
       "d3Safe": {
         "hv": 60.3,
         "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 75.5
+        "geoMemMb": 61.2
       },
       "d4": {
         "hv": 56.2,
@@ -4491,8 +4491,8 @@
         },
         "memory": {
           "score": 33.9,
-          "rawValue": 104.6,
-          "headline": "105 MB",
+          "rawValue": 72.8,
+          "headline": "73 MB",
           "subline": "Numeric · 43 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
@@ -4537,8 +4537,8 @@
         "fastestSpeed": 3.82,
         "compactGz": 677,
         "fastestGz": 1230,
-        "leanestMemMb": 104.6,
-        "geoMemMb": 146.7,
+        "leanestMemMb": 72.8,
+        "geoMemMb": 112.1,
         "frontierSS": [
           [
             677,
@@ -4571,39 +4571,39 @@
         ],
         "frontierSM": [
           [
-            104.6,
+            72.8,
             11.74
           ],
           [
-            105.4,
+            74,
             9.37
           ],
           [
-            107,
+            75.9,
             8.14
           ],
           [
-            110.2,
+            79.6,
             6.96
           ],
           [
-            117.7,
+            85.2,
             5.64
           ],
           [
-            135,
+            102.6,
             4.07
           ],
           [
-            136.9,
+            104.2,
             3.98
           ],
           [
-            145.7,
+            111,
             3.83
           ],
           [
-            146.7,
+            112.1,
             3.82
           ]
         ]
@@ -4626,13 +4626,13 @@
         "hv": 35,
         "tasksCovered": 2,
         "unsafePresent": false,
-        "geoMemMb": 369.8
+        "geoMemMb": 361.2
       },
       "d3Safe": {
         "hv": 35,
         "tasksCovered": 2,
         "unsafePresent": false,
-        "geoMemMb": 369.8
+        "geoMemMb": 361.2
       },
       "d4": {
         "hv": 27.7,
@@ -5000,8 +5000,8 @@
         },
         "memory": {
           "score": 60,
-          "rawValue": 80.1,
-          "headline": "80 MB",
+          "rawValue": 63.8,
+          "headline": "64 MB",
           "subline": "Dynamic · 3.0 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
@@ -5061,13 +5061,13 @@
         "hv": 51.8,
         "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 80.1
+        "geoMemMb": 63.8
       },
       "d3Safe": {
         "hv": 51.8,
         "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 80.1
+        "geoMemMb": 63.8
       },
       "d4": {
         "hv": 74.2,
@@ -5249,8 +5249,8 @@
         },
         "memory": {
           "score": 66,
-          "rawValue": 69.7,
-          "headline": "70 MB",
+          "rawValue": 29.3,
+          "headline": "29 MB",
           "subline": "Numeric · 5.1 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
@@ -5295,8 +5295,8 @@
         "fastestSpeed": 5.07,
         "compactGz": 599,
         "fastestGz": 870,
-        "leanestMemMb": 69.7,
-        "geoMemMb": 131.4,
+        "leanestMemMb": 29.3,
+        "geoMemMb": 81.6,
         "frontierSS": [
           [
             599,
@@ -5317,31 +5317,31 @@
         ],
         "frontierSM": [
           [
-            69.7,
+            29.3,
             8.8
           ],
           [
-            71.6,
+            32,
             7.49
           ],
           [
-            75.1,
+            33.6,
             6.5
           ],
           [
-            85.8,
+            43.6,
             5.69
           ],
           [
-            97.5,
+            49.8,
             5.26
           ],
           [
-            123.4,
+            72.6,
             5.09
           ],
           [
-            131.4,
+            81.6,
             5.07
           ]
         ]
@@ -5359,13 +5359,13 @@
         "hv": 67.2,
         "tasksCovered": 2,
         "unsafePresent": false,
-        "geoMemMb": 33.8
+        "geoMemMb": 21.5
       },
       "d3Safe": {
         "hv": 67.2,
         "tasksCovered": 2,
         "unsafePresent": false,
-        "geoMemMb": 33.8
+        "geoMemMb": 21.5
       },
       "d4": {
         "hv": 70.6,
@@ -5717,8 +5717,8 @@
         },
         "memory": {
           "score": 64,
-          "rawValue": 84.1,
-          "headline": "84 MB",
+          "rawValue": 51.1,
+          "headline": "51 MB",
           "subline": "Numeric · 1 suites",
           "tasksCount": 1,
           "lowerBetter": true
@@ -5762,8 +5762,8 @@
         "fastestSpeed": 2.94,
         "compactGz": 796,
         "fastestGz": 1239,
-        "leanestMemMb": 84.1,
-        "geoMemMb": 92.9,
+        "leanestMemMb": 51.1,
+        "geoMemMb": 57.9,
         "frontierSS": [
           [
             796,
@@ -5796,19 +5796,19 @@
         ],
         "frontierSM": [
           [
-            84.1,
+            51.1,
             5.56
           ],
           [
-            85.8,
+            53.1,
             3.62
           ],
           [
-            86.8,
+            54,
             3.06
           ],
           [
-            92.9,
+            57.9,
             2.94
           ]
         ]
@@ -6140,8 +6140,8 @@
         },
         "memory": {
           "score": 50.4,
-          "rawValue": 167.1,
-          "headline": "167 MB",
+          "rawValue": 136.6,
+          "headline": "137 MB",
           "subline": "Numeric · 1 suites",
           "tasksCount": 1,
           "lowerBetter": true
@@ -6185,8 +6185,8 @@
         "fastestSpeed": 3.84,
         "compactGz": 743,
         "fastestGz": 929,
-        "leanestMemMb": 167.1,
-        "geoMemMb": 179.5,
+        "leanestMemMb": 136.6,
+        "geoMemMb": 148.6,
         "frontierSS": [
           [
             743,
@@ -6215,23 +6215,23 @@
         ],
         "frontierSM": [
           [
-            167.1,
+            136.6,
             5.17
           ],
           [
-            168.1,
+            137.8,
             4.75
           ],
           [
-            170.4,
+            139.7,
             4.25
           ],
           [
-            173.5,
+            142.3,
             4.05
           ],
           [
-            179.5,
+            148.6,
             3.84
           ]
         ]
@@ -6571,8 +6571,8 @@
         },
         "memory": {
           "score": 60.5,
-          "rawValue": 95.2,
-          "headline": "95 MB",
+          "rawValue": 57.6,
+          "headline": "58 MB",
           "subline": "Numeric · 5.6 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
@@ -6617,8 +6617,8 @@
         "fastestSpeed": 4.34,
         "compactGz": 669,
         "fastestGz": 1054,
-        "leanestMemMb": 95.2,
-        "geoMemMb": 120.5,
+        "leanestMemMb": 57.6,
+        "geoMemMb": 83.9,
         "frontierSS": [
           [
             669,
@@ -6647,35 +6647,35 @@
         ],
         "frontierSM": [
           [
-            95.2,
+            57.6,
             8.16
           ],
           [
-            95.4,
+            57.8,
             6.92
           ],
           [
-            95.7,
+            58.3,
             6.56
           ],
           [
-            105,
+            67.8,
             4.89
           ],
           [
-            107.7,
+            69.6,
             4.65
           ],
           [
-            109.6,
+            70.8,
             4.52
           ],
           [
-            116.5,
+            78.6,
             4.36
           ],
           [
-            120.5,
+            83.9,
             4.34
           ]
         ]
@@ -7032,8 +7032,8 @@
         },
         "memory": {
           "score": 61.5,
-          "rawValue": 83,
-          "headline": "83 MB",
+          "rawValue": 46.6,
+          "headline": "47 MB",
           "subline": "Numeric · 5.3 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
@@ -7078,8 +7078,8 @@
         "fastestSpeed": 5.45,
         "compactGz": 584,
         "fastestGz": 1023,
-        "leanestMemMb": 83,
-        "geoMemMb": 179.6,
+        "leanestMemMb": 46.6,
+        "geoMemMb": 134.6,
         "frontierSS": [
           [
             584,
@@ -7116,39 +7116,39 @@
         ],
         "frontierSM": [
           [
-            83,
+            46.6,
             11.52
           ],
           [
-            83.6,
+            47.5,
             10.19
           ],
           [
-            84.9,
+            48.3,
             9.22
           ],
           [
-            89.6,
+            54.4,
             7.58
           ],
           [
-            100.5,
+            63.3,
             5.94
           ],
           [
-            103.4,
+            65.2,
             5.82
           ],
           [
-            109.9,
+            69.3,
             5.69
           ],
           [
-            146.4,
+            100.6,
             5.46
           ],
           [
-            179.6,
+            134.6,
             5.45
           ]
         ]
@@ -7175,13 +7175,13 @@
         "hv": 62.1,
         "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 51.7
+        "geoMemMb": 39
       },
       "d3Safe": {
         "hv": 62.1,
         "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 51.7
+        "geoMemMb": 39
       },
       "d4": {
         "hv": 66,
@@ -7583,8 +7583,8 @@
         },
         "memory": {
           "score": 80.8,
-          "rawValue": 16.7,
-          "headline": "17 MB",
+          "rawValue": 5.7,
+          "headline": "5.7 MB",
           "subline": "Dynamic · 1.9 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
@@ -7635,13 +7635,13 @@
         "hv": 85.5,
         "tasksCovered": 3,
         "unsafePresent": false,
-        "geoMemMb": 16.7
+        "geoMemMb": 5.7
       },
       "d3Safe": {
         "hv": 85.5,
         "tasksCovered": 3,
         "unsafePresent": false,
-        "geoMemMb": 16.7
+        "geoMemMb": 5.7
       },
       "d4": {
         "hv": 83,
@@ -7774,8 +7774,8 @@
         },
         "memory": {
           "score": 71.7,
-          "rawValue": 28.1,
-          "headline": "28 MB",
+          "rawValue": 15.6,
+          "headline": "16 MB",
           "subline": "Dynamic · 2.9 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
@@ -7831,8 +7831,8 @@
         },
         "memory": {
           "score": 71.7,
-          "rawValue": 28.1,
-          "headline": "28 MB",
+          "rawValue": 15.6,
+          "headline": "16 MB",
           "subline": "Dynamic · 2.9 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
@@ -7865,13 +7865,13 @@
         "hv": 78.4,
         "tasksCovered": 3,
         "unsafePresent": true,
-        "geoMemMb": 28.1
+        "geoMemMb": 15.6
       },
       "d3Safe": {
         "hv": 76,
         "tasksCovered": 3,
         "unsafePresent": true,
-        "geoMemMb": 28.1
+        "geoMemMb": 15.6
       },
       "d4": {
         "hv": 75.5,
@@ -8055,8 +8055,8 @@
         },
         "memory": {
           "score": 59.4,
-          "rawValue": 87.1,
-          "headline": "87 MB",
+          "rawValue": 63.7,
+          "headline": "64 MB",
           "subline": "Dynamic · 2.9 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
@@ -8112,13 +8112,13 @@
         "hv": 57.2,
         "tasksCovered": 3,
         "unsafePresent": false,
-        "geoMemMb": 87.1
+        "geoMemMb": 63.7
       },
       "d3Safe": {
         "hv": 57.2,
         "tasksCovered": 3,
         "unsafePresent": false,
-        "geoMemMb": 87.1
+        "geoMemMb": 63.7
       },
       "d4": {
         "hv": 76.7,
@@ -8283,8 +8283,8 @@
         },
         "memory": {
           "score": 71.2,
-          "rawValue": 60.4,
-          "headline": "60 MB",
+          "rawValue": 27.2,
+          "headline": "27 MB",
           "subline": "Numeric · 1 suites",
           "tasksCount": 1,
           "lowerBetter": true
@@ -8327,8 +8327,8 @@
         "fastestSpeed": 3.54,
         "compactGz": 1425,
         "fastestGz": 2384,
-        "leanestMemMb": 60.4,
-        "geoMemMb": 70,
+        "leanestMemMb": 27.2,
+        "geoMemMb": 35.9,
         "frontierSS": [
           [
             1425,
@@ -8349,19 +8349,23 @@
         ],
         "frontierSM": [
           [
-            60.4,
+            27.2,
+            7.03
+          ],
+          [
+            27.3,
             6.09
           ],
           [
-            61,
+            28.3,
             5.02
           ],
           [
-            63.7,
+            29.5,
             4.3
           ],
           [
-            70,
+            35.9,
             3.54
           ]
         ]
@@ -8632,8 +8636,8 @@
         },
         "memory": {
           "score": 28.9,
-          "rawValue": 421.9,
-          "headline": "422 MB",
+          "rawValue": 404.9,
+          "headline": "405 MB",
           "subline": "Numeric · 1 suites",
           "tasksCount": 1,
           "lowerBetter": true
@@ -8677,8 +8681,8 @@
         "fastestSpeed": 2.79,
         "compactGz": 525,
         "fastestGz": 736,
-        "leanestMemMb": 421.9,
-        "geoMemMb": 428,
+        "leanestMemMb": 404.9,
+        "geoMemMb": 411,
         "frontierSS": [
           [
             525,
@@ -8715,11 +8719,11 @@
         ],
         "frontierSM": [
           [
-            421.9,
+            404.9,
             4.65
           ],
           [
-            427.8,
+            410.8,
             2.79
           ]
         ]
@@ -9051,8 +9055,8 @@
         },
         "memory": {
           "score": 47.6,
-          "rawValue": 178.8,
-          "headline": "179 MB",
+          "rawValue": 142.2,
+          "headline": "142 MB",
           "subline": "Numeric · 1 suites",
           "tasksCount": 1,
           "lowerBetter": true
@@ -9095,8 +9099,8 @@
         "fastestSpeed": 5.43,
         "compactGz": 894,
         "fastestGz": 1330,
-        "leanestMemMb": 178.8,
-        "geoMemMb": 204.6,
+        "leanestMemMb": 142.2,
+        "geoMemMb": 165.8,
         "frontierSS": [
           [
             894,
@@ -9125,23 +9129,23 @@
         ],
         "frontierSM": [
           [
-            178.8,
+            142.2,
             7.63
           ],
           [
-            179,
+            142.4,
             6.88
           ],
           [
-            179.3,
+            142.7,
             6.77
           ],
           [
-            183,
+            147.2,
             5.75
           ],
           [
-            204.2,
+            165.3,
             5.43
           ]
         ]
@@ -9412,8 +9416,8 @@
         },
         "memory": {
           "score": 38.7,
-          "rawValue": 269.3,
-          "headline": "269 MB",
+          "rawValue": 247.4,
+          "headline": "247 MB",
           "subline": "Numeric · 1 suites",
           "tasksCount": 1,
           "lowerBetter": true
@@ -9456,8 +9460,8 @@
         "fastestSpeed": 10.2,
         "compactGz": 619,
         "fastestGz": 983,
-        "leanestMemMb": 269.3,
-        "geoMemMb": 301.3,
+        "leanestMemMb": 247.4,
+        "geoMemMb": 278.8,
         "frontierSS": [
           [
             619,
@@ -9486,19 +9490,19 @@
         ],
         "frontierSM": [
           [
-            269.3,
+            247.4,
             25.13
           ],
           [
-            271.7,
+            249.8,
             12.45
           ],
           [
-            286.5,
+            264.5,
             10.47
           ],
           [
-            301.3,
+            278.8,
             10.2
           ]
         ]
@@ -9912,8 +9916,8 @@
         },
         "memory": {
           "score": 41.4,
-          "rawValue": 287.9,
-          "headline": "288 MB",
+          "rawValue": 252.1,
+          "headline": "252 MB",
           "subline": "Numeric · 1 suites",
           "tasksCount": 1,
           "lowerBetter": true
@@ -9956,8 +9960,8 @@
         "fastestSpeed": 57.98,
         "compactGz": 843,
         "fastestGz": 907,
-        "leanestMemMb": 287.9,
-        "geoMemMb": 292.3,
+        "leanestMemMb": 252.1,
+        "geoMemMb": 256.8,
         "frontierSS": [
           [
             843,
@@ -9986,19 +9990,19 @@
         ],
         "frontierSM": [
           [
-            287.9,
+            252.1,
             80.21
           ],
           [
-            288.2,
+            252.4,
             69.49
           ],
           [
-            290.9,
+            255.3,
             58.3
           ],
           [
-            292.3,
+            256.8,
             57.98
           ]
         ]
@@ -10269,8 +10273,8 @@
         },
         "memory": {
           "score": 38.9,
-          "rawValue": 195.7,
-          "headline": "196 MB",
+          "rawValue": 169.9,
+          "headline": "170 MB",
           "subline": "Numeric · 31 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
@@ -10315,8 +10319,8 @@
         "fastestSpeed": 5.56,
         "compactGz": 569,
         "fastestGz": 1080,
-        "leanestMemMb": 195.7,
-        "geoMemMb": 242.5,
+        "leanestMemMb": 169.9,
+        "geoMemMb": 218.6,
         "frontierSS": [
           [
             569,
@@ -10353,27 +10357,27 @@
         ],
         "frontierSM": [
           [
-            195.7,
+            169.9,
             13.93
           ],
           [
-            196.3,
+            170.5,
             12.98
           ],
           [
-            197.6,
+            171.9,
             11.76
           ],
           [
-            208.5,
+            182.8,
             9.04
           ],
           [
-            231.3,
+            206.6,
             6.28
           ],
           [
-            242.5,
+            218.6,
             5.56
           ]
         ]
@@ -10404,13 +10408,13 @@
         "hv": 54.2,
         "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 127.4
+        "geoMemMb": 118.8
       },
       "d3Safe": {
         "hv": 54.2,
         "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 127.4
+        "geoMemMb": 118.8
       },
       "d4": {
         "hv": 41.6,
@@ -10812,8 +10816,8 @@
         },
         "memory": {
           "score": 28.6,
-          "rawValue": 178.9,
-          "headline": "179 MB",
+          "rawValue": 169.1,
+          "headline": "169 MB",
           "subline": "Dynamic · 46 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
@@ -10889,13 +10893,13 @@
         "hv": 46.8,
         "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 178.9
+        "geoMemMb": 169.1
       },
       "d3Safe": {
         "hv": 46.8,
         "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 178.9
+        "geoMemMb": 169.1
       },
       "d4": {
         "hv": 32.5,
@@ -11077,8 +11081,8 @@
         },
         "memory": {
           "score": 70.2,
-          "rawValue": 82.5,
-          "headline": "83 MB",
+          "rawValue": 31.8,
+          "headline": "32 MB",
           "subline": "Numeric · 2.1 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
@@ -11123,8 +11127,8 @@
         "fastestSpeed": 49.3,
         "compactGz": 549,
         "fastestGz": 608,
-        "leanestMemMb": 82.5,
-        "geoMemMb": 144.3,
+        "leanestMemMb": 31.8,
+        "geoMemMb": 66.8,
         "frontierSS": [
           [
             549,
@@ -11137,23 +11141,23 @@
         ],
         "frontierSM": [
           [
-            82.5,
+            31.8,
             63.06
           ],
           [
-            82.7,
+            32.3,
             62.61
           ],
           [
-            88.4,
+            34.5,
             56.11
           ],
           [
-            125.3,
+            57.9,
             50.16
           ],
           [
-            144.3,
+            66.8,
             49.3
           ]
         ]
@@ -11506,8 +11510,8 @@
         },
         "memory": {
           "score": 41.5,
-          "rawValue": 96,
-          "headline": "96 MB",
+          "rawValue": 62,
+          "headline": "62 MB",
           "subline": "Numeric · 52 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
@@ -11552,8 +11556,8 @@
         "fastestSpeed": 20.87,
         "compactGz": 513,
         "fastestGz": 854,
-        "leanestMemMb": 96,
-        "geoMemMb": 114.5,
+        "leanestMemMb": 62,
+        "geoMemMb": 79.5,
         "frontierSS": [
           [
             513,
@@ -11586,19 +11590,19 @@
         ],
         "frontierSM": [
           [
-            96,
+            62,
             38.91
           ],
           [
-            99.1,
+            65.8,
             28.05
           ],
           [
-            112.5,
+            78.1,
             21.34
           ],
           [
-            114.5,
+            79.5,
             20.87
           ]
         ]
@@ -11633,13 +11637,13 @@
         "hv": 43.9,
         "tasksCovered": 1,
         "unsafePresent": false,
-        "geoMemMb": 121.8
+        "geoMemMb": 113.8
       },
       "d3Safe": {
         "hv": 43.9,
         "tasksCovered": 1,
         "unsafePresent": false,
-        "geoMemMb": 121.8
+        "geoMemMb": 113.8
       },
       "d4": {
         "hv": 27.6,
@@ -11990,8 +11994,8 @@
         },
         "memory": {
           "score": 60.5,
-          "rawValue": 101.7,
-          "headline": "102 MB",
+          "rawValue": 59.6,
+          "headline": "60 MB",
           "subline": "Numeric · 5.1 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
@@ -12036,8 +12040,8 @@
         "fastestSpeed": 55.38,
         "compactGz": 499,
         "fastestGz": 651,
-        "leanestMemMb": 101.7,
-        "geoMemMb": 141.8,
+        "leanestMemMb": 59.6,
+        "geoMemMb": 98,
         "frontierSS": [
           [
             499,
@@ -12062,31 +12066,31 @@
         ],
         "frontierSM": [
           [
-            101.7,
+            59.6,
             127.46
           ],
           [
-            101.9,
+            60,
             107.8
           ],
           [
-            106,
+            63.8,
             77.98
           ],
           [
-            109.4,
+            69.1,
             69.99
           ],
           [
-            114.7,
+            72.5,
             62.83
           ],
           [
-            139.7,
+            96.5,
             55.84
           ],
           [
-            141.8,
+            98,
             55.38
           ]
         ]
@@ -12447,8 +12451,8 @@
         },
         "memory": {
           "score": 57.1,
-          "rawValue": 80.2,
-          "headline": "80 MB",
+          "rawValue": 49.4,
+          "headline": "49 MB",
           "subline": "Numeric · 7.8 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
@@ -12493,8 +12497,8 @@
         "fastestSpeed": 31.96,
         "compactGz": 455,
         "fastestGz": 929,
-        "leanestMemMb": 80.2,
-        "geoMemMb": 173.5,
+        "leanestMemMb": 49.4,
+        "geoMemMb": 132,
         "frontierSS": [
           [
             455,
@@ -12539,43 +12543,43 @@
         ],
         "frontierSM": [
           [
-            80.2,
+            49.4,
             80.89
           ],
           [
-            80.3,
+            49.6,
             66.55
           ],
           [
-            81,
+            50.6,
             59.06
           ],
           [
-            83,
+            52.3,
             50.47
           ],
           [
-            83.3,
+            52.6,
             49.97
           ],
           [
-            96,
+            66,
             35.14
           ],
           [
-            96.3,
+            66.2,
             34.99
           ],
           [
-            101.5,
+            69.9,
             33.75
           ],
           [
-            102.8,
+            71.7,
             33.62
           ],
           [
-            173.5,
+            132,
             31.96
           ]
         ]
@@ -12614,13 +12618,13 @@
         "hv": 55.2,
         "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 71.9
+        "geoMemMb": 55.9
       },
       "d3Safe": {
         "hv": 55.2,
         "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 71.9
+        "geoMemMb": 55.9
       },
       "d4": {
         "hv": 54.7,
@@ -13022,8 +13026,8 @@
         },
         "memory": {
           "score": 50.5,
-          "rawValue": 94.2,
-          "headline": "94 MB",
+          "rawValue": 67,
+          "headline": "67 MB",
           "subline": "Numeric · 13 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
@@ -13068,8 +13072,8 @@
         "fastestSpeed": 43.89,
         "compactGz": 431,
         "fastestGz": 848,
-        "leanestMemMb": 94.2,
-        "geoMemMb": 188.7,
+        "leanestMemMb": 67,
+        "geoMemMb": 151.9,
         "frontierSS": [
           [
             431,
@@ -13098,31 +13102,27 @@
         ],
         "frontierSM": [
           [
-            94.2,
+            67,
             121.79
           ],
           [
-            96.3,
-            88.42
-          ],
-          [
-            96.4,
+            69.9,
             88.23
           ],
           [
-            96.5,
+            70,
             87.93
           ],
           [
-            103.4,
+            76.2,
             72.81
           ],
           [
-            119.2,
+            90.8,
             60.22
           ],
           [
-            188.7,
+            151.9,
             43.89
           ]
         ]
@@ -13153,13 +13153,13 @@
         "hv": 47.5,
         "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 104.7
+        "geoMemMb": 88.4
       },
       "d3Safe": {
         "hv": 47.5,
         "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 104.7
+        "geoMemMb": 88.4
       },
       "d4": {
         "hv": 39.5,
@@ -13822,36 +13822,36 @@
       "label": "Disp (today)",
       "family": "disp",
       "tier": 4,
-      "tierNote": "471-LOC Lean/Rocq-proved kernel + 12/12 proof pilot + checked-IO ELF64 Startup + 10/10 CLBG compiled from .disp (raw x86-64 surface DSL) to zero-libc ELF64, calibrated onto CLBG via matched-algorithm / matched-thread gcc -O3 -fopenmp C",
+      "tierNote": "471-LOC Lean/Rocq-proved kernel + 12/12 proof pilot + checked-IO ELF64 Startup + 10/10 CLBG compiled from .disp (raw x86-64 surface DSL) to zero-libc ELF64, calibrated onto CLBG via same-workload / same-thread gcc -O3 -fopenmp C",
       "isDisp": true,
       "isIdeal": false,
       "execDomsCount": 2,
-      "execHv": 72,
-      "execSafeHv": 72,
+      "execHv": 71.5,
+      "execSafeHv": 71.5,
       "univHv": null,
       "univSafeHv": null,
       "qualities": {
         "balance": {
-          "score": 72,
-          "rawValue": 72,
-          "headline": "72.0",
+          "score": 71.5,
+          "rawValue": 71.5,
+          "headline": "71.5",
           "subline": "2/4 exec suites",
           "tasksCount": 2,
           "lowerBetter": false
         },
         "speed": {
           "score": 89.5,
-          "rawValue": 1.62,
-          "headline": "1.62×",
+          "rawValue": 1.63,
+          "headline": "1.63×",
           "subline": "10 tasks",
           "tasksCount": 10,
           "lowerBetter": true
         },
         "memory": {
-          "score": 78.8,
-          "rawValue": 48.6,
-          "headline": "49 MB",
-          "subline": "Numeric · 1.5 MB idle",
+          "score": 77.3,
+          "rawValue": 15.2,
+          "headline": "15 MB",
+          "subline": "Numeric · 1.8 MB idle",
           "tasksCount": 2,
           "lowerBetter": true
         },
@@ -13871,10 +13871,10 @@
           "lowerBetter": false
         },
         "startup": {
-          "score": 84.5,
-          "rawValue": 1.19,
-          "headline": "1.2 ms",
-          "subline": "1.5 MB RSS",
+          "score": 83.3,
+          "rawValue": 1.148,
+          "headline": "1.1 ms",
+          "subline": "1.8 MB RSS",
           "tasksCount": 1,
           "lowerBetter": true
         },
@@ -13891,21 +13891,21 @@
         "hv": 59.6,
         "hv1pt": 59.6,
         "subs": 10,
-        "fastestSpeed": 1.62,
+        "fastestSpeed": 1.63,
         "compactGz": 1188,
         "fastestGz": 1188,
-        "leanestMemMb": 48.6,
-        "geoMemMb": 48.6,
+        "leanestMemMb": 15.2,
+        "geoMemMb": 15.2,
         "frontierSS": [
           [
             1188,
-            1.62
+            1.63
           ]
         ],
         "frontierSM": [
           [
-            48.6,
-            1.62
+            15.2,
+            1.63
           ]
         ]
       },
@@ -13913,9 +13913,9 @@
       "d3": null,
       "d3Safe": null,
       "d4": {
-        "hv": 84.5,
-        "startupMs": 1.19,
-        "minRamMb": 1.5
+        "hv": 83.3,
+        "startupMs": 1.148,
+        "minRamMb": 1.77
       },
       "d5": {
         "hv": null,
@@ -13930,18 +13930,18 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 44.9,
+          "hv": 45,
           "primaryVal": 3.695,
-          "primaryDisplay": "3.69 s cal",
-          "secondaryDisplay": "198 MB · 1382 B",
+          "primaryDisplay": "3.69 s",
+          "secondaryDisplay": "193 MB · 1382 B",
           "speedRatio": 3.67,
-          "memMb": 198,
+          "memMb": 192.9,
           "gzBytes": 1382,
           "calibrated": true,
           "variant": "Native ELF64 (2.37× vs matched C -O3 -fopenmp)",
           "provenance": {
             "kind": "local",
-            "label": "Numbers · Native ELF64",
+            "label": "Native timings",
             "cellId": "disp-native-elf:binarytrees:medianMs",
             "sourceFile": "lib/bench/binarytrees_x86.disp"
           },
@@ -13949,37 +13949,37 @@
         },
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
-          "hv": 63,
-          "primaryVal": 4.53,
-          "primaryDisplay": "4.53 s cal",
-          "secondaryDisplay": "1.5 MB · 1301 B",
-          "speedRatio": 2.12,
-          "memMb": 1.5,
-          "gzBytes": 1301,
+          "hv": 63.2,
+          "primaryVal": 4.362,
+          "primaryDisplay": "4.36 s",
+          "secondaryDisplay": "1.6 MB · 1300 B",
+          "speedRatio": 2.04,
+          "memMb": 1.6,
+          "gzBytes": 1300,
           "calibrated": true,
-          "variant": "Native ELF64 (2.12× vs matched C -O3 -fopenmp)",
+          "variant": "Native ELF64 (2.04× vs matched C -O3 -fopenmp)",
           "provenance": {
             "kind": "local",
-            "label": "Numbers · Native ELF64",
+            "label": "Native timings",
             "cellId": "disp-native-elf:fannkuchredux:medianMs",
             "sourceFile": "lib/bench/fannkuch_x86.disp"
           },
-          "compactGzBytes": 1301
+          "compactGzBytes": 1300
         },
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
-          "hv": 68.2,
-          "primaryVal": 0.839,
-          "primaryDisplay": "0.84 s cal",
+          "hv": 68.3,
+          "primaryVal": 0.828,
+          "primaryDisplay": "0.83 s",
           "secondaryDisplay": "2.6 MB · 1167 B",
-          "speedRatio": 1.08,
+          "speedRatio": 1.06,
           "memMb": 2.6,
           "gzBytes": 1167,
           "calibrated": true,
-          "variant": "Native ELF64 (1.07× vs matched C -O3 -fopenmp)",
+          "variant": "Native ELF64 (1.06× vs matched C -O3 -fopenmp)",
           "provenance": {
             "kind": "local",
-            "label": "Numbers · Native ELF64",
+            "label": "Native timings",
             "cellId": "disp-native-elf:fasta:medianMs",
             "sourceFile": "lib/bench/fasta_x86.disp"
           },
@@ -13987,37 +13987,37 @@
         },
         "d1:knucleotide": {
           "benchmarkId": "d1:knucleotide",
-          "hv": 43.4,
-          "primaryVal": 5.695,
-          "primaryDisplay": "5.70 s cal",
-          "secondaryDisplay": "120 MB · 1927 B",
-          "speedRatio": 2.82,
-          "memMb": 120.5,
-          "gzBytes": 1927,
+          "hv": 43.6,
+          "primaryVal": 5.503,
+          "primaryDisplay": "5.50 s",
+          "secondaryDisplay": "121 MB · 1929 B",
+          "speedRatio": 2.72,
+          "memMb": 120.6,
+          "gzBytes": 1929,
           "calibrated": true,
-          "variant": "Native ELF64 (1.59× vs matched C -O3 -fopenmp)",
+          "variant": "Native ELF64 (1.54× vs matched C -O3 -fopenmp)",
           "provenance": {
             "kind": "local",
-            "label": "Numbers · Native ELF64",
+            "label": "Native timings",
             "cellId": "disp-native-elf:knucleotide:medianMs",
             "sourceFile": "lib/bench/knucleotide_x86.disp"
           },
-          "compactGzBytes": 1927
+          "compactGzBytes": 1929
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 70.6,
-          "primaryVal": 1.269,
-          "primaryDisplay": "1.27 s cal",
-          "secondaryDisplay": "13 MB · 793 B",
-          "speedRatio": 1.42,
-          "memMb": 13.1,
+          "hv": 69.8,
+          "primaryVal": 1.405,
+          "primaryDisplay": "1.41 s",
+          "secondaryDisplay": "15 MB · 793 B",
+          "speedRatio": 1.57,
+          "memMb": 14.7,
           "gzBytes": 793,
           "calibrated": true,
-          "variant": "Native ELF64 (1.03× vs matched C -O3 -fopenmp)",
+          "variant": "Native ELF64 (1.14× vs matched C -O3 -fopenmp)",
           "provenance": {
             "kind": "local",
-            "label": "Numbers · Native ELF64",
+            "label": "Native timings",
             "cellId": "disp-native-elf:mandelbrot:medianMs",
             "sourceFile": "lib/bench/mandelbrot_x86.disp"
           },
@@ -14026,36 +14026,36 @@
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
           "hv": 64.9,
-          "primaryVal": 1.744,
-          "primaryDisplay": "1.74 s cal",
-          "secondaryDisplay": "1.4 MB · 1433 B",
+          "primaryVal": 1.783,
+          "primaryDisplay": "1.78 s",
+          "secondaryDisplay": "1.6 MB · 1432 B",
           "speedRatio": 1,
-          "memMb": 1.4,
-          "gzBytes": 1433,
+          "memMb": 1.6,
+          "gzBytes": 1432,
           "calibrated": true,
-          "variant": "Native ELF64 (0.83× vs matched C -O3 -fopenmp)",
+          "variant": "Native ELF64 (0.85× vs matched C -O3 -fopenmp)",
           "provenance": {
             "kind": "local",
-            "label": "Numbers · Native ELF64",
+            "label": "Native timings",
             "cellId": "disp-native-elf:nbody:medianMs",
             "sourceFile": "lib/bench/nbody_x86.disp"
           },
-          "compactGzBytes": 1433
+          "compactGzBytes": 1432
         },
         "d1:pidigits": {
           "benchmarkId": "d1:pidigits",
-          "hv": 80,
-          "primaryVal": 0.7,
-          "primaryDisplay": "0.70 s cal",
-          "secondaryDisplay": "1.9 MB · 579 B",
+          "hv": 79.7,
+          "primaryVal": 0.701,
+          "primaryDisplay": "0.70 s",
+          "secondaryDisplay": "2.5 MB · 579 B",
           "speedRatio": 1,
-          "memMb": 1.9,
+          "memMb": 2.5,
           "gzBytes": 579,
           "calibrated": true,
           "variant": "Native ELF64 (0.95× vs matched C -O3 -fopenmp)",
           "provenance": {
             "kind": "local",
-            "label": "Numbers · Native ELF64",
+            "label": "Native timings",
             "cellId": "disp-native-elf:pidigits:medianMs",
             "sourceFile": "lib/bench/pidigits_x86.disp"
           },
@@ -14064,36 +14064,36 @@
         "d1:regexredux": {
           "benchmarkId": "d1:regexredux",
           "hv": 41.1,
-          "primaryVal": 2.341,
-          "primaryDisplay": "2.34 s cal",
-          "secondaryDisplay": "112 MB · 2170 B",
+          "primaryVal": 2.347,
+          "primaryDisplay": "2.35 s",
+          "secondaryDisplay": "112 MB · 2169 B",
           "speedRatio": 2.99,
-          "memMb": 111.8,
-          "gzBytes": 2170,
+          "memMb": 112.4,
+          "gzBytes": 2169,
           "calibrated": true,
-          "variant": "Native ELF64 (2.88× vs matched C -O3 -fopenmp)",
+          "variant": "Native ELF64 (2.89× vs matched C -O3 -fopenmp)",
           "provenance": {
             "kind": "local",
-            "label": "Numbers · Native ELF64",
+            "label": "Native timings",
             "cellId": "disp-native-elf:regexredux:medianMs",
             "sourceFile": "lib/bench/regexredux_x86.disp"
           },
-          "compactGzBytes": 2170
+          "compactGzBytes": 2169
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 49.6,
-          "primaryVal": 0.546,
-          "primaryDisplay": "0.55 s cal",
-          "secondaryDisplay": "351 MB · 914 B",
-          "speedRatio": 1.24,
-          "memMb": 350.7,
+          "hv": 49.7,
+          "primaryVal": 0.553,
+          "primaryDisplay": "0.55 s",
+          "secondaryDisplay": "346 MB · 914 B",
+          "speedRatio": 1.26,
+          "memMb": 345.7,
           "gzBytes": 914,
           "calibrated": true,
-          "variant": "Native ELF64 (1.24× vs matched C -O3 -fopenmp)",
+          "variant": "Native ELF64 (1.26× vs matched C -O3 -fopenmp)",
           "provenance": {
             "kind": "local",
-            "label": "Numbers · Native ELF64",
+            "label": "Native timings",
             "cellId": "disp-native-elf:revcomp:medianMs",
             "sourceFile": "lib/bench/revcomp_x86.disp"
           },
@@ -14101,18 +14101,18 @@
         },
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
-          "hv": 70.4,
-          "primaryVal": 0.266,
-          "primaryDisplay": "0.27 s cal",
-          "secondaryDisplay": "2.4 MB · 1059 B",
+          "hv": 70.3,
+          "primaryVal": 0.253,
+          "primaryDisplay": "0.25 s",
+          "secondaryDisplay": "2.9 MB · 1059 B",
           "speedRatio": 1,
-          "memMb": 2.4,
+          "memMb": 2.9,
           "gzBytes": 1059,
           "calibrated": true,
-          "variant": "Native ELF64 (0.68× vs matched C -O3 -fopenmp)",
+          "variant": "Native ELF64 (0.65× vs matched C -O3 -fopenmp)",
           "provenance": {
             "kind": "local",
-            "label": "Numbers · Native ELF64",
+            "label": "Native timings",
             "cellId": "disp-native-elf:spectralnorm:medianMs",
             "sourceFile": "lib/bench/spectralnorm_x86.disp"
           },
@@ -14120,15 +14120,15 @@
         },
         "d4:helloworld": {
           "benchmarkId": "d4:helloworld",
-          "hv": 84.5,
-          "primaryVal": 1.19,
-          "primaryDisplay": "1.2 ms",
-          "secondaryDisplay": "1.5 MB RSS · x86-64 ELF64 (16 KB, zero-libc, kernel-checked IO)",
-          "memMb": 1.5,
-          "variant": "x86-64 ELF64 (16 KB, zero-libc, kernel-checked IO)",
+          "hv": 83.3,
+          "primaryVal": 1.148,
+          "primaryDisplay": "1.1 ms",
+          "secondaryDisplay": "1.8 MB RSS · x86-64 ELF64 (kernel-checked IO)",
+          "memMb": 1.8,
+          "variant": "x86-64 ELF64 (kernel-checked IO)",
           "provenance": {
             "kind": "local",
-            "label": "Numbers · Cold start",
+            "label": "Startup timings",
             "cellId": "disp-d4:helloworld:startupMs",
             "sourceFile": "lib/bench/helloworld.disp"
           }
@@ -14143,7 +14143,7 @@
           "variant": "471-LOC kernel pilot",
           "provenance": {
             "kind": "local",
-            "label": "Numbers · Proof Pilot (12/12)",
+            "label": "Proof pilot (12/12)",
             "cellId": "disp-d5:summary:pilotPassed",
             "sourceFile": "lib/bench/verify_pilot.disp"
           }
@@ -14182,8 +14182,8 @@
         },
         "memory": {
           "score": 84.3,
-          "rawValue": 43.9,
-          "headline": "44 MB",
+          "rawValue": 5.1,
+          "headline": "5.1 MB",
           "subline": "Numeric · 0.6 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
@@ -14228,8 +14228,8 @@
         "fastestSpeed": 1,
         "compactGz": 250,
         "fastestGz": 250,
-        "leanestMemMb": 43.9,
-        "geoMemMb": 43.9,
+        "leanestMemMb": 5.1,
+        "geoMemMb": 5.1,
         "frontierSS": [
           [
             250,
@@ -14238,7 +14238,7 @@
         ],
         "frontierSM": [
           [
-            43.9,
+            5.1,
             1
           ]
         ]
@@ -14261,13 +14261,13 @@
         "hv": 87.7,
         "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 22.2
+        "geoMemMb": 7
       },
       "d3Safe": {
         "hv": 87.7,
         "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 22.2
+        "geoMemMb": 7
       },
       "d4": {
         "hv": 98.5,
@@ -14286,7 +14286,7 @@
           "benchmarkId": "d1:binarytrees",
           "hv": 73.1,
           "primaryVal": 1.007,
-          "primaryDisplay": "1.01 s goal",
+          "primaryDisplay": "1.01 s",
           "secondaryDisplay": "131 MB · ~250 B target",
           "speedRatio": 1,
           "memMb": 130.6,
@@ -14294,7 +14294,7 @@
           "variant": "Goal target (native AOT from clean spec)",
           "provenance": {
             "kind": "local",
-            "label": "Goal target · Reference Bounds",
+            "label": "Reference bounds",
             "cellId": "bounds-ref:d1"
           },
           "compactGzBytes": 250
@@ -14303,7 +14303,7 @@
           "benchmarkId": "d1:fannkuchredux",
           "hv": 90.1,
           "primaryVal": 2.137,
-          "primaryDisplay": "2.14 s goal",
+          "primaryDisplay": "2.14 s",
           "secondaryDisplay": "2.1 MB · ~250 B target",
           "speedRatio": 1,
           "memMb": 2.1,
@@ -14311,7 +14311,7 @@
           "variant": "Goal target (native AOT from clean spec)",
           "provenance": {
             "kind": "local",
-            "label": "Goal target · Reference Bounds",
+            "label": "Reference bounds",
             "cellId": "bounds-ref:d1"
           },
           "compactGzBytes": 250
@@ -14320,7 +14320,7 @@
           "benchmarkId": "d1:fasta",
           "hv": 90.8,
           "primaryVal": 0.778,
-          "primaryDisplay": "0.78 s goal",
+          "primaryDisplay": "0.78 s",
           "secondaryDisplay": "0.3 MB · ~250 B target",
           "speedRatio": 1,
           "memMb": 0.3,
@@ -14328,7 +14328,7 @@
           "variant": "Goal target (native AOT from clean spec)",
           "provenance": {
             "kind": "local",
-            "label": "Goal target · Reference Bounds",
+            "label": "Reference bounds",
             "cellId": "bounds-ref:d1"
           },
           "compactGzBytes": 250
@@ -14337,7 +14337,7 @@
           "benchmarkId": "d1:knucleotide",
           "hv": 73.3,
           "primaryVal": 2.02,
-          "primaryDisplay": "2.02 s goal",
+          "primaryDisplay": "2.02 s",
           "secondaryDisplay": "128 MB · ~250 B target",
           "speedRatio": 1,
           "memMb": 128,
@@ -14345,7 +14345,7 @@
           "variant": "Goal target (native AOT from clean spec)",
           "provenance": {
             "kind": "local",
-            "label": "Goal target · Reference Bounds",
+            "label": "Reference bounds",
             "cellId": "bounds-ref:d1"
           },
           "compactGzBytes": 250
@@ -14354,7 +14354,7 @@
           "benchmarkId": "d1:mandelbrot",
           "hv": 90.8,
           "primaryVal": 0.893,
-          "primaryDisplay": "0.89 s goal",
+          "primaryDisplay": "0.89 s",
           "secondaryDisplay": "0.3 MB · ~250 B target",
           "speedRatio": 1,
           "memMb": 0.3,
@@ -14362,7 +14362,7 @@
           "variant": "Goal target (native AOT from clean spec)",
           "provenance": {
             "kind": "local",
-            "label": "Goal target · Reference Bounds",
+            "label": "Reference bounds",
             "cellId": "bounds-ref:d1"
           },
           "compactGzBytes": 250
@@ -14371,7 +14371,7 @@
           "benchmarkId": "d1:nbody",
           "hv": 90.7,
           "primaryVal": 2.037,
-          "primaryDisplay": "2.04 s goal",
+          "primaryDisplay": "2.04 s",
           "secondaryDisplay": "0.6 MB · ~250 B target",
           "speedRatio": 1,
           "memMb": 0.6,
@@ -14379,7 +14379,7 @@
           "variant": "Goal target (native AOT from clean spec)",
           "provenance": {
             "kind": "local",
-            "label": "Goal target · Reference Bounds",
+            "label": "Reference bounds",
             "cellId": "bounds-ref:d1"
           },
           "compactGzBytes": 250
@@ -14388,7 +14388,7 @@
           "benchmarkId": "d1:pidigits",
           "hv": 90.8,
           "primaryVal": 0.714,
-          "primaryDisplay": "0.71 s goal",
+          "primaryDisplay": "0.71 s",
           "secondaryDisplay": "0.3 MB · ~250 B target",
           "speedRatio": 1,
           "memMb": 0.3,
@@ -14396,7 +14396,7 @@
           "variant": "Goal target (native AOT from clean spec)",
           "provenance": {
             "kind": "local",
-            "label": "Goal target · Reference Bounds",
+            "label": "Reference bounds",
             "cellId": "bounds-ref:d1"
           },
           "compactGzBytes": 250
@@ -14405,7 +14405,7 @@
           "benchmarkId": "d1:regexredux",
           "hv": 75.2,
           "primaryVal": 0.784,
-          "primaryDisplay": "0.78 s goal",
+          "primaryDisplay": "0.78 s",
           "secondaryDisplay": "102 MB · ~250 B target",
           "speedRatio": 1,
           "memMb": 101.6,
@@ -14413,7 +14413,7 @@
           "variant": "Goal target (native AOT from clean spec)",
           "provenance": {
             "kind": "local",
-            "label": "Goal target · Reference Bounds",
+            "label": "Reference bounds",
             "cellId": "bounds-ref:d1"
           },
           "compactGzBytes": 250
@@ -14422,7 +14422,7 @@
           "benchmarkId": "d1:revcomp",
           "hv": 57.3,
           "primaryVal": 0.44,
-          "primaryDisplay": "0.44 s goal",
+          "primaryDisplay": "0.44 s",
           "secondaryDisplay": "489 MB · ~250 B target",
           "speedRatio": 1,
           "memMb": 489.2,
@@ -14430,7 +14430,7 @@
           "variant": "Goal target (native AOT from clean spec)",
           "provenance": {
             "kind": "local",
-            "label": "Goal target · Reference Bounds",
+            "label": "Reference bounds",
             "cellId": "bounds-ref:d1"
           },
           "compactGzBytes": 250
@@ -14439,7 +14439,7 @@
           "benchmarkId": "d1:spectralnorm",
           "hv": 90.7,
           "primaryVal": 0.391,
-          "primaryDisplay": "0.39 s goal",
+          "primaryDisplay": "0.39 s",
           "secondaryDisplay": "0.5 MB · ~250 B target",
           "speedRatio": 1,
           "memMb": 0.5,
@@ -14447,7 +14447,7 @@
           "variant": "Goal target (native AOT from clean spec)",
           "provenance": {
             "kind": "local",
-            "label": "Goal target · Reference Bounds",
+            "label": "Reference bounds",
             "cellId": "bounds-ref:d1"
           },
           "compactGzBytes": 250
@@ -14463,7 +14463,7 @@
           "variant": "Goal target (unmeasured)",
           "provenance": {
             "kind": "local",
-            "label": "Goal target · Reference Bounds",
+            "label": "Reference bounds",
             "cellId": "bounds-ref:d2"
           }
         },
@@ -14478,7 +14478,7 @@
           "variant": "Goal target (unmeasured)",
           "provenance": {
             "kind": "local",
-            "label": "Goal target · Reference Bounds",
+            "label": "Reference bounds",
             "cellId": "bounds-ref:d2"
           }
         },
@@ -14493,7 +14493,7 @@
           "variant": "Goal target (unmeasured)",
           "provenance": {
             "kind": "local",
-            "label": "Goal target · Reference Bounds",
+            "label": "Reference bounds",
             "cellId": "bounds-ref:d2"
           }
         },
@@ -14509,7 +14509,7 @@
           "safe": true,
           "provenance": {
             "kind": "local",
-            "label": "Goal target · Reference Bounds",
+            "label": "Reference bounds",
             "cellId": "bounds-ref:d3",
             "sourceFile": "lib/lru.disp"
           }
@@ -14526,7 +14526,7 @@
           "safe": true,
           "provenance": {
             "kind": "local",
-            "label": "Goal target · Reference Bounds",
+            "label": "Reference bounds",
             "cellId": "bounds-ref:d3",
             "sourceFile": "lib/merkle.disp"
           }
@@ -14543,7 +14543,7 @@
           "safe": true,
           "provenance": {
             "kind": "local",
-            "label": "Goal target · Reference Bounds",
+            "label": "Reference bounds",
             "cellId": "bounds-ref:d3",
             "sourceFile": "lib/sieve.disp"
           }
@@ -14560,7 +14560,7 @@
           "safe": true,
           "provenance": {
             "kind": "local",
-            "label": "Goal target · Reference Bounds",
+            "label": "Reference bounds",
             "cellId": "bounds-ref:d3",
             "sourceFile": "lib/json.disp"
           }
@@ -14575,7 +14575,7 @@
           "variant": "Goal target (native AOT)",
           "provenance": {
             "kind": "local",
-            "label": "Goal target · Reference Bounds",
+            "label": "Reference bounds",
             "cellId": "bounds-ref:d4"
           }
         },
@@ -14590,7 +14590,7 @@
           "variant": "Goal target (proof flywheel)",
           "provenance": {
             "kind": "local",
-            "label": "Numbers · Kernel TCB",
+            "label": "Kernel size",
             "cellId": "disp-d5:summary:tcbLoc",
             "sourceFile": "core/kernel.disp"
           }
@@ -14606,288 +14606,377 @@
     "dispNativeElf": 12
   },
   "dispNativeSummary": {
+    "recordedAt": "2026-12-12T19:08:19.465Z",
+    "revision": "79bc04c20de17eba0466483c72d30e61d39e559e",
+    "machine": {
+      "cpu": "AMD Ryzen 7 5700G with Radeon Graphics",
+      "logicalCpus": 16,
+      "system": "linux x64 6.18",
+      "compiler": "GCC 16.2.0",
+      "flags": [
+        "-O3",
+        "-march=native",
+        "-ffp-contract=off",
+        "-fopenmp",
+        "-lm"
+      ],
+      "node": "v24.22.2"
+    },
+    "warmups": 2,
     "totalCount": 12,
     "clbgCount": 10,
     "clbgGeoRatioVsC": 1.33,
     "clbgGeoGzBytes": 1188,
-    "startupMs": 1.191,
-    "startupRssMb": 1.5,
+    "startupMs": 1.148,
+    "startupRssMb": 1.77,
     "rows": [
       {
         "key": "helloworld",
         "name": "helloworld",
         "category": "startup",
         "isClbg": false,
+        "workers": 1,
         "sourceFile": "lib/bench/helloworld.disp",
+        "params": "fresh process",
+        "cliArg": "",
         "dispGzBytes": 288,
         "elfBytes": 16439,
-        "params": "cold execve (100 runs)",
-        "cliArg": "",
-        "reps": 100,
-        "medianMs": 1.191,
-        "minMs": 0.926,
-        "p90Ms": 1.398,
-        "maxRssKb": 1536,
-        "maxRssMb": 1.5,
-        "verified": true,
         "sampleOutput": "Hello world!",
-        "cMedianMs": 0.765,
-        "cMinMs": 0.601,
+        "reps": 100,
+        "verified": true,
+        "medianMs": 1.148,
+        "minMs": 0.951,
+        "p90Ms": 1.317,
+        "maxRssKb": 1816,
+        "maxRssMb": 1.77,
+        "cMedianMs": 0.8215,
+        "cMinMs": 0.612,
+        "cP90Ms": 1.14,
         "cMaxRssMb": 2.52,
-        "ratioVsC": 1.56
+        "ratioVsC": 1.3974,
+        "ratio95": [
+          1.362,
+          1.462
+        ]
       },
       {
         "key": "sieve",
         "name": "sieve",
         "category": "integer",
         "isClbg": false,
+        "workers": 1,
         "sourceFile": "lib/bench/sieve_x86.disp",
+        "params": "N=10,000,000",
+        "cliArg": "10000000",
         "dispGzBytes": 356,
         "elfBytes": 718,
-        "params": "N=10,000,000 (byte sieve)",
-        "cliArg": "10000000",
-        "reps": 11,
-        "medianMs": 25.111,
-        "minMs": 17.075,
-        "p90Ms": 41.562,
+        "sampleOutput": "664579",
+        "reps": 32,
+        "verified": true,
+        "medianMs": 21.0055,
+        "minMs": 17.707,
+        "p90Ms": 25.832,
         "maxRssKb": 9728,
         "maxRssMb": 9.5,
-        "verified": true,
-        "sampleOutput": "pi(1e6)=78498",
-        "cMedianMs": 17.762,
-        "cMinMs": 16.157,
-        "cMaxRssMb": 11.87,
-        "ratioVsC": 1.41
+        "cMedianMs": 16.92,
+        "cMinMs": 13.406,
+        "cP90Ms": 26.737,
+        "cMaxRssMb": 12,
+        "ratioVsC": 1.2415,
+        "ratio95": [
+          1.156,
+          1.293
+        ]
       },
       {
         "key": "fannkuchredux",
         "name": "fannkuch-redux",
         "category": "avx2-par",
         "isClbg": true,
+        "workers": 16,
         "sourceFile": "lib/bench/fannkuch_x86.disp",
-        "dispGzBytes": 1301,
-        "elfBytes": 3490,
-        "params": "N=11 (39.9M perms)",
+        "params": "N=11 (39.9M permutations)",
         "cliArg": "11",
-        "reps": 5,
-        "medianMs": 319.775,
-        "minMs": 294.666,
-        "p90Ms": 353.784,
-        "maxRssKb": 1432,
-        "maxRssMb": 1.4,
+        "dispGzBytes": 1300,
+        "elfBytes": 3490,
+        "sampleOutput": "556355\nPfannkuchen(11) = 51",
+        "reps": 32,
         "verified": true,
-        "sampleOutput": "73196 | Pfannkuchen(10) = 38",
-        "cMedianMs": 150.54,
-        "cMinMs": 148.736,
-        "cMaxRssMb": 2.43,
-        "ratioVsC": 2.12
+        "medianMs": 354.728,
+        "minMs": 314.507,
+        "p90Ms": 398.217,
+        "maxRssKb": 1624,
+        "maxRssMb": 1.59,
+        "cMedianMs": 173.8025,
+        "cMinMs": 152.927,
+        "cP90Ms": 204.413,
+        "cMaxRssMb": 2.5,
+        "ratioVsC": 2.041,
+        "ratio95": [
+          1.955,
+          2.143
+        ]
       },
       {
         "key": "pidigits",
         "name": "pidigits",
         "category": "integer",
         "isClbg": true,
+        "workers": 1,
         "sourceFile": "lib/bench/pidigits_x86.disp",
+        "params": "5,000 digits",
+        "cliArg": "5000",
         "dispGzBytes": 579,
         "elfBytes": 2028,
-        "params": "N=5,000 digits (spigot)",
-        "cliArg": "5000",
-        "reps": 9,
-        "medianMs": 17.643,
-        "minMs": 17.484,
-        "p90Ms": 17.789,
-        "maxRssKb": 1316,
-        "maxRssMb": 1.29,
+        "sampleOutput": "5001 B · 19946ae752bd",
+        "reps": 32,
         "verified": true,
-        "sampleOutput": "3141592653589793... (50 digits exact)",
-        "cMedianMs": 18.62,
-        "cMinMs": 18.298,
-        "cMaxRssMb": 2.65,
-        "ratioVsC": 0.95
+        "medianMs": 18.07,
+        "minMs": 17.689,
+        "p90Ms": 18.371,
+        "maxRssKb": 1816,
+        "maxRssMb": 1.77,
+        "cMedianMs": 19.006,
+        "cMinMs": 18.535,
+        "cP90Ms": 19.281,
+        "cMaxRssMb": 2.66,
+        "ratioVsC": 0.9508,
+        "ratio95": [
+          0.946,
+          0.958
+        ]
       },
       {
         "key": "mandelbrot",
         "name": "mandelbrot",
         "category": "avx2-par",
         "isClbg": true,
+        "workers": 16,
         "sourceFile": "lib/bench/mandelbrot_x86.disp",
+        "params": "4000×4000 PBM",
+        "cliArg": "4000",
         "dispGzBytes": 793,
         "elfBytes": 3186,
-        "params": "4000×4000 (PBM stdout)",
-        "cliArg": "4000",
-        "reps": 9,
-        "medianMs": 35.211,
-        "minMs": 34.336,
-        "p90Ms": 64.671,
-        "maxRssKb": 1536,
-        "maxRssMb": 1.5,
+        "sampleOutput": "2000013 B · d7c903ec07c9",
+        "reps": 32,
         "verified": true,
-        "sampleOutput": "200×200 PBM 5011B sha256:976104737507 (exact)",
-        "cMedianMs": 34.194,
-        "cMinMs": 26.589,
-        "cMaxRssMb": 3.99,
-        "ratioVsC": 1.03
+        "medianMs": 40.1035,
+        "minMs": 34.852,
+        "p90Ms": 65.718,
+        "maxRssKb": 1800,
+        "maxRssMb": 1.76,
+        "cMedianMs": 35.1635,
+        "cMinMs": 29.039,
+        "cP90Ms": 69.574,
+        "cMaxRssMb": 4.17,
+        "ratioVsC": 1.1405,
+        "ratio95": [
+          1.047,
+          1.201
+        ]
       },
       {
         "key": "spectralnorm",
         "name": "spectral-norm",
         "category": "avx2-par",
         "isClbg": true,
+        "workers": 8,
         "sourceFile": "lib/bench/spectralnorm_x86.disp",
+        "params": "N=3,000 (10 iterations)",
+        "cliArg": "3000",
         "dispGzBytes": 1059,
         "elfBytes": 4033,
-        "params": "N=3,000 (10 iters)",
-        "cliArg": "3000",
-        "reps": 9,
-        "medianMs": 25.879,
-        "minMs": 25.401,
-        "p90Ms": 26.794,
-        "maxRssKb": 1368,
-        "maxRssMb": 1.34,
+        "sampleOutput": "1.274224153",
+        "reps": 32,
         "verified": true,
-        "sampleOutput": "N=100 -> 1.274219991",
-        "cMedianMs": 38.295,
-        "cMinMs": 26.205,
+        "medianMs": 32.0695,
+        "minMs": 25.988,
+        "p90Ms": 94.612,
+        "maxRssKb": 1680,
+        "maxRssMb": 1.64,
+        "cMedianMs": 49.464,
+        "cMinMs": 45.182,
+        "cP90Ms": 83.146,
         "cMaxRssMb": 2.52,
-        "ratioVsC": 0.68
+        "ratioVsC": 0.6483,
+        "ratio95": [
+          0.575,
+          0.823
+        ]
       },
       {
         "key": "nbody",
         "name": "n-body",
         "category": "avx2-par",
         "isClbg": true,
+        "workers": 1,
         "sourceFile": "lib/bench/nbody_x86.disp",
-        "dispGzBytes": 1433,
-        "elfBytes": 6278,
-        "params": "N=5,000,000 steps",
+        "params": "5,000,000 steps",
         "cliArg": "5000000",
-        "reps": 5,
-        "medianMs": 194.651,
-        "minMs": 193.961,
-        "p90Ms": 197.097,
-        "maxRssKb": 1432,
-        "maxRssMb": 1.4,
+        "dispGzBytes": 1432,
+        "elfBytes": 6278,
+        "sampleOutput": "-0.169075164\n-0.169083134",
+        "reps": 32,
         "verified": true,
-        "sampleOutput": "-0.169075164 -> -0.169087605",
-        "cMedianMs": 234.622,
-        "cMinMs": 225.912,
-        "cMaxRssMb": 2.42,
-        "ratioVsC": 0.83
+        "medianMs": 198.812,
+        "minMs": 195.098,
+        "p90Ms": 204.368,
+        "maxRssKb": 1616,
+        "maxRssMb": 1.58,
+        "cMedianMs": 234.2255,
+        "cMinMs": 230.488,
+        "cP90Ms": 243.507,
+        "cMaxRssMb": 2.5,
+        "ratioVsC": 0.8488,
+        "ratio95": [
+          0.84,
+          0.854
+        ]
       },
       {
         "key": "fasta",
         "name": "fasta",
         "category": "text-io",
         "isClbg": true,
+        "workers": 1,
         "sourceFile": "lib/bench/fasta_x86.disp",
-        "dispGzBytes": 1167,
-        "elfBytes": 16325,
         "params": "N=250,000 (2.54 MB)",
         "cliArg": "250000",
-        "reps": 9,
-        "medianMs": 9.195,
-        "minMs": 9.068,
-        "p90Ms": 9.861,
+        "dispGzBytes": 1167,
+        "elfBytes": 16325,
+        "sampleOutput": "2541745 B · c79f4de8054a",
+        "reps": 32,
+        "verified": true,
+        "medianMs": 9.548,
+        "minMs": 9.081,
+        "p90Ms": 10.034,
         "maxRssKb": 2688,
         "maxRssMb": 2.63,
-        "verified": true,
-        "sampleOutput": "N=1000 10245B sha256:62d1e8d0df79 (exact)",
-        "cMedianMs": 8.562,
-        "cMinMs": 8.055,
-        "cMaxRssMb": 5.04,
-        "ratioVsC": 1.07
+        "cMedianMs": 9.043,
+        "cMinMs": 8.643,
+        "cP90Ms": 9.415,
+        "cMaxRssMb": 5.12,
+        "ratioVsC": 1.0558,
+        "ratio95": [
+          1.043,
+          1.072
+        ]
       },
       {
         "key": "binarytrees",
         "name": "binary-trees",
         "category": "avx2-par",
         "isClbg": true,
+        "workers": 8,
         "sourceFile": "lib/bench/binarytrees_x86.disp",
-        "dispGzBytes": 1382,
-        "elfBytes": 6705,
         "params": "depth=16 (arena)",
         "cliArg": "16",
-        "reps": 7,
-        "medianMs": 9.351,
-        "minMs": 8.667,
-        "p90Ms": 12.199,
+        "dispGzBytes": 1382,
+        "elfBytes": 6705,
+        "sampleOutput": "357 B · 3b9e63e2b352",
+        "reps": 32,
+        "verified": true,
+        "medianMs": 12.3555,
+        "minMs": 8.507,
+        "p90Ms": 13.201,
         "maxRssKb": 6784,
         "maxRssMb": 6.63,
-        "verified": true,
-        "sampleOutput": "d=10 stretch:4095 long:2047 (exact)",
-        "cMedianMs": 3.952,
-        "cMinMs": 3.695,
-        "cMaxRssMb": 5.58,
-        "ratioVsC": 2.37
+        "cMedianMs": 5.2135,
+        "cMinMs": 4.242,
+        "cP90Ms": 5.654,
+        "cMaxRssMb": 5.73,
+        "ratioVsC": 2.3699,
+        "ratio95": [
+          2.264,
+          2.52
+        ]
       },
       {
         "key": "revcomp",
         "name": "reverse-complement",
         "category": "text-io",
         "isClbg": true,
+        "workers": 1,
         "sourceFile": "lib/bench/revcomp_x86.disp",
+        "params": "2.54 MB FASTA",
+        "cliArg": "",
         "dispGzBytes": 914,
         "elfBytes": 2225,
-        "params": "2.54 MB FASTA stdin",
-        "cliArg": "<fasta250k",
-        "reps": 9,
-        "medianMs": 9.046,
-        "minMs": 8.706,
-        "p90Ms": 9.465,
+        "sampleOutput": "2541745 B · 8722f28c80fa",
+        "reps": 32,
+        "verified": true,
+        "medianMs": 9.794,
+        "minMs": 8.959,
+        "p90Ms": 11.894,
         "maxRssKb": 6144,
         "maxRssMb": 6,
-        "verified": true,
-        "sampleOutput": "10245B sha256:549dcdcc7df2 (exact)",
-        "cMedianMs": 7.311,
-        "cMinMs": 6.704,
-        "cMaxRssMb": 8.39,
-        "ratioVsC": 1.24
+        "cMedianMs": 7.799,
+        "cMinMs": 6.937,
+        "cP90Ms": 9.008,
+        "cMaxRssMb": 8.51,
+        "ratioVsC": 1.2558,
+        "ratio95": [
+          1.213,
+          1.302
+        ]
       },
       {
         "key": "knucleotide",
         "name": "k-nucleotide",
         "category": "text-io",
         "isClbg": true,
+        "workers": 1,
         "sourceFile": "lib/bench/knucleotide_x86.disp",
-        "dispGzBytes": 1927,
-        "elfBytes": 8717,
         "params": "2.54 MB FASTA (1.25M bp)",
-        "cliArg": "<fasta250k",
-        "reps": 7,
-        "medianMs": 106.766,
-        "minMs": 102.068,
-        "p90Ms": 133.163,
+        "cliArg": "",
+        "dispGzBytes": 1929,
+        "elfBytes": 8717,
+        "sampleOutput": "249 B · 33e7b57c6ccc",
+        "reps": 32,
+        "verified": true,
+        "medianMs": 122.5555,
+        "minMs": 114.197,
+        "p90Ms": 144.821,
         "maxRssKb": 36480,
         "maxRssMb": 35.63,
-        "verified": true,
-        "sampleOutput": "25k freq + 5 oligos (exact)",
-        "cMedianMs": 67.077,
-        "cMinMs": 66.183,
-        "cMaxRssMb": 38.14,
-        "ratioVsC": 1.59
+        "cMedianMs": 79.7735,
+        "cMinMs": 74.398,
+        "cP90Ms": 102.518,
+        "cMaxRssMb": 38.11,
+        "ratioVsC": 1.5363,
+        "ratio95": [
+          1.457,
+          1.596
+        ]
       },
       {
         "key": "regexredux",
         "name": "regex-redux",
         "category": "text-io",
         "isClbg": true,
+        "workers": 1,
         "sourceFile": "lib/bench/regexredux_x86.disp",
-        "dispGzBytes": 2170,
+        "params": "2.54 MB FASTA (9 patterns, 5 substitutions)",
+        "cliArg": "",
+        "dispGzBytes": 2169,
         "elfBytes": 16038,
-        "params": "2.54 MB FASTA (9 re + 5 sub)",
-        "cliArg": "<fasta250k",
-        "reps": 9,
-        "medianMs": 103.694,
-        "minMs": 102.628,
-        "p90Ms": 119.585,
-        "maxRssKb": 7424,
-        "maxRssMb": 7.25,
+        "sampleOutput": "282 B · 98862e32387b",
+        "reps": 32,
         "verified": true,
-        "sampleOutput": "25k 9 pats + 136381B (exact)",
-        "cMedianMs": 36.063,
-        "cMinMs": 35.365,
-        "cMaxRssMb": 9.74,
-        "ratioVsC": 2.88
+        "medianMs": 111.1045,
+        "minMs": 104.795,
+        "p90Ms": 130.117,
+        "maxRssKb": 7552,
+        "maxRssMb": 7.38,
+        "cMedianMs": 38.4845,
+        "cMinMs": 36.424,
+        "cP90Ms": 45.531,
+        "cMaxRssMb": 9.86,
+        "ratioVsC": 2.887,
+        "ratio95": [
+          2.806,
+          3.028
+        ]
       }
     ]
   }
