@@ -2,7 +2,8 @@
   /// Integrated Disp self-run ledger & methodology section (replaces the separate `/status/numbers` page).
   /// Lazily loads `status-numbers.json` and `graph-benchmarks.json` only when expanded so `/status` stays fast.
   import { slide } from 'svelte/transition'
-  import InfoTip from '$lib/status/InfoTip.svelte'
+  import { base } from '$app/paths'
+  import Evidence from './Evidence.svelte'
   import type { CodeModalTarget } from '$lib/status/CodeModal.svelte'
   import type { DispNativeElfRun, StatusNumbersPayload, StatusSummaryPayload } from '$lib/status/benchmarks'
 
@@ -49,20 +50,15 @@
   }
 
   $effect(() => {
-    if (openTab) void ensureLoaded()
+    if (openTab && openTab !== 'elf') void ensureLoaded()
   })
 
   function toggleTab(tab: LedgerTab) {
     onSelectTab(openTab === tab ? null : tab)
   }
 
-  const nativeRows = $derived(numbersData?.dispNativeElf ?? summary.dispNativeSummary?.rows ?? [])
-  const clbgNativeRows = $derived(nativeRows.filter(r => r.isClbg))
-  const geoMean = (xs: number[]) => (xs.length ? Math.exp(xs.reduce((s, x) => s + Math.log(x), 0) / xs.length) : null)
-  const nativeGeoRatio = $derived(
-    geoMean(clbgNativeRows.map(r => r.ratioVsC).filter((x): x is number => typeof x === 'number' && x > 0)),
-  )
-  const nativeGeoGz = $derived(geoMean(clbgNativeRows.map(r => r.dispGzBytes)))
+  const native = $derived(summary.dispNativeSummary)
+  const nativeRepo = $derived(native ? `https://github.com/libdither/disp/blob/${native.revision}` : REPO)
 
   function openDispElfCode(r: DispNativeElfRun) {
     onOpenCode({
@@ -73,7 +69,7 @@
       variant: `${r.params} · ${r.elfBytes.toLocaleString()} B ELF64`,
       metrics: `${r.medianMs.toFixed(2)} ms${r.ratioVsC != null ? ` (${r.ratioVsC.toFixed(2)}× vs matched C)` : ''} · ${r.maxRssMb.toFixed(2)} MB · ${r.dispGzBytes} B gz`,
       sourceFile: r.sourceFile,
-      codeUrl: `${REPO}/${r.sourceFile}`,
+      codeUrl: `${nativeRepo}/${r.sourceFile}`,
     })
   }
 </script>
@@ -81,9 +77,9 @@
 <section id="disp-ledger" class="ledger-wrap">
   <div class="ledger-head">
     <div>
-      <div class="kicker">DISP SELF-RUN LEDGER &amp; METHODOLOGY</div>
+      <div class="kicker">DISP MEASUREMENTS</div>
       <div class="ledger-title">
-        Auditable standalone ELF64 timings vs. matched OpenMP/AVX2 <code>gcc -O3</code> C, 12-theorem proof pilot, internal runtime, and reference bounds.
+        Inspect the workloads, source code and results behind the charts.
       </div>
     </div>
     <div class="ledger-tabs mono" role="tablist" aria-label="Disp raw measurement ledgers">
@@ -106,81 +102,76 @@
     <div class="ledger-body" transition:slide={{ duration: 210 }}>
       {#if loading && !numbersData && openTab !== 'elf'}
         <div class="loading-box mono muted">Loading self-run measurement ledger…</div>
-      {:else if openTab === 'elf'}
+      {:else if openTab === 'elf' && native}
         <div class="sub-head">
-          <span class="mono bold">
-            STANDALONE ZERO-LIBC x86-64 ELF64 BENCHMARKS ({nativeRows.length} COMPILED FROM .DISP)
-            <InfoTip
-              align="left"
-              title="Matched OpenMP/AVX2 C Calibration"
-              text="Every binary compiles from a real .disp file via Disp's pure-Disp x86-64 backend (lib/x86/) into a standalone zero-libc ELF64 executable, verified exact and timed against matched-algorithm, matched-thread gcc -O3 -march=native -fopenmp C on the same CPU. Click any row to inspect the .disp source."
-            />
+          <span class="run-heading"><Evidence kind="Direct" /> <strong>Native Disp vs C</strong> · {native.recordedAt.slice(0, 10)}</span>
+          <span class="run-links">
+            <a class="ext-link" href={`${nativeRepo}/scripts/bench-x86-elf.ts`} target="_blank" rel="noreferrer">Harness ↗</a>
+            <a class="ext-link" href={`${base}/benchmarks/native.json`} download>Raw samples ↓</a>
           </span>
-          <a class="ext-link mono" href={`${REPO}/scripts/bench-x86-elf.ts`} target="_blank" rel="noreferrer">
-            scripts/bench-x86-elf.ts
-          </a>
         </div>
+        <p class="run-note">
+          All {native.totalCount} workloads passed full-output checks. The times are medians.
+          <strong>1×</strong> means equal time. Lower is faster. Select a row for Disp source.
+        </p>
         <div class="tbl-wrap">
-          <table class="data-tbl">
+          <table class="data-tbl native">
             <thead>
               <tr>
                 <th>Benchmark</th>
-                <th>Pipeline</th>
-                <th>Workload</th>
-                <th class="r">.disp gz</th>
-                <th class="r">ELF64 B</th>
-                <th class="r">Disp Median</th>
-                <th class="r">Matched C -O3</th>
-                <th class="r">Disp / C</th>
-                <th class="r">Peak RSS</th>
-                <th>Verified Output</th>
+                <th class="r">Disp <small>ms</small></th>
+                <th class="r">C <small>ms</small></th>
+                <th class="r">Disp / C <small>95% CI</small></th>
+                <th class="r extra">Disp p90 <small>ms</small></th>
+                <th class="r extra">Peak RSS <small>Disp · MiB</small></th>
+                <th class="r extra">Code <small>gzip · B</small></th>
+                <th class="r extra">ELF64 <small>bytes</small></th>
               </tr>
             </thead>
             <tbody>
-              {#each nativeRows as r (r.key)}
+              {#each native.rows as r (r.key)}
                 <tr
                   class="click-row"
                   role="button"
                   tabindex="0"
-                  title={`Click to view ${r.sourceFile}`}
+                  title={`${r.params} · ${r.workers} workers · ${r.reps} pairs · ${r.sourceFile}`}
                   onclick={() => openDispElfCode(r)}
                   onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openDispElfCode(r) } }}
                 >
-                  <td class="mono bold name-link">{r.name}</td>
-                  <td class="mono muted">{r.category === 'startup' ? 'checked IO' : r.category}</td>
-                  <td class="mono muted">{r.params}</td>
-                  <td class="r mono muted">{r.dispGzBytes.toLocaleString()} B</td>
-                  <td class="r mono muted">{r.elfBytes.toLocaleString()} B</td>
-                  <td class="r mono ok">{r.medianMs >= 1000 ? `${(r.medianMs / 1000).toFixed(2)} s` : `${r.medianMs.toFixed(2)} ms`}</td>
-                  <td class="r mono muted">
-                    {r.cMedianMs != null ? (r.cMedianMs >= 1000 ? `${(r.cMedianMs / 1000).toFixed(2)} s` : `${r.cMedianMs.toFixed(2)} ms`) : '—'}
+                  <td class="name-link bold">{r.name}<small class="extra">{r.params} · {r.workers} {r.workers === 1 ? 'thread' : 'threads'} · {r.reps} pairs</small></td>
+                  <td class="r mono">{r.medianMs.toFixed(2)}</td>
+                  <td class="r mono">{r.cMedianMs?.toFixed(2)}</td>
+                  <td class="r mono bold" class:ok={r.ratio95 && r.ratio95[1] < 1}>
+                    {r.ratioVsC?.toFixed(2)}×
+                    {#if r.ratio95}<small>{r.ratio95[0].toFixed(2)}–{r.ratio95[1].toFixed(2)}</small>{/if}
                   </td>
-                  <td class="r mono" class:ok={r.ratioVsC != null && r.ratioVsC <= 1}>
-                    {r.ratioVsC != null ? `${r.ratioVsC.toFixed(2)}×` : '—'}
-                  </td>
-                  <td class="r mono">{r.maxRssMb.toFixed(2)} MB</td>
-                  <td class="mono muted">{r.sampleOutput}</td>
+                  <td class="r mono extra">{r.p90Ms.toFixed(2)}</td>
+                  <td class="r mono extra">{r.maxRssMb.toFixed(2)}</td>
+                  <td class="r mono extra">{r.dispGzBytes.toLocaleString()}</td>
+                  <td class="r mono extra">{r.elfBytes.toLocaleString()}</td>
                 </tr>
               {/each}
             </tbody>
-            {#if nativeGeoRatio != null && nativeGeoGz != null}
-              <tfoot>
-                <tr class="summary-row">
-                  <td class="mono bold" colspan="3">CLBG 10-task geometric mean (excludes helloworld &amp; sieve)</td>
-                  <td class="r mono bold">{Math.round(nativeGeoGz).toLocaleString()} B</td>
-                  <td class="r mono muted">—</td>
-                  <td class="r mono muted">—</td>
-                  <td class="r mono muted">matched C</td>
-                  <td class="r mono bold" class:ok={nativeGeoRatio <= 1}>{nativeGeoRatio.toFixed(2)}×</td>
-                  <td class="r mono muted" colspan="2">{nativeGeoRatio.toFixed(2)}× of matched OpenMP/AVX2 gcc -O3 C · click any row for .disp code</td>
-                </tr>
-              </tfoot>
-            {/if}
+            <tfoot>
+              <tr class="summary-row">
+                <td colspan="3">10-task geometric mean</td>
+                <td class="r mono bold">{native.clbgGeoRatioVsC?.toFixed(2)}×</td>
+                <td class="extra muted" colspan="4">Excludes helloworld and sieve</td>
+              </tr>
+            </tfoot>
           </table>
         </div>
-        <p class="table-note muted">
-          <strong>Calibration note:</strong> <code>Matched C -O3</code> baselines use the same algorithms, SIMD (AVX2+FMA), and thread counts as Disp (<code>gcc -O3 -march=native -ffp-contract=off -fopenmp -lm</code>). Calibrated CLBG time = <code>CLBG C fastest × (Disp / Matched C)</code>; calibrated RAM scales with CLBG C’s working set (floored at Disp’s measured RSS); code size is direct uncalibrated gzipped <code>.disp</code> bytes.
-        </p>
+        <details class="run-notes">
+          <summary>Machine, uncertainty and calibration</summary>
+          <p>{native.machine.cpu} · {native.machine.logicalCpus} logical CPUs · {native.machine.system} · {native.machine.compiler} · <code>{native.machine.flags.join(' ')}</code></p>
+          <p>Each workload uses {native.rows.find(r => r.isClbg)?.reps} pairs ({native.rows.find(r => r.category === 'startup')?.reps} for startup)
+            after {native.warmups} warm-up pairs. Disp and C take turns running first in fresh processes with the same input and thread count.
+            The 95% confidence interval uses 2,000 paired bootstrap resamples of the ratio of medians.
+            It describes variation within this run. P90 is the time that 90% of samples finished within.</p>
+          <p>The numeric tasks use hand-written low-level Disp. Only helloworld uses the checked IO path.
+            The comparison charts multiply the fastest C time in the Benchmarks Game by the local ratio.
+            RAM uses the corresponding RSS ratio with local Disp peak RSS as a lower bound. Source size uses gzip level 9. The mean covers the 10 numeric tasks, excluding startup and sieve.</p>
+        </details>
 
       {:else if openTab === 'proofs' && numbersData}
         <div class="sub-head">
@@ -348,7 +339,30 @@
 </section>
 
 <style>
+  .run-heading, .run-links { display: inline-flex; align-items: center; gap: 0.55rem; flex-wrap: wrap; }
+  .run-note, .run-notes { color: var(--fg-muted); font-size: 0.8rem; line-height: 1.5; }
+  .run-note { margin: 0 0 0.65rem; }
+  .run-notes { margin-top: 0.7rem; }
+  .run-notes summary { cursor: pointer; color: var(--accent-2); }
+  .native small { display: block; font-size: 0.68rem; font-weight: 400; color: var(--fg-muted); margin-top: 0.15rem; text-transform: none; }
+  .native .r { white-space: nowrap; }
+  @media (max-width: 900px) {
+    .native .extra { display: none; }
+    .ledger-wrap .ledger-body { padding: 0.6rem; }
+    table.data-tbl.native :is(th, td) { padding: 0.45rem 0.18rem; font-size: 0.71rem; letter-spacing: 0; }
+    .native small { font-size: 0.64rem; }
+    .native .name-link { overflow-wrap: anywhere; }
+    table.data-tbl.native { table-layout: fixed; }
+    table.native th:first-child { width: 37%; }
+    table.native th:nth-child(4) { width: 29%; }
+  }
+  @media (max-width: 380px) {
+    table.data-tbl.native :is(th, td), .native small { font-size: 0.62rem; }
+    table.native th:first-child { width: 31%; }
+    table.native th:nth-child(4) { width: 30%; }
+  }
   .ledger-wrap {
+    scroll-margin-top: 4.5rem;
     margin-top: 1.35rem;
     border: 1px solid var(--border);
     background: var(--bg-elev);
@@ -450,11 +464,6 @@
     border-top: 1px solid var(--border-strong);
     background: var(--bg);
     font-size: 0.73rem;
-  }
-  .table-note {
-    margin: 0.5rem 0 0;
-    font-size: 0.73rem;
-    line-height: 1.5;
   }
   .loading-box {
     padding: 1rem;
