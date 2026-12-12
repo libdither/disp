@@ -115,7 +115,7 @@
   let rawPos = 0
   let scrubNotified = false
   let chipDrag: { startY: number; startRaw: number; moved: boolean } | null = null
-  let menuDrag: { startY: number; moved: boolean } | null = null
+  let menuDrag: { startY: number; startIdx: number; moved: boolean } | null = null
   let openRaf = 0
   let settleRaf = 0
   let wheelTimer: ReturnType<typeof setTimeout> | undefined
@@ -501,13 +501,11 @@
   function popPointerDown(e: PointerEvent) {
     if (mode !== 'menu' || geo?.closing || e.button !== 0 || !popEl) return
     if (geo?.scrollable && e.clientX > popEl.getBoundingClientRect().left + popEl.clientWidth) return
-    if (geo?.scrollable && e.pointerType === 'touch') {
-      menuDrag = { startY: e.clientY, moved: false }
-      return
-    }
+    // The reel may still be moving under a stationary pointer as the menu opens.
+    menuDrag = { startY: e.clientY, startIdx: menuIdxAtClientY(e.clientY), moved: false }
+    if (geo?.scrollable && e.pointerType === 'touch') return
     e.preventDefault()
     e.stopPropagation()
-    menuDrag = { startY: e.clientY, moved: false }
     try {
       popEl.setPointerCapture(e.pointerId)
     } catch {
@@ -526,7 +524,7 @@
     applySlide(menuGAtClientY(e.clientY))
   }
 
-  function endMenuDrag(e: PointerEvent | null, cancelled: boolean) {
+  function endMenuDrag(cancelled: boolean) {
     if (!menuDrag) return
     const d = menuDrag
     menuDrag = null
@@ -534,8 +532,7 @@
       finishScrub(false)
       return
     }
-    if (cancelled || !e || geo?.closing) return
-    choose(menuIdxAtClientY(e.clientY))
+    if (!cancelled && !geo?.closing) choose(d.startIdx)
   }
 
   function choose(idx: number) {
@@ -622,7 +619,7 @@
 
   function cancelDrag() {
     if (chipDrag) endChipDrag(false)
-    if (menuDrag) endMenuDrag(null, true)
+    if (menuDrag) endMenuDrag(true)
   }
   function handleWindowResize() {
     if (mode !== 'idle') {
@@ -718,9 +715,9 @@
       style="left: {layout.left}px; top: {layout.top}px; width: {layout.width}px; height: {layout.height}px;"
       onpointerdown={popPointerDown}
       onpointermove={popPointerMove}
-      onpointerup={(e) => endMenuDrag(e, false)}
-      onpointercancel={() => endMenuDrag(null, true)}
-      onlostpointercapture={() => endMenuDrag(null, true)}
+      onpointerup={() => endMenuDrag(false)}
+      onpointercancel={() => endMenuDrag(true)}
+      onlostpointercapture={() => endMenuDrag(true)}
       onpointerleave={() => (hotIdx = null)}
       onwheel={handleWheel}
     >
