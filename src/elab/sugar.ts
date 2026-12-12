@@ -72,6 +72,8 @@ export function exprMentions(e: Expr, name: string): boolean {
         e.arms.some(a => !a.binders.includes(name) && exprMentions(a.body, name))
     case "path":
       return exprMentions(e.lhs, name) || exprMentions(e.rhs, name) || (e.type != null && exprMentions(e.type, name))
+    case "try":
+      return exprMentions(e.expr, name)
   }
 }
 
@@ -250,6 +252,8 @@ function substExpr(e: Expr, map: Map<string, Expr>): Expr {
         rhs: substExpr(e.rhs, map),
         ...(e.type ? { type: substExpr(e.type, map) } : {}),
       }
+    case "try":
+      return { tag: "try", expr: substExpr(e.expr, map) }
   }
 }
 

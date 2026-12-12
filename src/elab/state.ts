@@ -116,11 +116,13 @@ export interface ScopeEntry {
   tree?: Tree
   type?: Tree | null    // null = untyped, undefined = not yet set
   typeExpr?: Expr | null // surface type annotation AST (for lexical type-head dot dispatch)
+  aliasExpr?: Expr | null // RHS AST for type aliases (`Prob : Type := Refine(Nat, ...)`), for operator/dot unfolding
   fields?: string[]
   fieldTrees?: Tree[]
   fieldTypes?: (Tree | null)[]  // per-field types for open
   fieldVerifiedBy?: (string | null)[] // per-field checker Merkle hash that already verified this export
   fieldTypeExprs?: (Expr | null)[] // per-field surface type annotation ASTs for open
+  fieldAliasExprs?: (Expr | null)[] // per-field type-alias RHS ASTs for open
   fieldGuards?: (Tree | null)[] // per-field guards for open (owned names travel with their owner)
   fieldCerts?: (LicenseCert | null)[] // per-field license stamps for open (travel like guards)
   fieldParams?: (SigParam[] | undefined)[] // per-field named-argument signatures, so named calls work on opened names
