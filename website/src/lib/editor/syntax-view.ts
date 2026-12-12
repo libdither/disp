@@ -412,6 +412,9 @@ function fmtExpr(e: Expr, lang: SyntaxViewId, prec = 0): string {
     case 'proj':
       if (lang === 'scheme') return `(get ${fmtExpr(e.target, lang, 2)} '${e.field})`
       return `${fmtExpr(e.target, lang, 2)}.${e.field}`
+    case 'try':
+      if (lang === 'scheme') return `(try ${fmtExpr(e.expr, lang, 0)})`
+      return `${fmtExpr(e.expr, lang, 2)}?`
     case 'index':
       if (lang === 'haskell') return `${fmtExpr(e.target, lang, 2)} !! ${fmtExpr(e.index, lang, 2)}`
       if (lang === 'scheme') return `(list-ref ${fmtExpr(e.target, lang, 0)} ${fmtExpr(e.index, lang, 0)})`
