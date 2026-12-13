@@ -5,7 +5,7 @@
 // buffer into Haskell, Rust, Python, Scheme, or Elixir presentation syntax with exact
 // 1-to-1 line mapping (`viewToCanon` / `canonToView`) and lightweight semantic highlighting.
 
-import { parseItems, isListLiteral, type Expr, type Param, type RecMember } from '../../../../src/parse.ts'
+import { parseItems, isListLiteral, type Expr, type Param, type RecMember } from './parse.ts'
 
 import { SYNTAX_VIEWS, type SyntaxViewId } from './syntax-options'
 export * from './syntax-options'

@@ -5,8 +5,8 @@
 import { Store } from '../src/lib/playground/store.ts'
 import { Trace } from '../src/lib/playground/trace.ts'
 import { layoutScene, K_POD, type LayoutOptions } from '../src/lib/playground/layout.ts'
-import { bracketReplay } from '../src/lib/disp/bracket.ts'
-import type { Cir } from '../../src/elab/cir.ts'
+import { bracketReplay } from './native-runner.mts'
+import type { Cir } from '../src/lib/disp/native.ts'
 import { DEFS, nat, type T } from '../src/lib/treecalc/treecalc.ts'
 
 const s = new Store()

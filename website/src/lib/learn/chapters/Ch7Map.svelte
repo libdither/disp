@@ -54,33 +54,29 @@
         </td>
       </tr>
       <tr>
-        <td><strong>Self-hosted optimization flywheel</strong></td>
+        <td><strong>Optimizing the optimizer</strong></td>
         <td>
-          <code>lib/wasm/fo_compiler.disp</code>, <code>lib/wasm/proofs.disp</code>,
-          <code>lib/search/egraph.disp</code>, and <code>evaluators/wasm-eval/flywheel/</code> pair
-          a CompCert-style verified <code>FO_IR → WTModule → Wasm</code> compiler, Layer 1 guarded
-          unboxed <code>U64</code> lowering, a proof-producing Disp e-graph, and Cranelift / V8 SIMD
-          codegen (running all 10 CLBG benchmarks at ~2× of C and self-compiling Disp's own pure-Disp
-          optimizer — live on <a href="{base}/status/">Status</a>).
+          <code>lib/search/trial.disp</code> runs a bounded search.
+          <code>lib/flywheel/recursive.disp</code> uses it to learn which compiler passes
+          to try. A new strategy has to recover the verified results on functions kept
+          out of training and save enough search time to repay its discovery cost.
         </td>
       </tr>
       <tr>
-        <td><strong>Content-addressed <code>GraphStore</code></strong></td>
+        <td><strong>Evidence and rollback</strong></td>
         <td>
-          <code>src/graph/</code> and <code>src/opt/store.ts</code> store content-addressed terms,
-          Unison-style module snapshots, checker provenance chains, and Pareto-frontier optimization
-          views (<code>--opt-objective</code>, <code>--strict-kernel</code>, <code>npm run opt:build</code>).
+          <code>lib/flywheel/archive.disp</code> identifies experiments by content.
+          <code>bin/disp evolve</code> can build a successor, check its executable and
+          compare it with its parent. The parent remains available for rollback.
         </td>
       </tr>
       <tr>
-        <td><strong>Seven evaluator backends</strong></td>
+        <td><strong>Running disp</strong></td>
         <td>
-          <code>wasm-eval</code> (default local backend), <code>rust-eager-native</code>,
-          <code>rust-eager</code> (browser playground), TypeScript <code>eager</code> /
-          <code>naive</code>, memo-free spatial <code>spacetime</code>, and interaction-net
-          <code>rust-ic-net</code> (plus <code>rust-ic-strands</code> and 11 external
-          <code>lambada</code> peers), cross-checked behind one ABI
-          (<a href="{base}/evaluators/">Evaluators</a>).
+          <code>boot/disp-boot/</code> builds the first compiler. Disp can then rebuild
+          itself as a standalone Linux x86-64 program. The browser runs the same frontend
+          using a WebAssembly tree evaluator. Explore other reduction strategies on the
+          <a href="{base}/evaluators/">Evaluators</a> page.
         </td>
       </tr>
     </tbody>
@@ -126,7 +122,7 @@
     <li>
       <strong>Scaling synthesis beyond first-order fragments:</strong> widening the flywheel from
       first-order / Wasm-0/1 functions and <code>.opt.disp</code> rewrites to general higher-order
-      programs, moving orchestration from TypeScript into disp itself, and discovering new practice
+      programs, learning new ways to propose candidates, and discovering new practice
       specs automatically.
     </li>
     <li>
@@ -136,9 +132,8 @@
       observational/setoid paths.
     </li>
     <li>
-      <strong>Completing the native frontend bootstrap:</strong> replacing the remaining TypeScript
-      host driver with the self-hosted frontend in <code>lib/frontend/</code> so the entire
-      toolchain lives inside disp.
+      <strong>Shrinking the Rust bootstrap.</strong> The first build still uses a second
+      frontend written in Rust. A smaller tree reader could let disp take over parsing earlier.
     </li>
   </ul>
 
@@ -201,7 +196,7 @@
 
   <p class="provenance-foot">
     Tutorial examples on this page are regions of <code>lib/tests/by_example.test.disp</code> (run
-    by <code>npm test</code> and synced to <code>README.md</code> via
+    by <code>bin/disp test</code> and synced to <code>README.md</code> via
     <code>scripts/sync-examples.py</code>); §2.2's effects demo, §6.2's loophole demo, and all
     <em>Break it</em> samples live in <code>website/src/lib/learn/code-samples.ts</code> and are
     checked by <code>npm --prefix website run validate:learn</code>.

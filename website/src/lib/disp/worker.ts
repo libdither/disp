@@ -1,14 +1,3 @@
-// The disp compiler worker: hosts the elaborator + rust-eager WASM session off
-// the main thread. The compiler's driver expects a node-ish `process` global
-// (cwd for module resolution, env for feature flags), so shim it BEFORE the
-// compiler modules load — hence the dynamic import of the runner.
-
-;(globalThis as unknown as { process: unknown }).process ??= {
-  env: { DISP_VERIFY_CACHE: '0' },
-  cwd: () => '/',
-  argv: [] as string[]
-}
-
 import type { WorkerRequest, WorkerResponse, ItemEvent } from './protocol.ts'
 import type { DispRunner } from './runner.ts'
 

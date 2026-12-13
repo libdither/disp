@@ -1,5 +1,5 @@
 // Message protocol between the playground UI and the disp compiler worker.
-import type { SynGrammar } from '../../../../src/syntax/syn_mirror.ts'
+import type { SynGrammar } from '../editor/syn.ts'
 export type { SynGrammar }
 
 // A structured, budget-capped rendering of a tree value. Decoded atoms

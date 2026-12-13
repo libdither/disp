@@ -1,14 +1,15 @@
 // Browser + Node runtime for Disp's Flywheel-compiled progressive multi-lingual
 // lossless CST engine (`lib/syntax/vm.disp` -> `FO_IR` -> `WTModule` -> `website/static/syn_engine.wasm`).
 //
-// Runs natively via `WebAssembly.Module` over a hash-consed `CompactTreeArena` with
+// Runs natively via `WebAssembly.Module` over a hash-consed `RustEagerBrowserSession` with
 // pre-compiled Tier-3 `GrammarTable` DAGs (`disp`, `haskell`, `rust`, `python`,
 // `scheme`, `elixir`) so live keystrokes execute lossless lexing, paired-delimiter
 // recovery (`Syn.Delim` -> `GMissing`), sync-boundary recovery (`Syn.Sync` -> `GError`),
 // and `@disp` escape cokernel islands directly inside Disp-compiled WebAssembly.
 
-import { CompactTreeArena, instantiateTreeWasm, type TreeConstEntry, type TreeWasmRuntime } from '../../../../src/eval/wasm-emit.ts'
-import { loadTreeDag, type TreeConstPayload } from '../../../../src/eval/wasm-ast.ts'
+import { fetchBytes, instantiateTreeWasm, type TreeConstEntry, type TreeWasmRuntime } from './tree-wasm.ts'
+import { loadTreeDag, type TreeConstPayload } from './tree-wasm.ts'
+import { RustEagerBrowserSession } from './rust-eager-browser.ts'
 import manifest from './syn-wasm-manifest.json'
 
 export type SynDialectId = 'disp' | 'haskell' | 'rust' | 'python' | 'scheme' | 'elixir' | 'compact' | 'dense'
@@ -96,15 +97,15 @@ export interface SynExtInfo {
 // ---- Tree codecs matching `lib/syntax/vm.disp` & `lib/syntax/cst.disp` ------
 
 class SynCodec {
-  private natCache: number[] = [0]
+  private natCache: number[]
   private strCache = new Map<string, number>()
 
-  constructor(private arena: CompactTreeArena) {}
+  constructor(private arena: RustEagerBrowserSession) { this.natCache = [arena.leaf()] }
 
   nat(n: number): number {
     const k = Math.max(0, Math.min(n | 0, 100000))
     while (this.natCache.length <= k) {
-      this.natCache.push(this.arena.fork(0, this.natCache[this.natCache.length - 1]))
+      this.natCache.push(this.arena.fork(this.arena.leaf(), this.natCache[this.natCache.length - 1]))
     }
     return this.natCache[k]
   }
@@ -121,7 +122,7 @@ class SynCodec {
   }
 
   list(xs: number[]): number {
-    let h = 0
+    let h = this.arena.leaf()
     for (let i = xs.length - 1; i >= 0; i--) h = this.arena.fork(xs[i], h)
     return h
   }
@@ -439,8 +440,8 @@ type ManifestBiSynDialect = {
   table: TreeConstPayload
 }
 
-export function createSynWasmFromBytes(bytes: Uint8Array | ArrayBuffer): SynWasmEngine {
-  const arena = new CompactTreeArena()
+export function createSynWasmFromBytes(bytes: Uint8Array | ArrayBuffer, reducer: Uint8Array | ArrayBuffer): SynWasmEngine {
+  const arena = new RustEagerBrowserSession(reducer)
   const rt: TreeWasmRuntime = instantiateTreeWasm(bytes, manifest.tconsts as readonly TreeConstEntry[], arena)
   const codec = new SynCodec(arena)
   const dialectMap = manifest.dialects as unknown as Record<string, ManifestDialect>
@@ -455,7 +456,7 @@ export function createSynWasmFromBytes(bytes: Uint8Array | ArrayBuffer): SynWasm
       if (!entry) {
         throw new Error(`syn_engine.wasm: unknown dialect '${dialect}' (available: ${Object.keys(dialectMap).join(', ')})`)
       }
-      h = loadTreeDag(arena, entry.table, 0)
+      h = loadTreeDag(arena, entry.table)
       tableHandles.set(dialect, h)
     }
     return h
@@ -468,7 +469,7 @@ export function createSynWasmFromBytes(bytes: Uint8Array | ArrayBuffer): SynWasm
       if (!entry) {
         throw new Error(`syn_engine.wasm: unknown bisyn dialect '${dialect}' (available: ${Object.keys(bisynMap).join(', ')})`)
       }
-      h = loadTreeDag(arena, entry.table, 0)
+      h = loadTreeDag(arena, entry.table)
       bisynHandles.set(dialect, h)
     }
     return h
@@ -645,12 +646,8 @@ let cachedSynPromise: Promise<SynWasmEngine> | null = null
 /// Fetch and instantiate `syn_engine.wasm` once (memoized across playground views).
 export function loadSynWasm(wasmUrl: string): Promise<SynWasmEngine> {
   if (!cachedSynPromise) {
-    cachedSynPromise = fetch(wasmUrl)
-      .then((r) => {
-        if (!r.ok) throw new Error(`Failed to load ${wasmUrl}: ${r.status}`)
-        return r.arrayBuffer()
-      })
-      .then((buf) => createSynWasmFromBytes(buf))
+    cachedSynPromise = Promise.all([fetchBytes(wasmUrl), fetchBytes(new URL('rust_eager.wasm', new URL(wasmUrl, location.href)))])
+      .then(([buf, reducer]) => createSynWasmFromBytes(buf, reducer))
   }
   return cachedSynPromise
 }

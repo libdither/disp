@@ -7,11 +7,8 @@ import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { autoCompileDispFiles } from '../../evaluators/wasm-eval/flywheel/auto-compile.ts'
-import { emitMultiExportWasm, FallbackTreeArena, instantiateTreeWasm } from '../../src/eval/wasm-emit.ts'
-import { wasmEvalAvailable, wasmEvalBackend } from '../../src/eval/wasm-eval.ts'
-import type { WasmEvalSession } from '../../src/eval/wasm-eval.ts'
-import type { Session } from '../../src/eval/types.ts'
+import { buildKernel } from './native-kernel.mts'
+import { instantiateTreeWasm } from '../src/lib/disp/tree-wasm.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = resolve(HERE, '..', '..')
@@ -19,17 +16,6 @@ process.chdir(REPO_ROOT)
 const LENS_FILE = resolve(REPO_ROOT, 'lib/syntax/lens.disp')
 const OUT_WASM = resolve(REPO_ROOT, 'website/static/lens_kernel.wasm')
 const OUT_MANIFEST = resolve(REPO_ROOT, 'website/src/lib/disp/lens-wasm-manifest.json')
-
-const TARGET_FNS = new Set([
-  'infer_style',
-  'ast_normalize',
-  'ast_apply_style',
-  'retentive_put_items',
-  'project_canon_to_view',
-  'verify_get_put',
-  'retentive_put_node',
-  'verify_node_get_put'
-])
 
 const ARITIES = new Map<string, number>([
   ['infer_style', 2],
@@ -42,32 +28,7 @@ const ARITIES = new Map<string, number>([
   ['verify_node_get_put', 1]
 ])
 
-// Use native wasm-eval when built, else pure JS hash-consed numeric tree arena
-const session = (
-  wasmEvalAvailable()
-    ? wasmEvalBackend.createSession({ defaultBudget: 500_000_000 })
-    : new FallbackTreeArena()
-) as unknown as Session<number>
-
-const { compiled, skipped } = autoCompileDispFiles(
-  session as unknown as WasmEvalSession,
-  [LENS_FILE],
-  { filterNames: TARGET_FNS, arities: ARITIES, raw: true }
-)
-
-console.log(
-  `[lens-wasm] compiled ${compiled.length}/${TARGET_FNS.size} functions:`,
-  compiled.map((c) => `${c.name}/${c.arity} (${c.ops} ops)`).join(', ')
-)
-if (skipped.length > 0) {
-  console.error('[lens-wasm] SKIPPED functions:', skipped)
-  process.exit(1)
-}
-
-const emitted = emitMultiExportWasm(
-  compiled.map((c) => ({ name: c.name, module: c.wasmModule }))
-)
-
+const { session, compiled, emitted } = buildKernel(LENS_FILE, ARITIES)
 if (!WebAssembly.validate(emitted.bytes)) {
   throw new Error('[lens-wasm] WebAssembly.validate failed!')
 }
@@ -238,7 +199,7 @@ writeFileSync(
       bytes: emitted.bytes.length,
       tconsts: emitted.tconsts,
       exports: Object.fromEntries(
-        compiled.map((c) => [c.name, { arity: c.arity, ops: c.ops }])
+        compiled.map((c) => [c.name, { arity: c.arity }])
       )
     },
     null,

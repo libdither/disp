@@ -1,0 +1,47 @@
+// Measure the same certified emission used by native builds. Cycles are model estimates.
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/raw_util.disp"
+raw open use raw "../../lib/io.disp"
+raw open use raw "../../lib/frontend/loader.disp"
+raw open use raw "../../lib/frontend/state.disp"
+raw open use raw "../../lib/flywheel/core_extract.disp"
+raw open use raw "../../lib/flywheel/certified_extract.disp"
+raw open use raw "../../lib/x86/fo_x86.disp"
+raw open use raw "../../lib/x86/verify.disp"
+raw open use raw "../../lib/x86/sim.disp"
+
+raw let eff_bind := IO.bind
+raw let fail := {msg} => {
+	_ <- IO.eprint(msg)
+	IO.exit(1)
+}
+
+raw let rec report := {art, names} =>
+	if (names.is_nil) { IO.pure(t) }
+	else {
+		let name := names.head
+		let ext := core_extract_from_art(art, name)
+		if (ext.fst != "Ok") { fail(ext.snd) }
+		else {
+			let ref := raw_assoc_lookup(art_exports(art), name)
+			let cert := certify_extraction(ref.fst, ext.snd)
+			if (cert.fst != "Ok") { fail(cert.snd) }
+			else {
+				let (code, constants) := x86_emit_fo_mod_opt(cert.snd)
+				if (not(x86_verify_opt_emit(cert.snd, code, constants))) { fail(name) }
+				else {
+					let ticks := x86_sim_fo_mod_x4(X86CpuModel.zen3_prior, cert.snd, true)
+					_ <- IO.print(raw_str_concat([name, " bytes=", raw_nat_to_str(raw_len(code)),
+						" estimated_quarter_cycles=", raw_nat_to_str(ticks)]))
+					report(art, names.tail)
+				}
+			}
+		}
+	}
+
+raw main := {
+	result <- cli_compile_file("website/scripts/homepage.disp", true, [], [], false, [])
+	if (result.fst == "Ok") { report(result.snd.fst, ["posnat_pred", "area", "eval", "zero_or_nat", "sub_twice_fo"]) }
+	else { fail(result.snd) }
+}

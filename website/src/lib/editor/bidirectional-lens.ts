@@ -9,8 +9,8 @@
 //   4. Style-preserving item + sub-item retentive `put` driven by Disp's WASM `infer_style`,
 //      `ast_normalize`, `ast_apply_style`, `retentive_put_items`, and `retentive_put_node`.
 
-import { parseItems, isListLiteral, type Expr, type RecMember } from '../../../../src/parse.ts'
-import { spanOf } from '../../../../src/core/ir.ts'
+import { parseItems, isListLiteral, type Expr, type RecMember } from './parse.ts'
+import { spanOf } from './spans.ts'
 import {
   SYNTAX_VIEWS,
   projectDispToView,

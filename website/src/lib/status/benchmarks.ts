@@ -261,12 +261,12 @@ export interface DispD4Run {
   sourceFile: string
 }
 
-export type DispNativeElfRun = ReturnType<typeof import('../../../../scripts/native-measurements.js').summarize>
+export type DispNativeElfRun = ReturnType<typeof import('./native-measurements.js').summarize>
 
 export interface DispNativeSummary {
   recordedAt: string
   revision: string
-  machine: import('../../../../scripts/native-measurements.js').NativeRun['machine']
+  machine: import('./native-measurements.js').NativeRun['machine']
   warmups: number
   totalCount: number
   clbgCount: number
