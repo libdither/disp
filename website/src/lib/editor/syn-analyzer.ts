@@ -17,7 +17,7 @@ import {
   parseRecoverSyn,
   type SynDiag,
   type SynGrammar
-} from '../../../../src/syntax/syn_mirror.ts'
+} from '../editor/syn.ts'
 
 export interface ActiveSyntax {
   name: string

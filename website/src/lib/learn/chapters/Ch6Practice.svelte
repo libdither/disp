@@ -34,16 +34,16 @@
     </li>
   </ol>
   <pre>{`# Run tests in a single file
-npm run disp -- path/to/file.disp
+bin/disp test --profile path/to/file.test.disp
 
-# Typecheck a snippet inside a module loaded via use
+# Check a snippet with the standard surface imported
 scripts/probe.sh 'f : Nat -> Nat := {n} => n'
 
-# Strict linter (flags ::, raw Tree, missing :, opt discipline)
-npm run lint
+# Check documentation annotations across the library
+bin/disp lint --strict --docs core lib
 
-# Full host + disp test suite
-npm test`}</pre>
+# Build the compiler and compare two self-builds
+scripts/bootstrap.sh --verify-fixpoint`}</pre>
 
   <h3 id="trust-checklist">6.2 · Trust boundaries and review red flags</h3>
   <p>
@@ -69,11 +69,10 @@ npm test`}</pre>
       <tr>
         <td><strong>Root file vs module loaded via <code>use</code></strong></td>
         <td>
-          <code>:</code> annotations in a root file passed straight to <code>src/run.ts</code> (or
-          a <code>.test.disp</code> file run directly) are <em>not</em> verified. Only modules
-          loaded with <code>use</code> run <code>check_module</code>. Verify snippets via
-          <code>use</code> or <code>scripts/probe.sh</code> (on this page and in the Playground,
-          <em>Run &amp; check</em> wraps the buffer in a virtual module loaded via <code>use</code>).
+          <code>bin/disp test</code> checks ordinary imports. Add <code>--verify</code> to
+          check the annotations in the test file itself. <code>run</code> and <code>build</code>
+          check the entry module by default. For a snippet, use <code>scripts/probe.sh</code>
+          or choose <em>Run &amp; check</em> in the Playground.
         </td>
       </tr>
       <tr>
@@ -91,11 +90,8 @@ npm test`}</pre>
         <td>
           Double-colon <code>::</code> is a <strong>doc-only annotation</strong> — parsed for
           readers and never checked by the kernel. Always require single-colon <code>:</code> on
-          checked exports. <code>npm run lint</code> enforces
-          <code>no-doc-annotation-in-checked</code>, <code>require-export-annotation</code>,
-          <code>no-raw-stem-option</code>, <code>no-bare-leaf</code> (prefer <code>unit</code> /
-          <code>qed</code> over bare <code>t</code>), and <code>prefer-impl-namespace</code>
-          (and <code>npm run lint:docs</code> lists stray <code>::</code>).
+          checked exports. Use <code>bin/disp lint --strict --docs core lib</code> to flag
+          documentation annotations in checked modules.
         </td>
       </tr>
       <tr>
@@ -120,7 +116,7 @@ npm test`}</pre>
         <td>
           In an optimization PR, the original spec and its <code>guard(...)</code> should stay
           untouched — only the <code>.opt.disp</code> rebind and proof should change.
-          <code>npm run lint</code> enforces <code>opt-file-discipline</code> on every
+          <code>bin/disp lint</code> enforces <code>opt-file-discipline</code> on every
           <code>*.opt.disp</code> file.
         </td>
       </tr>

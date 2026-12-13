@@ -22,7 +22,7 @@
   } from "$lib/editor/view-morph";
 
   const REPO = "https://github.com/libdither/disp";
-  const CLONE_CMD = `git clone ${REPO} && cd disp && npm i && npm test`;
+  const CLONE_CMD = `git clone ${REPO} && cd disp && bin/disp test core/kernel.test.disp`;
 
   let activePresetId = $state<HomepagePresetId>("types-effects");
   let activeSyntax = $state<SyntaxViewId>("disp");
@@ -178,7 +178,7 @@
     perfMode === "off"
       ? "Perf annotations: Off (click for Naive tree steps)"
       : perfMode === "naive"
-        ? "Perf annotations: Naive wasm-eval steps (click for x86 sim)"
+        ? "Perf annotations: Recorded wasm-eval steps (click for x86 sim)"
         : "Perf annotations: x86-64 OOO sim cycles on zen3_prior (click to hide)",
   );
 
@@ -658,8 +658,9 @@
     flex-shrink: 0;
   }
   .clone-bar code {
-    overflow-x: auto;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
     color: var(--fg);
     flex: 1 1 auto;
     min-width: 0;

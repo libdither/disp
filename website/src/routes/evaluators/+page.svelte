@@ -2,6 +2,7 @@
   import { base } from '$app/paths'
 
   const REPO = 'https://github.com/libdither/disp/tree/main'
+  const PREVIOUS = 'https://github.com/libdither/disp/tree/1bbdb10a26ccbe8139cf775ac71e9de96da1590f'
   const repoPage = (path: string) => `${base}/repo/${path}`
   const shot = (name: string) => `${base}/evaluators/${name}.png`
 
@@ -104,40 +105,46 @@
 
   const BEHIND: Card[] = [
     {
+      name: 'Native Disp',
+      kicker: 'Default compiler and runtime',
+      blurb: 'A Rust seed builds the first Linux x86-64 executable. From there, Disp checks programs, builds itself and measures proposed improvements.',
+      href: `${REPO}/lib/frontend/cli.disp`
+    },
+    {
       name: 'wasm-eval',
-      kicker: 'Default backend & flywheel',
-      blurb: 'Default local Rust backend: hash-consed tree reducer paired with a graded Wasm-0/1 VM, Cranelift scalar + SIMD JIT, V8 .wasm emitter, and egg e-graph.',
-      href: `${REPO}/evaluators/wasm-eval`
+      kicker: 'Former local backend',
+      blurb: 'This Rust evaluator paired a tree reducer with a Wasm VM, a Cranelift JIT, a V8 emitter and an egg e-graph.',
+      href: `${PREVIOUS}/evaluators/wasm-eval`
     },
     {
       name: 'rust-eager & native',
-      kicker: 'Playground & N-API reducer',
-      blurb: 'The hash-consed eager reducer in Rust — shipped as WebAssembly to power the browser playground, and as an in-process N-API native addon without the 4 GiB wasm32 ceiling.',
-      href: `${REPO}/evaluators/rust-eager`
+      kicker: 'Playground reducer',
+      blurb: 'This small Rust evaluator runs the Disp compiler and kernel in the browser as WebAssembly. It shares identical trees to save memory.',
+      href: `${REPO}/archive/evaluators/rust-eager`
     },
     {
       name: 'eager, naive & spacetime',
-      kicker: 'Reference & spatial oracle',
-      blurb: 'TypeScript reference reducers (eager and unmemoized naive) that define the right answer, plus spacetime — a memo-free spatial wire/heat simulator.',
-      href: `${REPO}/src/eval`
+      kicker: 'Former reference evaluators',
+      blurb: 'The TypeScript host used eager and naive evaluation to cross-check results. The spacetime simulator tracked wires and heat without memoization.',
+      href: `${PREVIOUS}/src/eval`
     },
     {
       name: 'lambada peers',
       kicker: 'Outside check',
       blurb: "11 reducers someone else wrote, used for benchmarks and to compare answers. They don't share our bugs.",
-      href: `${REPO}/evaluators/lambada`
+      href: `${REPO}/archive/evaluators/lambada`
     },
     {
       name: 'rust-ic-net',
       kicker: 'For the optimizer',
       blurb: 'A real interaction net in memory. Gives up hash-consing to run in parallel and track which candidate did what.',
-      href: `${REPO}/evaluators/rust-ic-net`
+      href: `${REPO}/archive/evaluators/rust-ic-net`
     },
     {
       name: 'tree-net',
       kicker: 'Shared rules',
       blurb: 'The net rules, abstract net and independent answer checker that the strand lattice is tested against.',
-      href: `${REPO}/evaluators/tree-net`
+      href: `${REPO}/archive/evaluators/tree-net`
     },
     {
       name: 'Cascade and mesh',

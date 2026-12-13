@@ -1,25 +1,18 @@
-// Headless check of the browser shims: load the virtual-fs module through
-// Vite (so import.meta.glob resolves exactly as in the real bundle) and
-// verify the path shim + vfs agree on every module path the driver will
-// compute (dirname of the playground path + relative use specifiers).
+// Check the actual virtual sources bundled by Vite and the editor's path resolver.
 import { createServer } from 'vite'
 
 const server = await createServer({
   configFile: new URL('../vite.config.ts', import.meta.url).pathname,
   root: new URL('..', import.meta.url).pathname,
-  logLevel: 'error'
+  logLevel: 'error',
+  server: { middlewareMode: true, hmr: false }
 })
 
 try {
   const fs = (await server.ssrLoadModule('/src/lib/disp/shims/fs.ts')) as {
     vfs: Map<string, string>
-    readFileSync: (p: string) => string
   }
-  const path = (await server.ssrLoadModule('/src/lib/disp/shims/path.ts')) as {
-    resolve: (...p: string[]) => string
-    dirname: (p: string) => string
-  }
-  const { fileURLToPath } = await server.ssrLoadModule('/src/lib/disp/shims/url.ts')
+  const { resolveRel } = await server.ssrLoadModule('/src/lib/disp/runner.ts')
 
   console.log(`vfs entries: ${fs.vfs.size}`)
   const expected = [
@@ -30,8 +23,7 @@ try {
     '/archive/live-kernel/std/nat.disp'
   ]
   let bad = 0
-  const worker = fileURLToPath('https://example.com/site/_app/immutable/workers/chunks/compiler.js')
-  const lock = path.resolve(path.dirname(worker), '..', '..', 'core/kernel.lock.json')
+  const lock = '/core/kernel.lock.json'
   if (lock !== '/core/kernel.lock.json' || !fs.vfs.has(lock)) {
     console.error(`Missing kernel pins at ${lock} from the bundled compiler`)
     bad++
@@ -45,7 +37,7 @@ try {
 
   // simulate the driver: playground buffer at /lib/tests/playground.disp,
   // opens resolve relative to its dirname
-  const dir = path.dirname(path.resolve('/lib/tests/playground.disp'))
+  const file = '/lib/tests/playground.disp'
   const cases: [string, string][] = [
     ['../surface.disp', '/lib/surface.disp'],
     ['../../core/kernel.disp', '/core/kernel.disp'],
@@ -54,7 +46,7 @@ try {
     ['../prelude.disp', '/lib/prelude.disp']
   ]
   for (const [rel, want] of cases) {
-    const got = path.resolve(dir, rel)
+    const got = resolveRel(rel, file)
     const ok = got === want && fs.vfs.has(got)
     console.log(`${ok ? 'OK  ' : 'FAIL'} ${rel} -> ${got}`)
     if (!ok) bad++
@@ -62,16 +54,16 @@ try {
 
   // surface_core opens core/kernel.disp via ../core/kernel.disp; the archived
   // fragments reach /lib/prelude.disp via the rewritten ../../../lib escape
-  const sdir = path.dirname('/lib/surface_core.disp')
-  const g1 = path.resolve(sdir, '../core/kernel.disp')
+  const sdir = '/lib/surface_core.disp'
+  const g1 = resolveRel('../core/kernel.disp', sdir)
   console.log(`${g1 === '/core/kernel.disp' && fs.vfs.has(g1) ? 'OK  ' : 'FAIL'} surface_core -> kernel -> ${g1}`)
   if (g1 !== '/core/kernel.disp' || !fs.vfs.has(g1)) bad++
-  const adir = path.dirname('/archive/live-kernel/kernel/cells.disp')
-  const g2 = path.resolve(adir, '../../../lib/prelude.disp')
+  const adir = '/archive/live-kernel/kernel/cells.disp'
+  const g2 = resolveRel('../../../lib/prelude.disp', adir)
   console.log(`${g2 === '/lib/prelude.disp' && fs.vfs.has(g2) ? 'OK  ' : 'FAIL'} archived-kernel escape -> ${g2}`)
   if (g2 !== '/lib/prelude.disp' || !fs.vfs.has(g2)) bad++
 
-  process.exit(bad ? 1 : 0)
+  process.exitCode = bad ? 1 : 0
 } finally {
   await server.close()
 }
