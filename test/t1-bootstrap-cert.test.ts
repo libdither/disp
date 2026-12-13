@@ -17,6 +17,7 @@ import { verifiedModules } from "../src/elab/state.js"
 import {
   getSessionProvenance,
   lookupVerifyCache,
+  trustedKernelLocks,
   trustedSeedRootHash,
   trustedSeedRowRootHash,
   verifyReceiptIntegrity,
@@ -75,7 +76,7 @@ describe("unified T_0/T_1 provenance chain, seed_row, receipts, and enforcement"
       const prov = getSessionProvenance(s).find(p => p.label.includes("cert.disp"))
       expect(prov).toBeDefined()
       expect(prov!.tier).toBe("t0-root")
-      expect(prov!.checkerHash).toBe(trustedSeedRootHash())
+      expect(prov!.checkerHash).toBe(trustedKernelLocks()!.defs.check_mod)
       expect(prov!.provenance.tier).toBe("t0-root")
       expect(prov!.provenance.rootLockHash).toBe(trustedSeedRootHash())
     } finally {
@@ -98,7 +99,7 @@ describe("unified T_0/T_1 provenance chain, seed_row, receipts, and enforcement"
       const prov = getSessionProvenance(s).find(p => p.label.includes("row_base_mod.disp"))
       expect(prov).toBeDefined()
       expect(prov!.tier).toBe("t0-root")
-      expect(prov!.checkerHash).toBe(trustedSeedRowRootHash())
+      expect(prov!.checkerHash).toBe(trustedKernelLocks()!.defs.check_mod)
       expect(prov!.provenance.rootLockHash).toBe(trustedSeedRowRootHash())
     } finally {
       s.dispose?.()

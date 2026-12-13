@@ -33,6 +33,7 @@ export interface ResolvedRecord {
   fieldTrees?: Tree[]
   fieldTypes?: (Tree | null)[]
   fieldVerifiedBy?: (string | null)[]
+  fieldExports?: import("../elab/state.js").ScopeEntry["fieldExports"]
   fieldTypeExprs?: (Expr | null)[]
   fieldAliasExprs?: (Expr | null)[]
   fieldGuards?: (Tree | null)[]
@@ -75,7 +76,7 @@ export type CoreItem<SExpr = unknown> =
       endLine?: number
       /// True when declared inside a `raw` item/block (loaded by both `use` and `use raw`).
       raw?: boolean
-      /// True when declared with `rec` recursion sugar (eligible for verified `b_as` auto-cut).
+      /// True when declared with `rec` recursion sugar.
       isRec?: boolean
       /// Opaque frontend-private metadata forwarded to `onDeclared`.
       meta?: unknown

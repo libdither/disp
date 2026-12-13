@@ -15,7 +15,7 @@ import { defaultBackendName, getBackend } from "../src/eval/registry.js"
 import type { Session } from "../src/eval/types.js"
 import type { Tree } from "../src/eval/eager.js"
 import { verifiedModules } from "../src/elab/state.js"
-import { getSessionProvenance, trustedEffRootHash } from "../src/elab/verify-cache.js"
+import { getSessionProvenance, trustedEffRootHash, trustedKernelLocks } from "../src/elab/verify-cache.js"
 
 const REPO = resolve(import.meta.dirname, "..")
 const SURFACE = join(REPO, "lib", "surface.disp")
@@ -97,7 +97,8 @@ describe("P1 kernel trust chain (CLI pinning, x86 TV universal laws, flywheel ke
       const prov = getSessionProvenance(s).find(p => p.label.includes("verify_laws.disp"))
       expect(prov).toBeDefined()
       expect(prov!.tier).toBe("t0-root")
-      expect(prov!.checkerHash).toBe(trustedEffRootHash())
+      expect(prov!.checkerHash).toBe(trustedKernelLocks()!.defs.check_mod)
+      expect(prov!.certChain?.slice(0, 2)).toEqual([trustedEffRootHash(), prov!.checkerHash])
     } finally {
       s.dispose?.()
     }
@@ -122,7 +123,7 @@ describe("P1 kernel trust chain (CLI pinning, x86 TV universal laws, flywheel ke
         `let rec rev_acc_raw := {xs, acc} => if (is_nil(xs)) { acc } else { rev_acc_raw(xs.snd, cons(xs.fst, acc)) }`,
         `let rev_acc := as(lem_rev_acc_fn_ty, rev_acc_raw)`,
         `let fast_rev := {xs} => rev_acc(xs, nil)`,
-        // Cross-entry lemmas promoted via `check_module_eff` lemma barrier (exact `b_as` auto-cut shape):
+        // Cross-entry lemmas promoted via `check_module_eff` lemma barrier (explicit `b_as` cuts):
         `let lem_app_nil_ty := Pi(ListT, {xs} => Eq(my_app(xs, nil), xs))`,
         `let rec lem_app_nil_pf := {xs} => if (is_nil(xs)) { qed } else { seq(lem_app_nil_pf(xs.snd), qed) }`,
         `let lem_app_nil := as(lem_app_nil_ty, lem_app_nil_pf)`,

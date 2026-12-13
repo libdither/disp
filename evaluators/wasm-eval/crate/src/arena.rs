@@ -151,10 +151,9 @@ pub(crate) struct Arena {
     /// init: raw shapes `△` / `△ △` per TYPE_THEORY §2.7 (Scott until 2026-07-07).
     pub(crate) tt: u32,
     pub(crate) ff: u32,
-    /// Scoped-reclamation watermark stack (`begin_scope`/`end_scope`). Each entry is the node
-    /// high-water at a scope's start; `end_scope(keep)` reclaims everything allocated in the
-    /// scope that is NOT reachable from `keep`. Empty = no active scope.
-    scopes: Vec<u32>,
+    /// Each scope saves the high-water mark and the sorted holes below it.
+    /// A slot free on entry can hold a new, scope-local node on exit.
+    scopes: Vec<(u32, Vec<u32>)>,
     /// Slots freed by `end_scope` (interior holes below the new high-water), reused by `mk`
     /// before bumping. Hash-consing stays consistent: a freed slot's intern entry is removed,
     /// and a freed id is never live (it survived no `keep`), so reuse can't alias a live node.
@@ -329,37 +328,38 @@ impl Arena {
     /// Open a reclamation scope: remember the current node high-water. Everything allocated
     /// after this is reclaimable by the matching `end_scope` unless reachable from its `keep`.
     pub(crate) fn begin_scope(&mut self) {
-        self.scopes.push(self.node_count());
+        self.scopes.push((self.node_count(), self.free_list.clone()));
     }
 
-    /// Close the innermost scope: reclaim every node allocated in it that is NOT reachable
-    /// from `keep` (a mark-sweep over `[base, top)`). Survivors keep their ids (non-moving);
-    /// interior dead slots go to the free list, the trailing dead run is truncated, and the
-    /// intern/memo/forced caches drop entries touching freed nodes (kept entries stay valid).
-    /// Nodes below `base` (older scopes / the permanent base) are never touched — and by
-    /// construction-order immutability they can't reference anything in `[base, top)`, so they
-    /// need no marking. A no-op if `keep` is complete-but-empty: the scope fully rolls back.
+    /// Reclaim unreachable allocations, including those made in recycled slots.
+    /// Nodes live at entry cannot refer to new nodes, so they stop the trace.
     pub(crate) fn end_scope(&mut self, keep: &[u32]) {
-        if let Some(base) = self.scopes.pop() {
-            self.reclaim_since(base, keep);
+        if let Some((base, holes)) = self.scopes.pop() {
+            if self.node_count() != base || holes.len() != self.free_list.len() {
+                self.reclaim_slots(base, holes, keep);
+            }
         }
     }
 
-    /// The prefix must be immutable, with no free slots that could now point into the suffix.
+    /// The IO loop owns the entire suffix, including holes from earlier collections.
     pub(crate) fn reclaim_since(&mut self, base: u32, keep: &[u32]) {
+        self.reclaim_slots(base, Vec::new(), keep);
+    }
+
+    fn reclaim_slots(&mut self, base: u32, mut holes: Vec<u32>, keep: &[u32]) {
         let top = self.node_count();
-        if top <= base {
-            return; // nothing allocated in the scope
+        let first = holes.first().copied().unwrap_or(base);
+        let mut marked = vec![false; (top - first) as usize];
+        marked[..(base - first) as usize].fill(true);
+        for &id in &holes {
+            marked[(id - first) as usize] = false;
         }
-        let span = (top - base) as usize;
-        let mut marked = vec![false; span];
         let mut work: Vec<u32> = Vec::new();
-        // Mark a node IN-SCOPE (>= base); below-base nodes are permanent and stop the trace.
         macro_rules! visit {
             ($id:expr) => {{
                 let id = $id;
-                if id >= base {
-                    let i = (id - base) as usize;
+                if id >= first {
+                    let i = (id - first) as usize;
                     if !marked[i] {
                         marked[i] = true;
                         work.push(id);
@@ -382,7 +382,7 @@ impl Arena {
             visit!(h);
         }
         while let Some(id) = work.pop() {
-            // In-scope ids only (>= base >= base_len), so plain overlay reads.
+            // Recycled slots and new slots both belong to the overlay.
             match unpack(self.nodes[(id - self.base_len) as usize]) {
                 Node::Leaf => {}
                 Node::Stem(c) => visit!(c),
@@ -396,25 +396,13 @@ impl Arena {
                 }
             }
         }
-        // new_top = one past the highest surviving id (the trailing dead run is truncated).
-        let mut new_top = base;
-        for i in (0..span).rev() {
-            if marked[i] {
-                new_top = base + i as u32 + 1;
-                break;
-            }
-        }
-        // Drop any inner-scope holes `>= base` before re-enumerating `base..new_top` and truncating.
-        self.free_list.retain(|&id| id < base);
-        // Interior dead slots (< new_top, unmarked) become reusable holes.
-        for id in base..new_top {
-            if !marked[(id - base) as usize] {
-                self.free_list.push(id);
-            }
-        }
+        let live = |id: u32| id < first || (id < top && marked[(id - first) as usize]);
+        let new_top = (base..top).rev().find(|&id| live(id)).map_or(base, |id| id + 1);
+        // Old holes precede the new ones. Discard any inner scope's free list.
+        holes.retain(|&id| !live(id));
+        holes.extend((base..new_top).filter(|&id| !live(id)));
+        self.free_list = holes;
         self.nodes.truncate((new_top - self.base_len) as usize);
-        // A node id survives iff it is below base (permanent) or a marked survivor.
-        let live = |id: u32| id < base || (id < new_top && marked[(id - base) as usize]);
         self.intern.retain(|slot| live(*slot as u32));
         self.memo.retain(|id| live(id)); // drop only entries touching freed nodes
         self.forced.retain(|&k, v| live(k) && live(*v));

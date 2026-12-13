@@ -75,7 +75,7 @@ type DefInfo = {
   params: string[]
   policy: Policy
   rec: number | null
-  goArg: number       // index of `go : Tree -> Tree` param, or -1
+  callbacks: Set<number>   // unary functions with evaluation evidence
   ho: boolean         // param 0 is a 2-arg handler `h(go, frame)`
   stages?: Fn[]
 }
@@ -136,7 +136,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
       params: cleaned,
       policy,
       rec,
-      goArg: cleaned.indexOf("go"),
+      callbacks: new Set(cleaned.flatMap((p, i) => p === "go" || p.startsWith("go_") ? [i] : [])),
       ho: cleaned[0] === "h",
     })
   }
@@ -456,7 +456,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
         name: i === 0 ? `t_${d.name}` : stageName(d, i),
         lemma: `${d.name}_l${i + 1}`,
         next: fns[0],
-        go: i === d.goArg,
+        go: d.callbacks.has(i),
         ho: d.ho && i === 0,
       }
       fns.unshift(f)
@@ -479,7 +479,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     for (let k = 0; k < i; k++) {
       const p = d.params[k]
       if (d.ho && k === 0) parts.push(`(h : Tree) (hC1 : ${hC1Ty(syn)}) (hM : ${hMTy(syn)})`)
-      else if (k === d.goArg) parts.push(`(go : Tree) (goM : ${arrowTy(1, syn)})`)
+      else if (d.callbacks.has(k)) parts.push(`(${p} : Tree) (${p}M : ${arrowTy(1, syn)})`)
       else parts.push(`(${p} : Tree)`)
     }
     return parts.join(" ")
@@ -488,7 +488,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     const out: string[] = []
     for (let k = 0; k < i; k++) {
       if (d.ho && k === 0) out.push("h", "hC1", "hM")
-      else if (k === d.goArg) out.push("go", "goM")
+      else if (d.callbacks.has(k)) out.push(d.params[k], d.params[k] + "M")
       else out.push(d.params[k])
     }
     return out
@@ -497,7 +497,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     const out: string[] = []
     for (let k = 0; k < i; k++) {
       if (d.ho && k === 0) out.push("h", "hC1", "hM", "hh1", "hh2")
-      else if (k === d.goArg) out.push("go", "goM", "hgo")
+      else if (d.callbacks.has(k)) out.push(d.params[k], d.params[k] + "M", "h" + d.params[k])
       else out.push(d.params[k])
     }
     return out
@@ -508,15 +508,18 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
       const p = d.params[k]
       if (d.ho && k === 0) {
         parts.push(`(h : Tree) (hC1 : ${hC1Ty(syn)}) (hM : ${hMTy(syn)}) (hh1 : ${hh1Ty(syn)}) (hh2 : ${hh2Ty(syn)})`)
-      } else if (k === d.goArg) {
-        const all = syn.lean ? "∀ r, EvalsTo go r (goM r)" : "forall r, EvalsTo go r (goM r)"
-        parts.push(`(go : Tree) (goM : ${arrowTy(1, syn)}) (hgo : ${all})`)
+      } else if (d.callbacks.has(k)) {
+        const all = `${syn.lean ? "∀" : "forall"} r, EvalsTo ${p} r (${p}M r)`
+        parts.push(`(${p} : Tree) (${p}M : ${arrowTy(1, syn)}) (h${p} : ${all})`)
       } else parts.push(`(${p} : Tree)`)
     }
     return parts.join(" ")
   }
   const setGo = (d: DefInfo) => {
-    if (d.goArg >= 0) evidence.set("v:go", { k: "mfun", fn: null, name: "goM", args: [], proof: "hgo" as unknown as Proof, key: "M:goM" })
+    for (const k of d.callbacks) {
+      const p = d.params[k]
+      evidence.set("v:" + p, { k: "mfun", fn: null, name: p + "M", args: [], proof: ("h" + p) as unknown as Proof, key: "M:" + p + "M" })
+    }
     if (d.ho) {
       hEvidence.set("v:h", {
         k: "hfun",
@@ -534,7 +537,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     for (let k = 0; k < i; k++) {
       const v = mkVar(d.params[k])
       if (d.ho && k === 0) out.push(v, hEvidence.get("v:h")!)
-      else if (k === d.goArg) out.push(v, evidence.get("v:go")!)
+      else if (d.callbacks.has(k)) out.push(v, evidence.get(v.key)!)
       else out.push(v)
     }
     return out
@@ -821,7 +824,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     if (preliftedSet.has(d.name)) {
       d.stages = buildStages(d)
       registry.set(h, { d, pre: [] })
-      if (d.rec === 0 && d.params.length >= 2 && d.goArg < 0 && !d.ho)
+      if (d.rec === 0 && d.params.length >= 2 && d.callbacks.size === 0 && !d.ho)
         for (const m of ctx.source.matchAll(new RegExp(`\\b${d.name}\\((\\d+|[A-Z][A-Z0-9_]*),`, "g"))) {
           const n = /^\d+$/.test(m[1]!) ? Number(m[1]!) : numeralConsts.get(m[1]!)
           if (n === undefined) continue
@@ -834,7 +837,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     else liftPlain(d)
     registry.set(h, { d, pre: [] })
     // `foo(16)` is evaluated at compile time wherever the source writes it: recognise that closure
-    if (d.rec === 0 && d.params.length >= 2 && d.goArg < 0 && !d.ho)
+    if (d.rec === 0 && d.params.length >= 2 && d.callbacks.size === 0 && !d.ho)
       for (const m of ctx.source.matchAll(new RegExp(`\\b${d.name}\\((\\d+|[A-Z][A-Z0-9_]*),`, "g"))) {
         const n = /^\d+$/.test(m[1]!) ? Number(m[1]!) : numeralConsts.get(m[1]!)
         if (n === undefined) continue

@@ -16,7 +16,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { dirname, relative, resolve as pathResolve } from "node:path"
 import type { Session } from "../eval/types.js"
 import type { Tree } from "../eval/eager.js"
-import type { ScopeEntry, LicenseCert } from "../elab/state.js"
+import { registerVerifiedRoots, type ScopeEntry, type LicenseCert, type CheckedExport } from "../elab/state.js"
 import type { BundleVariantMeta } from "../core/frontend.js"
 import { isKernelTrusted, type ProvenanceRecord } from "../core/provenance.js"
 import { computeNodeId, GraphStore, sha256 } from "./store.js"
@@ -29,7 +29,7 @@ import type {
 } from "./types.js"
 
 /// Bump whenever parser/elaborator semantics or `ScopeEntry` encoding changes.
-export const PARSER_SNAPSHOT_VERSION = "disp-elab-v4"
+export const PARSER_SNAPSHOT_VERSION = "disp-elab-v6"
 
 /// Serialize a compiled module's `ScopeEntry` into content-addressed `TermNode`s + `SerializedExport[]`.
 export function serializeScopeEntry(
@@ -49,6 +49,7 @@ export function serializeScopeEntry(
   const moduleTypeId = entry.type != null ? putT(entry.type, opts.moduleLabel ? `${opts.moduleLabel}:type` : undefined) : (entry.type ?? null)
 
   const exports: SerializedExport[] = []
+  const modules = new Map<CheckedExport["certificate"], NodeId>()
   const fields = entry.fields ?? []
   const fieldTrees = entry.fieldTrees ?? []
   for (let i = 0; i < fields.length; i++) {
@@ -79,7 +80,10 @@ export function serializeScopeEntry(
         }
       : null
 
+    const field = entry.fieldExports?.[i]
+    if (field && !modules.has(field.certificate)) modules.set(field.certificate, putT(field.certificate()))
     exports.push({
+      ...(field ? { checked: { module: modules.get(field.certificate)!, index: field.index } } : {}),
       name,
       treeId,
       typeId,
@@ -121,6 +125,8 @@ export function hydrateScopeEntry(
 
   const fields: string[] = []
   const fieldTrees: Tree[] = []
+  const fieldExports: (CheckedExport | undefined)[] = []
+  const modules = new Map<NodeId, CheckedExport["certificate"]>()
   const fieldTypes: (Tree | null)[] = []
   const fieldVerifiedBy: (string | null)[] = []
   const fieldTypeExprs: (SerializedExport["typeExpr"] & {})[] = []
@@ -135,6 +141,18 @@ export function hydrateScopeEntry(
     if (ft === null) return null
     fields.push(ex.name)
     fieldTrees.push(ft)
+    if (ex.checked) {
+      const { module, index } = ex.checked
+      if (!modules.has(module)) {
+        const cert = load(module)
+        if (cert === null) return null
+        registerVerifiedRoots(session, [cert])
+        modules.set(module, () => cert)
+      }
+      fieldExports.push({ certificate: modules.get(module)!, index })
+    } else {
+      fieldExports.push(undefined)
+    }
 
     if (ex.typeId) {
       const t = load(ex.typeId)
@@ -190,6 +208,7 @@ export function hydrateScopeEntry(
     ...(type !== undefined ? { type } : {}),
     fields,
     fieldTrees,
+    fieldExports,
     fieldTypes,
     fieldVerifiedBy,
     fieldTypeExprs,
@@ -240,6 +259,7 @@ export function computeTransitiveImportHashes(
 export interface SaveModuleOpts {
   absPath: string
   sourceText: string
+  importElabIds?: Record<string, NodeId>
   frontendName: string
   raw: boolean
   fillSignature: string
@@ -273,7 +293,7 @@ export function saveModuleSnapshot(
   const pathHint = opts.repoRoot ? relative(opts.repoRoot, opts.absPath) : opts.absPath
   const imports = scanModuleImports(opts.sourceText)
   const source = store.putSource(opts.sourceText, pathHint, imports)
-  const importElabIds = computeTransitiveImportHashes(opts.absPath, opts.sourceText)
+  const importElabIds = opts.importElabIds ?? computeTransitiveImportHashes(opts.absPath, opts.sourceText)
   const parserVersion = opts.parserVersion ?? PARSER_SNAPSHOT_VERSION
 
   const ser = serializeScopeEntry(store, session, opts.entry, {
@@ -370,6 +390,7 @@ export function loadModuleSnapshot(
   opts: {
     absPath: string
     sourceText: string
+    importElabIds?: Record<string, NodeId>
     frontendName: string
     raw: boolean
     fillSignature: string
@@ -383,7 +404,7 @@ export function loadModuleSnapshot(
   const sourceId = computeNodeId("source", { textBlobRef, imports })
   if (!store.hasNode(sourceId)) return null
 
-  const importElabIds = computeTransitiveImportHashes(opts.absPath, opts.sourceText)
+  const importElabIds = opts.importElabIds ?? computeTransitiveImportHashes(opts.absPath, opts.sourceText)
   const parserVersion = opts.parserVersion ?? PARSER_SNAPSHOT_VERSION
   const snapId = computeElabSnapshotId({
     sourceId,

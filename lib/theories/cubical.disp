@@ -34,12 +34,12 @@ raw PathFn := {A, _B, f, g} => Pi(A, {a} => Eq(f(a), g(a)))
 
 /// Observational `Path(T, x, y)` (funext on `Pi`, pair-eta on `Sigma`, `Equiv` on `Universe`)
 raw rec ObsPath := {T, x, y} =>
-	if let Stem(af) = Ty.wait_pair(16, empty_env, Sigma_h, v_conc(T)) {
+	if let Stem(af) = Ty.wait_pair(empty_env, Sigma_h, v_conc(T)) {
 		let A := v_conc_val(af.fst); let fam := v_conc_val(af.snd)
 		Pair(ObsPath(A, x.fst, y.fst), ObsPath(fam(x.fst), x.snd, y.snd))
 	}
-	else if (is_stem(Ty.univ_level(16, empty_env, v_conc(T)))) { Equiv(x, y) }
-	else if let Stem(af) = Ty.wait_pair(16, empty_env, Pi_h, v_conc(T)) {
+	else if (is_stem(Ty.univ_level(empty_env, v_conc(T)))) { Equiv(x, y) }
+	else if let Stem(af) = Ty.wait_pair(empty_env, Pi_h, v_conc(T)) {
 		let A := v_conc_val(af.fst); let fam := v_conc_val(af.snd)
 		Pi(A, {a} => ObsPath(fam(a), x(a), y(a)))
 	}
@@ -70,7 +70,7 @@ raw cert_equiv := {A, B, e} =>
 
 raw check_equiv := {A, B, e} => {
 	let pf_o := cert_equiv(A, B, e)
-	if (is_stem(pf_o)) { check_eff(H_IND, 4096, Equiv(A, B), e, stem_child(pf_o)) }
+	if (is_stem(pf_o)) { check_eff(H_IND, Equiv(A, B), e, stem_child(pf_o)) }
 	else { false }
 }
 
@@ -80,7 +80,7 @@ raw cert_obs_path := {T, x, y, w} =>
 
 raw check_obs_path := {T, x, y, w} => {
 	let pf_o := cert_obs_path(T, x, y, w)
-	if (is_stem(pf_o)) { check_eff(H_IND, 4096, ObsPath(T, x, y), w, stem_child(pf_o)) }
+	if (is_stem(pf_o)) { check_eff(H_IND, ObsPath(T, x, y), w, stem_child(pf_o)) }
 	else { false }
 }
 
@@ -90,6 +90,6 @@ raw cert_pathI := {A, x, y, p} =>
 
 raw check_pathI := {A, x, y, p} => {
 	let pf_o := cert_pathI(A, x, y, p)
-	if (is_stem(pf_o)) { check_eff(H_IND, 4096, PathI(A, x, y), p, stem_child(pf_o)) }
+	if (is_stem(pf_o)) { check_eff(H_IND, PathI(A, x, y), p, stem_child(pf_o)) }
 	else { false }
 }

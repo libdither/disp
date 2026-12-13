@@ -141,7 +141,7 @@ function treeDepth(t0: Tree): number {
 }
 
 const targetPos = defs.findIndex(d => d.name === targetRoot)
-const exportedDefs = defs.slice(0, targetPos + 1)
+const exportedDefs = defIdx >= 0 ? defs.slice(0, targetPos + 1) : defs
 
 const defById = new Map<number, string>()
 const refCount = new Map<number, number>()
@@ -361,13 +361,13 @@ const KERNEL_ALWAYS = new Set([
 ])
 const KERNEL_CTOR = new Set(["is_leaf", "is_stem", "is_fork", "pair_fst", "pair_snd"])
 const KERNEL_SKIP = new Set([
-  "seal", "b_as_apply", "Sigma_h", "Bool", "row_has", "Ty.v_fn",
+  "seal", "b_as_apply", "Sigma_h", "Bool", "Ty.v_fn",
   "eff_bind", "peel", "eff_map_op", "handle_prism",
 ])
 const KERNEL_REC_ARG: Record<string, number> = {
   stack_caps: 0,
   eff_engine: 1,
-  check_module_go: 2,
+  check_module_go: 1,
 }
 const KERNEL_EXPLICIT: Record<string, { params: string[]; rec: number | null }> = {
   tree_eq: { params: ["a", "b"], rec: 0 },

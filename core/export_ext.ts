@@ -216,7 +216,7 @@ for (const filePath of CORE_FILES) {
   }
 }
 
-const coreRootPos = coreDefs.findIndex(d => d.name === "check_module_eff")
+const coreRootPos = coreDefs.findIndex(d => d.name === "check_mod")
 const coreExported = coreDefs.slice(0, coreRootPos + 1)
 
 const powerSrc = readFileSync(POWER_FILE, "utf8")
@@ -474,16 +474,15 @@ const KERNEL_ALWAYS = new Set([
 ])
 const KERNEL_CTOR = new Set(["is_leaf", "is_stem", "is_fork", "pair_fst", "pair_snd"])
 const EXT_SKIP = new Set([
-  "seal", "b_as_apply", "Sigma_h", "Bool", "row_has", "Ty.v_fn",
+  "seal", "b_as_apply", "Sigma_h", "Bool", "Ty.v_fn",
   "eff_bind", "peel", "eff_map_op", "handle_prism",
   "h_fail", "handle_ext", "check_power",
 ])
 const REC_ARG: Record<string, number> = {
   stack_caps: 0,
   eff_engine: 1,
-  check_module_go: 3,
+  check_module_go: 1,
   strip_ext_list: 0,
-  run_full: 0,
 }
 const EXPLICIT: Record<string, { params: string[]; rec: number | null }> = {
   tree_eq: { params: ["a", "b"], rec: 0 },

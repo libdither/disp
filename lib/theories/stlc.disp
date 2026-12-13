@@ -284,6 +284,6 @@ raw stlc_cert := {term, ty} => {
 /// End-to-end STLC check backed by pinned `H_BASE` in `core/kernel.disp` (ZERO trust in STLC!)
 raw stlc_check := {term, ty} => {
 	let pf_o := stlc_cert(term, ty)
-	if (is_stem(pf_o)) { check_eff(H_BASE, 1024, stlc_ty(ty), stlc_compile(term), stem_child(pf_o)) }
+	if (is_stem(pf_o)) { check_eff(H_BASE, stlc_ty(ty), stlc_compile(term), stem_child(pf_o)) }
 	else { false }
 }

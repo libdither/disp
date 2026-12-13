@@ -14,35 +14,35 @@ open use "kernel.disp"
 open use "power_kernels.disp"
 
 // ---- Shorthand Checkers Across the 10-Tier Ladder (all run `core/kernel.disp`'s `check_eff`!) ----
-chk_super     := {T, v, pf} => check_eff(H_SUPER,     512, T, v, pf)
-chk_mahlo     := {T, v, pf} => check_eff(H_MAHLO,     512, T, v, pf)
-chk_pi3       := {T, v, pf} => check_eff(H_PI3,       512, T, v, pf)
-chk_impred    := {T, v, pf} => check_eff(H_IMPRED,    512, T, v, pf)
-chk_classical := {T, v, pf} => check_eff(H_CLASSICAL, 512, T, v, pf)
-chk_tg        := {T, v, pf} => check_eff(H_TG,        512, T, v, pf)
-chk_lc_mahlo  := {T, v, pf} => check_eff(H_LC_MAHLO,  512, T, v, pf)
-chk_meas      := {T, v, pf} => check_eff(H_MEAS,      512, T, v, pf)
-chk_woodin    := {T, v, pf} => check_eff(H_WOODIN,    512, T, v, pf)
-chk_vopenka   := {T, v, pf} => check_eff(H_VOPENKA,   512, T, v, pf)
+chk_super     := {T, v, pf} => check_eff(H_SUPER, T, v, pf)
+chk_mahlo     := {T, v, pf} => check_eff(H_MAHLO, T, v, pf)
+chk_pi3       := {T, v, pf} => check_eff(H_PI3, T, v, pf)
+chk_impred    := {T, v, pf} => check_eff(H_IMPRED, T, v, pf)
+chk_classical := {T, v, pf} => check_eff(H_CLASSICAL, T, v, pf)
+chk_tg        := {T, v, pf} => check_eff(H_TG, T, v, pf)
+chk_lc_mahlo  := {T, v, pf} => check_eff(H_LC_MAHLO, T, v, pf)
+chk_meas      := {T, v, pf} => check_eff(H_MEAS, T, v, pf)
+chk_woodin    := {T, v, pf} => check_eff(H_WOODIN, T, v, pf)
+chk_vopenka   := {T, v, pf} => check_eff(H_VOPENKA, T, v, pf)
 
 // ---- 1. Disjointness from Core Predicates & Finite Universes (Blocks Girard's Paradox) ----
-test Ty.is_pred(16, v_conc(SuperUniv))         = false
-test Ty.is_pred(16, v_conc(Mahlo))             = false
-test Ty.is_pred(16, v_conc(Pi3Univ))           = false
-test Ty.is_pred(16, v_conc(IProp))             = false
-test Ty.is_pred(16, v_conc(SetUniv(0)))        = false
-test Ty.is_pred(16, v_conc(GrothUniv(Type_0))) = false
-test Ty.is_pred(16, v_conc(BigMahlo))          = false
-test Ty.is_pred(16, v_conc(MeasUniv))          = false
-test Ty.is_pred(16, v_conc(WoodinUniv))        = false
-test Ty.is_pred(16, v_conc(VopenkaUniv))       = false
-test is_core_univ_v(16, empty_env, v_conc(SuperUniv)) = false
-test is_core_univ_v(16, empty_env, v_conc(Type_0))    = true
+test Ty.is_pred(v_conc(SuperUniv))         = false
+test Ty.is_pred(v_conc(Mahlo))             = false
+test Ty.is_pred(v_conc(Pi3Univ))           = false
+test Ty.is_pred(v_conc(IProp))             = false
+test Ty.is_pred(v_conc(SetUniv(0)))        = false
+test Ty.is_pred(v_conc(GrothUniv(Type_0))) = false
+test Ty.is_pred(v_conc(BigMahlo))          = false
+test Ty.is_pred(v_conc(MeasUniv))          = false
+test Ty.is_pred(v_conc(WoodinUniv))        = false
+test Ty.is_pred(v_conc(VopenkaUniv))       = false
+test is_core_univ_v(empty_env, v_conc(SuperUniv)) = false
+test is_core_univ_v(empty_env, v_conc(Type_0))    = true
 
 // H_FULL rejects placing any extension universe in Type_0!
-test check_eff(H_FULL, 512, Type_0, SuperUniv, ProofOp.Univ_Check(32)) = false
-test check_eff(H_FULL, 512, Type_0, Mahlo, ProofOp.Univ_Check(32))     = false
-test check_eff(H_FULL, 512, Type_0, IProp, ProofOp.Univ_Check(32))     = false
+test check_eff(H_FULL, Type_0, SuperUniv, ProofOp.Univ_Check(32)) = false
+test check_eff(H_FULL, Type_0, Mahlo, ProofOp.Univ_Check(32))     = false
+test check_eff(H_FULL, Type_0, IProp, ProofOp.Univ_Check(32))     = false
 
 // ---- 2. Backward Compatibility: H_FULL Proofs Pass Through Every Power Layer ----
 pf_core_nat := ProofOp.Pure_Check(256)
@@ -77,7 +77,7 @@ pf_dep_pi_super := ext_pf2(OP_SUPER, SUB_FN, 64,
 	ext_pf0(OP_SUPER, SUB_PRED, 32),
 	ext_pf0(OP_SUPER, SUB_EQ, 64))
 
-test check_eff(H_FULL, 512, SuperUniv, Type_0, pf_type0_in_super) = false
+test check_eff(H_FULL, SuperUniv, Type_0, pf_type0_in_super) = false
 test chk_super(SuperUniv, Type_0, pf_type0_in_super)              = true
 test chk_super(SuperUniv, Universe(5), pf_type0_in_super)         = true
 test chk_super(SuperUniv, SubUniv(Nat, Type_0), pf_subuniv_in_super) = true
@@ -189,3 +189,10 @@ test chk_vopenka(BigMahlo, BigMahlo, pf_g0_in_big_mahlo)         = false
 test chk_vopenka(MeasUniv, MeasUniv, pf_big_mahlo_in_meas)       = false
 test chk_vopenka(WoodinUniv, WoodinUniv, pf_meas_in_woodin)      = false
 test chk_vopenka(VopenkaUniv, VopenkaUniv, pf_woodin_in_vopenka) = false
+
+// A classical witness may be certified only by an extension handler. Neither
+// importing its foreign row nor relabeling it with a core row can admit it.
+lem_entries := [pair("lem", pair(Fn(Fn(Fn(Nat, Empty), Empty), Nat), lem_witness))]
+lem_module := {row} => Mod.new(row, nil, lem_entries, [pf_lem_nat])
+test check_mod(Mod.new(ROW_FULL, [pair(lem_module([OP_CLASSICAL]), [0])], nil, nil)) = false
+test check_mod(Mod.new(ROW_FULL, [pair(lem_module(ROW_FULL), [0])], nil, nil)) = false

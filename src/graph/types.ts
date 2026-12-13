@@ -77,6 +77,7 @@ export interface SerializedVariantMeta {
 }
 
 export interface SerializedExport {
+  checked?: { module: NodeId; index: number }
   name: string
   treeId: NodeId
   typeId?: NodeId | null

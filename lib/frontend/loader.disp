@@ -118,7 +118,7 @@ raw cli_verify_batch_with_pins := {batch, next_st, allow_unverified, pins} => {
 					let stack := stem_child(stack_opt)
 					let check_one := {es_in} => {
 						let co := scg.fst(row, depth, fuel, es_in)
-						is_stem(co) && check_module_eff(stack, fuel, es_in, stem_child(co)) == true
+						is_stem(co) && check_module_eff(stack, es_in, stem_child(co)) == true
 					}
 					if (check_one(entries) == true) { pair("Ok", raw_len(batch)) }
 					else { pair("Err", raw_str_concat(["kernel verification failed: ", cli_find_failing_entry(check_one, entries)])) }
@@ -136,7 +136,7 @@ raw cli_verify_batch_with_pins := {batch, next_st, allow_unverified, pins} => {
 		}
 	} else {
 		let fuel := 16384
-		let check_one := {es_in} => check_module_eff(H_PURE, fuel, es_in, cli_pure_proofs(fuel, es_in)) == true
+		let check_one := {es_in} => check_module_eff(H_PURE, es_in, cli_pure_proofs(fuel, es_in)) == true
 		if (check_one(entries) == true) { pair("Ok", raw_len(batch)) }
 		else { pair("Err", raw_str_concat(["kernel verification failed: ", cli_find_failing_entry(check_one, entries)])) }
 	}

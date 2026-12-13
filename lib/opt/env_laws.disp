@@ -1,0 +1,67 @@
+// lint-allow-file(no-tree-type, max-params)
+open use raw "env_kernel.disp"
+open use raw "../../core/sym_machine.disp"
+open use "../surface.disp"
+open use "../cert.disp"
+
+bucket_hit : {tag : Tree, payload : Tree, tail : Tree} ->
+	Eq(bucket_push(env_bucket(tag), pair(tag, payload), tail), cons(pair(tag, payload), tail)) :=> qed
+
+bucket_miss : {slot : Tree, tag : Tree, payload : Tree, tail : Tree} ->
+	Eq(env_bucket(tag) == slot, false) -> Eq(bucket_push(slot, pair(tag, payload), tail), tail) :=> {_h} => qed
+
+lookup_hit : {tag : Tree, key : Tree, value : Tree, tail : Tree} ->
+	Eq(env_lookup_tagged(cons(pair(tag, pair(key, value)), tail), tag, key), t(value)) :=> qed
+
+/// Cached module candidates may reject early. Only the parent may accept.
+env_guard : Any -> (Any -> Bool) -> Any -> Bool :=
+	{candidate, parent, entries} => if (candidate == t(entries)) { parent(entries) } else { false }
+
+env_guard_sound : {candidate : Any} -> IsSoundModWrapper(env_guard(candidate)) :=>
+	{_parent, entries} => if (candidate == t(entries)) { {_e} => t } else { {_e} => t }
+
+env_seed_cert := {entries, proofs} => {
+	let candidate := if (K_env(ROW_FULL, entries, proofs)) { t(entries) } else { t }
+	cert_mod_wrap(ParentT0(CHECK_DEPTH, CHECK_FUEL), env_guard(candidate), env_guard_sound(candidate))
+}
+
+/// A PI lookup ignores an intervening substitution and takes the newest binding.
+let pi_shadow := {u, x, k, v, old} =>
+	[Layer.LSubst(u, x), pair(ENV_PI, pair(k, v)), pair(ENV_PI, pair(k, old))]
+
+bucket_lookup_eq : {u : Tree, x : Tree, k : Tree, v : Tree, old : Tree} ->
+	Eq(bucket_lookup(pi_shadow(u, x, k, v, old), ENV_PI, k),
+		env_lookup_tagged(pi_shadow(u, x, k, v, old), ENV_PI, k)) :=> qed
+
+let run := {f, x} => Mach.MRun(v_conc(f), v_conc(x), nil)
+let pred_env := {f, x} => [Layer.LPred(v_conc(x), v_conc(f))]
+let memo_env := {f, x, r} => cons(Layer.LMemo(pair(v_conc(f), v_conc(x)), r), pred_env(f, x))
+
+/// A memo hit wins even when the same call also has a predicate fact.
+K_env_step_eq : {f : Tree, x : Tree, r : Tree} ->
+	Eq(bucket_step(memo_env(f, x, r), run(f, x)),
+		m_step_env(memo_env(f, x, r), false, run(f, x))) :=> qed
+
+K_env_pred_eq : {f : Tree, x : Tree} ->
+	Eq(bucket_step(pred_env(f, x), run(f, x)), m_step_env(pred_env(f, x), false, run(f, x))) :=> qed
+
+K_env_done_eq : {v : Tree} ->
+	Eq(bucket_step(nil, Mach.MDone(v)), m_step_env(nil, false, Mach.MDone(v))) :=> qed
+
+/// If the head's tag cannot match, an arbitrary later result is preserved.
+lookup_skip : {tag : Tree, other : Tree, key : Tree, v : Tree, later : Tree} ->
+	Eq(tag == other, false) ->
+	Eq(env_lookup_tagged([pair(tag, pair(key, v)), pair(other, pair(key, later))], other, key), t(later)) :=> {_h} => qed
+
+/// Projecting the head keeps a hit for any tail. A different tag preserves
+/// an arbitrary later result, whether it shares the queried bucket or not.
+let fact := {tag, k, v} => pair(tag, pair(k, v))
+
+lookup_push_hit : {tag : Tree, k : Tree, v : Tree, tail : Tree} ->
+	Eq(env_lookup_tagged(bucket_push(env_bucket(tag), fact(tag, k, v), tail), tag, k),
+		env_lookup_tagged(cons(fact(tag, k, v), tail), tag, k)) :=> qed
+
+lookup_push_skip : {tag : Tree, query : Tree, k : Tree, v : Tree, later : Tree} ->
+	Eq(tag == query, false) ->
+	Eq(env_lookup_tagged(bucket_push(env_bucket(query), fact(tag, k, v), [fact(query, k, later)]), query, k),
+		env_lookup_tagged([fact(tag, k, v), fact(query, k, later)], query, k)) :=> {_h} => qed

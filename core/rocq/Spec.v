@@ -128,57 +128,61 @@ Module Type B_SPEC.
     (forall row h, EvalsTo KernelTree.t_stack_of_row row h -> ValidStack h).
 
   Parameter check_eff_sound :
-    forall h fuel T v pf,
+    forall h T v pf,
       ValidStack h ->
-      EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) T v pf tTrue ->
+      EvalsTo4 KernelTree.t_check_eff h T v pf tTrue ->
       SemInhabits T v.
 
   Parameter no_empty :
-    forall h fuel v pf,
+    forall h v pf,
       ValidStack h ->
-      ~ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) tEmpty v pf tTrue.
+      ~ EvalsTo4 KernelTree.t_check_eff h tEmpty v pf tTrue.
 
   Parameter no_unit_to_empty :
-    forall h fuel f pf,
+    forall h f pf,
       ValidStack h ->
-      ~ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) (tFn tUnit tEmpty) f pf tTrue.
+      ~ EvalsTo4 KernelTree.t_check_eff h (tFn tUnit tEmpty) f pf tTrue.
 
   Parameter no_false_eq :
-    forall h fuel v pf,
+    forall h v pf,
       ValidStack h ->
-      ~ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel)
+      ~ EvalsTo4 KernelTree.t_check_eff h
           (tEq (natToTree 0) (natToTree 1)) v pf tTrue.
 
   Parameter no_type_in_type :
-    forall h fuel k pf,
+    forall h k pf,
       ValidStack h ->
-      ~ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) (tUniv k) (tUniv k) pf tTrue.
+      ~ EvalsTo4 KernelTree.t_check_eff h (tUniv k) (tUniv k) pf tTrue.
 
   Parameter no_inf_w :
-    forall h fuel v pf,
+    forall h v pf,
       ValidStack h ->
-      ~ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel)
+      ~ EvalsTo4 KernelTree.t_check_eff h
           (tW tUnit (TFork TLeaf tUnit)) v pf tTrue.
 
   Parameter no_eff_pure :
-    forall h fuel T v x,
+    forall h T v x,
       ValidStack h ->
-      ~ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) T v (tEffPure x) tTrue.
+      ~ EvalsTo4 KernelTree.t_check_eff h T v (tEffPure x) tTrue.
 
   Parameter stack_monotone :
-    (forall fuel T v pf,
-      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_PURE (natToTree fuel) T v pf tTrue ->
-      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_BASE (natToTree fuel) T v pf tTrue) /\
-    (forall fuel T v pf,
-      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_BASE (natToTree fuel) T v pf tTrue ->
-      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_IND (natToTree fuel) T v pf tTrue) /\
-    (forall fuel T v pf,
-      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_IND (natToTree fuel) T v pf tTrue ->
-      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_FULL (natToTree fuel) T v pf tTrue).
+    (forall T v pf,
+      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_PURE T v pf tTrue ->
+      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_BASE T v pf tTrue) /\
+    (forall T v pf,
+      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_BASE T v pf tTrue ->
+      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_IND T v pf tTrue) /\
+    (forall T v pf,
+      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_IND T v pf tTrue ->
+      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_FULL T v pf tTrue).
 
   Parameter check_module_eff_sound :
-    forall h fuel entries proofs,
+    forall h entries proofs,
       ValidStack h ->
-      EvalsTo4 KernelTree.t_B h (natToTree fuel) entries proofs tTrue ->
+      EvalsTo3 KernelTree.t_B h entries proofs tTrue ->
+      AllInhabit entries.
+  Parameter check_mod_sound :
+    forall row imports entries proofs,
+      EvalsTo KernelTree.t_check_mod (TFork row (TFork imports (TFork entries proofs))) tTrue ->
       AllInhabit entries.
 End B_SPEC.

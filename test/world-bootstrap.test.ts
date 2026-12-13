@@ -14,6 +14,7 @@ import { verifiedModules } from "../src/elab/state.js"
 import {
   classifyProvenance,
   getSessionProvenance,
+  trustedKernelLocks,
   trustedSeedRootHash,
 } from "../src/elab/verify-cache.js"
 
@@ -58,7 +59,7 @@ describe("verified core (t0-root) provenance and verification cache", () => {
       const prov1 = getSessionProvenance(s1).find(p => p.label.includes("good_core_mod.disp"))
       expect(prov1).toBeDefined()
       expect(prov1!.tier).toBe("t0-root")
-      expect(prov1!.checkerHash).toBe(trustedSeedRootHash())
+      expect(prov1!.checkerHash).toBe(trustedKernelLocks()!.defs.check_mod)
       expect(prov1!.fromCache).toBe(false)
       expect(existsSync(join(cacheDir, "verify-cache.json"))).toBe(true)
     } finally {
@@ -73,6 +74,7 @@ describe("verified core (t0-root) provenance and verification cache", () => {
       const prov2 = getSessionProvenance(s2).find(p => p.label.includes("good_core_mod.disp"))
       expect(prov2).toBeDefined()
       expect(prov2!.tier).toBe("t0-root")
+      expect(prov2!.checkerHash).toBe(trustedKernelLocks()!.defs.check_mod)
       expect(prov2!.fromCache).toBe(true)
     } finally {
       s2.dispose?.()

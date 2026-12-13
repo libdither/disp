@@ -110,7 +110,7 @@ raw linear_check := {g, tm} => {
 	let pf_o := linear_cert(g, tm)
 	if (is_stem(pf_o)) {
 		let ty := GradedFn(Nat, g, lterm_out_ty(tm))
-		check_eff(H_IND, 4096, ty, linear_compile(tm), stem_child(pf_o))
+		check_eff(H_IND, ty, linear_compile(tm), stem_child(pf_o))
 	}
 	else { false }
 }
