@@ -10,6 +10,7 @@ raw open use raw "../lib/flywheel/certified_extract.disp"
 raw open use raw "../lib/flywheel/meta_driver.disp"
 raw open use raw "../lib/flywheel/meta_tools.disp"
 raw open use raw "../lib/flywheel/policy.disp"
+raw open use raw "../lib/flywheel/generation.disp"
 raw open use raw "../lib/flywheel/transfer.disp"
 raw open use raw "../lib/search/trial.disp"
 raw open use raw "../lib/wasm/u64.disp"
@@ -33,7 +34,11 @@ raw let choose_code := {tgt, policy, reference} => {
 		tc == reference.snd && bytes != reference.fst && nat_le(raw_len(bytes), raw_len(reference.fst))
 	let problem := Transfer.constrained(meta_default_tools, tgt, Policy.read(policy), fits)
 	result <- Search.run(Cost.native, U64.max, problem, 4096)
-	if (not(Search.won(result))) { fail("no verified replacement fits the slot and constants") }
+	if (SearchResult.status(result) != "complete") { fail("compiler view search interrupted") }
+	else if (not(Search.won(result))) {
+		_ <- IO.eprint(generation_no_fit(MetaTarget.name(tgt)))
+		IO.exit(generation_no_fit_exit)
+	}
 	else {
 		let winner := Trial.evidence(Search.winner(result))
 		let checked := meta_checked_view(meta_default_tools, tgt, winner)

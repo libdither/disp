@@ -16,16 +16,23 @@ raw open use raw "evidence.disp"
 raw let eff_bind := IO.bind
 raw let myself := "/proc/self/exe"
 
-raw let run := {exe, args} => {
+raw let timed := {exe, args} => {
 	start <- Cost.native
-	r <- IO.exec(exe, args, "")
+	result <- IO.exec(exe, args, "")
 	end <- Cost.native
-	if (r.fst != "Ok") { Archive.fail(raw_append("cannot execute ", exe)) }
-	else {
-		let (code, out, err) := r.snd
-		if (not(is_zero(code))) { Archive.fail(raw_str_concat([args.head, " failed: ", err, out])) }
-		else { IO.pure(pair(Cost.elapsed(start, end), pair(out, err))) }
-	}
+	if (result.fst != "Ok") { Archive.fail(raw_append("cannot execute ", exe)) }
+	else { IO.pure(pair(Cost.elapsed(start, end), result.snd)) }
+}
+
+raw let require_success := {command, result} => {
+	let (elapsed, code, out, err) := result
+	if (not(is_zero(code))) { Archive.fail(raw_str_concat([command, " failed: ", err, out])) }
+	else { IO.pure(pair(elapsed, pair(out, err))) }
+}
+
+raw let run := {exe, args} => {
+	result <- timed(exe, args)
+	require_success(args.head, result)
 }
 
 raw let profile := {dir, exe, count, path} => {
@@ -71,20 +78,25 @@ raw let receipt := {line} => {
 	tag == "verified" || tag == "proposal"
 }
 
-raw let build := {exe, dest, flags} => {
+raw let build := {exe, dest, flags, choice} => {
 	_ <- IO.remove(dest)
-	res <- run(exe, cons("self-build", raw_append(flags, ["-o", dest])))
-	_ <- Archive.check(IO.chmod_exec(dest), "missing successor")
-	hash <- image_digest(dest)
-	let messages := filter(Archive.lines(res.snd.fst), receipt)
-	if (not(Evidence.receipts(flags, messages))) {
-		Archive.fail("incomplete compiler evidence")
-	} else { IO.pure((hash, messages, Cost.show(res.fst))) }
+	result <- timed(exe, cons("self-build", raw_append(flags, ["-o", dest])))
+	let (_, code, _, err) := result
+	if (generation_declined(choice, code, err)) { IO.pure(pair("Err", generation_no_fit(choice.snd))) }
+	else {
+		res <- require_success("self-build", result)
+		_ <- Archive.check(IO.chmod_exec(dest), "missing successor")
+		hash <- image_digest(dest)
+		let messages := filter(Archive.lines(res.snd.fst), receipt)
+		if (not(Evidence.receipts(flags, messages))) {
+			Archive.fail("incomplete compiler evidence")
+		} else { IO.pure(pair("Ok", (hash, messages, Cost.show(res.fst)))) }
+	}
 }
 
-raw let replay := {dir, candidate, flags, hash, messages} => {
+raw let replay := {dir, candidate, flags, choice, hash, messages} => {
 	let file := Archive.path(dir, "replay.pending")
-	replayed <- build(candidate, file, flags)
+	replayed <- Archive.check(build(candidate, file, flags, choice), "successor lost its verified replacement")
 	let (digest, receipts, ns) := replayed
 	_ <- Archive.check(IO.remove(file), "cannot remove replay")
 	if (digest != hash || receipts != messages) { Archive.fail("self-rebuild or proof replay mismatch") }
@@ -146,21 +158,24 @@ raw let experiment := {dir, current, table, idx, flags, choice} => {
 	let file := Archive.path(dir, "candidate.pending")
 	let count := raw_len(table.snd)
 	_ <- IO.print("building successor")
-	built <- build(myself, file, flags)
-	let (hash, messages, build_ns) := built
-	valid <- image_audit(myself, file, table, idx, name, kind, messages)
-	if (not(valid)) { Search.reject("unexpected machine-code or policy change") }
+	built <- build(myself, file, flags, choice)
+	if (built.fst == "Err") { Search.reject(built.snd) }
 	else {
-		_ <- IO.print("audit passed, replaying build and core checks")
-		checked <- replay(dir, file, flags, hash, messages)
-		_ <- CompilerStore.check(myself, current)
-		_ <- CompilerStore.check(file, hash)
-		measure(dir, file, hash, count, "lib/tools", kind, idx, {tools, first} =>
-			measure(dir, file, hash, count, "lib/flywheel", kind, idx, {flywheel, second} => {
-				let rows := raw_append(messages, raw_append(first, second))
-				let logs := cons(raw_append("build_ns=", build_ns), cons(checked, rows))
-				Search.accept(U64.zero, (file, hash, tools, flywheel, logs))
-			}))
+		let (hash, messages, build_ns) := built.snd
+		valid <- image_audit(myself, file, table, idx, name, kind, messages)
+		if (not(valid)) { Search.reject("unexpected machine-code or policy change") }
+		else {
+			_ <- IO.print("audit passed, replaying build and core checks")
+			checked <- replay(dir, file, flags, choice, hash, messages)
+			_ <- CompilerStore.check(myself, current)
+			_ <- CompilerStore.check(file, hash)
+			measure(dir, file, hash, count, "lib/tools", kind, idx, {tools, first} =>
+				measure(dir, file, hash, count, "lib/flywheel", kind, idx, {flywheel, second} => {
+					let rows := raw_append(messages, raw_append(first, second))
+					let logs := cons(raw_append("build_ns=", build_ns), cons(checked, rows))
+					Search.accept(U64.zero, (file, hash, tools, flywheel, logs))
+				}))
+		}
 	}
 }
 
@@ -187,12 +202,15 @@ raw let evaluate := {dir, id, active, list, names, mode, start, deadline, fuel, 
 	if (not(Search.won(result))) {
 		let complete := SearchResult.status(result) == "complete"
 		let reason := if (complete) { Trial.evidence(SearchResult.attempts(result).head) } else { SearchResult.status(result) }
+		still <- CompilerStore.sources(dir, list)
+		_ <- CompilerStore.check(myself, current)
 		end <- Cost.native
 		let decision := raw_str_concat(["rejected cost_ns=", Cost.show(Cost.elapsed(start, end)), " reason=", reason])
 		trial <- Archive.put(dir, "compiler-trial", Archive.text([id, "-", summary, decision]))
 		_ <- Archive.switch(Archive.path(dir, "compiler-latest"), trial)
-		_ <- if (complete) { Archive.switch(skip, trial) } else { IO.pure(t) }
-		Archive.fail(reason)
+		_ <- if (complete && source == still && U64.lt_u(end, deadline)) { Archive.switch(skip, trial) } else { IO.pure(t) }
+		_ <- IO.print(decision)
+		Archive.fail(if (source != still) { "source changed during trial" } else { reason })
 	} else {
 		let (file, hash, tools, flywheel, logs) := Trial.evidence(Search.winner(result))
 		still <- CompilerStore.sources(dir, list)
