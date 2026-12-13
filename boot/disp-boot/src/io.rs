@@ -1,7 +1,7 @@
-//! Native Rust Cross-Platform IO-Supporting Executor (`evaluators/wasm-eval/crate/src/io.rs`).
+//! IO for the independent bootstrap runner.
 //!
 //! Drives Disp algebraic-effect (`Eff`: `Pure(v)` | `Op(pair(eff, op), pair(arg, k))`) programs
-//! directly inside the hash-consed [`Arena`] with zero JS↔Rust tree round-trips per step.
+//! directly inside the hash-consed [`Arena`].
 //!
 //! Works across Linux, macOS, and Windows via a capability-guarded [`IoHost`] trait:
 //! - [`MemoryIoHost`]: deterministic virtual FS, stdin/stdout/stderr, virtual clock, seeded PRNG.

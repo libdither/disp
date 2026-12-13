@@ -2,7 +2,7 @@
 //
 // Emits real Intel SDM Vol. 2 x86-64 machine code (REX.W prefixes, opcodes, ModRM, SIB for
 // RSP/R12 memory bases, little-endian imm32/imm64, and two-pass signed rel32 jump/call patching).
-// Output bytes execute directly on x86-64 hardware via `evaluators/wasm-eval/crate/src/x86.rs`.
+// Output bytes execute directly on x86-64 hardware in the native runtime.
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
 raw open use raw "../raw_util.disp"

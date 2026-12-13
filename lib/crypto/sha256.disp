@@ -403,7 +403,7 @@ raw let sha_state_to_hex := {st} => {
 raw sha256_hex :: {bytes : List(Nat)} -> String :=>
 	sha_state_to_hex(sha_compress_all(sha_pad(bytes), SHA256_H0))
 
-// ---- 5. Canonical Merkle Tree Hasher (Bit-Identical to `core/export.ts` & `core/kernel.lock.json`)
+// ---- 5. Canonical Merkle Tree Hasher (Bit-Identical to `core/export.py` & `core/kernel.lock.json`)
 
 raw let SHA256_LEAF_HEX := sha256_hex("L")
 
