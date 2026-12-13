@@ -1,0 +1,242 @@
+// Native policy learning and replay. Only the trusted extraction and emission path produces executable code.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth, require-export-annotation)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../record.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../io.disp"
+raw open use raw "../search/trial.disp"
+raw open use raw "archive.disp"
+raw open use raw "policy.disp"
+raw open use raw "generation.disp"
+raw open use raw "meta_driver.disp"
+raw open use raw "strategy.disp"
+raw open use raw "transfer.disp"
+
+raw let eff_bind := IO.bind
+raw let nl := [10]
+
+raw let load_policy := {dir, id} =>
+	if (id == "-") { IO.pure(pair("-", Policy.full)) }
+	else {
+		data <- Archive.get(dir, "policy", id)
+		let rows := Archive.lines(data)
+		let parent := raw_nth(rows, 0)
+		let recipe := Policy.read(raw_nth(rows, 1))
+		if (raw_len(rows) != 3 || recipe.is_nil || (parent != "-" && not(Archive.valid_id(parent)))) {
+			Archive.fail("bad policy manifest")
+		} else {
+			receipt <- Archive.get(dir, "experiment", raw_nth(rows, 2))
+			let report := Archive.lines(receipt)
+			let desc := raw_str_concat(["parent=", parent, " policy=", Policy.show(recipe), " reason="])
+			let decision := fw_split_first(report.head, 32, []).fst
+			if (raw_len(report) != 3 || decision != "promoted" || raw_nth(report, 1) != desc) {
+				Archive.fail("unrelated policy evidence")
+			} else {
+				logs <- Archive.get(dir, "measurements", raw_nth(report, 2))
+				if (Archive.lines(logs).head != desc) { Archive.fail("wrong measurements") }
+				else { IO.pure(pair(parent, recipe)) }
+			}
+		}
+	}
+
+raw let rec identities := {dir, targets, seen, acc} =>
+	if (targets.is_nil) { IO.pure(raw_rev(acc)) }
+	else {
+		let tgt := targets.head
+		id <- Archive.fingerprint(dir, MetaTarget.fo_mod(tgt))
+		if (raw_mem(seen, id)) { Archive.fail(raw_append("reused problem: ", MetaTarget.name(tgt))) }
+		else { identities(dir, targets.tail, cons(id, seen), cons(id, acc)) }
+	}
+
+raw let reserve := {dir, train, validation, heldout} => {
+	a <- identities(dir, train, [], [])
+	b <- identities(dir, validation, a, [])
+	history <- Archive.pointer(dir, "seen")
+	old <- if (history == "-") { IO.pure([]) } else {
+		prior <- Archive.get(dir, "history", history)
+		IO.pure(Archive.lines(prior))
+	}
+	let known := raw_append(a, raw_append(b, old))
+	c <- identities(dir, heldout, known, [])
+	let ids := dedup(raw_append(c, known))
+	id <- Archive.put(dir, "history", Archive.text(ids))
+	_ <- Archive.switch(Archive.path(dir, "seen"), id)
+	IO.pure(id)
+}
+
+raw let prompt := raw_str_concat([
+	"Suggest one search policy for finding small verified native functions.", nl,
+	"Format: * followed by a nonempty subset of BOIEAL, slash, a nonempty subset of RXM.", nl,
+	"Passes: base, optimize, inline, e-graph, accumulator, linear memory.", nl,
+	"Emitters: raw, optimized, memoized. Order most promising first. Return only the policy.", nl
+])
+
+raw let seed := {dir, flags, examples} => {
+	let cmd := experiment_option(flags, "--llm", "")
+	let replay := experiment_option(flags, "--replay", "")
+	if (cmd != "" && replay != "") { Archive.fail("choose either a model or a saved response") }
+	else if (cmd == "" && replay == "") { IO.pure(pair([], "local")) }
+	else {
+		let rows := map(examples, {ex} => {
+			let (arity, pass, emitter) := ex
+			raw_str_concat(["arity ", raw_nat_to_str(arity), " winner ", [pass, 47, emitter]])
+		})
+		let query := raw_append(prompt, Archive.text(rows))
+		key <- Archive.put(dir, "request", query)
+		answer <- if (cmd == "") {
+				saved <- Archive.get(dir, "response", replay)
+				let (input, output) := fw_split_first(saved, 10, [])
+				if (input != key) { Archive.fail("response belongs to a different request") }
+				else { IO.pure(output) }
+			}
+			else {
+				let args := raw_append(["--kill-after=2s", "--", "20s", cmd], experiment_values(flags, "--llm-arg"))
+				r <- IO.exec("timeout", args, query)
+				if (r.fst != "Ok" || not(is_zero(r.snd.fst))) { IO.pure("") }
+				else { IO.pure(r.snd.snd.fst) }
+			}
+		let data := if (nat_le(raw_len(answer), 256)) { answer } else { "" }
+		id <- Archive.put(dir, "response", raw_str_concat([key, nl, data]))
+		let rows := Archive.lines(data)
+		let rule := if (raw_len(rows) == 1) { Policy.read(rows.head) } else { [] }
+		_ <- IO.print(raw_str_concat(["response ", id, if (rule.is_nil) { " rejected" } else { " accepted for validation" }]))
+		IO.pure(pair(if (rule.is_nil) { [] } else { [rule] }, id))
+	}
+}
+
+raw let failure := {result} =>
+	if (SearchResult.status(result) != "complete") { pair(SearchResult.status(result), []) }
+	else if (SearchResult.attempts(result).is_nil) { pair("no attempts", []) }
+	else { Trial.evidence(SearchResult.attempts(result).head) }
+
+raw let finish := {dir, parent, start, setup, deadline, uses, result, context} => {
+	let won := Search.won(result)
+	let (why, rejected) := if (won) { pair("", []) } else { failure(result) }
+	let (policy, gain, lines) := if (won) { Trial.evidence(Search.winner(result)) } else { ([], U64.zero, raw_rev(rejected)) }
+	let desc := raw_str_concat(["parent=", parent, " policy=", Policy.show(policy), " reason=", why])
+	let rows := raw_append(cons(desc, context), lines)
+	detail <- Archive.put(dir, "measurements", Archive.text(rows))
+	end <- Cost.native
+	let cost := Cost.add(setup, Cost.elapsed(start, end))
+	let paid := won && U64.lt_u(end, deadline) && generation_profitable(cost, uses, gain)
+	let summary := raw_str_concat([
+		if (paid) { "promoted" } else { "rejected" }, " reason=", if (won && not(paid)) { "unpaid or late" } else { why },
+		" cost_ns=", Cost.show(cost), " saving_ns=", Cost.show(gain), " expected_uses=", Cost.show(uses),
+		" remaining=", raw_nat_to_str(SearchResult.remaining(result)), " measurements=", detail
+	])
+	receipt <- Archive.put(dir, "experiment", Archive.text([summary, desc, detail]))
+	_ <- Archive.switch(Archive.path(dir, "latest"), receipt)
+	_ <- if (paid) {
+		id <- Archive.put(dir, "policy", Archive.text([parent, Policy.show(policy), receipt]))
+		Archive.switch(Archive.path(dir, "active"), id)
+	} else { IO.pure(t) }
+	_ <- IO.print(summary)
+	if (paid) { IO.pure(t) } else { IO.exit(1) }
+}
+
+raw let train_policy := {dir, parent, current, flags, load, tools, start, deadline, fuel} => {
+	let training := experiment_values(flags, "--train-target")
+	let validation := experiment_values(flags, "--validation-target")
+	let heldout := experiment_values(flags, "--heldout-target")
+	uses <- experiment_number(flags, "--expected-uses", "1000", "1000000")
+	setup <- experiment_number(flags, "--setup-ns", "0", "86400000000000")
+	if (training.is_nil || validation.is_nil || heldout.is_nil || heldout.tail.is_nil || experiment_set_flag(flags, "--out")) {
+		Archive.fail("need separate training, validation and at least two unseen targets")
+	} else {
+		a <- load(training)
+		b <- load(validation)
+		c <- load(heldout)
+		history <- reserve(dir, a, b, c)
+		let problem := Transfer.problem(tools, current, a, b, c, seed(dir, flags))
+		result <- Search.run(Cost.native, deadline, problem, fuel)
+		let ctx := [raw_append("history=", history), raw_append("setup_ns=", Cost.show(setup))]
+		finish(dir, parent, start, setup, deadline, uses, result, ctx)
+	}
+}
+
+raw let rec apply_policy := {tools, dir, current, targets, out, fuel, deadline, views} =>
+	if (targets.is_nil) { IO.pure(raw_rev(views)) }
+	else {
+		let tgt := targets.head
+		let name := MetaTarget.name(tgt)
+		result <- Search.run(Cost.native, deadline, Transfer.apply(tools, tgt, current), fuel)
+		if (not(Search.won(result))) { Archive.fail(raw_append("unsolved: ", name)) }
+		else {
+			let winner := Trial.evidence(Search.winner(result))
+			let checked := meta_checked_view(tools, tgt, winner)
+			if (checked.fst != "Ok") { Archive.fail("winner failed recheck") }
+			else {
+				let bytes := MetaWinner.bytes(winner)
+				id <- Archive.put(dir, "body", bytes)
+				table <- Archive.pack(dir, MetaWinner.tconsts(winner))
+				values <- Archive.put(dir, "constants", table)
+				input <- Archive.fingerprint(dir, MetaTarget.fo_mod(tgt))
+				let label := MetaWinner.lbl(winner)
+				view <- Archive.put(dir, "view", Archive.text([input, raw_nat_to_str(MetaTarget.arity(tgt)), label, id, values]))
+				_ <- if (out.is_nil) { IO.pure(t) } else {
+					_ <- Archive.switch(raw_append(out, ".constants"), table)
+					Archive.switch(out, bytes)
+				}
+				_ <- IO.print(raw_str_concat(["solved ", name, " policy=", Policy.show(current), " choices=", label,
+					" view=", view, " body=", id, " search_ns=", Cost.show(SearchResult.elapsed(result))]))
+				apply_policy(tools, dir, current, targets.tail, out, SearchResult.remaining(result), deadline, cons(pair(name, checked.snd), views))
+			}
+		}
+	}
+
+raw let valid_options := {flags, specs} => {
+	let has := experiment_set_flag(flags)
+	let controls := filter(["--rollback", "--info"], has)
+	let study := ["--train-target", "--validation-target", "--heldout-target", "--expected-uses", "--setup-ns", "--llm", "--replay", "--llm-arg"]
+	if (not(controls.is_nil)) {
+		controls.tail.is_nil && all(flags, {f} => raw_mem(["--recursive", "--state-dir", controls.head], f.fst))
+	} else if (specs.is_nil) {
+		not(has("--out") || has("--self-rebuild") || (has("--llm") && has("--replay")) || (has("--llm-arg") && not(has("--llm"))))
+	} else { filter(study, has).is_nil }
+}
+
+raw recursive_cli := {argv, started, load, tools, rebuild} => {
+	flags <- experiment_options(false, argv, [])
+	let dir := experiment_option(flags, "--state-dir", "")
+	let specs := experiment_values(flags, "--target")
+	let start := Cost.parse(started)
+	if (experiment_set_flag(flags, "--help")) {
+		IO.print(raw_str_concat([
+			"disp opt --recursive --state-dir=DIR", nl,
+			"  Learn with --train-target=file:fn --validation-target=file:fn and at least two --heldout-target=file:fn", nl,
+			"  Limits: --fuel=4096 --time-ms=600000 --expected-uses=1000 --setup-ns=0", nl,
+			"  Optional seed: --llm=COMMAND [--llm-arg=...] or --replay=RESPONSE_ID", nl,
+			"  Use --target=file:fn [--out=PATH] [--self-rebuild=ELF] to search with the active policy, --info to inspect it, --rollback to restore its parent."
+		]))
+	} else if (not(valid_options(flags, specs))) { Archive.fail("incompatible options") }
+	else {
+		_ <- Archive.acquire(dir)
+		id <- Archive.pointer(dir, "active")
+		active <- load_policy(dir, id)
+		let (parent, current) := active
+		f <- experiment_number(flags, "--fuel", "4096", "65535")
+		ms <- experiment_number(flags, "--time-ms", "600000", "86400000")
+		let deadline := Cost.add(start, Cost.scale(ms, Cost.parse("1000000")))
+		let out := experiment_option(flags, "--out", "")
+		if (deadline == U64.max) { Archive.fail("invalid deadline") }
+		else if (experiment_set_flag(flags, "--info")) { IO.print(raw_str_concat(["active ", id, " policy=", Policy.show(current)])) }
+		else if (experiment_set_flag(flags, "--rollback")) {
+			if (id == "-") { Archive.fail("no parent") }
+			else {
+				prior <- load_policy(dir, parent)
+				_ <- Archive.switch(Archive.path(dir, "active"), parent)
+				IO.print(raw_append("restored ", Policy.show(prior.snd)))
+			}
+		} else if (specs.is_nil) { train_policy(dir, id, current, flags, load, tools, start, deadline, U64.to_nat(f)) }
+		else if (not(out.is_nil) && not(specs.tail.is_nil)) { Archive.fail("--out needs exactly one target") }
+		else {
+			targets <- load(specs)
+			_ <- reserve(dir, targets, [], [])
+			views <- apply_policy(tools, dir, current, targets, out, U64.to_nat(f), deadline, [])
+			let file := experiment_option(flags, "--self-rebuild", "")
+			if (file.is_nil) { IO.pure(t) } else { rebuild(file, views) }
+		}
+	}
+}

@@ -1,0 +1,58 @@
+// Re-run the actual chosen artifacts in alternating order before promoting a compiler strategy.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, max-params, prefer-if-let, max-line-length)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../io.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../search/trial.disp"
+raw open use raw "generation.disp"
+raw open use raw "meta_driver.disp"
+
+raw let eff_bind := IO.bind
+
+raw rec meta_same_artifacts := {a, b} =>
+	if (a.is_nil || b.is_nil) { a.is_nil && b.is_nil }
+	else {
+		let x := MetaTargetState.inc_opt(a.head)
+		let y := MetaTargetState.inc_opt(b.head)
+		x.fst == "Some" && y.fst == "Some" &&
+		MetaWinner.bytes(x.snd) == MetaWinner.bytes(y.snd) &&
+		MetaWinner.tconsts(x.snd) == MetaWinner.tconsts(y.snd) &&
+		meta_same_artifacts(a.tail, b.tail)
+	}
+
+raw let rec measure := {states, cost, outputs} =>
+	if (states.is_nil) { IO.pure(pair(cost, outputs)) }
+	else {
+		let state := states.head
+		let best := MetaTargetState.inc_opt(state)
+		if (best.fst != "Some" || not(MetaWinner.cert(best.snd))) { IO.pure(pair(U64.max, [])) }
+		else {
+			let tgt := MetaTargetState.target(state)
+			let w := MetaTarget.weight(tgt)
+			let weight := if (is_zero(w)) { 1 } else { w }
+			run <- meta_bench_samples(MetaWinner.bytes(best.snd), MetaWinner.tconsts(best.snd), MetaTarget.samples(tgt))
+			if (run.fst != "Ok" || U64.is_zero(run.snd.snd)) { IO.pure(pair(U64.max, [])) }
+			else {
+				let delta := Cost.scale(U64.of_nat(weight), run.snd.snd)
+				measure(states.tail, Cost.add(cost, delta), cons(run.snd.fst, outputs))
+			}
+		}
+	}
+
+raw let rec compare := {first, second, reverse_order, n, pairs} =>
+	if (is_zero(n)) { IO.pure(generation_gain(pairs)) }
+	else {
+		a <- measure(first, U64.zero, [])
+		b <- measure(second, U64.zero, [])
+		if (a.fst == U64.max || b.fst == U64.max || a.snd != b.snd) { IO.pure(U64.zero) }
+		else {
+			let pair_cost := if (reverse_order) { pair(b.fst, a.fst) } else { pair(a.fst, b.fst) }
+			compare(second, first, not(reverse_order), nat_pred(n), cons(pair_cost, pairs))
+		}
+	}
+
+raw meta_cycle_saving := {before, after} =>
+	if (before.is_nil || after.is_nil || meta_same_artifacts(before, after)) { IO.pure(U64.zero) }
+	else { compare(before, after, false, 5, []) }

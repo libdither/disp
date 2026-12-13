@@ -15,7 +15,7 @@
 //   disp build [--target=x86-elf|wasm|dag|bin] [--raw] [--entry=main] -o <out> <file.disp>
 //   disp wasm-run [--entry=main] <file.disp> [-- <i64 args...>]
 //   disp opt [meta_standalone flags...]
-//   disp self-build [--memoize=name] [--x86=name] -o <out>
+//   disp self-build [--with-optimizer] [--memoize=name] [--x86=name] -o <out>
 // lint-allow-file(no-trivial-alias, no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth, inline-single-use-lambda)
 raw open use "../../core/kernel.disp"
 raw open use raw "../prelude.disp"
@@ -34,6 +34,7 @@ raw open use raw "../graph/store.disp"
 raw open use raw "../x86/emit.disp"
 raw open use raw "../x86/fo_x86.disp"
 raw open use raw "../flywheel/core_extract.disp"
+raw open use raw "../flywheel/compiler.disp"
 raw open use raw "frontend.disp"
 raw open use raw "state.disp"
 
@@ -779,26 +780,43 @@ raw let rec cli_build_jit_specs_go := {names, cli_art, selected, memo, acc_rev} 
 	}
 
 /// Compile the same source and pack the same roots for ordinary and optimized builds.
-raw let cli_build_views := {out_p, pins, select, memo} => {
+raw let cli_choose_entry := {pack, art, cache, pins} =>
+	if (not(pack)) { IO.pure(pair(raw_assoc_lookup(art_exports(art), "cli_main"), cache)) }
+	else {
+		root <- cli_get_root
+		let path := cli_join_path(root, "lib/flywheel/meta_standalone.disp")
+		r <- cli_compile_file_pinned(path, true, [], [], false, cache, pins)
+		if (r.fst != "Ok") { cli_die(1, raw_append("disp self-build: ", r.snd)) }
+		else {
+			let (opt, next) := r.snd
+			IO.pure(pair(raw_assoc_lookup(art_exports(opt), "meta_optimizer_main"), next))
+		}
+	}
+
+raw let cli_build_views := {out_p, pins, select, memo, pack} => {
 	root <- cli_get_root
 	let cli_p := cli_join_path(root, "lib/frontend/cli.disp")
 	res <- cli_compile_file_pinned(cli_p, true, [], [], false, [], pins)
 	if (res.fst != "Ok") { cli_die(1, raw_str_concat(["disp self-build: compile cli.disp failed: ", res.snd])) }
 	else {
 		let (art, cache1) := res.snd
-		let main_hit := raw_assoc_lookup(art_exports(art), "cli_main")
+		entry <- cli_choose_entry(pack, art, cache1, pins)
+		let (main_hit, cache2) := entry
 		if (not(is_stem(main_hit))) { cli_die(1, "disp self-build: cli_main not found") }
 		else {
 			selected <- select(art)
 			jit_specs <- cli_build_jit_specs_go(CLI_SELF_JIT_TARGETS, art, selected, memo, [])
-			nbytes_s <- cli_emit_elf64_file(out_p, main_hit.fst, jit_specs, cache1, pins)
+			nbytes_s <- cli_emit_elf64_file(out_p, main_hit.fst, jit_specs, cache2, pins)
 			IO.pure(pair("Ok", pair(nbytes_s, raw_len(jit_specs))))
 		}
 	}
 }
 
 raw cli_self_build_selected := {out_p, pins, selected} =>
-	cli_build_views(out_p, pins, {_} => IO.pure(selected), [])
+	cli_build_views(out_p, pins, {_} => IO.pure(selected), [], false)
+
+raw cli_self_build_packed := {out_p, selected} =>
+	cli_build_views(out_p, pair([], []), {_} => IO.pure(selected), [], true)
 
 raw let cli_select_checked := {targets, out, pins, art} =>
 	if (targets.is_nil) { IO.pure([]) }
@@ -814,7 +832,7 @@ raw let cli_select_checked := {targets, out, pins, art} =>
 		}
 	}
 
-raw let rec cli_self_build_go := {argv, pins, memo, checked} => {
+raw let rec cli_self_build_go := {argv, pins, memo, checked, pack} => {
 	let x86 := if (argv.is_nil) { t } else { cli_strip_prefix("--x86=", argv.head) }
 	let sel := if (is_stem(x86) || argv.is_nil) { x86 } else { cli_strip_prefix("--memoize=", argv.head) }
 	let out_p :=
@@ -824,14 +842,15 @@ raw let rec cli_self_build_go := {argv, pins, memo, checked} => {
 			let po := cli_strip_prefix("-o=", argv.head)
 			if (is_stem(po)) { po.fst } else if (is_stem(cli_strip_prefix("-", argv.head))) { "" } else { argv.head }
 		} else { "" }
-	if (is_stem(sel)) {
+	if (not(argv.is_nil) && argv.head == "--with-optimizer" && not(pack)) { cli_self_build_go(argv.tail, pins, memo, checked, true) }
+	else if (is_stem(sel)) {
 		if (not(raw_mem(CLI_SELF_JIT_TARGETS, sel.fst))) { cli_die(2, raw_append("unknown compiler view: ", sel.fst)) }
 		else if (raw_mem(if (is_stem(x86)) { checked } else { memo }, sel.fst)) { cli_die(2, raw_append("duplicate compiler view: ", sel.fst)) }
-		else if (is_stem(x86)) { cli_self_build_go(argv.tail, pins, memo, cons(sel.fst, checked)) }
-		else { cli_self_build_go(argv.tail, pins, cons(sel.fst, memo), checked) }
-	} else if (out_p.is_nil || out_p == "-o" || out_p == "--out") { cli_die(2, "usage: disp self-build [--memoize=name] [--x86=name] -o <out>") }
+		else if (is_stem(x86)) { cli_self_build_go(argv.tail, pins, memo, cons(sel.fst, checked), pack) }
+		else { cli_self_build_go(argv.tail, pins, cons(sel.fst, memo), checked, pack) }
+	} else if (out_p.is_nil || out_p == "-o" || out_p == "--out") { cli_die(2, "usage: disp self-build [--with-optimizer] [--memoize=name] [--x86=name] -o <out>") }
 	else {
-		res <- cli_build_views(out_p, pins, cli_select_checked(checked, out_p, pins), memo)
+		res <- cli_build_views(out_p, pins, cli_select_checked(checked, out_p, pins), memo, pack)
 		let (nbytes_s, nviews) := res.snd
 		IO.print(raw_str_concat([
 			"disp self-build: BUILT standalone ELF64 ", out_p,
@@ -840,10 +859,11 @@ raw let rec cli_self_build_go := {argv, pins, memo, checked} => {
 	}
 }
 
-raw let cli_self_build_cmd := {argv, pins} => cli_self_build_go(argv, pins, [], [])
+raw let cli_self_build_cmd := {argv, pins} => cli_self_build_go(argv, pins, [], [], false)
 
 /// Dispatch `disp opt ...` to pure-Disp closed flywheel (`lib/flywheel/meta_standalone.disp`).
 raw let cli_opt_cmd := {argv, pins} => {
+	started <- IO.monotonic_ns
 	root <- cli_get_root
 	let fw_p := cli_join_path(root, "lib/flywheel/meta_standalone.disp")
 	res <- cli_compile_file_pinned(fw_p, true, [], [], false, [], pins)
@@ -851,28 +871,43 @@ raw let cli_opt_cmd := {argv, pins} => {
 	else {
 		let (art, _) := res.snd
 		let is_outer := raw_mem(argv, "--outer")
-		let fn_nm := if (is_outer) { "meta_standalone_outer_cli" } else { "meta_standalone_inner_cli" }
+		let rec_mode := raw_mem(argv, "--recursive")
+		let fn_nm := if (rec_mode) { "meta_recursive_cli" } else if (is_outer) { "meta_standalone_outer_cli" } else { "meta_standalone_inner_cli" }
 		let hit := raw_assoc_lookup(art_exports(art), fn_nm)
-		if (is_stem(hit)) { hit.fst(argv) }
+		if (is_stem(hit) && rec_mode) { hit.fst(argv, started) }
+		else if (is_stem(hit)) { hit.fst(argv) }
 		else { cli_die(1, raw_str_concat(["disp opt: ", fn_nm, " not found in meta_standalone.disp"])) }
 	}
 }
 
 // ---- 7. Top-Level CLI Dispatcher ----
 
+raw cli_evolve_cmd := {argv, packed} =>
+	compiler_evolve(argv, CLI_SELF_JIT_TARGETS, {_} => cli_walk_disp_go(["core", "lib"], false, []), packed)
+
 raw cli_main_with_pins := {pins} => {
 	argv <- IO.args
 	if (argv.is_nil) {
-		cli_die(2, "usage: disp [run|test|lint|inlays|core-export|build|wasm-run|opt|self-build] [--raw|--verify] <args...>")
+		cli_die(2, "usage: disp [run|test|lint|inlays|core-export|build|wasm-run|opt|evolve|self-build] [--raw|--verify] <args...>")
 	} else {
 		let cmd := argv.head
 		let rest := argv.tail
 		if (cmd == "build") { cli_build_cmd(rest, pins) }
 		else if (cmd == "test") { cli_test_cmd(rest, pins) }
 		else if (cmd == "lint") { cli_lint_cmd(rest) }
+		else if (cmd == "profile") {
+			if (rest.is_nil || rest.tail.is_nil || rest.tail.head != "lint" || rest.tail.tail.is_nil) {
+				cli_die(2, "usage: disp profile <counters> lint <path>")
+			} else {
+				r <- IO.perform("Runtime", "profile_to", rest.head)
+				if (r.fst != "Ok") { cli_die(1, "cannot open profile output") }
+				else { cli_lint_cmd(rest.tail.tail) }
+			}
+		}
 		else if (cmd == "inlays") { cli_inlays_cmd(rest) }
 		else if (cmd == "core-export") { cli_core_export_cmd(rest, pins) }
 		else if (cmd == "wasm-run") { cli_wasm_run_cmd(rest, pins) }
+		else if (cmd == "evolve") { cli_evolve_cmd(rest, false) }
 		else if (cmd == "self-build") { cli_self_build_cmd(rest, pins) }
 		else if (cmd == "opt") { cli_opt_cmd(rest, pins) }
 		else if (cmd == "run") {
