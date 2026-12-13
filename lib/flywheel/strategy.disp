@@ -40,7 +40,7 @@ raw let rec propose := {base, codes, seen} =>
 raw let rec apply_args := {f, args} =>
 	if (args.is_nil) { f } else { apply_args(f(args.head), args.tail) }
 
-raw let emit_problem := {tools, tgt, ps, cand, outputs, emitters} =>
+raw let emit_problem := {tools, tgt, ps, cand, outputs, emitters, admit} =>
 	Problem.new({_} => emitters, Policy.rank(emitters), {code} => {
 		let emit :=
 			if (code == 82) { MetaTools.emit_raw(tools) }
@@ -53,6 +53,7 @@ raw let emit_problem := {tools, tgt, ps, cand, outputs, emitters} =>
 			else if (code == 88) { MetaTools.verify_x86(tools)(cand, bytes, tcs) == true }
 			else { code == 77 && MetaTools.verify_x86_memo(tools)(cand, bytes, tcs) == true }
 		if (bytes.is_nil || not(verified)) { Search.reject("translation") }
+		else if (not(admit(bytes, tcs))) { Search.reject("incompatible image") }
 		else {
 			r <- meta_bench_samples(bytes, tcs, MetaTarget.samples(tgt))
 			if (r.fst != "Ok" || r.snd.fst != outputs) { Search.reject("parity") }
@@ -65,7 +66,7 @@ raw let emit_problem := {tools, tgt, ps, cand, outputs, emitters} =>
 
 raw impl Strategy {
 	/// The policy can propose, rank and omit attempts. It never supplies a verifier or a score.
-	program := {tools, tgt, policy} => {
+	program_for := {tools, tgt, policy, admit} => {
 		let base := MetaTarget.fo_mod(tgt)
 		let (passes, emitters) := Policy.select(policy, MetaTarget.arity(tgt))
 		Problem.new(
@@ -79,7 +80,7 @@ raw impl Strategy {
 					Search.reject("rewrite")
 				} else {
 					let outputs := map(MetaTarget.samples(tgt), apply_args(MetaTarget.fn_handle(tgt)))
-					Search.ask(emit_problem(tools, tgt, ps, cand, outputs, emitters), {result} =>
+					Search.ask(emit_problem(tools, tgt, ps, cand, outputs, emitters, admit), {result} =>
 						if (not(Search.won(result))) { Search.reject("no verified emission") }
 						else {
 							let best := Search.winner(result)
@@ -87,6 +88,29 @@ raw impl Strategy {
 						})
 				}
 			})
+	}
+
+	program := {tools, tgt, policy} => Strategy.program_for(tools, tgt, policy, {_bytes, _table} => true)
+
+	/// Reset outside each sample. Start before constructing the problem so even
+	/// eager proposal generation and ranking are part of the measured search.
+	measure := {tools, tgt, policy, failure, resume} => {
+		ok <- IO.perform("Runtime", "reset_memo", t)
+		if (ok.fst != "Ok") { failure("cannot reset memoization") }
+		else {
+			start <- Cost.native
+			if (start == U64.max) { failure("clock failure") }
+			else {
+				Search.ask(Strategy.program(tools, tgt, policy), {result} =>
+					if (not(Search.won(result))) { failure("no verified program") }
+					else {
+						end <- Cost.native
+						let elapsed := Cost.elapsed(start, end)
+						if (elapsed == U64.max || U64.is_zero(elapsed)) { failure("clock failure") }
+						else { resume(Trial.evidence(Search.winner(result)), elapsed) }
+					})
+			}
+		}
 	}
 
 	artifact := {winner} => pair(MetaWinner.bytes(winner), MetaWinner.tconsts(winner))
@@ -101,19 +125,11 @@ raw let rec validate := {tools, policy, refs, cost, traces} =>
 	if (refs.is_nil) { Search.accept(cost, raw_rev(traces)) }
 	else {
 		let (tgt, reference) := refs.head
-		ok <- IO.perform("Runtime", "reset_memo", t)
-		if (ok.fst != "Ok") { Search.reject("cannot reset memoization") } else {
-			Search.ask(Strategy.program(tools, tgt, policy), {result} =>
-				if (not(Search.won(result))) { Search.reject("incomplete validation") }
-				else {
-					let win := Trial.evidence(Search.winner(result))
-					if (Strategy.artifact(win) != Strategy.artifact(reference)) { Search.reject("different artifact") }
-					else {
-						let total := Cost.add(cost, SearchResult.elapsed(result))
-						validate(tools, policy, refs.tail, total, cons(Strategy.trace(tgt, win), traces))
-					}
-				})
-		}
+		Strategy.measure(tools, tgt, policy, Search.reject, {win, elapsed} =>
+			if (Strategy.artifact(win) != Strategy.artifact(reference)) { Search.reject("different artifact") }
+			else {
+				validate(tools, policy, refs.tail, Cost.add(cost, elapsed), cons(Strategy.trace(tgt, win), traces))
+			})
 	}
 
 raw impl Strategy {

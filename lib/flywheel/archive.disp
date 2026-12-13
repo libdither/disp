@@ -118,3 +118,27 @@ raw experiment_number := {flags, key, fallback, limit} => {
 	if (n == U64.max || U64.lt_u(Cost.parse(limit), n)) { Archive.fail(raw_append("invalid number for ", key)) }
 	else { IO.pure(n) }
 }
+
+raw load_policy := {dir, id} =>
+	if (id == "-") { IO.pure(pair("-", Policy.full)) }
+	else {
+		data <- Archive.get(dir, "policy", id)
+		let rows := Archive.lines(data)
+		let parent := raw_nth(rows, 0)
+		let recipe := Policy.read(raw_nth(rows, 1))
+		if (raw_len(rows) != 3 || recipe.is_nil || (parent != "-" && not(Archive.valid_id(parent)))) {
+			Archive.fail("bad policy manifest")
+		} else {
+			receipt <- Archive.get(dir, "experiment", raw_nth(rows, 2))
+			let report := Archive.lines(receipt)
+			let desc := raw_str_concat(["parent=", parent, " policy=", Policy.show(recipe), " reason="])
+			let decision := fw_split_first(report.head, 32, []).fst
+			if (raw_len(report) != 3 || decision != "promoted" || raw_nth(report, 1) != desc) {
+				Archive.fail("unrelated policy evidence")
+			} else {
+				logs <- Archive.get(dir, "measurements", raw_nth(report, 2))
+				if (Archive.lines(logs).head != desc) { Archive.fail("wrong measurements") }
+				else { IO.pure(pair(parent, recipe)) }
+			}
+		}
+	}

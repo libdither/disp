@@ -78,7 +78,8 @@ def fixtures(exe):
         check(exe, ["test", root], "is ambiguous")
         check(exe, ["test", "core/kernel.test.disp", "core/power_kernels.test.disp"])
         check(exe, ["test", "lib/frontend/module.test.disp", "lib/frontend/parse.test.disp",
-                    "lib/tests/native_sugar.test.disp", "lib/tests/generation.test.disp"])
+                    "lib/tests/native_sugar.test.disp", "lib/tests/generation.test.disp",
+                    "lib/flywheel/evidence.test.disp", "lib/search/trial.test.disp", "lib/flywheel/policy.test.disp"])
         driver_fixture(exe, Path(tmp))
 
 
@@ -87,10 +88,10 @@ def driver_fixture(exe, tmp):
     host = tmp / "measure"
     host.write_text('''#!/usr/bin/env bash
 set -eu
-echo "${*:3}" >> "$0.log"
-case "$3" in
+echo "$*" >> "$0.log"
+case "$1" in
   train) printf 'empty 1 0 9999999999 0 free free\nlex 1 18 9123456789 0 busy free' ;;
-  build) test "$4" = x86 && test "$5" = lex ;;
+  build) test "$2" = x86 && test "$3" = lex ;;
   replay|check|profile) ;;
   pair) printf '700000000 500000000' ;;
   cost) printf '300000000000' ;;
@@ -98,7 +99,7 @@ case "$3" in
 esac
 ''')
     host.chmod(0o700)
-    args = ["run", "--raw", "scripts/native-generation.disp", host, "auto"]
+    args = ["run", "--raw", "--allow-all-io", "test/generation-fixture.disp", "--", host, "auto"]
     trace = tmp / "measure.log"
     expected = ["train lib/frontend", "build x86 lex", "replay", "check"]
     for path in ("lib/tools", "lib/flywheel"):

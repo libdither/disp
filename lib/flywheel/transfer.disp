@@ -26,18 +26,9 @@ raw let report := {msg, lines} => {
 	IO.pure(cons(msg, lines))
 }
 
-raw let solve := {tools, tgt, policy, resume} => {
-	ok <- IO.perform("Runtime", "reset_memo", t)
-	if (ok.fst != "Ok") { Search.reject(pair("cannot reset memoization", [])) }
-	else {
-		Search.ask(Strategy.program(tools, tgt, policy), {result} =>
-			if (not(Search.won(result))) { Search.reject(pair(raw_append("no verified program for ", MetaTarget.name(tgt)), [])) }
-			else {
-				let winner := Trial.evidence(Search.winner(result))
-				resume(winner, SearchResult.elapsed(result))
-			})
-	}
-}
+raw let solve := {tools, tgt, policy, resume} =>
+	Strategy.measure(tools, tgt, policy, {reason} =>
+		Search.reject(pair(raw_str_concat([reason, " for ", MetaTarget.name(tgt)]), [])), resume)
 
 raw let rec collect := {tools, targets, inputs, label, lines, resume} =>
 	if (targets.is_nil) { resume(raw_rev(inputs), lines) }
@@ -117,14 +108,17 @@ raw impl Transfer {
 			}))
 
 	/// Standalone application in a fresh process uses the same judge and a verified exhaustive fallback.
-	apply := {tools, tgt, policy} => {
-		let options := if (policy == Policy.full) { [policy] } else { [policy, Policy.full] }
-		Problem.new({_} => [tgt], {_} => 0, {target} =>
-			Search.ask(Strategy.program(tools, target, options.head), {result} =>
-				if (Search.won(result)) { Search.accept(Trial.loss(Search.winner(result)), Trial.evidence(Search.winner(result))) }
-				else if (options.tail.is_nil) { Search.reject("no verified solution") }
-				else {
-					solve(tools, target, Policy.full, {winner, _} => Search.accept(U64.of_nat(raw_len(MetaWinner.bytes(winner))), winner))
-				}))
+	constrained := {tools, tgt, policy, admit} => {
+		let attempt := {recipe} => Strategy.program_for(tools, tgt, recipe, admit)
+		let forward := {result} =>
+			if (Search.won(result)) { Search.accept(Trial.loss(Search.winner(result)), Trial.evidence(Search.winner(result))) }
+			else { Search.reject("no verified solution") }
+		Problem.new({_} => [tgt], {_} => 0, {_} =>
+			Search.ask(attempt(policy), {result} =>
+				if (Search.won(result) || policy == Policy.full) { forward(result) }
+				else { Search.ask(attempt(Policy.full), forward) }))
 	}
+
+	apply := {tools, tgt, policy} =>
+		Transfer.constrained(tools, tgt, policy, {_bytes, _table} => true)
 }

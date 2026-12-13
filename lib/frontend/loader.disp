@@ -147,10 +147,28 @@ raw cli_verify_batch_opts := {batch, next_st, allow_unverified} =>
 
 raw cli_verify_batch := {batch, next_st} => cli_verify_batch_opts(batch, next_st, false)
 
+// A local import wins. An external entry file can still import the distribution's library.
+raw let rec starts_with := {prefix, s} =>
+	if (prefix.is_nil) { true }
+	else if (s.is_nil || s.head != prefix.head) { false }
+	else { starts_with(prefix.tail, s.tail) }
+
+raw let dependency := {base, path} => {
+	let local := cli_join_path(cli_dirname(base), path)
+	if (starts_with("lib/", path) || starts_with("core/", path)) {
+		exists <- IO.exists(local)
+		if (exists) { IO.pure(local) }
+		else {
+			root <- IO.get_env("DISP_ROOT")
+			if (root.fst == "Some") { IO.pure(cli_join_path(root.snd, path)) } else { IO.pure(local) }
+		}
+	} else { IO.pure(local) }
+}
+
 // Pull-driven module compiler
 
 raw mutual {
-	let cli_step_loop := {cur_path, stack, do_verify, st, mod_cache, pins, profile} => {
+	let cli_step_loop := {cur_path, stack, do_verify, st, mod_cache, pins, profile, observer} => {
 		let items := fs_items_rem(st)
 		let timing := profile && not(items.is_nil) && items.head.fst == "Test"
 		start <- if (timing) { IO.monotonic_ns } else { IO.pure("") }
@@ -160,20 +178,21 @@ raw mutual {
 				stop <- IO.monotonic_ns
 				IO.eprint(raw_str_concat(["test_ns ", cur_path, " ", raw_nat_to_str(succ(raw_len(fs_tests_rev(st)))), " ", start, " ", stop]))
 			} else { IO.pure(t) }
+			_ <- if (is_stem(observer)) { observer.fst(pay.fst, st, pay.snd) } else { IO.pure(t) }
 			_ <- IO.gc_tick
-			cli_step_loop(cur_path, stack, do_verify, pay.snd, mod_cache, pins, profile)
+			cli_step_loop(cur_path, stack, do_verify, pay.snd, mod_cache, pins, profile, observer)
 		} else if (tag == "NeedVerify") {
 			let (batch, next_st) := pay
 			if (do_verify) {
 				let vr := cli_verify_batch_with_pins(batch, next_st, false, pins)
 				if (vr.fst != "Ok") { IO.pure(vr) }
-				else { cli_step_loop(cur_path, stack, do_verify, front_verify_ok(next_st), mod_cache, pins, profile) }
+				else { cli_step_loop(cur_path, stack, do_verify, front_verify_ok(next_st), mod_cache, pins, profile, observer) }
 			} else {
-				cli_step_loop(cur_path, stack, do_verify, front_verify_ok(next_st), mod_cache, pins, profile)
+				cli_step_loop(cur_path, stack, do_verify, front_verify_ok(next_st), mod_cache, pins, profile, observer)
 			}
 		} else if (tag == "NeedFile") {
 			let (req, next_st) := pay
-			let dep_path := cli_join_path(cli_dirname(cur_path), req_path(req))
+			dep_path <- dependency(cur_path, req_path(req))
 			let is_r := req_is_raw(req)
 			let fills := req_fills(req)
 			let dep_stack_key := pair(dep_path, is_r)
@@ -185,7 +204,7 @@ raw mutual {
 				if (is_stem(hit)) {
 					let sup := front_supply_module(next_st, dep_stack_key, hit.fst)
 					if (sup.fst != "Ok") { IO.pure(sup) }
-					else { cli_step_loop(cur_path, stack, do_verify, sup.snd, mod_cache, pins, profile) }
+					else { cli_step_loop(cur_path, stack, do_verify, sup.snd, mod_cache, pins, profile, observer) }
 				} else {
 					// The root flag never weakens the verification of an ordinary import.
 					let dep_verify := not(is_r)
@@ -196,7 +215,7 @@ raw mutual {
 						let cache2 := cons(pair(cache_key, dep_art), cache1)
 						let sup := front_supply_module(next_st, dep_stack_key, dep_art)
 						if (sup.fst != "Ok") { IO.pure(sup) }
-						else { cli_step_loop(cur_path, stack, do_verify, sup.snd, cache2, pins, profile) }
+						else { cli_step_loop(cur_path, stack, do_verify, sup.snd, cache2, pins, profile, observer) }
 					}
 				}
 			}
@@ -208,18 +227,25 @@ raw mutual {
 	}
 
 	cli_compile_file_profiled := {file_path, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile} => {
-		let stack1 := cons(pair(file_path, is_raw), import_stack)
 		rf <- IO.read_file(file_path)
 		if (rf.fst != "Ok") {
 			IO.pure(pair("Err", raw_str_concat(["cannot read ", file_path, ": ", rf.snd])))
 		} else {
-			let cfg := mk_front_config(is_raw, fills, false, stack1, [])
-			let r0 := front_start_source(cfg, rf.snd)
-			if (r0.fst != "Ok") { IO.pure(r0) }
-			else {
-				_ <- IO.gc_tick
-				cli_step_loop(file_path, stack1, do_verify, r0.snd, mod_cache, pins, profile)
-			}
+			cli_compile_source(file_path, rf.snd, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile)
+		}
+	}
+
+	cli_compile_source := {file_path, src, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile} =>
+		cli_compile_observed(file_path, src, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile, t)
+
+	cli_compile_observed := {file_path, src, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile, observer} => {
+		let stack1 := cons(pair(file_path, is_raw), import_stack)
+		let cfg := mk_front_config(is_raw, fills, false, stack1, [])
+		let r0 := front_start_source(cfg, src)
+		if (r0.fst != "Ok") { IO.pure(r0) }
+		else {
+			_ <- IO.gc_tick
+			cli_step_loop(file_path, stack1, do_verify, r0.snd, mod_cache, pins, profile, observer)
 		}
 	}
 }
