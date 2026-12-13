@@ -9,9 +9,46 @@ A compiler that reproduces its own bytes has solved a different problem. Keep
 that test too. Fix the inputs to a build, including the selected implementations,
 and require identical output. Let search change those inputs between generations.
 
-This is a plan. The exit tests below define progress. An implemented command,
-a successful benchmark on one function, or a green legacy test suite alone
-doesn't establish a milestone.
+## Current result
+
+The [native compiler](lib/frontend/cli.disp) now builds and runs without
+the TypeScript compiler or its Rust addon. It can learn a search policy
+offline and use the saved policy on new inputs. It also profiles its own
+work and promotes or rejects one change to the compiler per invocation.
+The [migration map](test/MIGRATION.md) covers the replaced and retired interfaces.
+
+The [latest study](bench/recursive-methods) used the [recursive-method
+fix](https://github.com/libdither/disp/commit/5e0ad568f3b1599c6b95955ee58049de9118364a).
+A clean bootstrap and a packed optimizer rebuilding itself produced the
+same optimizer bytes. With no model and an empty executable search path,
+the learner kept all six passes and chose one emitter. It found identical code and constant
+tables faster in **55 of 55 paired searches** across eleven functions.
+
+| Evaluation | What was timed | Median paired saving | Wins |
+| --- | --- | ---: | ---: |
+| [Four held-out functions](bench/recursive-methods/recursive-study.json) | Searches used to decide promotion | 7.97 s per batch | 20/20 |
+| [Four additional functions](bench/recursive-methods/confirmation.json) | Fresh commands after promotion | 11.58 s per command | 20/20 |
+| [Three optimizer functions](bench/recursive-methods/optimizer-targets.json) | Fresh commands after promotion | 18.13 s per command | 15/15 |
+
+The first saving sums the four per-function medians. The other two use
+the median of five whole-command differences. The experiment cost 248.84 s,
+including the optimizer build, and would pay for itself after 32 batches
+like the first. The runner checked that none of these eleven functions had
+been used for training or validation. These are repeats on known benchmark
+sets using fresh state. Repeating the study adds no independent examples.
+
+In [two compiler trials](bench/recursive-methods/compiler-trials.txt), caching
+the lexer won all ten comparisons. It cost 303.64 s and saved 1.196 s per
+pair of lints, for a projected payback on pair 254. The successor used
+the learned policy to find replacement lexer code. Both workloads fell
+short of three savings of at least 5%, so it kept the cached lexer. The
+rejected search cost another 653.17 s. Each payback estimate covers one
+promoted change. The study did not track enough subsequent uses to measure
+an actual return.
+
+[Reproduce the experiment](#running-the-experiment) or see
+[the first build and its follow-ups](#what-happened-in-a-clean-build).
+Generating new algorithms and learning new loss functions are still open.
 
 ## What runs where
 
@@ -23,8 +60,9 @@ doesn't establish a milestone.
   loads applicable verified implementations. Profiling is optional. Ordinary
   builds work offline without Node, Rust, a running optimizer or a model.
 * **Search.** Disp runs bounded experiments on the same library, compiler
-  and search code. It can run once or continuously. An external model can
-  propose algorithms, proofs and search strategies when explicitly enabled.
+  and search code. Today each invocation makes one decision. An optional
+  external process can suggest a policy from a fixed vocabulary. Longer
+  campaigns and model-generated proofs and transformations remain goals.
   A stopped search leaves the last working generation usable.
 
 Preserve readable definitions as the reference. Store faster realizations
@@ -158,25 +196,31 @@ successor or roll back.
 ```sh
 work=$(mktemp -d)
 compiler=$(bin/disp --compiler-path)
-DISP_TIMEOUT=2400 scripts/capped.sh python scripts/optimizer-study.py "$compiler" "$work/study"
+DISP_TIMEOUT=2400 scripts/capped.sh python scripts/optimizer-study.py "$compiler" "$work/study" \
+  --rounds=1 --confirm --confirm-optimizer
 state="$work/study/state"
 (
   export DISP_NATIVE="$work/study/optimizer"
   bin/disp opt --recursive --state-dir="$state" --info
   bin/disp opt --recursive --state-dir="$state" --target=lib/nat.disp:Nat.halve
-  bin/disp evolve --state-dir="$state" --strategy=memo
+  bin/disp evolve --state-dir="$state"
   bin/disp evolve --state-dir="$state" --info
-  bin/disp evolve --state-dir="$state" --strategy=x86
+  bin/disp evolve --state-dir="$state"
 )
 ```
 
-[The study](scripts/optimizer-study.py) runs two predeclared sets of problems,
+[The study](scripts/optimizer-study.py) defaults to two predeclared sets of problems,
 writes `report.json` after each, checks the paired measurements, and reloads
 each promoted policy in a fresh process. The commands above reuse the
 study's packed executable to avoid compiling the optimizer twice. The optimizer runs with an empty executable search path.
 The study charges the optimizer build to the first experiment. Use
-`--rounds=1` for just the first set, or `--packed --setup-ns=N` to account for
-a previously timed optimizer build. Exit 1 with a recorded rejection means
+`--packed --setup-ns=N` to account for a previously timed optimizer build.
+The example runs just the first set. After a promotion, `--confirm` compares
+the saved policy and full search in fresh processes, verifies the code and
+constants and writes `confirmation.json`. The `--confirm-optimizer` flag runs
+the same comparison on three functions in the optimizer itself and writes
+`optimizer-targets.json`. Omit `--rounds=1` to also try a second policy.
+Each `evolve` invocation runs one compiler trial. Exit 1 with a recorded rejection means
 the incumbent survived. An error without a decision needs investigation.
 A second attempt on the same held-out inputs is no longer a blind test.
 
@@ -239,14 +283,16 @@ target to save the body and its `.constants` companion. Use `--rollback` on
 the policy command to restore its parent.
 
 An external model is optional. [The adapter](lib/flywheel/recursive.disp)
-accepts `--llm=COMMAND` with repeated `--llm-arg=ARG`. It sends the request
-and training traces on stdin. The command must return one policy on stdout.
+accepts `--llm=COMMAND` with repeated `--llm-arg=ARG`. Use a trusted local
+command. It runs with the caller's permissions and receives the request
+and training traces on stdin. It has 20 seconds to return one policy on
+stdout. Set any token and spending limits in that command.
 The default rule starts with `*`. Order passes from `BOIEAL` (base, optimize,
 inline, e-graph, accumulator, linear memory), then `/`, then emitters from
 `RXM` (raw, optimized, memoized). For example, `*BOIEAL/X` tries every pass
 with the optimized emitter. A rule such as `,2BA/X` overrides the default for
-binary functions. The model gets no authority to change the verifier, loss
-or acceptance rule. Use `--replay=RESPONSE_ID` to reuse the recorded answer
+binary functions. The response can only propose a policy. Disp retains
+control of verification, scoring and promotion. Use `--replay=RESPONSE_ID` to reuse the recorded answer
 offline. Replay checks the request digest. The [integration tests](scripts/test-native-optimizer.py)
 use a local command to exercise this interface without sending data to a service.
 
@@ -264,6 +310,10 @@ leave target selection to the compiler.
   policy and the same checked search. The candidate must have compatible
   arity and constants and fit the original slot. [The auditor](lib/flywheel/elf_audit.disp)
   checks the bytes, trap padding and the rest of the executable.
+  If the full search finishes with no compatible replacement, record the
+  cost and skip that slot for this parent on the next launch. A build
+  error or failure to reproduce an inherited replacement stops the trial.
+  An interrupted search leaves its slot eligible.
 * Rebuild the successor from itself, compare all bytes, and require the
   same core test output. Check that the selected code actually ran without
   trapping. Time five alternating pairs each on linting the tools and
@@ -280,41 +330,117 @@ vocabulary. Synthesizing new transformations, learning better predictors
 for different objectives, and demonstrating sustained progress across new
 problem families remain open.
 
-### What happened in a recorded run
+### What happened in a clean build
 
-The [two search rounds](bench/recursive-study.json) and [two compiler trials](bench/compiler-trials.txt)
-used the same state directory. The starting optimizer's SHA-256 is in the
-report. This run predates a diagnostic change for a duplicate memoization flag.
-It used no model and no executable search path. All numbers are elapsed time
-on one machine. Each row assumes 1,000 future uses of the indicated batch.
+The [two search rounds](bench/recursive-study.json) and [first two compiler trials](bench/compiler-trials.txt)
+used [these sources](https://github.com/libdither/disp/commit/933dbfffef7bdd5387a6fdcaf586814a8f1d4a7d).
+The compiler reproduced itself and built the optimizer used for both studies.
+All five pairs for each task ran on one CPU with alternating order, no model
+and an empty executable search path. Each decision assumes 1,000 future uses
+of the indicated batch. These are measurements on one machine.
 
 | Change | Decision | Experiment cost | Saving per batch | First profitable batch |
 | --- | --- | ---: | ---: | ---: |
-| Keep all six passes and use the optimized emitter alone | Promoted | 293.26 s | 7.962 s | 37 |
-| Further restrict the passes to base and accumulator | Rejected | 65.25 s | No reliable gain | — |
-| Memoize the compiler's lexer | Promoted | 293.41 s | 1.499 s | 196 |
-| Replace that lexer's x86 code using the learned policy | Rejected | 558.59 s | 0.102 s on one workload only | — |
+| Keep all six passes and use the optimized emitter alone | Promoted | 176.70 s | 5.927 s | 30 |
+| Restrict the passes to base and accumulator | Rejected | 52.33 s | No reliable gain | — |
+| Memoize the compiler's lexer | Promoted | 215.91 s | 0.727 s | 297 |
+| Replace that lexer's x86 code using the learned policy | Rejected | 626.92 s | No reliable gain | — |
 
 The first batch is one search each for `Nat.halve`, `Nat.min`, `st_mem` and
 `raw_str_concat`. All 20 paired searches were faster and returned identical
-code and constants. The cost includes 174.92 s to build the optimizer.
-The narrower policy won only three of five pairs on `raw_assoc_lookup`.
-That ended the second trial at its first held-out function.
+code and constants. The cost includes 84.84 s to build the optimizer.
+The narrower policy won four of five pairs on `raw_assoc_lookup`, but only
+two saved at least 5%. That ended the second trial at its first held-out function.
 
-The compiler batch is one lint of `lib/tools` and one of `lib/flywheel`.
-Training used `lib/frontend`. Memoization halved lexer executions on both
-evaluation sets and won all ten pairs. That compiler rebuilt the browser
-image. It also ran the next trial, which produced verified code but missed
-the gain threshold on `lib/tools`. It kept the memoized parent. The text
-records begin with the trial ID, parent manifest ID and candidate binary
-digest, followed by the native measurements.
+The compiler profiled `lib/frontend` and chose both the target and the change.
+Its evaluation batch is one lint of `lib/tools` and one of `lib/flywheel`.
+Memoization halved lexer executions on both evaluation sets and won all ten
+pairs. The successor reproduced the Lean and Rocq exports and the browser
+image. It also ran the next trial, which produced verified code but won
+only two and three pairs respectively. The memoized parent remained active.
+The text records begin with the trial ID, parent manifest ID and candidate
+binary digest, followed by the native measurements.
 
 Savings are sums of paired median differences. Break-even uses the exact
-nanoseconds before rounding and charges each experiment separately. The
-two rejections also consumed time. Including both in the total makes
-the four experiments cost 1,210.50 s. Reuse is a forecast. These runs do
-not establish an improvement on every function or sustained gains over
-many generations.
+nanoseconds before rounding and charges each experiment separately. Including
+both rejections, these four experiments cost 1,071.86 s. Reuse is a forecast.
+The measurements show one improvement at each level. Sustained progress
+across generations remains open.
+
+A subsequent attempt to replace `lint_source_body` found no compatible
+body. At that point the builder signalled an error before it wrote a
+trial. That separate attempt used 475.64 s of wall time and is excluded
+from the four completed trials. It exposed the need to record an
+unsuccessful search so the next run can move on.
+
+### Does the policy help a fresh process?
+
+The [additional check](bench/confirmation.json) used a copy of the saved
+state after the search rounds. It compared the full search and the saved
+policy on four more functions that were absent from the history. Each pair
+launched two fresh processes, each solving the entire batch. Every run
+returned identical code and constant tables. These observations were
+collected after selection and are separate from the promotion costs.
+
+| Task | Full search median | Saved policy median | Wins |
+| --- | ---: | ---: | ---: |
+| `Char.is_ws` | 1.38 s | 0.68 s | 5/5 |
+| `at_eof` | 11.02 s | 5.67 s | 5/5 |
+| `Nat.max` | 3.51 s | 2.08 s | 5/5 |
+| `raw_nth` | 2.22 s | 1.05 s | 5/5 |
+| Complete command including loading, checks and artifact storage | 25.28 s | 15.99 s | 5/5 |
+
+The median paired saving for the complete command was 8.43 s. That is
+the median of five differences, which can differ from the difference
+between two medians. Repeating this check measures reproducibility on
+those same four examples. It cannot establish transfer to more problems.
+
+### A second build
+
+A [fresh build](https://github.com/libdither/disp/commit/2cd15faa01d4b2772781154c57037626f0b37791)
+repeated the first [policy search](bench/repeat/recursive-study.json) on
+the same split. It chose the same policy, won all 20 comparisons with the
+same artifacts and saved 8.596 s per batch. It cost 241.59 s including
+setup, so it would pay off on batch 29.
+
+In [three automatic compiler trials](bench/repeat/compiler-trials.txt),
+the lexer cache won all ten pairs again. It cost 272.33 s, saved 1.072 s
+per pair of lints and would pay off on batch 255. The successor rejected
+the smaller lexer after inconsistent timings. It then tried a parser cache
+and rejected it before timing because the tools workload had no cache hits.
+Both rejections are in the history. All four decisions cost 1,417.60 s.
+
+The [fresh-process check](bench/repeat/confirmation.json) used the promoted
+compiler for both policies on the same four additional functions. The saved
+policy won all 20 comparisons again, with identical code and constants.
+Complete commands took a median 29.93 s and 21.00 s respectively, with a
+paired saving of 11.43 s. The repeated measurements use the same eight
+functions and add no new independent problems.
+
+### Searching the optimizer's own code
+
+The saved policy from the second build also ran on three new targets.
+An initial attempt stopped before any timing because the extractor counted
+zero parameters for a recursive method. The frontend introduces a short name
+for the method inside the recursion. [The fix](https://github.com/libdither/disp/commit/5e0ad568f3b1599c6b95955ee58049de9118364a)
+makes both the extractor and verifier substitute the bound self variable
+before counting parameters. We kept all three targets and the same policy.
+
+The promoted compiler built the revised optimizer. In this [exploratory
+check](bench/repeat/optimizer-targets.json), both policies ran in that
+same executable. Code and constant tables matched in all 15 comparisons.
+
+| Task | Full search median | Saved policy median | Wins |
+| --- | ---: | ---: | ---: |
+| Rank a pass or emitter (`Policy.rank`) | 2.63 s | 1.20 s | 5/5 |
+| Check a search result (`Search.won`) | 1.88 s | 1.16 s | 5/5 |
+| Select a compiler change (`generation_choose`) | 35.24 s | 18.14 s | 5/5 |
+| Complete command | 58.03 s | 40.04 s | 5/5 |
+
+The median paired saving was 18.21 s per complete command. The optimizer
+found the same implementations of its own functions in less time. The
+check did not install these functions or use their timings to select a
+policy.
 
 ### D. Retire the TypeScript compiler and old runtime
 

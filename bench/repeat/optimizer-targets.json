@@ -1,0 +1,124 @@
+{
+  "compiler_sha256": "3be7dc4c3a67115894ea0d6f83815912f4d8527637c25bca0a2d6999100d2c9e",
+  "targets": [
+    "flywheel/policy:Policy.rank",
+    "search/trial:Search.won",
+    "flywheel/generation:generation_choose"
+  ],
+  "policy": {
+    "full": "*BOIEAL/RXM",
+    "learned": "*BOIEAL/X"
+  },
+  "artifacts": {
+    "Policy.rank": {
+      "module": "e462eb48ebc202f714e246d1321a3daa497d304657d60bcf8657c0738e2053d0",
+      "arity": 2,
+      "code_sha256": "1ca12f96724776386ed03038ac69271914708ff9ac562ee04b19933e998d98d8",
+      "constants_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+    },
+    "Search.won": {
+      "module": "67ac5a0b2e42a3cf74b4438836c3b63e9ea06d735201d28c84d2b1ff13007f0d",
+      "arity": 1,
+      "code_sha256": "c1fda32baf226f8d798eeff904f863e2fa3b1025ad5112e8215efe9b27baa6ee",
+      "constants_sha256": "70fa6fc5bca0ada74e89d77df5d374feb767c08bba6b380b01c0c01e8fe384f5"
+    },
+    "generation_choose": {
+      "module": "b7e330de15514edad10d882f4f2b28e1cfec0722e506f1b84a6999bf3b9080d3",
+      "arity": 2,
+      "code_sha256": "585ba3f8a313235d4db91ee514fd02f08139a1e2ef0b5562aed64e8ba961e0ac",
+      "constants_sha256": "a57622c5943794774e4cf62ad3951279505faf14bf3118aaaba33e66ec9dd5b7"
+    }
+  },
+  "runs": [
+    {
+      "full": {
+        "process_ns": 53100248347,
+        "search_ns": {
+          "Policy.rank": 2278549802,
+          "Search.won": 1417762248,
+          "generation_choose": 32058354284
+        }
+      },
+      "learned": {
+        "process_ns": 40304133911,
+        "search_ns": {
+          "Policy.rank": 1212148551,
+          "Search.won": 1163578403,
+          "generation_choose": 18138474490
+        }
+      }
+    },
+    {
+      "learned": {
+        "process_ns": 40041065035,
+        "search_ns": {
+          "Policy.rank": 1184745187,
+          "Search.won": 1105809127,
+          "generation_choose": 18561278779
+        }
+      },
+      "full": {
+        "process_ns": 58253668462,
+        "search_ns": {
+          "Policy.rank": 2656122912,
+          "Search.won": 1880743023,
+          "generation_choose": 35520535820
+        }
+      }
+    },
+    {
+      "full": {
+        "process_ns": 58028262716,
+        "search_ns": {
+          "Policy.rank": 2789012308,
+          "Search.won": 1874251559,
+          "generation_choose": 35235181473
+        }
+      },
+      "learned": {
+        "process_ns": 37025723046,
+        "search_ns": {
+          "Policy.rank": 1195072098,
+          "Search.won": 1062645167,
+          "generation_choose": 16155042434
+        }
+      }
+    },
+    {
+      "learned": {
+        "process_ns": 37931012877,
+        "search_ns": {
+          "Policy.rank": 1070202308,
+          "Search.won": 1311316941,
+          "generation_choose": 16732723081
+        }
+      },
+      "full": {
+        "process_ns": 57603827017,
+        "search_ns": {
+          "Policy.rank": 2631666122,
+          "Search.won": 1881559823,
+          "generation_choose": 34620915877
+        }
+      }
+    },
+    {
+      "full": {
+        "process_ns": 60998343728,
+        "search_ns": {
+          "Policy.rank": 2611818837,
+          "Search.won": 2163031236,
+          "generation_choose": 37185576972
+        }
+      },
+      "learned": {
+        "process_ns": 44295844277,
+        "search_ns": {
+          "Policy.rank": 1274143669,
+          "Search.won": 1209489250,
+          "generation_choose": 21024465959
+        }
+      }
+    }
+  ]
+}
