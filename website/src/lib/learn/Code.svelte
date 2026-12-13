@@ -71,6 +71,7 @@
 
   let hostEl: HTMLDivElement | undefined = $state()
   let mounted = $state(false)
+  let interactive = $state(false)
   let editor: EditorApi | undefined
   let broken = $state(false)
   let editedDoc = $state<string | null>(null)
@@ -112,6 +113,7 @@
   }
 
   onMount(() => {
+    interactive = true
     if (!runnable || mounted) return
     let cancelled = false
     const schedule = () => {
@@ -306,7 +308,7 @@
   {#if runnable}
     <div class="runbar">
       <div class="bar-left">
-        <button class="runbtn" onclick={() => void run()} disabled={running} title="Run (Ctrl/⌘-Enter)">
+        <button class="runbtn" onclick={() => void run()} disabled={!interactive || running} title="Run (Ctrl/⌘-Enter)">
           {#if running}
             <span class="spin"></span>
             {kernelNote ? 'waking kernel…' : activeVerify ? 'checking…' : 'running…'}
@@ -344,7 +346,7 @@
             class="toolbtn breakbtn"
             class:active={broken}
             onclick={toggleBreakIt}
-            disabled={running}
+            disabled={!interactive || running}
             title={broken ? 'Switch back to the working example' : breakIt.label}
           >
             {broken ? '↩ Working version' : (breakIt.buttonLabel ?? '⚡ Break it')}
@@ -496,7 +498,8 @@
   .runbtn:hover:not(:disabled) {
     filter: brightness(1.07);
   }
-  .runbtn:disabled {
+  .runbtn:disabled,
+  .breakbtn:disabled {
     opacity: 0.72;
     cursor: wait;
   }
