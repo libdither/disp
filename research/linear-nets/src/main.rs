@@ -2,7 +2,7 @@
 //! tree-calculus net as it is and with the redesigns of `net.rs`, and prints the work.
 //!   linear-nets [--calls FILE] [--lambada] [--corpus N] [--shapes N] [--modes m,m,...]
 //!               [--sched ideal|all] [--no-fork] [--check-strands] [--rules]
-//! FILE lines are `name|head|arg,arg|answer` in ternary (emit.ts); `--lambada` adds the lambada
+//! FILE lines are `name|head|arg,arg|answer` in ternary (see calls.txt); `--lambada` adds the lambada
 //! benchmarks, `--corpus` random terms, `--shapes` random code rich in the views' shapes; all are
 //! checked against the eager answer or the oracle. Modes are `+`-joined words: `base` (the 26
 //! rules), `views` (movement agents in code), `nobc` (views without B and C), `w`, `nok` (no K views:

@@ -9,99 +9,55 @@ permissions:
   contents: read
 
 concurrency:
-  group: nightly-straight-eval
+  group: straight-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  build-evaluators:
+  bootstrap:
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            evaluators/wasm-eval/crate
-      - name: Build wasm-eval
-        run: ./evaluators/wasm-eval/build-native.sh
+      - run: ./scripts/bootstrap.sh --verify-fixpoint
+      - name: Remove the optimized compiler views
+        run: |
+          bin/disp-native self-build --no-x86-opt -o bin/straight 2>&1 | tee straight.log
+          grep -F '0 @x86 views)' straight.log
       - uses: actions/upload-artifact@v7
         with:
-          name: evaluator-artifacts
-          path: evaluators/wasm-eval/artifacts/
+          name: straight
+          path: bin/straight
+          if-no-files-found: error
           retention-days: 1
 
-  audit-core-and-lock:
-    needs: build-evaluators
-    runs-on: ubuntu-26.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - uses: actions/download-artifact@v8
-        with:
-          name: evaluator-artifacts
-          path: evaluators/wasm-eval/artifacts/
-      - name: Core export & straight-eval runtime tests
-        run: ./core/verify.sh --export && CORE_EAGER=1 ./core/verify.sh --test
-      - name: Zero-trust fast-cache rebuild & lockfile check
-        env:
-          DISP_OPT_OBJECTIVE: none
-          DISP_FAST_BUNDLE: '0'
-          DISP_MEMO_CACHE: '0'
-        run: npm run opt:fast-cache -- --check-lock
-      - name: Straight-eval host & kernel trust suites
-        env:
-          DISP_OPT_OBJECTIVE: none
-          DISP_FAST_BUNDLE: '0'
-          DISP_VERIFY_CACHE: '0'
-          DISP_GRAPH_CACHE: '0'
-          DISP_MEMO_CACHE: '0'
-        run: >-
-          npm test -- --no-file-parallelism
-          test/host-bridge-soundness.test.ts
-          test/p1-kernel-trust-chain.test.ts
-          test/soundness-pin.test.ts
-          test/t1-bootstrap-cert.test.ts
-          test/power-hierarchy.test.ts
-          test/checked.test.ts
-          test/fast-bundle.test.ts
-          test/disp-groups.test.ts
-
-  audit-disp-straight-eval:
-    needs: build-evaluators
-    runs-on: ubuntu-26.04
-    timeout-minutes: 45
+  corpus:
+    needs: bootstrap
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/4', '2/4', '3/4', '4/4']
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
       - uses: actions/download-artifact@v8
         with:
-          name: evaluator-artifacts
-          path: evaluators/wasm-eval/artifacts/
-      - name: Full Disp corpus in pure straight-eval (shard ${{ matrix.shard }})
-        env:
-          DISP_TEST_GROUP: all
-          DISP_TEST_SHARD: ${{ matrix.shard }}
-          DISP_EVALUATOR: wasm-eval
-          DISP_OPT_OBJECTIVE: none
-          DISP_FAST_BUNDLE: '0'
-          DISP_VERIFY_CACHE: '0'
-          DISP_GRAPH_CACHE: '0'
-          DISP_X86_CACHE: '0'
-          DISP_MEMO_CACHE: '0'
-        run: npm test -- test/disp.test.ts
+          name: straight
+          path: bin
+      - run: chmod +x bin/straight
+      - name: Verify core and library tests without optimized views
+        run: python scripts/native-check.py bin/straight --shard ${{ matrix.shard }}/12
+
+  trust:
+    needs: bootstrap
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: straight
+          path: bin
+      - run: chmod +x bin/straight
+      - run: python core/export.py --compiler bin/straight --check
+      - run: python core/export.py --compiler bin/straight --check --ext
