@@ -314,6 +314,8 @@ raw let U64_JIT_PARTIALS_OFF := U64.shl(U64.of_nat(1108), U64.of_nat(20)) // 110
 raw let U64_JIT_PARTIALS_CAP := U64.shl(U64_1, U64.of_nat(15)) // 32,768 partial-app slots
 raw let U64_GC_COPY_OFF := U64.shl(U64.of_nat(1120), U64.of_nat(20)) // 1120 MB: 128 MB GC copy buf (16M live)
 raw let U64_GC_FWD_OFF := U64.shl(U64.of_nat(1248), U64.of_nat(20)) // 1248 MB: 1024 MB GC fwd table (full 128M arena)
+// Keep the last 64 KiB for a final frame and reporting, above the GC forwarding table.
+raw let U64_STACK_MIN_OFF := U64.add(U64.shl(U64.of_nat(2272), U64.of_nat(20)), U64.shl(U64_1, U64_16))
 raw let U64_STACK_TOP_OFF := U64.sub(U64.shl(U64.of_nat(2368), U64.of_nat(20)), U64_16) // 2368 MB - 16 (96 MB private stack)
 raw let U64_64M := U64.shl(U64.of_nat(64), U64.of_nat(20))
 raw let U64_96M := U64.shl(U64.of_nat(96), U64.of_nat(20))
@@ -524,6 +526,8 @@ raw let LBL_HC_NO_INS := 237
 raw let LBL_TA_JIT_MATCH := 238
 raw let LBL_TA_JIT_TRAP_FALLBACK := 239
 raw let LBL_HC_OOM := 240
+raw let LBL_STACK_LIMIT := 497
+raw let LBL_STACK_MESSAGE := 498
 raw let LBL_HC_REUSE := 411
 raw let LBL_HC_WRITE := 412
 raw let LBL_PART_REUSE := 413
@@ -766,11 +770,27 @@ raw let RT_ASM_A := [
 	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_231)),
 	ElfAsm.ERaw([15, 5]),
 
+	ElfAsm.ELbl(LBL_STACK_LIMIT),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_1)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_2)),
+	ElfAsm.ELeaLbl(Reg.RSI, LBL_STACK_MESSAGE),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64.of_nat(28))),
+	ElfAsm.ERaw([15, 5]),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64.of_nat(1))),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_231)),
+	ElfAsm.ERaw([15, 5]),
+	ElfAsm.ELbl(LBL_STACK_MESSAGE),
+	ElfAsm.ERaw("disp: evaluator stack limit" ++ [10]),
+
 	// rt_equal(rdi=ctx, rsi=a, rdx=b) -> rax (1 = equal, 0 = unequal; O(1) on hash-cons hits)
 	ElfAsm.ELbl(LBL_RT_EQUAL),
 	ElfAsm.EIns(XInstr.Cmp(Reg.RSI, Reg.RDX)),
 	ElfAsm.EJcc(Cond.E, LBL_EQ_TRUE),
 	ElfAsm.EIns(XInstr.Load(Reg.R8, Reg.RDI, CTX_BASE_PTR)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_STACK_MIN_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RAX, Reg.R8)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RSP, Reg.RAX)),
+	ElfAsm.EJcc(Cond.B, LBL_STACK_LIMIT),
 	ElfAsm.EIns(XInstr.LoadIdx(Reg.R9, Reg.R8, Reg.RSI, 8, 0)),
 	ElfAsm.EIns(XInstr.LoadIdx(Reg.R10, Reg.R8, Reg.RDX, 8, 0)),
 	ElfAsm.EIns(XInstr.Cmp(Reg.R9, Reg.R10)),
@@ -978,6 +998,10 @@ raw let RT_ASM_B := [
 	// rt_tapply(rdi=ctx, rsi=f, rdx=x) -> rax (L1 Bloom-filtered live JIT dispatch + memoized tree-calculus reduction)
 	ElfAsm.ELbl(LBL_RT_TAPPLY),
 	ElfAsm.EIns(XInstr.Load(Reg.R8, Reg.RDI, CTX_BASE_PTR)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_STACK_MIN_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RAX, Reg.R8)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RSP, Reg.RAX)),
+	ElfAsm.EJcc(Cond.B, LBL_STACK_LIMIT),
 	ElfAsm.EIns(XInstr.LoadIdx(Reg.R9, Reg.R8, Reg.RSI, 8, 0)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.R9)),
 	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 3)),

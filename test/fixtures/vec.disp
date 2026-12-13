@@ -1,0 +1,49 @@
+open use "lib/surface.disp"
+
+export Enum.indexed("Vec",
+	{A, n, Self} =>
+		if (is_zero(n)) { < VNil > }
+		else { < VCons : [A, Self(A, nat_pred(n))] > },
+	{Vec} => [
+		Enum.ctor("VNil", 0, Implicit({A} => Vec(A, 0))),
+		Enum.ctor("VCons", 2, Implicit({A} => Implicit({n} => A -> Vec(A, n) -> Vec(A, succ(n)))))
+	])
+
+let rec nat_add : {a : Nat, b : Nat} -> Nat :=>
+	if (is_zero(a)) { b } else { succ(nat_add(nat_pred(a), b)) }
+
+impl Vec {
+	head : Implicit({A} => Implicit({n} => Vec(A, succ(n)) -> A)) := {v} =>
+		match v {
+			Vec.VCons(h, _tl) => h
+		}
+
+	tail : Implicit({A} => {n : Nat} -> Vec(A, succ(n)) -> Vec(A, n)) := {_n, v} =>
+		match v {
+			Vec.VCons(_h, tl) => tl
+		}
+
+	rec length : Implicit({A} => {n : Nat} -> Vec(A, n) -> Nat) := {n, v} =>
+		if (is_zero(n)) { 0 }
+		else {
+			match v {
+				Vec.VCons(_h, tl) => succ(Vec.length(nat_pred(n), tl))
+			}
+		}
+
+	rec map : Implicit({A} => Implicit({B} => {n : Nat} -> (A -> B) -> Vec(A, n) -> Vec(B, n))) := {n, f, v} =>
+		if (is_zero(n)) { Vec.VNil }
+		else {
+			match v {
+				Vec.VCons(h, tl) => Vec.VCons(f(h), Vec.map(nat_pred(n), f, tl))
+			}
+		}
+
+	rec append : Implicit({A} => {n : Nat, m : Nat} -> Vec(A, n) -> Vec(A, m) -> Vec(A, nat_add(n, m))) := {n, m, xs, ys} =>
+		if (is_zero(n)) { ys }
+		else {
+			match xs {
+				Vec.VCons(h, tl) => Vec.VCons(h, Vec.append(nat_pred(n), m, tl, ys))
+			}
+		}
+}

@@ -175,6 +175,14 @@ raw let rec read_list_pat_elems := {toks, acc_rev} =>
 		else { p_err("expected ',' or ']' in list pattern") }
 	} else { p_err("expected binder in list pattern") }
 
+raw let rec read_spaced_names := {toks, acc_rev} =>
+	if (peek_k(toks) == "id") { read_spaced_names(toks.tail, cons(peek_t(toks), acc_rev)) }
+	else if (is_sym(toks, "(")) {
+		let r := read_pair_names(toks.tail, [])
+		if (r.fst != "Ok") { r }
+		else { read_spaced_names(r.snd.snd, cons(("Tup", r.snd.fst), acc_rev)) }
+	} else { p_ok(if (acc_rev.is_nil) { t } else { t(raw_rev(acc_rev)) }, toks) }
+
 raw let parse_pat := {toks} => ({
 	t0 <- get_toks
 	let k := peek_k(t0)
@@ -208,7 +216,10 @@ raw let parse_pat := {toks} => ({
 				nms <- {tk} => read_pair_names(tk, [])
 				pure((nm_pair, t(nms)))
 			}
-		} else { pure((nm_pair, t)) }
+		} else {
+			names <- {tk} => read_spaced_names(tk, [])
+			pure((nm_pair, names))
+		}
 	}
 })(toks)
 
@@ -378,6 +389,20 @@ raw let p_binding_rhs := {p_e, nm, is_rec, toks} => ({
 	} else {
 		pure((chk_ty, raw_val))
 	}
+})(toks)
+
+// Only a checked declaration may attach a proof. A following declaration
+// named `by` starts its own item.
+raw let p_decl_rhs := {p_e, nm, is_rec, toks} => ({
+	(ty, value) <- p_binding_rhs(p_e, nm, is_rec)
+	rest <- get_toks
+	let next := rest.tail
+	let decl := is_sym(next, ":") || is_sym(next, "::") || is_sym(next, ":=") || is_sym(next, ":=>")
+	if (is_stem(ty) && is_kw(rest, "by") && not(decl)) {
+		eat
+		proof <- p_e
+		pure((ty, ("Proven", (value, proof))))
+	} else { pure((ty, value)) }
 })(toks)
 
 raw let p_param_one := {p_e, toks} => ({
@@ -578,7 +603,22 @@ raw let is_test_decl_next := {toks} =>
 // ---- 6. Mutually Recursive Fluent Grammar (`raw mutual { ... }`)
 
 raw mutual {
-	let p_expr := p_or.chainr(sym("->"), {_op, a, b} => ("Arrow", (a, b)))
+	let p_expr := p_path.chainr(sym("->"), {_op, a, b} => ("Arrow", (a, b)))
+	let p_path := {
+		lhs <- p_or
+		has_path <- maybe_sym("<->")
+		if (!has_path) { pure(lhs) }
+		else {
+			explicit <- maybe_sym("[")
+			carrier <- if (explicit) { ty <- p_expr; sym("]"); pure(t(ty)) } else { pure(t) }
+			rhs <- p_or
+			tokens <- get_toks
+			if (is_sym(tokens, "<->")) { {_} => p_err("non-associative path operator") }
+			else if (is_stem(carrier)) {
+				pure(("App", (("App", (("App", (("Sugar", "Path"), carrier.fst)), lhs)), rhs)))
+			} else { pure(("BinOp", ("<->", (lhs, rhs)))) }
+		}
+	}
 	let p_or   := p_and.chainr(sym("||"), mk_binop)
 	let p_and  := p_cmp.chainr(sym("&&"), mk_binop)
 	let p_cmp  := p_add.chainl(p_cmp_op, mk_binop)
@@ -764,10 +804,7 @@ raw mutual {
 				skip_semi
 				b_e <- p_block
 				if (is_leaf(ty)) { pure(("Let", (nm, (v_e, b_e)))) }
-				else {
-					let declared := if (is_stem(ty)) { ty.fst } else { ty.snd }
-					pure(("TypedLet", (nm, (declared, (v_e, b_e)))))
-				}
+				else { pure(("TypedLet", (nm, (ty, (v_e, b_e))))) }
 			}
 		} else if (is_incdec_stmt(toks)) {
 			nm <- eat
@@ -895,18 +932,18 @@ raw mutual {
 			sym(")")
 			is_rec <- maybe_kw("rec")
 			nm <- read_decl_name
-			(opt_ty, val_e) <- p_binding_rhs(p_expr, nm, is_rec)
+			(opt_ty, val_e) <- p_decl_rhs(p_expr, nm, is_rec)
 			pure(("GuardDef", (g_e, (nm, (opt_ty, val_e)))))
 		} else if (is_kw(toks, "let") && (is_kw(toks.tail, "rec") || peek_k(toks.tail) == "id")) {
 			eat
 			is_rec <- maybe_kw("rec")
 			nm <- read_decl_name
-			(opt_ty, val_e) <- p_binding_rhs(p_expr, nm, is_rec)
+			(opt_ty, val_e) <- p_decl_rhs(p_expr, nm, is_rec)
 			pure(("Let", (nm, (opt_ty, val_e))))
 		} else {
 			is_rec <- maybe_kw("rec")
 			nm <- read_decl_name
-			(opt_ty, val_e) <- p_binding_rhs(p_expr, nm, is_rec)
+			(opt_ty, val_e) <- p_decl_rhs(p_expr, nm, is_rec)
 			pure(("Def", (nm, (opt_ty, val_e))))
 		}
 	}

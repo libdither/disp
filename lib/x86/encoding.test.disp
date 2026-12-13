@@ -1,0 +1,70 @@
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "isa.disp"
+raw open use raw "emit.disp"
+
+raw let check_one := {ins} => raw_len(x86_emit_instr([], 0, ins)) == x86_instr_len(ins)
+
+raw let rec check_all := {xs} =>
+	match xs {
+		[] => true,
+		[h, ...tl] => check_one(h) && check_all(tl),
+	}
+
+raw all_lens_match := check_all([
+	XInstr.DivU(Reg.RCX), XInstr.DivU(Reg.R10),
+	XInstr.Cqo,
+	XInstr.IDiv(Reg.RSI), XInstr.IDiv(Reg.R15),
+	XInstr.Load8U(Reg.RAX, Reg.RDI, 0), XInstr.Load8U(Reg.R11, Reg.RSP, 16), XInstr.Load8U(Reg.R9, Reg.R12, 7),
+	XInstr.Load8UIdx(Reg.RAX, Reg.R8, Reg.RCX, 1, 0), XInstr.Load8UIdx(Reg.R14, Reg.R12, Reg.R13, 4, 32),
+	XInstr.Store8(Reg.RDI, 0, Reg.RAX), XInstr.Store8(Reg.RSP, 8, Reg.RSI), XInstr.Store8(Reg.R12, 3, Reg.R15),
+	XInstr.Store8Idx(Reg.R8, Reg.RCX, 1, 0, Reg.RDI), XInstr.Store8Idx(Reg.R12, Reg.R13, 2, 5, Reg.R14),
+	XInstr.MovqToXmm(Xmm.XMM0, Reg.RAX), XInstr.MovqToXmm(Xmm.XMM7, Reg.R15),
+	XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0), XInstr.MovqFromXmm(Reg.R14, Xmm.XMM6),
+	XInstr.Cvtsi2sd(Xmm.XMM2, Reg.RDI), XInstr.Cvtsi2sd(Xmm.XMM5, Reg.R11),
+	XInstr.Cvttsd2si(Reg.RAX, Xmm.XMM0), XInstr.Cvttsd2si(Reg.R13, Xmm.XMM4),
+	XInstr.Addsd(Xmm.XMM0, Xmm.XMM1), XInstr.Subsd(Xmm.XMM2, Xmm.XMM3),
+	XInstr.Mulsd(Xmm.XMM4, Xmm.XMM5), XInstr.Divsd(Xmm.XMM6, Xmm.XMM7),
+	XInstr.Sqrtsd(Xmm.XMM0, Xmm.XMM1), XInstr.Ucomisd(Xmm.XMM3, Xmm.XMM2),
+	XInstr.MovsdLoad(Xmm.XMM0, Reg.R8, 0), XInstr.MovsdLoad(Xmm.XMM3, Reg.RSP, 16), XInstr.MovsdLoad(Xmm.XMM7, Reg.R12, 8),
+	XInstr.MovsdStore(Reg.R8, 0, Xmm.XMM0), XInstr.MovsdStore(Reg.RSP, 16, Xmm.XMM3), XInstr.MovsdStore(Reg.R12, 8, Xmm.XMM7)
+])
+
+raw all_avx_lens_match := check_all([
+	XInstr.MovqToXmm(Xmm.XMM12, Reg.R15), XInstr.MovqFromXmm(Reg.R14, Xmm.XMM9),
+	XInstr.Addsd(Xmm.XMM8, Xmm.XMM15), XInstr.Mulsd(Xmm.XMM14, Xmm.XMM3),
+	XInstr.Sqrtsd(Xmm.XMM11, Xmm.XMM12), XInstr.Ucomisd(Xmm.XMM10, Xmm.XMM13),
+	XInstr.MovsdLoad(Xmm.XMM15, Reg.R8, 128), XInstr.MovsdStore(Reg.RSP, 24, Xmm.XMM11),
+	x_movsd_reg(Xmm.XMM14, Xmm.XMM5), x_xorpd(Xmm.XMM12, Xmm.XMM12),
+	x_movsd_ld_idx(Xmm.XMM10, Reg.R8, Reg.R13, 8, 16), x_movsd_st_idx(Reg.R12, Reg.R14, 8, 0, Xmm.XMM9),
+	x_vmovupd_ld(Xmm.XMM15, Reg.R8, 0), x_vmovupd_st(Reg.RSP, 96, Xmm.XMM14),
+	x_vmovupd_ld_idx(Xmm.XMM8, Reg.R8, Reg.R11, 8, 32), x_vmovupd_st_idx(Reg.R12, Reg.R13, 8, 64, Xmm.XMM15),
+	x_vmovapd(Xmm.XMM13, Xmm.XMM4), x_vaddpd(Xmm.XMM12, Xmm.XMM8, Xmm.XMM15),
+	x_vsubpd(Xmm.XMM4, Xmm.XMM9, Xmm.XMM10), x_vmulpd(Xmm.XMM11, Xmm.XMM14, Xmm.XMM2),
+	x_vdivpd(Xmm.XMM6, Xmm.XMM7, Xmm.XMM12), x_vsqrtpd(Xmm.XMM15, Xmm.XMM11),
+	x_vxorpd(Xmm.XMM9, Xmm.XMM9, Xmm.XMM9),
+	x_vfmadd231pd(Xmm.XMM13, Xmm.XMM8, Xmm.XMM15), x_vfnmadd231pd(Xmm.XMM5, Xmm.XMM14, Xmm.XMM10),
+	x_vbcast_xmm(Xmm.XMM15, Xmm.XMM6), x_vbcast_mem(Xmm.XMM12, Reg.R8, 64),
+	x_vaddpd128(Xmm.XMM0, Xmm.XMM0, Xmm.XMM1), x_vhaddpd(Xmm.XMM0, Xmm.XMM0, Xmm.XMM0),
+	x_vcmppd(Xmm.XMM0, Xmm.XMM4, Xmm.XMM15, 2), x_vextractf128(Xmm.XMM1, Xmm.XMM12, 1),
+	x_vmovmskpd(Reg.R14, Xmm.XMM11), x_vzeroupper, x_mulu(Reg.R10), x_syscall
+])
+
+test all_lens_match = true
+test all_avx_lens_match = true
+
+open use raw "surface.disp"
+test x86_u64_le64(u64_parse("11400714819323198485")) = [21, 124, 74, 127, 185, 121, 55, 158]
+test x86_u64_le64(f64_parse("0.0")) = [0, 0, 0, 0, 0, 0, 0, 0]
+test x86_u64_le64(f64_parse("-0.0")) = [0, 0, 0, 0, 0, 0, 0, 128]
+test x86_u64_le64(f64_parse("1.0")) = [0, 0, 0, 0, 0, 0, 240, 63]
+test x86_u64_le64(f64_parse("-1.5")) = [0, 0, 0, 0, 0, 0, 248, 191]
+test x86_u64_le64(f64_parse("0.01")) = [123, 20, 174, 71, 225, 122, 132, 63]
+test x86_u64_le64(f64_parse("365.24")) = [164, 112, 61, 10, 215, 211, 118, 64]
+test x86_u64_le64(f64_parse("39.47841760435743")) = [222, 69, 190, 201, 60, 189, 67, 64]
+test x86_u64_le64(f64_parse("4.8414314424647209e+00")) = [44, 217, 60, 52, 160, 93, 19, 64]
+test x86_u64_le64(f64_parse("-1.1603200440274284e+00")) = [124, 219, 31, 192, 171, 144, 242, 191]
+test x86_u64_le64(f64_parse("-6.9046001697206302e-05")) = [128, 189, 222, 70, 153, 25, 18, 191]
+test x86_u64_le64(f64_parse("3.029549426680e-01")) = [91, 235, 186, 32, 157, 99, 211, 63]
+test x86_u64_le64(f64_parse("139968.0")) = [0, 0, 0, 0, 0, 22, 1, 65]

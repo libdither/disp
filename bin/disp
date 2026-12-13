@@ -14,6 +14,7 @@ case "${1:-}" in
   opt|test) export DISP_TIMEOUT="${DISP_TIMEOUT:-1800}" ;;
 esac
 if [[ -n "${DISP_NATIVE:-}" ]]; then
+  if [[ "${1:-}" == --compiler-path ]]; then realpath "$DISP_NATIVE"; exit; fi
   exec "$ROOT/scripts/capped.sh" "$DISP_NATIVE" "$@"
 fi
 
@@ -51,6 +52,7 @@ if ! current "$native"; then
   current "$native" || build "$native"
 fi
 case "${1:-}" in
+  --compiler-path) realpath "$native"; exit ;;
   opt|evolve)
     current "$cache/optimizer" || build "$cache/optimizer" "$native"
     native="$cache/optimizer"

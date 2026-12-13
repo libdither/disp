@@ -91,6 +91,12 @@ def exercise(compiler, tmp):
     # Both a checked root and a standalone IO image must see only their own arguments.
     (tmp / "hello.disp").write_text(HELLO)
     run("run", "hello.disp", "--", "passed", output="passed\n")
+    loop = IO + "raw rec forever := {n} => forever(succ(n))\nraw main := forever(t)\n"
+    run("run", "--raw", "-e", loop, code=1, error="disp: evaluator stack limit")
+    show = IO + 'raw let r_n := 42\nraw r_text := "abc"\nraw main := IO.print("effect")\n'
+    run("--print=r_*,r_n", "--raw", "-e", show, output='r_n = 42\nr_text = "abc"\n')
+    run("run", "--print", "missing", "--raw", "-e", show, code=1, error="missing binding")
+    run("run", "--print=main", "--entry=main", "-e", show, code=2, error="printing bindings")
     bad = HELLO[:HELLO.index("IO.bind")] + "42\n"
     run("-e", bad, code=1, error="main")
     hello = build(HELLO, "hello", "--certify")

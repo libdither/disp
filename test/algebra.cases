@@ -1,0 +1,158 @@
+/// accept
+open use "lib/surface.disp"
+open use "lib/option.disp"
+open use "lib/traits/algebra.disp"
+sum3 : Nat := Semigroup.combine3(Monoid.to_semigroup(NatAddMonoid), 2, 3, 4)
+sum_all : Nat := Monoid.concat_all(NatAddMonoid, [1, 2, 3])
+count_trues : Nat := Monoid.fold_map(NatAddMonoid, Bool, {b} => if (b) { 1 } else { 0 }, [true, false, true])
+mapped : Option(Nat) := LawfulFunctor.map(Option, OptionFunctor, Some(3), succ)
+bound : Option(Nat) := LawfulMonad.flat_map(Option, OptionMonad, Some(3), {n} => Some(succ(n)))
+test sum3 = 9
+test sum_all = 6
+test count_trues = 2
+test mapped = Some(4)
+test bound = Some(4)
+
+/// reject bad_sg
+open use "lib/surface.disp"
+open use "lib/traits/algebra.disp"
+bad_sg : Semigroup := Semigroup.new{
+	T := Bool
+	op := {a, b} => a && not(b)
+	assoc := {a, b, c} => if (a) { if (b) { if (c) { t } else { t } } else { t } } else { t }
+}
+
+/// reject bad_monoid_assoc
+open use "lib/surface.disp"
+open use "lib/traits/algebra.disp"
+let rec sub := {a, b} => if (is_zero(b)) { a } else if (is_zero(a)) { 0 } else { sub(nat_pred(a), nat_pred(b)) }
+bad_monoid_assoc : Monoid := Monoid.new{
+	T := Nat
+	zero := 0
+	op := sub
+	lid := {_x} => t
+	rid := {_x} => t
+	assoc := {_a, _b, _c} => t
+}
+
+/// reject bad_monoid_id
+open use "lib/surface.disp"
+open use "lib/traits/algebra.disp"
+bad_monoid_id : Monoid := Monoid.new{
+	T := Bool
+	zero := false
+	op := {a, b} => a && b
+	lid := {x} => if (x) { t } else { t }
+	rid := {x} => if (x) { t } else { t }
+	assoc := {a, b, c} => if (a) { if (b) { if (c) { t } else { t } } else { t } } else { t }
+}
+
+/// reject bad_functor
+open use "lib/surface.disp"
+open use "lib/option.disp"
+open use "lib/traits/algebra.disp"
+bad_functor : LawfulFunctor(Option) := LawfulFunctor.new(
+	Option,
+	{_mx, _f} => None,
+	{_A, mx} => if (mx.fst == "Some") { t } else { t },
+	{_A, _B, _C, _mx, _f, _g} => t)
+
+/// reject bad_monad
+open use "lib/surface.disp"
+open use "lib/option.disp"
+open use "lib/traits/algebra.disp"
+bad_monad : LawfulMonad(Option) := pair(
+	Some,
+	pair(
+		{_mx, _f} => None,
+		pair(
+			{_A, _B, _x, _f} => t,
+			pair(
+				{_A, _mx} => t,
+				{_A, _B, _C, _mx, _f, _g} => t))))
+
+/// reject bad_cat
+open use "lib/surface.disp"
+open use "lib/traits/algebra.disp"
+bad_cat : Category(Unit, {_a, _b} => Bool) := pair(
+	{_a} => false,
+	pair(
+		{_a, _b, _c, f, g} => f && g,
+		pair(
+			{_a, _b, f} => if (f) { t } else { t },
+			pair(
+				{_a, _b, f} => if (f) { t } else { t },
+				{_a, _b, _c, _d, f, g, h} => if (f) { if (g) { if (h) { t } else { t } } else { t } } else { t }))))
+
+/// accept
+open use "lib/surface.disp"
+open use "vec.disp"
+
+v0 : Vec(Nat, 0) := Vec.VNil
+v1 : Vec(Nat, 1) := Vec.VCons(10, v0)
+v2 : Vec(Nat, 2) := Vec.VCons(20, v1)
+h2 : Nat := Vec.head(v2)
+v3 : Vec(Nat, 3) := Vec.append(2, 1, v2, v1)
+test h2 = 20
+test Vec.head(Vec.tail(1, v2)) = 10
+test Vec.length(3, v3) = 3
+test Vec.head(Vec.map(2, succ, v2)) = 21
+
+/// reject bad_head
+open use "lib/surface.disp"
+open use "vec.disp"
+
+bad_head : {A : Type_0, v : Vec(A, 0)} -> A :=> Vec.head(v)
+
+/// reject bad_head_nat
+open use "lib/surface.disp"
+open use "vec.disp"
+
+bad_head_nat : {v : Vec(Nat, 0)} -> Nat :=> (Vec.head : Vec(Nat, 1) -> Nat)(v)
+
+/// reject bad_vcons
+open use "lib/surface.disp"
+open use "vec.disp"
+
+bad_vcons : Vec(Nat, 0) := Vec.VCons(1, Vec.VNil)
+
+/// reject bad_vnil
+open use "lib/surface.disp"
+open use "vec.disp"
+
+bad_vnil : Vec(Nat, 1) := Vec.VNil
+
+/// accept
+open use "lib/surface.disp"
+open use "expr.disp"
+
+e1 : Expr(Nat) := Expr.Add(Expr.LitNat(2), Expr.LitNat(3))
+e2 : Expr(Nat) := Expr.If(Nat, Expr.LitBool(false), Expr.LitNat(10), Expr.Add(Expr.LitNat(4), Expr.LitNat(5)))
+e3 : Expr(Bool) := Expr.If(Bool, Expr.LitBool(true), Expr.LitBool(false), Expr.LitBool(true))
+test Expr.eval(Nat, e1) = 5
+test Expr.eval(Nat, e2) = 9
+test Expr.eval(Bool, e3) = false
+
+/// reject bad_add
+open use "lib/surface.disp"
+open use "expr.disp"
+
+bad_add : Expr(Nat) := Expr.Add(Expr.LitBool(true), Expr.LitNat(1))
+
+/// reject bad_if_cond
+open use "lib/surface.disp"
+open use "expr.disp"
+
+bad_if_cond : Expr(Nat) := Expr.If(Nat, Expr.LitNat(1), Expr.LitNat(2), Expr.LitNat(3))
+
+/// reject bad_if_branch
+open use "lib/surface.disp"
+open use "expr.disp"
+
+bad_if_branch : Expr(Nat) := Expr.If(Nat, Expr.LitBool(true), Expr.LitNat(1), Expr.LitBool(false))
+
+/// reject bad_lit
+open use "lib/surface.disp"
+open use "expr.disp"
+
+bad_lit : Expr(Bool) := Expr.LitNat(5)

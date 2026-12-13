@@ -33,7 +33,7 @@ raw let toggle := ["--raw", "--verify", "--strict-kernel", "--allow-rand", "--al
 raw let repeat := ["--allow-read", "--allow-write", "--allow-env", "--arg", "--nat-arg"]
 raw let build_opts := ["--out", "--mode", "--target", "--nat-arg", "--arg"]
 raw let build_flags := ["--certify", "--no-x86-opt", "--emit-dag"]
-raw let run_opts := ["--record-io", "--replay-io"]
+raw let run_opts := ["--record-io", "--replay-io", "--print"]
 
 raw impl Program {
 	option := {options, key, fallback} => {
@@ -76,6 +76,9 @@ raw impl Program {
 			let opts := res.snd.fst
 			let has := Program.flag(opts)
 			if (has("input") == has("-e")) { pair("Err", "expected one source file or -e SOURCE") }
+			else if (has("--print") && (has("--record-io") || has("--replay-io") || has("--entry") || not(res.snd.snd.is_nil))) {
+				pair("Err", "printing bindings cannot run an entry point")
+			}
 			else if (has("--record-io") && has("--replay-io")) { pair("Err", "choose record or replay") }
 			else if (has("--raw") && (has("--verify") || has("--strict-kernel") || has("--certify"))) { pair("Err", "raw source cannot request certification") }
 			else if (has("--emit-dag") && has("--target")) { pair("Err", "duplicate output format") }
