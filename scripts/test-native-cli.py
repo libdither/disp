@@ -51,9 +51,12 @@ raw let rec check_bytes := {xs, ys, n} =>
     }
 raw main := {
     asc <- IO.read_file("ascending")
+    block <- IO.read_file("repeated")
     reset <- IO.perform("Runtime", "reset_memo", t)
     desc <- IO.read_file("descending")
-    let valid := asc.fst == "Ok" && reset.fst == "Ok" && desc.fst == "Ok" &&
+    copy <- IO.write_file("copy", block.snd)
+    let valid := block.fst == "Ok" && copy.fst == "Ok" &&
+        asc.fst == "Ok" && reset.fst == "Ok" && desc.fst == "Ok" &&
         check_bytes(asc.snd, desc.snd, 0)
     IO.print(if (valid) { "equal" } else { "invalid" })
 }
@@ -130,7 +133,13 @@ def exercise(compiler, tmp):
     run(exe=four, code=4, output="")
     (tmp / "ascending").write_bytes(bytes(range(256)))
     (tmp / "descending").write_bytes(bytes(reversed(range(256))))
+    # Cons cells with identical left children and right ids 2,391,411 apart
+    # collide in the same 22-bit bucket for some starting ids. Keep the whole
+    # chain live across collection. A signature alone would truncate the file.
+    repeated = bytes(2_400_000) + b"tail"
+    (tmp / "repeated").write_bytes(repeated)
     run(exe=build(BYTE_EQUALITY, "compare", "--raw", "--allow-all-io"), output="equal\n")
+    assert (tmp / "copy").read_bytes() == repeated
     run("run", "--raw", "--allow-all-io", "-e", PARTIAL, output="forced\n")
     run("build", "--raw", "-e", ADD, "--target=wasm", "-o", "add.wasm")
     if (tmp / "add.wasm").read_bytes()[:8] != b"\0asm\1\0\0\0":

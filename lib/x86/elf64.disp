@@ -471,6 +471,7 @@ raw let LBL_RT_MK_FORK := 2
 raw let LBL_RT_EQUAL := 3
 raw let LBL_EQ_CHILDREN := 499
 raw let LBL_EQ_BOTH := 500
+raw let LBL_HC_MISMATCH := 501
 raw let LBL_EQ_FORK := 4
 raw let LBL_EQ_FORK_RET0 := 5
 raw let LBL_EQ_TRUE := 6
@@ -712,11 +713,21 @@ raw let RT_ASM_A := [
 	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.R10, Reg.RSI, 8, 0)),
 	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
 	ElfAsm.EJcc(Cond.E, LBL_HC_EMPTY),
+	// A slot holds (low 32 bits of the word, 32-bit id). Discard collisions
+	// before chasing a pointer into the arena. A hit still checks the entire word.
+	ElfAsm.EIns(XInstr.MovReg(Reg.R11, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.R11, 32)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 32)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 32)),
 	ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.R9)),
 	ElfAsm.EJcc(Cond.AE, LBL_HC_TOMB),
+	ElfAsm.EIns(XInstr.Xor(Reg.R11, Reg.RCX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.R11, 32)),
+	ElfAsm.EJcc(Cond.NE, LBL_HC_MISMATCH),
 	ElfAsm.EIns(XInstr.LoadIdx(Reg.R11, Reg.R8, Reg.RAX, 8, 0)),
 	ElfAsm.EIns(XInstr.Cmp(Reg.R11, Reg.RCX)),
 	ElfAsm.EJcc(Cond.E, LBL_HC_HIT),
+	ElfAsm.ELbl(LBL_HC_MISMATCH),
 	// Live non-matching slot: remember as fallback ONLY if >= perm_watermark and no slot recorded yet
 	ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.RBP)),
 	ElfAsm.EJcc(Cond.B, LBL_HC_NEXT),
@@ -759,7 +770,10 @@ raw let RT_ASM_A := [
 	ElfAsm.EJcc(Cond.E, LBL_HC_NO_INS),
 	ElfAsm.EIns(XInstr.ShlImm(Reg.RBX, 1)),
 	ElfAsm.EIns(XInstr.ShrImm(Reg.RBX, 1)),
-	ElfAsm.EIns(XInstr.StoreIdx(Reg.R10, Reg.RBX, 8, 0, Reg.RAX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R11, Reg.RCX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.R11, 32)),
+	ElfAsm.EIns(XInstr.Or(Reg.R11, Reg.RAX)),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.R10, Reg.RBX, 8, 0, Reg.R11)),
 	ElfAsm.ELbl(LBL_HC_NO_INS),
 	ElfAsm.ELbl(LBL_HC_HIT),
 	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
@@ -1724,6 +1738,8 @@ raw let RT_REUSE_ASM := [
 	ElfAsm.ELbl(LBL_HC_PRUNE),
 	ElfAsm.EIns(XInstr.SubImm32(Reg.RCX, 1)),
 	ElfAsm.EIns(XInstr.LoadIdx(Reg.RDI, Reg.RSI, Reg.RCX, 8, 0)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDI, 32)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 32)),
 	ElfAsm.EIns(XInstr.Cmp(Reg.RDI, Reg.R12)),
 	ElfAsm.EJcc(Cond.B, LBL_HC_KEEP),
 	ElfAsm.EIns(XInstr.Cmp(Reg.RDI, Reg.R13)),
@@ -2884,7 +2900,10 @@ raw let RT_IO_GC_ASM := [
 	ElfAsm.EJcc(Cond.B, LBL_GC_HC_PROBE),
 	ElfAsm.EJmp(LBL_GC_HC_SKIP),
 	ElfAsm.ELbl(LBL_GC_HC_SET),
-	ElfAsm.EIns(XInstr.StoreIdx(Reg.R10, Reg.RAX, 8, 0, Reg.RCX)),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RSI, Reg.R14, Reg.RCX, 8, 0)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RSI, 32)),
+	ElfAsm.EIns(XInstr.Or(Reg.RSI, Reg.RCX)),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.R10, Reg.RAX, 8, 0, Reg.RSI)),
 	ElfAsm.ELbl(LBL_GC_HC_SKIP),
 	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1)),
 	ElfAsm.EJmp(LBL_GC_HC_LOOP),
@@ -5789,7 +5808,10 @@ raw elf64_emit_tree_packed_core :: {arg : Tree} -> Pair(List(Nat), List(Nat)) :=
 	let sh9b := elf64_push_asm(sh9, ElfAsm.EJmp(lbl_hc_skip))
 	let sh10 := elf64_push_asm(sh9b, ElfAsm.ELbl(lbl_hc_set))
 	let sh11 := elf64_emit_ins(sh10, [
-		XInstr.StoreIdx(Reg.R10, Reg.RAX, 8, 0, Reg.RCX)
+		XInstr.LoadIdx(Reg.RSI, Reg.R14, Reg.RCX, 8, 0),
+		XInstr.ShlImm(Reg.RSI, 32),
+		XInstr.Or(Reg.RSI, Reg.RCX),
+		XInstr.StoreIdx(Reg.R10, Reg.RAX, 8, 0, Reg.RSI)
 	])
 	let sh11b := elf64_push_asm(sh11, ElfAsm.ELbl(lbl_hc_skip))
 	let sh11c := elf64_emit_ins(sh11b, [
