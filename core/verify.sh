@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Verified core (`core/kernel.disp`) end-to-end verification runner:
-#   1. Export freshness (`npx tsx core/export.ts --check`)
+#   1. Export freshness (`python core/export.py --check`)
 #   2. Disp runtime & exploit test suite (`core/kernel.test.disp`)
 #   3. Lean 4 compilation (`core/lean/{Tree,KernelTree,Lift,KernelLift,Spec,Sem,Model,Sound,Proofs}.lean`)
 #   4. Rocq 9 compilation (`core/rocq/{Tree,KernelTree,Lift,KernelLift,Spec,Sem,Model,Sound,Proofs}.v`)
@@ -52,18 +52,12 @@ find_tool() {
 
 if [ "$RUN_EXPORT" -eq 1 ]; then
   echo "==> [1/4] Checking exported Lean/Rocq trees for core/kernel.disp..."
-  npx tsx core/export.ts --check
+  ./scripts/capped.sh python core/export.py --check --compiler "${DISP_NATIVE:-bin/disp}"
 fi
 
 if [ "$RUN_TEST" -eq 1 ]; then
   echo "==> [2/4] Running core/kernel.test.disp..."
-  if [ "${CORE_EAGER:-0}" = "1" ]; then
-    DISP_EVALUATOR=eager npx tsx src/run.ts core/kernel.test.disp
-  elif command -v systemd-run >/dev/null 2>&1 && [ -n "${XDG_RUNTIME_DIR:-}" ]; then
-    systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=1G timeout 60s npx tsx src/run.ts --stats core/kernel.test.disp
-  else
-    timeout 60s npx tsx src/run.ts --stats core/kernel.test.disp
-  fi
+  ./scripts/capped.sh "${DISP_NATIVE:-bin/disp}" test --profile core/kernel.test.disp
 fi
 
 if [ "$RUN_LEAN" -eq 1 ]; then
