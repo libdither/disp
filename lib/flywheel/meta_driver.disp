@@ -1194,3 +1194,22 @@ raw meta_synth_from_spec := {tools, cfg, spec_tgt, init_cands} => {
 		IO.pure(pair(best_opt, pair(sc, pair(ce1, fails1))))
 	}
 }
+
+raw let rec cli_wrap_single_probes := {xs} =>
+	if (xs.is_nil) { [] } else { cons([xs.head], cli_wrap_single_probes(xs.tail)) }
+
+raw let rec cli_nat_tuple := {arity, base} =>
+	if (is_zero(arity)) { [] } else { cons(base, cli_nat_tuple(nat_pred(arity), succ(base))) }
+
+raw cli_default_probes := {arity, probe_strs, probe_nats} =>
+	if (arity == 1) {
+		if (not(probe_strs.is_nil)) { cli_wrap_single_probes(probe_strs) }
+		else if (not(probe_nats.is_nil)) { cli_wrap_single_probes(probe_nats) }
+		else { [[""], ["disp"], ["disp-standalone-probe"]] }
+	} else if (arity == 2) {
+		if (not(probe_nats.is_nil) && not(probe_nats.tail.is_nil)) {
+			[[probe_nats.head, probe_nats.tail.head]]
+		} else { [[3, 5], [7, 8]] }
+	} else {
+		[cli_nat_tuple(arity, 1), cli_nat_tuple(arity, 3)]
+	}

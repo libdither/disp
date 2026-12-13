@@ -1,0 +1,162 @@
+#!/usr/bin/env python
+"""Exercise the native command line and its products outside the checkout."""
+
+import os
+import re
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from time import monotonic
+
+ROOT = Path(__file__).resolve().parents[1]
+IO = '''raw open use raw "lib/prelude.disp"
+raw open use raw "lib/io.disp"
+raw let eff_bind := IO.bind
+'''
+HELLO = '''open use "lib/surface.disp"
+open use "lib/io.disp"
+main : IO(Unit) := IO.bind(IO.args, {argv} =>
+    IO.print(if (argv.is_nil) { "Hello, world!" } else { argv.head }))
+'''
+GREET = '''open use "lib/surface.disp"
+open use "lib/list.disp"
+rec greet_cat : List(Nat) -> List(Nat) -> List(Nat) := {xs, ys} =>
+    if (xs.is_nil) { ys } else { cons(xs.head, greet_cat(xs.tail, ys)) }
+greet : List(Nat) -> List(Nat) := {name} => greet_cat("Hello, ", name)
+'''
+PARTIAL = IO + '''raw open use raw "lib/x86/isa.disp"
+raw open use raw "lib/x86/emit.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw main := {
+    let a := x86_emit_instr([])
+    let b := a(0)
+    first <- IO.pack_elf_dag("prefix.dag", [a])
+    let code := b(XInstr.Ret)
+    next <- IO.pack_elf_dag("suffix.dag", [b, a])
+    let ids := next.snd.snd
+    let valid := first.fst == "Ok" && next.fst == "Ok" &&
+        ids.head != U64.of_nat(1) && ids.tail.head != U64.of_nat(1) &&
+        ids.head != ids.tail.head && code == [195]
+    IO.print(if (valid) { "forced" } else { "invalid" })
+}
+'''
+ADD = '''raw open use raw "lib/prelude.disp"
+raw open use raw "lib/wasm/isa.disp"
+raw main := WFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.Add])
+'''
+
+
+def exercise(compiler, tmp):
+    seen = {}
+    for name, label in re.findall(r"^raw let (LBL_\w+) := (\d+)", (ROOT / "lib/x86/elf64.disp").read_text(), re.M):
+        if label in seen:
+            raise AssertionError(f"duplicate assembly label {label}: {name} and {seen[label]}")
+        seen[label] = name
+    env = dict(DISP_ROOT=str(ROOT), PATH="/nonexistent", FIXTURE="provided")
+
+    def run(*args, exe=compiler, code=0, output=None, error=None, stdin="", extra=None):
+        start = monotonic()
+        p = subprocess.run([exe, *args], input=stdin, text=True, capture_output=True,
+                           env=env | (extra or {}), cwd=tmp, timeout=210)
+        print(f"{exe.name} {str(args[0])[:30] if args else ''} {monotonic()-start:.3f}s", flush=True)
+        if (p.returncode != code or (output is not None and p.stdout != output)
+                or (error is not None and error not in p.stderr)):
+            raise AssertionError((args, p.returncode, p.stdout, p.stderr))
+        return p.stdout
+
+    def raw(body, *args, **kwargs):
+        return run("run", "--raw", "-e", IO + "raw main := " + body, *args, **kwargs)
+
+    def build(src, out, *args):
+        path = tmp / out
+        run("build", "-e", src, "-o", out, *args)
+        image = path.read_bytes()
+        if not image.startswith(b"\x7fELF") or not os.access(path, os.X_OK):
+            raise AssertionError(f"missing executable {path}")
+        return path
+
+    if "disp build" not in run("--help"):
+        raise AssertionError("missing command list")
+    for argv, message in [
+        (["run", "a", "b"], "duplicate input"),
+        (["run", "-e", "t", "file"], "expected one source"),
+        (["run", "file", "--allow-all-io=false"], "invalid option"),
+        (["run", "file", "--record-io=a", "--replay-io=b"], "choose record"),
+        (["build", "--target=undefined", "file"], "unsupported build target"),
+        (["build", "--raw", "--certify", "file"], "cannot request certification"),
+    ]:
+        run(*argv, code=2, error=message)
+
+    # Both a checked root and a standalone IO image must see only their own arguments.
+    (tmp / "hello.disp").write_text(HELLO)
+    run("run", "hello.disp", "--", "passed", output="passed\n")
+    bad = HELLO[:HELLO.index("IO.bind")] + "42\n"
+    run("-e", bad, code=1, error="main")
+    hello = build(HELLO, "hello", "--certify")
+    run(exe=hello, output="Hello, world!\n")
+    run("native", exe=hello, output="native\n")
+    greeter = build(GREET, "greet", "--entry=greet", "--mode=str", "--arg=world!\n", "--certify")
+    run(exe=greeter, output="Hello, world!\n")
+    if not 1000 < greeter.stat().st_size < 32768:
+        raise AssertionError("unexpected size for native tree entry")
+    inc = 'raw open use raw "lib/prelude.disp"\nraw increment := {x} => succ(x)'
+    four = build(inc, "four", "--raw", "--entry=increment", "--mode=nat", "--nat-arg=3")
+    run(exe=four, code=4, output="")
+    run("run", "--raw", "--allow-all-io", "-e", PARTIAL, output="forced\n")
+    run("build", "--raw", "-e", ADD, "--target=wasm", "-o", "add.wasm")
+    if (tmp / "add.wasm").read_bytes()[:8] != b"\0asm\1\0\0\0":
+        raise AssertionError("invalid Wasm header")
+    desc = run("build", "--raw", "-e", inc, "--entry=increment", "--emit-dag", "-o", "inc.dag")
+    size = (tmp / "inc.dag").stat().st_size
+    # The canonical image reserves ids 1 (leaf) and 2 (succ), with no payload.
+    if not desc.startswith("root 2\n") or size != 0:
+        raise AssertionError((size, desc))
+    desc = run("build", "--raw", "-e", ADD, "--emit-dag", "-o", "add.dag")
+    size = (tmp / "add.dag").stat().st_size
+    if not desc.startswith("root ") or size % 8 or not 3 <= int(desc.split()[1]) < 3 + size // 8:
+        raise AssertionError((size, desc))
+
+    # Scoped paths, stdin, environment and replay. No dependency on a host executor.
+    (tmp / "box").mkdir()
+    (tmp / "box" / "in").write_text("content")
+    (tmp / "outside").write_text("private")
+    (tmp / "box" / "link").symlink_to(tmp / "outside")
+    read = 'IO.bind(IO.read_file("{}"), {{r}} => IO.print(r.fst))'
+    raw(read.format("box/in"), code=1, error="capability denied")
+    raw(read.format("box/in"), "--allow-read=box", output="Ok\n")
+    raw(read.format("box/../outside"), "--allow-read=box", code=1, error="capability denied")
+    raw(read.format("outside"), "--allow-read=out", code=1, error="capability denied")
+    raw(read.format("box/link"), "--allow-read=box", output="Err\n")
+    raw('IO.bind(IO.write_file("box/link", "test"), {r} => IO.print(r.fst))',
+        "--allow-write=box", output="Err\n")
+    if (tmp / "outside").read_text() != "private":
+        raise AssertionError("scoped write followed a symlink")
+    env_read = 'IO.bind(IO.get_env("FIXTURE"), {r} => IO.print(r.snd))'
+    raw(env_read, "--allow-env=FIX", code=1, error="capability denied")
+    raw(env_read, "--allow-env=FIXTURE", output="provided\n")
+    raw("IO.bind(IO.read_line, IO.print)", stdin="line\nnext\n", output="line\n")
+    raw("IO.bind(IO.read_all, IO.write_stdout)", stdin="one\ntwo", output="one\ntwo")
+    raw('IO.bind(IO.write_stdout("abc"), {n} => IO.print(if (n == 3) { "ok" } else { "wrong" }))',
+        output="abcok\n")
+    body = 'IO.bind(IO.write_file("box/out", "ok"), {r} => IO.print(r.fst))'
+    raw(body, "--allow-write=box", "--record-io=events", output="Ok\n")
+    if (tmp / "box/out").read_text() != "ok":
+        raise AssertionError("missing write")
+    (tmp / "box/out").unlink()
+    raw(body, "--replay-io=events", output="")
+    if (tmp / "box/out").exists():
+        raise AssertionError("replay repeated a side effect")
+    raw(body.replace('"ok"', '"no"'), "--replay-io=events", code=1, error="mismatch")
+    log = tmp / "events"
+    events = log.read_bytes()
+    log.write_bytes(events[:-1])
+    raw(body, "--replay-io=events", code=1, error="mismatch")
+    log.write_bytes(events + b"\0")
+    raw(body, "--replay-io=events", code=1, error="unconsumed")
+    print("Native CLI fixtures passed")
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory(prefix="disp-cli-") as temp:
+        exercise(Path(sys.argv[1]).resolve(), Path(temp))

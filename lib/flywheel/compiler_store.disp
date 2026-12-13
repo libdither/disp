@@ -8,16 +8,17 @@ raw open use raw "../crypto/sha256.disp"
 raw open use raw "archive.disp"
 raw open use raw "elf_audit.disp"
 raw open use raw "policy.disp"
+raw open use raw "evidence.disp"
 
 raw let eff_bind := IO.bind
 raw let abi := "disp-linux-x86_64-v2"
 
-raw let trial_valid := {dir, id, parent, hash} =>
+raw let trial_valid := {dir, id, parent, hash, flags} =>
 	if (id == "-") { IO.pure(t) } else {
 		contents <- Archive.get(dir, "compiler-trial", id)
 		let rows := Archive.lines(contents)
-		if (nat_lt(raw_len(rows), 4) || rows.head != parent || rows.tail.head != hash ||
-			fw_split_first(raw_nth(rows, 3), 32, []).fst != "promoted") {
+		if (nat_lt(raw_len(rows), 10) || rows.head != parent || rows.tail.head != hash ||
+			not(Evidence.valid(rows, flags))) {
 			Archive.fail("unrelated compiler evidence")
 		} else { IO.pure(t) }
 	}
@@ -36,11 +37,11 @@ raw let rec merge_names := {xs, ys} =>
 raw let rec split_names := {xs, a, b} =>
 	if (xs.is_nil) { pair(a, b) } else { split_names(xs.tail, b, cons(xs.head, a)) }
 
-raw let rec sort_names := {xs} =>
+raw rec sort_paths := {xs} =>
 	if (xs.is_nil || xs.tail.is_nil) { xs }
 	else {
 		let (a, b) := split_names(xs, [], [])
-		merge_names(sort_names(a), sort_names(b))
+		merge_names(sort_paths(a), sort_paths(b))
 	}
 
 raw let rec inputs := {paths, acc} =>
@@ -68,7 +69,7 @@ raw impl CompilerStore {
 	sources := {dir, list} => {
 		paths <- list(t)
 		let extra := ["core/kernel.lock.json", "core/power_kernels.lock.json", "scripts/native-view.disp"]
-		rows <- inputs(sort_names(raw_append(extra, paths)), [])
+		rows <- inputs(sort_paths(raw_append(extra, paths)), [])
 		Archive.put(dir, "inputs", Archive.text(rows))
 	}
 
@@ -106,7 +107,7 @@ raw impl CompilerStore {
 			Archive.fail("bad compiler manifest")
 		} else {
 			_ <- Archive.get(dir, "inputs", source)
-			_ <- trial_valid(dir, trial, parent, hash)
+			_ <- trial_valid(dir, trial, parent, hash, flags)
 			let exe := CompilerStore.executable(dir, hash)
 			_ <- CompilerStore.check(exe, hash)
 			IO.pure((exe, hash, source, cpu, parent, flags))
