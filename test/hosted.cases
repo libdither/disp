@@ -1,0 +1,54 @@
+/// accept
+#syntax "disp"
+open use raw "lib/prelude.disp"
+open use "plus_ml.disp"
+open use "plus_sexp.disp"
+identity := {x} => x
+add := fix({self, a, b} => if (is_zero(a)) { b } else { succ(self(nat_pred(a), b)) })
+test identity = id_ml
+test identity = id_sexp
+test add = add_ml
+test add = add_sexp
+test add(2, 3) = five_ml
+test add(2, 3) = five_sexp
+
+/// reject kernel verification failed: bad_fn
+#syntax "sexp"
+(open (use "lib/surface.disp"))
+(def bad_fn : (arrow Nat Nat) (lam (n) (pair n n)))
+
+/// reject kernel verification failed: bad_fn
+#syntax "ml"
+open "lib/surface.disp"
+def bad_fn : Nat -> Nat = \n -> pair n n
+
+/// reject ghost at line 3, column 18
+#syntax "sexp"
+(def a t)
+(def b (lam (x) (ghost x)))
+
+/// reject ghost at line 4, column 15
+
+  #syntax "ml" // count the blank line and header
+def a = t
+def b = \x -> ghost x
+
+/// reject invalid #syntax header
+#syntax ""
+x := t
+
+/// reject invalid #syntax header
+#syntax "disp" ignored
+x := t
+
+/// reject syntax import cycle
+#syntax "syntax_cycle.disp"
+
+/// reject missing parse export
+#syntax "dep.disp"
+
+/// reject unsupported syntax item
+#syntax "invalid_parser.disp"
+
+/// reject kernel verification failed: parse
+#syntax "unchecked_parser.disp"

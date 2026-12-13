@@ -127,7 +127,7 @@ raw let rec cli_walk_entries := {dirs_or_files, want_tests, acc_rev} =>
 		let (explicit, p) := dirs_or_files.head
 		let rest := dirs_or_files.tail
 		if (cli_ends_with(".disp", p)) {
-			let keep := if (want_tests) { cli_ends_with(".test.disp", p) } else { true }
+			let keep := if (want_tests) { explicit || cli_ends_with(".test.disp", p) } else { true }
 			cli_walk_entries(rest, want_tests, if (keep) { cons(p, acc_rev) } else { acc_rev })
 		} else {
 			ld <- IO.list_dir(p)
