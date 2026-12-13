@@ -85,11 +85,38 @@ def main(compiler, tmp):
 
     # Construct storage fixtures independently so the test never depends on which timer sample won.
     desc = "parent=- policy=*B/X reason="
-    evidence = put(store, "measurements", desc + "\n")
-    report = put(store, "experiment", f"promoted measurements={evidence}\n{desc}\n{evidence}\n")
-    policy = put(store, "policy", f"-\n*B/X\n{report}\n")
+    keys = [c * 64 for c in "abcd"]
+    ledger = put(store, "history", "".join(k + "\n" for k in keys[2:] + keys[:2]))
+    measurements = [
+        desc, f"history={ledger}", "prior=-", "setup_ns=100",
+        f"training x={keys[0]}", f"validation y={keys[1]}", f"heldout z={keys[2]} w={keys[3]}",
+        f"train x choices=BX bytes=400 sha256={keys[0]} search_ns=15", "response=local",
+        f"reference y choices=BX bytes=400 sha256={keys[1]} search_ns=15",
+        "proposal *B/X validation_ns=10", "selected *B/X",
+    ]
+    for task in ("z", "w"):
+        for i in range(5):
+            measurements.append(f"pair {task} old_ns=100 new_ns=80 old_first={1-i%2} identical={keys[0]}")
+        measurements.append(f"transfer {task} median_saving_ns=20")
+
     active = store / "active"
-    active.write_text(policy)
+
+    def activate(rows, cost=1999):
+        evidence = put(store, "measurements", "\n".join(rows) + "\n")
+        decision = (f"promoted reason= cost_ns={cost} saving_ns=40 expected_uses=50 "
+                    f"remaining=300 measurements={evidence}")
+        report = put(store, "experiment", f"{decision}\n{desc}\n{evidence}\n")
+        policy = put(store, "policy", f"-\n*B/X\n{report}\n")
+        active.write_text(policy)
+        return evidence, report, policy
+
+    activate([desc])
+    opt("--info", error="wrong measurements")
+    activate(measurements[:-6])
+    opt("--info", error="invalid policy trial")
+    activate(measurements, cost=2000)
+    opt("--info", error="invalid policy trial")
+    evidence, report, policy = activate(measurements)
     assert "policy=*B/X" in opt("--info")
     out = tmp / "verified"
     target = "--target=lib/nat.disp:Nat.dbl"
@@ -99,7 +126,7 @@ def main(compiler, tmp):
     assert len(out.read_bytes()) and Path(str(out) + ".constants").read_bytes().split(b"\n", 1)[0].isdigit()
     (store / evidence).write_bytes(b"spoiled")
     opt("--info", error="corrupt object")
-    put(store, "measurements", desc + "\n")
+    put(store, "measurements", "\n".join(measurements) + "\n")
     wrong = put(store, "policy", f"-\n*A/X\n{report}\n")
     active.write_text(wrong)
     opt("--info", error="unrelated policy evidence")

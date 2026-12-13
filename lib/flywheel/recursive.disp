@@ -26,6 +26,10 @@ raw let rec identities := {dir, targets, seen, acc} =>
 		else { identities(dir, targets.tail, cons(id, seen), cons(id, acc)) }
 	}
 
+raw let group := {label, targets, ids} =>
+	raw_append(label, raw_str_concat(map(zip(targets, ids), {item} =>
+		raw_str_concat([" ", MetaTarget.name(item.fst), "=", item.snd]))))
+
 raw let reserve := {dir, train, validation, heldout} => {
 	a <- identities(dir, train, [], [])
 	b <- identities(dir, validation, a, [])
@@ -39,7 +43,7 @@ raw let reserve := {dir, train, validation, heldout} => {
 	let ids := dedup(raw_append(c, known))
 	id <- Archive.put(dir, "history", Archive.text(ids))
 	_ <- Archive.switch(Archive.path(dir, "seen"), id)
-	IO.pure(id)
+	IO.pure((id, history, a, b, c))
 }
 
 raw let prompt := raw_str_concat([
@@ -124,10 +128,12 @@ raw let train_policy := {dir, parent, current, flags, load, tools, start, deadli
 		a <- load(training)
 		b <- load(validation)
 		c <- load(heldout)
-		history <- reserve(dir, a, b, c)
+		reserved <- reserve(dir, a, b, c)
+		let (history, prior, train_ids, valid_ids, test_ids) := reserved
 		let problem := Transfer.problem(tools, current, a, b, c, seed(dir, flags))
 		result <- Search.run(Cost.native, deadline, problem, fuel)
-		let ctx := [raw_append("history=", history), raw_append("setup_ns=", Cost.show(setup))]
+		let ctx := [raw_append("history=", history), raw_append("prior=", prior), raw_append("setup_ns=", Cost.show(setup)),
+			group("training", a, train_ids), group("validation", b, valid_ids), group("heldout", c, test_ids)]
 		finish(dir, parent, start, setup, deadline, uses, result, ctx)
 	}
 }
