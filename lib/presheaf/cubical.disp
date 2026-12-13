@@ -91,7 +91,7 @@ impl Cube {
 
 	/// Composition `g . f` by De Morgan substitution
 	comp : {m : Nat, n : Nat, p : Nat} -> Cube.Hom(n, p) -> Cube.Hom(m, n) -> Cube.Hom(m, p) :=>
-		{g, f, k} => Cube.subst_f(g(k), f)
+		{g, f, k} => (Cube.subst_f : Formula -> (Nat -> Formula) -> Formula)(g(k), f)
 
 	cat : Cat := pair(Nat, pair(Cube.Hom, pair(Cube.id, Cube.comp)))
 

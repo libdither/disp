@@ -361,6 +361,7 @@ raw b_check_row := b_check_row
 raw b_check := b_check
 raw b_check_module_row := b_check_module_row
 raw b_check_module := b_check_module
+raw b_check_imports := b_check_imports
 raw check := b_check
 
 /// Compatibility shims for proof modules (`why_at(...) == YES`, `accepts(T, v) == true`)

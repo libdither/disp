@@ -420,20 +420,20 @@ Qed.
 
 Definition ImportsOk (N : nat) (node flag : Tree) : Prop :=
   forall row env, EnvSat nil N env ->
-    is_stem_m (mod_walk_m node (TFork flag (TFork row env))) = TLeaf ->
-    EnvSat nil N (pair_fst_m (mod_walk_m node (TFork flag (TFork row env)))).
+    is_stem_m (mod_walk_m (TFork flag (TFork row env)) node) = TLeaf ->
+    EnvSat nil N (pair_fst_m (mod_walk_m (TFork flag (TFork row env)) node)).
 
 Lemma mod_walk_ok (node : Tree) (N : nat) (bound : proofSize node <= N) :
-    (mod_walk_m node TLeaf = TLeaf -> EntriesOk N (pair_fst_m (pair_snd_m (pair_snd_m node)))) /\
-    (forall row, mod_walk_m node (TStem row) = TLeaf -> EntriesOk N (pair_fst_m (pair_snd_m node))) /\
+    (mod_walk_m TLeaf node = TLeaf -> EntriesOk N (pair_fst_m (pair_snd_m (pair_snd_m node)))) /\
+    (forall row, mod_walk_m (TStem row) node = TLeaf -> EntriesOk N (pair_fst_m (pair_snd_m node))) /\
     ImportsOk N node TLeaf /\ ImportsOk N node (TStem TLeaf).
 Proof.
   induction node as [| x _ | l il r ir].
-  - repeat split; unfold ImportsOk; intros; try discriminate; assumption.
-  - repeat split; unfold ImportsOk; intros; discriminate.
+  - repeat apply conj; unfold ImportsOk; intros; try discriminate; assumption.
+  - repeat apply conj; unfold ImportsOk; intros; discriminate.
   - destruct (il (size_l bound)) as [dep [_ [imports edge]]].
     destruct (ir (size_r bound)) as [_ [body [tail _]]].
-    repeat split.
+    repeat apply conj.
     + intro h. cbn [mod_walk_m is_leaf_m triT selT] in h. sel_hyp_ h hh; [exact (body l hh) | discriminate hh].
     + intros row h. cbn [mod_walk_m is_leaf_m is_stem_m pair_fst_m triT selT] in h.
       sel_hyp h hr h1; [| discriminate h1].
@@ -443,12 +443,12 @@ Proof.
         (imports row t_empty_env ESEmpty hi) hc).
     + intros row env he h.
       cbn [mod_walk_m is_leaf_m is_stem_m pair_fst_m pair_snd_m triT selT] in h |- *.
-      destruct (is_stem_m (mod_walk_m l (TFork (TStem TLeaf) (TFork row env)))) eqn:hi; try discriminate h.
+      destruct (is_stem_m (mod_walk_m (TFork (TStem TLeaf) (TFork row env)) l)) eqn:hi; try discriminate h.
       exact (tail row _ (edge row env he hi) h).
     + intros row env he h.
       cbn [mod_walk_m is_leaf_m is_stem_m pair_fst_m pair_snd_m triT selT] in h |- *.
       destruct (row_subset_m (pair_fst_m l) row) eqn:hs; try discriminate h.
-      destruct (mod_walk_m l TLeaf) eqn:hc; try discriminate h.
+      destruct (mod_walk_m TLeaf l) eqn:hc; try discriminate h.
       exact (import_entries_ok (dep eq_refl) r env he h).
 Qed.
 

@@ -11,10 +11,7 @@ let rec nat_add_fast : Nat -> Nat -> Nat := {a, b} =>
 	triage(b, {_} => b, {_l, k} => succ(nat_add_fast(k, b)), a)
 let rec pf_nat_add := {a, b} =>
 	if (is_zero(a)) { t } else { pf_nat_add(nat_pred(a), b) }
-Nat.add := { new := nat_add_fast; proof := pf_nat_add; helpers := [
-	pair("spec", pair(Nat -> Nat -> Nat, Nat.add)),
-	pair("fast", pair(Nat -> Nat -> Nat, nat_add_fast))
-] }
+Nat.add := { new := nat_add_fast; proof := pf_nat_add }
 
 // Direct single-triage doubling (4.23x fewer steps than `Nat.add(n, n)`)
 let rec nat_dbl_fast : Nat -> Nat := {n} => triage(zero, {_} => zero, {_l, k} => succ(succ(nat_dbl_fast(k))), n)
@@ -30,12 +27,7 @@ let rec pf_nat_dbl := {n} =>
 		seq(as(T_add_cong_r, {_a, _b, _c, _p} => t)(nat_pred(n), n, succ(nat_pred(n)), t),
 			as(T_add_succ_r, pf_add_succ_r)(nat_pred(n), nat_pred(n))))
 	}
-Nat.dbl := { new := nat_dbl_fast; proof := pf_nat_dbl; helpers := [
-	pair("add", pair(Nat -> Nat -> Nat, nat_add_old)),
-	pair("succ", pair(T_add_succ_r, pf_add_succ_r)),
-	pair("cong", pair(T_add_cong_r, {_a, _b, _c, _p} => t)),
-	pair("fast", pair(Nat -> Nat, nat_dbl_fast))
-] }
+Nat.dbl := { new := nat_dbl_fast; proof := pf_nat_dbl }
 
 // Single-triage saturating subtraction (1 triage per arg per step instead of 3)
 let rec nat_sat_sub_fast : Nat -> Nat -> Nat := {a, b} =>
@@ -44,10 +36,7 @@ let rec pf_nat_sat_sub := {a, b} =>
 	if (is_zero(a)) { if (is_zero(b)) { t } else { t } }
 	else if (is_zero(b)) { t }
 	else { pf_nat_sat_sub(nat_pred(a), nat_pred(b)) }
-Nat.saturating_sub := { new := nat_sat_sub_fast; proof := pf_nat_sat_sub; helpers := [
-	pair("spec", pair(Nat -> Nat -> Nat, Nat.saturating_sub)),
-	pair("fast", pair(Nat -> Nat -> Nat, nat_sat_sub_fast))
-] }
+Nat.saturating_sub := { new := nat_sat_sub_fast; proof := pf_nat_sat_sub }
 
 // Single-triage checked subtraction returning `Option(Nat)`
 let rec nat_chk_sub_fast : Nat -> Nat -> Option(Nat) := {a, b} =>
@@ -56,7 +45,4 @@ let rec pf_nat_chk_sub := {a, b} =>
 	if (is_zero(a)) { if (is_zero(b)) { t } else { t } }
 	else if (is_zero(b)) { t }
 	else { pf_nat_chk_sub(nat_pred(a), nat_pred(b)) }
-Nat.checked_sub := { new := nat_chk_sub_fast; proof := pf_nat_chk_sub; helpers := [
-	pair("spec", pair(Nat -> Nat -> Option(Nat), Nat.checked_sub)),
-	pair("fast", pair(Nat -> Nat -> Option(Nat), nat_chk_sub_fast))
-] }
+Nat.checked_sub := { new := nat_chk_sub_fast; proof := pf_nat_chk_sub }

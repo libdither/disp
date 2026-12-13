@@ -8,7 +8,7 @@
 
 import { readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { parseProgram } from "../src/compile.js"
+import { collectSessionRoots, parseProgram } from "../src/compile.js"
 import { trustedKernelLocks } from "../src/elab/verify-cache.js"
 import type { Tree } from "../src/eval/eager.js"
 import type { Session } from "../src/eval/types.js"
@@ -45,6 +45,7 @@ import {
   loadX86CertHarness,
   verifyX86Emission,
 } from "../src/x86/backend.js"
+import { treeBuilder } from "../evaluators/wasm-eval/flywheel/ast.js"
 import {
   autoCompileDispFiles,
   loadFoKernelCertHarness,
@@ -105,8 +106,22 @@ function buildAndCertify(root: string): { lock: FastCacheLockfile; payload: Fast
   const certS = wasmEvalBackend.createSession() as unknown as WasmEvalSession
   const compiler = createX86Compiler({ bootstrap: true, repoRoot: root })
   try {
+    // Reclaim parser and certification scratch while preserving every cached
+    // tree handle, including interned strings and words in the shared builders.
+    const harnessRoots = (harness: object) => [
+      ...treeBuilder(certS).roots(),
+      ...collectSessionRoots(certS as unknown as Session<Tree>) as unknown as number[],
+      ...Object.values(harness).filter((v): v is number => typeof v === "number"),
+    ]
+    certS.beginScope()
     const foHarness = loadFoKernelCertHarness(certS)
+    certS.endScope(harnessRoots(foHarness))
+    certS.beginScope()
     const x86Harness = loadX86CertHarness(certS, root)
+    certS.endScope([
+      ...harnessRoots(x86Harness),
+      ...x86Harness.jitViews.flatMap(v => [v.fnHandle, ...v.tconsts]),
+    ])
 
     const hashMemo = new Map<number, string>()
     const xferMemo = new Map<number, number>()
@@ -143,6 +158,12 @@ function buildAndCertify(root: string): { lock: FastCacheLockfile; payload: Fast
         }
 
         // Canonical verified-by-construction `x86_emit_fo_mod` lowering (`lib/x86/proofs.disp:x86_structural_v1`)
+        // The first emission installs the compiler's session-wide constants.
+        // Later views only share the transferred specification DAG.
+        if (viewEntries.length) {
+          compileS.beginScope()
+          certS.beginScope()
+        }
         const art = compiler.compileFoModule(compileS, def.foModule, { optimize: false })
         const base = verifyBaseFoProvenance(
           compileS,
@@ -168,6 +189,10 @@ function buildAndCertify(root: string): { lock: FastCacheLockfile; payload: Fast
           throw new Error(`[fast-cache] x86 structural certification failed for '${name}': ${cert.stage}`)
         }
 
+        if (viewEntries.length) {
+          certS.endScope([...treeBuilder(certS).roots(), ...xferMemo.values()])
+          compileS.endScope([...treeBuilder(compileS).roots(), ...xferMemo.keys()])
+        }
         const rawFoModSha256 = sha256Canonical(def.provenance!.rawFoModule)
         const optFoModSha256 = sha256Canonical(def.foModule)
         const x86BytesSha256 = sha256Bytes(art.bytes)

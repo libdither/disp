@@ -25,14 +25,13 @@ stream_map : {A : Type_0, B : Type_0} -> (A -> B) -> Stream(A) -> Stream(B) :=
 stream_nats : Stream(Nat) := {n} => n
 
 /// Bounded stream refuter: searches `0..fuel-1` for an index failing `prop`
-stream_refute_go : {A : Type_0} -> (A -> Bool) -> Stream(A) -> Nat -> Nat -> OptionT(Nat) :=
-	{_A, prop, s} => fix({self, fuel, idx} =>
-		if (is_zero(fuel)) { NoneT(Nat) }
-		else if (prop(s(idx))) { self(nat_pred(fuel), succ(idx)) }
-		else { SomeT(Nat, idx) })
-
-stream_refute_go_c : {A : Type_0} -> (A -> Bool) -> Stream(A) -> Nat -> Nat -> OptionT(Nat) :=
-	as({A : Type_0} -> (A -> Bool) -> Stream(A) -> Nat -> Nat -> OptionT(Nat), stream_refute_go)
+let rec refute : {fuel : Nat, A : Type_0, prop : A -> Bool, s : Stream(A), idx : Nat} -> OptionT(Nat) :=>
+	if (is_zero(fuel)) { NoneT(Nat) }
+	else if (prop(s(idx))) { refute(nat_pred(fuel), A, prop, s, succ(idx)) }
+	else { SomeT(Nat, idx) }
+let Refuter := {A : Type_0} -> (A -> Bool) -> Stream(A) -> Nat -> Nat -> OptionT(Nat)
+stream_refute_go : Refuter := {A, prop, s, fuel, idx} => refute(fuel, A, prop, s, idx)
+stream_refute_go_c : Refuter := as(Refuter, stream_refute_go)
 
 stream_refute : {A : Type_0, fuel : Nat, prop : A -> Bool, s : Stream(A)} -> OptionT(Nat) :=>
-	stream_refute_go_c(A, prop, s, fuel, 0)
+	refute(fuel, A, prop, s, 0)

@@ -128,7 +128,7 @@ theorem Ops_hyp_branch_sound {N0 : Nat} {go : Tree} {goM : Tree → Tree}
         · cases hdm with
           | done hrv =>
             have hrv' := resolve_env_sound hE hrv
-            have e : resolve_head_m env0 d0 = Tree.stem (Tree.stem Tree.leaf) :=
+            have e : resolve_head_m (pair_fst_m (pair_snd_m env0)) d0 = Tree.stem (Tree.stem Tree.leaf) :=
               tree_eq_inv _ _ hfls
             rw [e] at hrv'
             have e2 := den_conc_inv hrv'
@@ -258,7 +258,7 @@ theorem Ops_fn_call_sound {N0 N : Nat} {go : Tree} {goM : Tree → Tree}
         have hE1 : EnvSat (ρ ++ [y]) N0 (Ty_assume_m env rv (lenT ρ)) :=
           Ty_assume_sound (envSat_ext (ext_app ρ [y]) hE0) (symAt_len ρ y [])
             (den_ext (ext_app ρ [y]) hB) (BUp_le hlt B y hBy)
-        have hE2 := envSat_push hE1
+        have hE2 := envSat_push_memo hE1
           (LayerSat.memo (den_ext (ext_app ρ [y]) hf) (den_ext (ext_app ρ [y]) hx)
             (symAt_len ρ y []) hfy)
         rw [hrv] at hck; simp only [pair_fst_m, triT] at hck
@@ -337,7 +337,7 @@ theorem Ops_pure_step_sound : SoundHandler Ops_pure_step_m := by
             have e2 := den_conc_inv hw; subst e2
             exact K_eval_true t
           · rcases selT_cases hP1 with ⟨hhp, _⟩ | ⟨_, hP2⟩
-            · obtain ⟨l, hlay, ht, hk1, hk2⟩ := has_pair_sat hE hhp
+            · obtain ⟨l, hlay, ht, hk1, hk2⟩ := has_pair_sat hE.pred hhp
               obtain ⟨k0, P0, t0, tP0, rfl, hk0, hP0, hev⟩ := layer_inv3 hlay ht
               have e1 : k0 = vv := hk1; have e2 : P0 = tv := hk2; subst e1; subst e2
               rw [den_det hDt hk0, den_det hDT hP0]; exact hev
@@ -357,7 +357,7 @@ theorem Ops_pure_step_sound : SoundHandler Ops_pure_step_m := by
       -- Sigma unpack
       rcases selT_cases hunp with ⟨hhit, hbody⟩ | ⟨_, hunp2⟩
       · obtain ⟨p, hp⟩ := is_stem_inv hhit
-        obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE hp
+        obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE.facts hp
         obtain ⟨k0, A, fam, tu, TA, TF, rfl, hk0, hA, hF, v1, v2, rfl, hv1, hv2⟩ := layer_inv4 hlay ht
         have ek : k0 = Tree.fork N2 (pair_fst_m (pair_snd_m op)) := hk; rw [ek] at hk0
         have hu0 : symAt ρ (pair_fst_m (pair_snd_m op)) = some (Tree.fork v1 v2) := den_sym_inv hk0
@@ -374,17 +374,23 @@ theorem Ops_pure_step_sound : SoundHandler Ops_pure_step_m := by
                 (pair_fst_m (eval_mach_m (Ty_assume_m env A (lenT ρ)) (pair_snd_m (pair_snd_m op))
                   (Tree.fork N1 (Tree.fork fam (Tree.fork (Tree.fork N2 (lenT ρ)) Tree.leaf)))))
                 (Tree.fork Tree.leaf (lenT ρ)))
-              (Tree.fork (Tree.fork N15 (Tree.fork (Tree.fork N2 (Tree.fork Tree.leaf (lenT ρ)))
-                (Tree.fork fam (Tree.fork N2 (lenT ρ))))) (Ty_assume_m env A (lenT ρ)))) := by
+              (Tree.fork (pair_fst_m (Ty_assume_m env A (lenT ρ)))
+                (Tree.fork (pair_fst_m (pair_snd_m (Ty_assume_m env A (lenT ρ))))
+                  (Tree.fork (pair_fst_m (pair_snd_m (pair_snd_m (Ty_assume_m env A (lenT ρ)))))
+                    (Tree.fork (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m (Ty_assume_m env A (lenT ρ))))))
+                      (Tree.fork (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m (Ty_assume_m env A (lenT ρ)))))))
+                        (Tree.fork (Tree.fork N15 (Tree.fork (Tree.fork N2 (Tree.fork Tree.leaf (lenT ρ)))
+                            (Tree.fork fam (Tree.fork N2 (lenT ρ)))))
+                          (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m (Ty_assume_m env A (lenT ρ)))))))))))))) := by
           refine selT_ind (P := EnvSat (ρ ++ [v1, v2]) N0) (fun hs => ?_) (fun _ => ?_)
           · obtain ⟨bv, hbv⟩ := is_stem_inv hs
             obtain ⟨B, hFB, hB⟩ := eval_mach_sim hE1
               (sim_den (DenMach.run (den_ext hex hF) (Den.sym (symAt_len ρ v1 [v2])) DenStack.nil)) hbv
             rw [hbv]
             exact Ty_assume_sound hE1 (symAt_len1 ρ v1 v2 []) hB (BUp_le hlt B v2 (hv2 B hFB))
-          · exact envSat_push hE1 (LayerSat.sigsnd (Den.sym (symAt_len1 ρ v1 v2 [])) (den_ext hex hF)
+          · exact envSat_push_facts hE1 (LayerSat.sigsnd (Den.sym (symAt_len1 ρ v1 v2 [])) (den_ext hex hF)
               (Den.sym (symAt_len ρ v1 [v2])) (fun B hFB => BUp_le (Nat.le_of_lt hlt) B v2 (hv2 B hFB)))
-        have hE3 := envSat_push hE2 (LayerSat.subst (symAt_ext hex hu0)
+        have hE3 := envSat_push_subst hE2 (LayerSat.subst (symAt_ext hex hu0)
           (den_v_fork (Den.sym (symAt_len ρ v1 [v2])) (Den.sym (symAt_len1 ρ v1 v2 []))))
         rw [← lenT_snoc2 ρ v1 v2] at hbody
         obtain ⟨T, t, hRT, hRt, hlo⟩ :=
@@ -393,7 +399,7 @@ theorem Ops_pure_step_sound : SoundHandler Ops_pure_step_m := by
       -- SigSnd unpack
       · rcases selT_cases hunp2 with ⟨hhit, hbody⟩ | ⟨_, hf⟩
         · obtain ⟨p, hp⟩ := is_stem_inv hhit
-          obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE hp
+          obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE.facts hp
           obtain ⟨k0, fam, arg, t2, TF, ta, rfl, hk0, hfam, harg, hv2⟩ := layer_inv15 hlay ht
           have ek : k0 = Tree.fork N2 (pair_fst_m (pair_snd_m op)) := hk; rw [ek] at hk0
           have hu2 : symAt ρ (pair_fst_m (pair_snd_m op)) = some t2 := den_sym_inv hk0
@@ -414,7 +420,7 @@ theorem Ops_pure_step_sound : SoundHandler Ops_pure_step_m := by
     · intro M_T M_v hE hST hSv
       rcases selT_cases hsh with ⟨hhp, hbody⟩ | ⟨_, hf⟩
       · have hE0 := envSat_le (Nat.le_of_lt hlt) hE
-        obtain ⟨l, hlay, ht, hk1, hk2⟩ := has_pair_sat hE0 hhp
+        obtain ⟨l, hlay, ht, hk1, hk2⟩ := has_pair_sat hE0.pred hhp
         obtain ⟨k0, P0, t0, tP0, rfl, hk0, hP0, hev⟩ := layer_inv3 hlay ht
         have e1 : k0 = Tree.fork N2 (pair_fst_m (pair_snd_m op)) := hk1
         have e2 : P0 = pair_fst_m (pair_snd_m (pair_snd_m op)) := hk2
@@ -436,7 +442,7 @@ theorem Ops_pure_step_sound : SoundHandler Ops_pure_step_m := by
             · cases hdm with
               | done hrv =>
                 have hrv' := resolve_env_sound hE0 hrv
-                have e : resolve_head_m env d0 = Tree.stem (Tree.stem Tree.leaf) :=
+                have e : resolve_head_m (pair_fst_m (pair_snd_m env)) d0 = Tree.stem (Tree.stem Tree.leaf) :=
                   tree_eq_inv _ _ hr
                 rw [e] at hrv'
                 have e2 := den_conc_inv hrv'
@@ -526,12 +532,12 @@ theorem Ops_pure_step_sound : SoundHandler Ops_pure_step_m := by
                 have hE0 := envSat_le (Nat.le_of_lt hlt) hE
                 cases tu with
                 | leaf =>
-                  have hE1 := envSat_push hE0 (LayerSat.subst hsu (Den.conc Tree.leaf))
+                  have hE1 := envSat_push_subst hE0 (LayerSat.subst hsu (Den.conc Tree.leaf))
                   obtain ⟨T, t, hRT, hRt, hlo⟩ := hgo ρ _ goal (pair_fst_m k) hc0 M_T M_v hE1 hST hSv
                   exact ⟨T, t, hRT, hRt, BLo_le (Nat.add_le_add_right (Nat.le_of_lt hlt) 1) T t hlo⟩
                 | stem c =>
                   have hex := ext_app ρ [c]
-                  have hE1 := envSat_push (envSat_ext hex hE0)
+                  have hE1 := envSat_push_subst (envSat_ext hex hE0)
                     (LayerSat.subst (symAt_ext hex hsu) (den_v_stem (Den.sym (symAt_len ρ c []))))
                   rw [← lenT_snoc ρ c] at hc1
                   obtain ⟨T, t, hRT, hRt, hlo⟩ :=
@@ -539,7 +545,7 @@ theorem Ops_pure_step_sound : SoundHandler Ops_pure_step_m := by
                   exact ⟨T, t, hRT, hRt, BLo_le (Nat.add_le_add_right (Nat.le_of_lt hlt) 1) T t hlo⟩
                 | fork a b =>
                   have hex := ext_app ρ [a, b]
-                  have hE1 := envSat_push (envSat_ext hex hE0)
+                  have hE1 := envSat_push_subst (envSat_ext hex hE0)
                     (LayerSat.subst (symAt_ext hex hsu)
                       (den_v_fork (Den.sym (symAt_len ρ a [b])) (Den.sym (symAt_len1 ρ a b []))))
                   rw [← lenT_snoc2 ρ a b] at hc2
@@ -571,12 +577,12 @@ theorem Ops_pure_step_sound : SoundHandler Ops_pure_step_m := by
                   exact ⟨T, t, hRT, hRt, BLo_le (Nat.add_le_add_right (Nat.le_of_lt hlt) 1) T t hlo⟩
                 | stem _ =>
                   have hne : ta ≠ tb := fun e => by subst e; rw [tree_eq_refl] at hteq; exact Tree.noConfusion hteq
-                  have hE1 := envSat_push hE0 (LayerSat.neq hda hdb hne)
+                  have hE1 := envSat_push_eqs hE0 (LayerSat.neq hda hdb hne)
                   obtain ⟨T, t, hRT, hRt, hlo⟩ := hgo ρ _ goal (pair_snd_m k) hcf M_T M_v hE1 hST hSv
                   exact ⟨T, t, hRT, hRt, BLo_le (Nat.add_le_add_right (Nat.le_of_lt hlt) 1) T t hlo⟩
                 | fork _ _ =>
                   have hne : ta ≠ tb := fun e => by subst e; rw [tree_eq_refl] at hteq; exact Tree.noConfusion hteq
-                  have hE1 := envSat_push hE0 (LayerSat.neq hda hdb hne)
+                  have hE1 := envSat_push_eqs hE0 (LayerSat.neq hda hdb hne)
                   obtain ⟨T, t, hRT, hRt, hlo⟩ := hgo ρ _ goal (pair_snd_m k) hcf M_T M_v hE1 hST hSv
                   exact ⟨T, t, hRT, hRt, BLo_le (Nat.add_le_add_right (Nat.le_of_lt hlt) 1) T t hlo⟩
               · exact Tree.noConfusion hf
@@ -591,8 +597,8 @@ theorem Ops_pure_step_sound : SoundHandler Ops_pure_step_m := by
       · let T_cut := pair_fst_m (pair_snd_m op)
         let v_cut := pair_fst_m (pair_snd_m (pair_snd_m op))
         let pf_cut := pair_snd_m (pair_snd_m (pair_snd_m op))
-        have hG := hgo [] t_empty_env _ pf_cut hgoC (Machine.done T_cut) (Machine.done v_cut)
-          EnvSat.empty (sim_den (DenMach.done (Den.conc T_cut))) (sim_den (DenMach.done (Den.conc v_cut)))
+        have hG := hgo ρ env _ pf_cut hgoC (Machine.done T_cut) (Machine.done v_cut)
+          (envSat_le (Nat.le_of_lt hlt) hE) (sim_den (DenMach.done (Den.conc T_cut))) (sim_den (DenMach.done (Den.conc v_cut)))
         obtain ⟨T', v', hT', hv', hloC⟩ := hG
         have e1 : T' = T_cut := mAdvance_det hT' (reaches_done _); subst T'
         have e2 : v' = v_cut := mAdvance_det hv' (reaches_done _); subst v'
@@ -634,11 +640,11 @@ theorem Ops_univ_step_sound : SoundHandler Ops_univ_step_m := by
           · obtain ⟨X, rfl⟩ := v_is_sym_inv h1s
             obtain ⟨u, rfl⟩ := v_is_sym_inv h2s
             obtain ⟨k_t, hk_t⟩ := is_stem_inv hlu
-            obtain ⟨l1, hlay1, ht1, hk1, _⟩ := lookup_tagged_sat hE hk_t
+            obtain ⟨l1, hlay1, ht1, hk1, _⟩ := lookup_tagged_sat hE.facts hk_t
             obtain ⟨k0_v, T0, k0, rfl, hk0, P, hP⟩ := layer_inv7 hlay1 ht1
             have eX : k0_v = Tree.fork N2 X := hk1; subst eX
             have eT : T0 = T := den_det hk0 hDT; subst T0
-            obtain ⟨l2, hlay2, ht2, hk2a, hk2b⟩ := has_pair_sat hE hhp
+            obtain ⟨l2, hlay2, ht2, hk2a, hk2b⟩ := has_pair_sat hE.facts hhp
             obtain ⟨u0, X1, a0, T1, rfl, hu0, hX1, hup⟩ := layer_inv8 hlay2 ht2
             have eu : u0 = u := hk2a; have eX1 : X1 = X := hk2b; subst u0; subst X1
             have ea : a0 = t := Option.some.inj (hu0.symm.trans (den_sym_inv hDt)); subst a0
@@ -655,7 +661,7 @@ theorem Ops_univ_step_sound : SoundHandler Ops_univ_step_m := by
           -- UnivVar (`Env.univ ctx.env vv`)
           rcases selT_cases hU with ⟨hlu, hnlt⟩ | ⟨_, hU1⟩
           · obtain ⟨jv, hjv⟩ := is_stem_inv hlu
-            obtain ⟨l, hlay, ht, hk, hv⟩ := lookup_tagged_sat hE hjv
+            obtain ⟨l, hlay, ht, hk, hv⟩ := lookup_tagged_sat hE.facts hjv
             obtain ⟨k0_v, t0, j0, rfl, hk0, P, hP⟩ := layer_inv7 hlay ht
             have ev : k0_v = vv := hk; subst ev
             have ej : natToTree j0 = jv := hv; subst jv
@@ -745,9 +751,9 @@ theorem Ops_pi_step_sound : SoundHandler Ops_pi_step_m := by
     · intro M_T M_v hE hST hSv
       rcases selT_cases happ with ⟨hhit, hcf⟩ | ⟨_, hf⟩
       · obtain ⟨p, hp⟩ := is_stem_inv hhit
-        obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE hp
+        obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE.facts hp
         obtain ⟨f', A', F', tf, TA, TF, rfl, hDf, hA, hF, hpi⟩ := layer_inv5 hlay ht
-        have ef : f' = resolve_head_m env (pair_fst_m (pair_snd_m op)) := hk
+        have ef : f' = resolve_head_m (pair_fst_m (pair_snd_m env)) (pair_fst_m (pair_snd_m op)) := hk
         rw [ef] at hDf
         have ep : Tree.fork A' F' = p := hpp; subst p
         rw [hp] at hcf; simp only [pair_fst_m, pair_snd_m, triT] at hcf
@@ -800,7 +806,7 @@ theorem Ops_ind_step_sound : SoundHandler Ops_ind_step_m := by
                 obtain ⟨B'', y, hFB'', hfy, hlo'⟩ := ih a' hsub ha'_up
                 have eB' : B'' = B' := evalsTo_det hFB'' hFB'; subst B''
                 exact ⟨y, hfy, BUp_le (Nat.le_of_lt hlt) B' y (BLo_BUp N B' y hlo')⟩
-              have hE2 := envSat_push hE1 hRec
+              have hE2 := envSat_push_facts hE1 hRec
               rw [← lenT_snoc ρ a] at hck
               have hSimV := unfold_fix_app_sim (den_ext (ext_app ρ [a]) hDf)
                 (Den.sym (symAt_len ρ a []))
@@ -818,15 +824,15 @@ theorem Ops_ind_step_sound : SoundHandler Ops_ind_step_m := by
       rcases selT_cases happ with ⟨hhit, h2a⟩ | ⟨_, hf⟩
       · rcases selT_cases h2a with ⟨hwf, h3⟩ | ⟨_, hf⟩
         · obtain ⟨p, hp⟩ := is_stem_inv hhit
-          obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE hp
+          obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE.facts hp
           obtain ⟨f0, A0, F0, orig0, tf, TA, TF, to, rfl, hDf, hA, hF, ho, hih⟩ := layer_inv6 hlay ht
-          have ef : f0 = resolve_head_m env (pair_fst_m (pair_snd_m op)) := hk
+          have ef : f0 = resolve_head_m (pair_fst_m (pair_snd_m env)) (pair_fst_m (pair_snd_m op)) := hk
           have ep : Tree.fork (Tree.fork A0 F0) orig0 = p := hpp
           rw [hp, ← ep] at h3; simp only [pair_fst_m, pair_snd_m, triT] at h3
           obtain ⟨tx, hDx⟩ := v_wf_den hwf
           rcases selT_cases h3 with ⟨hsub, hcf⟩ | ⟨_, hf⟩
           · have hsub' : StrictSub tx to :=
-              strict_subterm_sound (deep_sound hE hDx) (deep_sound hE ho) hsub
+              strict_subterm_sound (deep_sound hE.subst hDx) (deep_sound hE.subst ho) hsub
             rw [ef] at hDf
             exact Ops_fn_call_sound hlt hgo hE hDf hA hF
               (fun tx' hDx' => by rw [den_det hDx' hDx]; exact hih tx hsub')
@@ -847,20 +853,20 @@ theorem Ops_ind_step_sound : SoundHandler Ops_ind_step_m := by
           rw [haf, eaf] at hrec_chk; simp only [pair_fst_m, pair_snd_m, triT] at hrec_chk
           rcases selT_cases hrec_chk with ⟨hrec_s, hstep_chk⟩ | ⟨_, hf⟩
           · obtain ⟨pr, hpr⟩ := is_stem_inv hrec_s
-            obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE hpr
+            obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE.facts hpr
             obtain ⟨h0_v, A0, F0, orig0, th, _, _, to, rfl, hDh, _, _, ho, _⟩ := layer_inv6 hlay ht
-            have eh : h0_v = resolve_head_m env (pair_fst_m (pair_snd_m op)) := hk
+            have eh : h0_v = resolve_head_m (pair_fst_m (pair_snd_m env)) (pair_fst_m (pair_snd_m op)) := hk
             rw [eh] at hDh
             have epr : Tree.fork (Tree.fork A0 F0) orig0 = pr := hpp
             rw [hpr, ← epr] at hstep_chk; simp only [pair_fst_m, pair_snd_m, triT] at hstep_chk
-            let handle := resolve_head_m env (pair_fst_m (pair_snd_m op))
+            let handle := resolve_head_m (pair_fst_m (pair_snd_m env)) (pair_fst_m (pair_snd_m op))
             have hDimpl : Den ρ
-                (selT (is_stem_m (env_lookup_tagged_m env N2 handle))
-                  (pair_fst_m (env_lookup_tagged_m env N2 handle))
+                (selT (is_stem_m (env_lookup_tagged_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env))))) N2 handle))
+                  (pair_fst_m (env_lookup_tagged_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env))))) N2 handle))
                   handle) th := by
               refine selT_ind (P := fun v => Den ρ v th) (fun heq_s => ?_) (fun _ => hDh)
               obtain ⟨gv, hgv⟩ := is_stem_inv heq_s
-              obtain ⟨l2, hlay2, ht2, hk2, hv2⟩ := lookup_tagged_sat hE hgv
+              obtain ⟨l2, hlay2, ht2, hk2, hv2⟩ := lookup_tagged_sat hE.eqs hgv
               obtain ⟨a2, b2, t2, rfl, ha2, hb2⟩ := layer_inv2 hlay2 ht2
               have ea2 : a2 = handle := hk2; rw [ea2] at ha2
               have eb2 : b2 = gv := hv2; rw [eb2] at hb2
@@ -886,9 +892,9 @@ theorem Ops_ind_step_sound : SoundHandler Ops_ind_step_m := by
                   have hρu : symAt (ρ ++ [g, a2]) (Tree.fork Tree.leaf (lenT ρ)) = some a2 := symAt_len1 ρ g a2 []
                   have hE1 : EnvSat (ρ ++ [g, a2]) N0 (Ty_assume_m env va (Tree.fork Tree.leaf (lenT ρ))) :=
                     Ty_assume_sound (envSat_ext hex hE0) hρu (den_ext hex hA) (BUp_le hlt TA a2 ha2)
-                  have hE2 := envSat_push hE1
+                  have hE2 := envSat_push_memo hE1
                     (LayerSat.memo (den_ext hex hDh) (den_ext hex ho) hρr hEv_chk)
-                  have hE3 := envSat_push hE2
+                  have hE3 := envSat_push_eqs hE2
                     (LayerSat.eq (Den.sym hρr) (den_ext hex hDg))
                   have hRec : LayerSat (ρ ++ [g, a2]) N0
                       (Tree.fork N6 (Tree.fork (Tree.fork N2 (lenT ρ))
@@ -899,7 +905,7 @@ theorem Ops_ind_step_sound : SoundHandler Ops_ind_step_m := by
                     obtain ⟨B'', y, hFB'', hgy, hlo'⟩ := ih a2' hsub ha2'_up
                     have eB' : B'' = B' := evalsTo_det hFB'' hFB'; subst B''
                     exact ⟨y, hgy, BUp_le (Nat.le_of_lt hlt) B' y (BLo_BUp N B' y hlo')⟩
-                  have hE4 := envSat_push hE3 hRec
+                  have hE4 := envSat_push_facts hE3 hRec
                   rw [← lenT_snoc2 ρ g a2] at hck
                   obtain ⟨B, y, hFB, hgy, hlo⟩ :=
                     hgo (ρ ++ [g, a2]) _ _ k hck (Machine.run TF a2 []) (Machine.run g a2 []) hE4
@@ -938,7 +944,7 @@ theorem Ops_w_step_sound : SoundHandler Ops_w_step_m := by
           -- WHit (`Env.w ctx.env vv`)
           rcases selT_cases hW with ⟨hhit, hW3⟩ | ⟨_, hnotHit⟩
           · obtain ⟨p_w, hp_w⟩ := is_stem_inv hhit
-            obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE hp_w
+            obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE.facts hp_w
             obtain ⟨k0_v, A0, B0, t0, TA0, TB0, rfl, hk0, hA0, hB0, hw0⟩ := layer_inv11 hlay ht
             have ev : k0_v = vv := hk; subst ev
             have epw : Tree.fork A0 B0 = p_w := hpp; subst p_w
@@ -1068,11 +1074,11 @@ theorem Ops_w_step_sound : SoundHandler Ops_w_step_m := by
                     have hz_up : BUp (N0 + 1) (tW TWA TWB) z :=
                       BUp_le (Nat.add_le_add_right hle' 1) (tW TWA TWB) z hz_up_N
                     have hE1 : EnvSat (ρ ++ [z]) N0
-                        (Ty_assume_m env (resolve_head_m env va) (lenT ρ)) :=
+                        (Ty_assume_m env (resolve_head_m (pair_fst_m (pair_snd_m env)) va) (lenT ρ)) :=
                       Ty_assume_sound (envSat_ext hext hE0) hρz (den_ext hext hAr) hz_up
                     have hWRec : LayerSat (ρ ++ [z]) N0
                         (Tree.fork N13 (Tree.fork vv
-                          (Tree.fork (Tree.fork (resolve_head_m env va) vf)
+                          (Tree.fork (Tree.fork (resolve_head_m (pair_fst_m (pair_snd_m env)) va) vf)
                             (Tree.fork (lenT ρ) vwb)))) := by
                       refine LayerSat.wrec hle' (den_ext hext hDt) (den_ext hext hAr) (den_ext hext hF)
                         hρz (den_ext hext hWB) ?_
@@ -1080,7 +1086,7 @@ theorem Ops_w_step_sound : SoundHandler Ops_w_step_m := by
                       obtain ⟨B'', y, hFB'', hfy, hlo'⟩ := ih a' hdesc
                       have eB' : B'' = B' := evalsTo_det hFB'' hFB'; subst B''
                       exact ⟨y, hfy, BUp_le (Nat.le_trans hle' (Nat.le_succ N')) B' y (BLo_BUp (N' + 1) B' y hlo')⟩
-                    have hE2 := envSat_push hE1 hWRec
+                    have hE2 := envSat_push_facts hE1 hWRec
                     rw [← lenT_snoc ρ z] at hck
                     have hSimV := unfold_fix_app_sim (den_ext hext hDt) (Den.sym hρz)
                     obtain ⟨B, y, hFB, hfy, hlo⟩ :=
@@ -1104,7 +1110,7 @@ theorem Ops_w_step_sound : SoundHandler Ops_w_step_m := by
     · intro M_T M_v hE hST hSv
       rcases selT_cases hunp with ⟨hhit, hck⟩ | ⟨_, hf⟩
       · obtain ⟨ab, hab⟩ := is_stem_inv hhit
-        obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE hab
+        obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE.facts hab
         obtain ⟨k0_v, A0, B0, tu, TA, TB, rfl, hk0, hA, hB, hw⟩ := layer_inv11 hlay ht
         have ek : k0_v = Tree.fork N2 (pair_snd_m op) := hk; rw [ek] at hk0
         have hu0 : symAt ρ (pair_snd_m op) = some tu := den_sym_inv hk0
@@ -1131,7 +1137,7 @@ theorem Ops_w_step_sound : SoundHandler Ops_w_step_m := by
               (Tree.fork N1 (Tree.fork (pair_snd_m op) (v_fork_m (Tree.fork N2 (lenT ρ))
                 (Tree.fork N2 (Tree.fork Tree.leaf (lenT ρ)))))) :=
             LayerSat.subst (symAt_ext hext hu0) (den_v_fork (Den.sym hρ1) (Den.sym hρ2))
-          have hE3 := envSat_push (envSat_push hE1 hWF) hSub
+          have hE3 := envSat_push_subst (envSat_push_facts hE1 hWF) hSub
           rw [← lenT_snoc2 ρ ta tf] at hck
           obtain ⟨T, t, hT, ht, hlo⟩ :=
             hgo (ρ ++ [ta, tf]) _ goal k hck M_T M_v hE3 (sim_ext hext hST) (sim_ext hext hSv)
@@ -1143,10 +1149,10 @@ theorem Ops_w_step_sound : SoundHandler Ops_w_step_m := by
       -- AppWIH (`ENV_WREC`)
       rcases selT_cases happ with ⟨hhit, hbody⟩ | ⟨_, hnotWRec⟩
       · obtain ⟨p, hp⟩ := is_stem_inv hhit
-        obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE hp
+        obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE.facts hp
         obtain ⟨f_l, A_l, F_l, orig_l, B_l, _, _, _, _, _, _, rfl, _, _, _, _, _, _, _⟩ := layer_inv13 hlay ht
         have ep : Tree.fork (Tree.fork A_l F_l) (Tree.fork orig_l B_l) = p := hpp; subst p
-        obtain ⟨tf, TA, TF, to, TB0, N_rec, _, hDf, hA, hF, _, _, hih, hdesc_fn⟩ := w_rec_desc_sound hE hp
+        obtain ⟨tf, TA, TF, to, TB0, N_rec, _, hDf, hA, hF, _, _, hih, hdesc_fn⟩ := w_rec_desc_sound hE.facts hp
         rw [hp] at hbody; simp only [pair_fst_m, pair_snd_m, triT] at hbody
         rcases selT_cases hbody with ⟨hsym, hb1⟩ | ⟨_, hf⟩
         · rcases selT_cases hb1 with ⟨hnat, hb2⟩ | ⟨_, hf⟩
@@ -1171,7 +1177,7 @@ theorem Ops_w_step_sound : SoundHandler Ops_w_step_m := by
           · obtain ⟨tb, hDb⟩ := v_wf_den hwf
             rcases selT_cases h1b with ⟨hhit, h2a⟩ | ⟨_, hf⟩
             · obtain ⟨p, hp⟩ := is_stem_inv hhit
-              obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE hp
+              obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE.facts hp
               obtain ⟨u2, u, sv, A, B, t2, tu, tv1, TA, TB, rfl, hu2, hu, hsv, hA, hB, htu, htot, hch⟩ :=
                 layer_inv14 hlay ht
               obtain ⟨fu, hfu⟩ := v_is_sym_inv hsym
@@ -1201,13 +1207,19 @@ theorem Ops_w_step_sound : SoundHandler Ops_w_step_m := by
                       (Tree.fork N11 (Tree.fork (Tree.fork N2 (lenT ρ)) (Tree.fork A B))) :=
                     LayerSat.w (Den.sym hρc) (den_ext hext hA) (den_ext hext hB) hw_c
                   have hE1 : EnvSat (ρ ++ [tc]) N0
-                      (Tree.fork (Tree.fork N12 (Tree.fork (lenT ρ) (Tree.fork u B)))
-                        (Tree.fork (Tree.fork N11 (Tree.fork (Tree.fork N2 (lenT ρ)) (Tree.fork A B))) env)) :=
+                      (Tree.fork (pair_fst_m env)
+                        (Tree.fork (pair_fst_m (pair_snd_m env))
+                          (Tree.fork (pair_fst_m (pair_snd_m (pair_snd_m env)))
+                            (Tree.fork (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m env))))
+                              (Tree.fork (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env)))))
+                                (Tree.fork (Tree.fork N12 (Tree.fork (lenT ρ) (Tree.fork u B)))
+                                  (Tree.fork (Tree.fork N11 (Tree.fork (Tree.fork N2 (lenT ρ)) (Tree.fork A B)))
+                                    (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env)))))))))))) :=
                     envSat_push_wsub (Nat.le_of_lt hlt) hρc (symAt_ext hext hu) (den_ext hext hB) hstep
-                      (envSat_push (envSat_ext hext hE) hLw)
+                      (envSat_push_facts (envSat_ext hext hE) hLw)
                   have hDf : Den (ρ ++ [tc]) (Tree.fork N2 u2) t2 := Den.sym (symAt_ext hext hu2)
                   rw [hk, ← hfu] at hDf
-                  have hE2 := envSat_push hE1 (LayerSat.memo hDf (den_ext hext hDb) hρc hfc)
+                  have hE2 := envSat_push_memo hE1 (LayerSat.memo hDf (den_ext hext hDb) hρc hfc)
                   rw [← lenT_snoc ρ tc] at hck
                   obtain ⟨T, t, hT, ht, hlo⟩ :=
                     hgo (ρ ++ [tc]) _ goal k hck M_T M_v hE2 (sim_ext hext hST) (sim_ext hext hSv)

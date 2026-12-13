@@ -88,7 +88,7 @@ raw let synth_ext_univ_closure := {go, fl, ctx, U_v, vv, op_tag} =>
 		synth_ext_univ_fam(go, fl, ctx, U_v, A, fam, op_tag, SUB_W)
 	}
 	else if let Val.VSym(y) = vv {
-		if (env_has_pair(ctx.env, EXT_L_UNIV, y, U_v)) { t(ext_pf0(op_tag, SUB_VAR, fl)) }
+		if (env_has_pair(ctx.env.facts, EXT_L_UNIV, y, U_v)) { t(ext_pf0(op_tag, SUB_VAR, fl)) }
 		else { t }
 	}
 	else { t }
@@ -151,7 +151,7 @@ raw rec power_synth_goal := {tier, depth, fl, ctx, goal} =>
 					let rb := go(Ctx.new(env1, succ(u)), Goal.new(Mach.MRun(fam, v_sym(u), nil), Mach.MRun(vv, v_sym(u), nil)))
 					if (is_stem(rb)) { t(ext_pf1(stem_child(op_o), SUB_PI_INTRO, fl, stem_child(rb))) }
 					else { t }
-				} else if (nat_le(1, tier) && v_is_sym(A) && is_stem(env_lookup_tagged(ctx.env, EXT_L_UNIV, A.snd))) {
+				} else if (nat_le(1, tier) && v_is_sym(A) && is_stem(env_lookup_tagged(ctx.env.facts, EXT_L_UNIV, A.snd))) {
 					let u := ctx.next
 					let env1 := ctx.env.push_fact(pair(EXT_L_ABS, pair(u, A.snd)))
 					let rb := go(Ctx.new(env1, succ(u)), Goal.new(Mach.MRun(fam, v_sym(u), nil), Mach.MRun(vv, v_sym(u), nil)))
@@ -211,7 +211,7 @@ raw rec power_synth_goal := {tier, depth, fl, ctx, goal} =>
 						is_upto_iprop_v(ctx.env, A) ||
 						Ty.is_pred(A) ||
 						(if let Val.VSym(x) = A {
-							is_stem(env_lookup_tagged(ctx.env, EXT_L_UNIV, x)) || is_stem(Env.univ(ctx.env, A))
+							is_stem(env_lookup_tagged(ctx.env.facts, EXT_L_UNIV, x)) || is_stem(Env.univ(ctx.env, A))
 						} else { false })
 					if (dom_ok) {
 						let u_ty := Mach.MDone(tv)
@@ -225,7 +225,7 @@ raw rec power_synth_goal := {tier, depth, fl, ctx, goal} =>
 					} else { t }
 				}
 				else if let Val.VSym(y) = vv {
-					if (env_has_pair(ctx.env, EXT_L_UNIV, y, tv)) { t(ext_pf0(OP_IMPRED, SUB_VAR, fl)) } else { t }
+					if (env_has_pair(ctx.env.facts, EXT_L_UNIV, y, tv)) { t(ext_pf0(OP_IMPRED, SUB_VAR, fl)) } else { t }
 				}
 				else { t }
 			}

@@ -453,7 +453,9 @@ function assumedReport(v: Tree, entries: { name: string }[]): string[] | null {
 function moduleCertificate(session: Session<Tree>, label: string) {
   let saved: Tree | undefined
   let restore: (() => Tree) | undefined
+  let failedEntry: string | undefined
   return {
+    fail(name: string) { failedEntry ??= name },
     defer(run: () => Tree) { restore = run },
     save(m: Tree) {
       saved = m
@@ -466,7 +468,10 @@ function moduleCertificate(session: Session<Tree>, label: string) {
         elab.cs = session
         try { restore() } finally { elab.cs = prev }
       }
-      if (saved == null) throw new Error(`${label}: cannot reconstruct the checked dependency certificate`)
+      if (saved == null) {
+        const entry = failedEntry == null ? "" : ` for '${failedEntry}'`
+        throw new Error(`${label}: proof search failed${entry} while rebuilding a checked import`)
+      }
       return saved
     },
   }
@@ -526,7 +531,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
       checkModule: Tree; mkRecord: Tree; listConst: Tree; tt: Tree
       eqFn?: Tree | null; sigmaFn?: Tree | null; piFn?: Tree | null; univFn?: Tree | null; wFn?: Tree | null
     }
-    failedSearch?: number
+    failedSearch?: Set<number>
     directOne?: (oneEntryList: Tree) => Tree
     verifyKey?: ComputedVerifyKey | null
     provenanceTier?: ProvenanceTier
@@ -590,68 +595,72 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     const profile = process.env.DISP_PROFILE_VERIFY === "1"
     const hasExplicit = explicitProofs != null && rawEntries != null && explicitProofs.some(p => p != null)
     let certificate: Tree | undefined
-    const search = (batch: Tree, before = 0): Tree => {
-      if (link && cmFormers.seedImportGen && (before || !elab.cs.equal!(link.edges, okTT))) {
-        const prior = rawEntries!.slice(0, before).reduceRight<Tree>((tail, e) =>
-          elab.cs.fork(elab.cs.fork(e.ty, e.val), tail), okTT)
+    let prior = okTT
+    const search = (batch: Tree): Tree => {
+      if (link && cmFormers.seedImportGen && (prior !== okTT || !elab.cs.equal!(link.edges, okTT))) {
         return [rowTree, dTree, fTree, link.edges, prior, batch].reduce(vApply, cmFormers.seedImportGen)
       }
       return [rowTree, dTree, fTree, batch].reduce(vApply, cmFormers.seedCertGen!)
     }
-    const runUnscoped = (): Tree => {
-      let proofsTree: Tree | null = null
-      // Keep large search traces out of the replay scope. Prior obligations are
-      // hints only, and the single final certificate still checks the whole list.
-      if (hasExplicit || (link && useScope && rawEntries && rawEntries.length > 1)) {
-        const pfs: Tree[] = []
-        for (let i = 0; i < rawEntries!.length; i++) {
-          const ep = explicitProofs?.[i]
-          if (ep != null) {
-            pfs.push(ep)
-          } else {
-            const e = rawEntries![i]!
+    // Share the search memo across adjacent entries, releasing large traces
+    // before replay. Only proofs survive, never assumptions supplied by search.
+    const synthesize = (): Tree | undefined => {
+      const keep: Tree[] = []
+      if (useScope) scoped.beginScope!()
+      try {
+        if (!rawEntries || !(hasExplicit || (link && useScope && rawEntries.length > 1))) {
+          const c = elab.cs.classify?.(search(entriesList))
+          if (c?.tag !== "stem") {
+            if (rawEntries?.length === 1) link?.fail?.(0)
+            return
+          }
+          keep.push(c.child)
+          return c.child
+        }
+        const liveNodes = () => {
+          const stats = scoped.stats?.()
+          return stats ? stats.nodes - stats.free : 0
+        }
+        let startNodes = liveNodes()
+        for (const [i, e] of rawEntries.entries()) {
+          let pf = explicitProofs?.[i]
+          if (pf == null) {
             const start = profile ? performance.now() : 0
             const single = elab.cs.fork(elab.cs.fork(stringToTree(e.name), elab.cs.fork(e.ty, e.val)), okTT)
-            let oneOpt: Tree = okTT
-            if (useScope) {
-              scoped.beginScope!()
-              try {
-                oneOpt = search(single, i)
-              } finally {
-                clearSessionHashMemo(elab.cs)
-                scoped.endScope!([oneOpt])
-              }
-            } else {
-              oneOpt = search(single, i)
-            }
-            const oc = elab.cs.classify?.(oneOpt)
+            const oc = elab.cs.classify?.(search(single))
             if (profile) process.stderr.write(`[search] ${((performance.now() - start) / 1000).toFixed(2)}s ${e.name} (${oc?.tag === "stem" ? "ok" : "FAIL"})\n`)
-            const listCls = oc?.tag === "stem" ? elab.cs.classify?.(oc.child) : undefined
-            if (listCls?.tag !== "fork") {
-              link?.fail?.(i)
-              return elab.cs.stem(okTT)
-            }
-            pfs.push(listCls.left)
+            const list = oc?.tag === "stem" ? elab.cs.classify?.(oc.child) : undefined
+            if (list?.tag !== "fork") {
+              if (!link?.fail) return
+              // Continue diagnostics without assuming a rejected entry.
+              link.fail(i)
+            } else pf = list.left
           }
-        }
-        proofsTree = pfs.reduceRight<Tree>((acc, h) => elab.cs.fork(h, acc), okTT)
-      } else {
-        let certOpt: Tree = okTT
-        if (useScope) {
-          scoped.beginScope!()
-          try {
-            certOpt = search(entriesList)
-          } finally {
+          if (pf != null) {
+            keep.push(pf)
+            if (link) prior = elab.cs.fork(elab.cs.fork(e.ty, e.val), prior)
+          }
+          if (useScope && i + 1 < rawEntries.length && liveNodes() - startNodes > 1_500_000) {
             clearSessionHashMemo(elab.cs)
-            scoped.endScope!([certOpt])
+            scoped.endScope!([...keep, prior])
+            scoped.beginScope!()
+            startNodes = liveNodes()
           }
-        } else {
-          certOpt = search(entriesList)
         }
-        const c = elab.cs.classify?.(certOpt)
-        if (!c || c.tag !== "stem") return elab.cs.stem(okTT) // cert-gen failed -> false
-        proofsTree = c.child
+        if (keep.length !== rawEntries.length) return
+        const proofs = keep.reduceRight<Tree>((acc, h) => elab.cs.fork(h, acc), okTT)
+        keep.push(proofs)
+        return proofs
+      } finally {
+        if (useScope) {
+          clearSessionHashMemo(elab.cs)
+          scoped.endScope!(keep)
+        }
       }
+    }
+    const runUnscoped = (): Tree => {
+      const proofsTree = synthesize()
+      if (proofsTree == null) return elab.cs.stem(okTT)
       if (link) {
         certificate = elab.cs.fork(rowTree, elab.cs.fork(link.edges, elab.cs.fork(entriesList, proofsTree)))
         link.save(certificate)
@@ -1606,10 +1615,13 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           const chain = linked ? [effRootHash!, locks!.defs.check_mod, effPinnedStack!.stackHash] : [effRootHash!, effPinnedStack!.stackHash]
           const vKey = computeVerifyKey(elab.cs, linked ? modRoot! : cmFormers.seedEffRoot!,
             linked ? elab.cs.fork(rowTree, elab.cs.fork(edges, argsTree)) : argsTree, seedEntries, okTT)
-          let failedSearch: number | undefined
+          const failedSearch = new Set<number>()
           const cert = linked ? moduleCertificate(elab.cs, label) : undefined
           const verify = () => verifyViaEffRoot(cmFormers!, effStackTree!, rowTree, dTree, fTree, seedEntries, okTT,
-            explicitProofs, checkedEntries, cert && { edges, save: cert.save, fail(i) { failedSearch = i } })
+            explicitProofs, checkedEntries, cert && {
+              edges, save: cert.save,
+              fail(i) { failedSearch.add(i); cert.fail(checkedEntries[i]!.name) },
+            })
           if (cert) {
             const certificate = cert.get
             for (const [index, e] of checkedEntries.entries()) {
@@ -1987,15 +1999,25 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
   // buildBaseRequest: the base request record (`base v` in surface.disp) — public,
   // non-param. Shared by declareBinding (which may wrap it in a head decorator)
   // and the open splice's guard consult. Null when the kernel isn't in scope.
-  function buildBaseRequest(valueTree: Tree | null, typeTree: Tree | null): Tree | null {
+  function buildBaseRequest(valueTree: Tree | null, typeTree: Tree | null, incumbent?: ScopeEntry): Tree | null {
     const S = elab.cs
     const mkr = lookupEntry("make_record")?.tree, lc = lookupEntry("list_const")?.tree
     const ff = lookupEntry("false")?.tree
     if (!mkr || !lc || !ff) return null
     const opt = (x: Tree | null): Tree => (x == null ? S.leaf() : S.stem(x))
     const consList = (xs: Tree[]): Tree => xs.reduceRight<Tree>((acc, h) => S.fork(h, acc), S.leaf())
-    const names = consList(["value", "ty", "guard", "private", "param"].map(stringToTree))
-    const payload = consList([opt(valueTree), opt(typeTree), S.leaf(), ff, ff].map(v => S.apply(lc, v, B())))
+    const keys = ["value", "ty", "guard", "private", "param"]
+    const values = [opt(valueTree), opt(typeTree), S.leaf(), ff, ff]
+    // Only the incumbent can authorize a rebind. Give it selected import proofs
+    // and preceding local annotations, never assumptions about unchecked values.
+    if (incumbent?.guard && referenced) {
+      if (incumbent.checkedExport) referenced.add(incumbent.checkedExport)
+      const locals = (currentLetAnns ?? []).map(e => S.fork(stringToTree(e.name), S.fork(e.ty, e.val)))
+      keys.push("context")
+      values.push(S.fork(importEdges(referenced), consList(locals)))
+    }
+    const names = consList(keys.map(stringToTree))
+    const payload = consList(values.map(v => S.apply(lc, v, B())))
     return S.apply(S.apply(mkr, names, B()), payload, B())
   }
 
@@ -2101,7 +2123,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     // The base request is public and non-param (`private := false; param := false`),
     // matching `base(v)` in surface.disp; privacy and param are the head's job (the
     // `let` and `given` decorators set them).
-    const base = buildBaseRequest(valueTree, typeTree)
+    const base = buildBaseRequest(valueTree, typeTree, existing)
     if (!tt || !g || base == null)
       throw new Error(`declaration of '${name}': guarded declarations need the kernel prelude in scope`)
     let request = base
@@ -2934,13 +2956,12 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           univH: extractWaitHandler(elab.cs, p.formers.univFn, 1),
           wH: extractWaitHandler(elab.cs, p.formers.wFn, 2),
         } : undefined
-        // A failed per-entry search ran with imports and earlier lemmas.
-        // Earlier searches succeeded in context. Only the unvisited suffix
-        // still needs individual diagnostics after the first failed search.
+        // Search already tested each entry with imports and earlier lemmas.
+        // Standalone checks can misdiagnose missing hints.
         for (const [i, e] of p.entries.entries()) {
-          if (p.failedSearch != null && i < p.failedSearch) continue
+          if (p.failedSearch?.size && !p.failedSearch.has(i)) continue
           const one = elab.cs.fork(elab.cs.fork(stringToTree(e.name), elab.cs.fork(e.ty, e.val)), elab.cs.leaf())
-          const v = p.failedSearch === i ? p.verdict : p.directOne(one)
+          const v = p.failedSearch?.size ? p.verdict : p.directOne(one)
           if (!elab.cs.equal!(v, p.okTT)) {
             bad.push(`${e.name} (${explainCoreFailure(elab.cs, e.ty, e.val, 6, diagFormers)})`)
           }

@@ -148,7 +148,7 @@ impl Ty {
 			else if let Stem(k)        = Ty.univ_level(env, tv)         { env.push_fact(Layer.LUniv(vv, k)) }
 			else if let Stem((A, B))   = Ty.wait_pair(env, W_h, tv)     { env.push_fact(Layer.LW(vv, A, B)) }
 			else if (Ty.is_pred(tv)) {
-				if (v_k_shaped(tv) && v_right(tv) == v_false) { cons(Layer.LPruned, env) }
+				if (v_k_shaped(tv) && v_right(tv) == v_false) { env.with_pruned(true) }
 				else if (v_k_shaped(tv) && v_right(tv) == v_true) { env }
 				else { env.push_pred(vv, tv) }
 			}
@@ -260,7 +260,7 @@ impl Ops {
 				go(Req.new(ctx.with_env(ctx.env.push_neq(a, b)), goal, k.snd))
 			},
 			PureOp.Cut(T_cut, v_cut, pf_cut) =>
-				go(Req.new(Ctx.new(empty_env, 0), Goal.new(Mach.MDone(v_conc(T_cut)), Mach.MDone(v_conc(v_cut))), pf_cut)) &&
+				go(Req.new(ctx, Goal.new(Mach.MDone(v_conc(T_cut)), Mach.MDone(v_conc(v_cut))), pf_cut)) &&
 				go(Req.new(ctx.with_env(Ty.assume_verified(ctx.env, T_cut, v_cut)), goal, k)),
 			PureOp.StepGoal(st_t, st_v) =>
 				go(Req.new(ctx, Goal.new(
@@ -338,7 +338,7 @@ impl Ops {
 				let handle := Env.resolve(ctx.env, handle0)
 				if let Stem((A, fam)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
 					if let Stem((_, orig)) = Env.rec_guard(ctx.env, handle) {
-						let impl_v := if let Stem(g) = env_lookup_tagged(ctx.env, ENV_EQ, handle) { g } else { handle }
+						let impl_v := if let Stem(g) = env_lookup_tagged(ctx.env.eqs, ENV_EQ, handle) { g } else { handle }
 						if let Stem(vv_chk) = eval_mach(ctx.env, steps, unfold_fix_app(impl_v, orig)) {
 							check_eq_go(ctx.env, vv, vv_chk) == EQ_YES && {
 								let r := ctx.next
@@ -395,7 +395,7 @@ impl Ops {
 				let x := Env.resolve(ctx.env, x0)
 				if let Stem(((A, fam), (parent, B))) = Env.wrec(ctx.env, f) {
 					if let Val.VSym(x_id) = x {
-						Nat(x_id) && nat_lt(x_id, ctx.next) && env_w_desc(ctx.env, f, B, x_id, parent) &&
+						Nat(x_id) && nat_lt(x_id, ctx.next) && env_w_desc(ctx.env.facts, f, B, x_id, parent) &&
 						Ops.fn_call(go, ctx, goal, f, A, fam, x, steps, pf_x, k)
 					} else { false }
 				} else if let Val.VSym(f_id) = f {
@@ -453,7 +453,9 @@ rec stack_caps := {row} =>
 
 stack_of_row := {row} => h_pure(stack_caps(row))
 
-/// Continuations live on the right. Cut and application premises live in the operation.
+/// Invariant: continuations are k or a field of its pair/triple. Every other
+/// premise is a left child on the operation's right spine. Keep new op layouts
+/// in this form: eff_engine descends right until the requested left child matches.
 proof_child := {k, go, go_op, req} => {
 	let sub := Req.pf(req)
 	if (sub == k || sub == k.fst || sub == k.snd || sub == k.snd.fst || sub == k.snd.snd) { go(req) }
@@ -508,10 +510,10 @@ rec row_subset := {row, allowed} =>
 /// Use the same five disjoint prisms as stack_of_row. No user handler is executable here.
 module_handler := {row, go, frame} => {
 	let op := Frame.op(frame)
-	if ((is_stem(proj_pi(op)) && not(row_has(row, Cap.Pi))) ||
+	if (row != ROW_FULL && ((is_stem(proj_pi(op)) && not(row_has(row, Cap.Pi))) ||
 		(is_stem(proj_univ(op)) && not(row_has(row, Cap.Univ))) ||
 		(is_stem(proj_ind(op)) && not(row_has(row, Cap.Ind))) ||
-		(is_stem(proj_w(op)) && not(row_has(row, Cap.W)))) { false }
+		(is_stem(proj_w(op)) && not(row_has(row, Cap.W))))) { false }
 	else { H_FULL(go, frame) }
 }
 
@@ -534,13 +536,14 @@ rec import_entries := {idxs, entries, env} =>
 
 /// A single structural fold over Mod, its body, the import list and each edge.
 /// At a dependency root the state is always leaf, independent of the caller.
-rec mod_walk := {node, state} =>
+/// Curry this state first so every import calls the same closed function on dep.
+rec mod_walk := {state, node} =>
 	if (is_leaf(state)) {
-		is_fork(node) && row_subset(node.fst, ROW_FULL) && mod_walk(node.snd, t(node.fst))
+		is_fork(node) && row_subset(node.fst, ROW_FULL) && mod_walk(t(node.fst), node.snd)
 	}
 	else if let Stem(row) = state {
 		is_fork(node) && is_fork(node.snd) &&
-		if let Stem(env) = mod_walk(node.fst, pair(true, pair(row, empty_env))) {
+		if let Stem(env) = mod_walk(pair(true, pair(row, empty_env)), node.fst) {
 			check_module_go(module_handler(row), node.snd.fst, env, node.snd.snd)
 		} else { false }
 	}
@@ -550,17 +553,17 @@ rec mod_walk := {node, state} =>
 			match node {
 				Leaf => t(env),
 				Fork(edge, rest) =>
-					if let Stem(env1) = mod_walk(edge, pair(false, pair(row, env))) {
-						mod_walk(rest, pair(true, pair(row, env1)))
+					if let Stem(env1) = mod_walk(pair(false, pair(row, env)), edge) {
+						mod_walk(pair(true, pair(row, env1)), rest)
 					} else { t },
 				_ => t,
 			}
 		}
 		else if let Fork(dep, idxs) = node {
-			if (row_subset(Mod.row(dep), row) && mod_walk(dep, t)) {
+			if (row_subset(Mod.row(dep), row) && mod_walk(t, dep)) {
 				import_entries(idxs, Mod.entries(dep), env)
 			} else { t }
 		} else { t }
 	}
 
-check_mod := {m} => mod_walk(m, t)
+check_mod := {m} => mod_walk(t, m)

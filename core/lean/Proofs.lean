@@ -242,7 +242,7 @@ theorem no_eff_pure_proved :
     (check_eff_eval hh1 hh2 hev).symm
   unfold check_eff_m tEffPure at hm
   rw [eff_engine_m] at hm
-  simp only [pair_fst_m, pair_snd_m, triT, tree_eq_refl, env_pruned_m, selT] at hm
+  simp only [pair_fst_m, pair_snd_m, triT, tree_eq_refl, selT] at hm
   exact Tree.noConfusion hm
 
 -- ================================================================
@@ -417,14 +417,14 @@ private theorem import_entries_ok {N : Nat} {es : Tree} (ok : EntriesOk N es) :
 
 private def ImportsOk (N : Nat) (node flag : Tree) : Prop :=
   ∀ row env, EnvSat [] N env →
-    is_stem_m (mod_walk_m node (Tree.fork flag (Tree.fork row env))) = Tree.leaf →
-    EnvSat [] N (pair_fst_m (mod_walk_m node (Tree.fork flag (Tree.fork row env))))
+    is_stem_m (mod_walk_m (Tree.fork flag (Tree.fork row env)) node) = Tree.leaf →
+    EnvSat [] N (pair_fst_m (mod_walk_m (Tree.fork flag (Tree.fork row env)) node))
 
 -- Simultaneous induction over modules, their bodies, import lists and import edges.
 private theorem mod_walk_ok (node : Tree) (N : Nat) (bound : proofSize node ≤ N) :
-    (mod_walk_m node Tree.leaf = Tree.leaf →
+    (mod_walk_m Tree.leaf node = Tree.leaf →
       EntriesOk N (pair_fst_m (pair_snd_m (pair_snd_m node)))) ∧
-    (∀ row, mod_walk_m node (Tree.stem row) = Tree.leaf →
+    (∀ row, mod_walk_m (Tree.stem row) node = Tree.leaf →
       EntriesOk N (pair_fst_m (pair_snd_m node))) ∧
     ImportsOk N node Tree.leaf ∧ ImportsOk N node (Tree.stem Tree.leaf) := by
   induction node with

@@ -72,7 +72,6 @@ export const FAST_CACHE_X86_PIPELINE_FILES: readonly string[] = [
 /// Cert-generator source files hashed into `inputs.autoSourceSha256`.
 export const FAST_CACHE_AUTO_FILES: readonly string[] = [
   "lib/theories/auto.disp",
-  "lib/opt/env_kernel.disp",
   "lib/theories/tactics.disp",
 ]
 
@@ -112,11 +111,6 @@ export const FAST_BUNDLE_TARGETS: readonly FastBundleTargetGroup[] = [
       "check_module_eff",
       "check_mod",
     ],
-  },
-  {
-    file: "lib/opt/env_kernel.disp",
-    raw: true,
-    names: ["env_project", "bucket_lookup", "bucket_eq", "bucket_step", "bucket_steps", "K_env"],
   },
   {
     file: "lib/theories/auto.disp",

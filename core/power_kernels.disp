@@ -163,7 +163,7 @@ rec strip_ext_list := {xs} =>
 		_ => nil,
 	}
 
-strip_ext_env := {env} => strip_ext_list(env)
+strip_ext_env := {env} => env.with_facts(strip_ext_list(env.facts))
 
 /// Extend `env` with `u : tv0`, handling extension universes, abstract extension vars, and core types
 ext_assume := {env, tv0, u} =>
@@ -171,7 +171,7 @@ ext_assume := {env, tv0, u} =>
 	else {
 		let tv := Env.resolve(env, tv0)
 		if let Val.VSym(x) = tv {
-			if (is_stem(env_lookup_tagged(env, EXT_L_UNIV, x))) {
+			if (is_stem(env_lookup_tagged(env.facts, EXT_L_UNIV, x))) {
 				env.push_fact(pair(EXT_L_ABS, pair(u, x)))
 			} else { Ty.assume(env, tv, u) }
 		}
@@ -206,7 +206,7 @@ ext_univ_closure := {go, ctx, U_v, vv, sub, k} =>
 		if let Stem((A, fam)) = Ty.wait_pair(ctx.env, W_h, vv) { ext_univ_fam(go, ctx, U_v, A, fam, k) } else { false }
 	}
 	else if (sub == SUB_VAR) {
-		if let Val.VSym(y) = vv { env_has_pair(ctx.env, EXT_L_UNIV, y, U_v) } else { false }
+		if let Val.VSym(y) = vv { env_has_pair(ctx.env.facts, EXT_L_UNIV, y, U_v) } else { false }
 	}
 	else { false }
 
@@ -219,7 +219,7 @@ ext_pi_intro_step := {go, ctx, tv, vv, u_ok, k} =>
 			let env1 := ctx.env.push_fact(pair(EXT_L_UNIV, pair(u, A)))
 			go(Req.new(Ctx.new(env1, succ(u)), Goal.new(Mach.MRun(fam, v_sym(u), nil), Mach.MRun(vv, v_sym(u), nil)), k))
 		} else if let Val.VSym(x) = A {
-			if (is_stem(env_lookup_tagged(ctx.env, EXT_L_UNIV, x))) {
+			if (is_stem(env_lookup_tagged(ctx.env.facts, EXT_L_UNIV, x))) {
 				let u := ctx.next
 				let env1 := ctx.env.push_fact(pair(EXT_L_ABS, pair(u, x)))
 				go(Req.new(Ctx.new(env1, succ(u)), Goal.new(Mach.MRun(fam, v_sym(u), nil), Mach.MRun(vv, v_sym(u), nil)), k))
@@ -230,8 +230,8 @@ ext_pi_intro_step := {go, ctx, tv, vv, u_ok, k} =>
 /// Check an abstract variable `y : X` where `X : U` and `y : X` are in `ctx.env`
 ext_abs_var := {ctx, tv, vv} =>
 	if let Val.VSym(x) = tv {
-		if (is_stem(env_lookup_tagged(ctx.env, EXT_L_UNIV, x))) {
-			if let Val.VSym(y) = vv { env_has_pair(ctx.env, EXT_L_ABS, y, x) } else { false }
+		if (is_stem(env_lookup_tagged(ctx.env.facts, EXT_L_UNIV, x))) {
+			if let Val.VSym(y) = vv { env_has_pair(ctx.env.facts, EXT_L_ABS, y, x) } else { false }
 		} else { false }
 	} else { false }
 
@@ -368,7 +368,7 @@ step_impred := {go, frame} => {
 					if let Stem((A, fam)) = Ty.wait_pair(ctx.env, Sigma_h, vv) { ext_univ_fam(go, ctx, tv, A, fam, k) } else { false }
 				}
 				else if (sub == SUB_VAR) {
-					if let Val.VSym(y) = vv { env_has_pair(ctx.env, EXT_L_UNIV, y, tv) } else { false }
+					if let Val.VSym(y) = vv { env_has_pair(ctx.env.facts, EXT_L_UNIV, y, tv) } else { false }
 				}
 				else if (sub == SUB_FORALL_IP) {
 					// True impredicative dependent quantification: `Pi(A, fam) : IProp` for ANY
@@ -380,7 +380,7 @@ step_impred := {go, frame} => {
 							is_upto_iprop_v(ctx.env, A) ||
 							Ty.is_pred(A) ||
 							(if let Val.VSym(x) = A {
-								is_stem(env_lookup_tagged(ctx.env, EXT_L_UNIV, x)) || is_stem(Env.univ(ctx.env, A))
+								is_stem(env_lookup_tagged(ctx.env.facts, EXT_L_UNIV, x)) || is_stem(Env.univ(ctx.env, A))
 							} else { false })
 						dom_ok && {
 							let u_ty := Mach.MDone(tv)

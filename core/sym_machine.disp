@@ -106,13 +106,13 @@ raw v_teq_lhs := {v} =>
 		if (fn == v_conc(tree_eq)) { t(lhs) } else { t }
 	} else { t }
 
-// ---- 2. Flat Assumption Environment (`Env` & `Layer`) ----
+// ---- 2. Bucketed Assumption Environment (`Env` & `Layer`) ----
 
 raw export Record.new("Sig",   { dom : Val, fam : Val })
 raw export Record.new("WOrig", { parent : Nat, pos : Val })
 
-let Env := List(Tree)
-raw empty_env : Env := nil
+raw export Record.new("Env", { pruned : Bool, subst : Tree, memo : Tree, pred : Tree, eqs : Tree, facts : Tree })
+raw empty_env : Env := Env.new(false, nil, nil, nil, nil, nil)
 
 raw export Enum.new("Layer", <
 	LPruned,                                                    // 0:  contradiction sentinel
@@ -150,10 +150,7 @@ raw ENV_WREC   := Layer.LWRec(v_leaf, Sig.new(v_leaf, v_leaf), WOrig.new(0, v_le
 raw ENV_WF     := Layer.LWF(0, 0, v_leaf, Sig.new(v_leaf, v_leaf)).fst
 raw ENV_SIGSND := Layer.LSigSnd(v_leaf, v_leaf, v_leaf).fst
 
-raw rec env_pruned := {env} =>
-	if (is_nil(env)) { false }
-	else if (env.fst == Layer.LPruned) { true }
-	else { env_pruned(env.snd) }
+raw env_pruned := {env} => env.pruned
 
 raw rec env_lookup_tagged := {xs, tag, key} =>
 	if (is_nil(xs)) { t }
@@ -165,25 +162,8 @@ raw rec env_has_pair := {xs, tag, k1, k2} =>
 	else if (xs.fst.fst == tag && xs.fst.snd.fst == k1 && xs.fst.snd.snd == k2) { true }
 	else { env_has_pair(xs.snd, tag, k1, k2) }
 
-raw rec env_has_eq := {xs, a, b} =>
-	match xs {
-		Leaf => false,
-		Fork(hd, tl) =>
-			if let Layer.LEq(x, y) = hd {
-				if ((x == a && y == b) || (x == b && y == a)) { true } else { env_has_eq(tl, a, b) }
-			} else { env_has_eq(tl, a, b) },
-		_ => false,
-	}
-
-raw rec env_has_neq := {xs, a, b} =>
-	match xs {
-		Leaf => false,
-		Fork(hd, tl) =>
-			if let Layer.LNeq(x, y) = hd {
-				if ((x == a && y == b) || (x == b && y == a)) { true } else { env_has_neq(tl, a, b) }
-			} else { env_has_neq(tl, a, b) },
-		_ => false,
-	}
+raw env_has_eq := {xs, a, b} => env_has_pair(xs, ENV_EQ, a, b) || env_has_pair(xs, ENV_EQ, b, a)
+raw env_has_neq := {xs, a, b} => env_has_pair(xs, ENV_NEQ, a, b) || env_has_pair(xs, ENV_NEQ, b, a)
 
 raw rec env_w_desc := {xs, f, B, child, parent} =>
 	match xs {
@@ -200,22 +180,13 @@ raw rec env_w_desc := {xs, f, B, child, parent} =>
 		_ => false,
 	}
 
-/// Substitutions see only the older tail, even on malformed cyclic inputs.
-raw rec resolve_prior := {env, v} =>
-	if let Val.VSym(u) = v {
-		if let Fork(hd, tl) = env {
-			if (hd.fst == ENV_SUBST && hd.snd.fst == u) { resolve_prior(tl, hd.snd.snd) }
-			else { resolve_prior(tl, v) }
-		} else { v }
-	} else { v }
-
 /// A later split can refine an atom already present in an older fact.
 /// Fold the tail first and chase every newly selected RHS only through that tail.
 raw rec resolve_head := {env, v} =>
 	if (is_fork(env) && v_is_sym(v)) {
 		let w := resolve_head(env.snd, v)
 		let hd := env.fst
-		if (hd.fst == ENV_SUBST && w == v_sym(hd.snd.fst)) { resolve_prior(env.snd, hd.snd.snd) }
+		if (hd.fst == ENV_SUBST && w == v_sym(hd.snd.fst)) { resolve_head(env.snd, hd.snd.snd) }
 		else { w }
 	} else { v }
 
@@ -242,11 +213,12 @@ raw rec subst_val := {shape, u, rhs, v} =>
 		_ => v,
 	} }
 
+/// Splits introduce fresh children. Equality insertion normalizes both sides first.
 raw rec deep_resolve := {env, v} =>
 	if (v_is_conc(v)) { v }
 	else if let Fork(hd, tl) = env {
 		let w := deep_resolve(tl, v)
-		if (hd.fst == ENV_SUBST) { subst_val(val_shape(w, false), hd.snd.fst, deep_resolve(tl, hd.snd.snd), w) }
+		if (hd.fst == ENV_SUBST) { subst_val(val_shape(w, false), hd.snd.fst, hd.snd.snd, w) }
 		else { w }
 	} else { v }
 
@@ -295,9 +267,9 @@ raw check_eq_go := {env, a0, b0} =>
 	if (a0 == b0) { EQ_YES }
 	else if (v_is_conc(a0) && v_is_conc(b0)) { EQ_NO }
 	else {
-		let a := deep_resolve(env, a0)
-		let b := deep_resolve(env, b0)
-		compare_val(val_shape(a, false), env, a, b)
+		let a := deep_resolve(env.subst, a0)
+		let b := deep_resolve(env.subst, b0)
+		compare_val(val_shape(a, false), env.eqs, a, b)
 	}
 
 raw rec env_lookup_memo := {cur, full_env, f, x} =>
@@ -314,12 +286,12 @@ raw rec env_lookup_memo := {cur, full_env, f, x} =>
 	}
 
 raw is_opaque_sym := {env, u} =>
-	is_stem(env_lookup_tagged(env, ENV_UNIV, v_sym(u))) ||
-	is_stem(env_lookup_tagged(env, ENV_ABS, u)) ||
-	is_stem(env_lookup_tagged(env, ENV_PI, v_sym(u)))
+	is_stem(env_lookup_tagged(env.facts, ENV_UNIV, v_sym(u))) ||
+	is_stem(env_lookup_tagged(env.facts, ENV_ABS, u)) ||
+	is_stem(env_lookup_tagged(env.facts, ENV_PI, v_sym(u)))
 
 raw v_is_opaque := {env, v0} =>
-	if let Val.VSym(u) = resolve_head(env, v0) { is_opaque_sym(env, u) } else { false }
+	if let Val.VSym(u) = resolve_head(env.subst, v0) { is_opaque_sym(env, u) } else { false }
 
 // ---- 3. Generic Symbolic Machine (`MFrame`, `Mach`, `AppRule`) ----
 
@@ -395,10 +367,10 @@ raw m_step_core := {f, x, st} => m_step_core_go(false, f, x, st)
 raw m_step_env := {env, pause_fix, m} =>
 	match m {
 		Mach.MRun(f0, x0, st) => {
-			let f := resolve_head(env, f0)
-			let x := resolve_head(env, x0)
-			if let Stem(mh) = env_lookup_memo(env, env, f, x) { m_deliver_go(st, pause_fix, v_sym(mh)) }
-			else if (env_has_pair(env, ENV_PRED, x, f)) { m_deliver_go(st, pause_fix, v_true) }
+			let f := resolve_head(env.subst, f0)
+			let x := resolve_head(env.subst, x0)
+			if let Stem(mh) = env_lookup_memo(env.memo, env, f, x) { m_deliver_go(st, pause_fix, v_sym(mh)) }
+			else if (env_has_pair(env.pred, ENV_PRED, x, f)) { m_deliver_go(st, pause_fix, v_true) }
 			else if (v_is_leaf(f)) { m_deliver_go(st, pause_fix, v_stem(x)) }
 			else if (v_is_stem(f)) { m_deliver_go(st, pause_fix, v_fork(v_child(f), x)) }
 			else if (v_k_shaped(f)) { m_deliver_go(st, pause_fix, v_right(f)) }
@@ -433,13 +405,13 @@ raw m_resume := {m} =>
 /// Step a `Mach` to a resolved `Val` (`Some(v)` or `None`)
 raw eval_mach := {env, steps, m0} =>
 	match m_steps_env(env, false, steps, m_resume(m0)) {
-		Mach.MDone(v) => t(resolve_head(env, v)),
+		Mach.MDone(v) => t(resolve_head(env.subst, v)),
 		_ => t,
 	}
 
 /// Step `P(u)` without short-circuiting on `LPred(u, P)` at step 0
 raw m_steps_hyp := {env, pause_fix, steps, P, u} =>
-	m_steps_env(env, pause_fix, steps, m_step_core_go(pause_fix, resolve_head(env, P), resolve_head(env, v_sym(u)), nil))
+	m_steps_env(env, pause_fix, steps, m_step_core_go(pause_fix, resolve_head(env.subst, P), resolve_head(env.subst, v_sym(u)), nil))
 
 raw export Record.new("Ctx",   { env : Env, next : Nat })
 raw export Record.new("Goal",  { ty : Mach, val : Mach })
@@ -458,18 +430,18 @@ raw rec wf_shape := {shape, nx, v} =>
 raw v_wf := {nx, v} => wf_shape(val_shape(v, false), nx, v)
 
 raw assume_eq_pair := {env, a0, b0} => {
-	let a := resolve_head(env, a0)
-	let b := resolve_head(env, b0)
-	if (check_eq_go(env, a, b) == EQ_NO) { cons(Layer.LPruned, env) }
+	let a := deep_resolve(env.subst, a0)
+	let b := deep_resolve(env.subst, b0)
+	if (check_eq_go(env, a, b) == EQ_NO) { env.with_pruned(true) }
 	else if (a == b) { env }
 	else {
-		let env1 := cons(Layer.LEq(a, b), env)
+		let env1 := env.with_eqs(cons(Layer.LEq(a, b), env.eqs))
 		if let Val.VSym(u) = a {
-			if (not(v_subterm_eq(a, b))) { cons(Layer.LSubst(u, b), env1) }
+			if (not(v_subterm_eq(a, b))) { env1.with_subst(cons(Layer.LSubst(u, b), env1.subst)) }
 			else { env1 }
 		}
 		else if let Val.VSym(u) = b {
-			if (not(v_subterm_eq(b, a))) { cons(Layer.LSubst(u, a), env1) }
+			if (not(v_subterm_eq(b, a))) { env1.with_subst(cons(Layer.LSubst(u, a), env1.subst)) }
 			else { env1 }
 		}
 		else { env1 }
@@ -478,7 +450,7 @@ raw assume_eq_pair := {env, a0, b0} => {
 
 raw learn_stuck := {env, q, w} =>
 	if let Stem(lhs) = v_teq_lhs(q) { assume_eq_pair(env, lhs, w) }
-	else if let Val.VSym(u) = w { cons(Layer.LPred(v_sym(u), q), env) }
+	else if let Val.VSym(u) = w { env.with_pred(cons(Layer.LPred(v_sym(u), q), env.pred)) }
 	else { env }
 
 /// Ergonomic inlined helpers on `Ctx` and `Env` (zero extra lifted defs)
@@ -487,24 +459,24 @@ raw impl Ctx {
 }
 
 raw impl Env {
-	resolve    :: {env : Env, v : Val} -> Val :=> resolve_head(env, v)
-	deep_val   :: {env : Env, v : Val} -> Val :=> deep_resolve(env, v)
-	push_subst :: {env : Env, u : Nat, v : Val} -> Env :=> cons(Layer.LSubst(u, v), env)
-	push_memo  :: {env : Env, k : Tree, r : Nat} -> Env :=> cons(Layer.LMemo(k, r), env)
-	push_pred  :: {env : Env, k : Val, P : Val} -> Env :=> cons(Layer.LPred(k, P), env)
-	push_eq    :: {env : Env, a : Val, b : Val} -> Env :=> cons(Layer.LEq(a, b), env)
-	push_neq   :: {env : Env, a : Val, b : Val} -> Env :=> cons(Layer.LNeq(a, b), env)
-	push_fact  :: {env : Env, l : Layer} -> Env        :=> cons(l, env)
-	sigma      :: {env : Env, v : Val} -> Tree         :=> env_lookup_tagged(env, ENV_SIGMA, v)
-	sigsnd     :: {env : Env, v : Val} -> Tree         :=> env_lookup_tagged(env, ENV_SIGSND, v)
-	pi         :: {env : Env, f : Val} -> Tree         :=> env_lookup_tagged(env, ENV_PI, f)
-	rec_guard  :: {env : Env, f : Val} -> Tree         :=> env_lookup_tagged(env, ENV_REC, f)
-	univ       :: {env : Env, v : Val} -> Tree         :=> env_lookup_tagged(env, ENV_UNIV, v)
-	w          :: {env : Env, v : Val} -> Tree         :=> env_lookup_tagged(env, ENV_W, v)
-	wrec       :: {env : Env, f : Val} -> Tree         :=> env_lookup_tagged(env, ENV_WREC, f)
-	wf_fn      :: {env : Env, u : Nat} -> Tree         :=> env_lookup_tagged(env, ENV_WF, u)
-	has_pred   :: {env : Env, v : Val, P : Val} -> Bool :=> env_has_pair(env, ENV_PRED, v, P)
-	has_abs    :: {env : Env, u : Nat, X : Nat} -> Bool :=> env_has_pair(env, ENV_ABS, u, X)
+	resolve    :: {env : Env, v : Val} -> Val :=> resolve_head(env.subst, v)
+	deep_val   :: {env : Env, v : Val} -> Val :=> deep_resolve(env.subst, v)
+	push_subst :: {env : Env, u : Nat, v : Val} -> Env :=> env.with_subst(cons(Layer.LSubst(u, v), env.subst))
+	push_memo  :: {env : Env, k : Tree, r : Nat} -> Env :=> env.with_memo(cons(Layer.LMemo(k, r), env.memo))
+	push_pred  :: {env : Env, k : Val, P : Val} -> Env :=> env.with_pred(cons(Layer.LPred(k, P), env.pred))
+	push_eq    :: {env : Env, a : Val, b : Val} -> Env :=> env.with_eqs(cons(Layer.LEq(a, b), env.eqs))
+	push_neq   :: {env : Env, a : Val, b : Val} -> Env :=> env.with_eqs(cons(Layer.LNeq(a, b), env.eqs))
+	push_fact  :: {env : Env, l : Layer} -> Env        :=> env.with_facts(cons(l, env.facts))
+	sigma      :: {env : Env, v : Val} -> Tree         :=> env_lookup_tagged(env.facts, ENV_SIGMA, v)
+	sigsnd     :: {env : Env, v : Val} -> Tree         :=> env_lookup_tagged(env.facts, ENV_SIGSND, v)
+	pi         :: {env : Env, f : Val} -> Tree         :=> env_lookup_tagged(env.facts, ENV_PI, f)
+	rec_guard  :: {env : Env, f : Val} -> Tree         :=> env_lookup_tagged(env.facts, ENV_REC, f)
+	univ       :: {env : Env, v : Val} -> Tree         :=> env_lookup_tagged(env.facts, ENV_UNIV, v)
+	w          :: {env : Env, v : Val} -> Tree         :=> env_lookup_tagged(env.facts, ENV_W, v)
+	wrec       :: {env : Env, f : Val} -> Tree         :=> env_lookup_tagged(env.facts, ENV_WREC, f)
+	wf_fn      :: {env : Env, u : Nat} -> Tree         :=> env_lookup_tagged(env.facts, ENV_WF, u)
+	has_pred   :: {env : Env, v : Val, P : Val} -> Bool :=> env_has_pair(env.pred, ENV_PRED, v, P)
+	has_abs    :: {env : Env, u : Nat, X : Nat} -> Bool :=> env_has_pair(env.facts, ENV_ABS, u, X)
 }
 
 raw eval_goal := {env, goal, steps} =>
