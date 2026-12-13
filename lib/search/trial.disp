@@ -1,0 +1,146 @@
+// A judge can ask for another search. Only this interpreter hands out trials and reads the clock.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, max-params, max-line-length, prefer-if-let, require-export-annotation)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../record.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../io.disp"
+
+raw let eff_bind := IO.bind
+raw let ten := U64.of_nat(10)
+raw let decimal_limit := U64.divmod_u(U64.max, ten)
+
+raw let rec read_digits := {digits, word} =>
+	if (digits.is_nil) { word }
+	else if (nat_lt(digits.head, 48) || nat_lt(57, digits.head)) { U64.max }
+	else {
+		let digit := U64.of_nat(raw_nat_sub(digits.head, 48))
+		if (U64.lt_u(decimal_limit.fst, word) || word == decimal_limit.fst && U64.lt_u(decimal_limit.snd, digit)) { U64.max }
+		else { read_digits(digits.tail, U64.add(U64.mul(word, ten), digit)) }
+	}
+
+raw let rec write_digits := {word, acc} =>
+	if (U64.is_zero(word)) { if (acc.is_nil) { "0" } else { acc } }
+	else {
+		let (q, r) := U64.divmod_u(word, ten)
+		write_digits(q, cons(raw_nat_add(48, U64.to_nat(r)), acc))
+	}
+
+/// Keep validation separate from prediction. Only the judge can return an admissible answer.
+raw export Record.new("Problem", {
+	propose : Tree,
+	predict : Tree,
+	judge   : Tree
+})
+
+raw export Record.new("Trial", {
+	candidate : Tree,
+	loss      : U64,
+	evidence  : Tree
+})
+
+raw export Record.new("SearchResult", {
+	status    : String,
+	best      : Tree,
+	remaining : Nat,
+	elapsed   : U64,
+	attempts  : List(Tree)
+})
+
+raw impl Cost {
+	// Reserve the largest word for infinity, including arithmetic overflow.
+	parse := {digits} => if (digits.is_nil) { U64.max } else { read_digits(digits, U64.zero) }
+	show := {word} => write_digits(word, [])
+	add := {a, b} => {
+		let (sum, carry) := U64.add_carry(a, b)
+		if (carry) { U64.max } else { sum }
+	}
+	scale := {n, word} =>
+		if (word == U64.max || n == U64.max) { U64.max }
+		else if (U64.is_zero(n)) { U64.zero }
+		else if (U64.lt_u(U64.div_u(U64.max, n), word)) { U64.max }
+		else { U64.mul(n, word) }
+	elapsed := {start, end} =>
+		if (end == U64.max || U64.lt_u(end, start)) { U64.max } else { U64.sub(end, start) }
+	native := IO.perform("Clock", "monotonic_u64", t)
+	now := {
+		digits <- IO.monotonic_ns
+		IO.pure(Cost.parse(digits))
+	}
+}
+
+raw impl Search {
+	accept := {loss, evidence} => IO.pure(("Accept", loss, evidence))
+	reject := {reason} => IO.pure(pair("Reject", reason))
+	ask := {child, resume} => IO.pure(("Ask", child, resume))
+	won := {result} => SearchResult.status(result) == "complete" && is_stem(SearchResult.best(result))
+	winner := {result} => SearchResult.best(result).fst
+}
+
+raw let rec insert := {item, ranked} =>
+	if (ranked.is_nil || nat_le(item.fst, ranked.head.fst)) { cons(item, ranked) }
+	else { cons(ranked.head, insert(item, ranked.tail)) }
+
+raw let rec rank := {predict, xs} =>
+	if (xs.is_nil) { [] }
+	else { insert(pair(predict(xs.head), xs.head), rank(predict, xs.tail)) }
+
+raw let finish := {status, best, fuel, elapsed, attempts} =>
+	IO.pure(SearchResult.new(status, best, fuel, elapsed, raw_rev(attempts)))
+
+raw let rec resolve := {run, fuel, request} =>
+	if (request.fst != "Ask") { IO.pure(pair(fuel, request)) }
+	else if (is_zero(fuel)) { IO.pure(pair(0, pair("Stop", "exhausted"))) }
+	else {
+		let (child, resume) := request.snd
+		result <- run(child, fuel)
+		// Asking repeatedly for a problem with no proposals must still consume fuel.
+		let remaining := SearchResult.remaining(result)
+		let left := if (remaining == fuel) { nat_pred(fuel) } else { remaining }
+		let status := SearchResult.status(result)
+		if (status != "complete") { IO.pure(pair(left, pair("Stop", status))) }
+		else {
+			next <- resume(result)
+			resolve(run, left, next)
+		}
+	}
+
+raw let rec visit := {run, clock, deadline, start, judge, ranked, fuel, best, attempts} => {
+	now <- clock
+	let elapsed := Cost.elapsed(start, now)
+	if (elapsed == U64.max || U64.le_u(deadline, now)) { finish("expired", best, fuel, elapsed, attempts) }
+	else if (ranked.is_nil) { finish("complete", best, fuel, elapsed, attempts) }
+	else if (is_zero(fuel)) { finish("exhausted", best, fuel, elapsed, attempts) }
+	else {
+		let candidate := ranked.head.snd
+		request <- judge(candidate)
+		res <- resolve(run, nat_pred(fuel), request)
+		let (left, answer) := res
+		if (answer.fst == "Stop") {
+			end <- clock
+			finish(answer.snd, best, left, Cost.elapsed(start, end), attempts)
+		} else {
+			let ok := answer.fst == "Accept" && answer.snd.fst != U64.max
+			let loss := if (ok) { answer.snd.fst } else { U64.max }
+			let evidence := if (ok) { answer.snd.snd } else { answer.snd }
+			let trial := Trial.new(candidate, loss, evidence)
+			let better := ok && (not(is_stem(best)) || U64.lt_u(loss, Trial.loss(best.fst)))
+			visit(run, clock, deadline, start, judge, ranked.tail, left, if (better) { t(trial) } else { best }, cons(trial, attempts))
+		}
+	}
+}
+
+raw impl Search {
+	/// Child time and failed proposals count against exactly the same absolute deadline and attempt budget.
+	rec run := {clock, deadline, problem, fuel} => {
+		start <- clock
+		if (U64.le_u(deadline, start)) { finish("expired", t, fuel, U64.zero, []) }
+		else if (is_zero(fuel)) { finish("exhausted", t, fuel, U64.zero, []) }
+		else {
+			let candidates := Problem.propose(problem)(t)
+			let ranked := rank(Problem.predict(problem), candidates)
+			visit(Search.run(clock, deadline), clock, deadline, start, Problem.judge(problem), ranked, fuel, t, [])
+		}
+	}
+}

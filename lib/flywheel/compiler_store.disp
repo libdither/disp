@@ -1,0 +1,129 @@
+// Immutable compiler generations. A manifest names exact inputs, executable and trial evidence.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, max-params, max-line-length, prefer-if-let, require-export-annotation)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../io.disp"
+raw open use raw "../crypto/sha256.disp"
+raw open use raw "archive.disp"
+raw open use raw "elf_audit.disp"
+raw open use raw "policy.disp"
+
+raw let eff_bind := IO.bind
+raw let abi := "disp-linux-x86_64-v2"
+
+raw let trial_valid := {dir, id, parent, hash} =>
+	if (id == "-") { IO.pure(t) } else {
+		contents <- Archive.get(dir, "compiler-trial", id)
+		let rows := Archive.lines(contents)
+		if (nat_lt(raw_len(rows), 4) || rows.head != parent || rows.tail.head != hash ||
+			fw_split_first(raw_nth(rows, 3), 32, []).fst != "promoted") {
+			Archive.fail("unrelated compiler evidence")
+		} else { IO.pure(t) }
+	}
+
+raw let rec less := {x, y} =>
+	if (x.is_nil || y.is_nil) { not(y.is_nil) }
+	else if (x.head == y.head) { less(x.tail, y.tail) }
+	else { nat_lt(x.head, y.head) }
+
+raw let rec merge_names := {xs, ys} =>
+	if (xs.is_nil) { ys }
+	else if (ys.is_nil) { xs }
+	else if (less(xs.head, ys.head)) { cons(xs.head, merge_names(xs.tail, ys)) }
+	else { cons(ys.head, merge_names(xs, ys.tail)) }
+
+raw let rec split_names := {xs, a, b} =>
+	if (xs.is_nil) { pair(a, b) } else { split_names(xs.tail, b, cons(xs.head, a)) }
+
+raw let rec sort_names := {xs} =>
+	if (xs.is_nil || xs.tail.is_nil) { xs }
+	else {
+		let (a, b) := split_names(xs, [], [])
+		merge_names(sort_names(a), sort_names(b))
+	}
+
+raw let rec inputs := {paths, acc} =>
+	if (paths.is_nil) { IO.pure(raw_rev(acc)) }
+	else {
+		hash <- image_digest(paths.head)
+		inputs(paths.tail, cons(raw_str_concat([hash, " ", paths.head]), acc))
+	}
+
+raw let rec cpu_fields := {rows} =>
+	if (rows.is_nil || rows.head.is_nil) { [] }
+	else {
+		let (key, _) := fw_split_first(rows.head, 9, [])
+		let tail := cpu_fields(rows.tail)
+		if (raw_mem(["vendor_id", "cpu family", "model", "stepping", "flags", "microcode"], key)) {
+			cons(rows.head, tail)
+		} else { tail }
+	}
+
+raw impl CompilerStore {
+	executable := {dir, hash} => Archive.path(dir, raw_append("disp-", hash))
+	active := {dir} => Archive.pointer(dir, "compiler-active")
+	rejection := {dir, parent, kind, name} => Archive.path(dir, raw_str_concat(["rejected-", parent, "-", kind, "-", name]))
+
+	sources := {dir, list} => {
+		paths <- list(t)
+		let extra := ["core/kernel.lock.json", "core/power_kernels.lock.json", "scripts/native-view.disp"]
+		rows <- inputs(sort_names(raw_append(extra, paths)), [])
+		Archive.put(dir, "inputs", Archive.text(rows))
+	}
+
+	cpu := {
+		info <- Archive.read("/proc/cpuinfo")
+		let fields := cpu_fields(Archive.lines(info))
+		if (nat_lt(raw_len(fields), 5)) { Archive.fail("incomplete CPU identity") }
+		else { IO.pure(sha256_hex(Archive.text(fields))) }
+	}
+
+	check := {file, digest} => {
+		actual <- image_digest(file)
+		if (actual != digest) { Archive.fail("compiler hash mismatch") } else { IO.pure(t) }
+	}
+
+	/// Persist the executable before creating its manifest. Publication is a separate atomic rename.
+	save := {dir, exe, hash, source, cpu, parent, trial, flags} => {
+		let dest := CompilerStore.executable(dir, hash)
+		exists <- IO.exists(dest)
+		_ <- if (exists) { IO.pure(t) } else {
+			_ <- Archive.check(IO.chmod_exec(exe), "cannot set compiler mode")
+			Archive.check(IO.rename(exe, dest), "cannot store compiler")
+		}
+		_ <- CompilerStore.check(dest, hash)
+		let data := Archive.text(raw_append([abi, hash, source, cpu, parent, trial], flags))
+		Archive.put(dir, "compiler", data)
+	}
+
+	load := {dir, id} => {
+		data <- Archive.get(dir, "compiler", id)
+		let rows := Archive.lines(data)
+		let (version, hash, source, cpu, parent, trial, flags) := rows
+		if (version != abi || not(Archive.valid_id(hash)) || not(Archive.valid_id(cpu)) ||
+			(parent == "-") != (trial == "-") || (parent != "-" && not(Archive.valid_id(parent)))) {
+			Archive.fail("bad compiler manifest")
+		} else {
+			_ <- Archive.get(dir, "inputs", source)
+			_ <- trial_valid(dir, trial, parent, hash)
+			let exe := CompilerStore.executable(dir, hash)
+			_ <- CompilerStore.check(exe, hash)
+			IO.pure((exe, hash, source, cpu, parent, flags))
+		}
+	}
+
+	activate := {dir, id} => {
+		_ <- CompilerStore.load(dir, id)
+		Archive.switch(Archive.path(dir, "compiler-active"), id)
+	}
+
+	initialize := {dir, hash, source, cpu, flags} => {
+		let tmp := Archive.path(dir, "baseline.pending")
+		bytes <- Archive.read("/proc/self/exe")
+		_ <- Archive.write(tmp, bytes)
+		id <- CompilerStore.save(dir, tmp, hash, source, cpu, "-", "-", flags)
+		_ <- CompilerStore.activate(dir, id)
+		IO.pure(id)
+	}
+}

@@ -1,0 +1,43 @@
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../search/trial.disp"
+open use raw "policy.disp"
+open use raw "generation.disp"
+
+let w := U64.of_nat
+let traces := [(1, 65, 88), (1, 65, 88), (2, 66, 82)]
+let learned := Policy.learn(traces)
+let five := {a, b} => [(a, b), (a, b), (a, b), (a, b), (a, b)]
+
+test Policy.read(Policy.show(Policy.full)) = Policy.full
+test Policy.read("") = []
+test Policy.read("*A/X,") = []
+test Policy.read("*A/X,1B/R,1B/X") = []
+test Policy.read("1A/X") = []
+test Policy.read("*AA/X") = []
+test Policy.read("*A/Y") = []
+test Policy.read("*A/XX") = []
+test Policy.read("*A/") = []
+test Policy.read("*/X") = []
+test Policy.read("*A/X;exec") = []
+test Policy.read("*A/X,2B/R") = [(42, "A", "X"), (50, "B", "R")]
+test Policy.show(learned.head) = "*A/X"
+test Policy.show(raw_nth(learned, 1)) = "*AB/XR"
+test Policy.show(raw_nth(learned, 2)) = "*AB/XR,1A/X,2B/R"
+test Policy.select(raw_nth(learned, 2), 2) = ("B", "R")
+test Policy.select(raw_nth(learned, 2), 3) = ("AB", "XR")
+test Policy.rank("XRM", 82) = 1
+test Policy.candidates(learned.head, [], [learned.head, [], learned.head]) = []
+test Policy.learn([]) = []
+test generation_gain(five(w(100), w(95))) = w(5)
+test generation_gain(five(w(101), w(96))) = w(0)
+test generation_gain(five(U64.max, w(1))) = w(0)
+test generation_gain(five(w(4), w(0))) = w(0)
+test generation_gain(five(Cost.parse("10000000000000000000"), Cost.parse("9500000000000000000"))) = Cost.parse("500000000000000000")
+test generation_gain([(w(20), w(19)), (w(20), w(19)), (w(20), w(19)), (w(20), w(21)), (w(20), w(21))]) = w(0)
+test generation_pays(w(90), w(10), w(5), w(4)) = false
+test generation_pays(w(89), w(10), w(5), w(4)) = true
+test generation_pays(w(1), U64.max, w(5), w(4)) = false
+test generation_pays(w(1), w(10), U64.max, w(1)) = false

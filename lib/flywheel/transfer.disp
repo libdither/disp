@@ -1,0 +1,130 @@
+// Discovery, validation and transfer are continuations of a single budgeted search.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, require-export-annotation)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../io.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../crypto/sha256.disp"
+raw open use raw "../search/trial.disp"
+raw open use raw "meta_driver.disp"
+raw open use raw "policy.disp"
+raw open use raw "strategy.disp"
+raw open use raw "generation.disp"
+raw open use raw "archive.disp"
+
+raw let eff_bind := IO.bind
+
+raw let describe := {tgt, winner, time} => raw_str_concat([
+	MetaTarget.name(tgt), " choices=", MetaWinner.lbl(winner),
+	" bytes=", raw_nat_to_str(raw_len(MetaWinner.bytes(winner))),
+	" sha256=", sha256_hex(MetaWinner.bytes(winner)), " search_ns=", Cost.show(time)
+])
+
+raw let report := {msg, lines} => {
+	_ <- IO.print(msg)
+	IO.pure(cons(msg, lines))
+}
+
+raw let solve := {tools, tgt, policy, resume} => {
+	ok <- IO.perform("Runtime", "reset_memo", t)
+	if (ok.fst != "Ok") { Search.reject(pair("cannot reset memoization", [])) }
+	else {
+		Search.ask(Strategy.program(tools, tgt, policy), {result} =>
+			if (not(Search.won(result))) { Search.reject(pair(raw_append("no verified program for ", MetaTarget.name(tgt)), [])) }
+			else {
+				let winner := Trial.evidence(Search.winner(result))
+				resume(winner, SearchResult.elapsed(result))
+			})
+	}
+}
+
+raw let rec collect := {tools, targets, inputs, label, lines, resume} =>
+	if (targets.is_nil) { resume(raw_rev(inputs), lines) }
+	else {
+		let tgt := targets.head
+		solve(tools, tgt, Policy.full, {winner, elapsed} => {
+			next <- report(raw_str_concat([label, " ", describe(tgt, winner, elapsed)]), lines)
+			collect(tools, targets.tail, cons(pair(tgt, winner), inputs), label, next, resume)
+		})
+	}
+
+raw let rec race := {tools, tgt, incumbent, candidate, reverse_order, n, pairs, lines, resume, evidence} =>
+	if (is_zero(n)) {
+		let gain := generation_gain(pairs)
+		next <- report(raw_str_concat(["transfer ", MetaTarget.name(tgt), " median_saving_ns=", Cost.show(gain)]), lines)
+		if (U64.is_zero(gain)) { Search.reject(pair("no robust gain", next)) }
+		else { resume(gain, next) }
+	} else {
+		let first := if (reverse_order) { candidate } else { incumbent }
+		let second := if (reverse_order) { incumbent } else { candidate }
+		solve(tools, tgt, first, {a, ta} =>
+			solve(tools, tgt, second, {b, tb} =>
+				if (Strategy.artifact(a) != Strategy.artifact(b) || (is_stem(evidence) && Strategy.artifact(a) != evidence.fst)) { Search.reject(pair("different artifact", lines)) }
+				else {
+					let times := if (reverse_order) { pair(tb, ta) } else { pair(ta, tb) }
+					next <- report(raw_str_concat([
+						"pair ", MetaTarget.name(tgt), " old_ns=", Cost.show(times.fst), " new_ns=", Cost.show(times.snd),
+						" old_first=", if (reverse_order) { "0" } else { "1" },
+						" identical=", sha256_hex(MetaWinner.bytes(a))
+					]), lines)
+					race(tools, tgt, incumbent, candidate, not(reverse_order), nat_pred(n), cons(times, pairs), next, resume, t(Strategy.artifact(a)))
+				}))
+	}
+
+raw let rec transfer := {tools, targets, old, learned, gain, lines} =>
+	if (targets.is_nil) { Search.accept(U64.zero, (learned, gain, raw_rev(lines))) }
+	else {
+		// Recheck against a full search as well as the incumbent on later generations.
+		let check := {evidence} => race(tools, targets.head, old, learned, false, 5, [], lines, {saving, next} =>
+			transfer(tools, targets.tail, old, learned, Cost.add(gain, saving), next), evidence)
+		if (old == Policy.full) { check(t) }
+		else { solve(tools, targets.head, Policy.full, {ref, _} => check(t(Strategy.artifact(ref)))) }
+	}
+
+raw let rec show_attempts := {attempts, lines} =>
+	if (attempts.is_nil) { IO.pure(lines) }
+	else {
+		let trial := attempts.head
+		let loss := Trial.loss(trial)
+		let detail := if (loss == U64.max) { raw_append(" reject=", Trial.evidence(trial)) }
+			else { raw_append(" validation_ns=", Cost.show(loss)) }
+		next <- report(raw_str_concat(["proposal ", Policy.show(Trial.candidate(trial)), detail]), lines)
+		show_attempts(attempts.tail, next)
+	}
+
+raw impl Transfer {
+	problem := {tools, parent, train, validation, test_set, suggest} =>
+		Problem.new({_} => [parent], {_} => 0, {old} =>
+			collect(tools, train, [], "train", [], {examples, lines} => {
+				let rows := map(examples, {item} => Strategy.trace(item.fst, item.snd))
+				answers <- suggest(rows)
+				let (seeds, response) := answers
+				let log := cons(raw_append("response=", response), lines)
+				collect(tools, validation, [], "reference", log, {refs, next} => {
+					// A new heuristic must retain the known solutions, including rare counterexamples.
+					let study := Strategy.learn(tools, old, rows, seeds, raw_append(examples, refs))
+					Search.ask(study, {result} => {
+						logs <- show_attempts(SearchResult.attempts(result), next)
+						if (not(Search.won(result))) { Search.reject(pair("no validated proposal", logs)) }
+						else {
+							let chosen := Trial.candidate(Search.winner(result))
+							locked <- report(raw_append("selected ", Policy.show(chosen)), logs)
+							transfer(tools, test_set, old, chosen, U64.zero, locked)
+						}
+					})
+				})
+			}))
+
+	/// Standalone application in a fresh process uses the same judge and a verified exhaustive fallback.
+	apply := {tools, tgt, policy} => {
+		let options := if (policy == Policy.full) { [policy] } else { [policy, Policy.full] }
+		Problem.new({_} => [tgt], {_} => 0, {target} =>
+			Search.ask(Strategy.program(tools, target, options.head), {result} =>
+				if (Search.won(result)) { Search.accept(Trial.loss(Search.winner(result)), Trial.evidence(Search.winner(result))) }
+				else if (options.tail.is_nil) { Search.reject("no verified solution") }
+				else {
+					solve(tools, target, Policy.full, {winner, _} => Search.accept(U64.of_nat(raw_len(MetaWinner.bytes(winner))), winner))
+				}))
+	}
+}
