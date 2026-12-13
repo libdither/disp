@@ -27,10 +27,7 @@ pub(crate) enum Node {
     Susp(u32, u32),
 }
 
-/// LEAF is handle 1, not 0: handle 0 is a reserved null sentinel so that NO valid
-/// handle is JS-falsy. The host elaborator (`src/compile.ts`) tests handles with
-/// truthiness (`entry?.tree ? …`); a `0` LEAF handle would read as "absent" → spurious
-/// "unresolved free variable". Reserving 0 makes every real handle ≥ 1 (truthy).
+/// Handle zero is reserved for absent entries. The first interned node is the leaf.
 pub(crate) const LEAF_ID: u32 = 1;
 
 /// Why a reduction stopped early, threaded as `Err` through the reducers so the FFI
@@ -80,7 +77,7 @@ fn word_hash(w: u64) -> u64 {
     h.finish()
 }
 
-/// Rule and memo counters for `--stats` (the same fields src/core/tree.ts reports).
+/// Rule and memo counters.
 #[derive(Default, Clone, Copy)]
 pub(crate) struct Counters {
     pub(crate) calls: u64,
@@ -122,13 +119,9 @@ pub(crate) struct Arena {
     /// Session path is eager so it stays empty; a long-lived *lazy* session bounds it
     /// via `tc_clear_caches`/`dispose`.
     pub(crate) forced: FxHashMap<u32, u32>,
-    /// Eager apply memo (M0): `apply(f,a)` is a pure function of `(f,a)`, and
-    /// hash-consing makes `(f,a)` a complete key. Backend-abstracted (see `memo.rs`):
-    /// default FxHashMap+clear, or `memo-quickcache`/`memo-clock` bounded self-evicting.
+    /// Apply memo keyed by the hash-consed function and argument.
     pub(crate) memo: Memo,
-    /// Reduction counter = fork-dispatches (the budget unit; eager-`steps`-equivalent,
-    /// reported via stats). Leaf/stem builds and the tree_eq fast-path are O(1) and
-    /// uncounted, matching src/core/tree.ts.
+    /// Count fork dispatches. Constructors and the tree equality shortcut are free.
     pub(crate) interactions: u64,
     pub(crate) counters: Counters,
     /// The `tree_eq` definition's handle, registered via `recognizeNative` (0 = unset).
@@ -213,15 +206,11 @@ impl Arena {
             open_memo: Vec::new(),
             profile: None,
         };
-        // index 0: reserved null sentinel (never interned, never returned) so no valid
-        // handle is JS-falsy — see LEAF_ID.
+        // Reserve the null handle before interning the leaf.
         a.nodes.push(pack(Node::Leaf));
         let id = a.mk(Node::Leaf); // real LEAF interned at index 1
         debug_assert_eq!(id, LEAF_ID);
-        // Bool true/false — the exact trees the prelude's `true := t` and
-        // `false := t t` compile to (raw shapes per TYPE_THEORY §2.7). Mirror
-        // src/core/tree.ts TREE_TRUE/TREE_FALSE: true = LEAF, false = stem(LEAF).
-        // (Scott K K / K (K I) until 2026-07-07 — the §2.7 polarity migration.)
+        // The prelude encodes true as the leaf and false as its stem.
         let l = LEAF_ID;
         a.tt = l; // true = △
         a.ff = a.stem(l); // false = △ △ (K's tree)
