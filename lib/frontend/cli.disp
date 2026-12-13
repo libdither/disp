@@ -849,7 +849,8 @@ raw let rec cli_self_build_go := {argv, pins, memo, checked, pack, views} => {
 			if (is_stem(raw_assoc_lookup(checked, name))) { cli_die(2, raw_append("duplicate compiler view: ", name)) }
 			else if (Policy.read(policy).is_nil) { cli_die(2, "invalid compiler policy") }
 			else { cli_self_build_go(argv.tail, pins, memo, cons(pair(name, policy), checked), pack, views) }
-		} else if (is_stem(split) || raw_mem(memo, name)) { cli_die(2, raw_append("invalid memoized view: ", name)) }
+		} else if (raw_mem(memo, name)) { cli_die(2, raw_append("duplicate compiler view: ", name)) }
+		else if (is_stem(split)) { cli_die(2, raw_append("invalid memoized view: ", name)) }
 		else { cli_self_build_go(argv.tail, pins, cons(name, memo), checked, pack, views) }
 	} else if (out_p.is_nil || out_p == "-o" || out_p == "--out") { cli_die(2, "usage: disp self-build [--with-optimizer] [--memoize=name] [--x86=name] -o <out>") }
 	else {
