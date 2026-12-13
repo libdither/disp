@@ -522,29 +522,6 @@ pub(crate) fn pack_trees_dag_fast(a: &mut arena::Arena, roots: &[u32]) -> (Vec<u
     (dag_bytes, root_ids, words.len() as u64)
 }
 
-/// Ordered list of 15 hot pure-Disp compiler + frontend + tool functions compiled to native `@x86`
-/// and embedded into standalone ELF64 `disp`. Matches `lib/frontend/cli.disp:CLI_SELF_JIT_TARGETS` verbatim.
-/// The first 3 (`x86_emit_instr`, `x86_emit_fo_mod`, `core_extract_fo_mod`) are compiled first using
-/// their focused module `core_map`s, immediately installed into `disp-boot`'s arena for self-acceleration,
-/// AND embedded directly into the emitted ELF64 binary so `disp self-build` runs 100% natively in seconds!
-pub const SELF_JIT_TARGETS: &[&str] = &[
-    "x86_emit_instr",
-    "x86_emit_fo_mod",
-    "core_extract_fo_mod",
-    "disp_lex",
-    "parse_disp_surface_tokens",
-    "desugar_front_items",
-    "front_step",
-    "front_supply_module",
-    "sha256_hex",
-    "merkle_hash_step",
-    "core_export_check_hashes",
-    "wasm_emit_bytes",
-    "dl_use_edges_toks",
-    "doc_lint_source_toks",
-    "lint_source_body",
-];
-
 fn extract_fo_mod_arity(a: &arena::Arena, fo_mod: u32) -> Option<u64> {
     // FoMod = Fork("FoMod", Fork(fns_list, entry_idx_nat))
     let arena::Node::Fork(_, pay) = a.node(fo_mod) else { return None };
@@ -608,9 +585,7 @@ fn compile_target_to_x86(
     Ok((arity, tconsts, code_bytes))
 }
 
-/// Bootstrap standalone zero-libc Linux x86-64 ELF64 `disp` binary from `lib/frontend/cli.disp`,
-/// compiling and embedding native `@x86` JIT views (`SELF_JIT_TARGETS`) via pure-Disp
-/// `core_extract.disp` + `fo_x86.disp` + `elf64.disp:x86_emit_elf64_io_jit_split` (O(N) DAG pack).
+/// Build the first standalone compiler using the view list and emitter from Disp.
 pub fn bootstrap_elf64_disp(repo_root: &Path, out_path: &Path) -> Result<usize, String> {
     let mut a = arena::Arena::new();
     let mut compiler = stage0::Stage0Compiler::default();
@@ -639,108 +614,63 @@ pub fn bootstrap_elf64_disp(repo_root: &Path, out_path: &Path) -> Result<usize, 
         .get_export("x86_emit_elf64_io_jit_split")
         .ok_or("lib/x86/elf64.disp missing export 'x86_emit_elf64_io_jit_split'")?;
 
-    // Self-accelerate compiler pipeline (`x86_emit_instr` -> `x86_emit_fo_mod` -> `core_extract_fo_mod`)
-    // inside disp-boot's arena AND include them directly as the first 3 embedded `@x86` views in ELF64!
     let mut budget = 60_000_000_000i64;
-    let fo_cm_disp = stage0::encode_core_map_disp(&mut a, &fo_mod.core_map);
-    let ce_cm_disp = stage0::encode_core_map_disp(&mut a, &ce_mod.core_map);
-    let mut compiled_jits: Vec<(u32, u64, Vec<u32>, Vec<u8>)> = Vec::with_capacity(SELF_JIT_TARGETS.len());
-    let self_accel: [(&str, &stage0::CompiledModule, u32); 3] = [
-        ("x86_emit_instr", &fo_mod, fo_cm_disp),
-        ("x86_emit_fo_mod", &fo_mod, fo_cm_disp),
-        ("core_extract_fo_mod", &ce_mod, ce_cm_disp),
-    ];
-    for (nm, src_mod, src_cm_disp) in self_accel {
-        if let Some(fn_val) = src_mod.get_binding(nm) {
-            let fn_cir = src_mod
-                .export_cirs
-                .iter()
-                .rev()
-                .find(|(k, _)| k == nm)
-                .map(|(_, c)| c)
-                .filter(|c| !matches!(c, stage0::Cir::Lit(h) if *h == fn_val))
-                .or_else(|| src_mod.core_map.iter().find(|(h, _)| *h == fn_val).map(|(_, c)| c))
-                .map(|c| stage0::encode_cir_to_precir(&mut a, c))
-                .unwrap_or_else(|| {
-                    let tag = a.encode_disp_string("CLit");
-                    a.fork(tag, fn_val)
-                });
-            a.begin_scope();
-            match compile_target_to_x86(
-                &mut a,
-                extract_fn,
-                prelude_h,
-                src_cm_disp,
-                emit_x86_fn,
-                fn_val,
-                fn_cir,
-                &mut budget,
-            ) {
-                Ok((ar, tcs, code)) => {
-                    a.end_scope(&tcs);
-                    let tcs_u64: Vec<u64> = tcs.iter().map(|&h| h as u64).collect();
-                    if a.register_x86_morphism_bytes(fn_val, &code, &tcs_u64, ar as u32, true, 256, false) {
-                        eprintln!(
-                            "disp-boot: self-accelerated & embedded {nm} (arity={ar}, code={}B, tconsts={})",
-                            code.len(),
-                            tcs.len()
-                        );
-                    }
-                    if ar >= 1 && ar <= 6 {
-                        compiled_jits.push((fn_val, ar, tcs, code));
-                    }
-                }
-                Err(e) => {
-                    a.end_scope(&[]);
-                    eprintln!("disp-boot: self-accel skip {nm}: {e}");
-                }
-            }
+    let mut compile = |a: &mut arena::Arena, name: &str, module: &stage0::CompiledModule, core: u32| {
+        let value = module.get_binding(name).ok_or_else(|| format!("unknown compiler view: {name}"))?;
+        let expr = module
+            .export_cirs
+            .iter()
+            .rev()
+            .find(|(k, _)| k == name)
+            .map(|(_, c)| c)
+            .filter(|c| !matches!(c, stage0::Cir::Lit(h) if *h == value))
+            .or_else(|| module.core_map.iter().find(|(h, _)| *h == value).map(|(_, c)| c));
+        let cir = stage0::encode_cir_to_precir(a, expr.unwrap_or(&stage0::Cir::Lit(value)));
+        a.begin_scope();
+        let (arity, constants, code) = compile_target_to_x86(
+            a, extract_fn, prelude_h, core, emit_x86_fn, value, cir, &mut budget,
+        )
+        .map_err(|err| format!("cannot compile {name}: {err}"))?;
+        a.end_scope(&constants);
+        if !(1..=6).contains(&arity) {
+            return Err(format!("unsupported arity for {name}: {arity}"));
         }
+        eprintln!("disp-boot: compiled {name} ({} bytes)", code.len());
+        Ok((value, arity, constants, code))
+    };
+
+    // Bootstrap the expensive inner loops before compiling the full extractor and emitter.
+    // Only the views requested by the Disp CLI belong in the resulting executable.
+    let fo = stage0::encode_core_map_disp(&mut a, &fo_mod.core_map);
+    let ce = stage0::encode_core_map_disp(&mut a, &ce_mod.core_map);
+    let mut ready = rustc_hash::FxHashMap::default();
+    for (name, module, core) in [
+        ("ce_subst", &ce_mod, ce),
+        ("fx_resolve_byte_chunks", &fo_mod, fo),
+        ("fx_collect_lbls_u64", &fo_mod, fo),
+        ("fx_emit_pseudos_bytes", &fo_mod, fo),
+        ("x86_emit_instr", &fo_mod, fo),
+        ("x86_emit_fo_mod", &fo_mod, fo),
+        ("core_extract_fo_mod", &ce_mod, ce),
+    ] {
+        let view = compile(&mut a, name, module, core)?;
+        let (value, arity, constants, code) = &view;
+        let handles: Vec<_> = constants.iter().copied().map(u64::from).collect();
+        a.register_x86_morphism_bytes(*value, code, &handles, *arity as u32, true, 256, false);
+        ready.insert(name, view);
     }
 
-    // Build lookup maps for cli_mod
-    let cm_disp = stage0::encode_core_map_disp(&mut a, &cli_mod.core_map);
-    let cm_by_handle: rustc_hash::FxHashMap<u32, &stage0::Cir> =
-        cli_mod.core_map.iter().map(|(h, c)| (*h, c)).collect();
-    let exp_cir_by_name: rustc_hash::FxHashMap<&str, &stage0::Cir> =
-        cli_mod.export_cirs.iter().map(|(k, c)| (k.as_str(), c)).collect();
-
-    // Compile remaining hot targets in SELF_JIT_TARGETS[3..] (first 3 already compiled & embedded above!)
-    for &nm in &SELF_JIT_TARGETS[3..] {
-        let Some(fn_val) = cli_mod.get_binding(nm) else {
-            eprintln!("disp-boot: bootstrap skip '{nm}' (not in cli.disp scope)");
-            continue;
+    let requested = cli_mod.get_export("CLI_SELF_JIT_TARGETS").ok_or("missing compiler view list")?;
+    let targets = a.decode_x86_handle_list(requested).ok_or("invalid compiler view list")?;
+    let core = stage0::encode_core_map_disp(&mut a, &cli_mod.core_map);
+    let mut compiled_jits = Vec::with_capacity(targets.len());
+    for target in targets {
+        let name = a.decode_disp_string(target as u32).ok_or("invalid compiler view name")?;
+        let view = match ready.remove(name.as_str()) {
+            Some(view) if cli_mod.get_binding(&name) == Some(view.0) => view,
+            _ => compile(&mut a, &name, &cli_mod, core)?,
         };
-        let cir_opt = exp_cir_by_name
-            .get(nm)
-            .copied()
-            .filter(|c| !matches!(c, stage0::Cir::Lit(h) if *h == fn_val))
-            .or_else(|| cm_by_handle.get(&fn_val).copied());
-        let cir_disp = match cir_opt {
-            Some(c) => stage0::encode_cir_to_precir(&mut a, c),
-            None => {
-                let tag = a.encode_disp_string("CLit");
-                a.fork(tag, fn_val)
-            }
-        };
-        a.begin_scope();
-        match compile_target_to_x86(&mut a, extract_fn, prelude_h, cm_disp, emit_x86_fn, fn_val, cir_disp, &mut budget) {
-            Ok((arity, tconsts, code_bytes)) => {
-                a.end_scope(&tconsts);
-                if arity >= 1 && arity <= 6 {
-                    eprintln!(
-                        "disp-boot: @x86 compiled {nm} (arity={arity}, code={}B, tconsts={})",
-                        code_bytes.len(),
-                        tconsts.len()
-                    );
-                    compiled_jits.push((fn_val, arity, tconsts, code_bytes));
-                }
-            }
-            Err(e) => {
-                a.end_scope(&[]);
-                eprintln!("disp-boot: @x86 skip {nm}: {e}");
-            }
-        }
+        compiled_jits.push(view);
     }
 
     // O(N) DAG packing of `[cli_main, fn_0, tc_0..., fn_1, tc_1..., ...]`
