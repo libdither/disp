@@ -1,8 +1,6 @@
 // Phase A: Exact S/K/I Bracket Abstraction & Balanced-Tuple Argument Collector (`PreCir -> FlatCir -> Tree`).
 //
-// Produces bit-for-bit identical trees to `src/elab/cir.ts` (`abstractName`, `eliminateLams`,
-// `collect` for chains of `>= 7` binders, and `coreToTree`), using pure first-order `FO_IR`
-// recursion (zero closures) so the Flywheel compiles & kernel-certifies it to WebAssembly 1.0.
+// Binder chains of seven or more use balanced tuples.
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let)
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
@@ -10,7 +8,7 @@ raw open use raw "../raw_util.disp"
 raw open use raw "cir.disp"
 
 // ---- 1. Exact single-binder bracket abstraction (`FlatCir -> FlatCir`)
-// Rewrites (every rule is part of definitional equality, matching `src/elab/cir.ts:89-114`):
+// Rewrites allowed by definitional equality
 //   x ∉ body             -> K body
 //   [x]x                 -> I
 //   [x](f x) with x ∉ f  -> f         (eta before recursing)
@@ -18,8 +16,7 @@ raw open use raw "cir.disp"
 //   S (K p) (K q)        -> K (p q)   (K-composition)
 
 /// Single-pass O(N) bottom-up bracket abstraction (`FlatCir -> Pair(Bool, FlatCir)`).
-/// Returns `(false, body)` when `name ∉ body` (zero K-wrapping until needed), or `(true, abstracted)`
-/// producing bit-for-bit identical output to the 5 rules of `src/elab/cir.ts:89-114`.
+/// Returns `(false, body)` when `name ∉ body` (zero K-wrapping until needed), or `(true, abstracted)`.
 raw let rec cir_abstract_one := {name, body} => {
 	let (tag, pay) := body
 	if (tag == "CVar") {
@@ -79,7 +76,7 @@ raw let rec curry_rev := {rev_xs, body} =>
 	if (rev_xs.is_nil) { body }
 	else { curry_rev(rev_xs.tail, cir_abstract_name(rev_xs.head, body)) }
 
-/// Strip trailing eta-reducible binders from `rev_xs` (matches `cir.ts:177-181`).
+/// Strip trailing eta-reducible binders from `rev_xs`.
 raw let rec strip_eta_rev := {rev_xs, body} =>
 	if (rev_xs.is_nil) { pair([], body) }
 	else {
@@ -111,7 +108,7 @@ raw let rec collect_used_rev := {rev_xs, body, seen_names, acc_used} =>
 		}
 	}
 
-// Exact argument-collector projection trees matching `src/elab/cir.ts:152-153`:
+// Argument-collector projection trees
 //   tri = fork(leaf, leaf)
 //   fst = fork(tri, stem(leaf))
 //   snd = fork(tri, fork(leaf, I))
@@ -138,7 +135,7 @@ raw let rec pack_balanced := {used, n, access_expr, read_acc} =>
 		(cir_app(cir_app(cir_lit(t), l_cir), r_cir), r2)
 	}
 
-/// Compile a `>= 7` binder chain as a balanced-tuple argument collector (matches `cir.ts:174-199`).
+/// Compile a `>= 7` binder chain as a balanced-tuple argument collector.
 raw cir_collect_binders :: {rev_xs0 : List(Tree), body0 : Tree} -> Tree :=> {
 	let (rev_xs, body) := strip_eta_rev(rev_xs0, body0)
 	let used := collect_used_rev(rev_xs, body, [], [])
@@ -179,10 +176,10 @@ raw rec cir_eliminate :: {e : Tree} -> Tree :=> {
 	else { e }
 }
 
-/// Canonical `PreCir -> Tree` lowering (exact hash-consed match to `src/elab/cir.ts:coreToTree`).
+/// Canonical `PreCir -> Tree` lowering.
 raw cir_core_to_tree :: {e : Tree} -> Tree :=> cir_to_tree(cir_eliminate(e))
 
-/// `PreCir -> Ok(Tree) | Err(msg)`: rejects an unresolved name like `cirToTree`'s throw.
+/// `PreCir -> Ok(Tree) | Err(msg)` rejects unresolved names.
 raw cir_core_to_tree_checked :: {e : Tree} -> Tree :=> {
 	let flat := cir_eliminate(e)
 	let fv := cir_first_free_var(flat)

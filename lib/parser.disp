@@ -5,8 +5,6 @@
 //   `p_expr.delimited_by(sym("("), sym(")"))`
 //   `p_add.chainl(p_add_op, mk_binop)`
 //   `kw("open").ignore_then(p_expr).map_with({e} => ("Open", e))`
-// Zero dependency on `enum.disp`; every combinator beta-inlines cleanly to zero-closure Wasm under
-// `auto-compile.ts` and compiles bit-for-bit identically across Stage-0 and Stage-1.
 // lint-allow-file(no-tree-type, no-raw-tag-pair, inline-single-use-lambda)
 raw open use raw "prelude.disp"
 raw open use raw "list.disp"

@@ -1,7 +1,6 @@
 // Pure-Disp Congruence-Closure Proof Tactic built directly on `lib/search/egraph.disp`.
 // Decides ground equational goals `lhs == rhs` modulo hypotheses `[h_0 == k_0, ...]` by
 // inserting all terms into the e-graph and closing under union + congruence.
-// Auto-compiles to native `WTModule` via Phase F0a (`auto-compile.ts`).
 // lint-allow-file(no-tree-type)
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"

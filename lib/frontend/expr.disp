@@ -4,9 +4,6 @@
 // plus surface Disp expression nodes (`Num`, `Str`, `List`, `If`, `BinOp`, `Pipe`, `Let`,
 // `LetPair`, `Field`, `Record`, `Pi`, `Arrow`, `Ann`, `Rec`, `Match`) into `PreCir` while
 // logging every positive and negative scope read (`DependencyLog`) for incremental replay.
-//
-// Written in pure first-order `FO_IR` (zero higher-order callbacks) so the Flywheel compiles
-// and kernel-certifies it directly to WebAssembly 1.0 / Cranelift JIT.
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-nesting-depth)
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
@@ -67,7 +64,7 @@ raw dep_absent_bind :: {nm : Tree} -> Tree :=> pair("AbsentBind", nm)
 raw dep_read_sugar :: {nm : Tree, v : Tree} -> Tree :=> pair("ReadSugar", pair(nm, v))
 raw dep_read_field :: {mod_nm : Tree, fld : Tree, v : Tree} -> Tree :=> pair("ReadField", pair(mod_nm, pair(fld, v)))
 
-// ---- 2. Vocabulary & `elab_settings` lookup (matches `src/elab/vocab.ts:sugarTree`)
+// ---- 2. Vocabulary & `elab_settings` lookup
 
 /// Walk `elab_settings` association pair-list (fork spine of `pair(name, payload)`).
 raw let rec settings_lookup := {settings, key} =>
@@ -108,7 +105,7 @@ raw elab_sugar_lookup :: {env : Tree, name : Tree} -> Tree :=> {
 	}
 }
 
-/// Resolve `.fst` / `.snd` pair accessor (matches `src/elab/vocab.ts:pairAccessor`).
+/// Resolve `.fst` / `.snd` pair accessor.
 raw elab_pair_accessor :: {env : Tree, which : Tree} -> Tree :=> {
 	let bs := env_bindings(env)
 	let raw_nm := if (which == "fst") { "pair_fst" } else { "pair_snd" }
@@ -184,7 +181,7 @@ raw let rec wrap_list_const := {lc_cir, vals} =>
 	if (vals.is_nil) { [] }
 	else { cons(cir_app(lc_cir, vals.head), wrap_list_const(lc_cir, vals.tail)) }
 
-/// Stringify a surface type expression into a `RawSumSchema` type descriptor (matches `src/elab/expr.ts:descOf`).
+/// Stringify a surface type expression into a `RawSumSchema` type descriptor.
 raw let rec expr_to_type_desc := {e} => {
 	let (tag, pay) := e
 	if (tag == "Var") { pay }
@@ -359,7 +356,7 @@ raw let is_schema_side := {env, merge_v, c, orig} => {
 	} else { false }
 }
 
-// ---- 3b. Exact first-order `match` lowering helpers (matches `src/elab/expr.ts:975-1250` bit-for-bit)
+// ---- 3b. Exact first-order `match` lowering helpers
 
 raw let mk_lazy_if := {cond_h, cc, tc, ec} => {
 	let fvs := cir_collect_free_vars(cir_app(tc, ec), [])

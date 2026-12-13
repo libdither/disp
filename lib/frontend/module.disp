@@ -3,9 +3,6 @@
 // Owns hermetic module scopes, `raw { ... }` blocks, `open` / `use` / `use raw` with import cycle detection
 // and module caching, pristine vs shadowed `let` / `default_guard`, per-name `guard(...)` consultation,
 // functor `given` / fills + `abstract_face` readback, `export`, `test`, and deferred `NeedVerify` batches.
-//
-// Written 100% first-order `FO_IR` (zero higher-order closures) so the Flywheel compiles & kernel-certifies
-// the entire module frontend directly to WebAssembly 1.0 / Cranelift JIT!
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, no-deep-pair-chain, max-nesting-depth, prefer-match, inline-single-use-lambda)
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
