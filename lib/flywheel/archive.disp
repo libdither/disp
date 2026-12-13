@@ -7,6 +7,7 @@ raw open use raw "../io.disp"
 raw open use raw "../crypto/sha256.disp"
 raw open use raw "../graph/store.disp"
 raw open use raw "policy.disp"
+raw open use raw "evidence.disp"
 raw open use raw "../search/trial.disp"
 raw open use raw "../wasm/u64.disp"
 
@@ -137,8 +138,17 @@ raw load_policy := {dir, id} =>
 				Archive.fail("unrelated policy evidence")
 			} else {
 				logs <- Archive.get(dir, "measurements", raw_nth(report, 2))
-				if (Archive.lines(logs).head != desc) { Archive.fail("wrong measurements") }
-				else { IO.pure(pair(parent, recipe)) }
+				let lines := Archive.lines(logs)
+				let (key, before) := Evidence.histories(lines.tail)
+				if (lines.head != desc || not(Archive.valid_id(key)) || (before != "-" && not(Archive.valid_id(before)))) {
+					Archive.fail("wrong measurements")
+				} else {
+					history <- Archive.get(dir, "history", key)
+					prior <- if (before == "-") { IO.pure("") } else { Archive.get(dir, "history", before) }
+					if (not(Evidence.policy(Policy.show(recipe), report.head, raw_nth(report, 2), lines.tail,
+						Archive.lines(prior), Archive.lines(history)))) { Archive.fail("invalid policy trial") }
+					else { IO.pure(pair(parent, recipe)) }
+				}
 			}
 		}
 	}
