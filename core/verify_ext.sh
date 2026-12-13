@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Power-Hierarchy Extension Kernels (`core/power_kernels.disp`) verification runner:
-#   1. Export & lockfile freshness (`npx tsx core/export_ext.ts --check`)
+#   1. Export & lockfile freshness (`python core/export.py --ext --check`)
 #   2. Disp 10-tier runtime & anti-cheat test suite (`core/power_kernels.test.disp`)
 #   3. Lean 4 proofs (`core/lean/{ExtTree,ExtLift,ExtSpec,ExtProofs}.lean`)
 #   4. Rocq 9 proofs (`core/rocq/{ExtTree,ExtLift,ExtSpec,ExtProofs}.v`)
@@ -52,18 +52,12 @@ find_tool() {
 
 if [ "$RUN_EXPORT" -eq 1 ]; then
   echo "==> [1/4] Checking exported ExtTree/ExtLift & core/power_kernels.lock.json freshness..."
-  npx tsx core/export_ext.ts --check
+  ./scripts/capped.sh python core/export.py --ext --check --compiler "${DISP_NATIVE:-bin/disp}"
 fi
 
 if [ "$RUN_TEST" -eq 1 ]; then
   echo "==> [2/4] Running core/power_kernels.test.disp..."
-  if [ "${CORE_EAGER:-0}" = "1" ]; then
-    DISP_EVALUATOR=eager npx tsx src/run.ts core/power_kernels.test.disp
-  elif command -v systemd-run >/dev/null 2>&1 && [ -n "${XDG_RUNTIME_DIR:-}" ]; then
-    systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=1G timeout 90s npx tsx src/run.ts --stats core/power_kernels.test.disp
-  else
-    timeout 90s npx tsx src/run.ts --stats core/power_kernels.test.disp
-  fi
+  ./scripts/capped.sh "${DISP_NATIVE:-bin/disp}" test --profile core/power_kernels.test.disp
 fi
 
 if [ "$RUN_LEAN" -eq 1 ]; then

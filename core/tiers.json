@@ -1,0 +1,100 @@
+{
+  "H_SUPER": {
+    "handler": "h_super",
+    "rankLabel": "SUPER-UNIVERSE",
+    "strength": "MLS (> Γ₀)",
+    "tier": "unconditional",
+    "citation": "Palmgren 1998, On Universes in Type Theory",
+    "summary": "Predicative super-universe closed under dependent Pi/Sigma/W, SubUniv(A, B), and polymorphism over SuperUniv."
+  },
+  "H_MAHLO": {
+    "handler": "h_mahlo",
+    "rankLabel": "PREDICATIVE MAHLO",
+    "strength": "KPM",
+    "tier": "unconditional",
+    "citation": "Setzer 2000, Extending Martin-Löf Type Theory by One Mahlo-Universe",
+    "summary": "Predicative Mahlo universe reflecting universe operators F : Mahlo → Mahlo with fuel-bounded SubMahlo(F)."
+  },
+  "H_PI3": {
+    "handler": "h_pi3",
+    "rankLabel": "Π₃-REFLECTING",
+    "strength": "KP + Π₃-Ref",
+    "tier": "unconditional",
+    "citation": "Rathjen 1994/2005, Proof Theory of Reflection & Weakly Compact Universes",
+    "summary": "Constructive Π₃-reflecting predicative universe strictly above KPM."
+  },
+  "H_IMPRED": {
+    "handler": "h_impred",
+    "rankLabel": "IMPREDICATIVE PROP",
+    "strength": "Z₂ / System Fω",
+    "tier": "unconditional",
+    "citation": "Girard 1972; Coquand-Huet 1988, Calculus of Constructions",
+    "summary": "Impredicative IProp with real dependent Pi formation and polymorphism over IProp; verified unconditionally in Lean/Rocq Prop."
+  },
+  "H_CLASSICAL": {
+    "handler": "h_classical",
+    "rankLabel": "CLASSICAL ω-UNIV",
+    "strength": "ZFC + {Iₙ}ₙ<ω",
+    "tier": "relative",
+    "axiom": "κ_ω",
+    "axiomLabel": "κ_ω (inaccessible above ω inaccessibles)",
+    "modelInterface": "OmegaInaccModel",
+    "citation": "Werner 1997; Carneiro 2019, The Type Theory of Lean",
+    "summary": "Erased classical DNE + ω set-universes; matches Lean 4 / Rocq 9 + Classical Gödel ceiling."
+  },
+  "H_TG": {
+    "handler": "h_tg",
+    "rankLabel": "TARSKI-GROTHENDIECK",
+    "strength": "ZFC + Unbounded Inaccessibles (TG)",
+    "tier": "relative",
+    "axiom": "TG",
+    "axiomLabel": "TG (unbounded inaccessible cardinals)",
+    "modelInterface": "TGModel",
+    "citation": "Tarski 1938; Grothendieck SGA 4; Petrowitsch 2026 (arXiv:2612.10708)",
+    "summary": "Grothendieck universe operator GrothUniv(X) yielding arbitrarily long inaccessible towers."
+  },
+  "H_LC_MAHLO": {
+    "handler": "h_lc_mahlo",
+    "rankLabel": "CLASSICAL MAHLO",
+    "strength": "ZFC + Mahlo",
+    "tier": "relative",
+    "axiom": "Mahlo",
+    "axiomLabel": "Mahlo (classical Mahlo cardinal)",
+    "modelInterface": "ClassicalMahloModel",
+    "citation": "Mahlo 1911; Kanamori 2003, The Higher Infinite",
+    "summary": "Classical Mahlo universe closed under GrothUniv(X) for every member X."
+  },
+  "H_MEAS": {
+    "handler": "h_meas",
+    "rankLabel": "MEASURABLE",
+    "strength": "ZFC + Measurable",
+    "tier": "relative",
+    "axiom": "Meas",
+    "axiomLabel": "Meas (measurable cardinal)",
+    "modelInterface": "MeasurableModel",
+    "citation": "Ulam 1930; Scott 1961; Kanamori 2003, The Higher Infinite",
+    "summary": "Measurable universe above BigMahlo closed under GrothUniv(X)."
+  },
+  "H_WOODIN": {
+    "handler": "h_woodin",
+    "rankLabel": "WOODIN",
+    "strength": "ZFC + Woodin",
+    "tier": "relative",
+    "axiom": "Woodin",
+    "axiomLabel": "Woodin (Woodin cardinal)",
+    "modelInterface": "WoodinModel",
+    "citation": "Woodin 1988; Martin-Steel 1989, Projective Determinacy",
+    "summary": "Woodin universe above MeasUniv closed under GrothUniv(X)."
+  },
+  "H_VOPENKA": {
+    "handler": "h_vopenka",
+    "rankLabel": "VOPĚNKA'S PRINCIPLE",
+    "strength": "ZFC + VP",
+    "tier": "relative",
+    "axiom": "VP",
+    "axiomLabel": "VP (Vopěnka's Principle)",
+    "modelInterface": "VopenkaModel",
+    "citation": "Vopěnka; Adámek-Rosický 1994, Locally Presentable & Accessible Categories",
+    "summary": "Vopěnka universe above WoodinUniv closed under GrothUniv(X)."
+  }
+}
