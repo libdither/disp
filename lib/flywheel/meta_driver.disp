@@ -19,6 +19,7 @@ raw open use raw "extract.disp"
 raw open use raw "cert.disp"
 raw open use raw "accumulate.disp"
 raw open use "../search/scorer.disp"
+raw open use raw "../search/trial.disp"
 
 raw let eff_bind := IO.bind
 
@@ -488,36 +489,48 @@ raw meta_build_local_cands_io := {tools, base_mod, base_cert, seed_mod, sim_top_
 
 // ---- 6. Silicon Tournament over Compiled x86 Candidates ----
 
-raw let rec meta_race_cands_go := {base_outs, samples, disp_src, require_cert, best, ce_pool, cands} =>
-	if (cands.is_nil) { IO.pure(pair(best, ce_pool)) }
+raw let meta_check_emission := {base_outs, samples, disp_src, require_cert, c} => {
+	let cert := MetaCand.cert(c)
+	if (require_cert && not(cert)) { Search.reject(t) }
 	else {
-		let c := cands.head
-		let cert := MetaCand.cert(c)
-		if (require_cert && not(cert)) {
-			meta_race_cands_go(base_outs, samples, disp_src, require_cert, best, ce_pool, cands.tail)
-		} else {
-			let bytes := MetaCand.bytes(c)
-			let tconsts := MetaCand.tconsts(c)
-			br <- meta_bench_samples_median3(bytes, tconsts, samples)
-			if (br.fst != "Ok") {
-				meta_race_cands_go(base_outs, samples, disp_src, require_cert, best, ce_pool, cands.tail)
+		let bytes := MetaCand.bytes(c)
+		let tconsts := MetaCand.tconsts(c)
+		br <- meta_bench_samples_median3(bytes, tconsts, samples)
+		if (br.fst != "Ok") { Search.reject(t) }
+		else {
+			let (outputs, cycles) := br.snd
+			let mm := meta_find_mismatch_go(samples, base_outs, outputs, 0)
+			if (mm.fst == "Some") {
+				let (_idx, sample, _exp, _got) := mm.snd
+				Search.reject(t(sample))
 			} else {
-				let (cand_outs, cand_cyc) := br.snd
-				let mm := meta_find_mismatch_go(samples, base_outs, cand_outs, 0)
-				if (mm.fst == "Some") {
-					let (_idx, ce_sample, _exp, _got) := mm.snd
-					let ce1 := if (raw_mem(ce_pool, ce_sample)) { ce_pool } else { cons(ce_sample, ce_pool) }
-					meta_race_cands_go(base_outs, samples, disp_src, require_cert, best, ce1, cands.tail)
-				} else {
-					let take_cand := meta_is_better(require_cert, MetaWinner.cyc(best), MetaWinner.cert(best), cand_cyc, cert)
-					let next_best :=
-						if (take_cand) { MetaWinner.new(MetaCand.lbl(c), MetaCand.fo_mod(c), disp_src, bytes, tconsts, cand_cyc, cert) }
-						else { best }
-					meta_race_cands_go(base_outs, samples, disp_src, require_cert, next_best, ce_pool, cands.tail)
-				}
+				let winner := MetaWinner.new(MetaCand.lbl(c), MetaCand.fo_mod(c), disp_src, bytes, tconsts, cycles, cert)
+				Search.accept(cycles, winner)
 			}
 		}
 	}
+}
+
+// Preserve counterexamples from failed trials and prefer verified code on a tie.
+raw let rec meta_keep_trials := {required, best, pool, trials} =>
+	if (trials.is_nil) { pair(best, pool) }
+	else {
+		let trial := trials.head
+		let ev := Trial.evidence(trial)
+		if (Trial.loss(trial) == U64.max) {
+			let next := if (is_stem(ev) && not(raw_mem(pool, ev.fst))) { cons(ev.fst, pool) } else { pool }
+			meta_keep_trials(required, best, next, trials.tail)
+		} else {
+			let take := meta_is_better(required, MetaWinner.cyc(best), MetaWinner.cert(best), Trial.loss(trial), MetaWinner.cert(ev))
+			meta_keep_trials(required, if (take) { ev } else { best }, pool, trials.tail)
+		}
+	}
+
+raw let meta_race_cands_go := {base_outs, samples, disp_src, require_cert, best, ce_pool, cands} => {
+	let problem := Problem.new({_} => cands, {_} => 0, meta_check_emission(base_outs, samples, disp_src, require_cert))
+	result <- Search.run(Cost.now, U64.max, problem, raw_len(cands))
+	IO.pure(meta_keep_trials(require_cert, best, ce_pool, SearchResult.attempts(result)))
+}
 
 // ---- 7. Direct Disp -> LLM (`IO.exec`) CEGIS Loop ----
 
@@ -948,19 +961,21 @@ raw rec meta_run_states_go := {tools, cfg, res_rev, states_rev, score_parts_rev,
 /// Run one full optimization round over stateful targets, scoring with Disp's tropical `Score.total`.
 raw meta_run_round := {tools, cfg, states, round_idx} => {
 	let state_dir := MetaConfig.state_dir(cfg)
+	started <- Cost.now
 	prof <- IO.read_profile
 	let prioritized := meta_sort_states_desc([], meta_enrich_states(prof, states))
 	rr <- meta_run_states_go(tools, cfg, [], [], [], 0, 0, prioritized)
 	let (results, next_states, score_parts, llm_calls, inst_count) := rr
-	// Spend cost = 1 + 10 * llm_calls (weight 1 part in `lib/search/scorer.disp:Score.total`)
-	let spend_part := pair(1, Score.ok(raw_nat_add(1, raw_nat_mul(10, llm_calls))))
-	let total_score := Score.total(cons(spend_part, score_parts))
+	ended <- Cost.now
+	let elapsed := Cost.elapsed(started, ended)
+	let total_score := Score.total(score_parts)
 	let score_str :=
 		if (total_score.fst == "Some") { raw_nat_to_str(total_score.snd) }
 		else { "+inf" }
 	let summary := raw_str_concat([
 		"round=", raw_nat_to_str(round_idx),
 		",meta_score=", score_str,
+		",search_ns=", Cost.show(elapsed),
 		",targets=", raw_nat_to_str(raw_len(results)),
 		",llm_calls=", raw_nat_to_str(llm_calls),
 		",installed=", raw_nat_to_str(inst_count)

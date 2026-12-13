@@ -4,6 +4,7 @@ raw open use raw "../nat.disp"
 raw open use raw "../list.disp"
 raw open use raw "../raw_util.disp"
 raw open use raw "../wasm/u64.disp"
+raw open use raw "../search/trial.disp"
 
 // An unprofitable policy is excluded for this parent only. A different policy
 // for the same function remains a candidate, including after a cache win.
@@ -35,9 +36,10 @@ raw let rec assess := {pairs, wins, useful, gains} =>
 	} else {
 		let (a, b) := pairs.head
 		let win := U64.lt_u(b, a)
-		let good := U64.le_u(U64.mul(b, U64.of_nat(100)), U64.mul(a, U64.of_nat(95)))
 		let gain := if (win) { U64.sub(a, b) } else { U64.zero }
-		if (U64.is_zero(a) || U64.is_zero(b)) { U64.zero }
+		// 20 * gain >= a, without overflowing the word.
+		let good := win && U64.lt_u(U64.div_u(U64.sub(a, U64.of_nat(1)), U64.of_nat(20)), gain)
+		if (U64.is_zero(a) || U64.is_zero(b) || a == U64.max || b == U64.max) { U64.zero }
 		else {
 			assess(pairs.tail, if (win) { succ(wins) } else { wins },
 				if (good) { succ(useful) } else { useful }, insert_gain(gain, gains))
@@ -46,7 +48,11 @@ raw let rec assess := {pairs, wins, useful, gains} =>
 
 raw generation_gain := {pairs} => assess(pairs, 0, 0, [])
 
-// Each process has a 360 second limit and the host caps forecast uses at one million.
+raw generation_profitable := {cost, uses, gain} => {
+	let projected := Cost.scale(uses, gain)
+	projected != U64.max && U64.lt_u(cost, projected)
+}
+
 raw generation_pays := {cost, uses, tools, flywheel} =>
 	not(U64.is_zero(tools)) && not(U64.is_zero(flywheel)) &&
-	U64.lt_u(cost, U64.mul(uses, U64.add(tools, flywheel)))
+	generation_profitable(cost, uses, Cost.add(tools, flywheel))

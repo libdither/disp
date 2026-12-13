@@ -1,0 +1,126 @@
+// Search for small verified native bodies, then search for a faster way to find those bodies.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, require-export-annotation)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../wasm/fo_opt.disp"
+raw open use raw "../io.disp"
+raw open use raw "../search/trial.disp"
+raw open use raw "cert.disp"
+raw open use raw "accumulate.disp"
+raw open use raw "tactics.disp"
+raw open use raw "meta_driver.disp"
+raw open use raw "policy.disp"
+
+raw let eff_bind := IO.bind
+
+raw let pass := {code, base} =>
+	if (code == 66) { t(base) }
+	else if (code == 79) { t(fo_opt_mod(base)) }
+	else if (code == 73) { t(fw_inline_and_opt_mod(base)) }
+	else if (code == 69) { t(fw_egraph_opt_mod(base)) }
+	else if (code == 65) {
+		let acc := fw_accumulator_candidates(base)
+		if (acc.is_nil) { t } else { t(acc.head.snd) }
+	} else if (code == 76) {
+		let lm := fw_lower_linmem_mod(base)
+		if (lm.fst == "Some") { t(lm.snd) } else { t }
+	} else { t }
+
+// Deduplicate identical rewrites before invoking the verifier or any emitter.
+raw let rec propose := {base, codes, seen} =>
+	if (codes.is_nil) { [] }
+	else {
+		let cand := pass(codes.head, base)
+		if (not(is_stem(cand)) || raw_mem(seen, cand.fst)) { propose(base, codes.tail, seen) }
+		else { cons(pair(codes.head, cand.fst), propose(base, codes.tail, cons(cand.fst, seen))) }
+	}
+
+raw let rec apply_args := {f, args} =>
+	if (args.is_nil) { f } else { apply_args(f(args.head), args.tail) }
+
+raw let emit_problem := {tools, tgt, ps, cand, outputs, emitters} =>
+	Problem.new({_} => emitters, Policy.rank(emitters), {code} => {
+		let emit :=
+			if (code == 82) { MetaTools.emit_raw(tools) }
+			else if (code == 88) { MetaTools.emit_opt(tools) }
+			else { MetaTools.emit_memo(tools) }
+		let (bytes, tcs) := emit(cand)
+		_ <- IO.gc_tick
+		let verified :=
+			if (code == 82) { true }
+			else if (code == 88) { MetaTools.verify_x86(tools)(cand, bytes, tcs) == true }
+			else { code == 77 && MetaTools.verify_x86_memo(tools)(cand, bytes, tcs) == true }
+		if (bytes.is_nil || not(verified)) { Search.reject("translation") }
+		else {
+			r <- meta_bench_samples(bytes, tcs, MetaTarget.samples(tgt))
+			if (r.fst != "Ok" || r.snd.fst != outputs) { Search.reject("parity") }
+			else {
+				let winner := MetaWinner.new([ps, code], cand, "", bytes, tcs, r.snd.snd, true)
+				Search.accept(U64.of_nat(raw_len(bytes)), winner)
+			}
+		}
+	})
+
+raw impl Strategy {
+	/// The policy can propose, rank and omit attempts. It never supplies a verifier or a score.
+	program := {tools, tgt, policy} => {
+		let base := MetaTarget.fo_mod(tgt)
+		let (passes, emitters) := Policy.select(policy, MetaTarget.arity(tgt))
+		Problem.new(
+			{_} => propose(base, passes, []),
+			{item} => Policy.rank(passes, item.fst),
+			{item} => {
+				let (ps, cand) := item
+				if (not(MetaTarget.base_cert(tgt)) || is_leaf(MetaTarget.fn_handle(tgt)) || MetaTarget.samples(tgt).is_nil) {
+					Search.reject("missing evidence")
+				} else if (not(fw_verify_replacement(MetaTools.verify_opt(tools), base, cand))) {
+					Search.reject("rewrite")
+				} else {
+					let outputs := map(MetaTarget.samples(tgt), apply_args(MetaTarget.fn_handle(tgt)))
+					Search.ask(emit_problem(tools, tgt, ps, cand, outputs, emitters), {result} =>
+						if (not(Search.won(result))) { Search.reject("no verified emission") }
+						else {
+							let best := Search.winner(result)
+							Search.accept(Trial.loss(best), Trial.evidence(best))
+						})
+				}
+			})
+	}
+
+	artifact := {winner} => pair(MetaWinner.bytes(winner), MetaWinner.tconsts(winner))
+	trace := {target, winner} => {
+		let lbl := MetaWinner.lbl(winner)
+		(MetaTarget.arity(target), lbl.head, lbl.tail.head)
+	}
+}
+
+/// Validation compares exact code and constants. A cheap but weaker answer has infinite loss.
+raw let rec validate := {tools, policy, refs, cost, traces} =>
+	if (refs.is_nil) { Search.accept(cost, raw_rev(traces)) }
+	else {
+		let (tgt, reference) := refs.head
+		ok <- IO.perform("Runtime", "reset_memo", t)
+		if (ok.fst != "Ok") { Search.reject("cannot reset memoization") } else {
+			Search.ask(Strategy.program(tools, tgt, policy), {result} =>
+				if (not(Search.won(result))) { Search.reject("incomplete validation") }
+				else {
+					let win := Trial.evidence(Search.winner(result))
+					if (Strategy.artifact(win) != Strategy.artifact(reference)) { Search.reject("different artifact") }
+					else {
+						let total := Cost.add(cost, SearchResult.elapsed(result))
+						validate(tools, policy, refs.tail, total, cons(Strategy.trace(tgt, win), traces))
+					}
+				})
+		}
+	}
+
+raw impl Strategy {
+	/// Mine from the training split only. The validation split orders proposals before transfer.
+	learn := {tools, parent, rows, seeds, refs} =>
+		Problem.new(
+			{_} => Policy.candidates(parent, rows, seeds),
+			{policy} => raw_len(Policy.show(policy)),
+			{policy} => validate(tools, policy, refs, U64.zero, []))
+}

@@ -10,8 +10,7 @@
 //      straight-line + live-flags `x86_verify_pseudo_opt` for `x86_peeps`) PLUS per-target held-out
 //      certification (`Fo.verify_opt_mod`, `x86_verify_lower_mod`, `x86_verify_lower_mod_memo`),
 //      scoring `Score.inf` (`+∞`) on ANY unsound rule/peephole.
-//   4. Promotes ONLY on 3-trial median held-out improvement passing `min_improve_pct` hysteresis with
-//      zero cert regressions, atomically persisting `spec_active.disp` & `spec_v<N>.disp`.
+//   4. Compares distinct certified artifacts in five alternating pairs and charges discovery before promotion.
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, prefer-match)
 raw open use raw "../prelude.disp"
 raw open use raw "../nat.disp"
@@ -23,6 +22,9 @@ raw open use raw "../io.disp"
 raw open use raw "../x86/sim.disp"
 raw open use "../search/scorer.disp"
 raw open use raw "meta_driver.disp"
+raw open use raw "../search/trial.disp"
+raw open use raw "generation.disp"
+raw open use raw "meta_economics.disp"
 raw open use raw "meta_spec.disp"
 
 raw let eff_bind := IO.bind
@@ -203,7 +205,7 @@ raw let rec meta_sum_results := {cyc_acc, bytes_acc, all_cert, results} =>
 	}
 
 /// Evaluate `spec` on `heldout_targets` using 3-trial median silicon cycles + full certification.
-raw meta_outer_eval_spec := {base_handles, require_cert, spend_llm_calls, spec, heldout_targets} => {
+raw meta_outer_eval_spec := {base_handles, require_cert, spec, heldout_targets} => {
 	let sim_k := MetaOptSpec.sim_top_k(spec)
 	sound_chk <-
 		if (require_cert) { meta_check_spec_sound_io(base_handles, spec, heldout_targets) }
@@ -215,8 +217,7 @@ raw meta_outer_eval_spec := {base_handles, require_cert, spend_llm_calls, spec, 
 		let eval_cfg := MetaConfig.new("", "", [], 0, sim_k, require_cert, false, 0)
 		rr <- meta_run_states_go(tools, eval_cfg, [], [], [], 0, 0, meta_init_states(heldout_targets))
 		let (results, next_states, score_parts, _inner_llm, _inst_cnt) := rr
-		let spend_part := pair(1, Score.ok(raw_nat_add(1, raw_nat_mul(10, spend_llm_calls))))
-		let total_score := Score.total(cons(spend_part, score_parts))
+		let total_score := Score.total(score_parts)
 		let complete := not(heldout_targets.is_nil) && raw_len(results) == raw_len(heldout_targets)
 		let (tot_cyc, tot_bytes, all_cert) := meta_sum_results(U64.zero, 0, complete, results)
 		let err_msg :=
@@ -415,24 +416,24 @@ raw meta_propose_llm_spec := {llm_cmd, llm_args, inc_spec, inc_eval, train_targe
 
 // ---- 4. Candidate Tournament & Outer Meta-Optimization Loop ----
 
-raw let rec meta_eval_spec_cands_go := {base_handles, require_cert, min_improve_pct, heldout_targets, best_pair, rej_rev, cands} =>
-	if (cands.is_nil) { IO.pure(pair(best_pair, raw_rev(rej_rev))) }
-	else {
-		let (lbl, cspec) := cands.head
-		ev <- meta_outer_eval_spec(base_handles, require_cert, 0, cspec, heldout_targets)
+raw let meta_eval_specs := {base_handles, require_cert, min_improve_pct, heldout_targets, init_best, cands} => {
+	let inc_eval := init_best.snd.snd
+	let problem := Problem.new({_} => cands, {_} => 0, {cand} => {
+		let (lbl, cspec) := cand
+		ev <- meta_outer_eval_spec(base_handles, require_cert, cspec, heldout_targets)
 		let sc := MetaOuterEval.score(ev)
-		let err_msg := MetaOuterEval.err_msg(ev)
-		let (_best_lbl, _best_spec, best_ev) := best_pair
-		let is_better := meta_outer_should_promote(require_cert, min_improve_pct, best_ev, ev)
-		let next_best := if (is_better) { pair(lbl, pair(cspec, ev)) } else { best_pair }
-		let next_rej :=
-			if (sc.fst != "Some") {
-				cons(raw_str_concat([lbl, " REJECTED: ", err_msg]), rej_rev)
-			} else if (not(is_better)) {
-				cons(raw_str_concat([lbl, " NO_IMPROVEMENT (score=", raw_nat_to_str(sc.snd), ")"]), rej_rev)
-			} else { rej_rev }
-		meta_eval_spec_cands_go(base_handles, require_cert, min_improve_pct, heldout_targets, next_best, next_rej, cands.tail)
-	}
+		if (sc.fst != "Some") { Search.reject(raw_str_concat([lbl, " REJECTED: ", MetaOuterEval.err_msg(ev)])) }
+		else if (meta_same_artifacts(MetaOuterEval.states(inc_eval), MetaOuterEval.states(ev))) {
+			Search.reject(raw_append(lbl, " IDENTICAL_ARTIFACTS"))
+		} else if (not(meta_outer_should_promote(require_cert, min_improve_pct, inc_eval, ev))) {
+			Search.reject(raw_str_concat([lbl, " NO_IMPROVEMENT (score=", raw_nat_to_str(sc.snd), ")"]))
+		} else { Search.accept(MetaOuterEval.total_cyc(ev), (lbl, cspec, ev)) }
+	})
+	res <- Search.run(Cost.now, U64.max, problem, raw_len(cands))
+	let rejected := filter(SearchResult.attempts(res), {trial} => Trial.loss(trial) == U64.max)
+	let best := if (Search.won(res)) { Trial.evidence(Search.winner(res)) } else { init_best }
+	IO.pure(pair(best, map(rejected, Trial.evidence)))
+}
 
 raw let rec meta_install_heldout_winners := {tools, acc, states} =>
 	if (states.is_nil) { IO.pure(acc) }
@@ -449,7 +450,7 @@ raw let rec meta_install_heldout_winners := {tools, acc, states} =>
 
 raw let rec meta_outer_loop_go := {
 	base_handles, ocfg, inc_spec, inc_eval, train_targets, heldout_targets,
-	history, llm_calls, promoted_cnt, rollback_cnt, max_rounds, reports_rev, r_idx
+	history, llm_calls, promoted_cnt, rollback_cnt, max_rounds, reports_rev, r_idx, started, uses
 } =>
 	if (nat_le(max_rounds, r_idx)) {
 		let require_cert := MetaOuterConfig.require_cert(ocfg)
@@ -482,10 +483,13 @@ raw let rec meta_outer_loop_go := {
 			if (llm_prop.fst == "Err") { [raw_str_concat(["round ", raw_nat_to_str(r_idx), ": ", llm_prop.snd])] }
 			else { [] }
 		let init_best := pair("__incumbent__", pair(inc_spec, inc_eval))
-		eval_res <- meta_eval_spec_cands_go(base_handles, require_cert, min_improve_pct, heldout_targets, init_best, [], cands)
+		eval_res <- meta_eval_specs(base_handles, require_cert, min_improve_pct, heldout_targets, init_best, cands)
 		let (best_pair, rej_msgs) := eval_res
 		let (best_lbl, best_spec_raw, best_ev) := best_pair
-		let promoted := best_lbl != "__incumbent__"
+		saved <- meta_cycle_saving(MetaOuterEval.states(inc_eval), MetaOuterEval.states(best_ev))
+		ended <- IO.rdtsc
+		let spent := Cost.elapsed(started, Cost.parse(ended))
+		let promoted := best_lbl != "__incumbent__" && generation_profitable(spent, uses, saved)
 		let next_spec :=
 			if (promoted) { MetaOptSpec.with_version(best_spec_raw, succ(MetaOptSpec.version(best_spec_raw))) }
 			else { inc_spec }
@@ -506,7 +510,8 @@ raw let rec meta_outer_loop_go := {
 			",spec=", meta_spec_summary(next_spec),
 			",heldout_score=", n_sc_str,
 			",heldout_cyc=", meta_u64_to_str(n_cyc),
-			",heldout_bytes=", raw_nat_to_str(n_bytes)
+			",heldout_bytes=", raw_nat_to_str(n_bytes),
+			",discovery_ticks=", Cost.show(spent), ",saving_ticks=", Cost.show(saved), ",expected_uses=", Cost.show(uses)
 		])
 		_ <-
 			if (state_dir != "") {
@@ -518,7 +523,7 @@ raw let rec meta_outer_loop_go := {
 		let rep := pair(r_idx, pair(promoted, pair(best_lbl, pair(MetaOptSpec.version(next_spec), pair(n_sc, pair(n_cyc, pair(n_bytes, n_cert)))))))
 		meta_outer_loop_go(
 			base_handles, ocfg, next_spec, next_eval, train_targets, heldout_targets,
-			next_hist, llm_calls1, prom1, roll1, max_rounds, cons(rep, reports_rev), succ(r_idx)
+			next_hist, llm_calls1, prom1, roll1, max_rounds, cons(rep, reports_rev), succ(r_idx), started, uses
 		)
 	}
 
@@ -545,19 +550,24 @@ raw meta_load_active_spec := {state_dir, fallback_spec} =>
 ///   2. Evaluates the starting spec on `heldout_targets` and iterates `max_rounds` outer rounds.
 ///   3. Promotes strictly improving certified specs (with hysteresis + atomic persistence), rolls back any
 ///      regression or unsound rule/peephole, and installs final held-out winners via `IO.install_x86`.
-raw meta_outer_loop := {base_handles, ocfg, init_spec, train_targets, heldout_targets, max_rounds} => {
+raw meta_outer_forecast := {base_handles, ocfg, init_spec, train_targets, heldout_targets, max_rounds, uses} => {
+	start <- IO.rdtsc
 	let state_dir := MetaOuterConfig.state_dir(ocfg)
 	let require_cert := MetaOuterConfig.require_cert(ocfg)
 	_ <- if (state_dir != "") { IO.mkdir(state_dir) } else { IO.pure(pair("Ok", pair(t, t))) }
 	ld <- meta_load_active_spec(state_dir, init_spec)
 	let (resumed, start_spec) := ld
 	_ <- if (resumed) { IO.pure(pair("Ok", pair(t, t))) } else { meta_persist_spec(state_dir, start_spec) }
-	inc_eval <- meta_outer_eval_spec(base_handles, require_cert, 0, start_spec, heldout_targets)
+	inc_eval <- meta_outer_eval_spec(base_handles, require_cert, start_spec, heldout_targets)
 	meta_outer_loop_go(
 		base_handles, ocfg, start_spec, inc_eval, train_targets, heldout_targets,
-		[], 0, 0, 0, max_rounds, [], 0
+		[], 0, 0, 0, max_rounds, [], 0, Cost.parse(start), uses
 	)
 }
+
+// One use is a call to each function on its sample set. Search experiments have a separate forecast.
+raw meta_outer_loop := {base_handles, ocfg, init_spec, train_targets, heldout_targets, max_rounds} =>
+	meta_outer_forecast(base_handles, ocfg, init_spec, train_targets, heldout_targets, max_rounds, Cost.parse("1000000"))
 
 // ---- 5. Self-Play Task & Stress-Probe Generation (`meta_self_play_generate`) ----
 

@@ -1,0 +1,46 @@
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../io.disp"
+open use raw "../wasm/u64.disp"
+open use raw "trial.disp"
+
+let w := U64.of_nat
+let state := IO.sandbox_state([], [], [], [])
+let measure := {p, n} => IO.run_sandbox(state, Search.run(IO.pure(w(2)), w(10), p, n)).fst
+let cheap := {x} => if (x == 1) { 1 } else { 0 }
+let verify := {x} =>
+	if (x == 0) { Search.reject("bad proof") }
+	else { Search.accept(w(x), x) }
+let leaf := Problem.new({_} => [0, 1, 3], cheap, verify)
+let select := {p} => Problem.new({_} => [p], {_} => 0, {child} =>
+	Search.ask(child, {result} =>
+		if (Search.won(result)) {
+			let winner := Search.winner(result)
+			Search.accept(Cost.add(Trial.loss(winner), SearchResult.elapsed(result)), Trial.evidence(winner))
+		} else { Search.reject("no answer") }))
+let nested := select(select(leaf))
+let answer := measure(nested, 5)
+let short := measure(leaf, 2)
+let empty := Problem.new({_} => [], cheap, verify)
+let rec again := {_} => Search.ask(empty, again)
+let spin := Problem.new({_} => [0], cheap, again)
+
+test Cost.parse("0") = U64.zero
+test Cost.parse("") = U64.max
+test Cost.parse("7x") = U64.max
+test Cost.parse("18446744073709551616") = U64.max
+test Cost.show(Cost.parse("1559999888777666555")) = "1559999888777666555"
+test Cost.add(U64.max, w(1)) = U64.max
+test Cost.scale(w(7), w(3)) = w(21)
+test Cost.scale(w(3), U64.sub(U64.max, w(1))) = U64.max
+test Cost.elapsed(w(9), w(8)) = U64.max
+test Search.won(answer) = true
+test SearchResult.remaining(answer) = 0
+test Trial.evidence(Search.winner(answer)) = 1
+test SearchResult.status(measure(nested, 4)) = "exhausted"
+test SearchResult.status(measure(spin, 3)) = "exhausted"
+test SearchResult.remaining(measure(nested, 8)) = 3
+test Search.won(short) = false
+test Trial.candidate(Search.winner(short)) = 3
+test Trial.loss(SearchResult.attempts(short).head) = U64.max
+test SearchResult.status(IO.run_sandbox(state, Search.run(IO.pure(w(11)), w(10), leaf, 3)).fst) = "expired"
