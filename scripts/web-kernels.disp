@@ -1,0 +1,85 @@
+// Extract and link the editor's Wasm exports. The packed reference functions
+// let the build check example outputs against the original Disp definitions.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, max-line-length, prefer-if-let, max-params)
+raw open use raw "../lib/prelude.disp"
+raw open use raw "../lib/list.disp"
+raw open use raw "../lib/raw_util.disp"
+raw open use raw "../lib/io.disp"
+raw open use raw "../lib/search/trial.disp"
+raw open use raw "../lib/frontend/frontend.disp"
+raw open use raw "../lib/frontend/loader.disp"
+raw open use raw "../lib/flywheel/core_extract.disp"
+raw open use raw "../lib/flywheel/certified_extract.disp"
+raw open use "../lib/wasm/fo_compiler.disp"
+raw open use raw "../lib/wasm/emit.disp"
+
+raw let eff_bind := IO.bind
+raw let fail := {message} => {
+	_ <- IO.eprint(message)
+	IO.exit(1)
+}
+
+raw let rec gather := {art, names, entries, refs} =>
+	if (names.is_nil) { IO.pure(pair(raw_rev(entries), raw_rev(refs))) }
+	else {
+		let name := names.head
+		_ <- IO.print(raw_append("extract ", name))
+		let hit := raw_assoc_lookup(art_exports(art), name)
+		if (not(is_stem(hit))) { fail(raw_append("missing export ", name)) }
+		else {
+			let extracted := core_extract_from_art(art, name)
+			if (extracted.fst != "Ok") { fail(extracted.snd) }
+			else {
+				let cert := certify_extraction(hit.fst, extracted.snd)
+				if (cert.fst != "Ok") { fail(cert.snd) }
+				else {
+					let module := Fo.compile_mod_tce(cert.snd)
+					_ <- IO.gc_tick
+					gather(art, names.tail, cons(pair(name, module), entries), cons(pair(name, hit.fst), refs))
+				}
+			}
+		}
+	}
+
+raw let rec extras := {paths, cache, acc} =>
+	if (paths.is_nil) { IO.pure(acc) }
+	else {
+		result <- cli_compile_file(paths.head, true, [], [], false, cache)
+		if (result.fst != "Ok") { fail(result.snd) }
+		else {
+			let (art, next) := result.snd
+			extras(paths.tail, next, raw_append(art_exports(art), acc))
+		}
+	}
+
+raw main := {
+	args <- IO.args
+	if (nat_lt(raw_len(args), 3)) { fail("expected source, output prefix and export names") }
+	else {
+		let (source, prefix, names) := args
+		result <- cli_compile_file(source, true, [], [], false, [])
+		if (result.fst != "Ok") { fail(result.snd) }
+		else {
+			let (art, cache) := result.snd
+			compiled <- gather(art, names, [], [])
+			let (modules, references) := compiled
+			_ <- IO.print("link Wasm")
+			let (wasm, constants) := wasm_emit_named_trees(modules)
+			out <- IO.write_file(raw_append(prefix, ".wasm"), wasm)
+			if (out.fst != "Ok") { fail(out.snd) }
+			else {
+				let more := if (raw_mem(names, "vm_compile_grammar")) {
+					["lib/syntax/ext.disp", "lib/syntax/module_syn.disp", "lib/syntax/compact.disp"]
+				} else { [] }
+				support <- extras(more, cache, [])
+				packed <- IO.pack_elf_dag(raw_append(prefix, ".dag"), [tree_eq, constants, references, support])
+				if (packed.fst != "Ok") { fail(packed.snd) }
+				else {
+					let ids := raw_str_concat(map(packed.snd.snd, {id} => raw_append(Cost.show(id), [10])))
+					saved <- IO.write_file(raw_append(prefix, ".ids"), ids)
+					if (saved.fst == "Ok") { IO.print("linked") } else { fail(saved.snd) }
+				}
+			}
+		}
+	}
+}

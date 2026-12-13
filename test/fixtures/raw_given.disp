@@ -1,0 +1,2 @@
+raw given f : t
+raw applied := f(t)

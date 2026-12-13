@@ -21,7 +21,7 @@ The [Documentation](#documentation) section below details important docs and sou
 
 ## Disp by example 🤖
 
-This section is one file, top to bottom ([`lib/tests/by_example.test.disp`](lib/tests/by_example.test.disp)): `npm test` runs its compile-time tests, and `npm --prefix website run validate:learn` runs each region (typechecking the annotated ones through disp's verified kernel `core/kernel.disp` via `lib/surface.disp`) alongside the Learn page's *Break it* counterexamples. Code blocks are tagged `rust` only to borrow GitHub's syntax highlighting; the code is disp. The website's Learn page (`website/src/lib/learn/`) runs the same examples inline in the browser.
+This section is one file, top to bottom ([`lib/tests/by_example.test.disp`](lib/tests/by_example.test.disp)): `bin/disp test --profile lib/tests/by_example.test.disp` runs its compile-time tests, and `npm --prefix website run validate:learn` runs each region (typechecking the annotated ones through disp's verified kernel `core/kernel.disp` via `lib/surface.disp`) alongside the Learn page's *Break it* counterexamples. Code blocks are tagged `rust` only to borrow GitHub's syntax highlighting; the code is disp. The website's Learn page (`website/src/lib/learn/`) runs the same examples inline in the browser.
 
 <!-- The blocks below are copied from lib/tests/by_example.test.disp, which the test
      suite runs; the website's Learn page shows the same file. Edit that file, then run
@@ -131,10 +131,11 @@ rec log2_go : PartialFn(Nat, Nat) := {fuel, n} =>
 	if (is_zero(fuel)) { pair(false, unit) }
 	else if (is_zero(n) || is_zero(nat_pred(n))) { pair(true, 0) }
 	else {
-		let r := log2_go(nat_pred(fuel), (Nat.halve : Nat -> Nat)(n))
+		let r := log2_go(nat_pred(fuel), Nat.halve(n))
 		if (r.fst) { pair(true, succ(r.snd)) } else { r }
 	}
 test log2_go(8, 8) = pair(true, 3)
+test log2_go(2, 8) = pair(false, unit)
 ```
 
 ### Proofs and verified optimizations
@@ -205,34 +206,41 @@ test Claim.cegis(
 ) = pair(Some({x} => x), [false, true])
 ```
 
-The TypeScript and Rust hosts only accelerate these in-language definitions and are validated against them. Five evaluator backends sit behind one ABI and must agree byte for byte, so no single evaluator has to be trusted ([`EVALUATOR.md`](EVALUATOR.md)). Each decision above is argued against its historical precedents in [`FOUNDATIONS.md`](FOUNDATIONS.md).
+The [native frontend](lib/frontend/cli.disp) elaborates these definitions and the [kernel](core/kernel.disp) checks proofs. See [FOUNDATIONS.md](FOUNDATIONS.md) for the design history.
 
 ## Status 🤖
 
-Working today:
-
-- The full pipeline: parser, elaborator, linter (`src/lint/`), and tree-calculus evaluation (`src/`), with the surface grammar specified in [`SYNTAX.typ`](SYNTAX.typ).
+- The parser, elaborator, kernel, linter and command line run in Disp. A [Rust bootstrapper](boot/disp-boot/) reads the sources and builds the first Linux x86-64 executable. Two self-builds check that the compiler reproduces itself.
 - The verified algebraic-effect kernel (`core/`): specified in [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ), spanning `core/primitives.disp`, `core/eff.disp` (`eff_engine`), `core/sym_machine.disp` (unforgeable `Val`, 6-field bucketed `Env`), and `core/kernel.disp` (five prism-lifted handlers `h_pure`, `h_pi`, `h_univ`, `h_ind`, `h_w` supporting raw predicates, `Eq`, `Sigma`, `Pi`, cumulative `Universe(k)`, arbitrary-arity lexicographic induction `IndOp.Lex`, arbitrary-level `W`-types, and cross-entry module verification `check_module_eff`). Separate 10-tier proof-power extensions (`H_SUPER` through `H_VOPENKA`) live in `core/power_kernels.disp` (never imported by `core/kernel.disp`). Untrusted proof synthesis (`lib/theories/auto.disp`), surface wiring (`lib/surface.disp`), presheaf/cubical `Kan` libraries (`lib/presheaf/`), contextual worlds (`lib/worlds/`), unified checked stdlib (`lib/*.disp`), and verified `.opt.disp` rewrite guards (`lib/nat.opt.disp`, `lib/list.opt.disp`, `lib/growth.opt.disp`) sit cleanly above the kernel.
-- Direct machine-checked soundness: Lean 4 (`core/lean/`) and Rocq 9 (`core/rocq/`) prove soundness directly on the compiled binary trees of `core/kernel.disp` (`core/kernel.lock.json`, `./core/verify.sh --strict`) and `core/power_kernels.disp` (`core/power_kernels.lock.json`, `./core/verify_ext.sh --strict`), with zero `sorry`/`Admitted` and zero extra axioms, pinned bit-for-bit against the live evaluator by `test/soundness-pin.test.ts` and `test/power-hierarchy.test.ts`.
-- The Wasm-0/1 optimization flywheel (`lib/wasm/`, `lib/search/`, `evaluators/wasm-eval/`, `src/opt/store.ts`): CompCert-style verified `Core -> FO_IR -> Opt/TCE -> WTModule` compiler (`lib/wasm/fo_compiler.disp`, `evaluators/wasm-eval/flywheel/auto-compile.ts`), Layer 1 automatic guarded unboxed `U64` lowering and proof-producing Disp e-graph (`fo-layer1.ts`, `disp-egraph.ts`), `RefinementStore` auto-install, and kernel-certified Tier-2 checker acceleration (`advance_ev`, `seed_engine`, `app_lookup`, `app_put`, `ext_get`, `ext_put`, `raw_occurs`) under `--strict-kernel`.
-- Rust evaluator backends (`evaluators/`): `rust-eager` / `rust-eager-native` (default fast checker backend), `wasm-eval` (Wasm-0/1 graded interpreter + Cranelift JIT + `.wasm`/V8 emitter + `egg` e-graph), `rust-ic-net` M0-M2 (materialized interaction net), and `rust-ic-strands` (spatial strand lattice on `tree-net`).
-- Earlier archived kernel: [`archive/live-kernel/`](archive/live-kernel/) (the retired two-op trusted core, kept loadable for legacy host tests and website examples).
-
-In progress / next: the native frontend bootstrap ([`research/NATIVE_BOOTSTRAP_PLAN.typ`](research/NATIVE_BOOTSTRAP_PLAN.typ)) and scaling Disp's self-hosted search & proof libraries (`lib/search/`). Open research risks are tracked as falsifiable questions in [`FOUNDATIONS.md`](FOUNDATIONS.md) §V.
+- Direct machine-checked soundness: Lean 4 (`core/lean/`) and Rocq 9 (`core/rocq/`) prove soundness directly on the compiled binary trees of `core/kernel.disp` (`core/kernel.lock.json`, `./core/verify.sh --strict`) and `core/power_kernels.disp` (`core/power_kernels.lock.json`, `./core/verify_ext.sh --strict`), with zero `sorry`/`Admitted` and zero extra axioms. [The exporter](core/export.py) checks both lockfiles and every generated proof input against the native trees.
+- [Recursive optimization](OPTIMIZATION_PLAN.md) can search over programs and search policies, test a policy on unseen functions, and rebuild the compiler with a selected implementation. Promotions require separate validation and timing evidence. Optimization is opt-in.
+- The [playground](website/) runs a packed copy of the Disp frontend with a WebAssembly tree evaluator. The site still uses TypeScript for the editor, UI and browser adapters.
 
 ## Getting Started 🤖
 
-Requires Node.js. The Rust backends are optional; the test suite runs without a Rust toolchain.
+Use Linux x86-64 with Bash, Cargo, Rust, GNU coreutils, findutils and `flock`. The first invocation takes a few minutes. Subsequent runs reuse the compiler when its source inputs match. `nix-shell` also supplies Python for the test harness and exporters, Wasmtime for Wasm execution, and Lean and Rocq for the proofs.
 
 ```shell
-npm install
-npm test                                                       # host + object-language suites (vitest)
-npm run disp -- core/kernel.test.disp                          # run a single .disp file
-npm run disp -- --evaluator=rust-eager core/kernel.test.disp   # pick a backend (if built)
-./core/verify.sh --strict && ./core/verify_ext.sh --strict     # verify Lean 4 & Rocq 9 kernel proofs
+bin/disp --help
+bin/disp test --profile core/kernel.test.disp
+bin/disp run examples/hello.disp
+bin/disp lint --strict --docs core lib
 ```
 
-A `.disp` file is a sequence of definitions and `test` declarations. Running a file elaborates it and reports test results; a test passes when both sides reduce to the identical tree.
+A file contains definitions and `test` declarations. A test passes when its two sides reduce to the same tree. A normal import checks the imported module's annotations. Use `test --verify` to check annotations in a test root too. `run` and `build` check the entry module by default. Raw imports opt out of checking that module. See [the CLI tests](scripts/test-native-cli.py) for IO permissions, record and replay, and build targets.
+
+A module can select its parser with a `#syntax` header. The [mixed-syntax example](examples/stage2-syntax/demo_ml.disp) imports S-expression and Disp modules into ML. Try `bin/disp test --verify examples/stage2-syntax/demo_ml.disp`. The [optimization experiments](OPTIMIZATION_PLAN.md#running-the-experiment) exercise recursive search, measurement and rollback without a model service.
+
+For a clean self-build and the regression suites, run the following from the repository root. Each shard runs its own set of files. See [the test map](test/MIGRATION.md) for coverage and [the workflow](.github/workflows/test.yml) for the other integration tests.
+
+```shell
+scripts/bootstrap.sh --verify-fixpoint
+scripts/capped.sh python scripts/native-check.py bin/disp-native
+for i in {0..13}; do
+  DISP_TIMEOUT=5400 scripts/capped.sh python scripts/native-check.py bin/disp-native --shard "$i/14" || break
+done
+scripts/verify-proofs.sh
+```
 
 Suggested reading order:
 
@@ -255,7 +263,7 @@ The 🧑/🤖 column estimates who typed the words; git does not record the spli
 | [`TYPE_SYSTEM_GOALS.md`](TYPE_SYSTEM_GOALS.md) | The five design goals for Disp's type system (refutation as meaning, sound shortcuts, evaluator-as-checker). | 🧑 85% · 🤖 15% | 8/10 |
 | [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ) | Specification of the verified algebraic-effect kernel (`core/kernel.disp`): `eff_engine`, 5 prism-lifted handlers, `IndOp.Lex`, `check_module_eff`, 10-tier extensions (`core/power_kernels.disp`), and direct Lean 4 / Rocq 9 compiled-tree verification. | 🤖 | 8/10 |
 | [`FOUNDATIONS.md`](FOUNDATIONS.md) | Every design piece's precedent, why prior attempts stalled, disp's bet, and the make-or-break questions. *Interesting Read* | 🤖 | 8/10 |
-| [`EVALUATOR.md`](EVALUATOR.md) | The reduction-backend subsystem: the `Session` ABI, the five backends, the differential-oracle discipline. | 🤖 | 6/10 |
+| [`EVALUATOR.md`](EVALUATOR.md) | Historical account of the retired host and its five evaluator backends. | 🤖 | 6/10 |
 | [`SYNTAX.typ`](SYNTAX.typ) | Surface grammar and AST. Authoritative for the parser. | 🤖 | 7/10 |
 | [`research/CLAIMS_OVER_TREES.md`](research/CLAIMS_OVER_TREES.md) | The claim layer: a claim is a test on bounded runs under quantifiers over all trees; optimizations remove quantifiers; §9 the landed lens form. | 🤖 | 7/10 |
 | [`archive/live-kernel/TYPE_THEORY.typ`](archive/live-kernel/TYPE_THEORY.typ) | Type-theory spec for the *archived* two-op kernel (`archive/live-kernel/`). Superseded by [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ). *Long* | 🤖 | 5/10 |
@@ -281,14 +289,10 @@ The retired two-op kernel remains intact under [`archive/live-kernel/`](archive/
 ## Repository Layout 🤖
 
 ```
-src/                        -- the host implementation (TypeScript; an accelerator for the in-language spec)
-  core/tree.ts              --   tree-calculus runtime: hash-consed trees, apply, tree_eq fast-path
-  parse.ts                  --   tokenizer / parser (implements SYNTAX.typ)
-  compile.ts, elab/         --   elaborator: surface AST -> trees (bracket abstraction, sugar, driver)
-  lint/                     --   Disp linter (`npm run lint`)
-  eval/                     --   Session ABI + backend registry (eager / naive / rust / lambada)
-  opt/                      --   content-addressed `RefinementStore` (multi-objective Pareto views, `strictKernel`)
-  run.ts                    --   file runner / CLI (`--opt-objective`, `--strict-kernel`, `--stats`)
+bin/disp                    -- launcher and source-keyed build cache
+boot/disp-boot/             -- Rust bootstrapper
+scripts/                    -- bootstrap, tests, experiments, packaging and proof checks
+website/                    -- playground, editor, documentation and project status
 
 core/                       -- the verified algebraic-effect kernel & direct Lean 4 / Rocq 9 proofs
   primitives.disp, eff.disp --   substrate + free-monad `Eff` trees, prisms, and `eff_engine`
@@ -296,9 +300,12 @@ core/                       -- the verified algebraic-effect kernel & direct Lea
   kernel.disp               --   5 prism-lifted handlers (`h_pure`..`h_w`), `IndOp.Lex`, `check_module_eff`
   power_kernels.disp        --   separate 10-tier proof-power hierarchy (`H_SUPER`..`H_VOPENKA`)
   lean/, rocq/              --   direct compiled-tree soundness proofs (`verify.sh --strict`, `verify_ext.sh --strict`)
-  *.lock.json, export*.ts   --   pinned kernel & extension SHA-256 lockfiles and tree exporters
+  *.lock.json, export.py     --   pinned kernel and extension tree hashes and proof exporter
 
 lib/                        -- the language, written in itself (unified raw + checked via `raw { ... }`)
+  frontend/, tools/         --   source loading, elaboration, CLI and developer tools
+  x86/                      --   instruction emitter, executable runtime and validation
+  flywheel/                 --   compiler optimization, generation and policy search
   prelude.disp              --   the substrate: booleans, pairs, triage, wait/fix, tree_eq
   surface.disp, surface_core.disp -- surface `:` hooks, `Path`/`Equiv`, `check_module` (`t0-root`), guards
   nat.disp, list.disp, ...  --   unified stdlib (`enum`, `option`, `result`, `cmp`, `verdict`, `machine`, `trees`, `growth`, `stream`, `claim`, `cubical`, `traits/`, `*.opt.disp`)
@@ -309,11 +316,10 @@ lib/                        -- the language, written in itself (unified raw + ch
   search/                   --   tropical `Score`/`Scorer`/`View`/`Library`/`Refinement` and verified repr swaps (`repr_difflist`, `repr_binnat`, `repr_cubical`)
   tests/                    --   substrate-level tests, presheaf/world/cubical tests, the refuter, stream/growth tests, and `by_example.test.disp`
 
-evaluators/                 -- alternative reduction backends (`rust-eager`, `wasm-eval` + flywheel, `rust-ic-net`, `rust-ic-strands`, `lambada`)
-test/                       -- vitest harness + host, flywheel, and bootstrap-cert unit tests
-bench/                      -- evaluator benchmarks
+test/                       -- checked source fixtures and executable target tests
+bench/                      -- historical benchmark inputs
 research/                   -- research notes and designs (`OPTIMIZER.typ`, `CLAIMS_OVER_TREES.md`, `NATIVE_BOOTSTRAP_PLAN.typ`, `reports/`)
-archive/                    -- retired `live-kernel/` kept loadable for legacy tests and website examples (see `archive/README.md`)
+archive/                    -- earlier evaluators and `live-kernel/` for historical examples (see `archive/README.md`)
 editors/                    -- editor support (vscode-disp)
 *.md, *.typ                 -- docs for what runs today: the kernel, the host pipeline, the evaluator (rated in the Documentation table above)
 ```

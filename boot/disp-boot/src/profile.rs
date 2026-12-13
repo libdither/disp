@@ -1,4 +1,4 @@
-//! Cost centres (`run.ts --stats-defs`): fork-dispatches attributed to labelled
+//! Cost centres attribute fork dispatches to labelled
 //! definitions, by GHC's rule that costs go to the stack of open labelled calls. A
 //! labelled call is an eager memo frame whose operator carries a label; INCLUSIVE counts
 //! the steps under a centre's outermost open call (recursion is not double-counted) and

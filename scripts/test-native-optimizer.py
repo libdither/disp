@@ -1,0 +1,245 @@
+#!/usr/bin/env python
+"""Black-box tests of a compiler built with self-build --with-optimizer."""
+
+import fcntl
+import hashlib
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def put(directory, kind, value):
+    data = value.encode()
+    key = hashlib.sha256(kind.encode() + b":" + data).hexdigest()
+    (directory / key).write_bytes(data)
+    return key
+
+
+def main(compiler, tmp):
+    def run(*args, error=None, external=False, cwd=ROOT):
+        start = time.monotonic()
+        env = {"PWD": str(cwd), "DISP_ROOT": str(cwd), "PATH": os.environ["PATH"] if external else "/nonexistent"}
+        p = subprocess.run([compiler, *args], text=True, capture_output=True, env=env, cwd=cwd, timeout=150)
+        log = p.stdout + p.stderr
+        print(args[0], args[-1], p.returncode, f"{time.monotonic() - start:.2f}s", flush=True)
+        if error is None:
+            assert p.returncode == 0, log
+        else:
+            assert p.returncode == 1 and error in log, (args, error, log)
+        return log
+
+    store = tmp / "search"
+
+    def opt(*args, **kw):
+        return run("opt", "--recursive", f"--state-dir={store}", *args, **kw)
+
+    assert "policy=*BOIEAL/RXM" in opt("--info")
+    opt("--rollback", error="no parent")
+    opt("--info", "--rollback", error="incompatible options")
+    opt("--fuel=18446744073709551616", error="invalid number")
+    opt("--time-ms=-1", error="invalid number")
+    opt("--replay=bad", "--llm=echo", error="incompatible options")
+    opt("--llm-arg=x", error="incompatible options")
+    opt("--target=bad", "--train-target=bad", error="incompatible options")
+    opt("--target=bad", "--out=a", "--target=other", error="exactly one")
+    fd = os.open(store, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        opt("--info", error="store locked")
+    finally:
+        os.close(fd)
+
+    train = "--train-target=lib/parser.disp:p_err"
+    valid = "--validation-target=lib/raw_util.disp:raw_len"
+    hold = ["--heldout-target=lib/nat.disp:Nat.dist", "--heldout-target=lib/nat.disp:Nat.dbl"]
+    alias = tmp / "renamed.disp"
+    alias.write_bytes((ROOT / "lib/parser.disp").read_bytes().replace(b'p_err', b'renamed_problem')
+                      .replace(b'use raw "', f'use raw "{ROOT}/lib/'.encode()).replace(b'use "', f'use "{ROOT}/lib/'.encode()))
+    opt(train, valid, f"--heldout-target={alias}:renamed_problem", hold[1], error="reused problem")
+    assert not (store / "seen").exists()
+    # The model is a local fixture. No model process or external command may run during replay.
+    model = tmp / "fixture"
+    model.write_text('#!/usr/bin/env sh\nset -eu\ngrep -q "^arity .* winner " || exit 2\nprintf "%s\\n" "$1"\n')
+    model.chmod(0o700)
+    observed = opt(train, valid, *hold, "--fuel=12", f"--llm={model}", "--llm-arg=*BA/X",
+                   error="reason=exhausted", external=True)
+    response = re.search(r"response ([0-9a-f]{64}) accepted for validation", observed)
+    assert response, observed
+    key = response[1]
+    replay = "--replay=" + key
+    assert not (store / "active").exists()
+    opt(train, valid, *hold, "--fuel=1", error="reused problem")
+    fresh = ["--heldout-target=lib/raw_util.disp:raw_nat_add", "--heldout-target=lib/raw_util.disp:raw_rev"]
+    model.unlink()
+    log = opt(train, valid, *fresh, replay, "--fuel=12", error="reason=exhausted")
+    assert response[0] in log, log
+    (store / key).write_text("changed")
+    others = ["--heldout-target=lib/list.disp:reverse", "--heldout-target=lib/raw_util.disp:raw_nat_mul"]
+    opt(train, valid, *others, replay, "--fuel=12", error="corrupt object")
+
+    # Construct storage fixtures independently so the test never depends on which timer sample won.
+    desc = "parent=- policy=*B/X reason="
+    keys = [c * 64 for c in "abcd"]
+    ledger = put(store, "history", "".join(k + "\n" for k in keys[2:] + keys[:2]))
+    measurements = [
+        desc, f"history={ledger}", "prior=-", "setup_ns=100",
+        f"training x={keys[0]}", f"validation y={keys[1]}", f"heldout z={keys[2]} w={keys[3]}",
+        f"train x choices=BX bytes=400 sha256={keys[0]} search_ns=15", "response=local",
+        f"reference y choices=BX bytes=400 sha256={keys[1]} search_ns=15",
+        "proposal *B/X validation_ns=10", "selected *B/X",
+    ]
+    for task in ("z", "w"):
+        for i in range(5):
+            measurements.append(f"pair {task} old_ns=100 new_ns=80 old_first={1-i%2} identical={keys[0]}")
+        measurements.append(f"transfer {task} median_saving_ns=20")
+
+    active = store / "active"
+
+    def activate(rows, cost=1999):
+        evidence = put(store, "measurements", "\n".join(rows) + "\n")
+        decision = (f"promoted reason= cost_ns={cost} saving_ns=40 expected_uses=50 "
+                    f"remaining=300 measurements={evidence}")
+        report = put(store, "experiment", f"{decision}\n{desc}\n{evidence}\n")
+        policy = put(store, "policy", f"-\n*B/X\n{report}\n")
+        active.write_text(policy)
+        return evidence, report, policy
+
+    activate([desc])
+    opt("--info", error="wrong measurements")
+    activate(measurements[:-6])
+    opt("--info", error="invalid policy trial")
+    activate(measurements, cost=2000)
+    opt("--info", error="invalid policy trial")
+    evidence, report, policy = activate(measurements)
+    assert "policy=*B/X" in opt("--info")
+    out = tmp / "verified"
+    target = "--target=lib/nat.disp:Nat.dbl"
+    opt(target, "--fuel=0", f"--out={out}", error="unsolved")
+    assert not out.exists()
+    assert "choices=BX" in opt(target, f"--out={out}")
+    assert len(out.read_bytes()) and Path(str(out) + ".constants").read_bytes().split(b"\n", 1)[0].isdigit()
+    assert "choices=BX" in opt("--target=lib/flywheel/policy.disp:Policy.rank")
+    (store / evidence).write_bytes(b"spoiled")
+    opt("--info", error="corrupt object")
+    put(store, "measurements", "\n".join(measurements) + "\n")
+    wrong = put(store, "policy", f"-\n*A/X\n{report}\n")
+    active.write_text(wrong)
+    opt("--info", error="unrelated policy evidence")
+    active.write_text(policy)
+    assert "restored *BOIEAL/RXM" in opt("--rollback")
+    assert active.read_text() == "-"
+    active.write_text("../untrusted")
+    opt("--info", error="invalid object id")
+
+    # A compiler manifest binds sources and the actual executable, even on a fresh launch.
+    for name in ["lib/input.disp", "core/kernel.lock.json", "core/power_kernels.lock.json", "scripts/native-view.disp"]:
+        path = tmp / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("fixture")
+    # Drive two real compiler trials against a tiny selector. The child has
+    # no compatible view. Only a completed search for the chosen slot counts.
+    (tmp / "lib/frontend").mkdir()
+    (tmp / "lib/flywheel").mkdir()
+    (tmp / "lib/frontend/cli.disp").write_text("raw cli_main := {args} => args\n")
+    (tmp / "lib/flywheel/meta_standalone.disp").write_text("raw meta_optimizer_main := {args} => args\n")
+    selector = tmp / "scripts/native-view.disp"
+    fixture = f'''raw open use raw "{ROOT}/lib/prelude.disp"
+raw open use raw "{ROOT}/lib/list.disp"
+raw open use raw "{ROOT}/lib/io.disp"
+raw open use raw "{ROOT}/lib/flywheel/generation.disp"
+raw let eff_bind := IO.bind
+raw select_checked_views := {{_art, _out, targets}} => {{
+    _ <- IO.eprint(generation_no_fit(targets.head.fst))
+    IO.exit(generation_no_fit_exit)
+}}
+'''
+    selector.write_text(fixture)
+    refusals = tmp / "declined"
+    chosen = set()
+    for _ in range(2):
+        output = run("evolve", f"--state-dir={refusals}", "--strategy=x86", cwd=tmp,
+                     error="no verified replacement fits")
+        parent = (refusals / "compiler-active").read_text()
+        key = (refusals / "compiler-latest").read_text()
+        record = (refusals / key).read_bytes()
+        assert hashlib.sha256(b"compiler-trial:" + record).hexdigest() == key
+        base_id, candidate_id, training, decision = record.decode().splitlines()
+        name = training.split()[2]
+        assert (base_id, candidate_id) == (parent, "-")
+        assert name not in chosen and training.split()[:2] == ["training", "x86"]
+        assert re.fullmatch(r"rejected cost_ns=[1-9]\d* reason=no verified replacement fits the slot and constants for "
+                            + re.escape(name), decision) and decision in output
+        assert (refusals / f"rejected-{parent}-x86-{name}").read_text() == key
+        chosen.add(name)
+    selector.write_text(fixture.replace("targets.head.fst", '"inherited_view"'))
+    broken = tmp / "failed"
+    run("evolve", f"--state-dir={broken}", "--strategy=x86", cwd=tmp, error="self-build failed")
+    assert not (broken / "compiler-latest").exists() and not list(broken.glob("rejected-*"))
+
+    generations = tmp / "generations"
+
+    def evolve(*args, **kw):
+        return run("evolve", f"--state-dir={generations}", *args, cwd=tmp, **kw)
+
+    initial = Path(evolve("--info").split("active ")[1].strip())
+    assert initial.read_bytes() == compiler.read_bytes()
+    evolve("--rollback", error="no parent")
+    evolve("--fuel=1", error="need one build")
+    # Create a complete evidence chain independently of the native encoder. Alter
+    # each link and check that a restart or rollback fails before switching pointers.
+    pointer = generations / "compiler-active"
+    base = pointer.read_text()
+    manifest = (generations / base).read_text().splitlines()
+    abi, image, sources, cpu = manifest[:4]
+    assert image == hashlib.sha256(compiler.read_bytes()).hexdigest()
+    trial = [
+        base, image,
+        "training memo disp_lex calls=18 cycles=987654 allocations=127 traps=0",
+        "promoted cost_ns=199 saving_ns=20 expected_uses=10",
+        "build_ns=2", "replay_ns=3 core_ns=2/3",
+    ]
+    for path in ("lib/tools", "lib/flywheel"):
+        trial += [f"profile {path} executions=18/9 hits=9",
+                  f"{path} old/new_ns 100/90 100/90 100/90 100/90 100/90 saving_ns=10"]
+
+    def candidate(rows):
+        evidence = put(generations, "compiler-trial", "\n".join(rows) + "\n")
+        fields = [abi, image, sources, cpu, base, evidence, "--memoize=disp_lex", "--with-optimizer"]
+        return put(generations, "compiler", "\n".join(fields) + "\n"), evidence
+
+    child, evidence = candidate(trial)
+    pointer.write_text(child)
+    assert "active " in evolve("--info")
+    for key in (child, evidence, sources, base):
+        obj = generations / key
+        original = obj.read_bytes()
+        obj.write_bytes(original + b"!")
+        evolve("--rollback", error="corrupt object")
+        assert pointer.read_text() == child
+        obj.write_bytes(original)
+    for index in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9):
+        broken, _ = candidate(trial[:index] + trial[index + 1:])
+        pointer.write_text(broken)
+        evolve("--info", error="unrelated compiler evidence")
+        assert pointer.read_text() == broken
+    pointer.write_text(child)
+    assert "restored " in evolve("--rollback")
+    assert pointer.read_text() == base
+    (tmp / "lib/input.disp").write_text("changed")
+    evolve("--info", error="source or CPU changed")
+    (tmp / "lib/input.disp").write_text("fixture")
+    with initial.open("r+b") as f:
+        f.write(b"!")
+    evolve("--info", error="compiler hash mismatch")
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as temp:
+        main(Path(sys.argv[1]).resolve(), Path(temp))
+    print("Native optimizer fixtures passed")

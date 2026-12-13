@@ -1,0 +1,178 @@
+// An immutable compiler trial records the entire comparison. Recompute its decision on load.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, max-line-length, prefer-if-let, require-export-annotation)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../search/trial.disp"
+raw open use raw "policy.disp"
+raw open use raw "generation.disp"
+
+raw let rec fields := {line} =>
+	if (line.is_nil) { [] }
+	else {
+		let (key, rest) := fw_split_first(line, 32, [])
+		cons(key, fields(rest))
+	}
+
+raw let value := {key, item} => {
+	let (name, v) := fw_split_first(item, 61, [])
+	if (key == name) { v } else { [] }
+}
+
+raw let number := {key, item} => Cost.parse(value(key, item))
+raw let positive := {n} => n != U64.max && not(U64.is_zero(n))
+
+raw let timing := {s} => {
+	let (a, b) := fw_split_first(s, 47, [])
+	pair(Cost.parse(a), Cost.parse(b))
+}
+
+raw let measured := {path, kind, profile, comparison} => {
+	let info := fields(profile)
+	let (runs, next) := timing(value("executions", raw_nth(info, 2)))
+	let hits := number("hits", raw_nth(info, 3))
+	let (target, unit, a, b, c, d, e, saving, rest) := fields(comparison)
+	let gain := generation_gain(map([a, b, c, d, e], timing))
+	if (raw_len(info) != 4 || info.head != "profile" || info.tail.head != path ||
+		not(positive(runs) && positive(next)) || hits == U64.max ||
+		(kind == "memo" && (U64.is_zero(hits) || not(U64.lt_u(next, runs)))) ||
+		target != path || unit != "old/new_ns" || not(rest.is_nil) || number("saving_ns", saving) != gain) {
+		U64.zero
+	} else { gain }
+}
+
+raw let matching := {rows, names, tag} => {
+	let entries := filter(rows, {f} => f.head == tag)
+	let found := map(entries, {f} => f.tail.head)
+	raw_len(found) == raw_len(names) && all(names, raw_mem(found)) && all(entries, {f} =>
+		if (tag == "verified") {
+			raw_len(f) == 4 && positive(Cost.parse(raw_nth(f, 2))) && Cost.parse(raw_nth(f, 3)) != U64.max
+		} else { raw_len(f) == 3 && not(raw_nth(f, 2).is_nil) })
+}
+
+raw impl Evidence {
+	targets := {flags} => {
+		let code := filter(map(flags, value("--x86")), {v} => not(v.is_nil))
+		map(code, {v} => fw_split_first(v, 58, []).fst)
+	}
+
+	receipts := {flags, messages} => {
+		let names := Evidence.targets(flags)
+		let rows := map(messages, fields)
+		raw_len(rows) == raw_nat_mul(2, raw_len(names)) && dedup(names) == names &&
+			matching(rows, names, "verified") && matching(rows, names, "proposal")
+	}
+
+	valid := {rows, flags} => {
+		let (_parent, _hash, training, decision, built, replayed, rest) := rows
+		let (tag, kind, name, stats) := fields(training)
+		let flag := if (kind == "memo") { raw_append("--memoize=", name) }
+			else { raw_str_concat(["--x86=", name, ":", value("policy", raw_nth(stats, 4))]) }
+		let (state, cost_s, gain_s, uses_s, extra) := fields(decision)
+		let cost := number("cost_ns", cost_s)
+		let uses := number("expected_uses", uses_s)
+		let (replay, core, tail) := fields(replayed)
+		let (before, after) := timing(value("core_ns", core))
+		let build := number("build_ns", built)
+		let repeat := number("replay_ns", replay)
+		let spent := Cost.add(Cost.add(build, repeat), Cost.add(before, after))
+		let (second, profile_b, first, profile_a, receipts) := raw_rev(rest)
+		let a := measured("lib/tools", kind, profile_a, first)
+		let b := measured("lib/flywheel", kind, profile_b, second)
+		tag == "training" && raw_mem(["memo", "x86"], kind) && not(name.is_nil) && flags.head == flag &&
+			positive(number("calls", stats.head)) && positive(number("cycles", stats.tail.head)) &&
+			number("traps", raw_nth(stats, 3)) == U64.zero &&
+			state == "promoted" && extra.is_nil && tail.is_nil && positive(cost) && positive(uses) &&
+			all([build, repeat, before, after], positive) && U64.le_u(spent, cost) &&
+			Evidence.receipts(flags, receipts) && number("saving_ns", gain_s) == Cost.add(a, b) &&
+			generation_pays(cost, uses, a, b)
+	}
+}
+
+// A policy is an untrusted proposal. Its recorded promotion still has to earn its cost.
+raw let digest := {s} => raw_len(s) == 64 && all(s, {c} => raw_mem("0123456789abcdef", c))
+raw let inputs := {s} => map(fields(s).tail, {word} => fw_split_first(word, 61, []))
+
+raw let rec baseline := {label, tasks, rows, spent} =>
+	if (tasks.is_nil) { pair(spent, rows) }
+	else {
+		let (kind, name, passes, count, hash, time, extra) := rows.head
+		let elapsed := number("search_ns", time)
+		if (kind != label || name != tasks.head.fst || raw_len(value("choices", passes)) != 2 ||
+			not(positive(number("bytes", count)) && digest(value("sha256", hash)) && positive(elapsed)) ||
+			not(extra.is_nil)) { pair(U64.max, []) }
+		else { baseline(label, tasks.tail, rows.tail, Cost.add(spent, elapsed)) }
+	}
+
+raw let rec validated := {rows, recipe, fastest, spent} => {
+	let (tag, policy, result, extra) := rows.head
+	let time := number("validation_ns", result)
+	if (tag == "selected" && policy == recipe && rows.head == [tag, policy] && policy == fastest.snd) {
+		pair(spent, rows.tail)
+	} else if (tag != "proposal" || Policy.read(policy).is_nil) { pair(U64.max, []) }
+	else if (positive(time) && extra.is_nil) {
+		let next := if (U64.lt_u(time, fastest.fst)) { pair(time, policy) } else { fastest }
+		validated(rows.tail, recipe, next, Cost.add(spent, time))
+	} else if (not(value("reject", result).is_nil)) {
+		validated(rows.tail, recipe, fastest, spent)
+	} else { pair(U64.max, []) }
+}
+
+raw let rec samples := {name, rows, hash, order, pairs, spent} =>
+	if (order.is_nil) {
+		let gain := generation_gain(pairs)
+		let logged := ["transfer", name, raw_append("median_saving_ns=", Cost.show(gain))]
+		if (not(positive(gain)) || rows.head != logged) { (U64.max, U64.zero, []) }
+		else { (spent, gain, rows.tail) }
+	} else {
+		let (tag, target, old, new_time, first, same, extra) := rows.head
+		let a := number("old_ns", old)
+		let b := number("new_ns", new_time)
+		if (tag != "pair" || target != name || first != raw_append("old_first=", order.head) ||
+			same != hash || not(extra.is_nil) || not(positive(a) && positive(b))) {
+			(U64.max, U64.zero, [])
+		} else {
+			samples(name, rows.tail, hash, order.tail, cons(pair(a, b), pairs), Cost.add(spent, Cost.add(a, b)))
+		}
+	}
+
+raw let rec transfers := {tasks, rows, spent, gain} =>
+	if (tasks.is_nil) { pair(if (rows.is_nil) { spent } else { U64.max }, gain) }
+	else {
+		let hash := raw_nth(rows.head, 5)
+		if (not(digest(value("identical", hash)))) { pair(U64.max, U64.zero) }
+		else {
+			let (total, saving, rest) := samples(tasks.head.fst, rows, hash, ["1", "0", "1", "0", "1"], [], spent)
+			transfers(tasks.tail, rest, total, Cost.add(gain, saving))
+		}
+	}
+
+raw impl Evidence {
+	histories := {lines} => pair(value("history", lines.head), value("prior", lines.tail.head))
+
+	policy := {recipe, decision, detail, lines, prior, history} => {
+		let (status, reason, cost_s, saved, used, remaining, key, extra) := fields(decision)
+		let cost := number("cost_ns", cost_s)
+		let uses := number("expected_uses", used)
+		let (_history, _prior, setup, a, b, c, log) := lines
+		let train := inputs(a)
+		let valid := inputs(b)
+		let held := inputs(c)
+		let tasks := raw_append(held, raw_append(train, valid))
+		let ids := map(tasks, {task} => task.snd)
+		let (refs, next) := baseline("train", train, map(log, fields), number("setup_ns", setup))
+		let model := value("response", next.head.head)
+		let (base, proposals) := baseline("reference", valid, next.tail, refs)
+		let (elapsed, trials) := validated(proposals, recipe, pair(U64.max, []), base)
+		let (spent, gain) := transfers(held, trials, elapsed, U64.zero)
+		status == "promoted" && reason == "reason=" && extra.is_nil && key == raw_append("measurements=", detail) &&
+			positive(cost) && positive(uses) && number("remaining", remaining) != U64.max &&
+			fields(a).head == "training" && fields(b).head == "validation" && fields(c).head == "heldout" &&
+			not(train.is_nil || valid.is_nil || held.is_nil || held.tail.is_nil) &&
+			all(tasks, {task} => not(task.fst.is_nil) && digest(task.snd)) && dedup(ids) == ids &&
+			all(held, {task} => not(raw_mem(prior, task.snd))) && dedup(raw_append(ids, prior)) == history &&
+			next.head.tail.is_nil && (model == "local" || digest(model)) &&
+			U64.le_u(spent, cost) && number("saving_ns", saved) == gain && generation_profitable(cost, uses, gain)
+	}
+}

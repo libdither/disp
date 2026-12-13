@@ -1,0 +1,881 @@
+/// accept
+open use "lib/surface.disp"
+next : Nat -> Nat := {n} => succ(n)
+
+/// reject dup
+open use "lib/surface.disp"
+dup : Nat -> Nat := {n} => pair(n, n)
+
+/// reject peek
+open use "lib/surface.disp"
+peek : (Nat -> Nat) -> Nat := {g} => g
+
+/// reject spin
+open use "lib/surface.disp"
+rec spin : {n : Nat} -> Nat :=> spin(n)
+
+/// accept
+open use "lib/surface.disp"
+rec spin : PartialFn(Nat, Nat) := {fuel, n} => if (is_zero(fuel)) { pair(false, t) } else { spin(nat_pred(fuel), n) }
+
+/// reject dup
+open use "lib/surface.disp"
+next : Nat -> Nat := {n} => succ(n)
+dup : Nat -> Nat := {n} => pair(n, n)
+
+/// accept
+open use "lib/surface.disp"
+rec dbl : {n : Nat} -> Nat :=> if (is_zero(n)) { 0 } else { succ(succ(dbl(nat_pred(n)))) }
+quad : Nat -> Nat := {n} => dbl(dbl(n))
+
+/// accept
+open use "lib/surface.disp"
+let rec dbl_raw := {n} => if (is_zero(n)) { 0 } else { succ(succ(dbl_raw(nat_pred(n)))) }
+quad : Nat -> Nat := {n} => as(Nat -> Nat, dbl_raw)(as(Nat -> Nat, dbl_raw)(n))
+
+/// reject bad
+open use "lib/surface.disp"
+bad : Nat -> Nat := {n} => as(Nat -> Nat, {m} => pair(m, m))(n)
+
+/// accept
+open use "lib/surface.disp"
+let rec sum : Nat -> Nat -> Nat := {a, b} => if (is_zero(a)) { b } else { succ(sum(nat_pred(a), b)) }
+rec sum_zero : {n : Nat} -> Eq(sum(n, 0), n) :=> if (is_zero(n)) { t } else { sum_zero(nat_pred(n)) }
+
+/// reject sum_one
+open use "lib/surface.disp"
+let rec sum : Nat -> Nat -> Nat := {a, b} => if (is_zero(a)) { b } else { succ(sum(nat_pred(a), b)) }
+rec sum_one : {n : Nat} -> Eq(sum(n, 1), n) :=> if (is_zero(n)) { t } else { sum_one(nat_pred(n)) }
+
+/// reject idle
+open use "lib/surface.disp"
+let rec sum : Nat -> Nat -> Nat := {a, b} => if (is_zero(a)) { b } else { succ(sum(nat_pred(a), b)) }
+idle : {n : Nat} -> Eq(sum(n, 0), n) := {_n} => t
+
+/// reject bad_u
+open use "lib/surface.disp"
+bad_u : Type_0 := Type_0
+
+/// accept
+open use "lib/surface.disp"
+good_u : Type_1 := Type_0
+
+/// reject twice
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_depth", 0), elab_settings)
+rec twice : {n : Nat} -> Nat :=> if (is_zero(n)) { 0 } else { succ(succ(twice(nat_pred(n)))) }
+
+/// accept
+open use "lib/surface.disp"
+open use "lib/nat.disp"
+data Color := Red | Green | Blue
+data Option(A : Type) := None | Some(val : A)
+data BinTree(A : Type) := Tip | Branch(left : BinTree(A), val : A, right : BinTree(A))
+data Box := MkBox(fn : Nat -> Nat)
+
+is_red : Color -> Bool := {c} => Color_elim(c, true, false, false)
+unwrap_or : {o : Option(Nat), d : Nat} -> Nat :=> Option_elim(o, d, {v} => v)
+rec tree_size : {tr : BinTree(Nat)} -> Nat :=>
+  if let Branch l _v r = tr { succ(Nat.add(tree_size(l), tree_size(r))) }
+  else { 0 }
+rec tree_map : {tr : BinTree(Nat), f : Nat -> Nat} -> BinTree(Nat) :=>
+  if let Branch l v r = tr { Branch(tree_map(l, f), f(v), tree_map(r, f)) }
+  else { Tip }
+apply_box : {b : Box, x : Nat} -> Nat :=> Box_elim(b, {fn} => fn(x))
+
+/// reject bad_c
+open use "lib/surface.disp"
+data Color := Red | Green | Blue
+bad_c : Color := pair("Purple", t)
+
+/// reject bad_o
+open use "lib/surface.disp"
+data Option(A : Type) := None | Some(val : A)
+bad_o : Option(Nat) := Some(false)
+
+/// accept
+open use "lib/surface.disp"
+let rec dbl_raw := {n} => if (is_zero(n)) { 0 } else { succ(succ(dbl_raw(nat_pred(n)))) }
+quad : Nat -> Nat := {n} => (dbl_raw : Nat -> Nat)((dbl_raw : Nat -> Nat)(n))
+
+/// reject bad
+open use "lib/surface.disp"
+bad : Nat -> Nat := {n} => ({m} => pair(m, m) : Nat -> Nat)(n)
+
+/// reject bad_u
+open use "lib/surface.disp"
+bad_u : Type_0 := Type_0
+
+/// reject bad_eq (Eq mismatch:
+open use "lib/surface.disp"
+bad_eq : Eq(1, 0) := t
+
+/// reject bad_the
+open use "lib/surface.disp"
+bad_the : The(Nat, 3) := 2
+
+/// accept
+open use "lib/surface.disp"
+ColorTy : Type := Enum < Red, Rgb : [Nat, Nat, Nat] >
+NatListTy : Type := Enum({Self} => < Nil, Cons : [Nat, Self] >)
+export Enum.new("Color") <
+  Red
+  Rgb : [Nat, Nat, Nat]
+>
+export Enum.new("NatList", Enum.fix({Self} => <
+  Nil
+  Cons : [Nat, Self]
+>))
+c1 : Color := Color.Red
+c2 : Color := Color.Rgb(1, 2, 3)
+is_red_c1 : Bool := c1.is_red
+red_channel : Color -> Nat := {c} =>
+  match c {
+    Color.Red => 0
+    Color.Rgb(r, _g, _b) => r
+  }
+l0 : NatList := NatList.Cons(1, NatList.Nil)
+rec list_len : {xs : NatList} -> Nat :=>
+  match xs {
+    NatList.Nil => 0
+    NatList.Cons(_h, tl) => succ(list_len(tl))
+  }
+
+/// reject bad_c
+open use "lib/surface.disp"
+export Enum.new("Color") <
+  Red
+  Rgb : [Nat, Nat, Nat]
+>
+bad_c : Color := Color.Rgb(false, 2, 3)
+
+/// accept
+open use "lib/surface.disp"
+export Record.new("Inner") {
+  val : Nat
+  flag : Bool := true
+}
+export Record.new("Outer") {
+  inner : Inner
+  tag : Tree
+}
+
+o0 : Outer := Outer.new{ tag := "hi", inner := Inner.new{ val := 7 } }
+bump : {o : Outer} -> Outer :=> o.with_inner(o.inner.with_val(succ(o.inner.val)))
+read_val : {o : Outer} -> Nat :=> o.inner.val
+anon_rec : Type := Record { a : Nat, b : Bool }
+tot_rec : TotalType_0 := Record([Nat, Bool])
+
+/// reject bad_ctor
+open use "lib/surface.disp"
+export Record.new("Inner") {
+        val : Nat
+        flag : Bool := true
+      }
+      export Record.new("Outer") {
+        inner : Inner
+        tag : Tree
+      }
+
+bad_ctor : Inner := Inner.new(false, true)
+
+/// reject bad_upd
+open use "lib/surface.disp"
+export Record.new("Inner") {
+        val : Nat
+        flag : Bool := true
+      }
+      export Record.new("Outer") {
+        inner : Inner
+        tag : Tree
+      }
+
+bad_upd : {o : Outer} -> Outer :=> o.with_inner(o.inner.with_val(false))
+
+/// reject unresolved free variable Box
+open use raw "box.disp"
+x := Box
+
+/// accept
+open use "lib/surface.disp"
+open use "box.disp"
+open use raw "box.disp"
+b0 : Box := Box.new{ flag := true, val := 3 }
+b1 : Box := b0.with_val(inc_box(b0))
+
+/// accept
+open use "lib/surface.disp"
+open use raw "box.disp"
+open use "box.disp"
+b0 : Box := Box.new{ flag := true, val := 3 }
+b1 : Box := b0.with_val(inc_box(b0))
+
+/// accept
+open use "lib/surface.disp"
+open use "lib/list.disp"
+export Record.new("Monoid") {
+  T : Type_0
+  zero : T
+  op : T -> T -> T
+  lid : {x : T} -> Eq(op(zero, x), x)
+  rid : {x : T} -> Eq(op(x, zero), x)
+}
+BoolOrMonoid : Monoid := Monoid.new{
+  T := Bool
+  zero := false
+  op := {a, b} => a || b
+  lid := {_} => t
+  rid := {x} => if (x) { t } else { t }
+}
+combine3 : {m : Monoid} -> Monoid.T(m) -> Monoid.T(m) -> Monoid.T(m) -> Monoid.T(m) := {m, a, b, c} =>
+  Monoid.op(m, Monoid.op(m, a, b), c)
+
+export Record.new("SizedList") {
+  len : Nat
+  items : List(Tree)
+  ok : Eq(length(items), len)
+  tag : Bool
+}
+sl0 : SizedList := SizedList.new{ len := 2, items := [1, 2], ok := t, tag := true }
+sl1 : SizedList := sl0.with_tag(false)
+
+export Record.poly("PairBox", {A, B} => { first : A, second : B })
+pb0 : PairBox(Nat, Bool) := PairBox.new{ first := 42, second := true }
+pb1 : PairBox(Bool, Bool) := pb0.with_first(false)
+pb_get : {p : PairBox(Nat, Bool)} -> Nat :=> p.first
+
+export Enum.poly("MyOpt", {A} => < None, Some : [A] >)
+o1 : MyOpt(Nat) := MyOpt.None
+o2 : MyOpt(Nat) := MyOpt.Some(7)
+o_check : {o : MyOpt(Nat)} -> Bool :=> o.is_some
+
+export Enum.poly_rec("BinTree", {A, Self} => < Leaf, Node : [A, Self, Self] >)
+tr0 : BinTree(Nat) := BinTree.Node(1, BinTree.Leaf, BinTree.Leaf)
+tr_check : {tr : BinTree(Nat)} -> Bool :=> tr.is_leaf
+
+export Enum.new("UnifiedOpt", {A} => < UNone, USome : [A] >)
+uo1 : UnifiedOpt(Nat) := UnifiedOpt.USome(9)
+uo_check : {o : UnifiedOpt(Nat)} -> Bool :=> o.is_u_some
+
+export Enum.new("UnifiedTree", {A} => Enum.fix({Self} => < ULeaf, UNode : [A, Self, Self] >))
+ut0 : UnifiedTree(Nat) := UnifiedTree.UNode(1, UnifiedTree.ULeaf, UnifiedTree.ULeaf)
+ut_check : {tr : UnifiedTree(Nat)} -> Bool :=> tr.is_u_leaf
+
+export Enum.with_tags({_n, i} => succ(i), "TaggedOpt", {A} => < TNone, TSome : [A] >)
+to_tag : Eq(TaggedOpt.TSome(3), pair(2, 3)) := t
+
+/// reject bad_sl
+open use "lib/surface.disp"
+open use "lib/list.disp"
+export Record.new("SizedList") { len : Nat, items : List(Tree), ok : Eq(length(items), len) }
+bad_sl : SizedList := SizedList.new{ len := 3, items := [1, 2], ok := t }
+
+/// reject bad_pb
+open use "lib/surface.disp"
+export Record.poly("PairBox", {A, B} => { first : A, second : B })
+bad_pb : PairBox(Nat, Bool) := PairBox.new{ first := false, second := true }
+
+/// reject bad_opt
+open use "lib/surface.disp"
+export Enum.poly("MyOpt", {A} => < None, Some : [A] >)
+bad_opt : MyOpt(Nat) := MyOpt.Some(false)
+
+/// reject bad_ut
+open use "lib/surface.disp"
+export Enum.new("UnifiedTree", {A} => Enum.fix({Self} => < ULeaf, UNode : [A, Self, Self] >))
+bad_ut : UnifiedTree(Nat) := UnifiedTree.UNode(false, UnifiedTree.ULeaf, UnifiedTree.ULeaf)
+
+/// accept
+open use "lib/surface.disp"
+open use "lib/eq.disp"
+
+      not_not_path : Path(Bool -> Bool, {b} => not(not(b)), {b} => b) := {b} => if (b) { t } else { t }
+      pair_path : Path(Pair(Bool -> Bool, Nat), pair({b} => not(not(b)), 3), pair({b} => b, 3)) := pair({b} => if (b) { t } else { t }, t)
+      export Record.new("FnBox") { f : Bool -> Bool, tag : Nat }
+      rec_path : Path(FnBox, FnBox.new({b} => not(not(b)), 1), FnBox.new({b} => b, 1)) := pair({b} => if (b) { t } else { t }, t)
+
+      Bit01 := Data({n} => if (is_leaf(n)) { true } else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } } else { false })
+      bool_to_bit : Bool -> Bit01 := {b} => if (b) { 1 } else { 0 }
+      bit_to_bool : Bit01 -> Bool := {n} => if (is_zero(n)) { false } else { true }
+      bool_bit_equiv : Equiv(Bool, Bit01) := Equiv.new(
+        Bool, Bit01, bool_to_bit, bit_to_bool,
+        {b} => if (b) { t } else { t },
+        {n} => if (is_zero(n)) { t } else { t })
+      bool_bit_path : Path(Type_0, Bool, Bit01) := Equiv.to_path(Bool, Bit01, bool_bit_equiv)
+      bit_flip : Bit01 -> Bit01 := {n} => if (is_zero(n)) { 1 } else { 0 }
+      not_vs_bit_flip : Path(Bool -> Bool, not, Equiv.conjugate(Bool, Bit01, bool_bit_equiv, bit_flip)) := {b} => if (b) { t } else { t }
+
+      tot_path : TotalType_0 := Path(Nat -> Nat, {n} => n, {n} => n)
+
+/// reject bad_funext
+open use "lib/surface.disp"
+bad_funext : Path(Nat -> Nat, {n} => n, {n} => succ(n)) := {_n} => t
+
+/// reject bad_promote
+open use "lib/surface.disp"
+bad_promote : {f : Bool -> Bool, g : Bool -> Bool, p : Path(Bool -> Bool, f, g)} -> Eq(f, g) :=> t
+
+/// reject bad_equiv
+open use "lib/surface.disp"
+open use "lib/eq.disp"
+Bit01 := Data({n} => n == 0 || n == 1)
+bit_to_bool : Bit01 -> Bool := {n} => if (n == 0) { false } else { true }
+bad_equiv : Equiv(Bool, Bit01) := Equiv.new(Bool, Bit01, {_} => 0, bit_to_bool, {b} => if (b) { t } else { t }, {n} => if (n == 0) { t } else if (n == 1) { t } else { t })
+
+/// accept
+open use "lib/surface.disp"
+open use "lib/std.disp"
+
+      o_elim : {o : Option(Nat)} -> Nat :=> Option_elim(o, 0, {n} => succ(n))
+      o_match : {o : Option(Nat)} -> Nat :=>
+        match o {
+          Option.None => 0
+          Option.Some(n) => succ(n)
+        }
+      r_elim : {r : Result(Nat, Bool)} -> Nat :=> Result_elim(r, {n} => succ(n), {b} => if (b) { 1 } else { 0 })
+      r_match : {r : Result(Nat, Bool)} -> Nat :=>
+        match r {
+          Result.Ok(n) => succ(n)
+          Result.Err(b) => if (b) { 1 } else { 0 }
+        }
+      eq_ok : Eq(1, 1) := Eq.refl(Nat, 1)
+      eq_qed : Eq(1, 1) := qed
+      unit_ok : Unit := unit
+      opt_or_else_ok : Eq(Option.unwrap_or_else(None, {_u} => 7), 7) := qed
+
+/// reject bad_opt
+open use "lib/surface.disp"
+open use "lib/std.disp"
+bad_opt : Option(Nat) := Option.Some(false)
+
+/// reject bad_res
+open use "lib/surface.disp"
+open use "lib/std.disp"
+bad_res : Result(Nat, Bool) := Result.Err(3)
+
+/// accept
+open use "lib/surface.disp"
+open use "lib/either.disp"
+
+      // Distributivity & round-trip Eq laws using all 5 sugars together
+      distribute : [A, B, C] -> {p : A * (B + C)} -> (A * B) + (A * C) :=>
+        match p.snd { Either.Left(b) => Either.Left((p.fst, b)), Either.Right(c) => Either.Right((p.fst, c)) }
+
+      undistribute : [A, B, C] -> {e : (A * B) + (A * C)} -> A * (B + C) :=>
+        match e { Either.Left(ab) => (ab.fst, Either.Left(ab.snd)), Either.Right(ac) => (ac.fst, Either.Right(ac.snd)) }
+
+      left_inv : {p : Bool * (Nat + Bool)} -> Eq(undistribute(distribute(p)), p) :=>
+        match p.snd { Either.Left(_b) => t, Either.Right(_c) => t }
+
+      right_inv : {e : (Bool * Nat) + (Bool * Bool)} -> Eq(distribute(undistribute(e)), e) :=>
+        match e { Either.Left(_ab) => t, Either.Right(_ac) => t }
+
+      // Explicit carrier override <->[T] and inferred Bool / function / pair paths
+      fn_path : ({b} => not(not(b))) <->[Bool -> Bool] ({b} => b) := {b} => if (b) { t } else { t }
+      bool_eq_path : {b : Bool} -> (not(not(b)) == b) <-> true :=> if (b) { t } else { t }
+      pair_swap : {p : Bool * Nat} -> ((p.fst, p.snd) <-> p) :=> pair(t, t)
+
+/// reject bad_path
+open use "lib/surface.disp"
+bad_path : {n : Nat} -> succ(n) <-> n :=> t
+
+/// reject cannot infer type for '<->'
+open use "lib/surface.disp"
+uninferrable : t <-> t := t
+
+/// reject bad_fn_list
+open use "lib/surface.disp"
+bad_fn_list : List(Nat -> Nat) := [0, false]
+
+/// reject bad_ty_list
+open use "lib/surface.disp"
+bad_ty_list : List(Type_0) := [0, false]
+
+/// accept
+open use "lib/surface.disp"
+export Enum.new("PairList", Enum.fix({Self} => <
+        Nil
+        Cons : [Pair(Nat, Bool), Self]
+      >))
+
+ok_pl : PairList := PairList.Cons(pair(1, true), PairList.Nil)
+
+/// reject bad_pl
+open use "lib/surface.disp"
+export Enum.new("PairList", Enum.fix({Self} => <
+        Nil
+        Cons : [Pair(Nat, Bool), Self]
+      >))
+
+bad_pl : PairList := PairList.Cons(pair(false, 1), PairList.Nil)
+
+/// reject bad_fl
+open use "lib/surface.disp"
+export Enum.new("FnList", Enum.fix({Self} => <
+  Nil
+  Cons : [Nat -> Nat, Self]
+>))
+bad_fl : FnList := FnList.Cons(0, FnList.Nil)
+
+/// accept
+open use "lib/surface.disp"
+DiagNat := Refine(Pair(Nat, Nat), {p} => p.fst == p.snd)
+ok_diag : DiagNat := pair(2, 2)
+ok_pairs : List(Pair(Nat, Bool)) := [pair(1, true), pair(2, false)]
+ok_eqs : List(Eq(1, 1)) := [t, t]
+
+/// reject bad_diag
+open use "lib/surface.disp"
+DiagNat := Refine(Pair(Nat, Nat), {p} => p.fst == p.snd)
+bad_diag : DiagNat := pair(1, 2)
+
+/// reject bad_pair_fn
+open use "lib/surface.disp"
+bad_pair_fn : List(Pair(Nat, Nat -> Nat)) := [pair(1, {n} => n)]
+
+/// accept
+open use "lib/surface.disp"
+// WList holds functions (Type_0) and types (Type_1), and supports W-structural recursion
+wlist_fn_ty : Type_0 := WList(Nat -> Nat)
+wlist_ty_ty : Type_1 := WList(Type_0)
+wlist_poly : {A : Type_0} -> Type_0 := {A} => WList(A)
+fn_list : WList(Nat -> Nat) := wcons({n} => succ(n), wcons({n} => n, wnil))
+ty_list : WList(Type_0) := wcons(Nat, wcons(Nat -> Nat, wnil))
+rec wlen_fn : {xs : WList(Nat -> Nat)} -> Nat :=>
+  if (xs.fst.fst) { succ(wlen_fn(xs.snd(t))) } else { 0 }
+
+// Infinitely-branching Free algebraic effect tree (Ask : Unit -> Nat) + checked total handler
+AskFree := Free(Unit, {_op} => Nat, Nat)
+ask_prog : AskFree := eff_op(t, {n} => eff_pure(succ(n)))
+rec handle_ask : {p : AskFree} -> Nat :=>
+  if (p.fst.fst) { handle_ask(p.snd(3)) } else { p.fst.snd }
+
+// Coinductive W-type is uninhabited: W(Unit, {_} => Unit) -> Empty
+WInf := W(Unit, {_} => Unit)
+rec winf_empty : {x : WInf} -> Empty :=> winf_empty(x.snd(t))
+
+/// reject bad_w (expected sup(a, f) pair for W
+open use "lib/surface.disp"
+bad_w : WList(Nat) := 0
+
+/// reject w_loop
+open use "lib/surface.disp"
+rec w_loop : {xs : WList(Nat)} -> Nat :=> w_loop(xs)
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+ok_nat : Nat := 3
+ok_eq : Eq(1, 1) := t
+ok_pair : Pair(Nat, Bool) := pair(1, true)
+
+/// reject no_pi
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+no_pi : Nat -> Nat := {n} => succ(n)
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_BASE), elab_settings)
+ok_pi : Nat -> Nat := {n} => succ(n)
+ok_u : Type_1 := Type_0
+
+/// reject no_ind
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_BASE), elab_settings)
+rec no_ind : {n : Nat} -> Nat :=> if (is_zero(n)) { 0 } else { succ(no_ind(nat_pred(n))) }
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_IND), elab_settings)
+rec ok_ind : {n : Nat} -> Nat :=> if (is_zero(n)) { 0 } else { succ(ok_ind(nat_pred(n))) }
+
+/// reject no_w
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_IND), elab_settings)
+no_w : WList(Nat) := wnil
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", [Cap.Pi]), elab_settings)
+ok_pi : Nat -> Nat := {n} => succ(n)
+
+/// reject no_u
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", [Cap.Pi]), elab_settings)
+no_u : Type_1 := Type_0
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", [Cap.W, Cap.Pi]), elab_settings)
+ok_w1 : WList(Nat) := wnil
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", [Cap.Pi, Cap.W]), elab_settings)
+ok_w2 : WList(Nat) := wnil
+
+/// accept
+open use "lib/surface.disp"
+// Explicit Enum.idx (0, 1, 2)
+export Enum.idx("Dir", < Up, Down, Left : [Nat] >)
+dir_tag0 : Eq(Dir.Up, pair(0, t)) := t
+dir_tag2 : Eq(Dir.Left(3), pair(2, 3)) := t
+dir_val : {d : Dir} -> Nat :=>
+  match d {
+    Dir.Up => 0,
+    Dir.Down => 1,
+    Dir.Left(n) => succ(n),
+  }
+dir_elim_ok : Eq(Dir_elim(Dir.Left(2), 0, 1, {n} => succ(n)), 3) := t
+
+// Custom tagger via Enum.with_tags (offset by 2: 2, 3)
+export Enum.with_tags({_n, i} => succ(succ(i)), "StemTag", < SPi : [Nat], SUniv : [Nat] >)
+stem_tag0 : Eq(StemTag.SPi(1), pair(2, 1)) := t
+stem_tag1 : Eq(StemTag.SUniv(0), pair(3, 0)) := t
+stem_read : {s : StemTag} -> Nat :=>
+  match s {
+    StemTag.SPi(n) => n,
+    StemTag.SUniv(k) => succ(k),
+  }
+
+// File-wide elab_settings: Enum.new and Enum.poly inherit "idx"
+let elab_settings := cons(pair("enum_tag", "idx"), elab_settings)
+export Enum.new("TinyExpr", Enum.fix({Self} => < Lit : [Nat], Inc : [Self] >))
+expr_tag : Eq(TinyExpr.Inc(TinyExpr.Lit(1)), pair(1, pair(0, 1))) := t
+rec eval_tiny : {e : TinyExpr} -> Nat :=>
+  match e {
+    TinyExpr.Lit(n) => n,
+    TinyExpr.Inc(x) => succ(eval_tiny(x)),
+  }
+export Enum.new("IdxOpt", {A} => < None, Some : [A] >)
+opt_tag : Eq(IdxOpt.Some(4), pair(1, 4)) := t
+opt_or0 : {o : IdxOpt(Nat)} -> Nat :=>
+  match o {
+    IdxOpt.None => 0,
+    IdxOpt.Some(n) => n,
+  }
+export Enum.idx("IdxTree", {A} => Enum.fix({Self} => < Leaf, Node : [A, Self, Self] >))
+idx_tree_tag : Eq(IdxTree.Node(5, IdxTree.Leaf, IdxTree.Leaf), pair(1, pair(5, pair(pair(0, t), pair(0, t))))) := t
+rec idx_tree_rdepth : {tr : IdxTree(Nat)} -> Nat :=>
+  match tr {
+    IdxTree.Leaf => 0,
+    IdxTree.Node(_v, _l, r) => succ(idx_tree_rdepth(r)),
+  }
+idx_tree_ok : Eq(idx_tree_rdepth(IdxTree.Node(2, IdxTree.Leaf, IdxTree.Node(3, IdxTree.Leaf, IdxTree.Leaf))), 2) := t
+
+/// reject ambiguous variant 'Same'
+open use "lib/surface.disp"
+export Enum.new("StrE", < Same >)
+export Enum.idx("IdxE", < Same >)
+bad_match : {x : Any} -> Nat :=> match x { Same => 0, _ => 1 }
+
+/// accept
+open use "lib/surface.disp"
+// Named-field enum variants: positional + named-arg construction, checked match, nested tuple destructuring
+export Enum.new("Shape", <
+  Empty,
+  Rect : { width : Nat, height : Nat },
+  Tagged : { label : Bool, dims : Pair(Nat, Nat) },
+>)
+r_pos : Shape := Shape.Rect(3, 4)
+r_kw  : Shape := Shape.Rect({ height := 4, width := 3 })
+r_eq  : Eq(r_pos, r_kw) := t
+r_area_w : {s : Shape} -> Nat :=>
+  match s {
+    Shape.Empty => 0,
+    Shape.Rect(w, _h) => w,
+    Shape.Tagged(_b, (w, _h)) => w,
+  }
+r_tag_ok : Eq(r_area_w(Shape.Tagged({ dims := pair(5, 6), label := true })), 5) := t
+
+// Native Effect.new + Handler.state + Handler.peeler + Handler.pipe (zero TS handler sugar)
+export Effect.new("State", <
+  Get : {} -> Nat,
+  Put : { val : Nat } -> Tree,
+>)
+export Effect.idx("Log", <
+  Emit : Nat -> Tree,
+>)
+
+state_h := {init} => Handler.state(init, {r, s} => pair(r, s), {op, s, resume} =>
+  match op {
+    State.Get => resume(s, s),
+    State.Put(n) => resume(t, n),
+    _ => pair(t, s),
+  }
+)
+log_peel := Handler.peeler({op, k} =>
+  match op {
+    Log.Emit(n) => t({ _ <- State.Put(n); k(t) }),
+    _ => t,
+  }
+)
+prog :: Eff := {
+  x <- State.Get
+  _ <- State.Put({ val := succ(x) })
+  y <- State.Get
+  Eff.pure(pair(x, y))
+}
+prog_log :: Eff := {
+  _ <- Log.Emit(4)
+  x <- State.Get
+  Eff.pure(x)
+}
+eff_state_ok : Eq(prog.handle(state_h(5)), pair(pair(5, 6), 6)) := t
+eff_peel_ok  : Eq(prog_log.handle(Handler.pipe(log_peel, state_h(0))), pair(4, 4)) := t
+
+/// reject bad_rect
+open use "lib/surface.disp"
+export Enum.new("Shape", < Rect : { width : Nat, height : Nat } >)
+bad_rect : Shape := Shape.Rect({ height := false, width := 3 })
+
+/// accept
+open use "lib/surface.disp"
+open use "lib/either.disp"
+open use "lib/nat.disp"
+
+// 1. Flat enum union via '+' + zero-cost identity Prism + inline extension
+export Enum.new("Color", < Red, Green >)
+export Enum.new("Shape", < Circle : [Nat], Box : [Nat, Nat] >)
+export Enum.new("ColorOrShape", Color.schema + Shape.schema)
+export Enum.new("ExtColor", Color.schema + < Cyan, Magenta >)
+export Enum.new("BigColor", ExtColor.schema + < Yellow >)
+
+// Name-tagged disjoint union has zero-cost identity injection
+p_col := Enum.prism(Color.schema, ColorOrShape.schema)
+p_shp := Enum.prism(Shape.schema, ColorOrShape.schema)
+p_big := Enum.prism(Color.schema, BigColor.schema)
+inj_id_ok : Eq(Prism.inj(p_col)(Color.Red), ColorOrShape.Red) := t
+proj_hit  : Eq(Prism.proj(p_col)(ColorOrShape.Green), t(Color.Green)) := t
+proj_miss : Eq(Prism.proj(p_col)(ColorOrShape.Circle(5)), t) := t
+trans_ok  : Eq(Prism.proj(p_big)(BigColor.Red), t(Color.Red)) := t
+
+// Lift Color-only consumer & endomorphism onto ColorOrShape via Prism
+color_code := {c} => match c { Color.Red => 1, Color.Green => 2 }
+flip_color := {c} => match c { Color.Red => Color.Green, Color.Green => Color.Red }
+cs_code := Prism.handle(p_col, color_code, {_other} => 99)
+cs_flip := Prism.map_endo(p_col, flip_color)
+prism_lift_ok : Eq(
+  pair(cs_code(ColorOrShape.Green), cs_code(ColorOrShape.Circle(3))),
+  pair(2, 99)
+) := t
+prism_endo_ok : Eq(
+  pair(cs_flip(ColorOrShape.Red), cs_flip(ColorOrShape.Circle(3))),
+  pair(ColorOrShape.Green, ColorOrShape.Circle(3))
+) := t
+
+// 2. '+' on types still builds Either(A, B), and Enum.either_equiv bridges Either <-> flat union
+e_either := Enum.either_equiv(Color.schema, Shape.schema, ColorOrShape.schema)
+either_to := e_either.fst
+either_from := e_either.snd.fst
+either_val : Color + Shape := Either.Left(Color.Red)
+either_rt_ok : Eq(
+  pair(either_to(either_val), either_from(ColorOrShape.Circle(4))),
+  pair(ColorOrShape.Red, Either.Right(Shape.Circle(4)))
+) := t
+
+// 3. Reordering & re-tagging Equiv (name <-> idx, A+B <-> B+A)
+export Enum.idx("ShapeOrColorIdx", Shape.schema + Color.schema)
+e_retag := Enum.equiv(ColorOrShape.schema, ShapeOrColorIdx.schema)
+retag_to := e_retag.fst
+retag_from := e_retag.snd.fst
+equiv_rt_ok : Eq(
+  pair(retag_from(retag_to(ColorOrShape.Red)), retag_from(retag_to(ColorOrShape.Box(2, 3)))),
+  pair(ColorOrShape.Red, ColorOrShape.Box(2, 3))
+) := t
+
+// 4. Explicit Enum.prefix resolves colliding variant names while preserving Prism provenance
+export Enum.idx("OpA", < Check : [Nat], Done >)
+export Enum.idx("OpB", < Check : [Bool], Ping >)
+export Enum.idx("OpAB", Enum.prefix("A", OpA.schema) + Enum.prefix("B", OpB.schema))
+p_opa := Enum.prism(OpA.schema, OpAB.schema)
+p_opb := Enum.prism(OpB.schema, OpAB.schema)
+prefix_prism_ok : Eq(
+  pair(Prism.inj(p_opa)(OpA.Check(7)), Prism.inj(p_opb)(OpB.Check(true))),
+  pair(OpAB.A_Check(7), OpAB.B_Check(true))
+) := t
+prefix_proj_ok : Eq(
+  pair(Prism.proj(p_opb)(OpAB.B_Ping), Prism.proj(p_opb)(OpAB.A_Done)),
+  pair(t(OpB.Ping), t)
+) := t
+
+// 5. Open-recursive enum union (Expression Problem): ties Self across both schemas
+export Enum.new("ExprA", Enum.fix({Self} => < Lit : [Nat], Add : [Self, Self] >))
+export Enum.new("ExprB", Enum.fix({Self} => < Inc : [Self] >))
+export Enum.new("ExprAB", ExprA.schema + ExprB.schema)
+rec eval_expr : ExprAB -> Nat := {e} => match e {
+  ExprAB.Lit(n) => n,
+  ExprAB.Add(a, b) => Nat.add(eval_expr(a), eval_expr(b)),
+  ExprAB.Inc(x) => succ(eval_expr(x)),
+}
+open_rec_ok : Eq(eval_expr(ExprAB.Add(ExprAB.Inc(ExprAB.Lit(2)), ExprAB.Lit(3))), 6) := t
+
+// 6. Effect union via '+' + Prism.lift_eff (no manual namespaces!)
+export Effect.idx("AskEff", < Ask : {} -> Nat >)
+export Effect.idx("TellEff", < Tell : Nat -> Tree >)
+export Effect.idx("AskTellEff", AskEff.schema + TellEff.schema)
+p_ask  := Enum.prism(AskEff.schema, AskTellEff.schema)
+p_tell := Enum.prism(TellEff.schema, AskTellEff.schema)
+eff_union_prog :: Eff := {
+  a <- Prism.lift_eff(p_ask, AskEff.Ask)
+  _ <- Prism.lift_eff(p_tell, TellEff.Tell(succ(a)))
+  Eff.pure(a)
+}
+ask_tell_h := {env_v} => Handler.state(0, {r, acc} => pair(r, acc), {op, acc, resume} =>
+  match op {
+    AskTellEff.Ask => resume(env_v, acc),
+    AskTellEff.Tell(n) => resume(t, n),
+    _ => pair(t, acc),
+  }
+)
+eff_union_ok : Eq(eff_union_prog.handle(ask_tell_h(9)), pair(9, 10)) := t
+
+/// reject Enum.merge: duplicate variant 'Check'
+open use "lib/surface.disp"
+export Enum.new("DupA", < Check : [Nat] >)
+export Enum.new("DupB", < Check : [Bool] >)
+export Enum.new("DupAB", DupA.schema + DupB.schema)
+
+/// reject cannot combine an enum/effect schema with a non-schema
+open use "lib/surface.disp"
+export Enum.new("OnlyA", < Foo >)
+bad_mix := OnlyA.schema + Nat
+
+/// accept
+open use "lib/surface.disp"
+export Enum.new("SubE", < A >)
+export Enum.new("SupE", < A, B >)
+bad_eq := Enum.equiv(SubE.schema, SupE.schema)
+bad_ei := Enum.either_equiv(SubE.schema, SubE.schema, SupE.schema)
+eq_err_ok : Eq(pair(bad_eq.fst, bad_ei.fst), pair("EquivError", "EquivError")) := t
+
+/// accept
+open use "core/sym_machine.disp" {}
+
+/// accept
+open use raw "lib/surface.disp"
+let base_k := use raw "lib/typeset.disp" { ROW := ROW_BASE }
+open use "core/sym_machine.disp" { K := base_k }
+
+/// accept
+open use "lib/surface.disp"
+open use "lib/option.disp"
+open use "lib/cert.disp"
+let t1_k := use raw "lib/typeset.disp" { CERT := Some(guard_mod_cert) }
+open use "core/sym_machine.disp" { K := t1_k }
+
+/// accept
+open use "lib/surface.disp"
+open use "lib/std.disp"
+
+      // 1. Flat early-exit functions verified symbolically by core/kernel.disp:
+      //    tuple <-, Early.unwrap, Early.unless, Early.ret, and Early.unwrap_ok
+      sum_pair_unless : Option(Pair(Nat, Nat)) -> Nat := {op} => Early.run({
+        (a, b) <- Early.unwrap(op, 0)
+        _ <- Early.unless(not(is_zero(a)), 10)
+        Eff.pure(Nat.add(a, b))
+      })
+
+      check_ret : Nat -> Nat := {n} => Early.run({
+        _ <- if (is_zero(n)) { Early.ret(9) } else { Eff.pure(unit) }
+        Eff.pure(succ(n))
+      })
+
+      combine_res : Option(Nat) -> Result(Nat, Bool) -> Nat := {op, res} => Early.run({
+        a <- Early.unwrap(op, 0)
+        c <- Early.unwrap_ok(res, {flag} => if (flag) { 20 } else { 30 })
+        Eff.pure(Nat.add(a, c))
+      })
+
+      early_ok      : Eq(sum_pair_unless(Some((2, 3))), 5) := qed
+      early_none    : Eq(sum_pair_unless(None), 0) := qed
+      early_unless  : Eq(sum_pair_unless(Some((0, 3))), 10) := qed
+      early_ret0    : Eq(check_ret(0), 9) := qed
+      early_ret1    : Eq(check_ret(4), 5) := qed
+      early_res_ok  : Eq(combine_res(Some(2), Ok(4)), 6) := qed
+      early_err_t   : Eq(combine_res(Some(2), Err(true)), 20) := qed
+      early_err_f   : Eq(combine_res(Some(2), Err(false)), 30) := qed
+
+      // 2. Composing Early with a Log effect via '+' schema merge and Prism lifting
+      export Effect.idx("TickOp", < Tick : Nat -> Tree >)
+      export Effect.idx("TickEarly", TickOp.schema + Early.schema)
+      p_tick  := Enum.prism(TickOp.schema, TickEarly.schema)
+      p_early := Enum.prism(Early.schema, TickEarly.schema)
+
+      tick_or_abort := {flag} => {
+        _ <- Prism.lift_eff(p_tick, TickOp.Tick(1))
+        _ <- Prism.lift_eff(p_early, Early.unless(flag, 42))
+        _ <- Prism.lift_eff(p_tick, TickOp.Tick(2))
+        Eff.pure(7)
+      }
+      tick_early_h := Handler.state(0, {r, acc} => pair(r, acc), {op, acc, resume} =>
+        match op {
+          TickEarly.Tick(n) => resume(unit, Nat.add(acc, n))
+          TickEarly.Exit(v) => pair(v, acc)
+          _ => pair(unit, acc)
+        }
+      )
+      comp_pass  : Eq(Eff.handle(tick_or_abort(true), tick_early_h), pair(7, 3)) := qed
+      comp_abort : Eq(Eff.handle(tick_or_abort(false), tick_early_h), pair(42, 1)) := qed
+
+/// reject bad_early
+open use "lib/surface.disp"
+open use "lib/std.disp"
+bad_early : Option(Nat) -> Nat := {op} => Early.run({
+  a <- Early.unwrap(op, false)
+  Eff.pure(succ(a))
+})
+
+/// accept
+open use "lib/surface.disp"
+export Enum.new("MiniJson", Enum.fix({Self} => <
+  Null
+  Bool : [Bool]
+  Num  : [Nat]
+  Arr  : [List(Self)]
+  Obj  : [List(Pair(List(Nat), Self))]
+>))
+j_null : MiniJson := MiniJson.Null
+j_arr  : MiniJson := MiniJson.Arr([MiniJson.Null, MiniJson.Num(2), MiniJson.Arr([MiniJson.Bool(true)])])
+j_obj  : MiniJson := MiniJson.Obj([pair("k", MiniJson.Num(1)), pair("v", MiniJson.Arr([MiniJson.Null]))])
+
+export Enum.new("Rose", {A} => Enum.fix({Self} => <
+  RLeaf : [A]
+  RNode : [A, List(Self)]
+>))
+r_ok : Rose(Nat) := Rose.RNode(1, [Rose.RLeaf(2), Rose.RNode(3, [])])
+
+export Enum.idx("IdxArr", Enum.fix({Self} => <
+  Leaf
+  Arr : [List(Self)]
+>))
+ia_ok : IdxArr := IdxArr.Arr([IdxArr.Leaf, IdxArr.Arr([])])
+ia_tag : Eq(IdxArr.Arr([IdxArr.Leaf]), pair(1, [pair(0, t)])) := t
+
+/// reject bad_arr
+open use "lib/surface.disp"
+export Enum.new("MiniJson", Enum.fix({Self} => <
+  Null
+  Num : [Nat]
+  Arr : [List(Self)]
+  Obj : [List(Pair(List(Nat), Self))]
+>))
+bad_arr : MiniJson := MiniJson.Arr([MiniJson.Num(1), 99])
+
+/// reject bad_obj
+open use "lib/surface.disp"
+export Enum.new("MiniJson", Enum.fix({Self} => <
+  Null
+  Num : [Nat]
+  Obj : [List(Pair(List(Nat), Self))]
+>))
+bad_obj : MiniJson := MiniJson.Obj([pair("k", 99)])
+
+/// reject InfTree.Branch
+open use "lib/surface.disp"
+export Enum.new("InfTree", Enum.fix({Self} => <
+  Leaf
+  Branch : [Nat -> Self]
+>))
+bad_branch : InfTree := InfTree.Branch({_n} => InfTree.Leaf)

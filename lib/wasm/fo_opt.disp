@@ -6,8 +6,7 @@
 //   3. Algebraic & branch folding (`Fst(Fork(l,r)) => l`, `Snd(Fork(l,r)) => r`, `IsTag` on known
 //      constructors, `Not` on constant bools, `If` on constant `Leaf`/`Stem(Leaf)`, `Triage` on
 //      known `Leaf`/`Stem`/`Fork`, reflexive `Eq(x, x) => Leaf`).
-//   4. Fixed-point module pass (`fo_opt_mod`) that auto-compiles via `autoCompileDispFiles` to
-//      native Cranelift `WTModule` code, giving genuine self-compounding speedup (`G_k > 1`)!
+//   4. Run the module pass to a fixed point (`fo_opt_mod`).
 // lint-allow-file(no-tree-type)
 raw open use raw "../prelude.disp"
 raw open use raw "../nat.disp"

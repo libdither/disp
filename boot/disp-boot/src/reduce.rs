@@ -2,7 +2,7 @@
 //!
 //! - **M0 (eager):** `reduce(f,a)` fully normalizes `apply(f,a)` to a value — the
 //!   elaboration-conformance mode (disp's elaborator is eager-normative). An iterative
-//!   explicit-stack machine (a port of `src/core/tree.ts apply`): native recursion would
+//!   explicit stack avoids native recursion, which would
 //!   overflow on the kernel's deep reduction spines (tens of millions deep).
 //! - **M1 (lazy / call-by-need):** `force` drives WHNF on demand, memoizing every
 //!   visited `Susp` (`δⁿ` at-most-once, Theorem 6). Off the production Session path
@@ -77,10 +77,7 @@ impl Arena {
                 result = r;
             } else {
                 result = match self.node(cur_f) {
-                // Leaf/Stem are O(1) constructor builds (argument accumulation, NOT
-                // reductions) — neither budget- nor interaction-charged, matching
-                // src/core/tree.ts (only fork dispatch counts). Charging them burns
-                // the host's per-call budget ~3× faster → spurious verify exhaustion.
+                // Leaf and stem applications construct nodes without spending the reduction budget.
                 Node::Leaf => {
                     self.counters.leaf += 1;
                     self.stem(cur_x) // A ⊗ L: △ x
@@ -149,7 +146,7 @@ impl Arena {
                                 self.counters.s += 1;
                                 self.open_frame(cur_f, cur_x)?;
                                 stack.push(Cont::Memo(cur_f, cur_x, self.interactions - 1, self.hit_cost));
-                                // c = K v: c x = v with no application (src/core/tree.ts).
+                                // c = K v, so c x returns v without an application.
                                 if let Some(v) = self.k_value(c) {
                                     if let Some(w) = self.k_value(v) {
                                         w // v = K w: the result is w; b x is never evaluated

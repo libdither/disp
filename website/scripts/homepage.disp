@@ -1,0 +1,27 @@
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/enum.disp"
+raw open use raw "../../lib/option.disp"
+raw open use raw "../../lib/nat.disp"
+
+raw posnat_pred := {n} => is_succ(n)
+
+raw export Enum.new("Shape", < Circle : [Nat]  Rect : [Nat, Nat] >)
+raw area := {s} => match s {
+	Shape.Circle(r) => Nat.mul(r, r)
+	Shape.Rect(w, h) => Nat.mul(w, h)
+}
+
+raw export Enum.new("Expr", < Lit : [Nat]  Add : [Tree, Tree] >)
+raw rec eval := {e} => match e {
+	Expr.Lit(n) => n
+	Expr.Add(l, r) => Nat.add(eval(l), eval(r))
+}
+
+raw zero_or_nat := {n} => if (is_zero(n)) { t } else { n }
+raw sub_twice_fo := {a, b, c} => match Nat.checked_sub(a, b) {
+	Option.Some(x) => match Nat.checked_sub(x, c) {
+		Option.Some(y) => Option.Some(y)
+		Option.None => Option.None
+	}
+	Option.None => Option.None
+}

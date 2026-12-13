@@ -1,0 +1,10 @@
+open use "lib/surface.disp"
+raw {
+  open use raw "lib/prelude.disp"
+  open use raw "lib/record.disp"
+  export Record.new("Box") {
+    val : Nat
+    flag : Bool
+  }
+  inc_box : {b : Box} -> Nat :=> succ((Box.val : Box -> Nat)(b))
+}

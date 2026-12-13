@@ -6,11 +6,27 @@ on:
     paths:
       - 'website/**'
       - 'research/awesome-langs/**'
+      - 'research/parsing/**'
+      - 'lib/**/*.disp'
+      - 'core/**/*.disp'
+      - 'core/*.lock.json'
+      - 'IDEAS.disp'
+      - 'archive/live-kernel/**/*.disp'
+      - 'scripts/web-compiler.*'
+      - 'scripts/web-kernels.disp'
       - '.github/workflows/website-check.yml'
   pull_request:
     paths:
       - 'website/**'
       - 'research/awesome-langs/**'
+      - 'research/parsing/**'
+      - 'lib/**/*.disp'
+      - 'core/**/*.disp'
+      - 'core/*.lock.json'
+      - 'IDEAS.disp'
+      - 'archive/live-kernel/**/*.disp'
+      - 'scripts/web-compiler.*'
+      - 'scripts/web-kernels.disp'
       - '.github/workflows/website-check.yml'
   workflow_dispatch:
 
@@ -39,9 +55,18 @@ jobs:
       - name: Typecheck
         working-directory: website
         run: npx svelte-kit sync && npm run check
+      - name: Check the compiler image, editor and status graph
+        working-directory: website
+        run: |
+          npm run snapshot:check
+          npm run test:editor
+          npm run status-graph
+          npm run vfs-check
+          npm run motion-check
+          npm run lens-check
       - name: Build site
         working-directory: website
-        run: npm run pages && npm run pdfs && npx vite build
+        run: npm run build
       - name: Ensure headless Chromium
         working-directory: website
         run: |

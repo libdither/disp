@@ -58,6 +58,7 @@ raw mk_front_config := mk_front_config
 raw mk_front_config_vocab := mk_front_config_vocab
 raw front_start_items := front_start_items
 raw front_start_source := front_start_source
+raw front_start_parsed := front_start_parsed
 raw front_step := front_step
 raw front_supply_module := front_supply_module
 raw front_verify_ok := front_verify_ok

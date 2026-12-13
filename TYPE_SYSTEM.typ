@@ -70,10 +70,11 @@ untrusted):
    predicates (`Ty.is_pred`).
 2. *Untrusted search, tiny trusted checker (LCF split).* Surface `:` annotations invoke the
    untrusted synthesizer `auto_cert_imports` (`lib/theories/auto.disp`), which emits
-   first-order `ProofOp` proof trees (`Eff` trees). The host driver (`src/elab/driver.ts`)
-   passes those proofs and the selected dependencies to `check_mod` pinned in
-   `core/kernel.lock.json` (`t0-root` provenance). A buggy synthesizer can fail to find a
-   proof, never forge a false theorem.
+   first-order `ProofOp` proof trees (`Eff` trees). The native loader
+   (`lib/frontend/loader.disp`) owns declarations and selects the import edges
+   from resolved reads. It checks the provenance of the roots and handlers,
+   then calls the pinned `check_mod` with generated or explicit proofs.
+   A faulty synthesizer can fail to find a proof but cannot authorize a false claim.
 3. *Algebraic-effect handler stack.* Proof checking is an open-recursive engine
    `eff_engine(handler, branch, req)` (`core/kernel.disp`) dispatching five prism-lifted handlers
    (`h_pure`, `h_pi`, `h_univ`, `h_ind`, `h_w`) over a flat union `ProofOp`. Dropping
@@ -86,8 +87,8 @@ untrusted):
    anti-forging guards.
 5. *Direct compiled-tree soundness.* Lean 4 (`core/lean/`) and Rocq 9 (`core/rocq/`) prove
    soundness directly against the *actual* compiled binary trees of `core/kernel.disp` and
-   `core/power_kernels.disp` (`core/export.ts`, `core/export_ext.ts`), verified bit-for-bit
-   by `test/soundness-pin.test.ts` — no hand-transcribed paper model gap.
+   `core/power_kernels.disp`. The Disp exporter (`lib/tools/core_trees.disp`) writes the
+   definition trees. The proof build checks their hashes against the committed locks.
 
 = Substrate, `Val`, and Symbolic Machine (`core/sym_machine.disp`)
 
@@ -209,7 +210,7 @@ and include every capability in each dependency. Each recursive check starts wit
 only the dependency tree as input, so two importers can reuse a cached verdict.
 A missing memo entry causes ordinary replay. An invalid index rejects the module.
 
-`check_module_go` starts with just the selected closed facts. The driver owns
+`check_module_go` starts with just the selected closed facts. The native loader owns
 the obligations for filled givens, checked private definitions and exports.
 After each successful proof, `Ty.assume_verified` adds the closed fact for later
 entries. Raw imports supply no facts. A checked function has the same runtime
@@ -277,14 +278,14 @@ by `lib/surface.disp`):
 
 = Direct Machine-Checked Soundness (Lean 4 & Rocq 9)
 
-Soundness is proved directly on the compiled binary trees exported by `core/export.ts` and
-`core/export_ext.ts` — with zero trusted intermediate translation and zero `sorry` /
-`Admitted` / custom axioms:
+The native compiler exports shared binary trees. The proof build reconstructs
+the definitions in Lean and Rocq, where the proof checkers verify the generated
+equations. The strict checks reject unfinished proofs and custom axioms.
 
 1. *Core soundness (`./core/verify.sh --strict`):*
-   - *Export & runtime:* `npx tsx core/export.ts --check` pins `core/kernel.lock.json`
+   - *Export & runtime:* `./core/verify.sh --export` checks `core/kernel.lock.json`
      against `core/lean/{KernelTree,KernelLift}.lean` and `core/rocq/{KernelTree,KernelLift}.v`,
-     and `core/kernel.test.disp` (107 tests) exercises positive proofs and anti-cheat exploits.
+     and `core/kernel.test.disp` (112 tests) exercises positive proofs and anti-cheat exploits.
    - *Lean 4 (`core/lean/{Tree,KernelTree,Lift,KernelLift,Spec,Sem,Model,Sound,Proofs}.lean`):*
      proves `B_SPEC` (`DispCore.bProofs`, depending only on `[propext, Quot.sound]`):
      `b_as_identity`, `valid_stacks`, `check_eff_sound`, `check_module_eff_sound`, `check_mod_sound`,
@@ -294,14 +295,15 @@ Soundness is proved directly on the compiled binary trees exported by `core/expo
      100% constructive mirror — all 12 `B_SPEC` theorems print
      `Closed under the global context` (zero axioms).
 2. *Extension soundness (`./core/verify_ext.sh --strict`):*
-   - *Export & runtime:* `npx tsx core/export_ext.ts --check` pins `core/power_kernels.lock.json`
-     and runs `core/power_kernels.test.disp` (76 tests across all 10 tiers).
+   - *Export and runtime.* `./core/verify_ext.sh --export` checks `core/power_kernels.lock.json`.
+     `./core/verify_ext.sh --test` runs `core/power_kernels.test.disp` (76 tests across all 10 tiers).
    - *Lean 4 (`core/lean/{ExtTree,ExtLift,ExtSpec,ExtProofs}.lean`) & Rocq 9
      (`core/rocq/{ExtTree,ExtLift,ExtSpec,ExtProofs}.v`):* prove unconditional soundness
      (`extUncondProofs`, Tiers 1–4), strict tier monotonicity and strict separation across
      all 10 tiers (`H_FULL ⊊ H_SUPER ⊊ ... ⊊ H_VOPENKA`), and relative soundness
      (`extRelProofs`, Tiers 5–10) — zero `sorry`/`Admitted`, `[propext, Quot.sound]` only in
      Lean 4 and 22/22 `Closed under the global context` in Rocq 9.
-3. *Host-side compiled-tree pinning:* `test/soundness-pin.test.ts` and
-   `test/power-hierarchy.test.ts` assert bit-for-bit tree identity between the live Disp
-   evaluator, the JSON lockfiles, and the exported Lean/Rocq definitions.
+3. *Compiled-tree checks.* Both export checks run `core/export.py` with the native
+   compiler. It reads the tree table, recomputes the hashes and renders the lockfiles,
+   Lean definitions and Rocq definitions. The build fails if any generated file differs
+   from its committed contents. `scripts/verify-proofs.sh` runs both strict checks.

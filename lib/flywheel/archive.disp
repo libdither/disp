@@ -1,0 +1,154 @@
+// One process owns a private experiment directory. Only the small named pointers change.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-line-length, require-export-annotation)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../io.disp"
+raw open use raw "../crypto/sha256.disp"
+raw open use raw "../graph/store.disp"
+raw open use raw "policy.disp"
+raw open use raw "evidence.disp"
+raw open use raw "../search/trial.disp"
+raw open use raw "../wasm/u64.disp"
+
+raw let eff_bind := IO.bind
+
+raw impl Archive {
+	fail := {message} => {
+		_ <- IO.eprint(raw_append("disp opt: ", message))
+		IO.exit(1)
+	}
+
+	check := {action, message} => {
+		r <- action
+		if (r.fst == "Ok") { IO.pure(r.snd) } else { Archive.fail(message) }
+	}
+
+	path := {dir, leaf} => raw_str_concat([dir, "/", leaf])
+
+	acquire := {dir} =>
+		if (dir.is_nil) { Archive.fail("missing state directory") }
+		else {
+			_ <- Archive.check(IO.mkdir(dir), "cannot create state directory")
+			Archive.check(IO.perform("FS", "lock_dir", dir), "store locked or unavailable")
+		}
+
+	read := {path} => Archive.check(IO.read_file(path), raw_append("cannot read ", path))
+	write := {path, data} => Archive.check(IO.write_file(path, data), raw_append("cannot write ", path))
+	switch := {path, data} => {
+		let tmp := raw_append(path, ".pending")
+		_ <- Archive.write(tmp, data)
+		copy <- Archive.read(tmp)
+		if (copy != data) { Archive.fail("incomplete write") }
+		else { Archive.check(IO.rename(tmp, path), raw_append("cannot activate ", path)) }
+	}
+
+	rec lines := {data} =>
+		if (data.is_nil) { [] }
+		else {
+			let (one, rest) := fw_split_first(data, 10, [])
+			cons(one, Archive.lines(rest))
+		}
+	rec text := {rows} =>
+		if (rows.is_nil) { "" } else { raw_append(rows.head, cons(10, Archive.text(rows.tail))) }
+	valid_id := {id} => raw_len(id) == 64 && all(id, {c} => raw_mem("0123456789abcdef", c))
+
+	/// Use the graph's domain-separated digest and verify both new and reused objects.
+	put := {dir, kind, data} => {
+		let id := graph_hash_str(kind, data)
+		let path := Archive.path(dir, id)
+		exists <- IO.exists(path)
+		_ <- if (exists) { IO.pure(t) } else { Archive.switch(path, data) }
+		copy <- Archive.read(path)
+		if (copy != data) { Archive.fail("corrupt existing object") } else { IO.pure(id) }
+	}
+
+	get := {dir, kind, id} =>
+		if (not(Archive.valid_id(id))) { Archive.fail("invalid object id") }
+		else {
+			data <- Archive.read(Archive.path(dir, id))
+			if (graph_hash_str(kind, data) != id) { Archive.fail("corrupt object") } else { IO.pure(data) }
+		}
+
+	pointer := {dir, name} => {
+		let path := Archive.path(dir, name)
+		exists <- IO.exists(path)
+		if (exists) { Archive.read(path) } else { IO.pure("-") }
+	}
+
+	/// Compare extracted programs independently of paths or exported names, including across launches.
+	pack := {dir, tree} => {
+		let tmp := Archive.path(dir, "identity.pending")
+		packed <- Archive.check(IO.pack_elf_dag(tmp, [tree]), "cannot serialize target")
+		data <- Archive.read(tmp)
+		_ <- Archive.check(IO.remove(tmp), "cannot remove target scratch file")
+		IO.pure(raw_append(Cost.show(packed.snd.head), cons(10, data)))
+	}
+
+	fingerprint := {dir, tree} => {
+		packed <- Archive.pack(dir, tree)
+		IO.pure(graph_hash_str("program", packed))
+	}
+}
+
+raw rec experiment_options := {compiler, args, flags} =>
+	if (args.is_nil) { IO.pure(raw_rev(flags)) }
+	else {
+		let (key, val) := fw_split_first(args.head, 61, [])
+		let boolean := raw_mem(["--rollback", "--info", "--help"], key) || (not(compiler) && key == "--recursive")
+		let many := not(compiler) && raw_mem(["--train-target", "--validation-target", "--heldout-target", "--target", "--llm-arg"], key)
+		let single := raw_mem(["--state-dir", "--fuel", "--time-ms", "--expected-uses"], key) ||
+			if (compiler) { key == "--strategy" } else { raw_mem(["--setup-ns", "--llm", "--replay", "--out", "--self-rebuild"], key) }
+		if (not(boolean || many || single) || (boolean && key != args.head) || (not(boolean) && val.is_nil)) {
+			Archive.fail(raw_append("bad option ", key))
+		} else if (not(many) && is_stem(raw_assoc_lookup(flags, key))) {
+			Archive.fail(raw_append("duplicate option ", key))
+		} else { experiment_options(compiler, args.tail, cons(pair(key, val), flags)) }
+	}
+
+raw experiment_option := {flags, key, fallback} => {
+	let hit := raw_assoc_lookup(flags, key)
+	if (is_stem(hit)) { hit.fst } else { fallback }
+}
+
+raw experiment_values := {flags, key} => map(filter(flags, {x} => x.fst == key), {x} => x.snd)
+raw experiment_set_flag := {flags, key} => is_stem(raw_assoc_lookup(flags, key))
+
+raw experiment_number := {flags, key, fallback, limit} => {
+	let n := Cost.parse(experiment_option(flags, key, fallback))
+	if (n == U64.max || U64.lt_u(Cost.parse(limit), n)) { Archive.fail(raw_append("invalid number for ", key)) }
+	else { IO.pure(n) }
+}
+
+raw load_policy := {dir, id} =>
+	if (id == "-") { IO.pure(pair("-", Policy.full)) }
+	else {
+		data <- Archive.get(dir, "policy", id)
+		let rows := Archive.lines(data)
+		let parent := raw_nth(rows, 0)
+		let recipe := Policy.read(raw_nth(rows, 1))
+		if (raw_len(rows) != 3 || recipe.is_nil || (parent != "-" && not(Archive.valid_id(parent)))) {
+			Archive.fail("bad policy manifest")
+		} else {
+			receipt <- Archive.get(dir, "experiment", raw_nth(rows, 2))
+			let report := Archive.lines(receipt)
+			let desc := raw_str_concat(["parent=", parent, " policy=", Policy.show(recipe), " reason="])
+			let decision := fw_split_first(report.head, 32, []).fst
+			if (raw_len(report) != 3 || decision != "promoted" || raw_nth(report, 1) != desc) {
+				Archive.fail("unrelated policy evidence")
+			} else {
+				logs <- Archive.get(dir, "measurements", raw_nth(report, 2))
+				let lines := Archive.lines(logs)
+				let (key, before) := Evidence.histories(lines.tail)
+				if (lines.head != desc || not(Archive.valid_id(key)) || (before != "-" && not(Archive.valid_id(before)))) {
+					Archive.fail("wrong measurements")
+				} else {
+					history <- Archive.get(dir, "history", key)
+					prior <- if (before == "-") { IO.pure("") } else { Archive.get(dir, "history", before) }
+					if (not(Evidence.policy(Policy.show(recipe), report.head, raw_nth(report, 2), lines.tail,
+						Archive.lines(prior), Archive.lines(history)))) { Archive.fail("invalid policy trial") }
+					else { IO.pure(pair(parent, recipe)) }
+				}
+			}
+		}
+	}

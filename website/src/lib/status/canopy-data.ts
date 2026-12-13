@@ -1,4 +1,4 @@
-/// Thin website bridge over `src/graph/canopy.ts` binding static `graph-data.json` & `POWER_STRATA`.
+/// Thin website bridge over `canopy.ts` binding static `graph-data.json` & `POWER_STRATA`.
 import type { CredenceModelKey } from './credence'
 import { POWER_STRATA } from './power-bounds'
 import rawGraphData from './graph-data.json'
@@ -9,7 +9,7 @@ import {
   type CanopyEdge,
   type CanopyNodeMeta,
   type RawGraphSnapshot,
-} from '../../../../src/graph/canopy'
+} from './canopy'
 
 export {
   ARROW_TYPES,
@@ -50,7 +50,7 @@ export {
   type RawGraphSnapshot,
   type RefutedDef,
   type TierBandMeta,
-} from '../../../../src/graph/canopy'
+} from './canopy'
 
 const GRAPH_SNAPSHOT = rawGraphData as unknown as RawGraphSnapshot
 

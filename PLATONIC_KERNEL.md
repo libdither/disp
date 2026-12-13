@@ -73,7 +73,7 @@ must be concrete naturals.
 
 A module contains its capability row, import edges, entries and proofs. An edge
 contains the complete dependency certificate and a list of zero-based entry
-indices. The driver constructs the entries and edges. Only proof proposals come
+indices. The native loader constructs the entries and edges. Only proof proposals come
 from the synthesizer or an explicit proof script.
 
 1. Validate the row against Pi, Univ, Ind and W. For each edge check that the
@@ -91,30 +91,31 @@ from the synthesizer or an explicit proof script.
    earlier private annotations. It rechecks them with the proposed proof through
    `check_mod`. A standalone function guard can establish both signatures itself.
 
-Checked fields carry their module certificate and entry index through opens,
-qualified projections and graph snapshots. For each transparent export the
-driver also records the indices of earlier public bindings referenced directly
-by the declaration in that certificate. This lets a caller unfold a wrapper
-such as `Trees.cat` and apply the recursive laws it contains. Neither private
-bindings nor unrelated exports are added. A receipt hit can reconstruct the
-certificate on demand. The graph cache keys entries by the source and its
-transitive imports. Edits during elaboration prevent a deferred save from
-publishing stale evidence under the new dependency hashes. A raw load
-contributes no checked fields. The driver omits automatic cuts on checked
-functions, so `Nat.le`, `Nat.add` and
-`Nat.mul` retain their raw trees. Explicit ascriptions remain available.
+[The frontend](lib/frontend/module.disp) records each checked field under
+its resolved name and value. Its reference holds the module certificate, the
+entry index and indices of earlier public bindings read directly by the
+declaration. This lets a caller unfold a wrapper such as `Trees.cat` and use
+the recursive laws it contains. Private entries remain in the dependency's
+own batch. Unrelated exports contribute no assumptions.
+
+[The loader](lib/frontend/loader.disp) verifies a batch before attaching its
+certificate to the public fields. During a compilation, the module cache
+keys each artifact by path, raw mode and fills. Opens, re-exports and
+qualified projections reuse the references. A raw load publishes no evidence.
+Checked and raw loads of `Nat.le`, `Nat.add` and `Nat.mul` now produce the same
+trees. Only explicit ascriptions produce cuts.
+
 A cut checks its premise in the current context, so it can use earlier lemmas.
 A closed ascription gets the initial case-split depth for its own proof.
 It inherits the remaining search fuel and the verified facts in scope.
 Search unfolds ordinary definitions, uses signatures for recursive or symbolic
 calls and honors explicit ascriptions. It accumulates preceding declarations
-once and reports the failed entry even when a receipt deferred synthesis.
+once. After a failure the loader checks each remaining declaration against
+the last valid prefix. This keeps one failed declaration from masking another.
 For a worker outside that certificate the caller can reference the worker
 directly or use an explicit ascription. For example,
 [cube composition](lib/presheaf/cubical.disp) ascribes `Cube.subst_f` so
 downstream proofs can apply it to symbolic formulas without splitting them.
-This change covers the host driver. The independent self-hosted frontend
-still constructs explicit cuts and calls the standalone checker.
 
 [The extension kernels](core/power_kernels.disp) have a different entry point.
 They erase extension assumptions with `strip_ext_env` before core delegation.
@@ -132,8 +133,8 @@ context. The directional lower-to-upper semantic bridge thus needs no
 runtime height argument. Check the generated lifts and the assumption
 reports with `./core/verify.sh --strict` and `./core/verify_ext.sh --strict`.
 
-The first implementation used a flat list with a separate indexed interpreter.
-Proving the projection law alone took 544,383,663 cold-equivalent steps and
+An earlier prototype used a flat list with a separate indexed interpreter.
+On the previous evaluator the projection law alone took 544,383,663 cold-equivalent steps and
 123,830,263 live nodes. Its soundness wrapper still replayed the parent
 checker. Moving the buckets into the verified interpreter removes this second
 checker, the projection proof and the redundant replay. The native evaluator,
@@ -142,7 +143,7 @@ arena and compiler remain outside the formal proof.
 ## 5. Costs
 
 Physical lines, including comments and blank lines, from `wc -l` on the four
-reference sources. These counts exclude proof scripts, search and host code.
+reference sources. These counts exclude proof scripts, search and the loader.
 
 | Source | Before | After |
 | --- | ---: | ---: |
@@ -153,66 +154,46 @@ reference sources. These counts exclude proof scripts, search and host code.
 | **Total** | **1,230** | **1,305** |
 | Optional power_kernels.disp | 608 | 600 |
 
-The same 86 core tests and two checked-import workloads were run with each
-revision's native evaluator. Each measurement used a fresh session with
-`DISP_MEMO_CACHE=0`, `DISP_VERIFY_CACHE=0`, `DISP_GRAPH_CACHE=0`,
-`DISP_FAST_BUNDLE=0` and `DISP_OPT_OBJECTIVE=none`. In this setup `cold_equiv`
-is exact. Peak live nodes are the maximum of node count minus free slots
-before each collection and at exit. Timings in seconds include startup and
-vary with machine load. Compare work using the cold counts.
+The native bootstrap builds a standalone compiler with
+`./scripts/bootstrap.sh --verify-fixpoint`. The Rust bootstrapper emits Stage 1.
+Two native self-builds must produce byte-identical Stage 2 and Stage 3 images.
+[The tree exporter](lib/tools/core_trees.disp) supplies the definitions to
+[the lock generator](core/export.py) and [the lifter](core/lift.py).
+The standalone root `t_B` is still `t_check_module_eff`. The generated trees
+also cover `check_mod` and the structural recursion of `mod_walk`.
 
-| Workload | Version | cold_equiv | Peak live nodes | Seconds |
-| --- | --- | ---: | ---: | ---: |
-| Common core tests | main | 2,099,845 | 1,334,165 | 4.44 |
-| | Flat | 2,564,225 | 1,643,185 | 6.56 |
-| | Six fields | 1,960,322 | 1,323,058 | 3.69 |
-| nat.opt | main | 38,111,020 | 4,799,499 | 22.61 |
-| | Flat | 122,572,400 | 10,710,403 | 78.94 |
-| | Six fields | 37,382,471 | 4,180,908 | 25.41 |
-| x86 verification laws | main | 97,438,344 | 31,034,722 | 60.21 |
-| | Flat | 122,254,464 | 36,321,489 | 85.67 |
-| | Six fields | 92,516,613 | 23,781,043 | 49.12 |
+In [the Rust bootstrapper](boot/disp-boot/src/arena.rs), closing a scope
+reclaims temporary nodes even in recycled slots below its starting point.
+A 4,096-slot second memo table protects expensive outer applications from
+collisions with intermediate calls. Both tables drop entries that mention
+reclaimed nodes. The standalone ELF compiler uses its own runtime.
 
-Additional cold runs on the six-field checker used the same settings. The two
-overlays and the separation algebra were loaded by checked import.
+Each timing below starts a fresh native process and includes startup.
+Both revisions ran the same 86 core cases, adapted to the checker arity
+of each revision, and three one-line checked imports through
+`bin/disp-native test`. Peak resident memory covers the entire child process.
+The native runner does not expose the retired evaluator's `cold_equiv` or
+live arena node counters.
 
-| Workload | cold_equiv | Peak live nodes | Seconds |
-| --- | ---: | ---: | ---: |
-| Full core (112 tests) | 2,178,722 | 1,463,955 | 3.22 |
-| Extensions (76 tests) | 428,072 | 294,628 | 2.50 |
-| Binary naturals (37 tests) | 478,782,837 | 43,776,126 | 215.42 |
-| Scorer (70 tests) | 120,710,708 | 27,499,967 | 51.24 |
-| growth.opt | 192,957,329 | 10,877,896 | 82.65 |
-| list.opt | 120,022,073 | 10,856,731 | 55.86 |
-| presheaf/pcm | 336,354,962 | 38,608,700 | 148.21 |
+The baseline is [main at the merge base](https://github.com/libdither/disp/commit/4e1c06b993cb3bec3fc7ab8d6d3eaadf97d04db9).
+Each cell is the median of three cold runs. Each workload started both revisions
+together, with the four pairs running in parallel after the test suites had
+finished. The checked imports load `lib/nat.opt.disp`, `lib/x86/verify_laws.disp`
+and `lib/io.disp`.
 
-A separate warm run of the common 86 tests dispatched 1,879,304 steps.
-Its `cold_equiv` was 1,961,830, 1,508 above the cache-disabled count. The
-snapshot came from a cost-recording run of the same file with
-`DISP_MEMO_MIN_COST=0`. That run used 1,932,740 steps with an unbounded
-memo table. The tables above use the bounded evaluator with no snapshot.
+| Workload | Main seconds | Main peak MiB | This branch seconds | This branch peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Common core tests | 1.57 | 99.7 | 1.42 | 99.8 |
+| Arithmetic rewrites | 11.40 | 189.9 | 28.74 | 538.1 |
+| x86 verification laws | 29.68 | 696.5 | 28.68 | 682.0 |
+| IO library | 19.96 | 276.6 | 56.99 | 660.8 |
 
-Cold work fell by 6.6% on the common core tests, 1.9% on arithmetic and
-5.1% on the x86 laws. Peak live nodes fell by 0.8%, 12.9% and 23.4%,
-respectively. The increase in trusted code comes mainly from checking module
-dependencies. The previous flat version had 1,333 trusted lines. The six-field
-version saves 28 lines there and removes the separate 202-line indexing
-experiment, including its tests.
-
-The evaluator reclaims search traces in batches, including allocations that
-reused holes below a scope marker. The driver keeps the proofs for replay.
-A 4,096-slot second table protects expensive outer applications from collisions
-with intermediate calls. Both tables drop entries that mention reclaimed nodes.
-Any cached verdict can be evicted, and a miss runs the same checker again.
-
-The fast bundle certifies 24 views. The builder releases the temporary trees
-for each compiler harness and each subsequent emission. It retains the harness
-functions, compiler constants, tree-builder roots and transferred trees.
-A cold `--check-lock` run with the compiler bootstrap, graph, receipt and
-evaluation memo caches disabled certified all views in 468.92 s. It peaked at
-7.14 GiB under an 8 GiB cap, used no swap and matched the lock byte for byte. The
-separate `--verify-only` path checks integrity and runs smoke tests without
-building the compiler again.
+The arithmetic overlay and the IO library take longer. Each guarded rebind
+passes its dependencies and preceding local declarations to the checker.
+A missing memo entry can therefore replay the arithmetic module several
+times during a single import. The bootstrapper's warm dependency test
+measures a cache hit in Rust. The compiled runtime can evict the same
+application before the next request.
 
 ## 6. Regression coverage
 
@@ -225,17 +206,22 @@ building the compiler again.
   check backtracking after a failed continuation and explicit selection.
 - [Extension tests](core/power_kernels.test.disp) check the classical witness
   boundary.
-- [Checked imports](test/checked-dag.test.ts) exercise arithmetic across
-  modules, a private helper, shared dependencies, raw identity and replay
-  after memo eviction. The same suite accepts a guarded identity rewrite,
-  rejects its false successor variant and checks graph snapshot invalidation.
-- [Contextual worlds](test/contextual-worlds.test.ts) check closed wrapper
-  certificates, including a conjunction of two recursive type predicates.
-  The wrapper ascribes the predicates when calling them so their signatures
-  are available during independent verification.
+- [Native imports](scripts/test-native-cli.py) exercise a diamond over
+  arithmetic, a private helper, a transparent wrapper, raw tree identity,
+  root diagnostics and both valid and invalid guarded replacements.
+  [Loader tests](lib/frontend/loader.test.disp) reject forged settings,
+  invalid indices and insufficient rows. [Bootstrap tests](boot/disp-boot/src/lib.rs)
+  check that a shared dependency costs zero further interactions on a
+  memo hit and still checks successfully after eviction.
 - [Binary transport](lib/tests/bridge_ua_binnat.test.disp) checks the recursive
   successor and conversion workers in a standalone module before proving the
   same transport equality at an arbitrary natural number.
 - [Arithmetic rewrites](lib/nat.opt.disp) and [x86 laws](lib/x86/verify_laws.disp)
   must be loaded via a checked import. Running a file as an unchecked root
   alone does not discharge its annotations.
+
+The [native test workflow](.github/workflows/test.yml) lists the bootstrap,
+library shards and tool checks. Run `python scripts/native-check.py bin/disp-native`
+for the command fixtures and add `--shard 0/14` through `--shard 13/14` for the
+library and checked source cases. The [strict proof scripts](scripts/verify-proofs.sh)
+also check the generated definitions against the installed compiler.

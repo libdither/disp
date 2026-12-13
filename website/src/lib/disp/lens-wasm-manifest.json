@@ -1,8 +1,8 @@
 {
   "source": "lib/syntax/lens.disp",
   "sourceSha": "7f86a6179a8700fb",
-  "wasmSha": "b1369c4feadce07e",
-  "bytes": 20410,
+  "wasmSha": "241f8cea87e03cd5",
+  "bytes": 22566,
   "tconsts": [
     {
       "dag": [
@@ -1769,11 +1769,21 @@
         ]
       ]
     },
-    "20200",
-    "202020200",
-    "20202020200",
-    "2020202020200",
-    "202020202020200",
+    {
+      "ternary": "20200"
+    },
+    {
+      "ternary": "202020200"
+    },
+    {
+      "ternary": "20202020200"
+    },
+    {
+      "ternary": "2020202020200"
+    },
+    {
+      "ternary": "202020202020200"
+    },
     {
       "dag": [
         0,
@@ -2359,7 +2369,9 @@
         ]
       ]
     },
-    "200",
+    {
+      "ternary": "200"
+    },
     {
       "dag": [
         0,
@@ -7595,7 +7607,9 @@
         ]
       ]
     },
-    "2020200",
+    {
+      "ternary": "2020200"
+    },
     {
       "dag": [
         0,
@@ -18634,36 +18648,28 @@
   ],
   "exports": {
     "infer_style": {
-      "arity": 2,
-      "ops": 450
+      "arity": 2
     },
     "ast_normalize": {
-      "arity": 1,
-      "ops": 403
+      "arity": 1
     },
     "ast_apply_style": {
-      "arity": 2,
-      "ops": 428
+      "arity": 2
     },
     "retentive_put_items": {
-      "arity": 3,
-      "ops": 914
+      "arity": 3
     },
     "project_canon_to_view": {
-      "arity": 1,
-      "ops": 212
+      "arity": 1
     },
     "verify_get_put": {
-      "arity": 1,
-      "ops": 1433
+      "arity": 1
     },
     "retentive_put_node": {
-      "arity": 3,
-      "ops": 2041
+      "arity": 3
     },
     "verify_node_get_put": {
-      "arity": 1,
-      "ops": 2083
+      "arity": 1
     }
   }
 }

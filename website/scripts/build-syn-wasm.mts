@@ -4,42 +4,22 @@
 // `GrammarTable` DAG payloads for Disp, Haskell, Rust, Python, Scheme, and Elixir.
 //
 // Verifies exact `tree_eq` agreement between native WebAssembly execution and Disp's
-// tree-calculus evaluator across all 5 exports before writing the artifacts.
+// tree-calculus evaluator on real inputs before writing the artifacts.
 
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { autoCompileDispFiles } from '../../evaluators/wasm-eval/flywheel/auto-compile.ts'
-import { emitMultiExportWasm, FallbackTreeArena, instantiateTreeWasm } from '../../src/eval/wasm-emit.ts'
-import { dumpTreeDag, type TreeConstPayload } from '../../src/eval/wasm-ast.ts'
-import { wasmEvalAvailable, wasmEvalBackend } from '../../src/eval/wasm-eval.ts'
-import { parseProgram } from '../../src/compile.ts'
-import type { WasmEvalSession } from '../../src/eval/wasm-eval.ts'
-import type { Session } from '../../src/eval/types.ts'
-import type { Tree } from '../../src/eval/eager.ts'
+import { buildKernel } from './native-kernel.mts'
+import { instantiateTreeWasm, dumpTreeDag, type TreeConstPayload } from '../src/lib/disp/tree-wasm.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = resolve(HERE, '..', '..')
 process.chdir(REPO_ROOT)
 
 const VM_FILE = resolve(REPO_ROOT, 'lib/syntax/vm.disp')
-const EXT_FILE = resolve(REPO_ROOT, 'lib/syntax/ext.disp')
-const MOD_FILE = resolve(REPO_ROOT, 'lib/syntax/module_syn.disp')
-const COMPACT_FILE = resolve(REPO_ROOT, 'lib/syntax/compact.disp')
 const OUT_WASM = resolve(REPO_ROOT, 'website/static/syn_engine.wasm')
 const OUT_MANIFEST = resolve(REPO_ROOT, 'website/src/lib/disp/syn-wasm-manifest.json')
-
-const TARGET_FNS = new Set([
-  'vm_compile_grammar',
-  'vm_lex',
-  'vm_parse_slot',
-  'vm_parse_items',
-  'vm_flatten_green',
-  'vm_parse_ast',
-  'vm_pretty',
-  'vm_complete_at'
-])
 
 const ARITIES = new Map<string, number>([
   ['vm_compile_grammar', 5],
@@ -52,31 +32,7 @@ const ARITIES = new Map<string, number>([
   ['vm_complete_at', 3]
 ])
 
-const session = (
-  wasmEvalAvailable()
-    ? wasmEvalBackend.createSession({ defaultBudget: 500_000_000 })
-    : new FallbackTreeArena()
-) as unknown as Session<number>
-
-const { compiled, skipped } = autoCompileDispFiles(
-  session as unknown as WasmEvalSession,
-  [VM_FILE],
-  { filterNames: TARGET_FNS, arities: ARITIES, raw: true }
-)
-
-console.log(
-  `[syn-wasm] compiled ${compiled.length}/${TARGET_FNS.size} functions:`,
-  compiled.map((c) => `${c.name}/${c.arity} (${c.ops} ops)`).join(', ')
-)
-if (skipped.length > 0) {
-  console.error('[syn-wasm] SKIPPED functions:', skipped)
-  process.exit(1)
-}
-
-const emitted = emitMultiExportWasm(
-  compiled.map((c) => ({ name: c.name, module: c.wasmModule }))
-)
-
+const { session, compiled, emitted, defs } = buildKernel(VM_FILE, ARITIES)
 if (!WebAssembly.validate(emitted.bytes)) {
   throw new Error('[syn-wasm] WebAssembly.validate failed!')
 }
@@ -133,21 +89,6 @@ const checkEq = (label: string, fnName: string, args: number[]): number => {
   }
   console.log(`  OK ${label}: WASM=${wasmMs.toFixed(3)}ms vs Disp=${dispMs.toFixed(3)}ms (exact tree_eq)`)
   return wasmRes
-}
-
-// Load progressive Tier-3 `ext.disp` + `module_syn.disp` + `compact.disp` in the same session to pre-compile dialects
-const extDecls = parseProgram(readFileSync(EXT_FILE, 'utf8'), EXT_FILE, {
-  session: session as unknown as Session<Tree>
-})
-const modDecls = parseProgram(readFileSync(MOD_FILE, 'utf8'), MOD_FILE, {
-  session: session as unknown as Session<Tree>
-})
-const compactDecls = parseProgram(readFileSync(COMPACT_FILE, 'utf8'), COMPACT_FILE, {
-  session: session as unknown as Session<Tree>
-})
-const defs = new Map<string, number>()
-for (const d of [...extDecls, ...modDecls, ...compactDecls]) {
-  if (d.kind === 'Def') defs.set(d.name, d.tree as unknown as number)
 }
 
 const getDef = (name: string): number => {
@@ -404,7 +345,7 @@ const manifestObj = {
   sourceSha: vmSha,
   wasmSha,
   bytes: emitted.bytes.length,
-  exports: Object.fromEntries(compiled.map((c) => [c.name, { arity: c.arity, ops: c.ops }])),
+  exports: Object.fromEntries(compiled.map((c) => [c.name, { arity: c.arity }])),
   extensions: extManifest,
   tconsts: emitted.tconsts,
   dialects: dialectsOut,

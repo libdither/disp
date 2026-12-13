@@ -1,0 +1,201 @@
+// Interpret user effects separately from the capabilities of the compiler that loaded the file.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-line-length, max-params, max-nesting-depth, require-export-annotation)
+raw open use raw "../prelude.disp"
+raw open use raw "../surface_core.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../io.disp"
+raw open use raw "../search/trial.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "loader.disp"
+
+raw let eff_bind := IO.bind
+raw let die := {message} => {
+	_ <- IO.eprint(raw_append("disp: ", message))
+	IO.exit(1)
+}
+
+raw let rec prefix := {head, s} =>
+	if (head.is_nil) { true }
+	else if (s.is_nil || head.head != s.head) { false }
+	else { prefix(head.tail, s.tail) }
+
+raw let rec split := {line, acc} =>
+	if (line.is_nil) { pair(raw_rev(acc), t) }
+	else if (line.head == 61) { pair(raw_rev(acc), t(line.tail)) }
+	else { split(line.tail, cons(line.head, acc)) }
+
+raw let rec bytes := {s} =>
+	if (is_leaf(s)) { true }
+	else { is_fork(s) && is_fork(s.head) && nat_le(s.head, 255) && Nat(s.head) && bytes(s.tail) }
+
+raw let toggle := ["--raw", "--verify", "--strict-kernel", "--allow-rand", "--allow-all-io"]
+raw let repeat := ["--allow-read", "--allow-write", "--allow-env", "--arg", "--nat-arg"]
+raw let build_opts := ["--out", "--mode", "--target", "--nat-arg", "--arg"]
+raw let build_flags := ["--certify", "--no-x86-opt", "--emit-dag"]
+raw let run_opts := ["--record-io", "--replay-io", "--print"]
+
+raw impl Program {
+	option := {options, key, fallback} => {
+		let r := raw_assoc_lookup(options, key)
+		if (is_stem(r)) { r.fst } else { fallback }
+	}
+	flag := {options, key} => is_stem(raw_assoc_lookup(options, key))
+	values := {options, key} => map(filter(options, {o} => o.fst == key), {o} => o.snd)
+}
+
+raw let rec parse := {build, args, opts} =>
+	if (args.is_nil || args.head == "--") {
+		if (build && not(args.is_nil)) { pair("Err", "unexpected -- after build") }
+		else { pair("Ok", pair(raw_rev(opts), if (args.is_nil) { [] } else { args.tail })) }
+	} else {
+		let (name, value) := split(args.head, [])
+		let key := if (name == "-o") { "--out" } else { name }
+		let flag := raw_mem(toggle, key) || (build && raw_mem(build_flags, key))
+		let opt := raw_mem(["-e", "--entry", "--allow-read", "--allow-write", "--allow-env"], key) ||
+			raw_mem(if (build) { build_opts } else { run_opts }, key)
+		let file := not(args.head.is_nil) && args.head.head != 45
+		let actual := if (file) { "input" } else { key }
+		let inline := is_stem(value)
+		let next := args.tail
+		if (not(file || flag || opt) || (flag && inline)) { pair("Err", raw_append("invalid option ", name)) }
+		else if (not(raw_mem(repeat, actual)) && Program.flag(opts, actual)) { pair("Err", raw_append("duplicate ", actual)) }
+		else if (file || flag) { parse(build, next, cons(pair(actual, args.head), opts)) }
+		else if (not(inline) && next.is_nil) { pair("Err", raw_append("missing value for ", key)) }
+		else {
+			let v := if (inline) { value.fst } else { next.head }
+			if (v.is_nil && key != "--arg") { pair("Err", raw_append("empty value for ", key)) }
+			else { parse(build, if (inline) { next } else { next.tail }, cons(pair(key, v), opts)) }
+		}
+	}
+
+raw impl Program {
+	parse := {build, args} => {
+		let res := parse(build, args, [])
+		if (res.fst != "Ok") { res } else {
+			let opts := res.snd.fst
+			let has := Program.flag(opts)
+			if (has("input") == has("-e")) { pair("Err", "expected one source file or -e SOURCE") }
+			else if (has("--print") && (has("--record-io") || has("--replay-io") || has("--entry") || not(res.snd.snd.is_nil))) {
+				pair("Err", "printing bindings cannot run an entry point")
+			}
+			else if (has("--record-io") && has("--replay-io")) { pair("Err", "choose record or replay") }
+			else if (has("--raw") && (has("--verify") || has("--strict-kernel") || has("--certify"))) { pair("Err", "raw source cannot request certification") }
+			else if (has("--emit-dag") && has("--target")) { pair("Err", "duplicate output format") }
+			else if (has("--target") && not(raw_mem(["bin", "dag", "x86-elf", "wasm"], Program.option(opts, "--target", "")))) { pair("Err", "unsupported build target") }
+			else if (has("--mode") && not(raw_mem(["str", "nat", "io"], Program.option(opts, "--mode", "")))) { pair("Err", "unsupported entry mode") }
+			else { res }
+		}
+	}
+
+	compile := {options, root, pins} => {
+		let unchecked := Program.flag(options, "--raw")
+		let file := Program.option(options, "input", "")
+		if (file.is_nil) {
+			let path := cli_join_path(root, "expression.disp")
+			let source := Program.option(options, "-e", "")
+			cli_compile_source(path, source, unchecked, [], [], not(unchecked), [], pins, false)
+		} else { cli_compile_file_pinned(file, unchecked, [], [], not(unchecked), [], pins) }
+	}
+}
+
+// Prefixes end on a path component boundary. The runtime also refuses symlinks for scoped opens.
+raw let allowed := {cwd, roots, path} =>
+	not(path.is_nil) && bytes(path) && not(prefix("/../", raw_append(path, "/"))) &&
+	not(filter(roots, {r} => {
+		let root := cli_join_path(cwd, r)
+		root == path || root == "/" || prefix(raw_append(root, "/"), path)
+	}).is_nil)
+
+raw let scoped_file := {opts, op, arg} => {
+	let write := op == "write_file"
+	let path := if (write) { arg.fst } else { arg }
+	let roots := Program.values(opts, if (write) { "--allow-write" } else { "--allow-read" })
+	cwd <- IO.cwd
+	let abs := cli_join_path(cwd, path)
+	if (not(raw_mem(["read_file", "write_file", "exists", "list_dir"], op)) ||
+		cwd.is_nil || cwd.head != 47 || not(bytes(path)) || not(allowed(cwd, roots, abs))) {
+		die(raw_append("capability denied for FS/", op))
+	} else { IO.perform("ScopedFS", op, if (write) { pair(abs, arg.snd) } else { abs }) }
+}
+
+raw let invoke := {opts, argv, tag, arg} => {
+	let (eff, op) := tag
+	if (eff == "Env" && op == "args" && is_stem(argv)) { IO.pure(argv.fst) }
+	else if (Program.flag(opts, "--allow-all-io") ||
+		(eff == "IO" && raw_mem(["print", "eprint", "write_stdout", "read_line", "read_all"], op)) ||
+		(eff == "Clock" && raw_mem(["now_ms", "monotonic_ns", "rdtsc", "sleep_ms"], op)) ||
+		(eff == "Rand" && Program.flag(opts, "--allow-rand")) ||
+		(eff == "Env" && (raw_mem(["args", "platform", "cwd"], op) ||
+			(op == "get" && bytes(arg) && raw_mem(Program.values(opts, "--allow-env"), arg))))) {
+		IO.perform(eff, op, arg)
+	} else if (eff == "FS") { scoped_file(opts, op, arg) }
+	else { die(raw_str_concat(["capability denied for ", eff, "/", op])) }
+}
+
+// Prefix encoding of a sequence of (request, response) trees. Replay consumes every event in order.
+raw let rec encode := {tree, tail} =>
+	if (is_leaf(tree)) { cons(0, tail) }
+	else if (is_stem(tree)) { cons(1, encode(tree.fst, tail)) }
+	else { cons(2, encode(tree.fst, encode(tree.snd, tail))) }
+
+raw let rec decode := {s} =>
+	if (s.is_nil || nat_lt(2, s.head)) { t }
+	else if (is_zero(s.head)) { t(pair(t, s.tail)) }
+	else {
+		let a := decode(s.tail)
+		if (not(is_stem(a))) { t }
+		else if (s.head == 1) { t(pair(t(a.fst.fst), a.fst.snd)) }
+		else {
+			let b := decode(a.fst.snd)
+			if (not(is_stem(b))) { t } else { t(pair(pair(a.fst.fst, b.fst.fst), b.fst.snd)) }
+		}
+	}
+
+raw let rec events := {rev, tail} =>
+	if (rev.is_nil) { tail } else { events(rev.tail, encode(rev.head, tail)) }
+
+raw let stop := {record, seen, replay, remaining, result, code} =>
+	if (replay && not(remaining.is_nil)) { die("unconsumed replay events") }
+	else {
+		_ <- if (record.is_nil) { IO.pure(t) } else {
+			r <- IO.write_file(record, events(seen, []))
+			if (r.fst == "Ok") { IO.pure(t) } else { die("cannot write IO log") }
+		}
+		if (is_stem(code)) { IO.exit(code.fst) } else { IO.pure(result) }
+	}
+
+raw let rec execute := {opts, argv, record, seen, replay, log, m} =>
+	if (m.fst == "Pure") { stop(record, seen, replay, log, m.snd, t) }
+	else if (m.fst != "Op") { die("entry must be an IO value") }
+	else {
+		let (tag, arg, k) := m.snd
+		let request := pair(tag, arg)
+		let exit := tag == pair("Proc", "exit")
+		if (replay) {
+			let event := decode(log)
+			if (not(is_stem(event)) || event.fst.fst.fst != request) { die("IO replay mismatch") }
+			else if (exit) { stop("", [], true, event.fst.snd, t, t(arg)) }
+			else { execute(opts, argv, "", [], true, event.fst.snd, k(event.fst.fst.snd)) }
+		} else {
+			r <- if (exit) { IO.pure(t) } else { invoke(opts, argv, tag, arg) }
+			let saved := if (record.is_nil) { [] } else { cons(pair(request, r), seen) }
+			if (exit) { stop(record, saved, false, [], t, t(arg)) }
+			else { execute(opts, argv, record, saved, false, [], k(r)) }
+		}
+	}
+
+raw impl Program {
+	run := {options, argv, m} => {
+		// Executables must not embed input paths, output names or an inline source argument.
+		let opts := filter(options, {o} => prefix("--allow-", o.fst) || raw_mem(run_opts, o.fst))
+		let rp := Program.option(opts, "--replay-io", "")
+		let record := Program.option(opts, "--record-io", "")
+		if (rp.is_nil) { execute(opts, argv, record, [], false, [], m) }
+		else {
+			r <- IO.read_file(rp)
+			if (r.fst != "Ok") { die("cannot open IO log") }
+			else { execute(opts, argv, "", [], true, r.snd, m) }
+		}
+	}
+}

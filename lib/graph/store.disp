@@ -1,7 +1,6 @@
 // Pure-Disp Content-Addressed Theory / Checker / Machine / Refinement Graph (`lib/graph/store.disp`).
 //
-// Ports `src/graph/{types,store,audit,credence,unison,flywheel}.ts` into pure first-order `raw`
-// Disp backed by `lib/crypto/sha256.disp` (`sha256_hex`, `merkle_hash_tree`)!
+// Hashes use `sha256_hex` and `merkle_hash_tree` from `lib/crypto/sha256.disp`.
 //   - Immutable content-addressed nodes (`Term`, `ViewCode`, `Checker`, `Machine`, `Codec`, `Source`, `ElabSnapshot`)
 //   - Immutable provenance & refinement edges (`proves_sound`, `refines`, `simulates`, `refutes`, `depends_on`)
 //   - Mutable Unison-style namespace table strictly outside content hashes

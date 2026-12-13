@@ -6,8 +6,7 @@
 // something before a test line reveals it. Cover the test lines and guess first;
 // the guessing is where the understanding forms.
 //
-// Run, memory-capped (see CLAUDE.md):
-//   timeout 300 systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=512M npx tsx src/run.ts GRADUAL.disp
+// Run with bin/disp test --profile GRADUAL.disp
 // Needs lib/machine.disp, lib/stream.disp and IDEAS.disp (the size-ordered enumeration of all trees).
 open use raw "lib/prelude.disp" {}
 open use raw "lib/list.disp" {}
@@ -28,7 +27,7 @@ test NatR(t(t)) = false
 // Q: "succ : Nat -> Nat" is a claim about how many trees?
 // A: every Nat. No single run checks it. But the members can be LISTED: Trees
 // enumerates every tree smallest first, and a filter keeps the Nats.
-test Trees.as_items.bounded(40).s_filter(NatR).s_take(3).s_items = [0, 1, 2]
+test Taken.items(Items.take(Items.filter(Items.bounded(Stream.as_items(Trees), 40), NatR), 3)) = [0, 1, 2]
 
 // ---------------------------------------------------------------- 2. the honest checker, and its one-sidedness
 // IDEAS.disp's Arrow runs the claim on the listed members: filter the domain,
@@ -56,7 +55,7 @@ rec LoopR :: {v : Tree} -> Bool :=> if (is_zero(v)) { true } else { LoopR(v) }
 //   fork (fork w v) b x:  x leaf -> w,  x stem u -> v u,  x fork u u' -> b u u'
 // Q: which rule is the only one that looks INSIDE x?
 // A: the last one, triage. Keep it: it is why a placeholder can stand for every
-// input in lib/confirm.disp, and why fuel is the only thing this interpreter adds.
+// input in core/sym_machine.disp, and why fuel is the only thing this interpreter adds.
 answered :: {v : Tree} -> Res :=> pair("Answered", v)
 stuck :: Res := "Stuck"
 is_answered :: Res -> Bool := {r} => r.fst == "Answered"
@@ -99,15 +98,15 @@ test run(LoopR, 1, 300) = stuck
 // keeps running. Restarting is what a run that cannot pause leaves you; with
 // doubling fuel the restarts cost a constant factor. `answers` (lib/stream.disp)
 // turns a task into an item stream that yields its answer once.
-restart_task :: {f : Tree, x : Tree, first_fuel : Nat, next : Nat -> Nat} -> Task(Tree) :=> task_new({fuel} => {
+restart_task :: {f : Tree, x : Tree, first_fuel : Nat, next : Nat -> Nat} -> Task(Tree) :=> Task.new({fuel} => {
 	let r := run(f, x, fuel)
-	if (r.is_answered) { finished(r.answer) } else { running(next(fuel)) }
+	if (r.is_answered) { Step.Finished(r.answer) } else { Step.Running(next(fuel)) }
 }, first_fuel)
 rec add :: {a : Nat, b : Nat} -> Nat :=> if (is_zero(a)) { b } else { succ(add(nat_pred(a), b)) }
 dbl :: Nat -> Nat := {n} => add(n, n)
 // Q: how many items does the task for `succ 2` ever yield? For `LoopR 1`?
-test (restart_task(succ, 2, 8, dbl)).answers.bounded(10).s_take(2).s_items = [3]
-test (restart_task(LoopR, 1, 8, dbl)).answers.bounded(6).s_take(1).s_items = []
+test Taken.items(Items.take(Items.bounded(Task.answers(restart_task(succ, 2, 8, dbl)), 10), 2)) = [3]
+test Taken.items(Items.take(Items.bounded(Task.answers(restart_task(LoopR, 1, 8, dbl)), 6), 1)) = []
 // A: one and zero. And the second line RETURNED: six steps, each a bounded run,
 // then the budget ended the stream. The program is partial; the stream is
 // total. That is the whole trick. Everything after this is bookkeeping.
@@ -116,34 +115,34 @@ test (restart_task(LoopR, 1, 8, dbl)).answers.bounded(6).s_take(1).s_items = []
 // A: the work in progress sat on the host's call stack, gone once run_s returned.
 // lib/machine.disp keeps it in a value: the pending application plus a stack of
 // frames saying what to do with its result, the loop of step 3 turned inside out.
-// m_advance runs such a machine for k steps and hands the state back.
-test m_result(m_advance(m_start(succ, 2), 100)) = 3
-test m_finished(m_advance(m_start(LoopR, 1), 300)) = false
-// lib/stream.disp's task advances one machine by the same quantum every step and
+// Machine.advance runs such a machine for k steps and hands the state back.
+test Machine.unwrap_result(Machine.advance(Machine.start(succ, 2), 100)) = 3
+test Machine.is_done(Machine.advance(Machine.start(LoopR, 1), 300)) = false
+// Task.of_call advances one machine by the same quantum every step and
 // finishes with its answer. Nothing restarts, so there is no fuel schedule.
 // Q: LoopR 1, quantum 8, six steps: how much of ITS run has each form done?
-test (task(succ, 2, 8)).answers.bounded(10).s_take(2).s_items = [3]
-test (task(LoopR, 1, 8)).answers.bounded(6).s_take(1).s_items = []
+test Taken.items(Items.take(Items.bounded(Task.answers(Task.of_call(succ, 2, 8)), 10), 2)) = [3]
+test Taken.items(Items.take(Items.bounded(Task.answers(Task.of_call(LoopR, 1, 8)), 6), 1)) = []
 // A: the restart form ran 8 + 16 + ... + 256 steps and got 256 deep once; this one
 // ran 48 steps of a single run and is still 48 deep, ready for the 49th.
 
 // ---------------------------------------------------------------- 5. many tasks at once: the fair merge
-// A stream of streams, flattened fairly: lib/stream.disp's s_merge_with. Each
+// A stream of streams, flattened fairly: lib/stream.disp's Items.merge_with. Each
 // round draws one inner stream from the source, then lets a POLICY step some of
 // the live ones. Answers wait in a buffer and leave one per step. A policy
 // plays a round: the items it found, the survivors, and whether it dropped a
-// stream that finished spent. Round-robin (advance_head)
-// steps the head and sends it to the back. Map (advance_all) steps every live
+// stream that finished spent. Round-robin (Round.advance_head)
+// steps the head and sends it to the back. Map (Round.advance_all) steps every live
 // stream, round-robin applied to each one alone: the calls are independent of
 // each other, which is what a parallel evaluator would use.
 // Q: the merge finishes exhausted in exactly one situation. Which?
 // A: the source finished exhausted, no live stream remains, and none of them
 // finished spent. Keep that: it is the only way a Proved will ever come out of
 // a stream.
-// Three finite streams (s_from_list), both policies: same items, order aside.
-three := s_from_list([s_from_list([1, 2]), s_from_list([3]), s_from_list([4, 5])])
-merged_rr := (s_merge_with(three, advance_head)).bounded(40).s_take(9).s_items
-merged_all := (s_merge_with(three, advance_all)).bounded(40).s_take(9).s_items
+// Three finite streams (Items.from_list), both policies: same items, order aside.
+three := Items.from_list([Items.from_list([1, 2]), Items.from_list([3]), Items.from_list([4, 5])])
+merged_rr := Taken.items(Items.take(Items.bounded(Items.merge_with(three, Round.advance_head), 40), 9))
+merged_all := Taken.items(Items.take(Items.bounded(Items.merge_with(three, Round.advance_all), 40), 9))
 test merged_rr.length = 5
 test merged_all.length = 5
 test [1, 2, 3, 4, 5].all({n} => merged_rr.member(n)) = true
@@ -157,28 +156,28 @@ test [1, 2, 3, 4, 5].all({n} => merged_all.member(n)) = true
 // witness stream keeps the candidates whose check came back true.
 witnesses_over :: {source : Items(Tree), A : Tree, B : Tree, fn : Tree, policy : Tree, quantum : Nat} -> Items(Tree) :=> {
 	let check := {a} => if (A(a)) { not(B(a, fn(a))) } else { false }
-	let tasks := source.s_map({a} => (task(check, a, quantum)).answers.s_map({b} => pair(a, b)))
-	(s_merge_with(tasks, policy)).s_filter({p} => p.snd == true).s_map({p} => p.fst)
+	let tasks := Items.map(source, {a} => Items.map(Task.answers(Task.of_call(check, a, quantum)), {b} => pair(a, b)))
+	Items.map(Items.filter(Items.merge_with(tasks, policy), {p} => p.snd == true), {p} => p.fst)
 }
-witnesses :: {A : Tree, B : Tree, fn : Tree, policy : Tree, quantum : Nat} -> Items(Tree) :=> witnesses_over(Trees.as_items, A, B, fn, policy, quantum)
+witnesses :: {A : Tree, B : Tree, fn : Tree, policy : Tree, quantum : Nat} -> Items(Tree) :=> witnesses_over(Stream.as_items(Trees), A, B, fn, policy, quantum)
 nat_cod := {_a, y} => NatR(y)
 // Round-robin gives each task rare turns; map gives every task a turn every
 // round. With the restart form the fuel schedule had to match the policy
 // (doubling for rare turns, a constant added for frequent ones); a paused run
 // takes the same quantum under either. That decoupling is what the machine buys.
 // Q: the first witness against pair n n : Nat -> Nat? (0 maps to pair 0 0 = 1, a Nat.)
-test (witnesses(NatR, nat_cod, {n} => pair(n, n), advance_head, 64)).bounded(300).s_take(1).s_items = [1]
-test (witnesses(NatR, nat_cod, {n} => pair(n, n), advance_all, 64)).bounded(40).s_take(1).s_items = [1]
+test Taken.items(Items.take(Items.bounded(witnesses(NatR, nat_cod, {n} => pair(n, n), Round.advance_head, 64), 300), 1)) = [1]
+test Taken.items(Items.take(Items.bounded(witnesses(NatR, nat_cod, {n} => pair(n, n), Round.advance_all, 64), 40), 1)) = [1]
 // Now the case Arrow could not survive. LoopR accepts 0 and loops on everything
 // else; this function returns a stem, never a Nat.
 // Q: does the witness stream find 0, given that every other probe spins forever?
-test (witnesses(LoopR, nat_cod, {_n} => t(t), advance_head, 64)).bounded(120).s_take(1).s_items = [0]
-test (witnesses(LoopR, nat_cod, {_n} => t(t), advance_all, 64)).bounded(12).s_take(1).s_items = [0]
+test Taken.items(Items.take(Items.bounded(witnesses(LoopR, nat_cod, {_n} => t(t), Round.advance_head, 64), 120), 1)) = [0]
+test Taken.items(Items.take(Items.bounded(witnesses(LoopR, nat_cod, {_n} => t(t), Round.advance_all, 64), 12), 1)) = [0]
 // A: yes, in both forms. The spinning probes sit in the live list burning their
 // fuel; fairness means 0's probe still gets its turns. This is the measured
 // difference between the two checkers: Arrow dies here, this one answers.
 // And a claim that is true:
-test (witnesses(NatR, nat_cod, succ, advance_head, 64)).bounded(150).s_take(1).s_items = []
+test Taken.items(Items.take(Items.bounded(witnesses(NatR, nat_cod, succ, Round.advance_head, 64), 150), 1)) = []
 // Q: is that last line a proof that succ : Nat -> Nat?
 // A: no. The budget ran out with the source still going. Silence within a
 // budget is evidence. Even unbounded silence would only say "no input where
@@ -188,13 +187,13 @@ test (witnesses(NatR, nat_cod, succ, advance_head, 64)).bounded(150).s_take(1).s
 // ---------------------------------------------------------------- 7. when the stream ends: exhaustion, and the three verdicts
 // Over a FINITE source the merge can finish exhausted. Bool has two members.
 bool_cod := {_a, y} => Bool(y)
-bools := s_from_list([true, false])
+bools := Items.from_list([true, false])
 // Q: what does the witness stream of `not : Bool -> Bool` do, and how would
 // you tell that apart from a budget running out?
-over_bools := (witnesses_over(bools, Bool, bool_cod, not, advance_head, 64)).bounded(50).s_take(1)
-test over_bools.s_items = []
-test over_bools.s_rest.s_ending = exhausted
-test (witnesses(NatR, nat_cod, succ, advance_head, 64)).bounded(50).s_take(1).s_rest.s_ending = spent
+over_bools := Items.take(Items.bounded(witnesses_over(bools, Bool, bool_cod, not, Round.advance_head, 64), 50), 1)
+test Taken.items(over_bools) = []
+test Items.ending(Taken.rest(over_bools)) = Ending.exhausted
+test Items.ending(Taken.rest(Items.take(Items.bounded(witnesses(NatR, nat_cod, succ, Round.advance_head, 64), 50), 1))) = Ending.spent
 // A: by the ENDING it finishes with. A stream finishes `exhausted` when its
 // members ran out and `spent` when a budget stopped it; every combinator passes
 // its inner's ending through, and the rest of a taken stream re-steps to the
@@ -203,44 +202,43 @@ test (witnesses(NatR, nat_cod, succ, advance_head, 64)).bounded(50).s_take(1).s_
 // a proof. The three verdicts, read off a bounded witness stream
 // (lib/stream.disp's verdict): a witness refutes, an exhausted silence proves,
 // a spent silence is open.
-test verdict((witnesses_over(bools, Bool, bool_cod, not, advance_head, 64)).bounded(50)) = "Proved"
-test verdict((witnesses_over(bools, Bool, bool_cod, {b} => pair(b, b), advance_head, 64)).bounded(50)) = refuted(true)
-test verdict((witnesses(NatR, nat_cod, succ, advance_head, 64)).bounded(50)) = "Open"
+test Items.verdict(Items.bounded(witnesses_over(bools, Bool, bool_cod, not, Round.advance_head, 64), 50)) = "Proved"
+test Items.verdict(Items.bounded(witnesses_over(bools, Bool, bool_cod, {b} => pair(b, b), Round.advance_head, 64), 50)) = Verdict.refuted(true)
+test Items.verdict(Items.bounded(witnesses(NatR, nat_cod, succ, Round.advance_head, 64), 50)) = "Open"
 // Q: why is Proved reachable only through a finite source here?
 // A: because finishing exhausted needs the source exhausted, and over Trees
-// that never happens. Every checker in lib/confirm.disp is a
-// way to say Proved WITHOUT reaching done: one run on a placeholder, a case
-// split, an induction licence. Each is sound exactly when it agrees with this
-// stream on every candidate the stream would ever draw. That is the contract.
+// that never happens. Proofs in core/kernel.disp can cover infinitely many
+// inputs with a symbolic argument, a case split or induction. A sound proof
+// rules out every counterexample this stream could ever draw.
 
 // ---------------------------------------------------------------- 8. grades: the same stream, other verdict algebras
 // Bool is one way to total up a stream of checks. Any algebra with a `times`,
 // its unit `one` (what an exhausted ending folds to), an `unknown` (what a
 // spent ending folds to) and an absorbing `zero` (so the fold can stop early) will
-// do. This one combinator is s_all, the failure count, the worst cost, or the
+// do. This one combinator is Items.all, the failure count, the worst cost, or the
 // three-valued verdict, depending only on what you hand it. It is one algebra
-// for lib/stream.disp's c_fold, which hands the algebra each step together with
+// for lib/stream.disp's Coalg.fold, which hands the algebra each step together with
 // a `recurse` it may skip calling: skipping it is the early exit.
-s_fold_absorb :: {stream : Bounded(Items(V)), times : P -> P -> P, one : P, unknown : P, zero : P, measure : V -> P} -> P :=> c_fold({recurse, step} => {
-	if (step.is_finished) { if (step.finished_result.is_spent) { unknown } else { one } }
-	else if (not(step.step_draw.is_yield)) { recurse(step.step_rest) }
+s_fold_absorb :: {stream : Bounded(Items(V)), times : P -> P -> P, one : P, unknown : P, zero : P, measure : V -> P} -> P :=> Coalg.fold({recurse, step} => {
+	if (Step.is_finished(step)) { if (Ending.is_spent(Step.unwrap_result(step))) { unknown } else { one } }
+	else if (not(Poll.is_yield(Items.step_draw(step)))) { recurse(Items.step_rest(step)) }
 	else {
-		let here := measure(step.step_draw.yielded_item)
-		if (here == zero) { zero } else { times(here, recurse(step.step_rest)) }
+		let here := measure(Poll.unwrap(Items.step_draw(step)))
+		if (here == zero) { zero } else { times(here, recurse(Items.step_rest(step))) }
 	}
 }, stream)
 // Q: with times = and, one = true, unknown = true, zero = false, which library function is this?
-test s_fold_absorb((s_from_list([1, 2, 3])).bounded(9), and, true, true, false, NatR) = true
-test s_fold_absorb((s_from_list([1, t(t), 3])).bounded(9), and, true, true, false, NatR) = false
-// A: s_all, early exit included: its true on a spent stream is the `unknown`
+test s_fold_absorb(Items.bounded(Items.from_list([1, 2, 3]), 9), and, true, true, false, NatR) = true
+test s_fold_absorb(Items.bounded(Items.from_list([1, t(t), 3]), 9), and, true, true, false, NatR) = false
+// A: Items.all, early exit included: its true on a spent stream is the `unknown`
 // element. Hand it "Open" instead and the same fold is three-valued:
-test s_fold_absorb(nats.as_items.bounded(3), and, true, "Open", false, NatR) = "Open"
-test s_fold_absorb((s_from_list([1, t(t), 3])).bounded(9), and, true, "Open", false, NatR) = false
+test s_fold_absorb(Items.bounded(Stream.as_items(Stream.nats), 3), and, true, "Open", false, NatR) = "Open"
+test s_fold_absorb(Items.bounded(Items.from_list([1, t(t), 3]), 9), and, true, "Open", false, NatR) = false
 // Now count failures instead of stopping at the
 // first: the witness stream over the first four Nats, folded with plus (there
 // is no absorbing element for plus, so pass one that never occurs).
-first_nats := s_from_list([0, 1, 2, 3])
-fails := (witnesses_over(first_nats, NatR, nat_cod, {n} => pair(n, n), advance_head, 64)).bounded(200)
+first_nats := Items.from_list([0, 1, 2, 3])
+fails := Items.bounded(witnesses_over(first_nats, NatR, nat_cod, {n} => pair(n, n), Round.advance_head, 64), 200)
 test s_fold_absorb(fails, add, 0, "Open", "None", {_w} => 1) = 3
 // pair n n fails on 3 of the first 4 Nats: a distance from membership. An
 // optimizer can descend a number where it cannot descend a Bool.
@@ -257,10 +255,7 @@ test s_fold_absorb(fails, add, 0, "Open", "None", {_w} => 1) = 3
 //   the verdict algebra is a parameter: Bool, counts, costs, three values (8)
 // Q: where would a faster checker plug in?
 // A: as a claim about this stream, "the witness stream is empty forever", backed
-// by an argument instead of a run. lib/confirm.disp makes that argument with one run
-// on a placeholder, case splits and an induction licence.
-// They are shortcuts, and their contract is agreement with steps 6 and 7 on
-// every candidate. Nothing above them is ever more than a shortcut.
-// Still missing, most valuable first: a native stepper for the machine
-// (m_advance is the readable spec, and slow); a queue with cheap rotation in
-// place of append. The archived plan for the stream layer is archive/STREAM_TYPES_PLAN.md.
+// by an argument about every possible input. A symbolic checker can prove
+// the claim up front. A single counterexample still disproves it.
+// Machine.advance is the readable spec for the stepper. A faster version
+// and a queue with cheap rotation would both help here.

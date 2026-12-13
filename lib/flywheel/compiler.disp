@@ -1,0 +1,303 @@
+// Profile the active compiler, verify one successor and measure it in isolated processes.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, max-params, max-line-length, prefer-if-let, max-nesting-depth, require-export-annotation)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../io.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../search/trial.disp"
+raw open use raw "archive.disp"
+raw open use raw "generation.disp"
+raw open use raw "elf_audit.disp"
+raw open use raw "compiler_store.disp"
+raw open use raw "policy.disp"
+raw open use raw "evidence.disp"
+
+raw let eff_bind := IO.bind
+raw let myself := "/proc/self/exe"
+
+raw let timed := {exe, args} => {
+	start <- Cost.native
+	result <- IO.exec(exe, args, "")
+	end <- Cost.native
+	if (result.fst != "Ok") { Archive.fail(raw_append("cannot execute ", exe)) }
+	else { IO.pure(pair(Cost.elapsed(start, end), result.snd)) }
+}
+
+raw let require_success := {command, result} => {
+	let (elapsed, code, out, err) := result
+	if (not(is_zero(code))) { Archive.fail(raw_str_concat([command, " failed: ", err, out])) }
+	else { IO.pure(pair(elapsed, pair(out, err))) }
+}
+
+raw let run := {exe, args} => {
+	result <- timed(exe, args)
+	require_success(args.head, result)
+}
+
+raw let profile := {dir, exe, count, path} => {
+	let file := Archive.path(dir, "counters.pending")
+	_ <- IO.remove(file)
+	result <- run(exe, ["profile", file, "lint", path])
+	counters <- image_profile(file, count)
+	_ <- Archive.check(IO.remove(file), "cannot remove profile")
+	IO.pure(pair(result.snd, counters))
+}
+
+raw let rec eligible := {dir, parent, flags, names, views, counters} =>
+	if (names.is_nil) { IO.pure([]) } else {
+		let nm := names.head
+		let (_, _, _, bits) := views.head
+		let (calls, cycles, _, traps) := counters.head
+		memo <- IO.exists(CompilerStore.rejection(dir, parent, "memo", nm))
+		code <- IO.exists(CompilerStore.rejection(dir, parent, "x86", nm))
+		let cached := if (image_cached(bits) || memo) { "busy" } else { "free" }
+		let compiled := if (raw_mem(Evidence.targets(flags), nm) || code) { "busy" } else { "free" }
+		tail <- eligible(dir, parent, flags, names.tail, views.tail, counters.tail)
+		IO.pure(cons((nm, raw_nat_to_str(image_arity(bits)), calls, cycles, traps, cached, compiled), tail))
+	}
+
+raw let pick := {dir, parent, flags, mode, names, views} => {
+	training <- profile(dir, myself, raw_len(names), "lib/frontend")
+	rows <- eligible(dir, parent, flags, names, views, training.snd.tail)
+	let choice := generation_choose(mode, rows)
+	if (choice.fst.is_nil) { Archive.fail("no eligible view") }
+	else {
+		let idx := Policy.rank(names, choice.snd)
+		let (calls, cycles, allocations, traps) := raw_nth(training.snd.tail, idx)
+		let summary := raw_str_concat(["training ", choice.fst, " ", choice.snd,
+			" calls=", Cost.show(calls), " cycles=", Cost.show(cycles),
+			" allocations=", Cost.show(allocations), " traps=", Cost.show(traps)])
+		_ <- IO.print(summary)
+		IO.pure((choice, idx, summary))
+	}
+}
+
+raw let receipt := {line} => {
+	let tag := fw_split_first(line, 32, []).fst
+	tag == "verified" || tag == "proposal"
+}
+
+raw let build := {exe, dest, flags, choice} => {
+	_ <- IO.remove(dest)
+	result <- timed(exe, cons("self-build", raw_append(flags, ["-o", dest])))
+	let (_, code, _, err) := result
+	if (generation_declined(choice, code, err)) { IO.pure(pair("Err", generation_no_fit(choice.snd))) }
+	else {
+		res <- require_success("self-build", result)
+		_ <- Archive.check(IO.chmod_exec(dest), "missing successor")
+		hash <- image_digest(dest)
+		let messages := filter(Archive.lines(res.snd.fst), receipt)
+		if (not(Evidence.receipts(flags, messages))) {
+			Archive.fail("incomplete compiler evidence")
+		} else { IO.pure(pair("Ok", (hash, messages, Cost.show(res.fst)))) }
+	}
+}
+
+raw let replay := {dir, candidate, flags, choice, hash, messages} => {
+	let file := Archive.path(dir, "replay.pending")
+	replayed <- Archive.check(build(candidate, file, flags, choice), "successor lost its verified replacement")
+	let (digest, receipts, ns) := replayed
+	_ <- Archive.check(IO.remove(file), "cannot remove replay")
+	if (digest != hash || receipts != messages) { Archive.fail("self-rebuild or proof replay mismatch") }
+	else {
+		let tests := ["test", "core/kernel.test.disp", "core/power_kernels.test.disp"]
+		before <- run(myself, tests)
+		after <- run(candidate, tests)
+		if (before.snd != after.snd) { Archive.fail("core proof output changed") }
+		else { IO.pure(raw_str_concat(["replay_ns=", ns, " core_ns=", Cost.show(before.fst), "/", Cost.show(after.fst)])) }
+	}
+}
+
+raw let exercise := {dir, candidate, count, path, kind, idx} => {
+	a <- profile(dir, myself, count, path)
+	b <- profile(dir, candidate, count, path)
+	let (_, _, _, hits) := b.snd.head
+	let (calls, _, _, traps) := raw_nth(a.snd.tail, idx)
+	let (next, _, _, trapped) := raw_nth(b.snd.tail, idx)
+	if (a.fst != b.fst || U64.is_zero(calls) || not(U64.is_zero(traps)) || not(U64.is_zero(trapped))) {
+		IO.pure(pair("Err", raw_append("profile parity or execution failure on ", path)))
+	} else if (kind == "memo" && (not(U64.lt_u(next, calls)) || U64.is_zero(hits))) {
+		IO.pure(pair("Err", raw_append("no measured reuse on ", path)))
+	} else if (kind == "x86" && U64.is_zero(next)) { IO.pure(pair("Err", raw_append("unexercised code on ", path))) }
+	else {
+		let line := raw_str_concat(["profile ", path, " executions=", Cost.show(calls), "/", Cost.show(next), " hits=", Cost.show(hits)])
+		_ <- IO.print(line)
+		IO.pure(pair(line, a.fst))
+	}
+}
+
+raw let pairs := {candidate, path, expected, hash} =>
+	Problem.new({_} => [false, true, false, true, false], {_} => 0, {swap} => {
+		_ <- CompilerStore.check(candidate, hash)
+		let args := ["lint", path]
+		a <- run(if (swap) { candidate } else { myself }, args)
+		b <- run(if (swap) { myself } else { candidate }, args)
+		if (a.snd != expected || b.snd != expected) { Archive.fail("timed output changed") }
+		else {
+			let result := if (swap) { pair(b.fst, a.fst) } else { pair(a.fst, b.fst) }
+			Search.accept(result.snd, result)
+		}
+	})
+
+raw let measure := {dir, file, hash, count, path, kind, idx, resume} => {
+	checked <- exercise(dir, file, count, path, kind, idx)
+	if (checked.fst == "Err") { Search.reject(checked.snd) }
+	else { Search.ask(pairs(file, path, checked.snd, hash), {res} => {
+		let trials := map(SearchResult.attempts(res), Trial.evidence)
+		let gain := generation_gain(trials)
+		let times := map(trials, {ab} => raw_str_concat([Cost.show(ab.fst), "/", Cost.show(ab.snd), " "]))
+		let line := raw_str_concat([path, " old/new_ns ", raw_str_concat(times), "saving_ns=", Cost.show(gain)])
+		_ <- IO.print(line)
+		resume(gain, [checked.fst, line])
+	}) }
+}
+
+raw let experiment := {dir, current, table, idx, flags, choice} => {
+	let (kind, name) := choice
+	let file := Archive.path(dir, "candidate.pending")
+	let count := raw_len(table.snd)
+	_ <- IO.print("building successor")
+	built <- build(myself, file, flags, choice)
+	if (built.fst == "Err") { Search.reject(built.snd) }
+	else {
+		let (hash, messages, build_ns) := built.snd
+		valid <- image_audit(myself, file, table, idx, name, kind, messages)
+		if (not(valid)) { Search.reject("unexpected machine-code or policy change") }
+		else {
+			_ <- IO.print("audit passed, replaying build and core checks")
+			checked <- replay(dir, file, flags, choice, hash, messages)
+			_ <- CompilerStore.check(myself, current)
+			_ <- CompilerStore.check(file, hash)
+			measure(dir, file, hash, count, "lib/tools", kind, idx, {tools, first} =>
+				measure(dir, file, hash, count, "lib/flywheel", kind, idx, {flywheel, second} => {
+					let rows := raw_append(messages, raw_append(first, second))
+					let logs := cons(raw_append("build_ns=", build_ns), cons(checked, rows))
+					Search.accept(U64.zero, (file, hash, tools, flywheel, logs))
+				}))
+		}
+	}
+}
+
+raw let evaluate := {dir, id, active, list, names, mode, start, deadline, fuel, uses} => {
+	let (_path, current, source, cpu, _, flags) := active
+	tab <- image_table(myself, raw_len(names))
+	proposal <- pick(dir, id, flags, mode, names, tab.snd)
+	let (choice, idx, training) := proposal
+	let (kind, name) := choice
+	// Freeze the active strategy in this generation's build inputs. Replay
+	// must not follow a mutable pointer or consult an external proposer.
+	policy <- if (kind == "memo") { IO.pure("") } else {
+		key <- Archive.pointer(dir, "active")
+		active_policy <- load_policy(dir, key)
+		IO.pure(Policy.show(active_policy.snd))
+	}
+	let summary := if (policy.is_nil) { training } else { raw_str_concat([training, " policy=", policy]) }
+	let flag := if (kind == "memo") { raw_append("--memoize=", name) }
+		else { raw_str_concat(["--x86=", name, ":", policy]) }
+	let selected := cons(flag, flags)
+	let skip := CompilerStore.rejection(dir, id, kind, name)
+	let problem := Problem.new({_} => [choice], {_} => 0, experiment(dir, current, tab, idx, selected))
+	result <- Search.run(Cost.native, deadline, problem, fuel)
+	if (not(Search.won(result))) {
+		let complete := SearchResult.status(result) == "complete"
+		let reason := if (complete) { Trial.evidence(SearchResult.attempts(result).head) } else { SearchResult.status(result) }
+		still <- CompilerStore.sources(dir, list)
+		_ <- CompilerStore.check(myself, current)
+		end <- Cost.native
+		let decision := raw_str_concat(["rejected cost_ns=", Cost.show(Cost.elapsed(start, end)), " reason=", reason])
+		trial <- Archive.put(dir, "compiler-trial", Archive.text([id, "-", summary, decision]))
+		_ <- Archive.switch(Archive.path(dir, "compiler-latest"), trial)
+		_ <- if (complete && source == still && U64.lt_u(end, deadline)) { Archive.switch(skip, trial) } else { IO.pure(t) }
+		_ <- IO.print(decision)
+		Archive.fail(if (source != still) { "source changed during trial" } else { reason })
+	} else {
+		let (file, hash, tools, flywheel, logs) := Trial.evidence(Search.winner(result))
+		still <- CompilerStore.sources(dir, list)
+		_ <- CompilerStore.check(file, hash)
+		_ <- CompilerStore.check(myself, current)
+		end <- Cost.native
+		let cost := Cost.elapsed(start, end)
+		let paid := source == still && U64.lt_u(end, deadline) && generation_pays(cost, uses, tools, flywheel)
+		let decision := raw_str_concat([if (paid) { "promoted" } else { "rejected" }, " cost_ns=", Cost.show(cost),
+			" saving_ns=", Cost.show(Cost.add(tools, flywheel)), " expected_uses=", Cost.show(uses)])
+		trial <- Archive.put(dir, "compiler-trial", Archive.text(raw_append([id, hash, summary, decision], logs)))
+		_ <- Archive.switch(Archive.path(dir, "compiler-latest"), trial)
+		_ <- IO.print(decision)
+		if (not(paid)) {
+			_ <- if (source == still && U64.lt_u(end, deadline)) { Archive.switch(skip, trial) } else { IO.pure(t) }
+			Archive.fail(if (source != still) { "source changed during trial" } else { "inconclusive or unpaid improvement" })
+		} else {
+			next <- CompilerStore.save(dir, file, hash, source, cpu, id, trial, selected)
+			_ <- CompilerStore.activate(dir, next)
+			IO.print(raw_append("active ", CompilerStore.executable(dir, hash)))
+		}
+	}
+}
+
+raw let locked := {dir, id, hash, list, names, options, packed, start} => {
+	let mode := experiment_option(options, "--strategy", "auto")
+	uses <- experiment_number(options, "--expected-uses", "1000", "1000000")
+	ms <- experiment_number(options, "--time-ms", "3000000", "86400000")
+	fuel <- experiment_number(options, "--fuel", "11", "65535")
+	let deadline := Cost.add(start, Cost.scale(ms, Cost.parse("1000000")))
+	let inspecting := experiment_set_flag(options, "--info")
+	let rollback := experiment_set_flag(options, "--rollback")
+	if (not(raw_mem(["auto", "memo", "x86"], mode)) || deadline == U64.max || (inspecting && rollback)) {
+		Archive.fail("invalid compiler trial options")
+	} else if (id == "-" && rollback) { Archive.fail("no parent") }
+	else {
+		_ <- Archive.acquire(dir)
+		current <- CompilerStore.active(dir)
+		_ <- if (current == id) { IO.pure(t) } else { Archive.fail("active compiler changed") }
+		source <- CompilerStore.sources(dir, list)
+		cpu <- CompilerStore.cpu
+		key <- if (id == "-") { CompilerStore.initialize(dir, hash, source, cpu, if (packed) { ["--with-optimizer"] } else { [] }) }
+			else { IO.pure(id) }
+		active <- CompilerStore.load(dir, key)
+		let (exe, digest, inputs, machine, parent, _flags) := active
+		if (digest != hash || source != inputs || cpu != machine) { Archive.fail("compiler, source or CPU changed") }
+		else if (inspecting) { IO.print(raw_append("active ", exe)) }
+		else if (rollback) {
+			if (parent == "-") { Archive.fail("no parent") }
+			else {
+				prior <- CompilerStore.load(dir, parent)
+				let (path, _, src, model, _, _) := prior
+				if (src != source || model != cpu) { Archive.fail("stale parent") }
+				else {
+					_ <- CompilerStore.activate(dir, parent)
+					IO.print(raw_append("restored ", path))
+				}
+			}
+		} else if (U64.lt_u(fuel, U64.of_nat(11))) { Archive.fail("need one build and ten timing pairs") }
+		else { evaluate(dir, key, active, list, names, mode, start, deadline, U64.to_nat(fuel), uses) }
+	}
+}
+
+/// A subsequent launch dispatches to the validated active compiler, which acquires the lock itself.
+raw compiler_evolve := {argv, names, list, packed} => {
+	start <- Cost.native
+	options <- experiment_options(true, argv, [])
+	let dir := experiment_option(options, "--state-dir", "")
+	if (experiment_set_flag(options, "--help")) {
+		IO.print("disp evolve --state-dir=DIR [--strategy=auto|memo|x86] [--expected-uses=1000] [--info|--rollback]")
+	} else if (dir.is_nil) { Archive.fail("missing state directory") }
+	else {
+		id <- CompilerStore.active(dir)
+		hash <- image_digest(myself)
+		target <- if (id == "-") { IO.pure(myself) }
+			else {
+				active <- CompilerStore.load(dir, id)
+				let (exe, digest, _, _, _, _) := active
+				IO.pure(if (hash == digest) { myself } else { exe })
+			}
+		if (target == myself) { locked(dir, id, hash, list, names, options, packed, start) }
+		else {
+			child <- Archive.check(IO.exec(target, cons("evolve", argv), ""), "cannot run active compiler")
+			let (code, out, err) := child
+			_ <- IO.write_stdout(out)
+			_ <- if (err.is_nil) { IO.pure(t) } else { IO.eprint(err) }
+			IO.exit(code)
+		}
+	}
+}

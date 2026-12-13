@@ -7,12 +7,14 @@ raw open use raw "../lib/io.disp"
 raw open use raw "../lib/frontend/state.disp"
 raw open use raw "../lib/flywheel/core_extract.disp"
 raw open use raw "../lib/flywheel/certified_extract.disp"
-raw open use raw "../lib/flywheel/accumulate.disp"
-raw open use raw "../lib/flywheel/cert.disp"
-raw open use "../lib/wasm/fo_compiler.disp"
-raw open use raw "../lib/wasm/fo_opt.disp"
+raw open use raw "../lib/flywheel/meta_driver.disp"
+raw open use raw "../lib/flywheel/meta_tools.disp"
+raw open use raw "../lib/flywheel/policy.disp"
+raw open use raw "../lib/flywheel/generation.disp"
+raw open use raw "../lib/flywheel/transfer.disp"
+raw open use raw "../lib/search/trial.disp"
+raw open use raw "../lib/wasm/u64.disp"
 raw open use raw "../lib/x86/fo_x86.disp"
-raw open use raw "../lib/x86/verify.disp"
 
 raw let eff_bind := IO.bind
 raw let fail := {msg} => {
@@ -26,34 +28,29 @@ raw let rec fit := {room, code, acc} =>
 	else if (code.is_nil) { fit(room.tail, [], cons(204, acc)) }
 	else { fit(room.tail, code.tail, cons(code.head, acc)) }
 
-raw let proposals := {base} => {
-	let simple := fo_opt_mod(base)
-	let fallback := [pair("x86", base)]
-	let local := if (simple == base) { fallback } else { cons(pair("simplify", simple), fallback) }
-	raw_append(fw_accumulator_candidates(base), local)
-}
-
-/// Select the first checked implementation that fits the incumbent's slot and constant table.
-raw let rec choose_code := {base, reference, choices} =>
-	if (choices.is_nil) { fail("no verified replacement fits the slot and constants") }
+// Only an ABI-compatible result can be installed into a fixed-size image.
+raw let choose_code := {tgt, policy, reference} => {
+	let fits := {bytes, tc} =>
+		tc == reference.snd && bytes != reference.fst && nat_le(raw_len(bytes), raw_len(reference.fst))
+	let problem := Transfer.constrained(meta_default_tools, tgt, Policy.read(policy), fits)
+	result <- Search.run(Cost.native, U64.max, problem, 4096)
+	if (SearchResult.status(result) != "complete") { fail("compiler view search interrupted") }
+	else if (not(Search.won(result))) {
+		_ <- IO.eprint(generation_no_fit(MetaTarget.name(tgt)))
+		IO.exit(generation_no_fit_exit)
+	}
 	else {
-		let (label, cand) := choices.head
-		let (ref_bytes, ref_tc) := reference
-		_ <- IO.gc_tick
-		if (not(fw_verify_replacement(Fo.verify_opt_mod, base, cand))) {
-			choose_code(base, reference, choices.tail)
-		} else {
-			let (bytes, tc) := x86_emit_fo_mod_opt(cand)
-			_ <- IO.gc_tick
-			let slot := fit(ref_bytes, bytes, [])
-			if (bytes.is_nil || bytes == ref_bytes || tc != ref_tc || slot.is_nil) {
-				choose_code(base, reference, choices.tail)
-			} else if (x86_verify_opt_emit(cand, bytes, tc) != true) { fail("translation rejected") }
-			else { IO.pure((label, bytes, slot)) }
+		let winner := Trial.evidence(Search.winner(result))
+		let checked := meta_checked_view(meta_default_tools, tgt, winner)
+		if (checked.fst != "Ok") { fail(checked.snd) }
+		else {
+			let bytes := MetaWinner.bytes(winner)
+			IO.pure((MetaWinner.lbl(winner), bytes, fit(reference.fst, bytes, [])))
 		}
 	}
+}
 
-raw build_view := {art, nm, out} => {
+raw build_view := {art, nm, policy, out} => {
 	let hit := raw_assoc_lookup(art_all_bindings(art), nm)
 	let ext := core_extract_from_art(art, nm)
 	if (not(is_stem(hit)) || ext.fst != "Ok") { fail(raw_append("cannot extract ", nm)) }
@@ -68,7 +65,9 @@ raw build_view := {art, nm, out} => {
 			let reference := x86_emit_fo_mod(fo)
 			let (ref_bytes, tc) := reference
 			_ <- IO.gc_tick
-			chosen <- choose_code(fo, reference, proposals(fo))
+			let samples := cli_default_probes(sig.fst, [], [])
+			let tgt := MetaTarget.new(nm, hit.fst, sig.fst, fo, "", samples, 1, true)
+			chosen <- choose_code(tgt, policy, reference)
 			let (label, bytes, slot) := chosen
 			_ <- IO.gc_tick
 			a <- IO.write_file(raw_str_concat([out, ".raw.", nm]), ref_bytes)
@@ -87,8 +86,9 @@ raw build_view := {art, nm, out} => {
 raw let rec selections := {art, out, names, acc} =>
 	if (names.is_nil) { IO.pure(acc) }
 	else {
-		view <- build_view(art, names.head, out)
-		selections(art, out, names.tail, cons(pair(names.head, view), acc))
+		let (name, policy) := names.head
+		view <- build_view(art, name, policy, out)
+		selections(art, out, names.tail, cons(pair(name, view), acc))
 	}
 
 raw select_checked_views := {art, out, names} => selections(art, out, names, [])

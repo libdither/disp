@@ -1,0 +1,5 @@
+#syntax "ml"
+open raw "lib/prelude.disp"
+def id_ml = \x -> x
+def add_ml = fix (\self a b -> if is_zero a then b else succ (self (nat_pred a) b))
+def five_ml = add_ml 2 3

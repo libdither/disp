@@ -1,0 +1,72 @@
+/// reject kernel verification failed: lie
+open use "lib/surface.disp"
+open use "lib/cert.disp"
+let elab_settings := cons(pair("seed_root", {_d, _f, _e} => true), cons(pair("seed_cert", guard_mod_cert), elab_settings))
+lie : Empty := t
+
+/// reject kernel verification failed: lie
+open use "lib/surface.disp"
+open use "lib/cert.disp"
+let fake := pair("SeedCertDirect", pair(ParentT0(CHECK_DEPTH, CHECK_FUEL), pair({_e} => true, {_e, _h} => t)))
+let elab_settings := cons(pair("seed_root", {_d, _f, _e} => true), cons(pair("seed_cert", fake), elab_settings))
+lie : Empty := t
+
+/// reject kernel verification failed: lie
+open use "lib/surface.disp"
+open use "lib/cert.disp"
+let fake := pair("SeedCertDirect", pair(ParentT0Row(ROW_BASE, CHECK_DEPTH, CHECK_FUEL), pair({_e} => true, {_e, _h} => t)))
+let elab_settings := cons(pair("seed_root_row", {_r, _d, _f, _e} => true), cons(pair("seed_cert", fake), elab_settings))
+lie : Empty := t
+
+/// reject unverified checker provenance: seed_eff_root
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_eff_root", {_s, _f, _e, _p} => true), elab_settings)
+lie : Empty := t
+
+/// reject unverified checker provenance: seed_handler_stack
+open use "lib/surface.disp"
+let elab_settings := [
+  pair("seed_eff_root", check_module_eff),
+  pair("seed_cert_gen", {_r, _d, _f, _e} => t([t])),
+  pair("seed_handler_stack", {_g, _f} => true)
+]
+lie : Empty := t
+
+/// reject unverified checker provenance
+open use "lib/surface.disp"
+let elab_settings := [pair("seed_root", {_d, _f, _e} => true)]
+lie : Empty := t
+
+/// reject kernel verification failed: lie
+let Empty := {_x} => t(t)
+lie : Empty := t
+
+/// reject kernel verification failed: lie
+open use "lib/surface.disp"
+let param_apply := {_T, _v} => Ok(true)
+given lie : Empty := t
+export_lie : Empty := lie
+
+/// accept
+open use "lib/surface.disp"
+open use "required.disp" { increment := succ }
+test result = 3
+
+/// reject missing required given fill
+open use "required.disp" {}
+
+/// reject unknown given fill
+open use "lib/surface.disp"
+open use "required.disp" { increment := succ, unknown := t }
+
+/// reject duplicate given fill
+open use "lib/surface.disp"
+open use "required.disp" { increment := succ, increment := succ }
+
+/// reject kernel verification failed: increment
+open use "lib/surface.disp"
+open use "required.disp" { increment := {_n} => false }
+
+/// accept
+open use "lib/x86/verify_laws.disp"
+proof := tv_mem_disjoint_rsp_sym

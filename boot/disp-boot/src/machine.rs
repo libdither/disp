@@ -1,5 +1,4 @@
-//! lib/machine.disp's `m_advance`, natively — the second native after `tree_eq`. A port of
-//! `src/core/tree.ts stepMachine`: decode the state into registers and a frame vector, run
+//! Native implementation of `m_advance` in lib/machine.disp. Decode the state into registers and a frame vector, run
 //! `k` dispatches by the machine's table, re-encode through the hash-consed arena, so the
 //! result is the handle the disp definition would build. It forces a suspension only where
 //! the disp code triages, stores the raw handles the disp code stores, and charges neither
@@ -38,7 +37,7 @@ impl Arena {
         self.machine_id = handle;
     }
 
-    /// The lib's string literal tree (src/elab/literals.ts stringToTree).
+    /// Encode a string literal in the machine state.
     pub(crate) fn string_tree(&mut self, s: &str) -> u32 {
         let mut r = LEAF_ID;
         for c in s.chars().rev() {

@@ -1,0 +1,64 @@
+/// accept
+open use "lib/surface.disp"
+x := { let two : Nat := 2; succ(two) }
+test x = 3
+
+/// reject kernel verification failed: two
+open use "lib/surface.disp"
+x := { let two : Bool := 2; succ(two) }
+
+/// reject kernel verification failed: inside
+open use "lib/surface.disp"
+f := {_n} => { let inside : Empty := t; inside }
+
+/// accept
+open use "lib/surface.disp"
+f := {n} => { let local : Bool := succ(n); succ(local) }
+x := { let two :: Bool := 2; succ(two) }
+test f(2) = 4
+test x = 3
+
+/// accept
+open use "lib/surface.disp"
+open use raw "hybrid.disp"
+test base_fn(4) = 5
+
+/// reject unresolved free variable checked_only
+open use raw "hybrid.disp"
+x := checked_only(t)
+
+/// accept
+open use "lib/surface.disp"
+open use "hybrid.disp"
+test checked_only(4) = 6
+
+/// reject unresolved free variable secret
+secret := t
+M := use "hermetic.disp"
+
+/// accept
+open use "lib/surface.disp"
+let := {req} => mk_req(field(req, "value"), field(req, "ty"), field(req, "guard"), false, false)
+M := use "private.disp"
+open M
+test visible = 4
+
+/// reject unresolved free variable hidden
+open use "lib/surface.disp"
+let := {req} => mk_req(field(req, "value"), field(req, "ty"), field(req, "guard"), false, false)
+M := use "private.disp"
+open M
+check := hidden
+
+/// reject duplicate dependency: x
+open use "duplicate.disp" { x := t }
+
+/// reject given requires a type annotation: x
+open use "untyped.disp" {}
+
+/// reject unresolved free variable f
+open use raw "raw_given.disp" {}
+
+/// accept
+open use raw "raw_given.disp" { f := {x} => t(x) }
+test applied = t(t)

@@ -30,11 +30,16 @@ const START_BITS: u32 = 15;
 const MAX_BITS: u32 = 23;
 #[cfg(target_arch = "wasm32")]
 const MAX_BITS: u32 = 20;
+const ROOT_BITS: u32 = 12;
 
 /// Direct-mapped cache: `(f, x)` hashes to one slot, and a new fact overwrites whatever
 /// sat there. Key `(0, 0)` marks an empty slot (id 0 is the never-interned sentinel).
 pub(crate) struct Cache {
     slots: Vec<[u32; 3]>,
+    // Keep expensive outer applications (e.g. check_mod(dep)) through the
+    // millions of nested writes between importers. This small second table
+    // stores only computed facts and follows the same scope liveness rules.
+    roots: Box<[[u32; 3]; 1 << ROOT_BITS]>,
     bits: u32,
     /// Growth stops at this many bits.
     max_bits: u32,
@@ -45,7 +50,7 @@ pub(crate) struct Cache {
 
 impl Cache {
     fn new(bits: u32, max_bits: u32) -> Self {
-        Cache { slots: vec![[0; 3]; 1 << bits], bits, max_bits, len: 0, evictions: 0 }
+        Cache { slots: vec![[0; 3]; 1 << bits], roots: Box::new([[0; 3]; 1 << ROOT_BITS]), bits, max_bits, len: 0, evictions: 0 }
     }
 
     #[inline]
@@ -62,7 +67,11 @@ impl Cache {
     #[inline]
     fn get(&self, f: u32, x: u32) -> Option<u32> {
         let [sf, sx, r] = self.slots[Self::slot_at(f, x, self.shift())];
-        (sf == f && sx == x).then_some(r)
+        if sf == f && sx == x {
+            return Some(r);
+        }
+        let [rf, rx, result] = self.roots[Self::slot_at(f, x, 64 - ROOT_BITS)];
+        (rf == f && rx == x).then_some(result)
     }
 
     #[inline]
@@ -139,7 +148,12 @@ impl Memo {
     #[inline]
     pub(crate) fn insert(&mut self, f: u32, x: u32, r: u32, cost: u32, pf: u32, px: u32) {
         match &mut self.entries {
-            Entries::Lean(c) => c.put(f, x, r),
+            Entries::Lean(c) => {
+                if pf == 0 && cost >= 32_768 {
+                    c.roots[Cache::slot_at(f, x, 64 - ROOT_BITS)] = [f, x, r];
+                }
+                c.put(f, x, r)
+            }
             Entries::Costed(m) => {
                 m.insert((f, x), (r, cost, pf, px));
             }
@@ -205,6 +219,11 @@ impl Memo {
     pub(crate) fn retain(&mut self, live: impl Fn(u32) -> bool) {
         match &mut self.entries {
             Entries::Lean(c) => {
+                for s in c.roots.iter_mut() {
+                    if s[0] != 0 && !s.iter().all(|&id| live(id)) {
+                        *s = [0; 3];
+                    }
+                }
                 for s in c.slots.iter_mut() {
                     if s[0] != 0 && !(live(s[0]) && live(s[1]) && live(s[2])) {
                         *s = [0; 3];
@@ -229,4 +248,19 @@ impl Memo {
             }
         }
     }
+}
+
+#[test]
+fn expensive_root_survives_collisions_but_never_reclamation() {
+    let mut memo = Memo::new();
+    memo.set_limit(1024);
+    let key_slot = Cache::slot_at(1, 2, 64 - ROOT_BITS);
+    let other = (3..).find(|&x| Cache::slot_at(1, x, 64 - ROOT_BITS) == key_slot).unwrap();
+    memo.insert(1, 2, 3, 1_000_000, 0, 0);
+    memo.insert(1, other, 4, 1_000_000, 1, 2);
+    assert_eq!(memo.get(1, 2), Some(3));
+    assert_eq!(memo.get(1, other), Some(4));
+    memo.retain(|v| v != 3);
+    assert_eq!(memo.get(1, 2), None);
+    assert_eq!(memo.get(1, other), Some(4));
 }

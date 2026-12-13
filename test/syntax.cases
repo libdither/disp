@@ -1,0 +1,143 @@
+/// accept
+let x := t
+let y := x
+id := {x} -> x
+K := {x, y} -> x
+constant := t -> t
+test y = t
+test id = {x} => x
+test id(t) = t
+test K = {x, y} => x
+test constant = t(t, t)
+
+/// accept
+let zero := t
+let succ := {n} -> t(t, n)
+test 2 = succ(succ(zero))
+
+/// reject zero and succ
+test 0 = t
+
+/// reject duplicate exported field
+x := t
+x := t(t)
+
+/// accept
+let mid := use "barrel.disp"
+test mid.y = t
+
+/// accept
+let mid := use "named.disp"
+test mid.re_y = t
+
+/// reject unresolved free variable y
+open use "named.disp"
+check := y
+
+/// reject is ambiguous
+open use raw "lib/prelude.disp"
+record pt :: {x : Tree, y : Tree} -> P
+record px :: {c : Tree, x : Tree} -> X
+f := {q} => q.x
+
+/// reject is a field of
+open use raw "lib/prelude.disp"
+record pt :: {x : Tree, y : Tree} -> P
+record px :: {c : Tree, x : Tree} -> X
+f := x
+
+/// reject has no field
+open use raw "lib/prelude.disp"
+record pt :: {x : Tree, y : Tree} -> P
+record px :: {c : Tree, x : Tree} -> X
+f := {q : Tree} => q.x
+
+/// accept
+open use raw "lib/prelude.disp"
+record pt :: {x : Tree, y : Tree} -> P
+record px :: {c : Tree, x : Tree} -> X
+f := {q : X} => q.x
+test f(px(1, 2)) = 2
+
+/// accept
+open use raw "lib/prelude.disp"
+open use raw "lib/list.disp"
+open use raw "lib/enum.disp"
+
+export Enum.variants("BoxItem", [
+  variant("Lit", ["Nat"]),
+  variant("PairItem", ["Nat", "Nat"])
+])
+
+// Computed bundles also work with local `open`
+let local_color_bundle := Enum.variants("LocalColor", [
+  variant("Red", []),
+  variant("Rgb", ["Nat", "Nat", "Nat"])
+])
+open local_color_bundle
+
+impl BoxItem {
+  value :: {item : BoxItem} -> Nat :=>
+    match item {
+      BoxItem.Lit(n) => n
+      BoxItem.PairItem(a, b) => a
+    }
+  rec first_lit :: {xs : List(BoxItem)} -> Nat :=>
+    if (xs.is_nil) { 0 }
+    else {
+      let hd := xs.head
+      if (hd.is_lit) { hd.value } else { BoxItem.first_lit(xs.tail) }
+    }
+  rec countdown :: {item : BoxItem} -> Nat :=>
+    match item {
+      BoxItem.Lit(n) => if (is_zero(n)) { 0 } else { BoxItem.Lit(nat_pred(n)).countdown }
+      BoxItem.PairItem(a, _b) => BoxItem.Lit(a).countdown
+    }
+}
+
+shape_code :: {v : Tree} -> Nat :=>
+  match v {
+    Leaf => 0
+    Stem(c) => if (is_leaf(c)) { 1 } else { 2 }
+    Fork(l, _r) => if (is_leaf(l)) { 3 } else { 4 }
+  }
+
+// Stem safety: t("Lit") is a stem whose pair_fst is "Lit", so if let must NOT match it.
+stem_check :: {v : Tree} -> Nat :=>
+  if let BoxItem.Lit(n) = v { n } else { 99 }
+
+test BoxItem.Lit(7).is_lit = true
+test BoxItem.Lit(7).value = 7
+test BoxItem.PairItem(3, 4).value = 3
+test BoxItem.first_lit([BoxItem.PairItem(1, 2), BoxItem.Lit(5)]) = 5
+test BoxItem.PairItem(3, 4).countdown = 0
+test LocalColor.Red.is_red = true
+test LocalColor.Rgb(1, 2, 3).is_rgb = true
+test shape_code(t) = 0
+test shape_code(t(t)) = 1
+test shape_code(t(t, t(t))) = 3
+test stem_check(BoxItem.Lit(4)) = 4
+test stem_check(t("Lit")) = 99
+
+/// accept
+open use raw "lib/prelude.disp"
+test (if let Stem((a, b)) = t(pair(1, 2)) { b } else { 0 }) = 2
+test (if let Stem((a, (b, c))) = t(pair(1, pair(2, 3))) { c } else { 0 }) = 3
+test (match t(pair(4, pair(5, 6))) { Stem((_, (x, _))) => x, _ => 0 }) = 5
+test ({ let (a, (b, c)) := pair(7, pair(8, 9)); c }) = 9
+
+/// accept
+open use "lib/surface.disp"
+answer :: Nat := 42
+answer : Nat := answer
+test answer = 42
+
+/// reject duplicate exported field
+open use "lib/surface.disp"
+answer : Nat := 42
+answer : Nat := answer
+
+/// reject duplicate exported field
+open use "lib/surface.disp"
+answer :: Nat := 42
+answer : Nat := 43

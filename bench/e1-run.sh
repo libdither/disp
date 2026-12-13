@@ -7,8 +7,8 @@
 #   <name>.rent    the analyzer report; <name>.json the machine-readable fit
 set -uo pipefail
 cd "$(dirname "$0")/.."
-CLI=evaluators/rust-ic-net/crate/target/release/ic-net-cli
-RENT=evaluators/rust-ic-net/crate/target/release/rent
+CLI=archive/evaluators/rust-ic-net/crate/target/release/ic-net-cli
+RENT=archive/evaluators/rust-ic-net/crate/target/release/rent
 NODES=$((1 << 26))
 
 for f in bench/e1/*.terms; do

@@ -1,7 +1,5 @@
 // Canonical Core IR constructors for Disp-written syntax frontends.
-// Matches `src/core/ir_codec.ts` tag-for-tag so any Disp module exporting
-// `parse : SourceText -> Result(List(CoreItem), String)` plugs directly into
-// the core driver via `#syntax "<path>"`.
+// Hosted `#syntax` parsers return these CoreItem trees to `lib/frontend/hosted.disp`.
 // lint-allow-file(no-tree-type)
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
@@ -78,7 +76,7 @@ raw rec c_local_fvs :: {locals : List(Tree), shadowed : List(Tree), e : Tree} ->
 	else { [] }
 }
 
-/// Deduplicate keeping first-occurrence order (matches `cir.ts` `collectFreeVars`).
+/// Deduplicate keeping first-occurrence order.
 raw rec dedup_first :: {seen : List(Tree), xs : List(Tree)} -> List(Tree) :=>
 	if (xs.is_nil) { [] }
 	else if (seen.member(xs.head)) { dedup_first(seen, xs.tail) }

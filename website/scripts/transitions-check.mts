@@ -220,6 +220,9 @@ const watch = () => {
 
   // a named element is a stacking context: were the page body named outside a hop, the header would cover this
   await page.goto(site + 'learn/', { waitUntil: 'load' })
+  await page.locator('.breakbtn:enabled').first().waitFor()
+  rule('Learn enables the example controls when the page is interactive',
+    await page.locator('.runbtn:enabled').count() > 0 && await page.locator('.runbtn:disabled, .breakbtn:disabled').count() === 0)
   const onTop = await page.evaluate(() => {
     const pop = document.createElement('div')
     pop.id = 'probe-popup'
@@ -345,6 +348,11 @@ const watch = () => {
   rule('scripts off: the page follows a dark system', home.luma < 0.2, 'background luma ' + home.luma.toFixed(2))
   rule('scripts off: the theme menu is hidden', !home.menu)
   await shot('noscript-home.png')
+
+  await page.goto(site + 'learn/', { waitUntil: 'load' })
+  rule('Learn keeps the example controls disabled without their handlers',
+    await page.locator('.runbtn').count() > 0 && await page.locator('.breakbtn').count() > 0 &&
+      await page.locator('.runbtn:enabled, .breakbtn:enabled').count() === 0)
 
   await page.goto(site + 'playground/', { waitUntil: 'load' })
   const play = await page.evaluate(() => ({

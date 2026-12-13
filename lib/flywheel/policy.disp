@@ -1,0 +1,113 @@
+// A policy is a small program over a closed set of passes and emitters.
+// The first rule is the fallback. The remaining rules specialize on arity.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+
+raw let passes := "BOIEAL"
+raw let emitters := "RXM"
+raw let default_recipe := pair(passes, emitters)
+
+raw rec fw_split_first := {xs, sep, acc} =>
+	if (xs.is_nil) { pair(raw_rev(acc), []) }
+	else if (xs.head == sep) { pair(raw_rev(acc), xs.tail) }
+	else { fw_split_first(xs.tail, sep, cons(xs.head, acc)) }
+
+raw let rec valid := {xs, alphabet} =>
+	if (xs.is_nil) { true }
+	else { raw_mem(alphabet, xs.head) && not(raw_mem(xs.tail, xs.head)) && valid(xs.tail, alphabet) }
+
+raw let rec parse := {s, acc} => {
+	let (row, rest) := fw_split_first(s, 44, [])
+	let keys := if (acc.is_nil) { "*" } else { "123456" }
+	if (row.is_nil || not(raw_mem(keys, row.head)) || is_stem(raw_assoc_lookup(acc, row.head))) { [] }
+	else {
+		let (ps, es) := fw_split_first(row.tail, 47, [])
+		let next := cons(pair(row.head, pair(ps, es)), acc)
+		if (ps.is_nil || es.is_nil || not(valid(ps, passes)) || not(valid(es, emitters))) { [] }
+		else if (rest.is_nil) { raw_rev(next) }
+		else { parse(rest, next) }
+	}
+}
+
+raw impl Policy {
+	full := [pair(42, default_recipe)]
+	rec show := {rules} =>
+		if (rules.is_nil) { "" } else {
+			let (key, ps, es) := rules.head
+			let suffix := if (rules.tail.is_nil) { "" } else { cons(44, Policy.show(rules.tail)) }
+			cons(key, raw_str_concat([ps, "/", es, suffix]))
+		}
+	read := {s} => {
+		let rules := parse(s, [])
+		if (Policy.show(rules) == s) { rules } else { [] }
+	}
+	select := {rules, arity} => {
+		let hit := raw_assoc_lookup(rules, raw_nat_add(48, arity))
+		if (is_stem(hit)) { hit.fst } else { rules.head.snd }
+	}
+	rec rank := {order, code} =>
+		if (order.is_nil || order.head == code) { 0 } else { succ(Policy.rank(order.tail, code)) }
+}
+
+// A trace records only a structural feature and the winning choices. No names,
+// measurements, target code or test inputs are available to the learner.
+raw let rec count := {xs, code} =>
+	if (xs.is_nil) { 0 }
+	else if (xs.head == code) { succ(count(xs.tail, code)) }
+	else { count(xs.tail, code) }
+
+raw let rec insert := {xs, n, c, sorted} =>
+	if (sorted.is_nil || nat_le(count(xs, sorted.head), n)) { cons(c, sorted) }
+	else { cons(sorted.head, insert(xs, n, c, sorted.tail)) }
+
+raw let rec frequent := {alphabet, xs} =>
+	if (alphabet.is_nil) { [] }
+	else {
+		let tail := frequent(alphabet.tail, xs)
+		let n := count(xs, alphabet.head)
+		if (is_zero(n)) { tail } else { insert(xs, n, alphabet.head, tail) }
+	}
+
+raw let rec summarize := {key, rows, ps, es} =>
+	if (rows.is_nil) { pair(frequent(passes, ps), frequent(emitters, es)) }
+	else {
+		let (arity, p, e) := rows.head
+		if (key == 42 || key == raw_nat_add(48, arity)) {
+			summarize(key, rows.tail, cons(p, ps), cons(e, es))
+		} else { summarize(key, rows.tail, ps, es) }
+	}
+
+raw let rec specialize := {rows, keys, fallback} =>
+	if (keys.is_nil) { [] }
+	else {
+		let recipe := summarize(keys.head, rows, [], [])
+		let rest := specialize(rows, keys.tail, fallback)
+		if (recipe.fst.is_nil || recipe == fallback) { rest }
+		else { cons(pair(keys.head, recipe), rest) }
+	}
+
+raw let rec unique := {xs, seen} =>
+	if (xs.is_nil) { [] }
+	else if (raw_mem(seen, xs.head)) { unique(xs.tail, seen) }
+	else { cons(xs.head, unique(xs.tail, cons(xs.head, seen))) }
+
+raw impl Policy {
+	/// Fit pass selection and emitter prediction separately and jointly, with and without specialization.
+	learn := {rows} =>
+		if (rows.is_nil) { [] }
+		else {
+			let (ps, es) := summarize(42, rows, [], [])
+			let joint := pair(42, pair(ps, es))
+			let mode := pair(42, pair([ps.head], [es.head]))
+			unique([
+				[mode],
+				[joint],
+				cons(joint, specialize(rows, "123456", joint.snd)),
+				[pair(42, pair(ps, emitters))],
+				[pair(42, pair(passes, es))]
+			], [Policy.full])
+		}
+	candidates := {parent, rows, seeds} => unique(raw_append(Policy.learn(rows), seeds), [parent, []])
+}

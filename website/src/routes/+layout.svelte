@@ -5,6 +5,7 @@
   import "../app.css";
   import "../transitions.css";
   import { onMount, tick } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import { onNavigate } from "$app/navigation";
   import { base } from "$app/paths";
   import { page } from "$app/state";
@@ -41,7 +42,7 @@
     growing = null;
     if (!navlinksEl || !from || !to || from === to) return 0;
     // a phone slides its tabs under the strip's faded ends: the seed sprouts where it is
-    if (stripEl && stripEl.scrollWidth > stripEl.clientWidth) return 0;
+    if (slidingTabs.current && stripEl && stripEl.scrollWidth > stripEl.clientWidth) return 0;
     const box = navlinksEl.getBoundingClientRect();
     const a = foot(from, box);
     const b = foot(to, box);
@@ -335,8 +336,10 @@
   });
 
   // on a phone the links slide sideways: keep the open page's link in view
+  const slidingTabs = new MediaQuery("(max-width: 720px)");
   let stripEl: HTMLDivElement | undefined = $state();
   $effect(() => {
+    if (!slidingTabs.current) return;
     void page.url.pathname;
     const strip = stripEl;
     const link = strip?.querySelector<HTMLElement>(".active");

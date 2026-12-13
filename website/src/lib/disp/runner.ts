@@ -1,18 +1,10 @@
-// The in-worker disp engine: wraps the real elaborator (src/compile.ts) around
-// a rust-eager WASM session, mirroring src/run.ts's runFile semantics, plus
-// REPL niceties (value pretty-printing, nat/string decoding, streamed
-// per-item progress).
-
-import { parseProgram, type Decl, type ParseItemStats } from '../../../../src/compile.ts'
-import { parseItems, parseExpr, type RecMember, type Expr } from '../../../../src/parse.ts'
-import { moduleCacheBySession, verifiedModules, verifiedFilledBySession, elab, type ScopeEntry } from '../../../../src/elab/state.ts'
-import { exprToCir } from '../../../../src/elab/expr.ts'
-import { eliminateLams, cirToTree, type Cir } from '../../../../src/elab/cir.ts'
-import type { Session } from '../../../../src/eval/types.ts'
-import type { Tree } from '../../../../src/eval/eager.ts'
-import { decodeSynGrammar, type SynGrammar } from '../../../../src/syntax/syn_mirror.ts'
+// The worker hosts the same frontend and kernel as the native CLI. The
+// editor parser below supplies source extents and navigation only.
+import { parseItems, type RecMember, type Expr } from '../editor/parse.ts'
+import { NativeFrontend, type Cir, type NativeItem } from './native.ts'
+import { decodeSynGrammar, type SynGrammar } from '../editor/syn.ts'
 import { RustEagerBrowserSession } from './rust-eager-browser.ts'
-import { restoreSnapshot, vfsHash, type RestoreStats } from './snapshot.ts'
+import { readImage, vfsHash, SnapshotStaleError, type CompilerImage, type RestoreStats } from './snapshot.ts'
 import { vfs } from './shims/fs.ts'
 import { bracketReplay } from './bracket.ts'
 import { G_LEAF, G_STEM, G_FORK, G_APP, G_VAR, G_CUT, G_LAM, G_HELD_K } from './protocol.ts'
@@ -74,7 +66,7 @@ function spanForTokenAt(source: string, line: number, col?: number, token?: stri
   return undefined
 }
 
-const resolveRel = (rel: string, from: string): string => {
+export const resolveRel = (rel: string, from: string): string => {
   if (rel.startsWith('/')) return rel
   const parts = from.split('/').slice(0, -1)
   for (const seg of rel.split('/')) {
@@ -145,27 +137,6 @@ function indexFile(path: string, text: string): ScopeItem[] {
   return items
 }
 
-/// `test f x` parses as ((test f) x); the marker is the identity, so drop it from the spine.
-function stripTestMarker(e: Expr): Expr {
-  if (e.tag !== 'app') return e
-  if (e.f.tag === 'var' && e.f.name === 'test') return e.x
-  const f = stripTestMarker(e.f)
-  return f === e.f ? e : { ...e, f }
-}
-
-/// The expression a line's member stands for: a def's value, or one side of a test.
-function memberAt(text: string, line: number, side: 'lhs' | 'rhs'): Expr | null {
-  for (const it of parseItems(text)) {
-    if (!('line' in it) || !it.line) continue
-    if (line < it.line || line > (it.endLine ?? it.line)) continue
-    if (it.tag === 'field') return it.value
-    if (it.tag === 'test') {
-      return stripTestMarker(it[side])
-    }
-  }
-  return null
-}
-
 export class DispRunner {
   #session: RustEagerBrowserSession
   #wasmBytes: ArrayBuffer
@@ -176,28 +147,41 @@ export class DispRunner {
   #byName = new Map<string, number>()
   // name -> handle for the most recent run's top-level defs
   #lastDefs = new Map<string, number>()
-  // unique transient module counter so driver.ts's parsedModuleCache never serves stale ASTs
-  #checkSeq = 0
+  #image?: CompilerImage
+  #frontend?: NativeFrontend
+  #files: Map<string, string>
+  #locations = new Map<number, NativeItem>()
+  #source = ''
 
-  constructor(wasmBytes: ArrayBuffer) {
+  constructor(wasmBytes: ArrayBuffer, files = vfs) {
     this.#wasmBytes = wasmBytes
     this.#session = new RustEagerBrowserSession(wasmBytes)
+    this.#files = new Map(files)
+  }
+
+  get compiler(): NativeFrontend {
+    if (!this.#frontend) throw new Error('The playground compiler is not loaded')
+    return this.#frontend
   }
 
   reset(): void {
     this.#session.dispose()
     this.#session = new RustEagerBrowserSession(this.#wasmBytes)
-    this.#names = new Map()
+    this.#names.clear()
+    this.#byName.clear()
+    this.#lastDefs.clear()
+    this.#locations.clear()
+    this.#synGrammars.clear()
+    if (this.#image) this.#frontend = new NativeFrontend(this.#session, this.#files, this.#image, false)
   }
 
-  // Install the shipped precompiled kernel: pre-populate the elaborator's
-  // module cache so `open use ".../kernel/prelude.disp"` is a cache hit
-  // instead of the ~1-minute self-verification. Refuses (throws) when the
-  // snapshot's lib hash differs from this bundle's vfs — stale snapshots
-  // never load silently.
   async restoreSnapshot(bytes: Uint8Array): Promise<RestoreStats> {
-    const expect = await vfsHash(vfs)
-    return restoreSnapshot(this.#session, bytes, expect)
+    const [image, expected] = await Promise.all([readImage(bytes), vfsHash(this.#files)])
+    const warm = expected === image.vfs
+    this.#image = image
+    this.#frontend = new NativeFrontend(this.#session, this.#files, image, warm)
+    if (!warm) throw new SnapshotStaleError('Library changed. Rechecking imports from source')
+    return { entries: this.#frontend.modules, nodes: image.words.byteLength / 8 }
   }
 
   memoryBytes(): number {
@@ -206,36 +190,24 @@ export class DispRunner {
 
   // the bundled library, for the playground's file tabs
   listFiles(): string[] {
-    return [...vfs.keys()].sort()
+    return [...this.#files.keys()].sort()
   }
   readFile(path: string): string | null {
-    return vfs.get(path.startsWith('/') ? path : '/' + path) ?? null
+    return this.#files.get(path.startsWith('/') ? path : '/' + path) ?? null
   }
 
-  // Mutate the vfs: a written file is immediately `use`-able and an edited
-  // one re-elaborates on next use — every cached elaboration keyed by the
-  // path is dropped (cache keys are `abs` or `abs\0…`). Session-local: the
-  // bundled originals return with a fresh worker.
   writeFile(path: string, text: string): void {
     const p = path.startsWith('/') ? path : '/' + path
-    vfs.set(p, text)
+    this.#files.set(p, text)
     this.#invalidatePath(p)
   }
   removeFile(path: string): void {
     const p = path.startsWith('/') ? path : '/' + path
-    if (vfs.delete(p)) this.#invalidatePath(p)
+    if (this.#files.delete(p)) this.#invalidatePath(p)
   }
   #invalidatePath(abs: string): void {
-    const stale = (k: string) => {
-      if (k === abs) return true
-      const parts = k.split('\0')
-      return parts[0] === abs || parts[1] === abs
-    }
-    const cache = moduleCacheBySession.get(this.#session as unknown as Session<Tree>)
-    if (cache) for (const k of [...cache.keys()]) if (stale(k)) cache.delete(k)
-    for (const k of [...verifiedModules]) if (stale(k)) verifiedModules.delete(k)
-    const vf = verifiedFilledBySession.get(this.#session as unknown as Session<Tree>)
-    if (vf) for (const k of [...vf]) if (stale(k)) vf.delete(k)
+    this.#frontend?.clearImports(abs)
+    this.#synGrammars.clear()
   }
 
   // Jump-to-definition, purely syntactic: parse the origin buffer, then BFS
@@ -296,7 +268,7 @@ export class DispRunner {
           const q = norm(p)
           if (seen.has(q)) continue
           seen.add(q)
-          const t = vfs.get(q)
+          const t = this.#files.get(q)
           if (t != null) queue.push({ path: q, text: t, origin: false })
         }
       }
@@ -313,7 +285,6 @@ export class DispRunner {
     onItem: (e: ItemEvent) => void,
     verifyTypes = false
   ): RunOutcome {
-    const session = this.#session as unknown as Session<Tree>
     const t0 = performance.now()
     const steps0 = this.#session.stats().steps
     const outcome: RunOutcome = {
@@ -331,41 +302,55 @@ export class DispRunner {
     const rootDefs = new Map<string, { handle: number; line?: number; endLine?: number; local?: boolean }>()
     const costs: { line: number; steps: number }[] = []
     let lastSteps = steps0
-    let decls: Decl[] = []
-    const allowUnverified =
-      source.includes('archive/live-kernel/') || (path?.includes('/archive/live-kernel/') ?? false)
+    this.#locations.clear()
+    this.#source = source
+    let locations: RecMember[] = []
+    try { locations = parseItems(source) } catch { /* the native parser reports diagnostics */ }
+    const spans = new Map<string, { line?: number; endLine?: number }[]>()
+    for (const m of locations) {
+      if (m.tag !== 'field' && m.tag !== 'test') continue
+      const name = m.tag === 'field' ? m.name : ''
+      if (!spans.has(name)) spans.set(name, [])
+      spans.get(name)!.push(m)
+    }
+    let bindings = new Map<string, number>()
+    let tests: (readonly [number, number])[] = []
+    let testIndex = 0
+    const testSpans: { line?: number; endLine?: number }[] = []
+    const file = path ?? PLAYGROUND_PATH
+    const verify = verifyTypes
     try {
-      decls = parseProgram(source, path ?? PLAYGROUND_PATH, {
-        session,
-        allowUnverified,
-        onItem: (item: ParseItemStats) => {
-          if (item.depth === 0 && (item.kind === 'field' || item.kind === 'let') && item.name && item.tree != null)
-            rootDefs.set(item.name, { handle: item.tree as unknown as number, line: item.line, endLine: item.endLine, local: item.kind === 'let' })
-          if (item.depth === 0) {
-            if (item.line) costs.push({ line: item.line, steps: item.stats.steps - lastSteps })
-            lastSteps = item.stats.steps
-          }
-          onItem({
-            type: 'item',
-            kind: item.kind,
-            name: item.name,
-            testIndex: item.testIndex,
-            sourcePath: item.sourcePath,
-            depth: item.depth,
-            line: item.line,
-            steps: item.stats.steps
-          })
-        }
+      const result = this.compiler.compile(file, source, verify, (item) => {
+        const isTest = item.kind === 'Test'
+        const local = item.kind === 'Let'
+        if (!isTest && item.value === undefined) return
+        const loc = spans.get(isTest ? '' : item.name)?.shift() ?? {}
+        const { line, endLine } = loc
+        if (isTest) testSpans.push(loc)
+        else rootDefs.set(item.name, { handle: item.value!, local, line, endLine })
+        if (line) for (let n = line; n <= (endLine ?? line); n++) this.#locations.set(n, item)
+        const steps = this.#session.stats().steps
+        if (line) costs.push({ line, steps: steps - lastSteps })
+        lastSteps = steps
+        onItem({ type: 'item', kind: isTest ? 'test' : local ? 'let' : 'field',
+          name: isTest ? undefined : item.name, testIndex: isTest ? ++testIndex : undefined,
+          sourcePath: file, depth: 0, line, steps })
       })
+      bindings = result.bindings
+      tests = result.tests
+      if (verify) {
+        outcome.typeChecked = true
+        outcome.typeErrors = []
+      }
     } catch (e) {
       outcome.ok = false
       outcome.error = e instanceof Error ? e.message : String(e)
       const effPath = path ?? PLAYGROUND_PATH
       let errToken: string | undefined
-      const freeVar = outcome.error.match(/^cirToTree: unresolved free variable (\S+)/)
+      const freeVar = outcome.error.match(/unresolved free variable (\S+)/)
       if (freeVar) {
         errToken = freeVar[1]
-        outcome.error = outcome.error.replace(/^cirToTree: unresolved free variable (\S+)/, "`$1` isn't defined here")
+        outcome.error = outcome.error.replace(/unresolved free variable (\S+)/, "`$1` isn't defined here")
       }
       const pathLoc = outcome.error.match(/\s+at\s+([^\s:]+):(\d+):(\d+)\b/)
       const lineCol = outcome.error.match(/line\s+(\d+)(?:,\s*col(?:umn)?\s*(\d+))?/i)
@@ -397,6 +382,18 @@ export class DispRunner {
         }
       }
     }
+    const rejected = outcome.error?.match(/^kernel verification failed: (.+)$/)
+    if (verify && rejected) {
+      const name = rejected[1]
+      const line = rootDefs.get(name)?.line
+      const span = line ? spanForTokenAt(source, line, undefined, name) : undefined
+      outcome.typeChecked = false
+      outcome.typeErrors = [{ name, line, col: span?.col, endCol: span?.endCol }]
+      outcome.errorLine = line
+      outcome.errorCol = span?.col
+      outcome.errorEndCol = span?.endCol
+      outcome.error = `Type check rejected \`${name}\`: value does not satisfy its declared type`
+    }
     // Names before pretty (the printer is name-aware); `__`-prefixed
     // scaffolding (the REPL's __it) stays out of the name table. Root defs
     // register first (they win over module exports for shared handles),
@@ -408,7 +405,11 @@ export class DispRunner {
       if (!d.local && !this.#names.has(d.handle)) this.#names.set(d.handle, name)
       if (!this.#byName.has(name)) this.#byName.set(name, d.handle)
     }
-    this.#registerScopeNames()
+    for (const [name, h] of bindings) {
+      if (name.startsWith('__')) continue
+      if (!this.#byName.has(name)) this.#byName.set(name, h)
+      if (!this.#names.has(h) && this.#hasAtLeastNodes(h, 4)) this.#names.set(h, name)
+    }
     // a `let` alias (`let hyp_type := pair_snd`) names its tree only when nothing else does
     for (const [name, d] of rootDefs)
       if (d.local && !name.startsWith('__') && !this.#names.has(d.handle) && this.#hasAtLeastNodes(d.handle, 4)) this.#names.set(d.handle, name)
@@ -423,11 +424,8 @@ export class DispRunner {
         value: wantDefPretty ? this.renderValue(d.handle, VALUE_BUDGET, false, name) : undefined
       })
     let testIdx = 0
-    for (const d of decls) {
-      if (d.kind !== 'Test') continue
-      testIdx++
-      const lhs = d.lhs as unknown as number
-      const rhs = d.rhs as unknown as number
+    for (const [lhs, rhs] of tests) {
+      const d = testSpans[testIdx++] ?? {}
       const pass = this.#session.equal(lhs, rhs)
       outcome.tests.push({
         index: testIdx,
@@ -443,84 +441,6 @@ export class DispRunner {
       })
     }
     if (!outcome.error) outcome.ok = outcome.tests.every((t) => t.pass)
-    // Optional module type verification: root files never run `check_module`, so
-    // when verifyTypes is on (e.g. Track 2 lessons or the playground's Check types
-    // toggle), wrap the buffer as a transient virtual module and `open use` it to
-    // run the real kernel checker, mapping failing entry names back to lines.
-    if (!outcome.error && verifyTypes) {
-      const codeOnly = source.replace(/\/\/.*$/gm, '')
-      const hasTypedImport =
-        /\buse\s+(?!raw\b)/.test(codeOnly) ||
-        /\b(?:import|open|require)\s+(?!raw\b)"/.test(codeOnly) ||
-        /\(\s*open\s+\(\s*use\s+"/.test(codeOnly)
-      const isParametric = /^\s*(?:open\s+)?given\b/m.test(codeOnly)
-      if (hasTypedImport && !isParametric) {
-        const effPath = path ?? PLAYGROUND_PATH
-        const dir = effPath.slice(0, effPath.lastIndexOf('/')) || '/lib/tests'
-        const modName = `__playground_check_${++this.#checkSeq}.disp`
-        const modPath = `${dir}/${modName}`
-        this.writeFile(modPath, source)
-        try {
-          parseProgram(`open use "./${modName}"\n`, effPath, { session, allowUnverified })
-          outcome.typeChecked = true
-          outcome.typeErrors = []
-        } catch (e) {
-          const msg = e instanceof Error ? e.message : String(e)
-          outcome.ok = false
-          outcome.typeChecked = false
-          const entryMatch = msg.match(/failing entr(?:y|ies):\s*(.+)$/)
-          if (entryMatch) {
-            // Split top-level comma-separated entries respecting nested parentheses/quotes
-            const parts: string[] = []
-            const raw = entryMatch[1]
-            let depth = 0
-            let inStr = false
-            let start = 0
-            for (let i = 0; i < raw.length; i++) {
-              const ch = raw[i]
-              if (ch === '"' && raw[i - 1] !== '\\') inStr = !inStr
-              else if (!inStr) {
-                if (ch === '(') depth++
-                else if (ch === ')') depth = Math.max(0, depth - 1)
-                else if (ch === ',' && depth === 0) {
-                  parts.push(raw.slice(start, i))
-                  start = i + 1
-                }
-              }
-            }
-            parts.push(raw.slice(start))
-
-            const failures: { name: string; line?: number; col?: number; endCol?: number; reason?: string }[] = []
-            for (const part of parts) {
-              const m = part.trim().match(/^([A-Za-z_][\w.']*)(?:\s*\((.*)\))?$/)
-              if (!m) continue
-              const name = m[1]
-              const rawReason = m[2]?.trim()
-              // Keep clean quoted string reasons (e.g. "Stuck triaging call"); hide raw tree dumps
-              const strReason = rawReason?.match(/^"([^"]+)"$/)?.[1]
-              const reason = strReason && strReason !== 'Fault' ? strReason : undefined
-              const line = rootDefs.get(name)?.line ?? guessErrorLine(`'${name}'`, source)
-              const span = line ? spanForTokenAt(source, line, undefined, name) : undefined
-              failures.push({ name, line, col: span?.col, endCol: span?.endCol, reason })
-            }
-            outcome.typeErrors = failures
-            const first = failures[0]
-            outcome.errorLine = first?.line ?? guessErrorLine(msg, source)
-            outcome.errorCol = first?.col
-            outcome.errorEndCol = first?.endCol
-            outcome.error =
-              failures.length === 1
-                ? `Type check rejected \`${first.name}\`${first.reason ? `: ${first.reason}` : ': value does not satisfy its declared type'}`
-                : `Type check rejected ${failures.map((f) => `\`${f.name}\``).join(', ')}`
-          } else {
-            outcome.error = msg
-            outcome.errorLine = guessErrorLine(msg, source)
-          }
-        } finally {
-          this.removeFile(modPath)
-        }
-      }
-    }
     outcome.costs = costs
     outcome.elapsedMs = performance.now() - t0
     outcome.steps = this.#session.stats().steps - steps0
@@ -549,30 +469,6 @@ export class DispRunner {
     }
     outcome.defs = outcome.defs.filter((d) => d.name !== '__it')
     return outcome
-  }
-
-  // Register every open'd module export in the handle→name table, so values
-  // render with the names actually in scope: `quadruple`'s body shows the
-  // NAME `double`, not its expansion — hash-consing makes a scope binding's
-  // tree and its embedded occurrences the same handle, and the module cache
-  // holds the exports whether the kernel was elaborated cold or restored
-  // from the snapshot. Tiny trees are skipped: the smallest constants
-  // collide across meanings (§2.6: one tree is true, zero, nil, K's head at
-  // once), so naming them would mislabel ordinary structural glue.
-  #registerScopeNames(): void {
-    const cache = moduleCacheBySession.get(this.#session as unknown as Session<Tree>)
-    if (!cache) return
-    for (const entry of cache.values()) {
-      if (!entry.fields || !entry.fieldTrees) continue
-      for (let i = 0; i < entry.fields.length; i++) {
-        const name = entry.fields[i]
-        const h = entry.fieldTrees[i] as unknown as number
-        if (h == null || name.startsWith('__')) continue
-        if (!this.#byName.has(name)) this.#byName.set(name, h)
-        if (this.#names.has(h)) continue
-        if (this.#hasAtLeastNodes(h, 4)) this.#names.set(h, name)
-      }
-    }
   }
 
   // early-exit node count: does the tree have at least `min` nodes?
@@ -733,7 +629,7 @@ export class DispRunner {
       const path = queue.shift()!
       if (seen.has(path)) continue
       seen.add(path)
-      const text = vfs.get(path)
+      const text = this.#files.get(path)
       if (text == null) continue
       let idx = this.#fileIndex.get(path)
       if (!idx || idx.text !== text) {
@@ -841,10 +737,14 @@ export class DispRunner {
     return d.finish(roots)
   }
 
-  // Compile an expression exactly as the elaborator does (same desugaring,
-  // same bracket abstraction, same compile-time shortcuts as cirToTree) but
-  // leave every application it would have evaluated HELD, so the inspector can
-  // run it step by step. The real value comes along to check the result against.
+  #inspect(spec: { expr?: string; text?: string; line?: number; side?: 'lhs' | 'rhs' }) {
+    if (spec.expr !== undefined) return this.compiler.inspect(spec.expr)
+    if (spec.text !== undefined && spec.text !== this.#source) throw new Error('Run the edited source first')
+    const item = this.#locations.get(spec.line ?? 0)
+    if (!item) throw new Error('nothing to compile on this line')
+    return this.compiler.inspect(spec.side === 'rhs' ? item.rhs : item.lhs)
+  }
+
   term(spec: { expr?: string; path?: string; text?: string; line?: number; side?: 'lhs' | 'rhs'; value?: number; maxNodes: number }): TermDump {
     const d = this.#dumper(spec.maxNodes)
     const fail = (error: string, source = spec.expr ?? ''): TermDump => ({
@@ -852,29 +752,8 @@ export class DispRunner {
       source,
       error
     })
-    let expr: Expr | null = null
     try {
-      expr = spec.expr != null ? parseExpr(spec.expr) : memberAt(spec.text ?? '', spec.line ?? 0, spec.side ?? 'lhs')
-    } catch (e) {
-      return fail(e instanceof Error ? e.message : String(e))
-    }
-    if (!expr) return fail('nothing to compile on this line')
-    const prev = elab.cs
-    const session = this.#session as unknown as Session<Tree>
-    elab.cs = session
-    try {
-      const lookup = (name: string): ScopeEntry | undefined => {
-        const h = this.#byName.get(name)
-        return h === undefined ? undefined : { tree: h as unknown as Tree }
-      }
-      const cir = exprToCir(
-        expr,
-        lookup,
-        () => {
-          throw new Error('`use` inside an inspected expression is not supported')
-        }
-      )
-      const comb = eliminateLams(cir)
+      const { flat: comb, value } = this.#inspect(spec)
       const held = this.#heldCir(comb, d)
       const roots = [held]
       let closed = true
@@ -888,12 +767,10 @@ export class DispRunner {
       scan(comb)
       // a def or test already has its value from the run; only free text needs computing
       if (spec.value != null) roots.push(d.add(spec.value))
-      else if (closed) roots.push(d.add(cirToTree(comb) as unknown as number))
+      else if (closed) roots.push(d.add(value()))
       return { graph: d.finish(roots), source: spec.expr ?? '' }
     } catch (e) {
       return fail(e instanceof Error ? e.message : String(e))
-    } finally {
-      elab.cs = prev
     }
   }
 
@@ -901,24 +778,9 @@ export class DispRunner {
   bracket(spec: { expr?: string; path?: string; text?: string; line?: number; side?: 'lhs' | 'rhs'; maxNodes: number }): BracketDump {
     const d = this.#dumper(spec.maxNodes)
     const fail = (error: string): BracketDump => ({ graph: d.finish([]), steps: [], skipped: 0, mismatch: false, params: [], error })
-    let expr: Expr | null = null
     try {
-      expr = spec.expr != null ? parseExpr(spec.expr) : memberAt(spec.text ?? '', spec.line ?? 0, spec.side ?? 'lhs')
-    } catch (e) {
-      return fail(e instanceof Error ? e.message : String(e))
-    }
-    if (!expr) return fail('nothing to compile on this line')
-    const prev = elab.cs
-    elab.cs = this.#session as unknown as Session<Tree>
-    try {
-      const lookup = (name: string): ScopeEntry | undefined => {
-        const h = this.#byName.get(name)
-        return h === undefined ? undefined : { tree: h as unknown as Tree }
-      }
-      const cir = exprToCir(expr, lookup, () => {
-        throw new Error('`use` inside an inspected expression is not supported')
-      })
-      const replay = bracketReplay(cir)
+      const { term: cir } = this.#inspect(spec)
+      const replay = bracketReplay(cir, this.compiler)
       const memo = new Map<Cir, number>()
       const clip = (s: string) => (s.length > 160 ? s.slice(0, 160) + '…' : s)
       const roots = replay.frames.map((f) => this.#heldCir(f.term, d, memo))
@@ -934,8 +796,6 @@ export class DispRunner {
       return { graph: d.finish(roots), steps, skipped: replay.skipped, mismatch: replay.mismatch, params }
     } catch (e) {
       return fail(e instanceof Error ? e.message : String(e))
-    } finally {
-      elab.cs = prev
     }
   }
 
@@ -1031,17 +891,13 @@ export class DispRunner {
     const cached = this.#synGrammars.get(name)
     if (cached) return cached
     if (!/^[a-z0-9_]+$/.test(name)) return null
-    const session = this.#session as unknown as Session<Tree>
     const exportName = `${name}_mod_syn`
     try {
-      const decls = parseProgram(
-        `open use raw "/lib/syntax/module_syn.disp"\n__syn := ${exportName}\n`,
-        '/lib/tests/__syn_grammar_loader.disp',
-        { session }
-      )
-      const def = decls.find((d) => d.kind === 'Def' && d.name === '__syn')
-      if (!def || def.kind !== 'Def') return null
-      const decoded = decodeSynGrammar(session, def.tree)
+      const result = this.compiler.compile('/lib/tests/__syn_grammar_loader.disp',
+        'open use raw "/lib/syntax/module_syn.disp"', false, () => {}, false)
+      const grammar = result.bindings.get(exportName)
+      if (grammar === undefined) return null
+      const decoded = decodeSynGrammar(this.#session, grammar)
       this.#synGrammars.set(name, decoded)
       return decoded
     } catch {
