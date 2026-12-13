@@ -88,7 +88,7 @@ describe("kernel check_module rejections", () => {
       .toThrow(/failing entry: dup \(/)
   }, 120000)
 
-  it("as(T, f) abstracts verified helpers at call sites, auto-cuts rec exports, and rejects lying ascriptions", () => {
+  it("as(T, f) abstracts verified helpers at call sites, uses earlier recursive definitions, and rejects lying ascriptions", () => {
     const dbl = `rec dbl : {n : Nat} -> Nat :=> if (is_zero(n)) { 0 } else { succ(succ(dbl(nat_pred(n)))) }`
     const quadAuto = `quad : Nat -> Nat := {n} => dbl(dbl(n))`
     expect(load(`${dbl}\n${quadAuto}`)).not.toThrow()

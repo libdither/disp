@@ -15,7 +15,7 @@ import { defaultBackendName, getBackend } from "../src/eval/registry.js"
 import type { Session } from "../src/eval/types.js"
 import type { Tree } from "../src/eval/eager.js"
 import { verifiedModules } from "../src/elab/state.js"
-import { getSessionProvenance, trustedEffRootHash } from "../src/elab/verify-cache.js"
+import { getSessionProvenance, trustedEffRootHash, trustedKernelLocks } from "../src/elab/verify-cache.js"
 
 const REPO = resolve(import.meta.dirname, "..")
 const SURFACE = join(REPO, "lib", "surface.disp")
@@ -79,7 +79,8 @@ describe("P2.2 explicit `by <proof>` kernel proof scripts", () => {
       const prov = getSessionProvenance(s).find(p => p.label.includes("by_ok.disp"))
       expect(prov).toBeDefined()
       expect(prov!.tier).toBe("t0-root")
-      expect(prov!.checkerHash).toBe(trustedEffRootHash())
+      expect(prov!.checkerHash).toBe(trustedKernelLocks()!.defs.check_mod)
+      expect(prov!.certChain?.slice(0, 2)).toEqual([trustedEffRootHash(), prov!.checkerHash])
       const tests = decls.filter(d => d.kind === "Test")
       expect(tests.length).toBe(2)
       for (const t of tests) expect(t.kind === "Test" && s.equal!(t.lhs, t.rhs)).toBe(true)

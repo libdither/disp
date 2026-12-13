@@ -33,6 +33,8 @@ export type SugarName =
   | "enum_merge"    // `s1 + s2` enum/effect schema merge target
   | "as"            // inline `(e : T)` verified type ascription combinator
   | "type_world"    // world sub-universe restricting legal type annotations in this scope
+  | "seed_mod_root"      // pinned check_mod for linked module certificates
+  | "seed_import_gen"    // untrusted search with selected dependencies
   | "seed_eff_root"      // pinned `T_0` algebraic-effect verifier (`check_module_eff`) in `core/kernel.lock.json`
   | "seed_handler_stack" // pinned handler stack (`H_PURE` / `H_BASE` / `H_IND` / `H_FULL`) in `core/kernel.lock.json`
   | "seed_stack_of_row"  // row-to-handler-stack selector (`stack_of_row`) in `core/kernel.lock.json`

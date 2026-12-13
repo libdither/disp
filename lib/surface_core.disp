@@ -310,6 +310,7 @@ raw H_FULL := H_FULL
 raw stack_of_row := stack_of_row
 raw check_eff := check_eff
 raw check_module_eff := check_module_eff
+raw check_mod := check_mod
 
 /// Concrete type refuter (outside TCB): runs any type `T` concretely on `v`, sampling `TyOp.Forall`
 raw let sample_domain := {dom} =>
@@ -417,6 +418,8 @@ raw check_module := check_with(CHECK_DEPTH, CHECK_FUEL)
 //   - `seed_cert_gen` (`auto_cert_module_row`) is UNTRUSTED (runs first to emit `Eff` certs).
 raw elab_settings := [
 	pair("seed_eff_root", check_module_eff),
+	pair("seed_mod_root", check_mod),
+	pair("seed_import_gen", auto_cert_imports),
 	pair("seed_handler_stack", H_FULL),
 	pair("seed_stack_of_row", stack_of_row),
 	pair("seed_cert_gen", auto_cert_module_row),

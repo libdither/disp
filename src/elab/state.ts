@@ -112,7 +112,11 @@ export const verifiedFilledBySession = new WeakMap<Session<Tree>, Set<string>>()
 // resolveUse, propagated through `let m = use "f"`). Needed because a module's
 // fallback value is a Church-encoded record the runtime cut can't read; for
 // everything else, projection is the §2.6 cut and needs no metadata.
+export type CheckedExport = { certificate: () => Tree; index: number }
+
 export interface ScopeEntry {
+  checkedExport?: CheckedExport
+  fieldExports?: (CheckedExport | undefined)[]
   tree?: Tree
   type?: Tree | null    // null = untyped, undefined = not yet set
   typeExpr?: Expr | null // surface type annotation AST (for lexical type-head dot dispatch)
@@ -154,6 +158,7 @@ export type SigParam = { name: string; default: Expr | null }
 // driver's `decls` array (Q2). `recordOpen` mirrors parseProgram's
 // per-item stats reporting so inline-block items show up in --stats-detail.
 export interface CompileSinks {
+  recordImport?: (field: CheckedExport) => void
   raw?: boolean
   recordTest?: (lhs: Tree, rhs: Tree) => void
   recordOpen?: () => void

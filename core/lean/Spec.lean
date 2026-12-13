@@ -137,68 +137,74 @@ structure BSpec : Prop where
   /-- Universal handler-stack soundness: for EVERY valid stack `h`, if `check_eff`
       returns `true`, then `v` semantically inhabits `T`. -/
   check_eff_sound :
-    ∀ h fuel T v pf,
+    ∀ h T v pf,
       ValidStack h →
-      EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) T v pf tTrue →
+      EvalsTo4 KernelTree.t_check_eff h T v pf tTrue →
       SemInhabits T v
 
   /-- Consistency: `Empty` is uninhabited under every valid handler stack. -/
   no_empty :
-    ∀ h fuel v pf,
+    ∀ h v pf,
       ValidStack h →
-      ¬ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) tEmpty v pf tTrue
+      ¬ EvalsTo4 KernelTree.t_check_eff h tEmpty v pf tTrue
 
   /-- Consistency: `Unit → Empty` is uninhabited under every valid handler stack. -/
   no_unit_to_empty :
-    ∀ h fuel f pf,
+    ∀ h f pf,
       ValidStack h →
-      ¬ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) (tFn tUnit tEmpty) f pf tTrue
+      ¬ EvalsTo4 KernelTree.t_check_eff h (tFn tUnit tEmpty) f pf tTrue
 
   /-- Consistency: `Eq(0, 1)` is uninhabited under every valid handler stack. -/
   no_false_eq :
-    ∀ h fuel v pf,
+    ∀ h v pf,
       ValidStack h →
-      ¬ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel)
+      ¬ EvalsTo4 KernelTree.t_check_eff h
           (tEq (natToTree 0) (natToTree 1)) v pf tTrue
 
   /-- Stratification: Girard's paradox (`Type_k : Type_k`) is rejected at every level `k`. -/
   no_type_in_type :
-    ∀ h fuel k pf,
+    ∀ h k pf,
       ValidStack h →
-      ¬ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) (tUniv k) (tUniv k) pf tTrue
+      ¬ EvalsTo4 KernelTree.t_check_eff h (tUniv k) (tUniv k) pf tTrue
 
   /-- Well-foundedness: leaf-free `W(Unit, K(Unit))` is uninhabited (inductive, not coinductive). -/
   no_inf_w :
-    ∀ h fuel v pf,
+    ∀ h v pf,
       ValidStack h →
-      ¬ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel)
+      ¬ EvalsTo4 KernelTree.t_check_eff h
           (tW tUnit (Tree.fork Tree.leaf tUnit)) v pf tTrue
 
   /-- Anti-cheat invariant: `eff_pure(x)` NEVER closes any goal under any valid stack. -/
   no_eff_pure :
-    ∀ h fuel T v x,
+    ∀ h T v x,
       ValidStack h →
-      ¬ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) T v (tEffPure x) tTrue
+      ¬ EvalsTo4 KernelTree.t_check_eff h T v (tEffPure x) tTrue
 
   /-- Stack monotonicity: `H_PURE ⊆ H_BASE ⊆ H_IND ⊆ H_FULL` preserves every accepted proof. -/
   stack_monotone :
-    (∀ fuel T v pf,
-      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_PURE (natToTree fuel) T v pf tTrue →
-      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_BASE (natToTree fuel) T v pf tTrue) ∧
-    (∀ fuel T v pf,
-      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_BASE (natToTree fuel) T v pf tTrue →
-      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_IND (natToTree fuel) T v pf tTrue) ∧
-    (∀ fuel T v pf,
-      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_IND (natToTree fuel) T v pf tTrue →
-      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_FULL (natToTree fuel) T v pf tTrue)
+    (∀ T v pf,
+      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_PURE T v pf tTrue →
+      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_BASE T v pf tTrue) ∧
+    (∀ T v pf,
+      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_BASE T v pf tTrue →
+      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_IND T v pf tTrue) ∧
+    (∀ T v pf,
+      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_IND T v pf tTrue →
+      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_FULL T v pf tTrue)
 
   /-- Module entrypoint (`KernelTree.t_B = t_check_module_eff`): if it returns `true`
       under any valid handler stack `h` for driver-supplied `entries` and untrusted `proofs`,
       every entry inhabits its type (with cross-entry lemma accumulation). -/
   check_module_eff_sound :
-    ∀ h fuel entries proofs,
+    ∀ h entries proofs,
       ValidStack h →
-      EvalsTo4 KernelTree.t_B h (natToTree fuel) entries proofs tTrue →
+      EvalsTo3 KernelTree.t_B h entries proofs tTrue →
+      AllInhabit entries
+
+  /-- A module certificate is closed over the complete import graph. -/
+  check_mod_sound :
+    ∀ row imports entries proofs,
+      EvalsTo KernelTree.t_check_mod (Tree.fork row (Tree.fork imports (Tree.fork entries proofs))) tTrue →
       AllInhabit entries
 
 end DispCore

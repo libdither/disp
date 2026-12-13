@@ -24,14 +24,14 @@ pf_not_tac := peel_tactics({
 	_b <- by_bool(u, succ(u))
 	p_check(128)
 })
-test check_eff(H_BASE, 2048, Fn(Bool, Bool), not, pf_not_tac) = true
+test check_eff(H_BASE, Fn(Bool, Bool), not, pf_not_tac) = true
 
 pf_id_unit_tac := peel_tactics({
 	u <- pi_check(64)
 	_ <- by_unit(u)
 	p_check(64)
 })
-test check_eff(H_BASE, 2048, Fn(Unit, Unit), {x} => x, pf_id_unit_tac) = true
+test check_eff(H_BASE, Fn(Unit, Unit), {x} => x, pf_id_unit_tac) = true
 
 rec dbl_t := {n} => if (is_zero(n)) { 0 } else { succ(succ(dbl_t(nat_pred(n)))) }
 pf_dbl_tac := peel_tactics({
@@ -44,7 +44,7 @@ pf_dbl_tac := peel_tactics({
 	}
 	else { p_check(128) }
 })
-test check_eff(H_IND, 2048, Fn(Nat, Nat), dbl_t, pf_dbl_tac) = true
+test check_eff(H_IND, Fn(Nat, Nat), dbl_t, pf_dbl_tac) = true
 
 // ---- 2. Auto Symbolic Cert-Generator (`auto.disp`) ----
 
@@ -160,7 +160,7 @@ test linear_check(Grade.GGraded(1), dup_pair) = false
 
 // ---- 7. Observational & Cubical Equality (`cubical.disp`) ----
 
-test check_eff(H_BASE, 1024, PathI(Nat, 3, 3), cub_refl(3), cert_pathI_refl(Nat, 3, ProofOp.Pure_Check(128))) = true
+test check_eff(H_BASE, PathI(Nat, 3, 3), cub_refl(3), cert_pathI_refl(Nat, 3, ProofOp.Pure_Check(128))) = true
 test check_pathI(Nat, 3, 3, cub_refl(3)) = true
 test check_pathI(Nat, 0, 1, pair({i} => if (i) { 1 } else { 0 }, pair(t, pair(t, t)))) = false
 test check_equiv(Bool, Bool, cub_bool_not_equiv) = true

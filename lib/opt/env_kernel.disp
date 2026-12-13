@@ -1,0 +1,70 @@
+// Optional indexed interpreter for StepGoal. Every other operation uses the reference handler.
+raw open use raw "../../core/primitives.disp"
+raw open use raw "../../core/sym_machine.disp"
+raw open use "../../core/kernel.disp"
+raw open use raw "../early.disp"
+
+raw env_bucket := {tag} =>
+	if (tag == ENV_SUBST) { 0 }
+	else if (tag == ENV_MEMO) { 1 }
+	else if (tag == ENV_PRED) { 2 }
+	else if (tag == ENV_EQ || tag == ENV_NEQ) { 3 }
+	else if (tag == Layer.LPruned.fst) { 4 }
+	else { 5 }
+
+raw bucket_push := {slot, fact, tail} =>
+	if (env_bucket(fact.fst) == slot) { cons(fact, tail) } else { tail }
+
+/// Six memoizable projections preserve shadowing, including the WRec barrier in the facts bucket.
+raw rec env_project := {env, slot} =>
+	if let Fork(hd, tl) = env { bucket_push(slot, hd, env_project(tl, slot)) }
+	else { nil }
+
+raw bucket_lookup := {env, tag, key} => env_lookup_tagged(env_project(env, env_bucket(tag)), tag, key)
+
+raw bucket_eq := {env, x, y} =>
+	if (x == y) { EQ_YES }
+	else if (v_is_conc(x) && v_is_conc(y)) { EQ_NO }
+	else {
+		let sub := env_project(env, 0)
+		let a := deep_resolve(sub, x)
+		let b := deep_resolve(sub, y)
+		compare_val(val_shape(a, false), env_project(env, 3), a, b)
+	}
+
+raw bucket_step := {env, m} =>
+	match m {
+		Mach.MRun(f0, x0, st) => {
+			let sub := env_project(env, 0)
+			let f := resolve_head(sub, f0)
+			let x := resolve_head(sub, x0)
+			if let Stem(mh) = env_lookup_memo(env_project(env, 1), env, f, x) { m_deliver(st, v_sym(mh)) }
+			else if (env_has_pair(env_project(env, 2), ENV_PRED, x, f)) { m_deliver(st, v_true) }
+			else if let Stem(lhs) = v_teq_lhs(f) {
+				let eq := bucket_eq(env, lhs, x)
+				if (eq == EQ_YES) { m_deliver(st, v_true) }
+				else if (eq == EQ_NO) { m_deliver(st, v_false) }
+				else { Mach.MStuck(f, x, st) }
+			} else { m_step_env(empty_env, false, Mach.MRun(f, x, st)) }
+		},
+		_ => m,
+	}
+
+raw rec bucket_steps := {n, env, m} =>
+	if (is_zero(n) || not(Mach.is_m_run(m))) { m }
+	else { bucket_steps(nat_pred(n), env, bucket_step(env, m)) }
+
+raw indexed_handler := {row, go, frame} => {
+	let (_, ctx, goal, op, k) := frame
+	if let Stem(pure) = proj_pure(op) {
+		if let PureOp.StepGoal(nt, nv) = pure {
+			go(Req.new(ctx, Goal.new(
+				bucket_steps(nt, ctx.env, m_resume(goal.ty)),
+				bucket_steps(nv, ctx.env, m_resume(goal.val))
+			), k))
+		} else { module_handler(row, go, frame) }
+	} else { module_handler(row, go, frame) }
+}
+
+raw K_env := {row, entries, proofs} =>
+	row_subset(row, ROW_FULL) && check_module_eff(indexed_handler(row), entries, proofs)

@@ -23,17 +23,17 @@ raw let rec fw_append := {xs, ys} =>
 	else { cons(xs.fst, fw_append(xs.snd, ys)) }
 
 /// Certify a list of `(name, (T, v))` entries directly under pinned `core/kernel.disp`
-/// (`check_module_eff(H_FULL, fuel, entries, pfs)`). Synthesizes proofs via untrusted
+/// (`check_module_eff(H_FULL, entries, pfs)`). Synthesizes proofs via untrusted
 /// `auto_cert_module_row` and checks them with the pinned `T_0` kernel.
 raw fw_kernel_cert_entries := {depth, fuel, entries} => {
 	let pfs_o := auto_cert_module_row(ROW_FULL, depth, fuel, entries)
-	is_stem(pfs_o) && check_module_eff(H_FULL, fuel, entries, stem_child(pfs_o)) == true
+	is_stem(pfs_o) && check_module_eff(H_FULL, entries, stem_child(pfs_o)) == true
 }
 
 /// Certify a list of `(name, (T, v))` entries using caller/LLM-supplied explicit `ProofOp`
 /// proof trees directly against pinned `check_module_eff(H_FULL, ...)` (skips auto search).
-raw fw_kernel_cert_with_proofs := {fuel, entries, proofs} =>
-	check_module_eff(H_FULL, fuel, entries, proofs) == true
+raw fw_kernel_cert_with_proofs := {_fuel, entries, proofs} =>
+	check_module_eff(H_FULL, entries, proofs) == true
 
 /// Certify a unary algorithmic rewrite `∀ x : dom, orig_fn(x) == cand_fn(x)` directly under
 /// pinned `core/kernel.disp` (`H_FULL`), optionally preceded by helper lemma entries that

@@ -40,8 +40,8 @@
 #note[
   *Status.* Specification of Disp's verified algebraic-effect kernel across
   #raw("core/primitives.disp") (79 lines), #raw("core/eff.disp") (175 lines),
-  #raw("core/sym_machine.disp") (483 lines), and #raw("core/kernel.disp") (493 lines),
-  with optional proof-power extensions isolated in #raw("core/power_kernels.disp") (608 lines,
+  #raw("core/sym_machine.disp") (513 lines), and #raw("core/kernel.disp") (566 lines),
+  with optional proof-power extensions isolated in #raw("core/power_kernels.disp") (597 lines,
   never imported by #raw("core/kernel.disp")). Untrusted proof synthesis and user-facing
   tactics live in #raw("lib/theories/{auto,tactics,bidir,cubical,linear,refinement,stlc}.disp");
   surface wiring (`check_module`, `:` hooks, declaration guards, `Path`/`Equiv`) lives in
@@ -71,11 +71,11 @@ untrusted):
 2. *Untrusted search, tiny trusted checker (LCF split).* Surface `:` annotations invoke the
    untrusted synthesizer `auto_cert_module_row` (`lib/theories/auto.disp`), which emits
    first-order `ProofOp` proof trees (`Eff` trees). The host driver (`src/elab/driver.ts`)
-   passes those proofs directly to the pinned root `check_module_eff` from
+   passes those proofs and the selected dependencies to `check_mod` pinned in
    `core/kernel.lock.json` (`t0-root` provenance). A buggy synthesizer can fail to find a
    proof, never forge a false theorem.
 3. *Algebraic-effect handler stack.* Proof checking is an open-recursive engine
-   `eff_engine(handler, fl, req)` (`core/eff.disp`) dispatching five prism-lifted handlers
+   `eff_engine(handler, branch, req)` (`core/kernel.disp`) dispatching five prism-lifted handlers
    (`h_pure`, `h_pi`, `h_univ`, `h_ind`, `h_w`) over a flat union `ProofOp`. Dropping
    handlers restricts proof power (`H_PURE ⊆ H_BASE ⊆ H_IND ⊆ H_FULL`); stacking
    extension handlers (`core/power_kernels.disp`) extends proof power without touching
@@ -110,24 +110,31 @@ All Disp values are built from the leaf `t`, stems `t(x)`, and forks `t(x, y)` (
   never forge a `VSym` handle.
 ]
 
-== 6-Field Bucketed Environment (`Env`)
+== Flat environment and optional indexes
 
-Instead of scanning one flat list on every lookup, `Env` (`core/sym_machine.disp`) partitions
-assumptions into six buckets:
-- `pruned : Bool` — contradiction flag (`true` closes any goal immediately).
-- `subst : List(Layer)` — `LSubst(u, v)` acyclic head substitutions (`resolve_head` / `deep_resolve`).
-- `memo : List(Layer)` — `LMemo((f, x), r)` verified call results (`f(x) = v_sym(r)`).
-- `pred : List(Layer)` — `LPred(v, P)` assumed predicate facts (`P(v) = true`).
-- `eqs : List(Layer)` — `LEq(a, b)` and `LNeq(a, b)` equality/disequality facts (`check_eq_go`, `assume_eq_pair`).
-- `facts : List(Layer)` — structural/type assumptions (`LSigma`, `LPi`, `LUniv`, `LAbs`, `LRec`, `LW`, `LWRec`, `LWF`, `LSigSnd`).
+The reference checker stores one list of tagged facts. The head is the newest fact.
+`LPruned` closes a contradictory branch. `LSubst` refines an atom and `LMemo` names
+a call result. `LPred` records a predicate application. `LEq` and `LNeq` retain
+both outcomes of a symbolic comparison. `LSigma`, `LSigSnd`, `LPi`, `LUniv`, `LAbs`,
+`LRec`, `LW`, `LWRec`, `LWF` and `LWSub` carry structural assumptions and recursion guards.
+Resolution folds older facts first. A selected substitution can only chase its tail.
+The equality checker compares the resulting values by structural descent. A sealed
+predicate must be provably disjoint from all five former heads. Universe levels are
+concrete natural numbers.
 
-All lookups, resolution, equality checks, and predicate-shape checks thread the remaining
-engine fuel `fl` (no hardcoded `RESOLVE_FUEL`, `EQ_FUEL`, or `PRED_FUEL` ceilings).
+`lib/opt/env_kernel.disp` projects the list into six order-preserving buckets for
+substitutions, memoized calls, predicates, equalities, contradictions, and structural
+facts. Search uses these indexes. Its optional `StepGoal` interpreter shares the
+remaining handlers. `lib/opt/env_projection.disp` proves by induction that lookup
+commutes with projection for every list of facts, tag and key.
+`lib/opt/env_laws.disp` checks individual machine cases and proves a
+module-specific wrapper sound by requiring parent replay. Equivalence for
+arbitrary machine steps is still open.
 
 == Symbolic Machine (`Mach` & `MFrame`)
 
 `Mach` steps either to `MDone(v)` or pauses at `MStuck(f, x, stack)` on symbolic heads,
-`tree_eq` comparisons, opaque triages, or `b_as_apply` cuts (`is_cut`). `decode_branch_fn`
+`tree_eq` comparisons, or opaque triages. Search also recognizes explicit ascriptions. `decode_branch_fn`
 decodes any boolean triage `triage(then_v, K(else_v), K(K(else_v)))` (unifying `cond` and
 `select`) for branch refinement in `Ops.hyp_branch`.
 
@@ -135,12 +142,12 @@ decodes any boolean triage `triage(then_v, K(else_v), K(K(else_v)))` (unifying `
 
 `core/eff.disp` defines free-monad proof trees `Eff` (`Eff.Pure(v)` / `Eff.Op(op, k)`),
 first-order proof continuations (`leaf_k`, `branch2`, `branch3` — zero closure payloads in
-`ProofOp`), prism-lifted open handlers (`handle_prism`, `dispatch_h`), and the fueled
-interpreter `eff_engine(handler, fl, req)`:
-- At `fl == 0`, returns `false`.
-- If `env.pruned == true`, succeeds immediately (`true`).
-- Otherwise requires an `Eff.Op(op, k)` node (never accepts bare `Eff.Pure`), decrements
-  `fl` to `fl1`, and invokes `handler(go, Frame.new(fl1, ctx, goal, op, k))`.
+`ProofOp`), prism-lifted open handlers (`handle_prism`, `dispatch_h`), and the structural
+interpreter `eff_engine(handler, branch, req)`. An unpruned goal requires an effect
+operation. The handler gets a continuation restricted to strict subtrees of the
+current proof. Induction on proof height covers both continuations and premises
+embedded in an operation. Each operation supplies the number of machine steps to
+take. The search budget only bounds the untrusted synthesizer.
 
 == Five Composable Effect Handlers (`ProofOp`)
 
@@ -154,7 +161,7 @@ interpreter `eff_engine(handler, fl, req)`:
     align: left,
     inset: 6pt,
     [*Handler*], [*Operations (`ProofOp`)*], [*Rules Verified*],
-    [`h_pure` (`PureOp`)], [`Check`, `Step`, `Split`, `Unpack`, `SplitEq`, `StepHyp`, `Cut`], [Raw predicates `P(v)`, `Eq` refl, `Sigma` intro/unpack (`LSigSnd`), 3-way structural split, `tree_eq` case split, hypothesis stepping & branch refinement, pinned `b_as` cut],
+    [`h_pure` (`PureOp`)], [`Check`, `StepGoal`, `Split`, `Unpack`, `SplitEq`, `StepHyp`, `Cut`], [Raw predicates `P(v)`, `Eq` refl, `Sigma` intro/unpack (`LSigSnd`), 3-way structural split, `tree_eq` case split, hypothesis stepping & branch refinement, closed lemma cut],
     [`h_pi` (`PiOp`)], [`Check`, `App`], [Dependent `Pi` introduction, `Pi` universe formation, verified `LPi` callback/lemma application],
     [`h_univ` (`UnivOp`)], [`Check`], [Stratified cumulative universes `Universe(i) : Universe(j)` ($i < j$), `Eq`/`Sigma`/predicate formation in `Universe(k)`, abstract variable rule `LAbs`],
     [`h_ind` (`IndOp`)], [`Check`, `App`, `Lex`], [Structural fixpoint induction (`LRec`), strict-subterm guarded recursive calls, and arbitrary-arity lexicographic induction (`IndOp.Lex`)],
@@ -171,7 +178,7 @@ The four built-in handler stacks form an inclusion chain:
 `IndOp.Check(steps)` checks a recursive `fix` function `f` on its first argument `u : A`
 by installing `LRec(f, (A, fam), v_sym(u))` and unfolding `unfold_fix_app(f, v_sym(u))`.
 Recursive calls `IndOp.App(f, x, steps, pf)` are permitted only when
-`v_strict_subterm(fl, deep_resolve(fl, env.subst, x), deep_resolve(fl, env.subst, orig))`
+`v_strict_subterm(deep_resolve(env, x), deep_resolve(env, orig))`
 holds — descending strictly through real constructors (`VConc`, `VStem`, `VFork`), never
 into `VSym` nodes.
 
@@ -190,21 +197,24 @@ Because `LEq(v_sym(r), vv)` chains `v_conc(f) -> v_sym(r0) -> v_sym(r1) -> ...`,
 supports arbitrary arity $N$ while preserving well-foundedness by nested induction on the
 outer and inner argument sizes.
 
-== Cross-Entry Module Checking & Lemma Barrier (`check_module_eff`)
+== Checked module dependencies
 
-`check_module_eff(h, fuel, entries, proofs)` verifies a module's annotated export list
-sequentially:
-1. Each entry `(name, (T, v))` is checked with `eff_engine(h, fuel, Ctx.new(env, 0), Goal(T, v), pf)`.
-2. Once verified, `Ty.assume_verified(fuel, env, T, v)` adds `v : T` to `env` for subsequent
-   entries (recording `LPi` for verified functions, `Eq` for verified equalities, and
-   `LPred` for verified predicates) while sealing non-`rec` `Pi`-into-`Eq` lemmas so later
-   proofs can apply them without re-unfolding their bodies.
-3. Standalone pinned cuts `b_as(T, f) := wait(b_as_apply, pair(T, f))` reduce to `f(x)` at
-   runtime and verify `f : T` in `empty_env` via `PureOp.Cut`.
+`check_mod` takes a row, import edges, entries and proofs. Each edge contains a
+dependency and a list of entry indices. The row must contain only core capabilities,
+and include every capability in each dependency. Each recursive check starts with
+only the dependency tree as input, so two importers can reuse a cached verdict.
+A missing memo entry causes ordinary replay. An invalid index rejects the module.
+
+`check_module_go` starts with just the selected closed facts. The driver owns
+the obligations for filled givens, checked private definitions and exports.
+After each successful proof, `Ty.assume_verified` adds the closed fact for later
+entries. Raw imports supply no facts. A checked function has the same runtime
+tree as its raw definition. Explicit ascriptions can still use `PureOp.Cut`.
+`check_module_eff` remains the standalone entry point for handler stacks.
 
 = Modular Proof-Power Extensions (`core/power_kernels.disp`)
 
-To keep `core/kernel.disp` minimal (493 lines), higher proof-theoretic strength lives in a
+To keep `core/kernel.disp` minimal (566 lines), higher proof-theoretic strength lives in a
 separate module `core/power_kernels.disp` that imports `core/kernel.disp` (never the reverse)
 and stacks 10 extension handlers on top of `H_FULL` using `eff_engine` unchanged:
 
@@ -231,7 +241,7 @@ Disp decouples surface syntax from the kernel through `lib/surface_core.disp` (r
 by `lib/surface.disp`):
 - *Untrusted proof synthesis:* `lib/theories/auto.disp` (`auto_cert_module_row`, `synth_goal`)
   searches for `ProofOp` certificates (including `find_lex_rec` for `IndOp.Lex` and
-  `find_w_univ` for arbitrary `WOp.Check(fl, lvl)`), and `lib/theories/tactics.disp` provides
+  `find_w_univ` for arbitrary `WOp.Check(steps, lvl)`), and `lib/theories/tactics.disp` provides
   manual proof combinators (`reify_eff`, `ind_lex`, etc.).
 - *Observational equality & presheaf libraries:* `lib/surface_core.disp` defines `Equiv` and
   type-directed `Path` (pointwise on `Pi`, componentwise on `Sigma`, `Equiv` on `Universe`);
@@ -257,18 +267,18 @@ Soundness is proved directly on the compiled binary trees exported by `core/expo
 1. *Core soundness (`./core/verify.sh --strict`):*
    - *Export & runtime:* `npx tsx core/export.ts --check` pins `core/kernel.lock.json`
      against `core/lean/{KernelTree,KernelLift}.lean` and `core/rocq/{KernelTree,KernelLift}.v`,
-     and `core/kernel.test.disp` (86 tests) exercises positive proofs and anti-cheat exploits.
+     and `core/kernel.test.disp` (107 tests) exercises positive proofs and anti-cheat exploits.
    - *Lean 4 (`core/lean/{Tree,KernelTree,Lift,KernelLift,Spec,Sem,Model,Sound,Proofs}.lean`):*
      proves `B_SPEC` (`DispCore.bProofs`, depending only on `[propext, Quot.sound]`):
-     `b_as_identity`, `valid_stacks`, `check_eff_sound`, `check_module_eff_sound`,
+     `b_as_identity`, `valid_stacks`, `check_eff_sound`, `check_module_eff_sound`, `check_mod_sound`,
      `no_empty`, `no_unit_to_empty`, `no_false_eq`, `no_type_in_type`, `no_inf_w`,
      `no_eff_pure`, and `stack_mono`.
    - *Rocq 9 (`core/rocq/{Tree,KernelTree,Lift,KernelLift,Spec,Sem,Model,Sound,Proofs}.v`):*
-     100% constructive mirror — all 11 `B_SPEC` theorems print
+     100% constructive mirror — all 12 `B_SPEC` theorems print
      `Closed under the global context` (zero axioms).
 2. *Extension soundness (`./core/verify_ext.sh --strict`):*
    - *Export & runtime:* `npx tsx core/export_ext.ts --check` pins `core/power_kernels.lock.json`
-     and runs `core/power_kernels.test.disp` (74 tests across all 10 tiers).
+     and runs `core/power_kernels.test.disp` (76 tests across all 10 tiers).
    - *Lean 4 (`core/lean/{ExtTree,ExtLift,ExtSpec,ExtProofs}.lean`) & Rocq 9
      (`core/rocq/{ExtTree,ExtLift,ExtSpec,ExtProofs}.v`):* prove unconditional soundness
      (`extUncondProofs`, Tiers 1–4), strict tier monotonicity and strict separation across

@@ -146,40 +146,38 @@ Lemma check_eff_eval {h : Tree} {hC1 : Tree -> (Tree -> Tree) -> Tree}
   {hM : Tree -> (Tree -> Tree) -> Tree -> Tree}
   (hh1 : forall go goM, (forall r, EvalsTo go r (goM r)) -> EvalsTo h go (hC1 go goM))
   (hh2 : forall go goM, (forall r, EvalsTo go r (goM r)) -> forall fr, EvalsTo (hC1 go goM) fr (hM go goM fr))
-  {fuel T v pf r : Tree}
-  (hev : EvalsTo5 KernelTree.t_check_eff h fuel T v pf r) :
-  r = check_eff_m h hC1 hM fuel T v pf.
+  {T v pf r : Tree}
+  (hev : EvalsTo4 KernelTree.t_check_eff h T v pf r) :
+  r = check_eff_m h hC1 hM T v pf.
 Proof.
-  destruct hev as [r4 [[r3 [[r2 [[r1 [h1 h2]] h3]] h4]] h5]].
+  destruct hev as [r3 [[r2 [[r1 [h1 h2]] h3]] h4]].
   rewrite (evalsTo_det _ _ _ _ h1 (check_eff_l1 h hC1 hM hh1 hh2)) in h2.
-  rewrite (evalsTo_det _ _ _ _ h2 (check_eff_l2 h hC1 hM hh1 hh2 fuel)) in h3.
-  rewrite (evalsTo_det _ _ _ _ h3 (check_eff_l3 h hC1 hM hh1 hh2 fuel T)) in h4.
-  rewrite (evalsTo_det _ _ _ _ h4 (check_eff_l4 h hC1 hM hh1 hh2 fuel T v)) in h5.
-  exact (evalsTo_det _ _ _ _ h5 (check_eff_l5 h hC1 hM hh1 hh2 fuel T v pf)).
+  rewrite (evalsTo_det _ _ _ _ h2 (check_eff_l2 h hC1 hM hh1 hh2 T)) in h3.
+  rewrite (evalsTo_det _ _ _ _ h3 (check_eff_l3 h hC1 hM hh1 hh2 T v)) in h4.
+  exact (evalsTo_det _ _ _ _ h4 (check_eff_l4 h hC1 hM hh1 hh2 T v pf)).
 Qed.
 
 Lemma check_eff_run {h : Tree} {hC1 : Tree -> (Tree -> Tree) -> Tree}
   {hM : Tree -> (Tree -> Tree) -> Tree -> Tree}
   (hh1 : forall go goM, (forall r, EvalsTo go r (goM r)) -> EvalsTo h go (hC1 go goM))
   (hh2 : forall go goM, (forall r, EvalsTo go r (goM r)) -> forall fr, EvalsTo (hC1 go goM) fr (hM go goM fr))
-  (fuel T v pf : Tree) :
-  EvalsTo5 KernelTree.t_check_eff h fuel T v pf (check_eff_m h hC1 hM fuel T v pf).
+  (T v pf : Tree) :
+  EvalsTo4 KernelTree.t_check_eff h T v pf (check_eff_m h hC1 hM T v pf).
 Proof.
-  eexists. split; [eexists; split; [eexists; split; [eexists; split; [
+  eexists. split; [eexists; split; [eexists; split; [
     exact (check_eff_l1 h hC1 hM hh1 hh2) |
-    exact (check_eff_l2 h hC1 hM hh1 hh2 fuel)] |
-    exact (check_eff_l3 h hC1 hM hh1 hh2 fuel T)] |
-    exact (check_eff_l4 h hC1 hM hh1 hh2 fuel T v)] |
-    exact (check_eff_l5 h hC1 hM hh1 hh2 fuel T v pf)].
+    exact (check_eff_l2 h hC1 hM hh1 hh2 T)] |
+    exact (check_eff_l3 h hC1 hM hh1 hh2 T v)] |
+    exact (check_eff_l4 h hC1 hM hh1 hh2 T v pf)].
 Qed.
 
 Theorem check_eff_sound_proved :
-  forall h fuel T v pf,
+  forall h T v pf,
     ValidStack h ->
-    EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) T v pf tTrue ->
+    EvalsTo4 KernelTree.t_check_eff h T v pf tTrue ->
     SemInhabits T v.
 Proof.
-  intros h fuel T v pf hv hev.
+  intros h T v pf hv hev.
   destruct (validStack_lifted_sound hv) as [hC1 [hM [hh1 [hh2 hsound]]]].
   exact (check_eff_m_sound hsound (eq_sym (check_eff_eval hh1 hh2 hev))).
 Qed.
@@ -199,68 +197,68 @@ Proof.
 Qed.
 
 Theorem no_empty_proved :
-  forall h fuel v pf,
+  forall h v pf,
     ValidStack h ->
-    ~ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) tEmpty v pf tTrue.
+    ~ EvalsTo4 KernelTree.t_check_eff h tEmpty v pf tTrue.
 Proof.
-  intros h fuel v pf hv hev.
-  pose proof (check_eff_sound_proved h fuel tEmpty v pf hv hev 0 _ tEmpty_tySem) as h1.
+  intros h v pf hv hev.
+  pose proof (check_eff_sound_proved h tEmpty v pf hv hev 0 _ tEmpty_tySem) as h1.
   exact (K_eval_false_absurd h1).
 Qed.
 
 Theorem no_unit_to_empty_proved :
-  forall h fuel f pf,
+  forall h f pf,
     ValidStack h ->
-    ~ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) (tFn tUnit tEmpty) f pf tTrue.
+    ~ EvalsTo4 KernelTree.t_check_eff h (tFn tUnit tEmpty) f pf tTrue.
 Proof.
-  intros h fuel f pf hv hev.
+  intros h f pf hv hev.
   assert (hTy : TySem 0 (tFn tUnit tEmpty)
       (fun g => forall a, EvalsTo tUnit a tTrue -> exists y, EvalsTo g a y /\ EvalsTo tEmpty y tTrue)).
   { refine (TyPi _ _ tUnit (TFork TLeaf tEmpty) _ (fun _ y => EvalsTo tEmpty y tTrue)
       tUnit_tySem (fun a _ => ex_intro _ tEmpty (evals_K tEmpty a)) _).
     intros a B _ he. rewrite (evalsTo_det _ _ _ _ he (evals_K tEmpty a)). exact tEmpty_tySem. }
-  pose proof (check_eff_sound_proved h fuel (tFn tUnit tEmpty) f pf hv hev 0 _ hTy) as hf.
+  pose proof (check_eff_sound_proved h (tFn tUnit tEmpty) f pf hv hev 0 _ hTy) as hf.
   destruct (hf TLeaf (is_leaf_l1 TLeaf)) as [y [_ hy]].
   exact (K_eval_false_absurd hy).
 Qed.
 
 Theorem no_false_eq_proved :
-  forall h fuel v pf,
+  forall h v pf,
     ValidStack h ->
-    ~ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel)
+    ~ EvalsTo4 KernelTree.t_check_eff h
         (tEq (natToTree 0) (natToTree 1)) v pf tTrue.
 Proof.
-  intros h fuel v pf hv hev.
-  destruct (check_eff_sound_proved h fuel (tEq (natToTree 0) (natToTree 1)) v pf hv hev 0 _
+  intros h v pf hv hev.
+  destruct (check_eff_sound_proved h (tEq (natToTree 0) (natToTree 1)) v pf hv hev 0 _
     (TyEq _ _ (natToTree 0) (natToTree 1))) as [_ heq].
   discriminate heq.
 Qed.
 
 Theorem no_type_in_type_proved :
-  forall h fuel k pf,
+  forall h k pf,
     ValidStack h ->
-    ~ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) (tUniv k) (tUniv k) pf tTrue.
+    ~ EvalsTo4 KernelTree.t_check_eff h (tUniv k) (tUniv k) pf tTrue.
 Proof.
-  intros h fuel k pf hv hev.
+  intros h k pf hv hev.
   pose proof (TyUniv (IsTyUpto (S k)) (S k) k (nat_lt_succ_self k)) as hTy.
-  pose proof (check_eff_sound_proved h fuel (tUniv k) (tUniv k) pf hv hev (S k) _ hTy) as h1.
+  pose proof (check_eff_sound_proved h (tUniv k) (tUniv k) pf hv hev (S k) _ hTy) as h1.
   destruct (proj1 (isTyUpto_lt (S k) k (tUniv k) (nat_lt_succ_self k)) h1) as [P hP].
   exact (nat_lt_irrefl k (tySem_univ_lt k k P hP)).
 Qed.
 
 Theorem no_inf_w_proved :
-  forall h fuel v pf,
+  forall h v pf,
     ValidStack h ->
-    ~ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel)
+    ~ EvalsTo4 KernelTree.t_check_eff h
         (tW tUnit (TFork TLeaf tUnit)) v pf tTrue.
 Proof.
-  intros h fuel v pf hv hev.
+  intros h v pf hv hev.
   assert (hTy : TySem 0 (tW tUnit (TFork TLeaf tUnit))
       (WSem (fun x => EvalsTo tUnit x tTrue) (fun _ y => EvalsTo tUnit y tTrue))).
   { refine (TyW _ _ tUnit (TFork TLeaf tUnit) _ (fun _ y => EvalsTo tUnit y tTrue)
       tUnit_tySem (fun a _ => ex_intro _ tUnit (evals_K tUnit a)) _).
     intros a B _ he. rewrite (evalsTo_det _ _ _ _ he (evals_K tUnit a)). exact tUnit_tySem. }
-  pose proof (check_eff_sound_proved h fuel (tW tUnit (TFork TLeaf tUnit)) v pf hv hev 0 _ hTy) as hw.
+  pose proof (check_eff_sound_proved h (tW tUnit (TFork TLeaf tUnit)) v pf hv hev 0 _ hTy) as hw.
   clear hev hv.
   induction hw as [a f _ htot _ ih].
   destruct (htot TLeaf (is_leaf_l1 TLeaf)) as [y hy].
@@ -268,14 +266,15 @@ Proof.
 Qed.
 
 Theorem no_eff_pure_proved :
-  forall h fuel T v x,
+  forall h T v x,
     ValidStack h ->
-    ~ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) T v (tEffPure x) tTrue.
+    ~ EvalsTo4 KernelTree.t_check_eff h T v (tEffPure x) tTrue.
 Proof.
-  intros h fuel T v x hv hev.
+  intros h T v x hv hev.
   destruct (validStack_lifted_sound hv) as [hC1 [hM [hh1 [hh2 _]]]].
   pose proof (eq_sym (check_eff_eval hh1 hh2 hev)) as hm.
-  destruct fuel as [| n]; discriminate hm.
+  unfold check_eff_m, tEffPure in hm.
+  cbn [eff_engine_m pair_fst_m pair_snd_m triT] in hm. rewrite tree_eq_refl in hm. discriminate hm.
 Qed.
 
 (* ================================================================ *)
@@ -283,35 +282,35 @@ Qed.
 (* ================================================================ *)
 
 Theorem stack_monotone_proved :
-  (forall fuel T v pf,
-    EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_PURE (natToTree fuel) T v pf tTrue ->
-    EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_BASE (natToTree fuel) T v pf tTrue) /\
-  (forall fuel T v pf,
-    EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_BASE (natToTree fuel) T v pf tTrue ->
-    EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_IND (natToTree fuel) T v pf tTrue) /\
-  (forall fuel T v pf,
-    EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_IND (natToTree fuel) T v pf tTrue ->
-    EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_FULL (natToTree fuel) T v pf tTrue).
+  (forall T v pf,
+    EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_PURE T v pf tTrue ->
+    EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_BASE T v pf tTrue) /\
+  (forall T v pf,
+    EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_BASE T v pf tTrue ->
+    EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_IND T v pf tTrue) /\
+  (forall T v pf,
+    EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_IND T v pf tTrue ->
+    EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_FULL T v pf tTrue).
 Proof.
   repeat split.
-  - intros fuel T v pf h.
+  - intros T v pf h.
     pose proof (eq_sym (check_eff_eval H_PURE_l1 H_PURE_l2 h)) as hm.
     pose proof (eff_engine_mono t_H_PURE t_H_BASE H_PURE_c1 H_BASE_c1 H_PURE_m H_BASE_m
-      H_PURE_le_H_BASE (natToTree fuel) _ hm) as hm2.
+      H_PURE_le_H_BASE pf _ hm) as hm2.
     unfold tTrue. rewrite <- hm2.
-    exact (check_eff_run H_BASE_l1 H_BASE_l2 (natToTree fuel) T v pf).
-  - intros fuel T v pf h.
+    exact (check_eff_run H_BASE_l1 H_BASE_l2 T v pf).
+  - intros T v pf h.
     pose proof (eq_sym (check_eff_eval H_BASE_l1 H_BASE_l2 h)) as hm.
     pose proof (eff_engine_mono t_H_BASE t_H_IND H_BASE_c1 H_IND_c1 H_BASE_m H_IND_m
-      H_BASE_le_H_IND (natToTree fuel) _ hm) as hm2.
+      H_BASE_le_H_IND pf _ hm) as hm2.
     unfold tTrue. rewrite <- hm2.
-    exact (check_eff_run H_IND_l1 H_IND_l2 (natToTree fuel) T v pf).
-  - intros fuel T v pf h.
+    exact (check_eff_run H_IND_l1 H_IND_l2 T v pf).
+  - intros T v pf h.
     pose proof (eq_sym (check_eff_eval H_IND_l1 H_IND_l2 h)) as hm.
     pose proof (eff_engine_mono t_H_IND t_H_FULL H_IND_c1 H_FULL_c1 H_IND_m H_FULL_m
-      H_IND_le_H_FULL (natToTree fuel) _ hm) as hm2.
+      H_IND_le_H_FULL pf _ hm) as hm2.
     unfold tTrue. rewrite <- hm2.
-    exact (check_eff_run H_FULL_l1 H_FULL_l2 (natToTree fuel) T v pf).
+    exact (check_eff_run H_FULL_l1 H_FULL_l2 T v pf).
 Qed.
 
 (* ================================================================ *)
@@ -322,27 +321,38 @@ Lemma check_module_eff_eval {h : Tree} {hC1 : Tree -> (Tree -> Tree) -> Tree}
   {hM : Tree -> (Tree -> Tree) -> Tree -> Tree}
   (hh1 : forall go goM, (forall r, EvalsTo go r (goM r)) -> EvalsTo h go (hC1 go goM))
   (hh2 : forall go goM, (forall r, EvalsTo go r (goM r)) -> forall fr, EvalsTo (hC1 go goM) fr (hM go goM fr))
-  {fuel entries proofs r : Tree}
-  (hev : EvalsTo4 KernelTree.t_check_module_eff h fuel entries proofs r) :
-  r = check_module_eff_m h hC1 hM fuel entries proofs.
+  {entries proofs r : Tree}
+  (hev : EvalsTo3 KernelTree.t_check_module_eff h entries proofs r) :
+  r = check_module_eff_m h hC1 hM entries proofs.
 Proof.
-  destruct hev as [r3 [[r2 [[r1 [h1 h2]] h3]] h4]].
+  destruct hev as [r2 [[r1 [h1 h2]] h3]].
   rewrite (evalsTo_det _ _ _ _ h1 (check_module_eff_l1 h hC1 hM hh1 hh2)) in h2.
-  rewrite (evalsTo_det _ _ _ _ h2 (check_module_eff_l2 h hC1 hM hh1 hh2 fuel)) in h3.
-  rewrite (evalsTo_det _ _ _ _ h3 (check_module_eff_l3 h hC1 hM hh1 hh2 fuel entries)) in h4.
-  exact (evalsTo_det _ _ _ _ h4 (check_module_eff_l4 h hC1 hM hh1 hh2 fuel entries proofs)).
+  rewrite (evalsTo_det _ _ _ _ h2 (check_module_eff_l2 h hC1 hM hh1 hh2 entries)) in h3.
+  exact (evalsTo_det _ _ _ _ h3 (check_module_eff_l3 h hC1 hM hh1 hh2 entries proofs)).
+Qed.
+
+Inductive EntriesOk (N : nat) : Tree -> Prop :=
+  | EONil : EntriesOk N TLeaf
+  | EOCons (nm T v rest : Tree) : BLo (S N) T v -> EntriesOk N rest ->
+      EntriesOk N (TFork (TFork nm (TFork T v)) rest).
+
+Lemma entries_sem {N es} (ok : EntriesOk N es) : AllInhabit es.
+Proof.
+  induction ok; [exact AllInhabitNil |].
+  refine (AllInhabitCons nm T v rest _ IHok).
+  intros lvl P hP. exact (proj1 (bridge (S N) lvl T P hP v) H).
 Qed.
 
 Lemma check_module_go_m_sound {h : Tree} {hC1 : Tree -> (Tree -> Tree) -> Tree}
-  {hM : Tree -> (Tree -> Tree) -> Tree -> Tree} (hsound : SoundHandler hM) (fuel : Tree) :
-  forall entries env proofs,
-    EnvSat nil (flen fuel) env ->
-    check_module_go_m h hC1 hM fuel entries env proofs = TLeaf ->
-    AllInhabit entries.
+  {hM : Tree -> (Tree -> Tree) -> Tree -> Tree} (hsound : SoundHandler hM) (N : nat) :
+  forall entries env proofs, proofSize proofs <= N ->
+    EnvSat nil N env ->
+    check_module_go_m h hC1 hM entries env proofs = TLeaf ->
+    EntriesOk N entries.
 Proof.
   intro entries.
-  induction entries as [| s | xl _ xr ihr]; intros env proofs hE hr.
-  - exact AllInhabitNil.
+  induction entries as [| s | xl _ xr ihr]; intros env proofs bound hE hr.
+  - exact (EONil N).
   - discriminate hr.
   - sel_hyp hr hpf hr0; [| discriminate hr0].
     destruct (is_fork_inv hpf) as [pf [pf_rest ->]]. cbn_p_in hr0.
@@ -351,33 +361,103 @@ Proof.
     sel_hyp hr1 h2 hrest; [| discriminate hrest].
     destruct (is_fork_inv h2) as [T [v ->]]. cbn_p_in hrest.
     sel_hyp hrest hc htail; [| discriminate htail].
-    destruct (eff_engine_sound h hC1 hM hsound fuel nil env
+    destruct (eff_engine_sound h hC1 hM hsound pf N (size_l bound) nil env
         (TFork (TFork TLeaf (TStem T)) (TFork TLeaf (TStem v))) pf hc
         (MDone T) (MDone v) hE
         (sim_den (DMDone _ (DConc _ T))) (sim_den (DMDone _ (DConc _ v))))
       as [T' [v' [hT' [hv' hlo]]]].
     pose proof (mAdvance_det _ _ _ hT' (reaches_done T)) as ->.
     pose proof (mAdvance_det _ _ _ hv' (reaches_done v)) as ->.
-    assert (hsem : SemInhabits T v) by (intros lvl P hP; exact (proj1 (bridge (S (flen fuel)) lvl T P hP v) hlo)).
-    pose proof (Ty_assume_verified_sound (fl := fuel) hE (BLo_BUp (S (flen fuel)) T v hlo)) as hE'.
-    exact (AllInhabitCons nm T v xr hsem (ihr _ _ hE' htail)).
+    pose proof (Ty_assume_verified_sound hE (BLo_BUp (S N) T v hlo)) as hE'.
+    exact (EOCons N nm T v xr hlo (ihr _ _ (size_r bound) hE' htail)).
 Qed.
 
 Theorem check_module_eff_sound_proved :
-  forall h fuel entries proofs,
+  forall h entries proofs,
     ValidStack h ->
-    EvalsTo4 KernelTree.t_B h (natToTree fuel) entries proofs tTrue ->
+    EvalsTo3 KernelTree.t_B h entries proofs tTrue ->
     AllInhabit entries.
 Proof.
-  intros h fuel entries proofs hv hev.
+  intros h entries proofs hv hev.
   destruct (validStack_lifted_sound hv) as [hC1 [hM [hh1 [hh2 hsound]]]].
-  exact (check_module_go_m_sound hsound (natToTree fuel) entries t_empty_env proofs ESEmpty
-    (eq_sym (check_module_eff_eval hh1 hh2 hev))).
+  exact (entries_sem (check_module_go_m_sound hsound (proofSize proofs) entries t_empty_env proofs (le_n _) ESEmpty
+    (eq_sym (check_module_eff_eval hh1 hh2 hev)))).
 Qed.
 
 (* ================================================================ *)
 (* 7. Complete `B_SPEC` Module + Axiom Audit                        *)
 (* ================================================================ *)
+
+Lemma module_handler_sound row : SoundHandler (module_handler_m row).
+Proof.
+  assert (full : SoundHandler H_FULL_m).
+  { exact (dispatch_h_sound (proj := proj_pure_m) Ops_pure_step_sound
+      (dispatch_h_sound (proj := proj_pi_m) Ops_pi_step_sound
+        (dispatch_h_sound (proj := proj_univ_m) Ops_univ_step_sound
+          (dispatch_h_sound (proj := proj_ind_m) Ops_ind_step_sound
+            (dispatch_h_sound (proj := proj_w_m) Ops_w_step_sound h_fail_sound))))). }
+  intros m n go goM branch rho env goal op k lt ok h.
+  sel_hyp_ h hf; [discriminate hf | exact (full m n go goM branch rho env goal op k lt ok hf)].
+Qed.
+
+Lemma entry_at_ok {N es} (ok : EntriesOk N es) :
+  forall i, is_stem_m (entry_at_m es i) = TLeaf ->
+    BLo (S N) (pair_fst_m (pair_fst_m (entry_at_m es i))) (pair_snd_m (pair_fst_m (entry_at_m es i))).
+Proof.
+  induction ok; intros i h; [discriminate h |].
+  destruct i as [ | x | [ | x | x y] r]; try discriminate h; [exact H | exact (IHok r h)].
+Qed.
+
+Lemma import_entries_ok {N es} (ok : EntriesOk N es) :
+  forall ids env, EnvSat nil N env -> is_stem_m (import_entries_m ids es env) = TLeaf ->
+    EnvSat nil N (pair_fst_m (import_entries_m ids es env)).
+Proof.
+  induction ids as [| x _ | i _ ids ih]; intros env he h; [exact he | discriminate h |].
+  cbn [import_entries_m] in *.
+  destruct (is_stem_m (entry_at_m es i)) eqn:hi; try discriminate h.
+  exact (ih _ (Ty_assume_verified_sound he (BLo_BUp _ _ _ (entry_at_ok ok i hi))) h).
+Qed.
+
+Definition ImportsOk (N : nat) (node flag : Tree) : Prop :=
+  forall row env, EnvSat nil N env ->
+    is_stem_m (mod_walk_m node (TFork flag (TFork row env))) = TLeaf ->
+    EnvSat nil N (pair_fst_m (mod_walk_m node (TFork flag (TFork row env)))).
+
+Lemma mod_walk_ok (node : Tree) (N : nat) (bound : proofSize node <= N) :
+    (mod_walk_m node TLeaf = TLeaf -> EntriesOk N (pair_fst_m (pair_snd_m (pair_snd_m node)))) /\
+    (forall row, mod_walk_m node (TStem row) = TLeaf -> EntriesOk N (pair_fst_m (pair_snd_m node))) /\
+    ImportsOk N node TLeaf /\ ImportsOk N node (TStem TLeaf).
+Proof.
+  induction node as [| x _ | l il r ir].
+  - repeat split; unfold ImportsOk; intros; try discriminate; assumption.
+  - repeat split; unfold ImportsOk; intros; discriminate.
+  - destruct (il (size_l bound)) as [dep [_ [imports edge]]].
+    destruct (ir (size_r bound)) as [_ [body [tail _]]].
+    repeat split.
+    + intro h. cbn [mod_walk_m is_leaf_m triT selT] in h. sel_hyp_ h hh; [exact (body l hh) | discriminate hh].
+    + intros row h. cbn [mod_walk_m is_leaf_m is_stem_m pair_fst_m triT selT] in h.
+      sel_hyp h hr h1; [| discriminate h1].
+      destruct (is_fork_inv hr) as [es [pfs ->]].
+      sel_hyp h1 hi hc; [| discriminate hc].
+      exact (check_module_go_m_sound (module_handler_sound row) N es _ pfs (size_r (size_r bound))
+        (imports row t_empty_env ESEmpty hi) hc).
+    + intros row env he h.
+      cbn [mod_walk_m is_leaf_m is_stem_m pair_fst_m pair_snd_m triT selT] in h |- *.
+      destruct (is_stem_m (mod_walk_m l (TFork (TStem TLeaf) (TFork row env)))) eqn:hi; try discriminate h.
+      exact (tail row _ (edge row env he hi) h).
+    + intros row env he h.
+      cbn [mod_walk_m is_leaf_m is_stem_m pair_fst_m pair_snd_m triT selT] in h |- *.
+      destruct (row_subset_m (pair_fst_m l) row) eqn:hs; try discriminate h.
+      destruct (mod_walk_m l TLeaf) eqn:hc; try discriminate h.
+      exact (import_entries_ok (dep eq_refl) r env he h).
+Qed.
+
+Theorem check_mod_sound_proved row imports entries proofs
+  (h : EvalsTo t_check_mod (TFork row (TFork imports (TFork entries proofs))) tTrue) : AllInhabit entries.
+Proof.
+  pose (m := TFork row (TFork imports (TFork entries proofs))).
+  exact (entries_sem (proj1 (mod_walk_ok m (proofSize m) (le_n _)) (evalsTo_det _ _ _ _ (check_mod_l1 m) h))).
+Qed.
 
 Module BProofs : B_SPEC.
   Definition b_as_identity           := b_as_identity_proved.
@@ -391,6 +471,7 @@ Module BProofs : B_SPEC.
   Definition no_eff_pure             := no_eff_pure_proved.
   Definition stack_monotone          := stack_monotone_proved.
   Definition check_module_eff_sound  := check_module_eff_sound_proved.
+  Definition check_mod_sound := check_mod_sound_proved.
 End BProofs.
 
 Print Assumptions BProofs.b_as_identity.
@@ -404,3 +485,4 @@ Print Assumptions BProofs.no_inf_w.
 Print Assumptions BProofs.no_eff_pure.
 Print Assumptions BProofs.stack_monotone.
 Print Assumptions BProofs.check_module_eff_sound.
+Print Assumptions BProofs.check_mod_sound.
