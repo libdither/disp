@@ -124,6 +124,7 @@ def main(compiler, tmp):
     assert not out.exists()
     assert "choices=BX" in opt(target, f"--out={out}")
     assert len(out.read_bytes()) and Path(str(out) + ".constants").read_bytes().split(b"\n", 1)[0].isdigit()
+    assert "choices=BX" in opt("--target=lib/flywheel/policy.disp:Policy.rank")
     (store / evidence).write_bytes(b"spoiled")
     opt("--info", error="corrupt object")
     put(store, "measurements", "\n".join(measurements) + "\n")
