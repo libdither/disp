@@ -1204,7 +1204,7 @@ impl Arena {
         n
     }
 
-    /// Encode a UTF-8 string as a Disp cons-list of codepoint Nats (matches `src/elab/literals.ts`).
+    /// Encode a UTF-8 string as a Disp list of codepoint Nats.
     pub(crate) fn encode_disp_string(&mut self, s: &str) -> u32 {
         let codes: Vec<u32> = s.chars().map(|c| c as u32).collect();
         let mut cur = LEAF_ID;
