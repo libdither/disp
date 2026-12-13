@@ -2,13 +2,9 @@
 // against the real disp compiler + self-hosted kernel:
 //   - every sample MUST pass all tests (and module typecheck if verifyTypes = true)
 //   - every `breakIt` MUST fail in the expected way (type-error / error / test-fail)
-import { readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { parseProgram } from '../../src/compile.ts'
-import { getBackend, defaultBackendName } from '../../src/eval/registry.ts'
-import { loadMemoCache } from '../../src/eval/memo-cache.ts'
-import type { Session } from '../../src/eval/types.ts'
-import type { Tree } from '../../src/eval/eager.ts'
+import { runSnippet } from './native-runner.mts'
 import { parseRegions } from '../src/lib/learn/code-samples.ts'
 
 const repo = fileURLToPath(new URL('../..', import.meta.url))
@@ -17,40 +13,6 @@ const only = process.argv[2]
 const text = readFileSync(`${repo}/lib/tests/by_example.test.disp`, 'utf-8')
 const all = Object.values(parseRegions(text))
 const list = all.filter((s) => !only || s.id.includes(only))
-
-const session = getBackend(defaultBackendName).createSession() as unknown as Session<Tree>
-loadMemoCache(session, { preferredName: 'memo-1of1.bin' })
-
-function runSnippet(
-  name: string,
-  src: string,
-  verifyTypes: boolean
-): { ok: boolean; testsPass: boolean; typeErr: boolean; error?: string; ms: number } {
-  const t0 = performance.now()
-  const modFile = `${repo}/lib/tests/__site_example_learn_${name}.disp`
-  writeFileSync(modFile, src)
-  try {
-    const decls = parseProgram(src, modFile, { session })
-    let testsPass = true
-    for (const d of decls) {
-      if (d.kind === 'Test' && !session.equal!(d.lhs, d.rhs)) testsPass = false
-    }
-    if (verifyTypes) {
-      try {
-        parseProgram(`open use "./__site_example_learn_${name}.disp"\n`, `${repo}/lib/tests/playground.disp`, { session })
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e)
-        return { ok: false, testsPass, typeErr: msg.includes('type check failed'), error: msg, ms: performance.now() - t0 }
-      }
-    }
-    return { ok: testsPass, testsPass, typeErr: false, ms: performance.now() - t0 }
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e)
-    return { ok: false, testsPass: false, typeErr: msg.includes('type check failed'), error: msg, ms: performance.now() - t0 }
-  } finally {
-    rmSync(modFile, { force: true })
-  }
-}
 
 let failed = 0
 for (const s of list) {
@@ -85,5 +47,4 @@ for (const s of list) {
   )
 }
 
-session.dispose?.()
 process.exit(failed ? 1 : 0)

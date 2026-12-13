@@ -1,8 +1,5 @@
-// Replays bracket abstraction one rewrite at a time, as frames of the whole
-// term. The rewrites themselves come from the compiler's own abstractName: this
-// only watches its recursion, and checks it lands on the compiler's output.
-
-import { abstractName, eliminateLams, containsFree, cap, S, COLLECT_MIN, type Cir } from '../../../../src/elab/cir.ts'
+// The animation requests each rewrite from the same Disp frontend that ran the program.
+import type { Cir, NativeFrontend } from './native.ts'
 import type { BracketRule } from './protocol.ts'
 
 export interface BracketFrame {
@@ -13,6 +10,13 @@ export interface BracketFrame {
   before?: Cir
   after?: Cir
 }
+
+const S: Cir = { tag: 'S' }
+const cap = (f: Cir, x: Cir): Cir => ({ tag: 'app', f, x })
+const containsFree = (e: Cir, x: string): boolean =>
+  e.tag === 'var' ? e.name === x :
+  e.tag === 'lam' ? e.x !== x && containsFree(e.body, x) :
+  e.tag === 'app' && (containsFree(e.f, x) || containsFree(e.x, x))
 
 const MAX_REWRITES = 1200
 
@@ -42,7 +46,7 @@ function same(a: Cir, b: Cir): boolean {
   }
 }
 
-export function bracketReplay(cir: Cir): { frames: BracketFrame[]; skipped: number; mismatch: boolean } {
+export function bracketReplay(cir: Cir, compiler: NativeFrontend): { frames: BracketFrame[]; skipped: number; mismatch: boolean } {
   const frames: BracketFrame[] = [{ term: cir, rule: 'start', name: '', at: [] }]
   let skipped = 0
 
@@ -54,7 +58,7 @@ export function bracketReplay(cir: Cir): { frames: BracketFrame[]; skipped: numb
   function abstract(name: string, body: Cir, hole: Hole): Cir {
     const splits = body.tag === 'app' && containsFree(body, name) && !(body.x.tag === 'var' && body.x.name === name && !containsFree(body.f, name))
     if (!splits) {
-      const out = abstractName(name, body)
+      const out = compiler.abstract(name, body)
       const rule = !containsFree(body, name) ? 'const' : body.tag === 'var' ? 'id' : body.tag === 'lam' ? 'lam' : 'eta'
       note(rule, name, hole, body, out, out)
       return out
@@ -63,12 +67,9 @@ export function bracketReplay(cir: Cir): { frames: BracketFrame[]; skipped: numb
     const x = body.x
     const parts = sApp(lam(name, f), lam(name, x))
     note('split', name, hole, body, parts, parts)
-    let af: Cir | null = null
-    const out = abstractName(name, body, (n, b) => {
-      if (af === null) return (af = abstract(n, b, { wrap: (c) => hole.wrap(sApp(c, lam(n, x))), at: [...hole.at, 0, 0] }))
-      const left = af
-      return abstract(n, b, { wrap: (c) => hole.wrap(sApp(left, c)), at: [...hole.at, 1] })
-    })
+    const left = abstract(name, f, { wrap: (c) => hole.wrap(sApp(c, lam(name, x))), at: [...hole.at, 0, 0] })
+    abstract(name, x, { wrap: (c) => hole.wrap(sApp(left, c)), at: [...hole.at, 1] })
+    const out = compiler.abstract(name, body)
     // anything but S(f, g) means a shortcut fired on the way back up
     if (!(out.tag === 'app' && out.f.tag === 'app' && out.f.f.tag === 'S')) {
       const rule = out.tag === 'app' && out.f.tag === 'K' ? 'k-comp' : 'eta-after'
@@ -82,8 +83,8 @@ export function bracketReplay(cir: Cir): { frames: BracketFrame[]; skipped: numb
       // a long binder chain compiles whole, as an argument collector
       let arity = 0
       for (let b: Cir = e; b.tag === 'lam'; b = b.body) arity++
-      if (arity >= COLLECT_MIN) {
-        const out = eliminateLams(e)
+      if (arity >= 7) {
+        const out = compiler.eliminate(e)
         note('collect', e.x, hole, e.body, out, out)
         return out
       }
@@ -100,6 +101,6 @@ export function bracketReplay(cir: Cir): { frames: BracketFrame[]; skipped: numb
 
   const final = walk(cir, { wrap: (c) => c, at: [] })
   if (skipped > 0) frames.push({ term: final, rule: 'skip', name: '', at: [] })
-  return { frames, skipped, mismatch: !same(final, eliminateLams(cir)) }
+  return { frames, skipped, mismatch: !same(final, compiler.eliminate(cir)) }
 }
 

@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest"
+import { describe, it } from "node:test"
+import assert from "node:assert/strict"
 import {
   createDemoStore,
   defaultNamingSchemes,
@@ -35,7 +36,7 @@ describe("Research: Factored Syntax Space & Bidirectional Store", () => {
     for (const s of samples) {
       const h = store.heads.get(s.defId)!
       const val = evalCore(apps(ref(h), ...s.args), store)
-      expect(formatVal(val)).toBe(expected[s.defId])
+      assert.equal(formatVal(val), expected[s.defId])
     }
   })
 
@@ -48,7 +49,7 @@ describe("Research: Factored Syntax Space & Bidirectional Store", () => {
     let checked = 0
 
     for (const cfg of Object.values(presets)) {
-      expect(checkSyntaxConfig(cfg).ok).toBe(true)
+      assert.equal(checkSyntaxConfig(cfg).ok, true)
       for (const scheme of Object.values(schemes)) {
         for (const defId of store.order) {
           checked++
@@ -60,8 +61,8 @@ describe("Research: Factored Syntax Space & Bidirectional Store", () => {
       }
     }
 
-    expect(failures).toEqual([])
-    expect(checked).toBe(8 * 7 * 4)
+    assert.deepEqual(failures, [])
+    assert.equal(checked, 8 * 7 * 4)
   })
 
   it("separates L1 semantic commits, L2 presentation edits, and L3 per-user renames across syntaxes", () => {
@@ -84,37 +85,37 @@ describe("Research: Factored Syntax Space & Bidirectional Store", () => {
       .replace("return n + 1", "return val + 1")
 
     const l2Out = updateFromView(store, "inc", pyL2Edited, py, schemes.snake)
-    expect(l2Out.layer).toBe(2)
-    expect(l2Out.newHash).toBe(origHash) // Core IR hash UNCHANGED!
+    assert.equal(l2Out.layer, 2)
+    assert.equal(l2Out.newHash, origHash) // Core IR hash UNCHANGED!
 
     // Haskell and Postfix immediately see the updated doc and param name!
     const hsAfterL2 = projectDef(store, "inc", hs, schemes.camel)
-    expect(hsAfterL2.text).toContain("-- Adds 1 to a Nat")
-    expect(hsAfterL2.text).toContain("inc val = val + 1")
+    assert.ok(hsAfterL2.text.includes("-- Adds 1 to a Nat"))
+    assert.ok(hsAfterL2.text.includes("inc val = val + 1"))
     const pfAfterL2 = projectDef(store, "inc", pf, schemes.kebab)
-    expect(pfAfterL2.text).toContain("\\ Adds 1 to a Nat")
-    expect(pfAfterL2.text).toContain("val:Nat")
+    assert.ok(pfAfterL2.text.includes("\\ Adds 1 to a Nat"))
+    assert.ok(pfAfterL2.text.includes("val:Nat"))
 
     // 2. L3 rename in Alice's camelCase scheme: `inc` -> `bumpOne`
     const hsRenamed = hsAfterL2.text.replace(/^inc /gm, "bumpOne ")
     const l3Out = updateFromView(store, "inc", hsRenamed, hs, schemes.camel)
-    expect(l3Out.layer).toBe(3)
-    expect(l3Out.newHash).toBe(origHash) // Core IR hash STILL unchanged!
-    expect(projectDef(store, "inc", hs, schemes.camel).defName).toBe("bumpOne")
+    assert.equal(l3Out.layer, 3)
+    assert.equal(l3Out.newHash, origHash) // Core IR hash STILL unchanged!
+    assert.equal(projectDef(store, "inc", hs, schemes.camel).defName, "bumpOne")
     // Bob's snake_case scheme still sees `inc`!
-    expect(projectDef(store, "inc", rs, schemes.snake).defName).toBe("inc")
+    assert.equal(projectDef(store, "inc", rs, schemes.snake).defName, "inc")
 
     // 3. L1 semantic edit in Rust: change `val + 1` -> `val + 2`
     const rsProj = projectDef(store, "inc", rs, schemes.snake)
     const rsEdited = rsProj.text.replace("val + 1", "val + 2")
     const l1Out = updateFromView(store, "inc", rsEdited, rs, schemes.snake)
-    expect(l1Out.layer).toBe(1)
-    expect(l1Out.newHash).not.toBe(origHash)
-    expect(store.defs.get(l1Out.newHash)!.parentHash).toBe(origHash)
+    assert.equal(l1Out.layer, 1)
+    assert.notEqual(l1Out.newHash, origHash)
+    assert.equal(store.defs.get(l1Out.newHash)!.parentHash, origHash)
 
     // Lisp and Postfix reflect the new semantic body!
-    expect(projectDef(store, "inc", lisp, schemes.kebab).text).toContain("(+ val 2)")
-    expect(projectDef(store, "inc", pf, schemes.kebab).text).toContain("val 2 +")
+    assert.ok(projectDef(store, "inc", lisp, schemes.kebab).text.includes("(+ val 2)"))
+    assert.ok(projectDef(store, "inc", pf, schemes.kebab).text.includes("val 2 +"))
   })
 
   it("supports custom hybrid configs and catches syntax collisions", () => {
@@ -128,9 +129,9 @@ describe("Research: Factored Syntax Space & Bidirectional Store", () => {
     hybrid.pratt.callStyle = "paren_comma"
     hybrid.pratt.pipeOp = "|>"
     hybrid.pratt.autoPipeMinDepth = 2
-    expect(checkSyntaxConfig(hybrid).ok).toBe(true)
+    assert.equal(checkSyntaxConfig(hybrid).ok, true)
     for (const defId of store.order) {
-      expect(verifyRoundTrip(store, defId, hybrid, schemes.camel).ok).toBe(true)
+      assert.equal(verifyRoundTrip(store, defId, hybrid, schemes.camel).ok, true)
     }
 
     // Hybrid 2: Clojure-like S-expr with `[ ]` brackets and `defn` / `fn`
@@ -140,22 +141,22 @@ describe("Research: Factored Syntax Space & Bidirectional Store", () => {
     clj.sexp.closeParen = "]"
     clj.sexp.defKw = "defn"
     clj.sexp.lamKw = "fn"
-    expect(checkSyntaxConfig(clj).ok).toBe(true)
+    assert.equal(checkSyntaxConfig(clj).ok, true)
     for (const defId of store.order) {
-      expect(verifyRoundTrip(store, defId, clj, schemes.kebab).ok).toBe(true)
+      assert.equal(verifyRoundTrip(store, defId, clj, schemes.kebab).ok, true)
     }
 
     // Collision check: hyphenated identifiers + infix `-`
     const bad = cloneConfig(presets.ml)
     bad.allowHyphenIdent = true
     const check = checkSyntaxConfig(bad)
-    expect(check.ok).toBe(false)
-    expect(check.issues.some(i => i.code === "HYPHEN_MINUS_COLLISION")).toBe(true)
+    assert.equal(check.ok, false)
+    assert.equal(check.issues.some(i => i.code === "HYPHEN_MINUS_COLLISION"), true)
 
     // Lattice alignment report
     const alignSame = compareViews(presets.haskell, "camel", presets.ml, "snake")
-    expect(alignSame.highestSharedLevel).toBe(4)
+    assert.equal(alignSame.highestSharedLevel, 4)
     const alignDiff = compareViews(presets.python, "snake", presets.postfix, "snake")
-    expect(alignDiff.highestSharedLevel).toBe(3)
+    assert.equal(alignDiff.highestSharedLevel, 3)
   })
 })

@@ -23,8 +23,8 @@ export interface HomepagePreset {
 
 const showcaseDisp = (examples.find((e) => e.id === 'showcase')?.source ?? '').trim()
 
-/// Measured via `website/scripts/measure-homepage-perf.mts`:
-/// - `naive`: real `wasm-eval` tree-reduction steps (`session.stats().steps`, ~200 ns/step).
+/// Historical annotations. The current measurement script reports browser interactions.
+/// - `naive`: archived `wasm-eval` tree-reduction steps (`session.stats().steps`, ~200 ns/step).
 /// - `opt`: real `lib/x86/sim.disp:x86_sim_fo_mod_x4` OOO cycles on `X86CpuModel.zen3_prior` (4 GHz = 0.25 ns/cyc).
 export const HOMEPAGE_PRESETS: readonly HomepagePreset[] = [
   {

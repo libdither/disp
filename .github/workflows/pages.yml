@@ -3,7 +3,7 @@ name: Deploy website to GitHub Pages
 on:
   push:
     branches: [main]
-    # the site bundles the compiler (src/), the library (lib/), and the
+    # the site bundles the native compiler image, the library (lib/), and the
     # archived live kernel (archive/live-kernel/, still taught by the site's
     # examples) into the playground worker, so changes there redeploy too
     paths:
@@ -11,10 +11,12 @@ on:
       # the landing page's comparison section is built from the survey files
       - 'research/awesome-langs/**'
       - 'core/**'
+      - 'IDEAS.disp'
       - 'lib/**'
       - 'examples/**'
       - 'archive/live-kernel/**'
-      - 'src/**'
+      - 'scripts/web-compiler.*'
+      - 'scripts/web-kernels.disp'
       # the repo's own HTML pages and the files they load, served under /repo/
       # (website/scripts/link-pages.mts): players, visualizers, the atlas
       - '**.html'

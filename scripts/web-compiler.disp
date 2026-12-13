@@ -1,0 +1,89 @@
+// Compile the playground's frontend and checked imports to one portable tree image.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, max-line-length, max-params, prefer-if-let)
+raw open use raw "../lib/prelude.disp"
+raw open use raw "../lib/list.disp"
+raw open use raw "../lib/raw_util.disp"
+raw open use raw "../lib/io.disp"
+raw open use raw "../lib/search/trial.disp"
+raw open use raw "../lib/frontend/frontend.disp"
+raw open use raw "../lib/frontend/state.disp"
+raw open use raw "../lib/frontend/loader.disp"
+raw open use raw "../lib/frontend/bracket.disp"
+
+raw let eff_bind := IO.bind
+
+raw let observe := {summary, before, after} => {
+	let (kind, name) := summary
+	let item := fs_items_rem(before).head
+	let def := kind == "Def" || kind == "Let"
+	let value := if (def) { raw_assoc_lookup(fs_bindings(after), name) } else { t }
+	let exprs :=
+		if (kind == "Test") { item.snd }
+		else if (item.fst == "Def" || item.fst == "Let") { pair(item.snd.snd.snd, t) }
+		else { pair(t, t) }
+	IO.perform("Editor", "item", (kind, name, value, exprs))
+}
+
+raw let compile := {path, text, verify, cache} => {
+	r <- cli_compile_observed(path, text, false, [], [], verify, cache, pair([], []), false, t(observe))
+	if (r.fst != "Ok") { IO.pure(r) }
+	else {
+		let (art, next) := r.snd
+		let env := mk_elab_env(art_all_bindings(art), art_rec_meta(art), false)
+		IO.pure(pair("Ok", (next, art_tests(art), art_all_bindings(art), env)))
+	}
+}
+
+raw let inspect := {env, expr} => {
+	let r := elab_expr(env, expr)
+	if (r.fst != "Ok") { r }
+	else {
+		let cir := r.snd.fst
+		pair("Ok", pair(cir, cir_eliminate(cir)))
+	}
+}
+
+raw let expression := {env, source} => {
+	let r := parse_disp_source(raw_str_concat(["__inspect := (", source, ")"]))
+	if (r.fst != "Ok") { r }
+	else if (r.snd.is_nil || r.snd.head.fst != "Def" || not(r.snd.tail.is_nil)) { pair("Err", "expected an expression") }
+	else { inspect(env, r.snd.head.snd.snd.snd) }
+}
+
+raw let warmup := raw_append(
+	map(["surface", "cmp", "option", "result", "nat", "list", "std"], {name} =>
+		raw_str_concat(["open use ", [34], "../", name, ".disp", [34]])),
+	map(["../prelude", "../verdict", "../stream", "../trees", "../claim", "fixtures", "../../IDEAS", "../syntax/module_syn"], {name} =>
+		raw_str_concat(["open use raw ", [34], name, ".disp", [34]]))
+)
+
+raw let die := {message} => {
+	_ <- IO.eprint(message)
+	IO.exit(1)
+}
+
+raw let rec warm := {rows, cache} =>
+	if (rows.is_nil) { IO.pure(cache) }
+	else {
+		_ <- IO.print(rows.head)
+		r <- cli_compile_source("lib/tests/playground.disp", rows.head, false, [], [], true, cache, pair([], []), false)
+		if (r.fst != "Ok") { die(r.snd) }
+		else { warm(rows.tail, r.snd.snd) }
+	}
+
+raw main := {
+	args <- IO.args
+	if (args.is_nil || args.tail.is_nil) { die("expected image and index paths") }
+	else {
+		cache <- warm(warmup, [])
+		let virtual := map(cache, {entry} => pair(pair(cons(47, entry.fst.fst), entry.fst.snd), entry.snd))
+		let roots := [tree_eq, compile, inspect, expression, cir_to_tree, mk_elab_env([], [], false), virtual, cir_abstract_name, cir_eliminate]
+		packed <- IO.pack_elf_dag(args.head, roots)
+		if (packed.fst != "Ok") { die(packed.snd) }
+		else {
+			let ids := raw_str_concat(map(packed.snd.snd, {id} => raw_append(Cost.show(id), [10])))
+			saved <- IO.write_file(args.tail.head, ids)
+			if (saved.fst != "Ok") { die(saved.snd) } else { IO.print("wrote playground compiler") }
+		}
+	}
+}
