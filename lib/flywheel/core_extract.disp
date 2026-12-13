@@ -329,7 +329,11 @@ raw let ce_peel_fix_body := {e, lim_opt, fix_h} => {
 	let (uh, uargs) := ce_uncurry(e)
 	if (uh.fst == "CLit" && uh.snd == fix_h && raw_len(uargs) == 1 && uargs.head.fst == "CLam") {
 		let (sn, lbody) := uargs.head.snd
-		pair("Some", pair(sn, ce_peel_lams(lbody, lim_opt)))
+		// A recursive method binds its short name to self before its parameters.
+		let body := if (lbody.fst == "CApp" && lbody.snd.fst.fst == "CLam" && lbody.snd.snd == pair("CVar", sn)) {
+			ce_beta([lbody.snd.snd], lbody.snd.fst, 0)
+		} else { lbody }
+		pair("Some", pair(sn, ce_peel_lams(body, lim_opt)))
 	} else { pair("None", t) }
 }
 
