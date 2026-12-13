@@ -72,6 +72,59 @@ def summarize(log, cohort, elapsed):
     }
 
 
+# These fresh-process observations are made after promotion. They never
+# participate in selection, pricing or the decision to promote.
+CONFIRM = ["char:Char.is_ws", "parser:at_eof", "nat:Nat.max", "raw_util:raw_nth"]
+OPTIMIZER = ["flywheel/policy:Policy.rank", "search/trial:Search.won", "flywheel/generation:generation_choose"]
+
+
+def read_object(store, kind, key):
+    if not re.fullmatch("[a-f0-9]{64}", key):
+        raise ValueError(f"bad {kind} key")
+    value = (store / key).read_bytes()
+    if sha256(kind.encode() + b":" + value).hexdigest() != key:
+        raise ValueError(f"invalid {kind} digest")
+    return value
+
+
+def confirm(compiler, directory, learned, cohort, filename):
+    expected = [s.split(":")[1] for s in cohort]
+    targets = [f"--target=lib/{s.replace(':', '.disp:')}" for s in cohort]
+    store = directory / "state"
+    prior = read_object(store, "history", (store / "seen").read_text()).decode().splitlines()
+    recipes = {"full": "*BOIEAL/RXM", "learned": learned}
+    artifacts = {}
+    runs = []
+    for i in range(5):
+        pair = {}
+        for key in (("full", "learned") if i % 2 == 0 else ("learned", "full")):
+            path = directory / "full" if key == "full" else store
+            log, elapsed = invoke(compiler, "opt", "--recursive", f"--state-dir={path}", *targets)
+            timings = {}
+            for name, policy, choice, view, body, ns in re.findall(
+                    r"^solved (\S+) policy=(\S+) choices=(\S+) view=(\w+) body=(\w+) search_ns=(\d+)$", log, re.M):
+                module, arity, label, code, table = read_object(path, "view", view).decode().splitlines()
+                if policy != recipes[key] or choice != label or body != code or name in timings or not int(ns):
+                    raise ValueError(f"inconsistent view for {name}")
+                artifact = {
+                    "module": module, "arity": int(arity),
+                    "code_sha256": sha256(read_object(path, "body", body)).hexdigest(),
+                    "constants_sha256": sha256(read_object(path, "constants", table)).hexdigest(),
+                }
+                if module in prior or artifacts.setdefault(name, artifact) != artifact:
+                    raise ValueError(f"reused input or changed artifact for {name}")
+                timings[name] = int(ns)
+            if set(timings) != set(expected) or len({a["module"] for a in artifacts.values()}) != len(expected):
+                raise ValueError("incomplete or duplicate confirmation targets")
+            pair[key] = {"process_ns": elapsed, "search_ns": timings}
+        runs.append(pair)
+        report = {"compiler_sha256": sha256(compiler.read_bytes()).hexdigest(), "targets": cohort,
+                  "policy": recipes, "artifacts": artifacts, "runs": runs}
+        (directory / filename).write_text(json.dumps(report, indent=2) + "\n")
+    gain = median(pair["full"]["process_ns"] - pair["learned"]["process_ns"] for pair in runs)
+    print(f"confirmation median paired change {gain / 1e9:+.3f}s saved per complete command", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("compiler", type=Path, help="absolute or relative path to a native ELF")
@@ -79,6 +132,8 @@ def main():
     parser.add_argument("--packed", action="store_true", help="use a prebuilt --with-optimizer compiler")
     parser.add_argument("--setup-ns", type=int, default=0, help="include prior setup cost in the first decision")
     parser.add_argument("--rounds", type=int, choices=(1, 2), default=2)
+    parser.add_argument("--confirm", action="store_true", help="test the first saved policy on four more unseen functions")
+    parser.add_argument("--confirm-optimizer", action="store_true", help="test that policy on the optimizer's own code")
     args = parser.parse_args()
     if args.setup_ns < 0:
         parser.error("negative setup cost")
@@ -107,6 +162,10 @@ def main():
         info, _ = invoke(compiler, *common, "--info")
         if not info.endswith(f" policy={row['selected']}\n"):
             raise ValueError("winner did not survive a restart")
+        if args.confirm and i == 0:
+            confirm(compiler, directory, row["selected"], CONFIRM, "confirmation.json")
+        if args.confirm_optimizer and i == 0:
+            confirm(compiler, directory, row["selected"], OPTIMIZER, "optimizer-targets.json")
     return 0
 
 
