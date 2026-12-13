@@ -28,19 +28,17 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
+      - name: Bootstrap the native Disp frontend
+        run: ./scripts/bootstrap.sh
+      - run: echo "DISP_NATIVE=bin/disp-native" >> "$GITHUB_ENV"
       - name: Verify exported CoreTree files match core/kernel.disp
         run: ./core/verify.sh --export
       - name: Verify exported ExtTree/ExtLift files match core/power_kernels.disp
         run: ./core/verify_ext.sh --export
       - name: Run core runtime and soundness tests
-        run: CORE_EAGER=1 ./core/verify.sh --test
+        run: ./core/verify.sh --test
       - name: Run power-hierarchy extension tests
-        run: CORE_EAGER=1 ./core/verify_ext.sh --test
+        run: ./core/verify_ext.sh --test
 
   core-lean:
     name: Core Lean 4 Verification

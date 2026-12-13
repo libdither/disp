@@ -1,0 +1,44 @@
+// Materialize the reference definitions for the proof renderers in one canonical tree table.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, require-export-annotation)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../io.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../search/trial.disp"
+raw open use raw "../frontend/frontend.disp"
+raw open use raw "../frontend/loader.disp"
+
+raw let eff_bind := IO.bind
+raw let fail := {msg} => {
+	_ <- IO.eprint(msg)
+	IO.exit(1)
+}
+
+raw let rec roots := {files, cache, defs} =>
+	if (files.is_nil) { IO.pure(defs) }
+	else {
+		let (path, is_raw) := files.head
+		r <- cli_compile_file(path, is_raw, [], [], false, cache)
+		if (r.fst != "Ok") { fail(raw_append(path, r.snd)) }
+		else {
+			let (art, next) := r.snd
+			let local := map(art_exports(art), {d} => (path, d.fst, d.snd))
+			roots(files.tail, next, raw_append(defs, local))
+		}
+	}
+
+raw let rec report := {defs, ids} =>
+	if (defs.is_nil) { IO.pure(t) } else {
+		let (path, name, _) := defs.head
+		_ <- IO.print(raw_str_concat([path, " ", name, " ", Cost.show(ids.head)]))
+		report(defs.tail, ids.tail)
+	}
+
+raw core_export_trees := {path, ext} => {
+	let files := [("core/primitives.disp", true), ("core/eff.disp", true), ("core/sym_machine.disp", true), ("core/kernel.disp", false)]
+	let sources := if (ext) { raw_append(files, [("core/power_kernels.disp", false)]) } else { files }
+	defs <- roots(sources, [], [])
+	result <- IO.pack_elf_dag(path, map(defs, {d} => d.snd.snd))
+	if (result.fst != "Ok") { fail("cannot write proof inputs") }
+	else { report(defs, result.snd.snd) }
+}

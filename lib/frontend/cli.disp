@@ -30,6 +30,7 @@ raw open use raw "../tools/doc_lint.disp"
 raw open use raw "../tools/lint.disp"
 raw open use raw "../tools/inlays.disp"
 raw open use raw "../tools/core_export.disp"
+raw open use raw "../tools/core_trees.disp"
 raw open use raw "../graph/store.disp"
 raw open use raw "../x86/emit.disp"
 raw open use raw "../x86/fo_x86.disp"
@@ -905,7 +906,13 @@ raw cli_main_with_pins := {pins} => {
 			}
 		}
 		else if (cmd == "inlays") { cli_inlays_cmd(rest) }
-		else if (cmd == "core-export") { cli_core_export_cmd(rest, pins) }
+		else if (cmd == "core-export") {
+			if (not(rest.is_nil) && rest.head == "--trees") {
+				if (rest.tail.is_nil || not(rest.tail.tail.is_nil || rest.tail.tail == ["--ext"])) {
+					cli_die(2, "usage: disp core-export --trees FILE [--ext]")
+				} else { core_export_trees(rest.tail.head, not(rest.tail.tail.is_nil)) }
+			} else { cli_core_export_cmd(rest, pins) }
+		}
 		else if (cmd == "wasm-run") { cli_wasm_run_cmd(rest, pins) }
 		else if (cmd == "evolve") { cli_evolve_cmd(rest, false) }
 		else if (cmd == "self-build") { cli_self_build_cmd(rest, pins) }
