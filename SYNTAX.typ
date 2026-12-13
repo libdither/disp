@@ -36,8 +36,9 @@
 #v(0.5em)
 #align(center)[
   Surface grammar and AST of `.disp` source files.\
-  #raw("src/parse.ts") implements the grammar and defines the AST;
-  elaboration and desugaring live in #raw("src/compile.ts") + #raw("src/elab/").
+  The native frontend parses #raw("FrontSyntax") in #raw("lib/frontend/parse.disp").
+  #raw("lib/frontend/desugar.disp") lowers it for #raw("lib/frontend/expr.disp")
+  and #raw("lib/frontend/module.disp").
 ]
 #v(1em)
 
@@ -63,8 +64,8 @@ let x := t   // trailing comments work too
   align: (left, left, left),
   stroke: (x, y) => if y == 0 { (bottom: 0.6pt) } else { none },
   table.header[*Category*][*Pattern / members*][*Example*],
-  [Keyword],     [`use`, `open`, `match`, `if`, `then`, `else` — NOTE: `let` and `test` are *not* keywords; they are ordinary library identifiers (the private-write request decorator in `lib/kernel/surface.disp` and the prelude identity marking equations)],     [`use`],
-  [Identifier],  [`[A-Za-z_][A-Za-z0-9_']*`, excluding keywords and the bare leaf `t`], [`foo_bar`, `x'`, `_priv`],
+  [Contextual words], [`use`, `open`, `match`, `if`, `else`, `let`, `test`, `guard` and `given`. The parser recognizes each in context. A module may also bind the names `let` and `test`.], [`use`],
+  [Identifier],  [`[A-Za-z_][A-Za-z0-9_']*`, excluding the bare leaf `t`], [`foo_bar`, `x'`, `_priv`],
   [Leaf],        [`t` (not followed by an identifier char) or `△`],       [`t`, `△`],
   [String],      [`"..."` (no escape sequences). A `use` argument, or a term: a string literal is the `List` of its codepoint `Nat`s (so `"A"` ≡ `[65]`), giving a deterministic, distinct tree per spelling — used as record/coproduct field-name tags.], [`"lib/foo.disp"`, `"respond"`],
   [Punctuation], [`(`  `)`  `{`  `}`  `[`  `]`  `<`  `>`  `,`  `.`  `=`  `==`  `!=`  `&&`  `||`  `*`  `+`  `<->`  `:`  `::`  `:=`  `:=>`  `;`  `=>`  `->`  `→`  `<-`  `#`], [`{x} => x`, `{A, B : Type} -> A * B <-> B * A`],
@@ -106,65 +107,61 @@ Trailing separators are always allowed.
 
 == Programs, record bodies, and items
 
-A file body and an inline `{ ... }` record value share the same grammar:
-an ordered sequence of *members* separated by `SEMI`. Members come in
-three flavours --- *declarations* (`head? name (: T)? (:= expr)?`, with
-`let`-headed ones private), *equations* (`lhs = rhs`, the test form),
-and `open` imports. At file level `open given { ... }` is a fourth
-spelling, sugar for a run of `given`-headed declarations (the module
-dependency header).
+A file is an ordered sequence of declarations, imports and tests.
+A bare declaration normally exports a binding. A module-level `let`
+keeps it private. The parser recognizes `test lhs = rhs` as an
+assertion. The form `open given { ... }` introduces module parameters.
+The grammar below shows the common forms. See `lib/frontend/parse.disp`
+for the complete item parser, including records, mutual definitions,
+namespaces and raw blocks.
 
 #rule(
   "program",
   "program  ::= recBody",
   "open use \"lib/prelude.disp\"
-id := {A} => {x} => x
-test id(t) = t",
-  note: [A file body is a `recBody`. When loaded via `use`, the file's exported fields become the record's fields. `let`-headed declarations are private; equations and `open` are side-effects.],
+identity_here := {x} => x
+test identity_here(t) = t",
+  note: [A loaded module exposes its exported fields to `use`. The usual `let` keeps a declaration local to the module. Opening a module brings its exports into scope.],
 )
 
 #rule(
   "recBody",
   "recBody  ::= (recMember SEMI)* recMember? SEMI?
 recMember ::= field | let | equation | \"open\" expr | givenBlock   // givenBlock: file level only",
-  "let helper := {x} => x(x)    // private (a `let`-decorated declaration)
-add := fix ({self, n, m} => ...) // exported
-test add(2, 3) = 5              // equation (the `test` marker is the prelude identity)
-open use \"prelude.disp\"     // import",
-  note: [Shared by file bodies and inline `{ ... }` record values. Members are processed in order; later members can reference earlier ones.],
+  "open use \"lib/surface.disp\"
+let helper := {x} => succ(x)
+add_one : Nat -> Nat := {x} => helper(x)
+test add_one(2) = 3",
+  note: [The driver processes members in order so later declarations can reference earlier ones.],
 )
 
 #rule(
   "field",
-  "field    ::= head? IDENT ((\":\" | \"::\") expr)? ((\":=\" | \":=>\") expr (\"by\" expr)?)?
-head     ::= expr        // top-level only; one decorator expression",
-  "true := t
-id : {A : Type} -> A -> A
-   := {A} => {x} => x
-guard(fn_equiv_guard(Nat)) dbl : Nat -> Nat := impl // pointwise-equivalence guard
-guard(equiv_guard) answer : Nat := 3              // direct-equality guard
-guard(g) iface : T                                // interface entry (no value)
-reduce :: (A -> C -> C) -> C -> List(A) -> C := impl // doc annotation (unchecked)
-member :: {x : A} -> List(A) -> Bool :=> any(eq(x))  // ':=>' binds x from the annotation
-rec zip :: {xs : List A, ys : List B} -> List (Pair A B) :=> … (zip (tail xs) (tail ys)) … // self-reference via fix",
-  note: [Exported record member — a *declaration request* (this note is normative; the protocol vocabulary --- `base`, `let`, `sig`, `guard`, `given`, `default_guard` --- lives in `lib/kernel/surface.disp`, and `MODULES.md` describes the idioms). The optional `head` is a request-decorator expression; the declared name is the *last atom* of the pre-`:`/`:=` spine, and head atoms are line-local. At least one of the annotation, the value, or a guard-proposing head must be present (`head IDENT ":" expr` with no value is an interface entry). Heads apply at the top level only; braced record members keep the plain `IDENT (":" expr)? ":=" expr` form. Redefining a name is legal *syntax* (a rebind request mediated by the name's guard); an UNGUARDED duplicate is rejected by the driver, and braced-record duplicates remain parse errors. A `::` annotation is a *doc annotation*: parsed as an expression (structure only), stored on the item as `docType`, and never resolved, compiled, or verified — a comprehension-grade signature, so raw modules may use type vocabulary that is not in scope (the `lib/core/` modules, loaded with `use raw`; `scripts/lint-doc-annotations.ts` lists the `::` left in checked modules). A declaration carries `:` or `::`, not both. `:=>` assigns THROUGH the annotation: the leading run of *named* thin-binder parameters (stopping at the first unnamed arrow) is bound around the body as fat lambdas at parse time, so the value tree is identical to the hand-written `{x, …} => body` and an unnamed-arrow remainder stays point-free; works with either annotation flavor (doc-annotation params need no types), and only the `:` flavor is then checker-verified. `:=>` without an annotation, or without leading named binders, is a parse error. A `rec` head atom immediately before the declared name is RECURSION sugar consumed by the parser (never a request decorator): the value becomes `fix ({NAME} => body)`, so the body refers to the definition by its own name; right-associative binder desugaring makes the tree identical to a hand-written `fix ({self, args…} => …)`. With `:=>`, the annotation's binder GROUPING carries the fixpoint boundary: the LAST named group loops inside the fix and earlier groups become plain outer lambdas (`rec reduce :: {step : …, base : C} -> {xs : List A} -> C :=>` gives `{step, base} => fix ({reduce, xs} => …)` — the partial fixpoint whose recursive calls do not re-pass the invariant params; recursion in the body is then partial application, `reduce (tail xs)`). Group spelling is meaning-free for the checked type (groups desugar to the same nested Pis), so grouping has semantic weight only under `rec`. One group = the full-arity fixpoint. Composes with decorator heads (`let rec …`). A `record` head atom is parser sugar too: `record NAME :: {f1 : T1, …, fn : Tn} -> R` (no value; `R` a plain name) declares the constructor `NAME := {f1, …, fn} => pair(f1, pair(…, fn))` and one accessor per field under its qualified name, `R.fk := {r} => r.snd….fst` (the last field without the `.fst`; one field is the value itself). Each accessor is annotated `R -> Tk` in the declaration's flavor: checked under `record NAME : …`, a doc annotation under `::`. The field names live only in scope, never in the tree, so the trees are exactly the hand-written ones (`lib/tests/record.test.disp`). A `data` top-level declaration `data NAME(P1 : Type, …) := C1(f1 : T1, …) | C2(…)` (type parameters, field names, and leading `|` are optional; variants may span lines) desugars through the scope vocabulary (`ADT`, `Implicit`, `pair`, `tree_eq`, `pair_fst`, `pair_snd`) into: `NAME` (an `ADT` type carrying pre-proved covering cases with zero `derive_cases` overhead), each checked constructor `Ck` building `pair("Ck", payload)` (matching `match` and `if let` layouts), and a checked eliminator `NAME_elim(x, on_C1, …)`. `R.fk` names an accessor directly; `x.fk` and a bare `fk` resolve to it when it is the only `fk` in scope, and otherwise by `x`'s type as its annotations give it: a `:=>` parameter's type from the `::` annotation, a lambda parameter's `: T`, a block `let` whose value's type is known, or the declared type of a field read on the way (`l.to.x`). Annotations are never checked, so the type only breaks a tie: when it names no record with the field, a function of that name wins, and a tie nothing breaks is an error (`src/elab/fields.ts`). Without `rec`, the defined name inside a body keeps its usual meaning (the previous binding, per the rebind protocol) — recursion is declared, never inferred. `rec` requires a value. Disambiguation: a newline-crossing expression never consumes a line whose bracket-depth-0 tokens reach `:`, `::`, or `:=` (`isDeclStart`) — bare top-level colons cannot occur mid-expression, so declarations always win.],
+  "field    ::= (\"guard\" \"(\" expr \")\")? \"rec\"? IDENT annotation? assign expr (\"by\" expr)?
+annotation ::= (\":\" | \"::\") expr
+assign     ::= \":=\" | \":=>\"",
+  "open use \"lib/surface.disp\"
+open use raw \"lib/guards.disp\"
+guard(freeze) answer : Nat := 3
+inc : {n : Nat} -> Nat :=> succ(n)
+twice :: {n : Nat} -> Nat :=> inc(inc(n))",
+  note: [A bare declaration requests an exported binding. The incumbent guard controls a reassignment, including one introduced by opening a module. The checker verifies the value the guard actually installs. See `lib/surface_core.disp` for the request vocabulary and `test/guards.cases` for accepted and rejected requests.
+
+  In a checked module, `:` requests verification. A trailing `by` supplies an explicit proof for that request. The `::` form records an unchecked annotation that can guide field resolution. `:=>` binds the leading named parameters of the annotation around the body. With `rec`, the final named group is recursive and earlier groups stay outside the fixed point.],
 )
 
 #rule(
   "let",
-  "let      ::= \"let\" IDENT (\":\" expr)? \":=\" expr    // = field with head `let`",
-  "let K := {x} => {y} => x
-let id : {A : Type} -> A -> A
-       := {A} => {x} => x",
-  note: [Private name binding; visible to subsequent members but NOT exported. At the top level this is *not its own production*: `let` is an ordinary identifier, so `let x := e` parses by the `field` rule as a decorated declaration whose head is `let` — the private-write request decorator defined in `lib/kernel/surface.disp` (setting `private := true`). The elaborator's fast path mirrors that value while `let` is unbound (bootstrap files before the kernel) or pristine; *shadowing `let` changes what the shadowing scope's `let`s mean* (the shadowing decorator runs on each request). Inside braces, `let` remains a lexical binding form recognized structurally (a value cannot introduce a lexical binder): in a block it desugars to `App(Binder, body)`. The legacy `let x = e` spelling was removed (a targeted parse error points to `:=`; `=` is the equation operator).],
+  "let      ::= \"let\" \"rec\"? IDENT annotation? assign expr (\"by\" expr)?",
+  "let local_id := {x} => x",
+  note: [A module-level `let` normally makes its binding private. The parser emits a `Let` item. The module elaborator handles the original private-write operation directly and calls a shadowing decorator when present. A block-local `let` introduces a lexical binding.],
 )
 
 #rule(
   "equation (tests)",
-  "equation ::= expr \"=\" expr",
-  "test ({x} => x)(t) = t
-test pred(two) = one",
-  note: [Compile-time assertion: both sides must elaborate to hash-cons-equal trees. There is no `test` keyword — the conventional `test` prefix is the *prelude identity* (`test : Tree -> Tree := {x} => x`), so `test lhs` ≡ `lhs` and the marker is style, not syntax. While `test` is unbound or pristine the elaborator peels the marker before compiling (identical semantics, and it restores the true application head so named-argument calls in the lhs resolve); a scope that shadows `test` has its marker-written equations preprocessed by the shadowing value. The lhs must be a *compound* expression (application, projection, …): a bare-name lhs like `x = 5` is rejected as an almost-certain `:=` typo, which in practice keeps every equation marker-led. The `=` must be reachable on the lhs's opening line for the next-item lookahead (`isEquationStart`) — bracketed sub-expressions may span lines freely; keyword-led lhs (`if`/`match` at depth 0) must be parenthesized.],
+  "equation ::= \"test\" expr \"=\" expr",
+  "test ({x} => x)(t) = t",
+  note: [The parser emits a `Test` item. In a module with the usual `test` binding, or none, the elaborator evaluates both sides directly. A shadowing `test` is applied to the left side first. The test compares trees by structure. A shared handle establishes equality immediately, but different handles may denote equal trees.],
 )
 
 #rule(
@@ -175,7 +172,7 @@ givenEntry ::= IDENT \":\" lineExpr (\":=\" lineExpr)?",
   add : Nat -> Nat -> Nat
   start : Nat := 0
 }",
-  note: [The module-dependency header (MODULES.md). Pure sugar: each entry desugars to the line form `given add : Nat -> Nat -> Nat`, a `field` whose head is the library value `given` (the param-request decorator in `lib/kernel/surface.disp`), so ordering, fills, and driver semantics are those of the per-name declarations. `given` is not a keyword: after `open` it is matched structurally, and `open given` without a following `{` parses as a plain `open` of the expression `given`; once the `{` is seen the form is committed and a malformed entry is a parse error. Entry types and defaults are line-local expressions (parenthesize to span lines). A dependency needs a type annotation; `:= d` supplies an optional default fill. Fills come from the use site (`use \"f\" { add := my_add }`); the line form still parses and remains the substrate.],
+  note: [Each entry becomes a `Given` item. The module loader checks the supplied value or the default against its declared type. See `test/modules.cases` and `lib/frontend/module.disp`.],
 )
 
 == Expressions
@@ -219,7 +216,7 @@ f { x := a, y := b }           // named call (any order; == f(a, b))
 f { x := a }                   // omitted args default / partial-apply",
   note: [Application is written with a call, `f(a, b)`, a postfix on the atom (see `atom`). `f(a, b)` and `f(a)(b)` are the same tree, and a function given too few arguments is a partial application. A space between a function and its argument is a parse error, so `f x`, `f (x)` and `f [x]` are all rejected. The only spaced forms left are not application: a declaration's decorator (`guard(g) NAME := v`), the test marker (`test f(x) = y`), and the fixed keywords.
 
-  *Calling convention (named / default / reorderable arguments).* A brace call `f r`, where `r` is a `recValue`, is a *named call* when `f` has a tracked parameter signature (it is bound to a leading lambda — the rewrite lives in `src/elab/sugar.ts`) AND every field of `r` names one of `f`'s parameters. Then `r`'s fields are matched to parameters *by name* (any order), omitted parameters fall back to their `:= default`, and a missing-without-default parameter makes the call a *partial application* (the result is a function awaiting it). The whole thing rewrites at elaboration time to the canonical positional call, so `f { x := a, y := b }`, `f { y := b, x := a }` and `f(a, b)` are the *same tree* (conversion is O(1) hash-cons identity). Otherwise — `f`'s untracked, or `r`'s field names are not all parameters (e.g. a record-domain function `{r} => r.x` applied to `{ x := … }`) — `f r` is *ordinary* application with `r` passed as a record value.],
+  *Calling convention (named / default / reorderable arguments).* A brace call `f r`, where `r` is a `recValue`, is a *named call* when `f` has a tracked parameter signature (it is bound to a leading lambda — the rewrite lives in `lib/frontend/expr.disp`) AND every field of `r` names one of `f`'s parameters. Then `r`'s fields are matched to parameters *by name* (any order), omitted parameters fall back to their `:= default`, and a missing-without-default parameter makes the call a *partial application* (the result is a function awaiting it). The whole thing rewrites at elaboration time to the canonical positional call, so `f { x := a, y := b }`, `f { y := b, x := a }` and `f(a, b)` are the *same tree* (conversion is O(1) hash-cons identity). Otherwise — `f`'s untracked, or `r`'s field names are not all parameters (e.g. a record-domain function `{r} => r.x` applied to `{ x := … }`) — `f r` is *ordinary* application with `r` passed as a record value.],
 )
 
 #rule(
@@ -276,7 +273,7 @@ xs[1]                          // index (glued bracket)
 < dot, line : Nat, box : [Nat, Nat] >   // coproductType: 0, 1 and 2 slots
 use \"../prelude.disp\"        // loads file, yields the module tuple { record, typ }
 point.x.fst                    // chained projection",
-  note: [`atom`'s postfix `.IDENT` binds tighter than application: `f.a(b)` is `(f.a)(b)`. A `(` GLUED to the chain (no space, like `idx[`) is a CALL argument list: `x.f(a, b)` applies a then b to `x.f` and stays postfix-chainable (`Trees.as_items.bounded(50).s_filter(Bool).s_take(5).s_items`); `x.f()` adds no arguments; a spaced `f (a)` is a parse error. A brace call `f{a := 1}` is a link in the same chain, as tight as `.` and a glued call, so the chain continues after it: `f{a := 1}.x` is `(f{a := 1}).x`, and `f{a := 1}(b)` applies `b` to the call's result. Projection resolves in order (src/elab/expr.ts): `.fst`/`.snd` are pair projections (the `elab_settings` target, else the prelude's raw `pair_fst`/`pair_snd` — so they work in raw scopes); `Type.field` and `x.field` resolve qualified or type-directed `record` accessors (`src/elab/fields.ts`); a statically-known module/record field collapses at compile time; a scope binding `dot` owns projection (`r.x` ⇒ `dot "x" r`); otherwise a field naming a MODULE-SCOPE binding is a method call (UFCS) — `x.f args` ⇒ `f x args`, resolved through module scope only, never local binder params — and the final fallback is the runtime cut `x (acc f)`. `(e : T)` is the inline verified type ascription outside a `let` or record field: when `as` is in scope (through the scope vocabulary), `(e : T)` compiles to `as(T, e)` (runtime identity that checks `e : T` once and abstracts calls at `T`); in raw/kernel-less scopes where `as` is absent it erases to `e`. `use STRING` loads and elaborates the referenced file; in the promoted kernel (`lib/kernel/surface.disp`), annotated exports auto-verify via `check_module` returning `true` (or a failure list), while in `archive/live-kernel/` (where `Record` is in scope) `use` yields a *module tuple* `{ record, typ }` verified as `param_apply (use f).typ (use f).record = Ok true` (gradual: unannotated exports are absent from `typ`). `open use f` splices the *values* into scope (the export metadata), independent of this value. (When `Record` isn't in scope, `use` falls back to the bare value record.) `if c then a else b` is the boolean conditional: it desugars to the prelude `cond` (`cond c a b`, a triage-driven select-then-apply — the case table applied to the raw-shape bool, TYPE_THEORY §2.7), with each branch closed over the free vars the two share so only the taken branch is forced (and recursive bodies dodge the eager compile-time K-reduction). `then`/`else` (keywords) bound the first two parts; the else body's tail is mode-sensitive (multi-line `matchExpr` vs newline-terminated). `else if …` chains right-associatively. `match` is now exclusively the *coproduct* cut: arms `Ctor binder* => body` where the constructor name is the tag *by spelling* (a string), desugaring to the §2.6 cut `(prod (pair [\"Ctor\"…] [handlers…])) c` (needs `prod` in scope). (The old boolean `match { true/false }` surface was removed.) A `_` constructor is the wildcard/default arm (its handler is appended past the names, so an unmatched tag falls to it). Multiple binders destructure a right-nested-pair payload (`Ctor a b c` ⇔ `inj \"Ctor\" (pair a (pair b c))`). Each arm body is `matchExpr`, which can span multiple lines — it stops before the next arm pattern. The annotated form `match c : M { arms }` hands the arms to the matcher `M` as a named record, `(M arms) c`, in place of the `prod` cut (e.g. `archive/live-kernel/`'s `case_of T B`). Branches of an `if` may be braced, `if c { a } else { b }`, with `else if` chaining; a braced branch is a block. `if let Tag b1 … bn = e` tests a variant and binds its payload: it desugars to `if (tree_eq (pair_fst e) "Tag")`, with the binders destructuring `pair_snd e` exactly as a `match` arm does, and takes either branch form. A `[` glued to the chain is an *index*: with a literal index, `xs[2]` unrolls to the projection chain `pair_fst (pair_snd (pair_snd xs))`; a computed index `xs[k]` applies the scope's `idx`. `use raw STRING` loads a file's values only: its annotations and `given`s are neither compiled nor verified, which is how files are opened where the kernel is not in scope (the raw prelude, the stream layer).],
+  note: [`atom`'s postfix `.IDENT` binds tighter than application: `f.a(b)` is `(f.a)(b)`. A `(` GLUED to the chain (no space, like `idx[`) is a CALL argument list: `x.f(a, b)` applies a then b to `x.f` and stays postfix-chainable (`Trees.as_items.bounded(50).s_filter(Bool).s_take(5).s_items`); `x.f()` adds no arguments; a spaced `f (a)` is a parse error. A brace call `f{a := 1}` is a link in the same chain, as tight as `.` and a glued call, so the chain continues after it: `f{a := 1}.x` is `(f{a := 1}).x`, and `f{a := 1}(b)` applies `b` to the call's result. Projection resolves in order (lib/frontend/expr.disp): `.fst`/`.snd` are pair projections (the `elab_settings` target, else the prelude's raw `pair_fst`/`pair_snd` — so they work in raw scopes); `Type.field` and `x.field` resolve qualified or type-directed `record` accessors (`lib/frontend/fields.disp`); a statically-known module/record field collapses at compile time; a scope binding `dot` owns projection (`r.x` ⇒ `dot "x" r`); otherwise a field naming a MODULE-SCOPE binding is a method call (UFCS) — `x.f args` ⇒ `f x args`, resolved through module scope only, never local binder params — and the final fallback is the runtime cut `x (acc f)`. `(e : T)` is the inline verified type ascription outside a `let` or record field: when `as` is in scope (through the scope vocabulary), `(e : T)` compiles to `as(T, e)` (runtime identity that checks `e : T` once and abstracts calls at `T`); in raw/kernel-less scopes where `as` is absent it erases to `e`. `use STRING` loads and elaborates the referenced file; the native loader verifies checked declarations via `check_module_eff`, while in `archive/live-kernel/` (where `Record` is in scope) `use` yields a *module tuple* `{ record, typ }` verified as `param_apply (use f).typ (use f).record = Ok true` (gradual: unannotated exports are absent from `typ`). `open use f` splices the *values* into scope (the export metadata), independent of this value. (When `Record` isn't in scope, `use` falls back to the bare value record.) `if c then a else b` is the boolean conditional: it desugars to the prelude `cond` (`cond c a b`, a triage-driven select-then-apply — the case table applied to the raw-shape bool, TYPE_THEORY §2.7), with each branch closed over the free vars the two share so only the taken branch is forced (and recursive bodies dodge the eager compile-time K-reduction). `then`/`else` (keywords) bound the first two parts; the else body's tail is mode-sensitive (multi-line `matchExpr` vs newline-terminated). `else if …` chains right-associatively. `match` is now exclusively the *coproduct* cut: arms `Ctor binder* => body` where the constructor name is the tag *by spelling* (a string), desugaring to the §2.6 cut `(prod (pair [\"Ctor\"…] [handlers…])) c` (needs `prod` in scope). (The old boolean `match { true/false }` surface was removed.) A `_` constructor is the wildcard/default arm (its handler is appended past the names, so an unmatched tag falls to it). Multiple binders destructure a right-nested-pair payload (`Ctor a b c` ⇔ `inj \"Ctor\" (pair a (pair b c))`). Each arm body is `matchExpr`, which can span multiple lines — it stops before the next arm pattern. The annotated form `match c : M { arms }` hands the arms to the matcher `M` as a named record, `(M arms) c`, in place of the `prod` cut (e.g. `archive/live-kernel/`'s `case_of T B`). Branches of an `if` may be braced, `if c { a } else { b }`, with `else if` chaining; a braced branch is a block. `if let Tag b1 … bn = e` tests a variant and binds its payload: it desugars to `if (tree_eq (pair_fst e) "Tag")`, with the binders destructuring `pair_snd e` exactly as a `match` arm does, and takes either branch form. A `[` glued to the chain is an *index*: with a literal index, `xs[2]` unrolls to the projection chain `pair_fst (pair_snd (pair_snd xs))`; a computed index `xs[k]` applies the scope's `idx`. `use raw STRING` loads a file's values only: its annotations and `given`s are neither compiled nor verified, which is how files are opened where the kernel is not in scope (the raw prelude, the stream layer).],
 )
 
 The `braced` alternatives are distinguished by member shape. A braced
@@ -302,7 +299,7 @@ arrow declares sequencing intent, so effects-as-values stays intact
 `archive/live-kernel/tests/effect_syntax_proto.test.disp`). A `braced` followed by an
 arrow (`->` or `=>`) is reparsed as a `binder`: `{x : A}` alone is a
 recType; `{x : A} -> B` and `{x} => e` are binders. The empty `{}` is a 0-field recValue
-(Church unit; the record encoding lives in `src/elab/`). Duplicate
+(Church unit; the record encoding lives in `lib/frontend/expr.disp`). Duplicate
 field names in recValues and recTypes are rejected.
 
 A `coproductType` `< Tag1 : T1, Tag2, … >` is the sum-type (coproduct)
@@ -347,7 +344,7 @@ cases are pinned in `archive/live-kernel/tests/sum_ctors.test.disp`.
 recValue field members may be separated by `,` as well as `SEMI`
 (`;` / newline), so a named call reads as `f { host := "h", port := 8000 }`
 (see § Calling convention under `app`). A recValue desugars to
-`make_record names payloads` (in `lib/kernel/surface.disp`, `pair(names, vals)`
+`make_record names payloads` (in `lib/surface_core.disp`, `pair(names, vals)`
 read via `field`; `archive/live-kernel/`'s `make_record` additionally sorted
 fields by name).
 
@@ -458,7 +455,10 @@ parser accepts today.
 
 = Abstract syntax tree
 
-The parser produces a single AST, defined in #raw("src/parse.ts").
+The following notation describes the roles of the syntax nodes. For the exact
+tagged tree shapes before and after lowering, see `lib/frontend/parse.disp`
+and `lib/frontend/desugar.disp`. For example, the parser emits `Arrow` for
+a plain function type and `List` for a list literal.
 
 ```
 Expr ::= Leaf | Num | Str | Var | Hole | App | Binder | Index | Ann | Proj
@@ -500,18 +500,17 @@ Program  { members: RecMember[] }
 
 - `RecType` is a separate node. A binder always has a non-null `body`;
   params may have null name (`_`) or null type (inferred).
-- An `array` has no node of its own: it parses straight to the cons chain
+- A list literal lowers to the cons chain
   of `App`/`Leaf` it denotes. `if let` has none either: the parser rewrites
   it to an `If` under a lambda.
-- `A -> B` parses to `Binder([{name: null, type: A}], B)`; there is no
-  dedicated `Arrow` node.
+- `A -> B` describes a binder with an unnamed parameter of type `A` and result `B`.
 - `(e)` produces the same node as `e`; `(e : T)` produces
   `Ann { expr: e, type: T }`.
 - Dependent scoping (later params / fields referring to earlier ones) is
   *not* encoded in AST structure. It arises from compilation walking
   `params` / `members` in order and extending the context.
 - `Var.name` references either a compiled scope entry or a binder
-  variable to be abstracted. Name resolution happens in `src/compile.ts`.
+  variable to be abstracted. Name resolution happens in `lib/frontend/expr.disp`.
 
 == Export semantics
 
@@ -524,44 +523,40 @@ A `recBody` (file or inline `{ ... }`) distinguishes *exported* and
   inset: (x: 6pt, y: 4pt),
   table.header[*Member kind*][*Visibility*],
   [`name := expr`],       [*Exported* --- becomes a field of the enclosing record],
-  [`let name := expr`],   [*Private* --- in scope for subsequent members, not exported (the `let` head marks the request private)],
-  [`test lhs = rhs`],     [Side-effect: equation discharged at compile time],
-  [`open expr`],          [Side-effect: brings record fields into scope as private bindings],
+  [`let name := expr`],   [*Private* under the usual `let` binding],
+  [`test lhs = rhs`],     [Records an equality check],
+  [`open expr`],          [Brings record fields into scope],
 )
 
-When a file is loaded via `use`, a file with at least one exported
-`field` member exports only those fields; `let`-headed declarations,
-equations, and names imported via `open` are local to the file. A file
-that exports *nothing of its own* (e.g. the kernel barrel, which is
-pure `open`s) re-exports what it opens — the barrel rule. (The old
-legacy mode where fieldless files exported their top-level lets is
-gone: `let` marks the write private everywhere.)
+A file with its own exported declarations exports those fields.
+A file with no `Def`, `GuardDef` or `Export` items re-exports what
+it opens. In either case, private bindings stay local.
 
 == What the elaborator sees
 
-The compiler driver walks the surface AST top-to-bottom and calls the
-backend elaborator on each complete expression. By the time the
-elaborator sees any sub-expression, the statement-kind surface
-nodes (`Let`, `Test`, `Open`, `Field`, `Program`) have been processed
-away, and every `Use` has been replaced by the `RecValue` it yielded.
-The elaborator consumes only the expression kinds
-`Leaf | Num | Str | Var | Hole | App | Binder | Index | Ann | Proj | RecType | SumType | RecValue | If | Match`.
+The module driver in `lib/frontend/module.disp` walks the items in
+order. When it needs an import or a verification result, the loader
+resolves the request before the driver continues. Expression elaboration
+uses the bindings, types and field owners available at that point.
 
-Each non-core node's parser-time behavior, in one line:
+A record declaration expands to a constructor and field accessors.
+`lib/frontend/fields.disp` resolves a projection using the receiver and
+available field names. An unchecked annotation can guide this choice
+without supplying a proof. An unresolved tie between records is an error.
 
 #table(
   columns: (auto, 1fr),
   stroke: (x, y) => if y == 0 { (bottom: 0.6pt) } else { none },
   inset: (x: 6pt, y: 4pt),
-  table.header[*Node*][*Parser-time behavior*],
+  table.header[*Node*][*Elaboration*],
   [`Field { name, type, value }`],
     [compiles `value`, binds `name` in scope, and records as an exported `Def` in the output.],
   [`Let { name, type, body }`],
-    [(braced form; at the top level a `let` arrives as a `Field` with head `let`) binds `name` in the surrounding scope; body is rewritten as `Ann(body, type)` if typed. Within a Block, produces the equivalent shape `App(Binder([{name}], rest), body')`. Not exported.],
+    [binds a private name in the module or a lexical variable in a block.],
   [`Use { path }`],
-    [recursively parses and elaborates the referenced file (firing its tests as a side effect), then replaces itself with a `RecValue` whose fields are the file's exported `field` members. Cycles are parse-time errors.],
+    [loads a module and exposes its exports. The loader reports import cycles.],
   [`Test { lhs, rhs }`],
-    [(produced by the equation item) peels a pristine/unbound `test` marker off `lhs`, calls the elaborator on both sides in the current scope, then asserts hash-cons equality of the resulting trees. Fails as a compile error.],
+    [evaluates the two sides in the current scope and records the pair for comparison.],
   [`Open { expr }`],
     [resolves `expr` as a record and brings each field into scope. Private in field-export files; re-exported only in pure-open barrel files (a file with no exported fields of its own).],
   [`Block { members, trailing }`],
@@ -570,7 +565,6 @@ Each non-core node's parser-time behavior, in one line:
     [the root node. The driver iterates `members` in order, emitting each exported `Field`'s tree and discharging each `Test`.],
 )
 
-The full parse / elaborate / emit pipeline, name resolution, `let`
-desugaring, record encoding, and error reporting live in the host
-elaborator (`src/parse.ts`, `src/compile.ts` + `src/elab/`); the retired
-`COMPILATION.typ` spec is in git history.
+The native driver in `lib/frontend/cli.disp` uses the loader in
+`lib/frontend/loader.disp`. The parser, expression elaborator and module
+driver have executable examples in `lib/frontend/*.test.disp`.
