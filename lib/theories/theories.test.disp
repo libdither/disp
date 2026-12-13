@@ -48,6 +48,16 @@ test check_eff(H_IND, Fn(Nat, Nat), dbl_t, pf_dbl_tac) = true
 
 // ---- 2. Auto Symbolic Cert-Generator (`auto.disp`) ----
 
+// The newest signature loses the result predicate. Search must retry the
+// older one when the continuation needs Nat and respect explicit selection.
+let rec copy_nat := {n} => if (is_zero(n)) { zero } else { succ(copy_nat(nat_pred(n))) }
+test b_check_module(4, 2048, [
+	pair("precise", pair(Fn(Nat, Nat), copy_nat)),
+	pair("general", pair(Fn(Nat, Any), copy_nat)),
+	pair("infer", pair(Fn(Nat, Nat), {n} => succ(copy_nat(n)))),
+	pair("select", pair(Fn(Nat, Nat), {n} => succ(b_as(Fn(Nat, Nat), copy_nat)(n))))
+]) = true
+
 test b_check(4, 2048, Nat, 3) = true
 test b_check(4, 2048, Eq(2, 2), t) = true
 test b_check(4, 2048, Pair(Nat, Bool), pair(1, true)) = true

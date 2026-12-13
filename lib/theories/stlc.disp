@@ -218,7 +218,8 @@ raw let rec emit_stlc := {gamma, syms, next, term, ty} =>
 									if (is_stem(pfa)) {
 										let fv := env_nth(syms, fi)
 										let av := stlc_sym_val(syms, arg)
-										t(ProofOp.Pi_App(fv, av, 128, stem_child(pfa)).with_k(ProofOp.Pure_Check(256)))
+										let sig := pair(v_conc(stlc_ty(dom)), v_conc(pair(t, stlc_ty(cod))))
+										t(ProofOp.Pi_App(fv, sig, av, 128, stem_child(pfa)).with_k(ProofOp.Pure_Check(256)))
 									}
 									else { t }
 								}

@@ -83,7 +83,7 @@ export function serializeScopeEntry(
     const field = entry.fieldExports?.[i]
     if (field && !modules.has(field.certificate)) modules.set(field.certificate, putT(field.certificate()))
     exports.push({
-      ...(field ? { checked: { module: modules.get(field.certificate)!, index: field.index } } : {}),
+      ...(field ? { checked: { module: modules.get(field.certificate)!, index: field.index, uses: field.uses } } : {}),
       name,
       treeId,
       typeId,
@@ -142,14 +142,14 @@ export function hydrateScopeEntry(
     fields.push(ex.name)
     fieldTrees.push(ft)
     if (ex.checked) {
-      const { module, index } = ex.checked
+      const { module, index, uses } = ex.checked
       if (!modules.has(module)) {
         const cert = load(module)
         if (cert === null) return null
         registerVerifiedRoots(session, [cert])
         modules.set(module, () => cert)
       }
-      fieldExports.push({ certificate: modules.get(module)!, index })
+      fieldExports.push({ certificate: modules.get(module)!, index, uses })
     } else {
       fieldExports.push(undefined)
     }

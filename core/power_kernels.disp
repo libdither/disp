@@ -253,7 +253,7 @@ ext_groth_form := {go, ctx, U_v, vv, k} =>
 
 /// Tier 1 (Unconditional): Palmgren's Super-Universe (`SubUniv(A, B)` & `SuperUniv`)
 step_super := {go, frame} => {
-	let (_branch, ctx, goal, op, k) := frame
+	let (ctx, goal, op, k) := frame
 	if (is_fork(op)) {
 		let (sub, steps) := op
 		if let Stem((tv, vv)) = eval_goal(ctx.env, goal, steps) {
@@ -284,7 +284,7 @@ step_super := {go, frame} => {
 
 /// Tier 2 (Unconditional): Setzer's Predicative Mahlo Universe (`SubMahlo(F)` & `Mahlo`, KPM)
 step_mahlo := {go, frame} => {
-	let (_branch, ctx, goal, op, k) := frame
+	let (ctx, goal, op, k) := frame
 	if (is_fork(op)) {
 		let (sub, arg) := op
 		let steps := if (sub == SUB_OP_CLOSE && is_fork(arg)) { arg.fst } else { arg }
@@ -323,7 +323,7 @@ step_mahlo := {go, frame} => {
 
 /// Tier 3 (Unconditional): Rathjen's Pi_3-Reflecting Predicative Universe (`Pi3Univ`, KP + Pi_3-Ref)
 step_pi3 := {go, frame} => {
-	let (_branch, ctx, goal, op, k) := frame
+	let (ctx, goal, op, k) := frame
 	if (is_fork(op)) {
 		let (sub, steps) := op
 		if let Stem((tv, vv)) = eval_goal(ctx.env, goal, steps) {
@@ -351,7 +351,7 @@ step_pi3 := {go, frame} => {
 
 /// Tier 4 (Unconditional): Impredicative `IProp` (System F_w / Z_2, real polymorphism & dependent Pi)
 step_impred := {go, frame} => {
-	let (_branch, ctx, goal, op, k) := frame
+	let (ctx, goal, op, k) := frame
 	if (is_fork(op)) {
 		let (sub, steps) := op
 		if let Stem((tv, vv)) = eval_goal(ctx.env, goal, steps) {
@@ -402,7 +402,7 @@ step_impred := {go, frame} => {
 
 /// Tier 5 (Relative to `OmegaInaccModel` / `κ_ω`): Classical LEM + omega Set-Universes (ZFC + {I_n})
 step_classical := {go, frame} => {
-	let (_branch, ctx, goal, op, k) := frame
+	let (ctx, goal, op, k) := frame
 	if (is_fork(op)) {
 		let (sub, steps) := op
 		if let Stem((tv, vv)) = eval_goal(ctx.env, goal, steps) {
@@ -439,7 +439,7 @@ step_classical := {go, frame} => {
 
 /// Tier 6 (Relative to `TGModel`): Tarski-Grothendieck Unbounded Inaccessible Cardinals
 step_tg := {go, frame} => {
-	let (_branch, ctx, goal, op, k) := frame
+	let (ctx, goal, op, k) := frame
 	if (is_fork(op)) {
 		let (sub, steps) := op
 		if let Stem((tv, vv)) = eval_goal(ctx.env, goal, steps) {
@@ -468,7 +468,7 @@ step_tg := {go, frame} => {
 
 /// Tier 7 (Relative to `ClassicalMahloModel`): ZFC + Classical Mahlo Cardinal
 step_lc_mahlo := {go, frame} => {
-	let (_branch, ctx, goal, op, k) := frame
+	let (ctx, goal, op, k) := frame
 	if (is_fork(op)) {
 		let (sub, steps) := op
 		if let Stem((tv, vv)) = eval_goal(ctx.env, goal, steps) {
@@ -490,7 +490,7 @@ step_lc_mahlo := {go, frame} => {
 
 /// Tier 8 (Relative to `MeasurableModel`): ZFC + Measurable Cardinal
 step_meas := {go, frame} => {
-	let (_branch, ctx, goal, op, k) := frame
+	let (ctx, goal, op, k) := frame
 	if (is_fork(op)) {
 		let (sub, steps) := op
 		if let Stem((tv, vv)) = eval_goal(ctx.env, goal, steps) {
@@ -512,7 +512,7 @@ step_meas := {go, frame} => {
 
 /// Tier 9 (Relative to `WoodinModel`): ZFC + Woodin Cardinal
 step_woodin := {go, frame} => {
-	let (_branch, ctx, goal, op, k) := frame
+	let (ctx, goal, op, k) := frame
 	if (is_fork(op)) {
 		let (sub, steps) := op
 		if let Stem((tv, vv)) = eval_goal(ctx.env, goal, steps) {
@@ -534,7 +534,7 @@ step_woodin := {go, frame} => {
 
 /// Tier 10 (Relative to `VopenkaModel`): ZFC + Vopenka's Principle
 step_vopenka := {go, frame} => {
-	let (_branch, ctx, goal, op, k) := frame
+	let (ctx, goal, op, k) := frame
 	if (is_fork(op)) {
 		let (sub, steps) := op
 		if let Stem((tv, vv)) = eval_goal(ctx.env, goal, steps) {
@@ -558,9 +558,12 @@ step_vopenka := {go, frame} => {
 
 /// Core bridge: strips stem-tagged extension layers and delegates core `ProofOp`s to `H_FULL`
 h_ext_core := {go, frame} => {
-	let (branch, ctx, goal, op, k) := frame
+	let (ctx, goal, op, k) := frame
 	if (is_fork(op) && is_stem(op.fst)) { false }
-	else { eff_engine(H_FULL, branch, Req.new(Ctx.new(strip_ext_env(ctx.env), ctx.next), goal, eff_op(op, k))) }
+	else {
+		let pf := eff_op(op, k)
+		eff_engine(H_FULL, pf, Req.new(Ctx.new(strip_ext_env(ctx.env), ctx.next), goal, pf))
+	}
 }
 
 handle_ext := {my_tag, step, h} => {go, frame} => {

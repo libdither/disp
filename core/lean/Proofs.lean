@@ -366,10 +366,10 @@ private theorem module_handler_sound (row : Tree) : SoundHandler (module_handler
         (dispatch_h_sound (proj := proj_univ_m) Ops_univ_step_sound
           (dispatch_h_sound (proj := proj_ind_m) Ops_ind_step_sound
             (dispatch_h_sound (proj := proj_w_m) Ops_w_step_sound h_fail_sound))))
-  intro m n go goM branch ρ env goal op k lt ok h
+  intro m n go goM ρ env goal op k lt ok h
   rcases selT_cases h with ⟨_, hf⟩ | ⟨_, hf⟩
   · exact Tree.noConfusion hf
-  · exact full m n go goM branch ρ env goal op k lt ok hf
+  · exact full m n go goM ρ env goal op k lt ok hf
 
 private theorem when_some {c a : Tree} (h : is_stem_m (selT c a Tree.leaf) = Tree.leaf) :
     c = Tree.leaf ∧ is_stem_m a = Tree.leaf ∧

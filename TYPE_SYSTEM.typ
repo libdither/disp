@@ -40,8 +40,8 @@
 #note[
   *Status.* Specification of Disp's verified algebraic-effect kernel across
   #raw("core/primitives.disp") (79 lines), #raw("core/eff.disp") (175 lines),
-  #raw("core/sym_machine.disp") (485 lines), and #raw("core/kernel.disp") (569 lines),
-  with optional proof-power extensions isolated in #raw("core/power_kernels.disp") (597 lines,
+  #raw("core/sym_machine.disp") (482 lines), and #raw("core/kernel.disp") (569 lines),
+  with optional proof-power extensions isolated in #raw("core/power_kernels.disp") (600 lines,
   never imported by #raw("core/kernel.disp")). Untrusted proof synthesis and user-facing
   tactics live in #raw("lib/theories/{auto,tactics,bidir,cubical,linear,refinement,stlc}.disp");
   surface wiring (`check_module`, `:` hooks, declaration guards, `Path`/`Equiv`) lives in
@@ -144,7 +144,9 @@ decodes any boolean triage `triage(then_v, K(else_v), K(K(else_v)))` (unifying `
 first-order proof continuations (`leaf_k`, `branch2`, `branch3` — zero closure payloads in
 `ProofOp`), prism-lifted open handlers (`handle_prism`, `dispatch_h`). The structural
 interpreter `eff_engine(handler, branch, req)` lives in `core/kernel.disp`. An unpruned goal requires an effect
-operation. The handler gets a continuation restricted to strict subtrees of the
+operation. Its frame carries the context, goal, operation and continuation.
+The extension bridge reconstructs the proof from the operation and continuation
+when delegating to the core. The handler can recurse only on strict subtrees of the
 current proof. A continuation is either the operation’s `k` or a member of its
 pair or triple. A premise stored in the operation must be a left child on its
 right spine. Induction on proof height covers both continuations and premises
@@ -211,7 +213,15 @@ A missing memo entry causes ordinary replay. An invalid index rejects the module
 the obligations for filled givens, checked private definitions and exports.
 After each successful proof, `Ty.assume_verified` adds the closed fact for later
 entries. Raw imports supply no facts. A checked function has the same runtime
-tree as its raw definition. A cut proves its premise in the current context.
+tree as its raw definition. When unfolding a checked export, the importer can
+also use earlier public definitions referenced directly by that export in
+the same module. Private entries stay inside their module.
+
+`PiOp.App` supplies the domain and family of an exact `LPi` assumption.
+The kernel checks membership of the whole signature for the resolved function.
+Two theorems with the same runtime tree can therefore coexist. Search can try
+another signature when the argument or continuation fails, while an explicit
+ascription selects one. A cut proves its premise in the current context.
 For a closed ascription, search resets the case-split depth and continues
 with its remaining work budget.
 Search unfolds ordinary definitions and can use a function signature for an

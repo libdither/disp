@@ -335,7 +335,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        slice: [core, stages]
+        slice: [core, stages-1-2, stages-3-4]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -381,8 +381,8 @@ jobs:
           test/x86-phases-1-4.test.ts
           test/x86-integration.test.ts
           test/x86-self-improve.test.ts
-      - name: x86 CLI, wave2 flywheel, and Stages 1-4 self-improvement suites
-        if: matrix.slice == 'stages'
+      - name: x86 CLI, wave2 flywheel, and Stages 1-2 self-improvement suites
+        if: matrix.slice == 'stages-1-2'
         env:
           DISP_FAST_BUNDLE: require
           DISP_MEMO_CACHE: '0'
@@ -392,6 +392,13 @@ jobs:
           test/x86-wave2-flywheel.test.ts
           test/meta-x86-stage1.test.ts
           test/meta-x86-stage2.test.ts
+      - name: x86 Stages 3-4 self-improvement suites
+        if: matrix.slice == 'stages-3-4'
+        env:
+          DISP_FAST_BUNDLE: require
+          DISP_MEMO_CACHE: '0'
+        run: >-
+          npm test -- --no-file-parallelism
           test/meta-x86-stage3.test.ts
           test/meta-x86-stage4.test.ts
 

@@ -24,7 +24,7 @@ rec reify_eff := {n, e} =>
 				ProofOp.Pure_Cut(_, _, _)     => eff_op(op, reify_eff(n, k(t))),
 				ProofOp.Pure_StepGoal(_, _)   => eff_op(op, reify_eff(n, k(t))),
 				ProofOp.Pi_Check(_)           => eff_op(op, reify_eff(succ(n), k(n))),
-				ProofOp.Pi_App(_, _, _, _)    => eff_op(op, reify_eff(succ(n), k(n))),
+				ProofOp.Pi_App(_, _, _, _, _) => eff_op(op, reify_eff(succ(n), k(n))),
 				ProofOp.Univ_Check(_)         => eff_op(op, t),
 				ProofOp.Ind_Check(_)          => eff_op(op, reify_eff(succ(n), k(n))),
 				ProofOp.Ind_App(_, _, _, _)   => eff_op(op, reify_eff(succ(n), k(n))),
@@ -48,6 +48,8 @@ u_check2    := {steps, p1, p2} => ProofOp.Univ_Check(steps).with_k(pair(p1, p2))
 pi_check    := ProofOp.Pi_Check
 pi_check2   := {steps, p1, p2} => ProofOp.Pi_Check(steps).with_k(pair(p1, p2))
 pi_app      := ProofOp.Pi_App
+fn_sig      := {A, B} => pair(A, v_fork(v_leaf, B))
+nat_sig     := fn_sig(v_conc(Nat), v_conc(Nat))
 ind_check   := ProofOp.Ind_Check
 ind_app     := ProofOp.Ind_App
 ind_lex     := ProofOp.Ind_Lex
@@ -140,8 +142,8 @@ pf_poly_comp := pf_do({
 	g <- pi_check(128)
 	f <- pi_check(128)
 	x <- pi_check(128)
-	fx <- pi_app(v_sym(f), v_sym(x), 64, u_check(64))
-	_gfx <- pi_app(v_sym(g), v_sym(fx), 64, u_check(64))
+	fx <- pi_app(v_sym(f), fn_sig(v_sym(_A), v_sym(_B)), v_sym(x), 64, u_check(64))
+	_gfx <- pi_app(v_sym(g), fn_sig(v_sym(_B), v_sym(_C)), v_sym(fx), 64, u_check(64))
 	u_check(256)
 })
 test chk_base(
@@ -193,7 +195,7 @@ pf_nat_add := pf_do({
 			_ <- p_step_hyp(a, v_conc(Nat), 128)
 			b <- pi_check(64)
 			fn_r <- ind_app(v_conc(nat_add), v_sym(u2), 64, p_check(32))
-			_res <- pi_app(v_sym(fn_r), v_sym(b), 64, p_check(32))
+			_res <- pi_app(v_sym(fn_r), nat_sig, v_sym(b), 64, p_check(32))
 			p_check(256)
 		}
 		else { p_step_hyp(a, v_conc(Nat), 128) }
@@ -205,8 +207,8 @@ test chk_base(Fn(Nat, Fn(Nat, Nat)), nat_add, pf_nat_add) = false
 pf_twice_succ := pf_do({
 	_ <- p_cut(Fn(Nat, Nat), succ, pf_succ)
 	n <- pi_check(32)
-	r1 <- pi_app(v_conc(succ), v_sym(n), 32, p_check(32))
-	_r2 <- pi_app(v_conc(succ), v_sym(r1), 32, p_check(32))
+	r1 <- pi_app(v_conc(succ), nat_sig, v_sym(n), 32, p_check(32))
+	_r2 <- pi_app(v_conc(succ), nat_sig, v_sym(r1), 32, p_check(32))
 	p_check(128)
 })
 test chk_base(Fn(Nat, Nat), {n} => succ(succ(n)), pf_twice_succ) = true
@@ -305,8 +307,8 @@ test check_module_eff(H_FULL, [
 // Cross-entry lemma reuse: later entries reuse earlier verified Pi/Pred/Univ/W bindings WITHOUT `Cut`!
 pf_twice_no_cut := pf_do({
 	n <- pi_check(32)
-	r1 <- pi_app(v_conc(succ), v_sym(n), 32, p_check(32))
-	_r2 <- pi_app(v_conc(succ), v_sym(r1), 32, p_check(32))
+	r1 <- pi_app(v_conc(succ), nat_sig, v_sym(n), 32, p_check(32))
+	_r2 <- pi_app(v_conc(succ), nat_sig, v_sym(r1), 32, p_check(32))
 	p_check(128)
 })
 test check_module_eff(H_FULL, [
@@ -421,7 +423,7 @@ pf_ack := pf_do({
 			bn <- p_split(n)
 			if (bn == 0) {
 				fn_m <- ind_app(v_conc(ack), v_sym(m2), 64, p_check(32))
-				_res <- pi_app(v_sym(fn_m), v_conc(1), 64, p_check(128))
+				_res <- pi_app(v_sym(fn_m), nat_sig, v_conc(1), 64, p_check(128))
 				p_check(256)
 			}
 			else if (bn == 1) { p_step_hyp(n, v_conc(Nat), 128) }
@@ -433,7 +435,7 @@ pf_ack := pf_do({
 					_ <- p_step_hyp(n, v_conc(Nat), 128)
 					inner <- ind_app(v_sym(r0), v_sym(n2), 64, p_check(32))
 					fn_m <- ind_app(v_conc(ack), v_sym(m2), 64, p_check(32))
-					_res <- pi_app(v_sym(fn_m), v_sym(inner), 64, p_check(32))
+					_res <- pi_app(v_sym(fn_m), nat_sig, v_sym(inner), 64, p_check(32))
 					p_check(256)
 				}
 				else { p_step_hyp(n, v_conc(Nat), 128) }
@@ -478,6 +480,21 @@ let lifted_id_pf := pf_do({
 })
 test chk_base(Fn(Nat, Nat), {n} => n, lifted_id_pf) = true
 
+// A single proof tree can have several verified signatures in either order.
+let same := {x} => x
+let identity_entry := {A} => pair("id", pair(Fn(A, A), same))
+let use_identity := {A} => pf_do({
+	x <- pi_check(64)
+	_y <- pi_app(v_conc(same), fn_sig(v_conc(A), v_conc(A)), v_sym(x), 64, p_check(64))
+	p_check(64)
+})
+let nat_id := identity_entry(Nat)
+let bool_id := identity_entry(Bool)
+let id_proofs := [pf_succ, pf_succ, use_identity(Nat), use_identity(Bool)]
+test check_module_eff(H_FULL, [nat_id, bool_id, nat_id, bool_id], id_proofs) = true
+test check_mod(Mod.new(ROW_FULL, nil, [bool_id, nat_id, nat_id, bool_id], id_proofs)) = true
+test check_mod(Mod.new(ROW_FULL, nil, [nat_id, bool_id], [pf_succ, use_identity(Bool)])) = false
+
 // ---- Structural checking, scope and strict evaluation ----
 // The recursive domain is negative. Unpacking it must not provide an
 // unrestricted way to eliminate its second projection at its own domain.
@@ -486,7 +503,7 @@ negative_domain := Sigma(Unit, negative_family)
 test chk_full(Fn(negative_domain, Empty), {_d} => t, pf_do({
 	d <- pi_check(64)
 	parts <- ProofOp.Pure_Unpack(d, 64)
-	_r <- pi_app(v_sym(parts.snd), v_sym(d), 64, p_check(64))
+	_r <- pi_app(v_sym(parts.snd), fn_sig(v_conc(negative_domain), v_conc(Empty)), v_sym(d), 64, p_check(64))
 	p_check(64)
 })) = false
 test chk_full(Empty, t, pf_do({

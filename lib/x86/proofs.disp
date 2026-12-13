@@ -819,7 +819,7 @@ rec x86_mask_eq_refl : {xs : Mask} -> Eq(MaskPCM.eq_mask(xs, xs), true) :=>
 
 /// Two `MaskPCM.cell` resources in a separating conjunction can never alias the same slot (`Eq(i, j) -> Empty`).
 x86_pcm_disjoint_slots : {i : Nat, j : Nat, m : Mask} ->
-	(PCM.star(Mask, MaskPCM.disjoint, MaskPCM.union, MaskPCM.cell(i), MaskPCM.cell(j))).fst(m) -> Eq(i, j) -> Empty :=>
+	(MaskPCM.star(MaskPCM.cell(i), MaskPCM.cell(j))).fst(m) -> Eq(i, j) -> Empty :=>
 	if (i == j) {
 		{h, _eq_ij} => {
 			let (_h1, _h2, _dj, _eqm, cells) := h

@@ -616,10 +616,10 @@ Definition ExtGoOk (U : Tree -> Tree -> Prop) (allowLem : Prop) (N : nat) (goM :
 
 Definition ExtSoundHandler (U : Tree -> Tree -> Prop) (allowLem : Prop)
     (hM : Tree -> (Tree -> Tree) -> Tree -> Tree) : Prop :=
-  forall N go goM branch rho env goal op k,
-    proofSize branch <= N ->
+  forall N go goM rho env goal op k,
+    proofSize (TFork (TFork TLeaf op) k) <= N ->
     ExtGoOk U allowLem N goM ->
-    hM go goM (TFork branch (TFork (TFork env (lenT rho)) (TFork goal (TFork op k)))) = TLeaf ->
+    hM go goM (TFork (TFork env (lenT rho)) (TFork goal (TFork op k))) = TLeaf ->
     ExtGoalOk U allowLem N rho env goal.
 
 Lemma child_ext_sound {U allowLem N k g1 g2 a b}
@@ -636,9 +636,12 @@ Proof.
   induction branch as [| x _ | l il r ir]; intros N bound rho env goal pf hr;
     cbn [eff_engine_m pair_fst_m pair_snd_m triT] in hr; sel_hyp hr hp hr1;
     try (intros mt mv he; exfalso; exact (env_not_pruned (ees_core _ _ _ _ _ he) hp)); try discriminate hr1.
-  sel_hyp_ hr1 hr2.
-  - sel_hyp_ hr2 hh; [| discriminate hh].
-    exact (hs N _ _ (TFork l r) rho env goal _ r bound
+  sel_hyp hr1 heq hr2.
+  - apply tree_eq_inv in heq. subst pf.
+    sel_hyp hr2 hop hh; [| discriminate hh].
+    assert (shape : TFork TLeaf (pair_snd_m l) = l).
+    { destruct l as [|x|[|a|a b] c]; try discriminate hop; reflexivity. }
+    exact (hs N _ _ rho env goal (pair_snd_m l) r ltac:(rewrite shape; exact bound)
       (child_ext_sound (ir _ (size_r bound)) (il _ (size_l bound))) hh).
   - sel_hyp_ hr2 hh; [exact (il N (size_l bound) rho env goal pf hh) | exact (ir N (size_r bound) rho env goal pf hh)].
 Qed.
@@ -661,36 +664,45 @@ Qed.
 
 Lemma h_ext_core_sound {U allowLem} : ExtSoundHandler U allowLem h_ext_core_m.
 Proof.
-  intros N go goM branch rho env goal op k bound _ h M_T M_v hE hST hSv.
+  intros N go goM rho env goal op k bound _ h M_T M_v hE hST hSv.
   sel_hyp_ h hx; [discriminate hx |].
-  assert (hc : eff_engine_m t_H_FULL H_FULL_c1 H_FULL_m branch
-    (TFork (TFork (strip_ext_env_m env) (lenT rho)) (TFork goal (TFork (TFork TLeaf op) k))) = TLeaf).
-  { destruct branch; exact hx. }
-  destruct (eff_engine_sound t_H_FULL H_FULL_c1 H_FULL_m H_FULL_m_sound branch N bound
-    rho (strip_ext_env_m env) goal _ hc M_T M_v (strip_sat (ees_core _ _ _ _ _ hE)) hST hSv)
+  destruct (eff_engine_sound t_H_FULL H_FULL_c1 H_FULL_m H_FULL_m_sound _ N bound
+    rho (strip_ext_env_m env) goal (TFork (TFork TLeaf op) k) hx M_T M_v (strip_sat (ees_core _ _ _ _ _ hE)) hST hSv)
     as [T [t [hRT [hRt hlo]]]].
   exists T, t. exact (conj hRT (conj hRt (EE_Base _ _ _ T t (or_introl hlo)))).
+Qed.
+
+Lemma max_left_mono {n m : nat} (le : n <= m) (k : nat) : Nat.max n k <= Nat.max m k.
+Proof.
+  revert k. induction le as [|m _ ih]; intro k; [apply le_n |].
+  refine (nat_le_trans _ _ _ (ih k) _). clear ih.
+  revert k. induction m as [|m ih]; intros [|k]; cbn.
+  - exact (le_S _ _ (le_n _)).
+  - apply le_n.
+  - exact (le_S _ _ (le_n _)).
+  - apply le_S_both. apply ih.
 Qed.
 
 Lemma handle_ext_sound {U allowLem} {tag : Tree}
   {stepM nextM : Tree -> (Tree -> Tree) -> Tree -> Tree}
   (hs : ExtSoundHandler U allowLem stepM) (hn : ExtSoundHandler U allowLem nextM) :
   ExtSoundHandler U allowLem (fun go goM fr =>
-    selT (selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-           (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-             (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) tag)
+    selT (selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+           (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+             (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) tag)
              (TStem TLeaf))
            (TStem TLeaf))
       (stepM go goM (TFork (pair_fst_m fr) (TFork (pair_fst_m (pair_snd_m fr))
-        (TFork (pair_fst_m (pair_snd_m (pair_snd_m fr)))
-          (TFork (pair_snd_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-            (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))))))
+        (TFork (pair_snd_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+            (pair_snd_m (pair_snd_m (pair_snd_m fr)))))))
       (nextM go goM fr)).
 Proof.
-  intros N go goM branch rho env goal op k hflt hgo h.
+  intros N go goM rho env goal op k hflt hgo h.
   sel_hyp_ h h1.
-  - cbn_p_in h1. exact (hs N go goM branch rho env goal _ k hflt hgo h1).
-  - exact (hn N go goM branch rho env goal op k hflt hgo h1).
+  - cbn_p_in h1. refine (hs N go goM rho env goal (pair_snd_m op) k _ hgo h1).
+    refine (nat_le_trans _ _ _ _ hflt). apply le_S_both. apply max_left_mono. apply le_S_both.
+    destruct op as [|a|a b]; [apply le_n | apply le_S; apply le_n | exact (size_r (l := a) (r := b) (le_n _))].
+  - exact (hn N go goM rho env goal op k hflt hgo h1).
 Qed.
 
 (* ================================================================ *)
@@ -1203,7 +1215,7 @@ Record SuperClosed (U : Tree -> Tree -> Prop) : Prop := mkSuperClosed {
 
 Lemma step_super_sound {U allowLem} (hS : SuperClosed U) : ExtSoundHandler U allowLem step_super_m.
 Proof.
-  intros N go goM branch rho env goal op k _ hgo h M_T M_v hE hST hSv.
+  intros N go goM rho env goal op k _ hgo h M_T M_v hE hST hSv.
   unfold step_super_m in h. cbn_p_in h.
   sel_hyp_ h h0; [| discriminate h0].
   sel_hyp h0 heg h1; [| discriminate h1].
@@ -1265,7 +1277,7 @@ Record MahloClosed (U : Tree -> Tree -> Prop) : Prop := mkMahloClosed {
 
 Lemma step_mahlo_sound {U allowLem} (hM : MahloClosed U) : ExtSoundHandler U allowLem step_mahlo_m.
 Proof.
-  intros N go goM branch rho env goal op k _ hgo h M_T M_v hE hST hSv.
+  intros N go goM rho env goal op k _ hgo h M_T M_v hE hST hSv.
   unfold step_mahlo_m in h. cbn_p_in h.
   sel_hyp_ h h0; [| discriminate h0].
   sel_hyp h0 heg h1; [| discriminate h1].
@@ -1337,7 +1349,7 @@ Record Pi3Closed (U : Tree -> Tree -> Prop) : Prop := mkPi3Closed {
 
 Lemma step_pi3_sound {U allowLem} (hP : Pi3Closed U) : ExtSoundHandler U allowLem step_pi3_m.
 Proof.
-  intros N go goM branch rho env goal op k _ hgo h M_T M_v hE hST hSv.
+  intros N go goM rho env goal op k _ hgo h M_T M_v hE hST hSv.
   unfold step_pi3_m in h. cbn_p_in h.
   sel_hyp_ h h0; [| discriminate h0].
   sel_hyp h0 heg h1; [| discriminate h1].
@@ -1385,7 +1397,7 @@ Record ImpredClosed (U : Tree -> Tree -> Prop) : Prop := mkImpredClosed {
 
 Lemma step_impred_sound {U allowLem} (hI : ImpredClosed U) : ExtSoundHandler U allowLem step_impred_m.
 Proof.
-  intros N go goM branch rho env goal op k _ hgo h M_T M_v hE hST hSv.
+  intros N go goM rho env goal op k _ hgo h M_T M_v hE hST hSv.
   unfold step_impred_m in h. cbn_p_in h.
   sel_hyp_ h h0; [| discriminate h0].
   sel_hyp h0 heg h1; [| discriminate h1].
@@ -1493,7 +1505,7 @@ Qed.
 Lemma step_classical_sound {U allowLem} (hC : ClassicalClosed U allowLem) :
   ExtSoundHandler U allowLem step_classical_m.
 Proof.
-  intros N go goM branch rho env goal op k _ hgo h M_T M_v hE hST hSv.
+  intros N go goM rho env goal op k _ hgo h M_T M_v hE hST hSv.
   unfold step_classical_m in h. cbn_p_in h.
   sel_hyp_ h h0; [| discriminate h0].
   sel_hyp h0 heg h1; [| discriminate h1].
@@ -1565,7 +1577,7 @@ Record TGClosed (U : Tree -> Tree -> Prop) : Prop := mkTGClosed {
 
 Lemma step_tg_sound {U allowLem} (hG : TGClosed U) : ExtSoundHandler U allowLem step_tg_m.
 Proof.
-  intros N go goM branch rho env goal op k _ hgo h M_T M_v hE hST hSv.
+  intros N go goM rho env goal op k _ hgo h M_T M_v hE hST hSv.
   unfold step_tg_m in h. cbn_p_in h.
   sel_hyp_ h h0; [| discriminate h0].
   sel_hyp h0 heg h1; [| discriminate h1].
@@ -1624,7 +1636,7 @@ Record LCUnivClosed (U : Tree -> Tree -> Prop) (tag : nat) (Lower : Tree -> Prop
 Lemma step_lc_mahlo_sound {U allowLem} (hL : LCUnivClosed U 8 IsUptoSet) :
   ExtSoundHandler U allowLem step_lc_mahlo_m.
 Proof.
-  intros N go goM branch rho env goal op k _ hgo h M_T M_v hE hST hSv.
+  intros N go goM rho env goal op k _ hgo h M_T M_v hE hST hSv.
   unfold step_lc_mahlo_m in h. cbn_p_in h.
   sel_hyp_ h h0; [| discriminate h0].
   sel_hyp h0 heg h1; [| discriminate h1].
@@ -1659,7 +1671,7 @@ Qed.
 Lemma step_meas_sound {U allowLem} (hL : LCUnivClosed U 9 IsUptoBigMahlo) :
   ExtSoundHandler U allowLem step_meas_m.
 Proof.
-  intros N go goM branch rho env goal op k _ hgo h M_T M_v hE hST hSv.
+  intros N go goM rho env goal op k _ hgo h M_T M_v hE hST hSv.
   unfold step_meas_m in h. cbn_p_in h.
   sel_hyp_ h h0; [| discriminate h0].
   sel_hyp h0 heg h1; [| discriminate h1].
@@ -1694,7 +1706,7 @@ Qed.
 Lemma step_woodin_sound {U allowLem} (hL : LCUnivClosed U 10 IsUptoMeas) :
   ExtSoundHandler U allowLem step_woodin_m.
 Proof.
-  intros N go goM branch rho env goal op k _ hgo h M_T M_v hE hST hSv.
+  intros N go goM rho env goal op k _ hgo h M_T M_v hE hST hSv.
   unfold step_woodin_m in h. cbn_p_in h.
   sel_hyp_ h h0; [| discriminate h0].
   sel_hyp h0 heg h1; [| discriminate h1].
@@ -1729,7 +1741,7 @@ Qed.
 Lemma step_vopenka_sound {U allowLem} (hL : LCUnivClosed U 11 IsUptoWoodin) :
   ExtSoundHandler U allowLem step_vopenka_m.
 Proof.
-  intros N go goM branch rho env goal op k _ hgo h M_T M_v hE hST hSv.
+  intros N go goM rho env goal op k _ hgo h M_T M_v hE hST hSv.
   unfold step_vopenka_m in h. cbn_p_in h.
   sel_hyp_ h h0; [| discriminate h0].
   sel_hyp h0 heg h1; [| discriminate h1].
@@ -2348,8 +2360,8 @@ Proof.
 Qed.
 
 Lemma H_FULL_m_rejects_stem_op {g : Tree} {f : Tree -> Tree} {fr : Tree}
-  (hs : is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))) = TLeaf)
-  (hst : is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))) = TLeaf)
+  (hs : is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))) = TLeaf)
+  (hst : is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))) = TLeaf)
   (h : H_FULL_m g f fr = TLeaf) : False.
 Proof.
   destruct (is_fork_inv hs) as [op1 [op2 hop]].
@@ -2374,25 +2386,23 @@ Lemma handle_ext_self_mono {tag : nat}
   (hs : forall g1 g2 (f1 f2 : Tree -> Tree), GoLe f1 f2 -> forall fr, stepM g1 f1 fr = TLeaf -> stepM g2 f2 fr = TLeaf)
   (hn : forall g1 g2 (f1 f2 : Tree -> Tree), GoLe f1 f2 -> forall fr, nextM g1 f1 fr = TLeaf -> nextM g2 f2 fr = TLeaf) :
   forall g1 g2 (f1 f2 : Tree -> Tree), GoLe f1 f2 -> forall fr,
-    selT (selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-           (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-             (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree tag))
+    selT (selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+           (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+             (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree tag))
              (TStem TLeaf))
            (TStem TLeaf))
       (stepM g1 f1 (TFork (pair_fst_m fr) (TFork (pair_fst_m (pair_snd_m fr))
-        (TFork (pair_fst_m (pair_snd_m (pair_snd_m fr)))
-          (TFork (pair_snd_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-            (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))))))
+        (TFork (pair_snd_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+            (pair_snd_m (pair_snd_m (pair_snd_m fr)))))))
       (nextM g1 f1 fr) = TLeaf ->
-    selT (selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-           (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-             (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree tag))
+    selT (selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+           (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+             (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree tag))
              (TStem TLeaf))
            (TStem TLeaf))
       (stepM g2 f2 (TFork (pair_fst_m fr) (TFork (pair_fst_m (pair_snd_m fr))
-        (TFork (pair_fst_m (pair_snd_m (pair_snd_m fr)))
-          (TFork (pair_snd_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-            (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))))))
+        (TFork (pair_snd_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+            (pair_snd_m (pair_snd_m (pair_snd_m fr)))))))
       (nextM g2 f2 fr) = TLeaf.
 Proof.
   intros g1 g2 f1 f2 hle fr h.
@@ -2403,22 +2413,21 @@ Lemma handle_ext_lift_mono {tag : nat}
   {stepM nextM : Tree -> (Tree -> Tree) -> Tree -> Tree}
   (hnext_mono : forall g1 g2 (f1 f2 : Tree -> Tree), GoLe f1 f2 -> forall fr, nextM g1 f1 fr = TLeaf -> nextM g2 f2 fr = TLeaf)
   (hnext_rej : forall g f fr,
-    selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-      (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-        (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree tag))
+    selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+      (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+        (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree tag))
         (TStem TLeaf)) (TStem TLeaf) = TLeaf ->
     nextM g f fr = TLeaf -> False) :
   forall g1 g2 (f1 f2 : Tree -> Tree), GoLe f1 f2 -> forall fr,
     nextM g1 f1 fr = TLeaf ->
-    selT (selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-           (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-             (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree tag))
+    selT (selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+           (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+             (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree tag))
              (TStem TLeaf))
            (TStem TLeaf))
       (stepM g2 f2 (TFork (pair_fst_m fr) (TFork (pair_fst_m (pair_snd_m fr))
-        (TFork (pair_fst_m (pair_snd_m (pair_snd_m fr)))
-          (TFork (pair_snd_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-            (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))))))
+        (TFork (pair_snd_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+            (pair_snd_m (pair_snd_m (pair_snd_m fr)))))))
       (nextM g2 f2 fr) = TLeaf.
 Proof.
   intros g1 g2 f1 f2 hle fr h.
@@ -2430,9 +2439,9 @@ Lemma H_SUPER_self_mono : forall g1 g2 (f1 f2 : Tree -> Tree), GoLe f1 f2 -> for
 Proof. unfold H_SUPER_m. refine (handle_ext_self_mono (tag := 0) (fun _ _ _ _ hle fr => step_super_mono hle fr) _). intros _ _ _ _ _ fr h. exact h. Qed.
 
 Lemma H_SUPER_rej {k : nat} (hk : 0 < k) : forall g f fr,
-  selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-    (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-      (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree k))
+  selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+    (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+      (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree k))
       (TStem TLeaf)) (TStem TLeaf) = TLeaf ->
   H_SUPER_m g f fr = TLeaf -> False.
 Proof.
@@ -2447,9 +2456,9 @@ Lemma H_MAHLO_self_mono : forall g1 g2 (f1 f2 : Tree -> Tree), GoLe f1 f2 -> for
 Proof. exact (handle_ext_self_mono (tag := 1) (fun _ _ _ _ hle fr => step_mahlo_mono hle fr) H_SUPER_self_mono). Qed.
 
 Lemma H_MAHLO_rej {k : nat} (hk : 1 < k) : forall g f fr,
-  selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-    (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-      (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree k))
+  selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+    (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+      (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree k))
       (TStem TLeaf)) (TStem TLeaf) = TLeaf ->
   H_MAHLO_m g f fr = TLeaf -> False.
 Proof.
@@ -2463,9 +2472,9 @@ Lemma H_PI3_self_mono : forall g1 g2 (f1 f2 : Tree -> Tree), GoLe f1 f2 -> foral
 Proof. exact (handle_ext_self_mono (tag := 2) (fun _ _ _ _ hle fr => step_pi3_mono hle fr) H_MAHLO_self_mono). Qed.
 
 Lemma H_PI3_rej {k : nat} (hk : 2 < k) : forall g f fr,
-  selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-    (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-      (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree k))
+  selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+    (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+      (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree k))
       (TStem TLeaf)) (TStem TLeaf) = TLeaf ->
   H_PI3_m g f fr = TLeaf -> False.
 Proof.
@@ -2479,9 +2488,9 @@ Lemma H_IMPRED_self_mono : forall g1 g2 (f1 f2 : Tree -> Tree), GoLe f1 f2 -> fo
 Proof. exact (handle_ext_self_mono (tag := 3) (fun _ _ _ _ hle fr => step_impred_mono hle fr) H_PI3_self_mono). Qed.
 
 Lemma H_IMPRED_rej {k : nat} (hk : 3 < k) : forall g f fr,
-  selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-    (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-      (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree k))
+  selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+    (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+      (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree k))
       (TStem TLeaf)) (TStem TLeaf) = TLeaf ->
   H_IMPRED_m g f fr = TLeaf -> False.
 Proof.
@@ -2495,9 +2504,9 @@ Lemma H_CLASSICAL_self_mono : forall g1 g2 (f1 f2 : Tree -> Tree), GoLe f1 f2 ->
 Proof. exact (handle_ext_self_mono (tag := 4) (fun _ _ _ _ hle fr => step_classical_mono hle fr) H_IMPRED_self_mono). Qed.
 
 Lemma H_CLASSICAL_rej {k : nat} (hk : 4 < k) : forall g f fr,
-  selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-    (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-      (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree k))
+  selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+    (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+      (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree k))
       (TStem TLeaf)) (TStem TLeaf) = TLeaf ->
   H_CLASSICAL_m g f fr = TLeaf -> False.
 Proof.
@@ -2511,9 +2520,9 @@ Lemma H_TG_self_mono : forall g1 g2 (f1 f2 : Tree -> Tree), GoLe f1 f2 -> forall
 Proof. exact (handle_ext_self_mono (tag := 5) (fun _ _ _ _ hle fr => step_tg_mono hle fr) H_CLASSICAL_self_mono). Qed.
 
 Lemma H_TG_rej {k : nat} (hk : 5 < k) : forall g f fr,
-  selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-    (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-      (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree k))
+  selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+    (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+      (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree k))
       (TStem TLeaf)) (TStem TLeaf) = TLeaf ->
   H_TG_m g f fr = TLeaf -> False.
 Proof.
@@ -2527,9 +2536,9 @@ Lemma H_LC_MAHLO_self_mono : forall g1 g2 (f1 f2 : Tree -> Tree), GoLe f1 f2 -> 
 Proof. exact (handle_ext_self_mono (tag := 6) (fun _ _ _ _ hle fr => step_lc_mahlo_mono hle fr) H_TG_self_mono). Qed.
 
 Lemma H_LC_MAHLO_rej {k : nat} (hk : 6 < k) : forall g f fr,
-  selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-    (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-      (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree k))
+  selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+    (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+      (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree k))
       (TStem TLeaf)) (TStem TLeaf) = TLeaf ->
   H_LC_MAHLO_m g f fr = TLeaf -> False.
 Proof.
@@ -2543,9 +2552,9 @@ Lemma H_MEAS_self_mono : forall g1 g2 (f1 f2 : Tree -> Tree), GoLe f1 f2 -> fora
 Proof. exact (handle_ext_self_mono (tag := 7) (fun _ _ _ _ hle fr => step_meas_mono hle fr) H_LC_MAHLO_self_mono). Qed.
 
 Lemma H_MEAS_rej {k : nat} (hk : 7 < k) : forall g f fr,
-  selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-    (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-      (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree k))
+  selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+    (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+      (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree k))
       (TStem TLeaf)) (TStem TLeaf) = TLeaf ->
   H_MEAS_m g f fr = TLeaf -> False.
 Proof.
@@ -2559,9 +2568,9 @@ Lemma H_WOODIN_self_mono : forall g1 g2 (f1 f2 : Tree -> Tree), GoLe f1 f2 -> fo
 Proof. exact (handle_ext_self_mono (tag := 8) (fun _ _ _ _ hle fr => step_woodin_mono hle fr) H_MEAS_self_mono). Qed.
 
 Lemma H_WOODIN_rej {k : nat} (hk : 8 < k) : forall g f fr,
-  selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-    (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-      (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree k))
+  selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+    (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+      (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree k))
       (TStem TLeaf)) (TStem TLeaf) = TLeaf ->
   H_WOODIN_m g f fr = TLeaf -> False.
 Proof.
@@ -2590,8 +2599,8 @@ Proof.
     assert (bad : selT (is_fork_m op) (is_stem_m (pair_fst_m op)) (TStem TLeaf) <> TLeaf).
     { intro he. destruct (and_inv he) as [ha hb].
       exact (H_FULL_m_rejects_stem_op
-        (fr := TFork (TFork (TFork TLeaf op) r) (TFork (TFork t_empty_env TLeaf)
-          (TFork (TFork (TFork TLeaf (TStem T)) (TFork TLeaf (TStem v))) (TFork op r)))) ha hb hfull). }
+        (fr := TFork (TFork t_empty_env TLeaf)
+          (TFork (TFork (TFork TLeaf (TStem T)) (TFork TLeaf (TStem v))) (TFork op r))) ha hb hfull). }
     refine (selT_ind (P := fun x => x = TLeaf) (fun hc => _) (fun _ => _)).
     - destruct (and_inv hc) as [ha hb]. exfalso. apply bad. rewrite ha. exact (proj1 (and_inv hb)).
     - rewrite (selT_ne bad). cbn [strip_ext_env_m strip_ext_list_m pair_fst_m pair_snd_m t_empty_env is_fork_m triT selT].

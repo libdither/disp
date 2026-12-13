@@ -84,6 +84,32 @@ result : Nat := seq(le_refl(3), triple(4))`)
   }
 }, 120_000)
 
+it("imports public workers used by a transparent wrapper and diagnoses only the bad root entry", () => {
+  const dir = mkdtempSync(join(tmpdir(), "disp-worker-"))
+  const session = wasmEvalBackend.createSession() as unknown as Session<Tree>
+  try {
+    writeFileSync(join(dir, "workers.disp"), `${surface}
+let privateVal : Nat := 0
+unrelated : Nat := 1
+rec copy : Nat -> Nat := {n} => if (is_zero(n)) { 0 } else { succ(copy(nat_pred(n))) }
+wrapped : Nat -> Nat := {n} => succ(copy(n))
+`)
+    const root = join(dir, "root.disp")
+    const src = `${surface}
+open use "workers.disp"
+good : Nat -> Nat := {n} => wrapped(n)
+`
+    const opts = { session, checkRoot: true, verifyReplay: true }
+    const wrapped = parseProgram('open use "workers.disp"\n', root, { session }).find(d => d.kind === "Def" && d.name === "wrapped")
+    expect(wrapped?.kind === "Def" && wrapped.checkedExport?.uses).toEqual([2])
+    expect(() => parseProgram(src, root, opts)).not.toThrow()
+    expect(() => parseProgram(src + "bad : Empty := t\n", root, opts)).toThrow(/failing entry: bad /)
+  } finally {
+    session.dispose?.()
+    rmSync(dir, { recursive: true, force: true })
+  }
+}, 120_000)
+
 it("rechecks the obligations of guarded replacements in the importing context", () => {
   const dir = mkdtempSync(join(tmpdir(), "disp-guard-"))
   const session = wasmEvalBackend.createSession() as unknown as Session<Tree>
@@ -123,11 +149,12 @@ it("preserves shared certificate identity and field indices across graph snapsho
       frontendName: "disp", raw: false, fillSignature: "",
       entry: {
         fields: ["first", "second"], fieldTrees: [nil, a.stem(nil)],
-        fieldExports: [{ certificate, index: 1 }, { certificate, index: 3 }],
+        fieldExports: [{ certificate, index: 1 }, { certificate, index: 3, uses: [1] }],
       },
     })
     const fields = hydrateScopeEntry(store, b, snapshot)?.fieldExports
     expect(fields?.map(field => field?.index)).toEqual([1, 3])
+    expect(fields?.[1]?.uses).toEqual([1])
     expect(fields?.[0]?.certificate).toBe(fields?.[1]?.certificate)
     expect(fields?.[1]?.certificate()).toBe(b.fork(b.leaf(), b.stem(b.leaf())))
   } finally {

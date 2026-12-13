@@ -247,9 +247,7 @@ impl MaskPCM {
 
 impl StepSep {
 	/// Product base category `Trees.cat x MaskPCM.cat`: stages `(step : Nat, heap : Mask)`
-	// nat_le_refl and slot_excl have identical proof trees. Select the order law here.
-	cat : Cat := Cat.prod(Cat.poset(Nat, le_nat,
-		as({n : Nat} -> Eq(le_nat(n, n), true), nat_le_refl), nat_le_trans), MaskPCM.cat)
+	cat : Cat := Cat.prod(Trees.cat, MaskPCM.cat)
 	lawful : Cat.IsLawful(StepSep.cat) :=
 		pair(
 			{_x, _y, f} => { let (_a, _b) := f; qed },
