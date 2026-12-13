@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Build lean Rust bootstrapper `disp-boot` (zero Cranelift/Wasm/egg/N-API) and bootstrap
-# the standalone zero-libc Linux x86-64 ELF64 `bin/disp-native` compiler binary
-# (`bin/disp` stays the TypeScript-host wrapper until that host is retired).
+# the standalone zero-libc Linux x86-64 ELF64 compiler used by bin/disp.
 #
 # Usage:
 #   ./scripts/bootstrap.sh                    # build boot/disp-boot + bin/disp-native
@@ -17,7 +16,11 @@ VERIFY_FIXPOINT=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    -o|--out) OUT="$2"; shift 2 ;;
+    -o|--out)
+      [[ $# -ge 2 && -n "$2" ]] || { echo "missing output path" >&2; exit 2; }
+      OUT="$2"
+      [[ "$OUT" == */* ]] || OUT="./$OUT"
+      shift 2 ;;
     --verify-fixpoint) VERIFY_FIXPOINT=1; shift ;;
     -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
@@ -27,13 +30,15 @@ done
 run_capped() {
   local mem="$1" secs="$2"
   shift 2
-  if command -v systemd-run >/dev/null 2>&1 && [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+  if [[ -z "${CI:-}" && -n "${XDG_RUNTIME_DIR:-}" ]] && command -v systemd-run >/dev/null 2>&1 &&
+     ! grep -q '/run-[^/]*\.scope$' /proc/self/cgroup && systemd-run --user --scope -q true 2>/dev/null; then
     systemd-run --user --scope -q -p "MemoryMax=$mem" -p MemorySwapMax=1G timeout "$secs" "$@"
   else
     timeout "$secs" "$@"
   fi
 }
 
+INPUTS="$(./scripts/compiler-key.sh)"
 echo "==> [1/2] Building lean Rust disp-boot (release)..."
 TARGET_DIR="${CARGO_TARGET_DIR:-boot/disp-boot/target}"
 run_capped 6G 240 cargo build --locked --release --manifest-path boot/disp-boot/Cargo.toml --target-dir "$TARGET_DIR"
@@ -65,3 +70,8 @@ if [ "$VERIFY_FIXPOINT" -eq 1 ]; then
   chmod +x "$OUT"
   echo "==> Fixpoint verified: Stage-2 == Stage-3 bit-for-bit ($S2_SHA), installed at $OUT"
 fi
+if [[ "$INPUTS" != "$(./scripts/compiler-key.sh)" ]]; then
+  echo "Compiler inputs changed during bootstrap" >&2
+  exit 1
+fi
+printf '%s\n' "$INPUTS" > "$OUT.sources"

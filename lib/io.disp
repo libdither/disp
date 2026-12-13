@@ -1,8 +1,7 @@
 // Cross-platform IO effect combinators + pure Disp-side custom effect evaluators over `Eff`.
 // Pure in-language representation: Disp programs can interpret IO effects directly with
-// `IO.handle`, `IO.run_sandbox`, `IO.handle_trace`, or `IO.handle_replay`, while the native
-// Rust executor (`evaluators/wasm-eval/crate/src/io.rs`) and browser/WASI bridge (`src/io/`)
-// perform the same effects against real OS/browser/replay hosts.
+// `IO.handle`, `IO.run_sandbox`, `IO.handle_trace`, or `IO.handle_replay`, or dispatch effects to the native
+// Linux runtime through the program capability checks in `frontend/program.disp`.
 // Unified across raw bootstrap (`use raw "io.disp"`) and checked user code (`use "io.disp"`).
 // lint-allow-file(no-tree-type, prefer-if-let, no-raw-stem-option, no-bare-leaf)
 open use "surface_core.disp"

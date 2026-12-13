@@ -123,6 +123,46 @@ def main(compiler, tmp):
     assert initial.read_bytes() == compiler.read_bytes()
     evolve("--rollback", error="no parent")
     evolve("--fuel=1", error="need one build")
+    # Create a complete evidence chain independently of the native encoder. Alter
+    # each link and check that a restart or rollback fails before switching pointers.
+    pointer = generations / "compiler-active"
+    base = pointer.read_text()
+    manifest = (generations / base).read_text().splitlines()
+    abi, image, sources, cpu = manifest[:4]
+    assert image == hashlib.sha256(compiler.read_bytes()).hexdigest()
+    trial = [
+        base, image,
+        "training memo disp_lex calls=18 cycles=987654 allocations=127 traps=0",
+        "promoted cost_ns=199 saving_ns=20 expected_uses=10",
+        "build_ns=2", "replay_ns=3 core_ns=2/3",
+    ]
+    for path in ("lib/tools", "lib/flywheel"):
+        trial += [f"profile {path} executions=18/9 hits=9",
+                  f"{path} old/new_ns 100/90 100/90 100/90 100/90 100/90 saving_ns=10"]
+
+    def candidate(rows):
+        evidence = put(generations, "compiler-trial", "\n".join(rows) + "\n")
+        fields = [abi, image, sources, cpu, base, evidence, "--memoize=disp_lex", "--with-optimizer"]
+        return put(generations, "compiler", "\n".join(fields) + "\n"), evidence
+
+    child, evidence = candidate(trial)
+    pointer.write_text(child)
+    assert "active " in evolve("--info")
+    for key in (child, evidence, sources, base):
+        obj = generations / key
+        original = obj.read_bytes()
+        obj.write_bytes(original + b"!")
+        evolve("--rollback", error="corrupt object")
+        assert pointer.read_text() == child
+        obj.write_bytes(original)
+    for index in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9):
+        broken, _ = candidate(trial[:index] + trial[index + 1:])
+        pointer.write_text(broken)
+        evolve("--info", error="unrelated compiler evidence")
+        assert pointer.read_text() == broken
+    pointer.write_text(child)
+    assert "restored " in evolve("--rollback")
+    assert pointer.read_text() == base
     (tmp / "lib/input.disp").write_text("changed")
     evolve("--info", error="source or CPU changed")
     (tmp / "lib/input.disp").write_text("fixture")

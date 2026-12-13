@@ -11,6 +11,7 @@ raw open use raw "generation.disp"
 raw open use raw "elf_audit.disp"
 raw open use raw "compiler_store.disp"
 raw open use raw "policy.disp"
+raw open use raw "evidence.disp"
 
 raw let eff_bind := IO.bind
 raw let myself := "/proc/self/exe"
@@ -44,7 +45,7 @@ raw let rec eligible := {dir, parent, flags, names, views, counters} =>
 		memo <- IO.exists(CompilerStore.rejection(dir, parent, "memo", nm))
 		code <- IO.exists(CompilerStore.rejection(dir, parent, "x86", nm))
 		let cached := if (image_cached(bits) || memo) { "busy" } else { "free" }
-		let compiled := if (raw_mem(flags, raw_append("--x86=", nm)) || code) { "busy" } else { "free" }
+		let compiled := if (raw_mem(Evidence.targets(flags), nm) || code) { "busy" } else { "free" }
 		tail <- eligible(dir, parent, flags, names.tail, views.tail, counters.tail)
 		IO.pure(cons((nm, raw_nat_to_str(image_arity(bits)), calls, cycles, traps, cached, compiled), tail))
 	}
@@ -70,23 +71,13 @@ raw let receipt := {line} => {
 	tag == "verified" || tag == "proposal"
 }
 
-raw let receipt_names := {lines, tag} => {
-	let matching := filter(lines, {line} => fw_split_first(line, 32, []).fst == tag)
-	map(matching, {line} => fw_split_first(fw_split_first(line, 32, []).snd, 32, []).fst)
-}
-
 raw let build := {exe, dest, flags} => {
 	_ <- IO.remove(dest)
 	res <- run(exe, cons("self-build", raw_append(flags, ["-o", dest])))
 	_ <- Archive.check(IO.chmod_exec(dest), "missing successor")
 	hash <- image_digest(dest)
 	let messages := filter(Archive.lines(res.snd.fst), receipt)
-	let opts := map(flags, {s} => fw_split_first(s, 61, []))
-	let names := map(filter(opts, {o} => o.fst == "--x86"), {o} => o.snd)
-	let verified := receipt_names(messages, "verified")
-	let proposed := receipt_names(messages, "proposal")
-	if (raw_len(names) != raw_len(verified) || raw_len(names) != raw_len(proposed) ||
-		not(all(names, raw_mem(verified)) && all(names, raw_mem(proposed)))) {
+	if (not(Evidence.receipts(flags, messages))) {
 		Archive.fail("incomplete compiler evidence")
 	} else { IO.pure((hash, messages, Cost.show(res.fst))) }
 }
@@ -177,10 +168,19 @@ raw let evaluate := {dir, id, active, list, names, mode, start, deadline, fuel, 
 	let (_path, current, source, cpu, _, flags) := active
 	tab <- image_table(myself, raw_len(names))
 	proposal <- pick(dir, id, flags, mode, names, tab.snd)
-	let (choice, idx, summary) := proposal
+	let (choice, idx, training) := proposal
 	let (kind, name) := choice
-	let flag := if (kind == "memo") { "--memoize=" } else { "--x86=" }
-	let selected := cons(raw_append(flag, name), flags)
+	// Freeze the active strategy in this generation's build inputs. Replay
+	// must not follow a mutable pointer or consult an external proposer.
+	policy <- if (kind == "memo") { IO.pure("") } else {
+		key <- Archive.pointer(dir, "active")
+		active_policy <- load_policy(dir, key)
+		IO.pure(Policy.show(active_policy.snd))
+	}
+	let summary := if (policy.is_nil) { training } else { raw_str_concat([training, " policy=", policy]) }
+	let flag := if (kind == "memo") { raw_append("--memoize=", name) }
+		else { raw_str_concat(["--x86=", name, ":", policy]) }
+	let selected := cons(flag, flags)
 	let skip := CompilerStore.rejection(dir, id, kind, name)
 	let problem := Problem.new({_} => [choice], {_} => 0, experiment(dir, current, tab, idx, selected))
 	result <- Search.run(Cost.native, deadline, problem, fuel)
