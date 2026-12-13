@@ -1,8 +1,4 @@
 // Phase A: Pure Disp Tree Readback & Substitution for Functor Module Faces.
-//
-// Replaces the host `classify`-based tree walk in `src/elab/driver.ts` with canonical
-// first-order Disp tree recursion (`tree_subst`, `tree_readback`, `abstract_face`),
-// compilable directly to `"kernel-certified"` WebAssembly via the Flywheel.
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let)
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"

@@ -8,8 +8,7 @@
 // `<`/`<=`/`>`/`>=`, `(a, b)` tuples, `[h, ...tl]` spreads, `i++`/`i--`, bare `<-` discards,
 // and rich `match` patterns) into lossless `FrontSyntax` trees (`parse_disp_surface` /
 // `parse_disp_surface_tokens`), then lowers via `desugar_front_items` into `FrontItem` /
-// `FrontExpr` trees consumed by `expr.disp` and `module.disp`. Every combinator beta-inlines
-// cleanly to zero-closure Wasm under `auto-compile.ts`.
+// `FrontExpr` trees consumed by `expr.disp` and `module.disp`.
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-line-length, max-nesting-depth, inline-single-use-lambda)
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
@@ -54,7 +53,7 @@ raw let rec decode_nat_go := {cs, acc} =>
 	if (cs == []) { acc }
 	else { decode_nat_go(cs.tail, raw_nat_add(raw_nat_mul(acc, 10), cs.head - 48)) }
 
-/// Strip the closing quote; string bodies are verbatim, with no escapes (`src/parse.ts` `tokenize`).
+/// Strip the closing quote. String bodies are verbatim, with no escapes.
 raw let rec unescape_str_go := {cs, acc_rev} =>
 	if (cs == []) { raw_rev(acc_rev) }
 	else if (cs.head == 34 && cs.tail == []) { raw_rev(acc_rev) }

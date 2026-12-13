@@ -1,5 +1,5 @@
-// Record fields picked by type, after `src/elab/fields.ts`: which `T.f` a `x.f` (or a bare `f`) means.
-// Types come from `::`/`:` annotations kept as surface type expressions, never checked, so a type only breaks a tie.
+// Resolve `x.f` or a bare `f` to the corresponding qualified name `T.f`.
+// Use `::` and `:` annotations to break ties. The module checker handles verification.
 //
 // `types`: `List(Pair(Pair(name, value), type_expr))`, keyed by the binding's value so a rebind drops a stale type.
 // `owners`: `List(Pair(field, type_name))`, one entry per bound qualified name `T.f`.
@@ -10,7 +10,7 @@ raw open use raw "../raw_util.disp"
 
 // ---- 1. Names
 
-/// `t(pair(T, f))` for a qualified name `T.f`, split at its first dot like `driver.ts`, else leaf.
+/// `t(pair(T, f))` for a qualified name `T.f`, split at its first dot, else leaf.
 raw let rec fld_split_go := {cs, pre_rev} =>
 	if (cs.is_nil) { t }
 	else if (cs.head == 46) {
