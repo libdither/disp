@@ -8,6 +8,7 @@ raw open use raw "../raw_util.disp"
 raw open use raw "../io.disp"
 raw open use raw "frontend.disp"
 raw open use raw "state.disp"
+raw open use raw "hosted.disp"
 
 raw let eff_bind := IO.bind
 
@@ -271,11 +272,42 @@ raw mutual {
 	cli_compile_observed := {file_path, src, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile, observer} => {
 		let stack1 := cons(pair(file_path, is_raw), import_stack)
 		let cfg := mk_front_config(is_raw, fills, false, stack1, [])
-		let r0 := front_start_source(cfg, src)
-		if (r0.fst != "Ok") { IO.pure(r0) }
+		let start := {parsed, cache} =>
+			if (parsed.fst != "Ok") { IO.pure(parsed) }
+			else {
+				_ <- IO.gc_tick
+				cli_step_loop(file_path, stack1, do_verify, parsed.snd, cache, pins, profile, observer)
+			}
+		let header := Hosted.header(src)
+		if (header.fst != "Ok") { IO.pure(header) }
+		else if (not(is_stem(header.snd))) { start(front_start_source(cfg, src), mod_cache) }
 		else {
-			_ <- IO.gc_tick
-			cli_step_loop(file_path, stack1, do_verify, r0.snd, mod_cache, pins, profile, observer)
+			let (spec, body) := header.snd.fst
+			if (spec == "disp") { start(front_start_source(cfg, body), mod_cache) }
+			else {
+				path <- if (spec == "sexp" || spec == "ml") {
+					root <- IO.get_env("DISP_ROOT")
+					let dir := if (root.fst == "Some") { root.snd } else { "." }
+					IO.pure(cli_join_path(dir, raw_str_concat(["lib/syntax/", spec, ".disp"])))
+				} else { dependency(file_path, spec) }
+				let key := pair(path, pair(false, []))
+				let hit := raw_assoc_lookup(mod_cache, key)
+				if (raw_mem(stack1, pair(path, false))) { IO.pure(pair("Err", raw_append("syntax import cycle: ", path))) }
+				else {
+					result <- if (is_stem(hit)) { IO.pure(pair("Ok", pair(hit.fst, mod_cache))) }
+						else { cli_compile_file_profiled(path, false, [], stack1, true, mod_cache, pins, false) }
+					if (result.fst != "Ok") { IO.pure(pair("Err", raw_str_concat([path, ": ", result.snd]))) }
+					else {
+						let (art, cache) := result.snd
+						let parser := raw_assoc_lookup(art_exports(art), "parse")
+						if (not(is_stem(parser))) { IO.pure(pair("Err", raw_append("missing parse export: ", path))) }
+						else {
+							let next := if (is_stem(hit)) { cache } else { cons(pair(key, art), cache) }
+							start(front_start_parsed(cfg, Hosted.parse(parser.fst, body)), next)
+						}
+					}
+				}
+			}
 		}
 	}
 }

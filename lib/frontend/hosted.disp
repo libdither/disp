@@ -1,0 +1,86 @@
+// #syntax frontends return the closed set of source items in lib/syntax/core_ir.disp.
+// lint-allow-file(no-raw-tag-pair, prefer-if-let, max-params, max-line-length, no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+
+raw let rec after_prefix := {prefix, s} =>
+	if (prefix.is_nil) { t(s) }
+	else if (s.is_nil || prefix.head != s.head) { t }
+	else { after_prefix(prefix.tail, s.tail) }
+
+raw let rec trim := {s} =>
+	if (not(s.is_nil) && (s.head == 32 || s.head == 9 || s.head == 13)) { trim(s.tail) }
+	else { s }
+
+raw let rec skip_line := {s} =>
+	if (s.is_nil || s.head == 10) { s } else { skip_line(s.tail) }
+
+raw let error := pair("Err", "invalid #syntax header")
+
+raw let rec quoted := {s, name, lines} =>
+	if (s.is_nil || s.head == 10 || s.head == 13) { error }
+	else if (s.head != 34) { quoted(s.tail, cons(s.head, name), lines) }
+	else {
+		let rest := trim(s.tail)
+		if (name.is_nil) { error }
+		else if (rest.is_nil || rest.head == 10 || rest.head == 59 || is_stem(after_prefix("//", rest))) {
+			pair("Ok", t(pair(raw_rev(name), raw_append(lines, skip_line(rest)))))
+		} else { error }
+	}
+
+raw let rec header := {source, lines} => {
+	let s := trim(source)
+	if (s.is_nil || s.head != 35 && s.head != 10) { pair("Ok", t) }
+	else if (s.head == 10) { header(s.tail, cons(10, lines)) }
+	else {
+		let p := after_prefix("#syntax", s)
+		if (not(is_stem(p))) { pair("Ok", t) }
+		else if (p.fst.is_nil || p.fst.head != 32 && p.fst.head != 9) { error }
+		else {
+			let arg := trim(p.fst)
+			if (arg.is_nil || arg.head != 34) { error }
+			else { quoted(arg.tail, [], lines) }
+		}
+	}
+}
+
+raw let rec unspan := {e} =>
+	if (e.fst == "Span") { unspan(e.snd.snd) } else { e }
+
+raw let rec lower := {item} => {
+	let (tag, pay) := item
+	if (tag == "ItemSpan") { lower(pay.snd) }
+	else if (tag == "Open") { t(pair(tag, unspan(pay))) }
+	else if (tag == "Let" || tag == "Def") {
+		let (nm, ty, val) := pay
+		let expr := unspan(val)
+		t((tag, (nm, ty, if (expr.fst == "Use") { expr } else { val })))
+	} else if (tag == "Decl") {
+		let (head, nm, ty, opt) := pay
+		if (head.fst == "App" && head.snd.fst == ("Var", "guard") && is_stem(opt)) {
+			t(("GuardDef", (head.snd.snd, nm, ty, opt.fst)))
+		} else { t }
+	} else if (tag == "Test" || tag == "Given") { t(item) }
+	else { t }
+}
+
+raw let rec items := {xs, rev} =>
+	if (xs.is_nil) { pair("Ok", raw_rev(rev)) }
+	else if (not(is_fork(xs)) || not(is_fork(xs.head))) { pair("Err", "malformed syntax result") }
+	else {
+		let one := lower(xs.head)
+		if (not(is_stem(one))) { pair("Err", "unsupported syntax item") }
+		else { items(xs.tail, cons(one.fst, rev)) }
+	}
+
+raw impl Hosted {
+	header := {s} => header(s, [])
+	parse := {parser, src} => {
+		let result := parser(src)
+		if (not(is_fork(result))) { pair("Err", "malformed syntax result") }
+		else if (result.fst == "Ok") { items(result.snd, []) }
+		else if (result.fst == "Err") { result }
+		else { pair("Err", "malformed syntax result") }
+	}
+}
