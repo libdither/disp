@@ -16,6 +16,15 @@ test generation_choose("auto", [row("1", "busy", "free")]) = pair("x86", "lex")
 test generation_choose("auto", [row("2", "free", "free")]) = pair("x86", "lex")
 test generation_choose("memo", [row("2", "free", "free")]) = pair("", "")
 test generation_choose("auto", [trapped, cold, row("1", "busy", "busy")]) = pair("", "")
+test generation_choose("auto", [row("1", "busy", "busy"), other]) = pair("memo", "parse")
+
+let proposed := pair("x86", "lex")
+let reason := append(generation_no_fit("lex"), [10])
+test generation_declined(proposed, generation_no_fit_exit, reason) = true
+test generation_declined(proposed, 1, reason) = false
+test generation_declined(proposed, generation_no_fit_exit, "build error") = false
+test generation_declined(pair("x86", "parse"), generation_no_fit_exit, reason) = false
+test generation_declined(pair("memo", "lex"), generation_no_fit_exit, reason) = false
 
 let run_pair := {n} => pair(w(100), w(n))
 let win := run_pair(89)
