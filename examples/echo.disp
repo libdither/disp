@@ -1,11 +1,5 @@
-// Read one line from stdin, print it back — spelled with the arrow member
-// (`x <- e` is monadic bind in a block; the block desugars to eff_bind).
-//   echo "hi" | npm run disp -- examples/echo.disp
-open use "../archive/live-kernel/kernel/prelude.disp"
-open use "../archive/live-kernel/std/effect.disp"
-open use "../archive/live-kernel/std/io.disp"
+// echo "hi" | bin/disp run examples/echo.disp
+open use "../lib/surface.disp"
+open use "../lib/io.disp"
 
-main : Eff(io_row, Unit) := {
-	line <- read_line
-	print(line)
-}
+main : IO(Unit) := IO.bind(IO.read_line, IO.print)

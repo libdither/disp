@@ -312,6 +312,7 @@ raw let U64_CALL_MEMO_OFF := U64.shl(U64.of_nat(1104), U64.of_nat(20)) // 64B he
 raw let U64_VIEW_CACHE_OFF := U64.shl(U64.of_nat(1107), U64.of_nat(20)) // 64 x 32B after CallMemo
 raw let U64_JIT_PARTIALS_OFF := U64.shl(U64.of_nat(1108), U64.of_nat(20)) // 1108 MB: 1 MB partials
 raw let U64_JIT_PARTIALS_CAP := U64.shl(U64_1, U64.of_nat(15)) // 32,768 partial-app slots
+raw let U64_BYTE_NATS_OFF := U64.shl(U64.of_nat(1112), U64.of_nat(20)) // 4096 pinned byte handles
 raw let U64_GC_COPY_OFF := U64.shl(U64.of_nat(1120), U64.of_nat(20)) // 1120 MB: 128 MB GC copy buf (16M live)
 raw let U64_GC_FWD_OFF := U64.shl(U64.of_nat(1248), U64.of_nat(20)) // 1248 MB: 1024 MB GC fwd table (full 128M arena)
 // Keep the last 64 KiB for a final frame and reporting, above the GC forwarding table.
@@ -468,6 +469,8 @@ raw let LBL_RT_WHNF := 0
 raw let LBL_RT_MK_STEM := 1
 raw let LBL_RT_MK_FORK := 2
 raw let LBL_RT_EQUAL := 3
+raw let LBL_EQ_CHILDREN := 499
+raw let LBL_EQ_BOTH := 500
 raw let LBL_EQ_FORK := 4
 raw let LBL_EQ_FORK_RET0 := 5
 raw let LBL_EQ_TRUE := 6
@@ -839,6 +842,33 @@ raw let RT_ASM_A := [
 	ElfAsm.EJmp(LBL_RT_EQUAL),
 
 	ElfAsm.ELbl(LBL_EQ_FORK),
+	// Distinct handles for two pinned byte naturals are unequal. A slot
+	// collision or a second representation always falls through to the tree.
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_BYTE_NATS_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RAX, Reg.R8)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RSI)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 4095)),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.R11, Reg.RAX, Reg.RCX, 8, 0)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.R11, Reg.RSI)),
+	ElfAsm.EJcc(Cond.NE, LBL_EQ_CHILDREN),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RDX)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 4095)),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.R11, Reg.RAX, Reg.RCX, 8, 0)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.R11, Reg.RDX)),
+	ElfAsm.EJcc(Cond.E, LBL_EQ_FALSE),
+	ElfAsm.ELbl(LBL_EQ_CHILDREN),
+	// If the left children coincide only the right children remain.
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.R9)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RCX, Reg.R10)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RCX, 31)),
+	ElfAsm.EIns(XInstr.Test(Reg.RCX, Reg.RCX)),
+	ElfAsm.EJcc(Cond.NE, LBL_EQ_BOTH),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.R9)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RSI, 33)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.R10)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDX, 33)),
+	ElfAsm.EJmp(LBL_RT_EQUAL),
+	ElfAsm.ELbl(LBL_EQ_BOTH),
 	ElfAsm.EIns(XInstr.Push(Reg.RBX)),
 	ElfAsm.EIns(XInstr.Push(Reg.RBP)),
 	ElfAsm.EIns(XInstr.Push(Reg.R12)),
@@ -2213,6 +2243,11 @@ raw let RT_IO_HELPERS_ASM := [
 	ElfAsm.EIns(XInstr.MovImm(Reg.R12, U64_1)),
 	ElfAsm.EIns(XInstr.Xor(Reg.RBX, Reg.RBX)),
 	ElfAsm.ELbl(LBL_IO_INIT_NAT_LOOP),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_BYTE_NATS_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RAX, Reg.R14)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.R12)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 4095)),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.RAX, Reg.RCX, 8, 0, Reg.R12)),
 	ElfAsm.EIns(XInstr.StoreIdx(Reg.R13, Reg.RBX, 8, OFF_NAT_TBL, Reg.R12)),
 	ElfAsm.EIns(XInstr.AddImm32(Reg.RBX, 1)),
 	ElfAsm.EIns(XInstr.CmpImm32(Reg.RBX, 256)),

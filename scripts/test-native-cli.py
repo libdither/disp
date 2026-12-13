@@ -25,7 +25,8 @@ rec greet_cat : List(Nat) -> List(Nat) -> List(Nat) := {xs, ys} =>
     if (xs.is_nil) { ys } else { cons(xs.head, greet_cat(xs.tail, ys)) }
 greet : List(Nat) -> List(Nat) := {name} => greet_cat("Hello, ", name)
 '''
-PARTIAL = IO + '''raw open use raw "lib/x86/isa.disp"
+PARTIAL = IO + '''raw open use raw "lib/list.disp"
+raw open use raw "lib/x86/isa.disp"
 raw open use raw "lib/x86/emit.disp"
 raw open use raw "lib/wasm/u64.disp"
 raw main := {
@@ -39,6 +40,22 @@ raw main := {
         ids.head != U64.of_nat(1) && ids.tail.head != U64.of_nat(1) &&
         ids.head != ids.tail.head && code == [195]
     IO.print(if (valid) { "forced" } else { "invalid" })
+}
+'''
+BYTE_EQUALITY = IO + '''raw open use raw "lib/list.disp"
+raw let rec check_bytes := {xs, ys, n} =>
+    if (xs.is_nil) { ys.is_nil && n == 256 }
+    else {
+        xs.head == n && xs.head != succ(n) && xs.head != ys.head && xs.head != 256 &&
+            check_bytes(xs.tail, ys.tail, succ(n))
+    }
+raw main := {
+    asc <- IO.read_file("ascending")
+    reset <- IO.perform("Runtime", "reset_memo", t)
+    desc <- IO.read_file("descending")
+    let valid := asc.fst == "Ok" && reset.fst == "Ok" && desc.fst == "Ok" &&
+        check_bytes(asc.snd, desc.snd, 0)
+    IO.print(if (valid) { "equal" } else { "invalid" })
 }
 '''
 ADD = '''raw open use raw "lib/prelude.disp"
@@ -89,6 +106,8 @@ def exercise(compiler, tmp):
         run(*argv, code=2, error=message)
 
     # Both a checked root and a standalone IO image must see only their own arguments.
+    run("run", ROOT / "examples/hello.disp", output="Hello, world!\n")
+    run("run", ROOT / "examples/echo.disp", stdin="checked\nignored\n", output="checked\n")
     (tmp / "hello.disp").write_text(HELLO)
     run("run", "hello.disp", "--", "passed", output="passed\n")
     loop = IO + "raw rec forever := {n} => forever(succ(n))\nraw main := forever(t)\n"
@@ -109,6 +128,9 @@ def exercise(compiler, tmp):
     inc = 'raw open use raw "lib/prelude.disp"\nraw increment := {x} => succ(x)'
     four = build(inc, "four", "--raw", "--entry=increment", "--mode=nat", "--nat-arg=3")
     run(exe=four, code=4, output="")
+    (tmp / "ascending").write_bytes(bytes(range(256)))
+    (tmp / "descending").write_bytes(bytes(reversed(range(256))))
+    run(exe=build(BYTE_EQUALITY, "compare", "--raw", "--allow-all-io"), output="equal\n")
     run("run", "--raw", "--allow-all-io", "-e", PARTIAL, output="forced\n")
     run("build", "--raw", "-e", ADD, "--target=wasm", "-o", "add.wasm")
     if (tmp / "add.wasm").read_bytes()[:8] != b"\0asm\1\0\0\0":
