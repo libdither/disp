@@ -200,7 +200,7 @@ raw let rec bundle_entries_to_owners := {es, acc} =>
 		bundle_entries_to_owners(es.tail, acc2)
 	}
 
-/// Install the `Guard` metas of a bundle's entries (`driver.ts` `fieldGuards`).
+/// Install the `Guard` metas of a bundle's entries.
 raw let rec bundle_entries_to_guards := {es, guards} =>
 	if (es.is_nil) { guards }
 	else {
@@ -322,7 +322,7 @@ raw let rec expr_is_rec := {e} =>
 	else if (e.fst == "TypedLam") { expr_is_rec(e.snd.snd.snd) }
 	else { e.fst == "Rec" }
 
-/// A type `{x : A} -> ... -> Eq(a, b)` (or `TEq`): a lemma, cut like a `rec` (`driver.ts` `isEqLemmaTypeExpr`).
+/// A type `{x : A} -> ... -> Eq(a, b)` (or `TEq`): a lemma, cut like a `rec`.
 raw let rec ty_is_eq_lemma := {ty, saw_binder, depth} =>
 	if (nat_le(16, depth)) { false }
 	else if (ty.fst == "Arrow") { ty_is_eq_lemma(ty.snd.snd, true, succ(depth)) }
@@ -337,7 +337,7 @@ raw let decl_wants_cut := {opt_ty_e, val_e} =>
 	expr_is_rec(val_e) || is_stem(opt_ty_e) && ty_is_eq_lemma(opt_ty_e.fst, false, 0)
 
 /// Commit a declaration `(nm, opt_ty_e, val_tree, opt_cir, opt_rec_fields, is_priv, opt_guard_tree, wants_cut)` into `fs`.
-/// `wants_cut`: a `rec` or `Eq`-lemma definition, bound as `as(T, value)` once checked (`driver.ts` auto-cut).
+/// `wants_cut`: a `rec` or `Eq`-lemma definition, bound as `as(T, value)` once checked.
 /// Handles fast-path raw/pristine bindings AND full guard consultation (`Ok(Bind | Install | Both)`).
 raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_rec_fields, is_priv, opt_guard_tree, wants_cut, rest_items} => {
 	let bindings := fs_bindings(fs)
@@ -626,7 +626,7 @@ raw let opened_vocab := {vocab, exps} => {
 }
 
 /// Splice a resolved `ModArt` into `fs` for an `open use ...` item.
-/// Barrel files (zero own `Def`/`GuardDef`/`Export`) re-export opened bindings, matching `src/elab/driver.ts`.
+/// Barrel files (zero own `Def`/`GuardDef`/`Export`) re-export opened bindings.
 raw let splice_checked_art := {fs, path, mod_art, cache_key, rest_items, exps, guards} => {
 	let bindings1 := st_splice_bindings(exps, fs_bindings(fs))
 	let exports1 := if (fs_is_barrel(fs)) { st_splice_bindings(exps, fs_exports_rev(fs)) } else { fs_exports_rev(fs) }
@@ -689,7 +689,7 @@ raw let splice_open_art := {fs, path, mod_art, cache_key, rest_items} => {
 	else { pair("Ok", splice_checked_art(fs, path, mod_art, cache_key, rest_items, checked.snd.fst, checked.snd.snd)) }
 }
 
-/// Filter top-level items to only `RawBlock`s when loaded via `use raw` (matching `src/elab/driver.ts`).
+/// Filter top-level items to only `RawBlock`s when loaded via `use raw`.
 raw let rec filter_raw_items := {items} =>
 	if (items.is_nil) { [] }
 	else if (items.head.fst == "RawBlock") { cons(items.head, filter_raw_items(items.tail)) }
@@ -789,10 +789,8 @@ raw let rec check_givens := {givens} =>
 		t(raw_append("duplicate dependency: ", givens.head.fst))
 	} else { check_givens(givens.tail) }
 
-/// Parse raw Disp source codepoints (`List(Nat)`) via Phase C and initialize `FrontState`.
-/// Returns `Ok(FrontState) | Err(msg)`.
-raw front_start_source :: {cfg : Tree, src : Tree} -> Tree :=> {
-	let parsed := parse_disp_source(src)
+/// Both native and module-supplied parsers must check their givens and fills.
+raw front_start_parsed := {cfg, parsed} => {
 	if (parsed.fst != "Ok") { parsed }
 	else {
 		let st := front_start_items(cfg, parsed.snd)
@@ -802,6 +800,9 @@ raw front_start_source :: {cfg : Tree, src : Tree} -> Tree :=> {
 		if (is_stem(bad)) { pair("Err", bad.fst) } else { pair("Ok", st) }
 	}
 }
+
+raw front_start_source :: {cfg : Tree, src : Tree} -> Tree :=>
+	front_start_parsed(cfg, parse_disp_source(src))
 
 /// Advance the frontend by one step: returns `NeedFile | EmitItem | NeedVerify | Done | Failed`.
 raw front_step :: {fs : Tree} -> Tree :=>
@@ -839,7 +840,7 @@ raw front_step :: {fs : Tree} -> Tree :=>
 			let (tag, pay) := items.head
 			let rest := items.tail
 			if (tag == "RawBlock") {
-				// `raw` only marks items for `use raw`; a checked load elaborates them checked (`driver.ts` `activeItems`).
+				// `raw` only marks items for `use raw`; a checked load elaborates them checked.
 				let fs1 := fs_set(fs, 5, st_append(pay, rest))
 				step_emit_item(pair("RawBlock", t), fs1)
 			} else if (tag == "ItemGroup") {
@@ -1033,7 +1034,7 @@ raw front_step :: {fs : Tree} -> Tree :=>
 				let (g_e, ntv) := pay
 				let (nm, tv) := ntv
 				let (opt_ty_e, val_e) := tv
-				// Raw mode takes the fast path and never evaluates the `guard(...)` head (`driver.ts` `declare`).
+				// Raw mode takes the fast path and never evaluates the `guard(...)` head.
 				let rg := if (fs_raw_mode(fs)) { pair("Ok", pair(t, [])) } else { eval_expr_in(fs, g_e) }
 				if (rg.fst != "Ok") { step_failed(err_in_def(nm, rg.snd)) }
 				else {

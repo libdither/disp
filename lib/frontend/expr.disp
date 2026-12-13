@@ -813,8 +813,11 @@ raw mutual {
 	let elab_one := {env, bound, node, deps} => {
 		let (tag, pay) := node
 		if (tag == "Span") {
-			let (_, inner) := pay
-			elab_one(env, bound, inner, deps)
+			let ((line, col), inner) := pay
+			let r := elab_one(env, bound, inner, deps)
+			if (inner.fst == "Var" && r.fst == "Ok" && r.snd.fst.fst == "CVar" && not(raw_mem(bound, inner.snd))) {
+				pair("Err", raw_str_concat(["unresolved free variable ", inner.snd, " at line ", raw_nat_to_str(line), ", column ", raw_nat_to_str(col)]))
+			} else { r }
 		}
 		else if (tag == "Leaf") {
 			pair("Ok", pair(cir_lit(t), deps))
