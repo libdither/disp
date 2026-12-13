@@ -166,14 +166,37 @@ In [the Rust bootstrapper](boot/disp-boot/src/arena.rs), closing a scope
 reclaims temporary nodes even in recycled slots below its starting point.
 A 4,096-slot second memo table protects expensive outer applications from
 collisions with intermediate calls. Both tables drop entries that mention
-reclaimed nodes. The standalone ELF compiler uses its own runtime.
+reclaimed nodes.
+
+The [standalone x86 runtime](lib/x86/elf64.disp) checks a second table only
+on a miss in its normal application cache. It reserves 1,024 slots (16 KiB)
+and an equal amount of scratch space. To qualify, an application must allocate
+at least 131,072 fresh nodes and both inputs must predate the current IO
+continuation. A lower threshold admitted thousands of intermediate calls
+during a single verification, enough to evict the earlier certificates.
+Recycling a slot can make the allocation estimate low. This affects cache
+admission only.
+
+The table is weak. After Cheney collection, every dynamic handle in the
+function, argument and result must already have a forwarding address from
+the current collection. Permanent handles stay fixed. The runtime rehashes
+surviving entries with the new epoch and discards the rest. An explicit
+memo reset invalidates entries before forcing collection. No lookup can
+approve a new certificate without running the same pure checker.
+
+The [loader](lib/frontend/loader.disp) builds a complete certificate from
+the search result before replay. It passes the certificate through an IO
+continuation so the collector can reclaim search temporaries. A second
+boundary after replay releases checker temporaries. Standalone callers and
+the IO loader use the same verifier and diagnostic path.
 
 Each timing below starts a fresh native process and includes startup.
 Both revisions ran the same 86 core cases, adapted to the checker arity
 of each revision, and three one-line checked imports through
 `bin/disp-native test`. Peak resident memory covers the entire child process.
-The native runner does not expose the retired evaluator's `cold_equiv` or
-live arena node counters.
+The native runner has no equivalent of the retired evaluator's `cold_equiv`.
+Its optional ELF profile measures live arena nodes at collection boundaries.
+A run without a collection has no live sample.
 
 The baseline is [main at the merge base](https://github.com/libdither/disp/commit/4e1c06b993cb3bec3fc7ab8d6d3eaadf97d04db9).
 Each cell is the median of three cold runs. Each workload started both revisions
@@ -183,17 +206,28 @@ and `lib/io.disp`.
 
 | Workload | Main seconds | Main peak MiB | This branch seconds | This branch peak MiB |
 | --- | ---: | ---: | ---: | ---: |
-| Common core tests | 1.57 | 99.7 | 1.42 | 99.8 |
-| Arithmetic rewrites | 11.40 | 189.9 | 28.74 | 538.1 |
-| x86 verification laws | 29.68 | 696.5 | 28.68 | 682.0 |
-| IO library | 19.96 | 276.6 | 56.99 | 660.8 |
+| Common core tests | 1.52 | 99.4 | 1.52 | 99.6 |
+| Arithmetic rewrites | 11.29 | 193.0 | 12.14 | 174.1 |
+| x86 verification laws | 29.64 | 694.4 | 29.24 | 434.6 |
+| IO library | 19.67 | 275.2 | 31.99 | 242.9 |
 
-The arithmetic overlay and the IO library take longer. Each guarded rebind
-passes its dependencies and preceding local declarations to the checker.
-A missing memo entry can therefore replay the arithmetic module several
-times during a single import. The bootstrapper's warm dependency test
-measures a cache hit in Rust. The compiled runtime can evict the same
-application before the next request.
+Before the runtime and loader changes, arithmetic took 28.74 seconds and
+538.1 MiB on this branch. IO took 56.99 seconds and 660.8 MiB. Compared
+with main, core time is flat, x86 uses 37% less peak memory and arithmetic
+takes 7.5% longer. IO still takes 63% longer. In a traced build the loader
+and guards used the same checker tree, but some later calls for the same
+dependency had a different argument handle. The table only reuses exact
+live keys. A miss runs the checker again.
+
+A separate run with `DISP_ELF_PROFILE=1` measured the largest live set
+after collection. Core ran without a collection. These samples exclude
+temporary nodes between IO boundaries, which contribute to peak RSS.
+
+| Workload | Main collections | Main live nodes | Branch collections | Branch live nodes |
+| --- | ---: | ---: | ---: | ---: |
+| Arithmetic rewrites | 3 | 530,996 | 3 | 542,337 |
+| x86 verification laws | 2 | 619,360 | 3 | 624,060 |
+| IO library | 4 | 655,733 | 7 | 641,818 |
 
 ## 6. Regression coverage
 
@@ -213,6 +247,10 @@ application before the next request.
   invalid indices and insufficient rows. [Bootstrap tests](boot/disp-boot/src/lib.rs)
   check that a shared dependency costs zero further interactions on a
   memo hit and still checks successfully after eviction.
+- A compiled [ELF fixture](scripts/test-native-cli.py) reverses a runtime
+  input twice. The collector runs once with a live argument, twice when
+  the argument is released, and three times with an explicit reset. This
+  checks reuse and reclamation without a timing threshold.
 - [Binary transport](lib/tests/bridge_ua_binnat.test.disp) checks the recursive
   successor and conversion workers in a standalone module before proving the
   same transport equality at an arbitrary natural number.

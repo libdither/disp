@@ -118,29 +118,45 @@ raw let rec fill_proofs := {generate, entries, prior, claims, proofs} =>
 
 // Only proof trees come from search. Entries, edges and the capability row
 // belong to the loader. Standalone stacks cannot export module certificates.
-raw let verify_entries := {stack, link, generate, entries} => {
-	let result := if (has_proof(entries)) { fill_proofs(generate, entries, [], [], []) }
+raw let propose := {generate, entries} =>
+	if (has_proof(entries)) { fill_proofs(generate, entries, [], [], []) }
 	else {
 		let proofs := generate([], entries)
 		if (is_stem(proofs)) { t(pair(entries, proofs.fst)) } else { t }
 	}
-	if (not(is_stem(result))) { t }
-	else {
+
+raw let synthesize := {link, generate, entries} => {
+	let result := propose(generate, entries)
+	if (is_stem(result) && is_stem(link)) {
+		let (row, edges) := link.fst
 		let (claims, proofs) := result.fst
-		if (is_stem(link)) {
-			let (row, edges) := link.fst
-			let cert := Mod.new(row, edges, claims, proofs)
-			if (check_mod(cert) == true) { t(cert) } else { t }
-		} else if (check_module_eff(stack, claims, proofs) == true) { t(t) }
-		else { t }
-	}
+		t(Mod.new(row, edges, claims, proofs))
+	} else { result }
 }
 
-raw let verify_batch := {check_one, entries} => {
-	let verdict := check_one(entries)
-	if (is_stem(verdict)) { pair("Ok", verdict.fst) }
-	else { pair("Err", raw_str_concat(["kernel verification failed: ", cli_failures(check_one, entries, [], "")])) }
+raw let replay := {stack, link, result} =>
+	if (not(is_stem(result))) { t }
+	else if (is_stem(link)) {
+		if (check_mod(result.fst) == true) { result } else { t }
+	} else if (check_module_eff(stack, result.fst.fst, result.fst.snd) == true) { t(t) }
+	else { t }
+
+// Return the synthesized trees and their verifier separately. The IO loader
+// can collect search temporaries before replay, while pure callers run both.
+raw let prepare_entries := {stack, link, generate, entries} => {
+	let finish := {result} => {
+		let verdict := replay(stack, link, result)
+		if (is_stem(verdict)) { pair("Ok", verdict.fst) }
+		else {
+			let check_one := {es} => replay(stack, link, synthesize(link, generate, es))
+			pair("Err", raw_str_concat(["kernel verification failed: ", cli_failures(check_one, entries, [], "")]))
+		}
+	}
+	pair("Ok", pair(synthesize(link, generate, entries), finish))
 }
+
+raw let finish_batch := {plan} =>
+	if (plan.fst == "Err") { plan } else { plan.snd.snd(plan.snd.fst) }
 
 raw let rec seal_exports := {facts, cert} =>
 	if (facts.is_nil) { [] }
@@ -159,9 +175,7 @@ raw let rec cli_pure_proofs := {fuel, xs} =>
 	if (xs.is_nil) { [] }
 	else { cons(ProofOp.Pure_Check(fuel), cli_pure_proofs(fuel, xs.tail)) }
 
-/// Verify a `NeedVerify` batch with the pinned `check_mod` or standalone `check_module_eff`
-/// and pinned handler stacks (`H_PURE`, `H_BASE`, `H_IND`, `H_FULL`, or `stack_of_row(row)`).
-raw cli_verify_batch_with_pins := {batch, next_st, pins} => {
+raw let prepare_batch := {batch, next_st, pins} => {
 	let (alt_cmes, alt_stacks) := pins
 	let bs := fs_bindings(next_st)
 	let es_hit := raw_assoc_lookup(bs, "elab_settings")
@@ -197,10 +211,10 @@ raw cli_verify_batch_with_pins := {batch, next_st, pins} => {
 					let stack := stem_child(stack_opt)
 					if (is_stem(mod_root) && is_stem(search) && stack == stack_of_row(row)) {
 						let edges := fs_edges(next_st)
-						verify_batch(verify_entries(stack, t(pair(row, edges)), search.fst(row, depth, fuel, edges)), entries)
+						prepare_entries(stack, t(pair(row, edges)), search.fst(row, depth, fuel, edges), entries)
 					} else {
 						let gen := {_prior, es_in} => scg.fst(row, depth, fuel, es_in)
-						verify_batch(verify_entries(stack, t, gen), entries)
+						prepare_entries(stack, t, gen, entries)
 					}
 				}
 			}
@@ -211,9 +225,14 @@ raw cli_verify_batch_with_pins := {batch, next_st, pins} => {
 		}
 	} else {
 		let fuel := 16384
-		verify_batch(verify_entries(H_PURE, t, {_prior, es_in} => t(cli_pure_proofs(fuel, es_in))), entries)
+		prepare_entries(H_PURE, t, {_prior, es_in} => t(cli_pure_proofs(fuel, es_in)), entries)
 	}
 }
+
+/// Verify a `NeedVerify` batch with the pinned `check_mod` or standalone `check_module_eff`
+/// and pinned handler stacks (`H_PURE`, `H_BASE`, `H_IND`, `H_FULL`, or `stack_of_row(row)`).
+raw cli_verify_batch_with_pins := {batch, next_st, pins} =>
+	finish_batch(prepare_batch(batch, next_st, pins))
 
 raw cli_verify_batch := {batch, next_st} => cli_verify_batch_with_pins(batch, next_st, pair([], []))
 
@@ -235,6 +254,10 @@ raw let dependency := {base, path} => {
 	} else { IO.pure(local) }
 }
 
+// Pass the value through the continuation. An ignored tick allows the
+// compiler to compute the following expression while building the effect.
+raw let checkpoint := {v} => IO.bind(IO.gc_tick, {_} => IO.pure(v))
+
 // Pull-driven module compiler
 
 raw mutual {
@@ -249,12 +272,13 @@ raw mutual {
 				IO.eprint(raw_str_concat(["test_ns ", cur_path, " ", raw_nat_to_str(succ(raw_len(fs_tests_rev(st)))), " ", start, " ", stop]))
 			} else { IO.pure(t) }
 			_ <- if (is_stem(observer)) { observer.fst(pay.fst, st, pay.snd) } else { IO.pure(t) }
-			_ <- IO.gc_tick
-			cli_step_loop(cur_path, stack, do_verify, pay.snd, mod_cache, pins, profile, observer)
+			next <- checkpoint(pay.snd)
+			cli_step_loop(cur_path, stack, do_verify, next, mod_cache, pins, profile, observer)
 		} else if (tag == "NeedVerify") {
 			let (batch, next_st) := pay
 			if (do_verify) {
-				let vr := cli_verify_batch_with_pins(batch, next_st, pins)
+				plan <- checkpoint(prepare_batch(batch, next_st, pins))
+				vr <- checkpoint(finish_batch(plan))
 				if (vr.fst != "Ok") { IO.pure(vr) }
 				else {
 					let verified := fs_set(next_st, 20, seal_exports(fs_checked(next_st), vr.snd))

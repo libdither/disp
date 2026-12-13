@@ -42,6 +42,22 @@ raw main := {
     IO.print(if (valid) { "forced" } else { "invalid" })
 }
 '''
+WEAK_MEMO = IO + '''raw open use raw "lib/list.disp"
+raw let rec rev := {xs, acc} =>
+    if (xs.is_nil) { acc } else { rev(xs.tail, cons(xs.head, acc)) }
+raw let work := {xs} => rev(xs, []).head == 250
+raw main := {
+    _ <- IO.perform("Runtime", "profile_to", "counters")
+    args <- IO.args
+    file <- IO.read_file("input")
+    let keep := if (args.head == "drop") { [] } else { file.snd }
+    _ <- IO.print(if (work(file.snd)) { "yes" } else { "no" })
+    _ <- if (args.head == "reset") { IO.perform("Runtime", "reset_memo", t) } else { IO.gc_tick }
+    again <- IO.read_file(if (args.head == "drop") { "changed" } else { "input" })
+    let xs := if (again.fst == "Ok" && not(keep.is_nil)) { keep } else { again.snd }
+    IO.print(if (work(xs)) { "yes" } else { "no" })
+}
+'''
 BYTE_EQUALITY = IO + '''raw open use raw "lib/list.disp"
 raw let rec check_bytes := {xs, ys, n} =>
     if (xs.is_nil) { ys.is_nil && n == 256 }
@@ -193,6 +209,18 @@ def exercise(compiler, tmp):
     (tmp / "repeated").write_bytes(repeated)
     run(exe=build(BYTE_EQUALITY, "compare", "--raw", "--allow-all-io"), output="equal\n")
     assert (tmp / "copy").read_bytes() == repeated
+    # Each reversal crosses the collection threshold. Reading through IO
+    # twice keeps the applications separate even under constant folding.
+    (tmp / "input").write_bytes(bytes(range(251)) * 140)
+    (tmp / "changed").write_bytes(bytes(reversed(range(251))) * 140)
+    memo = build(WEAK_MEMO, "memo", "--raw", "--allow-all-io")
+    for mode, copies in (("keep", 1), ("drop", 2), ("reset", 3)):
+        expected = "yes\nno\n" if mode == "drop" else "yes\nyes\n"
+        run(mode, exe=memo, output=expected, extra={"DISP_ELF_GC_THRESHOLD": "200000"})
+        # The second counter is Cheney collections. A live input hits after
+        # one copy. A dead input needs fresh work. Reset also forces a copy.
+        actual = int.from_bytes((tmp / "counters").read_bytes()[8:16], "little")
+        assert actual == copies, (mode, actual, copies)
     run("run", "--raw", "--allow-all-io", "-e", PARTIAL, output="forced\n")
     run("build", "--raw", "-e", ADD, "--target=wasm", "-o", "add.wasm")
     if (tmp / "add.wasm").read_bytes()[:8] != b"\0asm\1\0\0\0":
