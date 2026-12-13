@@ -141,6 +141,46 @@ def main(compiler, tmp):
         path = tmp / name
         path.parent.mkdir(exist_ok=True)
         path.write_text("fixture")
+    # Drive two real compiler trials against a tiny selector. The child has
+    # no compatible view. Only a completed search for the chosen slot counts.
+    (tmp / "lib/frontend").mkdir()
+    (tmp / "lib/flywheel").mkdir()
+    (tmp / "lib/frontend/cli.disp").write_text("raw cli_main := {args} => args\n")
+    (tmp / "lib/flywheel/meta_standalone.disp").write_text("raw meta_optimizer_main := {args} => args\n")
+    selector = tmp / "scripts/native-view.disp"
+    fixture = f'''raw open use raw "{ROOT}/lib/prelude.disp"
+raw open use raw "{ROOT}/lib/list.disp"
+raw open use raw "{ROOT}/lib/io.disp"
+raw open use raw "{ROOT}/lib/flywheel/generation.disp"
+raw let eff_bind := IO.bind
+raw select_checked_views := {{_art, _out, targets}} => {{
+    _ <- IO.eprint(generation_no_fit(targets.head.fst))
+    IO.exit(generation_no_fit_exit)
+}}
+'''
+    selector.write_text(fixture)
+    refusals = tmp / "declined"
+    chosen = set()
+    for _ in range(2):
+        output = run("evolve", f"--state-dir={refusals}", "--strategy=x86", cwd=tmp,
+                     error="no verified replacement fits")
+        parent = (refusals / "compiler-active").read_text()
+        key = (refusals / "compiler-latest").read_text()
+        record = (refusals / key).read_bytes()
+        assert hashlib.sha256(b"compiler-trial:" + record).hexdigest() == key
+        base_id, candidate_id, training, decision = record.decode().splitlines()
+        name = training.split()[2]
+        assert (base_id, candidate_id) == (parent, "-")
+        assert name not in chosen and training.split()[:2] == ["training", "x86"]
+        assert re.fullmatch(r"rejected cost_ns=[1-9]\d* reason=no verified replacement fits the slot and constants for "
+                            + re.escape(name), decision) and decision in output
+        assert (refusals / f"rejected-{parent}-x86-{name}").read_text() == key
+        chosen.add(name)
+    selector.write_text(fixture.replace("targets.head.fst", '"inherited_view"'))
+    broken = tmp / "failed"
+    run("evolve", f"--state-dir={broken}", "--strategy=x86", cwd=tmp, error="self-build failed")
+    assert not (broken / "compiler-latest").exists() and not list(broken.glob("rejected-*"))
+
     generations = tmp / "generations"
 
     def evolve(*args, **kw):

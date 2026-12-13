@@ -23,6 +23,13 @@ raw let rec choose := {mode, rows, best} =>
 
 raw generation_choose := {mode, rows} => choose(mode, rows, pair(U64.zero, pair("", "")))
 
+// A completed search may find no replacement for this exact slot. A failed
+// build, or failure to reproduce an inherited slot, must still stop the run.
+raw generation_no_fit_exit := 3
+raw generation_no_fit := {name} => raw_append("no verified replacement fits the slot and constants for ", name)
+raw generation_declined := {choice, code, err} =>
+	choice.fst == "x86" && code == generation_no_fit_exit && err == raw_append(generation_no_fit(choice.snd), [10])
+
 raw let rec insert_gain := {gain, xs} =>
 	if (xs.is_nil || U64.le_u(gain, xs.head)) { cons(gain, xs) }
 	else { cons(xs.head, insert_gain(gain, xs.tail)) }
