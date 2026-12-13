@@ -3,8 +3,8 @@
 // Canonical zero-overhead bijection `BinNat := List(Bool)` (LSB-first digits 1 = `false`, 2 = `true`):
 //   - `[]` = 0, `cons(false, b)` = 2b + 1, `cons(true, b)` = 2b + 2
 //   - Unique representation for every Nat (zero trailing-zero ambiguity, zero `Option` wrapper!)
-// Proves `nat_bin_equiv : Equiv(Nat, BinNat)`, O(1) `bin_dbl1` (`2n+1`), O(log n) `bin_succ`, `bin_dbl`,
-// `bin_add`, `bin_mul`, `bin_le`, `View.of_equiv`, `View.of_equiv2`, `View.fuse_equiv`, and `BinNatAddMonoidOn`.
+// Proves `bin_equiv : Equiv(Nat, BinNat)`, O(1) `bin_dbl1` (`2n+1`), O(log n) `bin_succ`, `bin_dbl`,
+// `bin_add`, `bin_mul`, `bin_le`, `View.of_path`, `View.of_equiv2`, and `BinNatAddMonoidOn`.
 open use "../surface.disp"
 open use "../nat.disp"
 open use "../eq.disp"
@@ -181,24 +181,22 @@ bin_le : {a : BinNat, b : BinNat} -> Bool :=> bin_le_tie(a, b, true)
 /// Tier-0 spec for `2n + 1` (`succ(Nat.dbl(n))`)
 dbl1_spec : Nat -> Nat := {n} => succ(Nat.dbl(n))
 
-/// Commutation of `dbl1_spec` with O(1) `bin_dbl1` (`cons(false, _)`)
-let T_dbl1_comm_eq := {n : Nat} -> Eq(bin_of_nat(dbl1_spec(n)), bin_dbl1(bin_of_nat(n)))
-let pf_dbl1_comm_eq : T_dbl1_comm_eq := {n} => seq(pf_ntb_dbl1_acc(n, []), qed)
-
 /// Direct `iso_guard`-ready proof: `Path(Nat -> Nat, succ, {a} => bin_to_nat(bin_succ(bin_of_nat(a))))`
 pf_succ_iso : Path(Nat -> Nat, succ, {a} => bin_to_nat(bin_succ(bin_of_nat(a)))) := {a} =>
 	seq(pf_bin_succ_nat(bin_of_nat(a)),
 	seq(pf_linv_eq(a), qed))
 
+// Decoding a known low bit computes directly. Both paths only need
+// the left inverse on n, even when the two workers are fused.
 /// Tier-1 `View(Nat -> Nat)` swapping O(n) `2n + 1` to O(1) `bin_dbl1`
 view_dbl1_binnat : Unit -> View(Nat -> Nat) := {_u} =>
-	View.of_equiv("binnat-dbl1", Nat, BinNat, bin_equiv, dbl1_spec, bin_dbl1, pf_dbl1_comm_eq)
+	View.of_path("binnat-dbl1", Nat -> Nat, dbl1_spec,
+		{n} => bin_to_nat(bin_dbl1(bin_of_nat(n))), {n} => seq(pf_linv_eq(n), qed))
 
-/// Tier-1 fused 2-stage pipeline (`2(2n+1)+1 = 4n+3` via `cons(false, cons(false, to(n)))`, zero intermediate round-trip!)
+/// Fused `4n + 3` with no intermediate round trip through unary naturals.
 view_quad3_binnat_fused : Unit -> View(Nat -> Nat) := {_u} =>
-	View.fuse_equiv(Nat, BinNat, "binnat-quad3-fused", bin_equiv,
-		dbl1_spec, bin_dbl1, pf_dbl1_comm_eq,
-		dbl1_spec, bin_dbl1, pf_dbl1_comm_eq)
+	View.of_path("binnat-quad3-fused", Nat -> Nat, {n} => dbl1_spec(dbl1_spec(n)),
+		{n} => bin_to_nat(bin_dbl1(bin_dbl1(bin_of_nat(n)))), {n} => seq(pf_linv_eq(n), qed))
 
 /// Left-successor lemma for `bin_add`
 let T_badd_succ_l := {a : BinNat, b : BinNat} -> Eq(bin_add(bin_succ(a), b), bin_succ(bin_add(a, b)))

@@ -1,7 +1,6 @@
 # The reference kernel and checked imports
 
-Candidate C+ separates a small proof interpreter from search, module loading and the
-optional indexed interpreter. The executable specification is in
+Candidate C+ separates the proof interpreter from search and module loading. The executable specification is in
 [the symbolic machine](core/sym_machine.disp) and [the checker](core/kernel.disp).
 The lockfile pins both `check_module_eff` and `check_mod`. The former remains the
 entry point for standalone handler stacks and the root of the provenance chain.
@@ -29,7 +28,11 @@ unused projection makes a divergent application a value.
 
 ## 2. Context and assumptions
 
-The reference context is one list of facts, newest first.
+The reference checker and proof search share six fields. The contradiction flag
+is separate from the five newest-first lists for substitutions, memoized calls,
+predicate applications, equalities and structural facts. The lists contain the
+original tagged facts. The same semantics applies to each list in the Lean and
+Rocq models. There is one checker and one representation to audit.
 
 | Facts | Meaning |
 | --- | --- |
@@ -43,9 +46,14 @@ The reference context is one list of facts, newest first.
 | W, WF, WRec, WSub | Well-founded tree, child map, recursion barrier and descent |
 | Memo | An evaluated call with a symbolic result |
 
-Resolution folds the older tail before a new refinement. Chasing a selected
-right-hand side can only use the older tail. Structural traversal of the
-boxed value handles nested substitutions, equality, scope and strict subterms.
+Resolution folds the older tail before a new refinement. Both recursive calls of
+`resolve_head` use the older tail, including the call on a selected right-hand
+side. Splits and unpacking supply fresh children. `assume_eq_pair` normalizes
+both operands against the older facts before it stores a replacement. This
+lets `deep_resolve` fold the substitutions once. Recursively normalizing each
+stored value during the fold duplicated work in native code even though the
+interpreter could memoize it. Concrete values return immediately. Structural
+traversal of the boxed value handles nested substitutions, equality, scope and strict subterms.
 Search normalizes both operands of a split before recording the fact so the
 next comparison can find the same key. A symbol supplied by a proof must be
 in scope. `Ty.is_pred` requires positive separation from the five sealed type
@@ -62,25 +70,36 @@ from the synthesizer or an explicit proof script.
 1. Validate the row against Pi, Univ, Ind and W. For each edge check that the
    dependency row is a subset of the importing row.
 2. Recursively check the dependency with the same root state on every path.
-   The application key is independent of the importer. A warm evaluator can
-   reuse a verdict in a diamond. Eviction causes replay.
+   Currying the state first makes `mod_walk(t)` identical to `check_mod`.
+   A warm evaluator can reuse this key in a diamond. Eviction causes replay.
 3. Reject malformed or out-of-range indices. Add only the selected closed
    facts using `Ty.assume_verified`. The dependency's internal context stays
    private.
 4. Check the module's complete entry and proof lists in lockstep. Each success
    makes a fact available to later entries. Filled givens precede the other
    obligations. Private annotations keep their declaration order. Guards
-   retain ownership of rebindings and independently check any proposed helper
-   facts before a rewrite.
+   retain ownership of rebindings. A rewrite guard receives selected edges and
+   earlier private annotations. It rechecks them with the proposed proof through
+   `check_mod`. A standalone function guard can establish both signatures itself.
 
 Checked fields carry their module certificate and entry index through opens,
 qualified projections and graph snapshots. A receipt hit can reconstruct the
 certificate on demand. The graph cache keys entries by the source and its
 transitive imports. Edits during elaboration prevent a deferred save from
 publishing stale evidence under the new dependency hashes. A raw load
-contributes no checked fields. The driver
-does not wrap checked functions in automatic cuts, so `Nat.le`, `Nat.add` and
+contributes no checked fields. The driver omits automatic cuts on checked
+functions, so `Nat.le`, `Nat.add` and
 `Nat.mul` retain their raw trees. Explicit ascriptions remain available.
+A cut checks its premise in the current context, so it can use earlier lemmas.
+A closed ascription gets the initial case-split depth for its own proof.
+It inherits the remaining search fuel and the verified facts in scope.
+Search unfolds ordinary definitions, uses signatures for recursive or symbolic
+calls and honors explicit ascriptions. It accumulates preceding declarations
+once and reports the failed entry even when a receipt deferred synthesis.
+A caller that needs a recursive signature inside a transparent definition can
+reference it directly or use an explicit ascription. For example,
+[cube composition](lib/presheaf/cubical.disp) ascribes `Cube.subst_f` so
+downstream proofs can apply it to symbolic formulas without splitting them.
 This change covers the host driver. The independent self-hosted frontend
 still constructs explicit cuts and calls the standalone checker.
 
@@ -100,28 +119,12 @@ context. The directional lower-to-upper semantic bridge thus needs no
 runtime height argument. Check the generated lifts and the assumption
 reports with `./core/verify.sh --strict` and `./core/verify_ext.sh --strict`.
 
-[The indexed evaluator](lib/opt/env_kernel.disp) projects the list into six
-order-preserving buckets for substitutions, memoized calls, predicates,
-equalities, contradictions and structural facts. Search uses the projections.
-`K_env` specializes the StepGoal handler, dispatches other proof operations to
-the reference handlers and consumes the same proof format. Memoized calls
-still use the complete context when their keys require semantic comparison.
-
-[The projection proof](lib/opt/env_projection.disp) checks the signatures of
-the actual lookup, projection and bucket selector. It proves that adding one
-fact preserves lookup, then proves by induction on `List(Tree)` that
-`bucket_lookup(xs, tag, key)` agrees with the flat lookup for arbitrary
-lists, tags and keys. The shrinking list is the first argument to the
-projection, so the induction can refer to a symbolic tail.
-
-[The other checked laws](lib/opt/env_laws.disp) cover bucket insertion and
-exclusion, shadowing, memo priority over predicates, predicate delivery and
-completed machines. The `seed_cert` wrapper first tests a candidate with the
-indexed checker. The parametric soundness theorem requires parent acceptance
-for the exact candidate entry list. The indexed checker alone cannot grant a
-trusted receipt. Equivalence of arbitrary machine steps and of entire
-interpreters remains open. Native compiler and arena correctness remain
-outside the Disp proof.
+The first implementation used a flat list with a separate indexed interpreter.
+Proving the projection law alone took 544,383,663 cold-equivalent steps and
+123,830,263 live nodes. Its soundness wrapper still replayed the parent
+checker. Moving the buckets into the verified interpreter removes this second
+checker, the projection proof and the redundant replay. The native evaluator,
+arena and compiler remain outside the formal proof.
 
 ## 5. Costs
 
@@ -132,9 +135,9 @@ reference sources. These counts exclude proof scripts, search and host code.
 | --- | ---: | ---: |
 | primitives.disp | 79 | 79 |
 | eff.disp | 175 | 175 |
-| sym_machine.disp | 483 | 513 |
-| kernel.disp | 493 | 566 |
-| **Total** | **1,230** | **1,333** |
+| sym_machine.disp | 483 | 485 |
+| kernel.disp | 493 | 569 |
+| **Total** | **1,230** | **1,308** |
 | Optional power_kernels.disp | 608 | 597 |
 
 The same 86 core tests and two checked-import workloads were run with each
@@ -145,24 +148,57 @@ are the maximum of node count minus free slots before each collection and at
 exit. Timings in seconds include startup and vary with machine load. Compare
 work using the cold counts.
 
-| Workload | Before cold_equiv | After cold_equiv | Before peak | After peak | Before s | After s |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Common core tests | 2,099,845 | 2,564,225 | 1,334,165 | 1,643,185 | 4.44 | 6.56 |
-| nat.opt | 38,111,020 | 122,572,400 | 4,799,499 | 10,710,403 | 22.61 | 78.94 |
-| x86 verification laws | 97,438,344 | 122,254,464 | 31,034,722 | 36,321,489 | 60.21 | 85.67 |
+| Workload | Version | cold_equiv | Peak live nodes | Seconds |
+| --- | --- | ---: | ---: | ---: |
+| Common core tests | main | 2,099,845 | 1,334,165 | 4.44 |
+| | Flat | 2,564,225 | 1,643,185 | 6.56 |
+| | Six fields | 1,989,959 | 1,346,491 | 4.21 |
+| nat.opt | main | 38,111,020 | 4,799,499 | 22.61 |
+| | Flat | 122,572,400 | 10,710,403 | 78.94 |
+| | Six fields | 37,572,555 | 4,246,553 | 23.62 |
+| x86 verification laws | main | 97,438,344 | 31,034,722 | 60.21 |
+| | Flat | 122,254,464 | 36,321,489 | 85.67 |
+| | Six fields | 92,694,528 | 23,822,181 | 61.76 |
 
-The full 107-test core run used 2,752,634 cold-equivalent steps and
-1,765,186 nodes. The 76 extension tests used 277,348 and 217,751 respectively.
-Checking the standalone projection proof without native acceleration used
-544,383,663 cold-equivalent steps and peaked at 123,830,263 live nodes in
-326.81 s. This is a separate proof workload. Ordinary checked imports do
-not load the projection proof.
+Additional cold runs on the six-field checker used the same settings. The two
+overlays and the separation algebra were loaded by checked import.
 
-The arithmetic overlay now discharges explicit helper obligations, as well
-as the rewrite proofs. Full replay and repeated search in a flat context add
-work. The evaluator reclaims per-entry search traces, including recycled
-slots, while the driver retains certificates needed for replay. The
-direct-mapped application memo can evict any result.
+| Workload | cold_equiv | Peak live nodes | Seconds |
+| --- | ---: | ---: | ---: |
+| Full core (109 tests) | 2,155,993 | 1,453,069 | 4.32 |
+| Extensions (76 tests) | 438,295 | 302,534 | 3.04 |
+| Binary naturals (37 tests) | 478,259,147 | 44,023,074 | 299.59 |
+| Scorer (70 tests) | 121,096,100 | 27,459,198 | 73.88 |
+| growth.opt | 193,510,788 | 10,971,558 | 102.83 |
+| list.opt | 120,315,249 | 10,950,958 | 60.16 |
+| presheaf/pcm | 337,774,323 | 39,468,144 | 169.63 |
+
+A separate warm run of the common 86 tests dispatched 1,908,509 steps.
+Its `cold_equiv` was 1,990,424, 465 above the cache-disabled count. The
+snapshot came from a cost-recording run of the same file with
+`DISP_MEMO_MIN_COST=0`. That run used 1,961,501 steps with an unbounded
+memo table. The tables above use the bounded evaluator with no snapshot.
+
+The common core peak is 0.9% above main. Both arithmetic and the x86 laws
+use fewer nodes. The added cost in trusted source is concentrated in module
+verification. The previous flat version had 1,333 trusted lines. The six-field
+version saves 25 lines there and removes the separate 202-line indexing
+experiment, including its tests.
+
+The evaluator reclaims search traces in batches, including allocations that
+reused holes below a scope marker. The driver keeps the proofs for replay.
+A 4,096-slot second table protects expensive outer applications from collisions
+with intermediate calls. Both tables drop entries that mention reclaimed nodes.
+Any cached verdict can be evicted, and a miss runs the same checker again.
+
+The fast bundle certifies 24 views. The builder releases the temporary trees
+for each compiler harness and each subsequent emission. It retains the harness
+functions, compiler constants, tree-builder roots and transferred trees.
+A cold `--check-lock` run with the compiler bootstrap, graph, receipt and
+evaluation memo caches disabled certified all views in 597.92 s. It peaked at
+6.8 GiB under an 8 GiB cap and matched the sealed lock byte for byte. The
+separate `--verify-only` path checks integrity and runs smoke tests without
+building the compiler again.
 
 ## 6. Regression coverage
 
@@ -174,8 +210,15 @@ direct-mapped application memo can evict any result.
   boundary.
 - [Checked imports](test/checked-dag.test.ts) exercise arithmetic across
   modules, a private helper, shared dependencies, raw identity and replay
-  after memo eviction. The same suite verifies the indexed laws and uses
-  the certified wrapper.
+  after memo eviction. The same suite accepts a guarded identity rewrite,
+  rejects its false successor variant and checks graph snapshot invalidation.
+- [Contextual worlds](test/contextual-worlds.test.ts) check closed wrapper
+  certificates, including a conjunction of two recursive type predicates.
+  The wrapper ascribes the predicates when calling them so their signatures
+  are available during independent verification.
+- [Binary transport](lib/tests/bridge_ua_binnat.test.disp) checks the recursive
+  successor and conversion workers in a standalone module before proving the
+  same transport equality at an arbitrary natural number.
 - [Arithmetic rewrites](lib/nat.opt.disp) and [x86 laws](lib/x86/verify_laws.disp)
   must be loaded via a checked import. Running a file as an unchecked root
   alone does not discharge its annotations.

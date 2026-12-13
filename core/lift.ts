@@ -45,7 +45,7 @@ type Fn = {
   next?: Fn           // the stage reached by one more argument (absent on a finished model)
   go?: boolean        // this stage takes a 1-arg function `go` (carried with its model and evidence)
   ho?: boolean        // this stage takes a 2-arg handler `h` (carried with hC1, hM, hh1, hh2)
-  local?: { global: string; prefix: string[]; sub: string } // an induction hypothesis of a `rec` def
+  local?: { global: string; prefix: string[]; sub: string; varying?: boolean } // an induction hypothesis of a `rec` def
 }
 type MFun = { k: "mfun"; fn: Fn | null; name: string; args: Arg[]; proof: Proof; key: string }
 type HFun = {
@@ -180,7 +180,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
   let evidence = new Map<string, MFun>()      // function evidence for a tree value (the `go` hypothesis)
   let hEvidence = new Map<string, HFun>()     // 2-arg handler evidence for a tree value (the `h` hypothesis)
   let ihRoot = new Map<string, Res>()          // induction hypotheses of the `rec` def being lifted
-  let self: { hash: string; prefix: Fn | null; prefixArgs: string[] } | null = null
+  let self: { hash: string; prefix: Fn | null; prefixArgs: string[]; varying?: Map<string, Fn> } | null = null
   let fresh = 0
   let steps = 0
 
@@ -289,11 +289,16 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
         p: { r: "@app", a: [hev.proof1, x, gev, gev.proof] },
       }
     }
+    if (self?.varying && f.k === "fn" && f.f === self.prefix?.next) {
+      const ih = self.varying.get(x.key)
+      if (!ih) throw new Error("lift: stateful recursion requires a strict subtree")
+      return { v: mkFn(ih, f.args), p: { r: "h2_" + ih.local!.sub, a: f.args } }
+    }
     if (f.k === "fn" && f.f.next) return stageApply(f.f, f.args, x)
     if (f.closed) {
       if (self && f.key === self.hash) {
         if (!top) {
-          if (self.prefix && x.k === "var" && x.name === self.prefixArgs[0]) return stageApply(self.prefix, [], x)
+          if (self.prefix && (self.varying || (x.k === "var" && x.name === self.prefixArgs[0]))) return stageApply(self.prefix, [], x)
           throw new Error(`lift: recursive call on an argument with no induction hypothesis: ${x.key.slice(0, 80)}`)
         }
       } else {
@@ -382,7 +387,10 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     throw new Error("lift: unforced tree")
   }
   const pFnHead = (f: Fn, args: string[], mode: Mode): string => {
-    if (f.local && mode.globalLocals) return par([f.local.global, ...f.local.prefix, f.local.sub, ...args])
+    if (f.local && mode.globalLocals) {
+      if (f.local.varying) return par([f.local.global, ...args, f.local.sub])
+      return par([f.local.global, ...f.local.prefix, f.local.sub, ...args])
+    }
     return par([f.name, ...args])
   }
   const par = (xs: string[]) => (xs.length === 1 ? xs[0] : `(${xs.join(" ")})`)
@@ -578,6 +586,9 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     const r = d.rec!
     const n = d.params.length
     const fns = buildStages(d)
+    // A binary fold can vary its state on descent. Generalize the first
+    // argument in both induction proofs, keeping the second strictly smaller.
+    const varying = r === 1 && n === 2 && !d.ho && d.callbacks.size === 0
     const P = d.params.slice(0, r)
     const Q = d.params.slice(r + 1)
     // prefix stages 1..r: plain closure building, no recursion allowed
@@ -622,7 +633,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
       for (let j = n; j >= r + 1; j--) {
         const f: Fn = {
           name: `${j === n ? "m" : "c" + j}_${sub}`, lemma: `h${j + 1}_${sub}`, next: out[0],
-          local: { global: stageName(d, j), prefix: PDef, sub },
+          local: { global: stageName(d, j), prefix: PDef, sub, varying },
         }
         out.unshift(f)
       }
@@ -631,10 +642,11 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
     for (const c of cases) {
       resetEval()
       setGo(d)
-      self = { hash: hash(d.tree), prefix: r > 0 ? fns[0] : null, prefixArgs: P }
+      self = { hash: hash(d.tree), prefix: r > 0 ? fns[0] : null, prefixArgs: P, varying: varying ? new Map() : undefined }
       for (const sub of c.subs) {
         const lf = localFns(sub)
-        ihRoot.set(baseHyp.key + "@" + mkVar(sub).key, { v: mkFn(lf[0], []), p: { r: `h${r + 1}_${sub}`, a: [] } })
+        if (self.varying) self.varying.set(mkVar(sub).key, lf[0])
+        else ihRoot.set(baseHyp.key + "@" + mkVar(sub).key, { v: mkFn(lf[0], []), p: { r: `h${r + 1}_${sub}`, a: [] } })
       }
       let cv: SV = base
       for (let j = r; j < n; j++) {
@@ -656,10 +668,10 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
         for (const sub of c.subs) {
           for (let j = r + 1; j <= n; j++) {
             const nm = `${j === n ? "m" : "c" + j}_${sub}`
-            hyps.push(`(${nm} : ${arrowTy(j - r - 1, syn)})`)
+            hyps.push(`(${nm} : ${arrowTy(varying ? 1 : j - r - 1, syn)})`)
           }
           for (let j = r + 1; j <= n; j++) {
-            const qs = Q.slice(0, j - r - 1)
+            const qs = varying ? P : Q.slice(0, j - r - 1)
             const prevNm = j === r + 1 ? basePrint(syn) : par([`c${j - 1}_${sub}`, ...qs.slice(0, -1)])
             const arg = j === r + 1 ? sub : qs[qs.length - 1]
             const cur = par([`${j === n ? "m" : "c" + j}_${sub}`, ...qs])
@@ -735,7 +747,7 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
       const callCase = (c: Case, ihs: string[]): string => {
         const args: string[] = [...PLem, ...c.subs]
         c.subs.forEach((sub, si) => {
-          for (let j = r + 1; j <= n; j++) args.push(par([stageName(d, j), ...PDef, sub]))
+          for (let j = r + 1; j <= n; j++) args.push(varying ? `(fun s => ${stageName(d, j)} s ${sub})` : par([stageName(d, j), ...PDef, sub]))
           args.push(...ihParts(ihs[si]))
         })
         return par([`${d.name}_case_${c.tag}`, ...args])
@@ -745,14 +757,14 @@ export function generateLift(ctx: LiftCtx): { lean: string; rocq: string } {
       if (syn.lean) {
         out.push(`theorem ${d.name}_lift ${lbP} : ∀ ${rv} : Tree,\n    ${full.join(and)} := by`)
         out.push(`  intro ${rv}`)
-        out.push(`  induction ${rv} with`)
+        out.push(`  induction ${rv}${varying ? " generalizing " + P[0] : ""} with`)
         out.push(`  | leaf => exact ${callCase(cases[0], [])}`)
         out.push(`  | stem xs ih => exact ${callCase(cases[1], ["ih"])}`)
         out.push(`  | fork xl xr ihl ihr => exact ${callCase(cases[2], ["ihl", "ihr"])}`)
       } else {
         out.push(`Lemma ${d.name}_lift ${lbP} : forall ${rv} : Tree,\n    ${full.join(and)}.`)
         out.push(`Proof.`)
-        out.push(`  induction ${rv} as [| xs ih | xl ihl xr ihr].`)
+        out.push(varying ? `  intro ${rv}. revert ${P[0]}. induction ${rv} as [| xs ih | xl ihl xr ihr]; intro ${P[0]}.` : `  induction ${rv} as [| xs ih | xl ihl xr ihr].`)
         out.push(`  - exact ${callCase(cases[0], [])}.`)
         out.push(`  - exact ${callCase(cases[1], ["ih"])}.`)
         out.push(`  - exact ${callCase(cases[2], ["ihl", "ihr"])}.`)

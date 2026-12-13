@@ -84,24 +84,28 @@ result : Nat := seq(le_refl(3), triple(4))`)
   }
 }, 120_000)
 
-it("checks indexed lookup and machine laws, then certifies a module-specific wrapper", () => {
-  const dir = mkdtempSync(join(tmpdir(), "disp-index-"))
-  const s = wasmEvalBackend.createSession() as WasmEvalSession
-  const session = s as unknown as Session<Tree>
+it("rechecks the obligations of guarded replacements in the importing context", () => {
+  const dir = mkdtempSync(join(tmpdir(), "disp-guard-"))
+  const session = wasmEvalBackend.createSession() as unknown as Session<Tree>
   try {
-    const mod = join(dir, "indexed.disp")
-    writeFileSync(mod, `${surface}
-open use "${lib}/opt/env_laws.disp"
-open use raw "${lib}/theories/tactics.disp"
-let elab_settings := cons(pair("seed_cert", env_seed_cert([pair("three", pair(Nat, 3))], [p_check(1024)])), elab_settings)
-three : Nat := 3
+    writeFileSync(join(dir, "base.disp"), `${surface}
+open use raw "${lib}/guards.disp"
+guard(fn_equiv_guard(Nat)) rec copy : Nat -> Nat := {n} =>
+  if (is_zero(n)) { zero } else { succ(copy(nat_pred(n))) }
 `)
-    parseProgram('open use "indexed.disp"\n', join(dir, "root.disp"), { session })
-    const records = getSessionProvenance(session)
-    expect(records.find(p => p.label.endsWith("env_laws.disp"))?.tier).toBe("t0-root")
-    expect(records.find(p => p.label.endsWith("indexed.disp"))?.tier).toBe("t1-certified")
+    const check = (name: string, value: string) => {
+      writeFileSync(join(dir, name), `${surface}
+open use "base.disp"
+let candidate : Nat -> Nat := {n} => ${value}
+let rec same := {n} => if (is_zero(n)) { qed } else { same(nat_pred(n)) }
+copy := { new := candidate; proof := same }
+`)
+      parseProgram(`open use "${name}"\n`, join(dir, "root.disp"), { session, verifyReplay: true })
+    }
+    check("identity.disp", "n")
+    expect(() => check("successor.disp", "succ(n)")).toThrow(/rejected by its guard/)
   } finally {
-    s.dispose()
+    session.dispose?.()
     rmSync(dir, { recursive: true, force: true })
   }
 }, 120_000)
