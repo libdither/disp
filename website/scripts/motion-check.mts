@@ -9,8 +9,8 @@ import { Trace } from '../src/lib/playground/trace.ts'
 import { layoutScene, type Scene } from '../src/lib/playground/layout.ts'
 import { stepGuide } from '../src/lib/playground/guides.ts'
 import { orient, planTween, nodesAt, ghostAt, reachCam, reachOf, pinAt, camAt, knockedOff, knockTime, fallAt, fallLife, LANDS, GRAVITY, type Fall, type View, type Cam } from '../src/lib/playground/motion.ts'
-import { bracketReplay } from '../src/lib/disp/bracket.ts'
-import type { Cir } from '../../src/elab/cir.ts'
+import { bracketReplay } from './native-runner.mts'
+import type { Cir } from '../src/lib/disp/native.ts'
 
 const s = new Store()
 const v = (name: string): Cir => ({ tag: 'var', name })

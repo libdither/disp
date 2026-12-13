@@ -5,7 +5,8 @@
 // live keystrokes execute Disp's proven `infer_style`, `ast_normalize`, `ast_apply_style`,
 // `retentive_put_items`, and `verify_get_put` in <1ms synchronously on the main thread.
 
-import { CompactTreeArena, instantiateTreeWasm, type TreeConstEntry, type TreeWasmRuntime } from '../../../../src/eval/wasm-emit.ts'
+import { fetchBytes, instantiateTreeWasm, type TreeConstEntry, type TreeWasmRuntime } from './tree-wasm.ts'
+import { RustEagerBrowserSession } from './rust-eager-browser.ts'
 import manifest from './lens-wasm-manifest.json'
 
 export interface StyleProfile {
@@ -115,15 +116,15 @@ export const NOTE_LABELS: Record<number, string> = {
 // ---- Tree codecs matching `lib/syntax/lens.disp` ----------------------------
 
 class LensCodec {
-  private natCache: number[] = [0]
+  private natCache: number[]
   private strCache = new Map<string, number>()
 
-  constructor(private arena: CompactTreeArena) {}
+  constructor(private arena: RustEagerBrowserSession) { this.natCache = [arena.leaf()] }
 
   nat(n: number): number {
     const k = Math.max(0, Math.min(n | 0, 100000))
     while (this.natCache.length <= k) {
-      this.natCache.push(this.arena.fork(0, this.natCache[this.natCache.length - 1]))
+      this.natCache.push(this.arena.fork(this.arena.leaf(), this.natCache[this.natCache.length - 1]))
     }
     return this.natCache[k]
   }
@@ -141,7 +142,7 @@ class LensCodec {
   }
 
   bool(b: boolean): number {
-    return b ? 0 : this.arena.stem(0)
+    return b ? this.arena.leaf() : this.arena.stem(this.arena.leaf())
   }
 
   decodeBool(h: number): boolean {
@@ -149,7 +150,7 @@ class LensCodec {
   }
 
   list(xs: number[]): number {
-    let h = 0
+    let h = this.arena.leaf()
     for (let i = xs.length - 1; i >= 0; i--) h = this.arena.fork(xs[i], h)
     return h
   }
@@ -187,7 +188,7 @@ class LensCodec {
   }
 
   option(v: number | null): number {
-    return v == null ? this.pair(this.str('None'), 0) : this.pair(this.str('Some'), v)
+    return v == null ? this.pair(this.str('None'), this.arena.leaf()) : this.pair(this.str('Some'), v)
   }
 
   decodeOption(h: number): number | null {
@@ -226,7 +227,7 @@ class LensCodec {
   encodeAst(e: SharedAst): number {
     switch (e.tag) {
       case 'Leaf':
-        return this.pair(this.str('Leaf'), 0)
+        return this.pair(this.str('Leaf'), this.arena.leaf())
       case 'Num':
         return this.pair(this.str('Num'), this.nat(e.n))
       case 'Str':
@@ -370,7 +371,7 @@ class LensCodec {
   }
 
   encodeViewItem(it: ViewItemMeta, normalize: (h: number) => number): number {
-    const hash = it.parsedOk ? normalize(this.encodeAst(it.ast)) : 0
+    const hash = it.parsedOk ? normalize(this.encodeAst(it.ast)) : this.arena.leaf()
     return this.pair(
       this.str('VItem'),
       this.list([
@@ -445,8 +446,8 @@ export interface LensWasmEngine {
   applyStyleAst(style: StyleProfile, expr: SharedAst): SharedAst
 }
 
-export function createLensWasmFromBytes(bytes: Uint8Array | ArrayBuffer): LensWasmEngine {
-  const arena = new CompactTreeArena()
+export function createLensWasmFromBytes(bytes: Uint8Array | ArrayBuffer, reducer: Uint8Array | ArrayBuffer): LensWasmEngine {
+  const arena = new RustEagerBrowserSession(reducer)
   const rt: TreeWasmRuntime = instantiateTreeWasm(bytes, manifest.tconsts as readonly TreeConstEntry[], arena)
   const codec = new LensCodec(arena)
   const norm = (h: number) => rt.call('ast_normalize', h)
@@ -503,12 +504,8 @@ let cachedEnginePromise: Promise<LensWasmEngine> | null = null
 /// Fetch and instantiate `lens_kernel.wasm` once (memoized across playground views).
 export function loadLensWasm(wasmUrl: string): Promise<LensWasmEngine> {
   if (!cachedEnginePromise) {
-    cachedEnginePromise = fetch(wasmUrl)
-      .then((r) => {
-        if (!r.ok) throw new Error(`Failed to load ${wasmUrl}: ${r.status}`)
-        return r.arrayBuffer()
-      })
-      .then((buf) => createLensWasmFromBytes(buf))
+    cachedEnginePromise = Promise.all([fetchBytes(wasmUrl), fetchBytes(new URL('rust_eager.wasm', new URL(wasmUrl, location.href)))])
+      .then(([buf, reducer]) => createLensWasmFromBytes(buf, reducer))
   }
   return cachedEnginePromise
 }

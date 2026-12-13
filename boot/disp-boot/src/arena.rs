@@ -27,10 +27,7 @@ pub(crate) enum Node {
     Susp(u32, u32),
 }
 
-/// LEAF is handle 1, not 0: handle 0 is a reserved null sentinel so that NO valid
-/// handle is JS-falsy. The host elaborator (`src/compile.ts`) tests handles with
-/// truthiness (`entry?.tree ? …`); a `0` LEAF handle would read as "absent" → spurious
-/// "unresolved free variable". Reserving 0 makes every real handle ≥ 1 (truthy).
+/// Handle zero is reserved for absent entries. The first interned node is the leaf.
 pub(crate) const LEAF_ID: u32 = 1;
 
 /// Why a reduction stopped early, threaded as `Err` through the reducers so the FFI
@@ -80,7 +77,7 @@ fn word_hash(w: u64) -> u64 {
     h.finish()
 }
 
-/// Rule and memo counters for `--stats` (the same fields src/core/tree.ts reports).
+/// Rule and memo counters.
 #[derive(Default, Clone, Copy)]
 pub(crate) struct Counters {
     pub(crate) calls: u64,
@@ -122,13 +119,9 @@ pub(crate) struct Arena {
     /// Session path is eager so it stays empty; a long-lived *lazy* session bounds it
     /// via `tc_clear_caches`/`dispose`.
     pub(crate) forced: FxHashMap<u32, u32>,
-    /// Eager apply memo (M0): `apply(f,a)` is a pure function of `(f,a)`, and
-    /// hash-consing makes `(f,a)` a complete key. Backend-abstracted (see `memo.rs`):
-    /// default FxHashMap+clear, or `memo-quickcache`/`memo-clock` bounded self-evicting.
+    /// Apply memo keyed by the hash-consed function and argument.
     pub(crate) memo: Memo,
-    /// Reduction counter = fork-dispatches (the budget unit; eager-`steps`-equivalent,
-    /// reported via stats). Leaf/stem builds and the tree_eq fast-path are O(1) and
-    /// uncounted, matching src/core/tree.ts.
+    /// Count fork dispatches. Constructors and the tree equality shortcut are free.
     pub(crate) interactions: u64,
     pub(crate) counters: Counters,
     /// The `tree_eq` definition's handle, registered via `recognizeNative` (0 = unset).
@@ -146,10 +139,9 @@ pub(crate) struct Arena {
     /// init: raw shapes `△` / `△ △` per TYPE_THEORY §2.7 (Scott until 2026-07-07).
     pub(crate) tt: u32,
     pub(crate) ff: u32,
-    /// Scoped-reclamation watermark stack (`begin_scope`/`end_scope`). Each entry is the node
-    /// high-water at a scope's start; `end_scope(keep)` reclaims everything allocated in the
-    /// scope that is NOT reachable from `keep`. Empty = no active scope.
-    scopes: Vec<u32>,
+    /// Each scope saves the high-water mark and the sorted holes below it.
+    /// A slot free on entry can hold a new, scope-local node on exit.
+    scopes: Vec<(u32, Vec<u32>)>,
     /// Slots freed by `end_scope` (interior holes below the new high-water), reused by `mk`
     /// before bumping. Hash-consing stays consistent: a freed slot's intern entry is removed,
     /// and a freed id is never live (it survived no `keep`), so reuse can't alias a live node.
@@ -213,15 +205,11 @@ impl Arena {
             open_memo: Vec::new(),
             profile: None,
         };
-        // index 0: reserved null sentinel (never interned, never returned) so no valid
-        // handle is JS-falsy — see LEAF_ID.
+        // Reserve the null handle before interning the leaf.
         a.nodes.push(pack(Node::Leaf));
         let id = a.mk(Node::Leaf); // real LEAF interned at index 1
         debug_assert_eq!(id, LEAF_ID);
-        // Bool true/false — the exact trees the prelude's `true := t` and
-        // `false := t t` compile to (raw shapes per TYPE_THEORY §2.7). Mirror
-        // src/core/tree.ts TREE_TRUE/TREE_FALSE: true = LEAF, false = stem(LEAF).
-        // (Scott K K / K (K I) until 2026-07-07 — the §2.7 polarity migration.)
+        // The prelude encodes true as the leaf and false as its stem.
         let l = LEAF_ID;
         a.tt = l; // true = △
         a.ff = a.stem(l); // false = △ △ (K's tree)
@@ -322,34 +310,29 @@ impl Arena {
     /// Open a reclamation scope: remember the current node high-water. Everything allocated
     /// after this is reclaimable by the matching `end_scope` unless reachable from its `keep`.
     pub(crate) fn begin_scope(&mut self) {
-        self.scopes.push(self.node_count());
+        self.scopes.push((self.node_count(), self.free_list.clone()));
     }
 
-    /// Close the innermost scope: reclaim every node allocated in it that is NOT reachable
-    /// from `keep` (a mark-sweep over `[base, top)`). Survivors keep their ids (non-moving);
-    /// interior dead slots go to the free list, the trailing dead run is truncated, and the
-    /// intern/memo/forced caches drop entries touching freed nodes (kept entries stay valid).
-    /// Nodes below `base` (older scopes / the permanent base) are never touched — and by
-    /// construction-order immutability they can't reference anything in `[base, top)`, so they
-    /// need no marking. A no-op if `keep` is complete-but-empty: the scope fully rolls back.
+    /// Reclaim unreachable allocations, including those made in recycled slots.
+    /// Nodes live at entry cannot refer to new nodes, so they stop the trace.
     pub(crate) fn end_scope(&mut self, keep: &[u32]) {
-        let base = match self.scopes.pop() {
-            Some(b) => b,
-            None => return,
-        };
+        let Some((base, mut holes)) = self.scopes.pop() else { return };
         let top = self.node_count();
-        if top <= base {
-            return; // nothing allocated in the scope
+        if top == base && holes.len() == self.free_list.len() {
+            return;
         }
-        let span = (top - base) as usize;
-        let mut marked = vec![false; span];
+        let first = holes.first().copied().unwrap_or(base);
+        let mut marked = vec![false; (top - first) as usize];
+        marked[..(base - first) as usize].fill(true);
+        for &id in &holes {
+            marked[(id - first) as usize] = false;
+        }
         let mut work: Vec<u32> = Vec::new();
-        // Mark a node IN-SCOPE (>= base); below-base nodes are permanent and stop the trace.
         macro_rules! visit {
             ($id:expr) => {{
                 let id = $id;
-                if id >= base {
-                    let i = (id - base) as usize;
+                if id >= first {
+                    let i = (id - first) as usize;
                     if !marked[i] {
                         marked[i] = true;
                         work.push(id);
@@ -369,7 +352,7 @@ impl Arena {
             }
         }
         while let Some(id) = work.pop() {
-            // In-scope ids only (>= base >= base_len), so plain overlay reads.
+            // Recycled slots and new slots both belong to the overlay.
             match unpack(self.nodes[(id - self.base_len) as usize]) {
                 Node::Leaf => {}
                 Node::Stem(c) => visit!(c),
@@ -383,25 +366,13 @@ impl Arena {
                 }
             }
         }
-        // new_top = one past the highest surviving id (the trailing dead run is truncated).
-        let mut new_top = base;
-        for i in (0..span).rev() {
-            if marked[i] {
-                new_top = base + i as u32 + 1;
-                break;
-            }
-        }
-        // Drop any inner-scope holes `>= base` before re-enumerating `base..new_top` and truncating.
-        self.free_list.retain(|&id| id < base);
-        // Interior dead slots (< new_top, unmarked) become reusable holes.
-        for id in base..new_top {
-            if !marked[(id - base) as usize] {
-                self.free_list.push(id);
-            }
-        }
+        let live = |id: u32| id < first || (id < top && marked[(id - first) as usize]);
+        let new_top = (base..top).rev().find(|&id| live(id)).map_or(base, |id| id + 1);
+        // Old holes precede the new ones. Discard any inner scope's free list.
+        holes.retain(|&id| !live(id));
+        holes.extend((base..new_top).filter(|&id| !live(id)));
+        self.free_list = holes;
         self.nodes.truncate((new_top - self.base_len) as usize);
-        // A node id survives iff it is below base (permanent) or a marked survivor.
-        let live = |id: u32| id < base || (id < new_top && marked[(id - base) as usize]);
         self.intern.retain(|slot| live(*slot as u32));
         self.memo.retain(|id| live(id)); // drop only entries touching freed nodes
         self.forced.retain(|&k, v| live(k) && live(*v));
@@ -586,4 +557,40 @@ impl Arena {
         )
         .map(|(n, e)| SaveOutcome::Saved(n, e))
     }
+}
+
+#[test]
+fn scoped_reclamation_tracks_reused_slots() {
+    let mut a = Arena::new();
+    let k = a.stem(LEAF_ID);
+    a.begin_scope();
+    let junk = a.stem(k);
+    a.fork(junk, junk);
+    let root = a.fork(k, LEAF_ID);
+    a.end_scope(&[root]);
+    let top = a.node_count();
+    assert_eq!(a.free_count(), 2);
+
+    // Both allocations fit below the watermark. Only the inner survivor
+    // remains live until its parent scope closes.
+    a.begin_scope();
+    a.begin_scope();
+    let child = a.stem(root);
+    a.fork(child, child);
+    assert_eq!(a.node_count(), top);
+    a.end_scope(&[child]);
+    assert_eq!(a.free_count(), 1);
+    assert_eq!(a.stem(root), child);
+    a.end_scope(&[]);
+    assert_eq!(a.free_count(), 2);
+
+    // A new high slot can also reach a child in a recycled low slot.
+    a.begin_scope();
+    let child = a.stem(root);
+    a.fork(root, root);
+    let parent = a.fork(child, root);
+    a.end_scope(&[parent]);
+    assert_eq!(a.free_count(), 1);
+    assert_eq!(a.stem(root), child);
+    assert_eq!(a.fork(child, root), parent);
 }

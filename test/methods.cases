@@ -1,0 +1,82 @@
+/// accept
+open use "lib/std.disp"
+f_opt := {x : Option(Nat)} => x.map(succ).unwrap_or(0)
+f_res := {x : Result(Nat, Tree)} => x.map(succ).unwrap_or(0)
+f_eith := {x : Either(Tree, Nat)} => x.map(succ).fold({_} => 0, {n} => n)
+f_lst := {x : List(Nat)} => x.map(succ).len
+test f_opt(Some(3)) = 4
+test f_res(Ok(3)) = 4
+test f_eith(Right(3)) = 4
+test f_lst([1, 2, 3]) = 3
+
+/// reject is ambiguous
+open use "lib/std.disp"
+bad := {x} => x.map(succ)
+
+/// accept
+open use "lib/std.disp"
+explicit_opt := {x} => Option.map(x, succ)
+explicit_lst := {x} => List.map(x, succ)
+test explicit_opt(Some(2)) = Some(3)
+test explicit_lst([1, 2]) = [2, 3]
+
+/// reject kernel verification failed: pure
+open use "lib/std.disp"
+BadPure := use "lib/traits/monad.disp" { M := Option, pure := 42, flat_map := Option.and_then }
+
+/// reject kernel verification failed: map_law
+open use "lib/std.disp"
+let bad_map := {_opt, _f} => None
+BadLaw := use "lib/traits/monad.disp" {
+  M := Option,
+  pure := Some,
+  flat_map := Option.and_then,
+  map_impl := bad_map,
+  map_law := {opt, _f} => if (opt.fst == "Some") { t } else { t }
+}
+
+/// reject rejected by its guard
+open use "lib/std.disp"
+Nat.add := { new := {a, _b} => a; proof := {a, _b} => if (is_zero(a)) { t } else { t } }
+
+/// reject rejected by its guard
+open use "lib/std.disp"
+List.map := { new := {_xs, _f} => []; proof := {xs, _f} => if (xs.is_nil) { t } else { t } }
+
+/// reject rejected by its guard
+open use "lib/std.disp"
+Either.map := { new := {_e, _f} => Left("bad"); proof := {e, _f} => match e { Either.Left(_) => t; Either.Right(_) => t } }
+
+/// reject rejected by its guard
+open use "lib/std.disp"
+open use "lib/growth.disp"
+let rec bad_sz := {k} => if (is_zero(k)) { [] } else { cons(k, bad_sz(nat_pred(k))) }
+sizes_upto := { new := bad_sz; proof := {k} => if (is_zero(k)) { t } else { t } }
+
+/// accept
+open use "lib/surface.disp"
+open use "lib/list.disp"
+let before := List.map
+open use "lib/list.opt.disp"
+test before == List.map = false
+
+/// accept
+open use "lib/surface.disp"
+open use "lib/list.opt.disp"
+let before := List.map
+open use "lib/list.disp"
+test before == List.map = true
+
+/// accept
+open use "lib/surface.disp"
+open use "lib/growth.disp"
+let before := sizes_upto
+open use "lib/growth.opt.disp"
+test before == sizes_upto = false
+
+/// accept
+open use "lib/surface.disp"
+open use "lib/growth.opt.disp"
+let before := sizes_upto
+open use "lib/growth.disp"
+test before == sizes_upto = true

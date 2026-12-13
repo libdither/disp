@@ -1,5 +1,5 @@
 /// Pure deterministic layout engines for:
-/// 1. `layoutTrustPoset`: re-exported from `src/graph/trust-layout.ts`
+/// 1. `layoutTrustPoset`: re-exported from `trust-layout.ts`
 /// 2. `layoutTwoCategory`: equivalence-orbit contraction + stratum compression +
 ///    Sugiyama barycenter crossing minimization + collision-free relaxation for
 ///    Disp's 2-Category (reflows cleanly on any morphism filter!).
@@ -21,7 +21,7 @@ export {
   type MorphNodeFrame,
   type MorphHullFrame,
   type MorphEdgeFrame,
-} from '../../../../src/graph/trust-layout.ts'
+} from './trust-layout.ts'
 
 // ── 2. Intelligent 2-Category Layout (Equivalence Orbits + Barycenter Sugiyama + Relaxation) ──
 

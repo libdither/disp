@@ -1,0 +1,88 @@
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+open use raw "evidence.disp"
+open use raw "compiler_store.disp"
+
+let flag := "--x86=lex:*BOIEAL/X"
+let x86 := [flag, "--with-optimizer"]
+let verified := "verified lex 1 0"
+let proposal := "proposal lex BX"
+test Evidence.targets(x86) = ["lex"]
+test Evidence.receipts(x86, [proposal, verified]) = true
+test Evidence.receipts(x86, [verified]) = false
+test Evidence.receipts(x86, [proposal]) = false
+test Evidence.receipts(x86, [proposal, proposal, verified]) = false
+test Evidence.receipts(x86, ["proposal parse BX", verified]) = false
+test Evidence.receipts(x86, ["proposal lex", verified]) = false
+test Evidence.receipts(x86, [proposal, "verified lex 1"]) = false
+test Evidence.receipts([flag, flag], [proposal, proposal, verified, verified]) = false
+test Evidence.receipts([flag, "--x86=parse:*B/X"], [proposal, verified, "proposal parse AX", "verified parse 2 3"]) = true
+
+let training := "training memo lex calls=40 cycles=6417319730 allocations=1270452 traps=0"
+let decision := "promoted cost_ns=199 saving_ns=20 expected_uses=10"
+let replay := "replay_ns=3 core_ns=2/3"
+let stages := ["parent", "digest", training, decision, "build_ns=2", replay]
+let profile := {path} => raw_str_concat(["profile ", path, " executions=18/9 hits=9"])
+let timing := {path} => raw_append(path, " old/new_ns 100/90 100/90 100/90 100/90 100/90 saving_ns=10")
+let results := [profile("lib/tools"), timing("lib/tools"), profile("lib/flywheel"), timing("lib/flywheel")]
+let memo := ["--memoize=lex", "--with-optimizer"]
+let valid := {xs} => Evidence.valid(raw_append(stages, xs), memo)
+test valid(results) = true
+test valid(results.tail) = false
+test valid([]) = false
+test valid(raw_rev(results)) = false
+test valid(raw_list_set_at(results, 0, "profile lib/tools executions=18/18 hits=0")) = false
+test valid(raw_list_set_at(results, 1, "lib/tools old/new_ns 100/90 100/90 100/90 100/90 saving_ns=10")) = false
+test valid(raw_list_set_at(results, 3, "lib/flywheel old/new_ns 100/90 100/90 100/90 100/110 100/110 saving_ns=10")) = false
+let altered := {n, s} => Evidence.valid(raw_append(raw_list_set_at(stages, n, s), results), memo)
+test altered(3, "rejected cost_ns=199 saving_ns=20 expected_uses=10") = false
+test altered(3, "promoted cost_ns=200 saving_ns=20 expected_uses=10") = false
+test altered(3, "promoted cost_ns=199 saving_ns=21 expected_uses=10") = false
+test altered(3, "promoted cost_ns=2 saving_ns=20 expected_uses=10") = false
+test altered(4, "") = false
+test altered(5, "replay_ns=3") = false
+test altered(5, "replay_ns=3 core_ns=2/0") = false
+test Evidence.valid(raw_append(stages, results), x86) = false
+test CompilerStore.rejection("state", "a", "memo", "lex") == CompilerStore.rejection("state", "b", "memo", "lex") = false
+test CompilerStore.rejection("state", "a", "memo", "lex") == CompilerStore.rejection("state", "a", "x86", "lex") = false
+test sort_paths(["b", "alpha", "a"]) = ["a", "alpha", "b"]
+
+let hash := {letter} => {
+	let four := raw_str_concat([letter, letter, letter, letter])
+	let block := raw_str_concat([four, four, four, four])
+	raw_str_concat([block, block, block, block])
+}
+let journal := [hash("c"), hash("d"), hash("a"), hash("b")]
+let base_row := {name} => raw_str_concat([name, " choices=BX bytes=400 sha256=", hash("e"), " search_ns=15"])
+let race_row := {name, order, code} => raw_str_concat(["pair ", name,
+	" old_ns=100 new_ns=80 old_first=", order, " identical=", code])
+let races := {name} => {
+	let pair_rows := map(["1", "0", "1", "0", "1"], {order} => race_row(name, order, hash("f")))
+	raw_append(pair_rows, [raw_str_concat(["transfer ", name, " median_saving_ns=20"])])
+}
+let header := ["history=ledger", "prior=-", "setup_ns=100", raw_append("training x=", hash("a")),
+	raw_append("validation y=", hash("b")), raw_str_concat(["heldout z=", hash("c"), " w=", hash("d")]),
+	base_row("train x"), "response=local", base_row("reference y"),
+	"proposal *A/X reject=different artifact", "proposal *B/X validation_ns=10", "selected *B/X"]
+let data := raw_append(header, raw_append(races("z"), races("w")))
+let summary := "promoted reason= cost_ns=1999 saving_ns=40 expected_uses=50 remaining=300 measurements=key"
+let audit := {s, rows, prior, history} => Evidence.policy("*B/X", s, "key", rows, prior, history)
+let change := {i, row} => audit(summary, raw_list_set_at(data, i, row), [], journal)
+test audit(summary, data, [], journal) = true
+test audit(summary, header, [], journal) = false
+test audit(summary, raw_append(header, races("z")), [], journal) = false
+test audit(summary, data, [hash("c")], journal) = false
+test audit(summary, data, [], journal.tail) = false
+test audit("promoted measurements=key", data, [], journal) = false
+test audit("promoted reason= cost_ns=2000 saving_ns=40 expected_uses=50 remaining=300 measurements=key", data, [], journal) = false
+test audit("promoted reason= cost_ns=1999 saving_ns=41 expected_uses=50 remaining=300 measurements=key", data, [], journal) = false
+test change(2, "setup_ns=170") = false
+test change(4, raw_append("validation y=", hash("a"))) = false
+test change(8, base_row("reference x")) = false
+test change(9, "proposal *A/X validation_ns=8") = false
+test change(11, "selected *A/X") = false
+test change(13, race_row("z", "1", hash("f"))) = false
+test change(14, race_row("z", "1", hash("a"))) = false
+test change(17, "transfer z median_saving_ns=21") = false
+test change(19, race_row("z", "0", hash("f"))) = false

@@ -17,7 +17,7 @@ test cir_core_to_tree(k_cir) = ({x, _y} => x)
 test cir_core_to_tree(eta_cir) = ({f, x} => f(x))
 test cir_core_to_tree(flip_cir) = ({f, x, y} => f(y, x))
 
-// 7-arg and 8-arg argument collector (`COLLECT_MIN = 7`) must match host `cir.ts` bit-for-bit!
+// Check odd and even arity at and above the argument collector threshold.
 let f7_cir :=
 	cir_lam("a", cir_lam("b", cir_lam("c", cir_lam("d", cir_lam("e", cir_lam("f", cir_lam("g",
 		cir_app(cir_app(cir_lit(t), cir_var("a")), cir_app(cir_app(cir_lit(t), cir_var("d")), cir_var("g"))))))))))

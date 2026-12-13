@@ -1,0 +1,5 @@
+#syntax "lib/syntax/sexp.disp"
+(open (use-raw "lib/prelude.disp" ()))
+(def id_sexp (lam (x) x))
+(def add_sexp (fix (lam (self a b) (if (is_zero a) b (succ (self (nat_pred a) b))))))
+(def five_sexp (add_sexp 2 3))

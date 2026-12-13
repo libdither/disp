@@ -113,7 +113,7 @@
       </tbody>
     </table>
     <p>
-      The compiler (<code>src/elab/cir.ts</code>) also applies
+      The compiler (<code>lib/frontend/bracket.disp</code>) also applies
       <Gloss tip={'simplifying {x} => f(x) to f when x does not appear in f'}>η-reduction</Gloss>
       (<code>[x].N(x) = N</code>) and K-composition
       (<code>S(K(p), K(q))</code> → <code>K(p(q))</code>), which shrink compiled trees without changing their
@@ -123,19 +123,16 @@
     </p>
   </Deep>
 
-  <h3 id="hash-consing">3.4 · Hash-consing and O(1) equality</h3>
+  <h3 id="hash-consing">3.4 · Sharing trees and checking equality</h3>
   <p>
-    The eager disp runtimes (TypeScript, Rust, and WebAssembly) store each distinct tree shape once
-    in a deduplicated table (<Gloss tip="structural sharing: identical subtrees share a single integer ID, so equality of reduced trees is one integer compare">hash-consing</Gloss>).
-    Identical reduced trees share one integer ID, so structural equality of arbitrarily deep trees is
-    one integer comparison — no traversal needed.
+    When the evaluator builds a pair, it looks for the same children in a table.
+    Reusing an existing pair gives it the same integer ID. This is called
+    <Gloss tip="Store a tree once and reuse it wherever the same shape occurs">hash-consing</Gloss>.
   </p>
   <p>
-    This matters constantly in practice: every <code>test</code>, every <code>==</code> comparison,
-    and every definitional equality check inside the type checker reduces to an instant ID check
-    once both sides finish evaluating. And because all seven registered evaluator backends share one
-    ABI and are cross-checked byte for byte, the TypeScript and Rust runtimes are pure accelerators
-    for the in-language rules — never a separate semantics.
+    Equal IDs give <code>test</code>, <code>==</code> and the type checker a quick answer.
+    The native table has limited space, so two copies of a tree can also have different
+    IDs. The evaluator can still compare the children to decide equality.
   </p>
   <Aside title="Want to build algorithms from scratch in raw trees?">
     <p>

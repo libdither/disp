@@ -1,12 +1,8 @@
-// Browser port of the rust-eager WASM Session backend
-// (mirrors src/eval/rust-eager.ts — the node version reads the artifact from
-// disk; here the caller fetches the bytes and hands them over. The module has
-// zero WASM imports, so instantiation needs no glue).
-//
-// Handle = u32 index into the WASM instance's arena. The arena only grows;
-// dispose() drops the instance so the whole linear memory is GC'd at once.
-
-import type { Session, SessionOpts, Budget, EvalStats, Classification } from '../../../../src/eval/types.ts'
+// A browser-only tree reducer. All compiler operations are supplied by the native image.
+type SessionOpts = { defaultBudget?: number }
+type Budget = { remaining: number }
+type EvalStats = { steps: number }
+type Classification<T> = { tag: 'leaf' } | { tag: 'stem'; child: T } | { tag: 'fork'; left: T; right: T }
 
 interface RustEagerExports {
   memory: WebAssembly.Memory
@@ -35,7 +31,7 @@ const U32_MAX = 0xffff_ffff
 const clampBudget = (n: number): number => (n > U32_MAX ? U32_MAX : n)
 const RUST_EAGER_MIN_BUDGET = 4_000_000_000
 
-export class RustEagerBrowserSession implements Session<number> {
+export class RustEagerBrowserSession {
   readonly canonicalHandles = false
   #x: RustEagerExports
   #budget: number
@@ -51,6 +47,8 @@ export class RustEagerBrowserSession implements Session<number> {
   memoryBytes(): number { return this.#x.memory.buffer.byteLength }
 
   leaf(): number { return this.#x.tc_leaf() }
+  left(h: number): number { return this.#x.tc_child0(h) }
+  right(h: number): number { return this.#x.tc_child1(h) }
   stem(child: number): number { return this.#x.tc_stem(child) }
   fork(left: number, right: number): number { return this.#x.tc_fork(left, right) }
 
@@ -61,6 +59,7 @@ export class RustEagerBrowserSession implements Session<number> {
   apply(f: number, x: number, budget?: Budget): number {
     const h = this.#x.tc_apply(f, x, this.#bud(budget))
     if (h === EXHAUSTED) throw new Error('rust-eager: evaluation budget exhausted')
+    if (h === -2) throw new Error('rust-eager: nonterminating reduction')
     return h
   }
 

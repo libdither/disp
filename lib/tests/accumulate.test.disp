@@ -34,3 +34,20 @@ test fw_accumulator_candidates(reverse(hd, unary(xs))) = []
 test fw_accumulator_candidates(reverse(tl, append_fn)) = []
 test fw_accumulator_candidates(("FoMod", [unary(("Fork", hd, recur))], 0)) = []
 test fw_accumulator_candidates(reversals.head.snd) = []
+
+let check_method := {binding, param, body, lowered} => {
+	let alias := Core.lam("short", Core.lam(param, body))
+	let source := Core.app(Core.lit(fix), Core.lam("self", Core.app(alias, binding)))
+	let none := pair("None", t)
+	let code := ("FoMod", [Fo.fn(1, 0, lowered)], 0)
+	Fo.verify_core_mod([], [], [], none, [("Top", source, none)], code)
+}
+let self_ref := Core.var("self")
+let short_call := Core.app(Core.var("short"), Core.var("x"))
+let self_call := ("Call", 0, [xs])
+
+test check_method(self_ref, "x", short_call, self_call) = true
+test check_method(Core.lit(t), "x", short_call, self_call) = false
+test check_method(self_ref, "x", short_call, xs) = false
+test check_method(self_ref, "short", Core.var("short"), xs) = true
+test check_method(self_ref, "self", Core.app(Core.var("short"), self_ref), self_call) = true

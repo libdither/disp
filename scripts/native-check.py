@@ -5,6 +5,7 @@ from pathlib import Path
 import os
 import resource
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -36,6 +37,8 @@ def check(exe, args, reject=None, expected_exit=1):
         raise RuntimeError(f"exit {result.returncode} on {args}")
     elif args[0] == "test":
         for path in args[1:]:
+            if str(path).startswith("--"):
+                continue
             if f"PASS {path} (" not in result.stdout + result.stderr:
                 raise RuntimeError(f"no result for {path}")
     return tests
@@ -59,6 +62,10 @@ def fixtures(exe):
         for first in ("", 'open use "bad.disp"\n'):
             root.write_text(guard + first + 'guard(freeze) x := t\nopen use "bad.disp"\n')
             check(exe, ["test", root], "rejected by its guard: frozen")
+        check(exe, ["self-build", "--no-x86-opt", "--x86=disp_lex", "-o", root],
+              "unknown compiler view", 2)
+        check(exe, ["self-build", "--memoize=disp_lex:*B/X", "-o", root], "invalid memoized view", 2)
+        check(exe, ["self-build", "--x86=disp_lex:*Z/X", "-o", root], "invalid compiler policy", 2)
         for option in ("--memoize=", "--x86="):
             check(exe, ["self-build", option + "missing", "-o", root], "unknown compiler view", 2)
             check(exe, ["self-build", option + "disp_lex", option + "disp_lex", "-o", root],
@@ -76,9 +83,12 @@ def fixtures(exe):
         check(exe, ["test", root])
         root.write_text(records + 'bad := {x} => x.ops\n')
         check(exe, ["test", root], "is ambiguous")
+        if len(check(exe, ["test", "--verify", "examples/stage2-syntax/demo_ml.disp"])) != 5:
+            raise RuntimeError("the cross-syntax example must execute five checks")
         check(exe, ["test", "core/kernel.test.disp", "core/power_kernels.test.disp"])
         check(exe, ["test", "lib/frontend/module.test.disp", "lib/frontend/parse.test.disp",
-                    "lib/tests/native_sugar.test.disp", "lib/tests/generation.test.disp"])
+                    "lib/tests/native_sugar.test.disp", "lib/tests/generation.test.disp",
+                    "lib/flywheel/evidence.test.disp", "lib/search/trial.test.disp", "lib/flywheel/policy.test.disp"])
         driver_fixture(exe, Path(tmp))
 
 
@@ -87,10 +97,10 @@ def driver_fixture(exe, tmp):
     host = tmp / "measure"
     host.write_text('''#!/usr/bin/env bash
 set -eu
-echo "${*:3}" >> "$0.log"
-case "$3" in
+echo "$*" >> "$0.log"
+case "$1" in
   train) printf 'empty 1 0 9999999999 0 free free\nlex 1 18 9123456789 0 busy free' ;;
-  build) test "$4" = x86 && test "$5" = lex ;;
+  build) test "$2" = x86 && test "$3" = lex ;;
   replay|check|profile) ;;
   pair) printf '700000000 500000000' ;;
   cost) printf '300000000000' ;;
@@ -98,7 +108,7 @@ case "$3" in
 esac
 ''')
     host.chmod(0o700)
-    args = ["run", "--raw", "scripts/native-generation.disp", host, "auto"]
+    args = ["run", "--raw", "--allow-all-io", "test/generation-fixture.disp", "--", host, "auto"]
     trace = tmp / "measure.log"
     expected = ["train lib/frontend", "build x86 lex", "replay", "check"]
     for path in ("lib/tools", "lib/flywheel"):
@@ -116,21 +126,65 @@ esac
             raise RuntimeError("driver failed to reject a break-even replacement")
 
 
+# Approximate seconds on the reference machine. These weights only schedule work.
+# New suites are always discovered. A single long proof gets a shard to itself.
+WEIGHTS = {
+    "tests/bridge_ua_binnat": 1042, "search/repr_binnat": 746, "tests/presheaf_ext": 597,
+    "x86/proofs": 416, "x86/proofs_opt": 412, "x86/proofs_fo": 402, "x86/proofs_pcm": 387,
+    "tests/presheaf": 333, "wasm/proofs_loops": 246, "wasm/proofs": 236, "tests/cubical": 231,
+    "search/repr_difflist": 222, "tests/flywheel_closed": 191, "search/scorer": 174,
+    "tests/presheaf_laws": 138, "bench/verify_pilot": 123, "search/refine": 119,
+    "domain": 104, "flywheel/kernel_cert": 82,
+    "test/algebra.cases": 550, "test/checked.cases": 105, "test/guards.cases": 91,
+    "test/methods.cases": 205, "test/trust.cases": 235, "test/hosted.cases": 125,
+}
+
+
+def partitions(files, n):
+    def cost(path):
+        return WEIGHTS.get(path.removeprefix("lib/").removesuffix(".test.disp"), 23)
+
+    bins = [[] for _ in range(n)]
+    load = [0] * n
+    for path in sorted(files, key=lambda x: (-cost(x), x)):
+        i = min(range(n), key=load.__getitem__)
+        bins[i].append(path)
+        load[i] += cost(path)
+    return bins
+
+
+def suites():
+    files = [str(p.relative_to(ROOT)) for base in ("core", "lib")
+             for p in (ROOT / base).rglob("*.test.disp")]
+    files.extend(str(p.relative_to(ROOT)) for p in (ROOT / "test").glob("*.cases"))
+    files.append("GRADUAL.disp")
+    return files
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("compiler", type=Path)
-    parser.add_argument("--shard", help="zero-based i/n over the complete library")
+    parser.add_argument("--shard", help="zero-based i/n over the library and checked source cases")
     args = parser.parse_args()
     exe = args.compiler.resolve()
     if args.shard is None:
         fixtures(exe)
+        files = suites()
+        for n in (1, 12, 14, len(files)):
+            shards = partitions(files, n)
+            if (not all(shards) or sorted(p for shard in shards for p in shard) != sorted(set(files))
+                    or shards != partitions(reversed(files), n)):
+                raise RuntimeError("incomplete, duplicated or unstable test shards")
     else:
         i, n = map(int, args.shard.split("/"))
-        files = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "lib").rglob("*.test.disp"))
+        files = suites()
         if not 0 <= i < n <= len(files):
             parser.error("invalid or empty shard")
-        for path in files[i::n]:
-            check(exe, ["test", path])
+        for path in partitions(files, n)[i]:
+            if path.endswith(".cases"):
+                subprocess.run([sys.executable, "scripts/test-native-cases.py", exe, path], cwd=ROOT, check=True)
+            else:
+                check(exe, ["test", path])
 
 
 if __name__ == "__main__":

@@ -30,3 +30,15 @@ raw let fn_tconst := WTFunc.new(0, 0, 0, [WInstr.TConst("hello"), WInstr.TConst(
 raw let res_tconst := wasm_emit_module_with_tconsts(fn_tconst)
 test raw_len(res_tconst.snd) = 1
 test res_tconst.snd.head = "hello"
+
+// The second module calls its own first function at index 10, after nine imports and the first module.
+raw let local_call := WTModule.new([
+	WTFunc.new(0, 0, 0, [WInstr.TConst("hello"), WInstr.TConst("there"), WInstr.TMkFork]),
+	WTFunc.new(0, 0, 0, [WInstr.Call(0)])
+], 1)
+raw let linked := wasm_emit_named_trees([pair("first", fn_tconst), pair("second", local_call)])
+test linked.snd = ["hello", "there"]
+raw let rev_code := raw_rev(linked.fst)
+test raw_nth(rev_code, 0) = 11
+test raw_nth(rev_code, 1) = 10
+test raw_nth(rev_code, 2) = 16

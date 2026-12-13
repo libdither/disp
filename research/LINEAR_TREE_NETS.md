@@ -492,13 +492,12 @@ Do (a), then (b).
 
 ```sh
 # compile the calls (as the player does, inputs worked out first)
-npx tsx research/linear-nets/emit.ts --let 'ru8 := {x, y} => relay_for (bit_tree 3 0) x y ({c} => c) b0' 'fib 3' ... > research/linear-nets/calls.txt
 cd research/linear-nets && cargo build --release
 ./target/release/linear-nets --calls calls.txt --lambada --modes base,views,views+w,rom-code,views+w+rom-code [--sched all] [--rules] [--check-strands]
 ./target/release/linear-nets --shapes 5000 --corpus 1000 --modes base,views,views+w,views+nobc,rom-code,rom-all,views+w+rom-all [--sched all]   # differentials
 ```
 
-`calls.txt` is committed (21 disp calls). Modes: `views`, `+nobc` (no B or C), `+w`, `rom-code`
+`calls.txt` is committed (21 disp calls). The original emitter depended on the retired TypeScript compiler and strand evaluator. Modes: `views`, `+nobc` (no B or C), `+w`, `rom-code`
 (the table holds the program), `rom-all` (inputs too). Every run is memory-capped and timed out
 as `AGENTS.md` asks; the whole suite takes under a minute.
 

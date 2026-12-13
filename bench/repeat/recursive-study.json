@@ -1,0 +1,139 @@
+{
+  "compiler_sha256": "e0842fa44e54cb2df302c168402681d2d5612d479e10ec06d276cfbae7c1d20e",
+  "setup_ns": 106514000000,
+  "rounds": [
+    {
+      "split": {
+        "train": [
+          "raw_util:raw_len",
+          "raw_util:raw_nat_add"
+        ],
+        "validation": [
+          "raw_util:raw_rev",
+          "list:reverse"
+        ],
+        "heldout": [
+          "nat:Nat.halve",
+          "nat:Nat.min",
+          "frontend/state:st_mem",
+          "raw_util:raw_str_concat"
+        ]
+      },
+      "decision": "promoted",
+      "reason": "",
+      "measurements": "40fce260e8e2b31e7214e15ba0b7d26aafc5f96ed5deed3d8e00811bc29aa25e",
+      "proposals": [
+        "*B/X reject=different artifact",
+        "*B/RXM reject=different artifact",
+        "*BOIEAL/X validation_ns=5898286201"
+      ],
+      "selected": "*BOIEAL/X",
+      "transfer": {
+        "Nat.halve": {
+          "sha256": "349114edebe6e0b65e937500404a821e811907cf600b89a35b055300f245cfc5",
+          "pairs_ns": [
+            [
+              4274069641,
+              1427713003
+            ],
+            [
+              3555600789,
+              1510777423
+            ],
+            [
+              3493755061,
+              1414761825
+            ],
+            [
+              4202353684,
+              1379299850
+            ],
+            [
+              3706101367,
+              1258144556
+            ]
+          ]
+        },
+        "Nat.min": {
+          "sha256": "1693b056ac51c5eff525be6a2607a49547aa82a6e2f7b53b5e37cdb553af5a4c",
+          "pairs_ns": [
+            [
+              4694286392,
+              2102410807
+            ],
+            [
+              4557762306,
+              2124740803
+            ],
+            [
+              4437318440,
+              1871167710
+            ],
+            [
+              4518841611,
+              1734347373
+            ],
+            [
+              4451035240,
+              1720302841
+            ]
+          ]
+        },
+        "st_mem": {
+          "sha256": "8d2f888fd18bb89d2d10b6d381bcb1458381537196a3e22c36ed525c866ad0f3",
+          "pairs_ns": [
+            [
+              733418433,
+              334091028
+            ],
+            [
+              820834053,
+              355757306
+            ],
+            [
+              899223725,
+              442307816
+            ],
+            [
+              933833395,
+              425500132
+            ],
+            [
+              834964056,
+              365230851
+            ]
+          ]
+        },
+        "raw_str_concat": {
+          "sha256": "058d3a90cdbd03c07ad24dc8972a6e761bf62256813f5a4f0d3c2e7b0f2d1726",
+          "pairs_ns": [
+            [
+              4153713929,
+              1480120698
+            ],
+            [
+              4543264313,
+              1646066412
+            ],
+            [
+              5229346233,
+              1280661824
+            ],
+            [
+              5015169833,
+              1490646260
+            ],
+            [
+              4588153063,
+              1497454270
+            ]
+          ]
+        }
+      },
+      "cost_ns": 241589362154,
+      "median_saving_ns": 8595607936,
+      "expected_uses": 1000,
+      "process_ns": 135283948643
+    }
+  ]
+}

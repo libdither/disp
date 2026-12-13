@@ -40,7 +40,8 @@ function assert(cond: boolean, msg: string) {
   console.log('OK  ', msg)
 }
 
-const engine = createLensWasmFromBytes(readFileSync(WASM_PATH))
+const reducer = readFileSync(resolve(HERE, '../static/rust_eager.wasm'))
+const engine = createLensWasmFromBytes(readFileSync(WASM_PATH), reducer)
 
 for (const v of SYNTAX_VIEWS) {
   if (v.id === 'disp') continue
@@ -109,7 +110,7 @@ assert(
 // Native `syn_engine.wasm` intra-expression recovery (PR 4/4):
 // Deleting `)` in `swap := {f, a, b} => f(a,b` STILL projects `swap f a b = f a b` cleanly
 // with inline `missing ')'` metadata and 0 `@disp` escape islands, while keeping GetPut byte-exact!
-const synEngine = createSynWasmFromBytes(readFileSync(SYN_WASM_PATH))
+const synEngine = createSynWasmFromBytes(readFileSync(SYN_WASM_PATH), reducer)
 const hsSyn = projectDispWithLens(BROKEN_DISP, 'haskell', engine, synEngine)
 assert(hsSyn.synRecoveryCount === 1, `syn_engine.wasm recovers 1 missing-delimiter item (got ${hsSyn.synRecoveryCount})`)
 assert(hsSyn.text.includes('swap f a b = f a b'), 'syn_engine.wasm projects recovered `swap f a b = f a b` cleanly in Haskell')

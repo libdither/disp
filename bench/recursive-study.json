@@ -1,0 +1,198 @@
+{
+  "compiler_sha256": "07bfd1af0260f029c99fc83fae2b06c0674d92ce223b81989bf290e75fce39cd",
+  "setup_ns": 84842536854,
+  "rounds": [
+    {
+      "split": {
+        "train": [
+          "raw_util:raw_len",
+          "raw_util:raw_nat_add"
+        ],
+        "validation": [
+          "raw_util:raw_rev",
+          "list:reverse"
+        ],
+        "heldout": [
+          "nat:Nat.halve",
+          "nat:Nat.min",
+          "frontend/state:st_mem",
+          "raw_util:raw_str_concat"
+        ]
+      },
+      "decision": "promoted",
+      "reason": "",
+      "measurements": "923d78f0246ee034c530a7fb2ac084196179f4cdff64d01a74533c76946aa5f6",
+      "proposals": [
+        "*B/X reject=different artifact",
+        "*B/RXM reject=different artifact",
+        "*BOIEAL/X validation_ns=4364627401"
+      ],
+      "selected": "*BOIEAL/X",
+      "transfer": {
+        "Nat.halve": {
+          "sha256": "349114edebe6e0b65e937500404a821e811907cf600b89a35b055300f245cfc5",
+          "pairs_ns": [
+            [
+              2277064166,
+              894933661
+            ],
+            [
+              2238919249,
+              818106134
+            ],
+            [
+              2187982062,
+              880041121
+            ],
+            [
+              2117919152,
+              824302873
+            ],
+            [
+              1928606754,
+              683454447
+            ]
+          ]
+        },
+        "Nat.min": {
+          "sha256": "1693b056ac51c5eff525be6a2607a49547aa82a6e2f7b53b5e37cdb553af5a4c",
+          "pairs_ns": [
+            [
+              3465471905,
+              1292216373
+            ],
+            [
+              3492587828,
+              1210015511
+            ],
+            [
+              3292958559,
+              1173896265
+            ],
+            [
+              3193927769,
+              1224819277
+            ],
+            [
+              3198242425,
+              1073068028
+            ]
+          ]
+        },
+        "st_mem": {
+          "sha256": "8d2f888fd18bb89d2d10b6d381bcb1458381537196a3e22c36ed525c866ad0f3",
+          "pairs_ns": [
+            [
+              516681959,
+              217551503
+            ],
+            [
+              504140646,
+              252550823
+            ],
+            [
+              461254260,
+              205582736
+            ],
+            [
+              492319225,
+              215003889
+            ],
+            [
+              533876236,
+              218349408
+            ]
+          ]
+        },
+        "raw_str_concat": {
+          "sha256": "058d3a90cdbd03c07ad24dc8972a6e761bf62256813f5a4f0d3c2e7b0f2d1726",
+          "pairs_ns": [
+            [
+              2807540880,
+              949701995
+            ],
+            [
+              3854252324,
+              975526482
+            ],
+            [
+              3578857695,
+              1092041229
+            ],
+            [
+              3283261931,
+              1095394784
+            ],
+            [
+              3454950867,
+              1238529880
+            ]
+          ]
+        }
+      },
+      "cost_ns": 176702312236,
+      "median_saving_ns": 5926851661,
+      "expected_uses": 1000,
+      "process_ns": 92019154905
+    },
+    {
+      "split": {
+        "train": [
+          "raw_util:raw_len",
+          "list:reverse",
+          "raw_util:raw_nat_add"
+        ],
+        "validation": [
+          "raw_util:raw_rev",
+          "list:length"
+        ],
+        "heldout": [
+          "raw_util:raw_assoc_lookup",
+          "raw_util:raw_list_set_at",
+          "raw_util:raw_nat_to_str"
+        ]
+      },
+      "decision": "rejected",
+      "reason": "no robust gain",
+      "measurements": "e78181a5f2e4b9c13458aac79581992d159207e22d218581943a9037483aabfd",
+      "proposals": [
+        "*B/X reject=different artifact",
+        "*BA/X validation_ns=4496779826",
+        "*BA/RXM validation_ns=13285106583",
+        "*BA/X,2B/X validation_ns=5087282000"
+      ],
+      "selected": "*BA/X",
+      "transfer": {
+        "raw_assoc_lookup": {
+          "sha256": "78899c5c1ce470f26123be8910c6ffaa6db0e687e0979299275607e82470a35e",
+          "pairs_ns": [
+            [
+              975690702,
+              892271962
+            ],
+            [
+              947351986,
+              889072073
+            ],
+            [
+              896468466,
+              883152892
+            ],
+            [
+              1159674662,
+              1195160178
+            ],
+            [
+              1041479225,
+              1023261774
+            ]
+          ]
+        }
+      },
+      "cost_ns": 52330099543,
+      "median_saving_ns": 0,
+      "expected_uses": 1000,
+      "process_ns": 52461721661
+    }
+  ]
+}

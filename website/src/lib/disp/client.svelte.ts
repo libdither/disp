@@ -135,7 +135,8 @@ class DispClient {
       this.kernelLoaded = true
       return true
     } catch (e) {
-      console.warn('[disp] precompiled kernel unavailable, will elaborate from source:', e)
+      if (!String(e).includes('Rechecking imports from source')) throw e
+      console.warn('[disp] rechecking edited imports:', e)
       return false
     }
   }

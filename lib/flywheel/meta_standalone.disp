@@ -27,6 +27,9 @@ raw open use raw "core_extract.disp"
 raw open use raw "meta_driver.disp"
 raw open use raw "meta_spec.disp"
 raw open use raw "meta_outer.disp"
+raw open use raw "meta_tools.disp"
+raw open use raw "recursive.disp"
+raw open use raw "../search/trial.disp"
 
 raw let eff_bind := IO.bind
 
@@ -204,25 +207,6 @@ raw cli_fo_mod_arity := {fo_mod} =>
 		} else { 1 }
 	} else { 1 }
 
-raw let rec cli_wrap_single_probes := {xs} =>
-	if (xs.is_nil) { [] } else { cons([xs.head], cli_wrap_single_probes(xs.tail)) }
-
-raw let rec cli_nat_tuple := {arity, base} =>
-	if (is_zero(arity)) { [] } else { cons(base, cli_nat_tuple(nat_pred(arity), succ(base))) }
-
-raw cli_default_probes := {arity, probe_strs, probe_nats} =>
-	if (arity == 1) {
-		if (not(probe_strs.is_nil)) { cli_wrap_single_probes(probe_strs) }
-		else if (not(probe_nats.is_nil)) { cli_wrap_single_probes(probe_nats) }
-		else { [[""], ["disp"], ["disp-standalone-probe"]] }
-	} else if (arity == 2) {
-		if (not(probe_nats.is_nil) && not(probe_nats.tail.is_nil)) {
-			[[probe_nats.head, probe_nats.tail.head]]
-		} else { [[3, 5], [7, 8]] }
-	} else {
-		[cli_nat_tuple(arity, 1), cli_nat_tuple(arity, 3)]
-	}
-
 // ---- 1b. Multi-File Frontend Driver (`front_step` + `front_supply_module` + `core_extract_from_art`) ----
 
 raw let ms_abs_path_io := {p} =>
@@ -245,7 +229,7 @@ raw let ms_fail := {msg} => {
 
 /// Runtime targets need an exported handle and checked extraction. Snippet
 /// parsing is useful for proposing candidates, never for establishing a base.
-raw let rec cli_load_targets_io := {probe_strs, probe_nats, specs, acc_rev} =>
+raw rec cli_load_targets_io := {probe_strs, probe_nats, specs, acc_rev} =>
 	if (specs.is_nil) { IO.pure(raw_rev(acc_rev)) }
 	else {
 		let sp := cli_split_target_spec(specs.head)
@@ -384,6 +368,24 @@ raw meta_standalone_inner :: {bundle : Tree} -> IO(Unit) :=> {
 	}
 }
 
+raw let rec ms_forecast := {argv, seen} =>
+	if (argv.is_nil) { IO.pure(seen.snd) }
+	else {
+		let hit := cli_strip_prefix("--expected-uses=", argv.head)
+		if (hit.fst != "Some") { ms_forecast(argv.tail, seen) }
+		else {
+			let n := Cost.parse(hit.snd)
+			if (seen.fst || U64.lt_u(Cost.parse("1000000"), n)) { ms_fail("invalid expected uses") }
+			else { ms_forecast(argv.tail, pair(true, n)) }
+		}
+	}
+
+raw let ms_outer := {argv, handles, cfg, spec, train, heldout, rounds, self_play} => {
+	uses <- ms_forecast(argv, pair(false, Cost.parse("1000000")))
+	let inputs := if (self_play) { meta_self_play_generate(train, []) } else { train }
+	meta_outer_forecast(handles, cfg, spec, inputs, heldout, rounds, uses)
+}
+
 /// Standalone ELF64 entry point running unchanged Stage 3 `meta_outer_loop` over Linux syscalls,
 /// with runtime `IO.args` flag overrides and on-disk `--train-target`/`--heldout-target` loading.
 /// `bundle = pair(base_handles, pair(ocfg, pair(init_spec, pair(train_tgts, pair(heldout_tgts, pair(rounds, post_probes))))))`.
@@ -423,7 +425,7 @@ raw meta_standalone_outer :: {bundle : Tree} -> IO(Unit) :=> {
 		let post_probes := if (ho_specs.is_nil) { post_probes0 } else { [] }
 		_ <- IO.print("[standalone-elf64] start mode=outer")
 		let do_sp := StandaloneCli.self_play(cli)
-		res <- meta_outer_loop_with_self_play(base_handles, ocfg, init_spec, train_tgts, heldout_tgts, rounds, do_sp)
+		res <- ms_outer(argv, base_handles, ocfg, init_spec, train_tgts, heldout_tgts, rounds, do_sp)
 		let (final_spec, (final_eval, (prom, (roll, (llm_c, (inst_c, _)))))) := res
 		let (_, (ev_cyc, (ev_bytes, (ev_cert, _)))) := final_eval
 				_ <- if (MetaOuterEval.score(final_eval).fst != "Some" || req_cert && not(ev_cert)) {
@@ -460,22 +462,6 @@ raw meta_standalone_outer :: {bundle : Tree} -> IO(Unit) :=> {
 	}
 }
 
-/// Lazily compile `lib/flywheel/meta_tools.disp` and extract `(meta_default_tools, meta_default_base_handles)`.
-raw let ms_load_tools_io := {_unit} => {
-	r_root <- IO.get_env("DISP_ROOT")
-	root <- if (r_root.fst == "Some") { IO.pure(r_root.snd) } else { ms_abs_path_io(".") }
-	let tools_p := cli_join_path(root, "lib/flywheel/meta_tools.disp")
-	cr <- ms_compile_file_io(tools_p, true, [], [])
-	if (cr.fst != "Ok") { IO.pure(pair("Err", raw_str_concat(["load meta_tools.disp failed: ", cr.snd]))) }
-	else {
-		let (art, _c) := cr.snd
-		let t_hit := raw_assoc_lookup(art_exports(art), "meta_default_tools")
-		let b_hit := raw_assoc_lookup(art_exports(art), "meta_default_base_handles")
-		if (is_stem(t_hit) && is_stem(b_hit)) { IO.pure(pair("Ok", pair(t_hit.fst, b_hit.fst))) }
-		else { IO.pure(pair("Err", "meta_tools.disp missing meta_default_tools / meta_default_base_handles")) }
-	}
-}
-
 /// CLI entrypoint invoked by `disp opt [inner flags...]` (`lib/frontend/cli.disp:cli_opt_cmd`).
 raw meta_standalone_inner_cli :: {argv : List(String)} -> IO(Unit) :=> {
 	let cli := cli_parse_args(argv)
@@ -497,15 +483,11 @@ raw meta_standalone_inner_cli :: {argv : List(String)} -> IO(Unit) :=> {
 		if (dyn_specs.is_nil || is_zero(rounds)) {
 			ms_fail("expected a target and a positive round count")
 		} else {
-			tr <- ms_load_tools_io(t)
-			if (tr.fst != "Ok") { ms_fail(tr.snd) }
-			else {
-				let (default_tools, _base_handles) := tr.snd
-				targets <- cli_load_targets_io(p_strs, p_nats, dyn_specs, [])
-				_ <- IO.print("[disp opt] start mode=inner")
-				res <- meta_run_loop(default_tools, cfg, targets, rounds)
-				IO.print(raw_str_concat(["[disp opt] inner done rounds=", raw_nat_to_str(raw_len(res))]))
-			}
+			let default_tools := meta_default_tools
+			targets <- cli_load_targets_io(p_strs, p_nats, dyn_specs, [])
+			_ <- IO.print("[disp opt] start mode=inner")
+			res <- meta_run_loop(default_tools, cfg, targets, rounds)
+			IO.print(raw_str_concat(["[disp opt] inner done rounds=", raw_nat_to_str(raw_len(res))]))
 		}
 	}
 }
@@ -534,47 +516,69 @@ raw meta_standalone_outer_cli :: {argv : List(String)} -> IO(Unit) :=> {
 		if (ho_specs.is_nil || is_zero(rounds)) {
 			ms_fail("expected a held-out target and a positive round count")
 		} else {
-			tr <- ms_load_tools_io(t)
-			if (tr.fst != "Ok") { ms_fail(tr.snd) }
-			else {
-				let (_default_tools, base_handles) := tr.snd
-				train_tgts <- if (tr_specs.is_nil) { IO.pure([]) } else { cli_load_targets_io(p_strs, p_nats, tr_specs, []) }
-				heldout_tgts <- cli_load_targets_io(p_strs, p_nats, ho_specs, [])
-				let do_sp := StandaloneCli.self_play(cli)
-				_ <- IO.print("[disp opt] start mode=outer")
-				res <- meta_outer_loop_with_self_play(base_handles, ocfg, init_spec, train_tgts, heldout_tgts, rounds, do_sp)
-				let (final_spec, (final_eval, (prom, (roll, (llm_c, (inst_c, _)))))) := res
-				let (_, (ev_cyc, (ev_bytes, (ev_cert, _)))) := final_eval
-				_ <- if (MetaOuterEval.score(final_eval).fst != "Some" || req_cert && not(ev_cert)) {
-					ms_fail("incomplete or uncertified evaluation")
-				} else { IO.pure(t) }
-				_ <- IO.print(raw_str_concat(["[disp opt] spec ", meta_spec_summary(final_spec)]))
-				_ <- IO.print(raw_str_concat([
-					"[disp opt] outer done promoted=", raw_nat_to_str(prom),
-					" rolled_back=", raw_nat_to_str(roll),
-					" llm_calls=", raw_nat_to_str(llm_c),
-					" installed=", raw_nat_to_str(inst_c),
-					" all_cert=", if (ev_cert) { "true" } else { "false" },
-					" heldout_cyc=", meta_u64_to_str(ev_cyc),
-					" heldout_bytes=", raw_nat_to_str(ev_bytes)
-				]))
-				let rb_opt := StandaloneCli.self_rebuild(cli)
-				let should_rb := rb_opt.fst == "Some"
-				if (should_rb) {
-					let promoted_tools := meta_spec_to_tools(base_handles, final_spec)
-					rbr <- meta_self_rebuild_elf64_io(rb_opt.snd, promoted_tools, final_eval, StandaloneCli.force_rebuild(cli))
-					if (rbr.fst == "Ok") {
-						let (nb_s, n_views) := rbr.snd
-						IO.print(raw_str_concat([
-							"[disp opt] self-rebuild BUILT ", rb_opt.snd,
-							" (", nb_s, " bytes, ", raw_nat_to_str(n_views), " @x86 views, spec v",
-							raw_nat_to_str(MetaOptSpec.version(final_spec)), ")"
-						]))
-					} else {
-						ms_fail(raw_append("self-rebuild FAILED: ", rbr.snd))
-					}
-				} else { IO.pure(t) }
-			}
+			let base_handles := meta_default_base_handles
+			train_tgts <- if (tr_specs.is_nil) { IO.pure([]) } else { cli_load_targets_io(p_strs, p_nats, tr_specs, []) }
+			heldout_tgts <- cli_load_targets_io(p_strs, p_nats, ho_specs, [])
+			let do_sp := StandaloneCli.self_play(cli)
+			_ <- IO.print("[disp opt] start mode=outer")
+			res <- ms_outer(argv, base_handles, ocfg, init_spec, train_tgts, heldout_tgts, rounds, do_sp)
+			let (final_spec, (final_eval, (prom, (roll, (llm_c, (inst_c, _)))))) := res
+			let (_, (ev_cyc, (ev_bytes, (ev_cert, _)))) := final_eval
+			_ <- if (MetaOuterEval.score(final_eval).fst != "Some" || req_cert && not(ev_cert)) {
+				ms_fail("incomplete or uncertified evaluation")
+			} else { IO.pure(t) }
+			_ <- IO.print(raw_str_concat(["[disp opt] spec ", meta_spec_summary(final_spec)]))
+			_ <- IO.print(raw_str_concat([
+				"[disp opt] outer done promoted=", raw_nat_to_str(prom),
+				" rolled_back=", raw_nat_to_str(roll),
+				" llm_calls=", raw_nat_to_str(llm_c),
+				" installed=", raw_nat_to_str(inst_c),
+				" all_cert=", if (ev_cert) { "true" } else { "false" },
+				" heldout_cyc=", meta_u64_to_str(ev_cyc),
+				" heldout_bytes=", raw_nat_to_str(ev_bytes)
+			]))
+			let rb_opt := StandaloneCli.self_rebuild(cli)
+			let should_rb := rb_opt.fst == "Some"
+			if (should_rb) {
+				let promoted_tools := meta_spec_to_tools(base_handles, final_spec)
+				rbr <- meta_self_rebuild_elf64_io(rb_opt.snd, promoted_tools, final_eval, StandaloneCli.force_rebuild(cli))
+				if (rbr.fst == "Ok") {
+					let (nb_s, n_views) := rbr.snd
+					IO.print(raw_str_concat([
+						"[disp opt] self-rebuild BUILT ", rb_opt.snd,
+						" (", nb_s, " bytes, ", raw_nat_to_str(n_views), " @x86 views, spec v",
+						raw_nat_to_str(MetaOptSpec.version(final_spec)), ")"
+					]))
+				} else {
+					ms_fail(raw_append("self-rebuild FAILED: ", rbr.snd))
+				}
+			} else { IO.pure(t) }
 		}
 	}
+}
+
+raw let rebuild_selected := {path, views} => {
+	let names := map(views, {entry} => entry.fst)
+	if (raw_len(dedup(names)) != raw_len(names) || not(all(names, raw_mem(CLI_SELF_JIT_TARGETS)))) {
+		ms_fail("expected distinct compiler views")
+	} else {
+		built <- cli_self_build_packed(path, views)
+		IO.print(raw_append("built compiler ", path))
+	}
+}
+
+raw meta_recursive_cli := {argv, started} =>
+	recursive_cli(argv, started, {specs} => cli_load_targets_io([], [], specs, []), meta_default_tools, rebuild_selected)
+
+/// The same compiler with the search procedures linked as ordinary Disp values.
+raw meta_optimizer_main := {
+	argv <- IO.args
+	if (not(argv.is_nil) && argv.head == "evolve") { cli_evolve_cmd(argv.tail, true) }
+	else if (argv.is_nil || argv.head != "opt") { cli_main }
+	else if (raw_mem(argv.tail, "--recursive")) {
+		started <- IO.monotonic_ns
+		meta_recursive_cli(argv.tail, started)
+	}
+	else if (raw_mem(argv.tail, "--outer")) { meta_standalone_outer_cli(argv.tail) }
+	else { meta_standalone_inner_cli(argv.tail) }
 }

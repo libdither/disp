@@ -17,13 +17,11 @@
 ///   - `website/src/lib/status/lang-hypervolume.json` (summary, qualities, Pareto curves, per-task links for `/status`)
 ///   - `website/src/lib/status/status-numbers.json`   (full self-run tables + external snapshots for the Status ledger)
 
-import { matchedResults, type NativeRun } from "../../scripts/native-measurements.js"
+import { matchedResults, type NativeRun } from "../src/lib/status/native-measurements.js"
 import { readFileSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { gzipSync } from "node:zlib"
-import { wasmEvalAvailable, wasmEvalBackend } from "../../src/eval/wasm-eval.js"
-import { runDomain3Benchmarks, type Domain3BenchRow } from "../../evaluators/wasm-eval/flywheel/domain3-bench.js"
 import type {
   BenchmarkTaskMeta,
   BenchmarkVariantRow,
@@ -93,7 +91,6 @@ const TFB_WEB = "https://www.techempower.com/benchmarks/"
 const PLB_BASE = "https://programming-language-benchmarks.vercel.app/problem"
 const VERICODING_URL = "https://arxiv.org/pdf/2509.22908#page=9"
 
-const REUSE_DISP_FLAG = process.argv.includes("--reuse-disp")
 
 // ─── Exact Fixed-Box Dominated Hypervolume Primitives ────────────────────────
 
@@ -1297,39 +1294,9 @@ async function loadD3D4Plb() {
     if (jsRows.length > 0) plbNodeMs[spec.key] = Math.min(...jsRows.map(r => r.timeMs))
   }
 
-  const dispSpecFiles: Record<Domain3BenchRow["key"], string> = {
-    lru: "lib/lru.disp",
-    merkletrees: "lib/merkle.disp",
-    coro: "lib/sieve.disp",
-    json_serde: "lib/json.disp",
-  }
-
-  let dispD3Base: (Domain3BenchRow & { dispSpecFile: string })[]
-  if (!REUSE_DISP_FLAG && wasmEvalAvailable()) {
-    console.log("Running live wasm-eval Domain 3 microbenchmarks (Cranelift + V8 Wasm)...")
-    const sess = wasmEvalBackend.createSession()
-    try {
-      const liveRows = runDomain3Benchmarks(sess)
-      dispD3Base = liveRows.map(r => ({
-        ...r,
-        dispSpecFile: dispSpecFiles[r.key],
-      }))
-      const updatedSelfRuns: DispSelfRunsFile = {
-        ...selfRuns,
-        recordedAt: new Date().toISOString(),
-        dispD3: dispD3Base,
-      }
-      writeFileSync(DISP_SELF_RUNS_PATH, JSON.stringify(updatedSelfRuns, null, 2) + "\n")
-    } finally {
-      sess.dispose()
-    }
-  } else {
-    console.log("Reusing recorded wasm-eval D3 microbenchmark timings from disp-self-runs.json...")
-    dispD3Base = selfRuns.dispD3
-  }
-
-  const dispD3Detail: DispD3Run[] = dispD3Base.map(r => {
-    const specRel = r.dispSpecFile ?? dispSpecFiles[r.key]
+  // These reduced workloads measured the retired runtime. Preserve their original dates.
+  const dispD3Detail: DispD3Run[] = selfRuns.dispD3.map(r => {
+    const specRel = r.dispSpecFile
     const specGz = gzipSync(readFileSync(resolve(REPO, specRel)), { level: 9 }).length
     return {
       ...r,

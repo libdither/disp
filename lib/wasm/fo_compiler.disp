@@ -2,7 +2,7 @@
 // lint-allow-file(no-tree-type, no-raw-stem-option)
 //
 // Defines:
-//   1. `Fo.*` — clean first-order recursive IR matching `auto-compile.ts` (`Var`, `Leaf`, `Const`,
+//   1. `Fo.*` — clean first-order recursive IR (`Var`, `Leaf`, `Const`,
 //      `Stem`, `Fork`, `Fst`, `Snd`, `Eq`, `IsTag`, `Not`, `If`, `Triage`, `Let`, `Call`, `Apply`).
 //   2. `Fo.eval_expr` / `Fo.eval_mod` / `Fo.eval_one_step` — pure Disp operational semantics.
 //   3. `Fo.compile_expr` / `Fo.compile_fn` / `Fo.compile_mod` — pure Disp lowering to `WTModule`
@@ -229,7 +229,7 @@ impl Fo {
 }
 
 // ---- 3. Pure-Disp deterministic lowering (`Fo.compile_expr` / `Fo.compile_fn` / `Fo.compile_mod` / `Fo.compile_mod_tce`)
-// Emits the exact `WTModule` instruction stream consumed by `lib/wasm/eval.disp` and Rust Cranelift/V8.
+// Emits the exact `WTModule` instruction stream consumed by `lib/wasm/eval.disp`.
 let fo_bool_of_word := [WInstr.If([WInstr.TLeaf], [WInstr.TLeaf, WInstr.TMkStem])]
 
 // Flat first-order `FO_IR -> List(WInstr)` emitter (`mode`: 0 = expr, 1 = expr list, 2 = cond)
@@ -403,8 +403,6 @@ let rec fo_compile_tail := {self_idx, arity, scratch, res_slot, tmps_start, dept
 }
 
 // ---- 3c. Pure-Disp Guarded Unboxed `U64` Lowering (`U64Nat` / `U64Bool`)
-// Matches `lowerFoFunc` in `auto-compile.ts` instruction-for-instruction and local-for-local
-// so `Fo.compile_mod_tce(postModH) === buildWModule(wasmModule)` verifies U64 regions in pure Disp!
 let rec fo_uses_u64_go := {is_list, e} =>
 	if (is_list) {
 		if (e.is_nil) { false }
@@ -1534,8 +1532,7 @@ impl Fo {
 			{_o1, _o2, _o3, _o4, _x, _y, _z} => t)
 	}
 
-	/// Certify a 4-arg function in a multi-function `FoMod` against `mk_oracles(o1a, o1b, o2a, o2b, o3, o4)`
-	/// (certifies multi-function outer loops like `advance_go` & `advance_ev` under `strictKernel: true`).
+	/// Certify a 4-arg function in a multi-function `FoMod` against `mk_oracles(o1a, o1b, o2a, o2b, o3, o4)`.
 	certify_mod_4 : Tree := {ir_fn, mk_oracles, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
 		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
@@ -1557,9 +1554,6 @@ impl Fo {
 //       `Core -> FO_IR` lowering rules (`Fo.certify_core_lowering`);
 //   (b) `opt_fo_mod` was derived from `raw_fo_mod` strictly via the kernel-certified inlining,
 //       copy-propagation, dead-pure-`Let`, and reachable-compaction rules (`Fo.certify_passes`).
-// Together with `Fo.certify_all(t) == YES` and exact `coreToTree(cir) === handle` + `Fo.compile_mod_tce`
-// equality, this certifies arbitrarily large multi-function modules (`advance_ev`, `seed_engine`, etc.)
-// under `strictKernel: true` in milliseconds without exponential symbolic branching.
 
 let rec fo_assoc_get := {xs, k} =>
 	if (xs.is_nil) { None }
@@ -1717,9 +1711,12 @@ let core_peel_fix_body := {e, lim_opt} => {
 	let uh := u.fst
 	let uargs := u.snd
 	if (uh.fst == "CLit" && uh.snd == fix && length(uargs) == 1 && uargs.head.fst == "CLam") {
-		let lam_arg := uargs.head.snd
-		let peeled := core_peel_lams(lam_arg.snd, lim_opt)
-		Some(pair(lam_arg.fst, peeled))
+		let (sn, lbody) := uargs.head.snd
+		// Only the bound self variable can stand for the recursive method here.
+		let body := if (lbody.fst == "CApp" && lbody.snd.fst.fst == "CLam" && lbody.snd.snd == Core.var(sn)) {
+			core_beta([Core.var(sn)], lbody.snd.fst, 0)
+		} else { lbody }
+		Some(pair(sn, core_peel_lams(body, lim_opt)))
 	} else { None }
 }
 

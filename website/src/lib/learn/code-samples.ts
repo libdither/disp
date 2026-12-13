@@ -1,5 +1,5 @@
 // Tutorial code blocks on the Learn page are regions of
-// lib/tests/by_example.test.disp, the file `npm test` runs and README.md
+// lib/tests/by_example.test.disp, the file `bin/disp test` runs and README.md
 // copies from (`python scripts/sync-examples.py`); standalone demos (such as
 // §6.2's loophole check) live in `extraSamples` below. Every sample and
 // `breakIt` entry is validated by `npm --prefix website run validate:learn`.

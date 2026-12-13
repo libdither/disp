@@ -300,13 +300,13 @@ enum Item {
 
 // ─── 3. Recursive-Descent Parser (matching `lib/frontend/parse.disp`) ────────
 
-struct Parser {
-    toks: Vec<Tok>,
+struct Parser<'a> {
+    toks: &'a [Tok],
     pos: usize,
 }
 
-impl Parser {
-    fn new(toks: Vec<Tok>) -> Self {
+impl<'a> Parser<'a> {
+    fn new(toks: &'a [Tok]) -> Self {
         Self { toks, pos: 0 }
     }
 
@@ -487,13 +487,8 @@ impl Parser {
         if !self.is_sym("(") {
             return false;
         }
-        let saved = self.pos;
-        let mut probe = Parser { toks: self.toks.clone(), pos: saved + 1 };
-        if probe.read_pair_names().is_ok() {
-            probe.is_sym("<-")
-        } else {
-            false
-        }
+        let mut probe = Self { toks: self.toks, pos: self.pos + 1 };
+        probe.read_pair_names().is_ok() && probe.is_sym("<-")
     }
 
     fn is_implicit_bracket(&self) -> bool {
@@ -2165,7 +2160,7 @@ fn desugar_items(items: Vec<Item>) -> Vec<Item> {
         .collect()
 }
 
-// ─── 5. Exact Bracket Abstraction (mirror of `src/elab/cir.ts` / `bracket.disp`) ─
+// ─── 5. Bracket abstraction (lib/frontend/bracket.disp) ─────────────────────
 
 #[derive(Clone, Debug)]
 pub enum Cir {
@@ -3612,7 +3607,7 @@ fn elab_match_cir(
         });
     }
 
-    // Tagged variant match: exact match to `src/elab/expr.ts:1150-1250`
+    // Tagged variant match (lib/frontend/expr.disp).
     let variant_arm_body = |a: &ElabArm| -> Cir {
         if is_wildcard(&a.pat) {
             return a.body_cir.clone();
@@ -3894,7 +3889,7 @@ impl Stage0Compiler {
         let src = std::fs::read_to_string(&canon)
             .map_err(|e| format!("stage0: cannot read {}: {e}", canon.display()))?;
         let toks = tokenize(&src).map_err(|e| format!("{}: {e}", canon.display()))?;
-        let mut parser = Parser::new(toks);
+        let mut parser = Parser::new(&toks);
         let raw_items = parser.parse_items().map_err(|e| format!("{}: {e}", canon.display()))?;
         let desugared = desugar_items(raw_items);
         let active = if is_raw { filter_raw_items(desugared) } else { desugared };

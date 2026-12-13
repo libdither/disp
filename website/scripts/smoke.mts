@@ -1,16 +1,7 @@
-// Node-side smoke test of the browser runner: real fs (so `use` resolves
-// against the actual repo lib/), the vendored rust-eager WASM bytes, and the
-// exact DispRunner the worker uses. Validates the full pipeline before any
-// browser is involved.
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
-import { DispRunner } from '../src/lib/disp/runner.ts'
+// Test the same image, reducer and virtual files as the playground worker.
+import { runner } from './native-runner.mts'
 
-const wasmPath = fileURLToPath(new URL('../static/rust_eager.wasm', import.meta.url))
-const bytes = readFileSync(wasmPath)
-const runner = new DispRunner(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
-
-const PLAYGROUND = fileURLToPath(new URL('../../lib/tests/__playground_smoke.disp', import.meta.url))
+const PLAYGROUND = '/lib/tests/playground.disp'
 
 let items = 0
 const onItem = () => { items++ }
@@ -18,12 +9,12 @@ const onItem = () => { items++ }
 console.log('--- run 1: kernel load + user code ---')
 const t0 = Date.now()
 const out1 = runner.run(
-  `open use "../../archive/live-kernel/kernel/prelude.disp"
-open use "../../archive/live-kernel/std/nat.disp"
-quadruple : Nat -> Nat := {n} => double(double(n))
-let dozen := double(6)
+  `open use "../surface.disp"
+open use "../nat.disp"
+quadruple : Nat -> Nat := {n} => Nat.dbl(Nat.dbl(n))
+let dozen := Nat.dbl(6)
 test quadruple(3) = 12
-test param_apply(Type, Nat) = Ok(true)
+test Nat(12) = true
 `,
   PLAYGROUND,
   true,
@@ -35,6 +26,7 @@ console.log(JSON.stringify({
   ...out1,
   defs: out1.defs.map(d => ({ name: d.name, line: d.line, endLine: d.endLine, pretty: d.pretty?.slice(0, 48) }))
 }, null, 1))
+if (!out1.ok || out1.tests.length !== 2) throw new Error(out1.error ?? "failed tests")
 console.log(`items streamed: ${items}, wall: ${Date.now() - t0}ms`)
 if (!out1.defs.some(d => d.name === 'dozen' && d.line === 4 && d.pretty === '12')) {
   console.error('FAIL: private let missing from defs (want dozen @ line 4 = 12)')
@@ -45,11 +37,11 @@ if (!out1.defs.some(d => d.name === 'quadruple' && d.line === 3)) {
   process.exit(1)
 }
 // scope names alias inside values: quadruple = the composition glue around
-// the NAME double (module exports registered from the module cache; the
+// the NAME Nat.dbl (module exports registered from the module cache; the
 // embedded occurrences are hash-cons-identical to the scope binding)
 const quad = out1.defs.find(d => d.name === 'quadruple')
-if (!quad?.pretty?.includes('double')) {
-  console.error(`FAIL: quadruple should render via the scope name 'double', got: ${quad?.pretty}`)
+if (!quad?.pretty?.includes('Nat.dbl')) {
+  console.error(`FAIL: quadruple should render via the scope name 'Nat.dbl', got: ${quad?.pretty}`)
   process.exit(1)
 }
 // the visualizer's full-structure feed: by in-scope name (THIS run's scope —
@@ -68,9 +60,9 @@ if (runner.rawTree({ name: 'dozen' }, 10) !== null) {
 console.log('--- run 2: warm rerun (module cache) ---')
 const t1 = Date.now()
 const out2 = runner.run(
-  `open use "../../archive/live-kernel/kernel/prelude.disp"
-n_eq_n : {n : Nat} -> Eq(Nat, n, n) := {n} => refl
-test param_apply(Pi(Nat, {n} => Eq(Nat, n, n)), n_eq_n) = Ok(true)
+  `open use "../surface.disp"
+n_eq_n : {n : Nat} -> Eq(n, n) := {n} => qed
+test n_eq_n(3) = qed
 `,
   PLAYGROUND,
   false,
@@ -78,10 +70,11 @@ test param_apply(Pi(Nat, {n} => Eq(Nat, n, n)), n_eq_n) = Ok(true)
 )
 console.log(JSON.stringify({ ok: out2.ok, tests: out2.tests, error: out2.error, ms: Date.now() - t1 }))
 
+if (!out2.ok || out2.tests.length !== 1) throw new Error(out2.error ?? 'failed proof')
 console.log('--- run 3: eval expression ---')
 const out3 = runner.evalExpr(
-  `open use "../../archive/live-kernel/kernel/prelude.disp"\nopen use "../../archive/live-kernel/std/nat.disp"`,
-  'double (double 3)',
+  `open use "../surface.disp"\nopen use "../nat.disp"`,
+  'Nat.dbl(Nat.dbl(3))',
   onItem,
   PLAYGROUND,
   true
@@ -100,7 +93,7 @@ if (raw12.k !== 'fork' || raw12.c[0].k !== 'leaf' || raw12.c[1].k !== 'nat' || r
   process.exit(1)
 }
 // rawTree by module-export name, in the eval buffer's scope. succ = t t =
-// stem(leaf). Kernel-tier values (double, add…) are hash-consed DAGs whose
+// stem(leaf). Kernel-tier values (Nat.dbl, add…) are hash-consed DAGs whose
 // TREE expansion explodes exponentially — they refuse on budget and stay
 // symbolic fruit in the visualizer, by design.
 if (JSON.stringify(runner.rawTree({ name: 'succ' }, 100)) !== '[0]') {
@@ -110,7 +103,7 @@ if (JSON.stringify(runner.rawTree({ name: 'succ' }, 100)) !== '[0]') {
 
 console.log('--- run 4: failing test pretty ---')
 const out4 = runner.run(
-  `open use "../../archive/live-kernel/kernel/prelude.disp"\ntest succ(zero) = zero\n`,
+  `open use "../surface.disp"\ntest succ(zero) = zero\n`,
   PLAYGROUND,
   false,
   onItem

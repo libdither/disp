@@ -6,7 +6,7 @@
 // add scaffolding is identical across the cur/cop pair, so the step DELTA
 // between the two `let`s isolates the encoding's per-op cost x100.
 //
-// Measure with:  npx tsx src/run.ts --stats-detail --stats-all bench/micro_coproduct.disp
+// Historical benchmark for the retired host's per-binding step counter.
 
 open use "../lib/prelude.disp"
 open use "../archive/live-kernel/kernel/prelude.disp"

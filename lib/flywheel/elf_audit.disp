@@ -1,0 +1,120 @@
+// Audit an on-disk compiler against the running compiler's read-only view table.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, max-params, max-line-length, prefer-if-let, require-export-annotation)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../io.disp"
+raw open use raw "../search/trial.disp"
+raw open use raw "archive.disp"
+
+raw let eff_bind := IO.bind
+raw let w := U64.of_nat
+raw let base_va := U64.shl(U64.one, w(22))
+raw let digits := "0123456789abcdef"
+
+raw let rec hex_byte := {n, hi, rest} =>
+	if (nat_lt(n, 16)) { cons(raw_nth(digits, hi), cons(raw_nth(digits, n), rest)) }
+	else { hex_byte(raw_nat_sub(n, 16), succ(hi), rest) }
+
+raw rec image_hex := {xs} =>
+	if (xs.is_nil) { "" } else { hex_byte(xs.head, 0, image_hex(xs.tail)) }
+
+raw let byte := {n} => U64.of_nat(n).fst.fst.fst
+
+raw let word := {xs} => {
+	let (a, b, c, d, e, f, g, h, rest) := xs
+	let lo := pair(pair(byte(a), byte(b)), pair(byte(c), byte(d)))
+	let hi := pair(pair(byte(e), byte(f)), pair(byte(g), byte(h)))
+	pair(pair(lo, hi), rest)
+}
+
+raw let rec unpack := {xs} =>
+	if (xs.is_nil) { [] }
+	else {
+		let (a, r1) := word(xs)
+		let (b, r2) := word(r1)
+		let (c, r3) := word(r2)
+		let (d, r4) := word(r3)
+		cons((a, b, c, d), unpack(r4))
+	}
+
+raw let rows := {bytes, n} =>
+	if (raw_len(bytes) == raw_nat_mul(n, 32)) { IO.pure(unpack(bytes)) }
+	else { Archive.fail("incomplete view table or profile") }
+
+raw let region := {file, offset, length} =>
+	Archive.check(IO.perform("FS", "file_region", (file, offset, length)), raw_append("cannot hash file: ", file))
+
+raw image_digest := {file} => {
+	r <- region(file, U64.zero, U64.zero)
+	if (raw_len(r.snd) != 32) { Archive.fail("missing SHA-256 digest") }
+	else { IO.pure(image_hex(r.snd)) }
+}
+
+raw image_profile := {path, count} => {
+	body <- Archive.read(path)
+	rows(body, succ(count))
+}
+
+raw image_table := {file, count} => {
+	data <- Archive.check(IO.perform("Runtime", "view_table", t), "no embedded view table")
+	let (table, offset) := data
+	r <- region(file, offset, w(raw_len(table)))
+	if (r.fst != table) { Archive.fail("view table differs from the running image") }
+	else {
+		views <- rows(table, count)
+		IO.pure(pair(offset, views))
+	}
+}
+
+raw image_arity := {flags} => U64.low_nat(flags, 8)
+raw image_cached := {flags} => not(U64.is_zero(U64.bit_and(flags, w(256))))
+
+raw rec image_padded := {before, after, checked} =>
+	if (before.is_nil) { after.is_nil && checked.is_nil }
+	else if (after.is_nil) { false }
+	else if (checked.is_nil) { after.head == 204 && image_padded(before.tail, after.tail, []) }
+	else { after.head == checked.head && image_padded(before.tail, after.tail, checked.tail) }
+
+raw image_valid_change := {before, after, reference, checked} =>
+	before.snd == after.snd && raw_len(before.snd) == 32 &&
+	before.fst == reference && not(checked.is_nil) && before.fst != after.fst &&
+	image_padded(before.fst, after.fst, checked)
+
+// The initial relative jump skips the runtime, entry and all machine code slots.
+raw let slot_end := {file, views, idx} =>
+	if (nat_lt(succ(idx), raw_len(views))) {
+		let (_, va, _, _) := raw_nth(views, succ(idx))
+		IO.pure(U64.sub(va, base_va))
+	} else {
+		h <- region(file, w(120), w(5))
+		if (h.fst.head != 233) { Archive.fail("missing code jump") }
+		else { IO.pure(Cost.add(w(125), word(raw_append(h.fst.tail, [0, 0, 0, 0])).fst)) }
+	}
+
+raw image_audit := {old, new, table, idx, name, kind, messages} => {
+	let (offset, views) := table
+	let (_, va, _, flags) := raw_nth(views, idx)
+	if (kind == "memo") {
+		let pos := Cost.add(offset, w(raw_nat_add(raw_nat_mul(idx, 32), 25)))
+		a <- region(old, pos, U64.one)
+		b <- region(new, pos, U64.one)
+		IO.pure(image_arity(flags) == 1 && image_valid_change(a, b, [0], [1]))
+	} else {
+		let arity := raw_nat_to_str(image_arity(flags))
+		let nconst := Cost.show(U64.shr_u(flags, w(16)))
+		let receipt := raw_str_concat(["verified ", name, " ", arity, " ", nconst])
+		let start := U64.sub(va, base_va)
+		end <- slot_end(old, views, idx)
+		if (not(raw_mem(messages, receipt)) || not(U64.lt_u(start, end)) || not(U64.lt_u(end, offset))) { IO.pure(false) }
+		else {
+			let len := U64.sub(end, start)
+			ref <- Archive.read(raw_str_concat([new, ".raw.", name]))
+			code <- Archive.read(raw_str_concat([new, ".checked.", name]))
+			a <- region(old, start, len)
+			b <- region(new, start, len)
+			IO.pure(image_valid_change(a, b, ref, code))
+		}
+	}
+}
