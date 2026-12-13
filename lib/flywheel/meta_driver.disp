@@ -148,7 +148,7 @@ raw meta_extract_disp_code := {text} => {
 }
 
 // ---- 3. First-Class Record Types (`MetaTools`, `MetaConfig`, `MetaTarget`, `MetaWinner`, `MetaCand`, `MetaTargetState`) ----
-// All `Record.new` types compile to exact right-nested pairs (wire-compatible with thin-host TypeScript runners).
+// `Record.new` types compile to right-nested pairs.
 
 raw export Record.new("MetaTools", {
 	emit_raw        : Tree,

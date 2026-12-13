@@ -1,10 +1,9 @@
-// Self-hosted `mutual { ... }` desugaring (matching `src/parse.ts:mutualItemP`).
+// Desugar `mutual { ... }` blocks.
 //
 // Lowers a block of mutually recursive top-level items into:
 //   - hoisted branch helpers `__mut_<first>_b0`, `__mut_<first>_b1`, ...
 //   - one balanced binary-tree dispatcher `let rec __mut_<first> := {__mcall} => ...`
 //   - thin wrappers for each member function, rewriting internal calls to direct `__mut` dispatches.
-// Kept pure first-order so `parse_disp_source` compiles to zero-closure Wasm under `auto-compile.ts`.
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-line-length, max-nesting-depth)
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"

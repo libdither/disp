@@ -1,8 +1,5 @@
-// Defunctionalized first-order reversible `BiSyn` VM compiled via Flywheel to WebAssembly 1.0.
-//
-// Zero higher-order closures (`map`, `fix`, `ParseAlg` callbacks) — every function is pure
-// first-order `FO_IR` so `autoCompileDispFiles` compiles all 7 exports cleanly into one
-// reusable `syn_engine.wasm` binary:
+// Defunctionalized, first-order reversible `BiSyn` VM.
+// `scripts/web-kernels.disp` builds the editor’s `syn_engine.wasm` from these functions.
 //
 //   1. `vm_compile_grammar(g, extra_syms, line_cmt, block_open, block_close)` -> `GrammarTable`
 //   2. `vm_lex(gtable, src)`                                                  -> `List(GreenTok)`

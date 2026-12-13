@@ -1,6 +1,4 @@
-// Phase F2: Self-hosted pure-Disp SAT Solver specification (unit propagation + backtracking
-// + model verification). Written in clean first-order Disp so Phase F0a/F0b auto-compiles
-// its hot literal/clause/propagation loops directly to native `WTModule` code.
+// SAT solver with unit propagation, backtracking and model verification.
 // lint-allow-file(no-tree-type)
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"

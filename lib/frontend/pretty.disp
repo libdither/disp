@@ -4,10 +4,6 @@
 // / `parse_disp_surface_tokens`) back into canonical, parseable `.disp` source codepoints
 // (`List(Nat)`), preserving surface constructs (`match`, `if let`, `record`, `impl`,
 // `mutual`, `:=>`, tuples, list spreads, `i++`/`i--`, `raw { ... }`).
-//
-// Written in flat mutual-free first-order `FO_IR` (zero closures, zero `mutual` tuple
-// expansion) so `pretty_front_expr` and `pretty_front_items` elaborate rapidly and compile
-// cleanly to zero-closure Wasm under `auto-compile.ts`.
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, prefer-match, max-line-length, max-nesting-depth)
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"

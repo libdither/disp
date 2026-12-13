@@ -31,7 +31,7 @@ export Enum.for("MFrame", MFrame) <
 >
 
 // Done(val) | Run(pair(f, x), stack) | Held(pair(f, x), stack)
-// Layout pinned by src/core/tree.ts and evaluators/rust-eager/crate/src/machine.rs.
+// The browser evaluator shares this layout (archive/evaluators/rust-eager/crate/src/machine.rs).
 raw export Enum.variants("Machine", [
 	variant("Done", ["Tree"]),
 	variant("Run", [t_pair("Tree", "Tree"), t_app("List", "MFrame")]),
