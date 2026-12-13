@@ -1,0 +1,61 @@
+/// accept
+open use "lib/surface.disp"
+open use raw "lib/theories/tactics.disp"
+let elab_settings := cons(pair("seed_depth", 0), elab_settings)
+ok_nat : Nat := 3 by p_check(1024)
+ok_inc : Nat -> Nat := {n} => succ(n) by pi_check(1024).with_k(p_check(1024))
+ok_not_inv : {b : Bool} -> Eq(not(not(b)), b) :=> qed by reify_eff(0, {
+  u <- pi_check(1024)
+  _ <- peel(peel_bool, by_bool(u, 1))
+  p_check(1024)
+})
+let ok_eq : Eq(succ(0), 1) := qed by p_check(1024)
+auto_id : {x : Nat} -> Nat :=> x
+test ok_inc(ok_nat) = 4
+test auto_id(2) = 2
+
+/// reject kernel verification failed: lie
+open use "lib/surface.disp"
+open use raw "lib/theories/tactics.disp"
+lie : Empty := t by p_check(64)
+
+/// reject kernel verification failed: ok_val
+open use "lib/surface.disp"
+open use raw "lib/theories/tactics.disp"
+ok_val : Nat := 3 by pi_check(64)
+
+/// accept
+open use "lib/surface.disp"
+open use raw "lib/theories/tactics.disp"
+a : Nat := 3
+by := 42
+sum_ok : Nat := succ(by) by p_check(4096)
+test sum_ok = 43
+
+/// reject kernel verification failed: wrong
+open use "lib/surface.disp"
+open use raw "lib/theories/tactics.disp"
+a : Nat := 2
+wrong : Nat := 3 by pi_check(64)
+b : Nat := 4 by p_check(64)
+
+/// reject kernel verification failed: generated
+open use "lib/surface.disp"
+open use raw "lib/theories/tactics.disp"
+first : Nat := 2 by p_check(1024)
+generated : Nat := false
+last : Nat := 4 by p_check(1024)
+
+/// reject kernel verification failed: first, last
+open use "lib/surface.disp"
+open use raw "lib/theories/tactics.disp"
+first : Nat := 2 by p_check(64)
+generated : Nat := 3
+last : Nat := 4 by p_check(64)
+
+/// accept
+open use "lib/surface.disp"
+open use raw "lib/theories/tactics.disp"
+first : Nat := 2 by p_check(1024)
+generated : Nat := 3
+last : Nat := 4 by p_check(1024)

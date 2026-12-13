@@ -1,0 +1,73 @@
+// A bounded view of a binding. The same untyped tree can have several readings.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, require-export-annotation)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../io.disp"
+raw open use raw "../frontend/state.disp"
+
+raw let eff_bind := IO.bind
+
+raw let rec natural := {v, left} =>
+	if (is_leaf(v)) { true }
+	else { not(is_zero(left)) && is_fork(v) && is_leaf(v.fst) && natural(v.snd, nat_pred(left)) }
+
+raw let rec printable := {v, left} =>
+	if (is_leaf(v)) { true }
+	else {
+		not(is_zero(left)) && is_fork(v) && natural(v.fst, 126)
+			&& nat_le(32, v.fst) && v.fst != 34 && v.fst != 92 && printable(v.snd, nat_pred(left))
+	}
+
+raw let rec render := {v, depth} =>
+	if (natural(v, 16384)) { raw_nat_to_str(v) }
+	else if (printable(v, 128)) { raw_str_concat([[34], v, [34]]) }
+	else if (is_zero(depth)) { "..." }
+	else {
+		let left := render(v.fst, nat_pred(depth))
+		if (is_stem(v)) { raw_str_concat(["t(", left, ")"]) }
+		else { raw_str_concat(["(", left, ", ", render(v.snd, nat_pred(depth)), ")"]) }
+	}
+
+raw let rec specs := {cs, name, rev} =>
+	if (cs.is_nil) { raw_rev(cons(raw_rev(name), rev)) }
+	else if (cs.head == 44) { specs(cs.tail, [], cons(raw_rev(name), rev)) }
+	else if (cs.head == 32 || cs.head == 9) { specs(cs.tail, name, rev) }
+	else { specs(cs.tail, cons(cs.head, name), rev) }
+
+// Keep only the most recent star, so a sequence of stars cannot branch exponentially.
+raw let rec matches := {pat, text, star, tail} =>
+	if (not(pat.is_nil) && pat.head == 42) { matches(pat.tail, text, pat.tail, text) }
+	else if (text.is_nil) { pat.is_nil }
+	else if (not(pat.is_nil) && pat.head == text.head) { matches(pat.tail, text.tail, star, tail) }
+	else if (tail.is_nil) { false }
+	else { matches(star, tail.tail, star, tail.tail) }
+
+raw let rec locals := {ds, pat, rev} =>
+	if (ds.is_nil) { raw_rev(rev) }
+	else {
+		let (kind, item) := ds.head
+		let keep := (kind == "DeltaBind" || kind == "DeltaExport") && matches(pat, item.fst, [], [])
+		locals(ds.tail, pat, if (keep) { cons(item.fst, rev) } else { rev })
+	}
+
+raw let rec output := {art, patterns, names, seen} =>
+	if (not(names.is_nil)) {
+		let nm := names.head
+		let hit := raw_assoc_lookup(art_all_bindings(art), nm)
+		if (raw_mem(seen, nm)) { output(art, patterns, names.tail, seen) }
+		else if (not(is_stem(hit))) {
+			_ <- IO.eprint(raw_append("print: missing binding ", nm))
+			IO.exit(1)
+		} else {
+			_ <- IO.print(raw_str_concat([nm, " = ", render(hit.fst, 6)]))
+			output(art, patterns, names.tail, cons(nm, seen))
+		}
+	} else if (patterns.is_nil) { IO.pure(t) }
+	else {
+		let pat := patterns.head
+		let chosen := if (raw_mem(pat, 42)) { locals(art_deltas(art), pat, []) } else { [pat] }
+		output(art, patterns.tail, chosen, seen)
+	}
+
+raw inspect_bindings := {art, spec} => output(art, specs(spec, [], []), [], [])

@@ -1,134 +1,68 @@
 #!/usr/bin/env bash
-# experiment.sh — try a kernel edit against the kernel suites without landing it.
-#
-# Patches a definition and/or literal substrings IN PLACE, runs each suite file
-# memory-capped and timed, classifies the outcomes, and restores the file on any
-# exit (trap on EXIT/INT/TERM). Runs load the persisted reduction cache (warm) and
-# report cold_equiv: the run's steps plus the cold cost charged for every cache
-# hit — what the run would have cost with no snapshot. Compare cold_equiv between
-# the edit and the baseline, never raw steps or wall time: an edited kernel hits
-# the cache less, so warm timings are not comparable, cold_equiv is. -c forces a
-# truly cold run (DISP_MEMO_CACHE=0) when the estimate itself is in question. A
-# cold core/kernel.test.disp needs ~1 GB / 2 s; the cap is sized from
-# `free` (available − headroom) and a cap below that is reported up front, never
-# hidden.
-#
-# usage: scripts/experiment.sh [opts] FILE [NAME] < replacement.disp
-#        scripts/experiment.sh --restore FILE
-#   NAME        column-0 definition of FILE to replace with stdin: from the line
-#               `NAME :`/`NAME :=`/`let NAME` through the line before the next
-#               column-0 identifier or `//` comment
-#   -s OLD -r NEW  literal substring replacement (OLD must occur exactly once);
-#               repeatable, for edits inside a body (e.g. one walker branch)
-#   -f SUITE    suite to run (repeatable; default core/kernel.test.disp, then
-#               lib/tests/core_stack.test.disp)
-#   -c          run cold (DISP_MEMO_CACHE=0; default: warm, reporting cold_equiv)
-#   -t SECONDS  per-suite timeout (default 300)
-#   -m MEMORYMAX  cap override (default: min(`free` available − 1500M, 5G), floor 1G;
-#               the ceiling keeps a runaway edit from taking the whole machine)
-#   --restore FILE  put back the backup a killed run left behind (SIGKILL skips
-#               the trap; the script refuses to start while a backup exists)
-set -u
-REPO="$(cd "$(dirname "$0")/.." && pwd)"
-BAKDIR=/tmp/disp-experiment-backups
-COLD=0 TIMEOUT=300 MEM="" SUITES=() OLDS=() NEWS=() RESTORE=""
-while [ $# -gt 0 ]; do
-  case "$1" in
-    -s) OLDS+=("$2"); shift 2 ;;
-    -r) NEWS+=("$2"); shift 2 ;;
-    -f) SUITES+=("$2"); shift 2 ;;
-    -c) COLD=1; shift ;;
-    -t) TIMEOUT="$2"; shift 2 ;;
-    -m) MEM="$2"; shift 2 ;;
-    --restore) RESTORE="$2"; shift 2 ;;
-    -h|--help) sed -n 2,30p "$0"; exit 0 ;;
-    --) shift; break ;;
-    -*) echo "unknown option $1" >&2; exit 2 ;;
-    *) break ;;
+# Try one edit in a private source copy with the current compiler.
+# experiment.sh [-s OLD -r NEW]... [-f SUITE]... [-t SECONDS] [-m RAM] FILE [NAME] < definition
+# Every run starts a fresh process. The test_ns samples time each test expression.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+limit=300 mem=6G suites=() before=() after=()
+while getopts "cs:r:f:t:m:h" opt; do
+  case "$opt" in
+    c) ;; # Native runs already start cold.
+    s) before+=("$OPTARG") ;;
+    r) after+=("$OPTARG") ;;
+    f) suites+=("$OPTARG") ;;
+    t) limit="$OPTARG" ;;
+    m) mem="$OPTARG" ;;
+    h) sed -n '2,4p' "$0"; exit ;;
+    *) exit 2 ;;
   esac
 done
-bak_for() { echo "$BAKDIR/$(realpath -m "$1" | tr / _).orig"; }
-
-if [ -n "$RESTORE" ]; then
-  BAK="$(bak_for "$RESTORE")"
-  [ -f "$BAK" ] || { echo "no backup for $RESTORE"; exit 1; }
-  cp "$BAK" "$RESTORE" && rm "$BAK" && echo "restored $RESTORE"; exit 0
+shift $((OPTIND-1))
+if (( $# < 1 || $# > 2 || ${#before[@]} != ${#after[@]} || ($# == 1 && ${#before[@]} == 0) )); then
+  sed -n '2,4p' "$0" >&2
+  exit 2
 fi
+source_path="$(realpath --relative-to="$root" "$1")"
+case "$source_path" in core/*.disp|lib/*.disp) ;; *) echo "expected a core or library source" >&2; exit 2 ;; esac
+if (( ${#suites[@]} == 0 )); then suites=(core/kernel.test.disp lib/tests/core_stack.test.disp); fi
+compiler="$("$root/bin/disp" --compiler-path)"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/disp-experiment.XXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+cp -R "$root"/{core,lib,IDEAS.disp,GRADUAL.disp} "$tmp/"
+name="${2:-}"
+if [[ -n "$name" ]]; then cat > "$tmp/replacement"; fi
+cd "$tmp"
+python - "$source_path" "$name" "${#before[@]}" "${before[@]}" "${after[@]}" <<'PY'
+from pathlib import Path
+import re
+import sys
 
-FILE="${1:-}"; NAME="${2:-}"
-[ -n "$FILE" ] && [ -f "$FILE" ] || { echo "usage: scripts/experiment.sh [opts] FILE [NAME] < replacement.disp" >&2; exit 2; }
-[ ${#OLDS[@]} -eq ${#NEWS[@]} ] || { echo "-s and -r must be paired" >&2; exit 2; }
-[ -n "$NAME" ] || [ ${#OLDS[@]} -gt 0 ] || { echo "nothing to patch: give NAME (stdin) and/or -s/-r pairs" >&2; exit 2; }
-[ ${#SUITES[@]} -gt 0 ] || SUITES=(core/kernel.test.disp lib/tests/core_stack.test.disp)
-BAK="$(bak_for "$FILE")"
-if [ -f "$BAK" ]; then
-  echo "a previous experiment left a backup for $FILE — the file may still be patched." >&2
-  echo "run: scripts/experiment.sh --restore $FILE" >&2; exit 1
-fi
-REPL=""
-if [ -n "$NAME" ]; then
-  REPL="$(cat)"
-  [ -n "$REPL" ] || { echo "empty replacement on stdin for $NAME" >&2; exit 2; }
-fi
-
-# ── memory cap: what the machine can spare, minus headroom ──
-AVAIL_MB=$(free -m | awk '/^Mem:/{print $7}')
-if [ -z "$MEM" ]; then
-  CAP_MB=$(( AVAIL_MB - 1500 )); [ "$CAP_MB" -gt 5120 ] && CAP_MB=5120; [ "$CAP_MB" -lt 1024 ] && CAP_MB=1024
-  MEM="${CAP_MB}M"
-fi
-echo "== cap $MEM (available ${AVAIL_MB}M); cold kernel.test.disp needs ~4200M"
-case "$MEM" in *G) MEM_MB=$(( ${MEM%G} * 1024 )) ;; *M) MEM_MB=${MEM%M} ;; *) MEM_MB=0 ;; esac
-[ "$MEM_MB" -ge 4200 ] || echo "== WARNING: cap below a cold kernel.test.disp run; an OOM kill here means nothing about the edit"
-
-# ── patch in place, backup first, restore on any exit ──
-mkdir -p "$BAKDIR"; cp "$FILE" "$BAK"
-restore() { if [ -f "$BAK" ]; then cp "$BAK" "$FILE" && rm "$BAK" && echo "== restored $FILE"; fi; }
-trap restore EXIT; trap 'exit 130' INT TERM
-python - "$FILE" "$NAME" "$REPL" "${#OLDS[@]}" "${OLDS[@]}" "${NEWS[@]}" <<'PY' || exit 2
-import re, sys
-path, name, repl, n = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
-olds, news = sys.argv[5:5 + n], sys.argv[5 + n:5 + 2 * n]
-src = open(path).read()
+path, name, n = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+src = path.read_text()
 if name:
+    repl = Path("replacement").read_text().strip()
+    if not repl:
+        sys.exit("empty replacement")
     lines = src.split("\n")
-    head = re.compile(r"^(let\s+)?" + re.escape(name) + r"\s*:")
-    starts = [i for i, l in enumerate(lines) if head.match(l)]
+    head = re.compile(r"^(?:raw\s+)?(?:let\s+)?(?:rec\s+)?" + re.escape(name) + r"\s*:")
+    starts = [i for i, line in enumerate(lines) if head.match(line)]
     if len(starts) != 1:
-        sys.exit(f"definition {name!r}: found {len(starts)} column-0 matches in {path}")
-    s = starts[0]
-    e = next((i for i in range(s + 1, len(lines)) if re.match(r"^[A-Za-z_]|^//", lines[i])), len(lines))
-    lines[s:e] = repl.rstrip("\n").split("\n")
+        sys.exit(f"expected one definition of {name!r}, found {len(starts)}")
+    i = starts[0]
+    end = next((j for j in range(i + 1, len(lines)) if re.match(r"^[A-Za-z_]|^//", lines[j])), len(lines))
+    lines[i:end] = [repl, ""]
     src = "\n".join(lines)
-for old, new in zip(olds, news):
-    c = src.count(old)
-    if c != 1:
-        sys.exit(f"substring occurs {c} times (need exactly 1): {old[:80]!r}")
+for old, new in zip(sys.argv[4:4+n], sys.argv[4+n:], strict=True):
+    if src.count(old) != 1:
+        sys.exit(f"expected one occurrence of {old!r}, found {src.count(old)}")
     src = src.replace(old, new)
-open(path, "w").write(src)
+path.write_text(src)
 PY
-echo "== patch applied to $FILE:"; diff -u "$BAK" "$FILE" | tail -n +3 | grep -E '^[-+]' | cut -c1-160
-
-# ── run each suite, classify ──
-STATUS=0
-for SUITE in "${SUITES[@]}"; do
-  UNIT="disp-exp-$$-$RANDOM"; LOG="$(mktemp "/tmp/disp-experiment.$(basename "$SUITE").XXXXXX.log")"
-  ENV=(); [ "$COLD" = 1 ] && ENV=(-E DISP_MEMO_CACHE=0)
-  (cd "$REPO" && python scripts/rss_run.py timeout "$TIMEOUT" systemd-run --user --scope -q --unit="$UNIT" \
-    -p MemoryMax="$MEM" -p MemorySwapMax=0 "${ENV[@]}" npx tsx src/run.ts --stats "$SUITE") >"$LOG" 2>&1
-  CODE=$?
-  if [ $CODE -eq 0 ]; then VERDICT="PASSED"
-  elif grep -q 'failing entries' "$LOG"; then VERDICT="REJECTED (annotation check)"
-  elif grep -q 'failed: [1-9]' "$LOG"; then VERDICT="FAILED (tests)"
-  elif grep -q '^error:' "$LOG"; then VERDICT="ERROR"
-  elif [ $CODE -eq 124 ]; then VERDICT="TIMEOUT (no verdict)"
-  elif journalctl --user -u "$UNIT.scope" --no-pager 2>/dev/null | grep -qi 'oom'; then VERDICT="OOM-KILLED (no verdict)"
-  else VERDICT="KILLED (no verdict, exit $CODE)"; fi
-  CACHE=$(grep -q '^\[memo\] warm' "$LOG" && echo "warm" || echo cold)
-  COST=$(grep -o 'steps=[0-9]*, cold_equiv=[0-9]*' "$LOG" | head -1)
-  echo "== $SUITE: $VERDICT  [$(grep '^\[rss\]' "$LOG" | sed 's/^\[rss\] //'), $CACHE${COST:+, $COST}]  log: $LOG"
-  grep -v '^\[memo\]\|^\[rss\]\|^stats:\|^rules:\|^memo:' "$LOG" | tail -3 | cut -c1-300 | sed 's/^/   /'
-  grep -E '^\s*\[[^]]*:[0-9]+\] mismatch' "$LOG" | cut -c1-120 | head -12 | sed 's/^/   /'
-  [ $CODE -eq 0 ] || STATUS=1
+diff -u "$root/$source_path" "$source_path" || [[ $? == 1 ]]
+export DISP_ROOT="$tmp" DISP_MEM_MAX="$mem" DISP_SWAP_MAX=256M DISP_TIMEOUT="$limit"
+status=0
+for suite in "${suites[@]}"; do
+  "$root/scripts/capped.sh" python "$root/scripts/rss_run.py" timeout "$limit" \
+    "$compiler" test --profile "$suite" || status=$?
 done
-exit $STATUS
+exit "$status"

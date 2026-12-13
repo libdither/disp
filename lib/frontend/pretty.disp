@@ -82,8 +82,9 @@ raw let rec pretty_go := {mode, x} =>
 			let (nm, ty, b) := pay
 			"{" ++ nm ++ " : " ++ pretty_go(0, ty) ++ "} => " ++ pretty_go(0, b)
 		} else if (tag == "TypedLet") {
-			let (nm, ty, v, b) := pay
-			"{ let " ++ nm ++ " : " ++ pretty_go(0, ty) ++ " := " ++ pretty_go(0, v) ++ "; " ++ pretty_go(0, b) ++ " }"
+			let (nm, decl, v, b) := pay
+			let (sep, ty) := if (is_stem(decl)) { (" : ", decl.fst) } else { (" :: ", decl.snd) }
+			"{ let " ++ nm ++ sep ++ pretty_go(0, ty) ++ " := " ++ pretty_go(0, v) ++ "; " ++ pretty_go(0, b) ++ " }"
 		} else if (tag == "Lam") {
 			let (nm, b) := pay
 			"{" ++ nm ++ "} => " ++ pretty_go(0, b)
@@ -242,7 +243,9 @@ raw let rec pretty_go := {mode, x} =>
 		let (pfx, rest1) := x
 		let (nm, tv) := rest1
 		let (opt_ty, val_e) := tv
-		if (is_fork(val_e) && val_e.fst == "ArrowDef") {
+		if (is_fork(val_e) && val_e.fst == "Proven") {
+			pretty_go(9, (pfx, (nm, (opt_ty, val_e.snd.fst)))) ++ " by " ++ pretty_go(0, val_e.snd.snd)
+		} else if (is_fork(val_e) && val_e.fst == "ArrowDef") {
 			let (is_rec, r1) := val_e.snd
 			let (is_chk, r2) := r1
 			let (a_opt_ty, raw_val) := r2
