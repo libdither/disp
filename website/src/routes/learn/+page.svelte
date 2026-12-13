@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import { base } from '$app/paths'
   import { afterViewTransition, isInViewTransition } from '$lib/afterTransition'
   import { toc } from '$lib/learn/toc'
@@ -18,18 +18,21 @@
   // more than the initial viewport; mount Ch2–Ch7 one per rAF once the transition
   // clears so the swap doesn't lay out ~2,500 off-screen nodes. SSR/direct/hash loads
   // render all 7 chapters immediately.
-  let mountedChapters = $state(
-    isInViewTransition() && typeof location !== 'undefined' && !location.hash ? 1 : 7
-  )
+  const deferChapters = isInViewTransition() && typeof location !== 'undefined' && !location.hash
+  let mountedChapters = $state(deferChapters ? 1 : 7)
+  let deferLayout = $state(deferChapters)
   function mountAllChapters(): void {
+    deferLayout = false
     mountedChapters = 7
   }
 
   onMount(() => {
     let headings = Array.from(document.querySelectorAll<HTMLElement>('.article [id]'))
     const onScroll = () => {
-      if (mountedChapters < 7 && window.scrollY > 200) {
-        mountedChapters = 7
+      if (deferLayout && window.scrollY > 0) {
+        mountAllChapters()
+        void tick().then(onScroll)
+        return
       }
       if (window.scrollY <= 0) {
         activeId = headings[0]?.id ?? ''
@@ -140,7 +143,7 @@
     </div>
   </nav>
 
-  <article class="article">
+  <article class="article" class:deferLayout>
     <header class="art-head">
       <h1>disp, <span class="grad-text">from first principles</span></h1>
       <p class="subtitle">
@@ -153,7 +156,7 @@
         <strong>Writing disp?</strong> Read §1–§6 or jump into the
         <a href="{base}/playground/?lesson=t1-leaf">Playground Guide</a>.
         <strong>Reviewing agent PRs?</strong> Read §1, §2, §4.1, §5.2, and
-        <a href="#practice">§6 (trust boundaries &amp; red flags)</a>.
+        <a href="#practice" onpointerdown={mountAllChapters} onclick={mountAllChapters}>§6 (trust boundaries &amp; red flags)</a>.
       </p>
     </header>
 
@@ -281,6 +284,11 @@
   }
 
   .article :global(section) { margin-bottom: 3.2rem; }
+  /* Only defer while still at the top. Anchor jumps need the real chapter heights. */
+  .article.deferLayout > :global(section ~ section) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 2400px;
+  }
   .article :global(h2) {
     font-size: 1.75rem;
     margin: 2.8rem 0 0.8rem;
