@@ -3,6 +3,7 @@
   // inline; an inspector on the right that follows the cursor and shows the
   // tree under it, or runs it step by step. A palette (ctrl-K) reaches the rest.
   import { onMount, untrack } from 'svelte'
+  import { MediaQuery } from 'svelte/reactivity'
   import { base } from '$app/paths'
   import type { EditorState } from '@codemirror/state'
   import type { EditorView } from '@codemirror/view'
@@ -1545,7 +1546,7 @@
   let inspW = $state(0.4)
   // narrow screens show one pane at a time
   let pane = $state<'code' | 'tree' | 'side'>('code')
-  let shellW = $state(1200)
+  const singlePane = new MediaQuery('(width < 820px)')
 
   function persistLayout() {
     try {
@@ -1988,7 +1989,7 @@
     return cursorErrorId
   })
   const memPct = $derived(Math.min(100, (disp.memBytes / (4096 * 1024 * 1024)) * 100))
-  const narrow = $derived(shellW < 820)
+  const narrow = $derived(singlePane.current)
   const inspShowing = $derived(narrow ? pane === 'tree' : inspOpen)
   const inspSlideIdx = $derived(inspPanel === 'error' ? 0 : inspPanel === 'build' ? 1 : 2)
 
@@ -2061,7 +2062,7 @@
   }}
 />
 
-<div class="pg" bind:this={shell} bind:clientWidth={shellW} class:narrow data-pane={pane}>
+<div class="pg" bind:this={shell} class:narrow data-pane={pane}>
   <div class="bar">
     <button class="ibtn" class:on={narrow ? pane === 'side' : sideOpen} onclick={toggleSide} title="Sidebar ({mod}B)" aria-label="toggle sidebar" aria-pressed={sideOpen}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3" /><path d="M6 3v10" stroke="currentColor" stroke-width="1.3" /></svg>
