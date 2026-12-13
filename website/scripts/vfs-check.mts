@@ -5,7 +5,7 @@ const server = await createServer({
   configFile: new URL('../vite.config.ts', import.meta.url).pathname,
   root: new URL('..', import.meta.url).pathname,
   logLevel: 'error',
-  server: { middlewareMode: true, hmr: false }
+  server: { middlewareMode: true, hmr: false, ws: false }
 })
 
 try {
