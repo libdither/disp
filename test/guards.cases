@@ -1,0 +1,212 @@
+/// reject rejected by its guard
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+guard(freeze) V : Nat := 3
+V : Nat := 4
+
+/// reject rejected by its guard
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+guard(equiv_guard) n : Nat := 3
+n : Nat := 4
+
+/// reject rejected by its guard
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+guard(equiv_guard) m : Nat := 3
+m : Nat := { new := 4; proof := t }
+
+/// accept
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+guard(equiv_guard) k : Nat := 3
+k : Nat := { new := succ(succ(succ(zero))); proof := t }
+test k = 3
+
+/// reject rejected by its guard
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+
+rec add_s := {a, b} => if (is_zero(a)) { b } else { succ(add_s(nat_pred(a), b)) }
+rec dbl_f := {n} => if (is_zero(n)) { zero } else { succ(succ(dbl_f(nat_pred(n)))) }
+guard(fn_equiv_guard(Nat)) dbl_g : Nat -> Nat := {n} => add_s(n, n)
+dbl_g := { new := dbl_f; proof := {_n} => t }
+
+/// reject rejected by its guard
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+
+rec add_s := {a, b} => if (is_zero(a)) { b } else { succ(add_s(nat_pred(a), b)) }
+rec dbl_f := {n} => if (is_zero(n)) { zero } else { succ(succ(dbl_f(nat_pred(n)))) }
+guard(fn_equiv_guard(Nat)) dbl_g : Nat -> Nat := {n} => add_s(n, n)
+
+dbl_shift := {n} => if (is_zero(n)) { 1 } else { dbl_f(n) }
+dbl_g := { new := dbl_shift; proof := {n} => if (is_zero(n)) { t } else { t } }
+
+/// reject rejected by its guard
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+guard(fn_equiv_guard(List(Tree))) my_rev : List(Tree) -> List(Tree) := reverse
+my_rev := { new := {xs} => xs; proof := {_xs} => t }
+
+/// reject rejected by its guard
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+guard(fn_equiv_guard(List(Tree))) my_rev : List(Tree) -> List(Tree) := reverse
+
+lie_pf := {xs} => as({xs : List(Tree)} -> Eq(xs, reverse(xs)), {_xs} => t)(xs)
+my_rev := { new := {xs} => xs; proof := lie_pf }
+
+/// reject rejected by its guard
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+guard(equiv_guard) p : Nat := 3
+guard(freeze) p : Nat := { new := 3; proof := t }
+
+/// reject rejected by its guard
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+let default_guard := freeze
+x : Nat := 3
+
+/// reject rejected by its guard
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+
+guard(path_guard(Bool -> Bool)) f : Bool -> Bool := not
+f := { new := {b} => b; proof := {_b} => t }
+
+/// reject rejected by its guard
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+
+guard(path_guard((Bool -> Bool) -> Bool)) ho : (Bool -> Bool) -> Bool := {h} => h(true) && h(false)
+ho := { new := {h} => h(true) || h(false); proof := {_h} => t }
+
+/// reject rejected by its guard
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+
+guard(path_guard(Bool -> Pair(Bool -> Bool, Nat))) mk : Bool -> Pair(Bool -> Bool, Nat) := {b} =>
+  if (b) { pair({x} => x, 1) } else { pair(not, 0) }
+mk := { new := {b} => if (b) { pair(not, 1) } else { pair(not, 0) }; proof := {_b} => pair({_x} => t, t) }
+
+/// reject rejected by its guard
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+
+Bit01 := Data({n} => if (is_leaf(n)) { true } else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } } else { false })
+bool_to_bit := {b} => if (b) { 1 } else { 0 }
+bit_to_bool := {n} => not(is_zero(n))
+bool_bit_equiv := pair(bool_to_bit, pair(bit_to_bool, pair({b} => if (b) { t } else { t }, {n} => if (is_zero(n)) { t } else { t })))
+
+guard(iso_guard(Bool, Bit01, bool_bit_equiv)) my_not : Bool -> Bool := not
+my_not := { new := {n} => n; proof := t }
+
+/// reject rejected by its guard
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+
+Bit01 := Data({n} => if (is_leaf(n)) { true } else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } } else { false })
+bool_to_bit := {b} => if (b) { 1 } else { 0 }
+bit_to_bool := {n} => not(is_zero(n))
+bool_bit_equiv := pair(bool_to_bit, pair(bit_to_bool, pair({b} => if (b) { t } else { t }, {n} => if (is_zero(n)) { t } else { t })))
+
+guard(iso_guard(Bool, Bit01, bool_bit_equiv)) my_not : Bool -> Bool := not
+my_not := { new := {n} => if (is_zero(n)) { 2 } else { 0 }; proof := t }
+
+/// reject rejected by its guard
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+
+Bit01 := Data({n} => if (is_leaf(n)) { true } else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } } else { false })
+bool_to_bit := {b} => if (b) { 1 } else { 0 }
+bit_to_bool := {n} => not(is_zero(n))
+bool_bit_equiv := pair(bool_to_bit, pair(bit_to_bool, pair({b} => if (b) { t } else { t }, {n} => if (is_zero(n)) { t } else { t })))
+
+bad_equiv := pair({_b} => 0, pair({_n} => true, pair({_b} => t, {_n} => t)))
+guard(iso_guard(Bool, Bit01, bad_equiv)) my_not : Bool -> Bool := not
+my_not := { new := {n} => if (is_zero(n)) { 1 } else { 0 }; proof := t }
+
+/// reject rejected by its guard
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+
+Bit01 := Data({n} => if (is_leaf(n)) { true } else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } } else { false })
+bool_to_bit := {b} => if (b) { 1 } else { 0 }
+bit_to_bool := {n} => not(is_zero(n))
+bool_bit_equiv := pair(bool_to_bit, pair(bit_to_bool, pair({b} => if (b) { t } else { t }, {n} => if (is_zero(n)) { t } else { t })))
+
+guard(iso_guard_2(Bool, Bit01, bool_bit_equiv)) my_and : Bool -> Bool -> Bool := {a, b} => a && b
+my_and := { new := {a, b} => if (is_zero(a)) { b } else { 1 }; proof := t }
+
+/// accept
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+
+Bit01 := Data({n} => if (is_leaf(n)) { true } else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } } else { false })
+bool_to_bit := {b} => if (b) { 1 } else { 0 }
+bit_to_bool := {n} => not(is_zero(n))
+bool_bit_equiv := pair(bool_to_bit, pair(bit_to_bool, pair({b} => if (b) { t } else { t }, {n} => if (is_zero(n)) { t } else { t })))
+
+id_bool_equiv := pair({b} => b, pair({b} => b, pair({_b} => t, {_b} => t)))
+guard(iso_guard_io(Bool, Bit01, bool_bit_equiv, Bool, Bool, id_bool_equiv)) my_id_io : Bool -> Bool := not
+my_id_io := { new := {n} => is_zero(n); proof := {b} => if (b) { t } else { t } }
+test my_id_io(true) = false
+test my_id_io(false) = true
+
+guard(iso_guard_2_io(Bool, Bit01, bool_bit_equiv, Bool, Bool, id_bool_equiv)) my_and_io : Bool -> Bool -> Bool := {a, b} => a && b
+my_and_io := { new := {a, b} => if (is_zero(a)) { false } else { not(is_zero(b)) }; proof := {a, b} => if (a) { if (b) { t } else { t } } else { t } }
+test my_and_io(true, true) = true
+test my_and_io(true, false) = false
+
+/// reject rejected by its guard
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+
+Bit01 := Data({n} => if (is_leaf(n)) { true } else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } } else { false })
+bool_to_bit := {b} => if (b) { 1 } else { 0 }
+bit_to_bool := {n} => not(is_zero(n))
+bool_bit_equiv := pair(bool_to_bit, pair(bit_to_bool, pair({b} => if (b) { t } else { t }, {n} => if (is_zero(n)) { t } else { t })))
+
+id_bool_equiv := pair({b} => b, pair({b} => b, pair({_b} => t, {_b} => t)))
+guard(iso_guard_2_io(Bool, Bit01, bool_bit_equiv, Bool, Bool, id_bool_equiv)) my_and_bad : Bool -> Bool -> Bool := {a, b} => a && b
+my_and_bad := { new := {_a, _b} => true; proof := t }
+
+/// accept
+open use "lib/surface.disp"
+open use "private.disp"
+test visible = 4
+
+/// reject unresolved free variable hidden
+open use "private.disp"
+x := hidden
+
+/// accept
+open use "lib/surface.disp"
+open use "public.disp"
+test visible = 7
+
+/// accept
+open use "lib/surface.disp"
+test := succ
+test zero = succ(zero)
+
+/// accept
+open use "lib/surface.disp"
+open use "lib/nat.disp"
+let before := Nat.add
+open use "lib/nat.opt.disp"
+test before == Nat.add = false
+test Nat.add(2, 3) = 5
+
+/// accept
+open use "lib/surface.disp"
+open use "lib/nat.opt.disp"
+let before := Nat.add
+open use "lib/nat.disp"
+test before == Nat.add = true
+test Nat.add(2, 3) = 5
+
+/// reject import cycle
+open use "loop_a.disp"

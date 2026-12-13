@@ -1,0 +1,6 @@
+open use "lib/surface.disp"
+raw {
+	open use raw "lib/prelude.disp"
+	base_fn : Nat -> Nat := {n} => succ(n)
+}
+checked_only : Nat -> Nat := {n} => base_fn(base_fn(n))

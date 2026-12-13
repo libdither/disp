@@ -29,9 +29,11 @@ raw let rec peel_pi_groups := {ty, cur_rev, groups_rev} => {
 	} else if (tag == "PiEnd") {
 		let (nm, dc) := pay
 		peel_pi_groups(dc.snd, [], [raw_rev([nm, ...cur_rev]), ...groups_rev])
+	} else if (tag == "ImplicitBinder") {
+		peel_pi_groups(pay.snd, cur_rev, groups_rev)
 	} else if (tag == "App") {
 		let (fn_e, arg_e) := pay
-		if (fn_e.fst == "Var" && fn_e.snd == "Implicit" && arg_e.fst == "Lam") {
+		if ((fn_e.fst == "Var" || fn_e.fst == "Sugar") && fn_e.snd == "Implicit" && arg_e.fst == "Lam") {
 			let (_, lam_body) := arg_e.snd
 			peel_pi_groups(lam_body, cur_rev, groups_rev)
 		} else {
@@ -107,8 +109,8 @@ raw let rec record_constructor_type := {ps, result} =>
 		("Arrow", (ty, record_constructor_type(ps.tail, result)))
 	}
 
-// Record fields are dispatch metadata, like a :: annotation. Both names
-// must carry the result type so a chain can resolve the following field.
+// Bind only the qualified accessor. The owner table resolves bare names
+// and can still reject a tie when two records have the same field.
 raw let rec mk_record_getters := {ty_nm, ps, idx, total} =>
 	if (ps == []) { [] }
 	else {
@@ -117,7 +119,7 @@ raw let rec mk_record_getters := {ty_nm, ps, idx, total} =>
 		let full_nm := ty_nm ++ [46, ...fnm]
 		let ty := if (is_stem(slot)) { (t, ("Arrow", (("Var", ty_nm), slot.fst))) } else { t }
 		let rest := mk_record_getters(ty_nm, ps.tail, idx + 1, total)
-		[("Def", (full_nm, (ty, get_fn))), ("Def", (fnm, (ty, get_fn))), ...rest]
+		[("Def", (full_nm, (ty, get_fn))), ...rest]
 	}
 
 raw let rec prefix_impl_items := {ns, items} =>
@@ -475,8 +477,10 @@ raw let desugar_opt_expr := {opt_e} =>
 	else if (is_fork(opt_e)) { pair(t, desugar_front_expr(opt_e.snd)) }
 	else { t }
 
-raw let desugar_binding_val := {nm, v_e} =>
-	if (is_fork(v_e) && v_e.fst == "ArrowDef") {
+raw let rec desugar_binding_val := {nm, v_e} =>
+	if (is_fork(v_e) && v_e.fst == "Proven") {
+		("Proven", (desugar_binding_val(nm, v_e.snd.fst), desugar_front_expr(v_e.snd.snd)))
+	} else if (is_fork(v_e) && v_e.fst == "ArrowDef") {
 		let (is_rec, r1) := v_e.snd
 		let (_, r2) := r1
 		let (opt_ty, raw_val) := r2

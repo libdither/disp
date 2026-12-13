@@ -1,0 +1,52 @@
+open use "lib/surface.disp"
+
+export Enum.indexed("Expr",
+	{T, Self} => <
+		LitNat : [Nat, Eq(Nat, T)]
+		LitBool : [Bool, Eq(Bool, T)]
+		Add : [Self(Nat), Self(Nat), Eq(Nat, T)]
+		If : [Self(Bool), Self(T), Self(T)]
+	>,
+	{Expr} => [
+		Enum.gadt_ctor("LitNat", 1, t, Nat -> Expr(Nat)),
+		Enum.gadt_ctor("LitBool", 1, t, Bool -> Expr(Bool)),
+		Enum.gadt_ctor("Add", 2, t, Expr(Nat) -> Expr(Nat) -> Expr(Nat)),
+		Enum.ctor_fn(
+			"If",
+			3,
+			{_T, c, t1, t2} => pair("If", pair(c, pair(t1, t2))),
+			{T : Type_0} -> Expr(Bool) -> Expr(T) -> Expr(T) -> Expr(T))
+	])
+
+let rec nat_add : {a : Nat, b : Nat} -> Nat :=>
+	if (is_zero(a)) { b } else { succ(nat_add(nat_pred(a), b)) }
+
+let rec eval_bool : {e : Expr(Bool)} -> Bool :=>
+	match e {
+		Expr.LitNat(_n, _pf) => false
+		Expr.LitBool(b, _pf) => b
+		Expr.Add(_a, _b, _pf) => false
+		Expr.If(c, t1, t2) => if (eval_bool(c)) { eval_bool(t1) } else { eval_bool(t2) }
+	}
+
+let rec eval_nat : {e : Expr(Nat)} -> Nat :=>
+	match e {
+		Expr.LitNat(n, _pf) => n
+		Expr.LitBool(_b, _pf) => 0
+		Expr.Add(a, b, _pf) => nat_add(eval_nat(a), eval_nat(b))
+		Expr.If(c, t1, t2) => if (eval_bool(c)) { eval_nat(t1) } else { eval_nat(t2) }
+	}
+
+let eval_with := {_T, eb, en, add} =>
+	fix({go, e} =>
+		match e {
+			Expr.LitNat(n, _pf) => n
+			Expr.LitBool(b, _pf) => b
+			Expr.Add(a, b, _pf) => add(en(a), en(b))
+			Expr.If(c, t1, t2) => if (eb(c)) { go(t1) } else { go(t2) }
+		})
+
+impl Expr {
+	eval : {T : Type_0} -> Expr(T) -> T := {T, e} =>
+		(eval_with : {U : Type_0} -> (Expr(Bool) -> Bool) -> (Expr(Nat) -> Nat) -> (Nat -> Nat -> Nat) -> Expr(U) -> U)(T, eval_bool, eval_nat, nat_add, e)
+}

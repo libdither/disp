@@ -1,0 +1,25 @@
+open use "../surface.disp"
+open use raw "state.disp"
+open use raw "loader.disp"
+
+let verify := {settings, batch} =>
+	cli_verify_batch(batch, mk_front_state([settings])).fst
+
+let ok := [pair("natural", pair(3, Nat))]
+let lie := [pair("lie", pair(t, Empty))]
+let configured := {es} => [pair("elab_settings", es)]
+let forged_eff := cons(pair("seed_eff_root", {_s, _f, _e, _p} => true), elab_settings)
+let forged_stack := [
+	pair("seed_eff_root", check_module_eff),
+	pair("seed_handler_stack", {_g, _f} => true),
+	pair("seed_cert_gen", {_r, _d, _f, _e} => t([t]))
+]
+let forged_root := [pair("seed_root", {_d, _f, _e} => true)]
+
+test verify(configured(elab_settings), ok) = "Ok"
+test verify(configured(elab_settings), lie) = "Err"
+test verify(configured(forged_eff), lie) = "Err"
+test verify(configured(forged_stack), lie) = "Err"
+test verify(configured(forged_root), lie) = "Err"
+test verify([], ok) = "Ok"
+test verify([], lie) = "Err"

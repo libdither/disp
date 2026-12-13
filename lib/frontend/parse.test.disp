@@ -156,3 +156,20 @@ let literal := s_cat("raw text := ", s_cat(q, s_cat([97, 92, 110, 10, 98], q)))
 let literal_items := parse_disp_surface(literal)
 test literal_items.fst = "Ok"
 test parse_disp_surface(pretty_front_items(literal_items.snd)) = literal_items
+
+let spaced := parse_disp_source("f := {x} => if let Branch l v r = x { v } else { x }")
+test spaced.fst = "Ok"
+test spaced = parse_disp_source("f := {x} => if let Branch(l, v, r) = x { v } else { x }")
+let grouped := parse_disp_source("f := {x} => match x { Frame.Tag b (l, r) => l, _ => x }")
+test grouped.fst = "Ok"
+test grouped = parse_disp_source("f := {x} => match x { Frame.Tag(b, (l, r)) => l, _ => x }")
+test parse_disp_source("f := {x} => if let Branch l (v, = x { v } else { x }").fst = "Err"
+
+let proved := parse_disp_surface("x : T := t
+by := t
+let proof : T := by by p
+f : {n : T} -> T :=> n by q")
+test proved.fst = "Ok"
+test parse_disp_surface(pretty_front_items(proved.snd)) = proved
+test parse_disp_source("x : T := t by").fst = "Err"
+test parse_disp_source("x : Bool := a <-> b <-> c").fst = "Err"
