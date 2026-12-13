@@ -145,125 +145,199 @@ selected code is exercised and continues search from it. Test the failure
 path too. A forced rebuild or deliberately weakened starting point is a
 useful fixture, insufficient evidence of improvement over the normal build.
 
-### Running the first experiment
+### Running the experiment
 
-On Linux x86-64, build the ordinary compiler and run its acceptance checks
-from the repository root. Use a **new private store** for a new source tree.
-The following commands only change the compiler in the experiment's store.
+On Linux x86-64, [the launcher](bin/disp) bootstraps from source and caches
+the resulting compiler. The first optimization command also builds the
+optimizer into the executable. Use a fresh, private directory on a
+local filesystem. The driver executes compiler images from it. The content
+hashes catch changes to saved objects. They do not authenticate a directory
+supplied by someone else. Keep the directory to inspect evidence, run the
+successor or roll back.
 
-    scripts/bootstrap.sh --verify-fixpoint
-    scripts/capped.sh python scripts/native-check.py bin/disp-native
-    store=$(mktemp -d)
-    DISP_TIMEOUT=3000 scripts/capped.sh python scripts/native-generation.py --compiler bin/disp-native --store "$store"
+```sh
+work=$(mktemp -d)
+compiler=$(bin/disp --compiler-path)
+DISP_TIMEOUT=2400 scripts/capped.sh python scripts/optimizer-study.py "$compiler" "$work/study"
+state="$work/study/state"
+(
+  export DISP_NATIVE="$work/study/optimizer"
+  bin/disp opt --recursive --state-dir="$state" --info
+  bin/disp opt --recursive --state-dir="$state" --target=lib/nat.disp:Nat.halve
+  bin/disp evolve --state-dir="$state" --strategy=memo
+  bin/disp evolve --state-dir="$state" --info
+  bin/disp evolve --state-dir="$state" --strategy=x86
+)
+```
 
-The active compiler runs [the Disp driver](scripts/native-generation.disp).
-It profiles linting the frontend and ranks eligible compiler functions by
-cycles. Only functions that ran without trapping are eligible. The driver
-tries one change to the hottest eligible function. It prefers caching
-results for a pure unary function and otherwise tries replacing the
-machine code. Use `--strategy memo` or `--strategy x86` to restrict the
-search to one kind. The driver still selects the target. Allow more time
-for a replacement because both builds run the verifier.
+[The study](scripts/optimizer-study.py) runs two predeclared sets of problems,
+writes `report.json` after each, checks the paired measurements, and reloads
+each promoted policy in a fresh process. The commands above reuse the
+study's packed executable to avoid compiling the optimizer twice. The optimizer runs with an empty executable search path.
+The study charges the optimizer build to the first experiment. Use
+`--rounds=1` for just the first set, or `--packed --setup-ns=N` to account for
+a previously timed optimizer build. Exit 1 with a recorded rejection means
+the incumbent survived. An error without a decision needs investigation.
+A second attempt on the same held-out inputs is no longer a blind test.
 
-    DISP_TIMEOUT=3000 scripts/capped.sh python scripts/native-generation.py --store "$store" --strategy x86
+One round is also available directly. Choose different functions for each
+subsequent evaluation. Keep all three groups disjoint within a round.
 
-The [promotion rules](lib/flywheel/generation.disp) apply to both strategies.
+```sh
+bin/disp opt --recursive --state-dir="$work/other" \
+  --train-target=lib/raw_util.disp:raw_len \
+  --train-target=lib/raw_util.disp:raw_nat_add \
+  --validation-target=lib/raw_util.disp:raw_rev \
+  --validation-target=lib/list.disp:reverse \
+  --heldout-target=lib/nat.disp:Nat.halve \
+  --heldout-target=lib/nat.disp:Nat.min \
+  --time-ms=600000 --fuel=4096 --expected-uses=1000
+```
 
-* Caching may change exactly one dispatch bit in the executable. Both
-  evaluation workloads must show fewer executions and actual cache hits.
-* For a replacement, [the selector](scripts/native-view.disp) checks the
-  extracted module against the source tree and resolved definitions. It tries
-  a matching accumulator loop, first-order simplification and the original
-  module, in that order. Each choice needs a verified rewrite and a checked
-  x86 translation. The first one that fits goes to measurement. Replay
-  checks the same choice, evidence and compiler bytes. The reference
-  bytes must match the incumbent. Arity and constants must match. The body
-  must fit its original slot. The host checks that the only change is the
-  verified code followed by trap padding. Other code addresses stay fixed.
-* The successor must rebuild itself byte for byte, match the incumbent's
-  core test output and exercise the selected function without trapping.
-  Two directories, tools and flywheel, are reserved for evaluation. Each
-  must produce identical output, win at least four of five alternating
-  timing pairs and have a median successor/incumbent time ratio at most 0.95.
-* The projected savings over 1,000 repetitions of the combined workload
-  must exceed the search cost. Set `--expected-uses` before the run to
-  change this assumption. The result applies only to these lint workloads.
+### C. Learn a search strategy in Disp
 
-Inspect `$store/active/manifest.json` and the winner's `experiment.json`.
-The following commands run another search from the active compiler and
-then restore its parent. A rejected trial returns a failure status and
-leaves the active link alone. Its observations under `rejected/` exclude
-only that policy and function on that parent. Rollback always goes back
-one accepted generation, even after a rejection.
+[One search loop](lib/search/trial.disp) runs a problem with three functions.
+One proposes candidates, another predicts their order, and the judge rejects a
+candidate or returns a measured loss and evidence. A judge can ask the same
+loop to solve a smaller problem. Children share the remaining fuel and the
+absolute deadline. An exhausted or interrupted search cannot promote a winner.
+The deadline is checked between operations. Keep the outer process cap for a
+single operation that fails to return.
 
-    DISP_TIMEOUT=3000 scripts/capped.sh python scripts/native-generation.py --store "$store"
-    python scripts/native-generation.py --store "$store" --rollback
+There are three different decisions in [the experiment](lib/flywheel/transfer.disp).
 
-[The Python host](scripts/native-generation.py) runs isolated processes,
-reads counters, audits executable bytes, checks the evidence and switches
-the active link under a lock. The initial compiler, runtime tree equality,
-cache invalidation and reference emitter remain trusted. A compiler built
-with `self-build --x86=NAME` writes the raw and checked bodies next to its
-output for the audit. A successful build by itself establishes no speedup.
+1. For one function, [search](lib/flywheel/strategy.disp) for a small verified
+   x86 implementation. Check the original definition, extracted module,
+   rewrites, emitted bytes, constants and calling convention. Run sample
+   comparisons too. Score valid implementations by code size in bytes.
+2. For a set of functions, learn a cheaper way of doing that search. Generate
+   [policies](lib/flywheel/policy.disp) from the arities and winning passes and
+   emitters on the training set. A policy can order or omit work and specialize
+   by arity. Reject it if it changes the reference artifact on training or
+   validation. Rank survivors by measured search time. Freeze one choice
+   before trying the held-out tasks.
+3. On each unseen function, alternate the incumbent and challenger over five
+   pairs. Check that they produce the same artifact. After the first
+   generation, compare against the full search too. Reset memoization and
+   collect temporary trees before each measurement. Time construction,
+   ranking, verification and emission. Charge setup, training, validation
+   and the transfer experiment against expected reuse.
 
-For diagnostics, `disp test --profile` reports per-test timestamps on
-stderr. `DISP_ELF_PROFILE=1` writes little-endian 64-bit counters to file
-descriptor 3. The first four are emergency sweeps, copying collections,
-peak live nodes observed at collection and cache hits. Each compiler view
-then reports successful executions, inclusive cycles, bump allocations
-and traps. Recycled slots are excluded from the allocation count. Disable
-both options for timings. The library job in the manual Tests workflow
-runs every library suite in a separate process spread across 12 shards.
+Promotion requires at least four wins and three savings of at least 5% on
+**each** held-out task. Sum the per-task median savings and multiply by
+expected uses. This must exceed the discovery cost. The use count is a
+prediction. Report break-even as well as the decision. A search-time
+improvement says nothing about execution speed of the identical output.
 
-### C. Retire the TypeScript optimizer
+[The archive](lib/flywheel/archive.disp) records problem fingerprints,
+measurements, policies, parents and decisions. An alias of a previously
+seen first-order module cannot become a new held-out task. Applying a saved
+policy to a new target still requires verification and falls back to a full
+search if it finds no admissible solution. An arbitrary new function may
+have a smaller solution outside the learned subset. Use `--out=FILE` on one
+target to save the body and its `.constants` companion. Use `--rollback` on
+the policy command to restore its parent.
 
-The automatic compiler, Wasm and x86 optimizers, fast-cache builder and
-meta-optimizer launchers use [the same Disp verifier](lib/flywheel/certified_extract.disp)
-for extraction. It reconstructs the entry and dependencies, checks the
-first-order module and verifies the rewrite. The host still packages
-evidence and compares emitted artifacts. An unchecked bootstrap compilation
-cannot request a kernel certificate by passing a label.
+An external model is optional. [The adapter](lib/flywheel/recursive.disp)
+accepts `--llm=COMMAND` with repeated `--llm-arg=ARG`. It sends the request
+and training traces on stdin. The command must return one policy on stdout.
+The default rule starts with `*`. Order passes from `BOIEAL` (base, optimize,
+inline, e-graph, accumulator, linear memory), then `/`, then emitters from
+`RXM` (raw, optimized, memoized). For example, `*BOIEAL/X` tries every pass
+with the optimized emitter. A rule such as `,2BA/X` overrides the default for
+binary functions. The model gets no authority to change the verifier, loss
+or acceptance rule. Use `--replay=RESPONSE_ID` to reuse the recorded answer
+offline. Replay checks the request digest. The [integration tests](scripts/test-native-optimizer.py)
+use a local command to exercise this interface without sending data to a service.
 
-The [local proposer](lib/flywheel/accumulate.disp) recognizes recursive
-unary counting and append-based list reversal. It builds a loop carrying
-the partial result. The [replacement checker](lib/flywheel/cert.disp)
-compares the original and proposed recurrences before installation.
-The offline optimizer measures these candidates even if its static cost
-estimate would discard them. Explicit model runs retain their existing
-proposal and replay order. These two patterns are hand-written. Learning
-a pattern from a successful proposal is still open.
+### Improving the executable
 
-Port the remaining host code for enumeration, equality saturation,
-representation changes, counterexample reuse, template mining, cost models,
-bounded workers, oracle replay and fast-cache construction. Use the graph
-store for content-addressed objects, persistent indexes and provenance.
-Separate verified edges from measurements tied to a CPU and workload.
-Recheck inputs and payload digests on load and invalidate stale dependencies.
+[The generation driver](lib/flywheel/compiler.disp) profiles linting the
+frontend. It chooses a hot compiler function that ran without traps. The
+default strategy considers memoization and verified x86 replacement.
+`--strategy=memo` and `--strategy=x86` restrict the kind of change. Both
+leave target selection to the compiler.
 
-**Exit.** Delete the TypeScript optimizer and automatic compiler. Reproduce
-saved experiments offline and load verified winners in fresh native processes.
+* Memoization may change one dispatch bit. Both evaluation workloads must
+  show cache hits and fewer executions.
+* For x86, [the selector](scripts/native-view.disp) uses the active search
+  policy and the same checked search. The candidate must have compatible
+  arity and constants and fit the original slot. [The auditor](lib/flywheel/elf_audit.disp)
+  checks the bytes, trap padding and the rest of the executable.
+* Rebuild the successor from itself, compare all bytes, and require the
+  same core test output. Check that the selected code actually ran without
+  trapping. Time five alternating pairs each on linting the tools and
+  optimizer directories. Require output parity, the same win thresholds and
+  enough expected reuse to repay the experiment.
+* [Recheck stored evidence](lib/flywheel/evidence.disp) on load. Validate
+  compiler, source inputs and CPU. A rejected child leaves the old pointer
+  intact. A fresh `evolve` dispatches to the active compiler.
+  `evolve --rollback` restores its parent. The compiler and policy pointers
+  are separate. Normal builds outside this directory are unaffected.
 
-### D. Delete TypeScript and the old runtime
+These are bounded experiments. The learned policies select from a fixed
+vocabulary. Synthesizing new transformations, learning better predictors
+for different objectives, and demonstrating sustained progress across new
+problem families remain open.
 
-* Inventory each test and migrate its assertions or explain why the tested
-  interface has gone away. Include rejection, generated inputs, file and
-  process fixtures, cross-backend checks, tampering, profiling and sharding.
-* Port kernel and extension exports, symbolic lifting, lock generation and
-  freshness checks. Preserve independent Lean and Rocq builds. Switch the
-  fast CI gates and nightly straight evaluation to native tools.
-* Finish the Wasm emitter and use external Wasmtime. Supply the tree runtime
-  imports for tree programs. Keep the semantics and proof suites. Remove
-  the legacy Rust evaluator, Cranelift, egg and Node bindings.
-* Give the browser a Wasm build of the Disp frontend, evaluator and tools.
-  Replace direct compiler imports in the playground, editor and graph views.
-  Verify browser behavior before removing those APIs. Move remaining site
-  code, scripts, benchmarks and active research utilities off TypeScript,
-  keeping browser glue small. Preserve retired experiments in Git history.
+### What happened in a recorded run
 
-**Exit.** A clean machine without Node or TypeScript can bootstrap, test,
-verify, optimize and develop Disp. The independent website build and
-playground still work. Audit the repository for remaining TypeScript,
-including embedded scripts, before calling deletion complete.
+The [two search rounds](bench/recursive-study.json) and [two compiler trials](bench/compiler-trials.txt)
+used the same state directory. The starting optimizer's SHA-256 is in the
+report. This run predates a diagnostic change for a duplicate memoization flag.
+It used no model and no executable search path. All numbers are elapsed time
+on one machine. Each row assumes 1,000 future uses of the indicated batch.
+
+| Change | Decision | Experiment cost | Saving per batch | First profitable batch |
+| --- | --- | ---: | ---: | ---: |
+| Keep all six passes and use the optimized emitter alone | Promoted | 293.26 s | 7.962 s | 37 |
+| Further restrict the passes to base and accumulator | Rejected | 65.25 s | No reliable gain | — |
+| Memoize the compiler's lexer | Promoted | 293.41 s | 1.499 s | 196 |
+| Replace that lexer's x86 code using the learned policy | Rejected | 558.59 s | 0.102 s on one workload only | — |
+
+The first batch is one search each for `Nat.halve`, `Nat.min`, `st_mem` and
+`raw_str_concat`. All 20 paired searches were faster and returned identical
+code and constants. The cost includes 174.92 s to build the optimizer.
+The narrower policy won only three of five pairs on `raw_assoc_lookup`.
+That ended the second trial at its first held-out function.
+
+The compiler batch is one lint of `lib/tools` and one of `lib/flywheel`.
+Training used `lib/frontend`. Memoization halved lexer executions on both
+evaluation sets and won all ten pairs. That compiler rebuilt the browser
+image. It also ran the next trial, which produced verified code but missed
+the gain threshold on `lib/tools`. It kept the memoized parent. The text
+records begin with the trial ID, parent manifest ID and candidate binary
+digest, followed by the native measurements.
+
+Savings are sums of paired median differences. Break-even uses the exact
+nanoseconds before rounding and charges each experiment separately. The
+two rejections also consumed time. Including both in the total makes
+the four experiments cost 1,210.50 s. Reuse is a forecast. These runs do
+not establish an improvement on every function or sustained gains over
+many generations.
+
+### D. Retire the TypeScript compiler and old runtime
+
+The root TypeScript compiler, its package and Vitest harness, and the Rust
+evaluator with Cranelift, egg and the Node addon have been removed. The
+[regression map](test/MIGRATION.md) lists the replacements and the retired
+interfaces. The [CI workflow](.github/workflows/test.yml) builds the Rust
+seed, checks consecutive native self-builds, runs every library and checked
+source suite, and tests the command line, executable targets, optimizer
+and proof exports. [Nightly](.github/workflows/nightly.yml) uses a compiler
+without optimized views. [Independent proof checks](scripts/verify-proofs.sh)
+rebuild Lean and Rocq from the native exports.
+
+The [browser worker](website/src/lib/disp/native.ts) loads a snapshot of the
+Disp frontend and kernel into a separate small Wasm tree evaluator. Refresh
+the snapshot with [the packager](scripts/web-compiler.py) when the source
+changes. Node and TypeScript remain in the website build, editor, supporting
+scripts and separate experiments. Python still runs test orchestration and
+proof generation. The application language migration is incomplete.
+
+**Exit.** Bootstrap, check, compile and optimize without Node. Preserve
+independent web and proof builds. Track remaining TypeScript separately
+until the editor, website, tooling and active research can drop it too.
 
 ### E. Minimize Rust
 
