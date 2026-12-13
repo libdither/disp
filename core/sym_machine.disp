@@ -85,8 +85,6 @@ raw is_fix_val : Tree -> Bool := {v} => v_is_fork(v) && v_left(v) == v_conc(fix_
 raw is_wait_of := {hd, tv} =>
 	v_is_fork(tv) && v_is_stem(v_left(tv)) && v_child(v_left(tv)) == v_conc(hd) && v_k_shaped(v_right(tv))
 
-raw is_cut := {f} => is_wait_of(b_as_apply, f)
-
 /// Decode any boolean triage `triage(then_v, K(else_v), K(K(else_v)))` (including `cond` and `select`)
 /// into `Some((then_v, else_v))`
 raw decode_branch_fn := {sf} =>
@@ -115,7 +113,7 @@ raw export Record.new("Env", { pruned : Bool, subst : Tree, memo : Tree, pred : 
 raw empty_env : Env := Env.new(false, nil, nil, nil, nil, nil)
 
 raw export Enum.new("Layer", <
-	LPruned,                                                    // 0:  contradiction sentinel
+	LPruned,                                                    // 0:  reserved (contradiction uses Env.pruned)
 	LSubst : { var : Nat, val : Val },                          // 1:  u = v
 	LEq    : { lhs : Val, rhs : Val },                          // 2:  a == b
 	LPred  : { key : Val, pred : Val },                         // 3:  raw predicate P(v) == true
@@ -469,7 +467,6 @@ raw impl Env {
 	push_fact  :: {env : Env, l : Layer} -> Env        :=> env.with_facts(cons(l, env.facts))
 	sigma      :: {env : Env, v : Val} -> Tree         :=> env_lookup_tagged(env.facts, ENV_SIGMA, v)
 	sigsnd     :: {env : Env, v : Val} -> Tree         :=> env_lookup_tagged(env.facts, ENV_SIGSND, v)
-	pi         :: {env : Env, f : Val} -> Tree         :=> env_lookup_tagged(env.facts, ENV_PI, f)
 	rec_guard  :: {env : Env, f : Val} -> Tree         :=> env_lookup_tagged(env.facts, ENV_REC, f)
 	univ       :: {env : Env, v : Val} -> Tree         :=> env_lookup_tagged(env.facts, ENV_UNIV, v)
 	w          :: {env : Env, v : Val} -> Tree         :=> env_lookup_tagged(env.facts, ENV_W, v)

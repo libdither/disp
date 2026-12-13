@@ -46,7 +46,7 @@ Tree  := Any
 
 // --- 2. Capability Rows, Frames & Open Scoped Proof Effects ---
 export Enum.new("Cap", < Pi, Univ, Ind, W >)
-export Record.new("Frame", { branch : Tree, ctx : Ctx, goal : Goal, op : Tree, k : Tree })
+export Record.new("Frame", { ctx : Ctx, goal : Goal, op : Tree, k : Tree })
 
 rec row_has := {row, cap} =>
 	match row {
@@ -72,7 +72,7 @@ export Effect.idx("PureOp", <
 
 export Effect.idx("PiOp", <
 	Check : { steps : Nat } -> Tree                            // Pi introduction or Pi formation in Universe
-	App   : { fn : Val, arg : Val, steps : Nat, pf : Tree } -> Nat // apply assumed/cut LPi in ctx.env
+	App   : { fn : Val, sig : Tree, arg : Val, steps : Nat, pf : Tree } -> Nat // choose a verified LPi
 >)
 
 export Effect.idx("UnivOp", <
@@ -201,7 +201,7 @@ impl Ops {
 
 	/// Handler 1 (`h_pure`): `PureOp` — raw predicates, `Eq`, `Sigma`, splits, `StepHyp`, `Cut`, `StepGoal`
 	pure_step := {go, frame} => {
-		let (_branch, ctx, goal, op, k) := frame
+		let (ctx, goal, op, k) := frame
 		match op {
 			PureOp.Check(steps) => if let Stem((tv, vv)) = eval_goal(ctx.env, goal, steps) {
 				if let Stem((a, b)) = Ty.wait_pair(ctx.env, Eq_h, tv) {
@@ -273,7 +273,7 @@ impl Ops {
 
 	/// Handler 2 (`h_univ`): `UnivOp` — floor effect `TyOp.InUniv` (cumulative universes & abstract types)
 	univ_step := {go, frame} => {
-		let (_branch, ctx, goal, op, k) := frame
+		let (ctx, goal, op, k) := frame
 		match op {
 			UnivOp.Check(steps) => if let Stem((tv, vv)) = eval_goal(ctx.env, goal, steps) {
 				if let Val.VSym(x) = tv {
@@ -294,7 +294,7 @@ impl Ops {
 
 	/// Handler 3 (`h_pi`): `PiOp` — floor effect `TyOp.Forall` (dependent functions & Pi formation)
 	pi_step := {go, frame} => {
-		let (_branch, ctx, goal, op, k) := frame
+		let (ctx, goal, op, k) := frame
 		match op {
 			PiOp.Check(steps) => if let Stem((tv, vv)) = eval_goal(ctx.env, goal, steps) {
 				if let Stem((A, fam)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
@@ -302,10 +302,10 @@ impl Ops {
 					go(Req.new(Ctx.new(Ty.assume(ctx.env, A, u), succ(u)), Goal.new(Mach.MRun(fam, v_sym(u), nil), Mach.MRun(vv, v_sym(u), nil)), k))
 				} else { Ops.univ_of(go, ctx, k, Pi_h, tv, vv) }
 			} else { false },
-			PiOp.App(f0, x0, steps, pf_x) => {
+			PiOp.App(f0, sig, x0, steps, pf_x) => {
 				let f := Env.resolve(ctx.env, f0)
-				if let Stem((A, fam)) = Env.pi(ctx.env, f) {
-					Ops.fn_call(go, ctx, goal, f, A, fam, Env.resolve(ctx.env, x0), steps, pf_x, k)
+				if (is_fork(sig) && env_has_pair(ctx.env.facts, ENV_PI, f, sig)) {
+					Ops.fn_call(go, ctx, goal, f, sig.fst, sig.snd, Env.resolve(ctx.env, x0), steps, pf_x, k)
 				} else { false }
 			},
 			_ => false,
@@ -314,7 +314,7 @@ impl Ops {
 
 	/// Handler 4 (`h_ind`): `IndOp` — structural & lexicographic recursion/induction over strict tree subterms
 	ind_step := {go, frame} => {
-		let (_branch, ctx, goal, op, k) := frame
+		let (ctx, goal, op, k) := frame
 		match op {
 			IndOp.Check(steps) => if let Stem((tv, vv)) = eval_goal(ctx.env, goal, steps) {
 				if (is_fix_val(vv)) {
@@ -356,7 +356,7 @@ impl Ops {
 
 	/// Handler 5 (`h_w`): `WOp` — floor effect `TyOp.InW` (well-founded W-types & W-induction)
 	w_step := {go, frame} => {
-		let (_branch, ctx, goal, op, k) := frame
+		let (ctx, goal, op, k) := frame
 		match op {
 			WOp.Check(steps, lvl) => if let Stem((tv, vv)) = eval_goal(ctx.env, goal, steps) {
 				if let Stem((A, B)) = Ty.wait_pair(ctx.env, W_h, tv) {
@@ -469,7 +469,7 @@ rec eff_engine := {h, branch, req} => {
 	else if let Fork(l, r) = branch {
 		if (branch == pf) {
 			if (is_eff_op(pf)) {
-				h(proof_child(r, eff_engine(h, r), eff_engine(h, l)), Frame.new(branch, ctx, goal, eff_op_val(pf), r))
+				h(proof_child(r, eff_engine(h, r), eff_engine(h, l)), Frame.new(ctx, goal, eff_op_val(pf), r))
 			} else { false }
 		}
 		else if (pf == l) { eff_engine(h, l, req) }

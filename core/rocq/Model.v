@@ -1524,57 +1524,11 @@ Lemma reaches_evals_inv {f x : Tree} {fs : list Frame} {r : Tree}
   (h : Reaches (MRun f x fs) r) : exists y, EvalsTo f x y /\ Reaches (mDeliver y fs) r.
 Proof. exact (proj1 (reaches_append_iff (mStart f x) fs r) h). Qed.
 
-Lemma cut_apply {p x y : Tree} (h : EvalsTo (pair_snd_m p) x y) :
-  EvalsTo (TFork (TStem t_b_as_apply) (TFork TLeaf p)) x y.
-Proof.
-  exact (evals_S (evals_S (evals_K _ _) (evals_stem _ _) (evals_stem _ _)) (evals_K _ _)
-    (evals_S (pair_snd_l1 p) (evals_K _ _) h)).
-Qed.
-
 Lemma Ty_assume_verified_sound {rho : list Tree} {M : nat} {env T_v val_v : Tree}
   (hE : EnvSat rho M env) (hB : BUp (S M) T_v val_v) :
   EnvSat rho M (Ty_assume_verified_m env T_v val_v).
 Proof.
   exact (Ty_assume_val_sound hE (DConc rho val_v) (DConc rho T_v) hB).
-Qed.
-
-Lemma cut_reaches {p x : Tree} {fs : list Frame} {r : Tree}
-  (h : Reaches (MRun (pair_snd_m p) x fs) r) :
-  Reaches (MRun (TFork (TStem t_b_as_apply) (TFork TLeaf p)) x fs) r.
-Proof.
-  destruct (reaches_evals_inv h) as [y [hy hd]].
-  exact (reaches_of_evalsTo _ _ _ _ _ (cut_apply hy) hd).
-Qed.
-
-Lemma cut_apply_inv {p x y : Tree}
-  (h : EvalsTo (TFork (TStem t_b_as_apply) (TFork TLeaf p)) x y) :
-  EvalsTo (pair_snd_m p) x y.
-Proof.
-  unfold EvalsTo, mStart in *.
-  rewrite reaches_iff_step in h.
-  change (Reaches (MRun t_b_as_apply x (FS (TFork TLeaf p) x :: nil)) y) in h.
-  rewrite reaches_iff_step in h.
-  change (Reaches (MRun (TStem TLeaf) x
-    (FRes (TStem (TStem t_pair_snd)) :: FS (TFork TLeaf p) x :: nil)) y) in h.
-  rewrite <- reaches_of_settle, mSettle_stem in h.
-  change (Reaches (mSettle (MRun (TStem (TStem t_pair_snd)) (TFork TLeaf x)
-    (FS (TFork TLeaf p) x :: nil))) y) in h.
-  rewrite mSettle_stem in h.
-  change (Reaches (mSettle (MRun (TFork (TStem t_pair_snd) (TFork TLeaf x)) p nil)) y) in h.
-  rewrite reaches_of_settle in h.
-  rewrite reaches_iff_step in h.
-  change (Reaches (MRun t_pair_snd p (FS (TFork TLeaf x) p :: nil)) y) in h.
-  destruct (reaches_evals_inv h) as [f [hf hd]].
-  pose proof (evalsTo_det _ _ _ _ hf (pair_snd_l1 p)) as ->.
-  exact (deliver_S_K_inv hd).
-Qed.
-
-Lemma cut_reaches_inv {p x : Tree} {fs : list Frame} {r : Tree}
-  (h : Reaches (MRun (TFork (TStem t_b_as_apply) (TFork TLeaf p)) x fs) r) :
-  Reaches (MRun (pair_snd_m p) x fs) r.
-Proof.
-  destruct (reaches_evals_inv h) as [y [hy hd]].
-  exact (reaches_of_evalsTo _ _ _ _ _ (cut_apply_inv hy) hd).
 Qed.
 
 Lemma fix_sig_stem : exists c0, t_fix_sig = TStem c0.

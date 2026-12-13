@@ -80,31 +80,30 @@ Definition GoOk (N : nat) (goM : Tree -> Tree) : Prop :=
     GoalOk N rho env goal.
 
 Definition SoundHandler (hM : Tree -> (Tree -> Tree) -> Tree -> Tree) : Prop :=
-  forall N0 N go goM branch rho env goal op k,
+  forall N0 N go goM rho env goal op k,
     N0 < N ->
     GoOk N0 goM ->
-    hM go goM (TFork branch (TFork (TFork env (lenT rho)) (TFork goal (TFork op k)))) = TLeaf ->
+    hM go goM (TFork (TFork env (lenT rho)) (TFork goal (TFork op k))) = TLeaf ->
     GoalOk N rho env goal.
 
 Theorem h_fail_sound : SoundHandler h_fail_m.
 Proof.
-  intros N0 N go goM branch rho env goal op k hlt hgo h. discriminate h.
+  intros N0 N go goM rho env goal op k hlt hgo h. discriminate h.
 Qed.
 
 Theorem dispatch_h_sound {proj : Tree -> Tree} {stepM nextM : Tree -> (Tree -> Tree) -> Tree -> Tree}
   (hs : SoundHandler stepM) (hn : SoundHandler nextM) :
   SoundHandler (fun go goM fr =>
-    selT (is_stem_m (proj (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
+    selT (is_stem_m (proj (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
       (stepM go goM (TFork (pair_fst_m fr) (TFork (pair_fst_m (pair_snd_m fr))
-        (TFork (pair_fst_m (pair_snd_m (pair_snd_m fr)))
-          (TFork (pair_fst_m (proj (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-            (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))))))
+        (TFork (pair_fst_m (proj (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+            (pair_snd_m (pair_snd_m (pair_snd_m fr)))))))
       (nextM go goM fr)).
 Proof.
-  intros N0 N go goM branch rho env goal op k hlt hgo h.
+  intros N0 N go goM rho env goal op k hlt hgo h.
   sel_hyp_ h h1.
-  - cbn_p_in h1. exact (hs N0 N go goM branch rho env goal _ k hlt hgo h1).
-  - exact (hn N0 N go goM branch rho env goal op k hlt hgo h1).
+  - cbn_p_in h1. exact (hs N0 N go goM rho env goal _ k hlt hgo h1).
+  - exact (hn N0 N go goM rho env goal op k hlt hgo h1).
 Qed.
 
 Lemma sim_done_inv {rho : list Tree} {v : Tree} {M : Machine}
@@ -277,7 +276,7 @@ Qed.
 
 Theorem Ops_pure_step_sound : SoundHandler Ops_pure_step_m.
 Proof.
-  intros N0 N go goM branch rho env goal op k hlt hgo h.
+  intros N0 N go goM rho env goal op k hlt hgo h.
   unfold Ops_pure_step_m in h. cbn_p_in h.
   sel_hyp_ h h0; [| discriminate h0].
   (* PureOp.Check (0) *)
@@ -571,7 +570,7 @@ Qed.
 
 Theorem Ops_univ_step_sound : SoundHandler Ops_univ_step_m.
 Proof.
-  intros N0 N go goM branch rho env goal op k hlt hgo h.
+  intros N0 N go goM rho env goal op k hlt hgo h.
   unfold Ops_univ_step_m in h. cbn_p_in h.
   sel_hyp_ h h0; [| discriminate h0].
   intros M_T M_v hE hST hSv.
@@ -653,7 +652,7 @@ Qed.
 
 Theorem Ops_pi_step_sound : SoundHandler Ops_pi_step_m.
 Proof.
-  intros N0 N go goM branch rho env goal op k hlt hgo h.
+  intros N0 N go goM rho env goal op k hlt hgo h.
   unfold Ops_pi_step_m in h. cbn_p_in h.
   sel_hyp_ h h0; [| discriminate h0].
   (* PiOp.Check (0): IntroPi or UnivPi *)
@@ -691,11 +690,10 @@ Proof.
   sel_hyp_ h1 happ; [| discriminate happ].
   intros M_T M_v hE hST hSv.
   sel_hyp happ hhit hcf; [| discriminate hcf].
-  destruct (is_stem_inv hhit) as [p hp].
-  destruct (lookup_tagged_sat (es_facts _ _ _ hE) hp ltac:(discriminate)) as [l [hlay [ht [hk hpp]]]].
+  destruct (and_inv hhit) as [_ hp].
+  destruct (has_pair_sat (es_facts _ _ _ hE) hp ltac:(discriminate)) as [l [hlay [ht [hk hpp]]]].
   destruct (layer_inv5 hlay ht) as [f' [A' [F' [tf [TA [TF [-> [hDf [hA [hF hpi]]]]]]]]]].
-  cbn_p_in hk. cbn_p_in hpp. rewrite hk in hDf. subst p.
-  rewrite hp in hcf. cbn_p_in hcf.
+  cbn_p_in hk. cbn_p_in hpp. rewrite hk in hDf. rewrite <- hpp in hcf. cbn_p_in hcf.
   exact (Ops_fn_call_sound hlt hgo hE hDf hA hF (fun tx _ => hpi tx) hcf M_T M_v hE hST hSv).
 Qed.
 
@@ -705,7 +703,7 @@ Qed.
 
 Theorem Ops_ind_step_sound : SoundHandler Ops_ind_step_m.
 Proof.
-  intros N0 N go goM branch rho env goal op k hlt hgo h.
+  intros N0 N go goM rho env goal op k hlt hgo h.
   unfold Ops_ind_step_m in h. cbn_p_in h.
   sel_hyp_ h h0; [| discriminate h0].
   (* IndOp.Check (0): IntroRec *)
@@ -839,7 +837,7 @@ Qed.
 
 Theorem Ops_w_step_sound : SoundHandler Ops_w_step_m.
 Proof.
-  intros N0 N go goM branch rho env goal op k hlt hgo h.
+  intros N0 N go goM rho env goal op k hlt hgo h.
   unfold Ops_w_step_m in h. cbn_p_in h.
   sel_hyp_ h h0; [| discriminate h0].
   (* WOp.Check (0): WHit, IntroW, IntroWRec, UnivW *)
@@ -1137,7 +1135,7 @@ Proof.
     sel_hyp hr hp hr1; try (intros M_T M_v hE; exfalso; exact (env_not_pruned hE hp)); try discriminate hr1.
   sel_hyp_ hr1 hr2.
   - sel_hyp_ hr2 hh; [| discriminate hh].
-    exact (hsound (Nat.max (proofSize l) (proofSize r)) N _ _ (TFork l r) rho env goal _ r bound
+    exact (hsound (Nat.max (proofSize l) (proofSize r)) N _ _ rho env goal _ r bound
       (proof_child_sound (ir _ (size_max_r _ _)) (il _ (size_max_l _ _))) hh).
   - sel_hyp_ hr2 hh; [exact (il N (size_l bound) rho env goal pf hh) | exact (ir N (size_r bound) rho env goal pf hh)].
 Qed.

@@ -29,14 +29,19 @@ raw let tree_eq_lhs := {v} =>
 		_ => v_leaf,
 	}
 
-/// A polymorphic function may already have a different closed instance in scope.
-raw let needs_cut := {env, f} =>
+raw let is_cut := {f} => is_wait_of(b_as_apply, f)
+
+/// An explicit ascription selects one closed instance, even if its tree has others.
+raw let cut_sig := {f} =>
 	if (is_cut(f) && v_is_conc(v_right(v_right(f))) && is_fork(v_conc_val(v_right(v_right(f))))) {
 		let (T, fn) := v_conc_val(v_right(v_right(f)))
-		if let Stem(sig) = Ty.wait_pair(empty_env, Pi_h, v_conc(T)) {
-			env_lookup_tagged(env.facts, ENV_PI, v_conc(fn)) != t(sig)
-		} else { false }
-	} else { false }
+		if let Stem(sig) = Ty.wait_pair(empty_env, Pi_h, v_conc(T)) { t(pair(v_conc(fn), sig)) }
+		else { t }
+	} else { t }
+
+raw let needs_cut := {env, f} =>
+	if let Stem((fn, sig)) = cut_sig(f) { not(env_has_pair(env.facts, ENV_PI, fn, sig)) }
+	else { false }
 
 /// Search-side `m_step_env` that pauses on `b_as` cuts, `LRec`/`LWRec`/`LWF`/`LPi` calls,
 /// `tree_eq` unknowns, and symbolic triages so `auto_cert` knows which scoped op to emit!
@@ -55,11 +60,9 @@ raw let search_step_core := {row, _fl, env, m} =>
 			else if (f == v_conc(id_comb)) { m_deliver(st, x) }
 			else if (is_fix_val(f) && row_has(row, Cap.Ind) && is_stem(env_lookup_tagged(env.facts, ENV_REC, f))) { Mach.MStuck(f, x, st) }
 			else if (is_fix_val(f) && row_has(row, Cap.W) && is_stem(env_lookup_tagged(env.facts, ENV_WREC, f))) { Mach.MStuck(f, x, st) }
-			else if (needs_cut(env, f)) { Mach.MStuck(f, x, st) }
-			// An explicit ascription requests application even for transparent definitions.
-			else if (is_cut(f) && v_is_sym(x) && v_is_conc(v_right(v_right(f)))) {
-				let fn := v_conc(v_conc_val(v_right(v_right(f))).snd)
-				if (is_stem(Env.pi(env, fn)) && not(is_stem(env_lookup_memo(env.memo, env, fn, x)))) { Mach.MStuck(f, x, st) }
+			else if let Stem((fn, sig)) = cut_sig(f) {
+				if (not(env_has_pair(env.facts, ENV_PI, fn, sig)) ||
+					(v_is_sym(x) && not(is_stem(env_lookup_memo(env.memo, env, fn, x))))) { Mach.MStuck(f, x, st) }
 				else { m_step_core(f, x, st) }
 			}
 			else if (v_is_sym(f)) { Mach.MStuck(f, x, st) }
@@ -288,15 +291,10 @@ raw let rec find_resolvable_snd := {row, fl, full_env, cur} =>
 						},
 						Mach.MStuck(fs, xs, _) =>
 							if (needs_cut(full_env, fs)) { t(pair(2, fs)) }
-							else {
-								// Only the ascribed function can discharge this call.
-								// A transparent projection may share its tree with another getter.
-								let explicit := is_cut(fs) && v_is_conc(v_right(v_right(fs)))
-								let fn := if (explicit) { v_conc(v_conc_val(v_right(v_right(fs))).snd) } else { fs }
-								if ((explicit || v_is_sym(fs) || is_fix_val(fs)) && row_has(row, Cap.Pi) && is_stem(Env.pi(full_env, fn))) {
-									t(pair(1, pair(fn, xs)))
-								} else { find_resolvable_snd(row, fl, full_env, cur.snd) }
-							},
+							else if (row_has(row, Cap.Pi) && (is_stem(cut_sig(fs)) ||
+								((v_is_sym(fs) || is_fix_val(fs)) && is_stem(env_lookup_tagged(full_env.facts, ENV_PI, fs))))) {
+								t(pair(1, pair(fs, xs)))
+							} else { find_resolvable_snd(row, fl, full_env, cur.snd) },
 						_ => find_resolvable_snd(row, fl, full_env, cur.snd),
 					}
 				}
@@ -306,6 +304,30 @@ raw let rec find_resolvable_snd := {row, fl, full_env, cur} =>
 		}
 		else { find_resolvable_snd(row, fl, full_env, cur.snd) }
 	}
+
+/// Backtrack over verified signatures if the argument or the continuation fails.
+raw let rec try_signatures := {fn, attempt, facts} =>
+	if let Fork(hd, tl) = facts {
+		let (tag, payload) := hd
+		if (tag == ENV_PI && payload.fst == fn) {
+			let result := attempt(fn, payload.snd)
+			if (is_stem(result)) { result } else { try_signatures(fn, attempt, tl) }
+		} else { try_signatures(fn, attempt, tl) }
+	} else { t }
+
+raw let try_pi := {env, f, attempt} =>
+	if let Stem((fn, sig)) = cut_sig(f) { attempt(fn, sig) }
+	else if (v_is_sym(f) || is_fix_val(f)) { try_signatures(f, attempt, env.facts) }
+	else { t }
+
+raw let emit_app := {go_arg, go, depth, fl, ctx, goal, fn, sig, x, rty} =>
+	if let Stem(px) = go_arg(depth, ctx, Goal.new(Mach.MDone(sig.fst), Mach.MDone(x))) {
+		let r := ctx.next
+		let env1 := Ty.assume(ctx.env, rty, r).push_memo(pair(fn, x), r)
+		if let Stem(rest) = go(depth, Ctx.new(env1, succ(r)), goal) {
+			t(ProofOp.Pi_App(fn, sig, x, fl, px).with_k(rest))
+		} else { t }
+	} else { t }
 
 /// Resolve a stuck machine `MStuck(f, x, st)` during search by emitting the appropriate scoped op
 raw let rec handle_stuck := {go, go_snd, go_cut, row, depth, fl, ctx, goal, f, x} =>
@@ -422,35 +444,19 @@ raw let rec handle_stuck := {go, go_snd, go_cut, row, depth, fl, ctx, goal, f, x
 	}
 	// 6. Assumed `LPi(f, A, fam)` -> `ProofOp.Pi_App` (falls through to triage Case 7 if `f` is a reused combinator!)
 	else {
-		let use_sig := is_cut(f) && v_is_conc(v_right(v_right(f)))
-		let fn := if (use_sig) { v_conc(v_conc_val(v_right(v_right(f))).snd) } else { f }
-		let r_pi :=
-			if ((use_sig || v_is_sym(f) || is_fix_val(f)) && row_has(row, Cap.Pi) && is_stem(Env.pi(ctx.env, fn))) {
-				let (A, fam) := stem_child(Env.pi(ctx.env, fn))
-				let (_sf, mfam) := search_run(row, fl, ctx.env, fl, 0, Mach.MRun(fam, x, nil))
+		let r_pi := if (row_has(row, Cap.Pi)) {
+			try_pi(ctx.env, f, {fn, sig} => {
+				let (_sf, mfam) := search_run(row, fl, ctx.env, fl, 0, Mach.MRun(sig.snd, x, nil))
 				match mfam {
 					Mach.MStuck(ff, xf, _) =>
 						if (not(is_zero(fl)) && not(ff == f && xf == x)) {
 							handle_stuck(go, go_snd, go_cut, row, depth, nat_pred(fl), ctx, goal, ff, xf)
-						}
-						else { t },
-					Mach.MDone(rty0) => {
-						let rx := go(depth, ctx, Goal.new(Mach.MDone(A), Mach.MDone(x)))
-						if (is_stem(rx)) {
-							let r := ctx.next
-							let env1 := Ty.assume(ctx.env, resolve_head(ctx.env.subst, rty0), r).push_memo(pair(fn, x), r)
-							let rest := go(depth, Ctx.new(env1, succ(r)), goal)
-							if (is_stem(rest)) {
-								t(ProofOp.Pi_App(fn, x, fl, stem_child(rx)).with_k(leaf_k(stem_child(rest))))
-							}
-							else { t }
-						}
-						else { t }
-					},
+						} else { t },
+					Mach.MDone(rty) => emit_app(go, go, depth, fl, ctx, goal, fn, sig, x, rty),
 					_ => t,
 				}
-			}
-			else { t }
+			})
+		} else { t }
 		if (is_stem(r_pi)) { r_pi }
 		// 7. Triage on symbolic `x` -> `ProofOp.Pure_Unpack`, `ProofOp.W_Unpack`, or 3-way `ProofOp.Pure_Split`
 		else if (not(is_zero(depth)) && v_is_fork(f) && v_is_fork(v_left(f)) && v_is_sym(x) && not(is_opaque_sym(ctx.env, x.snd))) {
@@ -584,22 +590,10 @@ raw let rec synth_goal := {row, fl, init_d, depth, has_snd, ctx, goal} =>
 			}
 			else if (kind == 1) {
 				let (fs, xs) := payload
-				let (A_f, fam_f) := stem_child(env_lookup_tagged(ctx.env.facts, ENV_PI, fs))
-				let rx := go_nosnd(depth, ctx, Goal.new(Mach.MDone(A_f), Mach.MDone(xs)))
-				if (is_stem(rx)) {
-					let rty := eval_mach(ctx.env, fl, Mach.MRun(fam_f, xs, nil))
-					if (is_stem(rty)) {
-						let r := ctx.next
-						let env1 := Ty.assume(ctx.env, stem_child(rty), r).push_memo(pair(fs, xs), r)
-						let rest := go(depth, Ctx.new(env1, succ(r)), goal)
-						if (is_stem(rest)) {
-							t(ProofOp.Pi_App(fs, xs, fl, stem_child(rx)).with_k(leaf_k(stem_child(rest))))
-						}
-						else { t }
-					}
-					else { t }
-				}
-				else { t }
+				try_pi(ctx.env, fs, {fn, sig} =>
+					if let Stem(rty) = eval_mach(ctx.env, fl, Mach.MRun(sig.snd, xs, nil)) {
+						emit_app(go_nosnd, go, depth, fl, ctx, goal, fn, sig, xs, rty)
+					} else { t })
 			}
 			else {
 				let (cT, cf) := v_conc_val(v_right(v_right(payload)))

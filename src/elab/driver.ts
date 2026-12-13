@@ -124,6 +124,7 @@ type FileCtx = {
   abstract?: boolean
   givenHyps?: { name: string; type: Tree; hyp: Tree }[]
   givenChecks?: { name: string; ty: Tree; val: Tree }[]
+  localRefs?: Map<string, Map<string, Tree>>
 }
 const rootCtx = (): FileCtx =>
   ({ isRoot: true, raw: false, fills: new Map(), givens: [], givenSeen: new Set() })
@@ -569,9 +570,11 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
   const importEdges = (imports: Set<CheckedExport>): Tree => {
     const list = (xs: Tree[]) => xs.reduceRight<Tree>((tail, h) => elab.cs.fork(h, tail), elab.cs.leaf())
     const selected = new Map<CheckedExport["certificate"], Set<number>>()
-    for (const { certificate, index } of imports) {
+    for (const { certificate, index, uses } of imports) {
       if (!selected.has(certificate)) selected.set(certificate, new Set())
-      selected.get(certificate)!.add(index)
+      const indices = selected.get(certificate)!
+      for (const i of uses ?? []) indices.add(i)
+      indices.add(index)
     }
     return list([...selected].map(([get, indices]) =>
       elab.cs.fork(get(), list([...indices].map(i => encodeSmallNat(elab.cs, i))))))
@@ -699,6 +702,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     lookup(name) {
       const binding = lookupEntry(name)
       if (binding?.checkedExport) referenced?.add(binding.checkedExport)
+      else if (binding?.tree != null && binding.type != null) sinks?.localRefs?.set(name, binding.tree)
       return binding
     },
     resolveUse, sinks: { ...sinks, recordImport: (field) => referenced?.add(field) },
@@ -896,6 +900,7 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
     const outerReferences = referenced
     const imports = new Set<CheckedExport>()
     referenced = raw || abstract ? undefined : imports
+    if (referenced) ctx.localRefs = new Map()
     const savedLetAnns = currentLetAnns
     currentLetAnns = []
     let letAnns: PrivateEntry[] = []
@@ -1626,7 +1631,16 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
             const certificate = cert.get
             for (const [index, e] of checkedEntries.entries()) {
               const i = fieldNames.indexOf(e.name)
-              if (i >= 0 && fieldTypes[i] === e.ty && fieldTrees[i] === e.val) fieldExports[i] = { certificate, index }
+              if (i < 0 || fieldTypes[i] !== e.ty || fieldTrees[i] !== e.val) continue
+              // Unfolding an export can call earlier public definitions in its body.
+              // Only select those exact bindings from this same certificate.
+              const uses: number[] = []
+              for (const [name, tree] of ctx.localRefs?.get(e.name) ?? []) {
+                const j = fieldNames.indexOf(name)
+                const dep = fieldExports[j]
+                if (dep?.certificate === certificate && fieldTrees[j] === tree) uses.push(dep.index)
+              }
+              fieldExports[i] = { certificate, index, ...(uses.length && { uses }) }
             }
           }
           const certGenHash = sessionHashTree(elab.cs, cmFormers.seedCertGen!) ?? undefined
@@ -2313,7 +2327,10 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
             return
           }
         }
+        if (ctx.localRefs && it.type != null) sinks.localRefs = new Map()
         const r = declareBinding(it.name, it.type, it.value, it.head, it.headName, sinks, raw, it.docType)
+        if (sinks.localRefs && !r.priv) ctx.localRefs!.set(it.name, sinks.localRefs)
+        sinks.localRefs = undefined
         const proofTree = (!raw && it.proof != null && r.type != null) ? compileExpr(it.proof, sinks) : undefined
         if (!raw && r.priv && r.pushDef && r.type != null && r.tree != null) {
           currentLetAnns?.push({ name: it.name, ty: r.type, val: r.tree, proof: proofTree, before: target.filter(d => d.kind === "Def").length })
@@ -2875,12 +2892,13 @@ function parseProgramBody(src: string, sourcePath: string | undefined, options: 
           const vKey = computeVerifyKey(elab.cs, linked ? seedModRoot! : seff,
             linked ? elab.cs.fork(rowTree, elab.cs.fork(edges, argsTree)) : argsTree, seedEntries, okTT)
           const certGenHash = sessionHashTree(elab.cs, scg) ?? undefined
+          const failedSearch = new Set<number>()
           const verdict = verifyViaEffRoot(generators, effStackTree, rowTree, dTree, fTree, seedEntries, okTT,
-            rootExplicit, rootChecked, linked ? { edges, save() {} } : undefined)
+            rootExplicit, rootChecked, linked ? { edges, save() {}, fail(i) { failedSearch.add(i) } } : undefined)
           const rootEntryByName = new Map(rootChecked.map(e => [e.name, e]))
           pendingVerifications.push({
             label, verdict, okTT,
-            entries: rootChecked, formers: rootFormers,
+            entries: rootChecked, formers: rootFormers, failedSearch,
             directOne: (one) => {
               if (rootHasExplicit) {
                 const oc = elab.cs.classify?.(one)

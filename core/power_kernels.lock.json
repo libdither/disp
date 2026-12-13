@@ -2,22 +2,22 @@
   "schemaVersion": 2,
   "source": "core/power_kernels.disp",
   "rootDef": "check_power",
-  "rootSha256": "9ecf69f0514c2f21ca1e22e9bdd854755bc9642c8892d0f50bffa86d8ea618fa",
+  "rootSha256": "5aedea878dc0a683343f790596fd536e25eada934a91e1c9fafe160d38e71142",
   "handlers": {
-    "h_super": "c95ce4a1ce3d48bc65f9892e04dc8e72d10a76193074871bc7875276f6f0dfb9",
-    "h_mahlo": "aa50e88d4fc47c3c1863386ce17d6eab8ec77d5f110078a5ac02b18f6c05d2b8",
-    "h_pi3": "3320b46b8cf71e41d8bd2da2a6d8d4752c4b89284f4b6c9ff2c45f30f75e978c",
-    "h_impred": "877caddd17454a3d7a0d944d6b211f71f49b028fb77acca0ee81b8fcff98ff33",
-    "h_classical": "9c112dd9db214ce39b6f98cebee3e8e78a351e76f09f90efca58e1e0f39a0dd3",
-    "h_tg": "974fd9205c3041f35c4744e4a4a0b871542d9f5dc1815ace92e82d588eddc560",
-    "h_lc_mahlo": "9cda46d69543416c50d510f0cc14f0153aff2afaf1caff283c067cdb3c4d1715",
-    "h_meas": "a43a1744dc531962349a0e227216bfeb84fe5b025d44f05b473388f852518e41",
-    "h_woodin": "a1316e7e5f464bc869ce4aaf70e7b07aa75f294b6b81b73133898475daa31ae7",
-    "h_vopenka": "2f22f71f49ecf36872c1ec09f3855959db1a3ba18c8080c80e53dbe5a9de79ab"
+    "h_super": "737104ef9524c9edb0ac09f54e2ad5fcb4c9b390b58cf86490056359db3a58f8",
+    "h_mahlo": "9c08cb290268cd70f67dfb39ea8a0671e1765877aacb54c249c414767de04362",
+    "h_pi3": "44c3c65d2f083d4ffcd5a23dcbe3fdef5ccc16b5f28076d233a89672eca6a991",
+    "h_impred": "896b930da5a7582d582b337ea7e1ba79e0a50cdc55ebf89443abf2f9dcddf115",
+    "h_classical": "e6b0ea30ff86df228f73899453d330e7027e9054ae22e25a961fec587f33bb8b",
+    "h_tg": "f4b83d10194e5f9ef1dbd0166ad06f540a967166c2150900fd47977bdf269f4a",
+    "h_lc_mahlo": "bec5cac9f12a6ec93765ddef251835e4ca4ac5551c60d0eb478d78532f11e1da",
+    "h_meas": "f21bb7e10a9298baa5012587992487ee90e6ae2a220c762e57334b120a7f42cf",
+    "h_woodin": "aeebc5bfcfddfa307b3cf65636791e1de54ff85b8b21ca536d306c71c9706afa",
+    "h_vopenka": "665bdf66f37d49b2dca15a34a1d81ae1b4cf884214fe184579115ba1757bac58"
   },
   "stacks": {
     "H_SUPER": {
-      "sha256": "37827d81c1346219b2c18d98968b4d05d6a02405734632aa164391f75ad8430f",
+      "sha256": "21d89dc3c047310afca8fe473674baff75a0df84737b74c26a8640db82739e91",
       "handler": "h_super",
       "rankLabel": "SUPER-UNIVERSE",
       "strength": "MLS (> Γ₀)",
@@ -26,7 +26,7 @@
       "summary": "Predicative super-universe closed under dependent Pi/Sigma/W, SubUniv(A, B), and polymorphism over SuperUniv."
     },
     "H_MAHLO": {
-      "sha256": "e7c4915cdcaeca14258b1b6749341ca67268b04c5c1a19adbd6c45189de5151d",
+      "sha256": "11eafbe5bd87cc7908274433e19b5105915cf0241a785f8edecea847cf6a2709",
       "handler": "h_mahlo",
       "rankLabel": "PREDICATIVE MAHLO",
       "strength": "KPM",
@@ -35,7 +35,7 @@
       "summary": "Predicative Mahlo universe reflecting universe operators F : Mahlo → Mahlo with fuel-bounded SubMahlo(F)."
     },
     "H_PI3": {
-      "sha256": "803c4e5133658e179b0ac9f39aaff6a5495707ddcf903e79766e1687adc399af",
+      "sha256": "49e2657af2b968962646e1666417835c065d0990f0360df954c903483c774bde",
       "handler": "h_pi3",
       "rankLabel": "Π₃-REFLECTING",
       "strength": "KP + Π₃-Ref",
@@ -44,7 +44,7 @@
       "summary": "Constructive Π₃-reflecting predicative universe strictly above KPM."
     },
     "H_IMPRED": {
-      "sha256": "939a6cf3ad3fb631601e104e8be7a43b81170a047d285a4e1d0dedafbb88ca16",
+      "sha256": "1fff2d98a24407a022e3cb1b10022c37ce7075184ea21fd59844959136f4da08",
       "handler": "h_impred",
       "rankLabel": "IMPREDICATIVE PROP",
       "strength": "Z₂ / System Fω",
@@ -53,7 +53,7 @@
       "summary": "Impredicative IProp with real dependent Pi formation and polymorphism over IProp; verified unconditionally in Lean/Rocq Prop."
     },
     "H_CLASSICAL": {
-      "sha256": "97edd09f97f79adfb54b66d1319822acfed0096a64049b2725b4d476ccb84f49",
+      "sha256": "72a90432ba2e861283634c465e5fb6cb4971228f47880d07cfa4d406057d61b7",
       "handler": "h_classical",
       "rankLabel": "CLASSICAL ω-UNIV",
       "strength": "ZFC + {Iₙ}ₙ<ω",
@@ -65,7 +65,7 @@
       "summary": "Erased classical DNE + ω set-universes; matches Lean 4 / Rocq 9 + Classical Gödel ceiling."
     },
     "H_TG": {
-      "sha256": "95be4cf7aaa71992fc7cfd04fb39c5e536df619867b6b1892f5a72a53e511dfa",
+      "sha256": "6b989f1319a6a17c0cff0902947b1d29bc2fb21960a6e15a2467922961ad7acd",
       "handler": "h_tg",
       "rankLabel": "TARSKI-GROTHENDIECK",
       "strength": "ZFC + Unbounded Inaccessibles (TG)",
@@ -77,7 +77,7 @@
       "summary": "Grothendieck universe operator GrothUniv(X) yielding arbitrarily long inaccessible towers."
     },
     "H_LC_MAHLO": {
-      "sha256": "746362ee839fa2d98a77db1d230e0f85c178eb37d0b063d3f791167bb2d28132",
+      "sha256": "ec9a732917a707d83600e550de9cded0722a1c4ffdf569cc7756b7f8e9bd0a61",
       "handler": "h_lc_mahlo",
       "rankLabel": "CLASSICAL MAHLO",
       "strength": "ZFC + Mahlo",
@@ -89,7 +89,7 @@
       "summary": "Classical Mahlo universe closed under GrothUniv(X) for every member X."
     },
     "H_MEAS": {
-      "sha256": "ec14fa57e10c720b6c63b51c82b7e9195bb4d93e3084fce471cf121cf8c76a64",
+      "sha256": "f2dc2ce2a2d4d9548260c3754ecd8460d11491801b130295cf3fddab55ba87f6",
       "handler": "h_meas",
       "rankLabel": "MEASURABLE",
       "strength": "ZFC + Measurable",
@@ -101,7 +101,7 @@
       "summary": "Measurable universe above BigMahlo closed under GrothUniv(X)."
     },
     "H_WOODIN": {
-      "sha256": "38caaa55f9df5f6c77bdf1ff176718f64513814dcb232e06b88b3a74f239a8b7",
+      "sha256": "8a627c278556ef28aa95b4ef292fe323e4eedc01fafba98fc90432005d9fc5ef",
       "handler": "h_woodin",
       "rankLabel": "WOODIN",
       "strength": "ZFC + Woodin",
@@ -113,7 +113,7 @@
       "summary": "Woodin universe above MeasUniv closed under GrothUniv(X)."
     },
     "H_VOPENKA": {
-      "sha256": "10f87bc5e94f4ac99e842eedd86123edd8cd60f53db43885cc7944991a3816fd",
+      "sha256": "ab4187abc51c8199a551bcd134663a4982f319b00ee0a081d3f9b43a8687add2",
       "handler": "h_vopenka",
       "rankLabel": "VOPĚNKA'S PRINCIPLE",
       "strength": "ZFC + VP",
@@ -125,6 +125,6 @@
       "summary": "Vopěnka universe above WoodinUniv closed under GrothUniv(X)."
     }
   },
-  "sharedDagBindings": 942,
+  "sharedDagBindings": 927,
   "exportedDefs": 119
 }

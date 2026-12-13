@@ -396,8 +396,8 @@ Proof.
         (dispatch_h_sound (proj := proj_univ_m) Ops_univ_step_sound
           (dispatch_h_sound (proj := proj_ind_m) Ops_ind_step_sound
             (dispatch_h_sound (proj := proj_w_m) Ops_w_step_sound h_fail_sound))))). }
-  intros m n go goM branch rho env goal op k lt ok h.
-  sel_hyp_ h hf; [discriminate hf | exact (full m n go goM branch rho env goal op k lt ok hf)].
+  intros m n go goM rho env goal op k lt ok h.
+  sel_hyp_ h hf; [discriminate hf | exact (full m n go goM rho env goal op k lt ok hf)].
 Qed.
 
 Lemma entry_at_ok {N es} (ok : EntriesOk N es) :

@@ -572,10 +572,10 @@ def ExtGoOk (U : Tree → Tree → Prop) (allowLem : Prop) (N : Nat) (goM : Tree
 
 def ExtSoundHandler (U : Tree → Tree → Prop) (allowLem : Prop)
     (hM : Tree → (Tree → Tree) → Tree → Tree) : Prop :=
-  ∀ N go goM branch ρ env goal op k,
-    proofSize branch ≤ N →
+  ∀ N go goM ρ env goal op k,
+    proofSize (Tree.fork (Tree.fork Tree.leaf op) k) ≤ N →
     ExtGoOk U allowLem N goM →
-    hM go goM (Tree.fork branch (Tree.fork (Tree.fork env (lenT ρ)) (Tree.fork goal (Tree.fork op k)))) = Tree.leaf →
+    hM go goM (Tree.fork (Tree.fork env (lenT ρ)) (Tree.fork goal (Tree.fork op k))) = Tree.leaf →
     ExtGoalOk U allowLem N ρ env goal
 
 theorem child_ext_sound {U allowLem N k g1 g2 a b}
@@ -600,9 +600,15 @@ theorem eff_engine_ext_sound {U allowLem} (h : Tree) (hC1 : Tree → (Tree → T
     intro hn ρ env goal pf hr
     rcases selT_cases hr with ⟨hp, _⟩ | ⟨_, h1⟩
     · intro _ _ he; exact absurd hp (env_not_pruned he.core)
-    rcases selT_cases h1 with ⟨_, h2⟩ | ⟨_, h2⟩
-    · rcases selT_cases h2 with ⟨_, hh⟩ | ⟨_, hf⟩
-      · exact hs N _ _ (Tree.fork l r) ρ env goal _ r hn
+    rcases selT_cases h1 with ⟨eq, h2⟩ | ⟨_, h2⟩
+    · have ep : Tree.fork l r = pf := tree_eq_inv _ _ eq
+      subst pf
+      rcases selT_cases h2 with ⟨hop, hh⟩ | ⟨_, hf⟩
+      · have shape : Tree.fork Tree.leaf (pair_snd_m l) = l := by
+          cases l with
+          | fork tag op => cases tag <;> first | rfl | contradiction
+          | _ => contradiction
+        exact hs N _ _ ρ env goal (pair_snd_m l) r (by rw [shape]; exact hn)
           (child_ext_sound (ir (size_r hn)) (il (size_l hn))) hh
       · exact Tree.noConfusion hf
     · rcases selT_cases h2 with ⟨_, hh⟩ | ⟨_, hh⟩
@@ -626,33 +632,33 @@ theorem handle_ext_sound {U allowLem tag}
     {stepM nextM : Tree → (Tree → Tree) → Tree → Tree}
     (hs : ExtSoundHandler U allowLem stepM) (hn : ExtSoundHandler U allowLem nextM) :
     ExtSoundHandler U allowLem (fun go goM fr =>
-      selT (selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-             (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-               (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) tag)
+      selT (selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+             (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+               (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) tag)
                (Tree.stem Tree.leaf))
              (Tree.stem Tree.leaf))
         (stepM go goM (Tree.fork (pair_fst_m fr) (Tree.fork (pair_fst_m (pair_snd_m fr))
-          (Tree.fork (pair_fst_m (pair_snd_m (pair_snd_m fr)))
-            (Tree.fork (pair_snd_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-              (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))))))
+          (Tree.fork (pair_snd_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+              (pair_snd_m (pair_snd_m (pair_snd_m fr)))))))
         (nextM go goM fr)) := by
-  intro N go goM branch ρ env goal op k hflt hgo h
+  intro N go goM ρ env goal op k hflt hgo h
   rcases selT_cases h with ⟨_, h1⟩ | ⟨_, h2⟩
   · simp only [pair_fst_m, pair_snd_m, triT] at h1
-    exact hs N go goM branch ρ env goal _ k hflt hgo h1
-  · exact hn N go goM branch ρ env goal op k hflt hgo h2
+    have le : proofSize (pair_snd_m op) ≤ proofSize op := by
+      cases op with
+      | fork a b => exact size_r (Nat.le_refl _)
+      | _ => simp [pair_snd_m, triT, proofSize]
+    exact hs N go goM ρ env goal (pair_snd_m op) k
+      (by simp only [proofSize] at hflt ⊢; omega) hgo h1
+  · exact hn N go goM ρ env goal op k hflt hgo h2
 
 theorem h_ext_core_sound {U allowLem} : ExtSoundHandler U allowLem h_ext_core_m := by
-  intro N go goM branch ρ env goal op k bound _ h
+  intro N go goM ρ env goal op k bound _ h
   rcases selT_cases h with ⟨_, hf⟩ | ⟨_, h⟩
   · exact Tree.noConfusion hf
   intro M_T M_v he st sv
-  have hc : eff_engine_m t_H_FULL H_FULL_c1 H_FULL_m branch
-      (Tree.fork (Tree.fork (strip_ext_env_m env) (lenT ρ))
-        (Tree.fork goal (Tree.fork (Tree.fork Tree.leaf op) k))) = Tree.leaf := by
-    cases branch <;> exact h
-  obtain ⟨T, t, rt, rv, hlo⟩ := eff_engine_sound _ _ _ H_FULL_m_sound branch N bound
-    ρ (strip_ext_env_m env) goal _ hc M_T M_v (strip_sat he.core) st sv
+  obtain ⟨T, t, rt, rv, hlo⟩ := eff_engine_sound _ _ _ H_FULL_m_sound _ N bound
+    ρ (strip_ext_env_m env) goal (Tree.fork (Tree.fork Tree.leaf op) k) h M_T M_v (strip_sat he.core) st sv
   exact ⟨T, t, rt, rv, ExtElem.base T t (Or.inl hlo)⟩
 
 -- ================================================================
@@ -1102,7 +1108,7 @@ structure SuperClosed (U : Tree → Tree → Prop) : Prop where
   sub_r    : ∀ A B, U (tSubUniv A B) B
 
 theorem step_super_sound {U allowLem} (hS : SuperClosed U) : ExtSoundHandler U allowLem step_super_m := by
-  intro N go goM branch ρ env goal op k _ hgo h M_T M_v hE hST hSv
+  intro N go goM ρ env goal op k _ hgo h M_T M_v hE hST hSv
   unfold step_super_m at h; simp only [pair_fst_m, pair_snd_m, triT] at h
   rcases selT_cases h with ⟨_, h0⟩ | ⟨_, hf⟩
   · rcases selT_cases h0 with ⟨heg, h1⟩ | ⟨_, hf⟩
@@ -1167,7 +1173,7 @@ structure MahloClosed (U : Tree → Tree → Prop) : Prop where
   sm_refl  : ∀ F X Y, U (tSubMahlo F) X → EvalsTo F X Y → U (tSubMahlo F) Y
 
 theorem step_mahlo_sound {U allowLem} (hM : MahloClosed U) : ExtSoundHandler U allowLem step_mahlo_m := by
-  intro N go goM branch ρ env goal op k _ hgo h M_T M_v hE hST hSv
+  intro N go goM ρ env goal op k _ hgo h M_T M_v hE hST hSv
   unfold step_mahlo_m at h; simp only [pair_fst_m, pair_snd_m, triT] at h
   rcases selT_cases h with ⟨_, h0⟩ | ⟨_, hf⟩
   · rcases selT_cases h0 with ⟨heg, h1⟩ | ⟨_, hf⟩
@@ -1246,7 +1252,7 @@ structure Pi3Closed (U : Tree → Tree → Prop) : Prop where
   p_sm     : ∀ F, U tPi3Univ (tSubMahlo F)
 
 theorem step_pi3_sound {U allowLem} (hP : Pi3Closed U) : ExtSoundHandler U allowLem step_pi3_m := by
-  intro N go goM branch ρ env goal op k _ hgo h M_T M_v hE hST hSv
+  intro N go goM ρ env goal op k _ hgo h M_T M_v hE hST hSv
   unfold step_pi3_m at h; simp only [pair_fst_m, pair_snd_m, triT] at h
   rcases selT_cases h with ⟨_, h0⟩ | ⟨_, hf⟩
   · rcases selT_cases h0 with ⟨heg, h1⟩ | ⟨_, hf⟩
@@ -1299,7 +1305,7 @@ structure ImpredClosed (U : Tree → Tree → Prop) : Prop where
   ip_pi    : ∀ A F, (∀ a B, (CoreElem A a ∨ U A a) → EvalsTo F a B → U tIProp B) → U tIProp (tPi A F)
 
 theorem step_impred_sound {U allowLem} (hI : ImpredClosed U) : ExtSoundHandler U allowLem step_impred_m := by
-  intro N go goM branch ρ env goal op k _ hgo h M_T M_v hE hST hSv
+  intro N go goM ρ env goal op k _ hgo h M_T M_v hE hST hSv
   unfold step_impred_m at h; simp only [pair_fst_m, pair_snd_m, triT] at h
   rcases selT_cases h with ⟨_, h0⟩ | ⟨_, hf⟩
   · rcases selT_cases h0 with ⟨heg, h1⟩ | ⟨_, hf⟩
@@ -1399,7 +1405,7 @@ structure ClassicalClosed (U : Tree → Tree → Prop) (allowLem : Prop) : Prop 
 
 theorem step_classical_sound {U allowLem} (hC : ClassicalClosed U allowLem) :
     ExtSoundHandler U allowLem step_classical_m := by
-  intro N go goM branch ρ env goal op k _ hgo h M_T M_v hE hST hSv
+  intro N go goM ρ env goal op k _ hgo h M_T M_v hE hST hSv
   unfold step_classical_m at h; simp only [pair_fst_m, pair_snd_m, triT] at h
   rcases selT_cases h with ⟨_, h0⟩ | ⟨_, hf⟩
   · rcases selT_cases h0 with ⟨heg, h1⟩ | ⟨_, hf⟩
@@ -1492,7 +1498,7 @@ structure TGClosed (U : Tree → Tree → Prop) : Prop where
   g_cumul  : ∀ Y v, U (tGrothUniv Y) v → U (tGrothUniv (tGrothUniv Y)) v
 
 theorem step_tg_sound {U allowLem} (hG : TGClosed U) : ExtSoundHandler U allowLem step_tg_m := by
-  intro N go goM branch ρ env goal op k _ hgo h M_T M_v hE hST hSv
+  intro N go goM ρ env goal op k _ hgo h M_T M_v hE hST hSv
   unfold step_tg_m at h; simp only [pair_fst_m, pair_snd_m, triT] at h
   rcases selT_cases h with ⟨_, h0⟩ | ⟨_, hf⟩
   · rcases selT_cases h0 with ⟨heg, h1⟩ | ⟨_, hf⟩
@@ -1556,7 +1562,7 @@ structure LCUnivClosed (U : Tree → Tree → Prop) (tag : Nat) (Lower : Tree �
 
 theorem step_lc_mahlo_sound {U allowLem} (hL : LCUnivClosed U 8 IsUptoSet) :
     ExtSoundHandler U allowLem step_lc_mahlo_m := by
-  intro N go goM branch ρ env goal op k _ hgo h M_T M_v hE hST hSv
+  intro N go goM ρ env goal op k _ hgo h M_T M_v hE hST hSv
   unfold step_lc_mahlo_m at h; simp only [pair_fst_m, pair_snd_m, triT] at h
   rcases selT_cases h with ⟨_, h0⟩ | ⟨_, hf⟩
   · rcases selT_cases h0 with ⟨heg, h1⟩ | ⟨_, hf⟩
@@ -1597,7 +1603,7 @@ theorem step_lc_mahlo_sound {U allowLem} (hL : LCUnivClosed U 8 IsUptoSet) :
 
 theorem step_meas_sound {U allowLem} (hL : LCUnivClosed U 9 IsUptoBigMahlo) :
     ExtSoundHandler U allowLem step_meas_m := by
-  intro N go goM branch ρ env goal op k _ hgo h M_T M_v hE hST hSv
+  intro N go goM ρ env goal op k _ hgo h M_T M_v hE hST hSv
   unfold step_meas_m at h; simp only [pair_fst_m, pair_snd_m, triT] at h
   rcases selT_cases h with ⟨_, h0⟩ | ⟨_, hf⟩
   · rcases selT_cases h0 with ⟨heg, h1⟩ | ⟨_, hf⟩
@@ -1638,7 +1644,7 @@ theorem step_meas_sound {U allowLem} (hL : LCUnivClosed U 9 IsUptoBigMahlo) :
 
 theorem step_woodin_sound {U allowLem} (hL : LCUnivClosed U 10 IsUptoMeas) :
     ExtSoundHandler U allowLem step_woodin_m := by
-  intro N go goM branch ρ env goal op k _ hgo h M_T M_v hE hST hSv
+  intro N go goM ρ env goal op k _ hgo h M_T M_v hE hST hSv
   unfold step_woodin_m at h; simp only [pair_fst_m, pair_snd_m, triT] at h
   rcases selT_cases h with ⟨_, h0⟩ | ⟨_, hf⟩
   · rcases selT_cases h0 with ⟨heg, h1⟩ | ⟨_, hf⟩
@@ -1679,7 +1685,7 @@ theorem step_woodin_sound {U allowLem} (hL : LCUnivClosed U 10 IsUptoMeas) :
 
 theorem step_vopenka_sound {U allowLem} (hL : LCUnivClosed U 11 IsUptoWoodin) :
     ExtSoundHandler U allowLem step_vopenka_m := by
-  intro N go goM branch ρ env goal op k _ hgo h M_T M_v hE hST hSv
+  intro N go goM ρ env goal op k _ hgo h M_T M_v hE hST hSv
   unfold step_vopenka_m at h; simp only [pair_fst_m, pair_snd_m, triT] at h
   rcases selT_cases h with ⟨_, h0⟩ | ⟨_, hf⟩
   · rcases selT_cases h0 with ⟨heg, h1⟩ | ⟨_, hf⟩
@@ -2288,8 +2294,8 @@ private theorem step_vopenka_mono {g1 g2 : Tree} {m1 m2 : Tree → Tree} (hle : 
   · exact Tree.noConfusion hf
 
 private theorem H_FULL_m_rejects_stem_op {g : Tree} {f : Tree → Tree} {fr : Tree}
-    (hs : is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))) = Tree.leaf)
-    (hst : is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))) = Tree.leaf)
+    (hs : is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))) = Tree.leaf)
+    (hst : is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))) = Tree.leaf)
     (h : H_FULL_m g f fr = Tree.leaf) : False := by
   obtain ⟨op1, op2, hop⟩ := is_fork_inv hs
   obtain ⟨tg, htg⟩ := is_stem_inv hst
@@ -2314,25 +2320,23 @@ private theorem handle_ext_self_mono {tag : Nat}
     (hs : ∀ g1 g2 (f1 f2 : Tree → Tree), GoLe f1 f2 → ∀ fr, stepM g1 f1 fr = Tree.leaf → stepM g2 f2 fr = Tree.leaf)
     (hn : ∀ g1 g2 (f1 f2 : Tree → Tree), GoLe f1 f2 → ∀ fr, nextM g1 f1 fr = Tree.leaf → nextM g2 f2 fr = Tree.leaf) :
     ∀ g1 g2 (f1 f2 : Tree → Tree), GoLe f1 f2 → ∀ fr,
-      selT (selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-             (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-               (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree tag))
+      selT (selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+             (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+               (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree tag))
                (Tree.stem Tree.leaf))
              (Tree.stem Tree.leaf))
         (stepM g1 f1 (Tree.fork (pair_fst_m fr) (Tree.fork (pair_fst_m (pair_snd_m fr))
-          (Tree.fork (pair_fst_m (pair_snd_m (pair_snd_m fr)))
-            (Tree.fork (pair_snd_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-              (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))))))
+          (Tree.fork (pair_snd_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+              (pair_snd_m (pair_snd_m (pair_snd_m fr)))))))
         (nextM g1 f1 fr) = Tree.leaf →
-      selT (selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-             (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-               (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree tag))
+      selT (selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+             (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+               (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree tag))
                (Tree.stem Tree.leaf))
              (Tree.stem Tree.leaf))
         (stepM g2 f2 (Tree.fork (pair_fst_m fr) (Tree.fork (pair_fst_m (pair_snd_m fr))
-          (Tree.fork (pair_fst_m (pair_snd_m (pair_snd_m fr)))
-            (Tree.fork (pair_snd_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-              (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))))))
+          (Tree.fork (pair_snd_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+              (pair_snd_m (pair_snd_m (pair_snd_m fr)))))))
         (nextM g2 f2 fr) = Tree.leaf := by
   intro g1 g2 f1 f2 hle fr h
   rcases selT_cases h with ⟨hc, h1⟩ | ⟨hc, h2⟩
@@ -2343,23 +2347,22 @@ private theorem handle_ext_lift_mono {tag : Nat}
     {stepM nextM : Tree → (Tree → Tree) → Tree → Tree}
     (hnext_mono : ∀ g1 g2 (f1 f2 : Tree → Tree), GoLe f1 f2 → ∀ fr, nextM g1 f1 fr = Tree.leaf → nextM g2 f2 fr = Tree.leaf)
     (hnext_rej : ∀ g f fr,
-      selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-        (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-          (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree tag))
+      selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+        (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+          (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree tag))
           (Tree.stem Tree.leaf))
         (Tree.stem Tree.leaf) = Tree.leaf →
       nextM g f fr = Tree.leaf → False) :
     ∀ g1 g2 (f1 f2 : Tree → Tree), GoLe f1 f2 → ∀ fr,
       nextM g1 f1 fr = Tree.leaf →
-      selT (selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-             (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-               (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree tag))
+      selT (selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+             (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+               (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree tag))
                (Tree.stem Tree.leaf))
              (Tree.stem Tree.leaf))
         (stepM g2 f2 (Tree.fork (pair_fst_m fr) (Tree.fork (pair_fst_m (pair_snd_m fr))
-          (Tree.fork (pair_fst_m (pair_snd_m (pair_snd_m fr)))
-            (Tree.fork (pair_snd_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-              (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))))))
+          (Tree.fork (pair_snd_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+              (pair_snd_m (pair_snd_m (pair_snd_m fr)))))))
         (nextM g2 f2 fr) = Tree.leaf := by
   intro g1 g2 f1 f2 hle fr h
   refine selT_ind (P := fun r => r = Tree.leaf) (fun hc => False.elim (hnext_rej g1 f1 fr hc h)) (fun _ => ?_)
@@ -2370,9 +2373,9 @@ private theorem H_SUPER_self_mono : ∀ g1 g2 (f1 f2 : Tree → Tree), GoLe f1 f
   handle_ext_self_mono (tag := 0) (fun _ _ _ _ hle fr => step_super_mono hle fr) (fun _ _ _ _ _ _ h => h)
 
 private theorem H_SUPER_rej {k : Nat} (hk : k > 0) : ∀ g f fr,
-    selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-      (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-        (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree k))
+    selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+      (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+        (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree k))
         (Tree.stem Tree.leaf)) (Tree.stem Tree.leaf) = Tree.leaf →
     H_SUPER_m g f fr = Tree.leaf → False := by
   intro g f fr hc h
@@ -2389,9 +2392,9 @@ private theorem H_MAHLO_self_mono : ∀ g1 g2 (f1 f2 : Tree → Tree), GoLe f1 f
   handle_ext_self_mono (tag := 1) (fun _ _ _ _ hle fr => step_mahlo_mono hle fr) H_SUPER_self_mono
 
 private theorem H_MAHLO_rej {k : Nat} (hk : k > 1) : ∀ g f fr,
-    selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-      (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-        (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree k))
+    selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+      (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+        (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree k))
         (Tree.stem Tree.leaf)) (Tree.stem Tree.leaf) = Tree.leaf →
     H_MAHLO_m g f fr = Tree.leaf → False := by
   intro g f fr hc h; unfold H_MAHLO_m at h
@@ -2404,9 +2407,9 @@ private theorem H_PI3_self_mono : ∀ g1 g2 (f1 f2 : Tree → Tree), GoLe f1 f2 
   handle_ext_self_mono (tag := 2) (fun _ _ _ _ hle fr => step_pi3_mono hle fr) H_MAHLO_self_mono
 
 private theorem H_PI3_rej {k : Nat} (hk : k > 2) : ∀ g f fr,
-    selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-      (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-        (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree k))
+    selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+      (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+        (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree k))
         (Tree.stem Tree.leaf)) (Tree.stem Tree.leaf) = Tree.leaf →
     H_PI3_m g f fr = Tree.leaf → False := by
   intro g f fr hc h; unfold H_PI3_m at h
@@ -2419,9 +2422,9 @@ private theorem H_IMPRED_self_mono : ∀ g1 g2 (f1 f2 : Tree → Tree), GoLe f1 
   handle_ext_self_mono (tag := 3) (fun _ _ _ _ hle fr => step_impred_mono hle fr) H_PI3_self_mono
 
 private theorem H_IMPRED_rej {k : Nat} (hk : k > 3) : ∀ g f fr,
-    selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-      (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-        (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree k))
+    selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+      (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+        (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree k))
         (Tree.stem Tree.leaf)) (Tree.stem Tree.leaf) = Tree.leaf →
     H_IMPRED_m g f fr = Tree.leaf → False := by
   intro g f fr hc h; unfold H_IMPRED_m at h
@@ -2434,9 +2437,9 @@ private theorem H_CLASSICAL_self_mono : ∀ g1 g2 (f1 f2 : Tree → Tree), GoLe 
   handle_ext_self_mono (tag := 4) (fun _ _ _ _ hle fr => step_classical_mono hle fr) H_IMPRED_self_mono
 
 private theorem H_CLASSICAL_rej {k : Nat} (hk : k > 4) : ∀ g f fr,
-    selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-      (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-        (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree k))
+    selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+      (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+        (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree k))
         (Tree.stem Tree.leaf)) (Tree.stem Tree.leaf) = Tree.leaf →
     H_CLASSICAL_m g f fr = Tree.leaf → False := by
   intro g f fr hc h; unfold H_CLASSICAL_m at h
@@ -2449,9 +2452,9 @@ private theorem H_TG_self_mono : ∀ g1 g2 (f1 f2 : Tree → Tree), GoLe f1 f2 �
   handle_ext_self_mono (tag := 5) (fun _ _ _ _ hle fr => step_tg_mono hle fr) H_CLASSICAL_self_mono
 
 private theorem H_TG_rej {k : Nat} (hk : k > 5) : ∀ g f fr,
-    selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-      (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-        (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree k))
+    selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+      (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+        (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree k))
         (Tree.stem Tree.leaf)) (Tree.stem Tree.leaf) = Tree.leaf →
     H_TG_m g f fr = Tree.leaf → False := by
   intro g f fr hc h; unfold H_TG_m at h
@@ -2464,9 +2467,9 @@ private theorem H_LC_MAHLO_self_mono : ∀ g1 g2 (f1 f2 : Tree → Tree), GoLe f
   handle_ext_self_mono (tag := 6) (fun _ _ _ _ hle fr => step_lc_mahlo_mono hle fr) H_TG_self_mono
 
 private theorem H_LC_MAHLO_rej {k : Nat} (hk : k > 6) : ∀ g f fr,
-    selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-      (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-        (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree k))
+    selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+      (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+        (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree k))
         (Tree.stem Tree.leaf)) (Tree.stem Tree.leaf) = Tree.leaf →
     H_LC_MAHLO_m g f fr = Tree.leaf → False := by
   intro g f fr hc h; unfold H_LC_MAHLO_m at h
@@ -2479,9 +2482,9 @@ private theorem H_MEAS_self_mono : ∀ g1 g2 (f1 f2 : Tree → Tree), GoLe f1 f2
   handle_ext_self_mono (tag := 7) (fun _ _ _ _ hle fr => step_meas_mono hle fr) H_LC_MAHLO_self_mono
 
 private theorem H_MEAS_rej {k : Nat} (hk : k > 7) : ∀ g f fr,
-    selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-      (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-        (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree k))
+    selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+      (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+        (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree k))
         (Tree.stem Tree.leaf)) (Tree.stem Tree.leaf) = Tree.leaf →
     H_MEAS_m g f fr = Tree.leaf → False := by
   intro g f fr hc h; unfold H_MEAS_m at h
@@ -2494,9 +2497,9 @@ private theorem H_WOODIN_self_mono : ∀ g1 g2 (f1 f2 : Tree → Tree), GoLe f1 
   handle_ext_self_mono (tag := 8) (fun _ _ _ _ hle fr => step_woodin_mono hle fr) H_MEAS_self_mono
 
 private theorem H_WOODIN_rej {k : Nat} (hk : k > 8) : ∀ g f fr,
-    selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))
-      (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr))))))
-        (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m fr)))))) (natToTree k))
+    selT (is_fork_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))
+      (selT (is_stem_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr)))))
+        (tree_eq_m (pair_fst_m (pair_fst_m (pair_fst_m (pair_snd_m (pair_snd_m fr))))) (natToTree k))
         (Tree.stem Tree.leaf)) (Tree.stem Tree.leaf) = Tree.leaf →
     H_WOODIN_m g f fr = Tree.leaf → False := by
   intro g f fr hc h; unfold H_WOODIN_m at h
@@ -2528,10 +2531,9 @@ theorem core_le_super_proved : ∀ T v pf,
         intro hc
         obtain ⟨ha, hb⟩ := and_inv hc
         exact H_FULL_m_rejects_stem_op
-          (fr := Tree.fork (Tree.fork (Tree.fork Tree.leaf op) r)
-            (Tree.fork (Tree.fork t_empty_env Tree.leaf)
+          (fr := Tree.fork (Tree.fork t_empty_env Tree.leaf)
               (Tree.fork (Tree.fork (Tree.fork Tree.leaf (Tree.stem T)) (Tree.fork Tree.leaf (Tree.stem v)))
-                (Tree.fork op r)))) ha hb hfull
+                (Tree.fork op r))) ha hb hfull
       rw [hop]
       change H_SUPER_m _ _ _ = Tree.leaf
       unfold H_SUPER_m

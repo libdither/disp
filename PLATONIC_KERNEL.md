@@ -11,6 +11,8 @@ A proof is a finite tree. `eff_engine` follows strict subtrees of its current
 branch, including operation payloads for cuts and function applications, and
 first-order continuations for branches. A closed branch needs an operation or
 a contradiction in the context. A bare effect return cannot prove a goal.
+The frame contains the context, goal, operation and continuation. An extension
+delegating to the core reconstructs the proof from the last two fields.
 
 There is no global fuel argument. Each operation specifies how far to advance
 its symbolic machine. Reaching the end of that allowance without the required
@@ -45,6 +47,13 @@ Rocq models. There is one checker and one representation to audit.
 | Univ, Abs | Universe level and opaque membership |
 | W, WF, WRec, WSub | Well-founded tree, child map, recursion barrier and descent |
 | Memo | An evaluated call with a symbolic result |
+
+`PiOp.App` carries the selected domain and family. The checker resolves the
+function and looks for this exact signature among its `LPi` facts. Extending
+the context with another signature for the same tree preserves the original
+one. Search tries other matching signatures if the argument or continuation
+fails. An explicit ascription selects its exact signature and requires a cut
+only if that fact is missing.
 
 Resolution folds the older tail before a new refinement. Both recursive calls of
 `resolve_head` use the older tail, including the call on a selected right-hand
@@ -83,7 +92,11 @@ from the synthesizer or an explicit proof script.
    `check_mod`. A standalone function guard can establish both signatures itself.
 
 Checked fields carry their module certificate and entry index through opens,
-qualified projections and graph snapshots. A receipt hit can reconstruct the
+qualified projections and graph snapshots. For each transparent export the
+driver also records the indices of earlier public bindings referenced directly
+by the declaration in that certificate. This lets a caller unfold a wrapper
+such as `Trees.cat` and apply the recursive laws it contains. Neither private
+bindings nor unrelated exports are added. A receipt hit can reconstruct the
 certificate on demand. The graph cache keys entries by the source and its
 transitive imports. Edits during elaboration prevent a deferred save from
 publishing stale evidence under the new dependency hashes. A raw load
@@ -96,8 +109,8 @@ It inherits the remaining search fuel and the verified facts in scope.
 Search unfolds ordinary definitions, uses signatures for recursive or symbolic
 calls and honors explicit ascriptions. It accumulates preceding declarations
 once and reports the failed entry even when a receipt deferred synthesis.
-A caller that needs a recursive signature inside a transparent definition can
-reference it directly or use an explicit ascription. For example,
+For a worker outside that certificate the caller can reference the worker
+directly or use an explicit ascription. For example,
 [cube composition](lib/presheaf/cubical.disp) ascribes `Cube.subst_f` so
 downstream proofs can apply it to symbolic formulas without splitting them.
 This change covers the host driver. The independent self-hosted frontend
@@ -135,54 +148,55 @@ reference sources. These counts exclude proof scripts, search and host code.
 | --- | ---: | ---: |
 | primitives.disp | 79 | 79 |
 | eff.disp | 175 | 175 |
-| sym_machine.disp | 483 | 485 |
+| sym_machine.disp | 483 | 482 |
 | kernel.disp | 493 | 569 |
-| **Total** | **1,230** | **1,308** |
-| Optional power_kernels.disp | 608 | 597 |
+| **Total** | **1,230** | **1,305** |
+| Optional power_kernels.disp | 608 | 600 |
 
 The same 86 core tests and two checked-import workloads were run with each
 revision's native evaluator. Each measurement used a fresh session with
-`DISP_MEMO_CACHE=0`, `DISP_VERIFY_CACHE=0`, `DISP_GRAPH_CACHE=0` and
-`DISP_OPT_OBJECTIVE=none`. In this setup `cold_equiv` is exact. Peak live nodes
-are the maximum of node count minus free slots before each collection and at
-exit. Timings in seconds include startup and vary with machine load. Compare
-work using the cold counts.
+`DISP_MEMO_CACHE=0`, `DISP_VERIFY_CACHE=0`, `DISP_GRAPH_CACHE=0`,
+`DISP_FAST_BUNDLE=0` and `DISP_OPT_OBJECTIVE=none`. In this setup `cold_equiv`
+is exact. Peak live nodes are the maximum of node count minus free slots
+before each collection and at exit. Timings in seconds include startup and
+vary with machine load. Compare work using the cold counts.
 
 | Workload | Version | cold_equiv | Peak live nodes | Seconds |
 | --- | --- | ---: | ---: | ---: |
 | Common core tests | main | 2,099,845 | 1,334,165 | 4.44 |
 | | Flat | 2,564,225 | 1,643,185 | 6.56 |
-| | Six fields | 1,989,959 | 1,346,491 | 4.21 |
+| | Six fields | 1,960,322 | 1,323,058 | 3.69 |
 | nat.opt | main | 38,111,020 | 4,799,499 | 22.61 |
 | | Flat | 122,572,400 | 10,710,403 | 78.94 |
-| | Six fields | 37,572,555 | 4,246,553 | 23.62 |
+| | Six fields | 37,382,471 | 4,180,908 | 25.41 |
 | x86 verification laws | main | 97,438,344 | 31,034,722 | 60.21 |
 | | Flat | 122,254,464 | 36,321,489 | 85.67 |
-| | Six fields | 92,694,528 | 23,822,181 | 61.76 |
+| | Six fields | 92,516,613 | 23,781,043 | 49.12 |
 
 Additional cold runs on the six-field checker used the same settings. The two
 overlays and the separation algebra were loaded by checked import.
 
 | Workload | cold_equiv | Peak live nodes | Seconds |
 | --- | ---: | ---: | ---: |
-| Full core (109 tests) | 2,155,993 | 1,453,069 | 4.32 |
-| Extensions (76 tests) | 438,295 | 302,534 | 3.04 |
-| Binary naturals (37 tests) | 478,259,147 | 44,023,074 | 299.59 |
-| Scorer (70 tests) | 121,096,100 | 27,459,198 | 73.88 |
-| growth.opt | 193,510,788 | 10,971,558 | 102.83 |
-| list.opt | 120,315,249 | 10,950,958 | 60.16 |
-| presheaf/pcm | 337,774,323 | 39,468,144 | 169.63 |
+| Full core (112 tests) | 2,178,722 | 1,463,955 | 3.22 |
+| Extensions (76 tests) | 428,072 | 294,628 | 2.50 |
+| Binary naturals (37 tests) | 478,782,837 | 43,776,126 | 215.42 |
+| Scorer (70 tests) | 120,710,708 | 27,499,967 | 51.24 |
+| growth.opt | 192,957,329 | 10,877,896 | 82.65 |
+| list.opt | 120,022,073 | 10,856,731 | 55.86 |
+| presheaf/pcm | 336,354,962 | 38,608,700 | 148.21 |
 
-A separate warm run of the common 86 tests dispatched 1,908,509 steps.
-Its `cold_equiv` was 1,990,424, 465 above the cache-disabled count. The
+A separate warm run of the common 86 tests dispatched 1,879,304 steps.
+Its `cold_equiv` was 1,961,830, 1,508 above the cache-disabled count. The
 snapshot came from a cost-recording run of the same file with
-`DISP_MEMO_MIN_COST=0`. That run used 1,961,501 steps with an unbounded
+`DISP_MEMO_MIN_COST=0`. That run used 1,932,740 steps with an unbounded
 memo table. The tables above use the bounded evaluator with no snapshot.
 
-The common core peak is 0.9% above main. Both arithmetic and the x86 laws
-use fewer nodes. The added cost in trusted source is concentrated in module
-verification. The previous flat version had 1,333 trusted lines. The six-field
-version saves 25 lines there and removes the separate 202-line indexing
+Cold work fell by 6.6% on the common core tests, 1.9% on arithmetic and
+5.1% on the x86 laws. Peak live nodes fell by 0.8%, 12.9% and 23.4%,
+respectively. The increase in trusted code comes mainly from checking module
+dependencies. The previous flat version had 1,333 trusted lines. The six-field
+version saves 28 lines there and removes the separate 202-line indexing
 experiment, including its tests.
 
 The evaluator reclaims search traces in batches, including allocations that
@@ -195,8 +209,8 @@ The fast bundle certifies 24 views. The builder releases the temporary trees
 for each compiler harness and each subsequent emission. It retains the harness
 functions, compiler constants, tree-builder roots and transferred trees.
 A cold `--check-lock` run with the compiler bootstrap, graph, receipt and
-evaluation memo caches disabled certified all views in 597.92 s. It peaked at
-6.8 GiB under an 8 GiB cap and matched the sealed lock byte for byte. The
+evaluation memo caches disabled certified all views in 468.92 s. It peaked at
+7.14 GiB under an 8 GiB cap, used no swap and matched the lock byte for byte. The
 separate `--verify-only` path checks integrity and runs smoke tests without
 building the compiler again.
 
@@ -206,6 +220,9 @@ building the compiler again.
   under Any, projection and S-rule evaluation order, induction argument
   mismatch, child-map labels, future atoms, universe resizing, malformed
   imports, row escalation, diamonds, lexicographic Ackermann and W recursion.
+  They also apply two signatures of the same identity tree in either order
+  and reject an unverified signature. [Search tests](lib/theories/theories.test.disp)
+  check backtracking after a failed continuation and explicit selection.
 - [Extension tests](core/power_kernels.test.disp) check the classical witness
   boundary.
 - [Checked imports](test/checked-dag.test.ts) exercise arithmetic across

@@ -1779,53 +1779,10 @@ theorem reaches_evals_inv {f x : Tree} {fs : List Frame} {r : Tree}
     (h : Reaches (Machine.run f x fs) r) : ∃ y, EvalsTo f x y ∧ Reaches (mDeliver y fs) r :=
   (reaches_append_iff (mStart f x) fs r).mp h
 
-theorem cut_apply {p x y : Tree} (h : EvalsTo (pair_snd_m p) x y) :
-    EvalsTo (Tree.fork (Tree.stem t_b_as_apply) (Tree.fork Tree.leaf p)) x y :=
-  evals_S (evals_S (evals_K _ _) (evals_stem _ _) (evals_stem _ _)) (evals_K _ _)
-    (evals_S (pair_snd_l1 p) (evals_K _ _) h)
-
 theorem Ty_assume_verified_sound {ρ : List Tree} {M : Nat} {env T_v val_v : Tree}
     (hE : EnvSat ρ M env) (hB : BUp (M + 1) T_v val_v) :
     EnvSat ρ M (Ty_assume_verified_m env T_v val_v) := by
   exact Ty_assume_val_sound hE (Den.conc val_v) (Den.conc T_v) hB
-
-theorem cut_reaches {p x : Tree} {fs : List Frame} {r : Tree}
-    (h : Reaches (Machine.run (pair_snd_m p) x fs) r) :
-    Reaches (Machine.run (Tree.fork (Tree.stem t_b_as_apply) (Tree.fork Tree.leaf p)) x fs) r := by
-  obtain ⟨y, hy, hd⟩ := reaches_evals_inv h
-  exact reaches_of_evalsTo _ _ _ _ _ (cut_apply hy) hd
-
-theorem cut_apply_inv {p x y : Tree}
-    (h : EvalsTo (Tree.fork (Tree.stem t_b_as_apply) (Tree.fork Tree.leaf p)) x y) :
-    EvalsTo (pair_snd_m p) x y := by
-  unfold EvalsTo mStart at h ⊢
-  have h1 : mStep (Machine.run (Tree.fork (Tree.stem t_b_as_apply) (Tree.fork Tree.leaf p)) x []) =
-      Machine.run t_b_as_apply x [Frame.s (Tree.fork Tree.leaf p) x] := rfl
-  have h2 : mStep (Machine.run t_b_as_apply x [Frame.s (Tree.fork Tree.leaf p) x]) =
-      Machine.run (Tree.stem Tree.leaf) x
-        [Frame.res (Tree.stem (Tree.stem t_pair_snd)), Frame.s (Tree.fork Tree.leaf p) x] := rfl
-  have h3 : mSettle (Machine.run (Tree.stem Tree.leaf) x
-        [Frame.res (Tree.stem (Tree.stem t_pair_snd)), Frame.s (Tree.fork Tree.leaf p) x]) =
-      Machine.run (Tree.fork (Tree.stem t_pair_snd) (Tree.fork Tree.leaf x)) p [] := by
-    rw [mSettle_stem]
-    change mSettle (Machine.run (Tree.stem (Tree.stem t_pair_snd)) (Tree.fork Tree.leaf x)
-      [Frame.s (Tree.fork Tree.leaf p) x]) = _
-    rw [mSettle_stem]
-    exact mSettle_fork _ _ _ _
-  rw [reaches_iff_step, h1, reaches_iff_step, h2, ← reaches_of_settle, h3] at h
-  have h4 : mStep (Machine.run (Tree.fork (Tree.stem t_pair_snd) (Tree.fork Tree.leaf x)) p []) =
-      Machine.run t_pair_snd p [Frame.s (Tree.fork Tree.leaf x) p] := rfl
-  rw [reaches_iff_step, h4] at h
-  obtain ⟨r1, hr1, hd⟩ := reaches_evals_inv h
-  have er1 : r1 = pair_snd_m p := evalsTo_det hr1 (pair_snd_l1 p)
-  subst er1
-  exact deliver_S_K_inv hd
-
-theorem cut_reaches_inv {p x : Tree} {fs : List Frame} {r : Tree}
-    (h : Reaches (Machine.run (Tree.fork (Tree.stem t_b_as_apply) (Tree.fork Tree.leaf p)) x fs) r) :
-    Reaches (Machine.run (pair_snd_m p) x fs) r := by
-  obtain ⟨y, hy, hd⟩ := reaches_evals_inv h
-  exact reaches_of_evalsTo _ _ _ _ _ (cut_apply_inv hy) hd
 
 theorem fix_sig_stem : ∃ c0, t_fix_sig = Tree.stem c0 := ⟨_, rfl⟩
 

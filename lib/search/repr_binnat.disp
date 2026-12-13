@@ -103,8 +103,6 @@ let rec pf_ntb_dbl1_acc : T_ntb_dbl1_acc := {n, acc} =>
 /// Commutation of `2n + 2` with O(1) `cons(true, _)`
 let T_ntb_dbl2_acc := {n : Nat, acc : BinNat} ->
 	Eq(bin_of_nat_acc(Nat.dbl(n), cons(true, acc)), cons(true, bin_of_nat_acc(n, acc)))
-// Return the recursive proof directly. Repeating the first lemma's final
-// seq would give both functions the same tree and shadow its signature.
 let rec pf_ntb_dbl2_acc : T_ntb_dbl2_acc := {n, acc} =>
 	seq(bin_succ([]),
 	seq(bin_of_nat_acc(0, []),
@@ -113,7 +111,7 @@ let rec pf_ntb_dbl2_acc : T_ntb_dbl2_acc := {n, acc} =>
 		let k := nat_pred(n)
 		seq(pf_add_cong_r(k, n, succ(k), qed),
 		seq(pf_add_succ_r(k, k),
-		pf_ntb_dbl2_acc(k, bin_succ(acc))))
+		seq(pf_ntb_dbl2_acc(k, bin_succ(acc)), qed)))
 	}))
 
 /// Right inverse: `bin_of_nat(bin_to_nat(b)) = b`
