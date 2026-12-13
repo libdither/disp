@@ -1,10 +1,4 @@
-// Pure-Disp Bidirectional Type-Inlay Analyzer (`lib/tools/inlays.disp`).
-//
-// Ports `src/tools/inlays.ts` into pure first-order `raw` Disp over `lib/frontend/parse.disp`
-// (`disp_lex`, `parse_disp_surface_tokens`) and `lib/frontend/pretty.disp` (`pretty_front_expr`).
-// Infers concise inline type hints for unannotated bindings, lambda parameters, `let` locals,
-// `match` / `if let` pattern bindings, and stdlib constructors (`Some`/`None`, `Ok`/`Err`,
-// `Left`/`Right`, `List`, `Pair`, `Nat`, `Bool`, `String`).
+// Infer inline type hints from the surface syntax without executing the program.
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth)
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"

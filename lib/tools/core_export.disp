@@ -1,7 +1,4 @@
-// Pure-Disp Verified Core Exporter & Lockfile Verifier (`lib/tools/core_export.disp`).
-//
-// Replaces `core/export.ts` and `core/export_ext.ts` with 100% pure first-order `raw` Disp
-// over `lib/crypto/sha256.disp` (`merkle_hash_memo`, `merkle_hash_tree`)!
+// Verify core exports with the Merkle tree hashes from lib/crypto/sha256.disp.
 //   - Verifies every compiled `core/kernel.disp` & `core/power_kernels.disp` definition's
 //     canonical Merkle SHA-256 against `core/kernel.lock.json` & `core/power_kernels.lock.json`.
 //   - Verifies `core/lean/{KernelTree,ExtTree}.lean` and `core/rocq/{KernelTree,ExtTree}.v`

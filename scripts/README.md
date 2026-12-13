@@ -1,11 +1,19 @@
 # scripts/
 
-One line per script. Every disp run here is memory-capped and timed; see `CLAUDE.md` for why.
+Run the native tools with `bin/disp`. It caches the bootstrap and calls
+`capped.sh` for memory and time limits. Wrap direct runs of the compiler,
+including Python drivers, in `scripts/capped.sh` on a development machine.
 
-- `probe.sh` — typecheck a disp snippet the way the kernel would: wraps it in a `use`d module, runs it under a memory-capped systemd scope, and classifies the outcome (ACCEPTED / REJECTED / ERROR / TIMEOUT / OOM-KILLED); `-r` for raw reduction probes, `-p` to print bindings instead of testing.
-- `experiment.sh` — try a kernel edit without landing it: patches a definition in place, runs the kernel suites capped and timed, reports `cold_equiv`, and restores the file on exit; `-c` forces a cold run.
-- `doc-links.py` — paths named in tracked docs and in source comments that no longer exist (each resolved from the repo root, the file's directories, or as any tracked file's tail; lines naming a commit are history and skipped), and PDFs older than their `.typ`. Many hits are other projects' paths in research notes; read it as a list, not a gate. `python scripts/doc-links.py evaluators/rust-ic-strands` checks one subtree.
-- `lint-doc-annotations.ts` — doc annotations (`::`, never verified) by how their file is loaded: `checked` (only plain `use`, so a `:` there is verified), `bootstrap` (both `use raw` and plain `use`, double-imported), `raw` (only `use raw`), or `root` (never `use`d); per declaration, once per `record`, and nested braced fields, noting `:=>`. Prints `file:line:col` warnings for checked modules plus a count per category; `--all` or `--only checked|bootstrap|raw|root` (repeatable) picks what prints, `--strict` exits 1 when anything printed (CI runs `--strict --only checked`), files as arguments replace the default scan of tracked `.disp` outside `archive/`. `npm run lint:docs`.
+- `bootstrap.sh --verify-fixpoint` builds the first executable with Cargo and compares two self-builds. `compiler-key.sh` hashes their source inputs.
+- `native-check.py COMPILER` runs the native smoke tests. Add `--shard I/N` to run the corresponding core, library and source fixtures.
+- `test-native-cases.py COMPILER [FILES...]` checks positive and negative programs. `test-native-{cli,tools,targets}.py` exercise the CLI, Wasm, IO and standalone x86 executables.
+- `test-native-{generation,optimizer}.py` exercise the optimizer's evidence, rejection paths and offline replay. Pass a compiler built with `self-build --with-optimizer`.
+- `optimizer-study.py` records the two-round search experiment in [the plan](../OPTIMIZATION_PLAN.md). `native-view.disp` rechecks a selected implementation before embedding it.
+- `verify-proofs.sh` checks proof export, tests and both proof assistants. `bin/disp lint --strict --docs core lib` checks the library's documentation annotations.
+- `web-compiler.py` builds the playground's shared tree image via `web-compiler.disp`. Use `--check` to verify it. `web-kernels.disp` emits the editor's Wasm modules.
+- `probe.sh` checks a snippet as a verified root with the standard surface imported. Use `-r` for just the raw prelude, or `-p 'name,prefix*'` to inspect bindings.
+- `experiment.sh` patches a private source copy, runs the requested suites and reports per-test times and peak memory. Each run starts with a fresh evaluator.
+- `doc-links.py` — paths named in tracked docs and in source comments that no longer exist (each resolved from the repo root, the file's directories, or as any tracked file's tail; lines naming a commit are history and skipped), and PDFs older than their `.typ`. Many hits are other projects' paths in research notes; read it as a list, not a gate. `python scripts/doc-links.py archive/evaluators/rust-ic-strands` checks one subtree.
 - `scratch_lint.py` — flag `open use` paths in root-level scratch `.disp` files that do not resolve, so a stale probe fails at grep speed.
 - `rss_run.py` — run a command and report its peak RSS and wall time on stderr; the portable stand-in for GNU time that the two shell scripts use.
 - `survey-probe.sh` — first-pass evidence for an awesome-langs candidate: GitHub API metadata (API-verified dates for the write-up header), contributors, recent commits, a clone kept under /tmp with full commit history, exact commits per year, file counts, and a proof-debt word scan (`sorry`/`admit`/`axiom` in proof files) that says "not scanned" when the repo has no such files; scoring stays manual.
@@ -14,8 +22,3 @@ One line per script. Every disp run here is memory-capped and timed; see `CLAUDE
 - `dev-server.sh` — the always-on dev servers, as systemd user services on the tailnet address: the main checkout's files (untracked too, with listings and no caching, through `serve.py`) on port 5180 and the website's vite on 5174; with no argument it prints their state and URLs, `install` writes the units and (re)starts them, `restart [unit]` and `logs [unit]` otherwise.
 - `serve.py` — a static file server with listings that tells the browser not to cache, so a rebuilt page shows on reload.
 - `awesome-scores.py` — recompute `research/awesome-langs/_SCORES.md` (clause values → percentages as the weighted mean of each axis's `Weights:` line, `--write` to rewrite the column) and report each axis ranked, every derived symbol that differs from the master table, the "ahead of disp" changes, and the cells still marked open.
-
-## Elsewhere
-
-- `npm test` — the vitest harness over the `.disp` suites (`test:watch` for the watcher, `npm run cache:warm` to refresh `.disp-test-cache/`); `npm run disp <file>` runs one file through `src/run.ts` (pass `--save-cache` to write a single-workload snapshot).
-- `npm run bench`, `bench:eval`, `bench:evaluators`, `bench:ic-net` — evaluator step and timing benchmarks under `bench/`.

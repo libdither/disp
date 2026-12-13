@@ -1,7 +1,4 @@
-// Pure-Disp load-graph classifier & doc-annotation (`::`) linter (`lib/tools/doc_lint.disp`).
-//
-// Ports `src/tools/load-graph.ts` and `scripts/lint-doc-annotations.ts` cleanly into first-order
-// `raw` Disp over `lib/frontend/parse.disp:disp_lex`.
+// Follow module imports to check documentation-only (`::`) annotations.
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth)
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
