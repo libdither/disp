@@ -504,39 +504,61 @@ Proof.
   apply refuse. exact (conj reject reject).
 Qed.
 
-(* A successful import edge into ROW_ELIM can only bring capabilities already in that row. *)
-Lemma elim_edge env dep ids cap
-  (ok : is_stem_m (mod_walk_m (TFork tFalse (TFork t_ROW_ELIM env)) (TFork dep ids)) = TLeaf)
-  (has : row_has_m (pair_fst_m dep) cap = TLeaf) : row_has_m t_ROW_ELIM cap = TLeaf.
-Proof.
-  cbn [mod_walk_m tFalse is_leaf_m is_stem_m pair_fst_m pair_snd_m triT selT] in ok.
-  destruct (row_subset_m (pair_fst_m dep) t_ROW_ELIM) eqn:sub; try discriminate ok.
-  clear ok. revert has sub. generalize (pair_fst_m dep). intro row.
-  induction row as [| x _ | hd _ tl ih]; intros has sub; try discriminate.
-  cbn [row_subset_m] in sub. cbn [row_has_m] in has.
-  destruct (and_inv sub) as [head tail].
-  sel_hyp has heq rest; [rewrite <- (tree_eq_inv _ _ heq) | exact (ih rest tail)].
-  sel_hyp head h bad; [exact h | destruct (and_inv bad) as [_ impossible]; discriminate].
-Qed.
+(* Each hop selects a declared import, including edges that select no entries. *)
+Inductive ImportPath : Tree -> Tree -> Prop :=
+| import_here (m : Tree) : ImportPath m m
+| import_step {row imports entries proofs dep ids dst}
+    (edge : row_has_m imports (TFork dep ids) = TLeaf) (path : ImportPath dep dst) :
+    ImportPath (TFork row (TFork imports (TFork entries proofs))) dst.
 
-(* row_has is list membership. Select any direct dependency of an accepted module. *)
-Theorem elim_import imports entries proofs dep ids cap
-  (ok : EvalsTo t_check_mod (TFork t_ROW_ELIM (TFork imports (TFork entries proofs))) tTrue)
-  (edge : row_has_m imports (TFork dep ids) = TLeaf)
-  (has : row_has_m (pair_fst_m dep) cap = TLeaf) : row_has_m t_ROW_ELIM cap = TLeaf.
+Lemma import_checked {row imports entries proofs dep ids}
+  (ok : mod_walk_m TLeaf (TFork row (TFork imports (TFork entries proofs))) = TLeaf)
+  (edge : row_has_m imports (TFork dep ids) = TLeaf) :
+  row_subset_m (pair_fst_m dep) row = TLeaf /\ mod_walk_m TLeaf dep = TLeaf.
 Proof.
-  pose proof (evalsTo_det _ _ _ _ (check_mod_l1 _) ok) as h.
-  cbn [check_mod_m mod_walk_m is_leaf_m is_fork_m is_stem_m selT triT pair_fst_m pair_snd_m] in h.
-  sel_hyp_ h h1; [| discriminate h1].
-  sel_hyp h1 hlist hc; [| discriminate hc].
-  change (is_stem_m (mod_walk_m (TFork TLeaf (TFork t_ROW_ELIM t_empty_env)) imports) = TLeaf) in hlist.
-  clear hc ok. revert hlist. generalize t_empty_env. revert edge.
+  cbn [mod_walk_m is_leaf_m is_fork_m is_stem_m selT triT pair_fst_m pair_snd_m] in ok.
+  destruct (and_inv (proj2 (and_inv ok))) as [hlist _]. clear ok.
+  change (is_stem_m (mod_walk_m (TFork TLeaf (TFork row t_empty_env)) imports) = TLeaf) in hlist.
+  revert hlist. generalize t_empty_env. revert edge.
   induction imports as [| x _ | hd _ tl ih]; intros edge env hlist; try discriminate.
   cbn [mod_walk_m is_leaf_m is_stem_m selT triT pair_fst_m pair_snd_m] in hlist.
-  destruct (is_stem_m (mod_walk_m (TFork (TStem TLeaf) (TFork t_ROW_ELIM env)) hd)) eqn:hi; try discriminate hlist.
+  destruct (is_stem_m (mod_walk_m (TFork (TStem TLeaf) (TFork row env)) hd)) eqn:hi; try discriminate hlist.
   cbn [row_has_m] in edge.
   sel_hyp edge heq rest; [rewrite (tree_eq_inv _ _ heq) in hi | exact (ih rest _ hlist)].
-  exact (elim_edge _ _ _ _ hi has).
+  cbn [mod_walk_m is_leaf_m is_stem_m pair_fst_m pair_snd_m triT selT] in hi.
+  destruct (row_subset_m (pair_fst_m dep) row) eqn:sub; try discriminate hi.
+  destruct (mod_walk_m TLeaf dep) eqn:checked; try discriminate hi. split; reflexivity.
+Qed.
+
+(* A policy on capabilities must respect the single implication W -> WData. *)
+Definition RowPolicy (P : Tree -> Prop) (row : Tree) :=
+  forall cap, row_has_m row cap = TLeaf -> P cap.
+
+Theorem import_policy {P : Tree -> Prop} {m dst : Tree}
+  (weaken : P (TFork (natToTree 3) TLeaf) -> P (TFork (natToTree 4) TLeaf))
+  (path : ImportPath m dst)
+  (ok : mod_walk_m TLeaf m = TLeaf) (safe : RowPolicy P (pair_fst_m m)) :
+  RowPolicy P (pair_fst_m dst).
+Proof.
+  induction path as [m | row imports entries proofs dep ids dst edge path ih]; [exact safe |].
+  destruct (import_checked ok edge) as [sub checked].
+  apply (ih checked). intros cap has.
+  revert has sub. generalize (pair_fst_m dep). intro child.
+  induction child as [| x _ | hd _ tl tail]; intros has sub; try discriminate.
+  cbn [row_subset_m] in sub. cbn [row_has_m] in has.
+  destruct (and_inv sub) as [head rest].
+  sel_hyp has heq more; [rewrite <- (tree_eq_inv _ _ heq) | exact (tail more rest)].
+  sel_hyp head h w; [exact (safe hd h) |].
+  destruct (and_inv w) as [eq full]. rewrite (tree_eq_inv _ _ eq). exact (weaken (safe _ full)).
+Qed.
+
+Theorem elim_import body dst cap
+  (ok : EvalsTo t_check_mod (TFork t_ROW_ELIM body) tTrue)
+  (path : ImportPath (TFork t_ROW_ELIM body) dst)
+  (has : row_has_m (pair_fst_m dst) cap = TLeaf) : row_has_m t_ROW_ELIM cap = TLeaf.
+Proof.
+  exact (import_policy (P := fun c => row_has_m t_ROW_ELIM c = TLeaf)
+    (fun _ => eq_refl) path (evalsTo_det _ _ _ _ (check_mod_l1 _) ok) (fun _ h => h) cap has).
 Qed.
 
 Module BProofs : B_SPEC.

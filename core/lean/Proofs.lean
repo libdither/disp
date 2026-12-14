@@ -503,39 +503,22 @@ theorem elim_rejects_w_fix (g go env next goal k steps lvl tv vv)
     rfl
   exact refuse ⟨reject, reject⟩
 
--- A successful import edge into ROW_ELIM can only bring capabilities already in that row.
-private theorem elim_edge {env dep ids cap}
-    (ok : is_stem_m (mod_walk_m (Tree.fork tFalse (Tree.fork t_ROW_ELIM env)) (Tree.fork dep ids)) = Tree.leaf)
-    (has : row_has_m (pair_fst_m dep) cap = Tree.leaf) : row_has_m t_ROW_ELIM cap = Tree.leaf := by
-  simp only [mod_walk_m, tFalse, is_leaf_m, is_stem_m, selT, triT, pair_fst_m, pair_snd_m] at ok
-  have sub := (when_true (when_some ok).1).1
-  clear ok
-  change row_subset_m (pair_fst_m dep) t_ROW_ELIM = Tree.leaf at sub
-  generalize pair_fst_m dep = row at sub has
-  induction row with
-  | leaf => exact Tree.noConfusion has
-  | stem => exact Tree.noConfusion sub
-  | fork hd tl _ ih =>
-    rw [row_subset_m] at sub
-    rw [row_has_m] at has
-    obtain ⟨head, tail⟩ := when_true sub
-    rcases selT_cases has with ⟨eq, _⟩ | ⟨_, rest⟩
-    · rw [← tree_eq_inv _ _ eq]
-      rcases selT_cases head with ⟨h, _⟩ | ⟨_, bad⟩
-      · exact h
-      · exact Tree.noConfusion (show tFalse = Tree.leaf from (when_true bad).2)
-    · exact ih tail rest
+-- Each hop selects a declared import, including edges that select no entries.
+inductive ImportPath : Tree → Tree → Prop where
+  | here (m) : ImportPath m m
+  | step {row imports entries proofs dep ids dst}
+      (edge : row_has_m imports (Tree.fork dep ids) = Tree.leaf)
+      (path : ImportPath dep dst) :
+      ImportPath (Tree.fork row (Tree.fork imports (Tree.fork entries proofs))) dst
 
--- row_has is list membership. Select any direct dependency of an accepted module.
-theorem elim_import {imports entries proofs dep ids cap}
-    (ok : EvalsTo t_check_mod (Tree.fork t_ROW_ELIM (Tree.fork imports (Tree.fork entries proofs))) tTrue)
-    (edge : row_has_m imports (Tree.fork dep ids) = Tree.leaf)
-    (has : row_has_m (pair_fst_m dep) cap = Tree.leaf) : row_has_m t_ROW_ELIM cap = Tree.leaf := by
-  have h := evalsTo_det (check_mod_l1 _) ok
-  simp only [check_mod_m, mod_walk_m, is_leaf_m, is_fork_m, is_stem_m, selT, triT, pair_fst_m, pair_snd_m] at h
-  have list : is_stem_m (mod_walk_m (Tree.fork tTrue (Tree.fork t_ROW_ELIM t_empty_env)) imports) = Tree.leaf :=
-    (when_true h).1
-  clear h ok
+private theorem import_checked {row imports entries proofs dep ids}
+    (ok : mod_walk_m Tree.leaf (Tree.fork row (Tree.fork imports (Tree.fork entries proofs))) = Tree.leaf)
+    (edge : row_has_m imports (Tree.fork dep ids) = Tree.leaf) :
+    row_subset_m (pair_fst_m dep) row = Tree.leaf ∧ mod_walk_m Tree.leaf dep = Tree.leaf := by
+  simp only [mod_walk_m, is_leaf_m, is_fork_m, is_stem_m, selT, triT, pair_fst_m, pair_snd_m] at ok
+  have list : is_stem_m (mod_walk_m (Tree.fork tTrue (Tree.fork row t_empty_env)) imports) = Tree.leaf :=
+    (when_true (when_true ok).2).1
+  clear ok
   generalize t_empty_env = env at list
   induction imports generalizing env with
   | leaf | stem => exact Tree.noConfusion edge
@@ -545,8 +528,47 @@ theorem elim_import {imports entries proofs dep ids cap}
     rw [row_has_m] at edge
     rcases selT_cases edge with ⟨eq, _⟩ | ⟨_, rest⟩
     · rw [tree_eq_inv _ _ eq] at hi
-      exact elim_edge hi has
+      simp only [mod_walk_m, is_leaf_m, is_stem_m, selT, triT, pair_fst_m, pair_snd_m] at hi
+      exact when_true (when_some hi).1
     · exact ih rest _ ht
+
+-- A policy on capabilities must respect the single implication W → WData.
+def RowPolicy (P : Tree → Prop) (row : Tree) : Prop :=
+  ∀ cap, row_has_m row cap = Tree.leaf → P cap
+
+theorem import_policy {P : Tree → Prop} {m dst : Tree}
+    (weaken : P (Tree.fork (natToTree 3) Tree.leaf) → P (Tree.fork (natToTree 4) Tree.leaf))
+    (path : ImportPath m dst)
+    (ok : mod_walk_m Tree.leaf m = Tree.leaf) (safe : RowPolicy P (pair_fst_m m)) :
+    RowPolicy P (pair_fst_m dst) := by
+  induction path with
+  | here => exact safe
+  | @step row _ _ _ dep _ _ edge _ ih =>
+    obtain ⟨sub, checked⟩ := import_checked ok edge
+    apply ih checked
+    intro cap has
+    generalize pair_fst_m dep = child at sub has
+    induction child with
+    | leaf => exact Tree.noConfusion has
+    | stem => exact Tree.noConfusion sub
+    | fork hd tl _ tail =>
+      rw [row_subset_m] at sub
+      rw [row_has_m] at has
+      obtain ⟨head, rest⟩ := when_true sub
+      rcases selT_cases has with ⟨eq, _⟩ | ⟨_, more⟩
+      · rw [← tree_eq_inv _ _ eq]
+        rcases selT_cases head with ⟨h, _⟩ | ⟨_, w⟩
+        · exact safe hd h
+        · rw [tree_eq_inv _ _ (when_true w).1]
+          exact weaken (safe _ (when_true w).2)
+      · exact tail rest more
+
+theorem elim_import {body dst cap}
+    (ok : EvalsTo t_check_mod (Tree.fork t_ROW_ELIM body) tTrue)
+    (path : ImportPath (Tree.fork t_ROW_ELIM body) dst)
+    (has : row_has_m (pair_fst_m dst) cap = Tree.leaf) : row_has_m t_ROW_ELIM cap = Tree.leaf := by
+  exact import_policy (P := fun c => row_has_m t_ROW_ELIM c = Tree.leaf)
+    (fun _ => rfl) path (evalsTo_det (check_mod_l1 _) ok) (fun _ h => h) cap has
 
 theorem bProofs : BSpec where
   b_as_identity           := b_as_identity_proved

@@ -174,9 +174,11 @@ three properties of the exported trees. Given a continuation with an
 evaluation proof, the fixed stack and the module dispatcher reject induction
 operations, W unpacking and guarded W calls for arbitrary payloads. A W check
 outside the W data case cannot open induction on a fixpoint. For any
-`ROW_ELIM` module accepted by `check_mod`, every capability of every direct
-dependency belongs to that row. A proof for paths of arbitrary length
-remains open.
+`ROW_ELIM` module accepted by `check_mod`, every capability of every
+reachable dependency belongs to that row, even along edges that select
+no entries. The general proof, `import_policy`, follows an arbitrary
+import path. It works for any restriction on capabilities that permits
+W data whenever it permits full W induction.
 
 [Kernel tests](core/kernel.test.disp) check that full W takes precedence
 over W data in either row order and reject a W tag with a payload.
