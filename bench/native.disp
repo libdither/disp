@@ -1,0 +1,22 @@
+// Runtime inputs keep these loops out of constant folding. Each extra level
+// doubles the number of calls without increasing the size of the input list.
+raw open use raw "../lib/prelude.disp"
+raw open use raw "../lib/list.disp"
+
+raw let rec rev := {xs, acc} =>
+	if (xs.is_nil) { acc } else { rev(xs.tail, cons(xs.head, acc)) }
+
+raw let rec flip := {depth, xs} =>
+	if (is_leaf(depth)) { rev(xs, []) } else { flip(nat_pred(depth), flip(nat_pred(depth), xs)) }
+
+raw rebuild := {depth, xs} => rev(flip(depth, xs), [])
+
+raw let rec walk := {xs, last} =>
+	if (xs.is_nil) { last } else { walk(xs.tail, if (xs.head == last) { 0 } else { xs.head }) }
+
+raw rec scan := {depth, xs, last} =>
+	if (is_leaf(depth)) { walk(xs, last) }
+	else { scan(nat_pred(depth), xs, scan(nat_pred(depth), xs, last)) }
+
+raw rec branch := {depth, x, y} =>
+	if (is_leaf(depth)) { x } else { branch(nat_pred(depth), y, branch(nat_pred(depth), x, y)) }

@@ -1,0 +1,56 @@
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/io.disp"
+raw open use raw "parallel.disp"
+raw open use raw "../../lib/x86/surface.disp"
+raw open use raw "../../lib/aarch64/word.disp"
+raw open use raw "../../lib/bench/sieve_x86.disp"
+raw open use raw "../../lib/bench/fannkuch_x86.disp"
+raw open use raw "../../lib/bench/pidigits_x86.disp"
+raw open use raw "../../lib/bench/nbody_x86.disp"
+raw open use raw "../../lib/bench/spectralnorm_x86.disp"
+raw open use raw "../../lib/bench/mandelbrot_x86.disp"
+raw open use raw "../../lib/bench/fasta_x86.disp"
+raw open use raw "../../lib/bench/binarytrees_x86.disp"
+raw open use raw "../../lib/bench/revcomp_x86.disp"
+raw open use raw "../../lib/bench/knucleotide_x86.disp"
+raw open use raw "../../lib/bench/regexredux_x86.disp"
+
+raw let eff_bind := IO.bind
+raw let rec emit := {programs} =>
+	if (programs.is_nil) { IO.pure(t) }
+	else {
+		let (name, bytes) := programs.head
+		_ <- if (bytes.is_nil) { IO.eprint(name) } else { IO.pure(t) }
+		wrote <- IO.write_file(name, bytes)
+		if (bytes.is_nil || wrote.fst != "Ok") { IO.exit(1) }
+		else {
+			_ <- IO.print(name)
+			emit(programs.tail)
+		}
+	}
+
+raw main := {
+	argv <- IO.args
+	let arm := argv == ["aarch64"]
+	let number := if (arm) { a64_elf_u64 } else { elf_u64 }
+	let out := if (arm) { a64_elf_out } else { elf_out }
+	let input := if (arm) { a64_elf_stdin } else { elf_stdin }
+	let parallel := if (arm) { a64_elf_par } else { elf_par }
+	emit([
+		("out/vector", number(vector_ir, 1)),
+		("out/input", input(input_ir, 1)),
+		("out/threads", parallel(thread_setup, thread_worker, thread_finish, 1, 8)),
+		("out/sieve", number(sieve_x86_ir, 32)),
+		("out/fannkuch", parallel(fannkuch_setup, fannkuch_worker, fannkuch_finish, 2, 16)),
+		("out/pidigits", out(pidigits_x86_ir, 4)),
+		("out/mandelbrot", parallel(mandelbrot_setup, mandelbrot_worker, mandelbrot_finish, 32, 16)),
+		("out/spectralnorm", parallel(spectralnorm_setup, spectralnorm_worker, spectralnorm_finish, 4, 8)),
+		("out/nbody", out(nbody_x86_ir, 1)),
+		("out/binarytrees", parallel(binarytrees_setup, binarytrees_worker, binarytrees_finish, 128, 8)),
+		("out/fasta", out(fasta_x86_ir, 64)),
+		("out/revcomp", input(revcomp_x86_ir, 64)),
+		("out/knucleotide", input(knucleotide_x86_ir, 128)),
+		("out/regexredux", input(regexredux_x86_ir, 64))
+	])
+}

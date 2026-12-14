@@ -115,11 +115,11 @@ raw let and_imm := {d, k} => {
 raw let call := {op} => [A64.Save(30), op, A64.Restore(30)]
 raw let xmm := Xmm.code
 
-// The shared float-to-integer operation returns INT64_MIN for invalid inputs.
-// FCVTZS already saturates negative overflow. HS also catches unordered values.
+// A biased exponent of 1023 + 63 or higher means overflow, infinity or NaN.
+// Select INT64_MIN using integer scratch only. V16..V31 can hold live vector halves.
 raw let truncate := {d, n} => [
-	A64.MovZ(10, 3, U64.shl(U64.of_nat(543), U64.of_nat(5)).fst.fst), // 2^63 as a double
-	A64.FmovD(31, 10), A64.Fcmp(n, 31), A64.Fcvtzs(d, n),
+	A64.FmovX(10, n), A64.Ubfm(10, 10, 52, 62), A64.SubsI(31, 10, 1086),
+	A64.Fcvtzs(d, n),
 	A64.MovZ(10, 3, U64.shl(U64.one, U64.of_nat(15)).fst.fst),
 	A64.Csel(d, 10, d, 2)
 ]
