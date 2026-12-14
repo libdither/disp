@@ -1,0 +1,20 @@
+// Byte offsets in the tree runtime context shared by the two native targets.
+// Offset zero is the arena cursor in an ELF and the arena handle in the Rust bootstrap.
+raw open use raw "../prelude.disp"
+
+raw CTX_BASE_PTR :: Nat := 8
+raw CTX_NODES_ADJ :: Nat := 16
+raw CTX_BASE_LEN :: Nat := 24
+raw CTX_CALL_MEMO :: Nat := 32
+raw CTX_FN_WHNF :: Nat := 40
+raw CTX_FN_MK_STEM :: Nat := 48
+raw CTX_FN_MK_FORK :: Nat := 56
+raw CTX_FN_EQUAL :: Nat := 64
+raw CTX_FN_TAPPLY :: Nat := 72
+raw CTX_FN_MEMO_GET :: Nat := 80
+raw CTX_FN_MEMO_PUT :: Nat := 88
+raw CTX_TCONSTS_PTR :: Nat := 96
+raw CTX_STATUS_OUT :: Nat := 104
+raw CTX_MEM_PTR :: Nat := 112
+raw CTX_MEM_LEN :: Nat := 120
+raw CTX_FALSE_ID :: Nat := 128

@@ -1,4 +1,4 @@
-// Native x86-64 Pure-AVX2+FMA Multi-Core CLBG `spectral-norm` (`lib/bench/spectralnorm_x86.disp`).
+// Four-lane, multi-core spectral norm for both native targets.
 raw open use raw "../x86/surface.disp"
 
 // Layout: [32..159] cache-line barrier flags, [160..163] [0,1,2,3], [164..167] [1,2,3,4], [256..] u, v, t
@@ -17,7 +17,7 @@ raw spectralnorm_setup := seq([
 	r0
 ])
 
-// Pure-YMM 4-wide AVX2+FMA matvec (zero store-to-load stalls!):
+// Four-wide matrix-vector product.
 //   v4=0.5, v5=1.0, v6=4.0, v7=[0,1,2,3], v8=[1,2,3,4]
 raw let sn_mv := {src_e, dst_e, tr} => seq([
 	set(4, src_e), set(5, dst_e),
@@ -41,7 +41,7 @@ raw let sn_mv := {src_e, dst_e, tr} => seq([
 		])),
 		fst(add(r5, r6), f9)
 	])),
-	tso_barrier(k(32), 1, 2, 11, 10)
+	thread_barrier(k(32), 1, 2, 11, 10)
 ])
 
 raw spectralnorm_worker := seq([
