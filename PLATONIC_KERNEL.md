@@ -48,25 +48,25 @@ Rocq models. There is one checker and one representation to audit.
 | W, WF, WRec, WSub | Well-founded tree, child map, recursion barrier and descent |
 | Memo | An evaluated call with a symbolic result |
 
-`Ty.assume_val` resolves the type once. Each rule in `Ty.assume_resolved` records
-a fact or calls the next rule with the same environment, type and value.
-The compiler can close the chain before any of those arguments arrive.
-The lifter reads `go3` as a callback with three arguments and generates one
-evaluation proof per application. For example, applying a function
-whose result is a W-tree establishes a typing. The W rule records it, so the
-function rule needs no knowledge of W. The final predicate rule can leave
-the environment unchanged.
+`Ty.assume_val` resolves the type and dispatches on its shape. For
+example, applying a function whose result is a W-tree establishes a
+typing. The W rule records it, so the application rule needs no knowledge
+of W. A symbolic type records membership only if the environment knows
+its universe.
 
-In [Lean](core/lean/Model.lean) and [Rocq](core/rocq/Model.v), `SoundAssume`
-says a justified typing preserves the entire environment invariant. Each
-rule takes any fallback with this property and proves the same property
-for the result. `assume_layers_eq` checks by reduction that the composed
-rules compute exactly the function exported by the compiler. Applying the
-rule lemmas in order then proves `assume_resolved_sound`.
-The tag encoding, semantics and physical lists remain shared. A row selects
-which proof operations may use those facts. The extension checker passes
-its already resolved type to the same rules. When the type belongs to an
-extension, the proof shows that core rules leave its facts alone.
+The rules compose in [Lean](core/lean/Model.lean) and [Rocq](core/rocq/Model.v).
+`SoundAssume` says that learning a justified typing preserves the environment
+invariant. Each layer proves this property given any sound fallback.
+`assumePair` shares the dispatch for pairs, functions and W-trees. Each
+has its own proof about the fact it adds.
+
+`assume_layers_eq` checks by reduction that the composed model computes
+the same function as the flat case split exported by Disp. This keeps the
+proofs independent without allocating a chain of callbacks at runtime.
+The fact tags and storage remain shared. A row selects which proof operations
+may use those facts. The extension checker passes an already resolved type
+to the same dispatcher. Its proof shows that core rules leave extension
+facts alone.
 
 `PiOp.App` carries the selected domain and family. The checker resolves the
 function and looks for this exact signature among its `LPi` facts. Extending
@@ -213,8 +213,8 @@ reference sources. These counts exclude proof scripts, search and the loader.
 | primitives.disp | 79 | 79 | 79 |
 | eff.disp | 175 | 175 | 175 |
 | sym_machine.disp | 483 | 482 | 482 |
-| kernel.disp | 493 | 569 | 594 |
-| **Total** | **1,230** | **1,305** | **1,330** |
+| kernel.disp | 493 | 569 | 579 |
+| **Total** | **1,230** | **1,305** | **1,315** |
 | Optional power_kernels.disp | 608 | 600 | 600 |
 
 The native bootstrap builds a standalone compiler with

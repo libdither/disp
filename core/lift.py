@@ -18,7 +18,7 @@ class Stage:
     name: str
     lemma: str = ""
     next: "Stage | None" = None
-    go_arity: int = 0
+    go: bool = False
     handler: bool = False
     global_args: tuple = ()
     varying: bool = False
@@ -38,7 +38,6 @@ class Evidence:
     stages: tuple
     args: tuple
     proofs: tuple
-    handler: bool = False
 
 
 @dataclass(slots=True)
@@ -109,39 +108,36 @@ class Evaluator:
         self.prefix = prefix
         self.subtrees = {}
         if d:
-            self.evidence.update({"v:" + name: ev for name, ev in d.callbacks.items()})
+            for name in d.callbacks:
+                self.evidence["v:" + name] = Evidence("M:" + name + "M", (Stage(name + "M"),), (), ("h" + name,))
         if d and d.handler:
-            self.evidence["v:h"] = Evidence("H:hM", (Stage("hC1"), Stage("hM")), (), ("hh1", "hh2"), handler=True)
+            self.evidence["v:h"] = Evidence("H:hM", (Stage("hC1"), Stage("hM")), (), ("hh1", "hh2"))
 
-    def witness(self, v, handler=False, arity=1):
+    def witness(self, v, handler=False):
         known = self.evidence.get(v.key)
-        if known:
-            return known if handler == known.handler and (handler or len(known.stages) == arity) else None
+        if known and len(known.stages) == (2 if handler else 1):
+            return known
         if v.tag == "fn":
             stage, args = v.args
-        elif v.closed and v.key in self.registry:
+        elif handler and v.closed and v.key in self.registry:
             d, args = self.registry[v.key]
             stage = d.stages[len(args)]
         else:
             return None
-        # A handler first consumes a unary callback. Ordinary callbacks consume only trees.
-        args_proof = lemma_args(args)
-        chain, proofs = [], []
-        for expected in ((1, 0) if handler else (0,) * arity):
-            if not stage.next or stage.handler or stage.go_arity != expected:
-                return None
-            proofs.append((stage.lemma, *args_proof))
-            stage = stage.next
-            chain.append(stage)
-        if not stage.next:
-            key = app_key(("H:" if handler else "M:") + stage.name, args)
-            return Evidence(key, tuple(chain), args, tuple(proofs), handler)
+        nxt = stage.next
+        la = lemma_args(args)
+        if handler:
+            if stage.go and nxt and nxt.next and not nxt.next.next:
+                key = app_key("H:" + nxt.next.name, args)
+                return Evidence(key, (nxt, nxt.next), args, ((stage.lemma, *la), (nxt.lemma, *la)))
+        elif nxt and not nxt.next:
+            return Evidence(app_key("M:" + nxt.name, args), (nxt,), args, ((stage.lemma, *la),))
         return None
 
     def advance(self, stage, args, x):
         args = (*args, x)
-        if stage.handler or stage.go_arity:
-            ev = self.witness(x, stage.handler, stage.go_arity)
+        if stage.handler or stage.go:
+            ev = self.witness(x, stage.handler)
             if not ev:
                 raise ValueError("missing function evidence for " + stage.name)
             args += (ev,)
@@ -159,7 +155,7 @@ class Evaluator:
             return ih
         ev = self.evidence.get(f.key)
         if ev:
-            if not ev.handler:
+            if len(ev.stages) == 1:
                 return function(ev.stages[0], (x,)), (ev.proofs[0], x)
             go = self.witness(x)
             if not go:
@@ -181,10 +177,9 @@ class Evaluator:
                     raise ValueError("recursive call without an induction hypothesis")
             elif f.key in self.registry:
                 d, args = self.registry[f.key]
-                # A constant combinator must stay reducible when used as data.
                 if not constant(f) and (not d.ctor or not constructor(x)):
                     stage = d.stages[len(args)]
-                    if not (stage.go_arity or stage.handler) or self.witness(x, stage.handler, stage.go_arity):
+                    if not (stage.go or stage.handler) or self.witness(x, stage.handler):
                         return self.advance(stage, args, x)
         if f.tag == "sel":
             c, a, b = f.args
@@ -250,23 +245,13 @@ def identifier(p):
     return "u" + p if p.startswith("_") else p + "_" if p in RESERVED else p
 
 
-def callback(name, arity):
-    """A goN parameter has N curried applications, each with its own EvalsTo proof."""
-    proofs = tuple("h" + name + (str(i) if arity > 1 else "") for i in range(1, arity + 1))
-    stages = [Stage(name + "M")]
-    for i in reversed(range(1, arity)):
-        stages.insert(0, Stage(f"{name}C{i}", proofs[i], stages[0]))
-    return Evidence("M:" + name + "M", tuple(stages), (), proofs)
-
-
 class Definition:
     def __init__(self, name, node, params, rec):
         self.name = name
         self.value = literal(node)
         self.params = list(map(identifier, params))
         self.handler = self.params[0] == "h"
-        self.callbacks = {p: callback(p, int(m[1] or 1)) for p in self.params
-                          if (m := re.fullmatch(r"go([1-9]\d*)?(?:_.*)?", p))}
+        self.callbacks = {p for p in self.params if p == "go" or p.startswith("go_")}
         # In a binary fold the state can change at each strict subtree.
         self.varying = rec == 1 and len(params) == 2 and not self.handler and not self.callbacks
         self.rec = rec
@@ -274,9 +259,8 @@ class Definition:
         self.stages = []
         for i in range(len(params), -1, -1):
             label = f"{name}_m" if i == len(params) else "t_" + name if not i else f"{name}_c{i}"
-            cb = self.callbacks.get(self.params[i]) if i < len(params) else None
             stage = Stage(label, f"{name}_l{i+1}", self.stages[0] if self.stages else None,
-                          len(cb.stages) if cb else 0, i == 0 and self.handler)
+                          i < len(params) and self.params[i] in self.callbacks, i == 0 and self.handler)
             self.stages.insert(0, stage)
 
 
@@ -331,10 +315,9 @@ def arguments(d, count, lemma=False):
         if i == 0 and d.handler:
             args.extend(["hC1", "hM", "hh1", "hh2"] if lemma else ["hC1", "hM"])
         elif name in d.callbacks:
-            cb = d.callbacks[name]
-            args.extend(s.name for s in cb.stages)
+            args.append(name + "M")
             if lemma:
-                args.extend(cb.proofs)
+                args.append("h" + name)
     return args
 
 
@@ -451,17 +434,9 @@ class Printer:
                     terms.extend([f"(hh1 : {intro}EvalsTo h go (hC1 go goM))",
                                   f"(hh2 : {intro}{fa} fr, EvalsTo (hC1 go goM) fr (hM go goM fr))"])
             elif name in d.callbacks:
-                cb = d.callbacks[name]
-                for j, stage in enumerate(cb.stages, 2):
-                    terms.append(f"({stage.name} : {arrow.join(['Tree'] * j)})")
+                terms.append(f"({name}M : Tree{arrow}Tree)")
                 if lemma:
-                    prev, xs = name, []
-                    for stage, proof in zip(cb.stages, cb.proofs):
-                        x = f"r{len(xs)}" if len(cb.stages) > 1 else "r"
-                        xs.append(x)
-                        cur = app(stage.name, *xs)
-                        terms.append(f"({proof} : {fa} {' '.join(xs)}, EvalsTo {prev} {x} {cur})")
-                        prev = cur
+                    terms.append(f"(h{name} : {fa} r, EvalsTo {name} r ({name}M r))")
         return " ".join(terms)
 
     def lemma(self, name, binders, statement, proof):

@@ -602,15 +602,15 @@ let inspect := pf_do({
 test check_eff(H_FULL, Fn(WNat, Unit), {_} => t, inspect) = true
 test check_eff(H_ELIM, Fn(WNat, Unit), {_} => t, inspect) = false
 
-// Reordering disjoint rules or dropping one leaves the others intact.
-let wt := v_conc(WNat)
-let learned := Ty.assume(empty_env, wt, 0)
-test is_stem(Env.w(learned, v_sym(0))) = true
-test Ty.assume_pi(Ty.assume_w(Ty.assume_pred), empty_env, wt, v_sym(0)) = learned
-test Ty.assume_w(Ty.assume_pi(Ty.assume_pred), empty_env, wt, v_sym(0)) = learned
-test Ty.assume_pi(Ty.assume_pred, empty_env, wt, v_sym(0)) = empty_env
+// Learning one kind of fact preserves the others. Symbolic types need a universe.
+let learned := Ty.assume(empty_env, v_conc(WNat), 0)
+let with_nat := Ty.assume(learned, v_conc(Nat), 1)
 test learned.pred = empty_env.pred
-test Ty.assume_univ({_, _, _} => 3, empty_env, v_sym(1), v_sym(0)) = 3
+test is_stem(Env.w(with_nat, v_sym(0))) = true
+test Env.has_pred(with_nat, v_sym(1), v_conc(Nat)) = true
+test Ty.assume(with_nat, v_sym(2), 3) = with_nat
+let with_type := Ty.assume(with_nat, v_conc(Type_0), 2)
+test Env.has_abs(Ty.assume(with_type, v_sym(2), 3), 3, 2) = true
 
 let raw_w := [Cap.Pi, Cap.Univ, Cap.W]
 let w_dep := Mod.new(ROW_ELIM, [], [pair(t, pair(WNat, w_zero))], [pf_w_zero])
