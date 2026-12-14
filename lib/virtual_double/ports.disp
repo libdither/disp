@@ -1,0 +1,76 @@
+open use "../surface.disp"
+
+/// One object, Boolean flips as sides, numbered horizontal ports.
+/// Canonical port lists exclude WList's unobservable empty-node function.
+Cell : Type_0 := Pair(Pair(Bool, Bool), Pair(List(Nat), Nat))
+cell : Bool -> Bool -> List(Nat) -> Nat -> Cell := {l, r, xs, y} => pair(pair(l, r), pair(xs, y))
+left : Cell -> Bool := {x} => x.fst.fst
+right : Cell -> Bool := {x} => x.fst.snd
+inputs : Cell -> List(Nat) := {x} => x.snd.fst
+output : Cell -> Nat := {x} => x.snd.snd
+flip : Bool -> Bool -> Bool := {f, g} => if (f) { not(g) } else { g }
+identity : Nat -> Cell := {j} => cell(false, false, [j], j)
+
+let rec app : List(Nat) -> List(Nat) -> List(Nat) := {xs, ys} =>
+	if (xs.is_nil) { ys } else { cons(xs.head, app(xs.tail, ys)) }
+rec ports : WList(Cell) -> List(Nat) := {xs} =>
+	if (xs.fst.fst) { app(inputs(xs.fst.snd), ports(xs.snd(t))) } else { [] }
+rec ids : List(Nat) -> WList(Cell) := {xs} =>
+	if (xs.is_nil) { wnil } else { wcons(identity(xs.head), ids(xs.tail)) }
+paste : Bool -> Bool -> WList(Cell) -> Cell -> Cell := {f, g, xs, y} => cell(flip(f, left(y)), flip(g, right(y)), ports(xs), output(y))
+
+let rec nil_r : {xs : List(Nat)} -> Eq(app(xs, []), xs) :=> if (xs.is_nil) { qed } else { nil_r(xs.tail) }
+let rec ports_ids : {xs : List(Nat)} -> Eq(ports(ids(xs)), xs) :=> if (xs.is_nil) { qed } else { ports_ids(xs.tail) }
+outer_unit : {x : Cell} -> Eq(paste(left(x), right(x), wcons(x, wnil), identity(output(x))), x) :=>
+	seq(nil_r(inputs(x)), qed)
+inner_unit : {x : Cell} -> Eq(paste(false, false, ids(inputs(x)), x), x) :=>
+	seq(ports_ids(inputs(x)), qed)
+
+/// A block packages an upper row with its outside edges and the cell below it.
+Row : Type_0 := WList(Cell)
+Block : Type_0 := Pair(Pair(Bool, Bool), Pair(Row, Cell))
+let upper := {b} => b.snd.fst
+middle : Block -> Cell := {b} => b.snd.snd
+collapse : Block -> Cell := {b} => paste(b.fst.fst, b.fst.snd, upper(b), middle(b))
+let rec join : Row -> Row -> Row := {xs, ys} =>
+	if (xs.fst.fst) { wcons(xs.fst.snd, join(xs.snd(t), ys)) } else { ys }
+rec flatten : WList(Block) -> Row := {bs} =>
+	if (bs.fst.fst) { join(upper(bs.fst.snd), flatten(bs.snd(t))) } else { wnil }
+rec row : WList(Block) -> (Block -> Cell) -> Row := {bs, f} =>
+	if (bs.fst.fst) { wcons(f(bs.fst.snd), row(bs.snd(t), f)) } else { wnil }
+
+let rec app_assoc : {xs : List(Nat), ys : List(Nat), zs : List(Nat)} ->
+	Eq(app(app(xs, ys), zs), app(xs, app(ys, zs))) :=>
+	if (xs.is_nil) { qed } else { app_assoc(xs.tail, ys, zs) }
+
+/// Induct on the common prefix with both suffixes held fixed.
+let T_cong := {ys : List(Nat), zs : List(Nat), e : Eq(ys, zs)} -> {xs : List(Nat)} -> Eq(app(xs, ys), app(xs, zs))
+let cong : T_cong := as(T_cong, {ys, zs, e} => fix({go, xs} => if (xs.is_nil) { qed } else { go(xs.tail) }))
+
+let rec ports_join : {xs : Row, ys : Row} -> Eq(ports(join(xs, ys)), app(ports(xs), ports(ys))) :=>
+	if (xs.fst.fst) {
+		let rest := xs.snd(t)
+		let prefix := inputs(xs.fst.snd)
+		seq(cong(ports(join(rest, ys)), app(ports(rest), ports(ys)), ports_join(rest, ys), prefix),
+			seq(app_assoc(prefix, ports(rest), ports(ys)), qed))
+	} else { qed }
+
+/// Substitution preserves input order, including empty rows.
+rec ports_flatten : {bs : WList(Block)} -> Eq(ports(row(bs, collapse)), ports(flatten(bs))) :=>
+	if (bs.fst.fst) {
+		let rest := bs.snd(t)
+		let xs := upper(bs.fst.snd)
+		seq(cong(ports(row(rest, collapse)), ports(flatten(rest)), ports_flatten(rest), ports(xs)),
+			seq(ports_join(xs, flatten(rest)), qed))
+	} else { qed }
+
+let PreservesInputs := {bs : WList(Block)} -> Eq(ports(row(bs, collapse)), ports(flatten(bs)))
+let flip_assoc : {f : Bool, g : Bool, h : Bool} -> Eq(flip(flip(f, g), h), flip(f, flip(g, h))) :=> qed
+
+/// Both ways of pasting agree on every row, even before checking its seams.
+let Associative := {f : Bool, g : Bool, u : Bool, v : Bool, bs : WList(Block), z : Cell} ->
+	Eq(paste(flip(f, u), flip(g, v), row(bs, collapse), z),
+		paste(f, g, flatten(bs), paste(u, v, row(bs, middle), z)))
+let lift_assoc : PreservesInputs -> Associative := {pf, f, g, u, v, bs, z} =>
+	seq(flip_assoc(f, u, left(z)), seq(flip_assoc(g, v, right(z)), seq(pf(bs), qed)))
+associative := lift_assoc(ports_flatten)
