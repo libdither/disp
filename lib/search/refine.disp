@@ -7,6 +7,7 @@ open use "../surface.disp"
 open use "../nat.disp"
 open use "../option.disp"
 open use "scorer.disp"
+open use "../virtual_double/optimization.disp"
 
 // `Refinement` unpacks 3 Record Sigmas + 2 Score Sigmas + `nat_le_c` = 7 splits.
 let elab_settings := [
@@ -153,7 +154,7 @@ impl View {
 			spec := f
 			value := {a} => from(g(to(a)))
 			code := t
-			proof := {a} => seq(comm(a), seq(l_inv(f(a)), t))
+			proof := {a} => DecodeCell(A, B, to, from, l_inv, f(a), g(to(a)), comm(a))
 		}
 	}
 
@@ -162,13 +163,13 @@ impl View {
 		label : Tree, eA : Equiv(A, B), eC : Equiv(C, D),
 		f : A -> C, g : B -> D, comm : {a : A} -> Eq(eC.fst(f(a)), g(eA.fst(a)))} -> ViewFn(A, C) :=> {
 		let (toA, _, _, _) := eA
-		let (_, fromC, l_invC, _) := eC
+		let (toC, fromC, l_invC, _) := eC
 		View.new{
 			label := label
 			spec := f
 			value := {a} => fromC(g(toA(a)))
 			code := t
-			proof := {a} => seq(comm(a), seq(l_invC(f(a)), t))
+			proof := {a} => DecodeCell(C, D, toC, fromC, l_invC, f(a), g(toA(a)), comm(a))
 		}
 	}
 
@@ -177,13 +178,13 @@ impl View {
 		label : Tree, eA : Equiv(A, B), eC : Equiv(C, D),
 		f : A -> A -> C, g : B -> B -> D, comm : {a : A, b : A} -> Eq(eC.fst(f(a, b)), g(eA.fst(a), eA.fst(b)))} -> ViewFn2(A, C) :=> {
 		let (toA, _, _, _) := eA
-		let (_, fromC, l_invC, _) := eC
+		let (toC, fromC, l_invC, _) := eC
 		View.new{
 			label := label
 			spec := f
 			value := {a, b} => fromC(g(toA(a), toA(b)))
 			code := t
-			proof := {a, b} => seq(comm(a, b), seq(l_invC(f(a, b)), t))
+			proof := {a, b} => DecodeCell(C, D, toC, fromC, l_invC, f(a, b), g(toA(a), toA(b)), comm(a, b))
 		}
 	}
 
@@ -191,14 +192,8 @@ impl View {
 	fuse_equiv : {A : SetType_0, B : SetType_0, label : Tree, e : Equiv(A, B),
 		f1 : A -> A, g1 : B -> B, comm1 : {a : A} -> Eq(e.fst(f1(a)), g1(e.fst(a))),
 		f2 : A -> A, g2 : B -> B, comm2 : {a : A} -> Eq(e.fst(f2(a)), g2(e.fst(a)))} -> ViewFn(A, A) :=> {
-		let (to, from, l_inv, _) := e
-		View.new{
-			label := label
-			spec := {a} => f2(f1(a))
-			value := {a} => from(g2(g1(to(a))))
-			code := t
-			proof := {a} => seq(comm1(a), seq(comm2(f1(a)), seq(l_inv(f2(f1(a))), t)))
-		}
+		View.of_equiv(label, A, B, e, {a} => f2(f1(a)), {b} => g2(g1(b)),
+			{a} => FuseCells(A, B, A, B, e.fst, e.fst, f2, g2, comm2, f1(a), g1(e.fst(a)), comm1(a)))
 	}
 
 	/// Generalized fused pipeline (`f2(f1(a)) : A -> C` across `eA`, `eB`, `eC`, running `toA` once at entry and `fromC` once at exit)
@@ -206,15 +201,8 @@ impl View {
 		label : Tree, eA : Equiv(A, A2), eB : Equiv(B, B2), eC : Equiv(C, C2),
 		f1 : A -> B, g1 : A2 -> B2, comm1 : {a : A} -> Eq(eB.fst(f1(a)), g1(eA.fst(a))),
 		f2 : B -> C, g2 : B2 -> C2, comm2 : {b : B} -> Eq(eC.fst(f2(b)), g2(eB.fst(b)))} -> ViewFn(A, C) :=> {
-		let (toA, _, _, _) := eA
-		let (_, fromC, l_invC, _) := eC
-		View.new{
-			label := label
-			spec := {a} => f2(f1(a))
-			value := {a} => fromC(g2(g1(toA(a))))
-			code := t
-			proof := {a} => seq(comm1(a), seq(comm2(f1(a)), seq(l_invC(f2(f1(a))), t)))
-		}
+		View.of_equiv_io(A, A2, C, C2, label, eA, eC, {a} => f2(f1(a)), {b} => g2(g1(b)),
+			{a} => FuseCells(B, B2, C, C2, eB.fst, eC.fst, f2, g2, comm2, f1(a), g1(eA.fst(a)), comm1(a)))
 	}
 
 	/// Compose two verified representation-swapped stages `(f1, g1, comm1)` and `(f2, g2, comm2)` for arbitrary n-stage fusion
@@ -224,21 +212,15 @@ impl View {
 		Sigma(A -> A, {f} => Sigma(B -> B, {g} => {a : A} -> Eq(e.fst(f(a)), g(e.fst(a))))) :=> {
 		let (f1, g1, c1) := s1
 		let (f2, g2, c2) := s2
-		pair({a} => f2(f1(a)), pair({b} => g2(g1(b)), {a} => seq(c1(a), seq(c2(f1(a)), t))))
+		pair({a} => f2(f1(a)), pair({b} => g2(g1(b)), {a} =>
+			FuseCells(A, B, A, B, e.fst, e.fst, f2, g2, c2, f1(a), g1(e.fst(a)), c1(a))))
 	}
 
 	/// Materialize any (possibly n-stage composed) verified stage `(f, g, comm)` into a `View(A -> A)` with one boundary round-trip
 	of_stage : {A : SetType_0, B : SetType_0, label : Tree, e : Equiv(A, B),
 		s : Sigma(A -> A, {f} => Sigma(B -> B, {g} => {a : A} -> Eq(e.fst(f(a)), g(e.fst(a)))))} -> ViewFn(A, A) :=> {
-		let (to, from, l_inv, _) := e
 		let (f, g, comm) := s
-		View.new{
-			label := label
-			spec := f
-			value := {a} => from(g(to(a)))
-			code := t
-			proof := {a} => seq(comm(a), seq(l_inv(f(a)), t))
-		}
+		View.of_equiv(label, A, B, e, f, g, comm)
 	}
 
 	/// Tier-2 compiled target view: carries plain-data `code` (e.g. `WTFunc`), its semantic `meaning`, and proof to `spec`
