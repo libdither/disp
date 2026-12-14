@@ -473,6 +473,52 @@ theorem check_mod_sound_proved (row imports entries proofs : Tree)
   exact ((mod_walk_ok m (proofSize m) (Nat.le_refl _)).1
     (evalsTo_det (check_mod_l1 m) h)).sem
 
+-- Check the negative boundary on the lifted handlers, independently of soundness.
+-- Tags 10–12 are Ind.Check/App/Lex. Tags 14 and 15 are W.Unpack/App.
+def ElimRejects (g : Tree) (go : Tree → Tree) (ctx goal k : Tree) (tag : Nat) (args : Tree) : Prop :=
+  let frame := Tree.fork ctx (Tree.fork goal (Tree.fork (Tree.fork (natToTree tag) args) k))
+  H_ELIM_m g go frame = tFalse ∧ module_handler_m t_ROW_ELIM g go frame = tFalse
+
+theorem elim_rejects_recursion (g go ctx goal k args) :
+    let rejects := fun tag => ElimRejects g go ctx goal k tag args
+    rejects 10 ∧ rejects 11 ∧ rejects 12 ∧ rejects 14 ∧ rejects 15 := by
+  repeat' first | exact ⟨rfl, rfl⟩ | constructor
+
+-- W.Check only reaches its induction branch for a fixpoint outside W data.
+theorem elim_rejects_w_fix (g go env next goal k steps lvl tv vv)
+    (eval : eval_goal_m env goal steps = Tree.stem (Tree.fork tv vv))
+    (data : is_stem_m (Ty_wait_pair_m env t_W_h tv) ≠ Tree.leaf)
+    (fix : is_fix_val_m vv = Tree.leaf) :
+    ElimRejects g go (Tree.fork env next) goal k 13 (Tree.fork steps lvl) := by
+  have reject : Ops_w_step_m g go tFalse (Tree.fork (Tree.fork env next)
+      (Tree.fork goal (Tree.fork (Tree.fork Tree.leaf (Tree.fork steps lvl)) k))) = tFalse := by
+    simp only [Ops_w_step_m, pair_fst_m, pair_snd_m, triT, eval, selT_neg data, fix]
+    rfl
+  exact ⟨reject, reject⟩
+
+-- A successful import edge into ROW_ELIM can only bring capabilities already in that row.
+theorem elim_import {env dep ids cap}
+    (ok : is_stem_m (mod_walk_m (Tree.fork tFalse (Tree.fork t_ROW_ELIM env)) (Tree.fork dep ids)) = Tree.leaf)
+    (has : row_has_m (pair_fst_m dep) cap = Tree.leaf) : row_has_m t_ROW_ELIM cap = Tree.leaf := by
+  simp only [mod_walk_m, tFalse, is_leaf_m, is_stem_m, selT, triT, pair_fst_m, pair_snd_m] at ok
+  have sub := (when_true (when_some ok).1).1
+  clear ok
+  change row_subset_m (pair_fst_m dep) t_ROW_ELIM = Tree.leaf at sub
+  generalize pair_fst_m dep = row at sub has
+  induction row with
+  | leaf => exact Tree.noConfusion has
+  | stem => exact Tree.noConfusion sub
+  | fork hd tl _ ih =>
+    rw [row_subset_m] at sub
+    rw [row_has_m] at has
+    obtain ⟨head, tail⟩ := when_true sub
+    rcases selT_cases has with ⟨eq, _⟩ | ⟨_, rest⟩
+    · rw [← tree_eq_inv _ _ eq]
+      rcases selT_cases head with ⟨h, _⟩ | ⟨_, bad⟩
+      · exact h
+      · exact Tree.noConfusion (show tFalse = Tree.leaf from (when_true bad).2)
+    · exact ih tail rest
+
 theorem bProofs : BSpec where
   b_as_identity           := b_as_identity_proved
   valid_stacks            := valid_stacks_proved
@@ -488,5 +534,8 @@ theorem bProofs : BSpec where
   check_mod_sound         := check_mod_sound_proved
 
 #print axioms bProofs
+#print axioms elim_rejects_recursion
+#print axioms elim_rejects_w_fix
+#print axioms elim_import
 
 end DispCore

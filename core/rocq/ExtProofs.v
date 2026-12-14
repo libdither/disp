@@ -191,7 +191,7 @@ Strategy 0 [
   env_lookup_tagged_m env_has_pair_m env_has_eq_m env_has_neq_m
   resolve_head_m check_eq_go_m env_lookup_memo_m m_steps_env_go_m m_steps_env_m
   eval_mach_m eval_goal_m Ty_wait_dat_m Ty_wait_pair_m Ty_univ_level_m
-  Ty_is_pred_m assume_eq_pair_m Ty_assume_m Ty_assume_val_m strip_ext_list_m v_k_shaped_m
+  Ty_is_pred_m assume_eq_pair_m Ty_assume_resolved_m strip_ext_list_m v_k_shaped_m
 ].
 
 Lemma strip_list_sat {rho N env} (h : ListSat rho N env) : ListSat rho N (strip_ext_list_m env).
@@ -508,7 +508,7 @@ Proof.
 Qed.
 
 Definition assumeCore (env tv u : Tree) :=
-  Assume_run_m env tv (TFork N2 u) KernelTree.t_Assume_pred Assume_pred_m.
+  Ty_assume_resolved_m env tv (TFork N2 u) KernelTree.t_Ty_assume_pred Ty_assume_pred_m.
 
 Lemma assume_preserves (P : Tree -> Prop) {env : Tree} (base : P (extFacts env))
   (push : forall a b, P (TFork (TFork (TFork TLeaf a) b) (extFacts env)))
@@ -517,7 +517,7 @@ Proof.
   assert (eq : forall a b, P (extFacts (assume_eq_pair_m env a b))).
   { intros a b. unfold assume_eq_pair_m.
     repeat first [exact base | refine (selT_ind (P := fun e => P (extFacts e)) (fun _ => _) (fun _ => _))]. }
-  unfold assumeCore, Assume_run_m.
+  unfold assumeCore, Ty_assume_resolved_m.
   repeat first [exact base | apply push | apply eq | refine (selT_ind (P := fun e => P (extFacts e)) (fun _ => _) (fun _ => _))].
 Qed.
 
@@ -551,9 +551,9 @@ Qed.
 Lemma univ_passes_ext {rho N env tv u tag dat raw go}
   (hE : EnvSat rho N env) (hT : Den rho tv (tExtTy tag dat)) :
   let req := TFork env (TFork tv (TFork N2 u)) in
-  Assume_univ_m raw go req = go req.
+  Ty_assume_univ_m raw go req = go req.
 Proof.
-  unfold Assume_univ_m. cbn [pair_fst_m pair_snd_m triT].
+  unfold Ty_assume_univ_m. cbn [pair_fst_m pair_snd_m triT].
   refine (selT_ind (P := fun x => x = go (TFork env (TFork tv (TFork N2 u)))) (fun h1 => _) (fun _ => _)).
   - destruct (v_is_sym_inv h1) as [X ->].
     refine (selT_ind (P := fun x => x = go (TFork env (TFork (TFork N2 X) (TFork N2 u)))) (fun _ => _) (fun _ => eq_refl)).
@@ -581,7 +581,7 @@ Proof.
     destruct (is_stem_inv h) as [p hp].
     destruct (Ty_wait_pair_sound hE hp hT) as [_ [_ [a [b [_ [he _]]]]]].
     exact (ne a b he). }
-  unfold assumeCore, Assume_run_m, Assume_pi_m, Assume_eq_m, Assume_sigma_m, Assume_w_m, Assume_pred_m.
+  unfold assumeCore, Ty_assume_resolved_m, Ty_assume_pi_m, Ty_assume_eq_m, Ty_assume_sigma_m, Ty_assume_w_m, Ty_assume_pred_m.
   repeat first [ rewrite (univ_passes_ext hE hT)
                | rewrite (skip t_Pi_h (extTy_ne_pi tag dat)) | rewrite (skip t_Eq_h (extTy_ne_eq tag dat))
                | rewrite (skip t_Sigma_h (extTy_ne_sigma tag dat)) | rewrite (skip t_W_h (extTy_ne_w tag dat))
@@ -951,7 +951,7 @@ Proof.
   assert (fallback : ExtEnvSat U allowLem rho N (assumeCore env r u)).
   { apply (extEnvSat_assumeCore hE).
     destruct hdom as [[lvl [P [hP hPa]]] | hUa].
-    - exact (assume_run_sound assume_pred_sound (ees_core _ _ _ _ _ hE) (DSym _ hu) hAr
+    - exact (assume_resolved_sound assume_pred_sound (ees_core _ _ _ _ _ hE) (DSym _ hu) hAr
         (proj2 (bridge (S N) lvl TA P hP a) hPa)).
     - destruct (hU_ext TA a hUa) as [tag [dat ->]].
       rewrite (assumeCore_extTy_noop (ees_core _ _ _ _ _ hE) hAr).

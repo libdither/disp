@@ -2,7 +2,7 @@
   Disp Verified Algebraic-Effect Core (`core/kernel.disp`): Proofs of `B_SPEC` (Rocq 9)
   ====================================================================================
   Every statement of `Spec.v`, proved with zero `Admitted` and zero axioms
-  (`Closed under the global context` for all 11 theorems).
+  (`Closed under the global context` for all 15 results).
 *)
 
 From Corelib Require Import Init.Prelude Setoids.Setoid.
@@ -468,6 +468,46 @@ Proof.
   exact (entries_sem (proj1 (mod_walk_ok m (proofSize m) (le_n _)) (evalsTo_det _ _ _ _ (check_mod_l1 m) h))).
 Qed.
 
+(* The raw operation tags must fail in both the fixed stack and module dispatch.
+   Tags 10–12 are Ind.Check/App/Lex. Tags 14 and 15 are W.Unpack/App. *)
+Definition ElimRejects (g : Tree) (go : Tree -> Tree) (ctx goal k : Tree) (tag : nat) (args : Tree) :=
+  let frame := TFork ctx (TFork goal (TFork (TFork (natToTree tag) args) k)) in
+  H_ELIM_m g go frame = tFalse /\ module_handler_m t_ROW_ELIM g go frame = tFalse.
+
+Theorem elim_rejects_recursion g go ctx goal k args :
+  let rejects := fun tag => ElimRejects g go ctx goal k tag args in
+  rejects 10 /\ rejects 11 /\ rejects 12 /\ rejects 14 /\ rejects 15.
+Proof. repeat split. Qed.
+
+Theorem elim_rejects_w_fix g go env next goal k steps lvl tv vv
+  (evaluated : eval_goal_m env goal steps = TStem (TFork tv vv))
+  (data : is_stem_m (Ty_wait_pair_m env t_W_h tv) <> TLeaf)
+  (fixed : is_fix_val_m vv = TLeaf) :
+  ElimRejects g go (TFork env next) goal k 13 (TFork steps lvl).
+Proof.
+  assert (reject : Ops_w_step_m g go tFalse (TFork (TFork env next)
+    (TFork goal (TFork (TFork TLeaf (TFork steps lvl)) k))) = tFalse).
+  { unfold Ops_w_step_m. cbn [pair_fst_m pair_snd_m triT].
+    rewrite evaluated. cbn [pair_fst_m pair_snd_m triT].
+    rewrite (selT_neg data), fixed. reflexivity. }
+  exact (conj reject reject).
+Qed.
+
+(* A successful import edge into ROW_ELIM can only bring capabilities already in that row. *)
+Theorem elim_import env dep ids cap
+  (ok : is_stem_m (mod_walk_m (TFork tFalse (TFork t_ROW_ELIM env)) (TFork dep ids)) = TLeaf)
+  (has : row_has_m (pair_fst_m dep) cap = TLeaf) : row_has_m t_ROW_ELIM cap = TLeaf.
+Proof.
+  cbn [mod_walk_m tFalse is_leaf_m is_stem_m pair_fst_m pair_snd_m triT selT] in ok.
+  destruct (row_subset_m (pair_fst_m dep) t_ROW_ELIM) eqn:sub; try discriminate ok.
+  clear ok. revert has sub. generalize (pair_fst_m dep). intro row.
+  induction row as [| x _ | hd _ tl ih]; intros has sub; try discriminate.
+  cbn [row_subset_m] in sub. cbn [row_has_m] in has.
+  destruct (and_inv sub) as [head tail].
+  sel_hyp has heq rest; [rewrite <- (tree_eq_inv _ _ heq) | exact (ih rest tail)].
+  sel_hyp head h bad; [exact h | destruct (and_inv bad) as [_ impossible]; discriminate].
+Qed.
+
 Module BProofs : B_SPEC.
   Definition b_as_identity           := b_as_identity_proved.
   Definition valid_stacks            := valid_stacks_proved.
@@ -495,3 +535,6 @@ Print Assumptions BProofs.no_eff_pure.
 Print Assumptions BProofs.stack_monotone.
 Print Assumptions BProofs.check_module_eff_sound.
 Print Assumptions BProofs.check_mod_sound.
+Print Assumptions elim_rejects_recursion.
+Print Assumptions elim_rejects_w_fix.
+Print Assumptions elim_import.

@@ -1448,10 +1448,10 @@ Definition SoundAssume (learn : Tree -> Tree) : Prop :=
   forall {rho M env tv vv a T}, EnvSat rho M env -> Den rho vv a -> Den rho tv T ->
     BUp (S M) T a -> EnvSat rho M (learn (TFork env (TFork tv vv))).
 
-Lemma assume_pred_sound : SoundAssume Assume_pred_m.
+Lemma assume_pred_sound : SoundAssume Ty_assume_pred_m.
 Proof.
   intros rho M env tv vv a T hE hvv hT hB.
-  unfold Assume_pred_m. cbn [pair_fst_m pair_snd_m triT].
+  unfold Ty_assume_pred_m. cbn [pair_fst_m pair_snd_m triT].
   sel_goal hps; [| exact hE].
   pose proof (Ty_is_pred_sound hps hT) as hpred.
   pose proof (BUp_upK _ _ _ hB) as hUp. rewrite (tyKind_pred T hpred) in hUp. simpl in hUp.
@@ -1464,10 +1464,10 @@ Proof.
 Qed.
 
 Lemma assume_eq_sound {go : Tree -> Tree} (h : SoundAssume go) :
-  SoundAssume (Assume_eq_m TLeaf go).
+  SoundAssume (Ty_assume_eq_m TLeaf go).
 Proof.
   intros rho M env tv vv a T hE hvv hT hB.
-  unfold Assume_eq_m. cbn [pair_fst_m pair_snd_m triT].
+  unfold Ty_assume_eq_m. cbn [pair_fst_m pair_snd_m triT].
   sel_goal hwe; [| exact (@h _ _ _ _ _ _ _ hE hvv hT hB)].
   destruct (is_stem_inv hwe) as [p hp'].
   destruct (Ty_wait_pair_sound hE hp' hT) as [va [vb [ta [tb [ep [-> [hda hdb]]]]]]].
@@ -1482,10 +1482,10 @@ Proof.
 Qed.
 
 Lemma assume_sigma_sound {go : Tree -> Tree} (h : SoundAssume go) :
-  SoundAssume (Assume_sigma_m TLeaf go).
+  SoundAssume (Ty_assume_sigma_m TLeaf go).
 Proof.
   intros rho M env tv vv a T hE hvv hT hB.
-  unfold Assume_sigma_m. cbn [pair_fst_m pair_snd_m triT].
+  unfold Ty_assume_sigma_m. cbn [pair_fst_m pair_snd_m triT].
   sel_goal hws; [| exact (@h _ _ _ _ _ _ _ hE hvv hT hB)].
   destruct (is_stem_inv hws) as [p hp'].
   destruct (Ty_wait_pair_sound hE hp' hT) as [va [vf [TA [TF [ep [-> [hA hF]]]]]]].
@@ -1497,10 +1497,10 @@ Proof.
 Qed.
 
 Lemma assume_pi_sound {go : Tree -> Tree} (h : SoundAssume go) :
-  SoundAssume (Assume_pi_m TLeaf go).
+  SoundAssume (Ty_assume_pi_m TLeaf go).
 Proof.
   intros rho M env tv vv a T hE hvv hT hB.
-  unfold Assume_pi_m. cbn [pair_fst_m pair_snd_m triT].
+  unfold Ty_assume_pi_m. cbn [pair_fst_m pair_snd_m triT].
   sel_goal hwp; [| exact (@h _ _ _ _ _ _ _ hE hvv hT hB)].
   destruct (is_stem_inv hwp) as [p hp'].
   destruct (Ty_wait_pair_sound hE hp' hT) as [va [vf [TA [TF [ep [-> [hA hF]]]]]]].
@@ -1512,10 +1512,10 @@ Proof.
 Qed.
 
 Lemma assume_univ_sound {go : Tree -> Tree} (h : SoundAssume go) :
-  SoundAssume (Assume_univ_m TLeaf go).
+  SoundAssume (Ty_assume_univ_m TLeaf go).
 Proof.
   intros rho M env tv vv a T hE hvv hT hB.
-  unfold Assume_univ_m. cbn [pair_fst_m pair_snd_m triT].
+  unfold Ty_assume_univ_m. cbn [pair_fst_m pair_snd_m triT].
   sel_goal hsym.
   - destruct (v_is_sym_inv hsym) as [X ->].
     sel_goal hsym2; [| exact (@h _ _ _ _ _ _ _ hE hvv hT hB)].
@@ -1533,10 +1533,10 @@ Proof.
 Qed.
 
 Lemma assume_w_sound {go : Tree -> Tree} (h : SoundAssume go) :
-  SoundAssume (Assume_w_m TLeaf go).
+  SoundAssume (Ty_assume_w_m TLeaf go).
 Proof.
   intros rho M env tv vv a T hE hvv hT hB.
-  unfold Assume_w_m. cbn [pair_fst_m pair_snd_m triT].
+  unfold Ty_assume_w_m. cbn [pair_fst_m pair_snd_m triT].
   sel_goal hww; [| exact (@h _ _ _ _ _ _ _ hE hvv hT hB)].
   destruct (is_stem_inv hww) as [p hp'].
   destruct (Ty_wait_pair_sound hE hp' hT) as [va [vb [TA [TB [ep [-> [hA hB']]]]]]].
@@ -1547,9 +1547,9 @@ Proof.
   exact (envSat_push_facts hE (LSW _ _ hvv hA hB' hUp)).
 Qed.
 
-Lemma assume_run_sound {go : Tree -> Tree} (h : SoundAssume go)
+Lemma assume_resolved_sound {go : Tree -> Tree} (h : SoundAssume go)
   {rho M env tv vv a T} (hE : EnvSat rho M env) (hv : Den rho vv a) (ht : Den rho tv T)
-  (hb : BUp (S M) T a) : EnvSat rho M (Assume_run_m env tv vv TLeaf go).
+  (hb : BUp (S M) T a) : EnvSat rho M (Ty_assume_resolved_m env tv vv TLeaf go).
 Proof.
   exact (@assume_pi_sound _ (assume_eq_sound (assume_sigma_sound (assume_univ_sound (assume_w_sound h))))
     _ _ _ _ _ _ _ hE hv ht hb).
@@ -1561,7 +1561,7 @@ Lemma Ty_assume_val_sound {rho : list Tree} {M : nat} {env tv vv a T : Tree}
 Proof.
   unfold Ty_assume_val_m.
   sel_goal hp; [exact hE |].
-  exact (assume_run_sound assume_pred_sound hE hvv (resolve_env_sound hE hT) hB).
+  exact (assume_resolved_sound assume_pred_sound hE hvv (resolve_env_sound hE hT) hB).
 Qed.
 
 Lemma Ty_assume_sound {rho : list Tree} {M : nat} {env tv u a T : Tree}
