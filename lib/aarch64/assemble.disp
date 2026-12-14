@@ -1,0 +1,97 @@
+// Compute offsets after instruction selection. Each function has a local label
+// table and a module-wide function table. Keep PCs as words, never unary Nats.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "isa.disp"
+raw open use raw "select.disp"
+raw open use raw "emit.disp"
+
+raw let four := U64.of_nat(4)
+raw let size := {i} => if (i.fst == "Data") { U64.of_nat(raw_len(i.snd)) } else { four }
+
+raw let rec layout := {code, pc, labels} =>
+	if (code.is_nil) { (labels, pc) }
+	else {
+		let i := code.head
+		if (i.fst == "Label") {
+			if (is_stem(raw_assoc_lookup(labels, i.snd))) { t }
+			else { layout(code.tail, pc, cons(pair(i.snd, pc), labels)) }
+		} else { layout(code.tail, U64.add(pc, size(i)), labels) }
+	}
+
+raw let resolve := {pc, labels, fns, i} => {
+	let (tag, a) := i
+	if (tag == "CallFn") {
+		let off := raw_nth(fns, a)
+		if (is_leaf(off)) { t } else { A64.Bl(U64.sub(off, pc)) }
+	} else if (tag == "Branch" || tag == "Address" || tag == "Jump" || tag == "CallLocal") {
+		let target := raw_assoc_lookup(labels, if (tag == "Branch" || tag == "Address") { a.snd } else { a })
+		if (not(is_stem(target))) { t }
+		else {
+			let delta := U64.sub(target.fst, pc)
+			if (tag == "Branch") { A64.BCond(a.fst, delta) }
+			else if (tag == "Address") { A64.Adr(a.fst, delta) }
+			else if (tag == "Jump") { A64.B(delta) } else { A64.Bl(delta) }
+		}
+	} else { i }
+}
+
+raw let rec link := {labels, fns, pc, rev, code} =>
+	if (code.is_nil) { t(rev) }
+	else {
+		let i := code.head
+		if (i.fst == "Label") { link(labels, fns, pc, rev, code.tail) }
+		else {
+			let real := resolve(pc, labels, fns, i)
+			if (is_leaf(real)) { t }
+			else { link(labels, fns, U64.add(pc, size(real)), cons(real, rev), code.tail) }
+		}
+	}
+
+raw let rec sections := {ps, pc, starts, acc} =>
+	if (ps.is_nil) { (raw_rev(starts), raw_rev(acc)) }
+	else {
+		let code := a64_select_fn(starts.is_nil, ps.head)
+		let meta := layout(code, pc, [])
+		if (code.is_nil || is_leaf(meta)) { t }
+		else { sections(ps.tail, meta.snd, cons(pc, starts), cons((meta.fst, pc, code), acc)) }
+	}
+
+raw let rec link_sections := {xs, fns, rev} =>
+	if (xs.is_nil) { raw_rev(rev) }
+	else {
+		let (labels, pc, code) := xs.head
+		let out := link(labels, fns, pc, rev, code)
+		if (not(is_stem(out))) { [] } else { link_sections(xs.tail, fns, out.fst) }
+	}
+
+/// Resolve a trampoline and all its callees to a single list of physical instructions.
+raw a64_link := {tramp, bodies} => {
+	let parts := sections(cons(tramp, bodies), U64.zero, [], [])
+	if (is_leaf(parts)) { [] } else { link_sections(parts.snd, parts.fst.tail, []) }
+}
+
+raw let rec emit_section := {xs, rev} =>
+	if (xs.is_nil) { raw_rev(rev) }
+	else {
+		let i := xs.head
+		let bytes := if (i.fst == "Data") { i.snd } else { a64_emit_instr(i) }
+		if (bytes.is_nil) { [] } else { emit_section(xs.tail, raw_rev_acc(bytes, rev)) }
+	}
+
+/// Resolve one labeled section, keeping instruction addresses in bytes.
+raw a64_resolve := {ops} => {
+	let code := a64_select(ops)
+	let meta := layout(code, U64.zero, [])
+	let linked := link(meta.fst, [], U64.zero, [], code)
+	if (is_leaf(meta) || not(is_stem(linked))) { ([], ([], U64.zero)) }
+	else { (raw_rev(linked.fst), meta) }
+}
+
+/// Assemble a runtime section and return its bytes, labels and total byte length.
+raw a64_assemble := {ops} => {
+	let (code, meta) := a64_resolve(ops)
+	(emit_section(code, []), meta)
+}

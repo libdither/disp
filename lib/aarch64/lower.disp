@@ -1,0 +1,117 @@
+// Scalar XIr uses instruction indices. Turn only branch destinations into
+// labels so instruction selection can still combine adjacent stack operations.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../native/elf64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/lower.disp"
+raw open use raw "isa.disp"
+raw open use raw "select.disp"
+raw open use raw "assemble.disp"
+
+// One four-double register occupies Vd and V(d+16). V0..V3 are scratch,
+// V4..V15 hold slots. Paired loads/stores preserve the original memory order.
+raw let vector_op := {op, d, n, m} => {
+	let hi := d + 16
+	let unary := {f} => [f(d, m), f(hi, m + 16)]
+	let binary := {f} => [f(d, n, m), f(hi, n + 16, m + 16)]
+	match op {
+		0 => unary({a, b} => A64.VOrr(a, b, b)),
+		1 => binary(A64.VAdd),
+		2 => binary(A64.VSub),
+		3 => binary(A64.VMul),
+		4 => binary(A64.VDiv),
+		5 => unary(A64.VSqrt),
+		6 => binary(A64.VEor),
+		7 => binary(A64.VFmla),
+		8 => binary(A64.VFmls),
+		9 => [A64.Dup(d, m), A64.Dup(hi, m)],
+		10 => [A64.VAdd(d, n, m)],
+		11 => [A64.VAddp(d, n, m)],
+		_ => [],
+	}
+}
+
+raw let vector_imm := {op, d, n, m, k} =>
+	if (op == 0 && k == 2) { [A64.VCmge(d, m, n), A64.VCmge(d + 16, m + 16, n + 16)] }
+	else if (op == 1 && k == 1) { [A64.VOrr(d, n + 16, n + 16)] }
+	else { [] }
+
+raw let mask := {d, n} => [
+	A64.FmovX(d, n), A64.UmovHi(10, n), A64.FmovX(11, n + 16), A64.UmovHi(12, n + 16),
+	A64.lsr(d, d, 63), A64.lsr(10, 10, 63), A64.lsr(11, 11, 63), A64.lsr(12, 12, 63),
+	A64.lsl(10, 10, 1), A64.lsl(11, 11, 2), A64.lsl(12, 12, 3),
+	A64.Orr(d, d, 10), A64.Orr(11, 11, 12), A64.Orr(d, d, 11)
+]
+
+raw let transfer := {op, d, base, ix, scale, off} => {
+	let n := a64_reg(base)
+	let once := ix == Reg.RSP && off == 0
+	let addr := if (once) { n } else { 10 }
+	let begin := if (once) { [] } else { a64_address(base, ix, scale, off) }
+	if (op == 2) { begin ++ [A64.LdpQ(d, d + 16, addr)] }
+	else if (op == 3) { begin ++ [A64.StpQ(d, d + 16, addr)] }
+	else if (nat_le(4, op)) { [] }
+	else if (ix != Reg.RSP && scale == 8 && off == 0) {
+		let m := a64_reg(ix)
+		[if (op == 0) { A64.LdrDX(d, n, m) } else { A64.StrDX(d, n, m) }]
+	} else { begin ++ [if (op == 0) { A64.LdrD(d, addr, 0) } else { A64.StrD(d, addr, 0) }] }
+}
+
+raw let xmm := Xmm.code
+raw let word_op := {i} =>
+	match i {
+		Jmp(to) => ElfAsm.EJmp(to),
+		Jcc(cc, to) => ElfAsm.EJcc(cc, to),
+		Nop => t, // Unsupported word IR.
+		MovsdLoad(d, base, off) => ElfAsm.ETarget(transfer(0, xmm(d), base, Reg.RSP, 1, off)),
+		MovsdStore(base, off, d) => ElfAsm.ETarget(transfer(1, xmm(d), base, Reg.RSP, 1, off)),
+		XmmOp(op, d, n) => ElfAsm.ETarget(match op {
+			0 => [A64.FmovReg(xmm(d), xmm(n))],
+			1 => [A64.VEor(xmm(d), xmm(d), xmm(n))],
+			_ => [],
+		}),
+		XmmMemIdx(op, d, base, ix, scale, off) => ElfAsm.ETarget(transfer(op, xmm(d), base, ix, scale, off)),
+		AvxRrr(op, d, n, m) => ElfAsm.ETarget(vector_op(op, xmm(d), xmm(n), xmm(m))),
+		AvxImm(op, d, n, m, k) => ElfAsm.ETarget(vector_imm(op, xmm(d), xmm(n), xmm(m), k)),
+		AvxMisc(op, v, base, off) => ElfAsm.ETarget(match op {
+			0 => mask(a64_reg(base), xmm(v)),
+			2 => transfer(2, xmm(v), base, Reg.RSP, 1, off),
+			3 => transfer(3, xmm(v), base, Reg.RSP, 1, off),
+			_ => [],
+		}),
+		_ => ElfAsm.EIns(i),
+	}
+
+raw let rec targets := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else {
+		let next := match xs.head {
+			Jmp(to) => cons(to, acc),
+			Jcc(_, to) => cons(to, acc),
+			_ => acc,
+		}
+		targets(xs.tail, next)
+	}
+
+raw let rec label := {xs, dests, pc, rev} =>
+	if (xs.is_nil) { raw_rev(rev) }
+	else {
+		let before := if (raw_mem(dests, pc)) { cons(ElfAsm.ELbl(pc), rev) } else { rev }
+		let op := word_op(xs.head)
+		if (is_leaf(op)) { [] } else { label(xs.tail, dests, succ(pc), cons(op, before)) }
+	}
+
+raw let lower_plan := {plan} => {
+	let code := a64_resolve(label(plan, targets(plan, []), 0, [])).fst
+	if (code.is_nil) { [] } else { [A64.mov(9, 0), A64.imm(7, 0), ...code] }
+}
+
+/// X0..X3 are the four arguments, X4 is the linear memory base, X5 its word count.
+/// Reserve spill space at the top of memory for the private stack in X28.
+raw a64_lower_ir :: {body : XIr} -> List(A64) :=> lower_plan(native_word_plan(body))
+
+/// Use twelve integer slots and twelve paired vector slots, with the same entry convention.
+raw a64_lower_ir_regs12 :: {body : XIr} -> List(A64) :=> lower_plan(native_word_plan_regs12([], body))

@@ -1,0 +1,274 @@
+// Select A64 instructions from the labeled register operations shared by the
+// function compiler and the freestanding runtime. No x86 bytes enter this pass.
+// X0 returns the result. X9, X1..X5 pass arguments. X19..X24 hold locals and
+// the context. X28 addresses the arena stack, so SP stays aligned across calls.
+// X10..X17 are scratch. X25 holds the ELF arena for compiled functions.
+// Direct callees save LR in the return-address slot. The runtime saves it at calls.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../enum.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "isa.disp"
+
+raw export Enum.new("ARef", <
+	Label : [Nat], Jump : [Nat], Branch : [Nat, Nat], Address : [Nat, Nat],
+	CallLocal : [Nat], CallFn : [Nat], Data : [List(Nat)]
+>)
+
+raw a64_reg := {r} =>
+	match r {
+		RAX => 0, RCX => 3, RDX => 2, RBX => 19,
+		RSP => 28, RBP => 20, RSI => 1, RDI => 9,
+		R8 => 4, R9 => 5, R10 => 6, R11 => 7,
+		R12 => 21, R13 => 22, R14 => 23, R15 => 24,
+		_ => 32,
+	}
+
+raw let cc := {kind, cond} =>
+	if (kind == "fp") {
+		// FCMP unordered sets V. Signed GT/GE exclude unordered, LT includes it.
+		match cond { A => 12, AE => 10, B => 11, BE => 13, NE => 1, _ => 16 }
+	} else {
+		match cond {
+			E => 0, NE => 1,
+			B => if (kind == "add") { 2 } else { 3 },
+			AE => if (kind == "add") { 3 } else { 2 },
+			A => 8, BE => 9, L => 11, LE => 13, G => 12, GE => 10,
+			_ => 16,
+		}
+	}
+
+raw let rec halfwords := {d, lane, hs, rev} =>
+	if (hs.is_nil) { if (rev.is_nil) { [A64.MovZ(d, 0, u16_zero)] } else { raw_rev(rev) } }
+	else if (hs.head == u16_zero) { halfwords(d, succ(lane), hs.tail, rev) }
+	else {
+		let i := if (rev.is_nil) { A64.MovZ(d, lane, hs.head) } else { A64.MovK(d, lane, hs.head) }
+		halfwords(d, succ(lane), hs.tail, cons(i, rev))
+	}
+
+raw a64_const := {d, w} =>
+	if (w == U64.max) { [A64.MovN(d, 0, u16_zero)] }
+	else if (w.snd == u32_zero && w.fst.snd == u16_zero) { [A64.MovZ(d, 0, w.fst.fst)] }
+	else { halfwords(d, 0, [w.fst.fst, w.fst.snd, w.snd.fst, w.snd.snd], []) }
+
+raw let rec scale8 := {k, q} =>
+	if (nat_lt(k, 8)) { (q, k) } else { scale8(k - 8, succ(q)) }
+
+raw let mem := {wr, byte, d, n, k} => {
+	let (off, rem) := if (byte) { (k, 0) } else { scale8(k, 0) }
+	if (rem != 0 || nat_le(4096, off)) {
+		a64_const(11, U64.of_nat(k)) ++ [A64.AddR(11, n, 11),
+			if (byte) { if (wr) { A64.Strb(d, 11, 0) } else { A64.Ldrb(d, 11, 0) } }
+			else if (wr) { A64.Str(d, 11, 0) } else { A64.Ldr(d, 11, 0) }]
+	} else if (byte) { [if (wr) { A64.Strb(d, n, off) } else { A64.Ldrb(d, n, off) }] }
+	else { [if (wr) { A64.Str(d, n, off) } else { A64.Ldr(d, n, off) }] }
+}
+
+raw let index := {d, n, ix, scale, off} => {
+	let add := if (nat_lt(off, 4096)) { [A64.AddI(d, d, off)] }
+		else { a64_const(12, U64.of_nat(off)) ++ [A64.AddR(d, d, 12)] }
+	if (ix == Reg.RSP) {
+		if (nat_lt(off, 4096)) { [A64.AddI(d, n, off)] }
+		else { a64_const(12, U64.of_nat(off)) ++ [A64.AddR(d, n, 12)] }
+	} else {
+		let m := a64_reg(ix)
+		let initial := if (scale == 1) { [A64.AddR(d, n, m)] }
+			else {
+				let shift := match scale { 2 => 1, 4 => 2, 8 => 3, _ => 64 }
+				[A64.lsl(12, m, shift), A64.AddR(d, n, 12)]
+			}
+		if (off == 0) { initial } else { initial ++ add }
+	}
+}
+
+/// Form the effective address in scratch X10 for vector and floating-point memory operations.
+raw a64_address := {base, ix, scale, off} =>
+	index(10, a64_reg(base), ix, scale, off)
+
+raw let indexed := {wr, byte, d, base, ix, scale, off} => {
+	let n := a64_reg(base)
+	let m := a64_reg(ix)
+	if (ix == Reg.RSP) { mem(wr, byte, a64_reg(d), n, off) }
+	else if (off == 0 && byte && scale == 1) {
+		[if (wr) { A64.StrbX(a64_reg(d), n, m) } else { A64.LdrbX(a64_reg(d), n, m) }]
+	} else if (off == 0 && not(byte) && scale == 8) {
+		[if (wr) { A64.StrX(a64_reg(d), n, m) } else { A64.LdrX(a64_reg(d), n, m) }]
+	} else { index(10, n, ix, scale, 0) ++ mem(wr, byte, a64_reg(d), 10, off) }
+}
+
+raw let alu_imm := {op, d, n, k} =>
+	if (nat_lt(k, 4096)) {
+		[if (op == "add") { A64.AddsI(d, n, k) } else { A64.SubsI(d, n, k) }]
+	} else {
+		a64_const(10, U64.of_nat(k)) ++
+			[if (op == "add") { A64.Adds(d, n, 10) } else { A64.Subs(d, n, 10) }]
+	}
+
+raw let and_imm := {d, k} => {
+	let width := match k { 1 => 1, 3 => 2, 127 => 7, 255 => 8, 2047 => 11, 4095 => 12, _ => 0 }
+	if (width == 0) { a64_const(10, U64.of_nat(k)) ++ [A64.Ands(d, d, 10)] }
+	else { [A64.Ubfm(d, d, 0, nat_pred(width))] }
+}
+
+raw let call := {op} => [A64.Save(30), op, A64.Restore(30)]
+raw let xmm := Xmm.code
+
+// The shared float-to-integer operation returns INT64_MIN for invalid inputs.
+// FCVTZS already saturates negative overflow. HS also catches unordered values.
+raw let truncate := {d, n} => [
+	A64.MovZ(10, 3, U64.shl(U64.of_nat(543), U64.of_nat(5)).fst.fst), // 2^63 as a double
+	A64.FmovD(31, 10), A64.Fcmp(n, 31), A64.Fcvtzs(d, n),
+	A64.MovZ(10, 3, U64.shl(U64.one, U64.of_nat(15)).fst.fst),
+	A64.Csel(d, 10, d, 2)
+]
+
+raw let shift_count := {k} => if (nat_lt(k, 64)) { k } else { U64.low_nat(U64.of_nat(k), 6) }
+
+raw let lower := {i, kind} =>
+	match i {
+		MovImm(d, w) => a64_const(a64_reg(d), w),
+		MovReg(d, n) => [A64.mov(a64_reg(d), a64_reg(n))],
+		Add(d, m) => [A64.Adds(a64_reg(d), a64_reg(d), a64_reg(m))],
+		Sub(d, m) => [A64.Subs(a64_reg(d), a64_reg(d), a64_reg(m))],
+		AddImm32(d, k) => alu_imm("add", a64_reg(d), a64_reg(d), k),
+		SubImm32(d, k) => alu_imm("sub", a64_reg(d), a64_reg(d), k),
+		CmpImm32(n, k) => alu_imm("sub", 31, a64_reg(n), k),
+		Cmp(n, m) => [A64.Subs(31, a64_reg(n), a64_reg(m))],
+		Test(n, m) => [A64.Ands(31, a64_reg(n), a64_reg(m))],
+		TestImm32(n, k) => a64_const(10, U64.of_nat(k)) ++ [A64.Ands(31, a64_reg(n), 10)],
+		AndImm32(d, k) => and_imm(a64_reg(d), k),
+		And(d, m) => [A64.Ands(a64_reg(d), a64_reg(d), a64_reg(m))],
+		Or(d, m) => [A64.Orr(a64_reg(d), a64_reg(d), a64_reg(m))],
+		Xor(d, m) => [if (d == m) { A64.mov(a64_reg(d), 31) } else { A64.Eor(a64_reg(d), a64_reg(d), a64_reg(m)) }],
+		ShlImm(d, k) => [A64.lsl(a64_reg(d), a64_reg(d), shift_count(k))],
+		ShrImm(d, k) => [A64.lsr(a64_reg(d), a64_reg(d), shift_count(k))],
+		ShlCl(d) => [A64.Lslv(a64_reg(d), a64_reg(d), 3)],
+		ShrCl(d) => [A64.Lsrv(a64_reg(d), a64_reg(d), 3)],
+		IMul(d, m) => [A64.Mul(a64_reg(d), a64_reg(d), a64_reg(m))],
+		// The word plan supplies a sign or zero extension. MSUB recovers the remainder.
+		DivU(m) => [A64.Udiv(10, 0, a64_reg(m)), A64.Msub(2, 10, a64_reg(m), 0), A64.mov(0, 10)],
+		IDiv(m) => [A64.Sdiv(10, 0, a64_reg(m)), A64.Msub(2, 10, a64_reg(m), 0), A64.mov(0, 10)],
+		Cqo => [A64.Asr63(2, 0)],
+		CMov(c, d, m) => [A64.Csel(a64_reg(d), a64_reg(m), a64_reg(d), cc(kind, c))],
+		Load(d, n, k) => mem(false, false, a64_reg(d), a64_reg(n), k),
+		Store(n, k, d) => mem(true, false, a64_reg(d), a64_reg(n), k),
+		Load8U(d, n, k) => mem(false, true, a64_reg(d), a64_reg(n), k),
+		Store8(n, k, d) => mem(true, true, a64_reg(d), a64_reg(n), k),
+		Lea(d, n, m, s, k) => index(a64_reg(d), a64_reg(n), m, s, k),
+		LoadIdx(d, n, m, s, k) => indexed(false, false, d, n, m, s, k),
+		StoreIdx(n, m, s, k, d) => indexed(true, false, d, n, m, s, k),
+		Load8UIdx(d, n, m, s, k) => indexed(false, true, d, n, m, s, k),
+		Store8Idx(n, m, s, k, d) => indexed(true, true, d, n, m, s, k),
+		Push(r) => [A64.Save(a64_reg(r))],
+		Pop(r) => [A64.Restore(a64_reg(r))],
+		CallReg(r) => call(A64.Blr(a64_reg(r))),
+		CallMem(n, k) => mem(false, false, 10, a64_reg(n), k) ++ call(A64.Blr(10)),
+		Ret => [A64.Ret],
+		Nop => [A64.Nop],
+		MFence => [A64.DmbIsh],
+		MovqToXmm(d, n) => [A64.FmovD(xmm(d), a64_reg(n))],
+		MovqFromXmm(d, n) => [A64.FmovX(a64_reg(d), xmm(n))],
+		Cvtsi2sd(d, n) => [A64.Scvtf(xmm(d), a64_reg(n))],
+		Cvttsd2si(d, n) => truncate(a64_reg(d), xmm(n)),
+		Addsd(d, m) => [A64.Fadd(xmm(d), xmm(d), xmm(m))],
+		Subsd(d, m) => [A64.Fsub(xmm(d), xmm(d), xmm(m))],
+		Mulsd(d, m) => [A64.Fmul(xmm(d), xmm(d), xmm(m))],
+		Divsd(d, m) => [A64.Fdiv(xmm(d), xmm(d), xmm(m))],
+		Sqrtsd(d, n) => [A64.Fsqrt(xmm(d), xmm(n))],
+		Ucomisd(n, m) => [A64.Fcmp(xmm(n), xmm(m))],
+		_ => [],
+	}
+
+// Combine adjacent saves and restores, and collapse the two shifts that extract
+// the 31-bit child of a packed tree. A label always breaks the window.
+raw let push := {i, rev} =>
+	if (rev.is_nil) { [i] }
+	else {
+		let prev := rev.head
+		let tail := rev.tail
+		if (i.fst == "Save" && prev.fst == "Save") { cons(A64.Save2(i.snd, prev.snd), tail) }
+		else if (i.fst == "Restore" && prev.fst == "Restore" && i.snd != prev.snd) {
+			cons(A64.Restore2(prev.snd, i.snd), tail)
+		} else if (i.fst == "Ubfm") {
+			let (d, n, r, s) := i.snd
+			if (prev.fst == "Ubfm" && d == n && s == 63) {
+				let (pd, pn, pr, ps) := prev.snd
+				if (pd == d && pr == succ(ps) && nat_le(64 - pr, r)) {
+					cons(A64.Ubfm(d, pn, r - (64 - pr), ps), tail)
+				} else { cons(i, rev) }
+			} else if (prev.fst == "Orr" && prev.snd.fst == d && d == n && prev.snd.snd.fst == 31) {
+				cons(A64.Ubfm(d, prev.snd.snd.snd, r, s), tail)
+			} else { cons(i, rev) }
+		} else { cons(i, rev) }
+	}
+
+raw let rec append_ops := {ops, rev} =>
+	if (ops.is_nil) { rev } else { append_ops(ops.tail, push(ops.head, rev)) }
+
+raw let flags_after := {prev, i} => {
+	let tag := i.fst
+	if (tag == "Add" || tag == "AddImm32") { "add" }
+	else if (tag == "Ucomisd") { "fp" }
+	else if (tag == "MovImm" || tag == "MovReg" || tag == "Load" || tag == "CMov" || tag == "Lea") { prev }
+	else { "sub" }
+}
+
+// Both ELF node regions use the same base. Fold only the complete tag-load
+// sequence, including its flag overwrite. Preserve the length in X3.
+raw let arena_load := {rev} =>
+	match rev {
+		[tag, word, pick, cmp, len, alt, base, ...rest] =>
+			if (tag == A64.Ubfm(6, 7, 0, 1) && word == A64.LdrX(7, 6, 0) &&
+				pick == A64.Csel(6, 7, 6, 2) && cmp == A64.Subs(31, 0, 3) &&
+				(len == A64.Ldr(3, 24, 3) || len == A64.mov(3, 23)) && alt == A64.Ldr(7, 24, 2) &&
+				(base == A64.Ldr(6, 24, 1) || base == A64.mov(6, 22))) {
+				[tag, A64.LdrX(7, 25, 0), len, ...rest]
+			} else { rev },
+		_ => rev,
+	}
+
+raw let rec select_go := {fn, xs, kind, rev} =>
+	if (xs.is_nil) { raw_rev(rev) }
+	else {
+		let (tag, a) := xs.head
+		let tail := xs.tail
+		if (tag == "EIns" || tag == "Ins") {
+			let ins := if (fn && a.fst == "Ret") { [A64.Restore(30), A64.Ret] } else { lower(a, kind) }
+			let before := if (fn && a.fst == "CmpImm32" && a.snd == pair(Reg.R10, 3)) { arena_load(rev) } else { rev }
+			let next := if (tail.is_nil) { "" } else { tail.head.fst }
+			let needs_test := (next == "EJcc" || next == "PatchJcc" ||
+				((next == "Ins" || next == "EIns") && tail.head.snd.fst == "CMov")) &&
+				raw_mem(["ShlImm", "ShrImm", "AndImm32", "Xor", "Or"], a.fst)
+			let out := append_ops(ins, before)
+			let after := if (needs_test) { cons(A64.SubsI(31, a64_reg(a.snd.fst), 0), out) } else { out }
+			if (ins.is_nil) { [] } else { select_go(fn, tail, flags_after(kind, a), after) }
+		} else {
+			let ops := match tag {
+				"Lbl" => [ARef.Label(a)],
+				"ELbl" => [ARef.Label(a)],
+				"PatchJmp" => [ARef.Jump(a)],
+				"EJmp" => [ARef.Jump(a)],
+				"PatchJcc" => [ARef.Branch(cc(kind, a.fst), a.snd)],
+				"EJcc" => [ARef.Branch(cc(kind, a.fst), a.snd)],
+				"PatchCall" => if (fn) { [ARef.CallFn(a)] } else { call(ARef.CallFn(a)) },
+				"ECall" => call(ARef.CallLocal(a)),
+				"ELeaLbl" => [ARef.Address(a64_reg(a.fst), a.snd)],
+				"EData" => [ARef.Data(a)],
+				"ETarget" => a,
+				_ => [],
+			}
+			if (ops.is_nil) { [] } else { select_go(fn, tail, "sub", append_ops(ops, rev)) }
+		}
+	}
+
+/// Lower a function or runtime section, keeping local labels distinct from function indices.
+raw a64_select := {ops} => select_go(false, ops, "sub", [])
+
+/// The trampoline receives context and inputs in X9 and X1. Each body starts
+/// with the saved return address just above its ordinary frame and stack args.
+raw a64_select_fn := {entry, ops} => {
+	let rev := if (entry) { [A64.Ldr(25, 9, 1), A64.Save(30)] } else { [A64.Save(30)] }
+	if (ops.is_nil) { [] } else { select_go(true, ops, "sub", rev) }
+}
