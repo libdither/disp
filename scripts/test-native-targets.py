@@ -1,12 +1,15 @@
 #!/usr/bin/env python
-"""Exercise the x86 encoders and run their products without the compiler."""
+"""Exercise the native encoders and run their products without the compiler."""
 import argparse
 from pathlib import Path
+import platform
 import subprocess
 import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
+HOST = platform.machine()
+MACHINE = {"x86_64": 62, "aarch64": 183}[HOST]
 
 
 def expect(name, actual, expected):
@@ -19,6 +22,8 @@ def exercise(folder):
         path = folder / "out" / name
         with path.open("rb") as data:
             expect(name, data.read(4), b"\x7fELF")
+            data.seek(18)
+            expect(name, int.from_bytes(data.read(2), "little"), MACHINE)
         path.chmod(0o700)
         start = time.monotonic()
         proc = subprocess.run([path, *args], env={}, cwd=folder, capture_output=True,
@@ -26,7 +31,7 @@ def exercise(folder):
         print(f"{name} {time.monotonic() - start:.3f}s, {len(proc.stdout)} bytes", flush=True)
         return proc.stdout
 
-    expect("avx", run("avx").strip(), b"520")
+    expect("vector", run("vector").strip(), b"520")
     expect("input", run("input", stdin=b"hello disp!\n"), b"HELLO DISP!\n")
     n, total = map(int, run("threads").split())
     if not 1 <= n <= 8:
@@ -75,7 +80,7 @@ if __name__ == "__main__":
         (folder / "out").mkdir()
         start = time.monotonic()
         subprocess.run([args.compiler.resolve(), "run", "--raw", "--allow-write=out",
-                        ROOT / "test/x86/programs.disp"], env={"DISP_ROOT": str(ROOT)},
+                        ROOT / "test/native/programs.disp", "--", HOST], env={"DISP_ROOT": str(ROOT)},
                        cwd=folder, check=True, timeout=1200)
         print(f"emitted programs in {time.monotonic() - start:.2f}s")
         exercise(folder)
