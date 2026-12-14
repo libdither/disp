@@ -6,8 +6,8 @@
   tree-calculus program `T(v) -> Bool | Eff(Bool)` with 5 wait-closure formers (`Eq`, `Sigma`,
   `Pi`, `Universe`, `W`, only the last 3 performing floor effects) — and the master modular
   soundness contract (`B_SPEC`) over `KernelTree.t_check_eff`, `KernelTree.t_B`
-  (`check_module_eff`), and the 5 independently composable effect handlers (`h_pure`, `h_pi`,
-  `h_univ`, `h_ind`, `h_w` over `h_fail`).
+  (`check_module_eff`), and the independently composable effect handlers (`h_pure`, `h_pi`,
+  `h_univ`, `h_ind`, `h_w`, `h_w_data` over `h_fail`).
 *)
 
 From DispCore Require Import Tree KernelTree.
@@ -108,11 +108,16 @@ Inductive ValidStack : Tree -> Prop :=
   | VSPi   : forall h h', ValidStack h -> EvalsTo KernelTree.t_h_pi   h h' -> ValidStack h'
   | VSUniv : forall h h', ValidStack h -> EvalsTo KernelTree.t_h_univ h h' -> ValidStack h'
   | VSInd  : forall h h', ValidStack h -> EvalsTo KernelTree.t_h_ind  h h' -> ValidStack h'
-  | VSW    : forall h h', ValidStack h -> EvalsTo KernelTree.t_h_w    h h' -> ValidStack h'.
+  | VSW    : forall h h', ValidStack h -> EvalsTo KernelTree.t_h_w    h h' -> ValidStack h'
+  | VSWData : forall h h', ValidStack h -> EvalsTo KernelTree.t_h_w_data h h' -> ValidStack h'.
 
 (* ================================================================ *)
 (* Master Modular Soundness Specification (`B_SPEC`)                *)
 (* ================================================================ *)
+
+Definition StackLe (h k : Tree) : Prop :=
+  forall T v pf, EvalsTo4 KernelTree.t_check_eff h T v pf tTrue ->
+    EvalsTo4 KernelTree.t_check_eff k T v pf tTrue.
 
 Module Type B_SPEC.
   Parameter b_as_identity :
@@ -124,6 +129,7 @@ Module Type B_SPEC.
     ValidStack KernelTree.t_H_PURE /\
     ValidStack KernelTree.t_H_BASE /\
     ValidStack KernelTree.t_H_IND /\
+    ValidStack KernelTree.t_H_ELIM /\
     ValidStack KernelTree.t_H_FULL /\
     (forall row h, EvalsTo KernelTree.t_stack_of_row row h -> ValidStack h).
 
@@ -166,15 +172,11 @@ Module Type B_SPEC.
       ~ EvalsTo4 KernelTree.t_check_eff h T v (tEffPure x) tTrue.
 
   Parameter stack_monotone :
-    (forall T v pf,
-      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_PURE T v pf tTrue ->
-      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_BASE T v pf tTrue) /\
-    (forall T v pf,
-      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_BASE T v pf tTrue ->
-      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_IND T v pf tTrue) /\
-    (forall T v pf,
-      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_IND T v pf tTrue ->
-      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_FULL T v pf tTrue).
+    StackLe KernelTree.t_H_PURE KernelTree.t_H_BASE /\
+    StackLe KernelTree.t_H_BASE KernelTree.t_H_IND /\
+    StackLe KernelTree.t_H_IND KernelTree.t_H_FULL /\
+    StackLe KernelTree.t_H_BASE KernelTree.t_H_ELIM /\
+    StackLe KernelTree.t_H_ELIM KernelTree.t_H_FULL.
 
   Parameter check_module_eff_sound :
     forall h entries proofs,

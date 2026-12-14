@@ -48,6 +48,21 @@ Rocq models. There is one checker and one representation to audit.
 | W, WF, WRec, WSub | Well-founded tree, child map, recursion barrier and descent |
 | Memo | An evaluated call with a symbolic result |
 
+`Ty.assume_val` resolves the type once. Each rule in `Assume.run` records
+one kind of fact or forwards the request. For example, applying a function
+whose result is a W-tree establishes a typing. The W rule records it, so the
+function rule needs no knowledge of W. The final predicate rule can leave
+the environment unchanged.
+
+In [Lean](core/lean/Model.lean) and [Rocq](core/rocq/Model.v), `SoundAssume`
+says a justified typing preserves the entire environment invariant. Each
+rule takes any fallback with this property and proves the same property
+for the result. Applying the lemmas in order proves `assume_run_sound`.
+The tag encoding, semantics and physical lists remain shared. A row selects
+which proof operations may use those facts. The extension checker passes
+its already resolved type to the same rules. When the type belongs to an
+extension, the proof shows that core rules leave its facts alone.
+
 `PiOp.App` carries the selected domain and family. The checker resolves the
 function and looks for this exact signature among its `LPi` facts. Extending
 the context with another signature for the same tree preserves the original
@@ -76,8 +91,8 @@ contains the complete dependency certificate and a list of zero-based entry
 indices. The native loader constructs the entries and edges. Only proof proposals come
 from the synthesizer or an explicit proof script.
 
-1. Validate the row against Pi, Univ, Ind and W. For each edge check that the
-   dependency row is a subset of the importing row.
+1. Validate the row against Pi, Univ, Ind, W and WData. A dependency needs
+   a subset of the importing row. W includes WData in either order.
 2. Recursively check the dependency with the same root state on every path.
    Currying the state first makes `mod_walk(t)` identical to `check_mod`.
    A warm evaluator can reuse this key in a diamond. Eviction causes replay.
@@ -122,6 +137,36 @@ They erase extension assumptions with `strip_ext_env` before core delegation.
 A classical witness cannot be imported as a core fact by claiming a stronger
 row or by placing a foreign operation in a core proof.
 
+### Recursion through ordinary functions
+
+`H_ELIM` combines the base stack with `Cap.WData`. It accepts formation,
+constructors and already typed W-trees. It rejects raw induction, W unpacking
+and recursive calls that depend on descent facts. Full W and data-only W
+share a single step function and evaluate a goal once.
+
+[The library](lib/theories/elim.disp) supplies two ordinary programs.
+`TreeRec(P)` gives each branch delayed results for its children, so a
+branch can skip either one. `WRec(A, B, P)` gives the step a function from
+child positions to results. Both specialize to the supplied result family
+`P`, which can depend on the input.
+
+[The executable example](lib/theories/elim.test.disp) checks three pieces.
+
+1. Prove the desired recursor signature using tree induction or W induction.
+2. Check a client under `ROW_ELIM` with the recursor as a function argument.
+   Its proof uses ordinary function application, with no recursion guards.
+3. In a module with both capabilities, import the two checked signatures
+   and apply the client to the recursor. Removing either signature makes
+   replay of the example fail.
+
+Both proof systems establish `H_BASE ⊆ H_ELIM ⊆ H_FULL`. Here inclusion
+means the same proof tree succeeds under the larger stack. The plain tree
+client can use `ROW_BASE` and link under `ROW_IND`. The W example uses
+`ROW_ELIM` and links under `ROW_FULL`.
+
+The linked program still relies on induction to justify the implementation.
+No new primitive or exemption from dependency checking is needed.
+
 ## 4. Verification boundary
 
 The [Lean proofs](core/lean/Proofs.lean) and [Rocq proofs](core/rocq/Proofs.v)
@@ -145,14 +190,14 @@ arena and compiler remain outside the formal proof.
 Physical lines, including comments and blank lines, from `wc -l` on the four
 reference sources. These counts exclude proof scripts, search and the loader.
 
-| Source | Before | After |
-| --- | ---: | ---: |
-| primitives.disp | 79 | 79 |
-| eff.disp | 175 | 175 |
-| sym_machine.disp | 483 | 482 |
-| kernel.disp | 493 | 569 |
-| **Total** | **1,230** | **1,305** |
-| Optional power_kernels.disp | 608 | 600 |
+| Source | Before checked imports | Checked imports | With eliminators |
+| --- | ---: | ---: | ---: |
+| primitives.disp | 79 | 79 | 79 |
+| eff.disp | 175 | 175 | 175 |
+| sym_machine.disp | 483 | 482 | 482 |
+| kernel.disp | 493 | 569 | 611 |
+| **Total** | **1,230** | **1,305** | **1,347** |
+| Optional power_kernels.disp | 608 | 600 | 600 |
 
 The native bootstrap builds a standalone compiler with
 `./scripts/bootstrap.sh --verify-fixpoint`. The Rust bootstrapper emits Stage 1.
@@ -189,6 +234,8 @@ the search result before replay. It passes the certificate through an IO
 continuation so the collector can reclaim search temporaries. A second
 boundary after replay releases checker temporaries. Standalone callers and
 the IO loader use the same verifier and diagnostic path.
+
+### Checked import measurements before the eliminator changes
 
 Each timing below starts a fresh native process and includes startup.
 Both revisions ran the same 86 core cases, adapted to the checker arity

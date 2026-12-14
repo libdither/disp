@@ -173,10 +173,10 @@ ext_assume := {env, tv0, u} =>
 		if let Val.VSym(x) = tv {
 			if (is_stem(env_lookup_tagged(env.facts, EXT_L_UNIV, x))) {
 				env.push_fact(pair(EXT_L_ABS, pair(u, x)))
-			} else { Ty.assume(env, tv, u) }
+			} else { Assume.run(env, tv, v_sym(u), Assume.pred) }
 		}
 		else if (is_ext_self_univ(env, tv)) { env.push_fact(pair(EXT_L_UNIV, pair(u, tv))) }
-		else { Ty.assume(env, tv, u) }
+		else { Assume.run(env, tv, v_sym(u), Assume.pred) }
 	}
 
 /// Dependent type-family closure `(A : U) ∧ (∀ u : A, fam(u) : U)` inside `eff_engine`

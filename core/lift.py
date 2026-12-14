@@ -119,7 +119,7 @@ class Evaluator:
             return known
         if v.tag == "fn":
             stage, args = v.args
-        elif handler and v.closed and v.key in self.registry:
+        elif v.closed and v.key in self.registry:
             d, args = self.registry[v.key]
             stage = d.stages[len(args)]
         else:
@@ -177,7 +177,8 @@ class Evaluator:
                     raise ValueError("recursive call without an induction hypothesis")
             elif f.key in self.registry:
                 d, args = self.registry[f.key]
-                if not d.ctor or not constructor(x):
+                # A constant combinator must stay reducible when used as data.
+                if not constant(f) and (not d.ctor or not constructor(x)):
                     stage = d.stages[len(args)]
                     if not (stage.go or stage.handler) or self.witness(x, stage.handler):
                         return self.advance(stage, args, x)
@@ -269,7 +270,7 @@ def definitions(export):
     explicit = {"tree_eq": (["a", "b"], 0), "stack_caps": (["row"], 0), "stack_of_row": (["row"], None)}
     for key in "proj_pure proj_pi proj_univ proj_ind proj_w".split():
         explicit[key] = (["op"], None)
-    handlers = "h_fail H_PURE H_BASE H_IND H_FULL".split()
+    handlers = "h_fail H_PURE H_BASE H_IND H_FULL H_ELIM".split()
     excluded = INLINE | SKIP
     if export.ext:
         handlers += ["h_ext_core", *(k for k in export.defs if k.startswith("H_"))]

@@ -948,10 +948,4 @@ raw cli_main_with_pins := {pins} => {
 	}
 }
 
-raw cli_main_pinned := {nat_cme, nat_full, nat_ind, nat_base, nat_pure} =>
-	cli_main_with_pins(pair(
-		[nat_cme],
-		[pair(nat_full, H_FULL), pair(nat_ind, H_IND), pair(nat_base, H_BASE), pair(nat_pure, H_PURE)]
-	))
-
 raw cli_main := cli_main_with_pins(pair([], []))

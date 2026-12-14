@@ -1,6 +1,6 @@
 // Disp Verified Algebraic-Effect Core Kernel (`core/kernel.disp`)
 // Callable types + 3 floor effects (`TyOp`) + 5 standalone proof effects
-// (`PureOp + PiOp + UnivOp + IndOp + WOp = ProofOp`) + 5 prism-lifted handlers.
+// (`PureOp + PiOp + UnivOp + IndOp + WOp = ProofOp`) with prism-lifted handlers.
 // Soundness: `eff_pure(_)` never closes a branch.
 
 open use raw "primitives.disp"
@@ -45,7 +45,7 @@ Bool  := {v} => triage(true, is_leaf, {_l, _r} => false, v)
 Tree  := Any
 
 // --- 2. Capability Rows, Frames & Open Scoped Proof Effects ---
-export Enum.new("Cap", < Pi, Univ, Ind, W >)
+export Enum.new("Cap", < Pi, Univ, Ind, W, WData >)
 export Record.new("Frame", { ctx : Ctx, goal : Goal, op : Tree, k : Tree })
 
 rec row_has := {row, cap} =>
@@ -59,6 +59,7 @@ ROW_PURE := nil
 ROW_BASE := [Cap.Pi, Cap.Univ]
 ROW_IND  := [Cap.Pi, Cap.Univ, Cap.Ind]
 ROW_FULL := [Cap.Pi, Cap.Univ, Cap.Ind, Cap.W]
+ROW_ELIM := [Cap.Pi, Cap.Univ, Cap.WData]
 
 export Effect.idx("PureOp", <
 	Check    : { steps : Nat } -> Tree                         // close/decompose Eq, Sigma, or raw predicate
@@ -129,31 +130,64 @@ impl Ty {
 				check_eq_go(empty_env, hd, v_conc(Univ_h)) == EQ_NO &&
 				check_eq_go(empty_env, hd, v_conc(W_h)) == EQ_NO
 			})))
+}
 
-	assume_val := {env, tv0, vv} =>
+/// Pass a resolved (environment, type, value) to the first rule that recognizes it.
+impl Assume {
+	pred := {req} => {
+		let (env, tv, vv) := req
+		if (Ty.is_pred(tv)) {
+			if (v_k_shaped(tv) && v_right(tv) == v_false) { env.with_pruned(true) }
+			else if (v_k_shaped(tv) && v_right(tv) == v_true) { env }
+			else { env.push_pred(vv, tv) }
+		} else { env }
+	}
+
+	eq := {go, req} => {
+		let (env, tv, vv) := req
+		if let Stem((a, b)) = Ty.wait_pair(env, Eq_h, tv) {
+			let env1 := assume_eq_pair(env, a, b)
+			if let Val.VSym(u) = vv { env1.push_subst(u, v_leaf) } else { env1 }
+		} else { go(req) }
+	}
+
+	sigma := {go, req} => {
+		let (env, tv, vv) := req
+		if let Stem((A, fam)) = Ty.wait_pair(env, Sigma_h, tv) { env.push_fact(Layer.LSigma(vv, A, fam)) }
+		else { go(req) }
+	}
+
+	pi := {go, req} => {
+		let (env, tv, vv) := req
+		if let Stem((A, fam)) = Ty.wait_pair(env, Pi_h, tv) { env.push_fact(Layer.LPi(vv, A, fam)) }
+		else { go(req) }
+	}
+
+	univ := {go, req} => {
+		let (env, tv, vv) := req
+		if let Val.VSym(x) = tv {
+			if let Val.VSym(u) = vv {
+				if (is_stem(Env.univ(env, tv))) { env.push_fact(Layer.LAbs(u, x)) } else { go(req) }
+			} else { go(req) }
+		} else if let Stem(k) = Ty.univ_level(env, tv) { env.push_fact(Layer.LUniv(vv, k)) }
+		else { go(req) }
+	}
+
+	w := {go, req} => {
+		let (env, tv, vv) := req
+		if let Stem((A, B)) = Ty.wait_pair(env, W_h, tv) { env.push_fact(Layer.LW(vv, A, B)) }
+		else { go(req) }
+	}
+
+	/// The core and extensions supply a resolved type and a fallback.
+	run := {env, tv, vv, go} =>
+		Assume.pi(Assume.eq(Assume.sigma(Assume.univ(Assume.w(go)))), pair(env, pair(tv, vv)))
+}
+
+impl Ty {
+	assume_val := {env, tv, vv} =>
 		if (env_pruned(env)) { env }
-		else {
-			let tv := Env.resolve(env, tv0)
-			if let Val.VSym(x) = tv {
-				if let Val.VSym(u) = vv {
-					if (is_stem(Env.univ(env, tv))) { env.push_fact(Layer.LAbs(u, x)) } else { env }
-				} else { env }
-			}
-			else if let Stem((a, b)) = Ty.wait_pair(env, Eq_h, tv) {
-				let env1 := assume_eq_pair(env, a, b)
-				if let Val.VSym(u) = vv { env1.push_subst(u, v_leaf) } else { env1 }
-			}
-			else if let Stem((A, fam)) = Ty.wait_pair(env, Sigma_h, tv) { env.push_fact(Layer.LSigma(vv, A, fam)) }
-			else if let Stem((A, fam)) = Ty.wait_pair(env, Pi_h, tv)    { env.push_fact(Layer.LPi(vv, A, fam)) }
-			else if let Stem(k)        = Ty.univ_level(env, tv)         { env.push_fact(Layer.LUniv(vv, k)) }
-			else if let Stem((A, B))   = Ty.wait_pair(env, W_h, tv)     { env.push_fact(Layer.LW(vv, A, B)) }
-			else if (Ty.is_pred(tv)) {
-				if (v_k_shaped(tv) && v_right(tv) == v_false) { env.with_pruned(true) }
-				else if (v_k_shaped(tv) && v_right(tv) == v_true) { env }
-				else { env.push_pred(vv, tv) }
-			}
-			else { env }
-		}
+		else { Assume.run(env, Env.resolve(env, tv), vv, Assume.pred) }
 
 	assume := {env, tv0, u} => Ty.assume_val(env, tv0, v_sym(u))
 
@@ -354,8 +388,8 @@ impl Ops {
 		}
 	}
 
-	/// Handler 5 (`h_w`): `WOp` — floor effect `TyOp.InW` (well-founded W-types & W-induction)
-	w_step := {go, frame} => {
+	/// Both W handlers share data rules. Only induction can create or use descent facts.
+	w_step := {go, induction, frame} => {
 		let (ctx, goal, op, k) := frame
 		match op {
 			WOp.Check(steps, lvl) => if let Stem((tv, vv)) = eval_goal(ctx.env, goal, steps) {
@@ -373,7 +407,7 @@ impl Ops {
 						} else { false }
 					} else { false }
 				} else if (is_fix_val(vv)) {
-					if let Stem((A, fam)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
+					induction && if let Stem((A, fam)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
 						let Ar := Env.resolve(ctx.env, A)
 						if let Stem((_wA, B)) = Ty.wait_pair(ctx.env, W_h, Ar) {
 							let u := ctx.next
@@ -383,14 +417,14 @@ impl Ops {
 					} else { false }
 				} else { Ops.univ_of(go, ctx, k, W_h, tv, vv) }
 			} else { false },
-			WOp.Unpack(u) =>
+			WOp.Unpack(u) => induction &&
 				if let Stem((A, B)) = Env.w(ctx.env, v_sym(u)) {
 					let u1 := ctx.next
 					let u2 := succ(u1)
 					let env1 := Ty.assume(ctx.env, A, u1).push_fact(Layer.LWF(u2, u, v_sym(u1), Sig.new(A, B)))
 					go(Req.new(Ctx.new(env1.push_subst(u, v_fork(v_sym(u1), v_sym(u2))), succ(u2)), goal, k))
 				} else { false },
-			WOp.App(f0, x0, steps, pf_x) => {
+			WOp.App(f0, x0, steps, pf_x) => induction && {
 				let f := Env.resolve(ctx.env, f0)
 				let x := Env.resolve(ctx.env, x0)
 				if let Stem(((A, fam), (parent, B))) = Env.wrec(ctx.env, f) {
@@ -431,21 +465,24 @@ h_pure  := {h, go, frame} => handle_prism(proj_pure, Ops.pure_step, h, go, frame
 h_pi    := {h, go, frame} => handle_prism(proj_pi,   Ops.pi_step,   h, go, frame)
 h_univ  := {h, go, frame} => handle_prism(proj_univ, Ops.univ_step, h, go, frame)
 h_ind   := {h, go, frame} => handle_prism(proj_ind,  Ops.ind_step,  h, go, frame)
-h_w     := {h, go, frame} => handle_prism(proj_w,    Ops.w_step,    h, go, frame)
+h_w     := {h, go, frame} => handle_prism(proj_w, {g, f} => Ops.w_step(g, true, f), h, go, frame)
+h_w_data := {h, go, frame} => handle_prism(proj_w, {g, f} => Ops.w_step(g, false, f), h, go, frame)
 
 H_PURE := h_pure(h_fail)
 H_BASE := h_pure(h_pi(h_univ(h_fail)))
 H_IND  := h_pure(h_pi(h_univ(h_ind(h_fail))))
+H_ELIM := h_pure(h_pi(h_univ(h_w_data(h_fail))))
 H_FULL := h_pure(h_pi(h_univ(h_ind(h_w(h_fail)))))
 
 rec stack_caps := {row} =>
 	match row {
 		Leaf => h_fail,
 		Fork(cap, rest) => match cap {
-			Cap.Pi   => h_pi(stack_caps(rest)),
-			Cap.Univ => h_univ(stack_caps(rest)),
-			Cap.Ind  => h_ind(stack_caps(rest)),
-			Cap.W    => h_w(stack_caps(rest)),
+			Cap.Pi    => h_pi(stack_caps(rest)),
+			Cap.Univ  => h_univ(stack_caps(rest)),
+			Cap.Ind   => h_ind(stack_caps(rest)),
+			Cap.W     => h_w(stack_caps(rest)),
+			Cap.WData => if (row_has(rest, Cap.W)) { stack_caps(rest) } else { h_w_data(stack_caps(rest)) },
 			_        => stack_caps(rest),
 		},
 		_ => h_fail,
@@ -503,17 +540,22 @@ export Record.new("Mod", { row : Tree, imports : Tree, entries : Tree, proofs : 
 rec row_subset := {row, allowed} =>
 	match row {
 		Leaf => true,
-		Fork(cap, rest) => row_has(allowed, cap) && row_subset(rest, allowed),
+		Fork(cap, rest) =>
+			(row_has(allowed, cap) || (cap == Cap.WData && row_has(allowed, Cap.W))) && row_subset(rest, allowed),
 		_ => false,
 	}
 
 /// Use the same five disjoint prisms as stack_of_row. No user handler is executable here.
 module_handler := {row, go, frame} => {
 	let op := Frame.op(frame)
-	if (row != ROW_FULL && ((is_stem(proj_pi(op)) && not(row_has(row, Cap.Pi))) ||
+	if (row == ROW_FULL) { H_FULL(go, frame) }
+	else if let Stem(wop) = proj_w(op) {
+		let raw_w := row_has(row, Cap.W)
+		(raw_w || row_has(row, Cap.WData)) && Ops.w_step(go, raw_w, Frame.with_op(frame, wop))
+	}
+	else if ((is_stem(proj_pi(op)) && not(row_has(row, Cap.Pi))) ||
 		(is_stem(proj_univ(op)) && not(row_has(row, Cap.Univ))) ||
-		(is_stem(proj_ind(op)) && not(row_has(row, Cap.Ind))) ||
-		(is_stem(proj_w(op)) && not(row_has(row, Cap.W))))) { false }
+		(is_stem(proj_ind(op)) && not(row_has(row, Cap.Ind)))) { false }
 	else { H_FULL(go, frame) }
 }
 

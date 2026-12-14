@@ -168,7 +168,7 @@ raw let rec seal_exports := {facts, cert} =>
 	}
 
 raw let cli_resolve_pinned_stack := {st, alt_stacks} =>
-	if (st == H_FULL || st == H_IND || st == H_BASE || st == H_PURE) { t(st) }
+	if (st == H_FULL || st == H_IND || st == H_ELIM || st == H_BASE || st == H_PURE) { t(st) }
 	else { raw_assoc_lookup(alt_stacks, st) }
 
 raw let rec cli_pure_proofs := {fuel, xs} =>
@@ -202,6 +202,7 @@ raw let prepare_batch := {batch, next_st, pins} => {
 			} else {
 				let row := if (is_stem(srow)) { srow.fst }
 					else if (shs.fst == H_IND) { ROW_IND }
+					else if (shs.fst == H_ELIM) { ROW_ELIM }
 					else if (shs.fst == H_BASE) { ROW_BASE }
 					else if (shs.fst == H_PURE) { [] } else { ROW_FULL }
 				let stack_opt := if (is_stem(srow)) { t(stack_of_row(row)) } else { cli_resolve_pinned_stack(shs.fst, alt_stacks) }
@@ -230,7 +231,7 @@ raw let prepare_batch := {batch, next_st, pins} => {
 }
 
 /// Verify a `NeedVerify` batch with the pinned `check_mod` or standalone `check_module_eff`
-/// and pinned handler stacks (`H_PURE`, `H_BASE`, `H_IND`, `H_FULL`, or `stack_of_row(row)`).
+/// and pinned handler stacks (`H_PURE`, `H_BASE`, `H_IND`, `H_ELIM`, `H_FULL`, or `stack_of_row(row)`).
 raw cli_verify_batch_with_pins := {batch, next_st, pins} =>
 	finish_batch(prepare_batch(batch, next_st, pins))
 
