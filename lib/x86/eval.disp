@@ -533,6 +533,7 @@ raw x86_decode_instr :: {pc : Nat, instr : XInstr} -> XAlu -> XState -> Pair(Boo
 			},
 		Nop => x86_advance(next_pc),
 		MFence => x86_advance(next_pc),
+		Pause => x86_advance(next_pc),
 		Lea(dst, base, idx, scale, disp) => {
 			let sdst := x86_set_at(Reg.code(dst))
 			let gbase := x86_get_at(Reg.code(base))

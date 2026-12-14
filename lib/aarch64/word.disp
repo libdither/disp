@@ -1,13 +1,18 @@
 // Compile the same word and vector IR as the x86 surface.
 raw open use raw "../prelude.disp"
+raw open use raw "isa.disp"
 raw open use raw "lower.disp"
 raw open use raw "emit.disp"
 raw open use raw "elf64.disp"
 
 raw let compile := {body} => a64_emit(a64_lower_ir_regs12(body))
 
+// A CPU hint cannot run a descheduled peer. Only Linux workers use sched_yield.
+raw let sched_yield := [A64.mov(10, 0), A64.imm(8, 124), A64.Svc, A64.mov(0, 10)]
+raw let compile_worker := {body} => a64_emit(a64_lower_ir_regs12_with_pause(sched_yield, body))
+
 raw a64_elf_u64 := {body, mb} => a64_emit_elf64_mem_u64(compile(body), mb)
 raw a64_elf_out := {body, mb} => a64_emit_elf64_mem_out(compile(body), mb)
 raw a64_elf_stdin := {body, mb} => a64_emit_elf64_mem_stdin(compile(body), mb)
 raw a64_elf_par := {setup, worker, finish, mb, limit} =>
-	a64_emit_elf64_mem_par(compile(setup), compile(worker), compile(finish), mb, limit)
+	a64_emit_elf64_mem_par(compile(setup), compile_worker(worker), compile(finish), mb, limit)

@@ -133,6 +133,7 @@ raw a64_decode_word := {a, b, c, op} => {
 	else if (op == 213 && [a, b, c] == [191, 59, 3]) { A64.DmbIsh }
 	else if (op == 213 && [a, b, c] == [223, 63, 3]) { A64.Isb }
 	else if (op == 213 && [a, b, c] == [31, 32, 3]) { A64.Nop }
+	else if (op == 213 && [a, b, c] == [63, 32, 3]) { A64.Yield }
 	else if (op == 213 && [a, b, c] == [64 + d, 224, 59]) { A64.Counter(d) }
 	else {
 		let n := range(w, 5, 5)

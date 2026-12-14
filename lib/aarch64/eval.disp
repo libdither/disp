@@ -170,6 +170,7 @@ raw a64_step :: {s : AState, i : A64} -> AResult :=> {
 		Cbnz(n, off) => if (x(n) != U64.zero) { goto(s, jump(off)) } else { advance(s) },
 		Ret => if (x(30) == U64.max) { AResult.Done(s) } else { goto(s, x(30)) },
 		DmbIsh => advance(s),
+		Yield => advance(s),
 		Nop => advance(s),
 		_ => AResult.Unsupported,
 	}

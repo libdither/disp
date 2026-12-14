@@ -61,10 +61,11 @@ raw let transfer := {op, d, base, ix, scale, off} => {
 }
 
 raw let xmm := Xmm.code
-raw let word_op := {i} =>
+raw let word_op := {pause, i} =>
 	match i {
 		Jmp(to) => ElfAsm.EJmp(to),
 		Jcc(cc, to) => ElfAsm.EJcc(cc, to),
+		Pause => ElfAsm.ETarget(pause),
 		Nop => t, // Unsupported word IR.
 		MovsdLoad(d, base, off) => ElfAsm.ETarget(transfer(0, xmm(d), base, Reg.RSP, 1, off)),
 		MovsdStore(base, off, d) => ElfAsm.ETarget(transfer(1, xmm(d), base, Reg.RSP, 1, off)),
@@ -103,23 +104,26 @@ raw let rec targets := {xs, acc} =>
 		targets(xs.tail, next)
 	}
 
-raw let rec label := {xs, dests, pc, rev} =>
+raw let rec label := {select, xs, dests, pc, rev} =>
 	if (xs.is_nil) { raw_rev(rev) }
 	else {
 		let hit := not(dests.is_nil) && dests.head == pc
 		let before := if (hit) { cons(ElfAsm.ELbl(pc), rev) } else { rev }
-		let op := word_op(xs.head)
-		if (is_leaf(op)) { [] } else { label(xs.tail, if (hit) { dests.tail } else { dests }, succ(pc), cons(op, before)) }
+		let op := select(xs.head)
+		if (is_leaf(op)) { [] } else { label(select, xs.tail, if (hit) { dests.tail } else { dests }, succ(pc), cons(op, before)) }
 	}
 
-raw let lower_plan := {plan} => {
-	let code := a64_resolve(label(plan, targets(plan, []), 0, [])).fst
+raw let lower_plan := {pause, plan} => {
+	let code := a64_resolve(label(word_op(pause), plan, targets(plan, []), 0, [])).fst
 	if (code.is_nil) { [] } else { [A64.mov(9, 0), A64.imm(7, 0), ...code] }
 }
 
 /// X0..X3 are the four arguments, X4 is the linear memory base, X5 its word count.
 /// Reserve spill space at the top of memory for the private stack in X28.
-raw a64_lower_ir :: {body : XIr} -> List(A64) :=> lower_plan(native_word_plan(body))
+raw a64_lower_ir :: {body : XIr} -> List(A64) :=> lower_plan([A64.Yield], native_word_plan(body))
+
+/// Choose a waiting sequence before resolving jumps across a barrier.
+raw a64_lower_ir_regs12_with_pause := {pause, body} => lower_plan(pause, native_word_plan_regs12([], body))
 
 /// Use twelve integer slots and twelve paired vector slots, with the same entry convention.
-raw a64_lower_ir_regs12 :: {body : XIr} -> List(A64) :=> lower_plan(native_word_plan_regs12([], body))
+raw a64_lower_ir_regs12 :: XIr -> List(A64) := a64_lower_ir_regs12_with_pause([A64.Yield])

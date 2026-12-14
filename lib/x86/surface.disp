@@ -380,6 +380,7 @@ raw divmod_u := {q_slot, r_slot, num_slot, den_slot} => {
 }
 
 raw let fence := XIr.RawAsm([XInstr.MFence])
+raw let pause := XIr.RawAsm([XInstr.Pause])
 
 /// Publish all writes before advancing the local epoch. Read the next phase's
 /// data only after observing every worker's epoch at `flag_base + tid*8`.
@@ -389,7 +390,7 @@ raw thread_barrier := {flag_base, tid_slot, nthreads_slot, gen_slot, tmp_slot} =
 	st(add(flag_base, shl(XIr.Var(tid_slot), k(3))), XIr.Var(gen_slot)),
 	set(tmp_slot, k(0)),
 	while_(ltu(XIr.Var(tmp_slot), XIr.Var(nthreads_slot)), seq([
-		while_(ltu(ld(add(flag_base, shl(XIr.Var(tmp_slot), k(3)))), XIr.Var(gen_slot)), k(0)),
+		while_(ltu(ld(add(flag_base, shl(XIr.Var(tmp_slot), k(3)))), XIr.Var(gen_slot)), pause),
 		set(tmp_slot, add(XIr.Var(tmp_slot), k(1)))
 	])),
 	fence

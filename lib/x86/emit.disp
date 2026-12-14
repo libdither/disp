@@ -103,6 +103,7 @@ raw x86_instr_len :: {instr : XInstr} -> Nat :=>
 		Ret               => 1,
 		Nop               => 1,
 		MFence            => 3,
+		Pause             => 2,
 		Lea(_, _, _, _, _)     => 8,
 		CMov(_, _, _)          => 4,
 		LoadIdx(_, _, _, _, _) => 8,
@@ -356,6 +357,7 @@ raw x86_emit_instr :: {offs : List(Nat), cur_off : Nat, instr : XInstr} -> List(
 		Ret => [195], // 0xC3
 		Nop => [144], // 0x90
 		MFence => [15, 174, 240],
+		Pause => [243, 144],
 		Lea(dst, base, idx, scale, disp) => emit_sib_op(141, dst, base, idx, (scale, disp)), // 0x8D
 		CMov(cc, dst, src) => [
 			x86_rex(true, Reg.is_ext(dst), false, Reg.is_ext(src)),

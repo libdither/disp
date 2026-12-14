@@ -42,7 +42,7 @@ raw export Enum.new("A64", <
 	VMul : [Nat, Nat, Nat], VDiv : [Nat, Nat, Nat], VSqrt : [Nat, Nat],
 	VFmla : [Nat, Nat, Nat], VFmls : [Nat, Nat, Nat], Dup : [Nat, Nat],
 	VAddp : [Nat, Nat, Nat], VCmge : [Nat, Nat, Nat], UmovHi : [Nat, Nat],
-	Svc, Isb, DmbIsh, Counter : [Nat], Nop, Brk
+	Svc, Isb, DmbIsh, Counter : [Nat], Nop, Yield, Brk
 >)
 
 raw impl A64 {
