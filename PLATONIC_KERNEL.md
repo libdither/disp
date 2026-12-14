@@ -170,15 +170,21 @@ client can use `ROW_BASE` and link under `ROW_IND`. The W example uses
 `ROW_ELIM` and links under `ROW_FULL`.
 
 [Lean](core/lean/Proofs.lean) and [Rocq](core/rocq/Proofs.v) also prove
-three properties of the exported trees. Given a continuation with an
-evaluation proof, the fixed stack and the module dispatcher reject induction
-operations, W unpacking and guarded W calls for arbitrary payloads. A W check
-outside the W data case cannot open induction on a fixpoint. For any
-`ROW_ELIM` module accepted by `check_mod`, every capability of every
-reachable dependency belongs to that row, even along edges that select
-no entries. The general proof, `import_policy`, follows an arbitrary
-import path. It works for any restriction on capabilities that permits
-W data whenever it permits full W induction.
+three properties of the exported trees. The import and handler proofs
+meet at `ElimRow`. It says every capability in a row belongs to `ROW_ELIM`,
+regardless of order.
+
+- `elim_import` proves `ElimRow` for every dependency reachable from an
+  accepted `ROW_ELIM` module, even along edges that select no entries.
+  The general lemma `import_policy` handles any restriction that permits
+  W data whenever it permits full W induction.
+- `elim_rejects_recursion` rules out induction operations, W unpacking and
+  guarded W calls for arbitrary payloads.
+- `elim_rejects_w_fix` rules out opening induction on a fixpoint outside
+  the W data case.
+
+Both refusal proofs assume a continuation with an evaluation proof. They
+cover the fixed stack and the module dispatcher for every `ElimRow`.
 
 [Kernel tests](core/kernel.test.disp) check that full W takes precedence
 over W data in either row order and reject a W tag with a payload.
