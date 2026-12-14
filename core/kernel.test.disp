@@ -617,3 +617,12 @@ let w_dep := Mod.new(ROW_ELIM, [], [pair(t, pair(WNat, w_zero))], [pf_w_zero])
 test check_mod(Mod.new(raw_w, [pair(w_dep, [0])], [], [])) = true
 test check_mod(Mod.new(ROW_BASE, [pair(w_dep, [0])], [], [])) = false
 test check_mod(Mod.new(cons(Cap.W, ROW_ELIM), [], [pair(t, pair(Fn(WNat, Nat), w_to_nat))], [pf_w_to_nat])) = true
+
+// Empty selections still check every dependency on the path.
+let via_base := {dep} => {
+	let bridge := Mod.new(ROW_BASE, [pair(dep, [])], [], [])
+	check_mod(Mod.new(ROW_ELIM, [pair(bridge, [])], [], []))
+}
+test via_base(dep_succ) = true
+test via_base(w_dep) = false
+test via_base(Mod.new(ROW_IND, [], [], [])) = false
