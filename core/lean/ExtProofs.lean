@@ -393,14 +393,6 @@ theorem extElem_no_false_eq {U : Tree → Tree → Prop} {allowLem : Prop} {N : 
 
 abbrev extFacts (env : Tree) := (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env)))))
 
-abbrev extPush (env fact : Tree) :=
-  (Tree.fork (pair_fst_m env)
-    (Tree.fork (pair_fst_m (pair_snd_m env))
-    (Tree.fork (pair_fst_m (pair_snd_m (pair_snd_m env)))
-    (Tree.fork (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m env))))
-    (Tree.fork (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env)))))
-    (Tree.fork fact (extFacts env)))))))
-
 structure ExtEnvSat (U : Tree → Tree → Prop) (allowLem : Prop) (ρ : List Tree) (N : Nat) (env : Tree) : Prop where
   core     : EnvSat ρ N env
   ext_univ : ∀ u U_v, env_has_pair_m (extFacts env) (Tree.stem Tree.leaf) u U_v = Tree.leaf →
@@ -433,7 +425,7 @@ theorem extEnvSat_cons_univ {U allowLem ρ N env u U_v tU TU}
     (hE : ExtEnvSat U allowLem ρ N env)
     (hu : symAt ρ u = some tU) (hUv : Den ρ U_v TU) (hU : U TU tU) :
     ExtEnvSat U allowLem ρ N
-      (extPush env (Tree.fork (Tree.stem Tree.leaf) (Tree.fork u U_v))) where
+      (pushFact env (Tree.fork (Tree.stem Tree.leaf) (Tree.fork u U_v))) where
   core := envSat_push_facts hE.core (.foreign _ _)
   ext_univ := fun u' U_v' hp => by
     change selT (selT (tree_eq_m (Tree.stem Tree.leaf) (Tree.stem Tree.leaf)) (selT (tree_eq_m u u') (tree_eq_m U_v U_v') (Tree.stem Tree.leaf)) (Tree.stem Tree.leaf)) Tree.leaf (env_has_pair_m (extFacts env) (Tree.stem Tree.leaf) u' U_v') = Tree.leaf at hp
@@ -460,7 +452,7 @@ theorem extEnvSat_cons_abs {U allowLem ρ N env u x tu tx}
     (hE : ExtEnvSat U allowLem ρ N env)
     (hu : symAt ρ u = some tu) (hx : symAt ρ x = some tx) (hb : BaseElem U allowLem N tx tu) :
     ExtEnvSat U allowLem ρ N
-      (extPush env (Tree.fork (Tree.stem N1) (Tree.fork u x))) where
+      (pushFact env (Tree.fork (Tree.stem N1) (Tree.fork u x))) where
   core := envSat_push_facts hE.core (.foreign _ _)
   ext_univ := fun u' U_v' hp => by
     change selT (selT (tree_eq_m (Tree.stem N1) (Tree.stem Tree.leaf)) _ _) _ (env_has_pair_m (extFacts env) (Tree.stem Tree.leaf) u' U_v') = Tree.leaf at hp
@@ -489,7 +481,9 @@ private theorem assume_preserves (P : Tree → Prop) {env : Tree}
     intro a b
     unfold assume_eq_pair_m
     repeat' first | exact base | refine selT_ind (P := fun e => P (extFacts e)) (fun _ => ?_) (fun _ => ?_)
-  unfold assumeCore Ty_assume_resolved_m
+  unfold assumeCore
+  rw [assume_layers_eq]
+  unfold assumeLayers
   repeat' first | exact base | apply push | apply eq | refine selT_ind (P := fun e => P (extFacts e)) (fun _ => ?_) (fun _ => ?_)
 
 private theorem env_has_pair_stem_assumeCore {s env tv u k1 k2 : Tree} :
@@ -511,26 +505,6 @@ private theorem extEnvSat_assumeCore {U allowLem ρ N env tv u}
   ext_abs  := fun u' x' hp => by rw [env_has_pair_stem_assumeCore] at hp; exact hE.ext_abs u' x' hp
   ext_u_in := fun u' U' hp => by rw [env_lookup_stem_assumeCore] at hp; exact hE.ext_u_in u' U' hp
 
-private theorem univ_passes_ext {ρ N env tv u tag dat go}
-    (hE : EnvSat ρ N env) (hT : Den ρ tv (tExtTy tag dat)) :
-    assumeLayer Ty_assume_univ_m go env tv (Tree.fork N2 u) = go env tv (Tree.fork N2 u) := by
-  let fallback := go env tv (Tree.fork N2 u)
-  unfold assumeLayer Ty_assume_univ_m
-  refine selT_ind (P := fun x => x = fallback) (fun h1 => ?_) (fun _ => ?_)
-  · obtain ⟨X, rfl⟩ := v_is_sym_inv h1
-    refine selT_ind (P := fun x => x = fallback) (fun _ => ?_) (fun _ => rfl)
-    refine selT_ind (P := fun x => x = fallback) (fun hu => ?_) (fun _ => rfl)
-    obtain ⟨kv, hkv⟩ := is_stem_inv hu
-    obtain ⟨l, hls, htag, hkey, _⟩ := lookup_tagged_sat hE.facts hkv
-    obtain ⟨k0, T0, k, rl, hk0, ⟨P0, hP0⟩⟩ := layer_inv7 hls htag
-    rw [rl] at hkey; simp only [pair_fst_m, pair_snd_m, triT] at hkey; subst hkey
-    have e2 := den_det hk0 hT; subst e2
-    exact False.elim (extTy_not_tySem tag dat hP0)
-  refine selT_ind (P := fun x => x = fallback) (fun hwu => ?_) (fun _ => rfl)
-  · obtain ⟨kv, hkv⟩ := is_stem_inv hwu
-    obtain ⟨k, _, he⟩ := Ty_univ_level_sound hE hkv hT
-    exact False.elim (extTy_ne_univ tag dat k he)
-
 theorem assumeCore_extTy_noop {ρ N env tv u tag dat}
     (hE : EnvSat ρ N env) (hT : Den ρ tv (tExtTy tag dat)) :
     assumeCore env tv u = env := by
@@ -543,11 +517,24 @@ theorem assumeCore_extTy_noop {ρ N env tv u tag dat}
     exact ne a b he
   unfold assumeCore
   rw [assume_layers_eq]
-  unfold assumeLayers
-  rw [univ_passes_ext hE hT]
-  simp only [assumeLayer, Ty_assume_pi_m, Ty_assume_eq_m, Ty_assume_sigma_m, Ty_assume_w_m,
+  unfold assumeLayers assumeAbs
+  refine selT_ind (P := fun x => x = env) (fun h1 => ?_) (fun _ => ?_)
+  · obtain ⟨X, rfl⟩ := v_is_sym_inv h1
+    refine selT_ind (P := fun x => x = env) (fun _ => ?_) (fun _ => rfl)
+    refine selT_ind (P := fun x => x = env) (fun hu => ?_) (fun _ => rfl)
+    obtain ⟨kv, hkv⟩ := is_stem_inv hu
+    obtain ⟨l, hls, htag, hkey, _⟩ := lookup_tagged_sat hE.facts hkv
+    obtain ⟨k0, T0, k, rl, hk0, ⟨P0, hP0⟩⟩ := layer_inv7 hls htag
+    rw [rl] at hkey; simp only [pair_fst_m, pair_snd_m, triT] at hkey; subst hkey
+    have e2 := den_det hk0 hT; subst e2
+    exact False.elim (extTy_not_tySem tag dat hP0)
+  simp only [assumePair, assumeEq, assumeUniv,
     skip t_Pi_h (extTy_ne_pi tag dat), skip t_Eq_h (extTy_ne_eq tag dat),
     skip t_Sigma_h (extTy_ne_sigma tag dat), skip t_W_h (extTy_ne_w tag dat)]
+  refine selT_ind (P := fun x => x = env) (fun hwu => ?_) (fun _ => ?_)
+  · obtain ⟨kv, hkv⟩ := is_stem_inv hwu
+    obtain ⟨k, _, he⟩ := Ty_univ_level_sound hE hkv hT
+    exact False.elim (extTy_ne_univ tag dat k he)
   refine selT_ind (P := fun x => x = env) (fun hp => ?_) (fun _ => rfl)
   exact False.elim (extTy_not_pred tag dat (Ty_is_pred_sound hp hT))
 
