@@ -15,6 +15,7 @@ let run := {prog, args} => result(prog, args, [])
 let empty := [0, 0, 0, 0, 0, 0, 0, 0]
 
 test run([A64.AddR(0, 0, 1), A64.Ret], [u(17), u(25)]) = u(42)
+test run([A64.Yield, A64.Ret], [u(42)]) = u(42)
 test run([A64.Adds(0, 0, 1), A64.Csel(0, 1, 31, 2), A64.Ret], [U64.max, U64.one]) = U64.one
 test run([A64.Subs(31, 0, 1), A64.Csel(0, 0, 1, 11), A64.Ret], [neg(1), U64.one]) = neg(1)
 test run([A64.Subs(31, 0, 1), A64.Csel(0, 0, 1, 3), A64.Ret], [neg(1), U64.one]) = U64.one

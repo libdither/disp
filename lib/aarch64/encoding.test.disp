@@ -74,6 +74,7 @@ test check(A64.Fmul(11, 28, 15), [139, 11, 111, 30]) = true
 test check(A64.Fdiv(11, 28, 15), [139, 27, 111, 30]) = true
 test check(A64.Fsqrt(11, 28), [139, 195, 97, 30]) = true
 test check(A64.Nop, [31, 32, 3, 213]) = true
+test check(A64.Yield, [63, 32, 3, 213]) = true
 test check(A64.Brk, [0, 0, 32, 212]) = true
 test check(A64.DmbIsh, [191, 59, 3, 213]) = true
 test check(A64.FmovReg(11, 28), [139, 67, 96, 30]) = true

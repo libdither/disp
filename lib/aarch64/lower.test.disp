@@ -58,3 +58,10 @@ test run_fast(both, [u(1), u(1)]) = u(42)
 
 let barrier := a64_lower_ir_regs12(thread_barrier(k(32), 1, 2, 11, 10))
 test filter(barrier, {i} => i == A64.DmbIsh) = [A64.DmbIsh, A64.DmbIsh]
+test filter(barrier, {i} => i == A64.Yield) = [A64.Yield]
+let count_down := XIr.While(x, XIr.Let(0, XIr.Bin(XBinOp.Sub, x, c(1)), XIr.RawAsm([XInstr.Pause])), y)
+let waits := a64_lower_ir_regs12_with_pause([A64.Yield, A64.Yield], count_down)
+test match a64_exec(waits, [u(3), u(42)], arena ++ arena ++ arena, 500) {
+	Done(s) => AState.regs(s).head,
+	_ => t,
+} = u(42)

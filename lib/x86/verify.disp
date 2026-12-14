@@ -1399,6 +1399,8 @@ raw let tv_decode_one := {off_u64, bytes} => {
 			}
 		} else if (nat_le(64, b0) && nat_lt(b0, 80)) {
 			tv_decode_rex(raw_nat_sub(b0, 64), t0)
+		} else if (b0 == 243 && not(t0.is_nil) && t0.head == 144) {
+			pair("Some", pair(pair(pair("Abs", XInstr.Pause), 2), t0.tail))
 		} else { pair("None", t) }
 	}
 }

@@ -65,6 +65,10 @@ test x86_emit([XInstr.Nop, XInstr.Jmp(0)]) = [144, 233, 250, 255, 255, 255]
 test x86_emit([XInstr.MFence, XInstr.Jmp(0)]) = [15, 174, 240, 233, 248, 255, 255, 255]
 test x86_decode_bytes([15, 174, 240, 195]) = pair("Some", [XInstr.MFence, XInstr.Ret])
 test x86_exec([XInstr.MovImm(Reg.RAX, u(42)), XInstr.MFence, XInstr.Ret], [], [], 3) = XStatus.Done(u(42), [])
+test x86_emit([XInstr.Pause, XInstr.Jmp(0)]) = [243, 144, 233, 249, 255, 255, 255]
+test x86_decode_bytes([243, 144, 195]) = pair("Some", [XInstr.Pause, XInstr.Ret])
+test x86_decode_bytes([243]) = pair("None", t)
+test x86_exec([XInstr.MovImm(Reg.RAX, u(42)), XInstr.Pause, XInstr.Ret], [], [], 3) = XStatus.Done(u(42), [])
 
 // ---- 4. Operational semantics (`eval.disp`): bounds, fuel, stack safety
 test x86_exec([XInstr.Load(Reg.RAX, Reg.R8, 8), XInstr.Ret], [], [u(10)], 10) = XStatus.OOB
