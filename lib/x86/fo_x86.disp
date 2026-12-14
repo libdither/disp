@@ -17,27 +17,11 @@ raw open use raw "../raw_util.disp"
 raw open use raw "../enum.disp"
 raw open use raw "../record.disp"
 raw open use raw "../wasm/u64.disp"
+raw open use raw "../native/context.disp"
 raw open use raw "isa.disp"
 raw open use raw "emit.disp"
 
 // ---- 1. Locked `X86TreeCtx` offsets, pseudo-instructions, and compiler state
-
-raw let CTX_BASE_PTR := 8
-raw let CTX_NODES_ADJ := 16
-raw let CTX_BASE_LEN := 24
-raw let CTX_CALL_MEMO := 32
-raw let CTX_FN_WHNF := 40
-raw let CTX_FN_MK_STEM := 48
-raw let CTX_FN_MK_FORK := 56
-raw let CTX_FN_EQUAL := 64
-raw let CTX_FN_TAPPLY := 72
-raw let CTX_FN_MEMO_GET := 80
-raw let CTX_FN_MEMO_PUT := 88
-raw let CTX_TCONSTS_PTR := 96
-raw let CTX_STATUS_OUT := 104
-raw let CTX_MEM_PTR := 112
-raw let CTX_MEM_LEN := 120
-raw let CTX_FALSE_ID := 128
 
 raw let LBL_BODY := 0
 raw let LBL_EPILOGUE := 1

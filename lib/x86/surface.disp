@@ -6,7 +6,7 @@
 //     parsers in pure Disp (zero large unary Nats, zero manual IEEE byte tables),
 //   - Named register aliases (`r0..r11`, `f0..f11`, `v0..v11`), counted loops (`for_`, `for_step`),
 //     scalar `F64` (`XMM4..15`), 4-wide AVX2+FMA (`YMM4..15`), single-instruction `divmod_u`,
-//     multi-core atomic spin-barrier (`par_barrier`), and compact stdout formatters (`put_s`, `put_u`, `put_i`, `put_f9`),
+//     multi-core epoch barrier (`thread_barrier`), and compact stdout formatters (`put_s`, `put_u`, `put_i`, `put_f9`),
 //   - One-line ELF64 builders (`elf_u64`, `elf_out`, `elf_stdin`, `elf_par`).
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
@@ -379,17 +379,23 @@ raw divmod_u := {q_slot, r_slot, num_slot, den_slot} => {
 	])
 }
 
-/// Lock-free sense-reversing barrier across `T` threads using cache-line-padded (64B = 8 words)
-/// per-thread epoch slots at `flag_base + tid*8` (zero false sharing on x86-64 TSO).
-raw tso_barrier := {flag_base, tid_slot, nthreads_slot, gen_slot, tmp_slot} => seq([
+raw let fence := XIr.RawAsm([XInstr.MFence])
+
+/// Publish all writes before advancing the local epoch. Read the next phase's
+/// data only after observing every worker's epoch at `flag_base + tid*8`.
+raw thread_barrier := {flag_base, tid_slot, nthreads_slot, gen_slot, tmp_slot} => seq([
 	set(gen_slot, add(XIr.Var(gen_slot), k(1))),
+	fence,
 	st(add(flag_base, shl(XIr.Var(tid_slot), k(3))), XIr.Var(gen_slot)),
 	set(tmp_slot, k(0)),
 	while_(ltu(XIr.Var(tmp_slot), XIr.Var(nthreads_slot)), seq([
 		while_(ltu(ld(add(flag_base, shl(XIr.Var(tmp_slot), k(3)))), XIr.Var(gen_slot)), k(0)),
 		set(tmp_slot, add(XIr.Var(tmp_slot), k(1)))
-	]))
+	])),
+	fence
 ])
+
+raw tso_barrier := thread_barrier
 
 // ---- 3. Compact Stdout Formatters writing ASCII into `[R8 + out_slot ..)`
 

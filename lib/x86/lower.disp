@@ -1491,21 +1491,22 @@ raw mutual {
 		}
 }
 
-/// Lower an `XIr` function body (slots 0..5, caller-saved) into a standalone x86-64 `List(XInstr)` ending in `Ret`.
-raw x86_lower_ir :: {body : XIr} -> List(XInstr) :=> {
+/// Scalar register plan for both native targets. Jump targets are instruction indices.
+raw native_word_plan :: {body : XIr} -> List(XInstr) :=> {
 	let (_, code) := x86_lower_expr_at(body, 0, 0)
 	code ++ [XInstr.Ret]
 }
 
-/// Lower an `XIr` function body with 12 register slots (`0..5` caller-saved + `6..11` callee-saved `RBX..R15`),
-/// register-direct ALU/SIB/fused-branch lowering, 12 dedicated `XMM4..XMM15`/`YMM4..YMM15` float/SIMD slots.
-raw x86_lower_ir_regs12 :: {body : XIr} -> List(XInstr) :=> {
+/// The scalar plan already uses the x86-64 register set and calling convention.
+raw x86_lower_ir :: XIr -> List(XInstr) := native_word_plan
+
+/// Shared twelve-slot word plan with direct addressing, fused branches and four-lane vector operations.
+raw native_word_plan_regs12 := {before_return, body} => {
 	let prologue := [
 		XInstr.Push(Reg.RBX), XInstr.Push(Reg.RBP), XInstr.Push(Reg.R12),
 		XInstr.Push(Reg.R13), XInstr.Push(Reg.R14), XInstr.Push(Reg.R15)
 	]
-	let epilogue := [
-		x_vzeroupper,
+	let epilogue := before_return ++ [
 		XInstr.Pop(Reg.R15), XInstr.Pop(Reg.R14), XInstr.Pop(Reg.R13),
 		XInstr.Pop(Reg.R12), XInstr.Pop(Reg.RBP), XInstr.Pop(Reg.RBX),
 		XInstr.Ret
@@ -1513,6 +1514,9 @@ raw x86_lower_ir_regs12 :: {body : XIr} -> List(XInstr) :=> {
 	let (_, code) := x86_lower_fast_at(body, 6, 6)
 	prologue ++ code ++ epilogue
 }
+
+/// Clear the upper vector halves before returning from x86 code.
+raw x86_lower_ir_regs12 :: XIr -> List(XInstr) := native_word_plan_regs12([x_vzeroupper])
 
 // ---- 4. Word-subset bridge from Disp `FO_IR` (`lib/wasm/fo_compiler.disp`) -> `XIr`
 
