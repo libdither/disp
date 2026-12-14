@@ -1,27 +1,24 @@
 // The register plan carries the existing slot coloring, call frames, tail jumps,
 // tree constants and checked peepholes through to A64 instruction selection.
 raw open use raw "../prelude.disp"
-raw open use raw "../list.disp"
-raw open use raw "../raw_util.disp"
 raw open use raw "../x86/fo_x86.disp"
 raw open use raw "../x86/verify.disp"
 raw open use raw "assemble.disp"
 raw open use raw "emit.disp"
 raw open use raw "decode.disp"
 
-raw let rec bodies := {fns, rev} =>
-	if (fns.is_nil) { raw_rev(rev) } else { bodies(fns.tail, cons(fns.head.fst, rev)) }
-
-/// Fast path for building the compiler's own static functions.
-raw a64_emit_fo_mod := {fo} => {
-	let ((tramp, fns), constants) := x86_fo_mod_pseudos(fo)
-	(a64_emit(a64_link(tramp, bodies(fns, []))), constants)
+raw a64_assemble_pseudos := {plan} => {
+	let (tramp, fns) := plan
+	a64_emit(a64_link(tramp, fns))
 }
 
-raw a64_emit_fo_mod_opt := {fo} => {
-	let ((tramp, fns), constants) := x86_opt_fo_mod_pseudos(fo)
-	(a64_emit(a64_link(tramp, fns)), constants)
+raw let emit := {planned} => {
+	let (plan, constants) := planned
+	(a64_assemble_pseudos(plan), constants)
 }
+
+raw a64_emit_fo_mod := {fo} => emit(native_fo_plan(fo))
+raw a64_emit_fo_mod_opt := {fo} => emit(x86_opt_fo_mod_pseudos(fo))
 
 /// Validate the shared plan, then check decoded bytes against the selected A64 instructions.
 raw a64_verify_opt_emit := {fo, bytes, constants} => {

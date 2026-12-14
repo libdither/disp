@@ -41,16 +41,16 @@ raw main := {
 		("out/vector", number(vector_ir, 1)),
 		("out/input", input(input_ir, 1)),
 		("out/threads", parallel(thread_setup, thread_worker, thread_finish, 1, 8)),
-		("out/sieve", number(sieve_x86_ir, 32)),
-		("out/fannkuch", parallel(fannkuch_setup, fannkuch_worker, fannkuch_finish, 2, 16)),
-		("out/pidigits", out(pidigits_x86_ir, 4)),
-		("out/mandelbrot", parallel(mandelbrot_setup, mandelbrot_worker, mandelbrot_finish, 32, 16)),
-		("out/spectralnorm", parallel(spectralnorm_setup, spectralnorm_worker, spectralnorm_finish, 4, 8)),
-		("out/nbody", out(nbody_x86_ir, 1)),
-		("out/binarytrees", parallel(binarytrees_setup, binarytrees_worker, binarytrees_finish, 128, 8)),
-		("out/fasta", out(fasta_x86_ir, 64)),
-		("out/revcomp", input(revcomp_x86_ir, 64)),
-		("out/knucleotide", input(knucleotide_x86_ir, 128)),
-		("out/regexredux", input(regexredux_x86_ir, 64))
+		("out/sieve", sieve_elf(number)),
+		("out/fannkuch", fannkuch_elf(parallel)),
+		("out/pidigits", pidigits_elf(out)),
+		("out/mandelbrot", mandelbrot_elf(parallel)),
+		("out/spectralnorm", spectralnorm_elf(parallel)),
+		("out/nbody", nbody_elf(out)),
+		("out/binarytrees", binarytrees_elf(parallel)),
+		("out/fasta", fasta_elf(out)),
+		("out/revcomp", revcomp_elf(input)),
+		("out/knucleotide", knucleotide_elf(input)),
+		("out/regexredux", regexredux_elf(input))
 	])
 }

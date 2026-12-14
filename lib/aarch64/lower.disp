@@ -85,12 +85,19 @@ raw let word_op := {i} =>
 		_ => ElfAsm.EIns(i),
 	}
 
+// Branch targets usually follow the instruction order. Keep a descending
+// set as we encounter jumps, then consume it once alongside the plan.
+raw let rec add_target := {dests, pc} =>
+	if (dests.is_nil || nat_lt(dests.head, pc)) { cons(pc, dests) }
+	else if (pc == dests.head) { dests }
+	else { cons(dests.head, add_target(dests.tail, pc)) }
+
 raw let rec targets := {xs, acc} =>
-	if (xs.is_nil) { acc }
+	if (xs.is_nil) { raw_rev(acc) }
 	else {
 		let next := match xs.head {
-			Jmp(to) => cons(to, acc),
-			Jcc(_, to) => cons(to, acc),
+			Jmp(to) => add_target(acc, to),
+			Jcc(_, to) => add_target(acc, to),
 			_ => acc,
 		}
 		targets(xs.tail, next)
@@ -99,9 +106,10 @@ raw let rec targets := {xs, acc} =>
 raw let rec label := {xs, dests, pc, rev} =>
 	if (xs.is_nil) { raw_rev(rev) }
 	else {
-		let before := if (raw_mem(dests, pc)) { cons(ElfAsm.ELbl(pc), rev) } else { rev }
+		let hit := not(dests.is_nil) && dests.head == pc
+		let before := if (hit) { cons(ElfAsm.ELbl(pc), rev) } else { rev }
 		let op := word_op(xs.head)
-		if (is_leaf(op)) { [] } else { label(xs.tail, dests, succ(pc), cons(op, before)) }
+		if (is_leaf(op)) { [] } else { label(xs.tail, if (hit) { dests.tail } else { dests }, succ(pc), cons(op, before)) }
 	}
 
 raw let lower_plan := {plan} => {

@@ -244,7 +244,7 @@ The [benchmark harness](scripts/bench-native.py) pins the compiler and its progr
 scripts/capped.sh python scripts/bench-native.py "$(bin/disp --compiler-path)" --programs
 ```
 
-Add `--self-builds 3` to time full compiler rebuilds and `--json samples.json` to save every CPU and wall-time sample. Set `DISP_TIMEOUT=3600` for longer runs. CI uploads shorter runs for both hosts as `native-times-*` artifacts.
+Add `--self-builds 3` to time full compiler rebuilds or `--program-builds 3` to time generation of 14 word and vector programs for each target. Use `--json samples.json` to save CPU and wall times, sizes and SHA-256 digests. Set `DISP_TIMEOUT=3600` for longer runs. CI uploads shorter runs for both hosts as `native-times-*` artifacts.
 
 A module can select its parser with a `#syntax` header. The [mixed-syntax example](examples/stage2-syntax/demo_ml.disp) imports S-expression and Disp modules into ML. Try `bin/disp test --verify examples/stage2-syntax/demo_ml.disp`. The [optimization experiments](OPTIMIZATION_PLAN.md#running-the-experiment) exercise recursive search, measurement and rollback without a model service.
 

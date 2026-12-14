@@ -1,11 +1,11 @@
 #!/usr/bin/env python
 """Exercise the native encoders and run their products without the compiler."""
 import argparse
-from pathlib import Path
 import platform
 import subprocess
 import tempfile
 import time
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST = platform.machine()

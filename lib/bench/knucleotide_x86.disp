@@ -1,4 +1,4 @@
-// Native x86-64 Open-Addressing Hash-Table CLBG `k-nucleotide` (`lib/bench/knucleotide_x86.disp`).
+// K-nucleotide with an open-addressing hash table.
 // Reads FASTA on stdin (`elf_stdin`), extracts `>THREE`, computes 1-mer/2-mer sorted frequencies
 // and counts the 5 target oligos (`GGT`..`GGTATTTTAATTTATAGT`) via a linear-memory hash table.
 raw open use raw "../wasm/u64.disp"
@@ -139,4 +139,4 @@ raw knucleotide_x86_ir := seq([
 	r3
 ])
 
-raw knucleotide_x86_elf := elf_stdin(knucleotide_x86_ir, 128)
+raw knucleotide_elf := {emit_stdin} => emit_stdin(knucleotide_x86_ir, 128)

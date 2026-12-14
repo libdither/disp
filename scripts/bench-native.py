@@ -4,16 +4,17 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import platform
-from resource import getrusage, RUSAGE_CHILDREN
-from statistics import median
 import subprocess
+from pathlib import Path
+from resource import RUSAGE_CHILDREN, getrusage
+from statistics import median
 from tempfile import TemporaryDirectory
 from time import perf_counter_ns
 
 ROOT = Path(__file__).resolve().parents[1]
-HOST = {"x86_64": "x86-elf", "aarch64": "aarch64-elf"}[platform.machine()]
+ARCH = {"x86-elf": "x86_64", "aarch64-elf": "aarch64"}
+HOST = next(target for target, arch in ARCH.items() if arch == platform.machine())
 MACHINES = {"x86-elf": 62, "aarch64-elf": 183}
 TEXT = "abbcEFGHijklmnoPqRstuvwxyz012345"
 # (export, result mode, input trees, expected status, expected stdout)
@@ -44,7 +45,7 @@ def child_cpu():
 def timed(cmd, *, cwd=ROOT, stdin=None, status=0, output=None):
     cpu = child_cpu()
     start = perf_counter_ns()
-    p = subprocess.run(cmd, cwd=cwd, input=stdin, capture_output=True, timeout=600)
+    p = subprocess.run(cmd, check=False, cwd=cwd, input=stdin, capture_output=True, timeout=600)
     ms = (perf_counter_ns() - start) / 1e6
     cpu_ms = (child_cpu() - cpu) * 1000
     actual = hashlib.sha256(p.stdout).hexdigest() if isinstance(output, str) else p.stdout
@@ -53,37 +54,51 @@ def timed(cmd, *, cwd=ROOT, stdin=None, status=0, output=None):
     return round(ms, 3), round(cpu_ms, 3)
 
 
-def compile_both(args, tmp, name, options, samples):
+def elf_info(path, target):
+    image = path.read_bytes()
+    if (image[:6] != b"\x7fELF\x02\x01" or int.from_bytes(image[18:20], "little") != MACHINES[target]
+            or int.from_bytes(image[96:104], "little") != len(image)):
+        raise ValueError(f"wrong ELF for {path.name} on {target}")
+    return len(image), hashlib.sha256(image).hexdigest()
+
+
+def time_builds(args, name, samples, build):
     targets = [HOST] if args.native_only else list(MACHINES)
     builds = {target: [] for target in targets}
     build_cpu = {target: [] for target in targets}
     digests = {}
+    sizes = {}
     # Alternate targets on the same compiler. Discard one warm-up per target.
     for trial in range(samples + 1):
         for target in targets[::1 if trial % 2 else -1]:
-            path = tmp / target
-            path.unlink(missing_ok=True)
-            ms, cpu_ms = timed([args.compiler, options[0], f"--target={target}", *options[1:], "-o", path])
-            image = path.read_bytes()
-            if (image[:6] != b"\x7fELF\x02\x01" or int.from_bytes(image[18:20], "little") != MACHINES[target]
-                    or not os.access(path, os.X_OK)):
-                raise ValueError(f"wrong ELF target for {name} on {target}")
-            digest = hashlib.sha256(image).hexdigest()
+            (ms, cpu_ms), (size, digest) = build(target)
+            sizes[target] = size
             if digest != digests.setdefault(target, digest):
                 raise ValueError(f"nondeterministic code for {name} on {target}")
             if trial:
                 builds[target].append(ms)
                 build_cpu[target].append(cpu_ms)
     print(name, "median CPU ms per build", {t: round(median(v), 3) for t, v in build_cpu.items()}, flush=True)
-    return dict(build_ms=builds, build_cpu_ms=build_cpu, sha256=digests,
-                bytes={t: (tmp / t).stat().st_size for t in targets})
+    return {"build_ms": builds, "build_cpu_ms": build_cpu, "sha256": digests, "bytes": sizes}
+
+
+def compile_both(args, tmp, name, options, samples):
+    def build(target):
+        path = tmp / target
+        path.unlink(missing_ok=True)
+        times = timed([args.compiler, options[0], f"--target={target}", *options[1:], "-o", path])
+        if not os.access(path, os.X_OK):
+            raise ValueError(f"missing executable for {name} on {target}")
+        return times, elf_info(path, target)
+
+    return time_builds(args, name, samples, build)
 
 
 def execute(name, cmd, runs, **kwargs):
     timed(cmd, **kwargs)
     wall, cpu = zip(*(timed(cmd, **kwargs) for _ in range(runs)))
     print(name, "median CPU ms per run", round(median(cpu), 3), flush=True)
-    return dict(run_ms=wall, run_cpu_ms=cpu)
+    return {"run_ms": wall, "run_cpu_ms": cpu}
 
 
 def measure(args, tmp):
@@ -101,11 +116,21 @@ def measure(args, tmp):
     return results
 
 
-def programs(args, tmp):
-    folder = tmp / "out"
-    folder.mkdir()
-    timed([args.compiler, "run", "--raw", "--allow-write=out",
-           ROOT / "test/native/programs.disp", "--", platform.machine()], cwd=tmp)
+def build_programs(args, tmp, target):
+    folder = tmp / ARCH[target] / "out"
+    folder.mkdir(parents=True, exist_ok=True)
+    for path in folder.iterdir():
+        path.unlink()
+    times = timed([args.compiler, "run", "--raw", "--allow-write=out",
+                   ROOT / "test/native/programs.disp", "--", ARCH[target]], cwd=folder.parent)
+    images = {p.name: elf_info(p, target) for p in sorted(folder.iterdir())}
+    if len(images) != 14:
+        raise ValueError(f"expected 14 programs on {target}, got {sorted(images)}")
+    size = sum(n for n, _ in images.values())
+    return times, (size, {name: digest for name, (_, digest) in images.items()})
+
+
+def programs(args, folder):
     results = {}
     fasta = None
     for name, n, expected in PROGRAMS:
@@ -113,11 +138,11 @@ def programs(args, tmp):
         path.chmod(0o700)
         cmd = [path, str(n)] if n is not None else [path]
         stdin = fasta if name == "regexredux" else None
-        info = execute(name, cmd, args.runs, cwd=tmp, stdin=stdin, output=expected)
+        info = execute(name, cmd, args.runs, cwd=folder.parent, stdin=stdin, output=expected)
         info.update(bytes=path.stat().st_size, sha256=hashlib.sha256(path.read_bytes()).hexdigest())
         results[name] = info
         if name == "fasta":
-            fasta = subprocess.check_output(cmd, cwd=tmp, timeout=30)
+            fasta = subprocess.check_output(cmd, cwd=folder.parent, timeout=30)
     return results
 
 
@@ -132,11 +157,13 @@ if __name__ == "__main__":
     parser.add_argument("--native-only", action="store_true", help="omit cross-compilation")
     parser.add_argument("--no-opt", action="store_true", help="time unchecked lowering for the tree programs")
     parser.add_argument("--self-builds", type=int, default=0, help="also time this many full self-builds per target")
+    parser.add_argument("--program-builds", type=int, default=0,
+                        help="also time builds of the 14 standalone programs per target")
     parser.add_argument("--programs", action="store_true", help="also execute the word and vector benchmarks")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
-    if min(args.runs, args.builds) < 1 or args.self_builds < 0:
-        parser.error("sample counts must be positive, or zero to omit self-builds")
+    if min(args.runs, args.builds) < 1 or min(args.self_builds, args.program_builds) < 0:
+        parser.error("sample counts must be positive, or zero to omit optional builds")
     if args.cpu not in allowed:
         parser.error(f"CPU {args.cpu} is outside the process affinity mask")
     os.sched_setaffinity(0, {args.cpu})
@@ -144,10 +171,20 @@ if __name__ == "__main__":
     os.environ["DISP_ROOT"] = str(ROOT)
     print(f"host {HOST}, CPU {args.cpu}, {args.builds} builds per target, {args.runs} native runs", flush=True)
     with TemporaryDirectory(prefix="disp-bench-") as directory:
-        report = dict(host=HOST, no_opt=args.no_opt, affinity=sorted(os.sched_getaffinity(0)),
-                      compiler_sha256=hashlib.sha256(args.compiler.read_bytes()).hexdigest(),
-                      results=measure(args, Path(directory)))
+        tmp = Path(directory)
+        report = {
+            "host": HOST,
+            "no_opt": args.no_opt,
+            "affinity": sorted(os.sched_getaffinity(0)),
+            "compiler_sha256": hashlib.sha256(args.compiler.read_bytes()).hexdigest(),
+            "results": measure(args, tmp),
+        }
+        if args.program_builds:
+            report["program_builds"] = time_builds(args, "programs", args.program_builds,
+                                                   lambda target: build_programs(args, tmp, target))
+        elif args.programs:
+            build_programs(args, tmp, HOST)
         if args.programs:
-            report["programs"] = programs(args, Path(directory))
+            report["programs"] = programs(args, tmp / ARCH[HOST] / "out")
     if args.json:
         args.json.write_text(json.dumps(report, indent=2) + "\n")

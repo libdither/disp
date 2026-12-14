@@ -1,4 +1,4 @@
-// Native x86-64 Multi-Core CLBG `fannkuch-redux` (`lib/bench/fannkuch_x86.disp`).
+// Parallel fannkuch-redux.
 // Uses CLBG factoradic unranking to partition N! permutations evenly across `SYS_clone`/`SYS_futex` threads.
 raw open use raw "../x86/surface.disp"
 
@@ -96,4 +96,4 @@ raw fannkuch_finish := seq([
 	r2
 ])
 
-raw fannkuch_x86_elf := elf_par(fannkuch_setup, fannkuch_worker, fannkuch_finish, 2, 16)
+raw fannkuch_elf := {emit_par} => emit_par(fannkuch_setup, fannkuch_worker, fannkuch_finish, 2, 16)
