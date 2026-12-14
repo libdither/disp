@@ -49,7 +49,10 @@ Rocq models. There is one checker and one representation to audit.
 | Memo | An evaluated call with a symbolic result |
 
 `Ty.assume_val` resolves the type once. Each rule in `Ty.assume_resolved` records
-one kind of fact or forwards the request. For example, applying a function
+a fact or calls the next rule with the same environment, type and value.
+The compiler can close the chain before any of those arguments arrive.
+The lifter reads `go3` as a callback with three arguments and generates one
+evaluation proof per application. For example, applying a function
 whose result is a W-tree establishes a typing. The W rule records it, so the
 function rule needs no knowledge of W. The final predicate rule can leave
 the environment unchanged.
@@ -57,7 +60,9 @@ the environment unchanged.
 In [Lean](core/lean/Model.lean) and [Rocq](core/rocq/Model.v), `SoundAssume`
 says a justified typing preserves the entire environment invariant. Each
 rule takes any fallback with this property and proves the same property
-for the result. Applying the lemmas in order proves `assume_resolved_sound`.
+for the result. `assume_layers_eq` checks by reduction that the composed
+rules compute exactly the function exported by the compiler. Applying the
+rule lemmas in order then proves `assume_resolved_sound`.
 The tag encoding, semantics and physical lists remain shared. A row selects
 which proof operations may use those facts. The extension checker passes
 its already resolved type to the same rules. When the type belongs to an
@@ -164,12 +169,18 @@ means the same proof tree succeeds under the larger stack. The plain tree
 client can use `ROW_BASE` and link under `ROW_IND`. The W example uses
 `ROW_ELIM` and links under `ROW_FULL`.
 
-The lifted handler proofs also check refusal. Both the fixed stack and
-module dispatcher reject induction operations, W unpacking and guarded W
-calls for arbitrary payloads. A W check cannot open induction on a fixpoint.
-For every accepted import edge into `ROW_ELIM`, every capability of the
-dependency belongs to that row. Full W takes precedence over W data in
-either row order. Hand-built handlers that share a prism take the first match.
+[Lean](core/lean/Proofs.lean) and [Rocq](core/rocq/Proofs.v) also prove
+three properties of the exported trees. Given a continuation with an
+evaluation proof, the fixed stack and the module dispatcher reject induction
+operations, W unpacking and guarded W calls for arbitrary payloads. A W check
+outside the W data case cannot open induction on a fixpoint. For any
+`ROW_ELIM` module accepted by `check_mod`, every capability of every direct
+dependency belongs to that row. A proof for paths of arbitrary length
+remains open.
+
+[Kernel tests](core/kernel.test.disp) check that full W takes precedence
+over W data in either row order and reject a W tag with a payload.
+Hand-built handlers that share a prism take the first match.
 
 The linked program still relies on induction to justify the implementation.
 No new primitive or exemption from dependency checking is needed.
@@ -202,8 +213,8 @@ reference sources. These counts exclude proof scripts, search and the loader.
 | primitives.disp | 79 | 79 | 79 |
 | eff.disp | 175 | 175 | 175 |
 | sym_machine.disp | 483 | 482 | 482 |
-| kernel.disp | 493 | 569 | 609 |
-| **Total** | **1,230** | **1,305** | **1,345** |
+| kernel.disp | 493 | 569 | 594 |
+| **Total** | **1,230** | **1,305** | **1,330** |
 | Optional power_kernels.disp | 608 | 600 | 600 |
 
 The native bootstrap builds a standalone compiler with

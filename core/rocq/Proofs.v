@@ -102,13 +102,11 @@ Proof.
   - exact VSFail.
   - destruct (validStack_lifted_sound ih) as [hC1 [hM [hh1 [hh2 _]]]].
     cbn [stack_caps_m].
-    sel_goal_; [| exact ih].
     sel_goal_; [exact (VSPi _ _ ih (h_pi_l1 _ hC1 hM hh1 hh2)) |].
     sel_goal_; [exact (VSUniv _ _ ih (h_univ_l1 _ hC1 hM hh1 hh2)) |].
     sel_goal_; [exact (VSInd _ _ ih (h_ind_l1 _ hC1 hM hh1 hh2)) |].
     sel_goal_; [exact (VSW _ _ ih (h_w_l1 _ hC1 hM hh1 hh2)) |].
-    sel_goal_; [| exact ih].
-    sel_goal_; [exact ih | exact (VSWData _ _ ih (h_w_data_l1 _ hC1 hM hh1 hh2))].
+    sel_goal_; [exact (VSWData _ _ ih (h_w_data_l1 _ hC1 hM hh1 hh2)) | exact ih].
 Qed.
 
 Lemma valid_stack_of_row (row : Tree) : ValidStack (stack_of_row_m row).
@@ -472,12 +470,25 @@ Qed.
    Tags 10–12 are Ind.Check/App/Lex. Tags 14 and 15 are W.Unpack/App. *)
 Definition ElimRejects (g : Tree) (go : Tree -> Tree) (ctx goal k : Tree) (tag : nat) (args : Tree) :=
   let frame := TFork ctx (TFork goal (TFork (TFork (natToTree tag) args) k)) in
-  H_ELIM_m g go frame = tFalse /\ module_handler_m t_ROW_ELIM g go frame = tFalse.
+  (forall x, EvalsTo g x (go x)) ->
+    EvalsTo2 t_H_ELIM g frame tFalse /\ EvalsTo3 t_module_handler t_ROW_ELIM g frame tFalse.
+
+Lemma refuse {g go ctx goal k tag args}
+  (no : let f := TFork ctx (TFork goal (TFork (TFork (natToTree tag) args) k)) in
+        H_ELIM_m g go f = tFalse /\ module_handler_m t_ROW_ELIM g go f = tFalse) :
+  ElimRejects g go ctx goal k tag args.
+Proof.
+  intro hg. destruct no as [a b]. split.
+  - eexists. split; [exact (H_ELIM_l1 g go hg) | rewrite <- a; apply H_ELIM_l2; exact hg].
+  - eexists. split.
+    + eexists. split; [exact (module_handler_l1 _) | exact (module_handler_l2 _ g go hg)].
+    + rewrite <- b. apply module_handler_l3. exact hg.
+Qed.
 
 Theorem elim_rejects_recursion g go ctx goal k args :
   let rejects := fun tag => ElimRejects g go ctx goal k tag args in
   rejects 10 /\ rejects 11 /\ rejects 12 /\ rejects 14 /\ rejects 15.
-Proof. repeat split. Qed.
+Proof. repeat apply conj; apply refuse; split; reflexivity. Qed.
 
 Theorem elim_rejects_w_fix g go env next goal k steps lvl tv vv
   (evaluated : eval_goal_m env goal steps = TStem (TFork tv vv))
@@ -490,11 +501,11 @@ Proof.
   { unfold Ops_w_step_m. cbn [pair_fst_m pair_snd_m triT].
     rewrite evaluated. cbn [pair_fst_m pair_snd_m triT].
     rewrite (selT_neg data), fixed. reflexivity. }
-  exact (conj reject reject).
+  apply refuse. exact (conj reject reject).
 Qed.
 
 (* A successful import edge into ROW_ELIM can only bring capabilities already in that row. *)
-Theorem elim_import env dep ids cap
+Lemma elim_edge env dep ids cap
   (ok : is_stem_m (mod_walk_m (TFork tFalse (TFork t_ROW_ELIM env)) (TFork dep ids)) = TLeaf)
   (has : row_has_m (pair_fst_m dep) cap = TLeaf) : row_has_m t_ROW_ELIM cap = TLeaf.
 Proof.
@@ -506,6 +517,26 @@ Proof.
   destruct (and_inv sub) as [head tail].
   sel_hyp has heq rest; [rewrite <- (tree_eq_inv _ _ heq) | exact (ih rest tail)].
   sel_hyp head h bad; [exact h | destruct (and_inv bad) as [_ impossible]; discriminate].
+Qed.
+
+(* row_has is list membership. Select any direct dependency of an accepted module. *)
+Theorem elim_import imports entries proofs dep ids cap
+  (ok : EvalsTo t_check_mod (TFork t_ROW_ELIM (TFork imports (TFork entries proofs))) tTrue)
+  (edge : row_has_m imports (TFork dep ids) = TLeaf)
+  (has : row_has_m (pair_fst_m dep) cap = TLeaf) : row_has_m t_ROW_ELIM cap = TLeaf.
+Proof.
+  pose proof (evalsTo_det _ _ _ _ (check_mod_l1 _) ok) as h.
+  cbn [check_mod_m mod_walk_m is_leaf_m is_fork_m is_stem_m selT triT pair_fst_m pair_snd_m] in h.
+  sel_hyp_ h h1; [| discriminate h1].
+  sel_hyp h1 hlist hc; [| discriminate hc].
+  change (is_stem_m (mod_walk_m (TFork TLeaf (TFork t_ROW_ELIM t_empty_env)) imports) = TLeaf) in hlist.
+  clear hc ok. revert hlist. generalize t_empty_env. revert edge.
+  induction imports as [| x _ | hd _ tl ih]; intros edge env hlist; try discriminate.
+  cbn [mod_walk_m is_leaf_m is_stem_m selT triT pair_fst_m pair_snd_m] in hlist.
+  destruct (is_stem_m (mod_walk_m (TFork (TStem TLeaf) (TFork t_ROW_ELIM env)) hd)) eqn:hi; try discriminate hlist.
+  cbn [row_has_m] in edge.
+  sel_hyp edge heq rest; [rewrite (tree_eq_inv _ _ heq) in hi | exact (ih rest _ hlist)].
+  exact (elim_edge _ _ _ _ hi has).
 Qed.
 
 Module BProofs : B_SPEC.

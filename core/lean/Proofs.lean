@@ -90,13 +90,11 @@ theorem valid_stack_caps (row : Tree) : ValidStack (stack_caps_m row) := by
   | fork xl xr _ ih =>
     obtain ⟨hC1, hM, hh1, hh2, _⟩ := validStack_lifted_sound ih
     unfold stack_caps_m
-    refine selT_ind (P := ValidStack) (fun _ => ?_) (fun _ => ih)
     refine selT_ind (P := ValidStack) (fun _ => ValidStack.pi ih (h_pi_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
     refine selT_ind (P := ValidStack) (fun _ => ValidStack.univ ih (h_univ_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
     refine selT_ind (P := ValidStack) (fun _ => ValidStack.ind ih (h_ind_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
     refine selT_ind (P := ValidStack) (fun _ => ValidStack.w ih (h_w_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
-    refine selT_ind (P := ValidStack) (fun _ => ?_) (fun _ => ih)
-    exact selT_ind (P := ValidStack) (fun _ => ih) (fun _ => ValidStack.wData ih (h_w_data_l1 _ hC1 hM hh1 hh2))
+    exact selT_ind (P := ValidStack) (fun _ => ValidStack.wData ih (h_w_data_l1 _ hC1 hM hh1 hh2)) (fun _ => ih)
 
 theorem valid_stack_of_row (row : Tree) : ValidStack (stack_of_row_m row) := by
   have hc := valid_stack_caps row
@@ -477,12 +475,21 @@ theorem check_mod_sound_proved (row imports entries proofs : Tree)
 -- Tags 10–12 are Ind.Check/App/Lex. Tags 14 and 15 are W.Unpack/App.
 def ElimRejects (g : Tree) (go : Tree → Tree) (ctx goal k : Tree) (tag : Nat) (args : Tree) : Prop :=
   let frame := Tree.fork ctx (Tree.fork goal (Tree.fork (Tree.fork (natToTree tag) args) k))
-  H_ELIM_m g go frame = tFalse ∧ module_handler_m t_ROW_ELIM g go frame = tFalse
+  (∀ x, EvalsTo g x (go x)) →
+    EvalsTo2 t_H_ELIM g frame tFalse ∧ EvalsTo3 t_module_handler t_ROW_ELIM g frame tFalse
+
+private theorem refuse {g go ctx goal k tag args}
+    (no : let f := Tree.fork ctx (Tree.fork goal (Tree.fork (Tree.fork (natToTree tag) args) k))
+          H_ELIM_m g go f = tFalse ∧ module_handler_m t_ROW_ELIM g go f = tFalse) :
+    ElimRejects g go ctx goal k tag args := by
+  intro hg
+  exact ⟨⟨_, H_ELIM_l1 g go hg, no.1 ▸ H_ELIM_l2 g go hg _⟩,
+    ⟨_, ⟨_, module_handler_l1 _, module_handler_l2 _ g go hg⟩, no.2 ▸ module_handler_l3 _ g go hg _⟩⟩
 
 theorem elim_rejects_recursion (g go ctx goal k args) :
     let rejects := fun tag => ElimRejects g go ctx goal k tag args
     rejects 10 ∧ rejects 11 ∧ rejects 12 ∧ rejects 14 ∧ rejects 15 := by
-  repeat' first | exact ⟨rfl, rfl⟩ | constructor
+  repeat' first | exact refuse ⟨rfl, rfl⟩ | constructor
 
 -- W.Check only reaches its induction branch for a fixpoint outside W data.
 theorem elim_rejects_w_fix (g go env next goal k steps lvl tv vv)
@@ -494,10 +501,10 @@ theorem elim_rejects_w_fix (g go env next goal k steps lvl tv vv)
       (Tree.fork goal (Tree.fork (Tree.fork Tree.leaf (Tree.fork steps lvl)) k))) = tFalse := by
     simp only [Ops_w_step_m, pair_fst_m, pair_snd_m, triT, eval, selT_neg data, fix]
     rfl
-  exact ⟨reject, reject⟩
+  exact refuse ⟨reject, reject⟩
 
 -- A successful import edge into ROW_ELIM can only bring capabilities already in that row.
-theorem elim_import {env dep ids cap}
+private theorem elim_edge {env dep ids cap}
     (ok : is_stem_m (mod_walk_m (Tree.fork tFalse (Tree.fork t_ROW_ELIM env)) (Tree.fork dep ids)) = Tree.leaf)
     (has : row_has_m (pair_fst_m dep) cap = Tree.leaf) : row_has_m t_ROW_ELIM cap = Tree.leaf := by
   simp only [mod_walk_m, tFalse, is_leaf_m, is_stem_m, selT, triT, pair_fst_m, pair_snd_m] at ok
@@ -518,6 +525,28 @@ theorem elim_import {env dep ids cap}
       · exact h
       · exact Tree.noConfusion (show tFalse = Tree.leaf from (when_true bad).2)
     · exact ih tail rest
+
+-- row_has is list membership. Select any direct dependency of an accepted module.
+theorem elim_import {imports entries proofs dep ids cap}
+    (ok : EvalsTo t_check_mod (Tree.fork t_ROW_ELIM (Tree.fork imports (Tree.fork entries proofs))) tTrue)
+    (edge : row_has_m imports (Tree.fork dep ids) = Tree.leaf)
+    (has : row_has_m (pair_fst_m dep) cap = Tree.leaf) : row_has_m t_ROW_ELIM cap = Tree.leaf := by
+  have h := evalsTo_det (check_mod_l1 _) ok
+  simp only [check_mod_m, mod_walk_m, is_leaf_m, is_fork_m, is_stem_m, selT, triT, pair_fst_m, pair_snd_m] at h
+  have list : is_stem_m (mod_walk_m (Tree.fork tTrue (Tree.fork t_ROW_ELIM t_empty_env)) imports) = Tree.leaf :=
+    (when_true h).1
+  clear h ok
+  generalize t_empty_env = env at list
+  induction imports generalizing env with
+  | leaf | stem => exact Tree.noConfusion edge
+  | fork hd tl _ ih =>
+    simp only [mod_walk_m, is_leaf_m, is_stem_m, selT, triT, pair_fst_m, pair_snd_m] at list
+    obtain ⟨hi, ht, _⟩ := when_some list
+    rw [row_has_m] at edge
+    rcases selT_cases edge with ⟨eq, _⟩ | ⟨_, rest⟩
+    · rw [tree_eq_inv _ _ eq] at hi
+      exact elim_edge hi has
+    · exact ih rest _ ht
 
 theorem bProofs : BSpec where
   b_as_identity           := b_as_identity_proved
