@@ -600,10 +600,11 @@ test check_eff(H_ELIM, Fn(WNat, Unit), {_} => t, inspect) = false
 let input := pair(empty_env, pair(v_conc(WNat), v_sym(0)))
 let learned := Ty.assume(empty_env, v_conc(WNat), 0)
 test is_stem(Env.w(learned, v_sym(0))) = true
-test Assume.pi(Assume.w(Assume.pred), input) = learned
-test Assume.w(Assume.pi(Assume.pred), input) = learned
-test Assume.pi(Assume.pred, input) = empty_env
-test Assume.run(empty_env, v_sym(1), v_sym(0), {_} => 3) = 3
+test Ty.assume_pi(Ty.assume_w(Ty.assume_pred), input) = learned
+test Ty.assume_w(Ty.assume_pi(Ty.assume_pred), input) = learned
+test Ty.assume_pi(Ty.assume_pred, input) = empty_env
+test learned.pred = empty_env.pred
+test Ty.assume_resolved(empty_env, v_sym(1), v_sym(0), {_} => 3) = 3
 
 let raw_w := [Cap.Pi, Cap.Univ, Cap.W]
 let w_dep := Mod.new(ROW_ELIM, [], [pair(t, pair(WNat, w_zero))], [pf_w_zero])

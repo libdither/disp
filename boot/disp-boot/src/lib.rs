@@ -911,7 +911,7 @@ mod tests {
         let got = sha256::merkle_hash_tree(&mut a, m.get_export("check_module_eff").unwrap());
         assert_eq!(
             got,
-            "cf964ead4bcfed0c3dc0ffc8ccc486e6379c2fd2ff2fc696786bac862a5524ff",
+            "f5c65e12e64e0d92cd87e2c38cb61b031655d256e47d51aef36578cbf30408fd",
             "stage0 compiled core/kernel.disp:check_module_eff must match core/kernel.lock.json bit-for-bit"
         );
     }
@@ -923,7 +923,7 @@ mod tests {
         let m = compiler.compile_file(&mut a, &repo_root().join("core/kernel.disp"), false, vec![]).unwrap();
         let check = m.get_export("check_mod").unwrap();
         assert_eq!(sha256::merkle_hash_tree(&mut a, check),
-            "37a2e506d0699a36c46c885ed1f082a9f6fc6b50fe4a6145b503e3b7019d568f");
+            "577e54d0e91cbf2faa432969b3d59cafd4555d20ceb3af4afc629999750a261d");
         let nil = arena::LEAF_ID;
         let empty = a.fork(nil, nil);
         let body = a.fork(nil, empty);
