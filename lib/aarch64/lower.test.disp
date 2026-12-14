@@ -1,0 +1,67 @@
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../x86/isa.disp"
+open use raw "../x86/lower.disp"
+open use raw "../x86/surface.disp"
+open use raw "isa.disp"
+open use raw "lower.disp"
+open use raw "emit.disp"
+open use raw "decode.disp"
+open use raw "eval.disp"
+
+let u := U64.of_nat
+let c := {n} => XIr.Const(u(n))
+let x := XIr.Var(0)
+let y := XIr.Var(1)
+let zeros := [0, 0, 0, 0, 0, 0, 0, 0]
+let arena := zeros ++ zeros ++ zeros ++ zeros
+let run := {body, args} => {
+	let code := a64_lower_ir(body)
+	match a64_exec(code, args, arena, 500) {
+		Done(s) => AState.regs(s).head,
+		_ => t,
+	}
+}
+
+let sum := XIr.If(XIr.Bin(XBinOp.Eq, x, c(0)), y,
+	XIr.TailCall([XIr.Bin(XBinOp.Sub, x, c(1)), XIr.Bin(XBinOp.Add, x, y)]))
+let args := [u(10), u(0)]
+let code := a64_lower_ir(sum)
+test xir_eval(sum, args, [], 50) = XStatus.Done(u(55), [])
+test run(sum, args) = u(55)
+test a64_verify_encoded(code, a64_emit(code)) = true
+test run(XIr.Bin(XBinOp.DivU, x, y), [u(85), u(2)]) = u(42)
+test run(XIr.Bin(XBinOp.ModS, x, y), [U64.max, u(3)]) = U64.max
+test run(XIr.Bin(XBinOp.Shl, x, y), [u(21), u(65)]) = u(42)
+test run(XIr.MemStore(c(0), c(513), XIr.MemLoad8(c(1))), []) = u(2)
+test run(XIr.MemStore8(c(1), c(2), XIr.MemLoad(c(0))), []) = u(512)
+test run(XIr.While(x, XIr.Let(0, XIr.Bin(XBinOp.Sub, x, c(1)), x), y), [u(3), u(42)]) = u(42)
+test a64_lower_ir(XIr.VVar(0)) = []
+
+let run_fast := {body, inputs} =>
+	match a64_exec(a64_lower_ir_regs12(body), inputs, arena ++ arena ++ arena, 500) {
+		Done(s) => AState.regs(s).head,
+		_ => t,
+	}
+test run_fast(sum, args) = u(55)
+test run_fast(XIr.Bin(XBinOp.Shl, x, c(65)), [u(21)]) = u(42)
+test run_fast(XIr.Bin(XBinOp.Shr, x, c(64)), [u(42)]) = u(42)
+test run_fast(XIr.Let(11, c(41), XIr.Bin(XBinOp.Add, XIr.Var(11), c(1))), []) = u(42)
+test run_fast(XIr.Bin(XBinOp.ModU, x, y), [u(170), u(64)]) = u(42)
+
+// Both tests in the short-circuit branch jump to the same label.
+let both := XIr.If(XIr.Bin(XBinOp.And, x, y), c(42), c(7))
+test run_fast(both, [u(0), u(1)]) = u(7)
+test run_fast(both, [u(1), u(0)]) = u(7)
+test run_fast(both, [u(1), u(1)]) = u(42)
+
+let barrier := a64_lower_ir_regs12(thread_barrier(k(32), 1, 2, 11, 10))
+test filter(barrier, {i} => i == A64.DmbIsh) = [A64.DmbIsh, A64.DmbIsh]
+test filter(barrier, {i} => i == A64.Yield) = [A64.Yield]
+let count_down := XIr.While(x, XIr.Let(0, XIr.Bin(XBinOp.Sub, x, c(1)), XIr.RawAsm([XInstr.Pause])), y)
+let waits := a64_lower_ir_regs12_with_pause([A64.Yield, A64.Yield], count_down)
+test match a64_exec(waits, [u(3), u(42)], arena ++ arena ++ arena, 500) {
+	Done(s) => AState.regs(s).head,
+	_ => t,
+} = u(42)

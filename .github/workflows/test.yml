@@ -37,7 +37,13 @@ jobs:
   native-bootstrap:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-26.04, artifact: disp-native}
+          - {runner: ubuntu-24.04-arm, artifact: disp-aarch64}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -45,10 +51,44 @@ jobs:
       - run: ./scripts/bootstrap.sh --verify-fixpoint
       - uses: actions/upload-artifact@v7
         with:
-          name: disp-native
+          name: ${{ matrix.artifact }}
           path: bin/disp-native
           if-no-files-found: error
           retention-days: 1
+
+  native-commands:
+    needs: native-bootstrap
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-26.04, host: disp-native, other: disp-aarch64, target: aarch64-elf}
+          - {runner: ubuntu-24.04-arm, host: disp-aarch64, other: disp-native, target: x86-elf}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: disp-*
+          path: ${{ runner.temp }}/compilers
+      - name: Reproduce the other host's compiler
+        run: |
+          install -m 755 "$RUNNER_TEMP/compilers/${{ matrix.host }}/disp-native" bin/disp-native
+          bin/disp-native self-build --target=${{ matrix.target }} -o "$RUNNER_TEMP/rebuilt"
+          cmp "$RUNNER_TEMP/rebuilt" "$RUNNER_TEMP/compilers/${{ matrix.other }}/disp-native"
+      - run: bin/disp-native test --profile lib/aarch64
+      - run: python scripts/native-check.py bin/disp-native
+      - run: python scripts/test-native-cli.py bin/disp-native
+      - run: python scripts/test-native-targets.py bin/disp-native
+      - name: Measure both targets on one CPU
+        run: python scripts/bench-native.py bin/disp-native --builds 2 --runs 5 --programs --json "$RUNNER_TEMP/samples.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-times-${{ matrix.runner }}
+          path: ${{ runner.temp }}/samples.json
+          if-no-files-found: error
+          retention-days: 7
 
   native-library:
     needs: native-bootstrap
@@ -74,7 +114,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [command, proofs, targets, optimizer]
+        suite: [proofs, wasm, optimizer]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -82,10 +122,6 @@ jobs:
           name: disp-native
           path: bin
       - run: chmod +x bin/disp-native
-      - if: matrix.suite == 'command'
-        run: |
-          python scripts/native-check.py bin/disp-native
-          python scripts/test-native-cli.py bin/disp-native
       - if: matrix.suite == 'proofs'
         run: |
           python core/export.py --compiler bin/disp-native --check
@@ -93,14 +129,13 @@ jobs:
           bin/disp-native lint --strict --docs core lib
           python scripts/sync-examples.py --check
           python scripts/web-compiler.py --check --compiler bin/disp-native
-      - if: matrix.suite == 'targets'
+      - if: matrix.suite == 'wasm'
         run: |
           archive=wasmtime-v50.0.1-x86_64-linux.tar.xz
           curl -fsSL "https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.1/$archive" -o "$RUNNER_TEMP/$archive"
           echo "685466455dd42a14774a86c36c8f2e45cbb9bd6d92a850139315df60a75498a5  $RUNNER_TEMP/$archive" | sha256sum --check
           tar -xJf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" "${archive%.tar.xz}/wasmtime"
           python scripts/test-native-tools.py bin/disp-native --wasmtime "$RUNNER_TEMP/${archive%.tar.xz}/wasmtime"
-          python scripts/test-native-targets.py bin/disp-native
       - if: matrix.suite == 'optimizer'
         run: |
           bin/disp-native self-build --with-optimizer -o bin/optimizer
@@ -109,7 +144,7 @@ jobs:
 
   check:
     if: always()
-    needs: [changes, native-bootstrap, native-library, native-tools]
+    needs: [changes, native-bootstrap, native-commands, native-library, native-tools]
     runs-on: ubuntu-26.04
     steps:
       - env:

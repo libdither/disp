@@ -103,7 +103,7 @@ impl Arena {
         let Some(code) = self.decode_x86_byte_list(bytes_handle) else {
             return false;
         };
-        let Some(tconsts) = self.decode_x86_handle_list(tconsts_handle) else {
+        let Some(tconsts) = self.decode_disp_list::<u64>(tconsts_handle) else {
             return false;
         };
         self.register_x86_morphism_bytes(spec, &code, &tconsts, arity, true, 0, use_memo)

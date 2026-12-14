@@ -1,0 +1,158 @@
+// Decode instruction fields independently of the encoder. Reject reserved encodings.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "isa.disp"
+
+raw let octet := {n} => U64.of_nat(n).fst.fst.fst
+raw let range := {w, start, bits} => U64.low_nat(U64.shr_u(w, U64.of_nat(start)), bits)
+raw let sx := {w, bits} => {
+	let mod := U64.shl(U64.one, U64.of_nat(bits))
+	let low := U64.bit_and(w, U64.sub(mod, U64.one))
+	if (U64.bit_at(low, nat_pred(bits))) { U64.sub(low, mod) } else { low }
+}
+
+raw let offset19 := {w} => U64.shl(sx(U64.shr_u(w, U64.of_nat(5)), 19), U64.of_nat(2))
+
+raw let decode_imm := {op, d, n, w} => {
+	let k := range(w, 10, 12)
+	match op {
+		145 => A64.AddI(d, n, k),
+		177 => A64.AddsI(d, n, k),
+		209 => A64.SubI(d, n, k),
+		241 => A64.SubsI(d, n, k),
+		249 => if (U64.bit_at(w, 22)) { A64.Ldr(d, n, k) } else { A64.Str(d, n, k) },
+		57 => if (U64.bit_at(w, 22)) { A64.Ldrb(d, n, k) } else { A64.Strb(d, n, k) },
+		121 => A64.Ldrh(d, n, k),
+		253 => if (U64.bit_at(w, 22)) { A64.LdrD(d, n, k) } else { A64.StrD(d, n, k) },
+		_ => t,
+	}
+}
+
+raw let decode_reg := {op, d, n, m, slot} =>
+	if (slot == 0) {
+		match op {
+			139 => A64.AddR(d, n, m), 171 => A64.Adds(d, n, m),
+			203 => A64.SubR(d, n, m), 235 => A64.Subs(d, n, m),
+			138 => A64.AndR(d, n, m), 234 => A64.Ands(d, n, m),
+			170 => A64.Orr(d, n, m), 202 => A64.Eor(d, n, m),
+			_ => t,
+		}
+	} else if (op != 155) { t }
+	else if (slot == 31) { A64.Mul(d, n, m) }
+	else if (nat_le(32, slot)) { A64.Msub(d, n, m, slot - 32) }
+	else { t }
+
+raw let decode_vec := {op, c, regs, slot} => {
+	let (d, n, m) := regs
+	if (op == 78) {
+		if (c == 8 && slot == 1) { A64.Dup(d, n) }
+		else if (c == 24 && slot == 15) { A64.UmovHi(d, n) }
+		else if (c == 160 + m && slot == 7) { A64.VOrr(d, n, m) }
+		else if (c == 96 + m && slot == 53) { A64.VAdd(d, n, m) }
+		else if (c == 224 + m && slot == 53) { A64.VSub(d, n, m) }
+		else if (c == 96 + m && slot == 51) { A64.VFmla(d, n, m) }
+		else if (c == 224 + m && slot == 51) { A64.VFmls(d, n, m) }
+		else { t }
+	} else if (c == 225 && slot == 62) { A64.VSqrt(d, n) }
+	else if (c == 32 + m && slot == 7) { A64.VEor(d, n, m) }
+	else if (c == 96 + m) {
+		match slot {
+			53 => A64.VAddp(d, n, m), 55 => A64.VMul(d, n, m),
+			57 => A64.VCmge(d, n, m), 63 => A64.VDiv(d, n, m),
+			_ => t,
+		}
+	} else { t }
+}
+
+raw let decode_misc := {op, c, regs, slot, w} => {
+	let (d, n, m) := regs
+	if (op == 154 && nat_le(192, c) && nat_lt(c, 224)) {
+		match slot {
+			2 => A64.Udiv(d, n, m), 3 => A64.Sdiv(d, n, m),
+			8 => A64.Lslv(d, n, m), 9 => A64.Lsrv(d, n, m),
+			_ => t,
+		}
+	} else if (op == 154 && nat_le(128, c) && nat_lt(c, 160) && range(w, 10, 2) == 0) {
+		A64.Csel(d, n, m, range(w, 12, 4))
+	} else if (op == 147 && c == 127 && slot == 63) { A64.Asr63(d, n) }
+	else if (op == 211 && nat_le(64, c) && nat_lt(c, 128)) { A64.Ubfm(d, n, c - 64, slot) }
+	else if (op == 248 && c == 31 && slot == 35 && n == 28 && d != n) { A64.Save(d) }
+	else if (op == 248 && c == 64 && slot == 33 && n == 28 && d != n) { A64.Restore(d) }
+	else if (op == 169 && c == 191 && nat_lt(slot, 32) && n == 28 && d != n && slot != n) { A64.Save2(d, slot) }
+	else if (op == 168 && c == 193 && nat_lt(slot, 32) && n == 28 && d != n && slot != n && d != slot) { A64.Restore2(d, slot) }
+	else if (op == 248 && slot == 30 && c == 96 + m) { A64.LdrX(d, n, m) }
+	else if (op == 248 && slot == 30 && c == 32 + m) { A64.StrX(d, n, m) }
+	else if (op == 56 && slot == 26 && c == 96 + m) { A64.LdrbX(d, n, m) }
+	else if (op == 56 && slot == 26 && c == 32 + m) { A64.StrbX(d, n, m) }
+	else if (op == 252 && slot == 30 && c == 96 + m) { A64.LdrDX(d, n, m) }
+	else if (op == 252 && slot == 30 && c == 32 + m) { A64.StrDX(d, n, m) }
+	else if (op == 173 && c == 64 && nat_lt(slot, 32) && d != slot) { A64.LdpQ(d, slot, n) }
+	else if (op == 173 && c == 0 && nat_lt(slot, 32)) { A64.StpQ(d, slot, n) }
+	else if (op == 78 || op == 110) { decode_vec(op, c, regs, slot) }
+	else if (op == 214 && c == 63 && slot == 0 && d == 0) { A64.Blr(n) }
+	else if (op == 214 && c == 95 && slot == 0 && d == 0 && n == 30) { A64.Ret }
+	else if (op == 158 && slot == 0) {
+		match c {
+			103 => A64.FmovD(d, n), 102 => A64.FmovX(d, n),
+			98 => A64.Scvtf(d, n), 120 => A64.Fcvtzs(d, n),
+			_ => t,
+		}
+	} else if (op == 30 && c == 96 && slot == 16) { A64.FmovReg(d, n) }
+	else if (op == 30 && c == 97 && slot == 48) { A64.Fsqrt(d, n) }
+	else if (op == 30 && c == 96 + m) {
+		match slot {
+			8 => if (d == 0) { A64.Fcmp(n, m) } else { t },
+			10 => A64.Fadd(d, n, m), 14 => A64.Fsub(d, n, m),
+			2 => A64.Fmul(d, n, m), 6 => A64.Fdiv(d, n, m),
+			_ => t,
+		}
+	} else { t }
+}
+
+/// Read one little-endian word. The leaf marks an unsupported or malformed instruction.
+raw a64_decode_word := {a, b, c, op} => {
+	let w := pair(pair(pair(octet(a), octet(b)), pair(octet(c), octet(op))), u32_zero)
+	let d := U64.low_nat(w, 5)
+	if (not(nat_le(a, 255) && nat_le(b, 255) && nat_le(c, 255) && nat_le(op, 255))) { t }
+	else if (nat_le(20, op) && nat_lt(op, 24)) { A64.B(U64.shl(sx(w, 26), U64.of_nat(2))) }
+	else if (nat_le(148, op) && nat_lt(op, 152)) { A64.Bl(U64.shl(sx(w, 26), U64.of_nat(2))) }
+	else if (op == 84 && nat_lt(d, 16)) { A64.BCond(d, offset19(w)) }
+	else if (op == 180) { A64.Cbz(d, offset19(w)) }
+	else if (op == 181) { A64.Cbnz(d, offset19(w)) }
+	else if (op == 16 || op == 48 || op == 80 || op == 112) {
+		A64.Adr(d, U64.add(offset19(w), U64.of_nat(range(w, 29, 2))))
+	} else if ((op == 146 || op == 210 || op == 242) && nat_le(128, c)) {
+		let h := U64.shr_u(w, U64.of_nat(5)).fst.fst
+		let lane := range(w, 21, 2)
+		if (op == 210) { A64.MovZ(d, lane, h) }
+		else if (op == 146) { A64.MovN(d, lane, h) } else { A64.MovK(d, lane, h) }
+	} else if (op == 212 && [a, b, c] == [1, 0, 0]) { A64.Svc }
+	else if (op == 212 && [a, b, c] == [0, 0, 32]) { A64.Brk }
+	else if (op == 213 && [a, b, c] == [191, 59, 3]) { A64.DmbIsh }
+	else if (op == 213 && [a, b, c] == [223, 63, 3]) { A64.Isb }
+	else if (op == 213 && [a, b, c] == [31, 32, 3]) { A64.Nop }
+	else if (op == 213 && [a, b, c] == [63, 32, 3]) { A64.Yield }
+	else if (op == 213 && [a, b, c] == [64 + d, 224, 59]) { A64.Counter(d) }
+	else {
+		let n := range(w, 5, 5)
+		let m := range(w, 16, 5)
+		let slot := range(w, 10, 6)
+		if (((op == 145 || op == 177 || op == 209 || op == 241) && nat_lt(c, 64)) ||
+			((op == 249 || op == 57 || op == 253) && nat_lt(c, 128)) || (op == 121 && nat_le(64, c) && nat_lt(c, 128))) {
+			decode_imm(op, d, n, w)
+		} else if (c == m && raw_mem([139, 171, 203, 235, 138, 234, 170, 202, 155], op)) {
+			decode_reg(op, d, n, m, slot)
+		} else { decode_misc(op, c, (d, n, m), slot, w) }
+	}
+}
+
+/// Compare the decoded stream, including branch offsets and every trailing byte.
+raw rec a64_verify_encoded :: {code : List(A64), bytes : List(Nat)} -> Bool :=>
+	match bytes {
+		[] => code == [],
+		[a, b, c, d, ...tl] => not(code.is_nil) && not(is_leaf(code.head)) &&
+			a64_decode_word(a, b, c, d) == code.head && a64_verify_encoded(code.tail, tl),
+		_ => false,
+	}

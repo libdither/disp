@@ -1,13 +1,13 @@
 #!/usr/bin/env python
 """Check a freshly bootstrapped compiler. Use scripts/capped.sh locally."""
 import argparse
-from pathlib import Path
 import os
 import resource
 import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def check(exe, args, reject=None, expected_exit=1):
     start = time.monotonic()
     command = ["test", "--profile", *args[1:]] if args[0] == "test" else args
-    result = subprocess.run([exe, *command], env=dict(os.environ, DISP_ROOT=str(ROOT)),
+    result = subprocess.run([exe, *command], check=False, env=dict(os.environ, DISP_ROOT=str(ROOT)),
                             cwd=ROOT, text=True, capture_output=True, timeout=1200)
     elapsed = time.monotonic() - start
     rss = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
@@ -62,13 +62,13 @@ def fixtures(exe):
         for first in ("", 'open use "bad.disp"\n'):
             root.write_text(guard + first + 'guard(freeze) x := t\nopen use "bad.disp"\n')
             check(exe, ["test", root], "rejected by its guard: frozen")
-        check(exe, ["self-build", "--no-x86-opt", "--x86=disp_lex", "-o", root],
+        check(exe, ["self-build", "--target=x86-elf", "--no-x86-opt", "--x86=disp_lex", "-o", root],
               "unknown compiler view", 2)
         check(exe, ["self-build", "--memoize=disp_lex:*B/X", "-o", root], "invalid memoized view", 2)
-        check(exe, ["self-build", "--x86=disp_lex:*Z/X", "-o", root], "invalid compiler policy", 2)
+        check(exe, ["self-build", "--target=x86-elf", "--x86=disp_lex:*Z/X", "-o", root], "invalid compiler policy", 2)
         for option in ("--memoize=", "--x86="):
-            check(exe, ["self-build", option + "missing", "-o", root], "unknown compiler view", 2)
-            check(exe, ["self-build", option + "disp_lex", option + "disp_lex", "-o", root],
+            check(exe, ["self-build", "--target=x86-elf", option + "missing", "-o", root], "unknown compiler view", 2)
+            check(exe, ["self-build", "--target=x86-elf", option + "disp_lex", option + "disp_lex", "-o", root],
                   "duplicate compiler view", 2)
         root.write_text(f'open use "{ROOT}/lib/surface.disp"\n'
                         f'open use "{ROOT}/lib/option.disp"\n'
@@ -116,7 +116,7 @@ esac
         expected.extend(f"pair {path} {side}" for side in ("old", "new", "old", "new", "old"))
     for uses, accepted in (("1000", True), ("750", False)):
         trace.write_text("")
-        result = subprocess.run([exe, *args, uses], cwd=ROOT, capture_output=True, text=True, timeout=60)
+        result = subprocess.run([exe, *args, uses], check=False, cwd=ROOT, capture_output=True, text=True, timeout=60)
         if trace.read_text().splitlines() != [*expected, "cost"]:
             raise RuntimeError(f"unexpected experiment requests: {result.stderr}")
         if accepted:

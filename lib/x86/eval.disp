@@ -156,6 +156,11 @@ raw let rec x86_len_ge := {n, xs} =>
 raw let x86_ok := {st} => pair(true, st)
 raw let x86_err := {status} => pair(false, status)
 
+raw let x86_advance := {next_pc, _alu, st} => x86_ok(XState.new(
+	XState.regs(st), XState.flags(st), XState.mem(st), next_pc,
+	XState.call_stack(st), XState.val_stack(st), false
+))
+
 raw let x86_set_and_next_at := {set_dst, next_pc, st, val, fl} =>
 	x86_ok(XState.new(
 		set_dst(XState.regs(st), val), fl, XState.mem(st), next_pc,
@@ -526,11 +531,9 @@ raw x86_decode_instr :: {pc : Nat, instr : XInstr} -> XAlu -> XState -> Pair(Boo
 					x86_ok(XState.new(XState.regs(st), XState.flags(st), XState.mem(st), cs.head, cs.tail, vs, false))
 				}
 			},
-		Nop =>
-			{_alu, st} => x86_ok(XState.new(
-				XState.regs(st), XState.flags(st), XState.mem(st), next_pc,
-				XState.call_stack(st), XState.val_stack(st), false
-			)),
+		Nop => x86_advance(next_pc),
+		MFence => x86_advance(next_pc),
+		Pause => x86_advance(next_pc),
 		Lea(dst, base, idx, scale, disp) => {
 			let sdst := x86_set_at(Reg.code(dst))
 			let gbase := x86_get_at(Reg.code(base))

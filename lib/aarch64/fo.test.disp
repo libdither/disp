@@ -1,0 +1,52 @@
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../x86/isa.disp"
+open use raw "../x86/fo_x86.disp"
+open use raw "isa.disp"
+open use raw "eval.disp"
+open use raw "select.disp"
+open use raw "assemble.disp"
+open use raw "fo.disp"
+
+let id_fn := ("FoFn", (1, 0), ("Var", 0))
+let mod := ("FoMod", [id_fn, ("FoFn", (1, 0), ("Call", 0, [("Var", 0)]))], 1)
+let product := a64_emit_fo_mod_opt(mod)
+let code := product.fst
+let constants := product.snd
+test not(a64_emit_fo_mod(mod).fst.is_nil) = true
+test a64_verify_opt_emit(mod, code, constants) = true
+test a64_verify_opt_emit(mod, cons(0, code.tail), constants) = false
+test a64_verify_opt_emit(mod, code, [t]) = false
+test a64_link([XPseudo.PatchJmp(1)], []) = []
+test a64_link([XPseudo.PatchCall(1)], [[XPseudo.Ins(XInstr.Ret)]]) = []
+test a64_link([XPseudo.Lbl(0), XPseudo.Lbl(0), XPseudo.Ins(XInstr.Ret)], []) = []
+test a64_select([
+	XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDX)),
+	XPseudo.Ins(XInstr.ShlImm(Reg.RAX, 31)),
+	XPseudo.Ins(XInstr.ShrImm(Reg.RAX, 33))
+]) = [A64.Ubfm(0, 2, 2, 32)]
+test a64_link([
+	XPseudo.Ins(XInstr.AddImm32(Reg.RAX, 1)),
+	XPseudo.PatchJcc(Cond.B, 1), XPseudo.Lbl(1),
+	XPseudo.Ins(XInstr.SubImm32(Reg.RAX, 1)),
+	XPseudo.PatchJcc(Cond.B, 1)
+], []) = [
+	A64.Save(30), A64.Ldr(25, 9, 1),
+	A64.AddsI(0, 0, 1), A64.BCond(2, U64.of_nat(4)),
+	A64.SubsI(0, 0, 1), A64.BCond(3, U64.sub(U64.zero, U64.of_nat(4)))
+]
+
+// Run the selected trampoline and a nested function call in the integer model.
+// The argument table starts at 0, context at 8, and the stack grows down from 512.
+let rec zeros := {n} => if (is_zero(n)) { [] } else { cons(0, zeros(nat_pred(n))) }
+let z := U64.zero
+let args := [z, z, z, z, z, z, z, z, z, U64.of_nat(8)]
+let plans := x86_opt_fo_mod_pseudos(mod).fst
+let selected := a64_link(plans.fst, plans.snd)
+let executed := a64_exec(selected, args, cons(42, zeros(511)), 200)
+let result := match executed {
+	Done(state) => AState.regs(state).head,
+	_ => t,
+}
+test result = U64.of_nat(42)

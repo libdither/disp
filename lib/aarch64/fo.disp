@@ -1,0 +1,28 @@
+// The register plan carries the existing slot coloring, call frames, tail jumps,
+// tree constants and checked peepholes through to A64 instruction selection.
+raw open use raw "../prelude.disp"
+raw open use raw "../x86/fo_x86.disp"
+raw open use raw "../x86/verify.disp"
+raw open use raw "assemble.disp"
+raw open use raw "emit.disp"
+raw open use raw "decode.disp"
+
+raw a64_assemble_pseudos := {plan} => {
+	let (tramp, fns) := plan
+	a64_emit(a64_link(tramp, fns))
+}
+
+raw let emit := {planned} => {
+	let (plan, constants) := planned
+	(a64_assemble_pseudos(plan), constants)
+}
+
+raw a64_emit_fo_mod := {fo} => emit(native_fo_plan(fo))
+raw a64_emit_fo_mod_opt := {fo} => emit(x86_opt_fo_mod_pseudos(fo))
+
+/// Validate the shared plan, then check decoded bytes against the selected A64 instructions.
+raw a64_verify_opt_emit := {fo, bytes, constants} => {
+	let ((tramp, fns), tc) := x86_opt_fo_mod_pseudos(fo)
+	not(bytes.is_nil) && constants == tc && native_verify_pseudos(fo, tramp, fns, tc, false) &&
+		a64_verify_encoded(a64_link(tramp, fns), bytes)
+}

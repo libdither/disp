@@ -8,6 +8,8 @@ open use raw "isa.disp"
 open use raw "eval.disp"
 open use raw "emit.disp"
 open use raw "lower.disp"
+open use raw "fo_x86.disp"
+open use raw "verify.disp"
 
 let u := {n} => U64.of_nat(n)
 let u_neg1 := U64.max
@@ -60,6 +62,13 @@ test x86_emit([
 
 // Backward jump rel32: `0: nop; 1: jmp 0` -> 90 | e9 fa ff ff ff (-6)
 test x86_emit([XInstr.Nop, XInstr.Jmp(0)]) = [144, 233, 250, 255, 255, 255]
+test x86_emit([XInstr.MFence, XInstr.Jmp(0)]) = [15, 174, 240, 233, 248, 255, 255, 255]
+test x86_decode_bytes([15, 174, 240, 195]) = pair("Some", [XInstr.MFence, XInstr.Ret])
+test x86_exec([XInstr.MovImm(Reg.RAX, u(42)), XInstr.MFence, XInstr.Ret], [], [], 3) = XStatus.Done(u(42), [])
+test x86_emit([XInstr.Pause, XInstr.Jmp(0)]) = [243, 144, 233, 249, 255, 255, 255]
+test x86_decode_bytes([243, 144, 195]) = pair("Some", [XInstr.Pause, XInstr.Ret])
+test x86_decode_bytes([243]) = pair("None", t)
+test x86_exec([XInstr.MovImm(Reg.RAX, u(42)), XInstr.Pause, XInstr.Ret], [], [], 3) = XStatus.Done(u(42), [])
 
 // ---- 4. Operational semantics (`eval.disp`): bounds, fuel, stack safety
 test x86_exec([XInstr.Load(Reg.RAX, Reg.R8, 8), XInstr.Ret], [], [u(10)], 10) = XStatus.OOB
@@ -126,3 +135,14 @@ let fo_max_fn := pair("FoFn", pair(pair(2, 2),
 let prog_fo_max := match x86_lower_fo_fn(fo_max_fn) { Some(p) => p, _ => [] }
 test x86_exec(prog_fo_max, [u(17), u(42)], [], 100) = XStatus.Done(u(42), [])
 test x86_exec(prog_fo_max, [u(99), u(42)], [], 100) = XStatus.Done(u(99), [])
+
+// Check the shared register plan against the instruction-index compiler.
+let identity := ("FoFn", (1, 0), ("Var", 0))
+let caller := ("FoFn", (1, 0), ("Call", 0, [("Var", 0)]))
+let module := ("FoMod", [identity, caller], 1)
+let plain := x86_compile_fo_mod(module)
+let optimized := x86_compile_fo_mod_opt(module)
+let memoized := x86_emit_fo_mod_memo(module)
+test x86_emit_fo_mod(module) = (x86_emit(plain.fst), plain.snd)
+test x86_emit_fo_mod_opt(module) = (x86_emit(optimized.fst), optimized.snd)
+test x86_verify_opt_emit_memo(module, memoized.fst, memoized.snd) = true

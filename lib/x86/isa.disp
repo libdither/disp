@@ -125,6 +125,8 @@ raw export Enum.new("XInstr", <
 	Pop      : [Reg],
 	Ret,
 	Nop,
+	MFence,
+	Pause,
 	Lea      : [Reg, Reg, Reg, Nat, Nat],
 	CMov     : [Cond, Reg, Reg],
 	LoadIdx  : [Reg, Reg, Reg, Nat, Nat],

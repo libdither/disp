@@ -1,4 +1,4 @@
-// Native x86-64 Bit-Parallel 32-Bit Window CLBG `regex-redux` (`lib/bench/regexredux_x86.disp`).
+// Regex-redux with a bit-parallel 32-bit window.
 // Reads FASTA on stdin (`elf_stdin`), strips headers/newlines, counts all 9 CLBG DNA regexes
 // in a single pass via 8-nibble 32-bit bitmask matching, and runs all 5 sequential substitutions.
 raw open use raw "../x86/surface.disp"
@@ -148,4 +148,4 @@ raw regexredux_x86_ir := seq([
 	r3
 ])
 
-raw regexredux_x86_elf := elf_stdin(regexredux_x86_ir, 64)
+raw regexredux_elf := {emit_stdin} => emit_stdin(regexredux_x86_ir, 64)

@@ -1290,6 +1290,26 @@ impl Arena {
         None
     }
 
+    /// Decode a Disp `List(Tree)` (`Leaf` = nil, `Fork(head, tail)` = cons) into arena handles.
+    pub(crate) fn decode_disp_list<T: From<u32>>(&mut self, mut h: u32) -> Option<Vec<T>> {
+        let mut out = Vec::new();
+        let mut budget = i64::MAX;
+        loop {
+            let w = self.whnf(h, &mut budget).ok()?;
+            match self.node(w) {
+                Node::Leaf => return Some(out),
+                Node::Fork(head, tail) => {
+                    out.push(T::from(head));
+                    if out.len() > 16 * 1024 * 1024 {
+                        return None;
+                    }
+                    h = tail;
+                }
+                _ => return None,
+            }
+        }
+    }
+
     pub(crate) fn encode_disp_list(&mut self, items: &[u32]) -> u32 {
         let mut cur = LEAF_ID;
         for &it in items.iter().rev() {
@@ -1617,8 +1637,8 @@ impl Arena {
                         if let Node::Fork(tc_h, args_h) = self.node(rest_h) {
                             match (
                                 self.decode_x86_byte_list(code_h),
-                                self.decode_x86_handle_list(tc_h),
-                                self.decode_x86_handle_list(args_h),
+                                self.decode_disp_list::<u64>(tc_h),
+                                self.decode_disp_list::<u64>(args_h),
                             ) {
                                 (Some(code), Some(tconsts), Some(args)) => {
                                     match crate::x86::bench_x86_tree_cycles(

@@ -1,0 +1,204 @@
+// Fuel-bounded semantics of the deterministic integer subset. PC and memory are byte addressed.
+// X30 starts at a sentinel for returning to the caller. Slot 31 holds SP, never XZR.
+// System interactions, the timer, floating point and SIMD are outside this model.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../enum.disp"
+raw open use raw "../record.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../native/encoding.disp"
+raw open use raw "isa.disp"
+
+raw export Record.new("NZCV", { n : Bool, z : Bool, c : Bool, v : Bool })
+raw export Record.new("AState", { regs : List(U64), flags : NZCV, pc : U64, mem : List(Nat) })
+raw export Enum.new("AResult", < Next : [AState], Done : [AState], Fuel, BadPc, OOB, Unsupported >)
+
+raw let u := U64.of_nat
+raw let sign := {a} => U64.bit_at(a, 63)
+raw let neg := {a} => U64.sub(U64.zero, a)
+raw let mask := {k} =>
+	if (k == 64) { U64.max } else { U64.sub(U64.shl(U64.one, u(k)), U64.one) }
+
+/// A64 ConditionHolds, including the inverted test for each odd code below AL.
+raw a64_holds :: {cc : Nat, flags : NZCV} -> Bool :=> {
+	let (n, z, c, v) := flags
+	match cc {
+		0 => z, 1 => not(z), 2 => c, 3 => not(c),
+		4 => n, 5 => not(n), 6 => v, 7 => not(v),
+		8 => c && not(z), 9 => not(c) || z, 10 => n == v, 11 => n != v,
+		12 => not(z) && n == v, 13 => z || n != v,
+		_ => cc == 14 || cc == 15,
+	}
+}
+
+raw let get := {s, r} => raw_nth(AState.regs(s), r)
+raw let read := {s, r} => if (r == 31) { U64.zero } else { get(s, r) }
+raw let set := {s, r, v} => AState.with_regs(s, raw_list_set_at(AState.regs(s), r, v))
+raw let put := {s, r, v} => if (r == 31) { s } else { set(s, r, v) }
+raw let goto := {s, pc} => AResult.Next(AState.with_pc(s, pc))
+raw let advance := {s} => goto(s, U64.add(AState.pc(s), u(4)))
+raw let write := {s, d, value} => advance(put(s, d, value))
+
+raw let flags := {s, d, result, c, v} =>
+	write(AState.with_flags(s, NZCV.new(sign(result), result == U64.zero, c, v)), d, result)
+
+raw let adds := {s, d, a, b} => {
+	let (r, carry) := U64.add_carry(a, b)
+	flags(s, d, r, carry, sign(a) == sign(b) && sign(r) != sign(a))
+}
+
+raw let subs := {s, d, a, b} => {
+	let r := U64.sub(a, b)
+	flags(s, d, r, U64.le_u(b, a), sign(a) != sign(b) && sign(r) != sign(a))
+}
+
+raw let div := {a, b, signed} =>
+	if (b == U64.zero) { U64.zero }
+	else if (not(signed)) { U64.div_u(a, b) }
+	else {
+		let q := U64.div_u(if (sign(a)) { neg(a) } else { a }, if (sign(b)) { neg(b) } else { b })
+		if (sign(a) == sign(b)) { q } else { neg(q) }
+	}
+
+raw let bits := {x, r, end} => {
+	let field := U64.bit_and(x, mask(succ(end)))
+	if (nat_le(r, end)) { U64.shr_u(field, u(r)) } else { U64.shl(field, u(64 - r)) }
+}
+
+raw let wide := {lane, h} => U64.shl(pair(pair(h, u16_zero), u32_zero), u(lane * 16))
+raw let rec load := {mem, i, count} =>
+	if (count == 0) { U64.zero }
+	else { U64.add(u(raw_nth(mem, i)), U64.shl(load(mem, succ(i), nat_pred(count)), u(8))) }
+
+raw let rec store := {mem, i, count, bytes} =>
+	if (count == 0) { mem }
+	else { store(raw_list_set_at(mem, i, bytes.head), succ(i), nat_pred(count), bytes.tail) }
+
+raw let fits := {s, address, size} => {
+	let len := raw_len(AState.mem(s))
+	nat_le(size, len) && U64.le_u(address, u(len - size))
+}
+
+raw let access := {s, d, addr, size, wr} =>
+	if (not(fits(s, addr, size))) { AResult.OOB }
+	else {
+		let i := U64.to_nat(addr)
+		let mem := AState.mem(s)
+		if (wr) { advance(AState.with_mem(s, store(mem, i, size, native_le64(read(s, d))))) }
+		else { write(s, d, load(mem, i, size)) }
+	}
+
+raw let stack := {s, d, e, two, wr} => {
+	let size := if (two) { 16 } else { 8 }
+	let sp := read(s, 28)
+	let addr := if (wr) { U64.sub(sp, u(size)) } else { sp }
+	if (d == 28 || (two && (e == 28 || (not(wr) && d == e)))) { AResult.Unsupported }
+	else if (not(fits(s, addr, size))) { AResult.OOB }
+	else {
+		let i := U64.to_nat(addr)
+		let mem := AState.mem(s)
+		if (wr) {
+			let m := store(mem, i, 8, native_le64(read(s, d)))
+			let m2 := if (two) { store(m, i + 8, 8, native_le64(read(s, e))) } else { m }
+			advance(set(AState.with_mem(s, m2), 28, addr))
+		} else {
+			let s1 := put(s, d, load(mem, i, 8))
+			let s2 := if (two) { put(s1, e, load(mem, i + 8, 8)) } else { s1 }
+			advance(set(s2, 28, U64.add(sp, u(size))))
+		}
+	}
+}
+
+/// Execute one instruction with architectural register and condition-code semantics.
+raw a64_step :: {s : AState, i : A64} -> AResult :=> {
+	let x := read(s)
+	let base := get(s)
+	let dst := write(s)
+	let addr := {n, k} => U64.add(base(n), k)
+	let pc := AState.pc(s)
+	let jump := {off} => U64.add(pc, off)
+	let call := {to} => goto(set(s, 30, jump(u(4))), to)
+	let test := {cc} => a64_holds(cc, AState.flags(s))
+	match i {
+		AddR(d, n, m) => dst(d, U64.add(x(n), x(m))),
+		SubR(d, n, m) => dst(d, U64.sub(x(n), x(m))),
+		Adds(d, n, m) => adds(s, d, x(n), x(m)),
+		Subs(d, n, m) => subs(s, d, x(n), x(m)),
+		AddI(d, n, k) => advance(set(s, d, addr(n, u(k)))),
+		AddsI(d, n, k) => adds(s, d, base(n), u(k)),
+		SubI(d, n, k) => advance(set(s, d, U64.sub(base(n), u(k)))),
+		SubsI(d, n, k) => subs(s, d, base(n), u(k)),
+		AndR(d, n, m) => dst(d, U64.bit_and(x(n), x(m))),
+		Ands(d, n, m) => flags(s, d, U64.bit_and(x(n), x(m)), false, false),
+		Orr(d, n, m) => dst(d, U64.bit_or(x(n), x(m))),
+		Eor(d, n, m) => dst(d, U64.bit_xor(x(n), x(m))),
+		Mul(d, n, m) => dst(d, U64.mul(x(n), x(m))),
+		Msub(d, n, m, a) => dst(d, U64.sub(x(a), U64.mul(x(n), x(m)))),
+		Udiv(d, n, m) => dst(d, div(x(n), x(m), false)),
+		Sdiv(d, n, m) => dst(d, div(x(n), x(m), true)),
+		Lslv(d, n, m) => dst(d, U64.shl(x(n), x(m))),
+		Lsrv(d, n, m) => dst(d, U64.shr_u(x(n), x(m))),
+		Asr63(d, n) => dst(d, if (sign(x(n))) { U64.max } else { U64.zero }),
+		Ubfm(d, n, r, end) => dst(d, bits(x(n), r, end)),
+		Csel(d, n, m, cc) => dst(d, if (test(cc)) { x(n) } else { x(m) }),
+		MovZ(d, lane, h) => dst(d, wide(lane, h)),
+		MovN(d, lane, h) => dst(d, U64.bit_not(wide(lane, h))),
+		MovK(d, lane, h) => {
+			let keep := U64.bit_not(U64.shl(mask(16), u(lane * 16)))
+			dst(d, U64.bit_or(U64.bit_and(x(d), keep), wide(lane, h)))
+		},
+		Ldr(d, n, k) => access(s, d, addr(n, u(k * 8)), 8, false),
+		Str(d, n, k) => access(s, d, addr(n, u(k * 8)), 8, true),
+		Ldrb(d, n, k) => access(s, d, addr(n, u(k)), 1, false),
+		Strb(d, n, k) => access(s, d, addr(n, u(k)), 1, true),
+		Ldrh(d, n, k) => access(s, d, addr(n, u(k * 2)), 2, false),
+		LdrX(d, n, m) => access(s, d, addr(n, U64.shl(x(m), u(3))), 8, false),
+		StrX(d, n, m) => access(s, d, addr(n, U64.shl(x(m), u(3))), 8, true),
+		LdrbX(d, n, m) => access(s, d, addr(n, x(m)), 1, false),
+		StrbX(d, n, m) => access(s, d, addr(n, x(m)), 1, true),
+		Save(d) => stack(s, d, 0, false, true),
+		Restore(d) => stack(s, d, 0, false, false),
+		Save2(d, e) => stack(s, d, e, true, true),
+		Restore2(d, e) => stack(s, d, e, true, false),
+		Adr(d, off) => dst(d, jump(off)),
+		B(off) => goto(s, jump(off)),
+		Bl(off) => call(jump(off)),
+		Blr(n) => call(x(n)),
+		BCond(cc, off) => if (test(cc)) { goto(s, jump(off)) } else { advance(s) },
+		Cbz(n, off) => if (x(n) == U64.zero) { goto(s, jump(off)) } else { advance(s) },
+		Cbnz(n, off) => if (x(n) != U64.zero) { goto(s, jump(off)) } else { advance(s) },
+		Ret => if (x(30) == U64.max) { AResult.Done(s) } else { goto(s, x(30)) },
+		DmbIsh => advance(s),
+		Yield => advance(s),
+		Nop => advance(s),
+		_ => AResult.Unsupported,
+	}
+}
+
+raw let rec run := {prog, limit, s, fuel} => {
+	let pc := AState.pc(s)
+	if (is_zero(fuel)) { AResult.Fuel }
+	else if (not(U64.lt_u(pc, limit)) || U64.low_nat(pc, 2) != 0) { AResult.BadPc }
+	else {
+		let i := raw_nth(prog, U64.to_nat(U64.shr_u(pc, u(2))))
+		let result := a64_step(s, i)
+		match result {
+			Next(next) => run(prog, limit, next, nat_pred(fuel)),
+			_ => result,
+		}
+	}
+}
+
+raw let rec init := {idx, args} =>
+	if (idx == 32) { [] }
+	else if (idx == 30) { [U64.max, U64.zero] }
+	else if (args.is_nil) { cons(U64.zero, init(succ(idx), [])) }
+	else { cons(args.head, init(succ(idx), args.tail)) }
+
+/// Start with arguments in X0 onward and X28 at the end of byte memory.
+raw a64_exec :: {prog : List(A64), args : List(U64), mem : List(Nat), fuel : Nat} -> AResult :=> {
+	let regs := raw_list_set_at(init(0, args), 28, u(raw_len(mem)))
+	let s := AState.new(regs, NZCV.new(false, false, false, false), U64.zero, mem)
+	run(prog, u(raw_len(prog) * 4), s, fuel)
+}

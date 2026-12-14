@@ -210,7 +210,7 @@ The [native frontend](lib/frontend/cli.disp) elaborates these definitions and th
 
 ## Status 🤖
 
-- The parser, elaborator, kernel, linter and command line run in Disp. A [Rust bootstrapper](boot/disp-boot/) reads the sources and builds the first Linux x86-64 executable. Two self-builds check that the compiler reproduces itself.
+- The parser, elaborator, kernel, linter and command line run in Disp. A [Rust bootstrapper](boot/disp-boot/) reads the sources and builds the first Linux x86-64 or AArch64 executable. Each host can rebuild both compilers. CI compares the native and cross-compiled executables byte for byte.
 - The verified algebraic-effect kernel (`core/`): specified in [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ), spanning `core/primitives.disp`, `core/eff.disp` (`eff_engine`), `core/sym_machine.disp` (unforgeable `Val`, 6-field bucketed `Env`), and `core/kernel.disp` (five prism-lifted handlers `h_pure`, `h_pi`, `h_univ`, `h_ind`, `h_w` supporting raw predicates, `Eq`, `Sigma`, `Pi`, cumulative `Universe(k)`, arbitrary-arity lexicographic induction `IndOp.Lex`, arbitrary-level `W`-types, and cross-entry module verification `check_module_eff`). Separate 10-tier proof-power extensions (`H_SUPER` through `H_VOPENKA`) live in `core/power_kernels.disp` (never imported by `core/kernel.disp`). Untrusted proof synthesis (`lib/theories/auto.disp`), surface wiring (`lib/surface.disp`), presheaf/cubical `Kan` libraries (`lib/presheaf/`), contextual worlds (`lib/worlds/`), unified checked stdlib (`lib/*.disp`), and verified `.opt.disp` rewrite guards (`lib/nat.opt.disp`, `lib/list.opt.disp`, `lib/growth.opt.disp`) sit cleanly above the kernel.
 - Direct machine-checked soundness: Lean 4 (`core/lean/`) and Rocq 9 (`core/rocq/`) prove soundness directly on the compiled binary trees of `core/kernel.disp` (`core/kernel.lock.json`, `./core/verify.sh --strict`) and `core/power_kernels.disp` (`core/power_kernels.lock.json`, `./core/verify_ext.sh --strict`), with zero `sorry`/`Admitted` and zero extra axioms. [The exporter](core/export.py) checks both lockfiles and every generated proof input against the native trees.
 - [Recursive optimization](OPTIMIZATION_PLAN.md) can search over programs and search policies, test a policy on unseen functions, and rebuild the compiler with a selected implementation. Promotions require separate validation and timing evidence. Optimization is opt-in.
@@ -218,7 +218,7 @@ The [native frontend](lib/frontend/cli.disp) elaborates these definitions and th
 
 ## Getting Started 🤖
 
-Use Linux x86-64 with Bash, Cargo, Rust, GNU coreutils, findutils and `flock`. The first invocation takes a few minutes. Subsequent runs reuse the compiler when its source inputs match. `nix-shell` also supplies Python for the test harness and exporters, Wasmtime for Wasm execution, and Lean and Rocq for the proofs.
+Use Linux x86-64 or AArch64 with Bash, Cargo, Rust, GNU coreutils, findutils and `flock`. The first invocation takes a few minutes. Subsequent runs reuse the compiler when its source inputs match. `nix-shell` also supplies Python for the test harness and exporters, Wasmtime for Wasm execution, and Lean and Rocq for the proofs.
 
 ```shell
 bin/disp --help
@@ -228,6 +228,23 @@ bin/disp lint --strict --docs core lib
 ```
 
 A file contains definitions and `test` declarations. A test passes when its two sides reduce to the same tree. A normal import checks the imported module's annotations. Use `test --verify` to check annotations in a test root too. `run` and `build` check the entry module by default. Raw imports opt out of checking that module. See [the CLI tests](scripts/test-native-cli.py) for IO permissions, record and replay, and build targets.
+
+By default, `build` and `self-build` target the host. Either compiler can produce a standalone Linux binary for either architecture, with no external assembler, linker or target libraries.
+
+```shell
+bin/disp build --target=aarch64-elf examples/hello.disp -o hello-arm
+bin/disp self-build --target=x86-elf -o disp-x86
+```
+
+For `--mode=nat` and `--mode=str`, the compiler extracts a first-order function, checks the shared register plan and compares the decoded machine code with the selected instructions. The [AArch64 selector](lib/aarch64/select.disp) is trusted. The [executable instruction model](lib/aarch64/eval.disp) covers integer operations, control flow and memory. Native tests exercise floating point, SIMD and Linux system calls. IO executables embed the tree evaluator. The optional `opt` and `evolve` search commands require an x86-64 host.
+
+The [benchmark harness](scripts/bench-native.py) pins the compiler and its programs to one CPU (the first allowed CPU by default, selectable with `--cpu N`). It alternates targets, discards one warm-up per case and reports median child CPU time. The tree workloads use `--raw` to omit source annotation checking while retaining extraction and machine-code validation. The harness checks binary reproducibility and runs the host's programs against expected results.
+
+```shell
+scripts/capped.sh python scripts/bench-native.py "$(bin/disp --compiler-path)" --programs
+```
+
+Add `--self-builds 3` to time full compiler rebuilds or `--program-builds 3` to time generation of 14 word and vector programs for each target. Use `--json samples.json` to save CPU and wall times, sizes and SHA-256 digests. Set `DISP_TIMEOUT=3600` for longer runs. CI uploads shorter runs for both hosts as `native-times-*` artifacts.
 
 A module can select its parser with a `#syntax` header. The [mixed-syntax example](examples/stage2-syntax/demo_ml.disp) imports S-expression and Disp modules into ML. Try `bin/disp test --verify examples/stage2-syntax/demo_ml.disp`. The [optimization experiments](OPTIMIZATION_PLAN.md#running-the-experiment) exercise recursive search, measurement and rollback without a model service.
 
@@ -304,7 +321,9 @@ core/                       -- the verified algebraic-effect kernel & direct Lea
 
 lib/                        -- the language, written in itself (unified raw + checked via `raw { ... }`)
   frontend/, tools/         --   source loading, elaboration, CLI and developer tools
-  x86/                      --   instruction emitter, executable runtime and validation
+  native/                   --   shared Linux ELF, context layout and word-program drivers
+  aarch64/                  --   A64 model, assembler, instruction selection and SIMD
+  x86/                      --   x86-64 model and assembler, shared register plans and tree runtime
   flywheel/                 --   compiler optimization, generation and policy search
   prelude.disp              --   the substrate: booleans, pairs, triage, wait/fix, tree_eq
   surface.disp, surface_core.disp -- surface `:` hooks, `Path`/`Equiv`, `check_module` (`t0-root`), guards
@@ -317,7 +336,7 @@ lib/                        -- the language, written in itself (unified raw + ch
   tests/                    --   substrate-level tests, presheaf/world/cubical tests, the refuter, stream/growth tests, and `by_example.test.disp`
 
 test/                       -- checked source fixtures and executable target tests
-bench/                      -- historical benchmark inputs
+bench/                      -- native compilation workloads and historical benchmark inputs
 research/                   -- research notes and designs (`OPTIMIZER.typ`, `CLAIMS_OVER_TREES.md`, `NATIVE_BOOTSTRAP_PLAN.typ`, `reports/`)
 archive/                    -- earlier evaluators and `live-kernel/` for historical examples (see `archive/README.md`)
 editors/                    -- editor support (vscode-disp)

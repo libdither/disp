@@ -1,4 +1,4 @@
-// Native x86-64 LUT CLBG `reverse-complement` (`lib/bench/revcomp_x86.disp`).
+// Reverse complement with a byte lookup table.
 // Reads FASTA on stdin (`elf_stdin`), reverses & IUPAC-complements each record at 60 cols/line.
 raw open use raw "../x86/surface.disp"
 
@@ -50,4 +50,4 @@ raw revcomp_x86_ir := seq([
 	r3
 ])
 
-raw revcomp_x86_elf := elf_stdin(revcomp_x86_ir, 64)
+raw revcomp_elf := {emit_stdin} => emit_stdin(revcomp_x86_ir, 64)

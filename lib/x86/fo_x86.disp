@@ -17,27 +17,11 @@ raw open use raw "../raw_util.disp"
 raw open use raw "../enum.disp"
 raw open use raw "../record.disp"
 raw open use raw "../wasm/u64.disp"
+raw open use raw "../native/context.disp"
 raw open use raw "isa.disp"
 raw open use raw "emit.disp"
 
 // ---- 1. Locked `X86TreeCtx` offsets, pseudo-instructions, and compiler state
-
-raw let CTX_BASE_PTR := 8
-raw let CTX_NODES_ADJ := 16
-raw let CTX_BASE_LEN := 24
-raw let CTX_CALL_MEMO := 32
-raw let CTX_FN_WHNF := 40
-raw let CTX_FN_MK_STEM := 48
-raw let CTX_FN_MK_FORK := 56
-raw let CTX_FN_EQUAL := 64
-raw let CTX_FN_TAPPLY := 72
-raw let CTX_FN_MEMO_GET := 80
-raw let CTX_FN_MEMO_PUT := 88
-raw let CTX_TCONSTS_PTR := 96
-raw let CTX_STATUS_OUT := 104
-raw let CTX_MEM_PTR := 112
-raw let CTX_MEM_LEN := 120
-raw let CTX_FALSE_ID := 128
 
 raw let LBL_BODY := 0
 raw let LBL_EPILOGUE := 1
@@ -2449,22 +2433,6 @@ raw let rec fx_emit_pseudos_bytes := {lbls, cur_off, chunks_rev, xs} =>
 		},
 	}
 
-raw let rec fx_emit_fns_bytes := {idx, off_st, chunks_rev, tc_st, fns} =>
-	match fns {
-		[] => {
-			let (_, fn_offs_rev) := off_st
-			((raw_rev(fn_offs_rev), chunks_rev), tc_st)
-		},
-		[fo_fn, ...tl] => {
-			let (cur_off, fn_offs_rev) := off_st
-			let fn_offs_rev1 := [cur_off, ...fn_offs_rev]
-			let (fn_pseudos, tc_st1) := fx_build_fn_pseudos(idx, fo_fn, tc_st)
-			let (_, lbls) := fx_collect_lbls_u64(cur_off, [], fn_pseudos)
-			let (end_off, chunks_rev1) := fx_emit_pseudos_bytes(lbls, cur_off, chunks_rev, fn_pseudos)
-			fx_emit_fns_bytes(succ(idx), (end_off, fn_offs_rev1), chunks_rev1, tc_st1, tl)
-		},
-	}
-
 raw let rec fx_prepend_rev := {xs, acc} =>
 	match xs {
 		[] => acc,
@@ -2489,7 +2457,7 @@ raw let rec fx_resolve_byte_chunks := {fn_offs, acc, chunks_rev} =>
 		},
 	}
 
-// ---- 8. Public exports (`x86_compile_fo_mod`, `x86_emit_fo_mod`)
+// ---- 8. Compile a module to a list of x86 instructions
 
 /// Compile a multi-function `FO_IR` module (`FoMod`) into `(List(XInstr), tconsts)`.
 raw x86_compile_fo_mod :: {fo_mod : Tree} -> Pair(List(XInstr), List(Tree)) :=> {
@@ -2503,21 +2471,6 @@ raw x86_compile_fo_mod :: {fo_mod : Tree} -> Pair(List(XInstr), List(Tree)) :=> 
 		let (fn_pcs, mod_rev) := pcs_mod
 		let (tc_rev, _) := tc_st
 		(fx_resolve_calls_rev(fn_pcs, [], mod_rev), raw_rev(tc_rev))
-	}
-}
-
-/// Compile and machine-code-encode a multi-function `FO_IR` module (`FoMod`) directly in O(N) into `(bytes, tconsts)`.
-raw x86_emit_fo_mod :: {fo_mod : Tree} -> Pair(List(Nat), List(Tree)) :=> {
-	let (_, payload) := fo_mod
-	let (fns, entry_idx) := payload
-	if (fns == []) { ([195], []) }
-	else {
-		let tramp_pseudos := raw_rev(fx_build_tramp_rev(fns, entry_idx))
-		let (tramp_end_off, chunks_rev0) := fx_emit_pseudos_bytes([], U64.zero, [], tramp_pseudos)
-		let (offs_chunks, tc_st) := fx_emit_fns_bytes(0, (tramp_end_off, []), chunks_rev0, ([], 0), fns)
-		let (fn_offs, chunks_rev) := offs_chunks
-		let (tc_rev, _) := tc_st
-		(fx_resolve_byte_chunks(fn_offs, [], chunks_rev), raw_rev(tc_rev))
 	}
 }
 
@@ -3643,24 +3596,6 @@ raw let rec fx_compile_fns_opt := {idx, pc_pcs, mod_rev, tc_st, fns} =>
 		},
 	}
 
-raw let rec fx_emit_fns_bytes_opt_ex := {cfg, off_st, chunks_rev, tc_st, fns} =>
-	match fns {
-		[] => {
-			let (_, fn_offs_rev) := off_st
-			((raw_rev(fn_offs_rev), chunks_rev), tc_st)
-		},
-		[fo_fn, ...tl] => {
-			let (use_memo, idx) := cfg
-			let (cur_off, fn_offs_rev) := off_st
-			let fn_offs_rev1 := [cur_off, ...fn_offs_rev]
-			let ((fn_pseudos0, out_bytes), tc_st1) := fx_build_fn_pseudos_info_ex(use_memo, idx, fo_fn, tc_st)
-			let fn_pseudos := fx_opt_pseudo_core(not(is_zero(out_bytes)), fn_pseudos0)
-			let (_, lbls) := fx_collect_lbls_u64(cur_off, [], fn_pseudos)
-			let (end_off, chunks_rev1) := fx_emit_pseudos_bytes(lbls, cur_off, chunks_rev, fn_pseudos)
-			fx_emit_fns_bytes_opt_ex((use_memo, succ(idx)), (end_off, fn_offs_rev1), chunks_rev1, tc_st1, tl)
-		},
-	}
-
 /// Compile a multi-function `FO_IR` module (`FoMod`) with `x86_opt_pseudo` into `(List(XInstr), tconsts)`.
 raw x86_compile_fo_mod_opt :: {fo_mod : Tree} -> Pair(List(XInstr), List(Tree)) :=> {
 	let (_, payload) := fo_mod
@@ -3677,40 +3612,7 @@ raw x86_compile_fo_mod_opt :: {fo_mod : Tree} -> Pair(List(XInstr), List(Tree)) 
 	}
 }
 
-/// Compile, optimize (`x86_opt_pseudo`), and assemble a `FoMod` directly in O(N) into `(bytes, tconsts)`.
-raw x86_emit_fo_mod_opt :: {fo_mod : Tree} -> Pair(List(Nat), List(Tree)) :=> {
-	let (_, payload) := fo_mod
-	let (fns, entry_idx) := payload
-	if (fns == []) { ([195], []) }
-	else {
-		let tramp_pseudos := x86_opt_pseudo(raw_rev(fx_build_tramp_rev(fns, entry_idx)))
-		let (tramp_end_off, chunks_rev0) := fx_emit_pseudos_bytes([], U64.zero, [], tramp_pseudos)
-		let (offs_chunks, tc_st) :=
-			fx_emit_fns_bytes_opt_ex((false, 0), (tramp_end_off, []), chunks_rev0, ([], 0), fns)
-		let (fn_offs, chunks_rev) := offs_chunks
-		let (tc_rev, _) := tc_st
-		(fx_resolve_byte_chunks(fn_offs, [], chunks_rev), raw_rev(tc_rev))
-	}
-}
-
-/// Compile, instrument eligible non-tail recursive functions (`1 <= arity <= 3`) with native `CallMemo`
-/// (`CTX_CALL_MEMO`, `CTX_FN_MEMO_GET`, `CTX_FN_MEMO_PUT`), optimize via `x86_opt_pseudo`, and assemble.
-raw x86_emit_fo_mod_memo :: {fo_mod : Tree} -> Pair(List(Nat), List(Tree)) :=> {
-	let (_, payload) := fo_mod
-	let (fns, entry_idx) := payload
-	if (fns == []) { ([195], []) }
-	else {
-		let tramp_pseudos := x86_opt_pseudo(raw_rev(fx_build_tramp_rev(fns, entry_idx)))
-		let (tramp_end_off, chunks_rev0) := fx_emit_pseudos_bytes([], U64.zero, [], tramp_pseudos)
-		let (offs_chunks, tc_st) :=
-			fx_emit_fns_bytes_opt_ex((true, 0), (tramp_end_off, []), chunks_rev0, ([], 0), fns)
-		let (fn_offs, chunks_rev) := offs_chunks
-		let (tc_rev, _) := tc_st
-		(fx_resolve_byte_chunks(fn_offs, [], chunks_rev), raw_rev(tc_rev))
-	}
-}
-
-// ---- 11. Pseudo-IR extraction & assembly exports for translation validation (`lib/x86/verify.disp`)
+// ---- 11. Shared register plans and x86-64 assembly
 
 raw let rec fx_collect_fn_pseudos_go := {use_memo, idx, tc_st, acc_rev, fns} =>
 	match fns {
@@ -3745,6 +3647,15 @@ raw x86_fo_mod_pseudos :: {fo_mod : Tree} ->
 raw x86_fo_mod_pseudos_memo :: {fo_mod : Tree} ->
 	Pair(Pair(List(XPseudo), List(Pair(List(XPseudo), Bool))), List(Tree)) :=>
 	x86_fo_mod_pseudos_with(fo_mod, true)
+
+raw let rec fx_bodies := {fns, rev} =>
+	if (fns.is_nil) { raw_rev(rev) } else { fx_bodies(fns.tail, cons(fns.head.fst, rev)) }
+
+/// Both native assemblers consume the same trampoline, labeled functions and tree constants.
+raw native_fo_plan := {fo} => {
+	let ((tramp, fns), constants) := x86_fo_mod_pseudos(fo)
+	((tramp, fx_bodies(fns, [])), constants)
+}
 
 raw let rec fx_opt_fn_pairs_go := {acc_rev, pairs} =>
 	match pairs {
@@ -3795,3 +3706,17 @@ raw x86_assemble_pseudos_core :: {arg : Tree} -> List(Nat) :=> {
 /// Assemble any validated `(tramp_ps, List(fn_ps))` directly into x86-64 machine-code bytes in O(N).
 raw x86_assemble_pseudos :: {tramp_ps : List(XPseudo), fns_ps : List(List(XPseudo))} -> List(Nat) :=>
 	x86_assemble_pseudos_core((tramp_ps, fns_ps))
+
+raw let fx_emit_plan := {planned} => {
+	let (plan, constants) := planned
+	(x86_assemble_pseudos_core(plan), constants)
+}
+
+raw x86_emit_fo_mod :: {fo_mod : Tree} -> Pair(List(Nat), List(Tree)) :=>
+	fx_emit_plan(native_fo_plan(fo_mod))
+
+raw x86_emit_fo_mod_opt :: {fo_mod : Tree} -> Pair(List(Nat), List(Tree)) :=>
+	fx_emit_plan(x86_opt_fo_mod_pseudos(fo_mod))
+
+raw x86_emit_fo_mod_memo :: {fo_mod : Tree} -> Pair(List(Nat), List(Tree)) :=>
+	fx_emit_plan(x86_opt_fo_mod_pseudos_memo(fo_mod))

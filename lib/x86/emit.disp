@@ -8,6 +8,7 @@ raw open use raw "../list.disp"
 raw open use raw "../raw_util.disp"
 raw open use raw "../wasm/u64.disp"
 raw open use raw "isa.disp"
+raw open use raw "../native/encoding.disp"
 
 // ---- 1. REX / ModRM / little-endian byte helpers
 
@@ -23,38 +24,8 @@ raw x86_rex :: {w : Bool, r_ext : Bool, x_ext : Bool, b_ext : Bool} -> Nat :=> {
 raw x86_modrm :: {mod_bits : Nat, reg_lo : Nat, rm_lo : Nat} -> Nat :=>
 	mod_bits * 64 + reg_lo * 8 + rm_lo
 
-/// Convert an 8-bit `U8` subtree (depth-3 bit tree) into a `Nat` (0..255).
-raw let u8_to_nat := {u8} => {
-	let (lo4, hi4) := u8
-	let (b01, b23) := lo4
-	let (b45, b67) := hi4
-	let n0 := if (b01.fst) { 1 } else { 0 }
-	let n1 := if (b01.snd) { n0 + 2 } else { n0 }
-	let n2 := if (b23.fst) { n1 + 4 } else { n1 }
-	let n3 := if (b23.snd) { n2 + 8 } else { n2 }
-	let n4 := if (b45.fst) { n3 + 16 } else { n3 }
-	let n5 := if (b45.snd) { n4 + 32 } else { n4 }
-	let n6 := if (b67.fst) { n5 + 64 } else { n5 }
-	if (b67.snd) { n6 + 128 } else { n6 }
-}
-
-/// Encode the low 32 bits of a `U64` as 4 little-endian bytes (`List(Nat)`).
-raw x86_u64_le32 :: {w : U64} -> List(Nat) :=> {
-	let (lo32, _) := w
-	let (lo16, hi16) := lo32
-	[u8_to_nat(lo16.fst), u8_to_nat(lo16.snd), u8_to_nat(hi16.fst), u8_to_nat(hi16.snd)]
-}
-
-/// Encode a full 64-bit `U64` as 8 little-endian bytes (`List(Nat)`).
-raw x86_u64_le64 :: {w : U64} -> List(Nat) :=> {
-	let (lo32, hi32) := w
-	let (l0, l1) := lo32
-	let (h0, h1) := hi32
-	[
-		u8_to_nat(l0.fst), u8_to_nat(l0.snd), u8_to_nat(l1.fst), u8_to_nat(l1.snd),
-		u8_to_nat(h0.fst), u8_to_nat(h0.snd), u8_to_nat(h1.fst), u8_to_nat(h1.snd)
-	]
-}
+raw x86_u64_le32 :: U64 -> List(Nat) := native_le32
+raw x86_u64_le64 :: U64 -> List(Nat) := native_le64
 
 /// Signed 32-bit little-endian displacement `target_off - next_off` (computed in modular `U64`).
 raw x86_rel32 :: {target_off : Nat, next_off : Nat} -> List(Nat) :=>
@@ -131,6 +102,8 @@ raw x86_instr_len :: {instr : XInstr} -> Nat :=>
 		Pop(r)            => if (Reg.is_ext(r)) { 2 } else { 1 },
 		Ret               => 1,
 		Nop               => 1,
+		MFence            => 3,
+		Pause             => 2,
 		Lea(_, _, _, _, _)     => 8,
 		CMov(_, _, _)          => 4,
 		LoadIdx(_, _, _, _, _) => 8,
@@ -383,6 +356,8 @@ raw x86_emit_instr :: {offs : List(Nat), cur_off : Nat, instr : XInstr} -> List(
 		},
 		Ret => [195], // 0xC3
 		Nop => [144], // 0x90
+		MFence => [15, 174, 240],
+		Pause => [243, 144],
 		Lea(dst, base, idx, scale, disp) => emit_sib_op(141, dst, base, idx, (scale, disp)), // 0x8D
 		CMov(cc, dst, src) => [
 			x86_rex(true, Reg.is_ext(dst), false, Reg.is_ext(src)),

@@ -1,4 +1,4 @@
-// Native x86-64 LUT-Accelerated CLBG `fasta` DNA Generator (`lib/bench/fasta_x86.disp`).
+// FASTA sequence generator with lookup tables.
 raw open use raw "../x86/surface.disp"
 
 // Layout in 64 MiB arena:
@@ -65,4 +65,4 @@ raw fasta_x86_ir := seq([
 	r1
 ])
 
-raw fasta_x86_elf := elf_out(fasta_x86_ir, 64)
+raw fasta_elf := {emit_out} => emit_out(fasta_x86_ir, 64)

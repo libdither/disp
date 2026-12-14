@@ -1,0 +1,192 @@
+// Linux word programs share argument parsing, linear memory, streams and
+// fork/join. The target supplies the process stack and first argument.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../record.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "elf64.disp"
+
+raw export Record.new("WordTarget", {
+	elf : ElfTarget,
+	stack : List(ElfAsm),
+	arg0 : Reg
+})
+
+raw let PARSE_DIGIT := 0
+raw let PARSED := 1
+raw let COUNT_CPU := 2
+raw let COUNTED := 3
+raw let CLAMP := 4
+raw let PARENT := 5
+raw let CHILD := 6
+raw let WAIT_CHILD := 7
+raw let WAIT_TID := 8
+raw let JOINED := 9
+raw let ALL_JOINED := 10
+raw let WRITE := 11
+raw let EXIT := 12
+raw let SETUP := 13
+raw let WORKER := 14
+raw let FINISH := 15
+raw let SPAWN := 16
+raw let READ := 17
+raw let READ_DONE := 18
+raw let FUNCTION := 19
+raw let ERROR := 20
+
+raw let u := U64.of_nat
+raw let ins := ElfAsm.EIns
+raw let mov := {d, n} => ins(XInstr.MovReg(d, n))
+raw let clear := {d} => ins(XInstr.Xor(d, d))
+raw let imm := {d, k} => ins(XInstr.MovImm(d, k))
+raw let branch := ElfAsm.EJcc
+raw let label := ElfAsm.ELbl
+raw let jump := ElfAsm.EJmp
+raw let op := ElfAsm.EOp
+raw let image := {target, ops} => {
+	let elf := WordTarget.elf(target)
+	let (body, (_, len)) := ElfTarget.assemble(elf)(WordTarget.stack(target) ++ ops)
+	if (body.is_nil) { [] } else { native_elf64(ElfTarget.machine(elf), body, U64.add(u(120), len)) }
+}
+
+// R12 = optional decimal argv[1], R13 = base of the memory mapping.
+raw let parse := [
+	clear(Reg.R12), ins(XInstr.Load(Reg.RAX, Reg.RSP, 0)),
+	ins(XInstr.CmpImm32(Reg.RAX, 2)), branch(Cond.B, PARSED),
+	ins(XInstr.Load(Reg.RBX, Reg.RSP, 16)), imm(Reg.R14, u(10)),
+	label(PARSE_DIGIT),
+	ins(XInstr.Load8U(Reg.RCX, Reg.RBX, 0)),
+	ins(XInstr.CmpImm32(Reg.RCX, 48)), branch(Cond.B, PARSED),
+	ins(XInstr.CmpImm32(Reg.RCX, 57)), branch(Cond.A, PARSED),
+	ins(XInstr.IMul(Reg.R12, Reg.R14)), ins(XInstr.SubImm32(Reg.RCX, 48)),
+	ins(XInstr.Add(Reg.R12, Reg.RCX)), ins(XInstr.AddImm32(Reg.RBX, 1)),
+	jump(PARSE_DIGIT), label(PARSED)
+]
+
+raw let allocate := {bytes} => [
+	clear(Reg.RDI), imm(Reg.RSI, bytes), imm(Reg.RDX, u(3)), imm(Reg.R10, u(34)),
+	imm(Reg.R8, U64.max), clear(Reg.R9), op("mmap"),
+	ins(XInstr.CmpImm32(Reg.RAX, 0)), branch(Cond.L, ERROR), mov(Reg.R13, Reg.RAX)
+]
+
+raw let invoke := {target, words, fn} => [
+	mov(WordTarget.arg0(target), Reg.R12), clear(Reg.RCX), mov(Reg.R8, Reg.R13),
+	imm(Reg.R9, words), ElfAsm.ECall(fn)
+]
+
+raw let input := {half} => [
+	imm(Reg.R15, half), clear(Reg.R14),
+	label(READ),
+	imm(Reg.RDX, half), ins(XInstr.Sub(Reg.RDX, Reg.R14)), branch(Cond.E, READ_DONE),
+	mov(Reg.RSI, Reg.R13), ins(XInstr.Add(Reg.RSI, Reg.R15)), ins(XInstr.Add(Reg.RSI, Reg.R14)),
+	clear(Reg.RDI), op("read"), ins(XInstr.CmpImm32(Reg.RAX, 0)), branch(Cond.LE, READ_DONE),
+	ins(XInstr.Add(Reg.R14, Reg.RAX)), jump(READ),
+	label(READ_DONE), mov(Reg.RSI, Reg.R14), mov(Reg.RDX, Reg.R15)
+]
+
+raw let output := [
+	mov(Reg.R14, Reg.RAX), mov(Reg.R12, Reg.R13),
+	label(WRITE),
+	ins(XInstr.Test(Reg.R14, Reg.R14)), branch(Cond.E, EXIT),
+	imm(Reg.RDI, U64.one), mov(Reg.RSI, Reg.R12), mov(Reg.RDX, Reg.R14), op("write"),
+	ins(XInstr.CmpImm32(Reg.RAX, 0)), branch(Cond.LE, ERROR),
+	ins(XInstr.Add(Reg.R12, Reg.RAX)), ins(XInstr.Sub(Reg.R14, Reg.RAX)), jump(WRITE)
+]
+
+raw let decimal := [
+	ins(XInstr.SubImm32(Reg.RSP, 32)), mov(Reg.RSI, Reg.RSP), ins(XInstr.AddImm32(Reg.RSI, 31)),
+	imm(Reg.RCX, u(10)), ins(XInstr.Store8(Reg.RSI, 0, Reg.RCX)), imm(Reg.R12, U64.one),
+	label(WRITE),
+	clear(Reg.RDX), ins(XInstr.DivU(Reg.RCX)), ins(XInstr.AddImm32(Reg.RDX, 48)),
+	ins(XInstr.SubImm32(Reg.RSI, 1)), ins(XInstr.Store8(Reg.RSI, 0, Reg.RDX)),
+	ins(XInstr.AddImm32(Reg.R12, 1)), ins(XInstr.Test(Reg.RAX, Reg.RAX)), branch(Cond.NE, WRITE),
+	imm(Reg.RDI, U64.one), mov(Reg.RDX, Reg.R12), op("write")
+]
+
+raw let finish := [
+	label(EXIT), clear(Reg.RDI), op("exit_group"),
+	label(ERROR), imm(Reg.RDI, u(125)), op("exit_group")
+]
+
+/// Run a word function with anonymous memory. Modes are buffer output, decimal result, or stdin and output.
+raw native_word_mem := {target, mode, code, mb} => {
+	let bytes := U64.shl(u(mb), u(20))
+	let args := if (mode == "stdin") { input(U64.shr_u(bytes, U64.one)) }
+		else { [clear(Reg.RSI), clear(Reg.RDX)] }
+	let write := if (mode == "u64") { decimal } else { output }
+	if (code.is_nil || is_zero(mb) || not(raw_mem(["out", "stdin", "u64"], mode))) { [] }
+	else {
+		image(target, parse ++ allocate(bytes) ++ args ++ invoke(target, U64.shr_u(bytes, u(3)), FUNCTION) ++
+			write ++ finish ++ [label(FUNCTION), ElfAsm.EData(code)])
+	}
+}
+
+// Count the bits of the first affinity word and clamp to 1..limit.
+raw let threads := {limit} => [
+	ins(XInstr.SubImm32(Reg.RSP, 128)), clear(Reg.RAX), ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+	clear(Reg.RDI), imm(Reg.RSI, u(128)), mov(Reg.RDX, Reg.RSP), op("getaffinity"),
+	ins(XInstr.Load(Reg.RCX, Reg.RSP, 0)), ins(XInstr.AddImm32(Reg.RSP, 128)), clear(Reg.R14),
+	label(COUNT_CPU),
+	ins(XInstr.Test(Reg.RCX, Reg.RCX)), branch(Cond.E, COUNTED),
+	mov(Reg.RAX, Reg.RCX), ins(XInstr.SubImm32(Reg.RAX, 1)), ins(XInstr.And(Reg.RCX, Reg.RAX)),
+	ins(XInstr.AddImm32(Reg.R14, 1)), jump(COUNT_CPU),
+	label(COUNTED),
+	ins(XInstr.Test(Reg.R14, Reg.R14)), branch(Cond.NE, CLAMP), imm(Reg.R14, U64.one),
+	label(CLAMP),
+	imm(Reg.RAX, u(limit)), ins(XInstr.Cmp(Reg.R14, Reg.RAX)), ins(XInstr.CMov(Cond.A, Reg.R14, Reg.RAX))
+]
+
+// CLONE_VM|FS|FILES|SIGHAND|THREAD|PARENT_SETTID|CHILD_CLEARTID.
+raw let flags := U64.bit_or(U64.shl(u(49), u(16)), U64.shl(u(15), u(8)))
+
+raw let spawn := {bytes} => [
+	imm(Reg.R15, U64.sub(bytes, U64.shl(U64.one, u(12)))), ins(XInstr.Add(Reg.R15, Reg.R13)),
+	imm(Reg.RBX, U64.one),
+	label(SPAWN),
+	ins(XInstr.Cmp(Reg.RBX, Reg.R14)), branch(Cond.AE, PARENT),
+	imm(Reg.RAX, U64.one), ins(XInstr.StoreIdx(Reg.R15, Reg.RBX, 8, 0, Reg.RAX)),
+	// Keep the thread index on a 16-byte aligned stack, with 64 KiB per worker.
+	mov(Reg.RSI, Reg.RBX), ins(XInstr.ShlImm(Reg.RSI, 16)), mov(Reg.RAX, Reg.R15),
+	ins(XInstr.Sub(Reg.RAX, Reg.RSI)), ins(XInstr.SubImm32(Reg.RAX, 16)),
+	ins(XInstr.Store(Reg.RAX, 0, Reg.RBX)), mov(Reg.RSI, Reg.RAX),
+	ins(XInstr.Lea(Reg.RDX, Reg.R15, Reg.RBX, 8, 0)), mov(Reg.R10, Reg.RDX),
+	imm(Reg.RDI, flags), clear(Reg.R8), op("clone"),
+	ins(XInstr.CmpImm32(Reg.RAX, 0)), branch(Cond.E, CHILD), branch(Cond.L, ERROR),
+	ins(XInstr.AddImm32(Reg.RBX, 1)), jump(SPAWN),
+	label(CHILD)
+]
+
+raw let join := [
+	imm(Reg.RBX, U64.one),
+	label(WAIT_CHILD),
+	ins(XInstr.Cmp(Reg.RBX, Reg.R14)), branch(Cond.AE, ALL_JOINED),
+	label(WAIT_TID),
+	ins(XInstr.LoadIdx(Reg.RDX, Reg.R15, Reg.RBX, 8, 0)),
+	ins(XInstr.Test(Reg.RDX, Reg.RDX)), branch(Cond.E, JOINED),
+	ins(XInstr.Lea(Reg.RDI, Reg.R15, Reg.RBX, 8, 0)),
+	clear(Reg.RSI), clear(Reg.R10), clear(Reg.R8), clear(Reg.R9), op("futex"), jump(WAIT_TID),
+	label(JOINED), ins(XInstr.AddImm32(Reg.RBX, 1)), jump(WAIT_CHILD),
+	label(ALL_JOINED)
+]
+
+/// Call setup, run one worker per thread, wait on the kernel-cleared thread IDs and print the result.
+raw native_word_parallel := {target, functions, mb, limit} => {
+	let (setup, worker, end) := functions
+	let bytes := U64.shl(u(mb), u(20))
+	let call := invoke(target, U64.shr_u(bytes, u(3)))
+	let fence := [ins(XInstr.MFence)]
+	let shared := [mov(Reg.RSI, Reg.R14), clear(Reg.RDX)]
+	let run := [mov(Reg.RDX, Reg.R14)] ++ call(WORKER)
+	let sections := [
+		label(SETUP), ElfAsm.EData(setup), label(WORKER), ElfAsm.EData(worker), label(FINISH), ElfAsm.EData(end)
+	]
+	if (setup.is_nil || worker.is_nil || end.is_nil || is_zero(limit) || nat_le(mb * 16, limit)) { [] }
+	else {
+		image(target, parse ++ threads(limit) ++ allocate(bytes) ++ shared ++ call(SETUP) ++
+			[mov(Reg.R12, Reg.RAX)] ++ fence ++ spawn(bytes) ++ WordTarget.stack(target) ++
+			[ins(XInstr.Load(Reg.RSI, Reg.RSP, 0))] ++ run ++ fence ++ [clear(Reg.RDI), op("exit_thread")] ++
+			[label(PARENT), clear(Reg.RSI)] ++ run ++ join ++ fence ++ shared ++ call(FINISH) ++ output ++ finish ++ sections)
+	}
+}

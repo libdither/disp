@@ -1,0 +1,158 @@
+// A64 encodes one 32-bit little-endian word per instruction. Empty output means rejection.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../native/encoding.disp"
+raw open use raw "isa.disp"
+
+raw let rec split := {n, base, q} =>
+	if (nat_lt(n, base)) { (q, n) } else { split(n - base, base, succ(q)) }
+
+// Pack the five-bit Rd, Rn and Rm fields directly into bytes.
+raw let rr := {op, hi, mid, d, n} => {
+	let (top, lo) := split(n, 8, 0)
+	if (nat_le(32, d) || nat_le(4, top)) { [] }
+	else { [d + lo * 32, mid + top, hi, op] }
+}
+
+raw let rrr := {op, hi, mid, d, n, m} =>
+	if (nat_le(32, m)) { [] } else { rr(op, hi + m, mid, d, n) }
+
+raw let imm12 := {op, hi, d, n, k} => {
+	let (top, lo) := split(k, 64, 0)
+	if (nat_le(64, top)) { [] } else { rr(op, hi + top, lo * 4, d, n) }
+}
+
+raw let wide := {op, d, lane, half} => {
+	let (a, b) := split(byte_to_nat(half.fst), 8, 0)
+	let (c, e) := split(byte_to_nat(half.snd), 8, 0)
+	if (nat_le(4, lane) || nat_le(32, d)) { [] }
+	else { [d + b * 32, a + e * 32, 128 + lane * 32 + c, op] }
+}
+
+raw let signed := {disp, bits} => {
+	let n := U64.of_nat(nat_pred(bits))
+	let hi := U64.shr_u(disp, n)
+	hi == U64.zero || hi == U64.shr_u(U64.max, n)
+}
+
+raw let branch := {op, disp} =>
+	if (disp.fst.fst.fst.fst.fst != u2_zero || not(signed(disp, 28))) { [] }
+	else {
+		let (a, b, c, ds) := native_le32(U64.shr_u(disp, U64.of_nat(2)))
+		[a, b, c, op + split(ds.head, 4, 0).snd]
+	}
+
+raw let branch19 := {op, reg, disp} =>
+	if (nat_le(32, reg) || disp.fst.fst.fst.fst.fst != u2_zero || not(signed(disp, 21))) { [] }
+	else {
+		let (a, b, c, _) := native_le32(U64.shl(disp, U64.of_nat(3)))
+		[a + reg, b, c, op]
+	}
+
+raw let adr := {d, disp} =>
+	if (nat_le(32, d) || not(signed(disp, 21))) { [] }
+	else {
+		let (a, b, c, _) := native_le32(U64.shl(U64.shr_u(disp, U64.of_nat(2)), U64.of_nat(5)))
+		[a + d, b, c, 16 + U64.low_nat(disp, 2) * 32]
+	}
+
+/// Encode a single physical instruction, with all labels resolved.
+raw a64_emit_instr :: {i : A64} -> List(Nat) :=>
+	match i {
+		AddR(d, n, m) => rrr(139, 0, 0, d, n, m),
+		Adds(d, n, m) => rrr(171, 0, 0, d, n, m),
+		SubR(d, n, m) => rrr(203, 0, 0, d, n, m),
+		Subs(d, n, m) => rrr(235, 0, 0, d, n, m),
+		AddI(d, n, k) => imm12(145, 0, d, n, k),
+		AddsI(d, n, k) => imm12(177, 0, d, n, k),
+		SubI(d, n, k) => imm12(209, 0, d, n, k),
+		SubsI(d, n, k) => imm12(241, 0, d, n, k),
+		AndR(d, n, m) => rrr(138, 0, 0, d, n, m),
+		Ands(d, n, m) => rrr(234, 0, 0, d, n, m),
+		Orr(d, n, m) => rrr(170, 0, 0, d, n, m),
+		Eor(d, n, m) => rrr(202, 0, 0, d, n, m),
+		Mul(d, n, m) => rrr(155, 0, 124, d, n, m),
+		Msub(d, n, m, a) => if (nat_lt(a, 32)) { rrr(155, 0, 128 + a * 4, d, n, m) } else { [] },
+		Udiv(d, n, m) => rrr(154, 192, 8, d, n, m),
+		Sdiv(d, n, m) => rrr(154, 192, 12, d, n, m),
+		Lslv(d, n, m) => rrr(154, 192, 32, d, n, m),
+		Lsrv(d, n, m) => rrr(154, 192, 36, d, n, m),
+		Asr63(d, n) => rr(147, 127, 252, d, n),
+		Ubfm(d, n, r, s) =>
+			if (nat_lt(r, 64) && nat_lt(s, 64)) { rr(211, 64 + r, s * 4, d, n) } else { [] },
+		Csel(d, n, m, cc) => if (nat_lt(cc, 16)) { rrr(154, 128, cc * 16, d, n, m) } else { [] },
+		MovZ(d, lane, h) => wide(210, d, lane, h),
+		MovN(d, lane, h) => wide(146, d, lane, h),
+		MovK(d, lane, h) => wide(242, d, lane, h),
+		Ldr(d, n, k) => imm12(249, 64, d, n, k),
+		Str(d, n, k) => imm12(249, 0, d, n, k),
+		Ldrb(d, n, k) => imm12(57, 64, d, n, k),
+		Strb(d, n, k) => imm12(57, 0, d, n, k),
+		Ldrh(d, n, k) => imm12(121, 64, d, n, k),
+		LdrX(d, n, m) => rrr(248, 96, 120, d, n, m),
+		StrX(d, n, m) => rrr(248, 32, 120, d, n, m),
+		LdrbX(d, n, m) => rrr(56, 96, 104, d, n, m),
+		StrbX(d, n, m) => rrr(56, 32, 104, d, n, m),
+		Save(d) => if (d == 28) { [] } else { rr(248, 31, 140, d, 28) },
+		Restore(d) => if (d == 28) { [] } else { rr(248, 64, 132, d, 28) },
+		Save2(d, e) => if (d != 28 && e != 28 && nat_lt(e, 32)) { rr(169, 191, e * 4, d, 28) } else { [] },
+		Restore2(d, e) => if (d != 28 && e != 28 && d != e && nat_lt(e, 32)) { rr(168, 193, e * 4, d, 28) } else { [] },
+		B(off) => branch(20, off),
+		Bl(off) => branch(148, off),
+		BCond(cc, off) => if (nat_lt(cc, 16)) { branch19(84, cc, off) } else { [] },
+		Cbz(d, off) => branch19(180, d, off),
+		Cbnz(d, off) => branch19(181, d, off),
+		Adr(d, off) => adr(d, off),
+		Blr(n) => rr(214, 63, 0, 0, n),
+		Ret => [192, 3, 95, 214],
+		FmovD(d, n) => rr(158, 103, 0, d, n),
+		FmovX(d, n) => rr(158, 102, 0, d, n),
+		Fcmp(n, m) => rrr(30, 96, 32, 0, n, m),
+		Scvtf(d, n) => rr(158, 98, 0, d, n),
+		Fcvtzs(d, n) => rr(158, 120, 0, d, n),
+		Fadd(d, n, m) => rrr(30, 96, 40, d, n, m),
+		Fsub(d, n, m) => rrr(30, 96, 56, d, n, m),
+		Fmul(d, n, m) => rrr(30, 96, 8, d, n, m),
+		Fdiv(d, n, m) => rrr(30, 96, 24, d, n, m),
+		Fsqrt(d, n) => rr(30, 97, 192, d, n),
+		FmovReg(d, n) => rr(30, 96, 64, d, n),
+		LdrD(d, n, k) => imm12(253, 64, d, n, k),
+		StrD(d, n, k) => imm12(253, 0, d, n, k),
+		LdrDX(d, n, m) => rrr(252, 96, 120, d, n, m),
+		StrDX(d, n, m) => rrr(252, 32, 120, d, n, m),
+		LdpQ(d, e, n) => if (d != e && nat_lt(e, 32)) { rr(173, 64, e * 4, d, n) } else { [] },
+		StpQ(d, e, n) => if (nat_lt(e, 32)) { rr(173, 0, e * 4, d, n) } else { [] },
+		VOrr(d, n, m) => rrr(78, 160, 28, d, n, m),
+		VEor(d, n, m) => rrr(110, 32, 28, d, n, m),
+		VAdd(d, n, m) => rrr(78, 96, 212, d, n, m),
+		VSub(d, n, m) => rrr(78, 224, 212, d, n, m),
+		VMul(d, n, m) => rrr(110, 96, 220, d, n, m),
+		VDiv(d, n, m) => rrr(110, 96, 252, d, n, m),
+		VSqrt(d, n) => rr(110, 225, 248, d, n),
+		VFmla(d, n, m) => rrr(78, 96, 204, d, n, m),
+		VFmls(d, n, m) => rrr(78, 224, 204, d, n, m),
+		Dup(d, n) => rr(78, 8, 4, d, n),
+		VAddp(d, n, m) => rrr(110, 96, 212, d, n, m),
+		VCmge(d, n, m) => rrr(110, 96, 228, d, n, m),
+		UmovHi(d, n) => rr(78, 24, 60, d, n),
+		DmbIsh => [191, 59, 3, 213],
+		Svc => [1, 0, 0, 212],
+		Isb => [223, 63, 3, 213],
+		Counter(d) => if (nat_lt(d, 32)) { [64 + d, 224, 59, 213] } else { [] },
+		Nop => [31, 32, 3, 213],
+		Yield => [63, 32, 3, 213],
+		Brk => [0, 0, 32, 212],
+		_ => [],
+	}
+
+raw let rec emit_go := {xs, rev} =>
+	if (xs.is_nil) { raw_rev(rev) }
+	else {
+		let bs := a64_emit_instr(xs.head)
+		if (bs.is_nil) { [] } else { emit_go(xs.tail, raw_rev_acc(bs, rev)) }
+	}
+
+/// Assemble a straight list of resolved instructions.
+raw a64_emit :: {prog : List(A64)} -> List(Nat) :=> emit_go(prog, [])

@@ -2,14 +2,17 @@
 """Exercise the native command line and its products outside the checkout."""
 
 import os
+import platform
 import re
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
 
 ROOT = Path(__file__).resolve().parents[1]
+HOST = {"aarch64": "aarch64-elf", "x86_64": "x86-elf"}[platform.machine()]
+MACHINES = {"aarch64-elf": 183, "x86-elf": 62}
 IO = '''raw open use raw "lib/prelude.disp"
 raw open use raw "lib/io.disp"
 raw let eff_bind := IO.bind
@@ -65,19 +68,39 @@ ADD = '''raw open use raw "lib/prelude.disp"
 raw open use raw "lib/wasm/isa.disp"
 raw main := WFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.Add])
 '''
+ROTATE = '''raw open use raw "lib/prelude.disp"
+raw let rec shift := {n, a, b, c, d, e, f, g} =>
+    if (is_leaf(n)) { g } else { shift(nat_pred(n), g, a, b, c, d, e, f) }
+raw main := {a, b, c, d, e, f} => shift(3, a, b, c, d, e, f, 0)
+'''
+EFFECTS = IO + '''raw open use raw "lib/list.disp"
+raw main := {
+    created <- IO.mkdir("sub")
+    written <- IO.write_file("sub/in", "bytes")
+    moved <- IO.rename("sub/in", "sub/out")
+    names <- IO.list_dir("sub")
+    found <- IO.exists("sub/out")
+    removed <- IO.remove("sub/out")
+    child <- IO.exec("./hello", ["child"], "")
+    let ok := created.fst == "Ok" && written.fst == "Ok" && moved.fst == "Ok" &&
+        names.fst == "Ok" && names.snd == ["out"] && found && removed.fst == "Ok" &&
+        child.fst == "Ok" && child.snd.fst == 0 && child.snd.snd.snd.is_nil
+    if (ok) { IO.write_stdout(child.snd.snd.fst) } else { IO.print("invalid") }
+}
+'''
 
 
 def exercise(compiler, tmp):
     seen = {}
-    for name, label in re.findall(r"^raw let (LBL_\w+) := (\d+)", (ROOT / "lib/x86/elf64.disp").read_text(), re.M):
+    for name, label in re.findall(r"^raw let (LBL_\w+) := (\d+)", (ROOT / "lib/x86/elf64.disp").read_text(), re.MULTILINE):
         if label in seen:
             raise AssertionError(f"duplicate assembly label {label}: {name} and {seen[label]}")
         seen[label] = name
-    env = dict(DISP_ROOT=str(ROOT), PATH="/nonexistent", FIXTURE="provided")
+    env = {"DISP_ROOT": str(ROOT), "PATH": "/nonexistent", "FIXTURE": "provided"}
 
     def run(*args, exe=compiler, code=0, output=None, error=None, stdin="", extra=None):
         start = monotonic()
-        p = subprocess.run([exe, *args], input=stdin, text=True, capture_output=True,
+        p = subprocess.run([exe, *args], check=False, input=stdin, text=True, capture_output=True,
                            env=env | (extra or {}), cwd=tmp, timeout=210)
         print(f"{exe.name} {str(args[0])[:30] if args else ''} {monotonic()-start:.3f}s", flush=True)
         if (p.returncode != code or (output is not None and p.stdout != output)
@@ -88,11 +111,14 @@ def exercise(compiler, tmp):
     def raw(body, *args, **kwargs):
         return run("run", "--raw", "-e", IO + "raw main := " + body, *args, **kwargs)
 
-    def build(src, out, *args):
+    def build(src, out, *args, target=None):
         path = tmp / out
-        run("build", "-e", src, "-o", out, *args)
+        flags = [f"--target={target}"] if target else []
+        run("build", "-e", src, "-o", out, *flags, *args)
         image = path.read_bytes()
-        if not image.startswith(b"\x7fELF") or not os.access(path, os.X_OK):
+        if (not image.startswith(b"\x7fELF\x02\x01") or not os.access(path, os.X_OK)
+                or int.from_bytes(image[18:20], "little") != MACHINES[target or HOST]
+                or int.from_bytes(image[96:104], "little") != len(image)):
             raise AssertionError(f"missing executable {path}")
         return path
 
@@ -105,6 +131,9 @@ def exercise(compiler, tmp):
         (["run", "file", "--record-io=a", "--replay-io=b"], "choose record"),
         (["build", "--target=undefined", "file"], "unsupported build target"),
         (["build", "--raw", "--certify", "file"], "cannot request certification"),
+        (["build", "--no-opt", "--certify", "file"], "requires checked emission"),
+        (["self-build", "--target=wasm"], "unsupported self-build target"),
+        (["self-build", "--target=aarch64-elf", "--x86=disp_lex"], "require --target=x86-elf"),
     ]:
         run(*argv, code=2, error=message)
 
@@ -124,6 +153,7 @@ def exercise(compiler, tmp):
     hello = build(HELLO, "hello", "--certify")
     run(exe=hello, output="Hello, world!\n")
     run("native", exe=hello, output="native\n")
+    run(exe=build(EFFECTS, "effects", "--raw", "--allow-all-io"), output="child\n")
     greeter = build(GREET, "greet", "--entry=greet", "--mode=str", "--arg=world!\n", "--certify")
     run(exe=greeter, output="Hello, world!\n")
     if not 1000 < greeter.stat().st_size < 32768:
@@ -131,6 +161,20 @@ def exercise(compiler, tmp):
     inc = 'raw open use raw "lib/prelude.disp"\nraw increment := {x} => succ(x)'
     four = build(inc, "four", "--raw", "--entry=increment", "--mode=nat", "--nat-arg=3")
     run(exe=four, code=4, output="")
+    for target in MACHINES:
+        explicit = build(inc, target, "--raw", "--entry=increment", "--mode=nat", "--nat-arg=3",
+                         target=target)
+        if (explicit.read_bytes() == four.read_bytes()) != (target == HOST):
+            raise AssertionError(f"host target mismatch for {target}")
+    inputs = [f"--nat-arg={n}" for n in (2, 5, 9, 42, 70, 4)]
+    for options in [[], ["--no-opt"]]:
+        rotating = build(ROTATE, "rotate", "--raw", "--mode=nat", *inputs, *options)
+        run(exe=rotating, code=42, output="")
+    run("run", "--raw", "--allow-write=word-x86-elf", "--allow-write=word-aarch64-elf",
+        ROOT / "test/native-words.disp", output="assembled\n")
+    word = tmp / f"word-{HOST}"
+    word.chmod(0o700)
+    run(exe=word, code=42, output="")
     (tmp / "ascending").write_bytes(bytes(range(256)))
     (tmp / "descending").write_bytes(bytes(reversed(range(256))))
     # Cons cells with identical left children and right ids 2,391,411 apart

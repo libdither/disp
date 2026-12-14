@@ -1,0 +1,125 @@
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../wasm/u64.disp"
+open use raw "isa.disp"
+open use raw "emit.disp"
+open use raw "decode.disp"
+
+let u := U64.of_nat
+let neg := {x} => U64.sub(U64.zero, u(x))
+let h := pair(u(66).fst.fst.fst, u(112).fst.fst.fst)
+
+let check := {instr, bs} => a64_emit_instr(instr) == bs && a64_verify_encoded([instr], bs)
+
+// GNU as reference encodings with nonzero high, low and split register fields.
+test check(A64.AddR(11, 28, 15), [139, 3, 15, 139]) = true
+test check(A64.Adds(11, 28, 15), [139, 3, 15, 171]) = true
+test check(A64.SubR(11, 28, 15), [139, 3, 15, 203]) = true
+test check(A64.Subs(11, 28, 15), [139, 3, 15, 235]) = true
+test check(A64.AddI(11, 28, 321), [139, 7, 5, 145]) = true
+test check(A64.AddsI(11, 28, 321), [139, 7, 5, 177]) = true
+test check(A64.SubI(11, 28, 321), [139, 7, 5, 209]) = true
+test check(A64.SubsI(11, 28, 321), [139, 7, 5, 241]) = true
+test check(A64.Mul(11, 28, 15), [139, 127, 15, 155]) = true
+test check(A64.Msub(11, 28, 15, 17), [139, 199, 15, 155]) = true
+test check(A64.Udiv(11, 28, 15), [139, 11, 207, 154]) = true
+test check(A64.Sdiv(11, 28, 15), [139, 15, 207, 154]) = true
+test check(A64.AndR(11, 28, 15), [139, 3, 15, 138]) = true
+test check(A64.Orr(11, 28, 15), [139, 3, 15, 170]) = true
+test check(A64.Eor(11, 28, 15), [139, 3, 15, 202]) = true
+test check(A64.Ands(11, 28, 15), [139, 3, 15, 234]) = true
+test check(A64.Lslv(11, 28, 15), [139, 35, 207, 154]) = true
+test check(A64.Lsrv(11, 28, 15), [139, 39, 207, 154]) = true
+test check(A64.lsl(11, 28, 9), [139, 219, 119, 211]) = true
+test check(A64.lsr(11, 28, 9), [139, 255, 73, 211]) = true
+test check(A64.Asr63(11, 28), [139, 255, 127, 147]) = true
+test check(A64.Ubfm(11, 28, 2, 32), [139, 131, 66, 211]) = true
+test check(A64.MovZ(11, 2, h), [75, 8, 206, 210]) = true
+test check(A64.MovN(11, 2, h), [75, 8, 206, 146]) = true
+test check(A64.MovK(11, 2, h), [75, 8, 206, 242]) = true
+test check(A64.Csel(11, 28, 15, 13), [139, 211, 143, 154]) = true
+test check(A64.Ldr(11, 28, 64), [139, 3, 65, 249]) = true
+test check(A64.Str(11, 28, 64), [139, 3, 1, 249]) = true
+test check(A64.Ldrb(11, 28, 512), [139, 3, 72, 57]) = true
+test check(A64.Strb(11, 28, 512), [139, 3, 8, 57]) = true
+test check(A64.Ldrh(11, 28, 256), [139, 3, 68, 121]) = true
+test check(A64.LdrX(11, 28, 15), [139, 123, 111, 248]) = true
+test check(A64.StrX(11, 28, 15), [139, 123, 47, 248]) = true
+test check(A64.LdrbX(11, 28, 15), [139, 107, 111, 56]) = true
+test check(A64.StrbX(11, 28, 15), [139, 107, 47, 56]) = true
+test check(A64.Restore(11), [139, 135, 64, 248]) = true
+test check(A64.Save(11), [139, 143, 31, 248]) = true
+test check(A64.Restore2(11, 15), [139, 63, 193, 168]) = true
+test check(A64.Save2(11, 15), [139, 63, 191, 169]) = true
+test check(A64.B(neg(48)), [244, 255, 255, 23]) = true
+test check(A64.Bl(u(128)), [32, 0, 0, 148]) = true
+test check(A64.BCond(11, neg(8)), [203, 255, 255, 84]) = true
+test check(A64.Cbnz(11, u(12)), [107, 0, 0, 181]) = true
+test check(A64.Cbz(11, neg(12)), [171, 255, 255, 180]) = true
+test check(A64.Adr(11, u(32)), [11, 1, 0, 16]) = true
+test check(A64.Blr(11), [96, 1, 63, 214]) = true
+test check(A64.Ret, [192, 3, 95, 214]) = true
+test check(A64.AddI(28, 31, 0), [252, 3, 0, 145]) = true
+test check(A64.Svc, [1, 0, 0, 212]) = true
+test check(A64.Isb, [223, 63, 3, 213]) = true
+test check(A64.Counter(11), [75, 224, 59, 213]) = true
+test check(A64.FmovD(11, 28), [139, 3, 103, 158]) = true
+test check(A64.FmovX(11, 28), [139, 3, 102, 158]) = true
+test check(A64.Fcmp(28, 15), [128, 35, 111, 30]) = true
+test check(A64.Scvtf(11, 28), [139, 3, 98, 158]) = true
+test check(A64.Fcvtzs(11, 28), [139, 3, 120, 158]) = true
+test check(A64.Fadd(11, 28, 15), [139, 43, 111, 30]) = true
+test check(A64.Fsub(11, 28, 15), [139, 59, 111, 30]) = true
+test check(A64.Fmul(11, 28, 15), [139, 11, 111, 30]) = true
+test check(A64.Fdiv(11, 28, 15), [139, 27, 111, 30]) = true
+test check(A64.Fsqrt(11, 28), [139, 195, 97, 30]) = true
+test check(A64.Nop, [31, 32, 3, 213]) = true
+test check(A64.Yield, [63, 32, 3, 213]) = true
+test check(A64.Brk, [0, 0, 32, 212]) = true
+test check(A64.DmbIsh, [191, 59, 3, 213]) = true
+test check(A64.FmovReg(11, 28), [139, 67, 96, 30]) = true
+test check(A64.LdrD(11, 28, 64), [139, 3, 65, 253]) = true
+test check(A64.StrD(11, 28, 64), [139, 3, 1, 253]) = true
+test check(A64.LdrDX(11, 28, 15), [139, 123, 111, 252]) = true
+test check(A64.StrDX(11, 28, 15), [139, 123, 47, 252]) = true
+test check(A64.LdpQ(11, 27, 28), [139, 111, 64, 173]) = true
+test check(A64.StpQ(11, 27, 28), [139, 111, 0, 173]) = true
+test check(A64.VOrr(11, 28, 15), [139, 31, 175, 78]) = true
+test check(A64.VEor(11, 28, 15), [139, 31, 47, 110]) = true
+test check(A64.VAdd(11, 28, 15), [139, 215, 111, 78]) = true
+test check(A64.VSub(11, 28, 15), [139, 215, 239, 78]) = true
+test check(A64.VMul(11, 28, 15), [139, 223, 111, 110]) = true
+test check(A64.VDiv(11, 28, 15), [139, 255, 111, 110]) = true
+test check(A64.VSqrt(11, 28), [139, 251, 225, 110]) = true
+test check(A64.VFmla(11, 28, 15), [139, 207, 111, 78]) = true
+test check(A64.VFmls(11, 28, 15), [139, 207, 239, 78]) = true
+test check(A64.Dup(11, 28), [139, 7, 8, 78]) = true
+test check(A64.VAddp(11, 28, 15), [139, 215, 111, 110]) = true
+test check(A64.VCmge(11, 28, 15), [139, 231, 111, 110]) = true
+test check(A64.UmovHi(11, 28), [139, 63, 24, 78]) = true
+
+test a64_emit_instr(A64.LdpQ(0, 0, 1)) = []
+test a64_emit_instr(A64.B(u(2))) = []
+test a64_emit_instr(A64.BCond(1, U64.shl(U64.one, u(20)))) = []
+test a64_emit_instr(A64.Bl(U64.shl(U64.one, u(27)))) = []
+test a64_emit_instr(A64.Ldr(32, 0, 0)) = []
+test a64_emit_instr(A64.AddI(0, 0, 4096)) = []
+test a64_verify_encoded([A64.Ret], [192, 3, 95, 214, 0]) = false
+test a64_verify_encoded([A64.Ret], [192, 3, 95]) = false
+test a64_verify_encoded([A64.Ret], [192, 3, 63, 214]) = false
+test a64_verify_encoded([A64.B(u(4))], [2, 0, 0, 20]) = false
+test a64_verify_encoded([A64.BCond(0, u(4))], [48, 0, 0, 84]) = false
+
+// Signed displacement endpoints, including the split ADR field.
+let pow := {n} => U64.shl(U64.one, u(n))
+let min21 := U64.sub(U64.zero, pow(20))
+test check(A64.BCond(0, min21), [0, 0, 128, 84]) = true
+test check(A64.B(U64.sub(pow(27), u(4))), [255, 255, 255, 21]) = true
+test check(A64.Adr(21, min21), [21, 0, 128, 16]) = true
+test a64_emit_instr(A64.Adr(0, U64.sub(min21, U64.one))) = []
+test a64_emit_instr(A64.lsl(0, 1, 64)) = []
+test a64_emit_instr(A64.Save(28)) = []
+test a64_emit_instr(A64.Restore2(11, 11)) = []
+test a64_decode_word(156, 143, 31, 248) = t
+test a64_decode_word(139, 47, 193, 168) = t
+test a64_emit([A64.Nop, A64.Bl(u(1)), A64.Ret]) = []

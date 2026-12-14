@@ -539,7 +539,7 @@ fn extract_fo_mod_arity(a: &arena::Arena, fo_mod: u32) -> Option<u64> {
     Some(a.decode_disp_nat(ar_h))
 }
 
-fn compile_target_to_x86(
+fn compile_view(
     a: &mut arena::Arena,
     extract_fn: u32,
     prelude_h: u32,
@@ -571,50 +571,64 @@ fn compile_target_to_x86(
         return Err("bad core_extract opt_fo_mod".into());
     };
     let arity = extract_fo_mod_arity(a, opt_fo_mod).ok_or("cannot decode FoMod arity")?;
-    let em_res = a.reduce(emit_fn, opt_fo_mod, budget).map_err(|_| "x86_emit_fo_mod failed")?;
+    let em_res = a
+        .reduce(emit_fn, opt_fo_mod, budget)
+        .map_err(|_| "native emission failed")?;
     let arena::Node::Fork(code_h, tc_h) = a.node(em_res) else {
-        return Err("x86_emit_fo_mod did not return pair(code, tconsts)".into());
+        return Err("native emitter did not return pair(code, tconsts)".into());
     };
-    let code_bytes = a.decode_disp_bytes(code_h).ok_or("bad x86 code bytes")?;
-    let tconsts: Vec<u32> = a
-        .decode_x86_handle_list(tc_h)
-        .ok_or("bad x86 tconsts")?
-        .into_iter()
-        .map(|h| h as u32)
-        .collect();
+    let code_bytes = a.decode_disp_bytes(code_h).ok_or("bad native code bytes")?;
+    let tconsts = a.decode_disp_list(tc_h).ok_or("bad native tconsts")?;
     Ok((arity, tconsts, code_bytes))
 }
 
-/// Build the first standalone compiler using the view list and emitter from Disp.
-pub fn bootstrap_elf64_disp(repo_root: &Path, out_path: &Path) -> Result<usize, String> {
-    let mut a = arena::Arena::new();
+type CompilerView = (u32, u64, Vec<u32>, Vec<u8>);
+
+fn compiler_targets(
+    a: &mut arena::Arena,
+    cli_mod: &stage0::CompiledModule,
+) -> Result<Vec<(u32, String)>, String> {
+    let names = cli_mod
+        .get_export("CLI_SELF_JIT_TARGETS")
+        .ok_or("missing compiler view list")?;
+    a.decode_disp_list::<u32>(names)
+        .ok_or("invalid compiler view list")?
+        .into_iter()
+        .map(|h| {
+            let name = a
+                .decode_disp_string(h)
+                .ok_or("invalid compiler view name")?;
+            Ok((h, name))
+        })
+        .collect()
+}
+
+fn bootstrap_views(
+    repo_root: &Path,
+    a: &mut arena::Arena,
+    arm: bool,
+    budget: &mut i64,
+) -> Result<(stage0::CompiledModule, Vec<CompilerView>), String> {
     let mut compiler = stage0::Stage0Compiler::default();
     let cli_p = repo_root.join("lib/frontend/cli.disp");
     let ce_p = repo_root.join("lib/flywheel/core_extract.disp");
-    let fo_p = repo_root.join("lib/x86/fo_x86.disp");
-    let elf_p = repo_root.join("lib/x86/elf64.disp");
-
-    let cli_mod = compiler.compile_file(&mut a, &cli_p, true, Vec::new())?;
-    let cli_main = cli_mod
-        .get_export("cli_main")
-        .ok_or("lib/frontend/cli.disp missing export 'cli_main'")?;
-    let ce_mod = compiler.compile_file(&mut a, &ce_p, true, Vec::new())?;
+    let (fo_path, emitter) = if arm {
+        ("lib/aarch64/fo.disp", "a64_emit_fo_mod")
+    } else {
+        ("lib/x86/fo_x86.disp", "x86_emit_fo_mod")
+    };
+    let fo_p = repo_root.join(fo_path);
+    let ce_mod = compiler.compile_file(a, &ce_p, true, Vec::new())?;
     let extract_fn = ce_mod
         .get_export("core_extract_fo_mod")
         .ok_or("lib/flywheel/core_extract.disp missing 'core_extract_fo_mod'")?;
     let prelude_h = ce_mod
         .get_export("fo_default_prelude")
         .ok_or("lib/flywheel/core_extract.disp missing 'fo_default_prelude'")?;
-    let fo_mod = compiler.compile_file(&mut a, &fo_p, true, Vec::new())?;
-    let emit_x86_fn = fo_mod
-        .get_export("x86_emit_fo_mod")
-        .ok_or("lib/x86/fo_x86.disp missing 'x86_emit_fo_mod'")?;
-    let elf_mod = compiler.compile_file(&mut a, &elf_p, true, Vec::new())?;
-    let emit_split = elf_mod
-        .get_export("x86_emit_elf64_io_jit_split")
-        .ok_or("lib/x86/elf64.disp missing export 'x86_emit_elf64_io_jit_split'")?;
-
-    let mut budget = 60_000_000_000i64;
+    let fo_mod = compiler.compile_file(a, &fo_p, true, Vec::new())?;
+    let emit_fn = fo_mod
+        .get_export(emitter)
+        .ok_or_else(|| format!("{fo_path} missing {emitter}"))?;
     let mut compile = |a: &mut arena::Arena, name: &str, module: &stage0::CompiledModule, core: u32| {
         let value = module.get_binding(name).ok_or_else(|| format!("unknown compiler view: {name}"))?;
         let expr = module
@@ -627,8 +641,8 @@ pub fn bootstrap_elf64_disp(repo_root: &Path, out_path: &Path) -> Result<usize, 
             .or_else(|| module.core_map.iter().find(|(h, _)| *h == value).map(|(_, c)| c));
         let cir = stage0::encode_cir_to_precir(a, expr.unwrap_or(&stage0::Cir::Lit(value)));
         a.begin_scope();
-        let (arity, constants, code) = compile_target_to_x86(
-            a, extract_fn, prelude_h, core, emit_x86_fn, value, cir, &mut budget,
+        let (arity, constants, code) = compile_view(
+            a, extract_fn, prelude_h, core, emit_fn, value, cir, budget,
         )
         .map_err(|err| format!("cannot compile {name}: {err}"))?;
         a.end_scope(&constants);
@@ -639,10 +653,22 @@ pub fn bootstrap_elf64_disp(repo_root: &Path, out_path: &Path) -> Result<usize, 
         Ok((value, arity, constants, code))
     };
 
-    // Bootstrap the expensive inner loops before compiling the full extractor and emitter.
-    // Only the views requested by the Disp CLI belong in the resulting executable.
-    let fo = stage0::encode_core_map_disp(&mut a, &fo_mod.core_map);
-    let ce = stage0::encode_core_map_disp(&mut a, &ce_mod.core_map);
+    let fo = stage0::encode_core_map_disp(a, &fo_mod.core_map);
+    let ce = stage0::encode_core_map_disp(a, &ce_mod.core_map);
+
+    // AArch64 views run on the standalone arena and stack. Compile just the
+    // extractor and emitter before loading the much larger CLI module.
+    if arm {
+        let seed = vec![
+            compile(a, emitter, &fo_mod, fo)?,
+            compile(a, "core_extract_fo_mod", &ce_mod, ce)?,
+        ];
+        let cli = compiler.compile_file(a, &cli_p, true, Vec::new())?;
+        return Ok((cli, seed));
+    }
+
+    // Rust can run the x86 views directly, starting with the innermost loops.
+    let cli_mod = compiler.compile_file(a, &cli_p, true, Vec::new())?;
     let mut ready = rustc_hash::FxHashMap::default();
     for (name, module, core) in [
         ("ce_subst", &ce_mod, ce),
@@ -653,25 +679,64 @@ pub fn bootstrap_elf64_disp(repo_root: &Path, out_path: &Path) -> Result<usize, 
         ("x86_emit_fo_mod", &fo_mod, fo),
         ("core_extract_fo_mod", &ce_mod, ce),
     ] {
-        let view = compile(&mut a, name, module, core)?;
+        let view = compile(a, name, module, core)?;
         let (value, arity, constants, code) = &view;
         let handles: Vec<_> = constants.iter().copied().map(u64::from).collect();
         a.register_x86_morphism_bytes(*value, code, &handles, *arity as u32, true, 256, false);
         ready.insert(name, view);
     }
 
-    let requested = cli_mod.get_export("CLI_SELF_JIT_TARGETS").ok_or("missing compiler view list")?;
-    let targets = a.decode_x86_handle_list(requested).ok_or("invalid compiler view list")?;
-    let core = stage0::encode_core_map_disp(&mut a, &cli_mod.core_map);
+    let targets = compiler_targets(a, &cli_mod)?;
+    let core = stage0::encode_core_map_disp(a, &cli_mod.core_map);
     let mut compiled_jits = Vec::with_capacity(targets.len());
-    for target in targets {
-        let name = a.decode_disp_string(target as u32).ok_or("invalid compiler view name")?;
+    for (_, name) in targets {
         let view = match ready.remove(name.as_str()) {
             Some(view) if cli_mod.get_binding(&name) == Some(view.0) => view,
-            _ => compile(&mut a, &name, &cli_mod, core)?,
+            _ => compile(a, &name, &cli_mod, core)?,
         };
         compiled_jits.push(view);
     }
+
+    Ok((cli_mod, compiled_jits))
+}
+
+/// Build the first standalone compiler using the host entry and emitter from Disp.
+pub fn bootstrap_elf64_disp(repo_root: &Path, out_path: &Path) -> Result<usize, String> {
+    let mut a = arena::Arena::new();
+    let mut budget = 60_000_000_000i64;
+    let (entry, arm) = match std::env::consts::ARCH {
+        "aarch64" => ("CLI_BOOT_AARCH64", true),
+        "x86_64" => ("CLI_BOOT_X86", false),
+        arch => return Err(format!("unsupported bootstrap architecture: {arch}")),
+    };
+    let (cli_mod, compiled_jits) = bootstrap_views(repo_root, &mut a, arm, &mut budget)?;
+    let target = cli_mod
+        .get_export(entry)
+        .ok_or_else(|| format!("missing {entry}"))?;
+    let arena::Node::Fork(cli_main, runtime) = a.node(target) else {
+        return Err(format!("invalid {entry}"));
+    };
+    let arena::Node::Fork(id_bytes, emit_split) = a.node(runtime) else {
+        return Err(format!("invalid {entry} runtime"));
+    };
+    let cli_main = if arm {
+        let mut bindings = Vec::new();
+        for (key, name) in compiler_targets(&mut a, &cli_mod)? {
+            let value = cli_mod
+                .get_binding(&name)
+                .ok_or_else(|| format!("unknown compiler view: {name}"))?;
+            bindings.push(a.fork(key, value));
+        }
+        let bindings = a.encode_disp_list(&bindings);
+        let core = stage0::encode_core_map_disp(&mut a, &cli_mod.core_map);
+        let install = a
+            .reduce(cli_main, core, &mut budget)
+            .map_err(|_| "bootstrap core map failed")?;
+        a.reduce(install, bindings, &mut budget)
+            .map_err(|_| "bootstrap bindings failed")?
+    } else {
+        cli_main
+    };
 
     // O(N) DAG packing of `[cli_main, fn_0, tc_0..., fn_1, tc_1..., ...]`
     let mut all_roots: Vec<u32> = Vec::with_capacity(1 + compiled_jits.len() * 8);
@@ -708,23 +773,13 @@ pub fn bootstrap_elf64_disp(repo_root: &Path, out_path: &Path) -> Result<usize, 
     }
     let jit_packed_list = a.encode_disp_list(&jit_entries_h);
 
-    // 4-byte identity tree thunk: `mov rax, [rsi]; ret` = [72, 139, 6, 195]
-    let id_bytes = {
-        let mut cur = arena::LEAF_ID;
-        for &b in [72u64, 139, 6, 195].iter().rev() {
-            let n = a.encode_disp_nat(b);
-            cur = a.fork(n, cur);
-        }
-        cur
-    };
-
     let r1 = a.reduce(emit_split, id_bytes, &mut budget).map_err(|_| "elf64 split apply 1 failed")?;
     let r2 = a.reduce(r1, arena::LEAF_ID, &mut budget).map_err(|_| "elf64 split apply 2 failed")?;
     let r3 = a.reduce(r2, arg_ids_list, &mut budget).map_err(|_| "elf64 split apply 3 failed")?;
     let r4 = a.reduce(r3, jit_packed_list, &mut budget).map_err(|_| "elf64 split apply 4 failed")?;
     let res_pair = a.reduce(r4, k_u64, &mut budget).map_err(|_| "elf64 split apply 5 failed")?;
     let arena::Node::Fork(prefix_h, mid_h) = a.node(res_pair) else {
-        return Err("x86_emit_elf64_io_jit_split did not return pair(prefix, mid_suffix)".into());
+        return Err("ELF emitter did not return pair(prefix, mid_suffix)".into());
     };
     let prefix = a.decode_disp_bytes(prefix_h).ok_or("bad prefix byte list")?;
     let mid_suffix = a.decode_disp_bytes(mid_h).ok_or("bad mid_suffix byte list")?;

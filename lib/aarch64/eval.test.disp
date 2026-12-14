@@ -1,0 +1,46 @@
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../wasm/u64.disp"
+open use raw "isa.disp"
+open use raw "eval.disp"
+
+let u := U64.of_nat
+let neg := {n} => U64.sub(U64.zero, u(n))
+let result := {prog, args, mem} =>
+	match a64_exec(prog, args, mem, 64) {
+		Done(s) => AState.regs(s).head,
+		_ => t,
+	}
+let run := {prog, args} => result(prog, args, [])
+let empty := [0, 0, 0, 0, 0, 0, 0, 0]
+
+test run([A64.AddR(0, 0, 1), A64.Ret], [u(17), u(25)]) = u(42)
+test run([A64.Yield, A64.Ret], [u(42)]) = u(42)
+test run([A64.Adds(0, 0, 1), A64.Csel(0, 1, 31, 2), A64.Ret], [U64.max, U64.one]) = U64.one
+test run([A64.Subs(31, 0, 1), A64.Csel(0, 0, 1, 11), A64.Ret], [neg(1), U64.one]) = neg(1)
+test run([A64.Subs(31, 0, 1), A64.Csel(0, 0, 1, 3), A64.Ret], [neg(1), U64.one]) = U64.one
+test run([A64.Sdiv(0, 0, 1), A64.Ret], [neg(7), u(2)]) = neg(3)
+test run([A64.Udiv(0, 0, 31), A64.Ret], [u(7)]) = U64.zero
+test run([A64.Ubfm(0, 0, 2, 32), A64.Ret], [U64.max]) = U64.shr_u(U64.max, u(33))
+test run([A64.lsl(0, 0, 30), A64.lsr(0, 0, 29), A64.Ret], [u(23)]) = u(46)
+test run([A64.MovZ(0, 1, u(5).fst.fst), A64.MovK(0, 0, u(3).fst.fst), A64.Ret], []) =
+	U64.add(U64.shl(u(5), u(16)), u(3))
+test run([A64.AddR(0, 0, 1), A64.SubsI(1, 1, 1), A64.BCond(1, neg(8)), A64.Ret], [u(0), u(10)]) = u(55)
+test result([A64.Str(0, 1, 0), A64.Ldrb(0, 1, 1), A64.Ret], [u(513), u(0)], empty) = u(2)
+test result([A64.Save(30), A64.Bl(u(12)), A64.Restore(30), A64.Ret, A64.imm(0, 9), A64.Ret], [], empty) = u(9)
+test result([A64.Save2(0, 1), A64.Restore2(1, 0), A64.Ret], [u(3), u(4)], empty ++ empty) = u(4)
+test a64_exec([A64.Ldr(0, 0, 1)], [], empty, 4) = AResult.OOB
+test a64_exec([A64.B(u(0))], [], [], 10) = AResult.Fuel
+test a64_exec([A64.B(neg(4))], [], [], 2) = AResult.BadPc
+test a64_exec([A64.Svc], [], [], 1) = AResult.Unsupported
+
+test run([A64.AddsI(0, 0, 1), A64.Csel(0, 1, 31, 6), A64.Ret], [U64.shr_u(U64.max, U64.one), u(42)]) = u(42)
+test run([A64.Asr63(0, 1), A64.Ret], [u(0), neg(1)]) = U64.max
+test run([A64.Msub(0, 0, 1, 2), A64.Ret], [u(4), u(5), u(62)]) = u(42)
+test run([A64.Lslv(0, 0, 1), A64.Ret], [u(21), u(65)]) = u(42)
+test run([A64.Sdiv(0, 0, 1), A64.Ret], [U64.shl(U64.one, u(63)), U64.max]) = U64.shl(U64.one, u(63))
+test run([A64.Cbz(0, u(8)), A64.imm(0, 3), A64.Adr(0, neg(4)), A64.Ret], []) = u(4)
+test run([A64.imm(31, 7), A64.AddI(31, 31, 42), A64.AddI(0, 31, 0), A64.Ret], []) = u(42)
+test result([A64.StrX(0, 1, 2), A64.Ldrh(0, 1, 4), A64.Ret], [u(513), u(0), u(1)], empty ++ empty) = u(513)
+test a64_exec([A64.Restore2(0, 0)], [], empty, 4) = AResult.Unsupported
+test a64_exec([A64.B(u(1))], [], [], 2) = AResult.BadPc
