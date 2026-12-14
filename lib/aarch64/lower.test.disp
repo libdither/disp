@@ -50,5 +50,11 @@ test run_fast(XIr.Bin(XBinOp.Shr, x, c(64)), [u(42)]) = u(42)
 test run_fast(XIr.Let(11, c(41), XIr.Bin(XBinOp.Add, XIr.Var(11), c(1))), []) = u(42)
 test run_fast(XIr.Bin(XBinOp.ModU, x, y), [u(170), u(64)]) = u(42)
 
+// Both tests in the short-circuit branch jump to the same label.
+let both := XIr.If(XIr.Bin(XBinOp.And, x, y), c(42), c(7))
+test run_fast(both, [u(0), u(1)]) = u(7)
+test run_fast(both, [u(1), u(0)]) = u(7)
+test run_fast(both, [u(1), u(1)]) = u(42)
+
 let barrier := a64_lower_ir_regs12(thread_barrier(k(32), 1, 2, 11, 10))
 test filter(barrier, {i} => i == A64.DmbIsh) = [A64.DmbIsh, A64.DmbIsh]

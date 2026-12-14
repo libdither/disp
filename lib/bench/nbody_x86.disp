@@ -1,6 +1,5 @@
-// Native x86-64 Pure-VEX AVX2+FMA Register-Resident CLBG `n-body` (`lib/bench/nbody_x86.disp`).
-// All 5 planet positions (`v0..v4` = `YMM4..8`) and velocities (`v5..v9` = `YMM9..13`) stay live in
-// AVX2 registers across the entire 5M-step loop with zero legacy SSE2 instructions (no AVX-SSE penalty).
+// Four-lane N-body simulation.
+// All five positions (v0..v4) and velocities (v5..v9) stay in vector registers throughout the loop.
 raw open use raw "../x86/surface.disp"
 
 // Layout: [32..39] init scratch, [80..99] broadcast mass vectors m[0..4], [100..103] broadcast dt, [104..105] energies
@@ -64,4 +63,4 @@ raw nbody_x86_ir := seq([
 	put_f9(1, fld(k(104)), 128, 2, 3, 4), put_f9(1, fld(k(105)), 128, 2, 3, 4), r1
 ])
 
-raw nbody_x86_elf := elf_out(nbody_x86_ir, 1)
+raw nbody_elf := {emit_out} => emit_out(nbody_x86_ir, 1)

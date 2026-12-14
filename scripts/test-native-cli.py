@@ -4,9 +4,9 @@
 import os
 import platform
 import re
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
 
@@ -92,15 +92,15 @@ raw main := {
 
 def exercise(compiler, tmp):
     seen = {}
-    for name, label in re.findall(r"^raw let (LBL_\w+) := (\d+)", (ROOT / "lib/x86/elf64.disp").read_text(), re.M):
+    for name, label in re.findall(r"^raw let (LBL_\w+) := (\d+)", (ROOT / "lib/x86/elf64.disp").read_text(), re.MULTILINE):
         if label in seen:
             raise AssertionError(f"duplicate assembly label {label}: {name} and {seen[label]}")
         seen[label] = name
-    env = dict(DISP_ROOT=str(ROOT), PATH="/nonexistent", FIXTURE="provided")
+    env = {"DISP_ROOT": str(ROOT), "PATH": "/nonexistent", "FIXTURE": "provided"}
 
     def run(*args, exe=compiler, code=0, output=None, error=None, stdin="", extra=None):
         start = monotonic()
-        p = subprocess.run([exe, *args], input=stdin, text=True, capture_output=True,
+        p = subprocess.run([exe, *args], check=False, input=stdin, text=True, capture_output=True,
                            env=env | (extra or {}), cwd=tmp, timeout=210)
         print(f"{exe.name} {str(args[0])[:30] if args else ''} {monotonic()-start:.3f}s", flush=True)
         if (p.returncode != code or (output is not None and p.stdout != output)

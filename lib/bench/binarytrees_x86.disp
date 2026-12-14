@@ -1,4 +1,4 @@
-// Native x86-64 Arena-Allocated Multi-Core CLBG `binary-trees` (`lib/bench/binarytrees_x86.disp`).
+// Parallel binary trees with per-thread arenas and iterative traversal.
 // Allocates real `(left, right)` binary tree nodes in per-thread linear-memory arenas and
 // traverses every node iteratively via an explicit traversal stack; parallelized over depths.
 raw open use raw "../x86/surface.disp"
@@ -85,4 +85,4 @@ raw binarytrees_finish := seq([
 	r2
 ])
 
-raw binarytrees_x86_elf := elf_par(binarytrees_setup, binarytrees_worker, binarytrees_finish, 128, 8)
+raw binarytrees_elf := {emit_par} => emit_par(binarytrees_setup, binarytrees_worker, binarytrees_finish, 128, 8)

@@ -1,4 +1,4 @@
-// Native x86-64 Shrinking Base-10^9 Pi-Digits Spigot (`lib/bench/pidigits_x86.disp`).
+// Base-10^9 spigot for digits of pi.
 raw open use raw "../x86/surface.disp"
 
 raw let B := u("1000000000")
@@ -37,4 +37,4 @@ raw pidigits_x86_ir := seq([
 	put_u_pad(2, r4, 9, 8, 9), st8(r0, k(10)), add(r0, k(1))
 ])
 
-raw pidigits_x86_elf := elf_out(pidigits_x86_ir, 4)
+raw pidigits_elf := {emit_out} => emit_out(pidigits_x86_ir, 4)

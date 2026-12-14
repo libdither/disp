@@ -1,4 +1,4 @@
-// Native x86-64 4-Wide AVX2+FMA Multi-Core CLBG `mandelbrot` (`lib/bench/mandelbrot_x86.disp`).
+// Parallel Mandelbrot with four double-precision lanes.
 raw open use raw "../x86/surface.disp"
 
 raw let M := u("3800000")
@@ -44,4 +44,4 @@ raw mandelbrot_worker := seq([
 ])
 
 raw mandelbrot_finish := add(ld(M), mul(r0, ld(add(M, k(1)))))
-raw mandelbrot_x86_elf := elf_par(mandelbrot_setup, mandelbrot_worker, mandelbrot_finish, 32, 16)
+raw mandelbrot_elf := {emit_par} => emit_par(mandelbrot_setup, mandelbrot_worker, mandelbrot_finish, 32, 16)

@@ -1814,14 +1814,18 @@ raw let rec tv_verify_fn_pairs_go := {orig_tc, opt_tc, opt_fns, orig_pairs} =>
 	}
 
 /// Check register allocation, memo eligibility and all rewrites before target-specific assembly.
-raw native_verify_pseudos := {fo_mod, opt_tramp, opt_fns, tconsts, use_memo} => {
+raw native_verify_plan := {fo_mod, reference, optimized, use_memo} => {
+	let ((opt_tramp, opt_fns), tconsts) := optimized
 	let (_mtag, mfns, _mentry) := fo_mod
-	let ((ref_tramp, ref_fn_pairs), ref_tconsts) := x86_fo_mod_pseudos_with(fo_mod, use_memo)
+	let ((ref_tramp, ref_fn_pairs), ref_tconsts) := reference
 	let memo_ok := not(use_memo) || not(tv_fns_have_memo_call(opt_fns)) || tv_mod_memo_pure_fns(mfns)
 	if (not(memo_ok) || not(tv_verify_mod_coloring_go(use_memo, mfns))) { false }
 	else if (not(x86_verify_pseudo_opt_ex(true, ref_tconsts, tconsts, ref_tramp, opt_tramp))) { false }
 	else { tv_verify_fn_pairs_go(ref_tconsts, tconsts, opt_fns, ref_fn_pairs) }
 }
+
+raw native_verify_pseudos := {fo_mod, opt_tramp, opt_fns, tconsts, use_memo} =>
+	native_verify_plan(fo_mod, x86_fo_mod_pseudos_with(fo_mod, use_memo), ((opt_tramp, opt_fns), tconsts), use_memo)
 
 /// Validate the shared lowering and independently decode the x86-64 bytes.
 raw x86_verify_lower_mod_core :: {arg : Tree} -> Bool :=> {

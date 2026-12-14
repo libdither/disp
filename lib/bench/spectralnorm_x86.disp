@@ -67,4 +67,4 @@ raw spectralnorm_finish := seq([
 	set(5, k(0)), put_f9(5, fsqrt(fd(f0, f1)), 64, 6, 7, 8), r5
 ])
 
-raw spectralnorm_x86_elf := elf_par(spectralnorm_setup, spectralnorm_worker, spectralnorm_finish, 4, 8)
+raw spectralnorm_elf := {emit_par} => emit_par(spectralnorm_setup, spectralnorm_worker, spectralnorm_finish, 4, 8)

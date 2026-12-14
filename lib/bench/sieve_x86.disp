@@ -1,4 +1,4 @@
-// Native x86-64 Odd-Only Byte Sieve of Eratosthenes (`lib/bench/sieve_x86.disp`).
+// Sieve of Eratosthenes with one byte per odd number.
 raw open use raw "../x86/surface.disp"
 
 // s0=n, s1=cnt, s2=p, s3=j, s4=step(2*p)
@@ -24,4 +24,4 @@ raw sieve_x86_ir := seq([
 	r1
 ])
 
-raw sieve_x86_elf := elf_u64(sieve_x86_ir, 32)
+raw sieve_elf := {emit_u64} => emit_u64(sieve_x86_ir, 32)

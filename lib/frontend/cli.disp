@@ -38,6 +38,7 @@ raw open use raw "../x86/fo_x86.disp"
 raw open use raw "../x86/elf64.disp"
 raw open use raw "../x86/verify.disp"
 raw open use raw "../aarch64/emit.disp"
+raw open use raw "../aarch64/assemble.disp"
 raw open use raw "../aarch64/fo.disp"
 raw open use raw "../aarch64/elf64.disp"
 raw open use raw "../flywheel/certified_extract.disp"
@@ -728,12 +729,15 @@ raw let cli_wasm_run_cmd := {argv, pins} =>
 		}
 	}
 
-// Keep both assemblers hot so cross-compiling a compiler uses the same path as a native build.
+// Compile the shared planner once. Each backend only needs its assembler and instruction encoder.
 raw CLI_SELF_JIT_TARGETS := [
 	"x86_emit_instr",
-	"x86_emit_fo_mod",
+	"x86_assemble_pseudos_core",
 	"a64_emit_instr",
-	"a64_emit_fo_mod",
+	"a64_resolve",
+	"x86_fo_mod_pseudos_with",
+	"a64_assemble_pseudos",
+	"native_verify_plan",
 	"core_extract_fo_mod",
 	"disp_lex",
 	"parse_disp_surface_tokens",
