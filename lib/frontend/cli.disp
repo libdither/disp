@@ -1,8 +1,8 @@
 // Unified Self-Hosted Pure-Disp CLI (`lib/frontend/cli.disp`).
 //
 // Zero Node.js and zero TypeScript: runs both on lean Rust `disp-boot` (bootstrap / straight-eval
-// audit) and inside the standalone zero-libc Linux x86-64 ELF64 `disp` binary emitted by
-// `disp self-build` (`lib/x86/elf64.disp:x86_emit_elf64_io_jit`).
+// audit) and inside the standalone zero-libc Linux x86-64 or AArch64 ELF64 `disp` binary emitted by
+// `disp self-build`.
 //
 // Subcommands:
 //   disp [--raw] [--verify] <file.disp>         compile & verify inline `test` equations
@@ -11,11 +11,11 @@
 //   disp lint [--strict] [--docs] [--all] [files/dirs...]
 //   disp inlays <file.disp>
 //   disp core-export [--check] [--ext]
-//   disp build [--target=x86-elf|wasm|dag|bin] [--raw] [--entry=main] -o <out> <file.disp>
+//   disp build [--target=x86-elf|aarch64-elf|wasm|dag|bin] [--raw] [--entry=main] -o <out> <file.disp>
 //   disp wasm-run <file.disp> [entry] [args...]
 //   disp evolve --state-dir=DIR [--strategy=auto|x86|memo]
 //   disp opt [meta_standalone flags...]
-//   disp self-build [--with-optimizer] [--memoize=name] [--x86=name] -o <out>
+//   disp self-build [--target=x86-elf|aarch64-elf] [--with-optimizer] [--memoize=name] [--x86=name] -o <out>
 // lint-allow-file(no-trivial-alias, no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth, inline-single-use-lambda)
 raw open use "../../core/kernel.disp"
 raw open use raw "../prelude.disp"
@@ -37,6 +37,9 @@ raw open use raw "../x86/emit.disp"
 raw open use raw "../x86/fo_x86.disp"
 raw open use raw "../x86/elf64.disp"
 raw open use raw "../x86/verify.disp"
+raw open use raw "../aarch64/emit.disp"
+raw open use raw "../aarch64/fo.disp"
+raw open use raw "../aarch64/elf64.disp"
 raw open use raw "../flywheel/certified_extract.disp"
 raw open use raw "../search/trial.disp"
 raw open use raw "program.disp"
@@ -430,7 +433,7 @@ raw let cli_core_export_cmd := {argv, pins} => {
 	}
 }
 
-// ---- 6. `disp run`, `disp build` (`x86-elf` / `wasm` / `dag` / `bin`), `disp wasm-run`, `disp self-build`, `disp opt` ----
+// ---- 6. `disp run`, `disp build` (`x86-elf` / `aarch64-elf` / `wasm` / `dag` / `bin`), `disp wasm-run`, `disp self-build`, `disp opt` ----
 
 raw cli_run_file_pinned := {file_path, is_raw, do_verify, pins} => {
 	res <- cli_compile_file_pinned(file_path, is_raw, [], [], do_verify, [], pins)
@@ -490,7 +493,8 @@ raw cli_exec_main := {file_path, is_raw} =>
 	run_program(if (is_raw) { ["--raw", file_path] } else { [file_path] }, pair([], []))
 
 // Identity tree thunk for IO values already present in the packed roots.
-raw let ELF64_ID_TREE_FN := [72, 139, 6, 195]
+raw let elf_identity := {arm} => if (arm) { a64_identity } else { [72, 139, 6, 195] }
+raw let io_emitter := {arm} => if (arm) { a64_emit_elf64_io_jit_split } else { x86_emit_elf64_io_jit_split }
 
 raw let rec cli_bits_inc := {x} =>
 	if (is_fork(x)) {
@@ -577,7 +581,7 @@ raw let rec cli_jit_zip_packed := {specs, rem_ids, acc_rev} =>
 		)
 	}
 
-raw let cli_emit_elf64_file := {emit, out_p, eff_tree, jit_specs} => {
+raw let cli_emit_elf64_file := {arm, emit, out_p, eff_tree, jit_specs} => {
 	let dag_p := raw_append(out_p, ".dag.tmp")
 	let all_roots := cons(eff_tree, cli_jit_roots_go(jit_specs, []))
 	pr <- IO.pack_elf_dag(dag_p, all_roots)
@@ -588,8 +592,9 @@ raw let cli_emit_elf64_file := {emit, out_p, eff_tree, jit_specs} => {
 		let jit_packed := cli_jit_zip_packed(jit_specs, all_ids.tail, [])
 		let jit_blobs := cli_jit_blobs_go(jit_specs, [])
 		_ <- IO.gc_tick
-		let (prefix, mid_suffix) := emit(ELF64_ID_TREE_FN, [], [all_ids.head], jit_packed, k_u64)
-		wr <- IO.write_elf64(out_p, prefix, jit_blobs, mid_suffix, dag_p)
+		let (prefix, mid_suffix) := emit(elf_identity(arm), [], [all_ids.head], jit_packed, k_u64)
+		wr <- if (prefix.is_nil || mid_suffix.is_nil) { IO.pure(pair("Err", "invalid native image")) }
+			else { IO.write_elf64(out_p, prefix, jit_blobs, mid_suffix, dag_p) }
 		_ <- IO.remove(dag_p)
 		if (wr.fst != "Ok") { cli_die(1, raw_str_concat(["disp build: write_elf64 failed: ", wr.snd])) }
 		else { IO.pure(wr.snd) }
@@ -620,7 +625,25 @@ raw let write_product := {path, bytes} => {
 	else { IO.pure(t) }
 }
 
-raw let emit_function := {file, opts, art, name, f, mode, args} => {
+raw let emit_tree := {arm, mode, fast, file, fo, inputs} => {
+	let emit := if (arm) {
+		if (fast) { a64_emit_fo_mod } else { a64_emit_fo_mod_opt }
+	} else if (fast) { x86_emit_fo_mod } else { x86_emit_fo_mod_opt }
+	let verify := if (arm) { a64_verify_opt_emit } else { x86_verify_opt_emit }
+	let image := if (arm) {
+		if (mode == "nat") { a64_emit_elf64_tree_nat } else { a64_emit_elf64_tree_str }
+	} else if (mode == "nat") { x86_emit_elf64_tree_nat } else { x86_emit_elf64_tree_str }
+	let (code, tcs) := emit(fo)
+	if (code.is_nil || (not(fast) && verify(fo, code, tcs) != true)) {
+		cli_die(1, "disp: rejected native emission")
+	} else {
+		let product := image(code, tcs, inputs)
+		if (product.is_nil) { cli_die(1, "disp: invalid native image") }
+		else { write_product(file, product) }
+	}
+}
+
+raw let emit_function := {arm, file, opts, art, name, f, mode, args} => {
 	extracted <- IO.pure(core_extract_from_art(art, name))
 	if (extracted.fst != "Ok") { cli_die(1, raw_append("disp: ", extracted.snd)) }
 	else {
@@ -635,31 +658,27 @@ raw let emit_function := {file, opts, art, name, f, mode, args} => {
 			if (is_zero(a) || nat_lt(6, a) || a != raw_len(inputs)) { cli_die(2, "disp: wrong entry arity") }
 			else if (mode == "io") {
 				let main := Program.run(opts, t, apply_inputs(f, inputs))
-				cli_emit_elf64_file(x86_emit_elf64_io_jit_split, file, main, [])
+				cli_emit_elf64_file(arm, io_emitter(arm), file, main, [])
 			} else {
-				let raw_code := Program.flag(opts, "--no-x86-opt")
-				let (code, tcs) := if (raw_code) { x86_emit_fo_mod(fo) } else { x86_emit_fo_mod_opt(fo) }
-				if (code.is_nil || (not(raw_code) && x86_verify_opt_emit(fo, code, tcs) != true)) {
-					cli_die(1, "disp: rejected x86 emission")
-				} else {
-					let emit := if (mode == "nat") { x86_emit_elf64_tree_nat } else { x86_emit_elf64_tree_str }
-					_ <- write_product(file, emit(code, tcs, inputs))
-					IO.pure(t)
-				}
+				let raw_code := Program.flag(opts, "--no-opt") || Program.flag(opts, "--no-x86-opt")
+				emit_tree(arm, mode, raw_code, file, fo, inputs)
 			}
 		}
 	}
 }
 
-raw cli_build_cmd := {argv, pins} => {
+raw let build_for := {host, argv, pins} => {
 	loaded <- load_program(true, argv, pins)
 	let (opts, _, art, entry, f) := loaded
 	let file := Program.option(opts, "--out", "a.out")
 	let mode := Program.option(opts, "--mode", "io")
-	let target := if (Program.flag(opts, "--emit-dag")) { "dag" } else { Program.option(opts, "--target", "x86-elf") }
+	let target := if (Program.flag(opts, "--emit-dag")) { "dag" } else { Program.option(opts, "--target", "bin") }
 	args <- supplied(opts, [])
-	let executable := target == "bin" || target == "x86-elf"
-	_ <- if (not(executable) && (not(args.is_nil) || Program.flag(opts, "--mode") || Program.flag(opts, "--certify"))) {
+	let arm := target == "aarch64-elf" || (target == "bin" && host)
+	let executable := target == "bin" || target == "x86-elf" || arm
+	_ <- if (arm && Program.flag(opts, "--no-x86-opt")) {
+		cli_die(2, "disp: use --no-opt with aarch64-elf")
+	} else if (not(executable) && (not(args.is_nil) || Program.flag(opts, "--mode") || Program.flag(opts, "--certify"))) {
 		cli_die(2, "disp: this target does not support entry arguments, modes or certification")
 	} else if (target == "wasm") { write_product(file, wasm_emit_bytes(f)) }
 	else if (target == "dag") {
@@ -668,14 +687,17 @@ raw cli_build_cmd := {argv, pins} => {
 		else { IO.print(raw_append("root ", Cost.show(pr.snd.snd.head))) }
 	} else if (mode == "io" && (f.fst == "Pure" || f.fst == "Op")) {
 		if (not(args.is_nil)) { cli_die(2, "disp: unexpected arguments to IO value") }
-		else { cli_emit_elf64_file(x86_emit_elf64_io_jit_split, file, Program.run(opts, t, f), []) }
-	} else { emit_function(file, opts, art, entry, f, mode, args) }
+		else { cli_emit_elf64_file(arm, io_emitter(arm), file, Program.run(opts, t, f), []) }
+	} else { emit_function(arm, file, opts, art, entry, f, mode, args) }
 	_ <- if (executable) {
 		x <- IO.chmod_exec(file)
 		if (x.fst != "Ok") { cli_die(1, "disp: cannot make binary executable") } else { IO.pure(t) }
 	} else { IO.pure(t) }
-	IO.print(raw_str_concat(["disp: BUILT ", file, " (entry=", entry, ", target=", target, ")"]))
+	let label := if (target != "bin") { target } else if (arm) { "aarch64-elf" } else { "x86-elf" }
+	IO.print(raw_str_concat(["disp: BUILT ", file, " (entry=", entry, ", target=", label, ")"]))
 }
+
+raw cli_build_cmd := build_for(false)
 
 /// Feed the emitted module directly to wasmtime, with no shared temporary file.
 raw let cli_wasm_run_cmd := {argv, pins} =>
@@ -706,11 +728,12 @@ raw let cli_wasm_run_cmd := {argv, pins} =>
 		}
 	}
 
-/// Ordered list of 15 hot pure-Disp compiler + frontend + tool functions compiled to native `@x86`
-/// and embedded into standalone ELF64 `disp`. Matches `boot/disp-boot/src/lib.rs:SELF_JIT_TARGETS` verbatim.
+// Keep both assemblers hot so cross-compiling a compiler uses the same path as a native build.
 raw CLI_SELF_JIT_TARGETS := [
 	"x86_emit_instr",
 	"x86_emit_fo_mod",
+	"a64_emit_instr",
+	"a64_emit_fo_mod",
 	"core_extract_fo_mod",
 	"disp_lex",
 	"parse_disp_surface_tokens",
@@ -735,7 +758,7 @@ raw let cli_fomod_arity := {fo_mod} => {
 
 // Selected entries carry the exact (handle, arity, constants, bytes) validated
 // by the optimizer. A stale selection or a missing view invalidates the build.
-raw let rec cli_build_jit_specs_go := {names, cli_art, selected, memo, acc_rev} =>
+raw let rec cli_build_jit_specs_go := {emit, names, cli_art, selected, memo, acc_rev} =>
 	if (names.is_nil) { IO.pure(raw_rev(acc_rev)) }
 	else {
 		let nm := names.head
@@ -758,23 +781,24 @@ raw let rec cli_build_jit_specs_go := {names, cli_art, selected, memo, acc_rev} 
 						_ <- IO.print(raw_str_concat(["disp self-build: selected ", nm, " constants=", raw_nat_to_str(raw_len(tcs))]))
 						let meta := if (raw_mem(memo, nm)) { 257 } else { arity }
 						let view := pair(fn_h, pair(meta, pair(tcs, bytes)))
-						cli_build_jit_specs_go(names.tail, cli_art, selected, memo, cons(view, acc_rev))
+						cli_build_jit_specs_go(emit, names.tail, cli_art, selected, memo, cons(view, acc_rev))
 					}
 				} else {
-					let (bytes, tcs) := x86_emit_fo_mod(fo)
+					let (bytes, tcs) := emit(fo)
+					_ <- if (bytes.is_nil) { cli_die(1, raw_append("empty compiler view: ", nm)) } else { IO.pure(t) }
 					_ <- IO.gc_tick
 					// Descriptor bit 8 only changes the dispatch policy. Preserve code, argument and constants.
 					let meta := if (raw_mem(memo, nm)) { 257 } else { arity }
 					let view := pair(hit.fst, pair(meta, pair(tcs, bytes)))
-					cli_build_jit_specs_go(names.tail, cli_art, selected, memo, cons(view, acc_rev))
+					cli_build_jit_specs_go(emit, names.tail, cli_art, selected, memo, cons(view, acc_rev))
 				}
 			}
 		}
 	}
 
 /// Compile the same source and pack the same roots for ordinary and optimized builds.
-raw let cli_choose_entry := {pack, art, cache, pins} =>
-	if (not(pack)) { IO.pure(pair(raw_assoc_lookup(art_exports(art), "cli_main"), cache)) }
+raw let cli_choose_entry := {arm, pack, art, cache, pins} =>
+	if (not(pack)) { IO.pure(pair(raw_assoc_lookup(art_exports(art), if (arm) { "cli_main_aarch64" } else { "cli_main" }), cache)) }
 	else {
 		root <- cli_get_root
 		let path := cli_join_path(root, "lib/flywheel/meta_standalone.disp")
@@ -786,21 +810,23 @@ raw let cli_choose_entry := {pack, art, cache, pins} =>
 		}
 	}
 
-raw let cli_build_views := {out_p, pins, select, memo, pack, views} => {
+raw let cli_build_views := {arm, out_p, pins, select, memo, pack, views} => {
 	root <- cli_get_root
 	let cli_p := cli_join_path(root, "lib/frontend/cli.disp")
 	res <- cli_compile_file_pinned(cli_p, true, [], [], false, [], pins)
 	if (res.fst != "Ok") { cli_die(1, raw_str_concat(["disp self-build: compile cli.disp failed: ", res.snd])) }
 	else {
 		let (art, cache1) := res.snd
-		entry <- cli_choose_entry(pack, art, cache1, pins)
+		entry <- cli_choose_entry(arm, pack, art, cache1, pins)
 		let (main_hit, cache2) := entry
 		if (not(is_stem(main_hit))) { cli_die(1, "disp self-build: cli_main not found") }
 		else {
 			selected <- select(art, cache2)
-			jit_specs <- cli_build_jit_specs_go(views, art, selected, memo, [])
-			let emit := raw_assoc_lookup(art_all_bindings(art), "x86_emit_elf64_io_jit_split")
-			nbytes_s <- if (is_stem(emit)) { cli_emit_elf64_file(emit.fst, out_p, main_hit.fst, jit_specs) }
+			let compile := if (arm) { a64_emit_fo_mod } else { x86_emit_fo_mod }
+			jit_specs <- cli_build_jit_specs_go(compile, views, art, selected, memo, [])
+			let emitter := if (arm) { "a64_emit_elf64_io_jit_split" } else { "x86_emit_elf64_io_jit_split" }
+			let emit := raw_assoc_lookup(art_all_bindings(art), emitter)
+			nbytes_s <- if (is_stem(emit)) { cli_emit_elf64_file(arm, emit.fst, out_p, main_hit.fst, jit_specs) }
 				else { cli_die(1, "missing ELF emitter in compiled sources") }
 			IO.pure(pair("Ok", pair(nbytes_s, raw_len(jit_specs))))
 		}
@@ -808,10 +834,10 @@ raw let cli_build_views := {out_p, pins, select, memo, pack, views} => {
 }
 
 raw cli_self_build_selected := {out_p, pins, selected} =>
-	cli_build_views(out_p, pins, {_, _cache} => IO.pure(selected), [], false, CLI_SELF_JIT_TARGETS)
+	cli_build_views(false, out_p, pins, {_, _cache} => IO.pure(selected), [], false, CLI_SELF_JIT_TARGETS)
 
 raw cli_self_build_packed := {out_p, selected} =>
-	cli_build_views(out_p, pair([], []), {_, _cache} => IO.pure(selected), [], true, CLI_SELF_JIT_TARGETS)
+	cli_build_views(false, out_p, pair([], []), {_, _cache} => IO.pure(selected), [], true, CLI_SELF_JIT_TARGETS)
 
 raw let cli_select_checked := {targets, out, pins, art, cache} =>
 	if (targets.is_nil) { IO.pure([]) }
@@ -827,7 +853,7 @@ raw let cli_select_checked := {targets, out, pins, art, cache} =>
 		}
 	}
 
-raw let rec cli_self_build_go := {argv, pins, memo, checked, pack, views} => {
+raw let rec cli_self_build_go := {arm, argv, pins, memo, checked, pack, views} => {
 	let x86 := if (argv.is_nil) { t } else { cli_strip_prefix("--x86=", argv.head) }
 	let sel := if (is_stem(x86) || argv.is_nil) { x86 } else { cli_strip_prefix("--memoize=", argv.head) }
 	let out_p :=
@@ -837,9 +863,11 @@ raw let rec cli_self_build_go := {argv, pins, memo, checked, pack, views} => {
 			let po := cli_strip_prefix("-o=", argv.head)
 			if (is_stem(po)) { po.fst } else if (is_stem(cli_strip_prefix("-", argv.head))) { "" } else { argv.head }
 		} else { "" }
-	if (not(argv.is_nil) && argv.head == "--with-optimizer" && not(pack)) { cli_self_build_go(argv.tail, pins, memo, checked, true, views) }
-	else if (not(argv.is_nil) && argv.head == "--no-x86-opt" && not(views.is_nil) && memo.is_nil && checked.is_nil) {
-		cli_self_build_go(argv.tail, pins, memo, checked, pack, [])
+	if (arm && not(argv.is_nil) && (is_stem(x86) || argv.head == "--with-optimizer" || argv.head == "--no-x86-opt")) {
+		cli_die(2, "disp: x86 optimizer options require --target=x86-elf")
+	} else if (not(argv.is_nil) && argv.head == "--with-optimizer" && not(pack)) { cli_self_build_go(arm, argv.tail, pins, memo, checked, true, views) }
+	else if (not(argv.is_nil) && (argv.head == "--no-x86-opt" || argv.head == "--no-opt") && not(views.is_nil) && memo.is_nil && checked.is_nil) {
+		cli_self_build_go(arm, argv.tail, pins, memo, checked, pack, [])
 	}
 	else if (is_stem(sel)) {
 		let split := cli_split_char_go(58, sel.fst, [])
@@ -848,22 +876,31 @@ raw let rec cli_self_build_go := {argv, pins, memo, checked, pack, views} => {
 		else if (is_stem(x86)) {
 			if (is_stem(raw_assoc_lookup(checked, name))) { cli_die(2, raw_append("duplicate compiler view: ", name)) }
 			else if (Policy.read(policy).is_nil) { cli_die(2, "invalid compiler policy") }
-			else { cli_self_build_go(argv.tail, pins, memo, cons(pair(name, policy), checked), pack, views) }
+			else { cli_self_build_go(arm, argv.tail, pins, memo, cons(pair(name, policy), checked), pack, views) }
 		} else if (raw_mem(memo, name)) { cli_die(2, raw_append("duplicate compiler view: ", name)) }
 		else if (is_stem(split)) { cli_die(2, raw_append("invalid memoized view: ", name)) }
-		else { cli_self_build_go(argv.tail, pins, cons(name, memo), checked, pack, views) }
-	} else if (out_p.is_nil || out_p == "-o" || out_p == "--out") { cli_die(2, "usage: disp self-build [--with-optimizer] [--memoize=name] [--x86=name] -o <out>") }
+		else { cli_self_build_go(arm, argv.tail, pins, cons(name, memo), checked, pack, views) }
+	} else if (out_p.is_nil || out_p == "-o" || out_p == "--out") { cli_die(2, "usage: disp self-build [--target=x86-elf|aarch64-elf] [--with-optimizer] [--memoize=name] [--x86=name] -o <out>") }
 	else {
-		res <- cli_build_views(out_p, pins, cli_select_checked(checked, out_p, pins), memo, pack, views)
+		res <- cli_build_views(arm, out_p, pins, cli_select_checked(checked, out_p, pins), memo, pack, views)
 		let (nbytes_s, nviews) := res.snd
 		IO.print(raw_str_concat([
 			"disp self-build: BUILT standalone ELF64 ", out_p,
-			" (", nbytes_s, " bytes, ", raw_nat_to_str(nviews), " @x86 views)"
+			" (", nbytes_s, " bytes, ", raw_nat_to_str(nviews), if (arm) { " @aarch64 views)" } else { " @x86 views)" }
 		]))
 	}
 }
 
-raw let cli_self_build_cmd := {argv, pins} => cli_self_build_go(argv, pins, [], [], false, CLI_SELF_JIT_TARGETS)
+raw let cli_self_build_cmd := {host, argv, pins} => {
+	let option := if (argv.is_nil) { t } else { cli_strip_prefix("--target=", argv.head) }
+	if (is_stem(option) && not(raw_mem(["x86-elf", "aarch64-elf"], option.fst))) {
+		cli_die(2, "disp: unsupported self-build target")
+	} else {
+		let arm := if (is_stem(option)) { option.fst == "aarch64-elf" } else { host }
+		let rest := if (is_stem(option)) { argv.tail } else { argv }
+		cli_self_build_go(arm, rest, pins, [], [], false, CLI_SELF_JIT_TARGETS)
+	}
+}
 
 /// Dispatch `disp opt ...` to pure-Disp closed flywheel (`lib/flywheel/meta_standalone.disp`).
 raw let cli_opt_cmd := {argv, pins} => {
@@ -889,28 +926,29 @@ raw let cli_opt_cmd := {argv, pins} => {
 raw cli_evolve_cmd := {argv, packed} =>
 	compiler_evolve(argv, CLI_SELF_JIT_TARGETS, {_} => cli_walk_disp_go(["core", "lib"], false, []), packed)
 
-raw let usage := raw_str_concat([
+raw let usage := {arm} => raw_str_concat([
 	"disp run (FILE | -e SOURCE) [--entry=NAME | --print=GLOBS] [--record-io=FILE | --replay-io=FILE] [-- ARGS...]", [10],
-	"disp build (FILE | -e SOURCE) [-o OUT] [--entry=NAME] [--target=x86-elf|bin|dag|wasm]", [10],
-	"           [--mode=io|str|nat] [--arg=TEXT | --nat-arg=N] [--certify] [--no-x86-opt]", [10],
+	"disp build (FILE | -e SOURCE) [-o OUT] [--entry=NAME] [--target=x86-elf|aarch64-elf|bin|dag|wasm]", [10],
+	"           [--mode=io|str|nat] [--arg=TEXT | --nat-arg=N] [--certify] [--no-opt]", [10],
 	"  run and build check imports and the root by default. --raw disables checking.", [10],
 	"  IO permissions: --allow-read=PATH --allow-write=PATH --allow-env=KEY --allow-rand --allow-all-io", [10],
 	"disp test [--raw | --verify] [--profile] [--shard=I/N] [PATHS...]", [10],
 	"disp lint [--strict] [--docs] [PATHS...] | inlays FILE | core-export [--check] [--ext]", [10],
-	"disp opt [--recursive] --help | evolve --state-dir=DIR [--info | --rollback]", [10],
-	"disp self-build [--with-optimizer] [--no-x86-opt | --memoize=NAME | --x86=NAME] -o OUT", [10],
+	if (arm) { "" } else { raw_append("disp opt [--recursive] --help | evolve --state-dir=DIR [--info | --rollback]", [10]) },
+	"disp self-build [--target=x86-elf|aarch64-elf] [--no-opt | --memoize=NAME] -o OUT", [10],
+	"  bin and self-build default to the host. --with-optimizer and --x86=NAME require x86-elf.", [10],
 	"disp wasm-run FILE [ENTRY] [ARGS...]"
 ])
 
-raw cli_main_with_pins := {pins} => {
+raw let cli_for := {host, pins} => {
 	argv <- IO.args
 	if (argv.is_nil) {
 		cli_die(2, "usage: disp [run|test|lint|inlays|core-export|build|wasm-run|opt|evolve|self-build] [--raw|--verify] <args...>")
 	} else {
 		let cmd := argv.head
 		let rest := argv.tail
-		if (cmd == "--help" || cmd == "-h") { IO.print(usage) }
-		else if (cmd == "build") { cli_build_cmd(rest, pins) }
+		if (cmd == "--help" || cmd == "-h") { IO.print(usage(host)) }
+		else if (cmd == "build") { build_for(host, rest, pins) }
 		else if (cmd == "test") { cli_test_cmd(rest, pins) }
 		else if (cmd == "lint") { cli_lint_cmd(rest) }
 		else if (cmd == "profile") {
@@ -931,8 +969,9 @@ raw cli_main_with_pins := {pins} => {
 			} else { cli_core_export_cmd(rest, pins) }
 		}
 		else if (cmd == "wasm-run") { cli_wasm_run_cmd(rest, pins) }
+		else if (host && (cmd == "opt" || cmd == "evolve")) { cli_die(2, "disp: opt and evolve require an x86-64 host") }
 		else if (cmd == "evolve") { cli_evolve_cmd(rest, false) }
-		else if (cmd == "self-build") { cli_self_build_cmd(rest, pins) }
+		else if (cmd == "self-build") { cli_self_build_cmd(host, rest, pins) }
 		else if (cmd == "opt") { cli_opt_cmd(rest, pins) }
 		else if (cmd == "run") { run_program(rest, pins) }
 		else if (cmd == "-e" || cmd == "--print" || is_stem(cli_strip_prefix("--print=", cmd))) { run_program(argv, pins) }
@@ -948,6 +987,9 @@ raw cli_main_with_pins := {pins} => {
 	}
 }
 
+raw cli_main_with_pins := cli_for(false)
+raw cli_main_aarch64 := cli_for(true, pair([], []))
+
 raw cli_main_pinned := {nat_cme, nat_full, nat_ind, nat_base, nat_pure} =>
 	cli_main_with_pins(pair(
 		[nat_cme],
@@ -955,3 +997,21 @@ raw cli_main_pinned := {nat_cme, nat_full, nat_ind, nat_base, nat_pure} =>
 	))
 
 raw cli_main := cli_main_with_pins(pair([], []))
+
+// The AArch64 seed runs the extractor and assembler natively. Reuse the
+// bootstrapper's parsed CLI once, before the parser itself has been compiled.
+raw let cli_install_arm_views := {core, bindings} => {
+	argv <- IO.args
+	if (argv.is_nil || argv.head != "--install-views") { cli_main_aarch64 }
+	else if (argv.tail.is_nil || not(argv.tail.tail.is_nil)) { cli_die(2, "expected an output path") }
+	else {
+		let art := mk_mod_art_with_core(bindings, [], [], [], core)
+		specs <- cli_build_jit_specs_go(a64_emit_fo_mod, CLI_SELF_JIT_TARGETS, art, [], [], [])
+		_ <- cli_emit_elf64_file(true, io_emitter(true), argv.tail.head, cli_main_aarch64, specs)
+		IO.pure(t)
+	}
+}
+
+/// Bootstrap roots for the Rust seed compiler.
+raw CLI_BOOT_X86 := (cli_main, elf_identity(false), io_emitter(false))
+raw CLI_BOOT_AARCH64 := (cli_install_arm_views, elf_identity(true), io_emitter(true))

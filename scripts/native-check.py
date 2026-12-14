@@ -62,13 +62,13 @@ def fixtures(exe):
         for first in ("", 'open use "bad.disp"\n'):
             root.write_text(guard + first + 'guard(freeze) x := t\nopen use "bad.disp"\n')
             check(exe, ["test", root], "rejected by its guard: frozen")
-        check(exe, ["self-build", "--no-x86-opt", "--x86=disp_lex", "-o", root],
+        check(exe, ["self-build", "--target=x86-elf", "--no-x86-opt", "--x86=disp_lex", "-o", root],
               "unknown compiler view", 2)
         check(exe, ["self-build", "--memoize=disp_lex:*B/X", "-o", root], "invalid memoized view", 2)
-        check(exe, ["self-build", "--x86=disp_lex:*Z/X", "-o", root], "invalid compiler policy", 2)
+        check(exe, ["self-build", "--target=x86-elf", "--x86=disp_lex:*Z/X", "-o", root], "invalid compiler policy", 2)
         for option in ("--memoize=", "--x86="):
-            check(exe, ["self-build", option + "missing", "-o", root], "unknown compiler view", 2)
-            check(exe, ["self-build", option + "disp_lex", option + "disp_lex", "-o", root],
+            check(exe, ["self-build", "--target=x86-elf", option + "missing", "-o", root], "unknown compiler view", 2)
+            check(exe, ["self-build", "--target=x86-elf", option + "disp_lex", option + "disp_lex", "-o", root],
                   "duplicate compiler view", 2)
         root.write_text(f'open use "{ROOT}/lib/surface.disp"\n'
                         f'open use "{ROOT}/lib/option.disp"\n'

@@ -54,8 +54,10 @@ fi
 case "${1:-}" in
   --compiler-path) realpath "$native"; exit ;;
   opt|evolve)
-    current "$cache/optimizer" || build "$cache/optimizer" "$native"
-    native="$cache/optimizer"
+    if [[ "$(uname -m)" == x86_64 ]]; then
+      current "$cache/optimizer" || build "$cache/optimizer" "$native"
+      native="$cache/optimizer"
+    fi
     ;;
 esac
 exec "$ROOT/scripts/capped.sh" "$native" "$@"

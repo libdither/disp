@@ -32,7 +32,7 @@ raw let rec bytes := {s} =>
 raw let toggle := ["--raw", "--verify", "--strict-kernel", "--allow-rand", "--allow-all-io"]
 raw let repeat := ["--allow-read", "--allow-write", "--allow-env", "--arg", "--nat-arg"]
 raw let build_opts := ["--out", "--mode", "--target", "--nat-arg", "--arg"]
-raw let build_flags := ["--certify", "--no-x86-opt", "--emit-dag"]
+raw let build_flags := ["--certify", "--no-opt", "--no-x86-opt", "--emit-dag"]
 raw let run_opts := ["--record-io", "--replay-io", "--print"]
 
 raw impl Program {
@@ -81,8 +81,9 @@ raw impl Program {
 			}
 			else if (has("--record-io") && has("--replay-io")) { pair("Err", "choose record or replay") }
 			else if (has("--raw") && (has("--verify") || has("--strict-kernel") || has("--certify"))) { pair("Err", "raw source cannot request certification") }
+			else if (has("--certify") && (has("--no-opt") || has("--no-x86-opt"))) { pair("Err", "--certify requires checked emission") }
 			else if (has("--emit-dag") && has("--target")) { pair("Err", "duplicate output format") }
-			else if (has("--target") && not(raw_mem(["bin", "dag", "x86-elf", "wasm"], Program.option(opts, "--target", "")))) { pair("Err", "unsupported build target") }
+			else if (has("--target") && not(raw_mem(["bin", "dag", "x86-elf", "aarch64-elf", "wasm"], Program.option(opts, "--target", "")))) { pair("Err", "unsupported build target") }
 			else if (has("--mode") && not(raw_mem(["str", "nat", "io"], Program.option(opts, "--mode", "")))) { pair("Err", "unsupported entry mode") }
 			else { res }
 		}
