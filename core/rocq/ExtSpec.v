@@ -7,7 +7,7 @@
     - Direct verification on the exported binary trees in `ExtTree.v` running inside
       `core/kernel.disp`'s `check_eff` (`eff_engine`)
     - Unconditional realizability soundness for `H_SUPER`, `H_MAHLO`, `H_PI3`, `H_IMPRED`
-    - `H_FULL ⊆ H_SUPER`, 10-tier monotonicity & fuel/proof-independent strict separation
+    - `H_FULL ⊆ H_SUPER`, 10-tier monotonicity & proof-independent strict separation
     - Relative soundness parameterized over explicit large-cardinal model records
       (`OmegaInaccModel`, `TGModel`, `ClassicalMahloModel`, `MeasurableModel`,
       `WoodinModel`, `VopenkaModel`).
@@ -85,8 +85,8 @@ Definition tierHandler (t : PowerTier) : Tree :=
   | pVopenka   => ExtTree.t_H_VOPENKA
   end.
 
-Definition PowerChecks (tier : PowerTier) (fuel : nat) (T v pf : Tree) : Prop :=
-  EvalsTo5 KernelTree.t_check_eff (tierHandler tier) (natToTree fuel) T v pf tTrue.
+Definition PowerChecks (tier : PowerTier) (T v pf : Tree) : Prop :=
+  EvalsTo4 KernelTree.t_check_eff (tierHandler tier) T v pf tTrue.
 
 (* ================================================================ *)
 (* 3. Tier Stratification & Unconditional Realizability Semantics   *)
@@ -311,58 +311,58 @@ Record VopenkaModel : Type := mkVopenkaModel {
 (* ================================================================ *)
 
 Definition RelSound (tier : PowerTier) : Prop :=
-  (forall fuel v pf, ~ PowerChecks tier fuel tEmpty v pf) /\
-  (forall fuel f pf, ~ PowerChecks tier fuel (tFn tUnit tEmpty) f pf) /\
-  (forall fuel v pf, ~ PowerChecks tier fuel (tEq (natToTree 0) (natToTree 1)) v pf) /\
-  (forall fuel T v x, ~ PowerChecks tier fuel T v (tEffPure x)).
+  (forall v pf, ~ PowerChecks tier tEmpty v pf) /\
+  (forall f pf, ~ PowerChecks tier (tFn tUnit tEmpty) f pf) /\
+  (forall v pf, ~ PowerChecks tier (tEq (natToTree 0) (natToTree 1)) v pf) /\
+  (forall T v x, ~ PowerChecks tier T v (tEffPure x)).
 
 Module Type EXT_SPEC.
   Parameter ext_not_pred       : forall tag dat, ~ IsPredShape (tExtTy tag dat).
   Parameter ext_ne_univ        : forall tag dat k, tExtTy tag dat <> tUniv k.
-  Parameter sound_uncond       : forall tier fuel T v pf,
-      tierLe tier pImpred -> PowerChecks tier fuel T v pf -> ExtUncondInhabits T v.
-  Parameter no_empty_uncond    : forall tier fuel v pf,
-      tierLe tier pImpred -> ~ PowerChecks tier fuel tEmpty v pf.
-  Parameter no_unit_to_empty   : forall tier fuel f pf,
-      tierLe tier pImpred -> ~ PowerChecks tier fuel (tFn tUnit tEmpty) f pf.
-  Parameter no_false_eq        : forall tier fuel v pf,
-      tierLe tier pImpred -> ~ PowerChecks tier fuel (tEq (natToTree 0) (natToTree 1)) v pf.
-  Parameter no_eff_pure_uncond : forall tier fuel T v x,
-      tierLe tier pImpred -> ~ PowerChecks tier fuel T v (tEffPure x).
-  Parameter no_self_super      : forall tier fuel pf,
-      tierLe tier pImpred -> ~ PowerChecks tier fuel tSuperUniv tSuperUniv pf.
-  Parameter no_self_mahlo      : forall tier fuel pf,
-      tierLe tier pImpred -> ~ PowerChecks tier fuel tMahlo tMahlo pf.
-  Parameter no_self_pi3        : forall tier fuel pf,
-      tierLe tier pImpred -> ~ PowerChecks tier fuel tPi3Univ tPi3Univ pf.
-  Parameter no_self_iprop      : forall tier fuel pf,
-      tierLe tier pImpred -> ~ PowerChecks tier fuel tIProp tIProp pf.
-  Parameter no_super_in_type0  : forall tier fuel pf,
-      tierLe tier pImpred -> ~ PowerChecks tier fuel (tUniv 0) tSuperUniv pf.
-  Parameter core_le_super      : forall fuel T v pf,
-      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_FULL (natToTree fuel) T v pf tTrue ->
-      PowerChecks pSuper fuel T v pf.
-  Parameter monotone           : forall t1 t2 fuel T v pf,
-      tierLe t1 t2 -> PowerChecks t1 fuel T v pf -> PowerChecks t2 fuel T v pf.
-  Parameter strict_sep_core    : exists fuel T v pf,
-      PowerChecks pSuper fuel T v pf /\
-      forall fuel' pf', ~ EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_FULL (natToTree fuel') T v pf' tTrue.
+  Parameter sound_uncond       : forall tier T v pf,
+      tierLe tier pImpred -> PowerChecks tier T v pf -> ExtUncondInhabits T v.
+  Parameter no_empty_uncond    : forall tier v pf,
+      tierLe tier pImpred -> ~ PowerChecks tier tEmpty v pf.
+  Parameter no_unit_to_empty   : forall tier f pf,
+      tierLe tier pImpred -> ~ PowerChecks tier (tFn tUnit tEmpty) f pf.
+  Parameter no_false_eq        : forall tier v pf,
+      tierLe tier pImpred -> ~ PowerChecks tier (tEq (natToTree 0) (natToTree 1)) v pf.
+  Parameter no_eff_pure_uncond : forall tier T v x,
+      tierLe tier pImpred -> ~ PowerChecks tier T v (tEffPure x).
+  Parameter no_self_super      : forall tier pf,
+      tierLe tier pImpred -> ~ PowerChecks tier tSuperUniv tSuperUniv pf.
+  Parameter no_self_mahlo      : forall tier pf,
+      tierLe tier pImpred -> ~ PowerChecks tier tMahlo tMahlo pf.
+  Parameter no_self_pi3        : forall tier pf,
+      tierLe tier pImpred -> ~ PowerChecks tier tPi3Univ tPi3Univ pf.
+  Parameter no_self_iprop      : forall tier pf,
+      tierLe tier pImpred -> ~ PowerChecks tier tIProp tIProp pf.
+  Parameter no_super_in_type0  : forall tier pf,
+      tierLe tier pImpred -> ~ PowerChecks tier (tUniv 0) tSuperUniv pf.
+  Parameter core_le_super      : forall T v pf,
+      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_FULL T v pf tTrue ->
+      PowerChecks pSuper T v pf.
+  Parameter monotone           : forall t1 t2 T v pf,
+      tierLe t1 t2 -> PowerChecks t1 T v pf -> PowerChecks t2 T v pf.
+  Parameter strict_sep_core    : exists T v pf,
+      PowerChecks pSuper T v pf /\
+      forall pf', ~ EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_FULL T v pf' tTrue.
   Parameter strict_sep         : forall t1 t2,
       lt (tierRank t1) (tierRank t2) ->
-      exists fuel T v pf, PowerChecks t2 fuel T v pf /\ forall fuel' pf', ~ PowerChecks t1 fuel' T v pf'.
+      exists T v pf, PowerChecks t2 T v pf /\ forall pf', ~ PowerChecks t1 T v pf'.
   Parameter sound_classical    : OmegaInaccModel ->
       RelSound pClassical /\
-      (forall fuel k pf, ~ PowerChecks pClassical fuel (tSetUniv k) (tSetUniv k) pf) /\
-      (forall fuel P v pf, PowerChecks pClassical fuel (tFn (tFn (tFn P tEmpty) tEmpty) P) v pf ->
+      (forall k pf, ~ PowerChecks pClassical (tSetUniv k) (tSetUniv k) pf) /\
+      (forall P v pf, PowerChecks pClassical (tFn (tFn (tFn P tEmpty) tEmpty) P) v pf ->
         forall Q, TySem 0 P Q -> ~ (~ exists x, Q x) -> exists x, Q x).
   Parameter sound_tg           : TGModel ->
-      RelSound pTG /\ (forall fuel X pf, ~ PowerChecks pTG fuel (tGrothUniv X) (tGrothUniv X) pf).
+      RelSound pTG /\ (forall X pf, ~ PowerChecks pTG (tGrothUniv X) (tGrothUniv X) pf).
   Parameter sound_lc_mahlo     : ClassicalMahloModel ->
-      RelSound pLCMahlo /\ (forall fuel pf, ~ PowerChecks pLCMahlo fuel tBigMahlo tBigMahlo pf).
+      RelSound pLCMahlo /\ (forall pf, ~ PowerChecks pLCMahlo tBigMahlo tBigMahlo pf).
   Parameter sound_meas         : MeasurableModel ->
-      RelSound pMeas /\ (forall fuel pf, ~ PowerChecks pMeas fuel tMeasUniv tMeasUniv pf).
+      RelSound pMeas /\ (forall pf, ~ PowerChecks pMeas tMeasUniv tMeasUniv pf).
   Parameter sound_woodin       : WoodinModel ->
-      RelSound pWoodin /\ (forall fuel pf, ~ PowerChecks pWoodin fuel tWoodinUniv tWoodinUniv pf).
+      RelSound pWoodin /\ (forall pf, ~ PowerChecks pWoodin tWoodinUniv tWoodinUniv pf).
   Parameter sound_vopenka      : VopenkaModel ->
-      RelSound pVopenka /\ (forall fuel pf, ~ PowerChecks pVopenka fuel tVopenkaUniv tVopenkaUniv pf).
+      RelSound pVopenka /\ (forall pf, ~ PowerChecks pVopenka tVopenkaUniv tVopenkaUniv pf).
 End EXT_SPEC.

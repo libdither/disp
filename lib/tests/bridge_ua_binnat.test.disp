@@ -6,19 +6,20 @@ open use "../presheaf/bridge.disp"
 open use "../nat.disp"
 open use "../search/repr_binnat.disp"
 
-bin_equiv_ua_beta : {n : Nat} ->
+let UaBeta := {n : Nat} ->
 	Eq(
 		Kan.transport(Cube.discrete(Nat), Cube.discrete(BinNat), Bridge.equiv_to_ua(Nat, BinNat, bin_equiv), n),
 		bin_of_nat(n)
-	) :=> qed
+	)
+bin_equiv_ua_beta : UaBeta := {_n} => qed
 
-test accepts(
-	{n : Nat} -> Eq(
-		Kan.transport(Cube.discrete(Nat), Cube.discrete(BinNat), Bridge.equiv_to_ua(Nat, BinNat, bin_equiv), n),
-		bin_of_nat(n)
-	),
-	{_n} => qed
-) = true
+// The standalone check starts empty. Check both recursive workers before
+// comparing transport and conversion at a symbolic natural number.
+test check_all(CHECK_DEPTH, CHECK_FUEL, [
+	pair("bin_succ", pair(BinNat -> BinNat, bin_succ)),
+	pair("bin_of_nat_acc", pair(Nat -> BinNat -> BinNat, bin_of_nat_acc)),
+	pair("beta", pair(UaBeta, bin_equiv_ua_beta))
+]) = true
 test Kan.transport(
 	Cube.discrete(Nat), Cube.discrete(BinNat), Bridge.equiv_to_ua(Nat, BinNat, bin_equiv), 13
 ) = bin_of_nat(13)

@@ -24,7 +24,7 @@ rec reify_eff := {n, e} =>
 				ProofOp.Pure_Cut(_, _, _)     => eff_op(op, reify_eff(n, k(t))),
 				ProofOp.Pure_StepGoal(_, _)   => eff_op(op, reify_eff(n, k(t))),
 				ProofOp.Pi_Check(_)           => eff_op(op, reify_eff(succ(n), k(n))),
-				ProofOp.Pi_App(_, _, _, _)    => eff_op(op, reify_eff(succ(n), k(n))),
+				ProofOp.Pi_App(_, _, _, _, _) => eff_op(op, reify_eff(succ(n), k(n))),
 				ProofOp.Univ_Check(_)         => eff_op(op, t),
 				ProofOp.Ind_Check(_)          => eff_op(op, reify_eff(succ(n), k(n))),
 				ProofOp.Ind_App(_, _, _, _)   => eff_op(op, reify_eff(succ(n), k(n))),
@@ -48,6 +48,8 @@ u_check2    := {steps, p1, p2} => ProofOp.Univ_Check(steps).with_k(pair(p1, p2))
 pi_check    := ProofOp.Pi_Check
 pi_check2   := {steps, p1, p2} => ProofOp.Pi_Check(steps).with_k(pair(p1, p2))
 pi_app      := ProofOp.Pi_App
+fn_sig      := {A, B} => pair(A, v_fork(v_leaf, B))
+nat_sig     := fn_sig(v_conc(Nat), v_conc(Nat))
 ind_check   := ProofOp.Ind_Check
 ind_app     := ProofOp.Ind_App
 ind_lex     := ProofOp.Ind_Lex
@@ -56,10 +58,10 @@ w_check2    := {steps, p1, p2} => ProofOp.W_Check(steps, 0).with_k(pair(p1, p2))
 w_unpack    := ProofOp.W_Unpack
 w_app       := ProofOp.W_App
 
-chk_pure := {T, v, pf} => check_eff(H_PURE, 1024, T, v, pf)
-chk_base := {T, v, pf} => check_eff(H_BASE, 1024, T, v, pf)
-chk_ind  := {T, v, pf} => check_eff(H_IND, 2048, T, v, pf)
-chk_full := {T, v, pf} => check_eff(H_FULL, 2048, T, v, pf)
+chk_pure := {T, v, pf} => check_eff(H_PURE, T, v, pf)
+chk_base := {T, v, pf} => check_eff(H_BASE, T, v, pf)
+chk_ind  := {T, v, pf} => check_eff(H_IND, T, v, pf)
+chk_full := {T, v, pf} => check_eff(H_FULL, T, v, pf)
 
 // ---- 1. Callable Types Emit Exact 3 Floor Effects & Run Concretely ----
 
@@ -87,7 +89,7 @@ test TyOp.is_in_w(eff_op_val(WNat(w_zero))) = true
 
 // ---- 2. SymMachine Direct Identity Rule ----
 
-test m_steps_env(16, empty_env, false, 16, Mach.MRun(v_conc(id_comb), v_sym(7), nil)) = Mach.MDone(v_sym(7))
+test m_steps_env(empty_env, false, 16, Mach.MRun(v_conc(id_comb), v_sym(7), nil)) = Mach.MDone(v_sym(7))
 
 // ---- 3. Handler 1 (`H_PURE`): Predicates, Eq, Sigma, Split, StepHyp ----
 
@@ -140,8 +142,8 @@ pf_poly_comp := pf_do({
 	g <- pi_check(128)
 	f <- pi_check(128)
 	x <- pi_check(128)
-	fx <- pi_app(v_sym(f), v_sym(x), 64, u_check(64))
-	_gfx <- pi_app(v_sym(g), v_sym(fx), 64, u_check(64))
+	fx <- pi_app(v_sym(f), fn_sig(v_sym(_A), v_sym(_B)), v_sym(x), 64, u_check(64))
+	_gfx <- pi_app(v_sym(g), fn_sig(v_sym(_B), v_sym(_C)), v_sym(fx), 64, u_check(64))
 	u_check(256)
 })
 test chk_base(
@@ -193,7 +195,7 @@ pf_nat_add := pf_do({
 			_ <- p_step_hyp(a, v_conc(Nat), 128)
 			b <- pi_check(64)
 			fn_r <- ind_app(v_conc(nat_add), v_sym(u2), 64, p_check(32))
-			_res <- pi_app(v_sym(fn_r), v_sym(b), 64, p_check(32))
+			_res <- pi_app(v_sym(fn_r), nat_sig, v_sym(b), 64, p_check(32))
 			p_check(256)
 		}
 		else { p_step_hyp(a, v_conc(Nat), 128) }
@@ -205,8 +207,8 @@ test chk_base(Fn(Nat, Fn(Nat, Nat)), nat_add, pf_nat_add) = false
 pf_twice_succ := pf_do({
 	_ <- p_cut(Fn(Nat, Nat), succ, pf_succ)
 	n <- pi_check(32)
-	r1 <- pi_app(v_conc(succ), v_sym(n), 32, p_check(32))
-	_r2 <- pi_app(v_conc(succ), v_sym(r1), 32, p_check(32))
+	r1 <- pi_app(v_conc(succ), nat_sig, v_sym(n), 32, p_check(32))
+	_r2 <- pi_app(v_conc(succ), nat_sig, v_sym(r1), 32, p_check(32))
 	p_check(128)
 })
 test chk_base(Fn(Nat, Nat), {n} => succ(succ(n)), pf_twice_succ) = true
@@ -225,8 +227,8 @@ test chk_full(WNat, w_zero, pf_w_zero) = true
 test chk_ind(WNat, w_zero, pf_w_zero) = false
 test chk_base(WNat, w_zero, pf_w_zero) = false
 // Handler commutativity: `[Cap.W, Cap.Pi]` and `[Cap.Pi, Cap.W]` both accept `w_zero`!
-test check_eff(stack_of_row([Cap.W, Cap.Pi]), 2048, WNat, w_zero, pf_w_zero) = true
-test check_eff(stack_of_row([Cap.Pi, Cap.W]), 2048, WNat, w_zero, pf_w_zero) = true
+test check_eff(stack_of_row([Cap.W, Cap.Pi]), WNat, w_zero, pf_w_zero) = true
+test check_eff(stack_of_row([Cap.Pi, Cap.W]), WNat, w_zero, pf_w_zero) = true
 
 pf_wnat_ty_at := {u} => w_check2(32, u_check(32), reify_eff(succ(u), {
 	br <- p_split(u)
@@ -256,12 +258,16 @@ test chk_full(Universe(3), WUniv3, pf_wuniv3_ty) = true
 test chk_full(WUniv3, w_univ3_zero, pf_do({ _ <- p_cut(WUniv3, w_univ3_zero, pf_wuniv3_zero); w_check1(32, 3, pf_wuniv3_ty) })) = true
 test chk_full(WUniv3, w_univ3_zero, pf_do({ _ <- p_cut(WUniv3, w_univ3_zero, pf_wuniv3_zero); w_check1(32, 2, pf_wuniv3_ty) })) = false
 
-// Deep (>16) substitution chain resolved via threaded fuel (no hardcoded `RESOLVE_FUEL = 16` ceiling)
+// Deep substitution chain, with dependencies inserted after their uses.
 rec mk_deep_subst := {n, env} =>
 	if (is_zero(n)) { env }
 	else { mk_deep_subst(nat_pred(n), env.push_subst(n, v_sym(nat_pred(n)))) }
 deep_env_24 := mk_deep_subst(24, empty_env.push_subst(0, v_leaf))
-test Env.resolve(deep_env_24, 32, v_sym(24)) = v_leaf
+test Env.resolve(deep_env_24, v_sym(24)) = v_leaf
+// An equality can mention symbols already refined by earlier splits.
+prior_subst := empty_env.push_subst(0, v_leaf)
+nested_subst := assume_eq_pair(prior_subst, v_sym(1), v_stem(v_sym(0)))
+test deep_resolve(nested_subst.subst, v_sym(1)) = v_stem(v_leaf)
 
 rec w_to_nat := {w} => if (w.fst) { succ(w_to_nat(w.snd(t))) } else { 0 }
 pf_w_to_nat := pf_do({
@@ -284,11 +290,11 @@ pf_w_to_nat := pf_do({
 })
 test chk_full(Fn(WNat, Nat), w_to_nat, pf_w_to_nat) = true
 test chk_ind(Fn(WNat, Nat), w_to_nat, pf_w_to_nat) = false
-test check_eff(stack_of_row([Cap.W, Cap.Univ, Cap.Ind, Cap.Pi]), 2048, Fn(WNat, Nat), w_to_nat, pf_w_to_nat) = true
+test check_eff(stack_of_row([Cap.W, Cap.Univ, Cap.Ind, Cap.Pi]), Fn(WNat, Nat), w_to_nat, pf_w_to_nat) = true
 
 // ---- 7. Module Verification (`check_module_eff`) with Cross-Entry Lemma Barrier ----
 
-test check_module_eff(H_FULL, 1024, [
+test check_module_eff(H_FULL, [
 	pair("three", pair(Nat, 3)),
 	pair("succ", pair(Fn(Nat, Nat), succ)),
 	pair("w_zero", pair(WNat, w_zero))
@@ -301,11 +307,11 @@ test check_module_eff(H_FULL, 1024, [
 // Cross-entry lemma reuse: later entries reuse earlier verified Pi/Pred/Univ/W bindings WITHOUT `Cut`!
 pf_twice_no_cut := pf_do({
 	n <- pi_check(32)
-	r1 <- pi_app(v_conc(succ), v_sym(n), 32, p_check(32))
-	_r2 <- pi_app(v_conc(succ), v_sym(r1), 32, p_check(32))
+	r1 <- pi_app(v_conc(succ), nat_sig, v_sym(n), 32, p_check(32))
+	_r2 <- pi_app(v_conc(succ), nat_sig, v_sym(r1), 32, p_check(32))
 	p_check(128)
 })
-test check_module_eff(H_FULL, 1024, [
+test check_module_eff(H_FULL, [
 	pair("succ", pair(Fn(Nat, Nat), succ)),
 	pair("twice_succ", pair(Fn(Nat, Nat), {n} => succ(succ(n)))),
 	pair("three", pair(Nat, 3)),
@@ -322,15 +328,15 @@ test check_module_eff(H_FULL, 1024, [
 ]) = true
 
 // Rogue/mismatched proof lists MUST fail (`nil`, short, extra, or `eff_pure`)
-test check_module_eff(H_FULL, 1024, [
+test check_module_eff(H_FULL, [
 	pair("three", pair(Nat, 3)),
 	pair("lie", pair(Empty, t))
 ], [
 	p_check(256),
 	eff_pure(true)
 ]) = false
-test check_module_eff(H_FULL, 1024, [pair("lie", pair(Empty, t))], nil) = false
-test check_module_eff(H_FULL, 1024, nil, [p_check(32)]) = false
+test check_module_eff(H_FULL, [pair("lie", pair(Empty, t))], nil) = false
+test check_module_eff(H_FULL, nil, [p_check(32)]) = false
 
 // ---- 8. Soundness & Anti-Forgery Exploit Suite (ALL MUST BE `false`) ----
 
@@ -417,7 +423,7 @@ pf_ack := pf_do({
 			bn <- p_split(n)
 			if (bn == 0) {
 				fn_m <- ind_app(v_conc(ack), v_sym(m2), 64, p_check(32))
-				_res <- pi_app(v_sym(fn_m), v_conc(1), 64, p_check(128))
+				_res <- pi_app(v_sym(fn_m), nat_sig, v_conc(1), 64, p_check(128))
 				p_check(256)
 			}
 			else if (bn == 1) { p_step_hyp(n, v_conc(Nat), 128) }
@@ -429,7 +435,7 @@ pf_ack := pf_do({
 					_ <- p_step_hyp(n, v_conc(Nat), 128)
 					inner <- ind_app(v_sym(r0), v_sym(n2), 64, p_check(32))
 					fn_m <- ind_app(v_conc(ack), v_sym(m2), 64, p_check(32))
-					_res <- pi_app(v_sym(fn_m), v_sym(inner), 64, p_check(32))
+					_res <- pi_app(v_sym(fn_m), nat_sig, v_sym(inner), 64, p_check(32))
 					p_check(256)
 				}
 				else { p_step_hyp(n, v_conc(Nat), 128) }
@@ -473,3 +479,150 @@ let lifted_id_pf := pf_do({
 	Prism.lift_eff(pure_to_proof, PureOp.Check(64))
 })
 test chk_base(Fn(Nat, Nat), {n} => n, lifted_id_pf) = true
+
+// A single proof tree can have several verified signatures in either order.
+let same := {x} => x
+let identity_entry := {A} => pair("id", pair(Fn(A, A), same))
+let use_identity := {A} => pf_do({
+	x <- pi_check(64)
+	_y <- pi_app(v_conc(same), fn_sig(v_conc(A), v_conc(A)), v_sym(x), 64, p_check(64))
+	p_check(64)
+})
+let nat_id := identity_entry(Nat)
+let bool_id := identity_entry(Bool)
+let id_proofs := [pf_succ, pf_succ, use_identity(Nat), use_identity(Bool)]
+test check_module_eff(H_FULL, [nat_id, bool_id, nat_id, bool_id], id_proofs) = true
+test check_mod(Mod.new(ROW_FULL, nil, [bool_id, nat_id, nat_id, bool_id], id_proofs)) = true
+test check_mod(Mod.new(ROW_FULL, nil, [nat_id, bool_id], [pf_succ, use_identity(Bool)])) = false
+
+// ---- Structural checking, scope and strict evaluation ----
+// The recursive domain is negative. Unpacking it must not provide an
+// unrestricted way to eliminate its second projection at its own domain.
+negative_family := fix({self, _u} => Fn(Sigma(Unit, self), Empty))
+negative_domain := Sigma(Unit, negative_family)
+test chk_full(Fn(negative_domain, Empty), {_d} => t, pf_do({
+	d <- pi_check(64)
+	parts <- ProofOp.Pure_Unpack(d, 64)
+	_r <- pi_app(v_sym(parts.snd), fn_sig(v_conc(negative_domain), v_conc(Empty)), v_sym(d), 64, p_check(64))
+	p_check(64)
+})) = false
+test chk_full(Empty, t, pf_do({
+	_ <- p_cut(Fn(negative_domain, Empty), {_d} => t, pf_succ)
+	p_check(32)
+})) = false
+
+test chk_full(Fn(Unit, Any), spin, pf_succ) = false
+test chk_full(Fn(Nat, Nat), {x} => pair_fst(pair(0, spin(x))), pf_succ) = false
+// S(K is_stem)(S(K t) spin). The argument to the stem constructor must finish.
+strict_stem := pair(t(pair(t, is_stem)), pair(t(pair(t, t)), spin))
+test chk_full(Fn(Tree, strict_stem), {x} => x, pf_succ) = false
+
+// The inductive hypothesis takes the child itself, never (child, evidence).
+constant_fix := fix({_self, _n} => t)
+test chk_ind(Pi(Any, {n} => Eq(is_leaf(n), true)), constant_fix, pf_do({
+	n <- ind_check(64)
+	b <- p_split(n)
+	if (b == 0) { p_check(64) }
+	else {
+		_r <- ind_app(v_conc(constant_fix), v_sym(succ(n)), 64, p_check(32))
+		p_check(64)
+	}
+})) = false
+
+confused_w := W(Bool, {a} => if (a) { Empty } else { Unit })
+test chk_full(Pi(confused_w, {w} => Fn(Eq(w.fst, false), Eq(is_fork(w.snd(t).fst), true))),
+	{_w, _p} => t, pf_do({
+		w <- pi_check(64)
+		parts <- w_unpack(w)
+		_p <- pi_check(64)
+		child <- w_app(v_sym(parts.snd), v_leaf, 64, p_check(32))
+		_label <- w_unpack(child)
+		p_check(128)
+	})) = false
+
+// next = 1 before Unpack. An out-of-scope atom, even under a constructor,
+// must not constrain the very next fresh projection.
+test chk_full(Fn(Pair(Unit, Unit), Fn(is_stem, Empty)), {_p, _x} => t, pf_do({
+	p <- pi_check(32)
+	_same <- ProofOp.Pure_SplitEq(v_sym(1), v_false)
+	_parts <- ProofOp.Pure_Unpack(p, 32)
+	_x <- pi_check(32)
+	p_check(32)
+})) = false
+test v_wf(1, v_stem(v_sym(1))) = false
+test v_wf(1, v_stem(v_sym(0))) = true
+test chk_full(Fn(Type_1, Type_0), {y} => y, pf_do({ _y <- pi_check(32); u_check(64) })) = false
+
+// ---- Import DAG. Only the selected dependency entries enter the context. ----
+dep_succ := Mod.new([Cap.Pi], nil, [pair("succ", pair(Fn(Nat, Nat), succ))], [pf_succ])
+dep_twice := {edges} => Mod.new(ROW_FULL, edges,
+	[pair("twice", pair(Fn(Nat, Nat), {n} => succ(succ(n))))], [pf_twice_no_cut])
+// The top-level application must also be the dependency memo key.
+test check_mod = mod_walk(t)
+test check_mod(dep_succ) = true
+test check_mod(dep_twice([pair(dep_succ, [0])])) = true
+test check_mod(dep_twice([pair(dep_succ, nil)])) = false
+test check_mod(dep_twice([pair(dep_succ, [1])])) = false
+test check_mod(dep_twice([pair(dep_succ, [false])])) = false
+test check_mod(Mod.new(nil, [pair(dep_succ, [0])], nil, nil)) = false
+test check_mod(Mod.new([Cap.Pi, 99], nil, nil, nil)) = false
+test check_mod(Mod.new(nil, nil, Mod.entries(dep_succ), Mod.proofs(dep_succ))) = false
+test check_mod(Mod.new(ROW_FULL, [pair(Mod.new(nil, nil, [pair(t, pair(Empty, t))], [p_check(32)]), nil)], nil, nil)) = false
+dep_left := dep_twice([pair(dep_succ, [0])])
+dep_right := Mod.new([Cap.Pi], [pair(dep_succ, [0])], Mod.entries(dep_left), Mod.proofs(dep_left))
+test check_mod(Mod.new(ROW_FULL, [pair(dep_left, [0]), pair(dep_right, [0])], nil, nil)) = true
+
+// Data and formation survive in the eliminator profile. Raw recursion doesn't.
+test H_ELIM == stack_of_row(ROW_ELIM) = true
+test check_eff(H_ELIM, WNat, w_zero, pf_w_zero) = true
+test check_eff(H_ELIM, Type_0, WNat, pf_wnat_ty) = true
+test check_eff(H_ELIM, Fn(WNat, Nat), w_to_nat, pf_w_to_nat) = false
+test check_mod(Mod.new(ROW_ELIM, [], [pair(t, pair(Fn(WNat, Nat), w_to_nat))], [pf_w_to_nat])) = false
+test check_eff(H_ELIM, Fn(Nat, Fn(Nat, Nat)), nat_add, pf_nat_add) = false
+test check_mod(Mod.new(ROW_ELIM, [], [pair(t, pair(Fn(Nat, Fn(Nat, Nat)), nat_add))], [pf_nat_add])) = false
+
+// Adding W data to raw W is independent of row order.
+let both_w := {row} => check_eff(stack_of_row(row), Fn(WNat, Nat), w_to_nat, pf_w_to_nat)
+test both_w(cons(Cap.WData, ROW_FULL)) = true
+test both_w(cons(Cap.W, ROW_ELIM)) = true
+test check_mod(Mod.new(cons(Cap.WData, ROW_FULL), [], [pair(t, pair(Fn(WNat, Nat), w_to_nat))], [pf_w_to_nat])) = true
+test check_mod(Mod.new(ROW_ELIM, [], [pair(t, pair(WNat, w_zero))], [pf_w_zero])) = true
+
+// A tag with a payload is not the nullary W capability.
+let bad_w := pair(3, t(t))
+test both_w(cons(bad_w, ROW_ELIM)) = false
+test both_w([Cap.Pi, Cap.Univ, Cap.WData, bad_w]) = false
+test check_mod(Mod.new([bad_w], [], [], [])) = false
+
+let inspect := pf_do({
+	w <- pi_check(32)
+	_parts <- w_unpack(w)
+	p_check(32)
+})
+test check_eff(H_FULL, Fn(WNat, Unit), {_} => t, inspect) = true
+test check_eff(H_ELIM, Fn(WNat, Unit), {_} => t, inspect) = false
+
+// Learning one kind of fact preserves the others. Symbolic types need a universe.
+let learned := Ty.assume(empty_env, v_conc(WNat), 0)
+let with_nat := Ty.assume(learned, v_conc(Nat), 1)
+test learned.pred = empty_env.pred
+test is_stem(Env.w(with_nat, v_sym(0))) = true
+test Env.has_pred(with_nat, v_sym(1), v_conc(Nat)) = true
+test Ty.assume(with_nat, v_sym(2), 3) = with_nat
+let with_type := Ty.assume(with_nat, v_conc(Type_0), 2)
+test Env.has_abs(Ty.assume(with_type, v_sym(2), 3), 3, 2) = true
+
+let raw_w := [Cap.Pi, Cap.Univ, Cap.W]
+let w_dep := Mod.new(ROW_ELIM, [], [pair(t, pair(WNat, w_zero))], [pf_w_zero])
+test check_mod(Mod.new(raw_w, [pair(w_dep, [0])], [], [])) = true
+test check_mod(Mod.new(ROW_BASE, [pair(w_dep, [0])], [], [])) = false
+test check_mod(Mod.new(cons(Cap.W, ROW_ELIM), [], [pair(t, pair(Fn(WNat, Nat), w_to_nat))], [pf_w_to_nat])) = true
+
+// Empty selections still check every dependency on the path.
+let via_base := {dep} => {
+	let bridge := Mod.new(ROW_BASE, [pair(dep, [])], [], [])
+	check_mod(Mod.new(ROW_ELIM, [pair(bridge, [])], [], []))
+}
+test via_base(dep_succ) = true
+test via_base(w_dep) = false
+test via_base(Mod.new(ROW_IND, [], [], [])) = false

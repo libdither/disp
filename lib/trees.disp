@@ -11,12 +11,10 @@ raw open use raw "nat.disp"
 raw open use raw "list.disp"
 raw open use raw "stream.disp"
 
+raw let rec rev_ll : List(List(Tree)) -> List(List(Tree)) -> List(List(Tree)) := {xs, acc} =>
+	if (xs.is_nil) { acc } else { rev_ll(xs.tail, cons(xs.head, acc)) }
 raw let rec app_lt : List(Tree) -> List(Tree) -> List(Tree) := {xs, ys} =>
 	if (xs.is_nil) { ys } else { cons(xs.head, app_lt(xs.tail, ys)) }
-raw let rec app_ll : List(List(Tree)) -> List(List(Tree)) -> List(List(Tree)) := {xs, ys} =>
-	if (xs.is_nil) { ys } else { cons(xs.head, app_ll(xs.tail, ys)) }
-raw let rec rev_ll : List(List(Tree)) -> List(List(Tree)) := {xs} =>
-	if (xs.is_nil) { [] } else { app_ll(rev_ll(xs.tail), [xs.head]) }
 raw let rec concat_lt : List(List(Tree)) -> List(Tree) := {xss} =>
 	if (xss.is_nil) { [] } else { app_lt(xss.head, concat_lt(xss.tail)) }
 raw let rec map_stems : List(Tree) -> List(Tree) := {xs} =>
@@ -34,7 +32,7 @@ raw impl Trees {
 		if (levels.is_nil) { [] }
 		else {
 			let stems := map_stems(levels.head)
-			let forks := concat_lt(zip_cross(rev_ll(levels), levels.tail))
+			let forks := concat_lt(zip_cross(rev_ll(levels, []), levels.tail))
 			app_lt(stems, forks)
 		}
 	step : Pair(List(List(Tree)), List(Tree)) -> Emit(Tree, Pair(List(List(Tree)), List(Tree))) := {state} => {
@@ -52,5 +50,5 @@ raw impl Trees {
 		if (is_zero(k)) { [[t]] } else { let ls := Trees.size_levels(nat_pred(k)); cons((Trees.next_level : List(List(Tree)) -> List(Tree))(ls), ls) }
 	/// Trees of at most `log2(n) / 2 + 1` nodes, smallest first
 	tried : Nat -> List(Tree) := {n} =>
-		concat_lt(rev_ll(Trees.size_levels(Nat.halve(Nat.log2(n)))))
+		concat_lt(rev_ll(Trees.size_levels(Nat.halve((Nat.log2 : Nat -> Nat)(n))), []))
 }

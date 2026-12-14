@@ -9,10 +9,13 @@ raw open use raw "surface.disp"
 raw fn_equiv_check := {A, _B, f, g, pf} =>
 	check(CHECK_DEPTH, CHECK_FUEL, {x : A} -> Eq(f(x), g(x)), pf)
 
+raw let rec guard_prepend := {xs, ys} =>
+	if (is_fork(xs)) { cons(xs.fst, guard_prepend(xs.snd, ys)) } else { ys }
+
 /// Relation-generic verified rewrite guard: `checks(old, cand, pf)` is a list of
-/// `(name, (Type, val))` obligations verified by `b_check_module`, and `wrap(cand)`
+/// `(name, (Type, val))` obligations verified by `check_mod`, and `wrap(cand)`
 /// is the value bound on approval. Rebind with `{ new := fast; proof := pf }`.
-raw let checked_guard := {checks, wrap} => {old, req} =>
+raw let guarded_checks := {checks, wrap, fn_type} => {old, req} =>
 	if (is_stem(field(req, "guard"))) { Err("guard proposal refused") }
 	else if (is_leaf(old)) {
 		if (is_stem(field(req, "value"))) { Ok(Bind(stem_child(field(req, "value")))) }
@@ -25,24 +28,33 @@ raw let checked_guard := {checks, wrap} => {old, req} =>
 			let pf := field(u, "proof")
 			let d := field_or(u, "depth", CHECK_DEPTH)
 			let fl := field_or(u, "fuel", CHECK_FUEL)
-			if (b_check_module(d, fl, checks(stem_child(old), cand, pf)) == true) {
-				Ok(Bind(wrap(cand)))
-			}
+			let (edges, locals) := field_or(req, "context", pair(nil, nil))
+			let known := if (is_nil(edges) && is_stem(fn_type)) {
+				let T := stem_child(fn_type)
+				[pair("old", pair(T, stem_child(old))), pair("new", pair(T, cand))]
+			} else { locals }
+			let obligations := guard_prepend(known, checks(stem_child(old), cand, pf))
+			if (b_check_imports(d, fl, edges, obligations)) { Ok(Bind(wrap(cand))) }
 			else { Err("proof rejected by core/kernel.disp") }
 		}
 		else { Err("missing new/proof") }
 	}
 	else { Err("missing value") }
 
+raw let checked_guard := {checks, wrap} => guarded_checks(checks, wrap, t)
+
+raw let fn_guard := {T, rel} =>
+	guarded_checks({old, cand, pf} => [pair("rewrite", pair(rel(old, cand), pf))], {cand} => cand, t(T))
+
 raw rel_guard := {rel} =>
 	checked_guard({old, cand, pf} => [pair("rewrite", pair(rel(old, cand), pf))], {cand} => cand)
 
 raw equiv_guard := rel_guard({old, new} => Eq(new, old))
-raw fn_equiv_guard := {A} => rel_guard({old, new} => {x : A} -> Eq(new(x), old(x)))
-raw fn2_equiv_guard := {A, B} => rel_guard({old, new} => {x : A} -> {y : B} -> Eq(new(x, y), old(x, y)))
-raw fn3_equiv_guard := {A, B, C} => rel_guard({old, new} => {x : A} -> {y : B} -> {z : C} -> Eq(new(x, y, z), old(x, y, z)))
+raw fn_equiv_guard := {A} => fn_guard(A -> Tree, {old, new} => {x : A} -> Eq(new(x), old(x)))
+raw fn2_equiv_guard := {A, B} => fn_guard(A -> B -> Tree, {old, new} => {x : A} -> {y : B} -> Eq(new(x, y), old(x, y)))
+raw fn3_equiv_guard := {A, B, C} => fn_guard(A -> B -> C -> Tree, {old, new} => {x : A} -> {y : B} -> {z : C} -> Eq(new(x, y, z), old(x, y, z)))
 
-raw path_guard := {T} => rel_guard({old, new} => Path(T, old, new))
+raw path_guard := {T} => fn_guard(T, {old, new} => Path(T, old, new))
 
 raw iso_guard := {A, B, e} =>
 	if (not(is_fork(e) && is_fork(e.snd))) { {_old, _req} => Err("invalid equiv") }

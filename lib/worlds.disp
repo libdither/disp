@@ -212,7 +212,8 @@ impl World {
 			T)
 
 	/// Conjunction (intersection) of two contextual type worlds
-	intersect : World -> World -> World := {W1, W2, T} => if (W1(T)) { W2(T) } else { false }
+	intersect : World -> World -> World := {W1, W2, T} =>
+		if (as(World, W1)(T)) { as(World, W2)(T) } else { false }
 
 	/// 1. First-order data only (allows `Unit`/`Bool`/`Nat`/`Eq`/non-dependent `Pair`/data preds; forbids `Pi`, `Universe`, `W`)
 	rec data : Tree -> Bool := {T} =>

@@ -102,7 +102,7 @@ entries_ok : (Tree -> Tree -> Bool) -> Any -> Bool :=
 
 /// Check every entry's declared type `T` in a module list against `ok_ty(T)`
 entries_types_ok : (Tree -> Bool) -> Any -> Bool :=
-	{ok_ty, entries} => as(Any -> (Tree -> Tree -> Bool) -> Bool, entries_ok_go)(entries, {T, _v} => ok_ty(T))
+	{ok_ty, entries} => as(Any -> (Tree -> Tree -> Bool) -> Bool, entries_ok_go)(entries, {T, _v} => as(Tree -> Bool, ok_ty)(T))
 
 /// Generic entry-world wrapper: enforces `ok_entry(T, v)` on every entry before delegating to `P`
 entry_mod_wrap : (Tree -> Tree -> Bool) -> (Any -> Bool) -> Any -> Bool :=

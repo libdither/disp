@@ -911,9 +911,39 @@ mod tests {
         let got = sha256::merkle_hash_tree(&mut a, m.get_export("check_module_eff").unwrap());
         assert_eq!(
             got,
-            "acba3143ea911901491fee0a1cfe6603777e6f12595718a8d008303fe7019a82",
+            "141dacbc54593bddccde676b1739e94b54d2a43574ed1ef673122efb547cb711",
             "stage0 compiled core/kernel.disp:check_module_eff must match core/kernel.lock.json bit-for-bit"
         );
+    }
+
+    #[test]
+    fn checked_diamond_shares_closed_dependencies_until_eviction() {
+        let mut a = arena::Arena::new();
+        let mut compiler = stage0::Stage0Compiler::default();
+        let m = compiler.compile_file(&mut a, &repo_root().join("core/kernel.disp"), false, vec![]).unwrap();
+        let check = m.get_export("check_mod").unwrap();
+        assert_eq!(sha256::merkle_hash_tree(&mut a, check),
+            "43bf2720833965f9e3ee48b44bb29e8ffb7873f374f2ffd6461724791d714e19");
+        let nil = arena::LEAF_ID;
+        let empty = a.fork(nil, nil);
+        let body = a.fork(nil, empty);
+        let dep = a.fork(nil, body);
+        let edge = a.fork(dep, nil);
+        let edges = a.fork(edge, nil);
+        let body = a.fork(edges, empty);
+        let left = a.fork(nil, body);
+        let right = a.fork(m.get_export("ROW_FULL").unwrap(), body);
+        let mut budget = 1_000_000;
+        for importer in [left, right] {
+            assert_eq!(a.reduce(check, importer, &mut budget).unwrap(), nil);
+            let before = a.interactions;
+            assert_eq!(a.reduce(check, dep, &mut budget).unwrap(), nil);
+            assert_eq!(a.interactions, before);
+        }
+        a.memo.set_limit(1024);
+        let before = a.interactions;
+        assert_eq!(a.reduce(check, dep, &mut budget).unwrap(), nil);
+        assert!(a.interactions > before);
     }
 
     #[test]
@@ -926,7 +956,7 @@ mod tests {
         let root_h = sha256::merkle_hash_tree(&mut a, m.get_export("check_power").unwrap());
         assert_eq!(
             root_h,
-            "fbaedc1875a2d38605ad0e0f5197938c4e476e3c45f7bbad32820b27ca56a9a7",
+            "5aedea878dc0a683343f790596fd536e25eada934a91e1c9fafe160d38e71142",
             "stage0 compiled core/power_kernels.disp:check_power must match core/power_kernels.lock.json"
         );
         for name in [
