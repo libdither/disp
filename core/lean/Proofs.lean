@@ -471,25 +471,64 @@ theorem check_mod_sound_proved (row imports entries proofs : Tree)
   exact ((mod_walk_ok m (proofSize m) (Nat.le_refl _)).1
     (evalsTo_det (check_mod_l1 m) h)).sem
 
--- Check the negative boundary on the lifted handlers, independently of soundness.
--- Tags 10–12 are Ind.Check/App/Lex. Tags 14 and 15 are W.Unpack/App.
+-- A policy on capabilities must respect the single implication W → WData.
+def RowPolicy (P : Tree → Prop) (row : Tree) : Prop :=
+  ∀ cap, row_has_m row cap = Tree.leaf → P cap
+
+def ElimRow := RowPolicy (fun cap => row_has_m t_ROW_ELIM cap = Tree.leaf)
+
+private theorem absent {row cap} (fits : ElimRow row)
+    (miss : row_has_m t_ROW_ELIM cap = tFalse) : row_has_m row cap = tFalse := by
+  have h : row_has_m row cap ≠ Tree.leaf := fun hit => Tree.noConfusion (miss.symm.trans (fits cap hit))
+  clear fits
+  induction row with
+  | leaf | stem => rfl
+  | fork hd tl _ ih =>
+    rw [row_has_m] at h ⊢
+    exact selT_ind (P := fun x => x = tFalse) (fun e => absurd (selT_pos e) h) (fun e => ih (by rwa [selT_neg e] at h))
+
+-- Ind.Check/App/Lex use tags 10–12. W.Unpack/App use 14 and 15.
 def ElimRejects (g : Tree) (go : Tree → Tree) (ctx goal k : Tree) (tag : Nat) (args : Tree) : Prop :=
   let frame := Tree.fork ctx (Tree.fork goal (Tree.fork (Tree.fork (natToTree tag) args) k))
   (∀ x, EvalsTo g x (go x)) →
-    EvalsTo2 t_H_ELIM g frame tFalse ∧ EvalsTo3 t_module_handler t_ROW_ELIM g frame tFalse
+    EvalsTo2 t_H_ELIM g frame tFalse ∧
+    ∀ row, ElimRow row → EvalsTo3 t_module_handler row g frame tFalse
 
 private theorem refuse {g go ctx goal k tag args}
-    (no : let f := Tree.fork ctx (Tree.fork goal (Tree.fork (Tree.fork (natToTree tag) args) k))
-          H_ELIM_m g go f = tFalse ∧ module_handler_m t_ROW_ELIM g go f = tFalse) :
+    (no : let op := Tree.fork (natToTree tag) args
+          let f := Tree.fork ctx (Tree.fork goal (Tree.fork op k))
+          H_ELIM_m g go f = tFalse ∧ module_handler_m t_ROW_ELIM g go f = tFalse ∧
+          proj_pi_m op = Tree.leaf ∧ proj_univ_m op = Tree.leaf) :
     ElimRejects g go ctx goal k tag args := by
   intro hg
-  exact ⟨⟨_, H_ELIM_l1 g go hg, no.1 ▸ H_ELIM_l2 g go hg _⟩,
-    ⟨_, ⟨_, module_handler_l1 _, module_handler_l2 _ g go hg⟩, no.2 ▸ module_handler_l3 _ g go hg _⟩⟩
+  obtain ⟨fixed, base, pi, univ⟩ := no
+  refine ⟨⟨_, H_ELIM_l1 g go hg, fixed ▸ H_ELIM_l2 g go hg _⟩, ?_⟩
+  intro row fits
+  refine ⟨_, ⟨_, module_handler_l1 _, module_handler_l2 _ g go hg⟩, ?_⟩
+  -- Cap.W and Cap.Ind have tags 3 and 2. Only the W data gate can vary here.
+  have off := absent (cap := Tree.fork (natToTree 3) Tree.leaf) fits rfl
+  have ind := absent (cap := Tree.fork (natToTree 2) Tree.leaf) fits rfl
+  have nf : tree_eq_m row t_ROW_FULL ≠ Tree.leaf := by
+    intro e
+    rw [tree_eq_inv _ _ e] at off
+    exact Tree.noConfusion (show Tree.leaf = tFalse from off)
+  suffices module_handler_m row g go (Tree.fork ctx (Tree.fork goal
+      (Tree.fork (Tree.fork (natToTree tag) args) k))) = tFalse from
+    this ▸ module_handler_l3 row g go hg _
+  unfold module_handler_m at base ⊢
+  simp only [natToTree] at off ind
+  rw [selT_neg nf, off, ind]
+  simp only [pair_fst_m, pair_snd_m, triT, pi, univ] at base ⊢
+  refine selT_ind (P := fun x => x = tFalse) (fun w => ?_) (fun w => ?_)
+  · rw [selT_pos w] at base
+    exact selT_ind (P := fun x => x = tFalse) (fun _ => base) (fun _ => rfl)
+  · rw [selT_neg w] at base
+    exact base
 
 theorem elim_rejects_recursion (g go ctx goal k args) :
     let rejects := fun tag => ElimRejects g go ctx goal k tag args
     rejects 10 ∧ rejects 11 ∧ rejects 12 ∧ rejects 14 ∧ rejects 15 := by
-  repeat' first | exact refuse ⟨rfl, rfl⟩ | constructor
+  repeat' first | exact refuse ⟨rfl, rfl, rfl, rfl⟩ | constructor
 
 -- W.Check only reaches its induction branch for a fixpoint outside W data.
 theorem elim_rejects_w_fix (g go env next goal k steps lvl tv vv)
@@ -501,7 +540,7 @@ theorem elim_rejects_w_fix (g go env next goal k steps lvl tv vv)
       (Tree.fork goal (Tree.fork (Tree.fork Tree.leaf (Tree.fork steps lvl)) k))) = tFalse := by
     simp only [Ops_w_step_m, pair_fst_m, pair_snd_m, triT, eval, selT_neg data, fix]
     rfl
-  exact refuse ⟨reject, reject⟩
+  exact refuse ⟨reject, reject, rfl, rfl⟩
 
 -- Each hop selects a declared import, including edges that select no entries.
 inductive ImportPath : Tree → Tree → Prop where
@@ -532,10 +571,6 @@ private theorem import_checked {row imports entries proofs dep ids}
       exact when_true (when_some hi).1
     · exact ih rest _ ht
 
--- A policy on capabilities must respect the single implication W → WData.
-def RowPolicy (P : Tree → Prop) (row : Tree) : Prop :=
-  ∀ cap, row_has_m row cap = Tree.leaf → P cap
-
 theorem import_policy {P : Tree → Prop} {m dst : Tree}
     (weaken : P (Tree.fork (natToTree 3) Tree.leaf) → P (Tree.fork (natToTree 4) Tree.leaf))
     (path : ImportPath m dst)
@@ -563,12 +598,11 @@ theorem import_policy {P : Tree → Prop} {m dst : Tree}
           exact weaken (safe _ (when_true w).2)
       · exact tail rest more
 
-theorem elim_import {body dst cap}
+theorem elim_import {body dst}
     (ok : EvalsTo t_check_mod (Tree.fork t_ROW_ELIM body) tTrue)
-    (path : ImportPath (Tree.fork t_ROW_ELIM body) dst)
-    (has : row_has_m (pair_fst_m dst) cap = Tree.leaf) : row_has_m t_ROW_ELIM cap = Tree.leaf := by
+    (path : ImportPath (Tree.fork t_ROW_ELIM body) dst) : ElimRow (pair_fst_m dst) := by
   exact import_policy (P := fun c => row_has_m t_ROW_ELIM c = Tree.leaf)
-    (fun _ => rfl) path (evalsTo_det (check_mod_l1 _) ok) (fun _ h => h) cap has
+    (fun _ => rfl) path (evalsTo_det (check_mod_l1 _) ok) (fun _ h => h)
 
 theorem bProofs : BSpec where
   b_as_identity           := b_as_identity_proved

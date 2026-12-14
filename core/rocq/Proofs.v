@@ -466,29 +466,58 @@ Proof.
   exact (entries_sem (proj1 (mod_walk_ok m (proofSize m) (le_n _)) (evalsTo_det _ _ _ _ (check_mod_l1 m) h))).
 Qed.
 
-(* The raw operation tags must fail in both the fixed stack and module dispatch.
-   Tags 10–12 are Ind.Check/App/Lex. Tags 14 and 15 are W.Unpack/App. *)
+(* A policy on capabilities must respect the single implication W -> WData. *)
+Definition RowPolicy (P : Tree -> Prop) (row : Tree) :=
+  forall cap, row_has_m row cap = TLeaf -> P cap.
+
+Definition ElimRow := RowPolicy (fun cap => row_has_m t_ROW_ELIM cap = TLeaf).
+
+Lemma absent {row cap} (fits : ElimRow row)
+  (miss : row_has_m t_ROW_ELIM cap = tFalse) : row_has_m row cap = tFalse.
+Proof.
+  assert (h : row_has_m row cap <> TLeaf).
+  { intro hit. rewrite (fits cap hit) in miss. discriminate. }
+  clear fits. induction row as [| x _ | hd _ tl ih]; try reflexivity.
+  cbn [row_has_m] in h |- *. destruct (tree_eq_m hd cap); [contradiction | apply ih | apply ih]; exact h.
+Qed.
+
+(* Ind.Check/App/Lex use tags 10–12. W.Unpack/App use 14 and 15. *)
 Definition ElimRejects (g : Tree) (go : Tree -> Tree) (ctx goal k : Tree) (tag : nat) (args : Tree) :=
   let frame := TFork ctx (TFork goal (TFork (TFork (natToTree tag) args) k)) in
   (forall x, EvalsTo g x (go x)) ->
-    EvalsTo2 t_H_ELIM g frame tFalse /\ EvalsTo3 t_module_handler t_ROW_ELIM g frame tFalse.
+    EvalsTo2 t_H_ELIM g frame tFalse /\
+    forall row, ElimRow row -> EvalsTo3 t_module_handler row g frame tFalse.
 
 Lemma refuse {g go ctx goal k tag args}
-  (no : let f := TFork ctx (TFork goal (TFork (TFork (natToTree tag) args) k)) in
-        H_ELIM_m g go f = tFalse /\ module_handler_m t_ROW_ELIM g go f = tFalse) :
+  (no : let op := TFork (natToTree tag) args in
+        let f := TFork ctx (TFork goal (TFork op k)) in
+        H_ELIM_m g go f = tFalse /\ module_handler_m t_ROW_ELIM g go f = tFalse /\
+        proj_pi_m op = TLeaf /\ proj_univ_m op = TLeaf) :
   ElimRejects g go ctx goal k tag args.
 Proof.
-  intro hg. destruct no as [a b]. split.
-  - eexists. split; [exact (H_ELIM_l1 g go hg) | rewrite <- a; apply H_ELIM_l2; exact hg].
-  - eexists. split.
+  intro hg. destruct no as [fixed [base [pi univ]]]. split.
+  - eexists. split; [exact (H_ELIM_l1 g go hg) | rewrite <- fixed; apply H_ELIM_l2; exact hg].
+  - intros row fits. eexists. split.
     + eexists. split; [exact (module_handler_l1 _) | exact (module_handler_l2 _ g go hg)].
-    + rewrite <- b. apply module_handler_l3. exact hg.
+    + (* Cap.W and Cap.Ind have tags 3 and 2. Only the W data gate can vary here. *)
+      pose proof (absent (cap := TFork (natToTree 3) TLeaf) fits eq_refl) as off.
+      pose proof (absent (cap := TFork (natToTree 2) TLeaf) fits eq_refl) as ind.
+      assert (nf : tree_eq_m row t_ROW_FULL <> TLeaf).
+      { intro e. rewrite (tree_eq_inv _ _ e) in off. discriminate. }
+      enough (reject : module_handler_m row g go (TFork ctx (TFork goal
+        (TFork (TFork (natToTree tag) args) k))) = tFalse)
+        by (rewrite <- reject; apply module_handler_l3; exact hg).
+      unfold module_handler_m in base |- *.
+      cbn [natToTree] in off, ind. rewrite (selT_neg nf), off, ind.
+      cbn [pair_fst_m pair_snd_m triT] in base |- *. rewrite pi, univ in base |- *.
+      destruct (is_stem_m (proj_w_m (TFork (natToTree tag) args))); [| exact base | exact base].
+      refine (selT_ind (P := fun x => x = tFalse) (fun _ => base) (fun _ => eq_refl)).
 Qed.
 
 Theorem elim_rejects_recursion g go ctx goal k args :
   let rejects := fun tag => ElimRejects g go ctx goal k tag args in
   rejects 10 /\ rejects 11 /\ rejects 12 /\ rejects 14 /\ rejects 15.
-Proof. repeat apply conj; apply refuse; split; reflexivity. Qed.
+Proof. repeat apply conj; apply refuse; repeat split; reflexivity. Qed.
 
 Theorem elim_rejects_w_fix g go env next goal k steps lvl tv vv
   (evaluated : eval_goal_m env goal steps = TStem (TFork tv vv))
@@ -501,7 +530,7 @@ Proof.
   { unfold Ops_w_step_m. cbn [pair_fst_m pair_snd_m triT].
     rewrite evaluated. cbn [pair_fst_m pair_snd_m triT].
     rewrite (selT_neg data), fixed. reflexivity. }
-  apply refuse. exact (conj reject reject).
+  apply refuse. repeat split; exact reject.
 Qed.
 
 (* Each hop selects a declared import, including edges that select no entries. *)
@@ -530,10 +559,6 @@ Proof.
   destruct (mod_walk_m TLeaf dep) eqn:checked; try discriminate hi. split; reflexivity.
 Qed.
 
-(* A policy on capabilities must respect the single implication W -> WData. *)
-Definition RowPolicy (P : Tree -> Prop) (row : Tree) :=
-  forall cap, row_has_m row cap = TLeaf -> P cap.
-
 Theorem import_policy {P : Tree -> Prop} {m dst : Tree}
   (weaken : P (TFork (natToTree 3) TLeaf) -> P (TFork (natToTree 4) TLeaf))
   (path : ImportPath m dst)
@@ -552,13 +577,12 @@ Proof.
   destruct (and_inv w) as [eq full]. rewrite (tree_eq_inv _ _ eq). exact (weaken (safe _ full)).
 Qed.
 
-Theorem elim_import body dst cap
+Theorem elim_import body dst
   (ok : EvalsTo t_check_mod (TFork t_ROW_ELIM body) tTrue)
-  (path : ImportPath (TFork t_ROW_ELIM body) dst)
-  (has : row_has_m (pair_fst_m dst) cap = TLeaf) : row_has_m t_ROW_ELIM cap = TLeaf.
+  (path : ImportPath (TFork t_ROW_ELIM body) dst) : ElimRow (pair_fst_m dst).
 Proof.
   exact (import_policy (P := fun c => row_has_m t_ROW_ELIM c = TLeaf)
-    (fun _ => eq_refl) path (evalsTo_det _ _ _ _ (check_mod_l1 _) ok) (fun _ h => h) cap has).
+    (fun _ => eq_refl) path (evalsTo_det _ _ _ _ (check_mod_l1 _) ok) (fun _ h => h)).
 Qed.
 
 Module BProofs : B_SPEC.
