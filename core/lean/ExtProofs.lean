@@ -480,7 +480,7 @@ theorem extEnvSat_cons_abs {U allowLem ρ N env u x tu tx}
     rw [hne] at hp; exact hE.ext_u_in u' U_v' hp
 
 private def assumeCore (env tv u : Tree) :=
-  Ty_assume_resolved_m env tv (Tree.fork N2 u) t_Ty_assume_pred Ty_assume_pred_m
+  Ty_assume_resolved_m env tv (Tree.fork N2 u)
 
 private theorem assume_preserves (P : Tree → Prop) {env : Tree}
     (base : P (extFacts env)) (push : ∀ a b, P (Tree.fork (Tree.fork (Tree.fork Tree.leaf a) b) (extFacts env)))
@@ -511,12 +511,11 @@ private theorem extEnvSat_assumeCore {U allowLem ρ N env tv u}
   ext_abs  := fun u' x' hp => by rw [env_has_pair_stem_assumeCore] at hp; exact hE.ext_abs u' x' hp
   ext_u_in := fun u' U' hp => by rw [env_lookup_stem_assumeCore] at hp; exact hE.ext_u_in u' U' hp
 
-private theorem univ_passes_ext {ρ N env tv u tag dat raw go}
+private theorem univ_passes_ext {ρ N env tv u tag dat go}
     (hE : EnvSat ρ N env) (hT : Den ρ tv (tExtTy tag dat)) :
-    let req := Tree.fork env (Tree.fork tv (Tree.fork N2 u))
-    Ty_assume_univ_m raw go req = go req := by
-  let fallback := go (Tree.fork env (Tree.fork tv (Tree.fork N2 u)))
-  simp only [Ty_assume_univ_m, pair_fst_m, pair_snd_m, triT]
+    assumeLayer Ty_assume_univ_m go env tv (Tree.fork N2 u) = go env tv (Tree.fork N2 u) := by
+  let fallback := go env tv (Tree.fork N2 u)
+  unfold assumeLayer Ty_assume_univ_m
   refine selT_ind (P := fun x => x = fallback) (fun h1 => ?_) (fun _ => ?_)
   · obtain ⟨X, rfl⟩ := v_is_sym_inv h1
     refine selT_ind (P := fun x => x = fallback) (fun _ => ?_) (fun _ => rfl)
@@ -542,8 +541,11 @@ theorem assumeCore_extTy_noop {ρ N env tv u tag dat}
     obtain ⟨p, hp⟩ := is_stem_inv h
     obtain ⟨_, _, a, b, _, he, _, _⟩ := Ty_wait_pair_sound hE hp hT
     exact ne a b he
-  simp only [assumeCore, Ty_assume_resolved_m, Ty_assume_pi_m, Ty_assume_eq_m, Ty_assume_sigma_m, Ty_assume_w_m,
-    pair_fst_m, pair_snd_m, triT, univ_passes_ext hE hT,
+  unfold assumeCore
+  rw [assume_layers_eq]
+  unfold assumeLayers
+  rw [univ_passes_ext hE hT]
+  simp only [assumeLayer, Ty_assume_pi_m, Ty_assume_eq_m, Ty_assume_sigma_m, Ty_assume_w_m,
     skip t_Pi_h (extTy_ne_pi tag dat), skip t_Eq_h (extTy_ne_eq tag dat),
     skip t_Sigma_h (extTy_ne_sigma tag dat), skip t_W_h (extTy_ne_w tag dat)]
   refine selT_ind (P := fun x => x = env) (fun hp => ?_) (fun _ => rfl)
@@ -843,7 +845,7 @@ theorem ext_assume_sound {U allowLem ρ N env tv u a TA}
   have fallback : ExtEnvSat U allowLem ρ N (assumeCore env r u) := by
     apply extEnvSat_assumeCore hE
     rcases hdom with ⟨lvl, P, hP, hPa⟩ | hUa
-    · exact assume_resolved_sound assume_pred_sound hE.core (Den.sym hu) hAr ((bridge (N + 1) hP a).2 hPa)
+    · exact assume_resolved_sound hE.core (Den.sym hu) hAr ((bridge (N + 1) hP a).2 hPa)
     · obtain ⟨tag, dat, rfl⟩ := hU_ext TA a hUa
       rw [assumeCore_extTy_noop hE.core hAr]
       exact hE.core

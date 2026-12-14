@@ -96,16 +96,20 @@ if [ "$RUN_LEAN" -eq 1 ]; then
     if printf '%s\n' "$LEAN_OUT" | grep -q "sorryAx"; then
       echo "ERROR: --strict failed — sorryAx present in Lean Proofs.lean" >&2; exit 1
     fi
-    LEAN_AXIOMS="$(printf '%s\n' "$LEAN_OUT" | tr '\n' ' ' \
-      | sed -n "s/.*'DispCore.bProofs' depends on axioms: \[\([^]]*\)\].*/\1/p")"
-    if [ -z "$LEAN_AXIOMS" ] && ! printf '%s\n' "$LEAN_OUT" | grep -q "'DispCore.bProofs' does not depend on any axioms"; then
-      echo "ERROR: --strict failed — no axiom report for DispCore.bProofs" >&2; exit 1
-    fi
-    for ax in $(printf '%s' "$LEAN_AXIOMS" | tr ',' ' '); do
-      case "$ax" in
-        propext|Quot.sound) ;;
-        *) echo "ERROR: --strict failed — DispCore.bProofs depends on axiom $ax" >&2; exit 1 ;;
-      esac
+    for theorem in bProofs elim_rejects_recursion elim_rejects_w_fix elim_import; do
+      name="DispCore.$theorem"
+      if grep -Fq "'$name' does not depend on any axioms" <<<"$LEAN_OUT"; then continue; fi
+      axioms="$(tr '\n' ' ' <<<"$LEAN_OUT" | sed -n "s/.*'DispCore\\.$theorem' depends on axioms: \[\([^]]*\)\].*/\1/p")"
+      if [ -z "$axioms" ]; then
+        echo "ERROR: --strict failed — no axiom report for $name" >&2; exit 1
+      fi
+      read -r -a dependencies <<<"${axioms//,/ }"
+      for ax in "${dependencies[@]}"; do
+        case "$ax" in
+          propext|Quot.sound) ;;
+          *) echo "ERROR: --strict failed — $name depends on axiom $ax" >&2; exit 1 ;;
+        esac
+      done
     done
   fi
 fi
