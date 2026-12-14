@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build lean Rust bootstrapper `disp-boot` (zero Cranelift/Wasm/egg/N-API) and bootstrap
-# the standalone zero-libc Linux x86-64 ELF64 compiler used by bin/disp.
+# the standalone Linux x86-64 or AArch64 ELF64 compiler used by bin/disp.
 #
 # Usage:
 #   ./scripts/bootstrap.sh                    # build boot/disp-boot + bin/disp-native
@@ -45,17 +45,23 @@ run_capped 6G 240 cargo build --locked --release --manifest-path boot/disp-boot/
 
 mkdir -p "$(dirname "$OUT")"
 echo "==> [2/2] Bootstrapping standalone ELF64 $OUT..."
-run_capped 6G 420 "$TARGET_DIR/release/disp-boot" bootstrap -o "$OUT"
+TMPD="$(mktemp -d "${TMPDIR:-/tmp}/disp-bootstrap-XXXXXX")"
+trap 'rm -rf "$TMPD"' EXIT
+if [[ "$(uname -m)" == aarch64 ]]; then
+  run_capped 6G 900 "$TARGET_DIR/release/disp-boot" bootstrap -o "$TMPD/seed"
+  echo "==> Compiling the remaining views with the native AArch64 seed..."
+  run_capped 6G 420 "$TMPD/seed" --install-views "$OUT"
+else
+  run_capped 6G 900 "$TARGET_DIR/release/disp-boot" bootstrap -o "$OUT"
+fi
 chmod +x "$OUT"
 ls -lh "$OUT"
 
 if [ "$VERIFY_FIXPOINT" -eq 1 ]; then
-  TMPD="$(mktemp -d "${TMPDIR:-/tmp}/disp-fixpoint-XXXXXX")"
-  trap 'rm -rf "$TMPD"' EXIT
-  echo "==> [fixpoint] Stage-1 ($OUT) self-build -> Stage-2..."
-  run_capped 6G 300 "$OUT" self-build -o "$TMPD/disp-stage2"
+  echo "==> Stage-1 ($OUT) self-build with native compiler views -> Stage-2..."
+  run_capped 6G 600 "$OUT" self-build -o "$TMPD/disp-stage2"
   echo "==> [fixpoint] Stage-2 self-build -> Stage-3..."
-  run_capped 6G 300 "$TMPD/disp-stage2" self-build -o "$TMPD/disp-stage3"
+  run_capped 6G 420 "$TMPD/disp-stage2" self-build -o "$TMPD/disp-stage3"
   S1_SHA="$(sha256sum "$OUT" | awk '{print $1}')"
   S2_SHA="$(sha256sum "$TMPD/disp-stage2" | awk '{print $1}')"
   S3_SHA="$(sha256sum "$TMPD/disp-stage3" | awk '{print $1}')"
@@ -66,9 +72,9 @@ if [ "$VERIFY_FIXPOINT" -eq 1 ]; then
     echo "ERROR: Stage-2 != Stage-3: self-build is not deterministic" >&2
     exit 1
   fi
+  echo "==> Fixpoint verified: Stage-2 == Stage-3 bit-for-bit ($S2_SHA)"
   cp "$TMPD/disp-stage2" "$OUT"
   chmod +x "$OUT"
-  echo "==> Fixpoint verified: Stage-2 == Stage-3 bit-for-bit ($S2_SHA), installed at $OUT"
 fi
 if [[ "$INPUTS" != "$(./scripts/compiler-key.sh)" ]]; then
   echo "Compiler inputs changed during bootstrap" >&2

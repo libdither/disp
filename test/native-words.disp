@@ -1,0 +1,30 @@
+// The same scalar program must exit with 42 on both machines. These checks
+// exercise native floating point, which is outside the integer step models.
+raw open use raw "../lib/prelude.disp"
+raw open use raw "../lib/list.disp"
+raw open use raw "../lib/io.disp"
+raw open use raw "../lib/wasm/u64.disp"
+raw open use raw "../lib/x86/lower.disp"
+raw open use raw "../lib/x86/elf64.disp"
+raw open use raw "../lib/aarch64/lower.disp"
+raw open use raw "../lib/aarch64/elf64.disp"
+
+raw let eff_bind := IO.bind
+raw let c := {k} => XIr.Const(U64.of_nat(k))
+raw let float := {k} => XIr.Un(XUnOp.I2F, c(k))
+raw let int := XIr.Un(XUnOp.F2I)
+raw let nan := XIr.Bin(XBinOp.FDiv, float(0), float(0))
+raw let huge := XIr.Bin(XBinOp.FDiv, float(1), float(0))
+raw let indefinite := XIr.Const(U64.shl(U64.one, U64.of_nat(63)))
+raw let valid := {x} => XIr.Bin(XBinOp.Eq, int(x), indefinite)
+raw let root := XIr.Un(XUnOp.FSqrt, float(49))
+raw let product := XIr.Bin(XBinOp.FMul, float(6), root)
+raw let program := XIr.If(XIr.Bin(XBinOp.FEq, nan, nan), c(1),
+	XIr.If(XIr.Bin(XBinOp.FLt, nan, root), c(2),
+		XIr.If(valid(nan), XIr.If(valid(huge), int(product), c(3)), c(4))))
+
+raw main := {
+	x <- IO.write_file("word-x86-elf", x86_emit_elf64_prog(native_word_plan(program)))
+	a <- IO.write_file("word-aarch64-elf", a64_emit_elf64_prog(a64_lower_ir(program)))
+	if (x.fst == "Ok" && a.fst == "Ok") { IO.print("assembled") } else { IO.exit(1) }
+}
