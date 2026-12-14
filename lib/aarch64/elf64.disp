@@ -1,0 +1,145 @@
+// Freestanding Linux ELF64. The tree evaluator, object layout, GC, effect
+// dispatch and stream packing are shared with the x86-64 target.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../native/elf64.disp"
+raw open use raw "../native/word.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/elf64.disp"
+raw open use raw "isa.disp"
+raw open use raw "emit.disp"
+raw open use raw "select.disp"
+raw open use raw "assemble.disp"
+
+raw let u := U64.of_nat
+raw let back := {k} => U64.sub(U64.zero, u(k))
+raw let mov := A64.mov
+raw let imm := A64.imm
+raw let svc := {nr} => [imm(8, nr), A64.Svc]
+raw let at_cwd := {d} => A64.MovN(d, 0, u(99).fst.fst)
+raw let directory := U64.shl(U64.one, u(14))
+
+// The shared loop expects its argument registers to survive each syscall.
+// Save those reused by the *at variants, clone, pipe2 and dup3.
+raw let at_path := {nr, mode} =>
+	[mov(10, 1), mov(11, 2), at_cwd(0), mov(2, 1), mov(1, 9)] ++ mode ++
+	svc(nr) ++ [mov(1, 10), mov(2, 11)]
+
+raw let linux := {op} =>
+	match op {
+		"access" => at_path(48, []),
+		"chmod" => at_path(53, []),
+		"mkdir" => at_path(34, []),
+		"unlink" => at_path(35, [imm(2, 0)]),
+		"rmdir" => at_path(35, [imm(2, 512)]),
+		"rename" => [mov(10, 1), mov(11, 2), mov(12, 4), at_cwd(0), mov(3, 1),
+			mov(1, 9), at_cwd(2), imm(4, 0)] ++ svc(276) ++ [mov(1, 10), mov(2, 11), mov(4, 12)],
+		"fork" => [mov(10, 1), mov(11, 2), mov(12, 4), imm(0, 17), imm(1, 0), imm(2, 0),
+			imm(3, 0), imm(4, 0)] ++ svc(220) ++ [mov(1, 10), mov(2, 11), mov(4, 12)],
+		// clone(flags, sp, parent_tid, tls, child_tid) has TLS before the child pointer on ARM.
+		"clone" => [mov(0, 9), imm(3, 0), mov(4, 6), ...svc(220)],
+		"pipe" => [mov(10, 1), mov(0, 9), imm(1, 0)] ++ svc(59) ++ [mov(1, 10)],
+		"dup2" => [mov(10, 2), mov(0, 9), imm(2, 0)] ++ svc(24) ++ [mov(2, 10)],
+		_ => {
+			let nr := match op {
+				"getcwd" => 17, "flock" => 32,
+				"openat" => 56, "close" => 57, "getdents64" => 61,
+				"read" => 63, "write" => 64, "exit_thread" => 93, "exit_group" => 94, "futex" => 98,
+				"nanosleep" => 101, "clock_gettime" => 113, "getaffinity" => 123,
+				"socket" => 198, "bind" => 200, "accept" => 202,
+				"munmap" => 215, "execve" => 221, "mmap" => 222,
+				"wait4" => 260, "getrandom" => 278, "openat2" => 437,
+				_ => 0,
+			}
+			if (nr == 0) { [] } else { [mov(0, 9), mov(3, 6), ...svc(nr)] }
+		},
+	}
+
+raw let copy := {size} => [
+	A64.Cbz(3, u(28)),
+	if (size == 8) { A64.Ldr(10, 1, 0) } else { A64.Ldrb(10, 1, 0) },
+	A64.AddI(1, 1, size),
+	if (size == 8) { A64.Str(10, 9, 0) } else { A64.Strb(10, 9, 0) },
+	A64.AddI(9, 9, size), A64.SubsI(3, 3, 1), A64.BCond(1, back(20))
+]
+
+raw let fill := {size} => [
+	A64.Cbz(3, u(20)),
+	if (size == 8) { A64.Str(0, 9, 0) } else { A64.Strb(0, 9, 0) },
+	A64.AddI(9, 9, size), A64.SubsI(3, 3, 1), A64.BCond(1, back(12))
+]
+
+raw let print_exit := [
+	A64.Cbz(2, u(36)), imm(0, 1), imm(8, 64), A64.Svc,
+	A64.SubsI(31, 0, 0), A64.BCond(13, u(16)),
+	A64.AddR(1, 1, 0), A64.Subs(2, 2, 0), A64.BCond(1, back(28)),
+	mov(0, 21), imm(8, 94), A64.Svc
+]
+
+raw let platform := {name} =>
+	match name {
+		"exit" => [mov(0, 9), ...svc(94)],
+		"print" => print_exit,
+		"counter" => [A64.Isb, A64.Counter(0), imm(2, 0)],
+		"directory" => a64_const(2, directory),
+		"directory_cloexec" => a64_const(2, U64.bit_or(directory, U64.shl(U64.one, u(19)))),
+		"copy_words" => copy(8),
+		"copy_bytes" => copy(1),
+		"fill_words" => fill(8),
+		"fill_bytes" => fill(1),
+		"terminate" => [A64.StrbX(31, 9, 2)],
+		"add_newline" => [imm(10, 10), A64.StrbX(10, 1, 0)],
+		"test_newline" => [A64.Ldrb(10, 1, 0), A64.SubsI(31, 10, 10)],
+		"dirent_size" => [A64.Ldrh(3, 19, 8)],
+		_ => linux(name),
+	}
+
+raw let pad := {bs} => {
+	let rem := U64.low_nat(u(raw_len(bs)), 2)
+	bs ++ match rem { 1 => [0, 0, 0], 2 => [0, 0], 3 => [0], _ => [] }
+}
+
+raw let assemble := {ops} => a64_assemble(native_expand_ops(
+	{name} => ElfAsm.ETarget(platform(name)), {bs} => ElfAsm.EData(pad(bs)), ops))
+
+// Remember the process stack for argv/envp before switching X28 to the private stack.
+raw let mmap := a64_emit([
+	A64.AddI(28, 31, 0), imm(0, 0), A64.MovZ(1, 1, U64.shl(u(148), u(8)).fst.fst),
+	imm(2, 3), imm(3, 34), A64.MovN(4, 0, u16_zero), imm(5, 0), imm(8, 222), A64.Svc,
+	A64.SubsI(31, 0, 0), A64.BCond(10, u(16)), imm(0, 125), imm(8, 94), A64.Svc
+])
+
+raw let target := ElfTarget.new(183, {skip} => a64_emit_instr(A64.B(U64.add(u(4), skip))), mmap,
+	assemble, assemble(native_tree_ops), assemble(native_io_ops(false)))
+
+raw a64_identity := a64_emit([A64.Ldr(0, 1, 0), A64.Ret])
+
+raw a64_emit_elf64_tree_nat := {code, constants, inputs} =>
+	native_elf64_tree(target, 0, code, constants, inputs, [])
+
+raw a64_emit_elf64_tree_str := {code, constants, inputs} =>
+	native_elf64_tree(target, 1, code, constants, inputs, [])
+
+raw a64_emit_elf64_io := {code, constants, inputs} =>
+	native_elf64_tree(target, 2, code, constants, inputs, [])
+
+raw a64_emit_elf64_io_jit_split := {code, const_ids, input_ids, views, count} =>
+	native_elf64_packed(target, (2, code, const_ids, input_ids, views, count))
+
+/// Standalone word programs start with X0..X3 zero, returning an exit status in X0.
+raw a64_emit_elf64_prog := {prog} => {
+	let body := a64_emit(prog)
+	let stub := a64_emit([A64.AddI(28, 31, 0), imm(0, 0), imm(1, 0), imm(2, 0), imm(3, 0),
+		imm(4, 0), imm(5, 0), A64.Bl(u(12)), imm(8, 94), A64.Svc])
+	if (body.is_nil) { [] } else { native_elf64(183, stub ++ body, u(120 + raw_len(stub) + raw_len(body))) }
+}
+
+raw let words := WordTarget.new(target, [ElfAsm.ETarget([A64.AddI(28, 31, 0)])], Reg.RAX)
+
+raw a64_emit_elf64_mem_out := native_word_mem(words, "out")
+raw a64_emit_elf64_mem_u64 := native_word_mem(words, "u64")
+raw a64_emit_elf64_mem_stdin := native_word_mem(words, "stdin")
+raw a64_emit_elf64_mem_par := {setup, worker, finish, mb, limit} =>
+	native_word_parallel(words, (setup, worker, finish), mb, limit)

@@ -1,0 +1,54 @@
+// A64 integer, scalar-double and Advanced SIMD subset. Registers are architectural numbers.
+// 31 denotes XZR except on immediate ADD/SUB and memory bases, where it denotes SP.
+// Branches and ADR take signed byte displacements from the instruction itself.
+// Load/store immediates count elements. Wide moves take a lane (0..3) and 16 bits.
+raw open use raw "../prelude.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../enum.disp"
+raw open use raw "../wasm/u64.disp"
+
+raw export Enum.new("A64", <
+	AddR : [Nat, Nat, Nat], Adds : [Nat, Nat, Nat],
+	SubR : [Nat, Nat, Nat], Subs : [Nat, Nat, Nat],
+	AddI : [Nat, Nat, Nat], AddsI : [Nat, Nat, Nat],
+	SubI : [Nat, Nat, Nat], SubsI : [Nat, Nat, Nat],
+	AndR : [Nat, Nat, Nat], Ands : [Nat, Nat, Nat],
+	Orr : [Nat, Nat, Nat], Eor : [Nat, Nat, Nat],
+	Mul : [Nat, Nat, Nat], Msub : [Nat, Nat, Nat, Nat],
+	Udiv : [Nat, Nat, Nat], Sdiv : [Nat, Nat, Nat],
+	Lslv : [Nat, Nat, Nat], Lsrv : [Nat, Nat, Nat],
+	Ubfm : [Nat, Nat, Nat, Nat], Asr63 : [Nat, Nat],
+	Csel : [Nat, Nat, Nat, Nat],
+	MovZ : [Nat, Nat, U16], MovN : [Nat, Nat, U16], MovK : [Nat, Nat, U16],
+	Ldr : [Nat, Nat, Nat], Str : [Nat, Nat, Nat],
+	Ldrb : [Nat, Nat, Nat], Strb : [Nat, Nat, Nat], Ldrh : [Nat, Nat, Nat],
+	LdrX : [Nat, Nat, Nat], StrX : [Nat, Nat, Nat],
+	LdrbX : [Nat, Nat, Nat], StrbX : [Nat, Nat, Nat],
+	// STR/Stp pre-decrement and LDR/Ldp post-increment on the private stack in X28.
+	Save : [Nat], Restore : [Nat], Save2 : [Nat, Nat], Restore2 : [Nat, Nat],
+	B : [U64], Bl : [U64], BCond : [Nat, U64],
+	Cbz : [Nat, U64], Cbnz : [Nat, U64], Adr : [Nat, U64], Blr : [Nat], Ret,
+	FmovD : [Nat, Nat], FmovX : [Nat, Nat],
+	Fcmp : [Nat, Nat], Scvtf : [Nat, Nat], Fcvtzs : [Nat, Nat],
+	Fadd : [Nat, Nat, Nat], Fsub : [Nat, Nat, Nat],
+	Fmul : [Nat, Nat, Nat], Fdiv : [Nat, Nat, Nat], Fsqrt : [Nat, Nat],
+	FmovReg : [Nat, Nat],
+	LdrD : [Nat, Nat, Nat], StrD : [Nat, Nat, Nat],
+	LdrDX : [Nat, Nat, Nat], StrDX : [Nat, Nat, Nat],
+	LdpQ : [Nat, Nat, Nat], StpQ : [Nat, Nat, Nat],
+	// 128-bit vectors of two doubles. Dup copies lane 0 and UmovHi reads lane 1.
+	VOrr : [Nat, Nat, Nat], VEor : [Nat, Nat, Nat],
+	VAdd : [Nat, Nat, Nat], VSub : [Nat, Nat, Nat],
+	VMul : [Nat, Nat, Nat], VDiv : [Nat, Nat, Nat], VSqrt : [Nat, Nat],
+	VFmla : [Nat, Nat, Nat], VFmls : [Nat, Nat, Nat], Dup : [Nat, Nat],
+	VAddp : [Nat, Nat, Nat], VCmge : [Nat, Nat, Nat], UmovHi : [Nat, Nat],
+	Svc, Isb, DmbIsh, Counter : [Nat], Nop, Brk
+>)
+
+raw impl A64 {
+	mov :: {d : Nat, n : Nat} -> A64 :=> A64.Orr(d, 31, n)
+	imm :: {d : Nat, n : Nat} -> A64 :=> A64.MovZ(d, 0, U64.of_nat(n).fst.fst)
+	lsr :: {d : Nat, n : Nat, k : Nat} -> A64 :=> A64.Ubfm(d, n, k, 63)
+	lsl :: {d : Nat, n : Nat, k : Nat} -> A64 :=>
+		if (is_zero(k) || nat_le(64, k)) { A64.lsr(d, n, k) } else { A64.Ubfm(d, n, 64 - k, 63 - k) }
+}
