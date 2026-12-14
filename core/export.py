@@ -13,8 +13,14 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parent
 SOURCES = ["primitives", "eff", "sym_machine", "kernel"]
 LABEL = "core/{primitives,eff,sym_machine,kernel}.disp"
-HANDLERS = ["h_fail", "h_pure", "h_pi", "h_univ", "h_ind", "h_w"]
-STACKS = {"H_PURE": 1, "H_BASE": 3, "H_IND": 4, "H_FULL": 5}
+HANDLERS = ["h_fail", "h_pure", "h_pi", "h_univ", "h_ind", "h_w", "h_w_data"]
+STACKS = {
+    "H_PURE": ["h_pure"],
+    "H_BASE": ["h_pure", "h_pi", "h_univ"],
+    "H_IND": ["h_pure", "h_pi", "h_univ", "h_ind"],
+    "H_ELIM": ["h_pure", "h_pi", "h_univ", "h_w_data"],
+    "H_FULL": ["h_pure", "h_pi", "h_univ", "h_ind", "h_w"],
+}
 
 
 def sha(s):
@@ -64,10 +70,10 @@ def impl_methods(source):
 
 
 class Export:
-    def __init__(self, roots, data, ext=False, target="check_module_eff"):
+    def __init__(self, roots, data, ext=False, target=None):
         self.ext = ext
         self.module = "Ext" if ext else "Kernel"
-        self.target = "check_power" if ext else target
+        self.target = "check_power" if ext else target or "check_module_eff"
         self.label = "core/power_kernels.disp" if ext else LABEL
         self.source = "\n".join((ROOT / f"{s}.disp").read_text()
                                 for s in SOURCES + (["power_kernels"] if ext else []))
@@ -84,7 +90,7 @@ class Export:
                     extra.setdefault(name, self.nodes[n])
             elif name not in ("select_lazy", "is_succ", "tree_lt") and ("." not in name or name in self.methods):
                 core.setdefault(name, self.nodes[n])
-        pos = [k.replace(".", "_") for k in core].index(target)
+        pos = [k.replace(".", "_") for k in core].index(target or "check_mod")
         self.core = dict(list(core.items())[:pos+1])
         self.defs = extra if ext else self.core
         self.root = next(node for k, node in self.defs.items() if k.replace(".", "_") == self.target)
@@ -189,8 +195,8 @@ class Export:
         else:
             files = [f"core/{s}.disp" for s in SOURCES]
             handlers = {k: hashes[k] for k in HANDLERS if k in hashes}
-            stacks = {k: dict(sha256=hashes[k], handlers=HANDLERS[1:n+1] + ["h_fail"])
-                      for k, n in STACKS.items() if k in hashes}
+            stacks = {k: dict(sha256=hashes[k], handlers=layers + ["h_fail"])
+                      for k, layers in STACKS.items() if k in hashes}
             obj = dict(schemaVersion=2, source=files[-1], sources=files, primitives=files[0],
                        root=self.target, rootSha256=self.root.key, handlers=handlers, stacks=stacks,
                        uniqueNodes=self.unique, sharedDagBindings=self.shared, exportedDefs=len(hashes), defs=hashes)
@@ -212,9 +218,9 @@ def main():
     p.add_argument("--check", action="store_true")
     p.add_argument("--ext", action="store_true")
     p.add_argument("--no-lift", action="store_true")
-    p.add_argument("--def", dest="target", default="check_module_eff")
+    p.add_argument("--def", dest="target")
     args = p.parse_args()
-    if args.ext and args.target != "check_module_eff":
+    if args.ext and args.target:
         p.error("the extension needs the complete kernel")
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / "trees"

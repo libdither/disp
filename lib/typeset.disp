@@ -1,5 +1,5 @@
 // Preconfigured kernel typesets (`lib/typeset.disp`).
-// Parameterized by capability row (`ROW_PURE`, `ROW_BASE`, `ROW_IND`, `ROW_FULL`)
+// Parameterized by capability row (`ROW_PURE`, `ROW_BASE`, `ROW_IND`, `ROW_ELIM`, `ROW_FULL`)
 // and optional `T_1+` certified checker (`CERT : Option(Tree)`).
 // Load via `use raw "lib/typeset.disp" {}` (or `{ ROW := ROW_BASE }`, `{ CERT := Some(cert) }`)
 // and pass as `K` to any kernel-agnostic module taking `open given K : K.Any := ...`.
@@ -50,6 +50,7 @@ raw ROW_PURE := ROW_PURE
 raw ROW_BASE := ROW_BASE
 raw ROW_IND := ROW_IND
 raw ROW_FULL := ROW_FULL
+raw ROW_ELIM := ROW_ELIM
 raw check_module := check_module
 raw make_record := make_record
 raw list_const := list_const

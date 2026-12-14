@@ -817,33 +817,15 @@ rec x86_mask_eq_refl : {xs : Mask} -> Eq(MaskPCM.eq_mask(xs, xs), true) :=>
 	else if (xs.fst) { x86_mask_eq_refl(xs.snd) }
 	else { x86_mask_eq_refl(xs.snd) }
 
-let T_x86_meq := {a : Mask, b : Mask} -> Eq(a, b) -> Eq(MaskPCM.eq_mask(a, b), true)
-let pf_x86_meq := {_a, b, e} =>
-	if (is_leaf(e)) { seq(x86_mask_eq_refl(b), qed) }
-	else { seq(x86_mask_eq_refl(b), qed) }
-let T_x86_noa := {k : Nat, h1 : Mask, h2 : Mask} ->
-	Eq(MaskPCM.disjoint(h1, h2), true) ->
-	Eq(MaskPCM.eq_mask(h1, MaskPCM.slot(k)), true) ->
-	Eq(MaskPCM.eq_mask(h2, MaskPCM.slot(k)), true) -> Empty
-
 /// Two `MaskPCM.cell` resources in a separating conjunction can never alias the same slot (`Eq(i, j) -> Empty`).
 x86_pcm_disjoint_slots : {i : Nat, j : Nat, m : Mask} ->
 	(MaskPCM.star(MaskPCM.cell(i), MaskPCM.cell(j))).fst(m) -> Eq(i, j) -> Empty :=>
 	if (i == j) {
 		{h, _eq_ij} => {
-			let (h1, r1) := h
-			let (h2, r2) := r1
-			let (dj, r3) := r2
-			let (_eqm, cells) := r3
-			as(T_x86_noa, MaskPCM.no_alias_slot)(
-				j, h1, h2, dj,
-				as(T_x86_meq, pf_x86_meq)(h1, MaskPCM.slot(j), cells.fst),
-				as(T_x86_meq, pf_x86_meq)(h2, MaskPCM.slot(j), cells.snd)
-			)
+			let (_h1, _h2, _dj, _eqm, cells) := h
+			if (is_leaf(cells.snd)) { MaskPCM.slot_excl(j) } else { qed }
 		}
-	} else {
-		{_h, _eq_ij} => qed
-	}
+	} else { {_h, _eq_ij} => qed }
 
 rec x86_pcm_store_frame_go : {mem : List(Tree), i : Nat, j : Nat, v : Tree} ->
 	Eq(MaskPCM.disjoint(MaskPCM.slot(i), MaskPCM.slot(j)), true) ->

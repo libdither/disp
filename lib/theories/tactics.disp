@@ -52,7 +52,7 @@ raw rec reify_eff := {n, e} =>
 				ProofOp.Pure_Cut(_, _, _)     => eff_op(op, reify_eff(n, k(t))),
 				ProofOp.Pure_StepGoal(_, _)   => eff_op(op, reify_eff(n, k(t))),
 				ProofOp.Pi_Check(_)           => eff_op(op, reify_eff(succ(n), k(n))),
-				ProofOp.Pi_App(_, _, _, _)    => eff_op(op, reify_eff(succ(n), k(n))),
+				ProofOp.Pi_App(_, _, _, _, _) => eff_op(op, reify_eff(succ(n), k(n))),
 				ProofOp.Univ_Check(_)         => eff_op(op, t),
 				ProofOp.Ind_Check(_)          => eff_op(op, reify_eff(succ(n), k(n))),
 				ProofOp.Ind_App(_, _, _, _)   => eff_op(op, reify_eff(succ(n), k(n))),

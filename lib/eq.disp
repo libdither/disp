@@ -68,7 +68,7 @@ Setoid : Type_1 :=
 eq_setoid : Type_0 -> Setoid := {A} =>
 	pair(A, pair({x, y} => Eq(x, y), pair({_x} => t, pair({_x, _y, _p} => t, {_x, _y, _z, _p, _q} => t))))
 
-/// Concrete quotient: `Nat` modulo 2 (parity setoid, auto-cut `is_even`!)
+/// Concrete quotient: `Nat` modulo 2 (parity setoid)
 rec is_even : Nat -> Bool := {n} =>
 	if (is_zero(n)) { true } else { not(is_even(nat_pred(n))) }
 

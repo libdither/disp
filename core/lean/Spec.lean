@@ -7,8 +7,8 @@
   predicates plus the 5 pairwise-disjoint callable wait-closure type formers
   (`Eq`, `Sigma`, `Pi`, `Universe`, `W`) — and the modular soundness contract
   (`BSpec`) over the exported trees:
-    - `KernelTree.t_h_fail`, `t_h_pure`, `t_h_pi`, `t_h_univ`, `t_h_ind`, `t_h_w`
-    - `KernelTree.t_H_PURE`, `t_H_BASE`, `t_H_IND`, `t_H_FULL`, `t_stack_of_row`
+    - `KernelTree.t_h_fail`, `t_h_pure`, `t_h_pi`, `t_h_univ`, `t_h_ind`, `t_h_w`, `t_h_w_data`
+    - `KernelTree.t_H_PURE`, `t_H_BASE`, `t_H_IND`, `t_H_ELIM`, `t_H_FULL`, `t_stack_of_row`
     - `KernelTree.t_check_eff` and `KernelTree.t_B` (`t_check_module_eff`).
 -/
 import Tree
@@ -104,8 +104,8 @@ inductive AllInhabit : Tree → Prop where
 -- Composable Handler Stacks (`ValidStack`)
 -- ================================================================
 
-/-- Any handler stack built by composing any subset/order of the 5 exported
-    handler layers (`h_pure`, `h_pi`, `h_univ`, `h_ind`, `h_w`) over `h_fail`. -/
+/-- Any handler stack built by composing any subset/order of the exported
+    handler layers (`h_pure`, `h_pi`, `h_univ`, `h_ind`, `h_w`, `h_w_data`) over `h_fail`. -/
 inductive ValidStack : Tree → Prop where
   | fail : ValidStack KernelTree.t_h_fail
   | pure {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_pure h h' → ValidStack h'
@@ -113,10 +113,15 @@ inductive ValidStack : Tree → Prop where
   | univ {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_univ h h' → ValidStack h'
   | ind  {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_ind  h h' → ValidStack h'
   | w    {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_w    h h' → ValidStack h'
+  | wData {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_w_data h h' → ValidStack h'
 
 -- ================================================================
 -- Master Modular Soundness Specification (`BSpec`)
 -- ================================================================
+
+def StackLe (h k : Tree) : Prop :=
+  ∀ T v pf, EvalsTo4 KernelTree.t_check_eff h T v pf tTrue →
+    EvalsTo4 KernelTree.t_check_eff k T v pf tTrue
 
 structure BSpec : Prop where
   /-- Cut combinator `b_as(T, f)` is extensionally identical to `f` at runtime. -/
@@ -125,80 +130,83 @@ structure BSpec : Prop where
       EvalsTo2 KernelTree.t_b_as T f cut →
       (EvalsTo cut x v ↔ EvalsTo f x v)
 
-  /-- All 4 canonical handler stacks (`H_PURE`, `H_BASE`, `H_IND`, `H_FULL`) and
+  /-- All 5 canonical handler stacks (`H_PURE`, `H_BASE`, `H_IND`, `H_ELIM`, `H_FULL`) and
       every row-selected stack (`stack_of_row row`) are valid compositions. -/
   valid_stacks :
     ValidStack KernelTree.t_H_PURE ∧
     ValidStack KernelTree.t_H_BASE ∧
     ValidStack KernelTree.t_H_IND ∧
+    ValidStack KernelTree.t_H_ELIM ∧
     ValidStack KernelTree.t_H_FULL ∧
     (∀ row h, EvalsTo KernelTree.t_stack_of_row row h → ValidStack h)
 
   /-- Universal handler-stack soundness: for EVERY valid stack `h`, if `check_eff`
       returns `true`, then `v` semantically inhabits `T`. -/
   check_eff_sound :
-    ∀ h fuel T v pf,
+    ∀ h T v pf,
       ValidStack h →
-      EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) T v pf tTrue →
+      EvalsTo4 KernelTree.t_check_eff h T v pf tTrue →
       SemInhabits T v
 
   /-- Consistency: `Empty` is uninhabited under every valid handler stack. -/
   no_empty :
-    ∀ h fuel v pf,
+    ∀ h v pf,
       ValidStack h →
-      ¬ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) tEmpty v pf tTrue
+      ¬ EvalsTo4 KernelTree.t_check_eff h tEmpty v pf tTrue
 
   /-- Consistency: `Unit → Empty` is uninhabited under every valid handler stack. -/
   no_unit_to_empty :
-    ∀ h fuel f pf,
+    ∀ h f pf,
       ValidStack h →
-      ¬ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) (tFn tUnit tEmpty) f pf tTrue
+      ¬ EvalsTo4 KernelTree.t_check_eff h (tFn tUnit tEmpty) f pf tTrue
 
   /-- Consistency: `Eq(0, 1)` is uninhabited under every valid handler stack. -/
   no_false_eq :
-    ∀ h fuel v pf,
+    ∀ h v pf,
       ValidStack h →
-      ¬ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel)
+      ¬ EvalsTo4 KernelTree.t_check_eff h
           (tEq (natToTree 0) (natToTree 1)) v pf tTrue
 
   /-- Stratification: Girard's paradox (`Type_k : Type_k`) is rejected at every level `k`. -/
   no_type_in_type :
-    ∀ h fuel k pf,
+    ∀ h k pf,
       ValidStack h →
-      ¬ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) (tUniv k) (tUniv k) pf tTrue
+      ¬ EvalsTo4 KernelTree.t_check_eff h (tUniv k) (tUniv k) pf tTrue
 
   /-- Well-foundedness: leaf-free `W(Unit, K(Unit))` is uninhabited (inductive, not coinductive). -/
   no_inf_w :
-    ∀ h fuel v pf,
+    ∀ h v pf,
       ValidStack h →
-      ¬ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel)
+      ¬ EvalsTo4 KernelTree.t_check_eff h
           (tW tUnit (Tree.fork Tree.leaf tUnit)) v pf tTrue
 
   /-- Anti-cheat invariant: `eff_pure(x)` NEVER closes any goal under any valid stack. -/
   no_eff_pure :
-    ∀ h fuel T v x,
+    ∀ h T v x,
       ValidStack h →
-      ¬ EvalsTo5 KernelTree.t_check_eff h (natToTree fuel) T v (tEffPure x) tTrue
+      ¬ EvalsTo4 KernelTree.t_check_eff h T v (tEffPure x) tTrue
 
-  /-- Stack monotonicity: `H_PURE ⊆ H_BASE ⊆ H_IND ⊆ H_FULL` preserves every accepted proof. -/
+  /-- Both stacks above the base embed into the full checker. -/
   stack_monotone :
-    (∀ fuel T v pf,
-      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_PURE (natToTree fuel) T v pf tTrue →
-      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_BASE (natToTree fuel) T v pf tTrue) ∧
-    (∀ fuel T v pf,
-      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_BASE (natToTree fuel) T v pf tTrue →
-      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_IND (natToTree fuel) T v pf tTrue) ∧
-    (∀ fuel T v pf,
-      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_IND (natToTree fuel) T v pf tTrue →
-      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_FULL (natToTree fuel) T v pf tTrue)
+    StackLe KernelTree.t_H_PURE KernelTree.t_H_BASE ∧
+    StackLe KernelTree.t_H_BASE KernelTree.t_H_IND ∧
+    StackLe KernelTree.t_H_IND KernelTree.t_H_FULL ∧
+    StackLe KernelTree.t_H_BASE KernelTree.t_H_ELIM ∧
+    StackLe KernelTree.t_H_ELIM KernelTree.t_H_FULL
 
   /-- Module entrypoint (`KernelTree.t_B = t_check_module_eff`): if it returns `true`
       under any valid handler stack `h` for driver-supplied `entries` and untrusted `proofs`,
       every entry inhabits its type (with cross-entry lemma accumulation). -/
   check_module_eff_sound :
-    ∀ h fuel entries proofs,
+    ∀ h entries proofs,
       ValidStack h →
-      EvalsTo4 KernelTree.t_B h (natToTree fuel) entries proofs tTrue →
+      EvalsTo3 KernelTree.t_B h entries proofs tTrue →
+      AllInhabit entries
+
+  /-- A module certificate is closed over the complete import graph. -/
+  check_mod_sound :
+    ∀ row imports entries proofs,
+      EvalsTo KernelTree.t_check_mod (Tree.fork row (Tree.fork imports (Tree.fork entries proofs))) tTrue →
       AllInhabit entries
 
 end DispCore
