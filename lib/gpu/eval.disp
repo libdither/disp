@@ -1,0 +1,713 @@
+// Faithful staged SIMT workgroup operational semantics for `GKernel` (`lib/gpu/eval.disp`).
+//
+// `gpu_load_wg(k)` and `gpu_load(k)` validate and stage kernel AST dispatch, variable/buffer
+// slot projections, and `(0, 0)` workgroup thread setup once per concrete kernel, returning fast
+// runners directly used by both `gpu_eval_kernel` and `lib/gpu/proofs.disp`.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../record.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "f32.disp"
+raw open use raw "ir.disp"
+
+// ---- 1. Pluggable 32-bit ALU (`GAlu`) & concrete implementation (`GAlu.concrete`)
+
+/// Record of arithmetic, conversion, and comparison primitives (abstracted for kernel proofs).
+raw export Record.new("GAlu", {
+	add_u32  : {a : U64, b : U64} -> U64,
+	sub_u32  : {a : U64, b : U64} -> U64,
+	mul_u32  : {a : U64, b : U64} -> U64,
+	and_u32  : {a : U64, b : U64} -> U64,
+	or_u32   : {a : U64, b : U64} -> U64,
+	xor_u32  : {a : U64, b : U64} -> U64,
+	shl_u32  : {a : U64, b : U64} -> U64,
+	shr_u32  : {a : U64, b : U64} -> U64,
+	ashr_i32 : {a : U64, b : U64} -> U64,
+	add_f32  : {a : U64, b : U64} -> U64,
+	sub_f32  : {a : U64, b : U64} -> U64,
+	mul_f32  : {a : U64, b : U64} -> U64,
+	min_f32  : {a : U64, b : U64} -> U64,
+	max_f32  : {a : U64, b : U64} -> U64,
+	fma_f32  : {a : U64, b : U64, c : U64} -> U64,
+	un       : {op : GUnOp, a : U64} -> U64,
+	cmp      : {op : GCmpOp, a : U64, b : U64} -> Bool
+})
+
+raw let concrete_un := {op, a} =>
+	match op {
+		CvtF32I32 => f32_from_i32(a),
+		CvtF32U32 => f32_from_u32(a),
+		CvtU32F32 => f32_to_u32(a),
+		CvtI32F32 => f32_to_i32(a),
+		RcpF32    => f32_rcp(a),
+		SqrtF32   => f32_sqrt(a),
+		_         => U64.zero,
+	}
+
+raw let concrete_cmp := {op, a, b} =>
+	match op {
+		LtU32 => u32_lt_u(a, b),
+		EqU32 => u32_eq(a, b),
+		LeU32 => u32_le_u(a, b),
+		GtU32 => u32_gt_u(a, b),
+		NeU32 => u32_ne(a, b),
+		GeU32 => u32_ge_u(a, b),
+		LtI32 => i32_lt_s(a, b),
+		LeI32 => i32_le_s(a, b),
+		GtI32 => i32_gt_s(a, b),
+		GeI32 => i32_ge_s(a, b),
+		LtF32 => f32_lt(a, b),
+		EqF32 => f32_eq(a, b),
+		LeF32 => f32_le(a, b),
+		GtF32 => f32_gt(a, b),
+		GeF32 => f32_ge(a, b),
+		_     => false,
+	}
+
+raw impl GAlu {
+	/// Concrete 32-bit integer and exact IEEE-754 binary32 ALU backed by `lib/gpu/f32.disp`.
+	concrete :: GAlu := GAlu.new(
+		u32_add, u32_sub, u32_mul, u32_and, u32_or, u32_xor, u32_shl, u32_shr_u, u32_ashr_i32,
+		f32_add, f32_sub, f32_mul, f32_min, f32_max, f32_fma,
+		concrete_un, concrete_cmp
+	)
+}
+
+raw let stage_bin_fn := {op} =>
+	match op {
+		AddU32  => GAlu.add_u32,
+		SubU32  => GAlu.sub_u32,
+		MulU32  => GAlu.mul_u32,
+		AndU32  => GAlu.and_u32,
+		OrU32   => GAlu.or_u32,
+		XorU32  => GAlu.xor_u32,
+		ShlU32  => GAlu.shl_u32,
+		ShrU32  => GAlu.shr_u32,
+		AShrI32 => GAlu.ashr_i32,
+		AddF32  => GAlu.add_f32,
+		SubF32  => GAlu.sub_f32,
+		MulF32  => GAlu.mul_f32,
+		MinF32  => GAlu.min_f32,
+		MaxF32  => GAlu.max_f32,
+		_       => {_alu} => {_, _} => U64.zero,
+	}
+
+// ---- 2. Staged list projections & compact SIMT lane state
+//
+// Lane representation: `((ids, vars), active)` where `ids = ((lid_x, lid_y), (gid_x, gid_y))`.
+// Runtime context: `env = (alu, (scs, ((wg_x, wg_y), (wx, wy))))`, `mem = (bufs, lds)`.
+
+raw let G_ONE_U64 := U64.one
+
+raw let rec gpu_get_at := {i} =>
+	if (is_zero(i)) { {xs} => xs.head }
+	else { let next := gpu_get_at(nat_pred(i)); {xs} => next(xs.tail) }
+
+raw let rec gpu_set_at := {i} =>
+	if (is_zero(i)) { {xs, v} => [v, ...xs.tail] }
+	else { let next := gpu_set_at(nat_pred(i)); {xs, v} => [xs.head, ...next(xs.tail, v)] }
+
+raw let rec has_len_exact := {n} =>
+	if (is_zero(n)) { {xs} => xs.is_nil }
+	else { let next := has_len_exact(nat_pred(n)); {xs} => if (xs.is_nil) { false } else { next(xs.tail) } }
+
+raw let rec has_len_min := {n} =>
+	if (is_zero(n)) { {_xs} => true }
+	else { let next := has_len_min(nat_pred(n)); {xs} => if (xs.is_nil) { false } else { next(xs.tail) } }
+
+raw let rec list_get_u32_nat := {xs, idx} =>
+	match xs {
+		[]         => (false, U64.zero),
+		[h, ...tl] => if (is_zero(idx)) { (true, h) } else { list_get_u32_nat(tl, nat_pred(idx)) },
+	}
+
+raw let rec list_mod_u32_nat := {xs, idx, upd} =>
+	match xs {
+		[]         => (false, []),
+		[h, ...tl] =>
+			if (is_zero(idx)) {
+				let (ok, nv) := upd(h)
+				if (ok) { (true, [nv, ...tl]) } else { (false, xs) }
+			} else {
+				let (ok, rest) := list_mod_u32_nat(tl, nat_pred(idx), upd)
+				if (ok) { (true, [h, ...rest]) } else { (false, xs) }
+			},
+	}
+
+// Fast exact low-32-bit U64 -> Nat index extraction: skips all-zero bit subtrees and
+// avoids constructing U64.of_nat(len) unless the offset reaches 65536+.
+raw let rec u_bits_to_nat := {z, w, acc} =>
+	if (is_zero(acc) && w == z) { zero }
+	else if (is_fork(w)) { u_bits_to_nat(z.fst, w.fst, u_bits_to_nat(z.fst, w.snd, acc)) }
+	else if (w) { succ(raw_nat_add(acc, acc)) }
+	else { raw_nat_add(acc, acc) }
+
+raw let u32_buf_idx_nat := {iv, len_fn} => {
+	let lo32 := iv.fst
+	if (lo32 == u32_zero) { (true, zero) }
+	else if (lo32.snd == u16_zero) {
+		let lo16 := lo32.fst
+		if (lo16.snd == u8_zero && lo16.fst.snd == u4_zero && lo16.fst.fst.snd == u2_zero) {
+			let b01 := lo16.fst.fst.fst
+			(true, if (b01.snd) { if (b01.fst) { 3 } else { 2 } } else { 1 })
+		} else { (true, u_bits_to_nat(u16_zero, lo16, zero)) }
+	} else {
+		let iv32 := u32_mask(iv)
+		if (U64.lt_u(iv32, U64.of_nat(len_fn(0)))) { (true, U64.to_nat(iv32)) }
+		else { (false, zero) }
+	}
+}
+
+raw let u32_lds_word_idx := {ov, len_fn} => {
+	let lo32 := ov.fst
+	if (lo32 == u32_zero) { (true, zero) }
+	else {
+		let lo16 := lo32.fst
+		let lo8 := lo16.fst
+		let lo4 := lo8.fst
+		if (lo4.fst != u2_zero) { (false, zero) }
+		else if (lo32.snd == u16_zero) {
+			if (lo16.snd == u8_zero && lo8.snd == u4_zero) {
+				let b23 := lo4.snd
+				(true, if (b23.snd) { if (b23.fst) { 3 } else { 2 } } else { 1 })
+			} else {
+				let b23 := lo4.snd
+				let w23 := if (b23.snd) { if (b23.fst) { 3 } else { 2 } } else if (b23.fst) { 1 } else { 0 }
+				let w8 := raw_nat_mul(u_bits_to_nat(u8_zero, lo16.snd, zero), 64)
+				let w4 := raw_nat_mul(u_bits_to_nat(u4_zero, lo8.snd, zero), 4)
+				(true, raw_nat_add(w8, raw_nat_add(w4, w23)))
+			}
+		} else {
+			let ov32 := u32_mask(ov)
+			if (U64.lt_u(ov32, U64.of_nat(raw_nat_mul(len_fn(0), 4)))) {
+				(true, U64.to_nat(U64.shr_u(ov32, U64.of_nat(2))))
+			} else { (false, zero) }
+		}
+	}
+}
+
+raw let rec repeat_val := {n, v, acc} =>
+	if (is_zero(n)) { acc } else { repeat_val(nat_pred(n), v, [v, ...acc]) }
+
+raw let rec div4_nat := {n, q} =>
+	if (nat_le(4, n)) { div4_nat(raw_nat_sub(n, 4), succ(q)) } else { q }
+
+raw let rec stage_expr := {e} =>
+	match e {
+		Var(s) => {
+			let g := gpu_get_at(s)
+			{_env, _mem, thr} => (true, g(thr.fst.snd))
+		},
+		Const(w) => {
+			let wc := u32_mask(w)
+			{_env, _mem, _thr} => (true, wc)
+		},
+		GlobalIdX => {_env, _mem, thr} => (true, thr.fst.fst.snd.fst),
+		GlobalIdY => {_env, _mem, thr} => (true, thr.fst.fst.snd.snd),
+		LocalIdX  => {_env, _mem, thr} => (true, thr.fst.fst.fst.fst),
+		LocalIdY  => {_env, _mem, thr} => (true, thr.fst.fst.fst.snd),
+		WgIdX     => {env, _mem, _thr} => (true, env.snd.snd.snd.fst),
+		WgIdY     => {env, _mem, _thr} => (true, env.snd.snd.snd.snd),
+		WgSizeX   => {env, _mem, _thr} => (true, env.snd.snd.fst.fst),
+		WgSizeY   => {env, _mem, _thr} => (true, env.snd.snd.fst.snd),
+		ScalarArg(i) => {
+			let g := gpu_get_at(i)
+			{env, _mem, _thr} => (true, g(env.snd.fst))
+		},
+		Bin(op, a, b) => {
+			let fa := stage_expr(a)
+			let fb := stage_expr(b)
+			let bfn := stage_bin_fn(op)
+			{env, mem, thr} => {
+				let (oka, va) := fa(env, mem, thr)
+				if (not(oka)) { (false, U64.zero) }
+				else {
+					let (okb, vb) := fb(env, mem, thr)
+					if (not(okb)) { (false, U64.zero) }
+					else { (true, bfn(env.fst)(va, vb)) }
+				}
+			}
+		},
+		Un(op, a) => {
+			let fa := stage_expr(a)
+			{env, mem, thr} => {
+				let (oka, va) := fa(env, mem, thr)
+				if (not(oka)) { (false, U64.zero) }
+				else { (true, GAlu.un(env.fst)(op, va)) }
+			}
+		},
+		Fma(a, b, c) => {
+			let fa := stage_expr(a)
+			let fb := stage_expr(b)
+			let fc := stage_expr(c)
+			{env, mem, thr} => {
+				let (oka, va) := fa(env, mem, thr)
+				if (not(oka)) { (false, U64.zero) }
+				else {
+					let (okb, vb) := fb(env, mem, thr)
+					if (not(okb)) { (false, U64.zero) }
+					else {
+						let (okc, vc) := fc(env, mem, thr)
+						if (not(okc)) { (false, U64.zero) }
+						else { (true, GAlu.fma_f32(env.fst)(va, vb, vc)) }
+					}
+				}
+			}
+		},
+		Cmp(op, a, b) => {
+			let fa := stage_expr(a)
+			let fb := stage_expr(b)
+			{env, mem, thr} => {
+				let (oka, va) := fa(env, mem, thr)
+				if (not(oka)) { (false, U64.zero) }
+				else {
+					let (okb, vb) := fb(env, mem, thr)
+					if (not(okb)) { (false, U64.zero) }
+					else { (true, if (GAlu.cmp(env.fst)(op, va, vb)) { G_ONE_U64 } else { U64.zero }) }
+				}
+			}
+		},
+		Select(op, a, b, te, fe) => {
+			// Matches SPIR-V `OpSelect` eager operand evaluation.
+			let fa := stage_expr(a)
+			let fb := stage_expr(b)
+			let ft := stage_expr(te)
+			let ff := stage_expr(fe)
+			{env, mem, thr} => {
+				let (oka, va) := fa(env, mem, thr)
+				if (not(oka)) { (false, U64.zero) }
+				else {
+					let (okb, vb) := fb(env, mem, thr)
+					if (not(okb)) { (false, U64.zero) }
+					else {
+						let (okt, vt) := ft(env, mem, thr)
+						if (not(okt)) { (false, U64.zero) }
+						else {
+							let (okf, vf) := ff(env, mem, thr)
+							if (not(okf)) { (false, U64.zero) }
+							else { (true, if (GAlu.cmp(env.fst)(op, va, vb)) { vt } else { vf }) }
+						}
+					}
+				}
+			}
+		},
+		Load(bi, idx_e) => {
+			let fi := stage_expr(idx_e)
+			let gbuf := gpu_get_at(bi)
+			{env, mem, thr} => {
+				let (oki, iv) := fi(env, mem, thr)
+				if (not(oki)) { (false, U64.zero) }
+				else {
+					let buf := gbuf(mem.fst)
+					let (inb, idx) := u32_buf_idx_nat(iv, {_} => raw_len(buf))
+					if (not(inb)) { (false, U64.zero) }
+					else { list_get_u32_nat(buf, idx) }
+				}
+			}
+		},
+		LdsLoad(off_e) => {
+			let fo := stage_expr(off_e)
+			{env, mem, thr} => {
+				let (oko, ov) := fo(env, mem, thr)
+				if (not(oko)) { (false, U64.zero) }
+				else {
+					let lds := mem.snd
+					let (inb, widx) := u32_lds_word_idx(ov, {_} => raw_len(lds))
+					if (not(inb)) { (false, U64.zero) }
+					else { list_get_u32_nat(lds, widx) }
+				}
+			}
+		},
+		_ => {_env, _mem, _thr} => (true, U64.zero),
+	}
+
+// ---- 3. Predicate masks & staged workgroup statement compiler
+
+raw let rec all_active := {thrs} =>
+	match thrs {
+		[]         => true,
+		[h, ...tl] => if (h.snd) { all_active(tl) } else { false },
+	}
+
+raw let rec get_masks := {thrs} =>
+	match thrs {
+		[]         => [],
+		[h, ...tl] => [h.snd, ...get_masks(tl)],
+	}
+
+raw let rec set_masks := {thrs, ms} =>
+	match thrs {
+		[]         => [],
+		[h, ...tl] =>
+			match ms {
+				[m, ...mtl] => [(h.fst, m), ...set_masks(tl, mtl)],
+				_           => thrs,
+			},
+	}
+
+raw let rec any_true := {ms} =>
+	match ms {
+		[]         => false,
+		[m, ...tl] => if (m) { true } else { any_true(tl) },
+	}
+
+raw let rec mask_not := {base, sub} =>
+	match base {
+		[]          => [],
+		[b, ...btl] =>
+			match sub {
+				[s, ...stl] => [b && not(s), ...mask_not(btl, stl)],
+				_           => [],
+			},
+	}
+
+raw let rec eval_cond_mask := {env, mem, cfg, thrs} =>
+	match thrs {
+		[]         => (true, []),
+		[h, ...tl] =>
+			if (not(h.snd)) {
+				let (ok, rest) := eval_cond_mask(env, mem, cfg, tl)
+				(ok, [false, ...rest])
+			} else {
+				let (op, (fl, fr)) := cfg
+				let (okl, lv) := fl(env, mem, h)
+				if (not(okl)) { (false, []) }
+				else {
+					let (okr, rv) := fr(env, mem, h)
+					if (not(okr)) { (false, []) }
+					else {
+						let c := GAlu.cmp(env.fst)(op, lv, rv)
+						let (ok, rest) := eval_cond_mask(env, mem, cfg, tl)
+						(ok, [c, ...rest])
+					}
+				}
+			},
+	}
+
+raw let rec eval_set_threads := {env, mem, cfg, thrs} =>
+	match thrs {
+		[]         => (true, []),
+		[h, ...tl] =>
+			if (not(h.snd)) {
+				let (ok, rest) := eval_set_threads(env, mem, cfg, tl)
+				(ok, [h, ...rest])
+			} else {
+				let (w_var, frhs) := cfg
+				let (okv, val) := frhs(env, mem, h)
+				if (not(okv)) { (false, []) }
+				else {
+					let h1 := ((h.fst.fst, w_var(h.fst.snd, val)), true)
+					let (ok, rest) := eval_set_threads(env, mem, cfg, tl)
+					(ok, [h1, ...rest])
+				}
+			},
+	}
+
+raw let rec eval_store_threads := {env, cfg, thrs, mem} =>
+	match thrs {
+		[]         => (true, mem.fst),
+		[h, ...tl] =>
+			if (not(h.snd)) {
+				eval_store_threads(env, cfg, tl, mem)
+			} else {
+				let ((is_atomic, (gbuf, wbuf)), (fi, fv)) := cfg
+				let (oki, iv) := fi(env, mem, h)
+				if (not(oki)) { (false, mem.fst) }
+				else {
+					let buf := gbuf(mem.fst)
+					let (inb, idx) := u32_buf_idx_nat(iv, {_} => raw_len(buf))
+					if (not(inb)) { (false, mem.fst) }
+					else {
+						let (okb, buf1) := list_mod_u32_nat(buf, idx, {old} => {
+							let (okv, val) := fv(env, mem, h)
+							if (not(okv)) { (false, old) }
+							else if (is_atomic) { (true, GAlu.add_u32(env.fst)(old, val)) }
+							else { (true, val) }
+						})
+						if (not(okb)) { (false, mem.fst) }
+						else { eval_store_threads(env, cfg, tl, (wbuf(mem.fst, buf1), mem.snd)) }
+					}
+				}
+			},
+	}
+
+raw let rec eval_lds_store_threads := {env, cfg, thrs, mem} =>
+	match thrs {
+		[]         => (true, mem.snd),
+		[h, ...tl] =>
+			if (not(h.snd)) {
+				eval_lds_store_threads(env, cfg, tl, mem)
+			} else {
+				let (fo, fv) := cfg
+				let (oko, ov) := fo(env, mem, h)
+				if (not(oko)) { (false, mem.snd) }
+				else {
+					let lds := mem.snd
+					let (inb, widx) := u32_lds_word_idx(ov, {_} => raw_len(lds))
+					if (not(inb)) { (false, mem.snd) }
+					else {
+						let (okl, lds1) := list_mod_u32_nat(lds, widx, {_old} => fv(env, mem, h))
+						if (not(okl)) { (false, mem.snd) }
+						else { eval_lds_store_threads(env, cfg, tl, (mem.fst, lds1)) }
+					}
+				}
+			},
+	}
+
+raw let is_noop_stmt := {s} =>
+	match s { Seq(xs) => xs.is_nil, _ => false }
+
+raw let rec stage_seq_list := {stage_fn, xs} =>
+	match xs {
+		[]         => {_env, st, fuel} => (true, (st, fuel)),
+		[h]        => stage_fn(h),
+		[h, ...tl] => {
+			let f_h := stage_fn(h)
+			let f_tl := stage_seq_list(stage_fn, tl)
+			{env, st, fuel} => {
+				let (ok, (res, f1)) := f_h(env, st, fuel)
+				if (ok) { f_tl(env, res, f1) }
+				else { (false, (res, f1)) }
+			}
+		},
+	}
+
+raw let rec eval_while_step := {env, cfg, st, fuel} => {
+	let (fb, ccfg) := cfg
+	let (okc, cmask) := eval_cond_mask(env, st.snd, ccfg, st.fst)
+	if (not(okc)) { (false, (GStatus.OOB, fuel)) }
+	else if (not(any_true(cmask))) { (true, (st, fuel)) }
+	else if (is_zero(fuel)) { (false, (GStatus.Fuel, 0)) }
+	else {
+		let (okb, (res_b, f1)) := fb(env, (set_masks(st.fst, cmask), st.snd), nat_pred(fuel))
+		if (not(okb)) { (false, (res_b, f1)) }
+		else { eval_while_step(env, cfg, res_b, f1) }
+	}
+}
+
+raw let rec stage_stmt := {stmt} =>
+	match stmt {
+		Set(slot, rhs) => {
+			let cfg := (gpu_set_at(slot), stage_expr(rhs))
+			{env, st, fuel} => {
+				let (ok, thrs1) := eval_set_threads(env, st.snd, cfg, st.fst)
+				if (ok) { (true, ((thrs1, st.snd), fuel)) }
+				else { (false, (GStatus.OOB, fuel)) }
+			}
+		},
+		Store(bi, idx_e, val_e) => {
+			let cfg := ((false, (gpu_get_at(bi), gpu_set_at(bi))), (stage_expr(idx_e), stage_expr(val_e)))
+			{env, st, fuel} => {
+				let (ok, bufs1) := eval_store_threads(env, cfg, st.fst, st.snd)
+				if (ok) { (true, ((st.fst, (bufs1, st.snd.snd)), fuel)) }
+				else { (false, (GStatus.OOB, fuel)) }
+			}
+		},
+		AtomicAdd(bi, idx_e, val_e) => {
+			let cfg := ((true, (gpu_get_at(bi), gpu_set_at(bi))), (stage_expr(idx_e), stage_expr(val_e)))
+			{env, st, fuel} => {
+				let (ok, bufs1) := eval_store_threads(env, cfg, st.fst, st.snd)
+				if (ok) { (true, ((st.fst, (bufs1, st.snd.snd)), fuel)) }
+				else { (false, (GStatus.OOB, fuel)) }
+			}
+		},
+		LdsStore(off_e, val_e) => {
+			let cfg := (stage_expr(off_e), stage_expr(val_e))
+			{env, st, fuel} => {
+				let (ok, lds1) := eval_lds_store_threads(env, cfg, st.fst, st.snd)
+				if (ok) { (true, ((st.fst, (st.snd.fst, lds1)), fuel)) }
+				else { (false, (GStatus.OOB, fuel)) }
+			}
+		},
+		Barrier => {
+			{_env, st, fuel} =>
+				if (all_active(st.fst)) { (true, (st, fuel)) }
+				else { (false, (GStatus.DivergentBarrier, fuel)) }
+		},
+		Seq(xs) => stage_seq_list(stage_stmt, xs),
+		If(op, lhs, rhs, t_s, e_s) => {
+			let ccfg := (op, (stage_expr(lhs), stage_expr(rhs)))
+			let ft := stage_stmt(t_s)
+			if (is_noop_stmt(e_s)) {
+				{env, st, fuel} => {
+					let (okc, tmask) := eval_cond_mask(env, st.snd, ccfg, st.fst)
+					if (not(okc)) { (false, (GStatus.OOB, fuel)) }
+					else if (not(any_true(tmask))) { (true, (st, fuel)) }
+					else {
+						let saved := get_masks(st.fst)
+						let (okt, (res_t, f1)) := ft(env, (set_masks(st.fst, tmask), st.snd), fuel)
+						if (not(okt)) { (false, (res_t, f1)) }
+						else { (true, ((set_masks(res_t.fst, saved), res_t.snd), f1)) }
+					}
+				}
+			} else {
+				let fe := stage_stmt(e_s)
+				{env, st, fuel} => {
+					let saved := get_masks(st.fst)
+					let (okc, tmask) := eval_cond_mask(env, st.snd, ccfg, st.fst)
+					if (not(okc)) { (false, (GStatus.OOB, fuel)) }
+					else {
+						let (okt, (res_t, f1)) :=
+							if (any_true(tmask)) { ft(env, (set_masks(st.fst, tmask), st.snd), fuel) }
+							else { (true, (st, fuel)) }
+						if (not(okt)) { (false, (res_t, f1)) }
+						else {
+							let emask := mask_not(saved, tmask)
+							let (oke, (res_e, f2)) :=
+								if (any_true(emask)) { fe(env, (set_masks(res_t.fst, emask), res_t.snd), f1) }
+								else { (true, (res_t, f1)) }
+							if (not(oke)) { (false, (res_e, f2)) }
+							else { (true, ((set_masks(res_e.fst, saved), res_e.snd), f2)) }
+						}
+					}
+				}
+			}
+		},
+		While(op, lhs, rhs, body) => {
+			let wcfg := (stage_stmt(body), (op, (stage_expr(lhs), stage_expr(rhs))))
+			{env, st, fuel} => {
+				let saved := get_masks(st.fst)
+				let (okw, (res_w, fw)) := eval_while_step(env, wcfg, st, fuel)
+				if (not(okw)) { (false, (res_w, fw)) }
+				else { (true, ((set_masks(res_w.fst, saved), res_w.snd), fw)) }
+			}
+		},
+		For(slot, start_e, lim_e, step, body) => {
+			let desugared := GStmt.Seq([
+				GStmt.Set(slot, start_e),
+				GStmt.While(
+					GCmpOp.LtU32, GExpr.Var(slot), lim_e,
+					GStmt.Seq([body, GStmt.Set(slot, GExpr.Bin(GBinOp.AddU32, GExpr.Var(slot), GExpr.Const(U64.of_nat(step))))])
+				)
+			])
+			stage_stmt(desugared)
+		},
+		_ => {_env, st, fuel} => (true, (st, fuel)),
+	}
+
+// ---- 4. Staged workgroup and full-grid runners (`gpu_load_wg`, `gpu_load`)
+
+raw let rec init_row_x := {lx, nx, wx, wg_x, ly, gid_y, zvars, acc} =>
+	if (nat_le(nx, lx)) { acc }
+	else {
+		let ids := ((U64.of_nat(lx), U64.of_nat(ly)), (U64.of_nat(raw_nat_add(raw_nat_mul(wx, wg_x), lx)), gid_y))
+		init_row_x(succ(lx), nx, wx, wg_x, ly, gid_y, zvars, [((ids, zvars), true), ...acc])
+	}
+
+raw let rec init_rows_y := {ly, ny, wg_x, wg_y, wx, wy, zvars, acc} =>
+	if (nat_le(ny, ly)) { raw_rev(acc) }
+	else {
+		let gid_y := U64.of_nat(raw_nat_add(raw_nat_mul(wy, wg_y), ly))
+		let row_rev := init_row_x(0, wg_x, wx, wg_x, ly, gid_y, zvars, [])
+		let next_acc := raw_append(row_rev, acc)
+		init_rows_y(succ(ly), ny, wg_x, wg_y, wx, wy, zvars, next_acc)
+	}
+
+raw let wg_zero_pos := (U64.zero, U64.zero)
+
+raw let stage_wg_body := {k} => {
+	let wg_x := GKernel.wg_x(k)
+	let wg_y := GKernel.wg_y(k)
+	let wg_dim := (U64.of_nat(wg_x), U64.of_nat(wg_y))
+	let zvars := repeat_val(GKernel.n_vars(k), U64.zero, [])
+	let lds_z := repeat_val(div4_nat(GKernel.lds_bytes(k), 0), U64.zero, [])
+	let thrs00 := init_rows_y(0, wg_y, wg_x, wg_y, 0, 0, zvars, [])
+	let run_body := stage_stmt(GKernel.body(k))
+	{alu, wx, wy, bufs, scalars, fuel} => {
+		let is00 := is_zero(wx) && is_zero(wy)
+		let thrs := if (is00) { thrs00 } else { init_rows_y(0, wg_y, wg_x, wg_y, wx, wy, zvars, []) }
+		let wg_pos := if (is00) { wg_zero_pos } else { (U64.of_nat(wx), U64.of_nat(wy)) }
+		let env := (alu, (scalars, (wg_dim, wg_pos)))
+		let (ok, (res, _)) := run_body(env, (thrs, (bufs, lds_z)), fuel)
+		if (ok) { GStatus.Done(res.snd.fst) } else { res }
+	}
+}
+
+raw let rec mask_u32_list := {xs} =>
+	match xs { [] => [], [h, ...tl] => [u32_mask(h), ...mask_u32_list(tl)] }
+
+raw let rec mask_u32_bufs := {bss} =>
+	match bss { [] => [], [h, ...tl] => [mask_u32_list(h), ...mask_u32_bufs(tl)] }
+
+/// Stage validation and AST dispatch once for concrete `k` (requires pre-masked or symbolic 32-bit inputs).
+raw gpu_load_wg_raw :: {k : GKernel} -> GAlu -> Nat -> Nat -> List(List(U64)) -> List(U64) -> Nat -> GStatus :=>
+	if (not(gpu_validate_kernel(k))) {
+		{_alu, _wx, _wy, _bufs, _scalars, _fuel} => GStatus.InvalidKernel
+	} else {
+		let chk_bufs := has_len_exact(GKernel.n_bufs(k))
+		let chk_scs := has_len_min(GKernel.n_scalars(k))
+		let wg_fn := stage_wg_body(k)
+		{alu, wx, wy, bufs, scalars, fuel} =>
+			if (not(chk_bufs(bufs)) || not(chk_scs(scalars))) { GStatus.InvalidKernel }
+			else { wg_fn(alu, wx, wy, bufs, scalars, fuel) }
+	}
+
+/// Stage validation and AST dispatch once for concrete `k`, masking buffer and scalar inputs to 32 bits.
+raw gpu_load_wg :: {k : GKernel} -> GAlu -> Nat -> Nat -> List(List(U64)) -> List(U64) -> Nat -> GStatus :=> {
+	let raw_fn := gpu_load_wg_raw(k)
+	{alu, wx, wy, bufs, scalars, fuel} =>
+		raw_fn(alu, wx, wy, mask_u32_bufs(bufs), mask_u32_list(scalars), fuel)
+}
+
+raw let rec eval_grid_x := {wg_fn, alu, wx, nwg_x, wy, bufs, scalars, fuel} =>
+	if (nat_le(nwg_x, wx)) { GStatus.Done(bufs) }
+	else {
+		let res := wg_fn(alu, wx, wy, bufs, scalars, fuel)
+		match res {
+			Done(bufs1) => eval_grid_x(wg_fn, alu, succ(wx), nwg_x, wy, bufs1, scalars, fuel),
+			_           => res,
+		}
+	}
+
+raw let rec eval_grid_y := {wg_fn, alu, nwg_x, wy, nwg_y, bufs, scalars, fuel} =>
+	if (nat_le(nwg_y, wy)) { GStatus.Done(bufs) }
+	else {
+		let res := eval_grid_x(wg_fn, alu, 0, nwg_x, wy, bufs, scalars, fuel)
+		match res {
+			Done(bufs1) => eval_grid_y(wg_fn, alu, nwg_x, succ(wy), nwg_y, bufs1, scalars, fuel),
+			_           => res,
+		}
+	}
+
+/// Stage validation and AST dispatch once for concrete `k` (requires pre-masked or symbolic 32-bit inputs).
+raw gpu_load_raw :: {k : GKernel} -> GAlu -> Nat -> Nat -> List(List(U64)) -> List(U64) -> Nat -> GStatus :=>
+	if (not(gpu_validate_kernel(k))) {
+		{_alu, _nwg_x, _nwg_y, _bufs, _scalars, _fuel} => GStatus.InvalidKernel
+	} else {
+		let chk_bufs := has_len_exact(GKernel.n_bufs(k))
+		let chk_scs := has_len_min(GKernel.n_scalars(k))
+		let wg_fn := stage_wg_body(k)
+		{alu, nwg_x, nwg_y, bufs, scalars, fuel} =>
+			if (not(chk_bufs(bufs)) || not(chk_scs(scalars))) { GStatus.InvalidKernel }
+			else if (nwg_x == 1 && nwg_y == 1) { wg_fn(alu, 0, 0, bufs, scalars, fuel) }
+			else { eval_grid_y(wg_fn, alu, nwg_x, 0, nwg_y, bufs, scalars, fuel) }
+	}
+
+/// Stage validation and AST dispatch once for concrete `k`, masking buffer and scalar inputs to 32 bits.
+raw gpu_load :: {k : GKernel} -> GAlu -> Nat -> Nat -> List(List(U64)) -> List(U64) -> Nat -> GStatus :=> {
+	let raw_fn := gpu_load_raw(k)
+	{alu, nwg_x, nwg_y, bufs, scalars, fuel} =>
+		raw_fn(alu, nwg_x, nwg_y, mask_u32_bufs(bufs), mask_u32_list(scalars), fuel)
+}
+
+/// Evaluate a single workgroup `(wx, wy)` of `k` using a pluggable `GAlu` and `fuel` loop bound.
+raw gpu_eval_wg_with :: {
+	alu : GAlu, k : GKernel, wx : Nat, wy : Nat,
+	bufs : List(List(U64)), scalars : List(U64), fuel : Nat
+} -> GStatus :=>
+	gpu_load_wg(k)(alu, wx, wy, bufs, scalars, fuel)
+
+/// Evaluate all `nwg_x * nwg_y` workgroups of `k` using a pluggable `GAlu`.
+raw gpu_eval_kernel_with :: {
+	alu : GAlu, k : GKernel, nwg_x : Nat, nwg_y : Nat,
+	bufs : List(List(U64)), scalars : List(U64), fuel : Nat
+} -> GStatus :=>
+	gpu_load(k)(alu, nwg_x, nwg_y, bufs, scalars, fuel)
+
+/// Evaluate all `nwg_x * nwg_y` workgroups of `k` using exact IEEE-754 F32 and 32-bit integer arithmetic.
+raw gpu_eval_kernel :: {
+	k : GKernel, nwg_x : Nat, nwg_y : Nat,
+	bufs : List(List(U64)), scalars : List(U64), fuel : Nat
+} -> GStatus :=>
+	gpu_eval_kernel_with(GAlu.concrete, k, nwg_x, nwg_y, bufs, scalars, fuel)
