@@ -559,6 +559,8 @@ raw let rec find_lex_rec := {fl, env, vv, cur} =>
 		else { find_lex_rec(fl, env, vv, cur.snd) }
 	}
 
+raw let has_w_data := {row} => row_has(row, Cap.W) || row_has(row, Cap.WData)
+
 /// Find the smallest universe level `lvl <= max_lvl` proving `tv : Universe(lvl)` for `WOp.Check(fl, lvl)`
 raw let rec find_w_univ := {go, fl, depth, ctx, tv, lvl, max_lvl} => {
 	let rt := go(depth, ctx, Goal.new(Mach.MDone(v_conc(Universe(lvl))), Mach.MDone(tv)))
@@ -745,7 +747,9 @@ raw let rec synth_goal := {row, fl, init_d, depth, has_snd, ctx, goal} =>
 									if (row_has(row, Cap.Pi)) { synth_univ_fam(ProofOp.Pi_Check, go, fl, depth, ctx, lvl, af.fst, af.snd) } else { t }
 								}
 								else if let Stem(ab) = Ty.wait_pair(ctx.env, W_h, vv) {
-									if (row_has(row, Cap.W)) { synth_univ_fam({s} => ProofOp.W_Check(s, 0), go, fl, depth, ctx, lvl, ab.fst, ab.snd) } else { t }
+									if (has_w_data(row)) {
+										synth_univ_fam({s} => ProofOp.W_Check(s, 0), go, fl, depth, ctx, lvl, ab.fst, ab.snd)
+									} else { t }
 								}
 								else if let Stem(j) = Ty.univ_level(ctx.env, vv) {
 									if (nat_lt(j, lvl)) { t(ProofOp.Univ_Check(fl)) } else { t }
@@ -755,7 +759,7 @@ raw let rec synth_goal := {row, fl, init_d, depth, has_snd, ctx, goal} =>
 							}
 							// 3e. `W(A, B)`
 							else if let Stem(ab) = Ty.wait_pair(ctx.env, W_h, tv) {
-								if (not(row_has(row, Cap.W))) { t }
+								if (not(has_w_data(row))) { t }
 								else if let Stem(wh) = Env.w(ctx.env, vv) {
 									if (check_eq_go(ctx.env, wh.fst, ab.fst) == EQ_YES &&
 										check_eq_go(ctx.env, wh.snd, ab.snd) == EQ_YES) {

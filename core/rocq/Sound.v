@@ -835,7 +835,7 @@ Qed.
 (* 7. Handler 5: `Ops.w_step`                                       *)
 (* ================================================================ *)
 
-Theorem Ops_w_step_sound : SoundHandler Ops_w_step_m.
+Theorem Ops_w_step_sound raw : SoundHandler (fun go goM => Ops_w_step_m go goM raw).
 Proof.
   intros N0 N go goM rho env goal op k hlt hgo h.
   unfold Ops_w_step_m in h. cbn_p_in h.
@@ -946,7 +946,8 @@ Proof.
           exact (BLo_w_to_WLo _ _ _ _ (BLo_le _ _ (le_of_lt_n hlt) (tW TA TB) y hloY)).
     - (* IntroWRec or UnivW *)
       sel_hyp_ hW hWrec.
-      + sel_hyp hWrec hpi_p hWrec2; [| discriminate hWrec2].
+      + sel_hyp_ hWrec hraw; [| discriminate hraw].
+        sel_hyp hraw hpi_p hWrec2; [| discriminate hWrec2].
         destruct (is_stem_inv hpi_p) as [af haf].
         destruct (Ty_wait_pair_sound hE haf hDT) as [va [vf [TA [TF [eaf [eT [hA hF]]]]]]].
         rewrite haf, eaf in hWrec2. cbn_p_in hWrec2.
@@ -1000,7 +1001,8 @@ Proof.
   (* WOp.Unpack (1): SplitW *)
   sel_hyp_ h1 h2.
   { intros M_T M_v hE hST hSv.
-    sel_hyp h2 hhit hck; [| discriminate hck].
+    sel_hyp_ h2 hraw; [| discriminate hraw].
+    sel_hyp hraw hhit hck; [| discriminate hck].
     destruct (is_stem_inv hhit) as [ab hab].
     destruct (lookup_tagged_sat (es_facts _ _ _ hE) hab ltac:(discriminate)) as [l [hlay [ht [hk hpp]]]].
     destruct (layer_inv11 hlay ht) as [k0_v [A0 [B0 [tu [TA [TB [-> [hk0 [hA [hB hw]]]]]]]]]].
@@ -1032,7 +1034,8 @@ Proof.
   (* ProofOp.App (2): AppWIH or WChild *)
   sel_hyp_ h2 happ; [| discriminate happ].
   intros M_T M_v hE hST hSv.
-  sel_hyp happ hhit hbody.
+  sel_hyp_ happ hraw; [| discriminate hraw].
+  sel_hyp hraw hhit hbody.
   - (* AppWIH *)
     destruct (is_stem_inv hhit) as [p hp].
     destruct (lookup_tagged_sat (es_facts _ _ _ hE) hp ltac:(discriminate)) as [l [hlay [ht [hk hpp]]]].
@@ -1167,6 +1170,7 @@ Proof.
     | h0 h' _ ih hev
     | h0 h' _ ih hev
     | h0 h' _ ih hev
+    | h0 h' _ ih hev
     | h0 h' _ ih hev].
   - exists h_fail_c1, h_fail_m. repeat split; [exact h_fail_l1 | exact h_fail_l2 | exact h_fail_sound].
   - destruct ih as [c1 [m [hl1 [hl2 hs]]]].
@@ -1188,182 +1192,53 @@ Proof.
   - destruct ih as [c1 [m [hl1 [hl2 hs]]]].
     pose proof (evalsTo_det _ _ _ _ hev (h_w_l1 h0 c1 m hl1 hl2)) as ->.
     exists (h_w_c2 h0 c1 m), (h_w_m h0 c1 m).
-    repeat split; [exact (h_w_l2 h0 c1 m hl1 hl2) | exact (h_w_l3 h0 c1 m hl1 hl2) | exact (dispatch_h_sound Ops_w_step_sound hs)].
+    repeat split; [exact (h_w_l2 h0 c1 m hl1 hl2) | exact (h_w_l3 h0 c1 m hl1 hl2) | exact (dispatch_h_sound (Ops_w_step_sound tTrue) hs)].
+  - destruct ih as [c1 [m [hl1 [hl2 hs]]]].
+    pose proof (evalsTo_det _ _ _ _ hev (h_w_data_l1 h0 c1 m hl1 hl2)) as ->.
+    exists (h_w_data_c2 h0 c1 m), (h_w_data_m h0 c1 m).
+    repeat split; [exact (h_w_data_l2 h0 c1 m hl1 hl2) | exact (h_w_data_l3 h0 c1 m hl1 hl2) | exact (dispatch_h_sound (Ops_w_step_sound (TStem TLeaf)) hs)].
 Qed.
 
 (* ================================================================ *)
-(* 9. Stack Monotonicity (`H_PURE <= H_BASE <= H_IND <= H_FULL`)    *)
+(* 9. Stack monotonicity for induction and eliminators              *)
 (* ================================================================ *)
 
 Definition GoLe (f g : Tree -> Tree) : Prop :=
   forall r, f r = TLeaf -> g r = TLeaf.
 
-Lemma Ops_hyp_branch_mono {g1 g2 : Tree} {m1 m2 : Tree -> Tree} (hle : GoLe m1 m2)
-  {ctx goal pf_br env0 steps m0 : Tree} :
-  Ops_hyp_branch_m g1 m1 ctx goal pf_br env0 steps m0 = TLeaf ->
-  Ops_hyp_branch_m g2 m2 ctx goal pf_br env0 steps m0 = TLeaf.
-Proof.
-  intro h. unfold Ops_hyp_branch_m in h |- *.
-  generalize dependent (m_steps_env_m env0 TLeaf steps m0). intros m h.
-  sel_hyp h hfk h0; [| rewrite (selT_ne hfk); exact (hle _ h0)].
-  rewrite hfk.
-  sel_hyp h0 h1 h2.
-  - rewrite h1. sel_hyp h2 h3 h4; [rewrite h3; reflexivity | rewrite (selT_ne h3); exact (hle _ h4)].
-  - rewrite (selT_ne h1). sel_hyp h2 h3 h4;
-      [rewrite h3; exact (hle _ h4) | rewrite (selT_ne h3); exact (hle _ h4)].
-Qed.
+Lemma branch_mono {c a b x y : Tree}
+  (yes : a = TLeaf -> x = TLeaf) (no : b = TLeaf -> y = TLeaf) :
+  selT c a b = TLeaf -> selT c x y = TLeaf.
+Proof. destruct c; assumption. Qed.
 
-Lemma Ops_univ_fam_mono {g1 g2 : Tree} {m1 m2 : Tree -> Tree} (hle : GoLe m1 m2)
-  {ctx lvl A fam k : Tree} :
-  Ops_univ_fam_m g1 m1 ctx lvl A fam k = TLeaf ->
-  Ops_univ_fam_m g2 m2 ctx lvl A fam k = TLeaf.
-Proof.
-  intro h. unfold Ops_univ_fam_m in h |- *.
-  sel_hyp h hfk h0; [| discriminate h0]. rewrite hfk.
-  sel_hyp h0 h1 h2; [| discriminate h2].
-  rewrite (hle _ h1).
-  sel_hyp h2 h3 h4; [rewrite h3; exact (hle _ h4) | rewrite (selT_ne h3); exact (hle _ h4)].
-Qed.
+Lemma and_mono {a b x y : Tree}
+  (left : a = TLeaf -> x = TLeaf) (right : b = TLeaf -> y = TLeaf)
+  (h : selT a b (TStem TLeaf) = TLeaf) : selT x y (TStem TLeaf) = TLeaf.
+Proof. destruct (and_inv h) as [ha hb]. rewrite (left ha), (right hb). reflexivity. Qed.
 
-Lemma Ops_univ_of_mono {g1 g2 : Tree} {m1 m2 : Tree -> Tree} (hle : GoLe m1 m2)
-  {ctx k hd tv vv : Tree} :
-  Ops_univ_of_m g1 m1 ctx k hd tv vv = TLeaf ->
-  Ops_univ_of_m g2 m2 ctx k hd tv vv = TLeaf.
-Proof.
-  intro h. unfold Ops_univ_of_m in h |- *.
-  sel_hyp h h1 h2; [| discriminate h2].
-  rewrite h1. sel_hyp h2 h3 h4; [| discriminate h4].
-  rewrite h3. exact (Ops_univ_fam_mono (g2 := g2) hle h4).
-Qed.
-
-Lemma Ops_fn_call_mono {g1 g2 : Tree} {m1 m2 : Tree -> Tree} (hle : GoLe m1 m2)
-  {ctx goal f A fam x steps pf_x k : Tree} :
-  Ops_fn_call_m g1 m1 ctx goal f A fam x steps pf_x k = TLeaf ->
-  Ops_fn_call_m g2 m2 ctx goal f A fam x steps pf_x k = TLeaf.
-Proof.
-  intro h. unfold Ops_fn_call_m in h |- *.
-  sel_hyp h hwf h1; [| discriminate h1].
-  rewrite hwf. sel_hyp h1 hgoX h2; [| discriminate h2].
-  rewrite (hle _ hgoX). sel_hyp h2 hs hck; [| discriminate hck].
-  rewrite hs. exact (hle _ hck).
-Qed.
+(* Steps branch on their inputs and conjoin successes from their continuations. *)
+Local Ltac mono_step h :=
+  repeat first [exact (fun x => x) | exact (h _) | apply branch_mono | apply and_mono | discriminate].
 
 Lemma Ops_pure_step_mono {g1 g2 : Tree} {m1 m2 : Tree -> Tree} (hle : GoLe m1 m2) (fr : Tree) :
   Ops_pure_step_m g1 m1 fr = TLeaf -> Ops_pure_step_m g2 m2 fr = TLeaf.
-Proof.
-  intro h. unfold Ops_pure_step_m in h |- *.
-  sel_hyp h hfk h0; [| discriminate h0]. rewrite hfk.
-  (* Check *)
-  sel_hyp h0 t0 hr.
-  - rewrite t0. sel_hyp hr hdg hb; [| discriminate hb]. rewrite hdg.
-    sel_hyp hb hEq hr1; [rewrite hEq; exact hr1 |]. rewrite (selT_ne hEq).
-    sel_hyp hr1 hSig hr2; [| rewrite (selT_ne hSig); exact hr2]. rewrite hSig.
-    sel_hyp hr2 hvf hr2b; [| discriminate hr2b]. rewrite hvf.
-    sel_hyp hr2b hfk_k hr3; [| discriminate hr3]. rewrite hfk_k.
-    destruct (and_inv hr3) as [c1 c2].
-    rewrite (hle _ c1), (hle _ c2). reflexivity.
-  - rewrite (selT_ne t0).
-    (* Unpack *)
-    sel_hyp hr t2 hr1.
-    + rewrite t2. sel_hyp hr1 hsig hb; [rewrite hsig; exact (hle _ hb) |].
-      rewrite (selT_ne hsig). sel_hyp hb hsnd hb1; [| discriminate hb1]. rewrite hsnd.
-      sel_hyp hb1 hev hck; [rewrite hev; exact (hle _ hck) | discriminate hck].
-    + rewrite (selT_ne t2).
-      (* StepHyp *)
-      sel_hyp hr1 t3 hr2.
-      * rewrite t3. sel_hyp hr2 hhp hb; [| discriminate hb]. rewrite hhp.
-        sel_hyp hb hfk2 hb1; [| discriminate hb1]. rewrite hfk2.
-        sel_hyp hb1 hd hb2; [rewrite hd; exact hb2 |]. rewrite (selT_ne hd).
-        sel_hyp hb2 hst hb3; [| discriminate hb3]. rewrite hst.
-        sel_hyp hb3 hnil hb4; [rewrite hnil; exact (hle _ hb4) |]. rewrite (selT_ne hnil).
-        sel_hyp hb4 hfk_st hb5; [| discriminate hb5]. rewrite hfk_st.
-        sel_hyp hb5 hfres hb6; [| discriminate hb6]. rewrite hfres.
-        sel_hyp hb6 hcs hb6b; [| discriminate hb6b]. rewrite hcs.
-        sel_hyp hb6b hfk_k hb7; [| discriminate hb7]. rewrite hfk_k.
-        destruct (and_inv hb7) as [b1 b2].
-        rewrite (Ops_hyp_branch_mono (g2 := g2) hle b1), (Ops_hyp_branch_mono (g2 := g2) hle b2). reflexivity.
-      * rewrite (selT_ne t3).
-        (* Split *)
-        sel_hyp hr2 t4 hr3.
-        -- rewrite t4. sel_hyp hr3 hnat hb1; [| discriminate hb1]. rewrite hnat.
-           sel_hyp hb1 hlt hb2; [| discriminate hb2]. rewrite hlt.
-           sel_hyp hb2 hop hb2a; [| discriminate hb2a]. rewrite hop.
-           sel_hyp hb2a hfk1 hb2b; [| discriminate hb2b]. rewrite hfk1.
-           sel_hyp hb2b hfk2 hb3; [| discriminate hb3]. rewrite hfk2.
-           destruct (and_inv hb3) as [c0 c12]. destruct (and_inv c12) as [c1 c2].
-           rewrite (hle _ c0), (hle _ c1), (hle _ c2). reflexivity.
-        -- rewrite (selT_ne t4).
-           (* SplitEq *)
-           sel_hyp hr3 t5 hr4.
-           ++ rewrite t5. sel_hyp hr4 ha1 hb1; [| discriminate hb1]. rewrite ha1.
-              sel_hyp hb1 hb1' hb1b; [| discriminate hb1b]. rewrite hb1'.
-              sel_hyp hb1b hfk_k hb2; [| discriminate hb2]. rewrite hfk_k.
-              sel_hyp hb2 ha2 hb3; [| discriminate hb3]. rewrite ha2.
-              sel_hyp hb3 hb2' hb4; [| discriminate hb4]. rewrite hb2'.
-              destruct (and_inv hb4) as [c1 c2].
-              rewrite (hle _ c1), (hle _ c2). reflexivity.
-           ++ rewrite (selT_ne t5).
-              (* Cut *)
-              sel_hyp hr4 t6 hr5.
-              ** rewrite t6. sel_hyp hr5 hgoC hck; [| discriminate hck].
-                 rewrite (hle _ hgoC). exact (hle _ hck).
-              ** rewrite (selT_ne t6).
-                 (* StepGoal *)
-                 sel_hyp hr5 t7 hr6; [| discriminate hr6].
-                 rewrite t7. exact (hle _ hr6).
-Qed.
+Proof. unfold Ops_pure_step_m, Ops_hyp_branch_m. mono_step hle. Qed.
 
 Lemma Ops_univ_step_mono {g1 g2 : Tree} {m1 m2 : Tree -> Tree} (hle : GoLe m1 m2) (fr : Tree) :
   Ops_univ_step_m g1 m1 fr = TLeaf -> Ops_univ_step_m g2 m2 fr = TLeaf.
-Proof.
-  intro h. unfold Ops_univ_step_m in h |- *.
-  sel_hyp h hchk h0; [| discriminate h0]. rewrite hchk.
-  sel_hyp h0 hdg h1; [| discriminate h1]. rewrite hdg.
-  sel_hyp h1 habs hr; [rewrite habs; exact hr |]. rewrite (selT_ne habs).
-  sel_hyp hr hu h2; [| discriminate h2]. rewrite hu.
-  sel_hyp h2 hlu h3; [rewrite hlu; exact h3 |]. rewrite (selT_ne hlu).
-  sel_hyp h3 heq h4; [rewrite heq; exact h4 |]. rewrite (selT_ne heq).
-  sel_hyp h4 hsig h5; [rewrite hsig; exact (Ops_univ_fam_mono (g2 := g2) hle h5) |].
-  rewrite (selT_ne hsig). exact h5.
-Qed.
+Proof. unfold Ops_univ_step_m, Ops_univ_fam_m. mono_step hle. Qed.
 
 Lemma Ops_pi_step_mono {g1 g2 : Tree} {m1 m2 : Tree -> Tree} (hle : GoLe m1 m2) (fr : Tree) :
   Ops_pi_step_m g1 m1 fr = TLeaf -> Ops_pi_step_m g2 m2 fr = TLeaf.
-Proof.
-  intro h. unfold Ops_pi_step_m in h |- *.
-  sel_hyp h hfk h0; [| discriminate h0]. rewrite hfk.
-  sel_hyp h0 t0 hr.
-  - rewrite t0. sel_hyp hr hdg hb; [| discriminate hb]. rewrite hdg.
-    sel_hyp hb hpi hck; [rewrite hpi; exact (hle _ hck) |].
-    rewrite (selT_ne hpi). exact (Ops_univ_of_mono (g2 := g2) hle hck).
-  - rewrite (selT_ne t0). sel_hyp hr t1 hr1; [| discriminate hr1]. rewrite t1.
-    sel_hyp hr1 hhit hcf; [| discriminate hcf]. rewrite hhit.
-    exact (Ops_fn_call_mono (g2 := g2) hle hcf).
-Qed.
+Proof. unfold Ops_pi_step_m, Ops_fn_call_m, Ops_univ_of_m, Ops_univ_fam_m. mono_step hle. Qed.
 
 Lemma Ops_ind_step_mono {g1 g2 : Tree} {m1 m2 : Tree -> Tree} (hle : GoLe m1 m2) (fr : Tree) :
   Ops_ind_step_m g1 m1 fr = TLeaf -> Ops_ind_step_m g2 m2 fr = TLeaf.
-Proof.
-  intro h. unfold Ops_ind_step_m in h |- *.
-  sel_hyp h hfk h0; [| discriminate h0]. rewrite hfk.
-  sel_hyp h0 t0 hr.
-  - rewrite t0. sel_hyp hr hdg hb; [| discriminate hb]. rewrite hdg.
-    sel_hyp hb hfix hb1; [| discriminate hb1]. rewrite hfix.
-    sel_hyp hb1 hpi hck; [| discriminate hck]. rewrite hpi.
-    exact (hle _ hck).
-  - rewrite (selT_ne t0). sel_hyp hr t1 hr1.
-    + rewrite t1. sel_hyp hr1 hhit hb1; [| discriminate hb1]. rewrite hhit.
-      sel_hyp hb1 hwf hb2; [| discriminate hb2]. rewrite hwf.
-      sel_hyp hb2 hsub hcf; [| discriminate hcf]. rewrite hsub.
-      exact (Ops_fn_call_mono (g2 := g2) hle hcf).
-    + rewrite (selT_ne t1). sel_hyp hr1 t2 hr2; [| discriminate hr2]. rewrite t2.
-      sel_hyp hr2 hdg hb1; [| discriminate hb1]. rewrite hdg.
-      sel_hyp hb1 hpi hb2; [| discriminate hb2]. rewrite hpi.
-      sel_hyp hb2 hrec hb3; [| discriminate hb3]. rewrite hrec.
-      sel_hyp hb3 hev hb4; [| discriminate hb4]. rewrite hev.
-      sel_hyp hb4 hceq hck; [| discriminate hck]. rewrite hceq.
-      exact (hle _ hck).
-Qed.
+Proof. unfold Ops_ind_step_m, Ops_fn_call_m. mono_step hle. Qed.
+
+Lemma w_data_mono {g1 g2 : Tree} {m1 m2 : Tree -> Tree} (hle : GoLe m1 m2) (fr : Tree) :
+  Ops_w_step_m g1 m1 (TStem TLeaf) fr = TLeaf -> Ops_w_step_m g2 m2 tTrue fr = TLeaf.
+Proof. unfold Ops_w_step_m, Ops_univ_of_m, Ops_univ_fam_m. mono_step hle. Qed.
 
 Lemma proof_child_mono {k g1 g2 g3 g4 : Tree} {a b c d : Tree -> Tree}
   (h1 : GoLe a b) (h2 : GoLe c d) : GoLe (proof_child_m k g1 a g2 c) (proof_child_m k g3 b g4 d).
@@ -1392,34 +1267,64 @@ Proof.
     + rewrite (selT_ne el). exact (ir _ hm).
 Qed.
 
-Theorem H_PURE_le_H_BASE (g1 g2 : Tree) (f1 f2 : Tree -> Tree) (hle : GoLe f1 f2) (fr : Tree)
-  (h : H_PURE_m g1 f1 fr = TLeaf) : H_BASE_m g2 f2 fr = TLeaf.
+Lemma w_not_ind {op : Tree} (hw : is_stem_m (proj_w_m op) = TLeaf) :
+  is_stem_m (proj_ind_m op) <> TLeaf.
 Proof.
-  unfold H_PURE_m in h. unfold H_BASE_m.
-  sel_hyp h hc h1; [| discriminate h1].
-  rewrite hc. exact (Ops_pure_step_mono hle _ h1).
+  destruct (is_stem_inv hw) as [x hx].
+  unfold proj_w_m in hx. unfold proj_ind_m.
+  sel_hyp hx hf h; [rewrite hf | discriminate h].
+  repeat (destruct (selT_cases h) as [[he _] | [_ h']]; clear h;
+    [rewrite (tree_eq_inv _ _ he); discriminate | rename h' into h]).
+  discriminate h.
 Qed.
 
-Theorem H_BASE_le_H_IND (g1 g2 : Tree) (f1 f2 : Tree -> Tree) (hle : GoLe f1 f2) (fr : Tree)
-  (h : H_BASE_m g1 f1 fr = TLeaf) : H_IND_m g2 f2 fr = TLeaf.
+Theorem H_PURE_le_H_BASE (g1 g2 : Tree) (f1 f2 : Tree -> Tree) (hle : GoLe f1 f2) (fr : Tree) :
+  H_PURE_m g1 f1 fr = TLeaf -> H_BASE_m g2 f2 fr = TLeaf.
 Proof.
-  unfold H_BASE_m in h. unfold H_IND_m.
-  sel_hyp h hc1 h1; [rewrite hc1; exact (Ops_pure_step_mono hle _ h1) |].
-  rewrite (selT_ne hc1).
-  sel_hyp h1 hc2 h3; [rewrite hc2; exact (Ops_pi_step_mono hle _ h3) |].
-  rewrite (selT_ne hc2).
-  sel_hyp h3 hc3 h5; [rewrite hc3; exact (Ops_univ_step_mono hle _ h5) | discriminate h5].
+  unfold H_PURE_m, H_BASE_m.
+  apply branch_mono; [exact (Ops_pure_step_mono hle _) |].
+  discriminate.
 Qed.
 
-Theorem H_IND_le_H_FULL (g1 g2 : Tree) (f1 f2 : Tree -> Tree) (hle : GoLe f1 f2) (fr : Tree)
-  (h : H_IND_m g1 f1 fr = TLeaf) : H_FULL_m g2 f2 fr = TLeaf.
+Theorem H_BASE_le_H_IND (g1 g2 : Tree) (f1 f2 : Tree -> Tree) (hle : GoLe f1 f2) (fr : Tree) :
+  H_BASE_m g1 f1 fr = TLeaf -> H_IND_m g2 f2 fr = TLeaf.
 Proof.
-  unfold H_IND_m in h. unfold H_FULL_m.
-  sel_hyp h hc1 h1; [rewrite hc1; exact (Ops_pure_step_mono hle _ h1) |].
-  rewrite (selT_ne hc1).
-  sel_hyp h1 hc2 h3; [rewrite hc2; exact (Ops_pi_step_mono hle _ h3) |].
-  rewrite (selT_ne hc2).
-  sel_hyp h3 hc3 h5; [rewrite hc3; exact (Ops_univ_step_mono hle _ h5) |].
-  rewrite (selT_ne hc3).
-  sel_hyp h5 hc4 h7; [rewrite hc4; exact (Ops_ind_step_mono hle _ h7) | discriminate h7].
+  unfold H_BASE_m, H_IND_m.
+  apply branch_mono; [exact (Ops_pure_step_mono hle _) |].
+  apply branch_mono; [exact (Ops_pi_step_mono hle _) |].
+  apply branch_mono; [exact (Ops_univ_step_mono hle _) |].
+  discriminate.
+Qed.
+
+Theorem H_IND_le_H_FULL (g1 g2 : Tree) (f1 f2 : Tree -> Tree) (hle : GoLe f1 f2) (fr : Tree) :
+  H_IND_m g1 f1 fr = TLeaf -> H_FULL_m g2 f2 fr = TLeaf.
+Proof.
+  unfold H_IND_m, H_FULL_m.
+  apply branch_mono; [exact (Ops_pure_step_mono hle _) |].
+  apply branch_mono; [exact (Ops_pi_step_mono hle _) |].
+  apply branch_mono; [exact (Ops_univ_step_mono hle _) |].
+  apply branch_mono; [exact (Ops_ind_step_mono hle _) |].
+  discriminate.
+Qed.
+
+Theorem H_BASE_le_H_ELIM (g1 g2 : Tree) (f1 f2 : Tree -> Tree) (hle : GoLe f1 f2) (fr : Tree) :
+  H_BASE_m g1 f1 fr = TLeaf -> H_ELIM_m g2 f2 fr = TLeaf.
+Proof.
+  unfold H_BASE_m, H_ELIM_m.
+  apply branch_mono; [exact (Ops_pure_step_mono hle _) |].
+  apply branch_mono; [exact (Ops_pi_step_mono hle _) |].
+  apply branch_mono; [exact (Ops_univ_step_mono hle _) |].
+  discriminate.
+Qed.
+
+Theorem H_ELIM_le_H_FULL (g1 g2 : Tree) (f1 f2 : Tree -> Tree) (hle : GoLe f1 f2) (fr : Tree) :
+  H_ELIM_m g1 f1 fr = TLeaf -> H_FULL_m g2 f2 fr = TLeaf.
+Proof.
+  unfold H_ELIM_m, H_FULL_m.
+  apply branch_mono; [exact (Ops_pure_step_mono hle _) |].
+  apply branch_mono; [exact (Ops_pi_step_mono hle _) |].
+  apply branch_mono; [exact (Ops_univ_step_mono hle _) |].
+  intro h. sel_hyp h hw hd; [| discriminate hd].
+  rewrite (selT_ne (w_not_ind hw)), hw.
+  exact (w_data_mono hle _ hd).
 Qed.

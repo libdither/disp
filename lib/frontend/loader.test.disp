@@ -65,3 +65,8 @@ let resumed := front_supply_module(waiting.snd.snd, "dep", art)
 let caller := front_run_local(resumed.snd).snd
 test fs_edges(caller.snd) = [pair(worker_cert, [3, 2])]
 test cli_verify_batch(caller.fst, caller.snd).fst = "Ok"
+
+let elim_settings := configured(cons(pair("seed_handler_stack", H_ELIM), elab_settings))
+let elim_cert := cli_verify_batch(ok, mk_front_state([elim_settings])).snd
+test elim_cert.fst = ROW_ELIM
+test check_mod(elim_cert) = true

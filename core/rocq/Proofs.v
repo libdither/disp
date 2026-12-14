@@ -89,7 +89,7 @@ Proof.
 Qed.
 
 (* ================================================================ *)
-(* 2. Valid Handler Stacks (`H_PURE`, `H_BASE`, `H_IND`, `H_FULL`)  *)
+(* 2. Valid Handler Stacks (`H_PURE`, `H_BASE`, `H_IND`, `H_ELIM`, `H_FULL`)  *)
 (* ================================================================ *)
 
 Lemma valid_H_PURE : ValidStack KernelTree.t_H_PURE.
@@ -106,7 +106,9 @@ Proof.
     sel_goal_; [exact (VSPi _ _ ih (h_pi_l1 _ hC1 hM hh1 hh2)) |].
     sel_goal_; [exact (VSUniv _ _ ih (h_univ_l1 _ hC1 hM hh1 hh2)) |].
     sel_goal_; [exact (VSInd _ _ ih (h_ind_l1 _ hC1 hM hh1 hh2)) |].
-    sel_goal_; [exact (VSW _ _ ih (h_w_l1 _ hC1 hM hh1 hh2)) | exact ih].
+    sel_goal_; [exact (VSW _ _ ih (h_w_l1 _ hC1 hM hh1 hh2)) |].
+    sel_goal_; [| exact ih].
+    sel_goal_; [exact ih | exact (VSWData _ _ ih (h_w_data_l1 _ hC1 hM hh1 hh2))].
 Qed.
 
 Lemma valid_stack_of_row (row : Tree) : ValidStack (stack_of_row_m row).
@@ -122,6 +124,9 @@ Proof. exact (valid_stack_of_row KernelTree.t_ROW_BASE). Qed.
 Lemma valid_H_IND : ValidStack KernelTree.t_H_IND.
 Proof. exact (valid_stack_of_row KernelTree.t_ROW_IND). Qed.
 
+Lemma valid_H_ELIM : ValidStack KernelTree.t_H_ELIM.
+Proof. exact (valid_stack_of_row KernelTree.t_ROW_ELIM). Qed.
+
 Lemma valid_H_FULL : ValidStack KernelTree.t_H_FULL.
 Proof. exact (valid_stack_of_row KernelTree.t_ROW_FULL). Qed.
 
@@ -129,10 +134,11 @@ Theorem valid_stacks_proved :
   ValidStack KernelTree.t_H_PURE /\
   ValidStack KernelTree.t_H_BASE /\
   ValidStack KernelTree.t_H_IND /\
+  ValidStack KernelTree.t_H_ELIM /\
   ValidStack KernelTree.t_H_FULL /\
   (forall row h, EvalsTo KernelTree.t_stack_of_row row h -> ValidStack h).
 Proof.
-  repeat split; [exact valid_H_PURE | exact valid_H_BASE | exact valid_H_IND | exact valid_H_FULL |].
+  repeat split; [exact valid_H_PURE | exact valid_H_BASE | exact valid_H_IND | exact valid_H_ELIM | exact valid_H_FULL |].
   intros row h hev.
   pose proof (evalsTo_det _ _ _ _ hev (stack_of_row_l1 row)) as ->.
   exact (valid_stack_of_row row).
@@ -278,39 +284,37 @@ Proof.
 Qed.
 
 (* ================================================================ *)
-(* 5. Stack Monotonicity (`H_PURE <= H_BASE <= H_IND <= H_FULL`)    *)
+(* 5. Stack monotonicity for induction and eliminators              *)
 (* ================================================================ *)
 
+Lemma stack_le {h k : Tree} {c d : Tree -> (Tree -> Tree) -> Tree}
+  {m n : Tree -> (Tree -> Tree) -> Tree -> Tree}
+  (h1 : forall g f, (forall r, EvalsTo g r (f r)) -> EvalsTo h g (c g f))
+  (h2 : forall g f, (forall r, EvalsTo g r (f r)) -> forall fr, EvalsTo (c g f) fr (m g f fr))
+  (k1 : forall g f, (forall r, EvalsTo g r (f r)) -> EvalsTo k g (d g f))
+  (k2 : forall g f, (forall r, EvalsTo g r (f r)) -> forall fr, EvalsTo (d g f) fr (n g f fr))
+  (step : forall a b f g, GoLe f g -> forall fr, m a f fr = TLeaf -> n b g fr = TLeaf) : StackLe h k.
+Proof.
+  intros T v pf ok.
+  pose proof (eq_sym (check_eff_eval h1 h2 ok)) as hm.
+  pose proof (eff_engine_mono h k c d m n step pf _ hm) as hn.
+  unfold tTrue. rewrite <- hn.
+  exact (check_eff_run k1 k2 T v pf).
+Qed.
+
 Theorem stack_monotone_proved :
-  (forall T v pf,
-    EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_PURE T v pf tTrue ->
-    EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_BASE T v pf tTrue) /\
-  (forall T v pf,
-    EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_BASE T v pf tTrue ->
-    EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_IND T v pf tTrue) /\
-  (forall T v pf,
-    EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_IND T v pf tTrue ->
-    EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_FULL T v pf tTrue).
+    StackLe KernelTree.t_H_PURE KernelTree.t_H_BASE /\
+    StackLe KernelTree.t_H_BASE KernelTree.t_H_IND /\
+    StackLe KernelTree.t_H_IND KernelTree.t_H_FULL /\
+    StackLe KernelTree.t_H_BASE KernelTree.t_H_ELIM /\
+    StackLe KernelTree.t_H_ELIM KernelTree.t_H_FULL.
 Proof.
   repeat split.
-  - intros T v pf h.
-    pose proof (eq_sym (check_eff_eval H_PURE_l1 H_PURE_l2 h)) as hm.
-    pose proof (eff_engine_mono t_H_PURE t_H_BASE H_PURE_c1 H_BASE_c1 H_PURE_m H_BASE_m
-      H_PURE_le_H_BASE pf _ hm) as hm2.
-    unfold tTrue. rewrite <- hm2.
-    exact (check_eff_run H_BASE_l1 H_BASE_l2 T v pf).
-  - intros T v pf h.
-    pose proof (eq_sym (check_eff_eval H_BASE_l1 H_BASE_l2 h)) as hm.
-    pose proof (eff_engine_mono t_H_BASE t_H_IND H_BASE_c1 H_IND_c1 H_BASE_m H_IND_m
-      H_BASE_le_H_IND pf _ hm) as hm2.
-    unfold tTrue. rewrite <- hm2.
-    exact (check_eff_run H_IND_l1 H_IND_l2 T v pf).
-  - intros T v pf h.
-    pose proof (eq_sym (check_eff_eval H_IND_l1 H_IND_l2 h)) as hm.
-    pose proof (eff_engine_mono t_H_IND t_H_FULL H_IND_c1 H_FULL_c1 H_IND_m H_FULL_m
-      H_IND_le_H_FULL pf _ hm) as hm2.
-    unfold tTrue. rewrite <- hm2.
-    exact (check_eff_run H_FULL_l1 H_FULL_l2 T v pf).
+  - exact (stack_le H_PURE_l1 H_PURE_l2 H_BASE_l1 H_BASE_l2 H_PURE_le_H_BASE).
+  - exact (stack_le H_BASE_l1 H_BASE_l2 H_IND_l1 H_IND_l2 H_BASE_le_H_IND).
+  - exact (stack_le H_IND_l1 H_IND_l2 H_FULL_l1 H_FULL_l2 H_IND_le_H_FULL).
+  - exact (stack_le H_BASE_l1 H_BASE_l2 H_ELIM_l1 H_ELIM_l2 H_BASE_le_H_ELIM).
+  - exact (stack_le H_ELIM_l1 H_ELIM_l2 H_FULL_l1 H_FULL_l2 H_ELIM_le_H_FULL).
 Qed.
 
 (* ================================================================ *)
@@ -395,9 +399,14 @@ Proof.
       (dispatch_h_sound (proj := proj_pi_m) Ops_pi_step_sound
         (dispatch_h_sound (proj := proj_univ_m) Ops_univ_step_sound
           (dispatch_h_sound (proj := proj_ind_m) Ops_ind_step_sound
-            (dispatch_h_sound (proj := proj_w_m) Ops_w_step_sound h_fail_sound))))). }
+            (dispatch_h_sound (proj := proj_w_m) (Ops_w_step_sound tTrue) h_fail_sound))))). }
   intros m n go goM rho env goal op k lt ok h.
-  sel_hyp_ h hf; [discriminate hf | exact (full m n go goM rho env goal op k lt ok hf)].
+  sel_hyp_ h rest; [exact (full m n go goM rho env goal op k lt ok rest) |].
+  sel_hyp_ rest hw.
+  - sel_hyp_ hw step; [| discriminate step].
+    cbn [pair_fst_m pair_snd_m triT] in step.
+    exact (Ops_w_step_sound _ m n go goM rho env goal _ k lt ok step).
+  - sel_hyp_ hw hf; [discriminate hf | exact (full m n go goM rho env goal op k lt ok hf)].
 Qed.
 
 Lemma entry_at_ok {N es} (ok : EntriesOk N es) :

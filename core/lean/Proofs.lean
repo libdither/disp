@@ -77,7 +77,7 @@ theorem b_as_identity_proved :
     | fork l s => simp [mDeliver]
 
 -- ================================================================
--- 2. Valid Handler Stacks (`H_PURE`, `H_BASE`, `H_IND`, `H_FULL`, `stack_of_row`)
+-- 2. Valid Handler Stacks (`H_PURE`, `H_BASE`, `H_IND`, `H_ELIM`, `H_FULL`, `stack_of_row`)
 -- ================================================================
 
 theorem valid_H_PURE : ValidStack KernelTree.t_H_PURE :=
@@ -94,7 +94,9 @@ theorem valid_stack_caps (row : Tree) : ValidStack (stack_caps_m row) := by
     refine selT_ind (P := ValidStack) (fun _ => ValidStack.pi ih (h_pi_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
     refine selT_ind (P := ValidStack) (fun _ => ValidStack.univ ih (h_univ_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
     refine selT_ind (P := ValidStack) (fun _ => ValidStack.ind ih (h_ind_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
-    refine selT_ind (P := ValidStack) (fun _ => ValidStack.w ih (h_w_l1 _ hC1 hM hh1 hh2)) (fun _ => ih)
+    refine selT_ind (P := ValidStack) (fun _ => ValidStack.w ih (h_w_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
+    refine selT_ind (P := ValidStack) (fun _ => ?_) (fun _ => ih)
+    exact selT_ind (P := ValidStack) (fun _ => ih) (fun _ => ValidStack.wData ih (h_w_data_l1 _ hC1 hM hh1 hh2))
 
 theorem valid_stack_of_row (row : Tree) : ValidStack (stack_of_row_m row) := by
   have hc := valid_stack_caps row
@@ -107,6 +109,9 @@ theorem valid_H_BASE : ValidStack KernelTree.t_H_BASE :=
 theorem valid_H_IND : ValidStack KernelTree.t_H_IND :=
   valid_stack_of_row KernelTree.t_ROW_IND
 
+theorem valid_H_ELIM : ValidStack KernelTree.t_H_ELIM :=
+  valid_stack_of_row KernelTree.t_ROW_ELIM
+
 theorem valid_H_FULL : ValidStack KernelTree.t_H_FULL :=
   valid_stack_of_row KernelTree.t_ROW_FULL
 
@@ -114,9 +119,10 @@ theorem valid_stacks_proved :
     ValidStack KernelTree.t_H_PURE ∧
     ValidStack KernelTree.t_H_BASE ∧
     ValidStack KernelTree.t_H_IND ∧
+    ValidStack KernelTree.t_H_ELIM ∧
     ValidStack KernelTree.t_H_FULL ∧
     (∀ row h, EvalsTo KernelTree.t_stack_of_row row h → ValidStack h) := by
-  refine ⟨valid_H_PURE, valid_H_BASE, valid_H_IND, valid_H_FULL, ?_⟩
+  refine ⟨valid_H_PURE, valid_H_BASE, valid_H_IND, valid_H_ELIM, valid_H_FULL, ?_⟩
   intro row h hev
   have e : h = stack_of_row_m row := evalsTo_det hev (stack_of_row_l1 row)
   subst e
@@ -246,38 +252,33 @@ theorem no_eff_pure_proved :
   exact Tree.noConfusion hm
 
 -- ================================================================
--- 5. Stack Monotonicity (`H_PURE ⊆ H_BASE ⊆ H_IND ⊆ H_FULL`)
+-- 5. Stack monotonicity for induction and eliminators
 -- ================================================================
 
+private theorem stack_le {h k : Tree} {c d : Tree → (Tree → Tree) → Tree}
+    {m n : Tree → (Tree → Tree) → Tree → Tree}
+    (h1 : ∀ g f, (∀ r, EvalsTo g r (f r)) → EvalsTo h g (c g f))
+    (h2 : ∀ g f, (∀ r, EvalsTo g r (f r)) → ∀ fr, EvalsTo (c g f) fr (m g f fr))
+    (k1 : ∀ g f, (∀ r, EvalsTo g r (f r)) → EvalsTo k g (d g f))
+    (k2 : ∀ g f, (∀ r, EvalsTo g r (f r)) → ∀ fr, EvalsTo (d g f) fr (n g f fr))
+    (step : ∀ a b f g, GoLe f g → ∀ fr, m a f fr = Tree.leaf → n b g fr = Tree.leaf) : StackLe h k := by
+  intro T v pf ok
+  have hm := (check_eff_eval h1 h2 ok).symm
+  have hn := eff_engine_mono h k c d m n step pf _ hm
+  unfold tTrue; rw [← hn]
+  exact check_eff_run k1 k2 T v pf
+
 theorem stack_monotone_proved :
-    (∀ T v pf,
-      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_PURE T v pf tTrue →
-      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_BASE T v pf tTrue) ∧
-    (∀ T v pf,
-      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_BASE T v pf tTrue →
-      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_IND T v pf tTrue) ∧
-    (∀ T v pf,
-      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_IND T v pf tTrue →
-      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_FULL T v pf tTrue) := by
-  refine ⟨?_, ?_, ?_⟩
-  · intro T v pf h
-    have hm := (check_eff_eval H_PURE_l1 H_PURE_l2 h).symm
-    have hm2 := eff_engine_mono t_H_PURE t_H_BASE H_PURE_c1 H_BASE_c1 H_PURE_m H_BASE_m
-      H_PURE_le_H_BASE pf _ hm
-    unfold tTrue; rw [← hm2]
-    exact check_eff_run H_BASE_l1 H_BASE_l2 T v pf
-  · intro T v pf h
-    have hm := (check_eff_eval H_BASE_l1 H_BASE_l2 h).symm
-    have hm2 := eff_engine_mono t_H_BASE t_H_IND H_BASE_c1 H_IND_c1 H_BASE_m H_IND_m
-      H_BASE_le_H_IND pf _ hm
-    unfold tTrue; rw [← hm2]
-    exact check_eff_run H_IND_l1 H_IND_l2 T v pf
-  · intro T v pf h
-    have hm := (check_eff_eval H_IND_l1 H_IND_l2 h).symm
-    have hm2 := eff_engine_mono t_H_IND t_H_FULL H_IND_c1 H_FULL_c1 H_IND_m H_FULL_m
-      H_IND_le_H_FULL pf _ hm
-    unfold tTrue; rw [← hm2]
-    exact check_eff_run H_FULL_l1 H_FULL_l2 T v pf
+    StackLe KernelTree.t_H_PURE KernelTree.t_H_BASE ∧
+    StackLe KernelTree.t_H_BASE KernelTree.t_H_IND ∧
+    StackLe KernelTree.t_H_IND KernelTree.t_H_FULL ∧
+    StackLe KernelTree.t_H_BASE KernelTree.t_H_ELIM ∧
+    StackLe KernelTree.t_H_ELIM KernelTree.t_H_FULL :=
+  ⟨stack_le H_PURE_l1 H_PURE_l2 H_BASE_l1 H_BASE_l2 H_PURE_le_H_BASE,
+   stack_le H_BASE_l1 H_BASE_l2 H_IND_l1 H_IND_l2 H_BASE_le_H_IND,
+   stack_le H_IND_l1 H_IND_l2 H_FULL_l1 H_FULL_l2 H_IND_le_H_FULL,
+   stack_le H_BASE_l1 H_BASE_l2 H_ELIM_l1 H_ELIM_l2 H_BASE_le_H_ELIM,
+   stack_le H_ELIM_l1 H_ELIM_l2 H_FULL_l1 H_FULL_l2 H_ELIM_le_H_FULL⟩
 
 -- ================================================================
 -- 6. Module Entrypoint (`t_B = t_check_module_eff`)
@@ -359,16 +360,28 @@ theorem check_module_eff_sound_proved :
 -- 7. Complete `BSpec` Bundle + Axiom Audit
 -- ================================================================
 
+private theorem when_true {c a : Tree} (h : selT c a (Tree.stem Tree.leaf) = Tree.leaf) :
+    c = Tree.leaf ∧ a = Tree.leaf := by
+  rcases selT_cases h with ⟨hc, ha⟩ | ⟨_, hf⟩
+  · exact ⟨hc, ha⟩
+  · exact Tree.noConfusion hf
+
 private theorem module_handler_sound (row : Tree) : SoundHandler (module_handler_m row) := by
   have full : SoundHandler H_FULL_m :=
     dispatch_h_sound (proj := proj_pure_m) Ops_pure_step_sound
       (dispatch_h_sound (proj := proj_pi_m) Ops_pi_step_sound
         (dispatch_h_sound (proj := proj_univ_m) Ops_univ_step_sound
           (dispatch_h_sound (proj := proj_ind_m) Ops_ind_step_sound
-            (dispatch_h_sound (proj := proj_w_m) Ops_w_step_sound h_fail_sound))))
+            (dispatch_h_sound (proj := proj_w_m) (Ops_w_step_sound tTrue) h_fail_sound))))
   intro m n go goM ρ env goal op k lt ok h
-  rcases selT_cases h with ⟨_, hf⟩ | ⟨_, hf⟩
-  · exact Tree.noConfusion hf
+  rcases selT_cases h with ⟨_, hf⟩ | ⟨_, rest⟩
+  · exact full m n go goM ρ env goal op k lt ok hf
+  rcases selT_cases rest with ⟨_, hw⟩ | ⟨_, other⟩
+  · have step := (when_true hw).2
+    simp only [pair_fst_m, pair_snd_m, triT] at step
+    exact Ops_w_step_sound _ m n go goM ρ env goal _ k lt ok step
+  rcases selT_cases other with ⟨_, bad⟩ | ⟨_, hf⟩
+  · exact Tree.noConfusion bad
   · exact full m n go goM ρ env goal op k lt ok hf
 
 private theorem when_some {c a : Tree} (h : is_stem_m (selT c a Tree.leaf) = Tree.leaf) :
@@ -377,12 +390,6 @@ private theorem when_some {c a : Tree} (h : is_stem_m (selT c a Tree.leaf) = Tre
   cases c with
   | leaf => exact ⟨rfl, h, rfl⟩
   | stem | fork => exact Tree.noConfusion h
-
-private theorem when_true {c a : Tree} (h : selT c a (Tree.stem Tree.leaf) = Tree.leaf) :
-    c = Tree.leaf ∧ a = Tree.leaf := by
-  rcases selT_cases h with ⟨hc, ha⟩ | ⟨_, hf⟩
-  · exact ⟨hc, ha⟩
-  · exact Tree.noConfusion hf
 
 private theorem entry_at_ok {N : Nat} {es : Tree} (ok : EntriesOk N es) :
     ∀ i, is_stem_m (entry_at_m es i) = Tree.leaf →

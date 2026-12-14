@@ -1,0 +1,23 @@
+// Eliminator signatures specialize to a motive P. Put the input first so the
+// ordinary Pi rule can apply the checked recursor before it sees the branches.
+raw open use raw "../../core/primitives.disp"
+raw open use "../../core/kernel.disp"
+
+// Delay recursive calls until a branch demands the result.
+raw rec tree_rec := {x, leaf, stem, fork} =>
+	triage(leaf,
+		{c} => stem(c, {_} => tree_rec(c, leaf, stem, fork)),
+		{l, r} => fork(l, r, {_} => tree_rec(l, leaf, stem, fork), {_} => tree_rec(r, leaf, stem, fork)), x)
+
+raw rec w_rec := {w, step} => step(w.fst, w.snd, {p} => w_rec(w.snd(p), step))
+
+raw TreeRec := {P} =>
+	{x : Tree} -> P(t) ->
+	({c : Tree} -> (Unit -> P(c)) -> P(t(c))) ->
+	({l : Tree, r : Tree} -> (Unit -> P(l)) -> (Unit -> P(r)) -> P(t(l, r))) ->
+	P(x)
+
+raw WRec := {A, B, P} =>
+	{w : W(A, B)} ->
+	({a : A, f : B(a) -> W(A, B)} -> ({p : B(a)} -> P(f(p))) -> P(sup(a, f))) ->
+	P(w)

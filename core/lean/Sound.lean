@@ -922,7 +922,7 @@ theorem Ops_ind_step_sound : SoundHandler Ops_ind_step_m := by
 -- 7. Handler 5: `Ops.w_step`
 -- ================================================================
 
-theorem Ops_w_step_sound : SoundHandler Ops_w_step_m := by
+theorem Ops_w_step_sound (raw : Tree) : SoundHandler (fun go goM => Ops_w_step_m go goM raw) := by
   intro N0 N go goM ρ env goal op k hlt hgo h
   unfold Ops_w_step_m at h
   simp only [pair_fst_m, pair_snd_m, triT] at h
@@ -1038,7 +1038,7 @@ theorem Ops_w_step_sound : SoundHandler Ops_w_step_m := by
             · exact Tree.noConfusion hf
         -- IntroWRec (`is_fix_val vv`) or UnivW (`Ops.univ_of`)
         · rcases selT_cases hnotW with ⟨_, hWrec⟩ | ⟨_, huof⟩
-          · rcases selT_cases hWrec with ⟨hpi_p, hWrec2⟩ | ⟨_, hf⟩
+          · rcases selT_cases (selT_false_inv hWrec).2 with ⟨hpi_p, hWrec2⟩ | ⟨_, hf⟩
             · obtain ⟨af, haf⟩ := is_stem_inv hpi_p
               obtain ⟨va, vf, TA, TF, eaf, eT, hA, hF⟩ := Ty_wait_pair_sound hE haf hDT
               rw [haf, eaf] at hWrec2; simp only [pair_fst_m, pair_snd_m, triT] at hWrec2
@@ -1106,7 +1106,7 @@ theorem Ops_w_step_sound : SoundHandler Ops_w_step_m := by
     -- WOp.Unpack (1): SplitW
     rcases selT_cases h1 with ⟨_, hunp⟩ | ⟨_, h2⟩
     · intro M_T M_v hE hST hSv
-      rcases selT_cases hunp with ⟨hhit, hck⟩ | ⟨_, hf⟩
+      rcases selT_cases (selT_false_inv hunp).2 with ⟨hhit, hck⟩ | ⟨_, hf⟩
       · obtain ⟨ab, hab⟩ := is_stem_inv hhit
         obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE.facts hab
         obtain ⟨k0_v, A0, B0, tu, TA, TB, rfl, hk0, hA, hB, hw⟩ := layer_inv11 hlay ht
@@ -1145,7 +1145,7 @@ theorem Ops_w_step_sound : SoundHandler Ops_w_step_m := by
     rcases selT_cases h2 with ⟨_, happ⟩ | ⟨_, hf⟩
     · intro M_T M_v hE hST hSv
       -- AppWIH (`ENV_WREC`)
-      rcases selT_cases happ with ⟨hhit, hbody⟩ | ⟨_, hnotWRec⟩
+      rcases selT_cases (selT_false_inv happ).2 with ⟨hhit, hbody⟩ | ⟨_, hnotWRec⟩
       · obtain ⟨p, hp⟩ := is_stem_inv hhit
         obtain ⟨l, hlay, ht, hk, hpp⟩ := lookup_tagged_sat hE.facts hp
         obtain ⟨f_l, A_l, F_l, orig_l, B_l, _, _, _, _, _, _, rfl, _, _, _, _, _, _, _⟩ := layer_inv13 hlay ht
@@ -1322,229 +1322,66 @@ theorem validStack_lifted_sound {h : Tree} (hv : ValidStack h) :
     subst e
     exact ⟨h_w_c2 h0 c1 m, h_w_m h0 c1 m,
       h_w_l2 h0 c1 m hl1 hl2, h_w_l3 h0 c1 m hl1 hl2,
-      dispatch_h_sound Ops_w_step_sound hs⟩
+      dispatch_h_sound (Ops_w_step_sound tTrue) hs⟩
+  | @wData h0 h' _ hev ih =>
+    obtain ⟨c1, m, hl1, hl2, hs⟩ := ih
+    have e : h' = h_w_data_c1 h0 c1 m := evalsTo_det hev (h_w_data_l1 h0 c1 m hl1 hl2)
+    subst e
+    exact ⟨h_w_data_c2 h0 c1 m, h_w_data_m h0 c1 m,
+      h_w_data_l2 h0 c1 m hl1 hl2, h_w_data_l3 h0 c1 m hl1 hl2,
+      dispatch_h_sound (Ops_w_step_sound (Tree.stem Tree.leaf)) hs⟩
 
 -- ================================================================
--- 9. Stack Monotonicity (`H_PURE ⊆ H_BASE ⊆ H_IND ⊆ H_FULL`)
+-- 9. Stack monotonicity for induction and eliminators
 -- ================================================================
 
 def GoLe (f g : Tree → Tree) : Prop :=
   ∀ r, f r = Tree.leaf → g r = Tree.leaf
 
-theorem Ops_hyp_branch_mono {g1 g2 : Tree} {m1 m2 : Tree → Tree} (hle : GoLe m1 m2)
-    {ctx goal pf_br env0 steps m0 : Tree} :
-    Ops_hyp_branch_m g1 m1 ctx goal pf_br env0 steps m0 = Tree.leaf →
-    Ops_hyp_branch_m g2 m2 ctx goal pf_br env0 steps m0 = Tree.leaf := by
-  intro h; unfold Ops_hyp_branch_m at h ⊢
-  generalize m_steps_env_m env0 Tree.leaf steps m0 = m at h ⊢
-  rcases selT_cases h with ⟨hfk, h0⟩ | ⟨hfk, hck⟩
-  · rw [hfk]
-    rcases selT_cases h0 with ⟨h1, h2⟩ | ⟨h1, h2⟩
-    · rw [h1]; rcases selT_cases h2 with ⟨h3, _⟩ | ⟨h3, h4⟩
-      · rw [h3]; rfl
-      · rw [selT_ne h3]; exact hle _ h4
-    · rw [selT_ne h1]; rcases selT_cases h2 with ⟨h3, h4⟩ | ⟨h3, h4⟩
-      · rw [h3]; exact hle _ h4
-      · rw [selT_ne h3]; exact hle _ h4
-  · rw [selT_ne hfk]; exact hle _ hck
+private theorem branch_mono {c a b x y : Tree}
+    (yes : a = Tree.leaf → x = Tree.leaf) (no : b = Tree.leaf → y = Tree.leaf) :
+    selT c a b = Tree.leaf → selT c x y = Tree.leaf := by
+  cases c <;> assumption
 
-theorem Ops_univ_fam_mono {g1 g2 : Tree} {m1 m2 : Tree → Tree} (hle : GoLe m1 m2)
-    {ctx lvl A fam k : Tree} :
-    Ops_univ_fam_m g1 m1 ctx lvl A fam k = Tree.leaf →
-    Ops_univ_fam_m g2 m2 ctx lvl A fam k = Tree.leaf := by
-  intro h; unfold Ops_univ_fam_m at h ⊢
-  rcases selT_cases h with ⟨hfk, h0⟩ | ⟨_, hf⟩
-  · rw [hfk]; rcases selT_cases h0 with ⟨h1, h2⟩ | ⟨_, hf⟩
-    · rw [hle _ h1]
-      rcases selT_cases h2 with ⟨h3, h4⟩ | ⟨h3, h4⟩
-      · rw [h3]; exact hle _ h4
-      · rw [selT_ne h3]; exact hle _ h4
-    · exact Tree.noConfusion hf
-  · exact Tree.noConfusion hf
+private theorem and_mono {a b x y : Tree}
+    (left : a = Tree.leaf → x = Tree.leaf) (right : b = Tree.leaf → y = Tree.leaf)
+    (h : selT a b (Tree.stem Tree.leaf) = Tree.leaf) : selT x y (Tree.stem Tree.leaf) = Tree.leaf := by
+  obtain ⟨ha, hb⟩ := and_inv h
+  rw [left ha, right hb]; rfl
 
-theorem Ops_univ_of_mono {g1 g2 : Tree} {m1 m2 : Tree → Tree} (hle : GoLe m1 m2)
-    {ctx k hd tv vv : Tree} :
-    Ops_univ_of_m g1 m1 ctx k hd tv vv = Tree.leaf →
-    Ops_univ_of_m g2 m2 ctx k hd tv vv = Tree.leaf := by
-  intro h; unfold Ops_univ_of_m at h ⊢
-  rcases selT_cases h with ⟨h1, h2⟩ | ⟨_, hf⟩
-  · rw [h1]; rcases selT_cases h2 with ⟨h3, h4⟩ | ⟨_, hf⟩
-    · rw [h3]; exact Ops_univ_fam_mono (g2 := g2) hle h4
-    · exact Tree.noConfusion hf
-  · exact Tree.noConfusion hf
-
-theorem Ops_fn_call_mono {g1 g2 : Tree} {m1 m2 : Tree → Tree} (hle : GoLe m1 m2)
-    {ctx goal f A fam x steps pf_x k : Tree} :
-    Ops_fn_call_m g1 m1 ctx goal f A fam x steps pf_x k = Tree.leaf →
-    Ops_fn_call_m g2 m2 ctx goal f A fam x steps pf_x k = Tree.leaf := by
-  intro h; unfold Ops_fn_call_m at h ⊢
-  rcases selT_cases h with ⟨hwf, h1⟩ | ⟨_, hf⟩
-  · rw [hwf]; rcases selT_cases h1 with ⟨hgoX, h2⟩ | ⟨_, hf⟩
-    · rw [hle _ hgoX]; rcases selT_cases h2 with ⟨hs, hck⟩ | ⟨_, hf⟩
-      · rw [hs]; exact hle _ hck
-      · exact Tree.noConfusion hf
-    · exact Tree.noConfusion hf
-  · exact Tree.noConfusion hf
+-- A proof step can branch on its input and conjoin successes from its continuation.
+local macro "mono_step " h:ident : tactic => `(tactic|
+  repeat' first
+    | exact id
+    | exact $h _
+    | apply branch_mono
+    | apply and_mono
+    | intro bad; exact Tree.noConfusion bad)
 
 theorem Ops_pure_step_mono {g1 g2 : Tree} {m1 m2 : Tree → Tree} (hle : GoLe m1 m2) (fr : Tree) :
     Ops_pure_step_m g1 m1 fr = Tree.leaf → Ops_pure_step_m g2 m2 fr = Tree.leaf := by
-  intro h; unfold Ops_pure_step_m at h ⊢
-  rcases selT_cases h with ⟨hfk, h0⟩ | ⟨_, hf⟩
-  · rw [hfk]
-    -- Check (0)
-    rcases selT_cases h0 with ⟨t0, hr⟩ | ⟨t0, h1⟩
-    · rw [t0]; rcases selT_cases hr with ⟨hdg, hb⟩ | ⟨_, hf⟩
-      · rw [hdg]; rcases selT_cases hb with ⟨hEq, hr1⟩ | ⟨hEq, hb1⟩
-        · rw [hEq]; exact hr1
-        · rw [selT_ne hEq]; rcases selT_cases hb1 with ⟨hSig, hr2⟩ | ⟨hSig, hb2⟩
-          · rw [hSig]; rcases selT_cases hr2 with ⟨hvf, hr2b⟩ | ⟨_, hf⟩
-            · rw [hvf]; rcases selT_cases hr2b with ⟨hfk_k, hr3⟩ | ⟨_, hf⟩
-              · rw [hfk_k]; obtain ⟨c1, c2⟩ := and_inv hr3
-                rw [hle _ c1, hle _ c2]; rfl
-              · exact Tree.noConfusion hf
-            · exact Tree.noConfusion hf
-          · rw [selT_ne hSig]; exact hb2
-      · exact Tree.noConfusion hf
-    -- Unpack (1)
-    rw [selT_ne t0]; rcases selT_cases h1 with ⟨t2, hr⟩ | ⟨t2, h2⟩
-    · rw [t2]; rcases selT_cases hr with ⟨hsig, hb⟩ | ⟨hsig, hr2⟩
-      · rw [hsig]; exact hle _ hb
-      · rw [selT_ne hsig]; rcases selT_cases hr2 with ⟨hsnd, hb⟩ | ⟨_, hf⟩
-        · rw [hsnd]; rcases selT_cases hb with ⟨hev, hck⟩ | ⟨_, hf⟩
-          · rw [hev]; exact hle _ hck
-          · exact Tree.noConfusion hf
-        · exact Tree.noConfusion hf
-    -- StepHyp (2)
-    rw [selT_ne t2]; rcases selT_cases h2 with ⟨t3, hr⟩ | ⟨t3, h3⟩
-    · rw [t3]; rcases selT_cases hr with ⟨hhp, hb⟩ | ⟨_, hf⟩
-      · rw [hhp]; rcases selT_cases hb with ⟨hfk2, hb1⟩ | ⟨_, hf⟩
-        · rw [hfk2]; rcases selT_cases hb1 with ⟨hd, hb2⟩ | ⟨hd, hb2⟩
-          · rw [hd]; exact hb2
-          · rw [selT_ne hd]; rcases selT_cases hb2 with ⟨hst, hb3⟩ | ⟨_, hf⟩
-            · rw [hst]; rcases selT_cases hb3 with ⟨hnil, hb4⟩ | ⟨hnil, hb4⟩
-              · rw [hnil]; exact hle _ hb4
-              · rw [selT_ne hnil]; rcases selT_cases hb4 with ⟨hfk_st, hb5⟩ | ⟨_, hf⟩
-                · rw [hfk_st]; rcases selT_cases hb5 with ⟨hfres, hb6⟩ | ⟨_, hf⟩
-                  · rw [hfres]; rcases selT_cases hb6 with ⟨hcs, hb6b⟩ | ⟨_, hf⟩
-                    · rw [hcs]; rcases selT_cases hb6b with ⟨hfk_k, hb7⟩ | ⟨_, hf⟩
-                      · rw [hfk_k]; obtain ⟨b1, b2⟩ := and_inv hb7
-                        rw [Ops_hyp_branch_mono (g2 := g2) hle b1, Ops_hyp_branch_mono (g2 := g2) hle b2]; rfl
-                      · exact Tree.noConfusion hf
-                    · exact Tree.noConfusion hf
-                  · exact Tree.noConfusion hf
-                · exact Tree.noConfusion hf
-            · exact Tree.noConfusion hf
-        · exact Tree.noConfusion hf
-      · exact Tree.noConfusion hf
-    -- Split (3)
-    rw [selT_ne t3]; rcases selT_cases h3 with ⟨t4, hr⟩ | ⟨t4, h4⟩
-    · rw [t4]; rcases selT_cases hr with ⟨hnat, hr1⟩ | ⟨_, hf⟩
-      · rw [hnat]; rcases selT_cases hr1 with ⟨hlt, hr2⟩ | ⟨_, hf⟩
-        · rw [hlt]; rcases selT_cases hr2 with ⟨hop, hr2a⟩ | ⟨_, hf⟩
-          · rw [hop]; rcases selT_cases hr2a with ⟨hfk1, hr2b⟩ | ⟨_, hf⟩
-            · rw [hfk1]; rcases selT_cases hr2b with ⟨hfk2, hr3⟩ | ⟨_, hf⟩
-              · rw [hfk2]; obtain ⟨c0, c12⟩ := and_inv hr3; obtain ⟨c1, c2⟩ := and_inv c12
-                rw [hle _ c0, hle _ c1, hle _ c2]; rfl
-              · exact Tree.noConfusion hf
-            · exact Tree.noConfusion hf
-          · exact Tree.noConfusion hf
-        · exact Tree.noConfusion hf
-      · exact Tree.noConfusion hf
-    -- SplitEq (4)
-    rw [selT_ne t4]; rcases selT_cases h4 with ⟨t5, hr⟩ | ⟨t5, h5⟩
-    · rw [t5]; rcases selT_cases hr with ⟨ha1, hr1⟩ | ⟨_, hf⟩
-      · rw [ha1]; rcases selT_cases hr1 with ⟨hb1, hr1b⟩ | ⟨_, hf⟩
-        · rw [hb1]; rcases selT_cases hr1b with ⟨hfk_k, hr2⟩ | ⟨_, hf⟩
-          · rw [hfk_k]; rcases selT_cases hr2 with ⟨ha2, hr3⟩ | ⟨_, hf⟩
-            · rw [ha2]; rcases selT_cases hr3 with ⟨hb2, hr4⟩ | ⟨_, hf⟩
-              · rw [hb2]; obtain ⟨c1, c2⟩ := and_inv hr4
-                rw [hle _ c1, hle _ c2]; rfl
-              · exact Tree.noConfusion hf
-            · exact Tree.noConfusion hf
-          · exact Tree.noConfusion hf
-        · exact Tree.noConfusion hf
-      · exact Tree.noConfusion hf
-    -- Cut (5)
-    rw [selT_ne t5]; rcases selT_cases h5 with ⟨t6, hr⟩ | ⟨t6, h6⟩
-    · rw [t6]; rcases selT_cases hr with ⟨hgoC, hck⟩ | ⟨_, hf⟩
-      · rw [hle _ hgoC]; exact hle _ hck
-      · exact Tree.noConfusion hf
-    -- StepGoal (6)
-    rw [selT_ne t6]; rcases selT_cases h6 with ⟨t7, hr⟩ | ⟨_, hf⟩
-    · rw [t7]; exact hle _ hr
-    · exact Tree.noConfusion hf
-  · exact Tree.noConfusion hf
+  unfold Ops_pure_step_m Ops_hyp_branch_m
+  mono_step hle
 
 theorem Ops_univ_step_mono {g1 g2 : Tree} {m1 m2 : Tree → Tree} (hle : GoLe m1 m2) (fr : Tree) :
     Ops_univ_step_m g1 m1 fr = Tree.leaf → Ops_univ_step_m g2 m2 fr = Tree.leaf := by
-  intro h; unfold Ops_univ_step_m at h ⊢
-  rcases selT_cases h with ⟨hchk, h0⟩ | ⟨_, hf⟩
-  · rw [hchk]; rcases selT_cases h0 with ⟨hdg, h1⟩ | ⟨_, hf⟩
-    · rw [hdg]; rcases selT_cases h1 with ⟨habs, hr⟩ | ⟨habs, h2⟩
-      · rw [habs]; exact hr
-      · rw [selT_ne habs]; rcases selT_cases h2 with ⟨hu, h3⟩ | ⟨_, hf⟩
-        · rw [hu]; rcases selT_cases h3 with ⟨hlu, hr⟩ | ⟨hlu, h4⟩
-          · rw [hlu]; exact hr
-          · rw [selT_ne hlu]; rcases selT_cases h4 with ⟨heq, hr⟩ | ⟨heq, h5⟩
-            · rw [heq]; exact hr
-            · rw [selT_ne heq]; rcases selT_cases h5 with ⟨hsig, hr⟩ | ⟨hsig, h6⟩
-              · rw [hsig]; exact Ops_univ_fam_mono (g2 := g2) hle hr
-              · rw [selT_ne hsig]; exact h6
-        · exact Tree.noConfusion hf
-    · exact Tree.noConfusion hf
-  · exact Tree.noConfusion hf
+  unfold Ops_univ_step_m Ops_univ_fam_m
+  mono_step hle
 
 theorem Ops_pi_step_mono {g1 g2 : Tree} {m1 m2 : Tree → Tree} (hle : GoLe m1 m2) (fr : Tree) :
     Ops_pi_step_m g1 m1 fr = Tree.leaf → Ops_pi_step_m g2 m2 fr = Tree.leaf := by
-  intro h; unfold Ops_pi_step_m at h ⊢
-  rcases selT_cases h with ⟨hfk, h0⟩ | ⟨_, hf⟩
-  · rw [hfk]; rcases selT_cases h0 with ⟨t0, hr⟩ | ⟨t0, h1⟩
-    · rw [t0]; rcases selT_cases hr with ⟨hdg, hb⟩ | ⟨_, hf⟩
-      · rw [hdg]; rcases selT_cases hb with ⟨hpi, hck⟩ | ⟨hpi, huof⟩
-        · rw [hpi]; exact hle _ hck
-        · rw [selT_ne hpi]; exact Ops_univ_of_mono (g2 := g2) hle huof
-      · exact Tree.noConfusion hf
-    · rw [selT_ne t0]; rcases selT_cases h1 with ⟨t1, hr⟩ | ⟨_, hf⟩
-      · rw [t1]; rcases selT_cases hr with ⟨hhit, hcf⟩ | ⟨_, hf⟩
-        · rw [hhit]; exact Ops_fn_call_mono (g2 := g2) hle hcf
-        · exact Tree.noConfusion hf
-      · exact Tree.noConfusion hf
-  · exact Tree.noConfusion hf
+  unfold Ops_pi_step_m Ops_fn_call_m Ops_univ_of_m Ops_univ_fam_m
+  mono_step hle
 
 theorem Ops_ind_step_mono {g1 g2 : Tree} {m1 m2 : Tree → Tree} (hle : GoLe m1 m2) (fr : Tree) :
     Ops_ind_step_m g1 m1 fr = Tree.leaf → Ops_ind_step_m g2 m2 fr = Tree.leaf := by
-  intro h; unfold Ops_ind_step_m at h ⊢
-  rcases selT_cases h with ⟨hfk, h0⟩ | ⟨_, hf⟩
-  · rw [hfk]; rcases selT_cases h0 with ⟨t0, hr⟩ | ⟨t0, h1⟩
-    · rw [t0]; rcases selT_cases hr with ⟨hdg, hb⟩ | ⟨_, hf⟩
-      · rw [hdg]; rcases selT_cases hb with ⟨hfix, hb1⟩ | ⟨_, hf⟩
-        · rw [hfix]; rcases selT_cases hb1 with ⟨hpi, hck⟩ | ⟨_, hf⟩
-          · rw [hpi]; exact hle _ hck
-          · exact Tree.noConfusion hf
-        · exact Tree.noConfusion hf
-      · exact Tree.noConfusion hf
-    · rw [selT_ne t0]; rcases selT_cases h1 with ⟨t1, hr⟩ | ⟨t1, h2⟩
-      · rw [t1]; rcases selT_cases hr with ⟨hhit, hb1⟩ | ⟨_, hf⟩
-        · rw [hhit]; rcases selT_cases hb1 with ⟨hwf, hb2⟩ | ⟨_, hf⟩
-          · rw [hwf]; rcases selT_cases hb2 with ⟨hsub, hcf⟩ | ⟨_, hf⟩
-            · rw [hsub]; exact Ops_fn_call_mono (g2 := g2) hle hcf
-            · exact Tree.noConfusion hf
-          · exact Tree.noConfusion hf
-        · exact Tree.noConfusion hf
-      · rw [selT_ne t1]; rcases selT_cases h2 with ⟨t2, hr⟩ | ⟨_, hf⟩
-        · rw [t2]; rcases selT_cases hr with ⟨hdg, hb1⟩ | ⟨_, hf⟩
-          · rw [hdg]; rcases selT_cases hb1 with ⟨hpi, hb2⟩ | ⟨_, hf⟩
-            · rw [hpi]; rcases selT_cases hb2 with ⟨hrec, hb3⟩ | ⟨_, hf⟩
-              · rw [hrec]; rcases selT_cases hb3 with ⟨hev, hb4⟩ | ⟨_, hf⟩
-                · rw [hev]; rcases selT_cases hb4 with ⟨hceq, hck⟩ | ⟨_, hf⟩
-                  · rw [hceq]; exact hle _ hck
-                  · exact Tree.noConfusion hf
-                · exact Tree.noConfusion hf
-              · exact Tree.noConfusion hf
-            · exact Tree.noConfusion hf
-          · exact Tree.noConfusion hf
-        · exact Tree.noConfusion hf
-  · exact Tree.noConfusion hf
+  unfold Ops_ind_step_m Ops_fn_call_m
+  mono_step hle
+
+private theorem w_data_mono {g1 g2 : Tree} {m1 m2 : Tree → Tree} (hle : GoLe m1 m2) (fr : Tree) :
+    Ops_w_step_m g1 m1 (Tree.stem Tree.leaf) fr = Tree.leaf → Ops_w_step_m g2 m2 tTrue fr = Tree.leaf := by
+  unfold Ops_w_step_m Ops_univ_of_m Ops_univ_fam_m
+  mono_step hle
 
 theorem proof_child_mono {k g1 g2 g3 g4 : Tree} {a b c d : Tree → Tree}
     (h1 : GoLe a b) (h2 : GoLe c d) :
@@ -1579,40 +1416,63 @@ theorem eff_engine_mono (h1 h2 : Tree)
       · rw [el]; exact il _ h
       · rw [selT_ne el]; exact ir _ h
 
-theorem H_PURE_le_H_BASE (g1 g2 : Tree) (f1 f2 : Tree → Tree) (hle : GoLe f1 f2) (fr : Tree)
-    (h : H_PURE_m g1 f1 fr = Tree.leaf) : H_BASE_m g2 f2 fr = Tree.leaf := by
-  unfold H_PURE_m at h; unfold H_BASE_m
-  rcases selT_cases h with ⟨hc, h1⟩ | ⟨_, hf⟩
-  · rw [hc]; exact Ops_pure_step_mono hle _ h1
-  · exact Tree.noConfusion hf
+private theorem w_not_ind {op : Tree} (hw : is_stem_m (proj_w_m op) = Tree.leaf) :
+    is_stem_m (proj_ind_m op) ≠ Tree.leaf := by
+  obtain ⟨x, hx⟩ := is_stem_inv hw
+  unfold proj_w_m at hx
+  unfold proj_ind_m
+  rcases selT_cases hx with ⟨hf, h⟩ | ⟨_, bad⟩
+  · rw [hf]
+    rcases selT_cases h with ⟨he, _⟩ | ⟨_, h⟩
+    · rw [tree_eq_inv _ _ he]; exact fun e => Tree.noConfusion e
+    rcases selT_cases h with ⟨he, _⟩ | ⟨_, h⟩
+    · rw [tree_eq_inv _ _ he]; exact fun e => Tree.noConfusion e
+    rcases selT_cases h with ⟨he, _⟩ | ⟨_, bad⟩
+    · rw [tree_eq_inv _ _ he]; exact fun e => Tree.noConfusion e
+    · exact Tree.noConfusion bad
+  · exact Tree.noConfusion bad
 
-theorem H_BASE_le_H_IND (g1 g2 : Tree) (f1 f2 : Tree → Tree) (hle : GoLe f1 f2) (fr : Tree)
-    (h : H_BASE_m g1 f1 fr = Tree.leaf) : H_IND_m g2 f2 fr = Tree.leaf := by
-  unfold H_BASE_m at h; unfold H_IND_m
-  rcases selT_cases h with ⟨hc1, h1⟩ | ⟨hc1, h2⟩
-  · rw [hc1]; exact Ops_pure_step_mono hle _ h1
-  · rw [selT_ne hc1]
-    rcases selT_cases h2 with ⟨hc2, h3⟩ | ⟨hc2, h4⟩
-    · rw [hc2]; exact Ops_pi_step_mono hle _ h3
-    · rw [selT_ne hc2]
-      rcases selT_cases h4 with ⟨hc3, h5⟩ | ⟨_, hf⟩
-      · rw [hc3]; exact Ops_univ_step_mono hle _ h5
-      · exact Tree.noConfusion hf
+theorem H_PURE_le_H_BASE (g1 g2 : Tree) (f1 f2 : Tree → Tree) (hle : GoLe f1 f2) (fr : Tree) :
+    H_PURE_m g1 f1 fr = Tree.leaf → H_BASE_m g2 f2 fr = Tree.leaf := by
+  unfold H_PURE_m H_BASE_m
+  refine branch_mono (Ops_pure_step_mono hle _) ?_
+  intro bad; exact Tree.noConfusion bad
 
-theorem H_IND_le_H_FULL (g1 g2 : Tree) (f1 f2 : Tree → Tree) (hle : GoLe f1 f2) (fr : Tree)
-    (h : H_IND_m g1 f1 fr = Tree.leaf) : H_FULL_m g2 f2 fr = Tree.leaf := by
-  unfold H_IND_m at h; unfold H_FULL_m
-  rcases selT_cases h with ⟨hc1, h1⟩ | ⟨hc1, h2⟩
-  · rw [hc1]; exact Ops_pure_step_mono hle _ h1
-  · rw [selT_ne hc1]
-    rcases selT_cases h2 with ⟨hc2, h3⟩ | ⟨hc2, h4⟩
-    · rw [hc2]; exact Ops_pi_step_mono hle _ h3
-    · rw [selT_ne hc2]
-      rcases selT_cases h4 with ⟨hc3, h5⟩ | ⟨hc3, h6⟩
-      · rw [hc3]; exact Ops_univ_step_mono hle _ h5
-      · rw [selT_ne hc3]
-        rcases selT_cases h6 with ⟨hc4, h7⟩ | ⟨_, hf⟩
-        · rw [hc4]; exact Ops_ind_step_mono hle _ h7
-        · exact Tree.noConfusion hf
+theorem H_BASE_le_H_IND (g1 g2 : Tree) (f1 f2 : Tree → Tree) (hle : GoLe f1 f2) (fr : Tree) :
+    H_BASE_m g1 f1 fr = Tree.leaf → H_IND_m g2 f2 fr = Tree.leaf := by
+  unfold H_BASE_m H_IND_m
+  refine branch_mono (Ops_pure_step_mono hle _) ?_
+  refine branch_mono (Ops_pi_step_mono hle _) ?_
+  refine branch_mono (Ops_univ_step_mono hle _) ?_
+  intro bad; exact Tree.noConfusion bad
+
+theorem H_IND_le_H_FULL (g1 g2 : Tree) (f1 f2 : Tree → Tree) (hle : GoLe f1 f2) (fr : Tree) :
+    H_IND_m g1 f1 fr = Tree.leaf → H_FULL_m g2 f2 fr = Tree.leaf := by
+  unfold H_IND_m H_FULL_m
+  refine branch_mono (Ops_pure_step_mono hle _) ?_
+  refine branch_mono (Ops_pi_step_mono hle _) ?_
+  refine branch_mono (Ops_univ_step_mono hle _) ?_
+  refine branch_mono (Ops_ind_step_mono hle _) ?_
+  intro bad; exact Tree.noConfusion bad
+
+theorem H_BASE_le_H_ELIM (g1 g2 : Tree) (f1 f2 : Tree → Tree) (hle : GoLe f1 f2) (fr : Tree) :
+    H_BASE_m g1 f1 fr = Tree.leaf → H_ELIM_m g2 f2 fr = Tree.leaf := by
+  unfold H_BASE_m H_ELIM_m
+  refine branch_mono (Ops_pure_step_mono hle _) ?_
+  refine branch_mono (Ops_pi_step_mono hle _) ?_
+  refine branch_mono (Ops_univ_step_mono hle _) ?_
+  intro bad; exact Tree.noConfusion bad
+
+theorem H_ELIM_le_H_FULL (g1 g2 : Tree) (f1 f2 : Tree → Tree) (hle : GoLe f1 f2) (fr : Tree) :
+    H_ELIM_m g1 f1 fr = Tree.leaf → H_FULL_m g2 f2 fr = Tree.leaf := by
+  unfold H_ELIM_m H_FULL_m
+  refine branch_mono (Ops_pure_step_mono hle _) ?_
+  refine branch_mono (Ops_pi_step_mono hle _) ?_
+  refine branch_mono (Ops_univ_step_mono hle _) ?_
+  intro h
+  rcases selT_cases h with ⟨hw, h⟩ | ⟨_, bad⟩
+  · rw [selT_ne (w_not_ind hw), hw]
+    exact w_data_mono hle _ h
+  · exact Tree.noConfusion bad
 
 end DispCore

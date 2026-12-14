@@ -13,8 +13,14 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parent
 SOURCES = ["primitives", "eff", "sym_machine", "kernel"]
 LABEL = "core/{primitives,eff,sym_machine,kernel}.disp"
-HANDLERS = ["h_fail", "h_pure", "h_pi", "h_univ", "h_ind", "h_w"]
-STACKS = {"H_PURE": 1, "H_BASE": 3, "H_IND": 4, "H_FULL": 5}
+HANDLERS = ["h_fail", "h_pure", "h_pi", "h_univ", "h_ind", "h_w", "h_w_data"]
+STACKS = {
+    "H_PURE": ["h_pure"],
+    "H_BASE": ["h_pure", "h_pi", "h_univ"],
+    "H_IND": ["h_pure", "h_pi", "h_univ", "h_ind"],
+    "H_ELIM": ["h_pure", "h_pi", "h_univ", "h_w_data"],
+    "H_FULL": ["h_pure", "h_pi", "h_univ", "h_ind", "h_w"],
+}
 
 
 def sha(s):
@@ -189,8 +195,8 @@ class Export:
         else:
             files = [f"core/{s}.disp" for s in SOURCES]
             handlers = {k: hashes[k] for k in HANDLERS if k in hashes}
-            stacks = {k: dict(sha256=hashes[k], handlers=HANDLERS[1:n+1] + ["h_fail"])
-                      for k, n in STACKS.items() if k in hashes}
+            stacks = {k: dict(sha256=hashes[k], handlers=layers + ["h_fail"])
+                      for k, layers in STACKS.items() if k in hashes}
             obj = dict(schemaVersion=2, source=files[-1], sources=files, primitives=files[0],
                        root=self.target, rootSha256=self.root.key, handlers=handlers, stacks=stacks,
                        uniqueNodes=self.unique, sharedDagBindings=self.shared, exportedDefs=len(hashes), defs=hashes)

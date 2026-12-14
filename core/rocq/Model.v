@@ -1443,72 +1443,125 @@ Proof.
         assumption.
 Qed.
 
+(* Any verified continuation can discharge an unrecognized assumption. *)
+Definition SoundAssume (learn : Tree -> Tree) : Prop :=
+  forall {rho M env tv vv a T}, EnvSat rho M env -> Den rho vv a -> Den rho tv T ->
+    BUp (S M) T a -> EnvSat rho M (learn (TFork env (TFork tv vv))).
+
+Lemma assume_pred_sound : SoundAssume Assume_pred_m.
+Proof.
+  intros rho M env tv vv a T hE hvv hT hB.
+  unfold Assume_pred_m. cbn [pair_fst_m pair_snd_m triT].
+  sel_goal hps; [| exact hE].
+  pose proof (Ty_is_pred_sound hps hT) as hpred.
+  pose proof (BUp_upK _ _ _ hB) as hUp. rewrite (tyKind_pred T hpred) in hUp. simpl in hUp.
+  sel_goal hk1.
+  - destruct (and_inv hk1) as [hk hfls]. destruct (v_k_shaped_sound hk hT) as [w [-> hw]].
+    apply tree_eq_inv in hfls. rewrite hfls in hw. pose proof (den_conc_inv hw) as ->.
+    exfalso. exact (K_eval_false_absurd hUp).
+  - sel_goal hk2; [exact hE |].
+    exact (envSat_push_pred hE (LSPred _ _ hvv hT hUp)).
+Qed.
+
+Lemma assume_eq_sound {go : Tree -> Tree} (h : SoundAssume go) :
+  SoundAssume (Assume_eq_m TLeaf go).
+Proof.
+  intros rho M env tv vv a T hE hvv hT hB.
+  unfold Assume_eq_m. cbn [pair_fst_m pair_snd_m triT].
+  sel_goal hwe; [| exact (@h _ _ _ _ _ _ _ hE hvv hT hB)].
+  destruct (is_stem_inv hwe) as [p hp'].
+  destruct (Ty_wait_pair_sound hE hp' hT) as [va [vb [ta [tb [ep [-> [hda hdb]]]]]]].
+  rewrite hp', ep. simpl.
+  pose proof (BUp_upK _ _ _ hB) as hUp.
+  change (UpK (BLo M) (BUp M) (tyKind (tEq ta tb)) a) in hUp.
+  rewrite tyKind_eq in hUp. simpl in hUp. destruct hUp as [-> ->].
+  pose proof (assume_eq_pair_sound hE hda hdb) as hE1.
+  sel_goal hsym2; [| exact hE1].
+  destruct (v_is_sym_inv hsym2) as [u ->].
+  exact (envSat_push_subst hE1 (LSSubst _ _ (den_sym_inv hvv) (DConc _ _))).
+Qed.
+
+Lemma assume_sigma_sound {go : Tree -> Tree} (h : SoundAssume go) :
+  SoundAssume (Assume_sigma_m TLeaf go).
+Proof.
+  intros rho M env tv vv a T hE hvv hT hB.
+  unfold Assume_sigma_m. cbn [pair_fst_m pair_snd_m triT].
+  sel_goal hws; [| exact (@h _ _ _ _ _ _ _ hE hvv hT hB)].
+  destruct (is_stem_inv hws) as [p hp'].
+  destruct (Ty_wait_pair_sound hE hp' hT) as [va [vf [TA [TF [ep [-> [hA hF]]]]]]].
+  rewrite hp', ep. simpl.
+  pose proof (BUp_upK _ _ _ hB) as hUp.
+  change (UpK (BLo M) (BUp M) (tyKind (tSigma TA TF)) a) in hUp.
+  rewrite tyKind_sigma in hUp. simpl in hUp.
+  exact (envSat_push_facts hE (LSSigma _ _ hvv hA hF hUp)).
+Qed.
+
+Lemma assume_pi_sound {go : Tree -> Tree} (h : SoundAssume go) :
+  SoundAssume (Assume_pi_m TLeaf go).
+Proof.
+  intros rho M env tv vv a T hE hvv hT hB.
+  unfold Assume_pi_m. cbn [pair_fst_m pair_snd_m triT].
+  sel_goal hwp; [| exact (@h _ _ _ _ _ _ _ hE hvv hT hB)].
+  destruct (is_stem_inv hwp) as [p hp'].
+  destruct (Ty_wait_pair_sound hE hp' hT) as [va [vf [TA [TF [ep [-> [hA hF]]]]]]].
+  rewrite hp', ep. simpl.
+  pose proof (BUp_upK _ _ _ hB) as hUp.
+  change (UpK (BLo M) (BUp M) (tyKind (tPi TA TF)) a) in hUp.
+  rewrite tyKind_pi in hUp. simpl in hUp.
+  exact (envSat_push_facts hE (LSPi _ _ hvv hA hF hUp)).
+Qed.
+
+Lemma assume_univ_sound {go : Tree -> Tree} (h : SoundAssume go) :
+  SoundAssume (Assume_univ_m TLeaf go).
+Proof.
+  intros rho M env tv vv a T hE hvv hT hB.
+  unfold Assume_univ_m. cbn [pair_fst_m pair_snd_m triT].
+  sel_goal hsym.
+  - destruct (v_is_sym_inv hsym) as [X ->].
+    sel_goal hsym2; [| exact (@h _ _ _ _ _ _ _ hE hvv hT hB)].
+    destruct (v_is_sym_inv hsym2) as [u ->].
+    sel_goal hlu; [| exact (@h _ _ _ _ _ _ _ hE hvv hT hB)].
+    exact (envSat_push_facts hE (LSAbs _ _ (den_sym_inv hvv) (den_sym_inv hT) (BUp_le M (S M) (le_S _ _ (le_n M)) _ _ hB))).
+  - sel_goal hwu; [| exact (@h _ _ _ _ _ _ _ hE hvv hT hB)].
+    destruct (is_stem_inv hwu) as [kv hkv].
+    destruct (Ty_univ_level_sound hE hkv hT) as [k [-> ->]].
+    rewrite hkv. simpl.
+    pose proof (BUp_upK _ _ _ hB) as hUp.
+    change (UpK (BLo M) (BUp M) (tyKind (tUniv k)) a) in hUp.
+    rewrite tyKind_univ in hUp.
+    exact (envSat_push_facts hE (LSUniv _ _ hvv hUp)).
+Qed.
+
+Lemma assume_w_sound {go : Tree -> Tree} (h : SoundAssume go) :
+  SoundAssume (Assume_w_m TLeaf go).
+Proof.
+  intros rho M env tv vv a T hE hvv hT hB.
+  unfold Assume_w_m. cbn [pair_fst_m pair_snd_m triT].
+  sel_goal hww; [| exact (@h _ _ _ _ _ _ _ hE hvv hT hB)].
+  destruct (is_stem_inv hww) as [p hp'].
+  destruct (Ty_wait_pair_sound hE hp' hT) as [va [vb [TA [TB [ep [-> [hA hB']]]]]]].
+  rewrite hp', ep. simpl.
+  pose proof (BUp_upK _ _ _ hB) as hUp.
+  change (UpK (BLo M) (BUp M) (tyKind (tW TA TB)) a) in hUp.
+  rewrite tyKind_w in hUp. simpl in hUp.
+  exact (envSat_push_facts hE (LSW _ _ hvv hA hB' hUp)).
+Qed.
+
+Lemma assume_run_sound {go : Tree -> Tree} (h : SoundAssume go)
+  {rho M env tv vv a T} (hE : EnvSat rho M env) (hv : Den rho vv a) (ht : Den rho tv T)
+  (hb : BUp (S M) T a) : EnvSat rho M (Assume_run_m env tv vv TLeaf go).
+Proof.
+  exact (@assume_pi_sound _ (assume_eq_sound (assume_sigma_sound (assume_univ_sound (assume_w_sound h))))
+    _ _ _ _ _ _ _ hE hv ht hb).
+Qed.
+
 Lemma Ty_assume_val_sound {rho : list Tree} {M : nat} {env tv vv a T : Tree}
   (hE : EnvSat rho M env) (hvv : Den rho vv a) (hT : Den rho tv T)
   (hB : BUp (S M) T a) : EnvSat rho M (Ty_assume_val_m env tv vv).
 Proof.
   unfold Ty_assume_val_m.
   sel_goal hp; [exact hE |].
-  pose proof (resolve_env_sound hE hT) as hT'.
-  generalize dependent (resolve_head_m (pair_fst_m (pair_snd_m env)) tv). intros tv' hT'.
-  sel_goal hsym.
-  - destruct (v_is_sym_inv hsym) as [X ->].
-    sel_goal hsym2; [| exact hE].
-    destruct (v_is_sym_inv hsym2) as [u ->].
-    sel_goal hlu; [| exact hE].
-    exact (envSat_push_facts hE (LSAbs _ _ (den_sym_inv hvv) (den_sym_inv hT') (BUp_le M (S M) (le_S _ _ (le_n M)) _ _ hB))).
-  - sel_goal hwe.
-    + destruct (is_stem_inv hwe) as [p hp'].
-      destruct (Ty_wait_pair_sound hE hp' hT') as [va [vb [ta [tb [ep [-> [hda hdb]]]]]]].
-      rewrite hp', ep. simpl.
-      pose proof (BUp_upK _ _ _ hB) as hUp.
-      change (UpK (BLo M) (BUp M) (tyKind (tEq ta tb)) a) in hUp.
-      rewrite tyKind_eq in hUp. simpl in hUp. destruct hUp as [-> ->].
-      pose proof (assume_eq_pair_sound hE hda hdb) as hE1.
-      sel_goal hsym2; [| exact hE1].
-      destruct (v_is_sym_inv hsym2) as [u ->].
-      exact (envSat_push_subst hE1 (LSSubst _ _ (den_sym_inv hvv) (DConc _ _))).
-    + sel_goal hws.
-      * destruct (is_stem_inv hws) as [p hp'].
-        destruct (Ty_wait_pair_sound hE hp' hT') as [va [vf [TA [TF [ep [-> [hA hF]]]]]]].
-        rewrite hp', ep. simpl.
-        pose proof (BUp_upK _ _ _ hB) as hUp.
-        change (UpK (BLo M) (BUp M) (tyKind (tSigma TA TF)) a) in hUp.
-        rewrite tyKind_sigma in hUp. simpl in hUp.
-        exact (envSat_push_facts hE (LSSigma _ _ hvv hA hF hUp)).
-      * sel_goal hwp.
-        -- destruct (is_stem_inv hwp) as [p hp'].
-           destruct (Ty_wait_pair_sound hE hp' hT') as [va [vf [TA [TF [ep [-> [hA hF]]]]]]].
-           rewrite hp', ep. simpl.
-           pose proof (BUp_upK _ _ _ hB) as hUp.
-           change (UpK (BLo M) (BUp M) (tyKind (tPi TA TF)) a) in hUp.
-           rewrite tyKind_pi in hUp. simpl in hUp.
-           exact (envSat_push_facts hE (LSPi _ _ hvv hA hF hUp)).
-        -- sel_goal hwu.
-           ++ destruct (is_stem_inv hwu) as [kv hkv].
-              destruct (Ty_univ_level_sound hE hkv hT') as [k [-> ->]].
-              rewrite hkv. simpl.
-              pose proof (BUp_upK _ _ _ hB) as hUp.
-              change (UpK (BLo M) (BUp M) (tyKind (tUniv k)) a) in hUp.
-              rewrite tyKind_univ in hUp.
-              exact (envSat_push_facts hE (LSUniv _ _ hvv hUp)).
-           ++ sel_goal hww.
-              ** destruct (is_stem_inv hww) as [p hp'].
-                 destruct (Ty_wait_pair_sound hE hp' hT') as [va [vb [TA [TB [ep [-> [hA hB']]]]]]].
-                 rewrite hp', ep. simpl.
-                 pose proof (BUp_upK _ _ _ hB) as hUp.
-                 change (UpK (BLo M) (BUp M) (tyKind (tW TA TB)) a) in hUp.
-                 rewrite tyKind_w in hUp. simpl in hUp.
-                 exact (envSat_push_facts hE (LSW _ _ hvv hA hB' hUp)).
-              ** sel_goal hps; [| exact hE].
-                 pose proof (Ty_is_pred_sound hps hT') as hpred.
-                 pose proof (BUp_upK _ _ _ hB) as hUp. rewrite (tyKind_pred T hpred) in hUp. simpl in hUp.
-                 sel_goal hk1.
-                 --- destruct (and_inv hk1) as [hk hfls]. destruct (v_k_shaped_sound hk hT') as [w [-> hw]].
-                     apply tree_eq_inv in hfls. rewrite hfls in hw. pose proof (den_conc_inv hw) as ->.
-                     exfalso. exact (K_eval_false_absurd hUp).
-                 --- sel_goal hk2; [exact hE |].
-                     exact (envSat_push_pred hE (LSPred _ _ hvv hT' hUp)).
+  exact (assume_run_sound assume_pred_sound hE hvv (resolve_env_sound hE hT) hB).
 Qed.
 
 Lemma Ty_assume_sound {rho : list Tree} {M : nat} {env tv u a T : Tree}
