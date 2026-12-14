@@ -1,0 +1,47 @@
+open use "../surface.disp"
+open use "cell.disp"
+open use "relations.disp"
+open use raw "../guards.disp"
+
+/// A pair of witnesses and their common point survive horizontal substitution.
+let R := {_a, _b} => Bool
+let RR := RelJoin(Bool, Bool, Bool, R, R)
+let id := {x} => x
+let p : RelCell(Bool, Bool, Bool, Bool, R, R, id, not) := {_a, _b, r} => not(r)
+let q : RelCell(Bool, Bool, Bool, Bool, R, R, not, id) := {_a, _b, r} => r
+let row := RelRow(Bool, Bool, Bool, Bool, Bool, Bool, R, R, R, R, id, not, id, p, q)
+let w := pair(false, pair(false, true))
+test row(true, false, w) = pair(true, pair(true, true))
+let both : RelCell(Bool, Bool, Bool, Bool, RR, R, id, id) :=
+	{_a, _b, r} => r.snd.fst && r.snd.snd
+let pasted := RelPaste(Bool, Bool, Bool, Bool, Bool, Bool, RR, RR, R, id, id, id, id, row, both)
+test pasted(true, false, w) = true
+test RelIdentity(Bool, Bool, RR, true, false, w) = w
+let constant : RelNullary(Bool, Bool, Bool, R, id, not) := {a} => a
+test constant(true) = true
+
+/// Change the input layout and complement the output representation.
+let Input := Pair(Bool, Bool)
+let swap := {p} => pair(p.snd, p.fst)
+let spec := {p} => p.fst
+let fast := {p} => not(p.snd)
+let neg : Equiv(Bool, Bool) := pair(not, pair(not, pair({_b} => qed, {_b} => qed)))
+let comm : {p : Input} -> Eq(not(spec(p)), fast(swap(p))) :=> qed
+let square := RelSquare(Input, Bool, Input, Bool, spec, fast, swap, not, comm)
+let replacement : {p : Input} -> Eq(spec(p), not(fast(swap(p)))) :=>
+	RelReplacement(Input, Bool, Input, Bool, spec, fast, swap, neg, square, p)
+test why({p : Input} -> Eq(spec(p), not(fast(swap(p)))), replacement) = true
+test why({p : Input} -> Eq(spec(p), fast(swap(p))), {_p} => qed) = false
+
+guard(fn_equiv_guard(Input)) project : Input -> Bool := spec
+project := { new := {p} => not(fast(swap(p))); proof := replacement }
+test project(pair(true, false)) = true
+test project(pair(false, true)) = false
+
+let inserted_left := RelInsertLeft(Bool, Bool, Bool, Bool, Bool, R, R, R, id, not, id, constant, q)
+test inserted_left(true, false, true) = pair(false, pair(true, true))
+let other : RelNullary(Bool, Bool, Bool, R, not, id) := {a} => a
+let inserted_right := RelInsertRight(Bool, Bool, Bool, Bool, Bool, R, R, R, id, not, id, p, other)
+test inserted_right(true, false, false) = pair(true, pair(true, false))
+let closed := RelPasteNullary(Bool, Bool, Bool, Bool, Bool, R, R, id, not, id, not, constant, p)
+test closed(true) = false

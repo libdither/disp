@@ -1,0 +1,77 @@
+open use "../surface.disp"
+
+let Fold := {A : Type_0, B : Type_0, step : A -> B -> B, z : B} -> WList(A) -> B
+let fold : Fold := as(Fold, {_A, _B, step, z} =>
+	fix({go, xs} => if (xs.fst.fst) { step(xs.fst.snd, go(xs.snd(t))) } else { z }))
+
+let VDCMapType := {A : Type_0, B : Type_0, xs : WList(A), f : A -> B} -> WList(B)
+VDCMap : VDCMapType := as(VDCMapType, {A, B, xs, f} =>
+	fold(A, WList(B), {x, ys} => wcons(f(x), ys), wnil, xs))
+
+let AppendPath := {A : Type_0, xs : WList(A), ys : WList(A)} -> WList(A)
+let append_path : AppendPath := as(AppendPath, {A, xs, ys} => fold(A, WList(A), wcons, ys, xs))
+let VDCFlattenType := {A : Type_0, xss : WList(WList(A))} -> WList(A)
+VDCFlatten : VDCFlattenType := as(VDCFlattenType, {A, xss} => fold(WList(A), WList(A), append_path(A), wnil, xss))
+
+/// Matching the two shifted lists checks both endpoints and every seam.
+/// For an empty list this reduces to equality of the endpoints.
+let VDCPathType := {O : Type_0, H : Type_0, src : H -> O, dst : H -> O,
+	a : O, xs : WList(H), b : O} -> Type_0
+VDCPath : VDCPathType := as(VDCPathType, {O, H, src, dst, a, xs, b} =>
+	Eq(wcons(a, VDCMap(H, O, xs, dst)), append_path(O, VDCMap(H, O, xs, src), wcons(b, wnil))))
+
+/// Each arrow carries its endpoints. Composition is constrained
+/// only on matching arrows, in diagram order (first f, then g).
+VDCVertical : {O : Type_0, V : Type_0, src : V -> O, dst : V -> O,
+	id : O -> V, comp : V -> V -> V} -> Type_0 :=> Record {
+	id_ends : {a : O} -> Eq(pair(src(id(a)), dst(id(a))), pair(a, a))
+	comp_ends : {f : V, g : V, seam : Eq(dst(f), src(g))} ->
+		Eq(pair(src(comp(f, g)), dst(comp(f, g))), pair(src(f), dst(g)))
+	left_unit : {f : V} -> Eq(comp(id(src(f)), f), f)
+	right_unit : {f : V} -> Eq(comp(f, id(dst(f))), f)
+	assoc : {f : V, g : V, h : V, fg : Eq(dst(f), src(g)), gh : Eq(dst(g), src(h))} ->
+		Eq(comp(comp(f, g), h), comp(f, comp(g, h)))
+}
+
+/// O objects, V vertical arrows, H horizontal arrows, X cells.
+/// A row has to fit the whole input path, including both vertical corners.
+VirtualDoubleCategory : {O : Type_0, V : Type_0, H : Type_0, X : Type_0,
+	src : V -> O, dst : V -> O, id : O -> V, comp : V -> V -> V,
+	start : H -> O, end_at : H -> O,
+	left : X -> V, right : X -> V, inputs : X -> WList(H), output : X -> H,
+	identity : H -> X, paste : V -> V -> WList(X) -> X -> X} -> Type_1 :=> {
+	let frame := {x} => pair(pair(left(x), right(x)), pair(inputs(x), output(x)))
+	let fit := {f, g, xs} => pair(
+		pair(wcons(f, VDCMap(X, V, xs, right)), VDCMap(X, H, xs, output)),
+		pair(dst(f), dst(g)))
+	let need := {g, xs, y} => pair(
+		pair(append_path(V, VDCMap(X, V, xs, left), wcons(g, wnil)), inputs(y)),
+		pair(src(left(y)), src(right(y))))
+	Record {
+		vertical : VDCVertical(O, V, src, dst, id, comp)
+		top : {x : X} -> VDCPath(O, H, start, end_at, src(left(x)), inputs(x), src(right(x)))
+		bottom : {x : X} -> Eq(pair(dst(left(x)), dst(right(x))),
+			pair(start(output(x)), end_at(output(x))))
+		identity_frame : {j : H} -> Eq(frame(identity(j)),
+			pair(pair(id(start(j)), id(end_at(j))), pair(wcons(j, wnil), j)))
+		paste_frame : {f : V, g : V, xs : WList(X), y : X,
+			ok : Eq(fit(f, g, xs), need(g, xs, y))} ->
+			Eq(frame(paste(f, g, xs, y)), pair(pair(comp(f, left(y)), comp(g, right(y))),
+				pair(VDCFlatten(H, VDCMap(X, WList(H), xs, inputs)), output(y))))
+		outer_unit : {x : X} -> Eq(paste(left(x), right(x), wcons(x, wnil), identity(output(x))), x)
+		inner_unit : {x : X} -> Eq(paste(id(src(left(x))), id(src(right(x))),
+			VDCMap(H, X, inputs(x), identity), x), x)
+		/// A block holds a row between first and last over one middle cell.
+		/// Compare collapsing each block first with flattening all the upper rows.
+		assoc : {Block : Type_0, first : Block -> V, last : Block -> V,
+			upper : Block -> WList(X), middle : Block -> X,
+			f : V, g : V, u : V, v : V, bs : WList(Block), z : X,
+			seams : VDCPath(V, Block, first, last, f, bs, g),
+			blocks : {b : Block} -> Eq(fit(first(b), last(b), upper(b)), need(last(b), upper(b), middle(b))),
+			base : Eq(fit(u, v, VDCMap(Block, X, bs, middle)), need(v, VDCMap(Block, X, bs, middle), z)),
+			l : Eq(dst(f), src(u)), r : Eq(dst(g), src(v))} ->
+			Eq(paste(comp(f, u), comp(g, v), VDCMap(Block, X, bs,
+				{b} => paste(first(b), last(b), upper(b), middle(b))), z),
+				paste(f, g, VDCFlatten(X, VDCMap(Block, WList(X), bs, upper)), paste(u, v, VDCMap(Block, X, bs, middle), z)))
+	}
+}

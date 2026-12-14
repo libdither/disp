@@ -1,0 +1,82 @@
+open use "../surface.disp"
+open use "cell.disp"
+open use "optimization.disp"
+
+/// A path witness records the shared point and the two subpath witnesses.
+RelJoin : {A : Type_0, B : Type_0, C : Type_0, R : A -> B -> Type_0,
+	S : B -> C -> Type_0, a : A, c : C} -> Type_0 :=>
+	Sigma(B, {b} => Pair(R(a, b), S(b, c)))
+
+RelNullary : {A : Type_0, C : Type_0, D : Type_0,
+	S : C -> D -> Type_0, f : A -> C, g : A -> D} -> Type_0 :=>
+	{a : A} -> S(f(a), g(a))
+
+RelIdentity : {A : Type_0, B : Type_0, R : A -> B -> Type_0} ->
+	RelCell(A, B, A, B, R, R, {x} => x, {x} => x) :=> {_a, _b, r} => r
+
+/// Place two cells side by side. Both must use g on the shared point.
+RelRow : {A : Type_0, B : Type_0, C : Type_0, D : Type_0, E : Type_0, F : Type_0,
+	R : A -> B -> Type_0, S : B -> C -> Type_0, U : D -> E -> Type_0, V : E -> F -> Type_0,
+	f : A -> D, g : B -> E, h : C -> F,
+	p : RelCell(A, B, D, E, R, U, f, g), q : RelCell(B, C, E, F, S, V, g, h)} ->
+	RelCell(A, C, D, F, RelJoin(A, B, C, R, S), RelJoin(D, E, F, U, V), f, h) :=>
+	{a, c, w} => pair(g(w.fst), pair(p(a, w.fst, w.snd.fst), q(w.fst, c, w.snd.snd)))
+
+RelGraph : {A : Type_0, B : Type_0, f : A -> B, a : A, b : B} -> Type_0 :=> Eq(f(a), b)
+
+/// A commuting implementation square induces a cell between the function graphs.
+RelSquare : {A : Type_0, B : Type_0, C : Type_0, D : Type_0,
+	spec : A -> B, fast : C -> D, encode : A -> C, out : B -> D,
+	comm : {a : A} -> Eq(out(spec(a)), fast(encode(a)))} ->
+	RelCell(A, B, C, D, RelGraph(A, B, spec), RelGraph(C, D, fast), encode, out) :=>
+	{a, _b, edge} => seq(edge, seq(comm(a), qed))
+
+/// Decode the graph cell into the pointwise equality required by a replacement.
+RelReplacement : {A : Type_0, B : Type_0, C : Type_0, D : Type_0,
+	spec : A -> B, fast : C -> D, encode : A -> C, e : Equiv(B, D),
+	p : RelCell(A, B, C, D, RelGraph(A, B, spec), RelGraph(C, D, fast), encode, e.fst),
+	a : A} -> Eq(spec(a), e.snd.fst(fast(encode(a)))) :=>
+	seq(p(a, spec(a), qed),
+		DecodeCell(B, D, e.fst, e.snd.fst, e.snd.snd.fst, spec(a), fast(encode(a)), qed))
+
+/// Supply the first input from a nullary cell at the left endpoint.
+RelInsertLeft : {A : Type_0, B : Type_0, C : Type_0, D : Type_0, E : Type_0,
+	R : A -> B -> Type_0, U : C -> D -> Type_0, V : D -> E -> Type_0,
+	f : A -> C, g : A -> D, h : B -> E,
+	p : RelNullary(A, C, D, U, f, g), q : RelCell(A, B, D, E, R, V, g, h)} ->
+	RelCell(A, B, C, E, R, RelJoin(C, D, E, U, V), f, h) :=>
+	{a, b, r} => pair(g(a), pair(p(a), q(a, b, r)))
+
+/// Supply the last input from a nullary cell at the right endpoint.
+RelInsertRight : {A : Type_0, B : Type_0, C : Type_0, D : Type_0, E : Type_0,
+	R : A -> B -> Type_0, U : C -> D -> Type_0, V : D -> E -> Type_0,
+	f : A -> C, g : B -> D, h : B -> E,
+	p : RelCell(A, B, C, D, R, U, f, g), q : RelNullary(B, D, E, V, g, h)} ->
+	RelCell(A, B, C, E, R, RelJoin(C, D, E, U, V), f, h) :=>
+	{a, b, r} => pair(g(b), pair(p(a, b, r), q(b)))
+
+RelPasteNullary : {A : Type_0, B : Type_0, C : Type_0, D : Type_0, E : Type_0,
+	R : B -> C -> Type_0, S : D -> E -> Type_0, f : A -> B, g : A -> C, h : B -> D, k : C -> E,
+	p : RelNullary(A, B, C, R, f, g), q : RelCell(B, C, D, E, R, S, h, k)} ->
+	RelNullary(A, D, E, S, {a} => h(f(a)), {a} => k(g(a))) :=>
+	{a} => q(f(a), g(a), p(a))
+
+/// Equality of cells is pointwise in the endpoints and the incoming witness.
+RelUnits : {A : Type_0, B : Type_0, C : Type_0, D : Type_0,
+	R : A -> B -> Type_0, S : C -> D -> Type_0, f : A -> C, g : B -> D,
+	p : RelCell(A, B, C, D, R, S, f, g), a : A, b : B, w : R(a, b)} ->
+	Pair(Eq(RelPaste(A, B, A, B, C, D, R, R, S, {x} => x, {x} => x, f, g,
+		RelIdentity(A, B, R), p, a, b, w), p(a, b, w)),
+		Eq(RelPaste(A, B, C, D, C, D, R, S, S, f, g, {x} => x, {x} => x,
+			p, RelIdentity(C, D, S), a, b, w), p(a, b, w))) :=> pair(qed, qed)
+
+RelAssoc : {A : Type_0, B : Type_0, C : Type_0, D : Type_0,
+	E : Type_0, F : Type_0, G : Type_0, H : Type_0,
+	R : A -> B -> Type_0, S : C -> D -> Type_0, T : E -> F -> Type_0, U : G -> H -> Type_0,
+	f : A -> C, g : B -> D, h : C -> E, k : D -> F, i : E -> G, j : F -> H,
+	p : RelCell(A, B, C, D, R, S, f, g), q : RelCell(C, D, E, F, S, T, h, k),
+	r : RelCell(E, F, G, H, T, U, i, j), a : A, b : B, w : R(a, b)} ->
+	Eq(RelPaste(A, B, E, F, G, H, R, T, U, {x} => h(f(x)), {x} => k(g(x)), i, j,
+		RelPaste(A, B, C, D, E, F, R, S, T, f, g, h, k, p, q), r, a, b, w),
+		RelPaste(A, B, C, D, G, H, R, S, U, f, g, {x} => i(h(x)), {x} => j(k(x)),
+			p, RelPaste(C, D, E, F, G, H, S, T, U, h, k, i, j, q, r), a, b, w)) :=> qed

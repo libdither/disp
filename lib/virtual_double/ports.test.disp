@@ -1,0 +1,85 @@
+open use "../surface.disp"
+open use "category.disp"
+open use "ports.disp"
+
+let rec store : WList(Nat) -> List(Nat) := {xs} =>
+	if (xs.fst.fst) { cons(xs.fst.snd, store(xs.snd(t))) } else { [] }
+let rec load : List(Nat) -> WList(Nat) := {xs} =>
+	if (xs.is_nil) { wnil } else { wcons(xs.head, load(xs.tail)) }
+
+let one := {x} => wcons(x, wnil)
+let two := {x, y} => wcons(x, one(y))
+let make := {l, r, xs, y} => cell(l, r, store(xs), y)
+let fits := {f, g, xs, y} =>
+	why(VDCPath(Bool, Cell, left, right, f, xs, g), qed) && VDCMap(Cell, Nat, xs, output) == load(inputs(y))
+
+let point := {_} => unit
+flip_laws : VDCVertical(Unit, Bool, point, point, {_} => false, flip) :=
+	pair({a} => triage(qed, {_} => qed, {_, _} => qed, a), pair({_f, _g, _seam} => qed,
+		pair({_f} => qed, pair({_f} => qed, {_f, _g, _h, _fg, _gh} => qed))))
+
+/// Both endpoints of every horizontal arrow are the unique object.
+let rec endpoints : List(Nat) -> List(Unit) -> List(Unit) := {xs, rest} =>
+	if (xs.is_nil) { rest } else { cons(unit, endpoints(xs.tail, rest)) }
+
+rec top : {xs : List(Nat)} -> Eq(cons(unit, endpoints(xs, [])), endpoints(xs, [unit])) :=>
+	if (xs.is_nil) { qed } else { top(xs.tail) }
+bottom : {x : Cell} -> Eq(pair(point(left(x)), point(right(x))),
+	pair(point(output(x)), point(output(x)))) :=> qed
+
+identity_frame : {j : Nat} -> Eq(identity(j), cell(false, false, [j], j)) :=> qed
+paste_frame : {f : Bool, g : Bool, xs : Row, y : Cell} ->
+	Eq(paste(f, g, xs, y), cell(flip(f, left(y)), flip(g, right(y)), ports(xs), output(y))) :=> qed
+
+rec canonical : {xs : List(Nat)} -> Eq(store(load(xs)), xs) :=>
+	if (xs.is_nil) { qed } else { canonical(xs.tail) }
+
+let other_empty : WList(Nat) := sup(pair(false, unit), {_} => false)
+test why(Eq(other_empty, wnil), qed) = false
+let constant := make(true, false, other_empty, 9)
+test paste(true, false, one(constant), identity(9)) = constant
+test paste(false, false, other_empty, constant) = constant
+
+let a := make(true, false, two(1, 2), 4)
+let b := make(false, true, wnil, 5)
+let c := make(true, false, two(4, 5), 6)
+test fits(true, true, two(a, b), c) = true
+test fits(true, true, two(a, make(true, true, wnil, 5)), c) = false
+test fits(true, true, two(a, make(false, true, wnil, 7)), c) = false
+test fits(true, true, wnil, b) = true
+test fits(true, false, wnil, b) = false
+test fits(true, false, one(a), c) = false
+test fits(true, true, two(a, b), make(true, false, two(5, 4), 6)) = false
+
+let composite := paste(true, true, two(a, b), c)
+test composite = make(false, true, two(1, 2), 6)
+test paste(false, false, ids(inputs(c)), c) = c
+test paste(true, false, one(c), identity(6)) = c
+test paste(false, false, wnil, b) = b
+
+let d := make(true, true, one(6), 7)
+let upper_first := paste(false, true, one(composite), d)
+let lower_first := paste(true, true, two(a, b), paste(true, false, one(c), d))
+let bs := one(pair(pair(true, true), pair(two(a, b), c)))
+test row(bs, collapse) = one(composite)
+test flatten(bs) = two(a, b)
+test load(ports(two(a, b))) = VDCFlatten(Nat, VDCMap(Cell, WList(Nat), two(a, b), {x} => load(inputs(x))))
+test row(bs, collapse) = VDCMap(Block, Cell, bs, collapse)
+test ids(inputs(c)) = VDCMap(Nat, Cell, load(inputs(c)), identity)
+test associative(true, true, true, false, bs, d) = qed
+test upper_first = lower_first
+test lower_first = make(true, false, two(1, 2), 7)
+
+/// The same substitution shape with ordinary Disp functions and trivial sides.
+let select : Pair(Nat, Nat) -> Bool -> Nat := {p, use_first} =>
+	if (use_first) { p.fst } else { p.snd }
+let plugged : Nat -> Nat -> Nat := {x, y} => select(pair(x, y), true)
+test plugged(8, 13) = 8
+
+let show_side := {f} => if (f) { "flip" } else { "identity" }
+pasted_inputs := pair(inputs(composite).head, inputs(composite).tail.head)
+pasted_output := output(composite)
+pasted_left := show_side(left(composite))
+pasted_right := show_side(right(composite))
+same_result := if (upper_first == lower_first) { "yes" } else { "no" }
+plugged_result := plugged(8, 13)

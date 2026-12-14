@@ -1,0 +1,44 @@
+open use "../surface.disp"
+open use raw "../guards.disp"
+open use "cell.disp"
+open use "optimization.disp"
+
+/// A flag and its revision counter. Only clients reading the flag may drop the counter.
+let State := Pair(Bool, Nat)
+let flag := {s} => s.fst
+let tracks := {s, b} => Eq(flag(s), b)
+let toggle := {s} => pair(not(s.fst), succ(s.snd))
+let touch := {s} => pair(s.fst, succ(s.snd))
+let id := {x} => x
+let toggle_ok : RelCell(State, Bool, State, Bool, tracks, tracks, toggle, not) :=
+	{_s, _b, edge} => seq(edge, qed)
+let touch_ok : RelCell(State, Bool, State, Bool, tracks, tracks, touch, id) :=
+	{_s, _b, edge} => edge
+
+let pipeline := {s} => touch(toggle(s))
+let fused := RelPaste(State, Bool, State, Bool, State, Bool, tracks, tracks, tracks,
+	toggle, not, touch, id, toggle_ok, touch_ok)
+let spec := {s} => flag(pipeline(s))
+let fast := {s} => not(flag(s))
+flag_proof : {s : State} -> Eq(spec(s), fast(s)) :=>
+	ObserveCell(State, Bool, State, Bool, Bool, tracks, tracks, pipeline, not, fused,
+		flag, {_s} => qed, flag, id, {_c, _d, edge} => edge, s)
+
+guard(fn_equiv_guard(State)) read_flag : State -> Bool := spec
+read_flag := { new := fast; proof := flag_proof }
+
+test read_flag(pair(true, 0)) = false
+test read_flag(pair(false, 7)) = true
+test fast(pair(false, 0)) = fast(pair(false, 7))
+test pipeline(pair(false, 7)) = pair(true, 9)
+test why({s : State} -> Eq(pipeline(s), pair(fast(s), 0)), {_s} => qed) = false
+
+open use raw "../growth.disp"
+let sample := pair(false, 7)
+let before := steps_of(spec, sample, 2000)
+let after := steps_of(read_flag, sample, 2000)
+test before.fst = "Some"
+test after.fst = "Some"
+spec_steps := before.snd
+optimized_steps := after.snd
+test nat_lt(optimized_steps, spec_steps) = true
