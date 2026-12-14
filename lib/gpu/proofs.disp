@@ -1,0 +1,383 @@
+// Kernel-checked certificates for the Disp GPU IR, SIMT semantics, optimizer, and SPIR-V emitter.
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+open use raw "../wasm/u64.disp"
+open use raw "f32.disp"
+open use raw "ir.disp"
+open use raw "eval.disp"
+open use raw "opt.disp"
+open use raw "spirv.disp"
+
+let GPU_FUEL_SM := 32768
+let GPU_FUEL_MD := 65536
+let GPU_FUEL_LG := 131072
+let GPU_FUEL_SPV := 262144
+let later := {go, x} => pair(go, x).snd
+
+let cmp_u32_ops := {op, a, b} =>
+	match op {
+		LtU32 => u32_lt_u(a, b),
+		EqU32 => u32_eq(a, b),
+		GtU32 => u32_lt_u(b, a),
+		_     => false,
+	}
+
+let mk_alu_add := {add_fn} =>
+	GAlu.new(add_fn, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, cmp_u32_ops)
+
+let mk_alu_reduce := {add_fn} =>
+	GAlu.new(add_fn, 0, u32_mul, 0, u32_or, 0, 0, u32_shr_u, 0, 0, 0, 0, 0, 0, 0, 0, cmp_u32_ops)
+
+/// For ALL `add_fn : Tree -> Tree -> Tree`, ALL inputs `a0, a1, b0, b1, c0, c1`, and ANY `extra`,
+/// a 2-lane workgroup vector add executes cleanly across both lanes to `Done([[a0, a1], [b0, b1], [add_fn(a0, b0), add_fn(a1, b1)]])`.
+cert_gpu_vadd_sound : Tree := {go} => {
+	let run := gpu_load_raw(later(go, GKernel.new(
+		3, 1, 0, 0, 2, 1,
+		GStmt.If(
+			GCmpOp.LtU32, GExpr.GlobalIdX, GExpr.ScalarArg(0),
+			GStmt.Store(2, GExpr.GlobalIdX, GExpr.Bin(GBinOp.AddU32, GExpr.Load(0, GExpr.GlobalIdX), GExpr.Load(1, GExpr.GlobalIdX))),
+			GStmt.Seq([])
+		)
+	)))
+	let alu := mk_alu_add
+	let n2 := U64.of_nat(2)
+	why_at(CHECK_DEPTH, GPU_FUEL_SM,
+		{add_fn : Tree -> Tree -> Tree} ->
+		{a0 : Tree} -> {a1 : Tree} -> {b0 : Tree} -> {b1 : Tree} -> {c0 : Tree} -> {c1 : Tree} -> {extra : Tree} ->
+			Eq(
+				run(alu(add_fn), 1, 1, [[a0, a1], [b0, b1], [c0, c1]], [n2], extra),
+				GStatus.Done([[a0, a1], [b0, b1], [add_fn(a0, b0), add_fn(a1, b1)]])
+			),
+		{_add_fn, _a0, _a1, _b0, _b1, _c0, _c1, _extra} => qed)
+}
+
+/// For ALL `x0, x1, o0, o1, k_else, extra`, divergent `If (lid_x < 1)` keeps lane 0 and lane 1 active masks isolated.
+cert_gpu_active_mask_isolation : Tree := {go} => {
+	let run := gpu_load_raw(later(go, GKernel.new(
+		2, 1, 0, 0, 2, 1,
+		GStmt.If(
+			GCmpOp.LtU32, GExpr.LocalIdX, GExpr.Const(U64.one),
+			GStmt.Store(1, GExpr.LocalIdX, GExpr.Load(0, GExpr.LocalIdX)),
+			GStmt.Store(1, GExpr.LocalIdX, GExpr.ScalarArg(0))
+		)
+	)))
+	let alu := mk_alu_add(0)
+	why_at(CHECK_DEPTH, GPU_FUEL_SM,
+		{x0 : Tree} -> {x1 : Tree} -> {o0 : Tree} -> {o1 : Tree} -> {k_else : Tree} -> {extra : Tree} ->
+			Eq(
+				run(alu, 1, 1, [[x0, x1], [o0, o1]], [k_else], extra),
+				GStatus.Done([[x0, x1], [x0, k_else]])
+			),
+		{_x0, _x1, _o0, _o1, _k_else, _extra} => qed)
+}
+
+/// For ALL `a0, o0, o1, extra`, an inactive lane disabled by `If (lid_x < 1)` never faults when reading `buf0[lid_x]`
+/// on a 1-element buffer `[a0]`, preserving `o1`.
+cert_gpu_inactive_oob_safe : Tree := {go} => {
+	let run := gpu_load_raw(later(go, GKernel.new(
+		2, 0, 0, 0, 2, 1,
+		GStmt.If(
+			GCmpOp.LtU32, GExpr.LocalIdX, GExpr.Const(U64.one),
+			GStmt.Store(1, GExpr.LocalIdX, GExpr.Load(0, GExpr.LocalIdX)),
+			GStmt.Seq([])
+		)
+	)))
+	let alu := mk_alu_add(0)
+	why_at(CHECK_DEPTH, GPU_FUEL_SM,
+		{a0 : Tree} -> {o0 : Tree} -> {o1 : Tree} -> {extra : Tree} ->
+			Eq(
+				run(alu, 1, 1, [[a0], [o0, o1]], [], extra),
+				GStatus.Done([[a0], [a0, o1]])
+			),
+		{_a0, _o0, _o1, _extra} => qed)
+}
+
+/// For ALL `add_fn, a0, a1, k0, k1, o0, o1, extra`, divergent `If` reconverges both lanes cleanly so a subsequent
+/// `Barrier` succeeds (no `DivergentBarrier`) and both lanes update `buf1`.
+cert_gpu_divergence_reconverge : Tree := {go} => {
+	let run := gpu_load_raw(later(go, GKernel.new(
+		2, 2, 1, 0, 2, 1,
+		GStmt.Seq([
+			GStmt.If(
+				GCmpOp.LtU32, GExpr.LocalIdX, GExpr.Const(U64.one),
+				GStmt.Set(0, GExpr.Bin(GBinOp.AddU32, GExpr.Load(0, GExpr.LocalIdX), GExpr.ScalarArg(0))),
+				GStmt.Set(0, GExpr.Load(0, GExpr.LocalIdX))
+			),
+			GStmt.Barrier,
+			GStmt.Store(1, GExpr.LocalIdX, GExpr.Bin(GBinOp.AddU32, GExpr.Var(0), GExpr.ScalarArg(1)))
+		])
+	)))
+	let alu := mk_alu_add
+	why_at(CHECK_DEPTH, GPU_FUEL_MD,
+		{add_fn : Tree -> Tree -> Tree} ->
+		{a0 : Tree} -> {a1 : Tree} -> {k0 : Tree} -> {k1 : Tree} -> {o0 : Tree} -> {o1 : Tree} -> {extra : Tree} ->
+			Eq(
+				run(alu(add_fn), 1, 1, [[a0, a1], [o0, o1]], [k0, k1], extra),
+				GStatus.Done([[a0, a1], [add_fn(add_fn(a0, k0), k1), add_fn(a1, k1)]])
+			),
+		{_add_fn, _a0, _a1, _k0, _k1, _o0, _o1, _extra} => qed)
+}
+
+/// Uniform inactive-branch barriers: skipping an untaken constant-false branch preserves `Done` semantics
+/// under `gpu_opt_kernel`, and uniform conditional barriers in both arms succeed for `ScalarArg(0) = 0` or `1`.
+cert_gpu_uniform_barrier_opt : Tree := {go} => {
+	let orig := later(go, GKernel.new(
+		2, 1, 0, 0, 2, 1,
+		GStmt.Seq([
+			GStmt.If(GCmpOp.EqU32, GExpr.Const(U64.zero), GExpr.Const(U64.one), GStmt.Barrier, GStmt.Seq([])),
+			GStmt.Store(1, GExpr.LocalIdX, GExpr.Load(0, GExpr.LocalIdX))
+		])
+	))
+	let opt := gpu_opt_kernel(orig)
+	let k_both := later(go, GKernel.new(
+		2, 1, 0, 0, 2, 1,
+		GStmt.Seq([
+			GStmt.If(GCmpOp.EqU32, GExpr.ScalarArg(0), GExpr.Const(U64.one), GStmt.Barrier, GStmt.Barrier),
+			GStmt.Store(1, GExpr.LocalIdX, GExpr.Load(0, GExpr.LocalIdX))
+		])
+	))
+	let run_orig := gpu_load_raw(orig)
+	let run_opt := gpu_load_raw(opt)
+	let run_both := gpu_load_raw(k_both)
+	let alu := mk_alu_add(0)
+	if (opt != orig) {
+		let p1 := why_at(CHECK_DEPTH, GPU_FUEL_SM,
+			{a0 : Tree} -> {a1 : Tree} -> {o0 : Tree} -> {o1 : Tree} -> {s0 : Tree} -> {extra : Tree} ->
+				Eq(run_orig(alu, 1, 1, [[a0, a1], [o0, o1]], [s0], extra), GStatus.Done([[a0, a1], [a0, a1]])),
+			{_a0, _a1, _o0, _o1, _s0, _extra} => qed)
+		let p2 := why_at(CHECK_DEPTH, GPU_FUEL_SM,
+			{a0 : Tree} -> {a1 : Tree} -> {o0 : Tree} -> {o1 : Tree} -> {s0 : Tree} -> {extra : Tree} ->
+				Eq(run_opt(alu, 1, 1, [[a0, a1], [o0, o1]], [s0], extra), GStatus.Done([[a0, a1], [a0, a1]])),
+			{_a0, _a1, _o0, _o1, _s0, _extra} => qed)
+		let p3 := why_at(CHECK_DEPTH, GPU_FUEL_SM,
+			{a0 : Tree} -> {a1 : Tree} -> {o0 : Tree} -> {o1 : Tree} -> {extra : Tree} ->
+				Eq(run_both(alu, 1, 1, [[a0, a1], [o0, o1]], [U64.zero], extra), GStatus.Done([[a0, a1], [a0, a1]])),
+			{_a0, _a1, _o0, _o1, _extra} => qed)
+		let p4 := why_at(CHECK_DEPTH, GPU_FUEL_SM,
+			{a0 : Tree} -> {a1 : Tree} -> {o0 : Tree} -> {o1 : Tree} -> {extra : Tree} ->
+				Eq(run_both(alu, 1, 1, [[a0, a1], [o0, o1]], [U64.one], extra), GStatus.Done([[a0, a1], [a0, a1]])),
+			{_a0, _a1, _o0, _o1, _extra} => qed)
+		if (p1 == YES && p2 == YES && p3 == YES && p4 == YES) { YES } else { false }
+	} else { false }
+}
+
+/// Divergent `While` loop reconvergence: lane 0 exits after 0 iterations and lane 1 executes 1 iteration,
+/// after which a workgroup `Barrier` succeeds across all symbolic inputs `a0, a1, k0, o0, o1, extra`.
+cert_gpu_loop_reconverge : Tree := {go} => {
+	let run := gpu_load_raw(later(go, GKernel.new(
+		2, 1, 2, 0, 2, 1,
+		GStmt.Seq([
+			GStmt.While(
+				GCmpOp.LtU32, GExpr.Var(0), GExpr.LocalIdX,
+				GStmt.Seq([
+					GStmt.Set(1, GExpr.Bin(GBinOp.AddU32, GExpr.Var(1), GExpr.ScalarArg(0))),
+					GStmt.Set(0, GExpr.Const(U64.one))
+				])
+			),
+			GStmt.Barrier,
+			GStmt.Store(1, GExpr.LocalIdX, GExpr.Bin(GBinOp.AddU32, GExpr.Load(0, GExpr.LocalIdX), GExpr.Var(1)))
+		])
+	)))
+	let alu := mk_alu_add
+	why_at(CHECK_DEPTH, GPU_FUEL_MD,
+		{add_fn : Tree -> Tree -> Tree} ->
+		{a0 : Tree} -> {a1 : Tree} -> {k0 : Tree} -> {o0 : Tree} -> {o1 : Tree} -> {extra : Tree} ->
+			Eq(
+				run(alu(add_fn), 1, 1, [[a0, a1], [o0, o1]], [k0], succ(extra)),
+				GStatus.Done([[a0, a1], [add_fn(a0, U64.zero), add_fn(a1, add_fn(U64.zero, k0))]])
+			),
+		{_add_fn, _a0, _a1, _k0, _o0, _o1, _extra} => qed)
+}
+
+/// Symbolic 2-lane LDS parallel tree reduction (`LdsStore` -> `Barrier` -> halving stride `While` -> `AtomicAdd`)
+/// computes `add_fn(out0, add_fn(a0, a1))` for all `add_fn, a0, a1, out0` and `succ(extra)` fuel.
+cert_gpu_reduce_sound : Tree := {go} => {
+	let off_lid := GExpr.Bin(GBinOp.MulU32, GExpr.LocalIdX, GExpr.Const(U64.of_nat(4)))
+	let off_sib := GExpr.Bin(GBinOp.MulU32, GExpr.Bin(GBinOp.OrU32, GExpr.LocalIdX, GExpr.Var(0)), GExpr.Const(U64.of_nat(4)))
+	let run := gpu_load_raw(later(go, GKernel.new(
+		2, 0, 1, 8, 2, 1,
+		GStmt.Seq([
+			GStmt.LdsStore(off_lid, GExpr.Load(0, GExpr.LocalIdX)),
+			GStmt.Barrier,
+			GStmt.Set(0, GExpr.Const(U64.one)),
+			GStmt.While(
+				GCmpOp.GtU32, GExpr.Var(0), GExpr.Const(U64.zero),
+				GStmt.Seq([
+					GStmt.If(
+						GCmpOp.LtU32, GExpr.LocalIdX, GExpr.Var(0),
+						GStmt.LdsStore(off_lid, GExpr.Bin(GBinOp.AddU32, GExpr.LdsLoad(off_lid), GExpr.LdsLoad(off_sib))),
+						GStmt.Seq([])
+					),
+					GStmt.Barrier,
+					GStmt.Set(0, GExpr.Bin(GBinOp.ShrU32, GExpr.Var(0), GExpr.Const(U64.one)))
+				])
+			),
+			GStmt.If(
+				GCmpOp.EqU32, GExpr.LocalIdX, GExpr.Const(U64.zero),
+				GStmt.AtomicAdd(1, GExpr.Const(U64.zero), GExpr.LdsLoad(GExpr.Const(U64.zero))),
+				GStmt.Seq([])
+			)
+		])
+	)))
+	let alu := mk_alu_reduce
+	why_at(CHECK_DEPTH, GPU_FUEL_LG,
+		{add_fn : Tree -> Tree -> Tree} ->
+		{a0 : Tree} -> {a1 : Tree} -> {out0 : Tree} -> {extra : Tree} ->
+			Eq(
+				run(alu(add_fn), 1, 1, [[a0, a1], [out0]], [], succ(extra)),
+				GStatus.Done([[a0, a1], [add_fn(out0, add_fn(a0, a1))]])
+			),
+		{_add_fn, _a0, _a1, _out0, _extra} => qed)
+}
+
+/// Optimization soundness: constant folding, dead `If` elimination, and eager `Select` folding rewrite `orig` to a
+/// smaller AST while evaluating identically across all symbolic inputs `a0, a1, o0, o1` and extra fuel.
+cert_gpu_opt_sound : Tree := {go} => {
+	let orig := later(go, GKernel.new(
+		2, 0, 1, 0, 2, 1,
+		GStmt.Seq([
+			GStmt.Set(0, GExpr.Bin(GBinOp.AddU32, GExpr.Const(U64.of_nat(2)), GExpr.Const(U64.of_nat(3)))),
+			GStmt.If(
+				GCmpOp.EqU32, GExpr.Const(U64.zero), GExpr.Const(U64.one),
+				GStmt.Store(1, GExpr.GlobalIdX, GExpr.Var(0)),
+				GStmt.Seq([])
+			),
+			GStmt.Store(
+				1, GExpr.GlobalIdX,
+				GExpr.Select(
+					GCmpOp.LtU32, GExpr.Const(U64.one), GExpr.Const(U64.of_nat(2)),
+					GExpr.Load(0, GExpr.GlobalIdX), GExpr.Var(0)
+				)
+			)
+		])
+	))
+	let opt := gpu_opt_kernel(orig)
+	let expected := GKernel.new(
+		2, 0, 1, 0, 2, 1,
+		GStmt.Seq([
+			GStmt.Set(0, GExpr.Const(U64.of_nat(5))),
+			GStmt.Store(1, GExpr.GlobalIdX, GExpr.Load(0, GExpr.GlobalIdX))
+		])
+	)
+	let run_orig := gpu_load_raw(orig)
+	let run_opt := gpu_load_raw(opt)
+	let alu := mk_alu_add(u32_add)
+	if (opt == expected && opt != orig) {
+		why_at(CHECK_DEPTH, GPU_FUEL_MD,
+			{a0 : Tree} -> {a1 : Tree} -> {o0 : Tree} -> {o1 : Tree} -> {extra : Tree} ->
+				Eq(
+					run_orig(alu, 1, 1, [[a0, a1], [o0, o1]], [], extra),
+					run_opt(alu, 1, 1, [[a0, a1], [o0, o1]], [], extra)
+				),
+			{_a0, _a1, _o0, _o1, _extra} => qed)
+	} else { false }
+}
+
+/// Emitted SPIR-V 1.3 modules for canonical kernel archetypes (`vadd`, `saxpy`, `saxpy+DenormPreserve`, `rcp/sqrt`,
+/// `diverge`, full tree `reduce`, `matmul`, `mandel`) satisfy `spirv_validate_words`, while divergent-barrier and
+/// statically misaligned/OOB LDS kernels fail validation and emit `[]`.
+cert_gpu_spirv_valid : Tree := {go} => {
+	let k_vadd := later(go, GKernel.new(
+		3, 1, 0, 0, 64, 1,
+		GStmt.If(GCmpOp.LtU32, GExpr.GlobalIdX, GExpr.ScalarArg(0),
+			GStmt.Store(2, GExpr.GlobalIdX, GExpr.Bin(GBinOp.AddU32, GExpr.Load(0, GExpr.GlobalIdX), GExpr.Load(1, GExpr.GlobalIdX))),
+			GStmt.Seq([]))
+	))
+	let k_saxpy := later(go, GKernel.new(
+		2, 2, 0, 0, 64, 1,
+		GStmt.If(GCmpOp.LtU32, GExpr.GlobalIdX, GExpr.ScalarArg(0),
+			GStmt.Store(1, GExpr.GlobalIdX, GExpr.Fma(GExpr.ScalarArg(1), GExpr.Load(0, GExpr.GlobalIdX), GExpr.Load(1, GExpr.GlobalIdX))),
+			GStmt.Seq([]))
+	))
+	let k_div := later(go, GKernel.new(
+		2, 1, 0, 0, 64, 1,
+		GStmt.If(GCmpOp.LtU32, GExpr.GlobalIdX, GExpr.ScalarArg(0),
+			GStmt.If(GCmpOp.LtI32, GExpr.Load(0, GExpr.GlobalIdX), GExpr.Const(U64.zero),
+				GStmt.Store(1, GExpr.GlobalIdX, GExpr.Select(GCmpOp.EqU32, GExpr.LocalIdX, GExpr.Const(U64.zero), GExpr.Const(U64.one), GExpr.Const(U64.of_nat(2)))),
+				GStmt.Store(1, GExpr.GlobalIdX, GExpr.Bin(GBinOp.AShrI32, GExpr.Load(0, GExpr.GlobalIdX), GExpr.Const(U64.one)))),
+			GStmt.Seq([]))
+	))
+	let lds_off := GExpr.Bin(GBinOp.MulU32, GExpr.LocalIdX, GExpr.Const(U64.of_nat(4)))
+	let lds_sib := GExpr.Bin(GBinOp.MulU32, GExpr.Bin(GBinOp.AddU32, GExpr.LocalIdX, GExpr.Var(1)), GExpr.Const(U64.of_nat(4)))
+	let k_red := later(go, GKernel.new(
+		2, 1, 2, 256, 64, 1,
+		GStmt.Seq([
+			GStmt.Set(0, GExpr.Const(U64.zero)),
+			GStmt.If(GCmpOp.LtU32, GExpr.GlobalIdX, GExpr.ScalarArg(0),
+				GStmt.Set(0, GExpr.Load(0, GExpr.GlobalIdX)), GStmt.Seq([])),
+			GStmt.LdsStore(lds_off, GExpr.Var(0)),
+			GStmt.Barrier,
+			GStmt.Set(1, GExpr.Const(U64.of_nat(32))),
+			GStmt.While(GCmpOp.GtU32, GExpr.Var(1), GExpr.Const(U64.zero), GStmt.Seq([
+				GStmt.If(GCmpOp.LtU32, GExpr.LocalIdX, GExpr.Var(1),
+					GStmt.LdsStore(lds_off, GExpr.Bin(GBinOp.AddU32, GExpr.LdsLoad(lds_off), GExpr.LdsLoad(lds_sib))),
+					GStmt.Seq([])),
+				GStmt.Barrier,
+				GStmt.Set(1, GExpr.Bin(GBinOp.ShrU32, GExpr.Var(1), GExpr.Const(U64.one)))
+			])),
+			GStmt.If(GCmpOp.EqU32, GExpr.LocalIdX, GExpr.Const(U64.zero),
+				GStmt.AtomicAdd(1, GExpr.Const(U64.zero), GExpr.LdsLoad(GExpr.Const(U64.zero))),
+				GStmt.Seq([]))
+		])
+	))
+	let k_mm := later(go, GKernel.new(
+		3, 1, 2, 0, 8, 8,
+		GStmt.Seq([
+			GStmt.Set(0, GExpr.Const(U64.zero)),
+			GStmt.For(1, GExpr.Const(U64.zero), GExpr.ScalarArg(0), 1,
+				GStmt.Set(0, GExpr.Fma(GExpr.Load(0, GExpr.Var(1)), GExpr.Load(1, GExpr.GlobalIdX), GExpr.Var(0)))),
+			GStmt.Store(2, GExpr.GlobalIdX, GExpr.Var(0))
+		])
+	))
+	let k_mandel := later(go, GKernel.new(
+		1, 2, 1, 0, 8, 8,
+		GStmt.Seq([
+			GStmt.Set(0, GExpr.Const(U64.zero)),
+			GStmt.While(GCmpOp.LtU32, GExpr.Var(0), GExpr.ScalarArg(1),
+				GStmt.Set(0, GExpr.Bin(GBinOp.AddU32, GExpr.Var(0), GExpr.Const(U64.one)))),
+			GStmt.Store(0, GExpr.GlobalIdX, GExpr.Var(0))
+		])
+	))
+	let k_rcp_sqrt := later(go, GKernel.new(
+		2, 1, 0, 0, 4, 1,
+		GStmt.If(GCmpOp.LtU32, GExpr.GlobalIdX, GExpr.ScalarArg(0),
+			GStmt.Store(1, GExpr.GlobalIdX, GExpr.Un(GUnOp.SqrtF32, GExpr.Un(GUnOp.RcpF32, GExpr.Load(0, GExpr.GlobalIdX)))),
+			GStmt.Seq([]))
+	))
+	let k_bad := later(go, GKernel.new(
+		1, 0, 0, 0, 4, 1,
+		GStmt.If(GCmpOp.EqU32, GExpr.LocalIdX, GExpr.Const(U64.zero), GStmt.Barrier, GStmt.Seq([]))
+	))
+	let k_lds_misaligned := later(go, GKernel.new(
+		1, 0, 0, 4, 1, 1,
+		GStmt.Store(0, GExpr.Const(U64.zero), GExpr.LdsLoad(GExpr.Const(U64.one)))
+	))
+	let k_lds_oob := later(go, GKernel.new(
+		1, 0, 0, 4, 1, 1,
+		GStmt.LdsStore(GExpr.Const(U64.of_nat(4)), GExpr.Const(U64.zero))
+	))
+	why_at(CHECK_DEPTH, GPU_FUEL_SPV,
+		Eq(
+			(
+				spirv_validate_words(gpu_emit_spirv_words(k_vadd)),
+				spirv_validate_words(gpu_emit_spirv_words(k_saxpy)),
+				spirv_validate_words(gpu_emit_spirv_words_denorm_preserve(k_saxpy)),
+				spirv_validate_words(gpu_emit_spirv_words(k_div)),
+				spirv_validate_words(gpu_emit_spirv_words(k_red)),
+				spirv_validate_words(gpu_emit_spirv_words(k_mm)),
+				spirv_validate_words(gpu_emit_spirv_words(k_mandel)),
+				spirv_validate_words(gpu_emit_spirv_words(k_rcp_sqrt)),
+				gpu_validate_kernel(k_bad),
+				gpu_emit_spirv_words(k_bad),
+				gpu_validate_kernel(k_lds_misaligned),
+				gpu_emit_spirv_words(k_lds_misaligned),
+				gpu_validate_kernel(k_lds_oob),
+				gpu_emit_spirv_words(k_lds_oob)
+			),
+			(true, true, true, true, true, true, true, true, false, [], false, [], false, [])
+		),
+		qed)
+}

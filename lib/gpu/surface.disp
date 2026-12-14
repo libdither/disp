@@ -1,0 +1,183 @@
+// Ergonomic GPU surface DSL over `lib/gpu/ir.disp` and `lib/gpu/eval.disp` (`lib/gpu/surface.disp`).
+//
+// Provides compact constructors (`g_u32`, `g_f32`, `g_add`, `g_fma`, `g_if`, `g_while`,
+// `g_for`, `g_kernel`) plus `g_compile` and `g_eval`.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "f32.disp"
+raw open use raw "ir.disp"
+raw open use raw "eval.disp"
+raw open use raw "opt.disp"
+raw open use raw "spirv.disp"
+
+// ---- 1. Expressions
+
+/// Local variable expression (`Var(slot)`).
+raw g_var :: {slot : Nat} -> GExpr :=> GExpr.Var(slot)
+
+/// Unsigned 32-bit constant from `Nat`.
+raw g_u32 :: {n : Nat} -> GExpr :=> GExpr.Const(U64.of_nat(n))
+
+/// Exact 32-bit constant from `U64`.
+raw g_k32 :: {w : U64} -> GExpr :=> GExpr.Const(u32_mask(w))
+
+/// IEEE-754 binary32 constant parsed at compile time from decimal text (e.g. `"2.5"`).
+raw g_f32 :: {s : List(Nat)} -> GExpr :=> GExpr.Const(f32_parse(s))
+
+/// Global thread index X (`GlobalInvocationId.x`).
+raw g_gid_x :: GExpr := GExpr.GlobalIdX
+
+/// Global thread index Y (`GlobalInvocationId.y`).
+raw g_gid_y :: GExpr := GExpr.GlobalIdY
+
+/// Local thread index X (`LocalInvocationId.x`).
+raw g_lid_x :: GExpr := GExpr.LocalIdX
+
+/// Local thread index Y (`LocalInvocationId.y`).
+raw g_lid_y :: GExpr := GExpr.LocalIdY
+
+/// Workgroup index X (`WorkgroupId.x`).
+raw g_wg_x :: GExpr := GExpr.WgIdX
+
+/// Workgroup index Y (`WorkgroupId.y`).
+raw g_wg_y :: GExpr := GExpr.WgIdY
+
+/// Scalar push-constant argument `i`.
+raw g_arg :: {i : Nat} -> GExpr :=> GExpr.ScalarArg(i)
+
+/// Read 32-bit word from storage buffer `buf_idx` at element index `idx`.
+raw g_load :: {buf_idx : Nat, idx : GExpr} -> GExpr :=> GExpr.Load(buf_idx, idx)
+
+/// Read 32-bit word from workgroup LDS at byte offset `off`.
+raw g_lds_load :: {off : GExpr} -> GExpr :=> GExpr.LdsLoad(off)
+
+/// 32-bit unsigned add.
+raw g_add :: {a : GExpr, b : GExpr} -> GExpr :=> GExpr.Bin(GBinOp.AddU32, a, b)
+
+/// 32-bit unsigned subtract.
+raw g_sub :: {a : GExpr, b : GExpr} -> GExpr :=> GExpr.Bin(GBinOp.SubU32, a, b)
+
+/// 32-bit unsigned multiply.
+raw g_mul :: {a : GExpr, b : GExpr} -> GExpr :=> GExpr.Bin(GBinOp.MulU32, a, b)
+
+/// 32-bit bitwise AND.
+raw g_and :: {a : GExpr, b : GExpr} -> GExpr :=> GExpr.Bin(GBinOp.AndU32, a, b)
+
+/// 32-bit bitwise OR.
+raw g_or :: {a : GExpr, b : GExpr} -> GExpr :=> GExpr.Bin(GBinOp.OrU32, a, b)
+
+/// 32-bit bitwise XOR.
+raw g_xor :: {a : GExpr, b : GExpr} -> GExpr :=> GExpr.Bin(GBinOp.XorU32, a, b)
+
+/// 32-bit logical shift left.
+raw g_shl :: {a : GExpr, b : GExpr} -> GExpr :=> GExpr.Bin(GBinOp.ShlU32, a, b)
+
+/// 32-bit logical shift right.
+raw g_shr :: {a : GExpr, b : GExpr} -> GExpr :=> GExpr.Bin(GBinOp.ShrU32, a, b)
+
+/// 32-bit arithmetic shift right.
+raw g_ashr :: {a : GExpr, b : GExpr} -> GExpr :=> GExpr.Bin(GBinOp.AShrI32, a, b)
+
+/// IEEE-754 F32 addition.
+raw g_fadd :: {a : GExpr, b : GExpr} -> GExpr :=> GExpr.Bin(GBinOp.AddF32, a, b)
+
+/// IEEE-754 F32 subtraction.
+raw g_fsub :: {a : GExpr, b : GExpr} -> GExpr :=> GExpr.Bin(GBinOp.SubF32, a, b)
+
+/// IEEE-754 F32 multiplication.
+raw g_fmul :: {a : GExpr, b : GExpr} -> GExpr :=> GExpr.Bin(GBinOp.MulF32, a, b)
+
+/// IEEE-754 F32 fused multiply-add `a * b + c`.
+raw g_fma :: {a : GExpr, b : GExpr, c : GExpr} -> GExpr :=> GExpr.Fma(a, b, c)
+
+/// IEEE-754-2008 F32 min.
+raw g_fmin :: {a : GExpr, b : GExpr} -> GExpr :=> GExpr.Bin(GBinOp.MinF32, a, b)
+
+/// IEEE-754-2008 F32 max.
+raw g_fmax :: {a : GExpr, b : GExpr} -> GExpr :=> GExpr.Bin(GBinOp.MaxF32, a, b)
+
+/// IEEE-754 F32 reciprocal `1.0 / a`.
+raw g_frcp :: {a : GExpr} -> GExpr :=> GExpr.Un(GUnOp.RcpF32, a)
+
+/// IEEE-754 F32 square root.
+raw g_fsqrt :: {a : GExpr} -> GExpr :=> GExpr.Un(GUnOp.SqrtF32, a)
+
+/// Convert signed I32 to F32.
+raw g_i2f :: {a : GExpr} -> GExpr :=> GExpr.Un(GUnOp.CvtF32I32, a)
+
+/// Convert unsigned U32 to F32.
+raw g_u2f :: {a : GExpr} -> GExpr :=> GExpr.Un(GUnOp.CvtF32U32, a)
+
+/// Truncate F32 to unsigned U32.
+raw g_f2u :: {a : GExpr} -> GExpr :=> GExpr.Un(GUnOp.CvtU32F32, a)
+
+/// Truncate F32 to signed I32.
+raw g_f2i :: {a : GExpr} -> GExpr :=> GExpr.Un(GUnOp.CvtI32F32, a)
+
+/// Compare `(lhs op rhs)` producing `1` or `0`.
+raw g_cmp :: {op : GCmpOp, a : GExpr, b : GExpr} -> GExpr :=> GExpr.Cmp(op, a, b)
+
+/// Eager predicate select `if (a op b) then t else f`.
+raw g_select :: {op : GCmpOp, a : GExpr, b : GExpr, t_e : GExpr, f_e : GExpr} -> GExpr :=>
+	GExpr.Select(op, a, b, t_e, f_e)
+
+// ---- 2. Statements & kernel builders
+
+/// Assign `rhs` to local slot `s`.
+raw g_set :: {s : Nat, rhs : GExpr} -> GStmt :=> GStmt.Set(s, rhs)
+
+/// Store `val` into storage buffer `buf_idx` at element index `idx`.
+raw g_store :: {buf_idx : Nat, idx : GExpr, val : GExpr} -> GStmt :=> GStmt.Store(buf_idx, idx, val)
+
+/// Atomic 32-bit unsigned add to storage buffer `buf_idx[idx]`.
+raw g_atomic_add :: {buf_idx : Nat, idx : GExpr, val : GExpr} -> GStmt :=> GStmt.AtomicAdd(buf_idx, idx, val)
+
+/// Store `val` into workgroup LDS at byte offset `off`.
+raw g_lds_store :: {off : GExpr, val : GExpr} -> GStmt :=> GStmt.LdsStore(off, val)
+
+/// Workgroup memory + control barrier.
+raw g_barrier :: GStmt := GStmt.Barrier
+
+/// Sequence a list of statements.
+raw g_seq :: {xs : List(GStmt)} -> GStmt :=> GStmt.Seq(xs)
+
+/// Divergent conditional statement.
+raw g_if :: {op : GCmpOp, a : GExpr, b : GExpr, t_s : GStmt, e_s : GStmt} -> GStmt :=>
+	GStmt.If(op, a, b, t_s, e_s)
+
+/// One-armed conditional statement (empty else).
+raw g_when :: {op : GCmpOp, a : GExpr, b : GExpr, t_s : GStmt} -> GStmt :=>
+	GStmt.If(op, a, b, t_s, GStmt.Seq([]))
+
+/// Counted unsigned `For` loop (`slot` from `start` while `< limit` incrementing by `step`).
+raw g_for :: {slot : Nat, start : GExpr, lim : GExpr, step : Nat, body : GStmt} -> GStmt :=>
+	GStmt.For(slot, start, lim, step, body)
+
+/// SIMT `While` loop.
+raw g_while :: {op : GCmpOp, a : GExpr, b : GExpr, body : GStmt} -> GStmt :=>
+	GStmt.While(op, a, b, body)
+
+/// Construct a `GKernel` from parameters and statement list.
+raw g_kernel :: {
+	n_bufs : Nat, n_scalars : Nat, n_vars : Nat, lds_bytes : Nat,
+	wg_x : Nat, wg_y : Nat, stmts : List(GStmt)
+} -> GKernel :=>
+	GKernel.new(n_bufs, n_scalars, n_vars, lds_bytes, wg_x, wg_y, GStmt.Seq(stmts))
+
+/// Optimize a `GKernel` with exact semantics preservation.
+raw g_compile :: {k : GKernel} -> GKernel :=> gpu_opt_kernel(k)
+
+/// Compile a `GKernel` (optimized with exact semantics) into a SPIR-V 1.3 binary byte list.
+raw g_compile_spirv :: {k : GKernel} -> List(Nat) :=> gpu_emit_spirv(gpu_opt_kernel(k))
+
+/// Compile a `GKernel` into SPIR-V 1.3 bytes requesting `SPV_KHR_float_controls` `DenormPreserve 32`.
+raw g_compile_spirv_denorm_preserve :: {k : GKernel} -> List(Nat) :=> gpu_emit_spirv_denorm_preserve(gpu_opt_kernel(k))
+
+/// Evaluate a `GKernel` via the pure-Disp SIMT interpreter (`GAlu.concrete`).
+raw g_eval :: {
+	k : GKernel, nwg_x : Nat, nwg_y : Nat,
+	bufs : List(List(U64)), scalars : List(U64), fuel : Nat
+} -> GStatus :=>
+	gpu_eval_kernel(k, nwg_x, nwg_y, bufs, scalars, fuel)

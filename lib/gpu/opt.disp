@@ -1,0 +1,327 @@
+// Semantics-preserving GPU IR optimizer and opt-in FP-contraction pass (`lib/gpu/opt.disp`).
+//
+// `gpu_opt_kernel` preserves exact `lib/gpu/eval.disp` semantics (including OOB behavior via
+// expression purity checks and IEEE-754 F32 exactness by restricting algebraic/constant folding
+// to 32-bit integer operations). `gpu_opt_fma_kernel` explicitly contracts `MulF32 + AddF32`.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "f32.disp"
+raw open use raw "ir.disp"
+
+// ---- 1. Purity check & U32 constant/algebraic simplification
+
+raw let OPT_U32_ONE  := U64.one
+raw let OPT_U31      := U64.of_nat(31)
+raw let OPT_U32_ALL1 := u32_word(65535, 65535)
+
+raw let rec expr_is_pure := {e} =>
+	match e {
+		Bin(_, a, b)          => expr_is_pure(a) && expr_is_pure(b),
+		Un(_, a)              => expr_is_pure(a),
+		Fma(a, b, c)          => expr_is_pure(a) && expr_is_pure(b) && expr_is_pure(c),
+		Cmp(_, a, b)          => expr_is_pure(a) && expr_is_pure(b),
+		Select(_, a, b, t_e, f_e) => expr_is_pure(a) && expr_is_pure(b) && expr_is_pure(t_e) && expr_is_pure(f_e),
+		Load(_, _)            => false,
+		LdsLoad(_)            => false,
+		_                     => true,
+	}
+
+raw let as_const := {e} =>
+	match e {
+		Const(w) => (true, u32_mask(w)),
+		_        => (false, U64.zero),
+	}
+
+raw let same_var := {a, b} =>
+	match a {
+		Var(sa) =>
+			match b {
+				Var(sb) => sa == sb,
+				_       => false,
+			},
+		_ => false,
+	}
+
+raw let fold_u32_bin := {op, a, b} =>
+	match op {
+		AddU32  => (true, u32_add(a, b)),
+		SubU32  => (true, u32_sub(a, b)),
+		MulU32  => (true, u32_mul(a, b)),
+		AndU32  => (true, u32_and(a, b)),
+		OrU32   => (true, u32_or(a, b)),
+		XorU32  => (true, u32_xor(a, b)),
+		ShlU32  => (true, u32_shl(a, b)),
+		ShrU32  => (true, u32_shr_u(a, b)),
+		AShrI32 => (true, u32_ashr_i32(a, b)),
+		_       => (false, U64.zero),
+	}
+
+raw let fold_int_cmp := {op, a, b} =>
+	match op {
+		LtU32 => (true, u32_lt_u(a, b)),
+		EqU32 => (true, u32_eq(a, b)),
+		LeU32 => (true, u32_le_u(a, b)),
+		GtU32 => (true, u32_gt_u(a, b)),
+		NeU32 => (true, u32_ne(a, b)),
+		GeU32 => (true, u32_ge_u(a, b)),
+		LtI32 => (true, i32_lt_s(a, b)),
+		LeI32 => (true, i32_le_s(a, b)),
+		GtI32 => (true, i32_gt_s(a, b)),
+		GeI32 => (true, i32_ge_s(a, b)),
+		_     => (false, false),
+	}
+
+raw let opt_bin := {op, a, b} => {
+	let (ca, va) := as_const(a)
+	let (cb, vb) := as_const(b)
+	if (ca && cb) {
+		let (ok, res) := fold_u32_bin(op, va, vb)
+		if (ok) { GExpr.Const(res) } else { GExpr.Bin(op, a, b) }
+	} else {
+		match op {
+			AddU32 =>
+				if (cb && U64.is_zero(vb)) { a }
+				else if (ca && U64.is_zero(va)) { b }
+				else { GExpr.Bin(op, a, b) },
+			SubU32 =>
+				if (cb && U64.is_zero(vb)) { a }
+				else if (same_var(a, b)) { GExpr.Const(U64.zero) }
+				else { GExpr.Bin(op, a, b) },
+			MulU32 =>
+				if (cb && vb == OPT_U32_ONE) { a }
+				else if (ca && va == OPT_U32_ONE) { b }
+				else if (cb && U64.is_zero(vb) && expr_is_pure(a)) { GExpr.Const(U64.zero) }
+				else if (ca && U64.is_zero(va) && expr_is_pure(b)) { GExpr.Const(U64.zero) }
+				else { GExpr.Bin(op, a, b) },
+			AndU32 =>
+				if (cb && U64.is_zero(vb) && expr_is_pure(a)) { GExpr.Const(U64.zero) }
+				else if (ca && U64.is_zero(va) && expr_is_pure(b)) { GExpr.Const(U64.zero) }
+				else if (cb && vb == OPT_U32_ALL1) { a }
+				else if (ca && va == OPT_U32_ALL1) { b }
+				else { GExpr.Bin(op, a, b) },
+			OrU32 =>
+				if (cb && U64.is_zero(vb)) { a }
+				else if (ca && U64.is_zero(va)) { b }
+				else { GExpr.Bin(op, a, b) },
+			XorU32 =>
+				if (cb && U64.is_zero(vb)) { a }
+				else if (ca && U64.is_zero(va)) { b }
+				else if (same_var(a, b)) { GExpr.Const(U64.zero) }
+				else { GExpr.Bin(op, a, b) },
+			ShlU32 =>
+				if (cb && U64.is_zero(U64.bit_and(vb, OPT_U31))) { a }
+				else { GExpr.Bin(op, a, b) },
+			ShrU32 =>
+				if (cb && U64.is_zero(U64.bit_and(vb, OPT_U31))) { a }
+				else { GExpr.Bin(op, a, b) },
+			AShrI32 =>
+				if (cb && U64.is_zero(U64.bit_and(vb, OPT_U31))) { a }
+				else { GExpr.Bin(op, a, b) },
+			_ => GExpr.Bin(op, a, b),
+		}
+	}
+}
+
+raw let preserve_lds_off := {check_lds, lds_bytes, orig_off, new_off} =>
+	if (check_lds) {
+		if (gpu_valid_static_lds_off(lds_bytes, new_off)) { new_off } else { orig_off }
+	} else if (not(as_const(orig_off).fst) && as_const(new_off).fst) {
+		orig_off
+	} else {
+		new_off
+	}
+
+raw let opt_expr_with := {check_lds, lds_bytes, e} => {
+	let rec go := {x} =>
+		match x {
+			Const(w)              => GExpr.Const(u32_mask(w)),
+			Bin(op, a, b)         => opt_bin(op, go(a), go(b)),
+			Un(op, a)             => GExpr.Un(op, go(a)),
+			Fma(a, b, c)          => GExpr.Fma(go(a), go(b), go(c)),
+			Cmp(op, a, b)         => {
+				let a1 := go(a)
+				let b1 := go(b)
+				let (ca, va) := as_const(a1)
+				let (cb, vb) := as_const(b1)
+				if (ca && cb) {
+					let (ok, res) := fold_int_cmp(op, va, vb)
+					if (ok) { GExpr.Const(if (res) { OPT_U32_ONE } else { U64.zero }) }
+					else { GExpr.Cmp(op, a1, b1) }
+				} else { GExpr.Cmp(op, a1, b1) }
+			},
+			Select(op, a, b, te, fe) => {
+				let a1 := go(a)
+				let b1 := go(b)
+				let t1 := go(te)
+				let f1 := go(fe)
+				let (ca, va) := as_const(a1)
+				let (cb, vb) := as_const(b1)
+				if (ca && cb) {
+					let (ok, hold) := fold_int_cmp(op, va, vb)
+					if (ok) {
+						if (hold && expr_is_pure(f1)) { t1 }
+						else if (not(hold) && expr_is_pure(t1)) { f1 }
+						else { GExpr.Select(op, a1, b1, t1, f1) }
+					} else { GExpr.Select(op, a1, b1, t1, f1) }
+				} else if (t1 == f1 && expr_is_pure(a1) && expr_is_pure(b1) && expr_is_pure(t1)) {
+					t1
+				} else { GExpr.Select(op, a1, b1, t1, f1) }
+			},
+			Load(bi, idx)         => GExpr.Load(bi, go(idx)),
+			LdsLoad(off)          =>
+				GExpr.LdsLoad(preserve_lds_off(check_lds, lds_bytes, off, go(off))),
+			_                     => x,
+		}
+	go(e)
+}
+
+/// Optimize one `GExpr` while preserving exact SIMT operational semantics.
+raw gpu_opt_expr :: {e : GExpr} -> GExpr :=> opt_expr_with(false, 0, e)
+
+// ---- 2. Statement normalization & exact `gpu_opt_kernel`
+
+raw let is_empty_seq := {st} =>
+	match st {
+		Seq(xs) => xs == [],
+		_       => false,
+	}
+
+raw let rec flatten_seq_go := {xs, acc_rev} =>
+	match xs {
+		[]         => raw_rev(acc_rev),
+		[h, ...tl] =>
+			match h {
+				Seq(inner) => flatten_seq_go(raw_append(inner, tl), acc_rev),
+				_          => flatten_seq_go(tl, [h, ...acc_rev]),
+			},
+	}
+
+raw let make_seq := {xs} => {
+	let flat := flatten_seq_go(xs, [])
+	match flat {
+		[single] => single,
+		_        => GStmt.Seq(flat),
+	}
+}
+
+raw let rec map_list := {f, xs} =>
+	match xs {
+		[]         => [],
+		[h, ...tl] => [f(h), ...map_list(f, tl)],
+	}
+
+raw let opt_stmt_with := {check_lds, lds_bytes, st} => {
+	let opt_e := {e} => opt_expr_with(check_lds, lds_bytes, e)
+	let rec go := {s} =>
+		match s {
+			Set(slot, rhs)           => GStmt.Set(slot, opt_e(rhs)),
+			Store(bi, idx, val)      => GStmt.Store(bi, opt_e(idx), opt_e(val)),
+			AtomicAdd(bi, idx, val)  => GStmt.AtomicAdd(bi, opt_e(idx), opt_e(val)),
+			LdsStore(off, val)       =>
+				GStmt.LdsStore(preserve_lds_off(check_lds, lds_bytes, off, opt_e(off)), opt_e(val)),
+			Seq(xs)                  => make_seq(map_list(go, xs)),
+			If(op, a, b, ts, es)     => {
+				let a1 := opt_e(a)
+				let b1 := opt_e(b)
+				let ts1 := go(ts)
+				let es1 := go(es)
+				let (ca, va) := as_const(a1)
+				let (cb, vb) := as_const(b1)
+				if (ca && cb) {
+					let (ok, hold) := fold_int_cmp(op, va, vb)
+					if (ok) { if (hold) { ts1 } else { es1 } }
+					else { GStmt.If(op, a1, b1, ts1, es1) }
+				} else if (is_empty_seq(ts1) && is_empty_seq(es1) && expr_is_pure(a1) && expr_is_pure(b1)) {
+					GStmt.Seq([])
+				} else {
+					GStmt.If(op, a1, b1, ts1, es1)
+				}
+			},
+			For(slot, a, lim, step, body) =>
+				GStmt.For(slot, opt_e(a), opt_e(lim), step, go(body)),
+			While(op, a, b, body)    =>
+				GStmt.While(op, opt_e(a), opt_e(b), go(body)),
+			_                        => s,
+		}
+	go(st)
+}
+
+/// Optimize one `GStmt` (flattening `Seq`, folding constant integer `If`, preserving exact semantics).
+raw gpu_opt_stmt :: {st : GStmt} -> GStmt :=> opt_stmt_with(false, 0, st)
+
+/// Optimize a `GKernel` with 100% bit-exact semantics preservation (`k` unchanged if invalid).
+raw gpu_opt_kernel :: {k : GKernel} -> GKernel :=>
+	if (not(gpu_validate_kernel(k))) { k }
+	else {
+		let lds_bytes := GKernel.lds_bytes(k)
+		let k1 := GKernel.new(
+			GKernel.n_bufs(k), GKernel.n_scalars(k), GKernel.n_vars(k),
+			lds_bytes, GKernel.wg_x(k), GKernel.wg_y(k),
+			opt_stmt_with(true, lds_bytes, GKernel.body(k))
+		)
+		if (gpu_validate_kernel(k1)) { k1 } else { k }
+	}
+
+// ---- 3. Explicit opt-in FP-contraction pass (`MulF32 + AddF32 -> Fma`)
+
+raw let try_right_fma := {op, a1, b1} =>
+	match b1 {
+		Bin(op_b, m0, m1) =>
+			if (GBinOp.is_mul_f32(op_b)) { GExpr.Fma(m0, m1, a1) }
+			else { GExpr.Bin(op, a1, b1) },
+		_ => GExpr.Bin(op, a1, b1),
+	}
+
+raw let rec fma_expr := {e} =>
+	match e {
+		Bin(op, a, b) => {
+			let a1 := fma_expr(a)
+			let b1 := fma_expr(b)
+			match op {
+				AddF32 =>
+					match a1 {
+						Bin(op_a, m0, m1) =>
+							if (GBinOp.is_mul_f32(op_a)) { GExpr.Fma(m0, m1, b1) }
+							else { try_right_fma(op, a1, b1) },
+						_ => try_right_fma(op, a1, b1),
+					},
+				_ => GExpr.Bin(op, a1, b1),
+			}
+		},
+		Un(op, a)              => GExpr.Un(op, fma_expr(a)),
+		Fma(a, b, c)           => GExpr.Fma(fma_expr(a), fma_expr(b), fma_expr(c)),
+		Cmp(op, a, b)          => GExpr.Cmp(op, fma_expr(a), fma_expr(b)),
+		Select(op, a, b, te, fe) => GExpr.Select(op, fma_expr(a), fma_expr(b), fma_expr(te), fma_expr(fe)),
+		Load(bi, idx)          => GExpr.Load(bi, fma_expr(idx)),
+		LdsLoad(off)           => GExpr.LdsLoad(fma_expr(off)),
+		_                      => e,
+	}
+
+raw let rec fma_stmt := {s} =>
+	match s {
+		Set(slot, rhs)           => GStmt.Set(slot, fma_expr(rhs)),
+		Store(bi, idx, val)      => GStmt.Store(bi, fma_expr(idx), fma_expr(val)),
+		AtomicAdd(bi, idx, val)  => GStmt.AtomicAdd(bi, fma_expr(idx), fma_expr(val)),
+		LdsStore(off, val)       => GStmt.LdsStore(fma_expr(off), fma_expr(val)),
+		Seq(xs)                  => GStmt.Seq(map_list(fma_stmt, xs)),
+		If(op, a, b, ts, es)     => GStmt.If(op, fma_expr(a), fma_expr(b), fma_stmt(ts), fma_stmt(es)),
+		For(slot, a, lim, step, body) => GStmt.For(slot, fma_expr(a), fma_expr(lim), step, fma_stmt(body)),
+		While(op, a, b, body)    => GStmt.While(op, fma_expr(a), fma_expr(b), fma_stmt(body)),
+		_                        => s,
+	}
+
+/// Opt-in IEEE-754 FP contraction pass fusing `MulF32 + AddF32` into `Fma` after algebraic opt.
+raw gpu_opt_fma_kernel :: {k : GKernel} -> GKernel :=> {
+	let k1 := gpu_opt_kernel(k)
+	if (not(gpu_validate_kernel(k1))) { k1 }
+	else {
+		let k2 := GKernel.new(
+			GKernel.n_bufs(k1), GKernel.n_scalars(k1), GKernel.n_vars(k1),
+			GKernel.lds_bytes(k1), GKernel.wg_x(k1), GKernel.wg_y(k1),
+			fma_stmt(GKernel.body(k1))
+		)
+		if (gpu_validate_kernel(k2)) { k2 } else { k1 }
+	}
+}

@@ -1,0 +1,311 @@
+// Target-independent structured SIMT GPU compute IR and static validator (`lib/gpu/ir.disp`).
+//
+// Defines shared kernel IR (`GKernel`, `GStmt`, `GExpr`, `GBinOp`, `GUnOp`, `GCmpOp`) compiled
+// identically to the pure-Disp SIMT evaluator (`eval.disp`), binary SPIR-V 1.3 (`spirv.disp`),
+// and future lower-level native GPU backends.
+// Static constant LDS offsets must be 4-byte aligned and strictly `< lds_bytes`; dynamic
+// out-of-range or misaligned LDS offsets trap as `OOB` in `eval.disp` and are dynamically guarded
+// (zero-read / no-op write after cooperative LDS zero-initialization) in `spirv.disp`.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../enum.disp"
+raw open use raw "../record.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "f32.disp"
+
+// ---- 1. Operators, expressions, statements, and kernel descriptor
+
+raw export Enum.new("GBinOp", <
+	AddU32, SubU32, MulU32, AndU32, OrU32, XorU32, ShlU32, ShrU32, AShrI32,
+	AddF32, SubF32, MulF32, MinF32, MaxF32
+>)
+
+raw export Enum.new("GUnOp", <
+	CvtF32I32, CvtF32U32, CvtU32F32, CvtI32F32, RcpF32, SqrtF32
+>)
+
+raw export Enum.new("GCmpOp", <
+	LtU32, EqU32, LeU32, GtU32, NeU32, GeU32,
+	LtI32, LeI32, GtI32, GeI32,
+	LtF32, EqF32, LeF32, GtF32, GeF32
+>)
+
+raw export Enum.new("GExpr", <
+	Var       : [Nat],
+	Const     : [U64],
+	GlobalIdX,
+	GlobalIdY,
+	LocalIdX,
+	LocalIdY,
+	WgIdX,
+	WgIdY,
+	WgSizeX,
+	WgSizeY,
+	ScalarArg : [Nat],
+	Bin       : [GBinOp, GExpr, GExpr],
+	Un        : [GUnOp, GExpr],
+	Fma       : [GExpr, GExpr, GExpr],
+	Cmp       : [GCmpOp, GExpr, GExpr],
+	Select    : [GCmpOp, GExpr, GExpr, GExpr, GExpr],
+	Load      : [Nat, GExpr],
+	LdsLoad   : [GExpr]
+>)
+
+raw export Enum.new("GStmt", <
+	Set       : [Nat, GExpr],
+	Store     : [Nat, GExpr, GExpr],
+	AtomicAdd : [Nat, GExpr, GExpr],
+	LdsStore  : [GExpr, GExpr],
+	Barrier,
+	Seq       : [List(GStmt)],
+	If        : [GCmpOp, GExpr, GExpr, GStmt, GStmt],
+	For       : [Nat, GExpr, GExpr, Nat, GStmt],
+	While     : [GCmpOp, GExpr, GExpr, GStmt]
+>)
+
+raw export Record.new("GKernel", {
+	n_bufs    : Nat,
+	n_scalars : Nat,
+	n_vars    : Nat,
+	lds_bytes : Nat,
+	wg_x      : Nat,
+	wg_y      : Nat,
+	body      : GStmt
+})
+
+raw export Enum.new("GStatus", <
+	Done : [List(List(U64))],
+	Fuel,
+	OOB,
+	DivergentBarrier,
+	InvalidKernel
+>)
+
+// ---- 2. Static well-formedness & barrier-uniformity validation (`gpu_validate_kernel`)
+
+raw let rec is_valid_nat := {n} =>
+	triage(true, {_} => false, {a, b} => is_leaf(a) && is_valid_nat(b), n)
+
+raw let is_bool_leaf := {b} => is_leaf(b) || (is_stem(b) && is_leaf(stem_child(b)))
+
+raw let rec is_word_depth := {d, w} =>
+	if (is_zero(d)) { is_bool_leaf(w) }
+	else { is_fork(w) && is_word_depth(nat_pred(d), w.fst) && is_word_depth(nat_pred(d), w.snd) }
+
+raw let is_valid_u64 := {w} => is_word_depth(6, w)
+
+raw let valid_bin_op := {op} =>
+	op == GBinOp.AddU32 || op == GBinOp.SubU32 || op == GBinOp.MulU32
+	|| op == GBinOp.AndU32 || op == GBinOp.OrU32 || op == GBinOp.XorU32
+	|| op == GBinOp.ShlU32 || op == GBinOp.ShrU32 || op == GBinOp.AShrI32
+	|| op == GBinOp.AddF32 || op == GBinOp.SubF32 || op == GBinOp.MulF32
+	|| op == GBinOp.MinF32 || op == GBinOp.MaxF32
+
+raw let valid_un_op := {op} =>
+	op == GUnOp.CvtF32I32 || op == GUnOp.CvtF32U32 || op == GUnOp.CvtU32F32
+	|| op == GUnOp.CvtI32F32 || op == GUnOp.RcpF32 || op == GUnOp.SqrtF32
+
+raw let valid_cmp_op := {op} =>
+	op == GCmpOp.LtU32 || op == GCmpOp.EqU32 || op == GCmpOp.LeU32
+	|| op == GCmpOp.GtU32 || op == GCmpOp.NeU32 || op == GCmpOp.GeU32
+	|| op == GCmpOp.LtI32 || op == GCmpOp.LeI32 || op == GCmpOp.GtI32 || op == GCmpOp.GeI32
+	|| op == GCmpOp.LtF32 || op == GCmpOp.EqF32 || op == GCmpOp.LeF32
+	|| op == GCmpOp.GtF32 || op == GCmpOp.GeF32
+
+raw let rec mod4_is_zero := {n} =>
+	if (is_zero(n)) { true }
+	else if (nat_le(4, n)) { mod4_is_zero(raw_nat_sub(n, 4)) }
+	else { false }
+
+/// Check that a static LDS offset expression in `GKernel` is a valid aligned in-bounds constant (or dynamic).
+raw gpu_valid_static_lds_off :: {lds_bytes : Nat, off_e : GExpr} -> Bool :=>
+	if (is_zero(lds_bytes)) { false }
+	else {
+		match off_e {
+			Const(w) =>
+				is_valid_u64(w)
+				&& {
+					let w32 := u32_mask(w)
+					U64.is_zero(U64.bit_and(w32, U64.of_nat(3))) && U64.lt_u(w32, U64.of_nat(lds_bytes))
+				},
+			_ => true,
+		}
+	}
+
+raw let rec validate_expr := {nb, ns, nv, lds_bytes, e} =>
+	match e {
+		Var(s)           => is_valid_nat(s) && not(nat_le(nv, s)),
+		Const(w)         => is_valid_u64(w),
+		GlobalIdX        => e == GExpr.GlobalIdX,
+		GlobalIdY        => e == GExpr.GlobalIdY,
+		LocalIdX         => e == GExpr.LocalIdX,
+		LocalIdY         => e == GExpr.LocalIdY,
+		WgIdX            => e == GExpr.WgIdX,
+		WgIdY            => e == GExpr.WgIdY,
+		WgSizeX          => e == GExpr.WgSizeX,
+		WgSizeY          => e == GExpr.WgSizeY,
+		ScalarArg(i)     => is_valid_nat(i) && not(nat_le(ns, i)),
+		Bin(op, a, b)    => valid_bin_op(op) && validate_expr(nb, ns, nv, lds_bytes, a) && validate_expr(nb, ns, nv, lds_bytes, b),
+		Un(op, a)        => valid_un_op(op) && validate_expr(nb, ns, nv, lds_bytes, a),
+		Fma(a, b, c)     =>
+			validate_expr(nb, ns, nv, lds_bytes, a)
+			&& validate_expr(nb, ns, nv, lds_bytes, b)
+			&& validate_expr(nb, ns, nv, lds_bytes, c),
+		Cmp(op, a, b)    => valid_cmp_op(op) && validate_expr(nb, ns, nv, lds_bytes, a) && validate_expr(nb, ns, nv, lds_bytes, b),
+		Select(op, a, b, t_e, f_e) =>
+			valid_cmp_op(op)
+			&& validate_expr(nb, ns, nv, lds_bytes, a)
+			&& validate_expr(nb, ns, nv, lds_bytes, b)
+			&& validate_expr(nb, ns, nv, lds_bytes, t_e)
+			&& validate_expr(nb, ns, nv, lds_bytes, f_e),
+		Load(bi, idx)    => is_valid_nat(bi) && not(nat_le(nb, bi)) && validate_expr(nb, ns, nv, lds_bytes, idx),
+		LdsLoad(off)     => gpu_valid_static_lds_off(lds_bytes, off) && validate_expr(nb, ns, nv, lds_bytes, off),
+		_                => false,
+	}
+
+raw let rec is_uniform_expr := {vvars, e} =>
+	match e {
+		Var(s)           => not(raw_mem(vvars, s)),
+		Const(_)         => true,
+		WgIdX            => true,
+		WgIdY            => true,
+		WgSizeX          => true,
+		WgSizeY          => true,
+		ScalarArg(_)     => true,
+		Bin(_, a, b)     => is_uniform_expr(vvars, a) && is_uniform_expr(vvars, b),
+		Un(_, a)         => is_uniform_expr(vvars, a),
+		Fma(a, b, c)     => is_uniform_expr(vvars, a) && is_uniform_expr(vvars, b) && is_uniform_expr(vvars, c),
+		Cmp(_, a, b)     => is_uniform_expr(vvars, a) && is_uniform_expr(vvars, b),
+		Select(_, a, b, t_e, f_e) =>
+			is_uniform_expr(vvars, a) && is_uniform_expr(vvars, b)
+			&& is_uniform_expr(vvars, t_e) && is_uniform_expr(vvars, f_e),
+		_                => false,
+	}
+
+raw let add_taint_var := {vvars, s} => if (raw_mem(vvars, s)) { vvars } else { [s, ...vvars] }
+
+raw let rec taint_stmt_list := {fn, in_div, xs, vvars} =>
+	match xs {
+		[]         => vvars,
+		[h, ...tl] => taint_stmt_list(fn, in_div, tl, fn(in_div, h, vvars)),
+	}
+
+raw let rec collect_tainted := {in_div, st, vvars} =>
+	match st {
+		Set(s, rhs) =>
+			if (in_div || not(is_uniform_expr(vvars, rhs))) { add_taint_var(vvars, s) } else { vvars },
+		Seq(xs) => taint_stmt_list(collect_tainted, in_div, xs, vvars),
+		If(_, a, b, t_s, e_s) => {
+			let d1 := in_div || not(is_uniform_expr(vvars, a) && is_uniform_expr(vvars, b))
+			collect_tainted(d1, e_s, collect_tainted(d1, t_s, vvars))
+		},
+		For(s, a, lim, _, body) => {
+			let d1 := in_div || raw_mem(vvars, s) || not(is_uniform_expr(vvars, a) && is_uniform_expr(vvars, lim))
+			let v1 := if (d1) { add_taint_var(vvars, s) } else { vvars }
+			collect_tainted(d1, body, v1)
+		},
+		While(_, a, b, body) => {
+			let d1 := in_div || not(is_uniform_expr(vvars, a) && is_uniform_expr(vvars, b))
+			collect_tainted(d1, body, vvars)
+		},
+		_ => vvars,
+	}
+
+raw let rec propagate_tainted := {body, vvars, fuel} =>
+	if (is_zero(fuel)) { vvars }
+	else {
+		let v1 := collect_tainted(false, body, vvars)
+		if (raw_len(v1) == raw_len(vvars)) { vvars } else { propagate_tainted(body, v1, nat_pred(fuel)) }
+	}
+
+raw let rec validate_list := {pred, xs} =>
+	triage(
+		true,
+		{_} => false,
+		{h, tl} => pred(h) && validate_list(pred, tl),
+		xs
+	)
+
+raw let rec validate_stmt := {nb, ns, nv, lds_bytes, vvars, in_div, st} =>
+	match st {
+		Set(s, rhs)         => is_valid_nat(s) && not(nat_le(nv, s)) && validate_expr(nb, ns, nv, lds_bytes, rhs),
+		Store(bi, idx, v)   =>
+			is_valid_nat(bi) && not(nat_le(nb, bi))
+			&& validate_expr(nb, ns, nv, lds_bytes, idx)
+			&& validate_expr(nb, ns, nv, lds_bytes, v),
+		AtomicAdd(bi, idx, v) =>
+			is_valid_nat(bi) && not(nat_le(nb, bi))
+			&& validate_expr(nb, ns, nv, lds_bytes, idx)
+			&& validate_expr(nb, ns, nv, lds_bytes, v),
+		LdsStore(off, v)    =>
+			gpu_valid_static_lds_off(lds_bytes, off)
+			&& validate_expr(nb, ns, nv, lds_bytes, off)
+			&& validate_expr(nb, ns, nv, lds_bytes, v),
+		Barrier             => st == GStmt.Barrier && not(in_div),
+		Seq(xs)             => validate_list({x} => validate_stmt(nb, ns, nv, lds_bytes, vvars, in_div, x), xs),
+		If(op, a, b, t_s, e_s) => {
+			let d1 := in_div || not(is_uniform_expr(vvars, a) && is_uniform_expr(vvars, b))
+			valid_cmp_op(op)
+			&& validate_expr(nb, ns, nv, lds_bytes, a)
+			&& validate_expr(nb, ns, nv, lds_bytes, b)
+			&& validate_stmt(nb, ns, nv, lds_bytes, vvars, d1, t_s)
+			&& validate_stmt(nb, ns, nv, lds_bytes, vvars, d1, e_s)
+		},
+		For(s, a, lim, step, body) => {
+			let d1 := in_div || raw_mem(vvars, s) || not(is_uniform_expr(vvars, a) && is_uniform_expr(vvars, lim))
+			is_valid_nat(s) && not(nat_le(nv, s))
+			&& is_valid_nat(step) && not(is_zero(step))
+			&& validate_expr(nb, ns, nv, lds_bytes, a)
+			&& validate_expr(nb, ns, nv, lds_bytes, lim)
+			&& validate_stmt(nb, ns, nv, lds_bytes, vvars, d1, body)
+		},
+		While(op, a, b, body) => {
+			let d1 := in_div || not(is_uniform_expr(vvars, a) && is_uniform_expr(vvars, b))
+			valid_cmp_op(op)
+			&& validate_expr(nb, ns, nv, lds_bytes, a)
+			&& validate_expr(nb, ns, nv, lds_bytes, b)
+			&& validate_stmt(nb, ns, nv, lds_bytes, vvars, d1, body)
+		},
+		_ => false,
+	}
+
+raw let IR_U32_MAX     := U64.sub(U64.shl(U64.one, U64.of_nat(32)), U64.one)
+raw let IR_MAX_SCALARS := U64.sub(U64.shl(U64.one, U64.of_nat(14)), U64.one)
+raw let IR_MAX_BUFS    := U64.sub(U64.shl(U64.one, U64.of_nat(16)), U64.of_nat(6))
+raw let IR_MAX_VARS    := U64.sub(U64.shl(U64.one, U64.of_nat(19)), U64.of_nat(9))
+
+raw let u32_of_nat_opt := {n} => {
+	let r := Bits.of_nat(u32_zero, n)
+	(is_zero(r.snd), pair(r.fst, u32_zero))
+}
+
+/// Check static structural well-formedness, static LDS offset validity, and barrier uniformity of a `GKernel`.
+raw gpu_validate_kernel :: {k : GKernel} -> Bool :=> {
+	let nb := GKernel.n_bufs(k)
+	let ns := GKernel.n_scalars(k)
+	let nv := GKernel.n_vars(k)
+	let lds := GKernel.lds_bytes(k)
+	let wx := GKernel.wg_x(k)
+	let wy := GKernel.wg_y(k)
+	let body := GKernel.body(k)
+	if (is_valid_nat(nb) && is_valid_nat(ns) && is_valid_nat(nv) && is_valid_nat(lds) && is_valid_nat(wx) && is_valid_nat(wy)) {
+		let (ok_nb, unb) := u32_of_nat_opt(nb)
+		let (ok_ns, uns) := u32_of_nat_opt(ns)
+		let (ok_nv, unv) := u32_of_nat_opt(nv)
+		let (ok_lds, _ulds) := u32_of_nat_opt(lds)
+		let (ok_wx, ux) := u32_of_nat_opt(wx)
+		let (ok_wy, uy) := u32_of_nat_opt(wy)
+		ok_nb && U64.le_u(unb, IR_MAX_BUFS)
+		&& ok_ns && U64.le_u(uns, IR_MAX_SCALARS)
+		&& ok_nv && U64.le_u(unv, IR_MAX_VARS)
+		&& ok_lds && mod4_is_zero(lds)
+		&& ok_wx && ok_wy
+		&& not(U64.is_zero(ux)) && not(U64.is_zero(uy))
+		&& U64.le_u(U64.mul(ux, uy), IR_U32_MAX)
+		&& {
+			let vvars := propagate_tainted(body, [], succ(nv))
+			validate_stmt(nb, ns, nv, lds, vvars, false, body)
+		}
+	} else { false }
+}
