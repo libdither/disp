@@ -1,0 +1,22 @@
+open use "../surface.disp"
+open use "../search/refine.disp"
+
+/// Encoded booleans use opposite polarity. The second stage returns an ordinary Bool.
+let neg : Equiv(Bool, Bool) := pair(not, pair(not, pair({_a} => qed, {_a} => qed)))
+let id := {x} => x
+let same : Equiv(Bool, Bool) := pair(id, pair(id, pair({_a} => qed, {_a} => qed)))
+let invert := View.of_equiv("invert", Bool, Bool, neg, not, not, {_a} => qed)
+let dual := View.of_equiv2(Bool, Bool, Bool, Bool, "dual", neg, neg,
+	{a, b} => a && b, {a, b} => a || b, {_a, _b} => qed)
+let twice := View.fuse_equiv(Bool, Bool, "twice", neg, not, not, {_a} => qed, not, not, {_a} => qed)
+let mixed := View.fuse_equiv_io(Bool, Bool, Bool, Bool, Bool, Bool, "mixed", same, neg, same,
+	not, id, {_a} => qed, id, not, {_a} => qed)
+
+test View.value(invert)(true) = false
+test View.value(dual)(true, false) = false
+test View.value(dual)(true, true) = true
+test View.value(twice)(false) = false
+test View.value(mixed)(true) = false
+test View.value(mixed)(false) = true
+test why(View(Bool -> Bool), mixed) = true
+test why(View(Bool -> Bool -> Bool), dual) = true
