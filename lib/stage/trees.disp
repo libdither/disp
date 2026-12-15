@@ -1,0 +1,13 @@
+// A fold gives each leaf a weight and adds a weight to the sum of the
+// children at a branch. A depth series has 2^(maximum-depth+bias) samples.
+open use "../surface_core.disp"
+raw open use raw "trees_x86.disp"
+
+TreeFold := Pair(Nat, Nat)
+DepthSeries := Pair(Nat, Pair(Nat, Nat))
+raw sum_tree := {leaf, branch} => (leaf, branch)
+raw powers_of_two := {bias} => (2, bias)
+raw depths := {min, stride, count} => (min, stride, count.snd)
+raw stretch_by := {extra} => extra
+raw retain_at_max := 0
+raw perfect_trees := {fold, jobs, stretch, keep} => lower_trees(fold, jobs, stretch, keep)

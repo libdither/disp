@@ -1,0 +1,110 @@
+// A node is two nullable pointers, including at leaves. Construct both
+// children before their parent and walk only after construction completes.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/emit.disp"
+raw open use raw "../x86/elf64.disp"
+raw open use raw "code.disp"
+raw open use raw "vector.disp"
+raw open use raw "linux.disp"
+raw open use raw "heap.disp"
+
+raw let leaf := {dst} => new_object(dst, 16) ++ xstore(ptr(dst), 0)
+raw let node := {left, right} => block([
+	new_object(ax, 16), store(ptr(ax), left), store(mem(ax, 8), right)
+])
+
+// Inline a finite prefix of the recursive constructor from the leaves up.
+raw let rec bottom := {regs} =>
+	if (is_nil(regs.tail)) { leaf(regs.head) }
+	else {
+		let left := regs.head
+		let right := regs.tail.head
+		bottom([left, ...regs.tail.tail]) ++ bottom(regs.tail) ++ node(left, right) ++ mov(left, ax)
+	}
+
+raw let build := block([
+	mark("tree"), cmp_i(cx, 3), branch(Cond.E, "tree.small"), check(cx), branch(Cond.E, "tree.leaf"),
+	dec(cx), invoke("tree"), push(ax), invoke("tree"), mov(dx, ax), pop(si), inc(cx),
+	node(si, dx), ret, mark("tree.leaf"), leaf(ax), ret,
+	mark("tree.small"), bottom([di, si, dx, bx]), mov(ax, di), ret
+])
+
+// At a known depth, inline the same walk as the constructor. Check the
+// actual children, including both null links on each expected leaf.
+raw let rec walk := {regs, weights} => {
+	let root := regs.head
+	if (is_nil(regs.tail)) { block([
+		mov(bx, ptr(root)), bit_or(bx, mem(root, 8)), branch(Cond.NE, "!tree"),
+		add_i(g12, weights.fst)
+	]) } else {
+		let child := regs.tail.head
+		let subtree := walk(regs.tail, weights)
+		block([
+			mov(child, ptr(root)), check(child), branch(Cond.E, "!tree"), subtree,
+			mov(child, mem(root, 8)), check(child), branch(Cond.E, "!tree"), subtree,
+			add_i(g12, weights.snd)
+		])
+	}
+}
+raw let visit := {weights} => block([
+	mark("visit"), cmp_i(cx, 3), branch(Cond.E, "visit.small"),
+	mov(si, ptr(ax)), check(si), branch(Cond.E, "visit.leaf"),
+	add_i(g12, weights.snd), mov(dx, mem(ax, 8)), push(dx), mov(ax, si), dec(cx),
+	invoke("visit"), pop(ax), invoke("visit"), inc(cx), ret,
+	mark("visit.leaf"), add_i(g12, weights.fst), ret,
+	mark("visit.small"), walk([ax, di, si, dx], weights), ret,
+	mark("!tree"), go("!memory")
+])
+
+raw let shared := {off} => mem(g15, off)
+raw let open_at := {r} => block([
+	mov(cx, r), add_i(cx, 5), lit(si, 1), shift_cl(4, si), heap_open, yzero(0)
+])
+raw let samples := {bias} => block([
+	mov(cx, shared(0)), minus(cx, g10), add_i(cx, bias), lit(ax, 1), shift_cl(4, ax)
+])
+
+raw let work := {min, stride, bias} => block([
+	mark("trees"), open_at(shared(0)), lit(g10, min), mark("depth"),
+	samples(bias), plus(ax, g14), dec(ax), minus(ax, g13), clear(dx), divide(g14),
+	mov(g11, ax), clear(g12), check(g11), branch(Cond.E, "next.depth"),
+	mark("sample"), scoped(mov(cx, g10) ++ invoke("tree") ++ invoke("visit")),
+	dec(g11), branch(Cond.NE, "sample"), lock_add(cell(g15, g10, 3, 64), g12),
+	mark("next.depth"), add_i(g10, stride), cmp(g10, shared(0)), branch(Cond.BE, "depth"),
+	heap_close, ret
+])
+
+raw let check_line := {depth, total} => block([
+	mov(ax, depth), decimal, emit_char(9), emit_text(" check: "), mov(ax, total), decimal, emit_char(10)
+])
+
+raw let report := {min, stride, bias} => block([
+	lea(bp, shared(320)), mov(di, bp), emit_text("stretch tree of depth "),
+	check_line(shared(8), shared(16)), lit(g10, min), mark("report"),
+	samples(bias), decimal, emit_char(9), emit_text(" trees of depth "),
+	check_line(g10, cell(g15, g10, 3, 64)), add_i(g10, stride), cmp(g10, shared(0)),
+	branch(Cond.BE, "report"), emit_text("long lived tree of depth "),
+	check_line(shared(24), shared(32)), flush(bp)
+])
+
+raw lower_trees := {fold, series, stretch, keep} => {
+	let (min, stride, bias) := series
+	if (is_zero(stride) || nat_lt(22, min + stride) || nat_lt(16, bias) ||
+		nat_lt(2, stretch) || nat_lt(min, keep)) { pair("stage.error", "invalid tree depths") }
+	else {
+		linux(count_arg(0, "22"), block([
+			lit(ax, min + stride), cmp(g12, ax), cmov(Cond.B, g12, ax), store(shared(0), g12),
+			lea(g10, mem(g12, stretch)), store(shared(8), g10), open_at(shared(8)), mov(cx, shared(8)),
+			invoke("tree"), clear(g12), invoke("visit"), store(shared(16), g12), heap_close,
+			mov(g10, shared(0)), sub_i(g10, keep), store(shared(24), g10), open_at(shared(24)),
+			mov(cx, shared(24)), invoke("tree"), store(shared(40), ax),
+			saving([g9], parallel(16, "trees")),
+			mov(ax, shared(40)), mov(cx, shared(24)), clear(g12), invoke("visit"), store(shared(32), g12), heap_close,
+			report(min, stride, bias)
+		]), [build, visit(fold), work(min, stride, bias), team_proc, map_proc, digits_proc])
+	}
+}

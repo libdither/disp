@@ -273,6 +273,54 @@ raw let elf64_assemble := {xs} => {
 	(elf64_asm_emit_go(lbls, xs, U64.zero, []), (lbls, total_u64))
 }
 
+// Staged programs use symbolic labels. Check the complete relocation table before
+// emitting any bytes. A missing label must never silently jump to _start.
+raw let rec distinct_labels := {labels} =>
+	match labels {
+		[] => true,
+		[h, ...tl] => not(is_stem(raw_assoc_lookup(tl, h.fst))) && distinct_labels(tl),
+	}
+
+raw let linked := {labels, ins} => {
+	let known := {id} => is_stem(raw_assoc_lookup(labels, id))
+	match ins {
+		ELbl(_) => true,
+		ERaw(_) => true,
+		EIns(_) => true,
+		EJmp(id) => known(id),
+		EJcc(_, id) => known(id),
+		ECall(id) => known(id),
+		ELeaLbl(_, id) => known(id),
+		_ => false,
+	}
+}
+
+/// Resolve a closed staged instruction sequence, or return a build diagnostic.
+raw x86_stage_link := {xs} => {
+	let (labels, size) := elf64_asm_offsets_go(xs, U64.zero, [])
+	if (not(distinct_labels(labels))) { pair("stage.error", "duplicate label") }
+	else if (not(all(xs, linked(labels)))) { pair("stage.error", "unresolved relocation") }
+	else if (U64.shr_u(size, U64.of_nat(31)) != U64.zero) { pair("stage.error", "rel32 overflow") }
+	else { pair("stage.x86-64", elf64_asm_emit_go(labels, xs, U64.zero, [])) }
+}
+
+raw let rec stage_byte := {n, limit} =>
+	is_leaf(n) || (is_fork(n) && is_leaf(n.fst) && not(is_zero(limit)) && stage_byte(n.snd, limit.snd))
+
+raw let rec stage_bytes := {s} =>
+	if (is_leaf(s)) { true }
+	else { is_fork(s) && stage_byte(s.head, 255) && stage_bytes(s.tail) }
+
+/// The explicit staged target accepts machine code as data. This validates the
+/// image format only. No claim of semantic verification is made for the code.
+raw x86_stage_image := {value} =>
+	if (value.fst == "stage.error" && stage_bytes(value.snd)) { pair(false, value.snd) }
+	else if (value.fst != "stage.x86-64" || is_nil(value.snd) || not(stage_bytes(value.snd))) {
+		pair(false, "expected a staged x86-64 program")
+	} else {
+		pair(true, elf64_wrap_payload(value.snd, elf64_len_u64(value.snd, U64.of_nat(120))))
+	}
+
 raw let rec elf64_ins_rev := {rev, xs} =>
 	match xs {
 		[] => rev,

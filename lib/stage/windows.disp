@@ -1,0 +1,10 @@
+// Rank all words of the given widths by percentage, then count the
+// requested words. Share the histogram when queries have the same width.
+open use "../surface_core.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "windows_x86.disp"
+
+LetterStream := Pair(List(Nat), List(Nat))
+raw record_letters := {name, alphabet} => pair(name, alphabet)
+raw window_report := {input, frequencies, queries} =>
+	lower_windows(input.fst, input.snd, frequencies, queries)

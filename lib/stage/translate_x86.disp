@@ -1,0 +1,68 @@
+// Split ASCII letters by bit four. Two byte shuffles implement an arbitrary
+// case-insensitive mapping, followed by lane and byte reversal if requested.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/emit.disp"
+raw open use raw "../x86/elf64.disp"
+raw open use raw "code.disp"
+raw open use raw "vector.disp"
+raw open use raw "linux.disp"
+raw open use raw "lines.disp"
+
+raw let rec lookup := {xs, c} =>
+	if (is_nil(xs)) { c }
+	else if (xs.head.fst == c) { xs.head.snd } else { lookup(xs.tail, c) }
+raw let tables := {alphabet} => {
+	let mapping := alphabet
+	let tab := {start} => unroll(16, {k} => [lookup(mapping, start + k)])
+	let lo := tab(64)
+	let hi := tab(80)
+	let reversed := unroll(16, {i} => [15 - i])
+	pool("letters", lo ++ hi ++ lo ++ lo ++ hi ++ hi ++ reversed ++ reversed)
+}
+
+raw let map32 := {src, dest, back} => block([
+	yload(0, src), pshufb(1, 5, 0), pshufb(2, 6, 0), pshift(113, 6, 3, 0, 3),
+	blend_bytes(1, 1, 2, 3),
+	if (back) { pshufb(1, 1, 7) ++ shuffle64(1, 1, 78) } else { [] },
+	ystore(dest, 1)
+])
+
+raw let packed_line := {width, back} => block([
+	cmp_i(g8, width), branch(Cond.B, "partial"),
+	map32(if (back) { before(g9, 32) } else { ptr(g9) }, ptr(di), back),
+	map32(if (back) { before(g9, width) } else { mem(g9, width - 32) }, mem(di, width - 32), back),
+	if (back) { sub_i(g9, width) } else { add_i(g9, width) },
+	sub_i(g8, width), add_i(di, width), go("break")
+])
+
+raw let translate := {width, back} => block([
+	addr(bx, "letters"), yload(5, mem(bx, 32)), yload(6, mem(bx, 64)), yload(7, mem(bx, 96)),
+	mov(g8, di), minus(g8, g14), mov(g9, if (back) { di } else { g14 }),
+	mov(di, bp), mark("translate"), check(g8), branch(Cond.E, "record.done"),
+	if (nat_le(32, width) && nat_le(width, 64)) { packed_line(width, back) } else { [] },
+	mark("partial"), lit(cx, width), cmp(cx, g8), cmov(Cond.A, cx, g8), minus(g8, cx),
+	mark("letter"), if (back) { dec(g9) } else { [] }, load8(ax, ptr(g9)),
+	and_i(ax, 31), load8(ax, cell(bx, ax, 0, 0)), store8(ptr(di), ax), inc(di),
+	if (back) { [] } else { inc(g9) }, dec(cx), branch(Cond.NE, "letter"),
+	mark("break"), emit_char(10), cmp(di, mem(g15, 0)), branch(Cond.B, "translate"),
+	flush(bp), mov(di, bp), go("translate"), mark("record.done"), flush(bp)
+])
+
+raw lower_translation := {width, back, alphabet} =>
+	if (is_zero(width) || nat_lt(255, width) || is_nil(alphabet) ||
+		not(all(alphabet, {p} => nat_le(65, p.fst) && nat_le(p.fst, 90) && nat_le(65, p.snd) && nat_le(p.snd, 90)))) {
+		pair("stage.error", "invalid line width or letter map")
+	} else {
+		linux(stdin_arg, block([
+			read_all, mov(g13, si), lea(g12, cell(si, dx, 0, 0)),
+			const32(si, "262144"), allocate, mov(bp, ax), imm32(0, ax, number("261888")), store(ptr(g15), ax),
+			mark("record"), cmp(g13, g12), branch(Cond.AE, "finish"), mov(si, g13),
+			cmp8(ptr(si), 62), branch(Cond.NE, "!args"), find_line_end, mov(g14, di), flush(g13),
+			mov(si, g14), mov(di, g14), invoke("collect.lines"), mov(g13, si),
+			translate(width, back), go("record"), mark("finish")
+		]), [tables(alphabet), collect_lines(width, true), read_proc, map_proc])
+	}

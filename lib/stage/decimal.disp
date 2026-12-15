@@ -1,0 +1,35 @@
+// Decimal literal grammar for the native f64 reader.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+
+raw let sign := {s} =>
+	match s {
+		[c, ...rest] => if (c == 43 || c == 45) { rest } else { s },
+		_ => s,
+	}
+raw let rec scan := {s} =>
+	match s {
+		[c, ...rest] => if (nat_le(48, c) && nat_le(c, 57)) { scan(rest) } else { s },
+		_ => s,
+	}
+raw let exponent := {s} =>
+	match s {
+		[] => true,
+		[ch, ...rest] => {
+			let digits := sign(rest)
+			(ch == 69 || ch == 101) && not(is_nil(digits)) && scan(digits) == []
+		},
+		_ => false,
+	}
+
+raw Decimal := {s} => {
+	let body := sign(s)
+	let tail := scan(body)
+	body != tail && match tail {
+		[c, ...frac] => if (c != 46) { exponent(tail) } else {
+			let rest := scan(frac)
+			frac != rest && exponent(rest)
+		},
+		_ => exponent(tail),
+	}
+}

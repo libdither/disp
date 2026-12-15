@@ -1,0 +1,148 @@
+// All-pairs Newtonian gravity, kick then drift. The arbitrary-size path
+// packs coordinates together. A complete group of four neighbours can
+// instead pack interaction pairs in the lanes of each vector.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/emit.disp"
+raw open use raw "../x86/elf64.disp"
+raw open use raw "code.disp"
+raw open use raw "vector.disp"
+raw open use raw "linux.disp"
+raw open use raw "decimal.disp"
+
+raw let pos := {i} => mem(g15, 96 * i)
+raw let vel := {i} => mem(g15, 96 * i + 32)
+raw let mass := {i} => mem(g15, 96 * i + 64)
+raw let pairs := {n, f} => unroll(n, {i} => unroll(i, {j} => f(i, j)))
+
+raw let unpack := {bodies, mass_unit, vel_unit, balance} => {
+	let n := raw_len(bodies)
+	let fields := {b} => {
+		let (m, p, v) := b
+		p ++ ["0"] ++ v ++ [m]
+	}
+	let data := concat(map(concat(map(bodies, fields)), {s} => little(real(s))))
+	block([
+		addr(si, "particles"), yconst(0, ax, mass_unit), yconst(1, ax, vel_unit), yzero(2),
+		unroll(n, {i} => block([
+			yload(3, mem(si, i * 64)), ystore(pos(i), 3),
+			broadcast(4, mem(si, i * 64 + 56)), ymul(4, 4, 0), ystore(mass(i), 4),
+			ymul(3, 1, mem(si, i * 64 + 32)), blend(3, 3, 2, 8), ystore(vel(i), 3)
+		])),
+		if (balance) { block([
+			unroll_from(1, n, {i} => yload(3, mass(i)) ++ fnmadd231(2, 3, vel(i))),
+			ydiv(2, 2, mass(0)), ystore(vel(0), 2)
+		]) } else { [] },
+		go("initialized"), pool("particles", data), mark("initialized")
+	])
+}
+
+raw let norm2 := {v} => ymul(2, v, v) ++ horizontal_sum(2, 2, 3)
+raw let energy := {n} => block([
+	mark("energy"), yzero(0), real_const(4, ax, "0.5"),
+	unroll(n, {i} => block([
+		yload(1, vel(i)), norm2(1), dmul(2, 2, mass(i)), dmul(2, 2, 4), dadd(0, 0, 2)
+	])),
+	pairs(n, {i, j} => block([
+		yload(1, pos(i)), ysub(1, 1, pos(j)), norm2(1), dsqrt(2, 2),
+		dload(1, mass(i)), dmul(1, 1, mass(j)), ddiv(1, 1, 2), dsub(0, 0, 1)
+	])),
+	lea(di, mem(bp, 448)), format_f9, lea(si, mem(bp, 448)), flush(si), ret
+])
+
+raw let direct := {n, dt} => block([
+	yconst(0, ax, dt), mark("advance"),
+	pairs(n, {i, j} => block([
+		yload(1, pos(i)), ysub(1, 1, pos(j)), norm2(1), dsqrt(3, 2), dmul(2, 2, 3),
+		ddiv(2, 0, 2), broadcast(2, 2), ymul(1, 1, 2),
+		yload(4, vel(i)), fnmadd231(4, 1, mass(j)), ystore(vel(i), 4),
+		yload(4, vel(j)), fmadd231(4, 1, mass(i)), ystore(vel(j), 4)
+	])),
+	unroll(n, {i} => yload(1, pos(i)) ++ fmadd231(1, 0, vel(i)) ++ ystore(pos(i), 1)),
+	dec(g12), branch(Cond.NE, "advance")
+])
+
+// bx addresses the constants, bp the centre velocity in three
+// broadcasts. The cyclic offsets 1,2 cover all six unordered outer pairs.
+// Offset 3 uses offset 1's force with the lanes rotated back.
+raw let axes := unroll(3)
+raw let coeff := {i} => mem(bx, i * 32)
+raw let centre := {i} => mem(bp, i * 32)
+raw let lane := {i, j} => mem(bp, 96 + i * 32 + j * 8)
+raw let pack := {dt} => block([
+	unroll(4, {k} => unroll(7, {a} => block([
+		dload(0, mem(g15, (k + 1) * 96 + raw_nth([0, 8, 16, 32, 40, 48, 64], a))), dstore(lane(a, k), 0)
+	]))),
+	axes({a} => block([
+		broadcast(6, mem(g15, 32 + 8 * a)), ystore(centre(a), 6),
+		broadcast(7, mem(g15, 8 * a)), yload(a, lane(a, 0)), ysub(a, a, 7),
+		yload(a + 3, lane(a + 3, 0))
+	])),
+	yconst(6, ax, dt), ystore(coeff(0), 6), ymul(7, 6, mass(0)), ystore(coeff(1), 7),
+	ymul(7, 6, lane(6, 0)), ystore(coeff(2), 7),
+	shuffle64(8, 7, 57), ystore(coeff(3), 8), shuffle64(8, 7, 78), ystore(coeff(4), 8),
+	shuffle64(8, 7, 147), ystore(coeff(5), 8),
+	yconst(15, ax, "1")
+])
+
+raw let unpack_lanes := axes({a} => block([
+	yzero(6), dstore(mem(g15, 8 * a), 6), dload(6, centre(a)), dstore(mem(g15, 32 + 8 * a), 6),
+	ystore(lane(a, 0), a), ystore(lane(3 + a, 0), 3 + a),
+	unroll(4, {k} => block([
+		dload(6, lane(a, k)), dstore(mem(g15, (k + 1) * 96 + a * 8), 6),
+		dload(6, lane(3 + a, k)), dstore(mem(g15, (k + 1) * 96 + 32 + a * 8), 6)
+	]))
+]))
+
+raw let distance := {dst, rotation} => block([
+	axes({a} => shuffle64(6 + a, a, rotation) ++ ysub(6 + a, 6 + a, a)),
+	ymul(dst, 6, 6), fmadd231(dst, 7, 7), fmadd231(dst, 8, 8)
+])
+
+raw let inverse_cubes := block([
+	axes({a} => ysquare_root(12 + a, 9 + a)),
+	axes({a} => ymul(9 + a, 12 + a, 9 + a) ++ ydiv(9 + a, 15, 9 + a))
+])
+
+raw let kick := {weight, rotation} => axes({a} => block([
+	shuffle64(12, a, rotation), ysub(12, 12, a), fmadd231(3 + a, 12, weight)
+]))
+raw let packed := {dt} => block([
+	lea(bx, mem(g15, 480)), pack(dt), mark("advance"),
+	ymul(9, 0, 0), fmadd231(9, 1, 1), fmadd231(9, 2, 2),
+	distance(10, 57), distance(11, 78), inverse_cubes,
+	ymul(12, 9, coeff(2)), ymul(13, 9, coeff(1)),
+	axes({a} => block([
+		ymul(6 + a, 12, a), fnmadd231(3 + a, a, 13),
+		shuffle64(14, 6 + a, 78), yadd(6 + a, 6 + a, 14)
+	])),
+	shuffle64(9, 10, 147), ymul(10, 10, coeff(3)), ymul(11, 11, coeff(4)), ymul(9, 9, coeff(5)),
+	kick(10, 57),
+	axes({a} => block([
+		shuffle64(14, 6 + a, 177), yadd(6 + a, 6 + a, 14),
+		yadd(6 + a, 6 + a, centre(a)), ystore(centre(a), 6 + a)
+	])),
+	kick(11, 78), kick(9, 147),
+	axes({a} => ysub(12, 3 + a, 6 + a) ++ fmadd231(a, 12, coeff(0))),
+	dec(g12), branch(Cond.NE, "advance"), unpack_lanes
+])
+
+raw lower_gravity := {bodies, mass_unit, vel_unit, balance, dt} => {
+	let n := raw_len(bodies)
+	let valid := {b} => raw_len(b.snd.fst) == 3 && raw_len(b.snd.snd) == 3 &&
+		Decimal(b.fst) && all(b.snd.fst, Decimal) && all(b.snd.snd, Decimal)
+	if (not(all([mass_unit, vel_unit, dt], Decimal))) { pair("stage.error", "invalid units or time step") }
+	else if (is_zero(n) || nat_lt(12, n) || not(all(bodies, valid))) {
+		pair("stage.error", "expected one to twelve 3D point masses")
+	} else {
+		linux(count_arg(0, "2147483647"), block([
+			lea(bp, mem(g15, 1280)), unpack(bodies, mass_unit, vel_unit, balance),
+			invoke("energy"), check(g12), branch(Cond.E, "done"),
+			if (n == 5) { packed(dt) } else { direct(n, dt) },
+			mark("done"), invoke("energy")
+		]), [energy(n), f9_proc])
+	}
+}
