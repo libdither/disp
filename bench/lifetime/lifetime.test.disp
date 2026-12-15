@@ -1,0 +1,120 @@
+open use "../../lib/surface.disp"
+open use "../../lib/search/scorer.disp"
+open use "../../lib/search/evaluator_machine.disp"
+open use "lifetime.disp"
+
+let caps := (5, 13, 10, 10, 10, 2)
+let submit := {answer} => t(answer)
+let request := {x, expected} => (x, submit, [{a} => a == expected])
+let change := {input} => {
+	let (p, x) := input
+	pair(pair(p, x), succ(p))
+}
+let counter := pair(Nat, change)
+let run := Lifetime.run(caps, counter)
+let first := request(3, pair(0, 3))
+let second := request(2, pair(1, 2))
+let third := request(1, pair(2, 1))
+let receipt := run([first, second], [0])
+let loss := receipt.fst
+let saved := receipt.snd.fst
+let events := receipt.snd.snd
+let prefix := run([first], [0])
+let suffix := run([second], prefix.snd.fst)
+test run([], [0]) = (Score.ok(0), [0], [])
+test Score.is_ok(loss) = true
+test loss = Score.add(prefix.fst, suffix.fst)
+test saved = [2, 0, 2, 0, 0]
+test events = append(prefix.snd.snd, suffix.snd.snd)
+test events.head.snd.fst = (pair(0, 3), 1, 3)
+test events.tail.head.snd.fst = (pair(1, 2), 3, 5)
+test map(events.head.fst, pair_fst) = ["load", "solve", "check", "run", "store", "reopen"]
+let measured := Scorer.on(Evaluator.machine(10), [Case.expect(pair(0, 3), pair(pair(0, 3), 1))], change)
+test measured = Score.ok(events.head.fst.tail.head.snd)
+test prefix.fst = Score.total(map(events.head.fst, {e} => pair(1, Score.ok(e.snd))))
+
+// The first job cannot observe a different tail. Stop on invalid service and keep the last good image.
+let bad := run([first, request(2, pair(0, 2)), first], [0])
+test bad.fst = Score.inf
+test bad.snd.fst = [2, 0, 0]
+test bad.snd.snd.head = events.head
+test length(bad.snd.snd) = 2
+test run([second], bad.snd.fst) = suffix
+let large := run([first, second, third], [0])
+test large.fst = Score.inf
+test large.snd.fst = saved
+
+let attempt := {valid, apply, admit, serve} =>
+	Lifetime.run(caps, pair(valid, apply), [(3, admit, [serve])], [0])
+let accept := {_} => true
+test attempt(Nat, {_} => t, submit, accept).fst = Score.inf
+test attempt(Nat, {_} => pair(1, t(t)), submit, accept).fst = Score.inf
+test attempt(Nat, change, {_} => t, accept).fst = Score.inf
+test attempt(Nat, change, submit, {_} => false).fst = Score.inf
+test attempt({_} => false, change, submit, accept).fst = Score.inf
+let exhausted := Lifetime.step((5, 13, 0, 10, 10, 2), counter, first, [0])
+test exhausted.fst = Score.inf
+test exhausted.snd.snd.fst.tail = [pair("solve", 1)]
+test exhausted.snd.fst = [0]
+let metered := {limits} => Lifetime.step(limits, counter, first, [0])
+test metered((5, 0, 10, 10, 10, 2)).fst = Score.inf
+// Wrapping a value costs exactly one step and fits the inclusive boundary.
+test metered((5, 13, 10, 0, 10, 2)).fst = prefix.fst
+let inspect := {x} => if (is_fork(x)) { t(x) } else { t }
+let checked := (3, inspect, [accept])
+test Lifetime.step((5, 13, 10, 0, 10, 2), counter, checked, [0]).fst = Score.inf
+test metered((5, 13, 10, 10, 0, 2)).fst = Score.inf
+let plug := {x} => pair(x, 3)
+let inside := {x} => pair(4, x)
+let cost := {x} => Score.ok(x.fst.snd)
+let composed := Lifetime.in_context(cost, plug)
+test Lifetime.in_context(cost, {x} => plug(inside(x)), 2) = Lifetime.in_context(composed, inside, 2)
+test Lifetime.prefer(Score.ok, 2, 1) = 1
+test Lifetime.prefer({_} => Score.ok(0), 2, 1) = 2
+test Lifetime.prefer({_} => Score.inf, 2, 1) = 2
+test run([first], []).fst = Score.inf
+test run([first], [2, 0]).fst = Score.inf
+test run([first], [1, 0]).fst = Score.inf
+test run([first], [0, 0]).fst = Score.inf
+test run([first], [3]).fst = Score.inf
+test run([first], [0, 0, 0, 0, 0, 0]).fst = Score.inf
+
+// A paid rejected proposal can still finish with the previously verified identity.
+let check_even := {candidate} => if (candidate == 2) { t(candidate) } else { t }
+let choose := {trial} => {
+	let failed := check_even(trial)
+	if (is_stem(failed)) { failed } else { t(0) }
+}
+let bill := {admit} => Lifetime.step(caps, pair(Nat, {_} => pair(3, 0)), (3, admit, [{x} => x == 0]), [0])
+test bill(check_even).fst = Score.inf
+test Score.is_ok(bill(choose).fst) = true
+test Score.le(bill(choose).fst, bill({_} => t(0)).fst) = false
+let calls := {tests} => Lifetime.step(caps, counter, (3, submit, tests), [0])
+test calls([]).fst = Score.inf
+test calls([accept, accept, accept]).fst = Score.inf
+test calls([accept, {_} => false]).fst = Score.inf
+test calls([accept, {_} => false]).snd.fst = [0]
+test map(calls([accept, accept]).snd.snd.fst, pair_fst) = ["load", "solve", "check", "run", "run", "store", "reopen"]
+
+let agree := {bits, f, x} => Lifetime.measure(bits, f, x) == Evaluator.machine(bits, f, x)
+test agree(0, {x} => x, 4) = true
+test agree(0, change, pair(1, 2)) = true
+test agree(11, reverse, [1, 2, 3, 4]) = true
+test agree(11, change, pair(1, 2)) = true
+test agree(9, {x} => x(x), {x} => x(x)) = true
+test run([t], [0]).fst = Score.inf
+test run([first], [t(t)]).fst = Score.inf
+test run([first], t(t, t(t))).fst = Score.inf
+
+// An encoding can fit storage and still exceed the cost of reading it back.
+let step := {bits, p} =>
+	Lifetime.step((9, bits, 9, 9, 9, 1), pair(accept, {x} => pair(t, succ(x.fst))), (0, submit, [accept]), p)
+let narrow := step(10, [0])
+test narrow.fst = Score.inf
+test narrow.snd.fst = [0]
+test reverse(narrow.snd.snd.fst).head = pair("reopen", 1024)
+test Score.is_ok(step(12, [0]).fst) = true
+test step(12, [0]).snd.fst = [2, 0, 0]
+test reverse(step(12, [0]).snd.snd.fst).head.snd = step(12, [2, 0, 0]).snd.snd.fst.head.snd
+let same := bill(choose)
+test map(same.snd.snd.fst, pair_fst) = ["load", "solve", "check", "run", "store"]
