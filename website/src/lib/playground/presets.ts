@@ -106,7 +106,7 @@ export const EXAMPLE_PRESETS: PlaygroundPreset[] = examples.map((ex) => ({
   detail: ex.kernel ? 'Kernel example' : 'Raw example',
   group: 'example',
   files: [{ name: `${ex.id}.disp`, content: ex.source }],
-  settings: { checkTypes: false }
+  settings: { checkTypes: ex.kernel }
 }))
 
 export const NATIVE_SYNTAX_PRESETS: PlaygroundPreset[] = SYNTAX_PRESETS.filter((p) => p.id !== 'disp').map((p) => ({
