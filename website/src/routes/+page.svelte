@@ -47,18 +47,19 @@
   );
   const activeText = $derived(activePreset.views[activeSyntax]);
   const activeLines = $derived(activeText.split("\n"));
+  const importColumns = $derived(
+    Math.max(...Object.values(activePreset.views).map((text) => text.indexOf("\n"))),
+  );
   const presetMaxLines = $derived(
     Math.max(
       ...SYNTAX_VIEW_ORDER.map((s) => activePreset.views[s].split("\n").length),
     ),
   );
-  const activePerfEntries = $derived(
-    perfMode === "off"
-      ? []
-      : Object.entries(activePreset.perf[perfMode]).map(
-          ([k, v]) => [activePreset.lineNumbers[activeSyntax][Number(k) + 1] - 1, v] as const,
-        ),
-  );
+  const perfByLine = $derived.by(() => {
+    const lines = activePreset.lineNumbers[activeSyntax];
+    const entries = perfMode === "off" ? [] : Object.entries(activePreset.perf[perfMode]);
+    return new Map(entries.map(([line, perf]) => [lines[Number(line) + 1] - 1, perf]));
+  });
 
   const shareHash = $derived(`#${activePreset.hash}`);
   const playgroundHref = $derived(
@@ -319,33 +320,57 @@
           />
         </div>
 
-        <div class="program-bar">
-          <div class="run-actions">
-            {#if running}
-              <button class="run stop" onclick={clearRun}>■ Stop</button>
-            {:else}
-              <button class="run" disabled={!ready} onclick={run}>▶ Run &amp; check</button>
-            {/if}
-            {#if activePresetId === "first-program"}
-              <button class="break" disabled={!ready || running} onclick={toggleBroken}>
-                {broken ? "Restore" : "Break it"}
-              </button>
-            {/if}
-          </div>
-          <div class="program-options">
-            <WheelPicker
-              value={activePresetId}
-              items={presetItems}
-              compact
-              stayOpen
-              ariaLabel="Showcase preset"
-              chipTitle="Switch showcase preset (click to expand · drag or scroll)"
-              onScrub={handlePresetScrub}
-              onScrubEnd={handlePresetSelect}
-              onSelect={handlePresetSelect}
-            />
+        <div class="program-options" style:--import-width={`${importColumns + 1}ch`}>
+          <WheelPicker
+            value={activePresetId}
+            items={presetItems}
+            compact
+            stayOpen
+            ariaLabel="Showcase preset"
+            chipTitle="Switch showcase preset (click to expand · drag or scroll)"
+            onScrub={handlePresetScrub}
+            onScrubEnd={handlePresetSelect}
+            onSelect={handlePresetSelect}
+          />
+        </div>
 
-            {#if activePresetId !== "first-program"}
+        <div class="run-actions">
+          <button
+            type="button"
+            class="run"
+            class:stop={running}
+            aria-label={running ? "Stop" : "Run & check"}
+            disabled={!ready}
+            onclick={running ? clearRun : run}
+          >
+            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+              {#if running}
+                <rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" />
+              {:else}
+                <path d="M4 3.5v17l14-8.5z" fill="currentColor" />
+                <path d="m12 18 3 3 7-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+              {/if}
+            </svg>
+          </button>
+          {#if activePresetId === "first-program"}
+            <button
+              type="button"
+              class="break"
+              class:restore={broken}
+              aria-label={broken ? "Restore" : "Break it"}
+              disabled={!ready || running}
+              onclick={toggleBroken}
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                {#if broken}
+                  <path d="M3 4v6h6M3.5 10a9 9 0 1 1 2.3 8.5" />
+                {:else}
+                  <rect x="6" y="8" width="12" height="13" rx="6" />
+                  <path d="M8 8a4 4 0 0 1 8 0M9 5 7 3m8 2 2-2M3 7l4 4m14-4-4 4M2 14h4m12 0h4M3 21l4-4m14 4-4-4M12 15v6" />
+                {/if}
+              </svg>
+            </button>
+          {:else}
             <button
               type="button"
               class="perf-icon-btn {perfMode}"
@@ -435,44 +460,35 @@
                 </svg>
               {/if}
             </button>
-            {/if}
-          </div>
+          {/if}
         </div>
 
         <div class="code-stage-wrap">
           <div
             class="code-stage"
-            class:annotated={activePerfEntries.length > 0}
+            class:annotated={perfByLine.size > 0}
             bind:this={codeStageEl}
             style="min-height: calc({presetMaxLines} * var(--line-h) + 10px);"
           >
             <div class="code-lines" bind:this={codeLinesEl}>
               {#each activeLines as line, idx (idx)}
                 {@const toks = tokenizeViewLine(line, activeSyntax)}
+                {@const perf = perfByLine.get(idx)}
                 <div class="cline">
                   <span class="cline-src"
                     >{#if line.length === 0}&nbsp;{:else}{#each toks as tk, j (j)}{#if tk.role === "var"}{tk.text}{:else}<span
                             class="svp-tok-{tk.role}">{tk.text}</span
                           >{/if}{/each}{/if}</span
                   >
+                  {#if perf}
+                    <span class="perf-row {perfMode}" aria-hidden="true">
+                      <span class="cline-bigo">{perf.bigo}</span>
+                      <span class="cline-range">{perf.range}</span>
+                    </span>
+                  {/if}
                 </div>
               {/each}
             </div>
-
-            {#if activePerfEntries.length > 0}
-              <div class="perf-layer" aria-hidden="true">
-                {#each activePerfEntries as [lineIdx, perf] (lineIdx)}
-                  <div
-                    class="perf-row {perfMode}"
-                    style="top: calc({lineIdx} * var(--line-h));"
-                  >
-                    <span class="cline-bigo">{perf.bigo}</span><span
-                      class="cline-range">{perf.range}</span
-                    >
-                  </div>
-                {/each}
-              </div>
-            {/if}
           </div>
         </div>
         <div class="check-result" role="status" class:success={result?.ok} class:caught class:error={failure || (result && !result.ok && !caught)}>
@@ -485,14 +501,14 @@
             <p>The test only calls <code>sneaky(true)</code>. The checker also considers <code>false</code>. The function returns it unchanged, which breaks the promise to return a natural number.</p>
           {:else if result?.ok}
             <strong>✓ {result.tests.length}/{result.tests.length} tests passed{result.typeChecked ? " · Types verified" : ""}</strong>
-            {#if activePresetId === "first-program"}<p>Try “Break it” to see a test pass even when the type is wrong.</p>{/if}
+            {#if activePresetId === "first-program"}<p>Try the bug icon to see a test pass even when the type is wrong.</p>{/if}
           {:else if result}
             {result.error ?? "A test failed. Open the program in Playground for details."}
           {:else if broken}
             Run the broken version to check its type, or restore the working program.
           {:else if activePresetId === "first-program"}
             <strong>What can a test miss?</strong>
-            <p>Run the tests, then try “Break it”. The checker considers both possible inputs, even when the test covers only one.</p>
+            <p>Run the tests, then try the bug icon. The checker considers both possible inputs, even when the test covers only one.</p>
           {:else}
             {activePreset.summary}
           {/if}
@@ -752,18 +768,7 @@
     padding: 0;
     font: 0.8rem/1.8 var(--font-mono);
   }
-  .program-bar, .run-actions, .program-options {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-  .program-bar {
-    justify-content: space-between;
-    flex-wrap: wrap;
-    margin-bottom: 0.85rem;
-    z-index: 30;
-  }
-  .run-actions button, .clone-bar button {
+  .clone-bar button {
     font: 550 0.83rem/1.35 var(--font-body);
     padding: 0.45rem 0.75rem;
     border-radius: 6px;
@@ -772,16 +777,10 @@
     color: var(--fg);
     cursor: pointer;
   }
-  .run-actions button:hover, .clone-bar button:hover { border-color: var(--accent); }
-  .run-actions .run {
-    color: var(--bg);
-    background: var(--fg);
-    border-color: var(--fg);
-  }
-  .run-actions .stop { background: var(--err); border-color: var(--err); }
-  .run-actions button:disabled { opacity: 0.65; cursor: default; }
+  .clone-bar button:hover { border-color: var(--accent); }
   .clone-bar .copied { color: var(--ok); }
   .check-result {
+    grid-area: 3 / 1 / auto / -1;
     border-left: 2px solid var(--border-strong);
     margin-top: 0.9rem;
     padding-left: 0.9rem;
@@ -794,22 +793,16 @@
     font-size: 0.88rem;
     color: var(--fg-muted);
   }
-  .syntax-note { margin-top: 0.8rem; }
+  .syntax-note { grid-column: 1 / -1; margin-top: 0.8rem; }
   .check-result.success { border-color: var(--ok); }
   .check-result.caught { border-color: var(--warn); }
   .check-result.error { border-color: var(--err); }
   @media (max-width: 860px) {
     .code-naked { grid-row: 1; }
     .hero { padding-top: calc(var(--nav-h) + 1.5rem); }
-    .run-actions button, .clone-bar button { min-height: 40px; }
-    .carousel-row { order: -3; }
-    .program-bar { order: -2; }
-    .code-naked .check-result { order: -1; margin: 0 0 1rem; }
+    .clone-bar button { min-height: 40px; }
   }
   @media (max-width: 520px) {
-    .program-bar, .run-actions { gap: 0.3rem; }
-    .run-actions button { padding-inline: 0.45rem; font-size: 0.8rem; }
-    .program-options { max-width: 44%; }
     .hero-ctas { gap: 0.5rem; }
     .hero-ctas a { font-size: 0.81rem; padding-inline: 0.5rem; }
     .start-link { padding-block: 0.55rem; }
@@ -820,30 +813,53 @@
 
   /* ---- Borderless right column: code directly on background ---- */
   .code-naked {
-    display: flex;
-    flex-direction: column;
+    --control-size: 28px;
+    --code-size: 0.76rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: 5px;
     min-width: 0;
     overflow-x: clip;
     container-type: inline-size;
   }
 
   .carousel-row {
+    grid-area: 1 / 1 / auto / -1;
     padding-bottom: 6px;
     margin-bottom: 10px;
     border-bottom: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
   }
 
   .code-stage-wrap {
+    grid-area: 2 / 1 / auto / -1;
     position: relative;
     overflow-x: auto;
   }
 
-  .perf-icon-btn {
+  /* Keep the import in the animated code, leaving room for its widest spelling. */
+  .program-options {
+    grid-area: 2 / 1;
+    justify-self: end;
+    display: flex;
+    font: var(--code-size) var(--font-mono);
+    max-width: calc(100% - var(--import-width));
+    z-index: 30;
+  }
+  .program-options :global(.schip) { height: var(--control-size); }
+  .run-actions {
+    grid-area: 2 / 2;
+    display: flex;
+    gap: 5px;
+    z-index: 30;
+  }
+  .run-actions button {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 24px;
-    height: 24px;
+    width: var(--control-size);
+    height: var(--control-size);
     padding: 0;
     border-radius: 6px;
     border: 1px solid var(--border);
@@ -855,38 +871,72 @@
       border-color 0.14s ease,
       color 0.14s ease;
   }
-  .perf-icon-btn:hover {
-    border-color: var(--border-strong);
-    color: var(--fg);
+  .run-actions .run { --ink: var(--ok); }
+  .run-actions .break { --ink: var(--warn); }
+  .run-actions .stop { --ink: var(--err); }
+  .run-actions .restore, .perf-icon-btn.opt { --ink: var(--accent); }
+  .perf-icon-btn.naive { --ink: var(--warn); }
+  .run-actions button:not(.off) {
+    color: color-mix(in oklab, var(--ink) 72%, var(--fg));
+    background: color-mix(in oklab, var(--ink) 12%, var(--bg-panel));
+    border-color: color-mix(in oklab, var(--ink) 40%, transparent);
   }
-  .perf-icon-btn.naive {
-    background: color-mix(in oklab, var(--warn) 14%, var(--bg-panel));
-    border-color: color-mix(in oklab, var(--warn) 46%, transparent);
-    color: var(--warn);
+  @media (hover: hover) {
+    .run-actions button:enabled:hover {
+      color: var(--fg);
+      border-color: var(--ink, var(--border-strong));
+    }
   }
-  .perf-icon-btn.opt {
-    background: color-mix(in oklab, var(--accent) 14%, var(--bg-panel));
-    border-color: color-mix(in oklab, var(--accent) 44%, transparent);
-    color: var(--accent);
+  .run-actions button:disabled { opacity: 0.5; cursor: default; }
+  .run-actions button:focus-visible, .program-options :global(.schip:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
-  .perf-icon-btn:focus-visible {
-    outline: 1.5px solid var(--accent);
-    outline-offset: 2px;
+  .run-actions :is(.run, .break):is(:hover, :focus-visible)::after {
+    content: attr(aria-label);
+    position: absolute;
+    top: calc(100% + 5px);
+    right: 0;
+    padding: 4px 8px;
+    font: 500 0.76rem/1.4 var(--font-body);
+    white-space: nowrap;
+    color: var(--bg);
+    background: var(--fg);
+    border-radius: 5px;
+    pointer-events: none;
+  }
+  @media (hover: none) {
+    .run-actions button:not(:focus-visible)::after { display: none; }
+  }
+  @media (pointer: coarse), (max-width: 520px) {
+    .code-naked { --control-size: 40px; }
+    .program-options :global(.schip-live > span:first-child) {
+      white-space: normal;
+      text-align: left;
+    }
+  }
+  @media (max-width: 359px) {
+    .code-naked { --code-size: 0.7rem; }
+  }
+  @container (max-width: 27rem) {
+    .check-result { grid-area: 2 / 1; margin: 0 0 1rem; }
+    .program-options { grid-area: 3 / 1 / auto / -1; }
+    .code-stage-wrap { grid-row: 3; }
   }
 
-  .code-stage.annotated { padding-right: 9rem; }
+  .code-stage.annotated .cline { display: flex; align-items: baseline; }
   .code-stage:not(.annotated) { width: 100%; }
   .code-stage:not(.annotated) .code-lines { white-space: pre-wrap; overflow-wrap: anywhere; }
   .code-stage:not(.annotated) .cline { height: auto; }
   .code-stage {
     width: max-content;
     min-width: 100%;
-    --line-h: calc(0.76rem * 1.58);
+    --line-h: calc(var(--code-size) * 1.58);
     position: relative;
-    padding-block: 3px 4px;
+    padding-block: calc((var(--control-size) - var(--line-h)) / 2) 4px;
     overflow: visible;
     font-family: var(--font-mono);
-    font-size: 0.76rem;
+    font-size: var(--code-size);
     line-height: var(--line-h);
   }
   .code-lines {
@@ -901,17 +951,10 @@
     height: var(--line-h);
     line-height: var(--line-h);
   }
-  .perf-layer {
-    position: absolute;
-    inset: 3px 0 0 0;
-    pointer-events: none;
-    z-index: 26;
-    font-family: inherit;
-  }
   .perf-row {
-    position: absolute;
-    right: 0;
-    height: var(--line-h);
+    margin-left: auto;
+    padding-left: 4px;
+    user-select: none;
     display: inline-flex;
     align-items: baseline;
     gap: 5px;
