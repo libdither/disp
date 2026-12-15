@@ -241,7 +241,8 @@ async function runProfile(name: string, viewport: { width: number; height: numbe
             const cl = document.documentElement.classList
             const inVt = cl.contains('vt-in')
             const activeVt = inVt || cl.contains('vt-nav')
-            if (!sawPath && location.pathname.endsWith(expectedPath)) sawPath = true
+            // Every page ends in '/'. Wait for Home's own data and navigation.
+            if (!sawPath && location.pathname === expectedPath) sawPath = true
             if (inVt) {
               vtFrames++
               if (vtFrames === 1) swapMs = dt
@@ -298,7 +299,7 @@ async function runProfile(name: string, viewport: { width: number; height: numbe
               }>
             }
           ).__measureHop(sel, expected),
-        [destination, hop.expectedPath]
+        [destination, base + hop.expectedPath]
       )
       const m1 = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]))
       const layouts = Math.round((m1.LayoutCount ?? 0) - (m0.LayoutCount ?? 0))
