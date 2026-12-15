@@ -1,7 +1,10 @@
 """Negative controls for the published measurements. Run with python bench/transfer/test_audit.py."""
 
 import copy
+import shutil
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import activation
 import audit
@@ -14,6 +17,7 @@ import expense
 import factorial
 import forest_trials
 import forward_trials
+import frozen as measured_sources
 import generations
 import index_trials
 import integrated
@@ -474,15 +478,23 @@ class TransferTest(unittest.TestCase):
             ],
         )
 
+    def test_sample_rejects_changed_module(self):
+        with measured_sources.library("helpers") as root, TemporaryDirectory() as temp:
+            changed = Path(temp)
+            shutil.copytree(root / "lib", changed / "lib")
+            self.assertEqual(sample.selection(root=changed), sample.recorded_selection(False))
+            (changed / "lib/wasm/eval.disp").write_text("// different library\n")
+            with self.assertRaisesRegex(ValueError, "different library sample"):
+                sample.selection(root=changed)
+
     def test_typed_sample(self):
         policy = chain_trials.archive(policies.ARCHIVE)
         data = chain_trials.archive(sample.TYPED)
         report = sample.check(data, policy, True)
         self.assertEqual(report["total"], 11)
-        self.assertFalse(
-            report["targets"].keys()
-            & (sample.subjects()["targets"].keys() | sample.subjects(2)["targets"].keys())
-        )
+        with measured_sources.library("helpers") as root:
+            earlier = sample.selection(root=root)["targets"].keys() | native_trials.cohort(root).keys()
+        self.assertFalse(report["targets"].keys() & earlier)
         spec = report["matched"][0]
         self.rejects(
             lambda records: sample.check(records, policy, True),

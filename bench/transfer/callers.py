@@ -71,9 +71,9 @@ def subjects(files, root=ROOT):
     return {spec: files[spec.split(":")[0]] for spec, inner in calls.items() if inner & names}
 
 
-def current_sources():
+def current_sources(root=ROOT):
     # Hold the list of names fixed even where the module has changed.
-    sources = {key: digest(ROOT / key.split(":")[0]) for key in read()["sources"]}
+    sources = {key: digest(root / key.split(":")[0]) for key in read()["sources"]}
     require(
         audit.sha(json.dumps(sources, sort_keys=True).encode()) == CURRENT_MANIFEST,
         "different repeat sources",
@@ -116,7 +116,10 @@ def coverage(data, report):
         chain_trials.expect(data["repeat"], chain_trials.HELPERS)
         require(data["files"] == read()["files"], "different original modules")
         report = dict(report, freeze=data["repeat"])
-        total, parsed, changed, different = audit.check_inventory(data, report, current_sources)
+        with measured_sources.library("helpers") as root:
+            total, parsed, changed, different = audit.check_inventory(
+                data, report, lambda: current_sources(root)
+            )
     else:
         with measured_sources.library() as root:
             total, parsed, changed, different = audit.check_inventory(

@@ -1443,9 +1443,15 @@ checks identities and framing. Run replay to perform the kernel checks.
 
 ## Reproduce
 
-Use x86-64 Linux with the usual bootstrap dependencies, Python and GNU
-patch. Run from the repository root. Check memory first and select an
-allowed CPU. Most of the original timings used CPU 2. The replication
+Use x86-64 Linux with the usual bootstrap dependencies, Python, Git and
+GNU patch. Run from the repository root. The offline audits reconstruct
+the measured libraries from the [initial base](https://github.com/libdither/disp/commit/4e1c06b993cb3bec3fc7ab8d6d3eaadf97d04db9)
+and the [later base](https://github.com/libdither/disp/commit/47d8c2c8ac1eb775a4cdb0bfb98bade6f532d018)
+plus [archived patches](frozen.py). Keep both commits in local Git history.
+New measurements still check the modules they actually compile.
+
+Check memory first and select an allowed CPU. Most of the original
+timings used CPU 2. The replication
 and later tests also used CPU 4. The build-cost experiment used CPU 6.
 Choose different physical cores for the paired rerun. The host was shared.
 
@@ -1533,15 +1539,15 @@ python bench/transfer/report.py --runs "$work/initial" "$work/selector" "$work/o
   --out "$work/report.html"
 ```
 
-The 151-definition coverage check is a separate experiment. To collect
-it, use a checkout containing the base Git revision and the packed
-`current` compiler left by the full driver. The same history is restored
-from the published receipts. The original records stay untouched.
+The 151-definition coverage check is a separate experiment. Collect it
+in the restored source tree with the packed `current` compiler left by
+the full driver. The same history is restored from the published receipts.
+The original records stay untouched.
 
 ```sh
 python bench/transfer/callers.py --list
 DISP_TIMEOUT=33000 DISP_MEM_MAX=4G DISP_SWAP_MAX=256M scripts/capped.sh \
-  python bench/transfer/callers.py --collect "$work/callers" --compiler "$work/current"
+  python "$work/src-shared/bench/transfer/callers.py" --collect "$work/callers" --compiler "$work/current"
 python bench/transfer/callers.py --archive "$work/callers/callers.json.gz"
 ```
 

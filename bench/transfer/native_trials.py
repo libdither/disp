@@ -27,6 +27,7 @@ from tempfile import TemporaryDirectory
 import activation
 import audit
 import chain_trials
+import frozen
 import policies
 import replication
 import robustness
@@ -43,10 +44,13 @@ ORDER = "programs", "library"
 FULL = "*BOIEAL/RXM"
 
 
-def cohort():
-    manifest = sample.subjects(2)
+def cohort(root=study.ROOT):
+    manifest = sample.subjects(2, root=root)
     require(audit.sha(json.dumps(manifest, sort_keys=True).encode()) == MANIFEST, "changed library selection")
-    require(not (manifest["targets"].keys() & sample.selection()["targets"].keys()), "repeated policy sample")
+    require(
+        not (manifest["targets"].keys() & sample.selection(root=root)["targets"].keys()),
+        "repeated policy sample",
+    )
     return manifest["targets"]
 
 
@@ -322,7 +326,8 @@ def check(data, policy, windows):
         c.name: {"area": robustness.FAMILY[c.name], "three": c.group == "three"}
         for c in chain_trials.subjects("windows")
     }
-    groups = {"programs": subjects, "library": cohort()}
+    with frozen.library("helpers") as root:
+        groups = {"programs": subjects, "library": cohort(root)}
     require(
         len(data["runs"]) == 2
         and data["runs"][0]["cpu"] != data["runs"][1]["cpu"]

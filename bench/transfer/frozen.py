@@ -98,14 +98,15 @@ def compiler_source(folder, version):
 
 
 @contextmanager
-def library():
+def library(version="shared"):
     """Check historical source selection even after new library definitions land."""
-    if key(ROOT) == measured():
+    expected = measured() if version == "shared" else KEYS[version]
+    if key(ROOT) == expected:
         yield ROOT
     else:
         with tempfile.TemporaryDirectory(prefix="disp-sources-") as work:
-            dest = Path(work) / "shared"
-            restore(dest, include_study=False)
+            dest = Path(work) / version
+            restore(dest, include_study=False, version=version)
             yield dest
 
 
