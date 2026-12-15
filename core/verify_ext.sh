@@ -80,7 +80,7 @@ if [ "$RUN_LEAN" -eq 1 ]; then
   fi
   TMP_LEAN="$(mktemp -d "${TMPDIR:-/tmp}/disp-ext-lean-XXXXXX")"
   trap 'rm -rf "$TMP_LEAN"' EXIT
-  for m in Tree KernelTree Lift KernelLift Spec Sem Model Sound Proofs ExtTree ExtLift ExtSpec; do
+  for m in Tree KernelTree Lift KernelLift Spec Sem Store Model Recursors Sound Proofs ExtTree ExtLift ExtSpec; do
     LEAN_PATH="$TMP_LEAN" "$LEAN_EXE" -o "$TMP_LEAN/$m.olean" "core/lean/$m.lean"
   done
   LEAN_OUT="$(LEAN_PATH="$TMP_LEAN" "$LEAN_EXE" core/lean/ExtProofs.lean 2>&1)" || {
@@ -129,7 +129,7 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
   TMP_ROCQ="$(mktemp -d "${TMPDIR:-/tmp}/disp-ext-rocq-XXXXXX")"
   trap 'rm -rf "$TMP_ROCQ"' EXIT
   cp core/rocq/*.v "$TMP_ROCQ/"
-  for m in Tree KernelTree Lift KernelLift Spec Sem Model Sound Proofs ExtTree ExtLift ExtSpec; do
+  for m in Tree KernelTree Lift KernelLift Spec Sem Store Model Recursors Sound Proofs ExtTree ExtLift ExtSpec; do
     "$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/$m.v"
   done
   ROCQ_OUT="$("$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/ExtProofs.v" 2>&1)"

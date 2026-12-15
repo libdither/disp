@@ -61,6 +61,8 @@ raw BoolP := Bool
 raw Nat := Nat
 raw NatP := Nat
 raw Tree := Tree
+/// Decidable (pure, zero-`TyOp`) predicates: ordinary total functions `Tree -> Bool`.
+raw Pred := Fn(Tree, Bool)
 
 raw Eq := Eq
 raw Sigma := Sigma
@@ -302,11 +304,18 @@ raw h_pi := h_pi
 raw h_univ := h_univ
 raw h_ind := h_ind
 raw h_w := h_w
+raw h_tree_rec := h_tree_rec
+raw h_w_rec := h_w_rec
+raw tree_rec := tree_rec
+raw w_rec := w_rec
 raw H_PURE := H_PURE
 raw H_BASE := H_BASE
 raw H_IND := H_IND
 raw H_FULL := H_FULL
 raw H_ELIM := H_ELIM
+raw H_DATA := H_DATA
+raw H_FIX := H_FIX
+raw H_HYBRID := H_HYBRID
 raw stack_of_row := stack_of_row
 raw check_eff := check_eff
 raw check_module_eff := check_module_eff
@@ -321,23 +330,28 @@ raw let sample_domain := {dom} =>
 	else { [t, false, 1] }
 raw let rec all_samples := {f, xs} =>
 	if (is_nil(xs)) { true } else if (f(xs.fst)) { all_samples(f, xs.snd) } else { false }
-raw rec eval_type_concrete := {fuel, T, v} =>
-	if (is_zero(fuel)) { false }
-	else {
-		let raw_res := T(v)
-		if (raw_res == true) { true }
-		else if (raw_res == false) { false }
-		else if (is_eff_op(raw_res)) {
-			match eff_op_val(raw_res) {
-				TyOp.Forall(dom, fam, fn_v) =>
-					all_samples(
-						{x} => if (eval_type_concrete(nat_pred(fuel), dom, x)) { eval_type_concrete(nat_pred(fuel), fam(x), fn_v(x)) } else { true },
-						sample_domain(dom)),
+raw rec eval_type_concrete := {fuel, T, v} => {
+	let run_res := fix({go, rem, res} =>
+		if (res == true) { true }
+		else if (res == false) { false }
+		else if (is_eff_pure(res)) { go(rem, eff_val(res)) }
+		else if (is_zero(rem)) { false }
+		else if (is_eff_op(res)) {
+			let next_fuel := nat_pred(rem)
+			match eff_op_val(res) {
+				TyOp.Forall(dom, fam, fn_v) => {
+					let ok := all_samples(
+						{x} => if (eval_type_concrete(next_fuel, dom, x)) { eval_type_concrete(next_fuel, fam(x), fn_v(x)) } else { true },
+						sample_domain(dom))
+					go(next_fuel, eff_op_k(res)(ok))
+				},
 				_ => false,
 			}
 		}
-		else { false }
-	}
+		else { false })
+	if (is_zero(fuel)) { false }
+	else { run_res(fuel, T(v)) }
+}
 
 // ---- Untrusted Auto Cert-Generator Conveniences (verified via pinned `check_eff`) ----
 raw auto_cert := auto_cert
@@ -353,16 +367,22 @@ raw Cap.Univ := Cap.Univ
 raw Cap.Ind := Cap.Ind
 raw Cap.W := Cap.W
 raw Cap.WData := Cap.WData
+raw Cap.TreeRec := Cap.TreeRec
+raw Cap.WRec := Cap.WRec
 raw row_has := row_has
 raw ROW_PURE := ROW_PURE
 raw ROW_BASE := ROW_BASE
 raw ROW_IND := ROW_IND
 raw ROW_FULL := ROW_FULL
 raw ROW_ELIM := ROW_ELIM
+raw ROW_DATA := ROW_DATA
+raw ROW_FIX := ROW_FIX
+raw ROW_HYBRID := ROW_HYBRID
 raw b_check_row := b_check_row
 raw b_check := b_check
 raw b_check_module_row := b_check_module_row
 raw b_check_module := b_check_module
+raw b_check_imports_row := b_check_imports_row
 raw b_check_imports := b_check_imports
 raw check := b_check
 
@@ -400,6 +420,21 @@ raw rec has_field := {name, names} =>
 raw field := {r, name} => if (is_fork(r)) { value_of(name, r.fst, r.snd) } else { t }
 raw field_or := {r, name, dflt} =>
 	if (is_fork(r) && has_field(name, r.fst)) { value_of(name, r.fst, r.snd) } else { dflt }
+
+/// Callable effectful type for a named module record (`make_record(names, vals)`):
+/// sequences each `(name, T)` field check via `eff_bind`, propagating nested `TyOp`s.
+raw rec mod_sig_check := {typs, rec_val} =>
+	if (is_nil(typs)) { true }
+	else if (not(is_fork(rec_val))) { false }
+	else {
+		let (name, T) := typs.fst
+		if (not(has_field(name, rec_val.fst))) { false }
+		else {
+			let v := value_of(name, rec_val.fst, rec_val.snd)
+			eff_bind(T(v), {ok} => if (ok) { mod_sig_check(typs.snd, rec_val) } else { false })
+		}
+	}
+raw ModSig := {typs} => {rec_val} => mod_sig_check(typs, rec_val)
 
 raw rec pair_entries := {typs, rec_val} =>
 	if (is_leaf(typs)) { nil }

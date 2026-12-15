@@ -2,14 +2,14 @@
 # Verified core (`core/kernel.disp`) end-to-end verification runner:
 #   1. Export freshness (`python core/export.py --check`)
 #   2. Disp runtime & exploit test suite (`core/kernel.test.disp`)
-#   3. Lean 4 compilation (`core/lean/{Tree,KernelTree,Lift,KernelLift,Spec,Sem,Model,Sound,Proofs}.lean`)
-#   4. Rocq 9 compilation (`core/rocq/{Tree,KernelTree,Lift,KernelLift,Spec,Sem,Model,Sound,Proofs}.v`)
+#   3. Lean 4 compilation (`core/lean/{Tree,KernelTree,Lift,KernelLift,Spec,Sem,Store,Model,Recursors,Sound,Proofs}.lean`)
+#   4. Rocq 9 compilation (`core/rocq/{Tree,KernelTree,Lift,KernelLift,Spec,Sem,Store,Model,Recursors,Sound,Proofs}.v`)
 #
 # Usage:
 #   ./core/verify.sh                # run all 4 stages
 #   ./core/verify.sh --strict       # also verify zero sorry/Admitted and zero extra axioms
 #   ./core/verify.sh --export       # export freshness check only
-#   ./core/verify.sh --test         # kernel.test.disp only
+#   ./core/verify.sh --test         # kernel and store tests only
 #   ./core/verify.sh --lean         # Lean 4 verification only
 #   ./core/verify.sh --rocq         # Rocq 9 verification only
 set -euo pipefail
@@ -56,8 +56,8 @@ if [ "$RUN_EXPORT" -eq 1 ]; then
 fi
 
 if [ "$RUN_TEST" -eq 1 ]; then
-  echo "==> [2/4] Running core/kernel.test.disp..."
-  ./scripts/capped.sh "${DISP_NATIVE:-bin/disp}" test --profile core/kernel.test.disp
+  echo "==> [2/4] Running kernel and store tests..."
+  ./scripts/capped.sh "${DISP_NATIVE:-bin/disp}" test --profile core/kernel.test.disp core/store.test.disp core/store_flat.test.disp
 fi
 
 if [ "$RUN_LEAN" -eq 1 ]; then
@@ -82,7 +82,7 @@ if [ "$RUN_LEAN" -eq 1 ]; then
 
   TMP_LEAN="$(mktemp -d "${TMPDIR:-/tmp}/disp-core-lean-XXXXXX")"
   trap 'rm -rf "$TMP_LEAN"' EXIT
-  for m in Tree KernelTree Lift KernelLift Spec Sem Model Sound; do
+  for m in Tree KernelTree Lift KernelLift Spec Sem Store Model Recursors Sound; do
     LEAN_PATH="$TMP_LEAN" "$LEAN_EXE" -o "$TMP_LEAN/$m.olean" "core/lean/$m.lean"
   done
   LEAN_OUT="$(LEAN_PATH="$TMP_LEAN" "$LEAN_EXE" core/lean/Proofs.lean 2>&1)" || {
@@ -96,7 +96,7 @@ if [ "$RUN_LEAN" -eq 1 ]; then
     if printf '%s\n' "$LEAN_OUT" | grep -q "sorryAx"; then
       echo "ERROR: --strict failed — sorryAx present in Lean Proofs.lean" >&2; exit 1
     fi
-    for theorem in bProofs elim_rejects_recursion elim_rejects_w_fix elim_import; do
+    for theorem in bProofs elim_rejects_recursion elim_rejects_w_fix elim_import store_partition SoundStore.SameHistory.project store_observations; do
       name="DispCore.$theorem"
       if grep -Fq "'$name' does not depend on any axioms" <<<"$LEAN_OUT"; then continue; fi
       axioms="$(tr '\n' ' ' <<<"$LEAN_OUT" | sed -n "s/.*'DispCore\\.$theorem' depends on axioms: \[\([^]]*\)\].*/\1/p")"
@@ -136,7 +136,7 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
   TMP_ROCQ="$(mktemp -d "${TMPDIR:-/tmp}/disp-core-rocq-XXXXXX")"
   trap 'rm -rf "$TMP_ROCQ"' EXIT
   cp core/rocq/*.v "$TMP_ROCQ/"
-  for m in Tree KernelTree Lift KernelLift Spec Sem Model Sound; do
+  for m in Tree KernelTree Lift KernelLift Spec Sem Store Model Recursors Sound; do
     "$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/$m.v"
   done
   ROCQ_OUT="$("$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/Proofs.v" 2>&1)"
@@ -146,8 +146,8 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
 
   if [ "$STRICT" = "1" ]; then
     CLOSED_COUNT="$(printf '%s\n' "$ROCQ_OUT" | grep -c "Closed under the global context" || true)"
-    if [ "$CLOSED_COUNT" -ne 15 ]; then
-      echo "ERROR: --strict failed — expected 15 'Closed under the global context' lines, got $CLOSED_COUNT" >&2
+    if [ "$CLOSED_COUNT" -ne 18 ]; then
+      echo "ERROR: --strict failed — expected 18 'Closed under the global context' lines, got $CLOSED_COUNT" >&2
       exit 1
     fi
   fi

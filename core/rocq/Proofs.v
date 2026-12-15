@@ -2,11 +2,11 @@
   Disp Verified Algebraic-Effect Core (`core/kernel.disp`): Proofs of `B_SPEC` (Rocq 9)
   ====================================================================================
   Every statement of `Spec.v`, proved with zero `Admitted` and zero axioms
-  (`Closed under the global context` for all 15 results).
+  (`Closed under the global context` for all 18 results).
 *)
 
 From Corelib Require Import Init.Prelude Setoids.Setoid.
-From DispCore Require Import Tree KernelTree Lift KernelLift Spec Sem Model Sound.
+From DispCore Require Import Tree KernelTree Lift KernelLift Spec Sem Store Model Sound.
 Import KernelTree KernelLift.
 
 (* ================================================================ *)
@@ -89,7 +89,7 @@ Proof.
 Qed.
 
 (* ================================================================ *)
-(* 2. Valid Handler Stacks (`H_PURE`, `H_BASE`, `H_IND`, `H_ELIM`, `H_FULL`)  *)
+(* 2. Valid Handler Stacks  *)
 (* ================================================================ *)
 
 Lemma valid_H_PURE : ValidStack KernelTree.t_H_PURE.
@@ -106,7 +106,9 @@ Proof.
     sel_goal_; [exact (VSUniv _ _ ih (h_univ_l1 _ hC1 hM hh1 hh2)) |].
     sel_goal_; [exact (VSInd _ _ ih (h_ind_l1 _ hC1 hM hh1 hh2)) |].
     sel_goal_; [exact (VSW _ _ ih (h_w_l1 _ hC1 hM hh1 hh2)) |].
-    sel_goal_; [exact (VSWData _ _ ih (h_w_data_l1 _ hC1 hM hh1 hh2)) | exact ih].
+    sel_goal_; [exact (VSWData _ _ ih (h_w_data_l1 _ hC1 hM hh1 hh2)) |].
+    sel_goal_; [exact (VSTreeRec _ _ ih (h_tree_rec_l1 _ hC1 hM hh1 hh2)) |].
+    sel_goal_; [exact (VSWRec _ _ ih (h_w_rec_l1 _ hC1 hM hh1 hh2)) |exact ih].
 Qed.
 
 Lemma valid_stack_of_row (row : Tree) : ValidStack (stack_of_row_m row).
@@ -132,11 +134,13 @@ Theorem valid_stacks_proved :
   ValidStack KernelTree.t_H_PURE /\
   ValidStack KernelTree.t_H_BASE /\
   ValidStack KernelTree.t_H_IND /\
-  ValidStack KernelTree.t_H_ELIM /\
+  ValidStack KernelTree.t_H_DATA /\
+    ValidStack KernelTree.t_H_ELIM /\
   ValidStack KernelTree.t_H_FULL /\
+  ValidStack KernelTree.t_H_HYBRID /\
   (forall row h, EvalsTo KernelTree.t_stack_of_row row h -> ValidStack h).
 Proof.
-  repeat split; [exact valid_H_PURE | exact valid_H_BASE | exact valid_H_IND | exact valid_H_ELIM | exact valid_H_FULL |].
+  repeat split; [exact valid_H_PURE | exact valid_H_BASE | exact valid_H_IND | exact (valid_stack_of_row t_ROW_DATA) | exact valid_H_ELIM | exact valid_H_FULL | exact (valid_stack_of_row t_ROW_HYBRID) |].
   intros row h hev.
   pose proof (evalsTo_det _ _ _ _ hev (stack_of_row_l1 row)) as ->.
   exact (valid_stack_of_row row).
@@ -304,15 +308,21 @@ Theorem stack_monotone_proved :
     StackLe KernelTree.t_H_PURE KernelTree.t_H_BASE /\
     StackLe KernelTree.t_H_BASE KernelTree.t_H_IND /\
     StackLe KernelTree.t_H_IND KernelTree.t_H_FULL /\
-    StackLe KernelTree.t_H_BASE KernelTree.t_H_ELIM /\
-    StackLe KernelTree.t_H_ELIM KernelTree.t_H_FULL.
+    StackLe KernelTree.t_H_BASE KernelTree.t_H_DATA /\
+    StackLe KernelTree.t_H_DATA KernelTree.t_H_ELIM /\
+    StackLe KernelTree.t_H_DATA KernelTree.t_H_FULL /\
+    StackLe KernelTree.t_H_FULL KernelTree.t_H_HYBRID /\
+    StackLe KernelTree.t_H_ELIM KernelTree.t_H_HYBRID.
 Proof.
   repeat split.
   - exact (stack_le H_PURE_l1 H_PURE_l2 H_BASE_l1 H_BASE_l2 H_PURE_le_H_BASE).
   - exact (stack_le H_BASE_l1 H_BASE_l2 H_IND_l1 H_IND_l2 H_BASE_le_H_IND).
   - exact (stack_le H_IND_l1 H_IND_l2 H_FULL_l1 H_FULL_l2 H_IND_le_H_FULL).
-  - exact (stack_le H_BASE_l1 H_BASE_l2 H_ELIM_l1 H_ELIM_l2 H_BASE_le_H_ELIM).
-  - exact (stack_le H_ELIM_l1 H_ELIM_l2 H_FULL_l1 H_FULL_l2 H_ELIM_le_H_FULL).
+  - exact (stack_le H_BASE_l1 H_BASE_l2 H_DATA_l1 H_DATA_l2 H_BASE_le_H_DATA).
+  - exact (stack_le H_DATA_l1 H_DATA_l2 H_ELIM_l1 H_ELIM_l2 H_DATA_le_H_ELIM).
+  - exact (stack_le H_DATA_l1 H_DATA_l2 H_FULL_l1 H_FULL_l2 H_DATA_le_H_FULL).
+  - exact (stack_le H_FULL_l1 H_FULL_l2 H_HYBRID_l1 H_HYBRID_l2 H_FULL_le_H_HYBRID).
+  - exact (stack_le H_ELIM_l1 H_ELIM_l2 H_HYBRID_l1 H_HYBRID_l2 H_ELIM_le_H_HYBRID).
 Qed.
 
 (* ================================================================ *)
@@ -404,7 +414,13 @@ Proof.
   - sel_hyp_ hw step; [| discriminate step].
     cbn [pair_fst_m pair_snd_m triT] in step.
     exact (Ops_w_step_sound _ m n go goM rho env goal _ k lt ok step).
-  - sel_hyp_ hw hf; [discriminate hf | exact (full m n go goM rho env goal op k lt ok hf)].
+  - sel_hyp_ hw tr.
+    { sel_hyp_ tr step; [| discriminate step]. cbn_p_in step.
+      exact (Ops_tree_rec_step_sound m n go goM rho env goal _ k lt ok step). }
+    sel_hyp_ tr wr.
+    { sel_hyp_ wr step; [| discriminate step]. cbn_p_in step.
+      exact (Ops_w_rec_step_sound m n go goM rho env goal _ k lt ok step). }
+    sel_hyp_ wr hf; [discriminate hf | exact (full m n go goM rho env goal op k lt ok hf)].
 Qed.
 
 Lemma entry_at_ok {N es} (ok : EntriesOk N es) :
@@ -492,10 +508,11 @@ Lemma refuse {g go ctx goal k tag args}
   (no : let op := TFork (natToTree tag) args in
         let f := TFork ctx (TFork goal (TFork op k)) in
         H_ELIM_m g go f = tFalse /\ module_handler_m t_ROW_ELIM g go f = tFalse /\
-        proj_pi_m op = TLeaf /\ proj_univ_m op = TLeaf) :
+        proj_pi_m op = TLeaf /\ proj_univ_m op = TLeaf /\
+        proj_tree_rec_m op = TLeaf /\ proj_w_rec_m op = TLeaf) :
   ElimRejects g go ctx goal k tag args.
 Proof.
-  intro hg. destruct no as [fixed [base [pi univ]]]. split.
+  intro hg. destruct no as [fixed [base [pi [univ [tr wr]]]]]. split.
   - eexists. split; [exact (H_ELIM_l1 g go hg) | rewrite <- fixed; apply H_ELIM_l2; exact hg].
   - intros row fits. eexists. split.
     + eexists. split; [exact (module_handler_l1 _) | exact (module_handler_l2 _ g go hg)].
@@ -509,7 +526,7 @@ Proof.
         by (rewrite <- reject; apply module_handler_l3; exact hg).
       unfold module_handler_m in base |- *.
       cbn [natToTree] in off, ind. rewrite (selT_neg nf), off, ind.
-      cbn [pair_fst_m pair_snd_m triT] in base |- *. rewrite pi, univ in base |- *.
+      cbn [pair_fst_m pair_snd_m triT] in base |- *. rewrite pi, univ, tr, wr in base |- *.
       destruct (is_stem_m (proj_w_m (TFork (natToTree tag) args))); [| exact base | exact base].
       refine (selT_ind (P := fun x => x = tFalse) (fun _ => base) (fun _ => eq_refl)).
 Qed.
@@ -585,6 +602,83 @@ Proof.
     (fun _ => eq_refl) path (evalsTo_det _ _ _ _ (check_mod_l1 _) ok) (fun _ h => h)).
 Qed.
 
+(* W descent observes the interleaving of child edges (12) and barriers (13). *)
+Definition wLog tag :=
+  orb (matchesTag (natToTree 13) tag) (matchesTag (natToTree 12) tag).
+
+Lemma w_reader xs f B child parent :
+  env_w_desc_m (tagLog wLog xs) f B child parent = env_w_desc_m xs f B child parent.
+Proof.
+  revert child. induction xs as [| |l _ rest ih]; intro child; try reflexivity.
+  cbn [tagLog]. unfold wLog, matchesTag.
+  destruct (tree_eq_m (pair_fst_m l) (natToTree 13)) eqn:r;
+    destruct (tree_eq_m (pair_fst_m l) (natToTree 12)) eqn:d;
+    cbn [orb env_w_desc_m]; rewrite ?r, ?d, !ih; destruct (is_fork_m l); reflexivity.
+Qed.
+
+Lemma resolve_log xs v :
+  resolve_head_m (tagLog (matchesTag (natToTree 1)) xs) v = resolve_head_m xs v /\
+  deep_resolve_m (tagLog (matchesTag (natToTree 1)) xs) v = deep_resolve_m xs v.
+Proof.
+  revert v. induction xs as [| |l _ rest ih]; intro v; try (split; reflexivity).
+  assert (head := fun u => proj1 (ih u)). assert (deep := fun u => proj2 (ih u)).
+  change (natToTree 1) with (TFork TLeaf TLeaf). cbn [tagLog]. unfold matchesTag.
+  destruct (tree_eq_m (pair_fst_m l) (TFork TLeaf TLeaf)) eqn:h;
+    cbn [resolve_head_m deep_resolve_m]; rewrite ?h, ?head, ?deep; split; try reflexivity.
+  all: first [destruct (v_is_sym_m v) eqn:e; try reflexivity; destruct rest; cbn [resolve_head_m]; rewrite ?e; reflexivity
+             |destruct (is_stem_m v) eqn:e; try reflexivity; destruct rest; cbn [deep_resolve_m]; rewrite ?e; reflexivity].
+Qed.
+
+(* Keep the equality context fixed while filtering the memo log. *)
+Lemma memo_log xs full f x :
+  env_lookup_memo_m (tagLog (matchesTag (natToTree 9)) xs) full f x = env_lookup_memo_m xs full f x.
+Proof.
+  induction xs as [| |l _ rest ih]; try reflexivity.
+  cbn [tagLog]. unfold matchesTag in *.
+  destruct (tree_eq_m (pair_fst_m l) (natToTree 9)) eqn:h;
+    cbn [env_lookup_memo_m]; rewrite ?h, !ih; destruct (is_fork_m l); reflexivity.
+Qed.
+
+Local Lemma match_eq {t k} (h : matchesTag t k = true) : k = t.
+Proof.
+  unfold matchesTag in h. destruct (tree_eq_m k t) eqn:e; try discriminate.
+  exact (tree_eq_inv _ _ e).
+Qed.
+
+Theorem store_observations {s t home x y} (h : SameHistory s t home x y)
+    (barrier : home (natToTree 13) = home (natToTree 12)) (tag k v f B c p full : Tree) :
+    pair_fst_m x = pair_fst_m y /\
+    env_lookup_memo_m (read s (home (natToTree 9)) x) full f k =
+      env_lookup_memo_m (read t (home (natToTree 9)) y) full f k /\
+    env_lookup_tagged_m (read s (home tag) x) tag k = env_lookup_tagged_m (read t (home tag) y) tag k /\
+    env_has_pair_m (read s (home tag) x) tag k v = env_has_pair_m (read t (home tag) y) tag k v /\
+    resolve_head_m (read s (home (natToTree 1)) x) v = resolve_head_m (read t (home (natToTree 1)) y) v /\
+    deep_resolve_m (read s (home (natToTree 1)) x) v = deep_resolve_m (read t (home (natToTree 1)) y) v /\
+    env_w_desc_m (read s (home (natToTree 12)) x) f B c p =
+      env_w_desc_m (read t (home (natToTree 12)) y) f B c p.
+Proof.
+  split.
+  { induction h; [rewrite !clear | rewrite !flag]; auto. }
+  pose proof (history_project h (matchesTag (natToTree 9)) (home (natToTree 9))
+    (fun _ e => f_equal home (match_eq e))) as hm.
+  split. { rewrite <- (memo_log (read s _ x)), hm, memo_log. reflexivity. }
+  pose proof (history_project h (matchesTag tag) (home tag) (fun _ e => f_equal home (match_eq e))) as ht.
+  assert (route : forall i, wLog i = true -> home i = home (natToTree 12)).
+  { intro i. unfold wLog. destruct (matchesTag (natToTree 13) i) eqn:r; intro e.
+    - rewrite (match_eq r). exact barrier.
+    - cbn [orb] in e. rewrite (match_eq e). reflexivity. }
+  pose proof (history_project h wLog _ route) as hw.
+  destruct (log_readers (read s (home tag) x) tag k v) as [get has].
+  destruct (log_readers (read t (home tag) y) tag k v) as [get' has'].
+  rewrite ht, get' in get. rewrite ht, has' in has.
+  pose proof (history_project h (matchesTag (natToTree 1)) (home (natToTree 1))
+    (fun _ e => f_equal home (match_eq e))) as hs.
+  destruct (resolve_log (read s (home (natToTree 1)) x) v) as [sh sd].
+  destruct (resolve_log (read t (home (natToTree 1)) y) v) as [sh' sd'].
+  rewrite hs, sh' in sh. rewrite hs, sd' in sd.
+  rewrite <- (w_reader (read s _ x)), hw, w_reader. repeat split; congruence.
+Qed.
+
 Module BProofs : B_SPEC.
   Definition b_as_identity           := b_as_identity_proved.
   Definition valid_stacks            := valid_stacks_proved.
@@ -615,3 +709,6 @@ Print Assumptions BProofs.check_mod_sound.
 Print Assumptions elim_rejects_recursion.
 Print Assumptions elim_rejects_w_fix.
 Print Assumptions elim_import.
+Print Assumptions store_partition.
+Print Assumptions history_project.
+Print Assumptions store_observations.

@@ -4,7 +4,7 @@
   100% constructive mirror of `lib_new/Lean/Model.lean` (zero axioms).
 *)
 From Corelib Require Import Init.Prelude Init.Nat Init.Peano Lists.ListDef.
-From DispCore Require Import Tree KernelTree Lift KernelLift Spec Sem.
+From DispCore Require Import Tree KernelTree Lift KernelLift Spec Sem Store.
 Import KernelTree KernelLift.
 Open Scope list_scope.
 
@@ -706,89 +706,61 @@ Inductive ListSat (rho : list Tree) : nat -> Tree -> Prop :=
       ListSat rho k e ->
       ListSat rho n (TFork (TFork N12 (TFork c (TFork p B))) e).
 
-Record EnvSat (rho : list Tree) (n : nat) (env : Tree) : Prop := mkEnvSat {
-  es_rec   : exists s m p e f, env = TFork (TStem TLeaf) (TFork s (TFork m (TFork p (TFork e f))));
-  es_subst : ListSat rho n (pair_fst_m (pair_snd_m env));
-  es_memo  : ListSat rho n (pair_fst_m (pair_snd_m (pair_snd_m env)));
-  es_pred  : ListSat rho n (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m env))));
-  es_eqs   : ListSat rho n (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env)))));
-  es_facts : ListSat rho n (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env)))))
+Record StoreSat (s : SoundStore) (rho : list Tree) (n : nat) (env : Tree) : Prop := {
+  ss_clear : pair_fst_m env = tFalse;
+  ss_lists : forall i, ListSat rho n (read s i env)
 }.
 
+Lemma store_empty s rho n : StoreSat s rho n (initial s).
+Proof. constructor; [apply clear | intro i; rewrite start; constructor]. Qed.
+
+Lemma store_push {s rho n m env l} (h : StoreSat s rho n env) (i : Bucket)
+  (keep : forall xs, ListSat rho n xs -> ListSat rho m xs)
+  (add : forall xs, ListSat rho n xs -> ListSat rho m (TFork l xs)) :
+  StoreSat s rho m (push s i env l).
+Proof.
+  destruct h as [ok lists]. constructor; [rewrite flag; exact ok |].
+  intro j. rewrite update. destruct (shares s i j); [apply add | apply keep]; apply lists.
+Qed.
+
+Lemma store_insert {s rho n env l} (h : StoreSat s rho n env) i (hl : LayerSat rho n l) :
+  StoreSat s rho n (push s i env l).
+Proof. exact (store_push h i (fun _ x => x) (fun _ x => LSCons rho hl x)). Qed.
+
+Definition EnvSat := StoreSat activeStore.
+
 Lemma ESEmpty {rho : list Tree} {n : nat} : EnvSat rho n t_empty_env.
-Proof.
-  refine (mkEnvSat rho n t_empty_env _ (LSNil rho) (LSNil rho) (LSNil rho) (LSNil rho) (LSNil rho)).
-  exists TLeaf, TLeaf, TLeaf, TLeaf, TLeaf. reflexivity.
-Qed.
+Proof. exact (store_empty activeStore rho n). Qed.
 
-Definition pushSubst (env l : Tree) :=
-  TFork (pair_fst_m env) (TFork (TFork l (pair_fst_m (pair_snd_m env))) (pair_snd_m (pair_snd_m env))).
-
-Lemma envSat_push_subst {rho : list Tree} {n : nat} {env l : Tree}
-  (h : EnvSat rho n env) (hl : LayerSat rho n l) :
+Definition pushSubst := push activeStore Subst.
+Definition es_subst rho n env (h : EnvSat rho n env) := ss_lists _ _ _ _ h Subst.
+Lemma envSat_push_subst {rho n env l} (h : EnvSat rho n env) (hl : LayerSat rho n l) :
   EnvSat rho n (pushSubst env l).
-Proof.
-  unfold pushSubst.
-  destruct h as [[s [m [p [e [f ->]]]]] hS hM hP hEq hF].
-  cbn [pair_fst_m pair_snd_m triT] in *.
-  constructor; [exists (TFork l s), m, p, e, f; reflexivity | exact (LSCons rho hl hS) | exact hM | exact hP | exact hEq | exact hF].
-Qed.
+Proof. exact (store_insert h Subst hl). Qed.
 
-Lemma envSat_push_memo {rho : list Tree} {n : nat} {env l : Tree}
-  (h : EnvSat rho n env) (hl : LayerSat rho n l) :
-  EnvSat rho n (TFork (pair_fst_m env) (TFork (pair_fst_m (pair_snd_m env))
-    (TFork (TFork l (pair_fst_m (pair_snd_m (pair_snd_m env)))) (pair_snd_m (pair_snd_m (pair_snd_m env)))))).
-Proof.
-  destruct h as [[s [m [p [e [f ->]]]]] hS hM hP hEq hF].
-  cbn [pair_fst_m pair_snd_m triT] in *.
-  constructor; [exists s, (TFork l m), p, e, f; reflexivity | exact hS | exact (LSCons rho hl hM) | exact hP | exact hEq | exact hF].
-Qed.
+Definition pushMemo := push activeStore Memo.
+Definition es_memo rho n env (h : EnvSat rho n env) := ss_lists _ _ _ _ h Memo.
+Lemma envSat_push_memo {rho n env l} (h : EnvSat rho n env) (hl : LayerSat rho n l) :
+  EnvSat rho n (pushMemo env l).
+Proof. exact (store_insert h Memo hl). Qed.
 
-Definition pushPred (env l : Tree) :=
-  TFork (pair_fst_m env) (TFork (pair_fst_m (pair_snd_m env))
-    (TFork (pair_fst_m (pair_snd_m (pair_snd_m env)))
-      (TFork (TFork l (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m env)))))
-        (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env))))))).
-
-Lemma envSat_push_pred {rho : list Tree} {n : nat} {env l : Tree}
-  (h : EnvSat rho n env) (hl : LayerSat rho n l) :
+Definition pushPred := push activeStore Pred.
+Definition es_pred rho n env (h : EnvSat rho n env) := ss_lists _ _ _ _ h Pred.
+Lemma envSat_push_pred {rho n env l} (h : EnvSat rho n env) (hl : LayerSat rho n l) :
   EnvSat rho n (pushPred env l).
-Proof.
-  unfold pushPred.
-  destruct h as [[s [m [p [e [f ->]]]]] hS hM hP hEq hF].
-  cbn [pair_fst_m pair_snd_m triT] in *.
-  constructor; [exists s, m, (TFork l p), e, f; reflexivity | exact hS | exact hM | exact (LSCons rho hl hP) | exact hEq | exact hF].
-Qed.
+Proof. exact (store_insert h Pred hl). Qed.
 
-Lemma envSat_push_eqs {rho : list Tree} {n : nat} {env l : Tree}
-  (h : EnvSat rho n env) (hl : LayerSat rho n l) :
-  EnvSat rho n (TFork (pair_fst_m env) (TFork (pair_fst_m (pair_snd_m env))
-    (TFork (pair_fst_m (pair_snd_m (pair_snd_m env)))
-      (TFork (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m env))))
-        (TFork (TFork l (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env))))))
-          (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env)))))))))).
-Proof.
-  destruct h as [[s [m [p [e [f ->]]]]] hS hM hP hEq hF].
-  cbn [pair_fst_m pair_snd_m triT] in *.
-  constructor; [exists s, m, p, (TFork l e), f; reflexivity | exact hS | exact hM | exact hP | exact (LSCons rho hl hEq) | exact hF].
-Qed.
+Definition pushEqs := push activeStore Eqs.
+Definition es_eqs rho n env (h : EnvSat rho n env) := ss_lists _ _ _ _ h Eqs.
+Lemma envSat_push_eqs {rho n env l} (h : EnvSat rho n env) (hl : LayerSat rho n l) :
+  EnvSat rho n (pushEqs env l).
+Proof. exact (store_insert h Eqs hl). Qed.
 
-Definition pushFact (env l : Tree) :=
-  TFork (pair_fst_m env) (TFork (pair_fst_m (pair_snd_m env))
-    (TFork (pair_fst_m (pair_snd_m (pair_snd_m env)))
-      (TFork (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m env))))
-        (TFork (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env)))))
-          (TFork l (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env)))))))))).
-
-Lemma envSat_push_facts {rho : list Tree} {n : nat} {env l : Tree}
-  (h : EnvSat rho n env) (hl : LayerSat rho n l) :
+Definition pushFact := push activeStore Facts.
+Definition es_facts rho n env (h : EnvSat rho n env) := ss_lists _ _ _ _ h Facts.
+Lemma envSat_push_facts {rho n env l} (h : EnvSat rho n env) (hl : LayerSat rho n l) :
   EnvSat rho n (pushFact env l).
-Proof.
-  unfold pushFact.
-  destruct h as [[s [m [p [e [f ->]]]]] hS hM hP hEq hF].
-  cbn [pair_fst_m pair_snd_m triT] in *.
-  constructor; [exists s, m, p, e, (TFork l f); reflexivity | exact hS | exact hM | exact hP | exact hEq | exact (LSCons rho hl hF)].
-Qed.
+Proof. exact (store_insert h Facts hl). Qed.
 
 Lemma layerSat_ext {rho rho' : list Tree} (he : Ext rho rho') {n : nat} {l : Tree}
   (h : LayerSat rho n l) : LayerSat rho' n l.
@@ -820,13 +792,10 @@ Proof.
   - exact (LSConsWSub rho' H (symAt_ext he H0) (symAt_ext he H1) (den_ext he H2) H3 IHh).
 Qed.
 
-Lemma envSat_ext {rho rho' : list Tree} (he : Ext rho rho') {n : nat} {env : Tree}
-  (h : EnvSat rho n env) : EnvSat rho' n env.
+Lemma envSat_ext {s : SoundStore} {rho rho' : list Tree} (he : Ext rho rho') {n : nat} {env : Tree}
+  (h : StoreSat s rho n env) : StoreSat s rho' n env.
 Proof.
-  exact (mkEnvSat rho' n env (es_rec _ _ _ h)
-    (listSat_ext he (es_subst _ _ _ h)) (listSat_ext he (es_memo _ _ _ h))
-    (listSat_ext he (es_pred _ _ _ h)) (listSat_ext he (es_eqs _ _ _ h))
-    (listSat_ext he (es_facts _ _ _ h))).
+  destruct h as [ok lists]. constructor; [exact ok | intro i; exact (listSat_ext he (lists i))].
 Qed.
 
 Lemma layerSat_le {rho : list Tree} {m n : nat} (hmn : m <= n) {l : Tree}
@@ -870,31 +839,72 @@ Proof.
   - exact (LSConsWSub rho (nat_le_trans m n k hmn H) H0 H1 H2 H3 h).
 Qed.
 
-Lemma envSat_le {rho : list Tree} {m n : nat} (hmn : m <= n) {env : Tree}
-  (h : EnvSat rho n env) : EnvSat rho m env.
+(* Each projection retains W descent events to track changes in the semantic index. *)
+Lemma list_project {rho n xs} (h : ListSat rho n xs) (p : Tree -> bool) :
+  ListSat rho n (tagLog p xs).
 Proof.
-  exact (mkEnvSat rho m env (es_rec _ _ _ h)
-    (listSat_le hmn (es_subst _ _ _ h)) (listSat_le hmn (es_memo _ _ _ h))
-    (listSat_le hmn (es_pred _ _ _ h)) (listSat_le hmn (es_eqs _ _ _ h))
-    (listSat_le hmn (es_facts _ _ _ h))).
+  induction h; [constructor | |].
+  - cbn [tagLog]. destruct (p (pair_fst_m l)); [exact (LSCons rho H IHh) | exact IHh].
+  - cbn [tagLog]. destruct (p (pair_fst_m (TFork N12 (TFork c (TFork p0 B)))));
+      [exact (LSConsWSub rho H H0 H1 H2 H3 IHh) | exact (listSat_le H IHh)].
+Qed.
+
+Local Lemma peel_log {rho n l xs} (h : ListSat rho n (TFork l xs)) :
+  exists k, (pair_fst_m l <> N12 -> k = n) /\ ListSat rho k xs /\
+    forall ys, ListSat rho k ys -> ListSat rho n (TFork l ys).
+Proof.
+  inversion h; subst.
+  - exists n. repeat split; auto. intros. constructor; assumption.
+  - exists k. split; [intro ne; exfalso; apply ne; reflexivity |].
+    split; [assumption | intros; eapply LSConsWSub; eassumption].
+Qed.
+
+Lemma list_join {rho n xs} {a b : Tree -> bool}
+    (wa : a N12 = true) (wb : b N12 = true) (cover : forall tag, orb (a tag) (b tag) = true)
+    (ha : ListSat rho n (tagLog a xs)) (hb : ListSat rho n (tagLog b xs)) :
+    ListSat rho n xs.
+Proof.
+  revert n ha hb. induction xs as [| |l _ xs ih]; intros n ha hb; [constructor | inversion ha |].
+  cbn [tagLog] in ha, hb.
+  destruct (a (pair_fst_m l)) eqn:ea, (b (pair_fst_m l)) eqn:eb.
+  - destruct (peel_log ha) as [k [_ [ta add]]], (peel_log hb) as [j [_ [tb add']]].
+    destruct (nat_le_total k j) as [le|le].
+    + exact (add _ (ih k ta (listSat_le le tb))).
+    + exact (add' _ (ih j (listSat_le le ta) tb)).
+  - destruct (peel_log ha) as [k [ek [ta add]]].
+    specialize (ek ltac:(intro e; rewrite e, wb in eb; discriminate)). subst k.
+    exact (add _ (ih n ta hb)).
+  - destruct (peel_log hb) as [j [ej [tb add]]].
+    specialize (ej ltac:(intro e; rewrite e, wa in ea; discriminate)). subst j.
+    exact (add _ (ih n ha tb)).
+  - specialize (cover (pair_fst_m l)). rewrite ea, eb in cover. discriminate.
+Qed.
+
+Definition SliceSat (s : SoundStore) (rho : list Tree) n e (tags : Tree -> bool) :=
+  forall i, ListSat rho n (tagLog tags (read s i e)).
+
+Theorem store_partition {s rho n env} {a b : Tree -> bool}
+    (wa : a N12 = true) (wb : b N12 = true) (cover : forall tag, orb (a tag) (b tag) = true) :
+    StoreSat s rho n env <-> pair_fst_m env = tFalse /\ SliceSat s rho n env a /\ SliceSat s rho n env b.
+Proof.
+  split.
+  - intros [clear lists]. split; [exact clear | split; intro i; apply list_project, lists].
+  - intros [clear [ha hb]]. constructor; [exact clear |].
+    intro i. exact (list_join wa wb cover (ha i) (hb i)).
+Qed.
+Lemma envSat_le {s : SoundStore} {rho : list Tree} {m n : nat} (hmn : m <= n) {env : Tree}
+  (h : StoreSat s rho n env) : StoreSat s rho m env.
+Proof.
+  destruct h as [ok lists]. constructor; [exact ok | intro i; exact (listSat_le hmn (lists i))].
 Qed.
 
 Lemma envSat_push_wsub {rho : list Tree} {n k : nat} {env c p B tc tp TB : Tree}
   (hnk : n <= k) (hc : symAt rho c = Some tc) (hp : symAt rho p = Some tp) (hB : Den rho B TB)
   (hstep : WStep (BLo k) TB tc tp) (h : EnvSat rho k env) :
-  EnvSat rho n (TFork (pair_fst_m env) (TFork (pair_fst_m (pair_snd_m env))
-    (TFork (pair_fst_m (pair_snd_m (pair_snd_m env)))
-      (TFork (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m env))))
-        (TFork (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env)))))
-          (TFork (TFork N12 (TFork c (TFork p B)))
-            (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env))))))))))).
+  EnvSat rho n (pushFact env (TFork N12 (TFork c (TFork p B)))).
 Proof.
-  destruct h as [[s [m [pr [e [f ->]]]]] hS hM hP hEq hF].
-  cbn [pair_fst_m pair_snd_m triT] in *.
-  constructor; [exists s, m, pr, e, (TFork (TFork N12 (TFork c (TFork p B))) f); reflexivity
-    | exact (listSat_le hnk hS) | exact (listSat_le hnk hM)
-    | exact (listSat_le hnk hP) | exact (listSat_le hnk hEq)
-    | exact (LSConsWSub rho hnk hc hp hB hstep hF)].
+  exact (store_push h Facts (fun _ hs => listSat_le hnk hs)
+    (fun _ hs => LSConsWSub rho hnk hc hp hB hstep hs)).
 Qed.
 
 Lemma layer_tag {rho : list Tree} {n : nat} {l : Tree} (h : LayerSat rho n l) : pair_fst_m l <> TLeaf.
@@ -979,7 +989,7 @@ Proof. destruct h; simpl in e; try discriminate e. exists k2, fam, arg, t2, TF, 
 Lemma env_not_pruned {rho : list Tree} {n : nat} {env : Tree} (h : EnvSat rho n env) :
   pair_fst_m env <> TLeaf.
 Proof.
-  destruct (es_rec _ _ _ h) as [s [m [p [e [f ->]]]]]. discriminate.
+  rewrite (ss_clear _ _ _ _ h). discriminate.
 Qed.
 
 Lemma lookup_tagged_sat {rho : list Tree} {n : nat} {xs : Tree} (h : ListSat rho n xs) :
@@ -1121,7 +1131,7 @@ Proof.
 Qed.
 
 Lemma resolve_env_sound {rho : list Tree} {n : nat} {env : Tree} (hE : EnvSat rho n env) :
-  forall {v t : Tree}, Den rho v t -> Den rho (resolve_head_m (pair_fst_m (pair_snd_m env)) v) t.
+  forall {v t : Tree}, Den rho v t -> Den rho (resolve_head_m (read activeStore Subst env) v) t.
 Proof. intros v t h. exact (resolve_sound (es_subst _ _ _ hE) h). Qed.
 
 Lemma deep_body {rho : list Tree} (D R : Tree -> Tree)
@@ -1311,8 +1321,9 @@ Proof.
   unfold assume_eq_pair_m.
   pose proof (deep_sound (es_subst _ _ _ hE) hda) as hda'.
   pose proof (deep_sound (es_subst _ _ _ hE) hdb) as hdb'.
-  generalize dependent (deep_resolve_m (pair_fst_m (pair_snd_m env)) a0). intros ra hda'.
-  generalize dependent (deep_resolve_m (pair_fst_m (pair_snd_m env)) b0). intros rb hdb'.
+  fold_subst env.
+  generalize dependent (deep_resolve_m (read activeStore Subst env) a0). intros ra hda'.
+  generalize dependent (deep_resolve_m (read activeStore Subst env) b0). intros rb hdb'.
   sel_goal hne.
   - exfalso. exact (proj2 (check_eq_sound hE hda' hdb') (tree_eq_inv _ _ hne) eq_refl).
   - sel_goal heq; [exact hE |].
@@ -1458,11 +1469,12 @@ Qed.
 Definition Assume := Tree -> Tree -> Tree -> Tree.
 
 (* These rules compose in the proof. The exported dispatcher runs the fused case split. *)
-Definition assumePair (head tag : Tree) (go : Assume) : Assume := fun env tv vv =>
+Definition assumePair (head tag : Tree) (protect : bool) (go : Assume) : Assume := fun env tv vv =>
   let p := Ty_wait_pair_m env head tv in
   let ab := pair_fst_m p in
   selT (is_stem_m p)
-    (pushFact env (TFork tag (TFork vv (TFork (pair_fst_m ab) (pair_snd_m ab))))) (go env tv vv).
+    (let e := (pushFact env (TFork tag (TFork vv (TFork (pair_fst_m ab) (pair_snd_m ab))))) in
+     if protect then protect_sym_m e vv else e) (go env tv vv).
 
 Definition assumeEq (go : Assume) : Assume := fun env tv vv =>
   let p := Ty_wait_pair_m env t_Eq_h tv in
@@ -1472,16 +1484,16 @@ Definition assumeEq (go : Assume) : Assume := fun env tv vv =>
     (selT (v_is_sym_m vv) (pushSubst e (TFork N1 (TFork (pair_snd_m vv) tFalse))) e) (go env tv vv).
 
 Definition assumeAbs (go : Assume) : Assume := fun env tv vv =>
-  let facts := pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env)))) in
+  let facts := read activeStore Facts env in
   selT (v_is_sym_m tv)
     (selT (v_is_sym_m vv)
       (selT (is_stem_m (env_lookup_tagged_m facts N7 tv))
-        (pushFact env (TFork N8 (TFork (pair_snd_m vv) (pair_snd_m tv)))) env) env)
+        (protect_sym_m (pushFact env (TFork N8 (TFork (pair_snd_m vv) (pair_snd_m tv)))) vv) env) env)
     (go env tv vv).
 
 Definition assumeUniv (go : Assume) : Assume := fun env tv vv =>
   let k := Ty_univ_level_m env tv in
-  selT (is_stem_m k) (pushFact env (TFork N7 (TFork vv (pair_fst_m k)))) (go env tv vv).
+  selT (is_stem_m k) (protect_sym_m (pushFact env (TFork N7 (TFork vv (pair_fst_m k)))) vv) (go env tv vv).
 
 Definition assumePred : Assume := fun env tv vv =>
   let isConst := fun v => selT (v_k_shaped_m tv) (tree_eq_m (v_right_m tv) v) tFalse in
@@ -1490,8 +1502,8 @@ Definition assumePred : Assume := fun env tv vv =>
       (selT (isConst tFalse) env (pushPred env (TFork N3 (TFork vv tv))))) env.
 
 Definition assumeLayers : Assume :=
-  assumeAbs (assumeEq (assumePair t_Sigma_h N4 (assumePair t_Pi_h N5
-    (assumeUniv (assumePair t_W_h N11 assumePred))))).
+  assumeAbs (assumeEq (assumePair t_Sigma_h N4 false (assumePair t_Pi_h N5 true
+    (assumeUniv (assumePair t_W_h N11 false assumePred))))).
 
 Lemma assume_layers_eq : Ty_assume_resolved_m = assumeLayers.
 Proof. reflexivity. Qed.
@@ -1500,6 +1512,13 @@ Proof. reflexivity. Qed.
 Definition SoundAssume (learn : Assume) : Prop :=
   forall rho M env tv vv a T, EnvSat rho M env -> Den rho vv a -> Den rho tv T ->
     BUp (S M) T a -> EnvSat rho M (learn env tv vv).
+
+Lemma protect_sym_sound {rho n e} v (h : EnvSat rho n e) :
+  EnvSat rho n (protect_sym_m e v).
+Proof.
+  unfold protect_sym_m. sel_goal hv; [|exact h].
+  exact (envSat_push_eqs h (LSForeign _ _ _ _)).
+Qed.
 
 Lemma assume_pred_sound : SoundAssume assumePred.
 Proof.
@@ -1535,7 +1554,7 @@ Proof.
 Qed.
 
 Lemma assume_sigma_sound {go : Assume} (h : SoundAssume go) :
-  SoundAssume (assumePair t_Sigma_h N4 go).
+  SoundAssume (assumePair t_Sigma_h N4 false go).
 Proof.
   intros rho M env tv vv a T hE hvv hT hB.
   unfold assumePair.
@@ -1550,7 +1569,7 @@ Proof.
 Qed.
 
 Lemma assume_pi_sound {go : Assume} (h : SoundAssume go) :
-  SoundAssume (assumePair t_Pi_h N5 go).
+  SoundAssume (assumePair t_Pi_h N5 true go).
 Proof.
   intros rho M env tv vv a T hE hvv hT hB.
   unfold assumePair.
@@ -1561,7 +1580,7 @@ Proof.
   pose proof (BUp_upK _ _ _ hB) as hUp.
   change (UpK (BLo M) (BUp M) (tyKind (tPi TA TF)) a) in hUp.
   rewrite tyKind_pi in hUp. simpl in hUp.
-  exact (envSat_push_facts hE (LSPi _ _ hvv hA hF hUp)).
+  apply protect_sym_sound. exact (envSat_push_facts hE (LSPi _ _ hvv hA hF hUp)).
 Qed.
 
 Lemma assume_abs_sound {go : Assume} (h : SoundAssume go) :
@@ -1574,7 +1593,7 @@ Proof.
     sel_goal hsym2; [| exact hE].
     destruct (v_is_sym_inv hsym2) as [u ->].
     sel_goal hlu; [| exact hE].
-    exact (envSat_push_facts hE (LSAbs _ _ (den_sym_inv hvv) (den_sym_inv hT) (BUp_le M (S M) (le_S _ _ (le_n M)) _ _ hB))).
+    apply protect_sym_sound. exact (envSat_push_facts hE (LSAbs _ _ (den_sym_inv hvv) (den_sym_inv hT) (BUp_le M (S M) (le_S _ _ (le_n M)) _ _ hB))).
   - exact (@h _ _ _ _ _ _ _ hE hvv hT hB).
 Qed.
 
@@ -1590,11 +1609,11 @@ Proof.
     pose proof (BUp_upK _ _ _ hB) as hUp.
     change (UpK (BLo M) (BUp M) (tyKind (tUniv k)) a) in hUp.
     rewrite tyKind_univ in hUp.
-    exact (envSat_push_facts hE (LSUniv _ _ hvv hUp)).
+    apply protect_sym_sound. exact (envSat_push_facts hE (LSUniv _ _ hvv hUp)).
 Qed.
 
 Lemma assume_w_sound {go : Assume} (h : SoundAssume go) :
-  SoundAssume (assumePair t_W_h N11 go).
+  SoundAssume (assumePair t_W_h N11 false go).
 Proof.
   intros rho M env tv vv a T hE hvv hT hB.
   unfold assumePair.
@@ -1744,8 +1763,9 @@ Proof.
   rewrite hrun, hp1, hp2, hp3. cbn [selT].
   pose proof (resolve_env_sound hE hf) as hf'.
   pose proof (resolve_env_sound hE hx) as hx'.
-  generalize dependent (resolve_head_m (pair_fst_m (pair_snd_m env)) f). intros f' hf'.
-  generalize dependent (resolve_head_m (pair_fst_m (pair_snd_m env)) x). intros x' hx'.
+  fold_subst env.
+  generalize dependent (resolve_head_m (read activeStore Subst env) f). intros f' hf'.
+  generalize dependent (resolve_head_m (read activeStore Subst env) x). intros x' hx'.
   sel_goal hm.
   - destruct (is_stem_inv hm) as [u hu].
     destruct (env_lookup_memo_sound hE (es_memo _ _ _ hE) hf' hx' hu) as [tu [hsu hev]].
@@ -1813,8 +1833,9 @@ Proof.
   rewrite hrun, hp1, hp2, hp3. cbn [selT].
   pose proof (resolve_env_sound hE hf) as hf'.
   pose proof (resolve_env_sound hE hx) as hx'.
-  generalize dependent (resolve_head_m (pair_fst_m (pair_snd_m env)) f). intros f' hf'.
-  generalize dependent (resolve_head_m (pair_fst_m (pair_snd_m env)) x). intros x' hx'.
+  fold_subst env.
+  generalize dependent (resolve_head_m (read activeStore Subst env) f). intros f' hf'.
+  generalize dependent (resolve_head_m (read activeStore Subst env) x). intros x' hx'.
   sel_goal hm.
   - destruct (is_stem_inv hm) as [u hu].
     destruct (env_lookup_memo_sound hE (es_memo _ _ _ hE) hf' hx' hu) as [tu [hsu hev]].
@@ -2042,3 +2063,48 @@ Qed.
 
 Lemma v_wf_den {rho : list Tree} {v : Tree} (h : v_wf_m (lenT rho) v = TLeaf) : exists t, Den rho v t.
 Proof. exact (wf_shape_den _ _ h). Qed.
+
+Lemma sigma_then_leaf_inv {tfam tv1 tv2 y : Tree}
+  (hy : EvalsTo (TFork (TStem t_sigma_then_h) (TFork TLeaf (TFork tfam (TFork tv1 tv2)))) TLeaf y) :
+  exists f1, EvalsTo tfam tv1 f1 /\ EvalsTo f1 tv2 y.
+Proof.
+  unfold EvalsTo, mStart in hy.
+  rewrite reaches_iff_step in hy. cbn [mStep] in hy.
+  destruct (reaches_evals_inv hy) as [h0 [hh0 hd1]].
+  rewrite (evalsTo_det _ _ _ _ hh0 (sigma_then_h_l1 TLeaf)) in hd1.
+  unfold sigma_then_h_m in hd1. cbn [triT mDeliver] in hd1.
+  rewrite reaches_iff_step in hd1. cbn [mStep] in hd1.
+  destruct (reaches_evals_inv hd1) as [g0 [hg0 hd3]].
+  rewrite (evalsTo_det _ _ _ _ hg0 (evals_stem _ _)) in hd3.
+  cbn [mDeliver] in hd3.
+  rewrite reaches_iff_step in hd3. cbn [mStep] in hd3.
+  destruct (reaches_evals_inv hd3) as [f1 [hf1 hd4]].
+  cbn [mDeliver] in hd4.
+  exists f1. split; assumption.
+Qed.
+
+Lemma sigma_then_nonleaf {p r y : Tree} (hr : r <> TLeaf)
+  (hy : EvalsTo (TFork (TStem t_sigma_then_h) (TFork TLeaf p)) r y) :
+  y <> TLeaf.
+Proof.
+  pose proof (sigma_then_h_l1 r) as h1.
+  destruct r as [| rc | xu xw].
+  - exfalso. exact (hr eq_refl).
+  - pose proof (evalsTo_det _ _ _ _ hy (evals_S h1 (evals_K p _) (evals_K _ _))) as ->.
+    discriminate.
+  - unfold sigma_then_h_m in h1. cbn [triT] in h1.
+    destruct (selT (is_fork_m xu) (is_leaf_m (pair_fst_m xu)) (TStem TLeaf)) eqn:hc; cbn [selT] in h1.
+    + assert (hev : exists a b, EvalsTo (TFork (TStem t_sigma_then_h) (TFork TLeaf p)) (TFork xu xw) (TFork a b)).
+      { eexists _, _.
+        exact (evals_S h1 (evals_K p _)
+          (evals_S (evals_K _ _)
+            (evals_S (evals_K _ _) (evals_stem _ _)
+              (evals_S (evals_K _ _) (evals_stem _ _) (evals_stem _ _)))
+            (evals_stem _ _))). }
+      destruct hev as [a [b hev]].
+      pose proof (evalsTo_det _ _ _ _ hy hev) as ->. discriminate.
+    + pose proof (evalsTo_det _ _ _ _ hy (evals_S h1 (evals_K p _) (evals_K _ _))) as ->.
+      discriminate.
+    + pose proof (evalsTo_det _ _ _ _ hy (evals_S h1 (evals_K p _) (evals_K _ _))) as ->.
+      discriminate.
+Qed.

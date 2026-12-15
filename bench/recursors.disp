@@ -1,0 +1,41 @@
+// Time the same concrete computations under the native evaluator. Choose a
+// profile after the clock read, so a closed application cannot be precomputed.
+raw open use raw "../lib/prelude.disp"
+raw open use raw "../lib/io.disp"
+raw let C := use raw "../lib/theories/recursor_cases.disp"
+raw let eff_bind := IO.bind
+
+raw let rec run := {f, n} =>
+	if (is_leaf(n)) { true } else { f(n) && run(f, n.snd) }
+raw let rec repeat := {n, v} =>
+	if (is_leaf(n)) { t } else { pair(v, repeat(n.snd, v)) }
+raw let rec numeral := {n} =>
+	if (is_leaf(n)) { pair(false, {_} => t) }
+	else { pair(true, {_} => numeral(n.snd)) }
+
+raw let work := {mode} => {
+	let fold := mode == "elim"
+	let add := if (fold) { C.add } else { C.fast }
+	let mul := if (fold) { C.mul } else { C.direct_mul }
+	let app := if (fold) { C.append } else { C.direct_append }
+	let ack := if (fold) { C.ack } else { C.direct_ack }
+	let size := if (fold) { C.w_to_nat } else { C.direct_w }
+	let lookup := if (fold) { C.lookup } else { C.direct_lookup }
+	let data := repeat(64, 0)
+	let path := app(repeat(63, true), [false])
+	run({n} => add(64, n) == app(data, n), 128) &&
+	run({n} => mul(n, 3) == add(n, add(n, n)), 64) &&
+	run({n} => ack(2, n) == add(3, add(n, n)), 32) &&
+	run({n} => size(numeral(n)) == n, 128) &&
+	run({n} => lookup(repeat(64, t(n)), path) == n, 512)
+}
+
+raw main := {
+	start <- IO.monotonic_ns
+	args <- IO.args
+	let ok := work(args.fst)
+	_ <- IO.print(if (ok) { "ok" } else { "failed" })
+	stop <- IO.monotonic_ns
+	_ <- IO.print(start)
+	IO.print(stop)
+}
