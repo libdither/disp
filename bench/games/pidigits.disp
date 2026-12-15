@@ -1,0 +1,8 @@
+open use "../../lib/surface_core.disp"
+open use "../../lib/stage/spigot.disp"
+
+// Gibbons' stream of transformations (k*x + 4*k + 2) / (2*k + 1).
+terms : LinearFraction := at_term({k} =>
+	transform(k, affine(4, k, 2), affine(2, k, 1)))
+pi : DigitStream := spigot(terms, 3, 4, 10)
+main := grouped_digits(pi, 10)

@@ -1,0 +1,63 @@
+// Open addressing with linear probing. The empty key is zero, occupied
+// buckets store (key + 1, count). Grow at 50% load. In the inner loop bx
+// is the base, bp the byte mask and g10 the insertions left before growth.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/emit.disp"
+raw open use raw "../x86/elf64.disp"
+raw open use raw "code.disp"
+raw open use raw "vector.disp"
+raw open use raw "linux.disp"
+
+raw bucket_key := cell(bx, ax, 0, 0)
+raw bucket_count := cell(bx, ax, 0, 8)
+raw initial_bucket := block([
+	mov(ax, g12), right(ax, 16), bit_xor(ax, g12), left(ax, 4), bit_and(ax, bp)
+])
+raw next_bucket := add_i(ax, 16) ++ bit_and(ax, bp)
+raw histogram_open := block([
+	lit(si, 256), allocate, mov(bx, ax), lit(bp, 240), lit(g10, 8)
+])
+
+raw histogram_increment := {next} => block([
+	lea(g12, mem(g8, 1)), initial_bucket, mark("probe"),
+	cmp(g12, bucket_key), branch(Cond.NE, "miss"), inc(bucket_count), go(next)
+])
+raw histogram_miss := {next} => block([
+	mark("miss"), cmp_i(bucket_key, 0), branch(Cond.E, "insert"),
+	next_bucket, go("probe"), mark("insert"), store(bucket_key, g12), inc(bucket_count),
+	dec(g10), branch(Cond.NE, next), invoke("grow"), go(next)
+])
+
+raw histogram_grow := mark("grow") ++ saving([si, di, g8, g9, g11], block([
+	lea(si, mem(bp, 16)), plus(si, si), branch(Cond.LE, "!memory"), allocate,
+	mov(di, bx), mov(bx, ax), lea(bp, before(si, 16)), right(si, 1), push(di), push(si),
+	lea(cx, cell(di, si, 0, 0)), mark("rehash"),
+	mov(g12, ptr(di)), check(g12), branch(Cond.E, "rehash.next"), initial_bucket,
+	mark("rehash.try"), cmp_i(bucket_key, 0), branch(Cond.E, "rehash.put"),
+	next_bucket, go("rehash.try"), mark("rehash.put"), xload(0, ptr(di)), xstore(bucket_key, 0),
+	mark("rehash.next"), add_i(di, 16), cmp(di, cx), branch(Cond.B, "rehash"),
+	pop(si), pop(di), release, lea(g10, mem(bp, 16)), right(g10, 6)
+])) ++ ret
+
+raw histogram_get := block([
+	mark("lookup"), initial_bucket, mark("lookup.probe"),
+	cmp(g12, bucket_key), branch(Cond.E, "lookup.hit"), cmp_i(bucket_key, 0),
+	branch(Cond.E, "lookup.absent"), next_bucket, go("lookup.probe"),
+	mark("lookup.absent"), clear(ax), ret, mark("lookup.hit"), mov(ax, bucket_count), ret
+])
+
+// Infrequent path for small sorted frequency tables. Ignore empty buckets.
+// Consume the highest count, breaking ties in ascending key order.
+raw histogram_take := block([
+	mark("take"), clear(g8), clear(g9), clear(ax), mark("take.scan"),
+	mov(dx, bucket_count), cmp(dx, g8), branch(Cond.B, "take.next"),
+	branch(Cond.A, "take.best"), cmp(g9, bucket_key), branch(Cond.BE, "take.next"),
+	mark("take.best"), mov(g8, dx), mov(g9, bucket_key), mov(cx, ax),
+	mark("take.next"), add_i(ax, 16), cmp(ax, bp), branch(Cond.BE, "take.scan"),
+	check(g8), branch(Cond.E, "take.done"), clear(ax), store(cell(bx, cx, 0, 8), ax), dec(g9),
+	mark("take.done"), ret
+])
