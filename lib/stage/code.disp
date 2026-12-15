@@ -1,0 +1,152 @@
+// Addressing and instruction selection for staged x86-64 kernels.
+// Every fragment is a list of ElfAsm instructions, including constant pools.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/emit.disp"
+raw open use raw "../x86/elf64.disp"
+raw open use raw "../x86/surface.disp"
+
+raw ax := 0
+raw cx := 1
+raw dx := 2
+raw bx := 3
+raw sp := 4
+raw bp := 5
+raw si := 6
+raw di := 7
+raw g8 := 8
+raw g9 := 9
+raw g10 := 10
+raw g11 := 11
+raw g12 := 12
+raw g13 := 13
+raw g14 := 14
+raw g15 := 15
+
+raw block := concat
+raw rec unroll_from := {i, end, each} =>
+	if (nat_le(end, i)) { [] } else { each(i) ++ unroll_from(i + 1, end, each) }
+raw unroll := unroll_from(0)
+raw copies := {n, xs} => unroll(n, {_} => xs)
+raw number := u64_parse
+raw real := f64_parse
+raw word := U64.of_nat
+raw low32 := x86_u64_le32
+raw little := x86_u64_le64
+raw high := {r} => nat_le(8, r)
+raw low := {r} => if (high(r)) { r - 8 } else { r }
+
+raw bytes_ := {code} => [ElfAsm.ERaw(code)]
+raw mark := {sym} => [ElfAsm.ELbl(sym)]
+raw go := {sym} => [ElfAsm.EJmp(sym)]
+raw branch := {cc, sym} => [ElfAsm.EJcc(cc, sym)]
+raw invoke := {sym} => [ElfAsm.ECall(sym)]
+raw addr := {dst, sym} => [ElfAsm.ELeaLbl(raw_nth([
+	Reg.RAX, Reg.RCX, Reg.RDX, Reg.RBX, Reg.RSP, Reg.RBP, Reg.RSI, Reg.RDI,
+	Reg.R8, Reg.R9, Reg.R10, Reg.R11, Reg.R12, Reg.R13, Reg.R14, Reg.R15
+], dst), sym)]
+raw pool := {sym, data} => mark(sym) ++ bytes_(data)
+raw ret := bytes_([195])
+raw syscall := bytes_([15, 5])
+raw pause := bytes_([243, 144])
+raw push := {r} => bytes_(if (high(r)) { [65, 80 + low(r)] } else { [80 + r] })
+raw pop := {r} => bytes_(if (high(r)) { [65, 88 + low(r)] } else { [88 + r] })
+raw saving := {regs, body} => block(map(regs, push)) ++ body ++ block(map(raw_rev(regs), pop))
+
+// Address = base + index * 2^scale + signed displacement. Index 4 means no index.
+raw indexed := {base, index, scale, displacement} => pair(pair(base, index), pair(scale, displacement))
+raw cell := {base, index, scale, off} => indexed(base, index, scale, word(off))
+raw mem := {base, off} => cell(base, sp, 0, off)
+raw before := {base, off} => indexed(base, sp, 0, U64.sub(U64.zero, word(off)))
+raw ptr := {base} => mem(base, 0)
+raw is_mem := {rm} => is_fork(rm) && is_fork(rm.fst)
+raw base_ext := {rm} => high(if (is_mem(rm)) { rm.fst.fst } else { rm })
+raw index_ext := {rm} => is_mem(rm) && high(rm.fst.snd)
+raw mod_rm := {reg, rm} =>
+	if (not(is_mem(rm))) { [x86_modrm(3, low(reg), low(rm))] }
+	else {
+		let base := low(rm.fst.fst)
+		let index := rm.fst.snd
+		let scale := rm.snd.fst
+		let off := rm.snd.snd
+		let sib := base == sp || index != sp
+		let disp := low32(off)
+		let short := U64.shr_u(U64.add(off, word(128)), word(8)) == U64.zero
+		let mode := if (off == U64.zero && base != bp) { 0 } else if (short) { 1 } else { 2 }
+		[x86_modrm(mode, low(reg), if (sib) { sp } else { base })]
+		++ (if (sib) { [x86_modrm(scale, low(index), base)] } else { [] })
+		++ (if (mode == 0) { [] } else if (short) { [disp.head] } else { disp })
+	}
+
+raw rex_op := {prefix, wide, op, r, rm, imm} => {
+	let rex := x86_rex(wide, high(r), index_ext(rm), base_ext(rm))
+	bytes_(prefix ++ (if (rex == 64 && op != [136]) { [] } else { [rex] }) ++ op ++ mod_rm(r, rm) ++ imm)
+}
+raw op64 := {op, r, rm} => rex_op([], true, [op], r, rm, [])
+raw op32 := {op, r, rm} => rex_op([], false, [op], r, rm, [])
+raw mov := {to, from} => op64(139, to, from)
+raw mov32 := {to, from} => op32(139, to, from)
+raw store := {to, from} => op64(137, from, to)
+raw store32 := {to, from} => op32(137, from, to)
+raw store8 := {to, from} => op32(136, from, to)
+raw store16 := {to, from} => rex_op([102], false, [137], from, to, [])
+raw load8 := {to, from} => rex_op([], false, [15, 182], to, from, [])
+raw load16 := {to, from} => rex_op([], false, [15, 183], to, from, [])
+raw put8 := {to, n} => rex_op([], false, [198], 0, to, [n])
+raw lea := {to, from} => op64(141, to, from)
+raw movq := {r, w} => bytes_([x86_rex(true, false, false, high(r)), 184 + low(r), ...little(w)])
+raw movd := {r, w} => bytes_((if (high(r)) { [65] } else { [] }) ++ [184 + low(r), ...low32(w)])
+raw clear := {r} => op32(49, r, r)
+raw lit := {r, n} => if (is_zero(n)) { clear(r) } else { movd(r, word(n)) }
+raw const32 := {r, s} => movd(r, number(s))
+raw const64 := {r, s} => movq(r, number(s))
+raw plus := {r, rm} => op64(3, r, rm)
+raw minus := {r, rm} => op64(43, r, rm)
+raw plus_to := {rm, r} => op64(1, r, rm)
+raw cmp := {r, rm} => op64(59, r, rm)
+raw bit_and := {r, rm} => op64(35, r, rm)
+raw bit_or := {r, rm} => op64(11, r, rm)
+raw bit_xor := {r, rm} => op64(51, r, rm)
+raw bits := {r, rm} => op64(133, r, rm)
+raw check := {r} => bits(r, r)
+raw cmov := {cc, r, rm} => rex_op([], true, [15, Cond.cmov_opcode(cc)], r, rm, [])
+raw imul := {r, rm} => rex_op([], true, [15, 175], r, rm, [])
+raw times := {r, rm, w} => rex_op([], true, [105], r, rm, low32(w))
+raw mul_by := {r, rm, n} => times(r, rm, word(n))
+raw mul_wide := {rm} => op64(247, 4, rm)
+raw divide := {rm} => op64(247, 6, rm)
+raw divide32 := {rm} => op32(247, 6, rm)
+raw negate := {rm} => op64(247, 3, rm)
+raw invert := {rm} => op64(247, 2, rm)
+raw inc := {rm} => op64(255, 0, rm)
+raw dec := {rm} => op64(255, 1, rm)
+raw shift := {kind, rm, count} => rex_op([], true, [193], kind, rm, [count])
+raw left := shift(4)
+raw right := shift(5)
+raw shift_cl := {kind, rm} => op64(211, kind, rm)
+raw imm32 := {kind, rm, w} => rex_op([], true, [129], kind, rm, low32(w))
+raw by := {kind, rm, n} =>
+	if (nat_lt(n, 128)) { rex_op([], true, [131], kind, rm, [n]) }
+	else { imm32(kind, rm, word(n)) }
+raw add_i := by(0)
+raw or_i := by(1)
+raw and_i := by(4)
+raw sub_i := by(5)
+raw xor_i := by(6)
+raw cmp_i := by(7)
+raw cmp8 := {rm, n} => rex_op([], false, [128], 7, rm, [n])
+raw lock_add := {to, from} => rex_op([240], true, [1], from, to, [])
+raw fetch_add := {to, from} => rex_op([240], true, [15, 193], from, to, [])
+raw highest_bit := {to, from} => rex_op([], true, [15, 189], to, from, [])
+raw trailing := {to, from} => rex_op([243], true, [15, 188], to, from, [])
+raw popcount := {to, from} => rex_op([243], true, [15, 184], to, from, [])
+raw copy_bytes := bytes_([243, 164])
+raw fill_bytes := bytes_([243, 170])
+
+raw adc := {r, rm} => op64(19, r, rm)
+raw sub_from := {rm, r} => op64(41, r, rm)
+raw shld := {dst, src} => rex_op([], true, [15, 165], src, dst, [])
+raw bswap := {r} => bytes_([x86_rex(true, false, false, high(r)), 15, 200 + low(r)])

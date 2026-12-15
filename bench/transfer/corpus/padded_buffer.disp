@@ -1,0 +1,12 @@
+open use "../../../lib/surface.disp"
+
+rec append_page : {text : Tree, page : Tree} -> Tree :=>
+	if (is_fork(text)) { t(text.fst, append_page(text.snd, page)) } else { page }
+
+rec in_order : {newest : List(Tree)} -> Tree :=>
+	if (newest.is_nil) { t } else { append_page(in_order(newest.tail), newest.head) }
+
+rec double_nul : {text : Tree, rest : Tree} -> Tree :=>
+	if (is_fork(text)) { t(text.fst, double_nul(text.snd, rest)) } else { t(t, t(t, rest)) }
+
+padded_buffer : {newest : List(Tree), rest : Tree} -> Tree :=> double_nul(in_order(newest), rest)

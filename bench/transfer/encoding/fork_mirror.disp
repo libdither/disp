@@ -1,0 +1,9 @@
+open use "../../../lib/surface.disp"
+open use "fork_nesting.disp"
+
+rec double_depth : {value : Tree, steps : Tree} -> Tree :=>
+	if (is_fork(steps)) { t(t(double_depth(value, steps.fst), t), t) }
+	else { t(t, t(value)) }
+
+fork_mirror : {groups : List(Tree), body : Tree} -> Tree :=>
+	double_depth(body, scope_depth(groups))

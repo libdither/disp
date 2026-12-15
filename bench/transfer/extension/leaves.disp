@@ -1,0 +1,12 @@
+open use "../../../lib/surface.disp"
+
+rec path_join : {xs : Tree, ys : Tree} -> Tree :=>
+	if (is_leaf(xs)) { ys } else { t(xs.fst, path_join(xs.snd, ys)) }
+
+rec paths : {node : Tree} -> Tree :=>
+	if (is_fork(node)) { path_join(node.fst, paths(node.snd)) } else { t }
+
+rec finish : {path : Tree, parent : Tree} -> Tree :=>
+	if (is_leaf(path)) { t(parent) } else { t(path.fst, finish(path.snd, parent)) }
+
+leaves : {node : Tree, parent : Tree} -> Tree :=> finish(paths(node), parent)

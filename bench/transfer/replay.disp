@@ -1,0 +1,89 @@
+// Recheck archived worker proofs with no equation store, proposal ordering,
+// timing evidence or fallback proof search. One invocation per fresh directory.
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/raw_util.disp"
+raw open use raw "../../lib/io.disp"
+raw open use raw "../../lib/frontend/program.disp"
+raw open use raw "../../lib/flywheel/archive.disp"
+raw open use raw "../../lib/flywheel/policy.disp"
+raw open use raw "../../lib/flywheel/derive/context.disp"
+raw open use raw "../../lib/flywheel/derive/expose.disp"
+raw open use raw "../../lib/flywheel/derive/grammar.disp"
+raw open use raw "../../lib/flywheel/derive/kernel.disp"
+raw open use raw "../../lib/flywheel/derive/native.disp"
+raw open use raw "../../lib/flywheel/derive/roles.disp"
+raw open use raw "../../lib/flywheel/derive/sites.disp"
+raw open use raw "../../lib/flywheel/derive/template.disp"
+
+raw let eff_bind := IO.bind
+
+// Read one nonempty proof per declaration. The extra 255 ends this step.
+raw let rec decode := {entries, data, rev} =>
+	if (entries.is_nil) {
+		if (data.is_nil || data.head != 255) { t } else { t(pair(raw_rev(rev), data.tail)) }
+	} else {
+		let (code, rest) := fw_split_first(data, 255, [])
+		if (code.is_nil || rest.is_nil) { t }
+		else { decode(entries.tail, rest, [code, ...rev]) }
+	}
+
+raw let read_step := {base, rest} => {
+	let (key, data) := fw_split_first(rest, 255, [])
+	let binding := Roles.bind(base)
+	if (not(is_stem(binding)) || not(Schema.valid(binding.fst.snd.fst, key))) { t }
+	else if let Stem(cand) = Context.synthesize(base, binding.fst, key) {
+		let entries := Derivation.entries(base, cand, key)
+		if let Stem(record) = decode(entries, data, []) {
+			let proofs := map(record.fst, Template.apply(entries))
+			if (not(all(proofs, is_stem))) { t }
+			else { t((key, cand, pair(entries, map(proofs, pair_fst)), record.snd)) }
+		} else { t }
+	} else { t }
+}
+
+raw let rec restore := {graph, data, rev} =>
+	if (data.is_nil) { t(pair(graph, raw_rev(rev))) }
+	else if let Stem(decoded) = Program.decode_tree(data) {
+		let (slot, tail) := decoded
+		if (slot != t && not(raw_mem(Sites.nested(graph), slot))) { t }
+		else if let Stem(record) = read_step(Sites.project(graph, slot), tail) {
+			let (key, cand, job, rest) := record
+			let item := (slot, key, cand, job)
+			restore(Sites.plug(graph, slot, cand), rest, [item, ...rev])
+		} else { t }
+	} else { t }
+
+raw let replay := {spec, path, dir, out} => {
+	data <- Archive.read(path)
+	let (version, a) := fw_split_first(data, 10, [])
+	let (src, b) := fw_split_first(a, 10, [])
+	let (dest, steps) := fw_split_first(b, 10, [])
+	if (version != "disp-proof-1" || not(Archive.valid_id(src)) ||
+		not(Archive.valid_id(dest)) || src == dest || steps.is_nil) { Archive.fail("invalid proof header") }
+	else {
+		_ <- Archive.acquire(dir)
+		target <- DerivedCode.load(spec)
+		id <- Archive.fingerprint(dir, target.snd.snd)
+		if (id != src) { Archive.fail("different source program") }
+		else if let Stem(result) = restore(Expose.program(target.snd.snd), steps, []) {
+			let (graph, evidence) := result
+			key <- Archive.fingerprint(dir, graph)
+			if (key != dest) { Archive.fail("different result program") }
+			else {
+				// Installation re-derives all goals and checks each full proof in the kernel.
+				_ <- DerivedCode.write(out, target, evidence, graph)
+				IO.print(raw_str_concat(["program=", id, " graph=", key, " checked=", raw_nat_to_str(raw_len(evidence))]))
+			}
+		} else { Archive.fail("invalid proof data") }
+	}
+}
+
+raw main := {
+	args <- IO.args
+	if (raw_len(args) != 4) { Archive.fail("expected file:entry, proof, scratch directory and output") }
+	else {
+		let (spec, path, dir, out, _) := args
+		replay(spec, path, dir, out)
+	}
+}

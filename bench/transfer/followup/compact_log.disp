@@ -1,0 +1,12 @@
+open use "../../../lib/surface.disp"
+
+rec copy : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, copy(xs.tail, ys)) }
+
+rec join_rows : {rows : List(List(Nat))} -> List(Nat) :=>
+	if (rows.is_nil) { [] } else { copy(join_rows(rows.tail), rows.head) }
+
+rec count_marks : {xs : List(Nat), rest : Nat} -> Nat :=>
+	if (xs.is_nil) { rest } else { succ(succ(count_marks(xs.tail, rest))) }
+
+compact_log : List(List(Nat)) -> Nat := {rows} => count_marks(join_rows(rows), 0)

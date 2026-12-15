@@ -1,0 +1,29 @@
+// Point masses. The scales convert mass and initial velocity into the units
+// of the simulation. Balancing sets the first body's velocity by conservation.
+open use "../surface_core.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+open use "decimal.disp"
+raw open use raw "mechanics_x86.disp"
+
+// Keep literal text with its validated tag. The target validates the text
+// again at extraction, even for a term built without the constructors.
+let Literal := {v} => is_fork(v) && v.fst == "decimal" && is_fork(v.snd)
+let triple := {v} => match v {
+	[a, b, c] => Literal(a) && Literal(b) && Literal(c),
+	_ => false,
+}
+Body := Pair(Literal, Pair(triple, triple))
+Gravity := Pair(Literal, Pair(Literal, List(Body)))
+raw let literal := {s} => if (Decimal(s)) { pair("decimal", s) } else { [] }
+raw body := {mass, position, velocity} => (literal(mass), map(position, literal), map(velocity, literal))
+raw newtonian := {mass_unit, velocity_unit, bodies} => (literal(mass_unit), literal(velocity_unit), bodies)
+raw balance_momentum := {system} => pair(true, system)
+raw initial_velocities := {system} => pair(false, system)
+raw symplectic_euler := {initial, dt} => (initial.fst, initial.snd, dt)
+raw energy_before_after := {integration} => {
+	let (balance, system, dt) := integration
+	let (mass, velocity, bodies) := system
+	let unwrap := {b} => (b.fst.snd, map(b.snd.fst, pair_snd), map(b.snd.snd, pair_snd))
+	lower_gravity(map(bodies, unwrap), mass.snd, velocity.snd, balance, dt)
+}

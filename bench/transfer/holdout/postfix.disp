@@ -1,0 +1,8 @@
+open use "../../../lib/surface.disp"
+
+rec chain : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, chain(xs.tail, ys)) }
+
+rec postfix : {node : Tree} -> List(Nat) :=>
+	if (is_fork(node)) { chain(chain(postfix(node.fst), postfix(node.snd)), [2]) }
+	else if (is_leaf(node)) { [0] } else { [1] }

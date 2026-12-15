@@ -1,0 +1,16 @@
+open use "../../../lib/surface.disp"
+
+rec subtree : {node : Tree, siblings : Tree} -> Tree :=>
+	if (is_fork(node)) { t(t(t(subtree(node.fst, t), subtree(node.snd, t)), node), siblings) }
+	else { t(t(t, node), siblings) }
+
+rec drill : {node : Tree, path : Tree} -> Tree :=>
+	if (is_fork(node)) {
+		if (is_leaf(path.fst)) { subtree(node, drill(node.fst, path.snd)) }
+		else { subtree(node, drill(node.snd, path.snd)) }
+	} else { t }
+
+rec parents : {trailer : Tree, nodes : Tree} -> Tree :=>
+	if (is_fork(nodes)) { t(nodes.fst.snd, parents(trailer, nodes.snd)) } else { t(trailer) }
+
+breadcrumbs : {node : Tree, path : Tree} -> Tree :=> parents(path, drill(node, path))

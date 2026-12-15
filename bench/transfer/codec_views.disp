@@ -1,0 +1,60 @@
+// The ordinary optimizer supplies the code and constants. Check their
+// correspondence to the very same unary function before packing either view.
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/raw_util.disp"
+raw open use raw "../../lib/io.disp"
+raw open use raw "../../lib/frontend/loader.disp"
+raw open use raw "../../lib/frontend/state.disp"
+raw open use raw "../../lib/frontend/program.disp"
+raw open use raw "../../lib/flywheel/archive.disp"
+raw open use raw "../../lib/flywheel/core_extract.disp"
+raw open use raw "../../lib/flywheel/certified_extract.disp"
+raw open use raw "../../lib/x86/fo_x86.disp"
+raw open use raw "../../lib/x86/verify.disp"
+
+raw let eff_bind := IO.bind
+
+raw let view := {dir, art, name, f} => {
+	let label := "Program." ++ name
+	let hit := raw_assoc_lookup(art_exports(art), label)
+	if (hit != t(f)) { Archive.fail("different codec binding") }
+	else {
+		let er := core_extract_from_art(art, label)
+		if (er.fst != "Ok") { Archive.fail(er.snd) }
+		else {
+			let cert := certify_extraction(f, er.snd)
+			if (cert.fst != "Ok") { Archive.fail(cert.snd) }
+			else {
+				let graph := cert.snd
+				let (_, fns, entry) := graph
+				let path := Archive.path(dir, name ++ ".code")
+				bytes <- Archive.read(path)
+				raw_table <- Archive.read(path ++ ".constants")
+				let cs := x86_emit_fo_mod_opt(graph).snd
+				table <- Archive.pack(dir, cs)
+				if (raw_nth(fns, entry).snd.fst.fst != 1) { Archive.fail("invalid codec arity") }
+				else if (table != raw_table) { Archive.fail("invalid codec constants") }
+				else if (bytes.is_nil || x86_verify_opt_emit(graph, bytes, cs) != true) { Archive.fail("invalid codec code") }
+				else {
+					_ <- IO.print("checked " ++ label)
+					IO.pure((f, 1, cs, bytes))
+				}
+			}
+		}
+	}
+}
+
+raw codec_entry := {root, entry, cache} => {
+	let path := cli_join_path(root, "lib/frontend/program.disp")
+	let dir := cli_join_path(root, "codec")
+	result <- cli_compile_file(path, true, [], [], false, cache)
+	if (result.fst != "Ok") { Archive.fail(result.snd) }
+	else if (not(is_stem(entry))) { Archive.fail("missing optimizer") }
+	else {
+		let (art, next) := result.snd
+		encoder <- view(dir, art, "encode_tree", Program.encode_tree)
+		decoder <- view(dir, art, "decode_tree", Program.decode_tree)
+		IO.pure(pair(t(entry.fst([encoder, decoder])), next))
+	}
+}

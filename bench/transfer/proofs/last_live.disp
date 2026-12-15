@@ -1,0 +1,6 @@
+open use "../../../lib/surface.disp"
+
+rec last_live : {samples : List(Nat), last : Nat} -> Nat :=>
+	if (samples.is_nil) { last }
+	else if (is_zero(samples.head)) { last }
+	else { last_live(samples.tail, samples.head) }

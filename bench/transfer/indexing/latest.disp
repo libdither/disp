@@ -1,0 +1,13 @@
+open use "../../../lib/surface.disp"
+
+rec post : {value : Tree, log : Tree} -> Tree :=>
+	if (is_fork(value)) { t(t(post(value.snd, t), value), log) }
+	else { t(t(t, value), log) }
+
+rec journal : {data : Tree} -> Tree :=>
+	if (is_fork(data)) { post(data.fst, journal(data.snd)) } else { t }
+
+rec roll : {entries : Tree, acc : Tree} -> Tree :=>
+	if (is_fork(entries)) { roll(entries.snd, t(entries.fst.snd, acc)) } else { acc }
+
+latest : Tree -> Tree := {data} => roll(journal(data), t)

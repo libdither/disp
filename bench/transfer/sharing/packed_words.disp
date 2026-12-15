@@ -1,0 +1,18 @@
+open use "../../../lib/surface.disp"
+
+rec add_width : {x : Nat, y : Nat} -> Nat :=>
+	if (is_zero(x)) { y } else { succ(add_width(nat_pred(x), y)) }
+
+rec bits : {node : Tree} -> Nat :=>
+	if (is_fork(node)) { add_width(bits(node.snd), succ(bits(node.fst))) }
+	else if (is_stem(node)) { 3 } else { 1 }
+
+rec pack_bits : {count : Nat, out : Pair(Nat, Nat)} -> Pair(Nat, Nat) :=>
+	if (is_zero(count)) { out }
+	else {
+		pack_bits(nat_pred(count), pair(if (is_zero(out.fst)) { 1 } else { 0 },
+			if (is_zero(out.fst)) { out.snd } else { succ(out.snd) }))
+	}
+
+packed_words : {shape : Tree, initial : Pair(Nat, Nat)} -> Pair(Nat, Nat) :=>
+	pack_bits(bits(shape), initial)

@@ -1,0 +1,5 @@
+open use "../../../lib/surface.disp"
+open use "../../../lib/list.disp"
+open use "../../../lib/raw_util.disp"
+
+reverse_then_raw_rev : List(Tree) -> List(Tree) := {xs} => raw_rev(reverse(xs))

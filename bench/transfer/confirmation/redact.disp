@@ -1,0 +1,14 @@
+open use "../../../lib/surface.disp"
+
+rec follow : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, follow(xs.tail, ys)) }
+
+rec hide : {xs : List(Nat), mask : List(Nat), marker : Nat} -> List(Nat) :=>
+	if (xs.is_nil) { [] } else if (mask.is_nil) { follow(hide(xs.tail, mask, marker), [marker]) }
+	else { follow(hide(xs.tail, mask.tail, marker), [if (is_zero(mask.head)) { marker } else { xs.head }]) }
+
+rec emit_tags : {xs : List(Nat), out : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { out } else { emit_tags(xs.tail, cons(succ(xs.head), out)) }
+
+redact : {xs : List(Nat), mask : List(Nat), marker : Nat} -> List(Nat) :=>
+	emit_tags(hide(xs, mask, marker), [])

@@ -1,0 +1,16 @@
+open use "../../../lib/surface.disp"
+open use "alternatives.disp"
+
+rec changes : {agenda : Tree} -> Tree :=>
+	if (is_fork(agenda)) {
+		if (agenda.snd == agenda.fst.snd) { changes(agenda.fst) }
+		else { ballots(agenda, changes(agenda.fst)) }
+	} else { t }
+
+rec positions : {nodes : Tree, end : Tree} -> Tree :=>
+	if (is_fork(nodes)) { t(nodes.fst.fst, positions(nodes.snd, end)) } else { end }
+
+rec report : {entries : Tree} -> Tree :=>
+	if (is_fork(entries)) { t(t(entries.fst.fst.snd, entries.fst.snd), report(entries.snd)) } else { t }
+
+vote_changes : Tree -> Tree := {agenda} => report(positions(changes(agenda), t))

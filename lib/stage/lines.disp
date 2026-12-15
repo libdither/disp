@@ -1,0 +1,44 @@
+// Record input. si..g12 is the unconsumed span. Compact into di <= si.
+// Return at the next '>' or end. All vector loads precede overlapping stores.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/emit.disp"
+raw open use raw "../x86/elf64.disp"
+raw open use raw "code.disp"
+raw open use raw "vector.disp"
+raw open use raw "linux.disp"
+
+raw find_line_end := block([
+	mov(di, si), mov(cx, g12), minus(cx, si), lit(ax, 10), bytes_([242, 174])
+])
+
+raw let whole_line := {width} => block([
+	lea(ax, mem(si, width)), cmp(ax, g12), branch(Cond.AE, "line.slow"),
+	cmp8(mem(si, width), 10), branch(Cond.NE, "line.slow"),
+	yload(1, ptr(si)), yload(2, mem(si, width - 32)),
+	pgtb(3, 0, 1), pgtb(4, 0, 2), yor(3, 3, 4), vector_test(3, 3), branch(Cond.NE, "line.slow"),
+	ystore(ptr(di), 1), ystore(mem(di, width - 32), 2), add_i(si, width + 1), add_i(di, width),
+	go("line")
+])
+
+raw collect_lines := {width, crlf} => block([
+	mark("collect.lines"), lit(ax, 65), dfrom_word(0, ax), splat8(0, 0),
+	mark("line"), cmp(si, g12), branch(Cond.AE, "line.done"),
+	if (nat_le(32, width) && nat_le(width, 64)) { whole_line(width) } else { [] },
+	mark("line.slow"), load8(ax, ptr(si)), cmp_i(ax, 62), branch(Cond.E, "line.done"),
+	inc(si), cmp_i(ax, 10), branch(Cond.E, "line"),
+	if (crlf) { cmp_i(ax, 13) ++ branch(Cond.E, "line") } else { [] },
+	store8(ptr(di), ax), inc(di), go("line"), mark("line.done"), ret
+])
+
+// Delete description lines and LF in place. Retain a final unterminated
+// description, as the description pattern consumes a terminating LF.
+raw strip_headers := block([
+	mov(di, si), mark("strip"), invoke("collect.lines"), cmp(si, g12), branch(Cond.AE, "stripped"),
+	mov(bx, di), find_line_end, cmp8(before(di, 1), 10), branch(Cond.NE, "unterminated"),
+	mov(si, di), mov(di, bx), go("strip"), mark("unterminated"),
+	mov(cx, g12), minus(cx, si), mov(di, bx), copy_bytes, mark("stripped")
+])

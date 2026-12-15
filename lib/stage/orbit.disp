@@ -1,0 +1,14 @@
+// A pixel is a complex parameter c. Start at zero and test the norm of
+// each iterate. A bitmap packs surviving points most significant bit first.
+open use "../surface_core.disp"
+raw open use raw "../list.disp"
+raw open use raw "orbit_x86.disp"
+
+SquareView := Pair(List(Nat), Pair(List(Nat), List(Nat)))
+Orbit := Pair(Nat, Pair(List(Nat), List(Nat)))
+raw square_view := {left, bottom, extent} => (left, bottom, extent)
+raw square := {z} => z ++ [1]
+raw add_pixel := {z} => z ++ [2]
+raw conjugate := {z} => z ++ [3]
+raw bounded_orbit := {steps, radius, advance} => (steps, radius, advance([]))
+raw portable_bitmap := {view, orbit} => lower_bitmap(view, orbit)

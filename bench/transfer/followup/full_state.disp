@@ -1,0 +1,10 @@
+open use "../../../lib/surface.disp"
+
+rec save : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, save(xs.tail, ys)) }
+
+rec log_all : {xs : List(Nat), state : Pair(List(Nat), Nat)} -> Pair(List(Nat), Nat) :=>
+	if (xs.is_nil) { state }
+	else { log_all(xs.tail, pair(save(state.fst, [succ(xs.head)]), succ(state.snd))) }
+
+full_state : List(Nat) -> Pair(List(Nat), Nat) := {xs} => log_all(xs, pair([], 0))

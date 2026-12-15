@@ -1,0 +1,67 @@
+// Expose structural recursions behind names for tuple fields and
+// forwarding functions. Reconstruct the same view at installation.
+raw open use raw "../../prelude.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../raw_util.disp"
+raw open use raw "terms.disp"
+
+raw let rec projection := {e} =>
+	e.fst == "Var" || ((e.fst == "Fst" || e.fst == "Snd") && projection(e.snd))
+
+// Slot names are local to each Let body. Duplicating a projection is
+// total, including on leaves. Never substitute a computation or a call.
+raw let rec allowed := {e} => {
+	let (tag, p) := e
+	if (tag == "Let") { projection(p.snd.fst) && allowed(p.snd.snd) }
+	else {
+		let children := Term.children(e)
+		if (children.is_nil) { raw_mem(["Leaf", "Const", "Var", "Call"], tag) }
+		else { all(children, allowed) }
+	}
+}
+
+raw let rec replace := {env, e} => {
+	let (tag, p) := e
+	if (tag == "Let") {
+		let (slot, rhs, body) := p
+		replace([pair(slot, replace(env, rhs)), ...env], body)
+	} else if (tag == "Var") {
+		let value := raw_assoc_lookup(env, p)
+		if (is_stem(value)) { value.fst } else { e }
+	} else { Term.rebuild(e, replace(env)) }
+}
+
+raw let fields := {fn} => {
+	let body := Term.body(fn)
+	if (is_zero(fn.snd.fst.snd) || not(allowed(body))) { fn }
+	else { Term.fn(Term.arity(fn), replace([], body)) }
+}
+
+// Keep every dynamic argument exactly once, in evaluation order.
+raw let forward := {fns, entry, e} => {
+	let (tag, i, args) := e
+	if (tag != "Call" || i == entry) { e }
+	else {
+		let callee := raw_nth(fns, i)
+		let n := Term.arity(callee)
+		let body := Term.body(callee)
+		let (kind, k, xs) := body
+		if (kind == "Call" && k != i && k != entry && raw_len(args) == n &&
+			all(xs, {v} => raw_mem(["Var", "Leaf", "Const"], v.fst)) &&
+			filter(xs, {v} => v.fst == "Var") == Term.vars(0, n)) {
+			Term.subst(args, body)
+		} else { e }
+	}
+}
+
+raw impl Expose {
+	program := {base} => {
+		let (_, fns, entry) := base
+		let visible := map(fns, fields)
+		let top := raw_nth(visible, entry)
+		let body := Term.body(top)
+		let next := forward(visible, entry, body)
+		if (body == next) { ("FoMod", visible, entry) }
+		else { ("FoMod", raw_list_set_at(visible, entry, Term.fn(Term.arity(top), next)), entry) }
+	}
+}

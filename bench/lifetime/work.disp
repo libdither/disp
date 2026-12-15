@@ -1,0 +1,54 @@
+// Public recipes select a nested field and a constructor in each of two columns.
+// lint-allow-file(no-tree-type, require-export-annotation)
+open use "../../lib/surface.disp"
+open use "agent.disp"
+open use "fusion.disp"
+open use "lifetime.disp"
+
+let project : Bool -> Tree -> Tree := {left, x} =>
+	match x {
+		Leaf => t
+		Stem(y) => y
+		Fork(a, b) => if (left) { a } else { b }
+	}
+
+let rec matches : Tree -> Tree -> Bool := {path, x} =>
+	match path {
+		Leaf => is_leaf(x)
+		Stem(_) => is_stem(x)
+		Fork(direction, rest) => is_fork(x) && matches(rest, project(is_leaf(direction), x))
+	}
+
+let predicate : Bool -> Bool -> Tree -> Tree -> Bool := {side, key, path, row} =>
+	matches(path, project(key, project(side, row)))
+
+let predicates : Pair(Tree, Tree) -> Bool -> Pair(Tree -> Bool, Tree -> Bool) := {recipe, key} =>
+	pair(predicate(true, key, recipe.fst), predicate(false, key, recipe.snd))
+
+let admit := {request, answer} => {
+	let (key, swapped, recipe, _, _) := request
+	let (a, b) := predicates(recipe, key)
+	let (p, q) := if (swapped) { pair(b, a) } else { pair(a, b) }
+	if (is_leaf(answer)) { t({rows} => Fusion.source(rows, p, q)) }
+	else if (answer == pair(t, t)) { t(Fusion.sampled(p, q)) }
+	else if (is_stem(answer) && (answer.fst == true || answer.fst == false)) {
+		t(Fusion.compile(answer.fst, p, q))
+	} else { t }
+}
+
+let serve := {testcase, approved} => approved(testcase.fst) == testcase.snd
+
+let Rows := List(Tree)
+let Request := Pair(Bool, Pair(Bool, Pair(Pair(Tree, Tree), Pair(Bool, Rows))))
+let Tests := List(Pair(Rows, Rows))
+
+impl Work {
+	limits := (96, 16, 16, 12, 16, 32)
+	base := pair(Agent.valid, Agent.apply(predicates))
+	job := {public, private} =>
+		if (Request(public) && not(private.is_nil) && Tests(private)) {
+			(public, admit(public), map(private, serve))
+		} else { t }
+	native := {p, public, private} => Lifetime.native(Work.limits, Work.base, Work.job(public, private), p)
+	step := {p, public, private} => Lifetime.step(Work.limits, Work.base, Work.job(public, private), p)
+}

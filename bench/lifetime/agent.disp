@@ -1,0 +1,102 @@
+// A program contains five decision trees. Leaves are booleans. An internal node
+// tests one of two public features. The last tree routes edits, including its own.
+// lint-allow-file(require-export-annotation, max-params)
+open use "../../lib/surface.disp"
+
+// A fork branches on the first argument. A wrapped fork branches on the second.
+let branches := {tree} => if (is_stem(tree)) { tree.fst } else { tree }
+let rec valid_tree := {tree} => {
+	let arms := branches(tree)
+	if (is_fork(arms)) { valid_tree(arms.fst) && valid_tree(arms.snd) }
+	else { is_leaf(arms) }
+}
+
+let rec eval := {tree, a, b} => {
+	let arms := branches(tree)
+	if (is_leaf(arms)) { tree }
+	else {
+		let chosen := if (is_stem(tree)) { b } else { a }
+		eval(if (chosen) { arms.fst } else { arms.snd }, a, b)
+	}
+}
+
+let split := {which, yes, no} =>
+	if (yes == no) { yes } else if (which) { pair(yes, no) } else { t(pair(yes, no)) }
+
+let fit := {f} => split(true, split(false, f(true, true), f(true, false)),
+	split(false, f(false, true), f(false, false)))
+
+/// A practice observation estimates the number of calls saved by short circuiting.
+let rec retained := {pred, rows, n} =>
+	if (rows.is_nil) { n }
+	else { retained(pred, rows.tail, if (pred(rows.head)) { succ(n) } else { n }) }
+
+let experiment := {make, rows, channel} => {
+	let (p, q) := make(channel)
+	let a := retained(p, rows, 0)
+	let b := retained(q, rows, 0)
+	if (a == b) { t } else { t(nat_lt(a, b)) }
+}
+
+/// Install a prediction about column order. The existing update program decides its scope.
+let revise := {self, key, observation, other} => {
+	let (propose, predict, schedule, generate, edit) := self
+	let transfer := eval(edit, key)
+	let order := {channel, swapped} =>
+		if (transfer(channel)) { if (swapped) { not(observation) } else { observation } }
+		else { eval(predict, channel, swapped) }
+	let narrow := {channel, swapped} => not(transfer(channel)) && eval(propose, channel, swapped)
+	let route := {source, dest} =>
+		if (transfer(source) && is_stem(other)) { source == dest || observation == other.fst }
+		else { eval(edit, source, dest) }
+	(fit(narrow), fit(order), schedule, generate, fit(route))
+}
+
+let practice := {self, key, hot, make, rows} => {
+	let (_, _, schedule, generate, _) := self
+	if (rows.is_nil || not(eval(schedule, key, hot))) { self }
+	else {
+		let trial := experiment(make, rows)
+		let result := trial(key)
+		if (not(is_stem(result))) { self }
+		else {
+			let other := if (eval(generate, key, hot)) { trial(not(key)) } else { t }
+			revise(self, key, result.fst, other)
+		}
+	}
+}
+
+impl Agent {
+	/// A leaf runs the original program. A stem contains a fixed ranking rule.
+	valid := {p} =>
+		if (is_leaf(p)) { true }
+		else if (is_stem(p)) { valid_tree(p.fst) }
+		else if (p == pair(t, t)) { true }
+		else if (is_fork(p.snd) && is_fork(p.snd.snd) && is_fork(p.snd.snd.snd)) {
+			let (proposal, rank, schedule, generate, edit) := p
+			valid_tree(proposal) && valid_tree(rank) && valid_tree(schedule)
+				&& valid_tree(generate) && valid_tree(edit)
+		} else { false }
+
+	/// Always retain the checked source-order fusion as the fallback.
+	choose := {self, key, swapped} => {
+		let (proposal, rank, _) := self
+		let candidates := if (eval(proposal, key, swapped)) { [true] } else { [true, false] }
+		let first := eval(rank, key, swapped)
+		if (first || candidates.tail.is_nil) { candidates.head } else { candidates.tail.head }
+	}
+
+	/// Practice can only help later requests.
+	apply := {predicates, input} => {
+		let (self, request) := input
+		let (key, swapped, recipe, hot, rows) := request
+		if (is_leaf(self) || self == pair(t, t)) { pair(self, self) }
+		else if (is_stem(self)) { pair(t(eval(self.fst, key, swapped)), self) }
+		else {
+			let answer := Agent.choose(self, key, swapped)
+			pair(t(answer), practice(self, key, hot, predicates(recipe), rows))
+		}
+	}
+
+	initial := (true, true, split(false, true, false), true, true)
+}

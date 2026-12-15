@@ -1,0 +1,10 @@
+open use "../../../lib/surface.disp"
+open use "producers.disp"
+
+rec collect_fields : {stream : List(Nat), fields : List(Nat)} -> List(Nat) :=>
+	if (stream.is_nil) { fields }
+	else if (is_zero(stream.head)) { collect_fields(stream.tail, fields) }
+	else { collect_fields(stream.tail, cons(stream.head, fields)) }
+
+fields_outer : {records : List(Pair(Nat, Nat)), end : List(Nat)} -> List(Nat) :=>
+	collect_fields(unpack(records), end)

@@ -1,0 +1,14 @@
+open use "../../../lib/surface.disp"
+
+rec copy : {text : List(Nat), end : List(Nat)} -> List(Nat) :=>
+	if (text.is_nil) { end } else { cons(text.head, copy(text.tail, end)) }
+
+rec contents : {blocks : List(List(Nat))} -> List(Nat) :=>
+	if (blocks.is_nil) { [] } else { copy(blocks.head, contents(blocks.tail)) }
+
+rec protect : {end : List(Nat), xs : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { cons(2, end) }
+	else { cons(xs.head, cons(xs.head, protect(end, xs.tail))) }
+
+stuffed : {blocks : List(List(Nat)), tail : List(Nat)} -> List(Nat) :=>
+	protect(tail, contents(blocks))

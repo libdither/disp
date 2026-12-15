@@ -1,0 +1,10 @@
+open use "../../../lib/surface.disp"
+open use "entries.disp"
+
+rec pairs : {n : Nat, log : Tree, key : Tree} -> Tree :=>
+	if (is_zero(n)) { t }
+	else if (log.fst == key) { place(n, pairs(nat_pred(nat_pred(n)), log.snd.snd, key)) }
+	else { pairs(nat_pred(n), log.snd, key) }
+
+paired_hits : {n : Nat, log : Tree, key : Tree} -> Tree :=>
+	chronological(pairs(n, log, key), t)

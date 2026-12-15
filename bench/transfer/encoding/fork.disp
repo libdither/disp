@@ -1,0 +1,9 @@
+open use "../../../lib/surface.disp"
+
+rec then_ticks : {a : Tree, b : Tree} -> Tree :=>
+	if (is_fork(a)) { t(then_ticks(a.fst, b), t) }
+	else { b }
+
+rec seal_ticks : {value : Tree, steps : Tree} -> Tree :=>
+	if (is_fork(steps)) { t(seal_ticks(value, steps.fst), t) }
+	else { t(t, t(value)) }

@@ -187,6 +187,7 @@ raw recursive_cli := {argv, started, load, tools, rebuild} => {
 	if (experiment_set_flag(flags, "--help")) {
 		IO.print(raw_str_concat([
 			"disp opt --recursive --state-dir=DIR", nl,
+			"  Discover recursive equations with --derive --help", nl,
 			"  Learn with --train-target=file:fn --validation-target=file:fn and at least two --heldout-target=file:fn", nl,
 			"  Limits: --fuel=4096 --time-ms=600000 --expected-uses=1000 --setup-ns=0", nl,
 			"  Optional seed: --llm=COMMAND [--llm-arg=...] or --replay=RESPONSE_ID", nl,

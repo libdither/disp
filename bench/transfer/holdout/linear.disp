@@ -1,0 +1,7 @@
+open use "../../../lib/surface.disp"
+
+rec prefix : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, prefix(xs.tail, ys)) }
+
+rec linear : {xs : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { [] } else { prefix([0, xs.head], linear(xs.tail)) }

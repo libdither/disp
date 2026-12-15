@@ -1,0 +1,103 @@
+open use "../../lib/surface.disp"
+open use "../../lib/search/scorer.disp"
+open use "lifetime.disp"
+open use "agent.disp"
+open use "work.disp"
+open use raw "../../lib/frontend/program.disp"
+
+let sample := pair(pair(t, t(t)), pair(t(t), t))
+let recipe := pair(t, t)
+let first := (true, false, recipe, true, [sample])
+let later := (false, false, recipe, true, [sample])
+let plain := (true, true, recipe, true, [])
+let check := [pair([sample], [])]
+let p := Program.encode_tree(Agent.initial)
+let decode := {bytes} => Program.decode_tree(bytes).fst.fst
+let a := Work.step(p, first, check)
+let q := a.snd.fst
+let b := Work.step(q, later, check)
+let r := b.snd.fst
+let c := Work.step(r, plain, check)
+
+test Agent.valid(decode(p)) = true
+test Agent.valid(t) = true
+test Agent.valid(pair(t, t)) = true
+test Agent.valid(pair(t(t), t)) = false
+test Agent.valid((true, true, true, true, t(t(t)))) = false
+test Score.is_ok(a.fst) = true
+test Score.is_ok(b.fst) = true
+test Score.is_ok(c.fst) = true
+test p != q = true
+test q != r = true
+test Agent.choose(decode(q), true, false) = false
+test Agent.choose(decode(q), false, false) = false
+test Agent.choose(decode(r), true, false) = false
+test Agent.choose(decode(r), false, false) = true
+test Agent.choose(decode(r), true, true) = true
+test Agent.choose(decode(r), false, true) = false
+test c.snd.fst = r
+let frozen := {state} => {
+	let (narrow, rank, schedule, tasks, _) := state
+	(narrow, rank, schedule, tasks, true)
+}
+let global := Work.step(Program.encode_tree(frozen(decode(q))), later, check)
+test Score.is_ok(global.fst) = true
+test Agent.choose(decode(global.snd.fst), true, false) = true
+test Work.step(r, first, [pair([sample], [sample])]).fst = Score.inf
+let invalid := pair(Agent.valid, {input} => pair(2, input.fst))
+test Lifetime.step(Work.limits, invalid, Work.job(first, check), p).fst = Score.inf
+let short := Work.step(p, (true, false, recipe, false, [sample]), check)
+test short.snd.fst = p
+
+let dispatch := {bytes} => Work.native(bytes, first, check)
+test dispatch(p) = t((q, a.snd.snd.snd.fst.fst, length(p), length(q)))
+test dispatch([0]).fst.fst = [0]
+test dispatch([1, 0]).fst.fst = [1, 0]
+test dispatch([1, 1, 0]).fst.fst = [1, 1, 0]
+test dispatch([2, 0]) = t
+test dispatch([1, 1, 1, 0]) = t
+test Work.native(p, first, [pair([sample], [sample])]) = t
+test Work.native(p, first, []) = t
+test Work.native(p, first, [pair([sample], []), pair([sample], [sample])]) = t
+test Work.native(p, (true, false, recipe, true, [pair(pair(t, t), pair(t, t))]), check).fst.fst = p
+test dispatch([2, 0, 0]).fst.fst = [2, 0, 0]
+
+// Reject missing fields before applying the agent. A genuine empty-list call remains valid.
+let rejected := {x, hidden} => {
+	let issued := Work.step(p, x, hidden)
+	issued == (Score.inf, p, [], t) && Work.native(p, x, hidden) == t
+}
+let empty := [pair([], [])]
+test rejected(t, [t]) = true
+test rejected(first, [t]) = true
+test rejected(first, [(t, t), t]) = true
+test rejected(first, t(pair([], []), t(t))) = true
+test rejected(first, [pair(t(t), [])]) = true
+test rejected(first, [pair([], t(t))]) = true
+test rejected((true, false, t, true, []), empty) = true
+test rejected((2, false, recipe, true, []), empty) = true
+test rejected((true, 1, recipe, true, []), empty) = true
+test rejected((true, false, recipe, 1, []), empty) = true
+test rejected((true, false, recipe, true, t(t)), empty) = true
+test Score.is_ok(Work.step([0], first, empty).fst) = true
+test is_stem(Work.native([0], first, empty)) = true
+test is_stem(Work.native([0], (true, false, recipe, true, [t, t(t)]), [pair([t], [t])])) = true
+
+// The pure fold and three fresh loads agree down to each charged phase.
+let jobs := [Work.job(first, check), Work.job(later, check), Work.job(plain, check)]
+let session := Lifetime.run(Work.limits, Work.base, jobs, p)
+let outcome := {step} => step.snd.snd
+test session.fst = Score.add(a.fst, Score.add(b.fst, c.fst))
+test session.snd.fst = r
+test session.snd.snd = [outcome(a), outcome(b), outcome(c)]
+
+// With only one request left the checked output is identical. Practice cannot be repaid.
+let with_schedule := {schedule} => {
+	let (propose, rank, _, generate, edit) := Agent.initial
+	Program.encode_tree((propose, rank, schedule, generate, edit))
+}
+let terminal := Lifetime.in_context({image} => Work.step(image, first, check).fst, with_schedule)
+test Score.is_ok(terminal(true)) = true
+test Score.is_ok(terminal(false)) = true
+test Score.le(terminal(true), terminal(false)) = false
+test Lifetime.prefer(terminal, true, false) = false

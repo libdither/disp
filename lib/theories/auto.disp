@@ -79,7 +79,7 @@ raw let search_step_core := {row, _fl, env, m} =>
 		_ => m,
 	}
 
-raw let rec search_run := {row, fl, env, budget, used, m} =>
+raw rec auto_search_run := {row, fl, env, budget, used, m} =>
 	if (is_zero(budget)) { pair(used, m) }
 	else if (Mach.is_m_run(m)) {
 		let m1 := search_step_core(row, fl, env, m)
@@ -91,7 +91,7 @@ raw let rec search_run := {row, fl, env, budget, used, m} =>
 						else { pair(used, m1) },
 					_ => pair(used, m1),
 				},
-			_ => search_run(row, fl, env, nat_pred(budget), succ(used), m1),
+			_ => auto_search_run(row, fl, env, nat_pred(budget), succ(used), m1),
 		}
 	}
 	else { pair(used, m) }
@@ -280,7 +280,7 @@ raw let rec find_resolvable_snd := {row, fl, full_env, cur} =>
 					not(is_stem(env_lookup_tagged(full_env.facts, ENV_UNIV, key))) &&
 					not(is_stem(env_lookup_tagged(full_env.facts, ENV_W, key))) &&
 					not(is_stem(env_lookup_tagged(full_env.subst, ENV_SUBST, u2)))) {
-					let (_s, m) := search_run(row, fl, full_env, fl, 0, Mach.MRun(fam, arg, nil))
+					let (_s, m) := auto_search_run(row, fl, full_env, fl, 0, Mach.MRun(fam, arg, nil))
 					match m {
 						Mach.MDone(b_ty) => {
 							let b_r := resolve_head(full_env.subst, b_ty)
@@ -355,7 +355,7 @@ raw let rec handle_stuck := {go, go_snd, go_cut, row, depth, fl, ctx, goal, f, x
 		let (sig, orig) := stem_child(env_lookup_tagged(ctx.env.facts, ENV_REC, f))
 		let (A, fam) := sig
 		if (v_strict_subterm(deep_resolve(ctx.env.subst, x), deep_resolve(ctx.env.subst, orig))) {
-			let (_sf, mfam) := search_run(row, fl, ctx.env, fl, 0, Mach.MRun(fam, x, nil))
+			let (_sf, mfam) := auto_search_run(row, fl, ctx.env, fl, 0, Mach.MRun(fam, x, nil))
 			match mfam {
 				Mach.MStuck(ff, xf, _) =>
 					if (not(is_zero(fl)) && not(ff == f && xf == x)) {
@@ -446,7 +446,7 @@ raw let rec handle_stuck := {go, go_snd, go_cut, row, depth, fl, ctx, goal, f, x
 	else {
 		let r_pi := if (row_has(row, Cap.Pi)) {
 			try_pi(ctx.env, f, {fn, sig} => {
-				let (_sf, mfam) := search_run(row, fl, ctx.env, fl, 0, Mach.MRun(sig.snd, x, nil))
+				let (_sf, mfam) := auto_search_run(row, fl, ctx.env, fl, 0, Mach.MRun(sig.snd, x, nil))
 				match mfam {
 					Mach.MStuck(ff, xf, _) =>
 						if (not(is_zero(fl)) && not(ff == f && xf == x)) {
@@ -616,7 +616,7 @@ raw let rec synth_goal := {row, fl, init_d, depth, has_snd, ctx, goal} =>
 		// 1. If `goal.ty` is already a `Pi` (or reduces to one without getting stuck),
 		//    introduce `Pi` first; otherwise advance `goal.val` FIRST so `App`/`Cut`
 		//    populate `ctx.env` (e.g. `HEq` from recursive proofs like `add_zero_r`) before `goal.ty`!
-		let (st_t, mt) := search_run(row, fl, ctx.env, fl, 0, m_resume(goal.ty))
+		let (st_t, mt) := auto_search_run(row, fl, ctx.env, fl, 0, m_resume(goal.ty))
 		let ty_pi :=
 			match mt {
 				Mach.MDone(tv0) => Ty.wait_pair(ctx.env, Pi_h, resolve_head(ctx.env.subst, tv0)),
@@ -626,7 +626,7 @@ raw let rec synth_goal := {row, fl, init_d, depth, has_snd, ctx, goal} =>
 			if (not(row_has(row, Cap.Pi))) { t }
 			else {
 				let (A, fam) := stem_child(ty_pi)
-				let (st_v, mv) := search_run(row, fl, ctx.env, fl, 0, m_resume(goal.val))
+				let (st_v, mv) := auto_search_run(row, fl, ctx.env, fl, 0, m_resume(goal.val))
 				let u := ctx.next
 				match mv {
 					Mach.MDone(vv0) => {
@@ -675,7 +675,7 @@ raw let rec synth_goal := {row, fl, init_d, depth, has_snd, ctx, goal} =>
 		}
 		else {
 			// 2. Advance `goal.val` first; if stuck, handle the stuck op (e.g. `AppIH`/`AppPi`/`Split`)!
-			let (st_v, mv) := search_run(row, fl, ctx.env, fl, 0, m_resume(goal.val))
+			let (st_v, mv) := auto_search_run(row, fl, ctx.env, fl, 0, m_resume(goal.val))
 			match mv {
 				Mach.MStuck(fv, xv, _) =>
 					with_step_goal(st_t, st_v, mt, mv, {g1} => handle_stuck(go, go_snd, go_cut, row, depth, fl, ctx, g1, fv, xv)),
@@ -790,7 +790,7 @@ raw let rec synth_goal := {row, fl, init_d, depth, has_snd, ctx, goal} =>
 								else if (v_k_shaped(tv) && v_right(tv) == v_false) { try_refute_env(fl, ctx.env, ctx.env.pred) }
 								else if (Env.has_pred(ctx.env, vv, tv)) { t(ProofOp.Pure_Check(fl)) }
 								else {
-									let (_st_p, mp) := search_run(row, fl, ctx.env, fl, 0, Mach.MRun(tv, vv, nil))
+									let (_st_p, mp) := auto_search_run(row, fl, ctx.env, fl, 0, Mach.MRun(tv, vv, nil))
 									match mp {
 										Mach.MDone(rv) =>
 											if (resolve_head(ctx.env.subst, rv) == v_true) { t(ProofOp.Pure_Check(fl)) }

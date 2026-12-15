@@ -1,0 +1,17 @@
+open use "../../../lib/surface.disp"
+open use "entries.disp"
+
+rec starred : {path : Tree, star : Tree} -> Tree :=>
+	if (is_fork(path)) {
+		if (path.snd == star) { link(path, starred(path.fst, star)) }
+		else { starred(path.fst, star) }
+	} else { t }
+
+rec stops : {path : Tree, log : Tree} -> Tree :=>
+	if (is_fork(path)) {
+		if (is_leaf(log.fst)) { link(path, stops(path.fst.fst, log.snd.snd)) }
+		else { stops(path.fst, log.snd) }
+	} else { t }
+
+checkins : {path : Tree, star : Tree, log : Tree} -> Tree :=>
+	t(ends(newest(starred(path, star), t)), ends(newest(stops(path, log), t)))

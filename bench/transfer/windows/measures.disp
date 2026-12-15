@@ -1,0 +1,9 @@
+open use "../../../lib/surface.disp"
+open use "score.disp"
+
+rec pairs : {xs : List(Tree), flag : Bool} -> Bool :=>
+	if (xs.is_nil) { flag } else if (xs.tail.is_nil) { flag }
+	else { pairs(xs.tail.tail, not(flag)) }
+
+measures : {phrase : List(Tree), cues : List(Tree), ending : List(Tree)} -> Bool :=>
+	pairs(coda(play(phrase, cues), ending), true)

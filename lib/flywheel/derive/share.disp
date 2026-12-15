@@ -1,0 +1,54 @@
+// Inlining a state update can duplicate a recursive call. Only bind a
+// call where it must execute, keeping branch-local calls inside their arm.
+raw open use raw "../../prelude.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../raw_util.disp"
+raw open use raw "terms.disp"
+
+raw let rec needed := {worker, e} => {
+	let children := if (e.fst == "If") { [e.snd.fst] } else { Term.children(e) }
+	let calls := if (children.is_nil) { [] } else { concat(map(children, needed(worker))) }
+	if (Term.calls(worker, e)) { calls ++ [e] } else { calls }
+}
+
+raw let rec uses := {call, e} =>
+	if (call == e) { 1 }
+	else { reduce({x, n} => n + uses(call, x), 0, Term.children(e)) }
+
+raw let rec replace := {call, slot, e} =>
+	if (e == call) { Term.var(slot) }
+	else { Term.rebuild(e, replace(call, slot)) }
+
+raw let rec share := {worker, slot, e} => {
+	let repeated := filter(needed(worker, e), {x} => nat_lt(1, uses(x, e)))
+	if (Term.children(e).is_nil) { e }
+	else if (repeated.is_nil) { Term.rebuild(e, share(worker, slot)) }
+	else {
+		let call := repeated.head
+		let body := share(worker, succ(slot), replace(call, slot, e))
+		("Let", slot, call, body)
+	}
+}
+
+raw let rec depth := {e} =>
+	if (e.fst == "Let") { succ(depth(e.snd.snd.snd)) }
+	else { reduce({x, n} => raw_nat_max(depth(x), n), 0, Term.children(e)) }
+
+raw impl Sharing {
+	worker := {index, fn} => {
+		let n := Term.arity(fn)
+		let body := share(index, n, Term.body(fn))
+		("FoFn", pair(n, depth(body)), body)
+	}
+
+	/// Only an appended worker has a proof authorizing this substitution.
+	install := {base, cand} => {
+		let (tag, fns, entry) := cand
+		let index := raw_len(base.snd.fst)
+		if (raw_len(fns) != succ(index)) { cand }
+		else {
+			let fn := raw_nth(fns, index)
+			(tag, raw_list_set_at(fns, index, Sharing.worker(index, fn)), entry)
+		}
+	}
+}
