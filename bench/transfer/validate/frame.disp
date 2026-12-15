@@ -1,0 +1,12 @@
+open use "../../../lib/surface.disp"
+
+rec follow : {a : List(Nat), b : List(Nat)} -> List(Nat) :=>
+	if (a.is_nil) { b } else { cons(a.head, follow(a.tail, b)) }
+
+rec frame : {xs : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { [] } else { follow(frame(xs.tail), [0, xs.head, 0]) }
+
+rec unroll : {xs : List(Nat), acc : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { acc } else { unroll(xs.tail, cons(xs.head, acc)) }
+
+framed : List(Nat) -> List(Nat) := {xs} => unroll(frame(xs), [0])

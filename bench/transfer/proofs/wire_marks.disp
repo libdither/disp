@@ -1,0 +1,9 @@
+open use "../../../lib/surface.disp"
+open use "common.disp"
+
+rec record_heads : {rows : List(List(Nat))} -> List(Nat) :=>
+	if (rows.is_nil) { [] }
+	else if (rows.head.is_nil) { record_heads(rows.tail) }
+	else { together([rows.head.head], record_heads(rows.tail)) }
+
+wire_marks : List(List(Nat)) -> List(Nat) := {rows} => escape_codes(record_heads(rows), [1])

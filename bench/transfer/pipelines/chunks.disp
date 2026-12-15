@@ -1,0 +1,20 @@
+open use "../../../lib/surface.disp"
+open use "../../../lib/list.disp"
+
+left_batches : List(Pair(List(Tree), Tree)) -> (Pair(List(Tree), Tree) -> List(Tree)) -> List(List(Tree)) := map
+left_body : Pair(List(Tree), Tree) -> List(Tree) := {item} => item.fst
+
+rec left_rows : {pages : List(Pair(List(Tree), Tree))} -> List(List(Tree)) :=>
+	if (pages.is_nil) { [] } else { [pages.head.fst, ...left_rows(pages.tail)] }
+
+inner_batches : List(Pair(Tree, Pair(List(Tree), Tree))) -> (Pair(Tree, Pair(List(Tree), Tree)) -> List(Tree)) -> List(List(Tree)) := map
+inner_body : Pair(Tree, Pair(List(Tree), Tree)) -> List(Tree) := {item} => item.snd.fst
+
+rec inner_rows : {pages : List(Pair(Tree, Pair(List(Tree), Tree)))} -> List(List(Tree)) :=>
+	if (pages.is_nil) { [] } else { [pages.head.snd.fst, ...inner_rows(pages.tail)] }
+
+right_batches : List(Pair(Pair(Tree, Tree), List(Tree))) -> (Pair(Pair(Tree, Tree), List(Tree)) -> List(Tree)) -> List(List(Tree)) := map
+right_body : Pair(Pair(Tree, Tree), List(Tree)) -> List(Tree) := {item} => item.snd
+
+rec right_rows : {pages : List(Pair(Pair(Tree, Tree), List(Tree)))} -> List(List(Tree)) :=>
+	if (pages.is_nil) { [] } else { [pages.head.snd, ...right_rows(pages.tail)] }

@@ -1,0 +1,9 @@
+open use "../../../lib/surface.disp"
+open use "common.disp"
+
+rec occupied : {node : Tree} -> List(Nat) :=>
+	if (is_fork(node)) { together(occupied(node.fst), occupied(node.snd)) }
+	else if (is_leaf(node)) { [] }
+	else if (is_leaf(node.fst)) { [1] } else { [2] }
+
+audit_tree : Tree -> List(Nat) := {root} => escape_codes(occupied(root), [1, 1])

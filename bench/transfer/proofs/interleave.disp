@@ -1,0 +1,8 @@
+open use "../../../lib/surface.disp"
+
+rec before_and_after : {as0 : List(Nat), bs : List(Nat)} -> List(Nat) :=>
+	if (as0.is_nil) { bs }
+	else { cons(as0.head, before_and_after(as0.tail, cons(0, bs))) }
+
+rec interleave : {rows : List(List(Nat))} -> List(Nat) :=>
+	if (rows.is_nil) { [] } else { before_and_after(rows.head, interleave(rows.tail)) }

@@ -1,0 +1,9 @@
+open use "../../../lib/surface.disp"
+open use "stem_nesting.disp"
+
+rec double_depth : {value : Tree, steps : Tree} -> Tree :=>
+	if (is_leaf(steps)) { t(t, t(value)) }
+	else { t(t(double_depth(value, steps.fst))) }
+
+stem_mirror : {groups : List(Tree), body : Tree} -> Tree :=>
+	double_depth(body, scope_depth(groups))

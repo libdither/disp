@@ -1,0 +1,9 @@
+open use "../../../lib/surface.disp"
+open use "producers.disp"
+
+rec find_mark : {values : List(Nat), n : Nat} -> Nat :=>
+	if (values.is_nil) { n }
+	else if (values.head == 2) { n }
+	else { find_mark(values.tail, succ(n)) }
+
+first_mark : {blocks : List(List(Nat))} -> Nat :=> find_mark(oldest_first(blocks), 0)

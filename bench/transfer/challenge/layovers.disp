@@ -1,0 +1,14 @@
+open use "../../../lib/surface.disp"
+
+rec before : {prefix : List(Pair(Nat, Nat)), end : List(Pair(Nat, Nat))} -> List(Pair(Nat, Nat)) :=>
+	if (prefix.is_nil) { end } else { cons(prefix.head, before(prefix.tail, end)) }
+
+rec legs : {stops : List(Nat)} -> List(Pair(Nat, Nat)) :=>
+	if (stops.is_nil) { [] } else if (stops.tail.is_nil) { [] }
+	else { before(legs(stops.tail), [pair(stops.head, stops.tail.head)]) }
+
+rec count_waits : {trips : List(Pair(Nat, Nat)), count : Nat} -> Nat :=>
+	if (trips.is_nil) { count }
+	else { count_waits(trips.tail, if (trips.head.fst == trips.head.snd) { succ(count) } else { count }) }
+
+layovers : List(Nat) -> Nat := {stops} => count_waits(legs(stops), 0)

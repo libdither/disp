@@ -1,0 +1,5 @@
+open use "../../../lib/surface.disp"
+open use "../../../lib/list.disp"
+open use "../../../lib/raw_util.disp"
+
+concat_then_length : List(List(Tree)) -> Nat := {xs} => length(concat(xs))

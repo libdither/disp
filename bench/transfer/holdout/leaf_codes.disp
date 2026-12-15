@@ -1,0 +1,13 @@
+open use "../../../lib/surface.disp"
+
+rec beside : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, beside(xs.tail, ys)) }
+
+rec tokens : {node : Tree} -> List(Nat) :=>
+	if (is_fork(node)) { beside(tokens(node.fst), tokens(node.snd)) }
+	else if (is_stem(node)) { [1, 0] } else { [0] }
+
+rec push_codes : {xs : List(Nat), stack : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { stack } else { push_codes(xs.tail, cons(succ(xs.head), stack)) }
+
+leaf_codes : Tree -> List(Nat) := {node} => push_codes(tokens(node), [0])

@@ -1,0 +1,14 @@
+open use "../../../lib/surface.disp"
+
+rec beside : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, beside(xs.tail, ys)) }
+
+rec deal : {a : List(List(Nat)), b : List(List(Nat))} -> List(Nat) :=>
+	if (a.is_nil) { [] } else if (b.is_nil) { [] }
+	else { beside(a.head, beside(b.head, deal(a.tail, b.tail))) }
+
+rec label_end : {xs : List(Nat), zs : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { cons(1, zs) } else { cons(xs.head, label_end(xs.tail, zs)) }
+
+alternating : {a : List(List(Nat)), b : List(List(Nat)), trailer : List(Nat)} -> List(Nat) :=>
+	label_end(deal(a, b), trailer)

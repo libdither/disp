@@ -1,0 +1,14 @@
+open use "../../../lib/surface.disp"
+
+rec pack : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, pack(xs.tail, ys)) }
+
+rec collapse : {rows : List(List(Nat))} -> List(Nat) :=>
+	if (rows.is_nil) { [0] } else { pack(collapse(rows.tail), rows.head) }
+
+rec read_back : {xs : List(Nat), state : Pair(Pair(Nat, Nat), List(Nat))} -> Pair(Pair(Nat, Nat), List(Nat)) :=>
+	if (xs.is_nil) { state } else {
+		read_back(xs.tail, pair(pair(succ(state.fst.fst), succ(succ(state.fst.snd))), pack(state.snd, [xs.head])))
+	}
+
+counts : List(List(Nat)) -> Pair(Nat, Nat) := {rows} => read_back(collapse(rows), pair(pair(0, 1), [])).fst

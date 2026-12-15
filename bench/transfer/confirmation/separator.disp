@@ -1,0 +1,7 @@
+open use "../../../lib/surface.disp"
+
+rec insert_mark : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { cons(0, ys) } else { cons(xs.head, insert_mark(xs.tail, ys)) }
+
+rec separator : {rows : List(List(Nat))} -> List(Nat) :=>
+	if (rows.is_nil) { [1] } else { insert_mark(separator(rows.tail), rows.head) }

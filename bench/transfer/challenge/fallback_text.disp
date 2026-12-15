@@ -1,0 +1,15 @@
+open use "../../../lib/surface.disp"
+
+rec place : {end : List(Nat), text : List(Nat)} -> List(Nat) :=>
+	if (text.is_nil) { end } else { cons(text.head, place(end, text.tail)) }
+
+rec render : {fallback : List(Nat), fragments : List(List(Nat))} -> List(Nat) :=>
+	if (fragments.is_nil) { [] }
+	else if (fragments.head.is_nil) { place(render(fallback, fragments.tail), fallback) }
+	else { place(render(fallback, fragments.tail), fragments.head) }
+
+rec finish : {tail : List(Nat), text : List(Nat)} -> List(Nat) :=>
+	if (text.is_nil) { cons(2, cons(1, tail)) } else { cons(text.head, finish(tail, text.tail)) }
+
+fallback_text : {strings : List(List(Nat)), blank : List(Nat), suffix : List(Nat)} -> List(Nat) :=>
+	finish(suffix, render(blank, strings))

@@ -1,0 +1,3 @@
+raw open use raw "../../../lib/syntax/ext.disp"
+
+raw handlers := collect_ext_disp_handlers

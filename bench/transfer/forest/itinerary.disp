@@ -1,0 +1,18 @@
+open use "../../../lib/surface.disp"
+open use "alternatives.disp"
+
+rec possible : {left : Nat} -> Tree :=>
+	if (is_zero(left)) { t }
+	else { routes(left, possible(nat_pred(left))) }
+
+rec remaining : {options : Tree, tail : Tree} -> Tree :=>
+	if (is_fork(options)) { t(options.fst.snd, remaining(options.snd, tail)) } else { tail }
+
+rec follow : {distances : Tree, moves : Tree} -> Tree :=>
+	if (is_fork(distances)) {
+		if (is_leaf(moves.fst)) { t(distances.fst, follow(distances.snd, moves.snd)) }
+		else { t(distances.fst, follow(distances.snd.snd.snd, moves.snd)) }
+	} else { t(t, t) }
+
+itinerary : {moves : Tree, distance : Nat} -> Tree :=>
+	follow(remaining(possible(distance), t), moves)

@@ -1,0 +1,14 @@
+open use "../../../lib/surface.disp"
+
+rec delimit : {a : List(Nat), b : List(Nat)} -> List(Nat) :=>
+	if (a.is_nil) { cons(0, b) } else { cons(a.head, delimit(a.tail, b)) }
+
+rec fields : {xs : List(List(Nat))} -> List(Nat) :=>
+	if (xs.is_nil) { [] }
+	else if (xs.head.is_nil) { fields(xs.tail) }
+	else { delimit(xs.head, fields(xs.tail)) }
+
+rec end_record : {xs : List(Nat), tail : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { cons(1, cons(2, tail)) } else { cons(xs.head, end_record(xs.tail, tail)) }
+
+separated : List(List(Nat)) -> List(Nat) := {rows} => end_record(fields(rows), [])

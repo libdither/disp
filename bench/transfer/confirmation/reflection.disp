@@ -1,0 +1,4 @@
+open use "../../../lib/surface.disp"
+
+rec reflection : {node : Tree} -> Tree :=>
+	if (is_fork(node)) { t(reflection(node.snd), reflection(node.fst)) } else { node }

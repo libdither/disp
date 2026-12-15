@@ -1,0 +1,15 @@
+open use "../../../lib/surface.disp"
+open use "entries.disp"
+
+rec equal_days : {orders : Tree, n : Nat} -> Tree :=>
+	if (is_zero(n)) { t }
+	else if (orders.fst == orders.snd.fst) { link(n, equal_days(orders.snd, nat_pred(n))) }
+	else { equal_days(orders.snd, nat_pred(n)) }
+
+rec pending : {orders : Tree, n : Nat} -> Tree :=>
+	if (is_zero(n)) { t }
+	else if (is_leaf(orders.fst)) { link(n, pending(orders.snd.snd, nat_pred(nat_pred(n)))) }
+	else { pending(orders.snd, nat_pred(n)) }
+
+returns : {orders : Tree, days : Nat} -> Tree :=>
+	t(newest(equal_days(orders, days), t), newest(pending(orders, days), t))

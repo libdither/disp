@@ -1,0 +1,11 @@
+open use "../../../lib/surface.disp"
+
+rec pay : {fee : Nat, balance : Nat} -> Nat :=>
+	if (is_zero(balance)) { fee } else { succ(pay(fee, nat_pred(balance))) }
+
+rec debit : {items : List(Pair(Nat, Nat)), balance : Nat} -> Nat :=>
+	if (items.is_nil) { balance }
+	else if (is_zero(items.head.fst)) { debit(items.tail, pay(items.head.snd, balance)) }
+	else { debit(items.tail, succ(balance)) }
+
+expenses : {balance : Nat, items : List(Pair(Nat, Nat))} -> Nat :=> debit(items, balance)

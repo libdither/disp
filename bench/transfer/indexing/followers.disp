@@ -1,0 +1,19 @@
+open use "../../../lib/surface.disp"
+
+rec trie_row : {word : Tree, more : Tree} -> Tree :=>
+	if (is_fork(word)) { t(t(word, trie_row(word.snd, t)), more) }
+	else { t(t(word, t), more) }
+
+rec hits : {text : Tree, token : Tree} -> Tree :=>
+	if (is_fork(text)) {
+		if (text.fst == token) { trie_row(text, hits(text.snd, token)) }
+		else { hits(text.snd, token) }
+	} else { t }
+
+rec words : {index : Tree, trailer : Tree} -> Tree :=>
+	if (is_fork(index)) { t(index.fst.fst, words(index.snd, trailer)) } else { t(trailer) }
+
+rec following : {xs : Tree} -> Tree :=>
+	if (is_fork(xs)) { t(xs.fst.snd.fst, following(xs.snd)) } else { t }
+
+followers : {text : Tree, token : Tree} -> Tree :=> following(words(hits(text, token), t))

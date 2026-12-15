@@ -1,0 +1,17 @@
+open use "../../../lib/surface.disp"
+
+rec token_path : {slice : Tree, next : Tree} -> Tree :=>
+	if (is_leaf(slice)) { t(t(t, slice), next) }
+	else { t(t(token_path(slice.snd, t), slice), next) }
+
+rec starts : {text : Tree} -> Tree :=>
+	if (is_fork(text)) { token_path(text, starts(text.snd.snd)) } else { t }
+
+rec backwards : {rows : Tree, acc : Tree} -> Tree :=>
+	if (is_fork(rows)) { backwards(rows.snd, t(rows.fst.snd, acc)) } else { t(t, acc) }
+
+rec pairs : {entries : Tree} -> Tree :=>
+	if (is_fork(entries)) { t(t(entries.fst.fst, entries.fst.snd.fst), pairs(entries.snd)) }
+	else { t }
+
+digraphs : Tree -> Tree := {text} => pairs(backwards(starts(text), t))

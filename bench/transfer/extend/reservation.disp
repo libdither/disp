@@ -1,0 +1,12 @@
+open use "../../../lib/surface.disp"
+
+rec reserve : {x : Nat, y : Nat} -> Nat :=>
+	if (is_zero(x)) { y } else { succ(reserve(nat_pred(x), y)) }
+
+rec widths : {fields : List(Nat)} -> Nat :=>
+	if (fields.is_nil) { 0 } else { reserve(fields.head, widths(fields.tail)) }
+
+rec suffix : {n : Nat, end : Nat} -> Nat :=>
+	if (is_zero(n)) { succ(end) } else { succ(suffix(nat_pred(n), end)) }
+
+reservation : List(Nat) -> Nat := {fields} => suffix(widths(fields), 0)
