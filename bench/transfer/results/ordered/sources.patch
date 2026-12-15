@@ -1,0 +1,57 @@
+--- a/lib/flywheel/derive/kernel.disp
++++ b/lib/flywheel/derive/kernel.disp
+@@ -10 +9,0 @@
+-raw open use raw "share.disp"
+@@ -138,3 +137 @@
+-	entries := {source, result, key} => if (Observe.is_key(key)) {
+-		Observe.entries(source, Sharing.install(source, result))
+-	}
++	entries := {source, result, key} => if (Observe.is_key(key)) { Observe.entries(source, result) }
+@@ -142,3 +139 @@
+-		let binding := Roles.bind(source).fst
+-		let (base, cand) := Reify.induct_first(binding, source, result)
+-		let installed := Reify.induct_first(binding, source, Sharing.install(source, result)).snd
++		let (base, cand) := Reify.induct_first(Roles.bind(source).fst, source, result)
+@@ -154 +149 @@
+-		let (refs, decls) := definitions(base, installed, role)
++		let (refs, decls) := definitions(base, cand, role)
+--- a/lib/flywheel/derive/reify.disp
++++ b/lib/flywheel/derive/reify.disp
+@@ -45,4 +45 @@
+-		else if (tag == "Let") {
+-			let (slot, value, body) := p
+-			cir_app(cir_lam(label(slot), Reify.expr(refs, body)), Reify.expr(refs, value))
+-		} else if (tag == "If") {
++		else if (tag == "If") {
+@@ -87,6 +84,2 @@
+-raw let rec applications := {order, bindings, e} => {
+-	let mid := if (e.fst == "Var") { raw_nth(bindings, e.snd) }
+-		else if (e.fst == "Let") {
+-			let (_, slot, rhs, body) := e
+-			("Let", slot, applications(order, bindings, rhs), applications(order, bindings, body))
+-		} else if (Term.children(e).is_nil) { e } else { Term.rebuild(e, applications(order, bindings)) }
++raw let rec applications := {order, e} => {
++	let mid := if (Term.children(e).is_nil) { e } else { Term.rebuild(e, applications(order)) }
+@@ -106,3 +99,2 @@
+-			let size := Term.arity(fn) + fn.snd.fst.snd
+-			let bindings := first(raw_assoc_lookup(order, id).fst, Term.vars(0, size))
+-			let body := applications(order, bindings, Term.body(fn))
++			let bindings := first(raw_assoc_lookup(order, id).fst, Term.vars(0, Term.arity(fn)))
++			let body := applications(order, Term.subst(bindings, Term.body(fn)))
+--- a/lib/flywheel/derive/sites.disp
++++ b/lib/flywheel/derive/sites.disp
+@@ -8 +7,0 @@
+-raw open use raw "share.disp"
+@@ -60,2 +59 @@
+-	plug := {base, slot, result} => {
+-		let cand := Sharing.install(base, result)
++	plug := {base, slot, cand} =>
+@@ -72 +69,0 @@
+-	}
+--- a/lib/flywheel/derive/search.disp
++++ b/lib/flywheel/derive/search.disp
+@@ -12 +11,0 @@
+-raw open use raw "share.disp"
+@@ -57 +56 @@
+-				r <- measure(Sharing.install(base, guess.fst))
++				r <- measure(guess.fst)

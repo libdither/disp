@@ -1,0 +1,29 @@
+// Compile fixed-width alternatives and byte classes. A second expression
+// form matches delimited runs, excluding the closing byte from the run.
+open use "../surface_core.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "regex_x86.disp"
+
+raw let rec bracket := {s, chars} =>
+	if (is_nil(s)) { ([], []) }
+	else if (s.head == 93) { (chars, s.tail) }
+	else { bracket(s.tail, [s.head, ...chars]) }
+
+raw let rec parse := {s, current, alts} =>
+	if (is_nil(s)) { raw_rev([raw_rev(current), ...alts]) }
+	else if (s.head == 124) { parse(s.tail, [], [raw_rev(current), ...alts]) }
+	else if (s.head == 91) {
+		let (chars, rest) := bracket(s.tail, [])
+		if (is_nil(chars)) { [] } else { parse(rest, [chars, ...current], alts) }
+	} else if (raw_mem("]*+?().^$-", s.head)) { [] }
+	else { parse(s.tail, [[s.head], ...current], alts) }
+
+Pattern := {p} => is_fork(p) && is_fork(p.fst) && is_fork(p.snd)
+Substitution := {e} => is_fork(e) && Bool(e.fst) && is_fork(e.snd) && is_fork(e.snd.snd)
+raw patterns := {xs} => map(xs, {text} => pair(text, parse(text, [], [])))
+raw substitute := {pattern, into} => (true, into, parse(pattern, [], []))
+raw replace_between := {left, right, min, into} => (false, into, left, right, min)
+raw without_headers := {line_width} => line_width
+raw match_report := {input, counts, edits} => lower_regex(input, counts, edits)

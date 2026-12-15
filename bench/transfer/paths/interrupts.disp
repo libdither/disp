@@ -1,0 +1,15 @@
+open use "../../../lib/surface.disp"
+open use "entries.disp"
+
+rec busy : {time : Nat, pins : Tree} -> Tree :=>
+	if (is_zero(time)) { t }
+	else if (is_fork(pins.fst)) { place(time, busy(nat_pred(nat_pred(time)), pins.snd.snd)) }
+	else { busy(nat_pred(time), pins.snd) }
+
+rec triggered : {time : Nat, pins : Tree, signal : Tree} -> Tree :=>
+	if (is_zero(time)) { t }
+	else if (pins.fst == signal) { place(time, triggered(nat_pred(time), pins.snd, signal)) }
+	else { triggered(nat_pred(time), pins.snd, signal) }
+
+interrupts : {limit : Nat, pins : Tree, signal : Tree} -> Tree :=>
+	t(chronological(busy(limit, pins), t), chronological(triggered(limit, pins, signal), t))

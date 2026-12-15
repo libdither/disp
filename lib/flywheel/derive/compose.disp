@@ -1,0 +1,175 @@
+// Prove one pass through a producer and a consumer. Only a closed field
+// projection can replace a higher-order argument in emitted code.
+raw open use raw "../../prelude.disp"
+raw open use raw "../../surface_core.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../raw_util.disp"
+raw open use raw "../../frontend/cir.disp"
+raw open use raw "../../frontend/bracket.disp"
+raw open use raw "terms.disp"
+raw open use raw "reify.disp"
+raw open use raw "equation.disp"
+raw open use raw "share.disp"
+
+raw let first := Term.var(0)
+raw let second := Term.var(1)
+raw let single := Pi(Tree, {_} => Tree)
+raw let param := Pi(Tree, {_} => Pi(single, {_} => Tree))
+raw let value := {e} => cir_core_to_tree(cir_lam("$0", Reify.expr([], e)))
+raw let rec fields := {n} =>
+	if (is_zero(n)) { [first] }
+	else { cross(["Fst", "Snd"], fields(nat_pred(n)), pair) }
+raw let options := concat(map([0, 1, 2, 3], fields))
+raw let projections := map(options, {e} => pair(value(e), e))
+
+// A named projection already reaches extraction as a literal. Give its
+// inline spelling the same representation without closing over free names.
+raw let rec field_path := {bound, e} =>
+	if (e == cir_var(bound)) { true }
+	else {
+		e.fst == "CApp" && e.snd.fst.fst == "CLit" &&
+			raw_mem([pair_fst, pair_snd], e.snd.fst.snd) && field_path(bound, e.snd.snd)
+	}
+
+raw impl Compose {
+	rec literals := {e} => {
+		let (tag, p) := e
+		if (tag == "CLam") { cir_lam(p.fst, Compose.literals(p.snd)) }
+		else if (tag != "CApp") { e }
+		else {
+			let arg := p.snd
+			let closed := arg.fst == "CLam" && field_path(arg.snd.fst, arg.snd.snd)
+			cir_app(Compose.literals(p.fst), if (closed) { cir_lit(cir_core_to_tree(arg)) } else { Compose.literals(arg) })
+		}
+	}
+}
+
+// Keep the function argument in the original proof. Recognize applications
+// only to that parameter. Unsupported terms fail Term.check.
+raw let rec lift := {e} =>
+	if (e.fst == "Apply" && e.snd.fst == second) { Term.call("transform", [lift(e.snd.snd)]) }
+	else { Term.rebuild(e, lift) }
+
+raw let rec specialize := {src, projection, e} =>
+	if (Term.calls("transform", e)) {
+		Term.subst([specialize(src, projection, e.snd.snd.head)], projection)
+	} else if (Term.calls(src, e) && e.snd.snd.tail.head == second) {
+		Term.call(src, [e.snd.snd.head])
+	} else { Term.rebuild(e, specialize(src, projection)) }
+
+raw let unary := {e} => e.fst == "Call" && raw_len(e.snd.snd) == 1
+raw let bare := {base} => {
+	let (_, fs, entry) := base
+	let top := Term.body(raw_nth(fs, entry))
+	let outer := if (unary(top)) { top } else if (top.fst == "Call" && raw_len(top.snd.snd) == 2) { top.snd.snd.head } else { t }
+	let inner := if (unary(outer)) { outer.snd.snd.head } else { t }
+	let (_, consumer, _) := outer
+	let (_, producer, args) := inner
+	let n := if (inner.fst == "Call") { raw_len(args) } else { 0 }
+	if (not(raw_mem([1, 2], n)) ||
+		entry == producer || entry == consumer || consumer == producer) { t }
+	else {
+		let c := raw_nth(fs, consumer)
+		let p := raw_nth(fs, producer)
+		let prefix := if (unary(top)) { [] } else { [(top.snd.fst, 2)] }
+		let deps := dedup(Term.helpers(consumer, Term.body(c)))
+		let independent := {i} => i != entry && i != consumer && i != producer &&
+			is_stem(Term.check(i, raw_nth(fs, i), []))
+		let allowed := Term.signatures(fs, dedup(deps ++ map(prefix, pair_fst)))
+		let projection := if (n == 1) { t(first) } else if (args.tail.head.fst == "Const") {
+			raw_assoc_lookup(projections, args.tail.head.snd)
+		} else { t }
+		let body := if (n == 1) { Term.body(p) } else { lift(Term.body(p)) }
+		let closed := if (n == 1) { body } else { specialize(producer, projection.fst, body) }
+		let pure := Term.valid((entry, Term.arity(raw_nth(fs, entry)), []), t)
+		if (Term.arity(p) != n || Term.arity(c) != 1 || not(is_stem(projection)) ||
+			not(pure(args.head)) || (not(prefix.is_nil) && (Term.arity(raw_nth(fs, top.snd.fst)) != 2 || not(pure(top.snd.snd.tail.head)))) ||
+			not(all(deps ++ map(prefix, pair_fst), independent)) ||
+			not(is_stem(Term.check(consumer, c, allowed))) ||
+			not(is_stem(Term.check(producer, Term.fn(n, body), if (n == 1) { [] } else { [("transform", 1)] }))) ||
+			not(is_stem(Term.check(producer, Term.fn(1, closed), [])))) { t }
+		else { t((producer, consumer, args, body, closed, allowed)) }
+	}
+}
+
+raw let rec fold := {src, post, index, e} =>
+	if (Term.calls(post, e) && Term.calls(src, e.snd.snd.head)) {
+		Term.call(index, e.snd.snd.head.snd.snd)
+	} else { Term.rebuild(e, fold(src, post, index)) }
+
+raw let rec compose := {transform, e} =>
+	if (e.fst == "If") {
+		let (c, a, b) := e.snd
+		Term.choice(c, compose(transform, a), compose(transform, b))
+	} else { transform(e) }
+
+raw impl Compose {
+	synthesize := {base} => {
+		let (_, fns, entry) := base
+		let binding := bare(base)
+		if (not(is_stem(binding))) { t }
+		else {
+			let (src, post, args, _, body, deps) := binding.fst
+			let w := raw_len(fns)
+			let reduce_one := Equation.compute([(post, Term.body(raw_nth(fns, post)))])
+			let transform := {e} => fold(src, post, w, reduce_one(Term.call(post, [e])))
+			let next := Term.fn(1, compose(transform, body))
+			let top := raw_nth(fns, entry)
+			let e := Term.body(top)
+			let app := Term.call(w, [args.head])
+			let call := if (unary(e)) { app } else { Term.call(e.snd.fst, [app, e.snd.snd.tail.head]) }
+			let caller := Term.fn(Term.arity(top), call)
+			if (not(Term.contains(w, Term.body(next))) || not(is_stem(Term.check(w, next, deps)))) { t }
+			else { t(("FoMod", raw_list_set_at(fns, entry, caller) ++ [next], entry)) }
+		}
+	}
+}
+
+raw let rec hypotheses := {w, e} => {
+	let inside := if (Term.children(e).is_nil) { [] } else { concat(map(Term.children(e), hypotheses(w))) }
+	if (Term.calls(w, e)) { [Term.call("ih", e.snd.snd), ...inside] } else { inside }
+}
+
+raw let certify := {index, body} => compose({e} =>
+	reduce({claim, later} => Term.call("seq", [claim, later]), Term.empty, dedup(hypotheses(index, e))), body)
+
+raw let bind := {i, decl} => Reify.bind(i, as(decl.fst, decl.snd))
+
+raw impl Compose {
+	key := {base} => if (is_stem(Compose.synthesize(base))) { "compose" } else { [] }
+	verify := {base, cand} => Compose.synthesize(base) == t(cand)
+
+	entries := {base, cand} => {
+		let (_, fs, entry) := base
+		let (src, post, args, body, _, deps) := bare(base).fst
+		let closed := raw_len(args) == 2
+		let w := raw_len(fs)
+		let next := Term.body(raw_nth(Sharing.install(base, cand).snd.fst, w))
+		let aux := map(deps, {d} => pair(d.fst, Reify.function([], d.fst, d.snd, Term.body(raw_nth(fs, d.fst)))))
+		let env := map(aux, {d} => bind(d.fst, d.snd))
+		let op := Reify.function(env, post, 1, Term.body(raw_nth(fs, post)))
+		let mapped := if (closed) { Reify.function([pair("transform", cir_var("$1"))], src, 2, body) } else { t }
+		let original := if (closed) { pair(param, mapped.snd) } else { Reify.function([], src, 1, body) }
+		let worker := Reify.function(env, w, 1, next)
+		let mapper := pair(single, args.tail.head.snd)
+		let actual := if (closed) { [first, Term.call("map", [])] } else { [first] }
+		let defs := [bind(post, op), bind(src, original), bind(w, worker), Reify.bind("map", mapper.snd), Reify.bind("seq", seq), ...env]
+		let goal := pair(Term.call(post, [Term.call(src, actual)]), Term.call(w, [first]))
+		let law := Reify.equality(defs, 1, goal)
+		let proof := Reify.proof(defs, 1, certify(w, Term.body(raw_nth(cand.snd.fst, w))))
+		let decls := map(aux, {d} => pair("dep" ++ raw_nat_to_str(d.fst), d.snd))
+		let extra := if (closed) { [pair("argument", mapper)] } else { [] }
+		let prefix := decls ++ extra ++ [pair("consumer", op), pair("producer", original),
+			pair("combined", worker), pair("composition", pair(law, proof))]
+		let top := raw_nth(fs, entry)
+		let n := Term.arity(top)
+		let result := Term.body(raw_nth(cand.snd.fst, entry))
+		if (unary(Term.body(top)) && args.head == first && n == 1 && result == goal.snd) { prefix }
+		else {
+			let context := [bind("composed", pair(law, proof)), ...defs]
+			let installed := Reify.equality(context, n, pair(Term.body(top), result))
+			let finish := Reify.lemma(context, n, Term.call("composed", [args.head]))
+			prefix ++ [pair("entry", pair(installed, finish))]
+		}
+	}
+}

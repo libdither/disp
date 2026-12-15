@@ -1,0 +1,16 @@
+open use "../../../lib/surface.disp"
+
+rec glue : {a : List(Nat), b : List(Nat)} -> List(Nat) :=>
+	if (a.is_nil) { b } else { cons(a.head, glue(a.tail, b)) }
+
+rec wrap : {xs : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { [] } else { glue(wrap(xs.tail), [0, xs.head, 1]) }
+
+rec plain : {xs : List(Nat), acc : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { acc } else { plain(xs.tail, cons(xs.head, acc)) }
+
+rec marked : {xs : List(Nat), acc : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { acc } else { cons(1, cons(xs.head, marked(xs.tail, acc))) }
+
+paired : List(Nat) -> Pair(List(Nat), List(Nat)) :=
+	{xs} => pair(plain(wrap(xs), []), marked(wrap(xs), [0]))

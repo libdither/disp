@@ -1,0 +1,14 @@
+open use "../../../lib/surface.disp"
+
+rec duration : {a : Nat, b : Nat} -> Nat :=>
+	if (is_zero(a)) { b } else { succ(duration(nat_pred(a), b)) }
+
+// A ramp with n intervals of decreasing length, n down to one tick.
+rec ramp : {n : Nat} -> Nat :=>
+	if (is_zero(n)) { 0 } else { duration(n, ramp(nat_pred(n))) }
+
+rec coast : {moving : Nat, idle : Nat} -> Nat :=>
+	if (is_zero(moving)) { succ(succ(succ(idle))) } else { succ(coast(nat_pred(moving), idle)) }
+
+rec brake : {moving : Nat, delay : Nat} -> Nat :=>
+	if (is_zero(moving)) { succ(delay) } else { succ(brake(nat_pred(moving), delay)) }

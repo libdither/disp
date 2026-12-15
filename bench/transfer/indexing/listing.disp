@@ -1,0 +1,13 @@
+open use "../../../lib/surface.disp"
+
+rec index_entry : {key : Nat, next : Tree} -> Tree :=>
+	if (is_zero(key)) { t(t(key, t), next) }
+	else { t(t(key, index_entry(nat_pred(key), t)), next) }
+
+rec index_keys : {xs : List(Nat)} -> Tree :=>
+	if (xs.is_nil) { t } else { index_entry(xs.head, index_keys(xs.tail)) }
+
+rec keys : {index : Tree, end : Tree} -> Tree :=>
+	if (is_fork(index)) { t(index.fst.fst, keys(index.snd, end)) } else { end }
+
+listing : List(Nat) -> Tree := {xs} => keys(index_keys(xs), t(t, t))

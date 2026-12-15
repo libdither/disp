@@ -1,0 +1,19 @@
+open use "../../../lib/surface.disp"
+
+rec together : {xs : Tree, rest : Tree} -> Tree :=>
+	if (is_fork(xs)) { t(xs.fst, together(xs.snd, rest)) } else { rest }
+
+rec pages : {parts : Tree} -> Tree :=>
+	if (is_fork(parts)) { together(parts.fst, pages(parts.snd)) } else { t }
+
+rec record_page : {part : Tree, more : Tree} -> Tree :=>
+	if (is_fork(part)) { t(t(part, record_page(part.snd, t)), more) }
+	else { t(t(part, t), more) }
+
+rec report : {parts : Tree} -> Tree :=>
+	if (is_fork(parts)) { record_page(parts.fst, report(parts.snd)) } else { t }
+
+rec details : {rows : Tree, end : Tree} -> Tree :=>
+	if (is_fork(rows)) { t(rows.fst.snd, details(rows.snd, end)) } else { end }
+
+reported : Tree -> Tree := {parts} => t(details(pages(parts), t), details(report(parts), t))

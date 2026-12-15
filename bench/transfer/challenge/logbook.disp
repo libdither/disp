@@ -1,0 +1,14 @@
+open use "../../../lib/surface.disp"
+
+rec combine : {tail : List(List(Nat)), rows : List(List(Nat))} -> List(List(Nat)) :=>
+	if (rows.is_nil) { tail } else { cons(rows.head, combine(tail, rows.tail)) }
+
+rec pages : {batches : List(List(List(Nat))), index : Nat} -> List(List(Nat)) :=>
+	if (batches.is_nil) { [] }
+	else { cons([index], combine(pages(batches.tail, succ(index)), batches.head)) }
+
+rec bind_book : {notes : List(List(Nat)), rows : List(List(Nat))} -> List(List(Nat)) :=>
+	if (rows.is_nil) { cons([], notes) } else { cons(rows.head, bind_book(notes, rows.tail)) }
+
+logbook : {sections : List(List(List(Nat))), start : Nat, appendix : List(List(Nat))} -> List(List(Nat)) :=>
+	bind_book(appendix, pages(sections, start))

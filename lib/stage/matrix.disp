@@ -1,0 +1,20 @@
+// Implicit matrices with a positive quadratic denominator. Coefficients are
+// stored doubled in the order 1, i, j, i², ij, j² so triangles are exact.
+open use "../surface_core.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "matrix_x86.disp"
+
+Matrix := List(Nat)
+PowerMethod := Pair(Matrix, Nat)
+raw matrix := {entry} => entry(pair(1, 0), pair(0, 1))
+raw index_sum := {a, b} => pair(a.fst + b.fst, a.snd + b.snd)
+raw triangular := {x} => [0, x.fst, x.snd, x.fst * x.fst, 2 * x.fst * x.snd, x.snd * x.snd]
+raw linear := {x} => [0, 2 * x.fst, 2 * x.snd, 0, 0, 0]
+raw constant := {n} => [2 * n, 0, 0, 0, 0, 0]
+raw reciprocal := {terms} => reduce(
+	{a, b} => map(zip(a, b), {p} => p.fst + p.snd), [0, 0, 0, 0, 0, 0], terms
+)
+raw largest_singular_value := {a, iterations} => pair(a, iterations)
+raw print_norm := {plan} => lower_power(plan.fst, plan.snd)

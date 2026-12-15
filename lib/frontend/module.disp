@@ -343,13 +343,20 @@ raw let with_fields := {fs, name, art} =>
 raw let open_fields := {fs, name} =>
 	fs_set(fs, 20, st_append(named_fields(fs, name), fs_checked(fs)))
 
+/// Private annotations have a separate local key. Only their indices can cross a module boundary.
+raw let checked_binding := {fs, key} => {
+	let known := st_lookup(fs_checked(fs), key)
+	if (is_stem(known)) { known }
+	else { st_lookup(fs_checked(fs), pair(t(key.fst), key.snd)) }
+}
+
 /// ReadBind and ReadField contain the resolved tree, including any guard replacement.
 raw let rec checked_refs := {fs, deps, edges, uses} =>
 	if (deps.is_nil || fs_checked(fs).is_nil) { pair(edges, uses) }
 	else {
 		let (tag, key) := deps.head
 		let ref :=
-			if (tag == "ReadBind") { st_lookup(fs_checked(fs), key) }
+			if (tag == "ReadBind") { checked_binding(fs, key) }
 			else if (tag == "ReadField") { st_lookup(named_fields(fs, key.fst), key.snd) }
 			else { t }
 		if (not(is_stem(ref))) { checked_refs(fs, deps.tail, edges, uses) }
@@ -376,7 +383,7 @@ raw let rec checked_exports := {facts, exports} =>
 	else {
 		let (key, proof) := facts.head
 		let rest := checked_exports(facts.tail, exports)
-		if (is_fork(key) && is_fork(proof.fst) && st_lookup(exports, key.fst) == t(key.snd)) {
+		if (is_fork(key) && not(is_stem(key.fst)) && is_fork(proof.fst) && st_lookup(exports, key.fst) == t(key.snd)) {
 			cons(facts.head, rest)
 		} else { rest }
 	}
@@ -476,9 +483,10 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_rec_fields, is_
 			let (act_res, new_g_opt) := finish_commit.snd
 			let (act_k, check_v) := act_res
 			let did_bind := act_k != "InstallOnly"
-			let checked := if (did_bind && not(private_binding) && is_stem(ty_opt)) {
+			let checked := if (did_bind && is_stem(ty_opt)) {
+				let name := if (private_binding) { t(nm) } else { nm }
 				let ids := cons(raw_len(fs_pending_verifs(fs)), uses)
-				cons(pair(pair(nm, check_v), pair(t, ids)), fs_checked(fs))
+				cons(pair(pair(name, check_v), pair(t, ids)), fs_checked(fs))
 			} else { fs_checked(fs) }
 
 			let bindings1 := if (did_bind) { cons(pair(nm, check_v), bindings) } else { bindings }

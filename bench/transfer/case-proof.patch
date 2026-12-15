@@ -1,0 +1,320 @@
+--- a/lib/flywheel/derive/cli.disp
++++ b/lib/flywheel/derive/cli.disp
+@@ -15,6 +15,7 @@
+ raw open use raw "certificate.disp"
+ raw open use raw "proof_study.disp"
+ raw open use raw "attempt.disp"
++raw open use raw "case_proof.disp"
+ raw open use raw "../policy.disp"
+ raw open use raw "terms.disp"
+ raw open use raw "observe.disp"
+@@ -121,13 +122,39 @@
+ 		}
+ 	}
+ 
++raw let rec fit_cases := {config, store, phase, specs, seen, acc} =>
++	if (specs.is_nil) { IO.pure(pair(seen, acc)) }
++	else {
++		let (dir, _, deadline) := config
++		target <- load(dir, store.snd, specs.head)
++		let (id, source) := target
++		if (raw_mem(seen, id)) { Archive.fail("duplicate proof study") }
++		else {
++			let phase_mode := if (phase == "train") { "portfolio" } else { "cases" }
++			let policy := (dir, store.fst, phase_mode, pair(seen, CaseProof.examples(acc)))
++			let graph := Expose.program(source.snd.snd)
++			let jobs := Sites.list(graph)
++			solved <- solve((1, deadline, policy), LawStore.active(store.snd), graph, jobs, [], [])
++			let (result, evidence, runs) := solved
++			if (evidence.is_nil || raw_len(evidence) != raw_len(runs) || not(Sites.verify(graph, evidence, result))) {
++				Archive.fail("proof study missing a checked result")
++			} else {
++				let labels := CaseProof.labels(phase, id, graph, evidence)
++				_ <- IO.print(phase ++ " " ++ id ++ proof_stats(concat(map(runs, {r} => SearchResult.attempts(r.snd.snd)))))
++				_ <- IO.gc_tick
++				fit_cases(config, store, phase, specs.tail, [id, ...seen], acc ++ labels)
++			}
++		}
++	}
++
+ raw let replay := {config, store, mode, spec, path} => {
+ 	let (dir, fuel, deadline) := config
+ 	let (state, rows) := store
+ 	start <- Cost.native
+-	guide <- if (mode == "auto" && not(is_zero(fuel))) { ProofGuide.read(dir, store) } else { IO.pure(pair("-", [])) }
+ 	loaded <- load(dir, rows, spec)
+ 	let (id, target) := loaded
++	guide <- if (mode == "cases") { CaseProof.read(dir, store, id) }
++		else if (mode == "auto" && not(is_zero(fuel))) { ProofGuide.read(dir, store) } else { IO.pure(pair("-", [])) }
+ 	let base := target.snd.snd
+ 	let hints := LawStore.active(rows)
+ 	ready <- Cost.native
+@@ -172,8 +199,8 @@
+ 	let info := experiment_set_flag(flags, "--info")
+ 	let learning := not(train.is_nil) && not(val.is_nil) && test.is_nil && path.is_nil && not(info)
+ 	let fitting := mode == "learn"
+-	let requested := methods.is_nil || (raw_len(methods) == 1 && if (learning) { fitting }
+-		else { not(info) && raw_mem(["auto", ...Certificate.strategies], mode) })
++	let requested := methods.is_nil || (raw_len(methods) == 1 && if (learning) { fitting || mode == "learn-cases" }
++		else { not(info) && raw_mem(["auto", ...Certificate.strategies] ++ CaseProof.modes, mode) })
+ 	let apply := train.is_nil && val.is_nil && if (info) { test.is_nil && path.is_nil } else { raw_len(test) == 1 }
+ 	if (experiment_set_flag(flags, "--help")) {
+ 		IO.print(Archive.text([
+@@ -201,6 +228,14 @@
+ 		}
+ 		else if (deadline == U64.max || (learning && U64.is_zero(f))) { Archive.fail("invalid limit") }
+ 		else if (not(learning)) { replay(config, store, mode, test.head, path) }
++		else if (mode == "learn-cases") {
++			if (store.fst == "-" || f != Cost.parse("1")) { Archive.fail("need stored equations and one attempt") }
++			else {
++				fitted <- fit_cases(config, store, "train", train, [], [])
++				checked <- fit_cases(config, store, "validate", val, fitted.fst, fitted.snd)
++				CaseProof.write(dir, store, checked.snd)
++			}
++		}
+ 		else if (fitting) {
+ 			guide <- ProofStudy.run(config, store, train, val)
+ 			report_proofs(dir, store, guide)
+--- a/lib/flywheel/derive/kernel.disp
++++ b/lib/flywheel/derive/kernel.disp
+@@ -43,6 +43,17 @@
+ 	let (_, x, y) := b.snd
+ 	Term.choice(c, chain(dedup(steps(generate, left, x))), chain(dedup(steps(generate, right, y))))
+ }
++
++// Split an inner guard before introducing hypotheses for either arm.
++raw let rec guarded := {generate, a, b} =>
++	if (a.fst != "If") { chain(dedup(generate(a, b))) }
++	else {
++		let (c, left, right) := a.snd
++		let (_, x, y) := b.snd
++		Term.choice(c, guarded(generate, left, x), guarded(generate, right, y))
++	}
++
++raw let claims := {entries} => map(entries, {r} => pair(r.fst, r.snd.fst))
+ 
+ raw let hypothesis := {defs, rule} => {
+ 	let i := Equation.pivot(defs, rule)
+@@ -140,7 +151,7 @@
+ raw impl Derivation {
+ 	/// Prove the discovered law, worker invariant, any needed unit law
+ 	/// and finally equality of the original and the new entry point.
+-	entries := {source, result, key} => if (key == "compose") {
++	using_branches := {source, result, key, separate} => if (key == "compose") {
+ 		Compose.entries(source, result)
+ 	} else if (Observe.is_key(key)) {
+ 		Observe.entries(source, Sharing.install(source, result))
+@@ -166,7 +177,8 @@
+ 		let apply := {e} => map(Equation.instances(defs, rule, e), Term.call("law"))
+ 		let call := Term.call(src, Term.vars(0, n))
+ 		let invariant := pair(Term.call(worker, Term.vars(0, succ(n))), lift(call, state))
+-		let proof := branches({a, b} =>
++		let prove := if (separate) { guarded } else { branches }
++		let proof := prove({a, b} =>
+ 			map(calls(worker, b), Term.call("ih")) ++ apply(lift(a, state)), original, proposed)
+ 		let step := induction(known, succ(n), invariant, proof)
+ 		let aux := decls ++ [pair("equation", law), pair("invariant", step)]
+@@ -186,6 +198,8 @@
+ 		}
+ 	}
+ 
++	entries := {source, result, key} => Derivation.using_branches(source, result, key, false)
++
+ 	shape := {base, cand, key} =>
+ 		if (key == "compose") { Compose.verify(base, cand) }
+ 		else if (Observe.is_key(key)) { Observe.verify(base, cand, key) }
+@@ -202,7 +216,16 @@
+ 
+ 	/// Keep the original checked job, but reconstruct the goal from the selected worker.
+ 	replay := {base, cand, key, job} =>
+-		Derivation.shape(base, cand, key) && Certificate.replay(Derivation.entries(base, cand, key), job)
++		if (not(Derivation.shape(base, cand, key))) { false }
++		else {
++			let expected := Derivation.entries(base, cand, key)
++			if (job.fst == expected) { Certificate.replay(expected, job) }
++			else if (raw_len(key) != 8) { false }
++			else {
++				let alternate := Derivation.using_branches(base, cand, key, true)
++				claims(expected) == claims(alternate) && Certificate.replay(alternate, job)
++			}
++		}
+ 
+ 	verify := {base, cand, key, proofs} =>
+ 		Derivation.shape(base, cand, key) &&
+--- a/lib/flywheel/derive/search.disp
++++ b/lib/flywheel/derive/search.disp
+@@ -21,6 +21,7 @@
+ raw open use raw "guide.disp"
+ raw open use raw "pattern.disp"
+ raw open use raw "attempt.disp"
++raw open use raw "case_proof.disp"
+ raw open use raw "template.disp"
+ raw open use raw "transport.disp"
+ 
+@@ -55,7 +56,9 @@
+ 		// abstraction can evaluate the closed proof before the first read.
+ 		let proposal := if (U64.lt_u(start, deadline)) { key } else { "" }
+ 		a <- if (proposal.is_nil || not(Derivation.shape(base, guess.fst, proposal))) { IO.pure(ProofAttempt.refused) }
+-		else {
++		else if (raw_mem(CaseProof.modes, policy.snd.snd.fst)) {
++			CaseProof.choose(base, guess.fst, proposal, deadline, policy)
++		} else {
+ 			saved <- ProofGuide.lookup(policy, proposal)
+ 			let plan := if (saved.fst != "template") { saved } else {
+ 				let profiles := ProofPattern.profiles(base, guess.fst, proposal)
+--- /dev/null
++++ b/lib/flywheel/derive/case_proof.disp
+@@ -0,0 +1,153 @@
++// Alternative proof terms for one unchanged invariant. Only the method
++// is predicted. Both halves still have to pass the ordinary kernel check.
++raw open use raw "../../prelude.disp"
++raw open use raw "../../list.disp"
++raw open use raw "../../raw_util.disp"
++raw open use raw "../../io.disp"
++raw open use raw "../../wasm/u64.disp"
++raw open use raw "../../search/trial.disp"
++raw open use raw "../archive.disp"
++raw open use raw "../policy.disp"
++raw open use raw "terms.disp"
++raw open use raw "selector.disp"
++raw open use raw "roles.disp"
++raw open use raw "memory.disp"
++raw open use raw "kernel.disp"
++raw open use raw "attempt.disp"
++raw open use raw "sites.disp"
++
++raw let eff_bind := IO.bind
++raw let domain := "case-split-v1"
++raw let pointer := {state} => "branches-" ++ state
++raw let plans := ["full", "split"]
++
++raw let rec below := {e} => [e, ...concat(map(Term.children(e), below))]
++raw let profile := {base} => {
++	let role := Roles.bind(base)
++	if (not(is_stem(role))) { "-" }
++	else {
++		let src := role.fst.fst
++		let fn := raw_nth(base.snd.fst, src)
++		let parts := below(Term.body(fn))
++		let tags := map(parts, pair_fst)
++		let has := {s} => raw_mem(tags, s)
++		let repeated := {s} => any(parts, {e} => e.fst == s && e.snd.fst == s)
++		let tests := [
++			has("Eq"), repeated("Snd"), repeated("Fst"),
++			nat_lt(1, raw_len(filter(parts, {e} => Term.calls(src, e)))),
++			nat_lt(1, Term.arity(fn)), has("Fork"), has("Const"),
++			any(parts, {e} => e.fst == "IsTag" && e.snd.fst == 2),
++			any(parts, {e} => e.fst == "If" && e.snd.fst.fst == "IsTag" && e.snd.fst.snd.snd.fst == "Fst")
++		]
++		cons('f', map(tests, {b} => if (b) { '1' } else { '0' }))
++	}
++}
++
++raw let predict := {rows, feature} => {
++	let found := Selector.select(feature, rows)
++	if (is_stem(found)) { found.fst } else { "full" }
++}
++
++raw let measure := {base, cand, key, deadline, style} => {
++	let entries := Derivation.using_branches(base, cand, key, style == "split")
++	a <- ProofAttempt.measure(deadline, entries, "full", [])
++	IO.pure(ProofAttempt.new(ProofAttempt.job(a), style, 0, ProofAttempt.generate(a), ProofAttempt.check(a), false))
++}
++
++raw let costs := {a, b, chosen} =>
++	ProofAttempt.new(ProofAttempt.job(chosen), ProofAttempt.method(chosen), 0,
++		Cost.add(ProofAttempt.generate(a), ProofAttempt.generate(b)),
++		Cost.add(ProofAttempt.check(a), ProofAttempt.check(b)), true)
++
++raw let proposal := {run, method} => {
++	a <- run(method)
++	if (ProofAttempt.accepted(a)) { Search.accept(U64.of_nat(ProofAttempt.ops(a)), a) }
++	else { Search.reject(a) }
++}
++
++raw let show := {r} => {
++	let (phase, id, feature, winner) := r
++	raw_str_concat([phase, " ", id, " ", feature, " ", winner])
++}
++raw let parse := {s} => {
++	let (phase, tail) := fw_split_first(s, 32, [])
++	let (id, rest) := fw_split_first(tail, 32, [])
++	let (feature, winner) := fw_split_first(rest, 32, [])
++	(phase, id, feature, winner)
++}
++raw let features := {rows} => map(filter(rows, {r} => r.fst == "train"), {r} => r.snd.snd)
++raw let ids := {rows} => map(rows, {r} => r.snd.fst)
++raw let valid := {law_rows, rows} => {
++	let train := features(rows)
++	let validation := filter(rows, {r} => r.fst == "validate")
++	let exclude := ids(validation) ++ LawStore.ids(law_rows)
++	not(train.is_nil) && not(validation.is_nil) &&
++	all(rows, {r} => {
++		let (phase, id, feature, winner) := r
++		Archive.valid_id(id) && feature.head == 'f' && Selector.valid(feature) && raw_mem(plans, winner) &&
++			if (phase == "train") { not(raw_mem(exclude, id)) }
++			else { phase == "validate" && not(raw_mem(LawStore.ids(law_rows), id)) && predict(train, feature) == winner }
++	})
++}
++raw let encode := {state, rows} => Archive.text([state, ...map(rows, show)])
++
++raw impl CaseProof {
++	examples := features
++	modes := ["split", "fallback", "portfolio", "cases"]
++	choose := {base, cand, key, deadline, policy} => {
++		let (_, _, mode, saved) := policy
++		let run := measure(base, cand, key, deadline)
++		if (mode == "cases") { run(predict(saved.snd, profile(base))) }
++		else if (mode == "split") { run("split") }
++		else if (mode == "fallback") {
++			first <- run("full")
++			if (ProofAttempt.accepted(first)) { IO.pure(first) }
++			else {
++				next <- run("split")
++				IO.pure(costs(first, next, next))
++			}
++		} else {
++			let problem := Problem.new({_} => plans, {_} => 0, proposal(run))
++			res <- Search.run(Cost.native, deadline, problem, 2)
++			if (SearchResult.status(res) != "complete") { Archive.fail("proof strategy search expired") }
++			else {
++				let trials := SearchResult.attempts(res)
++				let result := if (Search.won(res)) { Trial.evidence(Search.winner(res)) } else { ProofAttempt.refused }
++				let lengths := map(trials, {r} => Cost.show(Trial.loss(r)))
++				_ <- IO.print(raw_str_concat(["choices ", profile(base), " ", lengths.head, " ", lengths.tail.head, " ", ProofAttempt.method(result)]))
++				IO.pure(costs(Trial.evidence(trials.head), Trial.evidence(trials.tail.head), result))
++			}
++		}
++	}
++
++	rec labels := {phase, id, graph, evidence} =>
++		if (evidence.is_nil) { [] }
++		else {
++			let (slot, key, cand, job) := evidence.head
++			let base := Sites.project(graph, slot)
++			let method := if (job.fst == Derivation.entries(base, cand, key)) { "full" } else { "split" }
++			let rest := CaseProof.labels(phase, id, Sites.plug(graph, slot, cand), evidence.tail)
++			if (Derivation.entries(base, cand, key) == Derivation.using_branches(base, cand, key, true)) { rest }
++			else { [(phase, id, profile(base), method), ...rest] }
++		}
++
++	write := {dir, store, rows} => {
++		let (state, laws) := store
++		if (state == "-" || not(valid(laws, rows))) { Archive.fail("unvalidated proof selector") }
++		else {
++			id <- Archive.put(dir, domain, encode(state, rows))
++			_ <- Archive.switch(Archive.path(dir, pointer(state)), id)
++			IO.print("proof_state=" ++ id)
++		}
++	}
++
++	read := {dir, store, input} => {
++		let (state, laws) := store
++		id <- Archive.pointer(dir, pointer(state))
++		raw_data <- Archive.get(dir, domain, id)
++		let rows := map(Archive.lines(raw_data).tail, parse)
++		if (encode(state, rows) != raw_data || not(valid(laws, rows))) { Archive.fail("invalid proof selector") }
++		else if (raw_mem(ids(rows), input)) { Archive.fail("reused proof-training program") }
++		else { IO.pure(pair(id, pair(ids(rows), features(rows)))) }
++	}
++}

@@ -1,0 +1,7 @@
+open use "../../../lib/surface.disp"
+
+rec snoc : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, snoc(xs.tail, ys)) }
+
+rec reverse : {xs : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { [] } else { snoc(reverse(xs.tail), [xs.head]) }

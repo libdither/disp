@@ -1,0 +1,131 @@
+// A job is (public input, independent admission, private service test).
+// lint-allow-file(require-export-annotation, max-nesting-depth, max-params)
+open use "../../lib/surface.disp"
+open use "../../lib/nat.disp"
+open use "../../lib/search/scorer.disp"
+open use "../../lib/option.disp"
+open use "../../lib/machine.disp"
+open use raw "../../lib/frontend/program.disp"
+
+let rec byte_count := {bytes, n} =>
+	match bytes {
+		Leaf => t(n)
+		Stem(_) => t
+		Fork(x, xs) => if (Nat(x)) { byte_count(xs, succ(n)) } else { t }
+	}
+
+/// The only retained value is a byte string. Never keep a link to the evaluated image.
+let restore := {valid, cap, bytes} => {
+	let n := byte_count(bytes, 0)
+	if (not(is_stem(n)) || not(nat_le(n.fst, cap))) { t }
+	else if let Stem(decoded) = Program.decode_tree(bytes) {
+		let (p, rest) := decoded
+		if (rest.is_nil && valid(p)) { t(pair(p, n.fst)) } else { t }
+	} else { t }
+}
+
+/// An unchanged image already passed this request's load. Charge the comparison either way.
+let replacement := {current, proposed} =>
+	if (current == proposed) { t } else { t(Program.encode_tree(proposed)) }
+
+let rec allowance := {bits} =>
+	if (is_zero(bits)) { 1 } else { Nat.dbl(allowance(nat_pred(bits))) }
+
+// Count each Machine.step once, including the step that returns Done. Same inclusive
+// power-of-two cutoff as Evaluator.machine, without rerunning a prefix to find its end.
+let rec pay := {m, left, taken} =>
+	if (Machine.is_finished(m)) { Some(pair(Machine.unwrap_result(m), taken)) }
+	else if (is_zero(left)) { None }
+	else { pay(Machine.step(m), nat_pred(left), succ(taken)) }
+
+let meter := {bits, f, x} => pay(Machine.start(f, x), allowance(bits), 0)
+
+/// Only the fixed runner builds the continuation. A timeout consumes the whole slice.
+let reference := {log, phase, bits, f, x, next} => {
+	let result := meter(bits, f, x)
+	if (result.fst == "Some") {
+		let (value, steps) := result.snd
+		next([pair(phase, steps), ...log], value)
+	} else { pair([pair(phase, allowance(bits)), ...log], t) }
+}
+
+let rec execute := {charge, log, calls, limit, bits, ticket, next} =>
+	if (calls.is_nil) { next(log) }
+	else if (is_zero(limit)) { pair(log, t) }
+	else {
+		charge(log, "run", bits, calls.head, ticket, {h, pass} =>
+			if (pass == true) { execute(charge, h, calls.tail, nat_pred(limit), bits, ticket, next) }
+			else { pair(h, t) })
+	}
+
+let rec cost := {trace} =>
+	if (trace.is_nil) { Score.ok(0) }
+	else { Score.add(Score.ok(trace.head.snd), cost(trace.tail)) }
+
+let attempt := {charge, limits, base, job, bytes} => {
+	let (cap, storage, solve, check, run, uses) := limits
+	let (valid, apply) := base
+	let (request, admit, calls) := job
+	let load := restore(valid, cap)
+	let finish := {before, reply, log} => {
+		let (current, size) := before
+		let keep := {h, next, n} => pair(h, t((next, reply.fst, size, n)))
+		let commit := {h, next} =>
+			if (is_leaf(next)) { keep(h, bytes, size) }
+			else {
+				charge(h, "reopen", storage, load, next.fst, {last, opened} =>
+					if (is_stem(opened)) { keep(last, next.fst, opened.fst.snd) }
+					else { pair(last, t) })
+			}
+		charge(log, "store", storage, replacement(current), reply.snd, commit)
+	}
+	let deliver := {before, reply, log, ticket} =>
+		if (not(is_stem(ticket)) || calls.is_nil) { pair(log, t) }
+		else { execute(charge, log, calls, uses, run, ticket.fst, finish(before, reply)) }
+	let verify := {before, log, reply} =>
+		if (not(is_fork(reply))) { pair(log, t) }
+		else { charge(log, "check", check, admit, reply.fst, deliver(before, reply)) }
+	charge([], "load", storage, load, bytes, {log, before} =>
+		if (not(is_stem(before))) { pair(log, t) }
+		else { charge(log, "solve", solve, apply, pair(before.fst.fst, request), verify(before.fst)) })
+}
+
+let transact := {charge, limits, base, job, bytes} =>
+	if (is_fork(job) && is_fork(job.snd)) { attempt(charge, limits, base, job, bytes) }
+	else { pair([], t) }
+
+impl Lifetime {
+	measure := meter
+
+	/// Whole-process timing and deadline belong to the native harness. No synthetic step score.
+	native := {limits, base, job, p} => {
+		let call := {log, _phase, _bits, f, x, k} => k(log, f(x))
+		transact(call, limits, base, job, p).snd
+	}
+
+	/// The attempted work remains observable even when the score is infinite.
+	step := {limits, base, job, p} => {
+		let (log, accepted) := transact(reference, limits, base, job, p)
+		let trace := reverse(log)
+		if (is_stem(accepted)) {
+			let (bytes, action, start, end) := accepted.fst
+			(cost(trace), bytes, trace, t((action, start, end)))
+		} else { (Score.inf, p, trace, t) }
+	}
+
+	/// Score, last committed image and chronological receipts. Never supply the suffix to the solver.
+	rec run := {limits, base, jobs, p} =>
+		if (jobs.is_nil) { (Score.ok(0), p, []) }
+		else {
+			let (bill, next, trace, accepted) := Lifetime.step(limits, base, jobs.head, p)
+			let row := pair(trace, accepted)
+			if (Score.is_ok(bill)) {
+				let (later, last, rest) := Lifetime.run(limits, base, jobs.tail, next)
+				(Score.add(bill, later), last, [row, ...rest])
+			} else { (Score.inf, p, [row]) }
+		}
+
+	in_context := {loss, plug, replacement} => loss(plug(replacement))
+	prefer := {loss, incumbent, proposed} =>
+		if (Score.le(loss(incumbent), loss(proposed))) { incumbent } else { proposed }
+}

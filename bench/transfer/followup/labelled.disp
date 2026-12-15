@@ -1,0 +1,12 @@
+open use "../../../lib/surface.disp"
+
+rec prepend_rows : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, prepend_rows(xs.tail, ys)) }
+
+rec revise : {rows : List(List(Nat)), stop : Nat} -> List(Nat) :=>
+	if (rows.is_nil) { [stop] } else { prepend_rows(revise(rows.tail, stop), rows.head) }
+
+rec label_rows : {xs : List(Nat), out : List(List(Nat))} -> List(List(Nat)) :=>
+	if (xs.is_nil) { out } else { cons([xs.head, 0], label_rows(xs.tail, out)) }
+
+labelled : {rows : List(List(Nat)), stop : Nat} -> List(List(Nat)) :=> label_rows(revise(rows, stop), [])

@@ -1,0 +1,15 @@
+open use "../../../lib/surface.disp"
+
+rec attach : {xs : List(Pair(Nat, Nat)), ys : List(Pair(Nat, Nat))} -> List(Pair(Nat, Nat)) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, attach(xs.tail, ys)) }
+
+rec versions : {old : List(Nat), new : List(Nat)} -> List(Pair(Nat, Nat)) :=>
+	if (old.is_nil) { [] } else if (new.is_nil) { [] }
+	else { attach(versions(old.tail, new.tail), [pair(old.head, new.head)]) }
+
+rec edits : {both : List(Pair(Nat, Nat)), out : List(Nat)} -> List(Nat) :=>
+	if (both.is_nil) { out }
+	else { edits(both.tail, if (both.head.fst == both.head.snd) { out } else { cons(both.head.snd, out) }) }
+
+corrections : {prior : List(Nat), latest : List(Nat)} -> List(Nat) :=>
+	edits(versions(prior, latest), [])

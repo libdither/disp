@@ -1,0 +1,32 @@
+open use "../../../lib/surface.disp"
+
+rec join_codes : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, join_codes(xs.tail, ys)) }
+
+rec unpack : {records : List(Pair(Nat, Nat))} -> List(Nat) :=>
+	if (records.is_nil) { [] }
+	else { join_codes(unpack(records.tail), [records.head.fst, records.head.snd]) }
+
+rec events : {history : Tree} -> List(Nat) :=>
+	if (is_fork(history)) { join_codes(events(history.fst), events(history.snd)) }
+	else if (is_stem(history)) { [1, 1] } else { [0] }
+
+rec join_votes : {xs : List(Pair(Nat, Nat)), ys : List(Pair(Nat, Nat))} -> List(Pair(Nat, Nat)) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, join_votes(xs.tail, ys)) }
+
+rec votes : {left : List(Nat), right : List(Nat)} -> List(Pair(Nat, Nat)) :=>
+	if (left.is_nil) { [] } else if (right.is_nil) { [] }
+	else { join_votes(votes(left.tail, right.tail), [pair(left.head, right.head)]) }
+
+rec oldest_first : {blocks : List(List(Nat))} -> List(Nat) :=>
+	if (blocks.is_nil) { [] }
+	else { join_codes(oldest_first(blocks.tail), blocks.head) }
+
+rec arrival_order : {wire : List(Nat), count : Nat} -> List(Nat) :=>
+	if (wire.is_nil) { [] } else if (is_zero(count)) { [] }
+	else { join_codes(arrival_order(wire.tail, nat_pred(count)), [wire.head]) }
+
+rec active_samples : {values : List(Nat), enabled : List(Nat)} -> List(Nat) :=>
+	if (values.is_nil) { [] } else if (enabled.is_nil) { [] }
+	else if (is_zero(enabled.head)) { active_samples(values.tail, enabled.tail) }
+	else { join_codes(active_samples(values.tail, enabled.tail), [values.head]) }

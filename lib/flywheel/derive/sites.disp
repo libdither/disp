@@ -1,0 +1,97 @@
+// Specialize nested producer/consumer calls by proving the rewrite with
+// fresh arguments, including the initial state. Substitution is restricted
+// to the two original calls and preserves left-to-right operand evaluation.
+raw open use raw "../../prelude.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../raw_util.disp"
+raw open use raw "terms.disp"
+raw open use raw "share.disp"
+raw open use raw "observe.disp"
+raw open use raw "compose.disp"
+raw open use raw "roles.disp"
+raw open use raw "kernel.disp"
+
+raw let shape := {e} => {
+	let (tag, post, xs) := e
+	if (tag == "Call" && raw_len(xs) == 2 && xs.head.fst == "Call") { t(pair(post, xs.head.snd.fst)) }
+	else { t }
+}
+
+raw let rec sites := {e} => {
+	let hit := shape(e)
+	let below := if (Term.children(e).is_nil) { [] } else { concat(map(Term.children(e), sites)) }
+	if (is_stem(hit)) { [hit, ...below] } else { below }
+}
+
+raw let rec replace := {slot, worker, e} =>
+	if (Term.children(e).is_nil) { e }
+	else {
+		let mid := Term.rebuild(e, replace(slot, worker))
+		if (shape(mid) != slot) { mid }
+		else {
+			let xs := mid.snd.snd
+			Term.call(worker, xs.head.snd.snd ++ [xs.tail.head])
+		}
+	}
+
+raw impl Sites {
+	/// Derive the universal obligation independently of the code at the call site.
+	project := {base, slot} =>
+		if (not(is_stem(slot))) { base }
+		else {
+			let (_, fns, entry) := base
+			let (post, src) := slot.fst
+			let n := Term.arity(raw_nth(fns, src))
+			let input := Term.call(src, Term.vars(0, n))
+			let fn := Term.fn(succ(n), Term.call(post, [input, Term.var(n)]))
+			("FoMod", raw_list_set_at(fns, entry, fn), entry)
+		}
+
+	nested := {base} => {
+		let (_, fns, entry) := base
+		let body := Term.body(raw_nth(fns, entry))
+		filter(dedup(sites(body)), {slot} => is_stem(Roles.bind(Sites.project(base, slot))))
+	}
+
+	list := {base} => {
+		if (not(Observe.key(base).is_nil) || not(Compose.key(base).is_nil) || is_stem(Roles.bind(base)) || is_stem(Roles.input(base))) { [t] }
+		else {
+			let valid := Sites.nested(base)
+			if (valid.is_nil) { [t] } else { valid }
+		}
+	}
+
+	/// Replacing two calls with one can expose a new consumer. Only
+	/// schedule sites using that fresh worker. Keep previous failures closed.
+	follow := {before, after, pending} => {
+		let fresh := raw_len(before.snd.fst)
+		let available := Sites.nested(after)
+		let remaining := filter(pending, raw_mem(available))
+		remaining ++ filter(available, {s} => s.fst.snd == fresh)
+	}
+
+	plug := {base, slot, result} => {
+		let cand := Sharing.install(base, result)
+		if (not(is_stem(slot))) { cand }
+		else {
+			let (_, fns, entry) := base
+			let fn := raw_nth(fns, entry)
+			let worker := raw_len(fns)
+			let body := replace(slot, worker, Term.body(fn))
+			let caller := ("FoFn", fn.snd.fst, body)
+			let new := raw_nth(cand.snd.fst, worker)
+			("FoMod", raw_list_set_at(fns, entry, caller) ++ [new], entry)
+		}
+	}
+
+	/// Replay all substitutions from the original graph at the installation boundary.
+	rec verify := {base, evidence, graph} =>
+		if (evidence.is_nil) { graph == base }
+		else {
+			let (slot, key, candidate, job) := evidence.head
+			let target := Sites.project(base, slot)
+			(not(is_stem(slot)) || (raw_len(key) == 8 && raw_mem(Sites.nested(base), slot))) &&
+				Derivation.replay(target, candidate, key, job) &&
+				Sites.verify(Sites.plug(base, slot, candidate), evidence.tail, graph)
+		}
+}

@@ -1,0 +1,12 @@
+open use "../../../lib/surface.disp"
+
+rec attach : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, attach(xs.tail, ys)) }
+
+rec backlog : {xs : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { [] } else { attach(backlog(xs.tail), [xs.head, 1]) }
+
+rec label : {xs : List(Nat), end : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { end } else { cons(0, cons(xs.head, label(xs.tail, end))) }
+
+tagged : List(Nat) -> List(Nat) := {xs} => label(backlog(xs), [])

@@ -1,0 +1,14 @@
+open use "../../../lib/surface.disp"
+
+rec branch : {root : Tree, next : Tree} -> Tree :=>
+	if (is_fork(root)) { t(t(root, t(branch(root.snd, t), branch(root.fst, t))), next) }
+	else { t(t(root, t(t)), next) }
+
+rec left_edge : {node : Tree} -> Tree :=>
+	if (is_fork(node)) { branch(node, left_edge(node.fst)) } else { t }
+
+rec upwards : {frames : Tree, path : Tree} -> Tree :=>
+	if (is_fork(frames)) { upwards(frames.snd, t(frames.fst.fst, path)) }
+	else { t(t, path) }
+
+spine : {node : Tree, anchor : Tree} -> Tree :=> upwards(left_edge(node), anchor)

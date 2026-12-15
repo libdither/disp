@@ -98,7 +98,7 @@ raw rec experiment_options := {compiler, args, flags} =>
 		let boolean := raw_mem(["--rollback", "--info", "--help"], key) || (not(compiler) && key == "--recursive")
 		let many := not(compiler) && raw_mem(["--train-target", "--validation-target", "--heldout-target", "--target", "--llm-arg"], key)
 		let single := raw_mem(["--state-dir", "--fuel", "--time-ms", "--expected-uses"], key) ||
-			if (compiler) { key == "--strategy" } else { raw_mem(["--setup-ns", "--llm", "--replay", "--out", "--self-rebuild"], key) }
+			if (compiler) { key == "--strategy" || key == "--workload" } else { raw_mem(["--setup-ns", "--llm", "--replay", "--out", "--self-rebuild"], key) }
 		if (not(boolean || many || single) || (boolean && key != args.head) || (not(boolean) && val.is_nil)) {
 			Archive.fail(raw_append("bad option ", key))
 		} else if (not(many) && is_stem(raw_assoc_lookup(flags, key))) {

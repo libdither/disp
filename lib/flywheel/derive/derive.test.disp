@@ -1,0 +1,107 @@
+open use raw "../../prelude.disp"
+open use raw "../../list.disp"
+open use raw "../../raw_util.disp"
+open use raw "../../wasm/u64.disp"
+open use raw "terms.disp"
+open use raw "grammar.disp"
+open use raw "equation.disp"
+open use raw "roles.disp"
+open use raw "context.disp"
+open use raw "memory.disp"
+open use raw "kernel.disp"
+open use raw "certificate.disp"
+open use raw "transport.disp"
+open use raw "sites.disp"
+
+let x := Term.var(0)
+let y := Term.var(1)
+let h := pair("Fst", x)
+let rest := pair("Snd", x)
+let guard0 := ("IsTag", 0, x)
+let cons2 := Term.fork(h, Term.fork(h, Term.empty))
+let emit := Term.fn(1, Term.choice(guard0, Term.empty, Term.call(1, [Term.call(0, [rest]), cons2])))
+let combine := Term.fn(2, Term.choice(guard0, y, Term.fork(h, Term.call(1, [rest, y]))))
+let base := ("FoMod", [emit, combine], 0)
+let assoc := "oacoaobc"
+let role := Roles.bind(base).fst
+let derived := Context.synthesize(base, role, assoc).fst
+let check := Context.verify(base, derived)
+let worker := raw_nth(derived.snd.fst, 2)
+let damaged := {expr} => Context.module(base, role, expr)
+
+test raw_len(Schema.space(role.snd.fst)) = 192
+test check(assoc) = true
+test check("oacoaoba") = false
+test check("oacoaobc!") = false
+test check("oacoab") = false
+test check("oacooabc") = false
+test check("oacoboca") = false
+test Context.verify(base, damaged(Term.choice(guard0, Term.empty, Term.body(worker).snd.snd.snd)), assoc) = false
+test Context.verify(base, damaged(Term.choice(guard0, y, Term.call(2, [x, y]))), assoc) = false
+test Context.verify(base, ("FoMod", [emit, combine, worker], 0), assoc) = false
+test Context.verify(base, ("FoMod", derived.snd.fst, 1), assoc) = false
+test Context.verify(base, base, assoc) = false
+test Context.verify(base, t, assoc) = false
+
+let broken := Term.fn(2, Term.choice(guard0, y, Term.fork(x, Term.call(1, [rest, y]))))
+let unsafe := Term.fn(2, Term.choice(guard0, y, Term.call(1, [x, y])))
+let other := {fn} => ("FoMod", [emit, fn], 0)
+test is_stem(Roles.bind(other(unsafe))) = false
+test Equation.proved([(1, Term.body(broken))], Schema.equation(role.snd.fst, assoc)) = false
+test Context.verify(other(broken), derived, assoc) = false
+
+let post := Term.fn(2, Term.choice(guard0, y, Term.call(3, [rest, Term.fork(h, y)])))
+let top := Term.fn(1, Term.call(3, [Term.call(0, [x]), Term.empty]))
+let full := ("FoMod", [emit, combine, top, post], 2)
+let pipeline := Roles.bind(full).fst
+let fused := Context.synthesize(full, pipeline, "sacsbsac").fst
+test raw_len(Schema.space(pipeline.snd.fst)) = 216
+test Context.verify(full, fused, "sacsbsac") = true
+test Context.verify(full, fused, "sacsasbc") = false
+test Context.verify(full, fused, assoc) = false
+test Context.verify(full, ("FoMod", raw_list_set_at(fused.snd.fst, 3, broken), 2), "sacsbsac") = false
+
+let example := {phase, id, cost} => (phase, id, "direct", assoc, U64.of_nat(120), U64.of_nat(cost))
+let train := example("train", "a", 60)
+test LawStore.active([train]) = []
+test LawStore.active([example("validate", "b", 101), train]) = []
+test LawStore.active([example("validate", "b", 100), train]) = [pair("direct", assoc)]
+
+let fold := Term.fn(2, Term.choice(guard0, y, Term.call(0, [rest, Term.call(1, [y, h])])))
+let input := ("FoMod", [fold, combine], 0)
+let binding := Roles.input(input).fst
+let composite := "oacoaobcscaoascb"
+let next := Transport.synthesize(input, binding, composite).fst
+test Transport.keys(binding, [pair("direct", assoc)]).head = composite
+test raw_len(Transport.keys(binding, [])) = 386
+test Transport.verify(input, next, composite) = true
+test Transport.verify(input, next, "--------scaoascb") = false
+test Transport.verify(input, next, "oacoobacscaoascb") = false
+test Transport.verify(input, input, composite) = false
+test Transport.valid("sacsbsac") = false
+test Transport.valid("x") = false
+test Equation.same(pair("Const", 1), Term.fork(Term.empty, Term.empty)) = true
+test Equation.same(pair("Const", 1), Term.fork(Term.empty, h)) = false
+test Derivation.verify(base, derived, assoc, []) = false
+
+let item := Term.body(top)
+let caller := Term.fn(1, Term.fork(item, h))
+let pair_program := ("FoMod", [emit, combine, caller, post], 2)
+let slot := t(pair(3, 0))
+let projected := Sites.project(pair_program, slot)
+let candidate := Context.synthesize(projected, Roles.bind(projected).fst, "sacsbsac").fst
+let plugged := Sites.plug(pair_program, slot, candidate)
+test Sites.list(pair_program) = [slot]
+test raw_nth(plugged.snd.fst, 2) = Term.fn(1, Term.fork(Term.call(4, [x, Term.empty]), h))
+test Sites.verify(pair_program, [], plugged) = false
+test Sites.verify(pair_program, [(slot, "sacsbsac", candidate, [])], plugged) = false
+test Sites.verify(base, [], base) = true
+
+// Each worker uses previously proved facts whose own dependencies matter.
+let reuses := {before, after, key} => {
+	let full_proof := Derivation.prove(before, after, key)
+	let sliced := Derivation.prove_with(before, after, key, "direct")
+	is_stem(full_proof) && is_stem(sliced) && Certificate.count(full_proof.fst) == Certificate.count(sliced.fst)
+}
+test reuses(base, derived, assoc) = true
+test reuses(input, next, composite) = true

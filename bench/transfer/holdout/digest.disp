@@ -1,0 +1,16 @@
+open use "../../../lib/surface.disp"
+
+rec cat : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, cat(xs.tail, ys)) }
+
+rec frame : {xs : List(Nat), marker : Nat} -> List(Nat) :=>
+	if (xs.is_nil) { [] } else { cat(frame(xs.tail, marker), [marker, xs.head]) }
+
+rec emit_data : {xs : List(Nat), bytes : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { bytes } else { emit_data(xs.tail, cons(succ(xs.head), bytes)) }
+
+rec width : {xs : List(Nat), n : Nat} -> Nat :=>
+	if (xs.is_nil) { n } else { width(xs.tail, succ(n)) }
+
+digest : {xs : List(Nat), marker : Nat} -> Pair(List(Nat), Nat) :=>
+	pair(emit_data(frame(xs, marker), []), width(frame(xs, marker), 0))

@@ -1,0 +1,17 @@
+open use "../../../lib/surface.disp"
+
+rec merge_text : {left : Tree, right : Tree} -> Tree :=>
+	if (is_fork(left)) { t(left.fst, merge_text(left.snd, right)) } else { right }
+
+rec flatten_rope : {rope : Tree} -> Tree :=>
+	if (is_fork(rope)) { merge_text(flatten_rope(rope.fst), flatten_rope(rope.snd)) }
+	else if (is_stem(rope)) { stem_child(rope) } else { t }
+
+rec count_byte : {text : Tree, state : Pair(Tree, Nat)} -> Pair(Tree, Nat) :=>
+	if (is_fork(text)) {
+		count_byte(text.snd, pair(state.fst,
+			if (text.fst == state.fst) { succ(state.snd) } else { state.snd }))
+	} else { state }
+
+line_breaks : {rope : Tree, line_end : Tree} -> Pair(Tree, Nat) :=>
+	count_byte(flatten_rope(rope), pair(line_end, 0))

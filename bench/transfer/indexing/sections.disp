@@ -1,0 +1,14 @@
+open use "../../../lib/surface.disp"
+
+rec heading : {text : Tree, rest : Tree} -> Tree :=>
+	if (is_fork(text)) { t(t(heading(text.snd, t), text), rest) }
+	else { t(t(t, text), rest) }
+
+rec titles : {sections_in : Tree} -> Tree :=>
+	if (is_fork(sections_in)) { heading(sections_in.fst.fst, titles(sections_in.snd)) }
+	else { t }
+
+rec names : {hs : Tree, end : Tree} -> Tree :=>
+	if (is_leaf(hs)) { end } else { t(hs.fst.snd, names(hs.snd, end)) }
+
+sections : {document : Tree, trailer : Tree} -> Tree :=> names(titles(document), trailer)

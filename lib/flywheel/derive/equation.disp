@@ -1,0 +1,148 @@
+// Check a proposed equation by structural induction on ONE of its holes.
+// Variables 0..2 stand for arbitrary trees. In a constructor case, only
+// the fresh children 3 and 4 are eligible for the induction hypothesis.
+raw open use raw "../../prelude.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../raw_util.disp"
+raw open use raw "terms.disp"
+
+raw let rec bind := {pattern, e, args} => {
+	let (tag, p) := pattern
+	if (not(is_stem(args))) { t }
+	else if (tag == "Var") { t(raw_list_set_at(args.fst, p, e)) }
+	else if (tag != e.fst) { t }
+	else if (tag == "Fork") { bind(p.snd, e.snd.snd, bind(p.fst, e.snd.fst, args)) }
+	else if (tag == "Call" && p.fst == e.snd.fst) {
+		let xs := e.snd.snd
+		bind(p.snd.tail.head, xs.tail.head, bind(p.snd.head, xs.head, args))
+	} else { t }
+}
+
+raw let apply := {rule, allows, e} => {
+	let m := bind(rule.fst, e, t([t, t, t]))
+	if (is_stem(m) && allows(m.fst)) { Term.subst(m.fst, rule.snd) } else { e }
+}
+
+raw let no := pair("Stem", Term.empty)
+raw let truth := {b} => if (b) { Term.empty } else { no }
+raw let literal := {x} => if (is_leaf(x)) { Term.empty } else { pair("Const", x) }
+raw let view := {x} =>
+	if (x.fst != "Const") { x }
+	else if (is_leaf(x.snd)) { Term.empty }
+	else if (is_stem(x.snd)) { pair("Stem", literal(x.snd.fst)) }
+	else { Term.fork(literal(x.snd.fst), literal(x.snd.snd)) }
+
+raw let tag := {x} =>
+	if (x.fst == "Leaf") { 0 } else if (x.fst == "Stem") { 1 }
+	else if (x.fst == "Fork") { 2 } else { 3 }
+
+raw let simplify := {e} => {
+	let (k, p) := e
+	if (k == "Fst" || k == "Snd") {
+		let x := view(p)
+		if (x.fst == "Leaf") { Term.empty }
+		else if (x.fst == "Stem") { x.snd }
+		else if (x.fst == "Fork") { if (k == "Fst") { x.snd.fst } else { x.snd.snd } }
+		else { e }
+	} else if (k == "IsTag" || k == "Not") {
+		let n := tag(view(if (k == "Not") { p } else { p.snd }))
+		if (n == 3) { e } else { truth(if (k == "Not") { n != 0 } else { n == p.fst }) }
+	} else if (k == "Eq") {
+		let left := tag(view(p.fst))
+		let right := tag(view(p.snd))
+		if (p.fst == p.snd) { Term.empty }
+		else if (left != 3 && right != 3 && left != right) { no } else { e }
+	} else if (k == "If") {
+		let n := tag(view(p.fst))
+		if (n == 3) { e } else if (is_zero(n)) { p.snd.fst } else { p.snd.snd }
+	} else { e }
+}
+
+// A literal and the same value built out of constructors can occur on
+// opposite sides of an obligation. Fold closed constructors, never unfold
+// an unbounded constant into a possibly exponential syntax tree.
+raw let rec compact := {e} =>
+	if (e.fst == "Leaf") { pair("Const", t) }
+	else if (Term.children(e).is_nil) { e }
+	else {
+		let mid := Term.rebuild(e, compact)
+		let (tag0, p) := mid
+		if (tag0 == "Fork" && p.fst.fst == "Const" && p.snd.fst == "Const") {
+			pair("Const", pair(p.fst.snd, p.snd.snd))
+		} else if (tag0 == "Stem" && p.fst == "Const") { pair("Const", t(p.snd)) }
+		else { mid }
+	}
+
+// Only unfold a definition when its guard has reduced. Never inspect
+// an untaken recursive branch at a leaf.
+raw let expand := {defs, e} =>
+	if (e.fst != "Call") { simplify(e) }
+	else {
+		let hit := raw_assoc_lookup(defs, e.snd.fst)
+		if (not(is_stem(hit))) { e }
+		else {
+			let (guard_expr, yes, no_branch) := hit.fst.snd
+			let args := e.snd.snd
+			let n := tag(simplify(Term.subst(args, guard_expr)))
+			if (n == 3) { e }
+			else { Term.subst(args, if (n == 0) { yes } else { no_branch }) }
+		}
+	}
+
+raw let rec reduce_term := {defs, rule, allows, fuel, e} =>
+	if (is_zero(fuel)) { e }
+	else {
+		let mid := Term.rebuild(e, reduce_term(defs, rule, allows, nat_pred(fuel)))
+		let next := expand(defs, mid)
+		let result := if (next == mid) { apply(rule, allows, mid) } else { next }
+		if (result == mid) { mid } else { reduce_term(defs, rule, allows, nat_pred(fuel), result) }
+	}
+
+raw let cases := [Term.empty, pair("Stem", Term.var(3)), Term.fork(Term.var(3), Term.var(4))]
+
+raw let prove_with := {prepare, defs, rule, pivot} =>
+	all(cases, {instance} => {
+		let children := Term.children(instance)
+		let args := raw_list_set_at(Term.vars(0, 3), pivot, instance)
+		let ih := {bindings} => raw_mem(children, raw_nth(bindings, pivot))
+		let normal := {expr} => reduce_term(defs, rule, ih, 32, prepare(Term.subst(args, expr)))
+		let a := normal(rule.fst)
+		let b := normal(rule.snd)
+		a == b || Term.factor(a) == Term.factor(b)
+	})
+
+raw let prove := prove_with({e} => e)
+
+// Candidate hints for the kernel proof. The kernel checks the resulting
+// equality independently, including all recursive lemma applications.
+raw let rec uses := {rule, fuel, e} => {
+	let m := bind(rule.fst, e, t([t, t, t]))
+	if (is_zero(fuel)) { [] }
+	else if (is_stem(m)) { [m.fst, ...uses(rule, nat_pred(fuel), Term.subst(m.fst, rule.snd))] }
+	else { concat(map(Term.children(e), uses(rule, nat_pred(fuel)))) }
+}
+
+raw impl Equation {
+	compute := {defs} => reduce_term(defs, pair(Term.empty, Term.empty), {_} => false, 16)
+	same := {a, b} => a == b || compact(a) == compact(b)
+
+	/// The supporting equation must already have been proved for these definitions.
+	supported := {defs, rule, pivot, lemma} => {
+		let prepare := reduce_term(defs, lemma, {_} => true, 32)
+		rule.fst != rule.snd && prove_with(prepare, defs, rule, pivot)
+	}
+
+	match_args := {rule, e} => bind(rule.fst, e, t([t, t, t]))
+
+	instances := {defs, rule, e} => {
+		let exposed := reduce_term(defs, rule, {_} => false, 32, e)
+		uses(rule, 24, exposed)
+	}
+
+	pivot := {defs, rule} =>
+		if (prove(defs, rule, 0)) { 0 } else if (prove(defs, rule, 1)) { 1 } else { 2 }
+
+	/// Rules are linear, range-restricted patterns from Schema.space.
+	proved := {defs, rule} => rule.fst != rule.snd && any([0, 1, 2], prove(defs, rule))
+	normalize := {defs, rule} => reduce_term(defs, rule, {_} => true, 48)
+}

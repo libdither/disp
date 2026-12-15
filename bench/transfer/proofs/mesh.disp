@@ -1,0 +1,10 @@
+open use "../../../lib/surface.disp"
+open use "common.disp"
+
+rec zip_back : {a : List(Nat), b : List(Nat)} -> List(Nat) :=>
+	if (a.is_nil) { [] }
+	else if (b.is_nil) { [] }
+	else { together(zip_back(a.tail, b.tail), [b.head, a.head]) }
+
+mesh : {a : List(Nat), b : List(Nat)} -> List(Nat) :=>
+	unwind(zip_back(a, b), [])

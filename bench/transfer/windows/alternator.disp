@@ -1,0 +1,8 @@
+open use "../../../lib/surface.disp"
+open use "clock.disp"
+
+rec full_steps : {ticks : Nat, bit : Bool} -> Bool :=>
+	if (is_zero(ticks)) { bit } else if (is_zero(nat_pred(ticks))) { bit }
+	else { full_steps(nat_pred(nat_pred(ticks)), not(bit)) }
+
+alternator : {n : Nat, idle : Nat, start : Bool} -> Bool :=> full_steps(coast(ramp(n), idle), start)

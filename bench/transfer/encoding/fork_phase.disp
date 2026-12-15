@@ -1,0 +1,14 @@
+open use "../../../lib/surface.disp"
+open use "fork.disp"
+
+rec differences : {a : List(Nat), b : List(Nat)} -> Tree :=>
+	if (a.is_nil) { t } else if (b.is_nil) { t }
+	else if (a.head == b.head) { differences(a.tail, b.tail) }
+	else { then_ticks(differences(a.tail, b.tail), t(t, t)) }
+
+rec rotate : {steps : Tree, state : Tree} -> Tree :=>
+	if (is_fork(steps)) { rotate(steps.fst, if (is_leaf(state)) { t(t) } else if (is_stem(state)) { t(t, t) } else { t }) }
+	else { state }
+
+fork_phase : {first : List(Nat), second : List(Nat), start : Tree} -> Tree :=>
+	rotate(differences(first, second), start)

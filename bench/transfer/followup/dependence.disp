@@ -1,0 +1,7 @@
+open use "../../../lib/surface.disp"
+
+rec both : {xs : List(Nat), state : Pair(Nat, Nat)} -> Pair(Nat, Nat) :=>
+	if (xs.is_nil) { state }
+	else { both(xs.tail, pair(succ(state.snd), xs.head)) }
+
+dependence : List(Nat) -> Nat := {xs} => both(xs, pair(0, 1)).fst

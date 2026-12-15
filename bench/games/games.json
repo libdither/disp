@@ -1,0 +1,174 @@
+{
+  "binarytrees": {
+    "small": 10,
+    "full": 21,
+    "stdout": {
+      "small": "b7f92c56b5d8aeb0a4d698842d1d87a57b4909865c3c84e5e10313e16663c3cb",
+      "full": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1"
+    },
+    "gcc": {
+      "entry": "binarytrees-gcc-2",
+      "sha256": "634ee9a5c4b637e22f29c9f09f7ac7ea0479cbf22c649abfe3266d603633abbe"
+    },
+    "rust": {
+      "entry": "binarytrees-rust-5",
+      "sha256": "fa543ffd0409c90174d96d3cc237ac1ff84affaceef9f215553e953755ef33c4"
+    }
+  },
+  "fannkuchredux": {
+    "small": 7,
+    "full": 12,
+    "stdout": {
+      "small": "2dc0a3cd4a547ba69389f97f3b447bd4d487fe6216c3cacd2f9bf8c908dc127f",
+      "full": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20"
+    },
+    "gcc": {
+      "entry": "fannkuchredux-gcc-6",
+      "sha256": "fafc8ae4e36084bc299fc3e12bd8eda63fd792523e3e6513404c285ced19531a"
+    },
+    "rust": {
+      "entry": "fannkuchredux-rust-6",
+      "sha256": "b0fac82457e18fea7bd8b64dddb8a0d5266d4f5d84201a3b3970973c96349a38"
+    }
+  },
+  "fasta": {
+    "small": 1000,
+    "full": 25000000,
+    "stdout": {
+      "small": "62d1e8d0df7938d2aefda9a37887e0389231ea72c099c29a51afb6edca1bdc73",
+      "full": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa"
+    },
+    "gcc": {
+      "entry": "fasta-gcc-3",
+      "sha256": "a89c67f651edf26c654efc072961475873e664ae9bf4a8b33274feb57288042f"
+    },
+    "rust": {
+      "entry": "fasta-rust-7",
+      "sha256": "20fe129fdda92dff4e951ac49236713d99e89cdfa0afaa596321886ca8e15ca2"
+    }
+  },
+  "knucleotide": {
+    "small": null,
+    "full": null,
+    "stdout": {
+      "small": "baa63c46addb89c63e68ea0055952847fbccf450e89997b2b62234c90e66f500",
+      "full": "f8c042fe770dda8f870b967605ea40ca2e353f2bdf92e89a327209dd31d445c7"
+    },
+    "stdin": {
+      "small": 1000,
+      "full": 25000000
+    },
+    "gcc": {
+      "entry": "knucleotide-gcc-1",
+      "sha256": "25e2d15a0c436f814254ede1bc87342428f28636f6168634db88b63243a15105"
+    },
+    "rust": {
+      "entry": "knucleotide-rust-7",
+      "sha256": "47548a02d18bbc68734b0ef2145e3bd89523f15fa779682031ddbd462dbf7851"
+    }
+  },
+  "mandelbrot": {
+    "small": 200,
+    "full": 16000,
+    "stdout": {
+      "small": "97610473750700638fc63d13cfa49d339b67c18e7f26b3f9c9acb61e746472d5",
+      "full": "609262469ee6a0262ccd03932e557f745c9e7b997ad17835a02a0232a64807be"
+    },
+    "gcc": {
+      "entry": "mandelbrot-gcc-6",
+      "sha256": "91767195424b085705140ab7535f417d64cdcc810e110d68d0da32d31ecf7937"
+    },
+    "rust": {
+      "entry": "mandelbrot-rust-4",
+      "sha256": "5d7cbf0a4536913670781be454d9fc95817e7f09cacd7082186b176bab08830c"
+    }
+  },
+  "nbody": {
+    "small": 1000,
+    "full": 50000000,
+    "stdout": {
+      "small": "76de83d6d51a74f82828547423f516e7815cfe8cfea6290a2831aa173f806de7",
+      "full": "3e6c9ef9d26cfe312a4cd8e1b81b3f671b88fbce84de543e8c23c206a942504d"
+    },
+    "gcc": {
+      "entry": "nbody-gcc-9",
+      "sha256": "013b1ecf11578b07523dbf82509ded1f8d70a3ee51165d375d36097e2c5475ed"
+    },
+    "rust": {
+      "entry": "nbody-rust-9",
+      "sha256": "f6da9c5ef7e2b2f65f0bf29b55d19b62f4f8ac44f2abd78fc41da19ad086346d"
+    }
+  },
+  "pidigits": {
+    "small": 30,
+    "full": 10000,
+    "stdout": {
+      "small": "dbf95cc20ad23ff1a385d30436f0c63b5ae7f41bb1003cf204f5e4888b74a39c",
+      "full": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c"
+    },
+    "gcc": {
+      "entry": "pidigits-gcc-2",
+      "sha256": "0371afc1c531d64ff6b4b132f5d8b39599f8d406d3d3e2d01b879adae67d3969"
+    },
+    "rust": {
+      "entry": "pidigits-rust-4",
+      "sha256": "fb6b33b1bf74612f8ce78d19e70f10f41650b02b72e4c73d2cb0480508fbef65"
+    }
+  },
+  "regexredux": {
+    "small": null,
+    "full": null,
+    "stdout": {
+      "small": "9f417691b946e86f2a86df4340c17f8b5c7bd5f977df525072c66c89b8a656f1",
+      "full": "a37e6da1d43b332d5c0f4fc25b76090e9095d4c97c25f1a7186385e87706e4af"
+    },
+    "stdin": {
+      "small": 1000,
+      "full": 5000000
+    },
+    "gcc": {
+      "entry": "regexredux-gcc-5",
+      "sha256": "297865dbe9b65218f5fbcc5324d63b015109a1c40d57a505a692644f19f4c1d4"
+    },
+    "rust": {
+      "entry": "regexredux-rust-7",
+      "sha256": "7120a448ec8b1b6a9ef0fe6576e66a2a4f40527a41a2679c4d0c3f374819dd67"
+    }
+  },
+  "revcomp": {
+    "small": null,
+    "full": null,
+    "stdout": {
+      "small": "549dcdcc7df2685145e6cbdfd682469bd9c12ff1beec93c270f8ba447acd4855",
+      "full": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e"
+    },
+    "stdin": {
+      "small": 1000,
+      "full": 25000000
+    },
+    "gcc": {
+      "entry": "revcomp-gcc-7",
+      "sha256": "6ff6501615e67420633de326afb554a325371f00a8768544caf0d25722a511f9"
+    },
+    "rust": {
+      "entry": "revcomp-rust-1",
+      "sha256": "4c2f8d1f74334d85f16d72cb03075b9888633183d1b82e9cdbb4eed2c805ec2f"
+    }
+  },
+  "spectralnorm": {
+    "small": 100,
+    "full": 5500,
+    "stdout": {
+      "small": "a95e11fa07f7b196ef488e73f67afbbbc16cf6a2c6de5f8d54ea49821fe604e6",
+      "full": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb"
+    },
+    "gcc": {
+      "entry": "spectralnorm-gcc-6",
+      "sha256": "8de0459b5b79a5bc7cffd2d62d84501cb9dfc2ced2b4584151d3db10f6a5d938"
+    },
+    "rust": {
+      "entry": "spectralnorm-rust-6",
+      "sha256": "fd81731399d95833a369c0c0dbabc3e82467a2146e6a0175161ed23423dee1f4"
+    }
+  }
+}

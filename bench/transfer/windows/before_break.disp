@@ -1,0 +1,10 @@
+open use "../../../lib/surface.disp"
+open use "queue.disp"
+
+rec uninterrupted : {ids : List(Nat), working : Bool} -> Bool :=>
+	if (ids.is_nil) { working }
+	else if (ids.head == 3) { working }
+	else { uninterrupted(ids.tail, not(working)) }
+
+before_break : {jobs : List(Nat), extra : List(Nat), start : Bool} -> Bool :=>
+	uninterrupted(overtime(turns(jobs), extra), start)

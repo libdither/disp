@@ -1,0 +1,64 @@
+open use "../../../lib/surface.disp"
+open use "../../../lib/list.disp"
+
+// Write out the List(Nat) instance of append and concat for the source checker.
+rec append_readings : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, append_readings(xs.tail, ys)) }
+
+rec concat_readings : {rows : List(List(Nat))} -> List(Nat) :=>
+	if (rows.is_nil) { [] } else { append_readings(rows.head, concat_readings(rows.tail)) }
+
+rec close_rows : {events : List(Nat), trail : List(Nat)} -> List(Nat) :=>
+	if (events.is_nil) { [0, ...trail] } else { [events.head, ...close_rows(events.tail, trail)] }
+
+rec add_checksum : {events : List(Nat), checksum : List(Nat)} -> List(Nat) :=>
+	if (events.is_nil) { [1, 1, ...checksum] } else { [events.head, ...add_checksum(events.tail, checksum)] }
+
+rec last_nonzero : {items : List(Nat), latest : Nat} -> Nat :=>
+	if (items.is_nil) { latest }
+	else { last_nonzero(items.tail, if (is_zero(items.head)) { latest } else { items.head }) }
+
+rec printable : {items : List(Nat), tail : List(Nat)} -> List(Nat) :=>
+	if (items.is_nil) { tail }
+	else { [succ(items.head), ...printable(items.tail, tail)] }
+
+rec join_wire : {left : Tree, right : Tree} -> Tree :=>
+	if (is_leaf(left)) { right } else { pair(left.fst, join_wire(left.snd, right)) }
+
+// A router has a packet, a direction and two subtrees. Read just the selected path.
+rec wire : {net : Tree} -> Tree :=>
+	if (is_leaf(net)) { t }
+	else if (is_leaf(net.fst.snd)) { join_wire(net.fst.fst, wire(net.snd.fst)) }
+	else { join_wire(net.fst.fst, wire(net.snd.snd)) }
+
+rec seal_packet : {bits : Tree, check : Tree} -> Tree :=>
+	if (is_leaf(bits)) { pair(t(t), check) } else { pair(bits.fst, seal_packet(bits.snd, check)) }
+
+rec close_packet : {bits : Tree, pad : Tree} -> Tree :=>
+	if (is_leaf(bits)) { pair(t, pad) } else { pair(bits.fst, close_packet(bits.snd, pad)) }
+
+rec high_bits : {bits : Tree, n : Nat} -> Nat :=>
+	if (is_leaf(bits)) { n }
+	else { high_bits(bits.snd, if (is_leaf(bits.fst)) { n } else { succ(n) }) }
+
+rec encode_bits : {bits : Tree, pad : Tree} -> Tree :=>
+	if (is_leaf(bits)) { pad } else { pair(t(bits.fst), encode_bits(bits.snd, pad)) }
+
+rec plus_bytes : {left : Nat, right : Nat} -> Nat :=>
+	if (is_zero(left)) { right } else { succ(plus_bytes(nat_pred(left), right)) }
+
+rec payload : {sizes : List(Pair(Nat, Nat))} -> Nat :=>
+	if (sizes.is_nil) { 0 }
+	else { plus_bytes(sizes.head.fst, plus_bytes(sizes.head.snd, payload(sizes.tail))) }
+
+rec include_index : {body : Nat, index : Nat} -> Nat :=>
+	if (is_zero(body)) { succ(succ(index)) } else { succ(include_index(nat_pred(body), index)) }
+
+rec include_crc : {body : Nat, crc : Nat} -> Nat :=>
+	if (is_zero(body)) { succ(crc) } else { succ(include_crc(nat_pred(body), crc)) }
+
+rec parity_bit : {size : Nat, odd : Bool} -> Bool :=>
+	if (is_zero(size)) { odd } else { parity_bit(nat_pred(size), not(odd)) }
+
+rec free_cells : {size : Nat, tail : List(Tree)} -> List(Tree) :=>
+	if (is_zero(size)) { tail } else { [t, ...free_cells(nat_pred(size), tail)] }

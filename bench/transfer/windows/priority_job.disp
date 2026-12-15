@@ -1,0 +1,11 @@
+open use "../../../lib/surface.disp"
+open use "queue.disp"
+
+rec urgent : {ids : List(Nat), fallback : Nat} -> Nat :=>
+	if (ids.is_nil) { fallback }
+	else if (ids.head == 1) { 1 }
+	else if (ids.head == 2) { 2 }
+	else { urgent(ids.tail, fallback) }
+
+priority_job : {jobs : List(Nat), extra : List(Nat), fallback : Nat} -> Nat :=>
+	urgent(overtime(turns(jobs), extra), fallback)

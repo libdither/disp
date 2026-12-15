@@ -1,0 +1,14 @@
+open use "../../../lib/surface.disp"
+
+rec join_samples : {a : List(Nat), b : List(Nat)} -> List(Nat) :=>
+	if (a.is_nil) { b } else { cons(a.head, join_samples(a.tail, b)) }
+
+rec stream : {groups : List(List(Nat))} -> List(Nat) :=>
+	if (groups.is_nil) { [] } else { join_samples(groups.head, stream(groups.tail)) }
+
+rec take_count : {xs : List(Nat), count : Nat} -> Nat :=>
+	if (xs.is_nil) { count }
+	else if (is_zero(xs.head)) { count }
+	else { take_count(xs.tail, succ(count)) }
+
+stop_at_gap : {groups : List(List(Nat)), offset : Nat} -> Nat :=> take_count(stream(groups), offset)

@@ -1,0 +1,29 @@
+open use "../../../lib/surface.disp"
+
+rec separate : {left : Tree, right : Tree} -> Tree :=>
+	if (is_fork(left)) { t(left.fst, separate(left.snd, right)) } else { t(t(t(t)), right) }
+
+rec options : {tree : Tree} -> Tree :=>
+	if (is_fork(tree)) { separate(options(tree.fst), options(tree.snd)) } else { t(tree, t) }
+
+rec rewind : {items : Tree, tail : Tree} -> Tree :=>
+	if (is_fork(items)) { rewind(items.snd, t(items.fst, tail)) } else { t(t(t(t)), tail) }
+
+rec fork_at : {node : Tree, tail : Tree} -> Tree :=>
+	if (is_fork(node)) { t(t(node, t(fork_at(node.fst, t), fork_at(node.snd, t))), tail) }
+	else { t(t(node, t), tail) }
+
+rec route : {tree : Tree, turns : Tree} -> Tree :=>
+	if (is_fork(tree)) {
+		if (is_leaf(turns.fst)) { fork_at(tree, route(tree.fst, turns.snd)) }
+		else { fork_at(tree, route(tree.snd, turns.snd)) }
+	} else { t }
+
+rec upward : {path : Tree, end : Tree} -> Tree :=>
+	if (is_fork(path)) { upward(path.snd, t(path.fst.fst, end)) } else { t(t, end) }
+
+rec branching : {nodes : Tree} -> Tree :=>
+	if (is_fork(nodes)) { t(is_fork(nodes.fst.fst), branching(nodes.snd)) } else { t }
+
+decisions : {tree : Tree, turns : Tree} -> Tree :=>
+	t(rewind(options(tree), t), branching(upward(route(tree, turns), t)))
