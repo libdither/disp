@@ -1,0 +1,110 @@
+--- a/forest/after_breaks.disp
++++ b/forest/after_breaks.disp
+@@ -7,11 +7,11 @@
+ 		else { spaces(text.snd) }
+ 	} else { t }
+ 
+-rec backtrack : {suffix : Tree, plans : Tree} -> Tree :=>
+-	if (is_fork(plans)) { backtrack(t(plans.fst.fst, suffix), plans.snd) } else { suffix }
++rec backtrack : {plans : Tree, suffix : Tree} -> Tree :=>
++	if (is_fork(plans)) { backtrack(plans.snd, t(plans.fst.fst, suffix)) } else { suffix }
+ 
+ rec after_space : {rows : Tree} -> Tree :=>
+ 	if (is_fork(rows)) { t(rows.fst.snd.fst, after_space(rows.snd)) } else { t }
+ 
+ after_breaks : Tree -> Tree := {text} =>
+-	after_space(backtrack(t, spaces(text)))
++	after_space(backtrack(spaces(text), t))
+--- a/forest/itinerary.disp
++++ b/forest/itinerary.disp
+@@ -1,13 +1,18 @@
+ open use "../../../lib/surface.disp"
+ open use "alternatives.disp"
+ 
+-rec visited : {left : Nat, moves : Tree} -> Tree :=>
++rec possible : {left : Nat} -> Tree :=>
+ 	if (is_zero(left)) { t }
+-	else if (is_leaf(moves.fst)) { routes(left, visited(nat_pred(left), moves.snd)) }
+-	else { routes(left, visited(nat_pred(nat_pred(nat_pred(left))), moves.snd)) }
++	else { routes(left, possible(nat_pred(left))) }
+ 
+ rec remaining : {options : Tree, tail : Tree} -> Tree :=>
+ 	if (is_fork(options)) { t(options.fst.snd, remaining(options.snd, tail)) } else { tail }
+ 
++rec follow : {distances : Tree, moves : Tree} -> Tree :=>
++	if (is_fork(distances)) {
++		if (is_leaf(moves.fst)) { t(distances.fst, follow(distances.snd, moves.snd)) }
++		else { t(distances.fst, follow(distances.snd.snd.snd, moves.snd)) }
++	} else { t(t, t) }
++
+ itinerary : {moves : Tree, distance : Nat} -> Tree :=>
+-	remaining(visited(distance, moves), t(t, t))
++	follow(remaining(possible(distance), t), moves)
+--- a/forest/vote_changes.disp
++++ b/forest/vote_changes.disp
+@@ -7,10 +7,10 @@
+ 		else { ballots(agenda, changes(agenda.fst)) }
+ 	} else { t }
+ 
+-rec positions : {end : Tree, nodes : Tree} -> Tree :=>
+-	if (is_fork(nodes)) { t(nodes.fst.fst, positions(end, nodes.snd)) } else { end }
++rec positions : {nodes : Tree, end : Tree} -> Tree :=>
++	if (is_fork(nodes)) { t(nodes.fst.fst, positions(nodes.snd, end)) } else { end }
+ 
+ rec report : {entries : Tree} -> Tree :=>
+ 	if (is_fork(entries)) { t(t(entries.fst.fst.snd, entries.fst.snd), report(entries.snd)) } else { t }
+ 
+-vote_changes : Tree -> Tree := {agenda} => report(positions(t, changes(agenda)))
++vote_changes : Tree -> Tree := {agenda} => report(positions(changes(agenda), t))
+--- a/forest/two_ahead.disp
++++ b/forest/two_ahead.disp
+@@ -4,7 +4,13 @@
+ rec each_token : {text : Tree} -> Tree :=>
+ 	if (is_fork(text)) { token_plans(text, each_token(text.snd)) } else { t }
+ 
+-rec long_next : {plans : Tree, tail : Tree} -> Tree :=>
+-	if (is_fork(plans)) { t(plans.fst.snd.snd.fst.fst.fst, long_next(plans.snd, tail)) } else { tail }
++rec long_moves : {plans : Tree, tail : Tree} -> Tree :=>
++	if (is_fork(plans)) { t(plans.fst.snd.fst, long_moves(plans.snd, tail)) } else { tail }
+ 
+-two_ahead : Tree -> Tree := {text} => long_next(each_token(text), t)
++rec next_words : {moves : Tree} -> Tree :=>
++	if (is_fork(moves)) { t(moves.fst.fst.fst, next_words(moves.snd)) } else { t }
++
++rec initials : {words : Tree} -> Tree :=>
++	if (is_fork(words)) { t(words.fst.fst, initials(words.snd)) } else { t }
++
++two_ahead : Tree -> Tree := {text} => initials(next_words(long_moves(each_token(text), t)))
+--- a/forest/can_skip.disp
++++ b/forest/can_skip.disp
+@@ -5,7 +5,10 @@
+ 	if (is_zero(left)) { t } else { routes(left, departures(nat_pred(left))) }
+ 
+ rec decisions : {trips : Tree, result : Tree} -> Tree :=>
+-	if (is_fork(trips)) { decisions(trips.snd, t(is_fork(trips.fst.fst.snd.fst.snd), result)) }
++	if (is_fork(trips)) { decisions(trips.snd, t(trips.fst.fst.fst, result)) }
+ 	else { result }
+ 
+-can_skip : Nat -> Tree := {distance} => decisions(departures(distance), t)
++rec more : {moves : Tree} -> Tree :=>
++	if (is_fork(moves)) { t(is_fork(moves.fst.fst.snd), more(moves.snd)) } else { t }
++
++can_skip : Nat -> Tree := {distance} => more(decisions(departures(distance), t))
+--- a/forest/alternatives.disp
++++ b/forest/alternatives.disp
+@@ -4,13 +4,13 @@
+ // A token consumes one symbol or, if there are two left, two symbols.
+ rec token_plans : {text : Tree, more : Tree} -> Tree :=>
+ 	if (is_fork(text)) {
+-		t(t(text, t(token_plans(text.snd, t), if (is_fork(text.snd)) { token_plans(text.snd.snd, t) } else { t })), more)
++		t(t(text, t(if (is_fork(text.snd)) { token_plans(text.snd.snd, t) } else { t }, token_plans(text.snd, t))), more)
+ 	} else { t(t(text, t), more) }
+ 
+ // A trip ends on reaching or passing the destination. Moves have length one or three.
+ rec routes : {left : Nat, others : Tree} -> Tree :=>
+ 	if (is_zero(left)) { t(t(t, left), others) }
+-	else { t(t(t(routes(nat_pred(left), t), routes(nat_pred(nat_pred(nat_pred(left))), t)), left), others) }
++	else { t(t(t(routes(nat_pred(nat_pred(nat_pred(left))), t), routes(nat_pred(left), t)), left), others) }
+ 
+ // Questions are stored newest first in the right field. Each answer adds its bit after the next decision.
+ rec ballots : {pending : Tree, answers : Tree} -> Tree :=>

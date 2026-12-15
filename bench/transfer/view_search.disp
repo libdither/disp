@@ -1,0 +1,243 @@
+// Experimental extra native entries in a private compiler. The same Search
+// interpreter judges the choices and their paired whole-command trials.
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/raw_util.disp"
+raw open use raw "../../lib/io.disp"
+raw open use raw "../../lib/wasm/u64.disp"
+raw open use raw "../../lib/search/trial.disp"
+raw open use raw "../../lib/frontend/cli.disp"
+raw open use raw "../../lib/flywheel/archive.disp"
+raw open use raw "../../lib/flywheel/generation.disp"
+raw open use raw "../../lib/flywheel/elf_audit.disp"
+
+raw let eff_bind := IO.bind
+raw let myself := "/proc/self/exe"
+raw let total := {names} => raw_len(cli_view_names(true)) + raw_len(names)
+raw let tool := {dir, name} => Archive.path(dir, "tool-" ++ name)
+raw let show := Cost.show
+raw let log := {items} => IO.print(raw_str_concat(items))
+raw let domain := "trial-compiler-views-1"
+
+// The default tool bundle's additional emitters and validators. The
+// unoptimized emitter is already in the parent and builds every new entry.
+raw let choices := ["x86_emit_fo_mod_opt", "x86_emit_fo_mod_memo",
+	"x86_verify_opt_emit", "x86_verify_opt_emit_memo"]
+
+raw let timed := {exe, args} => {
+	before <- Cost.native
+	result <- IO.exec(exe, args, "")
+	after <- Cost.native
+	if (result.fst != "Ok") { Archive.fail("cannot run compiler") }
+	else { IO.pure(pair(Cost.elapsed(before, after), result.snd)) }
+}
+
+raw let execute := {exe, args} => {
+	result <- timed(exe, args)
+	let (dt, code, out, err) := result
+	if (not(is_zero(code)) || not(err.is_nil)) { Archive.fail(raw_str_concat([args.head, " failed ", out, err])) }
+	else { IO.pure(pair(dt, out)) }
+}
+
+raw let confirm := {path, expected} => {
+	hash <- image_digest(path)
+	if (hash != expected) { Archive.fail("compiler hash changed") } else { IO.pure(t) }
+}
+
+raw let work := {dir, spec, flags} => {
+	let out := Archive.path(dir, "program")
+	let args := ["--recursive", "--derive", "--fuel=10", "--target=" ++ spec,
+		"--state-dir=" ++ Archive.path(dir, "equations"), "--out=" ++ out]
+	pair(out, flags ++ args)
+}
+
+raw let build := {config, spec, profiled} => {
+	let (dir, exe, hash, names) := config
+	let counts := Archive.path(dir, "events")
+	let flags := if (profiled) { ["view-profile", counts] } else { ["opt"] }
+	let (out, args) := work(dir, spec, flags)
+	_ <- confirm(exe, hash)
+	_ <- IO.remove(out)
+	_ <- if (profiled) { IO.remove(counts) } else { IO.pure(t) }
+	result <- execute(exe, args)
+	id <- image_digest(out)
+	if (not(profiled)) { IO.pure((result.fst, id, [])) }
+	else {
+		rows <- image_profile(counts, total(names))
+		if (any(rows.tail, {r} => not(U64.is_zero(r.snd.snd.snd)))) {
+			Archive.fail("native trap")
+		} else { IO.pure((result.fst, id, raw_rev(rows.tail))) }
+	}
+}
+
+raw let measure := {config, spec, expected} => {
+	step <- build(config, spec, false)
+	if (step.snd.fst != expected) { Archive.fail("program bytes changed") }
+	else { IO.pure(step.fst) }
+}
+
+raw let pairs := {a, b, spec, id} =>
+	Problem.new({_} => [false, true, false, true, false], {_} => 0, {swap} => {
+		x <- measure(if (swap) { b } else { a }, spec, id)
+		y <- measure(if (swap) { a } else { b }, spec, id)
+		let values := if (swap) { pair(y, x) } else { pair(x, y) }
+		Search.accept(values.snd, values)
+	})
+
+raw let score := {name, spec, id, result} => {
+	let times := map(SearchResult.attempts(result), Trial.evidence)
+	let saving := generation_gain(times)
+	let samples := map(times, {p} => raw_str_concat([" ", show(p.fst), "/", show(p.snd)]))
+	_ <- log(["measure ", name, " ", spec, " ", id, " ", show(saving), raw_str_concat(samples)])
+	IO.pure(saving)
+}
+
+raw let profile := {child, spec, name, expected} => {
+	sample <- build(child, spec, true)
+	let (_, id, counts) := sample
+	let (n, cycles, _, _) := counts.head
+	_ <- log(["profile ", name, " ", spec, " ", show(n), " ", show(cycles), " ", id])
+	if (id != expected) { Archive.fail("profile parity failed") }
+	else { IO.pure(not(U64.is_zero(n))) }
+}
+
+raw let try_view := {parent, spec, expected, name} => {
+	let (dir, _, _, prior) := parent
+	let file := tool(dir, name)
+	let names := prior ++ [name]
+	_ <- IO.remove(file)
+	created <- timed(myself, ["build-view", file, ...names])
+	let (dt, code, out, err) := created
+	if (not(is_zero(code))) {
+		_ <- log(["unavailable ", name, " ", show(dt), " ", err])
+		Search.reject("build")
+	} else {
+		hash <- image_digest(file)
+		_ <- log(["candidate ", name, " ", show(dt), " ", hash])
+		let child := (dir, file, hash, names)
+		used <- profile(child, spec, name, expected)
+		if (not(used)) { Search.reject("unused") }
+		else {
+			Search.ask(pairs(parent, child, spec, expected), {result} => {
+				gain <- score(name, spec, expected, result)
+				if (U64.is_zero(gain)) { Search.reject("no gain") }
+				else { Search.accept(U64.sub(U64.max, gain), child) }
+			})
+		}
+	}
+}
+
+raw let equal_suite := {child, files} => {
+	let args := ["test", ...files]
+	a <- execute(myself, args)
+	b <- execute(child, args)
+	if (a.snd != b.snd) { Archive.fail("proof test output mismatch") }
+	else { log(["tests ", files.head, " ", show(a.fst), " ", show(b.fst)]) }
+}
+
+raw let rebuild := {exe, dir, names, hash} => {
+	let replay := Archive.path(dir, "reproduction")
+	_ <- IO.remove(replay)
+	result <- execute(exe, ["build-view", replay, ...names])
+	_ <- confirm(replay, hash)
+	_ <- Archive.check(IO.remove(replay), "cannot remove proof replay")
+	log(["same ", hash, " ", show(result.fst)])
+}
+
+raw let validate := {parent, child, name, spec} => {
+	before <- build(parent, spec, true)
+	let id := before.snd.fst
+	used <- profile(child, spec, name, id)
+	if (not(used)) { IO.pure(U64.zero) }
+	else {
+		res <- Search.run(Cost.native, U64.max, pairs(parent, child, spec, id), 5)
+		if (not(Search.won(res))) { Archive.fail("incomplete validation") }
+		else { score(name, spec, id, res) }
+	}
+}
+
+raw let store := {child, previous} => {
+	let (dir, _, hash, names) := child
+	let text := Archive.text([previous, hash, ...names])
+	id <- Archive.put(dir, domain, text)
+	_ <- Archive.switch(Archive.path(dir, "chosen"), id)
+	log(["saved ", id, " ", hash])
+}
+
+raw let valid := {names} =>
+	names == dedup(names) && all(names, raw_mem(choices))
+
+raw let read := {dir, id} => {
+	data <- Archive.get(dir, domain, id)
+	let rows := Archive.lines(data)
+	let (parent, hash, names) := rows
+	if (not(Archive.valid_id(hash)) || names.is_nil || not(valid(names)) ||
+		(parent != "-" && not(Archive.valid_id(parent))) || Archive.text(rows) != data) {
+		Archive.fail("invalid view selection")
+	} else { IO.pure(pair(hash, names)) }
+}
+
+raw let attempt := {start, parent, previous, problems, uses} => {
+	let (train, first, second, _) := problems
+	let (dir, _, old, active) := parent
+	let candidates := filter(choices, {name} => not(raw_mem(active, name)))
+	control <- build(parent, train, true)
+	let expected := control.snd.fst
+	_ <- log(["base ", old, " ", expected, " ", show(uses)])
+	let search := Problem.new({_} => candidates, {_} => 0, try_view(parent, train, expected))
+	result <- Search.run(Cost.native, U64.max, search, raw_nat_mul(6, raw_len(candidates)))
+	if (SearchResult.status(result) != "complete") { Archive.fail("incomplete trial") }
+	else if (not(Search.won(result))) {
+		end <- Cost.native
+		log(["retained ", old, " ", show(Cost.elapsed(start, end))])
+	} else {
+		let selected := Search.winner(result)
+		let name := Trial.candidate(selected)
+		let child := Trial.evidence(selected)
+		let (_, file, hash, names) := child
+		_ <- log(["selected ", name, " ", hash])
+		_ <- confirm(file, hash)
+		_ <- rebuild(file, dir, names, hash)
+		_ <- equal_suite(file, ["core/kernel.test.disp", "core/power_kernels.test.disp"])
+		a <- validate(parent, child, name, first)
+		b <- validate(parent, child, name, second)
+		_ <- confirm(file, hash)
+		_ <- confirm(myself, old)
+		end <- Cost.native
+		let cost := Cost.elapsed(start, end)
+		_ <- log(["validation ", show(cost), " ", show(a), " ", show(b)])
+		if (not(generation_pays(cost, uses, a, b))) { log(["retained ", old, " ", show(cost)]) }
+		else { store(child, previous) }
+	}
+}
+
+raw let learn := {argv} => {
+	start <- Cost.native
+	let (dir, forecast, specs) := argv
+	let uses := Cost.parse(forecast)
+	if (raw_len(specs) != 3 || raw_len(dedup(specs)) != 3 || uses == U64.max || U64.is_zero(uses)) {
+		Archive.fail("expected a directory, forecast, training target and two validation targets")
+	} else {
+		_ <- Archive.acquire(dir)
+		hash <- image_digest(myself)
+		id <- Archive.pointer(dir, "chosen")
+		last <- if (id == "-") { IO.pure(pair(hash, [])) } else { read(dir, id) }
+		if (last.fst != hash) { Archive.fail("wrong compiler for this generation") }
+		else {
+			_ <- image_table(myself, total(last.snd))
+			attempt(start, (dir, myself, hash, last.snd), id, specs, uses)
+		}
+	}
+}
+
+raw view_search := {argv} =>
+	if (argv.head == "build-view") {
+		if (argv.tail.is_nil || not(valid(argv.tail.tail))) { Archive.fail("invalid view list") }
+		else { dispatch_pack(argv.tail.head, argv.tail.tail) }
+	} else if (argv.head == "test-view") {
+		let dir := argv.tail.head
+		_ <- Archive.acquire(dir)
+		id <- Archive.pointer(dir, "chosen")
+		saved <- read(dir, id)
+		rebuild(myself, dir, saved.snd, saved.fst)
+	} else { learn(argv.tail) }
