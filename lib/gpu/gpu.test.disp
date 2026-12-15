@@ -1,0 +1,807 @@
+// Unit and integration tests for `lib/gpu/` (F32/U32 math, IR validation, SIMT eval, optimizer, SPIR-V).
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+open use raw "../wasm/u64.disp"
+open use raw "f32.disp"
+open use raw "ir.disp"
+open use raw "eval.disp"
+open use raw "opt.disp"
+open use raw "spirv.disp"
+open use raw "surface.disp"
+
+let u := U64.of_nat
+let mk_i32_neg1 := u32_word(65535, 65535)   // 0xFFFFFFFF (-1s)
+let mk_i32_neg8 := u32_word(65535, 65528)   // 0xFFFFFFF8 (-8s)
+let mk_i32_min  := u32_word(32768, 0)       // 0x80000000
+let mk_f32_zero := U64.zero                 // +0.0f
+let mk_f32_nzero := u32_word(32768, 0)      // -0.0f
+let mk_f32_one  := u32_word(16256, 0)       // 1.0f (0x3F800000)
+let mk_f32_two  := u32_word(16384, 0)       // 2.0f (0x40000000)
+let mk_f32_qnan := u32_word(32704, 0)       // 0x7FC00000
+let mk_f32_sub1 := u32_word(0, 1)           // smallest positive subnormal 2^-149
+
+// ---- 1. Canonical U32 integer arithmetic, shifts & signed/unsigned comparisons
+
+test u32_add(u32_word(65535, 65535), u(2)) = u(1)
+test u32_sub(u(1), u(3)) = u32_word(65535, 65534)
+test u32_shl(u(1), u(35)) = u(8)
+test u32_shr_u(mk_i32_min, u(1)) = u32_word(16384, 0)
+test u32_ashr_i32(mk_i32_neg8, u(2)) = u32_word(65535, 65534)
+test i32_lt_s(mk_i32_neg1, u(1)) = true
+test u32_lt_u(mk_i32_neg1, u(1)) = false
+
+// ---- 2. IEEE-754 F32 exact operations & decimal parsing
+
+test f32_parse("0.0") = mk_f32_zero
+test f32_parse("-0.0") = mk_f32_nzero
+test f32_parse("1.0") = mk_f32_one
+test f32_parse("2.5") = u32_word(16416, 0)       // 0x40200000
+test f32_parse("-0.25") = u32_word(48768, 0)    // 0xBE800000
+test f32_parse("10000000000000000000") = u32_word(24330, 50979)       // 0x5F0AC723
+test f32_parse("1000000000000000000e-50") = u32_word(2639, 45343)     // 0x0A4FB11F
+test f32_parse("1.000000178813934326171875") = u32_word(16256, 2)    // 0x3F800002 (ties-to-even)
+test f32_parse("1x2") = mk_f32_qnan
+test f32_parse("") = mk_f32_qnan
+test f32_parse("1.2.3") = mk_f32_qnan
+test f32_parse("1e") = mk_f32_qnan
+
+// Round-2 & Round-3 F32 exact midpoint, positive-exponent, and compensating exponent regressions
+test f32_parse("2.3283068528723305234962026588618755340576171875E-10") = u32_word(12160, 2) // 0x2f800002
+test f32_parse("2.101947696487225606385594374934874196920392912814773657635602425834686624028790902229957282543182373046875e-45") = u32_word(0, 2) // 3 * 2^-150 -> 0x00000002
+test f32_parse("7.00649232162408535461864791644958065640130970938257885878534141944895541342930300743319094181060791015625e-46") = mk_f32_zero // exact 2^-150 -> even 0
+test f32_parse("7.0064923216240853546186479164495806564013097093825788587853414194489554134293030074331909418106079101562500000000001e-46") = mk_f32_sub1 // > 2^-150 -> 0x00000001
+test f32_parse("999999999e13") = u32_word(25607, 34424)              // 0x64078678
+test f32_parse("9999999990000000000000") = u32_word(25607, 34424)    // scientific == plain decimal
+test f32_parse("1073741823e13") = u32_word(25617, 34023)             // 0x641184e7
+test f32_parse("999999999e26") = u32_word(31130, 4876)               // 0x799a130c
+test f32_parse("1073741823e26") = u32_word(31141, 28582)             // 0x79a56fa6
+test f32_parse("1152921504606846975e13") = u32_word(29457, 34023)    // 0x731184e7
+test f32_rcp(u32_word(16158, 60411)) = u32_word(16334, 12417)        // 1 / 0x3f1eebfb == 0x3fce3081
+let rec rep_ascii := {n, ch, acc} => if (is_zero(n)) { acc } else { rep_ascii(nat_pred(n), ch, [ch, ...acc]) }
+let comp_dec := [48, 46, ...raw_append(rep_ascii(9999, 48, []), [49, 101, 49, 48, 48, 48, 48])]
+test f32_parse(comp_dec) = mk_f32_one
+
+test f32_add(mk_f32_one, mk_f32_two) = u32_word(16448, 0) // 3.0f
+test f32_sub(mk_f32_zero, mk_f32_zero) = mk_f32_zero
+test f32_add(mk_f32_nzero, mk_f32_nzero) = mk_f32_nzero
+test f32_add(mk_f32_sub1, mk_f32_sub1) = u32_word(0, 2)
+
+// Single-rounding FMA vs two-step mul+add cancellation test: (1 + 2^-23)^2 - (1 + 2^-22) == 2^-46
+let one_plus_eps := u32_word(16256, 1)           // 1 + 2^-23
+let neg_one_plus_2eps := u32_word(49024, 2)      // -(1 + 2^-22)
+test f32_fma(one_plus_eps, one_plus_eps, neg_one_plus_2eps) = u32_word(10368, 0) // 2^-46 (0x28800000)
+test f32_add(f32_mul(one_plus_eps, one_plus_eps), neg_one_plus_2eps) = mk_f32_zero
+
+test f32_sqrt(u32_word(16512, 0)) = mk_f32_two   // sqrt(4.0) = 2.0
+test f32_sqrt(mk_f32_nzero) = mk_f32_nzero       // sqrt(-0.0) = -0.0
+test f32_rcp(mk_f32_two) = u32_word(16128, 0)    // 0.5f
+test f32_min(mk_f32_one, mk_f32_qnan) = mk_f32_one
+test f32_max(mk_f32_qnan, mk_f32_two) = mk_f32_two
+test f32_min(mk_f32_nzero, mk_f32_zero) = mk_f32_nzero
+test f32_eq(mk_f32_nzero, mk_f32_zero) = true
+test f32_lt(mk_f32_qnan, mk_f32_one) = false
+test f32_from_i32(mk_i32_neg8) = u32_word(49408, 0) // -8.0f
+test f32_to_i32(u32_word(49408, 0)) = mk_i32_neg8
+test f32_to_u32(f32_parse("42.75")) = u(42)
+
+// ---- 3. Kernel validation (`gpu_validate_kernel`)
+
+let k_valid_vadd := g_kernel(3, 1, 0, 0, 4, 1, [
+	g_when(GCmpOp.LtU32, g_gid_x, g_arg(0),
+		g_store(2, g_gid_x, g_add(g_load(0, g_gid_x), g_load(1, g_gid_x)))
+	)
+])
+test gpu_validate_kernel(k_valid_vadd) = true
+test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 0, 1, [g_barrier])) = false
+test gpu_validate_kernel(g_kernel(1, 0, 0, 6, 1, 1, [])) = false
+test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 2, 1, [g_when(GCmpOp.EqU32, g_lid_x, g_u32(0), g_barrier)])) = false
+test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [g_store(0, g_u32(0), g_lds_load(g_u32(0)))])) = false
+test gpu_validate_kernel(g_kernel(1, 0, 1, 0, 1, 1, [g_for(0, g_u32(0), g_u32(2), 0, g_store(0, g_var(0), g_u32(1)))])) = false
+test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [g_store(1, g_u32(0), g_u32(0))])) = false
+test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [g_store(0, g_u32(0), pair("Invalid", t))])) = false
+test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [g_store(0, g_u32(0), GExpr.Bin(GCmpOp.EqU32, g_u32(0), g_u32(1)))])) = false
+test gpu_validate_kernel(g_kernel(1, 0, 1, 0, 1, 1, [g_set(false, g_u32(0))])) = false
+test gpu_validate_kernel(g_kernel(0, 0, 1, 0, 2, 1, [g_set(0, g_lid_x), g_while(GCmpOp.LtU32, g_var(0), g_u32(1), g_seq([g_set(0, g_u32(1)), g_barrier]))])) = false
+test gpu_validate_kernel(g_kernel(0, 0, 1, 0, 2, 1, [g_for(0, g_u32(0), g_lid_x, 1, g_barrier)])) = false
+// Static misaligned / OOB LDS checks and forged constructor payload rejection
+test gpu_validate_kernel(g_kernel(1, 0, 0, 4, 1, 1, [g_store(0, g_u32(0), g_lds_load(g_u32(1)))])) = false
+test gpu_validate_kernel(g_kernel(1, 0, 0, 4, 1, 1, [g_lds_store(g_u32(4), g_u32(0))])) = false
+test gpu_validate_kernel(g_kernel(1, 0, 0, 4, 1, 1, [g_store(0, g_u32(0), g_lds_load(g_u32(0)))])) = true
+test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [pair(GStmt.Barrier.fst, 1)])) = false
+test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [g_store(0, pair(GExpr.GlobalIdX.fst, 1), g_u32(0))])) = false
+test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [g_store(0, g_u32(0), GExpr.Bin(pair(GBinOp.AddU32.fst, 1), g_u32(0), g_u32(1)))])) = false
+test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [g_store(0, g_u32(0), GExpr.Un(pair(GUnOp.RcpF32.fst, 1), g_u32(0)))])) = false
+test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [g_when(pair(GCmpOp.LtU32.fst, 1), g_u32(0), g_u32(1), g_seq([]))])) = false
+
+// ---- 4. SIMT evaluator (`eval.disp`)
+
+test g_eval(k_valid_vadd, 1, 1, [[u(10), u(20), u(30), u(40)], [u(1), u(2), u(3), u(4)], [u(0), u(0), u(0), u(0)]], [u(3)], 8) =
+	GStatus.Done([[u(10), u(20), u(30), u(40)], [u(1), u(2), u(3), u(4)], [u(11), u(22), u(33), u(0)]])
+
+// Divergent If/Else + inactive-lane OOB isolation
+let k_div_oob := g_kernel(2, 0, 0, 0, 2, 1, [
+	g_if(GCmpOp.LtU32, g_lid_x, g_u32(1),
+		g_store(1, g_lid_x, g_load(0, g_lid_x)),
+		g_store(1, g_lid_x, g_u32(77))
+	)
+])
+test g_eval(k_div_oob, 1, 1, [[u(55)], [u(0), u(0)]], [], 8) =
+	GStatus.Done([[u(55)], [u(55), u(77)]])
+
+// LDS + Barrier + uniform While reduction + AtomicAdd
+let k_reduce := g_kernel(2, 1, 2, 16, 4, 1, [
+	g_set(0, g_u32(0)),
+	g_when(GCmpOp.LtU32, g_gid_x, g_arg(0), g_set(0, g_load(0, g_gid_x))),
+	g_lds_store(g_mul(g_lid_x, g_u32(4)), g_var(0)),
+	g_barrier,
+	g_set(1, g_u32(2)),
+	g_while(GCmpOp.GtU32, g_var(1), g_u32(0), g_seq([
+		g_when(GCmpOp.LtU32, g_lid_x, g_var(1),
+			g_lds_store(
+				g_mul(g_lid_x, g_u32(4)),
+				g_add(g_lds_load(g_mul(g_lid_x, g_u32(4))), g_lds_load(g_mul(g_add(g_lid_x, g_var(1)), g_u32(4))))
+			)
+		),
+		g_barrier,
+		g_set(1, g_shr(g_var(1), g_u32(1)))
+	])),
+	g_when(GCmpOp.EqU32, g_lid_x, g_u32(0), g_atomic_add(1, g_u32(0), g_lds_load(g_u32(0))))
+])
+test gpu_validate_kernel(k_reduce) = true
+test g_eval(k_reduce, 2, 1, [[u(1), u(2), u(3), u(4), u(5), u(6)], [u(0)]], [u(6)], 32) =
+	GStatus.Done([[u(1), u(2), u(3), u(4), u(5), u(6)], [u(21)]])
+
+// 2D dispatch + Fuel exhaustion check
+let k_2d := g_kernel(1, 1, 0, 0, 2, 2, [
+	g_store(0, g_add(g_mul(g_gid_y, g_arg(0)), g_gid_x), g_add(g_mul(g_wg_y, g_u32(10)), g_lid_x))
+])
+test g_eval(k_2d, 1, 1, [[u(0), u(0), u(0), u(0)]], [u(2)], 8) =
+	GStatus.Done([[u(0), u(1), u(0), u(1)]])
+
+let k_inf := g_kernel(1, 0, 0, 0, 1, 1, [g_while(GCmpOp.EqU32, g_u32(1), g_u32(1), g_seq([]))])
+test g_eval(k_inf, 1, 1, [[u(0)]], [], 3) = GStatus.Fuel
+let k_dead_while := g_kernel(1, 0, 0, 0, 1, 1, [g_while(GCmpOp.EqU32, g_u32(0), g_u32(1), g_seq([]))])
+test g_eval(k_dead_while, 1, 1, [[u(0)]], [], 0) = GStatus.Done([[u(0)]])
+let k_loop2 := g_kernel(1, 0, 1, 0, 1, 1, [
+	g_for(0, g_u32(0), g_u32(2), 1, g_seq([])),
+	g_store(0, g_u32(0), g_var(0))
+])
+test g_eval(k_loop2, 1, 1, [[u(0)]], [], 2) = GStatus.Done([[u(2)]])
+test g_eval(k_loop2, 1, 1, [[u(0)]], [], 1) = GStatus.Fuel
+let high_u64 := U64.bit_or(U64.shl(u(1), u(32)), u(5))
+let pow2_32 := U64.shl(u(1), u(32))
+let k_ident := g_kernel(1, 1, 0, 0, 1, 1, [g_store(0, g_u32(0), g_add(g_arg(0), g_u32(0)))])
+test g_eval(k_ident, 1, 1, [[u(0)]], [high_u64], 1) = GStatus.Done([[u(5)]])
+test g_eval(g_compile(k_ident), 1, 1, [[u(0)]], [high_u64], 1) = GStatus.Done([[u(5)]])
+test gpu_load(k_ident)(GAlu.concrete, 1, 1, [[u(0)]], [pow2_32], 1) = GStatus.Done([[u(0)]])
+test gpu_load(g_compile(k_ident))(GAlu.concrete, 1, 1, [[u(0)]], [pow2_32], 1) = GStatus.Done([[u(0)]])
+test gpu_load_wg(k_ident)(GAlu.concrete, 0, 0, [[u(0)]], [pow2_32], 1) = GStatus.Done([[u(0)]])
+test gpu_load_wg(g_compile(k_ident))(GAlu.concrete, 0, 0, [[u(0)]], [pow2_32], 1) = GStatus.Done([[u(0)]])
+
+// Uniform inactive-branch barriers and conditional barriers in both branches
+let k_untaken_barrier := g_kernel(1, 0, 0, 0, 2, 1, [
+	g_when(GCmpOp.EqU32, g_u32(0), g_u32(1), g_barrier),
+	g_store(0, g_lid_x, g_lid_x)
+])
+test g_eval(k_untaken_barrier, 1, 1, [[u(9), u(9)]], [], 2) = GStatus.Done([[u(0), u(1)]])
+test g_eval(g_compile(k_untaken_barrier), 1, 1, [[u(9), u(9)]], [], 2) = GStatus.Done([[u(0), u(1)]])
+let k_both_barrier := g_kernel(1, 1, 0, 0, 2, 1, [
+	g_if(GCmpOp.EqU32, g_arg(0), g_u32(1), g_barrier, g_barrier),
+	g_store(0, g_lid_x, g_arg(0))
+])
+test g_eval(k_both_barrier, 1, 1, [[u(9), u(9)]], [u(0)], 2) = GStatus.Done([[u(0), u(0)]])
+test g_eval(k_both_barrier, 1, 1, [[u(9), u(9)]], [u(1)], 2) = GStatus.Done([[u(1), u(1)]])
+
+// ---- 5. Optimizer (`opt.disp`)
+
+let k_opt_u32 := g_kernel(2, 0, 1, 0, 1, 1, [
+	g_set(0, g_add(g_load(0, g_u32(0)), g_u32(0))),
+	g_when(GCmpOp.EqU32, g_u32(0), g_u32(1), g_store(1, g_u32(0), g_u32(99))),
+	g_store(1, g_u32(0), g_xor(g_or(g_var(0), g_u32(0)), g_u32(0)))
+])
+test g_compile(k_opt_u32) = g_kernel(2, 0, 1, 0, 1, 1, [
+	g_set(0, g_load(0, g_u32(0))),
+	g_store(1, g_u32(0), g_var(0))
+])
+
+// Never drops impure `Load * 0` or unsound F32 `+ 0.0`
+let k_preserve := g_kernel(2, 0, 0, 0, 1, 1, [
+	g_store(1, g_u32(0), g_add(g_mul(g_load(0, g_u32(99)), g_u32(0)), g_fadd(g_load(0, g_u32(0)), g_f32("0.0"))))
+])
+test g_compile(k_preserve) = GKernel.new(2, 0, 0, 0, 1, 1,
+	g_store(1, g_u32(0), g_add(g_mul(g_load(0, g_u32(99)), g_u32(0)), g_fadd(g_load(0, g_u32(0)), g_f32("0.0"))))
+)
+
+let k_bad_dead := g_kernel(1, 0, 0, 0, 1, 1, [g_when(GCmpOp.EqU32, g_u32(0), g_u32(1), g_store(5, g_u32(0), g_u32(1)))])
+test g_eval(g_compile(k_bad_dead), 1, 1, [[u(0)]], [], 1) = GStatus.InvalidKernel
+test g_compile_spirv(k_bad_dead) = []
+
+// Constant folding must never turn a valid dynamic LDS offset into a statically invalid constant
+let k_opt_lds_dyn := g_kernel(1, 1, 0, 4, 2, 1, [
+	g_when(GCmpOp.EqU32, g_arg(0), g_u32(1), g_store(0, g_lid_x, g_lds_load(g_add(g_u32(2), g_u32(2))))),
+	g_when(GCmpOp.EqU32, g_arg(0), g_u32(2), g_lds_store(g_add(g_u32(0), g_u32(1)), g_u32(7)))
+])
+let k_opt_lds_res := g_compile(k_opt_lds_dyn)
+test gpu_validate_kernel(k_opt_lds_res) = true
+test g_eval(k_opt_lds_res, 1, 1, [[u(42), u(42)]], [u(0)], 4) = GStatus.Done([[u(42), u(42)]])
+test g_eval(k_opt_lds_res, 1, 1, [[u(42), u(42)]], [u(1)], 4) = GStatus.OOB
+test g_eval(k_opt_lds_res, 1, 1, [[u(42), u(42)]], [u(2)], 4) = GStatus.OOB
+test spirv_validate_words(gpu_emit_spirv_words(k_opt_lds_res)) = true
+
+// Standalone `gpu_opt_expr` and `gpu_opt_stmt` preserve dynamic LDS offsets whose folding creates a constant
+test gpu_validate_kernel(g_kernel(1, 0, 0, 4, 2, 1, [
+	g_store(0, g_lid_x, gpu_opt_expr(g_lds_load(g_add(g_u32(2), g_u32(2))))),
+	gpu_opt_stmt(g_lds_store(g_add(g_u32(2), g_u32(2)), g_u32(9)))
+])) = true
+
+let k_fma_src := g_kernel(2, 0, 0, 0, 1, 1, [
+	g_store(1, g_u32(0), g_fadd(g_load(0, g_u32(0)), g_fmul(g_load(0, g_u32(1)), g_f32("2.0"))))
+])
+test gpu_opt_fma_kernel(k_fma_src) = GKernel.new(2, 0, 0, 0, 1, 1,
+	g_store(1, g_u32(0), g_fma(g_load(0, g_u32(1)), g_f32("2.0"), g_load(0, g_u32(0))))
+)
+let k_fma_right := g_kernel(1, 2, 0, 0, 1, 1, [
+	g_store(0, g_u32(0), g_fadd(g_fsub(g_arg(0), g_arg(1)), g_fmul(g_arg(1), g_arg(0))))
+])
+test gpu_opt_fma_kernel(k_fma_right) = GKernel.new(1, 2, 0, 0, 1, 1,
+	g_store(0, g_u32(0), g_fma(g_arg(1), g_arg(0), g_fsub(g_arg(0), g_arg(1))))
+)
+
+// ---- 6. SPIR-V 1.3 binary emitter & validator (`spirv.disp`)
+
+let k_saxpy := g_kernel(2, 2, 0, 0, 64, 1, [
+	g_when(GCmpOp.LtU32, g_gid_x, g_arg(0),
+		g_store(1, g_gid_x, g_fma(g_arg(1), g_load(0, g_gid_x), g_load(1, g_gid_x)))
+	)
+])
+
+let k_matmul := g_kernel(3, 1, 2, 0, 8, 8, [
+	g_set(0, g_f32("0.0")),
+	g_for(1, g_u32(0), g_arg(0), 1,
+		g_set(0, g_fma(
+			g_load(0, g_add(g_mul(g_gid_y, g_arg(0)), g_var(1))),
+			g_load(1, g_add(g_mul(g_var(1), g_arg(0)), g_gid_x)),
+			g_var(0)
+		))
+	),
+	g_store(2, g_add(g_mul(g_gid_y, g_arg(0)), g_gid_x), g_var(0))
+])
+
+let k_mandel := g_kernel(1, 2, 1, 0, 8, 8, [
+	g_set(0, g_u32(0)),
+	g_while(GCmpOp.LtU32, g_var(0), g_arg(1),
+		g_set(0, g_add(g_var(0), g_u32(1)))
+	),
+	g_store(0, g_add(g_mul(g_gid_y, g_arg(0)), g_gid_x), g_var(0))
+])
+
+test spirv_validate_words(gpu_emit_spirv_words(k_valid_vadd)) = true
+test spirv_validate_words(gpu_emit_spirv_words(k_div_oob)) = true
+test spirv_validate_words(gpu_emit_spirv_words(k_reduce)) = true
+test spirv_validate_words(gpu_emit_spirv_words(k_saxpy)) = true
+test spirv_validate_words(gpu_emit_spirv_words(k_matmul)) = true
+test spirv_validate_words(gpu_emit_spirv_words(k_mandel)) = true
+test spirv_validate_words(gpu_emit_spirv_words_denorm_preserve(k_saxpy)) = true
+let k_edge := g_kernel(1, 0, 0, 8, 2, 1, [
+	g_store(0, g_lid_x, g_fmin(g_f32("-0.0"), g_lds_load(g_mul(g_lid_x, g_u32(4)))))
+])
+test spirv_validate_words(gpu_emit_spirv_words(k_edge)) = true
+let k_rcp_sqrt_u := g_kernel(3, 1, 0, 0, 4, 1, [
+	g_when(GCmpOp.LtU32, g_gid_x, g_arg(0), g_seq([
+		g_store(1, g_gid_x, g_frcp(g_load(0, g_gid_x))),
+		g_store(2, g_gid_x, g_fsqrt(g_load(0, g_gid_x)))
+	]))
+])
+test spirv_validate_words(gpu_emit_spirv_words(k_rcp_sqrt_u)) = true
+test raw_len(g_compile_spirv(k_valid_vadd)) == raw_nat_mul(raw_len(gpu_emit_spirv_words(g_compile(k_valid_vadd))), 4) = true
+test gpu_emit_spirv_words(g_kernel(1, 0, 0, 0, 0, 1, [])) = []
+test spirv_validate_words([]) = false
+test spirv_validate_words([u(1), u(2), u(3), u(4), u(5)]) = false
+// Truncated header / bad section order / missing OpBranchConditional / missing OpReturn / zero branch
+test spirv_validate_words([u32_word(1827, 515), u32_word(1, 768), u(0), u(8), u(0), u32_word(2, 17), u(1), u32_word(2, 247), u(2), u32_word(1, 253)]) = false
+let vadd_w := gpu_emit_spirv_words(k_valid_vadd)
+let vadd_rev := raw_rev(vadd_w)
+test spirv_validate_words(raw_rev([vadd_rev.head, ...vadd_rev.tail.tail])) = false
+test spirv_validate_words([
+	u32_word(1827, 515), u32_word(1, 768), u(0), u(10), u(0),
+	u32_word(2, 17), u(1),
+	u32_word(3, 14), u(0), u(1),
+	u32_word(8, 15), u(5), u(2), u(0), u(0), u(3), u(4), u(5),
+	u32_word(6, 16), u(2), u(17), u(1), u(1), u(1),
+	u32_word(5, 54), u(3), u(2), u(0), u(4),
+	u32_word(2, 248), u(6),
+	u32_word(2, 249), u(0),
+	u32_word(1, 56)
+]) = false
+
+// SPIR-V validator mutation tests covering all Round-2 through Round-7 malformed module classes and positive loop CFGs
+let mut_replace_word := {ws, idx, val} => raw_list_set_at(ws, idx, val)
+let rec drop_n := {n, xs} =>
+	if (is_zero(n)) { xs }
+	else {
+		match xs { [] => [], [_, ...tl] => drop_n(nat_pred(n), tl) }
+	}
+let rec drop_slice := {ws, idx, count} =>
+	if (is_zero(idx)) { drop_n(count, ws) }
+	else { [ws.head, ...drop_slice(ws.tail, nat_pred(idx), count)] }
+let rec find_op_from := {ws, idx, pred} =>
+	match ws {
+		[] => 0,
+		[w0, ...rest] => {
+			let wc := U64.to_nat(U64.shr_u(w0, u(16)))
+			let op := U64.to_nat(U64.bit_and(w0, u(65535)))
+			if (pred(op, rest)) { idx }
+			else { find_op_from(drop_n(nat_pred(wc), rest), raw_nat_add(idx, wc), pred) }
+		},
+	}
+let find_op_pos := {ws, idx, target_op} =>
+	find_op_from(ws, idx, {op, _} => op == target_op)
+let rec insert_before_pos := {ws, idx, ins} =>
+	if (is_zero(idx)) { raw_append(ins, ws) }
+	else { [ws.head, ...insert_before_pos(ws.tail, nat_pred(idx), ins)] }
+let k_mut_src := g_kernel(1, 0, 0, 0, 2, 1, [
+	g_when(GCmpOp.LtU32, g_gid_x, g_u32(1), g_store(0, g_gid_x, g_add(g_load(0, g_gid_x), g_u32(3))))
+])
+let mut_w := gpu_emit_spirv_words(k_mut_src)
+let mut_body := drop_n(5, mut_w)
+let pos_ent := raw_nat_add(5, find_op_pos(mut_body, 0, 15))
+let pos_iadd := raw_nat_add(5, find_op_pos(mut_body, 0, 128))
+let pos_selm := raw_nat_add(5, find_op_pos(mut_body, 0, 247))
+let pos_brc := raw_nat_add(5, find_op_pos(mut_body, 0, 250))
+let pos_br := raw_nat_add(5, find_op_pos(mut_body, 0, 249))
+let pos_load := raw_nat_add(5, find_op_pos(mut_body, 0, 61))
+let pos_store := raw_nat_add(5, find_op_pos(mut_body, 0, 62))
+let pos_exec := raw_nat_add(5, find_op_pos(mut_body, 0, 16))
+let pos_var := raw_nat_add(5, find_op_pos(mut_body, 0, 59))
+let pos_sb_var := raw_nat_add(5, find_op_from(mut_body, 0, {op, ops} => op == 59 && ops.tail.tail.head == u(12)))
+let pos_tvec := raw_nat_add(5, find_op_pos(mut_body, 0, 23))
+let pos_tst := raw_nat_add(5, find_op_pos(mut_body, 0, 30))
+let pos_mdec := raw_nat_add(5, find_op_pos(mut_body, 0, 72))
+let pos_dec_bi := raw_nat_add(5, find_op_from(mut_body, 0, {op, ops} => op == 71 && ops.tail.head == u(11)))
+let pos_fn := raw_nat_add(5, find_op_pos(mut_body, 0, 54))
+let pos_ret := raw_nat_add(5, find_op_pos(mut_body, 0, 253))
+let pos_mem := raw_nat_add(5, find_op_pos(mut_body, 0, 14))
+let pos_lbl := raw_nat_add(5, find_op_pos(mut_body, 0, 248))
+let mut_bound := raw_nth(mut_w, 3)
+// 1. OpIAdd operand zero or == bound
+test spirv_validate_words(mut_replace_word(mut_w, raw_nat_add(pos_iadd, 3), u(0))) = false
+test spirv_validate_words(mut_replace_word(mut_w, raw_nat_add(pos_iadd, 4), mut_bound)) = false
+// 2. Branch/merge targeting a type ID (ID 5 = %u32)
+test spirv_validate_words(mut_replace_word(mut_w, raw_nat_add(pos_brc, 2), u(5))) = false
+// 3. Unknown opcode 60000 inside function
+test spirv_validate_words(insert_before_pos(mut_w, pos_ret, [u32_word(1, 60000)])) = false
+// 4. Zero LocalSize dimension
+test spirv_validate_words(mut_replace_word(mut_w, raw_nat_add(pos_exec, 3), u(0))) = false
+// 5. Invalid OpMemoryModel (Physical32)
+test spirv_validate_words(mut_replace_word(mut_w, raw_nat_add(pos_mem, 1), u(1))) = false
+// 6. Function-storage OpVariable at module scope
+test spirv_validate_words(mut_replace_word(insert_before_pos(mut_w, pos_fn, [u32_word(4, 59), u(12), mut_bound, u(7)]), 3, U64.add(mut_bound, u(1)))) = false
+// 7. Duplicate OpLabel result ID (and invalid wc OpReturn)
+test spirv_validate_words(insert_before_pos(mut_w, pos_ret, [u32_word(2, 253)])) = false
+let dup_lbl_w := insert_before_pos(mut_w, pos_ret, [u32_word(2, 249), raw_nth(mut_w, succ(pos_lbl)), u32_word(2, 248), raw_nth(mut_w, succ(pos_lbl))])
+test spirv_validate_words(dup_lbl_w) = false
+// 8. Zero OpExecutionMode target ID
+test spirv_validate_words(mut_replace_word(mut_w, succ(pos_exec), u(0))) = false
+// 9. Missing OpSelectionMerge before OpBranchConditional
+test spirv_validate_words(drop_slice(mut_w, pos_selm, 3)) = false
+// 10. Branching back to function entry block
+test spirv_validate_words(mut_replace_word(mut_w, succ(pos_br), raw_nth(mut_w, succ(pos_lbl)))) = false
+// 11. Selection header equal to its own merge block
+let hdr_lbl := raw_nth(mut_w, succ(pos_lbl))
+test spirv_validate_words(mut_replace_word(mut_w, succ(pos_selm), hdr_lbl)) = false
+// 12. Integer constant ID (17) used as OpBranchConditional condition
+test spirv_validate_words(mut_replace_word(mut_w, succ(pos_brc), u(17))) = false
+// 13. OpStore through non-pointer OpIAdd result ID
+let iadd_res := raw_nth(mut_w, raw_nat_add(pos_iadd, 2))
+test spirv_validate_words(mut_replace_word(mut_w, succ(pos_store), iadd_res)) = false
+// 14. Pointer variable ID (13 = %v_gid) used as OpIAdd operand
+test spirv_validate_words(mut_replace_word(mut_w, raw_nat_add(pos_iadd, 3), u(13))) = false
+// 15. Void result type (3) on OpIAdd
+test spirv_validate_words(mut_replace_word(mut_w, succ(pos_iadd), u(3))) = false
+// 16. 5-component OpTypeVector
+test spirv_validate_words(mut_replace_word(insert_before_pos(mut_w, pos_fn, [u32_word(4, 23), mut_bound, u(5), u(5)]), 3, U64.add(mut_bound, u(1)))) = false
+// 17. Variable and pointer storage class mismatch (change Input OpVariable SC 1 -> 4 Workgroup)
+test spirv_validate_words(mut_replace_word(mut_w, raw_nat_add(pos_var, 3), u(4))) = false
+// 18. Duplicate OpEntryPoint
+let ent_wc := U64.to_nat(U64.shr_u(raw_nth(mut_w, pos_ent), u(16)))
+let ent_inst := drop_n(pos_ent, mut_w)
+let rec take_k := {k, xs} => if (is_zero(k)) { [] } else { [xs.head, ...take_k(nat_pred(k), xs.tail)] }
+test spirv_validate_words(insert_before_pos(mut_w, raw_nat_add(pos_ent, ent_wc), take_k(ent_wc, ent_inst))) = false
+// 19. OpLoad result type mismatch (%f32 = 7 for %u32 pointer)
+test spirv_validate_words(mut_replace_word(mut_w, succ(pos_load), u(7))) = false
+// 20. OpStore into read-only Input variable component pointer (13) or Var(%v_gid)
+let ac_ptr := raw_nth(mut_w, raw_nat_add(raw_nat_add(5, find_op_pos(mut_body, 0, 65)), 2))
+test spirv_validate_words(insert_before_pos(mut_w, pos_ret, [u32_word(3, 62), ac_ptr, u(17)])) = false
+// 21. Non-dominated cross-block SSA use (use `iadd_res` defined in then-block inside merge-block)
+let store_ptr := raw_nth(mut_w, succ(pos_store))
+test spirv_validate_words(insert_before_pos(mut_w, pos_ret, [u32_word(3, 62), store_ptr, iadd_res])) = false
+// 22. Duplicate LocalSize OpExecutionMode
+test spirv_validate_words(insert_before_pos(mut_w, pos_exec, [u32_word(6, 16), u(2), u(17), u(2), u(1), u(1)])) = false
+// 23. Unstructured self-loop without enclosing OpLoopMerge
+let pos_then_lbl := raw_nat_add(pos_brc, 4)
+test spirv_validate_words(mut_replace_word(mut_w, succ(pos_br), raw_nth(mut_w, succ(pos_then_lbl)))) = false
+// 24. Declared OpLoopMerge with zero back edges (continue branches to merge)
+let k_mut_lds := g_kernel(1, 0, 0, 8, 2, 1, [g_barrier, g_lds_store(g_u32(0), g_u32(1)), g_store(0, g_lid_x, g_lds_load(g_u32(0)))])
+let red_w := gpu_emit_spirv_words(k_mut_lds)
+let red_body := drop_n(5, red_w)
+let pos_lm := raw_nat_add(5, find_op_pos(red_body, 0, 246))
+let l_merge := raw_nth(red_w, succ(pos_lm))
+let l_cont := raw_nth(red_w, raw_nat_add(pos_lm, 2))
+let pos_clbl := raw_nat_add(5, find_op_from(red_body, 0, {op, ops} => op == 248 && ops.head == l_cont))
+let pos_cbr := raw_nat_add(pos_clbl, find_op_pos(drop_n(pos_clbl, red_w), 0, 249))
+test spirv_validate_words(mut_replace_word(red_w, succ(pos_cbr), l_merge)) = false
+// 25. Function-local OpVariable with result ID 0, duplicate ID 5 (%u32), and OOB ID == bound
+let lvar_ins := {rid} => insert_before_pos(mut_w, raw_nat_add(pos_lbl, 2), [u32_word(4, 59), u(12), rid, u(7)])
+test spirv_validate_words(lvar_ins(u(0))) = false
+test spirv_validate_words(lvar_ins(u(5))) = false
+test spirv_validate_words(lvar_ins(mut_bound)) = false
+// 26. Array load with mismatched static length ([u32; 1] from pointer to [u32; 3])
+let r_bound := raw_nth(red_w, 3)
+let pos_c1 := raw_nat_add(5, find_op_from(red_body, 0, {op, ops} => op == 43 && ops.tail.tail.head == u(1)))
+let r_c1 := raw_nth(red_w, raw_nat_add(pos_c1, 2))
+let pos_tarr := raw_nat_add(5, find_op_pos(red_body, 0, 28))
+let pos_wgv := raw_nat_add(5, find_op_from(red_body, 0, {op, ops} => op == 59 && ops.tail.tail.head == u(4)))
+let r_wgv := raw_nth(red_w, raw_nat_add(pos_wgv, 2))
+let pos_rret := raw_nat_add(5, find_op_pos(red_body, 0, 253))
+let red_arr_mut0 := insert_before_pos(red_w, raw_nat_add(pos_tarr, 4), [u32_word(4, 28), r_bound, u(5), r_c1])
+let red_arr_mut1 := insert_before_pos(red_arr_mut0, raw_nat_add(pos_rret, 4), [u32_word(4, 61), r_bound, U64.add(r_bound, u(1)), r_wgv])
+test spirv_validate_words(mut_replace_word(red_arr_mut1, 3, U64.add(r_bound, u(2)))) = false
+// 27. Loading unsized runtime-array SSBO struct directly
+let st_id := raw_nth(mut_w, succ(pos_tst))
+let sb_id := raw_nth(mut_w, raw_nat_add(pos_sb_var, 2))
+test spirv_validate_words(mut_replace_word(insert_before_pos(mut_w, pos_ret, [u32_word(4, 61), st_id, mut_bound, sb_id]), 3, U64.add(mut_bound, u(1)))) = false
+// 28. OpMemberDecorate out-of-range member index (99 on 1-member struct)
+test spirv_validate_words(insert_before_pos(mut_w, pos_mdec, [u32_word(5, 72), st_id, u(99), u(35), u(0)])) = false
+// 29. Unknown BuiltIn (9999) on OpDecorate
+test spirv_validate_words(mut_replace_word(mut_w, raw_nat_add(pos_dec_bi, 3), u(9999))) = false
+// 30. Missing used Input variable (%v_gid = 13) in OpEntryPoint interfaces
+let ent_no_gid := mut_replace_word(drop_slice(mut_w, raw_nat_add(pos_ent, raw_nat_sub(ent_wc, 3)), 1), pos_ent, u32_word(nat_pred(ent_wc), 15))
+test spirv_validate_words(ent_no_gid) = false
+// 31. Invalid OpControlBarrier execution scope (264)
+let pos_rbar := raw_nat_add(5, find_op_pos(red_body, 0, 224))
+test spirv_validate_words(mut_replace_word(red_w, succ(pos_rbar), raw_nth(red_w, raw_nat_add(pos_rbar, 3)))) = false
+// 32. DenormPreserve without SPV_KHR_float_controls OpExtension
+let den_w := gpu_emit_spirv_words_denorm_preserve(k_saxpy)
+let pos_dext := raw_nat_add(5, find_op_pos(drop_n(5, den_w), 0, 10))
+let dext_wc := U64.to_nat(U64.shr_u(raw_nth(den_w, pos_dext), u(16)))
+test spirv_validate_words(drop_slice(den_w, pos_dext, dext_wc)) = false
+// 33. Truncated 1-word OpTypeVector instruction
+test spirv_validate_words(insert_before_pos(drop_slice(mut_w, pos_tvec, 4), pos_tvec, [u32_word(1, 23)])) = false
+// 34. OpFunctionCall with mismatched argument type (%f32 constant 16 for %u32 param)
+let rcp_w := gpu_emit_spirv_words(k_rcp_sqrt_u)
+let pos_call := raw_nat_add(5, find_op_pos(drop_n(5, rcp_w), 0, 57))
+test spirv_validate_words(mut_replace_word(rcp_w, raw_nat_add(pos_call, 4), u(16))) = false
+// 35. Continue construct conditional return bypassing back-edge block (`continue_bypass_return`)
+let pos_rlm := raw_nat_add(5, find_op_pos(red_body, 0, 246))
+let r_hdr_cond := raw_nth(red_w, raw_nat_add(pos_rlm, 5))
+let r_hdr_lbl := raw_nth(red_w, succ(pos_cbr))
+let red_cont_ret := insert_before_pos(
+	drop_slice(red_w, pos_cbr, 2),
+	pos_cbr,
+	[
+		u32_word(3, 247), U64.add(r_bound, u(1)), u(0),
+		u32_word(4, 250), r_hdr_cond, r_bound, U64.add(r_bound, u(1)),
+		u32_word(2, 248), r_bound,
+		u32_word(1, 253),
+		u32_word(2, 248), U64.add(r_bound, u(1)),
+		u32_word(2, 249), r_hdr_lbl
+	]
+)
+test spirv_validate_words(mut_replace_word(red_cont_ret, 3, U64.add(r_bound, u(2)))) = false
+// 36. Nested selection branch bypassing inner selection merge (`nested_sel_bypass_merge`)
+let k_nested := g_kernel(1, 0, 0, 0, 2, 1, [
+	g_when(GCmpOp.LtU32, g_gid_x, g_u32(10),
+		g_when(GCmpOp.LtU32, g_gid_x, g_u32(5), g_store(0, g_gid_x, g_u32(1)))
+	)
+])
+let nst_w := gpu_emit_spirv_words(k_nested)
+let nst_body := drop_n(5, nst_w)
+let pos_ns1 := raw_nat_add(5, find_op_pos(nst_body, 0, 247))
+let n_mout := raw_nth(nst_w, succ(pos_ns1))
+let pos_ns2 := raw_nat_add(raw_nat_add(pos_ns1, 3), find_op_pos(drop_n(raw_nat_add(pos_ns1, 3), nst_w), 0, 247))
+let n_min := raw_nth(nst_w, succ(pos_ns2))
+let pos_nbri := raw_nat_add(pos_ns2, find_op_from(drop_n(pos_ns2, nst_w), 0, {op, ops} => op == 249 && ops.head == n_min))
+test spirv_validate_words(mut_replace_word(nst_w, succ(pos_nbri), n_mout)) = false
+// 37. Unreachable self-loop block before OpFunctionEnd (`unreachable_self_loop`)
+let pos_fend := raw_nat_add(5, find_op_pos(mut_body, 0, 56))
+test spirv_validate_words(mut_replace_word(insert_before_pos(mut_w, pos_fend, [u32_word(2, 248), mut_bound, u32_word(2, 249), mut_bound]), 3, U64.add(mut_bound, u(1)))) = false
+// 38. Loading LDS array with duplicate OpTypeArray of identical shape (`dup_arr_type_load`)
+let r_wg_len := raw_nth(red_w, raw_nat_add(pos_tarr, 3))
+let red_dup0 := insert_before_pos(red_w, raw_nat_add(pos_tarr, 4), [u32_word(4, 28), r_bound, u(5), r_wg_len])
+let red_dup1 := insert_before_pos(red_dup0, raw_nat_add(pos_rret, 4), [u32_word(4, 61), r_bound, U64.add(r_bound, u(1)), r_wgv])
+test spirv_validate_words(mut_replace_word(red_dup1, 3, U64.add(r_bound, u(2)))) = false
+// 39. Signed I32 negative (-1) constant OpTypeArray length (`signed_neg_arr_len`)
+let pos_ti32 := raw_nat_add(5, find_op_from(mut_body, 0, {op, ops} => op == 21 && ops.tail.tail.head == u(1)))
+let i32_tid := raw_nth(mut_w, succ(pos_ti32))
+let neg_arr := insert_before_pos(mut_w, pos_fn, [u32_word(4, 43), i32_tid, mut_bound, u32_word(65535, 65535), u32_word(4, 28), U64.add(mut_bound, u(1)), u(5), mut_bound])
+test spirv_validate_words(mut_replace_word(neg_arr, 3, U64.add(mut_bound, u(2)))) = false
+// 40. Array-valued OpSelect (`select_arr_type`)
+let r_arr_tid := raw_nth(red_w, succ(pos_tarr))
+let red_sel := insert_before_pos(red_w, pos_rret, [
+	u32_word(5, 170), u(4), r_bound, r_c1, r_c1,
+	u32_word(4, 61), r_arr_tid, U64.add(r_bound, u(1)), r_wgv,
+	u32_word(6, 169), r_arr_tid, U64.add(r_bound, u(2)), r_bound, U64.add(r_bound, u(1)), U64.add(r_bound, u(1))
+])
+test spirv_validate_words(mut_replace_word(red_sel, 3, U64.add(r_bound, u(3)))) = false
+// 41. Vector OpSelect with scalar Bool condition (`select_vec_scalar_cond`)
+let pos_c0 := raw_nat_add(5, find_op_pos(mut_body, 0, 43))
+let mut_c0 := raw_nth(mut_w, raw_nat_add(pos_c0, 2))
+let sel_vsc := insert_before_pos(mut_w, pos_ret, [
+	u32_word(5, 170), u(4), mut_bound, mut_c0, mut_c0,
+	u32_word(4, 61), u(8), U64.add(mut_bound, u(1)), u(13),
+	u32_word(6, 169), u(8), U64.add(mut_bound, u(2)), mut_bound, U64.add(mut_bound, u(1)), U64.add(mut_bound, u(1))
+])
+test spirv_validate_words(mut_replace_word(sel_vsc, 3, U64.add(mut_bound, u(3)))) = false
+// 42. Function-local OpVariable of runtime array (`local_var_rtarr`)
+let pos_rtarr := raw_nat_add(5, find_op_pos(mut_body, 0, 29))
+let rt_id := raw_nth(mut_w, succ(pos_rtarr))
+let lv_rt0 := insert_before_pos(mut_w, pos_fn, [u32_word(4, 32), mut_bound, u(7), rt_id])
+let lv_rt1 := insert_before_pos(lv_rt0, raw_nat_add(pos_lbl, 6), [u32_word(4, 59), mut_bound, U64.add(mut_bound, u(1)), u(7)])
+test spirv_validate_words(mut_replace_word(lv_rt1, 3, U64.add(mut_bound, u(2)))) = false
+// 43. OpControlBarrier Invocation memory scope with AcquireRelease|WorkgroupMemory semantics (`barrier_invocation_sem`)
+let pos_rfn := raw_nat_add(5, find_op_pos(red_body, 0, 54))
+let r_b_inv0 := insert_before_pos(red_w, pos_rfn, [u32_word(4, 43), u(5), r_bound, u(4)])
+test spirv_validate_words(mut_replace_word(mut_replace_word(r_b_inv0, raw_nat_add(pos_rbar, 6), r_bound), 3, U64.add(r_bound, u(1)))) = false
+// 44. Function-local storage-class pointer in OpAtomicIAdd (`atomic_function_sc`)
+let k_atom_lv := g_kernel(1, 0, 1, 0, 2, 1, [g_set(0, g_u32(0)), g_atomic_add(0, g_u32(0), g_var(0))])
+let at_w := gpu_emit_spirv_words(k_atom_lv)
+let at_body := drop_n(5, at_w)
+let pos_atfn := raw_nat_add(5, find_op_pos(at_body, 0, 54))
+let pos_atlv := raw_nat_add(pos_atfn, find_op_from(drop_n(pos_atfn, at_w), 0, {op, ops} => op == 59 && ops.tail.tail.head == u(7)))
+let at_lv := raw_nth(at_w, raw_nat_add(pos_atlv, 2))
+let pos_atom := raw_nat_add(5, find_op_pos(at_body, 0, 234))
+test spirv_validate_words(mut_replace_word(at_w, raw_nat_add(pos_atom, 3), at_lv)) = false
+// 45. OpExecutionMode LocalSize targeting helper function instead of OpEntryPoint (`localsize_wrong_fn`)
+let rcp_body := drop_n(5, rcp_w)
+let pos_rexe := raw_nat_add(5, find_op_pos(rcp_body, 0, 16))
+let pos_rfn1 := raw_nat_add(5, find_op_pos(rcp_body, 0, 54))
+let pos_rfn2 := raw_nat_add(raw_nat_add(pos_rfn1, 5), find_op_pos(drop_n(raw_nat_add(pos_rfn1, 5), rcp_w), 0, 54))
+test spirv_validate_words(mut_replace_word(rcp_w, succ(pos_rexe), raw_nth(rcp_w, raw_nat_add(pos_rfn2, 2)))) = false
+// 46. SSBO struct missing Block decoration (`ssbo_missing_block`)
+let pos_dec_blk := raw_nat_add(5, find_op_from(mut_body, 0, {op, ops} => op == 71 && ops.head == st_id && ops.tail.head == u(2)))
+test spirv_validate_words(drop_slice(mut_w, pos_dec_blk, 3)) = false
+// 47. Sub-word ArrayStride 1 on U32 SSBO array (`bad_array_stride`)
+let pos_dec_str := raw_nat_add(5, find_op_from(mut_body, 0, {op, ops} => op == 71 && ops.tail.head == u(6)))
+test spirv_validate_words(mut_replace_word(mut_w, raw_nat_add(pos_dec_str, 3), u(1))) = false
+// 48. Unknown OpExtInstImport name AAAA.std.450 (`bad_ext_import`)
+let pos_exti := raw_nat_add(5, find_op_pos(mut_body, 0, 11))
+test spirv_validate_words(mut_replace_word(mut_w, raw_nat_add(pos_exti, 2), u32_word(16705, 16705))) = false
+// 49. §2.16.1 Dominator block appearing after dominated block (`bad_block_order`)
+let bad_ord := insert_before_pos(
+	drop_slice(mut_w, pos_ret, 1),
+	pos_ret,
+	[
+		u32_word(2, 249), mut_bound,
+		u32_word(2, 248), U64.add(mut_bound, u(1)),
+		u32_word(1, 253),
+		u32_word(2, 248), mut_bound,
+		u32_word(2, 249), U64.add(mut_bound, u(1))
+	]
+)
+test spirv_validate_words(mut_replace_word(bad_ord, 3, U64.add(mut_bound, u(2)))) = false
+// 50. Bound exceeding 0x3FFFFF limit (`bound_over_max`)
+test spirv_validate_words(mut_replace_word(mut_w, 3, u32_word(64, 1))) = false
+// 51. Duplicate non-aggregate scalar OpTypeBool declaration (`dup_non_agg_type`)
+test spirv_validate_words(mut_replace_word(insert_before_pos(mut_w, pos_fn, [u32_word(2, 20), mut_bound]), 3, U64.add(mut_bound, u(1)))) = false
+// 52. Duplicate Block decoration on SSBO struct (`dup_block_dec`)
+test spirv_validate_words(insert_before_pos(mut_w, pos_dec_blk, [u32_word(3, 71), st_id, u(2)])) = false
+// 53. Duplicate interface ID in OpEntryPoint (`dup_entry_iface`)
+let dup_ifc := insert_before_pos(mut_replace_word(mut_w, pos_ent, u32_word(succ(ent_wc), 15)), raw_nat_add(pos_ent, ent_wc), [u(13)])
+test spirv_validate_words(dup_ifc) = false
+// 54. Overlapping PushConstant struct member offsets (`pc_overlap_offsets`)
+let k_pc2 := g_kernel(1, 2, 0, 0, 2, 1, [g_store(0, g_gid_x, g_add(g_arg(0), g_arg(1)))])
+let pc_w := gpu_emit_spirv_words(k_pc2)
+let pc_body := drop_n(5, pc_w)
+let pos_pc_mdec1 := raw_nat_add(5, find_op_from(pc_body, 0, {op, ops} => op == 72 && ops.tail.head == u(1) && ops.tail.tail.tail.head == u(4)))
+test spirv_validate_words(mut_replace_word(pc_w, raw_nat_add(pos_pc_mdec1, 4), u(0))) = false
+// 55. SequentiallyConsistent (16 | 256 = 272) barrier memory semantics (`barrier_seq_cst`)
+let pos_rsem := raw_nat_add(5, find_op_from(red_body, 0, {op, ops} => op == 43 && ops.tail.tail.head == u(264)))
+test spirv_validate_words(mut_replace_word(red_w, raw_nat_add(pos_rsem, 3), u(272))) = false
+// 56. Unsupported SubgroupMemory (8 | 128 = 136) barrier memory semantics (`barrier_subgroup_mem`)
+test spirv_validate_words(mut_replace_word(red_w, raw_nat_add(pos_rsem, 3), u(136))) = false
+// 57. High-bit OpDecorate enum (0x80000000) handled safely in U64 without OOM (`large_dec_enum`)
+test spirv_validate_words(mut_replace_word(mut_w, raw_nat_add(pos_dec_blk, 2), u32_word(32768, 0))) = false
+// Positive Round-6 loop CFG subset checks: loop_test_body, valid_break, valid_continue
+let spv_loop_pfx := [
+	u32_word(1827, 515), u32_word(1, 768), u(0), u(20), u(0),
+	u32_word(2, 17), u(1),
+	u32_word(3, 14), u(0), u(1),
+	u32_word(5, 15), u(5), u(2), u32_word(28265, 24941), u(0),
+	u32_word(6, 16), u(2), u(17), u(1), u(1), u(1),
+	u32_word(2, 19), u(3),
+	u32_word(2, 20), u(4),
+	u32_word(4, 21), u(5), u(32), u(0),
+	u32_word(3, 33), u(6), u(3),
+	u32_word(4, 43), u(5), u(7), u(0),
+	u32_word(4, 43), u(5), u(8), u(1),
+	u32_word(5, 54), u(3), u(2), u(0), u(6),
+	u32_word(2, 248), u(9),
+	u32_word(5, 170), u(4), u(10), u(7), u(8)
+]
+test spirv_validate_words(raw_append(spv_loop_pfx, [
+	u32_word(2, 249), u(11),
+	u32_word(2, 248), u(11), u32_word(4, 246), u(14), u(13), u(0), u32_word(2, 249), u(12),
+	u32_word(2, 248), u(12), u32_word(4, 250), u(10), u(13), u(14),
+	u32_word(2, 248), u(13), u32_word(2, 249), u(11),
+	u32_word(2, 248), u(14), u32_word(1, 253), u32_word(1, 56)
+])) = true
+test spirv_validate_words(raw_append(spv_loop_pfx, [
+	u32_word(2, 249), u(11),
+	u32_word(2, 248), u(11), u32_word(4, 246), u(14), u(13), u(0), u32_word(4, 250), u(10), u(12), u(14),
+	u32_word(2, 248), u(12), u32_word(3, 247), u(15), u(0), u32_word(4, 250), u(10), u(14), u(15),
+	u32_word(2, 248), u(15), u32_word(2, 249), u(13),
+	u32_word(2, 248), u(13), u32_word(2, 249), u(11),
+	u32_word(2, 248), u(14), u32_word(1, 253), u32_word(1, 56)
+])) = true
+test spirv_validate_words(raw_append(spv_loop_pfx, [
+	u32_word(2, 249), u(11),
+	u32_word(2, 248), u(11), u32_word(4, 246), u(14), u(13), u(0), u32_word(4, 250), u(10), u(12), u(14),
+	u32_word(2, 248), u(12), u32_word(3, 247), u(15), u(0), u32_word(4, 250), u(10), u(13), u(15),
+	u32_word(2, 248), u(15), u32_word(2, 249), u(13),
+	u32_word(2, 248), u(13), u32_word(2, 249), u(11),
+	u32_word(2, 248), u(14), u32_word(1, 253), u32_word(1, 56)
+])) = true
+// Round-7 layout & interface probes (58..61): arr_vec2_off4, nested_struct_tail_pad, bool_input_var, unused_nested_block
+let spv_hdr_base := [
+	u32_word(1827, 515), u32_word(1, 768), u(0), u(20), u(0),
+	u32_word(2, 17), u(1),
+	u32_word(3, 14), u(0), u(1),
+	u32_word(5, 15), u(5), u(2), u32_word(28265, 24941), u(0),
+	u32_word(6, 16), u(2), u(17), u(1), u(1), u(1)
+]
+let spv_fn_min := [u32_word(5, 54), u(3), u(2), u(0), u(6), u32_word(2, 248), u(9), u32_word(1, 253), u32_word(1, 56)]
+// 58. Array of vec2(u32) at non-8-byte-aligned struct offset 4 (`arr_vec2_off4`)
+test spirv_validate_words(raw_append(spv_hdr_base, raw_append([
+	u32_word(4, 71), u(11), u(6), u(16),
+	u32_word(3, 71), u(12), u(2),
+	u32_word(5, 72), u(12), u(0), u(35), u(4),
+	u32_word(4, 71), u(14), u(34), u(0),
+	u32_word(4, 71), u(14), u(33), u(0),
+	u32_word(2, 19), u(3), u32_word(4, 21), u(5), u(32), u(0), u32_word(3, 33), u(6), u(3), u32_word(4, 43), u(5), u(8), u(1),
+	u32_word(4, 23), u(10), u(5), u(2), u32_word(4, 28), u(11), u(10), u(8), u32_word(3, 30), u(12), u(11),
+	u32_word(4, 32), u(13), u(12), u(12), u32_word(4, 59), u(13), u(14), u(12)
+], spv_fn_min))) = false
+// 59. Scalar placed inside tail padding of nested vec3 struct (`nested_struct_tail_pad`)
+test spirv_validate_words(raw_append(spv_hdr_base, raw_append([
+	u32_word(5, 72), u(11), u(0), u(35), u(0),
+	u32_word(3, 71), u(12), u(2),
+	u32_word(5, 72), u(12), u(0), u(35), u(0),
+	u32_word(5, 72), u(12), u(1), u(35), u(12),
+	u32_word(4, 71), u(14), u(34), u(0),
+	u32_word(4, 71), u(14), u(33), u(0),
+	u32_word(2, 19), u(3), u32_word(4, 21), u(5), u(32), u(0), u32_word(3, 33), u(6), u(3),
+	u32_word(4, 23), u(10), u(5), u(3), u32_word(3, 30), u(11), u(10), u32_word(4, 30), u(12), u(11), u(5),
+	u32_word(4, 32), u(13), u(12), u(12), u32_word(4, 59), u(13), u(14), u(12)
+], spv_fn_min))) = false
+// 60. Input storage-class variable of Bool type (`bool_input_var`)
+test spirv_validate_words(raw_append(spv_hdr_base, raw_append([
+	u32_word(2, 19), u(3), u32_word(2, 20), u(4), u32_word(3, 33), u(6), u(3),
+	u32_word(4, 32), u(10), u(1), u(4), u32_word(4, 59), u(10), u(11), u(1)
+], spv_fn_min))) = false
+// 61. Unused Block struct nested inside another Block struct (`unused_nested_block`)
+test spirv_validate_words(raw_append(spv_hdr_base, raw_append([
+	u32_word(3, 71), u(11), u(2), u32_word(5, 72), u(11), u(0), u(35), u(0),
+	u32_word(3, 71), u(12), u(2), u32_word(5, 72), u(12), u(0), u(35), u(0),
+	u32_word(2, 19), u(3), u32_word(4, 21), u(5), u(32), u(0), u32_word(3, 33), u(6), u(3),
+	u32_word(3, 30), u(11), u(5), u32_word(3, 30), u(12), u(11)
+], spv_fn_min))) = false
+// Round-8 regressions: Workgroup explicit layout, workgroup size 32-bit overflow, §2.17 limits, array final element size
+let n65536 := raw_nat_mul(256, 256)
+let k_wg_ov := g_kernel(0, 0, 0, 0, n65536, n65536, [])
+test gpu_validate_kernel(k_wg_ov) = false
+test gpu_emit_spirv_words(k_wg_ov) = []
+// 62. Workgroup array decorated with ArrayStride (`wg_array_stride`)
+let pos_rdec := raw_nat_add(5, find_op_pos(red_body, 0, 71))
+test spirv_validate_words(insert_before_pos(red_w, pos_rdec, [u32_word(4, 71), r_arr_tid, u(6), u(4)])) = false
+// 63. Workgroup struct member decorated with Offset (`wg_struct_offset`)
+test spirv_validate_words(raw_append(spv_hdr_base, raw_append([
+	u32_word(5, 72), u(11), u(0), u(35), u(0),
+	u32_word(2, 19), u(3), u32_word(4, 21), u(5), u(32), u(0), u32_word(3, 33), u(6), u(3),
+	u32_word(3, 30), u(11), u(5), u32_word(4, 32), u(12), u(4), u(11), u32_word(4, 59), u(12), u(13), u(4)
+], spv_fn_min))) = false
+// 64. LocalSize 65536 x 65536 x 1 wrapping to zero in 32 bits (`localsize_overflow`)
+let ls_ov := mut_replace_word(mut_replace_word(mut_w, raw_nat_add(pos_exec, 3), u32_word(1, 0)), raw_nat_add(pos_exec, 4), u32_word(1, 0))
+test spirv_validate_words(ls_ov) = false
+// 65..68. §2.17 limits: 256 fn params, 256 AccessChain indices, 256 nested structs, 16384 struct members
+let rec rep_u := {n, w, acc} => if (is_zero(n)) { acc } else { rep_u(nat_pred(n), w, [w, ...acc]) }
+let mk_spv_mod := {decs, types, fn_body, mod_bound} => raw_append(
+	[
+		u32_word(1827, 515), u32_word(1, 768), u(0), mod_bound, u(0),
+		u32_word(2, 17), u(1),
+		u32_word(3, 14), u(0), u(1),
+		u32_word(5, 15), u(5), u(2), u32_word(28265, 24941), u(0),
+		u32_word(6, 16), u(2), u(17), u(1), u(1), u(1)
+	],
+	raw_append(
+		decs,
+		raw_append(
+			[u32_word(2, 19), u(3), u32_word(4, 21), u(5), u(32), u(0), u32_word(3, 33), u(6), u(3)],
+			raw_append(
+				types,
+				raw_append(
+					[u32_word(5, 54), u(3), u(2), u(0), u(6), u32_word(2, 248), u(9)],
+					raw_append(fn_body, [u32_word(1, 253), u32_word(1, 56)])
+				)
+			)
+		)
+	)
+)
+test spirv_validate_words(mk_spv_mod([], [u32_word(259, 33), u(10), u(3), ...rep_u(256, u(5), [])], [], u(20))) = false
+let rec build_nest_arrs := {cur_id, rem, prev, acc_rev} =>
+	if (is_zero(rem)) { (prev, raw_rev(acc_rev)) }
+	else {
+		let a1 := [u(8), u(prev), u(cur_id), u32_word(4, 28), ...acc_rev]
+		build_nest_arrs(succ(cur_id), nat_pred(rem), cur_id, a1)
+	}
+let nest_arr_res := build_nest_arrs(10, 256, 5, [])
+let top_arr_id := nest_arr_res.fst
+let nest_arr_insts := nest_arr_res.snd
+let ac_types := raw_append(
+	[u32_word(4, 43), u(5), u(7), u(0), u32_word(4, 43), u(5), u(8), u(1)],
+	raw_append(nest_arr_insts, [
+		u32_word(4, 32), u(266), u(4), u(top_arr_id),
+		u32_word(4, 32), u(267), u(4), u(5),
+		u32_word(4, 59), u(266), u(268), u(4)
+	])
+)
+test spirv_validate_words(mk_spv_mod([], ac_types, [u32_word(260, 65), u(267), u(269), u(268), ...rep_u(256, u(7), [])], u(270))) = false
+let rec build_nest_structs := {cur_id, rem, prev, acc_rev} =>
+	if (is_zero(rem)) { raw_rev(acc_rev) }
+	else {
+		let a1 := [u(prev), u(cur_id), u32_word(3, 30), ...acc_rev]
+		build_nest_structs(succ(cur_id), nat_pred(rem), cur_id, a1)
+	}
+test spirv_validate_words(mk_spv_mod([], build_nest_structs(10, 256, 5, []), [], u(266))) = false
+let n16384 := raw_nat_mul(128, 128)
+test spirv_validate_words(mk_spv_mod([], [u32_word(raw_nat_add(n16384, 2), 30), u(10), ...rep_u(n16384, u(5), [])], [], u(20))) = false
+// Positive layout check: [u32; 2] with ArrayStride 16 at 0 followed by scalar u32 at 20 (`arr_tail_scalar_off20`)
+test spirv_validate_words(mk_spv_mod(
+	[
+		u32_word(4, 71), u(11), u(6), u(16),
+		u32_word(3, 71), u(12), u(2),
+		u32_word(5, 72), u(12), u(0), u(35), u(0),
+		u32_word(5, 72), u(12), u(1), u(35), u(20),
+		u32_word(4, 71), u(14), u(34), u(0),
+		u32_word(4, 71), u(14), u(33), u(0)
+	],
+	[
+		u32_word(4, 43), u(5), u(8), u(2),
+		u32_word(4, 28), u(11), u(5), u(8),
+		u32_word(4, 30), u(12), u(11), u(5),
+		u32_word(4, 32), u(13), u(12), u(12),
+		u32_word(4, 59), u(13), u(14), u(12)
+	],
+	[],
+	u(20)
+)) = true
+// Round-9 regressions: oversized push-constant emission & array vec3 tail padding
+let k_pc_ov := g_kernel(0, n16384, 0, 0, 1, 1, [])
+test gpu_validate_kernel(k_pc_ov) = false
+test gpu_emit_spirv_words(k_pc_ov) = []
+// 69. Scalar at offset 28 overlapping vec3(u32)[2] stride 16 tail padding (`arr_vec3_tail_off28`)
+test spirv_validate_words(mk_spv_mod(
+	[
+		u32_word(4, 71), u(11), u(6), u(16),
+		u32_word(3, 71), u(12), u(2),
+		u32_word(5, 72), u(12), u(0), u(35), u(0),
+		u32_word(5, 72), u(12), u(1), u(35), u(28),
+		u32_word(4, 71), u(14), u(34), u(0),
+		u32_word(4, 71), u(14), u(33), u(0)
+	],
+	[
+		u32_word(4, 43), u(5), u(8), u(2),
+		u32_word(4, 23), u(10), u(5), u(3),
+		u32_word(4, 28), u(11), u(10), u(8),
+		u32_word(4, 30), u(12), u(11), u(5),
+		u32_word(4, 32), u(13), u(12), u(12),
+		u32_word(4, 59), u(13), u(14), u(12)
+	],
+	[],
+	u(20)
+)) = false
+// 70. Kernel exceeding SPIR-V local-variable budget after helper/LDS reserve (524,280 > 524,279)
+let n524280 := raw_nat_mul(8, raw_nat_sub(n65536, 1))
+let k_lv_ov := g_kernel(0, 0, n524280, 0, 1, 1, [])
+test gpu_validate_kernel(k_lv_ov) = false
+test gpu_emit_spirv_words(k_lv_ov) = []
