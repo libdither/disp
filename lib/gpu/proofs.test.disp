@@ -1,0 +1,13 @@
+// Kernel-checked certificate assertions for `lib/gpu/` (`proofs.disp`).
+open use "../surface.disp"
+open use "proofs.disp"
+
+test cert_gpu_vadd_sound(t) = YES
+test cert_gpu_active_mask_isolation(t) = YES
+test cert_gpu_inactive_oob_safe(t) = YES
+test cert_gpu_divergence_reconverge(t) = YES
+test cert_gpu_uniform_barrier_opt(t) = YES
+test cert_gpu_loop_reconverge(t) = YES
+test cert_gpu_reduce_sound(t) = YES
+test cert_gpu_opt_sound(t) = YES
+test cert_gpu_spirv_valid(t) = YES
