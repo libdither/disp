@@ -45,7 +45,7 @@ guard(fn_equiv_guard(Tree)) rec Merkle.check : Tree -> Bool := {m} =>
 	match m {
 		Leaf(_v) => true,
 		Node(h, l, r) =>
-			h == succ(raw_add(raw_hash(l), raw_hash(r))) &&
+			h == succ(as(Tree -> Tree -> Tree, raw_add)(raw_hash(l), raw_hash(r))) &&
 			Merkle.check(l) && Merkle.check(r),
 		_ => false,
 	}

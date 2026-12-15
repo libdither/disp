@@ -1,0 +1,71 @@
+// The timed unit includes preparation and the first kernel check.
+// Only a successful check returns a job. Installation replays that job.
+raw open use raw "../../prelude.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../io.disp"
+raw open use raw "../../record.disp"
+raw open use raw "../../raw_util.disp"
+raw open use raw "../../search/trial.disp"
+raw open use raw "../../wasm/u64.disp"
+raw open use raw "../archive.disp"
+raw open use raw "certificate.disp"
+raw open use raw "template.disp"
+
+raw let eff_bind := IO.bind
+
+raw export Record.new("ProofAttempt", {
+	job      : Tree,
+	method   : String,
+	restored : Nat,
+	generate : U64,
+	check    : U64,
+	retried  : Bool
+})
+
+raw let finish := {start, ready, method, n, job} => {
+	end <- Cost.native
+	IO.pure(ProofAttempt.new(job, method, n, Cost.elapsed(start, ready), Cost.elapsed(ready, end), false))
+}
+
+raw impl ProofAttempt {
+	refused := ProofAttempt.new(t, "-", 0, U64.zero, U64.zero, false)
+	accepted := {a} => is_stem(ProofAttempt.job(a))
+	ops := {a} => Certificate.count(ProofAttempt.job(a).fst.snd)
+
+	measure := {deadline, entries, method, templates} => {
+		start <- Cost.native
+		let selected := if (U64.lt_u(start, deadline)) { method } else { "" }
+		let pending := if (selected == "template") { Template.prepare(entries, templates) }
+			else { Certificate.prepare(entries, selected) }
+		if (not(is_stem(pending))) {
+			end <- Cost.native
+			finish(start, end, method, 0, t)
+		} else {
+			// The clock dependency keeps the checker after the synthesis interval.
+			ready <- Cost.native
+			let job := if (U64.lt_u(ready, deadline)) { pending.fst } else { pair([], [t]) }
+			if (Certificate.check(job)) { finish(start, ready, method, Template.count(templates), t(job)) }
+			else { finish(start, ready, method, 0, t) }
+		}
+	}
+
+	/// A failed prediction is only a failed proposal. Charge both attempts.
+	try_plan := {deadline, entries, plan, fallback} => {
+		first <- ProofAttempt.measure(deadline, entries, plan.fst, plan.snd)
+		if (not(fallback) || plan.fst == "full" || ProofAttempt.accepted(first)) { IO.pure(first) }
+		else {
+			next <- ProofAttempt.measure(deadline, entries, "full", [])
+			IO.pure(ProofAttempt.new(ProofAttempt.job(next), "full", 0,
+				Cost.add(ProofAttempt.generate(first), ProofAttempt.generate(next)),
+				Cost.add(ProofAttempt.check(first), ProofAttempt.check(next)), true))
+		}
+	}
+
+	/// Search time is affected by memo hits. Rank by verified instruction
+	/// count and measure elapsed time independently in fresh processes.
+	judge := {deadline, entries, method} => {
+		a <- ProofAttempt.measure(deadline, entries, method, [])
+		if (ProofAttempt.accepted(a)) { Search.accept(U64.of_nat(ProofAttempt.ops(a)), a) }
+		else { Search.reject(a) }
+	}
+}

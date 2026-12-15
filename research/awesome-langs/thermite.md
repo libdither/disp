@@ -100,8 +100,7 @@ inspected for this survey.
   surface growth. The derivation-from-the-compiler half is what makes the budget
   honest — a hand-written doc under a budget just compresses prose.
 - **Per-clause trust profiles in the verdict.** disp's `accepts(T, v)` returns a
-  boolean and `why(T, v)` returns a failure reason, without per-obligation trust
-  profiles; Thermite's manifest says *which engine, at which level, trusting what*
+  boolean. Thermite's manifest also says *which engine, at which level, trusting what*
   for every clause (compare [Verity](indie-ai-first-cluster.md)'s `TRUST_ASSUMPTIONS.md`
   and [Lean 4](lean4.md)'s axiom checks). When disp mixes kernel replay, `.opt.disp`
   guards, and bounded checks on Wasm loops, a verdict that names its route per

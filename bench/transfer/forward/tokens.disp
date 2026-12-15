@@ -1,0 +1,29 @@
+open use "../../../lib/surface.disp"
+
+rec line : {tokens : Tree, rest : Tree} -> Tree :=>
+	if (is_fork(tokens)) { t(tokens.fst, line(tokens.snd, rest)) } else { t(t(t), rest) }
+
+rec lines : {expr : Tree} -> Tree :=>
+	if (is_fork(expr)) { line(expr.fst.fst, lines(expr.snd)) } else { t }
+
+rec finish : {text : Tree, end : Tree} -> Tree :=>
+	if (is_fork(text)) { t(text.fst, finish(text.snd, end)) } else { t(t, end) }
+
+rec locate : {expr : Tree, more : Tree} -> Tree :=>
+	if (is_fork(expr)) { t(t(t(locate(expr.snd, t), locate(expr.fst, t)), expr), more) }
+	else { t(t(t, expr), more) }
+
+rec keywords : {expr : Tree} -> Tree :=>
+	if (is_fork(expr)) {
+		if (is_leaf(expr.fst.snd)) { keywords(expr.snd) }
+		else { locate(expr, keywords(expr.snd)) }
+	} else { t }
+
+rec positions : {matches : Tree, rest : Tree} -> Tree :=>
+	if (is_fork(matches)) { t(matches.fst.snd, positions(matches.snd, rest)) } else { t(t(t), rest) }
+
+rec classes : {positions : Tree} -> Tree :=>
+	if (is_fork(positions)) { t(positions.fst.fst.snd, classes(positions.snd)) } else { t }
+
+tokens : {expr : Tree, end : Tree} -> Tree :=>
+	t(finish(lines(expr), end), classes(positions(keywords(expr), t)))

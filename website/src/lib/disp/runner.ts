@@ -1,6 +1,7 @@
 // The worker hosts the same frontend and kernel as the native CLI. The
 // editor parser below supplies source extents and navigation only.
 import { parseItems, type RecMember, type Expr } from '../editor/parse.ts'
+import { spanOf } from '../editor/spans.ts'
 import { NativeFrontend, type Cir, type NativeItem } from './native.ts'
 import { decodeSynGrammar, type SynGrammar } from '../editor/syn.ts'
 import { RustEagerBrowserSession } from './rust-eager-browser.ts'
@@ -17,6 +18,15 @@ const PRETTY_LEN = 600
 // unfolding requests a fresh budget from the clicked subtree
 const VALUE_BUDGET = 100
 const FAIL_BUDGET = 60
+
+function sourceText(source: string, node: object | null) {
+  const span = spanOf(node)
+  if (!span) return ''
+  const lines = source.split('\n').slice(span.line - 1, span.endLine)
+  lines[lines.length - 1] = lines[lines.length - 1].slice(0, span.endCol - 1)
+  lines[0] = lines[0].slice(span.col - 1)
+  return lines.join('\n').trim()
+}
 
 // Best-effort line attribution for elaboration errors that carry no `line N`
 // (parse errors do; unresolved-variable and per-name errors name the culprit
@@ -306,7 +316,8 @@ export class DispRunner {
     this.#source = source
     let locations: RecMember[] = []
     try { locations = parseItems(source) } catch { /* the native parser reports diagnostics */ }
-    const spans = new Map<string, { line?: number; endLine?: number }[]>()
+    type LocatedItem = Extract<RecMember, { tag: 'field' | 'test' }>
+    const spans = new Map<string, LocatedItem[]>()
     for (const m of locations) {
       if (m.tag !== 'field' && m.tag !== 'test') continue
       const name = m.tag === 'field' ? m.name : ''
@@ -316,7 +327,7 @@ export class DispRunner {
     let bindings = new Map<string, number>()
     let tests: (readonly [number, number])[] = []
     let testIndex = 0
-    const testSpans: { line?: number; endLine?: number }[] = []
+    const testSpans: (LocatedItem | undefined)[] = []
     const file = path ?? PLAYGROUND_PATH
     const verify = verifyTypes
     try {
@@ -324,8 +335,8 @@ export class DispRunner {
         const isTest = item.kind === 'Test'
         const local = item.kind === 'Let'
         if (!isTest && item.value === undefined) return
-        const loc = spans.get(isTest ? '' : item.name)?.shift() ?? {}
-        const { line, endLine } = loc
+        const loc = spans.get(isTest ? '' : item.name)?.shift()
+        const { line, endLine } = loc ?? {}
         if (isTest) testSpans.push(loc)
         else rootDefs.set(item.name, { handle: item.value!, local, line, endLine })
         if (line) for (let n = line; n <= (endLine ?? line); n++) this.#locations.set(n, item)
@@ -388,7 +399,10 @@ export class DispRunner {
       const line = rootDefs.get(name)?.line
       const span = line ? spanForTokenAt(source, line, undefined, name) : undefined
       outcome.typeChecked = false
-      outcome.typeErrors = [{ name, line, col: span?.col, endCol: span?.endCol }]
+      const item = locations.find(m => m.tag === 'field' && m.name === name && m.line === line)
+      const declared = item?.tag === 'field' && sourceText(source, item.type)
+      const reason = declared ? `Expected ${declared}. Check that the definition satisfies this type for every input.` : undefined
+      outcome.typeErrors = [{ name, line, col: span?.col, endCol: span?.endCol, reason }]
       outcome.errorLine = line
       outcome.errorCol = span?.col
       outcome.errorEndCol = span?.endCol
@@ -425,17 +439,20 @@ export class DispRunner {
       })
     let testIdx = 0
     for (const [lhs, rhs] of tests) {
-      const d = testSpans[testIdx++] ?? {}
+      const d = testSpans[testIdx++]
       const pass = this.#session.equal(lhs, rhs)
       outcome.tests.push({
         index: testIdx,
-        line: d.line,
-        endLine: d.endLine,
+        line: d?.line,
+        endLine: d?.endLine,
+        equation: !pass && d?.tag === 'test'
+          ? { statement: sourceText(source, d), expected: sourceText(source, d.rhs) }
+          : undefined,
         pass,
         lhsH: lhs,
         rhsH: rhs,
-        lhs: pass ? undefined : this.pretty(lhs),
-        rhs: pass ? undefined : this.pretty(rhs),
+        lhs: pass ? undefined : this.#testTree(lhs),
+        rhs: pass ? undefined : this.#testTree(rhs),
         lhsNode: pass ? undefined : this.renderValue(lhs, FAIL_BUDGET),
         rhsNode: pass ? undefined : this.renderValue(rhs, FAIL_BUDGET)
       })
@@ -903,6 +920,19 @@ export class DispRunner {
     } catch {
       return null
     }
+  }
+
+  // Test details need the actual trees, even when a binding aliases a small value.
+  #testTree(root: number): string {
+    let left = FAIL_BUDGET
+    const show = (h: number): string => {
+      if (--left < 0) return '…'
+      const node = this.#session.classify(h)
+      if (node.tag === 'leaf') return 't'
+      if (node.tag === 'stem') return `t(${show(node.child)})`
+      return `t(${show(node.left)}, ${show(node.right)})`
+    }
+    return show(root)
   }
 
   // Call-style pretty printer (t(x, t(y)) …), name-aware, capped.

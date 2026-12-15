@@ -1,0 +1,18 @@
+open use "../../../lib/surface.disp"
+
+rec then_bytes : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, then_bytes(xs.tail, ys)) }
+
+rec escape : {data : List(Nat)} -> List(Nat) :=>
+	if (data.is_nil) { [] } else { then_bytes(escape(data.tail), [data.head, 0]) }
+
+rec store : {xs : List(Nat), buffer : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { buffer } else { store(xs.tail, cons(xs.head, buffer)) }
+
+rec keys : {data : List(Nat)} -> List(Nat) :=>
+	if (data.is_nil) { [] } else { then_bytes(keys(data.tail), [succ(data.head)]) }
+
+rec header : {xs : List(Nat), suffix : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { suffix } else { cons(1, cons(xs.head, header(xs.tail, suffix))) }
+
+packet : List(Nat) -> List(Nat) := {data} => header(keys(data), store(escape(data), [0]))

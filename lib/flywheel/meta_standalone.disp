@@ -29,6 +29,7 @@ raw open use raw "meta_spec.disp"
 raw open use raw "meta_outer.disp"
 raw open use raw "meta_tools.disp"
 raw open use raw "recursive.disp"
+raw open use raw "derive/cli.disp"
 raw open use raw "../search/trial.disp"
 
 raw let eff_bind := IO.bind
@@ -227,6 +228,14 @@ raw let ms_fail := {msg} => {
 	IO.exit(1)
 }
 
+/// The raw compiler graph omits ordinary typed definitions. Resolve those
+/// in checked mode, using the same extraction and certificate below.
+raw let load_target_module := {path, name} => {
+	r <- ms_compile_file_io(path, true, [], [])
+	if (r.fst != "Ok" || is_stem(raw_assoc_lookup(art_exports(r.snd.fst), name))) { IO.pure(r) }
+	else { ms_compile_file_io(path, false, [], []) }
+}
+
 /// Runtime targets need an exported handle and checked extraction. Snippet
 /// parsing is useful for proposing candidates, never for establishing a base.
 raw rec cli_load_targets_io := {probe_strs, probe_nats, specs, acc_rev} =>
@@ -239,7 +248,7 @@ raw rec cli_load_targets_io := {probe_strs, probe_nats, specs, acc_rev} =>
 			rf <- IO.read_file(path)
 			if (rf.fst != "Ok") { ms_fail(raw_str_concat(["cannot read ", path, ": ", rf.snd])) }
 			else {
-				mf <- ms_compile_file_io(path, true, [], [])
+				mf <- load_target_module(path, fn_name)
 				if (mf.fst != "Ok") { ms_fail(raw_str_concat([path, ": ", mf.snd])) }
 				else {
 					let (art, _cache) := mf.snd
@@ -559,7 +568,7 @@ raw meta_standalone_outer_cli :: {argv : List(String)} -> IO(Unit) :=> {
 
 raw let rebuild_selected := {path, views} => {
 	let names := map(views, {entry} => entry.fst)
-	if (raw_len(dedup(names)) != raw_len(names) || not(all(names, raw_mem(CLI_SELF_JIT_TARGETS)))) {
+	if (raw_len(dedup(names)) != raw_len(names) || not(all(names, raw_mem(cli_view_names(true))))) {
 		ms_fail("expected distinct compiler views")
 	} else {
 		built <- cli_self_build_packed(path, views)
@@ -568,7 +577,8 @@ raw let rebuild_selected := {path, views} => {
 }
 
 raw meta_recursive_cli := {argv, started} =>
-	recursive_cli(argv, started, {specs} => cli_load_targets_io([], [], specs, []), meta_default_tools, rebuild_selected)
+	if (raw_mem(argv, "--derive")) { derive_cli(argv, started) }
+	else { recursive_cli(argv, started, {specs} => cli_load_targets_io([], [], specs, []), meta_default_tools, rebuild_selected) }
 
 /// The same compiler with the search procedures linked as ordinary Disp values.
 raw meta_optimizer_main := {

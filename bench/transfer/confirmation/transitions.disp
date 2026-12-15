@@ -1,0 +1,17 @@
+open use "../../../lib/surface.disp"
+
+rec append_bits : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, append_bits(xs.tail, ys)) }
+
+rec signals : {node : Tree} -> List(Nat) :=>
+	if (is_fork(node)) { append_bits(signals(node.fst), signals(node.snd)) }
+	else if (is_stem(node)) { [1] } else { [0] }
+
+rec changes : {bits : List(Nat), last_count : Pair(Nat, Nat)} -> Pair(Nat, Nat) :=>
+	if (bits.is_nil) { last_count } else {
+		changes(bits.tail, if (bits.head == last_count.fst) { last_count }
+			else { pair(bits.head, succ(last_count.snd)) })
+	}
+
+transitions : {root : Tree, initial : Nat} -> Pair(Nat, Nat) :=>
+	changes(signals(root), pair(initial, 0))

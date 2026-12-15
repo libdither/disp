@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Disp · What does changing a learning rule cost?</title>
+<style>
+:root{
+  color-scheme:light dark;
+  --text:var(--foreground,light-dark(#162734,#e6eef4));
+  --edge:var(--border,light-dark(#d8dfe4,#404954));
+  --quiet:color-mix(in srgb,var(--text) 70%,transparent);
+  --soft:var(--secondary,light-dark(#f3f6f8,#212831));
+  --serve:var(--chart-2,light-dark(#167165,#5ad3bc));
+  --decide:var(--chart-4,light-dark(#c7792f,#f2ba71));
+  --storage:var(--chart-1,light-dark(#5963a8,#9c9ceb));
+  --clock:var(--chart-3,light-dark(#276ca1,#80c8fd));
+  --r:var(--radius,8px);
+  --mono:var(--font-mono,ui-monospace,"Liberation Mono",monospace)
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+button:disabled{opacity:.45;cursor:default}body{font:14px/1.42 var(--font-sans,system-ui,sans-serif);font-variant-numeric:tabular-nums;color:var(--text)}
+main{max-width:830px;margin:8px auto}
+header,nav,.legend,.summary{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:12px}
+button,select{font:inherit;border:0;background:none;color:inherit;padding:7px 9px;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:2px solid var(--ring,var(--clock));outline-offset:2px}
+nav{border-bottom:1px solid var(--edge);gap:18px;font-size:13px}
+nav button{padding:6px 0;border-bottom:2px solid transparent;white-space:nowrap}
+nav [aria-pressed=true]{border-color:var(--serve);font-weight:680}
+select{background:var(--soft);border-radius:var(--r);font-weight:590;font-size:13px}
+.summary{gap:8px;justify-content:space-between;margin-top:17px}
+.summary strong{font-size:17px;letter-spacing:-.35px}
+p{margin:5px 0 12px}
+p,.legend,.note{color:var(--quiet);font-size:13px}
+.legend{gap:6px 14px;min-height:22px;font-size:12px;margin-bottom:6px}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{width:9px;height:9px;border-radius:2px}
+.serve{background:var(--serve)}.decide{background:var(--decide)}.storage{background:var(--storage)}.clock{background:var(--clock)}
+.row {display:grid;width:100%;padding:4px 0;min-height:32px;grid-template-columns:145px 1fr 94px;
+  align-items:center;text-align:left;font-size:13px;gap:12px}
+.row b,.row strong{font-weight:510}
+.row[data-self] b,.row[data-self] strong{font-weight:780}
+.row:hover b,.row[aria-pressed=true] b{text-decoration:underline;text-underline-offset:3px}
+.row strong{font:13px var(--mono);text-align:right}
+.scale{display:flex;height:15px;background:var(--soft);border-radius:3px;overflow:hidden}
+.scale i{height:100%}
+#details{margin:10px 0 16px;min-height:70px;border-top:1px solid var(--edge);padding-top:10px}
+#details p{margin:4px 0}
+#details b{font-size:13px}
+footer{border-top:1px solid var(--edge);padding-top:12px;font-size:13px}#pick{white-space:normal}
+table{font-size:13px;border-collapse:collapse;width:100%;margin:6px 0}
+td,th{padding:3px 0;text-align:left;font-weight:400}
+td:not(:first-child),th:not(:first-child){text-align:right;font-family:var(--mono)}
+thead{color:var(--quiet)}
+@media(max-width:515px){
+  main{margin:6px auto}
+  header{gap:6px 10px}
+  nav{gap:12px;font-size:12px}
+  .row{grid-template-columns:106px 1fr 74px;gap:6px;font-size:12px}
+  .row strong,td,th{font-size:12px}
+  .summary strong{font-size:15px}
+  .legend{gap:8px;font-size:11px}
+  .scale{height:12px}
+  p,.note{font-size:12px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <nav aria-label="Cost unit"><button id="step">Reference steps</button><button id="time">Native time</button></nav>
+  <select aria-label="Request sequence" id="sequence"></select>
+</header>
+<div class="summary"><strong id="what"></strong><span class="note" id="count"></span></div>
+<p id="context"></p>
+<div class="legend" id="legend"></div>
+<div id="bars"></div>
+<div id="details" aria-live="polite"></div>
+<footer><nav aria-label="Edit comparison"><button id="pick">Change the updater</button><button id="joint">Combine two edits</button></nav><div id="edits"></div></footer>
+</main>
+<script>
+const result={"series":{"all":{"methods":{"agent":{"parts":[5188088,337078,1395241],"ms":[8149.236,8814.708,8189.016,8053.573,8268.301,8127.732]},"no-practice":{"parts":[6748310,103446,396480],"ms":[8339.031,9063.2,8048.189,7594.934,7866.403,8472.023]},"frozen":{"parts":[6748310,249620,552496],"ms":[7856.827,9020.961,8015.867,7680.994,8479.322,8288.494]},"broadcast":{"parts":[6857780,217723,852853],"ms":[8283.663,8642.371,7837.813,7807.81,8415.479,8207.298]},"local":{"parts":[5687938,334478,1577916],"ms":[7975.978,8990.566,8476.132,7629.434,7797.118,8485.351]},"always-practice":{"parts":[5188088,426834,1209448],"ms":[8259.234,9021.613,8434.357,7798.209,8020.13,8207.782]},"source":{"parts":[6875158,24448,28056],"ms":[8077.033,9240.617,8144.635,7688.634,7783.572,8528.063]},"sample":{"parts":[5714997,50600,113736],"ms":[8150.079,9010.796,8268.05,7872.098,7808.174,8154.786]},"fixed-0":{"parts":[7128139,62584,108304],"ms":[8185.725,8745.301,7898.329,7818.659,7774.192,8494.354]},"fixed-1":{"parts":[6831917,75364,343168],"ms":[7989.27,9196.21,8247.466,7807.005,7786.425,8381.127]},"fixed-2":{"parts":[7261908,75010,343168],"ms":[7874.27,8802.551,8160.098,7566.693,8024.237,8136.997]},"fixed-3":{"parts":[6965686,67792,187152],"ms":[8137.629,9067.73,7807.782,7929.929,7906.175,7896.558]},"fixed-4":{"parts":[7062113,75364,343168],"ms":[8272.68,8871.149,8144.361,7692.209,7896.052,8097.181]},"fixed-5":{"parts":[6765891,67816,225680],"ms":[8062.024,9078.934,8089.26,7666.817,8097.098,7860.828]},"fixed-6":{"parts":[7195882,77626,460544],"ms":[8374.798,8898.768,8021.808,7806.815,8235.647,8074.323]},"fixed-7":{"parts":[6899660,70408,304528],"ms":[7959.421,8744.151,7970.448,7831.149,8222.622,8286.262]},"fixed-8":{"parts":[6976789,75010,343168],"ms":[7988.755,8925.603,8110.395,7904.017,7779.263,8309.224]},"fixed-9":{"parts":[6680567,77626,460544],"ms":[7771.535,8609.103,8158.523,7647.883,7742.803,8106.681]},"fixed-a":{"parts":[7110558,67108,225680],"ms":[8003.31,9407.747,8175.289,7877.31,7937.467,8232.394]},"fixed-b":{"parts":[6814336,70054,304528],"ms":[8034.448,8344.101,8346.271,7750.931,8040.889,7961.232]},"fixed-c":{"parts":[6910763,67792,187152],"ms":[8268.469,9583.048,8223.279,7567.142,8008.026,8286.586]},"fixed-d":{"parts":[6614541,70408,304528],"ms":[7798.072,8957.225,8569.264,7804.856,7956.983,8239.187]},"fixed-e":{"parts":[7044532,70054,304528],"ms":[7914.308,9606.219,7992.622,7899.578,8674.818,8034.605]},"fixed-f":{"parts":[6748310,52672,69664],"ms":[8210.426,8951.801,7842.571,7644.53,7792.849,7817.569]}},"count":[56,354]},"change":{"methods":{"agent":{"parts":[2346991,106063,585618],"ms":[3210.227,3684.534,3275.413,3218.41,3277.282,3338.668]},"no-practice":{"parts":[2883268,40473,155760],"ms":[3180.895,3527.714,3057.187,3080.126,3184.096,3277.26]},"frozen":{"parts":[2883268,77950,217052],"ms":[3070.867,3701.393,3029.687,3021.991,3020.079,3302.108]},"broadcast":{"parts":[3167427,72453,330099],"ms":[3213.967,3733.526,3060.666,3080.67,3062.243,3328.509]},"local":{"parts":[2346717,103221,616248],"ms":[3035.405,3827.514,3178.815,3027.254,3003.099,3496.615]},"always-practice":{"parts":[2346991,148889,513498],"ms":[3194.007,3752.799,3321.737,3241.737,3168.691,3409.879]},"source":{"parts":[2929852,9604,11022],"ms":[2889.376,3612.79,3163.151,2992.586,2975.404,3647.625]},"sample":{"parts":[2542062,19878,44682],"ms":[3021.934,3844.215,3101.303,3069.004,3061.255,3228.013]},"fixed-0":{"parts":[3152037,24586,42548],"ms":[3124.766,3747.509,3061.01,3186.694,3113.355,3402.9]},"fixed-1":{"parts":[2963789,29620,134816],"ms":[3087.774,3760.888,3274.225,3006.814,3057.292,3306.506]},"fixed-2":{"parts":[3098352,29620,134816],"ms":[3041.403,3717.431,3283.666,3066.314,3148.07,3228.8]},"fixed-3":{"parts":[2910104,26452,73524],"ms":[3099.796,3644.423,2991.283,3131.27,3135.455,3141.88]},"fixed-4":{"parts":[3119973,29446,134816],"ms":[3242.979,3901.127,3226.516,3077.17,3037.898,3207.586]},"fixed-5":{"parts":[2931725,26500,88660],"ms":[3060.983,3864.541,3264.195,3038.969,3089.817,3243.721]},"fixed-6":{"parts":[3066288,30490,180928],"ms":[3256.951,3476.172,3148.333,3179.513,3124.971,3336.573]},"fixed-7":{"parts":[2878040,27322,119636],"ms":[3266.816,3604.926,3112.879,3182.458,3277.509,3513.846]},"fixed-8":{"parts":[3157265,29446,134816],"ms":[2965.724,3790.148,3216.177,3167.779,3016.459,3442.013]},"fixed-9":{"parts":[2969017,30490,180928],"ms":[2976.912,3626.726,3210.635,3122.438,3031.638,3221.709]},"fixed-a":{"parts":[3103580,26500,88660],"ms":[3046.965,3988.897,3091.147,3286.334,2984.194,3301.763]},"fixed-b":{"parts":[2915332,27322,119636],"ms":[3048.995,3455.287,3327.171,3091.157,3134.97,3176.712]},"fixed-c":{"parts":[3125201,26806,73524],"ms":[3225.708,3931.338,3213.923,2999.513,3079.816,3322.963]},"fixed-d":{"parts":[2936953,27850,119636],"ms":[3077.992,3634.021,3248.954,3064.015,3072.857,3233.93]},"fixed-e":{"parts":[3071516,27850,119636],"ms":[3131.929,3938.44,3153.848,3025.621,3311.87,3249.613]},"fixed-f":{"parts":[2883268,20692,27368],"ms":[3057.746,3603.632,3066.484,3055.385,3085.625,3246.749]}},"count":[22,139]},"reverse":{"methods":{"agent":{"parts":[1688761,105877,585618],"ms":[3035.346,3307.146,3244.993,3039.714,3076.495,3086.207]},"no-practice":{"parts":[2419574,40489,155760],"ms":[3257.719,3699.657,3245.085,2957.343,2953.915,3293.729]},"frozen":{"parts":[2419574,77902,217052],"ms":[3052.194,3615.357,3224.029,2988.822,3540.622,3137.625]},"broadcast":{"parts":[2538017,72437,330099],"ms":[3279.061,3252.48,3083.606,3080.298,3438.539,3038.722]},"local":{"parts":[1687939,103116,616249],"ms":[3128.829,3427.355,3465.371,2930.958,3134.92,3217.517]},"always-practice":{"parts":[1688761,154199,513498],"ms":[3225.441,3553.139,3254.663,3034.751,2949.395,3049.671]},"source":{"parts":[2474707,9620,11022],"ms":[3243.457,3781.288,3213.153,3078.232,3009.805,3127.473]},"sample":{"parts":[1910768,19894,44682],"ms":[3185.583,3319.097,3390.561,3030.436,3056.333,3198.257]},"fixed-0":{"parts":[2459836,24602,42548],"ms":[3100.688,3192.046,3098.984,3060.592,3010.93,3342.248]},"fixed-1":{"parts":[2559944,29468,134816],"ms":[2991.227,3560.496,3333.362,3207.504,3080.397,3234.159]},"fixed-2":{"parts":[2486441,29468,134816],"ms":[3038.481,3333.499,3235.83,2825.728,3031.09,3070.696]},"fixed-3":{"parts":[2586549,26828,73524],"ms":[3172.91,3325.277,3084.402,3178.617,2999.901,3073.193]},"fixed-4":{"parts":[2294471,29642,134816],"ms":[3158.879,3135.244,3215.769,2941.463,3267.398,3118.889]},"fixed-5":{"parts":[2394579,26516,88660],"ms":[3166.55,3301.517,3169.519,2978.296,3168.498,2932.082]},"fixed-6":{"parts":[2321076,30512,180928],"ms":[3187.087,3551.791,3215.058,2939.451,3156.517,3039.025]},"fixed-7":{"parts":[2421184,27872,119636],"ms":[2940.071,3435.718,3265.073,3013.919,3113.313,3052.609]},"fixed-8":{"parts":[2458226,29642,134816],"ms":[3046.622,3398.305,3225.556,3093.424,3119.757,3160.4]},"fixed-9":{"parts":[2558334,30512,180928],"ms":[2988.973,3152.371,3300.072,2988.109,2990.332,3267.161]},"fixed-a":{"parts":[2484831,26516,88660],"ms":[3027.561,3609.84,3362.937,2985.029,3232.65,3262.004]},"fixed-b":{"parts":[2584939,27872,119636],"ms":[3138.734,3165.944,3300.601,3092.624,3093.255,3089.852]},"fixed-c":{"parts":[2292861,26474,73524],"ms":[3206.179,3712.823,3372.287,2966.893,3200.002,3039.189]},"fixed-d":{"parts":[2392969,27344,119636],"ms":[2976.726,3165.161,3473.37,3006.047,3110.09,3170.378]},"fixed-e":{"parts":[2319466,27344,119636],"ms":[2980.128,3566.298,3157.801,3125.391,3409.346,2969.586]},"fixed-f":{"parts":[2419574,20708,27368],"ms":[3295.64,3457.627,3154.162,2883.952,3007.448,2951.401]}},"count":[22,147]},"sharing":{"methods":{"agent":{"parts":[1142320,27999,97324],"ms":[1233.703,1242.92,1112.783,1190.202,1375.872,1061.082]},"no-practice":{"parts":[1434691,11044,42480],"ms":[1286.559,1210.128,1241.612,1040.318,1211.022,1317.321]},"frozen":{"parts":[1434691,26925,59196],"ms":[1177.835,1133.812,1166.613,1139.513,1398.219,1115.561]},"broadcast":{"parts":[1142320,23450,102822],"ms":[1195.529,1101.204,1148.119,1081.702,1324.258,1234.242]},"local":{"parts":[1643266,37939,181968],"ms":[1241.797,1183.153,1237.866,1161.251,1143.682,1188.933]},"always-practice":{"parts":[1142320,27651,75194],"ms":[1216.933,1162.321,1199.808,1023.931,1350.667,1124.125]},"source":{"parts":[1459422,2616,3006],"ms":[1357.325,1303.249,1183.029,1036.545,1274.311,1058.522]},"sample":{"parts":[1250978,5418,12186],"ms":[1272.77,1312.359,1132.565,1226.231,1183.98,1190.651]},"fixed-0":{"parts":[1505100,6702,11604],"ms":[1283.713,1249.819,1145.995,1051.613,1110.16,1072.322]},"fixed-1":{"parts":[1296525,8142,36768],"ms":[1302.673,1177.347,1108.299,1015.109,1136.197,1104.498]},"fixed-2":{"parts":[1666655,7965,36768],"ms":[1245.08,1144.857,1122.455,1084.521,1324.379,1191.914]},"fixed-3":{"parts":[1458080,7260,20052],"ms":[1314.847,1470.227,1122.658,1088.056,1273.023,1092.17]},"fixed-4":{"parts":[1635742,8142,36768],"ms":[1260.118,1186.765,1111.592,1184.597,1083.722,1128.952]},"fixed-5":{"parts":[1427167,7404,24180],"ms":[1256.831,1258.557,1131.204,1128.562,1304.865,1129.562]},"fixed-6":{"parts":[1797297,8316,49344],"ms":[1262.564,1239.321,1116.165,1092.162,1426.707,1101.108]},"fixed-7":{"parts":[1588722,7611,32628],"ms":[1233.858,1131.752,1065.785,1044.982,1335.267,1111.513]},"fixed-8":{"parts":[1351069,7965,36768],"ms":[1429.237,1151.228,1140.123,1060.861,1076.558,1084.217]},"fixed-9":{"parts":[1142494,8316,49344],"ms":[1236.686,1237.625,1089.287,1046.048,1239.385,1067.064]},"fixed-a":{"parts":[1512624,7050,24180],"ms":[1249.213,1180.071,1132.046,1093.09,1198.902,1099.698]},"fixed-b":{"parts":[1304049,7434,32628],"ms":[1247.837,1200.527,1186.256,1071.071,1314.177,1078.458]},"fixed-c":{"parts":[1481711,7260,20052],"ms":[1332.983,1294.144,1070.854,1040.978,1157.32,1333.114]},"fixed-d":{"parts":[1273136,7611,32628],"ms":[1137.744,1474.85,1284.761,1205.279,1298.503,1178.517]},"fixed-e":{"parts":[1643266,7434,32628],"ms":[1228.058,1433.157,1144.963,1196.894,1424.436,1220.716]},"fixed-f":{"parts":[1434691,5640,7464],"ms":[1306.845,1274.974,1095.674,1133.952,1150.51,1049.346]}},"count":[6,62]},"short":{"methods":{"agent":{"parts":[10016,97139,126681],"ms":[669.961,580.107,555.826,605.247,538.652,641.775]},"no-practice":{"parts":[10777,11440,42480],"ms":[613.857,625.702,504.305,517.147,517.37,583.712]},"frozen":{"parts":[10777,66843,59196],"ms":[555.931,570.399,595.538,530.668,520.402,733.2]},"broadcast":{"parts":[10016,49383,89833],"ms":[595.105,555.161,545.423,565.14,590.438,605.825]},"local":{"parts":[10016,90202,163451],"ms":[569.947,552.545,594.08,509.972,515.416,582.285]},"always-practice":{"parts":[10016,96095,107258],"ms":[622.853,553.353,658.15,497.79,551.377,624.108]},"source":{"parts":[11177,2608,3006],"ms":[586.876,543.29,585.302,581.273,524.051,694.443]},"sample":{"parts":[11189,5410,12186],"ms":[669.793,535.126,643.621,546.427,506.606,537.865]},"fixed-0":{"parts":[11166,6694,11604],"ms":[676.558,555.927,592.341,519.76,539.746,676.884]},"fixed-1":{"parts":[11659,8134,36768],"ms":[607.596,697.479,531.58,577.579,512.538,735.964]},"fixed-2":{"parts":[10460,7957,36768],"ms":[549.306,606.764,518.147,590.13,520.698,645.587]},"fixed-3":{"parts":[10953,7252,20052],"ms":[550.076,627.802,609.439,531.985,497.795,589.315]},"fixed-4":{"parts":[11927,8134,36768],"ms":[610.704,648.013,590.484,488.979,507.034,641.754]},"fixed-5":{"parts":[12420,7396,24180],"ms":[577.661,654.32,524.342,520.99,533.918,555.463]},"fixed-6":{"parts":[11221,8308,49344],"ms":[668.196,631.484,542.253,595.69,527.452,597.617]},"fixed-7":{"parts":[11714,7603,32628],"ms":[518.676,571.756,526.711,589.79,496.533,608.294]},"fixed-8":{"parts":[10229,7957,36768],"ms":[547.172,585.923,528.54,581.953,566.489,622.594]},"fixed-9":{"parts":[10722,8308,49344],"ms":[568.964,592.381,558.529,491.287,481.448,550.747]},"fixed-a":{"parts":[9523,7042,24180],"ms":[679.571,628.939,589.16,512.856,521.722,568.93]},"fixed-b":{"parts":[10016,7426,32628],"ms":[598.883,522.342,532.243,496.078,498.487,616.21]},"fixed-c":{"parts":[10990,7252,20052],"ms":[503.599,644.744,566.215,559.757,570.887,591.32]},"fixed-d":{"parts":[11483,7603,32628],"ms":[605.61,683.194,562.179,529.515,475.534,656.362]},"fixed-e":{"parts":[10284,7426,32628],"ms":[574.192,668.324,536.009,551.672,529.167,594.691]},"fixed-f":{"parts":[10777,5632,7464],"ms":[550.196,615.568,526.251,571.241,549.265,570.072]}},"count":[6,6]},"mixed":{"methods":{"agent":{"parts":[3407726,108808,433599],"ms":[]},"no-practice":{"parts":[4411177,33164,127440],"ms":[]},"frozen":{"parts":[4411177,91079,177588],"ms":[]},"broadcast":{"parts":[4021655,75940,298991],"ms":[]},"local":{"parts":[3803932,119908,531213],"ms":[]},"always-practice":{"parts":[3407726,107764,367209],"ms":[]},"source":{"parts":[4489096,7880,9018],"ms":[]},"sample":{"parts":[3744163,16286,36558],"ms":[]},"fixed-0":{"parts":[4378277,20138,34812],"ms":[]},"fixed-1":{"parts":[4264796,24458,110304],"ms":[]},"fixed-2":{"parts":[4623328,23927,110304],"ms":[]},"fixed-3":{"parts":[4509847,21812,60156],"ms":[]},"fixed-4":{"parts":[4492992,24458,110304],"ms":[]},"fixed-5":{"parts":[4379511,22244,72540],"ms":[]},"fixed-6":{"parts":[4738043,24980,148032],"ms":[]},"fixed-7":{"parts":[4624562,22865,97884],"ms":[]},"fixed-8":{"parts":[4164892,23927,110304],"ms":[]},"fixed-9":{"parts":[4051411,24980,148032],"ms":[]},"fixed-a":{"parts":[4409943,21182,72540],"ms":[]},"fixed-b":{"parts":[4296462,22334,97884],"ms":[]},"fixed-c":{"parts":[4279607,21812,60156],"ms":[]},"fixed-d":{"parts":[4166126,22865,97884],"ms":[]},"fixed-e":{"parts":[4524658,22334,97884],"ms":[]},"fixed-f":{"parts":[4411177,16952,22392],"ms":[]}},"count":[18,182]},"grouped":{"methods":{"agent":{"parts":[3407726,108808,433599],"ms":[]},"no-practice":{"parts":[4411177,33164,127440],"ms":[]},"frozen":{"parts":[4411177,91079,177588],"ms":[]},"broadcast":{"parts":[4021655,75940,298991],"ms":[]},"local":{"parts":[3803932,119908,531213],"ms":[]},"always-practice":{"parts":[3407726,107764,367209],"ms":[]},"source":{"parts":[4489096,7880,9018],"ms":[]},"sample":{"parts":[4566408,16286,36558],"ms":[]},"fixed-0":{"parts":[4378277,20138,34812],"ms":[]},"fixed-1":{"parts":[4264796,24458,110304],"ms":[]},"fixed-2":{"parts":[4623328,23927,110304],"ms":[]},"fixed-3":{"parts":[4509847,21812,60156],"ms":[]},"fixed-4":{"parts":[4492992,24458,110304],"ms":[]},"fixed-5":{"parts":[4379511,22244,72540],"ms":[]},"fixed-6":{"parts":[4738043,24980,148032],"ms":[]},"fixed-7":{"parts":[4624562,22865,97884],"ms":[]},"fixed-8":{"parts":[4164892,23927,110304],"ms":[]},"fixed-9":{"parts":[4051411,24980,148032],"ms":[]},"fixed-a":{"parts":[4409943,21182,72540],"ms":[]},"fixed-b":{"parts":[4296462,22334,97884],"ms":[]},"fixed-c":{"parts":[4279607,21812,60156],"ms":[]},"fixed-d":{"parts":[4166126,22865,97884],"ms":[]},"fixed-e":{"parts":[4524658,22334,97884],"ms":[]},"fixed-f":{"parts":[4411177,16952,22392],"ms":[]}},"count":[18,182]}},"forks":[[2996002,0],[3123092,5],[3047570,5],[3372356,9],[3368146,10]],"joint":[427104,427898,430074,277756],"archive":"326316dc290ccd208c15b11fca693fa8298863b5726fa68a5f88a7956b39d68e","sensitivity":"4480cab336da7fa4360e13eb1a69d029e76c147d1235d69576bfa5d0ef8b10a3"};
+const $=id=>document.getElementById(id), fmt=n=>Math.round(n).toLocaleString('en-US'),
+      med=a=>{let s=[...a].sort((a,b)=>a-b),m=s.length>>1;return (s[m]+s[s.length-1-m])/2};
+const sequence={
+  all:['Primary study','Each program restarts for each sequence. Shorter bars mean less work.'],
+  change:['Change','Learn two fields, wait nine jobs, retest, then reverse their preferences.'],
+  reverse:['Reverse','The order of the fields reverses and some nested paths end early.'],
+  sharing:['Sharing','Both fields favor the same order. Only one offers practice.'],
+  short:['Short','High demand is forecast. Each request gets just one use.'],
+  mixed:['Extra · mixed rows','In two fresh sequences, rows arrive in random order. The first row often predicts which filter rejects more.'],
+  grouped:['Extra · grouped rows','Same calls, grouped by predicate outcomes. The first row passes both filters or fails both.']
+};
+const labels={
+ agent:'Learner', 'no-practice':'No practice', frozen:'Frozen', broadcast:'Always share',
+ local:'Keep local', 'always-practice':'Always practice', sample:'Inspect first row', source:'Original filters'
+};
+const expl={
+ agent:'Learns the filter order and whether other fields should inherit future edits.',
+ 'no-practice':'Starts with the learner’s strategy and skips every practice opportunity.',
+ frozen:'Runs the experiments but keeps the original rules.',
+ broadcast:'Sends every update to both fields.',local:'Restricts every update to its own field.',
+ 'always-practice':'Uses all available practice samples, including low-demand ones.',
+ sample:'Chooses an order afresh on every call, paying to inspect its first row.',
+ source:'Runs the original two filters, building the intermediate list.',
+ fixed:'Lowest total among all 16 fixed Boolean rules for this selection. Chosen in hindsight.'
+};
+let native=false, selected='agent';
+const names=Object.keys(result.series);
+for(const k of names){$('sequence').add(new Option(sequence[k][0],k))}
+function render(){
+  const key=$('sequence').value,group=result.series[key],set=group.methods;
+  $('time').disabled=!set.agent.ms.length;
+  if($('time').disabled)native=false;
+  const val=k=>native?med(set[k].ms):set[k].parts.reduce((a,b)=>a+b,0);
+  const fixed=Object.keys(set).filter(k=>k.startsWith('fixed-')).sort((a,b)=>val(a)-val(b))[0];
+  const rows=Object.keys(set).filter(k=>!k.startsWith('fixed-')||k===fixed).sort((a,b)=>val(a)-val(b));
+  const label=k=>k===fixed?'Best fixed ('+k.slice(-1)+')':labels[k],max=Math.max(...rows.map(val)),
+        show=v=>native?fmt(v)+' ms':fmt(v);
+  if(!rows.includes(selected))selected='agent';
+  $('step').setAttribute('aria-pressed',!native);$('time').setAttribute('aria-pressed',native);
+  $('what').textContent=native?'Whole command time':'Total cost including learning';
+  $('count').textContent=group.count[0]+' requests · '+fmt(group.count[1])+' uses';
+  $('context').textContent=sequence[key][1];
+  const legend=native?[['clock','Median of '+set.agent.ms.length+' full passes, including process startup']]:
+      [['serve','Serve and check outputs'],['decide','Decide and admit'],['storage','Load, save and reopen']];
+  $('legend').innerHTML=legend.map(([color,t])=>'<span><i class="'+color+'"></i>'+t+'</span>').join('');
+  $('bars').replaceChildren();
+  for(const k of rows){
+    const b=document.createElement('button');
+    b.className='row'; b.setAttribute('aria-pressed',k===selected);
+    if(k==='agent')b.dataset.self='';
+    const bars=(native?[val(k)]:set[k].parts).map((n,i)=>'<i class="'+legend[i][0]+'" style="width:'+(100*n/max)+'%"></i>').join('');
+    b.innerHTML='<b>'+label(k)+'</b><span class="scale">'+bars+'</span><strong>'+show(val(k))+'</strong>';
+    b.onclick=()=>{selected=k;detail()};
+    b.dataset.key=k;
+    $('bars').append(b);
+  }
+  function detail(){
+    for(const b of $('bars').children)b.setAttribute('aria-pressed',b.dataset.key===selected);
+    const k=selected, m=set[k];
+    const fixedOrder=k==='fixed-f'?'Always runs the left filter first. ':k==='fixed-0'?'Always runs the right filter first. ':'';
+    const text=k===fixed?fixedOrder+expl.fixed:expl[k];
+    let cost=native?m.ms.map(x=>fmt(x)).join(' · ')+' ms':
+       fmt(m.parts[0])+' service + '+fmt(m.parts[1])+' decisions + '+fmt(m.parts[2])+' state';
+    const base=k==='agent'?(rows[0]==='agent'?rows[1]:rows[0]):'agent';
+    const gap=100*(val(k)/val(base)-1);
+    const delta=gap===0?'Tied with ':Math.abs(gap).toFixed(1)+'% '+(gap>0?'more':'less')+' than ';
+    $('details').innerHTML='<b>'+label(k)+' · '+delta+(base==='sample'?'inspecting the first row':base==='agent'?'the learner':base==='source'?'the original filters':label(base).toLowerCase())+'</b><p>'+text+'</p><p>'+cost+'</p>';
+  }
+  detail();
+}
+$('step').onclick=()=>{native=false;render()};
+$('time').onclick=()=>{native=true;render()};
+$('sequence').onchange=render;
+function edits(joint){
+  $('pick').setAttribute('aria-pressed',!joint);
+  $('joint').setAttribute('aria-pressed',joint);
+  const description=joint?'A separate 16-use request. Neither edit helps alone. Together they change the order and save 35%.':'After request one of Change, restore one rule or all three. Each version adapts on the same 21 remaining requests.';
+  const options=joint?['Original','Proposal alone','Prediction alone','Both edits']:['Keep learned rules','Restore proposal','Restore prediction','Restore updater','Restore all three'];
+  const values=joint?result.joint.map(n=>[n]):result.forks;
+  const headers=joint?['Starting program','Steps']:['Intervention','Steps','Orders changed'];
+  $('edits').innerHTML='<p>'+description+'</p><table><thead><tr>'+headers.map(s=>'<th>'+s+'</th>').join('')+
+    '</tr></thead><tbody>'+values.map((r,i)=>'<tr><td>'+options[i]+'</td>'+r.map(v=>'<td>'+fmt(v)+'</td>').join('')+'</tr>').join('')+
+    '</tbody></table><p>Reference steps for nested filters. The kernel checks both fused orders. Every call also checks its full output list.</p>';
+}
+$('pick').onclick=()=>edits(false);
+$('joint').onclick=()=>edits(true);
+edits(!result.forks);
+render();
+</script>
+</body></html>

@@ -1,0 +1,15 @@
+open use "../../../lib/surface.disp"
+
+rec and_then : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, and_then(xs.tail, ys)) }
+
+rec adjacent : {xs : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { [] }
+	else if (xs.tail.is_nil) { [] }
+	else if (xs.head == xs.tail.head) { and_then(adjacent(xs.tail), [xs.head]) }
+	else { adjacent(xs.tail) }
+
+rec total : {xs : List(Nat), n : Nat} -> Nat :=>
+	if (xs.is_nil) { n } else { total(xs.tail, succ(n)) }
+
+collisions : List(Nat) -> Nat := {xs} => total(adjacent(xs), 0)

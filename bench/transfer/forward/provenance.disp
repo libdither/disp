@@ -1,0 +1,22 @@
+open use "../../../lib/surface.disp"
+
+rec split : {keys : Tree, later : Tree} -> Tree :=>
+	if (is_fork(keys)) { t(keys.fst, split(keys.snd, later)) } else { t(t, later) }
+
+rec flatten : {columns : Tree} -> Tree :=>
+	if (is_fork(columns)) { split(columns.fst, flatten(columns.snd)) } else { t }
+
+rec frame : {items : Tree, end : Tree} -> Tree :=>
+	if (is_fork(items)) { t(items.fst, frame(items.snd, end)) } else { t(t(t), end) }
+
+rec pointer : {value : Tree, rest : Tree} -> Tree :=>
+	if (is_fork(value)) { t(t(value, pointer(value.snd, t)), rest) } else { t(t(value, t), rest) }
+
+rec by_column : {columns : Tree} -> Tree :=>
+	if (is_fork(columns)) { pointer(columns.fst, by_column(columns.snd)) } else { t }
+
+rec links : {rows : Tree, rest : Tree} -> Tree :=>
+	if (is_fork(rows)) { t(rows.fst.snd, links(rows.snd, rest)) } else { t(t, rest) }
+
+provenance : {columns : Tree} -> Tree :=>
+	t(frame(flatten(columns), t), links(by_column(columns), t))

@@ -1,0 +1,56 @@
+--- a/lib/flywheel/derive/reify.disp
++++ b/lib/flywheel/derive/reify.disp
+@@ -76,45 +75,0 @@
+-
+-// Put the argument for induction first in the quantified proof. The same
+-// transposition acts on formal parameters and every call, including the
+-// worker's self calls. The installed program keeps its original order.
+-raw let first := {i, xs} =>
+-	if (is_zero(i)) { xs }
+-	else { raw_list_set_at([raw_nth(xs, i), ...xs.tail], i, xs.head) }
+-
+-raw let rec applications := {order, e} => {
+-	let mid := if (Term.children(e).is_nil) { e } else { Term.rebuild(e, applications(order)) }
+-	if (mid.fst != "Call") { mid }
+-	else {
+-		let (_, fn, xs) := mid
+-		Term.call(fn, first(raw_assoc_lookup(order, fn).fst, xs))
+-	}
+-}
+-
+-raw impl Reify {
+-	transpose := {order, graph} => {
+-		let (tag, fns, entry) := graph
+-		let indices := dedup([entry, ...map(order, pair_fst)])
+-		let change := {id, current} => {
+-			let fn := raw_nth(fns, id)
+-			let bindings := first(raw_assoc_lookup(order, id).fst, Term.vars(0, Term.arity(fn)))
+-			let body := applications(order, Term.subst(bindings, Term.body(fn)))
+-			raw_list_set_at(current, id, ("FoFn", fn.snd.fst, body))
+-		}
+-		(tag, reduce(change, fns, indices), entry)
+-	}
+-
+-	/// Only for a checked context whose producer, worker and operators are total.
+-	induct_first := {binding, base, cand} => {
+-		let (src, ops, _, _) := binding
+-		let fns := base.snd.fst
+-		let i := Term.check(src, raw_nth(fns, src), [(ops.fst.fst, 2)]).fst.fst
+-		let order := [(src, i), ops.fst, ops.snd]
+-		if (all(order, {p} => is_zero(p.snd))) { pair(base, cand) }
+-		else {
+-			let worker := raw_len(fns)
+-			let original := Reify.transpose(order, base)
+-			let revised := Reify.transpose([(worker, i), ...order], cand)
+-			pair(original, revised)
+-		}
+-	}
+-}
+--- a/lib/flywheel/derive/kernel.disp
++++ b/lib/flywheel/derive/kernel.disp
+@@ -137,3 +137,2 @@
+-	entries := {source, result, key} => if (Observe.is_key(key)) { Observe.entries(source, result) }
+-	else if (raw_len(key) == 16) { transport_entries(source, result, key) } else {
+-		let (base, cand) := Reify.induct_first(Roles.bind(source).fst, source, result)
++	entries := {base, cand, key} => if (Observe.is_key(key)) { Observe.entries(base, cand) }
++	else if (raw_len(key) == 16) { transport_entries(base, cand, key) } else {

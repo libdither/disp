@@ -74,9 +74,9 @@ toward conventional languages.
   a broader general-program spec benchmark — N specs, a scoring harness,
   a public number — is still worth more than any single feature.
 - **Legible failure modes as a design goal.** Dafny's advantage is partly that when
-  verification fails, the message is comprehensible and localized. disp's `why(T, v)`
-  and `refute_at(T, v, n)` improve on boolean `accepts(T, v)` with diagnostic reasons
-  and concrete witnesses, but localized source-level failure reporting still lags Dafny.
+  verification fails, the message is comprehensible and localized. In disp, `accepts(T, v)`
+  returns a boolean. A failed check would be easier to act on if it pointed to the
+  expression that prevented the proof.
 
 ## Where disp differs
 

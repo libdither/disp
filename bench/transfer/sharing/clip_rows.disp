@@ -1,0 +1,15 @@
+open use "../../../lib/surface.disp"
+
+rec combine_rows : {xs : List(List(Nat)), ys : List(List(Nat))} -> List(List(Nat)) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, combine_rows(xs.tail, ys)) }
+
+rec reports : {tables : List(List(List(Nat)))} -> List(List(Nat)) :=>
+	if (tables.is_nil) { [] }
+	else { combine_rows(tables.head, cons([], reports(tables.tail))) }
+
+rec strip_headers : {last : List(List(Nat)), rows : List(List(Nat))} -> List(List(Nat)) :=>
+	if (rows.is_nil) { last }
+	else { cons(if (rows.head.is_nil) { [0] } else { rows.head.tail }, strip_headers(last, rows.tail)) }
+
+clip_rows : {tables : List(List(List(Nat))), extra : List(List(Nat))} -> List(List(Nat)) :=>
+	strip_headers(extra, reports(tables))

@@ -1,0 +1,12 @@
+open use "../../../lib/surface.disp"
+
+rec chain : {a : List(Nat), b : List(Nat)} -> List(Nat) :=>
+	if (a.is_nil) { b } else { cons(a.head, chain(a.tail, b)) }
+
+rec repeat_back : {xs : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { [0] } else { chain(repeat_back(xs.tail), [xs.head, xs.head]) }
+
+rec tag : {xs : List(Nat), suffix : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { suffix } else { cons(succ(xs.head), tag(xs.tail, suffix)) }
+
+echo : List(Nat) -> List(Nat) := {xs} => tag(repeat_back(xs), [1])

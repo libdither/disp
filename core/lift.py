@@ -21,6 +21,7 @@ class Stage:
     go: bool = False
     handler: bool = False
     global_args: tuple = ()
+    varying: bool = False
 
 
 @dataclass(slots=True)
@@ -105,8 +106,10 @@ class Evaluator:
         self.evidence = {}
         self.recursive = d if d and d.rec is not None else None
         self.prefix = prefix
-        if d and "go" in d.params:
-            self.evidence["v:go"] = Evidence("M:goM", (Stage("goM"),), (), ("hgo",))
+        self.subtrees = {}
+        if d:
+            for name in d.callbacks:
+                self.evidence["v:" + name] = Evidence("M:" + name + "M", (Stage(name + "M"),), (), ("h" + name,))
         if d and d.handler:
             self.evidence["v:h"] = Evidence("H:hM", (Stage("hC1"), Stage("hM")), (), ("hh1", "hh2"))
 
@@ -159,17 +162,22 @@ class Evaluator:
                 raise ValueError("missing evidence for handler argument")
             stage = Stage(ev.stages[0].name, "hh2", ev.stages[1])
             return function(stage, (x, go)), (ev.proofs[0], x, go, go.proofs[0])
+        if self.subtrees and f.tag == "fn" and f.args[0] is self.prefix.next:
+            if x.key not in self.subtrees:
+                raise ValueError("stateful recursion requires a strict subtree")
+            stage = self.subtrees[x.key]
+            return function(stage, f.args[1]), (f"h2_{x.args[0]}", *f.args[1])
         if f.tag == "fn" and f.args[0].next:
             return self.advance(*f.args, x)
         if f.closed:
             if self.recursive and f.key == self.recursive.value.key:
                 if not top:
-                    if self.prefix and x.key == var(self.recursive.params[0]).key:
+                    if self.prefix and (self.recursive.varying or x.key == var(self.recursive.params[0]).key):
                         return self.advance(self.prefix, (), x)
                     raise ValueError("recursive call without an induction hypothesis")
             elif f.key in self.registry:
                 d, args = self.registry[f.key]
-                if not d.ctor or not constructor(x):
+                if not constant(f) and (not d.ctor or not constructor(x)):
                     stage = d.stages[len(args)]
                     if not (stage.go or stage.handler) or self.witness(x, stage.handler):
                         return self.advance(stage, args, x)
@@ -229,7 +237,7 @@ RESERVED = set("fun at end in fix as do return match with open from then else if
 INLINE = set("""test triage select cond_t cond_f cond pair and or not wait omega fix succ cons
                 v_conc v_sym v_call Ops_mk_req eff_pure eff_op eff_val eff_op_val eff_op_k perform
                 Eq Sigma Pi Universe W Pair Fn Any Empty sup""".split())
-SKIP = set("seal b_as_apply Sigma_h Bool row_has Ty.v_fn eff_bind peel eff_map_op handle_prism".split())
+SKIP = set("seal b_as_apply Sigma_h Bool Ty.v_fn eff_bind peel eff_map_op handle_prism".split())
 CTORS = set("is_leaf is_stem is_fork pair_fst pair_snd".split())
 
 
@@ -243,22 +251,25 @@ class Definition:
         self.value = literal(node)
         self.params = list(map(identifier, params))
         self.handler = self.params[0] == "h"
+        self.callbacks = {p for p in self.params if p == "go" or p.startswith("go_")}
+        # In a binary fold the state can change at each strict subtree.
+        self.varying = rec == 1 and len(params) == 2 and not self.handler and not self.callbacks
         self.rec = rec
         self.ctor = name in CTORS
         self.stages = []
         for i in range(len(params), -1, -1):
             label = f"{name}_m" if i == len(params) else "t_" + name if not i else f"{name}_c{i}"
             stage = Stage(label, f"{name}_l{i+1}", self.stages[0] if self.stages else None,
-                          self.params[i:i+1] == ["go"], i == 0 and self.handler)
+                          i < len(params) and self.params[i] in self.callbacks, i == 0 and self.handler)
             self.stages.insert(0, stage)
 
 
 def definitions(export):
-    rec_arg = {"eff_engine": 1, "check_module_go": 3 if export.ext else 2}
+    rec_arg = {"eff_engine": 1, "check_module_go": 1, "mod_walk": 1}
     explicit = {"tree_eq": (["a", "b"], 0), "stack_caps": (["row"], 0), "stack_of_row": (["row"], None)}
     for key in "proj_pure proj_pi proj_univ proj_ind proj_w".split():
         explicit[key] = (["op"], None)
-    handlers = "h_fail H_PURE H_BASE H_IND H_FULL".split()
+    handlers = "h_fail H_PURE H_BASE H_IND H_FULL H_ELIM".split()
     excluded = INLINE | SKIP
     if export.ext:
         handlers += ["h_ext_core", *(k for k in export.defs if k.startswith("H_"))]
@@ -303,8 +314,10 @@ def arguments(d, count, lemma=False):
         args.append(name)
         if i == 0 and d.handler:
             args.extend(["hC1", "hM", "hh1", "hh2"] if lemma else ["hC1", "hM"])
-        elif name == "go":
-            args.extend(["goM", "hgo"] if lemma else ["goM"])
+        elif name in d.callbacks:
+            args.append(name + "M")
+            if lemma:
+                args.append("h" + name)
     return args
 
 
@@ -332,8 +345,11 @@ def cases(ev, d, base):
             stage = None
             for j in range(n, r, -1):
                 head = (d.stages[j].name, *prefix, sub)
-                stage = Stage(local(d, j, sub), f"h{j+1}_{sub}", stage, global_args=head)
-            ev.hypotheses[base_key, var(sub).key] = (function(stage, ()), f"h{r+1}_{sub}")
+                stage = Stage(local(d, j, sub), f"h{j+1}_{sub}", stage, global_args=head, varying=d.varying)
+            if d.varying:
+                ev.subtrees[var(sub).key] = stage
+            else:
+                ev.hypotheses[base_key, var(sub).key] = (function(stage, ()), f"h{r+1}_{sub}")
         cur = base
         stages = []
         for x in [pattern, *map(var, d.params[r+1:])]:
@@ -387,6 +403,9 @@ class Printer:
             return obj.args[0]
         if obj.tag == "fn":
             stage, args = obj.args
+            if global_names and stage.varying:
+                fn, _, sub = stage.global_args
+                return app(fn, self.render(args[0], True), sub)
             head = stage.global_args if global_names and stage.global_args else (stage.name,)
             return app(*head, *(self.render(a, global_names) for a in args))
         if obj.closed:
@@ -414,10 +433,10 @@ class Printer:
                     intro = f"{fa} go goM, ({fa} r, EvalsTo go r (goM r)){arrow}"
                     terms.extend([f"(hh1 : {intro}EvalsTo h go (hC1 go goM))",
                                   f"(hh2 : {intro}{fa} fr, EvalsTo (hC1 go goM) fr (hM go goM fr))"])
-            elif name == "go":
-                terms.append(f"(goM : Tree{arrow}Tree)")
+            elif name in d.callbacks:
+                terms.append(f"({name}M : Tree{arrow}Tree)")
                 if lemma:
-                    terms.append(f"(hgo : {fa} r, EvalsTo go r (goM r))")
+                    terms.append(f"(h{name} : {fa} r, EvalsTo {name} r ({name}M r))")
         return " ".join(terms)
 
     def lemma(self, name, binders, statement, proof):
@@ -446,13 +465,13 @@ class Printer:
         hypotheses = []
         for sub in subs:
             for j in range(r+1, n+1):
-                ty = self.arrow.join(["Tree"] * (j-r))
+                ty = self.arrow.join(["Tree"] * (2 if d.varying else j-r))
                 hypotheses.append(f"({local(d, j, sub)} : {ty})")
             prev = base
             for j in range(r+1, n+1):
-                qs = d.params[r+1:j]
+                qs = d.params[:r] if d.varying else d.params[r+1:j]
                 cur = app(local(d, j, sub), *qs)
-                stmt = self.quantified(qs, f"EvalsTo {prev} {qs[-1] if qs else sub} {cur}")
+                stmt = self.quantified(qs, f"EvalsTo {prev} {sub if d.varying or not qs else qs[-1]} {cur}")
                 hypotheses.append(f"(h{j}_{sub} : {stmt})")
                 prev = cur
         prev = base
@@ -528,7 +547,10 @@ class Printer:
             tag, subs, _, _ = branch
             args = [*lemma_prefix, *subs]
             for sub, ih in zip(subs, hypotheses):
-                args.extend(app(stage.name, *prefix, sub) for stage in d.stages[r+1:])
+                if d.varying:
+                    args.append(f"(fun s => {d.stages[-1].name} s {sub})")
+                else:
+                    args.extend(app(stage.name, *prefix, sub) for stage in d.stages[r+1:])
                 args.extend(parts(ih))
             return app(f"{d.name}_case_{tag}", *args)
 
@@ -545,11 +567,15 @@ class Printer:
         conclusion = f"{label} {binders} : {self.fa} {rv} : Tree,\n    {self.conj.join(full)}"
         calls = [invoke(branches[0]), invoke(branches[1], "ih"), invoke(branches[2], "ihl", "ihr")]
         if self.lean:
-            self.lines.extend([f"theorem {conclusion} := by", f"  intro {rv}", f"  induction {rv} with",
+            generalize = f" generalizing {prefix[0]}" if d.varying else ""
+            self.lines.extend([f"theorem {conclusion} := by", f"  intro {rv}", f"  induction {rv}{generalize} with",
                                f"  | leaf => exact {calls[0]}", f"  | stem xs ih => exact {calls[1]}",
                                f"  | fork xl xr ihl ihr => exact {calls[2]}"])
         else:
-            self.lines.extend([f"Lemma {conclusion}.", "Proof.", f"  induction {rv} as [| xs ih | xl ihl xr ihr].",
+            step = f"induction {rv} as [| xs ih | xl ihl xr ihr]"
+            if d.varying:
+                step = f"intro {rv}. revert {prefix[0]}. {step}; intro {prefix[0]}"
+            self.lines.extend([f"Lemma {conclusion}.", "Proof.", f"  {step}.",
                                *(f"  - exact {call}." for call in calls), "Qed."])
         self.lines.append("")
         projections = parts(app(label, *lemma_prefix, rv))
@@ -585,7 +611,7 @@ def generate(export):
                     printer.recursive_models(d, branches)
                     printer.induction(d, branches)
         ev.registry[d.value.key] = (d, ())
-        if d.rec == 0 and len(d.params) >= 2 and "go" not in d.params and not d.handler:
+        if d.rec == 0 and len(d.params) >= 2 and not d.callbacks and not d.handler:
             for match in re.findall(r"\b" + re.escape(d.name) + r"\((\d+|[A-Z][A-Z0-9_]*),", export.source):
                 n = match if match.isdigit() else numerals.get(match)
                 if n is not None:

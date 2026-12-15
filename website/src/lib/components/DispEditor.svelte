@@ -485,6 +485,7 @@
   const markField = StateField.define<DecorationSet>({
     create: () => Decoration.none,
     update(deco, tr) {
+      if (inline && tr.docChanged) return Decoration.none
       deco = deco.map(tr.changes)
       for (const e of tr.effects) {
         if (e.is(setMarksEffect)) {

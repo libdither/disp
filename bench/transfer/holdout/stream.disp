@@ -1,0 +1,12 @@
+open use "../../../lib/surface.disp"
+
+rec before : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, before(xs.tail, ys)) }
+
+rec buffered : {xs : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { [] } else { before(buffered(xs.tail), [xs.head, 1]) }
+
+rec move : {xs : List(Nat), acc : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { acc } else { move(xs.tail, cons(xs.head, acc)) }
+
+stream : List(Nat) -> List(Nat) := {xs} => move(buffered(move(buffered(xs), [])), [])

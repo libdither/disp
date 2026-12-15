@@ -1,0 +1,12 @@
+open use "../../../lib/surface.disp"
+
+rec beside : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, beside(xs.tail, ys)) }
+
+rec blocks : {chunks : List(List(Nat))} -> List(Nat) :=>
+	if (chunks.is_nil) { [] } else { beside(chunks.head, blocks(chunks.tail)) }
+
+rec checksum_slot : {xs : List(Nat), tail : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { cons(0, tail) } else { cons(xs.head, checksum_slot(xs.tail, tail)) }
+
+footer : {data : List(List(Nat)), tail : List(Nat)} -> List(Nat) :=> checksum_slot(blocks(data), tail)

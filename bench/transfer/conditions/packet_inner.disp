@@ -1,0 +1,9 @@
+open use "../../../lib/surface.disp"
+open use "producers.disp"
+
+rec missing_bytes : {data : List(Nat), remaining : Nat} -> Nat :=>
+	if (data.is_nil) { remaining }
+	else { missing_bytes(data.tail, if (is_zero(remaining)) { data.head } else { nat_pred(remaining) }) }
+
+packet_inner : {wire : List(Nat), available : Nat} -> Nat :=>
+	missing_bytes(arrival_order(wire, available), 0)

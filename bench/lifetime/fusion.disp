@@ -1,0 +1,34 @@
+// A fixed, checked catalogue. The optimizer can select instructions, never supply predicate code.
+// lint-allow-file(no-tree-type)
+open use "../../lib/surface.disp"
+open use "../../lib/list.disp"
+open use "../../lib/search/laws.disp"
+
+let P := Tree -> Bool
+let Rows := List(Tree)
+let spec : Rows -> P -> P -> Rows := {xs, p, q} => filter(filter(xs, p), q)
+let swapped : Rows -> P -> P -> Rows := {xs, p, q} => filter(xs, {x} => q(x) && p(x))
+
+let T_swap := {xs : Rows, p : P, q : P} -> Eq(spec(xs, p, q), swapped(xs, p, q))
+let rec commute := {xs, p, q} =>
+	if (xs.is_nil) { t }
+	else if (p(xs.head)) {
+		if (q(xs.head)) { commute(xs.tail, p, q) } else { commute(xs.tail, p, q) }
+	} else if (q(xs.head)) { commute(xs.tail, p, q) } else { commute(xs.tail, p, q) }
+let swap : T_swap := as(T_swap, commute)
+
+let peek : P -> Rows -> Bool := {p, xs} => xs.is_nil || not(p(xs.head))
+
+impl Fusion {
+	source : Rows -> P -> P -> Rows := spec
+	compile : Bool -> P -> P -> Rows -> Rows := {left, p, q, xs} =>
+		if (left) { filter(xs, {x} => p(x) && q(x)) } else { swapped(xs, p, q) }
+	correct : {left : Bool, p : P, q : P, xs : Rows} ->
+		Eq(spec(xs, p, q), Fusion.compile(left, p, q, xs)) :=>
+		if (left) { filter_filter_fuse(xs, p, q) } else { swap(xs, p, q) }
+
+	/// A stateless challenger can choose the order from the first row of each actual input.
+	sampled : P -> P -> Rows -> Rows := {p, q, xs} => Fusion.compile(peek(p, xs), p, q, xs)
+	sampled_correct : {p : P, q : P, xs : Rows} -> Eq(spec(xs, p, q), Fusion.sampled(p, q, xs)) :=>
+		Fusion.correct(peek(p, xs), p, q, xs)
+}

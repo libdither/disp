@@ -304,13 +304,13 @@ export function loadLangs(): LangsData {
         const master = parseCell(rest[i] ?? '')
         const note = detail.notes[id]
         const pct = note?.pct ?? master.pct
-        const dispPct = disp[id].pct
+        const dispPct = dispToday[id].pct
         scores[id] = {
           ...master,
           ...(note ? { tag: note.tag, clauses: note.clauses, whyHtml: note.whyHtml, noteHtml: note.noteHtml, provisional: note.provisional } : {}),
           pct,
           level: pct != null ? levelOf(pct) : master.level,
-          ahead: pct != null && dispPct != null ? pct > dispPct : master.ahead
+          ahead: pct != null && dispPct != null && pct > dispPct
         }
       })
       langs.push({

@@ -1,0 +1,9 @@
+open use "../../../lib/surface.disp"
+open use "clock.disp"
+
+rec next_phase : {ticks : Nat, phase : Tree} -> Tree :=>
+	if (is_zero(ticks)) { phase }
+	else { next_phase(nat_pred(ticks), if (is_leaf(phase)) { t(t) }
+		else if (is_stem(phase)) { pair(t, t) } else { t }) }
+
+clockwise : {n : Nat, idle : Nat, phase : Tree} -> Tree :=> next_phase(coast(ramp(n), idle), phase)

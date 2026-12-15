@@ -1,0 +1,10 @@
+open use "../../../lib/surface.disp"
+open use "producers.disp"
+
+rec read_codes : {data : List(Nat), n : Nat} -> Nat :=>
+	if (data.is_nil) { n }
+	else if (data.tail.is_nil) { succ(n) }
+	else if (is_zero(data.head)) { read_codes(data.tail.tail, succ(n)) }
+	else { read_codes(data.tail, succ(n)) }
+
+escapes : {records : List(Pair(Nat, Nat))} -> Nat :=> read_codes(unpack(records), 0)

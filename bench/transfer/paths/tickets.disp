@@ -1,0 +1,16 @@
+open use "../../../lib/surface.disp"
+open use "entries.disp"
+
+rec passes : {n : Nat, gates : Tree} -> Tree :=>
+	if (is_zero(n)) { t }
+	else if (is_leaf(gates.fst)) { put(passes(nat_pred(nat_pred(n)), gates.snd.snd), t(n, t)) }
+	else { passes(nat_pred(n), gates.snd) }
+
+rec collisions : {gates : Tree} -> Tree :=>
+	if (is_fork(gates)) {
+		if (gates.fst == gates.snd.fst) { place(gates, collisions(gates.snd)) }
+		else { collisions(gates.snd) }
+	} else { t }
+
+tickets : {capacity : Nat, gates : Tree} -> Tree :=>
+	t(read_back(passes(capacity, gates), t), heads(chronological(collisions(gates), t)))

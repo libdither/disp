@@ -1,0 +1,16 @@
+open use "../../../lib/surface.disp"
+
+rec combine : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, combine(xs.tail, ys)) }
+
+rec entries : {rows : List(List(Nat))} -> List(Nat) :=>
+	if (rows.is_nil) { [] } else { combine(entries(rows.tail), rows.head) }
+
+rec split_counts : {xs : List(Nat), counts : Pair(Nat, Nat)} -> Pair(Nat, Nat) :=>
+	if (xs.is_nil) { counts } else {
+		split_counts(xs.tail, if (is_zero(xs.head)) {
+			pair(succ(counts.fst), counts.snd)
+		} else { pair(counts.fst, succ(counts.snd)) })
+	}
+
+bins : List(List(Nat)) -> Pair(Nat, Nat) := {rows} => split_counts(entries(rows), pair(0, 0))

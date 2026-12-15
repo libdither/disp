@@ -1,0 +1,9 @@
+open use "../../../lib/surface.disp"
+open use "common.disp"
+
+rec sides : {tiles0 : List(Pair(Nat, Nat))} -> Nat :=>
+	if (tiles0.is_nil) { 0 }
+	else { total(tiles0.head.fst, total(tiles0.head.snd, sides(tiles0.tail))) }
+
+tiles : {items : List(Pair(Nat, Nat)), margin : Nat} -> Nat :=>
+	with_padding(sides(items), margin)

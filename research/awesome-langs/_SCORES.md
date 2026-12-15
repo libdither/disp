@@ -17,8 +17,8 @@ Weights: 1 · 1 · 1
 
 | Project | a | b | c | % | Why |
 |---|:-:|:-:|:-:|--:|---|
-| disp (theoretical) | 1 | 1 | 1 | 100 | pinned by tests: programs are trees; `core/kernel.disp` + `lib/theories/auto.disp` are written in disp; `check_eff`, `why`, `accepts` and `refute_at` are ordinary runtime functions returning verdicts |
-| disp (today) | 1 | 1 | 1 | 100 | pinned by tests: programs are trees; `core/kernel.disp` (471 LOC) + `lib/theories/auto.disp` are written in disp; `check_eff`, `why`, `accepts` and `refute_at` are ordinary runtime functions returning verdicts |
+| disp (theoretical) | 1 | 1 | 1 | 100 | pinned by tests: programs are trees; `core/kernel.disp` + `lib/theories/auto.disp` are written in disp; `check_eff`, `accepts` and `accepts_at` are ordinary runtime functions returning booleans |
+| disp (today) | 1 | 1 | 1 | 100 | pinned by tests: programs are trees; `core/kernel.disp` + `lib/theories/auto.disp` are written in disp; `check_eff`, `accepts` and `accepts_at` are ordinary runtime functions returning booleans |
 | HVM4 / Interaction Calculus | ½(runtime graphs) | 0 | 0 | 17 | terms are runtime graph nodes ([`src/hvm.c`](https://github.com/HigherOrderCO/HVM4/blob/6defdfc7dae2a3cca5dd6e74ed0612385b5646a8/src/hvm.c)) with no in-language inspection; untyped, no checker |
 | Bend 2 / BendTT / BendRT | 0 | 0 | 0 | 0 | no reflection; templates re-parse closed source text at compile time; the checker ([`bend2/bend.ts`](https://github.com/bendlang/bend/blob/698b3c9094b8/bend2/bend.ts)) is TypeScript |
 | Vine / Ivy / IVM | ½(types only) | 0 | 0 | 17 | built-in structure traits let library code take a type apart field by field ([`Show`](https://github.com/VineLang/vine/blob/cf0c325834d5bf4c8d43aa36f7fb76faf2496988/root/debug/Show.vi#L172), `Eq`, `Fork` are derived that way), never code; the checker is Rust |

@@ -1,0 +1,11 @@
+open use "../../../lib/surface.disp"
+
+rec concat_events : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, concat_events(xs.tail, ys)) }
+
+rec record : {stream : List(Nat), log : List(Nat)} -> List(Nat) :=>
+	if (stream.is_nil) { log }
+	else if (is_zero(stream.head)) { log }
+	else { record(stream.tail, concat_events(log, [nat_pred(stream.head)])) }
+
+prefix_log : {stream : List(Nat), previous : List(Nat)} -> List(Nat) :=> record(stream, previous)

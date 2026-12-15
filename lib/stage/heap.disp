@@ -1,0 +1,25 @@
+// Lexically scoped storage for native code. Independent mappings may be
+// nested, and each thread owns its cursor. The limit is exclusive. No
+// pointers into a scope may survive restoring its saved cursor.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/emit.disp"
+raw open use raw "../x86/elf64.disp"
+raw open use raw "code.disp"
+raw open use raw "linux.disp"
+
+/// Reserve si bytes. Keep the mapping in bp, the cursor and limit in g8:g9.
+raw heap_open := block([
+	allocate, mov(bp, ax), mov(di, ax), lit(ax, 28), lit(dx, 14), syscall,
+	mov(g8, bp), lea(g9, cell(bp, si, 0, 0))
+])
+raw heap_close := mov(di, bp) ++ mov(si, g9) ++ minus(si, bp) ++ release
+
+/// Allocate once per object. Keep the cursor between the base and limit.
+raw new_object := {dest, bytes} => block([
+	mov(dest, g8), add_i(g8, bytes), cmp(g8, g9), branch(Cond.A, "!memory")
+])
+raw scoped := {body} => push(g8) ++ body ++ pop(g8)

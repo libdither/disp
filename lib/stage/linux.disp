@@ -1,0 +1,136 @@
+// Freestanding Linux process runtime. g15 points at a zeroed 4 KiB shared
+// context. Arguments and worker stacks are separate from application buffers.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/emit.disp"
+raw open use raw "../x86/elf64.disp"
+raw open use raw "code.disp"
+raw open use raw "vector.disp"
+
+raw let finish := {status} => lit(di, status) ++ lit(ax, 231) ++ syscall
+raw let require_cpu := block([
+	lit(ax, 1), bytes_([15, 162]), const32(dx, "411045888"), bit_and(cx, dx),
+	cmp(cx, dx), branch(Cond.NE, "!cpu"), clear(cx), bytes_([15, 1, 208]),
+	and_i(ax, 6), cmp_i(ax, 6), branch(Cond.NE, "!cpu"),
+	lit(ax, 7), clear(cx), bytes_([15, 162]), and_i(bx, 296), cmp_i(bx, 296), branch(Cond.NE, "!cpu")
+])
+
+/// Parse exactly one unsigned decimal argument into g12, with a 32-bit upper bound.
+raw count_arg := {min, max} => block([
+	cmp_i(ptr(sp), 2), branch(Cond.NE, "!args"), mov(si, mem(sp, 16)), clear(g12),
+	const32(dx, max), mark("arg.digit"), load8(ax, ptr(si)), sub_i(ax, 48),
+	cmp_i(ax, 9), branch(Cond.A, "!args"), mul_by(g12, g12, 10), plus(g12, ax),
+	cmp(g12, dx), branch(Cond.A, "!args"), inc(si), cmp8(ptr(si), 0),
+	branch(Cond.NE, "arg.digit"), cmp_i(g12, min), branch(Cond.B, "!args")
+])
+raw stdin_arg := cmp_i(ptr(sp), 1) ++ branch(Cond.NE, "!args")
+
+// sys_write can complete only part of a request (in particular on a pipe).
+raw write_out := invoke("write")
+raw let write_proc := block([
+	mark("write"), lit(di, 1), mark("write.more"), check(dx), branch(Cond.E, "write.done"),
+	lit(ax, 1), syscall, check(ax), branch(Cond.G, "write.ok"), add_i(ax, 4),
+	branch(Cond.E, "write.more"), go("!io"), mark("write.ok"),
+	plus(si, ax), minus(dx, ax), go("write.more"), mark("write.done"), ret
+])
+raw flush := {base} => mov(dx, di) ++ mov(si, base) ++ minus(dx, si) ++ write_out
+raw emit_char := {c} => put8(ptr(di), c) ++ inc(di)
+raw emit_text := {s} => block(map(s, emit_char))
+
+// Append ax in decimal at di. cx is the minimum field width for "digits".
+raw decimal := invoke("decimal")
+raw signed_decimal := invoke("signed")
+raw digits_proc := block([
+	mark("signed"), check(ax), branch(Cond.GE, "decimal"), emit_char(45), negate(ax),
+	mark("decimal"), lit(cx, 1), mark("digits"), push(bx), lit(bx, 10), mov(si, sp),
+	mark("digits.more"), clear(dx), divide(bx), add_i(dx, 48), dec(sp), store8(ptr(sp), dx),
+	dec(cx), check(ax), branch(Cond.NE, "digits.more"), check(cx), branch(Cond.G, "digits.more"),
+	mov(cx, si), minus(cx, sp), mov(si, sp), copy_bytes, mov(sp, si), pop(bx), ret
+])
+
+/// Append a signed fixed-point integer in ax using base 10^places.
+raw fixed := {places, base} => block([
+	const32(cx, base), clear(dx), divide(cx), push(dx), decimal, emit_char(46),
+	pop(ax), lit(cx, places), invoke("digits")
+])
+raw format_f9 := block([
+	real_const(1, ax, "1000000000"), dmul(0, 0, 1), dto_int(ax, 0),
+	invoke("fixed9")
+])
+raw f9_proc := block([
+	digits_proc, mark("fixed9"), check(ax), branch(Cond.GE, "fixed9.pos"),
+	negate(ax), emit_char(45), mark("fixed9.pos"), fixed(9, "1000000000"), emit_char(10), ret
+])
+
+// si bytes in, pointer in ax out. The preserved registers are bx, bp, g12..g15.
+raw allocate := invoke("map")
+raw release := invoke("unmap")
+raw map_proc := block([
+	mark("map"), lit(ax, 9), clear(di), lit(dx, 3), lit(g10, 34), clear(g8),
+	dec(g8), clear(g9), syscall, check(ax), branch(Cond.L, "!memory"), ret,
+	mark("unmap"), lit(ax, 11), syscall, check(ax), branch(Cond.NE, "!memory"), ret
+])
+
+// Grow on demand. The last 128 bytes are always mapped for vector lookahead.
+// Return the span (si, dx). A short positive read is not EOF.
+raw read_all := invoke("read.all")
+raw read_proc := mark("read.all") ++ saving([bx, bp, g12], block([
+	const32(si, "1048576"), allocate, mov(bp, si), mov(bx, ax), clear(g12),
+	mov(di, bx), lit(dx, 14), lit(ax, 28), syscall,
+	mark("read.more"), mov(dx, bp), minus(dx, g12), sub_i(dx, 128), branch(Cond.NE, "read.space"),
+	mov(di, bx), mov(si, bp), plus(bp, bp), branch(Cond.LE, "!memory"),
+	mov(dx, bp), lit(g10, 1), lit(ax, 25), syscall, check(ax), branch(Cond.L, "!memory"),
+	mov(bx, ax), go("read.more"), mark("read.space"),
+	lea(si, cell(bx, g12, 0, 0)), clear(ax), clear(di), syscall,
+	check(ax), branch(Cond.E, "read.done"), branch(Cond.G, "read.ok"), add_i(ax, 4),
+	branch(Cond.E, "read.more"), go("!io"), mark("read.ok"), plus(g12, ax), go("read.more"),
+	mark("read.done"), mov(si, bx), mov(dx, g12)
+])) ++ ret
+
+/// Run a function on up to n CPUs. g13 is the zero-based rank and g14 the
+/// team size. Worker-local registers may all be clobbered except sp and g15.
+raw parallel := {n, fn} => lit(ax, n) ++ addr(si, fn) ++ invoke("parallel")
+raw let call_worker := bytes_([255, 211])
+raw team_proc := mark("parallel") ++ saving([bx, bp, g12, g13, g14], block([
+	mov(bx, si), mov(g14, ax), sub_i(sp, 128), mov(dx, sp), lit(si, 128),
+	clear(di), lit(ax, 204), syscall, clear(cx), check(ax), branch(Cond.LE, "team.one"),
+	mark("team.count"), sub_i(ax, 8), popcount(dx, cell(sp, ax, 0, 0)), plus(cx, dx),
+	check(ax), branch(Cond.NE, "team.count"), cmp(cx, g14), cmov(Cond.B, g14, cx),
+	go("team.size"), mark("team.one"), lit(g14, 1), mark("team.size"), add_i(sp, 128),
+	cmp_i(g14, 1), branch(Cond.BE, "team.parent"),
+	mov(si, g14), left(si, 16), allocate, mov(g12, ax), lit(g13, 1), mov(bp, ax),
+	mark("team.spawn"), mov(dx, bp), mov(g10, bp), imm32(0, bp, number("65536")),
+	mov(si, bp), const32(di, "3477248"), lit(ax, 56), syscall, check(ax),
+	branch(Cond.E, "team.child"), branch(Cond.L, "!team"), inc(g13), cmp(g13, g14),
+	branch(Cond.B, "team.spawn"), mark("team.parent"), clear(g13),
+	saving([g12, g14], call_worker), cmp_i(g14, 1), branch(Cond.BE, "team.end"),
+	mov(di, g12), lit(g13, 1), clear(si), clear(g10),
+	mark("team.join"), mov32(dx, ptr(di)), check(dx), branch(Cond.E, "team.joined"),
+	lit(ax, 202), syscall, go("team.join"), mark("team.joined"), imm32(0, di, number("65536")),
+	inc(g13), cmp(g13, g14), branch(Cond.B, "team.join"), mov(di, g12),
+	mov(si, g14), left(si, 16), release, go("team.end"),
+	mark("team.child"), call_worker, clear(di), lit(ax, 60), syscall, mark("team.end")
+])) ++ ret
+
+raw linux := {input, body, library} => x86_stage_link(block([
+	require_cpu, input, imm32(5, sp, number("4096")), mov(g15, sp), mov(di, sp),
+	lit(cx, 512), clear(ax), bytes_([243, 72, 171]), body, finish(0),
+	mark("!args"), finish(2), mark("!io"), finish(3), mark("!memory"), finish(4),
+	mark("!team"), finish(5), mark("!cpu"), finish(6), write_proc, block(library)
+]))
+
+// Reusable generation barrier. The last arrival resets the count before
+// publishing the next epoch. Late sleepers get EAGAIN from FUTEX_WAIT.
+raw barrier := {off} => lea(di, mem(g15, off)) ++ invoke("barrier")
+raw barrier_proc := block([
+	mark("barrier"), mov(dx, mem(di, 8)), lit(ax, 1), fetch_add(ptr(di), ax),
+	inc(ax), cmp(ax, g14), branch(Cond.E, "barrier.last"), lit(cx, 128),
+	mark("barrier.spin"), pause, cmp(dx, mem(di, 8)), branch(Cond.NE, "barrier.done"),
+	dec(cx), branch(Cond.NE, "barrier.spin"), clear(g10), lit(si, 128), add_i(di, 8),
+	mark("barrier.wait"), lit(ax, 202), syscall, cmp(dx, ptr(di)), branch(Cond.E, "barrier.wait"),
+	mark("barrier.done"), ret, mark("barrier.last"), clear(ax), store(ptr(di), ax),
+	inc(mem(di, 8)), add_i(di, 8), lit(ax, 202), lit(si, 129), mov(dx, g14), syscall, ret
+])

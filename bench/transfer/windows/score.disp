@@ -1,0 +1,16 @@
+open use "../../../lib/surface.disp"
+
+rec followed_by : {x : List(Tree), y : List(Tree)} -> List(Tree) :=>
+	if (x.is_nil) { y } else { cons(x.head, followed_by(x.tail, y)) }
+
+// Skip rests and play the whole phrase for every other cue.
+rec play : {phrase : List(Tree), cues : List(Tree)} -> List(Tree) :=>
+	if (cues.is_nil) { [] }
+	else if (is_leaf(cues.head)) { play(phrase, cues.tail) }
+	else { followed_by(phrase, play(phrase, cues.tail)) }
+
+rec coda : {bars : List(Tree), ending : List(Tree)} -> List(Tree) :=>
+	if (bars.is_nil) { [t(t), ...ending] } else { cons(bars.head, coda(bars.tail, ending)) }
+
+rec encore : {bars : List(Tree), extra : List(Tree)} -> List(Tree) :=>
+	if (bars.is_nil) { [t, ...extra] } else { cons(bars.head, encore(bars.tail, extra)) }

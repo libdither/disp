@@ -1,0 +1,108 @@
+open use raw "../../prelude.disp"
+open use raw "../../list.disp"
+open use raw "../../raw_util.disp"
+open use raw "terms.disp"
+open use raw "expose.disp"
+open use raw "observe.disp"
+open use raw "kernel.disp"
+open use raw "sites.disp"
+open use raw "selector.disp"
+
+let x := Term.var(0)
+let y := Term.var(1)
+let head0 := pair("Fst", x)
+let rest := pair("Snd", x)
+let a := pair("Fst", y)
+let b := pair("Snd", y)
+let is_end := ("IsTag", 0, x)
+let inc := {n} => Term.fork(Term.empty, n)
+let spec := {step} => Term.fn(2, Term.choice(is_end, y, Term.call(1, [rest, step])))
+let call := Term.call(1, [x, Term.fork(Term.empty, Term.empty)])
+let cat := Term.fn(2, Term.choice(is_end, y, Term.fork(head0, Term.call(2, [rest, y]))))
+let push := Term.call(2, [b, Term.fork(head0, Term.empty)])
+let count := spec(Term.fork(inc(a), push))
+let module0 := {body, f} => ("FoMod", [Term.fn(1, body), f, cat], 0)
+let base := module0(pair("Fst", call), count)
+let got := Observe.synthesize(base, ".0")
+let want := Term.fn(2, Term.choice(is_end, y, Term.call(3, [rest, inc(y)])))
+
+test Observe.key(base) = ".0"
+test Observe.is_key(".0") = true
+test is_stem(got) = true
+test raw_nth(got.fst.snd.fst, 3) = want
+test Observe.verify(base, got.fst, ".0") = true
+test raw_len(Observe.entries(base, got.fst)) = 4
+test is_stem(Derivation.prove(base, got.fst, ".0")) = true
+
+// Projecting a result does not license guessing the rest of the state.
+test Observe.key(module0(call, count)) = []
+test Observe.verify(base, got.fst, ".1") = false
+test Observe.verify(base, base, ".0") = false
+test Observe.verify(module0(call, count), got.fst, ".0") = false
+test Observe.is_key(".0000") = false
+test Observe.is_key(".") = false
+test Observe.is_key(".X") = false
+test Observe.synthesize(module0(pair("Fst", call), spec(Term.fork(b, a))), ".0") = t
+test Observe.synthesize(module0(pair("Snd", call), count), ".1") = t
+test Derivation.verify(base, got.fst, ".0", []) = false
+let data := pair("Snd", a)
+let nested := spec(Term.fork(Term.fork(b, inc(data)), push))
+let inner := module0(pair("Snd", pair("Fst", call)), nested)
+test Observe.key(inner) = ".01"
+test raw_nth(Observe.synthesize(inner, ".01").fst.snd.fst, 3) = want
+let invalid := Term.fn(2, Term.choice(is_end, y, Term.call(2, [x, y])))
+test Observe.synthesize(("FoMod", [Term.fn(1, pair("Fst", call)), count, invalid], 0), ".0") = t
+
+// Names of subfields and forwarding wrappers do not change the call order.
+let locals := {v} => ("FoFn", pair(1, 2), ("Let", 1, v, ("Let", 2, b, Term.var(2))))
+let slots := {v} => ("FoMod", [locals(v)], 0)
+test Expose.program(slots(head0)) = ("FoMod", [Term.fn(1, pair("Snd", head0))], 0)
+test Expose.program(slots(call)) = slots(call)
+let forward := Term.fn(1, Term.call(2, [x, Term.empty]))
+let forwarder := ("FoMod", [Term.fn(1, Term.call(1, [head0])), forward, cat], 0)
+test Term.body(Expose.program(forwarder).snd.fst.head) = Term.call(2, [head0, Term.empty])
+let wrong := ("FoMod", [Term.fn(2, Term.call(1, [x, y])), Term.fn(2, Term.call(2, [y, x])), cat], 0)
+test Expose.program(wrong) = wrong
+let duplicate := ("FoMod", [forwarder.snd.fst.head, Term.fn(1, Term.call(2, [x, x])), cat], 0)
+test Expose.program(duplicate) = duplicate
+
+// Infer a partition from the labels, including a collision that requires
+// a second split. Different labels must induce different predictions.
+let fast := "sacsbsac"
+let keep := "sacsasbc"
+let final := "sacoasbc"
+let rows := [pair("c11001001", fast), pair("c01101001", keep), pair("c00100001", final)]
+test Selector.select("c11000011", rows) = t(fast)
+test Selector.select("c01100001", rows) = t(keep)
+test Selector.select("c00101011", rows) = t(final)
+test Selector.select("c00101011", [pair("c00100001", fast), ...rows]) = t
+test Selector.select("c11000011", [pair("c11001001", final), pair("c01101001", fast)]) = t(final)
+test Selector.select("c01000001", [pair("nested", keep)]) = t(keep)
+test Selector.approved(rows, [pair("c11000011", fast)]) = [rows.head]
+test Selector.valid("c0100000x") = false
+test Selector.valid("c01") = false
+test Selector.valid("c10101010") = true
+
+// The same consumer follows two different producers. Which fact matters
+// comes from the outcomes, not the position of a rule in the ledger.
+let remember := "sacsbpac"
+let project := "sacpasbc"
+let indexed := [pair("f011001011", remember), pair("f001101011", project)]
+let mapped := [pair("f111001001", fast), pair("f101101001", keep), pair("f100100001", final)]
+let together := indexed ++ mapped
+test Selector.valid("f111001001") = true
+test Selector.valid("f11100100") = false
+test Selector.valid("f211001001") = false
+test Selector.valid("c111001001") = false
+test Selector.select("f111001011", together) = t(fast)
+test Selector.select("f011001001", together) = t(remember)
+test Selector.select("f000101010", together) = t(project)
+test Selector.select("f100101011", together) = t(final)
+test Selector.select("f101101011", together) = t(keep)
+test Selector.select("f111001011", indexed ++ rows) = t(fast)
+test Selector.select("f011001001", indexed ++ rows) = t(remember)
+test Selector.select("c11001001", indexed ++ rows) = t(fast)
+test Selector.select("f111001011", [pair("nested", keep), pair("tail", fast)]) = t(fast)
+test Selector.select("f111001011", [pair("f111001001", final), ...mapped]) = t
+test Selector.approved(indexed, mapped) = []
+test Selector.select("f000101010", [pair("f000101011", fast), pair("f000101010", project)]) = t(project)

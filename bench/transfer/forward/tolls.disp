@@ -1,0 +1,31 @@
+open use "../../../lib/surface.disp"
+
+rec stamp : {receipts : Tree, tail : Tree} -> Tree :=>
+	if (is_fork(receipts)) { t(receipts.fst, stamp(receipts.snd, tail)) } else { t(t, tail) }
+
+rec collect : {rates : Tree} -> Tree :=>
+	if (is_fork(rates)) {
+		if (is_leaf(rates.fst)) { collect(rates.snd) }
+		else { stamp(collect(rates.snd), t(rates.fst, t)) }
+	} else { t }
+
+rec ledger : {bills : Tree, tail : Tree} -> Tree :=>
+	if (is_fork(bills)) { ledger(bills.snd, t(bills.fst, tail)) } else { t(t, tail) }
+
+rec period : {days : Nat, later : Tree} -> Tree :=>
+	if (is_zero(days)) { t(t(t, days), later) }
+	else { t(t(period(nat_pred(days), t), days), later) }
+
+rec holidays : {days : Nat, rates : Tree} -> Tree :=>
+	if (is_zero(days)) { t }
+	else if (is_leaf(rates.fst)) { period(days, holidays(nat_pred(days), rates.snd)) }
+	else { holidays(nat_pred(days), rates.snd) }
+
+rec ordered : {periods : Tree, out : Tree} -> Tree :=>
+	if (is_fork(periods)) { ordered(periods.snd, t(periods.fst.snd, out)) } else { t(t, out) }
+
+rec consecutive : {days : Tree} -> Tree :=>
+	if (is_fork(days.snd)) { t(days.fst == days.snd.fst.snd, consecutive(days.snd)) } else { t }
+
+tolls : {days : Nat, rates : Tree} -> Tree :=>
+	t(ledger(collect(rates), t), consecutive(ordered(holidays(days, rates), t)))

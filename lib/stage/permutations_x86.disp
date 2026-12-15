@@ -1,0 +1,122 @@
+// Partition the factoradic index space into independent factorial-sized
+// blocks. Inside a block the low three digits form six permutations.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/emit.disp"
+raw open use raw "../x86/elf64.disp"
+raw open use raw "code.disp"
+raw open use raw "vector.disp"
+raw open use raw "linux.disp"
+
+raw let ramp := {i, n} => unroll_from(i, n, {k} => [k])
+raw let identity := ramp(0, 16)
+raw let row := {p} => p ++ ramp(raw_len(p), 16)
+raw let twice := {xs} => xs ++ xs
+raw let rotations := unroll(17, {i} =>
+	twice(if (i == 0) { identity } else { row(ramp(1, i) ++ [0]) }))
+raw let orders := [[0, 1, 2], [1, 0, 2], [1, 2, 0], [2, 1, 0], [2, 0, 1], [0, 2, 1]]
+raw let mask_table := {count} => unroll(6, {i} =>
+	if (nat_lt(i, count)) { row(raw_nth(orders, i)) } else { identity })
+raw let slot := {off} => mem(g15, off)
+raw let fact := {r} => cell(g15, r, 3, 0)
+
+raw let prepare := block([
+	store(slot(160), g12), lit(ax, 1), store(fact(ax), ax), store(slot(0), ax),
+	mov(cx, g12), cmp_i(cx, 8), lit(dx, 8), cmov(Cond.A, cx, dx), store(slot(184), cx),
+	lit(cx, 1), mark("fact"), imul(ax, cx), store(fact(cx), ax), inc(cx),
+	cmp(cx, g12), branch(Cond.BE, "fact"), store(slot(168), ax), mov(cx, slot(184)),
+	mov(ax, fact(cx)), store(slot(176), ax)
+])
+
+raw let start_block := block([
+	mark("next.block"), mov(g10, slot(176)), mov(ax, g10), fetch_add(slot(192), ax),
+	cmp(ax, slot(168)), branch(Cond.AE, "summary"), yload(14, ptr(bx)), mov(cx, slot(160)),
+	mark("digits.loop"), cmp(cx, slot(184)), branch(Cond.BE, "digits.done"),
+	mov(di, cx), left(di, 5), dec(cx), clear(dx), divide(fact(cx)),
+	check(ax), branch(Cond.E, "digit.zero"), mark("digit.rotate"),
+	pshufb(14, 14, cell(bx, di, 0, 0)), dec(ax), branch(Cond.NE, "digit.rotate"),
+	mark("digit.zero"), mov(ax, dx), go("digits.loop"), mark("digits.done"),
+	ystore(ptr(sp), 10), ystore(mem(sp, 32), 10), ystore(mem(sp, 64), 10), mark("batch")
+])
+
+raw let advance := block([
+	sub_i(g10, 6), branch(Cond.BE, "next.block"), lit(cx, 4),
+	mark("carry"), mov(dx, cx), left(dx, 5), pshufb(14, 14, cell(bx, dx, 0, 0)),
+	inc(cell(sp, cx, 3, 0)), cmp(cx, cell(sp, cx, 3, 0)), branch(Cond.NE, "batch"),
+	clear(dx), store(cell(sp, cx, 3, 0), dx), inc(cx), go("carry")
+])
+
+// An AVX2 lane holds the complete permutation. The broadcast of the first
+// element gives both the reversal mask and the next first element by shuffle.
+// Finished lanes have first = 0, making their shuffle the identity.
+raw let three := unroll(3)
+raw let flips := three({i} => block([
+	pgtb(11, 3 + i, 10), psubq(6 + i, 6 + i, 11),
+	psubb(12, 3 + i, 9), blend_bytes(12, 12, 9, 12),
+	pshufb(3 + i, i, 3 + i), pshufb(i, i, 12)
+]))
+raw let six_reversals := block([
+	three({i} => block([
+		pshufb(i, 14, mem(bp, 32 * i)), pshufb(3 + i, i, 10), yzero(6 + i)
+	])),
+	mark("flips"), flips, yor(11, 3, 4), yor(11, 11, 5), vector_test(11, 11),
+	branch(Cond.NE, "flips"),
+	three({i} => paddq(13, 13, 6 + i) ++ pmaxd(15, 15, 6 + i))
+])
+
+raw let arbitrary_rule := {alternate} => block([
+	clear(g8), clear(g9), addr(g11, "rules")
+]) ++ unroll(6, {i} => {
+	let label := "walk." ++ raw_nat_to_str(i)
+	block([
+		xshufb(0, 14, mem(bp, i * 16)), clear(ax), mark(label),
+		move32(dx, 0), and_i(dx, 255), branch(Cond.E, label ++ ".end"),
+		left(dx, 4), xshufb(0, 0, cell(g11, dx, 0, 0)), inc(ax), go(label),
+		mark(label ++ ".end"), cmp(g9, ax), cmov(Cond.B, g9, ax),
+		if (alternate && raw_mem([1, 3, 5], i)) { minus(g8, ax) } else { plus(g8, ax) }
+	])
+}) ++ block([
+	dfrom_word(0, g8), dfrom_word(1, g9), paddq(13, 13, 0), pmaxd(15, 15, 1)
+])
+
+raw let worker := {alternate, reversal} => block([
+	mark("worker"), sub_i(sp, 96), addr(bx, "rotate"), addr(bp, "masks"),
+	cmp_i(slot(160), 3), branch(Cond.AE, "full"), add_i(bp, 96),
+	cmp_i(slot(160), 2), branch(Cond.E, "full"), add_i(bp, 96), mark("full"),
+	yload(9, ptr(bx)), yzero(10), yzero(13), yzero(15),
+	start_block, if (reversal) { six_reversals } else { arbitrary_rule(alternate) },
+	advance, mark("summary"), upper(0, 13),
+	if (alternate) { xmm(251, 13, 13, 0) } else { xmm(212, 13, 13, 0) },
+	upper(0, 15), pmaxd(15, 15, 0), dto_word(ax, 13), dto_word(dx, 15),
+	left(g13, 4), store(cell(g15, g13, 0, 256), ax), store(cell(g15, g13, 0, 264), dx),
+	add_i(sp, 96), ret
+])
+
+raw let report := {label, floor} => block([
+	clear(ax), lit(bx, floor), clear(cx), mark("reduce"),
+	plus(ax, cell(g15, cx, 0, 256)), mov(dx, cell(g15, cx, 0, 264)),
+	cmp(bx, dx), cmov(Cond.B, bx, dx), add_i(cx, 16), cmp_i(cx, 256), branch(Cond.B, "reduce"),
+	lea(bp, slot(512)), mov(di, bp), signed_decimal, emit_char(10), emit_text(label),
+	emit_char(40), mov(ax, g12), decimal, emit_text(") = "), mov(ax, bx), decimal,
+	emit_char(10), flush(bp)
+])
+
+raw let rec valid := {rules, n} =>
+	if (is_nil(rules)) { n == 17 }
+	else {
+		let p := rules.head
+		nat_le(n, 16) && raw_len(p) == n && raw_nth(p, n - 1) == 0 &&
+			all(ramp(0, n), raw_mem(p)) && valid(rules.tail, n + 1)
+	}
+raw lower_rotations := {label, rules, reduction, reversal} =>
+	if (not(valid(rules, 1)) || nat_lt(128, raw_len(label))) { pair("stage.error", "invalid prefix rules or label") }
+	else {
+		linux(count_arg(1, "16"), block([prepare, parallel(16, "worker"), report(label, reduction.snd)]), [
+			worker(reduction.fst, reversal), map_proc, team_proc, digits_proc,
+			pool("rotate", rotations), pool("masks", mask_table(6) ++ mask_table(2) ++ mask_table(1)),
+			if (reversal) { [] } else { pool("rules", concat(map(rules, row))) }
+		])
+	}

@@ -4,12 +4,13 @@
 import fcntl
 import hashlib
 import os
-from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,7 +26,7 @@ def main(compiler, tmp):
     def run(*args, error=None, external=False, cwd=ROOT):
         start = time.monotonic()
         env = {"PWD": str(cwd), "DISP_ROOT": str(cwd), "PATH": os.environ["PATH"] if external else "/nonexistent"}
-        p = subprocess.run([compiler, *args], text=True, capture_output=True, env=env, cwd=cwd, timeout=150)
+        p = subprocess.run([compiler, *args], text=True, capture_output=True, env=env, cwd=cwd, timeout=150, check=False)
         log = p.stdout + p.stderr
         print(args[0], args[-1], p.returncode, f"{time.monotonic() - start:.2f}s", flush=True)
         if error is None:
@@ -33,6 +34,14 @@ def main(compiler, tmp):
         else:
             assert p.returncode == 1 and error in log, (args, error, log)
         return log
+
+    # Profiling a real proof must execute both the search and checker loops.
+    counters = tmp / "proof-counters"
+    suite = "lib/theories/elim.test.disp"
+    assert f"PASS {suite}" in run("profile", counters, "test", "--verify", suite)
+    search, checker = list(struct.iter_unpack("<4Q", counters.read_bytes()))[-2:]
+    for calls, cycles, _, traps in (search, checker):
+        assert calls and cycles and not traps, (search, checker)
 
     store = tmp / "search"
 
@@ -54,6 +63,32 @@ def main(compiler, tmp):
         opt("--info", error="store locked")
     finally:
         os.close(fd)
+
+    # Typed exports resolve through the checked frontend. Both optimizer
+    # paths must identify the same input, and neither may expose a local.
+    module = tmp / "typed.disp"
+    text = f'''open use "{ROOT}/lib/surface.disp"
+let hidden : Nat -> Nat := {{n}} => succ(n)
+visible : Nat -> Nat := {{n}} => hidden(n)
+'''
+    module.write_text(text)
+    target = f"--target={module}:visible"
+    typed = tmp / "typed-store"
+
+    def resolve(*args, **kw):
+        return run("opt", "--recursive", f"--state-dir={typed}", *args, **kw)
+
+    log = resolve(target)
+    view = re.search(r"view=([0-9a-f]{64})", log)
+    assert view, log
+    graph = (typed / view[1]).read_text().splitlines()[0]
+    baseline = resolve("--derive", "--fuel=0", target)
+    assert "program=" + graph in baseline and "graph=" + graph in baseline, baseline
+    seen = (typed / "seen").read_text()
+    resolve(f"--target={module}:hidden", error="missing export")
+    module.write_text(text + "bad : Empty := t\n")
+    resolve(target, error="kernel verification failed: bad")
+    assert not (typed / "active").exists() and (typed / "seen").read_text() == seen
 
     train = "--train-target=lib/parser.disp:p_err"
     valid = "--validation-target=lib/raw_util.disp:raw_len"
@@ -137,6 +172,75 @@ def main(compiler, tmp):
     active.write_text("../untrusted")
     opt("--info", error="invalid object id")
 
+    # Fixed receipts make this a deterministic replay test, independent of CPU timings.
+    rules = tmp / "equations"
+    rules.mkdir()
+    flags = ("opt", "--recursive", "--derive", f"--state-dir={rules}")
+    subject = "--target=bench/transfer/distance/pattern_end.disp:pattern_end"
+    cold = run(*flags, subject, "--fuel=1")
+    assert "law=- " in cold and "attempts=1 " in cold, cold
+    training = "train " + "0" * 64 + " c00100001 sacoasbc 40 20\n"
+    validation = "validate " + "1" * 64 + " c00100001 sacoasbc 60 25\n"
+    active = put(rules, "derived-equations-v1", validation + training)
+    pointer = rules / "equations"
+    pointer.write_text(active)
+    assert "c00100001=sacoasbc" in run(*flags, "--info")
+    exe = tmp / "terminated"
+    learned = run(*flags, subject, "--fuel=1", f"--out={exe}")
+    assert "law=sacoasbc " in learned and "rank=1 " in learned and "valid=1 " in learned, learned
+    # Both the producer and consumer decrease on their second argument.
+    # Empty frame, one token [1], empty trailer. Expect [1, 0, 0].
+    result = subprocess.run([exe], input=bytes([0, 2, 2, 0, 0, 0, 0]), capture_output=True,
+                            env={"PATH": "/nonexistent"}, timeout=15, check=True)
+    assert result.stdout == bytes([2, 2, 0, 0, 2, 0, 2, 0, 0]) and pointer.read_text() == active
+
+    def check_chain(name, laws, examples):
+        target = f"--target=bench/transfer/{name}.disp:{name.split('/')[-1]}"
+        log = run(*flags, target, "--fuel=1", f"--out={exe}")
+        fields = dict(part.split("=", 1) for part in log.splitlines()[-1].split())
+        assert fields["law"].split(",") == laws and fields["rank"].split(",") == ["1"] * len(laws), log
+        assert fields["attempts"] == fields["valid"] == str(len(laws)) and fields["refused"] == "0", log
+        for payload, expected in examples:
+            for options in ([], ["--cycles"]):
+                output = subprocess.run([exe, *options], input=bytes(payload), capture_output=True,
+                                        env={"PATH": "/nonexistent"}, timeout=15, check=True).stdout
+                if options:
+                    cycles, output = output.split(b"\n", 1)
+                    assert int(cycles) > 0
+                assert output == bytes(expected)
+
+    # A typed map supplies a closed projection. Check a nonempty page and an empty trailer.
+    check_chain("pipelines/suffix_mapped", ["compose", "sacoasbc"], [
+        ([2, 2, 0, 2, 2, 1, 0, 0, 0, 0, 0], [2, 1, 0, 2, 0, 0]),
+    ])
+    # An additional validated equation can consume a newly generated worker.
+    train_fold = "train " + "2" * 64 + " c11000001 sacsbsac 70 25\n"
+    valid_fold = "validate " + "3" * 64 + " c11000001 sacsbsac 60 20\n"
+    combined = put(rules, "derived-equations-v1", valid_fold + train_fold + validation + training)
+    pointer.write_text(combined)
+    check_chain("chains/framed_size", ["sacoasbc", "sacoasbc", "sacsbsac"], [
+        ([0, 0, 0], [0]),
+        ([2, 2, 2, 0, 0, 0, 0, 0, 0], [1, 0]),
+    ])
+    assert pointer.read_text() == combined
+    # Two calls to the same reader. Only the producer's use of state distinguishes them.
+    entries = [
+        ("train", "f101101001", "sacsasbc"), ("validate", "f101101001", "sacsasbc"),
+        ("train", "f001101011", "sacpasbc"), ("validate", "f001101011", "sacpasbc"),
+    ]
+    rows = [f"{phase} {str(i) * 64} {feature} {law} 60 20\n"
+            for i, (phase, feature, law) in enumerate(entries, 4)]
+    split = put(rules, "derived-equations-v1", "".join(reversed(rows)))
+    pointer.write_text(split)
+    check_chain("dual/registry", ["sacsasbc", "sacpasbc"], [
+        ([0, 0], [2, 0, 0]),
+        ([2, 2, 0, 2, 0, 0, 2, 2, 2, 0, 0, 0, 0, 0], [2, 2, 0, 2, 2, 0, 0, 0, 2, 2, 0, 0, 0]),
+    ])
+    assert pointer.read_text() == split
+    pointer.write_text(active)
+    (rules / active).write_text(training)
+    run(*flags, "--info", error="corrupt object")
+
     # A compiler manifest binds sources and the actual executable, even on a fresh launch.
     for name in ["lib/input.disp", "core/kernel.lock.json", "core/power_kernels.lock.json", "scripts/native-view.disp"]:
         path = tmp / name
@@ -187,6 +291,9 @@ raw select_checked_views := {{_art, _out, targets}} => {{
     def evolve(*args, **kw):
         return run("evolve", f"--state-dir={generations}", *args, cwd=tmp, **kw)
 
+    evolve("--workload=other", error="invalid compiler trial options")
+    evolve("--workload=proof", "--workload=lint", error="duplicate option")
+    evolve("--workload=proof", "--strategy=memo", error="proof views are not unary")
     initial = Path(evolve("--info").split("active ")[1].strip())
     assert initial.read_bytes() == compiler.read_bytes()
     evolve("--rollback", error="no parent")

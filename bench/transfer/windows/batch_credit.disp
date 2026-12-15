@@ -1,0 +1,10 @@
+open use "../../../lib/surface.disp"
+open use "queue.disp"
+
+rec debit : {ids : List(Nat), coupons : List(Tree)} -> List(Tree) :=>
+	if (ids.is_nil) { coupons }
+	else if (coupons.is_nil) { debit(ids.tail, []) }
+	else { debit(ids.tail, if (is_zero(ids.head)) { coupons.tail } else { coupons }) }
+
+batch_credit : {jobs : List(Nat), extra : List(Nat), night : List(Nat), credit : List(Tree)} -> List(Tree) :=>
+	debit(finish_day(overtime(turns(jobs), extra), night), credit)

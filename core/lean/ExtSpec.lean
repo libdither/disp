@@ -96,8 +96,8 @@ def tierHandler : PowerTier → Tree
 
 /-- Operational acceptance of the ACTUAL compiled `core/power_kernels.disp` handler
     tree running directly inside `core/kernel.disp`'s `check_eff` (`eff_engine`). -/
-def PowerChecks (tier : PowerTier) (fuel : Nat) (T v pf : Tree) : Prop :=
-  EvalsTo5 KernelTree.t_check_eff (tierHandler tier) (natToTree fuel) T v pf tTrue
+def PowerChecks (tier : PowerTier) (T v pf : Tree) : Prop :=
+  EvalsTo4 KernelTree.t_check_eff (tierHandler tier) T v pf tTrue
 
 -- ================================================================
 -- 3. Tier Stratification Predicates & Unconditional Realizability
@@ -312,66 +312,66 @@ structure VopenkaModel : Type 1 extends WoodinModel where
 structure ExtUncondSpec : Prop where
   ext_not_pred        : ∀ tag dat, ¬ IsPredShape (tExtTy tag dat)
   ext_ne_univ         : ∀ tag dat k, tExtTy tag dat ≠ tUniv k
-  sound_uncond        : ∀ tier fuel T v pf,
+  sound_uncond        : ∀ tier T v pf,
       PowerTier.le tier .pImpred →
-      PowerChecks tier fuel T v pf →
+      PowerChecks tier T v pf →
       ExtUncondInhabits T v
-  no_empty_uncond     : ∀ tier fuel v pf,
-      PowerTier.le tier .pImpred → ¬ PowerChecks tier fuel tEmpty v pf
-  no_unit_to_empty    : ∀ tier fuel f pf,
-      PowerTier.le tier .pImpred → ¬ PowerChecks tier fuel (tFn tUnit tEmpty) f pf
-  no_false_eq         : ∀ tier fuel v pf,
-      PowerTier.le tier .pImpred → ¬ PowerChecks tier fuel (tEq (natToTree 0) (natToTree 1)) v pf
-  no_eff_pure_uncond  : ∀ tier fuel T v x,
-      PowerTier.le tier .pImpred → ¬ PowerChecks tier fuel T v (tEffPure x)
-  no_self_super       : ∀ tier fuel pf,
-      PowerTier.le tier .pImpred → ¬ PowerChecks tier fuel tSuperUniv tSuperUniv pf
-  no_self_mahlo       : ∀ tier fuel pf,
-      PowerTier.le tier .pImpred → ¬ PowerChecks tier fuel tMahlo tMahlo pf
-  no_self_pi3         : ∀ tier fuel pf,
-      PowerTier.le tier .pImpred → ¬ PowerChecks tier fuel tPi3Univ tPi3Univ pf
-  no_self_iprop       : ∀ tier fuel pf,
-      PowerTier.le tier .pImpred → ¬ PowerChecks tier fuel tIProp tIProp pf
-  no_super_in_type0   : ∀ tier fuel pf,
-      PowerTier.le tier .pImpred → ¬ PowerChecks tier fuel (tUniv 0) tSuperUniv pf
+  no_empty_uncond     : ∀ tier v pf,
+      PowerTier.le tier .pImpred → ¬ PowerChecks tier tEmpty v pf
+  no_unit_to_empty    : ∀ tier f pf,
+      PowerTier.le tier .pImpred → ¬ PowerChecks tier (tFn tUnit tEmpty) f pf
+  no_false_eq         : ∀ tier v pf,
+      PowerTier.le tier .pImpred → ¬ PowerChecks tier (tEq (natToTree 0) (natToTree 1)) v pf
+  no_eff_pure_uncond  : ∀ tier T v x,
+      PowerTier.le tier .pImpred → ¬ PowerChecks tier T v (tEffPure x)
+  no_self_super       : ∀ tier pf,
+      PowerTier.le tier .pImpred → ¬ PowerChecks tier tSuperUniv tSuperUniv pf
+  no_self_mahlo       : ∀ tier pf,
+      PowerTier.le tier .pImpred → ¬ PowerChecks tier tMahlo tMahlo pf
+  no_self_pi3         : ∀ tier pf,
+      PowerTier.le tier .pImpred → ¬ PowerChecks tier tPi3Univ tPi3Univ pf
+  no_self_iprop       : ∀ tier pf,
+      PowerTier.le tier .pImpred → ¬ PowerChecks tier tIProp tIProp pf
+  no_super_in_type0   : ∀ tier pf,
+      PowerTier.le tier .pImpred → ¬ PowerChecks tier (tUniv 0) tSuperUniv pf
 
 /-- Consistency & anti-cheat consequences proved relatively for each classical/large-cardinal tier. -/
 structure RelSound (tier : PowerTier) : Prop where
-  no_empty         : ∀ fuel v pf, ¬ PowerChecks tier fuel tEmpty v pf
-  no_unit_to_empty : ∀ fuel f pf, ¬ PowerChecks tier fuel (tFn tUnit tEmpty) f pf
-  no_false_eq      : ∀ fuel v pf, ¬ PowerChecks tier fuel (tEq (natToTree 0) (natToTree 1)) v pf
-  no_eff_pure      : ∀ fuel T v x, ¬ PowerChecks tier fuel T v (tEffPure x)
+  no_empty         : ∀ v pf, ¬ PowerChecks tier tEmpty v pf
+  no_unit_to_empty : ∀ f pf, ¬ PowerChecks tier (tFn tUnit tEmpty) f pf
+  no_false_eq      : ∀ v pf, ¬ PowerChecks tier (tEq (natToTree 0) (natToTree 1)) v pf
+  no_eff_pure      : ∀ T v x, ¬ PowerChecks tier T v (tEffPure x)
 
 /-- Full 10-tier monotonicity, strict separation, and relative soundness bundle
-    directly on `PowerChecks` (`EvalsTo5 t_check_eff ExtTree.t_H_<TIER> ...`, 0 global axioms). -/
+    directly on `PowerChecks` (`EvalsTo4 t_check_eff ExtTree.t_H_<TIER> ...`, 0 global axioms). -/
 structure ExtRelSpec : Prop where
-  core_le_super    : ∀ fuel T v pf,
-      EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_FULL (natToTree fuel) T v pf tTrue →
-      PowerChecks .pSuper fuel T v pf
-  monotone         : ∀ t1 t2 fuel T v pf,
-      PowerTier.le t1 t2 → PowerChecks t1 fuel T v pf → PowerChecks t2 fuel T v pf
-  strict_sep_core  : ∃ fuel T v pf,
-      PowerChecks .pSuper fuel T v pf ∧
-      ∀ fuel' pf', ¬ EvalsTo5 KernelTree.t_check_eff KernelTree.t_H_FULL (natToTree fuel') T v pf' tTrue
+  core_le_super    : ∀ T v pf,
+      EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_FULL T v pf tTrue →
+      PowerChecks .pSuper T v pf
+  monotone         : ∀ t1 t2 T v pf,
+      PowerTier.le t1 t2 → PowerChecks t1 T v pf → PowerChecks t2 T v pf
+  strict_sep_core  : ∃ T v pf,
+      PowerChecks .pSuper T v pf ∧
+      ∀ pf', ¬ EvalsTo4 KernelTree.t_check_eff KernelTree.t_H_FULL T v pf' tTrue
   strict_sep       : ∀ t1 t2,
       tierRank t1 < tierRank t2 →
-      ∃ fuel T v pf,
-        PowerChecks t2 fuel T v pf ∧
-        ∀ fuel' pf', ¬ PowerChecks t1 fuel' T v pf'
+      ∃ T v pf,
+        PowerChecks t2 T v pf ∧
+        ∀ pf', ¬ PowerChecks t1 T v pf'
   sound_classical  : OmegaInaccModel →
       RelSound .pClassical ∧
-      (∀ fuel k pf, ¬ PowerChecks .pClassical fuel (tSetUniv k) (tSetUniv k) pf) ∧
-      (∀ fuel P v pf, PowerChecks .pClassical fuel (tFn (tFn (tFn P tEmpty) tEmpty) P) v pf →
+      (∀ k pf, ¬ PowerChecks .pClassical (tSetUniv k) (tSetUniv k) pf) ∧
+      (∀ P v pf, PowerChecks .pClassical (tFn (tFn (tFn P tEmpty) tEmpty) P) v pf →
         ∀ Q, TySem 0 P Q → ¬ (¬ ∃ x, Q x) → ∃ x, Q x)
   sound_tg         : TGModel →
-      RelSound .pTG ∧ (∀ fuel X pf, ¬ PowerChecks .pTG fuel (tGrothUniv X) (tGrothUniv X) pf)
+      RelSound .pTG ∧ (∀ X pf, ¬ PowerChecks .pTG (tGrothUniv X) (tGrothUniv X) pf)
   sound_lc_mahlo   : ClassicalMahloModel →
-      RelSound .pLCMahlo ∧ (∀ fuel pf, ¬ PowerChecks .pLCMahlo fuel tBigMahlo tBigMahlo pf)
+      RelSound .pLCMahlo ∧ (∀ pf, ¬ PowerChecks .pLCMahlo tBigMahlo tBigMahlo pf)
   sound_meas       : MeasurableModel →
-      RelSound .pMeas ∧ (∀ fuel pf, ¬ PowerChecks .pMeas fuel tMeasUniv tMeasUniv pf)
+      RelSound .pMeas ∧ (∀ pf, ¬ PowerChecks .pMeas tMeasUniv tMeasUniv pf)
   sound_woodin     : WoodinModel →
-      RelSound .pWoodin ∧ (∀ fuel pf, ¬ PowerChecks .pWoodin fuel tWoodinUniv tWoodinUniv pf)
+      RelSound .pWoodin ∧ (∀ pf, ¬ PowerChecks .pWoodin tWoodinUniv tWoodinUniv pf)
   sound_vopenka    : VopenkaModel →
-      RelSound .pVopenka ∧ (∀ fuel pf, ¬ PowerChecks .pVopenka fuel tVopenkaUniv tVopenkaUniv pf)
+      RelSound .pVopenka ∧ (∀ pf, ¬ PowerChecks .pVopenka tVopenkaUniv tVopenkaUniv pf)
 
 end DispCore
