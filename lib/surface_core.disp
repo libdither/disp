@@ -61,6 +61,8 @@ raw BoolP := Bool
 raw Nat := Nat
 raw NatP := Nat
 raw Tree := Tree
+/// Decidable (pure, zero-`TyOp`) predicates: ordinary total functions `Tree -> Bool`.
+raw Pred := Fn(Tree, Bool)
 
 raw Eq := Eq
 raw Sigma := Sigma
@@ -418,6 +420,21 @@ raw rec has_field := {name, names} =>
 raw field := {r, name} => if (is_fork(r)) { value_of(name, r.fst, r.snd) } else { t }
 raw field_or := {r, name, dflt} =>
 	if (is_fork(r) && has_field(name, r.fst)) { value_of(name, r.fst, r.snd) } else { dflt }
+
+/// Callable effectful type for a named module record (`make_record(names, vals)`):
+/// sequences each `(name, T)` field check via `eff_bind`, propagating nested `TyOp`s.
+raw rec mod_sig_check := {typs, rec_val} =>
+	if (is_nil(typs)) { true }
+	else if (not(is_fork(rec_val))) { false }
+	else {
+		let (name, T) := typs.fst
+		if (not(has_field(name, rec_val.fst))) { false }
+		else {
+			let v := value_of(name, rec_val.fst, rec_val.snd)
+			eff_bind(T(v), {ok} => if (ok) { mod_sig_check(typs.snd, rec_val) } else { false })
+		}
+	}
+raw ModSig := {typs} => {rec_val} => mod_sig_check(typs, rec_val)
 
 raw rec pair_entries := {typs, rec_val} =>
 	if (is_leaf(typs)) { nil }
