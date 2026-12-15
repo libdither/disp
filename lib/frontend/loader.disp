@@ -208,7 +208,7 @@ raw let prepare_batch := {batch, next_st, pins} => {
 				} else {
 					let stack := stem_child(stack_opt)
 					if (is_stem(mod_root) && is_stem(search) && stack == stack_of_row(row)) {
-						let edges := fs_edges(next_st)
+						let edges := narrow_edges_for_row(row, fs_edges(next_st))
 						prepare_entries(stack, t(pair(row, edges)), search.fst(row, depth, fuel, edges), entries)
 					} else {
 						let gen := {_prior, es_in} => scg.fst(row, depth, fuel, es_in)
