@@ -31,6 +31,7 @@ import audit
 import callers
 import chain_trials
 import engines
+import frozen as measured_sources
 import policies
 import replication
 import study
@@ -46,28 +47,29 @@ LIMIT = 180
 READ = policies.EXPERIMENT["read_object"]
 
 
-def manifest():
+def manifest(root):
     files = {}
     for path, checksum in callers.read()["files"].items():
         if path.split("/")[1] in {"flywheel", "frontend", "tools", "tests", "stage"}:
             continue
-        if (ROOT / path).is_file() and digest(ROOT / path) == checksum:
+        if (root / path).is_file() and digest(root / path) == checksum:
             files[path] = checksum
     return files
 
 
-def subjects(skip=0, *, typed=False):
+def subjects(skip=0, *, typed=False, root=ROOT):
     known = set(callers.read()["sources"]) | set(audit.record("final/inventory", None)["cases"])
     prior = [*policies.BATCHES.values(), *(v for row in policies.EXPERIMENT["ROUNDS"] for v in row.values())]
     known.update("lib/" + s.replace(":", ".disp:") for batch in prior for s in batch)
     if typed:
         for offset in (0, 2):
-            known.update(subjects(offset)["targets"])
+            known.update(subjects(offset, root=root)["targets"])
     strata = {}
-    for path in manifest():
+    files = manifest(root)
+    for path in files:
         module = Path(path)
         folder = module.parts[1] if len(module.parts) > 2 else "root"
-        text = callers.IGNORE.sub(" ", (ROOT / path).read_text())
+        text = callers.IGNORE.sub(" ", (root / path).read_text())
         for definition in callers.DEFINITION.finditer(text):
             if typed and definition[0].startswith("raw "):
                 continue
@@ -87,14 +89,19 @@ def subjects(skip=0, *, typed=False):
         for (group, rec), names in sorted(strata.items())
         for name in sorted(names, key=rank)[skip : skip + 2]
     }
-    return {"files": manifest(), "targets": chosen}
+    return {"files": files, "targets": chosen}
 
 
-def selection(typed=False):
-    chosen = subjects(typed=typed)
+def selection(typed=False, *, root=ROOT):
+    chosen = subjects(typed=typed, root=root)
     expected = TYPED_MANIFEST if typed else MANIFEST
     require(audit.sha(json.dumps(chosen, sort_keys=True).encode()) == expected, "different library sample")
     return chosen
+
+
+def recorded_selection(typed):
+    with measured_sources.library("typed" if typed else "helpers") as root:
+        return selection(typed, root=root)
 
 
 def setup(folder, reference):
@@ -187,8 +194,7 @@ def qualify(work, compiler, core, reference):
     require(selection(True) == frozen and digest(compiler) == reference["compiler"], "sources changed")
 
 
-def check_reference(data, reference):
-    frozen = selection(True)
+def check_reference(data, reference, frozen):
     require(
         data["selection"] == frozen and data["rows"].keys() == frozen["targets"].keys(), "different sample"
     )
@@ -319,9 +325,9 @@ def check_core(result, reference, chosen, typed=False):
 
 def check(data, reference, typed=False):
     policies.check(reference)
-    chosen = selection(typed)
+    chosen = recorded_selection(typed)
     if typed:
-        original = check_reference(data["reference"], reference)
+        original = check_reference(data["reference"], reference, chosen)
         data = data["runs"]
     require(
         len(data) == 2 and data[0]["core"] != data[1]["core"] and data[0]["samples"] != data[1]["samples"],
@@ -381,14 +387,14 @@ def main():
     p.add_argument("--out", type=Path)
     args = p.parse_args()
     if args.list:
-        print(json.dumps(selection(args.typed)["targets"], indent=2))
+        print(json.dumps(recorded_selection(args.typed)["targets"], indent=2))
         return
     reference = engines.archive(args.policy)
     if args.qualify:
         if not args.compiler or not args.typed:
             p.error("supply --compiler and --typed")
         qualify(args.qualify.resolve(), args.compiler.resolve(), args.cpu, reference)
-        check_reference(read(args.qualify / "reference.json"), reference)
+        check_reference(read(args.qualify / "reference.json"), reference, selection(True))
         return
     if args.collect:
         if not args.compiler:
