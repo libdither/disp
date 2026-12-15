@@ -6,6 +6,20 @@ raw open use raw "../raw_util.disp"
 raw open use raw "../wasm/u64.disp"
 raw open use raw "../search/trial.disp"
 
+// Keep the profiling command and the path recorded in its receipt together.
+raw let check := {path} => pair(path, ["test", "--verify", path])
+raw let lint := {path} => pair(path, ["lint", path])
+
+raw impl CompilerWork {
+	symbolic := ["auto_search_run", "m_steps_env_go"]
+	prover := raw_mem(CompilerWork.symbolic)
+	training := {proof} => if (proof) { check("lib/theories/elim.test.disp") } else { lint("lib/frontend") }
+	heldout := {name} =>
+		if (CompilerWork.prover(name)) {
+			pair(check("lib/flywheel/derive/observe.test.disp"), check("lib/flywheel/kernel_cert.test.disp"))
+		} else { pair(lint("lib/tools"), lint("lib/flywheel")) }
+}
+
 // An unprofitable policy is excluded for this parent only. A different policy
 // for the same function remains a candidate, including after a cache win.
 raw let rec choose := {mode, rows, best} =>
@@ -60,6 +74,6 @@ raw generation_profitable := {cost, uses, gain} => {
 	projected != U64.max && U64.lt_u(cost, projected)
 }
 
-raw generation_pays := {cost, uses, tools, flywheel} =>
-	not(U64.is_zero(tools)) && not(U64.is_zero(flywheel)) &&
-	generation_profitable(cost, uses, Cost.add(tools, flywheel))
+raw generation_pays := {cost, uses, first, second} =>
+	not(U64.is_zero(first)) && not(U64.is_zero(second)) &&
+	generation_profitable(cost, uses, Cost.add(first, second))

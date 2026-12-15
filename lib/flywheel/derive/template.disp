@@ -1,0 +1,110 @@
+// Proof templates are data. A slot indexes the new module's declarations.
+// A reference to an old value is replaced even when the program changed.
+// Only check_module_eff on the new module can authorize a substitution.
+raw open use raw "../../prelude.disp"
+raw open use raw "../../surface_core.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../raw_util.disp"
+raw open use raw "../../../core/eff.disp"
+raw open use raw "../../../core/sym_machine.disp"
+raw open use "../../../core/kernel.disp"
+raw open use raw "../../theories/auto.disp"
+raw open use raw "../policy.disp"
+
+raw let constants := [eff_op_k(ProofOp.Pure_Check(0)), v_conc(Any), v_conc(Tree),
+	v_conc(Pi_h), v_conc(Eq_h), Pi_h, Eq_h, b_as_apply, fix, tree_eq]
+
+raw let slots := {entries} =>
+	constants ++ concat(map(entries, {e} => {
+		let (ty, v) := e.snd
+		[v, ty, ty.snd.snd.snd]
+	}))
+
+raw let rec index := {items, tree, n} =>
+	if (items.is_nil) { t }
+	else if (items.head == tree) { t(n) }
+	else { index(items.tail, tree, succ(n)) }
+
+raw let rec high := {n, count} => if (is_zero(count)) { [] } else { [n, ...high(nat_pred(n), nat_pred(count))] }
+raw let fuels := high(4096, 96)
+
+// Postfix bytecode. 0 forks, 1 wraps, 2..65 are small naturals,
+// 66..161 count down from the fuel limit, 162 and up are slots.
+raw let rec number := {x, n} =>
+	if (is_leaf(x)) { t(n) }
+	else if (is_fork(x) && is_leaf(x.fst) && nat_lt(n, 65)) { number(nat_pred(x), succ(n)) }
+	else { t }
+
+raw let fuel_code := {tree} => if (is_leaf(tree.fst)) { index(fuels, tree, 66) } else { t }
+
+raw let rec encode := {values, tree, tail} =>
+	if (is_leaf(tree)) { [2, ...tail] }
+	else if (is_stem(tree)) { encode(values, stem_child(tree), [1, ...tail]) }
+	else if let Stem(i) = number(tree, 2) { [i, ...tail] }
+	else if let Stem(i) = fuel_code(tree) { [i, ...tail] }
+	else if let Stem(i) = index(values, tree, 162) { [i, ...tail] }
+	else { encode(values, tree.fst, encode(values, tree.snd, [0, ...tail])) }
+
+raw let rec interpret := {values, code, stack} =>
+	if (code.is_nil) { if (raw_len(stack) == 1) { t(stack.head) } else { t } }
+	else {
+		let b := code.head
+		let next := interpret(values, code.tail)
+		if (b == 0) {
+			if (stack.is_nil || stack.tail.is_nil) { t }
+			else { next([pair(stack.tail.head, stack.head), ...stack.tail.tail]) }
+		} else if (b == 1) {
+			if (stack.is_nil) { t } else { next([t(stack.head), ...stack.tail]) }
+		} else if (nat_lt(b, 66)) { next([b - 2, ...stack]) }
+		else if (nat_lt(b, 162)) { next([raw_nth(fuels, b - 66), ...stack]) }
+		else if (nat_lt(b - 162, raw_len(values))) { next([raw_nth(values, b - 162), ...stack]) }
+		else { t }
+	}
+
+// Validate each training proposal in the new prefix environment. Keep
+// the original bytes on a hit. No validation proof enters the template.
+raw let rec screen := {values, env, entries, codes} =>
+	if (entries.is_nil) { [] }
+	else {
+		let (ty, v) := entries.head.snd
+		let pf := interpret(values, codes.head, [])
+		let ok := is_stem(pf) && check_module_go(H_FULL, [entries.head], env, [pf.fst])
+		let keep := if (ok) { codes.head } else { [] }
+		[keep, ...screen(values, Ty.assume_verified(env, ty, v), entries.tail, codes.tail)]
+	}
+
+raw let rec fill := {values, env, entries, codes} =>
+	if (entries.is_nil) { t([]) }
+	else {
+		let (ty, v) := entries.head.snd
+		let pf := if (codes.head.is_nil) { auto_cert_env(ROW_FULL, 5, 4096, env, ty, v) }
+			else { interpret(values, codes.head, []) }
+		if (not(is_stem(pf))) { t }
+		else if let Stem(rest) = fill(values, Ty.assume_verified(env, ty, v), entries.tail, codes.tail) {
+			t([pf.fst, ...rest])
+		} else { t }
+	}
+
+raw impl Template {
+	learn := {entries, proofs} =>
+		if (nat_lt(93, raw_len(slots(entries)))) { [] }
+		else { map(proofs, {pf} => encode(slots(entries), pf, [])) }
+	apply := {entries, code} => interpret(slots(entries), code, [])
+
+	validate := {entries, codes} =>
+		if (raw_len(codes) != raw_len(entries)) { [] }
+		else { screen(slots(entries), empty_env, entries, codes) }
+
+	/// Always pass the returned job to Certificate.check before use.
+	prepare := {entries, codes} =>
+		if (raw_len(codes) != raw_len(entries)) { t }
+		else if let Stem(proofs) = fill(slots(entries), empty_env, entries, codes) {
+			t(pair(entries, proofs))
+		} else { t }
+
+	count := {codes} => raw_len(filter(codes, {code} => not(code.is_nil)))
+	pack := {codes} => concat(map(codes, {code} => code ++ [255]))
+	rec unpack := {data} =>
+		if (data.is_nil) { [] }
+		else { let (code, rest) := fw_split_first(data, 255, []); [code, ...Template.unpack(rest)] }
+}

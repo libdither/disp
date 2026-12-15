@@ -66,6 +66,16 @@ raw impl CompilerStore {
 	active := {dir} => Archive.pointer(dir, "compiler-active")
 	rejection := {dir, parent, kind, name} => Archive.path(dir, raw_str_concat(["rejected-", parent, "-", kind, "-", name]))
 
+	/// Only a failed search over all passes and emitters rules out a slot forever.
+	/// A slow candidate rules out the recipe used for its arity on this parent.
+	measured := {dir, parent, kind, name, rules, arity} => {
+		let path := CompilerStore.rejection(dir, parent, kind, name)
+		if (kind == "memo") { path } else {
+			let (passes, emitters) := Policy.select(rules, arity)
+			raw_str_concat([path, "-", passes, "-", emitters])
+		}
+	}
+
 	sources := {dir, list} => {
 		paths <- list(t)
 		let extra := ["core/kernel.lock.json", "core/power_kernels.lock.json", "scripts/native-view.disp"]

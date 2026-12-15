@@ -1,0 +1,71 @@
+// Learn a precondition for each template from the shape of its goal.
+// Keep control flow, recursive argument positions and arities. Erase
+// source names, literal values and the particular constructor payloads.
+raw open use raw "../../prelude.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../raw_util.disp"
+raw open use raw "../policy.disp"
+raw open use raw "roles.disp"
+raw open use raw "reify.disp"
+raw open use raw "terms.disp"
+
+raw let rec projected := {e} => e.fst == "Fst" || any(Term.children(e), projected)
+
+raw let rec control := {self, e} =>
+	if (e.fst == "If") {
+		let (c, a, b) := e.snd
+		let test := if (c.fst == "IsTag") { raw_nat_to_str(c.snd.fst) } else { "?" }
+		test ++ control(self, a) ++ "/" ++ control(self, b)
+	} else if (e.fst == "Call") {
+		let name := if (Term.calls(self, e)) { "r" } else { "f" }
+		let args := map(Term.children(e), {x} => ":" ++ control(self, x))
+		name ++ raw_str_concat(args) ++ "."
+	} else {
+		let inner := raw_str_concat(map(Term.children(e), control(self)))
+		if (inner.is_nil || inner.head == '+') { inner } else { "+" ++ inner }
+	}
+
+raw let shape := {fns, id} => {
+	let fn := raw_nth(fns, id)
+	raw_nat_to_str(Term.arity(fn)) ++ control(id, Term.body(fn))
+}
+
+raw let rec pair_up := {keep, profiles, codes} =>
+	if (profiles.is_nil || codes.is_nil) { [] }
+	else {
+		let code := codes.head
+		let item := if (code.is_nil) { [] }
+			else if (keep) { profiles.head ++ [254, ...code] }
+			else {
+				let (profile, body) := fw_split_first(code, 254, [])
+				if (profile == profiles.head) { body } else { [] }
+			}
+		[item, ...pair_up(keep, profiles.tail, codes.tail)]
+	}
+
+raw impl ProofPattern {
+	/// Mirror the obligations of the worker construction in Derivation.entries.
+	/// The checker independently reconstructs the module, regardless of this prediction.
+	profiles := {source, result, key} =>
+		if (raw_len(key) != 8 || not(is_stem(Roles.bind(source)))) { [] }
+		else {
+			let (base, cand) := Reify.induct_first(Roles.bind(source).fst, source, result)
+			let (_, fns, entry) := base
+			let (src, ops, _, defs) := Roles.bind(base).fst
+			let op := shape(fns, ops.fst.fst)
+			let post := shape(fns, ops.snd.fst)
+			let same := defs.tail.is_nil || projected(defs.head.snd) == projected(defs.tail.head.snd)
+			let algebra := op ++ "/" ++ post ++ (if (same) { "=" } else { "!" })
+			let producer := shape(fns, src) ++ "/" ++ op
+			let worker := shape(cand.snd.fst, raw_len(fns)) ++ "/" ++ algebra
+			let invariant := producer ++ "/" ++ worker
+			let closed := if (defs.tail.is_nil) { [op] } else { [op, algebra] }
+			let aux := if (src == entry) { [invariant] } else { [] }
+			let expected := if (src == entry) { 1 } else { 2 }
+			if (raw_len(defs) != expected) { [] }
+			else { closed ++ [producer, worker, algebra, invariant] ++ aux ++ [raw_nat_to_str(Term.arity(raw_nth(fns, entry)))] }
+		}
+
+	learn := pair_up(true)
+	select := pair_up(false)
+}

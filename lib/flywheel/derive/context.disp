@@ -1,0 +1,126 @@
+// Proof obligations for changing the representation of a recursive result.
+// For each branch of f(x), prove both w(x,s) = H(f(x),s) and H(f(x),0) = f(x).
+// Neither assertion is assumed about the result of an arbitrary function.
+raw open use raw "../../prelude.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../raw_util.disp"
+raw open use raw "terms.disp"
+raw open use raw "grammar.disp"
+raw open use raw "equation.disp"
+raw open use raw "roles.disp"
+
+raw let rec separate := {xs, rev} =>
+	if (xs.tail.is_nil) { pair(raw_rev(rev), xs.head) }
+	else { separate(xs.tail, [xs.head, ...rev]) }
+
+raw let rec expand_worker := {src, worker, lift, e} =>
+	if (Term.calls(worker, e)) {
+		let (args, state) := separate(e.snd.snd, [])
+		lift(Term.call(src, args), expand_worker(src, worker, lift, state))
+	} else { Term.rebuild(e, expand_worker(src, worker, lift)) }
+
+raw let as_call := {src, lift, e} => {
+	let children := Term.children(e)
+	if (raw_len(children) != 2) { t }
+	else {
+		let (a, b, _) := children
+		if (Term.calls(src, a) && lift(a, b) == e) { t(pair(a, b)) }
+		else if (Term.calls(src, b) && lift(b, a) == e) { t(pair(b, a)) }
+		else { t }
+	}
+}
+
+raw let rec unit := {src, lift, e} => {
+	let m := as_call(src, lift, e)
+	if (is_stem(m) && m.fst.snd == Term.empty) { m.fst.fst }
+	else { Term.rebuild(e, unit(src, lift)) }
+}
+
+// The induction hypotheses only apply to recursive calls on smaller inputs.
+// Term.check establishes that fact separately on both original and worker.
+raw let rec obligations := {ctx, original, proposed} => {
+	let (src, worker, state, lift, norm, needs_unit) := ctx
+	if (original.fst == "If") {
+		let (c, a, b) := original.snd
+		let (d, x, y) := proposed.snd
+		proposed.fst == "If" && c == d && not(Term.contains(src, c)) &&
+			obligations(ctx, a, x) && obligations(ctx, b, y)
+	} else {
+		let ok := not(needs_unit) || Equation.same(unit(src, lift, norm(lift(original, Term.empty))), norm(original))
+		ok && Equation.same(norm(lift(original, state)), norm(expand_worker(src, worker, lift, proposed)))
+	}
+}
+
+raw impl Context {
+	/// Keep all other definitions and replace the entry with a call to the new worker.
+	module := {base, binding, body} => {
+		let (_, fns, entry) := base
+		let (src, _, args, _) := binding
+		let n := Term.arity(raw_nth(fns, src))
+		let wrapper := Term.fn(Term.arity(raw_nth(fns, entry)), Term.call(raw_len(fns), args))
+		("FoMod", raw_list_set_at(fns, entry, wrapper) ++ [Term.fn(n + 1, body)], entry)
+	}
+
+	/// Rebind from the original graph. The only evidence supplied by the proposer
+	/// is a term in the grammar and the actual code to be installed.
+	verify := {base, cand, key} => {
+		let (_, fns, entry) := base
+		let role := Roles.bind(base)
+		let (src, ops, args, defs) := role.fst
+		let worker := raw_len(fns)
+		let fn := raw_nth(fns, src)
+		let extra := raw_nth(cand.snd.fst, worker)
+		let deps := Term.signatures(fns, map(defs, pair_fst))
+		if (not(is_stem(role)) || not(Schema.valid(ops, key)) ||
+			not(is_stem(Term.check(worker, extra, deps))) ||
+			cand != Context.module(base, role.fst, Term.body(extra))) { false }
+		else {
+			let rule := Schema.equation(ops, key)
+			let lift := Schema.lift(ops, key)
+			let state := Term.var(Term.arity(fn))
+			let ctx := (src, worker, state, lift, Equation.normalize(defs, rule), src == entry)
+			let (inputs, seed) := separate(args, [])
+			let call := lift(Term.call(src, inputs), seed)
+			(src == entry || call == Term.body(raw_nth(fns, entry))) &&
+				Equation.proved(defs, rule) && obligations(ctx, Term.body(fn), Term.body(extra))
+		}
+	}
+}
+
+raw let rec pack := {src, worker, lift, e} => {
+	let m := as_call(src, lift, e)
+	if (is_stem(m)) {
+		let (call, state) := m.fst
+		Term.call(worker, call.snd.snd ++ [pack(src, worker, lift, state)])
+	} else { Term.rebuild(e, pack(src, worker, lift)) }
+}
+
+raw let rec propose := {transform, e} =>
+	if (e.fst != "If") { transform(e) }
+	else {
+		let (c, a, b) := e.snd
+		Term.choice(c, propose(transform, a), propose(transform, b))
+	}
+
+raw impl Context {
+	/// The proposer is untrusted. Its result, including every recursive argument, is rechecked.
+	synthesize := {base, binding, key} => {
+		let (_, fns, entry) := base
+		let (src, ops, _, defs) := binding
+		let fn := raw_nth(fns, src)
+		let rule := Schema.equation(ops, key)
+		let lift := Schema.lift(ops, key)
+		let state := Term.var(Term.arity(fn))
+		let norm := Equation.normalize(defs, rule)
+		let transform := {e} => pack(src, raw_len(fns), lift, norm(lift(e, state)))
+		if ((src == entry && not(Roles.retraverses(ops.fst, src, Term.body(fn)))) ||
+			not(Equation.proved(defs, rule))) { t }
+		else {
+			let body := propose(transform, Term.body(fn))
+			let worker := raw_len(fns)
+			if (Term.contains(src, body) || not(Term.contains(worker, body)) ||
+				any([ops.fst, ops.snd], {op} => Roles.retraverses(op, worker, body))) { t }
+			else { t(Context.module(base, binding, body)) }
+		}
+	}
+}

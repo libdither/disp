@@ -1,0 +1,79 @@
+open use raw "../../prelude.disp"
+open use raw "../../list.disp"
+open use raw "../../raw_util.disp"
+open use raw "terms.disp"
+open use raw "compose.disp"
+open use raw "certificate.disp"
+open use raw "kernel.disp"
+open use raw "sites.disp"
+open use raw "../../frontend/cir.disp"
+
+let x := Term.var(0)
+let y := Term.var(1)
+let h := pair("Fst", x)
+let rest := pair("Snd", x)
+let cases := Term.choice(("IsTag", 0, x))
+let cat := Term.fn(2, cases(y, Term.fork(h, Term.call(2, [rest, y]))))
+let consume := Term.fn(1, cases(Term.empty, Term.call(2, [h, Term.call(1, [rest])])))
+let transform := Term.fn(2, cases(Term.empty, Term.fork(("Apply", y, h), Term.call(3, [rest, y]))))
+let stream := {f} => Term.call(1, [Term.call(3, [x, pair("Const", f)])])
+let base := {f} => ("FoMod", [Term.fn(1, stream(f)), consume, cat, transform], 0)
+let source := base(pair_snd)
+let opt := Compose.synthesize(source)
+let checked := {program} => {
+	let result := Compose.synthesize(program)
+	is_stem(result) && is_stem(Certificate.make(Compose.entries(program, result.fst), "full"))
+}
+let inner := Term.fn(1, cases(Term.empty, Term.fork(h, Term.call(3, [rest]))))
+let simple := ("FoMod", [Term.fn(1, Term.call(1, [Term.call(3, [x])])), consume, cat, inner], 0)
+
+test is_stem(opt) = true
+test raw_nth(opt.fst.snd.fst, 4) = Term.fn(1, cases(Term.empty, Term.call(2, [pair("Snd", h), Term.call(4, [rest])])))
+test checked(source) = true
+test checked(base(pair_fst)) = true
+test checked(base({z} => z.fst.snd)) = true
+test checked(base({z} => z.snd.fst.snd)) = true
+test checked(base({z} => z)) = true
+test checked(simple) = true
+test Compose.synthesize(base({z} => pair(z, z))) = t
+
+let fold := {f} => ("FoMod", [Term.fn(2, Term.call(2, [stream(f), y])), consume, cat, transform], 0)
+let pre := {s} => ("FoMod", [Term.fn(1, Term.call(1, [Term.call(3, [s, pair("Const", pair_snd)])])), consume, cat, transform], 0)
+test checked(fold(pair_snd)) = true
+test checked(fold({z} => z.snd.fst)) = true
+test checked(pre(rest)) = true
+test Compose.synthesize(pre(y)) = t
+test Compose.synthesize(pre(Term.call(1, [x]))) = t
+test Compose.synthesize(pre(("Apply", y, h))) = t
+test Compose.verify(source, opt.fst) = true
+test Compose.verify(base(pair_fst), opt.fst) = false
+test Compose.verify(source, source) = false
+
+let lam := cir_lam("p", cir_app(cir_lit(pair_snd), cir_var("p")))
+let apply_to := cir_app(cir_var("f"))
+let constant := cir_lam("p", cir_var("capture"))
+let dynamic := cir_lam("p", cir_app(cir_var("capture"), cir_var("p")))
+test Compose.literals(apply_to(lam)) = apply_to(cir_lit(pair_snd))
+test Compose.literals(apply_to(constant)) = apply_to(constant)
+test Compose.literals(apply_to(dynamic)) = apply_to(dynamic)
+test Compose.literals(cir_app(lam, cir_var("input"))) = cir_app(lam, cir_var("input"))
+
+let change := {graph, i, fn} => ("FoMod", raw_list_set_at(graph.snd.fst, i, fn), 0)
+let replace_step := {a, b} => change(source, 3, Term.fn(2, cases(Term.empty, Term.fork(a, b))))
+test Compose.synthesize(replace_step(("Apply", x, h), Term.call(3, [rest, y]))) = t
+test Compose.synthesize(replace_step(("Apply", y, h), Term.call(3, [x, y]))) = t
+test Compose.synthesize(replace_step(("Apply", y, h), Term.call(3, [rest, h]))) = t
+test Compose.synthesize(change(source, 2, Term.fn(2, cases(y, Term.call(0, [x]))))) = t
+test Compose.synthesize(change(source, 0, Term.fn(2, Term.call(1, [Term.call(3, [x, y])])))) = t
+
+let job := Certificate.prepare(Compose.entries(source, opt.fst), "full").fst
+let wrong := Compose.synthesize(base(pair_fst)).fst
+let evidence := [(t, "compose", opt.fst, job)]
+test Certificate.check(job) = true
+test Certificate.make(Compose.entries(source, wrong), "full") = t
+test Derivation.replay(source, opt.fst, "compose", job) = true
+test Derivation.replay(source, opt.fst, "compose", pair(job.fst, [])) = false
+test Derivation.replay(base(pair_fst), wrong, "compose", job) = false
+test Sites.verify(source, evidence, Sites.plug(source, t, opt.fst)) = true
+test Sites.verify(source, evidence, Sites.plug(source, t, wrong)) = false
+test Sites.verify(source, [(t, "compose", wrong, job)], wrong) = false

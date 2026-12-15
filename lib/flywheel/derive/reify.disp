@@ -1,0 +1,129 @@
+// Translate closed first-order terms back into tree-calculus functions
+// for the kernel. This bridge is separate from the machine-code emitter.
+raw open use raw "../../prelude.disp"
+raw open use raw "../../surface_core.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../raw_util.disp"
+raw open use raw "../../frontend/cir.disp"
+raw open use raw "../../frontend/bracket.disp"
+raw open use raw "terms.disp"
+
+raw let label := {n} => cons(36, raw_nat_to_str(n))
+raw let names := {n} => map(Term.vars(0, n), {x} => label(x.snd))
+raw let rec lams := {xs, body} =>
+	if (xs.is_nil) { body } else { cir_lam(xs.head, lams(xs.tail, body)) }
+
+raw let rec apps := {f, xs} =>
+	if (xs.is_nil) { f } else { apps(cir_app(f, xs.head), xs.tail) }
+
+raw let rec universal := {xs, body} =>
+	if (xs.is_nil) { body }
+	else { apps(cir_lit(Pi), [cir_lit(Tree), cir_lam(xs.head, universal(xs.tail, body))]) }
+
+raw let choice := {c, a, b} => {
+	let vars := cir_collect_free_vars(cir_app(a, b), [])
+	let branches := [c, lams(vars, a), lams(vars, b)]
+	apps(apps(cir_lit(cond), branches), map(vars, cir_var))
+}
+
+raw let builtin := {e} => {
+	let (tag, p) := e
+	if (tag == "Fst") { pair_fst }
+	else if (tag == "Snd") { pair_snd }
+	else if (tag == "IsTag") { raw_nth([is_leaf, is_stem, is_fork], p.fst) }
+	else if (tag == "Not") { not }
+	else if (tag == "Eq") { tree_eq }
+	else if (tag == "Fork") { pair }
+	else { t }
+}
+
+raw impl Reify {
+	rec expr := {refs, e} => {
+		let (tag, p) := e
+		if (tag == "Var") { cir_var(label(p)) }
+		else if (tag == "Const" || tag == "Leaf") { cir_lit(p) }
+		else if (tag == "Let") {
+			let (slot, value, body) := p
+			cir_app(cir_lam(label(slot), Reify.expr(refs, body)), Reify.expr(refs, value))
+		} else if (tag == "If") {
+			let (c, a, b) := p
+			choice(Reify.expr(refs, c), Reify.expr(refs, a), Reify.expr(refs, b))
+		} else {
+			let f := if (tag == "Call") { raw_assoc_lookup(refs, p.fst).fst } else { cir_lit(builtin(e)) }
+			apps(f, map(Term.children(e), Reify.expr(refs)))
+		}
+	}
+
+	bind := {i, f} => pair(i, cir_lit(f))
+
+	/// Types and proofs use the very same function handles, including recursion.
+	function := {refs, i, n, body} => {
+		let e := Reify.expr([pair(i, cir_var("self")), ...refs], body)
+		let impl := cir_app(cir_lit(fix), cir_lam("self", lams(names(n), e)))
+		let typ := cir_core_to_tree(universal(names(n), cir_lit(Tree)))
+		pair(typ, cir_core_to_tree(impl))
+	}
+
+	equality := {refs, n, sides} => {
+		let terms := map([sides.fst, sides.snd], Reify.expr(refs))
+		cir_core_to_tree(universal(names(n), apps(cir_lit(Eq), terms)))
+	}
+
+	proof := {refs, n, body} => {
+		let e := Reify.expr([pair("ih", cir_var("self")), ...refs], body)
+		cir_core_to_tree(cir_app(cir_lit(fix), cir_lam("self", lams(names(n), e))))
+	}
+
+	lemma := {refs, n, body} => cir_core_to_tree(lams(names(n), Reify.expr(refs, body)))
+}
+
+// Put the argument for induction first in the quantified proof. The same
+// transposition acts on formal parameters and every call, including the
+// worker's self calls. The installed program keeps its original order.
+raw let first := {i, xs} =>
+	if (is_zero(i)) { xs }
+	else { raw_list_set_at([raw_nth(xs, i), ...xs.tail], i, xs.head) }
+
+raw let rec applications := {order, bindings, e} => {
+	let mid := if (e.fst == "Var") { raw_nth(bindings, e.snd) }
+		else if (e.fst == "Let") {
+			let (_, slot, rhs, body) := e
+			("Let", slot, applications(order, bindings, rhs), applications(order, bindings, body))
+		} else if (Term.children(e).is_nil) { e } else { Term.rebuild(e, applications(order, bindings)) }
+	if (mid.fst != "Call") { mid }
+	else {
+		let (_, fn, xs) := mid
+		Term.call(fn, first(raw_assoc_lookup(order, fn).fst, xs))
+	}
+}
+
+raw impl Reify {
+	transpose := {order, graph} => {
+		let (tag, fns, entry) := graph
+		let indices := dedup([entry, ...map(order, pair_fst)])
+		let change := {id, current} => {
+			let fn := raw_nth(fns, id)
+			let size := Term.arity(fn) + fn.snd.fst.snd
+			let bindings := first(raw_assoc_lookup(order, id).fst, Term.vars(0, size))
+			let body := applications(order, bindings, Term.body(fn))
+			raw_list_set_at(current, id, ("FoFn", fn.snd.fst, body))
+		}
+		(tag, reduce(change, fns, indices), entry)
+	}
+
+	/// Only for a checked context whose producer, worker and operators are total.
+	induct_first := {binding, base, cand} => {
+		let (src, _, _, defs) := binding
+		let fns := base.snd.fst
+		let ids := map(defs, pair_fst)
+		let i := Term.check(src, raw_nth(fns, src), Term.signatures(fns, ids)).fst.fst
+		let order := [(src, i), ...map(ids, {j} => pair(j, Term.check(j, raw_nth(fns, j), []).fst.fst))]
+		if (all(order, {p} => is_zero(p.snd))) { pair(base, cand) }
+		else {
+			let worker := raw_len(fns)
+			let original := Reify.transpose(order, base)
+			let revised := Reify.transpose([(worker, i), ...order], cand)
+			pair(original, revised)
+		}
+	}
+}

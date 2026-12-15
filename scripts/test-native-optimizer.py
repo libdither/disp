@@ -4,12 +4,13 @@
 import fcntl
 import hashlib
 import os
-from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,7 +26,7 @@ def main(compiler, tmp):
     def run(*args, error=None, external=False, cwd=ROOT):
         start = time.monotonic()
         env = {"PWD": str(cwd), "DISP_ROOT": str(cwd), "PATH": os.environ["PATH"] if external else "/nonexistent"}
-        p = subprocess.run([compiler, *args], text=True, capture_output=True, env=env, cwd=cwd, timeout=150)
+        p = subprocess.run([compiler, *args], text=True, capture_output=True, env=env, cwd=cwd, timeout=150, check=False)
         log = p.stdout + p.stderr
         print(args[0], args[-1], p.returncode, f"{time.monotonic() - start:.2f}s", flush=True)
         if error is None:
@@ -33,6 +34,14 @@ def main(compiler, tmp):
         else:
             assert p.returncode == 1 and error in log, (args, error, log)
         return log
+
+    # Profiling a real proof must execute both the search and checker loops.
+    counters = tmp / "proof-counters"
+    suite = "lib/theories/elim.test.disp"
+    assert f"PASS {suite}" in run("profile", counters, "test", "--verify", suite)
+    search, checker = list(struct.iter_unpack("<4Q", counters.read_bytes()))[-2:]
+    for calls, cycles, _, traps in (search, checker):
+        assert calls and cycles and not traps, (search, checker)
 
     store = tmp / "search"
 
@@ -54,6 +63,32 @@ def main(compiler, tmp):
         opt("--info", error="store locked")
     finally:
         os.close(fd)
+
+    # Typed exports resolve through the checked frontend. Both optimizer
+    # paths must identify the same input, and neither may expose a local.
+    module = tmp / "typed.disp"
+    text = f'''open use "{ROOT}/lib/surface.disp"
+let hidden : Nat -> Nat := {{n}} => succ(n)
+visible : Nat -> Nat := {{n}} => hidden(n)
+'''
+    module.write_text(text)
+    target = f"--target={module}:visible"
+    typed = tmp / "typed-store"
+
+    def resolve(*args, **kw):
+        return run("opt", "--recursive", f"--state-dir={typed}", *args, **kw)
+
+    log = resolve(target)
+    view = re.search(r"view=([0-9a-f]{64})", log)
+    assert view, log
+    graph = (typed / view[1]).read_text().splitlines()[0]
+    baseline = resolve("--derive", "--fuel=0", target)
+    assert "program=" + graph in baseline and "graph=" + graph in baseline, baseline
+    seen = (typed / "seen").read_text()
+    resolve(f"--target={module}:hidden", error="missing export")
+    module.write_text(text + "bad : Empty := t\n")
+    resolve(target, error="kernel verification failed: bad")
+    assert not (typed / "active").exists() and (typed / "seen").read_text() == seen
 
     train = "--train-target=lib/parser.disp:p_err"
     valid = "--validation-target=lib/raw_util.disp:raw_len"
@@ -187,6 +222,9 @@ raw select_checked_views := {{_art, _out, targets}} => {{
     def evolve(*args, **kw):
         return run("evolve", f"--state-dir={generations}", *args, cwd=tmp, **kw)
 
+    evolve("--workload=other", error="invalid compiler trial options")
+    evolve("--workload=proof", "--workload=lint", error="duplicate option")
+    evolve("--workload=proof", "--strategy=memo", error="proof views are not unary")
     initial = Path(evolve("--info").split("active ")[1].strip())
     assert initial.read_bytes() == compiler.read_bytes()
     evolve("--rollback", error="no parent")
