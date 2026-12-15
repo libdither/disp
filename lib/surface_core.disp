@@ -384,10 +384,8 @@ raw b_check_imports_row := b_check_imports_row
 raw b_check_imports := b_check_imports
 raw check := b_check
 
-/// Compatibility shims for proof modules (`why_at(...) == YES`, `accepts(T, v) == true`)
-raw YES := true
-raw why_at := b_check
 raw check_all := b_check_module
+raw YES := true
 
 /// Strict proof sequencing (prevents K-dropping unused equality witnesses)
 raw seq := {a, b} => pair(a, b).snd
@@ -396,8 +394,13 @@ raw seq := {a, b} => pair(a, b).snd
 raw CHECK_DEPTH := 5
 raw CHECK_FUEL := 16384
 
-raw why := b_check(CHECK_DEPTH, CHECK_FUEL)
-raw accepts := why
+/// Check a value against a type with explicit proof search depth and fuel.
+raw accepts_at := b_check
+raw accepts := accepts_at(CHECK_DEPTH, CHECK_FUEL)
+
+/// Older programs and shared Playground links use these names.
+raw why := accepts
+raw why_at := accepts_at
 
 raw make_record := {names, vals} => pair(names, vals)
 raw list_const := {x} => x

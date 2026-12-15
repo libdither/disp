@@ -292,17 +292,17 @@ const watch = () => {
   await ctx.close()
 }
 
-// ---- scripts on, a phone: the tabs slide sideways in their strip ----
+// ---- scripts on, a phone with direct Learn and Playground links and a menu ----
 {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } })
   await ctx.addInitScript(watch)
   const page = await ctx.newPage()
   await page.goto(site + 'learn/', { waitUntil: 'load' })
-  const slides = await page.evaluate(() => {
-    const strip = document.querySelector('.linkstrip')!
-    return strip.scrollWidth > strip.clientWidth
-  })
-  await page.click('.navlink:text-is("Compare")')
+  const direct = await page.locator('.linkstrip .navlink:visible').allTextContents()
+  rule('a phone: the two main destinations fit', direct.map((s) => s.trim()).join(',') === 'Learn,Playground' &&
+    await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), direct.join(' | '))
+  await page.locator('.nav-menu summary').click()
+  await page.locator('.destinations a:text-is("Compare")').click()
   await page.waitForURL(site + 'compare/')
   const moved = await page.evaluate(async () => {
     const w = window as any
@@ -310,7 +310,7 @@ const watch = () => {
     await w.__runs[0]?.t.finished.catch(() => {})
     return { runs: w.__runs.length as number, vines: w.__vines.length as number }
   })
-  rule('a phone: the tabs slide in their strip, and the page swaps with a transition and no vine', slides && moved.runs === 1 && moved.vines === 0, JSON.stringify({ slides, ...moved }))
+  rule('a phone: the menu closes and the page swaps with a transition and no vine', !(await page.locator('.nav-menu').evaluate((e) => e.hasAttribute('open'))) && moved.runs === 1 && moved.vines === 0, JSON.stringify(moved))
   await ctx.close()
 }
 
@@ -319,6 +319,31 @@ const watch = () => {
   const ctx = await browser.newContext({ viewport: VIEW, reducedMotion: 'reduce' })
   await ctx.addInitScript(watch)
   const page = await ctx.newPage()
+  await page.goto(site)
+  await page.locator('.run-actions .run:enabled').waitFor()
+  rule('home: the example icons have accessible names',
+    await page.getByRole('button', { name: 'Run & check', exact: true }).isVisible() &&
+    await page.getByRole('button', { name: 'Break it', exact: true }).isVisible())
+  const carousel = page.getByRole('listbox', { name: 'Syntax view carousel' })
+  const firstLine = page.locator('.cline-src').first()
+  const original = await firstLine.innerText()
+  await carousel.press('ArrowRight')
+  rule('home: the carousel changes the example syntax', await firstLine.innerText() !== original)
+  const syntax = page.getByRole('combobox', { name: 'Syntax view' })
+  await syntax.press('p')
+  await syntax.press('Enter')
+  await firstLine.filter({ hasText: 'import *' }).waitFor()
+  await syntax.press('Escape')
+  for (const width of [320, VIEW.width]) {
+    await page.setViewportSize({ ...VIEW, width })
+    const fits = await page.evaluate(async () => {
+      await document.fonts.ready
+      const line = document.querySelector('.cline-src')!.getBoundingClientRect()
+      const picker = document.querySelector('.program-options .schip')!.getBoundingClientRect()
+      return line.right < picker.left && line.top >= picker.top && line.bottom <= picker.bottom && picker.right <= innerWidth
+    })
+    rule(`home: the longest import and example picker share a line at ${width}px`, fits)
+  }
   await page.goto(site + 'learn/', { waitUntil: 'load' })
   await page.click('.navlink:text-is("Compare")')
   await page.waitForURL(site + 'compare/')

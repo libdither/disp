@@ -154,6 +154,7 @@ export interface ScopeItem {
 
 export interface TestResult {
   index: number
+  equation?: { statement: string; expected: string }
   line?: number
   endLine?: number
   pass: boolean
