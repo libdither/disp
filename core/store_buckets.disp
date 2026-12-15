@@ -1,0 +1,10 @@
+open use "../lib/surface_core.disp"
+
+// The record bundle is expanded at elaboration. Only the projections used by
+// the selected rules survive. W descent and its barriers share one ordered log.
+raw open use raw "../lib/record.disp"
+raw open use raw "primitives.disp"
+
+raw let schema := { pruned : Bool, subst : Tree, memo : Tree, pred : Tree, eqs : Tree, facts : Tree }
+raw SixBucketStore : Pair(Record(schema), Pair(Tree, Tree)) :=
+	pair((false, t, t, t, t, t), Record.new("Env", schema))

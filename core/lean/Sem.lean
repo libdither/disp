@@ -83,7 +83,7 @@ theorem t_Pi_h_ne_t_Univ_h    : KernelTree.t_Pi_h    ≠ KernelTree.t_Univ_h := 
 theorem t_Pi_h_ne_t_W_h       : KernelTree.t_Pi_h    ≠ KernelTree.t_W_h    := wait_head_ne (by decide)
 theorem t_Univ_h_ne_t_W_h     : KernelTree.t_Univ_h  ≠ KernelTree.t_W_h    := wait_head_ne (by decide)
 
-private theorem wait_fork_ne {h1 h2 d1 d2 : Tree} (hne : h1 ≠ h2)
+theorem wait_fork_ne {h1 h2 d1 d2 : Tree} (hne : h1 ≠ h2)
     (he : Tree.fork (Tree.stem h1) (Tree.fork Tree.leaf d1) =
           Tree.fork (Tree.stem h2) (Tree.fork Tree.leaf d2)) : False := by
   injection he with hL _

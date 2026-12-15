@@ -7,7 +7,7 @@
 *)
 
 From Corelib Require Import Init.Prelude Init.Nat Init.Peano Lists.ListDef.
-From DispCore Require Import Tree KernelTree Lift KernelLift Spec Sem Model Sound Proofs
+From DispCore Require Import Tree KernelTree Lift KernelLift Spec Sem Store Model Sound Proofs
                              ExtTree ExtLift ExtSpec.
 Import KernelTree KernelLift ExtTree ExtLift.
 Open Scope list_scope.
@@ -202,9 +202,9 @@ Qed.
 
 Lemma strip_sat {rho N env} (h : EnvSat rho N env) : EnvSat rho N (strip_ext_env_m env).
 Proof.
-  destruct h as [[s [m [p [e [f ->]]]]] hs hm hp he hf].
-  refine (mkEnvSat _ _ (strip_ext_env_m (TFork (TStem TLeaf) (TFork s (TFork m (TFork p (TFork e f)))))) _ hs hm hp he (strip_list_sat hf)).
-  exists s,m,p,e,(strip_ext_list_m f). reflexivity.
+  destruct h as [ok lists]. constructor; [exact ok |].
+  intros []; [exact (lists Subst) | exact (lists Memo) | exact (lists Pred) |
+    exact (lists Eqs) | exact (strip_list_sat (lists Facts))].
 Qed.
 
 Lemma strip_nil : strip_ext_list_m TLeaf = TLeaf.
@@ -416,6 +416,8 @@ Proof.
 Qed.
 
 Definition extFacts (env : Tree) := (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env))))).
+Lemma extFacts_push env l : extFacts (pushFact env l) = TFork l (extFacts env).
+Proof. reflexivity. Qed.
 
 Record ExtEnvSat (U : Tree -> Tree -> Prop) (allowLem : Prop) (rho : list Tree) (N : nat) (env : Tree) : Prop := mkExtEnvSat {
   ees_core : EnvSat rho N env;
@@ -452,7 +454,7 @@ Lemma extEnvSat_cons_univ {U allowLem rho N env u U_v tU TU}
 Proof.
   refine (mkExtEnvSat _ _ _ _ _ (envSat_push_facts (ees_core _ _ _ _ _ hE) (LSForeign _ _ _ _)) _ _ _).
   - intros u' U_v' hp.
-    cbn [extFacts pushFact pair_snd_m triT] in hp.
+    rewrite extFacts_push in hp.
     rewrite env_has_pair_cons_fork, tree_eq_refl in hp. cbn [selT] in hp.
     sel_hyp hp heq htl.
     + destruct (and_inv heq) as [e1 e2].
@@ -460,12 +462,12 @@ Proof.
       exists tU, TU. exact (conj hu (conj hUv hU)).
     + exact (ees_univ _ _ _ _ _ hE u' U_v' htl).
   - intros u' x' hp.
-    cbn [extFacts pushFact pair_snd_m triT] in hp.
+    rewrite extFacts_push in hp.
     rewrite env_has_pair_cons_fork in hp.
     cbn [tree_eq_m selT] in hp.
     exact (ees_abs _ _ _ _ _ hE u' x' hp).
   - intros u' U_v' hp.
-    cbn [extFacts pushFact pair_snd_m triT] in hp.
+    rewrite extFacts_push in hp.
     rewrite env_lookup_tagged_cons_fork, tree_eq_refl in hp. cbn [selT] in hp.
     sel_hyp hp heq hst.
     + rewrite (tree_eq_inv _ _ heq) in hu. injection hst as ->.
@@ -480,12 +482,12 @@ Lemma extEnvSat_cons_abs {U allowLem rho N env u x tu tx}
 Proof.
   refine (mkExtEnvSat _ _ _ _ _ (envSat_push_facts (ees_core _ _ _ _ _ hE) (LSForeign _ _ _ _)) _ _ _).
   - intros u' U_v' hp.
-    cbn [extFacts pushFact pair_snd_m triT] in hp.
+    rewrite extFacts_push in hp.
     rewrite env_has_pair_cons_fork in hp.
     cbn [tree_eq_m selT] in hp.
     exact (ees_univ _ _ _ _ _ hE u' U_v' hp).
   - intros u' x' hp.
-    cbn [extFacts pushFact pair_snd_m triT] in hp.
+    rewrite extFacts_push in hp.
     rewrite env_has_pair_cons_fork, tree_eq_refl in hp. cbn [selT] in hp.
     sel_hyp hp heq htl.
     + destruct (and_inv heq) as [e1 e2].
@@ -493,7 +495,7 @@ Proof.
       exists tu, tx. exact (conj hu (conj hx hb)).
     + exact (ees_abs _ _ _ _ _ hE u' x' htl).
   - intros u' U_v' hp.
-    cbn [extFacts pushFact pair_snd_m triT] in hp.
+    rewrite extFacts_push in hp.
     rewrite env_lookup_tagged_cons_fork in hp.
     cbn [tree_eq_m selT] in hp.
     exact (ees_u_in _ _ _ _ _ hE u' U_v' hp).
@@ -931,8 +933,9 @@ Proof.
   unfold ext_assume_m.
   refine (selT_ind (P := ExtEnvSat U allowLem rho N) (fun _ => hE) (fun _ => _)).
   pose proof (resolve_env_sound (ees_core _ _ _ _ _ hE) hA) as hAr.
+  fold_subst env.
 
-  generalize (resolve_head_m (pair_fst_m (pair_snd_m env)) tv) hAr. clear hAr. intros r hAr.
+  generalize (resolve_head_m (read activeStore Subst env) tv) hAr. clear hAr. intros r hAr.
   assert (fallback : ExtEnvSat U allowLem rho N (assumeCore env r u)).
   { apply (extEnvSat_assumeCore hE).
     destruct hdom as [[lvl [P [hP hPa]]] | hUa].
@@ -1031,6 +1034,7 @@ Proof.
       rewrite (evalsTo_det _ _ _ _ hy0 hvy) in hel. exact hel.
   - sel_hyp h2 hsym h3; [| discriminate h3].
     destruct (v_is_sym_inv hsym) as [x hx].
+    fold_subst env.
     rewrite hx in h3, hdar. cbn_p_in h3.
     sel_hyp_ h3 hgo2; [| discriminate hgo2].
     assert (hstep : forall a, BaseElem U allowLem N TA a ->

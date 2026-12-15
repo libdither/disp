@@ -10,6 +10,11 @@ raw open use raw "primitives.disp"
 raw open use raw "../lib/enum.disp"
 raw open use raw "../lib/record.disp"
 
+// A checked load also needs the record type and checked accessors.
+raw open use raw "store_buckets.disp"
+open use "store_buckets.disp"
+raw given Store : Pair(Pair(Bool, Tree), Pair(Tree, Tree)) := SixBucketStore
+
 raw let elab_settings := [pair("enum_tag", "idx")]
 let elab_settings := cons(pair("enum_tag", "idx"), K.elab_settings)
 
@@ -109,8 +114,8 @@ raw v_teq_lhs := {v} =>
 raw export Record.new("Sig",   { dom : Val, fam : Val })
 raw export Record.new("WOrig", { parent : Nat, pos : Val })
 
-raw export Record.new("Env", { pruned : Bool, subst : Tree, memo : Tree, pred : Tree, eqs : Tree, facts : Tree })
-raw empty_env : Env := Env.new(false, nil, nil, nil, nil, nil)
+raw export Store.snd
+raw empty_env : Env := Store.fst
 
 raw export Enum.new("Layer", <
 	LPruned,                                                    // 0:  reserved (contradiction uses Env.pruned)
@@ -132,6 +137,9 @@ raw export Enum.new("Layer", <
 >)
 
 // Layer tag constants derived directly from `Layer` constructors (no duplicate magic numbers)
+// Split permissions are restrictions only, so their marker carries no typing claim.
+// The extension checker relies on this log being separate from the facts it strips.
+raw ENV_OPAQUE := t(2)
 raw ENV_SUBST  := Layer.LSubst(0, v_leaf).fst
 raw ENV_EQ     := Layer.LEq(v_leaf, v_leaf).fst
 raw ENV_PRED   := Layer.LPred(v_leaf, v_leaf).fst
@@ -283,10 +291,11 @@ raw rec env_lookup_memo := {cur, full_env, f, x} =>
 		_ => t,
 	}
 
-raw is_opaque_sym := {env, u} =>
-	is_stem(env_lookup_tagged(env.facts, ENV_UNIV, v_sym(u))) ||
-	is_stem(env_lookup_tagged(env.facts, ENV_ABS, u)) ||
-	is_stem(env_lookup_tagged(env.facts, ENV_PI, v_sym(u)))
+raw is_opaque_sym := {env, u} => env_has_pair(env.eqs, ENV_OPAQUE, u, t)
+
+raw protect_sym := {env, v} =>
+	if let Val.VSym(u) = v { env.with_eqs(cons(pair(ENV_OPAQUE, pair(u, t)), env.eqs)) }
+	else { env }
 
 raw v_is_opaque := {env, v0} =>
 	if let Val.VSym(u) = resolve_head(env.subst, v0) { is_opaque_sym(env, u) } else { false }

@@ -43,6 +43,13 @@ raw let needs_cut := {env, f} =>
 	if let Stem((fn, sig)) = cut_sig(f) { not(env_has_pair(env.facts, ENV_PI, fn, sig)) }
 	else { false }
 
+// Evidence-taking child thunks are applications too.
+raw let fold_call := {row, f, x} =>
+	(row_has(row, Cap.TreeRec) && (
+		(v_is_sym(x) && is_wait_of(tree_rec_h, f)) ||
+		(v_is_fork(f) && v_is_stem(v_left(f)) && v_k_shaped(v_child(v_left(f))) && v_k_shaped(v_right(f))))) ||
+	(v_is_sym(x) && row_has(row, Cap.WRec) && is_wait_of(w_rec_h, f))
+
 /// Search-side `m_step_env` that pauses on `b_as` cuts, `LRec`/`LWRec`/`LWF`/`LPi` calls,
 /// `tree_eq` unknowns, and symbolic triages so `auto_cert` knows which scoped op to emit!
 raw let search_step_core := {row, _fl, env, m} =>
@@ -67,7 +74,8 @@ raw let search_step_core := {row, _fl, env, m} =>
 			}
 			else if (v_is_sym(f)) { Mach.MStuck(f, x, st) }
 			else if (f == v_conc(tree_eq)) { m_deliver(st, v_call(v_conc(tree_eq), x)) }
-			else if (v_is_sym(x) && is_fix_val(f) && is_stem(env_lookup_tagged(env.facts, ENV_PI, f))) { Mach.MStuck(f, x, st) }
+			else if (((v_is_sym(x) && is_fix_val(f)) || (row != ROW_FULL && fold_call(row, f, x))) &&
+				is_stem(env_lookup_tagged(env.facts, ENV_PI, f))) { Mach.MStuck(f, x, st) }
 			else if (is_tree_eq_call(f)) {
 				let eq := check_eq_go(env, tree_eq_lhs(f), x)
 				if (eq == EQ_YES) { m_deliver(st, v_true) }
@@ -292,7 +300,8 @@ raw let rec find_resolvable_snd := {row, fl, full_env, cur} =>
 						Mach.MStuck(fs, xs, _) =>
 							if (needs_cut(full_env, fs)) { t(pair(2, fs)) }
 							else if (row_has(row, Cap.Pi) && (is_stem(cut_sig(fs)) ||
-								((v_is_sym(fs) || is_fix_val(fs)) && is_stem(env_lookup_tagged(full_env.facts, ENV_PI, fs))))) {
+								((v_is_sym(fs) || is_fix_val(fs) || (row != ROW_FULL && fold_call(row, fs, xs))) &&
+									is_stem(env_lookup_tagged(full_env.facts, ENV_PI, fs))))) {
 								t(pair(1, pair(fs, xs)))
 							} else { find_resolvable_snd(row, fl, full_env, cur.snd) },
 						_ => find_resolvable_snd(row, fl, full_env, cur.snd),
@@ -315,9 +324,11 @@ raw let rec try_signatures := {fn, attempt, facts} =>
 		} else { try_signatures(fn, attempt, tl) }
 	} else { t }
 
-raw let try_pi := {env, f, attempt} =>
+raw let try_pi := {row, env, f, x, attempt} =>
 	if let Stem((fn, sig)) = cut_sig(f) { attempt(fn, sig) }
-	else if (v_is_sym(f) || is_fix_val(f)) { try_signatures(f, attempt, env.facts) }
+	else if (v_is_sym(f) || is_fix_val(f) || (row != ROW_FULL && fold_call(row, f, x))) {
+		try_signatures(f, attempt, env.facts)
+	}
 	else { t }
 
 raw let emit_app := {go_arg, go, depth, fl, ctx, goal, fn, sig, x, rty} =>
@@ -445,7 +456,7 @@ raw let rec handle_stuck := {go, go_snd, go_cut, row, depth, fl, ctx, goal, f, x
 	// 6. Assumed `LPi(f, A, fam)` -> `ProofOp.Pi_App` (falls through to triage Case 7 if `f` is a reused combinator!)
 	else {
 		let r_pi := if (row_has(row, Cap.Pi)) {
-			try_pi(ctx.env, f, {fn, sig} => {
+			try_pi(row, ctx.env, f, x, {fn, sig} => {
 				let (_sf, mfam) := search_run(row, fl, ctx.env, fl, 0, Mach.MRun(sig.snd, x, nil))
 				match mfam {
 					Mach.MStuck(ff, xf, _) =>
@@ -569,6 +580,22 @@ raw let rec find_w_univ := {go, fl, depth, ctx, tv, lvl, max_lvl} => {
 	else { t }
 }
 
+raw let synth_tree_rec := {go, depth, fl, ctx, A, fam, fn} => Early.run({
+	let (leaf, stem, fork) := Ops.tree_cases(ctx, A, fam, fn)
+	_ <- Early.unless(not(is_opaque_sym(Ctx.env(leaf.fst), ctx.next)), t)
+	let branch := {br} => {
+		let (c, goal) := br
+		let cont := {c1} => go(depth, c1, goal)
+		if let Stem(P) = env_lookup_tagged(c.env.pred, ENV_PRED, v_sym(ctx.next)) {
+			refine_pred_hyp(ctx.next, P, depth, fl, c, cont)
+		} else { cont(c) }
+	}
+	l <- Early.unwrap_stem(branch(leaf), t)
+	s <- Early.unwrap_stem(branch(stem), t)
+	f <- Early.unwrap_stem(branch(fork), t)
+	Eff.pure(t(ProofOp.TreeRec_Check(fl).with_k(branch3(l, s, f))))
+})
+
 /// Main recursive proof synthesizer: `(row, fl, init_d, depth, has_snd, ctx, goal) -> Option(ProofTree)`
 raw let rec synth_goal := {row, fl, init_d, depth, has_snd, ctx, goal} =>
 	if (is_zero(fl)) { t }
@@ -592,7 +619,7 @@ raw let rec synth_goal := {row, fl, init_d, depth, has_snd, ctx, goal} =>
 			}
 			else if (kind == 1) {
 				let (fs, xs) := payload
-				try_pi(ctx.env, fs, {fn, sig} =>
+				try_pi(row, ctx.env, fs, xs, {fn, sig} =>
 					if let Stem(rty) = eval_mach(ctx.env, fl, Mach.MRun(sig.snd, xs, nil)) {
 						emit_app(go_nosnd, go, depth, fl, ctx, goal, fn, sig, xs, rty)
 					} else { t })
@@ -623,54 +650,61 @@ raw let rec synth_goal := {row, fl, init_d, depth, has_snd, ctx, goal} =>
 				_ => t,
 			}
 		if (is_stem(ty_pi)) {
-			if (not(row_has(row, Cap.Pi))) { t }
-			else {
-				let (A, fam) := stem_child(ty_pi)
-				let (st_v, mv) := search_run(row, fl, ctx.env, fl, 0, m_resume(goal.val))
-				let u := ctx.next
-				match mv {
-					Mach.MDone(vv0) => {
-						let vv := resolve_head(ctx.env.subst, vv0)
-						let Ar := resolve_head(ctx.env.subst, A)
-						if (is_fix_val(vv) && row_has(row, Cap.W) && is_stem(Ty.wait_pair(ctx.env, W_h, Ar))) {
-							let (_, wB) := stem_child(Ty.wait_pair(ctx.env, W_h, Ar))
-							let env1 := Ty.assume(ctx.env, Ar, u).push_fact(Layer.LWRec(vv, pair(Ar, fam), pair(u, wB)))
-							let g1 := Goal.new(Mach.MRun(fam, v_sym(u), nil), unfold_fix_app(vv, v_sym(u)))
-							let rb := go(depth, Ctx.new(env1, succ(u)), g1)
-							if (is_stem(rb)) { t(ProofOp.W_Check(fl, 0).with_k(leaf_k(stem_child(rb)))) }
-							else { t }
-						}
-						else if (is_fix_val(vv) && row_has(row, Cap.Ind)) {
-							let env1 := Ty.assume(ctx.env, A, u).push_fact(Layer.LRec(vv, pair(A, fam), v_sym(u)))
-							let g1 := Goal.new(Mach.MRun(fam, v_sym(u), nil), unfold_fix_app(vv, v_sym(u)))
-							let rb := go(depth, Ctx.new(env1, succ(u)), g1)
-							if (is_stem(rb)) { t(ProofOp.Ind_Check(fl).with_k(leaf_k(stem_child(rb)))) }
-							else { t }
-						}
-						else {
-							let ctx1 := Ctx.new(Ty.assume(ctx.env, A, u), succ(u))
-							let g1 := Goal.new(Mach.MRun(fam, v_sym(u), nil), Mach.MRun(vv, v_sym(u), nil))
-							let rb := go(depth, ctx1, g1)
-							if (is_stem(rb)) { t(ProofOp.Pi_Check(fl).with_k(leaf_k(stem_child(rb)))) }
-							else if (row_has(row, Cap.Ind)) {
-								if let Stem((handle, orig)) = find_lex_rec(fl, ctx.env, vv, ctx.env.facts) {
-									let r := ctx.next
-									let u2 := succ(r)
-									let env1 := Ty.assume(ctx.env, A, u2).push_memo(pair(handle, orig), r).push_eq(v_sym(r), vv).push_fact(Layer.LRec(v_sym(r), Sig.new(A, fam), v_sym(u2)))
-									let g_lex := Goal.new(Mach.MRun(fam, v_sym(u2), nil), Mach.MRun(vv, v_sym(u2), nil))
-									let rl := go(depth, Ctx.new(env1, succ(u2)), g_lex)
-									if (is_stem(rl)) { t(ProofOp.Ind_Lex(handle, fl).with_k(leaf_k(stem_child(rl)))) }
-									else { t }
-								}
+			let (A, fam) := stem_child(ty_pi)
+			let (st_v, mv) := search_run(row, fl, ctx.env, fl, 0, m_resume(goal.val))
+			let u := ctx.next
+			match mv {
+				Mach.MDone(vv0) => {
+					let vv := resolve_head(ctx.env.subst, vv0)
+					let Ar := resolve_head(ctx.env.subst, A)
+					if (row_has(row, Cap.TreeRec) && is_wait_of(tree_rec_h, vv)) {
+						synth_tree_rec(go, depth, fl, ctx, A, fam, vv)
+					}
+					else if (row_has(row, Cap.WRec) && is_wait_of(w_rec_h, vv) && is_stem(Ty.wait_pair(ctx.env, W_h, Ar))) {
+						let (a, b) := stem_child(Ty.wait_pair(ctx.env, W_h, Ar))
+						let step := Ops.w_step_goal(a, b, fam, Ty.wait_dat(ctx.env, vv))
+						if let Stem(pf) = go(depth, ctx, step) { t(ProofOp.WRec_Check(fl).with_k(pf)) }
+						else { t }
+					}
+					else if (is_fix_val(vv) && row_has(row, Cap.W) && is_stem(Ty.wait_pair(ctx.env, W_h, Ar))) {
+						let (_, wB) := stem_child(Ty.wait_pair(ctx.env, W_h, Ar))
+						let env1 := Ty.assume(ctx.env, Ar, u).push_fact(Layer.LWRec(vv, pair(Ar, fam), pair(u, wB)))
+						let g1 := Goal.new(Mach.MRun(fam, v_sym(u), nil), unfold_fix_app(vv, v_sym(u)))
+						let rb := go(depth, Ctx.new(env1, succ(u)), g1)
+						if (is_stem(rb)) { t(ProofOp.W_Check(fl, 0).with_k(leaf_k(stem_child(rb)))) }
+						else { t }
+					}
+					else if (is_fix_val(vv) && row_has(row, Cap.Ind)) {
+						let env1 := Ty.assume(ctx.env, A, u).push_fact(Layer.LRec(vv, pair(A, fam), v_sym(u)))
+						let g1 := Goal.new(Mach.MRun(fam, v_sym(u), nil), unfold_fix_app(vv, v_sym(u)))
+						let rb := go(depth, Ctx.new(env1, succ(u)), g1)
+						if (is_stem(rb)) { t(ProofOp.Ind_Check(fl).with_k(leaf_k(stem_child(rb)))) }
+						else { t }
+					}
+					else if (not(row_has(row, Cap.Pi))) { t }
+					else {
+						let ctx1 := Ctx.new(Ty.assume(ctx.env, A, u), succ(u))
+						let g1 := Goal.new(Mach.MRun(fam, v_sym(u), nil), Mach.MRun(vv, v_sym(u), nil))
+						let rb := go(depth, ctx1, g1)
+						if (is_stem(rb)) { t(ProofOp.Pi_Check(fl).with_k(leaf_k(stem_child(rb)))) }
+						else if (row_has(row, Cap.Ind)) {
+							if let Stem((handle, orig)) = find_lex_rec(fl, ctx.env, vv, ctx.env.facts) {
+								let r := ctx.next
+								let u2 := succ(r)
+								let env1 := Ty.assume(ctx.env, A, u2).push_memo(pair(handle, orig), r).push_eq(v_sym(r), vv).push_fact(Layer.LRec(v_sym(r), Sig.new(A, fam), v_sym(u2)))
+								let g_lex := Goal.new(Mach.MRun(fam, v_sym(u2), nil), Mach.MRun(vv, v_sym(u2), nil))
+								let rl := go(depth, Ctx.new(env1, succ(u2)), g_lex)
+								if (is_stem(rl)) { t(ProofOp.Ind_Lex(handle, fl).with_k(leaf_k(stem_child(rl)))) }
 								else { t }
 							}
 							else { t }
 						}
-					},
-					Mach.MStuck(fv, xv, _) =>
-						with_step_goal(st_t, st_v, mt, mv, {g1} => handle_stuck(go, go_snd, go_cut, row, depth, fl, ctx, g1, fv, xv)),
-					_ => t,
-				}
+						else { t }
+					}
+				},
+				Mach.MStuck(fv, xv, _) =>
+					with_step_goal(st_t, st_v, mt, mv, {g1} => handle_stuck(go, go_snd, go_cut, row, depth, fl, ctx, g1, fv, xv)),
+				_ => t,
 			}
 		}
 		else {
@@ -883,7 +917,9 @@ raw auto_cert_imports := {row, depth, fuel, edges, prior, entries} =>
 	} else { t }
 
 /// Guard contexts are untrusted inputs: replay their edges and local entries too.
-raw b_check_imports := {depth, fuel, edges, entries} =>
-	if let Stem(pfs) = auto_cert_imports(ROW_FULL, depth, fuel, edges, nil, entries) {
-		check_mod(Mod.new(ROW_FULL, edges, entries, pfs))
+raw b_check_imports_row := {row, depth, fuel, edges, entries} =>
+	if let Stem(pfs) = auto_cert_imports(row, depth, fuel, edges, nil, entries) {
+		check_mod(Mod.new(row, edges, entries, pfs))
 	} else { false }
+
+raw b_check_imports := b_check_imports_row(ROW_FULL)

@@ -77,7 +77,7 @@ theorem b_as_identity_proved :
     | fork l s => simp [mDeliver]
 
 -- ================================================================
--- 2. Valid Handler Stacks (`H_PURE`, `H_BASE`, `H_IND`, `H_ELIM`, `H_FULL`, `stack_of_row`)
+-- 2. Valid Handler Stacks
 -- ================================================================
 
 theorem valid_H_PURE : ValidStack KernelTree.t_H_PURE :=
@@ -94,7 +94,9 @@ theorem valid_stack_caps (row : Tree) : ValidStack (stack_caps_m row) := by
     refine selT_ind (P := ValidStack) (fun _ => ValidStack.univ ih (h_univ_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
     refine selT_ind (P := ValidStack) (fun _ => ValidStack.ind ih (h_ind_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
     refine selT_ind (P := ValidStack) (fun _ => ValidStack.w ih (h_w_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
-    exact selT_ind (P := ValidStack) (fun _ => ValidStack.wData ih (h_w_data_l1 _ hC1 hM hh1 hh2)) (fun _ => ih)
+    refine selT_ind (P := ValidStack) (fun _ => ValidStack.wData ih (h_w_data_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
+    refine selT_ind (P := ValidStack) (fun _ => ValidStack.treeRec ih (h_tree_rec_l1 _ hC1 hM hh1 hh2)) (fun _ => ?_)
+    exact selT_ind (P := ValidStack) (fun _ => ValidStack.wRec ih (h_w_rec_l1 _ hC1 hM hh1 hh2)) (fun _ => ih)
 
 theorem valid_stack_of_row (row : Tree) : ValidStack (stack_of_row_m row) := by
   have hc := valid_stack_caps row
@@ -117,10 +119,12 @@ theorem valid_stacks_proved :
     ValidStack KernelTree.t_H_PURE ∧
     ValidStack KernelTree.t_H_BASE ∧
     ValidStack KernelTree.t_H_IND ∧
+    ValidStack KernelTree.t_H_DATA ∧
     ValidStack KernelTree.t_H_ELIM ∧
     ValidStack KernelTree.t_H_FULL ∧
+    ValidStack KernelTree.t_H_HYBRID ∧
     (∀ row h, EvalsTo KernelTree.t_stack_of_row row h → ValidStack h) := by
-  refine ⟨valid_H_PURE, valid_H_BASE, valid_H_IND, valid_H_ELIM, valid_H_FULL, ?_⟩
+  refine ⟨valid_H_PURE, valid_H_BASE, valid_H_IND, valid_stack_of_row t_ROW_DATA, valid_H_ELIM, valid_H_FULL, valid_stack_of_row t_ROW_HYBRID, ?_⟩
   intro row h hev
   have e : h = stack_of_row_m row := evalsTo_det hev (stack_of_row_l1 row)
   subst e
@@ -270,13 +274,19 @@ theorem stack_monotone_proved :
     StackLe KernelTree.t_H_PURE KernelTree.t_H_BASE ∧
     StackLe KernelTree.t_H_BASE KernelTree.t_H_IND ∧
     StackLe KernelTree.t_H_IND KernelTree.t_H_FULL ∧
-    StackLe KernelTree.t_H_BASE KernelTree.t_H_ELIM ∧
-    StackLe KernelTree.t_H_ELIM KernelTree.t_H_FULL :=
+    StackLe KernelTree.t_H_BASE KernelTree.t_H_DATA ∧
+    StackLe KernelTree.t_H_DATA KernelTree.t_H_ELIM ∧
+    StackLe KernelTree.t_H_DATA KernelTree.t_H_FULL ∧
+    StackLe KernelTree.t_H_FULL KernelTree.t_H_HYBRID ∧
+    StackLe KernelTree.t_H_ELIM KernelTree.t_H_HYBRID :=
   ⟨stack_le H_PURE_l1 H_PURE_l2 H_BASE_l1 H_BASE_l2 H_PURE_le_H_BASE,
    stack_le H_BASE_l1 H_BASE_l2 H_IND_l1 H_IND_l2 H_BASE_le_H_IND,
    stack_le H_IND_l1 H_IND_l2 H_FULL_l1 H_FULL_l2 H_IND_le_H_FULL,
-   stack_le H_BASE_l1 H_BASE_l2 H_ELIM_l1 H_ELIM_l2 H_BASE_le_H_ELIM,
-   stack_le H_ELIM_l1 H_ELIM_l2 H_FULL_l1 H_FULL_l2 H_ELIM_le_H_FULL⟩
+   stack_le H_BASE_l1 H_BASE_l2 H_DATA_l1 H_DATA_l2 H_BASE_le_H_DATA,
+   stack_le H_DATA_l1 H_DATA_l2 H_ELIM_l1 H_ELIM_l2 H_DATA_le_H_ELIM,
+   stack_le H_DATA_l1 H_DATA_l2 H_FULL_l1 H_FULL_l2 H_DATA_le_H_FULL,
+   stack_le H_FULL_l1 H_FULL_l2 H_HYBRID_l1 H_HYBRID_l2 H_FULL_le_H_HYBRID,
+   stack_le H_ELIM_l1 H_ELIM_l2 H_HYBRID_l1 H_HYBRID_l2 H_ELIM_le_H_HYBRID⟩
 
 -- ================================================================
 -- 6. Module Entrypoint (`t_B = t_check_module_eff`)
@@ -378,6 +388,14 @@ private theorem module_handler_sound (row : Tree) : SoundHandler (module_handler
   · have step := (when_true hw).2
     simp only [pair_fst_m, pair_snd_m, triT] at step
     exact Ops_w_step_sound _ m n go goM ρ env goal _ k lt ok step
+  rcases selT_cases other with ⟨_, step⟩ | ⟨_, other⟩
+  · have ok' := (when_true step).2
+    simp only [pair_fst_m, pair_snd_m, triT] at ok'
+    exact Ops_tree_rec_step_sound m n go goM ρ env goal _ k lt ok ok'
+  rcases selT_cases other with ⟨_, step⟩ | ⟨_, other⟩
+  · have ok' := (when_true step).2
+    simp only [pair_fst_m, pair_snd_m, triT] at ok'
+    exact Ops_w_rec_step_sound m n go goM ρ env goal _ k lt ok ok'
   rcases selT_cases other with ⟨_, bad⟩ | ⟨_, hf⟩
   · exact Tree.noConfusion bad
   · exact full m n go goM ρ env goal op k lt ok hf
@@ -498,10 +516,11 @@ private theorem refuse {g go ctx goal k tag args}
     (no : let op := Tree.fork (natToTree tag) args
           let f := Tree.fork ctx (Tree.fork goal (Tree.fork op k))
           H_ELIM_m g go f = tFalse ∧ module_handler_m t_ROW_ELIM g go f = tFalse ∧
-          proj_pi_m op = Tree.leaf ∧ proj_univ_m op = Tree.leaf) :
+          proj_pi_m op = Tree.leaf ∧ proj_univ_m op = Tree.leaf ∧
+          proj_tree_rec_m op = Tree.leaf ∧ proj_w_rec_m op = Tree.leaf) :
     ElimRejects g go ctx goal k tag args := by
   intro hg
-  obtain ⟨fixed, base, pi, univ⟩ := no
+  obtain ⟨fixed, base, pi, univ, tr, wr⟩ := no
   refine ⟨⟨_, H_ELIM_l1 g go hg, fixed ▸ H_ELIM_l2 g go hg _⟩, ?_⟩
   intro row fits
   refine ⟨_, ⟨_, module_handler_l1 _, module_handler_l2 _ g go hg⟩, ?_⟩
@@ -518,7 +537,7 @@ private theorem refuse {g go ctx goal k tag args}
   unfold module_handler_m at base ⊢
   simp only [natToTree] at off ind
   rw [selT_neg nf, off, ind]
-  simp only [pair_fst_m, pair_snd_m, triT, pi, univ] at base ⊢
+  simp only [pair_fst_m, pair_snd_m, triT, pi, univ, tr, wr] at base ⊢
   refine selT_ind (P := fun x => x = tFalse) (fun w => ?_) (fun w => ?_)
   · rw [selT_pos w] at base
     exact selT_ind (P := fun x => x = tFalse) (fun _ => base) (fun _ => rfl)
@@ -528,7 +547,7 @@ private theorem refuse {g go ctx goal k tag args}
 theorem elim_rejects_recursion (g go ctx goal k args) :
     let rejects := fun tag => ElimRejects g go ctx goal k tag args
     rejects 10 ∧ rejects 11 ∧ rejects 12 ∧ rejects 14 ∧ rejects 15 := by
-  repeat' first | exact refuse ⟨rfl, rfl, rfl, rfl⟩ | constructor
+  repeat' first | exact refuse ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ | constructor
 
 -- W.Check only reaches its induction branch for a fixpoint outside W data.
 theorem elim_rejects_w_fix (g go env next goal k steps lvl tv vv)
@@ -540,7 +559,7 @@ theorem elim_rejects_w_fix (g go env next goal k steps lvl tv vv)
       (Tree.fork goal (Tree.fork (Tree.fork Tree.leaf (Tree.fork steps lvl)) k))) = tFalse := by
     simp only [Ops_w_step_m, pair_fst_m, pair_snd_m, triT, eval, selT_neg data, fix]
     rfl
-  exact refuse ⟨reject, reject, rfl, rfl⟩
+  exact refuse ⟨reject, reject, rfl, rfl, rfl, rfl⟩
 
 -- Each hop selects a declared import, including edges that select no entries.
 inductive ImportPath : Tree → Tree → Prop where
@@ -604,6 +623,99 @@ theorem elim_import {body dst}
   exact import_policy (P := fun c => row_has_m t_ROW_ELIM c = Tree.leaf)
     (fun _ => rfl) path (evalsTo_det (check_mod_l1 _) ok) (fun _ h => h)
 
+section
+open SoundStore
+
+-- W descent observes the interleaving of child edges (12) and barriers (13).
+def wLog (tag : Tree) : Bool :=
+  matchesTag (natToTree 13) tag || matchesTag (natToTree 12) tag
+
+theorem w_reader (xs f B child parent : Tree) :
+    env_w_desc_m (log wLog xs) f B child parent = env_w_desc_m xs f B child parent := by
+  induction xs generalizing child with
+  | leaf | stem => rfl
+  | fork l _ _ ih =>
+    cases r : tree_eq_m (pair_fst_m l) (natToTree 13) <;>
+    cases d : tree_eq_m (pair_fst_m l) (natToTree 12) <;>
+      simp only [log, wLog, matchesTag, r, d, Bool.true_or, Bool.false_or, ite_true,
+        Bool.false_eq_true, ite_false, env_w_desc_m, ih, selT] <;>
+      cases is_fork_m l <;> rfl
+
+-- Resolving an atom or an entire value depends only on substitution entries.
+theorem resolve_log (xs v : Tree) :
+    resolve_head_m (log (matchesTag (natToTree 1)) xs) v = resolve_head_m xs v ∧
+    deep_resolve_m (log (matchesTag (natToTree 1)) xs) v = deep_resolve_m xs v := by
+  change resolve_head_m (log (matchesTag (Tree.fork .leaf .leaf)) xs) v = _ ∧
+    deep_resolve_m (log (matchesTag (Tree.fork .leaf .leaf)) xs) v = _
+  induction xs generalizing v with
+  | leaf | stem => exact ⟨rfl, rfl⟩
+  | fork l xs _ ih =>
+    have head := fun u => (ih u).1
+    have deep := fun u => (ih u).2
+    cases h : tree_eq_m (pair_fst_m l) (Tree.fork Tree.leaf Tree.leaf) <;>
+      simp only [log, matchesTag, h,
+        ite_true, Bool.false_eq_true, ite_false, resolve_head_m, deep_resolve_m, head, deep, selT, and_self]
+    all_goals
+      constructor
+      · cases e : v_is_sym_m v
+        · rfl
+        all_goals cases xs <;> simp only [resolve_head_m, e, selT]
+      · cases e : is_stem_m v
+        · cases xs <;> simp only [deep_resolve_m, e, selT]
+        all_goals rfl
+
+-- Keep the equality context fixed while filtering the memo log.
+theorem memo_log (xs full f x : Tree) :
+    env_lookup_memo_m (log (matchesTag (natToTree 9)) xs) full f x = env_lookup_memo_m xs full f x := by
+  induction xs with
+  | leaf | stem => rfl
+  | fork l _ _ ih =>
+    cases h : tree_eq_m (pair_fst_m l) (natToTree 9) <;>
+      simp only [log, matchesTag, h, ite_true, Bool.false_eq_true, ite_false, env_lookup_memo_m, ih, selT] <;>
+      cases is_fork_m l <;> rfl
+
+private theorem match_eq {t k} (h : matchesTag t k = true) : k = t := by
+  unfold matchesTag at h
+  split at h
+  · exact tree_eq_inv _ _ (by assumption)
+  · contradiction
+
+-- A shared push history determines these queries, including W barriers.
+theorem store_observations {s t home x y} (h : SameHistory s t home x y)
+    (barrier : home (natToTree 13) = home (natToTree 12)) (tag k v f B c p full : Tree) :
+    pair_fst_m x = pair_fst_m y ∧
+    env_lookup_memo_m (s.read (home (natToTree 9)) x) full f k =
+      env_lookup_memo_m (t.read (home (natToTree 9)) y) full f k ∧
+    env_lookup_tagged_m (s.read (home tag) x) tag k = env_lookup_tagged_m (t.read (home tag) y) tag k ∧
+    env_has_pair_m (s.read (home tag) x) tag k v = env_has_pair_m (t.read (home tag) y) tag k v ∧
+    resolve_head_m (s.read (home (natToTree 1)) x) v = resolve_head_m (t.read (home (natToTree 1)) y) v ∧
+    deep_resolve_m (s.read (home (natToTree 1)) x) v = deep_resolve_m (t.read (home (natToTree 1)) y) v ∧
+    env_w_desc_m (s.read (home (natToTree 12)) x) f B c p =
+      env_w_desc_m (t.read (home (natToTree 12)) y) f B c p := by
+  constructor
+  · induction h with
+    | empty => rw [s.clear, t.clear]
+    | push _ _ ih => rw [s.flag, t.flag, ih]
+  have hm := h.project (matchesTag (natToTree 9)) (home (natToTree 9)) (fun _ e => congrArg home (match_eq e))
+  refine ⟨by rw [← memo_log, hm, memo_log], ?_⟩
+  have ht := h.project (matchesTag tag) (home tag) (fun _ e => congrArg home (match_eq e))
+  have hw := h.project wLog (home (natToTree 12)) (by
+    intro i e
+    rcases Bool.or_eq_true_iff.mp e with r | d
+    · exact (congrArg home (match_eq r)).trans barrier
+    · exact congrArg home (match_eq d))
+  obtain ⟨get, has⟩ := readers (s.read (home tag) x) tag k v
+  rw [ht] at get has
+  obtain ⟨get', has'⟩ := readers (t.read (home tag) y) tag k v
+  have hs := h.project (matchesTag (natToTree 1)) (home (natToTree 1)) (fun _ e => congrArg home (match_eq e))
+  obtain ⟨sh, sd⟩ := resolve_log (s.read (home (natToTree 1)) x) v
+  rw [hs] at sh sd
+  obtain ⟨sh', sd'⟩ := resolve_log (t.read (home (natToTree 1)) y) v
+  exact ⟨get.symm.trans get', has.symm.trans has', sh.symm.trans sh', sd.symm.trans sd',
+    by rw [← w_reader, hw, w_reader]⟩
+
+end
+
 theorem bProofs : BSpec where
   b_as_identity           := b_as_identity_proved
   valid_stacks            := valid_stacks_proved
@@ -622,5 +734,8 @@ theorem bProofs : BSpec where
 #print axioms elim_rejects_recursion
 #print axioms elim_rejects_w_fix
 #print axioms elim_import
+#print axioms store_partition
+#print axioms SoundStore.SameHistory.project
+#print axioms store_observations
 
 end DispCore

@@ -7,8 +7,8 @@
   predicates plus the 5 pairwise-disjoint callable wait-closure type formers
   (`Eq`, `Sigma`, `Pi`, `Universe`, `W`) — and the modular soundness contract
   (`BSpec`) over the exported trees:
-    - `KernelTree.t_h_fail`, `t_h_pure`, `t_h_pi`, `t_h_univ`, `t_h_ind`, `t_h_w`, `t_h_w_data`
-    - `KernelTree.t_H_PURE`, `t_H_BASE`, `t_H_IND`, `t_H_ELIM`, `t_H_FULL`, `t_stack_of_row`
+    - `KernelTree.t_h_fail`, `t_h_pure`, `t_h_pi`, `t_h_univ`, `t_h_ind`, `t_h_w`, `t_h_w_data`, `t_h_tree_rec`, `t_h_w_rec`
+    - `KernelTree.t_H_PURE`, `t_H_BASE`, `t_H_IND`, `t_H_DATA`, `t_H_ELIM`, `t_H_FULL`, `t_H_HYBRID`, `t_stack_of_row`
     - `KernelTree.t_check_eff` and `KernelTree.t_B` (`t_check_module_eff`).
 -/
 import Tree
@@ -105,7 +105,7 @@ inductive AllInhabit : Tree → Prop where
 -- ================================================================
 
 /-- Any handler stack built by composing any subset/order of the exported
-    handler layers (`h_pure`, `h_pi`, `h_univ`, `h_ind`, `h_w`, `h_w_data`) over `h_fail`. -/
+    handler layers (`h_pure`, `h_pi`, `h_univ`, `h_ind`, `h_w`, `h_w_data`, `h_tree_rec`, `h_w_rec`) over `h_fail`. -/
 inductive ValidStack : Tree → Prop where
   | fail : ValidStack KernelTree.t_h_fail
   | pure {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_pure h h' → ValidStack h'
@@ -113,6 +113,8 @@ inductive ValidStack : Tree → Prop where
   | univ {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_univ h h' → ValidStack h'
   | ind  {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_ind  h h' → ValidStack h'
   | w    {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_w    h h' → ValidStack h'
+  | treeRec {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_tree_rec h h' → ValidStack h'
+  | wRec {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_w_rec h h' → ValidStack h'
   | wData {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_w_data h h' → ValidStack h'
 
 -- ================================================================
@@ -130,14 +132,16 @@ structure BSpec : Prop where
       EvalsTo2 KernelTree.t_b_as T f cut →
       (EvalsTo cut x v ↔ EvalsTo f x v)
 
-  /-- All 5 canonical handler stacks (`H_PURE`, `H_BASE`, `H_IND`, `H_ELIM`, `H_FULL`) and
+  /-- The canonical stacks and
       every row-selected stack (`stack_of_row row`) are valid compositions. -/
   valid_stacks :
     ValidStack KernelTree.t_H_PURE ∧
     ValidStack KernelTree.t_H_BASE ∧
     ValidStack KernelTree.t_H_IND ∧
+    ValidStack KernelTree.t_H_DATA ∧
     ValidStack KernelTree.t_H_ELIM ∧
     ValidStack KernelTree.t_H_FULL ∧
+    ValidStack KernelTree.t_H_HYBRID ∧
     (∀ row h, EvalsTo KernelTree.t_stack_of_row row h → ValidStack h)
 
   /-- Universal handler-stack soundness: for EVERY valid stack `h`, if `check_eff`
@@ -186,13 +190,16 @@ structure BSpec : Prop where
       ValidStack h →
       ¬ EvalsTo4 KernelTree.t_check_eff h T v (tEffPure x) tTrue
 
-  /-- Both stacks above the base embed into the full checker. -/
+  /-- Both recursion profiles embed into the hybrid checker. -/
   stack_monotone :
     StackLe KernelTree.t_H_PURE KernelTree.t_H_BASE ∧
     StackLe KernelTree.t_H_BASE KernelTree.t_H_IND ∧
     StackLe KernelTree.t_H_IND KernelTree.t_H_FULL ∧
-    StackLe KernelTree.t_H_BASE KernelTree.t_H_ELIM ∧
-    StackLe KernelTree.t_H_ELIM KernelTree.t_H_FULL
+    StackLe KernelTree.t_H_BASE KernelTree.t_H_DATA ∧
+    StackLe KernelTree.t_H_DATA KernelTree.t_H_ELIM ∧
+    StackLe KernelTree.t_H_DATA KernelTree.t_H_FULL ∧
+    StackLe KernelTree.t_H_FULL KernelTree.t_H_HYBRID ∧
+    StackLe KernelTree.t_H_ELIM KernelTree.t_H_HYBRID
 
   /-- Module entrypoint (`KernelTree.t_B = t_check_module_eff`): if it returns `true`
       under any valid handler stack `h` for driver-supplied `entries` and untrusted `proofs`,

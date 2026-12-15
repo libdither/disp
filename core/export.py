@@ -11,14 +11,18 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parent
-SOURCES = ["primitives", "eff", "sym_machine", "kernel"]
-LABEL = "core/{primitives,eff,sym_machine,kernel}.disp"
-HANDLERS = ["h_fail", "h_pure", "h_pi", "h_univ", "h_ind", "h_w", "h_w_data"]
+STORE = "store_flat" if "store_flat.disp" in (ROOT / "kernel.disp").read_text() else "store_buckets"
+SOURCES = ["primitives", "eff", STORE, "sym_machine", "kernel"]
+LABEL = "core/{" + ",".join(SOURCES) + "}.disp"
+HANDLERS = ["h_fail", "h_pure", "h_pi", "h_univ", "h_ind", "h_w", "h_w_data", "h_tree_rec", "h_w_rec"]
 STACKS = {
     "H_PURE": ["h_pure"],
     "H_BASE": ["h_pure", "h_pi", "h_univ"],
     "H_IND": ["h_pure", "h_pi", "h_univ", "h_ind"],
-    "H_ELIM": ["h_pure", "h_pi", "h_univ", "h_w_data"],
+    "H_DATA": ["h_pure", "h_pi", "h_univ", "h_w_data"],
+    "H_ELIM": ["h_pure", "h_pi", "h_univ", "h_w_data", "h_tree_rec", "h_w_rec"],
+    "H_FIX": ["h_pure", "h_pi", "h_univ", "h_ind", "h_w"],
+    "H_HYBRID": ["h_pure", "h_pi", "h_univ", "h_ind", "h_w", "h_tree_rec", "h_w_rec"],
     "H_FULL": ["h_pure", "h_pi", "h_univ", "h_ind", "h_w"],
 }
 

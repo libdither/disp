@@ -613,7 +613,7 @@ let with_type := Ty.assume(with_nat, v_conc(Type_0), 2)
 test Env.has_abs(Ty.assume(with_type, v_sym(2), 3), 3, 2) = true
 
 let raw_w := [Cap.Pi, Cap.Univ, Cap.W]
-let w_dep := Mod.new(ROW_ELIM, [], [pair(t, pair(WNat, w_zero))], [pf_w_zero])
+let w_dep := Mod.new(ROW_DATA, [], [pair(t, pair(WNat, w_zero))], [pf_w_zero])
 test check_mod(Mod.new(raw_w, [pair(w_dep, [0])], [], [])) = true
 test check_mod(Mod.new(ROW_BASE, [pair(w_dep, [0])], [], [])) = false
 test check_mod(Mod.new(cons(Cap.W, ROW_ELIM), [], [pair(t, pair(Fn(WNat, Nat), w_to_nat))], [pf_w_to_nat])) = true

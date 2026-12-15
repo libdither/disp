@@ -237,7 +237,7 @@ RESERVED = set("fun at end in fix as do return match with open from then else if
 INLINE = set("""test triage select cond_t cond_f cond pair and or not wait omega fix succ cons
                 v_conc v_sym v_call Ops_mk_req eff_pure eff_op eff_val eff_op_val eff_op_k perform
                 Eq Sigma Pi Universe W Pair Fn Any Empty sup""".split())
-SKIP = set("seal b_as_apply Sigma_h Bool Ty.v_fn eff_bind peel eff_map_op handle_prism".split())
+SKIP = set("tree_rec_h w_rec_h seal b_as_apply Sigma_h Bool Ty.v_fn eff_bind peel eff_map_op handle_prism".split())
 CTORS = set("is_leaf is_stem is_fork pair_fst pair_snd".split())
 
 
@@ -267,9 +267,9 @@ class Definition:
 def definitions(export):
     rec_arg = {"eff_engine": 1, "check_module_go": 1, "mod_walk": 1}
     explicit = {"tree_eq": (["a", "b"], 0), "stack_caps": (["row"], 0), "stack_of_row": (["row"], None)}
-    for key in "proj_pure proj_pi proj_univ proj_ind proj_w".split():
+    for key in "proj_pure proj_pi proj_univ proj_ind proj_w proj_tree_rec proj_w_rec".split():
         explicit[key] = (["op"], None)
-    handlers = "h_fail H_PURE H_BASE H_IND H_FULL H_ELIM".split()
+    handlers = "h_fail H_PURE H_BASE H_IND H_FULL H_DATA H_ELIM H_HYBRID".split()
     excluded = INLINE | SKIP
     if export.ext:
         handlers += ["h_ext_core", *(k for k in export.defs if k.startswith("H_"))]
@@ -584,6 +584,31 @@ class Printer:
             self.lemma(f"{d.name}_l{j}", params, stmt, app(proj, *d.params[r+1:j]))
 
 
+def recursor_equations(export, printers):
+    """Reduce open W applications given only their argument evaluations."""
+    if export.ext or "w_at_shape" not in export.defs:
+        return
+
+    def seal(head, value):
+        return construct(construct(literal(export.defs[head])), construct(LEAF, value))
+
+    params = "a f step u v y".split()
+    a, f, step, u, v, y = map(var, params)
+    rec = seal("w_rec_h", step)
+    ih = construct(construct(construct(LEAF, rec)), f)
+    arg = construct(a, f)
+    premises = [(step, a, u), (u, f, v), (v, ih, y)]
+    ev = Evaluator()
+    for i, (fn, x, value) in enumerate(premises):
+        ev.hypotheses[fn.key, x.key] = (value, f"e{i}")
+    result, proof = ev.apply(rec, arg)
+    for p in printers:
+        def stmt(fn, x, value):
+            return p.render(("EvalsTo", fn, x, value))[1:-1]
+        args = [bind(params), *(f"(e{i} : {stmt(*h)})" for i, h in enumerate(premises))]
+        p.lemma("w_rec_beta", " ".join(args), stmt(rec, arg, result), p.render(proof))
+
+
 def generate(export):
     # The packed table is topological, including deeply nested literal trees.
     for node in export.nodes[1:]:
@@ -618,4 +643,5 @@ def generate(export):
                     arg = numeral(int(n))
                     closure, _ = Evaluator().apply(d.value, arg)
                     ev.registry.setdefault(closure.key, (d, (arg,)))
+    recursor_equations(export, printers)
     return tuple(p.output() for p in printers)
