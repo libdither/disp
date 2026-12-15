@@ -101,6 +101,9 @@ jobs:
           tar -xJf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" "${archive%.tar.xz}/wasmtime"
           python scripts/test-native-tools.py bin/disp-native --wasmtime "$RUNNER_TEMP/${archive%.tar.xz}/wasmtime"
           python scripts/test-native-targets.py bin/disp-native
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers spirv-tools
+          python scripts/test-gpu-vulkan.py bin/disp-native --require-spirv-val --require-lavapipe --skip-radv
       - if: matrix.suite == 'optimizer'
         run: |
           bin/disp-native self-build --with-optimizer -o bin/optimizer
