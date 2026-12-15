@@ -1,25 +1,21 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { slide } from 'svelte/transition'
   interface Props {
     title: string
     children: Snippet
   }
   let { title, children }: Props = $props()
-  let open = $state(false)
 </script>
 
-<div class="deep" class:open>
-  <button class="summary" onclick={() => (open = !open)} aria-expanded={open}>
+<details class="deep">
+  <summary class="summary">
     <span class="chev" aria-hidden="true">▸</span>
     {title}
-  </button>
-  {#if open}
-    <div class="body" transition:slide={{ duration: 220 }}>
-      {@render children()}
-    </div>
-  {/if}
-</div>
+  </summary>
+  <div class="body">
+    {@render children()}
+  </div>
+</details>
 
 <style>
   .deep {
@@ -43,13 +39,14 @@
     cursor: pointer;
   }
   .summary:hover { color: var(--fg); background: var(--bg-panel-hover); }
+  .summary::-webkit-details-marker { display: none; }
   .chev {
     display: inline-block;
     transition: transform 0.2s ease;
     color: var(--accent);
     margin-right: 0.35em;
   }
-  .open .chev { transform: rotate(90deg); }
+  .deep[open] .chev { transform: rotate(90deg); }
   .body {
     padding: 0.2rem 1.1rem 0.9rem;
     font-size: 0.92rem;

@@ -8,7 +8,8 @@
   // falls back to the replay first and the run after.
   import { tick, untrack } from 'svelte'
   import { disp } from '$lib/disp/client.svelte'
-  import type { TermDump, BracketDump, BracketRule } from '$lib/disp/protocol'
+  import type { TermDump, BracketDump, BracketRule, TestResult } from '$lib/disp/protocol'
+  import TestValues from '$lib/components/TestValues.svelte'
   import TreeCanvas, { type CanvasApi, type TreeLook } from './TreeCanvas.svelte'
   import Timeline from './Timeline.svelte'
   import { Store, APP, CUT, LEAF, STEM, FORK, VAR, LAM, HELD_K, ATOM, SPLIT, R_K, R_S, R_F, R_LEAF, R_STEM, R_BIND, RULE_GLYPH, type Id } from './store.ts'
@@ -47,6 +48,7 @@
     kind: 'syntax' | 'type' | 'runtime' | 'test'
     title: string
     detail?: string
+    test?: TestResult
     line?: number
     col?: number
     endCol?: number
@@ -1334,6 +1336,7 @@
                 </div>
               {/if}
             </button>
+            {#if err.test}<TestValues test={err.test} />{/if}
           {/each}
         </div>
       {/if}

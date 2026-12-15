@@ -47,7 +47,7 @@ let rdi_and_flags := {st} => (x86_reg_get(XState.regs(st), Reg.RDI), XState.flag
 cert_x86_lower_add : Tree := {go} => {
 	let run := x86_load(later(go, x86_lower_ir(XIr.Bin(XBinOp.Add, XIr.Var(0), XIr.Var(1)))))
 	let fuel_n := x86_succs(10)
-	why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+	accepts_at(CHECK_DEPTH, X86_PROOF_FUEL,
 		{add_fn : Tree -> Tree -> Tree} -> {fl_add_fn : Tree -> Tree -> Tree} ->
 		{a : Tree} -> {b : Tree} -> {extra : Tree} ->
 			Eq(
@@ -62,7 +62,7 @@ cert_x86_lower_add : Tree := {go} => {
 cert_x86_lower_mul : Tree := {go} => {
 	let run := x86_load(later(go, x86_lower_ir(XIr.Bin(XBinOp.Mul, XIr.Var(0), XIr.Var(1)))))
 	let fuel_n := x86_succs(10)
-	why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+	accepts_at(CHECK_DEPTH, X86_PROOF_FUEL,
 		{mul_fn : Tree -> Tree -> Tree} -> {a : Tree} -> {b : Tree} -> {extra : Tree} ->
 			Eq(
 				run(mk_sym_alu(U64.add, mul_fn, x86_flags_add), [a, b], [], fuel_n(extra)),
@@ -79,7 +79,7 @@ cert_x86_lower_mem_rw : Tree := {go} => {
 		XInstr.Ret
 	]))
 	let fuel_n := x86_succs(4)
-	why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+	accepts_at(CHECK_DEPTH, X86_PROOF_FUEL,
 		{v : Tree} -> {w0 : Tree} -> {w1 : Tree} -> {extra : Tree} ->
 			Eq(run(XAlu.u64, [v], [w0, w1], fuel_n(extra)), XStatus.Done(v, [v, w1])),
 		{_v, _w0, _w1, _extra} => qed)
@@ -95,7 +95,7 @@ cert_x86_call_ret_double : Tree := {go} => {
 		XInstr.Ret
 	]))
 	let fuel_n := x86_succs(6)
-	why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+	accepts_at(CHECK_DEPTH, X86_PROOF_FUEL,
 		{add_fn : Tree -> Tree -> Tree} -> {fl_add_fn : Tree -> Tree -> Tree} ->
 		{a : Tree} -> {extra : Tree} ->
 			Eq(
@@ -115,7 +115,7 @@ cert_x86_lea_affine : Tree := {go} => {
 	let fuel_n := x86_succs(3)
 	let k3 := U64.of_nat(3)
 	let k16 := U64.of_nat(16)
-	why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+	accepts_at(CHECK_DEPTH, X86_PROOF_FUEL,
 		{add_fn : Tree -> Tree -> Tree} -> {shl_fn : Tree -> Tree -> Tree} ->
 		{a : Tree} -> {b : Tree} -> {extra : Tree} ->
 			Eq(
@@ -136,7 +136,7 @@ cert_x86_cmov_branchless : Tree := {go} => {
 		XInstr.Ret
 	]))
 	let fuel_n := x86_succs(5)
-	why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+	accepts_at(CHECK_DEPTH, X86_PROOF_FUEL,
 		{zf : Tree} -> {sf : Tree} -> {of : Tree} ->
 		{a : Tree} -> {b : Tree} -> {extra : Tree} ->
 			Eq(
@@ -165,7 +165,7 @@ cert_x86_imm32_sound : Tree := {go} => {
 	let step_cmp := x86_decode_instr(0, later(go, XInstr.CmpImm32(Reg.RDI, 2)))
 	let k3 := U64.of_nat(3)
 	let k2 := U64.of_nat(2)
-	why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+	accepts_at(CHECK_DEPTH, X86_PROOF_FUEL,
 		{and_fn : Tree -> Tree -> Tree} -> {fl_sub_fn : Tree -> Tree -> Tree} ->
 		{fl_logic_fn : Tree -> Tree} -> {a : Tree} ->
 			Eq(
@@ -240,7 +240,7 @@ cert_x86_emit_len_exact : Tree := {go} => {
 	])
 	let n_emit := raw_len(x86_emit(prog))
 	let n_pass1 := raw_nth(x86_offsets(prog), raw_len(prog))
-	why_at(CHECK_DEPTH, X86_PROOF_FUEL, Eq(n_emit, n_pass1), qed)
+	accepts_at(CHECK_DEPTH, X86_PROOF_FUEL, Eq(n_emit, n_pass1), qed)
 }
 
 /// Peephole `Push(RDI); Pop(RDI)` cancellation preserves exact `x86_load` semantics for all `alu, a, extra`.
@@ -256,7 +256,7 @@ cert_x86_opt_push_pop_cancel : Tree := {go} => {
 	let run_opt := x86_load(opt)
 	let fuel_n := x86_succs(5)
 	if (opt == [XInstr.MovReg(Reg.RAX, Reg.RDI), XInstr.Ret]) {
-		why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+		accepts_at(CHECK_DEPTH, X86_PROOF_FUEL,
 			{alu : Tree} -> {a : Tree} -> {extra : Tree} ->
 				Eq(run_orig(alu, [a], [], fuel_n(extra)), run_opt(alu, [a], [], fuel_n(extra))),
 			{_alu, _a, _extra} => qed)
@@ -275,7 +275,7 @@ cert_x86_opt_push_pop_copy : Tree := {go} => {
 	let run_opt := x86_load(opt)
 	let fuel_n := x86_succs(4)
 	if (opt == [XInstr.MovReg(Reg.RAX, Reg.RDI), XInstr.Ret]) {
-		why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+		accepts_at(CHECK_DEPTH, X86_PROOF_FUEL,
 			{alu : Tree} -> {a : Tree} -> {extra : Tree} ->
 				Eq(run_orig(alu, [a], [], fuel_n(extra)), run_opt(alu, [a], [], fuel_n(extra))),
 			{_alu, _a, _extra} => qed)
@@ -295,7 +295,7 @@ cert_x86_opt_mov_add_to_lea : Tree := {go} => {
 	let run_opt := x86_load(opt)
 	let fuel_n := x86_succs(4)
 	if (opt == [XInstr.Lea(Reg.RAX, Reg.RDI, Reg.RSI, 1, 0), XInstr.Ret]) {
-		why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+		accepts_at(CHECK_DEPTH, X86_PROOF_FUEL,
 			{add_fn : Tree -> Tree -> Tree} -> {fl_add_fn : Tree -> Tree -> Tree} ->
 			{a : Tree} -> {b : Tree} -> {extra : Tree} ->
 				Eq(
@@ -326,7 +326,7 @@ cert_x86_opt_zero_idiom : Tree := {go} => {
 		U64.bit_xor(true, true) == false &&
 		U64.bit_xor(false, false) == false
 	if (ok_xor) {
-		why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+		accepts_at(CHECK_DEPTH, X86_PROOF_FUEL,
 			{xor_fn : Tree -> Tree -> Tree} -> {fl_logic_fn : Tree -> Tree} ->
 			{a : Tree} -> {extra : Tree} ->
 				Eq(
@@ -362,7 +362,7 @@ cert_x86_opt_diamond_to_cmov : Tree := {go} => {
 		XInstr.Ret
 	]
 	if (opt == expected) {
-		why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+		accepts_at(CHECK_DEPTH, X86_PROOF_FUEL,
 			{zf : Tree} -> {sf : Tree} -> {of : Tree} ->
 			{a : Tree} -> {b : Tree} -> {extra : Tree} ->
 				Eq(
@@ -392,7 +392,7 @@ cert_x86_opt_dead_mov_nop : Tree := {go} => {
 	let run_opt := x86_load(opt)
 	let fuel_n := x86_succs(5)
 	if (opt == [XInstr.MovReg(Reg.RAX, Reg.RDI), XInstr.Ret]) {
-		why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+		accepts_at(CHECK_DEPTH, X86_PROOF_FUEL,
 			{alu : Tree} -> {a : Tree} -> {extra : Tree} ->
 				Eq(run_orig(alu, [a], [], fuel_n(extra)), run_opt(alu, [a], [], fuel_n(extra))),
 			{_alu, _a, _extra} => qed)
@@ -410,7 +410,7 @@ cert_x86_fo_emit_agree : Tree := {go} => {
 	let fast := x86_emit_fo_mod(m)
 	let ref_c := x86_compile_fo_mod(m)
 	let slow := (x86_emit(ref_c.fst), ref_c.snd)
-	why_at(CHECK_DEPTH, X86_PROOF_FUEL, Eq(fast, slow), qed)
+	accepts_at(CHECK_DEPTH, X86_PROOF_FUEL, Eq(fast, slow), qed)
 }
 
 let rec ps_lookup_lbl := {id, tbl} =>
@@ -500,7 +500,7 @@ cert_x86_pseudo_store_load_fwd : Tree := {go} => {
 	let run_opt := x86_step_seq(0, opt_ins)
 	let full_obs := {st} => (XState.regs(st), XState.flags(st), XState.mem(st), XState.halted(st))
 	if (shape_ok) {
-		why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+		accepts_at(CHECK_DEPTH, X86_PROOF_FUEL,
 			{alu : Tree} -> {a : Tree} -> {slot0 : Tree} ->
 				Eq(
 					full_obs(run_orig(alu, x86_init_state([a], [slot0]))),
@@ -589,7 +589,7 @@ cert_x86_pseudo_opt_sound : Tree := {go} => {
 	let run_orig := x86_step_seq(0, ps_resolve(ps_sym))
 	let run_opt := x86_step_seq(0, ps_resolve(opt_sym))
 	if (ok_shapes) {
-		why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+		accepts_at(CHECK_DEPTH, X86_PROOF_FUEL,
 			{xor_fn : Tree -> Tree -> Tree} -> {fl_sub : Tree -> Tree -> Tree} -> {fl_logic : Tree -> Tree} ->
 			{a : Tree} ->
 				Eq(
@@ -619,7 +619,7 @@ cert_x86_fo_emit_opt_agree : Tree := {go} => {
 	let slow := (x86_emit(ref_c.fst), ref_c.snd)
 	let base := x86_emit_fo_mod(m)
 	let shrunk := nat_lt(raw_len(fast.fst), raw_len(base.fst))
-	why_at(CHECK_DEPTH, X86_PROOF_FUEL, Eq((shrunk, fast), (true, slow)), qed)
+	accepts_at(CHECK_DEPTH, X86_PROOF_FUEL, Eq((shrunk, fast), (true, slow)), qed)
 }
 
 let rec fo_pad_leaves := {n} =>
@@ -669,7 +669,7 @@ let rec x86_drop_n := {n, xs} =>
 
 let x86_fn0_peeled := {prog, arity} => {
 	// Verify standard 5-register callee-save prologue/epilogue (`Push RBX..R14` ... `Pop R14..RBX; Ret`)
-	// and peel those 10 balanced Push/Pop instructions so symbolic `why_at` executes the core body directly.
+	// and peel those 10 balanced Push/Pop instructions so symbolic `accepts_at` executes the core body directly.
 	let body_full := x86_drop_n(20 + arity, prog)
 	let core_len := raw_nat_sub(raw_len(body_full), 15)
 	let pro := x86_take_n(5, body_full)
@@ -689,7 +689,7 @@ let x86_fn0_peeled := {prog, arity} => {
 /// Compositional `FO_IR -> x86-64` lowering soundness:
 /// 1. End-to-end full-trampoline + 17-word `X86TreeCtx` agreement under concrete `XAlu.u64` on `Leaf`,
 ///    `Var`, `Let`, `Not`, `IsTag`, `If`, `Fst`, and `Snd` for BOTH `x86_compile_fo_mod` and `x86_compile_fo_mod_opt`.
-/// 2. Universally quantified symbolic `why_at` proofs on the real compiled instructions of `Let + Var`,
+/// 2. Universally quantified symbolic `accepts_at` proofs on the real compiled instructions of `Let + Var`,
 ///    `Leaf`, and `If(IsTag(0, Var(0)), Var(1), Var(2))` (`x86_compile_fo_mod` and `x86_compile_fo_mod_opt`)
 ///    for ALL symbolic payloads `x, y, z` and ALU operations.
 cert_x86_fo_lower_core : Tree := {go} => {
@@ -746,7 +746,7 @@ cert_x86_fo_lower_core : Tree := {go} => {
 		run_e2e(p_proj, u3, u2) && run_e2e(p_proj_opt, u3, u2) &&
 		run_e2e(p_proj, u2, u1) && run_e2e(p_proj_opt, u2, u1) &&
 		run_e2e(p_proj, u1, y0) && run_e2e(p_proj_opt, u1, y0)
-	// Universally quantified symbolic `why_at` on real compiled cores (`Let + Var`, `Leaf`, `If + IsTag`)
+	// Universally quantified symbolic `accepts_at` on real compiled cores (`Let + Var`, `Leaf`, `If + IsTag`)
 	let m_let := later(go, fo("FoMod", ([
 		fo("FoFn", ((1, 1), fo("Let", (1, (fo("Var", 0), fo("Var", 1))))))
 	], 0)))
@@ -772,7 +772,7 @@ cert_x86_fo_lower_core : Tree := {go} => {
 	let r_leaf := x86_step_seq(0, core_leaf0)
 	let r_tail := x86_step_seq(0, tag_tail)
 	let mk_st_rbp := {y} => XState.new([z, z, z, z, z, y, z, z, z, z, z, z, z, z, z, z], Flags.zero, [], 0, [], [], false)
-	let ok_let_leaf := why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+	let ok_let_leaf := accepts_at(CHECK_DEPTH, X86_PROOF_FUEL,
 		{alu : Tree} -> {x : Tree} ->
 			Eq(
 				(
@@ -785,7 +785,7 @@ cert_x86_fo_lower_core : Tree := {go} => {
 				((x, true), ((x, [], true), (u1, [], true)))
 			),
 		{_alu, _x} => qed) == YES
-	let ok_tag := why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+	let ok_tag := accepts_at(CHECK_DEPTH, X86_PROOF_FUEL,
 		{cf : Tree} -> {sf : Tree} -> {of : Tree} -> {y : Tree} ->
 			Eq(
 				(
@@ -856,7 +856,7 @@ let x86_pcm_ctx_state := {a, bp, s0} => {
 	XState.new(regs, Flags.zero, [s0, bp], 0, [], [], false)
 }
 
-/// Certify via `why_at` on `x86_step_seq` that `x86_opt_pseudo` preserves exact registers, flags,
+/// Certify via `accepts_at` on `x86_step_seq` that `x86_opt_pseudo` preserves exact registers, flags,
 /// memory, and halt semantics for BOTH cross-slot forwarding (`[RSP+0]` vs `[RSP+8]`) and
 /// cross-base non-aliasing (`X86TreeCtx [R15+8]` = slot 1 vs stack `[RSP+0]` = slot 0 / slot 17).
 cert_x86_opt_pseudo_pcm_non_alias : Tree := {go} => {
@@ -898,7 +898,7 @@ cert_x86_opt_pseudo_pcm_non_alias : Tree := {go} => {
 	let mk_slot_st := {a, b, s0, s1} =>
 		XState.new([a, z, z, z, z, z, z, b, z, z, z, z, z, z, z, z], Flags.zero, [s0, s1], 0, [], [], false)
 	if (ok_pcm && ok_shapes) {
-		let cert_slot := why_at(CHECK_DEPTH, X86_PROOF_FUEL,
+		let cert_slot := accepts_at(CHECK_DEPTH, X86_PROOF_FUEL,
 			{alu : Tree} -> {a : Tree} -> {b : Tree} -> {s0 : Tree} -> {s1 : Tree} ->
 				Eq(
 					x86_pcm_full_obs(r_slot_orig(alu, mk_slot_st(a, b, s0, s1))),
@@ -906,7 +906,7 @@ cert_x86_opt_pseudo_pcm_non_alias : Tree := {go} => {
 				),
 			{_alu, _a, _b, _s0, _s1} => qed)
 		if (cert_slot == YES) {
-			why_at(CHECK_DEPTH, X86_PCM_FUEL,
+			accepts_at(CHECK_DEPTH, X86_PCM_FUEL,
 				{alu : Tree} -> {a : Tree} -> {bp : Tree} -> {s0 : Tree} ->
 					Eq(
 						x86_pcm_full_obs(r_base_orig(alu, x86_pcm_ctx_state(a, bp, s0))),
@@ -917,7 +917,7 @@ cert_x86_opt_pseudo_pcm_non_alias : Tree := {go} => {
 	} else { false }
 }
 
-/// Certify via `why_at` on `x86_step_seq` that `x86_opt_pseudo` Pass B hoists `Load(R13, R15, 8)`
+/// Certify via `accepts_at` on `x86_step_seq` that `x86_opt_pseudo` Pass B hoists `Load(R13, R15, 8)`
 /// before `LBL_BODY` across a stack store `Store(RSP, 0, RAX)` and rewrites subsequent
 /// `Load(_, R15, 8)` to `MovReg(_, R13)`, preserving all 16 registers, flags, and memory.
 cert_x86_opt_pseudo_ctx_hoist : Tree := {go} => {
@@ -951,7 +951,7 @@ cert_x86_opt_pseudo_ctx_hoist : Tree := {go} => {
 	let r_orig := x86_step_seq(0, ps_resolve(ps_fn))
 	let r_opt := x86_step_seq(0, ps_resolve(opt_fn))
 	if (ok_shape) {
-		why_at(CHECK_DEPTH, X86_PCM_FUEL,
+		accepts_at(CHECK_DEPTH, X86_PCM_FUEL,
 			{alu : Tree} -> {a : Tree} -> {bp : Tree} -> {s0 : Tree} ->
 				Eq(
 					x86_pcm_full_obs(r_orig(alu, x86_pcm_ctx_state(a, bp, s0))),

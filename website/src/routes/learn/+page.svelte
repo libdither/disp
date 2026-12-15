@@ -14,6 +14,67 @@
   let activeId = $state('')
   let progress = $state(0)
   let navOpen = $state(false)
+  let sidebar: HTMLElement
+  let article: HTMLElement
+  let query = $state('')
+  let searchIndex = $state.raw<{ id: string; title: string; text: string; details: HTMLDetailsElement[] }[]>([])
+  const terms = $derived(query.trim().toLowerCase().split(/\s+/).filter(Boolean))
+  const matches = $derived(searchIndex.filter(({ text }) => terms.every(term => text.includes(term))))
+  const shortcuts = [
+    { id: 'cheatsheet', title: 'Quick reference' },
+    { id: 'syntax-basics', title: 'Syntax basics' },
+    { id: 'troubleshooting', title: 'Troubleshooting' }
+  ]
+
+  async function indexGuide() {
+    if (searchIndex.length) return
+    mountAllChapters()
+    await tick()
+    // Read each section once, including example code and collapsed explanations.
+    const sections = toc.flatMap(entry => [entry, ...(entry.children ?? [])])
+    const details = Array.from(article.querySelectorAll<HTMLDetailsElement>('details.deep'))
+    searchIndex = sections.map(({ id, title }, i) => {
+      const range = document.createRange()
+      range.selectNodeContents(article)
+      range.setStartBefore(document.getElementById(id)!)
+      const next = sections[i + 1]
+      if (next) range.setEndBefore(document.getElementById(next.id)!)
+      return {
+        id, title,
+        text: (title + ' ' + range.toString()).toLowerCase(),
+        details: details.filter(section => range.intersectsNode(section))
+      }
+    })
+  }
+
+  function visit() {
+    mountAllChapters()
+    navOpen = false
+  }
+
+  function visitResult(details: HTMLDetailsElement[]) {
+    for (const section of details) {
+      const text = section.textContent?.toLowerCase()
+      if (terms.every(term => text?.includes(term))) section.open = true
+    }
+    visit()
+  }
+
+  function closeOutside(e: Event) {
+    if (navOpen && e.target instanceof Node && !sidebar.contains(e.target)) navOpen = false
+  }
+
+  $effect(() => {
+    if (mountedChapters < 7) return
+    for (const table of article.querySelectorAll<HTMLTableElement>('table:not(.two-col)')) {
+      const headings = table.tHead?.rows[0]?.cells
+      if (!headings) continue
+      for (const cell of table.querySelectorAll<HTMLTableCellElement>('td')) {
+        cell.dataset.label = headings[cell.cellIndex]?.textContent ?? ''
+      }
+      table.classList.add('labelled')
+    }
+  })
   // During an in-app page transition (with no #hash target), Ch1Taste already fills
   // more than the initial viewport; mount Ch2–Ch7 one per rAF once the transition
   // clears so the swap doesn't lay out ~2,500 off-screen nodes. SSR/direct/hash loads
@@ -27,7 +88,8 @@
   }
 
   onMount(() => {
-    let headings = Array.from(document.querySelectorAll<HTMLElement>('.article [id]'))
+    const readHeadings = () => Array.from(article.querySelectorAll<HTMLElement>('h2[id], h3[id]'))
+    let headings = readHeadings()
     const onScroll = () => {
       if (deferLayout && window.scrollY > 0) {
         mountAllChapters()
@@ -40,7 +102,7 @@
         return
       }
       if (headings.length < 10) {
-        headings = Array.from(document.querySelectorAll<HTMLElement>('.article [id]'))
+        headings = readHeadings()
       }
       const y = window.scrollY + 120
       let current = ''
@@ -64,7 +126,7 @@
           raf = requestAnimationFrame(pump)
         } else {
           raf = requestAnimationFrame(() => {
-            if (!cancelled) headings = Array.from(document.querySelectorAll<HTMLElement>('.article [id]'))
+            if (!cancelled) headings = readHeadings()
           })
         }
       }
@@ -103,13 +165,35 @@
   </div>
 {/if}
 
-<div class="learn container">
-  <button class="nav-toggle" onclick={() => (navOpen = !navOpen)} aria-expanded={navOpen}>
-    {navOpen ? '✕ close' : '☰ contents'}
-  </button>
+<svelte:window onpointerdown={closeOutside} onfocusin={closeOutside} onkeydown={(e) => {
+  if (navOpen && e.key === 'Escape' && !query) {
+    navOpen = false
+    sidebar.querySelector('button')?.focus()
+  }
+}} />
 
-  <nav class="sidebar" class:open={navOpen} aria-label="table of contents">
-    <div class="side-inner">
+<div class="learn container">
+  <nav class="sidebar" bind:this={sidebar} class:open={navOpen} aria-label="table of contents">
+    <button class="nav-toggle" onclick={() => (navOpen = !navOpen)} aria-expanded={navOpen} aria-controls="guide-nav">
+      {navOpen ? '✕ Close contents' : '☰ Contents & search'}
+    </button>
+    <div class="side-inner" id="guide-nav">
+      <input type="search" aria-label="Search Learn" placeholder="Search Learn" bind:value={query}
+        onfocus={indexGuide} oninput={indexGuide} />
+      {#if terms.length}
+        <span class="side-title" role="status">{matches.length} matching {matches.length === 1 ? 'section' : 'sections'}</span>
+        <ol>
+          {#each matches as match}
+            <li><a href="#{match.id}" class:active={activeId === match.id} onclick={() => visitResult(match.details)}>{match.title}</a></li>
+          {/each}
+        </ol>
+      {:else}
+      <div class="shortcuts">
+        {#each shortcuts as link}
+          <a href="#{link.id}" class:active={activeId === link.id} onpointerdown={mountAllChapters} onclick={visit}>{link.title}</a>
+        {/each}
+        <a href="{base}/docs/SYNTAX.pdf" data-sveltekit-reload target="_blank" rel="noopener">Syntax reference (PDF)</a>
+      </div>
       <span class="side-title">Contents</span>
       <ol>
         {#each toc as entry, i}
@@ -118,7 +202,7 @@
               href="#{entry.id}"
               class:active={activeId === entry.id}
               onpointerdown={mountAllChapters}
-              onclick={() => { mountAllChapters(); navOpen = false }}
+              onclick={visit}
             >
               <span class="num">{i + 1}</span>
               {entry.title}
@@ -127,7 +211,7 @@
               <ol class="sub">
                 {#each entry.children as c}
                   <li>
-                    <a href="#{c.id}" class:active={activeId === c.id} onpointerdown={mountAllChapters} onclick={() => { mountAllChapters(); navOpen = false }}>
+                    <a href="#{c.id}" class:active={activeId === c.id} onpointerdown={mountAllChapters} onclick={visit}>
                       {c.title}
                     </a>
                   </li>
@@ -137,13 +221,14 @@
           </li>
         {/each}
       </ol>
+      {/if}
       <div class="side-foot">
         <span class="pct">{progress.toFixed(0)}%</span> read
       </div>
     </div>
   </nav>
 
-  <article class="article" class:deferLayout>
+  <article class="article" bind:this={article} class:deferLayout>
     <header class="art-head">
       <h1>disp, <span class="grad-text">from first principles</span></h1>
       <p class="subtitle">
@@ -205,6 +290,23 @@
     max-height: calc(100dvh - var(--nav-h) - 2rem);
     overflow-y: auto;
     font-size: 0.84rem;
+  }
+  .sidebar input {
+    display: block;
+    width: 100%;
+    background: var(--bg-elev);
+    color: var(--fg);
+    border: 1px solid var(--border-strong);
+    border-radius: 7px;
+    padding: 0.55rem 0.7rem;
+    font: inherit;
+    margin: 0 0 0.75rem;
+  }
+  .shortcuts {
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 1rem;
+    padding-bottom: 0.8rem;
+    font-weight: 550;
   }
   .side-title {
     display: block;
@@ -367,34 +469,88 @@
     .learn { grid-template-columns: minmax(0, 1fr); }
     /* a plain 1fr lets the article min-content (tables, code) widen the page */
     .article :global(table) { display: block; overflow-x: auto; }
+    .learn { padding-top: 0; gap: 1rem; }
+    .sidebar {
+      position: sticky;
+      top: 0;
+      overflow: visible;
+      z-index: 80;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+    }
+    :global(.shell:has(header.nav:not(.bare):not(.away))) .sidebar {
+      top: var(--nav-h);
+    }
     .nav-toggle {
       display: block;
-      position: fixed;
-      bottom: 1.2rem;
-      right: 1.2rem;
-      z-index: 150;
-      background: var(--bg-elev);
-      border: 1px solid var(--border-strong);
+      padding: 0.7rem 0;
+      width: 100%;
+      text-align: left;
       color: var(--fg);
-      border-radius: 999px;
-      padding: 0.6em 1.1em;
       font: inherit;
-      font-size: 0.85rem;
+      font-weight: 550;
+      background: transparent;
+      border: none;
       cursor: pointer;
-      box-shadow: var(--shadow-lift);
     }
-    .sidebar {
+    .side-inner {
       display: none;
-      position: fixed;
-      inset: auto 1rem 4.5rem 1rem;
-      max-height: 60dvh;
+      position: absolute;
+      inset: 100% 0 auto;
+      max-height: calc(100dvh - var(--nav-h) - 4rem);
+      overflow-y: auto;
+      overscroll-behavior: contain;
       background: var(--bg-elev);
       border: 1px solid var(--border-strong);
-      border-radius: 14px;
+      border-radius: 0 0 12px 12px;
       padding: 1rem;
-      z-index: 140;
       box-shadow: var(--shadow-lift);
     }
-    .sidebar.open { display: block; }
+    .sidebar.open .side-inner { display: block; }
+    .sidebar input { font-size: 1rem; }
+    .sidebar a { padding-block: 0.6rem; }
+    .article :global(h2[id]), .article :global(h3[id]) {
+      scroll-margin-top: calc(var(--nav-h) + 3.5rem);
+    }
+  }
+  @media (max-width: 600px) {
+    .article :global(:is(table.two-col, table.labelled) thead) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .article :global(:is(table.two-col, table.labelled) :is(tbody, tr, td)) {
+      display: block;
+      min-width: 0;
+      width: 100%;
+    }
+    .article :global(:is(table.two-col, table.labelled) tr) {
+      padding: 0.7rem 0;
+      border-top: 1px solid var(--border);
+    }
+    .article :global(:is(table.two-col, table.labelled) td) {
+      padding: 0.25rem 0;
+      border: none;
+      overflow-wrap: anywhere;
+    }
+    .article :global(table.two-col td:first-child) {
+      width: 100%;
+      min-width: 0;
+      font-weight: 600;
+    }
+    .article :global(table.labelled td:not(:empty)::before) {
+      content: attr(data-label);
+      display: block;
+      font-size: 0.78rem;
+      color: var(--fg-muted);
+      font-weight: 600;
+    }
+    .article :global(table.labelled td:empty) { display: none; }
+    .article :global(table.labelled tr:has(> td:first-child:empty)) {
+      padding-top: 0;
+      border-top: 0;
+    }
   }
 </style>

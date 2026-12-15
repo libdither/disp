@@ -44,10 +44,10 @@ bool_to_nat : Bool -> Nat := {b} => if (b) { 1 } else { 0 }
 test bool_to_nat(true) = 1
 test bool_to_nat(false) = 0
 
-// Types are ordinary programs too — you can apply predicates directly to values,
-// or ask the verified checker `why(T, v)` for any function/dependent type:
+// Is 3 a natural number?
 test Nat(3) = true
-test why(Nat -> Nat, succ) = true
+// Does adding one to any natural number always give a natural number?
+test accepts(Nat -> Nat, succ) = true
 ```
 
 ### Everyday syntax, records, and sum types
