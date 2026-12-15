@@ -39,10 +39,11 @@
 
 #note[
   *Status.* Specification of Disp's verified algebraic-effect kernel across
-  #raw("core/primitives.disp") (79 lines), #raw("core/eff.disp") (175 lines),
-  #raw("core/sym_machine.disp") (482 lines), and #raw("core/kernel.disp") (569 lines),
-  with optional proof-power extensions isolated in #raw("core/power_kernels.disp") (600 lines,
-  never imported by #raw("core/kernel.disp")). Untrusted proof synthesis and user-facing
+  #raw("core/primitives.disp"), #raw("core/eff.disp"), #raw("core/sym_machine.disp")
+  and #raw("core/kernel.disp"). The store is selected at elaboration from
+  #raw("core/store_buckets.disp") or #raw("core/store_flat.disp").
+  The optional extension checker lives in #raw("core/power_kernels.disp").
+  Untrusted proof synthesis and user-facing
   tactics live in #raw("lib/theories/{auto,tactics,bidir,cubical,linear,refinement,stlc}.disp");
   surface wiring (`check_module`, `:` hooks, declaration guards, `Path`/`Equiv`) lives in
   #raw("lib/surface_core.disp") and #raw("lib/surface.disp"). Higher-level libraries (presheaf
@@ -76,10 +77,9 @@ untrusted):
    then calls the pinned `check_mod` with generated or explicit proofs.
    A faulty synthesizer can fail to find a proof but cannot authorize a false claim.
 3. *Algebraic-effect handler stack.* Proof checking is an open-recursive engine
-   `eff_engine(handler, branch, req)` (`core/kernel.disp`) dispatching five prism-lifted handlers
-   (`h_pure`, `h_pi`, `h_univ`, `h_ind`, `h_w`) over a flat union `ProofOp`. Dropping
-   handlers restricts proof power (`H_PURE ⊆ H_BASE ⊆ H_IND ⊆ H_FULL`); stacking
-   extension handlers (`core/power_kernels.disp`) extends proof power without touching
+   `eff_engine(handler, branch, req)` (`core/kernel.disp`) dispatching seven operation
+   families over a flat union `ProofOp`. Capability rows select the available handlers.
+   Stacking extension handlers (`core/power_kernels.disp`) extends proof power without touching
    `core/kernel.disp`.
 4. *Unforgeable boxed symbolic values (`Val`).* Symbolic execution wraps every runtime
    value in a disjoint `Val` algebra (`VConc`, `VStem`, `VFork`, `VSym`, `VCall`).
@@ -111,11 +111,15 @@ All Disp values are built from the leaf `t`, stems `t(x)`, and forks `t(x, y)` (
   never forge a `VSym` handle.
 ]
 
-== Six-field environment (`Env`)
+== Logical views of the environment (`Env`)
 
-The reference checker and search share a contradiction flag and five newest-first
-lists for substitutions, memoized calls, predicate applications, comparisons and
-structural facts. Lean and Rocq interpret the same tagged facts in each list.
+The checker and search share a contradiction flag and five newest-first views
+for substitutions, memoized calls, predicate applications, comparisons and
+structural facts. The default store gives each view its own list. The flat
+store aliases them to one log. Lean and Rocq check the same proofs for both.
+Each view filters by tag. An `ENV_OPAQUE` marker blocks case analysis of
+function, universe and abstract variables. W descent and its barriers
+remain in one ordered log.
 The `pruned` flag closes a contradictory branch. `LSubst` refines an atom and `LMemo` names
 a call result. `LPred` records a predicate application. `LEq` and `LNeq` retain
 both outcomes of a symbolic comparison. `LSigma`, `LSigSnd`, `LPi`, `LUniv`, `LAbs`,
@@ -154,10 +158,10 @@ right spine. Induction on proof height covers both continuations and premises
 embedded in an operation. Each operation supplies the number of machine steps to
 take. The search budget only bounds the untrusted synthesizer.
 
-== Five Composable Effect Handlers (`ProofOp`)
+== Composable effect handlers (`ProofOp`)
 
-`core/kernel.disp` defines five independent effect signatures combined into the flat 0..15
-`ProofOp` union and handled by five prism-lifted handlers:
+The checker combines seven independent effect signatures in the `ProofOp`
+union. The operation tags range from 0 to 17.
 
 #figure(
   table(
@@ -171,12 +175,24 @@ take. The search budget only bounds the untrusted synthesizer.
     [`h_univ` (`UnivOp`)], [`Check`], [Stratified cumulative universes `Universe(i) : Universe(j)` ($i < j$), `Eq`/`Sigma`/predicate formation in `Universe(k)`, abstract variable rule `LAbs`],
     [`h_ind` (`IndOp`)], [`Check`, `App`, `Lex`], [Structural fixpoint induction (`LRec`), strict-subterm guarded recursive calls, and arbitrary-arity lexicographic induction (`IndOp.Lex`)],
     [`h_w` (`WOp`)], [`Check(steps, lvl)`, `Unpack`, `App`], [Well-founded `W(A, B)` formation at any `Universe(lvl)`, `sup(a, f)` intro, `W`-variable hit at explicit `lvl : Nat`, `W`-unpack (`LWF`), and `W`-induction (`LWRec`)],
+    [`h_tree_rec` (`TreeRecOp`)], [`Check`], [Tree induction with delayed child calls guarded by domain evidence],
+    [`h_w_rec` (`WRecOp`)], [`Check`], [W elimination via one dependent step function],
   ),
-  caption: [The five prism-lifted handlers in `core/kernel.disp`.],
+  caption: [The core proof operations. The data-only W handler shares the W checker with induction disabled.],
 )
 
-The four built-in handler stacks form an inclusion chain:
-`H_PURE ⊆ H_BASE ⊆ H_IND ⊆ H_FULL`, all backed by `h_fail` at the bottom.
+The direct profile follows `H_PURE ⊆ H_BASE ⊆ H_IND ⊆ H_FULL`.
+The fold profile follows `H_BASE ⊆ H_DATA ⊆ H_ELIM`.
+`H_DATA` adds W formation, constructors and variables. Both profiles include
+it, and both embed into `H_HYBRID`. The default `H_FIX` aliases `H_FULL`.
+
+A tree fold checks its actual application at each of the three shapes of the
+input. An induction hypothesis for child `x` accepts an argument of type
+`Sigma(A, {y} => Eq(y, x))`. For instance, list recursion can use the result
+on the tail after establishing its membership in the list type. The W fold
+checks its step by introducing the shape, the child function and a function
+mapping each position to the result on that child. Neither fold creates
+recursion guards or records descent facts.
 
 == Arbitrary-Arity Lexicographic Induction (`IndOp.Lex`) <sec:termination>
 
@@ -232,7 +248,7 @@ private annotations and rewrite proof together through `check_mod`.
 
 = Modular Proof-Power Extensions (`core/power_kernels.disp`)
 
-To keep `core/kernel.disp` minimal (569 lines), higher proof-theoretic strength lives in a
+Higher proof-theoretic strength lives in a
 separate module `core/power_kernels.disp` that imports `core/kernel.disp` (never the reverse)
 and stacks 10 extension handlers on top of `H_FULL` using `eff_engine` unchanged:
 

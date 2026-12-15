@@ -759,6 +759,12 @@ let base_k := use raw "lib/typeset.disp" { ROW := ROW_BASE }
 open use "core/sym_machine.disp" { K := base_k }
 
 /// accept
+open use raw "lib/surface.disp"
+let base_k := use raw "lib/typeset.disp" { ROW := ROW_BASE }
+let stores := use "core/store_flat.disp"
+open use "core/sym_machine.disp" { K := base_k, Store := stores.FlatStore }
+
+/// accept
 open use "lib/surface.disp"
 open use "lib/option.disp"
 open use "lib/cert.disp"

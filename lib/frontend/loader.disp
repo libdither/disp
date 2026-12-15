@@ -9,6 +9,7 @@ raw open use raw "../io.disp"
 raw open use raw "frontend.disp"
 raw open use raw "state.disp"
 raw open use raw "hosted.disp"
+raw open use raw "rows.disp"
 
 raw let eff_bind := IO.bind
 
@@ -168,7 +169,7 @@ raw let rec seal_exports := {facts, cert} =>
 	}
 
 raw let cli_resolve_pinned_stack := {st, alt_stacks} =>
-	if (st == H_FULL || st == H_IND || st == H_ELIM || st == H_BASE || st == H_PURE) { t(st) }
+	if (is_stem(pinned_row(st))) { t(st) }
 	else { raw_assoc_lookup(alt_stacks, st) }
 
 raw let rec cli_pure_proofs := {fuel, xs} =>
@@ -200,18 +201,14 @@ raw let prepare_batch := {batch, next_st, pins} => {
 			} else if (is_stem(mod_root) && mod_root.fst != check_mod) {
 				pair("Err", "unverified checker provenance: seed_mod_root does not match pinned check_mod")
 			} else {
-				let row := if (is_stem(srow)) { srow.fst }
-					else if (shs.fst == H_IND) { ROW_IND }
-					else if (shs.fst == H_ELIM) { ROW_ELIM }
-					else if (shs.fst == H_BASE) { ROW_BASE }
-					else if (shs.fst == H_PURE) { [] } else { ROW_FULL }
+				let row := if let Stem(r) = configured_row(es) { r } else { ROW_FULL }
 				let stack_opt := if (is_stem(srow)) { t(stack_of_row(row)) } else { cli_resolve_pinned_stack(shs.fst, alt_stacks) }
 				if (not(is_stem(stack_opt))) {
 					pair("Err", "unverified checker provenance: seed_handler_stack is not a pinned core/kernel.disp handler stack")
 				} else {
 					let stack := stem_child(stack_opt)
 					if (is_stem(mod_root) && is_stem(search) && stack == stack_of_row(row)) {
-						let edges := fs_edges(next_st)
+						let edges := narrow_edges_for_row(row, fs_edges(next_st))
 						prepare_entries(stack, t(pair(row, edges)), search.fst(row, depth, fuel, edges), entries)
 					} else {
 						let gen := {_prior, es_in} => scg.fst(row, depth, fuel, es_in)

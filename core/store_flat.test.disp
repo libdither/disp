@@ -1,0 +1,22 @@
+open use raw "primitives.disp"
+open use raw "store_flat.disp"
+open use raw "sym_machine.disp" { Store := FlatStore }
+open use "kernel.disp" { Store := FlatStore }
+open use raw "../lib/theories/auto.disp"
+
+let Stores := use "store_flat.disp"
+let Checked := use "sym_machine.disp" { Store := Stores.FlatStore }
+test Checked.empty_env = empty_env
+test Checked.Env(Env.push_subst(empty_env, 0, v_leaf)) = true
+test Checked.Env(t) = false
+test Checked.resolve_head = resolve_head
+
+let prove := b_check_row(ROW_BASE, 5, 512)
+test empty_env = pair(false, t)
+let stamped := empty_env.push_subst(0, v_true).push_memo(1, 2).push_pred(v_true, v_false).push_eq(v_true, v_true)
+test stamped.facts = [Layer.LEq(v_true, v_true), Layer.LPred(v_true, v_false), Layer.LMemo(1, 2), Layer.LSubst(0, v_true)]
+test stamped.facts = stamped.subst
+test env_lookup_tagged(stamped.memo, ENV_MEMO, 1) = t(2)
+test env_has_pair(stamped.pred, ENV_PRED, v_true, v_false) = true
+test prove({xs : Tree, l : Tree} ->
+	Eq(Env.push_fact(pair(false, xs), l), pair(false, pair(l, xs))), {_, _} => t) = true

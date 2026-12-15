@@ -177,3 +177,36 @@ test check_equiv(Bool, Bool, cub_bool_not_equiv) = true
 test check_obs_path(Fn(Bool, Bool), {b} => not(not(b)), {b} => b, {_b} => t) = true
 test check_obs_path(Type_0, Bool, Bool, cub_bool_not_equiv) = true
 test check_obs_path(Fn(Bool, Bool), not, {b} => b, {_b} => t) = false
+
+// ---- 8. Concrete `TyOp` Continuation Resumption, `RecordT`, `ModSig`, and `Pred` ----
+
+let surface_core := use raw "../surface_core.disp"
+test surface_core.eval_type_concrete(4, Pair(Fn(Bool, Bool), Nat), pair(not, 3)) = true
+test surface_core.eval_type_concrete(4, Pair(Fn(Bool, Bool), Nat), pair(not, false)) = false
+test surface_core.eval_type_concrete(4, Pair(Fn(Bool, Bool), Fn(Bool, Bool)), pair(not, {_b} => 5)) = false
+test surface_core.eval_type_concrete(4, Sigma(Fn(Bool, Bool), {f} => Eq(f(true), false)), pair(not, t)) = true
+
+// `RecordT` and `ModSig` propagate nested `TyOp` obligations via `eff_bind`.
+let rec_ty := surface_core.RecordT([Fn(Bool, Bool), Nat, WNat_a])
+let rec_eff := rec_ty(pair(not, pair(3, w_zero_a)))
+test TyOp.is_forall(eff_op_val(rec_eff)) = true
+test TyOp.is_in_w(eff_op_val(eff_op_k(rec_eff)(true))) = true
+test eff_op_k(rec_eff)(false) = false
+test surface_core.eval_type_concrete(6, surface_core.RecordT([Fn(Bool, Bool), Nat]), pair(not, 3)) = true
+test surface_core.eval_type_concrete(6, surface_core.RecordT([Fn(Bool, Bool), Nat]), pair(not, false)) = false
+
+let mod_sig := surface_core.ModSig([pair("n", Nat), pair("flip", Fn(Bool, Bool)), pair("w", WNat_a)])
+let good_mod := surface_core.make_record(["n", "flip", "w"], [3, not, w_zero_a])
+let mod_eff := mod_sig(good_mod)
+test TyOp.is_forall(eff_op_val(mod_eff)) = true
+test TyOp.is_in_w(eff_op_val(eff_op_k(mod_eff)(true))) = true
+test eff_op_k(mod_eff)(false) = false
+test surface_core.ModSig([pair("n", Nat), pair("missing", Bool)])(good_mod) = false
+test surface_core.eval_type_concrete(6, surface_core.ModSig([pair("n", Nat), pair("flip", Fn(Bool, Bool))]), good_mod) = true
+test surface_core.eval_type_concrete(6, surface_core.ModSig([pair("n", Nat), pair("flip", Fn(Bool, Bool))]),
+	surface_core.make_record(["n", "flip"], [3, {_b} => 5])) = false
+
+// Pure decidable predicates (`Pred := Tree -> Bool`) need no `Cap.Univ`.
+test b_check_row([Cap.Pi], 4, 2048, surface_core.Pred, Bool) = true
+test b_check_row([Cap.Pi], 4, 2048, surface_core.Pred, Unit) = true
+test b_check_row([Cap.Pi, Cap.Ind], 4, 4096, surface_core.Pred, Nat) = true

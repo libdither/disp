@@ -20,6 +20,18 @@ let rec pf_add_fast : {a : Nat, b : Nat} -> Path(Nat, add_spec(a, b), add_fast(a
 	if (is_zero(a)) { t } else { pf_add_fast(nat_pred(a), b) }
 
 let v_add_fast : View(T_add) := View.of_path("disp-fast", T_add, add_spec, add_fast, pf_add_fast)
+
+// Check the exact workers used by the native benchmark and their pointwise equality.
+let Folds := use raw "../theories/recursor_cases.disp"
+let add_view := View.of_path("direct recursion", T_add, Folds.add, Folds.fast, Folds.path)
+test b_check_module_row(ROW_HYBRID, 5, 2048, [
+	(t, T_add, View.spec(add_view)),
+	(t, T_add, View.value(add_view)),
+	(t, Path(T_add, View.spec(add_view), View.value(add_view)), View.proof(add_view))
+]) = true
+test View.value(add_view) = Folds.fast
+test View.value(add_view)(2, 3) = 5
+
 // Two distinct Tier-2 compiled target views anchored to the exact same `add_spec`
 let v_add_wasm : View(T_add) := View.compiled("wasm-0", T_add, add_spec, pair("Wasm0", 14), add_fast, pf_add_fast)
 let v_add_spacetime : View(T_add) := View.compiled("spacetime", T_add, add_spec, pair("Spacetime", 12), add_fast, pf_add_fast)

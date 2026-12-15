@@ -1,26 +1,34 @@
 // Disp Verified Algebraic-Effect Core Kernel (`core/kernel.disp`)
-// Callable types + 3 floor effects (`TyOp`) + 5 standalone proof effects
-// (`PureOp + PiOp + UnivOp + IndOp + WOp = ProofOp`) with prism-lifted handlers.
+// Callable types, three type effects and seven independently handled proof effects.
 // Soundness: `eff_pure(_)` never closes a branch.
 
 open use raw "primitives.disp"
 open use raw "../lib/enum.disp"
 open use raw "../lib/record.disp"
 open use raw "eff.disp"
-open use raw "sym_machine.disp"
-
-let elab_settings := [pair("enum_tag", "idx")]
+raw open use raw "store_buckets.disp"
+raw given Store : ({_} => true) := SixBucketStore
+open use raw "sym_machine.disp" { Store := Store }
 
 // --- 1. Callable Types & The 3 Floor Effects (`TyOp`) ---
-export Effect.new("TyOp", <
+export Effect.idx("TyOp", <
 	Forall : { dom : Tree, fam : Tree, fn : Tree } -> Tree
 	InUniv : { lvl : Nat, ty : Tree } -> Tree
 	InW    : { dom : Tree, fam : Tree, val : Tree } -> Tree
 >)
 
+sigma_then_k := {r, p} => eff_bind(p.fst(r), {ok} => if (ok) { p.snd.fst(p.snd.snd.fst)(p.snd.snd.snd) } else { false })
+sigma_then_h := {m} =>
+	triage(
+		{p} => triage(false, {_} => false, {fam, vv} => triage(false, {_} => false, {v1, v2} => fam(v1)(v2), vv), p),
+		{_} => {_p} => false,
+		{hd, k} => {p} => if (is_fork(hd) && is_leaf(hd.fst)) { eff_op(hd.snd, seal(sigma_then_k, pair(k, p))) } else { false },
+		m)
+
 /// Single-triage type-handler heads (executed directly inside symbolic `StepHyp`)
 Eq_h    := {v, p} => triage(triage(false, {_} => false, {a, b} => if (a == b) { true } else { false }, p), {_} => false, {_l, _r} => false, v)
-Sigma_h := {v, p} => triage(false, {_} => false, {v1, v2} => triage(false, {_} => false, {A, fam} => if (A(v1)) { fam(v1)(v2) } else { false }, p), v)
+Sigma_h := {v, p} =>
+	if (is_fork(v) && is_fork(p)) { seal(sigma_then_h, pair(p.snd, v))(p.fst(v.fst)) } else { false }
 Pi_h    := {f, p} => triage(false, {_} => false, {A, fam} => TyOp.Forall(A, fam, f), p)
 Univ_h  := {X, k} => TyOp.InUniv(k, X)
 W_h     := {v, p} => triage(false, {_} => false, {A, B} => TyOp.InW(A, B, v), p)
@@ -44,8 +52,37 @@ Unit  := is_leaf
 Bool  := {v} => triage(true, is_leaf, {_l, _r} => false, v)
 Tree  := Any
 
+// The tree thunk is S(K f)(K x). Its argument proves x belongs to the domain.
+// The W thunk is S(K f) children. Neither evaluates a child until application.
+compose := {f, g} => t(t(t(t, f)), g)
+delayed := {f, x} => compose(f, pair(t, x))
+
+rec tree_rec_h := {x, args} => {
+	let (leaf, stem, fork) := args
+	let self := seal(tree_rec_h, args)
+	triage(leaf, {c} => stem(c, delayed(self, c)),
+		{l, r} => fork(l, r, delayed(self, l), delayed(self, r)), x)
+}
+tree_rec := {on_leaf, on_stem, on_fork} => seal(tree_rec_h, (on_leaf, on_stem, on_fork))
+
+rec w_rec_h := {w, step} => step(w.fst, w.snd, compose(seal(w_rec_h, step), w.snd))
+w_rec := {step} => seal(w_rec_h, step)
+
+eq_with := {y, x} => Eq(y, x)
+
+// Delay B(a) until Pi introduction has a shape, and fam(a, f) until it has f.
+w_at_children := {f, data} => {
+	let (pos, fam, a) := data
+	Pi(Pi(pos, compose(fam, f)), delayed(fam, pair(a, f)))
+}
+w_at_pos := {pos, data} => {
+	let (a, W_ty, fam) := data
+	Pi(Fn(pos, W_ty), seal(w_at_children, (pos, fam, a)))
+}
+w_at_shape := {a, data} => seal(w_at_pos, pair(a, data))
+
 // --- 2. Capability Rows, Frames & Open Scoped Proof Effects ---
-export Enum.new("Cap", < Pi, Univ, Ind, W, WData >)
+export Enum.idx("Cap", < Pi, Univ, Ind, W, WData, TreeRec, WRec >)
 export Record.new("Frame", { ctx : Ctx, goal : Goal, op : Tree, k : Tree })
 
 rec row_has := {row, cap} =>
@@ -59,7 +96,10 @@ ROW_PURE := nil
 ROW_BASE := [Cap.Pi, Cap.Univ]
 ROW_IND  := [Cap.Pi, Cap.Univ, Cap.Ind]
 ROW_FULL := [Cap.Pi, Cap.Univ, Cap.Ind, Cap.W]
-ROW_ELIM := [Cap.Pi, Cap.Univ, Cap.WData]
+ROW_FIX  := ROW_FULL
+ROW_DATA := [Cap.Pi, Cap.Univ, Cap.WData]
+ROW_ELIM := [Cap.Pi, Cap.Univ, Cap.WData, Cap.TreeRec, Cap.WRec]
+ROW_HYBRID := [Cap.Pi, Cap.Univ, Cap.Ind, Cap.W, Cap.TreeRec, Cap.WRec]
 
 export Effect.idx("PureOp", <
 	Check    : { steps : Nat } -> Tree                         // close/decompose Eq, Sigma, or raw predicate
@@ -92,13 +132,18 @@ export Effect.idx("WOp", <
 	App    : { fn : Val, arg : Val, steps : Nat, pf : Tree } -> Nat // guarded LWRec or LWF child call
 >)
 
-/// Flat 0..15 union of the 5 independent proof effects (zero tag collisions, zero manual namespaces)
+export Effect.idx("TreeRecOp", < Check : { steps : Nat } -> Tree >)
+export Effect.idx("WRecOp", < Check : { steps : Nat } -> Tree >)
+
+/// Append new effects to preserve existing certificate tags.
 export Effect.idx("ProofOp",
 	Enum.prefix("Pure", PureOp.schema) +
 	Enum.prefix("Pi",   PiOp.schema)   +
 	Enum.prefix("Univ", UnivOp.schema) +
 	Enum.prefix("Ind",  IndOp.schema)  +
-	Enum.prefix("W",    WOp.schema))
+	Enum.prefix("W",    WOp.schema)    +
+	Enum.prefix("TreeRec", TreeRecOp.schema) +
+	Enum.prefix("WRec", WRecOp.schema))
 
 // --- 3. Type Inspection & Context Extension (`Ty`) ---
 impl Ty {
@@ -135,7 +180,7 @@ impl Ty {
 	assume_resolved := {env, tv, vv} =>
 		if let Val.VSym(x) = tv {
 			if let Val.VSym(u) = vv {
-				if (is_stem(Env.univ(env, tv))) { env.push_fact(Layer.LAbs(u, x)) } else { env }
+				if (is_stem(Env.univ(env, tv))) { protect_sym(env.push_fact(Layer.LAbs(u, x)), vv) } else { env }
 			} else { env }
 		}
 		else if let Stem((a, b)) = Ty.wait_pair(env, Eq_h, tv) {
@@ -143,8 +188,8 @@ impl Ty {
 			if let Val.VSym(u) = vv { env1.push_subst(u, v_leaf) } else { env1 }
 		}
 		else if let Stem((A, fam)) = Ty.wait_pair(env, Sigma_h, tv) { env.push_fact(Layer.LSigma(vv, A, fam)) }
-		else if let Stem((A, fam)) = Ty.wait_pair(env, Pi_h, tv)    { env.push_fact(Layer.LPi(vv, A, fam)) }
-		else if let Stem(k)        = Ty.univ_level(env, tv)         { env.push_fact(Layer.LUniv(vv, k)) }
+		else if let Stem((A, fam)) = Ty.wait_pair(env, Pi_h, tv)    { protect_sym(env.push_fact(Layer.LPi(vv, A, fam)), vv) }
+		else if let Stem(k)        = Ty.univ_level(env, tv)         { protect_sym(env.push_fact(Layer.LUniv(vv, k)), vv) }
 		else if let Stem((A, B))   = Ty.wait_pair(env, W_h, tv)     { env.push_fact(Layer.LW(vv, A, B)) }
 		else if (Ty.is_pred(tv)) {
 			if (v_k_shaped(tv) && v_right(tv) == v_false) { env.with_pruned(true) }
@@ -163,7 +208,7 @@ impl Ty {
 	assume_verified := {env, T_v, val_v} => Ty.assume_val(env, v_conc(T_v), v_conc(val_v))
 }
 
-// --- 4. Shared Helpers & The 5 Composable Handler Steps (`Ops`) ---
+// --- 4. Shared Helpers & Composable Handler Steps (`Ops`) ---
 impl Ops {
 	hyp_branch := {go, ctx, goal, pf_br, env0, steps, m0} =>
 		match m_steps_env(env0, true, steps, m0) {
@@ -242,6 +287,23 @@ impl Ops {
 								is_fork(k) &&
 								Ops.hyp_branch(go, ctx, goal, k.fst, learn_stuck(ctx.env, q, w), steps, m_deliver_inv(tl, tv_br)) &&
 								Ops.hyp_branch(go, ctx, goal, k.snd, ctx.env, steps, m_deliver_inv(tl, fv_br))
+							} else if (is_wait_of(sigma_then_h, sf)) {
+								let sd := Ty.wait_dat(ctx.env, sf)
+								if (v_is_fork(sd) && v_is_fork(v_right(sd))) {
+									let vv := v_right(sd)
+									let t_m := Mach.MRun(v_left(sd), v_left(vv), cons(MFrame.FTo(v_right(vv)), tl))
+									if (is_nil(tl)) {
+										Ops.hyp_branch(go, ctx, goal, k, learn_stuck(ctx.env, q, w), steps, t_m)
+									} else if let Fork(hd2, tl2) = tl {
+										if let MFrame.FRes(sf2) = hd2 {
+											if let Stem((_tv2, fv2)) = decode_branch_fn(sf2) {
+												is_fork(k) &&
+												Ops.hyp_branch(go, ctx, goal, k.fst, learn_stuck(ctx.env, q, w), steps, t_m) &&
+												Ops.hyp_branch(go, ctx, goal, k.snd, ctx.env, steps, m_deliver_inv(tl2, fv2))
+											} else { false }
+										} else { false }
+									} else { false }
+								} else { false }
 							} else { false }
 						} else { false },
 						_ => false,
@@ -416,6 +478,64 @@ impl Ops {
 			_ => false,
 		}
 	}
+
+	/// An ordinary Pi fact for the actual delayed call, with domain Sigma(A, y => Eq(y, x)).
+	tree_ih := {env, A, fam, fn, x} => {
+		let dom := v_seal(Sigma_h, v_fork(A, v_seal(eq_with, x)))
+		let thunk := {f} => v_fork(v_stem(v_fork(v_leaf, f)), v_fork(v_leaf, x))
+		env.push_fact(Layer.LPi(thunk(fn), dom, thunk(fam)))
+	}
+
+	/// Bind the parent before refining its shape so StepHyp can invert a predicate on it.
+	tree_cases := {ctx, A, fam, fn} => {
+		let u := ctx.next
+		let env := Ty.assume(ctx.env, A, u)
+		let n := succ(u)
+		let l := v_sym(n)
+		let r := v_sym(succ(n))
+		let left := Ops.tree_ih(env, A, fam, fn, l)
+		let both := Ops.tree_ih(left, A, fam, fn, r)
+		let branch := {e, fresh, x} => pair(Ctx.new(e.push_subst(u, x), fresh),
+			Goal.new(Mach.MRun(fam, x, nil), Mach.MRun(fn, x, nil)))
+		(branch(env, n, v_leaf), branch(left, succ(n), v_stem(l)), branch(both, succ(succ(n)), v_fork(l, r)))
+	}
+
+	tree_rec_step := {go, frame} => {
+		let (ctx, goal, op, k) := frame
+		if let TreeRecOp.Check(steps) = op {
+			if let Stem((tv, fn)) = eval_goal(ctx.env, goal, steps) {
+				if let Stem((A, fam)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
+					is_wait_of(tree_rec_h, fn) && is_fork(k) && is_fork(k.snd) && {
+						let (l, s, f) := Ops.tree_cases(ctx, A, fam, fn)
+						not(is_opaque_sym(Ctx.env(l.fst), ctx.next)) &&
+						go(Req.new(l.fst, l.snd, k.fst)) && go(Req.new(s.fst, s.snd, k.snd.fst)) &&
+						go(Req.new(f.fst, f.snd, k.snd.snd))
+					}
+				} else { false }
+			} else { false }
+		} else { false }
+	}
+
+	w_step_goal := {A, B, fam, step} => {
+		let data := v_fork(v_seal(W_h, v_fork(A, B)), fam)
+		let at_shape := v_fork(v_stem(v_seal(w_at_shape, data)), B)
+		let ty := v_seal(Pi_h, v_fork(A, at_shape))
+		Goal.new(Mach.MDone(ty), Mach.MDone(step))
+	}
+
+	w_rec_step := {go, frame} => {
+		let (ctx, goal, op, k) := frame
+		if let WRecOp.Check(steps) = op {
+			if let Stem((tv, fn)) = eval_goal(ctx.env, goal, steps) {
+				if let Stem((W_ty, fam)) = Ty.wait_pair(ctx.env, Pi_h, tv) {
+					if let Stem((A, B)) = Ty.wait_pair(ctx.env, W_h, Env.resolve(ctx.env, W_ty)) {
+						is_wait_of(w_rec_h, fn) &&
+						go(Req.new(ctx, Ops.w_step_goal(A, B, fam, Ty.wait_dat(ctx.env, fn)), k))
+					} else { false }
+				} else { false }
+			} else { false }
+		} else { false }
+	}
 }
 
 // --- 5. Handler stacks and the interpreter. Only disjoint prisms commute. ---
@@ -424,6 +544,9 @@ proj_pi   := Prism.proj(Enum.prism(PiOp.schema,   ProofOp.schema))
 proj_univ := Prism.proj(Enum.prism(UnivOp.schema, ProofOp.schema))
 proj_ind  := Prism.proj(Enum.prism(IndOp.schema,  ProofOp.schema))
 proj_w    := Prism.proj(Enum.prism(WOp.schema,    ProofOp.schema))
+
+proj_tree_rec := Prism.proj(Enum.prism(TreeRecOp.schema, ProofOp.schema))
+proj_w_rec := Prism.proj(Enum.prism(WRecOp.schema, ProofOp.schema))
 
 handle_prism := {proj, step, h} => {go, frame} =>
 	if let Stem(local_op) = proj(Frame.op(frame)) { step(go, Frame.with_op(frame, local_op)) }
@@ -436,11 +559,18 @@ h_ind   := {h, go, frame} => handle_prism(proj_ind,  Ops.ind_step,  h, go, frame
 h_w     := {h, go, frame} => handle_prism(proj_w, {g, f} => Ops.w_step(g, true, f), h, go, frame)
 h_w_data := {h, go, frame} => handle_prism(proj_w, {g, f} => Ops.w_step(g, false, f), h, go, frame)
 
+h_tree_rec := {h, go, frame} => handle_prism(proj_tree_rec, Ops.tree_rec_step, h, go, frame)
+h_w_rec := {h, go, frame} => handle_prism(proj_w_rec, Ops.w_rec_step, h, go, frame)
+
 H_PURE := h_pure(h_fail)
 H_BASE := h_pure(h_pi(h_univ(h_fail)))
 H_IND  := h_pure(h_pi(h_univ(h_ind(h_fail))))
-H_ELIM := h_pure(h_pi(h_univ(h_w_data(h_fail))))
+H_DATA := h_pure(h_pi(h_univ(h_w_data(h_fail))))
+H_ELIM := h_pure(h_pi(h_univ(h_w_data(h_tree_rec(h_w_rec(h_fail))))))
 H_FULL := h_pure(h_pi(h_univ(h_ind(h_w(h_fail)))))
+
+H_FIX := H_FULL
+H_HYBRID := h_pure(h_pi(h_univ(h_ind(h_w(h_tree_rec(h_w_rec(h_fail)))))))
 
 /// Full W includes W data. Give it precedence in either row order.
 rec stack_caps := {row} =>
@@ -452,6 +582,8 @@ rec stack_caps := {row} =>
 			else if (cap == Cap.Ind) { h_ind(stack_caps(rest)) }
 			else if (cap == Cap.W) { h_w(stack_caps(rest)) }
 			else if (cap == Cap.WData && not(row_has(rest, Cap.W))) { h_w_data(stack_caps(rest)) }
+			else if (cap == Cap.TreeRec) { h_tree_rec(stack_caps(rest)) }
+			else if (cap == Cap.WRec) { h_w_rec(stack_caps(rest)) }
 			else { stack_caps(rest) },
 		_ => h_fail,
 	}
@@ -513,13 +645,19 @@ rec row_subset := {row, allowed} =>
 		_ => false,
 	}
 
-/// Use the same five disjoint prisms as stack_of_row. No user handler is executable here.
+/// Use the same disjoint prisms as stack_of_row. No user handler is executable here.
 module_handler := {row, go, frame} => {
 	let op := Frame.op(frame)
 	if (row == ROW_FULL) { H_FULL(go, frame) }
 	else if let Stem(wop) = proj_w(op) {
 		let raw_w := row_has(row, Cap.W)
 		(raw_w || row_has(row, Cap.WData)) && Ops.w_step(go, raw_w, Frame.with_op(frame, wop))
+	}
+	else if let Stem(top) = proj_tree_rec(op) {
+		row_has(row, Cap.TreeRec) && Ops.tree_rec_step(go, Frame.with_op(frame, top))
+	}
+	else if let Stem(rop) = proj_w_rec(op) {
+		row_has(row, Cap.WRec) && Ops.w_rec_step(go, Frame.with_op(frame, rop))
 	}
 	else if ((is_stem(proj_pi(op)) && not(row_has(row, Cap.Pi))) ||
 		(is_stem(proj_univ(op)) && not(row_has(row, Cap.Univ))) ||
@@ -549,7 +687,7 @@ rec import_entries := {idxs, entries, env} =>
 /// Curry this state first so every import calls the same closed function on dep.
 rec mod_walk := {state, node} =>
 	if (is_leaf(state)) {
-		is_fork(node) && row_subset(node.fst, ROW_FULL) && mod_walk(t(node.fst), node.snd)
+		is_fork(node) && row_subset(node.fst, ROW_HYBRID) && mod_walk(t(node.fst), node.snd)
 	}
 	else if let Stem(row) = state {
 		is_fork(node) && is_fork(node.snd) &&

@@ -87,6 +87,24 @@ w_succ := {n} => sup(true, {_u} => n)
 test is_eff_op(WNat(w_zero)) = true
 test TyOp.is_in_w(eff_op_val(WNat(w_zero))) = true
 
+// `Sigma` / `Pair` sequences nested `TyOp` obligations via `eff_bind`!
+pair_eff_1 := Pair(Fn(Bool, Bool), Nat)(pair(not, 3))
+test is_eff_op(pair_eff_1) = true
+test TyOp.is_forall(eff_op_val(pair_eff_1)) = true
+test eff_op_k(pair_eff_1)(true) = true
+test eff_op_k(pair_eff_1)(false) = false
+pair_eff_bad_snd := Pair(Fn(Bool, Bool), Nat)(pair(not, false))
+test eff_op_k(pair_eff_bad_snd)(true) = false
+pair_eff_both := Pair(Fn(Bool, Bool), WNat)(pair(not, w_zero))
+test TyOp.is_forall(eff_op_val(pair_eff_both)) = true
+test TyOp.is_in_w(eff_op_val(eff_op_k(pair_eff_both)(true))) = true
+test eff_op_k(pair_eff_both)(false) = false
+test TyOp.is_in_w(eff_op_val(Pair(Nat, WNat)(pair(3, w_zero)))) = true
+test Pair(Nat, WNat)(pair(false, w_zero)) = false
+dep_sigma_eff := Sigma(Fn(Bool, Bool), {f} => Eq(f(true), false))(pair(not, t))
+test TyOp.is_forall(eff_op_val(dep_sigma_eff)) = true
+test eff_op_k(dep_sigma_eff)(true) = true
+
 // ---- 2. SymMachine Direct Identity Rule ----
 
 test m_steps_env(empty_env, false, 16, Mach.MRun(v_conc(id_comb), v_sym(7), nil)) = Mach.MDone(v_sym(7))
@@ -613,7 +631,7 @@ let with_type := Ty.assume(with_nat, v_conc(Type_0), 2)
 test Env.has_abs(Ty.assume(with_type, v_sym(2), 3), 3, 2) = true
 
 let raw_w := [Cap.Pi, Cap.Univ, Cap.W]
-let w_dep := Mod.new(ROW_ELIM, [], [pair(t, pair(WNat, w_zero))], [pf_w_zero])
+let w_dep := Mod.new(ROW_DATA, [], [pair(t, pair(WNat, w_zero))], [pf_w_zero])
 test check_mod(Mod.new(raw_w, [pair(w_dep, [0])], [], [])) = true
 test check_mod(Mod.new(ROW_BASE, [pair(w_dep, [0])], [], [])) = false
 test check_mod(Mod.new(cons(Cap.W, ROW_ELIM), [], [pair(t, pair(Fn(WNat, Nat), w_to_nat))], [pf_w_to_nat])) = true

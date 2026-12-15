@@ -121,6 +121,13 @@ test original.copy = copy
     write("caller.disp", good + "bad : Empty := t\n")
     run("--verify", "caller.disp", code=1, error="kernel verification failed: bad")
 
+    # Reading the raw artifact first must not discharge the checked import.
+    write("dual.disp", "raw impossible : Empty := t\n")
+    write("reimport.disp", 'let early := use raw "dual.disp"\ntest early.impossible = t\n')
+    run("test", "--verify", "reimport.disp")
+    write("reimport.disp", 'let early := use raw "dual.disp"\nopen use "dual.disp"\n')
+    run("--verify", "reimport.disp", code=1, error="kernel verification failed: impossible")
+
     write("base.disp", '''open use raw "lib/guards.disp"
 guard(fn_equiv_guard(Nat)) rec copy : Nat -> Nat := {n} =>
     if (is_zero(n)) { zero } else { succ(copy(nat_pred(n))) }
@@ -132,6 +139,22 @@ let rec same := {n} => if (is_zero(n)) { qed } else { same(nat_pred(n)) }
 copy := { new := candidate; proof := same }
 ''')
         run("--verify", "replace.disp", **expected)
+
+    write("fold.disp", '''open use raw "lib/guards.disp"
+let elab_settings := cons(pair("seed_row", ROW_ELIM), elab_settings)
+guard(fn_equiv_guard(Nat)) copy : Nat -> Nat :=
+    tree_rec(0, t, {_l, r, _il, ir} => succ(ir(pair(r, qed))))
+''')
+    for row, body in [("ROW_ELIM", "n"), ("ROW_FULL", "n"), ("ROW_ELIM", "succ(n)")]:
+        write("guarded.disp", '''open use "fold.disp"
+let elab_settings := cons(pair("seed_row", ''' + row + '''), elab_settings)
+let candidate : Nat -> Nat := {n} => ''' + body + '''
+let same := tree_rec(qed, t, {_l, r, _il, ir} => ir(pair(r, qed)))
+copy := { new := candidate; proof := same }
+test copy(3) = 3
+''')
+        expected = {} if row == "ROW_ELIM" and body == "n" else dict(code=1, error="rejected by its guard")
+        run("test", "--verify", "guarded.disp", **expected)
 
 
 def exercise(compiler, tmp):

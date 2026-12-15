@@ -1,0 +1,68 @@
+open use raw "primitives.disp"
+open use raw "store_flat.disp"
+open use raw "store_buckets.disp"
+open use raw "sym_machine.disp"
+open use "kernel.disp"
+open use raw "../lib/theories/auto.disp"
+
+let Checked := use "sym_machine.disp"
+test Checked.empty_env = empty_env
+test Checked.Env(Env.push_subst(empty_env, 0, v_leaf)) = true
+test Checked.Env(t) = false
+test Checked.resolve_head = resolve_head
+
+let Flat := use raw "sym_machine.disp" { Store := FlatStore }
+let K := use "kernel.disp" { Store := FlatStore }
+test Flat.empty_env = pair(false, t)
+test empty_env = (false, t, t, t, t, t)
+
+// Prove the record equations with arbitrary previous logs. A tag projection
+// selects the new head or passes through its already-projected suffix.
+let prove := b_check_row(ROW_BASE, 4, 512)
+let insert := {xs, tag, k, v} => Env.push_fact((false, t, t, t, t, xs), (tag, k, v))
+let project := {tag, log, tail} => if (log.fst.fst == tag) { pair(log.fst.snd, tail) } else { tail }
+test prove(Eq(Env.facts(empty_env), nil), t) = true
+test prove({xs : Tree, tag : Tree, k : Tree, v : Tree} ->
+	Eq(Env.facts(insert(xs, tag, k, v)), pair((tag, k, v), xs)), {_, _, _, _} => t) = true
+test prove({xs : Tree, tag : Tree, k : Tree, v : Tree, rest : Tree} ->
+	Eq(project(tag, Env.facts(insert(xs, tag, k, v)), rest), pair(pair(k, v), rest)), {_, _, _, _, _} => t) = true
+test prove({xs : Tree, tag : Tree, other : Tree, rest : Tree} ->
+	Eq(project(tag, Env.facts(insert(xs, other, t, t)), rest),
+		if (tag == other) { pair(pair(t, t), rest) } else { rest }), {_, _, _, _} => t) = true
+test prove({xs : Tree, tag : Tree, k : Tree, v : Tree} ->
+	Eq(env_lookup_tagged(Env.facts(insert(xs, tag, k, v)), tag, k), t(v)), {_, _, _, _} => t) = true
+
+// Each equation checks the changed view and every untouched view at once.
+let state := {s, m, p, e, f} => (false, s, m, p, e, f)
+let routed := {push, expect} => prove(
+	{s : Tree, m : Tree, p : Tree, e : Tree, f : Tree, k : Tree, v : Tree} ->
+	Eq(push(state(s, m, p, e, f), k, v), expect(s, m, p, e, f, k, v)), {_, _, _, _, _, _, _} => t)
+test routed(Env.push_subst, {s, m, p, e, f, k, v} =>
+	state(pair(Layer.LSubst(k, v), s), m, p, e, f)) = true
+test routed(Env.push_memo, {s, m, p, e, f, k, v} =>
+	state(s, pair(Layer.LMemo(k, v), m), p, e, f)) = true
+test routed(Env.push_pred, {s, m, p, e, f, k, v} =>
+	state(s, m, pair(Layer.LPred(k, v), p), e, f)) = true
+test routed(Env.push_eq, {s, m, p, e, f, k, v} =>
+	state(s, m, p, pair(Layer.LEq(k, v), e), f)) = true
+test routed({e, k, v} => Env.push_fact(e, Layer.LPi(k, v, v)), {s, m, p, e, f, k, v} =>
+	state(s, m, p, e, pair(Layer.LPi(k, v, v), f))) = true
+
+let fold := tree_rec(0, {c, ih} => succ(ih(pair(c, t))), {_l, r, _il, ir} => succ(ir(pair(r, t))))
+let entries := [(t, Tree -> Nat, fold)]
+let proofs := stem_child(auto_cert_module_row(ROW_ELIM, 6, 2048, entries))
+test K.check_mod((ROW_ELIM, [], entries, proofs)) = true
+test K.check_mod((ROW_FIX, [], entries, proofs)) = false
+
+let log := [(ENV_PI, 0, 1), (ENV_UNIV, 0, 2), (ENV_PI, 0, 3)]
+test env_lookup_tagged(log, ENV_PI, 0) = t(1)
+test env_has_pair(log, ENV_PI, 0, 3) = true
+test env_has_pair(log, ENV_PI, 0, 2) = false
+test env_lookup_tagged(log, ENV_PI, 1) = t
+
+// A newer recursive call hides old descent evidence only for that function.
+let edge := Layer.LWSub(1, 0, v_leaf)
+let guard_f := Layer.LWRec(v_leaf, t, t)
+test env_w_desc([guard_f, edge], v_leaf, v_leaf, 1, 0) = false
+test env_w_desc([edge, guard_f], v_leaf, v_leaf, 1, 0) = true
+test env_w_desc([guard_f, edge], v_false, v_leaf, 1, 0) = true

@@ -2,6 +2,8 @@ open use "../surface.disp"
 open use raw "state.disp"
 open use raw "frontend.disp"
 open use raw "loader.disp"
+open use raw "rows.disp"
+open use raw "../guards.disp"
 
 let verify := {settings, batch} =>
 	cli_verify_batch(batch, mk_front_state([settings])).fst
@@ -42,7 +44,9 @@ let link := {row, ids} => {
 }
 test link(ROW_FULL, [0]).snd.snd.fst = [pair(cert, [0])]
 test link(ROW_FULL, [1]).fst = "Err"
-test link(ROW_BASE, [0]).fst = "Err"
+// Pure `3 : Nat` narrows on demand from ROW_FULL to ROW_PURE so ROW_BASE can import it.
+test link(ROW_BASE, [0]).fst = "Ok"
+test link(ROW_BASE, [0]).snd.snd.fst.head.fst.fst = ROW_PURE
 
 // Private, unrelated and referenced bindings can all share the very same tree.
 let cfg := mk_front_config(false, [], false, [], [])
@@ -73,3 +77,46 @@ let elim_settings := configured(cons(pair("seed_handler_stack", H_ELIM), elab_se
 let elim_cert := cli_verify_batch(ok, mk_front_state([elim_settings])).snd
 test elim_cert.fst = ROW_ELIM
 test check_mod(elim_cert) = true
+
+// Only a standalone request with no settings field uses the historical default.
+let eq_guard := fn_equiv_guard(Nat)(t({n} => n))
+let proposal := t({ new := {n} => n; proof := {_n} => qed })
+let guarded := {settings} => eq_guard({ value := proposal; guard := t; settings := settings }).fst
+test eq_guard({ value := proposal; guard := t }).fst = "Ok"
+test guarded(t(elab_settings)) = "Ok"
+test guarded(t) = "Err"
+test guarded(t(forged_stack)) = "Err"
+test guarded(t([pair("seed_handler_stack", H_PURE)])) = "Err"
+
+// Per-claim row narrowing: a ROW_FULL module exports ROW_PURE / ROW_BASE / ROW_IND claims
+// independently so weaker importers can reuse pure/base claims while induction stays blocked.
+let rec copy_nat := {n} => if (is_zero(n)) { zero } else { succ(copy_nat(nat_pred(n))) }
+let mixed_batch := [
+	pair("three", pair(3, Nat)),
+	pair("id_nat", pair({n} => n, Fn(Nat, Nat))),
+	pair("copy_nat", pair(copy_nat, Fn(Nat, Nat)))
+]
+let mixed_cert := cli_verify_batch(mixed_batch, mk_front_state([configured(elab_settings)])).snd
+test mixed_cert.fst = ROW_FULL
+let narrowed_three := narrow_claim_cert(mixed_cert, [0])
+let narrowed_id := narrow_claim_cert(mixed_cert, [1])
+let narrowed_copy := narrow_claim_cert(mixed_cert, [2])
+test narrowed_three.fst.fst = ROW_PURE
+test narrowed_id.fst.fst = [Cap.Pi]
+test row_has(narrowed_copy.fst.fst, Cap.Ind) = true
+test check_mod((ROW_PURE, [narrowed_three], [], [])) = true
+test check_mod((ROW_BASE, [narrowed_id], [], [])) = true
+test check_mod((ROW_ELIM, [narrowed_id], [], [])) = true
+test check_mod((ROW_ELIM, [narrowed_copy], [], [])) = false
+test check_mod((ROW_BASE, [narrowed_copy], [], [])) = false
+// Fast path leaves already-compatible edges untouched; weaker importers narrow on demand.
+test narrow_edges_for_row(ROW_FULL, [pair(mixed_cert, [0, 1])]) = [pair(mixed_cert, [0, 1])]
+let link_mixed := {row, ids} => {
+	let es := configured(cons(pair("seed_row", row), elab_settings))
+	let fs := front_start_items(mk_front_config(false, [], false, [], []), [])
+	cli_verify_batch(ok, fs_set(fs_set(fs, 0, es), 21, [pair(mixed_cert, ids)]))
+}
+test link_mixed(ROW_ELIM, [1]).fst = "Ok"
+test link_mixed(ROW_ELIM, [2]).fst = "Err"
+test link_mixed(ROW_BASE, [1]).fst = "Ok"
+test link_mixed(ROW_BASE, [2]).fst = "Err"
