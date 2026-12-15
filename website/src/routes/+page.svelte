@@ -1,17 +1,16 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, onMount } from "svelte";
+  import type { PageProps } from "./$types";
   import { base } from "$app/paths";
   import TreeRules from "$lib/components/TreeRules.svelte";
   import SyntaxCarousel from "$lib/components/SyntaxCarousel.svelte";
   import WheelPicker, {
     type WheelChipItem,
   } from "$lib/components/WheelPicker.svelte";
-  import {
-    HOMEPAGE_PRESETS,
-    type HomepagePresetId,
-    type PerfAnnotMode,
-  } from "$lib/disp/homepage-presets";
-  import { encodeShared } from "$lib/disp/share";
+  import type { HomepagePresetId, PerfAnnotMode } from "$lib/disp/homepage-presets";
+  import { disp } from "$lib/disp/client.svelte";
+  import type { RunOutcome } from "$lib/disp/protocol";
+  import Elapsed from "$lib/components/Elapsed.svelte";
   import { SYNTAX_VIEW_ORDER, tokenizeViewLine, type SyntaxViewId } from "$lib/editor/syntax-view";
   import {
     createContinuousMorphOverlay,
@@ -22,21 +21,29 @@
   } from "$lib/editor/view-morph";
 
   const REPO = "https://github.com/libdither/disp";
-  const CLONE_CMD = `git clone ${REPO} && cd disp && bin/disp test core/kernel.test.disp`;
+  const CLONE_CMD = [
+    `git clone ${REPO}`,
+    "cd disp",
+    "bin/disp test --profile core/kernel.test.disp",
+    "bin/disp run examples/hello.disp",
+  ].join("\n");
 
-  let activePresetId = $state<HomepagePresetId>("types-effects");
+  let { data }: PageProps = $props();
+  let activePresetId = $state<HomepagePresetId>("first-program");
+  let broken = $state(false);
   let activeSyntax = $state<SyntaxViewId>("disp");
   let perfMode = $state<PerfAnnotMode>("opt");
 
-  const presetItems: readonly WheelChipItem<HomepagePresetId>[] =
-    HOMEPAGE_PRESETS.map((p) => ({
+  const presetItems: readonly WheelChipItem<HomepagePresetId>[] = $derived(
+    data.presets.map((p) => ({
       id: p.id,
       label: p.label,
       summary: p.summary,
-    }));
+    })),
+  );
 
   const activePreset = $derived(
-    HOMEPAGE_PRESETS.find((p) => p.id === activePresetId) ?? HOMEPAGE_PRESETS[0],
+    broken ? data.broken : data.presets.find((p) => p.id === activePresetId) ?? data.presets[0],
   );
   const activeText = $derived(activePreset.views[activeSyntax]);
   const activeLines = $derived(activeText.split("\n"));
@@ -49,27 +56,65 @@
     perfMode === "off"
       ? []
       : Object.entries(activePreset.perf[perfMode]).map(
-          ([k, v]) => [Number(k), v] as const,
+          ([k, v]) => [activePreset.lineNumbers[activeSyntax][Number(k) + 1] - 1, v] as const,
         ),
   );
 
-  let shareHash = $state("");
+  const shareHash = $derived(`#${activePreset.hash}`);
   const playgroundHref = $derived(
     `${base}/playground/?syntax=${activeSyntax}&verify=1` +
     (activePreset.exampleId ? `&example=${activePreset.exampleId}` : shareHash)
   );
-  $effect(() => {
-    const preset = activePreset;
-    shareHash = "";
-    if (preset.exampleId) return;
-    let cancelled = false;
-    void encodeShared(preset.views.disp).then((hash) => {
-      if (!cancelled) shareHash = `#${hash}`;
-    });
-    return () => {
-      cancelled = true;
-    };
-  });
+
+  let ready = $state(false);
+  let running = $state(false);
+  let result = $state.raw<RunOutcome | null>(null);
+  let examplePassed = $state(false);
+  let failure = $state("");
+  let runId = 0;
+  const caught = $derived(broken && examplePassed && result?.typeErrors?.some((e) => e.name === "sneaky"));
+  onMount(() => { ready = true; });
+
+  function clearRun() {
+    runId++;
+    if (running) disp.interrupt();
+    running = false;
+    result = null;
+    examplePassed = false;
+    failure = "";
+  }
+
+  async function run() {
+    if (running) return;
+    clearRun();
+    const id = runId;
+    const source = activePreset.views.disp;
+    running = true;
+    try {
+      // A rejected module has no test results. Run the counterexample's test first.
+      if (broken) {
+        const unit = await disp.run(source, { verifyTypes: false });
+        if (id !== runId) return;
+        if (!unit.ok || !unit.tests.length) {
+          failure = unit.error ?? "The example test did not pass.";
+          return;
+        }
+        examplePassed = true;
+      }
+      const out = await disp.run(source, { verifyTypes: true });
+      if (id === runId) result = out;
+    } catch (e) {
+      if (id === runId) failure = e instanceof Error ? e.message : String(e);
+    } finally {
+      if (id === runId) running = false;
+    }
+  }
+
+  function toggleBroken() {
+    stopMorph();
+    broken = !broken;
+    void run();
+  }
 
   // ---- Real Playground `view-morph.ts` wiring for 60fps continuous scrubbing ----
   let codeStageEl: HTMLDivElement | undefined = $state();
@@ -153,20 +198,20 @@
   }
 
   function handlePresetSelect(id: HomepagePresetId) {
+    if (id === activePresetId) return;
+    clearRun();
     stopMorph();
+    broken = false;
     activePresetId = id;
   }
 
   function handlePresetScrub(g: number) {
     const idx = Math.max(
       0,
-      Math.min(HOMEPAGE_PRESETS.length - 1, Math.round(g)),
+      Math.min(data.presets.length - 1, Math.round(g)),
     );
-    const id = HOMEPAGE_PRESETS[idx]?.id;
-    if (id && id !== activePresetId) {
-      stopMorph();
-      activePresetId = id;
-    }
+    const id = data.presets[idx]?.id;
+    if (id) handlePresetSelect(id);
   }
 
   function cyclePerfMode() {
@@ -183,17 +228,22 @@
   );
 
   let copied = $state(false);
+  let copyFailed = $state(false);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   async function copyClone() {
+    copyFailed = false;
     try {
       await navigator.clipboard.writeText(CLONE_CMD);
       copied = true;
       clearTimeout(copiedTimer);
       copiedTimer = setTimeout(() => (copied = false), 1600);
-    } catch {}
+    } catch {
+      copyFailed = true;
+    }
   }
 
   onDestroy(() => {
+    if (running) clearRun();
     stopMorph();
     clearTimeout(copiedTimer);
   });
@@ -217,8 +267,9 @@
         </p>
       </div>
       <div class="hero-ctas">
-        <a class="cta-btn primary" href="{base}/learn/">Read the Docs</a>
-        <a class="cta-btn" href="{base}/playground/">Playground</a>
+        <a class="cta-btn primary" href={playgroundHref}>Playground</a>
+        <a class="cta-btn" href="{base}/learn/">Read the Docs</a>
+        <a class="start-link" href="#get-started">Get started ↓</a>
       </div>
     </div>
 
@@ -251,51 +302,6 @@
             </p>
           </section>
         </div>
-
-        <div class="clone-bar">
-          <span class="clone-dollar" aria-hidden="true">$</span>
-          <code>{CLONE_CMD}</code>
-          <button
-            type="button"
-            class="copybtn"
-            class:copied
-            onclick={copyClone}
-            aria-label="Copy the clone command"
-          >
-            {#if copied}
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path
-                  d="M3 8.5 L6.5 12 L13 4.5"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-            {:else}
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <rect
-                  x="5.5"
-                  y="5.5"
-                  width="8"
-                  height="8"
-                  rx="1.5"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.5"
-                />
-                <path
-                  d="M10.5 3.5 H4 A1.5 1.5 0 0 0 2.5 5 v6.5"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.5"
-                  stroke-linecap="round"
-                />
-              </svg>
-            {/if}
-          </button>
-        </div>
       </div>
 
       <!-- Borderless code directly on the page background -->
@@ -313,8 +319,20 @@
           />
         </div>
 
-        <div class="code-stage-wrap">
-          <div class="code-controls-overlay">
+        <div class="program-bar">
+          <div class="run-actions">
+            {#if running}
+              <button class="run stop" onclick={clearRun}>■ Stop</button>
+            {:else}
+              <button class="run" disabled={!ready} onclick={run}>▶ Run &amp; check</button>
+            {/if}
+            {#if activePresetId === "first-program"}
+              <button class="break" disabled={!ready || running} onclick={toggleBroken}>
+                {broken ? "Restore" : "Break it"}
+              </button>
+            {/if}
+          </div>
+          <div class="program-options">
             <WheelPicker
               value={activePresetId}
               items={presetItems}
@@ -327,6 +345,7 @@
               onSelect={handlePresetSelect}
             />
 
+            {#if activePresetId !== "first-program"}
             <button
               type="button"
               class="perf-icon-btn {perfMode}"
@@ -416,10 +435,14 @@
                 </svg>
               {/if}
             </button>
+            {/if}
           </div>
+        </div>
 
+        <div class="code-stage-wrap">
           <div
             class="code-stage"
+            class:annotated={activePerfEntries.length > 0}
             bind:this={codeStageEl}
             style="min-height: calc({presetMaxLines} * var(--line-h) + 10px);"
           >
@@ -452,7 +475,60 @@
             {/if}
           </div>
         </div>
+        <div class="check-result" role="status" class:success={result?.ok} class:caught class:error={failure || (result && !result.ok && !caught)}>
+          {#if running}
+            {disp.status !== "running" ? "Starting the compiler" : examplePassed ? "Test passed · checking types" : "Checking the program"} · <Elapsed />
+          {:else if failure}
+            {failure}
+          {:else if caught}
+            <strong>Test passed · Type check failed</strong>
+            <p>The test only calls <code>sneaky(true)</code>. The checker also considers <code>false</code>. The function returns it unchanged, which breaks the promise to return a natural number.</p>
+          {:else if result?.ok}
+            <strong>✓ {result.tests.length}/{result.tests.length} tests passed{result.typeChecked ? " · Types verified" : ""}</strong>
+            {#if activePresetId === "first-program"}<p>Try “Break it” to see a test pass even when the type is wrong.</p>{/if}
+          {:else if result}
+            {result.error ?? "A test failed. Open the program in Playground for details."}
+          {:else if broken}
+            Run the broken version to check its type, or restore the working program.
+          {:else if activePresetId === "first-program"}
+            <strong>What can a test miss?</strong>
+            <p>Run the tests, then try “Break it”. The checker considers both possible inputs, even when the test covers only one.</p>
+          {:else}
+            {activePreset.summary}
+          {/if}
+        </div>
+        {#if activeText.includes("@disp")}
+          <p class="syntax-note">Blocks marked <code>@disp</code> keep their original Disp syntax in this view.</p>
+        {/if}
       </div>
+    </div>
+  </div>
+</section>
+
+<section class="container getting-started" id="get-started" aria-labelledby="start-title">
+  <h2 id="start-title">Get started</h2>
+  <div class="hero-grid">
+    <div class="pillar">
+      <h3>In your browser</h3>
+      <p>
+        <a href={playgroundHref}>Open this program in Playground</a> to edit and run it
+        without installing anything. For a guided walkthrough,
+        <a href="{base}/learn/#first-program">start with the first lesson</a>.
+      </p>
+    </div>
+    <div class="pillar">
+      <h3>On Linux x86-64</h3>
+      <p>
+        Install Git, Bash, Cargo, Rust, GNU coreutils, findutils and <code>flock</code>.
+        The first run builds the compiler and can take a few minutes. Later runs reuse it.
+      </p>
+      <div class="clone-bar">
+        <code>{CLONE_CMD}</code>
+        <button type="button" class:copied onclick={copyClone} aria-label="Copy setup commands">
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      {#if copyFailed}<p role="status">Select the commands above to copy them manually.</p>{/if}
     </div>
   </div>
 </section>
@@ -489,6 +565,7 @@
   .hero {
     position: relative;
     overflow: clip;
+    min-height: 100svh;
     margin-top: calc(-1 * var(--nav-h));
     padding: calc(clamp(2.25rem, 6vh, 4rem) + var(--nav-h)) 0 3.25rem;
   }
@@ -526,7 +603,8 @@
     margin-bottom: 22px;
   }
   .hero-title-group {
-    max-width: 680px;
+    max-width: 660px;
+    flex: 1 1 32rem;
   }
   h1 {
     font-family: var(--font-display);
@@ -559,7 +637,13 @@
     font-weight: 600;
   }
 
+  .start-link {
+    align-self: center;
+    font-size: 0.9rem;
+    padding-inline: 0.5rem;
+  }
   .hero-ctas {
+    align-items: center;
     display: flex;
     gap: 8px;
     flex-wrap: wrap;
@@ -623,7 +707,8 @@
     flex-direction: column;
     gap: 24px;
   }
-  .pillar h2 {
+  .pillar h2,
+  .pillar h3 {
     font-family: var(--font-display);
     font-size: 1.18rem;
     font-weight: 600;
@@ -638,60 +723,99 @@
     color: var(--fg-muted);
   }
 
+  .getting-started {
+    border-top: 1px solid var(--border);
+    padding-block: 2.5rem;
+    scroll-margin-top: var(--nav-h);
+  }
+  .getting-started h2 {
+    font: 600 2rem/1.2 var(--font-display);
+    margin: 0 0 1.5rem;
+  }
   .clone-bar {
-    margin-top: 24px;
+    margin-top: 1rem;
     display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 6px 6px 10px;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.9rem;
     border-radius: 7px;
     background: var(--bg-panel);
     border: 1px solid var(--border);
-    font-family: var(--font-mono);
-    font-size: 0.65rem;
-    color: var(--fg-muted);
-    max-width: 100%;
-  }
-  .clone-dollar {
-    color: var(--g1);
-    user-select: none;
-    flex-shrink: 0;
   }
   .clone-bar code {
-    white-space: normal;
+    white-space: pre-wrap;
     overflow-wrap: anywhere;
-    text-wrap: balance;
-    color: var(--fg);
-    flex: 1 1 auto;
+    flex: 1;
     min-width: 0;
     background: none;
+    border: none;
     padding: 0;
+    font: 0.8rem/1.8 var(--font-mono);
   }
-  .copybtn {
-    flex-shrink: 0;
-    display: inline-flex;
+  .program-bar, .run-actions, .program-options {
+    display: flex;
     align-items: center;
-    justify-content: center;
-    width: 26px;
-    height: 26px;
-    border-radius: 5px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--fg-muted);
-    cursor: pointer;
-    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    gap: 0.5rem;
   }
-  .copybtn:hover {
-    background: var(--bg-panel-hover);
+  .program-bar {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    margin-bottom: 0.85rem;
+    z-index: 30;
+  }
+  .run-actions button, .clone-bar button {
+    font: 550 0.83rem/1.35 var(--font-body);
+    padding: 0.45rem 0.75rem;
+    border-radius: 6px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border-strong);
     color: var(--fg);
-    border-color: var(--border);
+    cursor: pointer;
   }
-  .copybtn.copied {
-    color: var(--ok);
+  .run-actions button:hover, .clone-bar button:hover { border-color: var(--accent); }
+  .run-actions .run {
+    color: var(--bg);
+    background: var(--fg);
+    border-color: var(--fg);
   }
-  .copybtn svg {
-    width: 14px;
-    height: 14px;
+  .run-actions .stop { background: var(--err); border-color: var(--err); }
+  .run-actions button:disabled { opacity: 0.65; cursor: default; }
+  .clone-bar .copied { color: var(--ok); }
+  .check-result {
+    border-left: 2px solid var(--border-strong);
+    margin-top: 0.9rem;
+    padding-left: 0.9rem;
+    color: var(--fg);
+    font-size: 0.93rem;
+    line-height: 1.5;
+  }
+  .check-result p, .syntax-note {
+    margin: 0.25rem 0 0;
+    font-size: 0.88rem;
+    color: var(--fg-muted);
+  }
+  .syntax-note { margin-top: 0.8rem; }
+  .check-result.success { border-color: var(--ok); }
+  .check-result.caught { border-color: var(--warn); }
+  .check-result.error { border-color: var(--err); }
+  @media (max-width: 860px) {
+    .code-naked { grid-row: 1; }
+    .hero { padding-top: calc(var(--nav-h) + 1.5rem); }
+    .run-actions button, .clone-bar button { min-height: 40px; }
+    .carousel-row { order: -3; }
+    .program-bar { order: -2; }
+    .code-naked .check-result { order: -1; margin: 0 0 1rem; }
+  }
+  @media (max-width: 520px) {
+    .program-bar, .run-actions { gap: 0.3rem; }
+    .run-actions button { padding-inline: 0.45rem; font-size: 0.8rem; }
+    .program-options { max-width: 44%; }
+    .hero-ctas { gap: 0.5rem; }
+    .hero-ctas a { font-size: 0.81rem; padding-inline: 0.5rem; }
+    .start-link { padding-block: 0.55rem; }
+    .clone-bar { flex-direction: column; }
+    .clone-bar code { max-width: 100%; }
+    .clone-bar button { align-self: flex-end; }
   }
 
   /* ---- Borderless right column: code directly on background ---- */
@@ -711,18 +835,7 @@
 
   .code-stage-wrap {
     position: relative;
-  }
-
-  .code-controls-overlay {
-    position: absolute;
-    top: 0;
-    right: 0;
-    z-index: 30;
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 5px;
-    flex-wrap: nowrap;
+    overflow-x: auto;
   }
 
   .perf-icon-btn {
@@ -761,13 +874,13 @@
     outline-offset: 2px;
   }
 
-  @container (max-width: 530px) {
-    .code-stage-wrap { overflow-x: auto; }
-    .code-stage { width: max-content; min-width: 100%; padding-right: 9rem; }
-    .code-controls-overlay { position: sticky; left: 0; padding-bottom: 6px; }
-  }
-
+  .code-stage.annotated { padding-right: 9rem; }
+  .code-stage:not(.annotated) { width: 100%; }
+  .code-stage:not(.annotated) .code-lines { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .code-stage:not(.annotated) .cline { height: auto; }
   .code-stage {
+    width: max-content;
+    min-width: 100%;
     --line-h: calc(0.76rem * 1.58);
     position: relative;
     padding-block: 3px 4px;
