@@ -14,8 +14,8 @@ export function explainFailure(test: TestResult) {
   const mismatch = expected
     ? `Expected ${expected}${actual ? `, got ${actual}` : ', but the left side reduced to a different value'}.`
     : 'The two sides reduced to different values.'
-  const hint = /\bwhy\(/.test(title)
-    ? 'Check the type and the value passed to why.'
+  const hint = /\b(?:accepts|why)(?:_at)?\s*\(/.test(title)
+    ? 'Check the type and the value. Proof search can also run out of steps.'
     : boolean
       ? 'Check the condition and which branch it selects.'
       : 'Check the arguments on the left and the expected value on the right.'

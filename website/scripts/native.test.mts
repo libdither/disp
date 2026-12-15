@@ -21,6 +21,14 @@ test('the playground checks annotations and guards with the same imported surfac
   assert.match(frozen.error ?? '', /rejected by its guard/)
 })
 
+test('accepts checks function types and keeps old shared programs working', () => {
+  const out = run(['open use "../surface.disp"', 'test accepts(Nat -> Nat, succ) = true',
+    'test accepts_at = why_at', 'test accepts = why', 'test accepts(Nat, false) = true'].join('\n'))
+  assert.equal(out.error, undefined)
+  assert.deepEqual(out.tests.map(t => t.pass), [true, true, true, false])
+  assert.match(explainFailure(out.tests[3]).detail, /Check the type and the value/)
+})
+
 test('failures keep the original equation and format a leaf in the expected notation', () => {
   const out = run(['open use raw "../prelude.disp"', 'test not(\n  false\n) = false // wrong branch',
     'test 0 = 2', 'test "a=b" = "c"', 'test 2 = 0'].join('\n'))

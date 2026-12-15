@@ -149,7 +149,7 @@ raw rec exec_seq :: {code : List(Step), s : WState} -> Outcome :=>
 		let o := code.head(ws_tick(s))
 		if (is_leaf(o.tag)) { exec_seq(code.tail, o.state) } else { o }
 	}
-/// stage a concrete `List(Step)` into a direct continuation (eliminates `exec_seq` recursion during `why_at`)
+/// stage a concrete `List(Step)` into a direct continuation (eliminates `exec_seq` recursion during `accepts_at`)
 raw let rec stage_seq :: {code : List(Step)} -> WState -> Outcome :=>
 	if (code.is_nil) { next_o }
 	else {
@@ -179,7 +179,7 @@ raw let rec run_loop_staged :: {run_body : WState -> Outcome, s : WState} -> Out
 }
 
 // ---- Staged local/arg helpers (concrete slot index / arity unfolded once at `Wasm.load` time!)
-// Uses compact stem encoding (`t` = out-of-bounds, `t(v)` = found) for zero-allocation, zero-CPS `why_at`.
+// Uses compact stem encoding (`t` = out-of-bounds, `t(v)` = found) for zero-allocation, zero-CPS `accepts_at`.
 raw let rec stage_get_at :: {i : Nat} -> List(U64) -> Tree :=>
 	if (is_zero(i)) {
 		{ls} => if (ls.is_nil) { t } else { t(ls.head) }

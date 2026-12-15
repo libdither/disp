@@ -65,11 +65,8 @@ of a search procedure.
 ## What disp could steal
 
 - **Structured machine-readable verifier output as a first-class artifact.** disp's
-  `accepts(T, v)` returns a boolean while `why(T, v)` returns structured diagnostic
-  reasons and `refute_at(T, v, n)` finds concrete counterexamples. For any proposer
-  — neural or enumerative — the *counterexample* and the *reason* are the training
-  signal; standardizing Vow-style JSON repair output for external agents is still an
-  easy win for disp.
+  `accepts(T, v)` returns a boolean. A Vow-style report could tell an external
+  agent which obligation failed and provide a counterexample when available.
 - **"Single canonical way" as a synthesis-friendliness principle.** disp already
   has this property structurally (deterministic elaboration → same type, same
   tree, O(1) conversion) but has never stated it as a *search* advantage. It is
@@ -94,8 +91,7 @@ model to try again.
 **The best-executed "language designed for the agent loop" in existence, by a
 credible compiler engineer, and almost entirely disjoint from disp on substrate.**
 Its value to disp is the *interface* layer — a standardized JSON repair schema for
-what the verifier hands back to whatever is proposing — beyond disp's internal
-`why`/`refute_at` values.
+what the verifier hands back to the proposer when `accepts` returns `false`.
 
 **Distance from disp's goals: shares the motivation and G4; opposite on G1;
 weaker G2/G3; G5 outsourced to an LLM.**

@@ -25,13 +25,13 @@ let plus := as(Nat -> Nat -> Nat, Nat.add)
 let twice := {n} => plus(n, n)
 quadruple : Nat -> Nat := {n} => twice(twice(n))
 test quadruple(3) = 12
-test why(Nat -> Nat, quadruple) = true
+test accepts(Nat -> Nat, quadruple) = true
 
 // Proving is running. An equation is witnessed by `qed` (the leaf `t`):
 test qed = t
 dbl_two : Eq(Nat.dbl(2), 4) := qed
-test why(Eq(Nat.dbl(2), 4), qed) = true
+test accepts(Eq(Nat.dbl(2), 4), qed) = true
 
 // Stratified cumulative universes: Type_0 lives inside Type_1 (never itself):
-test why(Type_1, Type_0) = true
-test why(Type_0, Type_0) = false
+test accepts(Type_1, Type_0) = true
+test accepts(Type_0, Type_0) = false
