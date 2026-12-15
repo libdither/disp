@@ -152,6 +152,11 @@ raw let rec decode := {s} =>
 		}
 	}
 
+raw impl Program {
+	encode_tree := {x} => encode(x, [])
+	decode_tree := decode
+}
+
 raw let rec events := {rev, tail} =>
 	if (rev.is_nil) { tail } else { events(rev.tail, encode(rev.head, tail)) }
 
