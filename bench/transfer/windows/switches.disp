@@ -1,0 +1,9 @@
+open use "../../../lib/surface.disp"
+open use "queue.disp"
+
+rec lamp : {ids : List(Nat), on : Bool} -> Bool :=>
+	if (ids.is_nil) { on }
+	else { lamp(ids.tail, if (ids.head == 1) { not(on) } else { on }) }
+
+switches : {jobs : List(Nat), extra : List(Nat), start : Bool} -> Bool :=>
+	lamp(overtime(turns(jobs), extra), start)

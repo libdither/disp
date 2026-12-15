@@ -1,0 +1,6 @@
+open use "../../../lib/surface.disp"
+open use "common.disp"
+
+rec outlines : {node : Tree, depth : Nat} -> List(Nat) :=>
+	if (is_fork(node)) { together(outlines(node.fst, succ(depth)), outlines(node.snd, succ(depth))) }
+	else if (is_stem(node)) { [depth] } else { [] }

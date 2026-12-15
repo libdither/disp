@@ -1,0 +1,106 @@
+--- a/builder/lib/frontend/cli.disp
++++ b/builder/lib/frontend/cli.disp
+@@ -42,6 +42,7 @@
+ raw open use raw "../flywheel/certified_extract.disp"
+ raw open use raw "../search/trial.disp"
+ raw open use raw "program.disp"
++raw open use raw "../../bench/transfer/codec_views.disp"
+ raw open use raw "../flywheel/core_extract.disp"
+ raw open use raw "../flywheel/compiler.disp"
+ raw open use raw "../flywheel/generation.disp"
+@@ -796,7 +797,7 @@
+ 		if (r.fst != "Ok") { cli_die(1, raw_append("disp self-build: ", r.snd)) }
+ 		else {
+ 			let (opt, next) := r.snd
+-			IO.pure(pair(raw_assoc_lookup(art_exports(opt), "meta_optimizer_main"), next))
++			codec_entry(root, raw_assoc_lookup(art_exports(opt), "meta_optimizer_main"), next)
+ 		}
+ 	}
+ 
+--- a/source/lib/flywheel/derive/cli.disp
++++ b/source/lib/flywheel/derive/cli.disp
+@@ -121,7 +121,7 @@
+ 		}
+ 	}
+ 
+-raw let replay := {config, store, mode, spec, path} => {
++raw let replay := {config, store, mode, spec, path, slots} => {
+ 	let (dir, fuel, deadline) := config
+ 	let (state, rows) := store
+ 	start <- Cost.native
+@@ -144,7 +144,7 @@
+ 	if (U64.le_u(deadline, searched)) { Archive.fail("expired") }
+ 	else {
+ 		code <- if (evidence.is_nil) { IO.pure(id) } else { Archive.fingerprint(dir, graph) }
+-		_ <- if (path.is_nil) { IO.pure(t) } else { DerivedCode.write(path, target, evidence, graph) }
++		_ <- if (path.is_nil) { IO.pure(t) } else { DerivedCode.write(path, target, evidence, graph, dir, slots) }
+ 		finished <- Cost.native
+ 		IO.print(raw_str_concat([
+ 			"program=", id, " state=", state, " feature=", join(map(runs, {r} => r.fst)), " law=", join(laws),
+@@ -159,7 +159,7 @@
+ raw let allowed := ["--recursive", "--info", "--state-dir", "--time-ms", "--fuel", "--out",
+ 	"--train-target", "--validation-target", "--target"]
+ 
+-raw derive_cli := {argv, started} => {
++raw derive_cli := {argv, started, slots} => {
+ 	let strategy := {s} => fw_split_first(s, 61, []).fst == "--proof-strategy"
+ 	let methods := filter(argv, strategy)
+ 	let mode := if (methods.is_nil) { "auto" } else { fw_split_first(methods.head, 61, []).snd }
+@@ -200,7 +200,7 @@
+ 			report_proofs(dir, store, guide)
+ 		}
+ 		else if (deadline == U64.max || (learning && U64.is_zero(f))) { Archive.fail("invalid limit") }
+-		else if (not(learning)) { replay(config, store, mode, test.head, path) }
++		else if (not(learning)) { replay(config, store, mode, test.head, path, slots) }
+ 		else if (fitting) {
+ 			guide <- ProofStudy.run(config, store, train, val)
+ 			report_proofs(dir, store, guide)
+--- a/source/lib/flywheel/derive/native.disp
++++ b/source/lib/flywheel/derive/native.disp
+@@ -96,14 +96,21 @@
+ 		} else { IO.pure(pair(bytes, constants)) }
+ 	}
+ 
+-	write := {path, target, evidence, graph} => {
++	write := {path, target, evidence, graph, dir, slots} => {
+ 		let (f, arity, original) := target
+ 		let visible := if (evidence.is_nil) { original } else { Expose.program(original) }
+ 		let safe := Sites.verify(visible, evidence, graph)
+ 		if (not(safe)) { Archive.fail("invalid worker evidence") }
+ 		else {
+ 			code <- DerivedCode.emit(graph)
+-			let views := [(f, arity, code.snd, code.fst)]
++			id <- Archive.pointer(dir, "io-active")
++			pick <- if (id == "-") { IO.pure("none") } else { Archive.get(dir, "io-views-v1", id) }
++			chosen <- if (pick == "none") { IO.pure([]) }
++				else if (pick == "encode") { IO.pure([slots.head]) }
++				else if (pick == "decode") { IO.pure(slots.tail) }
++				else if (pick == "both") { IO.pure(slots) }
++				else { Archive.fail("invalid codec selection") }
++			let views := [(f, arity, code.snd, code.fst), ...chosen]
+ 			_ <- cli_emit_elf64_file(x86_emit_elf64_io_jit_split, path, main(f, arity, code), views)
+ 			Archive.check(IO.chmod_exec(path), "cannot mark executable")
+ 		}
+--- a/source/lib/flywheel/meta_standalone.disp
++++ b/source/lib/flywheel/meta_standalone.disp
+@@ -577,17 +577,17 @@
+ }
+ 
+ raw meta_recursive_cli := {argv, started} =>
+-	if (raw_mem(argv, "--derive")) { derive_cli(argv, started) }
++	if (raw_mem(argv, "--derive")) { IO.exit(2) }
+ 	else { recursive_cli(argv, started, {specs} => cli_load_targets_io([], [], specs, []), meta_default_tools, rebuild_selected) }
+ 
+ /// The same compiler with the search procedures linked as ordinary Disp values.
+-raw meta_optimizer_main := {
++raw meta_optimizer_main := {slots} => {
+ 	argv <- IO.args
+ 	if (not(argv.is_nil) && argv.head == "evolve") { cli_evolve_cmd(argv.tail, true) }
+ 	else if (argv.is_nil || argv.head != "opt") { cli_main }
+ 	else if (raw_mem(argv.tail, "--recursive")) {
+ 		started <- IO.monotonic_ns
+-		meta_recursive_cli(argv.tail, started)
++		if (raw_mem(argv.tail, "--derive")) { derive_cli(argv.tail, started, slots) } else { IO.exit(2) }
+ 	}
+ 	else if (raw_mem(argv.tail, "--outer")) { meta_standalone_outer_cli(argv.tail) }
+ 	else { meta_standalone_inner_cli(argv.tail) }

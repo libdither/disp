@@ -1,0 +1,25 @@
+// One rule per possible first element k. The rule permutes positions 0..k-1
+// and sends the first element home. This also provides a termination bound.
+open use "../surface_core.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "permutations_x86.disp"
+
+PrefixWalk := List(Pair(Bool, Nat))
+Reductions := Pair(Bool, Nat)
+raw let rec indices := {i, n} => if (nat_le(n, i)) { [] } else { [i, ...indices(i + 1, n)] }
+raw reverse_prefix := {k} => pair(true, k)
+raw rotate_prefix := {k} => pair(false, k)
+raw steps_until_one := {rule} => map(indices(1, 17), rule)
+raw alternating_sum := true
+raw total_sum := false
+raw maximum := {floor} => floor
+raw over_rotations := {steps, reductions} => pair(steps, reductions)
+raw let expand := {choice} =>
+	if (choice.fst) { raw_rev(indices(0, choice.snd)) }
+	else { indices(1, choice.snd) ++ [0] }
+raw print_statistics := {label, stats} => {
+	let walk := stats.fst
+	lower_rotations(label, map(walk, expand), stats.snd, all(walk, pair_fst))
+}

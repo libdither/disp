@@ -1,0 +1,8 @@
+open use "../../../lib/surface.disp"
+
+rec along : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, along(xs.tail, ys)) }
+
+rec fringe : {node : Tree} -> List(Nat) :=>
+	if (is_fork(node)) { along(fringe(node.fst), fringe(node.snd)) }
+	else if (is_leaf(node)) { [0] } else { [1] }

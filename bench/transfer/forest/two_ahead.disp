@@ -1,0 +1,16 @@
+open use "../../../lib/surface.disp"
+open use "alternatives.disp"
+
+rec each_token : {text : Tree} -> Tree :=>
+	if (is_fork(text)) { token_plans(text, each_token(text.snd)) } else { t }
+
+rec long_moves : {plans : Tree, tail : Tree} -> Tree :=>
+	if (is_fork(plans)) { t(plans.fst.snd.fst, long_moves(plans.snd, tail)) } else { tail }
+
+rec next_words : {moves : Tree} -> Tree :=>
+	if (is_fork(moves)) { t(moves.fst.fst.fst, next_words(moves.snd)) } else { t }
+
+rec initials : {words : Tree} -> Tree :=>
+	if (is_fork(words)) { t(words.fst.fst, initials(words.snd)) } else { t }
+
+two_ahead : Tree -> Tree := {text} => initials(next_words(long_moves(each_token(text), t)))

@@ -1,0 +1,17 @@
+open use "../../../lib/surface.disp"
+open use "entries.disp"
+
+rec literals : {text : Tree, flags : Tree} -> Tree :=>
+	if (is_fork(text)) {
+		if (is_leaf(flags.fst)) { place(text, literals(text.snd.snd, flags.snd.snd)) }
+		else { literals(text.snd, flags.snd) }
+	} else { t }
+
+rec runs : {text : Tree} -> Tree :=>
+	if (is_fork(text)) {
+		if (text.fst == text.snd.fst) { runs(text.snd) }
+		else { place(text, runs(text.snd)) }
+	} else { t }
+
+escapes : {text : Tree, flags : Tree} -> Tree :=>
+	t(heads(chronological(literals(text, flags), t)), heads(chronological(runs(text), t)))

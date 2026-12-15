@@ -1,0 +1,92 @@
+// An immutable ledger of measured examples. A hint is visible to a new
+// program only after the same equation won on distinct validation code.
+raw open use raw "../../prelude.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../raw_util.disp"
+raw open use raw "../../io.disp"
+raw open use raw "../../wasm/u64.disp"
+raw open use raw "../../search/trial.disp"
+raw open use raw "../archive.disp"
+raw open use raw "../policy.disp"
+raw open use raw "grammar.disp"
+raw open use raw "selector.disp"
+raw open use raw "transport.disp"
+
+raw let eff_bind := IO.bind
+raw let kind := "derived-equations-v1"
+raw let pointer := "equations"
+
+raw let show := {row} => {
+	let (phase, id, feature, key, before, after) := row
+	raw_str_concat([phase, " ", id, " ", feature, " ", key, " ", Cost.show(before), " ", Cost.show(after)])
+}
+
+raw let decode := {s} => {
+	let (phase, a) := fw_split_first(s, 32, [])
+	let (id, b) := fw_split_first(a, 32, [])
+	let (feature, c) := fw_split_first(b, 32, [])
+	let (key, d) := fw_split_first(c, 32, [])
+	let (x, y) := fw_split_first(d, 32, [])
+	(phase, id, feature, key, Cost.parse(x), Cost.parse(y))
+}
+
+raw let valid := {row} => {
+	let (phase, id, feature, key, before, after) := row
+	let ops := pair(0, if (feature == "direct") { 0 } else { 1 })
+	let recipe := if (feature == "input") { Transport.valid(key) } else { Schema.valid(ops, key) }
+	raw_mem(["train", "validate"], phase) && Archive.valid_id(id) &&
+		Selector.valid(feature) &&
+		before != U64.max && before != U64.zero &&
+		if (key == "-") { after == U64.zero }
+		else { feature != "-" && recipe && after != U64.zero && after != U64.max }
+}
+
+raw let faster := {row} => {
+	let (_, _, _, key, before, after) := row
+	key != "-" && U64.le_u(Cost.scale(after, U64.of_nat(6)), Cost.scale(before, U64.of_nat(5))) &&
+		Cost.scale(before, U64.of_nat(5)) != U64.max
+}
+
+raw let summary := {phase, rows} =>
+	map(filter(rows, {r} => r.fst == phase && faster(r)), {r} => pair(r.snd.snd.fst, r.snd.snd.snd.fst))
+
+raw impl LawStore {
+	ids := {rows} => map(rows, {r} => r.snd.fst)
+	proposals := summary("train")
+	active := {rows} => {
+		let trained := LawStore.proposals(rows)
+		Selector.approved(trained, summary("validate", rows))
+	}
+
+	/// A proof trial can revisit only its own side of an approved equation.
+	witness := {rows, phase, id} => {
+		let found := filter(rows, {r} => r.fst == phase && r.snd.fst == id && faster(r))
+		if (found.is_nil) { "" }
+		else {
+			let (_, _, feature, key, _, _) := found.head
+			if (Selector.select(feature, LawStore.active(rows)) == t(key)) { key } else { "" }
+		}
+	}
+
+	encode := {rows} => Archive.text(map(rows, show))
+	read := {dir} => {
+		id <- Archive.pointer(dir, pointer)
+		if (id == "-") { IO.pure(pair(id, [])) }
+		else {
+			s <- Archive.get(dir, kind, id)
+			let rows := map(Archive.lines(s), decode)
+			if (rows.is_nil || not(all(rows, valid)) || LawStore.encode(rows) != s ||
+				raw_len(dedup(LawStore.ids(rows))) != raw_len(rows)) { Archive.fail("invalid equation history") }
+			else { IO.pure(pair(id, rows)) }
+		}
+	}
+
+	save := {dir, rows} =>
+		if (not(all(rows, valid)) || raw_len(dedup(LawStore.ids(rows))) != raw_len(rows)) {
+			Archive.fail("invalid training results")
+		} else {
+			id <- Archive.put(dir, kind, LawStore.encode(rows))
+			_ <- Archive.switch(Archive.path(dir, pointer), id)
+			IO.pure(id)
+		}
+}

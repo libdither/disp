@@ -1,0 +1,12 @@
+open use "../../../lib/surface.disp"
+
+rec attach_to : {path : Tree, rest : Tree} -> Tree :=>
+	if (is_fork(path)) { t(path.fst, attach_to(path.snd, rest)) } else { rest }
+
+rec packet_stream : {items : Tree} -> Tree :=>
+	if (is_fork(items)) { attach_to(items.fst, t(t, packet_stream(items.snd))) } else { t }
+
+rec stamp : {key : Tree, items : Tree} -> Tree :=>
+	if (is_fork(items)) { t(t(key.fst, items.fst), stamp(key, items.snd)) } else { t(key) }
+
+watermark : {groups : Tree, key : Tree} -> Tree :=> stamp(key, packet_stream(groups))

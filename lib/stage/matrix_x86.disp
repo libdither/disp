@@ -1,0 +1,81 @@
+// Vectorize across rows. For a fixed row D(i,j) is quadratic in j.
+// Strength-reduce it to its first and second differences. Division stays f64.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/emit.disp"
+raw open use raw "../x86/elf64.disp"
+raw open use raw "code.disp"
+raw open use raw "vector.disp"
+raw open use raw "linux.disp"
+
+raw let transpose := {q} => map([0, 2, 1, 5, 4, 3], raw_nth(q))
+raw let twice := {n, r} => lit(ax, n) ++ dfrom_int(r, ax) ++ broadcast(r, r)
+raw let half := {n, r} => twice(n, r) ++ ymul(r, r, 15)
+
+raw let rows := {q, label} => {
+	let (c, i, j, ii, ij, jj, _) := q
+	let group := 4
+	let init := {k} => {
+		let d := k + 4
+		let slope := k + 8
+		block([
+			yzero(k), dfrom_int(12, cx), broadcast(12, 12), yadd(12, 12, mem(di, 32 * k)),
+			half(ii, d), half(i, 13), fmadd213(d, 12, 13), half(c, 13), fmadd213(d, 12, 13),
+			half(ij, slope), half(j + jj, 13), fmadd213(slope, 12, 13)
+		])
+	}
+	block([
+		mark(label), mov(cx, g13), left(cx, 4), mov(g11, g14), left(g11, 4),
+		addr(di, "lanes"), cmp(cx, g12), branch(Cond.AE, label ++ ".done"),
+		mark(label ++ ".row"), yconst(15, ax, "0.5"), unroll(group, init), twice(jj, 14),
+		clear(ax), mark(label ++ ".column"), broadcast(12, cell(g8, ax, 3, 0)),
+		unroll(group, {k} => block([
+			ydiv(13, 12, 4 + k), yadd(4 + k, 4 + k, 8 + k),
+			yadd(8 + k, 8 + k, 14), yadd(k, k, 13)
+		])),
+		inc(ax), cmp(ax, g12), branch(Cond.B, label ++ ".column"),
+		unroll(group, {k} => ystore(cell(g9, cx, 3, 32 * k), k)),
+		plus(cx, g11), cmp(cx, g12), branch(Cond.B, label ++ ".row"),
+		mark(label ++ ".done"), barrier(64), ret
+	])
+}
+
+// The shared context stores n and the bases of u, v and the intermediate Av.
+raw let gram := block([
+	mark("gram"), mov(g9, mem(g15, 24)), invoke("matrix"), mov(g8, mem(g15, 24)),
+	mov(g9, bx), go("transpose")
+])
+
+raw let iterate := {iterations} => block([
+	mark("power"), mov(g12, ptr(g15)), lit(bp, iterations), mark("power.more"),
+	mov(g8, mem(g15, 8)), mov(bx, mem(g15, 16)), invoke("gram"),
+	mov(g8, mem(g15, 16)), mov(bx, mem(g15, 8)), invoke("gram"),
+	dec(bp), branch(Cond.NE, "power.more"), ret
+])
+
+raw let rayleigh := block([
+	mov(g8, mem(g15, 8)), mov(g9, mem(g15, 16)), clear(cx), yzero(0), yzero(1),
+	mark("dot"), dload(2, cell(g8, cx, 3, 0)), dload(3, cell(g9, cx, 3, 0)),
+	dmul(2, 2, 3), dadd(0, 0, 2), dmul(3, 3, 3), dadd(1, 1, 3),
+	inc(cx), cmp(cx, g12), branch(Cond.B, "dot"), ddiv(0, 0, 1), dsqrt(0, 0)
+])
+
+raw lower_power := {q, iterations} =>
+	if (raw_len(q) != 6 || is_zero(q.head) || is_zero(iterations)) {
+		pair("stage.error", "expected positive denominator and iteration count")
+	} else {
+		let lanes := unroll(16, {i} => little(real(raw_nat_to_str(i))))
+		linux(count_arg(1, "1000000"), block([
+			store(ptr(g15), g12), lea(bx, mem(g12, 16)), left(bx, 3), mul_by(si, bx, 3), allocate,
+			store(mem(g15, 8), ax), lea(dx, cell(ax, bx, 0, 0)), store(mem(g15, 16), dx),
+			plus(dx, bx), store(mem(g15, 24), dx), mov(di, ax), mov(cx, g12),
+			movq(ax, real("1.0")), bytes_([243, 72, 171]), parallel(16, "power"),
+			rayleigh, mov(di, g15), format_f9, flush(g15)
+		]), [
+			rows(q, "matrix"), rows(transpose(q), "transpose"), gram, iterate(iterations),
+			pool("lanes", lanes), team_proc, map_proc, barrier_proc, f9_proc
+		])
+	}

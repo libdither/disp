@@ -1,0 +1,210 @@
+// Untrusted proof synthesis. Each equality is about the actual reified
+// definitions and quantifies over arbitrary trees. The final check is
+// the existing kernel's module check, not the proposer's normalizer.
+raw open use raw "../../prelude.disp"
+raw open use raw "../../surface_core.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../raw_util.disp"
+raw open use raw "../kernel_cert.disp"
+raw open use raw "certificate.disp"
+raw open use raw "terms.disp"
+raw open use raw "share.disp"
+raw open use raw "observe.disp"
+raw open use raw "compose.disp"
+raw open use raw "roles.disp"
+raw open use raw "grammar.disp"
+raw open use raw "equation.disp"
+raw open use raw "reify.disp"
+raw open use raw "context.disp"
+raw open use raw "transport.disp"
+
+raw let rec chain := {steps} =>
+	if (steps.is_nil) { Term.empty }
+	else if (steps.tail.is_nil && not(Term.calls("ih", steps.head))) { steps.head }
+	else { Term.call("seq", [steps.head, chain(steps.tail)]) }
+
+raw let rec calls := {index, e} => {
+	let inner := if (Term.children(e).is_nil) { [] } else { concat(map(Term.children(e), calls(index))) }
+	if (Term.calls(index, e)) { inner ++ [e.snd.snd] } else { inner }
+}
+
+// The outer guard justifies induction. All smaller calls in either
+// arm of an inner conditional are legal hypotheses in that same scope.
+raw let rec steps := {generate, a, b} =>
+	if (a.fst != "If") { generate(a, b) }
+	else {
+		let (_, left, right) := a.snd
+		let (_, x, y) := b.snd
+		steps(generate, left, x) ++ steps(generate, right, y)
+	}
+
+raw let branches := {generate, a, b} => {
+	let (c, left, right) := a.snd
+	let (_, x, y) := b.snd
+	Term.choice(c, chain(dedup(steps(generate, left, x))), chain(dedup(steps(generate, right, y))))
+}
+
+raw let hypothesis := {defs, rule} => {
+	let i := Equation.pivot(defs, rule)
+	let x := Term.var(i)
+	let vars := Term.vars(0, 3)
+	let fork := Term.fork(Term.var(3), Term.var(4))
+	let pattern := Term.subst(raw_list_set_at(vars, i, fork), rule.fst)
+	let projections := vars ++ [pair("Fst", x), pair("Snd", x)]
+	let calls0 := map(Equation.instances(defs, rule, pattern), {args} =>
+		Term.call("ih", map(args, Term.subst(projections))))
+	let steps := chain(calls0 ++ [Term.empty])
+	Term.choice(("IsTag", 0, x), Term.empty, steps)
+}
+
+raw let typed := {declaration} => as(declaration.fst, declaration.snd)
+
+raw let definitions := {base, cand, binding} => {
+	let (src, _, _, defs) := binding
+	let fns := base.snd.fst
+	let worker := raw_len(fns)
+	let fn := raw_nth(fns, src)
+	let n := Term.arity(fn)
+	let ops := map(defs, {d} => {
+		let arity := Term.arity(raw_nth(fns, d.fst))
+		pair(d.fst, Reify.function([], d.fst, arity, d.snd))
+	})
+	let env := map(ops, {d} => Reify.bind(d.fst, typed(d.snd)))
+	let body := Term.body(raw_nth(cand.snd.fst, worker))
+	let f := Reify.function(env, src, n, Term.body(fn))
+	let w := Reify.function(env, worker, succ(n), body)
+	let refs := [Reify.bind(src, typed(f)), Reify.bind(worker, typed(w)), Reify.bind("seq", seq), ...env]
+	let declarations := map(ops, {d} => pair(raw_append("op", raw_nat_to_str(d.fst)), d.snd))
+	pair(refs, declarations ++ [pair("producer", f), pair("worker", w)])
+}
+
+raw let induction := {refs, n, sides, proof} => {
+	let value := if (Term.contains("ih", proof)) { Reify.proof(refs, n, proof) }
+		else { Reify.lemma(refs, n, proof) }
+	pair(Reify.equality(refs, n, sides), value)
+}
+
+// The induction variable is the unmodified input of the recursion.
+// Quantify it first so the accumulator can change in a recursive call.
+raw let rotate := {args} => [raw_nth(args, 2), args.head, args.tail.head]
+
+raw let transport_law := {refs, defs, lemma, rule} => {
+	let x := Term.var(0)
+	let swap := Term.subst([Term.var(1), Term.var(2), x])
+	let sides := pair(swap(rule.fst), swap(rule.snd))
+	let node := Term.fork(pair("Fst", x), pair("Snd", x))
+	let left := Term.subst([node, Term.var(1), Term.var(2)], sides.fst)
+	let extra := if (is_stem(lemma)) { map(Equation.instances(defs, lemma.fst, left), Term.call("law")) } else { [] }
+	let exposed := if (is_stem(lemma)) { Equation.normalize(defs, lemma.fst)(left) } else { left }
+	let ih := map(Equation.instances(defs, rule, exposed), {args} => Term.call("ih", rotate(args)))
+	let proof := Term.choice(("IsTag", 0, x), Term.empty, chain(ih ++ extra))
+	induction(refs, 3, sides, proof)
+}
+
+raw let transport_entries := {base, cand, key} => {
+	let binding := Roles.input(base).fst
+	let (i, ops, args, defs) := binding
+	let (lemma, rule) := Transport.rules(binding, key)
+	let op := ops.fst.fst
+	let operation := Reify.function([], op, 2, defs.head.snd)
+	let env := [Reify.bind(op, typed(operation)), Reify.bind("seq", seq)]
+	let a := defs.tail.head.snd
+	let b := Term.body(raw_nth(cand.snd.fst, i))
+	let spec := Reify.function(env, i, 2, a)
+	let derived := Reify.function(env, i, 2, b)
+	let decls := [pair("op", operation), pair("spec", spec), pair("derived", derived)]
+	let refs := [Reify.bind(i, typed(spec)), Reify.bind("result", typed(derived)), ...env]
+	let (known, declarations) := if (is_stem(lemma)) {
+		let law := induction(env, 3, lemma.fst, hypothesis([defs.head], lemma.fst))
+		pair([Reify.bind("law", typed(law)), ...refs], decls ++ [pair("equation", law)])
+	} else { pair(refs, decls) }
+	let transport := transport_law(known, defs, lemma, rule)
+	let context := [Reify.bind("move", typed(transport)), ...known]
+	let proof := branches({old, new} => {
+		let hypotheses := map(calls(i, new), Term.call("ih"))
+		let steps := map(Equation.instances([], rule, old), {xs} => Term.call("move", rotate(xs)))
+		hypotheses ++ steps
+	}, a, b)
+	let sides := {xs} => pair(Term.call(i, xs), Term.call("result", xs))
+	let equivalence := induction(context, 2, sides(Term.vars(0, 2)), proof)
+	let verified := declarations ++ [pair("transport", transport), pair("replacement", equivalence)]
+	let (_, fns, entry) := base
+	if (entry == i) { verified }
+	else {
+		let done := [Reify.bind("use", typed(equivalence)), ...context]
+		let n := Term.arity(raw_nth(fns, entry))
+		verified ++ [pair("entry", induction(done, n, sides(args), Term.call("use", args)))]
+	}
+}
+
+raw impl Derivation {
+	/// Prove the discovered law, worker invariant, any needed unit law
+	/// and finally equality of the original and the new entry point.
+	entries := {source, result, key} => if (key == "compose") {
+		Compose.entries(source, result)
+	} else if (Observe.is_key(key)) {
+		Observe.entries(source, Sharing.install(source, result))
+	}
+	else if (raw_len(key) == 16) { transport_entries(source, result, key) } else {
+		let binding := Roles.bind(source).fst
+		let (base, cand) := Reify.induct_first(binding, source, result)
+		let installed := Reify.induct_first(binding, source, Sharing.install(source, result)).snd
+		let (_, fns, entry) := base
+		let role := Roles.bind(base).fst
+		let (src, ops, args, defs) := role
+		let worker := raw_len(fns)
+		let fn := raw_nth(fns, src)
+		let n := Term.arity(fn)
+		let state := Term.var(n)
+		let original := Term.body(fn)
+		let proposed := Term.body(raw_nth(cand.snd.fst, worker))
+		let (refs, decls) := definitions(base, installed, role)
+		let rule := Schema.equation(ops, key)
+		let lift := Schema.lift(ops, key)
+		let law := induction(refs, 3, rule, hypothesis(defs, rule))
+		let known := [Reify.bind("law", typed(law)), ...refs]
+		let apply := {e} => map(Equation.instances(defs, rule, e), Term.call("law"))
+		let call := Term.call(src, Term.vars(0, n))
+		let invariant := pair(Term.call(worker, Term.vars(0, succ(n))), lift(call, state))
+		let proof := branches({a, b} =>
+			map(calls(worker, b), Term.call("ih")) ++ apply(lift(a, state)), original, proposed)
+		let step := induction(known, succ(n), invariant, proof)
+		let aux := decls ++ [pair("equation", law), pair("invariant", step)]
+		let done := [Reify.bind("step", typed(step)), ...known]
+		let right := Term.body(raw_nth(cand.snd.fst, entry))
+		let finish := Term.call("step", args)
+		if (src == entry) {
+			let unit := branches({a, _} =>
+				map(calls(src, a), Term.call("ih")) ++ apply(lift(a, Term.empty)), original, proposed)
+			let neutral := induction(known, n, pair(lift(call, Term.empty), call), unit)
+			let final := [Reify.bind("unit", typed(neutral)), ...done]
+			let end := chain([finish, Term.call("unit", Term.vars(0, n))])
+			aux ++ [pair("unit", neutral), pair("entry", induction(final, n, pair(call, right), end))]
+		} else {
+			let top := raw_nth(fns, entry)
+			aux ++ [pair("entry", induction(done, Term.arity(top), pair(right, Term.body(top)), finish))]
+		}
+	}
+
+	shape := {base, cand, key} =>
+		if (key == "compose") { Compose.verify(base, cand) }
+		else if (Observe.is_key(key)) { Observe.verify(base, cand, key) }
+		else if (raw_len(key) == 16) { Transport.verify(base, cand, key) }
+		else { Context.verify(base, cand, key) }
+
+	/// Carry the actual kernel proof through selection. Rechecking the
+	/// winning proof does not require running the proof search again.
+	prove_with := {base, cand, key, strategy} =>
+		if (not(Derivation.shape(base, cand, key))) { t }
+		else { Certificate.make(Derivation.entries(base, cand, key), strategy) }
+
+	prove := {base, cand, key} => Derivation.prove_with(base, cand, key, "full")
+
+	/// Keep the original checked job, but reconstruct the goal from the selected worker.
+	replay := {base, cand, key, job} =>
+		Derivation.shape(base, cand, key) && Certificate.replay(Derivation.entries(base, cand, key), job)
+
+	verify := {base, cand, key, proofs} =>
+		Derivation.shape(base, cand, key) &&
+			fw_kernel_cert_with_proofs(4096, Derivation.entries(base, cand, key), proofs)
+}

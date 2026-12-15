@@ -83,7 +83,12 @@ raw impl Program {
 			else if (has("--raw") && (has("--verify") || has("--strict-kernel") || has("--certify"))) { pair("Err", "raw source cannot request certification") }
 			else if (has("--emit-dag") && has("--target")) { pair("Err", "duplicate output format") }
 			else if (has("--target") && not(raw_mem(["bin", "dag", "x86-elf", "wasm"], Program.option(opts, "--target", "")))) { pair("Err", "unsupported build target") }
-			else if (has("--mode") && not(raw_mem(["str", "nat", "io"], Program.option(opts, "--mode", "")))) { pair("Err", "unsupported entry mode") }
+			else if (has("--mode") && not(raw_mem(["str", "nat", "io", "staged"], Program.option(opts, "--mode", "")))) { pair("Err", "unsupported entry mode") }
+			else if (Program.option(opts, "--mode", "") == "staged" &&
+				(has("--raw") || has("--certify") || has("--no-x86-opt") || has("--emit-dag") ||
+					has("--arg") || has("--nat-arg") || Program.option(opts, "--target", "x86-elf") != "x86-elf")) {
+				pair("Err", "staged builds require checked source and x86-elf, without arguments or optimizer flags")
+			}
 			else { res }
 		}
 	}
@@ -151,6 +156,11 @@ raw let rec decode := {s} =>
 			if (not(is_stem(b))) { t } else { t(pair(pair(a.fst.fst, b.fst.fst), b.fst.snd)) }
 		}
 	}
+
+raw impl Program {
+	encode_tree := {x} => encode(x, [])
+	decode_tree := decode
+}
 
 raw let rec events := {rev, tail} =>
 	if (rev.is_nil) { tail } else { events(rev.tail, encode(rev.head, tail)) }

@@ -1,0 +1,11 @@
+open use "../../../lib/surface.disp"
+open use "../../../lib/list.disp"
+open use "chunks.disp"
+
+rec include : {events : List(Tree), state : List(Tree)} -> List(Tree) :=>
+	if (events.is_nil) { state }
+	else if (is_leaf(events.head)) { include(events.tail, state) }
+	else { [events.head, ...include(events.tail, state)] }
+
+archive_direct : {pages : List(Pair(Pair(Tree, Tree), List(Tree))), seed : List(Tree)} -> List(Tree) :=>
+	include(concat(right_rows(pages)), seed)

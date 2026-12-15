@@ -1,0 +1,25 @@
+open use "../../../lib/surface.disp"
+
+rec place : {x : Tree, after : Tree} -> Tree :=>
+	if (is_fork(x)) { t(t(x, place(x.snd, t)), after) } else { t(t(x, t), after) }
+
+rec link : {x : Tree, after : Tree} -> Tree :=>
+	if (is_fork(x)) { t(t(link(x.fst, t), x), after) } else { t(t(t, x), after) }
+
+rec chronological : {entries : Tree, end : Tree} -> Tree :=>
+	if (is_fork(entries)) { t(entries.fst.fst, chronological(entries.snd, end)) } else { end }
+
+rec newest : {entries : Tree, later : Tree} -> Tree :=>
+	if (is_fork(entries)) { newest(entries.snd, t(entries.fst.snd, later)) } else { later }
+
+rec put : {xs : Tree, rest : Tree} -> Tree :=>
+	if (is_fork(xs)) { t(xs.fst, put(xs.snd, rest)) } else { rest }
+
+rec read_back : {xs : Tree, seen : Tree} -> Tree :=>
+	if (is_fork(xs)) { read_back(xs.snd, t(xs.fst, seen)) } else { seen }
+
+rec heads : {lists : Tree} -> Tree :=>
+	if (is_fork(lists)) { t(lists.fst.fst, heads(lists.snd)) } else { t }
+
+rec ends : {lists : Tree} -> Tree :=>
+	if (is_fork(lists)) { t(lists.fst.snd, ends(lists.snd)) } else { t }

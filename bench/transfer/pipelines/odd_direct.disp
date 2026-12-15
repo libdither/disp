@@ -1,0 +1,11 @@
+open use "../../../lib/surface.disp"
+open use "../../../lib/list.disp"
+open use "chunks.disp"
+
+rec odds : {events : List(Tree), state : List(Tree)} -> List(Tree) :=>
+	if (events.is_nil) { state }
+	else if (events.tail.is_nil) { cons(events.head, state) }
+	else { cons(events.head, odds(events.tail.tail, state)) }
+
+odd_direct : {pages : List(Pair(Pair(Tree, Tree), List(Tree))), seed : List(Tree)} -> List(Tree) :=>
+	odds(concat(right_rows(pages)), seed)

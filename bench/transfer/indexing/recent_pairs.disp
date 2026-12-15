@@ -1,0 +1,16 @@
+open use "../../../lib/surface.disp"
+
+rec trace : {token : Tree, events : Tree} -> Tree :=>
+	if (is_leaf(token)) { t(t(token, t), events) }
+	else { t(t(token, trace(token.fst, t)), events) }
+
+rec updates : {before : Tree, after : Tree} -> Tree :=>
+	if (is_fork(before)) {
+		if (before.fst == after.fst) { updates(before.snd, after.snd) }
+		else { trace(t(before.fst, after.fst), updates(before.snd, after.snd)) }
+	} else { t }
+
+rec changes : {log : Tree, result : Tree} -> Tree :=>
+	if (is_leaf(log)) { result } else { changes(log.snd, t(log.fst.fst, result)) }
+
+recent_pairs : {before : Tree, after : Tree} -> Tree :=> changes(updates(before, after), t)

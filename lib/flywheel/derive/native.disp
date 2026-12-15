@@ -1,0 +1,111 @@
+// Only the checked front end, certified extraction and verified optimized
+// emitter feed this path. Runtime inputs are trees, never executable bytes.
+raw open use raw "../../prelude.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../raw_util.disp"
+raw open use raw "../../io.disp"
+raw open use raw "../../frontend/loader.disp"
+raw open use raw "../../frontend/state.disp"
+raw open use raw "../../frontend/program.disp"
+raw open use raw "../../frontend/cli.disp"
+raw open use raw "../../x86/elf64.disp"
+raw open use raw "../../x86/fo_x86.disp"
+raw open use raw "../../x86/verify.disp"
+raw open use raw "../../search/trial.disp"
+raw open use raw "../archive.disp"
+raw open use raw "../policy.disp"
+raw open use raw "../core_extract.disp"
+raw open use raw "../certified_extract.disp"
+raw open use raw "terms.disp"
+raw open use raw "expose.disp"
+raw open use raw "sites.disp"
+raw open use raw "compose.disp"
+raw open use raw "../../frontend/bracket.disp"
+
+raw let eff_bind := IO.bind
+raw let checked := {r} => if (r.fst == "Ok") { IO.pure(r.snd) } else { Archive.fail(r.snd) }
+
+raw let rec inputs := {n, bytes, rev} =>
+	if (is_zero(n)) { if (bytes.is_nil) { t(raw_rev(rev)) } else { t } }
+	else {
+		let r := Program.decode_tree(bytes)
+		if (is_stem(r)) { inputs(nat_pred(n), r.fst.snd, [r.fst.fst, ...rev]) } else { t }
+	}
+
+raw let rec invoke := {f, args} =>
+	if (args.is_nil) { f } else { invoke(f(args.head), args.tail) }
+
+raw let main := {f, arity, code} => {
+	argv <- IO.args
+	data <- IO.read_all
+	let args := inputs(arity, data, [])
+	if (not(is_stem(args))) { IO.exit(2) }
+	else if (argv.is_nil) { IO.write_stdout(Program.encode_tree(invoke(f, args.fst))) }
+	else if (argv == ["--cycles"]) {
+		r <- IO.bench_x86_tree(code.fst, code.snd, args.fst)
+		if (r.fst != "Ok") { IO.exit(1) }
+		else {
+			let (out, cycles) := r.snd
+			IO.write_stdout(Cost.show(cycles) ++ [10] ++ Program.encode_tree(out))
+		}
+	} else { IO.exit(2) }
+}
+
+/// On failure, try closed projection arguments. Both forms must ground to the original export.
+raw let extract := {art, name, handle} => {
+	let original := core_extract_from_art(art, name)
+	let hit := raw_assoc_lookup(art_export_cirs(art), name)
+	if (original.fst == "Ok" || not(is_stem(hit))) { original }
+	else {
+		let revised := Compose.literals(hit.fst)
+		if (revised == hit.fst || cir_core_to_tree_checked(revised) != pair("Ok", handle)) { original }
+		else {
+			let views := [pair(name, revised), ...art_export_cirs(art)]
+			let source := mk_mod_art_all(art_exports(art), art_rec_meta(art), art_tests(art),
+				art_deltas(art), art_core_map(art), views, art_all_bindings(art))
+			core_extract_from_art(source, name)
+		}
+	}
+}
+
+raw impl DerivedCode {
+	load := {spec} => {
+		let (file, name) := fw_split_first(spec, 58, [])
+		if (name.is_nil || file.is_nil) { Archive.fail("expected file:entry") }
+		else {
+			cwd <- IO.cwd
+			r <- cli_compile_file(cli_join_path(cwd, file), false, [], [], true, [])
+			loaded <- checked(r)
+			let art := loaded.fst
+			let hit := raw_assoc_lookup(art_exports(art), name)
+			if (not(is_stem(hit))) { Archive.fail("missing export") }
+			else {
+				ext <- checked(extract(art, name, hit.fst))
+				base <- checked(certify_extraction(hit.fst, ext))
+				let n := Term.arity(raw_nth(base.snd.fst, base.snd.snd))
+				if (is_zero(n) || nat_lt(6, n)) { Archive.fail("expected one to six inputs") }
+				else { IO.pure((hit.fst, n, base)) }
+			}
+		}
+	}
+
+	emit := {graph} => {
+		let (bytes, constants) := x86_emit_fo_mod_opt(graph)
+		if (bytes.is_nil || x86_verify_opt_emit(graph, bytes, constants) != true) {
+			Archive.fail("rejected x86 emission")
+		} else { IO.pure(pair(bytes, constants)) }
+	}
+
+	write := {path, target, evidence, graph} => {
+		let (f, arity, original) := target
+		let visible := if (evidence.is_nil) { original } else { Expose.program(original) }
+		let safe := Sites.verify(visible, evidence, graph)
+		if (not(safe)) { Archive.fail("invalid worker evidence") }
+		else {
+			code <- DerivedCode.emit(graph)
+			let views := [(f, arity, code.snd, code.fst)]
+			_ <- cli_emit_elf64_file(x86_emit_elf64_io_jit_split, path, main(f, arity, code), views)
+			Archive.check(IO.chmod_exec(path), "cannot mark executable")
+		}
+	}
+}

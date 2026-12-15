@@ -1,0 +1,148 @@
+// Pack four symbols into a byte, most significant first. Independent tables
+// for the reading frames of longer words reduce interference between workers.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/emit.disp"
+raw open use raw "../x86/elf64.disp"
+raw open use raw "code.disp"
+raw open use raw "vector.disp"
+raw open use raw "linux.disp"
+raw open use raw "histogram.disp"
+raw open use raw "lines.disp"
+
+raw let ctx := {off} => mem(g15, off)
+raw let rec rank := {xs, key} => if (xs.head == key) { 0 } else { 1 + rank(xs.tail, key) }
+raw let rec encode := {alphabet, bytes, acc} =>
+	if (is_nil(bytes)) { U64.inc(acc) }
+	else {
+		let code := word(rank(alphabet, bytes.head))
+		encode(alphabet, bytes.tail, U64.bit_or(U64.shl(acc, word(2)), code))
+	}
+raw let nibble := {c} => U64.low_nat(word(c), 4)
+raw let alphabet_data := {alphabet} => {
+	let indices := map(alphabet, nibble)
+	let table := unroll(16, {i} => [if (raw_mem(indices, i)) { rank(indices, i) } else { 128 }])
+	let names := alphabet ++ copies(12, [0])
+	pool("codes", table ++ table) ++ pool("names", names ++ names) ++
+		pool("pack.weights", copies(16, [4, 1]) ++ copies(8, [16, 0, 1, 0]) ++
+			copies(2, [0, 4, 8, 12] ++ copies(12, [128])))
+}
+
+raw let select_record := {name} => block([
+	lea(g12, cell(si, dx, 0, 0)), lit(ax, 62), dfrom_word(0, ax), splat8(0, 0),
+	mark("header"), cmp(si, g12), branch(Cond.AE, "!args"),
+	pcmpb(1, 0, ptr(si)), byte_mask(ax, 1), check(ax), branch(Cond.NE, "header.id"),
+	add_i(si, 32), go("header"), mark("header.id"), trailing(cx, ax), plus(si, cx),
+	lea(ax, mem(si, raw_len(name) + 1)), cmp(ax, g12), branch(Cond.AE, "!args"),
+	unroll(raw_len(name), {i} => cmp8(mem(si, i + 1), raw_nth(name, i)) ++ branch(Cond.NE, "header.skip")),
+	load8(ax, mem(si, raw_len(name) + 1)), cmp_i(ax, 32), branch(Cond.BE, "header.body"),
+	mark("header.skip"), find_line_end, mov(si, di), go("header"),
+	mark("header.body"), find_line_end, mov(si, di), store(ctx(0), si),
+	invoke("collect.lines"), mov(si, ctx(0)), minus(di, si), store(ctx(8), di)
+])
+
+// Translate in place, validating each byte against its inverse mapping.
+// The tail is checked with the same table as the vector body.
+raw let translate := block([
+	addr(bx, "codes"), addr(bp, "names"), yload(0, ptr(bx)), yload(1, ptr(bp)),
+	lit(ax, 223), dfrom_word(2, ax), splat8(2, 2),
+	addr(cx, "pack.weights"), yload(5, ptr(cx)), yload(6, mem(cx, 32)), yload(7, mem(cx, 64)),
+	mov(g8, si), mark("pack"),
+	cmp_i(di, 32), branch(Cond.B, "pack.tail"), yload(3, ptr(si)),
+	pshufb(4, 0, 3), pshufb(8, 1, 4), yand(3, 3, 2), yxor(3, 3, 8),
+	vector_test(3, 3), branch(Cond.NE, "!args"), pmaddubsw(4, 4, 5), pmaddwd(4, 4, 6),
+	pshufb(4, 4, 7), upper(8, 4), move32(ptr(g8), 4), move32(mem(g8, 4), 8), add_i(g8, 8),
+	add_i(si, 32), sub_i(di, 32), go("pack"), mark("pack.tail"), lit(g9, 6), clear(g10), mark("pack.byte"),
+	check(di), branch(Cond.E, "packed"), load8(ax, ptr(si)), and_i(ax, 223),
+	mov(dx, ax), and_i(dx, 15), load8(cx, cell(bx, dx, 0, 0)), cmp_i(cx, 3),
+	branch(Cond.A, "!args"), load8(dx, cell(bp, cx, 0, 0)), cmp(dx, ax), branch(Cond.NE, "!args"),
+	mov(ax, cx), mov(cx, g9), shift_cl(4, ax), bit_or(g10, ax), store8(ptr(g8), g10),
+	inc(si), dec(di), sub_i(g9, 2), branch(Cond.GE, "pack.byte"), inc(g8), go("pack.tail"), mark("packed")
+])
+
+raw let frames := {k} => if (nat_le(k, 3)) { 1 } else { k }
+raw let rec offset := {widths, k} =>
+	if (widths.head == k) { 0 } else { 32 * frames(widths.head) + offset(widths.tail, k) }
+raw let jobs := {widths} => concat(map(widths, {k} =>
+	unroll(frames(k), {i} => little(word(k)) ++ little(word(i)) ++ copies(16, [0]))))
+
+// Each task owns its table. The overlapping 64-bit read includes all
+// 2*k bits at every byte alignment for k <= 29.
+raw let count := block([
+	mark("windows"), lit(g13, 32), fetch_add(ctx(24), g13), cmp(g13, ctx(32)),
+	branch(Cond.AE, "windows.done"), plus(g13, ctx(16)), histogram_open,
+	mov(g9, ctx(0)), mov(di, ctx(8)), mov(cx, ptr(g13)), cmp(di, cx),
+	branch(Cond.B, "save.table"), minus(di, cx), inc(di), left(di, 1),
+	mov(si, mem(g13, 8)), left(si, 1), cmp(si, di), branch(Cond.AE, "save.table"),
+	lit(g11, 1), cmp_i(cx, 3), cmov(Cond.A, g11, cx), left(g11, 1),
+	lit(g14, 64), minus(g14, cx), minus(g14, cx),
+	mark("window"), mov(ax, si), right(ax, 3), mov(g8, cell(g9, ax, 0, 0)),
+	bswap(g8), mov(cx, si), and_i(cx, 7), shlx(g8, g8, cx), shrx(g8, g8, g14),
+	histogram_increment("advance"),
+	mark("advance"), plus(si, g11), cmp(si, di), branch(Cond.B, "window"),
+	mark("save.table"), store(mem(g13, 16), bx), store(mem(g13, 24), bp),
+	go("windows"), mark("windows.done"), ret, histogram_miss("advance"), histogram_grow
+])
+
+raw let select_table := {start} => mov(g13, ctx(16)) ++ add_i(g13, start)
+raw let table := mov(bx, mem(g13, 16)) ++ mov(bp, mem(g13, 24))
+raw let frequencies := {index, k} => {
+	let loop := "rank" ++ raw_nat_to_str(k)
+	let done := loop ++ ".done"
+	block([
+		select_table(index), table, mov(g12, ctx(8)), sub_i(g12, k - 1), addr(g13, "names"),
+		mark(loop), invoke("take"), check(g8), branch(Cond.E, done),
+		unroll(k, {i} => block([
+			mov(ax, g9), right(ax, 2 * (k - i - 1)), and_i(ax, 3), load8(ax, cell(g13, ax, 0, 0)),
+			store8(ptr(di), ax), inc(di)
+		])),
+		emit_char(32), dfrom_int(0, g8), dfrom_int(1, g12), real_const(2, ax, "100000"),
+		dmul(0, 0, 2), ddiv(0, 0, 1), dto_int(ax, 0), fixed(3, "1000"),
+		emit_char(10), go(loop), mark(done), emit_char(10)
+	])
+}
+
+raw let query := {widths, alphabet, text, i} => {
+	let label := "query" ++ raw_nat_to_str(i)
+	block([
+		select_table(offset(widths, raw_len(text))), movq(g12, encode(alphabet, text, U64.zero)),
+		lit(g14, frames(raw_len(text))), clear(g11), mark(label ++ ".frame"), table,
+		invoke("lookup"), plus(g11, ax), add_i(g13, 32), dec(g14), branch(Cond.NE, label ++ ".frame"),
+		mov(ax, g11), decimal, emit_char(9), addr(si, label), lit(cx, raw_len(text)),
+		copy_bytes, emit_char(10), go(label ++ ".done"), pool(label, text), mark(label ++ ".done")
+	])
+}
+
+raw let setup := {widths} => {
+	let n := reduce({k, rest} => frames(k) + rest, 0, widths)
+	block([
+		lit(si, n), left(si, 5), store(ctx(32), si), allocate, store(ctx(16), ax),
+		mov(di, ax), mov(cx, si), addr(si, "tasks"), copy_bytes
+	])
+}
+
+raw lower_windows := {name, alphabet, full, queries} => {
+	let widths := dedup(full ++ map(queries, raw_len))
+	let n := raw_len(widths)
+	let valid := {q} => not(is_nil(q)) && nat_le(raw_len(q), 29) && all(q, raw_mem(alphabet))
+	if (raw_len(alphabet) != 4 || raw_len(dedup(map(alphabet, nibble))) != 4 ||
+		not(all(alphabet, {c} => nat_le(65, c) && nat_le(c, 90))) || is_nil(name) ||
+		nat_lt(64, raw_len(name)) || not(all(full, {k} => nat_le(1, k) && nat_le(k, 3))) ||
+		full != dedup(full) || not(all(queries, valid)) || nat_lt(24, raw_len(queries)) || is_zero(n)) {
+		pair("stage.error", "invalid alphabet, record or word width")
+	} else {
+		linux(stdin_arg, block([
+			read_all, select_record(name), translate, setup(widths), parallel(16, "windows"),
+			// Resolve queries before consuming any table for sorted output.
+			lea(di, ctx(2560)), unroll(raw_len(queries), {i} => query(widths, alphabet, raw_nth(queries, i), i)),
+			mov(g14, di), lea(di, ctx(1024)), block(map(full, {k} => frequencies(offset(widths, k), k))),
+			lea(si, ctx(1024)), flush(si), mov(di, g14), lea(si, ctx(2560)), flush(si)
+		]), [
+			alphabet_data(alphabet), collect_lines(60, true), pool("tasks", jobs(widths)), count, histogram_take, histogram_get,
+			team_proc, map_proc, read_proc, digits_proc
+		])
+	}
+}

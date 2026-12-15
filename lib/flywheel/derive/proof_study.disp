@@ -1,0 +1,141 @@
+// Revisit approved examples in the immutable ledger. Learn the proof
+// strategy on training graphs, then screen its templates on different
+// programs. Never train on the application target.
+raw open use raw "../../prelude.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../raw_util.disp"
+raw open use raw "../../io.disp"
+raw open use raw "../../search/trial.disp"
+raw open use raw "../../wasm/u64.disp"
+raw open use raw "../archive.disp"
+raw open use raw "roles.disp"
+raw open use raw "native.disp"
+raw open use raw "kernel.disp"
+raw open use raw "memory.disp"
+raw open use raw "search.disp"
+raw open use raw "guide.disp"
+raw open use raw "pattern.disp"
+raw open use raw "certificate.disp"
+raw open use raw "template.disp"
+raw open use raw "attempt.disp"
+
+raw let eff_bind := IO.bind
+raw let on_time := {deadline} => {
+	now <- Cost.native
+	if (U64.lt_u(now, deadline)) { IO.pure(t) } else { Archive.fail("expired") }
+}
+
+raw let revisit := {config, rows, phase, spec} => {
+	let (dir, _, deadline) := config
+	_ <- on_time(deadline)
+	target <- DerivedCode.load(spec)
+	let source := target.snd.snd
+	id <- Archive.fingerprint(dir, source)
+	let key := LawStore.witness(rows, phase, id)
+	if (key.is_nil) { Archive.fail("expected approved " ++ phase ++ " graph") }
+	else {
+		let binding := if (raw_len(key) == 16) { Roles.input(source) } else { Roles.bind(source) }
+		let guess := Derive.propose(source, binding.fst, key)
+		if (not(is_stem(guess)) || not(Derivation.shape(source, guess.fst, key))) {
+			Archive.fail("cannot reconstruct approved worker")
+		} else { IO.pure((key, id, Derivation.entries(source, guess.fst, key), ProofPattern.profiles(source, guess.fst, key))) }
+	}
+}
+
+raw let summary := {tr} => {
+	let a := Trial.evidence(tr)
+	raw_str_concat([" ", Trial.candidate(tr), "=", Cost.show(Trial.loss(tr)), "/",
+		Cost.show(ProofAttempt.generate(a)), "/", Cost.show(ProofAttempt.check(a))])
+}
+
+raw let rec learn := {config, rows, files, trained} =>
+	if (files.is_nil) { IO.pure(trained) }
+	else {
+		let (_, fuel, deadline) := config
+		example <- revisit(config, rows, "train", files.head)
+		let (key, id, entries, profiles) := example
+		if (is_stem(raw_assoc_lookup(trained, key))) { Archive.fail("duplicate training law") }
+		else {
+			let problem := Problem.new({_} => Certificate.strategies, {_} => 0, ProofAttempt.judge(deadline, entries))
+			r <- Search.run(Cost.native, deadline, problem, fuel)
+			let trials := SearchResult.attempts(r)
+			if (SearchResult.status(r) != "complete") { Archive.fail(SearchResult.status(r)) }
+			else if (not(Search.won(r)) || Trial.loss(trials.head) == U64.max) { Archive.fail("no reference proof") }
+			else {
+				let best := Search.winner(r)
+				let method := Trial.candidate(best)
+				let proofs := ProofAttempt.job(Trial.evidence(best)).fst.snd
+				let codes := Template.learn(entries, proofs)
+				if (map(codes, Template.apply(entries)) != map(proofs, {pf} => t(pf))) {
+					Archive.fail("proof template did not round trip")
+				} else {
+					let row := (key, id, map(trials, Trial.loss), method, ProofPattern.learn(profiles, codes))
+					_ <- IO.print(raw_str_concat(["proof-train program=", id, " law=", key, " method=", method,
+						" ops/generate_ns/check_ns", raw_str_concat(map(trials, summary)),
+						" search_ns=", Cost.show(SearchResult.elapsed(r))]))
+					_ <- IO.gc_tick
+					learn(config, rows, files.tail, [row, ...trained])
+				}
+			}
+		}
+	}
+
+raw let evaluate := {deadline, training, entries, profiles} => {
+	let (_, _, method, codes) := training
+	ref <- ProofAttempt.measure(deadline, entries, "full", [])
+	if (not(ProofAttempt.accepted(ref))) { Archive.fail("invalid validation baseline") }
+	else {
+		let before := ProofAttempt.ops(ref)
+		let kept := Template.validate(entries, ProofPattern.select(profiles, codes))
+		let restore := not(is_zero(Template.count(kept)))
+		_ <- on_time(deadline)
+		test <- if (restore) { ProofAttempt.measure(deadline, entries, "template", kept) }
+			else if (method == "full") { IO.pure(ref) }
+			else { ProofAttempt.measure(deadline, entries, method, []) }
+		if (ProofAttempt.accepted(test) && nat_le(ProofAttempt.ops(test), before)) {
+			IO.pure((before, ProofAttempt.ops(test), kept))
+		} else { IO.pure((before, before, [])) }
+	}
+}
+
+raw let rec validate := {config, store, files, trained, history} =>
+	if (files.is_nil) {
+		if (not(trained.is_nil)) { Archive.fail("missing validation law") }
+		else { IO.pure(raw_rev(history)) }
+	} else {
+		let (dir, _, deadline) := config
+		example <- revisit(config, store.snd, "validate", files.head)
+		let (key, id, entries, profiles) := example
+		if let Stem(row) = raw_assoc_lookup(trained, key) {
+			let (train, costs, _, _) := row
+			test <- evaluate(deadline, row, entries, profiles)
+			let (before, after, kept) := test
+			let n := Template.count(kept)
+			object <- ProofGuide.store(dir, store.fst, key, ProofPattern.learn(profiles, kept))
+			let receipt := (key, train, id, costs, U64.of_nat(before), U64.of_nat(after), U64.of_nat(n), object)
+			_ <- IO.print(raw_str_concat(["proof-validate program=", id, " law=", key, " method=",
+				ProofGuide.method(receipt), " before=", raw_nat_to_str(before), " after=", raw_nat_to_str(after),
+				" restored=", raw_nat_to_str(n), " entries=", raw_nat_to_str(raw_len(entries)), " object=", object]))
+			_ <- IO.gc_tick
+			validate(config, store, files.tail, filter(trained, {x} => x.fst != key), [receipt, ...history])
+		} else { Archive.fail("expected one validation per training law") }
+	}
+
+raw impl ProofStudy {
+	run := {config, store, train, validation} => {
+		trained <- learn(config, store.snd, train, [])
+		receipts <- validate(config, store, validation, trained, [])
+		_ <- on_time(config.snd.snd)
+		ProofGuide.save(config.fst, store, receipts)
+	}
+
+	rec inspect := {dir, state, receipts} =>
+		if (receipts.is_nil) { IO.pure([]) }
+		else {
+			let r := receipts.head
+			plan <- ProofGuide.load(dir, state, r)
+			rest <- ProofStudy.inspect(dir, state, receipts.tail)
+			let count := raw_nat_to_str(Template.count(plan.snd))
+			IO.pure([" " ++ r.fst ++ "=" ++ plan.fst ++ "/" ++ count, ...rest])
+		}
+}

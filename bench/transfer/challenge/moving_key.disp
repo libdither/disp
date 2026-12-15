@@ -1,0 +1,13 @@
+open use "../../../lib/surface.disp"
+
+rec raise_all : {xs : List(Nat), after : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { after } else { cons(succ(xs.head), raise_all(xs.tail, after)) }
+
+rec offsets : {xs : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { [] } else { raise_all(offsets(xs.tail), [xs.head]) }
+
+rec decode : {xs : List(Nat), out : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { out }
+	else { decode(xs.tail, if (xs.head == 1) { out } else { cons(xs.head, out) }) }
+
+moving_key : List(Nat) -> List(Nat) := {xs} => decode(offsets(xs), [])

@@ -1,0 +1,51 @@
+open use raw "../../prelude.disp"
+open use raw "../../list.disp"
+open use raw "../../raw_util.disp"
+open use raw "terms.disp"
+open use raw "roles.disp"
+open use raw "context.disp"
+open use raw "reify.disp"
+open use raw "kernel.disp"
+
+let x := Term.var(0)
+let y := Term.var(1)
+let z := Term.var(2)
+let end := {v} => ("IsTag", 0, v)
+let head0 := {v} => pair("Fst", v)
+let rest := {v} => pair("Snd", v)
+let step := {id} => Term.fork(head0(y), Term.call(id, [x, rest(y)]))
+let close := Term.fn(2, Term.choice(end(y), Term.fork(Term.empty, x), step(0)))
+let tile := Term.fn(3, Term.choice(end(z), y, Term.call(2, [Term.call(1, [x, y, rest(z)]), x])))
+let paste := Term.fn(2, Term.choice(end(y), x, step(2)))
+let top := Term.fn(4, Term.call(0, [Term.var(3), Term.call(1, [x, y, z])]))
+let base := ("FoMod", [close, tile, paste, top], 3)
+let key := "sacoasbc"
+let binding := Roles.bind(base).fst
+let proposal := Context.synthesize(base, binding, key)
+let result := proposal.fst
+let worker := raw_nth(result.snd.fst, 4)
+let order := [(1, 2), (2, 1), (0, 1)]
+let laid_out := Reify.induct_first(binding, base, result)
+let left := laid_out.fst
+let right := laid_out.snd
+let forward := Term.fn(4, Term.call(0, [Term.call(1, [z, y, x]), Term.var(3)]))
+let repeated := Term.fn(3, Term.choice(end(x), y, Term.call(2, [z, Term.call(1, [rest(x), y, z])])))
+
+test is_stem(proposal) = true
+test Context.verify(base, result, key) = true
+test Context.verify(left, right, key) = true
+test left = Reify.transpose(order, base)
+test raw_nth(left.snd.fst, 3) = forward
+test raw_nth(left.snd.fst, 1) = repeated
+test Reify.transpose(order, left) = base
+test Reify.transpose([(4, 2), ...order], right) = result
+test Reify.induct_first(Roles.bind(left).fst, left, right) = laid_out
+test Context.verify(left, result, key) = false
+test Context.verify(base, right, key) = false
+
+// Reification is identical to the form with leading induction parameters.
+test Derivation.entries(base, result, key) = Derivation.entries(left, right, key)
+test Derivation.shape(base, right, key) = false
+let corrupt := Context.module(base, binding, Term.subst([y, x, z, Term.var(3)], Term.body(worker)))
+test Derivation.shape(base, corrupt, key) = false
+test Derivation.verify(base, result, key, []) = false

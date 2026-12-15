@@ -1,0 +1,13 @@
+open use "../../../lib/surface.disp"
+open use "stem.disp"
+
+rec flashes : {circuit : Tree} -> Tree :=>
+	if (is_fork(circuit)) { then_ticks(flashes(circuit.fst), flashes(circuit.snd)) }
+	else if (is_stem(circuit)) { t(t) } else { t }
+
+rec toggle : {steps : Tree, lamp : Tree} -> Tree :=>
+	if (is_leaf(steps)) { lamp }
+	else { toggle(steps.fst, if (is_leaf(lamp)) { t(t) } else { t }) }
+
+stem_lights : {circuit : Tree, initial : Tree} -> Tree :=>
+	toggle(flashes(circuit), initial)

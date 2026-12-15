@@ -1,0 +1,15 @@
+open use "../../../lib/surface.disp"
+
+rec append_log : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, append_log(xs.tail, ys)) }
+
+rec chronological : {gap : Nat, newest : List(List(Nat))} -> List(Nat) :=>
+	if (newest.is_nil) { [] }
+	else { append_log(chronological(gap, newest.tail), cons(gap, newest.head)) }
+
+rec since_alarm : {log : List(Nat), elapsed : Nat} -> Nat :=>
+	if (log.is_nil) { elapsed }
+	else { since_alarm(log.tail, if (log.head == 2) { 0 } else { succ(elapsed) }) }
+
+quiet_time : {groups : List(List(Nat)), between : Nat} -> Nat :=>
+	since_alarm(chronological(between, groups), 0)
