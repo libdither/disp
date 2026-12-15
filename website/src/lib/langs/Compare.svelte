@@ -26,6 +26,13 @@
   let sortAxis = $state<SortKey | null>(null)
   let sortDesc = $state(true)
   let onlyAhead = $state(false)
+  let baseline = $state<'today' | 'theory'>('today')
+  const reference = $derived(baseline === 'today' ? 'disp today' : 'disp in theory')
+  function ahead(score: Score, id: AxisId): boolean {
+    if (baseline === 'today') return score.ahead
+    const target = data.disp[id].pct
+    return target != null && score.pct != null && score.pct > target
+  }
   let query = $state('')
   let historyIdx = $state(-1)
   // During an in-app page transition, .matrix-wrap clips at ~6–7 visible rows; defer
@@ -82,7 +89,7 @@
     let out = scored.filter((l) => !q || l.name.toLowerCase().includes(q))
     if (onlyAhead) {
       const axes = sortAxis && sortAxis !== 'frontier' ? [sortAxis] : AXIS_IDS
-      out = out.filter((l) => axes.some((id) => l.scores[id].ahead))
+      out = out.filter((l) => axes.some((id) => ahead(l.scores[id], id)))
     }
     if (sortAxis) {
       const key = sortAxis
@@ -127,6 +134,8 @@
   function syncUrl(): void {
     try {
       const url = new URL(location.href)
+      if (baseline === 'theory') url.searchParams.set('baseline', baseline)
+      else url.searchParams.delete('baseline')
       if (picks.length) url.searchParams.set('lang', picks.map((p) => p.slug).join(','))
       else url.searchParams.delete('lang')
       replaceState(url, {})
@@ -135,7 +144,9 @@
     }
   }
   onMount(() => {
-    const want = new URLSearchParams(location.search).get('lang')?.split(',') ?? []
+    const params = new URLSearchParams(location.search)
+    if (params.get('baseline') === 'theory') baseline = 'theory'
+    const want = params.get('lang')?.split(',') ?? []
     for (const slug of want) if (langOf(slug)?.scored && !pickOf(slug)) toggle(slug, false)
     if (renderLimit >= rows.length) return
     let cancelled = false
@@ -180,7 +191,7 @@
           name: l.name,
           color: SLOT_COLORS[p.slot],
           values: AXIS_IDS.map((id) => value(l.scores[id])),
-          ahead: AXIS_IDS.map((id) => l.scores[id].ahead)
+          ahead: AXIS_IDS.map((id) => ahead(l.scores[id], id))
         }
       ]
     })
@@ -198,7 +209,7 @@
   function showTip(ev: MouseEvent, name: string, id: AxisId, s: Score): void {
     const axis = data.axes.find((a) => a.id === id)
     const word = s.level == null ? 'not scored' : LEVEL_WORD[s.level]
-    const head = `<b>${s.raw}${s.pct != null ? ` ${s.pct}%${s.provisional ? '?' : ''}` : ''}</b> ${word}${s.tag ? ` · ${s.tag}` : ''}${s.ahead ? ' · <b>ahead of disp</b>' : ''}`
+    const head = `<b>${s.raw}${s.pct != null ? ` ${s.pct}%${s.provisional ? '?' : ''}` : ''}</b> ${word}${s.tag ? ` · ${s.tag}` : ''}${ahead(s, id) ? ` · <b>ahead of ${reference}</b>` : ''}`
     // each grading clause's short label with this project's verdict; a ½ names
     // its route. Full criteria live on the axis header's tooltip; the scorecard
     // note below carries the narrative, so the one-line why is omitted here
@@ -270,7 +281,18 @@
         <input type="search" placeholder="filter by name" bind:value={query} aria-label="filter languages" />
         <label class="chk">
           <input type="checkbox" bind:checked={onlyAhead} />
-          only ahead of disp {sortAxis && sortAxis !== 'frontier' ? `on ${sortAxis}` : '(any axis)'}
+          Only ahead {sortAxis && sortAxis !== 'frontier' ? `on ${sortAxis}` : '(any axis)'}
+        </label>
+        <label class="chk">
+          Compare with
+          <select value={baseline} onchange={(e) => {
+            baseline = e.currentTarget.value === 'theory' ? 'theory' : 'today'
+            hideTip()
+            syncUrl()
+          }}>
+            <option value="today">disp today</option>
+            <option value="theory">disp in theory</option>
+          </select>
         </label>
         <span class="wiki-links">
           <a href="{base}/compare/wiki">Browse wiki</a>
@@ -307,8 +329,8 @@
             </tr>
           </thead>
           <tbody>
-            {#each [{ name: 'disp in theory', note: 'not built: what the design could reach', scores: data.disp, avg: dispAverage, theory: true }, { name: 'disp today', note: `as of ${data.dispCommit}`, scores: data.dispToday, avg: dispTodayAverage, theory: false }] as row (row.name)}
-              <tr class="disp-row" class:theory={row.theory}>
+            {#each [{ name: 'disp today', note: `as of ${data.dispCommit}`, scores: data.dispToday, avg: dispTodayAverage, theory: false }, { name: 'disp in theory', note: 'design target', scores: data.disp, avg: dispAverage, theory: true }] as row (row.name)}
+              <tr class="disp-row" class:theory={row.theory} class:reference={row.name === reference}>
                 <th scope="row">
                   <span class="namecell">
                     <span class="rowname"><i class="sw" aria-hidden="true"></i>{row.name} <small class="self">{row.note}</small></span>
@@ -339,7 +361,7 @@
                 </th>
                 {#each data.axes as ax (ax.id)}
                   {@const s = lang.scores[ax.id]}
-                  <td class="cell {lv(s.level)}" class:ahead={s.ahead} style:--fill={value(s) ?? 0} onmouseenter={(e) => showTip(e, lang.name, ax.id, s)} onmouseleave={hideTip}>
+                  <td class="cell {lv(s.level)}" class:ahead={ahead(s, ax.id)} style:--fill={value(s) ?? 0} onmouseenter={(e) => showTip(e, lang.name, ax.id, s)} onmouseleave={hideTip}>
                     <span class="score">{#if s.clauses}<ClauseDots clauses={s.clauses} size={8} titles={false} />{:else}{s.raw}{/if}<span class="pct">{pctText(s)}</span></span>
                     {#if s.tag}<small class="how">{s.tag}</small>{/if}
                     {@render scoreButton(lang.name, ax, s)}
@@ -359,7 +381,7 @@
         <span><ClauseDots clauses="½" titles={false} size={9} /> halfway</span>
         <span><ClauseDots clauses="0" titles={false} size={9} /> not met</span>
         <span><ClauseDots clauses="?" titles={false} size={9} /> open</span>
-        <span><i class="ring-key" aria-hidden="true"></i> ahead of disp</span>
+        <span><i class="ring-key" aria-hidden="true"></i> ahead of {reference}</span>
         <span>small text: how</span>
         <span>? a clause the write-up leaves open</span>
         <span><ClauseDots clauses="—" titles={false} size={9} /> does not apply (left out of the mean)</span>
@@ -416,7 +438,7 @@
                   <span class="sym {lv(s.level)}">{#if s.clauses}<ClauseDots clauses={s.clauses} labels={ax.clauses} size={9} /> {pctText(s)}{:else}{s.raw} {pctText(s)}{/if}</span>
                   <span class="sc-ax">{ax.id} {ax.short}</span>
                   {#if s.tag}<span class="sc-how">{s.tag}</span>{/if}
-                  {#if s.ahead}<span class="tag">ahead of disp</span>{/if}
+                  {#if ahead(s, ax.id)}<span class="tag">ahead of {reference}</span>{/if}
                 </dt>
                 <dd>
                   {@html s.noteHtml ?? ''}
@@ -502,6 +524,7 @@
     font-size: 0.82rem;
     color: var(--fg-muted);
   }
+  .toolbar select,
   .toolbar input[type='search'] {
     font: inherit;
     padding: 0.28em 0.65em;
@@ -509,6 +532,8 @@
     border-radius: 8px;
     background: var(--bg-elev);
     color: var(--fg);
+  }
+  .toolbar input[type='search'] {
     width: 9.5rem;
   }
   .chk {
@@ -713,20 +738,19 @@
   .disp-row {
     --row-color: var(--cmp-0);
   }
-  .disp-row:not(.theory) th,
-  .disp-row:not(.theory) td {
+  .disp-row.theory th,
+  .disp-row.theory td {
     border-bottom: 2px solid var(--border-strong);
   }
   .disp-row th,
   .disp-row td {
     font-weight: 600;
   }
-  .disp-row.theory th,
-  .disp-row.theory td {
-    font-style: italic;
-    opacity: 0.75;
+  .disp-row:not(.reference) th,
+  .disp-row:not(.reference) td {
+    font-weight: 400;
   }
-  .disp-row th {
+  .disp-row.reference th {
     box-shadow: inset 3px 0 0 var(--row-color);
   }
   td.cell {

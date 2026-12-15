@@ -118,8 +118,9 @@ class DispClient {
       await this.#restore(snapshotUrl)
       this.status = 'ready'
     })()
-    this.#initPromise.catch(() => {
-      this.status = 'dead'
+    const pending = this.#initPromise
+    pending.catch(() => {
+      if (this.#initPromise === pending) this.status = 'dead'
     })
     return this.#initPromise
   }

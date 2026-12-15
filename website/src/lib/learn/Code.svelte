@@ -46,6 +46,7 @@
   import { disp } from '$lib/disp/client.svelte'
   import { encodeShared } from '$lib/disp/share'
   import type { RunOutcome } from '$lib/disp/protocol'
+  import Elapsed from '$lib/components/Elapsed.svelte'
   import DispEditor, { type EditorApi, type LineMark } from '$lib/components/DispEditor.svelte'
   import type { BreakItSample } from './code-samples'
 
@@ -76,18 +77,20 @@
   let interactive = $state(false)
   let editor: EditorApi | undefined
   let broken = $state(false)
-  let editedDoc = $state<string | null>(null)
+  let workingDraft = $state<string>()
+  let brokenDraft = $state<string>()
+  let revision = 0
   let running = $state(false)
   let outcome = $state<RunOutcome | null>(null)
   let error = $state<string | null>(null)
-  let kernelNote = $state(false)
+  const workerBusy = $derived(['running', 'loading-kernel', 'booting', 'restoring-kernel'].includes(disp.status))
   let syntax = $state<SyntaxViewId>('disp')
   let staticView = $state<string | null>(null)
   let playgroundHash = $state('')
 
   const baseline = $derived(broken && breakIt ? breakIt.code : code)
-  const currentDoc = $derived(editedDoc ?? baseline)
-  const edited = $derived(editedDoc !== null && editedDoc !== baseline)
+  const currentDoc = $derived((broken ? brokenDraft : workingDraft) ?? baseline)
+  const edited = $derived(currentDoc !== baseline)
   const activeContext = $derived(broken && breakIt?.context != null ? breakIt.context : context)
   const activeVerify = $derived(broken && breakIt?.verifyTypes != null ? breakIt.verifyTypes : verifyTypes)
   const playgroundUrl = $derived(`${base}/playground/?syntax=${syntax}${activeVerify ? '&verify=1' : ''}`)
@@ -157,6 +160,20 @@
   // Compute the share-hash href lazily on hover/focus instead of gzip-compressing
   // all the examples synchronously when /learn/ mounts.
   let hrefKey = ''
+  function invalidate(): void {
+    revision++
+    outcome = null
+    error = null
+    hrefKey = ''
+    playgroundHash = ''
+  }
+
+  function edit(doc: string): void {
+    if (broken) brokenDraft = doc
+    else workingDraft = doc
+    invalidate()
+  }
+
   function warmPlaygroundHref(): void {
     if (!runnable) return
     const doc = editor ? editor.getDoc() : currentDoc
@@ -200,23 +217,23 @@
   }
 
   async function run(): Promise<void> {
-    if (running) return
+    if (running || workerBusy) return
     activateEditor()
+    const startedAt = revision
     running = true
     error = null
     outcome = null
-    kernelNote = !disp.kernelLoaded
     try {
       const doc = editor ? editor.getDoc() : currentDoc
       const { src, offset } = fullSource(doc, activeContext)
       const out = await disp.run(src, { verifyTypes: activeVerify })
+      if (startedAt !== revision) return
       outcome = out
       applyMarks(out, offset)
     } catch (e) {
-      error = e instanceof Error ? e.message : String(e)
+      if (startedAt === revision) error = e instanceof Error ? e.message : String(e)
     } finally {
       running = false
-      kernelNote = false
     }
   }
 
@@ -224,19 +241,14 @@
     if (!breakIt) return
     activateEditor()
     broken = !broken
-    const next = broken ? breakIt.code : code
-    editedDoc = null
-    outcome = null
-    error = null
-    editor?.setDoc(next)
+    invalidate()
+    editor?.swapState(null, currentDoc)
     if (broken) void run()
   }
 
   function reset(): void {
-    editedDoc = null
-    outcome = null
-    error = null
-    editor?.setDoc(baseline)
+    edit(baseline)
+    editor?.swapState(null, baseline)
   }
 
   async function openInPlayground(e: MouseEvent): Promise<void> {
@@ -286,8 +298,8 @@
         <pane.default source={currentDoc} viewId={syntax}
           onRunFile={run}
           onCanonicalPatch={next => {
-            editedDoc = next
-            editor?.setDoc(next)
+            if (editor) editor.setDoc(next)
+            else edit(next)
           }} />
       {/await}
     </div>
@@ -297,7 +309,7 @@
       <DispEditor
         doc={currentDoc}
         inline
-        onDocChange={(d) => (editedDoc = d)}
+        onDocChange={edit}
         onRunFile={() => void run()}
         api={(a) => (editor = a)}
       />
@@ -310,16 +322,18 @@
   {#if runnable}
     <div class="runbar">
       <div class="bar-left">
-        <button class="runbtn" onclick={() => void run()} disabled={!interactive || running} title="Run (Ctrl/⌘-Enter)">
-          {#if running}
-            <span class="spin"></span>
-            {kernelNote ? 'waking kernel…' : activeVerify ? 'checking…' : 'running…'}
-          {:else}
+        {#if running}
+          <button class="runbtn stop" onclick={() => { invalidate(); disp.interrupt() }}>■ Stop</button>
+        {:else}
+          <button class="runbtn" onclick={() => void run()} disabled={!interactive || workerBusy} title="Run (Ctrl/⌘-Enter)">
             ▶ {activeVerify ? 'Run & check' : 'Run'}
-          {/if}
-        </button>
+          </button>
+        {/if}
 
-        {#if expectedBreak}
+        {#if running}
+          <span class="spin"></span>
+          <span>{disp.status === 'running' ? activeVerify ? 'Checking' : 'Running' : 'Starting compiler'} · <Elapsed /></span>
+        {:else if expectedBreak}
           <span class="res warn">
             {expectAccepted ? '⚠ accepted silently' : '✓ rejected as expected'}{elapsedLabel ? ` · ${elapsedLabel}` : ''}
           </span>
@@ -331,6 +345,8 @@
           <span class="res" class:ok={outcome.ok} class:bad={!outcome.ok}>
             {summaryParts}
           </span>
+        {:else if edited}
+          <span class="hint">Edited · run again</span>
         {:else}
           <span class="hint">
             {activeVerify ? (coarse ? 'checks types' : 'checks types · Ctrl/⌘-Enter') : (coarse ? 'editable' : 'editable · Ctrl/⌘-Enter')}
@@ -348,7 +364,7 @@
             class="toolbtn breakbtn"
             class:active={broken}
             onclick={toggleBreakIt}
-            disabled={!interactive || running}
+            disabled={!interactive || running || workerBusy}
             title={broken ? 'Switch back to the working example' : breakIt.label}
           >
             {broken ? '↩ Working version' : (breakIt.buttonLabel ?? '⚡ Break it')}
@@ -504,6 +520,10 @@
     cursor: pointer;
     padding: 0.24em 0.72em;
     transition: filter 0.12s ease, opacity 0.12s ease;
+  }
+  .runbtn.stop {
+    background: var(--err);
+    border-color: var(--err);
   }
   .runbtn:hover:not(:disabled) {
     filter: brightness(1.07);
