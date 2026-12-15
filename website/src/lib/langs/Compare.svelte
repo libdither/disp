@@ -3,7 +3,7 @@
   // matrix, a radar of disp against up to two picked languages, and each
   // pick's scorecard notes plus write-up excerpts. All of it comes from
   // research/awesome-langs through the virtual:awesome-langs module.
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import { replaceState } from '$app/navigation'
   import { base } from '$app/paths'
   import Radar, { type RadarSeries } from './Radar.svelte'
@@ -105,6 +105,13 @@
 
   const pickOf = (slug: string) => picks.find((p) => p.slug === slug)
   const langOf = (slug: string) => data.langs.find((l) => l.slug === slug)
+  async function jumpTo(id: string) {
+    await tick()
+    const target = document.getElementById(id) ?? document.getElementById('comparison-table')
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: 'start', inline: 'nearest' })
+  }
+
   function toggle(slug: string, sync = true): void {
     const i = picks.findIndex((p) => p.slug === slug)
     if (i >= 0) picks.splice(i, 1)
@@ -112,6 +119,7 @@
       if (picks.length >= SLOT_COLORS.length) picks.shift()
       const used = new Set(picks.map((p) => p.slot))
       picks.push({ slug, slot: SLOT_COLORS.findIndex((_, s) => !used.has(s)) })
+      if (sync && matchMedia('(max-width: 960px), (pointer: coarse)').matches) void jumpTo('detail-' + slug)
     }
     if (sync) syncUrl()
   }
@@ -223,6 +231,16 @@
     }
   }
   const hideTip = () => (tip = null)
+  let scoreDialog: HTMLDialogElement
+  let scoreDetails = $state<{ title: string; html: string } | null>(null)
+
+  function openScore(e: MouseEvent, name: string, axis: AxisId, score: Score) {
+    showTip(e, name, axis, score)
+    scoreDetails = tip
+    hideTip()
+    scoreDialog.showModal()
+  }
+
   function radarHover(hit: { series: RadarSeries; axis: number } | null, ev: MouseEvent): void {
     if (!hit) {
       hideTip()
@@ -240,6 +258,11 @@
 
 <svelte:window onscroll={hideTip} />
 
+{#snippet scoreButton(name: string, axis: Axis, score: Score)}
+  <button class="score-button" aria-label="{name} · {axis.short} {pctText(score)} · Score details"
+    aria-haspopup="dialog" onclick={(e) => openScore(e, name, axis.id, score)}></button>
+{/snippet}
+
 <div class="compare">
   <div class="top">
     <div class="left">
@@ -256,9 +279,12 @@
           <span aria-hidden="true">·</span>
           <a href="{base}/status/">Live status</a>
         </span>
-        <span class="hint"><strong>Hover for details</strong> · <strong>Click to sort</strong> · <strong>Check two to compare below</strong></span>
+        <span class="hint"><strong>Tap a score for details</strong> · Sort by heading · Pick two projects to compare</span>
+        {#if picks.length}
+          <button class="jump" onclick={() => jumpTo('detail-' + picks[0].slug)}>View selection ↓</button>
+        {/if}
       </div>
-      <div class="matrix-wrap" onscroll={() => { hideTip(); flushAllRows() }}>
+      <div class="matrix-wrap" id="comparison-table" tabindex="-1" onscroll={() => { hideTip(); flushAllRows() }}>
         <table class="matrix">
           <thead>
             <tr>
@@ -294,6 +320,7 @@
                   <td class="cell {lv(s.level)}" style:--fill={value(s) ?? 0} onmouseenter={(e) => showTip(e, row.name, ax.id, s)} onmouseleave={hideTip}>
                     <span class="score">{#if s.clauses}<ClauseDots clauses={s.clauses} size={8} titles={false} />{:else}{s.raw}{/if}<span class="pct">{pctText(s)}</span></span>
                     {#if s.tag}<small class="how">{s.tag}</small>{/if}
+                    {@render scoreButton(row.name, ax, s)}
                   </td>
                 {/each}
               </tr>
@@ -303,7 +330,7 @@
               <tr class:picked={!!pick} style:--row-color={pick ? SLOT_COLORS[pick.slot] : null}>
                 <th scope="row">
                   <span class="namecell">
-                    <button class="rowbtn" aria-pressed={!!pick} onclick={() => toggle(lang.slug)}>
+                    <button id="project-{lang.slug}" class="rowbtn" aria-pressed={!!pick} onclick={() => toggle(lang.slug)}>
                       <i class="sw" aria-hidden="true"></i>{lang.name}
                     </button>
                     <span class="avg" title="average of the five">{average(lang.scores)}%</span>
@@ -315,6 +342,7 @@
                   <td class="cell {lv(s.level)}" class:ahead={s.ahead} style:--fill={value(s) ?? 0} onmouseenter={(e) => showTip(e, lang.name, ax.id, s)} onmouseleave={hideTip}>
                     <span class="score">{#if s.clauses}<ClauseDots clauses={s.clauses} size={8} titles={false} />{:else}{s.raw}{/if}<span class="pct">{pctText(s)}</span></span>
                     {#if s.tag}<small class="how">{s.tag}</small>{/if}
+                    {@render scoreButton(lang.name, ax, s)}
                   </td>
                 {/each}
               </tr>
@@ -362,7 +390,8 @@
     {#each picks as p (p.slug)}
       {@const lang = langOf(p.slug)}
       {#if lang}
-        <article class="card detail" style:--row-color={SLOT_COLORS[p.slot]}>
+        <article id="detail-{lang.slug}" class="card detail" tabindex="-1" style:--row-color={SLOT_COLORS[p.slot]}>
+          <button class="jump" onclick={() => jumpTo('project-' + lang.slug)}>↑ Back to table</button>
           <header>
             <h3><i class="sw" aria-hidden="true"></i><a class="detail-title-link" href="{base}/compare/{lang.slug}">{lang.name}</a></h3>
             {#if lang.author}<span class="author">{lang.author}</span>{/if}
@@ -371,7 +400,7 @@
               {#if lang.repoUrl}<a href={lang.repoUrl} target="_blank" rel="noopener">repo</a>{/if}
               <a href={lang.sourceUrl} target="_blank" rel="noopener">source</a>
             </span>
-            <button class="close" onclick={() => toggle(lang.slug)} aria-label="remove {lang.name} from the comparison">✕</button>
+            <button class="close" onclick={() => { toggle(lang.slug); void jumpTo('project-' + lang.slug) }} aria-label="remove {lang.name} from the comparison">✕</button>
           </header>
           {#if lang.verifiedHtml}
             <p class="verified-line"><b>Verified:</b> {@html lang.verifiedHtml}</p>
@@ -424,6 +453,11 @@
     {/each}
   </div>
 
+  <dialog class="score-dialog" bind:this={scoreDialog} aria-labelledby="score-title">
+    <form method="dialog"><button aria-label="Close score details">✕</button></form>
+    <div class="tip-title" id="score-title">{scoreDetails?.title}</div>
+    <div class="tip-body">{@html scoreDetails?.html ?? ''}</div>
+  </dialog>
   {#if tip}
     <div class="tip" style:left="{tip.x}px" style:top="{tip.y}px" style:transform={tip.flip ? 'translateY(-100%)' : undefined} role="tooltip">
       <div class="tip-title">{tip.title}</div>
@@ -515,6 +549,8 @@
     border-radius: var(--radius);
     background: var(--bg-elev);
     contain: layout paint;
+    scroll-padding: 4rem 0 0 13rem;
+    scroll-margin-top: calc(var(--nav-h) + 1rem);
   }
   table {
     border-collapse: separate;
@@ -527,6 +563,26 @@
   th.name {
     width: 13rem;
   }
+  .matrix th:first-child {
+    position: sticky;
+    left: 0;
+    background: var(--bg-elev);
+    border-right: 1px solid var(--border);
+  }
+  .matrix .disp-row th:first-child { opacity: 1; }
+  .matrix thead th:first-child { z-index: 3; }
+  .matrix tbody th:first-child { z-index: 1; }
+  .matrix thead th { z-index: 2; }
+  .rowbtn, .detail { scroll-margin-top: calc(var(--nav-h) + 1rem); }
+  .jump {
+    font: 550 0.82rem var(--font-body);
+    color: var(--accent);
+    background: none;
+    border: 0;
+    padding: 0.5rem 0;
+    cursor: pointer;
+  }
+  .jump:hover { text-decoration: underline; }
   th,
   td {
     padding: 0.36rem 0.45rem;
@@ -674,6 +730,7 @@
     box-shadow: inset 3px 0 0 var(--row-color);
   }
   td.cell {
+    position: relative;
     text-align: center;
     font-family: var(--font-mono);
     width: 5rem;
@@ -683,6 +740,41 @@
     /* the 2px surface gap between adjacent fills */
     border-left: 2px solid var(--bg-elev);
     cursor: help;
+  }
+  .score-button {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    background: none;
+    padding: 0;
+    border: 0;
+    cursor: pointer;
+  }
+  .score-button:focus-visible { outline: 2px solid var(--fg); outline-offset: -3px; }
+  .score-dialog {
+    width: min(24rem, calc(100vw - 2rem));
+    max-height: 80dvh;
+    padding: 1.2rem;
+    overflow: auto;
+    overscroll-behavior: contain;
+    font-size: 0.95rem;
+    line-height: 1.5;
+    color: var(--fg);
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    box-shadow: var(--shadow-lift);
+  }
+  .score-dialog::backdrop { background: rgb(0 0 0 / 0.32); }
+  .score-dialog form { float: right; margin: -0.6rem -0.6rem 0 0; }
+  .score-dialog button {
+    background: none;
+    border: none;
+    color: var(--fg);
+    width: 42px;
+    height: 42px;
+    cursor: pointer;
   }
   /* the how-tag: body face, small, wraps inside the cell */
   td.cell .how {
@@ -1031,6 +1123,21 @@
     white-space: nowrap;
   }
 
+  @media (hover: none) {
+    .tip { display: none; }
+  }
+  @media (max-width: 680px) {
+    .matrix-wrap { scroll-padding-left: 8rem; }
+    .matrix { min-width: 38rem; }
+    th.name { width: 8rem; }
+    .namecell { flex-wrap: wrap; gap: 0.2rem; }
+    .rowname { flex-wrap: wrap; }
+    .rowbtn { min-height: 40px; overflow-wrap: anywhere; }
+    .self { font-size: 0.64rem; overflow-wrap: anywhere; }
+    .jump { min-height: 40px; }
+    .sc { grid-template-columns: 1fr; gap: 0.35rem; padding-block: 0.6rem; }
+    .sc:not(:first-child) { border-top: 1px solid var(--border); }
+  }
   @media (max-width: 960px) {
     .top {
       grid-template-columns: minmax(0, 1fr);

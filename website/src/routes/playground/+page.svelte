@@ -8,6 +8,8 @@
   import type { EditorState } from '@codemirror/state'
   import type { EditorView } from '@codemirror/view'
   import { disp } from '$lib/disp/client.svelte'
+  import { explainFailure } from '$lib/disp/failure'
+  import MobileToolbar from '$lib/playground/MobileToolbar.svelte'
   import type { RunOutcome, ItemEvent, ScopeItem } from '$lib/disp/protocol'
   import { examples, EXAMPLE_STORAGE_KEY } from '$lib/disp/examples'
   import { encodeShared, decodeShared, isSharedHash } from '$lib/disp/share'
@@ -1547,6 +1549,11 @@
   // narrow screens show one pane at a time
   let pane = $state<'code' | 'tree' | 'side'>('code')
   const singlePane = new MediaQuery('(width < 820px)')
+  let toolsOpen = $state(false)
+  let toolbox: HTMLDivElement
+  function closeToolsOutside(e: Event) {
+    if (toolsOpen && e.target instanceof Node && !toolbox.contains(e.target)) toolsOpen = false
+  }
 
   function persistLayout() {
     try {
@@ -1706,6 +1713,11 @@
   }
 
   function onWindowKey(e: KeyboardEvent) {
+    if (e.key === 'Escape' && toolsOpen) {
+      toolsOpen = false
+      toolbox.querySelector<HTMLButtonElement>('.more')?.focus()
+      return
+    }
     const m = e.ctrlKey || e.metaKey
     if (m && !e.altKey) {
       const k = e.key.toLowerCase()
@@ -1974,8 +1986,8 @@
         out.push({
           id: `test-${i}-${t.line ?? 0}`,
           kind: 'test',
-          title: 'Test failed',
-          detail: `got ${t.lhs ?? '?'} · want ${t.rhs ?? '?'}`,
+          ...explainFailure(t),
+          test: t,
           line: t.line ?? t.endLine
         })
       }
@@ -2057,13 +2069,24 @@
 
 <svelte:window
   onkeydown={onWindowKey}
+  onfocusin={closeToolsOutside}
+  onclick={(e) => {
+    if (toolsOpen && e.target instanceof Element && e.target.closest('.bar :is(.ibtn, .triseg, .tab, .tab-add), .mobile-bar :is(.errors, .run, .stop)')) toolsOpen = false
+  }}
   onpointerdown={(e) => {
+    closeToolsOutside(e)
     if (aboutOpen && !(e.target as HTMLElement).closest('.about')) dismissAbout()
   }}
 />
 
 <div class="pg" bind:this={shell} class:narrow data-pane={pane}>
-  <div class="bar">
+  <div class="toolbox" class:expanded={toolsOpen} bind:this={toolbox}>
+    {#if narrow}
+      <MobileToolbar file={activeTab().title} {busy} activity={progress?.current || progress?.label}
+        {outcome} errors={inspectorErrors.length} run={runFile} {stop} reset={resetSession}
+        showErrors={() => focusErrors()} bind:open={toolsOpen} />
+    {/if}
+  <div class="bar" id="play-tools">
     <button class="ibtn" class:on={narrow ? pane === 'side' : sideOpen} onclick={toggleSide} title="Sidebar ({mod}B)" aria-label="toggle sidebar" aria-pressed={sideOpen}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3" /><path d="M6 3v10" stroke="currentColor" stroke-width="1.3" /></svg>
     </button>
@@ -2074,6 +2097,9 @@
       </svg>
       <span>Guide</span>
     </button>
+    {#if narrow}
+      <button class="ibtn word" onclick={() => openPalette('')}>Commands</button>
+    {/if}
     <div class="tabs" role="tablist">
       {#each tabs as tb (tb.id)}
         <div
@@ -2262,6 +2288,7 @@
     </div>
   </div>
 
+  </div>
   <div class="main">
     {#if sideOpen || (narrow && pane === 'side')}
       <div class="sidepane" style="width:{narrow ? '100%' : sideW + 'px'}">
@@ -3247,21 +3274,54 @@
       min-height: 2rem;
     }
   }
+  .toolbox { display: contents; }
+  .pg.narrow .toolbox {
+    display: block;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+  }
+  .pg.narrow .bar {
+    position: absolute;
+    inset: 100% 0 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    max-height: calc(100dvh - 10rem);
+    padding: 0.5rem;
+    gap: 0.4rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    box-shadow: var(--shadow-lift);
+  }
+  .pg.narrow .toolbox:not(.expanded) .bar,
+  .pg.narrow .bar .btn-run,
+  .pg.narrow .kbdish,
+  .pg.narrow .bar .grow,
   .pg.narrow .pos,
   .pg.narrow .memw,
-  .pg.narrow .kbdish,
   .pg.narrow .status {
     display: none;
   }
+  .pg.narrow .actions {
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    white-space: normal;
+  }
+  .pg.narrow .tabs { flex: 1 1 100%; flex-wrap: wrap; }
+  .pg.narrow .tab { max-width: 100%; overflow-wrap: anywhere; }
+  .pg.narrow .ibtn, .pg.narrow .stact, .pg.narrow .tab, .pg.narrow .tab-add {
+    min-height: 38px;
+    min-width: 38px;
+    margin-bottom: 0;
+    font-size: 0.82rem;
+  }
+  .pg.narrow .trislide { height: 38px; grid-template-columns: repeat(3, 38px); margin-bottom: 0; }
+  .pg.narrow .triseg svg { width: 1.15rem; height: 1.15rem; }
   @media (max-width: 720px) {
     .pg {
       flex: none;
       min-height: calc(100dvh - var(--nav-h));
-    }
-    .bar {
-      position: sticky;
-      top: 0;
-      z-index: 20;
     }
     .main {
       flex: 1 0 auto;

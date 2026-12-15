@@ -37,6 +37,8 @@
   import { onMount } from 'svelte'
   import { base } from '$app/paths'
   import { goto } from '$app/navigation'
+  import { explainFailure } from '$lib/disp/failure'
+  import TestValues from '$lib/components/TestValues.svelte'
   import ReadOnlySyntaxPicker from '$lib/components/ReadOnlySyntaxPicker.svelte'
   import SyntaxWheelChip from '$lib/playground/SyntaxWheelChip.svelte'
   import type { SyntaxViewId } from '$lib/editor/syntax-options'
@@ -179,7 +181,7 @@
       marks.push(
         t.pass
           ? { line, kind: 'pass', note: '✓' }
-          : { line, kind: 'fail', note: '✗', block: `got  ${t.lhs ?? '?'}\nwant ${t.rhs ?? '?'}` }
+          : { line, kind: 'fail', note: '✗', block: explainFailure(t).detail }
       )
     }
     if (out.typeErrors && out.typeErrors.length > 0) {
@@ -365,6 +367,14 @@
       </div>
     </div>
 
+    {#each outcome?.tests.filter(t => !t.pass) ?? [] as test (test.index)}
+      {@const failure = explainFailure(test)}
+      <div class="errstrip test-failure">
+        <code>{failure.title}</code>
+        <div>{failure.detail}</div>
+        <TestValues {test} />
+      </div>
+    {/each}
     {#if errorDetail}
       <div class="errstrip" role="alert">
         {@html formatInlineCode(errorDetail.slice(0, 220))}
@@ -568,6 +578,15 @@
     font-size: 0.8rem;
     line-height: 1.45;
     color: var(--err);
+  }
+  .test-failure {
+    color: var(--fg);
+    overflow-wrap: anywhere;
+  }
+  .test-failure code {
+    white-space: pre-wrap;
+    display: inline-block;
+    margin-bottom: 0.4rem;
   }
   .breaknote {
     border-top: 1px solid color-mix(in oklab, var(--warn) 35%, var(--border));

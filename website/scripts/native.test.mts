@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { bracketReplay, runner } from './native-runner.mts'
+import { explainFailure } from '../src/lib/disp/failure.ts'
 import { readImage, SnapshotStaleError } from '../src/lib/disp/snapshot.ts'
 
 const image = readFileSync(new URL('../static/kernel.snap', import.meta.url))
@@ -14,9 +15,24 @@ test('the playground checks annotations and guards with the same imported surfac
   assert.equal(failure.ok, false)
   assert.equal(failure.typeErrors?.[0]?.name, 'bad')
   assert.equal(failure.typeErrors?.[0]?.line, 2)
+  assert.match(failure.typeErrors?.[0]?.reason ?? '', /Expected Nat\./)
   const frozen = run(imports + 'open use raw "../guards.disp"\nguard(freeze) V : Nat := 3\nV : Nat := 4')
   assert.equal(frozen.ok, false)
   assert.match(frozen.error ?? '', /rejected by its guard/)
+})
+
+test('failures keep the original equation and format a leaf in the expected notation', () => {
+  const out = run(['open use raw "../prelude.disp"', 'test not(\n  false\n) = false // wrong branch',
+    'test 0 = 2', 'test "a=b" = "c"', 'test 2 = 0'].join('\n'))
+  assert.equal(out.error, undefined)
+  const [boolean, zero, text, two] = out.tests.map(explainFailure)
+  assert.equal(boolean.title, 'test not(\n  false\n) = false')
+  assert.match(boolean.detail, /Expected false, got true/)
+  assert.match(zero.detail, /Expected 2, got 0/)
+  assert.match(text.detail, /Expected "c", got "a=b"/)
+  assert.match(two.detail, /Expected 0, got 2/)
+  assert.equal(out.tests[0].lhs, 't')
+  assert.equal(out.tests[0].rhs, 't(t)')
 })
 
 test('a changed or removed virtual module invalidates every importing module', () => {

@@ -111,6 +111,13 @@ assert(
 // Deleting `)` in `swap := {f, a, b} => f(a,b` STILL projects `swap f a b = f a b` cleanly
 // with inline `missing ')'` metadata and 0 `@disp` escape islands, while keeping GetPut byte-exact!
 const synEngine = createSynWasmFromBytes(readFileSync(SYN_WASM_PATH), reducer)
+const showcase = readFileSync(resolve(HERE, '../../examples/showcase.disp'), 'utf8')
+for (const { id, label } of SYNTAX_VIEWS) {
+  const view = projectDispWithLens(showcase, id, engine, synEngine)
+  assert(!view.text.includes('@sugar:'), `${label}: no internal compiler names in the homepage example`)
+  assert(putViewToCanonical(showcase, view.text, id, engine, view.spans).nextDispSource === showcase,
+    `${label}: opening the showcase preserves the whole program`)
+}
 const hsSyn = projectDispWithLens(BROKEN_DISP, 'haskell', engine, synEngine)
 assert(hsSyn.synRecoveryCount === 1, `syn_engine.wasm recovers 1 missing-delimiter item (got ${hsSyn.synRecoveryCount})`)
 assert(hsSyn.text.includes('swap f a b = f a b'), 'syn_engine.wasm projects recovered `swap f a b = f a b` cleanly in Haskell')

@@ -41,8 +41,7 @@
   function planVine(from?: string | null, to?: string | null) {
     growing = null;
     if (!navlinksEl || !from || !to || from === to) return 0;
-    // a phone slides its tabs under the strip's faded ends: the seed sprouts where it is
-    if (slidingTabs.current && stripEl && stripEl.scrollWidth > stripEl.clientWidth) return 0;
+    if (compactNav.current) return 0;
     const box = navlinksEl.getBoundingClientRect();
     const a = foot(from, box);
     const b = foot(to, box);
@@ -72,10 +71,10 @@
     const plain = e.isTrusted && !e.button && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
     if (swapping && plain && e.target === document.documentElement) missed = { x: e.clientX, y: e.clientY };
   }
-  /// what tells whether the bar is where it was: its edges, and how far a phone has slid its tabs
+  /// The bar can move as the page changes.
   const barPlace = () => {
     const bar = navEl?.getBoundingClientRect();
-    return bar ? `${bar.top} ${bar.bottom} ${stripEl?.scrollLeft}` : null;
+    return bar ? `${bar.top} ${bar.bottom}` : null;
   };
   /// px of the page's body that lie above the bar's lower edge, under a bar shown over a scrolled page
   const underBar = () =>
@@ -117,6 +116,7 @@
   }
 
   onNavigate((navigation) => {
+    closeMenu();
     if (navigation.from?.url.pathname === navigation.to?.url.pathname) return;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const vineId = planVine(navigation.from?.route.id, navigation.to?.route.id);
@@ -321,6 +321,7 @@
       if (y > (navEl?.offsetHeight ?? 0)) next = "away";
     } else if (Math.abs(y - turnY) > TRAVEL) next = dir < 0 ? "shown" : "away";
     if (next === bar) return;
+    if (next === "away") closeMenu();
     sliding = bar !== "rest" && next !== "rest";
     bar = next;
     // a click leaves focus on the theme button, which holds its menu open:
@@ -335,24 +336,22 @@
     onScroll();
   });
 
-  // on a phone the links slide sideways: keep the open page's link in view
-  const slidingTabs = new MediaQuery("(max-width: 720px)");
-  let stripEl: HTMLDivElement | undefined = $state();
-  $effect(() => {
-    if (!slidingTabs.current) return;
-    void page.url.pathname;
-    const strip = stripEl;
-    const link = strip?.querySelector<HTMLElement>(".active");
-    if (!strip || !link || strip.scrollWidth <= strip.clientWidth) return;
-    const edge = 24; // clear of the faded ends
-    const s = strip.getBoundingClientRect();
-    const l = link.getBoundingClientRect();
-    if (l.left < s.left + edge) strip.scrollLeft -= s.left + edge - l.left;
-    else if (l.right > s.right - edge) strip.scrollLeft += l.right - (s.right - edge);
-  });
+  const compactNav = new MediaQuery("(max-width: 760px)");
+  let menu: HTMLDetailsElement | undefined = $state();
+  function closeMenu(event?: Event) {
+    if (!menu?.open || (event?.target instanceof Node && menu.contains(event.target))) return;
+    menu.open = false;
+  }
+  function menuKey(e: KeyboardEvent) {
+    if (e.key === "Escape" && menu?.open) {
+      closeMenu();
+      menu.querySelector("summary")?.focus();
+    }
+  }
 </script>
 
-<svelte:window onscroll={onScroll} onclickcapture={onMissedClick} />
+<svelte:window onscroll={onScroll} onclickcapture={onMissedClick}
+  onpointerdown={closeMenu} onfocusin={closeMenu} onkeydown={menuKey} />
 
 <!-- the appearance glyphs: sun, moon, half-and-half for "follow the system", plain lines for the simple style -->
 {#snippet sun()}
@@ -448,8 +447,7 @@
         <span class="wordmark">disp</span>
       </a>
       <div class="navlinks" bind:this={navlinksEl}>
-        <!-- the links alone: on a phone this strip is what slides sideways -->
-        <div class="linkstrip" bind:this={stripEl}>
+        <div class="linkstrip">
           {#each links as l}
             {#if l.external}
               <a class="navlink" href={l.href} target="_blank" rel="noopener">
@@ -481,6 +479,20 @@
             {/if}
           {/each}
         </div>
+        <details class="nav-menu" bind:this={menu}>
+          <summary aria-label="More destinations" class:active={links.slice(2).some((l) => isActive(l.route))}>
+            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M3 5h14 M3 10h14 M3 15h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+            </svg>
+          </summary>
+          <div class="destinations">
+            {#each links.slice(2) as l}
+              <a href={l.href} aria-current={isActive(l.route) ? "page" : undefined}
+                target={l.external ? "_blank" : undefined} rel={l.external ? "noopener" : undefined}
+                onclick={() => closeMenu()}>{l.label}</a>
+            {/each}
+          </div>
+        </details>
         {#if growing?.started}
           {#key growing.id}
             <NavVine vine={growing.vine} ms={growing.ms} leaving={growing.arrived} onend={vineEnd} />
@@ -711,7 +723,7 @@
     align-items: center;
     gap: clamp(0rem, 0.7vw, 0.4rem);
   }
-  /* no box of its own until a phone turns it into a sideways scroller */
+  .nav-menu { display: none; }
   .linkstrip {
     display: contents;
   }
@@ -1062,38 +1074,57 @@
     .footgrid {
       grid-template-columns: 1fr;
     }
-    /* still one row: the links slide sideways under faded ends, and the
-       theme button stays where it is */
-    .navbar {
-      gap: 0.3rem;
-    }
-    .navlinks {
-      flex: 1;
-      min-width: 0;
-      align-self: stretch;
-      justify-content: flex-end;
-      gap: 0;
-    }
+  }
+  @media (max-width: 760px) {
+    .navbar { gap: 0.25rem; }
+    .navlinks { gap: 0; }
     .linkstrip {
       display: flex;
       align-items: center;
-      align-self: stretch;
-      min-width: 0;
-      padding-inline: 10px 18px;
-      overflow: auto hidden;
-      overscroll-behavior-x: contain;
-      scrollbar-width: none;
-      mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 18px), transparent);
     }
-    .linkstrip::-webkit-scrollbar {
-      display: none;
-    }
+    .linkstrip .navlink:nth-child(n + 3) { display: none; }
     .navlink {
-      flex: none;
-      padding: 0.3rem 0.5rem;
+      padding: 0.45rem clamp(0.25rem, 1.8vw, 0.7rem);
       font-size: 0.86rem;
     }
-    /* the strip clips at the bar's edge: keep the sprout and the seed inside it */
+    .nav-menu { display: block; position: relative; }
+    .nav-menu summary {
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      cursor: pointer;
+      color: var(--fg-muted);
+      border-radius: 8px;
+      list-style: none;
+    }
+    .nav-menu summary::-webkit-details-marker { display: none; }
+    .nav-menu[open] summary, .nav-menu summary.active {
+      background: var(--bg-panel);
+      color: var(--fg);
+    }
+    .destinations {
+      position: absolute;
+      top: calc(100% + 4px);
+      right: 0;
+      min-width: 12rem;
+      padding: 0.35rem;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elev);
+      box-shadow: var(--shadow-lift);
+      border-radius: 12px;
+      max-height: calc(100dvh - var(--nav-h) - 1rem);
+      overflow: auto;
+    }
+    .destinations a {
+      display: block;
+      padding: 0.65rem 0.85rem;
+      color: var(--fg);
+      border-radius: 8px;
+    }
+    .destinations a:is(:hover, :focus-visible, [aria-current]) {
+      background: var(--bg-panel-hover);
+    }
     .sprout {
       bottom: -5px;
     }
@@ -1103,5 +1134,9 @@
     .wordmark {
       font-size: 1.08rem;
     }
+  }
+  @media (max-width: 360px) {
+    .navlink { padding-inline: 0.25rem; font-size: 0.8rem; }
+    .nav-menu summary { width: 34px; }
   }
 </style>
