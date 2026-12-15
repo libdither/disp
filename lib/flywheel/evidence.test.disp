@@ -2,6 +2,7 @@ open use raw "../prelude.disp"
 open use raw "../list.disp"
 open use raw "../raw_util.disp"
 open use raw "evidence.disp"
+open use raw "policy.disp"
 open use raw "compiler_store.disp"
 
 let flag := "--x86=lex:*BOIEAL/X"
@@ -48,6 +49,27 @@ test CompilerStore.rejection("state", "a", "memo", "lex") == CompilerStore.rejec
 test CompilerStore.rejection("state", "a", "memo", "lex") == CompilerStore.rejection("state", "a", "x86", "lex") = false
 test sort_paths(["b", "alpha", "a"]) = ["a", "alpha", "b"]
 
+// Each symbolic view must win on two different proof suites, even when
+// the same image already includes an earlier compiler optimization.
+let proof_flag := "--x86=m_steps_env_go:*B/X"
+let proof_flags := [proof_flag, "--with-optimizer"]
+let proof_receipts := ["proposal m_steps_env_go BX", "verified m_steps_env_go 4 0"]
+let proof_train := "training x86 m_steps_env_go calls=40 cycles=100 allocations=10 traps=0 policy=*B/X"
+let proof_steps := raw_append(raw_list_set_at(stages, 2, proof_train), proof_receipts)
+let observation := "lib/flywheel/derive/observe.test.disp"
+let kernel := "lib/flywheel/kernel_cert.test.disp"
+let proof_results := [profile(observation), timing(observation), profile(kernel), timing(kernel)]
+let receipt := raw_append(proof_steps, proof_results)
+test Evidence.valid(receipt, proof_flags) = true
+test Evidence.valid(raw_append(proof_steps, results), proof_flags) = false
+test Evidence.valid(receipt, [proof_flag]) = false
+test Evidence.valid(raw_append(stages, proof_results), memo) = false
+let repeated := raw_list_set_at(proof_results, 3, timing(observation))
+test Evidence.valid(raw_append(proof_steps, repeated), proof_flags) = false
+test Evidence.valid(raw_list_set_at(receipt, 7, "verified auto_search_run 6 0"), proof_flags) = false
+test Evidence.valid(raw_append(raw_append(proof_steps, [proposal, verified]), proof_results),
+	[proof_flag, flag, "--with-optimizer"]) = true
+
 let hash := {letter} => {
 	let four := raw_str_concat([letter, letter, letter, letter])
 	let block := raw_str_concat([four, four, four, four])
@@ -86,3 +108,12 @@ test change(13, race_row("z", "1", hash("f"))) = false
 test change(14, race_row("z", "1", hash("a"))) = false
 test change(17, "transfer z median_saving_ns=21") = false
 test change(19, race_row("z", "0", hash("f"))) = false
+
+let rejected := {kind, text, arity} => CompilerStore.measured("s", "a", kind, "lex", Policy.read(text), arity)
+test rejected("x86", "*B/X", 2) = "s/rejected-a-x86-lex-B-X"
+test rejected("x86", "*B/X", 2) == rejected("x86", "*B/X,2A/X", 2) = false
+test rejected("x86", "*B/X", 2) = rejected("x86", "*B/X,3A/X", 2)
+test rejected("x86", "*B/X", 2) == rejected("x86", "*B/R", 2) = false
+test rejected("x86", "*B/X", 2) == CompilerStore.rejection("s", "a", "x86", "lex") = false
+test rejected("memo", "*B/X", 1) = CompilerStore.rejection("s", "a", "memo", "lex")
+test rejected("memo", "*B/X", 1) = rejected("memo", "*A/R", 1)

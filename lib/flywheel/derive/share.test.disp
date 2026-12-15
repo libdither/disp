@@ -1,0 +1,44 @@
+open use raw "../../prelude.disp"
+open use raw "../../list.disp"
+open use raw "../../raw_util.disp"
+open use raw "terms.disp"
+open use raw "share.disp"
+open use raw "reify.disp"
+
+let x := Term.var(0)
+let s := Term.var(1)
+let z := Term.var(2)
+let left := Term.call(1, [pair("Fst", x), s])
+let right := Term.call(1, [pair("Snd", x), s])
+let guard0 := ("IsTag", 2, x)
+let twice := {e} => Term.fork(pair("Fst", e), pair("Snd", e))
+let conditional := {e} => Term.choice(pair("Fst", e), pair("Snd", e), s)
+let result := {e} => Term.body(Sharing.worker(1, Term.fn(2, e)))
+let branch := Term.choice(guard0, conditional(left), s)
+let shared := Term.choice(guard0, ("Let", 2, left, conditional(z)), s)
+let once := Term.choice(guard0, left, left)
+
+test result(branch) = shared
+test result(once) = once
+test result(Term.choice(guard0, twice(left), right)) = Term.choice(guard0, ("Let", 2, left, twice(z)), right)
+test result(Term.fork(left, right)) = Term.fork(left, right)
+test result(twice(Term.call(0, [x]))) = twice(Term.call(0, [x]))
+test result(twice(Term.empty)) = twice(Term.empty)
+
+let nested := Term.fork(twice(left), twice(right))
+let body := ("Let", 2, left, ("Let", 3, right, Term.fork(twice(z), twice(Term.var(3)))))
+test Sharing.worker(1, Term.fn(2, nested)) = ("FoFn", pair(2, 2), body)
+let wrapped := Term.call(1, [pair("Snd", x), left])
+let lifted := Term.call(1, [pair("Snd", x), z])
+test result(twice(wrapped)) = ("Let", 2, left, ("Let", 3, lifted, twice(Term.var(3))))
+
+let base := ("FoMod", [Term.fn(1, x)], 0)
+let make := {worker} => ("FoMod", [Term.fn(1, x), worker], 0)
+let saved := Sharing.install(base, make(Term.fn(2, branch)))
+test saved = make(("FoFn", pair(2, 1), shared))
+test Sharing.install(base, base) = base
+let swap := Reify.transpose([(1, 1)])
+let call := Term.call(1, [x, pair("Fst", s)])
+let swapped := Term.choice(("IsTag", 2, s), ("Let", 2, call, Term.choice(pair("Fst", z), pair("Snd", z), x)), x)
+test swap(saved) = make(("FoFn", pair(2, 1), swapped))
+test swap(swap(saved)) = saved

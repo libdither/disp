@@ -1,0 +1,95 @@
+// Bind the symbols of a law by data flow and the decreasing coordinate.
+// No profiling input, source identifier or file name reaches this step.
+raw open use raw "../../prelude.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../raw_util.disp"
+raw open use raw "terms.disp"
+
+// A producer may use independent helpers in addition to the binary
+// operation around its recursive results. Decline ambiguous roles.
+raw let rec combines := {src, op, e} =>
+	(Term.calls(op, e) && Term.contains(src, e)) || any(Term.children(e), combines(src, op))
+
+raw let binary := {fns, i} => {
+	let fn := raw_nth(fns, i)
+	let checked := Term.check(i, fn, [])
+	if (Term.arity(fn) == 2 && is_stem(checked)) { t(pair(i, checked.fst.fst)) }
+	else { t }
+}
+
+raw let producer := {base, src, consumer, args} => {
+	let (_, fns, entry) := base
+	let fn := raw_nth(fns, src)
+	let n := Term.arity(fn)
+	let body := Term.body(fn)
+	let calls := dedup(Term.helpers(src, body))
+	let choices := if (calls.tail.is_nil) { calls } else { filter(calls, {i} => combines(src, i, body)) }
+	let index := choices.head
+	let op := binary(fns, index)
+	let implicit := not(is_stem(consumer))
+	let post := if (implicit) { op.fst } else { consumer.fst }
+	let extra := filter(calls, {i} => i != index && i != post.fst)
+	if (raw_len(choices) != 1 || not(is_stem(op)) || raw_mem(calls, entry) || post.fst == src ||
+		nat_le(6, n) || not(Term.contains(src, body)) ||
+		not(all(extra, {i} => is_stem(Term.check(i, raw_nth(fns, i), [])))) ||
+		not(is_stem(Term.check(src, fn, Term.signatures(fns, calls))))) { t }
+	else {
+		let op_def := pair(index, Term.body(raw_nth(fns, index)))
+		let post_def := pair(post.fst, Term.body(raw_nth(fns, post.fst)))
+		let defs := if (implicit) { [op_def] } else { [op_def, post_def] }
+		let helpers := map(extra, {i} => pair(i, Term.body(raw_nth(fns, i))))
+		t((src, pair(op.fst, post), args, defs ++ helpers))
+	}
+}
+
+raw impl Roles {
+	/// The root is a recursive producer or a binary consumer applied to one.
+	bind := {base} => {
+		let (_, fns, entry) := base
+		let fn := raw_nth(fns, entry)
+		let n := Term.arity(fn)
+		let body := Term.body(fn)
+		if (is_zero(n) || nat_lt(6, n)) { t }
+		else if (body.fst == "If") {
+			producer(base, entry, t, Term.vars(0, n) ++ [Term.empty])
+		} else if (body.fst == "Call") {
+			let (i, xs) := body.snd
+			let post := binary(fns, i)
+			let k := post.fst.snd
+			let inner := raw_nth(xs, k)
+			let src := inner.snd.fst
+			let state := raw_nth(xs, 1 - k)
+			let arity := Term.arity(raw_nth(fns, src))
+			if (not(is_stem(post)) || inner.fst != "Call" || src == entry || i == entry ||
+				not(Term.valid((entry, n, [(src, arity), (i, 2)]), t, body))) { t }
+			else { producer(base, src, post, inner.snd.snd ++ [state]) }
+		} else { t }
+	}
+
+	/// Detect a recursive result traversed again by the operation.
+	rec retraverses := {op, src, e} =>
+		(Term.calls(op.fst, e) && Term.contains(src, raw_nth(e.snd.snd, op.snd))) ||
+			any(Term.children(e), Roles.retraverses(op, src))
+
+	/// A binary recursion whose second role is an accumulated input.
+	input := {base} => {
+		let (_, fns, entry) := base
+		let top := raw_nth(fns, entry)
+		let body := Term.body(top)
+		let i := if (body.fst == "Call") { body.snd.fst } else { entry }
+		let fn := raw_nth(fns, i)
+		let src := Term.body(fn)
+		let calls := Term.helpers(i, src)
+		let op := binary(fns, calls.head)
+		let checked := Term.check(i, fn, [(calls.head, 2)])
+		if (Term.arity(fn) != 2 || calls.is_nil || not(is_stem(op)) || not(is_stem(checked)) ||
+			not(Term.contains(i, src)) || Roles.retraverses(op.fst, i, src) ||
+			(i != entry && (raw_len(body.snd.snd) != 2 ||
+				not(all(body.snd.snd, Term.valid((entry, Term.arity(top), []), t)))))) { t }
+		else {
+			let defs := [(calls.head, Term.body(raw_nth(fns, calls.head))), (i, src)]
+			let args := if (entry == i) { Term.vars(0, 2) } else { body.snd.snd }
+			t((i, pair(op.fst, pair(i, checked.fst.fst)), args, defs))
+		}
+	}
+}
