@@ -26,11 +26,10 @@
   </p>
   <ul>
     <li>
-      <strong>Types are ordinary values in disp.</strong> Data predicates run directly
-      (<code>Nat(3)</code> evaluates to <code>true</code>), and function or dependent types check
-      through the self-hosted verifier (<code>why(Nat -&gt; Nat, succ)</code> evaluates to
-      <code>true</code>). There is no separate type language trapped inside a host compiler — types
-      and the checker live in disp itself.
+      <strong>Types are ordinary values in disp.</strong> <code>Nat(3)</code> checks one number.
+      <code>accepts(Nat -&gt; Nat, succ)</code> asks the checker to prove that adding one
+      to <em>any</em> natural number gives another natural number. Both return <code>true</code>.
+      The types and the checker are written in disp.
     </li>
     <li>
       <strong><code>test</code> checks examples; <code>:</code> checks every input at once.</strong>

@@ -9,9 +9,9 @@ quadruple : Nat -> Nat := {n} => twice(twice(n))
 test quadruple(3) = 12
 test Nat.dbl(quadruple(2)) = 16
 
-// Types are predicates — apply one to check data, or ask `why` for functions:
+// Apply Nat to one value. Use accepts to check a function on every input.
 test Nat(5) = true
-test why(Nat -> Nat, quadruple) = true
+test accepts(Nat -> Nat, quadruple) = true
 
 // Proofs run too: an equation's inhabitant is `qed` (an alias for the leaf `t`).
 dbl_two : Eq(Nat.dbl(2), 4) := qed
