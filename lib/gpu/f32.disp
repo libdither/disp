@@ -1,0 +1,828 @@
+// Pure-Disp 32-bit integer and IEEE-754 binary32 (`F32`, round-to-nearest-even) arithmetic (`lib/gpu/f32.disp`).
+//
+// All 32-bit values are canonically encoded in the low 32 bits of a `U64` (upper 32 bits zero)
+// without constructing large unary `Nat`s. Shared by `lib/gpu/eval.disp`, `lib/gpu/opt.disp`,
+// `lib/gpu/surface.disp`, and SPIR-V constant generation (`lib/gpu/spirv.disp`).
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+
+// ---- 1. Canonical 32-bit word constants & integer ops
+
+raw let F32_U1   := U64.one
+raw let F32_U2   := U64.of_nat(2)
+raw let F32_U3   := U64.of_nat(3)
+raw let F32_U5   := U64.of_nat(5)
+raw let F32_U10  := U64.of_nat(10)
+raw let F32_U16  := U64.of_nat(16)
+raw let F32_U23  := U64.of_nat(23)
+raw let F32_U24  := U64.of_nat(24)
+raw let F32_U26  := U64.of_nat(26)
+raw let F32_U27  := U64.of_nat(27)
+raw let F32_U31  := U64.of_nat(31)
+raw let F32_U32  := U64.of_nat(32)
+raw let F32_U63  := U64.of_nat(63)
+raw let F32_Z32  := U64.zero.fst
+raw let F32_U1_LO := F32_U1.fst
+
+/// Build a canonical 32-bit word in `U64` from `(hi16, lo16)` without large unary `Nat`s.
+raw u32_word :: {hi16 : Nat, lo16 : Nat} -> U64 :=>
+	U64.bit_or(U64.shl(U64.of_nat(hi16), F32_U16), U64.of_nat(lo16))
+
+raw let F32_MASK32   := u32_word(65535, 65535) // 0xFFFFFFFF
+raw let F32_HI32_ONE := U64.shl(F32_MASK32, F32_U32)
+raw let F32_SIGN     := u32_word(32768, 0)     // 0x80000000
+raw let F32_ABS_MASK := u32_word(32767, 65535) // 0x7FFFFFFF
+raw let F32_EXP_MASK := u32_word(32640, 0)     // 0x7F800000
+raw let F32_MANT_MASK := u32_word(127, 65535)  // 0x007FFFFF
+raw let F32_IMP_BIT  := u32_word(128, 0)       // 0x00800000
+raw let F32_BIT24    := U64.shl(F32_U1, F32_U24)
+raw let F32_BIT26    := U64.shl(F32_U1, F32_U26)
+raw let F32_BIT27    := U64.shl(F32_U1, F32_U27)
+raw let F32_QNAN     := u32_word(32704, 0)     // 0x7FC00000
+raw let F32_NEG_INF  := u32_word(65408, 0)     // 0xFF800000
+raw let F32_ONE      := u32_word(16256, 0)     // 0x3F800000
+raw let F32_INT_MAX  := u32_word(32767, 65535) // 0x7FFFFFFF
+
+/// Mask a `U64` to its canonical low 32 bits (`0..2^32 - 1`).
+raw u32_mask :: {w : U64} -> U64 :=> (w.fst, F32_Z32)
+
+/// Wrapping 32-bit unsigned addition `(a + b) mod 2^32`.
+raw u32_add :: {a : U64, b : U64} -> U64 :=> u32_mask(U64.add(a, b))
+
+/// Wrapping 32-bit unsigned subtraction `(a - b) mod 2^32`.
+raw u32_sub :: {a : U64, b : U64} -> U64 :=> u32_mask(U64.sub(a, b))
+
+/// Wrapping 32-bit multiplication `(a * b) mod 2^32`.
+raw u32_mul :: {a : U64, b : U64} -> U64 :=> {
+	let la := a.fst
+	let lb := b.fst
+	if (la == F32_Z32 || lb == F32_Z32) { U64.zero }
+	else if (la == F32_U1_LO) { (lb, F32_Z32) }
+	else if (lb == F32_U1_LO) { (la, F32_Z32) }
+	else { u32_mask(U64.mul((la, F32_Z32), (lb, F32_Z32))) }
+}
+
+/// Bitwise 32-bit AND.
+raw u32_and :: {a : U64, b : U64} -> U64 :=> u32_mask(U64.bit_and(a, b))
+
+/// Bitwise 32-bit OR.
+raw u32_or :: {a : U64, b : U64} -> U64 :=> {
+	let la := a.fst
+	let lb := b.fst
+	if (la == F32_Z32) { (lb, F32_Z32) }
+	else if (lb == F32_Z32 || la == lb) { (la, F32_Z32) }
+	else { u32_mask(U64.bit_or(a, b)) }
+}
+
+/// Bitwise 32-bit XOR.
+raw u32_xor :: {a : U64, b : U64} -> U64 :=> u32_mask(U64.bit_xor(a, b))
+
+/// Bitwise 32-bit complement.
+raw u32_not :: {a : U64} -> U64 :=> u32_mask(U64.bit_not(a))
+
+/// Logical 32-bit left shift `a << (b mod 32)`.
+raw u32_shl :: {a : U64, b : U64} -> U64 :=> u32_mask(U64.shl(a, U64.bit_and(b, F32_U31)))
+
+/// Logical 32-bit right shift `a >> (b mod 32)`.
+raw u32_shr_u :: {a : U64, b : U64} -> U64 :=> {
+	let la := a.fst
+	let lb := b.fst
+	if (la == F32_Z32) { U64.zero }
+	else if (lb == F32_Z32) { (la, F32_Z32) }
+	else if (la == F32_U1_LO && lb == F32_U1_LO) { U64.zero }
+	else { U64.shr_u((la, F32_Z32), U64.bit_and(b, F32_U31)) }
+}
+
+/// Arithmetic 32-bit signed right shift `a >>s (b mod 32)`.
+raw u32_ashr_i32 :: {a : U64, b : U64} -> U64 :=> {
+	let lo := u32_mask(a)
+	let sh := U64.bit_and(b, F32_U31)
+	if (U64.bit_at(lo, 31)) { u32_mask(U64.shr_u(U64.bit_or(lo, F32_HI32_ONE), sh)) }
+	else { U64.shr_u(lo, sh) }
+}
+
+/// Unsigned 32-bit `<` comparison.
+raw u32_lt_u :: {a : U64, b : U64} -> Bool :=> {
+	let la := a.fst
+	let lb := b.fst
+	if (la == lb) { false }
+	else if (la == F32_Z32) { true }
+	else if (lb == F32_Z32) { false }
+	else { U64.lt_u((la, F32_Z32), (lb, F32_Z32)) }
+}
+
+/// Unsigned 32-bit `<=` comparison.
+raw u32_le_u :: {a : U64, b : U64} -> Bool :=> not(u32_lt_u(b, a))
+
+/// Unsigned 32-bit `>` comparison.
+raw u32_gt_u :: {a : U64, b : U64} -> Bool :=> u32_lt_u(b, a)
+
+/// Unsigned 32-bit `>=` comparison.
+raw u32_ge_u :: {a : U64, b : U64} -> Bool :=> not(u32_lt_u(a, b))
+
+/// Unsigned/bit-pattern 32-bit `==` comparison.
+raw u32_eq :: {a : U64, b : U64} -> Bool :=> a.fst == b.fst
+
+/// Unsigned/bit-pattern 32-bit `!=` comparison.
+raw u32_ne :: {a : U64, b : U64} -> Bool :=> a.fst != b.fst
+
+/// Signed 32-bit `<` comparison.
+raw i32_lt_s :: {a : U64, b : U64} -> Bool :=>
+	U64.lt_u(u32_xor(a, F32_SIGN), u32_xor(b, F32_SIGN))
+
+/// Signed 32-bit `<=` comparison.
+raw i32_le_s :: {a : U64, b : U64} -> Bool :=>
+	U64.le_u(u32_xor(a, F32_SIGN), u32_xor(b, F32_SIGN))
+
+/// Signed 32-bit `>` comparison.
+raw i32_gt_s :: {a : U64, b : U64} -> Bool :=>
+	U64.lt_u(u32_xor(b, F32_SIGN), u32_xor(a, F32_SIGN))
+
+/// Signed 32-bit `>=` comparison.
+raw i32_ge_s :: {a : U64, b : U64} -> Bool :=>
+	U64.le_u(u32_xor(b, F32_SIGN), u32_xor(a, F32_SIGN))
+
+// ---- 2. IEEE-754 binary32 (`F32`, round-to-nearest-even)
+
+raw let f32_sign := {x} => U64.bit_at(x, 31)
+raw let f32_abs := {x} => U64.bit_and(u32_mask(x), F32_ABS_MASK)
+raw let f32_is_nan := {x} => U64.lt_u(F32_EXP_MASK, f32_abs(x))
+raw let f32_is_inf := {x} => f32_abs(x) == F32_EXP_MASK
+raw let f32_is_zero := {x} => U64.is_zero(f32_abs(x))
+
+raw let f32_signed_zero := {neg} => if (neg) { F32_SIGN } else { U64.zero }
+raw let f32_signed_inf := {neg} => if (neg) { F32_NEG_INF } else { F32_EXP_MASK }
+
+// Unpack a finite non-zero F32 into `(neg, sig24, eb512)` where `value = sig24 * 2^(eb512 - 512)`.
+raw let f32_unpack := {x} => {
+	let w := u32_mask(x)
+	let neg := f32_sign(w)
+	let e_raw := U64.to_nat(U64.shr_u(U64.bit_and(w, F32_EXP_MASK), F32_U23))
+	let mant := U64.bit_and(w, F32_MANT_MASK)
+	if (is_zero(e_raw)) { (neg, (mant, 363)) }
+	else { (neg, (U64.bit_or(F32_IMP_BIT, mant), e_raw + 362)) }
+}
+
+// Fast coarse right shift for wide products (e.g. 48-bit `mul` / `fma`) before 1-bit loop.
+raw let rec f32_norm_down_step := {sig, eb, sticky} =>
+	if (U64.lt_u(sig, F32_BIT27)) { (sig, (eb, sticky)) }
+	else {
+		let s1 := sticky || U64.bit_at(sig, 0)
+		f32_norm_down_step(U64.shr_u(sig, F32_U1), succ(eb), s1)
+	}
+
+raw let F32_BIT35 := U64.shl(F32_U1, U64.of_nat(35))
+raw let F32_MASK8 := U64.of_nat(255)
+raw let F32_U8    := U64.of_nat(8)
+
+raw let rec f32_norm_down_fast := {sig, eb, sticky} =>
+	if (U64.le_u(F32_BIT35, sig)) {
+		let s1 := sticky || not(U64.is_zero(U64.bit_and(sig, F32_MASK8)))
+		f32_norm_down_fast(U64.shr_u(sig, F32_U8), eb + 8, s1)
+	} else {
+		f32_norm_down_step(sig, eb, sticky)
+	}
+
+raw let rec f32_norm_up := {sig, eb} =>
+	if (U64.le_u(F32_BIT26, sig)) { (sig, eb) }
+	else { f32_norm_up(U64.shl(sig, F32_U1), nat_pred(eb)) }
+
+// Shift right with sticky bit accumulation.
+raw let f32_shr_sticky := {sig, shift, sticky} =>
+	if (is_zero(shift)) { (sig, sticky) }
+	else if (nat_le(64, shift)) { (U64.zero, sticky || not(U64.is_zero(sig))) }
+	else {
+		let sh := U64.of_nat(shift)
+		let low_mask := U64.sub(U64.shl(F32_U1, sh), F32_U1)
+		let dropped := not(U64.is_zero(U64.bit_and(sig, low_mask)))
+		(U64.shr_u(sig, sh), sticky || dropped)
+	}
+
+// Pack `(neg, sig, eb512, sticky)` representing `(sig + tiny_if_sticky) * 2^(eb512 - 512)`
+// as an exact round-to-nearest-even IEEE-754 binary32 (`U64`).
+raw let f32_pack := {neg, sig, eb, sticky} =>
+	if (U64.is_zero(sig)) { f32_signed_zero(neg) }
+	else {
+		let (sd, (ed, st_d)) := f32_norm_down_fast(sig, eb, sticky)
+		let (sn, en) := f32_norm_up(sd, ed)
+		if (nat_le(360, en)) {
+			let biased := raw_nat_sub(en, 359)
+			let main24 := U64.shr_u(sn, F32_U3)
+			let g_bit := U64.bit_at(sn, 2)
+			let r_nz := not(U64.is_zero(U64.bit_and(sn, F32_U3))) || st_d
+			let rup := g_bit && (r_nz || U64.bit_at(main24, 0))
+			let m1 := if (rup) { U64.inc(main24) } else { main24 }
+			let (mf, bf) :=
+				if (U64.le_u(F32_BIT24, m1)) { (U64.shr_u(m1, F32_U1), succ(biased)) }
+				else { (m1, biased) }
+			if (nat_le(255, bf)) { f32_signed_inf(neg) }
+			else {
+				let res := U64.bit_or(U64.shl(U64.of_nat(bf), F32_U23), U64.bit_and(mf, F32_MANT_MASK))
+				if (neg) { U64.bit_or(F32_SIGN, res) } else { res }
+			}
+		} else {
+			let sub_sh := raw_nat_sub(360, en)
+			if (nat_le(28, sub_sh)) { f32_signed_zero(neg) }
+			else {
+				let (ss, st_s) := f32_shr_sticky(sn, sub_sh, st_d)
+				let main23 := U64.shr_u(ss, F32_U3)
+				let g_bit := U64.bit_at(ss, 2)
+				let r_nz := not(U64.is_zero(U64.bit_and(ss, F32_U3))) || st_s
+				let rup := g_bit && (r_nz || U64.bit_at(main23, 0))
+				let mf := if (rup) { U64.inc(main23) } else { main23 }
+				let res := U64.bit_or(
+					if (U64.le_u(F32_IMP_BIT, mf)) { F32_IMP_BIT } else { U64.zero },
+					U64.bit_and(mf, F32_MANT_MASK)
+				)
+				if (neg) { U64.bit_or(F32_SIGN, res) } else { res }
+			}
+		}
+	}
+
+// Signed-magnitude exact sum of two finite terms `(sa, ma, ea)` and `(sb, mb, eb)` with `st_b_in`
+// tracking any dropped bits strictly below term B's bit 0.
+raw let f32_sum_terms := {sa, ma, ea, sb, mb, eb, st_in} => {
+	let (s0, (m0, e0)) := if (nat_le(eb, ea)) { (sa, (ma, ea)) } else { (sb, (mb, eb)) }
+	let (s1, (m1, e1)) := if (nat_le(eb, ea)) { (sb, (mb, eb)) } else { (sa, (ma, ea)) }
+	let (_, st1) := if (nat_le(eb, ea)) { (false, st_in) } else { (true, false) }
+	let st0 := if (nat_le(eb, ea)) { false } else { st_in }
+	if (U64.is_zero(m0) && not(st0)) {
+		if (U64.is_zero(m1) && not(st1)) { f32_signed_zero(sa && sb) }
+		else { f32_pack(s1, m1, e1, st1) }
+	} else if (U64.is_zero(m1) && not(st1)) {
+		f32_pack(s0, m0, e0, st0)
+	} else {
+		// Shift m0 left to ~56 bits max (leaving >= 5 guard bits for FMA/sub) when small
+		let a_g := U64.shl(m0, F32_U5)
+		let b_g0 := U64.shl(m1, F32_U5)
+		let e_work := raw_nat_sub(e0, 5)
+		let d := raw_nat_sub(e0, e1)
+		let (b_g, st_b) := f32_shr_sticky(b_g0, d, st1)
+		if (s0 == s1) {
+			f32_pack(s0, U64.add(a_g, b_g), e_work, st0 || st_b)
+		} else if (U64.lt_u(b_g, a_g)) {
+			let diff :=
+				if (st_b && not(st0)) { U64.sub(U64.sub(a_g, b_g), F32_U1) }
+				else { U64.sub(a_g, b_g) }
+			f32_pack(s0, diff, e_work, st0 || st_b)
+		} else if (U64.lt_u(a_g, b_g)) {
+			let diff :=
+				if (st0 && not(st_b)) { U64.sub(U64.sub(b_g, a_g), F32_U1) }
+				else { U64.sub(b_g, a_g) }
+			f32_pack(s1, diff, e_work, st0 || st_b)
+		} else {
+			if (st0 == st_b) { U64.zero }
+			else { f32_pack(if (st0) { s0 } else { s1 }, F32_U1, e_work, false) }
+		}
+	}
+}
+
+/// Exact IEEE-754 binary32 addition `a + b` (round-to-nearest-even).
+raw f32_add :: {a : U64, b : U64} -> U64 :=>
+	if (f32_is_nan(a) || f32_is_nan(b)) { F32_QNAN }
+	else if (f32_is_inf(a)) {
+		if (f32_is_inf(b) && f32_sign(a) != f32_sign(b)) { F32_QNAN } else { u32_mask(a) }
+	} else if (f32_is_inf(b)) { u32_mask(b) }
+	else if (f32_is_zero(a) && f32_is_zero(b)) {
+		if (f32_sign(a) && f32_sign(b)) { F32_SIGN } else { U64.zero }
+	} else if (f32_is_zero(a)) { u32_mask(b) }
+	else if (f32_is_zero(b)) { u32_mask(a) }
+	else {
+		let (sa, (ma, ea)) := f32_unpack(a)
+		let (sb, (mb, eb)) := f32_unpack(b)
+		f32_sum_terms(sa, ma, ea, sb, mb, eb, false)
+	}
+
+/// Exact IEEE-754 binary32 subtraction `a - b` (round-to-nearest-even).
+raw f32_sub :: {a : U64, b : U64} -> U64 :=>
+	if (f32_is_nan(a) || f32_is_nan(b)) { F32_QNAN }
+	else { f32_add(a, u32_xor(b, F32_SIGN)) }
+
+/// Exact IEEE-754 binary32 multiplication `a * b` (round-to-nearest-even).
+raw f32_mul :: {a : U64, b : U64} -> U64 :=> {
+	let neg := f32_sign(a) != f32_sign(b)
+	if (f32_is_nan(a) || f32_is_nan(b)) { F32_QNAN }
+	else if ((f32_is_inf(a) && f32_is_zero(b)) || (f32_is_zero(a) && f32_is_inf(b))) { F32_QNAN }
+	else if (f32_is_inf(a) || f32_is_inf(b)) { f32_signed_inf(neg) }
+	else if (f32_is_zero(a) || f32_is_zero(b)) { f32_signed_zero(neg) }
+	else {
+		let (_, (ma, ea)) := f32_unpack(a)
+		let (_, (mb, eb)) := f32_unpack(b)
+		f32_pack(neg, U64.mul(ma, mb), raw_nat_sub(ea + eb, 512), false)
+	}
+}
+
+raw let rec f32_norm_subnorm := {m, e} =>
+	if (U64.le_u(F32_IMP_BIT, m)) { (m, e) }
+	else { f32_norm_subnorm(U64.shl(m, F32_U1), nat_pred(e)) }
+
+raw let F32_U15 := U64.of_nat(15)
+raw let F32_U36 := U64.of_nat(36)
+
+// Combine signed 64-bit aligned magnitudes `(sa, a_w, st_a)` and `(sb, b_w, st_b)` at `e_work`.
+raw let f32_comb_aligned := {sa, a_w, st_a, sb, b_w, st_b, e_work} =>
+	if (sa == sb) {
+		f32_pack(sa, U64.add(a_w, b_w), e_work, st_a || st_b)
+	} else if (U64.lt_u(b_w, a_w)) {
+		let diff :=
+			if (st_b && not(st_a)) { U64.sub(U64.sub(a_w, b_w), F32_U1) }
+			else { U64.sub(a_w, b_w) }
+		f32_pack(sa, diff, e_work, st_a || st_b)
+	} else if (U64.lt_u(a_w, b_w)) {
+		let diff :=
+			if (st_a && not(st_b)) { U64.sub(U64.sub(b_w, a_w), F32_U1) }
+			else { U64.sub(b_w, a_w) }
+		f32_pack(sb, diff, e_work, st_a || st_b)
+	} else {
+		if (st_a == st_b) { U64.zero }
+		else { f32_pack(if (st_a) { sa } else { sb }, F32_U1, e_work, false) }
+	}
+
+/// Exact single-rounding IEEE-754 binary32 fused multiply-add `a * b + c` (round-to-nearest-even).
+raw f32_fma :: {a : U64, b : U64, c : U64} -> U64 :=> {
+	let sp := f32_sign(a) != f32_sign(b)
+	if (f32_is_nan(a) || f32_is_nan(b) || f32_is_nan(c)) { F32_QNAN }
+	else if ((f32_is_inf(a) && f32_is_zero(b)) || (f32_is_zero(a) && f32_is_inf(b))) { F32_QNAN }
+	else if (f32_is_inf(a) || f32_is_inf(b)) {
+		if (f32_is_inf(c) && sp != f32_sign(c)) { F32_QNAN } else { f32_signed_inf(sp) }
+	} else if (f32_is_inf(c)) { u32_mask(c) }
+	else if (f32_is_zero(a) || f32_is_zero(b)) {
+		if (f32_is_zero(c)) { f32_signed_zero(sp && f32_sign(c)) } else { u32_mask(c) }
+	} else {
+		let (_, (ma0, ea0)) := f32_unpack(a)
+		let (_, (mb0, eb0)) := f32_unpack(b)
+		let (ma, ea) := f32_norm_subnorm(ma0, ea0)
+		let (mb, eb) := f32_norm_subnorm(mb0, eb0)
+		let prod := U64.mul(ma, mb) // [2^46, 2^48)
+		let ep0 := raw_nat_sub(ea + eb, 512)
+		if (f32_is_zero(c)) {
+			f32_pack(sp, prod, ep0, false)
+		} else {
+			let (sc, (mc0, ec0)) := f32_unpack(c)
+			let (mc, ec) := f32_norm_subnorm(mc0, ec0) // [2^23, 2^24)
+			let prod_msb := ep0 + if (U64.bit_at(prod, 47)) { 47 } else { 46 }
+			let c_msb := ec + 23
+			if (nat_le(c_msb, prod_msb)) {
+				let pw := U64.shl(prod, F32_U15)
+				let ew := raw_nat_sub(ep0, 15)
+				let (cw, st_c) :=
+					if (nat_le(ew, ec)) { (U64.shl(mc, U64.of_nat(raw_nat_sub(ec, ew))), false) }
+					else { f32_shr_sticky(mc, raw_nat_sub(ew, ec), false) }
+				f32_comb_aligned(sp, pw, false, sc, cw, st_c, ew)
+			} else {
+				let cw := U64.shl(mc, F32_U36)
+				let ew := raw_nat_sub(ec, 36)
+				let (pw, st_p) :=
+					if (nat_le(ew, ep0)) { (U64.shl(prod, U64.of_nat(raw_nat_sub(ep0, ew))), false) }
+					else { f32_shr_sticky(prod, raw_nat_sub(ew, ep0), false) }
+				f32_comb_aligned(sp, pw, st_p, sc, cw, false, ew)
+			}
+		}
+	}
+}
+
+/// Ordered IEEE-754 binary32 `<` (`false` if either operand is NaN).
+raw f32_lt :: {a : U64, b : U64} -> Bool :=>
+	if (f32_is_nan(a) || f32_is_nan(b)) { false }
+	else if (f32_is_zero(a) && f32_is_zero(b)) { false }
+	else {
+		let sa := f32_sign(a)
+		let sb := f32_sign(b)
+		if (sa != sb) { sa }
+		else if (sa) { U64.lt_u(u32_mask(b), u32_mask(a)) }
+		else { U64.lt_u(u32_mask(a), u32_mask(b)) }
+	}
+
+/// Ordered IEEE-754 binary32 `==` (`false` on NaN; `+0.0 == -0.0` is `true`).
+raw f32_eq :: {a : U64, b : U64} -> Bool :=>
+	if (f32_is_nan(a) || f32_is_nan(b)) { false }
+	else if (f32_is_zero(a) && f32_is_zero(b)) { true }
+	else { u32_mask(a) == u32_mask(b) }
+
+/// Ordered IEEE-754 binary32 `<=`.
+raw f32_le :: {a : U64, b : U64} -> Bool :=> f32_lt(a, b) || f32_eq(a, b)
+
+/// Ordered IEEE-754 binary32 `>`.
+raw f32_gt :: {a : U64, b : U64} -> Bool :=> f32_lt(b, a)
+
+/// Ordered IEEE-754 binary32 `>=`.
+raw f32_ge :: {a : U64, b : U64} -> Bool :=> f32_le(b, a)
+
+/// IEEE-754-2008 `minNum` matching SPIR-V `NMin` (if one operand is NaN, returns the other).
+raw f32_min :: {a : U64, b : U64} -> U64 :=>
+	if (f32_is_nan(a)) { u32_mask(b) }
+	else if (f32_is_nan(b)) { u32_mask(a) }
+	else if (f32_is_zero(a) && f32_is_zero(b)) {
+		if (f32_sign(a) || f32_sign(b)) { F32_SIGN } else { U64.zero }
+	} else if (f32_lt(a, b)) { u32_mask(a) } else { u32_mask(b) }
+
+/// IEEE-754-2008 `maxNum` matching SPIR-V `NMax` (if one operand is NaN, returns the other).
+raw f32_max :: {a : U64, b : U64} -> U64 :=>
+	if (f32_is_nan(a)) { u32_mask(b) }
+	else if (f32_is_nan(b)) { u32_mask(a) }
+	else if (f32_is_zero(a) && f32_is_zero(b)) {
+		if (f32_sign(a) && f32_sign(b)) { F32_SIGN } else { U64.zero }
+	} else if (f32_lt(b, a)) { u32_mask(a) } else { u32_mask(b) }
+
+/// Exact IEEE-754 binary32 reciprocal `1.0 / x` (round-to-nearest-even).
+raw f32_rcp :: {x : U64} -> U64 :=> {
+	let neg := f32_sign(x)
+	if (f32_is_nan(x)) { F32_QNAN }
+	else if (f32_is_inf(x)) { f32_signed_zero(neg) }
+	else if (f32_is_zero(x)) { f32_signed_inf(neg) }
+	else {
+		let (_, (m0, e0)) := f32_unpack(x)
+		let (mn, en) := f32_norm_subnorm(m0, e0)
+		// Numerator `2^50` divided by `mn in [2^23, 2^24)` gives quotient in `(2^26, 2^27]`.
+		// Value `1 / x = 1 / (mn * 2^(en - 512)) = (2^50 / mn) * 2^(512 - en - 50)`, so `eb = 974 - en`.
+		let num := U64.shl(F32_U1, U64.of_nat(50))
+		let (q, rem) := U64.divmod_u(num, mn)
+		f32_pack(neg, q, raw_nat_sub(974, en), not(U64.is_zero(rem)))
+	}
+}
+
+raw let rec u64_isqrt_bit := {rad, bit, res} =>
+	if (U64.is_zero(bit)) { res }
+	else {
+		let sum := U64.add(res, bit)
+		if (U64.le_u(sum, rad)) {
+			u64_isqrt_bit(U64.sub(rad, sum), U64.shr_u(bit, F32_U2), U64.add(U64.shr_u(res, F32_U1), bit))
+		} else {
+			u64_isqrt_bit(rad, U64.shr_u(bit, F32_U2), U64.shr_u(res, F32_U1))
+		}
+	}
+
+raw let F32_SQRT_START_BIT := U64.shl(F32_U1, U64.of_nat(52))
+
+/// Exact IEEE-754 binary32 square root `sqrt(x)` (round-to-nearest-even).
+raw f32_sqrt :: {x : U64} -> U64 :=>
+	if (f32_is_nan(x)) { F32_QNAN }
+	else if (f32_is_zero(x)) { u32_mask(x) }
+	else if (f32_sign(x)) { F32_QNAN }
+	else if (f32_is_inf(x)) { F32_EXP_MASK }
+	else {
+		let (_, (m0, e0)) := f32_unpack(x)
+		let (mn, en) := f32_norm_subnorm(m0, e0)
+		let is_odd := U64.bit_at(U64.of_nat(en), 0)
+		let rad := if (is_odd) { U64.shl(mn, U64.of_nat(29)) } else { U64.shl(mn, U64.of_nat(30)) }
+		let q := u64_isqrt_bit(rad, F32_SQRT_START_BIT, U64.zero)
+		let rem := U64.sub(rad, U64.mul(q, q))
+		let sum_ev := raw_nat_sub(en + 512, if (is_odd) { 29 } else { 30 })
+		let eb_res := U64.to_nat(U64.shr_u(U64.of_nat(sum_ev), F32_U1))
+		f32_pack(false, q, eb_res, not(U64.is_zero(rem)))
+	}
+
+/// Exact IEEE-754 signed integer to binary32 conversion.
+raw f32_from_i32 :: {w : U64} -> U64 :=> {
+	let lo := u32_mask(w)
+	if (U64.is_zero(lo)) { U64.zero }
+	else if (U64.bit_at(lo, 31)) { f32_pack(true, u32_sub(U64.zero, lo), 512, false) }
+	else { f32_pack(false, lo, 512, false) }
+}
+
+/// Exact IEEE-754 unsigned integer to binary32 conversion.
+raw f32_from_u32 :: {w : U64} -> U64 :=> f32_pack(false, u32_mask(w), 512, false)
+
+raw let f32_to_mag32 := {x} => {
+	let w := u32_mask(x)
+	let e_raw := U64.to_nat(U64.shr_u(U64.bit_and(w, F32_EXP_MASK), F32_U23))
+	if (not(nat_le(127, e_raw))) { (0, U64.zero) }
+	else if (nat_le(159, e_raw)) { (e_raw, F32_MASK32) }
+	else {
+		let (_, (m, _)) := f32_unpack(w)
+		let exp_unb := raw_nat_sub(e_raw, 127)
+		if (nat_le(23, exp_unb)) {
+			(e_raw, U64.shl(m, U64.of_nat(raw_nat_sub(exp_unb, 23))))
+		} else {
+			(e_raw, U64.shr_u(m, U64.of_nat(raw_nat_sub(23, exp_unb))))
+		}
+	}
+}
+
+/// Exact IEEE-754 binary32 to unsigned 32-bit integer (truncating toward zero; negative/NaN -> 0).
+raw f32_to_u32 :: {x : U64} -> U64 :=>
+	if (f32_is_nan(x) || f32_sign(x)) { U64.zero }
+	else { f32_to_mag32(x).snd }
+
+/// Exact IEEE-754 binary32 to signed 32-bit integer (truncating toward zero).
+raw f32_to_i32 :: {x : U64} -> U64 :=>
+	if (f32_is_nan(x)) { U64.zero }
+	else {
+		let (e_raw, mag) := f32_to_mag32(x)
+		if (f32_sign(x)) {
+			if (nat_le(158, e_raw)) { F32_SIGN } else { u32_sub(U64.zero, mag) }
+		} else {
+			if (nat_le(158, e_raw)) { F32_INT_MAX } else { mag }
+		}
+	}
+
+// ---- 3. Compile-time exact decimal parser `f32_parse` (`String -> IEEE-754 F32 U64`)
+
+raw let BIG_SHIFT   := U64.of_nat(30)
+raw let BIG_MASK    := U64.sub(U64.shl(F32_U1, BIG_SHIFT), F32_U1)
+raw let BIG_POW5_12 := U64.mul(U64.of_nat(15625), U64.of_nat(15625)) // 5^12 < 2^30
+raw let U_EXP_CAP   := U64.shl(F32_U1, U64.of_nat(40))
+
+raw let u64_sat_add := {a, b} => {
+	let s := U64.add(a, b)
+	if (U64.le_u(U_EXP_CAP, s) || U64.lt_u(s, a)) { U_EXP_CAP } else { s }
+}
+
+raw let u64_sat_inc := {a} =>
+	if (U64.le_u(U_EXP_CAP, a)) { U_EXP_CAP } else { U64.add(a, F32_U1) }
+
+raw let rec drop_lead_zero_u64 := {xs} =>
+	match xs {
+		[]         => [],
+		[h, ...tl] => if (U64.is_zero(h)) { drop_lead_zero_u64(tl) } else { xs },
+	}
+
+raw let big_trim := {xs} => raw_rev(drop_lead_zero_u64(raw_rev(xs)))
+
+raw let rec big_emit_carry := {carry} =>
+	if (U64.is_zero(carry)) { [] }
+	else { [U64.bit_and(carry, BIG_MASK), ...big_emit_carry(U64.shr_u(carry, BIG_SHIFT))] }
+
+raw let rec big_mul_add_go := {xs, mul_u, carry} =>
+	match xs {
+		[]         => big_emit_carry(carry),
+		[h, ...tl] => {
+			let p := U64.add(U64.mul(h, mul_u), carry)
+			[U64.bit_and(p, BIG_MASK), ...big_mul_add_go(tl, mul_u, U64.shr_u(p, BIG_SHIFT))]
+		},
+	}
+
+raw let big_mul_add := {xs, mul_u, add_u} =>
+	big_trim(big_mul_add_go(xs, mul_u, add_u))
+
+raw let rec big_mul_pow5 := {xs, k} =>
+	if (is_zero(k)) { xs }
+	else if (nat_le(12, k)) {
+		big_mul_pow5(big_mul_add(xs, BIG_POW5_12, U64.zero), raw_nat_sub(k, 12))
+	} else {
+		big_mul_pow5(big_mul_add(xs, F32_U5, U64.zero), nat_pred(k))
+	}
+
+raw let big_pow5 := {k} => big_mul_pow5([F32_U1], k)
+
+raw let rec divmod30_nat := {n, q} =>
+	if (nat_le(30, n)) { divmod30_nat(raw_nat_sub(n, 30), succ(q)) } else { (q, n) }
+
+raw let rec big_shl_limbs := {xs, n} =>
+	if (is_zero(n)) { xs } else { big_shl_limbs([U64.zero, ...xs], nat_pred(n)) }
+
+raw let rec big_shl_small := {xs, bits, rbits, carry} =>
+	match xs {
+		[]         => if (U64.is_zero(carry)) { [] } else { [carry] },
+		[h, ...tl] => {
+			let lo := U64.bit_or(U64.bit_and(U64.shl(h, bits), BIG_MASK), carry)
+			let hi := U64.shr_u(h, rbits)
+			[lo, ...big_shl_small(tl, bits, rbits, hi)]
+		},
+	}
+
+raw let big_shl := {xs, bits} =>
+	match xs {
+		[] => [],
+		_  =>
+			if (is_zero(bits)) { xs }
+			else {
+				let (wl, bl) := divmod30_nat(bits, 0)
+				let x1 := big_shl_limbs(xs, wl)
+				if (is_zero(bl)) { x1 }
+				else { big_shl_small(x1, U64.of_nat(bl), U64.of_nat(raw_nat_sub(30, bl)), U64.zero) }
+			},
+	}
+
+raw let rec big_shr1_rev := {msd, borrow_bit, acc} =>
+	match msd {
+		[]         => acc,
+		[h, ...tl] => {
+			let lo := U64.bit_or(U64.shr_u(h, F32_U1), borrow_bit)
+			let nb := U64.shl(U64.bit_and(h, F32_U1), U64.of_nat(29))
+			let next_acc :=
+				match acc {
+					[] => if (U64.is_zero(lo)) { [] } else { [lo] },
+					_  => [lo, ...acc],
+				}
+			big_shr1_rev(tl, nb, next_acc)
+		},
+	}
+
+raw let big_shr1 := {xs} => big_shr1_rev(raw_rev(xs), U64.zero, [])
+
+raw let rec u64_bitlen_acc := {x, n} =>
+	if (U64.is_zero(x)) { n } else { u64_bitlen_acc(U64.shr_u(x, F32_U1), succ(n)) }
+
+raw let rec big_top_and_len := {xs, n} =>
+	match xs {
+		[]         => (U64.zero, n),
+		[h, ...tl] => if (tl.is_nil) { (h, n) } else { big_top_and_len(tl, succ(n)) },
+	}
+
+raw let big_bitlen := {xs} => {
+	let (top, tail_limbs) := big_top_and_len(xs, 0)
+	if (U64.is_zero(top)) { 0 }
+	else { raw_nat_add(raw_nat_mul(tail_limbs, 30), u64_bitlen_acc(top, 0)) }
+}
+
+raw let rec big_cmp_rev := {ra, rb} =>
+	match ra {
+		[]          => 1,
+		[ha, ...ta] =>
+			match rb {
+				[]          => 2,
+				[hb, ...tb] =>
+					if (U64.lt_u(ha, hb)) { 0 }
+					else if (U64.lt_u(hb, ha)) { 2 }
+					else { big_cmp_rev(ta, tb) },
+			},
+	}
+
+raw let big_cmp := {a, b} => {
+	let la := raw_len(a)
+	let lb := raw_len(b)
+	if (not(nat_le(lb, la))) { 0 }
+	else if (not(nat_le(la, lb))) { 2 }
+	else { big_cmp_rev(raw_rev(a), raw_rev(b)) }
+}
+
+raw let big_ge := {a, b} => big_cmp(a, b) != 0
+
+raw let rec big_sub_go := {a, b, borrow} =>
+	match a {
+		[]          => [],
+		[ha, ...ta] => {
+			let (hb, tb) :=
+				match b {
+					[]         => (U64.zero, []),
+					[h, ...tl] => (h, tl),
+				}
+			let sub_amt := U64.add(hb, borrow)
+			if (U64.lt_u(ha, sub_amt)) {
+				let d := U64.sub(U64.add(ha, U64.shl(F32_U1, BIG_SHIFT)), sub_amt)
+				[d, ...big_sub_go(ta, tb, F32_U1)]
+			} else {
+				[U64.sub(ha, sub_amt), ...big_sub_go(ta, tb, U64.zero)]
+			}
+		},
+	}
+
+raw let big_sub := {a, b} => big_trim(big_sub_go(a, b, U64.zero))
+
+raw let rec big_divmod_bits := {rem, d_cur, steps, q} =>
+	if (is_zero(steps)) { (q, rem) }
+	else {
+		let q_sh := U64.shl(q, F32_U1)
+		let (rem1, q1) :=
+			if (big_ge(rem, d_cur)) { (big_sub(rem, d_cur), U64.bit_or(q_sh, F32_U1)) }
+			else { (rem, q_sh) }
+		let s1 := nat_pred(steps)
+		if (is_zero(s1)) { (q1, rem1) }
+		else { big_divmod_bits(rem1, big_shr1(d_cur), s1, q1) }
+	}
+
+raw let rec f32_exp_digits := {cs, acc} =>
+	match cs {
+		[]         => (true, acc),
+		[c, ...tl] =>
+			if (nat_le(48, c) && nat_le(c, 57)) {
+				let d := U64.of_nat(raw_nat_sub(c, 48))
+				let acc1 :=
+					if (U64.le_u(U_EXP_CAP, acc)) { U_EXP_CAP }
+					else { u64_sat_add(U64.mul(acc, F32_U10), d) }
+				f32_exp_digits(tl, acc1)
+			} else { (false, U64.zero) },
+	}
+
+// 114 significant decimal digits cover the worst-case binary32 halfway spacing in [2^-150, 2^128].
+raw let rec f32_scan := {cs, in_frac, m_big, sig_d, frac_c, extra_pos, dropped_nz, saw_digit} =>
+	match cs {
+		[]         => (saw_digit, (m_big, (sig_d, (frac_c, (extra_pos, (dropped_nz, (false, U64.zero))))))),
+		[c, ...tl] =>
+			if (c == 46) {
+				if (in_frac) { (false, (m_big, (sig_d, (frac_c, (extra_pos, (dropped_nz, (false, U64.zero))))))) }
+				else { f32_scan(tl, true, m_big, sig_d, frac_c, extra_pos, dropped_nz, saw_digit) }
+			} else if (c == 101 || c == 69) {
+				if (not(saw_digit)) { (false, (m_big, (sig_d, (frac_c, (extra_pos, (dropped_nz, (false, U64.zero))))))) }
+				else {
+					let (eneg, rest) :=
+						match tl {
+							[ec, ...r] =>
+								if (ec == 45) { (true, r) }
+								else if (ec == 43) { (false, r) }
+								else { (false, tl) },
+							_ => (false, tl),
+						}
+					match rest {
+						[] => (false, (m_big, (sig_d, (frac_c, (extra_pos, (dropped_nz, (false, U64.zero))))))),
+						_  => {
+							let (ok_e, ev) := f32_exp_digits(rest, U64.zero)
+							(ok_e, (m_big, (sig_d, (frac_c, (extra_pos, (dropped_nz, (eneg, ev)))))))
+						},
+					}
+				}
+			} else if (nat_le(48, c) && nat_le(c, 57)) {
+				let d := raw_nat_sub(c, 48)
+				if (m_big.is_nil && is_zero(d)) {
+					let frac1 := if (in_frac) { u64_sat_inc(frac_c) } else { frac_c }
+					f32_scan(tl, in_frac, m_big, sig_d, frac1, extra_pos, dropped_nz, true)
+				} else if (not(nat_le(114, sig_d))) {
+					let frac1 := if (in_frac) { u64_sat_inc(frac_c) } else { frac_c }
+					let m1 := big_mul_add(m_big, F32_U10, U64.of_nat(d))
+					f32_scan(tl, in_frac, m1, succ(sig_d), frac1, extra_pos, dropped_nz, true)
+				} else {
+					let ep1 := if (in_frac) { extra_pos } else { u64_sat_inc(extra_pos) }
+					let dz1 := dropped_nz || not(is_zero(d))
+					f32_scan(tl, in_frac, m_big, sig_d, frac_c, ep1, dz1, true)
+				}
+			} else {
+				(false, (m_big, (sig_d, (frac_c, (extra_pos, (dropped_nz, (false, U64.zero)))))))
+			},
+	}
+
+raw let f32_round_exact := {neg, m1, e10_neg, e10_abs} => {
+	let (num0, den0) :=
+		if (e10_neg) { (m1, big_pow5(e10_abs)) }
+		else { (big_mul_pow5(m1, e10_abs), [F32_U1]) }
+	let e10_b := if (e10_neg) { raw_nat_sub(512, e10_abs) } else { raw_nat_add(512, e10_abs) }
+	let bn := big_bitlen(num0)
+	let bd := big_bitlen(den0)
+	let exp2_b :=
+		if (nat_le(bd, bn)) {
+			let d := raw_nat_sub(bn, bd)
+			if (big_ge(num0, big_shl(den0, d))) { raw_nat_add(e10_b, d) }
+			else { nat_pred(raw_nat_add(e10_b, d)) }
+		} else {
+			let d := raw_nat_sub(bd, bn)
+			if (big_ge(big_shl(num0, d), den0)) { raw_nat_sub(e10_b, d) }
+			else { raw_nat_sub(raw_nat_sub(e10_b, d), 1) }
+		}
+	if (nat_le(640, exp2_b)) {
+		f32_signed_inf(neg)
+	} else if (nat_le(exp2_b, 361)) {
+		f32_signed_zero(neg)
+	} else {
+		let is_norm := nat_le(386, exp2_b)
+		let u_b := if (is_norm) { raw_nat_sub(exp2_b, 23) } else { 363 }
+		let (num, den) :=
+			if (nat_le(u_b, e10_b)) { (big_shl(num0, raw_nat_sub(e10_b, u_b)), den0) }
+			else { (num0, big_shl(den0, raw_nat_sub(u_b, e10_b))) }
+		let (q, rem) := big_divmod_bits(num, big_shl(den, 23), 24, U64.zero)
+		let cmp := big_cmp(big_shl(rem, 1), den)
+		let round_up := (cmp == 2) || (cmp == 1 && U64.bit_at(q, 0))
+		let q1 := if (round_up) { U64.add(q, F32_U1) } else { q }
+		let sign_bit := if (neg) { F32_SIGN } else { U64.zero }
+		if (is_norm) {
+			let (m_fin, e_fin) :=
+				if (q1 == F32_BIT24) { (U64.zero, succ(exp2_b)) }
+				else { (U64.bit_and(q1, F32_MANT_MASK), exp2_b) }
+			if (nat_le(640, e_fin)) { f32_signed_inf(neg) }
+			else {
+				let exp_bits := U64.shl(U64.of_nat(raw_nat_sub(e_fin, 385)), F32_U23)
+				U64.bit_or(sign_bit, U64.bit_or(exp_bits, m_fin))
+			}
+		} else if (q1 == F32_IMP_BIT) {
+			U64.bit_or(sign_bit, F32_IMP_BIT)
+		} else {
+			U64.bit_or(sign_bit, q1)
+		}
+	}
+}
+
+/// Parse a decimal floating-point literal (e.g. `"-2.5"` or `"1.25e-3"`) into exact IEEE-754 binary32 (`U64`).
+raw f32_parse :: {s : List(Nat)} -> U64 :=> {
+	let (neg, body) :=
+		match s {
+			[sc, ...tl] =>
+				if (sc == 45) { (true, tl) }
+				else if (sc == 43) { (false, tl) }
+				else { (false, s) },
+			_ => (false, s),
+		}
+	let (ok, (m_big, (sig_d, (frac_c, (extra_pos, (dropped_nz, (eneg, ev))))))) :=
+		f32_scan(body, false, [], 0, U64.zero, U64.zero, false, false)
+	if (not(ok)) {
+		F32_QNAN
+	} else if (m_big.is_nil) {
+		f32_signed_zero(neg)
+	} else {
+		let (m1, sig1, neg_adj) :=
+			if (dropped_nz) { (big_mul_add(m_big, F32_U10, F32_U1), succ(sig_d), F32_U1) }
+			else { (m_big, sig_d, U64.zero) }
+		let pos_exp := u64_sat_add(extra_pos, if (eneg) { U64.zero } else { ev })
+		let neg_exp := u64_sat_add(u64_sat_add(frac_c, neg_adj), if (eneg) { ev } else { U64.zero })
+		let pos_tot := u64_sat_add(pos_exp, U64.of_nat(nat_pred(sig1)))
+		if (U64.lt_u(pos_tot, neg_exp) && U64.le_u(U64.of_nat(47), U64.sub(neg_exp, pos_tot))) {
+			f32_signed_zero(neg)
+		} else if (U64.le_u(neg_exp, pos_tot) && U64.le_u(U64.of_nat(40), U64.sub(pos_tot, neg_exp))) {
+			f32_signed_inf(neg)
+		} else if (U64.le_u(neg_exp, pos_exp)) {
+			f32_round_exact(neg, m1, false, U64.to_nat(U64.sub(pos_exp, neg_exp)))
+		} else {
+			f32_round_exact(neg, m1, true, U64.to_nat(U64.sub(neg_exp, pos_exp)))
+		}
+	}
+}

@@ -1,0 +1,3043 @@
+// Pure-Disp SPIR-V 1.3 binary compute shader emitter and validator (`lib/gpu/spirv.disp`).
+//
+// Compiles validated `GKernel` programs directly into SPIR-V 1.3 word/byte streams conforming
+// to Khronos SPIR-V §2.4 module layout and §2.11.1 structured control flow rules, plus a strict
+// §2.11.1 structural, type, storage-class, Vulkan 1.1 Relaxed Block Layout, CFG/DAG, and SSA
+// dominance validator (`spirv_validate_words`) for our single-pass, reachable-CFG, scalar-ALU subset.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../record.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "f32.disp"
+raw open use raw "ir.disp"
+
+// ---- 1. SPIR-V 1.3 & GLSL.std.450 binary constants
+
+raw let SPV_MAGIC       := u32_word(1827, 515)    // 0x07230203
+raw let SPV_VER_1_3     := u32_word(1, 768)       // 0x00010300
+raw let SPV_F32_ONE     := u32_word(16256, 0)     // 0x3F800000
+
+raw let GLSL_W0         := u32_word(19539, 19527) // "GLSL"
+raw let GLSL_W1         := u32_word(25716, 29486) // ".std"
+raw let GLSL_W2         := u32_word(12341, 13358) // ".450"
+raw let MAIN_W0         := u32_word(28265, 24941) // "main"
+
+// "SPV_KHR_float_controls\0\0" little-endian UTF-8 words
+raw let EXT_FC_W0       := u32_word(24406, 20563) // "SPV_"
+raw let EXT_FC_W1       := u32_word(24402, 18507) // "KHR_"
+raw let EXT_FC_W2       := u32_word(24943, 27750) // "floa"
+raw let EXT_FC_W3       := u32_word(28515, 24436) // "t_co"
+raw let EXT_FC_W4       := u32_word(28530, 29806) // "ntro"
+raw let EXT_FC_W5       := u32_word(0, 29548)     // "ls\0\0"
+
+raw let U_ZERO          := U64.zero
+raw let U_ONE           := U64.one
+raw let U_TWO           := U64.of_nat(2)
+raw let U_THREE         := U64.of_nat(3)
+raw let U_FOUR          := U64.of_nat(4)
+raw let U_EIGHT         := U64.of_nat(8)
+raw let U_16            := U64.of_nat(16)
+raw let U_24            := U64.of_nat(24)
+raw let U_31            := U64.of_nat(31)
+raw let U_32            := U64.of_nat(32)
+raw let U_255           := U64.of_nat(255)
+raw let U_65535         := U64.of_nat(65535)
+raw let U_WG_SEM        := U64.of_nat(264)        // AcquireRelease(8) | WorkgroupMemory(256)
+raw let U_F32_ABSMASK   := u32_word(32767, 65535) // 0x7FFFFFFF
+raw let U_F32_SIGN      := u32_word(32768, 0)     // 0x80000000
+raw let U_F32_MANT      := u32_word(127, 65535)   // 0x007FFFFF
+raw let U_F32_X100      := U64.of_nat(256)        // 0x00000100
+raw let U_F32_X10000    := u32_word(1, 0)         // 0x00010000
+raw let U_F32_X100000   := u32_word(16, 0)        // 0x00100000
+raw let U_F32_SUB1      := u32_word(32, 0)        // 0x00200000
+raw let U_F32_SUB2      := u32_word(64, 0)        // 0x00400000
+raw let U_F32_IMP       := u32_word(128, 0)       // 0x00800000
+raw let U_F32_BIT24     := u32_word(256, 0)       // 0x01000000
+raw let U_MASK26        := u32_word(1023, 65535)  // 0x03FFFFFF
+raw let U_F32_INF       := u32_word(32640, 0)     // 0x7F800000
+raw let U_F32_QNAN      := u32_word(32704, 0)     // 0x7FC00000
+raw let U_FOUR          := U64.of_nat(4)
+raw let U_23            := U64.of_nat(23)
+raw let U_25            := U64.of_nat(25)
+raw let U_52            := U64.of_nat(52)
+raw let U_256           := U64.of_nat(256)
+raw let SPV_MAX_BOUND   := U64.sub(U64.shl(U_ONE, U64.of_nat(22)), U_ONE)
+
+// SPIR-V fixed preamble IDs (1..16)
+raw let ID_EXT          := 1
+raw let ID_MAIN         := 2
+raw let ID_VOID         := 3
+raw let ID_BOOL         := 4
+raw let ID_U32          := 5
+raw let ID_I32          := 6
+raw let ID_F32          := 7
+raw let ID_VEC3U        := 8
+raw let ID_FN_VOID      := 9
+raw let ID_PTR_IN_V3    := 10
+raw let ID_PTR_IN_U32   := 11
+raw let ID_PTR_FN_U32   := 12
+raw let ID_VAR_GID      := 13
+raw let ID_VAR_LID      := 14
+raw let ID_VAR_WGID     := 15
+raw let ID_C_F32_ONE    := 16
+
+// Opcode numbers (verified against Khronos spirv.h / GLSL.std.450.h)
+raw let OP_EXTENSION    := 10
+raw let OP_EXT_IMPORT   := 11
+raw let OP_EXT_INST     := 12
+raw let OP_MEM_MODEL    := 14
+raw let OP_ENTRY_POINT  := 15
+raw let OP_EXEC_MODE    := 16
+raw let OP_CAPABILITY   := 17
+raw let OP_TYPE_VOID    := 19
+raw let OP_TYPE_BOOL    := 20
+raw let OP_TYPE_INT     := 21
+raw let OP_TYPE_FLOAT   := 22
+raw let OP_TYPE_VEC     := 23
+raw let OP_TYPE_ARRAY   := 28
+raw let OP_TYPE_RTARR   := 29
+raw let OP_TYPE_STRUCT  := 30
+raw let OP_TYPE_PTR     := 32
+raw let OP_TYPE_FN      := 33
+raw let OP_CONSTANT     := 43
+raw let OP_FUNCTION     := 54
+raw let OP_FN_PARAM     := 55
+raw let OP_FN_END       := 56
+raw let OP_FN_CALL      := 57
+raw let OP_VARIABLE     := 59
+raw let OP_LOAD         := 61
+raw let OP_STORE        := 62
+raw let OP_ACCESS_CHAIN := 65
+raw let OP_DECORATE     := 71
+raw let OP_MEM_DECORATE := 72
+raw let OP_CVT_F2U      := 109
+raw let OP_CVT_F2S      := 110
+raw let OP_CVT_S2F      := 111
+raw let OP_CVT_U2F      := 112
+raw let OP_BITCAST      := 124
+raw let OP_IADD         := 128
+raw let OP_FADD         := 129
+raw let OP_ISUB         := 130
+raw let OP_FSUB         := 131
+raw let OP_IMUL         := 132
+raw let OP_FMUL         := 133
+raw let OP_FDIV         := 136
+raw let OP_LOG_OR       := 166
+raw let OP_LOG_AND      := 167
+raw let OP_SELECT       := 169
+raw let OP_IEQUAL       := 170
+raw let OP_INEQUAL      := 171
+raw let OP_UGT          := 172
+raw let OP_SGT          := 173
+raw let OP_UGE          := 174
+raw let OP_SGE          := 175
+raw let OP_ULT          := 176
+raw let OP_SLT          := 177
+raw let OP_ULE          := 178
+raw let OP_SLE          := 179
+raw let OP_FORD_EQ      := 180
+raw let OP_FORD_LT      := 184
+raw let OP_FORD_GT      := 186
+raw let OP_FORD_LE      := 188
+raw let OP_FORD_GE      := 190
+raw let OP_SHR_U        := 194
+raw let OP_ASHR         := 195
+raw let OP_SHL          := 196
+raw let OP_OR           := 197
+raw let OP_XOR          := 198
+raw let OP_AND          := 199
+raw let OP_CTRL_BARRIER := 224
+raw let OP_ATOMIC_IADD  := 234
+raw let OP_LOOP_MERGE   := 246
+raw let OP_SEL_MERGE    := 247
+raw let OP_LABEL        := 248
+raw let OP_BRANCH       := 249
+raw let OP_BR_COND      := 250
+raw let OP_RETURN       := 253
+raw let OP_RETURN_VAL   := 254
+
+raw let GLSL_SQRT       := 31
+raw let GLSL_FMA        := 50
+raw let GLSL_NMIN       := 79
+raw let GLSL_NMAX       := 80
+
+raw let SC_INPUT        := 1
+raw let SC_WORKGROUP    := 4
+raw let SC_FUNCTION     := 7
+raw let SC_PUSHCONST    := 9
+raw let SC_STORAGEBUF   := 12
+
+raw let DEC_BLOCK       := 2
+raw let DEC_STRIDE      := 6
+raw let DEC_BUILTIN     := 11
+raw let DEC_BINDING     := 33
+raw let DEC_DESC_SET    := 34
+raw let DEC_OFFSET      := 35
+raw let DEC_NO_CONTRACT := 42
+
+raw let BI_WG_ID        := 26
+raw let BI_LID          := 27
+raw let BI_GID          := 28
+
+raw let CAP_SHADER          := 1
+raw let CAP_DENORM_PRESERVE := 4464
+raw let EXEC_LOCAL_SIZE     := 17
+raw let EXEC_DENORM_PRESERVE := 4459
+
+// ---- 2. Module layout & low-level word accumulators
+
+raw export Record.new("SpvLayout", {
+	n_bufs          : Nat,
+	n_scalars       : Nat,
+	n_vars          : Nat,
+	lds_words       : Nat,
+	wg_x            : Nat,
+	wg_y            : Nat,
+	consts          : List(Pair(U64, Nat)),
+	id_buf_arr      : Nat,
+	id_buf_struct   : Nat,
+	id_ptr_sb_st    : Nat,
+	id_ptr_sb_u32   : Nat,
+	id_buf_base     : Nat,
+	id_pc_struct    : Nat,
+	id_ptr_pc_st    : Nat,
+	id_ptr_pc_u32   : Nat,
+	id_pc_var       : Nat,
+	id_lds_arr      : Nat,
+	id_ptr_wg_arr   : Nat,
+	id_ptr_wg_u32   : Nat,
+	id_lds_var      : Nat,
+	id_lds_init_var : Nat,
+	id_fn_u32_u32   : Nat,
+	id_fn_rcp       : Nat,
+	id_fn_sqrt      : Nat,
+	id_local_base   : Nat
+})
+
+raw let spv_op := {wc, op} => u32_word(wc, op)
+raw let id_u := {id} => U64.of_nat(id)
+
+raw let push1 := {acc, w0} => [w0, ...acc]
+raw let push2 := {acc, w0, w1} => [w1, w0, ...acc]
+raw let push3 := {acc, w0, w1, w2} => [w2, w1, w0, ...acc]
+raw let push4 := {acc, w0, w1, w2, w3} => [w3, w2, w1, w0, ...acc]
+raw let push5 := {acc, w0, w1, w2, w3, w4} => [w4, w3, w2, w1, w0, ...acc]
+raw let push6 := {acc, w0, w1, w2, w3, w4, w5} => [w5, w4, w3, w2, w1, w0, ...acc]
+raw let push7 := {acc, w0, w1, w2, w3, w4, w5, w6} => [w6, w5, w4, w3, w2, w1, w0, ...acc]
+raw let push8 := {acc, w0, w1, w2, w3, w4, w5, w6, w7} => [w7, w6, w5, w4, w3, w2, w1, w0, ...acc]
+
+raw let emit_op0 := {acc, op} => push1(acc, spv_op(1, op))
+raw let emit_op1 := {acc, op, a} => push2(acc, spv_op(2, op), id_u(a))
+raw let emit_op2 := {acc, op, a, b} => push3(acc, spv_op(3, op), id_u(a), id_u(b))
+raw let emit_op3 := {acc, op, a, b, c} => push4(acc, spv_op(4, op), id_u(a), id_u(b), id_u(c))
+raw let emit_op4 := {acc, op, a, b, c, d} => push5(acc, spv_op(5, op), id_u(a), id_u(b), id_u(c), id_u(d))
+raw let emit_op5 := {acc, op, a, b, c, d, e} => push6(acc, spv_op(6, op), id_u(a), id_u(b), id_u(c), id_u(d), id_u(e))
+raw let emit_op6 := {acc, op, a, b, c, d, e, f} =>
+	push7(acc, spv_op(7, op), id_u(a), id_u(b), id_u(c), id_u(d), id_u(e), id_u(f))
+
+raw let rec div4_nat := {n, q} =>
+	if (nat_le(4, n)) { div4_nat(raw_nat_sub(n, 4), succ(q)) } else { q }
+
+// ---- 3. Deduplicated u32 constant table collection
+
+raw let rec has_u64 := {xs, target} =>
+	match xs {
+		[]         => false,
+		[h, ...tl] => if (h == target) { true } else { has_u64(tl, target) },
+	}
+
+raw let add_const_val := {xs, val} => {
+	let v := u32_mask(val)
+	if (has_u64(xs, v)) { xs } else { [v, ...xs] }
+}
+
+raw let rec expr_uses_unop := {e, target} =>
+	match e {
+		Bin(_, a, b)              => expr_uses_unop(a, target) || expr_uses_unop(b, target),
+		Un(op, a)                 => op == target || expr_uses_unop(a, target),
+		Fma(a, b, c)              =>
+			expr_uses_unop(a, target) || expr_uses_unop(b, target) || expr_uses_unop(c, target),
+		Cmp(_, a, b)              => expr_uses_unop(a, target) || expr_uses_unop(b, target),
+		Select(_, a, b, t_e, f_e) =>
+			expr_uses_unop(a, target) || expr_uses_unop(b, target)
+			|| expr_uses_unop(t_e, target) || expr_uses_unop(f_e, target),
+		Load(_, idx)              => expr_uses_unop(idx, target),
+		LdsLoad(off)              => expr_uses_unop(off, target),
+		_                         => false,
+	}
+
+raw let rec stmt_list_uses_unop := {fn, xs, target} =>
+	match xs {
+		[]         => false,
+		[h, ...tl] => fn(h, target) || stmt_list_uses_unop(fn, tl, target),
+	}
+
+raw let rec stmt_uses_unop := {st, target} =>
+	match st {
+		Set(_, rhs)          => expr_uses_unop(rhs, target),
+		Store(_, idx, val)   => expr_uses_unop(idx, target) || expr_uses_unop(val, target),
+		AtomicAdd(_, idx, v) => expr_uses_unop(idx, target) || expr_uses_unop(v, target),
+		LdsStore(off, val)   => expr_uses_unop(off, target) || expr_uses_unop(val, target),
+		Seq(xs)              => stmt_list_uses_unop(stmt_uses_unop, xs, target),
+		If(_, a, b, ts, es)  =>
+			expr_uses_unop(a, target) || expr_uses_unop(b, target)
+			|| stmt_uses_unop(ts, target) || stmt_uses_unop(es, target),
+		For(_, s, l, _, b)   =>
+			expr_uses_unop(s, target) || expr_uses_unop(l, target) || stmt_uses_unop(b, target),
+		While(_, a, b, body) =>
+			expr_uses_unop(a, target) || expr_uses_unop(b, target) || stmt_uses_unop(body, target),
+		_                    => false,
+	}
+
+raw let rec add_const_list := {xs, acc} =>
+	match xs {
+		[]         => acc,
+		[h, ...tl] => add_const_list(tl, add_const_val(acc, h)),
+	}
+
+raw let rec collect_expr_consts := {e, acc} =>
+	match e {
+		Const(w)              => add_const_val(acc, w),
+		Bin(_, a, b)          => collect_expr_consts(b, collect_expr_consts(a, acc)),
+		Un(_, a)              => collect_expr_consts(a, acc),
+		Fma(a, b, c)          => collect_expr_consts(c, collect_expr_consts(b, collect_expr_consts(a, acc))),
+		Cmp(_, a, b)          => collect_expr_consts(b, collect_expr_consts(a, acc)),
+		Select(_, a, b, t_e, f_e) =>
+			collect_expr_consts(f_e, collect_expr_consts(t_e, collect_expr_consts(b, collect_expr_consts(a, acc)))),
+		Load(_, idx)          => collect_expr_consts(idx, acc),
+		LdsLoad(off)          => collect_expr_consts(off, acc),
+		_                     => acc,
+	}
+
+raw let rec collect_stmt_list_consts := {step_fn, xs, acc} =>
+	match xs {
+		[]         => acc,
+		[h, ...tl] => collect_stmt_list_consts(step_fn, tl, step_fn(h, acc)),
+	}
+
+raw let rec collect_stmt_consts := {st, acc} =>
+	match st {
+		Set(_, rhs)          => collect_expr_consts(rhs, acc),
+		Store(_, idx, val)   => collect_expr_consts(val, collect_expr_consts(idx, acc)),
+		AtomicAdd(_, idx, v) => collect_expr_consts(v, collect_expr_consts(idx, acc)),
+		LdsStore(off, val)   => collect_expr_consts(val, collect_expr_consts(off, acc)),
+		Seq(xs)              => collect_stmt_list_consts(collect_stmt_consts, xs, acc),
+		If(_, a, b, ts, es)  =>
+			collect_stmt_consts(es, collect_stmt_consts(ts, collect_expr_consts(b, collect_expr_consts(a, acc)))),
+		For(_, s, l, stp, b) =>
+			collect_stmt_consts(
+				b, add_const_val(collect_expr_consts(l, collect_expr_consts(s, acc)), U64.of_nat(stp))
+			),
+		While(_, a, b, body) =>
+			collect_stmt_consts(body, collect_expr_consts(b, collect_expr_consts(a, acc))),
+		_                    => acc,
+	}
+
+raw let rec add_nat_range_consts := {i, n, acc} =>
+	if (nat_le(n, i)) { acc }
+	else { add_nat_range_consts(succ(i), n, add_const_val(acc, U64.of_nat(i))) }
+
+raw let rec assign_const_ids := {vals, next_id, acc} =>
+	match vals {
+		[]         => (raw_rev(acc), next_id),
+		[v, ...tl] => assign_const_ids(tl, succ(next_id), [pair(v, next_id), ...acc]),
+	}
+
+raw let rec lookup_const_id := {consts, val} => {
+	let v := u32_mask(val)
+	match consts {
+		[]         => 0,
+		[h, ...tl] => if (h.fst == v) { h.snd } else { lookup_const_id(tl, v) },
+	}
+}
+
+raw let cid_u32 := {lay, n} => lookup_const_id(SpvLayout.consts(lay), U64.of_nat(n))
+raw let cid_w32 := {lay, w} => lookup_const_id(SpvLayout.consts(lay), w)
+
+raw let build_layout := {k} => {
+	let nb := GKernel.n_bufs(k)
+	let ns := GKernel.n_scalars(k)
+	let nv := GKernel.n_vars(k)
+	let lw := div4_nat(GKernel.lds_bytes(k), 0)
+	let wx := GKernel.wg_x(k)
+	let wy := GKernel.wg_y(k)
+	let c0 := add_const_val([], U_ZERO)
+	let c1 := add_const_val(c0, U_ONE)
+	let c2 := add_const_val(c1, U_TWO)
+	let c3 := add_const_val(c2, U_THREE)
+	let c4 := add_const_val(c3, U_31)
+	let c5 := add_const_val(c4, U_WG_SEM)
+	let c6 := add_const_val(c5, U_F32_ABSMASK)
+	let c7 := add_const_val(c6, U64.of_nat(wx))
+	let c8 := add_const_val(c7, U64.of_nat(wy))
+	let c9 :=
+		if (is_zero(lw)) { c8 }
+		else {
+			let lw0 := add_const_val(c8, U64.of_nat(lw))
+			let lw1 := add_const_val(lw0, U64.of_nat(succ(lw)))
+			let lw2 := add_const_val(lw1, U64.of_nat(raw_nat_mul(lw, 4)))
+			add_const_val(lw2, U64.mul(U64.of_nat(wx), U64.of_nat(wy)))
+		}
+	let kbody := GKernel.body(k)
+	let uses_rcp := stmt_uses_unop(kbody, GUnOp.RcpF32)
+	let uses_sqrt := stmt_uses_unop(kbody, GUnOp.SqrtF32)
+	let c9b :=
+		if (uses_rcp) {
+			add_const_list([
+				U_23, U_24, U_25, U_255, U_256,
+				U_F32_SUB1, U_F32_SUB2, U_F32_MANT, U_F32_IMP, U_F32_BIT24,
+				U_F32_INF, U_F32_QNAN, U_F32_SIGN
+			], c9)
+		} else { c9 }
+	let c9c :=
+		if (uses_sqrt) {
+			add_const_list([
+				U_FOUR, U_EIGHT, U_16, U_23, U_24, U_25, U_52,
+				U_F32_X100, U_F32_X10000, U_F32_X100000, U_F32_SUB2, U_F32_MANT,
+				U_F32_IMP, U_MASK26, U_F32_INF, U_F32_QNAN, U_F32_SIGN
+			], c9b)
+		} else { c9b }
+	let c10 := add_nat_range_consts(0, ns, c9c)
+	let cvals := raw_rev(collect_stmt_consts(kbody, c10))
+	let (consts, n0) := assign_const_ids(cvals, 17, [])
+	let id_buf_arr := n0
+	let id_buf_struct := succ(n0)
+	let id_ptr_sb_st := raw_nat_add(n0, 2)
+	let id_ptr_sb_u32 := raw_nat_add(n0, 3)
+	let id_buf_base := raw_nat_add(n0, 4)
+	let n1 := if (is_zero(nb)) { n0 } else { raw_nat_add(id_buf_base, nb) }
+	let id_pc_struct := n1
+	let id_ptr_pc_st := succ(n1)
+	let id_ptr_pc_u32 := raw_nat_add(n1, 2)
+	let id_pc_var := raw_nat_add(n1, 3)
+	let n2 := if (is_zero(ns)) { n1 } else { raw_nat_add(n1, 4) }
+	let id_lds_arr := n2
+	let id_ptr_wg_arr := succ(n2)
+	let id_ptr_wg_u32 := raw_nat_add(n2, 2)
+	let id_lds_var := raw_nat_add(n2, 3)
+	let id_lds_init_var := raw_nat_add(n2, 4)
+	let n3 := if (is_zero(lw)) { n2 } else { raw_nat_add(n2, 5) }
+	let id_fn_u32_u32 := if (uses_rcp || uses_sqrt) { n3 } else { 0 }
+	let n4 := if (uses_rcp || uses_sqrt) { succ(n3) } else { n3 }
+	let id_fn_rcp := if (uses_rcp) { n4 } else { 0 }
+	let n5 := if (uses_rcp) { succ(n4) } else { n4 }
+	let id_fn_sqrt := if (uses_sqrt) { n5 } else { 0 }
+	let n6 := if (uses_sqrt) { succ(n5) } else { n5 }
+	let id_local_base := n6
+	let body_start := raw_nat_add(n6, nv)
+	let lay := SpvLayout.new(
+		nb, ns, nv, lw, wx, wy, consts,
+		id_buf_arr, id_buf_struct, id_ptr_sb_st, id_ptr_sb_u32, id_buf_base,
+		id_pc_struct, id_ptr_pc_st, id_ptr_pc_u32, id_pc_var,
+		id_lds_arr, id_ptr_wg_arr, id_ptr_wg_u32, id_lds_var, id_lds_init_var,
+		id_fn_u32_u32, id_fn_rcp, id_fn_sqrt, id_local_base
+	)
+	(lay, body_start)
+}
+
+// ---- 4. Preamble, decorations, types, constants & global variables (§2.4)
+
+raw let emit_preamble := {lay, denorm_preserve, acc0} => {
+	// Section 1: OpCapability Shader (+ DenormPreserve + SPV_KHR_float_controls when enabled)
+	let a1 := emit_op1(acc0, OP_CAPABILITY, CAP_SHADER)
+	let a1b :=
+		if (denorm_preserve) {
+			let ac := emit_op1(a1, OP_CAPABILITY, CAP_DENORM_PRESERVE)
+			push7(ac, spv_op(7, OP_EXTENSION), EXT_FC_W0, EXT_FC_W1, EXT_FC_W2, EXT_FC_W3, EXT_FC_W4, EXT_FC_W5)
+		} else { a1 }
+	// Section 2: OpExtInstImport %ext "GLSL.std.450"
+	let a2 := push6(a1b, spv_op(6, OP_EXT_IMPORT), id_u(ID_EXT), GLSL_W0, GLSL_W1, GLSL_W2, U_ZERO)
+	// Section 3: OpMemoryModel Logical GLSL450
+	let a3 := emit_op2(a2, OP_MEM_MODEL, 0, 1)
+	// Section 4: OpEntryPoint GLCompute %main "main" %v_gid %v_lid %v_wgid
+	let a4 := push8(
+		a3, spv_op(8, OP_ENTRY_POINT), U64.of_nat(5), id_u(ID_MAIN),
+		MAIN_W0, U_ZERO, id_u(ID_VAR_GID), id_u(ID_VAR_LID), id_u(ID_VAR_WGID)
+	)
+	// Section 5: OpExecutionMode %main LocalSize wg_x wg_y 1 (+ DenormPreserve 32 when enabled)
+	let a5 := emit_op5(a4, OP_EXEC_MODE, ID_MAIN, EXEC_LOCAL_SIZE, SpvLayout.wg_x(lay), SpvLayout.wg_y(lay), 1)
+	if (denorm_preserve) { emit_op3(a5, OP_EXEC_MODE, ID_MAIN, EXEC_DENORM_PRESERVE, 32) }
+	else { a5 }
+}
+
+raw let rec emit_buf_var_decs := {i, n_bufs, base_id, acc} =>
+	if (nat_le(n_bufs, i)) { acc }
+	else {
+		let vid := raw_nat_add(base_id, i)
+		let a1 := emit_op3(acc, OP_DECORATE, vid, DEC_DESC_SET, 0)
+		let a2 := emit_op3(a1, OP_DECORATE, vid, DEC_BINDING, i)
+		emit_buf_var_decs(succ(i), n_bufs, base_id, a2)
+	}
+
+raw let rec emit_pc_member_decs := {i, ns, st_id, acc} =>
+	if (nat_le(ns, i)) { acc }
+	else {
+		let a1 := emit_op4(acc, OP_MEM_DECORATE, st_id, i, DEC_OFFSET, raw_nat_mul(i, 4))
+		emit_pc_member_decs(succ(i), ns, st_id, a1)
+	}
+
+raw let rec emit_nc_decs := {nc_ids, acc} =>
+	match nc_ids {
+		[]          => acc,
+		[id, ...tl] => emit_nc_decs(tl, emit_op2(acc, OP_DECORATE, id, DEC_NO_CONTRACT)),
+	}
+
+raw let emit_decorations := {lay, nc_ids, acc0} => {
+	let a1 := emit_op3(acc0, OP_DECORATE, ID_VAR_GID, DEC_BUILTIN, BI_GID)
+	let a2 := emit_op3(a1, OP_DECORATE, ID_VAR_LID, DEC_BUILTIN, BI_LID)
+	let a3 := emit_op3(a2, OP_DECORATE, ID_VAR_WGID, DEC_BUILTIN, BI_WG_ID)
+	let nb := SpvLayout.n_bufs(lay)
+	let a4 :=
+		if (is_zero(nb)) { a3 }
+		else {
+			let b1 := emit_op3(a3, OP_DECORATE, SpvLayout.id_buf_arr(lay), DEC_STRIDE, 4)
+			let b2 := emit_op2(b1, OP_DECORATE, SpvLayout.id_buf_struct(lay), DEC_BLOCK)
+			let b3 := emit_op4(b2, OP_MEM_DECORATE, SpvLayout.id_buf_struct(lay), 0, DEC_OFFSET, 0)
+			emit_buf_var_decs(0, nb, SpvLayout.id_buf_base(lay), b3)
+		}
+	let ns := SpvLayout.n_scalars(lay)
+	let a5 :=
+		if (is_zero(ns)) { a4 }
+		else {
+			let p1 := emit_op2(a4, OP_DECORATE, SpvLayout.id_pc_struct(lay), DEC_BLOCK)
+			emit_pc_member_decs(0, ns, SpvLayout.id_pc_struct(lay), p1)
+		}
+	emit_nc_decs(nc_ids, a5)
+}
+
+raw let rec emit_u32_consts := {cs, acc} =>
+	match cs {
+		[]         => acc,
+		[h, ...tl] => {
+			let a1 := push4(acc, spv_op(4, OP_CONSTANT), id_u(ID_U32), id_u(h.snd), h.fst)
+			emit_u32_consts(tl, a1)
+		},
+	}
+
+raw let rec emit_pc_struct := {n, acc} =>
+	if (is_zero(n)) { acc }
+	else { emit_pc_struct(nat_pred(n), [id_u(ID_U32), ...acc]) }
+
+raw let rec emit_buf_vars := {i, nb, lay, acc} =>
+	if (nat_le(nb, i)) { acc }
+	else {
+		let vid := raw_nat_add(SpvLayout.id_buf_base(lay), i)
+		let a1 := emit_op3(acc, OP_VARIABLE, SpvLayout.id_ptr_sb_st(lay), vid, SC_STORAGEBUF)
+		emit_buf_vars(succ(i), nb, lay, a1)
+	}
+
+raw let emit_types_and_globals := {lay, acc0} => {
+	// Scalar/vector base types and Input/Function pointers
+	let a1 := emit_op1(acc0, OP_TYPE_VOID, ID_VOID)
+	let a2 := emit_op1(a1, OP_TYPE_BOOL, ID_BOOL)
+	let a3 := emit_op3(a2, OP_TYPE_INT, ID_U32, 32, 0)
+	let a4 := emit_op3(a3, OP_TYPE_INT, ID_I32, 32, 1)
+	let a5 := emit_op2(a4, OP_TYPE_FLOAT, ID_F32, 32)
+	let a6 := emit_op3(a5, OP_TYPE_VEC, ID_VEC3U, ID_U32, 3)
+	let a7 := emit_op2(a6, OP_TYPE_FN, ID_FN_VOID, ID_VOID)
+	let id_fn_uu := SpvLayout.id_fn_u32_u32(lay)
+	let a7b := if (is_zero(id_fn_uu)) { a7 } else { emit_op3(a7, OP_TYPE_FN, id_fn_uu, ID_U32, ID_U32) }
+	let a8 := emit_op3(a7b, OP_TYPE_PTR, ID_PTR_IN_V3, SC_INPUT, ID_VEC3U)
+	let a9 := emit_op3(a8, OP_TYPE_PTR, ID_PTR_IN_U32, SC_INPUT, ID_U32)
+	let a10 := emit_op3(a9, OP_TYPE_PTR, ID_PTR_FN_U32, SC_FUNCTION, ID_U32)
+	// Deduplicated OpConstant %u32 values + %c_f32_one
+	let a11 := emit_u32_consts(SpvLayout.consts(lay), a10)
+	let a12 := push4(a11, spv_op(4, OP_CONSTANT), id_u(ID_F32), id_u(ID_C_F32_ONE), SPV_F32_ONE)
+	// Input builtin global variables
+	let a13 := emit_op3(a12, OP_VARIABLE, ID_PTR_IN_V3, ID_VAR_GID, SC_INPUT)
+	let a14 := emit_op3(a13, OP_VARIABLE, ID_PTR_IN_V3, ID_VAR_LID, SC_INPUT)
+	let a15 := emit_op3(a14, OP_VARIABLE, ID_PTR_IN_V3, ID_VAR_WGID, SC_INPUT)
+	// StorageBuffer types & variables (if n_bufs > 0)
+	let nb := SpvLayout.n_bufs(lay)
+	let a16 :=
+		if (is_zero(nb)) { a15 }
+		else {
+			let b1 := emit_op2(a15, OP_TYPE_RTARR, SpvLayout.id_buf_arr(lay), ID_U32)
+			let b2 := emit_op2(b1, OP_TYPE_STRUCT, SpvLayout.id_buf_struct(lay), SpvLayout.id_buf_arr(lay))
+			let b3 := emit_op3(b2, OP_TYPE_PTR, SpvLayout.id_ptr_sb_st(lay), SC_STORAGEBUF, SpvLayout.id_buf_struct(lay))
+			let b4 := emit_op3(b3, OP_TYPE_PTR, SpvLayout.id_ptr_sb_u32(lay), SC_STORAGEBUF, ID_U32)
+			emit_buf_vars(0, nb, lay, b4)
+		}
+	// PushConstant struct & variable (if n_scalars > 0)
+	let ns := SpvLayout.n_scalars(lay)
+	let a17 :=
+		if (is_zero(ns)) { a16 }
+		else {
+			let pc1 := emit_pc_struct(ns, push2(a16, spv_op(raw_nat_add(ns, 2), OP_TYPE_STRUCT), id_u(SpvLayout.id_pc_struct(lay))))
+			let pc2 := emit_op3(pc1, OP_TYPE_PTR, SpvLayout.id_ptr_pc_st(lay), SC_PUSHCONST, SpvLayout.id_pc_struct(lay))
+			let pc3 := emit_op3(pc2, OP_TYPE_PTR, SpvLayout.id_ptr_pc_u32(lay), SC_PUSHCONST, ID_U32)
+			emit_op3(pc3, OP_VARIABLE, SpvLayout.id_ptr_pc_st(lay), SpvLayout.id_pc_var(lay), SC_PUSHCONST)
+		}
+	// Workgroup LDS array & variable (if lds_words > 0)
+	let lw := SpvLayout.lds_words(lay)
+	if (is_zero(lw)) { a17 }
+	else {
+		let l1 := emit_op3(a17, OP_TYPE_ARRAY, SpvLayout.id_lds_arr(lay), ID_U32, cid_u32(lay, succ(lw)))
+		let l2 := emit_op3(l1, OP_TYPE_PTR, SpvLayout.id_ptr_wg_arr(lay), SC_WORKGROUP, SpvLayout.id_lds_arr(lay))
+		let l3 := emit_op3(l2, OP_TYPE_PTR, SpvLayout.id_ptr_wg_u32(lay), SC_WORKGROUP, ID_U32)
+		emit_op3(l3, OP_VARIABLE, SpvLayout.id_ptr_wg_arr(lay), SpvLayout.id_lds_var(lay), SC_WORKGROUP)
+	}
+}
+
+// ---- 5. Expression, comparison & structured CFG codegen (§2.11.1)
+
+raw let emit_input_comp := {vec_var, comp_c, nxt, acc} => {
+	let p := nxt
+	let r := succ(nxt)
+	let a1 := emit_op4(acc, OP_ACCESS_CHAIN, ID_PTR_IN_U32, p, vec_var, comp_c)
+	let a2 := emit_op3(a1, OP_LOAD, ID_U32, r, p)
+	(r, raw_nat_add(nxt, 2), a2)
+}
+
+raw let emit_f32_bin := {fop, va, vb, nxt, acc, nc} => {
+	let fa := nxt
+	let fb := succ(nxt)
+	let fr := raw_nat_add(nxt, 2)
+	let ur := raw_nat_add(nxt, 3)
+	let a1 := emit_op3(acc, OP_BITCAST, ID_F32, fa, va)
+	let a2 := emit_op3(a1, OP_BITCAST, ID_F32, fb, vb)
+	let a3 := emit_op4(a2, fop, ID_F32, fr, fa, fb)
+	let a4 := emit_op3(a3, OP_BITCAST, ID_U32, ur, fr)
+	(ur, raw_nat_add(nxt, 4), a4, [fr, ...nc])
+}
+
+raw let emit_f32_ext2 := {ext_op, va, vb, nxt, acc} => {
+	let fa := nxt
+	let fb := succ(nxt)
+	let fr := raw_nat_add(nxt, 2)
+	let ur := raw_nat_add(nxt, 3)
+	let a1 := emit_op3(acc, OP_BITCAST, ID_F32, fa, va)
+	let a2 := emit_op3(a1, OP_BITCAST, ID_F32, fb, vb)
+	let a3 := emit_op6(a2, OP_EXT_INST, ID_F32, fr, ID_EXT, ext_op, fa, fb)
+	let a4 := emit_op3(a3, OP_BITCAST, ID_U32, ur, fr)
+	(ur, raw_nat_add(nxt, 4), a4)
+}
+
+// Disambiguate IEEE-754-2008 (-0.0, +0.0) explicitly because GLSL NMin/NMax leave zero sign unspecified.
+raw let emit_f32_minmax := {lay, is_min, va, vb, nxt, acc} => {
+	let ext_op := if (is_min) { GLSL_NMIN } else { GLSL_NMAX }
+	let (nres, n1, a1) := emit_f32_ext2(ext_op, va, vb, nxt, acc)
+	let both_or := n1
+	let mag := succ(n1)
+	let both_z := raw_nat_add(n1, 2)
+	let c0 := cid_u32(lay, 0)
+	let c_absmask := cid_w32(lay, U_F32_ABSMASK)
+	let a2 := emit_op4(a1, OP_OR, ID_U32, both_or, va, vb)
+	let a3 := emit_op4(a2, OP_AND, ID_U32, mag, both_or, c_absmask)
+	let a4 := emit_op4(a3, OP_IEQUAL, ID_BOOL, both_z, mag, c0)
+	if (is_min) {
+		let res := raw_nat_add(n1, 3)
+		let a5 := emit_op5(a4, OP_SELECT, ID_U32, res, both_z, both_or, nres)
+		(res, raw_nat_add(n1, 4), a5)
+	} else {
+		let both_and := raw_nat_add(n1, 3)
+		let res := raw_nat_add(n1, 4)
+		let a5 := emit_op4(a4, OP_AND, ID_U32, both_and, va, vb)
+		let a6 := emit_op5(a5, OP_SELECT, ID_U32, res, both_z, both_and, nres)
+		(res, raw_nat_add(n1, 5), a6)
+	}
+}
+
+raw let emit_shift := {lay, sop, va, vb, nxt, acc} => {
+	let m := nxt
+	let r := succ(nxt)
+	let a1 := emit_op4(acc, OP_AND, ID_U32, m, vb, cid_u32(lay, 31))
+	let a2 := emit_op4(a1, sop, ID_U32, r, va, m)
+	(r, raw_nat_add(nxt, 2), a2)
+}
+
+raw let bin_u32_opcode := {op} =>
+	match op {
+		AddU32 => (true, OP_IADD),
+		SubU32 => (true, OP_ISUB),
+		MulU32 => (true, OP_IMUL),
+		AndU32 => (true, OP_AND),
+		OrU32  => (true, OP_OR),
+		XorU32 => (true, OP_XOR),
+		_      => (false, 0),
+	}
+
+raw let emit_bin := {lay, op, va, vb, nxt, acc, nc} => {
+	let (is_u32, uop) := bin_u32_opcode(op)
+	if (is_u32) {
+		(nxt, succ(nxt), emit_op4(acc, uop, ID_U32, nxt, va, vb), nc)
+	} else {
+		match op {
+			ShlU32  => { let (r, n1, a1) := emit_shift(lay, OP_SHL, va, vb, nxt, acc); (r, n1, a1, nc) },
+			ShrU32  => { let (r, n1, a1) := emit_shift(lay, OP_SHR_U, va, vb, nxt, acc); (r, n1, a1, nc) },
+			AShrI32 => { let (r, n1, a1) := emit_shift(lay, OP_ASHR, va, vb, nxt, acc); (r, n1, a1, nc) },
+			AddF32  => emit_f32_bin(OP_FADD, va, vb, nxt, acc, nc),
+			SubF32  => emit_f32_bin(OP_FSUB, va, vb, nxt, acc, nc),
+			MulF32  => emit_f32_bin(OP_FMUL, va, vb, nxt, acc, nc),
+			MinF32  => { let (r, n1, a1) := emit_f32_minmax(lay, true, va, vb, nxt, acc); (r, n1, a1, nc) },
+			MaxF32  => { let (r, n1, a1) := emit_f32_minmax(lay, false, va, vb, nxt, acc); (r, n1, a1, nc) },
+			_       => (nxt, nxt, acc, nc),
+		}
+	}
+}
+
+raw let emit_fma_op := {fr, fa, fb, fc, acc} =>
+	push8(acc, spv_op(8, OP_EXT_INST), id_u(ID_F32), id_u(fr), id_u(ID_EXT), id_u(GLSL_FMA), id_u(fa), id_u(fb), id_u(fc))
+
+// Exact 0-ULP IEEE-754 binary32 reciprocal helper using pure U32 restoring division (handles all 2^32 inputs).
+raw let emit_fn_rcp := {lay, nxt, acc} => {
+	let fn_id := SpvLayout.id_fn_rcp(lay)
+	if (is_zero(fn_id)) { (nxt, acc) }
+	else {
+		let c0 := cid_u32(lay, 0)
+		let c1 := cid_u32(lay, 1)
+		let c2 := cid_u32(lay, 2)
+		let c3 := cid_u32(lay, 3)
+		let c23 := cid_w32(lay, U_23)
+		let c24 := cid_w32(lay, U_24)
+		let c25 := cid_w32(lay, U_25)
+		let c255 := cid_w32(lay, U_255)
+		let c256 := cid_w32(lay, U_256)
+		let c_sub1 := cid_w32(lay, U_F32_SUB1)
+		let c_sub2 := cid_w32(lay, U_F32_SUB2)
+		let c_mant := cid_w32(lay, U_F32_MANT)
+		let c_imp := cid_w32(lay, U_F32_IMP)
+		let c_bit24 := cid_w32(lay, U_F32_BIT24)
+		let c_inf := cid_w32(lay, U_F32_INF)
+		let c_qnan := cid_w32(lay, U_F32_QNAN)
+		let c_absmask := cid_w32(lay, U_F32_ABSMASK)
+		let c_sign := cid_w32(lay, U_F32_SIGN)
+
+		let x := nxt
+		let l_entry := succ(nxt)
+		let v_step := raw_nat_add(nxt, 2)
+		let v_rem := raw_nat_add(nxt, 3)
+		let v_q := raw_nat_add(nxt, 4)
+		let sgn := raw_nat_add(nxt, 5)
+		let ax := raw_nat_add(nxt, 6)
+		let e_raw := raw_nat_add(nxt, 7)
+		let is_norm := raw_nat_add(nxt, 8)
+		let is_sub1 := raw_nat_add(nxt, 9)
+		let e_norm := raw_nat_add(nxt, 10)
+		let e_sub := raw_nat_add(nxt, 11)
+		let e_sh := raw_nat_add(nxt, 12)
+		let m_low := raw_nat_add(nxt, 13)
+		let m_norm := raw_nat_add(nxt, 14)
+		let ax_sh1 := raw_nat_add(nxt, 15)
+		let ax_sh2 := raw_nat_add(nxt, 16)
+		let m_sub := raw_nat_add(nxt, 17)
+		let m := raw_nat_add(nxt, 18)
+		let l_hdr := raw_nat_add(nxt, 19)
+		let l_body := raw_nat_add(nxt, 20)
+		let l_cont := raw_nat_add(nxt, 21)
+		let l_merge := raw_nat_add(nxt, 22)
+		let step := raw_nat_add(nxt, 23)
+		let cond := raw_nat_add(nxt, 24)
+		let rem0 := raw_nat_add(nxt, 25)
+		let q0 := raw_nat_add(nxt, 26)
+		let q_sh := raw_nat_add(nxt, 27)
+		let ge := raw_nat_add(nxt, 28)
+		let rem_sub := raw_nat_add(nxt, 29)
+		let rem1 := raw_nat_add(nxt, 30)
+		let q_inc := raw_nat_add(nxt, 31)
+		let q1 := raw_nat_add(nxt, 32)
+		let not_last := raw_nat_add(nxt, 33)
+		let rem_sh := raw_nat_add(nxt, 34)
+		let rem2 := raw_nat_add(nxt, 35)
+		let step_n := raw_nat_add(nxt, 36)
+		let rem_f := raw_nat_add(nxt, 37)
+		let q_f := raw_nat_add(nxt, 38)
+		let is_e256 := raw_nat_add(nxt, 39)
+		let q_sh1 := raw_nat_add(nxt, 40)
+		let q_sh2 := raw_nat_add(nxt, 41)
+		let q_sub := raw_nat_add(nxt, 42)
+		let low_mask := raw_nat_add(nxt, 43)
+		let low_bits := raw_nat_add(nxt, 44)
+		let low_mul := raw_nat_add(nxt, 45)
+		let r_sub := raw_nat_add(nxt, 46)
+		let m_sh1 := raw_nat_add(nxt, 47)
+		let half_s := raw_nat_add(nxt, 48)
+		let s_gt := raw_nat_add(nxt, 49)
+		let s_eq := raw_nat_add(nxt, 50)
+		let q_sub_lsb := raw_nat_add(nxt, 51)
+		let q_sub_odd := raw_nat_add(nxt, 52)
+		let s_tie := raw_nat_add(nxt, 53)
+		let s_inc_b := raw_nat_add(nxt, 54)
+		let s_inc := raw_nat_add(nxt, 55)
+		let q_sub_r := raw_nat_add(nxt, 56)
+		let sub_res := raw_nat_add(nxt, 57)
+		let exp_n := raw_nat_add(nxt, 58)
+		let rem_x2 := raw_nat_add(nxt, 59)
+		let n_gt := raw_nat_add(nxt, 60)
+		let n_eq := raw_nat_add(nxt, 61)
+		let q_f_lsb := raw_nat_add(nxt, 62)
+		let q_f_odd := raw_nat_add(nxt, 63)
+		let n_tie := raw_nat_add(nxt, 64)
+		let n_inc_b := raw_nat_add(nxt, 65)
+		let n_inc := raw_nat_add(nxt, 66)
+		let q_rnd := raw_nat_add(nxt, 67)
+		let ovf := raw_nat_add(nxt, 68)
+		let q_rnd1 := raw_nat_add(nxt, 69)
+		let q_fin := raw_nat_add(nxt, 70)
+		let exp_p1 := raw_nat_add(nxt, 71)
+		let exp_fin := raw_nat_add(nxt, 72)
+		let exp_sh := raw_nat_add(nxt, 73)
+		let mant_f := raw_nat_add(nxt, 74)
+		let mag_n := raw_nat_add(nxt, 75)
+		let norm_res := raw_nat_add(nxt, 76)
+		let is_sub_out := raw_nat_add(nxt, 77)
+		let r_ns := raw_nat_add(nxt, 78)
+		let sinf := raw_nat_add(nxt, 79)
+		let is_ovf := raw_nat_add(nxt, 80)
+		let r1 := raw_nat_add(nxt, 81)
+		let is_inf := raw_nat_add(nxt, 82)
+		let r2 := raw_nat_add(nxt, 83)
+		let is_nan := raw_nat_add(nxt, 84)
+		let r3 := raw_nat_add(nxt, 85)
+
+		let a0 := emit_op4(acc, OP_FUNCTION, ID_U32, fn_id, 0, SpvLayout.id_fn_u32_u32(lay))
+		let a1 := emit_op2(a0, OP_FN_PARAM, ID_U32, x)
+		let a2 := emit_op1(a1, OP_LABEL, l_entry)
+		let a3 := emit_op3(a2, OP_VARIABLE, ID_PTR_FN_U32, v_step, SC_FUNCTION)
+		let a4 := emit_op3(a3, OP_VARIABLE, ID_PTR_FN_U32, v_rem, SC_FUNCTION)
+		let a5 := emit_op3(a4, OP_VARIABLE, ID_PTR_FN_U32, v_q, SC_FUNCTION)
+		let a6 := emit_op4(a5, OP_AND, ID_U32, sgn, x, c_sign)
+		let a7 := emit_op4(a6, OP_AND, ID_U32, ax, x, c_absmask)
+		let a8 := emit_op4(a7, OP_SHR_U, ID_U32, e_raw, ax, c23)
+		let a9 := emit_op4(a8, OP_UGE, ID_BOOL, is_norm, ax, c_imp)
+		let a10 := emit_op4(a9, OP_UGE, ID_BOOL, is_sub1, ax, c_sub2)
+		let a11 := emit_op4(a10, OP_IADD, ID_U32, e_norm, e_raw, c2)
+		let a12 := emit_op5(a11, OP_SELECT, ID_U32, e_sub, is_sub1, c2, c1)
+		let a13 := emit_op5(a12, OP_SELECT, ID_U32, e_sh, is_norm, e_norm, e_sub)
+		let a14 := emit_op4(a13, OP_AND, ID_U32, m_low, ax, c_mant)
+		let a15 := emit_op4(a14, OP_OR, ID_U32, m_norm, m_low, c_imp)
+		let a16 := emit_op4(a15, OP_SHL, ID_U32, ax_sh1, ax, c1)
+		let a17 := emit_op4(a16, OP_SHL, ID_U32, ax_sh2, ax, c2)
+		let a18 := emit_op5(a17, OP_SELECT, ID_U32, m_sub, is_sub1, ax_sh1, ax_sh2)
+		let a19 := emit_op5(a18, OP_SELECT, ID_U32, m, is_norm, m_norm, m_sub)
+		let a20 := emit_op2(a19, OP_STORE, v_step, c0)
+		let a21 := emit_op2(a20, OP_STORE, v_rem, c_imp)
+		let a22 := emit_op2(a21, OP_STORE, v_q, c0)
+		let a23 := emit_op1(a22, OP_BRANCH, l_hdr)
+		let a24 := emit_op1(a23, OP_LABEL, l_hdr)
+		let a25 := emit_op3(a24, OP_LOAD, ID_U32, step, v_step)
+		let a26 := emit_op4(a25, OP_ULT, ID_BOOL, cond, step, c25)
+		let a27 := emit_op3(a26, OP_LOOP_MERGE, l_merge, l_cont, 0)
+		let a28 := emit_op3(a27, OP_BR_COND, cond, l_body, l_merge)
+		let a29 := emit_op1(a28, OP_LABEL, l_body)
+		let a30 := emit_op3(a29, OP_LOAD, ID_U32, rem0, v_rem)
+		let a31 := emit_op3(a30, OP_LOAD, ID_U32, q0, v_q)
+		let a32 := emit_op4(a31, OP_SHL, ID_U32, q_sh, q0, c1)
+		let a33 := emit_op4(a32, OP_UGE, ID_BOOL, ge, rem0, m)
+		let a34 := emit_op4(a33, OP_ISUB, ID_U32, rem_sub, rem0, m)
+		let a35 := emit_op5(a34, OP_SELECT, ID_U32, rem1, ge, rem_sub, rem0)
+		let a36 := emit_op4(a35, OP_OR, ID_U32, q_inc, q_sh, c1)
+		let a37 := emit_op5(a36, OP_SELECT, ID_U32, q1, ge, q_inc, q_sh)
+		let a38 := emit_op4(a37, OP_ULT, ID_BOOL, not_last, step, c24)
+		let a39 := emit_op4(a38, OP_SHL, ID_U32, rem_sh, rem1, c1)
+		let a40 := emit_op5(a39, OP_SELECT, ID_U32, rem2, not_last, rem_sh, rem1)
+		let a41 := emit_op2(a40, OP_STORE, v_rem, rem2)
+		let a42 := emit_op2(a41, OP_STORE, v_q, q1)
+		let a43 := emit_op1(a42, OP_BRANCH, l_cont)
+		let a44 := emit_op1(a43, OP_LABEL, l_cont)
+		let a45 := emit_op4(a44, OP_IADD, ID_U32, step_n, step, c1)
+		let a46 := emit_op2(a45, OP_STORE, v_step, step_n)
+		let a47 := emit_op1(a46, OP_BRANCH, l_hdr)
+		let a48 := emit_op1(a47, OP_LABEL, l_merge)
+		let a49 := emit_op3(a48, OP_LOAD, ID_U32, rem_f, v_rem)
+		let a50 := emit_op3(a49, OP_LOAD, ID_U32, q_f, v_q)
+		let a51 := emit_op4(a50, OP_IEQUAL, ID_BOOL, is_e256, e_sh, c256)
+		let a52 := emit_op4(a51, OP_SHR_U, ID_U32, q_sh1, q_f, c1)
+		let a53 := emit_op4(a52, OP_SHR_U, ID_U32, q_sh2, q_f, c2)
+		let a54 := emit_op5(a53, OP_SELECT, ID_U32, q_sub, is_e256, q_sh2, q_sh1)
+		let a55 := emit_op5(a54, OP_SELECT, ID_U32, low_mask, is_e256, c3, c1)
+		let a56 := emit_op4(a55, OP_AND, ID_U32, low_bits, q_f, low_mask)
+		let a57 := emit_op4(a56, OP_IMUL, ID_U32, low_mul, low_bits, m)
+		let a58 := emit_op4(a57, OP_IADD, ID_U32, r_sub, low_mul, rem_f)
+		let a59 := emit_op4(a58, OP_SHL, ID_U32, m_sh1, m, c1)
+		let a60 := emit_op5(a59, OP_SELECT, ID_U32, half_s, is_e256, m_sh1, m)
+		let a61 := emit_op4(a60, OP_UGT, ID_BOOL, s_gt, r_sub, half_s)
+		let a62 := emit_op4(a61, OP_IEQUAL, ID_BOOL, s_eq, r_sub, half_s)
+		let a63 := emit_op4(a62, OP_AND, ID_U32, q_sub_lsb, q_sub, c1)
+		let a64 := emit_op4(a63, OP_INEQUAL, ID_BOOL, q_sub_odd, q_sub_lsb, c0)
+		let a65 := emit_op4(a64, OP_LOG_AND, ID_BOOL, s_tie, s_eq, q_sub_odd)
+		let a66 := emit_op4(a65, OP_LOG_OR, ID_BOOL, s_inc_b, s_gt, s_tie)
+		let a67 := emit_op5(a66, OP_SELECT, ID_U32, s_inc, s_inc_b, c1, c0)
+		let a68 := emit_op4(a67, OP_IADD, ID_U32, q_sub_r, q_sub, s_inc)
+		let a69 := emit_op4(a68, OP_OR, ID_U32, sub_res, sgn, q_sub_r)
+		let a70 := emit_op4(a69, OP_ISUB, ID_U32, exp_n, c255, e_sh)
+		let a71 := emit_op4(a70, OP_SHL, ID_U32, rem_x2, rem_f, c1)
+		let a72 := emit_op4(a71, OP_UGT, ID_BOOL, n_gt, rem_x2, m)
+		let a73 := emit_op4(a72, OP_IEQUAL, ID_BOOL, n_eq, rem_x2, m)
+		let a74 := emit_op4(a73, OP_AND, ID_U32, q_f_lsb, q_f, c1)
+		let a75 := emit_op4(a74, OP_INEQUAL, ID_BOOL, q_f_odd, q_f_lsb, c0)
+		let a76 := emit_op4(a75, OP_LOG_AND, ID_BOOL, n_tie, n_eq, q_f_odd)
+		let a77 := emit_op4(a76, OP_LOG_OR, ID_BOOL, n_inc_b, n_gt, n_tie)
+		let a78 := emit_op5(a77, OP_SELECT, ID_U32, n_inc, n_inc_b, c1, c0)
+		let a79 := emit_op4(a78, OP_IADD, ID_U32, q_rnd, q_f, n_inc)
+		let a80 := emit_op4(a79, OP_UGE, ID_BOOL, ovf, q_rnd, c_bit24)
+		let a81 := emit_op4(a80, OP_SHR_U, ID_U32, q_rnd1, q_rnd, c1)
+		let a82 := emit_op5(a81, OP_SELECT, ID_U32, q_fin, ovf, q_rnd1, q_rnd)
+		let a83 := emit_op4(a82, OP_IADD, ID_U32, exp_p1, exp_n, c1)
+		let a84 := emit_op5(a83, OP_SELECT, ID_U32, exp_fin, ovf, exp_p1, exp_n)
+		let a85 := emit_op4(a84, OP_SHL, ID_U32, exp_sh, exp_fin, c23)
+		let a86 := emit_op4(a85, OP_AND, ID_U32, mant_f, q_fin, c_mant)
+		let a87 := emit_op4(a86, OP_OR, ID_U32, mag_n, exp_sh, mant_f)
+		let a88 := emit_op4(a87, OP_OR, ID_U32, norm_res, sgn, mag_n)
+		let a89 := emit_op4(a88, OP_UGE, ID_BOOL, is_sub_out, e_sh, c255)
+		let a90 := emit_op5(a89, OP_SELECT, ID_U32, r_ns, is_sub_out, sub_res, norm_res)
+		let a91 := emit_op4(a90, OP_OR, ID_U32, sinf, sgn, c_inf)
+		let a92 := emit_op4(a91, OP_ULE, ID_BOOL, is_ovf, ax, c_sub1)
+		let a93 := emit_op5(a92, OP_SELECT, ID_U32, r1, is_ovf, sinf, r_ns)
+		let a94 := emit_op4(a93, OP_IEQUAL, ID_BOOL, is_inf, ax, c_inf)
+		let a95 := emit_op5(a94, OP_SELECT, ID_U32, r2, is_inf, sgn, r1)
+		let a96 := emit_op4(a95, OP_UGT, ID_BOOL, is_nan, ax, c_inf)
+		let a97 := emit_op5(a96, OP_SELECT, ID_U32, r3, is_nan, c_qnan, r2)
+		let a98 := emit_op1(a97, OP_RETURN_VAL, r3)
+		(raw_nat_add(nxt, 86), emit_op0(a98, OP_FN_END))
+	}
+}
+
+// Exact 0-ULP IEEE-754 binary32 square root helper using pure U32 digit-by-digit recurrence (handles all 2^32 inputs).
+raw let emit_fn_sqrt := {lay, nxt, acc} => {
+	let fn_id := SpvLayout.id_fn_sqrt(lay)
+	if (is_zero(fn_id)) { (nxt, acc) }
+	else {
+		let c0 := cid_u32(lay, 0)
+		let c1 := cid_u32(lay, 1)
+		let c2 := cid_u32(lay, 2)
+		let c4 := cid_w32(lay, U_FOUR)
+		let c8 := cid_w32(lay, U_EIGHT)
+		let c16 := cid_w32(lay, U_16)
+		let c23 := cid_w32(lay, U_23)
+		let c24 := cid_w32(lay, U_24)
+		let c25 := cid_w32(lay, U_25)
+		let c52 := cid_w32(lay, U_52)
+		let c_x100 := cid_w32(lay, U_F32_X100)
+		let c_x10000 := cid_w32(lay, U_F32_X10000)
+		let c_x100000 := cid_w32(lay, U_F32_X100000)
+		let c_sub2 := cid_w32(lay, U_F32_SUB2)
+		let c_mant := cid_w32(lay, U_F32_MANT)
+		let c_imp := cid_w32(lay, U_F32_IMP)
+		let c_mask26 := cid_w32(lay, U_MASK26)
+		let c_inf := cid_w32(lay, U_F32_INF)
+		let c_qnan := cid_w32(lay, U_F32_QNAN)
+		let c_sign := cid_w32(lay, U_F32_SIGN)
+
+		let x := nxt
+		let l_entry := succ(nxt)
+		let v_step := raw_nat_add(nxt, 2)
+		let v_rad := raw_nat_add(nxt, 3)
+		let v_rem := raw_nat_add(nxt, 4)
+		let v_q := raw_nat_add(nxt, 5)
+		let is_norm := raw_nat_add(nxt, 6)
+		let e_raw := raw_nat_add(nxt, 7)
+		let e_norm := raw_nat_add(nxt, 8)
+		let m_low := raw_nat_add(nxt, 9)
+		let m_norm := raw_nat_add(nxt, 10)
+		let b16 := raw_nat_add(nxt, 11)
+		let m16s := raw_nat_add(nxt, 12)
+		let m16 := raw_nat_add(nxt, 13)
+		let sh16 := raw_nat_add(nxt, 14)
+		let b8 := raw_nat_add(nxt, 15)
+		let m8s := raw_nat_add(nxt, 16)
+		let m8 := raw_nat_add(nxt, 17)
+		let sh8p := raw_nat_add(nxt, 18)
+		let sh8 := raw_nat_add(nxt, 19)
+		let b4 := raw_nat_add(nxt, 20)
+		let m4s := raw_nat_add(nxt, 21)
+		let m4 := raw_nat_add(nxt, 22)
+		let sh4p := raw_nat_add(nxt, 23)
+		let sh4 := raw_nat_add(nxt, 24)
+		let b2 := raw_nat_add(nxt, 25)
+		let m2s := raw_nat_add(nxt, 26)
+		let m2 := raw_nat_add(nxt, 27)
+		let sh2p := raw_nat_add(nxt, 28)
+		let sh2 := raw_nat_add(nxt, 29)
+		let b1 := raw_nat_add(nxt, 30)
+		let m1s := raw_nat_add(nxt, 31)
+		let m_sub := raw_nat_add(nxt, 32)
+		let sh1p := raw_nat_add(nxt, 33)
+		let sh := raw_nat_add(nxt, 34)
+		let e_sub := raw_nat_add(nxt, 35)
+		let m := raw_nat_add(nxt, 36)
+		let e_sh := raw_nat_add(nxt, 37)
+		let is_odd := raw_nat_add(nxt, 38)
+		let odd_b := raw_nat_add(nxt, 39)
+		let m_sh1 := raw_nat_add(nxt, 40)
+		let m_eff := raw_nat_add(nxt, 41)
+		let e_ev := raw_nat_add(nxt, 42)
+		let e_hf := raw_nat_add(nxt, 43)
+		let e_out := raw_nat_add(nxt, 44)
+		let rad0 := raw_nat_add(nxt, 45)
+		let l_hdr := raw_nat_add(nxt, 46)
+		let l_body := raw_nat_add(nxt, 47)
+		let l_cont := raw_nat_add(nxt, 48)
+		let l_merge := raw_nat_add(nxt, 49)
+		let step := raw_nat_add(nxt, 50)
+		let cond := raw_nat_add(nxt, 51)
+		let rad := raw_nat_add(nxt, 52)
+		let rem := raw_nat_add(nxt, 53)
+		let q := raw_nat_add(nxt, 54)
+		let bits2 := raw_nat_add(nxt, 55)
+		let rad_s := raw_nat_add(nxt, 56)
+		let rad_n := raw_nat_add(nxt, 57)
+		let rem_s := raw_nat_add(nxt, 58)
+		let rem_c := raw_nat_add(nxt, 59)
+		let q_s2 := raw_nat_add(nxt, 60)
+		let trial := raw_nat_add(nxt, 61)
+		let q_s1 := raw_nat_add(nxt, 62)
+		let ge := raw_nat_add(nxt, 63)
+		let rem_sub := raw_nat_add(nxt, 64)
+		let rem_n := raw_nat_add(nxt, 65)
+		let q_inc := raw_nat_add(nxt, 66)
+		let q_n := raw_nat_add(nxt, 67)
+		let step_n := raw_nat_add(nxt, 68)
+		let q_f := raw_nat_add(nxt, 69)
+		let qp1 := raw_nat_add(nxt, 70)
+		let mant0 := raw_nat_add(nxt, 71)
+		let mant := raw_nat_add(nxt, 72)
+		let esh := raw_nat_add(nxt, 73)
+		let res_n := raw_nat_add(nxt, 74)
+		let is_z := raw_nat_add(nxt, 75)
+		let is_nz := raw_nat_add(nxt, 76)
+		let is_zz := raw_nat_add(nxt, 77)
+		let is_inf := raw_nat_add(nxt, 78)
+		let keep_x := raw_nat_add(nxt, 79)
+		let is_bad := raw_nat_add(nxt, 80)
+		let r1 := raw_nat_add(nxt, 81)
+		let r2 := raw_nat_add(nxt, 82)
+
+		let a0 := emit_op4(acc, OP_FUNCTION, ID_U32, fn_id, 0, SpvLayout.id_fn_u32_u32(lay))
+		let a1 := emit_op2(a0, OP_FN_PARAM, ID_U32, x)
+		let a2 := emit_op1(a1, OP_LABEL, l_entry)
+		let a3 := emit_op3(a2, OP_VARIABLE, ID_PTR_FN_U32, v_step, SC_FUNCTION)
+		let a4 := emit_op3(a3, OP_VARIABLE, ID_PTR_FN_U32, v_rad, SC_FUNCTION)
+		let a5 := emit_op3(a4, OP_VARIABLE, ID_PTR_FN_U32, v_rem, SC_FUNCTION)
+		let a6 := emit_op3(a5, OP_VARIABLE, ID_PTR_FN_U32, v_q, SC_FUNCTION)
+		let a7 := emit_op4(a6, OP_UGE, ID_BOOL, is_norm, x, c_imp)
+		let a8 := emit_op4(a7, OP_SHR_U, ID_U32, e_raw, x, c23)
+		let a9 := emit_op4(a8, OP_IADD, ID_U32, e_norm, e_raw, c23)
+		let a10 := emit_op4(a9, OP_AND, ID_U32, m_low, x, c_mant)
+		let a11 := emit_op4(a10, OP_OR, ID_U32, m_norm, m_low, c_imp)
+		let a12 := emit_op4(a11, OP_ULT, ID_BOOL, b16, x, c_x100)
+		let a13 := emit_op4(a12, OP_SHL, ID_U32, m16s, x, c16)
+		let a14 := emit_op5(a13, OP_SELECT, ID_U32, m16, b16, m16s, x)
+		let a15 := emit_op5(a14, OP_SELECT, ID_U32, sh16, b16, c16, c0)
+		let a16 := emit_op4(a15, OP_ULT, ID_BOOL, b8, m16, c_x10000)
+		let a17 := emit_op4(a16, OP_SHL, ID_U32, m8s, m16, c8)
+		let a18 := emit_op5(a17, OP_SELECT, ID_U32, m8, b8, m8s, m16)
+		let a19 := emit_op4(a18, OP_IADD, ID_U32, sh8p, sh16, c8)
+		let a20 := emit_op5(a19, OP_SELECT, ID_U32, sh8, b8, sh8p, sh16)
+		let a21 := emit_op4(a20, OP_ULT, ID_BOOL, b4, m8, c_x100000)
+		let a22 := emit_op4(a21, OP_SHL, ID_U32, m4s, m8, c4)
+		let a23 := emit_op5(a22, OP_SELECT, ID_U32, m4, b4, m4s, m8)
+		let a24 := emit_op4(a23, OP_IADD, ID_U32, sh4p, sh8, c4)
+		let a25 := emit_op5(a24, OP_SELECT, ID_U32, sh4, b4, sh4p, sh8)
+		let a26 := emit_op4(a25, OP_ULT, ID_BOOL, b2, m4, c_sub2)
+		let a27 := emit_op4(a26, OP_SHL, ID_U32, m2s, m4, c2)
+		let a28 := emit_op5(a27, OP_SELECT, ID_U32, m2, b2, m2s, m4)
+		let a29 := emit_op4(a28, OP_IADD, ID_U32, sh2p, sh4, c2)
+		let a30 := emit_op5(a29, OP_SELECT, ID_U32, sh2, b2, sh2p, sh4)
+		let a31 := emit_op4(a30, OP_ULT, ID_BOOL, b1, m2, c_imp)
+		let a32 := emit_op4(a31, OP_SHL, ID_U32, m1s, m2, c1)
+		let a33 := emit_op5(a32, OP_SELECT, ID_U32, m_sub, b1, m1s, m2)
+		let a34 := emit_op4(a33, OP_IADD, ID_U32, sh1p, sh2, c1)
+		let a35 := emit_op5(a34, OP_SELECT, ID_U32, sh, b1, sh1p, sh2)
+		let a36 := emit_op4(a35, OP_ISUB, ID_U32, e_sub, c24, sh)
+		let a37 := emit_op5(a36, OP_SELECT, ID_U32, m, is_norm, m_norm, m_sub)
+		let a38 := emit_op5(a37, OP_SELECT, ID_U32, e_sh, is_norm, e_norm, e_sub)
+		let a39 := emit_op4(a38, OP_AND, ID_U32, is_odd, e_sh, c1)
+		let a40 := emit_op4(a39, OP_INEQUAL, ID_BOOL, odd_b, is_odd, c0)
+		let a41 := emit_op4(a40, OP_SHL, ID_U32, m_sh1, m, c1)
+		let a42 := emit_op5(a41, OP_SELECT, ID_U32, m_eff, odd_b, m_sh1, m)
+		let a43 := emit_op4(a42, OP_ISUB, ID_U32, e_ev, e_sh, is_odd)
+		let a44 := emit_op4(a43, OP_SHR_U, ID_U32, e_hf, e_ev, c1)
+		let a45 := emit_op4(a44, OP_IADD, ID_U32, e_out, e_hf, c52)
+		let a46 := emit_op4(a45, OP_SHL, ID_U32, rad0, m_eff, c1)
+		let a47 := emit_op2(a46, OP_STORE, v_step, c0)
+		let a48 := emit_op2(a47, OP_STORE, v_rad, rad0)
+		let a49 := emit_op2(a48, OP_STORE, v_rem, c0)
+		let a50 := emit_op2(a49, OP_STORE, v_q, c0)
+		let a51 := emit_op1(a50, OP_BRANCH, l_hdr)
+		let a52 := emit_op1(a51, OP_LABEL, l_hdr)
+		let a53 := emit_op3(a52, OP_LOAD, ID_U32, step, v_step)
+		let a54 := emit_op4(a53, OP_ULT, ID_BOOL, cond, step, c25)
+		let a55 := emit_op3(a54, OP_LOOP_MERGE, l_merge, l_cont, 0)
+		let a56 := emit_op3(a55, OP_BR_COND, cond, l_body, l_merge)
+		let a57 := emit_op1(a56, OP_LABEL, l_body)
+		let a58 := emit_op3(a57, OP_LOAD, ID_U32, rad, v_rad)
+		let a59 := emit_op3(a58, OP_LOAD, ID_U32, rem, v_rem)
+		let a60 := emit_op3(a59, OP_LOAD, ID_U32, q, v_q)
+		let a61 := emit_op4(a60, OP_SHR_U, ID_U32, bits2, rad, c24)
+		let a62 := emit_op4(a61, OP_SHL, ID_U32, rad_s, rad, c2)
+		let a63 := emit_op4(a62, OP_AND, ID_U32, rad_n, rad_s, c_mask26)
+		let a64 := emit_op4(a63, OP_SHL, ID_U32, rem_s, rem, c2)
+		let a65 := emit_op4(a64, OP_OR, ID_U32, rem_c, rem_s, bits2)
+		let a66 := emit_op4(a65, OP_SHL, ID_U32, q_s2, q, c2)
+		let a67 := emit_op4(a66, OP_OR, ID_U32, trial, q_s2, c1)
+		let a68 := emit_op4(a67, OP_SHL, ID_U32, q_s1, q, c1)
+		let a69 := emit_op4(a68, OP_UGE, ID_BOOL, ge, rem_c, trial)
+		let a70 := emit_op4(a69, OP_ISUB, ID_U32, rem_sub, rem_c, trial)
+		let a71 := emit_op5(a70, OP_SELECT, ID_U32, rem_n, ge, rem_sub, rem_c)
+		let a72 := emit_op4(a71, OP_OR, ID_U32, q_inc, q_s1, c1)
+		let a73 := emit_op5(a72, OP_SELECT, ID_U32, q_n, ge, q_inc, q_s1)
+		let a74 := emit_op2(a73, OP_STORE, v_rad, rad_n)
+		let a75 := emit_op2(a74, OP_STORE, v_rem, rem_n)
+		let a76 := emit_op2(a75, OP_STORE, v_q, q_n)
+		let a77 := emit_op1(a76, OP_BRANCH, l_cont)
+		let a78 := emit_op1(a77, OP_LABEL, l_cont)
+		let a79 := emit_op4(a78, OP_IADD, ID_U32, step_n, step, c1)
+		let a80 := emit_op2(a79, OP_STORE, v_step, step_n)
+		let a81 := emit_op1(a80, OP_BRANCH, l_hdr)
+		let a82 := emit_op1(a81, OP_LABEL, l_merge)
+		let a83 := emit_op3(a82, OP_LOAD, ID_U32, q_f, v_q)
+		let a84 := emit_op4(a83, OP_IADD, ID_U32, qp1, q_f, c1)
+		let a85 := emit_op4(a84, OP_SHR_U, ID_U32, mant0, qp1, c1)
+		let a86 := emit_op4(a85, OP_AND, ID_U32, mant, mant0, c_mant)
+		let a87 := emit_op4(a86, OP_SHL, ID_U32, esh, e_out, c23)
+		let a88 := emit_op4(a87, OP_OR, ID_U32, res_n, esh, mant)
+		let a89 := emit_op4(a88, OP_IEQUAL, ID_BOOL, is_z, x, c0)
+		let a90 := emit_op4(a89, OP_IEQUAL, ID_BOOL, is_nz, x, c_sign)
+		let a91 := emit_op4(a90, OP_LOG_OR, ID_BOOL, is_zz, is_z, is_nz)
+		let a92 := emit_op4(a91, OP_IEQUAL, ID_BOOL, is_inf, x, c_inf)
+		let a93 := emit_op4(a92, OP_LOG_OR, ID_BOOL, keep_x, is_zz, is_inf)
+		let a94 := emit_op4(a93, OP_UGT, ID_BOOL, is_bad, x, c_inf)
+		let a95 := emit_op5(a94, OP_SELECT, ID_U32, r1, is_bad, c_qnan, res_n)
+		let a96 := emit_op5(a95, OP_SELECT, ID_U32, r2, keep_x, x, r1)
+		let a97 := emit_op1(a96, OP_RETURN_VAL, r2)
+		(raw_nat_add(nxt, 83), emit_op0(a97, OP_FN_END))
+	}
+}
+
+raw let emit_rcp_f32 := {lay, va, nxt, acc, nc} =>
+	(nxt, succ(nxt), emit_op4(acc, OP_FN_CALL, ID_U32, nxt, SpvLayout.id_fn_rcp(lay), va), nc)
+
+raw let emit_sqrt_f32 := {lay, va, nxt, acc, nc} =>
+	(nxt, succ(nxt), emit_op4(acc, OP_FN_CALL, ID_U32, nxt, SpvLayout.id_fn_sqrt(lay), va), nc)
+
+raw let emit_un := {lay, op, va, nxt, acc, nc} =>
+	match op {
+		CvtF32I32 => {
+			let ia := nxt
+			let fr := succ(nxt)
+			let ur := raw_nat_add(nxt, 2)
+			let a1 := emit_op3(acc, OP_BITCAST, ID_I32, ia, va)
+			let a2 := emit_op3(a1, OP_CVT_S2F, ID_F32, fr, ia)
+			let a3 := emit_op3(a2, OP_BITCAST, ID_U32, ur, fr)
+			(ur, raw_nat_add(nxt, 3), a3, nc)
+		},
+		CvtF32U32 => {
+			let fr := nxt
+			let ur := succ(nxt)
+			let a1 := emit_op3(acc, OP_CVT_U2F, ID_F32, fr, va)
+			let a2 := emit_op3(a1, OP_BITCAST, ID_U32, ur, fr)
+			(ur, raw_nat_add(nxt, 2), a2, nc)
+		},
+		CvtU32F32 => {
+			let fa := nxt
+			let ur := succ(nxt)
+			let a1 := emit_op3(acc, OP_BITCAST, ID_F32, fa, va)
+			let a2 := emit_op3(a1, OP_CVT_F2U, ID_U32, ur, fa)
+			(ur, raw_nat_add(nxt, 2), a2, nc)
+		},
+		CvtI32F32 => {
+			let fa := nxt
+			let ir := succ(nxt)
+			let ur := raw_nat_add(nxt, 2)
+			let a1 := emit_op3(acc, OP_BITCAST, ID_F32, fa, va)
+			let a2 := emit_op3(a1, OP_CVT_F2S, ID_I32, ir, fa)
+			let a3 := emit_op3(a2, OP_BITCAST, ID_U32, ur, ir)
+			(ur, raw_nat_add(nxt, 3), a3, nc)
+		},
+		RcpF32  => emit_rcp_f32(lay, va, nxt, acc, nc),
+		SqrtF32 => emit_sqrt_f32(lay, va, nxt, acc, nc),
+	}
+
+raw let cmp_kind_and_op := {op} =>
+	match op {
+		// kind: 0 = u32, 1 = i32, 2 = f32
+		LtU32 => (0, OP_ULT),
+		EqU32 => (0, OP_IEQUAL),
+		LeU32 => (0, OP_ULE),
+		GtU32 => (0, OP_UGT),
+		NeU32 => (0, OP_INEQUAL),
+		GeU32 => (0, OP_UGE),
+		LtI32 => (1, OP_SLT),
+		LeI32 => (1, OP_SLE),
+		GtI32 => (1, OP_SGT),
+		GeI32 => (1, OP_SGE),
+		LtF32 => (2, OP_FORD_LT),
+		EqF32 => (2, OP_FORD_EQ),
+		LeF32 => (2, OP_FORD_LE),
+		GtF32 => (2, OP_FORD_GT),
+		GeF32 => (2, OP_FORD_GE),
+	}
+
+raw let emit_cmp_val := {op, va, vb, nxt, acc} => {
+	let (kind, cop) := cmp_kind_and_op(op)
+	if (is_zero(kind)) {
+		(nxt, succ(nxt), emit_op4(acc, cop, ID_BOOL, nxt, va, vb))
+	} else {
+		let tgt_ty := if (kind == 1) { ID_I32 } else { ID_F32 }
+		let ta := nxt
+		let tb := succ(nxt)
+		let br := raw_nat_add(nxt, 2)
+		let a1 := emit_op3(acc, OP_BITCAST, tgt_ty, ta, va)
+		let a2 := emit_op3(a1, OP_BITCAST, tgt_ty, tb, vb)
+		let a3 := emit_op4(a2, cop, ID_BOOL, br, ta, tb)
+		(br, raw_nat_add(nxt, 3), a3)
+	}
+}
+
+// Route invalid dynamic LDS offsets to dedicated immutable zero-sentinel slot `lw` (never user word `0`).
+raw let emit_lds_load := {lay, ov, nxt, acc} => {
+	let lw := SpvLayout.lds_words(lay)
+	let c0 := cid_u32(lay, 0)
+	let c2 := cid_u32(lay, 2)
+	let c3 := cid_u32(lay, 3)
+	let c_lw := cid_u32(lay, lw)
+	let c_bytes := cid_u32(lay, raw_nat_mul(lw, 4))
+	let rem := nxt
+	let aln := succ(nxt)
+	let inb := raw_nat_add(nxt, 2)
+	let ok := raw_nat_add(nxt, 3)
+	let wraw := raw_nat_add(nxt, 4)
+	let widx := raw_nat_add(nxt, 5)
+	let ptr := raw_nat_add(nxt, 6)
+	let res := raw_nat_add(nxt, 7)
+	let a1 := emit_op4(acc, OP_AND, ID_U32, rem, ov, c3)
+	let a2 := emit_op4(a1, OP_IEQUAL, ID_BOOL, aln, rem, c0)
+	let a3 := emit_op4(a2, OP_ULT, ID_BOOL, inb, ov, c_bytes)
+	let a4 := emit_op4(a3, OP_LOG_AND, ID_BOOL, ok, aln, inb)
+	let a5 := emit_op4(a4, OP_SHR_U, ID_U32, wraw, ov, c2)
+	let a6 := emit_op5(a5, OP_SELECT, ID_U32, widx, ok, wraw, c_lw)
+	let a7 := emit_op4(a6, OP_ACCESS_CHAIN, SpvLayout.id_ptr_wg_u32(lay), ptr, SpvLayout.id_lds_var(lay), widx)
+	let a8 := emit_op3(a7, OP_LOAD, ID_U32, res, ptr)
+	(res, raw_nat_add(nxt, 8), a8)
+}
+
+raw let emit_lds_store := {lay, ov, val, nxt, acc} => {
+	let lw := SpvLayout.lds_words(lay)
+	let c0 := cid_u32(lay, 0)
+	let c2 := cid_u32(lay, 2)
+	let c3 := cid_u32(lay, 3)
+	let c_bytes := cid_u32(lay, raw_nat_mul(lw, 4))
+	let rem := nxt
+	let aln := succ(nxt)
+	let inb := raw_nat_add(nxt, 2)
+	let ok := raw_nat_add(nxt, 3)
+	let l_store := raw_nat_add(nxt, 4)
+	let l_merge := raw_nat_add(nxt, 5)
+	let widx := raw_nat_add(nxt, 6)
+	let ptr := raw_nat_add(nxt, 7)
+	let a1 := emit_op4(acc, OP_AND, ID_U32, rem, ov, c3)
+	let a2 := emit_op4(a1, OP_IEQUAL, ID_BOOL, aln, rem, c0)
+	let a3 := emit_op4(a2, OP_ULT, ID_BOOL, inb, ov, c_bytes)
+	let a4 := emit_op4(a3, OP_LOG_AND, ID_BOOL, ok, aln, inb)
+	let a5 := emit_op2(a4, OP_SEL_MERGE, l_merge, 0)
+	let a6 := emit_op3(a5, OP_BR_COND, ok, l_store, l_merge)
+	let a7 := emit_op1(a6, OP_LABEL, l_store)
+	let a8 := emit_op4(a7, OP_SHR_U, ID_U32, widx, ov, c2)
+	let a9 := emit_op4(a8, OP_ACCESS_CHAIN, SpvLayout.id_ptr_wg_u32(lay), ptr, SpvLayout.id_lds_var(lay), widx)
+	let a10 := emit_op2(a9, OP_STORE, ptr, val)
+	let a11 := emit_op1(a10, OP_BRANCH, l_merge)
+	let a12 := emit_op1(a11, OP_LABEL, l_merge)
+	(raw_nat_add(nxt, 8), a12)
+}
+
+raw let emit_buf_ptr := {lay, bi, iv, nxt, acc} => {
+	let p := nxt
+	let bvar := raw_nat_add(SpvLayout.id_buf_base(lay), bi)
+	let a1 := emit_op5(acc, OP_ACCESS_CHAIN, SpvLayout.id_ptr_sb_u32(lay), p, bvar, cid_u32(lay, 0), iv)
+	(p, succ(nxt), a1)
+}
+
+raw let rec emit_expr := {lay, e, nxt, acc, nc} =>
+	match e {
+		Var(s) => {
+			let r := nxt
+			(r, succ(nxt), emit_op3(acc, OP_LOAD, ID_U32, r, raw_nat_add(SpvLayout.id_local_base(lay), s)), nc)
+		},
+		Const(w)  => (cid_w32(lay, w), nxt, acc, nc),
+		GlobalIdX => { let (r, n1, a1) := emit_input_comp(ID_VAR_GID, cid_u32(lay, 0), nxt, acc); (r, n1, a1, nc) },
+		GlobalIdY => { let (r, n1, a1) := emit_input_comp(ID_VAR_GID, cid_u32(lay, 1), nxt, acc); (r, n1, a1, nc) },
+		LocalIdX  => { let (r, n1, a1) := emit_input_comp(ID_VAR_LID, cid_u32(lay, 0), nxt, acc); (r, n1, a1, nc) },
+		LocalIdY  => { let (r, n1, a1) := emit_input_comp(ID_VAR_LID, cid_u32(lay, 1), nxt, acc); (r, n1, a1, nc) },
+		WgIdX     => { let (r, n1, a1) := emit_input_comp(ID_VAR_WGID, cid_u32(lay, 0), nxt, acc); (r, n1, a1, nc) },
+		WgIdY     => { let (r, n1, a1) := emit_input_comp(ID_VAR_WGID, cid_u32(lay, 1), nxt, acc); (r, n1, a1, nc) },
+		WgSizeX   => (cid_u32(lay, SpvLayout.wg_x(lay)), nxt, acc, nc),
+		WgSizeY   => (cid_u32(lay, SpvLayout.wg_y(lay)), nxt, acc, nc),
+		ScalarArg(i) => {
+			let p := nxt
+			let r := succ(nxt)
+			let a1 := emit_op4(acc, OP_ACCESS_CHAIN, SpvLayout.id_ptr_pc_u32(lay), p, SpvLayout.id_pc_var(lay), cid_u32(lay, i))
+			let a2 := emit_op3(a1, OP_LOAD, ID_U32, r, p)
+			(r, raw_nat_add(nxt, 2), a2, nc)
+		},
+		Bin(op, a, b) => {
+			let (va, n1, a1, nc1) := emit_expr(lay, a, nxt, acc, nc)
+			let (vb, n2, a2, nc2) := emit_expr(lay, b, n1, a1, nc1)
+			emit_bin(lay, op, va, vb, n2, a2, nc2)
+		},
+		Un(op, a) => {
+			let (va, n1, a1, nc1) := emit_expr(lay, a, nxt, acc, nc)
+			emit_un(lay, op, va, n1, a1, nc1)
+		},
+		Fma(a, b, c) => {
+			let (va, n1, a1, nc1) := emit_expr(lay, a, nxt, acc, nc)
+			let (vb, n2, a2, nc2) := emit_expr(lay, b, n1, a1, nc1)
+			let (vc, n3, a3, nc3) := emit_expr(lay, c, n2, a2, nc2)
+			let fa := n3
+			let fb := succ(n3)
+			let fc := raw_nat_add(n3, 2)
+			let fr := raw_nat_add(n3, 3)
+			let ur := raw_nat_add(n3, 4)
+			let a4 := emit_op3(a3, OP_BITCAST, ID_F32, fa, va)
+			let a5 := emit_op3(a4, OP_BITCAST, ID_F32, fb, vb)
+			let a6 := emit_op3(a5, OP_BITCAST, ID_F32, fc, vc)
+			let a7 := emit_fma_op(fr, fa, fb, fc, a6)
+			let a8 := emit_op3(a7, OP_BITCAST, ID_U32, ur, fr)
+			(ur, raw_nat_add(n3, 5), a8, nc3)
+		},
+		Cmp(op, a, b) => {
+			let (va, n1, a1, nc1) := emit_expr(lay, a, nxt, acc, nc)
+			let (vb, n2, a2, nc2) := emit_expr(lay, b, n1, a1, nc1)
+			let (br, n3, a3) := emit_cmp_val(op, va, vb, n2, a2)
+			let r := n3
+			(r, succ(n3), emit_op5(a3, OP_SELECT, ID_U32, r, br, cid_u32(lay, 1), cid_u32(lay, 0)), nc2)
+		},
+		Select(op, a, b, te, fe) => {
+			let (va, n1, a1, nc1) := emit_expr(lay, a, nxt, acc, nc)
+			let (vb, n2, a2, nc2) := emit_expr(lay, b, n1, a1, nc1)
+			let (br, n3, a3) := emit_cmp_val(op, va, vb, n2, a2)
+			let (vt, n4, a4, nc3) := emit_expr(lay, te, n3, a3, nc2)
+			let (vf, n5, a5, nc4) := emit_expr(lay, fe, n4, a4, nc3)
+			let r := n5
+			(r, succ(n5), emit_op5(a5, OP_SELECT, ID_U32, r, br, vt, vf), nc4)
+		},
+		Load(bi, idx_e) => {
+			let (iv, n1, a1, nc1) := emit_expr(lay, idx_e, nxt, acc, nc)
+			let (p, n2, a2) := emit_buf_ptr(lay, bi, iv, n1, a1)
+			let r := n2
+			(r, succ(n2), emit_op3(a2, OP_LOAD, ID_U32, r, p), nc1)
+		},
+		LdsLoad(off_e) => {
+			let (ov, n1, a1, nc1) := emit_expr(lay, off_e, nxt, acc, nc)
+			let (r, n2, a2) := emit_lds_load(lay, ov, n1, a1)
+			(r, n2, a2, nc1)
+		},
+	}
+
+raw let emit_cond := {lay, op, lhs, rhs, nxt, acc, nc} => {
+	let (va, n1, a1, nc1) := emit_expr(lay, lhs, nxt, acc, nc)
+	let (vb, n2, a2, nc2) := emit_expr(lay, rhs, n1, a1, nc1)
+	let (br, n3, a3) := emit_cmp_val(op, va, vb, n2, a2)
+	(br, n3, a3, nc2)
+}
+
+raw let rec is_empty_stmt_list := {fn, xs} =>
+	match xs {
+		[]         => true,
+		[h, ...tl] => fn(h) && is_empty_stmt_list(fn, tl),
+	}
+
+raw let rec is_empty_stmt := {st} =>
+	match st {
+		Seq(xs) => is_empty_stmt_list(is_empty_stmt, xs),
+		_       => false,
+	}
+
+raw let rec emit_stmt_seq := {step_fn, lay, xs, nxt, acc, nc} =>
+	match xs {
+		[]         => (nxt, acc, nc),
+		[h, ...tl] => {
+			let (n1, a1, nc1) := step_fn(lay, h, nxt, acc, nc)
+			emit_stmt_seq(step_fn, lay, tl, n1, a1, nc1)
+		},
+	}
+
+raw let rec emit_stmt := {lay, st, nxt, acc, nc} =>
+	match st {
+		Set(s, rhs) => {
+			let (val, n1, a1, nc1) := emit_expr(lay, rhs, nxt, acc, nc)
+			let lvar := raw_nat_add(SpvLayout.id_local_base(lay), s)
+			(n1, emit_op2(a1, OP_STORE, lvar, val), nc1)
+		},
+		Store(bi, idx_e, val_e) => {
+			let (iv, n1, a1, nc1) := emit_expr(lay, idx_e, nxt, acc, nc)
+			let (val, n2, a2, nc2) := emit_expr(lay, val_e, n1, a1, nc1)
+			let (p, n3, a3) := emit_buf_ptr(lay, bi, iv, n2, a2)
+			(n3, emit_op2(a3, OP_STORE, p, val), nc2)
+		},
+		AtomicAdd(bi, idx_e, val_e) => {
+			let (iv, n1, a1, nc1) := emit_expr(lay, idx_e, nxt, acc, nc)
+			let (val, n2, a2, nc2) := emit_expr(lay, val_e, n1, a1, nc1)
+			let (p, n3, a3) := emit_buf_ptr(lay, bi, iv, n2, a2)
+			let old := n3
+			let a4 := emit_op6(a3, OP_ATOMIC_IADD, ID_U32, old, p, cid_u32(lay, 1), cid_u32(lay, 0), val)
+			(succ(n3), a4, nc2)
+		},
+		LdsStore(off_e, val_e) => {
+			let (ov, n1, a1, nc1) := emit_expr(lay, off_e, nxt, acc, nc)
+			let (val, n2, a2, nc2) := emit_expr(lay, val_e, n1, a1, nc1)
+			let (n3, a3) := emit_lds_store(lay, ov, val, n2, a2)
+			(n3, a3, nc2)
+		},
+		Barrier => {
+			let wg := cid_u32(lay, 2)
+			(nxt, emit_op3(acc, OP_CTRL_BARRIER, wg, wg, cid_w32(lay, U_WG_SEM)), nc)
+		},
+		Seq(xs) => emit_stmt_seq(emit_stmt, lay, xs, nxt, acc, nc),
+		If(op, lhs, rhs, t_s, e_s) => {
+			let (cond, n1, a1, nc1) := emit_cond(lay, op, lhs, rhs, nxt, acc, nc)
+			if (is_empty_stmt(e_s)) {
+				let l_then := n1
+				let l_merge := succ(n1)
+				let a2 := emit_op2(a1, OP_SEL_MERGE, l_merge, 0)
+				let a3 := emit_op3(a2, OP_BR_COND, cond, l_then, l_merge)
+				let a4 := emit_op1(a3, OP_LABEL, l_then)
+				let (n2, a5, nc2) := emit_stmt(lay, t_s, raw_nat_add(n1, 2), a4, nc1)
+				let a6 := emit_op1(a5, OP_BRANCH, l_merge)
+				(n2, emit_op1(a6, OP_LABEL, l_merge), nc2)
+			} else {
+				let l_then := n1
+				let l_else := succ(n1)
+				let l_merge := raw_nat_add(n1, 2)
+				let a2 := emit_op2(a1, OP_SEL_MERGE, l_merge, 0)
+				let a3 := emit_op3(a2, OP_BR_COND, cond, l_then, l_else)
+				let a4 := emit_op1(a3, OP_LABEL, l_then)
+				let (n2, a5, nc2) := emit_stmt(lay, t_s, raw_nat_add(n1, 3), a4, nc1)
+				let a6 := emit_op1(a5, OP_BRANCH, l_merge)
+				let a7 := emit_op1(a6, OP_LABEL, l_else)
+				let (n3, a8, nc3) := emit_stmt(lay, e_s, n2, a7, nc2)
+				let a9 := emit_op1(a8, OP_BRANCH, l_merge)
+				(n3, emit_op1(a9, OP_LABEL, l_merge), nc3)
+			}
+		},
+		While(op, lhs, rhs, body) => {
+			let l_hdr := nxt
+			let l_body := succ(nxt)
+			let l_cont := raw_nat_add(nxt, 2)
+			let l_merge := raw_nat_add(nxt, 3)
+			let a1 := emit_op1(acc, OP_BRANCH, l_hdr)
+			let a2 := emit_op1(a1, OP_LABEL, l_hdr)
+			let (cond, n1, a3, nc1) := emit_cond(lay, op, lhs, rhs, raw_nat_add(nxt, 4), a2, nc)
+			let a4 := emit_op3(a3, OP_LOOP_MERGE, l_merge, l_cont, 0)
+			let a5 := emit_op3(a4, OP_BR_COND, cond, l_body, l_merge)
+			let a6 := emit_op1(a5, OP_LABEL, l_body)
+			let (n2, a7, nc2) := emit_stmt(lay, body, n1, a6, nc1)
+			let a8 := emit_op1(a7, OP_BRANCH, l_cont)
+			let a9 := emit_op1(a8, OP_LABEL, l_cont)
+			let a10 := emit_op1(a9, OP_BRANCH, l_hdr)
+			(n2, emit_op1(a10, OP_LABEL, l_merge), nc2)
+		},
+		For(slot, start_e, lim_e, step, body) => {
+			let desugared := GStmt.Seq([
+				GStmt.Set(slot, start_e),
+				GStmt.While(
+					GCmpOp.LtU32, GExpr.Var(slot), lim_e,
+					GStmt.Seq([body, GStmt.Set(slot, GExpr.Bin(GBinOp.AddU32, GExpr.Var(slot), GExpr.Const(U64.of_nat(step))))])
+				)
+			])
+			emit_stmt(lay, desugared, nxt, acc, nc)
+		},
+	}
+
+raw let rec emit_local_vars := {i, nv, base_id, acc} =>
+	if (nat_le(nv, i)) { acc }
+	else {
+		let a1 := emit_op3(acc, OP_VARIABLE, ID_PTR_FN_U32, raw_nat_add(base_id, i), SC_FUNCTION)
+		emit_local_vars(succ(i), nv, base_id, a1)
+	}
+
+raw let rec zero_local_vars := {i, nv, base_id, c0, acc} =>
+	if (nat_le(nv, i)) { acc }
+	else {
+		let a1 := emit_op2(acc, OP_STORE, raw_nat_add(base_id, i), c0)
+		zero_local_vars(succ(i), nv, base_id, c0, a1)
+	}
+
+raw let emit_lds_init := {lay, nxt, acc} => {
+	let lw := SpvLayout.lds_words(lay)
+	if (is_zero(lw)) { (nxt, acc) }
+	else {
+		let lds_init_var := SpvLayout.id_lds_init_var(lay)
+		let c0 := cid_u32(lay, 0)
+		let c1 := cid_u32(lay, 1)
+		let c2 := cid_u32(lay, 2)
+		let c_wx := cid_u32(lay, SpvLayout.wg_x(lay))
+		let c_lw := cid_u32(lay, succ(lw))
+		let c_wgs := cid_w32(lay, U64.mul(U64.of_nat(SpvLayout.wg_x(lay)), U64.of_nat(SpvLayout.wg_y(lay))))
+		let c_sem := cid_w32(lay, U_WG_SEM)
+		let (lx, n1, a1) := emit_input_comp(ID_VAR_LID, c0, nxt, acc)
+		let (ly, n2, a2) := emit_input_comp(ID_VAR_LID, c1, n1, a1)
+		let mul_id := n2
+		let lin_id := succ(n2)
+		let l_hdr := raw_nat_add(n2, 2)
+		let l_body := raw_nat_add(n2, 3)
+		let l_cont := raw_nat_add(n2, 4)
+		let l_merge := raw_nat_add(n2, 5)
+		let cur := raw_nat_add(n2, 6)
+		let cond := raw_nat_add(n2, 7)
+		let ptr := raw_nat_add(n2, 8)
+		let next_v := raw_nat_add(n2, 9)
+		let a3 := emit_op4(a2, OP_IMUL, ID_U32, mul_id, ly, c_wx)
+		let a4 := emit_op4(a3, OP_IADD, ID_U32, lin_id, mul_id, lx)
+		let a5 := emit_op2(a4, OP_STORE, lds_init_var, lin_id)
+		let a6 := emit_op1(a5, OP_BRANCH, l_hdr)
+		let a7 := emit_op1(a6, OP_LABEL, l_hdr)
+		let a8 := emit_op3(a7, OP_LOAD, ID_U32, cur, lds_init_var)
+		let a9 := emit_op4(a8, OP_ULT, ID_BOOL, cond, cur, c_lw)
+		let a10 := emit_op3(a9, OP_LOOP_MERGE, l_merge, l_cont, 0)
+		let a11 := emit_op3(a10, OP_BR_COND, cond, l_body, l_merge)
+		let a12 := emit_op1(a11, OP_LABEL, l_body)
+		let a13 := emit_op4(a12, OP_ACCESS_CHAIN, SpvLayout.id_ptr_wg_u32(lay), ptr, SpvLayout.id_lds_var(lay), cur)
+		let a14 := emit_op2(a13, OP_STORE, ptr, c0)
+		let a15 := emit_op1(a14, OP_BRANCH, l_cont)
+		let a16 := emit_op1(a15, OP_LABEL, l_cont)
+		let a17 := emit_op4(a16, OP_IADD, ID_U32, next_v, cur, c_wgs)
+		let a18 := emit_op2(a17, OP_STORE, lds_init_var, next_v)
+		let a19 := emit_op1(a18, OP_BRANCH, l_hdr)
+		let a20 := emit_op1(a19, OP_LABEL, l_merge)
+		let a21 := emit_op3(a20, OP_CTRL_BARRIER, c2, c2, c_sem)
+		(raw_nat_add(n2, 10), a21)
+	}
+}
+
+raw let emit_spirv_words_mode := {denorm_preserve, k} =>
+	if (not(gpu_validate_kernel(k))) { [] }
+	else {
+		let (lay, body_start) := build_layout(k)
+		let (n_f1, h0) := emit_fn_rcp(lay, body_start, [])
+		let (main_entry, h1) := emit_fn_sqrt(lay, n_f1, h0)
+		let fn0 := emit_op4(h1, OP_FUNCTION, ID_VOID, ID_MAIN, 0, ID_FN_VOID)
+		let fn1 := emit_op1(fn0, OP_LABEL, main_entry)
+		let nv := SpvLayout.n_vars(lay)
+		let lbase := SpvLayout.id_local_base(lay)
+		let fn2 := emit_local_vars(0, nv, lbase, fn1)
+		let fn2b :=
+			if (is_zero(SpvLayout.lds_words(lay))) { fn2 }
+			else { emit_op3(fn2, OP_VARIABLE, ID_PTR_FN_U32, SpvLayout.id_lds_init_var(lay), SC_FUNCTION) }
+		let fn3 := zero_local_vars(0, nv, lbase, cid_u32(lay, 0), fn2b)
+		let (n_init, fn3b) := emit_lds_init(lay, succ(main_entry), fn3)
+		let (bound, fn4, nc_rev) := emit_stmt(lay, GKernel.body(k), n_init, fn3b, [])
+		let bound_u := U64.of_nat(bound)
+		if (not(U64.le_u(bound_u, SPV_MAX_BOUND))) { [] }
+		else {
+			let fn5 := emit_op0(fn4, OP_RETURN)
+			let fn6 := emit_op0(fn5, OP_FN_END)
+			let a1 := emit_preamble(lay, denorm_preserve, [])
+			let a2 := emit_decorations(lay, raw_rev(nc_rev), a1)
+			let a3 := emit_types_and_globals(lay, a2)
+			let body_words := raw_append(raw_rev(a3), raw_rev(fn6))
+			[SPV_MAGIC, SPV_VER_1_3, U_ZERO, bound_u, U_ZERO, ...body_words]
+		}
+	}
+
+/// Compile a validated `GKernel` into SPIR-V 1.3 words (unconditional 0-ULP `RcpF32`/`SqrtF32` over all 2^32 inputs via pure-U32 helpers, signed-zero min/max, `NoContraction` core FP ops; Vulkan 1.1 permits subnormal FTZ on core `FAdd`/`FSub`/`FMul` and separate mul+add rounding for non-fused `Fma`).
+raw gpu_emit_spirv_words :: {k : GKernel} -> List(U64) :=>
+	emit_spirv_words_mode(false, k)
+
+/// Compile a validated `GKernel` into SPIR-V 1.3 words requesting `SPV_KHR_float_controls` `DenormPreserve 32` for core FP ops (unconditional 0-ULP `RcpF32`/`SqrtF32` over all 2^32 inputs, signed-zero min/max, `NoContraction`).
+raw gpu_emit_spirv_words_denorm_preserve :: {k : GKernel} -> List(U64) :=>
+	emit_spirv_words_mode(true, k)
+
+raw let u32_byte := {w, sh} => U64.to_nat(U64.bit_and(U64.shr_u(w, sh), U_255))
+
+raw let rec words_to_bytes_rev := {ws, acc} =>
+	match ws {
+		[]         => raw_rev(acc),
+		[w, ...tl] => {
+			let b0 := u32_byte(w, U_ZERO)
+			let b1 := u32_byte(w, U_EIGHT)
+			let b2 := u32_byte(w, U_16)
+			let b3 := u32_byte(w, U_24)
+			words_to_bytes_rev(tl, [b3, b2, b1, b0, ...acc])
+		},
+	}
+
+/// Serialize a validated `GKernel` into little-endian SPIR-V 1.3 bytes (`[]` if invalid).
+raw gpu_emit_spirv :: {k : GKernel} -> List(Nat) :=>
+	words_to_bytes_rev(gpu_emit_spirv_words(k), [])
+
+/// Serialize a validated `GKernel` with `DenormPreserve 32` into little-endian SPIR-V 1.3 bytes (`[]` if invalid).
+raw gpu_emit_spirv_denorm_preserve :: {k : GKernel} -> List(Nat) :=>
+	words_to_bytes_rev(gpu_emit_spirv_words_denorm_preserve(k), [])
+
+// ---- 6. Strict SPIR-V 1.3 Structural, Type, Layout, Capability & §2.11.1 CFG Validator
+// Supported compute subset: single-pass backward-ref-free IDs/calls, reachable CFG, scalar/F32-GLSL ALU, Vulkan 1.1 Relaxed Block Layout.
+
+raw let K_EXT   := 1
+raw let K_TYPE  := 2
+raw let K_CONST := 3
+raw let K_VAR   := 4
+raw let K_FN    := 5
+raw let K_LABEL := 6
+raw let K_VAL   := 7
+raw let K_LVAR  := 8
+raw let K_PARAM := 9
+
+raw let TY_VOID   := 1
+raw let TY_BOOL   := 2
+raw let TY_U32    := 3
+raw let TY_I32    := 4
+raw let TY_F32    := 5
+raw let TY_VEC    := 6
+raw let TY_ARR    := 7
+raw let TY_RTARR  := 8
+raw let TY_STRUCT := 9
+raw let TY_PTR    := 10
+raw let TY_FN     := 11
+
+raw let ty_id := {ty} => ty.fst
+raw let ty_shape := {ty} => ty.snd
+raw let ty_tag := {ty} => if (is_fork(ty) && is_fork(ty.fst)) { ty.snd.fst } else { 0 }
+
+raw let is_scalar_num_ty := {ty} => {
+	let tg := ty_tag(ty)
+	tg == TY_U32 || tg == TY_I32 || tg == TY_F32
+}
+
+raw let is_int_ty := {ty} => {
+	let tg := ty_tag(ty)
+	tg == TY_U32 || tg == TY_I32
+}
+
+raw let is_scalar_ty := {ty} => ty_tag(ty) == TY_BOOL || is_scalar_num_ty(ty)
+
+raw let is_data_ty := {ty} => {
+	let tg := ty_tag(ty)
+	is_scalar_ty(ty) || tg == TY_VEC || tg == TY_ARR || (tg == TY_STRUCT && ty_shape(ty).snd.snd.fst)
+}
+
+raw let is_ptr_pointee_ty := {ty} => {
+	let tg := ty_tag(ty)
+	is_data_ty(ty) || tg == TY_STRUCT || tg == TY_RTARR
+}
+
+raw let rec list_any_ty := {pred, xs} =>
+	match xs {
+		[]         => false,
+		[h, ...tl] => pred(h) || list_any_ty(pred, tl),
+	}
+
+raw let rec ty_has_bool := {ty} => {
+	let tg := ty_tag(ty)
+	if (tg == TY_BOOL) { true }
+	else if (tg == TY_VEC || tg == TY_ARR) { ty_has_bool(ty_shape(ty).snd.fst) }
+	else if (tg == TY_RTARR) { ty_has_bool(ty_shape(ty).snd) }
+	else if (tg == TY_STRUCT) { list_any_ty({m} => ty_has_bool(m), ty_shape(ty).snd.fst) }
+	else { false }
+}
+
+raw let is_writable_sc := {sc} => sc == SC_WORKGROUP || sc == SC_FUNCTION || sc == SC_STORAGEBUF
+raw let is_atomic_sc := {sc} => sc == SC_WORKGROUP || sc == SC_STORAGEBUF
+
+raw let id_in_bound := {w, bound} =>
+	U64.lt_u(U_ZERO, w) && U64.lt_u(w, bound)
+
+raw let rec take_n_words := {n, xs, acc} =>
+	if (is_zero(n)) { (true, (raw_rev(acc), xs)) }
+	else {
+		match xs {
+			[]         => (false, ([], [])),
+			[h, ...tl] => take_n_words(nat_pred(n), tl, [h, ...acc]),
+		}
+	}
+
+raw let rec lookup_def := {defs, target} =>
+	match defs {
+		[]         => (0, 0),
+		[h, ...tl] => if (h.fst == target) { h.snd } else { lookup_def(tl, target) },
+	}
+
+raw let def_fresh := {defs, id, info, bound} =>
+	if (id_in_bound(id, bound) && is_zero(lookup_def(defs, id).fst)) {
+		(true, [pair(id, info), ...defs])
+	} else { (false, defs) }
+
+raw let rec collect_types := {defs, xs, chk, acc_rev} =>
+	match xs {
+		[]         => (true, raw_rev(acc_rev)),
+		[h, ...tl] => {
+			let d := lookup_def(defs, h)
+			if (d.fst == K_TYPE && chk(d.snd)) { collect_types(defs, tl, chk, [d.snd, ...acc_rev]) }
+			else { (false, []) }
+		},
+	}
+
+raw let spv_nat_max := {a, b} => if (nat_le(a, b)) { b } else { a }
+
+raw let rec check_struct_members := {defs, xs, acc_rev, saw_rtarr, max_d} =>
+	match xs {
+		[]         => {
+			let depth := succ(max_d)
+			if (nat_le(depth, 255)) { (true, (raw_rev(acc_rev), (not(saw_rtarr), depth))) }
+			else { (false, ([], (false, 0))) }
+		},
+		[h, ...tl] =>
+			if (saw_rtarr) { (false, ([], (false, 0))) }
+			else {
+				let d := lookup_def(defs, h)
+				if (d.fst != K_TYPE) { (false, ([], (false, 0))) }
+				else if (is_data_ty(d.snd)) {
+					let md := if (ty_tag(d.snd) == TY_STRUCT) { ty_shape(d.snd).snd.snd.snd } else { 0 }
+					check_struct_members(defs, tl, [d.snd, ...acc_rev], false, spv_nat_max(max_d, md))
+				} else if (ty_tag(d.snd) == TY_RTARR && tl.is_nil) {
+					check_struct_members(defs, tl, [d.snd, ...acc_rev], true, max_d)
+				} else { (false, ([], (false, 0))) }
+			},
+	}
+
+raw let rec all_match_pred := {xs, pred} =>
+	match xs {
+		[]         => true,
+		[h, ...tl] => pred(h) && all_match_pred(tl, pred),
+	}
+
+raw let rec has_blk_pair := {xs, a, b} =>
+	match xs {
+		[]         => false,
+		[h, ...tl] => if (h.fst == a && h.snd == b) { true } else { has_blk_pair(tl, a, b) },
+	}
+
+raw let add_val_use := {cur_lbl, def_blk, val_uses} =>
+	if (def_blk == cur_lbl || has_blk_pair(val_uses, cur_lbl, def_blk)) { val_uses }
+	else { [pair(cur_lbl, def_blk), ...val_uses] }
+
+raw let add_u64_uniq := {xs, w} =>
+	if (has_u64(xs, w)) { xs } else { [w, ...xs] }
+
+raw let rec all_unique_u64 := {xs} =>
+	match xs {
+		[]         => true,
+		[h, ...tl] => not(has_u64(tl, h)) && all_unique_u64(tl),
+	}
+
+raw let prepend_rev := {xs, acc} =>
+	match xs {
+		[] => acc,
+		_  => raw_append(xs, acc),
+	}
+
+raw let word_nul_and_valid_tail := {w} => {
+	let b0 := u32_byte(w, U_ZERO)
+	let b1 := u32_byte(w, U_EIGHT)
+	let b2 := u32_byte(w, U_16)
+	let b3 := u32_byte(w, U_24)
+	if (is_zero(b0)) { (true, is_zero(b1) && is_zero(b2) && is_zero(b3)) }
+	else if (is_zero(b1)) { (true, is_zero(b2) && is_zero(b3)) }
+	else if (is_zero(b2)) { (true, is_zero(b3)) }
+	else if (is_zero(b3)) { (true, true) }
+	else { (false, false) }
+}
+
+raw let rec consume_spv_str_go := {ops} =>
+	match ops {
+		[]         => (false, []),
+		[w, ...tl] => {
+			let (is_nul, ok_tail) := word_nul_and_valid_tail(w)
+			if (is_nul) { (ok_tail, tl) } else { consume_spv_str_go(tl) }
+		},
+	}
+
+raw let consume_spv_str := {ops} => consume_spv_str_go(ops)
+
+raw let is_fc_ext_words := {ops} =>
+	match ops {
+		[w0, ...r1] =>
+			match r1 {
+				[w1, ...r2] =>
+					match r2 {
+						[w2, ...r3] =>
+							match r3 {
+								[w3, ...r4] =>
+									match r4 {
+										[w4, ...r5] =>
+											match r5 {
+												[w5, ...r6] =>
+													r6.is_nil && w0 == EXT_FC_W0 && w1 == EXT_FC_W1
+													&& w2 == EXT_FC_W2 && w3 == EXT_FC_W3
+													&& w4 == EXT_FC_W4 && w5 == EXT_FC_W5,
+												_ => false,
+											},
+										_ => false,
+									},
+								_ => false,
+							},
+						_ => false,
+					},
+				_ => false,
+			},
+		_ => false,
+	}
+
+raw let is_glsl_ext_words := {ops} =>
+	match ops {
+		[w0, ...r1] =>
+			match r1 {
+				[w1, ...r2] =>
+					match r2 {
+						[w2, ...r3] =>
+							match r3 {
+								[w3, ...r4] => r4.is_nil && w0 == GLSL_W0 && w1 == GLSL_W1 && w2 == GLSL_W2 && U64.is_zero(w3),
+								_          => false,
+							},
+						_ => false,
+					},
+				_ => false,
+			},
+		_ => false,
+	}
+
+raw let is_int_bin_op := {op} =>
+	op == OP_IADD || op == OP_ISUB || op == OP_IMUL
+	|| (nat_le(OP_SHR_U, op) && nat_le(op, OP_AND))
+
+raw let is_flt_bin_op := {op} =>
+	op == OP_FADD || op == OP_FSUB || op == OP_FMUL || op == OP_FDIV
+
+raw let is_int_cmp_op := {op} => nat_le(OP_IEQUAL, op) && nat_le(op, OP_SLE)
+
+raw let is_flt_cmp_op := {op} =>
+	op == OP_FORD_EQ || op == OP_FORD_LT || op == OP_FORD_GT || op == OP_FORD_LE || op == OP_FORD_GE
+
+raw let U_FIVE        := U64.of_nat(5)
+raw let U_SEVEN       := U64.of_nat(7)
+raw let U_SIX         := U64.of_nat(6)
+raw let U_NINE        := U64.of_nat(9)
+raw let U_ELEVEN      := U64.of_nat(11)
+raw let U_TWELVE      := U64.of_nat(12)
+raw let U_15          := U64.of_nat(15)
+raw let U_17          := U64.of_nat(17)
+raw let U_26          := U64.of_nat(26)
+raw let U_27          := U64.of_nat(27)
+raw let U_28          := U64.of_nat(28)
+raw let U_33          := U64.of_nat(33)
+raw let U_34          := U64.of_nat(34)
+raw let U_35          := U64.of_nat(35)
+raw let U_42          := U64.of_nat(42)
+raw let U_256         := U64.of_nat(256)
+raw let U_SEM_ORD     := U64.of_nat(14)
+raw let U_SEM_CLS     := U64.of_nat(2368)
+raw let U_SEM_ALLOWED := U64.of_nat(2382)
+raw let U_MAX_BOUND   := SPV_MAX_BOUND
+raw let U_U32_MAX     := u32_word(65535, 65535)
+raw let U_16385       := U64.add(U64.shl(U_ONE, U64.of_nat(14)), U_ONE)
+raw let U_MAX_GVARS   := U64.sub(U64.shl(U_ONE, U_16), U_ONE)
+raw let U_MAX_LVARS   := U64.sub(U64.shl(U_ONE, U64.of_nat(19)), U_ONE)
+raw let U_CAP_DENORM  := u32_word(0, CAP_DENORM_PRESERVE)
+raw let U_EXEC_DENORM := u32_word(0, EXEC_DENORM_PRESERVE)
+raw let U_GLSL_SQRT   := U64.of_nat(GLSL_SQRT)
+raw let U_GLSL_FMA    := U64.of_nat(GLSL_FMA)
+raw let U_GLSL_NMIN   := U64.of_nat(GLSL_NMIN)
+raw let U_GLSL_NMAX   := U64.of_nat(GLSL_NMAX)
+
+raw let is_global_sc_u := {w} =>
+	w == U_ONE || w == U_FOUR || w == U_NINE || w == U_TWELVE
+
+raw let is_valid_mem_scope := {w} => U64.le_u(U_ONE, w) && U64.le_u(w, U_FOUR)
+
+raw let is_valid_mem_scope_and_sem := {scope, sem} => {
+	let ord := U64.bit_and(sem, U_SEM_ORD)
+	let cls := U64.bit_and(sem, U_SEM_CLS)
+	is_valid_mem_scope(scope)
+	&& U64.bit_and(sem, U_SEM_ALLOWED) == sem
+	&& (U64.is_zero(ord) || ord == U_TWO || ord == U_FOUR || ord == U_EIGHT)
+	&& if (U64.is_zero(sem)) { true }
+	   else {
+		not(U64.is_zero(ord)) && not(U64.is_zero(cls)) && scope != U_FOUR
+		&& (U64.is_zero(U64.bit_and(sem, U_256)) || U64.le_u(scope, U_TWO))
+	   }
+}
+
+raw let is_valid_exec_scope := {w} => w == U_TWO || w == U_THREE
+
+raw let elem_min_stride := {ety} =>
+	if (ty_tag(ety) == TY_VEC) { U64.of_nat(raw_nat_mul(ty_shape(ety).snd.snd, 4)) } else { U_FOUR }
+
+raw let is_nonneg_int_const := {c_ty, c_val} =>
+	if (ty_tag(c_ty) == TY_I32) { U64.lt_u(c_val, U_F32_SIGN) } else { true }
+
+raw let rec has_type_shape := {defs, shape} =>
+	match defs {
+		[]         => false,
+		[h, ...tl] =>
+			if (h.snd.fst == K_TYPE && ty_shape(h.snd.snd) == shape) { true }
+			else { has_type_shape(tl, shape) },
+	}
+
+raw let def_fresh_nonagg_type := {defs, id, shape, bound} =>
+	if (has_type_shape(defs, shape)) { (false, defs) }
+	else { def_fresh(defs, id, (K_TYPE, pair(id, shape)), bound) }
+
+raw let check_global_type_or_var := {op, wc, ops, bound, defs} =>
+	if (op == OP_TYPE_VOID) {
+		if (wc == 2) { def_fresh_nonagg_type(defs, ops.head, (TY_VOID, 0), bound) }
+		else { (false, defs) }
+	} else if (op == OP_TYPE_BOOL) {
+		if (wc == 2) { def_fresh_nonagg_type(defs, ops.head, (TY_BOOL, 0), bound) }
+		else { (false, defs) }
+	} else if (op == OP_TYPE_INT) {
+		if (wc == 4 && ops.tail.head == U_32 && (U64.is_zero(ops.tail.tail.head) || ops.tail.tail.head == U_ONE)) {
+			let sh := if (U64.is_zero(ops.tail.tail.head)) { TY_U32 } else { TY_I32 }
+			def_fresh_nonagg_type(defs, ops.head, (sh, 0), bound)
+		} else { (false, defs) }
+	} else if (op == OP_TYPE_FLOAT) {
+		if (wc == 3 && ops.tail.head == U_32) { def_fresh_nonagg_type(defs, ops.head, (TY_F32, 0), bound) }
+		else { (false, defs) }
+	} else if (op == OP_TYPE_VEC) {
+		if (wc == 4) {
+			let ed := lookup_def(defs, ops.tail.head)
+			let cnt_w := ops.tail.tail.head
+			if (ed.fst == K_TYPE && is_scalar_ty(ed.snd) && U64.le_u(U_TWO, cnt_w) && U64.le_u(cnt_w, U_FOUR)) {
+				def_fresh_nonagg_type(defs, ops.head, (TY_VEC, (ed.snd, U64.to_nat(cnt_w))), bound)
+			} else { (false, defs) }
+		} else { (false, defs) }
+	} else if (op == OP_TYPE_ARRAY) {
+		if (wc == 4) {
+			let ed := lookup_def(defs, ops.tail.head)
+			let ld := lookup_def(defs, ops.tail.tail.head)
+			if (ed.fst == K_TYPE && is_data_ty(ed.snd) && ld.fst == K_CONST && is_int_ty(ld.snd.fst)
+				&& U64.lt_u(U_ZERO, ld.snd.snd) && is_nonneg_int_const(ld.snd.fst, ld.snd.snd)) {
+				def_fresh(defs, ops.head, (K_TYPE, pair(ops.head, (TY_ARR, (ed.snd, ld.snd.snd)))), bound)
+			} else { (false, defs) }
+		} else { (false, defs) }
+	} else if (op == OP_TYPE_RTARR) {
+		if (wc == 3) {
+			let ed := lookup_def(defs, ops.tail.head)
+			if (ed.fst == K_TYPE && is_data_ty(ed.snd)) {
+				def_fresh(defs, ops.head, (K_TYPE, pair(ops.head, (TY_RTARR, ed.snd))), bound)
+			} else { (false, defs) }
+		} else { (false, defs) }
+	} else if (op == OP_TYPE_STRUCT) {
+		if (nat_le(2, wc) && U64.le_u(U64.of_nat(wc), U_16385)) {
+			let (ok_m, m_info) := check_struct_members(defs, ops.tail, [], false, 0)
+			if (ok_m) { def_fresh(defs, ops.head, (K_TYPE, pair(ops.head, (TY_STRUCT, m_info))), bound) }
+			else { (false, defs) }
+		} else { (false, defs) }
+	} else if (op == OP_TYPE_FN) {
+		if (nat_le(3, wc) && nat_le(wc, 258)) {
+			let rd := lookup_def(defs, ops.tail.head)
+			let (ok_p, ptys) := collect_types(defs, ops.tail.tail, is_data_ty, [])
+			if (rd.fst == K_TYPE && (ty_tag(rd.snd) == TY_VOID || is_data_ty(rd.snd)) && ok_p) {
+				def_fresh_nonagg_type(defs, ops.head, (TY_FN, (rd.snd, ptys)), bound)
+			} else { (false, defs) }
+		} else { (false, defs) }
+	} else if (op == OP_TYPE_PTR) {
+		if (wc == 4) {
+			let sc_w := ops.tail.head
+			let pd := lookup_def(defs, ops.tail.tail.head)
+			let ok_pt := pd.fst == K_TYPE && if (sc_w == U_TWELVE) { is_ptr_pointee_ty(pd.snd) } else { is_data_ty(pd.snd) }
+			if ((is_global_sc_u(sc_w) || sc_w == U_SEVEN) && ok_pt) {
+				def_fresh(defs, ops.head, (K_TYPE, pair(ops.head, (TY_PTR, (U64.to_nat(sc_w), pd.snd)))), bound)
+			} else { (false, defs) }
+		} else { (false, defs) }
+	} else if (op == OP_CONSTANT) {
+		if (wc == 4) {
+			let td := lookup_def(defs, ops.head)
+			if (td.fst == K_TYPE && is_scalar_num_ty(td.snd)) {
+				def_fresh(defs, ops.tail.head, (K_CONST, (td.snd, ops.tail.tail.head)), bound)
+			} else { (false, defs) }
+		} else { (false, defs) }
+	} else if (op == OP_VARIABLE) {
+		if (wc == 4) {
+			let sc_w := ops.tail.tail.head
+			let td := lookup_def(defs, ops.head)
+			if (is_global_sc_u(sc_w) && td.fst == K_TYPE && ty_tag(td.snd) == TY_PTR) {
+				let (psc, pty) := ty_shape(td.snd).snd
+				let ok_sc_pty :=
+					if (sc_w == U_TWELVE || sc_w == U_NINE) { ty_tag(pty) == TY_STRUCT }
+					else if (sc_w == U_ONE) { is_data_ty(pty) && not(ty_has_bool(pty)) }
+					else { is_data_ty(pty) }
+				if (psc == U64.to_nat(sc_w) && ok_sc_pty) {
+					def_fresh(defs, ops.tail.head, (K_VAR, td.snd), bound)
+				} else { (false, defs) }
+			} else { (false, defs) }
+		} else { (false, defs) }
+	} else { (false, defs) }
+
+raw let chk_val_op := {defs, cur_fn, cur_lbl, id, val_uses} => {
+	let d := lookup_def(defs, id)
+	let k := d.fst
+	if (k == K_CONST) { (true, (d.snd.fst, val_uses)) }
+	else if (k == K_PARAM && d.snd.fst == cur_fn) { (true, (d.snd.snd, val_uses)) }
+	else if (k == K_VAL && d.snd.fst == cur_fn) {
+		let vinfo := d.snd.snd
+		(true, (vinfo.fst, add_val_use(cur_lbl, vinfo.snd, val_uses)))
+	} else { (false, (0, val_uses)) }
+}
+
+raw let chk_ptr_op := {defs, cur_fn, cur_lbl, id, val_uses, used_vars} => {
+	let (used_in_vars, used_pc_vars) := used_vars
+	let d := lookup_def(defs, id)
+	let k := d.fst
+	if (k == K_VAR && ty_tag(d.snd) == TY_PTR) {
+		let pinfo := ty_shape(d.snd).snd
+		let uiv1 := if (pinfo.fst == SC_INPUT) { add_u64_uniq(used_in_vars, id) } else { used_in_vars }
+		let upv1 := if (pinfo.fst == SC_PUSHCONST) { add_u64_uniq(used_pc_vars, id) } else { used_pc_vars }
+		(true, (pinfo, (val_uses, (uiv1, upv1))))
+	} else if (k == K_LVAR && d.snd.fst == cur_fn && ty_tag(d.snd.snd) == TY_PTR) {
+		(true, (ty_shape(d.snd.snd).snd, (val_uses, used_vars)))
+	} else if (k == K_VAL && d.snd.fst == cur_fn) {
+		let vinfo := d.snd.snd
+		if (ty_tag(vinfo.fst) == TY_PTR) {
+			(true, (ty_shape(vinfo.fst).snd, (add_val_use(cur_lbl, vinfo.snd, val_uses), used_vars)))
+		} else { (false, ((0, 0), (val_uses, used_vars))) }
+	} else { (false, ((0, 0), (val_uses, used_vars))) }
+}
+
+raw let rec walk_ac_indices := {defs, cur_fn, cur_lbl, ty, idxs, val_uses} =>
+	match idxs {
+		[]           => (true, (ty, val_uses)),
+		[idx, ...tl] => {
+			let (ok_i, (ity, vu1)) := chk_val_op(defs, cur_fn, cur_lbl, idx, val_uses)
+			if (not(ok_i) || not(is_int_ty(ity))) { (false, (0, val_uses)) }
+			else {
+				let tg := ty_tag(ty)
+				if (tg == TY_ARR) {
+					let (ety, lval) := ty_shape(ty).snd
+					let id_def := lookup_def(defs, idx)
+					let ok_bnd :=
+						if (id_def.fst == K_CONST) {
+							is_nonneg_int_const(id_def.snd.fst, id_def.snd.snd) && U64.lt_u(id_def.snd.snd, lval)
+						} else { true }
+					if (ok_bnd) { walk_ac_indices(defs, cur_fn, cur_lbl, ety, tl, vu1) }
+					else { (false, (0, val_uses)) }
+				} else if (tg == TY_RTARR) {
+					walk_ac_indices(defs, cur_fn, cur_lbl, ty_shape(ty).snd, tl, vu1)
+				} else if (tg == TY_VEC) {
+					let (ety, cnt) := ty_shape(ty).snd
+					let id_def := lookup_def(defs, idx)
+					let ok_bnd :=
+						if (id_def.fst == K_CONST) {
+							is_nonneg_int_const(id_def.snd.fst, id_def.snd.snd) && U64.lt_u(id_def.snd.snd, U64.of_nat(cnt))
+						} else { true }
+					if (ok_bnd) { walk_ac_indices(defs, cur_fn, cur_lbl, ety, tl, vu1) }
+					else { (false, (0, val_uses)) }
+				} else if (tg == TY_STRUCT) {
+					let members := ty_shape(ty).snd.fst
+					let id_def := lookup_def(defs, idx)
+					if (id_def.fst == K_CONST && is_nonneg_int_const(id_def.snd.fst, id_def.snd.snd)
+						&& U64.lt_u(id_def.snd.snd, U64.of_nat(raw_len(members)))) {
+						walk_ac_indices(defs, cur_fn, cur_lbl, raw_nth(members, U64.to_nat(id_def.snd.snd)), tl, vu1)
+					} else { (false, (0, val_uses)) }
+				} else { (false, (0, val_uses)) }
+			}
+		},
+	}
+
+raw let rec chk_all_f32_args := {defs, cur_fn, cur_lbl, args, fty_exp, val_uses} =>
+	match args {
+		[]         => (true, val_uses),
+		[h, ...tl] => {
+			let (ok, (ty, vu1)) := chk_val_op(defs, cur_fn, cur_lbl, h, val_uses)
+			if (ok && ty == fty_exp) { chk_all_f32_args(defs, cur_fn, cur_lbl, tl, fty_exp, vu1) } else { (false, val_uses) }
+		},
+	}
+
+raw let rec chk_call_args := {defs, cur_fn, cur_lbl, ptys, args, val_uses} =>
+	match ptys {
+		[] =>
+			match args {
+				[] => (true, val_uses),
+				_  => (false, val_uses),
+			},
+		[pt, ...ptl] =>
+			match args {
+				[]           => (false, val_uses),
+				[ah, ...atl] => {
+					let (ok, (aty, vu1)) := chk_val_op(defs, cur_fn, cur_lbl, ah, val_uses)
+					if (ok && aty == pt) { chk_call_args(defs, cur_fn, cur_lbl, ptl, atl, vu1) }
+					else { (false, val_uses) }
+				},
+			},
+	}
+
+raw let check_fn_body_inst := {op, wc, ops, bound, entry_fn, cur_fn, cur_lbl, defs, val_uses, used_vars} =>
+	if (op == OP_LOAD) {
+		if (wc == 4) {
+			let td := lookup_def(defs, ops.head)
+			let (ok_p, ((_sc, pty), (vu1, uv1))) := chk_ptr_op(defs, cur_fn, cur_lbl, ops.tail.tail.head, val_uses, used_vars)
+			if (td.fst == K_TYPE && is_data_ty(td.snd) && ok_p && pty == td.snd) {
+				let (ok_d, d1) := def_fresh(defs, ops.tail.head, (K_VAL, (cur_fn, (td.snd, cur_lbl))), bound)
+				(ok_d, (d1, (vu1, uv1)))
+			} else { (false, (defs, (val_uses, used_vars))) }
+		} else { (false, (defs, (val_uses, used_vars))) }
+	} else if (op == OP_STORE) {
+		if (wc == 3) {
+			let (ok_p, ((sc, pty), (vu1, uv1))) := chk_ptr_op(defs, cur_fn, cur_lbl, ops.head, val_uses, used_vars)
+			let (ok_v, (vty, vu2)) := chk_val_op(defs, cur_fn, cur_lbl, ops.tail.head, vu1)
+			(ok_p && is_writable_sc(sc) && is_data_ty(pty) && ok_v && vty == pty, (defs, (vu2, uv1)))
+		} else { (false, (defs, (val_uses, used_vars))) }
+	} else if (op == OP_ACCESS_CHAIN) {
+		if (nat_le(4, wc) && nat_le(wc, 259)) {
+			let td := lookup_def(defs, ops.head)
+			let (ok_p, ((bsc, bty), (vu1, uv1))) := chk_ptr_op(defs, cur_fn, cur_lbl, ops.tail.tail.head, val_uses, used_vars)
+			if (td.fst == K_TYPE && ty_tag(td.snd) == TY_PTR && ok_p && ty_shape(td.snd).snd.fst == bsc) {
+				let (ok_w, (fty, vu2)) := walk_ac_indices(defs, cur_fn, cur_lbl, bty, ops.tail.tail.tail, vu1)
+				if (ok_w && fty == ty_shape(td.snd).snd.snd) {
+					let (ok_d, d1) := def_fresh(defs, ops.tail.head, (K_VAL, (cur_fn, (td.snd, cur_lbl))), bound)
+					(ok_d, (d1, (vu2, uv1)))
+				} else { (false, (defs, (val_uses, used_vars))) }
+			} else { (false, (defs, (val_uses, used_vars))) }
+		} else { (false, (defs, (val_uses, used_vars))) }
+	} else if (op == OP_SELECT) {
+		if (wc == 6) {
+			let td := lookup_def(defs, ops.head)
+			let (ok_c, (cty, vu1)) := chk_val_op(defs, cur_fn, cur_lbl, raw_nth(ops, 2), val_uses)
+			let (ok_th, (thty, vu2)) := chk_val_op(defs, cur_fn, cur_lbl, raw_nth(ops, 3), vu1)
+			let (ok_f, (fty, vu3)) := chk_val_op(defs, cur_fn, cur_lbl, raw_nth(ops, 4), vu2)
+			let ok_sel_ty :=
+				if (td.fst != K_TYPE || not(ok_c)) { false }
+				else if (is_scalar_ty(td.snd)) { ty_tag(cty) == TY_BOOL }
+				else if (ty_tag(td.snd) == TY_VEC) {
+					ty_tag(cty) == TY_VEC && ty_tag(ty_shape(cty).snd.fst) == TY_BOOL
+					&& ty_shape(cty).snd.snd == ty_shape(td.snd).snd.snd
+				} else { false }
+			if (ok_sel_ty && ok_th && thty == td.snd && ok_f && fty == td.snd) {
+				let (ok_d, d1) := def_fresh(defs, ops.tail.head, (K_VAL, (cur_fn, (td.snd, cur_lbl))), bound)
+				(ok_d, (d1, (vu3, used_vars)))
+			} else { (false, (defs, (val_uses, used_vars))) }
+		} else { (false, (defs, (val_uses, used_vars))) }
+	} else if (op == OP_FN_CALL) {
+		if (nat_le(4, wc)) {
+			let td := lookup_def(defs, ops.head)
+			let callee_id := raw_nth(ops, 2)
+			let fd := lookup_def(defs, callee_id)
+			if (td.fst == K_TYPE && (ty_tag(td.snd) == TY_VOID || is_data_ty(td.snd))
+				&& fd.fst == K_FN && callee_id != cur_fn && callee_id != entry_fn) {
+				let frty := fd.snd.fst
+				let ptys := ty_shape(fd.snd.snd).snd.snd
+				if (frty == td.snd) {
+					let (ok_a, vu1) := chk_call_args(defs, cur_fn, cur_lbl, ptys, ops.tail.tail.tail, val_uses)
+					if (ok_a) {
+						let (ok_d, d1) := def_fresh(defs, ops.tail.head, (K_VAL, (cur_fn, (td.snd, cur_lbl))), bound)
+						(ok_d, (d1, (vu1, used_vars)))
+					} else { (false, (defs, (val_uses, used_vars))) }
+				} else { (false, (defs, (val_uses, used_vars))) }
+			} else { (false, (defs, (val_uses, used_vars))) }
+		} else { (false, (defs, (val_uses, used_vars))) }
+	} else if (op == OP_EXT_INST) {
+		if (nat_le(6, wc)) {
+			let td := lookup_def(defs, ops.head)
+			let ed := lookup_def(defs, raw_nth(ops, 2))
+			let ext_op := raw_nth(ops, 3)
+			let wc_ok :=
+				if (ext_op == U_GLSL_SQRT) { wc == 6 }
+				else if (ext_op == U_GLSL_NMIN || ext_op == U_GLSL_NMAX) { wc == 7 }
+				else if (ext_op == U_GLSL_FMA) { wc == 8 }
+				else { false }
+			if (td.fst == K_TYPE && ty_tag(td.snd) == TY_F32 && ed.fst == K_EXT && wc_ok) {
+				let (ok_a, vu1) := chk_all_f32_args(defs, cur_fn, cur_lbl, ops.tail.tail.tail.tail, td.snd, val_uses)
+				if (ok_a) {
+					let (ok_d, d1) := def_fresh(defs, ops.tail.head, (K_VAL, (cur_fn, (td.snd, cur_lbl))), bound)
+					(ok_d, (d1, (vu1, used_vars)))
+				} else { (false, (defs, (val_uses, used_vars))) }
+			} else { (false, (defs, (val_uses, used_vars))) }
+		} else { (false, (defs, (val_uses, used_vars))) }
+	} else if (op == OP_CTRL_BARRIER) {
+		if (wc == 4) {
+			let d0 := lookup_def(defs, ops.head)
+			let d1 := lookup_def(defs, ops.tail.head)
+			let d2 := lookup_def(defs, ops.tail.tail.head)
+			let ok :=
+				d0.fst == K_CONST && is_int_ty(d0.snd.fst) && is_valid_exec_scope(d0.snd.snd)
+				&& d1.fst == K_CONST && is_int_ty(d1.snd.fst) && is_int_ty(d2.snd.fst)
+				&& d2.fst == K_CONST && is_valid_mem_scope_and_sem(d1.snd.snd, d2.snd.snd)
+			(ok, (defs, (val_uses, used_vars)))
+		} else { (false, (defs, (val_uses, used_vars))) }
+	} else if (op == OP_ATOMIC_IADD) {
+		if (wc == 7) {
+			let td := lookup_def(defs, ops.head)
+			let (ok_p, ((sc, pty), (vu1, uv1))) := chk_ptr_op(defs, cur_fn, cur_lbl, raw_nth(ops, 2), val_uses, used_vars)
+			let d3 := lookup_def(defs, raw_nth(ops, 3))
+			let d4 := lookup_def(defs, raw_nth(ops, 4))
+			let (ok_v, (vty, vu2)) := chk_val_op(defs, cur_fn, cur_lbl, raw_nth(ops, 5), vu1)
+			if (td.fst == K_TYPE && is_int_ty(td.snd) && ok_p && is_atomic_sc(sc) && pty == td.snd
+				&& d3.fst == K_CONST && is_int_ty(d3.snd.fst)
+				&& d4.fst == K_CONST && is_int_ty(d4.snd.fst)
+				&& is_valid_mem_scope_and_sem(d3.snd.snd, d4.snd.snd)
+				&& ok_v && vty == td.snd) {
+				let (ok_d, d1) := def_fresh(defs, ops.tail.head, (K_VAL, (cur_fn, (td.snd, cur_lbl))), bound)
+				(ok_d, (d1, (vu2, uv1)))
+			} else { (false, (defs, (val_uses, used_vars))) }
+		} else { (false, (defs, (val_uses, used_vars))) }
+	} else if (op == OP_BITCAST || (nat_le(OP_CVT_F2U, op) && nat_le(op, OP_CVT_U2F))) {
+		if (wc == 4) {
+			let td := lookup_def(defs, ops.head)
+			let (ok_a, (aty, vu1)) := chk_val_op(defs, cur_fn, cur_lbl, ops.tail.tail.head, val_uses)
+			let rty := td.snd
+			let ok_ty :=
+				if (td.fst != K_TYPE) { false }
+				else if (op == OP_BITCAST) { is_scalar_num_ty(rty) && is_scalar_num_ty(aty) }
+				else if (op == OP_CVT_F2U) { ty_tag(rty) == TY_U32 && ty_tag(aty) == TY_F32 }
+				else if (op == OP_CVT_F2S) { ty_tag(rty) == TY_I32 && ty_tag(aty) == TY_F32 }
+				else if (op == OP_CVT_S2F) { ty_tag(rty) == TY_F32 && ty_tag(aty) == TY_I32 }
+				else { ty_tag(rty) == TY_F32 && ty_tag(aty) == TY_U32 }
+			if (ok_a && ok_ty) {
+				let (ok_d, d1) := def_fresh(defs, ops.tail.head, (K_VAL, (cur_fn, (rty, cur_lbl))), bound)
+				(ok_d, (d1, (vu1, used_vars)))
+			} else { (false, (defs, (val_uses, used_vars))) }
+		} else { (false, (defs, (val_uses, used_vars))) }
+	} else if (wc == 5) {
+		let td := lookup_def(defs, ops.head)
+		let (ok_a, (aty, vu1)) := chk_val_op(defs, cur_fn, cur_lbl, ops.tail.tail.head, val_uses)
+		let (ok_b, (bty, vu2)) := chk_val_op(defs, cur_fn, cur_lbl, raw_nth(ops, 3), vu1)
+		let rty := td.snd
+		let ok_op :=
+			if (td.fst != K_TYPE) { false }
+			else if (is_int_bin_op(op)) { is_int_ty(rty) && is_int_ty(aty) && is_int_ty(bty) }
+			else if (is_flt_bin_op(op)) { ty_tag(rty) == TY_F32 && aty == rty && bty == rty }
+			else if (op == OP_LOG_AND || op == OP_LOG_OR) { ty_tag(rty) == TY_BOOL && aty == rty && bty == rty }
+			else if (is_int_cmp_op(op)) { ty_tag(rty) == TY_BOOL && is_int_ty(aty) && is_int_ty(bty) }
+			else if (is_flt_cmp_op(op)) { ty_tag(rty) == TY_BOOL && ty_tag(aty) == TY_F32 && bty == aty }
+			else { false }
+		if (ok_a && ok_b && ok_op) {
+			let (ok_d, d1) := def_fresh(defs, ops.tail.head, (K_VAL, (cur_fn, (rty, cur_lbl))), bound)
+			(ok_d, (d1, (vu2, used_vars)))
+		} else { (false, (defs, (val_uses, used_vars))) }
+	} else { (false, (defs, (val_uses, used_vars))) }
+
+raw let rec lookup_succs := {blocks, lbl} =>
+	match blocks {
+		[]         => [],
+		[h, ...tl] => if (h.fst == lbl) { h.snd } else { lookup_succs(tl, lbl) },
+	}
+
+raw let rec enqueue_new_set := {succs, stops, vis, q} =>
+	match succs {
+		[]         => (vis, q),
+		[s, ...tl] =>
+			if (has_u64(stops, s) || has_u64(vis, s)) { enqueue_new_set(tl, stops, vis, q) }
+			else { enqueue_new_set(tl, stops, [s, ...vis], [s, ...q]) },
+	}
+
+raw let rec bfs_reach_set := {blocks, stops, vis, q} =>
+	match q {
+		[]         => vis,
+		[u, ...tl] => {
+			let (vis1, q1) := enqueue_new_set(lookup_succs(blocks, u), stops, vis, tl)
+			bfs_reach_set(blocks, stops, vis1, q1)
+		},
+	}
+
+raw let reach_from_set := {blocks, start, stops} =>
+	if (has_u64(stops, start)) { [] } else { bfs_reach_set(blocks, stops, [start], [start]) }
+
+raw let reach_from := {blocks, start, blocked} =>
+	if (U64.is_zero(blocked)) { bfs_reach_set(blocks, [], [start], [start]) }
+	else { reach_from_set(blocks, start, [blocked]) }
+
+raw let is_strict_dom := {blocks, entry_lbl, reachable, dom_blk, tgt_blk} =>
+	if (dom_blk == tgt_blk) { false }
+	else if (not(has_u64(reachable, tgt_blk))) { true }
+	else if (dom_blk == entry_lbl) { true }
+	else { not(has_u64(reach_from(blocks, entry_lbl, dom_blk), tgt_blk)) }
+
+raw let rec add_back_edges_u := {u, h, ss, acc} =>
+	match ss {
+		[]         => acc,
+		[s, ...tl] =>
+			if (s == h) { add_back_edges_u(u, h, tl, [u, ...acc]) }
+			else { add_back_edges_u(u, h, tl, acc) },
+	}
+
+raw let rec collect_back_edges := {blocks, entry_lbl, reachable, h, blks, acc} =>
+	match blks {
+		[]           => acc,
+		[item, ...tl] => {
+			let (u, ss) := item
+			let acc1 :=
+				if (has_u64(reachable, u) && (u == h || is_strict_dom(blocks, entry_lbl, reachable, h, u))) {
+					add_back_edges_u(u, h, ss, acc)
+				} else { acc }
+			collect_back_edges(blocks, entry_lbl, reachable, h, tl, acc1)
+		},
+	}
+
+raw let rec collect_loop_hdrs := {reachable, ms, acc} =>
+	match ms {
+		[]            => acc,
+		[item, ...tl] => {
+			let (is_loop, (hdr, _)) := item
+			let acc1 := if (is_loop && has_u64(reachable, hdr)) { add_u64_uniq(acc, hdr) } else { acc }
+			collect_loop_hdrs(reachable, tl, acc1)
+		},
+	}
+
+raw let rec enclosing_loops := {blocks, entry_lbl, reachable, ms, sh, acc} =>
+	match ms {
+		[]            => acc,
+		[item, ...tl] => {
+			let (is_loop, (lh, (lm, lc))) := item
+			let acc1 :=
+				if (is_loop && lh != sh && is_strict_dom(blocks, entry_lbl, reachable, lh, sh)
+					&& has_u64(reach_from(blocks, lh, lm), sh)) {
+					[(lh, (lm, lc)), ...acc]
+				} else { acc }
+			enclosing_loops(blocks, entry_lbl, reachable, tl, sh, acc1)
+		},
+	}
+
+raw let rec pick_innermost_loop := {blocks, entry_lbl, reachable, all_enc, rem} =>
+	match rem {
+		[]            => (false, (U_ZERO, (U_ZERO, U_ZERO))),
+		[item, ...tl] => {
+			let lh1 := item.fst
+			if (all_match_pred(all_enc, {other} =>
+				other.fst == lh1 || not(is_strict_dom(blocks, entry_lbl, reachable, lh1, other.fst))
+			)) {
+				(true, item)
+			} else { pick_innermost_loop(blocks, entry_lbl, reachable, all_enc, tl) }
+		},
+	}
+
+raw let sel_stop_set := {blocks, entry_lbl, reachable, all_merges, sh, sm} => {
+	let enc := enclosing_loops(blocks, entry_lbl, reachable, all_merges, sh, [])
+	let (found, (_lh, (lm, lc))) := pick_innermost_loop(blocks, entry_lbl, reachable, enc, enc)
+	if (found) { [sm, lm, lc] } else { [sm] }
+}
+
+raw let rec chk_merges := {blocks, entry_lbl, reachable, all_merges, ms} =>
+	match ms {
+		[]            => true,
+		[item, ...tl] => {
+			let (is_loop, (hdr, (m, c))) := item
+			if (not(has_u64(reachable, hdr))) { chk_merges(blocks, entry_lbl, reachable, all_merges, tl) }
+			else {
+				let stop_set := if (is_loop) { [m] } else { sel_stop_set(blocks, entry_lbl, reachable, all_merges, hdr, m) }
+				let ok_m := is_strict_dom(blocks, entry_lbl, reachable, hdr, m)
+				let ok_s := all_match_pred(lookup_succs(blocks, hdr), {s} =>
+					has_u64(stop_set, s) || is_strict_dom(blocks, entry_lbl, reachable, hdr, s) || (is_loop && s == hdr)
+				)
+				let ok_interior := all_match_pred(reach_from_set(blocks, hdr, stop_set), {b} =>
+					b == hdr || is_strict_dom(blocks, entry_lbl, reachable, hdr, b)
+				)
+				let ok_loop :=
+					if (is_loop) {
+						let bes := collect_back_edges(blocks, entry_lbl, reachable, hdr, blocks, [])
+						(c == hdr || is_strict_dom(blocks, entry_lbl, reachable, hdr, c))
+						&& raw_len(bes) == 1
+						&& {
+							let be := bes.head
+							let be_ss := lookup_succs(blocks, be)
+							(c == be || is_strict_dom(blocks, entry_lbl, reachable, c, be))
+							&& has_u64(reach_from(blocks, hdr, m), c)
+							&& has_u64(reach_from(blocks, c, m), be)
+							&& not(be_ss.is_nil)
+							&& all_match_pred(be_ss, {s} => s == hdr || s == m)
+							&& if (c == be) { true }
+							   else {
+								all_match_pred(reach_from(blocks, c, be), {u} =>
+									if (u == hdr) {
+										all_match_pred(lookup_succs(blocks, hdr), {s} =>
+											s == m || has_u64(reach_from(blocks, s, m), be)
+										)
+									} else {
+										let uss := lookup_succs(blocks, u)
+										not(uss.is_nil) && not(has_u64(uss, m)) && not(has_u64(uss, hdr))
+										&& has_u64(reach_from(blocks, u, m), be)
+									}
+								)
+							   }
+						}
+					} else { true }
+				ok_m && ok_s && ok_interior && ok_loop && chk_merges(blocks, entry_lbl, reachable, all_merges, tl)
+			}
+		},
+	}
+
+raw let rec chk_no_bad_back_edges := {blocks, entry_lbl, reachable, loop_hdrs, blks} =>
+	match blks {
+		[]            => true,
+		[item, ...tl] => {
+			let (u, ss) := item
+			if (not(has_u64(reachable, u))) { chk_no_bad_back_edges(blocks, entry_lbl, reachable, loop_hdrs, tl) }
+			else {
+				let ok_u := all_match_pred(ss, {v} =>
+					if (v == u || is_strict_dom(blocks, entry_lbl, reachable, v, u)) { has_u64(loop_hdrs, v) }
+					else { true }
+				)
+				ok_u && chk_no_bad_back_edges(blocks, entry_lbl, reachable, loop_hdrs, tl)
+			}
+		},
+	}
+
+raw let rec filter_dag_succs := {blocks, entry_lbl, reachable, loop_hdrs, u, ss} =>
+	match ss {
+		[]         => [],
+		[v, ...tl] =>
+			if (has_u64(loop_hdrs, v) && (v == u || is_strict_dom(blocks, entry_lbl, reachable, v, u))) {
+				filter_dag_succs(blocks, entry_lbl, reachable, loop_hdrs, u, tl)
+			} else {
+				[v, ...filter_dag_succs(blocks, entry_lbl, reachable, loop_hdrs, u, tl)]
+			},
+	}
+
+raw let rec build_dag_blocks := {blocks, entry_lbl, reachable, loop_hdrs, blks} =>
+	match blks {
+		[]            => [],
+		[item, ...tl] =>
+			if (has_u64(reachable, item.fst)) {
+				[
+					pair(item.fst, filter_dag_succs(blocks, entry_lbl, reachable, loop_hdrs, item.fst, item.snd)),
+					...build_dag_blocks(blocks, entry_lbl, reachable, loop_hdrs, tl)
+				]
+			} else {
+				build_dag_blocks(blocks, entry_lbl, reachable, loop_hdrs, tl)
+			},
+	}
+
+raw let rec chk_dag_acyclic := {dag_blocks, rem} =>
+	match rem {
+		[]            => true,
+		[item, ...tl] => {
+			let (u, dss) := item
+			let ok := if (dss.is_nil) { true } else { not(has_u64(bfs_reach_set(dag_blocks, [], dss, dss), u)) }
+			ok && chk_dag_acyclic(dag_blocks, tl)
+		},
+	}
+
+raw let rec chk_val_uses := {blocks, entry_lbl, reachable, vus} =>
+	match vus {
+		[]            => true,
+		[item, ...tl] => {
+			let (ub, db) := item
+			if (not(has_u64(reachable, ub))) { chk_val_uses(blocks, entry_lbl, reachable, tl) }
+			else {
+				(db == ub || db == entry_lbl || (not(U64.is_zero(db)) && is_strict_dom(blocks, entry_lbl, reachable, db, ub)))
+				&& chk_val_uses(blocks, entry_lbl, reachable, tl)
+			}
+		},
+	}
+
+raw let rec disjoint_u64 := {xs, ys} =>
+	match xs {
+		[]         => true,
+		[h, ...tl] => not(has_u64(ys, h)) && disjoint_u64(tl, ys),
+	}
+
+raw let rec chk_merge_disjoint := {blocks, entry_lbl, reachable, dag_blocks, all_merges, ms} =>
+	match ms {
+		[]            => true,
+		[item, ...tl] => {
+			let (is_loop, (hdr, (m, _c))) := item
+			if (not(has_u64(reachable, hdr))) { chk_merge_disjoint(blocks, entry_lbl, reachable, dag_blocks, all_merges, tl) }
+			else {
+				let stop_set := if (is_loop) { [m] } else { sel_stop_set(blocks, entry_lbl, reachable, all_merges, hdr, m) }
+				disjoint_u64(reach_from_set(dag_blocks, hdr, stop_set), reach_from(dag_blocks, m, U_ZERO))
+				&& chk_merge_disjoint(blocks, entry_lbl, reachable, dag_blocks, all_merges, tl)
+			}
+		},
+	}
+
+raw let rec chk_blk_dom_order := {blocks, entry_lbl, seen, ord_rem} =>
+	match ord_rem {
+		[]         => true,
+		[a, ...tl] => {
+			let wo_a := reach_from(blocks, entry_lbl, a)
+			all_match_pred(seen, {b} => has_u64(wo_a, b))
+			&& chk_blk_dom_order(blocks, entry_lbl, [a, ...seen], tl)
+		},
+	}
+
+raw let rec chk_unmerged_brcs := {blocks, entry_lbl, reachable, all_merges, ubs} =>
+	match ubs {
+		[]            => true,
+		[item, ...tl] => {
+			let (u, (lt, lf)) := item
+			if (not(has_u64(reachable, u))) { chk_unmerged_brcs(blocks, entry_lbl, reachable, all_merges, tl) }
+			else {
+				let enc := enclosing_loops(blocks, entry_lbl, reachable, all_merges, u, [])
+				let (found, (lh, (lm, lc))) := pick_innermost_loop(blocks, entry_lbl, reachable, enc, enc)
+				let ok_be := (lt == lh || lf == lh) && (lt == lh || lt == lm) && (lf == lh || lf == lm)
+				let ok_lc := (lt == lm || lt == lc) && (lf == lm || lf == lc)
+				found && (ok_be || ok_lc) && chk_unmerged_brcs(blocks, entry_lbl, reachable, all_merges, tl)
+			}
+		},
+	}
+
+raw let check_fn_cfg := {entry_lbl, fn_lbls, fn_lbl_refs, blocks, merges, used_merges, used_conts, val_uses, unmerged_brcs} =>
+	not(U64.is_zero(entry_lbl))
+	&& all_match_pred(fn_lbl_refs, {id} => id != entry_lbl && has_u64(fn_lbls, id))
+	&& disjoint_u64(used_merges, used_conts)
+	&& {
+		let reachable := reach_from(blocks, entry_lbl, U_ZERO)
+		let blk_ord := raw_rev(fn_lbls)
+		let loop_hdrs := collect_loop_hdrs(reachable, merges, [])
+		all_match_pred(fn_lbls, {l} => has_u64(reachable, l))
+		&& not(blk_ord.is_nil) && blk_ord.head == entry_lbl
+		&& chk_blk_dom_order(blocks, entry_lbl, [entry_lbl], blk_ord.tail)
+		&& chk_merges(blocks, entry_lbl, reachable, merges, merges)
+		&& chk_no_bad_back_edges(blocks, entry_lbl, reachable, loop_hdrs, blocks)
+		&& {
+			let dag_blocks := build_dag_blocks(blocks, entry_lbl, reachable, loop_hdrs, blocks)
+			chk_dag_acyclic(dag_blocks, dag_blocks) && chk_merge_disjoint(blocks, entry_lbl, reachable, dag_blocks, merges, merges)
+		}
+		&& chk_val_uses(blocks, entry_lbl, reachable, val_uses)
+		&& chk_unmerged_brcs(blocks, entry_lbl, reachable, merges, unmerged_brcs)
+	}
+
+raw let rec has_dec_kind := {decs, tgt, dk} =>
+	match decs {
+		[]            => false,
+		[item, ...tl] =>
+			if (item.fst == tgt && item.snd.fst == dk) { true }
+			else { has_dec_kind(tl, tgt, dk) },
+	}
+
+raw let rec has_dec_builtin_val := {decs, bi} =>
+	match decs {
+		[]            => false,
+		[item, ...tl] =>
+			if (item.snd.fst == DEC_BUILTIN && item.snd.snd == bi) { true }
+			else { has_dec_builtin_val(tl, bi) },
+	}
+
+raw let rec lookup_dec_val := {decs, tgt, dk} =>
+	match decs {
+		[]            => (false, U_ZERO),
+		[item, ...tl] =>
+			if (item.fst == tgt && item.snd.fst == dk) { (true, item.snd.snd) }
+			else { lookup_dec_val(tl, tgt, dk) },
+	}
+
+raw let rec lookup_mem_offset := {mdecs, sid, midx} =>
+	match mdecs {
+		[]            => (false, U_ZERO),
+		[item, ...tl] =>
+			if (item.fst == sid && item.snd.fst == midx) { (true, item.snd.snd) }
+			else { lookup_mem_offset(tl, sid, midx) },
+	}
+
+raw let u64_add_chk := {a, b} => {
+	let s := U64.add(a, b)
+	(U64.le_u(a, s), s)
+}
+
+raw let u64_align_up := {x, al} => {
+	let mask := U64.sub(al, U_ONE)
+	let (ok, s) := u64_add_chk(x, mask)
+	(ok, U64.bit_and(s, U64.bit_not(mask)))
+}
+
+raw let u64_max := {a, b} => if (U64.lt_u(a, b)) { b } else { a }
+
+raw let interval_overlaps := {iv1, iv2} => {
+	let (o1, (s1, r1)) := iv1
+	let (o2, (s2, r2)) := iv2
+	let e1 := U64.add(o1, s1)
+	let e2 := U64.add(o2, s2)
+	if (r1) { r2 || U64.lt_u(o1, e2) }
+	else if (r2) { U64.lt_u(o2, e1) }
+	else { U64.lt_u(o1, e2) && U64.lt_u(o2, e1) }
+}
+
+raw let rec interval_disjoint_all := {iv, seen} =>
+	match seen {
+		[]         => true,
+		[h, ...tl] => not(interval_overlaps(iv, h)) && interval_disjoint_all(iv, tl),
+	}
+
+raw let rec layout_members := {lay_fn, sid, idx, members, decs, mdecs, cur_al, max_end, has_rt, seen_ivs, base_off} =>
+	match members {
+		[]          =>
+			if (has_rt) { (true, (cur_al, (max_end, true))) }
+			else {
+				let (ok_r, sz) := u64_align_up(max_end, cur_al)
+				(ok_r, (cur_al, (sz, false)))
+			},
+		[mh, ...tl] => {
+			let (has_off, off) := lookup_mem_offset(mdecs, sid, U64.of_nat(idx))
+			if (not(has_off)) { (false, (U_ZERO, (U_ZERO, false))) }
+			else {
+				let (ok_bo, m_base) := u64_add_chk(base_off, off)
+				let (ok_m, (m_al, (m_sz, m_rt))) := lay_fn(lay_fn, mh, decs, mdecs, false, m_base)
+				let ok_al := if (ty_tag(mh) == TY_VEC) { true } else { U64.is_zero(U64.bit_and(off, U64.sub(m_al, U_ONE))) }
+				let (ok_add, m_end) := u64_add_chk(off, m_sz)
+				let iv := (off, (m_sz, m_rt))
+				if (ok_bo && ok_m && ok_al && ok_add && interval_disjoint_all(iv, seen_ivs)) {
+					layout_members(
+						lay_fn, sid, succ(idx), tl, decs, mdecs,
+						u64_max(cur_al, m_al), u64_max(max_end, m_end), has_rt || m_rt, [iv, ...seen_ivs], base_off
+					)
+				} else { (false, (U_ZERO, (U_ZERO, false))) }
+			}
+		},
+	}
+
+raw let rec layout_info := {lay_fn, ty, decs, mdecs, is_top_block, base_off} => {
+	let tg := ty_tag(ty)
+	if (tg == TY_U32 || tg == TY_I32 || tg == TY_F32) {
+		if (is_top_block) { (false, (U_ZERO, (U_ZERO, false))) }
+		else { (true, (U_FOUR, (U_FOUR, false))) }
+	} else if (tg == TY_VEC) {
+		if (is_top_block) { (false, (U_ZERO, (U_ZERO, false))) }
+		else {
+			let (ety, cnt) := ty_shape(ty).snd
+			if (is_scalar_num_ty(ety)) {
+				let al := if (cnt == 2) { U_EIGHT } else { U_16 }
+				let sz := if (cnt == 2) { U_EIGHT } else if (cnt == 3) { U_TWELVE } else { U_16 }
+				(U64.le_u(U64.add(U64.bit_and(base_off, U_15), sz), U_16), (al, (sz, false)))
+			} else { (false, (U_ZERO, (U_ZERO, false))) }
+		}
+	} else if (tg == TY_ARR) {
+		if (is_top_block) { (false, (U_ZERO, (U_ZERO, false))) }
+		else {
+			let (ety, cnt_w) := ty_shape(ty).snd
+			let (has_s, stride) := lookup_dec_val(decs, ty_id(ty), DEC_STRIDE)
+			let (ok_e, (e_al, (e_sz, e_rt))) := lay_fn(lay_fn, ety, decs, mdecs, false, base_off)
+			let ok_w := U64.is_zero(U64.shr_u(cnt_w, U_32)) && U64.is_zero(U64.shr_u(stride, U_32))
+			let ok_ph :=
+				if (U64.lt_u(U_ONE, cnt_w) && e_al == U_EIGHT && not(U64.is_zero(U64.bit_and(stride, U_15)))) {
+					lay_fn(lay_fn, ety, decs, mdecs, false, U64.add(base_off, U_EIGHT)).fst
+				} else { true }
+			let (ok_as, raw_sz) := u64_add_chk(U64.mul(U64.sub(cnt_w, U_ONE), stride), e_sz)
+			let (ok_ar, arr_sz) := u64_align_up(raw_sz, e_al)
+			let ok := has_s && ok_e && not(e_rt) && ok_w && ok_ph && ok_as && ok_ar && U64.le_u(e_sz, stride)
+				&& U64.is_zero(U64.bit_and(stride, U64.sub(e_al, U_ONE)))
+			if (ok) { (true, (e_al, (arr_sz, false))) }
+			else { (false, (U_ZERO, (U_ZERO, false))) }
+		}
+	} else if (tg == TY_RTARR) {
+		if (is_top_block) { (false, (U_ZERO, (U_ZERO, false))) }
+		else {
+			let ety := ty_shape(ty).snd
+			let (has_s, stride) := lookup_dec_val(decs, ty_id(ty), DEC_STRIDE)
+			let (ok_e, (e_al, (e_sz, e_rt))) := lay_fn(lay_fn, ety, decs, mdecs, false, base_off)
+			let ok_ph :=
+				if (e_al == U_EIGHT && not(U64.is_zero(U64.bit_and(stride, U_15)))) {
+					lay_fn(lay_fn, ety, decs, mdecs, false, U64.add(base_off, U_EIGHT)).fst
+				} else { true }
+			let ok := has_s && ok_e && not(e_rt) && ok_ph && U64.le_u(e_sz, stride)
+				&& U64.is_zero(U64.bit_and(stride, U64.sub(e_al, U_ONE)))
+			if (ok) { (true, (e_al, (U_ZERO, true))) }
+			else { (false, (U_ZERO, (U_ZERO, false))) }
+		}
+	} else if (tg == TY_STRUCT) {
+		let has_blk := has_dec_kind(decs, ty_id(ty), DEC_BLOCK)
+		if (if (is_top_block) { not(has_blk) } else { has_blk }) {
+			(false, (U_ZERO, (U_ZERO, false)))
+		} else {
+			layout_members(lay_fn, ty_id(ty), 0, ty_shape(ty).snd.fst, decs, mdecs, U_FOUR, U_ZERO, false, [], base_off)
+		}
+	} else { (false, (U_ZERO, (U_ZERO, false))) }
+}
+
+raw let rec has_struct_mem_offset := {mdecs, sid} =>
+	match mdecs {
+		[]            => false,
+		[item, ...tl] => if (item.fst == sid) { true } else { has_struct_mem_offset(tl, sid) },
+	}
+
+raw let rec ty_has_explicit_layout := {decs, mdecs, ty} => {
+	let tg := ty_tag(ty)
+	if (tg == TY_STRUCT) {
+		let sid := ty_id(ty)
+		has_dec_kind(decs, sid, DEC_BLOCK)
+		|| has_struct_mem_offset(mdecs, sid)
+		|| list_any_ty({m} => ty_has_explicit_layout(decs, mdecs, m), ty_shape(ty).snd.fst)
+	} else if (tg == TY_ARR) {
+		has_dec_kind(decs, ty_id(ty), DEC_STRIDE)
+		|| ty_has_explicit_layout(decs, mdecs, ty_shape(ty).snd.fst)
+	} else if (tg == TY_RTARR) {
+		has_dec_kind(decs, ty_id(ty), DEC_STRIDE)
+		|| ty_has_explicit_layout(decs, mdecs, ty_shape(ty).snd)
+	} else { false }
+}
+
+raw let rec check_var_layouts_acc := {all_defs, decs, mdecs, n_gvars, n_lvars} =>
+	match all_defs {
+		[]            => U64.le_u(n_gvars, U_MAX_GVARS) && U64.le_u(n_lvars, U_MAX_LVARS),
+		[item, ...tl] => {
+			let vid := item.fst
+			let info := item.snd
+			let ng1 := if (info.fst == K_VAR) { U64.inc(n_gvars) } else { n_gvars }
+			let nl1 := if (info.fst == K_LVAR) { U64.inc(n_lvars) } else { n_lvars }
+			let ok_v :=
+				if (info.fst == K_VAR && ty_tag(info.snd) == TY_PTR) {
+					let (sc, st_ty) := ty_shape(info.snd).snd
+					if (sc == SC_STORAGEBUF) {
+						ty_tag(st_ty) == TY_STRUCT
+						&& has_dec_kind(decs, vid, DEC_BINDING)
+						&& has_dec_kind(decs, vid, DEC_DESC_SET)
+						&& layout_info(layout_info, st_ty, decs, mdecs, true, U_ZERO).fst
+					} else if (sc == SC_PUSHCONST) {
+						let (ok_l, (_al, (_sz, has_rt))) := layout_info(layout_info, st_ty, decs, mdecs, true, U_ZERO)
+						ty_tag(st_ty) == TY_STRUCT && ok_l && not(has_rt)
+					} else if (sc == SC_WORKGROUP) {
+						not(ty_has_explicit_layout(decs, mdecs, st_ty))
+					} else { true }
+				} else { true }
+			ok_v && U64.le_u(ng1, U_MAX_GVARS) && U64.le_u(nl1, U_MAX_LVARS)
+			&& check_var_layouts_acc(tl, decs, mdecs, ng1, nl1)
+		},
+	}
+
+raw let check_var_layouts := {all_defs, decs, mdecs} =>
+	check_var_layouts_acc(all_defs, decs, mdecs, U_ZERO, U_ZERO)
+
+raw let rec ty_contains_block := {decs, ty} => {
+	let tg := ty_tag(ty)
+	if (tg == TY_STRUCT) {
+		has_dec_kind(decs, ty_id(ty), DEC_BLOCK)
+		|| list_any_ty({m} => ty_contains_block(decs, m), ty_shape(ty).snd.fst)
+	} else if (tg == TY_ARR) {
+		ty_contains_block(decs, ty_shape(ty).snd.fst)
+	} else if (tg == TY_RTARR) {
+		ty_contains_block(decs, ty_shape(ty).snd)
+	} else { false }
+}
+
+raw let check_refs := {defs, fn_refs, entry_ifaces, used_vars, decs, mdecs} => {
+	let (used_in_vars, used_pc_vars) := used_vars
+	nat_le(raw_len(used_pc_vars), 1)
+	&& all_match_pred(fn_refs, {id} => {
+		let d := lookup_def(defs, id)
+		d.fst == K_FN && ty_tag(d.snd.fst) == TY_VOID
+		&& ty_tag(d.snd.snd) == TY_FN && ty_shape(d.snd.snd).snd.fst == d.snd.fst && ty_shape(d.snd.snd).snd.snd.is_nil
+	})
+	&& all_match_pred(entry_ifaces, {id} => {
+		let d := lookup_def(defs, id)
+		d.fst == K_VAR && ty_tag(d.snd) == TY_PTR && ty_shape(d.snd).snd.fst == SC_INPUT
+	})
+	&& all_match_pred(used_in_vars, {id} => has_u64(entry_ifaces, id))
+	&& all_match_pred(mdecs, {item} => {
+		let (sid, (midx, _off)) := item
+		let d := lookup_def(defs, sid)
+		d.fst == K_TYPE && ty_tag(d.snd) == TY_STRUCT && U64.lt_u(midx, U64.of_nat(raw_len(ty_shape(d.snd).snd.fst)))
+	})
+	&& all_match_pred(decs, {item} => {
+		let (id, (dk, dval)) := item
+		let d := lookup_def(defs, id)
+		let k := d.fst
+		if (dk == DEC_BLOCK) {
+			k == K_TYPE && ty_tag(d.snd) == TY_STRUCT
+			&& not(list_any_ty({m} => ty_contains_block(decs, m), ty_shape(d.snd).snd.fst))
+		}
+		else if (dk == DEC_NO_CONTRACT) { k == K_VAL && ty_tag(d.snd.snd.fst) == TY_F32 }
+		else if (dk == DEC_STRIDE) {
+			if (k == K_TYPE && (ty_tag(d.snd) == TY_ARR || ty_tag(d.snd) == TY_RTARR)) {
+				let ety := if (ty_tag(d.snd) == TY_ARR) { ty_shape(d.snd).snd.fst } else { ty_shape(d.snd).snd }
+				U64.le_u(elem_min_stride(ety), dval) && U64.is_zero(U64.bit_and(dval, U_THREE))
+			} else { false }
+		} else if (dk == DEC_BUILTIN) {
+			if (k == K_VAR && ty_tag(d.snd) == TY_PTR) {
+				let (sc, pty) := ty_shape(d.snd).snd
+				sc == SC_INPUT && ty_tag(pty) == TY_VEC && ty_tag(ty_shape(pty).snd.fst) == TY_U32
+				&& ty_shape(pty).snd.snd == 3
+			} else { false }
+		} else if (dk == DEC_BINDING || dk == DEC_DESC_SET) {
+			k == K_VAR && ty_tag(d.snd) == TY_PTR && ty_shape(d.snd).snd.fst == SC_STORAGEBUF
+		} else { false }
+	})
+	&& check_var_layouts(defs, decs, mdecs)
+}
+
+raw let rec validate_insts := {ws, bound, sec, st, flags, env, fn_cfg} => {
+	let ((in_fn, (cur_fn, (cur_rty, rem_params))), (exp_lbl, (exp_term, (bterm, (in_entry, (cur_lbl, (entry_lbl, has_merge))))))) := st
+	let (has_cap, (has_mem, (entry_fn, (has_loc, (has_fn, (has_denorm, (has_fc_ext, has_denorm_mode))))))) := flags
+	let (defs, (fn_refs, (entry_ifaces, (used_vars, (decs, mdecs))))) := env
+	let (fn_lbls, (fn_lbl_refs, (blocks, (merges, (used_merges, (used_conts, (val_uses, unmerged_brcs))))))) := fn_cfg
+	match ws {
+		[] =>
+			not(in_fn) && not(exp_lbl) && is_zero(exp_term) && rem_params.is_nil
+			&& has_cap && has_mem && not(U64.is_zero(entry_fn)) && has_loc && has_fn
+			&& (not(has_denorm) || has_fc_ext)
+			&& (not(has_denorm_mode) || (has_denorm && has_fc_ext))
+			&& check_refs(defs, fn_refs, entry_ifaces, used_vars, decs, mdecs),
+		[w0, ...rest] => {
+			let wc := U64.to_nat(U64.bit_and(U64.shr_u(w0, U_16), U_65535))
+			let op := U64.to_nat(U64.bit_and(w0, U_65535))
+			if (is_zero(wc)) { false }
+			else {
+				let (ok, (ops, tail_ws)) := take_n_words(nat_pred(wc), rest, [])
+				if (not(ok)) { false }
+				else if (in_fn && not(rem_params.is_nil)) {
+					if (op == OP_FN_PARAM && wc == 3) {
+						let td := lookup_def(defs, ops.head)
+						if (td.fst == K_TYPE && td.snd == rem_params.head) {
+							let (ok_d, d1) := def_fresh(defs, ops.tail.head, (K_PARAM, (cur_fn, td.snd)), bound)
+							let st1 := ((true, (cur_fn, (cur_rty, rem_params.tail))), (true, (0, (true, (false, (U_ZERO, (U_ZERO, false)))))))
+							let env1 := (d1, env.snd)
+							ok_d && validate_insts(tail_ws, bound, sec, st1, flags, env1, fn_cfg)
+						} else { false }
+					} else { false }
+				} else if (exp_lbl && op != OP_LABEL) {
+					false
+				} else if (exp_term == 1 && op != OP_BR_COND) {
+					false
+				} else if (exp_term == 2 && op != OP_BRANCH && op != OP_BR_COND) {
+					false
+				} else if (in_fn) {
+					if (op == OP_FN_END) {
+						wc == 1 && bterm
+						&& check_fn_cfg(entry_lbl, fn_lbls, fn_lbl_refs, blocks, merges, used_merges, used_conts, val_uses, unmerged_brcs)
+						&& {
+							let st1 := ((false, (U_ZERO, (0, []))), (false, (0, (false, (false, (U_ZERO, (U_ZERO, false)))))))
+							let fc1 := ([], ([], ([], ([], ([], ([], ([], [])))))))
+							validate_insts(tail_ws, bound, 9, st1, flags, env, fc1)
+						}
+					} else if (op == OP_LABEL) {
+						if (wc != 2 || not(bterm)) { false }
+						else {
+							let lbl := ops.head
+							let (ok_d, d1) := def_fresh(defs, lbl, (K_LABEL, cur_fn), bound)
+							let e1 := if (exp_lbl) { lbl } else { entry_lbl }
+							let st1 := ((true, (cur_fn, (cur_rty, []))), (false, (0, (false, (exp_lbl, (lbl, (e1, false)))))))
+							let env1 := (d1, env.snd)
+							let fc1 := ([lbl, ...fn_lbls], (fn_lbl_refs, (blocks, (merges, (used_merges, (used_conts, (val_uses, unmerged_brcs)))))))
+							ok_d && validate_insts(tail_ws, bound, sec, st1, flags, env1, fc1)
+						}
+					} else if (bterm || op == OP_FUNCTION || op == OP_FN_PARAM) {
+						false
+					} else if (op == OP_VARIABLE) {
+						if (not(in_entry) || wc != 4 || ops.tail.tail.head != U_SEVEN) { false }
+						else {
+							let td := lookup_def(defs, ops.head)
+							if (td.fst != K_TYPE || ty_tag(td.snd) != TY_PTR) { false }
+							else {
+								let (lsc, lpty) := ty_shape(td.snd).snd
+								if (lsc != SC_FUNCTION || not(is_data_ty(lpty))) { false }
+								else {
+									let (ok_d, d1) := def_fresh(defs, ops.tail.head, (K_LVAR, (cur_fn, td.snd)), bound)
+									ok_d && validate_insts(tail_ws, bound, sec, st, flags, (d1, env.snd), fn_cfg)
+								}
+							}
+						}
+					} else if (op == OP_SEL_MERGE) {
+						if (wc != 3 || has_merge) { false }
+						else {
+							let m := ops.head
+							id_in_bound(m, bound) && m != cur_lbl && m != entry_lbl
+							&& not(has_u64(used_merges, m)) && not(has_u64(used_conts, m))
+							&& U64.is_zero(ops.tail.head)
+							&& {
+								let st1 := ((true, (cur_fn, (cur_rty, []))), (false, (1, (false, (false, (cur_lbl, (entry_lbl, true)))))))
+								let fc1 := (fn_lbls, ([m, ...fn_lbl_refs], (blocks, ([(false, (cur_lbl, (m, U_ZERO))), ...merges], ([m, ...used_merges], (used_conts, (val_uses, unmerged_brcs)))))))
+								validate_insts(tail_ws, bound, sec, st1, flags, env, fc1)
+							}
+						}
+					} else if (op == OP_LOOP_MERGE) {
+						if (wc != 4 || has_merge) { false }
+						else {
+							let m := ops.head
+							let c := ops.tail.head
+							id_in_bound(m, bound) && id_in_bound(c, bound)
+							&& m != cur_lbl && m != entry_lbl && c != entry_lbl && m != c
+							&& not(has_u64(used_merges, m)) && not(has_u64(used_conts, m))
+							&& not(has_u64(used_merges, c)) && not(has_u64(used_conts, c))
+							&& U64.is_zero(ops.tail.tail.head)
+							&& {
+								let st1 := ((true, (cur_fn, (cur_rty, []))), (false, (2, (false, (false, (cur_lbl, (entry_lbl, true)))))))
+								let fc1 := (fn_lbls, ([m, c, ...fn_lbl_refs], (blocks, ([(true, (cur_lbl, (m, c))), ...merges], ([m, ...used_merges], ([c, ...used_conts], (val_uses, unmerged_brcs)))))))
+								validate_insts(tail_ws, bound, sec, st1, flags, env, fc1)
+							}
+						}
+					} else if (op == OP_BRANCH) {
+						if (wc != 2) { false }
+						else {
+							let tgt := ops.head
+							id_in_bound(tgt, bound) && tgt != entry_lbl
+							&& {
+								let st1 := ((true, (cur_fn, (cur_rty, []))), (false, (0, (true, (false, (cur_lbl, (entry_lbl, false)))))))
+								let fc1 := (fn_lbls, ([tgt, ...fn_lbl_refs], ([pair(cur_lbl, [tgt]), ...blocks], (merges, (used_merges, (used_conts, (val_uses, unmerged_brcs)))))))
+								validate_insts(tail_ws, bound, sec, st1, flags, env, fc1)
+							}
+						}
+					} else if (op == OP_BR_COND) {
+						if (wc != 4) { false }
+						else {
+							let (ok_c, (cty, vu1)) := chk_val_op(defs, cur_fn, cur_lbl, ops.head, val_uses)
+							let l_t := ops.tail.head
+							let l_f := ops.tail.tail.head
+							ok_c && ty_tag(cty) == TY_BOOL
+							&& id_in_bound(l_t, bound) && id_in_bound(l_f, bound) && l_t != entry_lbl && l_f != entry_lbl
+							&& {
+								let st1 := ((true, (cur_fn, (cur_rty, []))), (false, (0, (true, (false, (cur_lbl, (entry_lbl, false)))))))
+								let lr1 := [l_t, l_f, ...fn_lbl_refs]
+								let b1 := [pair(cur_lbl, [l_t, l_f]), ...blocks]
+								let ub1 := if (has_merge) { unmerged_brcs } else { [(cur_lbl, (l_t, l_f)), ...unmerged_brcs] }
+								let fc1 := (fn_lbls, (lr1, (b1, (merges, (used_merges, (used_conts, (vu1, ub1)))))))
+								validate_insts(tail_ws, bound, sec, st1, flags, env, fc1)
+							}
+						}
+					} else if (op == OP_RETURN) {
+						wc == 1 && ty_tag(cur_rty) == TY_VOID
+						&& {
+							let st1 := ((true, (cur_fn, (cur_rty, []))), (false, (0, (true, (false, (cur_lbl, (entry_lbl, false)))))))
+							let fc1 := (fn_lbls, (fn_lbl_refs, ([pair(cur_lbl, []), ...blocks], (merges, (used_merges, (used_conts, (val_uses, unmerged_brcs)))))))
+							validate_insts(tail_ws, bound, sec, st1, flags, env, fc1)
+						}
+					} else if (op == OP_RETURN_VAL) {
+						if (wc != 2 || ty_tag(cur_rty) == TY_VOID) { false }
+						else {
+							let (ok_v, (vty, vu1)) := chk_val_op(defs, cur_fn, cur_lbl, ops.head, val_uses)
+							ok_v && vty == cur_rty
+							&& {
+								let st1 := ((true, (cur_fn, (cur_rty, []))), (false, (0, (true, (false, (cur_lbl, (entry_lbl, false)))))))
+								let fc1 := (fn_lbls, (fn_lbl_refs, ([pair(cur_lbl, []), ...blocks], (merges, (used_merges, (used_conts, (vu1, unmerged_brcs)))))))
+								validate_insts(tail_ws, bound, sec, st1, flags, env, fc1)
+							}
+						}
+					} else {
+						let (ok_b, (d1, (vu1, uv1))) := check_fn_body_inst(op, wc, ops, bound, entry_fn, cur_fn, cur_lbl, defs, val_uses, used_vars)
+						let st1 := ((true, (cur_fn, (cur_rty, []))), (false, (0, (false, (false, (cur_lbl, (entry_lbl, false)))))))
+						let env1 := (d1, (fn_refs, (entry_ifaces, (uv1, (decs, mdecs)))))
+						let fc1 := (fn_lbls, (fn_lbl_refs, (blocks, (merges, (used_merges, (used_conts, (vu1, unmerged_brcs)))))))
+						ok_b && validate_insts(tail_ws, bound, sec, st1, flags, env1, fc1)
+					}
+				} else if (op == OP_CAPABILITY) {
+					is_zero(sec) && wc == 2 && {
+						let cap := ops.head
+						(cap == U_ONE || cap == U_CAP_DENORM)
+						&& {
+							let f1 := (has_cap || cap == U_ONE, (has_mem, (entry_fn, (has_loc, (has_fn, (has_denorm || cap == U_CAP_DENORM, (has_fc_ext, has_denorm_mode)))))))
+							validate_insts(tail_ws, bound, 0, st, f1, env, fn_cfg)
+						}
+					}
+				} else if (op == OP_EXTENSION) {
+					nat_le(sec, 1) && wc == 7 && is_fc_ext_words(ops) && {
+						let f1 := (has_cap, (has_mem, (entry_fn, (has_loc, (has_fn, (has_denorm, (true, has_denorm_mode)))))))
+						validate_insts(tail_ws, bound, 1, st, f1, env, fn_cfg)
+					}
+				} else if (op == OP_EXT_IMPORT) {
+					nat_le(sec, 2) && wc == 6 && is_glsl_ext_words(ops.tail) && {
+						let (ok_d, d1) := def_fresh(defs, ops.head, (K_EXT, 0), bound)
+						ok_d && validate_insts(tail_ws, bound, 2, st, flags, (d1, env.snd), fn_cfg)
+					}
+				} else if (op == OP_MEM_MODEL) {
+					nat_le(sec, 3) && not(has_mem) && wc == 3 && U64.is_zero(ops.head) && ops.tail.head == U_ONE
+					&& {
+						let f1 := (has_cap, (true, (entry_fn, (has_loc, (has_fn, (has_denorm, (has_fc_ext, has_denorm_mode)))))))
+						validate_insts(tail_ws, bound, 3, st, f1, env, fn_cfg)
+					}
+				} else if (op == OP_ENTRY_POINT) {
+					nat_le(sec, 4) && U64.is_zero(entry_fn) && nat_le(4, wc) && ops.head == U_FIVE && id_in_bound(ops.tail.head, bound)
+					&& {
+						let (ok_s, ifaces) := consume_spv_str(ops.tail.tail)
+						ok_s && all_match_pred(ifaces, {id} => id_in_bound(id, bound)) && all_unique_u64(ifaces) && {
+							let ef1 := ops.tail.head
+							let f1 := (has_cap, (has_mem, (ef1, (has_loc, (has_fn, (has_denorm, (has_fc_ext, has_denorm_mode)))))))
+							let env1 := (defs, ([ef1, ...fn_refs], (prepend_rev(ifaces, entry_ifaces), (used_vars, (decs, mdecs)))))
+							validate_insts(tail_ws, bound, 4, st, f1, env1, fn_cfg)
+						}
+					}
+				} else if (op == OP_EXEC_MODE) {
+					nat_le(sec, 5) && nat_le(3, wc) && not(U64.is_zero(entry_fn)) && ops.head == entry_fn && {
+						let mode := ops.tail.head
+						if (mode == U_17) {
+							not(has_loc) && wc == 6 && {
+								let lx := raw_nth(ops, 2)
+								let ly := raw_nth(ops, 3)
+								let lz := raw_nth(ops, 4)
+								let xy := U64.mul(lx, ly)
+								U64.lt_u(U_ZERO, lx) && U64.le_u(lx, U_U32_MAX)
+								&& U64.lt_u(U_ZERO, ly) && U64.le_u(ly, U_U32_MAX)
+								&& U64.lt_u(U_ZERO, lz) && U64.le_u(lz, U_U32_MAX)
+								&& U64.le_u(xy, U_U32_MAX)
+								&& U64.le_u(U64.mul(xy, lz), U_U32_MAX)
+								&& {
+									let f1 := (has_cap, (has_mem, (entry_fn, (true, (has_fn, (has_denorm, (has_fc_ext, has_denorm_mode)))))))
+									let env1 := (defs, ([ops.head, ...fn_refs], (entry_ifaces, (used_vars, (decs, mdecs)))))
+									validate_insts(tail_ws, bound, 5, st, f1, env1, fn_cfg)
+								}
+							}
+						} else if (mode == U_EXEC_DENORM) {
+							wc == 4 && not(has_denorm_mode) && has_denorm && has_fc_ext && raw_nth(ops, 2) == U_32
+							&& {
+								let f1 := (has_cap, (has_mem, (entry_fn, (has_loc, (has_fn, (has_denorm, (has_fc_ext, true)))))))
+								let env1 := (defs, ([ops.head, ...fn_refs], (entry_ifaces, (used_vars, (decs, mdecs)))))
+								validate_insts(tail_ws, bound, 5, st, f1, env1, fn_cfg)
+							}
+						} else { false }
+					}
+				} else if (op == OP_DECORATE) {
+					nat_le(sec, 6) && nat_le(3, wc) && id_in_bound(ops.head, bound) && {
+						let dec_w := ops.tail.head
+						let dec :=
+							if (dec_w == U_TWO) { DEC_BLOCK }
+							else if (dec_w == U_SIX) { DEC_STRIDE }
+							else if (dec_w == U_ELEVEN) { DEC_BUILTIN }
+							else if (dec_w == U_33) { DEC_BINDING }
+							else if (dec_w == U_34) { DEC_DESC_SET }
+							else if (dec_w == U_42) { DEC_NO_CONTRACT }
+							else { 0 }
+						let (ok_w, dval) :=
+							if (dec == DEC_BLOCK || dec == DEC_NO_CONTRACT) { (wc == 3, U_ZERO) }
+							else if (dec == DEC_STRIDE) {
+								if (wc != 4) { (false, U_ZERO) }
+								else {
+									let st_w := raw_nth(ops, 2)
+									(U64.le_u(U_FOUR, st_w) && U64.is_zero(U64.bit_and(st_w, U_THREE)), st_w)
+								}
+							} else if (dec == DEC_BUILTIN) {
+								if (wc != 4) { (false, U_ZERO) }
+								else {
+									let bi := raw_nth(ops, 2)
+									((bi == U_26 || bi == U_27 || bi == U_28) && not(has_dec_builtin_val(decs, bi)), bi)
+								}
+							} else if (dec == DEC_BINDING || dec == DEC_DESC_SET) {
+								if (wc != 4) { (false, U_ZERO) } else { (true, raw_nth(ops, 2)) }
+							} else { (false, U_ZERO) }
+						let ok_dup := not(is_zero(dec)) && not(has_dec_kind(decs, ops.head, dec))
+						let env1 := (defs, (fn_refs, (entry_ifaces, (used_vars, ([pair(ops.head, (dec, dval)), ...decs], mdecs)))))
+						ok_dup && ok_w && validate_insts(tail_ws, bound, 6, st, flags, env1, fn_cfg)
+					}
+				} else if (op == OP_MEM_DECORATE) {
+					nat_le(sec, 6) && wc == 5 && id_in_bound(ops.head, bound) && raw_nth(ops, 2) == U_35
+					&& not(lookup_mem_offset(mdecs, ops.head, ops.tail.head).fst)
+					&& U64.is_zero(U64.bit_and(raw_nth(ops, 3), U_THREE)) && {
+						let env1 := (defs, (fn_refs, (entry_ifaces, (used_vars, (decs, [pair(ops.head, (ops.tail.head, raw_nth(ops, 3))), ...mdecs])))))
+						validate_insts(tail_ws, bound, 6, st, flags, env1, fn_cfg)
+					}
+				} else if (nat_le(sec, 7) && (op == OP_CONSTANT || op == OP_VARIABLE || (nat_le(19, op) && nat_le(op, 33)))) {
+					let (ok_g, d1) := check_global_type_or_var(op, wc, ops, bound, defs)
+					ok_g && validate_insts(tail_ws, bound, 7, st, flags, (d1, env.snd), fn_cfg)
+				} else if (op == OP_FUNCTION) {
+					nat_le(sec, 9) && wc == 5 && U64.is_zero(raw_nth(ops, 2)) && {
+						let rd := lookup_def(defs, ops.head)
+						let fd := lookup_def(defs, raw_nth(ops, 3))
+						rd.fst == K_TYPE && fd.fst == K_TYPE
+						&& ty_tag(fd.snd) == TY_FN && ty_shape(fd.snd).snd.fst == rd.snd
+						&& {
+							let fn_id := ops.tail.head
+							let (ok_d, d1) := def_fresh(defs, fn_id, (K_FN, (rd.snd, fd.snd)), bound)
+							let ptys := ty_shape(fd.snd).snd.snd
+							let st1 := ((true, (fn_id, (rd.snd, ptys))), (true, (0, (true, (false, (U_ZERO, (U_ZERO, false)))))))
+							let f1 := (has_cap, (has_mem, (entry_fn, (has_loc, (true, (has_denorm, (has_fc_ext, has_denorm_mode)))))))
+							let env1 := (d1, env.snd)
+							let fc1 := ([], ([], ([], ([], ([], ([], ([], [])))))))
+							ok_d && validate_insts(tail_ws, bound, 8, st1, f1, env1, fc1)
+						}
+					}
+				} else {
+					false
+				}
+			}
+		},
+	}
+}
+
+/// Check SPIR-V 1.3 header, bounds, §2.4 sections, types, layout, capabilities, §2.11.1/§2.16.1 CFG/DAG, and SSA dominance for our compute subset.
+raw spirv_validate_words :: {ws : List(U64)} -> Bool :=>
+	if (not(nat_le(5, raw_len(ws)))) { false }
+	else {
+		let w0 := ws.head
+		let r1 := ws.tail
+		let w1 := r1.head
+		let r2 := r1.tail
+		let _w2 := r2.head
+		let r3 := r2.tail
+		let bound := r3.head
+		let r4 := r3.tail
+		let schema := r4.head
+		let body := r4.tail
+		if (u32_mask(w0) != SPV_MAGIC || u32_mask(w1) != SPV_VER_1_3) { false }
+		else if (not(U64.lt_u(U_ZERO, bound)) || not(U64.le_u(bound, U_MAX_BOUND)) || not(U64.is_zero(schema))) { false }
+		else {
+			let st0 := ((false, (U_ZERO, (0, []))), (false, (0, (false, (false, (U_ZERO, (U_ZERO, false)))))))
+			let f0 := (false, (false, (U_ZERO, (false, (false, (false, (false, false)))))))
+			let env0 := ([], ([], ([], (([], []), ([], [])))))
+			let fc0 := ([], ([], ([], ([], ([], ([], ([], [])))))))
+			validate_insts(body, bound, 0, st0, f0, env0, fc0)
+		}
+	}
