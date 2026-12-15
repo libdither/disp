@@ -1,5 +1,5 @@
 // Kernel-certified algebraic proofs for bidirectional syntax lenses (`lib/syntax/lens.disp`).
-// Every theorem below is checked directly by Disp's self-verified kernel (`why_at` = YES).
+// Every theorem below is checked directly by Disp's self-verified kernel (`accepts_at` = YES).
 // lint-allow-file(no-tree-type)
 
 open use "../surface.disp"
@@ -10,30 +10,30 @@ let PROOF_FUEL := 100000
 
 // 1. Identity lens satisfies GetPut, PutGet, and PutPut for ALL trees s, v, v1, v2.
 cert_lens_id_get_put : Tree :=
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{s : Tree} -> Eq(lens_put(lens_id, s, lens_get(lens_id, s)), s),
 		{_s} => t)
 
 cert_lens_id_put_get : Tree :=
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{s : Tree} -> {v : Tree} -> Eq(lens_get(lens_id, lens_put(lens_id, s, v)), v),
 		{_s, _v} => t)
 
 cert_lens_id_put_put : Tree :=
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{s : Tree} -> {v1 : Tree} -> {v2 : Tree} ->
 			Eq(lens_put(lens_id, lens_put(lens_id, s, v1), v2), lens_put(lens_id, s, v2)),
 		{_s, _v1, _v2} => t)
 
 // 2. Lens composition with identity is a left and right unit for ALL lenses and trees.
 cert_lens_comp_id_left : Tree :=
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{g : Tree -> Tree} -> {p : Tree -> Tree -> Tree} -> {s : Tree} ->
 			Eq(lens_get(lens_comp(lens_id, mk_lens(g, p)), s), g(s)),
 		{_g, _p, _s} => t)
 
 cert_lens_comp_id_right : Tree :=
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{g : Tree -> Tree} -> {p : Tree -> Tree -> Tree} -> {s : Tree} ->
 			Eq(lens_get(lens_comp(mk_lens(g, p), lens_id), s), g(s)),
 		{_g, _p, _s} => t)
@@ -44,7 +44,7 @@ cert_lens_comp_id_right : Tree :=
 //    And for `lens_retentive(g, p)`, when the view matches `g(s)` (witnessed by `true`),
 //    `lens_put` returns `s` verbatim without invoking `p`.
 cert_retentive_preserves_leaf : Tree :=
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{p : Tree -> Tree -> Tree} -> {s : Tree} ->
 			Eq(lens_put(lens_retentive({_} => t, p), s, t), s),
 		{_p, _s} => t)
@@ -52,7 +52,7 @@ cert_retentive_preserves_leaf : Tree :=
 // 4. Pipe normalization soundness: for ALL expressions `x, f : Tree`,
 //    normalizing `Pipe(x, f)` produces `App(ast_normalize(f), ast_normalize(x))` on atomic vars.
 cert_pipe_var_norm : Tree :=
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{x : Tree} -> {f : Tree} ->
 			Eq(
 				ast_normalize(pair("Pipe", [pair("Var", x), pair("Var", f)])),
@@ -62,7 +62,7 @@ cert_pipe_var_norm : Tree :=
 
 // 5. Empty module GetPut & style defaults hold for ALL indent settings `ind : Tree`.
 cert_empty_get_put : Tree :=
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{ind : Tree} ->
 			Eq(retentive_put_items(infer_style(ind, []), [], []), []),
 		{_ind} => t)
@@ -70,7 +70,7 @@ cert_empty_get_put : Tree :=
 // 6. Sub-item retentive GetPut: for ALL styles `st : Tree`, putting an identical node
 //    returns `KeepNode` with zero churn (`retentive_put_node(st, n, n) == pair("KeepNode", n)`).
 cert_node_get_put_if : Tree :=
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{st : Tree} ->
 			Eq(
 				retentive_put_node(
@@ -85,7 +85,7 @@ cert_node_get_put_if : Tree :=
 // 7. Sub-item idiom equivalence GetPut: for ALL styles `st : Tree`, `Pipe(Num(0), Num(1))`
 //    and `App(Num(1), Num(0))` normalize identically so `retentive_put_node` keeps `Pipe` verbatim!
 cert_node_pipe_equiv_keep : Tree :=
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{st : Tree} ->
 			Eq(
 				retentive_put_node(
@@ -100,7 +100,7 @@ cert_node_pipe_equiv_keep : Tree :=
 // 8. Sub-item sibling branch preservation: for ALL styles `st : Tree`, editing only the `else`
 //    branch of an `If` preserves both `cond` and `then` verbatim (`KeepNode`) and replaces only `else`!
 cert_node_preserves_untouched_branch : Tree :=
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{st : Tree} ->
 			Eq(
 				retentive_put_node(

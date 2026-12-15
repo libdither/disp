@@ -90,7 +90,7 @@ Feeding a *symbolic* input (a bare variable) makes the Nat checker branch foreve
 20 s. With a ground guard on the checker's recursive ray (`(+out !N)`) the run stops and leaves the
 residue `(+out !N)`: the same `stuck` verdict disp's early prototype hit, except Stellogen puts it in the
 substrate as a modality. disp has since moved past that wall with the `core/kernel.disp` verified
-kernel (`accepts`, `why`, `refute_at` with structural induction over `Nat` and `List`), whereas
+kernel, which supports structural induction through `accepts`, whereas
 Stellogen's only adequate function types remain the linear fragment Eng's thesis proves (Theorem 70.5).
 
 ### 3. Two design moves worth copying

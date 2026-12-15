@@ -115,9 +115,9 @@ affine-only boundary disp measured.
   evaluation" is a concrete artifact. disp's `nat_rec`/`fix` sites are the analogue, and the
   promise machinery already does the symbolic part.
 - **Two failure kinds, named.** "Budget exhausted" is a statement about the search; "nothing
-  bounds this input" is a statement about the program. disp's `why(T, v)` diagnostic reasons
-  and `evaluators/wasm-eval/flywheel/`'s search-budget outcomes both benefit from keeping
-  these failure kinds sharply separated (cf. [Vow](vow.md)).
+  bounds this input" is a statement about the program. In disp, `accepts(T, v)` can
+  return `false` when proof search runs out of steps. Reporting that separately from
+  a concrete counterexample would help callers decide what to try next (cf. [Vow](vow.md)).
 - **Refuse the dishonest metric.** The meter reports no memory figure and says why. disp's own
   proxies (interaction count, `steps`) deserve the same audit before they steer an optimizer (Q4).
 - **Compile-once artifacts.** A deterministic analysis over symbolic input runs once and is

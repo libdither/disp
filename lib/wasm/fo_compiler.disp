@@ -8,7 +8,7 @@
 //   3. `Fo.compile_expr` / `Fo.compile_fn` / `Fo.compile_mod` — pure Disp lowering to `WTModule`
 //      (emitting `WInstr.TConst`, `WInstr.Call`, `WInstr.TApply`).
 //   4. `Fo.certify_compiler` — universal compositional soundness theorem proved ONCE in Disp's
-//      kernel via `why_at` (covering every `FO_IR` construct, stack/local frame preservation,
+//      kernel via `accepts_at` (covering every `FO_IR` construct, stack/local frame preservation,
 //      `WInstr.TConst`, `WInstr.TApply`, and `WInstr.Call`).
 //   5. `Fo.certify_fn_{1,2,3}` & `Fo.certify_rec_{1,2,3}` — per-function `f <-> Fo.eval` kernel
 //      certificates composing with `Fo.certify_compiler` for zero-loop-invariant `"kernel-certified"`
@@ -27,7 +27,7 @@ let k_u64 := {n} => WInstr.Const(U64.of_nat(n))
 let rec fo_succs := {n} => if (is_zero(n)) { {e} => e } else { let more := fo_succs(nat_pred(n)); {e} => succ(more(e)) }
 let fo_later := {go, x} => pair(go, x).snd
 
-// ---- Small local-slot list helpers (staged on concrete slot index `i` for O(1) symbolic `why_at`!)
+// ---- Small local-slot list helpers (staged on concrete slot index `i` for O(1) symbolic `accepts_at`!)
 let rec fo_get_at := {i} =>
 	if (is_zero(i)) { {env} => if (env.is_nil) { t } else { env.head } }
 	else { let next := fo_get_at(nat_pred(i)); {env} => if (env.is_nil) { t } else { next(env.tail) } }
@@ -86,7 +86,7 @@ impl Fo {
 }
 
 // ---- 2. Staged Operational Semantics (`Fo.eval_one_step`, `Fo.eval_mod`)
-// Staging on the concrete AST `e` BEFORE `why_at` eliminates all AST tag-string dispatch and
+// Staging on the concrete AST `e` BEFORE `accepts_at` eliminates all AST tag-string dispatch and
 // slot-index loops before symbolic branching begins (20-50x faster F0b certification!).
 let rec fo_stage_list := {st, xs} =>
 	if (xs.is_nil) { {_co, _env} => Some([]) }
@@ -945,7 +945,7 @@ let fo_answer := {r} => { let (st, res, _) := r; pair(st, res) }
 let fo_cert_1 := {prog, spec, n} => {
 	let run := Wasm.load(prog)
 	let fn := fo_succs(n)
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{x : Tree} -> {extra : Tree} ->
 			Eq(fo_answer(run(Wasm.binops, pair(pair([x], []), fn(extra)))), pair("Done", spec(x))),
 		{_x, _extra} => t)
@@ -953,7 +953,7 @@ let fo_cert_1 := {prog, spec, n} => {
 let fo_cert_2 := {prog, spec, n} => {
 	let run := Wasm.load(prog)
 	let fn := fo_succs(n)
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{x : Tree} -> {y : Tree} -> {extra : Tree} ->
 			Eq(fo_answer(run(Wasm.binops, pair(pair([x, y], []), fn(extra)))), pair("Done", spec(x, y))),
 		{_x, _y, _extra} => t)
@@ -961,7 +961,7 @@ let fo_cert_2 := {prog, spec, n} => {
 let fo_cert_3 := {prog, spec, n} => {
 	let run := Wasm.load(prog)
 	let fn := fo_succs(n)
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{x : Tree} -> {y : Tree} -> {z : Tree} -> {extra : Tree} ->
 			Eq(fo_answer(run(Wasm.binops, pair(pair([x, y, z], []), fn(extra)))), pair("Done", spec(x, y, z))),
 		{_x, _y, _z, _extra} => t)
@@ -976,7 +976,7 @@ let mk_cert_fo_const := {go} => {
 	let prog := fo_later(go, WTFunc.new(0, 0, 0, [WInstr.TConst("Some")]))
 	let run := Wasm.load(prog)
 	let fn := fo_succs(3)
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{extra : Tree} -> Eq(fo_answer(run(Wasm.binops, pair(pair([], []), fn(extra)))), pair("Done", "Some")),
 		{_extra} => t)
 }
@@ -1049,7 +1049,7 @@ let mk_cert_fo_apply := {go} => {
 	let prog := fo_later(go, Fo.compile_mod(Fo.mod([Fo.fn(2, 0, Fo.apply_e(Fo.var(0), Fo.var(1)))], 0)))
 	let run := Wasm.load(prog)
 	let fn := fo_succs(6)
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{f : Tree -> Tree} -> {x : Tree} -> {extra : Tree} ->
 			Eq(fo_answer(run(Wasm.binops, pair(pair([f, x], []), fn(extra)))), pair("Done", f(x))),
 		{_f, _x, _extra} => t)
@@ -1070,7 +1070,7 @@ let mk_cert_fo_mem := {go} => {
 	], 0)))
 	let run := Wasm.load(prog)
 	let fn := fo_succs(12)
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{m0 : Tree} -> {x : Tree} -> {extra : Tree} ->
 			Eq(fo_answer(run(Wasm.binops, pair(pair([x], [m0]), fn(extra)))), pair("Done", x)),
 		{_m0, _x, _extra} => t)
@@ -1085,7 +1085,7 @@ let mk_cert_fo_compose_frame := {go} => {
 	], 0)))
 	let run := Wasm.load(prog)
 	let fn := fo_succs(20)
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{f1 : Tree -> Tree} -> {f2 : Tree -> Tree} -> {x : Tree} -> {extra : Tree} ->
 			Eq(fo_answer(run(Wasm.binops, pair(pair([f1, f2, x], []), fn(extra)))), pair("Done", pair(f1(x), f2(x)))),
 		{_f1, _f2, _x, _extra} => t)
@@ -1102,7 +1102,7 @@ let mk_cert_fo_u64_lowering := {go} => {
 	], 0)))
 	let run := Wasm.load(prog)
 	let fn := fo_succs(28)
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{x : Tree} -> {y : Tree} -> {extra : Tree} ->
 			Eq(fo_answer(run(Wasm.binops, pair(pair([x, y], []), fn(extra)))), pair("Done", zero)),
 		{_x, _y, _extra} => t)
@@ -1136,32 +1136,32 @@ let fo_no_call := {_idx, _vs} => None
 
 let mk_cert_core_leaf := {_go} => {
 	let ev := fo_stage_expr(Fo.leaf)
-	why_at(6, PROOF_FUEL, {x : Tree} -> Eq(ev(fo_no_call, [x]), Some(t)), {_x} => t)
+	accepts_at(6, PROOF_FUEL, {x : Tree} -> Eq(ev(fo_no_call, [x]), Some(t)), {_x} => t)
 }
 let mk_cert_core_const := {_go} =>
-	why_at(6, PROOF_FUEL, {v : Tree} -> Eq(Fo.eval_one_step(Fo.const_t(v), [], fo_no_call), Some(v)), {_v} => t)
+	accepts_at(6, PROOF_FUEL, {v : Tree} -> Eq(Fo.eval_one_step(Fo.const_t(v), [], fo_no_call), Some(v)), {_v} => t)
 let mk_cert_core_var := {_go} => {
 	let ev := fo_stage_expr(Fo.var(1))
-	why_at(6, PROOF_FUEL, {x : Tree} -> {y : Tree} -> Eq(ev(fo_no_call, [x, y]), Some(y)), {_x, _y} => t)
+	accepts_at(6, PROOF_FUEL, {x : Tree} -> {y : Tree} -> Eq(ev(fo_no_call, [x, y]), Some(y)), {_x, _y} => t)
 }
 let mk_cert_core_stem := {_go} => {
 	let ev := fo_stage_expr(Fo.stem_e(Fo.var(0)))
-	why_at(6, PROOF_FUEL, {a : Tree} -> Eq(ev(fo_no_call, [a]), Some(t(a))), {_a} => t)
+	accepts_at(6, PROOF_FUEL, {a : Tree} -> Eq(ev(fo_no_call, [a]), Some(t(a))), {_a} => t)
 }
 let mk_cert_core_fork_pair_cons := {_go} => {
 	let ev := fo_stage_expr(Fo.fork_e(Fo.var(0), Fo.var(1)))
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{l : Tree} -> {r : Tree} ->
 			Eq(pair(ev(fo_no_call, [l, r]), pair(pair(l, r), cons(l, r))), pair(Some(t(l, r)), pair(t(l, r), t(l, r)))),
 		{_l, _r} => t)
 }
 let mk_cert_core_succ := {_go} => {
 	let ev := fo_stage_expr(Fo.fork_e(Fo.leaf, Fo.var(0)))
-	why_at(6, PROOF_FUEL, {n : Tree} -> Eq(ev(fo_no_call, [n]), Some(succ(n))), {_n} => t)
+	accepts_at(6, PROOF_FUEL, {n : Tree} -> Eq(ev(fo_no_call, [n]), Some(succ(n))), {_n} => t)
 }
 let mk_cert_core_fst := {_go} => {
 	let ev := fo_stage_expr(Fo.fst_e(Fo.var(0)))
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{x : Tree} ->
 			Eq(pair(ev(fo_no_call, [x]), pair(head(x), stem_child(x))),
 				pair(Some(x.fst), pair(x.fst, x.fst))),
@@ -1169,7 +1169,7 @@ let mk_cert_core_fst := {_go} => {
 }
 let mk_cert_core_snd := {_go} => {
 	let ev := fo_stage_expr(Fo.snd_e(Fo.var(0)))
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{x : Tree} ->
 			Eq(pair(ev(fo_no_call, [x]), pair(tail(x), nat_pred(x))),
 				pair(Some(x.snd), pair(x.snd, x.snd))),
@@ -1177,39 +1177,39 @@ let mk_cert_core_snd := {_go} => {
 }
 let mk_cert_core_is_leaf := {_go} => {
 	let ev := fo_stage_expr(Fo.is_tag(0, Fo.var(0)))
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{x : Tree} -> Eq(pair(ev(fo_no_call, [x]), is_nil(x)), pair(Some(is_leaf(x)), is_leaf(x))),
 		{_x} => t)
 }
 let mk_cert_core_is_stem := {_go} => {
 	let ev := fo_stage_expr(Fo.is_tag(1, Fo.var(0)))
-	why_at(6, PROOF_FUEL, {x : Tree} -> Eq(ev(fo_no_call, [x]), Some(is_stem(x))), {_x} => t)
+	accepts_at(6, PROOF_FUEL, {x : Tree} -> Eq(ev(fo_no_call, [x]), Some(is_stem(x))), {_x} => t)
 }
 let mk_cert_core_is_fork := {_go} => {
 	let ev := fo_stage_expr(Fo.is_tag(2, Fo.var(0)))
-	why_at(6, PROOF_FUEL, {x : Tree} -> Eq(ev(fo_no_call, [x]), Some(is_fork(x))), {_x} => t)
+	accepts_at(6, PROOF_FUEL, {x : Tree} -> Eq(ev(fo_no_call, [x]), Some(is_fork(x))), {_x} => t)
 }
 let mk_cert_core_tree_eq := {_go} => {
 	let ev := fo_stage_expr(Fo.eq_e(Fo.var(0), Fo.var(1)))
-	why_at(6, PROOF_FUEL, {a : Tree} -> {b : Tree} -> Eq(ev(fo_no_call, [a, b]), Some(a == b)), {_a, _b} => t)
+	accepts_at(6, PROOF_FUEL, {a : Tree} -> {b : Tree} -> Eq(ev(fo_no_call, [a, b]), Some(a == b)), {_a, _b} => t)
 }
 let mk_cert_core_not := {_go} => {
 	let ev := fo_stage_expr(Fo.not_e(Fo.var(0)))
-	why_at(6, PROOF_FUEL, {x : Tree} -> Eq(ev(fo_no_call, [x]), Some(not(x))), {_x} => t)
+	accepts_at(6, PROOF_FUEL, {x : Tree} -> Eq(ev(fo_no_call, [x]), Some(not(x))), {_x} => t)
 }
 let mk_cert_core_and := {_go} => {
 	let ev := fo_stage_expr(Fo.if_e(Fo.var(0), Fo.var(1), Fo.stem_e(Fo.leaf)))
 	// lint-allow(prefer-short-circuit-bool): prove exact equivalence with prelude `and` combinator
-	why_at(6, PROOF_FUEL, {a : Tree} -> {b : Tree} -> Eq(ev(fo_no_call, [a, b]), Some(and(a, b))), {_a, _b} => t)
+	accepts_at(6, PROOF_FUEL, {a : Tree} -> {b : Tree} -> Eq(ev(fo_no_call, [a, b]), Some(and(a, b))), {_a, _b} => t)
 }
 let mk_cert_core_or := {_go} => {
 	let ev := fo_stage_expr(Fo.if_e(Fo.var(0), Fo.leaf, Fo.var(1)))
 	// lint-allow(prefer-short-circuit-bool): prove exact equivalence with prelude `or` combinator
-	why_at(6, PROOF_FUEL, {a : Tree} -> {b : Tree} -> Eq(ev(fo_no_call, [a, b]), Some(or(a, b))), {_a, _b} => t)
+	accepts_at(6, PROOF_FUEL, {a : Tree} -> {b : Tree} -> Eq(ev(fo_no_call, [a, b]), Some(or(a, b))), {_a, _b} => t)
 }
 let mk_cert_core_cond_select := {_go} => {
 	let ev := fo_stage_expr(Fo.if_e(Fo.var(0), Fo.var(1), Fo.var(2)))
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{c : Tree} -> {th : Tree} -> {el : Tree} ->
 			Eq(pair(ev(fo_no_call, [c, th, el]), select(th, el, c)),
 				pair(Some(cond(c, th, el)), cond(c, th, el))),
@@ -1217,7 +1217,7 @@ let mk_cert_core_cond_select := {_go} => {
 }
 let mk_cert_core_select_lazy := {_go} => {
 	let ev := fo_stage_expr(Fo.if_e(Fo.var(0), Fo.apply_e(Fo.var(1), Fo.leaf), Fo.apply_e(Fo.var(2), Fo.leaf)))
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{c : Tree} -> {th : Tree -> Tree} -> {el : Tree -> Tree} ->
 			Eq(ev(fo_no_call, [c, th, el]), Some(select_lazy(th, el, c))),
 		{_c, _th, _el} => t)
@@ -1226,14 +1226,14 @@ let mk_cert_core_triage := {_go} => {
 	let ev := fo_stage_expr(Fo.triage_e(Fo.var(0), 4, Fo.var(1),
 		Fo.apply_e(Fo.var(2), Fo.var(4)),
 		Fo.apply_e(Fo.apply_e(Fo.var(3), Fo.var(4)), Fo.var(5))))
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{sc : Tree} -> {ol : Tree} -> {os : Tree -> Tree} -> {of_ : Tree -> Tree -> Tree} ->
 			Eq(ev(fo_no_call, [sc, ol, os, of_, t, t]), Some(triage(ol, os, of_, sc))),
 		{_sc, _ol, _os, _of} => t)
 }
 let mk_cert_core_let_apply := {_go} => {
 	let ev := fo_stage_expr(Fo.let_e(2, Fo.apply_e(Fo.var(0), Fo.var(1)), Fo.fork_e(Fo.var(2), Fo.var(1))))
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{f : Tree -> Tree} -> {x : Tree} ->
 			Eq(ev(fo_no_call, [f, x, t]), Some(({v} => pair(v, x))(f(x)))),
 		{_f, _x} => t)
@@ -1252,7 +1252,7 @@ let mk_cert_pass_inline_beta := {_go} => {
 				Fo.let_e(6, Fo.apply_e(Fo.var(2), Fo.var(4)),
 					Fo.apply_e(Fo.apply_e(Fo.var(0), Fo.var(5)), Fo.var(6)))))
 	], 0)
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{g : Tree -> Tree -> Tree} -> {f1 : Tree -> Tree} -> {f2 : Tree -> Tree} -> {x : Tree} -> {y : Tree} ->
 			Eq(Fo.eval_mod(m_call, [g, f1, f2, x, y], 3), Fo.eval_mod(m_inl, [g, f1, f2, x, y], 3)),
 		{_g, _f1, _f2, _x, _y} => t)
@@ -1262,7 +1262,7 @@ let mk_cert_pass_inline_beta := {_go} => {
 let mk_cert_pass_copy_prop := {_go} => {
 	let ev1 := fo_stage_expr(Fo.let_e(3, Fo.var(1), Fo.apply_e(Fo.apply_e(Fo.var(0), Fo.var(3)), Fo.var(2))))
 	let ev2 := fo_stage_expr(Fo.apply_e(Fo.apply_e(Fo.var(0), Fo.var(1)), Fo.var(2)))
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{k : Tree -> Tree -> Tree} -> {x : Tree} -> {y : Tree} ->
 			Eq(ev1(fo_no_call, [k, x, y, t]), ev2(fo_no_call, [k, x, y, t])),
 		{_k, _x, _y} => t)
@@ -1272,7 +1272,7 @@ let mk_cert_pass_copy_prop := {_go} => {
 let mk_cert_pass_dead_let := {_go} => {
 	let ev1 := fo_stage_expr(Fo.let_e(3, Fo.fork_e(Fo.var(1), Fo.var(2)), Fo.apply_e(Fo.var(0), Fo.var(1))))
 	let ev2 := fo_stage_expr(Fo.apply_e(Fo.var(0), Fo.var(1)))
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{k : Tree -> Tree} -> {x : Tree} -> {y : Tree} ->
 			Eq(ev1(fo_no_call, [k, x, y, t]), ev2(fo_no_call, [k, x, y, t])),
 		{_k, _x, _y} => t)
@@ -1289,7 +1289,7 @@ let mk_cert_pass_tce_base := {go} => {
 	let prog := fo_later(go, Fo.compile_mod_tce(m))
 	let run := Wasm.load(prog)
 	let fn := fo_succs(32)
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{acc : Tree} -> {base_f : Tree -> Tree} -> {step_f : Tree -> Tree} -> {extra : Tree} ->
 			Eq(fo_answer(run(Wasm.binops, pair(pair([t, acc, base_f, step_f], []), fn(extra)))), pair("Done", base_f(acc))),
 		{_acc, _base_f, _step_f, _extra} => t)
@@ -1306,7 +1306,7 @@ let mk_cert_pass_tce_if_step := {go} => {
 	let prog := fo_later(go, Fo.compile_mod_tce(m))
 	let run := Wasm.load(prog)
 	let fn := fo_succs(56)
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{acc : Tree} -> {base_f : Tree -> Tree} -> {step_f : Tree -> Tree} -> {extra : Tree} ->
 			Eq(fo_answer(run(Wasm.binops, pair(pair([t(t), acc, base_f, step_f], []), fn(extra)))), pair("Done", base_f(step_f(acc)))),
 		{_acc, _base_f, _step_f, _extra} => t)
@@ -1322,7 +1322,7 @@ let mk_cert_pass_tce_triage_step := {go} => {
 	let prog := fo_later(go, Fo.compile_mod_tce(m))
 	let run := Wasm.load(prog)
 	let fn := fo_succs(46)
-	why_at(6, PROOF_FUEL,
+	accepts_at(6, PROOF_FUEL,
 		{k : Tree} -> {acc : Tree} -> {extra : Tree} ->
 			Eq(fo_answer(run(Wasm.binops, pair(pair([pair(k, t), acc], []), fn(extra)))),
 				pair("Done", pair(k, acc))),
@@ -1410,19 +1410,19 @@ impl Fo {
 	// ---- 5. Per-function `f <-> Fo.eval` kernel link certifiers
 	/// Certify non-recursive 1-arg function `spec` equals `Fo.eval_mod(ir_mod, [x], fuel)` for ALL `x : Tree`.
 	certify_fn_1 : Tree := {ir_mod, spec, fuel} =>
-		why_at(6, PROOF_FUEL,
+		accepts_at(6, PROOF_FUEL,
 			{x : Tree} -> Eq(Fo.eval_mod(ir_mod, [x], fuel), Some(spec(x))),
 			{_x} => t)
 
 	/// Certify non-recursive 2-arg function `spec` equals `Fo.eval_mod(ir_mod, [x, y], fuel)` for ALL `x, y : Tree`.
 	certify_fn_2 : Tree := {ir_mod, spec, fuel} =>
-		why_at(6, PROOF_FUEL,
+		accepts_at(6, PROOF_FUEL,
 			{x : Tree} -> {y : Tree} -> Eq(Fo.eval_mod(ir_mod, [x, y], fuel), Some(spec(x, y))),
 			{_x, _y} => t)
 
 	/// Certify non-recursive 3-arg function `spec` equals `Fo.eval_mod(ir_mod, [x, y, z], fuel)` for ALL `x, y, z : Tree`.
 	certify_fn_3 : Tree := {ir_mod, spec, fuel} =>
-		why_at(6, PROOF_FUEL,
+		accepts_at(6, PROOF_FUEL,
 			{x : Tree} -> {y : Tree} -> {z : Tree} -> Eq(Fo.eval_mod(ir_mod, [x, y, z], fuel), Some(spec(x, y, z))),
 			{_x, _y, _z} => t)
 
@@ -1431,7 +1431,7 @@ impl Fo {
 	certify_rec_1 : Tree := {ir_fn, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
 		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
-		why_at(6, PROOF_FUEL,
+		accepts_at(6, PROOF_FUEL,
 			{self : Tree -> Tree} -> {x : Tree} ->
 				Eq(ev_b({_idx, vs} => Some(self(vs.head)), cons(x, pad)), Some(step_fn(self, x))),
 			{_self, _x} => t)
@@ -1442,7 +1442,7 @@ impl Fo {
 	certify_rec_2 : Tree := {ir_fn, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
 		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
-		why_at(6, PROOF_FUEL,
+		accepts_at(6, PROOF_FUEL,
 			{self : Tree -> Tree -> Tree} -> {x : Tree} -> {y : Tree} ->
 				Eq(ev_b({_idx, vs} => Some(self(vs.head, vs.tail.head)), cons(x, cons(y, pad))),
 					Some(step_fn(self, x, y))),
@@ -1454,7 +1454,7 @@ impl Fo {
 	certify_rec_bool_2 : Tree := {ir_fn, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
 		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
-		why_at(6, PROOF_FUEL,
+		accepts_at(6, PROOF_FUEL,
 			{self : Tree -> Tree -> Bool} -> {x : Tree} -> {y : Tree} ->
 				Eq(ev_b({_idx, vs} => Some(self(vs.head, vs.tail.head)), cons(x, cons(y, pad))),
 					Some(step_fn(self, x, y))),
@@ -1465,7 +1465,7 @@ impl Fo {
 	certify_rec_ho2 : Tree := {ir_fn, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
 		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
-		why_at(6, PROOF_FUEL,
+		accepts_at(6, PROOF_FUEL,
 			{self : Tree -> (Tree -> Tree) -> Tree} -> {x : Tree} -> {f : Tree -> Tree} ->
 				Eq(ev_b({_idx, vs} => Some(self(vs.head, vs.tail.head)), cons(x, cons(f, pad))),
 					Some(step_fn(self, x, f))),
@@ -1476,7 +1476,7 @@ impl Fo {
 	certify_rec_3 : Tree := {ir_fn, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
 		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
-		why_at(6, PROOF_FUEL,
+		accepts_at(6, PROOF_FUEL,
 			{self : Tree -> Tree -> Tree -> Tree} -> {x : Tree} -> {y : Tree} -> {z : Tree} ->
 				Eq(ev_b({_idx, vs} => Some(self(vs.head, vs.tail.head, vs.tail.tail.head)),
 					cons(x, cons(y, cons(z, pad)))),
@@ -1488,7 +1488,7 @@ impl Fo {
 	certify_rec_ho3 : Tree := {ir_fn, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
 		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
-		why_at(6, PROOF_FUEL,
+		accepts_at(6, PROOF_FUEL,
 			{self : Tree -> Tree -> (Tree -> Tree) -> Tree} -> {x : Tree} -> {y : Tree} -> {f : Tree -> Tree} ->
 				Eq(ev_b({_idx, vs} => Some(self(vs.head, vs.tail.head, vs.tail.tail.head)),
 					cons(x, cons(y, cons(f, pad)))),
@@ -1500,7 +1500,7 @@ impl Fo {
 	certify_mod_4_p3 : Tree := {ir_fn, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
 		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
-		why_at(6, PROOF_FUEL,
+		accepts_at(6, PROOF_FUEL,
 			{o3 : Tree -> Tree -> Tree -> Tree} -> {a : Tree} -> {b : Tree} -> {c : Tree} -> {d : Tree} ->
 				Eq(ev_b({_idx, vs} => Some(o3(vs.head, vs.tail.head, vs.tail.tail.head)),
 					cons(a, cons(b, cons(c, cons(d, pad))))),
@@ -1512,7 +1512,7 @@ impl Fo {
 	certify_mod_2 : Tree := {ir_fn, mk_oracles, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
 		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
-		why_at(6, PROOF_FUEL,
+		accepts_at(6, PROOF_FUEL,
 			{o2 : Tree -> Tree -> Tree} -> {o3 : Tree -> Tree -> Tree -> Tree} -> {x : Tree} -> {y : Tree} ->
 				Eq(ev_b(fo_indexed_oracle(mk_oracles(o2, o3)), cons(x, cons(y, pad))),
 					Some(step_fn(o2, o3, x, y))),
@@ -1523,7 +1523,7 @@ impl Fo {
 	certify_mod_3 : Tree := {ir_fn, mk_oracles, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
 		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
-		why_at(6, PROOF_FUEL,
+		accepts_at(6, PROOF_FUEL,
 			{o1 : Tree -> Bool} -> {o2 : Tree -> Tree -> Tree} -> {o3 : Tree -> Tree -> Tree -> Tree} ->
 				{o4 : Tree -> Tree -> Tree -> Tree -> Tree} ->
 				{x : Tree} -> {y : Tree} -> {z : Tree} ->
@@ -1536,7 +1536,7 @@ impl Fo {
 	certify_mod_4 : Tree := {ir_fn, mk_oracles, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
 		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
-		why_at(6, PROOF_FUEL,
+		accepts_at(6, PROOF_FUEL,
 			{o1a : Tree -> Bool} -> {o1b : Tree -> Bool} ->
 				{o2a : Tree -> Tree -> Tree} -> {o2b : Tree -> Tree -> Tree} ->
 				{o3 : Tree -> Tree -> Tree -> Tree} -> {o4 : Tree -> Tree -> Tree -> Tree -> Tree} ->

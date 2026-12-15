@@ -23,6 +23,6 @@ test accepts(
 test x86_pcm_store_frame(0, 2, [10, 20, 30], 99, qed) = qed
 test raw_nth(raw_list_set_at([10, 20, 30], 0, 99), 2) = 30
 
-// Symbolic `why_at` certificates for Pass A cross-base non-aliasing & Pass B ctx hoisting
+// Symbolic `accepts_at` certificates for Pass A cross-base non-aliasing & Pass B ctx hoisting
 test cert_x86_opt_pseudo_pcm_non_alias(unit) = YES
 test cert_x86_opt_pseudo_ctx_hoist(unit) = YES

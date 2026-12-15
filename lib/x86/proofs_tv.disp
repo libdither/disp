@@ -64,7 +64,7 @@ let tv_ps_resolve := {xs} => tv_ps_patch(tv_ps_lbls(0, [], xs), xs)
 /// Certify `x86_verify_pseudo_opt` accepts `x86_opt_pseudo` on `MaskPCM`-disjoint store-load
 /// forwarding, cross-base `R15`/`RSP`, immutable ctx hoisting, and branch-diamond `CMov` conversion,
 /// backed by both concrete `x86_exec` agreement on the branching diamond AND universally quantified
-/// `why_at` semantic equivalence on `tv_step_seq` for ALL symbolic `cf, sf, of, y`.
+/// `accepts_at` semantic equivalence on `tv_step_seq` for ALL symbolic `cf, sf, of, y`.
 cert_x86_tv_accepts_opt_pseudo : Tree := {go} => {
 	let z := U64.zero
 	let u1 := U64.one
@@ -121,7 +121,7 @@ cert_x86_tv_accepts_opt_pseudo : Tree := {go} => {
 	let r_dia_opt := tv_step_seq(0, dia_opt_ins)
 	let mk_st := {y} => XState.new([z, z, y, z, z, z, z, z, z, z, z, z, z, z, z, z], Flags.zero, [], 0, [], [], false)
 	if (ok_tv && ok_exec) {
-		why_at(CHECK_DEPTH, TV_PROOF_FUEL,
+		accepts_at(CHECK_DEPTH, TV_PROOF_FUEL,
 			{cf : Tree} -> {sf : Tree} -> {of : Tree} -> {y : Tree} ->
 				Eq(
 					(
@@ -355,7 +355,7 @@ cert_x86_tv_lower_mod_sound : Tree := {go} => {
 	if (ok_pcm && ok_emit) { YES } else { false }
 }
 
-/// Universally quantified (`why_at`) semantic proofs for the core symbolic translation-validation
+/// Universally quantified (`accepts_at`) semantic proofs for the core symbolic translation-validation
 /// rewrite laws (`MovReg` self-elim, `MovReg` dup-cancel, `MaskPCM`-disjoint `Store;Store;Load`
 /// forwarding, `Load;Store` no-op, and `CallMemo` cache-consistency invariance) over ALL symbolic
 /// register values, memory cells, flags, functions, and inputs.
@@ -391,7 +391,7 @@ cert_x86_tv_rules_universal : Tree := {go} => {
 		XState.new([rax, z, z, z, z, z, rsi, rdi, z, z, z, z, z, z, z, z], fl, [m0, m1], 0, [], [], false)
 	let full_view := {st} => (XState.regs(st), XState.mem(st), XState.flags(st), XState.halted(st))
 	let memo_step := {hit, cached, fallback} => if (hit) { cached } else { fallback }
-	let ok_reg := why_at(CHECK_DEPTH, TV_PROOF_FUEL,
+	let ok_reg := accepts_at(CHECK_DEPTH, TV_PROOF_FUEL,
 		{alu : Tree} -> {rax : Tree} -> {rdi : Tree} -> {rsi : Tree} ->
 		{m0 : Tree} -> {m1 : Tree} -> {fl : Tree} ->
 			Eq(
@@ -405,7 +405,7 @@ cert_x86_tv_rules_universal : Tree := {go} => {
 				)
 			),
 		{_alu, _rax, _rdi, _rsi, _m0, _m1, _fl} => qed)
-	let ok_fwd := why_at(CHECK_DEPTH, TV_PROOF_FUEL,
+	let ok_fwd := accepts_at(CHECK_DEPTH, TV_PROOF_FUEL,
 		{alu : Tree} -> {rax : Tree} -> {rdi : Tree} -> {rsi : Tree} ->
 		{m0 : Tree} -> {m1 : Tree} -> {fl : Tree} ->
 			Eq(
@@ -413,7 +413,7 @@ cert_x86_tv_rules_universal : Tree := {go} => {
 				full_view(r_fwd_opt(alu, mk_st(rax, rdi, rsi, m0, m1, fl)))
 			),
 		{_alu, _rax, _rdi, _rsi, _m0, _m1, _fl} => qed)
-	let ok_ls := why_at(CHECK_DEPTH, TV_PROOF_FUEL,
+	let ok_ls := accepts_at(CHECK_DEPTH, TV_PROOF_FUEL,
 		{alu : Tree} -> {rax : Tree} -> {rdi : Tree} -> {rsi : Tree} ->
 		{m0 : Tree} -> {m1 : Tree} -> {fl : Tree} ->
 			Eq(
@@ -421,7 +421,7 @@ cert_x86_tv_rules_universal : Tree := {go} => {
 				full_view(r_ls_opt(alu, mk_st(rax, rdi, rsi, m0, m1, fl)))
 			),
 		{_alu, _rax, _rdi, _rsi, _m0, _m1, _fl} => qed)
-	let ok_memo := why_at(CHECK_DEPTH, TV_PROOF_FUEL,
+	let ok_memo := accepts_at(CHECK_DEPTH, TV_PROOF_FUEL,
 		{f : Tree -> Tree} -> {x : Tree} -> {miss_v : Tree} ->
 			Eq((memo_step(true, f(x), miss_v), memo_step(false, miss_v, f(x))), (f(x), f(x))),
 		{_f, _x, _mv} => qed)

@@ -52,7 +52,7 @@ if_prims : {ctag : Tree, p : Tree, otag : Tree, f : Tree} -> Tree :=>
 certify_wasm_bin_if : Tree := {ctag, otag, n, cand, spec} => {
 	let run := Wasm.load(cand)
 	let fuel_n := succs(n)
-	why_at(CHECK_DEPTH, PROOF_FUEL,
+	accepts_at(CHECK_DEPTH, PROOF_FUEL,
 		{p : Tree -> Tree -> Bool} -> {f : Tree -> Tree -> Tree} -> {a : Tree} -> {b : Tree} -> {extra : Tree} ->
 			Eq(Wasm.answer(run(if_prims(ctag, p, otag, f), pair(pair([a, b], []), fuel_n(extra)))), spec(p, f, a, b)),
 		{_p, _f, _a, _b, _extra} => t)
@@ -61,7 +61,7 @@ certify_wasm_bin_if : Tree := {ctag, otag, n, cand, spec} => {
 certify_wasm_prim : Tree := {otag, n, cand, spec} => {
 	let run := Wasm.load(cand)
 	let fuel_n := succs(n)
-	why_at(CHECK_DEPTH, PROOF_FUEL,
+	accepts_at(CHECK_DEPTH, PROOF_FUEL,
 		{f : Tree -> Tree -> Tree} -> {a : Tree} -> {b : Tree} -> {extra : Tree} ->
 			Eq(Wasm.answer(run(cons(pair(otag, f), Wasm.binops), pair(pair([a, b], []), fuel_n(extra)))), spec(f, a, b)),
 		{_f, _a, _b, _extra} => t)
@@ -73,7 +73,7 @@ certify_wt_rule0 : Tree := {lhs, rhs, n} => {
 	let run_l := Wasm.load(lhs)
 	let run_r := Wasm.load(rhs)
 	let fuel_n := succs(n)
-	why_at(CHECK_DEPTH, PROOF_FUEL,
+	accepts_at(CHECK_DEPTH, PROOF_FUEL,
 		{extra : Tree} ->
 			Eq(Wasm.answer(run_l(Wasm.binops, pair(pair([], []), fuel_n(extra)))),
 				Wasm.answer(run_r(Wasm.binops, pair(pair([], []), fuel_n(extra))))),
@@ -84,7 +84,7 @@ certify_wt_rule1 : Tree := {lhs, rhs, n} => {
 	let run_l := Wasm.load(lhs)
 	let run_r := Wasm.load(rhs)
 	let fuel_n := succs(n)
-	why_at(CHECK_DEPTH, PROOF_FUEL,
+	accepts_at(CHECK_DEPTH, PROOF_FUEL,
 		{x : Tree} -> {extra : Tree} ->
 			Eq(Wasm.answer(run_l(Wasm.binops, pair(pair([x], []), fuel_n(extra)))),
 				Wasm.answer(run_r(Wasm.binops, pair(pair([x], []), fuel_n(extra))))),
@@ -95,7 +95,7 @@ certify_wt_rule2 : Tree := {lhs, rhs, n} => {
 	let run_l := Wasm.load(lhs)
 	let run_r := Wasm.load(rhs)
 	let fuel_n := succs(n)
-	why_at(CHECK_DEPTH, PROOF_FUEL,
+	accepts_at(CHECK_DEPTH, PROOF_FUEL,
 		{x : Tree} -> {y : Tree} -> {extra : Tree} ->
 			Eq(Wasm.answer(run_l(Wasm.binops, pair(pair([x, y], []), fuel_n(extra)))),
 				Wasm.answer(run_r(Wasm.binops, pair(pair([x, y], []), fuel_n(extra))))),
@@ -106,7 +106,7 @@ certify_wt_rule3 : Tree := {lhs, rhs, n} => {
 	let run_l := Wasm.load(lhs)
 	let run_r := Wasm.load(rhs)
 	let fuel_n := succs(n)
-	why_at(CHECK_DEPTH, PROOF_FUEL,
+	accepts_at(CHECK_DEPTH, PROOF_FUEL,
 		{x : Tree} -> {y : Tree} -> {z : Tree} -> {extra : Tree} ->
 			Eq(Wasm.answer(run_l(Wasm.binops, pair(pair([x, y, z], []), fuel_n(extra)))),
 				Wasm.answer(run_r(Wasm.binops, pair(pair([x, y, z], []), fuel_n(extra))))),
@@ -117,7 +117,7 @@ certify_wt_rule3 : Tree := {lhs, rhs, n} => {
 certify_wt_spec1 : Tree := {prog, spec, n} => {
 	let run := Wasm.load(prog)
 	let fuel_n := succs(n)
-	why_at(6, 32768,
+	accepts_at(6, 32768,
 		{x : Tree} -> {extra : Tree} ->
 			Eq(Wasm.answer(run(Wasm.binops, pair(pair([x], []), fuel_n(extra)))), pair("Done", spec(x))),
 		{_x, _extra} => t)
@@ -126,7 +126,7 @@ certify_wt_spec1 : Tree := {prog, spec, n} => {
 certify_wt_spec2 : Tree := {prog, spec, n} => {
 	let run := Wasm.load(prog)
 	let fuel_n := succs(n)
-	why_at(CHECK_DEPTH, PROOF_FUEL,
+	accepts_at(CHECK_DEPTH, PROOF_FUEL,
 		{x : Tree} -> {y : Tree} -> {extra : Tree} ->
 			Eq(Wasm.answer(run(Wasm.binops, pair(pair([x, y], []), fuel_n(extra)))), pair("Done", spec(x, y))),
 		{_x, _y, _extra} => t)
@@ -170,7 +170,7 @@ mk_cert_wasm_dist : Tree := {go} => certify_wasm_bin_if("LtU", "Sub", 7, later(g
 mk_cert_wasm_mul_checked : Tree := {go} => {
 	let run := Wasm.load(later(go, Wasm.mul_checked))
 	let fuel_n := succs(16)
-	why_at(CHECK_DEPTH, PROOF_FUEL,
+	accepts_at(CHECK_DEPTH, PROOF_FUEL,
 		{eq : Tree -> Tree -> Bool} -> {mul : Tree -> Tree -> Tree} -> {div : Tree -> Tree -> Tree} ->
 		{a : Tree} -> {b : Tree} -> {extra : Tree} ->
 			Eq(Wasm.answer(run(
@@ -200,7 +200,7 @@ let enc_body_with := {prims} => link(map(WFunc.body(WTFunc.nat_encode_loop).head
 let log2_body_with := {prims} => link(map(WFunc.body(WTFunc.u64_log2_loop).head.snd, decode), prims)
 
 /// Guarded `Nat -> U64` decode step on `succ(tl)`: traps iff `lt(add(w, 1), w)`, else advances to `[tl, add(w, 1)]`
-mk_cert_u64_decode_step : Tree := {go} => why_at(CHECK_DEPTH, 32768,
+mk_cert_u64_decode_step : Tree := {go} => accepts_at(CHECK_DEPTH, 32768,
 	{lt : Tree -> Tree -> Bool} -> {add : Tree -> Tree -> Tree} ->
 	{tl : Tree} -> {w : Tree} -> {ops : Tree} -> {fuel : Tree} ->
 		Eq(exec_seq(dec_body_with(if_prims("LtU", lt, "Add", add)), loop_state([succ(tl), w], ops, s28(fuel))),
@@ -213,28 +213,28 @@ mk_cert_u64_decode_step : Tree := {go} => why_at(CHECK_DEPTH, 32768,
 	later(go, {_lt, _add, _tl, _w, _ops, _fuel} => t))
 
 /// Guarded `Nat -> U64` decode exit on `0` (`leaf`): leaves enclosing block (`Br 1`) in 5 ops
-mk_cert_u64_decode_exit : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
+mk_cert_u64_decode_exit : Tree := {go} => accepts_at(CHECK_DEPTH, PROOF_FUEL,
 	{w : Tree} -> {ops : Tree} -> {fuel : Tree} ->
 		Eq(exec_seq(dec_body_with(Wasm.binops), loop_state([zero, w], ops, s5(fuel))),
 			br_o(1, loop_state([zero, w], s5(ops), fuel))),
 	later(go, {_w, _ops, _fuel} => t))
 
 /// Guarded `Nat -> U64` decode domain guard: any stem `t(x)` traps cleanly in 11 ops
-mk_cert_u64_decode_trap_stem : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
+mk_cert_u64_decode_trap_stem : Tree := {go} => accepts_at(CHECK_DEPTH, PROOF_FUEL,
 	{x : Tree} -> {w : Tree} -> {ops : Tree} -> {fuel : Tree} ->
 		Eq(exec_seq(dec_body_with(Wasm.binops), loop_state([t(x), w], ops, s11(fuel))),
 			stop_o("Trap", loop_state([t(x), w], s11(ops), fuel))),
 	later(go, {_x, _w, _ops, _fuel} => t))
 
 /// Guarded `Nat -> U64` decode domain guard: any fork with stem left child `pair(t(x), y)` traps cleanly in 15 ops
-mk_cert_u64_decode_trap_badfork : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
+mk_cert_u64_decode_trap_badfork : Tree := {go} => accepts_at(CHECK_DEPTH, PROOF_FUEL,
 	{x : Tree} -> {y : Tree} -> {w : Tree} -> {ops : Tree} -> {fuel : Tree} ->
 		Eq(exec_seq(dec_body_with(Wasm.binops), loop_state([pair(t(x), y), w], ops, s15(fuel))),
 			stop_o("Trap", loop_state([pair(t(x), y), w], s15(ops), fuel))),
 	later(go, {_x, _y, _w, _ops, _fuel} => t))
 
 /// Guarded `U64 -> Nat` encode step & exit: exits on `eq(w, 0)`, else wraps `succ(acc)` and decrements `w`
-mk_cert_u64_encode_step : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
+mk_cert_u64_encode_step : Tree := {go} => accepts_at(CHECK_DEPTH, PROOF_FUEL,
 	{eq : Tree -> Tree -> Bool} -> {sub : Tree -> Tree -> Tree} ->
 	{w : Tree} -> {acc : Tree} -> {ops : Tree} -> {fuel : Tree} ->
 		Eq(exec_seq(enc_body_with(if_prims("Eq", eq, "Sub", sub)), loop_state([w, acc], ops, s13(fuel))),
@@ -250,13 +250,13 @@ mk_cert_u64_encode_step : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
 mk_cert_u64_bool_encode : Tree := {go} => {
 	let run := Wasm.load(later(go, WTFunc.u64_to_bool))
 	let fuel_n := succs(6)
-	why_at(CHECK_DEPTH, PROOF_FUEL,
+	accepts_at(CHECK_DEPTH, PROOF_FUEL,
 		{b : Bool} -> {extra : Tree} ->
 			Eq(Wasm.answer(run(Wasm.binops, pair(pair([U64.of_bool(b)], []), fuel_n(extra)))), pair("Done", b)),
 		{_b, _extra} => t)
 }
 /// Guarded `U64` floor-log2 loop step & exit: exits on `lt(w, 2)`, else shifts right by 1 and increments `res`
-mk_cert_u64_log2_step : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
+mk_cert_u64_log2_step : Tree := {go} => accepts_at(CHECK_DEPTH, PROOF_FUEL,
 	{lt : Tree -> Tree -> Bool} -> {shr : Tree -> Tree -> Tree} -> {add : Tree -> Tree -> Tree} ->
 	{w : Tree} -> {res : Tree} -> {ops : Tree} -> {fuel : Tree} ->
 		Eq(exec_seq(
@@ -273,22 +273,22 @@ mk_cert_u64_log2_step : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
 /// and add a succ to local 1
 let peel_body := loop_body_of(WTFunc.nat_add)
 /// local 0 = cons(h, tl) (succ(k) when h = t): 13 ops, then Br 0 restarts the Loop
-mk_cert_peel_step : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
+mk_cert_peel_step : Tree := {go} => accepts_at(CHECK_DEPTH, PROOF_FUEL,
 	{h : Tree} -> {tl : Tree} -> {b : Tree} -> {ops : Tree} -> {fuel : Tree} ->
 		Eq(exec_seq(peel_body, loop_state([cons(h, tl), b], ops, s13(fuel))), br_o(0, loop_state([tl, succ(b)], s13(ops), fuel))),
 	later(go, {_h, _tl, _b, _ops, _fuel} => t))
 /// local 0 = t (0, or []): 5 ops find it, and the Loop is left
-mk_cert_peel_exit : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
+mk_cert_peel_exit : Tree := {go} => accepts_at(CHECK_DEPTH, PROOF_FUEL,
 	{b : Tree} -> {ops : Tree} -> {fuel : Tree} ->
 		Eq(exec_seq(peel_body, loop_state([t, b], ops, s5(fuel))), next_o(loop_state([t, b], s5(ops), fuel))),
 	later(go, {_b, _ops, _fuel} => t))
 /// WTFunc.list_rev's loop: while local 0 is a cons, move its head onto local 1
 let rev_body := loop_body_of(WTFunc.list_rev)
-mk_cert_rev_step : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
+mk_cert_rev_step : Tree := {go} => accepts_at(CHECK_DEPTH, PROOF_FUEL,
 	{h : Tree} -> {tl : Tree} -> {acc : Tree} -> {ops : Tree} -> {fuel : Tree} ->
 		Eq(exec_seq(rev_body, loop_state([cons(h, tl), acc], ops, s14(fuel))), br_o(0, loop_state([tl, cons(h, acc)], s14(ops), fuel))),
 	later(go, {_h, _tl, _acc, _ops, _fuel} => t))
-mk_cert_rev_exit : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
+mk_cert_rev_exit : Tree := {go} => accepts_at(CHECK_DEPTH, PROOF_FUEL,
 	{acc : Tree} -> {ops : Tree} -> {fuel : Tree} ->
 		Eq(exec_seq(rev_body, loop_state([t, acc], ops, s5(fuel))), next_o(loop_state([t, acc], s5(ops), fuel))),
 	later(go, {_acc, _ops, _fuel} => t))
@@ -301,7 +301,7 @@ rec len_acc : {xs : List(Tree), n : Nat} -> Nat :=> if (xs.is_nil) { n } else { 
 /// local 1 once WTFunc.list_rev's list is empty
 rec rev_onto : {xs : List(Tree), acc : List(Tree)} -> List(Tree) :=> if (xs.is_nil) { acc } else { rev_onto(xs.tail, cons(xs.head, acc)) }
 
-// Standalone why_at calls have an empty context. Give them explicit,
+// Standalone accepts_at calls have an empty context. Give them explicit,
 // locally checked signatures without changing any exported runtime tree.
 let proof_nat_add := as(Nat -> Nat -> Nat, Nat.add)
 let proof_length := as(List(Tree) -> Nat, length)
@@ -316,12 +316,12 @@ let T_add_zero_r := {a : Nat} -> Eq(proof_nat_add(a, zero), a)
 
 let rec pf_add_acc := {a, b} =>
 	if (is_zero(a)) { t } else { seq(pf_add_acc(nat_pred(a), succ(b)), as(T_add_succ_r, pf_add_succ_r)(nat_pred(a), b)) }
-mk_cert_add_acc : Tree := {go} => why_at(CHECK_DEPTH, CHECK_FUEL, {a : Nat} -> {b : Nat} -> Eq(proof_add_acc(a, b), proof_nat_add(a, b)), later(go, pf_add_acc))
+mk_cert_add_acc : Tree := {go} => accepts_at(CHECK_DEPTH, CHECK_FUEL, {a : Nat} -> {b : Nat} -> Eq(proof_add_acc(a, b), proof_nat_add(a, b)), later(go, pf_add_acc))
 
 let rec pf_len_acc := {xs, n} =>
 	if (xs.is_nil) { t } else { seq(pf_len_acc(xs.tail, succ(n)), as(T_add_succ_r, pf_add_succ_r)(proof_length(xs.tail), n)) }
 let T_len_acc := {xs : List(Tree)} -> {n : Nat} -> Eq(proof_len_acc(xs, n), proof_nat_add(proof_length(xs), n))
-mk_cert_len_acc : Tree := {go} => why_at(CHECK_DEPTH, CHECK_FUEL, {xs : List(Tree)} -> Eq(proof_len_acc(xs, zero), proof_length(xs)),
+mk_cert_len_acc : Tree := {go} => accepts_at(CHECK_DEPTH, CHECK_FUEL, {xs : List(Tree)} -> Eq(proof_len_acc(xs, zero), proof_length(xs)),
 	later(go, {xs} => seq(as(T_len_acc, pf_len_acc)(xs, zero), as(T_add_zero_r, pf_add_zero_r)(proof_length(xs)))))
 
 let LT := List(Tree)
@@ -388,7 +388,7 @@ certify_wt_fuel_loop : Tree := {body, step_n, exit_n, inv, next_acc, spec} => {
 	let s_step := succs(step_n)
 	let s_exit := succs(exit_n)
 	let run := mk_nat_loop_runner(body, step_n, exit_n, inv)
-	why_at(CHECK_DEPTH, PROOF_FUEL,
+	accepts_at(CHECK_DEPTH, PROOF_FUEL,
 		{n : Nat} -> {acc : Nat} -> {ops : Tree} -> {extra : Tree} ->
 			Eq(
 				run(n, acc, ops, extra),
@@ -437,7 +437,7 @@ certify_wt_list_loop : Tree := {body, step_n, exit_n, inv, next_acc, spec} => {
 	let s_step := succs(step_n)
 	let s_exit := succs(exit_n)
 	let run := mk_list_loop_runner(body, step_n, exit_n, inv)
-	why_at(CHECK_DEPTH, PROOF_FUEL,
+	accepts_at(CHECK_DEPTH, PROOF_FUEL,
 		{xs : LT} -> {acc : LT} -> {ops : Tree} -> {extra : Tree} ->
 			Eq(
 				run(xs, acc, ops, extra),
@@ -474,7 +474,7 @@ let rec pf_peel_full := {a, b, ops, extra} =>
 	if (is_zero(a)) { t }
 	else { pf_peel_full(nat_pred(a), succ(b), s13(ops), extra) }))))
 let T_add_acc := {a : Nat} -> {b : Nat} -> Eq(proof_add_acc(a, b), proof_nat_add(a, b))
-mk_cert_wt_nat_add_full : Tree := {go} => why_at(CHECK_DEPTH, PROOF_FUEL,
+mk_cert_wt_nat_add_full : Tree := {go} => accepts_at(CHECK_DEPTH, PROOF_FUEL,
 	{a : Nat} -> {b : Nat} -> {ops : Tree} -> {extra : Tree} ->
 		Eq(
 			peel_runner(a, b, ops, extra),

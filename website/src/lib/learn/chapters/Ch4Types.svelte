@@ -72,8 +72,11 @@
       <code>Pi</code>, <code>Universe</code>, and <code>W</code> are built with <code>seal</code>
       so they are pairwise disjoint from user predicates. <code>Pi</code>, <code>Universe</code>,
       and <code>W</code> emit three floor effects (<code>TyOp.Forall</code>, <code>TyOp.InUniv</code>,
-      <code>TyOp.InW</code>) — which is why checking a function type goes through
-      <code>why(Nat -&gt; Nat, succ)</code> rather than plain application.
+      <code>TyOp.InW</code>). For example, <code>(Nat -&gt; Nat)(succ)</code> produces
+      a <code>TyOp.Forall</code> request to check every natural input.
+      <code>accepts(Nat -&gt; Nat, succ)</code> searches for a proof and returns
+      <code>true</code> when the kernel verifies it. A <code>false</code> result can also
+      mean the search reached its depth or step limit.
     </li>
   </ul>
   <p>
