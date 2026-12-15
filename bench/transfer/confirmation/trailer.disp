@@ -1,0 +1,12 @@
+open use "../../../lib/surface.disp"
+
+rec stitch : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, stitch(xs.tail, ys)) }
+
+rec gather : {xs : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { [] } else { stitch(gather(xs.tail), [xs.head, 0]) }
+
+rec seal : {xs : List(Nat), out : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { cons(1, out) } else { seal(xs.tail, cons(xs.head, out)) }
+
+trailer : List(Nat) -> List(Nat) := {xs} => seal(gather(xs), [])

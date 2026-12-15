@@ -1,0 +1,71 @@
+// A recipe consists of two prefix terms with holes. o and s bind to
+// binary definitions in a new program, p is the tree constructor.
+// The first term relates a result a and state c. The second proposes
+// an implementation of that term when a is itself a combination o(a,b).
+raw open use raw "../../prelude.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../raw_util.disp"
+raw open use raw "terms.disp"
+
+raw let rec words := {symbols} =>
+	if (symbols.is_nil) { [[]] }
+	else { concat(map(symbols, {v} =>
+		map(words(filter(symbols, {u} => u != v)), {suffix} => [v, ...suffix]))) }
+
+raw let binary := {ops, letters} => {
+	let (a, b, c, _) := letters
+	concat(cross(ops, ops, {f, g} => [[f, g, a, b, c], [f, a, g, b, c]]))
+}
+
+raw let grammar := {operators, heads} => {
+	let contexts := cross(heads, words("ac"), cons)
+	let outputs := concat(map(words("abc"), binary(operators)))
+	cross(contexts, outputs, {c, r} => c ++ r)
+}
+
+// A strong cold prior. Prefer a single operator, preserve the order of
+// the holes and try a right-associated tree before a left-associated one.
+raw let simple := {symbol} => {
+	let c := [symbol, 'a', 'c']
+	map(words("abc"), {v} => c ++ [symbol, v.head, symbol, ...v.tail])
+}
+
+raw let implicit := grammar("op", "op")
+raw let explicit := grammar("osp", "s")
+
+raw let ordered := {all_keys, symbol} => {
+	let front := simple(symbol)
+	front ++ filter(all_keys, {k} => not(raw_mem(front, k)))
+}
+raw let cold_direct := ordered(implicit, 'o')
+raw let cold_fused := ordered(explicit, 's')
+
+raw let node := {ops, symbol, left, right} =>
+	if (symbol == 'p') { Term.fork(left, right) }
+	else {
+		let op := if (symbol == 'o') { ops.fst } else { ops.snd }
+		Term.call(op.fst, if (op.snd == 0) { [left, right] } else { [right, left] })
+	}
+
+raw let rec read := {ops, args, s} => {
+	let (key, rest) := s
+	if (raw_mem("osp", key)) {
+		let (left, next) := read(ops, args, rest)
+		let (right, tail) := read(ops, args, next)
+		pair(node(ops, key, left, right), tail)
+	} else { pair(raw_nth(args, key - 'a'), rest) }
+}
+
+raw impl Schema {
+	space := {ops} => if (ops.fst == ops.snd) { implicit } else { explicit }
+	order := {ops} => if (ops.fst == ops.snd) { cold_direct } else { cold_fused }
+	valid := {ops, text} => raw_len(text) == 8 && raw_mem(Schema.space(ops), text)
+	lift := {ops, recipe, result, state} =>
+		read(ops, [result, Term.empty, state], recipe).fst
+	equation := {ops, recipe} => {
+		let vars := Term.vars(0, 3)
+		let result := node(ops, 'o', Term.var(0), Term.var(1))
+		let lhs := Schema.lift(ops, recipe, result, Term.var(2))
+		pair(lhs, read(ops, vars, recipe.tail.tail.tail).fst)
+	}
+}

@@ -1,0 +1,15 @@
+open use "../../../lib/surface.disp"
+
+rec window : {duration : Nat, next : Tree} -> Tree :=>
+	if (is_zero(duration)) { t(t(t(t), duration), next) }
+	else { t(t(window(nat_pred(duration), t), duration), next) }
+
+rec available : {time : Nat, closed : Tree} -> Tree :=>
+	if (is_zero(time)) { t }
+	else if (is_leaf(closed.fst)) { window(time, available(nat_pred(time), closed.snd)) }
+	else { available(nat_pred(time), closed.snd) }
+
+rec ascending : {times : Tree, extra : Tree} -> Tree :=>
+	if (is_fork(times)) { ascending(times.snd, t(times.fst.snd, extra)) } else { extra }
+
+departures : {time : Nat, closed : Tree, extra : Tree} -> Tree :=> ascending(available(time, closed), extra)

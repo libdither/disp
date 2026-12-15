@@ -1,0 +1,17 @@
+open use "../../../lib/surface.disp"
+open use "alternatives.disp"
+
+rec spaces : {text : Tree} -> Tree :=>
+	if (is_fork(text)) {
+		if (is_leaf(text.fst)) { token_plans(text, spaces(text.snd)) }
+		else { spaces(text.snd) }
+	} else { t }
+
+rec backtrack : {plans : Tree, suffix : Tree} -> Tree :=>
+	if (is_fork(plans)) { backtrack(plans.snd, t(plans.fst.fst, suffix)) } else { suffix }
+
+rec after_space : {rows : Tree} -> Tree :=>
+	if (is_fork(rows)) { t(rows.fst.snd.fst, after_space(rows.snd)) } else { t }
+
+after_breaks : Tree -> Tree := {text} =>
+	after_space(backtrack(spaces(text), t))

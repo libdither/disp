@@ -1,0 +1,115 @@
+// Closed fragment of the compiler's first-order IR. The structural test
+// below licenses substitution even in a strict evaluator.
+raw open use raw "../../prelude.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../raw_util.disp"
+
+raw impl Term {
+	var := {i} => pair("Var", i)
+	empty := pair("Leaf", t)
+	fork := {a, b} => ("Fork", a, b)
+	call := {i, args} => ("Call", i, args)
+	choice := {c, a, b} => ("If", c, a, b)
+	fn := {arity, body} => ("FoFn", pair(arity, 0), body)
+	arity := {fn} => fn.snd.fst.fst
+	body := {fn} => fn.snd.snd
+	rec vars := {i, n} => if (i == n) { [] } else { [Term.var(i), ...Term.vars(i + 1, n)] }
+
+	children := {e} => {
+		let (tag, p) := e
+		if (tag == "Call") { p.snd }
+		else if (tag == "Fork" || tag == "Eq") { [p.fst, p.snd] }
+		else if (tag == "If") { let (c, a, b) := p; [c, a, b] }
+		else if (tag == "IsTag") { [p.snd] }
+		else if (raw_mem(["Fst", "Snd", "Not", "Stem"], tag)) { [p] }
+		else { [] }
+	}
+	rebuild := {e, f} => {
+		let (tag, p) := e
+		if (tag == "Call") { Term.call(p.fst, map(p.snd, f)) }
+		else if (tag == "Fork" || tag == "Eq") { (tag, f(p.fst), f(p.snd)) }
+		else if (tag == "If") { let (c, a, b) := p; Term.choice(f(c), f(a), f(b)) }
+		else if (tag == "IsTag") { (tag, p.fst, f(p.snd)) }
+		else if (raw_mem(["Fst", "Snd", "Not", "Stem"], tag)) { pair(tag, f(p)) }
+		else { e }
+	}
+	rec subst := {args, e} =>
+		if (e.fst == "Var") { raw_nth(args, e.snd) }
+		else { Term.rebuild(e, Term.subst(args)) }
+
+	calls := {i, e} => e.fst == "Call" && e.snd.fst == i
+	/// Read matching binary calls as one call with a conditional argument.
+	/// This view is only used to propose an equation. Proofs retain both branches.
+	rec factor := {e} =>
+		if (e.fst != "If") { e }
+		else {
+			let (test, left, right) := e.snd
+			let a := Term.factor(left)
+			let b := Term.factor(right)
+			let (f, xs) := a.snd
+			let ys := b.snd.snd
+			if (a.fst != "Call" || not(Term.calls(f, b)) || raw_len(xs) != 2 || raw_len(ys) != 2) { e }
+			else if (xs.head == ys.head) { Term.call(f, [xs.head, Term.choice(test, xs.tail.head, ys.tail.head)]) }
+			else if (xs.tail.head == ys.tail.head) { Term.call(f, [Term.choice(test, xs.head, ys.head), xs.tail.head]) }
+			else { e }
+		}
+
+	rec contains := {i, e} =>
+		Term.calls(i, e) || any(Term.children(e), Term.contains(i))
+	rec size := {e} => reduce({c, n} => Term.size(c) + n, 1, Term.children(e))
+
+	// A chain of one or more projections from a known non-leaf is
+	// strictly smaller, including a projection that has reached a leaf.
+	rec smaller := {i, e} =>
+		(e.fst == "Snd" || e.fst == "Fst") && (e.snd == Term.var(i) || Term.smaller(i, e.snd))
+
+	rec helpers := {i, e} => {
+		let direct := if (e.fst == "Call" && e.snd.fst != i) { [e.snd.fst] } else { [] }
+		if (Term.children(e).is_nil) { direct }
+		else { direct ++ concat(map(Term.children(e), Term.helpers(i))) }
+	}
+
+	signatures := {fns, ids} => map(ids, {i} => pair(i, Term.arity(raw_nth(fns, i))))
+
+	/// Only the subject and previously checked, independent definitions may be called.
+	rec valid := {scope, decreasing, e} => {
+		let (self, arity, deps) := scope
+		let (tag, p) := e
+		if (tag == "Var") { nat_lt(p, arity) }
+		else if (tag == "Leaf" || tag == "Const") { true }
+		else {
+			let children := Term.children(e)
+			let admissible :=
+				if (tag != "Call") { not(children.is_nil) }
+				else if (p.fst == self) {
+					is_stem(decreasing) && raw_len(children) == arity &&
+						Term.smaller(decreasing.fst, raw_nth(children, decreasing.fst))
+				} else { raw_mem(deps, pair(p.fst, raw_len(children))) }
+			admissible && all(children, Term.valid(scope, decreasing))
+		}
+	}
+	/// Return the decreasing argument and the two arms in constructor order.
+	rec split := {scope, body, i} => {
+		let (_, arity, _) := scope
+		let (c, yes, no) := body.snd
+		if (body.fst != "If" || nat_le(arity, i)) { t }
+		else {
+			let v := Term.var(i)
+			let empty := c == ("IsTag", 0, v) || c == ("Eq", v, Term.empty) || c == ("Eq", Term.empty, v)
+			let pair_test := c == ("IsTag", 2, v)
+			if (not(empty || pair_test)) { Term.split(scope, body, succ(i)) }
+			else {
+				let base := if (empty) { yes } else { no }
+				let step := if (empty) { no } else { yes }
+				if (Term.valid(scope, t, base) && Term.valid(scope, t(i), step)) {
+					t((i, base, step))
+				} else { t }
+			}
+		}
+	}
+	check := {i, fn, deps} => {
+		let n := Term.arity(fn)
+		if (fn.fst != "FoFn" || is_zero(n) || nat_lt(6, n)) { t }
+		else { Term.split((i, n, deps), Term.body(fn), 0) }
+	}
+}

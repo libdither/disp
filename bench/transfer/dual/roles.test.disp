@@ -1,0 +1,9 @@
+open use "../../../lib/surface.disp"
+open use "trail.disp"
+open use "outlines.disp"
+
+// Both equations fail for a stem, even though the normal inputs are lists.
+test unwind(merge(t(t), t), t) = t(t, t)
+test unwind(t, unwind(t(t), t)) = t
+test names(splice(t, t(t)), t) = t
+test names(t(t), names(t, t)) = t(t, t)

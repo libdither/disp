@@ -1,0 +1,10 @@
+open use "../../../lib/surface.disp"
+open use "../../../lib/list.disp"
+open use "chunks.disp"
+
+rec distance : {events : List(Tree), state : Nat} -> Nat :=>
+	if (events.is_nil) { state }
+	else if (is_leaf(events.head)) { state } else { distance(events.tail, succ(state)) }
+
+until_mapped : {pages : List(Pair(List(Tree), Tree)), seed : Nat} -> Nat :=>
+	distance(concat(left_batches(pages, left_body)), seed)

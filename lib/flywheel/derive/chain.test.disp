@@ -1,0 +1,59 @@
+open use raw "../../prelude.disp"
+open use raw "../../list.disp"
+open use raw "../../raw_util.disp"
+open use raw "terms.disp"
+open use raw "roles.disp"
+open use raw "context.disp"
+open use raw "sites.disp"
+open use raw "kernel.disp"
+open use raw "certificate.disp"
+
+let x := Term.var(0)
+let y := Term.var(1)
+let z := Term.var(2)
+let h := pair("Fst", x)
+let rest := pair("Snd", x)
+let cases := Term.choice(("IsTag", 0, x))
+let cat := Term.fn(2, cases(y, Term.fork(h, Term.call(0, [rest, y]))))
+let chunks := Term.fn(1, cases(Term.empty, Term.call(0, [h, Term.call(1, [rest])])))
+let mark := Term.fn(2, cases(Term.fork(Term.empty, y), Term.fork(h, Term.call(2, [rest, y]))))
+let tally := Term.fn(2, cases(y, Term.call(3, [rest, pair("Stem", y)])))
+let inner := Term.call(2, [Term.call(1, [x]), y])
+let caller := Term.fn(3, Term.call(3, [inner, z]))
+let source := ("FoMod", [cat, chunks, mark, tally, caller], 4)
+
+let before := t(pair(2, 1))
+let after := t(pair(3, 5))
+let derive := {base, slot, key} => {
+	let goal := Sites.project(base, slot)
+	let result := Context.synthesize(goal, Roles.bind(goal).fst, key).fst
+	let job := Certificate.prepare(Derivation.entries(goal, result, key), "full").fst
+	pair((slot, key, result, job), Sites.plug(base, slot, result))
+}
+let stage1 := derive(source, before, "sacoasbc")
+let mid := stage1.snd
+let stage2 := derive(mid, after, "sacsbsac")
+let result := stage2.snd
+let evidence := [stage1.fst, stage2.fst]
+
+test Sites.nested(source) = [before]
+test Sites.nested(mid) = [after]
+test Sites.follow(source, mid, []) = [after]
+test Sites.follow(source, mid, [before]) = [after]
+test Sites.follow(mid, result, []) = []
+test Term.body(raw_nth(result.snd.fst, 4)) = Term.call(6, [x, y, z])
+test Sites.verify(source, [stage1.fst], mid) = true
+test Sites.verify(source, evidence, result) = true
+test Sites.verify(source, evidence, mid) = false
+test Sites.verify(source, [stage2.fst], result) = false
+test Sites.verify(source, raw_rev(evidence), result) = false
+test Sites.verify(mid, [stage1.fst], result) = false
+test Sites.verify(mid, [stage2.fst], source) = false
+
+let twin := Term.fn(3, Term.fork(Term.call(3, [Term.call(1, [x]), z]), Term.body(caller)))
+let mixed := ("FoMod", raw_list_set_at(source.snd.fst, 4, twin), 4)
+let updated := Sites.plug(mixed, before, stage1.fst.snd.snd.fst)
+let other := t(pair(3, 1))
+test Sites.nested(mixed) = [other, before]
+test Sites.follow(mixed, updated, []) = [after]
+test Sites.follow(mixed, updated, [other]) = [other, after]

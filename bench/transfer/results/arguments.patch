@@ -1,0 +1,49 @@
+--- a/bench/transfer/indexing/departures.disp
++++ b/bench/transfer/indexing/departures.disp
+@@ -9,7 +9,7 @@
+ 	else if (is_leaf(closed.fst)) { window(time, available(nat_pred(time), closed.snd)) }
+ 	else { available(nat_pred(time), closed.snd) }
+ 
+-rec ascending : {extra : Tree, times : Tree} -> Tree :=>
+-	if (is_fork(times)) { ascending(t(times.fst.snd, extra), times.snd) } else { extra }
++rec ascending : {times : Tree, extra : Tree} -> Tree :=>
++	if (is_fork(times)) { ascending(times.snd, t(times.fst.snd, extra)) } else { extra }
+ 
+-departures : {time : Nat, closed : Tree, extra : Tree} -> Tree :=> ascending(extra, available(time, closed))
++departures : {time : Nat, closed : Tree, extra : Tree} -> Tree :=> ascending(available(time, closed), extra)
+--- a/bench/transfer/indexing/spine.disp
++++ b/bench/transfer/indexing/spine.disp
+@@ -7,8 +7,8 @@
+ rec left_edge : {node : Tree} -> Tree :=>
+ 	if (is_fork(node)) { branch(node, left_edge(node.fst)) } else { t }
+ 
+-rec upwards : {path : Tree, frames : Tree} -> Tree :=>
+-	if (is_fork(frames)) { upwards(t(frames.fst.fst, path), frames.snd) }
++rec upwards : {frames : Tree, path : Tree} -> Tree :=>
++	if (is_fork(frames)) { upwards(frames.snd, t(frames.fst.fst, path)) }
+ 	else { t(t, path) }
+ 
+-spine : {node : Tree, anchor : Tree} -> Tree :=> upwards(anchor, left_edge(node))
++spine : {node : Tree, anchor : Tree} -> Tree :=> upwards(left_edge(node), anchor)
+--- a/bench/transfer/dual/trail.disp
++++ b/bench/transfer/dual/trail.disp
+@@ -8,15 +8,15 @@
+ 		merge(turn_log(route.snd), t(t(route.snd, route.fst), t))
+ 	} else { t }
+ 
+-rec frame : {tail : Tree, subtree : Tree} -> Tree :=>
+-	if (is_fork(subtree)) { t(t(t(frame(t, subtree.snd), frame(t, subtree.fst)), subtree), tail) }
++rec frame : {subtree : Tree, tail : Tree} -> Tree :=>
++	if (is_fork(subtree)) { t(t(t(frame(subtree.snd, t), frame(subtree.fst, t)), subtree), tail) }
+ 	else { t(t(t, subtree), tail) }
+ 
+ rec ancestors : {node : Tree, steps : Tree} -> Tree :=>
+ 	if (is_fork(node)) {
+ 		if (is_leaf(steps)) { t }
+-		else if (is_leaf(steps.fst)) { frame(ancestors(node.fst, steps.snd), node) }
+-		else { frame(ancestors(node.snd, steps.snd), node) }
++		else if (is_leaf(steps.fst)) { frame(node, ancestors(node.fst, steps.snd)) }
++		else { frame(node, ancestors(node.snd, steps.snd)) }
+ 	} else { t }
+ 
+ rec unwind : {frames : Tree, acc : Tree} -> Tree :=>

@@ -1,0 +1,7 @@
+open use "../../../lib/surface.disp"
+open use "common.disp"
+
+rec debounce : {samples : List(Nat), prior : Nat} -> List(Nat) :=>
+	if (samples.is_nil) { [] }
+	else if (samples.head == prior) { debounce(samples.tail, prior) }
+	else { together(debounce(samples.tail, samples.head), [samples.head]) }

@@ -1,0 +1,10 @@
+open use "../../../lib/surface.disp"
+open use "stem.disp"
+
+rec approved : {jobs : List(Tree), flags : List(Nat)} -> Tree :=>
+	if (jobs.is_nil) { t } else if (flags.is_nil) { t }
+	else if (is_zero(flags.head)) { approved(jobs.tail, flags.tail) }
+	else { then_ticks(jobs.head, approved(jobs.tail, flags.tail)) }
+
+stem_permit : {jobs : List(Tree), mask : List(Nat), ticket : Tree} -> Tree :=>
+	seal_ticks(ticket, approved(jobs, mask))

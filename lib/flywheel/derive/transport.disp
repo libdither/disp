@@ -1,0 +1,95 @@
+// Move work from the changing arguments of a recursion to its result.
+// The recursive definition itself occupies one slot of the grammar.
+// A proved operation law may now be used to prove a new law about it.
+raw open use raw "../../prelude.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../raw_util.disp"
+raw open use raw "terms.disp"
+raw open use raw "grammar.disp"
+raw open use raw "equation.disp"
+raw open use raw "roles.disp"
+
+raw let rec change := {rule, e} => {
+	let m := Equation.match_args(rule, e)
+	if (is_stem(m)) { Term.subst(m.fst, rule.snd) }
+	else { Term.rebuild(e, change(rule)) }
+}
+
+raw let acceptable := {binding, k} => {
+	let (i, ops, _, defs) := binding
+	let rule := Schema.equation(ops, k)
+	let op := ops.fst
+	let body := defs.tail.head.snd
+	let smaller := raw_nth(rule.snd.snd.snd, 1 - op.snd)
+	if (not(Term.calls(op.fst, rule.snd)) || not(Term.calls(i, smaller)) ||
+		raw_nth(smaller.snd.snd, ops.snd.snd) != Term.var(2) ||
+		Roles.retraverses(op, i, rule.snd)) { false }
+	else {
+		let next := change(rule, body)
+		next != body && is_stem(Term.check(i, Term.fn(2, next), [(op.fst, 2)]))
+	}
+}
+
+raw let rec split := {k, n, rev} =>
+	if (is_zero(n)) { pair(raw_rev(rev), k) }
+	else { split(k.tail, nat_pred(n), [k.head, ...rev]) }
+
+raw impl Transport {
+	none := "--------"
+	keys := {binding, hints} => {
+		let (_, ops, _, _) := binding
+		let local := pair(ops.fst, ops.fst)
+		let prior := raw_assoc_lookup(hints, "direct")
+		let primary := filter(Schema.order(ops), acceptable(binding))
+		let cold := [Transport.none, ...Schema.order(local)]
+		let background := if (is_stem(prior) && Schema.valid(local, prior.fst)) {
+			[prior.fst, ...filter(cold, {k} => k != prior.fst)]
+		} else { cold }
+		let candidates := cross(background, primary, {lemma, k} => lemma ++ k)
+		let memo := raw_assoc_lookup(hints, "input")
+		if (is_stem(memo) && raw_mem(candidates, memo.fst)) {
+			[memo.fst, ...filter(candidates, {k} => k != memo.fst)]
+		} else { candidates }
+	}
+
+	valid := {key} => {
+		let (aux, main) := split(key, 8, [])
+		raw_len(key) == 16 && Schema.valid(pair(0, 1), main) &&
+			(aux == Transport.none || Schema.valid(pair(0, 0), aux))
+	}
+
+	rules := {binding, key} => {
+		let (_, ops, _, _) := binding
+		let (aux, main) := split(key, 8, [])
+		let local := pair(ops.fst, ops.fst)
+		let lemma := if (aux == Transport.none) { t } else { t(Schema.equation(local, aux)) }
+		pair(lemma, Schema.equation(ops, main))
+	}
+
+	synthesize := {base, binding, key} => {
+		let (_, fns, entry) := base
+		let (i, _, _, defs) := binding
+		let (_, main) := split(key, 8, [])
+		if (not(Transport.valid(key)) || not(acceptable(binding, main))) { t }
+		else {
+			let (lemma, rule) := Transport.rules(binding, key)
+			let ok := if (is_stem(lemma)) {
+				Equation.proved([defs.head], lemma.fst) && Equation.supported(defs, rule, 2, lemma.fst)
+			} else { Equation.proved(defs, rule) }
+			if (not(ok)) { t }
+			else {
+				let fn := Term.fn(2, change(rule, defs.tail.head.snd))
+				t(("FoMod", raw_list_set_at(fns, i, fn), entry))
+			}
+		}
+	}
+
+	verify := {base, cand, key} => {
+		let hit := Roles.input(base)
+		if (not(is_stem(hit))) { false }
+		else {
+			let r := Transport.synthesize(base, hit.fst, key)
+			is_stem(r) && r.fst == cand
+		}
+	}
+}

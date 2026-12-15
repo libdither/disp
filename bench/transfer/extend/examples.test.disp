@@ -1,0 +1,8 @@
+open use "../../../lib/surface.disp"
+open use "reservation.disp"
+open use "words.disp"
+
+test reservation([]) = 1
+test reservation([2, 0, 3]) = 6
+test words([]) = 5
+test words([2, 0, 3]) = 13

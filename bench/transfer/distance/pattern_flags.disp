@@ -1,0 +1,5 @@
+open use "../../../lib/surface.disp"
+open use "streams.disp"
+
+pattern_flags : {frame : List(Nat), data : List(Nat), tail : List(Nat)} -> List(Nat) :=>
+	positions(tail, interpolate(frame, data))

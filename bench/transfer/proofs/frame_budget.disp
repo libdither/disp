@@ -1,0 +1,9 @@
+open use "../../../lib/surface.disp"
+open use "common.disp"
+
+rec until_gap : {lengths : List(Nat)} -> Nat :=>
+	if (lengths.is_nil) { 0 }
+	else if (is_zero(lengths.head)) { 0 }
+	else { total(lengths.head, until_gap(lengths.tail)) }
+
+frame_budget : List(Nat) -> Nat := {sizes} => with_padding(until_gap(sizes), 0)

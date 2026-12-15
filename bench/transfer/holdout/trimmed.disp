@@ -1,0 +1,15 @@
+open use "../../../lib/surface.disp"
+
+rec spread : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, spread(xs.tail, ys)) }
+
+rec occupied : {node : Tree} -> List(Nat) :=>
+	if (is_fork(node)) {
+		if (is_leaf(node.snd)) { occupied(node.fst) }
+		else { spread(occupied(node.fst), occupied(node.snd)) }
+	} else if (is_stem(node)) { [1] } else { [] }
+
+rec tally : {xs : List(Nat), size : Nat} -> Nat :=>
+	if (xs.is_nil) { size } else { tally(xs.tail, succ(size)) }
+
+trimmed : Tree -> Nat := {node} => tally(occupied(node), 0)

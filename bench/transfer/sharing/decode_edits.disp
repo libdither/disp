@@ -1,0 +1,15 @@
+open use "../../../lib/surface.disp"
+
+rec extend_ops : {a : List(Pair(Nat, Nat)), b : List(Pair(Nat, Nat))} -> List(Pair(Nat, Nat)) :=>
+	if (a.is_nil) { b } else { cons(a.head, extend_ops(a.tail, b)) }
+
+rec undo : {old : List(Nat), changed : List(Nat)} -> List(Pair(Nat, Nat)) :=>
+	if (old.is_nil) { [] } else if (changed.is_nil) { [] }
+	else { extend_ops(undo(old.tail, changed.tail), [pair(changed.head, old.head)]) }
+
+rec decode : {rest : List(Nat), ops : List(Pair(Nat, Nat))} -> List(Nat) :=>
+	if (ops.is_nil) { rest }
+	else { cons(if (is_zero(ops.head.fst)) { ops.head.snd } else { ops.head.fst }, decode(rest, ops.tail)) }
+
+decode_edits : {old : List(Nat), edits : List(Nat), extra : List(Nat)} -> List(Nat) :=>
+	decode(extra, undo(old, edits))

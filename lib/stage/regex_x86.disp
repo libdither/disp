@@ -1,0 +1,170 @@
+// A bit per candidate offset. Intersection sequences the atoms, union
+// combines alternatives. Advance by the full match before looking again.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/emit.disp"
+raw open use raw "../x86/elf64.disp"
+raw open use raw "code.disp"
+raw open use raw "vector.disp"
+raw open use raw "linux.disp"
+raw open use raw "lines.disp"
+raw open use raw "heap.disp"
+
+raw let state := {off} => mem(g15, off)
+raw let alphabet := {alts} => dedup(concat(concat(alts)))
+raw let atoms := {alts} => raw_len(alts.head)
+raw let regular := {alts} => not(is_nil(alts)) && not(is_nil(alts.head)) &&
+	nat_le(atoms(alts), 32) && nat_le(raw_len(alphabet(alts)), 10) &&
+	all(alts, {alt} => raw_len(alt) == atoms(alts) && all(alt, {a} => not(is_nil(a))))
+raw let valid_edit := {e} => {
+	let (fixed, text, pat) := e
+	nat_le(raw_len(text), 32) &&
+		if (fixed) { regular(pat) && nat_le(raw_len(text), 2 * atoms(pat)) }
+		else { nat_le(pat.snd.snd, 1) && nat_le(raw_len(text), 2) }
+}
+
+raw let rec position := {c, chars, n} =>
+	if (chars.head == c) { n } else { position(c, chars.tail, n + 1) }
+raw let rec comparisons := {classes, chars, offset} =>
+	if (is_nil(classes)) { [] }
+	else {
+		let atom := classes.head
+		let compare := {r, c} => pcmpb(r, position(c, chars, 0), mem(si, offset))
+		block([
+			compare(12, atom.head),
+			block(map(atom.tail, {c} => compare(13, c) ++ yor(12, 12, 13))),
+			if (is_zero(offset)) { yload(11, 12) } else { yand(11, 11, 12) },
+			comparisons(classes.tail, chars, offset + 1)
+		])
+	}
+raw let prepare := {chars} =>
+	unroll(raw_len(chars), {i} => lit(ax, raw_nth(chars, i)) ++ dfrom_word(i, ax) ++ splat8(i, i))
+raw let mask := {alts, chars} => block([
+	comparisons(alts.head, chars, 0), yload(10, 11),
+	block(map(alts.tail, {alt} => comparisons(alt, chars, 0) ++ yor(10, 10, 11))),
+	byte_mask(ax, 10)
+])
+
+raw let count := {label, alts, out} => {
+	let chars := alphabet(alts)
+	let length := atoms(alts)
+	let loop := label ++ ".block"
+	let hit := label ++ ".hit"
+	let done := label ++ ".done"
+	block([
+		mark(label), mov(si, state(8)), mov(bx, state(16)), plus(bx, si), sub_i(bx, length - 1),
+		prepare(chars), clear(g8), mark(loop), cmp(si, bx), branch(Cond.AE, done),
+		mask(alts, chars), check(ax), branch(Cond.NE, hit), add_i(si, 32), go(loop),
+		mark(hit), trailing(cx, ax), plus(si, cx), cmp(si, bx), branch(Cond.AE, done),
+		inc(g8), add_i(si, length), go(loop), mark(done), store(state(out), g8), ret
+	])
+}
+
+// Both edit forms consume a span in si..bx and write to a disjoint buffer
+// at di. There are 128 guard bytes for the last vector load or store.
+raw let copy_prefix := block([
+	yload(15, ptr(si)), ystore(ptr(di), 15), trailing(cx, ax), plus(si, cx), plus(di, cx)
+])
+raw let copy_block := yload(15, ptr(si)) ++ ystore(ptr(di), 15) ++ add_i(si, 32) ++ add_i(di, 32)
+raw let tail_copy := mov(cx, bx) ++ minus(cx, si) ++ copy_bytes
+
+raw let replace_fixed := {label, replacement, alts} => {
+	let chars := alphabet(alts)
+	let length := atoms(alts)
+	let loop := label ++ ".replace"
+	let found := label ++ ".found"
+	let tail := label ++ ".tail"
+	block([
+		prepare(chars), lea(g8, before(bx, length - 1)), mark(loop),
+		lea(dx, mem(si, 32)), cmp(dx, bx), branch(Cond.A, label ++ ".last"),
+		mask(alts, chars), check(ax), branch(Cond.NE, found), copy_block, go(loop),
+		mark(label ++ ".last"), cmp(si, g8), branch(Cond.AE, tail),
+		mask(alts, chars), check(ax), branch(Cond.E, tail),
+		mark(found), trailing(cx, ax), lea(dx, cell(si, cx, 0, 0)), cmp(dx, g8), branch(Cond.AE, tail),
+		copy_prefix, add_i(si, length), emit_text(replacement), go(loop), mark(tail), tail_copy
+	])
+}
+
+raw let replace_run := {label, replacement, bounds} => {
+	let (left, right, min) := bounds
+	let loop := label ++ ".open"
+	let close := label ++ ".close"
+	let tail := label ++ ".tail"
+	block([
+		prepare([left, right]), mark(loop), cmp(si, bx), branch(Cond.AE, tail),
+		pcmpb(10, 0, ptr(si)), byte_mask(ax, 10), check(ax), branch(Cond.NE, label ++ ".start"),
+		lea(dx, mem(si, 32)), cmp(dx, bx), branch(Cond.A, tail), copy_block, go(loop),
+		mark(label ++ ".start"), trailing(cx, ax), lea(dx, cell(si, cx, 0, 0)),
+		cmp(dx, bx), branch(Cond.AE, tail), copy_prefix, lea(g8, mem(si, 1)),
+		mark(close), cmp(g8, bx), branch(Cond.AE, tail),
+		pcmpb(11, 1, ptr(g8)), byte_mask(ax, 11), check(ax), branch(Cond.NE, label ++ ".end"),
+		add_i(g8, 32), go(close), mark(label ++ ".end"),
+		trailing(cx, ax), plus(g8, cx), cmp(g8, bx), branch(Cond.AE, tail),
+		if (min == 0) { [] } else { block([
+			lea(dx, mem(si, 1)), cmp(dx, g8), branch(Cond.NE, label ++ ".nonempty"),
+			emit_char(left), inc(si), go(loop), mark(label ++ ".nonempty")
+		]) },
+		lea(si, mem(g8, 1)), emit_text(replacement), go(loop), mark(tail), tail_copy
+	])
+}
+
+raw let rec edit_chain := {edits, i} =>
+	if (is_nil(edits)) { [] }
+	else {
+		let (fixed, text, pattern) := edits.head
+		let label := "edit" ++ raw_nat_to_str(i)
+		block([
+			mov(di, g10), if (fixed) { replace_fixed(label, text, pattern) } else { replace_run(label, text, pattern) },
+			mov(si, g10), mov(bx, di), mov(g10, g11), mov(g11, si), edit_chain(edits.tail, i + 1)
+		])
+	}
+
+raw let buffer_factor := {edits} =>
+	reduce({e, n} => if (e.fst && nat_lt(atoms(e.snd.snd), raw_len(e.snd.fst))) { n * 2 } else { n }, 1, edits)
+raw let substitutions := {edits} => block([
+	mark("substitutions"), mov(si, state(16)), mul_by(si, si, buffer_factor(edits)),
+	add_i(si, 128), plus(si, si), heap_open, right(si, 1), mov(g10, bp), lea(g11, cell(bp, si, 0, 0)),
+	mov(si, state(8)), mov(bx, state(16)), plus(bx, si), edit_chain(edits, 0),
+	minus(bx, si), store(state(24), bx), heap_close, ret
+])
+
+raw let dispatch := {n} => block([
+	mark("jobs"), mark("job"), cmp_i(g13, n + 1), branch(Cond.AE, "jobs.done"),
+	check(g13), branch(Cond.NE, "search"), invoke("substitutions"), go("next"),
+	mark("search"), unroll(n, {i} => {
+		let label := "query" ++ raw_nat_to_str(i)
+		block([
+			cmp_i(g13, i + 1), branch(Cond.NE, label ++ ".skip"),
+			invoke(label), go("next"), mark(label ++ ".skip")
+		])
+	}), mark("next"), plus(g13, g14), go("job"), mark("jobs.done"), ret
+])
+
+raw let results := {patterns} => block([
+	lea(bp, state(512)), mov(di, bp), unroll(raw_len(patterns), {i} => block([
+		addr(si, "pattern" ++ raw_nat_to_str(i)), lit(cx, raw_len(raw_nth(patterns, i).fst)), copy_bytes,
+		emit_char(32), mov(ax, state(32 + 8 * i)), decimal, emit_char(10)
+	])),
+	emit_char(10), block(map([0, 16, 24], {off} => mov(ax, state(off)) ++ decimal ++ emit_char(10))),
+	flush(bp)
+])
+
+raw lower_regex := {width, patterns, edits} =>
+	if (nat_lt(32, raw_len(patterns)) || not(all(patterns, {p} => nat_le(raw_len(p.fst), 64) && regular(p.snd))) ||
+		not(all(edits, valid_edit)) || nat_lt(16, buffer_factor(edits))) {
+		pair("stage.error", "unsupported expression or excessive edit expansion")
+	} else {
+		let n := raw_len(patterns)
+		linux(stdin_arg, block([
+			read_all, store(state(0), dx), store(state(8), si), lea(g12, cell(si, dx, 0, 0)),
+			strip_headers, minus(di, state(8)), store(state(16), di), parallel(n + 1, "jobs"), results(patterns)
+		]), [
+			dispatch(n), substitutions(edits), unroll(n, {i} => {
+				let p := raw_nth(patterns, i)
+				count("query" ++ raw_nat_to_str(i), p.snd, 32 + i * 8) ++ pool("pattern" ++ raw_nat_to_str(i), p.fst)
+			}), team_proc, collect_lines(width, false), read_proc, map_proc, digits_proc
+		])
+	}

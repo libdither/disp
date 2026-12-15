@@ -1,0 +1,29 @@
+open use "../../../lib/surface.disp"
+
+rec mark : {labels : Tree, next : Tree} -> Tree :=>
+	if (is_fork(labels)) { t(t(labels.fst, next), mark(labels.snd, next)) } else { t(t, next) }
+
+rec entries : {rows : Tree} -> Tree :=>
+	if (is_fork(rows)) { mark(rows.fst, entries(rows.snd)) } else { t }
+
+rec append_end : {items : Tree, end : Tree} -> Tree :=>
+	if (is_fork(items)) { t(items.fst, append_end(items.snd, end)) } else { t(t(t), end) }
+
+rec point : {xs : Tree, tail : Tree} -> Tree :=>
+	if (is_fork(xs)) { t(t(point(xs.snd, t), xs), tail) } else { t(t(t, xs), tail) }
+
+rec starts : {rows : Tree} -> Tree :=>
+	if (is_fork(rows)) { point(rows, starts(rows.snd)) } else { t }
+
+rec keys : {points : Tree, end : Tree} -> Tree :=>
+	if (is_fork(points)) { t(points.fst.snd, keys(points.snd, end)) } else { t(t, end) }
+
+rec inspect : {refs : Tree} -> Tree :=>
+	if (is_fork(refs)) { t(is_leaf(refs.fst.fst), inspect(refs.snd)) } else { t }
+
+rec summary : {values : Tree} -> Tree :=>
+	if (is_fork(values)) { t(t(values.fst.fst, is_fork(values.fst.snd)), summary(values.snd)) }
+	else { t }
+
+offsets : {rows : Tree} -> Tree :=>
+	t(summary(append_end(entries(rows), t)), inspect(keys(starts(rows), t)))

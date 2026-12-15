@@ -1,0 +1,107 @@
+// Two independent four-wide vectors per output byte. Interleaving both
+// orbits hides multiply latency. Keep the rounding points of complex squares.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/emit.disp"
+raw open use raw "../x86/elf64.disp"
+raw open use raw "code.disp"
+raw open use raw "vector.disp"
+raw open use raw "linux.disp"
+
+raw let step := {op} =>
+	if (op == 1) {
+		block([
+			ymul(8, 4, 4), ymul(9, 5, 5), ymul(10, 6, 6), ymul(11, 7, 7),
+			ymul(6, 4, 6), ymul(7, 5, 7), ysub(4, 8, 10), ysub(5, 9, 11),
+			yadd(6, 6, 6), yadd(7, 7, 7)
+		])
+	} else if (op == 2) {
+		block([yadd(4, 4, 0), yadd(5, 5, 1), yadd(6, 6, 2), yadd(7, 7, 2)])
+	} else { block([yzero(8), ysub(6, 8, 6), ysub(7, 8, 7)]) }
+
+raw let alive := block([
+	ymul(8, 4, 4), ymul(9, 5, 5), ymul(10, 6, 6), ymul(11, 7, 7),
+	yadd(8, 8, 10), yadd(9, 9, 11), ycmp(8, 8, 3, 2), ycmp(9, 9, 3, 2),
+	ymask(ax, 8), ymask(dx, 9), left(ax, 4), bit_or(ax, dx)
+])
+
+raw let general := {steps, update} => block([
+	yzero(4), yzero(5), yzero(6), yzero(7), lit(cx, steps), lit(g10, 255),
+	mark("orbit"), update, alive, bit_and(g10, ax), branch(Cond.E, "orbit.end"),
+	dec(cx), branch(Cond.NE, "orbit"), mark("orbit.end"), mov(ax, g10)
+])
+
+// For z²+c and radius two the exterior is forward invariant. Check escape
+// once per group and skip bytes entirely inside the cardioid or period-2 disk.
+raw let rec groups := {n, count} =>
+	if (nat_lt(n, 5)) { pair(count, n) } else { groups(n - 5, count + 1) }
+
+raw let interior := {x, dest} => block([
+	ysub(4, x, 14), ymul(5, 4, 4), yadd(5, 5, 12), yadd(4, 4, 5), ymul(4, 4, 5),
+	ycmp(4, 4, 13, 2), yadd(5, x, 15), ymul(5, 5, 5), yadd(5, 5, 12),
+	ycmp(5, 5, 11, 2), yor(dest, 4, 5)
+])
+raw let quadratic := {steps, update} => {
+	let (count, rest) := groups(steps - 1, 0)
+	block([
+		broadcast(11, mem(g15, 80)), interior(0, 8), interior(1, 9), yand(8, 8, 9),
+		ymask(ax, 8), cmp_i(ax, 15), branch(Cond.NE, "orbit.begin"), lit(ax, 255), go("orbit.end"),
+		mark("orbit.begin"), pd(40, 4, 0, 0), pd(40, 5, 0, 1), pd(40, 6, 0, 2), pd(40, 7, 0, 2),
+		copies(rest, update), alive, branch(Cond.E, "orbit.end"),
+		lit(cx, count), mark("orbit"), copies(5, update), alive, branch(Cond.E, "orbit.end"),
+		dec(cx), branch(Cond.NE, "orbit"), mark("orbit.end")
+	])
+}
+
+raw let raster := {steps, radius, ops} => {
+	let update := block(map(ops, step))
+	let fast := ops == [1, 2] && real(radius) == real("2") && nat_le(6, steps) && nat_le(steps, 100)
+	block([
+		mark("raster"), mov(g12, ptr(g15)), mov(g8, mem(g15, 16)), mov(g9, mem(g15, 8)),
+		yconst(3, ax, radius), ymul(3, 3, 3), yconst(14, ax, "0.25"), yconst(15, ax, "1"),
+		mark("raster.row"), lit(bx, 1), fetch_add(mem(g15, 64), bx), cmp(bx, g12),
+		branch(Cond.AE, "raster.done"), dfrom_int(2, bx), dmul(2, 2, mem(g15, 32)),
+		dadd(2, 2, mem(g15, 40)), broadcast(2, 2), ymul(12, 2, 2), ymul(13, 12, 14),
+		broadcast(4, mem(g15, 88)), ysub(13, 13, 4),
+		imul(bx, g9), mov(di, mem(g15, 24)), plus(di, bx), mov(si, g8), clear(bp),
+		mark("raster.byte"), yload(0, ptr(si)), yload(1, mem(si, 32)),
+		if (fast) { quadratic(steps, update) } else { general(steps, update) },
+		store8(cell(di, bp, 0, 0), ax), inc(bp), add_i(si, 64), cmp(bp, g9),
+		branch(Cond.B, "raster.byte"), bit_and(ax, mem(g15, 56)),
+		lea(dx, cell(di, bp, 0, 0)), store8(before(dx, 1), ax), go("raster.row"),
+		mark("raster.done"), ret
+	])
+}
+
+raw let coordinates := {origin, bottom, width} => block([
+	store(ptr(g15), g12), lea(bx, mem(g12, 7)), right(bx, 3), store(mem(g15, 8), bx),
+	mov(cx, g12), negate(cx), and_i(cx, 7), lit(ax, 255), shift_cl(4, ax), store(mem(g15, 56), ax),
+	mov(si, bx), left(si, 6), allocate, store(mem(g15, 16), ax), mov(di, ax),
+	real_const(0, ax, width), dfrom_int(1, g12), ddiv(0, 0, 1), dstore(mem(g15, 32), 0),
+	real_const(1, ax, bottom), dstore(mem(g15, 40), 1), real_const(1, ax, origin),
+	real_const(3, ax, "0.062499999"), dstore(mem(g15, 80), 3),
+	real_const(3, ax, "0.000000001"), dstore(mem(g15, 88), 3),
+	clear(cx), mov(bp, bx), left(bp, 3), mark("coordinates"),
+	dfrom_int(2, cx), dmul(2, 2, 0), dadd(2, 2, 1), mov(dx, cx), xor_i(dx, 3),
+	dstore(cell(di, dx, 3, 0), 2), inc(cx), cmp(cx, bp), branch(Cond.B, "coordinates"),
+	mov(si, bx), imul(si, g12), store(mem(g15, 48), si), allocate, store(mem(g15, 24), ax)
+])
+raw let pbm := block([
+	lea(di, mem(g15, 128)), emit_text("P4"), emit_char(10), mov(ax, g12), decimal,
+	emit_char(32), mov(ax, g12), decimal, emit_char(10), lea(si, mem(g15, 128)), flush(si),
+	mov(si, mem(g15, 24)), mov(dx, mem(g15, 48)), write_out
+])
+raw lower_bitmap := {view, orbit} => {
+	let (steps, radius, ops) := orbit
+	if (is_zero(steps) || is_nil(ops) || not(all(ops, {op} => raw_mem([1, 2, 3], op)))) {
+		pair("stage.error", "invalid orbit")
+	} else {
+		let (origin, bottom, width) := view
+		linux(count_arg(1, "1000000"),
+			block([coordinates(origin, bottom, width), parallel(16, "raster"), pbm]),
+			[raster(steps, radius, ops), map_proc, team_proc, digits_proc])
+	}
+}

@@ -1,0 +1,13 @@
+open use "../../../lib/surface.disp"
+
+rec lineage : {step : Tree, more : Tree} -> Tree :=>
+	if (is_leaf(step)) { t(t(t, step), more) }
+	else { t(t(lineage(step.fst, t), step), more) }
+
+rec archive_rows : {xs : Tree} -> Tree :=>
+	if (is_fork(xs)) { lineage(xs.fst, archive_rows(xs.snd)) } else { t }
+
+rec origins : {rows : Tree, acc : Tree} -> Tree :=>
+	if (is_fork(rows)) { origins(rows.snd, t(rows.fst.fst.fst.snd, acc)) } else { acc }
+
+traceback : Tree -> Tree := {requests} => origins(archive_rows(requests), t)

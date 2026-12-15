@@ -1,0 +1,10 @@
+open use "../../../lib/surface.disp"
+
+rec extend : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, extend(xs.tail, ys)) }
+
+rec endpoints : {xs : List(Nat), out : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { out }
+	else { endpoints(xs.tail, extend(out, [xs.head, succ(xs.head)])) }
+
+ranges : List(Nat) -> List(Nat) := {xs} => endpoints(xs, [0])

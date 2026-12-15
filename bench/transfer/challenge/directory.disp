@@ -1,0 +1,14 @@
+open use "../../../lib/surface.disp"
+
+rec join_parts : {prefix : List(Nat), suffix : List(Nat)} -> List(Nat) :=>
+	if (prefix.is_nil) { suffix } else { cons(prefix.head, join_parts(prefix.tail, suffix)) }
+
+rec qualified : {root : Nat, sep : Nat, parts : List(List(Nat))} -> List(Nat) :=>
+	if (parts.is_nil) { [root] }
+	else { join_parts(parts.head, cons(sep, qualified(root, sep, parts.tail))) }
+
+rec close_path : {end : List(Nat), path : List(Nat)} -> List(Nat) :=>
+	if (path.is_nil) { cons(0, end) } else { cons(path.head, close_path(end, path.tail)) }
+
+directory : {pieces : List(List(Nat)), root_id : Nat, delim : Nat, rest : List(Nat)} -> List(Nat) :=>
+	close_path(rest, qualified(root_id, delim, pieces))

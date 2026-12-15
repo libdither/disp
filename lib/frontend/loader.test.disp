@@ -49,12 +49,15 @@ let cfg := mk_front_config(false, [], false, [], [])
 let source := front_start_source(cfg, "let hidden : Nat := t
 unrelated : Nat := t
 worker : Nat := t
-wrapper : Nat := worker")
+wrapper : Nat := worker
+through_private : Nat := hidden")
 let env := cons(pair("Nat", Nat), configured(elab_settings))
 let batch := front_run_local(fs_set(source.snd, 0, env)).snd
 let refs := fs_checked(batch.snd)
 test st_lookup(refs, pair("hidden", t)) = t
 test st_lookup(refs, pair("wrapper", t)) = t(pair(t, [3, 2]))
+test st_lookup(refs, pair("through_private", t)) = t(pair(t, [4, 0]))
+test st_lookup(fs_exports_rev(batch.snd), "hidden") = t
 let worker_cert := cli_verify_batch(batch.fst, batch.snd).snd
 let field := pair("wrapper", t)
 let art := mk_mod_art_typed([field], [], [], [], [], [], [], [], [], [pair(field, pair(worker_cert, [3, 2]))])

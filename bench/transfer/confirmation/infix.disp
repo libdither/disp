@@ -1,0 +1,13 @@
+open use "../../../lib/surface.disp"
+
+rec through : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, through(xs.tail, ys)) }
+
+rec expression : {node : Tree} -> List(Nat) :=>
+	if (is_fork(node)) { through(expression(node.fst), cons(2, expression(node.snd))) }
+	else if (is_stem(node)) { [1] } else { [0] }
+
+rec push : {xs : List(Nat), stack : Tree} -> Tree :=>
+	if (xs.is_nil) { stack } else { push(xs.tail, t(stack, xs.head)) }
+
+infix : Tree -> Tree := {node} => push(expression(node), t)
