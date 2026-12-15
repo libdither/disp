@@ -1,0 +1,105 @@
+// A small decision tree over structural facts. Each split separates
+// the most pairs of training examples with different winning equations.
+// Only the path needed for this prediction is built.
+raw open use raw "../../prelude.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../raw_util.disp"
+raw open use raw "terms.disp"
+
+raw let rec contains := {tag, e} =>
+	e.fst == tag || any(Term.children(e), contains(tag))
+
+raw let arms := {op, body} => {
+	let (guard, yes, no) := body.snd
+	let pair_test := guard == ("IsTag", 2, Term.var(op.snd))
+	if (pair_test) { (true, no, yes) } else { (false, yes, no) }
+}
+
+// The argument other than the decreasing one flows only through
+// recursive calls. This is a prediction feature, never evidence.
+raw let rec passes_state := {op, e} => {
+	let state := 1 - op.snd
+	if (Term.calls(op.fst, e)) {
+		raw_nth(e.snd.snd, state) == Term.var(state) &&
+			passes_state(op, raw_nth(e.snd.snd, op.snd))
+	} else { e != Term.var(state) && all(Term.children(e), passes_state(op)) }
+}
+
+raw let profile := {op, producer, post, body} => {
+	let (_, _, recursive) := arms(op, producer)
+	let (pair_test, base, branch) := arms(post, body)
+	let step := Term.factor(branch)
+	let bits := [
+		Term.contains(op.fst, recursive) && passes_state(op, recursive),
+		Term.calls(post.fst, step),
+		base == Term.var(1 - post.snd),
+		step.fst == "Fork",
+		contains("If", step),
+		contains("Fst", step),
+		contains("Eq", step),
+		pair_test,
+		post.snd == 0
+	]
+	cons('f', map(bits, {v} => if (v) { '1' } else { '0' }))
+}
+
+raw let is_profile := {s} =>
+	((s.head == 'c' && raw_len(s.tail) == 8) || (s.head == 'f' && raw_len(s.tail) == 9)) &&
+		all(s.tail, {b} => b == '0' || b == '1')
+
+raw let bit := {i, row} => raw_nth(row.fst, i)
+raw let rec score := {i, rows, n} =>
+	if (rows.is_nil) { n }
+	else {
+		let r := rows.head
+		let split := filter(rows.tail, {other} => r.snd != other.snd && bit(i, r) != bit(i, other))
+		score(i, rows.tail, n + raw_len(split))
+	}
+
+raw let rec best := {rows, i, choice, high} =>
+	if (i == raw_len(rows.head.fst)) { choice }
+	else {
+		let n := score(i, rows, 0)
+		if (nat_lt(high, n)) { best(rows, succ(i), i, n) }
+		else { best(rows, succ(i), choice, high) }
+	}
+
+raw let rec predict := {s, rows} =>
+	if (rows.is_nil) { t }
+	else if (all(rows.tail, {r} => r.snd == rows.head.snd)) { t(rows.head.snd) }
+	else {
+		let i := best(rows, 1, 0, 0)
+		if (is_zero(i)) { t }
+		else { predict(s, filter(rows, {r} => bit(i, r) == raw_nth(s, i))) }
+	}
+
+raw impl Selector {
+	feature := {binding} => {
+		let (_, ops, _, defs) := binding
+		if (ops.fst == ops.snd) { "direct" }
+		else { profile(ops.fst, raw_assoc_lookup(defs, ops.fst.fst).fst, ops.snd, raw_assoc_lookup(defs, ops.snd.fst).fst) }
+	}
+
+	valid := {s} => is_profile(s) || raw_mem(["direct", "nested", "tail", "input", "-"], s)
+
+	/// An unresolved conflict gives no hint. Old ledgers remain readable.
+	select := {s, examples} => {
+		let labeled := filter(examples, {r} => is_profile(r.fst))
+		if (not(is_profile(s))) { raw_assoc_lookup(examples, s) }
+		else {
+			// Older ledgers have no observation of the producer's data flow.
+			let old := filter(labeled, {r} => r.fst.head == 'c')
+			let joint := filter(labeled, {r} => r.fst.head == 'f')
+			let consumer := if (s.head == 'c') { s } else { cons('c', s.tail.tail) }
+			if (s.head == 'f' && not(joint.is_nil) &&
+				(old.is_nil || any(joint, {r} => r.fst.tail.head == s.tail.head))) { predict(s, joint) }
+			else if (not(old.is_nil)) { predict(consumer, old) }
+			else { raw_assoc_lookup(examples, if (consumer.tail.head == '1') { "tail" } else { "nested" }) }
+		}
+	}
+
+	/// Use the measurements on different validation programs as a gate.
+	/// Validation examples do not become training features.
+	approved := {trained, validated} => filter(trained, {r} =>
+		any(validated, {v} => r.snd == v.snd && (r.fst == v.fst || (is_profile(r.fst) && is_profile(v.fst)))))
+}

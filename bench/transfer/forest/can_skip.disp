@@ -1,0 +1,14 @@
+open use "../../../lib/surface.disp"
+open use "alternatives.disp"
+
+rec departures : {left : Nat} -> Tree :=>
+	if (is_zero(left)) { t } else { routes(left, departures(nat_pred(left))) }
+
+rec decisions : {trips : Tree, result : Tree} -> Tree :=>
+	if (is_fork(trips)) { decisions(trips.snd, t(trips.fst.fst.fst, result)) }
+	else { result }
+
+rec more : {moves : Tree} -> Tree :=>
+	if (is_fork(moves)) { t(is_fork(moves.fst.fst.snd), more(moves.snd)) } else { t }
+
+can_skip : Nat -> Tree := {distance} => more(decisions(departures(distance), t))

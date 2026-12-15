@@ -1,0 +1,30 @@
+open use "../../../lib/surface.disp"
+
+rec merge : {steps : Tree, start : Tree} -> Tree :=>
+	if (is_leaf(steps)) { start } else { t(steps.fst, merge(steps.snd, start)) }
+
+rec turn_log : {route : Tree} -> Tree :=>
+	if (is_fork(route)) {
+		merge(turn_log(route.snd), t(t(route.snd, route.fst), t))
+	} else { t }
+
+rec frame : {subtree : Tree, tail : Tree} -> Tree :=>
+	if (is_fork(subtree)) { t(t(t(frame(subtree.snd, t), frame(subtree.fst, t)), subtree), tail) }
+	else { t(t(t, subtree), tail) }
+
+rec ancestors : {node : Tree, steps : Tree} -> Tree :=>
+	if (is_fork(node)) {
+		if (is_leaf(steps)) { t }
+		else if (is_leaf(steps.fst)) { frame(node, ancestors(node.fst, steps.snd)) }
+		else { frame(node, ancestors(node.snd, steps.snd)) }
+	} else { t }
+
+rec unwind : {frames : Tree, acc : Tree} -> Tree :=>
+	if (is_fork(frames)) { unwind(frames.snd, t(frames.fst.snd, acc)) } else { acc }
+
+rec shapes : {xs : Tree} -> Tree :=>
+	if (is_fork(xs)) { t(t(is_fork(xs.fst.fst), is_fork(xs.fst.snd)), shapes(xs.snd)) }
+	else { t }
+
+trail : {tree : Tree, route : Tree} -> Tree :=>
+	t(shapes(unwind(ancestors(tree, route), t)), unwind(turn_log(route), t))

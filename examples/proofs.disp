@@ -3,16 +3,19 @@ open use "../std.disp"
 // A statement about every Nat is a dependent Pi into Eq. Checking it mints
 // a symbolic unknown `Val.VSym` and replays an effect-tree proof in `core/kernel.disp`:
 n_eq_n : {n : Nat} -> Eq(n, n) :=> qed
-test why({n : Nat} -> Eq(n, n), n_eq_n) = true
+test accepts({n : Nat} -> Eq(n, n), n_eq_n) = true
 
 // A false statement is rejected — the symbolic ends have distinct shapes:
-test why({n : Nat} -> Eq(n, succ(n)), {_n} => qed) = false
+test accepts({n : Nat} -> Eq(n, succ(n)), {_n} => qed) = false
+
+// Give the standalone checker the type of the addition used in the proof.
+let plus := as(Nat -> Nat -> Nat, Nat.add)
 
 // Induction is structural recursion on a strictly smaller sub-tree:
-rec add_zero_r : {n : Nat} -> Eq(Nat.add(n, 0), n) :=>
+rec add_zero_r : {n : Nat} -> Eq(plus(n, 0), n) :=>
 	if (is_zero(n)) { qed } else { add_zero_r(nat_pred(n)) }
-test why({n : Nat} -> Eq(Nat.add(n, 0), n), add_zero_r) = true
+test accepts({n : Nat} -> Eq(plus(n, 0), n), add_zero_r) = true
 
 // Opacity barrier: polymorphic code over `{A : Type}` cannot inspect `x`'s tree shape:
-test why({A : Type} -> A -> A, {_A, x} => x) = true
-test why({A : Type} -> A -> Bool, {_A, x} => is_fork(x)) = false
+test accepts({A : Type} -> A -> A, {_A, x} => x) = true
+test accepts({A : Type} -> A -> Bool, {_A, x} => is_fork(x)) = false

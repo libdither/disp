@@ -1,0 +1,9 @@
+open use "../../../lib/surface.disp"
+open use "score.disp"
+
+rec offbeat : {notes : List(Tree), odd : Bool} -> Bool :=>
+	if (notes.is_nil) { odd }
+	else { offbeat(notes.tail, if (is_stem(notes.head)) { not(odd) } else { odd }) }
+
+accents : {phrase : List(Tree), cues : List(Tree), ending : List(Tree), repeats : List(Tree)} -> Bool :=>
+	offbeat(encore(coda(play(phrase, cues), ending), repeats), false)

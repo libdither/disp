@@ -1,0 +1,9 @@
+open use "../../../lib/surface.disp"
+open use "producers.disp"
+
+rec tally_votes : {pairs : List(Pair(Nat, Nat)), score : Pair(Nat, Nat)} -> Pair(Nat, Nat) :=>
+	if (pairs.is_nil) { score }
+	else { tally_votes(pairs.tail, if (pairs.head.fst == pairs.head.snd) { pair(succ(score.fst), score.snd) } else { pair(score.fst, succ(score.snd)) }) }
+
+agreement_inner : {votes_a : List(Nat), votes_b : List(Nat)} -> Pair(Nat, Nat) :=>
+	tally_votes(votes(votes_a, votes_b), pair(0, 0))

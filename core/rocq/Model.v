@@ -692,7 +692,9 @@ Inductive LayerSat (rho : list Tree) (n : nat) : Tree -> Prop :=
   | LSSigSnd {k2 fam arg t2 TF ta : Tree} :
       Den rho k2 t2 -> Den rho fam TF -> Den rho arg ta ->
       (forall B, EvalsTo TF ta B -> BUp n B t2) ->
-      LayerSat rho n (TFork N15 (TFork k2 (TFork fam arg))).
+      LayerSat rho n (TFork N15 (TFork k2 (TFork fam arg)))
+  (* Opaque to every core operation. *)
+  | LSForeign (tag data : Tree) : LayerSat rho n (TFork (TStem tag) data).
 
 Inductive ListSat (rho : list Tree) : nat -> Tree -> Prop :=
   | LSNil {n : nat} : ListSat rho n TLeaf
@@ -719,10 +721,14 @@ Proof.
   exists TLeaf, TLeaf, TLeaf, TLeaf, TLeaf. reflexivity.
 Qed.
 
+Definition pushSubst (env l : Tree) :=
+  TFork (pair_fst_m env) (TFork (TFork l (pair_fst_m (pair_snd_m env))) (pair_snd_m (pair_snd_m env))).
+
 Lemma envSat_push_subst {rho : list Tree} {n : nat} {env l : Tree}
   (h : EnvSat rho n env) (hl : LayerSat rho n l) :
-  EnvSat rho n (TFork (pair_fst_m env) (TFork (TFork l (pair_fst_m (pair_snd_m env))) (pair_snd_m (pair_snd_m env)))).
+  EnvSat rho n (pushSubst env l).
 Proof.
+  unfold pushSubst.
   destruct h as [[s [m [p [e [f ->]]]]] hS hM hP hEq hF].
   cbn [pair_fst_m pair_snd_m triT] in *.
   constructor; [exists (TFork l s), m, p, e, f; reflexivity | exact (LSCons rho hl hS) | exact hM | exact hP | exact hEq | exact hF].
@@ -738,13 +744,17 @@ Proof.
   constructor; [exists s, (TFork l m), p, e, f; reflexivity | exact hS | exact (LSCons rho hl hM) | exact hP | exact hEq | exact hF].
 Qed.
 
-Lemma envSat_push_pred {rho : list Tree} {n : nat} {env l : Tree}
-  (h : EnvSat rho n env) (hl : LayerSat rho n l) :
-  EnvSat rho n (TFork (pair_fst_m env) (TFork (pair_fst_m (pair_snd_m env))
+Definition pushPred (env l : Tree) :=
+  TFork (pair_fst_m env) (TFork (pair_fst_m (pair_snd_m env))
     (TFork (pair_fst_m (pair_snd_m (pair_snd_m env)))
       (TFork (TFork l (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m env)))))
-        (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env)))))))).
+        (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env))))))).
+
+Lemma envSat_push_pred {rho : list Tree} {n : nat} {env l : Tree}
+  (h : EnvSat rho n env) (hl : LayerSat rho n l) :
+  EnvSat rho n (pushPred env l).
 Proof.
+  unfold pushPred.
   destruct h as [[s [m [p [e [f ->]]]]] hS hM hP hEq hF].
   cbn [pair_fst_m pair_snd_m triT] in *.
   constructor; [exists s, m, (TFork l p), e, f; reflexivity | exact hS | exact hM | exact (LSCons rho hl hP) | exact hEq | exact hF].
@@ -763,14 +773,18 @@ Proof.
   constructor; [exists s, m, p, (TFork l e), f; reflexivity | exact hS | exact hM | exact hP | exact (LSCons rho hl hEq) | exact hF].
 Qed.
 
-Lemma envSat_push_facts {rho : list Tree} {n : nat} {env l : Tree}
-  (h : EnvSat rho n env) (hl : LayerSat rho n l) :
-  EnvSat rho n (TFork (pair_fst_m env) (TFork (pair_fst_m (pair_snd_m env))
+Definition pushFact (env l : Tree) :=
+  TFork (pair_fst_m env) (TFork (pair_fst_m (pair_snd_m env))
     (TFork (pair_fst_m (pair_snd_m (pair_snd_m env)))
       (TFork (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m env))))
         (TFork (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env)))))
-          (TFork l (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env))))))))))).
+          (TFork l (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env)))))))))).
+
+Lemma envSat_push_facts {rho : list Tree} {n : nat} {env l : Tree}
+  (h : EnvSat rho n env) (hl : LayerSat rho n l) :
+  EnvSat rho n (pushFact env l).
 Proof.
+  unfold pushFact.
   destruct h as [[s [m [p [e [f ->]]]]] hS hM hP hEq hF].
   cbn [pair_fst_m pair_snd_m triT] in *.
   constructor; [exists s, m, p, e, (TFork l f); reflexivity | exact hS | exact hM | exact hP | exact hEq | exact (LSCons rho hl hF)].
@@ -794,6 +808,7 @@ Proof.
   - exact (LSWRec _ _ H (den_ext he H0) (den_ext he H1) (den_ext he H2) (symAt_ext he H3) (den_ext he H4) H5).
   - exact (LSWF _ _ (symAt_ext he H) (symAt_ext he H0) (den_ext he H1) (den_ext he H2) (den_ext he H3) H4 H5 H6).
   - exact (LSSigSnd _ _ (den_ext he H) (den_ext he H0) (den_ext he H1) H2).
+  - exact (LSForeign _ _ _ _).
 Qed.
 
 Lemma listSat_ext {rho rho' : list Tree} (he : Ext rho rho') {n : nat} {xs : Tree}
@@ -842,6 +857,7 @@ Proof.
       (fun TB1 hTB1 b hb => H5 TB1 hTB1 b (BLo_le m n hmn _ _ hb))
       (fun TB1 hTB1 b y hb hy => WUp_mono _ _ _ _ (BLo_le m n hmn) (BUp_le m n hmn) _ _ _ (H6 TB1 hTB1 b y (BLo_le m n hmn _ _ hb) hy))).
   - exact (LSSigSnd _ _ H H0 H1 (fun B hB => BUp_le m n hmn _ _ (H2 B hB))).
+  - exact (LSForeign _ _ _ _).
 Qed.
 
 Lemma listSat_le {rho : list Tree} {m n : nat} (hmn : m <= n) {xs : Tree}
@@ -1011,31 +1027,20 @@ Qed.
 Lemma has_eq_sat {rho : list Tree} {n : nat} {xs : Tree} (h : ListSat rho n xs) :
   forall {a b : Tree}, env_has_eq_m xs a b = TLeaf -> exists t, Den rho a t /\ Den rho b t.
 Proof.
-  induction h as [| m l e0 hl _ IH | m k c p0 B tc tp TB e0 hnk hc hp hB hstep _ IH];
-    intros a b E; [discriminate E | | exact (IH _ _ E)].
-  simpl in E.
-  sel_hyp E h1 h2; [| exact (IH _ _ h2)].
-  destruct (and_inv h1) as [_ htag].
-  destruct (layer_inv2 hl (tree_eq_inv _ _ htag)) as [a0 [b0 [t [-> [ha hb]]]]].
-  simpl in h2.
-  sel_hyp h2 hm hr; [| exact (IH _ _ hr)].
-  destruct (or_inv hm) as [h3 | h3]; destruct (and_inv h3) as [h4 h5];
-    apply tree_eq_inv in h4; apply tree_eq_inv in h5; subst; exists t; split; assumption.
+  intros a b E. destruct (or_inv E) as [e | e];
+    destruct (has_pair_sat h e ltac:(discriminate)) as [l [hl [ht [hk1 hk2]]]];
+    destruct (layer_inv2 hl ht) as [a0 [b0 [t [-> [ha hb]]]]];
+    simpl in hk1, hk2; subst a0 b0.
+  all: exists t; split; assumption.
 Qed.
 
 Lemma has_neq_sat {rho : list Tree} {n : nat} {xs : Tree} (h : ListSat rho n xs) :
   forall {a b : Tree}, env_has_neq_m xs a b = TLeaf -> exists ta tb, Den rho a ta /\ Den rho b tb /\ ta <> tb.
 Proof.
-  induction h as [| m l e0 hl _ IH | m k c p0 B tc tp TB e0 hnk hc hp hB hstep _ IH];
-    intros a b E; [discriminate E | | exact (IH _ _ E)].
-  simpl in E.
-  sel_hyp E h1 h2; [| exact (IH _ _ h2)].
-  destruct (and_inv h1) as [_ htag].
-  destruct (layer_inv10 hl (tree_eq_inv _ _ htag)) as [a0 [b0 [ta [tb [-> [ha [hb hne]]]]]]].
-  simpl in h2.
-  sel_hyp h2 hm hr; [| exact (IH _ _ hr)].
-  destruct (or_inv hm) as [h3 | h3]; destruct (and_inv h3) as [h4 h5];
-    apply tree_eq_inv in h4; apply tree_eq_inv in h5; subst.
+  intros a b E. destruct (or_inv E) as [e | e];
+    destruct (has_pair_sat h e ltac:(discriminate)) as [l [hl [ht [hk1 hk2]]]];
+    destruct (layer_inv10 hl ht) as [a0 [b0 [ta [tb [-> [ha [hb hne]]]]]]];
+    simpl in hk1, hk2; subst a0 b0.
   - exists ta, tb. repeat split; assumption.
   - exists tb, ta. repeat split; [assumption | assumption | intro eq; exact (hne (eq_sym eq))].
 Qed.
@@ -1103,50 +1108,36 @@ Qed.
 (* Resolution, equality, subterm tests, and `b_assume`              *)
 (* ================================================================ *)
 
-Lemma resolve_body {rho : list Tree} {n : nat} {s : Tree} (hS : ListSat rho n s)
-  (R : Tree -> Tree) (hR : forall {v t : Tree}, Den rho v t -> Den rho (R v) t)
-  {v t : Tree} (h : Den rho v t) :
-  Den rho (selT (is_leaf_m s) v (selT (v_is_sym_m v)
-    (selT (is_stem_m (env_lookup_tagged_m s N1 (pair_snd_m v)))
-      (R (pair_fst_m (env_lookup_tagged_m s N1 (pair_snd_m v)))) v) v)) t.
+Lemma resolve_sound {rho : list Tree} {n : nat} {env : Tree} (hS : ListSat rho n env) :
+  forall {v t : Tree}, Den rho v t -> Den rho (resolve_head_m env v) t.
 Proof.
-  sel_goal hsf; [exact h |].
-  sel_goal hs; [| exact h].
-  sel_goal hl; [| exact h].
-  destruct (v_is_sym_inv hs) as [u ->].
-  destruct (is_stem_inv hl) as [v' hv'].
-  destruct (lookup_tagged_sat hS hv' ltac:(discriminate)) as [l [hlay [ht [hk hp]]]].
-  destruct (layer_inv1 hlay ht) as [u0 [v0 [t' [-> [hu hd]]]]].
-  simpl in hk, hp. subst u0 v0.
-  pose proof (den_sym_inv h) as hu'. rewrite hu in hu'. injection hu' as <-.
-  rewrite hv'. exact (hR _ _ hd).
-Qed.
-
-Lemma resolve_sound {rho : list Tree} {n : nat} {s : Tree} (hS : ListSat rho n s) :
-  forall fuel {v t : Tree}, Den rho v t -> Den rho (resolve_head_m fuel s v) t.
-Proof.
-  induction fuel as [| xs IH | xl _ xr IH]; intros v t h;
-    [exact h | exact (resolve_body hS _ IH h) | exact (resolve_body hS _ IH h)].
+  induction hS; intros v t h; [exact h | | ]; cbn [resolve_head_m]; sel_goal hs; try exact h; try exact (IHhS _ _ h).
+  sel_goal he; [| exact (IHhS _ _ h)].
+  destruct (and_inv he) as [ht hk].
+  destruct (layer_inv1 H (tree_eq_inv _ _ ht)) as [u [w [a [-> [hu hw]]]]].
+  pose proof (IHhS _ _ h) as hv. rewrite (tree_eq_inv _ _ hk) in hv.
+  pose proof (den_sym_inv hv) as hu'. cbn [pair_fst_m pair_snd_m triT] in hu'.
+  rewrite hu in hu'. injection hu' as <-. exact (IHhS _ _ hw).
 Qed.
 
 Lemma resolve_env_sound {rho : list Tree} {n : nat} {env : Tree} (hE : EnvSat rho n env) :
-  forall fuel {v t : Tree}, Den rho v t -> Den rho (resolve_head_m fuel (pair_fst_m (pair_snd_m env)) v) t.
-Proof. exact (resolve_sound (es_subst _ _ _ hE)). Qed.
+  forall {v t : Tree}, Den rho v t -> Den rho (resolve_head_m (pair_fst_m (pair_snd_m env)) v) t.
+Proof. intros v t h. exact (resolve_sound (es_subst _ _ _ hE) h). Qed.
 
-Lemma deep_body {rho : list Tree} (RH D : Tree -> Tree)
-  (hRH : forall {v t : Tree}, Den rho v t -> Den rho (RH v) t)
+Lemma deep_body {rho : list Tree} (D R : Tree -> Tree)
+  (hR : forall {v t : Tree}, Den rho v t -> Den rho (R v) t)
   (hD : forall {v t : Tree}, Den rho v t -> Den rho (D v) t)
   {v t : Tree} (h : Den rho v t) :
-  Den rho (selT (is_fork_m (RH v))
-    (selT (tree_eq_m (pair_fst_m (RH v)) TLeaf) (v_stem_m (D (pair_snd_m (RH v))))
-      (selT (tree_eq_m (pair_fst_m (RH v)) N1)
-        (v_fork_m (D (pair_fst_m (pair_snd_m (RH v)))) (D (pair_snd_m (pair_snd_m (RH v)))))
-        (selT (tree_eq_m (pair_fst_m (RH v)) N3)
-          (TFork N3 (TFork (D (pair_fst_m (pair_snd_m (RH v)))) (D (pair_snd_m (pair_snd_m (RH v))))))
-          (RH v))))
-    (RH v)) t.
+  Den rho (selT (is_fork_m v)
+    (selT (tree_eq_m (pair_fst_m v) TLeaf) (v_stem_m (D (pair_snd_m v)))
+      (selT (tree_eq_m (pair_fst_m v) N1)
+        (v_fork_m (D (pair_fst_m (pair_snd_m v))) (R (pair_snd_m (pair_snd_m v))))
+        (selT (tree_eq_m (pair_fst_m v) N3)
+          (TFork N3 (TFork (D (pair_fst_m (pair_snd_m v))) (R (pair_snd_m (pair_snd_m v)))))
+          v)))
+    v) t.
 Proof.
-  pose proof (hRH _ _ h) as hr. generalize dependent (RH v). intros r hr.
+  rename h into hr.
   sel_goal hfk; [| exact hr].
   destruct (is_fork_inv hfk) as [tg [pl ->]]. simpl.
   sel_goal h0.
@@ -1154,26 +1145,39 @@ Proof.
     exact (den_v_stem (hD _ _ hc)).
   - sel_goal h1.
     + apply tree_eq_inv in h1. subst tg. destruct (den_forkv_inv hr) as [l [r' [a [b [-> [-> [hl hr']]]]]]].
-      exact (den_v_fork (hD _ _ hl) (hD _ _ hr')).
+      exact (den_v_fork (hD _ _ hl) (hR _ _ hr')).
     + sel_goal h3; [| exact hr].
       apply tree_eq_inv in h3. subst tg. destruct (den_call_inv hr) as [a [b [ta [tb [-> [ha [hb hev]]]]]]].
-      exact (DCall _ (hD _ _ ha) (hD _ _ hb) hev).
+      exact (DCall _ (hD _ _ ha) (hR _ _ hb) hev).
 Qed.
 
-Lemma deep_sound {rho : list Tree} {n : nat} {s : Tree} (hS : ListSat rho n s) :
-  forall fuel {v t : Tree}, Den rho v t -> Den rho (deep_resolve_m fuel s v) t.
+Lemma subst_val_sound {rho : list Tree} {u a rhs : Tree} (hu : symAt rho u = Some a) (hr : Den rho rhs a) :
+  forall shape (v t : Tree), Den rho v t -> Den rho (subst_val_m shape u rhs v) t.
 Proof.
-  induction fuel as [| xs IH | xl _ xr IH]; intros v t h;
-    [exact h | exact (deep_body _ _ (fun _ _ => resolve_sound hS (TStem xs)) (fun _ _ => IH _ _) h)
-             | exact (deep_body _ _ (fun _ _ => resolve_sound hS (TFork xl xr)) (fun _ _ => IH _ _) h)].
+  assert (hit : forall v t, Den rho v t -> tree_eq_m v (TFork N2 u) = TLeaf -> Den rho rhs t).
+  { intros v t hv he. apply tree_eq_inv in he. subst v. pose proof (den_sym_inv hv) as e.
+    rewrite hu in e. injection e as <-. exact hr. }
+  induction shape as [| c IH | l IL r IR]; intros v t h; cbn [subst_val_m]; sel_goal he; try exact (hit _ _ h he); try exact h.
+  - exact (deep_body (subst_val_m c u rhs) (subst_val_m c u rhs) IH IH h).
+  - exact (deep_body (subst_val_m l u rhs) (subst_val_m r u rhs) IR IL h).
 Qed.
 
-Lemma subterm_body {rho : list Tree} (S : Tree -> Tree -> Tree)
+Lemma deep_sound {rho : list Tree} {n : nat} {env : Tree} (hS : ListSat rho n env) :
+  forall {v t : Tree}, Den rho v t -> Den rho (deep_resolve_m env v) t.
+Proof.
+  induction hS; intros v t h; cbn [deep_resolve_m]; sel_goal hs; try exact h; try exact (IHhS _ _ h).
+  sel_goal he; [| exact (IHhS _ _ h)].
+  destruct (layer_inv1 H (tree_eq_inv _ _ he)) as [u [w [a [-> [hu hw]]]]].
+  exact (subst_val_sound hu hw _ _ _ (IHhS _ _ h)).
+Qed.
+
+Lemma subterm_body {rho : list Tree} (S R : Tree -> Tree -> Tree)
+  (hR : forall {a b ta tb : Tree}, Den rho a ta -> Den rho b tb -> R a b = TLeaf -> Sub ta tb)
   (hS : forall {a b ta tb : Tree}, Den rho a ta -> Den rho b tb -> S a b = TLeaf -> Sub ta tb)
   {a b ta tb : Tree} (ha : Den rho a ta) (hb : Den rho b tb)
   (h : selT (tree_eq_m a b) TLeaf
     (selT (v_is_stem_m b) (S a (v_child_m b))
-      (selT (v_is_fork_m b) (selT (S a (v_left_m b)) TLeaf (S a (v_right_m b))) (TStem TLeaf))) = TLeaf) :
+      (selT (v_is_fork_m b) (selT (S a (v_left_m b)) TLeaf (R a (v_right_m b))) (TStem TLeaf))) = TLeaf) :
   Sub ta tb.
 Proof.
   sel_hyp h hc hr.
@@ -1182,24 +1186,24 @@ Proof.
     + destruct (v_is_stem_sound hc2 hb) as [c [-> hc']]. exact (SStem (hS _ _ _ _ ha hc' hr2)).
     + sel_hyp hr2 hc3 hr3; [| discriminate hr3].
       destruct (v_is_fork_sound hc3 hb) as [x [y [-> [hx hy]]]].
-      destruct (or_inv hr3) as [h1 | h2]; [exact (SForkL (hS _ _ _ _ ha hx h1)) | exact (SForkR (hS _ _ _ _ ha hy h2))].
+      destruct (or_inv hr3) as [h1 | h2]; [exact (SForkL (hS _ _ _ _ ha hx h1)) | exact (SForkR (hR _ _ _ _ ha hy h2))].
 Qed.
 
 Lemma subterm_sound {rho : list Tree} :
   forall fuel {a b ta tb : Tree}, Den rho a ta -> Den rho b tb ->
-    v_subterm_eq_m fuel a b = TLeaf -> Sub ta tb.
+    subterm_go_m fuel a b = TLeaf -> Sub ta tb.
 Proof.
-  induction fuel as [| xs IH | xl _ xr IH]; intros a b ta tb ha hb h.
+  induction fuel as [| xs IH | xl IL xr IH]; intros a b ta tb ha hb h.
   - sel_hyp h hc hr; [| discriminate hr]. apply tree_eq_inv in hc. subst b. rewrite (den_det ha hb). exact (SRefl _).
-  - exact (subterm_body _ IH ha hb h).
-  - exact (subterm_body _ IH ha hb h).
+  - exact (subterm_body _ _ IH IH ha hb h).
+  - exact (subterm_body _ _ IH IL ha hb h).
 Qed.
 
-Lemma strict_subterm_sound {rho : list Tree} {fuel a b ta tb : Tree}
+Lemma strict_subterm_sound {rho : list Tree} {a b ta tb : Tree}
   (ha : Den rho a ta) (hb : Den rho b tb)
-  (h : v_strict_subterm_m fuel a b = TLeaf) : StrictSub ta tb.
+  (h : v_strict_subterm_m a b = TLeaf) : StrictSub ta tb.
 Proof.
-  unfold v_strict_subterm_m in h. sel_hyp h hc hr; [discriminate hr |].
+  unfold v_strict_subterm_m in h. rename h into hr.
   sel_hyp hr hc2 hr2.
   - destruct (v_is_stem_sound hc2 hb) as [c [-> hc']]. left. exists c. split; [reflexivity | exact (subterm_sound _ ha hc' hr2)].
   - sel_hyp hr2 hc3 hr3; [| discriminate hr3].
@@ -1208,7 +1212,7 @@ Proof.
     destruct (or_inv hr3) as [h1 | h2]; [left; exact (subterm_sound _ ha hx h1) | right; exact (subterm_sound _ ha hy h2)].
 Qed.
 
-Definition checkBody (eqs : Tree) (C : Tree -> Tree -> Tree) (a b : Tree) : Tree :=
+Definition checkBody (eqs : Tree) (C R : Tree -> Tree -> Tree) (a b : Tree) : Tree :=
   selT (tree_eq_m a b) TLeaf
   (selT (selT (is_stem_m a) (is_stem_m b) (TStem TLeaf)) N1
   (selT (env_has_eq_m eqs a b) TLeaf
@@ -1220,17 +1224,19 @@ Definition checkBody (eqs : Tree) (C : Tree -> Tree -> Tree) (a b : Tree) : Tree
   (selT (selT (v_is_stem_m a) (v_is_stem_m b) (TStem TLeaf)) (C (v_child_m a) (v_child_m b))
   (selT (selT (v_is_fork_m a) (v_is_fork_m b) (TStem TLeaf))
     (selT (tree_eq_m (C (v_left_m a) (v_left_m b)) N1) N1
-    (selT (tree_eq_m (C (v_right_m a) (v_right_m b)) N1) N1
+    (selT (tree_eq_m (R (v_right_m a) (v_right_m b)) N1) N1
     (selT (selT (tree_eq_m (C (v_left_m a) (v_left_m b)) TLeaf)
-        (tree_eq_m (C (v_right_m a) (v_right_m b)) TLeaf) (TStem TLeaf)) TLeaf N2)))
+        (tree_eq_m (R (v_right_m a) (v_right_m b)) TLeaf) (TStem TLeaf)) TLeaf N2)))
     N2))))))))).
 
 Lemma check_body {rho : list Tree} {n : nat} {eqs : Tree} (hEqs : ListSat rho n eqs)
-  (C : Tree -> Tree -> Tree)
+  (C R : Tree -> Tree -> Tree)
+  (hR : forall {a b ta tb : Tree}, Den rho a ta -> Den rho b tb ->
+    (R a b = TLeaf -> ta = tb) /\ (R a b = N1 -> ta <> tb))
   (hC : forall {a b ta tb : Tree}, Den rho a ta -> Den rho b tb ->
     (C a b = TLeaf -> ta = tb) /\ (C a b = N1 -> ta <> tb))
   {a b ta tb : Tree} (ha : Den rho a ta) (hb : Den rho b tb) :
-  (checkBody eqs C a b = TLeaf -> ta = tb) /\ (checkBody eqs C a b = N1 -> ta <> tb).
+  (checkBody eqs C R a b = TLeaf -> ta = tb) /\ (checkBody eqs C R a b = N1 -> ta <> tb).
 Proof.
   assert (yes : ta = tb -> (TLeaf = TLeaf -> ta = tb) /\ (TLeaf = N1 -> ta <> tb))
     by (intro e; split; [intros _; exact e | discriminate]).
@@ -1263,7 +1269,7 @@ Proof.
   destruct (and_inv h9) as [hf1 hf2].
   destruct (v_is_fork_sound hf1 ha) as [la [ra [-> [hla hra]]]].
   destruct (v_is_fork_sound hf2 hb) as [lb [rb [-> [hlb hrb]]]].
-  destruct (hC _ _ _ _ hla hlb) as [hl1 hl2]. destruct (hC _ _ _ _ hra hrb) as [hr1 hr2].
+  destruct (hC _ _ _ _ hla hlb) as [hl1 hl2]. destruct (hR _ _ _ _ hra hrb) as [hr1 hr2].
   sel_goal h10. { apply no. intro E. injection E as E1 _. exact (hl2 (tree_eq_inv _ _ h10) E1). }
   sel_goal h11. { apply no. intro E. injection E as _ E2. exact (hr2 (tree_eq_inv _ _ h11) E2). }
   sel_goal h12; [| exact unk].
@@ -1271,53 +1277,69 @@ Proof.
   apply yes. f_equal; [exact (hl1 (tree_eq_inv _ _ he1)) | exact (hr1 (tree_eq_inv _ _ he2))].
 Qed.
 
-Lemma check_eq_sound {rho : list Tree} {n : nat} {env : Tree} (hE : EnvSat rho n env) :
-  forall fuel {a b ta tb : Tree}, Den rho a ta -> Den rho b tb ->
-    (check_eq_go_m fuel env a b = TLeaf -> ta = tb) /\
-    (check_eq_go_m fuel env a b = N1 -> ta <> tb).
+Lemma compare_sound {rho : list Tree} {n : nat} {env : Tree} (hE : ListSat rho n env) :
+  forall shape {a b ta tb : Tree}, Den rho a ta -> Den rho b tb ->
+    (compare_val_m shape env a b = TLeaf -> ta = tb) /\ (compare_val_m shape env a b = N1 -> ta <> tb).
 Proof.
-  induction fuel as [| xs IH | xl _ xr IH]; intros a b ta tb ha hb.
-  - split; discriminate.
-  - exact (check_body (es_eqs _ _ _ hE) _ IH (resolve_env_sound hE _ ha) (resolve_env_sound hE _ hb)).
-  - exact (check_body (es_eqs _ _ _ hE) _ IH (resolve_env_sound hE _ ha) (resolve_env_sound hE _ hb)).
+  induction shape as [| c IH | l IL r IR]; intros a b ta tb ha hb.
+  - pose proof (check_body hE (fun _ _ => N2) (fun _ _ => N2)
+      ltac:(intros; split; discriminate) ltac:(intros; split; discriminate) ha hb) as hc.
+    unfold checkBody in hc.
+    assert (same : forall c, selT c N2 N2 = N2) by (intros []; reflexivity).
+    cbn [compare_val_m selT tree_eq_m] in *.
+    repeat rewrite same in hc. repeat rewrite same. exact hc.
+  - exact (check_body hE (compare_val_m c env) (compare_val_m c env) IH IH ha hb).
+  - exact (check_body hE (compare_val_m l env) (compare_val_m r env) IR IL ha hb).
 Qed.
 
-Lemma assume_eq_pair_sound {rho : list Tree} {M : nat} {fl env a0 b0 t : Tree}
+Lemma check_eq_sound {rho : list Tree} {n : nat} {env : Tree} (hE : EnvSat rho n env)
+  {a b ta tb : Tree} (ha : Den rho a ta) (hb : Den rho b tb) :
+    (check_eq_go_m env a b = TLeaf -> ta = tb) /\ (check_eq_go_m env a b = N1 -> ta <> tb).
+Proof.
+  unfold check_eq_go_m. sel_goal he.
+  - apply tree_eq_inv in he. subst b. split; [intros; exact (den_det ha hb) | discriminate].
+  - sel_goal hc; [| exact (compare_sound (es_eqs _ _ _ hE) _ (deep_sound (es_subst _ _ _ hE) ha) (deep_sound (es_subst _ _ _ hE) hb))].
+    destruct (and_inv hc) as [ha' hb']. destruct (is_stem_inv ha') as [x ->]. destruct (is_stem_inv hb') as [y ->].
+    pose proof (den_conc_inv ha) as ->. pose proof (den_conc_inv hb) as ->.
+    split; [discriminate | intros _ e; subst y; exact (he (tree_eq_refl _))].
+Qed.
+
+Lemma assume_eq_pair_sound {rho : list Tree} {M : nat} {env a0 b0 t : Tree}
   (hE : EnvSat rho M env) (hda : Den rho a0 t) (hdb : Den rho b0 t) :
-  EnvSat rho M (assume_eq_pair_m fl env a0 b0).
+  EnvSat rho M (assume_eq_pair_m env a0 b0).
 Proof.
   unfold assume_eq_pair_m.
-  pose proof (resolve_env_sound hE fl hda) as hda'.
-  pose proof (resolve_env_sound hE fl hdb) as hdb'.
-  generalize dependent (resolve_head_m fl (pair_fst_m (pair_snd_m env)) a0). intros ra hda'.
-  generalize dependent (resolve_head_m fl (pair_fst_m (pair_snd_m env)) b0). intros rb hdb'.
+  pose proof (deep_sound (es_subst _ _ _ hE) hda) as hda'.
+  pose proof (deep_sound (es_subst _ _ _ hE) hdb) as hdb'.
+  generalize dependent (deep_resolve_m (pair_fst_m (pair_snd_m env)) a0). intros ra hda'.
+  generalize dependent (deep_resolve_m (pair_fst_m (pair_snd_m env)) b0). intros rb hdb'.
   sel_goal hne.
-  - exfalso. exact (proj2 (check_eq_sound hE _ hda' hdb') (tree_eq_inv _ _ hne) eq_refl).
+  - exfalso. exact (proj2 (check_eq_sound hE hda' hdb') (tree_eq_inv _ _ hne) eq_refl).
   - sel_goal heq; [exact hE |].
     sel_goal ha.
     + sel_goal hsub; [| exact (envSat_push_eqs hE (LSEq _ _ hda' hdb'))].
       destruct (v_is_sym_inv ha) as [ua ->].
-      exact (envSat_push_eqs (envSat_push_subst hE (LSSubst _ _ (den_sym_inv hda') hdb')) (LSEq _ _ hda' hdb')).
+      exact (envSat_push_subst (envSat_push_eqs hE (LSEq _ _ hda' hdb')) (LSSubst _ _ (den_sym_inv hda') hdb')).
     + sel_goal hb; [| exact (envSat_push_eqs hE (LSEq _ _ hda' hdb'))].
       sel_goal hsub; [| exact (envSat_push_eqs hE (LSEq _ _ hda' hdb'))].
       destruct (v_is_sym_inv hb) as [ub ->].
-      exact (envSat_push_eqs (envSat_push_subst hE (LSSubst _ _ (den_sym_inv hdb') hda')) (LSEq _ _ hda' hdb')).
+      exact (envSat_push_subst (envSat_push_eqs hE (LSEq _ _ hda' hdb')) (LSSubst _ _ (den_sym_inv hdb') hda')).
 Qed.
 
 Lemma env_lookup_memo_sound {rho : list Tree} {n0 n : nat} {full_env : Tree}
   (hFull : EnvSat rho n0 full_env) :
-  forall {cur : Tree} (hC : ListSat rho n cur) {fl f x tf tx u : Tree},
+  forall {cur : Tree} (hC : ListSat rho n cur) {f x tf tx u : Tree},
     Den rho f tf -> Den rho x tx ->
-    env_lookup_memo_m cur fl full_env f x = TStem u ->
+    env_lookup_memo_m cur full_env f x = TStem u ->
     exists tu, symAt rho u = Some tu /\ EvalsTo tf tx tu.
 Proof.
   intros cur hC.
   induction hC as [| n1 l e0 hl _ IH | n1 k c p B tc tp TB e0 hnk hc hp hB hstep _ IH];
-    intros fl f x tf tx u hf hx hlu; [discriminate hlu | |].
+    intros f x tf tx u hf hx hlu; [discriminate hlu | |].
   - cbn [env_lookup_memo_m] in hlu.
-    sel_hyp hlu h9 h1; [| exact (IH fl f x tf tx u hf hx h1)].
+    sel_hyp hlu h9 h1; [| exact (IH f x tf tx u hf hx h1)].
     destruct (and_inv h9) as [_ htag].
-    sel_hyp h1 hfx hres; [| exact (IH fl f x tf tx u hf hx hres)].
+    sel_hyp h1 hfx hres; [| exact (IH f x tf tx u hf hx hres)].
     destruct (layer_inv9 hl (tree_eq_inv _ _ htag)) as [f0 [x0 [u0 [tf0 [tx0 [tu0 [-> [hf0 [hx0 [hu0 hev]]]]]]]]]].
     simpl in hfx, hres. injection hres as <-.
     assert (efx : tf0 = tf /\ tx0 = tx).
@@ -1325,13 +1347,13 @@ Proof.
       - destruct (or_inv hf_ok) as [hfe | hfc].
         + apply tree_eq_inv in hfe; subst f0; exact (den_det hf0 hf).
         + destruct (and_inv hfc) as [_ hfc'].
-          exact (proj1 (check_eq_sound hFull fl hf0 hf) (tree_eq_inv _ _ hfc')).
+          exact (proj1 (check_eq_sound hFull hf0 hf) (tree_eq_inv _ _ hfc')).
       - destruct (or_inv hx_ok) as [hxe | hxc].
         + apply tree_eq_inv in hxe; subst x0; exact (den_det hx0 hx).
         + destruct (and_inv hxc) as [_ hxc'].
-          exact (proj1 (check_eq_sound hFull fl hx0 hx) (tree_eq_inv _ _ hxc')). }
+          exact (proj1 (check_eq_sound hFull hx0 hx) (tree_eq_inv _ _ hxc')). }
     destruct efx as [-> ->]. exists tu0. split; assumption.
-  - exact (IH fl f x tf tx u hf hx hlu).
+  - exact (IH f x tf tx u hf hx hlu).
 Qed.
 
 Lemma is_wait_of_sound {rho : list Tree} {h tv T : Tree}
@@ -1350,37 +1372,37 @@ Proof.
   exists p. split; [reflexivity | exact hp].
 Qed.
 
-Lemma Ty_wait_dat_sound {rho : list Tree} {n : nat} {fl env h tv T : Tree}
+Lemma Ty_wait_dat_sound {rho : list Tree} {n : nat} {env h tv T : Tree}
   (hE : EnvSat rho n env) (hw : is_wait_of_m h tv = TLeaf) (hT : Den rho tv T) :
-  exists p, T = TFork (TStem h) (TFork TLeaf p) /\ Den rho (Ty_wait_dat_m fl env tv) p.
+  exists p, T = TFork (TStem h) (TFork TLeaf p) /\ Den rho (Ty_wait_dat_m env tv) p.
 Proof.
   destruct (is_wait_of_sound hw hT) as [p [-> hp]].
-  exists p. split; [reflexivity | exact (resolve_env_sound hE fl hp)].
+  exists p. split; [reflexivity | exact (resolve_env_sound hE hp)].
 Qed.
 
-Lemma Ty_wait_pair_sound {rho : list Tree} {n : nat} {fl env h tv T p : Tree}
-  (hE : EnvSat rho n env) (hw : Ty_wait_pair_m fl env h tv = TStem p) (hT : Den rho tv T) :
+Lemma Ty_wait_pair_sound {rho : list Tree} {n : nat} {env h tv T p : Tree}
+  (hE : EnvSat rho n env) (hw : Ty_wait_pair_m env h tv = TStem p) (hT : Den rho tv T) :
   exists va vf TA TF, p = TFork va vf /\
     T = TFork (TStem h) (TFork TLeaf (TFork TA TF)) /\
     Den rho va TA /\ Den rho vf TF.
 Proof.
   unfold Ty_wait_pair_m in hw.
   sel_hyp hw hw1 hw2; [| discriminate hw2].
-  destruct (Ty_wait_dat_sound (fl := fl) hE hw1 hT) as [pd [-> hpd]].
+  destruct (Ty_wait_dat_sound hE hw1 hT) as [pd [-> hpd]].
   sel_hyp hw2 hfk hw3; [| discriminate hw3].
   destruct (v_is_fork_sound hfk hpd) as [TA [TF [-> [hA hF]]]].
   injection hw3 as <-.
-  exists (v_left_m (Ty_wait_dat_m fl env tv)), (v_right_m (Ty_wait_dat_m fl env tv)), TA, TF.
+  exists (v_left_m (Ty_wait_dat_m env tv)), (v_right_m (Ty_wait_dat_m env tv)), TA, TF.
   repeat split; assumption.
 Qed.
 
-Lemma Ty_univ_level_sound {rho : list Tree} {n : nat} {fl env tv T kv : Tree}
-  (hE : EnvSat rho n env) (hu : Ty_univ_level_m fl env tv = TStem kv) (hT : Den rho tv T) :
+Lemma Ty_univ_level_sound {rho : list Tree} {n : nat} {env tv T kv : Tree}
+  (hE : EnvSat rho n env) (hu : Ty_univ_level_m env tv = TStem kv) (hT : Den rho tv T) :
   exists k, kv = natToTree k /\ T = tUniv k.
 Proof.
   unfold Ty_univ_level_m in hu.
   sel_hyp hu hw hu1; [| discriminate hu1].
-  destruct (Ty_wait_dat_sound (fl := fl) hE hw hT) as [pd [-> hpd]].
+  destruct (Ty_wait_dat_sound hE hw hT) as [pd [-> hpd]].
   sel_hyp hu1 hc hu2; [| discriminate hu2].
   destruct (and_inv hc) as [hstem hnat].
   destruct (is_stem_inv hstem) as [dk hdk].
@@ -1391,8 +1413,8 @@ Proof.
   exists k. split; reflexivity.
 Qed.
 
-Lemma Ty_is_pred_sound {rho : list Tree} {fl tv T : Tree}
-  (hp : Ty_is_pred_m fl tv = TLeaf) (hT : Den rho tv T) : IsPredShape T.
+Lemma Ty_is_pred_sound {rho : list Tree} {tv T : Tree}
+  (hp : Ty_is_pred_m tv = TLeaf) (hT : Den rho tv T) : IsPredShape T.
 Proof.
   unfold Ty_is_pred_m in hp.
   destruct (or_inv hp) as [hl | hrest].
@@ -1402,9 +1424,9 @@ Proof.
     + destruct (and_inv hfk_rest) as [hfk hdisj].
       destruct (v_is_fork_sound hfk hT) as [tl [tr [-> [htl htr]]]].
       assert (hne_head : forall hd,
-        (forall c, Den rho (v_child_m (v_left_m tv)) c -> tree_eq_m (check_eq_go_m fl t_empty_env (v_child_m (v_left_m tv)) (TStem hd)) N1 = TLeaf -> c <> hd) ->
+        (forall c, Den rho (v_child_m (v_left_m tv)) c -> tree_eq_m (check_eq_go_m t_empty_env (v_child_m (v_left_m tv)) (TStem hd)) N1 = TLeaf -> c <> hd) ->
         (forall p, TFork tl tr = TFork (TStem hd) (TFork TLeaf p) ->
-          (v_is_stem_m (v_left_m tv) = TLeaf -> tree_eq_m (check_eq_go_m fl t_empty_env (v_child_m (v_left_m tv)) (TStem hd)) N1 = TLeaf) -> False)).
+          (v_is_stem_m (v_left_m tv) = TLeaf -> tree_eq_m (check_eq_go_m t_empty_env (v_child_m (v_left_m tv)) (TStem hd)) N1 = TLeaf) -> False)).
       { intros hd hchk p e hne_h. injection e as el er.
         destruct (or_inv hdisj) as [hll | h1].
         - rewrite (v_is_leaf_sound hll htl) in el. discriminate el.
@@ -1417,7 +1439,7 @@ Proof.
               rewrite ec in el. injection el as ec'.
               exact (hchk c hc (hne_h hst) ec'). }
       repeat split; intros p e;
-        refine (hne_head _ (fun c hc hne => proj2 (check_eq_sound (@ESEmpty rho 0) fl hc (DConc rho _)) (tree_eq_inv _ _ hne)) p e _);
+        refine (hne_head _ (fun c hc hne => proj2 (check_eq_sound (@ESEmpty rho 0) hc (DConc rho _)) (tree_eq_inv _ _ hne)) p e _);
         intro hst;
         destruct (or_inv hdisj) as [hll | h1];
         try (rewrite (v_is_leaf_sound hll htl) in e; discriminate e);
@@ -1433,77 +1455,178 @@ Proof.
         assumption.
 Qed.
 
-Lemma Ty_assume_val_sound {rho : list Tree} {M : nat} {fl env tv vv a T : Tree}
-  (hE : EnvSat rho M env) (hvv : Den rho vv a) (hT : Den rho tv T)
-  (hB : BUp (S M) T a) : EnvSat rho M (Ty_assume_val_m fl env tv vv).
+Definition Assume := Tree -> Tree -> Tree -> Tree.
+
+(* These rules compose in the proof. The exported dispatcher runs the fused case split. *)
+Definition assumePair (head tag : Tree) (go : Assume) : Assume := fun env tv vv =>
+  let p := Ty_wait_pair_m env head tv in
+  let ab := pair_fst_m p in
+  selT (is_stem_m p)
+    (pushFact env (TFork tag (TFork vv (TFork (pair_fst_m ab) (pair_snd_m ab))))) (go env tv vv).
+
+Definition assumeEq (go : Assume) : Assume := fun env tv vv =>
+  let p := Ty_wait_pair_m env t_Eq_h tv in
+  let ab := pair_fst_m p in
+  let e := assume_eq_pair_m env (pair_fst_m ab) (pair_snd_m ab) in
+  selT (is_stem_m p)
+    (selT (v_is_sym_m vv) (pushSubst e (TFork N1 (TFork (pair_snd_m vv) tFalse))) e) (go env tv vv).
+
+Definition assumeAbs (go : Assume) : Assume := fun env tv vv =>
+  let facts := pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m (pair_snd_m env)))) in
+  selT (v_is_sym_m tv)
+    (selT (v_is_sym_m vv)
+      (selT (is_stem_m (env_lookup_tagged_m facts N7 tv))
+        (pushFact env (TFork N8 (TFork (pair_snd_m vv) (pair_snd_m tv)))) env) env)
+    (go env tv vv).
+
+Definition assumeUniv (go : Assume) : Assume := fun env tv vv =>
+  let k := Ty_univ_level_m env tv in
+  selT (is_stem_m k) (pushFact env (TFork N7 (TFork vv (pair_fst_m k)))) (go env tv vv).
+
+Definition assumePred : Assume := fun env tv vv =>
+  let isConst := fun v => selT (v_k_shaped_m tv) (tree_eq_m (v_right_m tv) v) tFalse in
+  selT (Ty_is_pred_m tv)
+    (selT (isConst (TStem tFalse)) (TFork TLeaf (pair_snd_m env))
+      (selT (isConst tFalse) env (pushPred env (TFork N3 (TFork vv tv))))) env.
+
+Definition assumeLayers : Assume :=
+  assumeAbs (assumeEq (assumePair t_Sigma_h N4 (assumePair t_Pi_h N5
+    (assumeUniv (assumePair t_W_h N11 assumePred))))).
+
+Lemma assume_layers_eq : Ty_assume_resolved_m = assumeLayers.
+Proof. reflexivity. Qed.
+
+(* Any verified continuation can discharge an unrecognized assumption. *)
+Definition SoundAssume (learn : Assume) : Prop :=
+  forall rho M env tv vv a T, EnvSat rho M env -> Den rho vv a -> Den rho tv T ->
+    BUp (S M) T a -> EnvSat rho M (learn env tv vv).
+
+Lemma assume_pred_sound : SoundAssume assumePred.
 Proof.
-  unfold Ty_assume_val_m.
-  sel_goal hp; [exact hE |].
-  pose proof (resolve_env_sound hE fl hT) as hT'.
-  generalize dependent (resolve_head_m fl (pair_fst_m (pair_snd_m env)) tv). intros tv' hT'.
+  intros rho M env tv vv a T hE hvv hT hB.
+  unfold assumePred.
+  sel_goal hps; [| exact hE].
+  pose proof (Ty_is_pred_sound hps hT) as hpred.
+  pose proof (BUp_upK _ _ _ hB) as hUp. rewrite (tyKind_pred T hpred) in hUp. simpl in hUp.
+  sel_goal hk1.
+  - destruct (and_inv hk1) as [hk hfls]. destruct (v_k_shaped_sound hk hT) as [w [-> hw]].
+    apply tree_eq_inv in hfls. rewrite hfls in hw. pose proof (den_conc_inv hw) as ->.
+    exfalso. exact (K_eval_false_absurd hUp).
+  - sel_goal hk2; [exact hE |].
+    exact (envSat_push_pred hE (LSPred _ _ hvv hT hUp)).
+Qed.
+
+Lemma assume_eq_sound {go : Assume} (h : SoundAssume go) :
+  SoundAssume (assumeEq go).
+Proof.
+  intros rho M env tv vv a T hE hvv hT hB.
+  unfold assumeEq.
+  sel_goal hwe; [| exact (@h _ _ _ _ _ _ _ hE hvv hT hB)].
+  destruct (is_stem_inv hwe) as [p hp'].
+  destruct (Ty_wait_pair_sound hE hp' hT) as [va [vb [ta [tb [ep [-> [hda hdb]]]]]]].
+  rewrite hp', ep. simpl.
+  pose proof (BUp_upK _ _ _ hB) as hUp.
+  change (UpK (BLo M) (BUp M) (tyKind (tEq ta tb)) a) in hUp.
+  rewrite tyKind_eq in hUp. simpl in hUp. destruct hUp as [-> ->].
+  pose proof (assume_eq_pair_sound hE hda hdb) as hE1.
+  sel_goal hsym2; [| exact hE1].
+  destruct (v_is_sym_inv hsym2) as [u ->].
+  exact (envSat_push_subst hE1 (LSSubst _ _ (den_sym_inv hvv) (DConc _ _))).
+Qed.
+
+Lemma assume_sigma_sound {go : Assume} (h : SoundAssume go) :
+  SoundAssume (assumePair t_Sigma_h N4 go).
+Proof.
+  intros rho M env tv vv a T hE hvv hT hB.
+  unfold assumePair.
+  sel_goal hws; [| exact (@h _ _ _ _ _ _ _ hE hvv hT hB)].
+  destruct (is_stem_inv hws) as [p hp'].
+  destruct (Ty_wait_pair_sound hE hp' hT) as [va [vf [TA [TF [ep [-> [hA hF]]]]]]].
+  rewrite hp', ep. simpl.
+  pose proof (BUp_upK _ _ _ hB) as hUp.
+  change (UpK (BLo M) (BUp M) (tyKind (tSigma TA TF)) a) in hUp.
+  rewrite tyKind_sigma in hUp. simpl in hUp.
+  exact (envSat_push_facts hE (LSSigma _ _ hvv hA hF hUp)).
+Qed.
+
+Lemma assume_pi_sound {go : Assume} (h : SoundAssume go) :
+  SoundAssume (assumePair t_Pi_h N5 go).
+Proof.
+  intros rho M env tv vv a T hE hvv hT hB.
+  unfold assumePair.
+  sel_goal hwp; [| exact (@h _ _ _ _ _ _ _ hE hvv hT hB)].
+  destruct (is_stem_inv hwp) as [p hp'].
+  destruct (Ty_wait_pair_sound hE hp' hT) as [va [vf [TA [TF [ep [-> [hA hF]]]]]]].
+  rewrite hp', ep. simpl.
+  pose proof (BUp_upK _ _ _ hB) as hUp.
+  change (UpK (BLo M) (BUp M) (tyKind (tPi TA TF)) a) in hUp.
+  rewrite tyKind_pi in hUp. simpl in hUp.
+  exact (envSat_push_facts hE (LSPi _ _ hvv hA hF hUp)).
+Qed.
+
+Lemma assume_abs_sound {go : Assume} (h : SoundAssume go) :
+  SoundAssume (assumeAbs go).
+Proof.
+  intros rho M env tv vv a T hE hvv hT hB.
+  unfold assumeAbs.
   sel_goal hsym.
   - destruct (v_is_sym_inv hsym) as [X ->].
     sel_goal hsym2; [| exact hE].
     destruct (v_is_sym_inv hsym2) as [u ->].
     sel_goal hlu; [| exact hE].
-    exact (envSat_push_facts hE (LSAbs _ _ (den_sym_inv hvv) (den_sym_inv hT') (BUp_le M (S M) (le_S _ _ (le_n M)) _ _ hB))).
-  - sel_goal hwe.
-    + destruct (is_stem_inv hwe) as [p hp'].
-      destruct (Ty_wait_pair_sound hE hp' hT') as [va [vb [ta [tb [ep [-> [hda hdb]]]]]]].
-      rewrite hp', ep. simpl.
-      pose proof (BUp_upK _ _ _ hB) as hUp.
-      change (UpK (BLo M) (BUp M) (tyKind (tEq ta tb)) a) in hUp.
-      rewrite tyKind_eq in hUp. simpl in hUp. destruct hUp as [-> ->].
-      pose proof (assume_eq_pair_sound (fl := fl) hE hda hdb) as hE1.
-      sel_goal hsym2; [| exact hE1].
-      destruct (v_is_sym_inv hsym2) as [u ->].
-      exact (envSat_push_subst hE1 (LSSubst _ _ (den_sym_inv hvv) (DConc _ _))).
-    + sel_goal hws.
-      * destruct (is_stem_inv hws) as [p hp'].
-        destruct (Ty_wait_pair_sound hE hp' hT') as [va [vf [TA [TF [ep [-> [hA hF]]]]]]].
-        rewrite hp', ep. simpl.
-        pose proof (BUp_upK _ _ _ hB) as hUp.
-        change (UpK (BLo M) (BUp M) (tyKind (tSigma TA TF)) a) in hUp.
-        rewrite tyKind_sigma in hUp. simpl in hUp.
-        exact (envSat_push_facts hE (LSSigma _ _ hvv hA hF hUp)).
-      * sel_goal hwp.
-        -- destruct (is_stem_inv hwp) as [p hp'].
-           destruct (Ty_wait_pair_sound hE hp' hT') as [va [vf [TA [TF [ep [-> [hA hF]]]]]]].
-           rewrite hp', ep. simpl.
-           pose proof (BUp_upK _ _ _ hB) as hUp.
-           change (UpK (BLo M) (BUp M) (tyKind (tPi TA TF)) a) in hUp.
-           rewrite tyKind_pi in hUp. simpl in hUp.
-           exact (envSat_push_facts hE (LSPi _ _ hvv hA hF hUp)).
-        -- sel_goal hwu.
-           ++ destruct (is_stem_inv hwu) as [kv hkv].
-              destruct (Ty_univ_level_sound hE hkv hT') as [k [-> ->]].
-              rewrite hkv. simpl.
-              pose proof (BUp_upK _ _ _ hB) as hUp.
-              change (UpK (BLo M) (BUp M) (tyKind (tUniv k)) a) in hUp.
-              rewrite tyKind_univ in hUp.
-              exact (envSat_push_facts hE (LSUniv _ _ hvv hUp)).
-           ++ sel_goal hww.
-              ** destruct (is_stem_inv hww) as [p hp'].
-                 destruct (Ty_wait_pair_sound hE hp' hT') as [va [vb [TA [TB [ep [-> [hA hB']]]]]]].
-                 rewrite hp', ep. simpl.
-                 pose proof (BUp_upK _ _ _ hB) as hUp.
-                 change (UpK (BLo M) (BUp M) (tyKind (tW TA TB)) a) in hUp.
-                 rewrite tyKind_w in hUp. simpl in hUp.
-                 exact (envSat_push_facts hE (LSW _ _ hvv hA hB' hUp)).
-              ** sel_goal hps; [| exact hE].
-                 pose proof (Ty_is_pred_sound (fl := fl) hps hT') as hpred.
-                 pose proof (BUp_upK _ _ _ hB) as hUp. rewrite (tyKind_pred T hpred) in hUp. simpl in hUp.
-                 sel_goal hk1.
-                 --- destruct (and_inv hk1) as [hk hfls]. destruct (v_k_shaped_sound hk hT') as [w [-> hw]].
-                     apply tree_eq_inv in hfls. rewrite hfls in hw. pose proof (den_conc_inv hw) as ->.
-                     exfalso. exact (K_eval_false_absurd hUp).
-                 --- sel_goal hk2; [exact hE |].
-                     exact (envSat_push_pred hE (LSPred _ _ hvv hT' hUp)).
+    exact (envSat_push_facts hE (LSAbs _ _ (den_sym_inv hvv) (den_sym_inv hT) (BUp_le M (S M) (le_S _ _ (le_n M)) _ _ hB))).
+  - exact (@h _ _ _ _ _ _ _ hE hvv hT hB).
 Qed.
 
-Lemma Ty_assume_sound {rho : list Tree} {M : nat} {fl env tv u a T : Tree}
+Lemma assume_univ_sound {go : Assume} (h : SoundAssume go) :
+  SoundAssume (assumeUniv go).
+Proof.
+  intros rho M env tv vv a T hE hvv hT hB.
+  unfold assumeUniv.
+  sel_goal hwu; [| exact (@h _ _ _ _ _ _ _ hE hvv hT hB)].
+    destruct (is_stem_inv hwu) as [kv hkv].
+    destruct (Ty_univ_level_sound hE hkv hT) as [k [-> ->]].
+    rewrite hkv. simpl.
+    pose proof (BUp_upK _ _ _ hB) as hUp.
+    change (UpK (BLo M) (BUp M) (tyKind (tUniv k)) a) in hUp.
+    rewrite tyKind_univ in hUp.
+    exact (envSat_push_facts hE (LSUniv _ _ hvv hUp)).
+Qed.
+
+Lemma assume_w_sound {go : Assume} (h : SoundAssume go) :
+  SoundAssume (assumePair t_W_h N11 go).
+Proof.
+  intros rho M env tv vv a T hE hvv hT hB.
+  unfold assumePair.
+  sel_goal hww; [| exact (@h _ _ _ _ _ _ _ hE hvv hT hB)].
+  destruct (is_stem_inv hww) as [p hp'].
+  destruct (Ty_wait_pair_sound hE hp' hT) as [va [vb [TA [TB [ep [-> [hA hB']]]]]]].
+  rewrite hp', ep. simpl.
+  pose proof (BUp_upK _ _ _ hB) as hUp.
+  change (UpK (BLo M) (BUp M) (tyKind (tW TA TB)) a) in hUp.
+  rewrite tyKind_w in hUp. simpl in hUp.
+  exact (envSat_push_facts hE (LSW _ _ hvv hA hB' hUp)).
+Qed.
+
+Lemma assume_resolved_sound : SoundAssume Ty_assume_resolved_m.
+Proof.
+  rewrite assume_layers_eq.
+  exact (assume_abs_sound (assume_eq_sound (assume_sigma_sound (assume_pi_sound
+    (assume_univ_sound (assume_w_sound assume_pred_sound)))))).
+Qed.
+
+Lemma Ty_assume_val_sound {rho : list Tree} {M : nat} {env tv vv a T : Tree}
+  (hE : EnvSat rho M env) (hvv : Den rho vv a) (hT : Den rho tv T)
+  (hB : BUp (S M) T a) : EnvSat rho M (Ty_assume_val_m env tv vv).
+Proof.
+  unfold Ty_assume_val_m.
+  sel_goal hp; [exact hE |].
+  exact (@assume_resolved_sound _ _ _ _ _ _ _ hE hvv (resolve_env_sound hE hT) hB).
+Qed.
+
+Lemma Ty_assume_sound {rho : list Tree} {M : nat} {env tv u a T : Tree}
   (hE : EnvSat rho M env) (hu : symAt rho u = Some a) (hT : Den rho tv T)
-  (hB : BUp (S M) T a) : EnvSat rho M (Ty_assume_m fl env tv u).
+  (hB : BUp (S M) T a) : EnvSat rho M (Ty_assume_m env tv u).
 Proof. exact (Ty_assume_val_sound hE (DSym _ hu) hT hB). Qed.
 
 (* ================================================================ *)
@@ -1514,71 +1637,11 @@ Lemma reaches_evals_inv {f x : Tree} {fs : list Frame} {r : Tree}
   (h : Reaches (MRun f x fs) r) : exists y, EvalsTo f x y /\ Reaches (mDeliver y fs) r.
 Proof. exact (proj1 (reaches_append_iff (mStart f x) fs r) h). Qed.
 
-Lemma cut_apply {p x y : Tree} (h : EvalsTo (pair_snd_m p) x y) :
-  EvalsTo (TFork (TStem t_b_as_apply) (TFork TLeaf p)) x y.
-Proof.
-  exact (evals_S (evals_S (evals_K _ _) (evals_stem _ _) (evals_stem _ _)) (evals_K _ _)
-    (evals_S (pair_snd_l1 p) (evals_K _ _) h)).
-Qed.
-
-Lemma Ty_assume_verified_sound {rho : list Tree} {M : nat} {fl env T_v val_v : Tree}
+Lemma Ty_assume_verified_sound {rho : list Tree} {M : nat} {env T_v val_v : Tree}
   (hE : EnvSat rho M env) (hB : BUp (S M) T_v val_v) :
-  EnvSat rho M (Ty_assume_verified_m fl env T_v val_v).
+  EnvSat rho M (Ty_assume_verified_m env T_v val_v).
 Proof.
-  unfold Ty_assume_verified_m.
-  pose proof (Ty_assume_val_sound (fl := fl) hE (DConc rho val_v) (DConc rho T_v) hB) as hE1.
-  sel_goal hwp; [| exact hE1].
-  destruct (is_stem_inv hwp) as [af haf].
-  assert (haf' : Ty_wait_pair_m fl t_empty_env t_Pi_h (TStem T_v) = TStem af) by exact haf.
-  destruct (Ty_wait_pair_sound (@ESEmpty rho 0) haf' (DConc rho T_v)) as [a1 [f1 [ta [tb [-> [eT [hda hdb]]]]]]].
-  rewrite haf. simpl.
-  pose proof (BUp_upK _ _ _ hB) as hUp.
-  rewrite eT in hUp.
-  change (UpK (BLo M) (BUp M) (tyKind (tPi ta tb)) val_v) in hUp.
-  rewrite tyKind_pi in hUp. simpl in hUp.
-  refine (envSat_push_facts hE1 (LSPi _ _ (DConc rho (b_as_m T_v val_v)) hda hdb _)).
-  intros a ha B hBF.
-  destruct (hUp a ha B hBF) as [y [hy hBy]].
-  exact (ex_intro _ y (conj (cut_apply (p := TFork T_v val_v) hy) hBy)).
-Qed.
-
-Lemma cut_reaches {p x : Tree} {fs : list Frame} {r : Tree}
-  (h : Reaches (MRun (pair_snd_m p) x fs) r) :
-  Reaches (MRun (TFork (TStem t_b_as_apply) (TFork TLeaf p)) x fs) r.
-Proof.
-  destruct (reaches_evals_inv h) as [y [hy hd]].
-  exact (reaches_of_evalsTo _ _ _ _ _ (cut_apply hy) hd).
-Qed.
-
-Lemma cut_apply_inv {p x y : Tree}
-  (h : EvalsTo (TFork (TStem t_b_as_apply) (TFork TLeaf p)) x y) :
-  EvalsTo (pair_snd_m p) x y.
-Proof.
-  unfold EvalsTo, mStart in *.
-  rewrite reaches_iff_step in h.
-  change (Reaches (MRun t_b_as_apply x (FS (TFork TLeaf p) x :: nil)) y) in h.
-  rewrite reaches_iff_step in h.
-  change (Reaches (MRun (TStem TLeaf) x
-    (FRes (TStem (TStem t_pair_snd)) :: FS (TFork TLeaf p) x :: nil)) y) in h.
-  rewrite <- reaches_of_settle, mSettle_stem in h.
-  change (Reaches (mSettle (MRun (TStem (TStem t_pair_snd)) (TFork TLeaf x)
-    (FS (TFork TLeaf p) x :: nil))) y) in h.
-  rewrite mSettle_stem in h.
-  change (Reaches (mSettle (MRun (TFork (TStem t_pair_snd) (TFork TLeaf x)) p nil)) y) in h.
-  rewrite reaches_of_settle in h.
-  rewrite reaches_iff_step in h.
-  change (Reaches (MRun t_pair_snd p (FS (TFork TLeaf x) p :: nil)) y) in h.
-  destruct (reaches_evals_inv h) as [f [hf hd]].
-  pose proof (evalsTo_det _ _ _ _ hf (pair_snd_l1 p)) as ->.
-  exact (deliver_S_K_inv hd).
-Qed.
-
-Lemma cut_reaches_inv {p x : Tree} {fs : list Frame} {r : Tree}
-  (h : Reaches (MRun (TFork (TStem t_b_as_apply) (TFork TLeaf p)) x fs) r) :
-  Reaches (MRun (pair_snd_m p) x fs) r.
-Proof.
-  destruct (reaches_evals_inv h) as [y [hy hd]].
-  exact (reaches_of_evalsTo _ _ _ _ _ (cut_apply_inv hy) hd).
+  exact (Ty_assume_val_sound hE (DConc rho val_v) (DConc rho T_v) hB).
 Qed.
 
 Lemma fix_sig_stem : exists c0, t_fix_sig = TStem c0.
@@ -1665,9 +1728,9 @@ Proof.
                  split; [exact (DMRun _ hb hxl (DSTo _ hxr hst)) | exact (reaches_run_fork_inv hr)].
 Qed.
 
-Lemma m_step_env_sim {rho : list Tree} {n : nat} {fl env m : Tree} {M : Machine}
+Lemma m_step_env_sim {rho : list Tree} {n : nat} {env m : Tree} {M : Machine}
   (hE : EnvSat rho n env) (hS : Sim rho m M) :
-  Sim rho (m_step_env_m fl env (TStem TLeaf) m) M.
+  Sim rho (m_step_env_m env (TStem TLeaf) m) M.
 Proof.
   destruct hS as [M' [hdm hreach]].
   unfold m_step_env_m.
@@ -1679,10 +1742,10 @@ Proof.
   assert (hp2 : pair_fst_m (pair_snd_m (pair_snd_m (TFork N1 (TFork f (TFork x st))))) = x) by reflexivity.
   assert (hp3 : pair_snd_m (pair_snd_m (pair_snd_m (TFork N1 (TFork f (TFork x st))))) = st) by reflexivity.
   rewrite hrun, hp1, hp2, hp3. cbn [selT].
-  pose proof (resolve_env_sound hE fl hf) as hf'.
-  pose proof (resolve_env_sound hE fl hx) as hx'.
-  generalize dependent (resolve_head_m fl (pair_fst_m (pair_snd_m env)) f). intros f' hf'.
-  generalize dependent (resolve_head_m fl (pair_fst_m (pair_snd_m env)) x). intros x' hx'.
+  pose proof (resolve_env_sound hE hf) as hf'.
+  pose proof (resolve_env_sound hE hx) as hx'.
+  generalize dependent (resolve_head_m (pair_fst_m (pair_snd_m env)) f). intros f' hf'.
+  generalize dependent (resolve_head_m (pair_fst_m (pair_snd_m env)) x). intros x' hx'.
   sel_goal hm.
   - destruct (is_stem_inv hm) as [u hu].
     destruct (env_lookup_memo_sound hE (es_memo _ _ _ hE) hf' hx' hu) as [tu [hsu hev]].
@@ -1712,14 +1775,7 @@ Proof.
               ** apply tree_eq_inv in hid. rewrite hid in hf'. pose proof (den_conc_inv hf') as ->.
                  refine (sim_trans (sim_deliver hst hx') _).
                  intros r h. exact (hreach r (reaches_of_evalsTo _ _ _ _ _ (evals_I tx) h)).
-              ** sel_goal hcut.
-                 --- destruct (and_inv hcut) as [hc hfk].
-                     unfold is_cut_m in hc.
-                     destruct (is_wait_of_sound hc hf') as [p [-> hp]].
-                     destruct (v_is_fork_sound hfk hp) as [p1 [p2 [-> [_ hq2]]]].
-                     exists (MRun p2 tx fs). split; [exact (DMRun _ hq2 hx' hst) |].
-                     intros r hr. exact (hreach r (cut_reaches (p := TFork p1 p2) hr)).
-                 --- sel_goal hteq.
+              ** sel_goal hteq.
                      +++ apply tree_eq_inv in hteq. rewrite hteq in hf'. pose proof (den_conc_inv hf') as ->.
                          refine (sim_trans (sim_deliver hst (DCall _ (DConc _ _) hx' (tree_eq_l1 tx))) _).
                          intros r hr. exact (hreach r (reaches_of_evalsTo _ _ _ _ _ (tree_eq_l1 tx) hr)).
@@ -1728,12 +1784,12 @@ Proof.
                              destruct (v_teq_lhs_sound hlhs hf') as [tb [hfb ->]].
                              rewrite hlhs. simpl.
                              sel_goal heq1.
-                             ---- pose proof (proj1 (check_eq_sound hE fl hfb hx') (tree_eq_inv _ _ heq1)) as ->.
+                             ---- pose proof (proj1 (check_eq_sound hE hfb hx') (tree_eq_inv _ _ heq1)) as ->.
                                   refine (sim_trans (sim_deliver hst (DConc _ _)) _).
                                   intros r hr. refine (hreach r (reaches_of_evalsTo _ _ _ _ _ _ hr)).
                                   rewrite <- (tree_eq_refl tx). exact (tree_eq_l2 tx tx).
                              ---- sel_goal heq2.
-                                  ++++ pose proof (proj2 (check_eq_sound hE fl hfb hx') (tree_eq_inv _ _ heq2)) as hne.
+                                  ++++ pose proof (proj2 (check_eq_sound hE hfb hx') (tree_eq_inv _ _ heq2)) as hne.
                                        refine (sim_trans (sim_deliver hst (DConc _ _)) _).
                                        intros r hr. refine (hreach r (reaches_of_evalsTo _ _ _ _ _ _ hr)).
                                        rewrite <- (tree_eq_ne hne). exact (tree_eq_l2 tb tx).
@@ -1741,9 +1797,9 @@ Proof.
                          *** exact (sim_trans (m_step_core_sim hf' hx' hst) hreach).
 Qed.
 
-Lemma m_step_env_inv {rho : list Tree} {n : nat} {fl env m : Tree}
+Lemma m_step_env_inv {rho : list Tree} {n : nat} {env m : Tree}
   (hE : EnvSat rho n env) (hI : InvSim rho m) :
-  InvSim rho (m_step_env_m fl env TLeaf m).
+  InvSim rho (m_step_env_m env TLeaf m).
 Proof.
   destruct hI as [-> | [M' [hdm hreach]]]; [left; reflexivity |].
   unfold m_step_env_m.
@@ -1755,10 +1811,10 @@ Proof.
   assert (hp2 : pair_fst_m (pair_snd_m (pair_snd_m (TFork N1 (TFork f (TFork x st))))) = x) by reflexivity.
   assert (hp3 : pair_snd_m (pair_snd_m (pair_snd_m (TFork N1 (TFork f (TFork x st))))) = st) by reflexivity.
   rewrite hrun, hp1, hp2, hp3. cbn [selT].
-  pose proof (resolve_env_sound hE fl hf) as hf'.
-  pose proof (resolve_env_sound hE fl hx) as hx'.
-  generalize dependent (resolve_head_m fl (pair_fst_m (pair_snd_m env)) f). intros f' hf'.
-  generalize dependent (resolve_head_m fl (pair_fst_m (pair_snd_m env)) x). intros x' hx'.
+  pose proof (resolve_env_sound hE hf) as hf'.
+  pose proof (resolve_env_sound hE hx) as hx'.
+  generalize dependent (resolve_head_m (pair_fst_m (pair_snd_m env)) f). intros f' hf'.
+  generalize dependent (resolve_head_m (pair_fst_m (pair_snd_m env)) x). intros x' hx'.
   sel_goal hm.
   - destruct (is_stem_inv hm) as [u hu].
     destruct (env_lookup_memo_sound hE (es_memo _ _ _ hE) hf' hx' hu) as [tu [hsu hev]].
@@ -1788,13 +1844,7 @@ Proof.
                  destruct (reaches_evals_inv hreach) as [y [hy hd]].
                  pose proof (evalsTo_det _ _ _ _ hy (evals_I tx)) as ->.
                  exact (inv_deliver hst hx' hd).
-              ** sel_goal hcut.
-                 --- destruct (and_inv hcut) as [hc hfk].
-                     unfold is_cut_m in hc.
-                     destruct (is_wait_of_sound hc hf') as [p [-> hp]].
-                     destruct (v_is_fork_sound hfk hp) as [p1 [p2 [-> [_ hq2]]]].
-                     right. exact (ex_intro _ (MRun p2 tx fs) (conj (DMRun _ hq2 hx' hst) (cut_reaches_inv (p := TFork p1 p2) hreach))).
-                 --- sel_goal hteq.
+              ** sel_goal hteq.
                      +++ apply tree_eq_inv in hteq. rewrite hteq in hf'. pose proof (den_conc_inv hf') as ->.
                          destruct (reaches_evals_inv hreach) as [y [hy hd]].
                          pose proof (evalsTo_det _ _ _ _ hy (tree_eq_l1 tx)) as ->.
@@ -1804,12 +1854,12 @@ Proof.
                              destruct (v_teq_lhs_sound hlhs hf') as [tb [hfb ->]].
                              rewrite hlhs. simpl.
                              sel_goal heq1.
-                             ---- pose proof (proj1 (check_eq_sound hE fl hfb hx') (tree_eq_inv _ _ heq1)) as ->.
+                             ---- pose proof (proj1 (check_eq_sound hE hfb hx') (tree_eq_inv _ _ heq1)) as ->.
                                   destruct (reaches_evals_inv hreach) as [y [hy hd]].
                                   pose proof (evalsTo_det _ _ _ _ hy (tree_eq_l2 tx tx)) as ->.
                                   rewrite tree_eq_refl in hd. exact (inv_deliver hst (DConc _ _) hd).
                              ---- sel_goal heq2.
-                                  ++++ pose proof (proj2 (check_eq_sound hE fl hfb hx') (tree_eq_inv _ _ heq2)) as hne.
+                                  ++++ pose proof (proj2 (check_eq_sound hE hfb hx') (tree_eq_inv _ _ heq2)) as hne.
                                        destruct (reaches_evals_inv hreach) as [y [hy hd]].
                                        pose proof (evalsTo_det _ _ _ _ hy (tree_eq_l2 tb tx)) as ->.
                                        rewrite (tree_eq_ne hne) in hd. exact (inv_deliver hst (DConc _ _) hd).
@@ -1818,33 +1868,33 @@ Proof.
                              exact (m_step_core_inv hf' hx' hst hreach).
 Qed.
 
-Lemma m_steps_env_sim {rho : list Tree} {n : nat} {fl env : Tree} (hE : EnvSat rho n env) :
+Lemma m_steps_env_sim {rho : list Tree} {n : nat} {env : Tree} (hE : EnvSat rho n env) :
   forall (steps : Tree) {m : Tree} {M : Machine},
-    Sim rho m M -> Sim rho (m_steps_env_m fl env (TStem TLeaf) steps m) M.
+    Sim rho m M -> Sim rho (m_steps_env_m env (TStem TLeaf) steps m) M.
 Proof.
   unfold m_steps_env_m.
   intro steps.
   induction steps as [| s IHs | a _ s IHs]; intros m M hS; [exact hS | |].
   - change (Sim rho (selT (tree_eq_m (pair_fst_m m) N1)
-      (m_steps_env_go_m s fl env (TStem TLeaf) (m_step_env_m fl env (TStem TLeaf) m)) m) M).
+      (m_steps_env_go_m s env (TStem TLeaf) (m_step_env_m env (TStem TLeaf) m)) m) M).
     sel_goal hc; [exact (IHs _ _ (m_step_env_sim hE hS)) | exact hS].
   - change (Sim rho (selT (tree_eq_m (pair_fst_m m) N1)
-      (m_steps_env_go_m s fl env (TStem TLeaf) (m_step_env_m fl env (TStem TLeaf) m)) m) M).
+      (m_steps_env_go_m s env (TStem TLeaf) (m_step_env_m env (TStem TLeaf) m)) m) M).
     sel_goal hc; [exact (IHs _ _ (m_step_env_sim hE hS)) | exact hS].
 Qed.
 
-Lemma m_steps_env_inv {rho : list Tree} {n : nat} {fl env : Tree} (hE : EnvSat rho n env) :
+Lemma m_steps_env_inv {rho : list Tree} {n : nat} {env : Tree} (hE : EnvSat rho n env) :
   forall (steps : Tree) {m : Tree},
-    InvSim rho m -> InvSim rho (m_steps_env_m fl env TLeaf steps m).
+    InvSim rho m -> InvSim rho (m_steps_env_m env TLeaf steps m).
 Proof.
   unfold m_steps_env_m.
   intro steps.
   induction steps as [| s IHs | a _ s IHs]; intros m hI; [exact hI | |].
   - change (InvSim rho (selT (tree_eq_m (pair_fst_m m) N1)
-      (m_steps_env_go_m s fl env TLeaf (m_step_env_m fl env TLeaf m)) m)).
+      (m_steps_env_go_m s env TLeaf (m_step_env_m env TLeaf m)) m)).
     sel_goal hc; [exact (IHs _ (m_step_env_inv hE hI)) | exact hI].
   - change (InvSim rho (selT (tree_eq_m (pair_fst_m m) N1)
-      (m_steps_env_go_m s fl env TLeaf (m_step_env_m fl env TLeaf m)) m)).
+      (m_steps_env_go_m s env TLeaf (m_step_env_m env TLeaf m)) m)).
     sel_goal hc; [exact (IHs _ (m_step_env_inv hE hI)) | exact hI].
 Qed.
 
@@ -1858,24 +1908,24 @@ Proof.
      exact (ex_intro _ (MRun tf tx fs) (conj (DMRun _ hf hx hst) hreach))].
 Qed.
 
-Lemma eval_mach_sim {rho : list Tree} {n : nat} {fl env steps m0 v : Tree} {M : Machine}
+Lemma eval_mach_sim {rho : list Tree} {n : nat} {env steps m0 v : Tree} {M : Machine}
   (hE : EnvSat rho n env) (hS : Sim rho m0 M)
-  (hev : eval_mach_m fl env steps m0 = TStem v) :
+  (hev : eval_mach_m env steps m0 = TStem v) :
   exists t, Reaches M t /\ Den rho v t.
 Proof.
   unfold eval_mach_m in hev.
-  pose proof (m_steps_env_sim (fl := fl) hE steps (m_resume_sim hS)) as hS1.
-  generalize dependent (m_steps_env_m fl env (TStem TLeaf) steps (m_resume_m m0)).
+  pose proof (m_steps_env_sim hE steps (m_resume_sim hS)) as hS1.
+  generalize dependent (m_steps_env_m env (TStem TLeaf) steps (m_resume_m m0)).
   intros m hev hS1.
   destruct hS1 as [M' [hdm hreach]].
   destruct hdm as [vv t hv | |]; try discriminate hev.
   simpl in hev. injection hev as <-.
-  exists t. split; [exact (hreach t (reaches_done t)) | exact (resolve_env_sound hE fl hv)].
+  exists t. split; [exact (hreach t (reaches_done t)) | exact (resolve_env_sound hE hv)].
 Qed.
 
-Lemma eval_goal_sim {rho : list Tree} {n : nat} {fl env goal steps p : Tree} {M_T M_v : Machine}
+Lemma eval_goal_sim {rho : list Tree} {n : nat} {env goal steps p : Tree} {M_T M_v : Machine}
   (hE : EnvSat rho n env) (hST : Sim rho (pair_fst_m goal) M_T) (hSv : Sim rho (pair_snd_m goal) M_v)
-  (he : eval_goal_m fl env goal steps = TStem p) :
+  (he : eval_goal_m env goal steps = TStem p) :
   exists tv vv T t, p = TFork tv vv /\
     Reaches M_T T /\ Den rho tv T /\ Reaches M_v t /\ Den rho vv t.
 Proof.
@@ -1908,9 +1958,9 @@ Proof.
   exact (sim_s_mach hc hb hx (DSNil _)).
 Qed.
 
-Lemma learn_stuck_sound {rho : list Tree} {M : nat} {fl env q w tq tw : Tree}
+Lemma learn_stuck_sound {rho : list Tree} {M : nat} {env q w tq tw : Tree}
   (hE : EnvSat rho M env) (hq : Den rho q tq) (hw : Den rho w tw) (hev : EvalsTo tq tw tTrue) :
-  EnvSat rho M (learn_stuck_m fl env q w).
+  EnvSat rho M (learn_stuck_m env q w).
 Proof.
   unfold learn_stuck_m. sel_goal hteq.
   - destruct (is_stem_inv hteq) as [lhs hlhs].
@@ -1939,18 +1989,19 @@ Proof.
     + exact (IH (natToTree k) (Nat_natToTree k) hlt).
 Qed.
 
-Lemma v_wf_body {rho : list Tree} (W : Tree -> Tree)
+Lemma v_wf_body {rho : list Tree} (W R : Tree -> Tree)
+  (hR : forall v : Tree, R v = TLeaf -> exists t, Den rho v t)
   (hW : forall v : Tree, W v = TLeaf -> exists t, Den rho v t) (v : Tree)
   (h : selT (is_stem_m v) TLeaf
       (selT (v_is_stem_v_m v) (W (pair_snd_m v))
       (selT (v_is_fork_v_m v)
         (selT (is_fork_m (pair_snd_m v))
-          (selT (W (pair_fst_m (pair_snd_m v))) (W (pair_snd_m (pair_snd_m v))) (TStem TLeaf))
+          (selT (W (pair_fst_m (pair_snd_m v))) (R (pair_snd_m (pair_snd_m v))) (TStem TLeaf))
           (TStem TLeaf))
       (selT (v_is_sym_m v) (selT (Nat_m (pair_snd_m v)) (nat_lt_m (pair_snd_m v) (lenT rho)) (TStem TLeaf))
       (selT (v_is_call_m v)
         (selT (is_fork_m (pair_snd_m v))
-          (selT (tree_eq_m (pair_fst_m (pair_snd_m v)) (TStem t_tree_eq)) (W (pair_snd_m (pair_snd_m v))) (TStem TLeaf))
+          (selT (tree_eq_m (pair_fst_m (pair_snd_m v)) (TStem t_tree_eq)) (R (pair_snd_m (pair_snd_m v))) (TStem TLeaf))
           (TStem TLeaf))
         (TStem TLeaf))))) = TLeaf) : exists t, Den rho v t.
 Proof.
@@ -1964,7 +2015,7 @@ Proof.
         sel_hyp h3 hpfk h4; [| discriminate h4].
         destruct (is_fork_inv hpfk) as [x1 [x2 ->]]. simpl in h4.
         destruct (and_inv h4) as [ha hb].
-        destruct (hW x1 ha) as [ta hta]. destruct (hW x2 hb) as [tb htb].
+        destruct (hW x1 ha) as [ta hta]. destruct (hR x2 hb) as [tb htb].
         exists (TFork ta tb). exact (DFork _ hta htb).
       * sel_hyp h3 hsym h4.
         -- destruct (v_is_sym_inv hsym) as [u ->]. simpl in h4.
@@ -1976,14 +2027,18 @@ Proof.
            destruct (is_fork_inv hpfk) as [f [a ->]]. simpl in h6.
            destruct (and_inv h6) as [hteq ha].
            pose proof (tree_eq_inv _ _ hteq) as ->.
-           destruct (hW a ha) as [ta hta].
+           destruct (hR a ha) as [ta hta].
            exists (tree_eq_c1 ta). exact (DCall _ (DConc _ t_tree_eq) hta (tree_eq_l1 ta)).
 Qed.
 
-Lemma v_wf_den {rho : list Tree} : forall (fuel v : Tree),
-  v_wf_m fuel (lenT rho) v = TLeaf -> exists t, Den rho v t.
+Lemma wf_shape_den {rho : list Tree} : forall (shape v : Tree),
+  wf_shape_m shape (lenT rho) v = TLeaf -> exists t, Den rho v t.
 Proof.
-  induction fuel as [| f IH | a _ f IH]; intros v h; [discriminate h | |].
-  - exact (v_wf_body (v_wf_m f (lenT rho)) IH v h).
-  - exact (v_wf_body (v_wf_m f (lenT rho)) IH v h).
+  induction shape as [| c IH | l IL r IR]; intros v h.
+  - sel_hyp h hc ht; [| discriminate]. destruct (is_stem_inv hc) as [x ->]. exists x. exact (DConc _ x).
+  - exact (v_wf_body (wf_shape_m c (lenT rho)) (wf_shape_m c (lenT rho)) IH IH v h).
+  - exact (v_wf_body (wf_shape_m l (lenT rho)) (wf_shape_m r (lenT rho)) IR IL v h).
 Qed.
+
+Lemma v_wf_den {rho : list Tree} {v : Tree} (h : v_wf_m (lenT rho) v = TLeaf) : exists t, Den rho v t.
+Proof. exact (wf_shape_den _ _ h). Qed.

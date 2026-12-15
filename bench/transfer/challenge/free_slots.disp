@@ -1,0 +1,14 @@
+open use "../../../lib/surface.disp"
+
+rec link : {right : List(Nat), left : List(Nat)} -> List(Nat) :=>
+	if (left.is_nil) { right } else { cons(left.head, link(right, left.tail)) }
+
+rec slots : {tree : Tree} -> List(Nat) :=>
+	if (is_fork(tree)) { link(slots(tree.snd), slots(tree.fst)) }
+	else if (is_leaf(tree)) { [0, 0] } else { [1] }
+
+rec tag_slots : {rest : List(Nat), cells : List(Nat)} -> List(Nat) :=>
+	if (cells.is_nil) { rest }
+	else { cons(if (cells.head == 1) { 0 } else { 1 }, tag_slots(rest, cells.tail)) }
+
+free_slots : {layout : Tree, tail : List(Nat)} -> List(Nat) :=> tag_slots(tail, slots(layout))

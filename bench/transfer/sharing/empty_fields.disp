@@ -1,0 +1,18 @@
+open use "../../../lib/surface.disp"
+
+rec splice : {xs : List(Nat), tail : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { tail } else { cons(xs.head, splice(xs.tail, tail)) }
+
+rec fields : {mark : Nat, newest : List(List(Nat))} -> List(Nat) :=>
+	if (newest.is_nil) { [] }
+	else { splice(fields(mark, newest.tail), cons(mark, newest.head)) }
+
+rec totals : {values : List(Nat), counts : Pair(Nat, Nat)} -> Pair(Nat, Nat) :=>
+	if (values.is_nil) { counts }
+	else {
+		totals(values.tail,
+			pair(succ(counts.fst), if (is_zero(values.head)) { succ(counts.snd) } else { counts.snd }))
+	}
+
+empty_fields : {pages : List(List(Nat)), marker : Nat, initial : Pair(Nat, Nat)} -> Pair(Nat, Nat) :=>
+	totals(fields(marker, pages), initial)

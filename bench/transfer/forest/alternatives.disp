@@ -1,0 +1,19 @@
+open use "../../../lib/surface.disp"
+
+// Each entry has the state at a decision and the plans available from it.
+// A token consumes one symbol or, if there are two left, two symbols.
+rec token_plans : {text : Tree, more : Tree} -> Tree :=>
+	if (is_fork(text)) {
+		t(t(text, t(if (is_fork(text.snd)) { token_plans(text.snd.snd, t) } else { t }, token_plans(text.snd, t))), more)
+	} else { t(t(text, t), more) }
+
+// A trip ends on reaching or passing the destination. Moves have length one or three.
+rec routes : {left : Nat, others : Tree} -> Tree :=>
+	if (is_zero(left)) { t(t(t, left), others) }
+	else { t(t(t(routes(nat_pred(nat_pred(nat_pred(left))), t), routes(nat_pred(left), t)), left), others) }
+
+// Questions are stored newest first in the right field. Each answer adds its bit after the next decision.
+rec ballots : {pending : Tree, answers : Tree} -> Tree :=>
+	if (is_fork(pending)) {
+		t(t(pending, t(ballots(pending.fst, t(t, t)), ballots(pending.fst, t(t(t), t)))), answers)
+	} else { t(t(pending, t), answers) }

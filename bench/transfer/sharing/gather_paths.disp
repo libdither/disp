@@ -1,0 +1,12 @@
+open use "../../../lib/surface.disp"
+
+rec graft : {p : Tree, q : Tree} -> Tree :=>
+	if (is_fork(p)) { t(p.fst, graft(p.snd, q)) } else { q }
+
+rec segments : {items : Tree} -> Tree :=>
+	if (is_fork(items)) { graft(items.fst, segments(items.snd)) } else { t }
+
+rec close : {rest : Tree, path : Tree} -> Tree :=>
+	if (is_fork(path)) { t(path.fst, close(rest, path.snd)) } else { t(t, rest) }
+
+gather_paths : {items : Tree, base : Tree} -> Tree :=> close(base, segments(items))

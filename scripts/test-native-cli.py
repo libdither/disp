@@ -42,6 +42,22 @@ raw main := {
     IO.print(if (valid) { "forced" } else { "invalid" })
 }
 '''
+WEAK_MEMO = IO + '''raw open use raw "lib/list.disp"
+raw let rec rev := {xs, acc} =>
+    if (xs.is_nil) { acc } else { rev(xs.tail, cons(xs.head, acc)) }
+raw let work := {xs} => rev(xs, []).head == 250
+raw main := {
+    _ <- IO.perform("Runtime", "profile_to", "counters")
+    args <- IO.args
+    file <- IO.read_file("input")
+    let keep := if (args.head == "drop") { [] } else { file.snd }
+    _ <- IO.print(if (work(file.snd)) { "yes" } else { "no" })
+    _ <- if (args.head == "reset") { IO.perform("Runtime", "reset_memo", t) } else { IO.gc_tick }
+    again <- IO.read_file(if (args.head == "drop") { "changed" } else { "input" })
+    let xs := if (again.fst == "Ok" && not(keep.is_nil)) { keep } else { again.snd }
+    IO.print(if (work(xs)) { "yes" } else { "no" })
+}
+'''
 BYTE_EQUALITY = IO + '''raw open use raw "lib/list.disp"
 raw let rec check_bytes := {xs, ys, n} =>
     if (xs.is_nil) { ys.is_nil && n == 256 }
@@ -65,6 +81,57 @@ ADD = '''raw open use raw "lib/prelude.disp"
 raw open use raw "lib/wasm/isa.disp"
 raw main := WFunc.new(2, 0, 0, [WInstr.LGet(0), WInstr.LGet(1), WInstr.Add])
 '''
+
+
+def checked_imports(tmp, run):
+    def write(name, src):
+        (tmp / name).write_text('open use "lib/surface.disp"\n' + src)
+
+    # Both paths share nat. The private triple consumes a qualified export,
+    # and the public result uses the other path through an open import.
+    write("left.disp", '''open use "lib/nat.disp"
+rec le_refl : {n : Nat} -> Eq(Nat.le(n, n), true) :=>
+    if (is_zero(n)) { qed } else { le_refl(nat_pred(n)) }
+''')
+    write("right.disp", '''open use "lib/nat.disp"
+rec mul : {a : Nat, b : Nat} -> Nat :=>
+    if (is_zero(a)) { zero } else { Nat.add(b, mul(nat_pred(a), b)) }
+''')
+    write("diamond.disp", '''open use "left.disp"
+let right := use "right.disp"
+let triple : Nat -> Nat := {n} => right.mul(n, 3)
+result : Nat := seq(le_refl(3), triple(4))
+test result = 12
+''')
+    run("test", "--verify", "diamond.disp")
+
+    write("workers.disp", '''raw open use raw "lib/prelude.disp"
+let privateVal : Nat := 0
+unrelated : Nat := 1
+raw rec copy : Nat -> Nat := {n} => if (is_zero(n)) { 0 } else { succ(copy(nat_pred(n))) }
+wrapped : Nat -> Nat := {n} => succ(copy(n))
+''')
+    good = '''open use "workers.disp"
+let original := use raw "workers.disp"
+good : Nat -> Nat := {n} => wrapped(n)
+test original.copy = copy
+'''
+    write("caller.disp", good)
+    run("test", "--verify", "caller.disp")
+    write("caller.disp", good + "bad : Empty := t\n")
+    run("--verify", "caller.disp", code=1, error="kernel verification failed: bad")
+
+    write("base.disp", '''open use raw "lib/guards.disp"
+guard(fn_equiv_guard(Nat)) rec copy : Nat -> Nat := {n} =>
+    if (is_zero(n)) { zero } else { succ(copy(nat_pred(n))) }
+''')
+    for body, expected in [("n", {}), ("succ(n)", dict(code=1, error="rejected by its guard"))]:
+        write("replace.disp", '''open use "base.disp"
+let candidate : Nat -> Nat := {n} => ''' + body + '''
+let rec same := {n} => if (is_zero(n)) { qed } else { same(nat_pred(n)) }
+copy := { new := candidate; proof := same }
+''')
+        run("--verify", "replace.disp", **expected)
 
 
 def exercise(compiler, tmp):
@@ -108,6 +175,8 @@ def exercise(compiler, tmp):
     ]:
         run(*argv, code=2, error=message)
 
+    checked_imports(tmp, run)
+
     # Both a checked root and a standalone IO image must see only their own arguments.
     run("run", ROOT / "examples/hello.disp", output="Hello, world!\n")
     run("run", ROOT / "examples/echo.disp", stdin="checked\nignored\n", output="checked\n")
@@ -140,6 +209,18 @@ def exercise(compiler, tmp):
     (tmp / "repeated").write_bytes(repeated)
     run(exe=build(BYTE_EQUALITY, "compare", "--raw", "--allow-all-io"), output="equal\n")
     assert (tmp / "copy").read_bytes() == repeated
+    # Each reversal crosses the collection threshold. Reading through IO
+    # twice keeps the applications separate even under constant folding.
+    (tmp / "input").write_bytes(bytes(range(251)) * 140)
+    (tmp / "changed").write_bytes(bytes(reversed(range(251))) * 140)
+    memo = build(WEAK_MEMO, "memo", "--raw", "--allow-all-io")
+    for mode, copies in (("keep", 1), ("drop", 2), ("reset", 3)):
+        expected = "yes\nno\n" if mode == "drop" else "yes\nyes\n"
+        run(mode, exe=memo, output=expected, extra={"DISP_ELF_GC_THRESHOLD": "200000"})
+        # The second counter is Cheney collections. A live input hits after
+        # one copy. A dead input needs fresh work. Reset also forces a copy.
+        actual = int.from_bytes((tmp / "counters").read_bytes()[8:16], "little")
+        assert actual == copies, (mode, actual, copies)
     run("run", "--raw", "--allow-all-io", "-e", PARTIAL, output="forced\n")
     run("build", "--raw", "-e", ADD, "--target=wasm", "-o", "add.wasm")
     if (tmp / "add.wasm").read_bytes()[:8] != b"\0asm\1\0\0\0":

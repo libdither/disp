@@ -1,0 +1,12 @@
+open use "../../../lib/surface.disp"
+
+rec beside : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, beside(xs.tail, ys)) }
+
+rec back : {xs : List(List(Nat))} -> List(Nat) :=>
+	if (xs.is_nil) { [] } else { beside(back(xs.tail), xs.head) }
+
+rec mark : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(1, cons(xs.head, mark(xs.tail, ys))) }
+
+escape : List(List(Nat)) -> List(Nat) := {rows} => mark(back(rows), [0])

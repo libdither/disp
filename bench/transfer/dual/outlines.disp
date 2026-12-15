@@ -1,0 +1,27 @@
+open use "../../../lib/surface.disp"
+
+rec splice : {right : Tree, left : Tree} -> Tree :=>
+	if (is_fork(left)) { t(left.fst, splice(right, left.snd)) } else { right }
+
+rec leaves : {node : Tree} -> Tree :=>
+	if (is_fork(node)) { splice(leaves(node.snd), leaves(node.fst)) }
+	else { t(t(node, t), t) }
+
+rec page : {tree : Tree, tail : Tree} -> Tree :=>
+	if (is_fork(tree)) { t(t(tree, t(page(tree.fst, t), page(tree.snd, t))), tail) }
+	else { t(t(tree, t), tail) }
+
+rec parents : {node : Tree, steps : Tree} -> Tree :=>
+	if (is_fork(node)) {
+		if (is_leaf(steps.fst)) { page(node, parents(node.fst, steps.snd)) }
+		else { page(node, parents(node.snd, steps.snd)) }
+	} else { t }
+
+rec names : {rows : Tree, end : Tree} -> Tree :=>
+	if (is_leaf(rows)) { end } else { t(rows.fst.fst, names(rows.snd, end)) }
+
+rec left_children : {nodes : Tree} -> Tree :=>
+	if (is_fork(nodes)) { t(is_fork(nodes.fst.fst), left_children(nodes.snd)) } else { t }
+
+outlines : {tree : Tree, route : Tree} -> Tree :=>
+	t(names(leaves(tree), t), left_children(names(parents(tree, route), t)))

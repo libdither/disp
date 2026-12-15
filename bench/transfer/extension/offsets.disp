@@ -1,0 +1,13 @@
+open use "../../../lib/surface.disp"
+
+rec beside : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, beside(xs.tail, ys)) }
+
+rec blocks_at : {xs : List(List(Nat)), next : Nat} -> List(Nat) :=>
+	if (xs.is_nil) { [] }
+	else { beside(xs.head, cons(next, blocks_at(xs.tail, succ(next)))) }
+
+rec tags_end : {xs : List(Nat), zs : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { cons(0, zs) } else { cons(xs.head, tags_end(xs.tail, zs)) }
+
+offsets : {rows : List(List(Nat)), base : Nat} -> List(Nat) :=> tags_end(blocks_at(rows, base), [])

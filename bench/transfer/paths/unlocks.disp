@@ -1,0 +1,16 @@
+open use "../../../lib/surface.disp"
+open use "entries.disp"
+
+rec matches : {symbols : Tree, key : Tree} -> Tree :=>
+	if (is_fork(symbols)) {
+		if (symbols.fst == key) { put(matches(symbols.snd, key), t(symbols.fst, t)) }
+		else { matches(symbols.snd, key) }
+	} else { t }
+
+rec released : {credits : Nat, symbols : Tree} -> Tree :=>
+	if (is_zero(credits)) { t }
+	else if (is_fork(symbols.fst)) { link(credits, released(nat_pred(nat_pred(credits)), symbols.snd.snd)) }
+	else { released(nat_pred(credits), symbols.snd) }
+
+unlocks : {symbols : Tree, key : Tree, credits : Nat} -> Tree :=>
+	t(read_back(matches(symbols, key), t(t, t)), newest(released(credits, symbols), t))

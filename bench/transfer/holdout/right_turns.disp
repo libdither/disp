@@ -1,0 +1,14 @@
+open use "../../../lib/surface.disp"
+
+rec followed_by : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, followed_by(xs.tail, ys)) }
+
+rec paths : {node : Tree, turns : Nat} -> List(Nat) :=>
+	if (is_fork(node)) {
+		followed_by(paths(node.fst, turns), paths(node.snd, succ(turns)))
+	} else { [turns] }
+
+rec stack_paths : {xs : List(Nat), stack : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { stack } else { stack_paths(xs.tail, cons(xs.head, stack)) }
+
+right_turns : Tree -> List(Nat) := {node} => stack_paths(paths(node, 0), [])

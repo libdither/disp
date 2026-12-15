@@ -1,0 +1,126 @@
+// The same budgeted search is used for discovery and reuse. Training
+// observes native times. Applying a rule never looks at a test input.
+raw open use raw "../../prelude.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../raw_util.disp"
+raw open use raw "../../wasm/u64.disp"
+raw open use raw "../../io.disp"
+raw open use raw "../../search/trial.disp"
+raw open use raw "../archive.disp"
+raw open use raw "../meta_driver.disp"
+raw open use raw "terms.disp"
+raw open use raw "share.disp"
+raw open use raw "observe.disp"
+raw open use raw "compose.disp"
+raw open use raw "grammar.disp"
+raw open use raw "selector.disp"
+raw open use raw "roles.disp"
+raw open use raw "context.disp"
+raw open use raw "native.disp"
+raw open use raw "kernel.disp"
+raw open use raw "guide.disp"
+raw open use raw "pattern.disp"
+raw open use raw "attempt.disp"
+raw open use raw "template.disp"
+raw open use raw "transport.disp"
+
+raw let eff_bind := IO.bind
+raw let rec prefix := {xs, n} =>
+	if (xs.is_nil || is_zero(n)) { [] } else { [xs.head, ...prefix(xs.tail, nat_pred(n))] }
+
+raw let rec data := {n} =>
+	if (is_zero(n)) { [] } else { [0, 1, 2, 3, ...data(nat_pred(n))] }
+
+raw let measure := {graph} => {
+	code <- DerivedCode.emit(graph)
+	result <- meta_bench_samples_median3(code.fst, code.snd, [[[]], [[1, 0]], [data(16)], [data(40)]])
+	if (result.fst == "Ok") { IO.pure(result.snd) } else { Archive.fail("native timing failed") }
+}
+
+raw impl Derive {
+	propose := {base, binding, key} =>
+		if (key == "compose") { Compose.synthesize(base) }
+		else if (Observe.is_key(key)) { Observe.synthesize(base, key) }
+		else if (raw_len(key) == 16) { Transport.synthesize(base, binding, key) }
+		else { Context.synthesize(base, binding, key) }
+}
+
+raw let evaluate := {base, binding, reference, deadline, policy, key} => {
+	let compound := raw_len(key) == 16
+	let guess := Derive.propose(base, binding, key)
+	if (not(is_stem(guess))) { Search.reject("no worker") }
+	else {
+		start <- Cost.native
+		// Make proof construction depend on the clock. Otherwise bracket
+		// abstraction can evaluate the closed proof before the first read.
+		let proposal := if (U64.lt_u(start, deadline)) { key } else { "" }
+		a <- if (proposal.is_nil || not(Derivation.shape(base, guess.fst, proposal))) { IO.pure(ProofAttempt.refused) }
+		else {
+			saved <- ProofGuide.lookup(policy, proposal)
+			let plan := if (saved.fst != "template") { saved } else {
+				let profiles := ProofPattern.profiles(base, guess.fst, proposal)
+				let kept := ProofPattern.select(profiles, saved.snd)
+				if (is_zero(Template.count(kept))) { pair("full", []) } else { pair("template", kept) }
+			}
+			let entries := Derivation.entries(base, guess.fst, proposal)
+			ProofAttempt.try_plan(deadline, entries, plan, policy.snd.snd.fst == "auto")
+		}
+		end <- Cost.native
+		if (not(ProofAttempt.accepted(a))) {
+			Search.reject(("kernel", t, Cost.elapsed(start, end), a))
+		} else {
+			let evidence := (guess.fst, ProofAttempt.job(a).fst, Cost.elapsed(start, end), a)
+			if (not(is_stem(reference))) {
+				let i := if (compound) { binding.fst } else { raw_len(base.snd.fst) }
+				let body := Term.body(raw_nth(guess.fst.snd.fst, i))
+				Search.accept(U64.of_nat(Term.size(body)), evidence)
+			} else {
+				r <- measure(Sharing.install(base, guess.fst))
+				if (r.fst != reference.fst.fst) { Archive.fail("training parity failed") }
+				else { Search.accept(r.snd, evidence) }
+			}
+		}
+	}
+}
+
+raw impl Derive {
+	/// A hint only reorders hypotheses from the same grammar.
+	order := {binding, hints} => {
+		let (_, ops, _, _) := binding
+		let hit := Selector.select(Selector.feature(binding), hints)
+		let cold := Schema.order(ops)
+		if (is_stem(hit) && Schema.valid(ops, hit.fst)) {
+			[hit.fst, ...filter(cold, {k} => k != hit.fst)]
+		} else { cold }
+	}
+
+	/// Fuel bounds equation attempts, including failed induction and worker checks.
+	run_with := {policy, target, hints, train, fuel, deadline} => {
+		let (_, arity, base) := target
+		let input := Roles.input(base)
+		let role := if (is_stem(input)) { input } else { Roles.bind(base) }
+		let view := if (train) { [] } else { Observe.key(base) }
+		let fusion := if (train || not(view.is_nil)) { [] } else { Compose.key(base) }
+		let order := if (not(view.is_nil)) { [view] }
+			else if (not(fusion.is_nil)) { [fusion] }
+			else if (is_stem(input)) { Transport.keys(input.fst, hints) }
+			else if (is_stem(role)) { Derive.order(role.fst, hints) } else { [] }
+		let keys := prefix(order, fuel)
+		if (train && arity != 1) { Archive.fail("training expects a unary list function") }
+		else {
+			ref <- if (train) { v <- measure(base); IO.pure(t(v)) } else { IO.pure(t) }
+			let problem := Problem.new({_} => keys, {_} => 0, evaluate(base, role.fst, ref, deadline, policy))
+			r <- Search.run(Cost.native, deadline, problem, fuel)
+			if (SearchResult.status(r) != "complete") { Archive.fail(SearchResult.status(r)) }
+			else {
+				let feature := if (not(view.is_nil)) { "observe" }
+					else if (not(fusion.is_nil)) { fusion }
+					else if (is_stem(input)) { "input" } else if (is_stem(role)) { Selector.feature(role.fst) } else { "-" }
+				IO.pure((feature, ref.fst.snd, r))
+			}
+		}
+	}
+
+	run := {target, hints, train, fuel, deadline} =>
+		Derive.run_with(("", "-", "full", []), target, hints, train, fuel, deadline)
+}

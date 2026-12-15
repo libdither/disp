@@ -1,0 +1,10 @@
+open use "../../../lib/surface.disp"
+open use "../../../lib/list.disp"
+open use "format.disp"
+
+rec line_code : {bits : Tree, tail : Tree} -> Tree :=>
+	if (is_leaf(bits)) { pair(t, tail) }
+	else { pair(bits.fst, pair(bits.fst, line_code(bits.snd, tail))) }
+
+double_wire : {net : Tree, trailer : Tree, pad : Tree} -> Tree :=>
+	line_code(seal_packet(wire(net), trailer), pad)

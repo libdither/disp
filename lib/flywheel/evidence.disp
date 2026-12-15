@@ -78,9 +78,11 @@ raw impl Evidence {
 		let repeat := number("replay_ns", replay)
 		let spent := Cost.add(Cost.add(build, repeat), Cost.add(before, after))
 		let (second, profile_b, first, profile_a, receipts) := raw_rev(rest)
-		let a := measured("lib/tools", kind, profile_a, first)
-		let b := measured("lib/flywheel", kind, profile_b, second)
+		let (x, y) := CompilerWork.heldout(name)
+		let a := measured(x.fst, kind, profile_a, first)
+		let b := measured(y.fst, kind, profile_b, second)
 		tag == "training" && raw_mem(["memo", "x86"], kind) && not(name.is_nil) && flags.head == flag &&
+			(not(CompilerWork.prover(name)) || (kind == "x86" && raw_mem(flags, "--with-optimizer"))) &&
 			positive(number("calls", stats.head)) && positive(number("cycles", stats.tail.head)) &&
 			number("traps", raw_nth(stats, 3)) == U64.zero &&
 			state == "promoted" && extra.is_nil && tail.is_nil && positive(cost) && positive(uses) &&

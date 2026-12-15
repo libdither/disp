@@ -1,0 +1,13 @@
+open use "../../../lib/surface.disp"
+
+rec terminate : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { cons(0, ys) } else { cons(xs.head, terminate(xs.tail, ys)) }
+
+rec between : {rows : List(List(Nat))} -> List(Nat) :=>
+	if (rows.is_nil) { [] } else if (rows.tail.is_nil) { rows.head }
+	else { terminate(rows.head, between(rows.tail)) }
+
+rec wrap_up : {xs : List(Nat), footer : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { cons(3, footer) } else { cons(xs.head, wrap_up(xs.tail, footer)) }
+
+records : {rows : List(List(Nat)), footer : List(Nat)} -> List(Nat) :=> wrap_up(between(rows), footer)

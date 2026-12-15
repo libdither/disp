@@ -1,0 +1,11 @@
+open use "../../../lib/surface.disp"
+open use "entries.disp"
+
+rec reverse_log : {data : Tree} -> Tree :=>
+	if (is_fork(data)) { put(reverse_log(data.snd), t(data.fst, t)) } else { t }
+
+rec labels : {n : Nat} -> Tree :=>
+	if (is_zero(n)) { t } else { place(n, labels(nat_pred(n))) }
+
+indexes : {data : Tree, n : Nat} -> Tree :=>
+	t(read_back(reverse_log(data), t), chronological(labels(n), t))

@@ -18,6 +18,8 @@
 //   disp self-build [--with-optimizer] [--memoize=name] [--x86=name] -o <out>
 // lint-allow-file(no-trivial-alias, no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth, inline-single-use-lambda)
 raw open use "../../core/kernel.disp"
+raw open use raw "../../core/sym_machine.disp"
+raw open use raw "../theories/auto.disp"
 raw open use raw "../prelude.disp"
 raw open use raw "../nat.disp"
 raw open use raw "../list.disp"
@@ -42,6 +44,7 @@ raw open use raw "../search/trial.disp"
 raw open use raw "program.disp"
 raw open use raw "../flywheel/core_extract.disp"
 raw open use raw "../flywheel/compiler.disp"
+raw open use raw "../flywheel/generation.disp"
 raw open use raw "../flywheel/compiler_store.disp"
 raw open use raw "../flywheel/policy.disp"
 raw open use raw "frontend.disp"
@@ -577,7 +580,7 @@ raw let rec cli_jit_zip_packed := {specs, rem_ids, acc_rev} =>
 		)
 	}
 
-raw let cli_emit_elf64_file := {emit, out_p, eff_tree, jit_specs} => {
+raw cli_emit_elf64_file := {emit, out_p, eff_tree, jit_specs} => {
 	let dag_p := raw_append(out_p, ".dag.tmp")
 	let all_roots := cons(eff_tree, cli_jit_roots_go(jit_specs, []))
 	pr <- IO.pack_elf_dag(dag_p, all_roots)
@@ -661,6 +664,10 @@ raw cli_build_cmd := {argv, pins} => {
 	let executable := target == "bin" || target == "x86-elf"
 	_ <- if (not(executable) && (not(args.is_nil) || Program.flag(opts, "--mode") || Program.flag(opts, "--certify"))) {
 		cli_die(2, "disp: this target does not support entry arguments, modes or certification")
+	} else if (mode == "staged") {
+		let image := x86_stage_image(f)
+		if (image.fst) { write_product(file, image.snd) }
+		else { cli_die(1, raw_append("disp: ", image.snd)) }
 	} else if (target == "wasm") { write_product(file, wasm_emit_bytes(f)) }
 	else if (target == "dag") {
 		pr <- IO.pack_elf_dag(file, [f])
@@ -726,6 +733,10 @@ raw CLI_SELF_JIT_TARGETS := [
 	"lint_source_body"
 ]
 
+/// The boot compiler keeps its original table. The optimizer also profiles proof search and replay.
+raw cli_view_names := {packed} =>
+	if (packed) { CLI_SELF_JIT_TARGETS ++ CompilerWork.symbolic } else { CLI_SELF_JIT_TARGETS }
+
 raw let cli_fomod_arity := {fo_mod} => {
 	let (fns, idx) := fo_mod.snd
 	let (_nm, fn_body) := raw_nth(fns, idx)
@@ -751,6 +762,9 @@ raw let rec cli_build_jit_specs_go := {names, cli_art, selected, memo, acc_rev} 
 				let arity := cli_fomod_arity(fo)
 				if (is_zero(arity) || not(nat_le(arity, 6))) { cli_die(1, raw_append("unsupported arity: ", nm)) }
 				else if (raw_mem(memo, nm) && arity != 1) { cli_die(1, raw_append("memoization requires a unary view: ", nm)) }
+				else if (CompilerWork.prover(nm) && certify_extraction(hit.fst, er.snd).fst != "Ok") {
+					cli_die(1, raw_append("unverified compiler binding: ", nm))
+				}
 				else if (is_stem(chosen)) {
 					let (fn_h, a, tcs, bytes) := chosen.fst
 					if (fn_h != hit.fst || a != arity || bytes.is_nil) { cli_die(1, raw_append("stale compiler selection: ", nm)) }
@@ -811,7 +825,7 @@ raw cli_self_build_selected := {out_p, pins, selected} =>
 	cli_build_views(out_p, pins, {_, _cache} => IO.pure(selected), [], false, CLI_SELF_JIT_TARGETS)
 
 raw cli_self_build_packed := {out_p, selected} =>
-	cli_build_views(out_p, pair([], []), {_, _cache} => IO.pure(selected), [], true, CLI_SELF_JIT_TARGETS)
+	cli_build_views(out_p, pair([], []), {_, _cache} => IO.pure(selected), [], true, cli_view_names(true))
 
 raw let cli_select_checked := {targets, out, pins, art, cache} =>
 	if (targets.is_nil) { IO.pure([]) }
@@ -827,7 +841,7 @@ raw let cli_select_checked := {targets, out, pins, art, cache} =>
 		}
 	}
 
-raw let rec cli_self_build_go := {argv, pins, memo, checked, pack, views} => {
+raw let rec cli_self_build_go := {argv, pins, memo, checked, pack, native} => {
 	let x86 := if (argv.is_nil) { t } else { cli_strip_prefix("--x86=", argv.head) }
 	let sel := if (is_stem(x86) || argv.is_nil) { x86 } else { cli_strip_prefix("--memoize=", argv.head) }
 	let out_p :=
@@ -837,23 +851,30 @@ raw let rec cli_self_build_go := {argv, pins, memo, checked, pack, views} => {
 			let po := cli_strip_prefix("-o=", argv.head)
 			if (is_stem(po)) { po.fst } else if (is_stem(cli_strip_prefix("-", argv.head))) { "" } else { argv.head }
 		} else { "" }
-	if (not(argv.is_nil) && argv.head == "--with-optimizer" && not(pack)) { cli_self_build_go(argv.tail, pins, memo, checked, true, views) }
-	else if (not(argv.is_nil) && argv.head == "--no-x86-opt" && not(views.is_nil) && memo.is_nil && checked.is_nil) {
-		cli_self_build_go(argv.tail, pins, memo, checked, pack, [])
+	if (not(argv.is_nil) && argv.head == "--with-optimizer" && not(pack)) {
+		cli_self_build_go(argv.tail, pins, memo, checked, true, native)
+	}
+	else if (not(argv.is_nil) && argv.head == "--no-x86-opt" && native && memo.is_nil && checked.is_nil) {
+		cli_self_build_go(argv.tail, pins, memo, checked, pack, false)
 	}
 	else if (is_stem(sel)) {
 		let split := cli_split_char_go(58, sel.fst, [])
 		let (name, policy) := if (is_stem(split)) { split.fst } else { pair(sel.fst, Policy.show(Policy.full)) }
-		if (not(raw_mem(views, name))) { cli_die(2, raw_append("unknown compiler view: ", name)) }
+		if (not(native && raw_mem(cli_view_names(true), name))) {
+			cli_die(2, raw_append("unknown compiler view: ", name))
+		}
 		else if (is_stem(x86)) {
 			if (is_stem(raw_assoc_lookup(checked, name))) { cli_die(2, raw_append("duplicate compiler view: ", name)) }
 			else if (Policy.read(policy).is_nil) { cli_die(2, "invalid compiler policy") }
-			else { cli_self_build_go(argv.tail, pins, memo, cons(pair(name, policy), checked), pack, views) }
+			else { cli_self_build_go(argv.tail, pins, memo, cons(pair(name, policy), checked), pack, native) }
 		} else if (raw_mem(memo, name)) { cli_die(2, raw_append("duplicate compiler view: ", name)) }
 		else if (is_stem(split)) { cli_die(2, raw_append("invalid memoized view: ", name)) }
-		else { cli_self_build_go(argv.tail, pins, cons(name, memo), checked, pack, views) }
+		else { cli_self_build_go(argv.tail, pins, cons(name, memo), checked, pack, native) }
 	} else if (out_p.is_nil || out_p == "-o" || out_p == "--out") { cli_die(2, "usage: disp self-build [--with-optimizer] [--memoize=name] [--x86=name] -o <out>") }
-	else {
+	else if (not(pack) && any(memo ++ map(checked, pair_fst), CompilerWork.prover)) {
+		cli_die(2, "proof views need --with-optimizer")
+	} else {
+		let views := if (native) { cli_view_names(pack) } else { [] }
 		res <- cli_build_views(out_p, pins, cli_select_checked(checked, out_p, pins), memo, pack, views)
 		let (nbytes_s, nviews) := res.snd
 		IO.print(raw_str_concat([
@@ -863,7 +884,7 @@ raw let rec cli_self_build_go := {argv, pins, memo, checked, pack, views} => {
 	}
 }
 
-raw let cli_self_build_cmd := {argv, pins} => cli_self_build_go(argv, pins, [], [], false, CLI_SELF_JIT_TARGETS)
+raw let cli_self_build_cmd := {argv, pins} => cli_self_build_go(argv, pins, [], [], false, true)
 
 /// Dispatch `disp opt ...` to pure-Disp closed flywheel (`lib/flywheel/meta_standalone.disp`).
 raw let cli_opt_cmd := {argv, pins} => {
@@ -887,17 +908,18 @@ raw let cli_opt_cmd := {argv, pins} => {
 // ---- 7. Top-Level CLI Dispatcher ----
 
 raw cli_evolve_cmd := {argv, packed} =>
-	compiler_evolve(argv, CLI_SELF_JIT_TARGETS, {_} => cli_walk_disp_go(["core", "lib"], false, []), packed)
+	compiler_evolve(argv, cli_view_names(packed), {_} => cli_walk_disp_go(["core", "lib"], false, []), packed)
 
 raw let usage := raw_str_concat([
 	"disp run (FILE | -e SOURCE) [--entry=NAME | --print=GLOBS] [--record-io=FILE | --replay-io=FILE] [-- ARGS...]", [10],
 	"disp build (FILE | -e SOURCE) [-o OUT] [--entry=NAME] [--target=x86-elf|bin|dag|wasm]", [10],
-	"           [--mode=io|str|nat] [--arg=TEXT | --nat-arg=N] [--certify] [--no-x86-opt]", [10],
+	"           [--mode=io|str|nat|staged] [--arg=TEXT | --nat-arg=N] [--certify] [--no-x86-opt]", [10],
+	"           staged links trusted x86-64 code generated by a checked module (no --certify)", [10],
 	"  run and build check imports and the root by default. --raw disables checking.", [10],
 	"  IO permissions: --allow-read=PATH --allow-write=PATH --allow-env=KEY --allow-rand --allow-all-io", [10],
 	"disp test [--raw | --verify] [--profile] [--shard=I/N] [PATHS...]", [10],
 	"disp lint [--strict] [--docs] [PATHS...] | inlays FILE | core-export [--check] [--ext]", [10],
-	"disp opt [--recursive] --help | evolve --state-dir=DIR [--info | --rollback]", [10],
+	"disp opt [--recursive] --help | evolve --state-dir=DIR [--workload=lint|proof] [--info | --rollback]", [10],
 	"disp self-build [--with-optimizer] [--no-x86-opt | --memoize=NAME | --x86=NAME] -o OUT", [10],
 	"disp wasm-run FILE [ENTRY] [ARGS...]"
 ])
@@ -914,11 +936,13 @@ raw cli_main_with_pins := {pins} => {
 		else if (cmd == "test") { cli_test_cmd(rest, pins) }
 		else if (cmd == "lint") { cli_lint_cmd(rest) }
 		else if (cmd == "profile") {
-			if (rest.is_nil || rest.tail.is_nil || rest.tail.head != "lint" || rest.tail.tail.is_nil) {
-				cli_die(2, "usage: disp profile <counters> lint <path>")
+			if (rest.is_nil || rest.tail.is_nil || rest.tail.tail.is_nil ||
+				not(raw_mem(["lint", "test"], rest.tail.head))) {
+				cli_die(2, "usage: disp profile <counters> (lint|test) <path>")
 			} else {
 				r <- IO.perform("Runtime", "profile_to", rest.head)
 				if (r.fst != "Ok") { cli_die(1, "cannot open profile output") }
+				else if (rest.tail.head == "test") { cli_test_cmd(rest.tail.tail, pins) }
 				else { cli_lint_cmd(rest.tail.tail) }
 			}
 		}
@@ -947,11 +971,5 @@ raw cli_main_with_pins := {pins} => {
 		}
 	}
 }
-
-raw cli_main_pinned := {nat_cme, nat_full, nat_ind, nat_base, nat_pure} =>
-	cli_main_with_pins(pair(
-		[nat_cme],
-		[pair(nat_full, H_FULL), pair(nat_ind, H_IND), pair(nat_base, H_BASE), pair(nat_pure, H_PURE)]
-	))
 
 raw cli_main := cli_main_with_pins(pair([], []))

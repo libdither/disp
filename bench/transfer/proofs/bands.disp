@@ -1,0 +1,9 @@
+open use "../../../lib/surface.disp"
+open use "common.disp"
+
+rec bounds_back : {ranges : List(Pair(Nat, Nat))} -> List(Nat) :=>
+	if (ranges.is_nil) { [] }
+	else { together(bounds_back(ranges.tail), [ranges.head.snd, ranges.head.fst]) }
+
+bands : {ranges : List(Pair(Nat, Nat)), trailer : List(Nat)} -> List(Nat) :=>
+	unwind(bounds_back(ranges), trailer)

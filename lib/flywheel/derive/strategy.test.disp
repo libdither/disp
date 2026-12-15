@@ -1,0 +1,67 @@
+open use raw "../../prelude.disp"
+open use raw "../../list.disp"
+open use raw "../../raw_util.disp"
+open use raw "../../surface_core.disp"
+open use raw "../../wasm/u64.disp"
+open use raw "certificate.disp"
+open use raw "memory.disp"
+open use raw "guide.disp"
+open use raw "template.disp"
+open use raw "pattern.disp"
+
+let yes := [("fact", Eq(1, 1), qed)]
+let no := [("fact", Eq(1, 2), qed)]
+let proofs := Certificate.make(yes, "full").fst
+let job := pair(yes, proofs)
+let codes := Template.learn(yes, proofs)
+
+test Certificate.check(job) = true
+test Certificate.replay(yes, job) = true
+test Certificate.replay(no, job) = false
+test Certificate.check(pair(no, proofs)) = false
+test Certificate.check(pair(yes, [])) = false
+test Certificate.check(pair(yes, proofs ++ proofs)) = false
+test Certificate.make(yes, "unknown") = t
+test Certificate.count(proofs) = 1
+test Template.unpack(Template.pack(codes)) = codes
+test Template.validate(yes, codes) = codes
+test Template.validate(no, codes) = [[]]
+test Template.prepare(yes, codes) = t(job)
+test Template.prepare(yes, [[]]) = t(job)
+test Template.prepare(yes, []) = t
+test Template.prepare(yes, [[0]]) = t
+test Certificate.check(Template.prepare(no, codes).fst) = false
+
+let bad := [[], [1], [0], [2, 0], [2, 2], [255], [162, 0]]
+test all(bad, {code} => Template.apply([], code) == t) = true
+let mixed := [t, 1, 64, 4016, 4096, t(6), pair(0, t(89))]
+test map(Template.learn([], mixed), Template.apply([])) = map(mixed, {x} => t(x))
+let a := [("slot", Tree, pair(3, 4))]
+let b := [("other", Tree, pair(2, 8))]
+let tape := Template.learn(a, [t(pair(3, 4))]).head
+test Template.apply(b, tape) = t(t(pair(2, 8)))
+test Template.apply([], tape) = t
+
+let key := "oacoaobc"
+let record := {phase, name} => (phase, name, "direct", key, U64.of_nat(100), U64.of_nat(60))
+let rows := [record("train", "first"), record("validate", "second")]
+test LawStore.witness(rows, "train", "first") = key
+test LawStore.witness(rows, "validate", "first") = ""
+test LawStore.witness(rows, "train", "other") = ""
+test LawStore.witness(rows.tail, "validate", "second") = ""
+let receipt := {scores, n, used} =>
+	(key, "first", "second", map(scores, U64.of_nat), U64.of_nat(30), U64.of_nat(n), U64.of_nat(used), "-")
+test ProofGuide.method(receipt([30, 30, 40], 30, 0)) = "full"
+test ProofGuide.method(receipt([30, 20, 40], 30, 0)) = "full"
+test ProofGuide.method(receipt([30, 20, 40], 20, 0)) = "direct"
+test ProofGuide.method(receipt([30, 30, 10], 20, 0)) = "local"
+test ProofGuide.method(receipt([30, 30, 40], 30, 2)) = "template"
+
+let goals := ["1", "2r:.", "2"]
+let saved := ProofPattern.learn(goals, [[11], [12], []])
+test ProofPattern.select(goals, saved) = [[11], [12], []]
+test ProofPattern.select(["3", "2r:.", "2"], saved) = [[], [12], []]
+test ProofPattern.select(["1", "2f:.", "1"], saved) = [[11], [], []]
+test ProofPattern.select([], saved) = []
+test ProofPattern.select(goals, [[1], [], [2]]) = [[], [], []]
+test ProofPattern.learn(goals, [[], [], []]) = [[], [], []]

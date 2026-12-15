@@ -1,0 +1,9 @@
+open use "../../../lib/surface.disp"
+open use "producers.disp"
+
+rec count_elapsed : {log : List(Nat), n : Nat} -> Nat :=>
+	if (log.is_nil) { n }
+	else { count_elapsed(log.tail, if (is_zero(log.head)) { 0 } else { succ(n) }) }
+
+elapsed_inner : {history : Tree, offset : Nat} -> Nat :=>
+	count_elapsed(events(history), offset)

@@ -1,0 +1,9 @@
+open use "../../../lib/surface.disp"
+
+rec sum_two : {x : Nat, y : Nat} -> Nat :=>
+	if (is_zero(x)) { y } else { succ(sum_two(nat_pred(x), y)) }
+
+rec packing : {units : Nat} -> Nat :=>
+	if (is_zero(units)) { 0 }
+	else if (is_zero(nat_pred(units))) { 2 }
+	else { sum_two(packing(nat_pred(nat_pred(units))), 3) }

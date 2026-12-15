@@ -1,0 +1,11 @@
+open use "../../../lib/surface.disp"
+
+rec add_row : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, add_row(xs.tail, ys)) }
+
+rec stride : {rows : List(List(Nat)), kept : List(Nat)} -> List(Nat) :=>
+	if (rows.is_nil) { kept }
+	else if (rows.tail.is_nil) { add_row(kept, rows.head) }
+	else { stride(rows.tail.tail, add_row(kept, rows.head)) }
+
+alternates : List(List(Nat)) -> List(Nat) := {rows} => stride(rows, [])

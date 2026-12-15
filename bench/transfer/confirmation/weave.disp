@@ -1,0 +1,14 @@
+open use "../../../lib/surface.disp"
+
+rec splice : {xs : List(Pair(Nat, Nat)), ys : List(Pair(Nat, Nat))} -> List(Pair(Nat, Nat)) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, splice(xs.tail, ys)) }
+
+rec pairs_back : {l : List(Nat), r : List(Nat)} -> List(Pair(Nat, Nat)) :=>
+	if (l.is_nil) { [] } else if (r.is_nil) { [] }
+	else { splice(pairs_back(l.tail, r.tail), [pair(l.head, r.head)]) }
+
+rec interlace : {pairs : List(Pair(Nat, Nat)), out : List(Nat)} -> List(Nat) :=>
+	if (pairs.is_nil) { out }
+	else { interlace(pairs.tail, cons(pairs.head.fst, cons(pairs.head.snd, out))) }
+
+weave : {l : List(Nat), r : List(Nat)} -> List(Nat) :=> interlace(pairs_back(l, r), [])

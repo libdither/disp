@@ -1,0 +1,101 @@
+// AVX2, FMA and BMI operand forms, with the same addressing as scalar code.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/emit.disp"
+raw open use raw "../x86/elf64.disp"
+raw open use raw "code.disp"
+
+raw vex := {page, w, ymm, pp, op, dst, src, rm, imm} => {
+	let prefix := x86_vex3(high(dst), index_ext(rm), base_ext(rm), page, w, src, ymm, pp)
+	let p := if (prefix.tail.head == 225 && not(w)) { [197, 128 + prefix.tail.tail.head] }
+		else if (prefix.tail.head == 97 && not(w)) { [197, prefix.tail.tail.head] }
+		else { prefix }
+	bytes_(p ++ [op] ++ mod_rm(dst, rm) ++ imm)
+}
+
+raw vec := {page, w, ymm, pp, op, dst, src, rm} => vex(page, w, ymm, pp, op, dst, src, rm, [])
+raw unary := {op, dst, rm} => op(dst, 0, rm)
+raw pd := vec(1, false, true, 1)
+raw sd := vec(1, false, false, 3)
+raw xmm := vec(1, false, false, 1)
+raw yint := vec(2, false, true, 1)
+raw yload := unary(vec(1, false, true, 2, 111))
+raw ystore := {rm, r} => vec(1, false, true, 2, 127, r, 0, rm)
+raw xload := unary(vec(1, false, false, 2, 111))
+raw xstore := {rm, r} => vec(1, false, false, 2, 127, r, 0, rm)
+raw broadcast := unary(yint(25))
+raw splat8 := unary(yint(120))
+raw splat32 := unary(yint(88))
+raw splat64 := unary(yint(89))
+raw yadd := pd(88)
+raw ysub := pd(92)
+raw ymul := pd(89)
+raw ydiv := pd(94)
+raw ysquare_root := unary(pd(81))
+raw yxor := pd(87)
+raw yand := pd(84)
+raw yor := pd(86)
+raw yandn := pd(85)
+raw yzero := {r} => yxor(r, r, r)
+raw ycmp := {dst, a, b, pred} => vex(1, false, true, 1, 194, dst, a, b, [pred])
+raw ymask := unary(pd(80))
+raw byte_mask := unary(pd(215))
+raw yfrom32 := unary(vec(1, false, true, 2, 230))
+raw yto_single := unary(pd(90))
+raw yto_double := unary(vec(1, false, true, 0, 90))
+raw rsqrt := unary(vec(1, false, false, 0, 82))
+raw shuffle64 := {dst, rm, control} => vex(3, true, true, 1, 1, dst, 0, rm, [control])
+raw permute := {dst, a, b, control} => vex(3, false, true, 1, 6, dst, a, b, [control])
+raw upper := {dst, src} => vex(3, false, true, 1, 25, src, 0, dst, [1])
+raw blend := {dst, a, b, mask} => vex(3, false, true, 1, 13, dst, a, b, [mask])
+raw fma := vec(2, true, true, 1)
+raw fmadd132 := fma(152)
+raw fmadd213 := fma(168)
+raw fmadd231 := fma(184)
+raw fnmadd231 := fma(188)
+raw paddq := pd(212)
+raw paddd := pd(254)
+raw psubq := pd(251)
+raw pmuludq := pd(244)
+raw pshufb := yint(0)
+raw xshufb := vec(2, false, false, 1, 0)
+raw pcmpb := pd(116)
+raw pgtb := pd(100)
+raw pshift := {op, direction, dst, src, count} => vex(1, false, true, 1, op, direction, dst, src, [count])
+raw pslq := pshift(115, 6)
+raw psrq := pshift(115, 2)
+raw psrad := pshift(114, 4)
+raw psrd := pshift(114, 2)
+raw psld := pshift(114, 6)
+
+raw dload := unary(sd(16))
+raw dstore := {rm, src} => sd(17, src, 0, rm)
+raw dadd := sd(88)
+raw dsub := sd(92)
+raw dmul := sd(89)
+raw ddiv := sd(94)
+raw dsqrt := {dst, src} => sd(81, dst, src, src)
+raw dto_int := unary(vec(1, true, false, 3, 45))
+raw dfrom_int := {dst, r} => vec(1, true, false, 3, 42, dst, dst, r)
+raw dto_word := {dst, src} => vec(1, true, false, 1, 126, src, 0, dst)
+raw dfrom_word := unary(vec(1, true, false, 1, 110))
+raw real_const := {dst, scratch, value} => movq(scratch, real(value)) ++ dfrom_word(dst, scratch)
+raw yconst := {dst, scratch, value} => real_const(dst, scratch, value) ++ broadcast(dst, dst)
+raw horizontal_sum := {dst, src, tmp} => block([
+	upper(tmp, src), xmm(88, dst, tmp, src), vec(1, false, false, 1, 124, dst, dst, dst)
+])
+
+raw blend_bytes := {dst, a, b, mask} => vex(3, false, true, 1, 76, dst, a, b, [mask * 16])
+raw vector_test := {a, b} => yint(23, a, 0, b)
+raw psubb := pd(248)
+raw pmaxd := yint(61)
+raw move32 := {dst, src} => xmm(126, src, 0, dst)
+
+raw mulx := vec(2, true, false, 3, 246)
+raw shlx := {dst, src, amount} => vec(2, true, false, 1, 247, dst, amount, src)
+raw shrx := {dst, src, amount} => vec(2, true, false, 3, 247, dst, amount, src)
+raw pmaddubsw := yint(4)
+raw pmaddwd := pd(245)

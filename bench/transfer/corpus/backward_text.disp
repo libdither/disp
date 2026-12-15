@@ -1,0 +1,16 @@
+open use "../../../lib/surface.disp"
+
+rec before_line : {line : Tree, rest : Tree} -> Tree :=>
+	if (is_fork(line)) { t(line.fst, before_line(line.snd, rest)) } else { rest }
+
+rec render_lines : {lines : List(Tree), lf : Tree} -> Tree :=>
+	if (lines.is_nil) { t }
+	else { before_line(lines.head, t(lf, render_lines(lines.tail, lf))) }
+
+rec reverse_without_tabs : {text : Tree, stack : Tree} -> Tree :=>
+	if (is_fork(text)) {
+		reverse_without_tabs(text.snd, if (text.fst == t(t,t(t(t(t,t))))) { stack } else { t(text.fst, stack) })
+	} else { stack }
+
+backward_text : {lines : List(Tree), lf : Tree} -> Tree :=>
+	reverse_without_tabs(render_lines(lines, lf), t)

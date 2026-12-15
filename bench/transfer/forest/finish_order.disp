@@ -1,0 +1,12 @@
+open use "../../../lib/surface.disp"
+open use "alternatives.disp"
+
+rec milestones : {left : Nat} -> Tree :=>
+	if (is_zero(left)) { t }
+	else { routes(left, milestones(nat_pred(nat_pred(left)))) }
+
+rec by_finish : {choices : Tree, known : Tree} -> Tree :=>
+	if (is_fork(choices)) { by_finish(choices.snd, t(choices.fst.snd, known)) } else { known }
+
+finish_order : {distance : Nat, prior : Tree} -> Tree :=>
+	by_finish(milestones(distance), prior)

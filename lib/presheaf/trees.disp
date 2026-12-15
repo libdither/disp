@@ -33,7 +33,7 @@ rec nat_le_trans : {a : Nat, b : Nat, c : Nat} ->
 	else { {e1, e2} => nat_le_trans(nat_pred(a), nat_pred(b), nat_pred(c), e1, e2) }
 
 rec nat_le_step : {n : Nat} -> Eq(le_nat(n, succ(n)), true) :=>
-	if (is_zero(n)) { qed } else { nat_le_step(nat_pred(n)) }
+	if (is_zero(n)) { qed } else { seq(nat_le_step(nat_pred(n)), qed) }
 
 impl Trees {
 	/// Poset category `(Nat, <=)`

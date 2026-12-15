@@ -1,0 +1,16 @@
+// Map the letters in each record, ignoring input case and line breaks.
+open use "../surface_core.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "translate_x86.disp"
+
+Translation := List(Pair(Nat, Nat))
+raw let upper := {c} => nat_le(65, c) && nat_le(c, 90)
+raw letters := {source, dest} =>
+	if (raw_len(source) != raw_len(dest) || not(all(source, upper)) || not(all(dest, upper))) { [] }
+	else { map(zip(source, dest), {p} => pair(p.fst - 65, p.snd - 65)) }
+raw same_order := {table} => pair(false, table)
+raw reverse_order := {table} => pair(true, table)
+raw map_records := {width, edit} =>
+	lower_translation(width, edit.fst, map(edit.snd, {p} => pair(65 + p.fst, 65 + p.snd)))

@@ -1,0 +1,14 @@
+open use "../../../lib/surface.disp"
+
+rec merge_events : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, merge_events(xs.tail, ys)) }
+
+rec leaves_at : {node : Tree, depth : Nat} -> List(Nat) :=>
+	if (is_fork(node)) { merge_events(leaves_at(node.fst, succ(depth)), leaves_at(node.snd, succ(depth))) }
+	else if (is_leaf(node)) { [] } else { [depth] }
+
+rec collect : {xs : List(Nat), state : Pair(List(Nat), Nat)} -> Pair(List(Nat), Nat) :=>
+	if (xs.is_nil) { state }
+	else { collect(xs.tail, pair(merge_events(state.fst, [xs.head]), succ(state.snd))) }
+
+events_seen : Tree -> Nat := {tree} => collect(leaves_at(tree, 0), pair([], 0)).snd

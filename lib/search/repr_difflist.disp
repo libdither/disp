@@ -24,6 +24,12 @@ pf_app_assoc : {A : SetType_0} -> {xs : List(Nat), ys : List(Nat), zs : List(Nat
 	Path(List(Nat), app_raw(app_raw(xs, ys), zs), app_raw(xs, app_raw(ys, zs))) := {_A} =>
 	fix({go, xs, ys, zs} => if (xs.is_nil) { t } else { go(xs.tail, ys, zs) })
 
+// Check the closed specializations with app_raw in scope before using
+// them in the recursive proof bodies.
+let pf_app_nil_nat : {xs : List(Nat)} -> Eq(app_raw(xs, []), xs) := pf_app_nil(Nat)
+let pf_app_assoc_nat : {a : List(Nat), b : List(Nat), c : List(Nat)} ->
+	Eq(app_raw(app_raw(a, b), c), app_raw(a, app_raw(b, c))) := pf_app_assoc(Nat)
+
 // ================================================================ 1. `DiffList(A)` (O(1) Cayley composition)
 
 /// Bare difference list `List(A) -> List(A)` (zero pair overhead at runtime)
@@ -52,12 +58,11 @@ rec rev_dl_go : {xs : List(Nat)} -> DiffList(Nat) :=>
 rev_difflist : {xs : List(Nat)} -> List(Nat) :=> dl_to_list(Nat, rev_dl_go(xs))
 
 let T_rev_dl_eq := {xs : List(Nat), ys : List(Nat)} -> Eq(rev_dl_go(xs)(ys), app_raw(rev_spec_nat(xs), ys))
-let rec pf_rev_dl_eq := {xs, ys} =>
+let rec pf_rev_dl_eq : T_rev_dl_eq := {xs, ys} =>
 	if (xs.is_nil) { t }
 	else {
 		seq(pf_rev_dl_eq(xs.tail, cons(xs.head, ys)),
-		as({a : List(Nat), b : List(Nat), c : List(Nat)} -> Eq(app_raw(app_raw(a, b), c), app_raw(a, app_raw(b, c))),
-			pf_app_assoc(Nat))(rev_spec_nat(xs.tail), [xs.head], ys))
+		pf_app_assoc_nat(rev_spec_nat(xs.tail), [xs.head], ys))
 	}
 
 /// Verified `View(List(Nat) -> List(Nat))` swapping naive O(n^2) `rev_spec_nat` to O(n) `rev_difflist`
@@ -67,8 +72,8 @@ view_rev_difflist : View(List(Nat) -> List(Nat)) := View.of_path(
 	rev_spec_nat,
 	rev_difflist,
 	{xs} =>
-		seq(as(T_rev_dl_eq, pf_rev_dl_eq)(xs, []),
-		as({ls : List(Nat)} -> Eq(app_raw(ls, []), ls), pf_app_nil(Nat))(rev_spec_nat(xs))))
+		seq(pf_rev_dl_eq(xs, []),
+		pf_app_nil_nat(rev_spec_nat(xs))))
 
 /// Tier-0 O(n^2) left-nested list flatten spec
 rec flat_left_go : {ls : List(List(Nat)), acc : List(Nat)} -> List(Nat) :=>
@@ -86,14 +91,13 @@ flatten_difflist : {xss : List(List(Nat))} -> List(Nat) :=> dl_to_list(Nat, flat
 let T_flat_inv := {xss : List(List(Nat)), acc : List(Nat)} ->
 	Eq(flat_left_go(xss, acc), app_raw(acc, flat_dl_go(xss)([])))
 
-let rec pf_flat_inv := {xss, acc} =>
+let rec pf_flat_inv : T_flat_inv := {xss, acc} =>
 	if (xss.is_nil) {
-		as({ls : List(Nat)} -> Eq(app_raw(ls, []), ls), pf_app_nil(Nat))(acc)
+		pf_app_nil_nat(acc)
 	}
 	else {
 		seq(pf_flat_inv(xss.tail, app_raw(acc, xss.head)),
-		as({a : List(Nat), b : List(Nat), c : List(Nat)} -> Eq(app_raw(app_raw(a, b), c), app_raw(a, app_raw(b, c))),
-			pf_app_assoc(Nat))(acc, xss.head, flat_dl_go(xss.tail)([])))
+		pf_app_assoc_nat(acc, xss.head, flat_dl_go(xss.tail)([])))
 	}
 
 /// Verified `View(List(List(Nat)) -> List(Nat))` swapping O(n^2) `flatten_left_spec` to O(n) fused `flatten_difflist`
@@ -102,7 +106,7 @@ view_flatten_difflist : View(List(List(Nat)) -> List(Nat)) := View.of_path(
 	List(List(Nat)) -> List(Nat),
 	flatten_left_spec,
 	flatten_difflist,
-	{xss} => as(T_flat_inv, pf_flat_inv)(xss, []))
+	{xss} => pf_flat_inv(xss, []))
 
 /// Tier-0 two-pass `map(f, filter(p, xs))` spec (allocates intermediate list)
 let rec filter_nat_raw : List(Nat) -> (Nat -> Bool) -> List(Nat) := {xs, p} =>
@@ -128,7 +132,7 @@ map_filter_difflist : {f : Nat -> Nat, p : Nat -> Bool, xs : List(Nat)} -> List(
 
 let T_mf_eq := {xs : List(Nat), f : Nat -> Nat, p : Nat -> Bool} ->
 	Eq(map_filter_spec(f, p, xs), map_filter_difflist(f, p, xs))
-let rec pf_mf_eq := {xs, f, p} =>
+let rec pf_mf_eq : T_mf_eq := {xs, f, p} =>
 	if (xs.is_nil) { t }
 	else if (p(xs.head)) { seq(pf_mf_eq(xs.tail, f, p), t) }
 	else { pf_mf_eq(xs.tail, f, p) }
@@ -139,7 +143,7 @@ view_map_filter_difflist : View((Nat -> Nat) -> (Nat -> Bool) -> List(Nat) -> Li
 	(Nat -> Nat) -> (Nat -> Bool) -> List(Nat) -> List(Nat),
 	map_filter_spec,
 	map_filter_difflist,
-	{f, p, xs} => as(T_mf_eq, pf_mf_eq)(xs, f, p))
+	{f, p, xs} => pf_mf_eq(xs, f, p))
 
 // ================================================================ 2. `SnocList` (true `Equiv(List(Nat), SnocList)`)
 
@@ -161,24 +165,24 @@ snoc_append : SnocList -> SnocList -> SnocList := {s1, s2} => app_raw(s2, s1)
 
 let T_rev_acc_app := {xs : List(Nat), acc : List(Nat), ys : List(Nat)} ->
 	Eq(app_raw(rev_acc_nat(xs, acc), ys), rev_acc_nat(xs, app_raw(acc, ys)))
-let rec pf_rev_acc_app := {xs, acc, ys} =>
+let rec pf_rev_acc_app : T_rev_acc_app := {xs, acc, ys} =>
 	if (xs.is_nil) { t } else { pf_rev_acc_app(xs.tail, cons(xs.head, acc), ys) }
 
 let T_rev_acc_invol := {xs : List(Nat), acc : List(Nat)} ->
 	Eq(rev_acc_nat(rev_acc_nat(xs, acc), []), app_raw(rev_acc_nat(acc, []), xs))
-let rec pf_rev_acc_invol := {xs, acc} =>
+let rec pf_rev_acc_invol : T_rev_acc_invol := {xs, acc} =>
 	if (xs.is_nil) {
-		as({ls : List(Nat)} -> Eq(app_raw(ls, []), ls), pf_app_nil(Nat))(rev_acc_nat(acc, []))
+		pf_app_nil_nat(rev_acc_nat(acc, []))
 	}
 	else {
 		seq(pf_rev_acc_invol(xs.tail, cons(xs.head, acc)),
-		seq(as(T_rev_acc_app, pf_rev_acc_app)(acc, [xs.head], xs.tail),
-		as(T_rev_acc_app, pf_rev_acc_app)(acc, [], cons(xs.head, xs.tail))))
+		seq(pf_rev_acc_app(acc, [xs.head], xs.tail),
+		pf_rev_acc_app(acc, [], cons(xs.head, xs.tail))))
 	}
 
 let T_rev_acc_concat := {xs : List(Nat), ys : List(Nat), acc : List(Nat)} ->
 	Eq(rev_acc_nat(app_raw(xs, ys), acc), rev_acc_nat(ys, rev_acc_nat(xs, acc)))
-let rec pf_rev_acc_concat := {xs, ys, acc} =>
+let rec pf_rev_acc_concat : T_rev_acc_concat := {xs, ys, acc} =>
 	if (xs.is_nil) { t } else { pf_rev_acc_concat(xs.tail, ys, cons(xs.head, acc)) }
 
 /// Kernel-checked type equivalence `Equiv(List(Nat), SnocList)`
@@ -187,27 +191,27 @@ snoc_equiv : Equiv(List(Nat), SnocList) := pair(
 	pair(
 		snoc_to_list,
 		pair(
-			{xs} => as(T_rev_acc_invol, pf_rev_acc_invol)(xs, []),
-			{s} => as(T_rev_acc_invol, pf_rev_acc_invol)(s, []))))
+			{xs} => pf_rev_acc_invol(xs, []),
+			{s} => pf_rev_acc_invol(s, []))))
 
 /// Verified binary `View(List(Nat) -> List(Nat) -> List(Nat))` for `app_nat` via `snoc_append`
 let T_snoc_app_comm := {xs : List(Nat), ys : List(Nat)} -> Path(SnocList, snoc_of_list(app_nat(xs, ys)), snoc_append(snoc_of_list(xs), snoc_of_list(ys)))
-let pf_snoc_app_comm := {xs, ys} =>
-	seq(as(T_rev_acc_concat, pf_rev_acc_concat)(xs, ys, []),
-	as(T_rev_acc_app, pf_rev_acc_app)(ys, [], rev_acc_nat(xs, [])))
+let pf_snoc_app_comm : T_snoc_app_comm := {xs, ys} =>
+	seq(pf_rev_acc_concat(xs, ys, []),
+	pf_rev_acc_app(ys, [], rev_acc_nat(xs, [])))
 
 view_append_snoc : View(List(Nat) -> List(Nat) -> List(Nat)) := View.of_equiv2(
 	List(Nat), SnocList, List(Nat), SnocList,
-	"snoc-append", snoc_equiv, snoc_equiv, app_nat, snoc_append, as(T_snoc_app_comm, pf_snoc_app_comm))
+	"snoc-append", snoc_equiv, snoc_equiv, app_nat, snoc_append, pf_snoc_app_comm)
 
 /// Lawful `MonoidOn(SnocList)` & whole-structure transported `ListViaSnocMonoidOn`
 SnocMonoidOn : MonoidOn(SnocList) := MonoidOn.new(
 	SnocList,
 	[],
 	snoc_append,
-	{s} => as({ls : List(Nat)} -> Path(List(Nat), app_raw(ls, []), ls), pf_app_nil(Nat))(s),
+	{s} => pf_app_nil_nat(s),
 	{_s} => t,
-	{a, b, c} => as({x : List(Nat), y : List(Nat), z : List(Nat)} -> Path(List(Nat), app_raw(app_raw(x, y), z), app_raw(x, app_raw(y, z))), pf_app_assoc(Nat))(c, b, a))
+	{a, b, c} => pf_app_assoc_nat(c, b, a))
 
 ListViaSnocMonoidOn : MonoidOn(List(Nat)) :=
 	MonoidOn.transport_equiv(List(Nat), SnocList, snoc_equiv, SnocMonoidOn)

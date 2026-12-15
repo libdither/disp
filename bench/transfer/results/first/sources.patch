@@ -1,0 +1,98 @@
+--- a/lib/flywheel/derive/cli.disp
++++ b/lib/flywheel/derive/cli.disp
+@@ -15,3 +14,0 @@
+-raw open use raw "observe.disp"
+-raw open use raw "selector.disp"
+-raw open use raw "expose.disp"
+@@ -53 +50 @@
+-		let ok := Search.won(result) && (not(validation) || Selector.select(feature, hints) == t(key))
++		let ok := Search.won(result) && (not(validation) || raw_mem(hints, pair(feature, key)))
+@@ -89,3 +86 @@
+-			let updated := Sites.plug(graph, slot, cand)
+-			let todo := if (Observe.is_key(Trial.candidate(winner))) { Sites.list(updated) } else { slots.tail }
+-			solve(budget, hints, updated, todo, [item, ...evidence], [run, ...runs])
++			solve(budget, hints, Sites.plug(graph, slot, cand), slots.tail, [item, ...evidence], [run, ...runs])
+@@ -108,5 +103,3 @@
+-	let visible := if (is_zero(fuel)) { base } else { Expose.program(base) }
+-	let jobs := if (is_zero(fuel) || U64.le_u(deadline, ready)) { [] } else { Sites.list(visible) }
+-	solved <- solve(pair(fuel, deadline), hints, visible, jobs, [], [])
+-	let (result, evidence, runs) := solved
+-	let graph := if (evidence.is_nil) { base } else { result }
++	let jobs := if (is_zero(fuel) || U64.le_u(deadline, ready)) { [] } else { Sites.list(base) }
++	solved <- solve(pair(fuel, deadline), hints, base, jobs, [], [])
++	let (graph, evidence, runs) := solved
+@@ -126 +119 @@
+-			" sites=", raw_nat_to_str(raw_len(runs)), " rank=", join(ranks),
++			" sites=", raw_nat_to_str(raw_len(jobs)), " rank=", join(ranks),
+--- a/lib/flywheel/derive/kernel.disp
++++ b/lib/flywheel/derive/kernel.disp
+@@ -10 +9,0 @@
+-raw open use raw "observe.disp"
+@@ -137,2 +136 @@
+-	entries := {base, cand, key} => if (Observe.is_key(key)) { Observe.entries(base, cand) }
+-	else if (raw_len(key) == 16) { transport_entries(base, cand, key) } else {
++	entries := {base, cand, key} => if (raw_len(key) == 16) { transport_entries(base, cand, key) } else {
+@@ -177,2 +175 @@
+-		if (Observe.is_key(key)) { Observe.verify(base, cand, key) }
+-		else if (raw_len(key) == 16) { Transport.verify(base, cand, key) }
++		if (raw_len(key) == 16) { Transport.verify(base, cand, key) }
+--- a/lib/flywheel/derive/memory.disp
++++ b/lib/flywheel/derive/memory.disp
+@@ -12 +11,0 @@
+-raw open use raw "selector.disp"
+@@ -38 +37 @@
+-		Selector.valid(feature) &&
++		raw_mem(["direct", "nested", "tail", "input", "-"], feature) &&
+@@ -58 +57 @@
+-		Selector.approved(trained, summary("validate", rows))
++		filter(summary("validate", rows), raw_mem(trained))
+--- a/lib/flywheel/derive/native.disp
++++ b/lib/flywheel/derive/native.disp
+@@ -20 +19,0 @@
+-raw open use raw "expose.disp"
+@@ -82,2 +81 @@
+-		let visible := if (evidence.is_nil) { original } else { Expose.program(original) }
+-		let safe := Sites.verify(visible, evidence, graph)
++		let safe := Sites.verify(original, evidence, graph)
+--- a/lib/flywheel/derive/roles.disp
++++ b/lib/flywheel/derive/roles.disp
+@@ -63,0 +64,10 @@
++	/// A structural feature for predicting a useful equation on a new subject.
++	feature := {binding} => {
++		let (_, ops, _, defs) := binding
++		let post := ops.snd
++		let body := raw_assoc_lookup(defs, post.fst).fst
++		let step := if (body.snd.fst == ("IsTag", 2, Term.var(post.snd))) { body.snd.snd.fst } else { body.snd.snd.snd }
++		if (ops.fst == post) { "direct" }
++		else if (Term.calls(post.fst, step)) { "tail" } else { "nested" }
++	}
++
+--- a/lib/flywheel/derive/search.disp
++++ b/lib/flywheel/derive/search.disp
+@@ -12 +11,0 @@
+-raw open use raw "observe.disp"
+@@ -14 +12,0 @@
+-raw open use raw "selector.disp"
+@@ -36,2 +34 @@
+-	let guess := if (Observe.is_key(key)) { Observe.synthesize(base, key) }
+-		else if (compound) { Transport.synthesize(base, binding, key) } else { Context.synthesize(base, binding, key) }
++	let guess := if (compound) { Transport.synthesize(base, binding, key) } else { Context.synthesize(base, binding, key) }
+@@ -68 +65 @@
+-		let hit := Selector.select(Selector.feature(binding), hints)
++		let hit := raw_assoc_lookup(hints, Roles.feature(binding))
+@@ -80,3 +77 @@
+-		let view := if (train) { [] } else { Observe.key(base) }
+-		let order := if (not(view.is_nil)) { [view] }
+-			else if (is_stem(input)) { Transport.keys(input.fst, hints) }
++		let order := if (is_stem(input)) { Transport.keys(input.fst, hints) }
+@@ -92,2 +87 @@
+-				let feature := if (not(view.is_nil)) { "observe" }
+-					else if (is_stem(input)) { "input" } else if (is_stem(role)) { Selector.feature(role.fst) } else { "-" }
++				let feature := if (is_stem(input)) { "input" } else if (is_stem(role)) { Roles.feature(role.fst) } else { "-" }
+--- a/lib/flywheel/derive/sites.disp
++++ b/lib/flywheel/derive/sites.disp
+@@ -8 +7,0 @@
+-raw open use raw "observe.disp"
+@@ -51 +50 @@
+-		if (not(Observe.key(base).is_nil) || is_stem(Roles.bind(base)) || is_stem(Roles.input(base))) { [t] }
++		if (is_stem(Roles.bind(base)) || is_stem(Roles.input(base))) { [t] }

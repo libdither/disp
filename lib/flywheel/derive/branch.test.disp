@@ -1,0 +1,87 @@
+open use raw "../../prelude.disp"
+open use raw "../../list.disp"
+open use raw "../../raw_util.disp"
+open use raw "terms.disp"
+open use raw "grammar.disp"
+open use raw "roles.disp"
+open use raw "equation.disp"
+open use raw "context.disp"
+open use raw "kernel.disp"
+open use raw "selector.disp"
+open use raw "certificate.disp"
+
+let x := Term.var(0)
+let y := Term.var(1)
+let h := pair("Fst", x)
+let rest := pair("Snd", x)
+let guard0 := ("IsTag", 0, x)
+let cons2 := Term.fork(h, Term.fork(h, Term.empty))
+let emit := Term.fn(1, Term.choice(guard0, Term.empty, Term.call(1, [Term.call(0, [rest]), cons2])))
+let combine := Term.fn(2, Term.choice(guard0, y, Term.fork(h, Term.call(1, [rest, y]))))
+let top := Term.fn(1, Term.call(3, [Term.call(0, [x]), Term.empty]))
+let c := ("Eq", h, pair("Const", 2))
+let next := Term.fork(h, y)
+let go := {z} => Term.call(3, [rest, z])
+let outer := Term.choice(c, go(y), go(next))
+let inner := go(Term.choice(c, y, next))
+let program := {step} => ("FoMod", [emit, combine, top, Term.fn(2, Term.choice(guard0, y, step))], 2)
+let key := "sacsbsac"
+let provable := {step} => {
+	let (_, ops, _, defs) := Roles.bind(program(step)).fst
+	Equation.proved(defs, Schema.equation(ops, key))
+}
+let worker := {step} => Context.synthesize(program(step), Roles.bind(program(step)).fst, key)
+let checked := {step} =>
+	if (not(is_stem(worker(step)))) { false }
+	else {
+		let pf := Derivation.prove(program(step), worker(step).fst, key)
+		is_stem(pf) && Derivation.verify(program(step), worker(step).fst, key, pf.fst)
+	}
+
+test provable(inner) = true
+test provable(outer) = true
+test Selector.feature(Roles.bind(program(outer)).fst) = Selector.feature(Roles.bind(program(inner)).fst)
+test is_stem(worker(outer)) = true
+test checked(inner) = true
+test checked(outer) = true
+
+let different_args := Term.choice(c, go(y), Term.call(3, [h, next]))
+let different_calls := Term.choice(c, go(y), Term.call(1, [rest, next]))
+let different_arity := Term.choice(c, go(y), Term.call(3, [rest]))
+let exit_arm := Term.choice(c, go(y), y)
+let other_order := Term.choice(c, Term.call(3, [y, rest]), Term.call(3, [next, rest]))
+let nested := Term.choice(guard0, outer, go(h))
+
+test Term.factor(outer) = inner
+test Term.factor(other_order) = Term.call(3, [Term.choice(c, y, next), rest])
+test Term.factor(nested) = go(Term.choice(guard0, Term.choice(c, y, next), h))
+test Term.factor(different_args) = different_args
+test Term.factor(different_calls) = different_calls
+test Term.factor(different_arity) = different_arity
+test Term.factor(exit_arm) = exit_arm
+test provable(exit_arm) = false
+
+let claims := {step} => Derivation.entries(program(step), worker(step).fst, key)
+let inner_job := pair(claims(inner), Derivation.prove(program(inner), worker(inner).fst, key).fst)
+test Derivation.replay(program(inner), worker(inner).fst, key, inner_job) = true
+test Derivation.replay(program(outer), worker(outer).fst, key, inner_job) = false
+test Derivation.shape(program(outer), worker(inner).fst, key) = false
+
+// A separator changes the base, yet still forwards the tail. Caching a
+// child on a separate branch, resetting the state or duplicating it does not.
+let fingerprint := {base, step} => {
+	let op := Term.fn(2, Term.choice(guard0, base, step))
+	let fn := Term.fn(2, Term.choice(guard0, y, next))
+	let defs := ("FoMod", [emit, op, top, fn], 2)
+	Selector.feature(Roles.bind(defs).fst)
+}
+let forwarded := Term.call(1, [rest, y])
+let marker := Term.fork(Term.empty, y)
+let ordinary := fingerprint(y, Term.fork(h, forwarded))
+let attached := fingerprint(marker, Term.fork(h, forwarded))
+let child := Term.call(1, [rest, Term.empty])
+test ordinary = "f101101001"
+test attached = ordinary
+test fingerprint(marker, Term.fork(h, child)) = "f001101001"
+test fingerprint(marker, Term.fork(forwarded, y)) = "f001101001"
+test fingerprint(marker, Term.fork(h, y)) = "f001101001"

@@ -9,16 +9,7 @@ open use "../option.disp"
 open use "scorer.disp"
 
 // `Refinement` unpacks 3 Record Sigmas + 2 Score Sigmas + `nat_le_c` = 7 splits.
-let elab_settings := [
-	pair("seed_eff_root", check_module_eff),
-	pair("seed_handler_stack", H_FULL),
-	pair("seed_cert_gen", auto_cert_module_row),
-	pair("seed_row", ROW_FULL),
-	pair("seed_root", b_check_module),
-	pair("seed_depth", 7),
-	pair("seed_fuel", CHECK_FUEL),
-	pair("Record", RecordT)
-]
+let elab_settings := cons(pair("seed_depth", 7), elab_settings)
 
 // ================================================================ 1. SCORE ORDER LAWS
 let nat_le_c := as(Nat -> Nat -> Bool, nat_le)

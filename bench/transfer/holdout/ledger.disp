@@ -1,0 +1,10 @@
+open use "../../../lib/surface.disp"
+
+rec add_cost : {x : Nat, y : Nat} -> Nat :=>
+	if (is_zero(x)) { y } else { succ(add_cost(nat_pred(x), y)) }
+
+rec charge : {xs : List(Nat), balance : Nat} -> Nat :=>
+	if (xs.is_nil) { balance }
+	else { charge(xs.tail, add_cost(balance, succ(xs.head))) }
+
+ledger : List(Nat) -> Nat := {xs} => charge(xs, 2)

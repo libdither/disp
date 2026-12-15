@@ -273,6 +273,54 @@ raw let elf64_assemble := {xs} => {
 	(elf64_asm_emit_go(lbls, xs, U64.zero, []), (lbls, total_u64))
 }
 
+// Staged programs use symbolic labels. Check the complete relocation table before
+// emitting any bytes. A missing label must never silently jump to _start.
+raw let rec distinct_labels := {labels} =>
+	match labels {
+		[] => true,
+		[h, ...tl] => not(is_stem(raw_assoc_lookup(tl, h.fst))) && distinct_labels(tl),
+	}
+
+raw let linked := {labels, ins} => {
+	let known := {id} => is_stem(raw_assoc_lookup(labels, id))
+	match ins {
+		ELbl(_) => true,
+		ERaw(_) => true,
+		EIns(_) => true,
+		EJmp(id) => known(id),
+		EJcc(_, id) => known(id),
+		ECall(id) => known(id),
+		ELeaLbl(_, id) => known(id),
+		_ => false,
+	}
+}
+
+/// Resolve a closed staged instruction sequence, or return a build diagnostic.
+raw x86_stage_link := {xs} => {
+	let (labels, size) := elf64_asm_offsets_go(xs, U64.zero, [])
+	if (not(distinct_labels(labels))) { pair("stage.error", "duplicate label") }
+	else if (not(all(xs, linked(labels)))) { pair("stage.error", "unresolved relocation") }
+	else if (U64.shr_u(size, U64.of_nat(31)) != U64.zero) { pair("stage.error", "rel32 overflow") }
+	else { pair("stage.x86-64", elf64_asm_emit_go(labels, xs, U64.zero, [])) }
+}
+
+raw let rec stage_byte := {n, limit} =>
+	is_leaf(n) || (is_fork(n) && is_leaf(n.fst) && not(is_zero(limit)) && stage_byte(n.snd, limit.snd))
+
+raw let rec stage_bytes := {s} =>
+	if (is_leaf(s)) { true }
+	else { is_fork(s) && stage_byte(s.head, 255) && stage_bytes(s.tail) }
+
+/// The explicit staged target accepts machine code as data. This validates the
+/// image format only. No claim of semantic verification is made for the code.
+raw x86_stage_image := {value} =>
+	if (value.fst == "stage.error" && stage_bytes(value.snd)) { pair(false, value.snd) }
+	else if (value.fst != "stage.x86-64" || is_nil(value.snd) || not(stage_bytes(value.snd))) {
+		pair(false, "expected a staged x86-64 program")
+	} else {
+		pair(true, elf64_wrap_payload(value.snd, elf64_len_u64(value.snd, U64.of_nat(120))))
+	}
+
 raw let rec elf64_ins_rev := {rev, xs} =>
 	match xs {
 		[] => rev,
@@ -312,8 +360,14 @@ raw let U64_CALL_MEMO_OFF := U64.shl(U64.of_nat(1104), U64.of_nat(20)) // 64B he
 raw let U64_VIEW_CACHE_OFF := U64.shl(U64.of_nat(1107), U64.of_nat(20)) // 64 x 32B after CallMemo
 raw let U64_JIT_PARTIALS_OFF := U64.shl(U64.of_nat(1108), U64.of_nat(20)) // 1108 MB: 1 MB partials
 raw let U64_JIT_PARTIALS_CAP := U64.shl(U64_1, U64.of_nat(15)) // 32,768 partial-app slots
-raw let U64_BYTE_NATS_OFF := U64.shl(U64.of_nat(1112), U64.of_nat(20)) // 4096 pinned byte handles
+// Two adjacent 1024 x 16B weak application tables in the gap before pinned bytes.
+raw let U64_ROOT_MEMO_OFF := U64.shl(U64.of_nat(1109), U64.of_nat(20))
+raw let U64_ROOT_WORDS := U64.shl(U64_1, U64.of_nat(11))
+raw let U64_ROOT_TMP_OFF := U64.add(U64_ROOT_MEMO_OFF, U64.shl(U64_ROOT_WORDS, U64_3))
 raw let U64_GC_COPY_OFF := U64.shl(U64.of_nat(1120), U64.of_nat(20)) // 1120 MB: 128 MB GC copy buf (16M live)
+// One pinned-byte marker per small tree ID, directly below the GC buffer.
+raw let BYTE_ID_BITS := 23
+raw let U64_BYTE_NATS_OFF := U64.sub(U64_GC_COPY_OFF, U64.shl(U64_1, U64.of_nat(BYTE_ID_BITS)))
 raw let U64_GC_FWD_OFF := U64.shl(U64.of_nat(1248), U64.of_nat(20)) // 1248 MB: 1024 MB GC fwd table (full 128M arena)
 // Keep the last 64 KiB for a final frame and reporting, above the GC forwarding table.
 raw let U64_STACK_MIN_OFF := U64.add(U64.shl(U64.of_nat(2272), U64.of_nat(20)), U64.shl(U64_1, U64_16))
@@ -461,6 +515,7 @@ raw let OFF_OPEN_MODE := 2672
 raw let OFF_OPEN_RESOLVE := 2680
 raw let OFF_PACK_ACTIVE := 2688
 raw let OFF_FORCE_GC := 2696
+raw let OFF_RESUME_TOP := 2704
 raw let OFF_JIT_BLOOM := 3072 // 1024-byte L1 byte filter [3072..4096) for O(1) rt_tapply JIT miss fast path
 raw let OFF_BCTX_ARGS := 192
 raw let OFF_BCTX_TCONSTS := 320
@@ -472,6 +527,14 @@ raw let LBL_RT_EQUAL := 3
 raw let LBL_EQ_CHILDREN := 499
 raw let LBL_EQ_BOTH := 500
 raw let LBL_HC_MISMATCH := 501
+raw let LBL_TA_MEMO_HIT := 502
+raw let LBL_TA_REDUCE := 503
+raw let LBL_TA_RETURN := 504
+raw let LBL_GC_ROOT_LOOP := 505
+raw let LBL_GC_ROOT_F := 506
+raw let LBL_GC_ROOT_X := 507
+raw let LBL_GC_ROOT_R := 508
+raw let LBL_GC_ROOT_NEXT := 509
 raw let LBL_EQ_FORK := 4
 raw let LBL_EQ_FORK_RET0 := 5
 raw let LBL_EQ_TRUE := 6
@@ -606,6 +669,14 @@ raw let LBL_MARK_NEXT := 427
 raw let LBL_MARK_FIN := 428
 raw let LBL_HC_PRUNE := 429
 raw let LBL_HC_KEEP := 430
+
+// Use the same high hash bits for lookup and for rehashing moved keys.
+raw let root_offset := {key, dst} => [
+	ElfAsm.EIns(XInstr.MovImm(dst, U64_GOLDEN)),
+	ElfAsm.EIns(XInstr.IMul(dst, key)),
+	ElfAsm.EIns(XInstr.ShrImm(dst, 54)),
+	ElfAsm.EIns(XInstr.ShlImm(dst, 4))
+]
 
 raw let RT_ASM_A := [
 	// rt_whnf_word(rdi=ctx, rsi=h) -> rax = base_ptr[h] (materializes tag-3 JIT partial on demand)
@@ -856,20 +927,20 @@ raw let RT_ASM_A := [
 	ElfAsm.EJmp(LBL_RT_EQUAL),
 
 	ElfAsm.ELbl(LBL_EQ_FORK),
-	// Distinct handles for two pinned byte naturals are unequal. A slot
-	// collision or a second representation always falls through to the tree.
+	// Only distinct, pinned byte naturals can skip structural comparison.
+	// Check both IDs before indexing the zero-filled 8 MiB gap.
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RSI)),
+	ElfAsm.EIns(XInstr.Or(Reg.RCX, Reg.RDX)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RCX, BYTE_ID_BITS)),
+	ElfAsm.EJcc(Cond.NE, LBL_EQ_CHILDREN),
 	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_BYTE_NATS_OFF)),
 	ElfAsm.EIns(XInstr.Add(Reg.RAX, Reg.R8)),
-	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RSI)),
-	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 4095)),
-	ElfAsm.EIns(XInstr.LoadIdx(Reg.R11, Reg.RAX, Reg.RCX, 8, 0)),
-	ElfAsm.EIns(XInstr.Cmp(Reg.R11, Reg.RSI)),
-	ElfAsm.EJcc(Cond.NE, LBL_EQ_CHILDREN),
-	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RDX)),
-	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 4095)),
-	ElfAsm.EIns(XInstr.LoadIdx(Reg.R11, Reg.RAX, Reg.RCX, 8, 0)),
-	ElfAsm.EIns(XInstr.Cmp(Reg.R11, Reg.RDX)),
-	ElfAsm.EJcc(Cond.E, LBL_EQ_FALSE),
+	ElfAsm.EIns(XInstr.Load8UIdx(Reg.R11, Reg.RAX, Reg.RSI, 1, 0)),
+	ElfAsm.EIns(XInstr.Test(Reg.R11, Reg.R11)),
+	ElfAsm.EJcc(Cond.E, LBL_EQ_CHILDREN),
+	ElfAsm.EIns(XInstr.Load8UIdx(Reg.R11, Reg.RAX, Reg.RDX, 1, 0)),
+	ElfAsm.EIns(XInstr.Test(Reg.R11, Reg.R11)),
+	ElfAsm.EJcc(Cond.NE, LBL_EQ_FALSE),
 	ElfAsm.ELbl(LBL_EQ_CHILDREN),
 	// If the left children coincide only the right children remain.
 	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.R9)),
@@ -1158,6 +1229,7 @@ raw let RT_ASM_B := [
 	ElfAsm.EIns(XInstr.ShrImm(Reg.RDX, 32)),
 	ElfAsm.EIns(XInstr.Cmp(Reg.RDX, Reg.R9)),
 	ElfAsm.EJcc(Cond.NE, LBL_TA_MEMO_MISS),
+	ElfAsm.ELbl(LBL_TA_MEMO_HIT),
 	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 32)),
 	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 32)),
 	ElfAsm.EIns(XInstr.Pop(Reg.R14)),
@@ -1167,7 +1239,24 @@ raw let RT_ASM_B := [
 	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
 	ElfAsm.EIns(XInstr.Ret),
 
-	ElfAsm.ELbl(LBL_TA_MEMO_MISS),
+	// Shield expensive outer reductions from collisions with their own subcalls.
+	ElfAsm.ELbl(LBL_TA_MEMO_MISS)
+] ++ root_offset(Reg.R13, Reg.R10) ++ [
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_ROOT_MEMO_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R8)),
+	ElfAsm.EIns(XInstr.Add(Reg.R10, Reg.RDI)),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R10, 0)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.R13)),
+	ElfAsm.EJcc(Cond.NE, LBL_TA_REDUCE),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R10, 8)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDX, 32)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RDX, Reg.R9)),
+	ElfAsm.EJcc(Cond.E, LBL_TA_MEMO_HIT),
+	ElfAsm.ELbl(LBL_TA_REDUCE),
+	ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.RBX, 0)),
+	ElfAsm.EIns(XInstr.Push(Reg.R10)),
+	ElfAsm.EIns(XInstr.Push(Reg.RDI)), // next_id before reduction
 	ElfAsm.EIns(XInstr.CmpImm32(Reg.RCX, 1)),
 	ElfAsm.EJcc(Cond.NE, LBL_TA_TRIAGE),
 	// S rule: Fork(Stem(u), z) x -> (u x) (z x), with lazy-K shortcut if (u x) = Fork(Leaf, cr)
@@ -1268,6 +1357,31 @@ raw let RT_ASM_C := [
 	ElfAsm.EIns(XInstr.Or(Reg.R9, Reg.RAX)),
 	ElfAsm.EIns(XInstr.Store(Reg.R14, 0, Reg.R13)),
 	ElfAsm.EIns(XInstr.Store(Reg.R14, 8, Reg.R9)),
+	// No moving collection inside a reduction. Recycled slots can undercount
+	// allocations, which only affects admission to this second cache.
+	ElfAsm.EIns(XInstr.Pop(Reg.RSI)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R10)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDX, Reg.RBX, 0)),
+	ElfAsm.EIns(XInstr.Sub(Reg.RDX, Reg.RSI)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDX, 17)), // at least 128K fresh nodes
+	ElfAsm.EJcc(Cond.E, LBL_TA_RETURN),
+	// Only protect inputs present at IO resume. Temporary closures inside
+	// a deep reduction would otherwise evict the outer applications.
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_IO_SCRATCH_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R8)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDX, Reg.RDI, OFF_RESUME_TOP)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.R13)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RSI, 32)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RSI, Reg.RDX)),
+	ElfAsm.EJcc(Cond.AE, LBL_TA_RETURN),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.R13)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RSI, 32)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RSI, 32)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RSI, Reg.RDX)),
+	ElfAsm.EJcc(Cond.AE, LBL_TA_RETURN),
+	ElfAsm.EIns(XInstr.Store(Reg.R10, 0, Reg.R13)),
+	ElfAsm.EIns(XInstr.Store(Reg.R10, 8, Reg.R9)),
+	ElfAsm.ELbl(LBL_TA_RETURN),
 	ElfAsm.EIns(XInstr.Pop(Reg.R14)),
 	ElfAsm.EIns(XInstr.Pop(Reg.R13)),
 	ElfAsm.EIns(XInstr.Pop(Reg.R12)),
@@ -1953,6 +2067,7 @@ raw let LBL_IO_TRAP := 24
 raw let LBL_IO_INIT := 25
 raw let LBL_IO_INIT_NAT_LOOP := 26
 raw let LBL_IO_INIT_NAT_DONE := 27
+raw let LBL_IO_INIT_SAVE_NAT := 510
 raw let LBL_IO_DECODE_STR := 28
 raw let LBL_IO_DEC_LIST := 29
 raw let LBL_IO_DEC_CHAR := 30
@@ -2259,11 +2374,14 @@ raw let RT_IO_HELPERS_ASM := [
 	ElfAsm.EIns(XInstr.MovImm(Reg.R12, U64_1)),
 	ElfAsm.EIns(XInstr.Xor(Reg.RBX, Reg.RBX)),
 	ElfAsm.ELbl(LBL_IO_INIT_NAT_LOOP),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.R12)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RCX, BYTE_ID_BITS)),
+	ElfAsm.EJcc(Cond.NE, LBL_IO_INIT_SAVE_NAT),
 	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_BYTE_NATS_OFF)),
 	ElfAsm.EIns(XInstr.Add(Reg.RAX, Reg.R14)),
-	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.R12)),
-	ElfAsm.EIns(XInstr.AndImm32(Reg.RCX, 4095)),
-	ElfAsm.EIns(XInstr.StoreIdx(Reg.RAX, Reg.RCX, 8, 0, Reg.R12)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_1)),
+	ElfAsm.EIns(XInstr.Store8Idx(Reg.RAX, Reg.R12, 1, 0, Reg.RCX)),
+	ElfAsm.ELbl(LBL_IO_INIT_SAVE_NAT),
 	ElfAsm.EIns(XInstr.StoreIdx(Reg.R13, Reg.RBX, 8, OFF_NAT_TBL, Reg.R12)),
 	ElfAsm.EIns(XInstr.AddImm32(Reg.RBX, 1)),
 	ElfAsm.EIns(XInstr.CmpImm32(Reg.RBX, 256)),
@@ -2620,6 +2738,21 @@ raw let RT_IO_HELPERS_ASM := [
 	ElfAsm.EIns(XInstr.Ret)
 ]
 
+// A memo entry never keeps a node alive. Permanent handles stay fixed, and
+// dynamic handles must already have been copied in this collection.
+raw let forward_weak := {id, done} => [
+	ElfAsm.EIns(XInstr.Cmp(id, Reg.R8)),
+	ElfAsm.EJcc(Cond.B, done),
+	ElfAsm.EIns(XInstr.LoadIdx(id, Reg.R10, id, 8, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, id)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDX, 32)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RDX, Reg.R11)),
+	ElfAsm.EJcc(Cond.NE, LBL_GC_ROOT_NEXT),
+	ElfAsm.EIns(XInstr.ShlImm(id, 32)),
+	ElfAsm.EIns(XInstr.ShrImm(id, 32)),
+	ElfAsm.ELbl(done)
+]
+
 raw let RT_IO_GC_ASM := [
 	// rt_io_env_lookup(rdi=key_ptr, rsi=key_len) -> rax=val_cstr_ptr (or 0)
 	ElfAsm.ELbl(LBL_IO_ENV_LOOKUP),
@@ -2871,6 +3004,48 @@ raw let RT_IO_GC_ASM := [
 	ElfAsm.EIns(XInstr.Store(Reg.R15, 0, Reg.RBX)),
 	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
 	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_REUSE_CURSOR, Reg.RAX)),
+	// Rehash surviving (f, x) -> r entries into scratch before publishing the
+	// next epoch. R8, R10 and R11 still hold perm, forwarding base and epoch.
+	ElfAsm.EIns(XInstr.MovImm(Reg.RBP, U64_ROOT_MEMO_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RBP, Reg.R14)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R9, U64_ROOT_TMP_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.R9, Reg.R14)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R9)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_ROOT_WORDS)),
+	ElfAsm.ERaw([252, 243, 72, 171]), // cld; rep stosq (RAX = 0)
+	ElfAsm.ELbl(LBL_GC_ROOT_LOOP),
+	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.RBP, 8)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDX, 32)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RDX, Reg.R11)),
+	ElfAsm.EJcc(Cond.NE, LBL_GC_ROOT_NEXT),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 32)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 32)),
+	ElfAsm.EIns(XInstr.Load(Reg.RSI, Reg.RBP, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RSI)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDI, 32)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 32)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RSI, 32))
+] ++ forward_weak(Reg.RDI, LBL_GC_ROOT_F) ++ forward_weak(Reg.RSI, LBL_GC_ROOT_X)
+	++ forward_weak(Reg.RAX, LBL_GC_ROOT_R) ++ [
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RSI, 32)),
+	ElfAsm.EIns(XInstr.Or(Reg.RSI, Reg.RDI))
+] ++ root_offset(Reg.RSI, Reg.RDI) ++ [
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.R11)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RDX, 1)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDX, 32)),
+	ElfAsm.EIns(XInstr.Or(Reg.RAX, Reg.RDX)),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.R9, Reg.RDI, 1, 0, Reg.RSI)),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.R9, Reg.RDI, 1, 8, Reg.RAX)),
+	ElfAsm.ELbl(LBL_GC_ROOT_NEXT),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RBP, 16)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RBP, Reg.R9)),
+	ElfAsm.EJcc(Cond.B, LBL_GC_ROOT_LOOP),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_ROOT_MEMO_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R14)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.R9)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_ROOT_WORDS)),
+	ElfAsm.ERaw([252, 243, 72, 165]), // cld; rep movsq
 	// Clear & rebuild HCONS_TBL for [2 .. copy_next_id) so hash-consing & O(1) rt_equal stay 100% exact across GC
 	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_HCONS_OFF)),
 	ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R14)),
@@ -3426,6 +3601,10 @@ raw let RT_IO_HANDLERS_ASM := RT_PROGRAM_ASM ++ RT_FILE_REGION ++
 		// Collect at the next safe point, before reading the trial clock. Otherwise
 		// the next candidate can inherit the previous candidate's allocation debt.
 		ElfAsm.ELbl(LBL_OP_RESET_MEMO),
+		// Invalidate weak entries too, before the forced collection forwards them.
+		ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R13, OFF_GC_EPOCH)),
+		ElfAsm.EIns(XInstr.AddImm32(Reg.RAX, 1)),
+		ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_GC_EPOCH, Reg.RAX)),
 		ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_1)),
 		ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_FORCE_GC, Reg.RAX)),
 		ElfAsm.EJmp(LBL_OP_MK_OK),
@@ -4058,6 +4237,8 @@ raw let RT_IO_HANDLERS_ASM := RT_PROGRAM_ASM ++ RT_FILE_REGION ++
 		ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R13, OFF_ID_UNIT)),
 
 		ElfAsm.ELbl(LBL_IO_RESUME),
+		ElfAsm.EIns(XInstr.Load(Reg.RDI, Reg.R15, 0)),
+		ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_RESUME_TOP, Reg.RDI)),
 		ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R15)),
 		ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RBP)),
 		ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.RAX)),

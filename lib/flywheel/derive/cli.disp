@@ -1,0 +1,215 @@
+// opt --recursive --derive. Example identities are hashes of entire
+// extracted programs. A replay never appends to the training ledger.
+raw open use raw "../../prelude.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../raw_util.disp"
+raw open use raw "../../io.disp"
+raw open use raw "../../wasm/u64.disp"
+raw open use raw "../../search/trial.disp"
+raw open use raw "../archive.disp"
+raw open use raw "../accumulate.disp"
+raw open use raw "memory.disp"
+raw open use raw "native.disp"
+raw open use raw "search.disp"
+raw open use raw "guide.disp"
+raw open use raw "certificate.disp"
+raw open use raw "proof_study.disp"
+raw open use raw "attempt.disp"
+raw open use raw "../policy.disp"
+raw open use raw "terms.disp"
+raw open use raw "observe.disp"
+raw open use raw "selector.disp"
+raw open use raw "expose.disp"
+raw open use raw "sites.disp"
+
+raw let eff_bind := IO.bind
+raw let ns := {start, end} => Cost.show(Cost.elapsed(start, end))
+
+raw let load := {dir, rows, spec} => {
+	target <- DerivedCode.load(spec)
+	id <- Archive.fingerprint(dir, target.snd.snd)
+	if (raw_mem(LawStore.ids(rows), id)) { Archive.fail("reused extracted program") }
+	else { IO.pure(pair(id, target)) }
+}
+
+raw let rec join := {xs} =>
+	if (xs.is_nil) { "-" }
+	else if (xs.tail.is_nil) { xs.head } else { xs.head ++ "," ++ join(xs.tail) }
+
+raw let proof_stats := {trials} => {
+	let failed := filter(trials, {tr} => Trial.evidence(tr).fst == "kernel")
+	let accepted := filter(trials, {tr} => Trial.loss(tr) != U64.max)
+	let measured := failed ++ accepted
+	let elapsed := reduce({tr, sum} => Cost.add(Trial.evidence(tr).snd.snd.fst, sum), U64.zero, measured)
+	let attempts := map(measured, {tr} => Trial.evidence(tr).snd.snd.snd)
+	let sum := {field} => Cost.show(reduce({a, x} => Cost.add(field(a), x), U64.zero, attempts))
+	let total := {field} => raw_nat_to_str(reduce({a, x} => field(a) + x, 0, attempts))
+	raw_str_concat([" valid=", raw_nat_to_str(raw_len(accepted)), " refused=", raw_nat_to_str(raw_len(failed)),
+		" proof_ns=", Cost.show(elapsed), " generate_ns=", sum(ProofAttempt.generate), " check_ns=", sum(ProofAttempt.check),
+		" proof_ops=", total(ProofAttempt.ops), " proof_method=", join(map(attempts, ProofAttempt.method)),
+		" restored=", total(ProofAttempt.restored), " fallbacks=", raw_nat_to_str(raw_len(filter(attempts, ProofAttempt.retried)))])
+}
+
+raw let rec study := {config, phase, specs, rows} =>
+	if (specs.is_nil) { IO.pure(rows) }
+	else {
+		let (dir, fuel, deadline) := config
+		let validation := phase == "validate"
+		let hints := if (validation) { LawStore.proposals(rows) } else { [] }
+		start <- Cost.native
+		loaded <- load(dir, rows, specs.head)
+		let (id, target) := loaded
+		ready <- Cost.native
+		run <- Derive.run(target, hints, true, if (validation) { 1 } else { fuel }, deadline)
+		end <- Cost.native
+		let (feature, ref, result) := run
+		let best := Search.winner(result)
+		let key := Trial.candidate(best)
+		let ok := Search.won(result) && (not(validation) || Selector.select(feature, hints) == t(key))
+		let rule := if (ok) { key } else { "-" }
+		let time := if (ok) { Trial.loss(best) } else { U64.zero }
+		let row := (phase, id, feature, rule, ref, time)
+		_ <- IO.print(raw_str_concat([
+			phase, " program=", id, " feature=", feature, " law=", rule, " before=", Cost.show(ref),
+			" after=", Cost.show(time), proof_stats(SearchResult.attempts(result)), " attempts=", raw_nat_to_str(raw_len(SearchResult.attempts(result))),
+			" prepare_ns=", ns(start, ready), " search_ns=", ns(ready, end)
+		]))
+		_ <- IO.gc_tick
+		study(config, phase, specs.tail, [row, ...rows])
+	}
+
+raw let report := {id, rows} => {
+	let active := map(LawStore.active(rows), {h} => raw_str_concat([" ", h.fst, "=", h.snd]))
+	IO.print(raw_str_concat(["equations=", id, " examples=", raw_nat_to_str(raw_len(rows)), raw_str_concat(active)]))
+}
+
+raw let report_proofs := {dir, store, guide} => {
+	_ <- report(store.fst, store.snd)
+	if (guide.fst == "-") { IO.pure(t) }
+	else {
+		rows <- ProofStudy.inspect(dir, store.fst, guide.snd)
+		IO.print("proof_state=" ++ guide.fst ++ raw_str_concat(rows))
+	}
+}
+
+raw let rec position := {trials, best, n} =>
+	if (trials.is_nil) { 0 }
+	else if (trials.head == best) { n } else { position(trials.tail, best, succ(n)) }
+
+raw let rec solve := {budget, hints, graph, slots, evidence, runs} =>
+	if (slots.is_nil) { IO.pure((graph, raw_rev(evidence), raw_rev(runs))) }
+	else {
+		let (fuel, deadline, policy) := budget
+		let slot := slots.head
+		let base := Sites.project(graph, slot)
+		let n := Term.arity(raw_nth(base.snd.fst, base.snd.snd))
+		run <- Derive.run_with(policy, (t, n, base), hints, false, fuel, deadline)
+		let (_, _, result) := run
+		if (not(Search.won(result))) { solve(budget, hints, graph, slots.tail, evidence, [run, ...runs]) }
+		else {
+			let winner := Search.winner(result)
+			let cand := Trial.evidence(winner).fst
+			let item := (slot, Trial.candidate(winner), cand, Trial.evidence(winner).snd.fst)
+			let updated := Sites.plug(graph, slot, cand)
+			let key := Trial.candidate(winner)
+			let top := Term.body(raw_nth(updated.snd.fst, updated.snd.snd))
+			let again := Observe.is_key(key) || (key == "compose" && raw_len(top.snd.snd) == 2)
+			let todo := if (again) { Sites.list(updated) }
+				else if (is_stem(slot)) { Sites.follow(graph, updated, slots.tail) }
+				else { slots.tail }
+			solve(budget, hints, updated, todo, [item, ...evidence], [run, ...runs])
+		}
+	}
+
+raw let replay := {config, store, mode, spec, path} => {
+	let (dir, fuel, deadline) := config
+	let (state, rows) := store
+	start <- Cost.native
+	guide <- if (mode == "auto" && not(is_zero(fuel))) { ProofGuide.read(dir, store) } else { IO.pure(pair("-", [])) }
+	loaded <- load(dir, rows, spec)
+	let (id, target) := loaded
+	let base := target.snd.snd
+	let hints := LawStore.active(rows)
+	ready <- Cost.native
+	let visible := if (is_zero(fuel)) { base } else { Expose.program(base) }
+	let jobs := if (is_zero(fuel) || U64.le_u(deadline, ready)) { [] } else { Sites.list(visible) }
+	solved <- solve((fuel, deadline, (dir, state, mode, guide.snd)), hints, visible, jobs, [], [])
+	let (result, evidence, runs) := solved
+	let graph := if (evidence.is_nil) { base } else { result }
+	let results := map(runs, {r} => r.snd.snd)
+	let trials := concat(map(results, SearchResult.attempts))
+	let laws := map(results, {r} => if (Search.won(r)) { Trial.candidate(Search.winner(r)) } else { "-" })
+	let ranks := map(results, {r} => raw_nat_to_str(position(SearchResult.attempts(r), Search.winner(r), 1)))
+	searched <- Cost.native
+	if (U64.le_u(deadline, searched)) { Archive.fail("expired") }
+	else {
+		code <- if (evidence.is_nil) { IO.pure(id) } else { Archive.fingerprint(dir, graph) }
+		_ <- if (path.is_nil) { IO.pure(t) } else { DerivedCode.write(path, target, evidence, graph) }
+		finished <- Cost.native
+		IO.print(raw_str_concat([
+			"program=", id, " state=", state, " feature=", join(map(runs, {r} => r.fst)), " law=", join(laws),
+			" graph=", code, " proof_state=", guide.fst, " attempts=", raw_nat_to_str(raw_len(trials)), proof_stats(trials),
+			" sites=", raw_nat_to_str(raw_len(runs)), " rank=", join(ranks),
+			" prepare_ns=", ns(start, ready), " search_ns=", ns(ready, searched), " emit_ns=", ns(searched, finished),
+			" builtin=", raw_nat_to_str(raw_len(fw_accumulator_candidates(base)))
+		]))
+	}
+}
+
+raw let allowed := ["--recursive", "--info", "--state-dir", "--time-ms", "--fuel", "--out",
+	"--train-target", "--validation-target", "--target"]
+
+raw derive_cli := {argv, started} => {
+	let strategy := {s} => fw_split_first(s, 61, []).fst == "--proof-strategy"
+	let methods := filter(argv, strategy)
+	let mode := if (methods.is_nil) { "auto" } else { fw_split_first(methods.head, 61, []).snd }
+	flags <- experiment_options(false, filter(argv, {s} => s != "--derive" && not(strategy(s))), [])
+	let dir := experiment_option(flags, "--state-dir", "")
+	let train := experiment_values(flags, "--train-target")
+	let val := experiment_values(flags, "--validation-target")
+	let test := experiment_values(flags, "--target")
+	let path := experiment_option(flags, "--out", "")
+	let info := experiment_set_flag(flags, "--info")
+	let learning := not(train.is_nil) && not(val.is_nil) && test.is_nil && path.is_nil && not(info)
+	let fitting := mode == "learn"
+	let requested := methods.is_nil || (raw_len(methods) == 1 && if (learning) { fitting }
+		else { not(info) && raw_mem(["auto", ...Certificate.strategies], mode) })
+	let apply := train.is_nil && val.is_nil && if (info) { test.is_nil && path.is_nil } else { raw_len(test) == 1 }
+	if (experiment_set_flag(flags, "--help")) {
+		IO.print(Archive.text([
+			"disp opt --recursive --derive --state-dir=DIR",
+			"  Learn using --train-target=file:fn --validation-target=file:fn (unary List(Nat) inputs)",
+			"  Apply using --target=file:fn [--out=ELF] or inspect using --info",
+			"  Add --proof-strategy=learn to revisit one approved training and validation pair per law",
+			"  Replay with --proof-strategy=auto (default), full, direct or local",
+			"  --fuel=N bounds candidate derivations per site (default 512 for discovery, 1 for replay, 0 for baseline)",
+			"  --time-ms=N bounds the search including loading (default 600000)",
+			"  The executable reads one prefix tree per argument and writes one tree. --cycles adds a timing line."
+		]))
+	} else if (not(requested) || not(all(flags, {flag} => raw_mem(allowed, flag.fst))) || not(learning || apply)) {
+		Archive.fail("incompatible derivation options")
+	} else {
+		f <- experiment_number(flags, "--fuel", if (learning) { "512" } else { "1" }, "512")
+		ms <- experiment_number(flags, "--time-ms", "600000", "86400000")
+		let deadline := Cost.add(Cost.parse(started), Cost.scale(ms, Cost.parse("1000000")))
+		let config := (dir, U64.to_nat(f), deadline)
+		_ <- Archive.acquire(dir)
+		store <- LawStore.read(dir)
+		if (info) {
+			guide <- ProofGuide.read(dir, store)
+			report_proofs(dir, store, guide)
+		}
+		else if (deadline == U64.max || (learning && U64.is_zero(f))) { Archive.fail("invalid limit") }
+		else if (not(learning)) { replay(config, store, mode, test.head, path) }
+		else if (fitting) {
+			guide <- ProofStudy.run(config, store, train, val)
+			report_proofs(dir, store, guide)
+		}
+		else {
+			discovered <- study(config, "train", train, store.snd)
+			rows <- study(config, "validate", val, discovered)
+			id <- LawStore.save(dir, rows)
+			report(id, rows)
+		}
+	}
+}

@@ -1,0 +1,9 @@
+open use "../../../lib/surface.disp"
+open use "fork_queue.disp"
+
+rec fits : {events : List(Nat), steps : Tree} -> Bool :=>
+	if (is_fork(steps)) { if (events.is_nil) { false } else { fits(events.tail, steps.fst) } }
+	else { true }
+
+fork_enough : {pages : List(Tree), stream : List(Nat)} -> Bool :=>
+	fits(stream, queued(pages))

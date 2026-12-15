@@ -2,19 +2,19 @@ open use "../std.disp"
 
 // Types are ordinary values in disp, checked by the same 471-line core
 // kernel (`core/kernel.disp`, mechanically proved sound in Lean 4 & Rocq 9).
-test why(Type_0, Nat) = true
-test why(Type_0, Bool) = true
-test why(Type_0, Nat -> Nat) = true
+test accepts(Type_0, Nat) = true
+test accepts(Type_0, Bool) = true
+test accepts(Type_0, Nat -> Nat) = true
 
 // Stratified cumulative universes prevent Girard's paradox:
 // Type_0 inhabits Type_1, Type_1 inhabits Type_2 — never itself!
-test why(Type_1, Type_0) = true
-test why(Type_2, Type_1) = true
-test why(Type_0, Type_0) = false
+test accepts(Type_1, Type_0) = true
+test accepts(Type_2, Type_1) = true
+test accepts(Type_0, Type_0) = false
 
 // Refinement types carve out values passing any computable predicate:
 PosNat : Type := Refine(Nat, is_succ)
 test PosNat(3) = true
 test PosNat(0) = false
-test why(Nat -> PosNat, {n} => succ(n)) = true
-test why(Nat -> PosNat, {n} => n) = false
+test accepts(Nat -> PosNat, {n} => succ(n)) = true
+test accepts(Nat -> PosNat, {n} => n) = false

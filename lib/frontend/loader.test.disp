@@ -1,5 +1,6 @@
 open use "../surface.disp"
 open use raw "state.disp"
+open use raw "frontend.disp"
 open use raw "loader.disp"
 
 let verify := {settings, batch} =>
@@ -23,3 +24,52 @@ test verify(configured(forged_stack), lie) = "Err"
 test verify(configured(forged_root), lie) = "Err"
 test verify([], ok) = "Ok"
 test verify([], lie) = "Err"
+
+// The loader owns claims and edges even if a settings override lies about search.
+let forged_mod := cons(pair("seed_mod_root", {_m} => true), elab_settings)
+let forged_search := cons(pair("seed_import_gen", {_r, _d, _f, _e, _p, _xs} => t([t])), elab_settings)
+test verify(configured(forged_mod), ok) = "Err"
+test verify(configured(forged_search), lie) = "Err"
+
+let state := mk_front_state([configured(elab_settings)])
+let cert := cli_verify_batch(ok, state).snd
+test is_fork(cert) = true
+test check_mod(cert) = true
+let link := {row, ids} => {
+	let es := configured(cons(pair("seed_row", row), elab_settings))
+	let fs := front_start_items(mk_front_config(false, [], false, [], []), [])
+	cli_verify_batch(ok, fs_set(fs_set(fs, 0, es), 21, [pair(cert, ids)]))
+}
+test link(ROW_FULL, [0]).snd.snd.fst = [pair(cert, [0])]
+test link(ROW_FULL, [1]).fst = "Err"
+test link(ROW_BASE, [0]).fst = "Err"
+
+// Private, unrelated and referenced bindings can all share the very same tree.
+let cfg := mk_front_config(false, [], false, [], [])
+let source := front_start_source(cfg, "let hidden : Nat := t
+unrelated : Nat := t
+worker : Nat := t
+wrapper : Nat := worker
+through_private : Nat := hidden")
+let env := cons(pair("Nat", Nat), configured(elab_settings))
+let batch := front_run_local(fs_set(source.snd, 0, env)).snd
+let refs := fs_checked(batch.snd)
+test st_lookup(refs, pair("hidden", t)) = t
+test st_lookup(refs, pair("wrapper", t)) = t(pair(t, [3, 2]))
+test st_lookup(refs, pair("through_private", t)) = t(pair(t, [4, 0]))
+test st_lookup(fs_exports_rev(batch.snd), "hidden") = t
+let worker_cert := cli_verify_batch(batch.fst, batch.snd).snd
+let field := pair("wrapper", t)
+let art := mk_mod_art_typed([field], [], [], [], [], [], [], [], [], [pair(field, pair(worker_cert, [3, 2]))])
+let import_src := append("open use ", append([34], append("dep", append([34], "
+answer : Nat := wrapper"))))
+let waiting := front_run_local(fs_set(front_start_source(cfg, import_src).snd, 0, env))
+let resumed := front_supply_module(waiting.snd.snd, "dep", art)
+let caller := front_run_local(resumed.snd).snd
+test fs_edges(caller.snd) = [pair(worker_cert, [3, 2])]
+test cli_verify_batch(caller.fst, caller.snd).fst = "Ok"
+
+let elim_settings := configured(cons(pair("seed_handler_stack", H_ELIM), elab_settings))
+let elim_cert := cli_verify_batch(ok, mk_front_state([elim_settings])).snd
+test elim_cert.fst = ROW_ELIM
+test check_mod(elim_cert) = true

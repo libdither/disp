@@ -3,8 +3,7 @@
 // lint-allow-file(no-trivial-alias, prefer-impl-namespace)
 // ============================================================================
 // Re-exported through the `lib/surface.disp` barrel alongside `enum.disp` and
-// `record.disp`. Wires Disp's `check_module` + direct `t0-root` provenance
-// straight to the Lean 4 & Rocq 9 pinned root `b_check_module`.
+// `record.disp`. The native loader pins check_mod and check_module_eff.
 
 raw open use raw "../core/primitives.disp"
 raw open use raw "../core/eff.disp"
@@ -307,9 +306,11 @@ raw H_PURE := H_PURE
 raw H_BASE := H_BASE
 raw H_IND := H_IND
 raw H_FULL := H_FULL
+raw H_ELIM := H_ELIM
 raw stack_of_row := stack_of_row
 raw check_eff := check_eff
 raw check_module_eff := check_module_eff
+raw check_mod := check_mod
 
 /// Concrete type refuter (outside TCB): runs any type `T` concretely on `v`, sampling `TyOp.Forall`
 raw let sample_domain := {dom} =>
@@ -351,31 +352,37 @@ raw Cap.Pi := Cap.Pi
 raw Cap.Univ := Cap.Univ
 raw Cap.Ind := Cap.Ind
 raw Cap.W := Cap.W
+raw Cap.WData := Cap.WData
 raw row_has := row_has
 raw ROW_PURE := ROW_PURE
 raw ROW_BASE := ROW_BASE
 raw ROW_IND := ROW_IND
 raw ROW_FULL := ROW_FULL
+raw ROW_ELIM := ROW_ELIM
 raw b_check_row := b_check_row
 raw b_check := b_check
 raw b_check_module_row := b_check_module_row
 raw b_check_module := b_check_module
+raw b_check_imports := b_check_imports
 raw check := b_check
 
-/// Compatibility shims for proof modules (`why_at(...) == YES`, `accepts(T, v) == true`)
-raw YES := true
-raw why_at := b_check
 raw check_all := b_check_module
+raw YES := true
 
 /// Strict proof sequencing (prevents K-dropping unused equality witnesses)
 raw seq := {a, b} => pair(a, b).snd
 
-// ---- Module auto-verification hook (`check_module` + direct `t0-root` pin) ----
+// ---- Module verification settings ----
 raw CHECK_DEPTH := 5
 raw CHECK_FUEL := 16384
 
-raw why := b_check(CHECK_DEPTH, CHECK_FUEL)
-raw accepts := why
+/// Check a value against a type with explicit proof search depth and fuel.
+raw accepts_at := b_check
+raw accepts := accepts_at(CHECK_DEPTH, CHECK_FUEL)
+
+/// Older programs and shared Playground links use these names.
+raw why := accepts
+raw why_at := accepts_at
 
 raw make_record := {names, vals} => pair(names, vals)
 raw list_const := {x} => x
@@ -412,11 +419,11 @@ raw check_with := {depth, fuel, typs, rec_val} =>
 
 raw check_module := check_with(CHECK_DEPTH, CHECK_FUEL)
 
-// Direct unforgeable `t0-root` dispatch matched against `core/kernel.lock.json`:
-//   - `seed_eff_root` (`check_module_eff`) + `seed_handler_stack` (`H_FULL`) are PINNED in T_0.
-//   - `seed_cert_gen` (`auto_cert_module_row`) is UNTRUSTED (runs first to emit `Eff` certs).
+// The loader constructs claims and edges. Both generators can propose proofs only.
 raw elab_settings := [
 	pair("seed_eff_root", check_module_eff),
+	pair("seed_mod_root", check_mod),
+	pair("seed_import_gen", auto_cert_imports),
 	pair("seed_handler_stack", H_FULL),
 	pair("seed_stack_of_row", stack_of_row),
 	pair("seed_cert_gen", auto_cert_module_row),

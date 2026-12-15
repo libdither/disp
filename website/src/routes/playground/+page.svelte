@@ -8,9 +8,13 @@
   import type { EditorState } from '@codemirror/state'
   import type { EditorView } from '@codemirror/view'
   import { disp } from '$lib/disp/client.svelte'
+  import { explainFailure } from '$lib/disp/failure'
+  import MobileToolbar from '$lib/playground/MobileToolbar.svelte'
   import type { RunOutcome, ItemEvent, ScopeItem } from '$lib/disp/protocol'
   import { examples, EXAMPLE_STORAGE_KEY } from '$lib/disp/examples'
-  import { encodeShared, decodeShared, isSharedHash } from '$lib/disp/share'
+  import { decodeShared, encodeShared, isSharedHash } from '$lib/disp/share'
+  import { decodeWorkspace, encodeWorkspace, resolvePath, sharedFiles } from '$lib/playground/workspace-share'
+  import Elapsed from '$lib/components/Elapsed.svelte'
   import DispEditor, { type EditorApi, type LineMark } from '$lib/components/DispEditor.svelte'
   import Inspector, { type InspectorError, type InspectorPanel } from '$lib/playground/Inspector.svelte'
   import Sidebar, { type OutlineRow, type SidebarTab, type WorkspaceFileRow } from '$lib/playground/Sidebar.svelte'
@@ -609,16 +613,6 @@
     if (opts?.line) editorApi?.gotoLine(opts.line)
   }
 
-  function resolvePath(rel: string, fromPath: string): string {
-    if (rel.startsWith('/')) return rel
-    const parts = fromPath.split('/').slice(0, -1)
-    for (const seg of rel.split('/')) {
-      if (seg === '..') parts.pop()
-      else if (seg !== '.') parts.push(seg)
-    }
-    return parts.join('/')
-  }
-
   // ---- navigation -----------------------------------------------------------
   const navStack: { tab: string; line: number }[] = []
   function pushNav() {
@@ -835,17 +829,17 @@
 
   // ---- running --------------------------------------------------------------
   let busy = $state(false)
+  let workspaceReady = $state(false)
   let live = $state(true)
   let outcome = $state.raw<RunOutcome | null>(null)
   let runVersion = $state(0)
   let progress = $state<{ label: string; count: number; current: string } | null>(null)
   let lastRunMs = 0
 
-  disp.onItem = (e: ItemEvent) => {
-    if (e.depth > 0 && progress) {
-      progress.count++
-      progress.current = `${shortPath(e.sourcePath ?? '')}${e.name ? ' · ' + e.name : ''}`
-    }
+  function onItem(e: ItemEvent) {
+    if (!progress) return
+    progress.count++
+    progress.current = e.name || (e.testIndex ? `test ${e.testIndex}` : shortPath(e.sourcePath ?? ''))
   }
 
   const expandValue = (handle: number, rawRoot: boolean) => disp.render(handle, 80, rawRoot)
@@ -889,31 +883,38 @@
     }
   }
 
-  let queuedRun: { source: string; label: string } | null = null
+  let queuedRun: { source: string; label: string; tab: string } | null = null
   let runSeq = 0
   async function execute(source: string, label: string) {
+    if (!workspaceReady) return
+    clearTimeout(editTimer)
     if (busy) {
-      queuedRun = { source, label }
+      queuedRun = { source, label, tab: activeTabId }
       return
     }
     busy = true
+    outcome = null
     const seq = ++runSeq
     const forTab = activeTabId
+    const doc = currentDoc
     const kind = activeTab().kind
     const verify = checkTypes && (kind === 'workspace' || kind === 'lesson')
+    const coldLoad = !disp.kernelLoaded
     progress = { label: disp.kernelLoaded ? label : `${label}: the first run checks the kernel too`, count: 0, current: '' }
     try {
       const out = await disp.run(source, { wantDefPretty: true, path: activeTab().path, verifyTypes: verify })
-      if (forTab === activeTabId && seq === runSeq && !queuedRun) applyOutcome(out, (progress?.count ?? 0) > 100)
+      if (forTab === activeTabId && doc === currentDoc && seq === runSeq && !queuedRun) applyOutcome(out, coldLoad)
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
       if (msg !== 'interrupted') toast(msg, 'warn')
     } finally {
-      progress = null
-      busy = false
-      const next = queuedRun
-      queuedRun = null
-      if (next) void execute(next.source, next.label)
+      if (seq === runSeq) {
+        progress = null
+        busy = false
+        const next = queuedRun
+        queuedRun = null
+        if (next?.tab === activeTabId) void execute(next.source, next.label)
+      }
     }
   }
 
@@ -932,6 +933,8 @@
   let editTimer: ReturnType<typeof setTimeout> | undefined
   let indexTimer: ReturnType<typeof setTimeout> | undefined
   function onEdit(doc: string) {
+    outcome = null
+    queuedRun = null
     currentDoc = doc
     const v = editorApi?.view()
     if (v) editLine = v.state.doc.lineAt(v.state.selection.main.head).number
@@ -967,7 +970,6 @@
     editTimer = setTimeout(
       () => {
         if (!live || disp.status === 'dead' || !canAutoRun(currentDoc)) return
-        if (busy) return onEdit(currentDoc)
         void execute(currentDoc, 'checking')
       },
       Math.min(450, Math.max(90, lastRunMs * 1.5))
@@ -989,6 +991,7 @@
 
   async function preloadKernel() {
     if (busy || disp.kernelLoaded) return
+    const seq = ++runSeq
     busy = true
     progress = { label: 'elaborating and self-verifying the kernel', count: 0, current: '' }
     try {
@@ -998,10 +1001,13 @@
       const msg = e instanceof Error ? e.message : String(e)
       if (msg !== 'interrupted') toast(msg, 'warn')
     } finally {
-      progress = null
-      busy = false
+      if (seq === runSeq) {
+        progress = null
+        busy = false
+        queuedRun = null
+      }
     }
-    if (live && disp.kernelLoaded) void execute(editorApi?.getDoc() ?? currentDoc, 'checking')
+    if (seq === runSeq && live && disp.kernelLoaded) void execute(editorApi?.getDoc() ?? currentDoc, 'checking')
   }
 
   /// Drop the precompiled kernel and watch the type system really re-check itself.
@@ -1020,15 +1026,25 @@
     await preloadKernel()
   }
 
-  function stop() {
+  async function stop() {
+    clearTimeout(editTimer)
+    queuedRun = null
+    runSeq++
+    workspaceReady = false
     disp.interrupt()
     progress = null
     busy = false
     editorApi?.setMarks([])
     outcome = null
     subject = null
-    void restoreUserFiles()
-    toast('Stopped. The engine was reset.', 'warn')
+    toast('Stopped. Restarting the engine.')
+    try {
+      await disp.init()
+      await restoreUserFiles()
+      workspaceReady = true
+    } catch (e) {
+      toast(`Could not restart the engine. ${e}`, 'warn')
+    }
   }
 
   async function resetSession() {
@@ -1103,7 +1119,7 @@
         persistTabs()
         void syncSyntax(f.content)
         void refreshScope()
-        if (live && canAutoRun(f.content) && !busy) void execute(f.content, `checking ${preset.name}`)
+        if (live && canAutoRun(f.content)) void execute(f.content, `checking ${preset.name}`)
       } else {
         await newWorkspaceTab({ name: f.name, doc: f.content, baseline: f.content, checkTypes: preset.settings?.checkTypes })
       }
@@ -1171,11 +1187,6 @@
     if (p) toast(`“${p.name}” set as default for new tabs`)
   }
 
-  function loadExample(id: string) {
-    const preset = allPresets.find((p) => p.id === `ex-${id}`)
-    if (preset) void applyPreset(preset)
-  }
-
   // ---- guided curriculum ----------------------------------------------------
   function persistCompleted() {
     try {
@@ -1195,8 +1206,9 @@
   function setCheckTypes(v: boolean) {
     checkTypes = v
     persistVerify()
+    outcome = null
     const doc = editorApi?.getDoc() ?? currentDoc
-    if (!busy && canAutoRun(doc)) void execute(doc, v ? 'typechecking' : 'running')
+    if (canAutoRun(doc)) void execute(doc, v ? 'typechecking' : 'running')
   }
 
   function setShowInlays(v: boolean, save = true) {
@@ -1348,9 +1360,21 @@
     }
   })
 
-  async function share() {
+  async function share(currentOnly = false) {
     const doc = editorApi?.getDoc() ?? currentDoc
-    history.replaceState(null, '', `#${await encodeShared(doc)}`)
+    const url = new URL(location.pathname, location.origin)
+    url.searchParams.set('syntax', syntaxView)
+    url.searchParams.set('verify', checkTypes ? '1' : '0')
+    try {
+      url.hash = currentOnly
+        ? await encodeShared(doc)
+        : await encodeWorkspace(sharedFiles(activeTab().path, doc, userFiles))
+      history.replaceState(history.state, '', url)
+    } catch (e) {
+      toast(`Could not share this code. ${e instanceof Error ? e.message : e}`, 'warn',
+        currentOnly ? undefined : { label: 'Share current file only', run: () => void share(true) })
+      return
+    }
     try {
       await navigator.clipboard.writeText(location.href)
       toast('Link copied. The code travels in the URL.')
@@ -1547,6 +1571,11 @@
   // narrow screens show one pane at a time
   let pane = $state<'code' | 'tree' | 'side'>('code')
   const singlePane = new MediaQuery('(width < 820px)')
+  let toolsOpen = $state(false)
+  let toolbox: HTMLDivElement
+  function closeToolsOutside(e: Event) {
+    if (toolsOpen && e.target instanceof Node && !toolbox.contains(e.target)) toolsOpen = false
+  }
 
   function persistLayout() {
     try {
@@ -1706,6 +1735,11 @@
   }
 
   function onWindowKey(e: KeyboardEvent) {
+    if (e.key === 'Escape' && toolsOpen) {
+      toolsOpen = false
+      toolbox.querySelector<HTMLButtonElement>('.more')?.focus()
+      return
+    }
     const m = e.ctrlKey || e.metaKey
     if (m && !e.altKey) {
       const k = e.key.toLowerCase()
@@ -1753,6 +1787,7 @@
   }
 
   onMount(() => {
+    disp.onItem = onItem
     let cancelVtWait: (() => void) | undefined
     void (async () => {
       try {
@@ -1846,13 +1881,33 @@
       // Handle explicit URL deep links (share hash, ?lesson=, ?example=) without clobbering dirty workspace tabs!
       const hash = location.hash.slice(1)
       let deepLinked = false
-      if (isSharedHash(hash)) {
+      if (hash.startsWith('wc') || hash.startsWith('wr')) {
+        const group = await decodeWorkspace(hash, userFiles)
+        if (group) {
+          for (const [path, doc] of group) {
+            userFiles[path] = doc
+            if (!tabs.some(t => t.path === path)) {
+              tabs.push({ id: path, title: path.split('/').pop()!, path, doc, baseline: doc, kind: 'workspace' })
+            }
+          }
+          activeTabId = lastWorkspaceTabId = group[0][0]
+          currentDoc = group[0][1]
+          editorApi?.swapState(null, currentDoc)
+          editorMountSeq++
+          persistUserFiles()
+          persistTabs()
+          deepLinked = true
+        } else toast('Invalid shared workspace link.', 'warn')
+      } else if (isSharedHash(hash)) {
         const doc = await decodeShared(hash)
         if (doc != null) {
           const cur = activeTab()
-          if (cur && cur.kind === 'workspace' && !isDirty(cur)) {
+          if (cur?.path === DEFAULT_WS_PATH && !isDirty(cur)) {
             cur.doc = doc
             cur.baseline = doc
+            userFiles[cur.path] = doc
+            persistUserFiles()
+            persistTabs()
             currentDoc = doc
             editorApi?.swapState(null, doc)
             editorMountSeq++
@@ -1863,7 +1918,7 @@
         }
       }
       const params = new URLSearchParams(location.search)
-      if (params.get('verify') === '1') checkTypes = true
+      if (deepLinked) guideOpen = false
       const requestedView = SYNTAX_VIEWS.find(v => v.id === params.get('syntax'))
       if (requestedView) syntaxView = requestedView.id
       const wantedLesson = params.get('lesson')
@@ -1872,13 +1927,16 @@
         deepLinked = true
       }
       const wanted = params.get('example')
-      if (!deepLinked && wanted && examples.some((x) => x.id === wanted)) {
+      const preset = wanted && allPresets.find(p => p.group === 'example' && p.id === `ex-${wanted}`)
+      if (!deepLinked && preset) {
         guideOpen = false
         sideTab = 'outline'
         persistLayout()
-        loadExample(wanted)
+        await applyPreset(preset)
         deepLinked = true
       }
+      const verify = params.get('verify')
+      if (verify === '1' || verify === '0') checkTypes = verify === '1'
       if (!deepLinked && guideOpen) {
         // User left Guide open on last visit — restore their lesson tab alongside workspace tabs
         loadLesson(activeLessonId)
@@ -1893,6 +1951,7 @@
           return
         }
         await restoreUserFiles()
+        workspaceReady = true
         void refreshFiles()
         void refreshScope()
         try {
@@ -1924,6 +1983,9 @@
       }
     })()
     return () => {
+      if (disp.onItem === onItem) disp.onItem = null
+      workspaceReady = false
+      runSeq++
       cancelVtWait?.()
       clearTimeout(editTimer)
       clearTimeout(indexTimer)
@@ -1974,8 +2036,8 @@
         out.push({
           id: `test-${i}-${t.line ?? 0}`,
           kind: 'test',
-          title: 'Test failed',
-          detail: `got ${t.lhs ?? '?'} · want ${t.rhs ?? '?'}`,
+          ...explainFailure(t),
+          test: t,
           line: t.line ?? t.endLine
         })
       }
@@ -2057,13 +2119,24 @@
 
 <svelte:window
   onkeydown={onWindowKey}
+  onfocusin={closeToolsOutside}
+  onclick={(e) => {
+    if (toolsOpen && e.target instanceof Element && e.target.closest('.bar :is(.ibtn, .triseg, .tab, .tab-add), .mobile-bar :is(.errors, .run, .stop)')) toolsOpen = false
+  }}
   onpointerdown={(e) => {
+    closeToolsOutside(e)
     if (aboutOpen && !(e.target as HTMLElement).closest('.about')) dismissAbout()
   }}
 />
 
 <div class="pg" bind:this={shell} class:narrow data-pane={pane}>
-  <div class="bar">
+  <div class="toolbox" class:expanded={toolsOpen} bind:this={toolbox}>
+    {#if narrow}
+      <MobileToolbar file={activeTab().title} {busy} activity={progress?.current || progress?.label}
+        {outcome} errors={inspectorErrors.length} run={runFile} {stop} reset={resetSession}
+        showErrors={() => focusErrors()} bind:open={toolsOpen} />
+    {/if}
+  <div class="bar" id="play-tools">
     <button class="ibtn" class:on={narrow ? pane === 'side' : sideOpen} onclick={toggleSide} title="Sidebar ({mod}B)" aria-label="toggle sidebar" aria-pressed={sideOpen}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3" /><path d="M6 3v10" stroke="currentColor" stroke-width="1.3" /></svg>
     </button>
@@ -2074,6 +2147,9 @@
       </svg>
       <span>Guide</span>
     </button>
+    {#if narrow}
+      <button class="ibtn word" onclick={() => openPalette('')}>Commands</button>
+    {/if}
     <div class="tabs" role="tablist">
       {#each tabs as tb (tb.id)}
         <div
@@ -2099,9 +2175,9 @@
     </div>
     <div class="status">
       <span class="state" class:busy class:dead={disp.status === 'dead'} class:bad={liveSynDiags > 0 || !!outcome?.error || failCount > 0}><i></i></span>
-      {#if busy && progress && progress.count > 0}
-        <span class="prog" title={progress.label}>{progress.count} items · {progress.current}</span>
-        <button class="stlink" onclick={stop}>Stop</button>
+      {#if busy && progress}
+        <Elapsed />
+        <span class="prog" title={progress.label}>{progress.label}…{#if progress.count} · {progress.count} done · {progress.current}{/if}</span>
       {:else if busy}
         <span class="dim">{progress?.label ?? 'running'}…</span>
       {:else if disp.status === 'dead'}
@@ -2114,7 +2190,7 @@
       {:else if outcome?.error}
         <button class="stlink bad" onclick={() => focusErrors(outcome?.errorLine)} title={outcome.error}>{outcome.errorLine ? `Error L${outcome.errorLine}` : 'Error'}</button>
       {:else if outcome}
-        <span class="dim">Checked in {fmtMs(outcome.elapsedMs)}</span>
+        <span class="dim">{fmtMs(outcome.elapsedMs)}</span>
       {:else}
         <span class="dim">Ready</span>
       {/if}
@@ -2126,8 +2202,13 @@
             <span class="good">✓ {passCount}</span>{#if failCount > 0}&nbsp;<span class="bad">✗ {failCount}</span>{/if}
           </button>
         {/if}
-        {#if outcome.typeChecked && !outcome.error}
-          <span class="sep">·</span><span class="good" title="All top-level type annotations passed the kernel">✓ types</span>
+        {#if !outcome.error}
+          <span class="sep">·</span>
+          {#if outcome.typeChecked}
+            <span class="good" title="All top-level type annotations passed the kernel">✓ types verified</span>
+          {:else}
+            <span title="Top-level annotations were not checked">types unchecked</span>
+          {/if}
         {/if}
         {#if outcome.steps > 0}<span class="sep stat-extra">·</span><span class="dim stat-extra" title="Evaluator steps this run">{fmtSteps(outcome.steps)} {outcome.steps === 1 ? 'step' : 'steps'}</span>{/if}
       {/if}
@@ -2178,9 +2259,13 @@
         <span class="memw" title="WASM memory: {(disp.memBytes / 1e9).toFixed(2)}GB of 4GB"><span class="memf" class:hot={memPct > 85} style="width:{memPct}%"></span></span>
       {/if}
       <span class="dim pos">Ln {cursorLine}, Col {cursorCol}</span>
-      <button class="btn-run" onclick={runFile} disabled={busy} title="Run ({mod}Enter)">▶ Run</button>
+      {#if busy && progress}
+        <button class="btn-run stop" onclick={stop} title="Stop and restart the engine">■ Stop{#if narrow} · <Elapsed />{/if}</button>
+      {:else}
+        <button class="btn-run" onclick={runFile} disabled={busy || !workspaceReady} title="Run ({mod}Enter)">▶ Run</button>
+      {/if}
       <button class="ibtn word" onclick={openScreenshot} title="Render this file as a styled PNG screenshot">Shot</button>
-      <button class="ibtn word" onclick={() => void share()} title="Copy a link with this code in it">Share</button>
+      <button class="ibtn word" onclick={() => void share()} title="Copy a link with this file and its imported workspace files">Share</button>
       <button class="ibtn word kbdish" onclick={() => openPalette('')} title="Everything else">{mod}K</button>
       <button class="ibtn word" onclick={() => (aboutOpen = !aboutOpen)} title="About this playground" aria-label="about this playground">?</button>
       <div
@@ -2262,6 +2347,7 @@
     </div>
   </div>
 
+  </div>
   <div class="main">
     {#if sideOpen || (narrow && pane === 'side')}
       <div class="sidepane" style="width:{narrow ? '100%' : sideW + 'px'}">
@@ -2795,6 +2881,10 @@
     font-weight: 600;
     cursor: pointer;
   }
+  .btn-run.stop {
+    background: var(--err);
+    white-space: nowrap;
+  }
   .btn-run:disabled {
     opacity: 0.55;
     cursor: default;
@@ -3247,21 +3337,54 @@
       min-height: 2rem;
     }
   }
+  .toolbox { display: contents; }
+  .pg.narrow .toolbox {
+    display: block;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+  }
+  .pg.narrow .bar {
+    position: absolute;
+    inset: 100% 0 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    max-height: calc(100dvh - 10rem);
+    padding: 0.5rem;
+    gap: 0.4rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    box-shadow: var(--shadow-lift);
+  }
+  .pg.narrow .toolbox:not(.expanded) .bar,
+  .pg.narrow .bar .btn-run,
+  .pg.narrow .kbdish,
+  .pg.narrow .bar .grow,
   .pg.narrow .pos,
   .pg.narrow .memw,
-  .pg.narrow .kbdish,
   .pg.narrow .status {
     display: none;
   }
+  .pg.narrow .actions {
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    white-space: normal;
+  }
+  .pg.narrow .tabs { flex: 1 1 100%; flex-wrap: wrap; }
+  .pg.narrow .tab { max-width: 100%; overflow-wrap: anywhere; }
+  .pg.narrow .ibtn, .pg.narrow .stact, .pg.narrow .tab, .pg.narrow .tab-add {
+    min-height: 38px;
+    min-width: 38px;
+    margin-bottom: 0;
+    font-size: 0.82rem;
+  }
+  .pg.narrow .trislide { height: 38px; grid-template-columns: repeat(3, 38px); margin-bottom: 0; }
+  .pg.narrow .triseg svg { width: 1.15rem; height: 1.15rem; }
   @media (max-width: 720px) {
     .pg {
       flex: none;
       min-height: calc(100dvh - var(--nav-h));
-    }
-    .bar {
-      position: sticky;
-      top: 0;
-      z-index: 20;
     }
     .main {
       flex: 1 0 auto;

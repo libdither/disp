@@ -1,0 +1,13 @@
+open use "../../../lib/surface.disp"
+
+rec chain : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, chain(xs.tail, ys)) }
+
+rec tokens : {tree : Tree} -> List(Nat) :=>
+	if (is_fork(tree)) { chain(tokens(tree.fst), tokens(tree.snd)) }
+	else if (is_stem(tree)) { [1] } else { [0, 1] }
+
+rec edge_list : {xs : List(Nat), tail : List(Pair(Nat, Nat))} -> List(Pair(Nat, Nat)) :=>
+	if (xs.is_nil) { tail } else { cons(pair(xs.head, succ(xs.head)), edge_list(xs.tail, tail)) }
+
+edges : Tree -> List(Pair(Nat, Nat)) := {tree} => edge_list(tokens(tree), [])

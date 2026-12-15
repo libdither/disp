@@ -1,0 +1,94 @@
+// Contiguous little-endian arrays of 64-bit limbs. Vector lengths in bp
+// are byte lengths, common to the group. Each pass includes a zero guard
+// limb and rounds up to eight limbs. There is no fixed precision limit.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/emit.disp"
+raw open use raw "../x86/elf64.disp"
+raw open use raw "code.disp"
+raw open use raw "vector.disp"
+raw open use raw "linux.disp"
+
+raw big := {slot} => mem(g15, slot * 8)
+raw let capacity := big(4)
+raw let adx := big(5)
+raw let limb := {r, i} => cell(r, cx, 0, i * 8)
+
+raw big_init := block([
+	lit(ax, 7), clear(cx), bytes_([15, 162]), right(bx, 19), and_i(bx, 1), store(adx, bx),
+	const32(bx, "4096"), store(capacity, bx),
+	unroll(4, {i} => mov(si, bx) ++ allocate ++ store(big(i), ax)), lit(bp, 8)
+])
+
+raw let grow := unroll(4, {i} => block([
+	mov(di, big(i)), mov(si, capacity), mov(dx, si), plus(dx, dx),
+	branch(Cond.LE, "!memory"), lit(g10, 1), lit(ax, 25), syscall,
+	check(ax), branch(Cond.L, "!memory"), store(big(i), ax)
+]))
+
+raw big_normalize := block([
+	mark("normalize"), mov(cx, bp), mark("normalize.top"), clear(ax),
+	unroll(3, {i} => mov(di, big(i)) ++ bit_or(ax, cell(di, cx, 0, 0))),
+	check(ax), branch(Cond.NE, "normalize.found"), sub_i(cx, 8), branch(Cond.GE, "normalize.top"),
+	go("!args"), mark("normalize.found"), lea(bp, mem(cx, 8)), lea(si, mem(bp, 64)),
+	cmp(si, capacity), branch(Cond.B, "normalize.done"), grow, mov(ax, capacity),
+	plus_to(capacity, ax), mark("normalize.done"), ret
+])
+
+// MULX preserves both carry chains. CF accumulates the preceding high
+// limb, OF the destination limb. Close both before updating the index.
+raw let adcx := {r, rm} => rex_op([102], true, [15, 56, 246], r, rm, [])
+raw let adox := {r, rm} => rex_op([243], true, [15, 56, 246], r, rm, [])
+
+
+raw let pass := {label, op, finish} => block([
+	mark(label), clear(cx), clear(g8), mark(label ++ ".limb"), clear(g10),
+	unroll(8, {i} => {
+		let even := raw_mem([0, 2, 4, 6], i)
+		let carry := if (even) { g8 } else { g9 }
+		let hi := if (even) { g9 } else { g8 }
+		mulx(hi, ax, limb(si, i)) ++ op(limb(di, i), carry, hi)
+	}),
+	finish, add_i(cx, 64), cmp(cx, bp), branch(Cond.BE, label ++ ".limb"), ret
+])
+raw big_procs := block([
+	big_normalize, pass("scale", {dst, carry, _} => adc(ax, carry) ++ store(dst, ax), adc(g8, g10)),
+	mark("accumulate"), cmp_i(adx, 0), branch(Cond.E, "single.carry"),
+	pass("dual.carry", {dst, carry, _} => adcx(ax, carry) ++ adox(ax, dst) ++ store(dst, ax),
+		adcx(g8, g10) ++ adox(g8, g10)),
+	pass("single.carry", {dst, carry, hi} =>
+		plus(ax, carry) ++ adc(hi, g10) ++ plus(ax, dst) ++ adc(hi, g10) ++ store(dst, ax), []),
+	pass("subtract", {dst, carry, hi} =>
+		plus(ax, carry) ++ adc(hi, g10) ++ sub_from(dst, ax) ++ adc(hi, g10), [])
+])
+raw scale_by := {dst} => mov(di, big(dst)) ++ mov(si, di) ++ invoke("scale")
+raw add_multiple := {dst, src} => mov(di, big(dst)) ++ mov(si, big(src)) ++ invoke("accumulate")
+raw sub_multiple := {dst, src} => mov(di, big(dst)) ++ mov(si, big(src)) ++ invoke("subtract")
+
+// Take the same high 56 bits of all three integers. The omitted tail of
+// each is strictly less than one unit at that common scale.
+raw big_heads := block([
+	invoke("normalize"), lea(bx, before(bp, 8)), clear(ax),
+	unroll(3, {i} => block([
+		mov(di, big(i)), mov(g8 + i, cell(di, bx, 0, 0)), bit_or(ax, g8 + i)
+	])),
+	highest_bit(cx, ax), xor_i(cx, 63), check(bx), branch(Cond.E, "single.word"),
+	sub_i(bx, 8),
+	unroll(3, {i} => block([
+		mov(di, big(i)), mov(ax, cell(di, bx, 0, 0)), shld(g8 + i, ax)
+	])),
+	go("heads.ready"), mark("single.word"), unroll(3, {i} => shift_cl(4, g8 + i)),
+	mark("heads.ready"), unroll(3, {i} => right(g8 + i, 8))
+])
+
+// Exact fallback for an interval that touches a digit boundary. Divide
+// (A + coefficient*Q) by T in the scratch array, preserving A, Q and T.
+raw small_quotient := block([
+	mark("quotient"), mov(si, big(0)), mov(di, big(3)), lea(cx, mem(bp, 64)),
+	copy_bytes, add_multiple(3, 1), clear(g11), mark("quotient.digit"),
+	lit(dx, 1), sub_multiple(3, 2), check(g8), branch(Cond.NE, "quotient.done"),
+	inc(g11), go("quotient.digit"), mark("quotient.done"), mov(ax, g11), ret
+])

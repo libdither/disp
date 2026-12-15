@@ -45,9 +45,7 @@ now clearly yes, and the improvement came from search structure, not model scale
 **2. Multi-modal verification is a design disp should copy.** Velvet's key
 ergonomic move is the *fallback ladder*: SMT first, interactive tactics when SMT
 fails, property-based testing when you just want evidence. disp's `accepts(T, v)`
-is boolean while `why(T, v)` returns diagnostic failure reasons and `refute_at(T, v, n)`
-finds concrete counterexamples — a start, though still short of Velvet's multi-modal
-gradient showing *how close* a candidate came. Velvet institutionalizes the gradient.
+returns a boolean. Velvet also shows *how close* a candidate came.
 
 **3. Subgoal decomposition is a search architecture, not a prompt.** WybeCoder
 extracts subgoals, proves them in parallel, and reconstructs — with
@@ -68,9 +66,8 @@ assignment (§13): blame flows from a failed whole back to the choices that made
 ## What disp could steal
 
 - **The fallback ladder** (automated → interactive → testing) as the checker's
-  external interface. Even inside disp's own architecture, surfacing rich stuck-term
-  diagnostics from `why(T, v)` alongside `refute_at` witnesses is far more useful
-  to a proposer than boolean `accepts(T, v)`.
+  external interface. When `accepts(T, v)` returns `false`, a proposer could use
+  the term where proof search got stuck or a concrete counterexample.
 - **Subgoal decomposition + conflict-driven revision** as the concrete algorithm to
   prototype before any neural work. It needs no model — it is a search strategy.
 - **Loom's WP-generation-via-monad-transformer-algebras** as the mechanism for

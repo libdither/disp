@@ -1,0 +1,14 @@
+open use "../../../lib/surface.disp"
+
+rec join_turns : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, join_turns(xs.tail, ys)) }
+
+// Serve each active job once, then retire the first job.
+rec turns : {jobs : List(Nat)} -> List(Nat) :=>
+	if (jobs.is_nil) { [] } else { join_turns(jobs, turns(jobs.tail)) }
+
+rec overtime : {work : List(Nat), extra : List(Nat)} -> List(Nat) :=>
+	if (work.is_nil) { [3, ...extra] } else { cons(work.head, overtime(work.tail, extra)) }
+
+rec finish_day : {work : List(Nat), night : List(Nat)} -> List(Nat) :=>
+	if (work.is_nil) { [3, 3, ...night] } else { cons(work.head, finish_day(work.tail, night)) }

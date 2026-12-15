@@ -1,0 +1,12 @@
+open use "../../lib/surface.disp"
+open use "fusion.disp"
+
+let xs := [t, t(t), pair(t, t), t]
+let marked := {x} => not(is_stem(x))
+test Fusion.compile(true, marked, is_leaf, xs) = [t, t]
+test Fusion.compile(false, marked, is_leaf, xs) = Fusion.source(xs, marked, is_leaf)
+test Fusion.compile(false, is_leaf, is_stem, []) = []
+test Fusion.correct(false, marked, is_leaf, xs) = t
+test Fusion.correct(true, marked, is_leaf, xs) = t
+test Fusion.sampled(marked, is_leaf, xs) = Fusion.source(xs, marked, is_leaf)
+test Fusion.sampled_correct(is_leaf, marked, []) = t

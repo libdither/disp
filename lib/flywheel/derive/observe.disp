@@ -1,0 +1,130 @@
+// A caller may require only a projection of the final state.
+// Prove P(f(x,s)) = worker(x,P(s)) for every x and s. This claim
+// never authorizes a replacement for a caller that returns f(x,s).
+raw open use raw "../../prelude.disp"
+raw open use raw "../../surface_core.disp"
+raw open use raw "../../list.disp"
+raw open use raw "../../raw_util.disp"
+raw open use raw "terms.disp"
+raw open use raw "reify.disp"
+
+raw let rec peel := {e, path} =>
+	if (e.fst == "Fst") { peel(e.snd, ['0', ...path]) }
+	else if (e.fst == "Snd") { peel(e.snd, ['1', ...path]) }
+	else { pair(path, e) }
+
+raw let rec look := {path, e} =>
+	if (path.is_nil) { e }
+	else { look(path.tail, pair(if (path.head == '0') { "Fst" } else { "Snd" }, e)) }
+
+raw let rec select := {path, e} =>
+	if (path.is_nil || e.fst != "Fork") { look(path, e) }
+	else { select(path.tail, if (path.head == '0') { e.snd.fst } else { e.snd.snd }) }
+
+// A use of any discarded part of state becomes an out-of-scope variable.
+// The independent arity and termination check must reject such a worker.
+raw let rec shrink := {view, e} =>
+	if (e == view) { Term.var(1) }
+	else if (e == Term.var(1)) { Term.var(2) }
+	else { Term.rebuild(e, shrink(view)) }
+
+raw let rec project := {src, worker, path, adapt, e} =>
+	if (e.fst == "If") {
+		let (c, a, b) := e.snd
+		let lower := project(src, worker, path, adapt)
+		Term.choice(adapt(c), lower(a), lower(b))
+	} else if (Term.calls(src, e)) {
+		let args := e.snd.snd
+		Term.call(worker, [adapt(args.head), adapt(select(path, args.tail.head))])
+	} else { adapt(select(path, e)) }
+
+raw let rec others := {src, e} => {
+	let here := if (e.fst == "Call" && e.snd.fst != src) { [e.snd.fst] } else { [] }
+	if (Term.children(e).is_nil) { here }
+	else { here ++ concat(map(Term.children(e), others(src))) }
+}
+
+raw let independent := {fns, entry, i} =>
+	i != entry && is_stem(Term.check(i, raw_nth(fns, i), []))
+
+raw let subject := {base} => {
+	let (_, fns, entry) := base
+	let top := raw_nth(fns, entry)
+	peel(Term.body(top), [])
+}
+
+raw impl Observe {
+	key := {base} => {
+		let (path, e) := subject(base)
+		if (not(path.is_nil) && nat_le(raw_len(path), 3) && e.fst == "Call" && raw_len(e.snd.snd) == 2) {
+			['.', ...path]
+		} else { [] }
+	}
+	is_key := {key} => key.head == '.' && not(key.tail.is_nil) && nat_le(raw_len(key), 4) &&
+		all(key.tail, {c} => c == '0' || c == '1')
+
+	synthesize := {base, key} => {
+		let (_, fns, entry) := base
+		let (path, e) := subject(base)
+		let (src, args) := e.snd
+		let fn := raw_nth(fns, src)
+		let body := Term.body(fn)
+		let deps := dedup(others(src, body))
+		let signatures := map(deps, {i} => pair(i, Term.arity(raw_nth(fns, i))))
+		let ok := Term.check(src, fn, signatures)
+		if (not(Observe.is_key(key)) || key != Observe.key(base) || src == entry ||
+			Term.arity(fn) != 2 || not(is_stem(ok)) || not(is_zero(ok.fst.fst)) ||
+			not(all(deps, independent(fns, entry)))) { t }
+		else {
+			let worker := raw_len(fns)
+			let reduced := project(src, worker, path, shrink(look(path, Term.var(1))), body)
+			let added := Term.fn(2, reduced)
+			if (not(Term.contains(worker, reduced)) || not(is_stem(Term.check(worker, added, [])))) { t }
+			else {
+				let inputs := [args.head, look(path, args.tail.head)]
+				let call := Term.call(worker, inputs)
+				let wrapper := Term.fn(Term.arity(raw_nth(fns, entry)), call)
+				t(("FoMod", raw_list_set_at(fns, entry, wrapper) ++ [added], entry))
+			}
+		}
+	}
+	verify := {base, cand, key} => {
+		let r := Observe.synthesize(base, key)
+		is_stem(r) && r.fst == cand
+	}
+}
+
+raw let rec proof := {src, e} =>
+	if (e.fst == "If") {
+		let (c, a, b) := e.snd
+		Term.choice(c, proof(src, a), proof(src, b))
+	} else if (Term.calls(src, e)) { Term.call("seq", [Term.call("ih", e.snd.snd), Term.empty]) }
+	else { Term.empty }
+
+raw let bind := {i, decl} => Reify.bind(i, as(decl.fst, decl.snd))
+
+raw impl Observe {
+	/// The kernel checks the helpers (including all discarded computations),
+	/// the two actual functions and the quantified observation relation.
+	entries := {base, cand} => {
+		let (_, fns, _) := base
+		let (path, e) := subject(base)
+		let src := e.snd.fst
+		let body := Term.body(raw_nth(fns, src))
+		let deps := map(dedup(others(src, body)), {i} => {
+			let fn := raw_nth(fns, i)
+			pair(i, Reify.function([], i, Term.arity(fn), Term.body(fn)))
+		})
+		let worker := raw_len(fns)
+		let env := map(deps, {d} => bind(d.fst, d.snd))
+		let old := Reify.function(env, src, 2, body)
+		let next := Reify.function([], worker, 2, Term.body(raw_nth(cand.snd.fst, worker)))
+		let refs := [bind(src, old), bind(worker, next), Reify.bind("seq", seq), ...env]
+		let before := look(path, Term.call(src, Term.vars(0, 2)))
+		let after := Term.call(worker, [Term.var(0), look(path, Term.var(1))])
+		let claim := Reify.equality(refs, 2, pair(before, after))
+		let witness := Reify.proof(refs, 2, proof(src, body))
+		let decls := map(deps, {d} => pair(raw_append("dep", raw_nat_to_str(d.fst)), d.snd))
+		decls ++ [pair("original", old), pair("projected", next), pair("observation", pair(claim, witness))]
+	}
+}

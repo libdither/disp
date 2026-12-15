@@ -1,0 +1,6 @@
+open use "../../../lib/surface.disp"
+open use "../../../lib/list.disp"
+open use "format.disp"
+
+storage : {sizes : List(Pair(Nat, Nat)), index : Nat, tail : List(Tree)} -> List(Tree) :=>
+	free_cells(include_index(payload(sizes), index), tail)

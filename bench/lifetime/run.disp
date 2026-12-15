@@ -1,0 +1,43 @@
+// One request per process. The harness serializes the job, followed by the exact retained bytes.
+open use "../../lib/surface.disp"
+open use "../../lib/io.disp"
+open use "../../lib/search/scorer.disp"
+open use raw "../../lib/frontend/program.disp"
+open use raw "../../lib/raw_util.disp"
+open use "work.disp"
+
+let eff_bind := IO.bind
+let number := {x} => raw_nat_to_str(x) ++ " "
+let name := {answer} =>
+	if (is_leaf(answer)) { "source" }
+	else if (is_fork(answer)) { "sample" }
+	else if (answer.fst) { "left" } else { "right" }
+
+let direct := {bytes, public, private} =>
+	if let Stem(result) = Work.native(bytes, public, private) {
+		let (next, action, _, _) := result
+		raw_str_concat([name(action), [10], next])
+	} else { raw_str_concat(["invalid", [10], bytes]) }
+
+let receipt := {step} => {
+	let (loss, bytes, log, status) := step
+	let times := concat(map(log, {row} => row.fst ++ "=" ++ number(row.snd)))
+	if (Score.is_ok(loss)) {
+		let (answer, before, after) := status.fst
+		let details := raw_str_concat([times, "total=", number(loss.snd), "start=", number(before), "end=", number(after)])
+		raw_str_concat([details, name(answer), [10], bytes])
+	} else { raw_str_concat([times, "invalid", [10], bytes]) }
+}
+
+main := {
+	args <- IO.args
+	data <- IO.read_all
+	if let Stem(decoded) = Program.decode_tree(data) {
+		let (job, bytes) := decoded
+		let (public, private) := job
+		if (not(is_fork(job))) { IO.write_stdout(raw_str_concat(["invalid", [10], bytes])) }
+		else if (args.is_nil) { IO.write_stdout(receipt(Work.step(bytes, public, private))) }
+		else if (args == ["--native"]) { IO.write_stdout(direct(bytes, public, private)) }
+		else { IO.exit(2) }
+	} else { IO.exit(2) }
+}

@@ -1,0 +1,88 @@
+// A separate experiment on two unary training programs and two more for validation.
+// The only thing a saved choice can change is which checked views are active.
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/raw_util.disp"
+raw open use raw "../../lib/io.disp"
+raw open use raw "../../lib/search/trial.disp"
+raw open use raw "../../lib/flywheel/archive.disp"
+raw open use raw "../../lib/flywheel/generation.disp"
+raw open use raw "../../lib/wasm/u64.disp"
+
+raw let eff_bind := IO.bind
+raw let choices := ["encode", "decode", "both"]
+
+raw let run := {dir, name, data, expected} => {
+	let file := Archive.path(dir, name)
+	start <- Cost.native
+	r <- IO.exec(file, [], data)
+	end <- Cost.native
+	if (r.fst != "Ok" || r.snd != (0, expected, "")) { Archive.fail("incorrect output") }
+	else { IO.pure(Cost.elapsed(start, end)) }
+}
+
+raw let load := {root, tag} => {
+	let path := Archive.path(root, tag)
+	data <- Archive.read(Archive.path(path, "input"))
+	required <- Archive.read(Archive.path(path, "output"))
+	IO.pure(pair(tag, {name} => run(path, name, data, required)))
+}
+
+raw let pairs := {probe, name} =>
+	Problem.new({_} => [false, true, false, true, false], {_} => 0, {swap} => {
+		a <- probe.snd(if (swap) { name } else { "none" })
+		b <- probe.snd(if (swap) { "none" } else { name })
+		let sample := if (swap) { pair(b, a) } else { pair(a, b) }
+		Search.accept(sample.snd, sample)
+	})
+
+raw let score := {probe, name, result} => {
+	let measurements := map(SearchResult.attempts(result), Trial.evidence)
+	let gain := generation_gain(measurements)
+	let samples := map(measurements, {p} => raw_str_concat([" ", Cost.show(p.fst), "/", Cost.show(p.snd)]))
+	_ <- IO.print(raw_str_concat(["measure ", probe.fst, " ", name, " ", Cost.show(gain), raw_str_concat(samples)]))
+	IO.pure(gain)
+}
+
+raw let judge := {a, b, name} =>
+	Search.ask(pairs(a, name), {x} =>
+		Search.ask(pairs(b, name), {y} => {
+			first <- score(a, name, x)
+			second <- score(b, name, y)
+			let total := Cost.add(first, second)
+			if (U64.is_zero(first) || U64.is_zero(second) || total == U64.max) { Search.reject("inconsistent gain") }
+			else { Search.accept(U64.sub(U64.max, total), total) }
+		}))
+
+raw let validate := {probe, name} => {
+	r <- Search.run(Cost.native, U64.max, pairs(probe, name), 5)
+	score(probe, name, r)
+}
+
+raw let learn := {dir} => {
+	a <- load(dir, "a")
+	b <- load(dir, "b")
+	let problem := Problem.new({_} => choices, {_} => 0, judge(a, b))
+	trial <- Search.run(Cost.native, U64.max, problem, 33)
+	if (SearchResult.status(trial) != "complete" || SearchResult.remaining(trial) != 0) { Archive.fail("invalid budget") }
+	else if (not(Search.won(trial))) { IO.print("retained") }
+	else {
+		let name := Trial.candidate(Search.winner(trial))
+		_ <- IO.print("selected " ++ name)
+		c <- load(dir, "c")
+		d <- load(dir, "d")
+		x <- validate(c, name)
+		y <- validate(d, name)
+		if (U64.is_zero(x) || U64.is_zero(y)) { IO.print("retained") }
+		else {
+			id <- Archive.put(dir, "io-views-v1", name)
+			_ <- Archive.switch(Archive.path(dir, "io-active"), id)
+			IO.print("saved " ++ id)
+		}
+	}
+}
+
+raw main := {
+	args <- IO.args
+	if (raw_len(args) != 1) { IO.exit(2) } else { learn(args.head) }
+}

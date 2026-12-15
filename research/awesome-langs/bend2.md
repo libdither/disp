@@ -128,7 +128,7 @@ extra effort."
 ## Where disp differs
 
 - **Types are programs in disp and syntax in Bend.** disp's core checker (`core/kernel.disp`) is an ordinary
-  tree you apply (`accepts`, `why`, `refute_at`); Bend's is one TypeScript file, and no Bend program can see or run
+  tree you can call through `accepts`. Bend's is one TypeScript file, and no Bend program can see or run
   it. Bend's whole product loop lives outside the language.
 - **disp kept the cost counter; Bend threw it away.** disp tracks deterministic `--stats` steps and
   `cold_equiv` plus graded `(ops, misses)` returned by `wasm_exec` calibrated against Cranelift ns, whereas Bend's runtime paper argues that a
