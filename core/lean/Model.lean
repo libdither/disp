@@ -2320,4 +2320,55 @@ theorem wf_shape_den {ρ : List Tree} : ∀ (shape : Tree) {v : Tree},
 theorem v_wf_den {ρ : List Tree} {v : Tree} (h : v_wf_m (lenT ρ) v = Tree.leaf) :
     ∃ t, Den ρ v t := wf_shape_den _ h
 
+theorem sigma_then_leaf_inv {tfam tv1 tv2 y : Tree}
+    (hy : EvalsTo (Tree.fork (Tree.stem t_sigma_then_h) (Tree.fork Tree.leaf (Tree.fork tfam (Tree.fork tv1 tv2)))) Tree.leaf y) :
+    ∃ f1, EvalsTo tfam tv1 f1 ∧ EvalsTo f1 tv2 y := by
+  unfold EvalsTo mStart at hy
+  rw [reaches_iff_step] at hy
+  obtain ⟨h0, hh0, hd1⟩ := reaches_evals_inv hy
+  rw [evalsTo_det hh0 (sigma_then_h_l1 Tree.leaf)] at hd1
+  unfold sigma_then_h_m at hd1
+  simp only [triT, mDeliver] at hd1
+  rw [reaches_iff_step] at hd1
+  simp only [mStep] at hd1
+  obtain ⟨g0, hg0, hd3⟩ := reaches_evals_inv hd1
+  rw [evalsTo_det hg0 (evals_stem _ _)] at hd3
+  simp only [mDeliver] at hd3
+  rw [reaches_iff_step] at hd3
+  simp only [mStep] at hd3
+  obtain ⟨f1, hf1, hd4⟩ := reaches_evals_inv hd3
+  simp only [mDeliver] at hd4
+  exact ⟨f1, hf1, hd4⟩
+
+theorem sigma_then_nonleaf {p r y : Tree} (hr : r ≠ Tree.leaf)
+    (hy : EvalsTo (Tree.fork (Tree.stem t_sigma_then_h) (Tree.fork Tree.leaf p)) r y) :
+    y ≠ Tree.leaf := by
+  have h1 := sigma_then_h_l1 r
+  cases r with
+  | leaf => exact absurd rfl hr
+  | stem c =>
+    have he := evalsTo_det hy (evals_S h1 (evals_K p _) (evals_K _ _))
+    subst he; exact Tree.noConfusion
+  | fork xu xw =>
+    unfold sigma_then_h_m at h1
+    simp only [triT] at h1
+    cases hc : selT (is_fork_m xu) (is_leaf_m (pair_fst_m xu)) (Tree.stem Tree.leaf) with
+    | leaf =>
+      rw [hc] at h1; simp only [selT] at h1
+      have hev : EvalsTo (Tree.fork (Tree.stem t_sigma_then_h) (Tree.fork Tree.leaf p)) (Tree.fork xu xw) _ :=
+        evals_S h1 (evals_K p _)
+          (evals_S (evals_K _ _)
+            (evals_S (evals_K _ _) (evals_stem _ _) (evals_S (evals_K _ _) (evals_stem _ _) (evals_stem _ _)))
+            (evals_stem _ _))
+      have he := evalsTo_det hy hev
+      subst he; exact Tree.noConfusion
+    | stem _ =>
+      rw [hc] at h1; simp only [selT] at h1
+      have he := evalsTo_det hy (evals_S h1 (evals_K p _) (evals_K _ _))
+      subst he; exact Tree.noConfusion
+    | fork _ _ =>
+      rw [hc] at h1; simp only [selT] at h1
+      have he := evalsTo_det hy (evals_S h1 (evals_K p _) (evals_K _ _))
+      subst he; exact Tree.noConfusion
+
 end DispCore

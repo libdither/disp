@@ -466,7 +466,7 @@ theorem Ops_pure_step_sound : SoundHandler Ops_pure_step_m := by
                     exact ⟨T, t, hRT, hRt, BLo_le (Nat.add_le_add_right (Nat.le_of_lt hlt) 1) T t hlo⟩
                   · rcases selT_cases h4a with ⟨hfk_st, h5a⟩ | ⟨_, hf⟩
                     · rcases selT_cases h5a with ⟨hfres, h6a⟩ | ⟨_, hf⟩
-                      · rcases selT_cases h6a with ⟨hcs, hbr0⟩ | ⟨_, hf⟩
+                      · rcases selT_cases h6a with ⟨hcs, hbr0⟩ | ⟨_, hsig⟩
                         · rcases selT_cases hbr0 with ⟨_, hbr⟩ | ⟨_, hf⟩
                           · obtain ⟨hbr1, hbr2⟩ := and_inv hbr
                             cases hst0 with
@@ -507,7 +507,100 @@ theorem Ops_pure_step_sound : SoundHandler Ops_pure_step_m := by
                                 obtain ⟨T, t, hRT, hRt, hlo⟩ := Ops_hyp_branch_sound hgo hE0 hIbr hbr2 M_T M_v hE0 hST hSv
                                 exact ⟨T, t, hRT, hRt, BLo_le (Nat.add_le_add_right (Nat.le_of_lt hlt) 1) T t hlo⟩
                           · exact Tree.noConfusion hf
-                        · exact Tree.noConfusion hf
+                        · rcases selT_cases hsig with ⟨hiw, hsig1⟩ | ⟨_, hf⟩
+                          · rcases selT_cases hsig1 with ⟨hfk_sd, hsig2⟩ | ⟨_, hf⟩
+                            · cases hst0 with
+                              | nil => exact Tree.noConfusion hfk_st
+                              | to _ _ => exact Tree.noConfusion (and_inv hfres).2
+                              | s _ _ _ => exact Tree.noConfusion (and_inv hfres).2
+                              | res hfn hst' =>
+                                simp only [pair_fst_m, pair_snd_m, triT] at hiw hfk_sd hsig2
+                                obtain ⟨hfk1, hfk2⟩ := and_inv hfk_sd
+                                obtain ⟨p_sd, rfl, hdp⟩ := Ty_wait_dat_sound hE0 hiw hfn
+                                obtain ⟨tfam, tvv, rfl, hfam, hvv⟩ := v_is_fork_sound hfk1 hdp
+                                obtain ⟨tv1, tv2, rfl, hv1, hv2⟩ := v_is_fork_sound hfk2 hvv
+                                obtain ⟨r, hr, hd'⟩ := reaches_evals_inv hreach
+                                rw [mDeliver_res] at hd'
+                                obtain ⟨y, hy, hd2⟩ := reaches_evals_inv hd'
+                                rcases selT_cases hsig2 with ⟨htl_nil, hbr1⟩ | ⟨_, hsig3⟩
+                                · have es := is_leaf_inv htl_nil; rw [es] at hst'; cases hst'
+                                  cases r with
+                                  | leaf =>
+                                    obtain ⟨f1, hf1, hf2⟩ := sigma_then_leaf_inv hy
+                                    have hE1 := learn_stuck_sound hE0 hq hw hr
+                                    have hrun : Reaches (Machine.run tfam tv1 [Frame.to tv2]) Tree.leaf :=
+                                      reaches_of_evalsTo tfam tv1 f1 [Frame.to tv2] Tree.leaf hf1
+                                        (by rw [mDeliver_to]; exact reaches_of_evalsTo f1 tv2 y [] Tree.leaf hf2 hd2)
+                                    have hIbr : InvSim ρ (Tree.fork N1 (Tree.fork (v_left_m (Ty_wait_dat_m env _))
+                                        (Tree.fork (v_left_m (v_right_m (Ty_wait_dat_m env _)))
+                                          (Tree.fork (Tree.fork Tree.leaf (v_right_m (v_right_m (Ty_wait_dat_m env _)))) Tree.leaf)))) :=
+                                      Or.inr ⟨_, DenMach.run hfam hv1 (DenStack.to hv2 DenStack.nil), hrun⟩
+                                    rw [es] at hbr1
+                                    obtain ⟨T, t, hRT, hRt, hlo⟩ := Ops_hyp_branch_sound hgo hE1 hIbr hbr1 M_T M_v hE1 hST hSv
+                                    exact ⟨T, t, hRT, hRt, BLo_le (Nat.add_le_add_right (Nat.le_of_lt hlt) 1) T t hlo⟩
+                                  | stem _ =>
+                                    have hne := sigma_then_nonleaf (fun e => Tree.noConfusion e) hy
+                                    simp only [mDeliver] at hd2
+                                    exact absurd (mAdvance_det hd2 (reaches_done _)).symm hne
+                                  | fork _ _ =>
+                                    have hne := sigma_then_nonleaf (fun e => Tree.noConfusion e) hy
+                                    simp only [mDeliver] at hd2
+                                    exact absurd (mAdvance_det hd2 (reaches_done _)).symm hne
+                                · rcases selT_cases hsig3 with ⟨hfk_tl, hsig4⟩ | ⟨_, hf⟩
+                                  · rcases selT_cases hsig4 with ⟨hfres2, hsig5⟩ | ⟨_, hf⟩
+                                    · rcases selT_cases hsig5 with ⟨hcs2, hsig6⟩ | ⟨_, hf⟩
+                                      · rcases selT_cases hsig6 with ⟨_, hbr⟩ | ⟨_, hf⟩
+                                        · obtain ⟨hbr1, hbr2⟩ := and_inv hbr
+                                          cases hst' with
+                                          | nil => exact Tree.noConfusion hfk_tl
+                                          | to _ _ => exact Tree.noConfusion (and_inv hfres2).2
+                                          | s _ _ _ => exact Tree.noConfusion (and_inv hfres2).2
+                                          | res hfn2 hst2 =>
+                                            simp only [pair_fst_m, pair_snd_m, triT] at hcs2 hbr1 hbr2
+                                            obtain ⟨bp2, hbp2⟩ := is_stem_inv hcs2
+                                            have hbp2_fk : ∃ tv2_br fv2_br, bp2 = Tree.fork tv2_br fv2_br := by
+                                              unfold decode_branch_fn_m at hbp2
+                                              rcases selT_cases hbp2 with ⟨_, h1⟩ | ⟨_, hf⟩
+                                              · rcases selT_cases h1 with ⟨_, h2⟩ | ⟨_, hf⟩
+                                                · injection h2 with h2; exact ⟨_, _, h2.symm⟩
+                                                · exact Tree.noConfusion hf
+                                              · exact Tree.noConfusion hf
+                                            obtain ⟨tv2_br, fv2_br, rfl⟩ := hbp2_fk
+                                            rw [hbp2] at hbr2; simp only [pair_fst_m, pair_snd_m, triT] at hbr2
+                                            obtain ⟨_, tel2, _, hdel2, _, hevF2⟩ := decode_branch_fn_sound hbp2 hfn2
+                                            cases r with
+                                            | leaf =>
+                                              obtain ⟨f1, hf1, hf2⟩ := sigma_then_leaf_inv hy
+                                              have hE1 := learn_stuck_sound hE0 hq hw hr
+                                              have hrun : Reaches (Machine.run tfam tv1 (Frame.to tv2 :: Frame.res _ :: _)) Tree.leaf :=
+                                                reaches_of_evalsTo tfam tv1 f1 _ Tree.leaf hf1
+                                                  (by rw [mDeliver_to]; exact reaches_of_evalsTo f1 tv2 y _ Tree.leaf hf2 hd2)
+                                              have hIbr : InvSim ρ _ :=
+                                                Or.inr ⟨_, DenMach.run hfam hv1 (DenStack.to hv2 (DenStack.res hfn2 hst2)), hrun⟩
+                                              obtain ⟨T, t, hRT, hRt, hlo⟩ := Ops_hyp_branch_sound hgo hE1 hIbr hbr1 M_T M_v hE1 hST hSv
+                                              exact ⟨T, t, hRT, hRt, BLo_le (Nat.add_le_add_right (Nat.le_of_lt hlt) 1) T t hlo⟩
+                                            | stem _ =>
+                                              have hne := sigma_then_nonleaf (fun e => Tree.noConfusion e) hy
+                                              rw [mDeliver_res] at hd2
+                                              obtain ⟨y2, hy2, hd3⟩ := reaches_evals_inv hd2
+                                              have ey2 := evalsTo_det hy2 (hevF2 y hne); subst ey2
+                                              have hIbr := inv_deliver hst2 hdel2 hd3
+                                              obtain ⟨T, t, hRT, hRt, hlo⟩ := Ops_hyp_branch_sound hgo hE0 hIbr hbr2 M_T M_v hE0 hST hSv
+                                              exact ⟨T, t, hRT, hRt, BLo_le (Nat.add_le_add_right (Nat.le_of_lt hlt) 1) T t hlo⟩
+                                            | fork _ _ =>
+                                              have hne := sigma_then_nonleaf (fun e => Tree.noConfusion e) hy
+                                              rw [mDeliver_res] at hd2
+                                              obtain ⟨y2, hy2, hd3⟩ := reaches_evals_inv hd2
+                                              have ey2 := evalsTo_det hy2 (hevF2 y hne); subst ey2
+                                              have hIbr := inv_deliver hst2 hdel2 hd3
+                                              obtain ⟨T, t, hRT, hRt, hlo⟩ := Ops_hyp_branch_sound hgo hE0 hIbr hbr2 M_T M_v hE0 hST hSv
+                                              exact ⟨T, t, hRT, hRt, BLo_le (Nat.add_le_add_right (Nat.le_of_lt hlt) 1) T t hlo⟩
+                                        · exact Tree.noConfusion hf
+                                      · exact Tree.noConfusion hf
+                                    · exact Tree.noConfusion hf
+                                  · exact Tree.noConfusion hf
+                            · exact Tree.noConfusion hf
+                          · exact Tree.noConfusion hf
                       · exact Tree.noConfusion hf
                     · exact Tree.noConfusion hf
             · exact Tree.noConfusion hf

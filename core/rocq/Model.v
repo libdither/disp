@@ -2063,3 +2063,48 @@ Qed.
 
 Lemma v_wf_den {rho : list Tree} {v : Tree} (h : v_wf_m (lenT rho) v = TLeaf) : exists t, Den rho v t.
 Proof. exact (wf_shape_den _ _ h). Qed.
+
+Lemma sigma_then_leaf_inv {tfam tv1 tv2 y : Tree}
+  (hy : EvalsTo (TFork (TStem t_sigma_then_h) (TFork TLeaf (TFork tfam (TFork tv1 tv2)))) TLeaf y) :
+  exists f1, EvalsTo tfam tv1 f1 /\ EvalsTo f1 tv2 y.
+Proof.
+  unfold EvalsTo, mStart in hy.
+  rewrite reaches_iff_step in hy. cbn [mStep] in hy.
+  destruct (reaches_evals_inv hy) as [h0 [hh0 hd1]].
+  rewrite (evalsTo_det _ _ _ _ hh0 (sigma_then_h_l1 TLeaf)) in hd1.
+  unfold sigma_then_h_m in hd1. cbn [triT mDeliver] in hd1.
+  rewrite reaches_iff_step in hd1. cbn [mStep] in hd1.
+  destruct (reaches_evals_inv hd1) as [g0 [hg0 hd3]].
+  rewrite (evalsTo_det _ _ _ _ hg0 (evals_stem _ _)) in hd3.
+  cbn [mDeliver] in hd3.
+  rewrite reaches_iff_step in hd3. cbn [mStep] in hd3.
+  destruct (reaches_evals_inv hd3) as [f1 [hf1 hd4]].
+  cbn [mDeliver] in hd4.
+  exists f1. split; assumption.
+Qed.
+
+Lemma sigma_then_nonleaf {p r y : Tree} (hr : r <> TLeaf)
+  (hy : EvalsTo (TFork (TStem t_sigma_then_h) (TFork TLeaf p)) r y) :
+  y <> TLeaf.
+Proof.
+  pose proof (sigma_then_h_l1 r) as h1.
+  destruct r as [| rc | xu xw].
+  - exfalso. exact (hr eq_refl).
+  - pose proof (evalsTo_det _ _ _ _ hy (evals_S h1 (evals_K p _) (evals_K _ _))) as ->.
+    discriminate.
+  - unfold sigma_then_h_m in h1. cbn [triT] in h1.
+    destruct (selT (is_fork_m xu) (is_leaf_m (pair_fst_m xu)) (TStem TLeaf)) eqn:hc; cbn [selT] in h1.
+    + assert (hev : exists a b, EvalsTo (TFork (TStem t_sigma_then_h) (TFork TLeaf p)) (TFork xu xw) (TFork a b)).
+      { eexists _, _.
+        exact (evals_S h1 (evals_K p _)
+          (evals_S (evals_K _ _)
+            (evals_S (evals_K _ _) (evals_stem _ _)
+              (evals_S (evals_K _ _) (evals_stem _ _) (evals_stem _ _)))
+            (evals_stem _ _))). }
+      destruct hev as [a [b hev]].
+      pose proof (evalsTo_det _ _ _ _ hy hev) as ->. discriminate.
+    + pose proof (evalsTo_det _ _ _ _ hy (evals_S h1 (evals_K p _) (evals_K _ _))) as ->.
+      discriminate.
+    + pose proof (evalsTo_det _ _ _ _ hy (evals_S h1 (evals_K p _) (evals_K _ _))) as ->.
+      discriminate.
+Qed.

@@ -237,7 +237,7 @@ RESERVED = set("fun at end in fix as do return match with open from then else if
 INLINE = set("""test triage select cond_t cond_f cond pair and or not wait omega fix succ cons
                 v_conc v_sym v_call Ops_mk_req eff_pure eff_op eff_val eff_op_val eff_op_k perform
                 Eq Sigma Pi Universe W Pair Fn Any Empty sup""".split())
-SKIP = set("tree_rec_h w_rec_h seal b_as_apply Sigma_h Bool Ty.v_fn eff_bind peel eff_map_op handle_prism".split())
+SKIP = set("tree_rec_h w_rec_h seal b_as_apply sigma_then_k Sigma_h Bool Ty.v_fn eff_bind peel eff_map_op handle_prism".split())
 CTORS = set("is_leaf is_stem is_fork pair_fst pair_snd".split())
 
 
