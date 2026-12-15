@@ -7,7 +7,7 @@
   `Pi`, `Universe`, `W`, only the last 3 performing floor effects) — and the master modular
   soundness contract (`B_SPEC`) over `KernelTree.t_check_eff`, `KernelTree.t_B`
   (`check_module_eff`), and the independently composable effect handlers (`h_pure`, `h_pi`,
-  `h_univ`, `h_ind`, `h_w`, `h_w_data` over `h_fail`).
+  `h_univ`, `h_ind`, `h_w`, `h_w_data`, `h_tree_rec`, `h_w_rec` over `h_fail`).
 *)
 
 From DispCore Require Import Tree KernelTree.
@@ -109,6 +109,8 @@ Inductive ValidStack : Tree -> Prop :=
   | VSUniv : forall h h', ValidStack h -> EvalsTo KernelTree.t_h_univ h h' -> ValidStack h'
   | VSInd  : forall h h', ValidStack h -> EvalsTo KernelTree.t_h_ind  h h' -> ValidStack h'
   | VSW    : forall h h', ValidStack h -> EvalsTo KernelTree.t_h_w    h h' -> ValidStack h'
+  | VSTreeRec : forall h h', ValidStack h -> EvalsTo KernelTree.t_h_tree_rec h h' -> ValidStack h'
+  | VSWRec : forall h h', ValidStack h -> EvalsTo KernelTree.t_h_w_rec h h' -> ValidStack h'
   | VSWData : forall h h', ValidStack h -> EvalsTo KernelTree.t_h_w_data h h' -> ValidStack h'.
 
 (* ================================================================ *)
@@ -129,8 +131,10 @@ Module Type B_SPEC.
     ValidStack KernelTree.t_H_PURE /\
     ValidStack KernelTree.t_H_BASE /\
     ValidStack KernelTree.t_H_IND /\
+    ValidStack KernelTree.t_H_DATA /\
     ValidStack KernelTree.t_H_ELIM /\
     ValidStack KernelTree.t_H_FULL /\
+    ValidStack KernelTree.t_H_HYBRID /\
     (forall row h, EvalsTo KernelTree.t_stack_of_row row h -> ValidStack h).
 
   Parameter check_eff_sound :
@@ -175,8 +179,11 @@ Module Type B_SPEC.
     StackLe KernelTree.t_H_PURE KernelTree.t_H_BASE /\
     StackLe KernelTree.t_H_BASE KernelTree.t_H_IND /\
     StackLe KernelTree.t_H_IND KernelTree.t_H_FULL /\
-    StackLe KernelTree.t_H_BASE KernelTree.t_H_ELIM /\
-    StackLe KernelTree.t_H_ELIM KernelTree.t_H_FULL.
+    StackLe KernelTree.t_H_BASE KernelTree.t_H_DATA /\
+    StackLe KernelTree.t_H_DATA KernelTree.t_H_ELIM /\
+    StackLe KernelTree.t_H_DATA KernelTree.t_H_FULL /\
+    StackLe KernelTree.t_H_FULL KernelTree.t_H_HYBRID /\
+    StackLe KernelTree.t_H_ELIM KernelTree.t_H_HYBRID.
 
   Parameter check_module_eff_sound :
     forall h entries proofs,

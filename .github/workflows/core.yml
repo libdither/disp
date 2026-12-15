@@ -35,15 +35,36 @@ jobs:
         run: ./core/verify_ext.sh --export
       - name: Run core runtime and soundness tests
         run: ./core/verify.sh --test
+      - name: Export the flat specialization for both proof checkers
+        run: |
+          mkdir flat
+          ./core/flat.sh cp --parents core/lean/Kernel{Tree,Lift}.lean core/rocq/Kernel{Tree,Lift}.v "$PWD/flat/"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flat
+          path: flat/core/
       - name: Run power-hierarchy extension tests
         run: ./core/verify_ext.sh --test
 
   core-lean:
     name: Core Lean 4 Verification
+    needs: core-export-test
+    strategy:
+      matrix:
+        store: [buckets, flat]
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        if: matrix.store == 'flat'
+        with:
+          name: flat
+          path: core
+      - name: Check the flat store replaced the default
+        if: matrix.store == 'flat'
+        run: |
+          grep -Fq 'def t_empty_env : Tree := (Tree.fork t_false t_true)' core/lean/KernelTree.lean
       - uses: actions/cache@v4
         with:
           path: ~/.elan
@@ -58,18 +79,32 @@ jobs:
       - name: Compile Lean 4 core proofs, zero sorry and zero custom axioms
         run: ./core/verify.sh --lean --strict
       - name: Compile Lean 4 extension proofs, zero sorry and zero custom axioms
+        if: matrix.store == 'buckets'
         run: ./core/verify_ext.sh --lean --strict
 
   core-rocq:
     name: Core Rocq 9 Verification
+    needs: core-export-test
+    strategy:
+      matrix:
+        store: [buckets, flat]
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        if: matrix.store == 'flat'
+        with:
+          name: flat
+          path: core
+      - name: Check the flat store replaced the default
+        if: matrix.store == 'flat'
+        run: |
+          grep -Fq 'Definition t_empty_env : Tree := (TFork t_false t_true).' core/rocq/KernelTree.v
       - name: Compile Rocq 9 core & extension proofs, zero Admitted and zero axioms
         run: |
-          docker run --rm -v "$PWD:/work:ro" -w /work rocq/rocq-prover:9.1 \
-            bash -lc 'eval "$(opam env)" && ./core/verify.sh --rocq --strict && ./core/verify_ext.sh --rocq --strict'
+          docker run --rm -e STORE=${{ matrix.store }} -v "$PWD:/work:ro" -w /work rocq/rocq-prover:9.1 \
+            bash -lc 'eval "$(opam env)" && ./core/verify.sh --rocq --strict && { [ "$STORE" = flat ] || ./core/verify_ext.sh --rocq --strict; }'
 
   core-check:
     name: Core Verification Summary

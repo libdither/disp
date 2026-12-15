@@ -22,7 +22,7 @@
 // Every extension type former uses `seal(Univ_h, pair(t(ty_tag), dat))`, provably
 // disjoint from `IsPredShape`, `Eq`/`Sigma`/`Pi`/`W`, and `Universe(k)` for all `k`.
 // Every extension op uses `pair(t(op_tag), dat)`, provably disjoint from `ProofOp`'s
-// Nat tags `0..15`. Local step counts bound machine evaluation within each operation.
+// Nat tags `0..17`. Local step counts bound machine evaluation within each operation.
 
 open use raw "primitives.disp"
 open use raw "../lib/enum.disp"

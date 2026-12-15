@@ -2,6 +2,7 @@ open use "../surface.disp"
 open use raw "state.disp"
 open use raw "frontend.disp"
 open use raw "loader.disp"
+open use raw "../guards.disp"
 
 let verify := {settings, batch} =>
 	cli_verify_batch(batch, mk_front_state([settings])).fst
@@ -70,3 +71,13 @@ let elim_settings := configured(cons(pair("seed_handler_stack", H_ELIM), elab_se
 let elim_cert := cli_verify_batch(ok, mk_front_state([elim_settings])).snd
 test elim_cert.fst = ROW_ELIM
 test check_mod(elim_cert) = true
+
+// Only a standalone request with no settings field uses the historical default.
+let eq_guard := fn_equiv_guard(Nat)(t({n} => n))
+let proposal := t({ new := {n} => n; proof := {_n} => qed })
+let guarded := {settings} => eq_guard({ value := proposal; guard := t; settings := settings }).fst
+test eq_guard({ value := proposal; guard := t }).fst = "Ok"
+test guarded(t(elab_settings)) = "Ok"
+test guarded(t) = "Err"
+test guarded(t(forged_stack)) = "Err"
+test guarded(t([pair("seed_handler_stack", H_PURE)])) = "Err"

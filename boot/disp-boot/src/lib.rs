@@ -911,9 +911,40 @@ mod tests {
         let got = sha256::merkle_hash_tree(&mut a, m.get_export("check_module_eff").unwrap());
         assert_eq!(
             got,
-            "141dacbc54593bddccde676b1739e94b54d2a43574ed1ef673122efb547cb711",
+            "72d59d5dea5e359274d9247c69d818de4e800b610446c1a2a3d5e8a27c97b8da",
             "stage0 compiled core/kernel.disp:check_module_eff must match core/kernel.lock.json bit-for-bit"
         );
+    }
+
+    // Compare equal judgments under both profiles. Recheck every certificate before
+    // reporting the cold evaluator work and the size of the shared proof DAG.
+    #[test]
+    fn recursor_profiles() {
+        use arena::Node::{Fork, Stem};
+        let mut a = arena::Arena::new();
+        let path = repo_root().join("lib/theories/recursor_cases.disp");
+        let m = stage0::Stage0Compiler::default().compile_file(&mut a, &path, false, vec![]).unwrap();
+        let mut cases = m.get_export("comparisons").unwrap();
+        let measure = |a: &mut arena::Arena, case| {
+            a.memo = memo::Memo::new();
+            let mut budget = 100_000_000;
+            let start = a.interactions;
+            let result = a.reduce(m.get_export("search_case").unwrap(), case, &mut budget).unwrap();
+            let Stem(proofs) = a.node(result) else { panic!("proof search failed") };
+            let words = pack_trees_dag_fast(a, &[proofs]).2;
+            let steps = a.interactions - start;
+            let replay = a.reduce(m.get_export("replay_case").unwrap(), case, &mut budget).unwrap();
+            assert_eq!(a.reduce(replay, proofs, &mut budget).unwrap(), arena::LEAF_ID);
+            (steps, words)
+        };
+        for name in ["add", "mul", "append", "ack", "w_to_nat", "lookup"] {
+            let Fork(pair, tail) = a.node(cases) else { panic!("missing {name}") };
+            let Fork(elim, fix) = a.node(pair) else { panic!("missing comparison") };
+            eprintln!("{name} elim {:?} fix {:?}", measure(&mut a, elim), measure(&mut a, fix));
+            cases = tail;
+        }
+        assert_eq!(cases, arena::LEAF_ID);
+        eprintln!("swap {:?}", measure(&mut a, m.get_export("swap_case").unwrap()));
     }
 
     #[test]
@@ -923,7 +954,7 @@ mod tests {
         let m = compiler.compile_file(&mut a, &repo_root().join("core/kernel.disp"), false, vec![]).unwrap();
         let check = m.get_export("check_mod").unwrap();
         assert_eq!(sha256::merkle_hash_tree(&mut a, check),
-            "43bf2720833965f9e3ee48b44bb29e8ffb7873f374f2ffd6461724791d714e19");
+            "4b4670881cf731d356ee377d71a3a6f95db62b92e6c87065743a10ce460981e5");
         let nil = arena::LEAF_ID;
         let empty = a.fork(nil, nil);
         let body = a.fork(nil, empty);

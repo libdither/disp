@@ -1,0 +1,19 @@
+// Both rewrite guards and the batch checker use the importing module's row.
+raw open use "../../core/kernel.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../raw_util.disp"
+
+raw pinned_row := {stack} =>
+	if (stack == H_FULL) { t(ROW_FULL) }
+	else if (stack == H_IND) { t(ROW_IND) }
+	else if (stack == H_ELIM) { t(ROW_ELIM) }
+	else if (stack == H_HYBRID) { t(ROW_HYBRID) }
+	else if (stack == H_DATA) { t(ROW_DATA) }
+	else if (stack == H_BASE) { t(ROW_BASE) }
+	else if (stack == H_PURE) { t(ROW_PURE) }
+	else { t }
+
+raw configured_row := {settings} =>
+	if let Stem(row) = raw_assoc_lookup(settings, "seed_row") { t(row) }
+	else if let Stem(stack) = raw_assoc_lookup(settings, "seed_handler_stack") { pinned_row(stack) }
+	else { t }

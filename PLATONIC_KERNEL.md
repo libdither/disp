@@ -1,6 +1,6 @@
 # The reference kernel and checked imports
 
-Candidate C+ separates the proof interpreter from search and module loading. The executable specification is in
+The kernel separates the proof interpreter from search and module loading. The executable specification is in
 [the symbolic machine](core/sym_machine.disp) and [the checker](core/kernel.disp).
 The lockfile pins both `check_module_eff` and `check_mod`. The former remains the
 entry point for standalone handler stacks and the root of the provenance chain.
@@ -30,14 +30,60 @@ unused projection makes a divergent application a value.
 
 ## 2. Context and assumptions
 
-The reference checker and proof search share six fields. The contradiction flag
-is separate from the five newest-first lists for substitutions, memoized calls,
-predicate applications, equalities and structural facts. The lists contain the
-original tagged facts. The same semantics applies to each list in the Lean and
-Rocq models. There is one checker and one representation to audit.
+The symbolic machine and checker accept a `raw given Store`. Its first
+component is the empty environment. The second supplies the `Env` record
+operations at elaboration. [The default](core/store_buckets.disp) gives
+substitutions, memoized calls, predicates, comparisons and handler facts
+separate newest-first lists. [The flat store](core/store_flat.disp) makes
+all five views aliases of one list. Both carry a separate contradiction flag.
+
+A tag's home view is selected at the call site. For example, `Env.push_fact`
+prepends to the view read by `env.facts`. Readers check the tag as they scan,
+so projecting a view requires no copying. `env_lookup_tagged` returns the
+newest value for a key. `env_has_pair` can still find an older signature.
+`env_w_desc` reads descent and recursion facts in a single ordered view.
+The first matching recursion guard stops it from reusing an older descent.
+A separate `ENV_OPAQUE` marker in the comparison view blocks splitting
+a symbol. The symbolic machine need not inspect handler facts for opacity.
+
+[Lean](core/lean/Store.lean) and [Rocq](core/rocq/Store.v) define
+`SoundStore` by its initial state, flag and update equations, including
+which views alias. For any such store, `StoreSat` requires every view to
+satisfy the same fact invariant. Insertion preserves all views, including
+the semantic index change at W descent. The invariant survives adding
+fresh variables and lowering the index. A pruned state cannot satisfy it.
+
+The empty, hit and frame laws apply to a tag or an ordered family of tags.
+For a common history of pushes, both stores give the same filtered log
+when the selected tags share a home view. `store_observations` consequently
+proves agreement on the contradiction flag, newest-value lookup, exact
+membership, head and deep substitution, and W ancestry. It also proves
+the same memo lookup result when both scans use the same context for
+comparing symbolic arguments. Filtering preserves the order of child
+edges and recursion barriers. [Disp tests](core/store.test.disp) check the
+bucket equations on symbolic arguments and exercise shadowing and W guards.
+[Flat-store tests](core/store_flat.test.disp) check the aliases. The same
+fold certificate also replays against both specializations. The log theorem
+assumes consistent routing. Equality of all checker verdicts across stores
+remains open.
+
+`SoundStore` exposes five ordered list views. The checker scans them
+directly. A trie could implement these projections, but using its indexed
+lookups would require generalizing the reader interface and its proofs.
+They must preserve shadowed signatures and W barriers as well as the latest
+value.
+
+Both builds recheck the same soundness proofs against their own exported
+checker. Definitional equality connects the compiled projections and
+updates to the selected store. Run [core/flat.sh](core/flat.sh) with
+`DISP_NATIVE` set to the current native compiler for the second proof build.
+The optional extension proofs use the default layout. Delegating to
+the core strips extension tags from the facts view. This relies on the
+opacity marker living in a separate view.
 
 | Facts | Meaning |
 | --- | --- |
+| Opaque | Symbol barred from splitting |
 | Pruned | Contradiction closes this branch |
 | Subst | Refinement of a symbolic atom |
 | Eq, Neq | Outcomes of equality splits |
@@ -63,9 +109,22 @@ has its own proof about the fact it adds.
 `assume_layers_eq` checks by reduction that the composed model computes
 the same function as the flat case split exported by Disp. This keeps the
 proofs independent without allocating a chain of callbacks at runtime.
-The fact tags and storage remain shared. A row selects which proof operations
-may use those facts. The extension checker passes an already resolved type
-to the same dispatcher. Its proof shows that core rules leave extension
+
+`store_partition` lets two groups of rules prove their fact invariants
+separately. Their tag sets must cover the log. Both groups use the same
+meaning for shared tags and must retain W descent, which changes the
+semantic index for older facts. The proof projects a valid log onto each
+group and joins the two projections by lowering their indices to the
+smaller bound at each shared step. The contradiction flag is checked once.
+This works within the shared vocabulary of facts. Adding a new kind of
+fact still requires defining its semantics.
+
+A row controls operations. For example, a tree fold can prove a function
+type using just the tree operation. Any subproof using ordinary function
+introduction must also declare `Cap.Pi`. Each handler proves soundness for
+any sound continuation. The dispatcher uses the first matching handler.
+The extension checker passes an already resolved type to the same
+dispatcher. Its proof shows that core rules leave extension
 facts alone.
 
 `PiOp.App` carries the selected domain and family. The checker resolves the
@@ -96,7 +155,7 @@ contains the complete dependency certificate and a list of zero-based entry
 indices. The native loader constructs the entries and edges. Only proof proposals come
 from the synthesizer or an explicit proof script.
 
-1. Validate the row against Pi, Univ, Ind, W and WData. A dependency needs
+1. Validate the row against Pi, Univ, Ind, W, WData, TreeRec and WRec. A dependency needs
    a subset of the importing row. W includes WData in either order.
 2. Recursively check the dependency with the same root state on every path.
    Currying the state first makes `mod_walk(t)` identical to `check_mod`.
@@ -108,8 +167,12 @@ from the synthesizer or an explicit proof script.
    makes a fact available to later entries. Filled givens precede the other
    obligations. Private annotations keep their declaration order. Guards
    retain ownership of rebindings. A rewrite guard receives selected edges and
-   earlier private annotations. It rechecks them with the proposed proof through
-   `check_mod`. A standalone function guard can establish both signatures itself.
+   earlier private annotations. It checks these and the proposal via `check_mod`
+   using the [row in scope](lib/frontend/rows.disp) at the rewrite. The loader
+   checks the whole module with its final settings. Later settings cannot
+   retroactively approve a rewrite. Without module settings a guard uses
+   `ROW_PURE`. An unrecognized stack is rejected. Standalone requests that
+   omit the settings field keep the legacy `ROW_FULL` default.
 
 [The frontend](lib/frontend/module.disp) records each checked field under
 its resolved name and value. Its reference holds the module certificate, the
@@ -124,6 +187,14 @@ keys each artifact by path, raw mode and fills. Opens, re-exports and
 qualified projections reuse the references. A raw load publishes no evidence.
 Checked and raw loads of `Nat.le`, `Nat.add` and `Nat.mul` now produce the same
 trees. Only explicit ascriptions produce cuts.
+
+The symbolic machine loads its store twice. Bootstrap sees the raw constructor,
+getters and updaters. An ordinary import also gets the record type and checks
+the declared store and `empty_env` types. A flat alias copies the corresponding
+field's signature. Both store tests compare raw and checked values and apply
+the checked `Env` predicate to states built by raw code. This does not type
+every helper. A single colon requests a proof. A double colon supplies
+elaboration metadata only. Raw-only dependencies remain unchecked.
 
 A cut checks its premise in the current context, so it can use earlier lemmas.
 A closed ascription gets the initial case-split depth for its own proof.
@@ -142,32 +213,63 @@ They erase extension assumptions with `strip_ext_env` before core delegation.
 A classical witness cannot be imported as a core fact by claiming a stronger
 row or by placing a foreign operation in a core proof.
 
-### Recursion through ordinary functions
+### Recursion profiles
 
-`H_ELIM` combines the base stack with `Cap.WData`. It accepts formation,
-constructors and already typed W-trees. It rejects raw induction, W unpacking
-and recursive calls that depend on descent facts. Full W and data-only W
-share a single step function and evaluate a goal once.
+| Row | Operations available above the base | Typical use |
+| --- | --- | --- |
+| `ROW_DATA` | W formation, variables and constructors | A client taking a fold as an argument |
+| `ROW_ELIM` | W data, `TreeRecOp.Check`, `WRecOp.Check` | Programs written as folds |
+| `ROW_FIX` (alias of `ROW_FULL`) | Structural, lexicographic and W induction | Existing recursive programs |
+| `ROW_HYBRID` | Both sets | Interoperation and equivalence proofs |
 
-[The library](lib/theories/elim.disp) supplies two ordinary programs.
-`TreeRec(P)` gives each branch delayed results for its children, so a
-branch can skip either one. `WRec(A, B, P)` gives the step a function from
-child positions to results. Both specialize to the supplied result family
-`P`, which can depend on the input.
+The [sealed recursors](core/kernel.disp) are ordinary executable trees.
+The checker recognizes their heads. Each new effect has one operation.
+Neither rule pushes recursion guards or ancestry facts.
 
-[The executable example](lib/theories/elim.test.disp) checks three pieces.
+For example, addition recurses on the right child of a successor. The
+leaf returns the other operand. The stem case is impossible for naturals.
 
-1. Prove the desired recursor signature using tree induction or W induction.
-2. Check a client under `ROW_ELIM` with the recursor as a function argument.
-   Its proof uses ordinary function application, with no recursion guards.
-3. In a module with both capabilities, import the two checked signatures
-   and apply the client to the recursor. Removing either signature makes
-   replay of the example fail.
+```disp
+let add := tree_rec({m} => m, t, {_l, r, _il, ir, m} => succ(ir(pair(r, t), m)))
+test add(3, 2) = 5
+```
 
-Both proof systems establish `H_BASE ⊆ H_ELIM ⊆ H_FULL`. Here inclusion
-means the same proof tree succeeds under the larger stack. The plain tree
-client can use `ROW_BASE` and link under `ROW_IND`. The W example uses
-`ROW_ELIM` and links under `ROW_FULL`.
+`TreeRecOp.Check` branches on the input shape. It assumes the input type
+before refining the parent so ordinary predicate inversion can establish
+that the right child is a natural. It checks the actual application in
+each branch. Each delayed child call has a local function signature. To
+force `ir` the caller must give a child in the domain and evidence that
+it equals `r`. This is why a proof cannot ask for the result on an
+unrelated tree. Unused children stay unevaluated. The checker and search
+both reject a case split when the parent carries an opacity marker, including
+an abstract argument, a universe or a function.
+
+`WRecOp.Check` turns the entire step into one dependent function goal.
+First introduce the shape, then the child function, then a function from
+positions to results for those children. For W naturals, splitting the
+Boolean shape before introducing children reduces the position type to
+`Empty` or `Unit`. The [Lean](core/lean/Recursors.lean) and
+[Rocq](core/rocq/Recursors.v) proofs use induction on semantic W membership.
+The lifter derives the step equation from the compiled combinator. W data
+rules remain shared with direct W induction.
+
+[The checked examples](lib/theories/recursors.test.disp) exercise both rules,
+including Ackermann as nested folds. [The refinement test](lib/search/refine.test.disp)
+checks the fold, direct addition and their pointwise equality as one module
+before using `View.of_path` to select direct addition. A second dependent
+fold proves that both W workers return the same natural. Both proof
+systems prove inclusion of the base stack in the data stack, the data
+stack in each recursion profile and both profiles in the hybrid stack. Search can use verified
+signatures of sealed calls on symbolic arguments, just as it can for a fixpoint.
+The equality proof itself uses tree recursion.
+
+The [earlier library technique](lib/theories/elim.disp) remains available.
+Its input-first folds take their branches as arguments and require a separate
+induction proof for each motive. [Those clients](lib/theories/elim.test.disp)
+use `ROW_BASE` or `ROW_DATA` and link under `ROW_IND` or `ROW_FULL`.
+A former data-only `ROW_ELIM` dependency should use `ROW_DATA` to remain
+importable by `ROW_FULL`. A dependency using the new operations needs a
+consumer that declares them.
 
 [Lean](core/lean/Proofs.lean) and [Rocq](core/rocq/Proofs.v) also prove
 three properties of the exported trees. The import and handler proofs
@@ -190,9 +292,6 @@ cover the fixed stack and the module dispatcher for every `ElimRow`.
 over W data in either row order and reject a W tag with a payload.
 Hand-built handlers that share a prism take the first match.
 
-The linked program still relies on induction to justify the implementation.
-No new primitive or exemption from dependency checking is needed.
-
 ## 4. Verification boundary
 
 The [Lean proofs](core/lean/Proofs.lean) and [Rocq proofs](core/rocq/Proofs.v)
@@ -204,26 +303,128 @@ context. The directional lower-to-upper semantic bridge thus needs no
 runtime height argument. Check the generated lifts and the assumption
 reports with `./core/verify.sh --strict` and `./core/verify_ext.sh --strict`.
 
-An earlier prototype used a flat list with a separate indexed interpreter.
-On the previous evaluator the projection law alone took 544,383,663 cold-equivalent steps and
-123,830,263 live nodes. Its soundness wrapper still replayed the parent
-checker. Moving the buckets into the verified interpreter removes this second
-checker, the projection proof and the redundant replay. The native evaluator,
-arena and compiler remain outside the formal proof.
+The native evaluator, arena and compiler remain outside the formal proof.
 
-## 5. Costs
+## 5. Costs and choice of default
 
-Physical lines, including comments and blank lines, from `wc -l` on the four
-reference sources. These counts exclude proof scripts, search and the loader.
+Keep the bucket layout and direct induction as the default. Every example
+below needed fewer search steps with direct induction, including W naturals.
+Removing W induction would also remove unpacking and guarded calls from
+existing certificates. A fold can avoid that state when the program is
+written as a fold. A program with general lexicographic calls still needs
+a different implementation or an equality proof.
 
-| Source | Before checked imports | Checked imports | With eliminators |
-| --- | ---: | ---: | ---: |
-| primitives.disp | 79 | 79 | 79 |
-| eff.disp | 175 | 175 | 175 |
-| sym_machine.disp | 483 | 482 | 482 |
-| kernel.disp | 493 | 569 | 579 |
-| **Total** | **1,230** | **1,305** | **1,315** |
-| Optional power_kernels.disp | 608 | 600 | 600 |
+### Size and proofs
+
+The shared verifier comprises 1,446 source lines across primitives, effects,
+the bucket layout, symbolic machine and kernel, including comments. The
+recursor-specific operations occupy 57 lines from `Ops.tree_ih` through
+`Ops.w_rec_step`. The direct induction step and W step together occupy 102
+lines, including W data shared with the eliminator profile. Choosing a row
+leaves the module checker capable of checking the other profiles.
+
+| Exported stack | Distinct reachable tree nodes |
+| --- | ---: |
+| `H_BASE` | 9,544 |
+| `H_DATA` | 12,281 |
+| `H_ELIM` | 13,559 |
+| `H_FIX` | 13,576 |
+| `H_HYBRID` | 14,853 |
+
+These counts follow children from each exported stack root and count a
+structural hash once. The whole kernel export grew from 15,784 to 17,334
+nodes. The native compiler grew from 6,540,802 to 6,554,124 bytes. Stage
+two and three matched exactly.
+
+The dedicated recursor lemmas occupy 159 Lean and 142 Rocq lines. Compiling
+these files took 1.81 and 2.34 seconds respectively on one shared Linux
+host. The shared handler proofs in `Sound` took 33.52 and 11.37 seconds.
+These are individual compilation times with imports already built. Both
+profiles share the semantic model and the generated proof modules.
+
+### Search and replay
+
+Run `cargo test --release --locked --manifest-path boot/disp-boot/Cargo.toml recursor_profiles -- --nocapture`.
+Each [case](lib/theories/recursor_cases.disp) starts with fresh evaluator
+memoization. Steps count stage-zero evaluator interactions through search
+and forcing the proof. Words count the packed proof DAG in 64-bit words,
+including its local evaluation allowances. Each proof must replay successfully.
+
+| Program | Fold steps | Direct steps | Fold words | Direct words |
+| --- | ---: | ---: | ---: | ---: |
+| Addition | 976,207 | 266,841 | 2,561 | 2,201 |
+| Multiplication | 2,385,984 | 545,453 | 2,683 | 2,402 |
+| List append | 1,216,167 | 467,733 | 2,696 | 2,509 |
+| Ackermann | 2,630,145 | 834,679 | 2,677 | 2,261 |
+| W natural to natural | 824,457 | 234,286 | 2,156 | 2,201 |
+| Binary tree lookup | 1,773,444 | 614,415 | 2,701 | 2,311 |
+
+The hybrid module for both additions and their equality took 8,837,553
+steps and 3,121 words. The refinement test also checks structural identity of the selected
+worker with the direct worker. Their native computation is the same,
+so the direct timing covers both. It excludes view construction.
+
+Run `bin/disp-native run --raw bench/recursors.disp -- elim` and repeat
+with `fix`. The harness times the same six computations, including result
+checks and one print, with a monotonic clock inside each fresh process.
+The workload includes 512 lookups along 64-node paths. In five alternating
+runs, elapsed times were 1.99–3.35 seconds for folds (median 2.70) and
+0.43–1.16 seconds for direct calls (median 0.45). These are aggregate
+measurements on a shared machine. The test checks outputs and has no
+timing threshold.
+
+### Cold native imports
+
+[The driver](scripts/bench-kernel.py) runs the same 112 tests from
+[the original bucket kernel](https://github.com/libdither/disp/commit/755df831a10eb33db65b047c06acb412911f547b)
+using `--cases` and three checked imports in fresh processes. Use the
+compiler built for each source tree. Both the compiler and the loaded
+library must use the same store. The native loader checks the pinned
+kernel, so start the flat compiler from the Rust bootstrapper.
+
+With `FLAT` set to an absolute output path and `CASES` pointing to the
+original test file, run
+`./core/flat.sh "$PWD/boot/disp-boot/target/release/disp-boot" bootstrap -o "$FLAT"`,
+then `chmod +x "$FLAT"` and
+`./core/flat.sh python "$PWD/scripts/bench-kernel.py" "$FLAT" --cases "$CASES"`.
+
+Each cell gives median CPU seconds and peak resident MiB on Linux. The
+machine was shared. The arithmetic, x86 and I/O cases load `lib/nat.opt.disp`,
+`lib/x86/verify_laws.disp` and `lib/io.disp`.
+
+| Workload | Original buckets | Merged base | New buckets | Flat |
+| --- | ---: | ---: | ---: | ---: |
+| Common core | 2.63 / 105 | 2.57 / 104 | 3.05 / 115 | 3.17 / 117 |
+| Arithmetic | 21.57 / 175 | 30.52 / 242 | 19.25 / 202 | 48.40 / 332 |
+| x86 laws | 48.07 / 436 | 42.71 / 437 | 45.15 / 471 | 66.07 / 609 |
+| I/O | 49.90 / 279 | 45.02 / 279 | 46.35 / 282 | 124.36 / 550 |
+
+To isolate specialization, I applied just the bucket record and the
+`given Store` plumbing to the original kernel. All 204 exported definition
+hashes matched the original, including the checker. The complete change
+adds capabilities, opacity checks and search rules. The common core cost
+rose by 0.42 CPU seconds and 10 MiB over the original. The flat version
+scans unrelated facts in each view, most visibly on I/O. These four-way measurements
+precede the guard and search corrections.
+
+After the final guard, search and checked import changes, I repeated
+the paired comparison three times. Each column uses the compiler and
+library from the corresponding revision.
+
+| Workload | Original buckets | Final buckets |
+| --- | ---: | ---: |
+| Common core | 2.94 / 104 | 3.24 / 115 |
+| Arithmetic | 20.74 / 198 | 23.04 / 216 |
+| x86 laws | 47.05 / 436 | 44.90 / 472 |
+| I/O | 46.32 / 238 | 57.67 / 249 |
+
+To measure the cost of loading the core, I kept the same five imports
+and replaced the 112 tests with `test t = t`. The median of three runs
+rose from 1.51 / 88 to 2.08 / 99. The extra time and memory are visible
+even without the individual proof cases. These timings include startup,
+loading and elaboration. They do not isolate the cost of a single rule.
+
+### Native compilation and reuse
 
 The native bootstrap builds a standalone compiler with
 `./scripts/bootstrap.sh --verify-fixpoint`. The Rust bootstrapper emits Stage 1.
@@ -260,47 +461,6 @@ the search result before replay. It passes the certificate through an IO
 continuation so the collector can reclaim search temporaries. A second
 boundary after replay releases checker temporaries. Standalone callers and
 the IO loader use the same verifier and diagnostic path.
-
-### Checked import measurements before the eliminator changes
-
-Each timing below starts a fresh native process and includes startup.
-Both revisions ran the same 86 core cases, adapted to the checker arity
-of each revision, and three one-line checked imports through
-`bin/disp-native test`. Peak resident memory covers the entire child process.
-The native runner has no equivalent of the retired evaluator's `cold_equiv`.
-Its optional ELF profile measures live arena nodes at collection boundaries.
-A run without a collection has no live sample.
-
-The baseline is [main at the merge base](https://github.com/libdither/disp/commit/4e1c06b993cb3bec3fc7ab8d6d3eaadf97d04db9).
-Each cell is the median of three cold runs. Each workload started both revisions
-together, with the four pairs running in parallel after the test suites had
-finished. The checked imports load `lib/nat.opt.disp`, `lib/x86/verify_laws.disp`
-and `lib/io.disp`.
-
-| Workload | Main seconds | Main peak MiB | This branch seconds | This branch peak MiB |
-| --- | ---: | ---: | ---: | ---: |
-| Common core tests | 1.52 | 99.4 | 1.52 | 99.6 |
-| Arithmetic rewrites | 11.29 | 193.0 | 12.14 | 174.1 |
-| x86 verification laws | 29.64 | 694.4 | 29.24 | 434.6 |
-| IO library | 19.67 | 275.2 | 31.99 | 242.9 |
-
-Before the runtime and loader changes, arithmetic took 28.74 seconds and
-538.1 MiB on this branch. IO took 56.99 seconds and 660.8 MiB. Compared
-with main, core time is flat, x86 uses 37% less peak memory and arithmetic
-takes 7.5% longer. IO still takes 63% longer. In a traced build the loader
-and guards used the same checker tree, but some later calls for the same
-dependency had a different argument handle. The table only reuses exact
-live keys. A miss runs the checker again.
-
-A separate run with `DISP_ELF_PROFILE=1` measured the largest live set
-after collection. Core ran without a collection. These samples exclude
-temporary nodes between IO boundaries, which contribute to peak RSS.
-
-| Workload | Main collections | Main live nodes | Branch collections | Branch live nodes |
-| --- | ---: | ---: | ---: | ---: |
-| Arithmetic rewrites | 3 | 530,996 | 3 | 542,337 |
-| x86 verification laws | 2 | 619,360 | 3 | 624,060 |
-| IO library | 4 | 655,733 | 7 | 641,818 |
 
 ## 6. Regression coverage
 

@@ -242,8 +242,13 @@ theorem strip_list_sat {ρ N env} (h : ListSat ρ N env) : ListSat ρ N (strip_e
   | cons_wsub hnk hc hp hb hs _ ih => exact .cons_wsub hnk hc hp hb hs ih
 
 theorem strip_sat {ρ N env} (h : EnvSat ρ N env) : EnvSat ρ N (strip_ext_env_m env) := by
-  obtain ⟨s, m, p, e, f, rfl⟩ := h.is_rec
-  exact ⟨⟨s, m, p, e, strip_ext_list_m f, rfl⟩, h.subst, h.memo, h.pred, h.eqs, strip_list_sat h.facts⟩
+  refine ⟨h.clear, fun i => ?_⟩
+  cases i
+  · exact h.lists .subst
+  · exact h.lists .memo
+  · exact h.lists .pred
+  · exact h.lists .eqs
+  · exact strip_list_sat (h.lists .facts)
 
 theorem H_FULL_m_sound : SoundHandler H_FULL_m :=
   dispatch_h_sound Ops_pure_step_sound
@@ -523,7 +528,7 @@ theorem assumeCore_extTy_noop {ρ N env tv u tag dat}
     refine selT_ind (P := fun x => x = env) (fun _ => ?_) (fun _ => rfl)
     refine selT_ind (P := fun x => x = env) (fun hu => ?_) (fun _ => rfl)
     obtain ⟨kv, hkv⟩ := is_stem_inv hu
-    obtain ⟨l, hls, htag, hkey, _⟩ := lookup_tagged_sat hE.facts hkv
+    obtain ⟨l, hls, htag, hkey, _⟩ := lookup_tagged_sat (hE.lists .facts) hkv
     obtain ⟨k0, T0, k, rl, hk0, ⟨P0, hP0⟩⟩ := layer_inv7 hls htag
     rw [rl] at hkey; simp only [pair_fst_m, pair_snd_m, triT] at hkey; subst hkey
     have e2 := den_det hk0 hT; subst e2

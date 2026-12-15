@@ -303,7 +303,8 @@ raw let build_decl_req := {fs, val_opt, ty_opt, g_opt, is_priv, context} =>
 		pair("guard", g_opt),
 		pair("private", is_priv),
 		pair("param", false),
-		pair("context", context)
+		pair("context", context),
+		pair("settings", st_lookup(fs_bindings(fs), "elab_settings"))
 	])
 
 raw let rec hyp_names := {hyps} =>

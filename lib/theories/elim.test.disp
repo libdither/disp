@@ -30,7 +30,7 @@ test check_mod(certify(ROW_FULL, [], TreeRec({_x} => WNat), tree_rec)) = true
 let right_depth := {x, fold} => fold(x, 0, {_c, ih} => succ(ih(t)), {_l, _r, _il, ir} => succ(ir(t)))
 let size := {x, fold} => fold(x, {a, _f, ih} => if (a) { succ(ih(t)) } else { 0 })
 let depth_client := certify(ROW_BASE, [], Tree -> TreeFold -> Nat, right_depth)
-let size_client := certify(ROW_ELIM, [], WNat -> WFold -> Nat, size)
+let size_client := certify(ROW_DATA, [], WNat -> WFold -> Nat, size)
 test check_mod(depth_client) = true
 test check_mod(size_client) = true
 test right_depth(t(t, t(t)), tree_rec) = 2

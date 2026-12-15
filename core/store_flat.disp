@@ -1,0 +1,24 @@
+open use "../lib/surface_core.disp"
+
+// Every logical bucket reads and prepends to the same newest-first log.
+raw open use raw "../lib/record.disp"
+raw open use raw "../lib/enum.disp"
+raw open use raw "../lib/list.disp"
+raw open use raw "../lib/raw_util.disp"
+raw open use raw "primitives.disp"
+
+raw let schema := { pruned : Bool, facts : Tree }
+raw let fields := Record.new("Env", schema)
+raw let alias := {name, source, fn, result} => {
+	let (_, ty, _) := stem_child(raw_assoc_lookup(fields.snd, source))
+	bundle_entry("Env.".append(name), fn, ty, [method_meta("Env", name, "Env", result)])
+}
+raw let rec views := {names} =>
+	if (is_leaf(names)) { fields.snd }
+	else {
+		let name := names.fst
+		cons(alias(name, "Env.facts", pair_snd, "Tree"),
+		cons(alias("with_".append(name), "Env.with_facts", mk_record_updater(1, 2), "Env"), views(names.snd)))
+	}
+raw FlatStore : Pair(Record(schema), Pair(Tree, Tree)) :=
+	pair(pair(false, t), bundle(views(["subst", "memo", "pred", "eqs"])))
