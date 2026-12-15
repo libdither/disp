@@ -1,0 +1,5 @@
+open use "../../../lib/surface.disp"
+open use "../../../lib/list.disp"
+open use "../../../lib/raw_util.disp"
+
+raw_str_concat_then_is_nil : List(List(Tree)) -> Bool := {xs} => is_nil(raw_str_concat(xs))

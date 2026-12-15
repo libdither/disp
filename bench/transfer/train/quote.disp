@@ -1,0 +1,7 @@
+open use "../../../lib/surface.disp"
+
+rec join : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, join(xs.tail, ys)) }
+
+rec quote : {xs : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { [] } else { join(quote(xs.tail), [xs.head, xs.head]) }

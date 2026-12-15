@@ -1,0 +1,3 @@
+raw open use raw "../../../lib/syntax/cst.disp"
+
+raw concrete := flatten_gtoks

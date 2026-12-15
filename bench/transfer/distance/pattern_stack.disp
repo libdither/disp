@@ -1,0 +1,5 @@
+open use "../../../lib/surface.disp"
+open use "streams.disp"
+
+pattern_stack : {frame : List(Nat), data : List(Nat)} -> List(Nat) :=>
+	stack_data(interpolate(frame, data), [3])

@@ -1,0 +1,9 @@
+open use "../../../lib/surface.disp"
+open use "producers.disp"
+
+rec record_change : {values : List(Nat), last : Pair(Nat, Nat)} -> Pair(Nat, Nat) :=>
+	if (values.is_nil) { last }
+	else { record_change(values.tail, if (values.head == last.fst) { last } else { pair(values.head, succ(last.snd)) }) }
+
+changes_inner : {blocks : List(List(Nat)), initial : Nat} -> Pair(Nat, Nat) :=>
+	record_change(oldest_first(blocks), pair(initial, 0))

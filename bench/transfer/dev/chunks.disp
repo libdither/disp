@@ -1,0 +1,9 @@
+open use "../../../lib/surface.disp"
+
+rec extend : {a : List(Nat), b : List(Nat)} -> List(Nat) :=>
+	if (a.is_nil) { b } else { cons(a.head, extend(a.tail, b)) }
+
+rec visit : {xs : List(List(Nat)), acc : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { acc } else { visit(xs.tail, extend(acc, xs.head)) }
+
+chunks : List(List(Nat)) -> List(Nat) := {xs} => visit(xs, [])

@@ -1,0 +1,6 @@
+open use "../../../lib/surface.disp"
+open use "common.disp"
+
+rec spool : {rows : List(List(Nat))} -> List(Nat) :=>
+	if (rows.is_nil) { [] }
+	else { together(spool(rows.tail), cons(10, rows.head)) }

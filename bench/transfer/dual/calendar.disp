@@ -1,0 +1,28 @@
+open use "../../../lib/surface.disp"
+
+rec concatenate : {days : Tree, later : Tree} -> Tree :=>
+	if (is_fork(days)) { t(days.fst, concatenate(days.snd, later)) } else { later }
+
+rec booked : {schedule : Tree} -> Tree :=>
+	if (is_fork(schedule)) {
+		if (is_leaf(schedule.fst)) { booked(schedule.snd) }
+		else { concatenate(booked(schedule.snd), t(t(schedule, schedule.fst), t)) }
+	} else { t }
+
+rec span : {length : Nat, more : Tree} -> Tree :=>
+	if (is_zero(length)) { t(t(t, length), more) }
+	else { t(t(span(nat_pred(length), t), length), more) }
+
+rec open_days : {days : Nat, schedule : Tree} -> Tree :=>
+	if (is_zero(days)) { t }
+	else if (is_leaf(schedule.fst)) { span(days, open_days(nat_pred(days), schedule.snd)) }
+	else { open_days(nat_pred(days), schedule.snd) }
+
+rec ordered : {rows : Tree, out : Tree} -> Tree :=>
+	if (is_fork(rows)) { ordered(rows.snd, t(rows.fst.snd, out)) } else { out }
+
+rec count : {days : Tree} -> Nat :=>
+	if (is_fork(days)) { succ(count(days.snd)) } else { 0 }
+
+calendar : {limit : Nat, bookings : Tree} -> Tree :=>
+	t(ordered(booked(bookings), t), count(ordered(open_days(limit, bookings), t)))

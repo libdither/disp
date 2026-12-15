@@ -1,0 +1,13 @@
+open use "../../../lib/surface.disp"
+
+rec record_value : {x : Tree, rest : Tree} -> Tree :=>
+	if (is_fork(x)) { t(t(x, record_value(x.snd, t)), rest) }
+	else { t(t(x, t), rest) }
+
+rec records : {xs : Tree} -> Tree :=>
+	if (is_fork(xs)) { record_value(xs.fst, records(xs.snd)) } else { t }
+
+rec marked : {rows : Tree, end : Tree} -> Tree :=>
+	if (is_fork(rows)) { t(is_fork(rows.fst.snd), marked(rows.snd, end)) } else { end }
+
+flags : Tree -> Tree := {xs} => marked(records(xs), t)

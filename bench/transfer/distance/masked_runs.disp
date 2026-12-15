@@ -1,0 +1,5 @@
+open use "../../../lib/surface.disp"
+open use "streams.disp"
+
+masked_runs : {rows : List(List(Nat)), mask : List(Nat)} -> Pair(Nat, Nat) :=>
+	runs(active_rows(rows, mask), pair(4, 0))

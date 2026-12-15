@@ -1,0 +1,14 @@
+open use "../../../lib/surface.disp"
+
+rec interval : {limit : Nat, rest : Tree} -> Tree :=>
+	if (is_zero(limit)) { t(t(t, limit), rest) }
+	else { t(t(interval(nat_pred(limit), t), limit), rest) }
+
+rec ladder : {steps : Nat} -> Tree :=>
+	if (is_zero(steps)) { t }
+	else { interval(steps, ladder(nat_pred(nat_pred(steps)))) }
+
+rec limits : {end : Tree, plan : Tree} -> Tree :=>
+	if (is_fork(plan)) { t(plan.fst.snd, limits(end, plan.snd)) } else { end }
+
+checkpoints : {steps : Nat, tail : Tree} -> Tree :=> limits(tail, ladder(steps))

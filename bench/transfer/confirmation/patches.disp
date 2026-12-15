@@ -1,0 +1,14 @@
+open use "../../../lib/surface.disp"
+
+rec connect : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, connect(xs.tail, ys)) }
+
+rec revisions : {old : List(Nat), new : List(Nat), i : Nat} -> List(Nat) :=>
+	if (old.is_nil) { [] } else if (new.is_nil) { [] }
+	else if (old.head == new.head) { revisions(old.tail, new.tail, succ(i)) }
+	else { connect(revisions(old.tail, new.tail, succ(i)), [i]) }
+
+rec changed : {indices : List(Nat), count : Nat} -> Nat :=>
+	if (indices.is_nil) { count } else { changed(indices.tail, succ(count)) }
+
+patches : {old : List(Nat), new : List(Nat)} -> Nat :=> changed(revisions(old, new, 0), 0)

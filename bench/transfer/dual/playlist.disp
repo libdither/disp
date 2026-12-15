@@ -1,0 +1,26 @@
+open use "../../../lib/surface.disp"
+
+rec extend : {first : Tree, next : Tree} -> Tree :=>
+	if (is_leaf(first)) { next } else { t(first.fst, extend(first.snd, next)) }
+
+rec tracks : {albums : Tree} -> Tree :=>
+	if (is_fork(albums)) { extend(albums.fst, tracks(albums.snd)) } else { t }
+
+rec chapter : {songs : Tree, rest : Tree} -> Tree :=>
+	if (is_fork(songs)) { t(t(songs, chapter(songs.snd, t)), rest) }
+	else { t(t(songs, t), rest) }
+
+rec chapters : {albums : Tree} -> Tree :=>
+	if (is_fork(albums)) {
+		if (is_leaf(albums.fst)) { chapters(albums.snd) }
+		else { chapter(albums.fst, chapters(albums.snd)) }
+	} else { t }
+
+rec stack : {rows : Tree, acc : Tree} -> Tree :=>
+	if (is_leaf(rows)) { acc } else { stack(rows.snd, t(rows.fst.fst, acc)) }
+
+rec opening : {groups : Tree} -> Tree :=>
+	if (is_fork(groups)) { t(groups.fst.fst.fst, opening(groups.snd)) } else { t }
+
+playlist : {albums : Tree, queue : Tree} -> Tree :=>
+	t(stack(tracks(albums), queue), opening(stack(chapters(albums), t)))

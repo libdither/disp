@@ -1,0 +1,4 @@
+raw open use raw "../../../lib/frontend/parse.disp"
+raw open use raw "../../../lib/raw_util.disp"
+
+raw arity := {items} => raw_len(scan_givens(items))

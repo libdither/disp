@@ -1,0 +1,17 @@
+open use "../../../lib/surface.disp"
+open use "alternatives.disp"
+
+rec word_starts : {text : Tree, marks : Tree} -> Tree :=>
+	if (is_fork(text)) {
+		if (is_leaf(marks.fst)) { token_plans(text, word_starts(text.snd, marks.snd)) }
+		else { word_starts(text.snd, marks.snd) }
+	} else { t }
+
+rec states : {plans : Tree, tail : Tree} -> Tree :=>
+	if (is_fork(plans)) { t(plans.fst.fst, states(plans.snd, tail)) } else { tail }
+
+rec initials : {words : Tree} -> Tree :=>
+	if (is_fork(words)) { t(words.fst.fst, initials(words.snd)) } else { t }
+
+word_heads : {text : Tree, marks : Tree} -> Tree :=>
+	initials(states(word_starts(text, marks), t))

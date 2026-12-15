@@ -1,0 +1,10 @@
+open use "../../../lib/surface.disp"
+open use "producers.disp"
+
+rec check_sequence : {data : List(Nat), expected : Nat} -> Nat :=>
+	if (data.is_nil) { expected }
+	else if (data.head == expected) { check_sequence(data.tail, succ(expected)) }
+	else { check_sequence(data.tail, 0) }
+
+drift_outer : {values : List(Nat), enabled : List(Nat), start : Nat} -> Nat :=>
+	check_sequence(active_samples(values, enabled), start)

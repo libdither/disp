@@ -1,0 +1,5 @@
+open use "../../../lib/surface.disp"
+open use "streams.disp"
+
+masked_branch : {rows : List(List(Nat)), mask : List(Nat)} -> List(Nat) :=>
+	branch_data(active_rows(rows, mask), [3])

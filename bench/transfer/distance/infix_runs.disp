@@ -1,0 +1,5 @@
+open use "../../../lib/surface.disp"
+open use "streams.disp"
+
+infix_runs : {expr : Tree} -> Pair(Nat, Nat) :=>
+	runs(notation(expr), pair(4, 0))

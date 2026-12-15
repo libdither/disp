@@ -1,0 +1,10 @@
+open use "../../../lib/surface.disp"
+
+rec record_path : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, record_path(xs.tail, ys)) }
+
+rec branch_log : {node : Tree, seen : List(Nat)} -> List(Nat) :=>
+	if (is_leaf(node)) { seen }
+	else { branch_log(node.fst, record_path(seen, [if (is_leaf(node.snd)) { 0 } else { 1 }])) }
+
+spine : Tree -> List(Nat) := {node} => branch_log(node, [])

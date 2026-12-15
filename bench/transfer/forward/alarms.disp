@@ -1,0 +1,29 @@
+open use "../../../lib/surface.disp"
+
+rec gap : {sounds : Tree, rest : Tree} -> Tree :=>
+	if (is_leaf(sounds)) { t(t(t), rest) } else { t(sounds.fst, gap(sounds.snd, rest)) }
+
+rec chimes : {settings : Tree} -> Tree :=>
+	if (is_fork(settings)) {
+		if (is_leaf(settings.fst)) { chimes(settings.snd) }
+		else { gap(settings.fst, chimes(settings.snd)) }
+	} else { t }
+
+rec finish : {signals : Tree, tail : Tree} -> Tree :=>
+	if (is_leaf(signals)) { t(t(t), t(t(t), tail)) } else { t(signals.fst, finish(signals.snd, tail)) }
+
+rec hour : {time : Nat, tail : Tree} -> Tree :=>
+	if (is_zero(time)) { t(t(time, t), tail) }
+	else { t(t(time, hour(nat_pred(time), t)), tail) }
+
+rec hours : {n : Nat} -> Tree :=>
+	if (is_zero(n)) { t } else { hour(n, hours(nat_pred(nat_pred(n)))) }
+
+rec list_times : {slots : Tree, end : Tree} -> Tree :=>
+	if (is_leaf(slots)) { t(t, end) } else { t(slots.fst.fst, list_times(slots.snd, end)) }
+
+rec short : {times : Tree} -> Tree :=>
+	if (is_fork(times)) { t(is_leaf(times.fst.snd), short(times.snd)) } else { t }
+
+alarms : {n : Nat, settings : Tree} -> Tree :=>
+	t(finish(chimes(settings), t), short(list_times(hours(n), t)))

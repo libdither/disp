@@ -1,0 +1,15 @@
+open use "../../../lib/surface.disp"
+
+rec put : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, put(xs.tail, ys)) }
+
+rec allowed : {rows : List(List(Nat)), count : Nat} -> List(Nat) :=>
+	if (rows.is_nil) { [] }
+	else if (is_zero(count)) { [] }
+	else { put(rows.head, allowed(rows.tail, nat_pred(count))) }
+
+rec close_frame : {data : List(Nat), suffix : List(Nat)} -> List(Nat) :=>
+	if (data.is_nil) { cons(2, suffix) } else { cons(data.head, close_frame(data.tail, suffix)) }
+
+bounded : {rows : List(List(Nat)), quota : Nat, suffix : List(Nat)} -> List(Nat) :=>
+	close_frame(allowed(rows, quota), suffix)

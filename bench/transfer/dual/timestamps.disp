@@ -1,0 +1,19 @@
+open use "../../../lib/surface.disp"
+
+rec attach : {xs : Tree, ys : Tree} -> Tree :=>
+	if (is_leaf(xs)) { ys } else { t(xs.fst, attach(xs.snd, ys)) }
+
+rec batch : {events : Tree} -> Tree :=>
+	if (is_fork(events)) { attach(batch(events.snd), t(events.fst, t)) } else { t }
+
+rec annotate : {event : Tree, next : Tree} -> Tree :=>
+	if (is_leaf(event)) { t(t(t, event), next) }
+	else { t(t(annotate(event.fst, t), event), next) }
+
+rec marked : {events : Tree} -> Tree :=>
+	if (is_fork(events)) { annotate(events.fst, marked(events.snd)) } else { t }
+
+rec keys : {events : Tree, acc : Tree} -> Tree :=>
+	if (is_leaf(events)) { acc } else { keys(events.snd, t(events.fst.fst, acc)) }
+
+timestamps : Tree -> Tree := {events} => t(keys(marked(events), t), keys(batch(events), t))

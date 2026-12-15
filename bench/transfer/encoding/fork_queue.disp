@@ -1,0 +1,13 @@
+open use "../../../lib/surface.disp"
+open use "fork.disp"
+
+rec queued : {batches : List(Tree)} -> Tree :=>
+	if (batches.is_nil) { t }
+	else { then_ticks(queued(batches.tail), batches.head) }
+
+rec skip_events : {events : List(Nat), steps : Tree} -> List(Nat) :=>
+	if (is_fork(steps)) { skip_events(if (events.is_nil) { [] } else { events.tail }, steps.fst) }
+	else { events }
+
+fork_queue : {pages : List(Tree), stream : List(Nat)} -> List(Nat) :=>
+	skip_events(stream, queued(pages))

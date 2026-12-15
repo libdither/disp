@@ -1,0 +1,17 @@
+open use "../../../lib/surface.disp"
+open use "alternatives.disp"
+
+rec undecided : {agenda : Tree} -> Tree :=>
+	if (is_fork(agenda)) {
+		if (is_leaf(agenda.snd)) { undecided(agenda.fst) }
+		else { ballots(agenda, undecided(agenda.fst)) }
+	} else { t }
+
+rec history : {choices : Tree, suffix : Tree} -> Tree :=>
+	if (is_fork(choices)) { history(choices.snd, t(choices.fst.fst, suffix)) }
+	else { t(t, suffix) }
+
+rec questions : {events : Tree} -> Tree :=>
+	if (is_fork(events)) { t(events.fst.snd, questions(events.snd)) } else { t }
+
+open_questions : Tree -> Tree := {agenda} => questions(history(undecided(agenda), t))
