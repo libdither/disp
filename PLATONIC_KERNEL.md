@@ -190,8 +190,11 @@ trees. Only explicit ascriptions produce cuts.
 
 The symbolic machine loads its store twice. Bootstrap sees the raw constructor,
 getters and updaters. An ordinary import also gets the record type and checks
-the declared store and `empty_env` types. A flat alias copies the corresponding
-field's signature. Both store tests compare raw and checked values and apply
+the declared store and `empty_env` types. Both stores certify their data
+under `ROW_PURE`, so even a machine using `ROW_BASE` can import them. A flat
+alias copies the corresponding field's signature.
+
+Both store tests compare raw and checked values and apply
 the checked `Env` predicate to states built by raw code. This does not type
 every helper. A single colon requests a proof. A double colon supplies
 elaboration metadata only. Raw-only dependencies remain unchecked.
@@ -316,7 +319,7 @@ a different implementation or an equality proof.
 
 ### Size and proofs
 
-The shared verifier comprises 1,446 source lines across primitives, effects,
+The shared verifier comprises 1,447 source lines across primitives, effects,
 the bucket layout, symbolic machine and kernel, including comments. The
 recursor-specific operations occupy 57 lines from `Ops.tree_ih` through
 `Ops.w_rec_step`. The direct induction step and W step together occupy 102
