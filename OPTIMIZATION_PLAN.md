@@ -612,6 +612,10 @@ full language parser, optimizer, native code generator or production runtime.
 
 ### F. Make the two towers programmable
 
+The [lifetime experiment](research/LIFETIME_OPTIMIZATION.md) scores a
+sequence of requests, including the cost of changing the optimizer itself.
+The [local pilot](bench/lifetime/README.md) applies that loss to filter fusion.
+
 Use one budgeted search loop over problems, proposals, predictions, bounds,
 experiments and observations. A scheduler selects the next action, initially
 using expected improvement per additional cost plus exploration. Extend the
