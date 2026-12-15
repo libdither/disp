@@ -1,0 +1,4 @@
+# Keep archived inputs byte-exact. Unified diffs prefix every context line with a space.
+*.patch -text whitespace=-space-before-tab,-blank-at-eol
+results/**/*.json -text linguist-generated
+report/index.html -text linguist-generated

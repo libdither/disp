@@ -1,0 +1,37 @@
+--- a/lib/flywheel/derive/case_proof.disp
++++ b/lib/flywheel/derive/case_proof.disp
+@@ -93,17 +93,19 @@
+ 
+ raw impl CaseProof {
+ 	examples := features
+-	modes := ["split", "fallback", "portfolio", "cases"]
++	modes := ["split", "fallback", "portfolio", "cases", "learned-first", "split-first"]
+ 	choose := {base, cand, key, deadline, policy} => {
+ 		let (_, _, mode, saved) := policy
+ 		let run := measure(base, cand, key, deadline)
+ 		if (mode == "cases") { run(predict(saved.snd, profile(base))) }
+ 		else if (mode == "split") { run("split") }
+-		else if (mode == "fallback") {
+-			first <- run("full")
++		else if (mode != "portfolio") {
++			let pick := if (mode == "learned-first") { predict(saved.snd, profile(base)) }
++				else if (mode == "split-first") { "split" } else { "full" }
++			first <- run(pick)
+ 			if (ProofAttempt.accepted(first)) { IO.pure(first) }
+ 			else {
+-				next <- run("split")
++				next <- run(if (pick == "split") { "full" } else { "split" })
+ 				IO.pure(costs(first, next, next))
+ 			}
+ 		} else {
+--- a/lib/flywheel/derive/cli.disp
++++ b/lib/flywheel/derive/cli.disp
+@@ -153,7 +153,7 @@
+ 	start <- Cost.native
+ 	loaded <- load(dir, rows, spec)
+ 	let (id, target) := loaded
+-	guide <- if (mode == "cases") { CaseProof.read(dir, store, id) }
++	guide <- if (mode == "cases" || mode == "learned-first") { CaseProof.read(dir, store, id) }
+ 		else if (mode == "auto" && not(is_zero(fuel))) { ProofGuide.read(dir, store) } else { IO.pure(pair("-", [])) }
+ 	let base := target.snd.snd
+ 	let hints := LawStore.active(rows)

@@ -1,0 +1,19 @@
+// Observer for an isolated build of the optimizer. The normal installer has
+// already verified every job and emitted the executable before this runs.
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/raw_util.disp"
+raw open use raw "../../lib/frontend/program.disp"
+raw open use raw "../../lib/flywheel/archive.disp"
+raw open use raw "../../lib/flywheel/derive/template.disp"
+
+raw let encode := {item} => {
+	let (slot, key, _, job) := item
+	let codes := Template.learn(job.fst, job.snd)
+	Program.encode_tree(slot) ++ key ++ [255] ++ Template.pack(codes) ++ [255]
+}
+
+raw write_proofs := {path, original, result, evidence} => {
+	let prefix := Archive.text(["disp-proof-1", original, result])
+	Archive.write(path ++ ".proof", prefix ++ concat(map(evidence, encode)))
+}

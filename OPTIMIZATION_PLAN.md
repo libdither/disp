@@ -17,7 +17,33 @@ offline and use the saved policy on new inputs. It also profiles its own
 work and promotes or rejects one change to the compiler per invocation.
 The [migration map](test/MIGRATION.md) covers the replaced and retired interfaces.
 
-The [latest study](bench/recursive-methods) used the [recursive-method
+The most recent [transfer experiments](bench/transfer/README.md) separate
+three questions that need different controls.
+
+* **Can a learned rule change a new program?** Nine fresh tasks in three
+  families [combined two or three equations](bench/transfer/README.md#can-a-generated-function-be-optimized-again).
+  On large inputs they beat four fresh guesses per site by 1.76–3.33×,
+  including startup and I/O. Smaller inputs showed no qualifying process
+  win. [Ten fresh guesses](bench/transfer/README.md#what-did-the-extra-search-cost)
+  matched every binary at comparable build cost. On a
+  [measured stream of 6,144 requests](bench/transfer/README.md#did-a-real-stream-of-jobs-pay-for-training),
+  training and reuse saved 312 seconds over ordinary compilation but
+  took 111 seconds more than ten guesses. We also
+  [replayed the installed proofs](bench/transfer/README.md#replaying-the-installed-proofs)
+  from source in fresh processes without the training history.
+* **Can a policy reduce search time?** The [emitter study](bench/transfer/README.md#what-changed-automatically)
+  found identical machine code and constants on six additional optimizer
+  functions. Ten commands across five rounds took 607.80 s with full
+  search and 527.49 s including learning. This assumes a packed compiler.
+* **Can a compiler improve a successor?** An [automatic trial](bench/transfer/README.md#does-the-compiler-improve-itself)
+  enabled lexer caching. The successor beat its parent on 10 of 13 new
+  lint directories on two cores. It rejected a replacement lexer built
+  with the learned emitter choice and then rejected parser caching. The
+  three trials cost 1,406.93 s. That projects to 314–317 sweeps to
+  break even before charging the emitter training. We measured 15 per core.
+  The new compiler showed no qualifying gain on three optimization commands.
+
+The [earlier study](bench/recursive-methods) used the [recursive-method
 fix](https://github.com/libdither/disp/commit/5e0ad568f3b1599c6b95955ee58049de9118364a).
 A clean bootstrap and a packed optimizer rebuilding itself produced the
 same optimizer bytes. With no model and an empty executable search path,
@@ -325,10 +351,9 @@ leave target selection to the compiler.
   `evolve --rollback` restores its parent. The compiler and policy pointers
   are separate. Normal builds outside this directory are unaffected.
 
-These are bounded experiments. The learned policies select from a fixed
-vocabulary. Synthesizing new transformations, learning better predictors
-for different objectives, and demonstrating sustained progress across new
-problem families remain open.
+Those policies select from a fixed vocabulary. The next experiment tests
+whether a discovered equation can yield a different implementation of
+a previously unseen recursive program.
 
 ### What happened in a clean build
 
@@ -441,6 +466,114 @@ The median paired saving was 18.21 s per complete command. The optimizer
 found the same implementations of its own functions in less time. The
 check did not install these functions or use their timings to select a
 policy.
+
+### C.1. Transfer a proved transformation to another program
+
+[`opt --recursive --derive`](lib/flywheel/derive/cli.disp) uses the same
+budgeted search loop. It enumerates equations over calls, constructors
+and variables. A successful proposal constructs a worker, proves the law
+and the worker invariant in the kernel, then competes on measured native
+execution time. A separate validation program must also benefit before a
+new equation can guide a fresh process. The archive retains measurement
+receipts. Every new use requires a new proof.
+
+The [transfer study](bench/transfer/README.md) withholds entire classes of
+programs from training. It compares a frozen history against the compiler,
+equal-budget discovery, four attempts and exhaustive discovery. Keep the
+first two cohorts separate from later changes to the learner. Both met
+the original transfer criterion. Four fresh attempts also found the
+same code on both. The added numeric examples test a harder equation
+and exposed a regression when two rules competed for the same cases.
+
+The revised [selector](lib/flywheel/derive/selector.disp) learns which
+structural features distinguish successful equations. A separate
+[observation proof](lib/flywheel/derive/observe.disp) lets a caller keep
+only a needed part of an accumulator. This is a fixed proposal available
+to both searches. Attribute a speedup to the history only when it also
+beats the corresponding empty search.
+
+On [twelve new tasks](bench/transfer/results/final/followup.json) the
+revision beat equal-budget search in native execution time on seven
+programs, including three where it also beat four fresh attempts. Three
+whole processes cleared the same threshold against equal-budget search.
+The selector found all ten changes that exhaustive search found. The
+best single [saved consumer rule](bench/transfer/results/final/fixed.json)
+found four. A [new training run](bench/transfer/results/final/reversed.json)
+with the order reversed within each split reproduced all twelve binaries.
+No compiler wall-time advantage has been established.
+
+The next tests separate new programs from new combinations of
+[structural features](lib/flywheel/derive/selector.disp). Changing the
+[argument order used for induction](lib/flywheel/derive/reify.disp) let
+the kernel accept more workers. On [nine new programs](bench/transfer/results/ordered/challenge.json)
+the same saved examples then won five native and three process comparisons
+against both the ordinary compiler and one fresh attempt. Two also beat
+four fresh attempts in native time. All nine matched exhaustive search.
+
+An equivalent worker [repeated a subtree exponentially](bench/transfer/README.md#when-a-correct-rewrite-repeats-work).
+[Sharing recursive results](lib/flywheel/derive/share.disp) fixed that
+timeout while retaining [88 earlier binaries](bench/transfer/results/shared/retention.json).
+It was a compiler fix. The ledger was unchanged.
+
+The [next eight tasks](bench/transfer/results/shared/sharing.json) gave
+four native wins, including two over four attempts, and one process win.
+On [six tasks over real source files](bench/transfer/results/shared/corpus.json)
+the figures were three, one and zero. Both sets missed a harder test
+of transfer. Each needed two wins apiece in two previously unseen
+consumer profiles at least two features from training and validation.
+In each set, only one profile qualified. Keep these misses visible
+alongside the earlier results in the [report](bench/transfer/report/index.html).
+
+The [direct library scan](bench/transfer/results/final/inventory.json)
+found no advantage over one fresh attempt among eighteen definitions.
+Two failed extraction and twelve exposed no eligible site. Among
+[24 distinct compositions](bench/transfer/results/final/pairs.json) of
+existing list functions, learning helped four native functions and two
+complete processes. Four fresh attempts matched all 24 binaries.
+
+The [broader scan of 151 unchanged definitions](bench/transfer/README.md#unmodified-callers)
+found no advantage from learning. Of 76 definitions processed by both
+searches, 66 input graphs were new to the study. Only one of those
+66 received a proposal. The next experiment should separate extraction
+failures from gaps in worker synthesis. Hold back entire modules while
+developing those changes. Record the costs of loading, proving and
+executing separately. Measure useful new code only on untouched callers.
+
+The [newer tests](bench/transfer/README.md#changing-the-program-the-representation-and-the-compiler)
+require a win in both representations or both source forms of the same
+task. Of eight tasks over two encodings, six won in native time against
+one fresh proposal and three against four. Moving a condition across
+a call exposed six new pairs, all matched by four proposals. Composing
+two functions helped four of ten pairs against one proposal. No pair
+which the previous compiler had left completely untouched met the
+stricter transfer criterion.
+
+[Continuing search on a new worker](lib/flywheel/derive/sites.disp)
+lets the same equations apply repeatedly. The first test completed six
+of nine chains. Carrying independent helpers in the proof fixed the
+three deeper chains. Replaying those programs earns no transfer credit.
+The [fresh tasks](bench/transfer/windows/cases.py) use a shrinking queue,
+a repeated phrase and a clock ramp. The new compiler used one guess
+per site and found all nine solutions on 21 proposals. All nine began
+with the same rule at rank ten in the fresh order. The next step varied.
+A fixed sequence recovers at most three. On a small input the cheaper
+ordinary build can still be preferable.
+
+[Proof strategies](lib/flywheel/derive/proof_study.disp) can be learned
+alongside the equations. A saved template still needs fresh checking on
+the exact reconstructed goal. In [14 held-out cases](bench/transfer/results/proofs.json.gz)
+the proof guide restored 21 obligations but failed to save build time.
+Keep training opt-in. Manually enabling verified native execution of
+proof search and the symbolic evaluator sped up 10 of 14 complete builds
+under the same proof strategy. Two automatic trials to improve those
+routines further were rejected. Report all three interventions separately.
+
+The grammar and proof tactics are still supplied by the programmer.
+Proof construction and checking dominate search time on these examples.
+The open questions are whether learning can reduce that cost, discover
+other representations, and improve independent workloads over successive
+rounds. A benchmark win here does not establish end-to-end correctness
+of the backend or competition with optimized C.
 
 ### D. Retire the TypeScript compiler and old runtime
 
