@@ -292,17 +292,17 @@ const watch = () => {
   await ctx.close()
 }
 
-// ---- scripts on, a phone: the tabs slide sideways in their strip ----
+// ---- scripts on, a phone with direct Learn and Playground links and a menu ----
 {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } })
   await ctx.addInitScript(watch)
   const page = await ctx.newPage()
   await page.goto(site + 'learn/', { waitUntil: 'load' })
-  const slides = await page.evaluate(() => {
-    const strip = document.querySelector('.linkstrip')!
-    return strip.scrollWidth > strip.clientWidth
-  })
-  await page.click('.navlink:text-is("Compare")')
+  const direct = await page.locator('.linkstrip .navlink:visible').allTextContents()
+  rule('a phone: the two main destinations fit', direct.map((s) => s.trim()).join(',') === 'Learn,Playground' &&
+    await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), direct.join(' | '))
+  await page.locator('.nav-menu summary').click()
+  await page.locator('.destinations a:text-is("Compare")').click()
   await page.waitForURL(site + 'compare/')
   const moved = await page.evaluate(async () => {
     const w = window as any
@@ -310,7 +310,7 @@ const watch = () => {
     await w.__runs[0]?.t.finished.catch(() => {})
     return { runs: w.__runs.length as number, vines: w.__vines.length as number }
   })
-  rule('a phone: the tabs slide in their strip, and the page swaps with a transition and no vine', slides && moved.runs === 1 && moved.vines === 0, JSON.stringify({ slides, ...moved }))
+  rule('a phone: the menu closes and the page swaps with a transition and no vine', !(await page.locator('.nav-menu').evaluate((e) => e.hasAttribute('open'))) && moved.runs === 1 && moved.vines === 0, JSON.stringify(moved))
   await ctx.close()
 }
 

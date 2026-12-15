@@ -239,7 +239,7 @@ function fmtDispExprCompact(e: Expr): string {
 
 function memberNeedsEscape(m: RecMember, rawText: string): boolean {
   const trimmed = rawText.trim()
-  if (/^(raw|record|enum|impl|guard)\b/.test(trimmed)) return true
+  if (/^(raw|data|record|enum|impl|guard)\b/.test(trimmed)) return true
   if (m.tag === 'export' || m.tag === 'bind') return true
   if (m.tag === 'field') {
     if (m.head && !(m.head.tag === 'var' && m.head.name === 'let')) return true
@@ -247,6 +247,8 @@ function memberNeedsEscape(m: RecMember, rawText: string): boolean {
     const hasUnsupportedExpr = (e: Expr | null | undefined): boolean => {
       if (!e) return false
       switch (e.tag) {
+        case 'var':
+          return e.name === '@sugar:eff_bind'
         case 'match':
         case 'recType':
         case 'sumType':

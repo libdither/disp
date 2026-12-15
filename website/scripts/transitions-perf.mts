@@ -276,6 +276,12 @@ async function runProfile(name: string, viewport: { width: number; height: numbe
       // Allow background deferred hydration (e.g. Learn chapters, Compare rows) to settle
       // between hops so each measurement reflects a realistic click after landing.
       await page.waitForTimeout(550)
+      let destination = hop.selector
+      if (isMobile && !(await page.locator(destination).isVisible())) {
+        await page.locator('.nav-menu summary').tap()
+        destination = `.destinations a[href$="${hop.expectedPath}"]`
+        await page.locator(destination).waitFor({ state: 'visible' })
+      }
       const m0 = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]))
       const res = await page.evaluate(
         ([sel, expected]) =>
@@ -292,7 +298,7 @@ async function runProfile(name: string, viewport: { width: number; height: numbe
               }>
             }
           ).__measureHop(sel, expected),
-        [hop.selector, hop.expectedPath]
+        [destination, hop.expectedPath]
       )
       const m1 = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]))
       const layouts = Math.round((m1.LayoutCount ?? 0) - (m0.LayoutCount ?? 0))
