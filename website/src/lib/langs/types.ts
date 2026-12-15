@@ -1,8 +1,7 @@
 // The comparison data the site draws from research/awesome-langs/*.md,
 // assembled at build time by loader.server.ts (the `virtual:awesome-langs`
 // module). Levels follow the survey's rating key: 0 ✗ absent · 1 ◐ partial ·
-// 2 ✅ has it · null not scored (—). `ahead` is the survey's bold: a higher
-// percentage than disp's theoretical row on that axis, derived by the loader.
+// 2 ✅ has it · null not scored (—). `ahead` compares against disp today.
 
 // G for goal: the five parts of disp's own goal, in the order of the loop
 export type AxisId = 'G1' | 'G2' | 'G3' | 'G4' | 'G5'
@@ -21,7 +20,7 @@ export interface Score {
   level: 0 | 1 | 2 | null // derived from pct when present: ✗ below 25, ◐ to 79, ✅ from 80
   pct?: number // percent of disp's requirement met, the weighted mean of its clauses
   provisional?: boolean // a clause the write-up leaves open
-  ahead: boolean // a higher pct than disp's on the axis (the master table's bold when no pct)
+  ahead: boolean
   raw: string // the symbol as written, with any footnote superscript
   tag?: string // how the level is reached: "quotation", "native", "SMT" …
   clauses?: string // "1 · 0 · ½†"

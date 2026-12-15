@@ -246,7 +246,7 @@
                     {/if}
                     <span class="sc-pct">{pctText(s)}</span>
                     {#if s.tag}<span class="sc-tag">{s.tag}</span>{/if}
-                    {#if s.ahead}<span class="sc-ahead">ahead of disp</span>{/if}
+                    {#if s.ahead}<span class="sc-ahead">ahead of disp today</span>{/if}
                   </div>
                 </div>
                 <div class="sc-right">

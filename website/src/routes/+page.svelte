@@ -55,7 +55,7 @@
 
   let shareHash = $state("");
   const playgroundHref = $derived(
-    `${base}/playground/?syntax=${activeSyntax}` +
+    `${base}/playground/?syntax=${activeSyntax}&verify=1` +
     (activePreset.exampleId ? `&example=${activePreset.exampleId}` : shareHash)
   );
   $effect(() => {

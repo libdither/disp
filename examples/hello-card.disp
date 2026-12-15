@@ -1,7 +1,10 @@
 // Disp web editor recompiles as you type
 open use "../std.disp"
 
-quadruple : Nat -> Nat := {n} => Nat.dbl(Nat.dbl(n))
+// Give the standalone checker the type of the addition we compose.
+let plus := as(Nat -> Nat -> Nat, Nat.add)
+let twice := {n} => plus(n, n)
+quadruple : Nat -> Nat := {n} => twice(twice(n))
 
 test quadruple(3) = 12
 test Nat.dbl(quadruple(2)) = 16
