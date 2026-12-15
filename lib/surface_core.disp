@@ -328,23 +328,28 @@ raw let sample_domain := {dom} =>
 	else { [t, false, 1] }
 raw let rec all_samples := {f, xs} =>
 	if (is_nil(xs)) { true } else if (f(xs.fst)) { all_samples(f, xs.snd) } else { false }
-raw rec eval_type_concrete := {fuel, T, v} =>
-	if (is_zero(fuel)) { false }
-	else {
-		let raw_res := T(v)
-		if (raw_res == true) { true }
-		else if (raw_res == false) { false }
-		else if (is_eff_op(raw_res)) {
-			match eff_op_val(raw_res) {
-				TyOp.Forall(dom, fam, fn_v) =>
-					all_samples(
-						{x} => if (eval_type_concrete(nat_pred(fuel), dom, x)) { eval_type_concrete(nat_pred(fuel), fam(x), fn_v(x)) } else { true },
-						sample_domain(dom)),
+raw rec eval_type_concrete := {fuel, T, v} => {
+	let run_res := fix({go, rem, res} =>
+		if (res == true) { true }
+		else if (res == false) { false }
+		else if (is_eff_pure(res)) { go(rem, eff_val(res)) }
+		else if (is_zero(rem)) { false }
+		else if (is_eff_op(res)) {
+			let next_fuel := nat_pred(rem)
+			match eff_op_val(res) {
+				TyOp.Forall(dom, fam, fn_v) => {
+					let ok := all_samples(
+						{x} => if (eval_type_concrete(next_fuel, dom, x)) { eval_type_concrete(next_fuel, fam(x), fn_v(x)) } else { true },
+						sample_domain(dom))
+					go(next_fuel, eff_op_k(res)(ok))
+				},
 				_ => false,
 			}
 		}
-		else { false }
-	}
+		else { false })
+	if (is_zero(fuel)) { false }
+	else { run_res(fuel, T(v)) }
+}
 
 // ---- Untrusted Auto Cert-Generator Conveniences (verified via pinned `check_eff`) ----
 raw auto_cert := auto_cert

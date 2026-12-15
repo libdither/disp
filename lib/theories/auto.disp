@@ -206,6 +206,33 @@ raw let rec refine_pred_hyp := {u, P, depth, fl, ctx, cont} => {
 							Eff.pure(t(ProofOp.Pure_StepHyp(u, P, fl).with_k(branch2(rt, rf))))
 						})
 					}
+					else if (is_wait_of(sigma_then_h, fr.snd)) {
+						let sd := Ty.wait_dat(ctx.env, fr.snd)
+						if (v_is_fork(sd) && v_is_fork(v_right(sd))) {
+							let env_t := learn_stuck(ctx.env, q, w)
+							let vv := v_right(sd)
+							let t_m := Mach.MRun(v_left(sd), v_left(vv), cons(MFrame.FTo(v_right(vv)), rest_st))
+							if (is_nil(rest_st)) {
+								Early.run({
+									let (pt_dead, env_t2, tr_t) := inspect_hyp_branch(fl, env_t, fl, t_m)
+									rt <- Early.unwrap_stem(finish_br(pt_dead, env_t2, tr_t), t)
+									Eff.pure(t(ProofOp.Pure_StepHyp(u, P, fl).with_k(leaf_k(rt))))
+								})
+							} else if let Fork(fr2, rest2) = rest_st {
+								if let MFrame.FRes(sf2) = fr2 {
+									if let Stem((_tv2, fv2)) = decode_branch_fn(sf2) {
+										Early.run({
+											let (pt_dead, env_t2, tr_t) := inspect_hyp_branch(fl, env_t, fl, t_m)
+											let (pf_dead, env_f2, tr_f) := inspect_hyp_branch(fl, ctx.env, fl, m_deliver_inv(rest2, fv2))
+											rt <- Early.unwrap_stem(finish_br(pt_dead, env_t2, tr_t), t)
+											rf <- Early.unwrap_stem(finish_br(pf_dead, env_f2, tr_f), t)
+											Eff.pure(t(ProofOp.Pure_StepHyp(u, P, fl).with_k(branch2(rt, rf))))
+										})
+									} else { cont(ctx) }
+								} else { cont(ctx) }
+							} else { cont(ctx) }
+						} else { cont(ctx) }
+					}
 					else { cont(ctx) }
 				}
 				else { cont(ctx) }

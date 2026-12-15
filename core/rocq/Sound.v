@@ -445,37 +445,108 @@ Proof.
           exists T, t. repeat split; [exact hRT | exact hRt | exact (BLo_le _ _ (le_S_both (le_of_lt_n hlt)) T t hlo)].
         * sel_hyp h4a hfk_st h5a; [| discriminate h5a].
           sel_hyp h5a hfres h6a; [| discriminate h6a].
-          sel_hyp h6a hcs hbr0; [| discriminate hbr0].
-          sel_hyp_ hbr0 hbr; [| discriminate hbr].
-          destruct (and_inv hbr) as [hbr1 hbr2].
-          destruct hst0 as [| | fn tfn st' fs' hfn hst' |];
-            [discriminate hfk_st | destruct (and_inv hfres) as [_ e]; discriminate e | | destruct (and_inv hfres) as [_ e]; discriminate e].
-          cbn_p_in hcs. cbn_p_in hbr1. cbn_p_in hbr2.
-          destruct (is_stem_inv hcs) as [bp hbp].
-          assert (hbp_fk : exists tv_br fv_br, bp = TFork tv_br fv_br).
-          { unfold decode_branch_fn_m in hbp.
-            sel_hyp_ hbp h1; [| discriminate h1].
-            sel_hyp_ h1 h2; [injection h2 as <-; eauto | discriminate h2]. }
-          destruct hbp_fk as [tv_br [fv_br ->]].
-          rewrite hbp in hbr1, hbr2. cbn_p_in hbr1. cbn_p_in hbr2.
-          destruct (decode_branch_fn_sound hbp hfn) as [tth [tel [hdth [hdel [hevT hevF]]]]].
-          destruct (reaches_evals_inv hreach) as [r [hr hd']].
-          cbn [mDeliver] in hd'.
-          destruct (reaches_evals_inv hd') as [y [hy hd2]].
-          destruct r as [| rc | ra rb].
-          ++ pose proof (evalsTo_det _ _ _ _ hy hevT) as ->.
-             pose proof (learn_stuck_sound hE0 hq hw hr) as hE1.
-             pose proof (inv_deliver hst' hdth hd2) as hIbr.
-             destruct (Ops_hyp_branch_sound hgo hE1 hIbr hbr1 M_T M_v hE1 hST hSv) as [T [t [hRT [hRt hlo]]]].
-             exists T, t. repeat split; [exact hRT | exact hRt | exact (BLo_le _ _ (le_S_both (le_of_lt_n hlt)) T t hlo)].
-          ++ pose proof (evalsTo_det _ _ _ _ hy (hevF (TStem rc) ltac:(discriminate))) as ->.
-             pose proof (inv_deliver hst' hdel hd2) as hIbr.
-             destruct (Ops_hyp_branch_sound hgo hE0 hIbr hbr2 M_T M_v hE0 hST hSv) as [T [t [hRT [hRt hlo]]]].
-             exists T, t. repeat split; [exact hRT | exact hRt | exact (BLo_le _ _ (le_S_both (le_of_lt_n hlt)) T t hlo)].
-          ++ pose proof (evalsTo_det _ _ _ _ hy (hevF (TFork ra rb) ltac:(discriminate))) as ->.
-             pose proof (inv_deliver hst' hdel hd2) as hIbr.
-             destruct (Ops_hyp_branch_sound hgo hE0 hIbr hbr2 M_T M_v hE0 hST hSv) as [T [t [hRT [hRt hlo]]]].
-             exists T, t. repeat split; [exact hRT | exact hRt | exact (BLo_le _ _ (le_S_both (le_of_lt_n hlt)) T t hlo)]. }
+          sel_hyp h6a hcs hbr0.
+          -- sel_hyp_ hbr0 hbr; [| discriminate hbr].
+             destruct (and_inv hbr) as [hbr1 hbr2].
+             destruct hst0 as [| | fn tfn st' fs' hfn hst' |];
+               [discriminate hfk_st | destruct (and_inv hfres) as [_ e]; discriminate e | | destruct (and_inv hfres) as [_ e]; discriminate e].
+             cbn_p_in hcs. cbn_p_in hbr1. cbn_p_in hbr2.
+             destruct (is_stem_inv hcs) as [bp hbp].
+             assert (hbp_fk : exists tv_br fv_br, bp = TFork tv_br fv_br).
+             { unfold decode_branch_fn_m in hbp.
+               sel_hyp_ hbp h1; [| discriminate h1].
+               sel_hyp_ h1 h2; [injection h2 as <-; eauto | discriminate h2]. }
+             destruct hbp_fk as [tv_br [fv_br ->]].
+             rewrite hbp in hbr1, hbr2. cbn_p_in hbr1. cbn_p_in hbr2.
+             destruct (decode_branch_fn_sound hbp hfn) as [tth [tel [hdth [hdel [hevT hevF]]]]].
+             destruct (reaches_evals_inv hreach) as [r [hr hd']].
+             cbn [mDeliver] in hd'.
+             destruct (reaches_evals_inv hd') as [y [hy hd2]].
+             destruct r as [| rc | ra rb].
+             ++ pose proof (evalsTo_det _ _ _ _ hy hevT) as ->.
+                pose proof (learn_stuck_sound hE0 hq hw hr) as hE1.
+                pose proof (inv_deliver hst' hdth hd2) as hIbr.
+                destruct (Ops_hyp_branch_sound hgo hE1 hIbr hbr1 M_T M_v hE1 hST hSv) as [T [t [hRT [hRt hlo]]]].
+                exists T, t. repeat split; [exact hRT | exact hRt | exact (BLo_le _ _ (le_S_both (le_of_lt_n hlt)) T t hlo)].
+             ++ pose proof (evalsTo_det _ _ _ _ hy (hevF (TStem rc) ltac:(discriminate))) as ->.
+                pose proof (inv_deliver hst' hdel hd2) as hIbr.
+                destruct (Ops_hyp_branch_sound hgo hE0 hIbr hbr2 M_T M_v hE0 hST hSv) as [T [t [hRT [hRt hlo]]]].
+                exists T, t. repeat split; [exact hRT | exact hRt | exact (BLo_le _ _ (le_S_both (le_of_lt_n hlt)) T t hlo)].
+             ++ pose proof (evalsTo_det _ _ _ _ hy (hevF (TFork ra rb) ltac:(discriminate))) as ->.
+                pose proof (inv_deliver hst' hdel hd2) as hIbr.
+                destruct (Ops_hyp_branch_sound hgo hE0 hIbr hbr2 M_T M_v hE0 hST hSv) as [T [t [hRT [hRt hlo]]]].
+                exists T, t. repeat split; [exact hRT | exact hRt | exact (BLo_le _ _ (le_S_both (le_of_lt_n hlt)) T t hlo)].
+          -- sel_hyp hbr0 hiw hsig1; [| discriminate hsig1].
+             sel_hyp hsig1 hfk_sd hsig2; [| discriminate hsig2].
+             destruct hst0 as [| | fn tfn st' fs' hfn hst' |];
+               [discriminate hfk_st | destruct (and_inv hfres) as [_ e]; discriminate e | | destruct (and_inv hfres) as [_ e]; discriminate e].
+             cbn_p_in hiw. cbn_p_in hfk_sd. cbn_p_in hsig2.
+             destruct (and_inv hfk_sd) as [hfk1 hfk2].
+             destruct (Ty_wait_dat_sound hE0 hiw hfn) as [p_sd [-> hdp]].
+             destruct (v_is_fork_sound hfk1 hdp) as [tfam [tvv [-> [hfam hvv]]]].
+             destruct (v_is_fork_sound hfk2 hvv) as [tv1 [tv2 [-> [hv1 hv2]]]].
+             destruct (reaches_evals_inv hreach) as [r [hr hd']].
+             cbn [mDeliver] in hd'.
+             destruct (reaches_evals_inv hd') as [y [hy hd2]].
+             sel_hyp hsig2 htl_nil hsig3.
+             ++ pose proof (is_leaf_inv htl_nil) as es. rewrite es in hst'. inversion hst'; subst.
+                destruct r as [| rc | ra rb].
+                ** destruct (sigma_then_leaf_inv hy) as [f1 [hf1 hf2]].
+                   pose proof (learn_stuck_sound hE0 hq hw hr) as hE1.
+                   assert (hrun : Reaches (MRun tfam tv1 (FTo tv2 :: nil)) TLeaf).
+                   { exact (reaches_of_evalsTo tfam tv1 f1 (FTo tv2 :: nil) TLeaf hf1
+                       (reaches_of_evalsTo f1 tv2 y nil TLeaf hf2 hd2)). }
+                   assert (hIbr : InvSim rho (TFork N1 (TFork (v_left_m (Ty_wait_dat_m env fn))
+                       (TFork (v_left_m (v_right_m (Ty_wait_dat_m env fn)))
+                         (TFork (TFork TLeaf (v_right_m (v_right_m (Ty_wait_dat_m env fn)))) TLeaf))))).
+                   { right. eexists. split; [exact (DMRun rho hfam hv1 (DSTo rho hv2 (DSNil rho))) | exact hrun]. }
+                   destruct (Ops_hyp_branch_sound hgo hE1 hIbr hsig3 M_T M_v hE1 hST hSv) as [T [t [hRT [hRt hlo]]]].
+                   exists T, t. repeat split; [exact hRT | exact hRt | exact (BLo_le _ _ (le_S_both (le_of_lt_n hlt)) T t hlo)].
+                ** cbn [mDeliver] in hd2. exfalso. exact (sigma_then_nonleaf (r := TStem rc) ltac:(discriminate) hy (eq_sym (mAdvance_det _ _ _ hd2 (reaches_done _)))).
+                ** cbn [mDeliver] in hd2. exfalso. exact (sigma_then_nonleaf (r := TFork ra rb) ltac:(discriminate) hy (eq_sym (mAdvance_det _ _ _ hd2 (reaches_done _)))).
+             ++ sel_hyp hsig3 hfk_tl hsig4; [| discriminate hsig4].
+                sel_hyp hsig4 hfres2 hsig5; [| discriminate hsig5].
+                sel_hyp hsig5 hcs2 hsig6; [| discriminate hsig6].
+                sel_hyp_ hsig6 hbr; [| discriminate hbr].
+                destruct (and_inv hbr) as [hbr1 hbr2].
+                destruct hst' as [| | fn2 tfn2 st2 fs2 hfn2 hst2 |];
+                  [discriminate hfk_tl | destruct (and_inv hfres2) as [_ e]; discriminate e | | destruct (and_inv hfres2) as [_ e]; discriminate e].
+                cbn_p_in hcs2. cbn_p_in hbr1. cbn_p_in hbr2.
+                destruct (is_stem_inv hcs2) as [bp2 hbp2].
+                assert (hbp2_fk : exists tv2_br fv2_br, bp2 = TFork tv2_br fv2_br).
+                { unfold decode_branch_fn_m in hbp2.
+                  sel_hyp_ hbp2 h1; [| discriminate h1].
+                  sel_hyp_ h1 h2; [injection h2 as <-; eauto | discriminate h2]. }
+                destruct hbp2_fk as [tv2_br [fv2_br ->]].
+                rewrite hbp2 in hbr2. cbn_p_in hbr2.
+                destruct (decode_branch_fn_sound hbp2 hfn2) as [_ [tel2 [_ [hdel2 [_ hevF2]]]]].
+                destruct r as [| rc | ra rb].
+                ** destruct (sigma_then_leaf_inv hy) as [f1 [hf1 hf2]].
+                   pose proof (learn_stuck_sound hE0 hq hw hr) as hE1.
+                   assert (hrun : Reaches (MRun tfam tv1 (FTo tv2 :: FRes tfn2 :: fs2)) TLeaf).
+                   { exact (reaches_of_evalsTo tfam tv1 f1 (FTo tv2 :: FRes tfn2 :: fs2) TLeaf hf1
+                       (reaches_of_evalsTo f1 tv2 y (FRes tfn2 :: fs2) TLeaf hf2 hd2)). }
+                   assert (hIbr : InvSim rho (TFork N1 (TFork (v_left_m (Ty_wait_dat_m env fn))
+                       (TFork (v_left_m (v_right_m (Ty_wait_dat_m env fn)))
+                         (TFork (TFork TLeaf (v_right_m (v_right_m (Ty_wait_dat_m env fn))))
+                           (TFork (TFork N1 fn2) st2)))))).
+                   { right. eexists. split; [exact (DMRun rho hfam hv1 (DSTo rho hv2 (DSRes rho hfn2 hst2))) | exact hrun]. }
+                   destruct (Ops_hyp_branch_sound hgo hE1 hIbr hbr1 M_T M_v hE1 hST hSv) as [T [t [hRT [hRt hlo]]]].
+                   exists T, t. repeat split; [exact hRT | exact hRt | exact (BLo_le _ _ (le_S_both (le_of_lt_n hlt)) T t hlo)].
+                ** pose proof (sigma_then_nonleaf (r := TStem rc) ltac:(discriminate) hy) as hne.
+                   cbn [mDeliver] in hd2.
+                   destruct (reaches_evals_inv hd2) as [y2 [hy2 hd3]].
+                   pose proof (evalsTo_det _ _ _ _ hy2 (hevF2 y hne)) as ->.
+                   pose proof (inv_deliver hst2 hdel2 hd3) as hIbr.
+                   destruct (Ops_hyp_branch_sound hgo hE0 hIbr hbr2 M_T M_v hE0 hST hSv) as [T [t [hRT [hRt hlo]]]].
+                   exists T, t. repeat split; [exact hRT | exact hRt | exact (BLo_le _ _ (le_S_both (le_of_lt_n hlt)) T t hlo)].
+                ** pose proof (sigma_then_nonleaf (r := TFork ra rb) ltac:(discriminate) hy) as hne.
+                   cbn [mDeliver] in hd2.
+                   destruct (reaches_evals_inv hd2) as [y2 [hy2 hd3]].
+                   pose proof (evalsTo_det _ _ _ _ hy2 (hevF2 y hne)) as ->.
+                   pose proof (inv_deliver hst2 hdel2 hd3) as hIbr.
+                   destruct (Ops_hyp_branch_sound hgo hE0 hIbr hbr2 M_T M_v hE0 hST hSv) as [T [t [hRT [hRt hlo]]]].
+                   exists T, t. repeat split; [exact hRT | exact hRt | exact (BLo_le _ _ (le_S_both (le_of_lt_n hlt)) T t hlo)]. }
   (* ProofOp.Split (3) *)
   sel_hyp_ h3 h4.
   { intros M_T M_v hE hST hSv.

@@ -177,3 +177,11 @@ test check_equiv(Bool, Bool, cub_bool_not_equiv) = true
 test check_obs_path(Fn(Bool, Bool), {b} => not(not(b)), {b} => b, {_b} => t) = true
 test check_obs_path(Type_0, Bool, Bool, cub_bool_not_equiv) = true
 test check_obs_path(Fn(Bool, Bool), not, {b} => b, {_b} => t) = false
+
+// ---- 8. Concrete `TyOp` Continuation Resumption (`eval_type_concrete`) ----
+
+let surface_core := use raw "../surface_core.disp"
+test surface_core.eval_type_concrete(4, Pair(Fn(Bool, Bool), Nat), pair(not, 3)) = true
+test surface_core.eval_type_concrete(4, Pair(Fn(Bool, Bool), Nat), pair(not, false)) = false
+test surface_core.eval_type_concrete(4, Pair(Fn(Bool, Bool), Fn(Bool, Bool)), pair(not, {_b} => 5)) = false
+test surface_core.eval_type_concrete(4, Sigma(Fn(Bool, Bool), {f} => Eq(f(true), false)), pair(not, t)) = true
