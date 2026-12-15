@@ -87,9 +87,11 @@ for this mix of inputs and the 32-use cap. The exact comparison above
 uses only measured work.
 
 The median over six native passes was 8.17 seconds with learning and
-8.19 seconds without practice. Each won three passes. The compact left-first
-rule had the lowest median at 7.83 seconds. We saw no clear native benefit
-from learning.
+8.19 seconds without practice. Each won three passes. The two-byte left-first
+rule had the lowest median at 7.83 seconds. In a [clean replay](replay.json.gz)
+the learner won two of six, with medians of 5.04 seconds with learning and
+4.93 seconds without practice. Compare policies within each run. We saw
+no clear native benefit from learning.
 
 A [separate experiment with a six-byte encoding](../../research/LIFETIME_OPTIMIZATION.md#can-a-smaller-program-actually-cross-that-threshold)
 changed how every program was stored. Across four new draws of 56 requests,
@@ -304,7 +306,9 @@ steps on everything else and won overall on grouped rows.
 
 The [order archive](row-order.json.gz) contains 864 reference commands,
 36 learner repeats and 864 native commands for agreement checks.
-There is no native timing claim for this comparison.
+A [clean rebuild and replay](row-order-replay.json.gz) reproduced all
+1,764 actions and successor images and all 12,756 reference phase charges
+in 10 h 30 min. There is no native timing claim for this comparison.
 
 ## Evidence and reproduction
 
@@ -317,6 +321,12 @@ rated the implementation 94/100 under the original rubric. The learner
 still uses a fixed procedure to fit its next set of rules. Only the external
 experiment compares the remaining lifetime costs of alternative edits.
 
+The [clean replay](replay.json.gz) rebuilt from scratch and ran all 24
+programs serially. All 9,581 commands matched the original choices and
+successor bytes, including all 15,852 reference phase charges. The full
+reproduction took 10 h 39 min including the build. The interactive report
+retains the original run.
+
 From the repository root on Linux x86-64 with Bash, Cargo, Python and the
 standard build tools, run [the reproduction script](reproduce.sh). The
 measurement host used Python 3.14.10 and an AMD Ryzen 7 5700G.
@@ -324,12 +334,14 @@ measurement host used Python 3.14.10 and an AMD Ryzen 7 5700G.
 | Command | Result |
 |---|---|
 | `bench/lifetime/reproduce.sh audit` | Check archived decisions, every bill and replay agreement without building |
+| `python -B bench/lifetime/audit.py --compare bench/lifetime/replay.json.gz` | Compare all decisions, images and charges across the two complete runs |
 | `python -B bench/lifetime/test_receipts.py` | Reject altered charges and a valid but incorrect final image |
 | `python -B bench/lifetime/chart.py` | Recalculate the interactive report from the raw receipts and check every displayed series |
 | `bench/lifetime/reproduce.sh check` | Bootstrap, self-build twice, lint, verify tests, build, exercise the wire format and reject an unsound proof |
 | `bench/lifetime/reproduce.sh repeat` | Also run the learner from scratch and compare every action, step and successor |
 | `bench/lifetime/reproduce.sh all` | Also run all controls, interventions and six native passes, then compare with the archive |
 | `python -B bench/lifetime/row_order.py` | Check the separate row-order archive |
+| `python -B bench/lifetime/row_order.py --archive bench/lifetime/row-order-replay.json.gz` | Check the same protocol on the clean replay |
 | `bench/lifetime/reproduce.sh order` | Rebuild and rerun just the row-order study and compare all receipts |
 
 Full reference evaluation takes hours. The script runs sequentially and removes
@@ -345,3 +357,18 @@ public rows using truth tables. It also compares every native transition with
 the reference. Re-execution is needed to independently establish an individual
 step count. The measured executable has SHA-256
 `89d5a1845625b298375c41b70323906fc38ab053084783885dbbd640c204ffa4`.
+
+### Cross-check of the separate representation experiment
+
+The x86-64 replay of the [hand-written decoder comparison](../../research/LIFETIME_OPTIMIZATION.md#can-a-smaller-program-actually-cross-that-threshold)
+agreed with the ARM records on all 1,456 reference and native pairs. This
+includes every action, successor image and 15,135 phase charges totaling
+157,436,789 steps. These measurements stay outside the primary score.
+
+To check the digest, concatenate each request's exact stdout bytes,
+reference first, then native, without adding separators. Visit the original
+set first with compact `agent` and `sample`. Then visit sets 1–4 in order.
+For each, use compact `agent`, `sample`, `no-practice`, `always-practice`,
+then original `agent` and `sample`. For each program use Change, Reverse,
+Sharing, Short, resetting between episodes. The 232,097 bytes have SHA-256
+`c05ecca6aaf8c5b8c9119a61a5c7a2cb032c7f53b3de8fd370d1854a53b05266`.
