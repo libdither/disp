@@ -577,3 +577,302 @@ cert_x86_tv_tconsts_and_coloring : Tree := {go} => {
 		not(x86_verify_lower_mod_memo(m_impure, [], bad_memo_ps, [], []))
 	if (ok_tc && ok_col && ok_u64 && ok_memo_pure) { YES } else { false }
 }
+
+/// Regression proofs for the 5 x86 translation-validator soundness fixes:
+///   1. Byte/div/SSE2 state updates & barriers, dirty-stack flush across `StoreIdx`/`CallReg`, hard-reject unsupported ops.
+///   2. `Lea` SIB `idx == Reg.RSP` (no-index) and `scale == 0` (scale 1) matching Intel SDM.
+///   3. Un-normalized `FlAdd`/`FlSub` operands and `ShlImm(_, 0)` flag preservation.
+///   4. Standalone mode (`x86_verify_pseudo_standalone`) and `R15`-modification guard disabling `X86TreeCtx` assumptions.
+///   5. 8-byte word non-overlap separation rejecting sub-8-byte overlapping stores (`0` vs `4`).
+cert_x86_tv_soundness_fixes : Tree := {go} => {
+	let u0 := U64.zero
+	let u1 := U64.one
+	// 1. Extended ops & unsupported-instruction barrier regressions
+	let ps_st8_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Store8(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_st8_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Store8(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_ld8_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Ins(XInstr.Load8U(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_ld8_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Ins(XInstr.Load8U(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.MovImm(Reg.RBX, u1)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_div_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Ins(XInstr.DivU(Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_div_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Ins(XInstr.DivU(Reg.RDI)),
+		XPseudo.Ins(XInstr.MovImm(Reg.RBX, u1)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_xmm_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Ins(XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_xmm_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Ins(XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0)),
+		XPseudo.Ins(XInstr.MovImm(Reg.RBX, u1)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_unsup_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Ins(x_mulu(Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_unsup_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Ins(x_mulu(Reg.RDI)),
+		XPseudo.Ins(XInstr.MovImm(Reg.RBX, u1)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_stidx_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.StoreIdx(Reg.R8, Reg.R9, 1, 0, Reg.RSI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_stidx_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.StoreIdx(Reg.R8, Reg.R9, 1, 0, Reg.RSI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_callr_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.CallReg(Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_callr_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.CallReg(Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_ldidx_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.LoadIdx(Reg.RAX, Reg.R8, Reg.R9, 1, 0)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RSI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_ldidx_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.LoadIdx(Reg.RAX, Reg.R8, Reg.R9, 1, 0)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RSI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_ext_ok_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.R10, Reg.R8)),
+		XPseudo.Ins(XInstr.Load8U(Reg.RAX, Reg.R10, 0)),
+		XPseudo.Ins(XInstr.MovImm(Reg.R10, u0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_ext_ok_opt := tv_later(go, [
+		XPseudo.Ins(XInstr.Load8U(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.MovImm(Reg.R10, u0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ok_ext :=
+		not(x86_verify_pseudo_opt(ps_st8_orig, ps_st8_bad)) &&
+		not(x86_verify_pseudo_opt(ps_ld8_orig, ps_ld8_bad)) &&
+		not(x86_verify_pseudo_opt(ps_div_orig, ps_div_bad)) &&
+		not(x86_verify_pseudo_opt(ps_xmm_orig, ps_xmm_bad)) &&
+		not(x86_verify_pseudo_opt(ps_unsup_orig, ps_unsup_bad)) &&
+		not(x86_verify_pseudo_opt(ps_stidx_orig, ps_stidx_bad)) &&
+		not(x86_verify_pseudo_opt(ps_callr_orig, ps_callr_bad)) &&
+		not(x86_verify_pseudo_opt(ps_ldidx_orig, ps_ldidx_bad)) &&
+		x86_verify_pseudo_opt(ps_ext_ok_orig, ps_ext_ok_opt)
+	// 2. `Lea` SIB `idx == Reg.RSP` and `scale == 0`
+	let ps_lea_rsp_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDI)),
+		XPseudo.Ins(XInstr.Add(Reg.RAX, Reg.RSP)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_lea_rsp_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Lea(Reg.RAX, Reg.RDI, Reg.RSP, 1, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_lea_sc0_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDI)),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RAX, 5)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_lea_sc0_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Lea(Reg.RAX, Reg.RDI, Reg.RSI, 0, 5)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_lea_imm_ok := tv_later(go, [
+		XPseudo.Ins(XInstr.Lea(Reg.RAX, Reg.RDI, Reg.RSP, 1, 5)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_lea_sc1_ok := tv_later(go, [
+		XPseudo.Ins(XInstr.Lea(Reg.RAX, Reg.RDI, Reg.RSI, 1, 5)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ok_lea :=
+		not(x86_verify_pseudo_opt(ps_lea_rsp_orig, ps_lea_rsp_bad)) &&
+		not(x86_verify_pseudo_opt(ps_lea_sc0_orig, ps_lea_sc0_bad)) &&
+		x86_verify_pseudo_opt(ps_lea_sc0_orig, ps_lea_imm_ok) &&
+		x86_verify_pseudo_opt(ps_lea_sc0_bad, ps_lea_sc1_ok)
+	// 3. `FlAdd`/`FlSub` un-normalized flags & `ShlImm(_, 0)` flag preservation
+	let ps_fladd_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Add(Reg.RAX, Reg.RSI)),
+		XPseudo.Ins(XInstr.MovImm(Reg.RBX, u0)),
+		XPseudo.Ins(XInstr.Add(Reg.RBX, Reg.RAX)),
+		XPseudo.PatchJcc(Cond.B, 1),
+		XPseudo.Ins(XInstr.MovImm(Reg.R10, u1)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_fladd_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Add(Reg.RAX, Reg.RSI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.PatchJcc(Cond.B, 1),
+		XPseudo.Ins(XInstr.MovImm(Reg.R10, u1)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_flsub_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Sub(Reg.RAX, Reg.RSI)),
+		XPseudo.Ins(XInstr.SubImm32(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.B, 1),
+		XPseudo.Ins(XInstr.MovImm(Reg.R10, u1)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_flsub_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Sub(Reg.RAX, Reg.RSI)),
+		XPseudo.PatchJcc(Cond.B, 1),
+		XPseudo.Ins(XInstr.MovImm(Reg.R10, u1)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_shl0_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+		XPseudo.Ins(XInstr.ShlImm(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.Ins(XInstr.MovImm(Reg.R10, u1)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_shl0_opt := tv_later(go, [
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.Ins(XInstr.MovImm(Reg.R10, u1)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ok_flags :=
+		not(x86_verify_pseudo_opt(ps_fladd_orig, ps_fladd_bad)) &&
+		not(x86_verify_pseudo_opt(ps_flsub_orig, ps_flsub_bad)) &&
+		x86_verify_pseudo_opt(ps_shl0_orig, ps_shl0_opt)
+	// 4. Standalone mode & `R15` modification guard
+	let ps_r15_store := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r15_store_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r15_rsp := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r15_rsp_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r15_mod_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.R15, Reg.R9)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r15_mod_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.R15, Reg.R9)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_std_fwd_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 8, Reg.RSI)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_std_fwd_opt := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 8, Reg.RSI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r8_rsp := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r8_rsp_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ok_std :=
+		not(x86_verify_pseudo_standalone(ps_r15_store, ps_r15_store_bad)) &&
+		not(x86_verify_pseudo_standalone(ps_r15_rsp, ps_r15_rsp_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r8_rsp, ps_r8_rsp_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r15_mod_orig, ps_r15_mod_bad)) &&
+		x86_verify_pseudo_standalone(ps_std_fwd_orig, ps_std_fwd_opt) &&
+		x86_verify_pseudo_standalone(ps_lea_sc0_orig, ps_lea_imm_ok)
+	// 5. Sub-8-byte overlapping word-store aliasing (`0` vs `4`)
+	let ps_ov4_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 4, Reg.RSI)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_ov4_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 4, Reg.RSI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let r8_sym := tv_init_reg(Reg.R8)
+	let ok_ov :=
+		not(x86_verify_pseudo_opt(ps_ov4_orig, ps_ov4_bad)) &&
+		not(x86_verify_pseudo_standalone(ps_ov4_orig, ps_ov4_bad)) &&
+		not(tv_mem_disjoint(r8_sym, 0, r8_sym, 4)) &&
+		not(tv_mem_disjoint(r8_sym, 4, r8_sym, 0)) &&
+		not(tv_mem_disjoint(r8_sym, 0, r8_sym, 7)) &&
+		tv_mem_disjoint(r8_sym, 0, r8_sym, 8) &&
+		tv_mem_disjoint(r8_sym, 8, r8_sym, 0)
+	if (ok_ext && ok_lea && ok_flags && ok_std && ok_ov) { YES } else { false }
+}
