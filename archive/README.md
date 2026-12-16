@@ -1,8 +1,10 @@
 # Archive
 
-Retired code kept on disk only where live tests or the website still load it. Earlier retired prototypes (`judge/`, `provenance-kernel/`, `type-system-goals/`, `playground-dial/`, `why-page/`, `one-offs/`) and superseded design proposals were removed from the working tree and remain recoverable in git history.
+Retired code and historical research docs kept on disk for reference or where live tests/website examples still load them. Earlier retired prototypes (`judge/`, `provenance-kernel/`, `type-system-goals/`, `playground-dial/`, `why-page/`, `one-offs/`) and superseded design proposals were removed from the working tree and remain recoverable in git history.
 
 ## Directory
 
-- [`live-kernel/`](live-kernel/) — The earlier two-op trusted-core kernel (`kernel/`, `std/`, `tests/`, `TYPE_THEORY.typ`, `KERNEL_DESIGN.md`, `NEGATIVE_TYPES.md`, `BUGS.md`). Superseded by [`lib/kernel/`](../lib/kernel/), but kept loadable because host driver tests (`test/guards.test.ts`, `test/modules.test.ts`), website playground examples, and CI still exercise its protocol.
-- [`evaluators/`](evaluators/) — Archived alternative evaluators (`rust-ic-strands/`, `rust-ic-linear-strands/`, `tree-net/`, `rust-ic-net/`, `lambada/`). Superseded by [`evaluators/wasm-eval/`](../evaluators/wasm-eval/) and [`evaluators/rust-eager/`](../evaluators/rust-eager/); kept loadable on demand for differential conformance and interaction-net research.
+- [`live-kernel/`](live-kernel/) — The earlier two-op trusted-core kernel (`kernel/`, `std/`, `tests/`, `TYPE_THEORY.typ`, `KERNEL_DESIGN.md`, `NEGATIVE_TYPES.md`, `BUGS.md`). Superseded by [`core/kernel.disp`](../core/kernel.disp), but kept loadable because website playground examples and legacy tests still exercise its protocol.
+- [`evaluators/`](evaluators/) — Archived alternative evaluators (`rust-ic-strands/`, `rust-ic-linear-strands/`, `tree-net/`, `rust-ic-net/`, `lambada/`). Superseded by the native compiler (`boot/disp-boot/` and `lib/`); kept on demand for differential conformance and interaction-net research.
+- [`docs/`](docs/) — Archived design documents superseded by newer work, including [`interaction-net-superposition-optimizer.typ`](docs/interaction-net-superposition-optimizer.typ) (formerly `research/OPTIMIZER.typ`).
+- [`reports/`](reports/) — Archived literature/reference reports (`Proof length minimization reward hacking.md`, `World models diffusion and library learning.md`) whose code pointers targeted retired host/evaluator paths.

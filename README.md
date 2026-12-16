@@ -318,7 +318,7 @@ lib/                        -- the language, written in itself (unified raw + ch
 
 test/                       -- checked source fixtures and executable target tests
 bench/                      -- historical benchmark inputs
-research/                   -- research notes and designs (`OPTIMIZER.typ`, `CLAIMS_OVER_TREES.md`, `NATIVE_BOOTSTRAP_PLAN.typ`, `reports/`)
+research/                   -- research notes and designs (`THE_NATURE_OF_ABSTRACTION.typ`, `LIFETIME_OPTIMIZATION.md`, `CLAIMS_OVER_TREES.md`, `NATIVE_BOOTSTRAP_PLAN.typ`, `reports/`)
 archive/                    -- earlier evaluators and `live-kernel/` for historical examples (see `archive/README.md`)
 editors/                    -- editor support (vscode-disp)
 *.md, *.typ                 -- docs for what runs today: the kernel, the host pipeline, the evaluator (rated in the Documentation table above)
