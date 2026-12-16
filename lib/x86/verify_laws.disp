@@ -7,56 +7,82 @@
 // translation validator (`lib/x86/verify.disp`) into universally quantified
 // theorems verified directly by pinned `core/kernel.disp` (`check_cert`).
 
+open use raw "../nat.disp"
 open use raw "../wasm/u64.disp"
 open use raw "isa.disp"
 open use raw "eval.disp"
 open use raw "verify.disp"
 open use "../surface.disp"
 
-// ---- 1. `MaskPCM` Separation-Logic Non-Aliasing Laws (`tv_mem_disjoint_ex`) ----
+// ---- 1. `MaskPCM` Separation-Logic Non-Aliasing Laws (`tv_mem_disjoint_cfg` / `tv_mem_disjoint_ex`) ----
+
+/// Typing witness for structural `>=` so symbolic kernel proofs fold `tv_ge_n` atomically
+tv_ge_n_ty : Nat -> Nat -> Bool := tv_ge_n
+
+/// Typing witness for `Nat.dist` so symbolic kernel proofs fold offset-distance calls atomically
+tv_dist_ty : Nat -> Nat -> Nat := Nat.dist
+
+/// Universal symmetry of `Nat.dist` (grounds same-base 8-byte separation symmetry)
+rec tv_dist_sym : {a : Nat, b : Nat} -> Eq(Nat.dist(a, b), Nat.dist(b, a)) :=>
+	if (is_zero(a)) { if (is_zero(b)) { qed } else { qed } }
+	else if (is_zero(b)) { qed }
+	else { tv_dist_sym(nat_pred(a), nat_pred(b)) }
 
 /// Irreflexivity: no `(base, off)` cell is ever disjoint from itself (prevents aliasing blind spots)
 tv_mem_disjoint_irrefl : {has_frame : Bool, b : Tree, o : Tree} ->
 	Eq(tv_mem_disjoint_ex(has_frame, b, o, b, o), false) :=> qed
 
-/// Stack frame (`InitR(RSP)`) and `X86TreeCtx` (`InitR(R15)`) are universally disjoint in both directions
+/// Configurable irreflexivity across both `X86TreeCtx` and standalone (`use_ctx = false`) modes
+tv_mem_disjoint_cfg_irrefl : {use_ctx : Bool, has_frame : Bool, b : Tree, o : Tree} ->
+	Eq(tv_mem_disjoint_cfg(use_ctx, has_frame, b, o, b, o), false) :=> qed
+
+/// Stack frame (`InitR(RSP)`) and `X86TreeCtx` (`InitR(R15)`) are universally disjoint in `use_ctx` mode
 tv_mem_disjoint_rsp_r15 : {has_frame : Bool, o1 : Tree, o2 : Tree} ->
 	Eq(tv_mem_disjoint_ex(has_frame, tv_init_reg(Reg.RSP), o1, tv_init_reg(Reg.R15), o2), true) :=> qed
 
 tv_mem_disjoint_r15_rsp : {has_frame : Bool, o1 : Tree, o2 : Tree} ->
 	Eq(tv_mem_disjoint_ex(has_frame, tv_init_reg(Reg.R15), o1, tv_init_reg(Reg.RSP), o2), true) :=> qed
 
-/// Distinct offsets from the same symbolic base are universally disjoint
-tv_mem_disjoint_distinct_off : {has_frame : Bool, b : Tree, o1 : Tree, o2 : Tree} ->
-	Eq(o1 == o2, false) -> Eq(tv_mem_disjoint_ex(has_frame, b, o1, b, o2), true) :=> {_h} => qed
+/// Standalone mode (`use_ctx = false, has_frame = false`) never assumes `RSP` and `R15` are disjoint
+tv_mem_disjoint_standalone_no_r15_rsp : {o1 : Tree, o2 : Tree} ->
+	Eq(tv_mem_disjoint_cfg(false, false, tv_init_reg(Reg.RSP), o1, tv_init_reg(Reg.R15), o2), false) :=> qed
+
+/// Same-base 8-byte separated offsets (`|o1 - o2| >= 8`) are universally disjoint
+tv_mem_disjoint_sep8_off : {has_frame : Bool, b : Tree, o1 : Nat, o2 : Nat} ->
+	Eq(tv_off_disjoint8(o1, o2), true) -> Eq(tv_mem_disjoint_ex(has_frame, b, o1, b, o2), true) :=>
+	{_h} => if (o1 == o2) { qed } else { qed }
+
+/// Overlapping 8-byte word accesses (offsets `0` and `4`) from the same base are never disjoint
+tv_mem_disjoint_overlap4 : {has_frame : Bool, b : Tree} ->
+	Eq(tv_mem_disjoint_ex(has_frame, b, 0, b, 4), false) :=> qed
 
 /// Symmetry of same-base non-aliasing for all `(has_frame, b, o1, o2)`
-tv_mem_disjoint_same_base_sym : {has_frame : Bool, b : Tree, o1 : Tree, o2 : Tree} ->
+tv_mem_disjoint_same_base_sym : {has_frame : Bool, b : Tree, o1 : Nat, o2 : Nat} ->
 	Eq(tv_mem_disjoint_ex(has_frame, b, o1, b, o2), tv_mem_disjoint_ex(has_frame, b, o2, b, o1)) :=>
-	if (o1 == o2) { qed } else { qed }
+	if (o1 == o2) { qed } else { seq(tv_dist_sym(o1, o2), qed) }
 
 /// Symmetry of non-escaping private frame (`has_frame = true`) for `RSP` vs any arbitrary base `b`
-tv_mem_disjoint_frame_sym : {b : Tree, o1 : Tree, o2 : Tree} ->
+tv_mem_disjoint_frame_sym : {b : Tree, o1 : Nat, o2 : Nat} ->
 	Eq(tv_mem_disjoint_ex(true, tv_init_reg(Reg.RSP), o1, b, o2),
 		tv_mem_disjoint_ex(true, b, o2, tv_init_reg(Reg.RSP), o1)) :=>
 	if (b == tv_init_reg(Reg.RSP)) {
-		if (o1 == o2) { qed } else { qed }
+		if (o1 == o2) { qed } else { seq(tv_dist_sym(o1, o2), qed) }
 	} else if (b == tv_init_reg(Reg.R15)) { qed }
 	else { qed }
 
 /// Symmetry of two-region `tv_mem_disjoint` (`has_frame = false`) for `RSP` vs any base `b`
-tv_mem_disjoint_rsp_sym : {b : Tree, o1 : Tree, o2 : Tree} ->
+tv_mem_disjoint_rsp_sym : {b : Tree, o1 : Nat, o2 : Nat} ->
 	Eq(tv_mem_disjoint(tv_init_reg(Reg.RSP), o1, b, o2), tv_mem_disjoint(b, o2, tv_init_reg(Reg.RSP), o1)) :=>
 	if (b == tv_init_reg(Reg.RSP)) {
-		if (o1 == o2) { qed } else { qed }
+		if (o1 == o2) { qed } else { seq(tv_dist_sym(o1, o2), qed) }
 	} else if (b == tv_init_reg(Reg.R15)) { qed }
 	else { qed }
 
 /// Symmetry of two-region `tv_mem_disjoint` (`has_frame = false`) for `R15` vs any base `b`
-tv_mem_disjoint_r15_sym : {b : Tree, o1 : Tree, o2 : Tree} ->
+tv_mem_disjoint_r15_sym : {b : Tree, o1 : Nat, o2 : Nat} ->
 	Eq(tv_mem_disjoint(tv_init_reg(Reg.R15), o1, b, o2), tv_mem_disjoint(b, o2, tv_init_reg(Reg.R15), o1)) :=>
 	if (b == tv_init_reg(Reg.R15)) {
-		if (o1 == o2) { qed } else { qed }
+		if (o1 == o2) { qed } else { seq(tv_dist_sym(o1, o2), qed) }
 	} else if (b == tv_init_reg(Reg.RSP)) { qed }
 	else { qed }
 
@@ -83,7 +109,7 @@ tv_mem_get_set_empty : {has_frame : Bool, effs : Tree, b : Tree, o : Tree, v : T
 	Eq(tv_mem_get(tv_mem_set(has_frame, [], effs, b, o, v).fst, b, o), pair("Some", v)) :=> qed
 
 /// Store-to-load forwarding after overwriting/preserving a single-entry memory `[(b0, o0) -> (v0, d0)]`
-tv_mem_get_set_single : {has_frame : Bool, effs : Tree, b0 : Tree, o0 : Tree, v0 : Tree, d0 : Bool, b : Tree, o : Tree, v : Tree} ->
+tv_mem_get_set_single : {has_frame : Bool, effs : Tree, b0 : Tree, o0 : Nat, v0 : Tree, d0 : Bool, b : Tree, o : Nat, v : Tree} ->
 	Eq(tv_mem_get(tv_mem_set(has_frame, [pair(pair(b0, o0), pair(v0, d0))], effs, b, o, v).fst, b, o), pair("Some", v)) :=>
 	if (b0 == b && o0 == o) { qed }
 	else if (tv_mem_disjoint_ex(has_frame, b, o, b0, o0)) { qed }
