@@ -381,7 +381,7 @@ The picture the repo has been converging on, in layers:
    near).
 4. **A goal.** The user, or a program, states a budget or prices for time, space, heat and errors, and
    the runtime picks the policy. Budgets and prices are two forms of one constraint
-   (research/NATURE_OF_AGENTS.md §6, "Regularizers are prices").
+   (formerly `research/NATURE_OF_AGENTS.md` §6, "Regularizers are prices", in git history).
 
 **Why the middle layer has to be concrete.** If forgetting is built into ordinary rules (tree
 calculus's K, combinator annihilation), every rewrite pays heat whether the program needed to forget
@@ -406,9 +406,9 @@ good substrate has a large region of such points reachable by independent knobs,
 measurements place each candidate in it.
 
 **What the repo already says about this, and where:**
-- research/NATURE_OF_AGENTS.md: the resource table (space as fuel, time as rounds, entropy, heat as
-  commit), lines 58–66, and "Regularizers are prices", lines 148–170, which prices erasure among other
-  resources and sets an exchange rate between them.
+- `research/NATURE_OF_AGENTS.md` (removed; recoverable in git history): the resource table (space as
+  fuel, time as rounds, entropy, heat as commit) and "Regularizers are prices", which prices erasure
+  among other resources and sets an exchange rate between them.
 - research/REVERSIBLE_CORE.md, archived (read it with `git show d7e3b96:research/REVERSIBLE_CORE.md`):
   "What copying and erasing cost" (§2), and "History as a resource" (§3.6): a clean run, an inverse
   that erases the input, undo anywhere, measuring the true loss, and "Forget for heat".

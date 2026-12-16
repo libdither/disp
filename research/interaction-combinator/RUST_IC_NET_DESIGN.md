@@ -8,7 +8,7 @@ is a genuine **parked agent** — the structure required to distribute reduction
 threads, which the hash-consed collapse structurally cannot give.
 
 > Calculus spec: [`tc-net.typ`](tc-net.typ) (authoritative for agents + rules).
-> Consumer: [`research/OPTIMIZER.typ`](../OPTIMIZER.typ) (the optimizer this exists for).
+> Consumer: [`archive/docs/interaction-net-superposition-optimizer.typ`](../../archive/docs/interaction-net-superposition-optimizer.typ) (archived design this existed for).
 > This doc synthesizes a 5-track deep-dive (HVM2, materialization, scheduler/GC,
 > prior art, host integration). The CPU engine has since been **built through M2d**
 > (see §10 for the landed milestones); read this doc for rationale, the crate for truth.
