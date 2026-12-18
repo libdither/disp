@@ -31,16 +31,17 @@ raw non_interference := Sierp.non_interference
 
 // ---- Contextual type-world predicate (`sierp_world`) ----
 
-raw let SIERP_PI_TAG    := (Unit -> Unit).fst
+raw let SIERP_PI_SAMPLE := (Unit -> Unit)
+raw let SIERP_PI_H1     := SIERP_PI_SAMPLE.fst.fst.fst
+raw let SIERP_PI_H2     := SIERP_PI_SAMPLE.fst.fst.snd.fst
 raw let SIERP_SIGMA_TAG := Pair(Unit, Unit).fst
 raw let SIERP_BOOL_TREE := Bool
 
 raw let is_pi_over_bool := {T} =>
-	if (is_fork(T)) {
-		let (tag, body) := T
-		if (tag == SIERP_PI_TAG && is_fork(body) && is_leaf(body.fst) && is_fork(body.snd)) {
-			let (dom, _fam) := body.snd
-			dom == SIERP_BOOL_TREE
+	if (is_fork(T) && is_stem(T.snd) && is_stem(T.fst)) {
+		let h := T.fst.fst
+		if (is_fork(h) && h.fst == SIERP_PI_H1 && is_fork(h.snd) && h.snd.fst == SIERP_PI_H2 && is_stem(h.snd.snd)) {
+			h.snd.snd.fst == SIERP_BOOL_TREE
 		} else { false }
 	} else { false }
 

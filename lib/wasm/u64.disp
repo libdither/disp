@@ -85,13 +85,30 @@ raw let rec bits_barrel :: {shift : Nat -> Word -> Word -> Pair(Word, Word), bit
 
 // ---- Nat conversions (internal helpers)
 raw let rec nat_dbl :: {n : Nat} -> Nat :=> triage(zero, {_} => zero, {_z, k} => succ(succ(nat_dbl(k))), n)
-raw let rec nat_halve :: {n : Nat} -> Pair(Bool, Nat) :=>
+// Peel 16 successors sequentially per recursive frame so large unary counts stay well within stack limits.
+raw let nat_add8 := {q} => succ(succ(succ(succ(succ(succ(succ(succ(q))))))))
+raw let nat_sub2_opt := {n} =>
+	triage(t, {_} => t, {_, n1} => triage(t, {_} => t, {_, n2} => t(n2), n1), n)
+raw let nat_sub4_opt := {n} =>
+	triage(t, {n2} => nat_sub2_opt(n2), {_, _} => t, nat_sub2_opt(n))
+raw let nat_sub8_opt := {n} =>
+	triage(t, {n4} => nat_sub4_opt(n4), {_, _} => t, nat_sub4_opt(n))
+raw let nat_sub16_opt := {n} =>
+	triage(t, {n8} => nat_sub8_opt(n8), {_, _} => t, nat_sub8_opt(n))
+raw let rec nat_halve_small :: {n : Nat} -> Pair(Bool, Nat) :=>
 	if (is_zero(n)) { pair(false, zero) }
 	else if (is_zero(nat_pred(n))) { pair(true, zero) }
 	else {
-		let r := nat_halve(nat_pred(nat_pred(n)))
+		let r := nat_halve_small(nat_pred(nat_pred(n)))
 		pair(r.fst, succ(r.snd))
 	}
+raw let rec nat_halve :: {n : Nat} -> Pair(Bool, Nat) :=>
+	if (is_zero(n)) { pair(false, zero) }
+	else if let Stem(rest) = nat_sub16_opt(n) {
+		let r := nat_halve(rest)
+		pair(r.fst, nat_add8(r.snd))
+	}
+	else { nat_halve_small(n) }
 // fill a word of z's shape from n's bits, low first; returns pair(word, n >> width)
 raw impl Bits {
 	rec of_nat :: {z : Word, n : Nat} -> Pair(Word, Nat) :=>

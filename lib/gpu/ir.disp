@@ -84,8 +84,27 @@ raw export Enum.new("GStatus", <
 
 // ---- 2. Static well-formedness & barrier-uniformity validation (`gpu_validate_kernel`)
 
+// Peel eight successors sequentially per recursive frame so `524,280`-wide unary bounds stay well within stack limits.
+raw let nat_peel1 := {n} =>
+	triage(pair(true, zero), {_} => pair(false, zero), {a, b} => pair(is_leaf(a), b), n)
+raw let nat_peel2 := {n} => {
+	let (ok, b) := nat_peel1(n)
+	if (ok) { nat_peel1(b) } else { pair(false, zero) }
+}
+raw let nat_peel4 := {n} => {
+	let (ok, b) := nat_peel2(n)
+	if (ok) { nat_peel2(b) } else { pair(false, zero) }
+}
+raw let nat_peel8 := {n} => {
+	let (ok, b) := nat_peel4(n)
+	if (ok) { nat_peel4(b) } else { pair(false, zero) }
+}
 raw let rec is_valid_nat := {n} =>
-	triage(true, {_} => false, {a, b} => is_leaf(a) && is_valid_nat(b), n)
+	if (is_leaf(n)) { true }
+	else {
+		let (ok, rest) := nat_peel8(n)
+		ok && is_valid_nat(rest)
+	}
 
 raw let is_bool_leaf := {b} => is_leaf(b) || (is_stem(b) && is_leaf(stem_child(b)))
 
