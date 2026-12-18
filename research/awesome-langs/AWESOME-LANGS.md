@@ -3,7 +3,7 @@
 Languages and systems surveyed against **disp**'s goals, December 2026.
 Scored on the five axes defined in [`_AXES.md`](_AXES.md); one file per project with
 the full argument. The survey began in August 2026: activity dates verified via the GitHub API on 2026-08-03
-(Mojo: 2026-08-18, the day its compiler went open source; Telomare: 2026-08-26; Stellogen: 2026-09-04; Nock/Hoon: 2026-09-12; Thermite: 2026-09-14; HVM4 and Bend 2: 2026-09-17; Narya, Dedukti / Lambdapi and Andromeda 2: 2026-09-30; Vine: 2026-11-11; Vx: 2026-11-25).
+(Mojo: 2026-08-18, the day its compiler went open source; Telomare: 2026-08-26; Stellogen: 2026-09-04; Nock/Hoon: 2026-09-12; Thermite: 2026-09-14; HVM4 and Bend 2: 2026-09-17; Narya, Dedukti / Lambdapi and Andromeda 2: 2026-09-30; Vine: 2026-11-11; Vx: 2026-11-25). Rattle / AnTT was checked on 2026-12-18.
 
 **disp in one sentence:** write a spec as a dependent type, turn the checker into a
 0/1 score, multiply by measured cost, search for a program that is both provably
@@ -32,6 +32,7 @@ Cells are `symbol percent`: the share of what `GOALS.md` asks for, per [`_AXES.m
 | [**Vine / Ivy / IVM**](vine.md) | ✗ 17% | ✗ 0% | ✗ 0% | ◐ 35% | ✗ 0% | the *net runtime* disp's Rust net evaluator was modelled on; copying done by code, so one copier is enough |
 | [**Metamath Zero**](metamath-zero.md) | ◐ 67% | ◐ 35% | **✅ 100%** | ◐ 50% | ✗ 0% | the *kernel* + hardware model + self-verification |
 | [**Verus**](verus.md) | ✗ 0% | ◐ 50% | ✗ 0% | ◐ 70% | ◐ 52% | *delivered outcomes* — verified fast systems code from specs |
+| [**Rattle / AnTT**](rattle.md) | ✅ 83% | ✅ 100% | ◐ 30% | ✅ 85% | ◐ 42% | cubical proofs of systems code, including handwritten vector instructions in a linked executable |
 | [**F\* / Low\* / Pulse**](fstar-lowstar-pulse.md) | ◐ 67% | ✅ 90% | ✗ 20% | ✅ 85% | ✗ 0% | the *shipping baseline*: dependent spec → verified fast C |
 | [**Lean 4**](lean4.md) | ✅ 100% | ✅ 90% | ✅ 80% | ◐ 35% | ◐ 35% | *spec power* + where the AI provers live |
 | [**Nova**](nova.md) | ✗ 0% | ✅ 82% | ✅ 90% | ✗ 0% | ✗ 0% | the *equality* answer + certificate/kernel split |
@@ -87,7 +88,7 @@ untested at scale, and the [unscored approach table](_SCORES.md#approach-unscore
   at a search; Stellogen cannot run what it inspects. Only disp, Nock and Stellogen do it without
   quotation, which is not scored.
 - **G2 (specification):** Lean, Rocq, Agda and Idris have far larger mature libraries than disp, and on equality
-  Nova (extensional), Agda and Blight (cubical) and Narya (observational) have built-in computable transport,
+  Nova (extensional), Agda, Blight and [AnTT](rattle.md) (cubical) and Narya (observational) have built-in computable transport,
   whereas disp's minimal verified core (`core/kernel.disp`) currently encodes observational `ObsPath`, Leibniz `Id`,
   setoids, and two-point `PathI` (`Interval := Bool`) in libraries (`lib/eq.disp`, `lib/cubical.disp`, `lib/theories/cubical.disp`)
   without a primitive cubical interval. Dedukti and Andromeda let the user add equality rules: Dedukti assumes
@@ -101,7 +102,9 @@ untested at scale, and the [unscored approach table](_SCORES.md#approach-unscore
 - **G4 (execution):** Verus/Rust ≈ Mojo ≈ Vx ≈ ATS ≈ Soma ≈ Bend 2 on raw speed; CakeML, MM0 and the
   Jasmin/bedrock2 line have the verified path to the machine, Low* a model of C, and Vx a declared
   model of the memory hierarchy that its type checker reads and prices transfers with: a model of
-  the machine's resources, where the others model what its instructions do. On cost-returning execution,
+  the machine's resources, where the others model what its instructions do.
+  [Rattle](rattle.md) carries contracts from its intermediate representation to an x86-64 Linux
+  process model, even when a verified assembly routine replaces a loop. On cost-returning execution,
   disp's `wasm_exec` now returns `(ops, misses)` as disp values calibrated against Cranelift ns, while
   CryptOpt's measuring lives in its external tool and HVM4, Vine and Telomare only print cost beside the run.
 - **G5 (search):** CryptOpt (randomized, certified) and Verus+IDS (neural, with cost in the loop)
@@ -195,6 +198,9 @@ untested at scale, and the [unscored approach table](_SCORES.md#approach-unscore
     bandwidths and edges in a file, checks placements and prices transfers against it before code
     exists, and states vendor figures as unverified rather than fitting them. A working format for
     the resource side of the hardware bullet of `GOALS.md`. → `vx.md`
+18. **Test which rewrites the proof rules forbid.** [Rattle](rattle.md#what-disp-could-borrow)
+    proves that a particular call can be inlined and that changing its answer or making it loop
+    violates the same rule. Use a valid rewrite and two impossible ones to test each new rule.
 
 ---
 
