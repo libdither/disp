@@ -4,6 +4,8 @@ raw open use raw "../prelude.disp"
 raw open use raw "../theories/auto.disp"
 raw open use raw "../raw_util.disp"
 
+raw let state := use raw "state.disp"
+
 raw configured_row := {settings} => raw_assoc_lookup(settings, "seed_row")
 
 raw let add_cap := {row, cap} =>
@@ -43,27 +45,41 @@ raw let rec proofs_row_go := {pfs, acc} =>
 /// Compute the minimal capability row used by a list of `ProofOp` derivation trees.
 raw proofs_row := {pfs} => proofs_row_go(pfs, ROW_PURE)
 
-raw let rec raw_remove_claim := {claims, claim} =>
+raw let rec remove_one := {claims, claim} =>
 	if (is_nil(claims)) { [] }
-	else if (claims.fst == claim) { raw_remove_claim(claims.snd, claim) }
-	else { cons(claims.fst, raw_remove_claim(claims.snd, claim)) }
+	else if (claims.fst == claim) { claims.snd }
+	else { cons(claims.fst, remove_one(claims.snd, claim)) }
 
-/// Direct imports specify the claims they read. Upstream certificates only
-/// record dependencies, so first collect candidates whose local proofs fit.
-raw let rec select_claims := {target, T, v, pf, wanted, entries, proofs} =>
+/// Direct reads pin slots. Legacy callers may request one fitting occurrence
+/// per (type, value). A standalone dependency has no read list (wanted = leaf).
+/// The entry label, ignored by pack_cert, preserves the original slot during replay.
+raw let rec select_claims := {target, cursor, wanted, include_prior, entries, proofs} => {
+	let (i, T, v, pf) := cursor
 	if ((is_stem(wanted) && is_nil(wanted.fst)) || (is_leaf(wanted) && T == Unit && v == t)) {
 		t(pair(raw_rev(entries), raw_rev(proofs)))
 	} else if (is_fork(v) && eff_mod.is_eff_op(pf)) {
 		let parts := product_parts(T)
-		let (A, B) := parts.fst
-		let claim := pair(A, v.fst)
 		let k := eff_mod.eff_op_k(pf)
 		if (not(is_stem(parts)) || not(is_fork(k))) { t }
-		else if (if (is_stem(wanted)) { raw_mem(wanted.fst, claim) } else { row_subset(proof_row(k.fst), target) }) {
-			let rest := if (is_stem(wanted)) { t(raw_remove_claim(wanted.fst, claim)) } else { t }
-			select_claims(target, B, v.snd, k.snd, rest, cons(pair(t, claim), entries), cons(k.fst, proofs))
-		} else { select_claims(target, B, v.snd, k.snd, wanted, entries, proofs) }
+		else {
+			let (A, B) := parts.fst
+			let claim := pair(A, v.fst)
+			let next := (succ(i), B, v.snd, k.snd)
+			let pinned := is_stem(wanted) && raw_mem(wanted.fst, t(i))
+			let required := pinned || (is_stem(wanted) && raw_mem(wanted.fst, claim))
+			let fits := (required || include_prior) && row_subset(proof_row(k.fst), target)
+			if (pinned && not(fits)) { t }
+			else if (fits) {
+				let key := if (pinned) { t(i) } else { claim }
+				let rest := if (required) { t(remove_one(wanted.fst, key)) } else { wanted }
+				select_claims(target, next, rest, include_prior, cons(pair(t(i), claim), entries), cons(k.fst, proofs))
+			} else { select_claims(target, next, wanted, include_prior, entries, proofs) }
+		}
 	} else { t }
+}
+
+raw let select_view := {target, cert, wanted, include_prior} =>
+	select_claims(target, (0, Cert.ty(cert), Cert.val(cert), Cert.proof(cert)), wanted, include_prior, [], [])
 
 raw let rec edges_union_row := {edges, acc} =>
 	if (is_nil(edges)) { acc }
@@ -78,44 +94,88 @@ raw let try_view := {allowed, deps, entries, proofs} => {
 	} else { t }
 }
 
-/// A dropped dependency may invalidate only some upstream claims. Extend
-/// the last verified prefix in declaration order when batch replay fails.
-raw let rec replay_prefix := {target, deps, es, ps, kept, proofs, view} =>
-	if (is_nil(es)) { view }
+/// Consume legacy occurrences only after successful replay. A failed
+/// pinned slot is fatal even if a later occurrence proves the same claim.
+raw let rec replay_prefix := {target, deps, extra, wanted, es, ps, kept, proofs, view} =>
+	if (is_stem(wanted) && is_nil(wanted.fst)) { view }
+	else if (is_nil(es)) { if (is_leaf(wanted)) { view } else { t } }
 	else {
+		let (slot, claim) := es.fst
+		let pinned := is_stem(wanted) && raw_mem(wanted.fst, slot)
 		let next := cons(es.fst, kept)
 		let pfs := cons(ps.fst, proofs)
-		let result := try_view(target, deps, raw_rev(next), raw_rev(pfs))
-		if (is_stem(result)) { replay_prefix(target, deps, es.snd, ps.snd, next, pfs, result) }
-		else { replay_prefix(target, deps, es.snd, ps.snd, kept, proofs, view) }
+		// A pinned slot already supplied its edges. Commit optional edges only with their slot.
+		let candidate := if (pinned || not(is_stem(extra))) { deps } else { raw_append(extra.fst(slot), deps) }
+		let result := try_view(target, candidate, raw_rev(next), raw_rev(pfs))
+		if (is_stem(result)) {
+			let key := if (pinned) { slot } else { claim }
+			let rest := if (is_stem(wanted)) { t(remove_one(wanted.fst, key)) } else { t }
+			replay_prefix(target, candidate, extra, rest, es.snd, ps.snd, next, pfs, result)
+		} else if (pinned) { t }
+		else { replay_prefix(target, deps, extra, wanted, es.snd, ps.snd, kept, proofs, view) }
 	}
 
-raw let rec narrow_deps_for_row := {target, deps} =>
+raw let rec has_legacy := {claims} =>
+	not(is_nil(claims)) && (is_fork(claims.fst) || has_legacy(claims.snd))
+
+/// Without per-slot dependencies the entire fitting prefix can be tried at once.
+raw let replay_candidates := {target, deps, cert, wanted, extra} =>
+	if let Stem((es, ps)) = select_view(target, cert, wanted, true) {
+		if (is_nil(es)) { t }
+		else if (is_stem(extra)) { replay_prefix(target, deps, extra, wanted, es, ps, [], [], t) }
+		else if let Stem(c) = try_view(target, deps, es, ps) { t(c) }
+		else if (is_stem(wanted) && has_legacy(wanted.fst)) {
+			if let Stem((all, pfs)) = select_view(target, cert, t, true) {
+				replay_prefix(target, deps, extra, wanted, all, pfs, [], [], t)
+			} else { t }
+		} else { replay_prefix(target, deps, extra, wanted, es, ps, [], [], t) }
+	} else { t }
+
+/// Only a standalone Cert lacks frontend selections. Its dependencies
+/// can supply any fitting, independently verified claims.
+raw let rec standalone_deps := {target, deps} =>
 	if let Fork(cert, rest) = deps {
-		let tail := narrow_deps_for_row(target, rest)
+		let tail := standalone_deps(target, rest)
 		if (row_subset(Cert.row(cert), target)) { cons(cert, tail) }
-		else if let Stem((es, ps)) = select_claims(target, Cert.ty(cert), Cert.val(cert), Cert.proof(cert), t, [], []) {
-			if (is_nil(es)) { tail }
-			else {
-				let fit := narrow_deps_for_row(target, Cert.deps(cert))
-				let batch := try_view(target, fit, es, ps)
-				let view := if (is_stem(batch)) { batch } else { replay_prefix(target, fit, es, ps, [], [], t) }
-				if (is_stem(view)) { cons(view.fst, tail) } else { tail }
-			}
-		} else { tail }
+		else {
+			let fit := standalone_deps(target, Cert.deps(cert))
+			let view := replay_candidates(target, fit, cert, t, t)
+			if (is_stem(view)) { cons(view.fst, tail) } else { tail }
+		}
 	} else { [] }
 
-raw narrow_cert_for_row := {target, cert, claims} =>
-	if (row_subset(Cert.row(cert), target)) { cert }
-	else if let Stem((es, ps)) = select_claims(target, Cert.ty(cert), Cert.val(cert), Cert.proof(cert), t(claims), [], []) {
-		if let Stem(c) = try_view(target, [], es, ps) { c }
-		else if let Stem(c) = try_view(target, narrow_deps_for_row(target, Cert.deps(cert)), es, ps) { c }
-		else { cert }
-	} else { cert }
+raw mutual {
+	// Replay original edges, even if an intermediate importer already
+	// repacked its dependency and changed the positions in Cert.deps.
+	let narrow_deps_for_row := {target, edges} =>
+		if (is_nil(edges)) { [] }
+		else {
+			let (cert, sel) := edges.fst
+			let dep := narrow_selected(target, cert, sel, false)
+			cons(dep, narrow_deps_for_row(target, edges.snd))
+		}
 
-raw rec narrow_edges_for_row := {target, edges} =>
-	if (is_nil(edges)) { [] }
-	else {
-		let (cert, claims) := edges.fst
-		cons(narrow_cert_for_row(target, cert, claims), narrow_edges_for_row(target, edges.snd))
-	}
+	let narrow_selected := {target, cert, sel, standalone} =>
+		if (row_subset(Cert.row(cert), target)) { cert }
+		else if let Stem((es, ps)) = select_view(target, cert, t(state.selected_slots(sel)), false) {
+			// Only a standalone request may discard its upstream dependencies.
+			let direct := if (standalone) { try_view(target, [], es, ps) } else { t }
+			if (is_stem(direct)) { direct.fst }
+			else {
+				let deps := if (standalone) { standalone_deps(target, Cert.deps(cert)) }
+					else { narrow_deps_for_row(target, state.selected_edges(sel)) }
+				let table := state.selected_table(sel)
+				let extra := if (is_nil(table)) { t } else { t({slot} =>
+					if let Stem(edges) = raw_assoc_lookup(table, slot) { narrow_deps_for_row(target, edges) }
+					else { [] }) }
+				if let Stem(c) = try_view(target, deps, es, ps) { c }
+				else if let Stem(c) = replay_candidates(target, deps, cert, t(state.selected_slots(sel)), extra) { c }
+				else { cert }
+			}
+		} else { cert }
+}
+
+raw narrow_cert_for_row := {target, cert, claims} =>
+	narrow_selected(target, cert, claims, not(is_stem(claims)))
+
+raw narrow_edges_for_row := {target, edges} => narrow_deps_for_row(target, edges)

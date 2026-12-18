@@ -3,6 +3,7 @@
 The printers share a proof term. Lean and Rocq each check it independently.
 """
 
+from collections import Counter
 from dataclasses import dataclass
 from functools import cache
 import hashlib
@@ -185,39 +186,39 @@ class Evaluator:
             c, a, b = f.args
             u, p = self.apply(a, x)
             v, q = self.apply(b, x)
-            return selection(c, u, v), ("evals_sel_app", p, q)
+            return selection(c, u, v), ("@evals_sel_app", c, a, b, x, u, v, p, q)
         if f.tag == "leaf":
-            return construct(x), ("evals_leaf", "_")
+            return construct(x), ("evals_leaf", x)
         if f.tag == "stem":
-            return construct(f.args[0], x), ("evals_stem", "_", "_")
+            return construct(f.args[0], x), ("evals_stem", f.args[0], x)
         if f.tag != "fork":
             raise ValueError("opaque function " + f.key[:100])
         head, b = f.args
         if head.tag == "leaf":
-            return b, ("evals_K", "_", "_")
+            return b, ("evals_K", b, x)
         if head.tag == "stem":
             u, p = self.apply(head.args[0], x)
             if constant(u):
-                return u.args[1], ("evals_S_K", p)
+                return u.args[1], ("@evals_S_K", head.args[0], b, x, u.args[1], p)
             v, q = self.apply(b, x)
             w, r = self.apply(u, v)
-            return w, ("evals_S", p, q, r)
+            return w, ("@evals_S", head.args[0], b, x, u, v, w, p, q, r)
         if head.tag != "fork":
             raise ValueError("opaque fork head " + head.key[:100])
         left, stem = head.args
         if left.tag == stem.tag == b.tag == "leaf":
-            return x, ("evals_I", "_")
+            return x, ("evals_I", x)
         if x.tag == "leaf":
-            return left, ("evals_triage_leaf", "_", "_", "_")
+            return left, ("evals_triage_leaf", left, stem, b)
         if x.tag == "stem":
             v, p = self.apply(stem, x.args[0])
-            return v, ("evals_triage_stem", p)
+            return v, ("@evals_triage_stem", left, stem, b, x.args[0], v, p)
         if x.tag == "fork":
             u, p = self.apply(b, x.args[0])
             v, q = self.apply(u, x.args[1])
-            return v, ("evals_triage_fork", p, q)
+            return v, ("@evals_triage_fork", left, stem, b, *x.args, u, v, p, q)
         if constant(stem) and constant(b) and constant(b.args[1]) and stem.args[1].key == b.args[1].args[1].key:
-            return selection(x, left, stem.args[1]), ("evals_sel", "_", "_", "_")
+            return selection(x, left, stem.args[1]), ("evals_sel", left, stem.args[1], x)
         n = self.fresh
         self.fresh += 1
         c, u, w = f"xc{n}", f"xu{n}", f"xw{n}"
@@ -225,8 +226,10 @@ class Evaluator:
         a, pa = self.apply(b, var(u))
         y, py = self.apply(a, var(w))
         key = f"tri({left.key},{c}.{s.key},{u}.{w}.{y.key},{x.key})"
-        result = Value("tri", key, (left, Lambda(c, s), Lambda(u + " " + w, y), x))
-        return result, ("evals_triT", Lambda(c, ps), Lambda(u, pa), Lambda(u + " " + w, py))
+        arm_s, arm_f = Lambda(c, s), Lambda(u + " " + w, y)
+        result = Value("tri", key, (left, arm_s, arm_f, x))
+        return result, ("@evals_triT", left, stem, b, x, arm_s, Lambda(u, a), arm_f,
+                        Lambda(c, ps), Lambda(u, pa), Lambda(u + " " + w, py))
 
 
 def selection(*args):
@@ -403,13 +406,63 @@ class Printer:
         end = ["end " + self.module, "end DispCore"] if self.lean else ["End " + self.module + "."]
         return "\n".join([*self.lines, *end, ""])
 
+    def proof(self, obj):
+        if self.lean:
+            return self.render(obj)
+        # Rocq spends most of its time inferring intermediate trees of nested
+        # S applications. Supply them explicitly, sharing the evaluation DAG
+        # within each binder so the proof stays linear in the reduction.
+        refs = Counter()
+
+        def count(part):
+            if isinstance(part, (Lambda, str)):
+                return
+            key = part.key if isinstance(part, (Value, Evidence)) else id(part)
+            refs[key] += 1
+            if refs[key] == 1:
+                for arg in part if isinstance(part, tuple) else part.args:
+                    if isinstance(arg, (Value, tuple, Evidence)):
+                        count(arg)
+
+        count(obj)
+        bindings, names = [], {}
+
+        def emit(part):
+            if isinstance(part, Lambda):
+                return f"(fun {part.params} => {self.proof(part.body)})"
+            if isinstance(part, (str, Evidence)):
+                return self.render(part)
+            key = part.key if isinstance(part, Value) else id(part)
+            if key in names:
+                return names[key]
+            expr = self._render(part, False, emit)
+            if refs[key] > 1 and len(expr) > 24:
+                name = f"z{len(bindings)}"
+                names[key] = name
+                bindings.append(f"let {name} := {expr} in\n")
+                return name
+            return expr
+
+        body = emit(obj)
+        return "(" + "".join(bindings) + body + ")" if bindings else body
+
     def render(self, obj, global_names=False):
+        return self._render(obj, global_names, lambda arg: self.render(arg, global_names))
+
+    def _render(self, obj, global_names, emit):
         if isinstance(obj, str):
             return obj
         if isinstance(obj, Lambda):
             return f"(fun {obj.params} => {self.render(obj.body, global_names)})"
         if isinstance(obj, tuple):
-            return app(*(self.render(a, global_names) for a in obj))
+            if self.lean and isinstance(obj[0], str):
+                rule = obj[0]
+                if rule.startswith("@evals_"):
+                    arity = {"@evals_S": 3, "@evals_triT": 3, "@evals_sel_app": 2, "@evals_triage_fork": 2}
+                    return app(rule[1:], *(emit(a) for a in obj[-arity.get(rule, 1):]))
+                if rule.startswith("evals_"):
+                    return app(rule, *(["_"] * (len(obj) - 1)))
+            return app(*(emit(a) for a in obj))
         if isinstance(obj, Evidence):
             return " ".join(self.render(function(s, obj.args), global_names) for s in obj.stages)
         if obj.tag == "var":
@@ -440,7 +493,7 @@ class Printer:
                             f"| {fork} pl pr => {invoke(slot)}{end})")
                 return invoke(sub)
             head = stage.global_args if global_names and stage.global_args else (stage.name,)
-            return app(*head, *(self.render(a, global_names) for a in args))
+            return app(*head, *(emit(a) for a in args))
         if obj.closed:
             n, t = 0, obj
             while constant(t):
@@ -452,7 +505,7 @@ class Printer:
             elif obj.key in self.names:
                 return self.names[obj.key]
         op = {"sel": "selT", "tri": "triT"}.get(obj.tag)
-        return app(op or self.ctors[len(obj.args)], *(self.render(a, global_names) for a in obj.args))
+        return app(op or self.ctors[len(obj.args)], *(emit(a) for a in obj.args))
 
     def binders(self, d, count, lemma=False):
         arrow, fa = self.arrow, self.fa
@@ -486,7 +539,7 @@ class Printer:
         stmt = f"EvalsTo {start} {d.params[i]} {end}"
         keyword, suffix = ("def", "") if self.lean else ("Definition", ".")
         self.lines.append(f"{keyword} {name} {self.binders(d, i+1)} : Tree :=\n  {self.render(value)}{suffix}")
-        self.lemma(d.stages[i].lemma, self.binders(d, i+1, True), stmt, self.render(proof))
+        self.lemma(d.stages[i].lemma, self.binders(d, i+1, True), stmt, self.proof(proof))
 
     def quantified(self, params, stmt):
         return f"{self.fa} {bind(params)}, {stmt}" if params else stmt
@@ -515,7 +568,7 @@ class Printer:
             arg = qs[-1] if qs else self.render(pattern)
             cur = self.render(v)
             goals.append("(" + self.quantified(qs, f"EvalsTo {prev} {arg} {cur}") + ")")
-            proofs.append(self.render(Lambda(" ".join(qs), p) if qs else p))
+            proofs.append(self.proof(Lambda(" ".join(qs), p) if qs else p))
             prev = cur
         params = spaced(self.binders(d, r, True), bind(subs[:2]), *hypotheses)
         stmt = f"{d.name}_case_{tag} {params} :\n    {self.conj.join(goals)}"
@@ -646,7 +699,7 @@ def recursor_equations(export, printers):
         def stmt(fn, x, value):
             return p.render(("EvalsTo", fn, x, value))[1:-1]
         args = [bind(params), *(f"(e{i} : {stmt(*h)})" for i, h in enumerate(premises))]
-        p.lemma("w_rec_beta", " ".join(args), stmt(rec, arg, result), p.render(proof))
+        p.lemma("w_rec_beta", " ".join(args), stmt(rec, arg, result), p.proof(proof))
 
 
 def generate(export):
@@ -683,14 +736,20 @@ def generate(export):
         if d.varying:
             closure, _ = Evaluator().apply(d.value, LEAF)
             ev.registry.setdefault(closure.key, (d, (LEAF,)))
-        if d.rec == 0 and len(d.params) >= 2 and not d.callbacks and not d.handler:
-            # Closure specialization must use the source spelling of a method.
+        if d.rec in (None, 0) and len(d.params) >= 2 and not d.callbacks and not d.handler:
+            # Recognize partially applied functions even when the compiler has
+            # already evaluated their first (closed) argument, e.g. construct_ty(W).
             source_name = method_names.get(d.name, d.name)
-            for match in re.findall(r"\b" + re.escape(source_name) + r"\((\d+|[A-Z][A-Z0-9_]*),", export.source):
+            calls = re.findall(r"\b" + re.escape(source_name) + r"\((\w+),", export.source)
+            for match in sorted(set(calls)):
                 n = match if match.isdigit() else numerals.get(match)
                 if n is not None:
                     arg = numeral(int(n))
-                    closure, _ = Evaluator().apply(d.value, arg)
-                    ev.registry.setdefault(closure.key, (d, (arg,)))
+                elif d.rec is None and match in export.defs:
+                    arg = literal(export.defs[match])
+                else:
+                    continue
+                closure, _ = Evaluator().apply(d.value, arg)
+                ev.registry.setdefault(closure.key, (d, (arg,)))
     recursor_equations(export, printers)
     return tuple(p.output() for p in printers)

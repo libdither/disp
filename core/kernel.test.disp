@@ -1437,3 +1437,203 @@ let package_step := {F} => {
 }
 test package_step({_} => Pair(Nat, Unit)) = true
 test package_step({X} => Pair(X, Unit)) = false
+
+// No earlier type binder has seeded the equality store.
+let closed_eq := {T} => {
+	let done := p_check(512)
+	let eq := ProofOp.Pure_SplitEq(v_sym(0), v_sym(1)).with_k(pair(done, done))
+	let pf := ProofOp.Pi_Check(512).with_k(ProofOp.Pi_Check(512).with_k(eq))
+	chk_full(Fn(T, Fn(T, Bool)), {p, q} => p == q, pf)
+}
+let closed_step := {T} => {
+	let test_pair := {_, p} => if (p == pair(t, t)) { true } else { true }
+	let step := ProofOp.Pure_StepHyp(1, v_seal(test_pair, v_sym(0)), 4096).with_k(pair(p_check(512), p_check(512)))
+	let pf := ProofOp.Pi_Check(4096).with_k(ProofOp.Pi_Check(4096).with_k(step))
+	chk_full(Pi(T, {p} => Fn(seal(test_pair, p), Bool)), {_, _} => true, pf)
+}
+let closed_uses := {T} => {
+	let env := Ty.assume(empty_env, v_conc(T), 0)
+	let ctx := Ctx.new(env, 1)
+	let x := v_sym(0)
+	let returned := Ops.call_env(ctx, v_conc(id_comb), x, v_conc(Tree))
+	(Ops.can_split(env, 0), closed_eq(T), closed_step(T), Ops.can_split(returned, 1),
+		Ops.permits(ctx, Mach.MRun(v_conc(Tree), x, nil), 512, t))
+}
+let restricted_uses := (true, false, false, false, false)
+let transparent := (true, true, true, true, true)
+let type_pair := Pair(Type_0, Unit)
+let nested_type_pair := Pair(Unit, type_pair)
+test closed_eq(type_pair) = false
+test closed_uses(type_pair) = restricted_uses
+test closed_uses(Pair(Unit, Type_0)) = restricted_uses
+test closed_uses(Pair(Fn(Nat, Nat), Unit)) = restricted_uses
+test closed_uses(Pair(WNat, Unit)) = restricted_uses
+test closed_uses(nested_type_pair) = restricted_uses
+test closed_uses(dependent(Type_0)) = restricted_uses
+test closed_uses(Sigma(Bool, {b} => if (b) { Unit } else { Type_0 })) = restricted_uses
+test closed_uses(refined(type_pair)) = restricted_uses
+test closed_uses(Surface.List(Type_0)) = restricted_uses
+test closed_uses(concrete_pair) = transparent
+test closed_uses(Pair(Bool, Nat)) = transparent
+test closed_uses(Sigma(Nat, {n} => Eq(n, 0))) = transparent
+test closed_uses(dependent(Nat)) = transparent
+test closed_uses(refined(concrete_pair)) = transparent
+test closed_uses(Surface.List(Nat)) = transparent
+
+let type_pair_env := Ty.assume(empty_env, v_conc(type_pair), 0)
+test is_nil(Ty.assume(empty_env, v_conc(concrete_pair), 0).eqs) = true
+test is_nil(Ty.assume(empty_env, v_conc(Surface.List(Nat)), 0).eqs) = true
+test Ops.can_compare(assume_eq(package_env, v_sym(1), v_sym(2)), v_sym(2), v_leaf) = false
+let transferred := assume_eq(type_pair_env, v_sym(0), v_sym(1))
+test Ops.can_split(transferred, 1) = true
+test Ops.can_compare(transferred, v_sym(1), v_leaf) = false
+test Ops.can_compare(type_pair_env, v_leaf, v_stem(v_fork(v_leaf, v_sym(0)))) = false
+let split_compare := {u} => {
+	let done := p_check(512)
+	let eq := ProofOp.Pure_SplitEq(v_sym(u), v_leaf).with_k(pair(done, done))
+	let split := ProofOp.Pure_Split(0).with_k((done, done, eq))
+	chk_full(Fn(type_pair, Bool), always_true, ProofOp.Pi_Check(512).with_k(split))
+}
+test split_compare(2) = true
+test split_compare(1) = false
+let nested_closed_root := Ty.assume(empty_env, v_conc(nested_type_pair), 0)
+let nested_fields := Ops.split_ctx(nested_closed_root, 0, v_fork(v_sym(1), v_sym(2)), 3).env
+test Ops.can_split(nested_fields, 2) = true
+test Ops.can_compare(nested_fields, v_sym(2), v_leaf) = false
+
+// A unary package exposes its constructor, but never the type inside it.
+let unary := {A, x} => if let Stem(y) = x { A(y) } else { false }
+let type_stem := {x} => if let Stem(y) = x { Type_0(y) } else { false }
+let nat_stem := {x} => if let Stem(y) = x { Nat(y) } else { false }
+let unary_split := {T, compare} => {
+	let done := p_check(512)
+	let eq := ProofOp.Pure_SplitEq(v_sym(1), v_leaf).with_k(pair(done, done))
+	let split := ProofOp.Pure_Split(0).with_k((done, if (compare) { eq } else { done }, done))
+	chk_full(Fn(T, Bool), always_true, ProofOp.Pi_Check(512).with_k(split))
+}
+let unary_fields := {T} => Ops.split_ctx(Ty.assume(empty_env, v_conc(T), 0), 0, v_stem(v_sym(1)), 2).env
+test closed_uses(type_stem) = restricted_uses
+test closed_uses(nat_stem) = transparent
+test closed_uses(unary(type_pair)) = restricted_uses
+test closed_uses(unary(concrete_pair)) = transparent
+test closed_uses(unary(type_stem)) = restricted_uses
+test unary_split(type_stem, false) = true
+test unary_split(type_stem, true) = false
+test unary_split(nat_stem, true) = true
+test Ops.can_compare(unary_fields(type_stem), v_sym(1), v_leaf) = false
+test Ops.can_compare(unary_fields(unary(type_pair)), v_sym(1), v_leaf) = false
+test Ops.can_split(unary_fields(unary(type_pair)), 1) = true
+
+// The fork arm of a tag can select an opaque or an unrestricted payload.
+let by_succ := {A} => Sigma(Nat, {n} => if (is_succ(n)) { A } else { Unit })
+let no_guards := {T} => is_nil(Ty.assume(empty_env, v_conc(T), 0).eqs)
+test closed_uses(by_succ(Type_0)) = restricted_uses
+test closed_uses(by_succ(Nat)) = transparent
+test can_inspect_result(v_conc(by_succ(Tree))) = false
+test can_inspect_result(v_conc(by_succ(Nat))) = true
+test closed_uses(Option(Type_0)) = restricted_uses
+test closed_uses(Option(Nat)) = transparent
+test replay(Pi(Bool, {a} => Eq(not(not(a)), a)), {a} => if (a) { t } else { t }) = true
+test no_guards(Nat) = true
+test no_guards(Bool) = true
+test no_guards(Unit) = true
+test no_guards(Any) = true
+test no_guards(nat_stem) = true
+test no_guards(by_succ(Nat)) = true
+test no_guards(Sigma(Nat, {n} => Eq(n, 0))) = true
+test no_guards(Option(Nat)) = true
+
+// An equality witness can expose the same fields as a constructor split.
+let alias_fields := {T, wrap} => {
+	let env := Ty.assume(Ty.assume(empty_env, v_conc(T), 0), v_conc(Tree), 1)
+	let eq := eval_mach(env, 512, Mach.MRun(v_conc({p, x} => Eq(p, wrap(x))), v_sym(0), [MFrame.FTo(v_sym(1))]))
+	Ty.assume(env, eq.fst, 2)
+}
+let alias_eq := {T, wrap} => {
+	let ty := Pi(T, {p} => Pi(Tree, {x} => Fn(Eq(p, wrap(x)), Bool)))
+	let done := p_check(512)
+	let eq := ProofOp.Pure_SplitEq(v_sym(1), v_leaf).with_k(pair(done, done))
+	let intro := {pf} => ProofOp.Pi_Check(512).with_k(pf)
+	chk_full(ty, {_, x, w} => x == w, intro(intro(intro(eq))))
+}
+let alias_uses := {T, wrap} => {
+	let env := alias_fields(T, wrap)
+	let x := v_sym(1)
+	let ctx := Ctx.new(env, 3)
+	(Env.has_type(env, x, v_conc(Type_0)), Ops.can_compare(env, x, v_leaf), Ops.can_split(env, 1),
+		Ops.can_split(Ops.call_env(ctx, v_conc(id_comb), x, v_conc(Tree)), 3), alias_eq(T, wrap))
+}
+test alias_uses(type_pair, wrap_type) = (true, false, false, false, false)
+test alias_uses(type_stem, t) = (true, false, false, false, false)
+test alias_uses(concrete_pair, wrap_type) = (false, true, true, true, true)
+test alias_uses(nat_stem, t) = (false, true, true, true, true)
+
+let inv_ctx := Ctx.new(Ty.assume(type_pair_env, v_conc(Tree), 1), 2)
+let inv_eq := Mach.MStuck(Val.VEq1(v_sym(0)), v_fork(v_sym(1), v_leaf), nil)
+let inv_fields := Ops.invert(0, inv_ctx, inv_eq, false)
+test Env.has_type(inv_fields, v_sym(1), v_conc(Type_0)) = true
+test Ops.can_compare(inv_fields, v_sym(1), v_leaf) = false
+let via_hyp := {
+	let P := construct_ty(Eq, v_sym(0), v_fork(v_sym(1), v_leaf))
+	let ctx := Ctx.new(Env.push_fact(Ctx.env(inv_ctx), Layer.LTyped(v_sym(2), P)), 3)
+	let go := {req} => {
+		let env := Ctx.env(Req.ctx(req))
+		Env.has_type(env, v_sym(1), v_conc(Type_0)) && not(Ops.can_compare(env, v_sym(1), v_leaf))
+	}
+	Ops.step_hyp(go, ctx, goal_call(v_conc(Bool), v_leaf), 2, P, 512, t)
+}
+test via_hyp = true
+
+// An equality may introduce several constructors at once.
+let nested_wrap := {x} => pair(pair(x, t), t)
+let nested_alias := {A} => {
+	let T := Pair(Pair(A, Unit), Unit)
+	let ty := Pi(T, {p} => Pi(Tree, {x} => Fn(Eq(p, nested_wrap(x)), Bool)))
+	let done := p_check(512)
+	let eq := ProofOp.Pure_SplitEq(v_sym(1), v_conc(Nat)).with_k(pair(done, done))
+	let intro := {pf} => ProofOp.Pi_Check(512).with_k(pf)
+	let fn := {_, x, w} => if (is_leaf(w)) { x == Nat } else { false }
+	let pf := intro(intro(intro(eq)))
+	pair(chk_full(ty, fn, pf), check_cert(Cert.new(ROW_FULL, [], ty, fn, pf)))
+}
+test alias_uses(Pair(type_pair, Unit), nested_wrap) = (true, false, false, false, false)
+test alias_uses(Pair(unary(Type_0), Unit), {x} => pair(t(x), t)) = (true, false, false, false, false)
+test alias_uses(Pair(Pair(type_pair, Unit), Unit), {x} => pair(nested_wrap(x), t)) = (true, false, false, false, false)
+test alias_eq(Pair(concrete_pair, Unit), nested_wrap) = true
+test nested_alias(Type_0) = pair(false, false)
+test nested_alias(Nat) = pair(true, true)
+
+// Unpacking the W node must respect the other predicate on the same node.
+let unpack_refined := {A} => {
+	let T := Surface.Refine(Pair(A, Tree), W(Tree, {_} => Empty))
+	let done := p_check(512)
+	let eq := ProofOp.Pure_SplitEq(v_sym(1), v_conc(Nat)).with_k(pair(done, done))
+	let step := ProofOp.Pure_StepHyp(0, v_conc(T), 512).with_k(Eff.with_k(w_unpack(0), eq))
+	chk_full(Fn(T, Bool), {v} => v.fst == Nat, ProofOp.Pi_Check(512).with_k(step))
+}
+test unpack_refined(Type_0) = false
+test unpack_refined(Nat) = true
+
+let fork_wrapper := {A, x} => if let Fork(y, _) = x { A(y) } else { false }
+test closed_uses(fork_wrapper(type_pair)) = restricted_uses
+test closed_uses(fork_wrapper(Nat)) = transparent
+test no_guards(fork_wrapper(Nat)) = true
+test no_guards(concrete_pair) = true
+test no_guards(Surface.List(Nat)) = true
+test can_inspect_result(v_conc(unary(observed_pair))) = false
+test can_inspect_result(v_conc(fork_wrapper(observed_pair))) = false
+test Ops.exposes_input(8, poly_ctx, v_conc(unary(Eq(1, 0)))) = false
+test Ops.exposes_input(8, poly_ctx, v_conc(unary(Empty))) = false
+
+let inspect_wrapped_result := {A, arg} => {
+	let T := unary(observed_pair)
+	let ty := Fn(Fn(A, T), Fn(A, Bool))
+	let app := pi_app(v_sym(0), fn_sig(v_conc(A), v_conc(T)), v_sym(1), 512)
+	let done := p_check(512)
+	let split := ProofOp.Pure_Split(2).with_k((done, split_field(3, 4, false), split_field(3, 5, false)))
+	let body := Eff.with_k(app, pair(arg, split))
+	let intro := {pf} => ProofOp.Pi_Check(512).with_k(pf)
+	chk_full(ty, {f, x} => is_leaf(f(x).fst.fst), intro(intro(body)))
+}
+test inspect_wrapped_result(Type_0, u_check(512)) = false
+test inspect_wrapped_result(Tree, p_check(512)) = true

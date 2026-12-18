@@ -20,16 +20,16 @@ raw open use raw "state.disp"
 raw let err_in_def := {nm, msg} => raw_str_concat(["in ", nm, ": ", msg])
 
 raw let eval_expr_in := {fs, e} => {
-	let env := mk_elab_env_typed(fs_bindings(fs), fs_rec_meta(fs), fs_raw_mode(fs), fs_types(fs), fs_owners(fs), [])
-	elab_expr_to_tree(env, e)
+	let typed := mk_elab_env_typed(fs_bindings(fs), fs_rec_meta(fs), fs_raw_mode(fs), fs_types(fs), fs_owners(fs), [])
+	elab_expr_to_tree(env_with_records(typed, fs_records(fs)), e)
 }
 
 /// Elaborate a definition's value to `Ok(tree, (cir, deps))`, its leading parameters typed from `opt_ty_e` (`fields.disp`).
 raw let eval_def_with_cir := {fs, opt_ty_e, e} => {
 	let ty := if (is_stem(opt_ty_e)) { opt_ty_e.fst } else if (is_fork(opt_ty_e)) { opt_ty_e.snd } else { t }
 	let ltys := if (is_leaf(ty)) { [] } else { fld_param_types(ty, e) }
-	let env := mk_elab_env_typed(fs_bindings(fs), fs_rec_meta(fs), fs_raw_mode(fs), fs_types(fs), fs_owners(fs), ltys)
-	let r := elab_expr(env, e)
+	let typed := mk_elab_env_typed(fs_bindings(fs), fs_rec_meta(fs), fs_raw_mode(fs), fs_types(fs), fs_owners(fs), ltys)
+	let r := elab_expr(env_with_records(typed, fs_records(fs)), e)
 	if (r.fst != "Ok") { r }
 	else {
 		let (cir, deps) := r.snd
@@ -204,7 +204,7 @@ raw let rec bundle_entries_to_verifs := {es, acc, checked, uses} =>
 		let val := rest.fst
 		let opt_ty := rest.snd.fst
 		if (is_fork(opt_ty) && opt_ty.fst == "Some") {
-			let facts := checked_add(checked, val, (nm, t, cons(pair(opt_ty.snd, val), uses)))
+			let facts := checked_add(checked, val, (nm, t, local_selection(acc, uses)))
 			bundle_entries_to_verifs(es.tail, cons(pair(nm, pair(val, opt_ty.snd)), acc), facts, uses)
 		} else { bundle_entries_to_verifs(es.tail, acc, checked, uses) }
 	}
@@ -290,15 +290,37 @@ raw let rec merge_claims := {xs, selected} =>
 		if (raw_mem(rest, xs.head)) { rest } else { cons(xs.head, rest) }
 	}
 
-raw let record_metadata := {fs, name} =>
-	if let Stem(value) = st_lookup(fs_bindings(fs), name) {
-		st_lookup(fs_records(fs), pair(name, value))
-	} else { t }
+raw mutual {
+	let merge_edges := {incoming, edges} =>
+		if (incoming.is_nil || incoming == edges) { edges }
+		else {
+			let (cert, sel) := incoming.head
+			let merged := if let Stem(old) = st_lookup(edges, cert) {
+				batch_selection(merge_claims(selected_slots(sel), selected_slots(old)),
+					merge_edges(selected_edges(sel), selected_edges(old)),
+					merge_tables(selected_table(sel), selected_table(old)))
+			} else { sel }
+			merge_edges(incoming.tail, raw_assoc_set(edges, cert, merged))
+		}
+
+	let merge_tables := {incoming, table} =>
+		if (incoming.is_nil || incoming == table) { table }
+		else {
+			let (slot, edges) := incoming.head
+			let deps := if let Stem(old) = st_lookup(table, slot) { merge_edges(edges, old) } else { edges }
+			merge_tables(incoming.tail, raw_assoc_set(table, slot, deps))
+		}
+}
+
+raw let record_metadata := {fs, name} => record_at(fs_bindings(fs), fs_records(fs), name)
 
 raw let named_fields := {fs, name} =>
-	if let Stem(meta) = record_metadata(fs, name) { meta.snd } else { [] }
+	if let Stem(meta) = record_metadata(fs, name) { record_index(meta) } else { [] }
 
-raw let imported_record := {art} => t(pair(art_exports(art), art_checked(art)))
+raw let named_records := {fs, name} =>
+	if let Stem(meta) = record_metadata(fs, name) { record_children(meta) } else { [] }
+
+raw let imported_record := {art} => t(record_meta(art_exports(art), art_checked(art), art_records(art)))
 
 /// An open can replace a checked name with an untyped binding of the very same value.
 raw let rec checked_shadow_all := {index, bindings} =>
@@ -315,23 +337,13 @@ raw let opened_exports := {fs, bindings, fields} =>
 	if (fs_is_barrel(fs)) { replace_fields(fs_pub_checked(fs), bindings, fields) }
 	else { fs_pub_checked(fs) }
 
-raw let open_fields := {fs, bindings, fields} =>
-	fs_with_checked(fs, replace_fields(fs_checked(fs), bindings, fields), opened_exports(fs, bindings, fields))
-
-/// Publish immediately, without changing the certificates read by subsequent declarations.
-raw let export_fields := {fs, bindings, fields, rest} => {
-	let exports := st_splice_bindings(bindings, fs_exports_rev(fs))
-	let next := fs_set(fs_set(fs, 1, exports), 5, rest)
-	fs_set(next, 23, replace_fields(fs_pub_checked(fs), bindings, fields))
-}
-
 /// Record fields are keyed by name, their certificates by (name, value).
 /// Remove every older entry so rebinding a name cannot revive an earlier record.
 raw let rec shadow_records := {entries, bindings, indexed, acc} =>
 	if (entries.is_nil) { st_rev(acc) }
 	else {
 		let key := entries.head.fst
-		let name := if (indexed) { key.fst } else { key }
+		let name := if (indexed) { key.fst } else if (key.fst == "__builder__") { key.snd } else { key }
 		let next := if (is_stem(st_lookup(bindings, name))) { acc } else { cons(entries.head, acc) }
 		shadow_records(entries.tail, bindings, indexed, next)
 	}
@@ -340,6 +352,41 @@ raw let shadow_fields := {fs, bindings} => {
 	let meta := shadow_records(fs_rec_meta(fs), bindings, false, [])
 	let records := shadow_records(fs_records(fs), bindings, true, [])
 	fs_with_records(fs, meta, records)
+}
+
+raw let rec matching_records := {records, bindings} =>
+	if (records.is_nil) { [] }
+	else {
+		let (name, value) := records.head.fst
+		let rest := matching_records(records.tail, bindings)
+		if (st_lookup(bindings, name) == t(value)) { cons(records.head, rest) } else { rest }
+	}
+
+raw let replace_records := {old, bindings, records} =>
+	st_append(matching_records(records, bindings), shadow_records(old, bindings, true, []))
+
+raw let opened_records := {fs, bindings, records} =>
+	if (fs_is_barrel(fs)) { replace_records(fs_pub_records(fs), bindings, records) }
+	else { fs_pub_records(fs) }
+
+raw let rec record_values := {records} =>
+	if (records.is_nil) { [] }
+	else { cons(pair(records.head.fst.fst, records.head.snd.fst), record_values(records.tail)) }
+
+raw let open_fields := {fs, bindings, fields, records} => {
+	let checked := fs_with_checked(fs, replace_fields(fs_checked(fs), bindings, fields), opened_exports(fs, bindings, fields))
+	let incoming := matching_records(records, bindings)
+	let meta := st_append(record_values(incoming), fs_rec_meta(fs))
+	let next := fs_with_records(checked, meta, st_append(incoming, fs_records(fs)))
+	fs_set(next, 24, opened_records(fs, bindings, incoming))
+}
+
+/// Publish immediately, without changing the certificates read by subsequent declarations.
+raw let export_fields := {fs, bindings, fields, records, rest} => {
+	let exports := st_splice_bindings(bindings, fs_exports_rev(fs))
+	let next := fs_set(fs_set(fs, 1, exports), 5, rest)
+	let checked := fs_set(next, 23, replace_fields(fs_pub_checked(fs), bindings, fields))
+	fs_set(checked, 24, replace_records(fs_pub_records(fs), bindings, records))
 }
 
 raw let bind_given := {fs, name, value, fields} => {
@@ -367,57 +414,65 @@ raw let read_refs := {fs, dep} => {
 	else { pair(t, []) }
 }
 
-/// A type ascription adds reads alongside the source. Never combine conflicting signatures.
-raw let rec matching_refs := {fs, owner, value, reads, found} =>
-	if (reads.is_nil) { found }
-	else {
-		let (tag, key) := reads.head
-		let matches := (tag == "ReadBind" && key.snd == value) || (tag == "ReadField" && key.snd.snd == value)
-		if (not(matches)) { matching_refs(fs, owner, value, reads.tail, found) }
-		else {
-			let (binding, refs) := read_refs(fs, reads.head)
-			let aliases := alias_refs(refs, binding.fst, owner)
-			if (not(found.is_nil) && not(aliases.is_nil) && aliases != found) { [] }
-			else { matching_refs(fs, owner, value, reads.tail, if (aliases.is_nil) { found } else { aliases }) }
-		}
-	}
-
-raw let alias_facts := {fs, owner, value, reads} =>
-	if (fs_raw_mode(fs) || reads.is_nil) { [] } else { matching_refs(fs, owner, value, reads, []) }
-
 raw let add_facts := {index, value, facts} =>
 	if (facts.is_nil) { index } else { raw_assoc_set(index, value, st_append(facts, checked_for(index, value))) }
 
-raw let rec literal_fields := {fs, names, values, reads, fields, index} =>
-	if (names.is_nil) { t(pair(st_rev(fields), index)) }
-	else {
-		let field := pair(names.head, values.head)
-		let checked := add_facts(index, values.head, alias_facts(fs, names.head, values.head, reads.head))
-		literal_fields(fs, names.tail, values.tail, reads.tail, cons(field, fields), checked)
-	}
+raw let source_of := {fs, e, reads} =>
+	if (fs_raw_mode(fs)) { t }
+	else { resolved_source(e, reads, fs_rec_meta(fs), fs_bindings(fs), fs_owners(fs), fs_records(fs)) }
 
-/// Follow aliases, including identity calls, only when the reads identify one source.
-raw let rec alias_record := {fs, value, reads, found} =>
-	if (reads.is_nil) { found }
-	else {
-		let (tag, binding) := reads.head
-		let hit := if (tag == "ReadBind" && binding.snd == value) { st_lookup(fs_records(fs), binding) }
-			else if (tag == "ReadRecord" && binding.fst == value) { literal_fields(fs, value.fst, value.snd, binding.snd, [], []) }
-			else { t }
-		if (is_stem(hit) && is_stem(found) && hit != found) { t }
-		else { alias_record(fs, value, reads.tail, if (is_stem(hit)) { hit } else { found }) }
+raw let field_facts := {fs, name, value, source} =>
+	if (source.fst == "ReadBind" || source.fst == "ReadField") {
+		let (key, refs) := read_refs(fs, source)
+		if (key.snd == value) { alias_refs(refs, key.fst, name) } else { [] }
 	}
+	else { [] }
 
-raw let rec eval_field_list := {fs, pairs, acc_rev, deps, index} =>
-	if (pairs.is_nil) { pair("Ok", (st_rev(acc_rev), deps, index)) }
+raw let read_record := {fs, source} =>
+	if (source.fst == "ReadBind") { st_lookup(fs_records(fs), source.snd) }
+	else if (source.fst == "ReadField") { record_metadata(fs, t(source)) }
+	else { t }
+
+raw mutual {
+	// Opaque calls have no known field sources, even if they return an equal input.
+	let alias_record := {fs, value, source} =>
+		if (source.fst == "ReadRecord" && is_fork(value)) {
+			literal_fields(fs, value.fst, value.snd, source.snd, [], [], [])
+		} else if let Stem(meta) = read_record(fs, source) {
+			if (value == raw_record_val(meta.fst)) { t(meta) } else { t }
+		} else { t }
+
+	let literal_fields := {fs, names, values, sources, fields, index, nested} =>
+		if (sources.is_nil) {
+			if (names.is_nil && values.is_nil) { t(record_meta(st_rev(fields), index, st_rev(nested))) } else { t }
+		} else if (names.is_nil || values.is_nil || names.head != sources.head.fst) { t }
+		else {
+			let binding := pair(names.head, values.head)
+			let (checked, children) := field_tables(fs, binding, sources.head.snd, fields, index, nested)
+			literal_fields(fs, names.tail, values.tail, sources.tail, cons(binding, fields), checked, children)
+		}
+
+	let field_tables := {fs, binding, source, prior, index, nested} =>
+		if (is_stem(st_lookup(prior, binding.fst))) { pair(index, nested) }
+		else {
+			let (name, value) := binding
+			let facts := field_facts(fs, name, value, source)
+			let children := if let Stem(meta) = alias_record(fs, value, source) { cons(pair(binding, meta), nested) } else { nested }
+			pair(add_facts(index, value, facts), children)
+		}
+}
+
+raw let rec eval_field_list := {fs, pairs, acc_rev, deps, index, nested} =>
+	if (pairs.is_nil) { pair("Ok", pair(record_meta(st_rev(acc_rev), index, st_rev(nested)), deps)) }
 	else {
 		let (k, e) := pairs.head
 		let r := eval_expr_in(fs, e)
 		if (r.fst != "Ok") { r }
 		else {
 			let (value, reads) := r.snd
-			let checked := add_facts(index, value, alias_facts(fs, k, value, reads))
-			eval_field_list(fs, pairs.tail, cons(pair(k, value), acc_rev), st_append(reads, deps), checked)
+			let binding := pair(k, value)
+			let (checked, children) := field_tables(fs, binding, source_of(fs, e, reads), acc_rev, index, nested)
+			eval_field_list(fs, pairs.tail, cons(binding, acc_rev), st_append(reads, deps), checked, children)
 		}
 	}
 
@@ -426,28 +481,54 @@ raw let rec collect_refs := {refs, owner, edges, uses} =>
 	if (refs.is_nil) { pair(edges, uses) }
 	else {
 		let (name, cert, claims) := refs.head
-		if (name != owner && name != t(owner)) { collect_refs(refs.tail, owner, edges, uses) }
+		if (not(is_leaf(owner)) && name != owner && name != t(owner)) { collect_refs(refs.tail, owner, edges, uses) }
 		else if (is_leaf(cert)) {
-			collect_refs(refs.tail, owner, edges, merge_claims(claims, uses))
+			collect_refs(refs.tail, owner, merge_edges(selected_edges(claims), edges), merge_claims(selected_slots(claims), uses))
 		} else {
-			let prior := st_lookup(edges, cert)
-			let selected := if (is_stem(prior)) { merge_claims(claims, prior.fst) } else { claims }
-			collect_refs(refs.tail, owner, raw_assoc_set(edges, cert, selected), uses)
+			collect_refs(refs.tail, owner, merge_edges([pair(cert, claims)], edges), uses)
 		}
 	}
 
-raw let rec checked_refs := {fs, deps, edges, uses} =>
+/// A whole-record read consumes every field. A projection starts at
+/// the projected binding, leaving its siblings out of the selection.
+raw let rec collect_index := {index, acc} =>
+	if (index.is_nil) { acc }
+	else { collect_index(index.tail, collect_refs(index.head.snd, t, acc.fst, acc.snd)) }
+
+raw let rec collect_records := {records, acc} =>
+	if (records.is_nil) { acc }
+	else {
+		let meta := records.head.snd
+		let own := collect_index(record_index(meta), acc)
+		collect_records(records.tail, collect_records(record_children(meta), own))
+	}
+
+raw let rec collect_reads := {fs, deps, edges, uses} =>
 	if (deps.is_nil || (fs_checked(fs).is_nil && fs_records(fs).is_nil)) { pair(edges, uses) }
 	else {
 		let (key, refs) := read_refs(fs, deps.head)
-		let next := collect_refs(refs, key.fst, edges, uses)
-		checked_refs(fs, deps.tail, next.fst, next.snd)
+		let direct := collect_refs(refs, key.fst, edges, uses)
+		let next := if let Stem(meta) = read_record(fs, deps.head) {
+			collect_records(record_children(meta), collect_index(record_index(meta), direct))
+		} else { direct }
+		collect_reads(fs, deps.tail, next.fst, next.snd)
 	}
 
-raw let add_edges := {fs, deps} => {
-	let edges := checked_refs(fs, deps, fs_edges(fs), []).fst
-	if (edges == fs_edges(fs)) { fs } else { fs_set(fs, 21, edges) }
+/// Keep each declaration's premises separate from the union needed to verify the batch.
+raw let checked_refs_with := {fs, deps, initial} => {
+	let (edges, slots) := collect_reads(fs, deps, initial.fst, initial.snd)
+	pair(merge_edges(edges, fs_edges(fs)), selection(slots, edges))
 }
+
+raw let checked_refs := {fs, deps} => checked_refs_with(fs, deps, pair([], []))
+
+/// One declaration or bundle can append several checks with the same premises.
+raw let rec record_slots := {table, prior, pending, edges} =>
+	if (edges.is_nil || prior == pending) { table }
+	else {
+		let entry := pair(next_slot(pending.tail), edges)
+		record_slots(cons(entry, table), prior, pending.tail, edges)
+	}
 
 /// A private or replaced declaration cannot publish a signature by sharing a value.
 raw let rec published_refs := {refs, value, exports} =>
@@ -469,52 +550,48 @@ raw let rec checked_exports := {facts, exports} =>
 		if (public.is_nil) { rest } else { cons(pair(value, public), rest) }
 	}
 
-// Only closed local annotations can enter the module's verification batch.
-raw let rec local_checks := {nm, deps, prior} =>
-	if (deps.is_nil) { prior }
-	else {
-		let rest := local_checks(nm, deps.tail, prior)
-		if (deps.head.fst == "CheckLet") {
-			let (local, claim) := deps.head.snd
-			cons(pair(pair(t("CheckLet"), local), claim), rest)
-		} else if (deps.head.fst == "CutHint") {
-			let entry := pair(pair(t("CutHint"), nm), deps.head.snd)
-			if (raw_mem(rest, entry)) { rest } else { cons(entry, rest) }
-		} else { rest }
-	}
-
-raw let rec local_edges := {fs, deps} =>
-	if (deps.is_nil) { fs }
-	else {
-		let next := if (deps.head.fst == "CheckReads") { add_edges(fs, deps.head.snd) } else { fs }
-		local_edges(next, deps.tail)
-	}
-
-/// Record checks in the importing scope, independently of the module cache key.
-raw let with_checks := {fs, name, deps} =>
+/// Each closed annotation is followed by its own CheckReads entry, if any.
+raw let rec with_checks := {fs, name, deps} =>
 	if (fs_raw_mode(fs) || deps.is_nil) { fs }
 	else {
-		let pending := local_checks(name, deps, fs_pending_verifs(fs))
-		if (pending == fs_pending_verifs(fs)) { fs } else { fs_set(local_edges(fs, deps), 6, pending) }
+		let next := with_checks(fs, name, deps.tail)
+		let (tag, payload) := deps.head
+		if (tag != "CheckLet" && tag != "CutHint") { next }
+		else {
+			let entry := if (tag == "CheckLet") { pair(pair(t(tag), payload.fst), payload.snd) }
+				else { pair(pair(t(tag), name), payload) }
+			let prior := fs_pending_verifs(next)
+			let pending := if (tag == "CutHint" && raw_mem(prior, entry)) { prior } else { cons(entry, prior) }
+			let updated := fs_set(next, 6, pending)
+			if (deps.tail.is_nil || deps.tail.head.fst != "CheckReads") { updated }
+			else {
+				let (edges, uses) := checked_refs(next, deps.tail.head.snd)
+				let table := record_slots(fs_slot_edges(next), prior, pending, selected_edges(uses))
+				fs_set(fs_set(updated, 21, edges), 25, table)
+			}
+		}
 	}
 
-/// Fills and defaults carry the same field certificates as ordinary bindings.
-/// Keep the metadata in the fill so it also distinguishes module cache keys.
+/// Defaults share the current batch. An explicit fill may carry only
+/// already verified references into the child and its cache key.
+raw let sealed_record := {meta} =>
+	record_meta(meta.fst, checked_exports(record_index(meta), meta.fst), map_records(record_children(meta), checked_exports))
+
 raw let eval_given := {fs, e} =>
 	if (e.fst == "Record") {
-		let r := eval_field_list(fs, e.snd, [], [], [])
+		let r := eval_field_list(fs, e.snd, [], [], [], [])
 		if (r.fst != "Ok") { r }
 		else {
-			let (fields, reads, checked) := r.snd
-			let v := raw_record_val(fields)
-			pair("Ok", (v, cir_lit(v), reads, t(pair(fields, checked))))
+			let (meta, reads) := r.snd
+			let v := raw_record_val(meta.fst)
+			pair("Ok", (v, cir_lit(v), reads, t(meta)))
 		}
 	} else {
 		let r := eval_expr_with_cir(fs, e)
 		if (r.fst != "Ok") { r }
 		else {
 			let (v, cir, reads) := r.snd
-			let meta := alias_record(fs, v, reads, t)
+			let meta := alias_record(fs, v, source_of(fs, e, reads))
 			let fields := if (is_stem(meta) || e.fst != "Var") { meta }
 				else if let Stem(kvs) = st_lookup(fs_rec_meta(fs), e.snd) {
 					if (raw_record_val(kvs) == v) { t(pair(kvs, [])) } else { t }
@@ -532,7 +609,7 @@ raw let rec eval_fills := {fs, pairs, acc_rev} =>
 		else {
 			let (value, _, reads, fields) := result.snd
 			let acc := cons(pair(nm, value), acc_rev)
-			let with_fields := if let Stem(meta) = fields { cons(pair(pair("__fields__", nm), meta), acc) } else { acc }
+			let with_fields := if let Stem(meta) = fields { cons(pair(pair("__fields__", nm), sealed_record(meta)), acc) } else { acc }
 			eval_fills(with_checks(fs, nm, reads), pairs.tail, with_fields)
 		}
 	}
@@ -548,7 +625,7 @@ raw let rec has_pending_sig := {verifs, nm, value, ty} =>
 		(name == nm && claim == pair(value, ty)) || has_pending_sig(verifs.tail, nm, value, ty)
 	}
 
-raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, is_priv, opt_guard_tree, deps, rest_items} => {
+raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, source, is_priv, opt_guard_tree, deps, rest_items} => {
 	let bindings := fs_bindings(fs)
 	let guards := fs_guards(fs)
 	let vocab := fs_vocab(fs)
@@ -583,9 +660,12 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, is_priv
 			cons(dep_read_bind(nm, existing_val.fst), deps)
 		} else { deps }
 		let all_reads := st_append(ty_deps, reads)
-		let (edges, uses) := checked_refs(fs, all_reads, fs_edges(fs), [])
-		let prior := if (fs_raw_mode(fs)) { fs_pending_verifs(fs) }
-			else { local_checks(nm, all_reads, fs_pending_verifs(fs)) }
+		// A known result carries its own references. Opaque computations still need their reads now.
+		let resolved := is_stem(opt_record) || is_fork(source)
+		let deferred := resolved && not(is_stem(ty_opt)) && not(needs_guard)
+		let local := with_checks(fs, nm, all_reads)
+		let (edges, uses) := if (deferred) { pair(fs_edges(local), []) } else { checked_refs(local, all_reads) }
+		let prior := fs_pending_verifs(local)
 		let context := if (needs_guard && is_stem(existing_val)) {
 			pair(edges, guard_locals(prior, []))
 		} else { pair([], []) }
@@ -647,8 +727,8 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, is_priv
 			let did_bind := act_k != "InstallOnly"
 			let name := if (private_binding) { t(nm) } else { nm }
 			let facts := if (did_bind && is_stem(ty_opt)) {
-				[(name, t, cons(pair(ty_opt.fst, check_v), uses))]
-			} else if (did_bind && check_v == val_tree) { alias_facts(fs, name, check_v, reads) }
+				[(name, t, local_selection(prior, uses))]
+			} else if (did_bind && check_v == val_tree) { field_facts(fs, name, check_v, source) }
 			else { [] }
 			let update := {index, previous} => {
 				let replace := did_bind && not(annotating) && is_stem(previous) && not(fs_raw_mode(fs))
@@ -664,11 +744,16 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, is_priv
 				else { fs_exports_rev(fs) }
 			let record := did_bind && is_stem(opt_record) && check_v == val_tree
 			let base := if (did_bind && is_stem(existing_val)) { shadow_fields(fs, [pair(nm, check_v)]) } else { fs }
-			let records := if (record && not(fs_raw_mode(fs))) {
-				cons(pair(pair(nm, check_v), opt_record.fst), fs_records(base))
-			} else { fs_records(base) }
+			let binding := pair(nm, check_v)
+			let incoming := if (record && not(fs_raw_mode(fs))) { [pair(binding, opt_record.fst)] } else { [] }
+			let records := st_append(incoming, fs_records(base))
+			let pub_records := if (did_bind && not(private_binding)) {
+				replace_records(fs_pub_records(fs), [binding], incoming)
+			} else { fs_pub_records(fs) }
 			let rec_meta0 := if (record) { cons(pair(nm, opt_record.fst.fst), fs_rec_meta(base)) }
-				else { fs_rec_meta(base) }
+				else if (did_bind && check_v == val_tree && opt_record.fst == "Builder") {
+					cons(pair(pair("__builder__", nm), opt_record), fs_rec_meta(base))
+				} else { fs_rec_meta(base) }
 			let dot_meth := if (did_bind) { str_after_last_dot(nm, t) } else { t }
 			let rec_meta1 :=
 				if (is_stem(dot_meth)) { cons(pair(pair("__method__", dot_meth.fst), check_v), rec_meta0) }
@@ -739,7 +824,9 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, is_priv
 				checked,
 				edges,
 				records,
-				published
+				published,
+				pub_records,
+				record_slots(fs_slot_edges(local), prior, verifs1, selected_edges(uses))
 			])
 			step_emit_item(pair(if (private_binding) { "Let" } else { "Def" }, nm), next_fs)
 		}
@@ -758,7 +845,11 @@ raw let commit_value := {fs, nm, ty, rhs, private, guard_opt, rest} => {
 	else if (proof.fst != "Ok") { step_failed(err_in_def(nm, proof.snd)) }
 	else {
 		let reads := st_append(proof.snd.snd, rv.snd.snd.snd)
-		let step := commit_decl(fs, nm, ty, rv.snd.fst, t(rv.snd.snd.fst), alias_record(fs, rv.snd.fst, rv.snd.snd.snd, t), private, guard_opt, reads, rest)
+		let source := source_of(fs, val_e, rv.snd.snd.snd)
+		let builder := if (source.fst == "ReadBind") { st_lookup(fs_rec_meta(fs), pair("__builder__", source.snd.fst)) } else { t }
+		let meta := if (source.fst == "Builder") { source }
+			else if (is_stem(builder)) { builder.fst } else { alias_record(fs, rv.snd.fst, source) }
+		let step := commit_decl(fs, nm, ty, rv.snd.fst, t(rv.snd.snd.fst), meta, source, private, guard_opt, reads, rest)
 		if (not(by_proof) || step.fst != "EmitItem") { step }
 		else {
 			let new_fs := step.snd.snd
@@ -887,8 +978,10 @@ raw let splice_checked_art := {fs, path, mod_art, cache_key, rest_items, exps, g
 		export_types1,
 		replace_fields(fs_checked(fs), exps, art_checked(mod_art)),
 		fs_edges(fs),
-		fs_records(base),
-		opened_exports(fs, exps, art_checked(mod_art))
+		st_append(matching_records(art_records(mod_art), exps), fs_records(base)),
+		opened_exports(fs, exps, art_checked(mod_art)),
+		opened_records(fs, exps, art_records(mod_art)),
+		fs_slot_edges(fs)
 	])
 }
 
@@ -937,13 +1030,12 @@ raw let commit_bundle := {fs, pay, rest, publish} => {
 				let exports1 := if (exports) { st_splice_bindings(kvs, fs_exports_rev(fs)) } else { fs_exports_rev(fs) }
 				let base := shadow_fields(fs, kvs)
 				let rec_meta1 := st_splice_bindings(st_append(tvs, pms), fs_rec_meta(base))
-				let (edges, uses) := checked_refs(fs, deps, fs_edges(fs), [])
+				let local := with_checks(fs, "bundle", deps)
+				let pending := fs_pending_verifs(local)
+				let (edges, uses) := checked_refs(local, deps)
 				let (verifs1, facts) :=
-					if (fs_raw_mode(fs)) { pair(fs_pending_verifs(fs), []) }
-					else {
-						let pending := local_checks("bundle", deps, fs_pending_verifs(fs))
-						bundle_entries_to_verifs(bval.snd, pending, [], uses)
-					}
+					if (fs_raw_mode(fs)) { pair(pending, []) }
+					else { bundle_entries_to_verifs(bval.snd, pending, [], uses) }
 				let tys := bundle_entries_to_types(bval.snd)
 				let guards1 := if (fs_raw_mode(fs)) { fs_guards(fs) } else { adopt_guards(bundle_entries_to_guards(bval.snd, []), checked.snd.snd) }
 				let lexical := if (publish) { fs_checked(fs) } else { replace_fields(fs_checked(fs), kvs, facts) }
@@ -955,7 +1047,9 @@ raw let commit_bundle := {fs, pay, rest, publish} => {
 					bundle_entries_to_core(bval.snd, fs_core_map(fs)), fs_export_cirs(fs),
 					st_append(tys, fs_types(fs)), bundle_entries_to_owners(bval.snd, fs_owners(fs)),
 					if (exports) { st_append(tys, fs_export_types(fs)) } else { fs_export_types(fs) },
-					lexical, edges, fs_records(base), published
+					lexical, edges, fs_records(base), published,
+					if (exports) { shadow_records(fs_pub_records(fs), kvs, true, []) } else { fs_pub_records(fs) },
+					record_slots(fs_slot_edges(local), pending, verifs1, selected_edges(uses))
 				])
 				step_emit_item(pair(kind, "bundle"), next)
 			}
@@ -987,6 +1081,8 @@ raw front_start_items :: {cfg : Tree, items : List(Tree)} -> Tree :=> {
 		t,
 		cfg_vocab(cfg),
 		is_barrel,
+		[],
+		[],
 		[],
 		[],
 		[],
@@ -1062,9 +1158,14 @@ raw front_step :: {fs : Tree} -> Tree :=>
 					if (is_abs && not(hyps_rev.is_nil)) {
 						abstract_exports_go(st_rev(hyps_rev), raw_exports)
 					} else { raw_exports }
+				let records := if (fs_raw_mode(fs)) { [] } else {
+					map_records(matching_records(fs_pub_records(fs), final_exports), checked_exports)
+				}
+				let meta := exported_meta(fs_rec_meta(fs), final_exports, fs_bindings(fs), [])
+				let values := record_values(records)
 				let art := mk_mod_art_typed(
 					final_exports,
-					exported_meta(fs_rec_meta(fs), final_exports, fs_bindings(fs), []),
+					st_append(values, shadow_records(meta, values, false, [])),
 					st_rev(fs_tests_rev(fs)),
 					st_rev(fs_deltas_rev(fs)),
 					fs_core_map(fs),
@@ -1074,7 +1175,7 @@ raw front_step :: {fs : Tree} -> Tree :=>
 					st_guards_of_exports(fs_guards(fs), final_exports),
 					if (fs_raw_mode(fs)) { [] } else { checked_exports(fs_pub_checked(fs), final_exports) }
 				)
-				step_done(art)
+				step_done(art_with_records(art, records))
 			}
 		} else {
 			let (tag, pay) := items.head
@@ -1123,7 +1224,7 @@ raw front_step :: {fs : Tree} -> Tree :=>
 							let deltas1 := cons(delta_open(pay.snd), fs_deltas_rev(fs))
 							let fs1 := fs_set(fs_set(fs_set(fs_set(fs, 0, bindings1), 1, exports1), 5, rest), 8, deltas1)
 							let next := shadow_fields(fs_set(fs1, 3, guards), exps)
-							step_emit_item(pair("Open", pay.snd), open_fields(next, exps, named_fields(fs, pay.snd)))
+							step_emit_item(pair("Open", pay.snd), open_fields(next, exps, named_fields(fs, pay.snd), named_records(fs, pay.snd)))
 						}
 					}
 				} else { commit_bundle(fs, pay, rest, false) }
@@ -1132,32 +1233,37 @@ raw front_step :: {fs : Tree} -> Tree :=>
 					let hit := st_lookup(fs_rec_meta(fs), pay.snd)
 					if (not(is_stem(hit))) { commit_bundle(fs, pay, rest, true) }
 					else {
-						let next := export_fields(fs, hit.fst, named_fields(fs, pay.snd), rest)
+						let next := export_fields(fs, hit.fst, named_fields(fs, pay.snd), named_records(fs, pay.snd), rest)
 						step_emit_item(pair("Export", pay.snd), next)
 					}
 				} else if (pay.fst == "Record") {
-					let rf := eval_field_list(fs, pay.snd, [], [], [])
+					let rf := eval_field_list(fs, pay.snd, [], [], [], [])
 					if (rf.fst != "Ok") { step_failed(rf.snd) }
 					else {
-						let (fields, reads, checked) := rf.snd
+						let (meta, reads) := rf.snd
 						// Aliases carry their own certificates. Only local checks need edges here.
-						let next := export_fields(with_checks(fs, "export", reads), fields, checked, rest)
+						let next := export_fields(with_checks(fs, "export", reads), meta.fst, record_index(meta), record_children(meta), rest)
 						step_emit_item(pair("Export", "record"), next)
 					}
 				} else {
 					commit_bundle(fs, pay, rest, true)
 				}
 			} else if (tag == "CheckGiven") {
-				let (nm, ty) := pay
+				let (nm, ty, defaults) := pay
 				let result := eval_expr_in(fs, ty)
 				let value := st_lookup(fs_bindings(fs), nm)
 				if (result.fst != "Ok") { step_failed(err_in_def(nm, result.snd)) }
 				else if (not(is_stem(value))) { step_failed(raw_append("missing given: ", nm)) }
 				else {
 					let entry := pair(nm, pair(value.fst, result.snd.fst))
-					let pending := cons(entry, local_checks(nm, result.snd.snd, fs_pending_verifs(fs)))
-					let next := fs_set(fs_set(add_edges(fs, result.snd.snd), 5, rest), 6, pending)
-					step_emit_item(pair("CheckGiven", nm), next)
+					let local := with_checks(fs, nm, result.snd.snd)
+					let prior := fs_pending_verifs(local)
+					let (edges, uses) := checked_refs_with(local, result.snd.snd, defaults)
+					let facts := checked_add(fs_checked(fs), value.fst, (t(nm), t, local_selection(prior, uses)))
+					let pending := cons(entry, prior)
+					let table := record_slots(fs_slot_edges(local), prior, pending, selected_edges(uses))
+					let next := fs_set(fs_set(fs_set(local, 5, rest), 6, pending), 25, table)
+					step_emit_item(pair("CheckGiven", nm), fs_set(fs_set(next, 20, facts), 21, edges))
 				}
 			} else if (tag == "Given") {
 				let (nm, td) := pay
@@ -1168,10 +1274,11 @@ raw front_step :: {fs : Tree} -> Tree :=>
 				let fill_hit := st_lookup(fills, nm)
 				// Module parameters like K : K.Any can refer to their own fields.
 				// Check fills and defaults in the same pinned batch as ordinary bindings.
-				let after :=
+				let queue_check := {defaults} =>
 					if (is_stem(opt_ty_e) && not(fs_raw_mode(fs)) && not(is_abs)) {
-						cons(("CheckGiven", (nm, opt_ty_e.fst)), rest)
+						cons(("CheckGiven", (nm, opt_ty_e.fst, defaults)), rest)
 					} else { rest }
+				let after := queue_check(pair([], []))
 				if (is_leaf(opt_ty_e) && not(fs_raw_mode(fs)) && not(is_abs)) {
 					step_failed(raw_append("given requires a type annotation: ", nm))
 				} else if (is_stem(fill_hit)) {
@@ -1202,7 +1309,7 @@ raw front_step :: {fs : Tree} -> Tree :=>
 							if (is_stem(hit)) {
 								let rec_v := art_record(hit.fst)
 								let fs_cm := fs_set(prepared, 15, st_merge_core_map(art_core_map(hit.fst), fs_core_map(prepared)))
-								commit_decl(fs_cm, nm, t, rec_v, t, imported_record(hit.fst), true, t, [], after)
+								commit_decl(fs_cm, nm, t, rec_v, t, imported_record(hit.fst), t, true, t, [], after)
 							} else {
 								let susp := pair("SuspDef", pair(nm, pair(t, pair(true, pair(t, cache_key)))))
 								let fs1 := fs_set(fs_set(prepared, 5, after), 12, susp)
@@ -1217,8 +1324,17 @@ raw front_step :: {fs : Tree} -> Tree :=>
 							let bindings1 := cons(pair(nm, dv), fs_bindings(fs))
 							let deltas1 := cons(delta_bind(nm, dv), fs_deltas_rev(fs))
 							let cm1 := st_add_core_entry(fs_core_map(fs), dv, cir)
-							let fs1 := fs_set(fs_set(fs_set(fs_set(fs, 0, bindings1), 5, after), 8, deltas1), 15, cm1)
-							step_emit_item(pair("GivenDefault", nm), bind_given(with_checks(fs1, nm, reads), nm, dv, fields))
+							// Resolve before the parameter shadows an equally named source.
+							let local := with_checks(fs, nm, reads)
+							let defaults := if let Stem(meta) = fields {
+								let source := source_of(fs, dflt_e, reads)
+								if (source.fst == "ReadBind" || source.fst == "ReadField") {
+									collect_reads(fs, [source], [], [])
+								} else { collect_records([pair(nm, meta)], pair([], [])) }
+							} else { collect_reads(fs, reads, [], []) }
+							let items := queue_check(defaults)
+							let fs1 := fs_set(fs_set(fs_set(fs_set(local, 0, bindings1), 5, items), 8, deltas1), 15, cm1)
+							step_emit_item(pair("GivenDefault", nm), bind_given(fs1, nm, dv, fields))
 						}
 					}
 				} else if (fs_raw_mode(fs)) {
@@ -1243,7 +1359,7 @@ raw front_step :: {fs : Tree} -> Tree :=>
 						if (is_stem(hit)) {
 							let rec_v := art_record(hit.fst)
 							let fs_cm := fs_set(prepared, 15, st_merge_core_map(art_core_map(hit.fst), fs_core_map(prepared)))
-							commit_decl(fs_cm, nm, opt_ty_e, rec_v, t, imported_record(hit.fst), is_priv, t, [], rest)
+							commit_decl(fs_cm, nm, opt_ty_e, rec_v, t, imported_record(hit.fst), t, is_priv, t, [], rest)
 						} else {
 							let susp := pair("SuspDef", pair(nm, pair(opt_ty_e, pair(is_priv, pair(t, cache_key)))))
 							let fs1 := fs_set(fs_set(prepared, 5, rest), 12, susp)
@@ -1251,12 +1367,12 @@ raw front_step :: {fs : Tree} -> Tree :=>
 						}
 					}
 				} else if (val_e.fst == "Record") {
-					let rf := eval_field_list(fs, val_e.snd, [], [], [])
+					let rf := eval_field_list(fs, val_e.snd, [], [], [], [])
 					if (rf.fst != "Ok") { step_failed(rf.snd) }
 					else {
-						let (fields, reads, checked) := rf.snd
-						let rec_v := raw_record_val(fields)
-						commit_decl(fs, nm, opt_ty_e, rec_v, t, t(pair(fields, checked)), is_priv, t, reads, rest)
+						let (meta, reads) := rf.snd
+						let rec_v := raw_record_val(meta.fst)
+						commit_decl(fs, nm, opt_ty_e, rec_v, t, t(meta), t, is_priv, t, reads, rest)
 					}
 				} else {
 					commit_value(fs, nm, opt_ty_e, val_e, is_priv, t, rest)
@@ -1319,7 +1435,7 @@ raw front_supply_module :: {fs : Tree, canonical_id : Tree, mod_art : Tree} -> T
 			let rec_v := art_record(mod_art)
 			let cm1 := st_merge_core_map(art_core_map(mod_art), fs_core_map(fs))
 			let fs_cached := fs_set(fs_set(fs_set(fs, 10, cons(pair(cache_key, mod_art), fs_mod_cache(fs))), 12, t), 15, cm1)
-			let step_res := commit_decl(fs_cached, nm, opt_ty_e, rec_v, t, imported_record(mod_art), is_priv, opt_g, [], fs_items_rem(fs))
+			let step_res := commit_decl(fs_cached, nm, opt_ty_e, rec_v, t, imported_record(mod_art), t, is_priv, opt_g, [], fs_items_rem(fs))
 			if (step_res.fst == "EmitItem") { pair("Ok", step_res.snd.snd) }
 			else if (step_res.fst == "Failed") { pair("Err", step_res.snd) }
 			else { pair("Err", "unexpected step result in front_supply_module") }

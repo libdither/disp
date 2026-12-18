@@ -152,9 +152,15 @@ child function even when its position family cannot yet be evaluated.
 
 A structural split can reveal a package's outer constructor while keeping
 its abstract fields protected. Before `SplitEq` compares whole values,
-`Ops.input_env` also protects an unsplit binder whose type depends on an
-opaque symbol. Two-way hypothesis refinement applies the same test to
-both sides of a paused call. An established equation can still be inverted.
+`Ops.input_env` protects an unsplit binder whose type depends on an
+opaque symbol. Even a closed package type can hide an abstract payload.
+The checker probes symbolic stems and forks, follows payload calls and
+explores constructor and tag branches, including forks with fresh children.
+It revisits affected typed facts after equality substitution and
+`ProofOp.W_Unpack`. These bounded probes cannot classify arbitrary
+recursive predicates; internal sequence callers scan with `sequence_at`
+before invoking `Ops.invert`. Two-way hypothesis refinement applies the same protection to both
+sides of a paused call. An established equation can still be inverted.
 
 For an effect goal the checker first evaluates the value and its type
 family. On a successful predicate check, `Ops.close` uses `ignores_opaque`
@@ -286,21 +292,48 @@ Two importers can reuse the same memoized verdict. Eviction causes replay.
 The loader packs declarations in order into a single nested product.
 Pair introduction makes each first component available while checking the
 rest. On import, the checker projects the right spine of constant-family
-products. Raw imports supply no facts. The loader tracks selected claims
-by type and value. For a field read it first looks up the named import
-and its field certificates. Equal runtime records can come from different
-imports. An alias preserves its source through the recorded reads. A fresh
-binding inherits no certificates just because its value matches. A new
-binding supersedes signatures under the same name for that value.
+products. Raw imports supply no facts. The frontend tracks each checked
+signature by its zero-based position in the source certificate. Local
+checks and givens occupy positions in the same product. Aliases and
+re-exports retain the source certificate and positions, even when two
+proofs establish the same type and value. For a field read the loader
+looks up the named import and its field certificates. Equal runtime
+records can come from different imports. A fresh binding inherits no
+certificates just because its value matches. A new binding supersedes
+signatures under the same name for that value.
 Additional checked annotations of the same export accumulate. Block-local
 annotations are checked separately from exported signatures.
-Closed record literals log their field reads separately, so a wrapper
-that returns the same record preserves its field certificates. The loader
-retains dependencies even when the settings omit import proof search.
-A narrower view must pass independent replay before a weaker row can use
-it. If a batch of upstream claims fails after narrowing its dependencies,
-the loader checks each claim in order against the accepted prefix. A
-directly requested claim must still replay.
+
+For scalar aliases and record fields the frontend follows the result
+through inline lambdas, pipes, local `let` bindings and annotations.
+A simple local builder can return a parameter or a record of parameters.
+A local projection forwards a field only when no accessor, method, hook
+or function takes precedence. Fresh values and opaque calls inherit no
+field certificates. Unused arguments of an unguarded, untyped alias
+supply no premises, though their closed annotations still need proofs.
+
+Exported records keep field certificates across opens, aliases and
+qualified access. The first occurrence of a name wins at every level.
+A whole record uses all its fields. A projection uses only the selected field.
+Scalar and record `given` defaults can use pending proofs in their own
+batch. Only verified field references cross into a child module through
+a fill. They form part of its cache key.
+
+Even without import proof search, the loader keeps the original slots
+and upstream selections for each proof. To use a weaker row it replays
+the selected slots recursively, even across repacked dependencies.
+An equal claim in another slot cannot replace a pinned proof.
+
+An explicit proof can use a private premise without naming it. If direct
+replay fails, the loader tries earlier proofs in order. Each optional
+slot must bring its own upstream selections under the importing row.
+The verified prefix keeps those dependencies only if the slot succeeds.
+A failed required slot rejects the view. Every narrowed certificate must
+pass independent replay.
+
+The kernel's `Cert` format carries no slot metadata. For a standalone
+`Cert` the loader can use any fitting, verified upstream claims. A legacy
+request by type and value can try a later occurrence if replay fails.
 
 `PiOp.App` supplies the domain and family of an exact `LPi` assumption.
 The kernel checks membership of the whole signature for the resolved function.

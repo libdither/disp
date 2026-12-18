@@ -153,20 +153,31 @@ raw let prepare_entries := {row, deps, generate, entries} => {
 raw let finish_batch := {plan} =>
 	if (plan.fst == "Err") { plan } else { plan.snd.snd(plan.snd.fst) }
 
-raw let rec seal_refs := {refs, cert} =>
+raw let rec seal_refs := {refs, cert, table} =>
 	if (refs.is_nil) { [] }
 	else {
-		let (owner, proof, claims) := refs.head
-		let ref := if (not(is_leaf(owner)) && is_leaf(proof)) { (owner, cert, claims) } else { refs.head }
-		cons(ref, seal_refs(refs.tail, cert))
+		let (owner, proof, sel) := refs.head
+		let ref := if (not(is_leaf(owner)) && is_leaf(proof)) {
+			(owner, cert, batch_selection(selected_slots(sel), selected_edges(sel), table))
+		} else { refs.head }
+		cons(ref, seal_refs(refs.tail, cert, table))
 	}
 
-raw let rec seal_exports := {facts, cert} =>
+raw let rec seal_exports := {facts, cert, table} =>
 	if (facts.is_nil) { [] }
 	else {
 		let (value, refs) := facts.head
-		cons(pair(value, seal_refs(refs, cert)), seal_exports(facts.tail, cert))
+		cons(pair(value, seal_refs(refs, cert, table)), seal_exports(facts.tail, cert, table))
 	}
+
+/// Seal local slot references with the verified batch. Re-exports keep their source certificate.
+raw cli_seal_batch := {fs, cert} => {
+	let seal := {index, _fields} => seal_exports(index, cert, fs_slot_edges(fs))
+	let lexical := if (fs_items_rem(fs).is_nil) { fs_checked(fs) } else { seal(fs_checked(fs), []) }
+	let checked := fs_with_checked(fs, lexical, seal(fs_pub_checked(fs), []))
+	let next := if (fs_items_rem(fs).is_nil) { checked } else { fs_set(checked, 22, map_records(fs_records(fs), seal)) }
+	fs_set(fs_set(next, 24, map_records(fs_pub_records(fs), seal)), 25, [])
+}
 
 raw let rec cli_pure_proofs := {fuel, xs} =>
 	if (xs.is_nil) { [] }
@@ -267,9 +278,7 @@ raw mutual {
 				vr <- checkpoint(finish_batch(plan))
 				if (vr.fst != "Ok") { IO.pure(vr) }
 				else {
-					let lexical := if (fs_items_rem(next_st).is_nil) { fs_checked(next_st) }
-						else { seal_exports(fs_checked(next_st), vr.snd) }
-					let verified := fs_with_checked(next_st, lexical, seal_exports(fs_pub_checked(next_st), vr.snd))
+					let verified := cli_seal_batch(next_st, vr.snd)
 					cli_step_loop(cur_path, stack, do_verify, front_verify_ok(verified), mod_cache, pins, profile, observer)
 				}
 			} else {
