@@ -16,6 +16,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
+export DISP_ROOT="${DISP_ROOT:-$ROOT_DIR}"
 
 STRICT="${CORE_STRICT:-0}"
 RUN_EXPORT=0
