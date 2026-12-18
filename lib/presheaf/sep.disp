@@ -21,6 +21,9 @@ open use "../base.disp"
 open use "../presheaf.disp"
 open use "./linear.disp"
 
+// `Sep.frame_apply` chains `Day.eval` and `Day.intro` through nested `Linear.tensor` Sigmas.
+let elab_settings := cons(pair("seed_depth", 10), elab_settings)
+
 impl Sep {
 	/// Base-3 heap-permission weights (`0 = empty`, `1 = {A}`, `3 = {B}`, `4 = {A, B}`)
 	EMPTY   : Nat := 0

@@ -14,6 +14,9 @@ open use "../surface.disp"
 open use "../base.disp"
 open use "../presheaf.disp"
 
+// `Day.tensor` / `Linear.no_dup` unpack 4 nested Sigmas plus the two presheaf arguments.
+let elab_settings := cons(pair("seed_depth", 10), elab_settings)
+
 // ---- Decidable Nat equality + reflexivity, symmetry, transitivity, add congruence ----
 
 rec eq_nat : Nat -> Nat -> Bool := {a, b} =>

@@ -243,17 +243,17 @@ Proof.
   pose proof (resolve_env_sound he ht) as ht'.
   pose proof (envSat_push_facts he (LSTyped _ _ hv ht' (BUp_le (le_S _ _ (le_n n)) _ _ up))) as typed.
   destruct (proj1 up) as [r [e ok]].
-  assert (inv : InvSim r rho (TFork N1 (TFork (resolve_head_m (pair_fst_m (pair_snd_m env)) tv) (TFork vv TLeaf)))).
+  assert (inv : InvSim r rho (TFork N1 (TFork (resolve_head_m (read activeStore Subst env) tv) (TFork vv TLeaf)))).
   { right. eexists. split; [exact (DMRun _ ht' hv (DSNil _)) | exact e]. }
   pose proof (m_steps_env_inv he (natToTree 64) inv) as run.
-  unfold Ty_assume_val_m. cbn_p. sel_goal_; [exact (protect_sym_sound _ typed) |].
+  unfold Ty_assume_val_m. change (pair_fst_m (TFork env (lenT rho))) with env. fold_subst env. cbn_p. sel_goal_; [exact (protect_sym_sound _ typed) |].
   apply guard_binder_sound.
   sel_goal done.
   { destruct (tagged_inv done) as [v et]. rewrite et in run |- *.
     exact (Ty_result_sound typed (resolve_env_sound he (inv_done run)) ok). }
   sel_goal test.
   { remember (m_steps_env_go_m (natToTree 64) env TLeaf
-      (TFork N1 (TFork (resolve_head_m (pair_fst_m (pair_snd_m env)) tv) (TFork vv TLeaf)))) as m in run, test |- *.
+      (TFork N1 (TFork (resolve_head_m (read activeStore Subst env) tv) (TFork vv TLeaf)))) as m in run, test |- *.
     destruct run as [-> | [mid [hd hr]]]; [discriminate test|].
     destruct hd as [| |f a st F X fs hf hx hs]; try discriminate test.
     destruct hs; try discriminate test.
