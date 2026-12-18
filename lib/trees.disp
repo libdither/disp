@@ -2,14 +2,15 @@
 // `use raw "trees.disp"` loads the bootstrap stream (zero kernel dependency);
 // `use "trees.disp"` checks the exact same definitions with inline `(e : T)` cuts.
 // lint-allow-file(no-tree-type)
-open use "surface.disp"
-open use "nat.disp"
-open use "stream.disp"
-
 raw open use raw "prelude.disp"
 raw open use raw "nat.disp"
 raw open use raw "list.disp"
 raw open use raw "stream.disp"
+
+// Open checked bindings last so raw aliases cannot hide their certificates.
+open use "surface.disp"
+open use "nat.disp"
+open use "stream.disp"
 
 raw let rec rev_ll : List(List(Tree)) -> List(List(Tree)) -> List(List(Tree)) := {xs, acc} =>
 	if (xs.is_nil) { acc } else { rev_ll(xs.tail, cons(xs.head, acc)) }
