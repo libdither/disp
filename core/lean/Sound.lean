@@ -242,10 +242,13 @@ theorem Ty_assume_val_sound {ρ n env tv vv T x}
   have ht' := resolve_env_sound he ht
   have typed := envSat_push_facts he (.typed hv ht' (BUp_le (Nat.le_succ n) _ _ up))
   obtain ⟨r,e,ok⟩ := up.1
-  have inv : InvSim r ρ (.fork N1 (.fork (resolve_head_m (pair_fst_m (pair_snd_m env)) tv) (.fork vv .leaf))) :=
+  have inv : InvSim r ρ (.fork N1 (.fork (resolve_head_m (activeStore.read .subst env) tv) (.fork vv .leaf))) :=
     .inr ⟨_,.run ht' hv .nil,e⟩
   have run := m_steps_env_inv he (natToTree 64) inv
   unfold Ty_assume_val_m
+  have fst_ctx : pair_fst_m (.fork env (lenT ρ)) = env := rfl
+  simp only [fst_ctx]
+  fold_subst env
   simp only [pair_fst_m, pair_snd_m, triT] at run ⊢
   refine selT_ind (P := EnvSat ρ n) (fun _ => protect_sym_sound _ typed) (fun _ => ?_)
   apply guard_binder_sound
@@ -1349,9 +1352,7 @@ private theorem tree_cases_sound {n goM ρ env va vf vv A F fn k}
   obtain ⟨leaf, stem, fork⟩ := cases
   have fst : ∀ x y, pair_fst_m (.fork x y) = x := fun _ _ => rfl
   have snd : ∀ x y, pair_snd_m (.fork x y) = y := fun _ _ => rfl
-  have push : ∀ e l, Tree.fork (pair_fst_m e) (.fork (.fork l (pair_fst_m (pair_snd_m e)))
-      (pair_snd_m (pair_snd_m e))) = pushSubst e l := fun _ _ => rfl
-  simp only [Ops_tree_cases_m,fst,snd,push] at leaf stem fork
+  simp only [Ops_tree_cases_m,fst,snd] at leaf stem fork
   intro x
   induction x with
   | leaf =>
@@ -1442,7 +1443,7 @@ private def ctorStart (f a b : Tree) : Tree :=
 private def ctorResult (n : Nat) (m : Tree) : Tree :=
   let r := m_steps_env_go_m (natToTree n) t_empty_env tFalse m
   pair_fst_m (selT (selT (is_fork_m r) (tree_eq_m (pair_fst_m r) .leaf) tFalse)
-    (.stem (resolve_head_m (pair_fst_m (pair_snd_m t_empty_env)) (pair_snd_m r))) .leaf)
+    (.stem (resolve_head_m (activeStore.read .subst t_empty_env) (pair_snd_m r))) .leaf)
 
 private theorem ctorStep (n : Nat) (s v out : Tree)
     (eq : m_step_env_m t_empty_env tFalse (.fork (.fork .leaf .leaf) s) = v)

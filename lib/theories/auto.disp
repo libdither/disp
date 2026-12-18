@@ -178,7 +178,12 @@ raw let rec refine_pred_hyp := {row, go, go_cut, u, P, depth, fl, ctx, cont} => 
 		else if (not(is_zero(depth)) && v == Env.resolve(ctx.env, v_sym(u)) && A != P) {
 			if let Stem(k) = refine_pred_hyp(row, go, go_cut, u, A, nat_pred(depth), fl, next, cont) { t(step.with_k(k)) } else { t }
 		} else if let Mach.MStuck(q, w, st) = tail {
-			if (not(is_nil(st)) && v_is_eq1(q) && not(is_zero(depth)) &&
+			let sigma_tail := not(is_nil(st)) && v_is_sym(w) &&
+				if let Stem(T) = type_of(e, w) {
+					is_wait_of(sigma_body, T) && m_steps_env_go(64, e, true, Mach.MRun(T, w, nil)) == tail
+				} else { false }
+			if (sigma_tail) { emit(e) }
+			else if (not(is_nil(st)) && v_is_eq1(q) && not(is_zero(depth)) &&
 				Ops.can_compare(e, q.snd, w)) {
 				let a := deep_resolve(e.subst, q.snd)
 				let b := deep_resolve(e.subst, w)

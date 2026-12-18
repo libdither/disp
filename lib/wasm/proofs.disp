@@ -301,28 +301,36 @@ rec len_acc : {xs : List(Tree), n : Nat} -> Nat :=> if (xs.is_nil) { n } else { 
 /// local 1 once WTFunc.list_rev's list is empty
 rec rev_onto : {xs : List(Tree), acc : List(Tree)} -> List(Tree) :=> if (xs.is_nil) { acc } else { rev_onto(xs.tail, cons(xs.head, acc)) }
 
-// Standalone accepts_at calls have an empty context. Give them explicit,
-// locally checked signatures without changing any exported runtime tree.
-let proof_nat_add := as(Nat -> Nat -> Nat, Nat.add)
-let proof_length := as(List(Tree) -> Nat, length)
-let proof_add_acc := as(Nat -> Nat -> Nat, add_acc)
-let proof_len_acc := as(List(Tree) -> Nat -> Nat, len_acc)
-let proof_rev_onto := as(List(Tree) -> List(Tree) -> List(Tree), rev_onto)
-
+// Standalone module checks build their own lemma context via `b_check_module`
+// so `open use "proofs.disp"` stays fast and theorems only check when forced.
 let rec pf_add_succ_r := {a, b} => if (is_zero(a)) { t } else { pf_add_succ_r(nat_pred(a), b) }
-let T_add_succ_r := {a : Nat} -> {b : Nat} -> Eq(proof_nat_add(a, succ(b)), succ(proof_nat_add(a, b)))
+let T_add_succ_r := {a : Nat} -> {b : Nat} -> Eq(Nat.add(a, succ(b)), succ(Nat.add(a, b)))
 let rec pf_add_zero_r := {a} => if (is_zero(a)) { t } else { pf_add_zero_r(nat_pred(a)) }
-let T_add_zero_r := {a : Nat} -> Eq(proof_nat_add(a, zero), a)
+let T_add_zero_r := {a : Nat} -> Eq(Nat.add(a, zero), a)
 
 let rec pf_add_acc := {a, b} =>
-	if (is_zero(a)) { t } else { seq(pf_add_acc(nat_pred(a), succ(b)), as(T_add_succ_r, pf_add_succ_r)(nat_pred(a), b)) }
-mk_cert_add_acc : Tree := {go} => accepts_at(CHECK_DEPTH, CHECK_FUEL, {a : Nat} -> {b : Nat} -> Eq(proof_add_acc(a, b), proof_nat_add(a, b)), later(go, pf_add_acc))
+	if (is_zero(a)) { t } else { seq(pf_add_acc(nat_pred(a), succ(b)), pf_add_succ_r(nat_pred(a), b)) }
+let T_add_acc := {a : Nat} -> {b : Nat} -> Eq(add_acc(a, b), Nat.add(a, b))
+mk_cert_add_acc : Tree := {go} => b_check_module(CHECK_DEPTH, CHECK_FUEL, [
+	pair("nat_add", pair(Nat -> Nat -> Nat, Nat.add)),
+	pair("add_acc", pair(Nat -> Nat -> Nat, add_acc)),
+	pair("add_succ_r", pair(T_add_succ_r, pf_add_succ_r)),
+	pair("result", pair(T_add_acc, later(go, pf_add_acc)))
+])
 
 let rec pf_len_acc := {xs, n} =>
-	if (xs.is_nil) { t } else { seq(pf_len_acc(xs.tail, succ(n)), as(T_add_succ_r, pf_add_succ_r)(proof_length(xs.tail), n)) }
-let T_len_acc := {xs : List(Tree)} -> {n : Nat} -> Eq(proof_len_acc(xs, n), proof_nat_add(proof_length(xs), n))
-mk_cert_len_acc : Tree := {go} => accepts_at(CHECK_DEPTH, CHECK_FUEL, {xs : List(Tree)} -> Eq(proof_len_acc(xs, zero), proof_length(xs)),
-	later(go, {xs} => seq(as(T_len_acc, pf_len_acc)(xs, zero), as(T_add_zero_r, pf_add_zero_r)(proof_length(xs)))))
+	if (xs.is_nil) { t } else { seq(pf_len_acc(xs.tail, succ(n)), pf_add_succ_r(length(xs.tail), n)) }
+let T_len_acc := {xs : List(Tree)} -> {n : Nat} -> Eq(len_acc(xs, n), Nat.add(length(xs), n))
+mk_cert_len_acc : Tree := {go} => b_check_module(CHECK_DEPTH, CHECK_FUEL, [
+	pair("nat_add", pair(Nat -> Nat -> Nat, Nat.add)),
+	pair("length", pair(List(Tree) -> Nat, length)),
+	pair("len_acc", pair(List(Tree) -> Nat -> Nat, len_acc)),
+	pair("add_succ_r", pair(T_add_succ_r, pf_add_succ_r)),
+	pair("add_zero_r", pair(T_add_zero_r, pf_add_zero_r)),
+	pair("len_acc_lem", pair(T_len_acc, pf_len_acc)),
+	pair("result", pair({xs : List(Tree)} -> Eq(len_acc(xs, zero), length(xs)),
+		later(go, {xs} => seq(pf_len_acc(xs, zero), pf_add_zero_r(length(xs))))))
+])
 
 let LT := List(Tree)
 let rec pf_app_nil := {xs} => if (xs.is_nil) { t } else { pf_app_nil(xs.tail) }
@@ -353,8 +361,7 @@ rec fuel_nat_sched : {n : Nat, s_step : Tree -> Tree, s_exit : Tree -> Tree, ext
 /// Op-counter schedule matching `fuel_nat_sched` (`n` first).
 rec ops_nat_sched : {n : Nat, s_step : Tree -> Tree, s_exit : Tree -> Tree, ops : Tree} -> Tree :=>
 	if (is_zero(n)) { s_exit(ops) } else { ops_nat_sched(nat_pred(n), s_step, s_exit, s_step(ops)) }
-let proof_fuel_nat_sched := as(Nat -> (Tree -> Tree) -> (Tree -> Tree) -> Tree -> Tree, fuel_nat_sched)
-let proof_ops_nat_sched := as(Nat -> (Tree -> Tree) -> (Tree -> Tree) -> Tree -> Tree, ops_nat_sched)
+let T_nat_sched := Nat -> (Tree -> Tree) -> (Tree -> Tree) -> Tree -> Tree
 
 /// Build a fuel-scheduled multi-step loop runner for `body` indexed by `n : Nat`.
 /// Directly executes `exec_seq(body, ...)` on each iteration, checks that a `Br 0` back-edge lands in
@@ -364,13 +371,13 @@ let T_nat_loop_runner := {n : Nat, acc : Tree, ops : Tree, extra : Tree} -> Tree
 mk_nat_loop_runner : Tree := {body, step_n, exit_n, inv} => {
 	let s_step := succs(step_n)
 	let s_exit := succs(exit_n)
-	as(T_nat_loop_runner, fix({go, n, acc, ops, extra} =>
+	fix({go, n, acc, ops, extra} =>
 		if (is_zero(n)) {
 			leave_label(exec_seq(body, loop_state(inv(zero, acc), ops, s_exit(extra))))
 		}
 		else {
 			let k := nat_pred(n)
-			let f_next := proof_fuel_nat_sched(k, s_step, s_exit, extra)
+			let f_next := fuel_nat_sched(k, s_step, s_exit, extra)
 			let o := exec_seq(body, loop_state(inv(n, acc), ops, s_step(f_next)))
 			let st := o.state
 			let acc2 := st.locals.tail.head
@@ -378,7 +385,7 @@ mk_nat_loop_runner : Tree := {body, step_n, exit_n, inv} => {
 				go(k, acc2, st.meter.ops, extra)
 			}
 			else { leave_label(o) }
-		}))
+		})
 }
 
 /// Generic fuel-indexed `Nat`-loop refinement certifier: proves by structural induction on `n : Nat`
@@ -388,18 +395,20 @@ certify_wt_fuel_loop : Tree := {body, step_n, exit_n, inv, next_acc, spec} => {
 	let s_step := succs(step_n)
 	let s_exit := succs(exit_n)
 	let run := mk_nat_loop_runner(body, step_n, exit_n, inv)
-	accepts_at(CHECK_DEPTH, PROOF_FUEL,
-		{n : Nat} -> {acc : Nat} -> {ops : Tree} -> {extra : Tree} ->
-			Eq(
-				run(n, acc, ops, extra),
-				next_o(loop_state(inv(zero, spec(n, acc)), proof_ops_nat_sched(n, s_step, s_exit, ops), extra))),
-		fix({go, n, acc, ops, extra} =>
-			seq(proof_fuel_nat_sched(zero, {e} => e, {e} => e, zero),
-			seq(proof_ops_nat_sched(zero, {e} => e, {e} => e, zero),
-			seq(spec(zero, zero),
-			seq(run(zero, zero, zero, zero),
-			if (is_zero(n)) { t }
-			else { go(nat_pred(n), next_acc(nat_pred(n), acc), s_step(ops), extra) }))))))
+	b_check_module(CHECK_DEPTH, PROOF_FUEL, [
+		pair("fuel_nat_sched", pair(T_nat_sched, fuel_nat_sched)),
+		pair("ops_nat_sched", pair(T_nat_sched, ops_nat_sched)),
+		pair("spec", pair(Nat -> Nat -> Nat, spec)),
+		pair("run", pair(T_nat_loop_runner, run)),
+		pair("result", pair(
+			{n : Nat} -> {acc : Nat} -> {ops : Tree} -> {extra : Tree} ->
+				Eq(
+					run(n, acc, ops, extra),
+					next_o(loop_state(inv(zero, spec(n, acc)), ops_nat_sched(n, s_step, s_exit, ops), extra))),
+			fix({go, n, acc, ops, extra} =>
+				if (is_zero(n)) { t }
+				else { go(nat_pred(n), next_acc(nat_pred(n), acc), s_step(ops), extra) })))
+	])
 }
 
 /// Fuel & op schedules structured by `List(Tree)` (`xs` first so symbolic tails freeze cleanly).
@@ -407,21 +416,20 @@ rec fuel_list_sched : {xs : List(Tree), s_step : Tree -> Tree, s_exit : Tree -> 
 	if (xs.is_nil) { s_exit(extra) } else { s_step(fuel_list_sched(xs.tail, s_step, s_exit, extra)) }
 rec ops_list_sched : {xs : List(Tree), s_step : Tree -> Tree, s_exit : Tree -> Tree, ops : Tree} -> Tree :=>
 	if (xs.is_nil) { s_exit(ops) } else { ops_list_sched(xs.tail, s_step, s_exit, s_step(ops)) }
-let proof_fuel_list_sched := as(List(Tree) -> (Tree -> Tree) -> (Tree -> Tree) -> Tree -> Tree, fuel_list_sched)
-let proof_ops_list_sched := as(List(Tree) -> (Tree -> Tree) -> (Tree -> Tree) -> Tree -> Tree, ops_list_sched)
+let T_list_sched := List(Tree) -> (Tree -> Tree) -> (Tree -> Tree) -> Tree -> Tree
 
 /// Build a fuel-scheduled multi-step loop runner for `body` indexed by `xs : List(Tree)`.
 let T_list_loop_runner := {xs : LT, acc : Tree, ops : Tree, extra : Tree} -> Tree
 mk_list_loop_runner : Tree := {body, step_n, exit_n, inv} => {
 	let s_step := succs(step_n)
 	let s_exit := succs(exit_n)
-	as(T_list_loop_runner, fix({go, xs, acc, ops, extra} =>
+	fix({go, xs, acc, ops, extra} =>
 		if (xs.is_nil) {
 			leave_label(exec_seq(body, loop_state(inv([], acc), ops, s_exit(extra))))
 		}
 		else {
 			let tl := xs.tail
-			let f_next := proof_fuel_list_sched(tl, s_step, s_exit, extra)
+			let f_next := fuel_list_sched(tl, s_step, s_exit, extra)
 			let o := exec_seq(body, loop_state(inv(xs, acc), ops, s_step(f_next)))
 			let st := o.state
 			let acc2 := st.locals.tail.head
@@ -429,7 +437,7 @@ mk_list_loop_runner : Tree := {body, step_n, exit_n, inv} => {
 				go(tl, acc2, st.meter.ops, extra)
 			}
 			else { leave_label(o) }
-		}))
+		})
 }
 
 /// Generic fuel-indexed `List(Tree)`-loop refinement certifier: proves `mk_list_loop_runner(body, ...)` matches `spec`.
@@ -437,27 +445,29 @@ certify_wt_list_loop : Tree := {body, step_n, exit_n, inv, next_acc, spec} => {
 	let s_step := succs(step_n)
 	let s_exit := succs(exit_n)
 	let run := mk_list_loop_runner(body, step_n, exit_n, inv)
-	accepts_at(CHECK_DEPTH, PROOF_FUEL,
-		{xs : LT} -> {acc : LT} -> {ops : Tree} -> {extra : Tree} ->
-			Eq(
-				run(xs, acc, ops, extra),
-				next_o(loop_state(inv([], spec(xs, acc)), proof_ops_list_sched(xs, s_step, s_exit, ops), extra))),
-		fix({go, xs, acc, ops, extra} =>
-			seq(proof_fuel_list_sched([], {e} => e, {e} => e, zero),
-			seq(proof_ops_list_sched([], {e} => e, {e} => e, zero),
-			seq(spec([], []),
-			seq(run([], [], zero, zero),
-			if (xs.is_nil) { t }
-			else { go(xs.tail, next_acc(xs.head, acc), s_step(ops), extra) }))))))
+	b_check_module(CHECK_DEPTH, PROOF_FUEL, [
+		pair("fuel_list_sched", pair(T_list_sched, fuel_list_sched)),
+		pair("ops_list_sched", pair(T_list_sched, ops_list_sched)),
+		pair("spec", pair(LT -> LT -> LT, spec)),
+		pair("run", pair(T_list_loop_runner, run)),
+		pair("result", pair(
+			{xs : LT} -> {acc : LT} -> {ops : Tree} -> {extra : Tree} ->
+				Eq(
+					run(xs, acc, ops, extra),
+					next_o(loop_state(inv([], spec(xs, acc)), ops_list_sched(xs, s_step, s_exit, ops), extra))),
+			fix({go, xs, acc, ops, extra} =>
+				if (xs.is_nil) { t }
+				else { go(xs.tail, next_acc(xs.head, acc), s_step(ops), extra) })))
+	])
 }
 
 /// Full multi-step loop refinement for `WTFunc.nat_add`'s `peel_body` over ALL `a : Nat`.
 mk_cert_peel_loop_full : Tree := {go} =>
-	certify_wt_fuel_loop(later(go, peel_body), 13, 5, {n, acc} => [n, acc], {_k, acc} => succ(acc), proof_add_acc)
+	certify_wt_fuel_loop(later(go, peel_body), 13, 5, {n, acc} => [n, acc], {_k, acc} => succ(acc), add_acc)
 
 /// Full multi-step loop refinement for `WTFunc.list_rev`'s `rev_body` over ALL `xs : List(Tree)`.
 mk_cert_rev_loop_full : Tree := {go} =>
-	certify_wt_list_loop(later(go, rev_body), 14, 5, {xs, acc} => [xs, acc], {h, acc} => cons(h, acc), proof_rev_onto)
+	certify_wt_list_loop(later(go, rev_body), 14, 5, {xs, acc} => [xs, acc], {h, acc} => cons(h, acc), rev_onto)
 
 /// Composed kernel proof: running `WTFunc.nat_add`'s `peel_body` for all `a` steps reaches
 /// `next_o(loop_state([0, Nat.add(a, b)], ...))` for ALL `a : Nat`, `b : Nat`, `ops`, `extra`!
@@ -465,23 +475,28 @@ let peel_runner := mk_nat_loop_runner(peel_body, 13, 5, {n, acc} => [n, acc])
 let T_peel_full := {a : Nat} -> {b : Nat} -> {ops : Tree} -> {extra : Tree} ->
 	Eq(
 		peel_runner(a, b, ops, extra),
-		next_o(loop_state([zero, proof_add_acc(a, b)], proof_ops_nat_sched(a, s13, s5, ops), extra)))
+		next_o(loop_state([zero, add_acc(a, b)], ops_nat_sched(a, s13, s5, ops), extra)))
 let rec pf_peel_full := {a, b, ops, extra} =>
-	seq(proof_fuel_nat_sched(zero, {e} => e, {e} => e, zero),
-	seq(proof_ops_nat_sched(zero, {e} => e, {e} => e, zero),
-	seq(proof_add_acc(zero, zero),
-	seq(peel_runner(zero, zero, zero, zero),
 	if (is_zero(a)) { t }
-	else { pf_peel_full(nat_pred(a), succ(b), s13(ops), extra) }))))
-let T_add_acc := {a : Nat} -> {b : Nat} -> Eq(proof_add_acc(a, b), proof_nat_add(a, b))
-mk_cert_wt_nat_add_full : Tree := {go} => accepts_at(CHECK_DEPTH, PROOF_FUEL,
-	{a : Nat} -> {b : Nat} -> {ops : Tree} -> {extra : Tree} ->
-		Eq(
-			peel_runner(a, b, ops, extra),
-			next_o(loop_state([zero, proof_nat_add(a, b)], proof_ops_nat_sched(a, s13, s5, ops), extra))),
-	later(go, {a, b, ops, extra} =>
-		seq(as(T_peel_full, pf_peel_full)(a, b, ops, extra),
-		seq(as(T_add_acc, pf_add_acc)(a, b), t))))
+	else { pf_peel_full(nat_pred(a), succ(b), s13(ops), extra) }
+mk_cert_wt_nat_add_full : Tree := {go} => b_check_module(CHECK_DEPTH, PROOF_FUEL, [
+	pair("nat_add", pair(Nat -> Nat -> Nat, Nat.add)),
+	pair("add_acc", pair(Nat -> Nat -> Nat, add_acc)),
+	pair("add_succ_r", pair(T_add_succ_r, pf_add_succ_r)),
+	pair("add_acc_lem", pair(T_add_acc, pf_add_acc)),
+	pair("fuel_nat_sched", pair(T_nat_sched, fuel_nat_sched)),
+	pair("ops_nat_sched", pair(T_nat_sched, ops_nat_sched)),
+	pair("peel_runner", pair(T_nat_loop_runner, peel_runner)),
+	pair("peel_full", pair(T_peel_full, pf_peel_full)),
+	pair("result", pair(
+		{a : Nat} -> {b : Nat} -> {ops : Tree} -> {extra : Tree} ->
+			Eq(
+				peel_runner(a, b, ops, extra),
+				next_o(loop_state([zero, Nat.add(a, b)], ops_nat_sched(a, s13, s5, ops), extra))),
+		later(go, {a, b, ops, extra} =>
+			seq(pf_peel_full(a, b, ops, extra),
+			seq(pf_add_acc(a, b), t)))))
+])
 
 /// Composed kernel proof: running `WTFunc.list_rev`'s `rev_body` for all `xs` steps reaches
 /// `next_o(loop_state([[], reverse(xs)], ...))` for ALL `xs : List(Tree)`, `ops`, `extra`!
@@ -489,22 +504,30 @@ let rev_runner := mk_list_loop_runner(rev_body, 14, 5, {xs, acc} => [xs, acc])
 let T_rev_full := {xs : LT} -> {acc : LT} -> {ops : Tree} -> {extra : Tree} ->
 	Eq(
 		rev_runner(xs, acc, ops, extra),
-		next_o(loop_state([[], proof_rev_onto(xs, acc)], proof_ops_list_sched(xs, s14, s5, ops), extra)))
+		next_o(loop_state([[], rev_onto(xs, acc)], ops_list_sched(xs, s14, s5, ops), extra)))
 let rec pf_rev_full := {xs, acc, ops, extra} =>
-	seq(proof_fuel_list_sched([], {e} => e, {e} => e, zero),
-	seq(proof_ops_list_sched([], {e} => e, {e} => e, zero),
-	seq(proof_rev_onto([], []),
-	seq(rev_runner([], [], zero, zero),
 	if (xs.is_nil) { t }
-	else { pf_rev_full(xs.tail, cons(xs.head, acc), s14(ops), extra) }))))
-mk_cert_wt_list_rev_full : Tree := {go} => why_rev(CHECK_DEPTH, PROOF_FUEL,
-	{xs : LT} -> {ops : Tree} -> {extra : Tree} ->
-		Eq(
-			rev_runner(xs, [], ops, extra),
-			next_o(loop_state([[], reverse(xs)], proof_ops_list_sched(xs, s14, s5, ops), extra))),
-	later(go, {xs, ops, extra} =>
-		seq(as(T_rev_full, pf_rev_full)(xs, [], ops, extra),
-		seq(pf_rev_onto(xs, []), pf_app_nil(reverse(xs))))))
+	else { pf_rev_full(xs.tail, cons(xs.head, acc), s14(ops), extra) }
+mk_cert_wt_list_rev_full : Tree := {go} => b_check_module(CHECK_DEPTH, PROOF_FUEL, [
+	pair("append", pair(LT -> LT -> LT, append)),
+	pair("reverse", pair(LT -> LT, reverse)),
+	pair("rev_onto", pair(LT -> LT -> LT, rev_onto)),
+	pair("app_assoc", pair(T_app_assoc, pf_app_assoc)),
+	pair("app_nil", pair(T_app_nil, pf_app_nil)),
+	pair("rev_spec", pair(T_rev_onto, pf_rev_onto)),
+	pair("fuel_list_sched", pair(T_list_sched, fuel_list_sched)),
+	pair("ops_list_sched", pair(T_list_sched, ops_list_sched)),
+	pair("rev_runner", pair(T_list_loop_runner, rev_runner)),
+	pair("rev_full", pair(T_rev_full, pf_rev_full)),
+	pair("result", pair(
+		{xs : LT} -> {ops : Tree} -> {extra : Tree} ->
+			Eq(
+				rev_runner(xs, [], ops, extra),
+				next_o(loop_state([[], reverse(xs)], ops_list_sched(xs, s14, s5, ops), extra))),
+		later(go, {xs, ops, extra} =>
+			seq(pf_rev_full(xs, [], ops, extra),
+			seq(pf_rev_onto(xs, []), pf_app_nil(reverse(xs)))))))
+])
 
 // ---- Multi-function `WTModule` + `WInstr.Call` & link-time inlining congruence (Milestone A3a)
 /// Helper fn 0: stem(x); entry fn 1: pair(call(0)(x), x)

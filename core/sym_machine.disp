@@ -410,9 +410,10 @@ raw is_opaque_sym := {env, u} => opaque_in(env.eqs, env, v_sym(u))
 raw v_is_opaque := {env, v} => not(v_is_conc(v)) && opaque_in(env.eqs, env, Env.deep_val(env, v))
 /// Recover a delayed test S(f, K(x))(t) before the S-K shortcut can
 /// discard x. A constant predicate may otherwise finish without a tail call.
+/// Exclude `fix` closures (`wait(omega, ...)`), which share the `S(_, K(_))` shape.
 raw checked_call := {steps, env, call} => {
 	let (f, x, st) := call.snd
-	if (Mach.is_m_run(call) && is_nil(st) && x == v_leaf && v_is_fork(f) &&
+	if (Mach.is_m_run(call) && is_nil(st) && x == v_leaf && v_is_fork(f) && not(is_fix_val(f)) &&
 		v_is_stem(v_left(f)) && v_k_shaped(v_right(f)) && not(v_is_conc(v_right(v_right(f))))) {
 		if let Stem(T) = eval_mach(env, steps, Mach.MRun(v_child(v_left(f)), v_leaf, nil)) {
 			Mach.MRun(T, v_right(v_right(f)), nil)
