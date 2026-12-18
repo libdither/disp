@@ -1,6 +1,6 @@
 # Scores
 
-Every score, in one place (2026-12-08). Each axis's maximum is what `GOALS.md` asks for, split into
+Every score, in one place (2026-12-18). Each axis's maximum is what `GOALS.md` asks for, split into
 three or four clauses in [`_AXES.md`](_AXES.md#grading-the-maximum-and-the-clauses); every clause
 scores 0, ½ or 1 and the axis percentage is their weighted mean. The write-ups' scorecard notes are the
 evidence. `†` marks a value taken from general knowledge beyond the write-up; `?` marks a clause the
@@ -24,6 +24,7 @@ Weights: 1 · 1 · 1
 | Vine / Ivy / IVM | ½(types only) | 0 | 0 | 17 | built-in structure traits let library code take a type apart field by field ([`Show`](https://github.com/VineLang/vine/blob/cf0c325834d5bf4c8d43aa36f7fb76faf2496988/root/debug/Show.vi#L172), `Eq`, `Fork` are derived that way), never code; the checker is Rust |
 | Metamath Zero | 1 | ½(verifier stated in MM0) | ½(metaprograms) | 67 | MM1 metaprograms manipulate terms and invoke the elaborator's proof checker at compile time via `refine`/`add-thm!` ([`mm1.md`](https://github.com/digama0/mm0/blob/0d414c0bfdaa/mm0-hs/mm1.md#L598-L624), [`verify.rs`](https://github.com/digama0/mm0/blob/0d414c0bfdaa/mm0-rs/src/elab/verify.rs#L11-L12)); [`verifier.mm0`](https://github.com/digama0/mm0/blob/0d414c0bfdaa/examples/verifier.mm0) states the verifier in MM0 while the standalone `mm0-c` verifier is C and external |
 | Verus | 0 | 0 | 0 | 0 | ghost code is erased; the checker is not a Verus program |
+| Rattle / AnTT | 1 | ½(foreign kernel) | 1 | 83 | the self-hosted compiler handles terms and derivations, but the [final proof check](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/antt/src/lib.rt#L4-L14) runs in Rust |
 | F* / Low* / Pulse | 1 | ½(solver verdict) | ½(metaprograms) | 67 | [Meta-F*](https://github.com/FStarLang/FStar/blob/6c959fbd4225f64ac209e2f166308b7897f8b19b/src/tactics/FStarC.Tactics.V2.Builtins.fst) reflects syntax; [F* is self-hosted](https://github.com/FStarLang/FStar/tree/6c959fbd4225f64ac209e2f166308b7897f8b19b/src/typechecker) but Z3 gives the verdicts; tactics can call the typechecker |
 | Lean 4 | 1 | 1 | 1 | 100 | [`Expr`](https://github.com/leanprover/lean4/blob/95d1c02fcf4fcd17e4f45aaa5a4ad243af6537c0/src/Lean/Expr.lean) is programs-as-data; [`lean4lean`](https://github.com/digama0/lean4lean/blob/23fd0341e823a332ce5df21a1897c8afcbf34471/README.md) is a checker for Lean written in Lean, an ordinary function |
 | Nova | 0 | 0 | 0 | 0 | standard elaborator and kernel pipeline ([`NovaPipeline.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaPipeline.txt)), written in Idris 2 |
@@ -68,6 +69,7 @@ Weights: 45 · 35 · 20
 | Vine / Ivy / IVM | 0 | 0 | 0 | 0 | structs, enums, traits and generics with a use count per type; nothing states a property of a value, no proofs; equality is the `Eq` trait |
 | Metamath Zero | 0 | 1 | 0 | 35 | a HOL subset with explicit proof objects and a modest library; no dependent types, no resource types, equality not addressed |
 | Verus | ½(contracts) | ½(solver-discharged) | ½(SMT-fragment) | 50 | first-order contracts with ghost state, Z3-discharged, over a large verified codebase; SMT-fragment equalities |
+| Rattle / AnTT | 1 | 1 | 1 | 100 | [dependent cubical types](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt/README.md#antt), composable proofs of program contracts and computing paths without an extensionality axiom |
 | F* / Low* / Pulse | 1 | 1 | ½(SMT-fragment) | 90 | dependent types, refinements, effects, Pulse, with HACL* as the library; SMT-fragment equality |
 | Lean 4 | 1 | 1 | ½(propositional) | 90 | full dependent types, universes, mathlib; propositional equality with Quot and axioms, rewriting tactic-driven |
 | Nova | 1 | ½(no library) | 1 | 82 | extensional MLTT: anything provably equal is treated as equal and certificates recover decidability; solo, no library |
@@ -112,6 +114,7 @@ Weights: 40 · 40 · 20
 | Vine / Ivy / IVM | 0 | 0 | 0 | 0 | trust is the Rust compiler, the net optimizer and IVM; `become` swaps a field-by-field copy for the raw copier on the author's `safe`, unchecked; snapshots are the only check |
 | Metamath Zero | 1 | 1 | 1 | 100 | a C verifier small enough to formalize; MMB proof objects; MM1 untrusted; independent verifiers in Rust and Kotlin; MMC's verified compilation is the one licensed rewrite |
 | Verus | 0 | 0 | 0 | 0 | TCB = Verus + Z3 + rustc |
+| Rattle / AnTT | 0 | ½(trusted native operations) | ½(related checkers) | 30 | proof terms and assembly replacements are checked, but the kernel [trusts native reductions](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt/docs/kernel/judge.md#what-a-yes-rests-on) and the [reported consistency proof](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt/docs/kernel/proved.md#what-is-proved) applies only to the slower checker under further conditions |
 | F* / Low* / Pulse | 0 | ½(large checker) | 0 | 20 | typechecker, Z3 and KaRaMeL are all trusted; proof terms exist, SMT verdicts have none |
 | Lean 4 | ½(mid-size kernel) | 1 | 1 | 80 | a small kernel, larger than MM0's; proof terms; elaborator and tactics untrusted; lean4lean and lean4export re-check; `@[csimp]` swaps a definition for one the kernel proved equal (`implemented_by` is the unchecked escape hatch) |
 | Nova | 1 | 1 | ½(one core) | 90 | a small kernel ([`NovaKernel.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaKernel.txt)) re-checks certificate-carrying artifacts from an untrusted elaborator ([`NovaPipeline.txt`](https://github.com/Russoul/Nova/blob/447ba7541c1b/docs/NovaPipeline.txt)); no second independent checker exists |
@@ -156,6 +159,7 @@ Weights: 40 · 30 · 30
 | Vine / Ivy / IVM | ½(net VM) | 0 | ½(cost report) | 35 | nets run on a parallel Rust virtual machine with native numbers, 63M interactions a second on one thread and 569M on 16 in [the docs' own sample](https://vine.dev/docs/ivy-ivm/statistics); host functions return outputs only; the CLI prints interactions, heap and time beside the run |
 | Metamath Zero | ½(not general) | 1 | 0 | 50 | MMC compiles to a formal [x86 model](https://github.com/digama0/mm0/blob/0d414c0bfdaa/examples/x86.mm0) with the correctness proved; not a general systems language; no cost model |
 | Verus | 1 | ½(assumed specs) | ½(FFI) | 70 | it is Rust (`extern "C"` FFI + [`external_body` / `assume_specification`](https://github.com/verus-lang/verus/blob/e0964d9157ea2fb77196d07c5b0b29582d7e792c/source/docs/guide/src/calling-unverified-from-verified.md)); rustc trusted, no cost model |
+| Rattle / AnTT | 1 | 1 | ½(external timing) | 85 | [native performance](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/examples/zlib/benchmark/README.md#results-preliminary) and a proof from MIR to a modeled process. The driver reports time alone |
 | F* / Low* / Pulse | 1 | 1 | ½(FFI) | 85 | [Low*](https://arxiv.org/abs/1703.00053)→C via [KaRaMeL](https://github.com/FStarLang/karamel/blob/b661e7f4e34ce1d28afe89391c275e687afd1e14/krmllib/C.fst) (with C FFI) competitive with hand-optimized C; KaRaMeL and the C compiler are trusted |
 | Lean 4 | ½(not systems) | 0 | ½(FFI) | 35 | via C, reference-counted; fine for tooling, not systems class; [`@[extern]`](https://github.com/leanprover/lean4/blob/95d1c02fcf4fcd17e4f45aaa5a4ad243af6537c0/doc/dev/ffi.md) calls C and returns outputs only |
 | Nova | 0 | 0 | 0 | 0 | a research-scale Idris 2 program |
@@ -200,6 +204,7 @@ Weights: 35 · 35 · 15 · 15
 | Vine / Ivy / IVM | 0 | 0 | 0 | 0 | 0 | none; trait lookup finds an implementation by type, nothing searches programs |
 | Metamath Zero | 0 | 0 | 0 | 0 | 0 | MM1 tactics are human-written |
 | Verus | ½(external LLM loop) | 1 | 0 | 0 | 52 | IDS synthesizes code and proofs with benchmarks inside the loop (7/7 KV-store specs); the proposer is an external LLM |
+| Rattle / AnTT | ½(proof search) | ½(checker only) | 0 | ½(checker profiling) | 42 | the kernel checks proposed proofs without ranking implementations by cost. [Profiling the checker](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt/docs/overview.md#where-to-go-next) improves its build, with no generated practice specs or search over its own code |
 | F* / Low* / Pulse | 0 | 0 | 0 | 0 | 0 | humans write the code and the proofs |
 | Lean 4 | ½(external agents) | ½(checker only) | 0 | 0 | 35 | the richest external ecosystem of proof-search agents; nothing built in; no cost |
 | Nova | 0 | 0 | 0 | 0 | 0 | none |
@@ -241,6 +246,7 @@ How each project builds things disp's way: disp's bets from `FOUNDATIONS.md`, no
 | Vine / Ivy / IVM | 0 | ½(usage grade) | 1 | ½(asserted) |
 | Metamath Zero | 0 | 0 | 0 | ½(compile only) |
 | Verus | 0 | 0 | 0 | 0 |
+| Rattle / AnTT | 0 | 0 | 0 | 1 |
 | F* / Low* / Pulse | 0 | 0 | 0 | 0 |
 | Lean 4 | 0 | 0 | 0 | 1 |
 | Nova | 0 | 0 | 0 | — |
