@@ -67,6 +67,7 @@ inductive Frame : Type where
   | to  : Tree → Frame
   | res : Tree → Frame
   | s   : Tree → Tree → Frame
+  | fam : Tree → Tree → Frame
   deriving DecidableEq, Repr
 
 inductive Machine : Type where
@@ -79,7 +80,7 @@ def mStart (f x : Tree) : Machine := Machine.run f x []
 def frameWeight : Frame → Nat
   | Frame.to _  => 1
   | Frame.res _ => 1
-  | Frame.s _ _ => 2
+  | Frame.s _ _ | Frame.fam _ _ => 2
 
 def stackWeight : List Frame → Nat
   | []      => 0
@@ -89,6 +90,7 @@ def mDeliver (v : Tree) : List Frame → Machine
   | []                 => Machine.done v
   | Frame.to arg :: fs => Machine.run v arg fs
   | Frame.res fn :: fs => Machine.run fn v fs
+  | Frame.fam f x :: fs => Machine.run f x (.to v :: fs)
   | Frame.s b x  :: fs =>
     match v with
     | Tree.fork Tree.leaf w => mDeliver w fs
@@ -110,7 +112,7 @@ theorem mDeliver_weight_lt (v : Tree) (st : List Frame) :
       simp [mDeliver] at h
       obtain ⟨_, _, rfl⟩ := h
       simp [stackWeight, frameWeight]
-    | res fn =>
+    | res fn | fam _ fn =>
       simp [mDeliver] at h
       obtain ⟨_, _, rfl⟩ := h
       simp only [stackWeight, frameWeight]
@@ -382,7 +384,7 @@ theorem mDeliver_append (v : Tree) (st extra : List Frame) :
   | cons fr rest ih =>
     cases fr with
     | to arg => simp [mDeliver, appendStack]
-    | res fn => simp [mDeliver, appendStack]
+    | res fn | fam _ fn => simp [mDeliver, appendStack]
     | s b x =>
       simp only [List.cons_append]
       cases v with

@@ -7,6 +7,11 @@ open use "list.disp"
 
 let LT := List(Tree)
 
+// The guards recheck the original methods at these three accumulator types.
+let fold_bool : LT -> Bool -> (Tree -> Bool -> Bool) -> Bool := List.rfold
+let fold_nat : LT -> Nat -> (Tree -> Nat -> Nat) -> Nat := List.rfold
+let fold_list : LT -> LT -> (Tree -> LT -> LT) -> LT := List.rfold
+
 // Capture spec `List.append` before rebinding so `List.rev` / `List.flatten` proofs match their closures.
 let app_spec := List.append
 

@@ -1,0 +1,8 @@
+open use "lib/surface.disp"
+open use raw "lib/theories/tactics.disp"
+open use raw "core/sym_machine.disp"
+let B := use "row_siblings.disp"
+let sig := pair(v_conc(Unit), v_fork(v_leaf, v_conc(Unit)))
+let done := p_check(512)
+let app := pi_app(v_conc(B.y), sig, v_sym(0), 512)
+w : Fn(Unit, Unit) := B.y by Eff.with_k(pi_check(512), Eff.with_k(app, pair(done, done)))

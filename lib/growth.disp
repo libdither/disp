@@ -2,16 +2,17 @@
 // `use raw "growth.disp"` loads the raw functions; `use "growth.disp"` checks them and installs
 // pointwise-equivalence guards for `lib/growth.opt.disp`.
 // lint-allow-file(no-tree-type)
-open use "std.disp"
-open use raw "guards.disp"
-open use "machine.disp"
-
 raw open use raw "prelude.disp"
 raw open use raw "option.disp"
 raw open use raw "nat.disp"
 raw let raw_list := use raw "list.disp"
 raw open use raw "list.disp"
 raw open use raw "machine.disp"
+
+// Open checked bindings last so raw aliases cannot hide their certificates.
+open use "std.disp"
+open use raw "guards.disp"
+open use "machine.disp"
 
 raw let rec all_some_nat : List(Option(Nat)) -> Option(List(Nat)) := {xs} =>
 	if (xs.is_nil) { Some([]) }
@@ -30,7 +31,7 @@ raw steps_of :: Tree -> Tree -> Nat -> Option(Nat) := {f, x, cap} =>
 	count_steps(Machine.start(f, x), zero, cap)
 
 // Sizes 1..k (readable O(k^2) spec, guarded for O(k) rewrite in `lib/growth.opt.disp`)
-raw guard(fn_equiv_guard(Nat)) rec sizes_upto : Nat -> List(Nat) := {k} =>
+raw guard(typed_fn_equiv_guard(Nat, List(Nat))) rec sizes_upto : Nat -> List(Nat) := {k} =>
 	if (is_zero(k)) { [] } else { (raw_list.append : List(Nat) -> List(Nat) -> List(Nat))(sizes_upto(nat_pred(k)), [k]) }
 
 raw curve :: Tree -> Nat -> Nat -> List(Option(Nat)) := {f, k, cap} =>

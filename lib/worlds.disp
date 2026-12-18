@@ -365,7 +365,7 @@ impl World {
 		else { Unit }
 
 	// ---- Ready-to-use `T_1` certified world module checkers (`t1-certified` over pinned `T_0`) ----
-	cert         : World -> Any := {W} => cert_world(W)
+	cert         : World -> WrappedToken := cert_world
 	data_cert    : Any := cert_world(World.data)
 	level0_cert  : Any := cert_world(World.level0)
 	pure_cert    : Any := cert_world(World.pure)

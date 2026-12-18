@@ -1,0 +1,12 @@
+open use "lib/surface.disp"
+open use raw "lib/theories/tactics.disp"
+open use raw "core/sym_machine.disp"
+let A := use "alias_function.disp"
+let D := use "row_recursive.disp"
+let apply := {f, T} => {
+	let sig := pair(v_conc(T), v_fork(v_leaf, v_conc(T)))
+	let app := pi_app(v_conc(f), sig, v_sym(0), 512)
+	Eff.with_k(pi_check(512), Eff.with_k(app, pair(p_check(512), p_check(512))))
+}
+y : Unit -> Unit := A.x by apply(A.x, Unit)
+z : Nat -> Nat := D.copy by apply(D.copy, Nat)

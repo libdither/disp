@@ -36,7 +36,7 @@ option_unwrap_or : {A : Type_0} -> A -> OptionT(A) -> A :=
 /// Raw-tree Option predicate: leaf = none, stem(x) = some(x)
 OptionP : (Tree -> Bool) -> Type_0 :=
 	// lint-allow(no-raw-stem-option)
-	{P} => {v} => if (is_leaf(v)) { true } else if (is_stem(v)) { P(stem_child(v)) } else { false }
+	{P} => triage(true, P, {_l, _r} => false)
 
 // ---- Polymorphic Either & Result ----
 

@@ -14,8 +14,7 @@ raw w_to_nat := w_rec({shape, _f, ih} => if (shape) { succ(ih(t)) } else { 0 })
 
 raw let num := Nat -> Nat
 raw binary := Nat -> num
-raw let plus := b_as(binary, add)
-raw mul := tree_rec({_} => 0, t, {_l, r, _il, ir, m} => plus(m, ir(pair(r, t), m)))
+raw mul := tree_rec({_} => 0, t, {_l, r, _il, ir, m} => add(m, ir(pair(r, t), m)))
 
 raw let S := use raw "../surface_core.disp"
 raw L := S.List(Nat)
@@ -37,13 +36,12 @@ raw path := tree_rec({_} => t, t, {_l, r, _il, ir, y} => ir(pair(r, t), y))
 raw entry := {T, v} => (t, T, v)
 raw swap_entries := [entry(binary, add), entry(binary, fast), entry(S.Path(binary, add, fast), path)]
 
-raw rec direct_mul := {x, y} => if (is_leaf(x)) { 0 } else { b_as(binary, fast)(y, direct_mul(x.snd, y)) }
+raw rec direct_mul := {x, y} => if (is_leaf(x)) { 0 } else { fast(y, direct_mul(x.snd, y)) }
 raw rec direct_append := {x, y} => if (is_leaf(x)) { y } else { pair(x.fst, direct_append(x.snd, y)) }
 raw rec direct_ack := {x, y} =>
 	if (is_leaf(x)) { succ(y) }
 	else if (is_leaf(y)) { direct_ack(x.snd, 1) }
 	else { direct_ack(x.snd, direct_ack(x, y.snd)) }
-raw rec direct_w := {w} => if (w.fst) { succ(direct_w(w.snd(t))) } else { 0 }
 raw rec direct_lookup := {x, p} => triage(t, {c} => c, {l, r} =>
 	if (is_leaf(p)) { pair(l, r) }
 	else if (p.fst) { direct_lookup(r, p.snd) }
@@ -53,12 +51,13 @@ raw let compare := {T, fold, direct} =>
 	pair(pair(ROW_ELIM, [entry(T, fold)]), pair(ROW_FIX, [entry(T, direct)]))
 raw comparisons := [
 	compare(binary, add, fast),
-	compare(binary, mul, direct_mul),
+	pair(pair(ROW_ELIM, [entry(binary, add), entry(binary, mul)]),
+		pair(ROW_FIX, [entry(binary, fast), entry(binary, direct_mul)])),
 	compare(L -> L -> L, append, direct_append),
 	compare(binary, ack, direct_ack),
-	compare(WNat -> Nat, w_to_nat, direct_w),
 	compare(Tree -> Tree -> Tree, lookup, direct_lookup)
 ]
+raw w_case := pair(ROW_ELIM, [entry(WNat -> Nat, w_to_nat)])
 raw swap_case := pair(ROW_HYBRID, swap_entries)
 raw search_case := {c} => auto_cert_module_row(c.fst, 6, 2048, c.snd)
-raw replay_case := {c, proofs} => check_module_eff(stack_of_row(c.fst), c.snd, proofs)
+raw replay_case := {c, proofs} => replay_entries(c.fst, [], c.snd, proofs)

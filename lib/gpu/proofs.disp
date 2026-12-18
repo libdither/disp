@@ -266,7 +266,7 @@ cert_gpu_opt_sound : Tree := {go} => {
 	let run_opt := gpu_load_raw(opt)
 	let alu := mk_alu_add(u32_add)
 	if (opt == expected && opt != orig) {
-		why_at(CHECK_DEPTH, GPU_FUEL_MD,
+		why_at(CHECK_DEPTH, GPU_FUEL_LG,
 			{a0 : Tree} -> {a1 : Tree} -> {o0 : Tree} -> {o1 : Tree} -> {extra : Tree} ->
 				Eq(
 					run_orig(alu, 1, 1, [[a0, a1], [o0, o1]], [], extra),

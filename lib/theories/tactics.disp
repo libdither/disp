@@ -19,8 +19,8 @@ raw open use raw "../enum.disp"
 /// Ergonomic `Eff` smart constructors for kernel open-union proof ops
 raw p_check     := ProofOp.Pure_Check
 raw p_check1    := {steps, pf} => ProofOp.Pure_Check(steps).with_k(pf)
-raw p_check2    := {steps, p1, p2} => ProofOp.Pure_Check(steps).with_k(pair(p1, p2))
-raw p_unpack    := ProofOp.Pure_Unpack
+raw p_check2    := {steps, p1, p2} => ProofOp.Pure_AndThen(steps).with_k(pair(p1, p2))
+raw p_and_then  := ProofOp.Pure_AndThen
 raw p_step_hyp  := ProofOp.Pure_StepHyp
 raw p_split     := ProofOp.Pure_Split
 raw p_split_eq  := ProofOp.Pure_SplitEq
@@ -31,35 +31,42 @@ raw pi_check    := ProofOp.Pi_Check
 raw pi_app      := ProofOp.Pi_App
 raw ind_check   := ProofOp.Ind_Check
 raw ind_app     := ProofOp.Ind_App
-raw ind_lex     := ProofOp.Ind_Lex
+raw memo_eval   := ProofOp.Ind_MemoEval
 raw wop_check   := ProofOp.W_Check
 raw wop_unpack  := ProofOp.W_Unpack
-raw wop_app     := ProofOp.W_App
+raw transfer    := ProofOp.Univ_Transfer
+
+/// Leaf requests the premise. A stem carries the result in the extended context.
+raw with_premise := {op, pf, rest} =>
+	op.with_k({response} => if (is_leaf(response)) { pf } else { rest(stem_child(response)) })
 
 /// Reify a do-notation `Eff` proof block into a first-order `ProofTree` (idempotent on already-reified nodes)
 raw rec reify_eff := {n, e} =>
 	if (is_eff_op(e)) {
 		let op := eff_op_val(e)
 		let k  := eff_op_k(e)
-		if (is_leaf(k) || is_eff_op(k) || is_fork(k) && is_eff_op(k.fst)) { e }
+		if (is_leaf(k) || is_eff_op(k) || (is_fork(k) && is_eff_op(k.fst))) { e }
 		else {
 			match op {
 				ProofOp.Pure_Check(_)         => eff_op(op, t),
-				ProofOp.Pure_Unpack(_, _)     => eff_op(op, reify_eff(succ(succ(n)), k(pair(n, succ(n))))),
+				ProofOp.Pure_AndThen(_)       => eff_op(op, pair(reify_eff(n, k(t)), reify_eff(n, k(t(t))))),
 				ProofOp.Pure_StepHyp(_, _, _) => eff_op(op, reify_eff(n, k(true))),
 				ProofOp.Pure_Split(_)         => eff_op(op, pair(reify_eff(n, k(0)), pair(reify_eff(succ(n), k(1)), reify_eff(succ(succ(n)), k(2))))),
 				ProofOp.Pure_SplitEq(_, _)    => eff_op(op, pair(reify_eff(n, k(true)), reify_eff(n, k(false)))),
-				ProofOp.Pure_Cut(_, _, _)     => eff_op(op, reify_eff(n, k(t))),
-				ProofOp.Pure_StepGoal(_, _)   => eff_op(op, reify_eff(n, k(t))),
+				ProofOp.Pure_Cut(_, _)       =>
+					eff_op(op, pair(reify_eff(n, k(t)), reify_eff(n, k(t(t))))),
+				ProofOp.Pure_StepGoal(_)   => eff_op(op, reify_eff(n, k(t))),
 				ProofOp.Pi_Check(_)           => eff_op(op, reify_eff(succ(n), k(n))),
-				ProofOp.Pi_App(_, _, _, _, _) => eff_op(op, reify_eff(succ(n), k(n))),
+				ProofOp.Pi_App(_, _, _, _)   =>
+					eff_op(op, pair(reify_eff(n, k(t)), reify_eff(succ(n), k(t(n))))),
 				ProofOp.Univ_Check(_)         => eff_op(op, t),
 				ProofOp.Ind_Check(_)          => eff_op(op, reify_eff(succ(n), k(n))),
-				ProofOp.Ind_App(_, _, _, _)   => eff_op(op, reify_eff(succ(n), k(n))),
-				ProofOp.Ind_Lex(_, _)         => eff_op(op, reify_eff(succ(succ(n)), k(pair(n, succ(n))))),
-				ProofOp.W_Check(_, _)         => eff_op(op, reify_eff(succ(n), k(n))),
-				ProofOp.W_Unpack(_)           => eff_op(op, reify_eff(succ(succ(n)), k(pair(n, succ(n))))),
-				ProofOp.W_App(_, _, _, _)     => eff_op(op, reify_eff(succ(n), k(n))),
+				ProofOp.Ind_App(_, _, _)     =>
+					eff_op(op, pair(reify_eff(n, k(t)), reify_eff(succ(n), k(t(n))))),
+				ProofOp.Ind_MemoEval(_, _, _) => eff_op(op, reify_eff(succ(n), k(n))),
+				ProofOp.Univ_Transfer(_, _)   => eff_op(op, reify_eff(n, k(t))),
+				ProofOp.W_Check(_)            => eff_op(op, reify_eff(n, k(t))),
+				ProofOp.W_Unpack(_, _)        => eff_op(op, reify_eff(succ(succ(n)), k(pair(n, succ(n))))),
 				_                             => e,
 			}
 		}

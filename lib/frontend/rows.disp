@@ -1,62 +1,33 @@
 // Both rewrite guards and the batch checker use the importing module's row.
 raw open use "../../core/kernel.disp"
 raw open use raw "../prelude.disp"
+raw open use raw "../theories/auto.disp"
 raw open use raw "../raw_util.disp"
 
-raw pinned_row := {stack} =>
-	if (stack == H_FULL) { t(ROW_FULL) }
-	else if (stack == H_IND) { t(ROW_IND) }
-	else if (stack == H_ELIM) { t(ROW_ELIM) }
-	else if (stack == H_HYBRID) { t(ROW_HYBRID) }
-	else if (stack == H_DATA) { t(ROW_DATA) }
-	else if (stack == H_BASE) { t(ROW_BASE) }
-	else if (stack == H_PURE) { t(ROW_PURE) }
-	else { t }
-
-raw configured_row := {settings} =>
-	if let Stem(row) = raw_assoc_lookup(settings, "seed_row") { t(row) }
-	else if let Stem(stack) = raw_assoc_lookup(settings, "seed_handler_stack") { pinned_row(stack) }
-	else { t }
-
-raw let rec row_drop_cap := {row, drop} =>
-	if (is_nil(row)) { [] }
-	else if (row.fst == drop) { row_drop_cap(row.snd, drop) }
-	else { cons(row.fst, row_drop_cap(row.snd, drop)) }
+raw configured_row := {settings} => raw_assoc_lookup(settings, "seed_row")
 
 raw let add_cap := {row, cap} =>
-	if (row_has(row, cap)) { row }
-	else if (cap == Cap.WData && row_has(row, Cap.W)) { row }
-	else if (cap == Cap.W) { cons(Cap.W, row_drop_cap(row, Cap.WData)) }
-	else { cons(cap, row) }
+	if (row_has(row, cap)) { row } else { cons(cap, row) }
 
 raw rec row_union := {a, b} =>
 	if (is_nil(a)) { b }
 	else { row_union(a.snd, add_cap(b, a.fst)) }
 
-raw let cap_of_proof_tag := {tag} =>
-	if (tag == 7 || tag == 8) { t(Cap.Pi) }
-	else if (tag == 9) { t(Cap.Univ) }
-	else if (tag == 10 || tag == 11 || tag == 12) { t(Cap.Ind) }
-	else if (tag == 13) { t(Cap.WData) }
-	else if (tag == 14 || tag == 15) { t(Cap.W) }
-	else if (tag == 16) { t(Cap.TreeRec) }
-	else if (tag == 17) { t(Cap.WRec) }
+raw let proof_cap := {op} =>
+	if (is_stem(proj_pi(op))) { t(Cap.Pi) }
+	else if (is_stem(proj_univ(op))) { t(Cap.Univ) }
+	else if (is_stem(proj_ind(op))) { t(Cap.Ind) }
+	else if (is_stem(proj_w(op))) { t(Cap.W) }
+	else if (is_stem(proj_tree_rec(op))) { t(Cap.TreeRec) }
+	else if (is_stem(proj_w_rec(op))) { t(Cap.WRec) }
 	else { t }
 
 raw let eff_mod := use raw "../../core/eff.disp"
 
 raw let rec collect_proof_caps := {node, acc} =>
 	if (eff_mod.is_eff_op(node)) {
-		let op := eff_mod.eff_op_val(node)
-		let tag := op.fst
-		let pay := op.snd
-		let acc1 := if let Stem(cap) = cap_of_proof_tag(tag) { add_cap(acc, cap) } else { acc }
-		let acc2 :=
-			if (tag == 5) { collect_proof_caps(pay.snd.snd, acc1) }
-			else if (tag == 8) { collect_proof_caps(pay.snd.snd.snd.snd, acc1) }
-			else if (tag == 11 || tag == 15) { collect_proof_caps(pay.snd.snd.snd, acc1) }
-			else { acc1 }
-		collect_proof_caps(eff_mod.eff_op_k(node), acc2)
+		let next := if let Stem(cap) = proof_cap(eff_mod.eff_op_val(node)) { add_cap(acc, cap) } else { acc }
+		collect_proof_caps(eff_mod.eff_op_k(node), next)
 	}
 	else if (eff_mod.is_eff_pure(node)) { acc }
 	else if (is_fork(node)) { collect_proof_caps(node.snd, collect_proof_caps(node.fst, acc)) }
@@ -72,119 +43,79 @@ raw let rec proofs_row_go := {pfs, acc} =>
 /// Compute the minimal capability row used by a list of `ProofOp` derivation trees.
 raw proofs_row := {pfs} => proofs_row_go(pfs, ROW_PURE)
 
-raw let rec slice_claim_go := {entries, proofs, ids, idx, next_new, es_rev, pfs_rev, idx_map} =>
-	if (is_nil(entries) || is_nil(proofs)) {
-		pair(raw_rev(es_rev), pair(raw_rev(pfs_rev), idx_map))
-	}
-	else if (raw_mem(ids, idx)) {
-		slice_claim_go(entries.snd, proofs.snd, ids, succ(idx), succ(next_new),
-			cons(entries.fst, es_rev), cons(proofs.fst, pfs_rev), cons(pair(idx, next_new), idx_map))
-	}
-	else {
-		slice_claim_go(entries.snd, proofs.snd, ids, succ(idx), next_new, es_rev, pfs_rev, idx_map)
-	}
+raw let rec raw_remove_claim := {claims, claim} =>
+	if (is_nil(claims)) { [] }
+	else if (claims.fst == claim) { raw_remove_claim(claims.snd, claim) }
+	else { cons(claims.fst, raw_remove_claim(claims.snd, claim)) }
 
-raw let rec remap_ids := {ids, idx_map} =>
-	if (is_nil(ids)) { [] }
-	else if let Stem(mapped) = raw_assoc_lookup(idx_map, ids.fst) {
-		cons(mapped, remap_ids(ids.snd, idx_map))
-	}
-	else { remap_ids(ids.snd, idx_map) }
-
-raw let rec edges_fitting := {edges, row} =>
-	if (is_nil(edges)) { [] }
-	else if (row_subset(Mod.row(edges.fst.fst), row)) { cons(edges.fst, edges_fitting(edges.snd, row)) }
-	else { edges_fitting(edges.snd, row) }
+/// Direct imports specify the claims they read. Upstream certificates only
+/// record dependencies, so first collect candidates whose local proofs fit.
+raw let rec select_claims := {target, T, v, pf, wanted, entries, proofs} =>
+	if ((is_stem(wanted) && is_nil(wanted.fst)) || (is_leaf(wanted) && T == Unit && v == t)) {
+		t(pair(raw_rev(entries), raw_rev(proofs)))
+	} else if (is_fork(v) && eff_mod.is_eff_op(pf)) {
+		let parts := product_parts(T)
+		let (A, B) := parts.fst
+		let claim := pair(A, v.fst)
+		let k := eff_mod.eff_op_k(pf)
+		if (not(is_stem(parts)) || not(is_fork(k))) { t }
+		else if (if (is_stem(wanted)) { raw_mem(wanted.fst, claim) } else { row_subset(proof_row(k.fst), target) }) {
+			let rest := if (is_stem(wanted)) { t(raw_remove_claim(wanted.fst, claim)) } else { t }
+			select_claims(target, B, v.snd, k.snd, rest, cons(pair(t, claim), entries), cons(k.fst, proofs))
+		} else { select_claims(target, B, v.snd, k.snd, wanted, entries, proofs) }
+	} else { t }
 
 raw let rec edges_union_row := {edges, acc} =>
 	if (is_nil(edges)) { acc }
-	else { edges_union_row(edges.snd, row_union(Mod.row(edges.fst.fst), acc)) }
+	else { edges_union_row(edges.snd, row_union(Cert.row(edges.fst), acc)) }
 
-raw let try_narrow_mod := {allowed, row, edges, entries, proofs} =>
-	if (row_subset(row, allowed) && not(row_subset(allowed, row))) {
-		let cand := Mod.new(row, edges, entries, proofs)
-		if (check_mod(cand) == true) { t(cand) } else { t }
+raw let try_view := {allowed, deps, entries, proofs} => {
+	let row := edges_union_row(deps, proofs_row(proofs))
+	if (row_subset(row, allowed)) {
+		if let Stem(c) = pack_cert(row, deps, entries, proofs) {
+			if (check_cert(c)) { t(c) } else { t }
+		} else { t }
 	} else { t }
+}
 
-raw let try_target_mod := {target_row, row, edges, entries, proofs} =>
-	if (row_subset(row, target_row)) {
-		let cand := Mod.new(row, edges, entries, proofs)
-		if (check_mod(cand) == true) { t(cand) } else { t }
-	} else { t }
-
-/// Narrow a verified module certificate to the minimal per-claim row and slice for `ids`.
-/// Replays every narrowed candidate through `check_mod`, falling back to `(mod_cert, ids)`.
-raw narrow_claim_cert := {mod_cert, ids} =>
-	if (not(is_fork(mod_cert)) || is_nil(Mod.row(mod_cert)) || is_nil(ids)) { pair(mod_cert, ids) }
+/// A dropped dependency may invalidate only some upstream claims. Extend
+/// the last verified prefix in declaration order when batch replay fails.
+raw let rec replay_prefix := {target, deps, es, ps, kept, proofs, view} =>
+	if (is_nil(es)) { view }
 	else {
-		let allowed := Mod.row(mod_cert)
-		let edges := Mod.imports(mod_cert)
-		let (s_entries, (s_proofs, idx_map)) := slice_claim_go(Mod.entries(mod_cert), Mod.proofs(mod_cert), ids, 0, 0, [], [], [])
-		let s_ids := remap_ids(ids, idx_map)
-		if (is_nil(s_entries) || is_nil(s_ids)) { pair(mod_cert, ids) }
-		else {
-			let min_row := proofs_row(s_proofs)
-			if let Stem(c) = try_narrow_mod(allowed, min_row, [], s_entries, s_proofs) { pair(c, s_ids) }
-			else {
-				let try_up :=
-					if (row_has(min_row, Cap.WData) && not(row_has(min_row, Cap.W)) && row_has(allowed, Cap.W)) {
-						try_narrow_mod(allowed, add_cap(min_row, Cap.W), [], s_entries, s_proofs)
-					} else { t }
-				if let Stem(c) = try_up { pair(c, s_ids) }
-				else if (not(is_nil(edges))) {
-					let fit := edges_fitting(edges, min_row)
-					if let Stem(c) = try_narrow_mod(allowed, min_row, fit, s_entries, s_proofs) { pair(c, s_ids) }
-					else {
-						let all_row := edges_union_row(edges, min_row)
-						if let Stem(c) = try_narrow_mod(allowed, all_row, edges, s_entries, s_proofs) { pair(c, s_ids) }
-						else { pair(mod_cert, ids) }
-					}
-				} else { pair(mod_cert, ids) }
-			}
-		}
+		let next := cons(es.fst, kept)
+		let pfs := cons(ps.fst, proofs)
+		let result := try_view(target, deps, raw_rev(next), raw_rev(pfs))
+		if (is_stem(result)) { replay_prefix(target, deps, es.snd, ps.snd, next, pfs, result) }
+		else { replay_prefix(target, deps, es.snd, ps.snd, kept, proofs, view) }
 	}
 
-raw mutual {
-	/// Narrow an import edge `(mod_cert, ids)` on demand so its row fits inside `target_row`.
-	/// Returns immediately with zero `check_mod` work whenever `Mod.row(mod_cert) <= target_row`.
-	narrow_edge_for_row := {target_row, mod_cert, ids} =>
-		if (not(is_fork(mod_cert)) || row_subset(Mod.row(mod_cert), target_row) || is_nil(ids)) {
-			pair(mod_cert, ids)
-		} else {
-			let (s_entries, (s_proofs, idx_map)) :=
-				slice_claim_go(Mod.entries(mod_cert), Mod.proofs(mod_cert), ids, 0, 0, [], [], [])
-			let s_ids := remap_ids(ids, idx_map)
-			if (is_nil(s_entries) || is_nil(s_ids)) { pair(mod_cert, ids) }
+raw let rec narrow_deps_for_row := {target, deps} =>
+	if let Fork(cert, rest) = deps {
+		let tail := narrow_deps_for_row(target, rest)
+		if (row_subset(Cert.row(cert), target)) { cons(cert, tail) }
+		else if let Stem((es, ps)) = select_claims(target, Cert.ty(cert), Cert.val(cert), Cert.proof(cert), t, [], []) {
+			if (is_nil(es)) { tail }
 			else {
-				let min_row := proofs_row(s_proofs)
-				if (not(row_subset(min_row, target_row))) { pair(mod_cert, ids) }
-				else if let Stem(c) = try_target_mod(target_row, min_row, [], s_entries, s_proofs) { pair(c, s_ids) }
-				else {
-					let try_up :=
-						if (row_has(min_row, Cap.WData) && not(row_has(min_row, Cap.W)) && row_has(target_row, Cap.W)) {
-							try_target_mod(target_row, add_cap(min_row, Cap.W), [], s_entries, s_proofs)
-						} else { t }
-					if let Stem(c) = try_up { pair(c, s_ids) }
-					else {
-						let edges := Mod.imports(mod_cert)
-						if (is_nil(edges)) { pair(mod_cert, ids) }
-						else {
-							let n_edges := narrow_edges_for_row(target_row, edges)
-							let fit := edges_fitting(n_edges, target_row)
-							let eff_row := edges_union_row(fit, min_row)
-							if let Stem(c) = try_target_mod(target_row, eff_row, fit, s_entries, s_proofs) { pair(c, s_ids) }
-							else { pair(mod_cert, ids) }
-						}
-					}
-				}
+				let fit := narrow_deps_for_row(target, Cert.deps(cert))
+				let batch := try_view(target, fit, es, ps)
+				let view := if (is_stem(batch)) { batch } else { replay_prefix(target, fit, es, ps, [], [], t) }
+				if (is_stem(view)) { cons(view.fst, tail) } else { tail }
 			}
-		}
+		} else { tail }
+	} else { [] }
 
-	/// Narrow any import edge whose row exceeds `target_row` to the referenced claim slice.
-	narrow_edges_for_row := {target_row, edges} =>
-		if (is_nil(edges)) { [] }
-		else {
-			let (dep, ids) := edges.fst
-			cons(narrow_edge_for_row(target_row, dep, ids), narrow_edges_for_row(target_row, edges.snd))
-		}
-}
+raw narrow_cert_for_row := {target, cert, claims} =>
+	if (row_subset(Cert.row(cert), target)) { cert }
+	else if let Stem((es, ps)) = select_claims(target, Cert.ty(cert), Cert.val(cert), Cert.proof(cert), t(claims), [], []) {
+		if let Stem(c) = try_view(target, [], es, ps) { c }
+		else if let Stem(c) = try_view(target, narrow_deps_for_row(target, Cert.deps(cert)), es, ps) { c }
+		else { cert }
+	} else { cert }
+
+raw rec narrow_edges_for_row := {target, edges} =>
+	if (is_nil(edges)) { [] }
+	else {
+		let (cert, claims) := edges.fst
+		cons(narrow_cert_for_row(target, cert, claims), narrow_edges_for_row(target, edges.snd))
+	}

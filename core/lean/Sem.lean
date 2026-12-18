@@ -1,57 +1,9 @@
-/-
-  Disp Blessed Core (`B`): step-indexed + exact reading of types (Lean 4)
-  =======================================================================
-  `TySem` (in `Spec.lean`) defines well-formed types at universe level `lvl`.
-  `BLo n` ("checked") and `BUp n` ("assumed") extend this to EVERY tree,
-  bracketing `TySem` (`bridge`), and collapsing to exact `P` on well-formed
-  types (`exact_transfer`) so opaque `A : Type_k` values pass through at any
-  fuel level `n`.
--/
+/- Step-indexed bounds for callable effect types. -/
 import Tree
 import KernelTree
 import Spec
 
 namespace DispCore
-
--- ================================================================
--- Properties of `TySem`: cumulativity, uniqueness, exactness
--- ================================================================
-
-theorem isTyUpto_lt : ∀ {k j : Nat} {T : Tree}, j < k →
-    (IsTyUpto k j T ↔ ∃ P, TySem j T P) := by
-  intro k
-  induction k with
-  | zero => intro j T h; exact absurd h (Nat.not_lt_zero j)
-  | succ k ih =>
-    intro j T h
-    unfold IsTyUpto
-    by_cases he : j = k
-    · subst he
-      simp only [ite_true]
-      rfl
-    · simp only [he, ite_false]
-      have hlt : j < k := Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h) he
-      exact ih hlt
-
-theorem tySemLevel_mono {isTy1 isTy2 : Nat → Tree → Prop} {l1 l2 : Nat}
-    (hle : l1 ≤ l2) (his : ∀ j T, j < l1 → (isTy1 j T ↔ isTy2 j T))
-    {T : Tree} {P : Tree → Prop} (h : TySemLevel isTy1 l1 T P) :
-    TySemLevel isTy2 l2 T P := by
-  induction h with
-  | pred P hp => exact TySemLevel.pred P hp
-  | eq a b => exact TySemLevel.eq a b
-  | sigma A fam PA PB _ htot _ ihA ihB => exact TySemLevel.sigma A fam PA PB ihA htot ihB
-  | pi A fam PA PB _ htot _ ihA ihB => exact TySemLevel.pi A fam PA PB ihA htot ihB
-  | univ j hj =>
-    exact TySemLevel.ext (tUniv j) (isTy2 j) (isTy1 j)
-      (TySemLevel.univ j (Nat.lt_of_lt_of_le hj hle)) (fun T => (his j T hj).symm)
-  | w A fam PA PB _ htot _ ihA ihB => exact TySemLevel.w A fam PA PB ihA htot ihB
-  | ext T P Q _ he ih => exact TySemLevel.ext T P Q ih he
-
-theorem tySem_cumul {l1 l2 : Nat} (hle : l1 ≤ l2) {T : Tree} {P : Tree → Prop}
-    (h : TySem l1 T P) : TySem l2 T P :=
-  tySemLevel_mono hle (fun _ _ hj =>
-    (isTyUpto_lt hj).trans (isTyUpto_lt (Nat.lt_of_lt_of_le hj hle)).symm) h
 
 theorem natToTree_inj : ∀ {m n : Nat}, natToTree m = natToTree n → m = n := by
   intro m
@@ -69,27 +21,6 @@ theorem natToTree_inj : ∀ {m n : Nat}, natToTree m = natToTree n → m = n := 
       have e : natToTree m = natToTree n := by injection h
       exact congrArg Nat.succ (ih e)
 
-private theorem wait_head_ne {a b : Tree} (h : treeEq a b = false) : a ≠ b :=
-  fun e => by rw [(treeEq_eq_true_iff a b).2 e] at h; exact Bool.noConfusion h
-
-theorem t_Eq_h_ne_t_Sigma_h : KernelTree.t_Eq_h    ≠ KernelTree.t_Sigma_h := wait_head_ne (by decide)
-theorem t_Eq_h_ne_t_Pi_h    : KernelTree.t_Eq_h    ≠ KernelTree.t_Pi_h    := wait_head_ne (by decide)
-theorem t_Eq_h_ne_t_Univ_h  : KernelTree.t_Eq_h    ≠ KernelTree.t_Univ_h  := wait_head_ne (by decide)
-theorem t_Eq_h_ne_t_W_h     : KernelTree.t_Eq_h    ≠ KernelTree.t_W_h     := wait_head_ne (by decide)
-theorem t_Sigma_h_ne_t_Pi_h   : KernelTree.t_Sigma_h ≠ KernelTree.t_Pi_h   := wait_head_ne (by decide)
-theorem t_Sigma_h_ne_t_Univ_h : KernelTree.t_Sigma_h ≠ KernelTree.t_Univ_h := wait_head_ne (by decide)
-theorem t_Sigma_h_ne_t_W_h    : KernelTree.t_Sigma_h ≠ KernelTree.t_W_h    := wait_head_ne (by decide)
-theorem t_Pi_h_ne_t_Univ_h    : KernelTree.t_Pi_h    ≠ KernelTree.t_Univ_h := wait_head_ne (by decide)
-theorem t_Pi_h_ne_t_W_h       : KernelTree.t_Pi_h    ≠ KernelTree.t_W_h    := wait_head_ne (by decide)
-theorem t_Univ_h_ne_t_W_h     : KernelTree.t_Univ_h  ≠ KernelTree.t_W_h    := wait_head_ne (by decide)
-
-theorem wait_fork_ne {h1 h2 d1 d2 : Tree} (hne : h1 ≠ h2)
-    (he : Tree.fork (Tree.stem h1) (Tree.fork Tree.leaf d1) =
-          Tree.fork (Tree.stem h2) (Tree.fork Tree.leaf d2)) : False := by
-  injection he with hL _
-  injection hL with hH
-  exact hne hH
-
 theorem wSem_imp {PA1 PA2 : Tree → Prop} {PB1 PB2 : Tree → Tree → Prop}
     (hA : ∀ a, PA1 a → PA2 a) (hB : ∀ a b, PA1 a → PB2 a b → PB1 a b) :
     ∀ {v}, WSem PA1 PB1 v → WSem PA2 PB2 v := by
@@ -99,245 +30,6 @@ theorem wSem_imp {PA1 PA2 : Tree → Prop} {PB1 PB2 : Tree → Tree → Prop}
     exact WSem.sup a f (hA a ha)
       (fun b hb2 => htot b (hB a b ha hb2))
       (fun b y hb2 hy => ih b y (hB a b ha hb2) hy)
-
-theorem tySemLevel_det {isTy : Nat → Tree → Prop} {lvl : Nat}
-    {T : Tree} {P1 : Tree → Prop} (h1 : TySemLevel isTy lvl T P1) :
-    ∀ {T2 : Tree} {P2 : Tree → Prop}, T2 = T → TySemLevel isTy lvl T2 P2 → ∀ v, P1 v ↔ P2 v := by
-  induction h1 with
-  | ext T P Q _ he ih =>
-    intro T2 P2 hT h2 v
-    exact (he v).symm.trans (ih hT h2 v)
-  | pred P hp =>
-    intro T2 P2 hT h2
-    obtain ⟨hne, hnsig, hnpi, hnu, hnw⟩ := hp
-    induction h2 with
-    | ext _ _ _ _ he ih => intro v; exact (ih hT v).trans (he v)
-    | pred _ _ => subst hT; intro _; exact Iff.rfl
-    | eq a b => exact absurd hT.symm (hne (Tree.fork a b))
-    | sigma A fam _ _ _ _ _ _ _ => exact absurd hT.symm (hnsig (Tree.fork A fam))
-    | pi A fam _ _ _ _ _ _ _ => exact absurd hT.symm (hnpi (Tree.fork A fam))
-    | univ j _ => exact absurd hT.symm (hnu (natToTree j))
-    | w A fam _ _ _ _ _ _ _ => exact absurd hT.symm (hnw (Tree.fork A fam))
-  | eq a b =>
-    intro T2 P2 hT h2
-    induction h2 with
-    | ext _ _ _ _ he ih => intro v; exact (ih hT v).trans (he v)
-    | pred _ hp => exact absurd hT (hp.1 (Tree.fork a b))
-    | eq a2 b2 => unfold tEq at hT; cases hT; intro _; exact Iff.rfl
-    | sigma _ _ _ _ _ _ _ _ _ => exact absurd hT.symm (wait_fork_ne t_Eq_h_ne_t_Sigma_h)
-    | pi _ _ _ _ _ _ _ _ _ => exact absurd hT.symm (wait_fork_ne t_Eq_h_ne_t_Pi_h)
-    | univ _ _ => exact absurd hT.symm (wait_fork_ne t_Eq_h_ne_t_Univ_h)
-    | w _ _ _ _ _ _ _ _ _ => exact absurd hT.symm (wait_fork_ne t_Eq_h_ne_t_W_h)
-  | sigma A fam PA PB hA htot hB ihA ihB =>
-    intro T2 P2 hT h2
-    induction h2 with
-    | ext _ _ _ _ he ih => intro v; exact (ih hT v).trans (he v)
-    | pred _ hp => exact absurd hT (hp.2.1 (Tree.fork A fam))
-    | eq _ _ => exact absurd hT (wait_fork_ne t_Eq_h_ne_t_Sigma_h)
-    | pi _ _ _ _ _ _ _ _ _ => exact absurd hT.symm (wait_fork_ne t_Sigma_h_ne_t_Pi_h)
-    | univ _ _ => exact absurd hT.symm (wait_fork_ne t_Sigma_h_ne_t_Univ_h)
-    | w _ _ _ _ _ _ _ _ _ => exact absurd hT.symm (wait_fork_ne t_Sigma_h_ne_t_W_h)
-    | sigma A2 fam2 PA2 PB2 hA2 htot2 hB2 _ _ =>
-      unfold tSigma at hT; cases hT
-      intro v; constructor
-      · rintro ⟨v1, v2, rfl, h1a, h1b⟩
-        have h2a : PA2 v1 := (ihA rfl hA2 v1).1 h1a
-        obtain ⟨B, hfam⟩ := htot v1 h1a
-        exact ⟨v1, v2, rfl, h2a, (ihB v1 B h1a hfam rfl (hB2 v1 B h2a hfam) v2).1 h1b⟩
-      · rintro ⟨v1, v2, rfl, h2a, h2b⟩
-        have h1a : PA v1 := (ihA rfl hA2 v1).2 h2a
-        obtain ⟨B, hfam⟩ := htot v1 h1a
-        exact ⟨v1, v2, rfl, h1a, (ihB v1 B h1a hfam rfl (hB2 v1 B h2a hfam) v2).2 h2b⟩
-  | pi A fam PA PB hA htot hB ihA ihB =>
-    intro T2 P2 hT h2
-    induction h2 with
-    | ext _ _ _ _ he ih => intro v; exact (ih hT v).trans (he v)
-    | pred _ hp => exact absurd hT (hp.2.2.1 (Tree.fork A fam))
-    | eq _ _ => exact absurd hT (wait_fork_ne t_Eq_h_ne_t_Pi_h)
-    | sigma _ _ _ _ _ _ _ _ _ => exact absurd hT (wait_fork_ne t_Sigma_h_ne_t_Pi_h)
-    | univ _ _ => exact absurd hT.symm (wait_fork_ne t_Pi_h_ne_t_Univ_h)
-    | w _ _ _ _ _ _ _ _ _ => exact absurd hT.symm (wait_fork_ne t_Pi_h_ne_t_W_h)
-    | pi A2 fam2 PA2 PB2 hA2 htot2 hB2 _ _ =>
-      unfold tPi at hT; cases hT
-      intro f; constructor
-      · intro hf a h2a
-        have h1a : PA a := (ihA rfl hA2 a).2 h2a
-        obtain ⟨y, hy, h1b⟩ := hf a h1a
-        obtain ⟨B, hfam⟩ := htot a h1a
-        exact ⟨y, hy, (ihB a B h1a hfam rfl (hB2 a B h2a hfam) y).1 h1b⟩
-      · intro hf a h1a
-        have h2a : PA2 a := (ihA rfl hA2 a).1 h1a
-        obtain ⟨y, hy, h2b⟩ := hf a h2a
-        obtain ⟨B, hfam⟩ := htot a h1a
-        exact ⟨y, hy, (ihB a B h1a hfam rfl (hB2 a B h2a hfam) y).2 h2b⟩
-  | univ j hj =>
-    intro T2 P2 hT h2
-    induction h2 with
-    | ext _ _ _ _ he ih => intro v; exact (ih hT v).trans (he v)
-    | pred _ hp => exact absurd hT (hp.2.2.2.1 (natToTree j))
-    | eq _ _ => exact absurd hT (wait_fork_ne t_Eq_h_ne_t_Univ_h)
-    | sigma _ _ _ _ _ _ _ _ _ => exact absurd hT (wait_fork_ne t_Sigma_h_ne_t_Univ_h)
-    | pi _ _ _ _ _ _ _ _ _ => exact absurd hT (wait_fork_ne t_Pi_h_ne_t_Univ_h)
-    | w _ _ _ _ _ _ _ _ _ => exact absurd hT.symm (wait_fork_ne t_Univ_h_ne_t_W_h)
-    | univ j2 hj2 =>
-      unfold tUniv at hT
-      injection hT with _ hR
-      injection hR with _ h2
-      have ej := natToTree_inj h2
-      subst ej
-      intro _; exact Iff.rfl
-  | w A fam PA PB hA htot hB ihA ihB =>
-    intro T2 P2 hT h2
-    induction h2 with
-    | ext _ _ _ _ he ih => intro v; exact (ih hT v).trans (he v)
-    | pred _ hp => exact absurd hT (hp.2.2.2.2 (Tree.fork A fam))
-    | eq _ _ => exact absurd hT (wait_fork_ne t_Eq_h_ne_t_W_h)
-    | sigma _ _ _ _ _ _ _ _ _ => exact absurd hT (wait_fork_ne t_Sigma_h_ne_t_W_h)
-    | pi _ _ _ _ _ _ _ _ _ => exact absurd hT (wait_fork_ne t_Pi_h_ne_t_W_h)
-    | univ _ _ => exact absurd hT (wait_fork_ne t_Univ_h_ne_t_W_h)
-    | w A2 fam2 PA2 PB2 hA2 htot2 hB2 _ _ =>
-      unfold tW at hT; cases hT
-      intro v; constructor
-      · exact wSem_imp (fun a h1a => (ihA rfl hA2 a).1 h1a) (fun a b h1a h2b => by
-          have h2a := (ihA rfl hA2 a).1 h1a
-          obtain ⟨B, hfam⟩ := htot a h1a
-          exact (ihB a B h1a hfam rfl (hB2 a B h2a hfam) b).2 h2b)
-      · exact wSem_imp (fun a h2a => (ihA rfl hA2 a).2 h2a) (fun a b h2a h1b => by
-          have h1a := (ihA rfl hA2 a).2 h2a
-          obtain ⟨B, hfam⟩ := htot a h1a
-          exact (ihB a B h1a hfam rfl (hB2 a B h2a hfam) b).1 h1b)
-
-theorem tySem_det {l1 l2 : Nat} {T : Tree} {P1 P2 : Tree → Prop}
-    (h1 : TySem l1 T P1) (h2 : TySem l2 T P2) : ∀ v, P1 v ↔ P2 v := by
-  intro v
-  rcases Nat.le_total l1 l2 with hle | hle
-  · exact tySemLevel_det (tySem_cumul hle h1) rfl h2 v
-  · exact tySemLevel_det h1 rfl (tySem_cumul hle h2) v
-
--- ================================================================
--- Exact inhabitation & step-indexed `BLo` / `BUp`
--- ================================================================
-
-def ExactIn (T v : Tree) : Prop :=
-  ∃ k P, TySem k T P ∧ P v
-
-def ExactOut (T v : Tree) : Prop :=
-  ∀ k P, TySem k T P → P v
-
-theorem exactIn_to_P {k : Nat} {T v : Tree} {P : Tree → Prop}
-    (hT : TySem k T P) (h : ExactIn T v) : P v := by
-  obtain ⟨k', P', hT', hv⟩ := h
-  exact (tySem_det hT' hT v).1 hv
-
-theorem exactOut_of_P {k : Nat} {T v : Tree} {P : Tree → Prop}
-    (hT : TySem k T P) (hv : P v) : ExactOut T v :=
-  fun _ _ hT' => (tySem_det hT hT' v).1 hv
-
-theorem exactIn_exactOut {T v : Tree} (h : ExactIn T v) : ExactOut T v := by
-  obtain ⟨k, P, hT, hv⟩ := h
-  exact exactOut_of_P hT hv
-
-/-- A type tree classified by its stem tag (non-stems are raw predicates). -/
-inductive TyK : Type where
-  | pred (P : Tree)
-  | eq (a b : Tree)
-  | sigma (A F : Tree)
-  | pi (A F : Tree)
-  | univ (k : Nat)
-  | w (A F : Tree)
-  | junk
-
-def natOfTree : Tree → Option Nat
-  | Tree.leaf => some 0
-  | Tree.fork Tree.leaf t =>
-    match natOfTree t with
-    | some n => some (n + 1)
-    | none => none
-  | _ => none
-
-theorem natOfTree_natToTree : ∀ n, natOfTree (natToTree n) = some n := by
-  intro n
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    show (match natOfTree (natToTree n) with | some m => some (m + 1) | none => none) = some (n + 1)
-    rw [ih]
-
-theorem natOfTree_sound : ∀ {t : Tree} {n : Nat}, natOfTree t = some n → t = natToTree n := by
-  intro t
-  induction t with
-  | leaf => intro n h; cases h; rfl
-  | stem _ => intro n h; cases h
-  | fork l r _ ihr =>
-    intro n h
-    cases l with
-    | leaf =>
-      unfold natOfTree at h
-      cases h' : natOfTree r with
-      | none => rw [h'] at h; cases h
-      | some m =>
-        rw [h'] at h; cases h; rw [ihr h']; rfl
-    | stem _ => cases h
-    | fork _ _ => cases h
-
-def tyKind (T : Tree) : TyK :=
-  match T with
-  | Tree.fork (Tree.stem h) (Tree.fork Tree.leaf p) =>
-    if h = KernelTree.t_Eq_h then
-      match p with | Tree.fork a b => TyK.eq a b | _ => TyK.junk
-    else if h = KernelTree.t_Sigma_h then
-      match p with | Tree.fork A F => TyK.sigma A F | _ => TyK.junk
-    else if h = KernelTree.t_Pi_h then
-      match p with | Tree.fork A F => TyK.pi A F | _ => TyK.junk
-    else if h = KernelTree.t_Univ_h then
-      match natOfTree p with | some k => TyK.univ k | none => TyK.junk
-    else if h = KernelTree.t_W_h then
-      match p with | Tree.fork A F => TyK.w A F | _ => TyK.junk
-    else TyK.pred T
-  | _ => TyK.pred T
-
-theorem tyKind_pred {P : Tree} (hp : IsPredShape P) : tyKind P = TyK.pred P := by
-  obtain ⟨hne, hnsig, hnpi, hnu, hnw⟩ := hp
-  cases P with
-  | leaf => rfl
-  | stem _ => rfl
-  | fork l r =>
-    cases l with
-    | leaf => rfl
-    | fork _ _ => rfl
-    | stem h =>
-      cases r with
-      | leaf => rfl
-      | stem _ => rfl
-      | fork rl rr =>
-        cases rl with
-        | stem _ => rfl
-        | fork _ _ => rfl
-        | leaf =>
-          simp only [tyKind]
-          have h1 : h ≠ KernelTree.t_Eq_h    := fun e => hne   rr (e ▸ rfl)
-          have h2 : h ≠ KernelTree.t_Sigma_h := fun e => hnsig rr (e ▸ rfl)
-          have h3 : h ≠ KernelTree.t_Pi_h    := fun e => hnpi  rr (e ▸ rfl)
-          have h4 : h ≠ KernelTree.t_Univ_h  := fun e => hnu   rr (e ▸ rfl)
-          have h5 : h ≠ KernelTree.t_W_h     := fun e => hnw   rr (e ▸ rfl)
-          simp [h1, h2, h3, h4, h5]
-
-theorem tyKind_eq (a b : Tree) : tyKind (tEq a b) = TyK.eq a b := by
-  simp only [tyKind, tEq, ite_true]
-
-theorem tyKind_sigma (A F : Tree) : tyKind (tSigma A F) = TyK.sigma A F := by
-  simp only [tyKind, tSigma, t_Eq_h_ne_t_Sigma_h.symm, ite_false, ite_true]
-
-theorem tyKind_pi (A F : Tree) : tyKind (tPi A F) = TyK.pi A F := by
-  simp only [tyKind, tPi, t_Eq_h_ne_t_Pi_h.symm, t_Sigma_h_ne_t_Pi_h.symm, ite_false, ite_true]
-
-theorem tyKind_univ (k : Nat) : tyKind (tUniv k) = TyK.univ k := by
-  simp only [tyKind, tUniv, t_Eq_h_ne_t_Univ_h.symm, t_Sigma_h_ne_t_Univ_h.symm,
-    t_Pi_h_ne_t_Univ_h.symm, ite_false, ite_true, natOfTree_natToTree]
-
-theorem tyKind_w (A F : Tree) : tyKind (tW A F) = TyK.w A F := by
-  simp only [tyKind, tW, t_Eq_h_ne_t_W_h.symm, t_Sigma_h_ne_t_W_h.symm,
-    t_Pi_h_ne_t_W_h.symm, t_Univ_h_ne_t_W_h.symm, ite_false, ite_true]
 
 inductive WLo (lo up : Tree → Tree → Prop) (A F : Tree) : Tree → Prop where
   | sup : ∀ v1 v2 B, lo A v1 → EvalsTo F v1 B →
@@ -350,15 +42,6 @@ inductive WUp (lo up : Tree → Tree → Prop) (A F : Tree) : Tree → Prop wher
       (∀ B, EvalsTo F v1 B → ∀ b, lo B b → ∃ y, EvalsTo v2 b y) →
       (∀ B, EvalsTo F v1 B → ∀ b y, lo B b → EvalsTo v2 b y → WUp lo up A F y) →
       WUp lo up A F (Tree.fork v1 v2)
-
-inductive WStep (lo : Tree → Tree → Prop) (F : Tree) : Tree → Tree → Prop where
-  | child {v1 v2 B b y : Tree} :
-      EvalsTo F v1 B → lo B b → EvalsTo v2 b y →
-      WStep lo F y (Tree.fork v1 v2)
-
-inductive WDesc (lo : Tree → Tree → Prop) (F : Tree) : Tree → Tree → Prop where
-  | single {c p : Tree} : WStep lo F c p → WDesc lo F c p
-  | snoc {c m p : Tree} : WDesc lo F c m → WStep lo F m p → WDesc lo F c p
 
 theorem WLo_mono {lo lo' up up' : Tree → Tree → Prop}
     (hl : ∀ T v, lo T v → lo' T v) (hu : ∀ T v, up' T v → up T v)
@@ -388,448 +71,362 @@ theorem WLo_WUp {lo up : Tree → Tree → Prop} (hlu : ∀ T v, lo T v → up T
     · have eB : B = B' := evalsTo_det hB hB'; subst eB
       exact ih b y (hlu _ _ hb) hy
 
-theorem WStep_mono {lo lo' : Tree → Tree → Prop} (hl : ∀ T v, lo T v → lo' T v)
-    {F c p : Tree} (h : WStep lo F c p) : WStep lo' F c p := by
-  cases h with
-  | child hB hb hy => exact WStep.child hB (hl _ _ hb) hy
-
-theorem WDesc_mono {lo lo' : Tree → Tree → Prop} (hl : ∀ T v, lo T v → lo' T v)
-    {F c p : Tree} (h : WDesc lo F c p) : WDesc lo' F c p := by
-  induction h with
-  | single hs => exact WDesc.single (WStep_mono hl hs)
-  | snoc _ hs ih => exact WDesc.snoc ih (WStep_mono hl hs)
-
-theorem WDesc_trans {lo : Tree → Tree → Prop} {F c m p : Tree}
-    (h1 : WDesc lo F c m) (h2 : WDesc lo F m p) : WDesc lo F c p := by
-  induction h2 with
-  | single hs => exact WDesc.snoc h1 hs
-  | snoc _ hs ih => exact WDesc.snoc ih hs
-
-theorem wUp_desc_ind {lo up : Tree → Tree → Prop} {A F : Tree} {P : Tree → Prop}
-    (step : ∀ a, WUp lo up A F a → (∀ c, WDesc lo F c a → P c) → P a) :
-    ∀ a, WUp lo up A F a → P a := by
-  suffices ∀ a, WUp lo up A F a → P a ∧ (∀ c, WDesc lo F c a → P c) from
-    fun a h => (this a h).1
-  intro a ha
-  induction ha with
-  | sup v1 v2 hv1 htot hch ih =>
-    have hdesc : ∀ c, WDesc lo F c (Tree.fork v1 v2) → P c := by
-      intro c hd
-      cases hd with
-      | single hs =>
-        cases hs with
-        | child hB hb hy => exact (ih _ hB _ _ hb hy).1
-      | snoc hcm hs =>
-        cases hs with
-        | child hB hb hy => exact (ih _ hB _ _ hb hy).2 c hcm
-    exact ⟨step _ (WUp.sup v1 v2 hv1 htot hch) hdesc, hdesc⟩
-
 /-- One level of "checked". -/
-def LoK (lo up : Tree → Tree → Prop) (k : TyK) (v : Tree) : Prop :=
-  match k with
-  | TyK.pred P => EvalsTo P v tTrue
-  | TyK.eq a b => v = Tree.leaf ∧ a = b
-  | TyK.sigma A F => ∃ v1 v2, v = Tree.fork v1 v2 ∧ lo A v1 ∧ ∃ B, EvalsTo F v1 B ∧ lo B v2
-  | TyK.pi A F => ∀ a, up A a → ∃ B y, EvalsTo F a B ∧ EvalsTo v a y ∧ lo B y
-  | TyK.univ j => ∃ P, TySem j v P
-  | TyK.w A F => WLo lo up A F v
-  | TyK.junk => False
+theorem effTyUpto_lt : ∀ {k j : Nat} {T : Tree}, j < k →
+    (EffTyUpto k j T ↔ ∃ P, EffTy j T P) := by
+  intro k
+  induction k with
+  | zero => intro j T h; exact absurd h (Nat.not_lt_zero j)
+  | succ k ih =>
+    intro j T h
+    unfold EffTyUpto
+    split
+    · subst j; rfl
+    · exact ih (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ h) (by assumption))
 
-/-- One level of "assumed". -/
-def UpK (lo up : Tree → Tree → Prop) (k : TyK) (v : Tree) : Prop :=
-  match k with
-  | TyK.pred P => EvalsTo P v tTrue
-  | TyK.eq a b => v = Tree.leaf ∧ a = b
-  | TyK.sigma A F => ∃ v1 v2, v = Tree.fork v1 v2 ∧ up A v1 ∧ ∀ B, EvalsTo F v1 B → up B v2
-  | TyK.pi A F => ∀ a, lo A a → ∀ B, EvalsTo F a B → ∃ y, EvalsTo v a y ∧ up B y
-  | TyK.univ j => ∃ P, TySem j v P
-  | TyK.w A F => WUp lo up A F v
-  | TyK.junk => True
+theorem tySemEff_cumul {i j T P} (le : i ≤ j) (h : EffTy i T P) : EffTy j T P := by
+  induction h using TySemEff.rec
+      (motive_2 := fun r Q _ => EffSem (EffTyUpto j) j r Q)
+      (motive_3 := fun op H _ => ∃ H', OpSem (EffTyUpto j) j op H' ∧ (H ↔ H')) with
+  | intro term _ ih => exact .intro term ih
+  | pure_t hp => exact .pure_t hp
+  | eff_t hp => exact .eff_t hp
+  | other ht he ho hp => exact .other ht he ho hp
+  | op _ hh ht _ ih rest =>
+    obtain ⟨_, head, iff⟩ := ih
+    exact .op head (fun p => iff.mp (hh p)) ht (fun h => rest (iff.mpr h))
+  | op_forall _ tot _ ha hb => exact ⟨_, .op_forall ha tot hb, Iff.rfl⟩
+  | op_w _ tot _ ha hb => exact ⟨_, .op_w ha tot hb, Iff.rfl⟩
+  | op_univ lt =>
+    have lt' := Nat.lt_of_lt_of_le lt le
+    exact ⟨_, .op_univ lt', (effTyUpto_lt lt).trans (effTyUpto_lt lt').symm⟩
+
+theorem tySemEff_det {lower lvl T P} (h : TySemEff lower lvl T P) :
+    ∀ {P'}, TySemEff lower lvl T P' → ∀ v, P v ↔ P' v := by
+  induction h using TySemEff.rec
+      (motive_2 := fun r Q _ => ∀ {Q'}, EffSem lower lvl r Q' → (Q ↔ Q'))
+      (motive_3 := fun op H _ => ∀ {H'}, OpSem lower lvl op H' → (H ↔ H')) with
+  | intro ht _ ih =>
+    rintro P' ⟨ht', hv'⟩ v
+    constructor
+    · intro p; obtain ⟨r, e⟩ := ht v p; exact (ih v r e (hv' v r e)).mp p
+    · intro p; obtain ⟨r, e⟩ := ht' v p; exact (ih v r e (hv' v r e)).mpr p
+  | pure_t hp =>
+    rename_i Q hq
+    cases hq with
+    | pure_t hq => exact iff_of_true hp hq
+    | other ne _ _ _ => exact absurd rfl ne
+  | eff_t hp =>
+    rename_i Q hq
+    cases hq with
+    | eff_t hq => exact iff_of_true hp hq
+    | other _ ne _ _ => exact absurd rfl ne
+  | other ht he ho hp =>
+    rename_i Q hq
+    cases hq with
+    | pure_t _ => exact absurd rfl ht
+    | eff_t _ => exact absurd rfl he
+    | op => exact absurd ⟨_, _, rfl⟩ ho
+    | other _ _ _ hq => exact iff_of_false hp hq
+  | op _ hh ht _ ih rest =>
+    rename_i Q hq
+    cases hq with
+    | other _ _ no _ => exact absurd ⟨_, _, rfl⟩ no
+    | op head hh' ht' rest' =>
+      have iff := ih head
+      constructor
+      · intro p
+        obtain ⟨r, e⟩ := ht p
+        exact (rest (hh p) r e (rest' (iff.mp (hh p)) r e)).mp p
+      · intro p
+        obtain ⟨r, e⟩ := ht' p
+        exact (rest (iff.mpr (hh' p)) r e (rest' (hh' p) r e)).mpr p
+  | op_univ lt =>
+    rename_i Q hq
+    generalize e : tTyInUniv _ _ = op at hq
+    cases hq with
+    | op_forall | op_w => cases e
+    | op_univ _ =>
+      have ex := (Tree.fork.inj (Tree.fork.inj e).2).2
+      have e := natToTree_inj (Tree.fork.inj (Tree.fork.inj e).2).1
+      cases e
+      cases ex
+      rfl
+  | op_forall _ tot _ ha hb =>
+    rename_i Q hq
+    cases hq with
+    | op_forall ha' _ hb' =>
+      have dom := ha ha'
+      constructor
+      · intro hf a a'
+        have h := (dom a).mpr a'
+        obtain ⟨B, e⟩ := tot a h
+        obtain ⟨y, hy, q⟩ := hf a h
+        exact ⟨y, hy, (hb a B h e (hb' a B a' e) y).mp q⟩
+      · intro hf a h
+        have a' := (dom a).mp h
+        obtain ⟨B, e⟩ := tot a h
+        obtain ⟨y, hy, q⟩ := hf a a'
+        exact ⟨y, hy, (hb a B h e (hb' a B a' e) y).mpr q⟩
+  | op_w _ tot _ ha hb =>
+    rename_i Q hq
+    cases hq with
+    | op_w ha' _ hb' =>
+      have dom := ha ha'
+      constructor
+      · apply wSem_imp (fun a => (dom a).mp)
+        intro a b h
+        obtain ⟨B, e⟩ := tot a h
+        exact (hb a B h e (hb' a B ((dom a).mp h) e) b).mpr
+      · apply wSem_imp (fun a => (dom a).mpr)
+        intro a b h
+        have a' := (dom a).mpr h
+        obtain ⟨B, e⟩ := tot a a'
+        exact (hb a B a' e (hb' a B h e) b).mp
+
+theorem tySemEff_bool {T} (h : ∀ v r, EvalsTo T v r → r = tTrue ∨ r = tFalse) :
+    EffTy 0 T (fun v => EvalsTo T v tTrue) := by
+  refine .intro (fun _ e => ⟨_, e⟩) ?_
+  intro v r e
+  rcases h v r e with rfl | rfl
+  · exact .pure_t e
+  · exact .other (by intro e; cases e) (by intro e; cases e)
+      (by rintro ⟨_, _, e⟩; cases e) (fun p => Tree.noConfusion (evalsTo_det e p))
+
+namespace Effects
+
+abbrev Rel := Tree → Tree → Prop
+abbrev Ternary := Tree → Tree → Tree → Prop
+
+-- Only the domain/codomain variance changes between the two bounds.
+inductive EffK (pi w : Ternary) : Tree → Prop where
+  | pure_t : EffK pi w tTrue
+  | eff_t : EffK pi w (tEffPure tTrue)
+  | forall_ {A F f k r} : pi A F f → EvalsTo k tTrue r → EffK pi w r →
+      EffK pi w (tEffOp (tTyForall A F f) k)
+  | in_univ {j X k r} : (∃ P, EffTy j X P) → EvalsTo k tTrue r → EffK pi w r →
+      EffK pi w (tEffOp (tTyInUniv j X) k)
+  | in_w {A B x k r} : w A B x → EvalsTo k tTrue r → EffK pi w r →
+      EffK pi w (tEffOp (tTyInW A B x) k)
+
+def PiLo (lo up : Rel) (A F f : Tree) :=
+  ∀ a, up A a → ∃ B y, EvalsTo F a B ∧ EvalsTo f a y ∧ lo B y
+
+def PiUp (lo up : Rel) (A F f : Tree) :=
+  ∀ a, lo A a → ∀ B, EvalsTo F a B → ∃ y, EvalsTo f a y ∧ up B y
+
+abbrev EffLoK (lo up : Rel) := EffK (PiLo lo up) (WLo lo up)
+abbrev EffUpK (lo up : Rel) := EffK (PiUp lo up) (WUp lo up)
+
+def ExactIn (T v : Tree) := ∃ k P, EffTy k T P ∧ P v
+def ExactOut (T v : Tree) := ∀ k P, EffTy k T P → P v
 
 mutual
-def BLo : Nat → Tree → Tree → Prop
-  | 0, T, v => ExactIn T v
-  | n + 1, T, v => LoK (BLo n) (BUp n) (tyKind T) v ∨ ExactIn T v
-
-def BUp : Nat → Tree → Tree → Prop
-  | 0, T, v => ExactOut T v
-  | n + 1, T, v => UpK (BLo n) (BUp n) (tyKind T) v ∧ ExactOut T v
+def BLo : Nat → Rel
+  | 0 => ExactIn
+  | n + 1 => fun T v => (∃ r, EvalsTo T v r ∧ EffLoK (BLo n) (BUp n) r) ∨ ExactIn T v
+def BUp : Nat → Rel
+  | 0 => ExactOut
+  | n + 1 => fun T v => (∃ r, EvalsTo T v r ∧ EffUpK (BLo n) (BUp n) r) ∧ ExactOut T v
 end
 
-theorem BLo_succ (n : Nat) (T v : Tree) :
-    BLo (n + 1) T v = (LoK (BLo n) (BUp n) (tyKind T) v ∨ ExactIn T v) := by
-  simp only [BLo]
-
-theorem BUp_succ (n : Nat) (T v : Tree) :
-    BUp (n + 1) T v = (UpK (BLo n) (BUp n) (tyKind T) v ∧ ExactOut T v) := by
-  simp only [BUp]
-
-theorem BLo_of_LoK {n : Nat} {T v : Tree} (h : LoK (BLo n) (BUp n) (tyKind T) v) :
-    BLo (n + 1) T v := by
-  rw [BLo_succ]; exact Or.inl h
-
-theorem BLo_of_exact {n : Nat} {T v : Tree} (h : ExactIn T v) : BLo n T v := by
-  cases n with
-  | zero => exact h
-  | succ n => rw [BLo_succ]; exact Or.inr h
-
-theorem BUp_exact {n : Nat} {T v : Tree} (h : BUp n T v) : ExactOut T v := by
-  cases n with
-  | zero => exact h
-  | succ n => rw [BUp_succ] at h; exact h.2
-
-theorem BUp_upK {n : Nat} {T v : Tree} (h : BUp (n + 1) T v) :
-    UpK (BLo n) (BUp n) (tyKind T) v := by
-  rw [BUp_succ] at h; exact h.1
-
-/-- Exactness transfer: for any well-formed `T : Type_k`, `BUp n T v → BLo m T v` at ALL levels. -/
-theorem exact_transfer {k n m : Nat} {T v : Tree} {P : Tree → Prop}
-    (hT : TySem k T P) (hup : BUp n T v) : BLo m T v :=
-  BLo_of_exact ⟨k, P, hT, BUp_exact hup k P hT⟩
-
-theorem LoK_mono {lo lo' up up' : Tree → Tree → Prop}
-    (hl : ∀ T v, lo T v → lo' T v) (hu : ∀ T v, up' T v → up T v)
-    (k : TyK) (v : Tree) : LoK lo up k v → LoK lo' up' k v := by
-  cases k with
-  | sigma A F =>
-    rintro ⟨v1, v2, e, h1, B, he, h2⟩
-    exact ⟨v1, v2, e, hl _ _ h1, B, he, hl _ _ h2⟩
-  | pi A F =>
-    intro h a ha
-    obtain ⟨B, y, h1, h2, h3⟩ := h a (hu _ _ ha)
-    exact ⟨B, y, h1, h2, hl _ _ h3⟩
-  | w A F => exact WLo_mono hl hu
-  | _ => exact fun h => h
-
-theorem UpK_mono {lo lo' up up' : Tree → Tree → Prop}
-    (hl : ∀ T v, lo' T v → lo T v) (hu : ∀ T v, up T v → up' T v)
-    (k : TyK) (v : Tree) : UpK lo up k v → UpK lo' up' k v := by
-  cases k with
-  | sigma A F =>
-    rintro ⟨v1, v2, e, h1, h2⟩
-    exact ⟨v1, v2, e, hu _ _ h1, fun B he => hu _ _ (h2 B he)⟩
-  | pi A F =>
-    intro h a ha B he
-    obtain ⟨y, h1, h2⟩ := h a (hl _ _ ha) B he
-    exact ⟨y, h1, hu _ _ h2⟩
-  | w A F => exact WUp_mono hl hu
-  | _ => exact fun h => h
-
-theorem LoK_UpK {lo up : Tree → Tree → Prop} (hlu : ∀ T v, lo T v → up T v)
-    (k : TyK) (v : Tree) : LoK lo up k v → UpK lo up k v := by
-  cases k with
-  | sigma A F =>
-    rintro ⟨v1, v2, e, h1, B, he, h2⟩
-    refine ⟨v1, v2, e, hlu _ _ h1, fun B' he' => ?_⟩
-    have hB : B = B' := evalsTo_det he he'
-    subst hB
-    exact hlu _ _ h2
-  | pi A F =>
-    intro h a ha B he
-    obtain ⟨B', y, h1, h2, h3⟩ := h a (hlu _ _ ha)
-    have hB : B' = B := evalsTo_det h1 he
-    subst hB
-    exact ⟨y, h2, hlu _ _ h3⟩
-  | w A F => exact WLo_WUp hlu
-  | junk => exact fun _ => True.intro
-  | _ => exact fun h => h
-
-theorem B_step (n : Nat) :
-    (∀ T v, BLo n T v → BLo (n + 1) T v) ∧ (∀ T v, BUp (n + 1) T v → BUp n T v) := by
-  induction n with
-  | zero =>
-    refine ⟨fun T v h => BLo_of_exact h, fun T v h => BUp_exact h⟩
-  | succ n ih =>
-    refine ⟨fun T v h => ?_, fun T v h => ?_⟩
-    · rw [BLo_succ] at h ⊢
-      rcases h with hlo | hex
-      · exact Or.inl (LoK_mono ih.1 ih.2 _ _ hlo)
-      · exact Or.inr hex
-    · rw [BUp_succ] at h ⊢
-      exact ⟨UpK_mono ih.1 ih.2 _ _ h.1, h.2⟩
-
-theorem BLo_le {m n : Nat} (h : m ≤ n) (T v : Tree) : BLo m T v → BLo n T v := by
+theorem EffK.map {pi w pi' w' : Ternary} {r}
+    (p : ∀ A F f, pi A F f → pi' A F f) (q : ∀ A B x, w A B x → w' A B x)
+    (h : EffK pi w r) : EffK pi' w' r := by
   induction h with
-  | refl => exact fun x => x
-  | step _ ih => exact fun x => (B_step _).1 T v (ih x)
+  | pure_t => exact .pure_t
+  | eff_t => exact .eff_t
+  | forall_ hp e _ ih => exact .forall_ (p _ _ _ hp) e ih
+  | in_univ hu e _ ih => exact .in_univ hu e ih
+  | in_w hw e _ ih => exact .in_w (q _ _ _ hw) e ih
 
-theorem BUp_le {m n : Nat} (h : m ≤ n) (T v : Tree) : BUp n T v → BUp m T v := by
-  induction h with
-  | refl => exact fun x => x
-  | step _ ih => exact fun x => ih ((B_step _).2 T v x)
+theorem effLo_mono {lo up lo' up' : Rel} (hl : ∀ T v, lo T v → lo' T v)
+    (hu : ∀ T v, up' T v → up T v) {r} : EffLoK lo up r → EffLoK lo' up' r := by
+  refine EffK.map (fun _ _ _ pi a ha => ?_) (fun _ _ _ => WLo_mono hl hu)
+  obtain ⟨B, y, e, h, t⟩ := pi a (hu _ _ ha)
+  exact ⟨B, y, e, h, hl _ _ t⟩
 
-/-- `BLo n T ⊆ P ⊆ BUp n T` whenever `TySem lvl T P`. -/
-theorem bridge : ∀ (n : Nat) {lvl : Nat} {T : Tree} {P : Tree → Prop},
-    TySem lvl T P → ∀ v, (BLo n T v → P v) ∧ (P v → BUp n T v) := by
-  intro n
+theorem effUp_mono {lo up lo' up' : Rel} (hl : ∀ T v, lo T v → lo' T v)
+    (hu : ∀ T v, up' T v → up T v) {r} : EffUpK lo' up' r → EffUpK lo up r := by
+  refine EffK.map (fun _ _ _ pi a ha B e => ?_) (fun _ _ _ => WUp_mono hl hu)
+  obtain ⟨y, h, t⟩ := pi a (hl _ _ ha) B e
+  exact ⟨y, h, hu _ _ t⟩
+
+theorem effLo_up {lo up : Rel} (hlu : ∀ T v, lo T v → up T v) {r} :
+    EffLoK lo up r → EffUpK lo up r := by
+  refine EffK.map (fun _ _ _ pi a ha B e => ?_) (fun _ _ _ => WLo_WUp hlu)
+  obtain ⟨B', y, e', h, t⟩ := pi a (hlu _ _ ha)
+  cases evalsTo_det e' e
+  exact ⟨y, h, hlu _ _ t⟩
+
+theorem exactIn_out {T v} (h : ExactIn T v) : ExactOut T v := by
+  obtain ⟨i, P, h, p⟩ := h
+  intro j Q g
+  rcases Nat.le_total i j with le | le
+  · exact (tySemEff_det (tySemEff_cumul le h) g v).mp p
+  · exact (tySemEff_det h (tySemEff_cumul le g) v).mp p
+
+theorem exact_transfer {n m k T P v} (h : EffTy k T P) (hv : BUp n T v) : BLo m T v := by
+  have up : ExactOut T v := by cases n with
+    | zero => exact hv
+    | succ n => exact hv.2
+  have e : ExactIn T v := ⟨_, _, h, up k P h⟩
+  cases m with
+  | zero => exact e
+  | succ => exact Or.inr e
+
+private theorem step (n) :
+    (∀ T v, BLo n T v → BLo (n+1) T v) ∧ (∀ T v, BUp (n+1) T v → BUp n T v) := by
   induction n with
-  | zero =>
-    intro lvl T P hTy v
-    exact ⟨exactIn_to_P hTy, exactOut_of_P hTy⟩
+  | zero => exact ⟨fun _ _ e => .inr e, fun _ _ e => e.2⟩
   | succ n ih =>
-    intro lvl T P hTy
-    induction hTy with
-    | ext T P Q _ he ihE =>
-      intro v
-      exact ⟨fun h => (he v).1 ((ihE v).1 h), fun hv => (ihE v).2 ((he v).2 hv)⟩
-    | pred P0 hp =>
-      intro v
-      have hP0 : TySem lvl P0 _ := TySemLevel.pred P0 hp
-      rw [BLo_succ, BUp_succ, tyKind_pred hp]
-      refine ⟨fun h => ?_, fun hv => ⟨hv, exactOut_of_P hP0 hv⟩⟩
-      rcases h with hlo | hex
-      · exact hlo
-      · exact exactIn_to_P (P := fun x => EvalsTo P0 x tTrue) hP0 hex
-    | eq a b =>
-      intro v
-      have hEq : TySem lvl (tEq a b) _ := TySemLevel.eq a b
-      rw [BLo_succ, BUp_succ, tyKind_eq]
-      refine ⟨fun h => ?_, fun hv => ⟨hv, exactOut_of_P hEq hv⟩⟩
-      rcases h with hlo | hex
-      · exact hlo
-      · exact exactIn_to_P hEq hex
-    | sigma A fam PA PB hA htot hB _ _ =>
-      intro v
-      have hSig : TySem lvl (tSigma A fam) _ := TySemLevel.sigma A fam PA PB hA htot hB
-      rw [BLo_succ, BUp_succ, tyKind_sigma]
-      constructor
-      · intro h
-        rcases h with hlo | hex
-        · obtain ⟨v1, v2, e, h1, B, he, h2⟩ := hlo
-          have h1' : PA v1 := (ih hA v1).1 h1
-          exact ⟨v1, v2, e, h1', (ih (hB v1 B h1' he) v2).1 h2⟩
-        · exact exactIn_to_P hSig hex
-      · intro hv
-        refine ⟨?_, exactOut_of_P hSig hv⟩
-        obtain ⟨v1, v2, e, h1, h2⟩ := hv
-        exact ⟨v1, v2, e, (ih hA v1).2 h1, fun B he => (ih (hB v1 B h1 he) v2).2 h2⟩
-    | pi A fam PA PB hA htot hB _ _ =>
-      intro f
-      have hPi : TySem lvl (tPi A fam) _ := TySemLevel.pi A fam PA PB hA htot hB
-      rw [BLo_succ, BUp_succ, tyKind_pi]
-      constructor
-      · intro h
-        rcases h with hlo | hex
-        · intro a ha
-          obtain ⟨B, y, hB', hy, hlo'⟩ := hlo a ((ih hA a).2 ha)
-          exact ⟨y, hy, (ih (hB a B ha hB') y).1 hlo'⟩
-        · exact exactIn_to_P hPi hex
-      · intro hf
-        refine ⟨?_, exactOut_of_P hPi hf⟩
-        intro a ha B he
-        have ha' : PA a := (ih hA a).1 ha
-        obtain ⟨y, hy, h2⟩ := hf a ha'
-        exact ⟨y, hy, (ih (hB a B ha' he) y).2 h2⟩
-    | univ j hj =>
-      intro v
-      have hU : TySem lvl (tUniv j) (IsTyUpto lvl j) := TySemLevel.univ j hj
-      rw [BLo_succ, BUp_succ, tyKind_univ]
-      constructor
-      · intro h
-        rcases h with hlo | hex
-        · exact (isTyUpto_lt hj).2 hlo
-        · exact exactIn_to_P hU hex
-      · intro hv
-        exact ⟨(isTyUpto_lt hj).1 hv, exactOut_of_P hU hv⟩
-    | w A fam PA PB hA htot hB _ _ =>
-      intro v
-      have hW : TySem lvl (tW A fam) (WSem PA PB) := TySemLevel.w A fam PA PB hA htot hB
-      rw [BLo_succ, BUp_succ, tyKind_w]
-      constructor
-      · intro h
-        rcases h with hlo | hex
-        · induction hlo with
-          | sup v1 v2 B h1 he hftot _ ihW =>
-            have h1' : PA v1 := (ih hA v1).1 h1
-            exact WSem.sup v1 v2 h1'
-              (fun b hb => hftot b ((ih (hB v1 B h1' he) b).2 hb))
-              (fun b y hb hy => ihW b y ((ih (hB v1 B h1' he) b).2 hb) hy)
-        · exact exactIn_to_P hW hex
-      · intro hv
-        refine ⟨?_, exactOut_of_P hW hv⟩
-        induction hv with
-        | sup v1 v2 h1 hftot _ ihW =>
-          exact WUp.sup v1 v2 ((ih hA v1).2 h1)
-            (fun B he b hb => hftot b ((ih (hB v1 B h1 he) b).1 hb))
-            (fun B he b y hb hy => ihW b y ((ih (hB v1 B h1 he) b).1 hb) hy)
+    constructor
+    · rintro T v (⟨r, e, h⟩ | ex)
+      · exact .inl ⟨r, e, effLo_mono ih.1 ih.2 h⟩
+      · exact .inr ex
+    · rintro T v ⟨⟨r, e, h⟩, ex⟩
+      exact ⟨⟨r, e, effUp_mono ih.1 ih.2 h⟩, ex⟩
 
-theorem BLo_BUp : ∀ (n : Nat) (T v : Tree), BLo n T v → BUp n T v := by
-  intro n
+theorem BLo_le {m n} (le : m ≤ n) (T v) : BLo m T v → BLo n T v := by
+  induction le with
+  | refl => exact id
+  | step _ ih => exact fun h => (step _).1 T v (ih h)
+
+theorem BUp_le {m n} (le : m ≤ n) (T v) : BUp n T v → BUp m T v := by
+  induction le with
+  | refl => exact id
+  | step _ ih => exact fun h => ih ((step _).2 T v h)
+
+abbrev Brackets (lo up : Rel) :=
+  ∀ {lvl T P}, EffTy lvl T P → ∀ v, (lo T v → P v) ∧ (P v → up T v)
+
+theorem univ_inv {pi w j X k} (h : EffK pi w (tEffOp (tTyInUniv j X) k)) :
+    (∃ P, EffTy j X P) ∧ ∃ r, EvalsTo k tTrue r ∧ EffK pi w r := by
+  generalize he : tEffOp (tTyInUniv j X) k = z at h
+  cases h with
+  | in_univ ht e rest =>
+    obtain ⟨e1, e2⟩ := Tree.fork.inj he
+    obtain ⟨e3, e4⟩ := Tree.fork.inj (Tree.fork.inj (Tree.fork.inj e1).2).2
+    cases natToTree_inj e3
+    cases e4
+    cases e2
+    exact ⟨ht, _, e, rest⟩
+  | _ => cases he
+
+def ValidEff (lvl : Nat) (r : Tree) := ∃ P, EffSem (EffTyUpto lvl) lvl r P
+
+theorem BUp_exact {n T v} (h : BUp n T v) : ExactOut T v :=
+  BUp_le (Nat.zero_le n) T v h
+
+theorem BLo_of_exact {n T v} (h : ExactIn T v) : BLo n T v :=
+  BLo_le (Nat.zero_le n) T v h
+
+-- Upper and lower approximations agree on an interpreted effect. In a
+-- negative position use the domain's interpretation to move between them.
+theorem eff_bridge {lvl r P} (n : Nat) (sem : EffSem (EffTyUpto lvl) lvl r P) :
+    (EffUpK (BLo n) (BUp n) r → P) ∧ (P → EffLoK (BLo n) (BUp n) r) := by
+  induction sem using EffSem.rec
+      (motive_1 := fun _ _ _ => True) (motive_3 := fun _ _ _ => True) with
+  | pure_t hp => exact ⟨fun _ => hp, fun _ => .pure_t⟩
+  | eff_t hp => exact ⟨fun _ => hp, fun _ => .eff_t⟩
+  | other ht he ho hp =>
+    refine ⟨?_, fun h => absurd h hp⟩
+    intro h
+    cases h with
+    | pure_t => exact absurd rfl ht
+    | eff_t => exact absurd rfl he
+    | _ => exact absurd ⟨_, _, rfl⟩ ho
+  | op head hh ht guard _ ih =>
+    constructor
+    · intro h
+      cases head with
+      | op_forall ha tot hb =>
+        cases h with
+        | forall_ app e tail =>
+          refine (ih ?_ _ e).1 tail
+          intro a p
+          obtain ⟨B, ef⟩ := tot a p
+          obtain ⟨y, ey, up⟩ := app a (BLo_of_exact ⟨_, _, ha, p⟩) B ef
+          exact ⟨y, ey, BUp_exact up _ _ (hb a B p ef)⟩
+      | op_univ lt =>
+        obtain ⟨t, r, e, tail⟩ := univ_inv h
+        exact (ih ((effTyUpto_lt lt).mpr t) r e).1 tail
+      | op_w ha tot hb =>
+        cases h with
+        | in_w hw e tail =>
+          refine (ih ?_ _ e).1 tail
+          clear hh guard ih
+          induction hw with
+          | sup a f up total _ kids =>
+            have h := BUp_exact up _ _ ha
+            obtain ⟨B, ef⟩ := tot a h
+            have pos := hb a B h ef
+            exact .sup a f h (fun b p => total B ef b (BLo_of_exact ⟨_, _, pos, p⟩))
+              (fun b y p ey => kids B ef b y (BLo_of_exact ⟨_, _, pos, p⟩) ey)
+    · intro p
+      obtain ⟨r, e⟩ := ht p
+      have tail := (ih (hh p) r e).2 p
+      have headOk := hh p
+      clear hh ih
+      cases head with
+      | op_forall ha tot hb =>
+        refine .forall_ ?_ e tail
+        intro a up
+        have h := BUp_exact up _ _ ha
+        obtain ⟨B, ef⟩ := tot a h
+        obtain ⟨y, ey, hy⟩ := headOk a h
+        exact ⟨B, y, ef, ey, BLo_of_exact ⟨_, _, hb a B h ef, hy⟩⟩
+      | op_univ lt => exact .in_univ ((effTyUpto_lt lt).mp headOk) e tail
+      | op_w ha tot hb =>
+        refine .in_w ?_ e tail
+        clear guard
+        induction headOk with
+        | sup a f h total _ kids =>
+          obtain ⟨B, ef⟩ := tot a h
+          have pos := hb a B h ef
+          exact .sup a f B (BLo_of_exact ⟨_, _, ha, h⟩) ef
+            (fun b up => total b (BUp_exact up _ _ pos))
+            (fun b y up ey => kids b y (BUp_exact up _ _ pos) ey)
+  | _ => trivial
+
+theorem sem_effLoK {lvl r P} (n : Nat) (sem : EffSem (EffTyUpto lvl) lvl r P) :
+    P → EffLoK (BLo n) (BUp n) r := (eff_bridge n sem).2
+
+-- StepHyp can learn a typing from an individual computation, including
+-- either side of a successful and_then, without assuming it returned true.
+theorem BUp_of_effUpK {n T v r} (e : EvalsTo T v r) (h : EffUpK (BLo n) (BUp n) r) :
+    BUp (n+1) T v := by
+  refine ⟨⟨_, e, h⟩, ?_⟩
+  rintro lvl P ⟨_, sem⟩
+  exact (eff_bridge n (sem v r e)).1 h
+
+theorem exactIn_effLoK (n : Nat) {T v} (h : ExactIn T v) :
+    ∃ r, EvalsTo T v r ∧ EffLoK (BLo n) (BUp n) r := by
+  obtain ⟨lvl, P, ⟨ht, hs⟩, p⟩ := h
+  obtain ⟨r, e⟩ := ht v p
+  exact ⟨r, e, sem_effLoK n (hs v r e) p⟩
+
+theorem BLo_effLoK {n T v} (h : BLo (n+1) T v) :
+    ∃ r, EvalsTo T v r ∧ EffLoK (BLo n) (BUp n) r :=
+  h.elim id (exactIn_effLoK n)
+
+theorem BLo_BUp (n) : ∀ T v, BLo n T v → BUp n T v := by
   induction n with
-  | zero =>
-    intro T v h
-    exact exactIn_exactOut h
+  | zero => exact fun _ _ => exactIn_out
   | succ n ih =>
     intro T v h
-    rw [BLo_succ] at h
-    rcases h with hlo | hex
-    · rw [BUp_succ]
-      refine ⟨LoK_UpK ih _ _ hlo, fun k P hT => ?_⟩
-      exact (bridge (n + 1) hT v).1 (BLo_of_LoK hlo)
-    · obtain ⟨k, P, hT, hv⟩ := hex
-      exact (bridge (n + 1) hT v).2 hv
+    obtain ⟨r, e, ok⟩ := BLo_effLoK h
+    exact BUp_of_effUpK e (effLo_up ih ok)
 
-/-- Constructive non-stem lemma: if `EvalsTo P v tTrue`, then `P` cannot be a stem. -/
-theorem evalsTo_true_not_stem {P v : Tree} (h : EvalsTo P v tTrue) : ∀ c, P ≠ Tree.stem c := by
-  intro c e
-  subst e
-  have hstem : EvalsTo (Tree.stem c) v (Tree.fork c v) := by
-    unfold EvalsTo mStart
-    rw [reaches_iff_step]
-    exact ⟨0, rfl⟩
-  have eq := evalsTo_det h hstem
-  exact Tree.noConfusion eq
+theorem bridge (n) : Brackets (BLo n) (BUp n) := by
+  intro lvl T P ty v
+  exact ⟨fun h => BUp_exact (BLo_BUp n T v h) _ _ ty,
+    fun h => BLo_BUp n T v (BLo_of_exact ⟨_, _, ty, h⟩)⟩
 
-/-- Any `BLo (n+1) (tUniv lvl) T` gives a `TySem lvl T P` witness. -/
-theorem BLo_univ_inv {n lvl : Nat} {T : Tree} (h : BLo (n + 1) (tUniv lvl) T) :
-    ∃ P, TySem lvl T P := by
-  rw [BLo_succ, tyKind_univ] at h
-  rcases h with hlo | hex
-  · exact hlo
-  · exact (isTyUpto_lt (Nat.lt_succ_self lvl)).1
-      (exactIn_to_P (TySemLevel.univ lvl (Nat.lt_succ_self lvl)) hex)
+theorem BUp_of_success {lvl T v r P} (e : EvalsTo T v r)
+    (sem : EffSem (EffTyUpto lvl) lvl r P) (p : P) (n : Nat) : BUp n T v :=
+  BUp_le (Nat.le_succ n) _ _ (BLo_BUp (n+1) _ _ (.inl ⟨_, e, sem_effLoK n sem p⟩))
 
-theorem BUp_univ_inv {n lvl : Nat} {T : Tree} (h : BUp (n + 1) (tUniv lvl) T) :
-    ∃ P, TySem lvl T P := by
-  have h1 := BUp_upK h
-  rw [tyKind_univ] at h1
-  exact h1
-
-/-- Constructive `TySem` witness for `tSigma` from `PA` and pointwise `∃ Q, TySem lvl B Q`. -/
-theorem tySem_sigma_of_pointwise {lvl : Nat} {A fam : Tree} {PA : Tree → Prop}
-    (hA : TySem lvl A PA)
-    (htot : ∀ a, PA a → ∃ B, EvalsTo fam a B)
-    (hB : ∀ a B, PA a → EvalsTo fam a B → ∃ Q, TySem lvl B Q) :
-    ∃ P, TySem lvl (tSigma A fam) P := by
-  let PB : Tree → Tree → Prop := fun a y => ∀ B, EvalsTo fam a B → ExactIn B y
-  refine ⟨_, TySemLevel.sigma A fam PA PB hA htot (fun a B ha hf => ?_)⟩
-  obtain ⟨Q, hQ⟩ := hB a B ha hf
-  refine TySemLevel.ext B Q (PB a) hQ (fun y => ⟨fun hqy B' hf' => ?_, fun hp => exactIn_to_P hQ (hp B hf)⟩)
-  have e : B = B' := evalsTo_det hf hf'
-  subst e
-  exact ⟨lvl, Q, hQ, hqy⟩
-
-/-- Constructive `TySem` witness for `tPi` from `PA` and pointwise `∃ Q, TySem lvl B Q`. -/
-theorem tySem_pi_of_pointwise {lvl : Nat} {A fam : Tree} {PA : Tree → Prop}
-    (hA : TySem lvl A PA)
-    (htot : ∀ a, PA a → ∃ B, EvalsTo fam a B)
-    (hB : ∀ a B, PA a → EvalsTo fam a B → ∃ Q, TySem lvl B Q) :
-    ∃ P, TySem lvl (tPi A fam) P := by
-  let PB : Tree → Tree → Prop := fun a y => ∀ B, EvalsTo fam a B → ExactIn B y
-  refine ⟨_, TySemLevel.pi A fam PA PB hA htot (fun a B ha hf => ?_)⟩
-  obtain ⟨Q, hQ⟩ := hB a B ha hf
-  refine TySemLevel.ext B Q (PB a) hQ (fun y => ⟨fun hqy B' hf' => ?_, fun hp => exactIn_to_P hQ (hp B hf)⟩)
-  have e : B = B' := evalsTo_det hf hf'
-  subst e
-  exact ⟨lvl, Q, hQ, hqy⟩
-
-/-- Constructive `TySem` witness for `tW` from `PA` and pointwise `∃ Q, TySem lvl B Q`. -/
-theorem tySem_w_of_pointwise {lvl : Nat} {A fam : Tree} {PA : Tree → Prop}
-    (hA : TySem lvl A PA)
-    (htot : ∀ a, PA a → ∃ B, EvalsTo fam a B)
-    (hB : ∀ a B, PA a → EvalsTo fam a B → ∃ Q, TySem lvl B Q) :
-    ∃ P, TySem lvl (tW A fam) P := by
-  let PB : Tree → Tree → Prop := fun a y => ∀ B, EvalsTo fam a B → ExactIn B y
-  refine ⟨_, TySemLevel.w A fam PA PB hA htot (fun a B ha hf => ?_)⟩
-  obtain ⟨Q, hQ⟩ := hB a B ha hf
-  refine TySemLevel.ext B Q (PB a) hQ (fun y => ⟨fun hqy B' hf' => ?_, fun hp => exactIn_to_P hQ (hp B hf)⟩)
-  have e : B = B' := evalsTo_det hf hf'
-  subst e
-  exact ⟨lvl, Q, hQ, hqy⟩
-
-/-- Inversion: `TySem lvl (tW A fam) P` exposes `PA`, `PB` with `P ↔ WSem PA PB`. -/
-theorem tySem_w_inv {lvl : Nat} {A fam : Tree} {P : Tree → Prop}
-    (h : TySem lvl (tW A fam) P) :
-    ∃ PA PB, TySem lvl A PA ∧
-      (∀ a, PA a → ∃ B, EvalsTo fam a B) ∧
-      (∀ a B, PA a → EvalsTo fam a B → TySem lvl B (PB a)) ∧
-      (∀ v, P v ↔ WSem PA PB v) := by
-  generalize he : tW A fam = T at h
-  induction h with
-  | ext _ _ _ _ hiff ih =>
-    obtain ⟨PA, PB, hA, htot, hB, hp⟩ := ih he
-    exact ⟨PA, PB, hA, htot, hB, fun v => (hiff v).symm.trans (hp v)⟩
-  | pred _ hp => exact absurd he.symm (hp.2.2.2.2 (Tree.fork A fam))
-  | eq _ _ => exact absurd he (wait_fork_ne t_Eq_h_ne_t_W_h.symm)
-  | sigma _ _ _ _ _ _ _ _ _ => exact absurd he (wait_fork_ne t_Sigma_h_ne_t_W_h.symm)
-  | pi _ _ _ _ _ _ _ _ _ => exact absurd he (wait_fork_ne t_Pi_h_ne_t_W_h.symm)
-  | univ _ _ => exact absurd he (wait_fork_ne t_Univ_h_ne_t_W_h.symm)
-  | w A' fam' PA PB hA htot hB _ _ =>
-    unfold tW at he
-    cases he
-    exact ⟨PA, PB, hA, htot, hB, fun _ => Iff.rfl⟩
-
-theorem WSem_to_WLo {lvl n : Nat} {A F : Tree} {PA : Tree → Prop} {PB : Tree → Tree → Prop}
-    (hA : TySem lvl A PA)
-    (htot : ∀ a, PA a → ∃ B, EvalsTo F a B)
-    (hB : ∀ a B, PA a → EvalsTo F a B → TySem lvl B (PB a)) :
-    ∀ {v}, WSem PA PB v → WLo (BLo n) (BUp n) A F v := by
-  intro v hw
-  induction hw with
-  | sup v1 v2 h1 hftot _ ih =>
-    obtain ⟨B, he⟩ := htot v1 h1
-    exact WLo.sup v1 v2 B (BLo_of_exact ⟨lvl, PA, hA, h1⟩) he
-      (fun b hb => hftot b (BUp_exact hb lvl (PB v1) (hB v1 B h1 he)))
-      (fun b y hb hy => ih b y (BUp_exact hb lvl (PB v1) (hB v1 B h1 he)) hy)
-
-theorem BLo_w_to_WLo {n : Nat} {A F v : Tree} (h : BLo n (tW A F) v) :
-    WLo (BLo n) (BUp n) A F v := by
-  cases n with
-  | zero =>
-    obtain ⟨k, P, hTy, hv⟩ := h
-    obtain ⟨PA, PB, hA, htot, hB, hiff⟩ := tySem_w_inv hTy
-    exact WSem_to_WLo hA htot hB ((hiff v).1 hv)
-  | succ n =>
-    rw [BLo_succ, tyKind_w] at h
-    rcases h with hlo | ⟨k, P, hTy, hv⟩
-    · exact WLo_mono (B_step n).1 (B_step n).2 hlo
-    · obtain ⟨PA, PB, hA, htot, hB, hiff⟩ := tySem_w_inv hTy
-      exact WSem_to_WLo hA htot hB ((hiff v).1 hv)
-
-theorem WUp_to_WSem {lvl n : Nat} {A F : Tree} {PA : Tree → Prop} {PB : Tree → Tree → Prop}
-    (hA : TySem lvl A PA)
-    (htot : ∀ a, PA a → ∃ B, EvalsTo F a B)
-    (hB : ∀ a B, PA a → EvalsTo F a B → TySem lvl B (PB a)) :
-    ∀ {v}, WUp (BLo n) (BUp n) A F v → WSem PA PB v := by
-  intro v hw
-  induction hw with
-  | sup v1 v2 h1 hftot _ ih =>
-    have h1' : PA v1 := BUp_exact h1 lvl PA hA
-    obtain ⟨B, he⟩ := htot v1 h1'
-    exact WSem.sup v1 v2 h1'
-      (fun b hb => hftot B he b (BLo_of_exact ⟨lvl, PB v1, hB v1 B h1' he, hb⟩))
-      (fun b y hb hy => ih B he b y (BLo_of_exact ⟨lvl, PB v1, hB v1 B h1' he, hb⟩) hy)
-
-theorem WUp_to_BUp_w {n : Nat} {A F v : Tree} (h : WUp (BLo n) (BUp n) A F v) :
-    BUp n (tW A F) v := by
-  have hex : ExactOut (tW A F) v := by
-    intro k P hTy
-    obtain ⟨PA, PB, hA, htot, hB, hiff⟩ := tySem_w_inv hTy
-    exact (hiff v).2 (WUp_to_WSem hA htot hB h)
-  cases n with
-  | zero => exact hex
-  | succ n =>
-    rw [BUp_succ, tyKind_w]
-    exact ⟨WUp_mono (B_step n).1 (B_step n).2 h, hex⟩
-
-/-- Inversion: `tUniv k` has NO `TySem k` proof (blocks Girard's paradox `Type_k : Type_k`). -/
-theorem tySem_univ_lt : ∀ {lvl j : Nat} {P : Tree → Prop},
-    TySem lvl (tUniv j) P → j < lvl := by
-  intro lvl j P h
-  generalize he : tUniv j = T at h
-  induction h with
-  | ext _ _ _ _ _ ih => exact ih he
-  | pred _ hp => exact absurd he.symm (hp.2.2.2.1 (natToTree j))
-  | eq _ _ => exact absurd he (wait_fork_ne t_Eq_h_ne_t_Univ_h.symm)
-  | sigma _ _ _ _ _ _ _ _ _ => exact absurd he (wait_fork_ne t_Sigma_h_ne_t_Univ_h.symm)
-  | pi _ _ _ _ _ _ _ _ _ => exact absurd he (wait_fork_ne t_Pi_h_ne_t_Univ_h.symm)
-  | w _ _ _ _ _ _ _ _ _ => exact absurd he (wait_fork_ne t_Univ_h_ne_t_W_h)
-  | univ j' hj' =>
-    unfold tUniv at he
-    injection he with _ hR
-    injection hR with _ h2
-    have ej := natToTree_inj h2
-    subst ej
-    exact hj'
+end Effects
 
 end DispCore

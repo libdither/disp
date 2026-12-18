@@ -63,3 +63,19 @@ Arguments evals_triage_stem {l s b c r} & _.
 Arguments evals_triage_fork {l s b u v w r} & _ _.
 Arguments evals_sel_app {c a b x ra rb} & _ _.
 Arguments evals_triT {l s b x sf bf1 bf} & _ _ _.
+
+Lemma payloadInd (P : Tree -> Prop)
+    (leaf : P TLeaf) (stem : forall x, P x -> P (TStem x))
+    (fork : forall l r, P l -> P r ->
+      P (triT TLeaf (fun x => x) (fun x _ => x) r) ->
+      P (triT TLeaf (fun x => x) (fun _ y => y) r) -> P (TFork l r)) :
+    forall x, P x.
+Proof.
+  assert (all : forall t, P t /\ P (triT TLeaf (fun x => x) (fun x _ => x) t) /\
+                        P (triT TLeaf (fun x => x) (fun _ y => y) t)).
+  { induction t as [|c [hc _]|l [hl _] r [hr [hu hw]]].
+    - exact (conj leaf (conj leaf leaf)).
+    - exact (conj (stem c hc) (conj hc hc)).
+    - exact (conj (fork l r hl hr hu hw) (conj hl hr)). }
+  exact (fun x => proj1 (all x)).
+Qed.

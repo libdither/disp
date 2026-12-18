@@ -132,7 +132,10 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
   for m in Tree KernelTree Lift KernelLift Spec Sem Store Model Recursors Sound Proofs ExtTree ExtLift ExtSpec; do
     "$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/$m.v"
   done
-  ROCQ_OUT="$("$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/ExtProofs.v" 2>&1)"
+  ROCQ_OUT="$("$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/ExtProofs.v" 2>&1)" || {
+    printf '%s\n' "$ROCQ_OUT" >&2
+    exit 1
+  }
   printf '%s\n' "$ROCQ_OUT"
   rm -rf "$TMP_ROCQ"
   trap - EXIT

@@ -1,10 +1,13 @@
 // Unified small-step tree-calculus machine (`Machine`, `MFrame`).
 // `use raw "machine.disp"` loads the bootstrap machine (zero kernel dependency);
-// `use "machine.disp"` checks the exact same definitions against `MFrame` / `Machine`
-// (inline `(e : T)` cuts erase under `use raw` and compile to `as(T, e)` when checked).
+// `use "machine.disp"` checks the exact same definitions against `MFrame` / `Machine`.
+// Inline annotations erase in both modes. Checked loads also collect closed proof hints.
 // lint-allow-file(no-tree-type)
 open use "surface.disp"
 open use "option.disp"
+
+// Delivery splits the stack, the frame payload, and both possible constant functions.
+let elab_settings := cons(pair("seed_depth", 7), elab_settings)
 
 raw open use raw "prelude.disp"
 raw open use raw "list.disp"

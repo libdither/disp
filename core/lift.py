@@ -119,7 +119,7 @@ class Evaluator:
             return known
         if v.tag == "fn":
             stage, args = v.args
-        elif handler and v.closed and v.key in self.registry:
+        elif v.closed and v.key in self.registry:
             d, args = self.registry[v.key]
             stage = d.stages[len(args)]
         else:
@@ -164,9 +164,9 @@ class Evaluator:
             return function(stage, (x, go)), (ev.proofs[0], x, go, go.proofs[0])
         if self.subtrees and f.tag == "fn" and f.args[0] is self.prefix.next:
             if x.key not in self.subtrees:
-                raise ValueError("stateful recursion requires a strict subtree")
+                raise ValueError(f"{self.recursive.name}: {x.key} is not a strict subtree")
             stage = self.subtrees[x.key]
-            return function(stage, f.args[1]), (f"h2_{x.args[0]}", *f.args[1])
+            return function(stage, f.args[1]), (stage.name.replace("m_", "h2_", 1), *f.args[1])
         if f.tag == "fn" and f.args[0].next:
             return self.advance(*f.args, x)
         if f.closed:
@@ -174,7 +174,7 @@ class Evaluator:
                 if not top:
                     if self.prefix and (self.recursive.varying or x.key == var(self.recursive.params[0]).key):
                         return self.advance(self.prefix, (), x)
-                    raise ValueError("recursive call without an induction hypothesis")
+                    raise ValueError(f"{self.recursive.name}: recursive call on {x.key} without an induction hypothesis")
             elif f.key in self.registry:
                 d, args = self.registry[f.key]
                 if not constant(f) and (not d.ctor or not constructor(x)):
@@ -235,9 +235,9 @@ def selection(*args):
 
 RESERVED = set("fun at end in fix as do return match with open from then else if let Type Prop Set next".split())
 INLINE = set("""test triage select cond_t cond_f cond pair and or not wait omega fix succ cons
-                v_conc v_sym v_call Ops_mk_req eff_pure eff_op eff_val eff_op_val eff_op_k perform
-                Eq Sigma Pi Universe W Pair Fn Any Empty sup""".split())
-SKIP = set("tree_rec_h w_rec_h seal b_as_apply sigma_then_k Sigma_h Bool Ty.v_fn eff_bind peel eff_map_op handle_prism".split())
+                v_conc v_sym eff_op eff_val eff_op_val eff_op_k perform
+                Fn Any Empty sup""".split())
+SKIP = set("tree_rec_h w_rec_h seal sigma_body and_call eff_bind peel eff_map_op".split())
 CTORS = set("is_leaf is_stem is_fork pair_fst pair_snd".split())
 
 
@@ -265,16 +265,16 @@ class Definition:
 
 
 def definitions(export):
-    rec_arg = {"eff_engine": 1, "check_module_go": 1, "mod_walk": 1}
-    explicit = {"tree_eq": (["a", "b"], 0), "stack_caps": (["row"], 0), "stack_of_row": (["row"], None)}
+    rec_arg = {"eff_engine": 1, "branch_exposes": 1, "cert_walk": 1, "v_wf": 1}
+    explicit = {"Sigma": (["A", "fam"], None), "tree_eq": (["a", "b"], 0), "and_then": (["m"], None), "Data": (["P"], None)}
     for key in "proj_pure proj_pi proj_univ proj_ind proj_w proj_tree_rec proj_w_rec".split():
         explicit[key] = (["op"], None)
-    handlers = "h_fail H_PURE H_BASE H_IND H_FULL H_DATA H_ELIM H_HYBRID".split()
+    handlers = "H_FULL H_ELIM".split()
     excluded = INLINE | SKIP
     if export.ext:
-        handlers += ["h_ext_core", *(k for k in export.defs if k.startswith("H_"))]
-        excluded |= set("""ext_ty SubUniv SubMahlo SetUniv GrothUniv ext_pf ext_pf0 ext_pf1 ext_pf2
-                           ext_op_close_pf h_fail handle_ext check_power""".split())
+        handlers.extend(k for k in export.defs if k.startswith("H_"))
+        excluded |= set("""SubUniv SubMahlo SetUniv GrothUniv ext_pf ext_pf0 ext_pf1 ext_pf2
+                           ext_op_close_pf check_power""".split())
     for key in handlers:
         explicit[key] = (["go", "frame"], None)
     for k, spec in export.methods.items():
@@ -321,6 +321,10 @@ def arguments(d, count, lemma=False):
     return args
 
 
+def payload(sub):
+    return f"(pair_{sub}_m xr)" if sub in ("fst", "snd") else sub
+
+
 def local(d, j, sub):
     return ("m" if j == len(d.params) else f"c{j}") + "_" + sub
 
@@ -341,21 +345,30 @@ def cases(ev, d, base):
     for tag, subs, pattern in [("leaf", [], LEAF), ("stem", ["xs"], construct(var("xs"))),
                                ("fork", ["xl", "xr"], construct(var("xl"), var("xr")))]:
         ev.reset(d, d.stages[0] if r else None)
-        for sub in subs:
+        # A tagged pair stores its fields one level below the fork's right child.
+        fields = {}
+        if tag == "fork":
+            for side in ("fst", "snd"):
+                fields[side] = function(Stage("pair_" + side + "_m"), (var("xr"),))
+        for sub in [*subs, *fields]:
+            child = fields.get(sub, var(sub))
             stage = None
             for j in range(n, r, -1):
                 head = (d.stages[j].name, *prefix, sub)
                 stage = Stage(local(d, j, sub), f"h{j+1}_{sub}", stage, global_args=head, varying=d.varying)
             if d.varying:
-                ev.subtrees[var(sub).key] = stage
+                ev.subtrees[child.key] = stage
             else:
-                ev.hypotheses[base_key, var(sub).key] = (function(stage, ()), f"h{r+1}_{sub}")
+                ev.hypotheses[base_key, child.key] = (function(stage, ()), f"h{r+1}_{sub}")
         cur = base
         stages = []
         for x in [pattern, *map(var, d.params[r+1:])]:
             ev.memo.clear()
             cur, proof = ev.reduce(cur, x, True)
             stages.append((cur, proof))
+        used = " ".join(v.key for v, _ in stages)
+        if any(local(d, j, side) in used for side in fields for j in range(r+1, n+1)):
+            subs.extend(fields)
         result.append((tag, subs, pattern, stages))
     return result
 
@@ -403,9 +416,29 @@ class Printer:
             return obj.args[0]
         if obj.tag == "fn":
             stage, args = obj.args
-            if global_names and stage.varying:
-                fn, _, sub = stage.global_args
-                return app(fn, self.render(args[0], True), sub)
+            if global_names and stage.global_args:
+                fn, *fixed, sub = stage.global_args
+                actual = [self.render(a, True) for a in args]
+                def invoke(node):
+                    if stage.varying:
+                        return app(fn, actual[0], node)
+                    return app(fn, *fixed, node, *actual)
+                if sub in ("fst", "snd"):
+                    leaf, stem, fork = self.ctors
+                    slot = "pl" if sub == "fst" else "pr"
+                    end = "" if self.lean else " end"
+                    sep = ";" if self.lean else " in"
+                    # Evaluate a recursive accumulator before splitting xr. Inside
+                    # the match Lean specializes xr, hiding the original subtree.
+                    bindings = ""
+                    for i, arg in enumerate(actual):
+                        if f"({fn} " in arg:
+                            actual[i] = f"acc{i}"
+                            bindings += f"let {actual[i]} := {arg}{sep}\n      "
+                    return (f"({bindings}let base := {invoke('xr')}{sep}\n"
+                            f"      match xr with | {leaf} => base | {stem} pc => {invoke('pc')} "
+                            f"| {fork} pl pr => {invoke(slot)}{end})")
+                return invoke(sub)
             head = stage.global_args if global_names and stage.global_args else (stage.name,)
             return app(*head, *(self.render(a, global_names) for a in args))
         if obj.closed:
@@ -464,6 +497,7 @@ class Printer:
         base = app(d.stages[r].name, *arguments(d, r))
         hypotheses = []
         for sub in subs:
+            arg = payload(sub)
             for j in range(r+1, n+1):
                 ty = self.arrow.join(["Tree"] * (2 if d.varying else j-r))
                 hypotheses.append(f"({local(d, j, sub)} : {ty})")
@@ -471,7 +505,7 @@ class Printer:
             for j in range(r+1, n+1):
                 qs = d.params[:r] if d.varying else d.params[r+1:j]
                 cur = app(local(d, j, sub), *qs)
-                stmt = self.quantified(qs, f"EvalsTo {prev} {sub if d.varying or not qs else qs[-1]} {cur}")
+                stmt = self.quantified(qs, f"EvalsTo {prev} {arg if d.varying or not qs else qs[-1]} {cur}")
                 hypotheses.append(f"(h{j}_{sub} : {stmt})")
                 prev = cur
         prev = base
@@ -483,7 +517,7 @@ class Printer:
             goals.append("(" + self.quantified(qs, f"EvalsTo {prev} {arg} {cur}") + ")")
             proofs.append(self.render(Lambda(" ".join(qs), p) if qs else p))
             prev = cur
-        params = spaced(self.binders(d, r, True), bind(subs), *hypotheses)
+        params = spaced(self.binders(d, r, True), bind(subs[:2]), *hypotheses)
         stmt = f"{d.name}_case_{tag} {params} :\n    {self.conj.join(goals)}"
         if self.lean:
             proof = proofs[0] if len(proofs) == 1 else "⟨" + ", ".join(proofs) + "⟩"
@@ -545,8 +579,9 @@ class Printer:
 
         def invoke(branch, *hypotheses):
             tag, subs, _, _ = branch
-            args = [*lemma_prefix, *subs]
+            args = [*lemma_prefix, *subs[:2]]
             for sub, ih in zip(subs, hypotheses):
+                sub = payload(sub)
                 if d.varying:
                     args.append(f"(fun s => {d.stages[-1].name} s {sub})")
                 else:
@@ -565,18 +600,23 @@ class Printer:
             prev = cur
         label = f"{d.name}_lift"
         conclusion = f"{label} {binders} : {self.fa} {rv} : Tree,\n    {self.conj.join(full)}"
-        calls = [invoke(branches[0]), invoke(branches[1], "ih"), invoke(branches[2], "ihl", "ihr")]
+        nested = len(branches[2][1]) > 2
+        calls = [invoke(branches[0]), invoke(branches[1], "ih"), invoke(branches[2], "ihl", "ihr", "ihf", "ihs")]
+        extra = " ihf ihs" if nested else ""
         if self.lean:
             generalize = f" generalizing {prefix[0]}" if d.varying else ""
-            self.lines.extend([f"theorem {conclusion} := by", f"  intro {rv}", f"  induction {rv}{generalize} with",
+            using = " using payloadInd" if nested else ""
+            finish = f"have result := {calls[2]}; cases xr <;> exact result" if nested else f"exact {calls[2]}"
+            self.lines.extend([f"theorem {conclusion} := by", f"  intro {rv}", f"  induction {rv}{using}{generalize} with",
                                f"  | leaf => exact {calls[0]}", f"  | stem xs ih => exact {calls[1]}",
-                               f"  | fork xl xr ihl ihr => exact {calls[2]}"])
+                               f"  | fork xl xr ihl ihr{extra} => {finish}"])
         else:
-            step = f"induction {rv} as [| xs ih | xl ihl xr ihr]"
+            step = (f"induction {rv} as [| xs ih | xl xr ihl ihr ihf ihs] using payloadInd" if nested
+                    else f"induction {rv} as [| xs ih | xl ihl xr ihr]")
             if d.varying:
                 step = f"intro {rv}. revert {prefix[0]}. {step}; intro {prefix[0]}"
             self.lines.extend([f"Lemma {conclusion}.", "Proof.", f"  {step}.",
-                               *(f"  - exact {call}." for call in calls), "Qed."])
+                               *(f"  - pose proof {call} as result. destruct xr; exact result." if nested and i == 2 else f"  - exact {call}." for i, call in enumerate(calls)), "Qed."])
         self.lines.append("")
         projections = parts(app(label, *lemma_prefix, rv))
         for j, (stmt, proj) in enumerate(zip(statements, projections), r+1):
@@ -617,8 +657,12 @@ def generate(export):
     ev = Evaluator()
     numerals = dict(re.findall(r"^[ \t]*(?:raw\s+)?(?:let\s+)?([A-Z][A-Z0-9_]*)(?:\s*:[^:=\n]+)?\s*:=\s*(\d+)\b",
                                export.source, re.M))
+    method_names = {key.replace(".", "_"): key for key in export.methods}
     for d, imported in definitions(export):
-        if d.value.key in ev.registry:
+        prior = ev.registry.get(d.value.key)
+        # A named entry point may itself be a fold with its initial state supplied.
+        # Keep its evaluation lemma even when the closure is already recognized.
+        if prior and not (prior[0].varying and prior[1]):
             continue
         if not imported:
             ev.reset(d)
@@ -636,8 +680,13 @@ def generate(export):
                     printer.recursive_models(d, branches)
                     printer.induction(d, branches)
         ev.registry[d.value.key] = (d, ())
+        if d.varying:
+            closure, _ = Evaluator().apply(d.value, LEAF)
+            ev.registry.setdefault(closure.key, (d, (LEAF,)))
         if d.rec == 0 and len(d.params) >= 2 and not d.callbacks and not d.handler:
-            for match in re.findall(r"\b" + re.escape(d.name) + r"\((\d+|[A-Z][A-Z0-9_]*),", export.source):
+            # Closure specialization must use the source spelling of a method.
+            source_name = method_names.get(d.name, d.name)
+            for match in re.findall(r"\b" + re.escape(source_name) + r"\((\d+|[A-Z][A-Z0-9_]*),", export.source):
                 n = match if match.isdigit() else numerals.get(match)
                 if n is not None:
                     arg = numeral(int(n))

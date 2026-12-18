@@ -7,6 +7,9 @@ open use "std.disp"
 open use "verdict.disp"
 open use "machine.disp"
 
+// Mapping an item opens the state pair, the step, the emission and the poll.
+let elab_settings := cons(pair("seed_depth", 9), elab_settings)
+
 raw open use raw "prelude.disp"
 raw open use raw "list.disp"
 raw open use raw "enum.disp"

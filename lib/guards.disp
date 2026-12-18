@@ -1,8 +1,8 @@
 // ============================================================================
 // Verified Optimization & Rewrite Guards (`lib/guards.disp`)
 // ============================================================================
-// `.opt.disp`-style safe replacement guards backed directly by `core/kernel.disp`'s
-// `b_check` (proved sound externally in Lean 4 & Rocq 9).
+// `lib/theories/auto.disp` supplies b_check and proof search.
+// `core/kernel.disp` replays the proofs with check_cert and check_eff.
 raw open use raw "surface.disp"
 raw open use raw "frontend/rows.disp"
 
@@ -15,12 +15,14 @@ raw let rec guard_prepend := {xs, ys} =>
 
 // Standalone proposals predate frontend settings. An unconfigured module uses Pure.
 raw let guard_row := {req} =>
-	if (not(has_field("settings", req.fst))) { t(ROW_FULL) }
-	else if let Stem(es) = field(req, "settings") { configured_row(es) }
-	else { t(ROW_PURE) }
+	if let Stem(settings) = lookup_field(req, "settings") {
+		if let Stem(es) = settings { configured_row(es) } else { t(ROW_PURE) }
+	}
+	else if (row_has(req.fst, "settings")) { t }
+	else { t(ROW_FULL) }
 
 /// Relation-generic verified rewrite guard: `checks(old, cand, pf)` is a list of
-/// `(name, (Type, val))` obligations verified by `check_mod`, and `wrap(cand)`
+/// `(name, (Type, val))` obligations verified by `check_cert`, and `wrap(cand)`
 /// is the value bound on approval. Rebind with `{ new := fast; proof := pf }`.
 raw let guarded_checks := {checks, wrap, fn_type} => {old, req} =>
 	if (is_stem(field(req, "guard"))) { Err("guard proposal refused") }
@@ -30,19 +32,19 @@ raw let guarded_checks := {checks, wrap, fn_type} => {old, req} =>
 	}
 	else if (is_stem(field(req, "value"))) {
 		let u := stem_child(field(req, "value"))
-		if (is_fork(u) && has_field("new", u.fst) && has_field("proof", u.fst)) {
+		if (is_stem(lookup_field(u, "new")) && is_stem(lookup_field(u, "proof"))) {
 			let cand := field(u, "new")
 			let pf := field(u, "proof")
 			let d := field_or(u, "depth", CHECK_DEPTH)
 			let fl := field_or(u, "fuel", CHECK_FUEL)
 			let (edges, locals) := field_or(req, "context", pair(nil, nil))
-			let known := if (is_nil(edges) && is_stem(fn_type)) {
+			let known := if (is_stem(fn_type)) {
 				let T := stem_child(fn_type)
-				[pair("old", pair(T, stem_child(old))), pair("new", pair(T, cand))]
+				guard_prepend(locals, [pair("old", pair(T, stem_child(old))), pair("new", pair(T, cand))])
 			} else { locals }
 			let obligations := guard_prepend(known, checks(stem_child(old), cand, pf))
 			if let Stem(row) = guard_row(req) {
-				if (b_check_imports_row(row, d, fl, edges, obligations)) { Ok(Bind(wrap(cand))) }
+				if (b_check_imports_row(row, d, fl, narrow_edges_for_row(row, edges), obligations)) { Ok(Bind(wrap(cand))) }
 				else { Err("proof rejected by core/kernel.disp") }
 			} else { Err("missing or unrecognized checker row") }
 		}
@@ -59,8 +61,10 @@ raw rel_guard := {rel} =>
 	checked_guard({old, cand, pf} => [pair("rewrite", pair(rel(old, cand), pf))], {cand} => cand)
 
 raw equiv_guard := rel_guard({old, new} => Eq(new, old))
-raw fn_equiv_guard := {A} => fn_guard(A -> Tree, {old, new} => {x : A} -> Eq(new(x), old(x)))
-raw fn2_equiv_guard := {A, B} => fn_guard(A -> B -> Tree, {old, new} => {x : A} -> {y : B} -> Eq(new(x, y), old(x, y)))
+raw typed_fn_equiv_guard := {A, B} => fn_guard(A -> B, {old, new} => {x : A} -> Eq(new(x), old(x)))
+raw fn_equiv_guard := {A} => typed_fn_equiv_guard(A, Tree)
+raw typed_fn2_equiv_guard := {A, B, C} => fn_guard(A -> B -> C, {old, new} => {x : A} -> {y : B} -> Eq(new(x, y), old(x, y)))
+raw fn2_equiv_guard := {A, B} => typed_fn2_equiv_guard(A, B, Tree)
 raw fn3_equiv_guard := {A, B, C} => fn_guard(A -> B -> C -> Tree, {old, new} => {x : A} -> {y : B} -> {z : C} -> Eq(new(x, y, z), old(x, y, z)))
 
 raw path_guard := {T} => fn_guard(T, {old, new} => Path(T, old, new))

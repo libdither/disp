@@ -39,8 +39,8 @@ pf_dbl_tac := peel_tactics({
 	m <- by_nat(n, succ(n))
 	if (is_stem(m)) {
 		let r := stem_child(m)
-		_ <- ind_app(v_conc(dbl_t), v_sym(r), 64, p_check(32))
-		p_check(256)
+		with_premise(ind_app(v_conc(dbl_t), v_sym(r), 64), p_check(32), {_} =>
+			p_check(256))
 	}
 	else { p_check(128) }
 })
@@ -55,8 +55,35 @@ test b_check_module(4, 2048, [
 	pair("precise", pair(Fn(Nat, Nat), copy_nat)),
 	pair("general", pair(Fn(Nat, Any), copy_nat)),
 	pair("infer", pair(Fn(Nat, Nat), {n} => succ(copy_nat(n)))),
-	pair("select", pair(Fn(Nat, Nat), {n} => succ(b_as(Fn(Nat, Nat), copy_nat)(n))))
+	pair("select", pair(Fn(Nat, Nat), {n} => succ(copy_nat(n))))
 ]) = true
+
+// The same projection reads a record and an observer's result at different types.
+let observe := Fn(Tree, Pair(Bool, Bool))
+let same := Sigma(observe, {f} => Sigma(Tree, {x} => Sigma(Tree, {y} => Eq(f(x).fst, f(y).fst))))
+test b_check_module(5, 2048, [
+	("observe", Fn(same, observe), {r} => r.fst),
+	("after", Fn(same, Tree), {r} => r.snd.snd.fst)
+]) = true
+
+// Checking the first field establishes the signature used by the next field and its type.
+let map_nat := Fn(Nat, Nat)
+let wrapped := {n} => succ(copy_nat(n))
+test b_check(4, 2048, Pair(map_nat, map_nat), pair(copy_nat, wrapped)) = true
+test b_check(4, 2048, Pair(map_nat, Fn(Nat, Bool)), pair(copy_nat, wrapped)) = false
+let dep_sig := Sigma(map_nat, {f} => Pi(Nat, {n} => Eq(f(n), f(n))))
+test b_check(4, 2048, dep_sig, pair(copy_nat, {_n} => t)) = true
+
+// A typed helper is available only after its certificate passes replay.
+let hint := ((t("CutHint"), "helper"), map_nat, copy_nat)
+let hint_proofs := auto_cert_module(4, 2048, [hint])
+let source := pack_cert(ROW_IND, [], [hint], hint_proofs.fst).fst
+let calls_helper := [("wrapper", map_nat, wrapped)]
+test b_check_imports(4, 2048, [source], calls_helper) = true
+test b_check_imports_row(ROW_BASE, 4, 2048, [source], calls_helper) = false
+let bogus := ((t("CutHint"), "helper"), Fn(Nat, Empty), copy_nat)
+let invalid := pack_cert(ROW_IND, [], [bogus], hint_proofs.fst).fst
+test b_check_imports(4, 2048, [invalid], [("absurd", Fn(Nat, Empty), {n} => copy_nat(n))]) = false
 
 test b_check(4, 2048, Nat, 3) = true
 test b_check(4, 2048, Eq(2, 2), t) = true
@@ -70,11 +97,14 @@ test b_check(4, 2048, Type_1, Type_0) = true
 test b_check(4, 2048, Type_0, Fn(Nat, Nat)) = true
 
 rec add_a_raw := {a, b} => if (is_zero(a)) { b } else { succ(add_a_raw(nat_pred(a), b)) }
-add_a := b_as(Fn(Nat, Fn(Nat, Nat)), add_a_raw)
+add_a := add_a_raw
 test b_check(4, 4096, Fn(Nat, Fn(Nat, Nat)), add_a_raw) = true
 
 rec add_zero_r_a := {n} => if (is_zero(n)) { t } else { add_zero_r_a(nat_pred(n)) }
-test b_check(4, 4096, Pi(Nat, {n} => Eq(add_a(n, 0), n)), add_zero_r_a) = true
+test b_check_module(4, 4096, [
+	("add", Fn(Nat, Fn(Nat, Nat)), add_a),
+	("identity", Pi(Nat, {n} => Eq(add_a(n, 0), n)), add_zero_r_a)
+]) = true
 
 // Arbitrary-arity lexicographic induction via `auto.disp`: 2nd-arg, Ackermann, 3rd-arg, and negative
 rec add_rhs_a := {a, b} => if (is_zero(b)) { a } else { succ(add_rhs_a(a, nat_pred(b))) }
@@ -101,11 +131,11 @@ test b_check_row(ROW_FULL, 4, 4096, WUniv3_a, w_univ3_zero_a) = true
 // W-types via `auto_cert` + `H_FULL`, rejected at `ROW_BASE`!
 WNat_a := W(Bool, {b} => if (b) { Unit } else { Empty })
 w_zero_a := sup(false, {_e} => t)
-rec w_to_nat_a := {w} => if (w.fst) { succ(w_to_nat_a(w.snd(t))) } else { 0 }
+w_to_nat_a := w_rec({a, _f, ih} => if (a) { succ(ih(t)) } else { 0 })
 test b_check_row(ROW_FULL, 4, 4096, WNat_a, w_zero_a) = true
 test b_check_row(ROW_BASE, 4, 4096, WNat_a, w_zero_a) = false
 test b_check_row(ROW_FULL, 4, 4096, Type_0, WNat_a) = true
-test b_check_row(ROW_FULL, 4, 4096, Fn(WNat_a, Nat), w_to_nat_a) = true
+test b_check_row(ROW_ELIM, 4, 4096, Fn(WNat_a, Nat), w_to_nat_a) = true
 
 // Row gating & negative checks via `auto.disp`
 test b_check_row(ROW_PURE, 4, 2048, Nat, 3) = true
@@ -197,6 +227,31 @@ test surface_core.eval_type_concrete(6, surface_core.RecordT([Fn(Bool, Bool), Na
 
 let mod_sig := surface_core.ModSig([pair("n", Nat), pair("flip", Fn(Bool, Bool)), pair("w", WNat_a)])
 let good_mod := surface_core.make_record(["n", "flip", "w"], [3, not, w_zero_a])
+let specs := [pair("n", Nat), pair("flip", Fn(Bool, Bool)), pair("w", WNat_a)]
+let index := surface_core.KeyIn(specs)
+let result := {key} => surface_core.lookup_ty(specs, good_mod, key)
+let project := surface_core.field(good_mod)
+let module_pi := Pi(index, result)
+test surface_core.PiModSig(specs, good_mod) = module_pi(project)
+let module_env := Ty.assume_closed(empty_env, module_pi, project)
+let signature := pair(v_conc(index), v_conc(result))
+test env_has_pair(module_env.facts, ENV_PI, v_conc(project), signature) = true
+test module_env.facts.snd.snd = []
+test result("flip") = Fn(Bool, Bool)
+test result("missing") = Empty
+test project("n") = 3
+test project("flip", true) = false
+// Replay just the selected field using the one function signature.
+let check_field := {key, T} => {
+	let f := v_conc(project)
+	let x := v_conc(key)
+	let pf := ProofOp.Pi_App(f, signature, x, 4096).with_k(pair(ProofOp.Pure_Check(4096), ProofOp.Pure_Check(2)))
+	let goal := goal_result(v_conc(T), f, x)
+	eff_engine(H_BASE, pf, Req.new(Ctx.new(module_env, 0), goal, pf))
+}
+test check_field("n", Nat) = true
+test check_field("n", Empty) = false
+test check_field("missing", Any) = false
 let mod_eff := mod_sig(good_mod)
 test TyOp.is_forall(eff_op_val(mod_eff)) = true
 test TyOp.is_in_w(eff_op_val(eff_op_k(mod_eff)(true))) = true
@@ -207,6 +262,153 @@ test surface_core.eval_type_concrete(6, surface_core.ModSig([pair("n", Nat), pai
 	surface_core.make_record(["n", "flip"], [3, {_b} => 5])) = false
 
 // Pure decidable predicates (`Pred := Tree -> Bool`) need no `Cap.Univ`.
+test b_check(5, 512, Fn(Tree, Fn(Tree, Bool)), tree_eq) = true
 test b_check_row([Cap.Pi], 4, 2048, surface_core.Pred, Bool) = true
 test b_check_row([Cap.Pi], 4, 2048, surface_core.Pred, Unit) = true
 test b_check_row([Cap.Pi, Cap.Ind], 4, 4096, surface_core.Pred, Nat) = true
+
+let ragged := surface_core.make_record(["n", "ok"], [3])
+let ok_field := [pair("ok", Unit)]
+test surface_core.ModSig(ok_field)(ragged) = false
+test surface_core.check_module(ok_field, ragged) = false
+test surface_core.field_or(ragged, "ok", 4) = 4
+test surface_core.ModSig(ok_field)(surface_core.make_record(["ok"], [t])) = true
+test surface_core.check_module(ok_field, surface_core.make_record(["ok"], [t])) = true
+let dependent := surface_core.DepModSig([
+	pair("n", {_} => Nat),
+	pair("witness", {r} => Eq(surface_core.field(r, "n"), 3))
+])
+test dependent(surface_core.make_record(["witness", "extra", "n"], [t, false, 3])) = true
+test dependent(surface_core.make_record(["n", "witness"], [2, t])) = false
+let flip_sig := surface_core.ModSig([pair("flip", Fn(Bool, Bool))])
+let both_sigs := surface_core.Intersect(flip_sig, surface_core.ModSig([pair("n", Nat)]))
+test surface_core.eval_type_concrete(5, both_sigs, good_mod) = true
+test surface_core.eval_type_concrete(5, both_sigs, surface_core.make_record(["flip"], [not])) = false
+let invert := Refine(Fn(Bool, Bool), {f} => f(true) == false)
+test surface_core.eval_type_concrete(4, invert, not) = true
+test surface_core.eval_type_concrete(4, invert, {b} => b) = false
+test surface_core.eval_type_concrete(4, invert, {_} => 5) = false
+let required_flip := surface_core.ModSig([pair("n", Nat), pair("flip", Fn(Bool, Bool))])
+let wrong_flip := surface_core.make_record(["n", "flip"], [3, {_} => 3])
+test b_check(6, 4096, required_flip, wrong_flip) = false
+test b_check(6, 4096, Refine(Fn(Bool, Bool), {f} => Eq(f(true), false)), {x} => x) = false
+test b_check(6, 4096, Type_0, surface_core.List(Fn(Nat, Nat))) = true
+test b_check(6, 4096, Type_0, surface_core.List(Nat)) = true
+test b_check(6, 4096, Type_0, surface_core.List(surface_core.List(Nat))) = true
+test b_check(6, 4096, Fn(Type_0, Type_0), surface_core.List) = true
+test b_check(6, 4096, Fn(Type_1, Type_0), surface_core.List) = false
+
+// A formation proof can use a previously verified family at each argument.
+let result_type := MFrame.FRes(v_conc(Type_0))
+let formation := {fn, st} => Goal.Eff(Mach.MRun(v_conc(fn), v_conc(Bool), st))
+let infer_family := {env, goal} => auto_cert_goal(ROW_BASE, 4, 512, Ctx.new(env, 0), goal)
+let replay_family := {env, goal, pf} => eff_engine(H_BASE, pf, Req.new(Ctx.new(env, 0), goal, pf))
+let applied := {pf} => if let ProofOp.Pi_App(_, _, _, _) = eff_op_val(pf) { true } else { false }
+let lists_env := Ty.assume_closed(empty_env, Fn(Type_0, Type_0), surface_core.List)
+let lists_goal := formation(surface_core.List, [result_type])
+let lists_pf := infer_family(lists_env, lists_goal).fst
+test applied(lists_pf) = true
+test replay_family(lists_env, lists_goal, lists_pf) = true
+test replay_family(empty_env, lists_goal, lists_pf) = false
+test replay_family(lists_env, formation(surface_core.List, [MFrame.FTo(v_leaf), result_type]), lists_pf) = false
+let indexed_lists := {A, _n} => surface_core.List(A)
+let family_env := Ty.assume_closed(empty_env, Fn(Type_0, Fn(Nat, Type_0)), indexed_lists)
+let family_goal := formation(indexed_lists, [MFrame.FTo(v_leaf), result_type])
+let family_pf := infer_family(family_env, family_goal).fst
+test applied(family_pf) && applied(eff_op_k(family_pf).snd) = true
+test replay_family(family_env, family_goal, family_pf) = true
+
+// Both branches of the selection need the same closed type, proved before the split.
+let flags := surface_core.List(Bool)
+let pick := {b, xs, ys} => if (b) { xs } else { ys }
+let pick_ty := Fn(Bool, Fn(flags, Fn(flags, flags)))
+let pick_pf := auto_cert(5, 1024, pick_ty, pick).fst
+test eff_op_val(pick_pf) = eff_op_val(ProofOp.Pure_Cut(Type_0, flags))
+test check_eff(H_FULL, pick_ty, pick, pick_pf) = true
+test check_eff(H_FULL, pick_ty, pick, eff_op_k(pick_pf).snd) = false
+let types_list := surface_core.List(Type_0)
+test b_check(5, 1024, Fn(types_list, types_list), {xs} => xs) = true
+
+let fs := surface_core.List(Fn(Bool, Bool))
+test surface_core.eval_type_concrete(6, fs, [not, {b} => b]) = true
+test surface_core.eval_type_concrete(6, fs, [not, {_} => 5]) = false
+
+let indexed := surface_core.List(Pair(Nat, Tree))
+let rec bump_index := {xs} =>
+	if (is_leaf(xs)) { t }
+	else { pair(pair(succ(xs.fst.fst), xs.fst.snd), bump_index(xs.snd)) }
+test b_check(5, 2048, Fn(indexed, indexed), bump_index) = true
+
+// A list of tagged sums must expose the payload after the tag test.
+let optional := {A} => surface_core.ADT({_} => [("None", []), ("Some", [A])])
+// The recursive argument has already been split by the test on its tail.
+let rec last_item := {xs} =>
+	if (is_leaf(xs)) { pair("None", t) }
+	else if (is_leaf(xs.snd)) { pair("Some", xs.fst) }
+	else { last_item(xs.snd) }
+test b_check(5, 2048, Fn(surface_core.List(Tree), optional(Tree)), last_item) = true
+
+let rec first_value := {xs} =>
+	if (is_leaf(xs)) { 0 }
+	else if (xs.fst.fst == "Some") { xs.fst.snd }
+	else { first_value(xs.snd) }
+let optional_nats := surface_core.List(optional(Nat))
+test b_check(5, 4096, Fn(optional_nats, Nat), first_value) = true
+test b_check(5, 4096, Fn(optional_nats, Bool), first_value) = false
+test b_check(6, 4096, surface_core.List(Pair(map_nat, Nat)), [pair(succ, 1)]) = true
+test b_check(6, 4096, surface_core.List(Pair(Nat, map_nat)), [pair(1, succ)]) = true
+
+// Projecting a dependent field first needs a verified application of a previous field.
+let left_unit := {A, z, op} => Pi(A, {x} => Eq(op(z, x), x))
+let unit_laws := Sigma(Type_0, {A} => Sigma(A, {z} => Sigma(Fn(A, Fn(A, A)), {op} =>
+	Pair(left_unit(A, z, op), Pi(A, {x} => Eq(op(x, z), x))))))
+let get_law := Pi(unit_laws, {m} => left_unit(m.fst, m.snd.fst, m.snd.snd.fst))
+test b_check(5, 2048, get_law, {m} => m.snd.snd.snd.fst) = true
+
+let rec list_size := {xs} => if (is_leaf(xs)) { t } else { succ(list_size(xs.snd)) }
+let items := surface_core.List(Tree)
+let sized := Sigma(Nat, {n} => Sigma(items, {xs} => Pair(Eq(list_size(xs), n), Bool)))
+test b_check_module(5, 2048, [
+	("size", Fn(items, Nat), list_size),
+	("tag", Fn(sized, Bool), {m} => m.snd.snd.snd)
+]) = true
+
+let tiny := surface_core.ADT({self} => [(0, [Nat]), (1, [self])])
+let wrap_tiny := {x} => pair(1, x)
+test b_check(5, 2048, Type_0, tiny) = true
+test b_check(5, 2048, Fn(tiny, tiny), wrap_tiny) = true
+test b_check(5, 2048, Fn(Tree, tiny), wrap_tiny) = false
+test b_check(5, 2048, tiny, wrap_tiny(pair(0, false))) = false
+
+let bool_nat := Pair(Bool, Nat)
+let pair_eta := Pi(bool_nat, {p} => surface_core.Path(bool_nat, pair(p.fst, p.snd), p))
+test b_check(5, 2048, pair_eta, {_} => pair(t, t)) = true
+
+let ask := surface_core.Free(Unit, {_} => Nat, Nat)
+let ask_handler := w_rec({shape, _children, ih} => if (shape.fst) { ih(3) } else { shape.snd })
+test b_check_row(ROW_ELIM, 5, 2048, Fn(ask, Nat), ask_handler) = true
+
+let binary := surface_core.ADT({self} => [(0, []), (1, [Nat, self, self])])
+let rec right_depth := {tr} => if (tr.fst == 0) { 0 } else { succ(right_depth(tr.snd.snd.snd)) }
+test b_check(5, 2048, Fn(binary, Nat), right_depth) = true
+
+// An inner list induction can use the outer hypothesis for strict descendants.
+let nested := surface_core.ADT({self} => [(0, []), (1, [surface_core.List(self)])])
+let nested_array := {xs} => pair(1, xs)
+test b_check(6, 2048, Type_0, nested) = true
+test b_check(6, 2048, Fn(surface_core.List(nested), nested), nested_array) = true
+test b_check(6, 2048, nested, nested_array([pair(0, t)])) = true
+test b_check(6, 2048, nested, nested_array([pair(2, t)])) = false
+
+let nested_map := surface_core.ADT({self} => [(0, []), (1, [surface_core.List(Pair(surface_core.List(Nat), self))])])
+test b_check(6, 2048, Type_0, nested_map) = true
+test b_check(6, 2048, Fn(surface_core.List(Pair(surface_core.List(Nat), nested_map)), nested_map), nested_array) = true
+
+// A projection must be total on every requested key, including leaf-valued fields.
+let via_keys := {fields, r} => b_check(5, 4096, surface_core.PiModSig(fields), r)
+test via_keys([("x", Unit)], surface_core.make_record(["x"], [t])) = true
+test via_keys(specs, good_mod) = true
+test via_keys([("n", Unit)], good_mod) = false
+test via_keys([("n", Nat), ("ok", Unit)], ragged) = false
+test via_keys([("x", Unit), ("x", Empty)], surface_core.make_record(["x"], [t])) = false
+test via_keys([("x", Unit), ("y", Unit), ("x", Unit)], surface_core.make_record(["x", "y"], [t, t])) = false

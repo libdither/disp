@@ -12,6 +12,9 @@ open use "surface.disp"
 open use "base.disp"
 open use "eq.disp"
 
+// Function transport opens both equivalences and their function fields.
+let elab_settings := cons(pair("seed_depth", 6), elab_settings)
+
 /// Real `Type_0` carrier paired with its observational equality relation
 RelType : Type_1 := Sigma(Type_0, {A} => A -> A -> Type_0)
 

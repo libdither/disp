@@ -16,7 +16,11 @@ impl Score {
 
 	le : {a : Score, b : Score} -> Bool :=>
 		if (b.fst == "Some") {
-			if (a.fst == "Some") { as(Nat -> Nat -> Bool, nat_le)(a.snd, b.snd) } else { false }
+			if (a.fst == "Some") {
+				let left := a.snd
+				let right := b.snd
+				as(Nat -> Nat -> Bool, nat_le)(left, right)
+			} else { false }
 		}
 		else { true }
 

@@ -3,7 +3,7 @@
 // lint-allow-file(no-trivial-alias, prefer-impl-namespace)
 // ============================================================================
 // Re-exported through the `lib/surface.disp` barrel alongside `enum.disp` and
-// `record.disp`. The native loader pins check_mod and check_module_eff.
+// `record.disp`. The native loader pins check_cert.
 
 raw open use raw "../core/primitives.disp"
 raw open use raw "../core/eff.disp"
@@ -50,7 +50,7 @@ raw tree_lt := tree_lt
 raw nat_le := nat_le
 raw nat_lt := nat_lt
 
-// ---- Core types: raw predicates + 2 wait-typed (`Eq`, `Sigma`) + 3 stem (`Pi`, `Universe`, `W`) formers ----
+// ---- Core types: callable types and requests ----
 raw Any := Any
 raw Empty := Empty
 raw Unit := Unit
@@ -86,47 +86,42 @@ raw Equiv := {A, B} =>
 	Sigma(A -> B, {f} =>
 		Sigma(B -> A, {g} =>
 			Pair({a : A} -> Eq(g(f(a)), a), {b : B} -> Eq(f(g(b)), b))))
-raw rec Path := {T, x, y} =>
-	if (is_fork(T) && is_fork(T.snd)) {
-		let (tag, body) := T
-		let (b_tag, dat) := body
-		if (is_leaf(b_tag)) {
-			if (tag == t(Sigma_h) && is_fork(dat)) {
-				Pair(Path(dat.fst, x.fst, y.fst), Path(dat.snd(x.fst), x.snd, y.snd))
-			}
-			else if (tag == t(Univ_h)) { Equiv(x, y) }
-			else if (tag == t(Pi_h) && is_fork(dat)) {
-				Pi(dat.fst, {a} => Path(dat.snd(a), x(a), y(a)))
-			}
-			else { Eq(x, y) }
-		}
-		else { Eq(x, y) }
-	}
-	else { Eq(x, y) }
+/// Pi(A, F) closes over a boxed domain and a boxed family. Universe(k) boxes k.
+/// Rebuild the whole constructor before using a parameter. Never execute T to classify it.
+raw rec Path := {T} => {
+	if let Stem((A, F)) = sigma_parts(v_conc(T)) {
+		{x, y} => Sigma(Path(v_conc_val(A), x.fst, y.fst),
+			{u} => Path(delayed(v_conc_val(F), x.fst)(u), x.snd, y.snd))
+	} else if let Stem(arg) = T.snd {
+		let (_, (_, boxed)) := T.fst.fst
+		let dom := boxed.fst
+		if (T == Pi(dom, arg)) {
+			if (is_fork(arg) && is_leaf(arg.fst)) {
+				let B := arg.snd
+				{x, y} => Pi(dom, {a} => Path(B, x(a), y(a)))
+			} else { {x, y} => Pi(dom, {a} => Path(arg(a), x(a), y(a))) }
+		} else if (T == Universe(arg) && Nat(arg)) { Equiv }
+		else { Eq }
+	} else { Eq }
+}
 
 // ---- Derived core type combinators ----
 raw Not := {A} => A -> Empty
 raw Forall := {fam} => Pi(Type_0, fam)
 raw Forall_1 := {fam} => Pi(Type_1, fam)
-raw Data := {P} => {x} => P(x) == true
-raw Refine := {A, P} => {x} => if (A(x)) { P(x) } else { false }
+raw Data := Data
+raw Refine := {A, P, x} => and_call(A, delayed(P, x), x)
+raw Intersect := Refine
 raw The := {A, x} => Refine(A, {v} => v == x)
 raw Lift := {A} => A
 raw LiftTo := {_R} => {A} => A
 raw FnLazy := {A, B} => A -> Unit -> B
 raw PartialFn := {A, B} => Nat -> A -> Sigma(Bool, {ok} => if (ok) { B } else { Unit })
 raw Implicit := {fam} => fam(Tree)
-/// Non-predicate floor-effect former guard (`Pi` / `Universe` / `W` wait-closures)
-raw let is_eff_former := {P} =>
-	if (is_fork(P) && is_fork(P.snd)) {
-		let (tag, body) := P
-		is_leaf(body.fst) && (tag == t(Pi_h) || tag == t(Univ_h) || tag == t(W_h))
-	}
-	else { false }
-/// Takes `v` first so bracket abstraction does not hoist `is_eff_former(P)` out of `fix` on symbolic `P : Type_0`
-raw let elem_ok := {v, P} => if (is_eff_former(P)) { false } else { P(v) }
-raw List := {P} =>
-	fix({self, xs} => triage(true, {_c} => false, {hd, tl} => if (elem_ok(hd, P)) { self(tl) } else { false }, xs))
+/// Quantify over element and accumulator types without adding runtime arguments to a right fold.
+raw Fold := {F, fold} => Forall({A} => Forall({B} => F(A) -> B -> (A -> B -> B) -> B))({_, _} => fold)
+raw List := {A} =>
+	fix({self, xs} => triage(true, {_} => false, {hd, tl} => and_call(A, delayed(self, tl), hd), xs))
 
 /// Well-founded list over any `A : Type_k` (including functions `Nat -> Nat` and types `Type_0`)
 raw WList := {A} => W(Sigma(Bool, {b} => if (b) { A } else { Unit }), {s} => if (s.fst) { Unit } else { Empty })
@@ -178,14 +173,13 @@ raw rec build_payload_fam := {vs} =>
 		let rest := build_payload_fam(vs.snd)
 		{tag} => if (tag == t0) { ty0 } else { rest(tag) }
 	}
-raw field_pred := {T0} => if (is_eff_former(T0)) { {_v} => false } else { T0 }
 raw rec build_tuple_pred := {tys} =>
 	if (is_nil(tys)) { is_leaf }
-	else if (is_nil(tys.snd)) { field_pred(tys.fst) }
+	else if (is_nil(tys.snd)) { tys.fst }
 	else {
-		let p0 := field_pred(tys.fst)
+		let p0 := tys.fst
 		let rest := build_tuple_pred(tys.snd)
-		{v} => triage(false, {_} => false, {a, b} => if (p0(a)) { rest(b) } else { false }, v)
+		{v} => triage(false, {_} => false, {a, b} => and_call(p0, delayed(rest, b), a), v)
 	}
 raw rec build_vs_pred := {vs} =>
 	if (is_nil(vs)) { {_tag, _pay} => false }
@@ -215,27 +209,33 @@ raw let rec build_tuple_pred_rec := {mk_fields, fi, tys_s, tys_0} =>
 	else if (is_nil(tys_s.snd)) {
 		let f_s := tys_s.fst
 		let f_0 := tys_0.fst
-		if (f_s == SELF_SENTINEL) { {self} => self }
-		else if (f_s == f_0) { let p0 := field_pred(f_s); {_self} => p0 }
-		else if (is_eff_former(f_s) || is_eff_former(f_0)) { {_self, _v} => false }
-		else { let get_f := adt_mk_nth(fi); {self} => get_f(mk_fields(self)) }
+		// A tuple already checks its tail under and_then. A lone recursive field needs its own call.
+		if (f_s == SELF_SENTINEL) {
+			if (is_zero(fi)) { {self} => and_call(self, {_} => true) }
+			else { {self} => self }
+		}
+		else if (f_s == f_0) { let p0 := f_s; {_self} => p0 }
+		else {
+			let get_f := adt_mk_nth(fi)
+			if (is_zero(fi)) { {self} => and_call(get_f(mk_fields(self)), {_} => true) }
+			else { {self} => get_f(mk_fields(self)) }
+		}
 	}
 	else {
 		let f_s := tys_s.fst
 		let f_0 := tys_0.fst
 		let rest := build_tuple_pred_rec(mk_fields, succ(fi), tys_s.snd, tys_0.snd)
 		if (f_s == SELF_SENTINEL) {
-			{self, v} => triage(false, {_} => false, {a, b} => if (self(a)) { rest(self)(b) } else { false }, v)
+			{self, v} => triage(false, {_} => false, {a, b} => and_call(self, delayed(rest(self), b), a), v)
 		}
 		else if (f_s == f_0) {
-			let p0 := field_pred(f_s)
-			{self, v} => triage(false, {_} => false, {a, b} => if (p0(a)) { rest(self)(b) } else { false }, v)
+			let p0 := f_s
+			{self, v} => triage(false, {_} => false, {a, b} => and_call(p0, delayed(rest(self), b), a), v)
 		}
-		else if (is_eff_former(f_s) || is_eff_former(f_0)) { {_self, _v} => false }
 		else {
 			let get_f := adt_mk_nth(fi)
 			{self, v} =>
-				triage(false, {_} => false, {a, b} => if (get_f(mk_fields(self))(a)) { rest(self)(b) } else { false }, v)
+				triage(false, {_} => false, {a, b} => and_call(get_f(mk_fields(self)), delayed(rest(self), b), a), v)
 		}
 	}
 raw let rec build_vs_pred_rec := {mk_vs, vi, vs_s, vs_0} =>
@@ -248,6 +248,10 @@ raw let rec build_vs_pred_rec := {mk_vs, vi, vs_s, vs_0} =>
 		let rest := build_vs_pred_rec(mk_vs, succ(vi), vs_s.snd, vs_0.snd)
 		{self, tag} => if (tag == t0) { p0(self) } else { rest(self, tag) }
 	}
+/// Indexed schemas can depend on a still-symbolic index. Inspect the constructor first.
+raw let payload_at := {tag, data} => build_vs_pred(data.fst(data.snd), tag)
+raw let indexed_adt := {mk_vs} =>
+	fix({self, v} => triage(false, {_} => false, seal(payload_at, pair(mk_vs, self)), v))
 raw ADT := {mk_vs} => {
 	let p0 := mk_vs(t)
 	if (not(is_nil(p0)) && p0 == mk_vs(false)) {
@@ -260,11 +264,11 @@ raw ADT := {mk_vs} => {
 			fix({self, v} => triage(false, {_} => false, compiled(self), v))
 		}
 		else {
-			fix({self, v} => triage(false, {_} => false, build_vs_pred(mk_vs(self)), v))
+			indexed_adt(mk_vs)
 		}
 	}
 	else {
-		fix({self, v} => triage(false, {_} => false, build_vs_pred(mk_vs(self)), v))
+		indexed_adt(mk_vs)
 	}
 }
 raw let rec retag_sum_vs := {tag_of, vs, idx} =>
@@ -298,14 +302,6 @@ raw Enum := {spec} =>
 	}
 
 // ---- Composable Algebraic-Effect Handler Stack & Trusted Verifiers ----
-raw h_fail := h_fail
-raw h_pure := h_pure
-raw h_pi := h_pi
-raw h_univ := h_univ
-raw h_ind := h_ind
-raw h_w := h_w
-raw h_tree_rec := h_tree_rec
-raw h_w_rec := h_w_rec
 raw tree_rec := tree_rec
 raw w_rec := w_rec
 raw H_PURE := H_PURE
@@ -316,10 +312,10 @@ raw H_ELIM := H_ELIM
 raw H_DATA := H_DATA
 raw H_FIX := H_FIX
 raw H_HYBRID := H_HYBRID
-raw stack_of_row := stack_of_row
+raw dispatch_row := dispatch_row
 raw check_eff := check_eff
-raw check_module_eff := check_module_eff
-raw check_mod := check_mod
+raw check_cert := check_cert
+raw Cert.new := Cert.new
 
 /// Concrete type refuter (outside TCB): runs any type `T` concretely on `v`, sampling `TyOp.Forall`
 raw let sample_domain := {dom} =>
@@ -343,7 +339,7 @@ raw rec eval_type_concrete := {fuel, T, v} => {
 					let ok := all_samples(
 						{x} => if (eval_type_concrete(next_fuel, dom, x)) { eval_type_concrete(next_fuel, fam(x), fn_v(x)) } else { true },
 						sample_domain(dom))
-					go(next_fuel, eff_op_k(res)(ok))
+					ok && go(next_fuel, eff_op_k(res)(true))
 				},
 				_ => false,
 			}
@@ -358,15 +354,12 @@ raw auto_cert := auto_cert
 raw auto_cert_row := auto_cert_row
 raw auto_cert_module := auto_cert_module
 raw auto_cert_module_row := auto_cert_module_row
-raw b_as_apply := b_as_apply
-raw as_apply := b_as_apply
-raw b_as := b_as
-raw as := b_as
+/// The frontend records a closed ascription separately and erases it from the program.
+raw as := {_T, v} => v
 raw Cap.Pi := Cap.Pi
 raw Cap.Univ := Cap.Univ
 raw Cap.Ind := Cap.Ind
 raw Cap.W := Cap.W
-raw Cap.WData := Cap.WData
 raw Cap.TreeRec := Cap.TreeRec
 raw Cap.WRec := Cap.WRec
 raw row_has := row_has
@@ -407,60 +400,73 @@ raw why_at := accepts_at
 raw make_record := {names, vals} => pair(names, vals)
 raw list_const := {x} => x
 
-raw rec value_of := {name, names, vals} =>
-	if (not(is_fork(names)) || not(is_fork(vals))) { t }
-	else if (names.fst == name) { vals.fst }
-	else { value_of(name, names.snd, vals.snd) }
+/// A missing value is distinct from a field whose value is the leaf.
+raw rec lookup_field := {r, name} =>
+	if (not(is_fork(r) && is_fork(r.fst) && is_fork(r.snd))) { t }
+	else if (r.fst.fst == name) { t(r.snd.fst) }
+	else { lookup_field(pair(r.fst.snd, r.snd.snd), name) }
 
-raw rec has_field := {name, names} =>
-	if (not(is_fork(names))) { false }
-	else if (names.fst == name) { true }
-	else { has_field(name, names.snd) }
-
-raw field := {r, name} => if (is_fork(r)) { value_of(name, r.fst, r.snd) } else { t }
 raw field_or := {r, name, dflt} =>
-	if (is_fork(r) && has_field(name, r.fst)) { value_of(name, r.fst, r.snd) } else { dflt }
+	if let Stem(v) = lookup_field(r, name) { v } else { dflt }
+raw field := {r, name} => field_or(r, name, t)
 
-/// Callable effectful type for a named module record (`make_record(names, vals)`):
-/// sequences each `(name, T)` field check via `eff_bind`, propagating nested `TyOp`s.
-raw rec mod_sig_check := {typs, rec_val} =>
-	if (is_nil(typs)) { true }
-	else if (not(is_fork(rec_val))) { false }
-	else {
-		let (name, T) := typs.fst
-		if (not(has_field(name, rec_val.fst))) { false }
+/// A dependent field family receives the same record, including earlier checked fields.
+raw let rec check_fields := {fields, r} =>
+	if (is_leaf(fields)) { true }
+	else if let Fork((name, family), rest) = fields {
+		if let Stem(v) = lookup_field(r, name) {
+			and_call(family(r), delayed(check_fields(rest), r), v)
+		} else { false }
+	} else { false }
+raw DepModSig := {fields} => {r} => check_fields(fields, r)
+raw ModSig := {fields} => DepModSig(map(fields, {entry} => pair(entry.fst, pair(t, entry.snd))))
+
+/// Build the finite predicate before introducing a symbolic key.
+raw rec KeyIn := {specs} =>
+	if let Fork((key, _), rest) = specs {
+		if (is_nil(rest)) { {name} => name == key }
 		else {
-			let v := value_of(name, rec_val.fst, rec_val.snd)
-			eff_bind(T(v), {ok} => if (ok) { mod_sig_check(typs.snd, rec_val) } else { false })
+			let tail := KeyIn(rest)
+			{name} => if (name == key) { true } else { tail(name) }
 		}
-	}
-raw ModSig := {typs} => {rec_val} => mod_sig_check(typs, rec_val)
+	} else { Empty }
 
-raw rec pair_entries := {typs, rec_val} =>
-	if (is_leaf(typs)) { nil }
-	else {
-		let entry := typs.fst
-		let name := entry.fst
-		let T := entry.snd
-		let v := value_of(name, rec_val.fst, rec_val.snd)
-		cons(pair(name, pair(T, v)), pair_entries(typs.snd, rec_val))
-	}
+raw rec lookup_ty := {specs, r, name} =>
+	if let Fork((key, T), rest) = specs {
+		if (key == name) { if (is_stem(lookup_field(r, key))) { T } else { Empty } }
+		else { lookup_ty(rest, r, name) }
+	} else { Empty }
+
+raw let rec distinct_keys := {specs} =>
+	if let Fork((key, _), rest) = specs { not(KeyIn(rest, key)) && distinct_keys(rest) }
+	else { is_nil(specs) }
+
+raw PiModSig := {specs} =>
+	if (distinct_keys(specs)) { {r} => Pi(KeyIn(specs), {key} => lookup_ty(specs, r, key))(field(r)) }
+	else { Empty }
+
+raw let rec pair_entries := {typs, r} =>
+	if (is_leaf(typs)) { t(nil) }
+	else if let Fork((name, T), rest) = typs {
+		if let Stem(v) = lookup_field(r, name) {
+			if let Stem(entries) = pair_entries(rest, r) { t(cons(pair(name, pair(T, v)), entries)) }
+			else { t }
+		} else { t }
+	} else { t }
 
 raw check_with_row := {row, depth, fuel, typs, rec_val} =>
-	b_check_module_row(row, depth, fuel, pair_entries(typs, rec_val))
+	if let Stem(es) = pair_entries(typs, rec_val) { b_check_module_row(row, depth, fuel, es) }
+	else { false }
 
-raw check_with := {depth, fuel, typs, rec_val} =>
-	b_check_module(depth, fuel, pair_entries(typs, rec_val))
-
+raw check_with := check_with_row(ROW_FULL)
 raw check_module := check_with(CHECK_DEPTH, CHECK_FUEL)
 
 // The loader constructs claims and edges. Both generators can propose proofs only.
 raw elab_settings := [
-	pair("seed_eff_root", check_module_eff),
-	pair("seed_mod_root", check_mod),
+	pair("seed_eff_root", check_cert),
+	pair("seed_mod_root", check_cert),
 	pair("seed_import_gen", auto_cert_imports),
-	pair("seed_handler_stack", H_FULL),
-	pair("seed_stack_of_row", stack_of_row),
+	pair("seed_row", ROW_FULL),
 	pair("seed_cert_gen", auto_cert_module_row),
 	pair("seed_root", b_check_module),
 	pair("seed_root_row", b_check_module_row),

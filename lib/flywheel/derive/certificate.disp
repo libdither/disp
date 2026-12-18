@@ -9,19 +9,19 @@ raw open use "../../../core/kernel.disp"
 raw open use raw "../../theories/auto.disp"
 raw open use raw "../kernel_cert.disp"
 
-/// Stop at the sealed (type, value). Follow its dependencies only if declared earlier.
-raw let rec references := {tree} =>
-	if (is_wait_of(b_as_apply, v_conc(tree))) { [tree.snd.snd] }
-	else if (is_fork(tree)) { references(tree.fst) ++ references(tree.snd) }
-	else if (is_stem(tree)) { references(stem_child(tree)) }
-	else { [] }
+/// Match closed subtrees against previous signatures, without annotating runtime values.
+raw let rec references := {prior, tree} =>
+	if (prior.is_nil) { [] }
+	else if (v_subterm_eq(v_conc(prior.head.snd), v_conc(tree))) {
+		cons(prior.head, references(prior.tail, tree))
+	} else { references(prior.tail, tree) }
 
 /// Walk backwards, taking the newest matching declaration and its prerequisites.
 raw let rec relevant := {prior, needed} =>
 	if (needed.is_nil || prior.is_nil) { [] }
 	else if (raw_mem(needed, prior.head)) {
 		let rest := filter(needed, {tv} => tv != prior.head)
-		let next := dedup(references(prior.head) ++ rest)
+		let next := dedup(references(prior.tail, prior.head) ++ rest)
 		[prior.head, ...relevant(prior.tail, next)]
 	} else { relevant(prior.tail, needed) }
 
@@ -30,7 +30,7 @@ raw let rec project := {direct, prior, entries} =>
 	else if (not(is_fork(entries) && is_fork(entries.fst) && is_fork(entries.fst.snd))) { t }
 	else {
 		let tv := entries.head.snd
-		let used := if (direct && not(prior.is_nil)) { references(tv) } else { [] }
+		let used := if (direct && not(prior.is_nil)) { references(prior, tv) } else { [] }
 		let env := prior_context(relevant(prior, used), empty_env)
 		if let Stem(pf) = auto_cert_env(ROW_FULL, 5, 4096, env, tv.fst, tv.snd) {
 			if let Stem(rest) = project(direct, [tv, ...prior], entries.tail) { t([pf, ...rest]) }
@@ -44,16 +44,7 @@ raw let leaf_continuation := eff_op_k(ProofOp.Pure_Check(0))
 raw let rec operations := {tree} =>
 	if (not(is_fork(tree)) || tree == leaf_continuation) { 0 }
 	else if (not(is_eff_op(tree))) { operations(tree.fst) + operations(tree.snd) }
-	else {
-		let child := match eff_op_val(tree) {
-			ProofOp.Pure_Cut(_, _, pf) => pf,
-			ProofOp.Pi_App(_, _, _, _, pf) => pf,
-			ProofOp.Ind_App(_, _, _, pf) => pf,
-			ProofOp.W_App(_, _, _, pf) => pf,
-			_ => t,
-		}
-		succ(operations(child) + operations(eff_op_k(tree)))
-	}
+	else { succ(operations(eff_op_k(tree))) }
 
 raw impl Certificate {
 	strategies := ["full", "direct", "local"]

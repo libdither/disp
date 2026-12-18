@@ -13,10 +13,10 @@ test Checked.resolve_head = resolve_head
 
 let prove := b_check_row(ROW_BASE, 5, 512)
 test empty_env = pair(false, t)
-let stamped := empty_env.push_subst(0, v_true).push_memo(1, 2).push_pred(v_true, v_false).push_eq(v_true, v_true)
-test stamped.facts = [Layer.LEq(v_true, v_true), Layer.LPred(v_true, v_false), Layer.LMemo(1, 2), Layer.LSubst(0, v_true)]
+let stamped := empty_env.push_subst(0, v_leaf).push_memo(1, 2).push_pred(v_leaf, v_false).push_eq(v_leaf, v_leaf)
+test stamped.facts = [OpEnv.LEq(v_leaf, v_leaf), OpEnv.LPred(v_leaf, v_false), OpEnv.LMemo(1, 2), OpEnv.LSubst(0, v_leaf)]
 test stamped.facts = stamped.subst
-test env_lookup_tagged(stamped.memo, ENV_MEMO, 1) = t(2)
-test env_has_pair(stamped.pred, ENV_PRED, v_true, v_false) = true
+test env_lookup_tagged(stamped.memo, OpEnv.LMemo(1, 2).fst, 1) = t(2)
+test env_has_pair(stamped.pred, ENV_PRED, v_leaf, v_false) = true
 test prove({xs : Tree, l : Tree} ->
 	Eq(Env.push_fact(pair(false, xs), l), pair(false, pair(l, xs))), {_, _} => t) = true

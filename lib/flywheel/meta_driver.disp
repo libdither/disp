@@ -600,7 +600,7 @@ raw meta_extract_proof_fence := {text} => {
 /// with an optional `core/kernel.disp` (`t0-root`) algorithmic equivalence certifier `verify_kernel`
 /// (`t` = disabled, else `{base_mod, llm_fo} => Bool`). When `Fo.verify_opt_mod` cannot certify an
 /// algorithmic rewrite (e.g. `slow_rev -> rev_acc` or `linmem` transforms), `verify_kernel` can upgrade
-/// `llm_fo_cert` via a pinned `check_module_eff` proof while keeping full x86 TV validation downstream.
+/// `llm_fo_cert` via a pinned `check_cert` proof while keeping full x86 TV validation downstream.
 /// Returns `IO(Ok(pair(winner, ce_pool)) | Err(pair(failure_msg, ce_pool)))`.
 raw meta_eval_llm_fo_with_kernel := {tools, verify_kernel, base_mod, base_cert, base_outs, samples, require_cert, round_num, llm_code, llm_fo, ce_pool} => {
 	let emit_raw := MetaTools.emit_raw(tools)

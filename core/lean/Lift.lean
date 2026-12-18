@@ -54,4 +54,19 @@ theorem evals_triT {l s b x : Tree} {sf bf1 : Tree → Tree} {bf : Tree → Tree
   | stem c => exact evals_triage_stem (hs c)
   | fork u w => exact evals_triage_fork (hb1 u) (hb2 u w)
 
+/-- A fork payload and both its projections are smaller than the enclosing node. -/
+theorem payloadInd {motive : Tree → Prop} (leaf : motive .leaf)
+    (stem : ∀ x, motive x → motive (.stem x))
+    (fork : ∀ l r, motive l → motive r →
+      motive (triT .leaf id (fun x _ => x) r) →
+      motive (triT .leaf id (fun _ y => y) r) → motive (.fork l r))
+    (x : Tree) : motive x := by
+  suffices ∀ t, motive t ∧ motive (triT .leaf id (fun x _ => x) t) ∧
+      motive (triT .leaf id (fun _ y => y) t) from (this x).1
+  intro t
+  induction t with
+  | leaf => exact ⟨leaf, leaf, leaf⟩
+  | stem c ih => exact ⟨stem c ih.1, ih.1, ih.1⟩
+  | fork l r il ir => exact ⟨fork l r il.1 ir.1 ir.2.1 ir.2.2, il.1, ir.1⟩
+
 end DispCore
