@@ -1,0 +1,50 @@
+// Both observers are valid on unrestricted pairs. The call site determines
+// whether their argument contains a protected binder.
+raw open use raw "lib/surface.disp"
+raw open use raw "core/sym_machine.disp"
+raw open use raw "lib/theories/tactics.disp"
+raw let domain := Pair(Tree, Unit)
+raw let split := {i} => Eff.with_k(p_split(i), (p_check(512), p_check(512), p_check(512)))
+raw let field := {i, n} => Eff.with_k(p_split(i), (p_check(512), split(n), split(n)))
+raw let observer := {u, see, proof} => {
+	let sig := pair(v_conc(domain), v_fork(v_leaf, v_conc(Bool)))
+	let app := pi_app(v_conc(see), sig, v_fork(v_sym(u), v_leaf), 512)
+	let call := Eff.with_k(app, pair(p_check(512), p_check(512)))
+	let body := Eff.with_k(pi_check(512), call)
+	let intro := if (u == 0) { body } else { Eff.with_k(pi_check(512), body) }
+	Eff.with_k(p_cut(Fn(domain, Bool), see), pair(Eff.with_k(pi_check(512), proof), intro))
+}
+raw see := {p} => is_leaf(p.fst)
+raw see_label := {p} => is_leaf(p.fst.fst)
+raw see_pf := {u} => observer(u, see, field(0, 1))
+raw label_pf := observer(0, see_label, Eff.with_k(p_split(0), (p_check(512), field(1, 2), field(1, 3))))
+
+// The argument proof splits the package only after Pi.App selected the observer.
+raw let unsplit := {dom} => {
+	let inv := Eff.with_k(p_step_hyp(1, dom, 512), p_check(512))
+	let arg := Eff.with_k(p_split(1), (inv, inv, p_check(512)))
+	let sig := pair(v_conc(domain), v_fork(v_leaf, v_conc(Bool)))
+	let app := pi_app(v_conc(see), sig, v_sym(1), 512)
+	let body := Eff.with_k(pi_check(512), Eff.with_k(pi_check(512), Eff.with_k(app, pair(arg, p_check(512)))))
+	Eff.with_k(p_cut(Fn(domain, Bool), see), pair(Eff.with_k(pi_check(512), field(0, 1)), body))
+}
+raw unsplit_pf := unsplit(eval_mach(empty_env, 512, Mach.MRun(v_conc({X} => Pair(X, Unit)), v_sym(0), nil)).fst)
+raw concrete_pf := unsplit(v_conc(domain))
+
+// A constant type request drops the observer's entire argument.
+raw constant_univ := {_} => Type_0(Unit)
+raw constant_fn := {_} => Fn(Unit, Unit, {v} => v)
+raw let intro := {pf} => Eff.with_k(pi_check(4096), pf)
+raw let done := p_check(4096)
+raw let via_constant := {A, arg} => {
+	let sig := pair(v_conc(A), v_fork(v_leaf, v_conc(Bool)))
+	let app := Eff.with_k(pi_app(v_conc(is_leaf), sig, v_sym(1), 4096), pair(arg, done))
+	Eff.with_k(p_cut(Fn(A, Bool), is_leaf), pair(intro(split(0)), intro(intro(app))))
+}
+raw const_univ_pf := via_constant(constant_univ, u_check(4096))
+raw const_fn_pf := via_constant(constant_fn, intro(done))
+
+// Compare whole packages before any structural split has named their fields.
+raw let compare := {b} => intro(intro(Eff.with_k(p_split_eq(v_sym(1), b), pair(done, done))))
+raw eq_literal_pf := compare(v_conc(pair(t, t)))
+raw eq_packages_pf := intro(compare(v_sym(2)))

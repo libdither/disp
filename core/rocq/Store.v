@@ -53,7 +53,6 @@ Ltac fold_subst e :=
   | _ => change (pair_fst_m (pair_snd_m e)) with (read activeStore Subst e) in *
   end.
 
-(* The filter can select one tag or a family such as W descent and barriers. *)
 Fixpoint tagLog (keep : Tree -> bool) (xs : Tree) :=
   match xs with
   | TFork l rest => if keep (pair_fst_m l) then TFork l (tagLog keep rest) else tagLog keep rest
@@ -87,7 +86,6 @@ Proof.
     rewrite get, has; split; reflexivity.
 Qed.
 
-(* W descent and its barriers share a home view. A projection can keep both. *)
 Inductive SameHistory (s t : SoundStore) (home : Tree -> Bucket) : Tree -> Tree -> Prop :=
   | HistEmpty : SameHistory s t home (initial s) (initial t)
   | HistPush {x y} (h : SameHistory s t home x y) (l : Tree) :

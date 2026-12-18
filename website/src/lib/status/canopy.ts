@@ -118,7 +118,7 @@ export const ARROW_TYPES: ArrowTypeMeta[] = [
     shortLabel: 'Proves sound',
     colorToken: 'teal',
     strokeStyle: 'solid-arrow',
-    desc: 'Proves another checker only accepts true proofs (or settles its Gödel consistency hunter). By Gödel 2, a sound checker cannot prove itself sound—Disp’s W-tree Kernel is proved sound by Lean 4, Rocq 9, and Universe Factory.',
+    desc: 'Proves another checker only accepts true proofs (or settles its Gödel consistency hunter). By Gödel 2, a sound checker cannot prove itself sound—Disp’s W-tree Kernel is proved sound by Lean 4 and Rocq 9.',
   },
   {
     kind: 'stronger',
@@ -131,12 +131,12 @@ export const ARROW_TYPES: ArrowTypeMeta[] = [
   },
   {
     kind: 'equiv',
-    symbol: '≃',
-    label: 'Same proof strength',
-    shortLabel: 'Same power',
+    symbol: '≈',
+    label: 'Reference strength',
+    shortLabel: 'Reference',
     colorToken: 'teal',
     strokeStyle: 'double',
-    desc: 'Equal halting and consistency strength—often completely independent software kernels or syntax.',
+    desc: 'Compares reference theories. The verified results do not establish equivalence of the full proof systems.',
   },
   {
     kind: 'incomp',
@@ -338,7 +338,7 @@ export const CANOPY_TIERS: CanopyTierDef[] = [
     spineRank: 3,
     band: 'core',
     name: 'W-tree Kernel',
-    subtitle: 'Disp’s live pinned checker (core/kernel.disp · check_module_eff)',
+    subtitle: 'Disp’s default proof rules (core/kernel.disp · check_cert)',
     raw: 'H_FULL',
     tag: 'kernel.disp · live',
     imp: 100,
@@ -348,7 +348,7 @@ export const CANOPY_TIERS: CanopyTierDef[] = [
     lCol: '#299678',
     dCol: '#63b49b',
     workhorse: true,
-    desc: 'Disp’s live default checker (core/kernel.disp → check_module_eff). Adds infinitely-branching well-founded W-trees, verifying Disp’s stdlib, weaker checkers (Leaf-only, Stem-only, Tree Recursion / PA), Goodstein, and TREE(3). By Gödel 2, W-trees cannot prove their own kernel sound—Lean 4, Rocq 9 (0 axioms), and Universe Factory do.',
+    desc: 'The default rules include well-founded W-trees with potentially infinitely many children. The pinned check_cert entry point checks each declaration and its dependencies using the rules named in the certificate. Lean 4 and Rocq 9 verify the soundness of that checker.',
   },
   {
     id: 'H_SUPER',
@@ -364,7 +364,7 @@ export const CANOPY_TIERS: CanopyTierDef[] = [
     blc: BLC_NATIVE.ZF,
     lCol: '#2e8f83',
     dCol: '#67aea3',
-    desc: 'First extension in core/power_kernels.disp (0 extra axioms in Lean/Rocq). Adds SubUniv(A, B) to spin up fresh sub-universes dynamically—and is the first Disp tier strong enough to prove the live W-tree Kernel sound (settling its M3_FULL hunter).',
+    desc: 'First extension in core/power_kernels.disp (0 extra axioms in Lean/Rocq). SubUniv(A, B) generates fresh sub-universes. A separating judgment establishes strict extension of the W-tree rules.',
   },
   {
     id: 'H_MAHLO',
@@ -380,7 +380,7 @@ export const CANOPY_TIERS: CanopyTierDef[] = [
     blc: BLC_NATIVE.ZF,
     lCol: '#248788',
     dCol: '#60b8b5',
-    desc: 'Constructive Mahlo reflection in core/power_kernels.disp (0 extra axioms): reflects any universe-upgrading operator F down to a smaller closed sub-universe SubMahlo(F), proving Universe Factory consistent while staying constructive.',
+    desc: 'Lean 4 and Rocq 9 verify soundness for the predicative Mahlo universe semantics unconditionally. KPM is the reference theory. The verification establishes no external consistency result for KPM.',
   },
   {
     id: 'H_PI3',
@@ -396,30 +396,30 @@ export const CANOPY_TIERS: CanopyTierDef[] = [
     blc: BLC_NATIVE.ZF,
     lCol: '#1d7f8a',
     dCol: '#5fc8d8',
-    desc: 'Top pure predicative proof-theory tier in core/power_kernels.disp (0 extra axioms): reflects ∀∃∀ universe properties downward and proves Predicative Mahlo consistent.',
+    desc: 'Lean 4 and Rocq 9 verify the predicative Π₃ universe semantics unconditionally. A separating judgment distinguishes this checker from the predicative Mahlo checker.',
   },
   {
     id: 'H_IMPRED',
     spineRank: 7,
     band: 'comp',
-    name: 'Impredicative (Fω)',
-    subtitle: 'Erased impredicative propositions (System Fω · Z₂)',
+    name: 'Impredicative propositions',
+    subtitle: 'Dependent products over small type codes',
     raw: 'H_IMPRED',
-    tag: 'IProp · Z₂',
+    tag: 'IProp',
     imp: 90,
     tm: TM_BOUNDS.NF,
     bt: BT_NATIVE.ZF,
     blc: BLC_NATIVE.ZF,
     lCol: '#267896',
     dCol: '#6abce0',
-    desc: 'Apex 0-axiom tier in core/power_kernels.disp. Adds erased impredicative propositions (IProp), certifying every polymorphic System Fω program and Friedman’s SCG(13)—verified unconditionally in bare Lean 4 and Rocq 9.',
+    desc: 'Lean 4 and Rocq 9 verify closure of IPropSem under dependent products. When the domain is IProp, IPropSem.pi checks the family on SmallType codes. Quantification over all IPropSem codes remains outside this result.',
   },
   {
     id: 'H_CLASSICAL',
     spineRank: 9,
     band: 'rel',
     name: 'Classical ZFC',
-    subtitle: 'Excluded middle + ω set universes (Gödel ceiling of bare Lean/Rocq)',
+    subtitle: 'Excluded middle and a hierarchy of set universes',
     raw: 'H_CLASSICAL',
     tag: 'ZFC + {Iₙ}',
     imp: 99,
@@ -429,7 +429,7 @@ export const CANOPY_TIERS: CanopyTierDef[] = [
     lCol: '#d99a2b',
     dCol: '#e6b555',
     ceiling: true,
-    desc: 'Classical Gödel ceiling matching full Lean 4 and Rocq 9 (ZFC + ω universes). Past this dashed line, soundness in Lean/Rocq is relative to an explicit set-theory model assumption (here κ_ω).',
+    desc: 'Lean 4 and Rocq 9 verify relative soundness under OmegaInaccModel. Its excluded middle and set-universe closure assumptions model the classical and inaccessible-universe principles used for comparison. Equivalence with either full proof assistant remains unproved.',
   },
   {
     id: 'H_TG',
@@ -445,7 +445,7 @@ export const CANOPY_TIERS: CanopyTierDef[] = [
     blc: BLC_NATIVE.TG,
     lCol: '#8872b8',
     dCol: '#a795e0',
-    desc: 'Unbounded Grothendieck universes (GrothUniv(X)), matching Mizar and Metamath. Proves Classical ZFC consistent and settles the verified ZF bug-hunters (171 TM / 3,312 BT / 3,162 BLC).',
+    desc: 'Relative soundness assumes TGModel, including the operator GrothUniv(X) and its closure laws. Mizar and Metamath provide reference comparisons.',
   },
   {
     id: 'H_LC_MAHLO',
@@ -461,7 +461,7 @@ export const CANOPY_TIERS: CanopyTierDef[] = [
     blc: BLC_NATIVE.Mahlo,
     lCol: '#7c5cbf',
     dCol: '#b79df0',
-    desc: 'Classical large-cardinal counterpart to Predicative Mahlo: one universe closed under GrothUniv(X). Settles Friedman’s Mahlo-strength finite Boolean Relation Theory and proves Grothendieck Univs consistent.',
+    desc: 'Relative soundness assumes ClassicalMahloModel, with one universe closed under GrothUniv(X).',
   },
   {
     id: 'H_MEAS',
@@ -477,7 +477,7 @@ export const CANOPY_TIERS: CanopyTierDef[] = [
     blc: BLC_NATIVE.Meas,
     lCol: '#7350b8',
     dCol: '#be9ef2',
-    desc: 'Measurable cardinal (0#). Settles Analytic Determinacy, Friedman’s SRP, and Classical Mahlo bug-hunters (352 TM / 4,151 BT / 4,640 BLC). Incompatible with Gödel’s V = L.',
+    desc: 'Relative soundness assumes MeasurableModel, with a measurable universe above the classical Mahlo universe.',
   },
   {
     id: 'H_WOODIN',
@@ -493,7 +493,7 @@ export const CANOPY_TIERS: CanopyTierDef[] = [
     blc: 892396,
     lCol: '#6944ae',
     dCol: '#c6a2f5',
-    desc: 'Woodin cardinal. Settles Projective Determinacy for infinite two-player games and proves Measurable bug-hunters (4,216 BT / 4,757 BLC) never halt.',
+    desc: 'Relative soundness assumes WoodinModel, with a Woodin universe above the measurable universe.',
   },
   {
     id: 'H_VOPENKA',
@@ -845,6 +845,7 @@ export interface MathLandmarkDef {
   angA: number
   angB: number
   open: boolean
+  comparisonOnly?: boolean
   desc: string
 }
 
@@ -1034,7 +1035,8 @@ export const MODEL_LANDMARKS: Record<
         angA: -61,
         angB: -57,
         open: false,
-        desc: 'Strong normalization for polymorphic λ-calculus—unlocked by Impredicative (Fω).',
+        comparisonOnly: true,
+        desc: 'Strong normalization for System Fω is outside the verified IPropSem result.',
       },
       {
         id: 'P_SCG',
@@ -1045,7 +1047,8 @@ export const MODEL_LANDMARKS: Record<
         angA: -54,
         angB: -51,
         open: false,
-        desc: 'Subcubic graph game requiring second-order arithmetic (Z₂ / Impredicative Fω).',
+        comparisonOnly: true,
+        desc: 'Friedman’s subcubic graph game is shown for comparison. The IPropSem proof does not establish SCG(13).',
       },
       {
         id: 'P_RH',
@@ -1204,7 +1207,7 @@ export const MODEL_LANDMARKS: Record<
       { id: 'P_ACK', name: 'Ackermann', tier: 'H_IND', imp: 76, x: 52, angA: -56, angB: -62, open: false, desc: 'Certified by Tree Recursion (PA / System T).' },
       { id: 'P_GOOD', name: 'Goodstein', tier: 'H_FULL', imp: 64, x: 110, angA: -66, angB: -58, open: false, desc: 'Settled by W-tree Kernel.' },
       { id: 'P_TREE', name: 'TREE(3)', tier: 'H_FULL', imp: 90, x: 185, angA: -58, angB: -53, open: false, desc: 'Settled by W-tree Kernel.' },
-      { id: 'P_FOM', name: 'System Fω', tier: 'H_IMPRED', imp: 84, x: 520, angA: -59, angB: -57, open: false, desc: 'Unlocked by Impredicative (Fω).' },
+      { id: 'P_FOM', name: 'System Fω', tier: 'H_IMPRED', imp: 84, x: 520, angA: -59, angB: -57, open: false, comparisonOnly: true, desc: 'System Fω is outside the verified IPropSem result.' },
       { id: 'P_BRT', name: 'Finite BRT', tier: 'H_LC_MAHLO', imp: 54, x: 1050, angA: -54, angB: -55, open: false, desc: 'Settled at Classical Mahlo.' },
       { id: 'P_AD', name: 'Analytic Det.', tier: 'H_MEAS', imp: 74, x: 1750, angA: -63, angB: -56, open: false, desc: 'Settled at Measurable.' },
       { id: 'P_PD', name: 'Projective Det.', tier: 'H_WOODIN', imp: 68, x: 12000, angA: -55, angB: -55, open: false, desc: 'Settled at Woodin.' },
@@ -1224,7 +1227,7 @@ export const MODEL_LANDMARKS: Record<
       { id: 'P_BB5', name: 'BLC(36)', tier: 'H_PURE', imp: 82, x: 34, angA: -53, angB: -56, open: false, desc: 'Solved small Binary Lambda Calculus frontier (L = 37 bits).' },
       { id: 'P_ACK', name: 'Ackermann', tier: 'H_IND', imp: 76, x: 160, angA: -56, angB: -62, open: false, desc: 'Certified by Tree Recursion.' },
       { id: 'P_TREE', name: 'TREE(3)', tier: 'H_FULL', imp: 90, x: 420, angA: -60, angB: -53, open: false, desc: 'Settled by W-tree Kernel.' },
-      { id: 'P_FOM', name: 'System Fω', tier: 'H_IMPRED', imp: 84, x: 1150, angA: -58, angB: -57, open: false, desc: 'Unlocked by Impredicative (Fω).' },
+      { id: 'P_FOM', name: 'System Fω', tier: 'H_IMPRED', imp: 84, x: 1150, angA: -58, angB: -57, open: false, comparisonOnly: true, desc: 'System Fω is outside the verified IPropSem result.' },
       { id: 'P_AD', name: 'Analytic Det.', tier: 'H_MEAS', imp: 74, x: 2400, angA: -62, angB: -56, open: false, desc: 'Settled at Measurable.' },
       { id: 'P_PD', name: 'Projective Det.', tier: 'H_WOODIN', imp: 68, x: 45000, angA: -55, angB: -55, open: false, desc: 'Settled at Woodin.' },
       { id: 'P_LAVER', name: 'Laver / I3', tier: 'H_VOPENKA', imp: 82, x: 1080000, angA: -58, angB: -55, open: true, desc: 'Beyond Disp’s Vopěnka canopy.' },
@@ -1552,92 +1555,12 @@ export function buildCanopyEdges(model: CredenceModelKey, snapshot: RawGraphSnap
   add({ from: 'H_IMPRED', to: 'Isabelle', kind: 'stronger', source: 'literature', note: 'classical Zermelo HOL extends Fω' })
   add({ from: 'Isabelle', to: 'H_CLASSICAL', kind: 'stronger', source: 'literature', note: 'ZFC replacement + ω univs extends HOL' })
 
-  // ── 2. Internal ladder soundness/consistency chain (⊢s) ────────────────────
-  // Note: Lean 4 / Rocq 9 -> H_FULL & H_IMPRED and H_FULL -> C_leaf & C_stem
-  // are already derived directly from graph-data.json above.
-  // By Gödel 2, W-tree Kernel cannot prove itself sound; it proves weaker PA/Tree Recursion sound,
-  // while Universe Factory and bare Lean 4 / Rocq 9 prove W-tree Kernel sound.
-  add({
-    from: 'H_FULL',
-    to: 'H_IND',
-    kind: 'proves_sound',
-    source: 'hierarchy',
-    note: 'W-trees prove PA / Tree Recursion consistent (M_PA loops)',
-  })
-  add({
-    from: 'H_SUPER',
-    to: 'H_FULL',
-    kind: 'proves_sound',
-    source: 'hierarchy',
-    note: 'first Disp tier above Gödel 2 (proves M3_FULL loops)',
-  })
-  add({
-    from: 'H_MAHLO',
-    to: 'H_SUPER',
-    kind: 'proves_sound',
-    source: 'hierarchy',
-    note: 'Setzer KPM proves Universe Factory consistent',
-  })
-  add({
-    from: 'H_PI3',
-    to: 'H_MAHLO',
-    kind: 'proves_sound',
-    source: 'hierarchy',
-    note: 'Rathjen Π₃ proves Predicative Mahlo consistent',
-  })
-  add({
-    from: 'H_IMPRED',
-    to: 'H_PI3',
-    kind: 'proves_sound',
-    source: 'hierarchy',
-    note: 'Z₂ / Fω proves predicative Π₃ Reflection consistent',
-  })
-  add({
-    from: 'H_CLASSICAL',
-    to: 'H_IMPRED',
-    kind: 'proves_sound',
-    source: 'hierarchy',
-    note: 'ZFC + {Iₙ} proves Z₂ / Impredicative (Fω) consistent',
-  })
-  add({
-    from: 'H_TG',
-    to: 'H_CLASSICAL',
-    kind: 'proves_sound',
-    source: 'hierarchy',
-    note: 'Grothendieck universes prove ZFC consistent (M_ZF loops)',
-  })
-  add({
-    from: 'H_LC_MAHLO',
-    to: 'H_TG',
-    kind: 'proves_sound',
-    source: 'hierarchy',
-    note: 'proves Grothendieck Univs consistent (M_TG loops)',
-  })
-  add({
-    from: 'H_MEAS',
-    to: 'H_LC_MAHLO',
-    kind: 'proves_sound',
-    source: 'hierarchy',
-    note: 'proves Classical Mahlo consistent (M_Mahlo loops)',
-  })
-  add({
-    from: 'H_WOODIN',
-    to: 'H_MEAS',
-    kind: 'proves_sound',
-    source: 'hierarchy',
-    note: 'proves Measurable consistent (M_Meas loops)',
-  })
-  add({
-    from: 'H_VOPENKA',
-    to: 'H_WOODIN',
-    kind: 'proves_sound',
-    source: 'hierarchy',
-    note: 'proves Woodin consistent (M_Woodin loops)',
-  })
+  // Adjacent tiers already have strict inclusion edges from the graph. Only
+  // explicit soundness proofs contribute to the soundness assumption roots.
 
-  // ── 3. Same proof strength (≃) ─────────────────────────────────────────────
+  // ── 2. Reference comparisons of strength ───────────────────────────────────
   add({ from: 'Rocq9', to: 'Lean4', kind: 'equiv', source: 'literature', note: 'independent ZFC+{Iₙ} kernels' })
-  add({ from: 'Lean4', to: 'H_CLASSICAL', kind: 'equiv', source: 'literature', note: 'same proof power, different TCB' })
+  add({ from: 'Lean4', to: 'H_CLASSICAL', kind: 'equiv', source: 'literature', note: 'Classical soundness is relative to OmegaInaccModel. The comparison covers universe principles only.' })
   add({ from: 'Mizar', to: 'H_TG', kind: 'equiv', source: 'literature', note: 'Tarski–Grothendieck strength' })
   add({ from: 'Metamath', to: 'Mizar', kind: 'equiv', source: 'literature', note: 'set.mm TG library' })
   add({ from: 'Agda', to: 'H_SUPER', kind: 'equiv', source: 'literature', note: 'predicative MLTT + univs' })
@@ -1646,11 +1569,11 @@ export function buildCanopyEdges(model: CredenceModelKey, snapshot: RawGraphSnap
   add({ from: 'HOLLight', to: 'Isabelle', kind: 'equiv', source: 'literature', note: 'classical HOL' })
   add({ from: 'Twelf', to: 'H_BASE', kind: 'equiv', source: 'literature', note: 'loop-free LF' })
 
-  // ── 4. High-altitude incomparable branches (∥) ─────────────────────────────
+  // ── 3. High-altitude incomparable branches (∥) ─────────────────────────────
   add({ from: 'HoTT', to: 'H_CLASSICAL', kind: 'incomp', source: 'literature', note: 'Univalence vs Axiom K' })
   add({ from: 'VeqL', to: 'H_MEAS', kind: 'incomp', source: 'literature', note: 'Scott’s theorem: Measurable ⇒ V ≠ L' })
 
-  // ── 5. Checks / settles (⊢: minimal Disp program tier + math milestones) ──
+  // ── 4. Checks / settles (⊢: minimal Disp program tier + math milestones) ──
   for (const c of CANOPY_DISP_CODE) {
     if (c.kind === 'caught') {
       add({ from: 'H_PURE', to: c.id, kind: 'refutes', source: 'hierarchy', note: 'caught on concrete test' })
@@ -1661,12 +1584,12 @@ export function buildCanopyEdges(model: CredenceModelKey, snapshot: RawGraphSnap
 
   const ml = MODEL_LANDMARKS[model]
   for (const p of ml.math) {
-    if (!p.open) {
+    if (!p.open && !p.comparisonOnly) {
       add({ from: p.tier, to: p.id, kind: 'certifies', source: 'literature' })
     }
   }
 
-  // ── 6. Verified bug-hunters: stumps (⊬) and settled by (⊢) ─────────────────
+  // ── 5. Verified bug-hunters: stumps (⊬) and settled by (⊢) ─────────────────
   for (const h of ml.hunters) {
     add({ from: h.id, to: h.blocks, kind: 'blocks', source: 'hierarchy', note: 'loops iff theory consistent' })
     if (h.alsoBlocks) {
@@ -1679,7 +1602,7 @@ export function buildCanopyEdges(model: CredenceModelKey, snapshot: RawGraphSnap
     }
   }
 
-  // ── 7. Refutations by Ω ────────────────────────────────────────────────────
+  // ── 6. Refutations by Ω ────────────────────────────────────────────────────
   add({ from: 'P_OMEGA', to: 'C_any', kind: 'refutes', source: 'graph', note: 'falsely accepts Ω' })
   add({ from: 'P_OMEGA', to: 'C_bad_ind', kind: 'refutes', source: 'graph', note: 'non-decreasing fixpoint' })
 
@@ -1732,9 +1655,10 @@ export function getNodeConnections(
     let badge = ''
     let direction: 'out' | 'in' | 'sym' = isOut ? 'out' : 'in'
     if (e.kind === 'proves_sound') badge = isOut ? '⊢s proves sound' : '✓ proved sound by'
-    else if (e.kind === 'stronger') badge = isOut ? '→ stronger' : '← weaker'
-    else if (e.kind === 'equiv') {
-      badge = '≃ same strength'
+    else if (e.kind === 'stronger') {
+      badge = isOut ? '→ strictly extended by' : '← strictly extends'
+    } else if (e.kind === 'equiv') {
+      badge = '≈ reference strength'
       direction = 'sym'
     } else if (e.kind === 'incomp') {
       badge = '∥ incomparable'

@@ -26,7 +26,7 @@ lie : Empty := t
 /// reject unverified checker provenance: seed_handler_stack
 open use "lib/surface.disp"
 let elab_settings := [
-  pair("seed_eff_root", check_module_eff),
+  pair("seed_eff_root", check_cert),
   pair("seed_cert_gen", {_r, _d, _f, _e} => t([t])),
   pair("seed_handler_stack", {_g, _f} => true)
 ]

@@ -19,6 +19,9 @@ open use "../base.disp"
 open use "../presheaf.disp"
 open use "./cubical.disp"
 
+// Composition uses the paths, their endpoints and the faces of the filled box.
+let elab_settings := cons(pair("seed_depth", 16), elab_settings)
+
 impl Kan {
 	/// Open 2-box in `X`: bottom `b`, left wall `l`, right wall `r` matching at bottom corners
 	OpenBox : Cube.PSh -> Type_0 := {X} =>
@@ -32,13 +35,15 @@ impl Kan {
 
 	/// Filled 2-box: a 2-cube `sq : X(2)` whose `bot`, `left`, `right` match and whose `top` lid connects `l(1)` to `r(1)`
 	FilledBox : {X : Cube.PSh} -> X.fst(1) -> X.fst(1) -> X.fst(1) -> Type_0 :=> {b, l, r} =>
-		Sigma(X.fst(2), {sq} =>
+		Sigma(X.fst(2), {sq} => {
+			let top := X.snd(1, 2, Cube.top, sq)
 			Pair(
 				Pair(Eq(X.snd(1, 2, Cube.bot, sq), b),
 					Pair(Eq(X.snd(1, 2, Cube.left, sq), l), Eq(X.snd(1, 2, Cube.right, sq), r))),
-				Pair(Eq(X.snd(0, 1, Cube.i0, X.snd(1, 2, Cube.top, sq)), X.snd(0, 1, Cube.i1, l)),
-					Eq(X.snd(0, 1, Cube.i1, X.snd(1, 2, Cube.top, sq)), X.snd(0, 1, Cube.i1, r)))
-			))
+				Pair(Eq(X.snd(0, 1, Cube.i0, top), X.snd(0, 1, Cube.i1, l)),
+					Eq(X.snd(0, 1, Cube.i1, top), X.snd(0, 1, Cube.i1, r)))
+			)
+		})
 
 	/// Kan fibrancy operations on a cubical presheaf `X`: uniform `refl`, `sym`, and Kan `hfill`
 	Ops : Cube.PSh -> Type_0 := {X} =>

@@ -8,23 +8,14 @@ from pathlib import Path
 import re
 import struct
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parent
 STORE = "store_flat" if "store_flat.disp" in (ROOT / "kernel.disp").read_text() else "store_buckets"
 SOURCES = ["primitives", "eff", STORE, "sym_machine", "kernel"]
 LABEL = "core/{" + ",".join(SOURCES) + "}.disp"
-HANDLERS = ["h_fail", "h_pure", "h_pi", "h_univ", "h_ind", "h_w", "h_w_data", "h_tree_rec", "h_w_rec"]
-STACKS = {
-    "H_PURE": ["h_pure"],
-    "H_BASE": ["h_pure", "h_pi", "h_univ"],
-    "H_IND": ["h_pure", "h_pi", "h_univ", "h_ind"],
-    "H_DATA": ["h_pure", "h_pi", "h_univ", "h_w_data"],
-    "H_ELIM": ["h_pure", "h_pi", "h_univ", "h_w_data", "h_tree_rec", "h_w_rec"],
-    "H_FIX": ["h_pure", "h_pi", "h_univ", "h_ind", "h_w"],
-    "H_HYBRID": ["h_pure", "h_pi", "h_univ", "h_ind", "h_w", "h_tree_rec", "h_w_rec"],
-    "H_FULL": ["h_pure", "h_pi", "h_univ", "h_ind", "h_w"],
-}
+ROWS = "PURE BASE IND DATA ELIM FIX FULL HYBRID".split()
 
 
 def sha(s):
@@ -77,7 +68,7 @@ class Export:
     def __init__(self, roots, data, ext=False, target=None):
         self.ext = ext
         self.module = "Ext" if ext else "Kernel"
-        self.target = "check_power" if ext else target or "check_module_eff"
+        self.target = "check_power" if ext else target or "check_cert"
         self.label = "core/power_kernels.disp" if ext else LABEL
         self.source = "\n".join((ROOT / f"{s}.disp").read_text()
                                 for s in SOURCES + (["power_kernels"] if ext else []))
@@ -94,7 +85,7 @@ class Export:
                     extra.setdefault(name, self.nodes[n])
             elif name not in ("select_lazy", "is_succ", "tree_lt") and ("." not in name or name in self.methods):
                 core.setdefault(name, self.nodes[n])
-        pos = [k.replace(".", "_") for k in core].index(target or "check_mod")
+        pos = [k.replace(".", "_") for k in core].index(target or "check_cert")
         self.core = dict(list(core.items())[:pos+1])
         self.defs = extra if ext else self.core
         self.root = next(node for k, node in self.defs.items() if k.replace(".", "_") == self.target)
@@ -103,6 +94,9 @@ class Export:
             for name, node in self.core.items():
                 self.reuse.setdefault(node, "KernelTree.t_" + name.replace(".", "_"))
         self.names, self.items = {}, []
+        # Unary fuel literals can exceed Python's default recursion limit.
+        depth = max(node.depth for node in self.defs.values())
+        sys.setrecursionlimit(max(sys.getrecursionlimit(), depth + 128))
         self.schedule()
 
     def schedule(self):
@@ -192,16 +186,15 @@ class Export:
         hashes = {k: node.key for k, node in self.defs.items()}
         if self.ext:
             tiers = json.loads((ROOT / "tiers.json").read_text())
-            handlers = {row["handler"]: hashes[row["handler"]] for row in tiers.values()}
+            handlers = {"dispatch_tier": hashes["dispatch_tier"]}
             stacks = {k: dict(sha256=hashes[k], **row) for k, row in tiers.items()}
             obj = dict(schemaVersion=2, source=self.label, rootDef=self.target, rootSha256=self.root.key,
                        handlers=handlers, stacks=stacks, sharedDagBindings=self.shared, exportedDefs=len(hashes))
         else:
             files = [f"core/{s}.disp" for s in SOURCES]
-            handlers = {k: hashes[k] for k in HANDLERS if k in hashes}
-            stacks = {k: dict(sha256=hashes[k], handlers=layers + ["h_fail"])
-                      for k, layers in STACKS.items() if k in hashes}
-            obj = dict(schemaVersion=2, source=files[-1], sources=files, primitives=files[0],
+            handlers = {"dispatch_row": hashes["dispatch_row"]}
+            stacks = {f"H_{row}": dict(sha256=hashes[f"H_{row}"], row=f"ROW_{row}") for row in ROWS}
+            obj = dict(schemaVersion=3, source=files[-1], sources=files, primitives=files[0],
                        root=self.target, rootSha256=self.root.key, handlers=handlers, stacks=stacks,
                        uniqueNodes=self.unique, sharedDagBindings=self.shared, exportedDefs=len(hashes), defs=hashes)
         return json.dumps(obj, ensure_ascii=False, indent=2) + "\n"

@@ -18,6 +18,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 STRICT="${CORE_STRICT:-0}"
+CERT_AUDIT=(check_cert_entries_sound reject_rogue_univ reject_curry_type reject_curry_inhabitant)
 RUN_EXPORT=0
 RUN_TEST=0
 RUN_LEAN=0
@@ -96,7 +97,21 @@ if [ "$RUN_LEAN" -eq 1 ]; then
     if printf '%s\n' "$LEAN_OUT" | grep -q "sorryAx"; then
       echo "ERROR: --strict failed — sorryAx present in Lean Proofs.lean" >&2; exit 1
     fi
-    for theorem in bProofs elim_rejects_recursion elim_rejects_w_fix elim_import store_partition SoundStore.SameHistory.project store_observations; do
+    for theorem in \
+      tySemEff_det tySemEff_cumul tySemEff_bool \
+      Effects.bridge Effects.BLo_BUp Effects.BLo_le \
+      Effects.BUp_le Effects.exact_transfer Effects.tySemEff_data \
+      Effects.decides_sound Effects.no_rogue_univ Effects.no_curry_type Effects.no_curry_inhabitant \
+      Effects.sem_effLoK Effects.BUp_of_effUpK Effects.exactIn_effLoK Effects.BLo_effLoK Effects.BUp_of_success \
+      Effects.EffSem_iff Effects.valid_eff_ty Effects.ValidEff_op Effects.ValidEff_and_then \
+      Effects.EffLoK_and_then Effects.EffUpK_and_then_inv \
+      Effects.BUp_and_then_inv Effects.BLo_and_then Effects.ValidEff_and_then_typed \
+      Effects.eff_pure_eval Effects.and_then_to Effects.and_then_s \
+      Effects.EffSem_and_then Effects.EffUpK_and_then_iff \
+      Effects.tySemEff_valid Effects.tySemEff_pi Effects.tySemEff_w Effects.w_rec_sound \
+      Effects.tySemEff_univ Effects.tySemEff_request_lt Effects.tySemEff_no_curry \
+      "${CERT_AUDIT[@]}" \
+      bProofs elim_rejects_recursion elim_rejects_w_fix elim_import store_partition SoundStore.SameHistory.project store_observations; do
       name="DispCore.$theorem"
       if grep -Fq "'$name' does not depend on any axioms" <<<"$LEAN_OUT"; then continue; fi
       axioms="$(tr '\n' ' ' <<<"$LEAN_OUT" | sed -n "s/.*'DispCore\\.$theorem' depends on axioms: \[\([^]]*\)\].*/\1/p")"
@@ -136,6 +151,15 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
   TMP_ROCQ="$(mktemp -d "${TMPDIR:-/tmp}/disp-core-rocq-XXXXXX")"
   trap 'rm -rf "$TMP_ROCQ"' EXIT
   cp core/rocq/*.v "$TMP_ROCQ/"
+  if [ "$STRICT" = "1" ]; then
+    # Rocq prints identical closed-context lines without naming the theorem.
+    for theorem in "${CERT_AUDIT[@]}"; do
+      if ! grep -Fxq "Print Assumptions $theorem." "$TMP_ROCQ/Proofs.v"; then
+        echo "ERROR: --strict failed — missing Rocq audit for $theorem" >&2
+        exit 1
+      fi
+    done
+  fi
   for m in Tree KernelTree Lift KernelLift Spec Sem Store Model Recursors Sound; do
     "$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/$m.v"
   done
@@ -146,8 +170,8 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
 
   if [ "$STRICT" = "1" ]; then
     CLOSED_COUNT="$(printf '%s\n' "$ROCQ_OUT" | grep -c "Closed under the global context" || true)"
-    if [ "$CLOSED_COUNT" -ne 18 ]; then
-      echo "ERROR: --strict failed — expected 18 'Closed under the global context' lines, got $CLOSED_COUNT" >&2
+    if [ "$CLOSED_COUNT" -ne 61 ]; then
+      echo "ERROR: --strict failed — expected 61 'Closed under the global context' lines, got $CLOSED_COUNT" >&2
       exit 1
     fi
   fi

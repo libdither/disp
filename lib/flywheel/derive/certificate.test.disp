@@ -8,7 +8,7 @@ open use raw "certificate.disp"
 
 let ty := Pi(Tree, {x} => Eq(x, x))
 let refl := {_x} => t
-let previous := b_as(ty, refl)
+let previous := refl
 let apply := {x} => previous(x)
 let entries := [pair("refl", pair(ty, refl)), pair("apply", pair(ty, apply))]
 let ready := Certificate.prepare(entries, "full")
@@ -38,13 +38,13 @@ test is_stem(Certificate.make(both, "direct")) = true
 test Certificate.replay(both, job) = false
 
 let tip := ProofOp.Pure_Check(1)
-let cut := ProofOp.Pure_Cut(ty, refl, tip).with_k(tip)
+let cut := ProofOp.Pure_Cut(ty, refl).with_k(pair(tip, tip))
 let split := ProofOp.Pure_Split(0).with_k((tip, cut, tip))
-let pi := ProofOp.Pi_App(t, t, t, 1, cut).with_k(split)
-let rec_call := ProofOp.Ind_App(t, t, 1, tip).with_k(tip)
-let w_call := ProofOp.W_App(t, t, 1, cut).with_k(rec_call)
+let pi := ProofOp.Pi_App(t, t, t, 1).with_k(pair(cut, split))
+let rec_call := ProofOp.Ind_App(t, t, 1).with_k(pair(tip, tip))
+let pi_call := ProofOp.Pi_App(t, t, t, 1).with_k(pair(cut, rec_call))
 test Certificate.count([]) = 0
 test Certificate.count([tip, cut]) = 4
 test Certificate.count([split]) = 6
 test Certificate.count([pi]) = 10
-test Certificate.count([rec_call, w_call]) = 10
+test Certificate.count([rec_call, pi_call]) = 10

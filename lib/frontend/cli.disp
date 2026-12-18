@@ -384,8 +384,7 @@ raw let rec cli_merkle_hash_io := {state, memo} => {
 
 raw let CLI_EXT_PINNED := [
 	"check_power",
-	"h_super", "h_mahlo", "h_pi3", "h_impred", "h_classical",
-	"h_tg", "h_lc_mahlo", "h_meas", "h_woodin", "h_vopenka",
+	"dispatch_tier",
 	"H_SUPER", "H_MAHLO", "H_PI3", "H_IMPRED", "H_CLASSICAL",
 	"H_TG", "H_LC_MAHLO", "H_MEAS", "H_WOODIN", "H_VOPENKA"
 ]
@@ -410,7 +409,7 @@ raw let cli_core_export_cmd := {argv, pins} => {
 	let lock_p := cli_join_path(root, if (is_ext) { "core/power_kernels.lock.json" } else { "core/kernel.lock.json" })
 	let lean_p := cli_join_path(root, if (is_ext) { "core/lean/ExtTree.lean" } else { "core/lean/KernelTree.lean" })
 	let rocq_p := cli_join_path(root, if (is_ext) { "core/rocq/ExtTree.v" } else { "core/rocq/KernelTree.v" })
-	let root_nm := if (is_ext) { "check_power" } else { "check_module_eff" }
+	let root_nm := if (is_ext) { "check_power" } else { "check_cert" }
 	res <- cli_compile_file_pinned(src_p, false, [], [], false, [], pins)
 	if (res.fst != "Ok") { cli_die(1, raw_str_concat(["disp core-export: compile failed: ", res.snd])) }
 	else {
@@ -713,8 +712,10 @@ raw let cli_wasm_run_cmd := {argv, pins} =>
 		}
 	}
 
-/// Ordered list of 15 hot pure-Disp compiler + frontend + tool functions compiled to native `@x86`
-/// and embedded into standalone ELF64 `disp`. Matches `boot/disp-boot/src/lib.rs:SELF_JIT_TARGETS` verbatim.
+// The native extractor looks up top-level names in the CLI artifact.
+raw typed_tail := Ops.transfer
+
+/// Bootstrap and self-build embed the same ordered set of native functions.
 raw CLI_SELF_JIT_TARGETS := [
 	"x86_emit_instr",
 	"x86_emit_fo_mod",
@@ -731,11 +732,13 @@ raw CLI_SELF_JIT_TARGETS := [
 	"dl_use_edges_toks",
 	"doc_lint_source_toks",
 	"lint_source_body"
-]
+] ++ CompilerWork.symbolic
 
-/// The boot compiler keeps its original table. The optimizer also profiles proof search and replay.
-raw cli_view_names := {packed} =>
-	if (packed) { CLI_SELF_JIT_TARGETS ++ CompilerWork.symbolic } else { CLI_SELF_JIT_TARGETS }
+raw cli_view_names := {_packed} => CLI_SELF_JIT_TARGETS
+
+/// Both builders must verify the extraction before emitting a native proof function.
+raw cli_valid_view := {name, handle, extraction} =>
+	not(CompilerWork.prover(name)) || certify_extraction(handle, extraction).fst == "Ok"
 
 raw let cli_fomod_arity := {fo_mod} => {
 	let (fns, idx) := fo_mod.snd
@@ -762,7 +765,7 @@ raw let rec cli_build_jit_specs_go := {names, cli_art, selected, memo, acc_rev} 
 				let arity := cli_fomod_arity(fo)
 				if (is_zero(arity) || not(nat_le(arity, 6))) { cli_die(1, raw_append("unsupported arity: ", nm)) }
 				else if (raw_mem(memo, nm) && arity != 1) { cli_die(1, raw_append("memoization requires a unary view: ", nm)) }
-				else if (CompilerWork.prover(nm) && certify_extraction(hit.fst, er.snd).fst != "Ok") {
+				else if (not(cli_valid_view(nm, hit.fst, er.snd))) {
 					cli_die(1, raw_append("unverified compiler binding: ", nm))
 				}
 				else if (is_stem(chosen)) {

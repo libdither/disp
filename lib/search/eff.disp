@@ -11,9 +11,12 @@ raw open use raw "../list.disp"
 raw open use raw "../option.disp"
 
 /// Structural free-monad algebraic effect type family: `Pure(v : A)` or `Op(tag, arg, k)`.
+/// The structural type stores the continuation opaquely. It provides no
+/// responses with which to invoke it. Only a handler knows the response
+/// protocol, and handling a general recursive program need not terminate.
 Eff : Type_0 -> Type_0 := {A} =>
 	Sigma({tag} => tag == "Pure" || tag == "Op",
-		{tag} => if (tag == "Pure") { A } else { Pair(Tree, Pair(Tree, Tree)) })
+		{tag} => if (tag == "Pure") { A } else { Pair(Tree, Pair(Tree, Empty -> Tree)) })
 
 raw impl Eff {
 	/// Pure completed value.

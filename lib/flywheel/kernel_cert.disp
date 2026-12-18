@@ -5,11 +5,11 @@
 // Bridges algorithmic inner-loop rewrites (like `slow_rev -> rev_acc` or
 // `linmem` arena transforms, which change recursion structure beyond what
 // `Fo.verify_opt_mod` can validate structurally) directly to the pinned `T_0`
-// core kernel `check_module_eff(H_FULL, ...)` with cross-entry lemma promotion
-// and `IndOp.Lex` lexicographic induction.
+// core kernel `check_cert` with cross-entry lemma promotion
+// and nested structural induction.
 //
 // ZERO TRUST in `auto_cert_module_row` or any LLM-supplied candidate/proof:
-// `fw_kernel_cert_entries` returns `true` ONLY if pinned `check_module_eff`
+// `fw_kernel_cert_entries` returns `true` ONLY if pinned `check_cert`
 // accepts the synthesized or explicit proof list over the exact module entries.
 
 raw open use "../../core/kernel.disp"
@@ -25,10 +25,10 @@ raw let rec fw_append := {xs, ys} =>
 /// One closed argument lets the runtime reuse only an identical module and proof list.
 /// After eviction, the same call runs the pinned checker from the empty environment.
 raw fw_kernel_check := {job} =>
-	is_fork(job) && check_module_eff(H_FULL, job.fst, job.snd) == true
+	is_fork(job) && replay_entries(ROW_FULL, [], job.fst, job.snd) == true
 
 /// Certify a list of `(name, (T, v))` entries directly under pinned `core/kernel.disp`
-/// (`check_module_eff(H_FULL, entries, pfs)`). Synthesizes proofs via untrusted
+/// (`replay_entries(ROW_FULL, [], entries, pfs)`). Synthesizes proofs via untrusted
 /// `auto_cert_module_row` and checks them with the pinned `T_0` kernel.
 raw fw_kernel_cert_entries := {depth, fuel, entries} => {
 	let pfs_o := auto_cert_module_row(ROW_FULL, depth, fuel, entries)
@@ -36,13 +36,13 @@ raw fw_kernel_cert_entries := {depth, fuel, entries} => {
 }
 
 /// Certify a list of `(name, (T, v))` entries using caller/LLM-supplied explicit `ProofOp`
-/// proof trees directly against pinned `check_module_eff(H_FULL, ...)` (skips auto search).
+/// proof trees directly against pinned `check_cert` (skips auto search).
 raw fw_kernel_cert_with_proofs := {_fuel, entries, proofs} =>
 	fw_kernel_check(pair(entries, proofs))
 
 /// Certify a unary algorithmic rewrite `∀ x : dom, orig_fn(x) == cand_fn(x)` directly under
 /// pinned `core/kernel.disp` (`H_FULL`), optionally preceded by helper lemma entries that
-/// accumulate in `env` via `check_module_eff`'s cross-entry lemma barrier.
+/// accumulate in `env` via `check_cert`'s cross-entry lemma barrier.
 raw fw_kernel_cert_equiv_1 := {depth, fuel, lemmas, dom, orig_fn, cand_fn, pf_val} => {
 	let equiv_ty := Pi(dom, {x} => Eq(orig_fn(x), cand_fn(x)))
 	let entries := fw_append(lemmas, [pair("alg_equiv", pair(equiv_ty, pf_val))])

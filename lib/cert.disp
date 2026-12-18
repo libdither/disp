@@ -53,12 +53,16 @@ ParentT0 : Nat -> Nat -> Any := {d, f} => pair("T0", pair(d, f))
 ParentT0Row : Any -> Nat -> Nat -> Any := {row, d, f} => pair("T0Row", pair(row, pair(d, f)))
 ParentCert : Any -> Any := {parent_cert} => pair("Cert", parent_cert)
 
+// Keep the checker and its evidence typed when packaging them as data.
+let direct_token := Pair(Any, Pair(Any, Pair(Any -> Bool, Any)))
+WrappedToken : Type_0 := Pair(Any, Pair(Any, Sigma((Any -> Bool) -> Any -> Bool, IsSoundModWrapper)))
+
 /// Bundle a concrete module checker + soundness proof into a `seed_cert` token
-cert_mod_direct : {parent_ref : Any, K : Any -> Bool, proof : Any} -> Any :=>
+cert_mod_direct : {parent_ref : Any, K : Any -> Bool, proof : Any} -> direct_token :=>
 	pair("SeedCertDirect", pair(parent_ref, pair(K, proof)))
 
 /// Bundle a parametric module-checker wrapper + soundness proof into a `seed_cert` token
-cert_mod_wrap : {parent_ref : Any, W : (Any -> Bool) -> Any -> Bool, proof : IsSoundModWrapper(W)} -> Any :=>
+cert_mod_wrap : {parent_ref : Any, W : (Any -> Bool) -> Any -> Bool, proof : IsSoundModWrapper(W)} -> WrappedToken :=>
 	pair("SeedCertWrap", pair(parent_ref, pair(W, proof)))
 
 /// Fast shape-guard wrapper: rejects non-list/non-pair malformed module spines before delegating to `P`
@@ -135,9 +139,9 @@ world_mod_wrap_enforces : {ok_ty : Tree -> Bool, P : Any -> Bool, entries : Any}
 	if (as((Tree -> Bool) -> Any -> Bool, entries_types_ok)(ok_ty, entries)) { {_e} => qed } else { {_e} => qed }
 
 /// Build a `T_1` certified module checker (`t1-certified`) enforcing type predicate `ok_ty` over pinned `T_0`
-cert_world : (Tree -> Bool) -> Any := {ok_ty} =>
+cert_world : (Tree -> Bool) -> WrappedToken := {ok_ty} =>
 	cert_mod_wrap(ParentT0(CHECK_DEPTH, CHECK_FUEL), world_mod_wrap(ok_ty), world_mod_wrap_sound(ok_ty))
 
 /// Build a `T_1` certified module checker (`t1-certified`) enforcing `(T, v)` predicate `ok_entry` over pinned `T_0`
-cert_entry_world : (Tree -> Tree -> Bool) -> Any := {ok_entry} =>
+cert_entry_world : (Tree -> Tree -> Bool) -> WrappedToken := {ok_entry} =>
 	cert_mod_wrap(ParentT0(CHECK_DEPTH, CHECK_FUEL), entry_mod_wrap(ok_entry), entry_mod_wrap_sound(ok_entry))

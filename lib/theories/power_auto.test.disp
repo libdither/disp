@@ -12,7 +12,7 @@ open use "../../core/kernel.disp"
 open use "../../core/power_kernels.disp"
 open use raw "power_auto.disp"
 
-let F := 128
+let F := 1024
 let D := 4
 
 // Core fallback through `power_check` (`H_FULL` & `H_SUPER`)

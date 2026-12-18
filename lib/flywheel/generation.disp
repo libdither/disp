@@ -11,7 +11,7 @@ raw let check := {path} => pair(path, ["test", "--verify", path])
 raw let lint := {path} => pair(path, ["lint", path])
 
 raw impl CompilerWork {
-	symbolic := ["auto_search_run", "m_steps_env_go"]
+	symbolic := ["m_step_env", "m_steps_env_go", "sequence_at", "to_call", "typed_tail", "auto_search_run"]
 	prover := raw_mem(CompilerWork.symbolic)
 	training := {proof} => if (proof) { check("lib/theories/elim.test.disp") } else { lint("lib/frontend") }
 	heldout := {name} =>

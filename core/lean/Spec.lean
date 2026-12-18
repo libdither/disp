@@ -3,28 +3,21 @@
   ======================================================================================
   THIS FILE CONTAINS ZERO TACTICS, ZERO PROOFS, AND ZERO `sorry`.
 
-  States the exact semantic model of `core/kernel.disp` — raw tree-calculus
-  predicates plus the 5 pairwise-disjoint callable wait-closure type formers
-  (`Eq`, `Sigma`, `Pi`, `Universe`, `W`) — and the modular soundness contract
-  (`BSpec`) over the exported trees:
-    - `KernelTree.t_h_fail`, `t_h_pure`, `t_h_pi`, `t_h_univ`, `t_h_ind`, `t_h_w`, `t_h_w_data`, `t_h_tree_rec`, `t_h_w_rec`
-    - `KernelTree.t_H_PURE`, `t_H_BASE`, `t_H_IND`, `t_H_DATA`, `t_H_ELIM`, `t_H_FULL`, `t_H_HYBRID`, `t_stack_of_row`
-    - `KernelTree.t_check_eff` and `KernelTree.t_B` (`t_check_module_eff`).
+  Each row denotes one handler. The untrusted proof tree supplies no executable rules.
 -/
 import Tree
 import KernelTree
+import KernelLift
 
 namespace DispCore
 
 -- ================================================================
--- Structured Type Formers (5 pairwise-disjoint callable wait-closures)
--- ================================================================
-
-def tEq    (a b : Tree)   : Tree := Tree.fork (Tree.stem KernelTree.t_Eq_h)    (Tree.fork Tree.leaf (Tree.fork a b))
-def tSigma (A fam : Tree) : Tree := Tree.fork (Tree.stem KernelTree.t_Sigma_h) (Tree.fork Tree.leaf (Tree.fork A fam))
-def tPi    (A fam : Tree) : Tree := Tree.fork (Tree.stem KernelTree.t_Pi_h)    (Tree.fork Tree.leaf (Tree.fork A fam))
-def tUniv  (k : Nat)      : Tree := Tree.fork (Tree.stem KernelTree.t_Univ_h)  (Tree.fork Tree.leaf (natToTree k))
-def tW     (A fam : Tree) : Tree := Tree.fork (Tree.stem KernelTree.t_W_h)     (Tree.fork Tree.leaf (Tree.fork A fam))
+-- Partial applications from the checked derivations of the exported constructors.
+def tEq    := KernelLift.Eq_c2
+def tSigma := KernelLift.Sigma_m
+def tPi    := KernelLift.Pi_c2
+def tUniv  (k : Nat) := KernelLift.Universe_c1 (natToTree k)
+def tW     := KernelLift.W_c2
 
 def tPair (A B : Tree) : Tree := tSigma A (Tree.fork Tree.leaf B)
 def tFn   (A B : Tree) : Tree := tPi    A (Tree.fork Tree.leaf B)
@@ -34,8 +27,9 @@ def tAny   : Tree := KernelTree.t_Any
 def tEmpty : Tree := KernelTree.t_Empty
 def tUnit  : Tree := KernelTree.t_Unit
 
--- Algebraic effect `Eff` constructors (`eff_pure x = fork (fork (stem leaf) leaf) x`)
-def tEffPure (x : Tree) : Tree := Tree.fork (Tree.fork (Tree.stem Tree.leaf) Tree.leaf) x
+-- The unused continuation in eff_pure is the constant leaf function.
+def tEffPure (x : Tree) : Tree :=
+  .fork (.fork tFalse x) (.fork .leaf .leaf)
 
 -- ================================================================
 -- Stratified Semantic Realizability (strictly positive, cumulative)
@@ -47,75 +41,81 @@ inductive WSem (PA : Tree → Prop) (PB : Tree → Tree → Prop) : Tree → Pro
       (∀ b y, PB a b → EvalsTo f b y → WSem PA PB y) →
       WSem PA PB (Tree.fork a f)
 
-def IsPredShape (P : Tree) : Prop :=
-  (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_Eq_h)    (Tree.fork Tree.leaf p)) ∧
-  (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_Sigma_h) (Tree.fork Tree.leaf p)) ∧
-  (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_Pi_h)    (Tree.fork Tree.leaf p)) ∧
-  (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_Univ_h)  (Tree.fork Tree.leaf p)) ∧
-  (∀ p, P ≠ Tree.fork (Tree.stem KernelTree.t_W_h)     (Tree.fork Tree.leaf p))
+def tEffOp (op k : Tree) : Tree := .fork (.fork tTrue op) k
+def IsEffOp (r : Tree) := ∃ op k, r = tEffOp op k
+def tTyForall (A F f : Tree) := Tree.fork .leaf (.fork A (.fork F f))
+def tTyInUniv (j : Nat) (X : Tree) := Tree.fork (natToTree 1) (.fork (natToTree j) X)
+def tTyInW (A B w : Tree) := Tree.fork (natToTree 2) (.fork A (.fork B w))
 
-inductive TySemLevel (isTy : Nat → Tree → Prop) (lvl : Nat) : Tree → (Tree → Prop) → Prop where
-  | pred  : ∀ P, IsPredShape P →
-      TySemLevel isTy lvl P (fun v => EvalsTo P v tTrue)
-  | eq    : ∀ a b,
-      TySemLevel isTy lvl (tEq a b) (fun v => v = Tree.leaf ∧ a = b)
-  | sigma : ∀ A fam PA (PB : Tree → Tree → Prop),
-      TySemLevel isTy lvl A PA →
-      (∀ a, PA a → ∃ B, EvalsTo fam a B) →
-      (∀ a B, PA a → EvalsTo fam a B → TySemLevel isTy lvl B (PB a)) →
-      TySemLevel isTy lvl (tSigma A fam)
-        (fun v => ∃ v1 v2, v = Tree.fork v1 v2 ∧ PA v1 ∧ PB v1 v2)
-  | pi    : ∀ A fam PA (PB : Tree → Tree → Prop),
-      TySemLevel isTy lvl A PA →
-      (∀ a, PA a → ∃ B, EvalsTo fam a B) →
-      (∀ a B, PA a → EvalsTo fam a B → TySemLevel isTy lvl B (PB a)) →
-      TySemLevel isTy lvl (tPi A fam)
-        (fun f => ∀ a, PA a → ∃ y, EvalsTo f a y ∧ PB a y)
-  | univ  : ∀ j, j < lvl →
-      TySemLevel isTy lvl (tUniv j) (isTy j)
-  | w     : ∀ A fam PA (PB : Tree → Tree → Prop),
-      TySemLevel isTy lvl A PA →
-      (∀ a, PA a → ∃ B, EvalsTo fam a B) →
-      (∀ a B, PA a → EvalsTo fam a B → TySemLevel isTy lvl B (PB a)) →
-      TySemLevel isTy lvl (tW A fam) (WSem PA PB)
-  | ext   : ∀ T P Q,
-      TySemLevel isTy lvl T P → (∀ v, P v ↔ Q v) →
-      TySemLevel isTy lvl T Q
+def ForallSem (PA : Tree → Prop) (Q : Tree → Tree → Prop) (f : Tree) :=
+  ∀ a, PA a → ∃ y, EvalsTo f a y ∧ Q a y
 
-def IsTyUpto : Nat → Nat → Tree → Prop
+-- A positive answer witnesses termination. Every result must have a meaning,
+-- without deciding whether an arbitrary computation will return.
+mutual
+inductive TySemEff (lower : Nat → Tree → Prop) (lvl : Nat) : Tree → (Tree → Prop) → Prop where
+  | intro {T P} :
+      (∀ v, P v → ∃ r, EvalsTo T v r) →
+      (∀ v r, EvalsTo T v r → EffSem lower lvl r (P v)) →
+      TySemEff lower lvl T P
+
+inductive EffSem (lower : Nat → Tree → Prop) (lvl : Nat) : Tree → Prop → Prop where
+  | pure_t {P} : P → EffSem lower lvl tTrue P
+  | eff_t {P} : P → EffSem lower lvl (tEffPure tTrue) P
+  | other {r P} : r ≠ tTrue → r ≠ tEffPure tTrue → ¬ IsEffOp r → ¬ P → EffSem lower lvl r P
+  -- Under H the result P is precisely the meaning of the continuation.
+  | op {op k H P} : OpSem lower lvl op H →
+      (P → H) → (P → ∃ r, EvalsTo k tTrue r) →
+      (H → ∀ r, EvalsTo k tTrue r → EffSem lower lvl r P) →
+      EffSem lower lvl (tEffOp op k) P
+
+inductive OpSem (lower : Nat → Tree → Prop) (lvl : Nat) : Tree → Prop → Prop where
+  | op_forall {A F f PA Q} :
+      TySemEff lower lvl A PA →
+      (∀ a, PA a → ∃ B, EvalsTo F a B) →
+      (∀ a B, PA a → EvalsTo F a B → TySemEff lower lvl B (Q a)) →
+      OpSem lower lvl (tTyForall A F f) (ForallSem PA Q f)
+  | op_univ {j X} : j < lvl → OpSem lower lvl (tTyInUniv j X) (lower j X)
+  | op_w {A B w PA Q} :
+      TySemEff lower lvl A PA →
+      (∀ a, PA a → ∃ T, EvalsTo B a T) →
+      (∀ a T, PA a → EvalsTo B a T → TySemEff lower lvl T (Q a)) →
+      OpSem lower lvl (tTyInW A B w) (WSem PA Q w)
+end
+
+def EffTyUpto : Nat → Nat → Tree → Prop
   | 0, _, _ => False
-  | k + 1, j, T => if j = k then ∃ P, TySemLevel (IsTyUpto k) k T P else IsTyUpto k j T
+  | k + 1, j, T => if j = k then ∃ P, TySemEff (EffTyUpto k) k T P else EffTyUpto k j T
 
-def TySem (lvl : Nat) (T : Tree) (P : Tree → Prop) : Prop :=
-  TySemLevel (IsTyUpto lvl) lvl T P
+abbrev EffTy (k : Nat) := TySemEff (EffTyUpto k) k
+
+abbrev TySem := EffTy
 
 def SemInhabits (T v : Tree) : Prop :=
-  ∀ lvl P, TySem lvl T P → P v
+  ∀ lvl P, EffTy lvl T P → P v
 
-/-- Module entries: `List(pair(name, pair(T, v)))` (passed separately from untrusted proofs). -/
-inductive AllInhabit : Tree → Prop where
-  | nil  : AllInhabit Tree.leaf
-  | cons : ∀ name T v rest,
-      SemInhabits T v →
-      AllInhabit rest →
-      AllInhabit (Tree.fork (Tree.fork name (Tree.fork T v)) rest)
+def AllInhabit (entries : List (Tree × Tree)) : Prop :=
+  ∀ T v, (T, v) ∈ entries → SemInhabits T v
+
+-- pack_claims ends its right spine in Unit. A standalone certificate can also
+-- carry a single claim directly. Each product uses the exported Pair program.
+inductive PackedClaims : List (Tree × Tree) → Tree → Tree → Prop where
+  | nil : PackedClaims [] KernelTree.t_Unit .leaf
+  | single {T v} : PackedClaims [(T, v)] T v
+  | cons {T v rest U w P} : PackedClaims rest U w →
+      EvalsTo2 KernelTree.t_Pair T U P → PackedClaims ((T, v) :: rest) P (.fork v w)
+
+namespace Cert
+open KernelLift
+def ty (c : Tree) := pair_fst_m (pair_snd_m (pair_snd_m c))
+def val (c : Tree) := pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m c)))
+end Cert
 
 -- ================================================================
--- Composable Handler Stacks (`ValidStack`)
+-- Capability rows
 -- ================================================================
 
-/-- Any handler stack built by composing any subset/order of the exported
-    handler layers (`h_pure`, `h_pi`, `h_univ`, `h_ind`, `h_w`, `h_w_data`, `h_tree_rec`, `h_w_rec`) over `h_fail`. -/
-inductive ValidStack : Tree → Prop where
-  | fail : ValidStack KernelTree.t_h_fail
-  | pure {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_pure h h' → ValidStack h'
-  | pi   {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_pi   h h' → ValidStack h'
-  | univ {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_univ h h' → ValidStack h'
-  | ind  {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_ind  h h' → ValidStack h'
-  | w    {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_w    h h' → ValidStack h'
-  | treeRec {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_tree_rec h h' → ValidStack h'
-  | wRec {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_w_rec h h' → ValidStack h'
-  | wData {h h' : Tree} : ValidStack h → EvalsTo KernelTree.t_h_w_data h h' → ValidStack h'
+def RowHandler (h : Tree) : Prop := ∃ row, EvalsTo KernelTree.t_dispatch_row row h
 
 -- ================================================================
 -- Master Modular Soundness Specification (`BSpec`)
@@ -126,94 +126,72 @@ def StackLe (h k : Tree) : Prop :=
     EvalsTo4 KernelTree.t_check_eff k T v pf tTrue
 
 structure BSpec : Prop where
-  /-- Cut combinator `b_as(T, f)` is extensionally identical to `f` at runtime. -/
-  b_as_identity :
-    ∀ T f cut x v,
-      EvalsTo2 KernelTree.t_b_as T f cut →
-      (EvalsTo cut x v ↔ EvalsTo f x v)
-
-  /-- The canonical stacks and
-      every row-selected stack (`stack_of_row row`) are valid compositions. -/
+  /-- The canonical handlers are all instances of the row dispatcher. -/
   valid_stacks :
-    ValidStack KernelTree.t_H_PURE ∧
-    ValidStack KernelTree.t_H_BASE ∧
-    ValidStack KernelTree.t_H_IND ∧
-    ValidStack KernelTree.t_H_DATA ∧
-    ValidStack KernelTree.t_H_ELIM ∧
-    ValidStack KernelTree.t_H_FULL ∧
-    ValidStack KernelTree.t_H_HYBRID ∧
-    (∀ row h, EvalsTo KernelTree.t_stack_of_row row h → ValidStack h)
+    RowHandler KernelTree.t_H_PURE ∧
+    RowHandler KernelTree.t_H_BASE ∧
+    RowHandler KernelTree.t_H_IND ∧
+    RowHandler KernelTree.t_H_DATA ∧
+    RowHandler KernelTree.t_H_ELIM ∧
+    RowHandler KernelTree.t_H_FULL ∧
+    RowHandler KernelTree.t_H_HYBRID ∧
+    (∀ row h, EvalsTo KernelTree.t_dispatch_row row h → RowHandler h)
 
   /-- Universal handler-stack soundness: for EVERY valid stack `h`, if `check_eff`
       returns `true`, then `v` semantically inhabits `T`. -/
   check_eff_sound :
     ∀ h T v pf,
-      ValidStack h →
+      RowHandler h →
       EvalsTo4 KernelTree.t_check_eff h T v pf tTrue →
       SemInhabits T v
 
   /-- Consistency: `Empty` is uninhabited under every valid handler stack. -/
   no_empty :
     ∀ h v pf,
-      ValidStack h →
+      RowHandler h →
       ¬ EvalsTo4 KernelTree.t_check_eff h tEmpty v pf tTrue
 
   /-- Consistency: `Unit → Empty` is uninhabited under every valid handler stack. -/
   no_unit_to_empty :
     ∀ h f pf,
-      ValidStack h →
+      RowHandler h →
       ¬ EvalsTo4 KernelTree.t_check_eff h (tFn tUnit tEmpty) f pf tTrue
 
   /-- Consistency: `Eq(0, 1)` is uninhabited under every valid handler stack. -/
   no_false_eq :
     ∀ h v pf,
-      ValidStack h →
+      RowHandler h →
       ¬ EvalsTo4 KernelTree.t_check_eff h
           (tEq (natToTree 0) (natToTree 1)) v pf tTrue
 
   /-- Stratification: Girard's paradox (`Type_k : Type_k`) is rejected at every level `k`. -/
   no_type_in_type :
     ∀ h k pf,
-      ValidStack h →
+      RowHandler h →
       ¬ EvalsTo4 KernelTree.t_check_eff h (tUniv k) (tUniv k) pf tTrue
 
   /-- Well-foundedness: leaf-free `W(Unit, K(Unit))` is uninhabited (inductive, not coinductive). -/
   no_inf_w :
     ∀ h v pf,
-      ValidStack h →
+      RowHandler h →
       ¬ EvalsTo4 KernelTree.t_check_eff h
           (tW tUnit (Tree.fork Tree.leaf tUnit)) v pf tTrue
 
   /-- Anti-cheat invariant: `eff_pure(x)` NEVER closes any goal under any valid stack. -/
   no_eff_pure :
     ∀ h T v x,
-      ValidStack h →
+      RowHandler h →
       ¬ EvalsTo4 KernelTree.t_check_eff h T v (tEffPure x) tTrue
 
-  /-- Both recursion profiles embed into the hybrid checker. -/
+  /-- Any proof remains valid when the caller grants more capabilities. -/
   stack_monotone :
-    StackLe KernelTree.t_H_PURE KernelTree.t_H_BASE ∧
-    StackLe KernelTree.t_H_BASE KernelTree.t_H_IND ∧
-    StackLe KernelTree.t_H_IND KernelTree.t_H_FULL ∧
-    StackLe KernelTree.t_H_BASE KernelTree.t_H_DATA ∧
-    StackLe KernelTree.t_H_DATA KernelTree.t_H_ELIM ∧
-    StackLe KernelTree.t_H_DATA KernelTree.t_H_FULL ∧
-    StackLe KernelTree.t_H_FULL KernelTree.t_H_HYBRID ∧
-    StackLe KernelTree.t_H_ELIM KernelTree.t_H_HYBRID
+    ∀ row larger h k, EvalsTo2 KernelTree.t_row_subset row larger tTrue →
+      EvalsTo KernelTree.t_dispatch_row row h → EvalsTo KernelTree.t_dispatch_row larger k → StackLe h k
 
-  /-- Module entrypoint (`KernelTree.t_B = t_check_module_eff`): if it returns `true`
-      under any valid handler stack `h` for driver-supplied `entries` and untrusted `proofs`,
-      every entry inhabits its type (with cross-entry lemma accumulation). -/
-  check_module_eff_sound :
-    ∀ h entries proofs,
-      ValidStack h →
-      EvalsTo3 KernelTree.t_B h entries proofs tTrue →
-      AllInhabit entries
-
-  /-- A module certificate is closed over the complete import graph. -/
-  check_mod_sound :
-    ∀ row imports entries proofs,
-      EvalsTo KernelTree.t_check_mod (Tree.fork row (Tree.fork imports (Tree.fork entries proofs))) tTrue →
-      AllInhabit entries
+  /-- A closed certificate proves its claim after verifying its dependencies. -/
+  check_cert_sound :
+    ∀ row deps T v proof,
+      EvalsTo KernelTree.t_B (.fork row (.fork deps (.fork T (.fork v proof)))) tTrue →
+      SemInhabits T v
 
 end DispCore

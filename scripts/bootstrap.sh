@@ -45,7 +45,7 @@ run_capped 6G 240 cargo build --locked --release --manifest-path boot/disp-boot/
 
 mkdir -p "$(dirname "$OUT")"
 echo "==> [2/2] Bootstrapping standalone ELF64 $OUT..."
-run_capped 6G 420 "$TARGET_DIR/release/disp-boot" bootstrap -o "$OUT"
+run_capped 6G 600 "$TARGET_DIR/release/disp-boot" bootstrap -o "$OUT"
 chmod +x "$OUT"
 ls -lh "$OUT"
 

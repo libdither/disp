@@ -1,0 +1,4 @@
+open use "lib/surface.disp"
+x := {v} => v
+let x : Fn(Unit, Unit) := {v} => v
+local_x := x

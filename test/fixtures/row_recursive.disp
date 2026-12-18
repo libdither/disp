@@ -1,0 +1,2 @@
+open use "lib/surface.disp"
+rec copy : Nat -> Nat := {n} => if (is_zero(n)) { zero } else { succ(copy(nat_pred(n))) }

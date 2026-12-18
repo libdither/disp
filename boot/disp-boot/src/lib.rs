@@ -438,6 +438,9 @@ pub fn compile_disp_to_dag_bytes(path: &Path, is_raw: bool, entry: &str) -> Resu
 pub(crate) fn pack_trees_dag_fast(a: &mut arena::Arena, roots: &[u32]) -> (Vec<u8>, Vec<u64>, u64) {
     use rustc_hash::FxHashMap;
     let mut memo: FxHashMap<u32, u64> = FxHashMap::default();
+    // Distinct arena handles can have equal children after forcing suspensions.
+    // Match the native packer by interning the word built from packed child IDs.
+    let mut packed = FxHashMap::default();
     let mut words: Vec<u64> = Vec::new();
     let mut root_ids: Vec<u64> = Vec::with_capacity(roots.len());
     let mut stk_phase: Vec<u8> = Vec::new();
@@ -489,27 +492,21 @@ pub(crate) fn pack_trees_dag_fast(a: &mut arena::Arena, roots: &[u32]) -> (Vec<u
                         stk_handle.push(l);
                     }
                 }
-            } else if phase == 1 {
-                let id_c = val_stack.pop().unwrap();
-                if let Some(&existing) = memo.get(&h) {
-                    val_stack.push(existing);
-                } else {
-                    let nid = 3 + words.len() as u64;
-                    words.push((id_c << 2) | 1);
-                    memo.insert(h, nid);
-                    val_stack.push(nid);
-                }
             } else {
-                let id_r = val_stack.pop().unwrap();
-                let id_l = val_stack.pop().unwrap();
-                if let Some(&existing) = memo.get(&h) {
-                    val_stack.push(existing);
+                let last = val_stack.pop().unwrap();
+                let word = if phase == 1 {
+                    (last << 2) | 1
                 } else {
-                    let nid = 3 + words.len() as u64;
-                    words.push((id_r << 33) | (id_l << 2) | 2);
-                    memo.insert(h, nid);
-                    val_stack.push(nid);
-                }
+                    let left = val_stack.pop().unwrap();
+                    (last << 33) | (left << 2) | 2
+                };
+                let id = *packed.entry(word).or_insert_with(|| {
+                    let id = 3 + words.len() as u64;
+                    words.push(word);
+                    id
+                });
+                memo.insert(h, id);
+                val_stack.push(id);
             }
         }
         root_ids.push(val_stack.pop().unwrap_or(1));
@@ -547,6 +544,7 @@ fn compile_target_to_x86(
     emit_fn: u32,
     fn_val: u32,
     cir_disp: u32,
+    validate: u32,
     budget: &mut i64,
 ) -> Result<(u64, Vec<u32>, Vec<u8>), String> {
     let none_tag = a.encode_disp_string("None");
@@ -562,6 +560,10 @@ fn compile_target_to_x86(
     if a.decode_disp_string(tag_h).as_deref() != Some("Ok") {
         let msg = a.decode_disp_string(pay_h).unwrap_or_else(|| "unknown error".into());
         return Err(msg);
+    }
+    let check = a.reduce(validate, fn_val, budget).map_err(|_| "view validation failed")?;
+    if a.reduce(check, pay_h, budget).map_err(|_| "view validation failed")? != arena::LEAF_ID {
+        return Err("unverified compiler binding".into());
     }
     // Ok(pair(raw_fo_mod, pair(opt_fo_mod, prov)))
     let arena::Node::Fork(_, rest) = a.node(pay_h) else {
@@ -614,6 +616,7 @@ pub fn bootstrap_elf64_disp(repo_root: &Path, out_path: &Path) -> Result<usize, 
         .get_export("x86_emit_elf64_io_jit_split")
         .ok_or("lib/x86/elf64.disp missing export 'x86_emit_elf64_io_jit_split'")?;
 
+    let valid_view = cli_mod.get_export("cli_valid_view").ok_or("missing compiler view validator")?;
     let mut budget = 60_000_000_000i64;
     let mut compile = |a: &mut arena::Arena, name: &str, module: &stage0::CompiledModule, core: u32| {
         let value = module.get_binding(name).ok_or_else(|| format!("unknown compiler view: {name}"))?;
@@ -627,8 +630,10 @@ pub fn bootstrap_elf64_disp(repo_root: &Path, out_path: &Path) -> Result<usize, 
             .or_else(|| module.core_map.iter().find(|(h, _)| *h == value).map(|(_, c)| c));
         let cir = stage0::encode_cir_to_precir(a, expr.unwrap_or(&stage0::Cir::Lit(value)));
         a.begin_scope();
+        let label = a.encode_disp_string(name);
+        let validate = a.reduce(valid_view, label, &mut budget).map_err(|_| "invalid view name")?;
         let (arity, constants, code) = compile_target_to_x86(
-            a, extract_fn, prelude_h, core, emit_x86_fn, value, cir, &mut budget,
+            a, extract_fn, prelude_h, core, emit_x86_fn, value, cir, validate, &mut budget,
         )
         .map_err(|err| format!("cannot compile {name}: {err}"))?;
         a.end_scope(&constants);
@@ -792,6 +797,22 @@ mod tests {
     }
 
     #[test]
+    fn pack_shares_nodes_after_forcing_children() {
+        let mut a = arena::Arena::new();
+        let leaf = arena::LEAF_ID;
+        let stem = a.stem(leaf);
+        let delayed = a.susp(leaf, leaf);
+        let left = a.fork(stem, leaf);
+        let right = a.fork(delayed, leaf);
+        let root = a.stem(right);
+        let same = a.stem(left);
+        let (bytes, ids, count) = pack_trees_dag_fast(&mut a, &[left, right, root, same]);
+        assert_eq!(ids, [3, 3, 4, 4]);
+        assert_eq!(count, 2);
+        assert_eq!(bytes.len(), 16);
+    }
+
+    #[test]
     fn arena_reduce_and_scopes() {
         let mut a = arena::Arena::new();
         let l = arena::LEAF_ID;
@@ -908,11 +929,11 @@ mod tests {
             diffs.len(),
             diffs.iter().take(15).cloned().collect::<Vec<_>>().join("\n")
         );
-        let got = sha256::merkle_hash_tree(&mut a, m.get_export("check_module_eff").unwrap());
+        let got = sha256::merkle_hash_tree(&mut a, m.get_export("check_cert").unwrap());
         assert_eq!(
             got,
-            "d17d1bd116c67be78bac0d120d2a2c28da48856704d06fb027a2e406dfe7e4d4",
-            "stage0 compiled core/kernel.disp:check_module_eff must match core/kernel.lock.json bit-for-bit"
+            "e95f6988ef66b3ec82af029d61a839fe22ae404e1add77598c746bfe1e5052d6",
+            "stage0 compiled core/kernel.disp:check_cert must match core/kernel.lock.json bit-for-bit"
         );
     }
 
@@ -937,13 +958,14 @@ mod tests {
             assert_eq!(a.reduce(replay, proofs, &mut budget).unwrap(), arena::LEAF_ID);
             (steps, words)
         };
-        for name in ["add", "mul", "append", "ack", "w_to_nat", "lookup"] {
+        for name in ["add", "mul", "append", "ack", "lookup"] {
             let Fork(pair, tail) = a.node(cases) else { panic!("missing {name}") };
             let Fork(elim, fix) = a.node(pair) else { panic!("missing comparison") };
             eprintln!("{name} elim {:?} fix {:?}", measure(&mut a, elim), measure(&mut a, fix));
             cases = tail;
         }
         assert_eq!(cases, arena::LEAF_ID);
+        eprintln!("w_to_nat elim {:?}", measure(&mut a, m.get_export("w_case").unwrap()));
         eprintln!("swap {:?}", measure(&mut a, m.get_export("swap_case").unwrap()));
     }
 
@@ -952,19 +974,20 @@ mod tests {
         let mut a = arena::Arena::new();
         let mut compiler = stage0::Stage0Compiler::default();
         let m = compiler.compile_file(&mut a, &repo_root().join("core/kernel.disp"), false, vec![]).unwrap();
-        let check = m.get_export("check_mod").unwrap();
-        assert_eq!(sha256::merkle_hash_tree(&mut a, check),
-            "340f5560abb018a51fd4b65d5d9dffe130ac6b4996565f60504bb880a76f27e8");
+        let check = m.get_export("check_cert").unwrap();
         let nil = arena::LEAF_ID;
-        let empty = a.fork(nil, nil);
-        let body = a.fork(nil, empty);
-        let dep = a.fork(nil, body);
-        let edge = a.fork(dep, nil);
-        let edges = a.fork(edge, nil);
-        let body = a.fork(edges, empty);
+        let mut budget = 1_000_000;
+        // Each certificate proves the same closed claim with a distinct dependency list or row.
+        let one = a.fork(nil, nil);
+        let proof = a.reduce(m.get_export("ProofOp.Pure_Check").unwrap(), one, &mut budget).unwrap();
+        let witness = a.fork(nil, proof);
+        let claim = a.fork(m.get_export("Any").unwrap(), witness);
+        let base = a.fork(nil, claim);
+        let dep = a.fork(nil, base);
+        let deps = a.fork(dep, nil);
+        let body = a.fork(deps, claim);
         let left = a.fork(nil, body);
         let right = a.fork(m.get_export("ROW_FULL").unwrap(), body);
-        let mut budget = 1_000_000;
         for importer in [left, right] {
             assert_eq!(a.reduce(check, importer, &mut budget).unwrap(), nil);
             let before = a.interactions;
@@ -987,12 +1010,11 @@ mod tests {
         let root_h = sha256::merkle_hash_tree(&mut a, m.get_export("check_power").unwrap());
         assert_eq!(
             root_h,
-            "5aedea878dc0a683343f790596fd536e25eada934a91e1c9fafe160d38e71142",
+            "46247104fb58030f19837b69e3c4be26d4106845c15164f68b3fa0772d8517b0",
             "stage0 compiled core/power_kernels.disp:check_power must match core/power_kernels.lock.json"
         );
         for name in [
-            "h_super", "h_mahlo", "h_pi3", "h_impred", "h_classical",
-            "h_tg", "h_lc_mahlo", "h_meas", "h_woodin", "h_vopenka",
+            "dispatch_tier",
             "H_SUPER", "H_MAHLO", "H_PI3", "H_IMPRED", "H_CLASSICAL",
             "H_TG", "H_LC_MAHLO", "H_MEAS", "H_WOODIN", "H_VOPENKA",
         ] {

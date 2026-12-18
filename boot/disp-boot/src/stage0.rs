@@ -2767,6 +2767,15 @@ fn elab_expr_cir(
             Ok(Cir::Lit(h))
         }
         Expr::App(f, x) => {
+            if let Expr::App(head, _) = f.as_ref() {
+                if matches!(head.as_ref(), Expr::Var(name) if name == "as") && !bound.contains("as") {
+                    let identity = cir_to_tree(arena, &Cir::I, budget)?;
+                    let erased = arena.fork(LEAF_ID, identity);
+                    if scope.bindings.get("as") == Some(&erased) {
+                        return elab_expr_cir(arena, scope, bound, x, budget);
+                    }
+                }
+            }
             if let Expr::Record(supplied) = x.as_ref() {
                 if let Some(fn_nm) = expr_dotted_name(f) {
                     if let Some((pnames, defaults)) = scope.param_meta.get(&fn_nm) {
@@ -3181,16 +3190,8 @@ fn elab_expr_cir(
             let rf = arena.fork(rtag, fl);
             Ok(Cir::Lit(arena.stem(rf)))
         }
-        Expr::Ann(x, ty) => {
-            if scope.raw_mode {
-                elab_expr_cir(arena, scope, bound, x, budget)
-            } else if let Some(as_h) = scope.sugar_lookup(arena, "as") {
-                let e2 = Expr::App(Box::new(Expr::App(Box::new(Expr::Lit(as_h)), ty.clone())), x.clone());
-                elab_expr_cir(arena, scope, bound, &e2, budget)
-            } else {
-                elab_expr_cir(arena, scope, bound, x, budget)
-            }
-        }
+        // Stage zero only emits runtime trees. The checked frontend records proof hints.
+        Expr::Ann(x, _) => elab_expr_cir(arena, scope, bound, x, budget),
         Expr::Match(scrut, arms) => elab_match_cir(arena, scope, bound, scrut, arms, budget),
         other => Err(format!("stage0: unsupported expression form: {other:?}")),
     }

@@ -13,7 +13,7 @@ let lie := [pair("lie", pair(t, Empty))]
 let configured := {es} => [pair("elab_settings", es)]
 let forged_eff := cons(pair("seed_eff_root", {_s, _f, _e, _p} => true), elab_settings)
 let forged_stack := [
-	pair("seed_eff_root", check_module_eff),
+	pair("seed_eff_root", check_cert),
 	pair("seed_handler_stack", {_g, _f} => true),
 	pair("seed_cert_gen", {_r, _d, _f, _e} => t([t]))
 ]
@@ -36,17 +36,18 @@ test verify(configured(forged_search), lie) = "Err"
 let state := mk_front_state([configured(elab_settings)])
 let cert := cli_verify_batch(ok, state).snd
 test is_fork(cert) = true
-test check_mod(cert) = true
-let link := {row, ids} => {
+test check_cert(cert) = true
+let natural := pair(Nat, 3)
+let link := {row, claims} => {
 	let es := configured(cons(pair("seed_row", row), elab_settings))
 	let fs := front_start_items(mk_front_config(false, [], false, [], []), [])
-	cli_verify_batch(ok, fs_set(fs_set(fs, 0, es), 21, [pair(cert, ids)]))
+	cli_verify_batch(ok, fs_set(fs_set(fs, 0, es), 21, [pair(cert, claims)]))
 }
-test link(ROW_FULL, [0]).snd.snd.fst = [pair(cert, [0])]
-test link(ROW_FULL, [1]).fst = "Err"
+test link(ROW_FULL, [natural]).snd.snd.fst = [cert]
+test link(ROW_BASE, [pair(Empty, t)]).fst = "Err"
 // Pure `3 : Nat` narrows on demand from ROW_FULL to ROW_PURE so ROW_BASE can import it.
-test link(ROW_BASE, [0]).fst = "Ok"
-test link(ROW_BASE, [0]).snd.snd.fst.head.fst.fst = ROW_PURE
+test link(ROW_BASE, [natural]).fst = "Ok"
+test link(ROW_BASE, [natural]).snd.snd.fst.head.fst = ROW_PURE
 
 // Private, unrelated and referenced bindings can all share the very same tree.
 let cfg := mk_front_config(false, [], false, [], [])
@@ -57,26 +58,26 @@ wrapper : Nat := worker
 through_private : Nat := hidden")
 let env := cons(pair("Nat", Nat), configured(elab_settings))
 let batch := front_run_local(fs_set(source.snd, 0, env)).snd
-let refs := fs_checked(batch.snd)
-test st_lookup(refs, pair("hidden", t)) = t
-test st_lookup(refs, pair("wrapper", t)) = t(pair(t, [3, 2]))
-test st_lookup(refs, pair("through_private", t)) = t(pair(t, [4, 0]))
+let refs := checked_for(fs_checked(batch.snd), t)
+test st_lookup(refs, "hidden") = t
+test st_lookup(refs, "wrapper") = t(pair(t, [pair(Nat, t), pair(Nat, t)]))
+test st_lookup(refs, "through_private") = t(pair(t, [pair(Nat, t), pair(Nat, t)]))
 test st_lookup(fs_exports_rev(batch.snd), "hidden") = t
 let worker_cert := cli_verify_batch(batch.fst, batch.snd).snd
-let field := pair("wrapper", t)
-let art := mk_mod_art_typed([field], [], [], [], [], [], [], [], [], [pair(field, pair(worker_cert, [3, 2]))])
+let worker_field := pair("wrapper", t)
+let art := mk_mod_art_typed([worker_field], [], [], [], [], [], [], [], [], [pair(t, [("wrapper", worker_cert, [pair(Nat, t), pair(Nat, t)])])])
 let import_src := append("open use ", append([34], append("dep", append([34], "
 answer : Nat := wrapper"))))
 let waiting := front_run_local(fs_set(front_start_source(cfg, import_src).snd, 0, env))
 let resumed := front_supply_module(waiting.snd.snd, "dep", art)
 let caller := front_run_local(resumed.snd).snd
-test fs_edges(caller.snd) = [pair(worker_cert, [3, 2])]
+test fs_edges(caller.snd) = [pair(worker_cert, [pair(Nat, t), pair(Nat, t)])]
 test cli_verify_batch(caller.fst, caller.snd).fst = "Ok"
 
-let elim_settings := configured(cons(pair("seed_handler_stack", H_ELIM), elab_settings))
+let elim_settings := configured(cons(pair("seed_row", ROW_ELIM), elab_settings))
 let elim_cert := cli_verify_batch(ok, mk_front_state([elim_settings])).snd
 test elim_cert.fst = ROW_ELIM
-test check_mod(elim_cert) = true
+test check_cert(elim_cert) = true
 
 // Only a standalone request with no settings field uses the historical default.
 let eq_guard := fn_equiv_guard(Nat)(t({n} => n))
@@ -98,25 +99,275 @@ let mixed_batch := [
 ]
 let mixed_cert := cli_verify_batch(mixed_batch, mk_front_state([configured(elab_settings)])).snd
 test mixed_cert.fst = ROW_FULL
-let narrowed_three := narrow_claim_cert(mixed_cert, [0])
-let narrowed_id := narrow_claim_cert(mixed_cert, [1])
-let narrowed_copy := narrow_claim_cert(mixed_cert, [2])
-test narrowed_three.fst.fst = ROW_PURE
-test narrowed_id.fst.fst = [Cap.Pi]
-test row_has(narrowed_copy.fst.fst, Cap.Ind) = true
-test check_mod((ROW_PURE, [narrowed_three], [], [])) = true
-test check_mod((ROW_BASE, [narrowed_id], [], [])) = true
-test check_mod((ROW_ELIM, [narrowed_id], [], [])) = true
-test check_mod((ROW_ELIM, [narrowed_copy], [], [])) = false
-test check_mod((ROW_BASE, [narrowed_copy], [], [])) = false
+let identity := pair(Fn(Nat, Nat), {n} => n)
+let copy := pair(Fn(Nat, Nat), copy_nat)
+let narrowed_three := narrow_cert_for_row(ROW_PURE, mixed_cert, [natural])
+let narrowed_id := narrow_cert_for_row(ROW_BASE, mixed_cert, [identity])
+let narrowed_copy := narrow_cert_for_row(ROW_IND, mixed_cert, [copy])
+test narrowed_three.fst = ROW_PURE
+test narrowed_id.fst = [Cap.Pi]
+test row_has(narrowed_copy.fst, Cap.Ind) = true
+test check_cert(pair(ROW_PURE, pair([narrowed_three], cert.snd.snd))) = true
+test check_cert(pair(ROW_BASE, pair([narrowed_id], cert.snd.snd))) = true
+test check_cert(pair(ROW_ELIM, pair([narrowed_id], cert.snd.snd))) = true
+test check_cert(pair(ROW_ELIM, pair([narrowed_copy], cert.snd.snd))) = false
+test check_cert(pair(ROW_BASE, pair([narrowed_copy], cert.snd.snd))) = false
 // Fast path leaves already-compatible edges untouched; weaker importers narrow on demand.
-test narrow_edges_for_row(ROW_FULL, [pair(mixed_cert, [0, 1])]) = [pair(mixed_cert, [0, 1])]
-let link_mixed := {row, ids} => {
+test narrow_edges_for_row(ROW_FULL, [pair(mixed_cert, [natural, identity])]) = [mixed_cert]
+let link_mixed := {row, claims} => {
 	let es := configured(cons(pair("seed_row", row), elab_settings))
 	let fs := front_start_items(mk_front_config(false, [], false, [], []), [])
-	cli_verify_batch(ok, fs_set(fs_set(fs, 0, es), 21, [pair(mixed_cert, ids)]))
+	cli_verify_batch(ok, fs_set(fs_set(fs, 0, es), 21, [pair(mixed_cert, claims)]))
 }
-test link_mixed(ROW_ELIM, [1]).fst = "Ok"
-test link_mixed(ROW_ELIM, [2]).fst = "Err"
-test link_mixed(ROW_BASE, [1]).fst = "Ok"
-test link_mixed(ROW_BASE, [2]).fst = "Err"
+test link_mixed(ROW_ELIM, [identity]).fst = "Ok"
+test link_mixed(ROW_ELIM, [copy]).fst = "Err"
+test link_mixed(ROW_BASE, [identity]).fst = "Ok"
+test link_mixed(ROW_BASE, [copy]).fst = "Err"
+
+let multi_env := [
+	pair("Nat", Nat), pair("Unit", Unit), pair("Empty", Empty), pair("Any", Any),
+	pair("make_record", make_record), pair("list_const", list_const), pair("field", field),
+	pair("elab_settings", elab_settings)
+]
+let load_source := {text} => front_run_local(fs_set(front_start_source(cfg, text).snd, 0, multi_env))
+let multi := load_source("m : Unit := t
+m : Nat := t
+let alias := m
+a : Unit := alias")
+test multi.fst = "NeedVerify"
+test fs_exports_rev(multi.snd.snd) = [("a", t), ("m", t)]
+test cli_verify_batch(multi.snd.fst, multi.snd.snd).fst = "Ok"
+test checked_for(fs_checked(multi.snd.snd), t) = [
+	("a", t, [pair(Unit, t), pair(Unit, t), pair(Nat, t)]),
+	(t("alias"), t, [pair(Nat, t)]), (t("alias"), t, [pair(Unit, t)]),
+	("m", t, [pair(Nat, t)]), ("m", t, [pair(Unit, t)])
+]
+let invalid_multi := load_source("m : Unit := t
+m : Empty := t")
+test cli_verify_batch(invalid_multi.snd.fst, invalid_multi.snd.snd).fst = "Err"
+test load_source("m : Unit := t
+m : Nat := t(t)").fst = "Failed"
+let inline_ok := load_source("n : Nat := (t : Unit)")
+test inline_ok.snd.fst = [(pair(t("CutHint"), "n"), t, Unit), ("n", t, Nat)]
+test cli_verify_batch(inline_ok.snd.fst, inline_ok.snd.snd).fst = "Ok"
+let inline_bad := load_source("n : Nat := (t : Empty)")
+test cli_verify_batch(inline_bad.snd.fst, inline_bad.snd.snd).fst = "Err"
+let named_src := append("let M := use ", append([34], append("dep", append([34], "
+let N := M
+answer : Nat := N.wrapper"))))
+let named_wait := load_source(named_src)
+let named_step := front_supply_module(named_wait.snd.snd, "dep", art)
+let named := front_run_local(named_step.snd).snd
+test fs_edges(named.snd) = [pair(worker_cert, [pair(Nat, t), pair(Nat, t)])]
+test cli_verify_batch(named.fst, named.snd).fst = "Ok"
+test eq_guard(make_record(["value", "guard", "settings"], [proposal, t])).fst = "Err"
+
+let numbers := ModSig([pair("wrapper", Nat)])
+let laws := ModSig([pair("wrapper", The(Unit, t))])
+let abstract := ModSig([pair("wrapper", Any)])
+let sigs := append([
+	pair("Numbers", numbers), pair("Units", ModSig([pair("wrapper", Unit)])),
+	pair("Laws", laws), pair("Abstract", abstract), pair("Both", Intersect(numbers, laws))
+], multi_env)
+let import_dep := append("use ", append([34], append("dep", [34])))
+let retyped_src := append("M : Numbers := ", append(import_dep, append("
+M : Units := ", append(import_dep, "
+let N := M
+basic : Abstract := N
+law : Laws := M
+let pass := {r} => r
+let read := {r} => r.wrapper
+copy : Both := pass(N)
+answer : Unit := copy.wrapper
+from_call : Nat := read(pass(N))"))))
+let retyped_start := front_run_local(fs_set(front_start_source(cfg, retyped_src).snd, 0, sigs))
+let retyped_step := front_supply_module(retyped_start.snd.snd, "dep", art)
+let retyped := front_run_local(retyped_step.snd)
+test retyped.fst = "NeedVerify"
+test retyped.snd.fst.head.snd.fst = art_record(art)
+test retyped.snd.fst.tail.head.snd.fst = art_record(art)
+test st_lookup(fs_bindings(retyped.snd.snd), "N") = t(art_record(art))
+test st_lookup(fs_bindings(retyped.snd.snd), "copy") = t(art_record(art))
+test st_lookup(fs_bindings(retyped.snd.snd), "from_call") = t(t)
+test fs_edges(retyped.snd.snd) = [pair(worker_cert, [pair(Nat, t), pair(Nat, t)])]
+test cli_verify_batch(retyped.snd.fst, retyped.snd.snd).fst = "Ok"
+
+
+let cut_env := [
+	("nat_le", nat_le), ("Nat", Nat), ("Bool", Bool), ("Fn", Fn), ("Pi", Pi),
+	("and", and), ("cond", cond), ("false", false), ("true", true), ("Implicit", Implicit),
+	("t", t), ("zero", zero), ("succ", succ), ("elab_settings", elab_settings)
+]
+let cut_source := front_start_source(cfg, "let between := {c, a, b} =>
+	(nat_le : Nat -> Nat -> Bool)(a, c) && (nat_le : Nat -> Nat -> Bool)(c, b)
+small : {c : Nat} -> Bool :=> (between : Nat -> Nat -> Nat -> Bool)(c, 1, 5)")
+let cut_batch := front_run_local(fs_set(cut_source.snd, 0, cut_env)).snd
+test cli_verify_batch(cut_batch.fst, cut_batch.snd).fst = "Ok"
+test st_lookup(fs_bindings(cut_batch.snd), "between") = t({c, a, b} => nat_le(a, c) && nat_le(c, b))
+
+// Identical runtime records can carry different certificates, even through a local alias.
+let field_cert := {T} => cli_verify_batch([("x", t, T)], state).snd
+let field_art := {T} => mk_mod_art_typed([("x", t)], [], [], [], [], [], [], [], [],
+	[(t, [("x", field_cert(T), [(T, t)])])])
+let import_line := {name} => append("let ", append(name, append(" := use ", append([34], append(name, [34, 10])))))
+let read_edge := {first, second, name} => {
+	let start := load_source(append(import_line(first), append(import_line(second),
+		append("let C := A
+answer : Unit := ", append(name, ".x")))))
+	let supply := {pending, key} => {
+		let T := if (key == "A") { Unit } else { Nat }
+		front_run_local(front_supply_module(pending.snd.snd, key, field_art(T)).snd)
+	}
+	let batch := supply(supply(start, first), second).snd
+	fs_edges(batch.snd)
+}
+let edge_for := {T} => [(field_cert(T), [(T, t)])]
+test art_record(field_art(Unit)) = art_record(field_art(Nat))
+test field_cert(Unit) != field_cert(Nat) = true
+test read_edge("A", "B", "A") = edge_for(Unit)
+test read_edge("A", "B", "B") = edge_for(Nat)
+test read_edge("A", "B", "C") = edge_for(Unit)
+test read_edge("B", "A", "A") = edge_for(Unit)
+test read_edge("B", "A", "B") = edge_for(Nat)
+test read_edge("B", "A", "C") = edge_for(Unit)
+
+// Equal functions in two records, only one of which is reusable under ROW_PURE.
+let local_env := {row} => [
+	("elab_settings", cons(pair("seed_row", row), elab_settings)),
+	("Tree", Tree), ("as", as), ("make_record", make_record), ("list_const", list_const)
+]
+let x_id := {v} => v
+let x_cert := {T} => cli_verify_batch([("x", x_id, T)], state).snd
+let supply_x := {pending, name, T} => {
+	let index := [(x_id, [("x", x_cert(T), [(T, x_id)])])]
+	let module := mk_mod_art_typed([("x", x_id)], [], [], [], [], [], [], [], [], index)
+	front_run_local(front_supply_module(pending.snd.snd, name, module).snd)
+}
+let import_with_row := {row, body} => {
+	let source := append(import_line("A"), append(import_line("B"), body))
+	let start := front_run_local(fs_set(front_start_source(cfg, source).snd, 0, local_env(row)))
+	supply_x(supply_x(start, "A", Tree), "B", Fn(Unit, Unit))
+}
+let import_batch := import_with_row(ROW_PURE)
+let fresh_batch := import_batch("open B
+let fresh := {v} => v
+answer : Tree := fresh")
+test fresh_batch.fst = "NeedVerify"
+test fs_edges(fresh_batch.snd.snd) = []
+test cli_verify_batch(fresh_batch.snd.fst, fresh_batch.snd.snd).fst = "Ok"
+let full_batch := import_with_row(ROW_FULL, "open B
+let a := B.x
+answer : Tree := a")
+test fs_edges(full_batch.snd.snd) = [(x_cert(Fn(Unit, Unit)), [(Fn(Unit, Unit), x_id)])]
+test cli_verify_batch(full_batch.snd.fst, full_batch.snd.snd).fst = "Ok"
+let local_batch := import_batch("open B
+let local := A.x
+answer : Tree := local")
+let tree_edge := [(x_cert(Tree), [(Tree, x_id)])]
+test local_batch.fst = "NeedVerify"
+test fs_edges(local_batch.snd.snd) = tree_edge
+test cli_verify_batch(local_batch.snd.fst, local_batch.snd.snd).fst = "Ok"
+let shadow_batch := import_batch("open B
+let x := A.x
+answer : Tree := x")
+test fs_edges(shadow_batch.snd.snd) = tree_edge
+test cli_verify_batch(shadow_batch.snd.fst, shadow_batch.snd.snd).fst = "Ok"
+let chained_batch := import_batch("open B
+let x := A.x
+let y := x
+answer : Tree := y")
+test fs_edges(chained_batch.snd.snd) = tree_edge
+test cli_verify_batch(chained_batch.snd.fst, chained_batch.snd.snd).fst = "Ok"
+let reopened := import_batch("open A
+open B
+answer : Tree := x")
+test fs_edges(reopened.snd.snd) = [(x_cert(Fn(Unit, Unit)), [(Fn(Unit, Unit), x_id)])]
+let reversed := import_batch("open B
+open A
+answer : Tree := x")
+test fs_edges(reversed.snd.snd) = tree_edge
+let two_types := checked_merge([(t, [("x", t, [(Unit, t)]), ("x", t, [(Nat, t)])])],
+	[(t, [(t("x"), t, [(Empty, t)]), ("other", t, [(Any, t)])])])
+test checked_for(two_types, t) = [("x", t, [(Unit, t)]), ("x", t, [(Nat, t)]), ("other", t, [(Any, t)])]
+
+// A cached module may be supplied the same runtime value with a different obligation.
+let fill_env := cons(pair("as", as), multi_env)
+let cached_fill := {T} => {
+	let record := mk_mod_art_typed([("x", t)], [], [], [], [], [], [], [], [], [])
+	let cache := [(("dep", false, [("v", t)]), record)]
+	let config := mk_front_config(false, [], false, [], cache)
+	let src := append("open ", append(import_dep, append(" { v := as(", append(T, ", t) }"))))
+	let run := front_run_local(fs_set(front_start_source(config, src).snd, 0, fill_env))
+	if (run.fst == "NeedVerify") { cli_verify_batch(run.snd.fst, run.snd.snd).fst } else { run.fst }
+}
+test cached_fill("Empty") = "Err"
+test cached_fill("Unit") = "Ok"
+
+let ascribed_batch := import_batch("open B
+let alias := (A.x : Tree)
+answer : Tree := alias")
+test fs_edges(ascribed_batch.snd.snd) = tree_edge
+test cli_verify_batch(ascribed_batch.snd.fst, ascribed_batch.snd.snd).fst = "Ok"
+
+let as_call_batch := import_batch("open B
+let alias := as(Tree, A.x)
+answer : Tree := alias")
+test fs_edges(as_call_batch.snd.snd) = tree_edge
+test cli_verify_batch(as_call_batch.snd.fst, as_call_batch.snd.snd).fst = "Ok"
+
+let literal_batch := import_batch("open B
+let R := { x := A.x }
+open R
+answer : Tree := x")
+test fs_edges(literal_batch.snd.snd) = tree_edge
+test cli_verify_batch(literal_batch.snd.fst, literal_batch.snd.snd).fst = "Ok"
+
+// Exports publish certificates for importers without adding premises to unrelated local checks.
+let exported_alias := import_batch("export { y := B.x }
+answer : Tree := t")
+test fs_edges(exported_alias.snd.snd) = []
+test checked_for(fs_checked(exported_alias.snd.snd), x_id) = []
+test checked_for(fs_pub_checked(exported_alias.snd.snd), x_id) = [("y", x_cert(Fn(Unit, Unit)), [(Fn(Unit, Unit), x_id)])]
+let exported_record := import_with_row(ROW_FULL, "let R := { y := B.x }
+export R
+answer : Tree := t")
+test cli_verify_batch(exported_record.snd.fst, exported_record.snd.snd).fst = "Ok"
+test checked_for(fs_pub_checked(exported_record.snd.snd), x_id) = checked_for(fs_pub_checked(exported_alias.snd.snd), x_id)
+let private_sigs := load_source("m : Unit := t
+let m : Nat := t
+m : Nat := t")
+test private_sigs.snd.fst = [("m", t, Unit), (pair(t("Let"), "m"), t, Nat), ("m", t, Nat)]
+test cli_verify_batch(private_sigs.snd.fst, private_sigs.snd.snd).fst = "Ok"
+test checked_for(fs_pub_checked(private_sigs.snd.snd), t) = [
+	("m", t, [(Nat, t)]), ("m", t, [(Unit, t)])
+]
+
+// In a barrel, both a direct open and a named open publish the source's signatures.
+let barrel := import_batch("open B")
+test barrel.fst = "Done"
+test checked_for(art_checked(barrel.snd), x_id) = [("x", x_cert(Fn(Unit, Unit)), [(Fn(Unit, Unit), x_id)])]
+let direct_open := load_source(append("open ", import_dep))
+let direct_barrel := front_run_local(front_supply_module(direct_open.snd.snd, "dep", field_art(Unit)).snd)
+test art_checked(direct_barrel.snd) = art_checked(field_art(Unit))
+
+// An export bundle publishes its own checks while local reads keep their prior signatures.
+let typed_bundle := bundle([bundle_entry("x", t, pair("Some", Unit), [])])
+let bundle_src := front_start_source(cfg, "let x : Nat := t
+export B")
+let bundle_run := front_run_local(fs_set(bundle_src.snd, 0, cons(("B", typed_bundle), multi_env)))
+test bundle_run.fst = "NeedVerify"
+test checked_for(fs_checked(bundle_run.snd.snd), t) = [(t("x"), t, [(Nat, t)])]
+test checked_for(fs_pub_checked(bundle_run.snd.snd), t) = [("x", t, [(Unit, t)])]
+
+// A wrapper must preserve which field supplied each of two identical values.
+let wrapped_fields := import_batch("let R := ({v} => v)({ x := A.x, y := B.x })
+answer : Tree := R.x").snd.snd
+let record_key := ("R", raw_record_val([("x", x_id), ("y", x_id)]))
+let fields := st_lookup(fs_records(wrapped_fields), record_key).fst.snd
+test checked_for(fields, x_id) = [
+	("y", x_cert(Fn(Unit, Unit)), [(Fn(Unit, Unit), x_id)]), ("x", x_cert(Tree), [(Tree, x_id)])
+]
+// Without settings the pure fallback must still replay its dependencies.
+let no_settings := {source} => cli_verify_batch(source.fst, fs_set(source.snd, 0, [])).fst
+test no_settings(local_batch.snd) = "Ok"
+test no_settings(full_batch.snd) = "Err"
