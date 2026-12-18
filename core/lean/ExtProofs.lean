@@ -648,19 +648,89 @@ private theorem preserves_guard {env original v P m} :
     Preserves env (Ty_guard_binder_m env original v P m) := by
   intro Q base push
   unfold Ty_guard_binder_m protect_sym_m
+  refine selT_ind (P := fun e => Q (extFacts e)) (fun _ => ?_) (fun _ => base)
+  refine selT_ind (P := fun e => Q (extFacts e)) (fun _ => preserves_protection _ _ _ Q base push) (fun _ => ?_)
   exact selT_ind (P := fun e => Q (extFacts e)) (fun _ => preserves_protection _ _ _ Q base push) (fun _ => base)
 
-private theorem preserves_assume (env tv v u : Tree) : Preserves env (Ty_assume_val_m (.fork env u) tv v) := by
+private theorem preserves_base (env tv v u : Tree) : Preserves env (Ty_assume_base_m (.fork env u) tv v) := by
   intro P base push
   let e := pushFact env (.fork (natToTree 8) (.fork v (resolved env tv)))
   have typed : P (extFacts e) := push _ _ _ base
-  unfold Ty_assume_val_m protect_sym_m
+  unfold Ty_assume_base_m protect_sym_m
   refine selT_ind (P := fun x => P (extFacts x)) (fun _ => ?_) (fun _ => ?_)
   · exact preserves_protection _ _ _ P typed push
   refine preserves_guard P ?_ push
   refine selT_ind (P := fun x => P (extFacts x)) (fun _ => preserves_result e _ P typed push) (fun _ => ?_)
   refine selT_ind (P := fun x => P (extFacts x)) (fun _ => preserves_eq e _ _ P typed push) (fun _ => ?_)
   exact selT_ind (P := fun x => P (extFacts x)) (fun _ => typed) (fun _ => typed)
+
+private theorem keep_invert (env i steps m tail : Tree) :
+    Preserves env (Ops_invert_base_m steps (.fork env i) m tail) := by
+  induction steps generalizing env m tail with
+  | leaf | stem _ ih | fork _ _ _ ih =>
+    intro P base push
+    rw [Ops_invert_base_m]
+    refine selT_ind (P := fun e => P (extFacts e)) (fun _ => ?_) (fun _ => ?_)
+    · try refine ih _ _ _ P ?_ push
+      exact selT_ind (P := fun e => P (extFacts e)) (fun _ => preserves_base _ _ _ _ P base push) (fun _ => base)
+    refine selT_ind (P := fun e => P (extFacts e)) (fun _ => preserves_result _ _ P base push) (fun _ => ?_)
+    refine selT_ind (P := fun e => P (extFacts e)) (fun _ => base) (fun _ => ?_)
+    exact selT_ind (P := fun e => P (extFacts e))
+      (fun _ => preserves_eq _ _ _ P base push) (fun _ => preserves_base _ _ _ _ P base push)
+
+private theorem keep_decompose {env i steps f v go goM}
+    (learn : ∀ p, Preserves env (goM p)) :
+    Preserves env (Ops_decompose_m go goM (.fork env i) steps f v) := by
+  intro P base push
+  unfold Ops_decompose_m
+  exact selT_ind (P := fun e => P (extFacts e)) (fun _ => learn _ P base push)
+    (fun _ => selT_ind (P := fun e => P (extFacts e)) (fun _ => base)
+      (fun _ => keep_invert _ _ _ _ _ P base push))
+
+private theorem keep_sequence (fuel env i steps parts : Tree) :
+    Preserves env (Ops_learn_sequence_base_m fuel (.fork env i) steps parts) := by
+  induction fuel generalizing env parts with
+  | leaf | stem fuel ih | fork _ fuel _ ih =>
+    intro P base push
+    let f := pair_fst_m parts
+    let v := pair_fst_m (pair_snd_m parts)
+    let e := Ty_assume_base_m (.fork env i) f v
+    have head : P (extFacts e) := preserves_base _ _ _ _ P base push
+    have next := head
+    try
+      have nested := keep_decompose (go := Ops_learn_sequence_base_c3 fuel (.fork e i) steps)
+        (goM := Ops_learn_sequence_base_m fuel (.fork e i) steps)
+        (i := i) (steps := steps) (f := f) (v := v) (ih e)
+      have next := selT_ind (c := Ops_composite_m v) (P := fun x => P (extFacts x))
+        (fun _ => nested P head push) (fun _ => head)
+    rw [Ops_learn_sequence_base_m]
+    try
+      refine selT_ind (P := fun e => P (extFacts e)) (fun _ => ?_) (fun _ => ?_)
+      exact ih _ _ P next push
+    refine selT_ind (P := fun e => P (extFacts e)) (fun _ => preserves_protection _ _ _ P ?_ push) (fun _ => ?_)
+    all_goals exact keep_invert _ _ _ _ _ P next push
+
+private theorem keep_split (facts env i u : Tree) :
+    Preserves env (Ops_split_facts_m facts (.fork env i) u) := by
+  induction facts generalizing env with
+  | leaf | stem => exact fun _ base _ => base
+  | fork _ _ _ ih =>
+    intro P base push
+    rw [Ops_split_facts_m]
+    refine ih _ P ?_ push
+    refine selT_ind (P := fun e => P (extFacts e)) (fun _ => ?_) (fun _ => base)
+    exact keep_decompose (keep_sequence (natToTree 8) _ _ (natToTree 512)) P base push
+
+private theorem keep_after_subst {env next i} (keep : Preserves env next) :
+    Preserves env (Ops_after_subst_m (.fork env i) next) := by
+  intro P base push
+  have he := keep P base push
+  unfold Ops_after_subst_m
+  exact selT_ind (P := fun e => P (extFacts e)) (fun _ => he)
+    (fun _ => keep_split _ _ _ _ P he push)
+
+private theorem preserves_assume (env tv v u : Tree) : Preserves env (Ty_assume_val_m (.fork env u) tv v) :=
+  keep_after_subst (preserves_base _ _ _ _)
 
 private theorem ExtEnvSat.replace {U L ρ N env e}
     (h : ExtEnvSat U L ρ N env) (sat : ∀ n, EnvSat ρ n e) (keep : Preserves env e) :
@@ -700,7 +770,7 @@ theorem ext_assume_sound {U L ρ N env tv a T}
   have ht := hd
   refine selT_ind (P := ExtEnvSat U L (ρ ++ [a]) N) (fun good => ?_) (fun _ => ?_)
   · rcases dom with ⟨j,P,ty,p⟩ | mem
-    · exact next.replace (fun n => Ty_assume_sound (he.allCore n) ht ((bridge (n+1) ty a).2 p))
+    · exact next.replace (fun n => Ty_assume_sound (he.allCore (n+1)) ht ((bridge (n+1) ty a).2 p))
         (preserves_assume _ _ _ _)
     obtain ⟨tag,d,rfl⟩ := only T a mem
     exfalso
@@ -935,43 +1005,6 @@ theorem check_eff_ext_m_sound {U allowLem} {h : Tree} {hC1 : Tree → (Tree → 
     (pair_snd_m (goal_call_m (.stem T) (.stem v))) pf hchk
   exact hg.call extEnvSat_nil (.conc _) (.conc _)
 
-private theorem keep_invert (env i steps m tail : Tree) :
-    Preserves env (Ops_invert_m steps (.fork env i) m tail) := by
-  induction steps generalizing env m tail with
-  | leaf | stem _ ih | fork _ _ _ ih =>
-    intro P base push
-    rw [Ops_invert_m]
-    refine selT_ind (P := fun e => P (extFacts e)) (fun _ => ?_) (fun _ => ?_)
-    · try refine ih _ _ _ P ?_ push
-      exact selT_ind (P := fun e => P (extFacts e)) (fun _ => push _ _ _ base) (fun _ => base)
-    refine selT_ind (P := fun e => P (extFacts e)) (fun _ => preserves_result _ _ P base push) (fun _ => ?_)
-    refine selT_ind (P := fun e => P (extFacts e)) (fun _ => base) (fun _ => ?_)
-    exact selT_ind (P := fun e => P (extFacts e))
-      (fun _ => preserves_eq _ _ _ P base push) (fun _ => preserves_assume _ _ _ _ P base push)
-
-private theorem keep_sequence (fuel env i steps parts : Tree) :
-    Preserves env (Ops_learn_sequence_m fuel (.fork env i) steps parts) := by
-  induction fuel generalizing env parts with
-  | leaf | stem _ ih | fork _ _ _ ih =>
-    intro P base push
-    rw [Ops_learn_sequence_m]
-    try
-      refine selT_ind (P := fun e => P (extFacts e)) (fun _ => ?_) (fun _ => ?_)
-      exact ih _ _ P (preserves_assume _ _ _ _ P base push) push
-    refine selT_ind (P := fun e => P (extFacts e)) (fun _ => preserves_protection _ _ _ P ?_ push) (fun _ => ?_)
-    all_goals exact keep_invert _ _ _ _ _ P (preserves_assume _ _ _ _ P base push) push
-
-private theorem keep_split (facts env i u : Tree) :
-    Preserves env (Ops_split_facts_m facts (.fork env i) u) := by
-  induction facts generalizing env with
-  | leaf | stem => exact fun _ base _ => base
-  | fork _ _ _ ih =>
-    intro P base push
-    rw [Ops_split_facts_m]
-    refine ih _ P ?_ push
-    refine selT_ind (P := fun e => P (extFacts e)) (fun _ => ?_) (fun _ => base)
-    exact selT_ind (P := fun e => P (extFacts e)) (fun _ => keep_sequence (natToTree 8) _ _ _ _ P base push) (fun _ => base)
-
 private theorem keep_yes (env a b : Tree) : Preserves env (learn_stuck_m env a b) := by
   intro P base push
   unfold learn_stuck_m
@@ -996,10 +1029,11 @@ private theorem ext_hyp {U L N go goM ρ env goal u P steps k}
     ExtGoalOk U L N ρ env goal := by
   intro mt mv sat st sv
   have he := sat.core
-  have cont : ∀ {e pf}, goM (.fork (.fork e (lenT ρ)) (.fork (.fork .leaf goal) pf)) = .leaf →
+  have cont : ∀ {e pf}, goM (.fork (.fork (Ops_after_subst_m (.fork env (lenT ρ)) e) (lenT ρ)) (.fork (.fork .leaf goal) pf)) = .leaf →
       (∀ n, EnvSat ρ n e) → Preserves env e →
       ∃ T v, Reaches mt T ∧ Reaches mv v ∧ ExtElem U L N T v :=
-    fun yes core keep => ok ρ _ _ _ yes _ _ (sat.replace core keep) st sv
+    fun yes core keep => ok ρ _ _ _ yes _ _
+      (sat.replace (fun n => after_subst_sound (sat.allCore (n+1)) (core n)) (keep_after_subst keep)) st sv
   unfold Ops_step_hyp_m at h
   obtain ⟨has,check⟩ := and_inv h
   have source (n : Nat) : ∃ x T, Den ρ (.fork N2 u) x ∧ Den ρ P T ∧ BUp (n+1) T x := by

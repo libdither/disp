@@ -74,6 +74,8 @@ raw export Enum.with_tags({_name, i} => if (nat_lt(i, 3)) { succ(i) } else { if 
 	LNeq   : { lhs : Val, rhs : Val },
 >)
 raw ENV_OPAQUE := t(2)
+/// Leaf protects every use, Stem waits for a predicate, Fork protects only the unsplit value.
+raw WHOLE_OPAQUE := pair(t, t)
 raw ENV_EQ := OpEnv.LEq(v_leaf, v_leaf).fst
 raw ENV_NEQ := OpEnv.LNeq(v_leaf, v_leaf).fst
 raw ENV_PRED := OpEnv.LPred(v_leaf, v_leaf).fst
@@ -361,8 +363,17 @@ raw passed := {env, m} =>
 		v == v_leaf || v == v_conc(eff_pure(true))
 	} else { false }
 
+/// A unary wrapper can tail-call another package before pausing on its shape.
+raw rec payload_call := {steps, env, m} =>
+	if let Mach.MRun(f, x, st) = m {
+		if (is_nil(st) && v_is_sym(x)) { t(f) }
+		else if (is_zero(steps)) { t }
+		else { payload_call(nat_pred(steps), env, m_step_env(env, false, m)) }
+	} else { t }
+
 /// Stop at the first payload call, even after choosing a tag branch.
-raw rec branch_exposes := {go, fuel, env, m, tag, T} =>
+/// A completed test exposes an unrestricted input on success, or an opaque field on a request.
+raw rec branch_exposes := {go, fuel, env, m, tag, T, seek_opaque, fresh} =>
 	if let Mach.MRun(q, w, st) = m {
 		if (is_nil(st)) { q != T && go(q) }
 		else if (is_zero(fuel)) { true }
@@ -371,11 +382,12 @@ raw rec branch_exposes := {go, fuel, env, m, tag, T} =>
 			let tri := w == tag && v_is_fork(q) && v_is_fork(v_left(q))
 			let arm := {b} => {
 				let step := if (eq) { m_deliver_go(st, false, b) } else { m_step_core_go(false, q, b, st) }
-				branch_exposes(go, nat_pred(fuel), env, to_call(128, env, step), tag, T)
+				branch_exposes(go, nat_pred(fuel), env, to_call(128, env, step), tag, T, seek_opaque, fresh)
 			}
-			(eq || tri) && (arm(v_leaf) || arm(v_false))
+			(eq || tri) && (arm(v_leaf) || arm(v_false) || (tri && arm(v_fork(v_sym(fresh), v_sym(succ(fresh))))))
 		}
-	} else { passed(env, m) }
+	} else if (seek_opaque) { Mach.is_m_done(m) && not(ordinary(Env.resolve(env, m.snd))) }
+	else { passed(env, m) }
 
 /// Evaluating a guard may consult permanent protection, never another thunk.
 raw rec protected_in := {xs, v} =>
@@ -400,7 +412,7 @@ raw thunk_opaque := {env, thunk} => {
 }
 raw active_opaque := {env, v, entry} => {
 	let (tag, key, guard) := entry
-	tag == ENV_OPAQUE && mentions_sym(v, key) && (is_leaf(guard) || thunk_opaque(env, guard.fst))
+	tag == ENV_OPAQUE && mentions_sym(v, key) && (is_leaf(guard) || (is_stem(guard) && thunk_opaque(env, guard.fst)))
 }
 raw rec opaque_in := {xs, env, v} =>
 	if let Fork(entry, rest) = xs {

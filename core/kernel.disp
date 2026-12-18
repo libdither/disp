@@ -242,11 +242,46 @@ impl Ty {
 			_ => true,
 		} }
 	}
+	/// Refinements constrain one input twice. Separate fields can each carry a hidden input.
+	probe := {go, fuel, ctx, T, seek_opaque, x} => {
+		let n := ctx.next
+		let c := ctx.with_next(succ(succ(n)))
+		let scan := sequence_at(128, c, false, goal_call(T, x).snd)
+		if let Stem((A, v, thunk)) = scan {
+			is_zero(fuel) || {
+				let head := go(A)
+				let tail := {_} => branch_exposes(go, fuel, c.env, thunk_call(c.env, thunk), v_sym(n), T, seek_opaque, c.next)
+				if (not(seek_opaque) && Env.deep_val(c.env, v) == x) { head && tail(t) } else { head || tail(t) }
+			}
+		} else if (Mach.is_m_stuck(scan.snd)) {
+			if let Stem(A) = payload_call(128, c.env, goal_call(T, x).snd) {
+				A != T && (is_zero(fuel) || go(A))
+			} else { false }
+		} else if (not(seek_opaque)) {
+			let m := m_steps_env_go(64, c.env, false, scan.snd)
+			Mach.is_m_run(m) || passed(c.env, m)
+		} else { Mach.is_m_run(scan.snd) || (Mach.is_m_done(scan.snd) && is_stem(request(scan.snd.snd))) }
+	}
+	/// Reserve two symbols for the package and two for the fork arm of its tag.
+	probe_ctx := {ctx} => ctx.with_next(succ(succ(succ(succ(ctx.next)))))
+	/// Probe both payload shapes. Arbitrary predicates may hide other shapes.
+	rec contains_opaque := {fuel, ctx, T} => {
+		let n := ctx.next
+		if (T == v_conc(Nat) || T == v_conc(Bool) || T == v_conc(Unit) || T == v_conc(Any)) { false }
+		else if (v_is_sym(T) || v_is_opaque(ctx.env, T)) { true }
+		else if (is_zero(fuel)) { true }
+		else {
+			let probe := Ty.probe(Ty.contains_opaque(nat_pred(fuel), Ty.probe_ctx(ctx)), fuel, ctx, T, true)
+			probe(v_stem(v_sym(n))) || probe(v_fork(v_sym(n), v_sym(succ(n))))
+		}
+	}
 	guard_binder := {env, original, v, P, m} =>
-		if (v_is_sym(v) && not(is_opaque_sym(env, v.snd)) &&
-			(Mach.is_m_run(m) || Ty.protects(8, original, P, v, v))) { protect_sym(env, v) }
-		else { env }
-	assume_val := {ctx, tv0, vv} => {
+		if (v_is_sym(v) && not(is_opaque_sym(env, v.snd))) {
+			if (Mach.is_m_run(m) || Ty.protects(8, original, P, v, v)) { protect_sym(env, v) }
+			else if (Ty.contains_opaque(8, original, P)) { protect_until(env, v, WHOLE_OPAQUE) }
+			else { env }
+		} else { env }
+	assume_base := {ctx, tv0, vv} => {
 		let tv := Env.resolve(ctx.env, tv0)
 		let env := ctx.env.push_fact(Layer.LTyped(vv, tv))
 		if (v_is_sym(tv)) { protect_sym(env, vv) }
@@ -260,8 +295,74 @@ impl Ty {
 			Ty.guard_binder(next, ctx, vv, tv, m)
 		}
 	}
+}
+
+impl Ops {
+	/// Assume the first symbolic tail call so nested packages retain their own guards.
+	rec invert_base := {steps, ctx, m, tail} =>
+		match m {
+			Mach.MRun(f, x, st) => {
+				let learn := tail && is_nil(st) && v_is_sym(x)
+				let env := if (learn) { Ty.assume_base(ctx, f, x) } else { ctx.env }
+				if (is_zero(steps)) { env }
+				else { Ops.invert_base(nat_pred(steps), ctx.with_env(env), m_step_env(env, true, m), tail && not(learn)) }
+			},
+			Mach.MDone(r) => Ty.result(ctx.env, Env.resolve(ctx.env, r)),
+			Mach.MStuck(q, w, st) =>
+				if (not(is_nil(st))) { ctx.env }
+				else if (v_is_eq1(q)) { assume_eq_pair(ctx.env, q.snd, w) }
+				else { Ty.assume_base(ctx, q, w) },
+		}
+	/// Enter the predicate before consulting its cache. Ordinary predicates still need StepHyp.
+	decompose := {go, ctx, steps, P, v} => {
+		let m := m_step_core_go(true, Env.resolve(ctx.env, P), Env.resolve(ctx.env, v), nil)
+		if let Stem(parts) = sequence_at(steps, ctx, true, m) { go(parts) }
+		else if (decides(ctx, P, 64)) { ctx.env }
+		else { Ops.invert_base(steps, ctx, m, true) }
+	}
+	composite := {v} => not(v_is_conc(v)) && (v_is_stem(v) || v_is_fork(v))
+	rec learn_sequence_base := {fuel, ctx, steps, parts} => {
+		let (A, v, thunk) := parts
+		let head := ctx.with_env(Ty.assume_base(ctx, A, v))
+		let next := ctx.with_env(if (not(is_zero(fuel)) && Ops.composite(v)) {
+			Ops.decompose(Ops.learn_sequence_base(nat_pred(fuel), head, steps), head, steps, A, v)
+		} else { head.env })
+		let m := Mach.MRun(thunk, v_leaf, nil)
+		let scan := sequence_at(steps, next, true, m)
+		if (not(is_zero(fuel)) && is_stem(scan)) { Ops.learn_sequence_base(nat_pred(fuel), next, steps, scan.fst) }
+		else {
+			let env := Ops.invert_base(steps, next, m, true)
+			let stop := scan.snd
+			let pending := Mach.is_m_run(stop) || (Mach.is_m_stuck(stop) && not(is_nil(stop.snd.snd.snd)))
+			if (pending && v_k_shaped(v_right(thunk))) {
+				protect_until(env, v_right(v_right(thunk)), t(thunk))
+			} else { env }
+		}
+	}
+	/// Revisit a typed value when a split refines any of its projections.
+	rec split_facts := {facts, ctx, before} =>
+		if let Fork(entry, rest) = facts {
+			let (x, P) := entry.snd
+			let next := if (Layer.is_l_typed(entry) && (v_is_sym(x) || Ops.composite(x)) &&
+				(Env.deep_val(before, x) != Env.deep_val(ctx.env, x) ||
+					(before.eqs != ctx.env.eqs && Ops.composite(Env.resolve(ctx.env, x))))) {
+				Ops.decompose(Ops.learn_sequence_base(8, ctx, 512), ctx, 512, P, x)
+			} else { ctx.env }
+			Ops.split_facts(rest, ctx.with_env(next), before)
+		} else { ctx.env }
+	/// Finish an inversion once, using only facts that predate the learned substitutions.
+	after_subst := {ctx, env} =>
+		if (ctx.env.subst == env.subst) { env }
+		else { Ops.split_facts(ctx.env.facts, ctx.with_env(env), ctx.env) }
+	invert := {steps, ctx, m, tail} => Ops.after_subst(ctx, Ops.invert_base(steps, ctx, m, tail))
+	learn_sequence := {fuel, ctx, steps, parts} =>
+		Ops.after_subst(ctx, Ops.learn_sequence_base(fuel, ctx, steps, parts))
+}
+
+impl Ty {
+	assume_val := {ctx, tv, v} => Ops.after_subst(ctx, Ty.assume_base(ctx, tv, v))
 	assume := {env, tv, u} => Ty.assume_val(Ctx.new(env, succ(u)), tv, v_sym(u))
-	assume_closed := {env, T, v} => Ty.assume_val(Ctx.new(env, 0), v_conc(T), v_conc(v))
+	assume_closed := {env, T, v} => Ty.assume_base(Ctx.new(env, 0), v_conc(T), v_conc(v))
 	rec import_product := {v, env, T} =>
 		if let Fork(x, rest) = v {
 			if let Stem((A, B)) = product_parts(T) {
@@ -293,13 +394,13 @@ impl Ops {
 		go(Req.new(ctx, goal_call(U, A), k.fst)) &&
 		go(Req.new(Ctx.new(Ty.assume(ctx.env, A, u), succ(u)), goal_result(U, fam, v_sym(u)), k.snd))
 	}
-	/// A package may still be split locally. While checking a use of the
-	/// whole value, include binders whose types depend on protected symbols.
+	/// Promote whole-package guards only for this use, including packages nested in the input.
 	rec input_env := {v, env} =>
 		if (not(is_fork(v)) || is_nil(env.eqs)) { env }
 		else if (v_is_sym(v)) {
 			let P := env_lookup_tagged(env.facts, ENV_TYPED, v)
-			if (is_stem(P) && v_is_opaque(env, P.fst)) { protect_sym(env, v) } else { env }
+			if (env_has_pair(env.eqs, ENV_OPAQUE, v.snd, WHOLE_OPAQUE) ||
+				(is_stem(P) && v_is_opaque(env, P.fst))) { protect_sym(env, v) } else { env }
 		} else if (v_is_fork(v)) { Ops.input_env(v.snd.snd, Ops.input_env(v.snd.fst, env)) }
 		else { Ops.input_env(v.snd, env) }
 	opaque_input := {env, v} => {
@@ -346,25 +447,9 @@ impl Ops {
 	let on_family := {go, ctx, goal, steps, k, code, check} =>
 		on_op(go, ctx, goal, steps, k, code, {A, rest, pf} =>
 			v_is_fork(rest) && check(A, v_left(rest), v_right(rest), pf))
-	/// A refinement constrains one value twice. Either field of a container
-	/// can carry an unrestricted input. A recursive tail repeats the same probes.
-	rec exposes_input := {fuel, ctx, T} => {
+	rec exposes_input := {fuel, ctx, T} => is_zero(fuel) || {
 		let n := ctx.next
-		let c := ctx.with_next(succ(succ(n)))
-		let probe := {x} => {
-			let scan := sequence_at(128, c, false, Mach.MRun(T, x, nil))
-			if let Stem((A, v, thunk)) = scan {
-				is_zero(fuel) || {
-					let next := Ops.exposes_input(nat_pred(fuel), c)
-					let head := next(A)
-					let tail := {_} => branch_exposes(next, fuel, c.env, thunk_call(c.env, thunk), v_sym(n), T)
-					if (Env.deep_val(c.env, v) == x) { head && tail(t) } else { head || tail(t) }
-				}
-			} else {
-				let m := m_steps_env_go(64, c.env, false, scan.snd)
-				Mach.is_m_run(m) || passed(c.env, m)
-			}
-		}
+		let probe := Ty.probe(Ops.exposes_input(nat_pred(fuel), Ty.probe_ctx(ctx)), fuel, ctx, T, false)
 		let u := v_sym(n)
 		probe(u) || probe(v_stem(u)) || probe(v_fork(u, v_sym(succ(n)))) ||
 		probe(v_fork(u, v_leaf)) || probe(v_fork(v_leaf, u))
@@ -382,48 +467,6 @@ impl Ops {
 			go(Req.new(Ctx.new(env1, succ(ctx.next)), goal, k))
 		} else { false }
 
-	/// During a sequence, remember the first symbolic tail call before inverting its result.
-	rec invert := {steps, ctx, m, tail} =>
-		match m {
-			Mach.MRun(f, x, st) => {
-				let learn := tail && is_nil(st) && v_is_sym(x)
-				let env := if (learn) { ctx.env.push_fact(Layer.LTyped(x, f)) } else { ctx.env }
-				if (is_zero(steps)) { env }
-				else { Ops.invert(nat_pred(steps), ctx.with_env(env), m_step_env(env, true, m), tail && not(learn)) }
-			},
-			Mach.MDone(r) => Ty.result(ctx.env, Env.resolve(ctx.env, r)),
-			Mach.MStuck(q, w, st) =>
-				if (not(is_nil(st))) { ctx.env }
-				else if (v_is_eq1(q)) { assume_eq_pair(ctx.env, q.snd, w) }
-				else { Ty.assume_val(ctx, q, w) },
-		}
-	rec learn_sequence := {fuel, ctx, steps, parts} => {
-		let (A, v, thunk) := parts
-		let next := ctx.with_env(Ty.assume_val(ctx, A, v))
-		let m := Mach.MRun(thunk, v_leaf, nil)
-		let scan := sequence_at(steps, next, true, m)
-		if (not(is_zero(fuel)) && is_stem(scan)) { Ops.learn_sequence(nat_pred(fuel), next, steps, scan.fst) }
-		else {
-			let env := Ops.invert(steps, next, m, true)
-			let stop := scan.snd
-			let pending := Mach.is_m_run(stop) || (Mach.is_m_stuck(stop) && not(is_nil(stop.snd.snd.snd)))
-			if (pending && v_k_shaped(v_right(thunk))) {
-				protect_until(env, v_right(v_right(thunk)), t(thunk))
-			} else { env }
-		}
-	}
-	/// Revisit a typed value when a split refines any of its projections.
-	rec split_facts := {facts, ctx, before} =>
-		if let Fork(entry, rest) = facts {
-			let (x, P) := entry.snd
-			let next := if (Layer.is_l_typed(entry) && v_is_sym(x) && (Env.deep_val(before, x) != Env.deep_val(ctx.env, x) ||
-				(before.eqs != ctx.env.eqs && v_is_fork(Env.resolve(ctx.env, x))))) {
-				if let Stem(parts) = sequence_at(512, ctx, true, start_hyp(ctx.env, P, x.snd)) {
-					Ops.learn_sequence(8, ctx, 512, parts)
-				} else { ctx.env }
-			} else { ctx.env }
-			Ops.split_facts(rest, ctx.with_env(next), before)
-		} else { ctx.env }
 	/// Tree recursion already assigned the leaf case. Check both the binder and its resolved value.
 	can_split := {env, u} => not(is_opaque_sym(env, u)) && not(v_is_opaque(env, v_sym(u)))
 	refine_ctx := {env, next, n} => Ctx.new(Ops.split_facts(env.facts, Ctx.new(next, n), env), n)
@@ -441,7 +484,8 @@ impl Ops {
 				if (not(Mach.is_m_stuck(m)) || is_nil(st)) { cont(Ops.invert(0, ctx, m, false), k) }
 				else if let MFrame.FRes(sf) = st.fst {
 					Ops.can_compare(env, q, w) && if let Stem((yes, no)) = decode_branch_fn(sf) {
-						let branch := {e, v} => Ops.invert(steps, ctx.with_env(e), m_deliver_go(st.snd, true, v), false)
+						let branch := {e, v} => Ops.after_subst(ctx,
+							Ops.invert_base(steps, ctx.with_env(e), m_deliver_go(st.snd, true, v), false))
 						is_fork(k) && cont(branch(learn_stuck(env, q, w), yes), k.fst) &&
 						cont(branch(learn_negative(env, q, w), no), k.snd)
 					} else { false }
@@ -607,9 +651,9 @@ impl Ops {
 				let e := Ty.assume(ctx.env, A, n)
 				let a := v_sym(n)
 				let f := v_sym(succ(n))
-				let next := e.push_subst(u, v_fork(a, f))
+				let next := Ops.refine_ctx(ctx.env, e.push_subst(u, v_fork(a, f)), succ(succ(n))).env
 				let env := if let Stem(pos) = eval_mach(e, steps, Mach.MRun(B, a, nil)) {
-					Ty.assume(next, Ops.children(A, B, pos), succ(n))
+					Ty.assume_base(Ctx.new(next, succ(succ(n))), Ops.children(A, B, pos), f)
 				} else { protect_sym(next, f) }
 				go(Req.new(Ctx.new(env, succ(succ(n))), goal, k))
 			} else { false },

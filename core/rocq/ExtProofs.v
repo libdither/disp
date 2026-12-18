@@ -604,15 +604,16 @@ Lemma preserves_guard env original v P m :
 Proof.
   intros Q base push. unfold Ty_guard_binder_m, protect_sym_m.
   refine (selT_ind (P := fun e => Q (extFacts e)) (fun _ => _) (fun _ => base)).
-  exact (preserves_protection env v TLeaf Q base push).
+  refine (selT_ind (P := fun e => Q (extFacts e)) (fun _ => preserves_protection env v TLeaf Q base push) (fun _ => _)).
+  exact (selT_ind (P := fun e => Q (extFacts e)) (fun _ => preserves_protection _ _ _ Q base push) (fun _ => base)).
 Qed.
 
-Lemma preserves_assume env tv v u : Preserves env (Ty_assume_val_m (TFork env u) tv v).
+Lemma preserves_base env tv v u : Preserves env (Ty_assume_base_m (TFork env u) tv v).
 Proof.
   intros P base push.
   pose (e := pushFact env (TFork (natToTree 8) (TFork v (resolved env tv)))).
   assert (typed : P (extFacts e)) by exact (push _ _ _ base).
-  unfold Ty_assume_val_m, protect_sym_m.
+  unfold Ty_assume_base_m, protect_sym_m.
   refine (selT_ind (P := fun x => P (extFacts x)) (fun _ => _) (fun _ => _)).
   - exact (preserves_protection _ _ _ P typed push).
   - refine (preserves_guard _ _ _ _ _ P _ push).
@@ -620,6 +621,71 @@ Proof.
     refine (selT_ind (P := fun x => P (extFacts x)) (fun _ => _) (fun _ => _)); [exact (preserves_eq e _ _ P typed push)|].
     refine (selT_ind (P := fun x => P (extFacts x)) (fun _ => _) (fun _ => _)); exact typed.
 Qed.
+
+Lemma keep_invert env i steps m tail : Preserves env (Ops_invert_base_m steps (TFork env i) m tail).
+Proof.
+  revert env m tail. induction steps as [|s ih|l _ s ih]; intros env m tail P base push;
+    cbn [Ops_invert_base_m]; refine (selT_ind (P := fun e => P (extFacts e)) (fun _ => _) (fun _ => _)).
+  all: try refine (ih _ _ _ P _ push).
+  all: refine (selT_ind (P := fun e => P (extFacts e)) (fun _ => _) (fun _ => _));
+    first [exact base | exact (preserves_base _ _ _ _ P base push) | exact (preserves_result _ _ P base push) | idtac].
+  all: refine (selT_ind (P := fun e => P (extFacts e)) (fun _ => base) (fun _ => _)).
+  all: exact (selT_ind (P := fun e => P (extFacts e))
+    (fun _ => preserves_eq _ _ _ P base push) (fun _ => preserves_base _ _ _ _ P base push)).
+Qed.
+
+Lemma keep_decompose {env i steps f v go goM}
+    (learn : forall p, Preserves env (goM p)) :
+    Preserves env (Ops_decompose_m go goM (TFork env i) steps f v).
+Proof.
+  intros P base push. unfold Ops_decompose_m.
+  exact (selT_ind (P := fun e => P (extFacts e)) (fun _ => learn _ P base push)
+    (fun _ => selT_ind (P := fun e => P (extFacts e)) (fun _ => base)
+      (fun _ => keep_invert _ _ _ _ _ P base push))).
+Qed.
+
+Lemma keep_sequence fuel env i steps parts :
+    Preserves env (Ops_learn_sequence_base_m fuel (TFork env i) steps parts).
+Proof.
+  revert env parts. induction fuel as [|s ih|l _ s ih]; intros env parts P base push;
+    pose (f := pair_fst_m parts); pose (v := pair_fst_m (pair_snd_m parts));
+    pose (e := Ty_assume_base_m (TFork env i) f v);
+    pose proof (preserves_base env f v i P base push) as head;
+    cbn [Ops_learn_sequence_base_m].
+  1: { refine (selT_ind (P := fun e => P (extFacts e)) (fun _ => preserves_protection _ _ _ P _ push) (fun _ => _));
+       exact (keep_invert _ _ _ _ _ P head push). }
+  all: pose proof (keep_decompose (go := Ops_learn_sequence_base_c3 s (TFork e i) steps)
+      (goM := Ops_learn_sequence_base_m s (TFork e i) steps)
+      (i := i) (steps := steps) (f := f) (v := v) (ih e)) as nested;
+    pose proof (selT_ind (c := Ops_composite_m v) (P := fun x => P (extFacts x))
+      (fun _ => nested P head push) (fun _ => head)) as next;
+    refine (selT_ind (P := fun e => P (extFacts e)) _ _);
+    [intro; exact (ih _ _ P next push)|intro].
+  all: refine (selT_ind (P := fun e => P (extFacts e)) (fun _ => preserves_protection _ _ _ P _ push) (fun _ => _));
+    exact (keep_invert _ _ _ _ _ P next push).
+Qed.
+
+Lemma keep_split facts env i u :
+    Preserves env (Ops_split_facts_m facts (TFork env i) u).
+Proof.
+  revert env. induction facts as [|c ih|l _ rest ih]; intros env P base push; try exact base.
+  cbn [Ops_split_facts_m pair_fst_m pair_snd_m triT].
+  refine (ih _ P _ push).
+  refine (selT_ind (P := fun e => P (extFacts e)) (fun _ => _) (fun _ => base)).
+  exact (keep_decompose (keep_sequence (natToTree 8) _ _ (natToTree 512)) P base push).
+Qed.
+
+Lemma keep_after_subst {env next i} (keep : Preserves env next) :
+    Preserves env (Ops_after_subst_m (TFork env i) next).
+Proof.
+  intros P base push. pose proof (keep P base push) as he.
+  unfold Ops_after_subst_m.
+  exact (selT_ind (P := fun e => P (extFacts e)) (fun _ => he)
+    (fun _ => keep_split _ _ _ _ P he push)).
+Qed.
+
+Lemma preserves_assume env tv v u : Preserves env (Ty_assume_val_m (TFork env u) tv v).
+Proof. exact (keep_after_subst (preserves_base _ _ _ _)). Qed.
 
 Lemma ees_replace {U L rho N env e} (h : ExtEnvSat U L rho N env)
     (sat : forall n, EnvSat rho n e) (keep : Preserves env e) : ExtEnvSat U L rho N e.
@@ -664,7 +730,7 @@ Proof.
     - exact (extEnvSat_cons_univ ex hu (den_ext extend ht) mem). }
   refine (selT_ind (P := ExtEnvSat U L (rho ++ a :: nil) N) (fun good => _) (fun _ => _)).
   - destruct dom as [[j [P [ty p]]] | mem].
-    + exact (ees_replace ex (fun n => Ty_assume_sound (ees_all _ _ _ _ _ he n) ht (proj2 (bridge (S n) j T P ty a) p))
+    + exact (ees_replace ex (fun n => Ty_assume_sound (ees_all _ _ _ _ _ he (S n)) ht (proj2 (bridge (S n) j T P ty a) p))
         (preserves_assume _ _ _ _)).
     + destruct (only T a mem) as [tag [d ->]]. exfalso.
       destruct (or_inv good) as [dec | tests].
@@ -901,39 +967,6 @@ Proof.
     (pair_snd_m (goal_call_m (TStem T) (TStem v))) pf heq) extEnvSat_nil (DConc nil T) (DConc nil v)).
 Qed.
 
-Lemma keep_invert env i steps m tail : Preserves env (Ops_invert_m steps (TFork env i) m tail).
-Proof.
-  revert env m tail. induction steps as [|s ih|l _ s ih]; intros env m tail P base push;
-    cbn [Ops_invert_m]; refine (selT_ind (P := fun e => P (extFacts e)) (fun _ => _) (fun _ => _)).
-  all: try refine (ih _ _ _ P _ push).
-  all: refine (selT_ind (P := fun e => P (extFacts e)) (fun _ => _) (fun _ => _));
-    first [exact base | exact (push _ _ _ base) | exact (preserves_result _ _ P base push) | idtac].
-  all: refine (selT_ind (P := fun e => P (extFacts e)) (fun _ => base) (fun _ => _)).
-  all: exact (selT_ind (P := fun e => P (extFacts e))
-    (fun _ => preserves_eq _ _ _ P base push) (fun _ => preserves_assume _ _ _ _ P base push)).
-Qed.
-
-Lemma keep_sequence fuel env i steps parts :
-    Preserves env (Ops_learn_sequence_m fuel (TFork env i) steps parts).
-Proof.
-  revert env parts. induction fuel as [|s ih|l _ s ih]; intros env parts P base push;
-    cbn [Ops_learn_sequence_m].
-  all: try (refine (selT_ind (P := fun e => P (extFacts e)) _ _);
-    [intro; exact (ih _ _ P (preserves_assume _ _ _ _ P base push) push)|intro]).
-  all: refine (selT_ind (P := fun e => P (extFacts e)) (fun _ => preserves_protection _ _ _ P _ push) (fun _ => _)).
-  all: exact (keep_invert _ _ _ _ _ P (preserves_assume _ _ _ _ P base push) push).
-Qed.
-
-Lemma keep_split facts env i u :
-    Preserves env (Ops_split_facts_m facts (TFork env i) u).
-Proof.
-  revert env. induction facts as [|c ih|l _ rest ih]; intros env P base push; try exact base.
-  cbn [Ops_split_facts_m pair_fst_m pair_snd_m triT].
-  refine (ih _ P _ push).
-  refine (selT_ind (P := fun e => P (extFacts e)) (fun _ => _) (fun _ => base)).
-  exact (selT_ind (P := fun e => P (extFacts e)) (fun _ => keep_sequence (natToTree 8) _ _ _ _ P base push) (fun _ => base)).
-Qed.
-
 Lemma keep_yes env a b : Preserves env (learn_stuck_m env a b).
 Proof.
   intros P base push. unfold learn_stuck_m.
@@ -953,10 +986,12 @@ Lemma ext_hyp {U L N go goM rho env goal u P steps k}
     ExtGoalOk U L N rho env goal.
 Proof.
   intros mt mv sat st sv. pose proof (ees_core _ _ _ _ _ sat) as he.
-  assert (cont : forall e pf, goM (TFork (TFork e (lenT rho)) (TFork (TFork TLeaf goal) pf)) = TLeaf ->
+  assert (cont : forall e pf, goM (TFork (TFork (Ops_after_subst_m (TFork env (lenT rho)) e) (lenT rho)) (TFork (TFork TLeaf goal) pf)) = TLeaf ->
       (forall n, EnvSat rho n e) -> Preserves env e ->
       exists T v, Reaches mt T /\ Reaches mv v /\ ExtElem U L N T v).
-  { intros e pf yes core keep. exact (ok _ _ _ _ yes _ _ (ees_replace sat core keep) st sv). }
+  { intros e pf yes core keep. exact (ok _ _ _ _ yes _ _
+      (ees_replace sat (fun n => after_subst_sound (ees_all _ _ _ _ _ sat (S n)) (core n))
+        (keep_after_subst keep)) st sv). }
   unfold Ops_step_hyp_m in h. cbn_p_in h.
   destruct (and_inv h) as [has check].
   assert (source : forall n, exists x T, Den rho (TFork N2 u) x /\ Den rho P T /\ BUp (S n) T x).

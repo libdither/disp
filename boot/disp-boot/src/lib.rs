@@ -932,7 +932,7 @@ mod tests {
         let got = sha256::merkle_hash_tree(&mut a, m.get_export("check_cert").unwrap());
         assert_eq!(
             got,
-            "d8b0217942e9d4d008625d522bc5b083b3f95220fe7c53a55d59afa4213e0911",
+            "acffe041a86074ed2075a9d7564ca6908a494545a1514ab5177c1e06fed61b03",
             "stage0 compiled core/kernel.disp:check_cert must match core/kernel.lock.json bit-for-bit"
         );
     }

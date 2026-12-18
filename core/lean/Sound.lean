@@ -234,18 +234,20 @@ private theorem learn_eq_sound {ρ n env f x F X r} (he : EnvSat ρ n env)
 private theorem guard_binder_sound {ρ n env original v P m} (he : EnvSat ρ n env) :
     EnvSat ρ n (Ty_guard_binder_m env original v P m) := by
   unfold Ty_guard_binder_m
-  exact selT_ind (P := EnvSat ρ n) (fun _ => protect_sym_sound _ he) (fun _ => he)
+  refine selT_ind (P := EnvSat ρ n) (fun _ => ?_) (fun _ => he)
+  refine selT_ind (P := EnvSat ρ n) (fun _ => protect_sym_sound _ he) (fun _ => ?_)
+  exact selT_ind (P := EnvSat ρ n) (fun _ => protect_until_sound _ _ he) (fun _ => he)
 
-theorem Ty_assume_val_sound {ρ n env tv vv T x}
+theorem Ty_assume_base_sound {ρ n env tv vv T x}
     (he : EnvSat ρ n env) (hv : Den ρ vv x) (ht : Den ρ tv T)
-    (up : BUp (n+1) T x) : EnvSat ρ n (Ty_assume_val_m (.fork env (lenT ρ)) tv vv) := by
+    (up : BUp (n+1) T x) : EnvSat ρ n (Ty_assume_base_m (.fork env (lenT ρ)) tv vv) := by
   have ht' := resolve_env_sound he ht
   have typed := envSat_push_facts he (.typed hv ht' (BUp_le (Nat.le_succ n) _ _ up))
   obtain ⟨r,e,ok⟩ := up.1
   have inv : InvSim r ρ (.fork N1 (.fork (resolve_head_m (activeStore.read .subst env) tv) (.fork vv .leaf))) :=
     .inr ⟨_,.run ht' hv .nil,e⟩
   have run := m_steps_env_inv he (natToTree 64) inv
-  unfold Ty_assume_val_m
+  unfold Ty_assume_base_m
   have fst_ctx : pair_fst_m (.fork env (lenT ρ)) = env := rfl
   simp only [fst_ctx]
   fold_subst env
@@ -272,15 +274,7 @@ theorem Ty_assume_val_sound {ρ n env tv vv T x}
 
 theorem Ty_assume_closed_sound {n env T v}
     (he : EnvSat [] n env) (up : BUp (n+1) T v) : EnvSat [] n (Ty_assume_closed_m env T v) :=
-  Ty_assume_val_sound he (.conc _) (.conc _) up
-
-theorem Ty_assume_sound {ρ n env tv T x}
-    (he : EnvSat ρ n env) (ht : Den ρ tv T) (up : BUp (n+1) T x) :
-    EnvSat (ρ ++ [x]) n (Ty_assume_m env tv (lenT ρ)) := by
-  have ex := ext_app ρ [x]
-  have h := Ty_assume_val_sound (envSat_ext ex he) (.sym (symAt_len ρ x [])) (den_ext ex ht) up
-  rw [lenT_snoc] at h
-  exact h
+  Ty_assume_base_sound he (.conc _) (.conc _) up
 
 theorem GoalResult.weaken {ρ ρ' n N goal} (ex : Ext ρ ρ') (le : n ≤ N)
     (h : GoalResult n ρ' goal) : GoalResult N ρ goal := by
@@ -290,42 +284,6 @@ theorem GoalResult.weaken {ρ ρ' n N goal} (ex : Ext ρ ρ') (le : n ≤ N)
   · intro m sm
     obtain ⟨r,hr,ok⟩ := h m (sim_ext ex sm)
     exact ⟨r,hr,effLo_mono (BLo_le le) (BUp_le le) ok⟩
-
-theorem Ops_fn_call_sound {N0 N : Nat} {go : Tree} {goM : Tree → Tree}
-    {env goal f A fam x steps pf_x k tf TA TF : Tree} {ρ : List Tree}
-    (hlt : N0 < N) (hgo : GoOk N0 goM) (hE : EnvSat ρ N env)
-    (hf : Den ρ f tf) (hA : Den ρ A TA) (hF : Den ρ fam TF)
-    (hcall : ∀ tx, Den ρ x tx → BLo N TA tx → ∀ B, EvalsTo TF tx B → ∃ y, EvalsTo tf tx y ∧ BUp N B y)
-    (h : Ops_fn_call_m go goM (Tree.fork env (lenT ρ)) goal f A fam x steps pf_x k = Tree.leaf) :
-    GoalOk N ρ env goal := by
-  unfold Ops_fn_call_m at h
-  simp only [pair_fst_m, pair_snd_m, triT] at h
-  rcases selT_cases h with ⟨hwf, h1⟩ | ⟨_, hf0⟩
-  · obtain ⟨tx, hx⟩ := v_wf_den hwf
-    rcases selT_cases h1 with ⟨hgoX, hrest⟩ | ⟨_, hf1⟩
-    · have hE0 := envSat_le (Nat.le_of_lt hlt) hE
-      have hloX := goal_call_sound (hgo ρ env _ pf_x hgoX hE0) hA hx
-      rcases selT_cases hrest with ⟨hstem, hck⟩ | ⟨_, hf2⟩
-      · obtain ⟨rv, hrv⟩ := is_stem_inv hstem
-        obtain ⟨B, hFB, hB⟩ := eval_mach_sim hE0 (sim_den (DenMach.run hF hx DenStack.nil)) hrv
-        obtain ⟨y, hfy, hBy⟩ := hcall tx hx (BLo_le hlt TA tx hloX) B hFB
-        have hE1 : EnvSat (ρ ++ [y]) N0 (Ty_assume_m env rv (lenT ρ)) :=
-          Ty_assume_sound hE0 hB (BUp_le hlt B y hBy)
-        have hE2 := envSat_push_memo hE1
-          (LayerSat.memo (den_ext (ext_app ρ [y]) hf) (den_ext (ext_app ρ [y]) hx)
-            (symAt_len ρ y []) hfy)
-        have result : EnvSat (ρ ++ [y]) N0 (Ops_call_env_m (.fork env (lenT ρ)) f x rv) := by
-          unfold Ops_call_env_m
-          exact selT_ind (P := EnvSat (ρ ++ [y]) N0) (fun _ => hE2) (fun _ => protect_sym_sound _ hE2)
-        rw [hrv] at hck; simp only [pair_fst_m, triT] at hck
-        rw [← lenT_snoc ρ y] at hck
-        intro _
-        have le := Nat.le_of_lt hlt
-        exact GoalResult.weaken (ext_app ρ [y]) le
-          (hgo (ρ ++ [y]) _ goal k hck result)
-      · exact Tree.noConfusion hf2
-    · exact Tree.noConfusion hf1
-  · exact Tree.noConfusion hf0
 
 theorem Ops_memo_step_sound : SoundHandler Ops_memo_step_m := by
   intro N0 N go goM ρ env goal op k lt hgo h
@@ -626,11 +584,156 @@ theorem sequence_at_inv {ρ n env steps m r p}
       (split (.run A x []) r).mp hr⟩
   | _ => cases tag
 
+theorem Ops_invert_sound {ρ n env m r} (steps tail)
+    (he : EnvSat ρ n env) (hi : InvSim r ρ m) (ok : EffUpK (BLo n) (BUp n) r) :
+    EnvSat ρ n (Ops_invert_base_m steps (.fork env (lenT ρ)) m tail) := by
+  induction steps generalizing m env tail with
+  | leaf | stem _ ih | fork _ _ _ ih =>
+    rw [Ops_invert_base_m]
+    have orig := hi
+    rcases hi with rfl | ⟨_,hd,hr⟩
+    · exact he
+    cases hd with
+    | done hv =>
+      rw [mAdvance_det hr (reaches_done _)] at ok
+      exact Ty_result_sound he (resolve_env_sound he hv) ok
+    | @stuck f x st F X fs hf hx hs =>
+      cases hs with
+      | nil =>
+        refine selT_ind (P := EnvSat ρ n) (c := v_is_eq1_m f) (fun eq => ?_)
+          (fun _ => Ty_assume_base_sound he hx hf (BUp_of_effUpK hr ok))
+        exact learn_eq_sound he hf hx hr ok eq
+      | _ => exact he
+    | @run f x st F X fs hf hx hs =>
+      have next : EnvSat ρ n (selT (selT tail (selT (is_leaf_m st) (v_is_sym_m x) tFalse) tFalse)
+          (Ty_assume_base_m (.fork env (lenT ρ)) f x) env) := by
+        refine selT_ind (P := EnvSat ρ n) (fun test => ?_) (fun _ => he)
+        have nil := is_leaf_inv (and_inv (and_inv test).2).1
+        subst st; cases hs
+        exact Ty_assume_base_sound he hx hf (BUp_of_effUpK hr ok)
+      first | exact next | exact ih _ next (m_step_env_inv next orig)
+
+private theorem decompose_sound {ρ n env steps f v A x} (go : Tree) (goM : Tree → Tree)
+    (he : EnvSat ρ n env) (hf : Den ρ f A) (hv : Den ρ v x) (up : BUp (n+1) A x)
+    (learn : ∀ {m r p}, InvSim r ρ m → EffUpK (BLo n) (BUp n) r →
+      sequence_at_m steps (.fork env (lenT ρ)) tTrue m = .stem p → EnvSat ρ n (goM p)) :
+    EnvSat ρ n (Ops_decompose_m go goM (.fork env (lenT ρ)) steps f v) := by
+  obtain ⟨r,e,good⟩ := up.1
+  have inv := m_step_core_inv (resolve_env_sound he hf) (resolve_env_sound he hv) .nil e
+  unfold Ops_decompose_m
+  refine selT_ind (P := EnvSat ρ n) (fun hit => ?_)
+    (fun _ => selT_ind (P := EnvSat ρ n) (fun _ => he)
+      (fun _ => Ops_invert_sound steps tTrue he inv good))
+  obtain ⟨p,parts⟩ := is_stem_inv hit
+  rw [parts]
+  exact learn inv good parts
+
+theorem learn_sequence_sound {ρ n env steps m r p} (fuel : Tree)
+    (he : EnvSat ρ n env) (inv : InvSim r ρ m) (good : EffUpK (BLo n) (BUp n) r)
+    (parts : sequence_at_m steps (.fork env (lenT ρ)) tTrue m = .stem p) :
+    EnvSat ρ n (Ops_learn_sequence_base_m fuel (.fork env (lenT ρ)) steps p) := by
+  induction fuel generalizing env m r p with
+  | leaf | stem fuel ih | fork _ fuel _ ih =>
+    obtain ⟨f,v,thunk,_,_,_,rfl,hf,hx,hd,_,first,seq⟩ := sequence_at_inv he inv parts
+    obtain ⟨left,y,ey,right⟩ := EffUpK_and_then_inv seq good
+    have up := BUp_of_effUpK first left
+    have base := Ty_assume_base_sound he hx hf up
+    let head := Tree.fork (Ty_assume_base_m (.fork env (lenT ρ)) f v) (lenT ρ)
+    have next : EnvSat ρ n (pair_fst_m head) := base
+    try
+      have nested := decompose_sound (steps := steps) (Ops_learn_sequence_base_c3 fuel head steps)
+        (Ops_learn_sequence_base_m fuel head steps) base hf hx up (fun a b c => ih base a b c)
+      have next := selT_ind (c := Ops_composite_m v) (P := EnvSat ρ n) (fun _ => nested) (fun _ => base)
+    have tail : InvSim y ρ (.fork N1 (.fork thunk (.fork (.stem .leaf) .leaf))) :=
+      .inr ⟨_,.run hd (.conc tTrue) .nil,ey⟩
+    have endSat := Ops_invert_sound steps tTrue next tail right
+    rw [Ops_learn_sequence_base_m]
+    try
+      refine selT_ind (P := EnvSat ρ n) (fun hit => ?_) (fun _ => ?_)
+      obtain ⟨_,result⟩ := is_stem_inv hit
+      rw [result]
+      exact ih next tail right result
+    exact selT_ind (P := EnvSat ρ n) (fun _ => protect_until_sound _ (.stem thunk) endSat) (fun _ => endSat)
+
+theorem split_facts_sound {ρ n facts env u}
+    (hs : ListSat ρ (n+1) facts) (he : EnvSat ρ n env) :
+    EnvSat ρ n (Ops_split_facts_m facts (.fork env (lenT ρ)) u) := by
+  induction facts generalizing env with
+  | leaf => exact he
+  | stem => cases hs
+  | fork l rest _ ih =>
+    cases hs with
+    | cons hl tail =>
+      rw [Ops_split_facts_m]
+      apply ih tail
+      refine selT_ind (P := EnvSat ρ n) (fun test => ?_) (fun _ => he)
+      obtain ⟨tag,key⟩ := and_inv test
+      obtain ⟨v,P,x,T,rfl,hv,ht,up⟩ := layer_inv8 hl (tree_eq_inv _ _ tag)
+      exact decompose_sound _ _ he ht hv up
+        (fun a b c => learn_sequence_sound (natToTree 8) he a b c)
+
+theorem after_subst_sound {ρ n env next}
+    (before : EnvSat ρ (n+1) env) (he : EnvSat ρ n next) :
+    EnvSat ρ n (Ops_after_subst_m (.fork env (lenT ρ)) next) := by
+  unfold Ops_after_subst_m
+  exact selT_ind (P := EnvSat ρ n) (fun _ => he)
+    (fun _ => split_facts_sound (envSat_facts before) he)
+
+theorem Ty_assume_val_sound {ρ n env tv vv T x}
+    (he : EnvSat ρ (n+1) env) (hv : Den ρ vv x) (ht : Den ρ tv T)
+    (up : BUp (n+1) T x) : EnvSat ρ n (Ty_assume_val_m (.fork env (lenT ρ)) tv vv) :=
+  after_subst_sound he (Ty_assume_base_sound (envSat_le (Nat.le_succ n) he) hv ht up)
+
+theorem Ty_assume_sound {ρ n env tv T x}
+    (he : EnvSat ρ (n+1) env) (ht : Den ρ tv T) (up : BUp (n+1) T x) :
+    EnvSat (ρ ++ [x]) n (Ty_assume_m env tv (lenT ρ)) := by
+  have ex := ext_app ρ [x]
+  have h := Ty_assume_val_sound (envSat_ext ex he) (.sym (symAt_len ρ x [])) (den_ext ex ht) up
+  rw [lenT_snoc] at h
+  exact h
+
+theorem Ops_fn_call_sound {N0 N : Nat} {go : Tree} {goM : Tree → Tree}
+    {env goal f A fam x steps pf_x k tf TA TF : Tree} {ρ : List Tree}
+    (hlt : N0 < N) (hgo : GoOk N0 goM) (hE : EnvSat ρ N env)
+    (hf : Den ρ f tf) (hA : Den ρ A TA) (hF : Den ρ fam TF)
+    (hcall : ∀ tx, Den ρ x tx → BLo N TA tx → ∀ B, EvalsTo TF tx B → ∃ y, EvalsTo tf tx y ∧ BUp N B y)
+    (h : Ops_fn_call_m go goM (Tree.fork env (lenT ρ)) goal f A fam x steps pf_x k = Tree.leaf) :
+    GoalOk N ρ env goal := by
+  unfold Ops_fn_call_m at h
+  simp only [pair_fst_m, pair_snd_m, triT] at h
+  rcases selT_cases h with ⟨hwf, h1⟩ | ⟨_, hf0⟩
+  · obtain ⟨tx, hx⟩ := v_wf_den hwf
+    rcases selT_cases h1 with ⟨hgoX, hrest⟩ | ⟨_, hf1⟩
+    · have hE0 := envSat_le (Nat.le_of_lt hlt) hE
+      have hloX := goal_call_sound (hgo ρ env _ pf_x hgoX hE0) hA hx
+      rcases selT_cases hrest with ⟨hstem, hck⟩ | ⟨_, hf2⟩
+      · obtain ⟨rv, hrv⟩ := is_stem_inv hstem
+        obtain ⟨B, hFB, hB⟩ := eval_mach_sim hE0 (sim_den (DenMach.run hF hx DenStack.nil)) hrv
+        obtain ⟨y, hfy, hBy⟩ := hcall tx hx (BLo_le hlt TA tx hloX) B hFB
+        have hE1 : EnvSat (ρ ++ [y]) N0 (Ty_assume_m env rv (lenT ρ)) :=
+          Ty_assume_sound (envSat_le hlt hE) hB (BUp_le hlt B y hBy)
+        have hE2 := envSat_push_memo hE1
+          (LayerSat.memo (den_ext (ext_app ρ [y]) hf) (den_ext (ext_app ρ [y]) hx)
+            (symAt_len ρ y []) hfy)
+        have result : EnvSat (ρ ++ [y]) N0 (Ops_call_env_m (.fork env (lenT ρ)) f x rv) := by
+          unfold Ops_call_env_m
+          exact selT_ind (P := EnvSat (ρ ++ [y]) N0) (fun _ => hE2) (fun _ => protect_sym_sound _ hE2)
+        rw [hrv] at hck; simp only [pair_fst_m, triT] at hck
+        rw [← lenT_snoc ρ y] at hck
+        intro _
+        have le := Nat.le_of_lt hlt
+        exact GoalResult.weaken (ext_app ρ [y]) le
+          (hgo (ρ ++ [y]) _ goal k hck result)
+      · exact Tree.noConfusion hf2
+    · exact Tree.noConfusion hf1
+  · exact Tree.noConfusion hf0
+
 theorem Ops_sequence_sound {n N go goM ρ env goal steps k}
-    (le : n ≤ N) (ok : GoOk n goM)
+    (lt : n < N) (ok : GoOk n goM)
     (h : Ops_sequence_m go goM (.fork env (lenT ρ)) goal steps k = .leaf) :
     GoalOk N ρ env goal := by
   intro he
+  have le := Nat.le_of_lt lt
   have he0 := envSat_le le he
   unfold Ops_sequence_m at h
   obtain ⟨_,h⟩ := and_inv h
@@ -650,7 +753,7 @@ theorem Ops_sequence_sound {n N go goM ρ env goal steps k}
     have valid := ok ρ env _ _ l he0 j hj a (.inr ⟨_,.run hf hx .nil,first⟩)
     refine ValidEff_and_then_typed (n := n+1) first valid ?_ seq
     intro up y ey
-    exact ok ρ _ _ _ r (Ty_assume_val_sound he0 hx hf up) j hj y (.inr ⟨_,.run ht (.conc tTrue) .nil,ey⟩)
+    exact ok ρ _ _ _ r (Ty_assume_val_sound (envSat_le lt he) hx hf up) j hj y (.inr ⟨_,.run ht (.conc tTrue) .nil,ey⟩)
   · rw [selT_neg mode, valid_neg mode] at parts
     simp only [selT_neg mode] at cont
     unfold GoalResult
@@ -659,7 +762,7 @@ theorem Ops_sequence_sound {n N go goM ρ env goal steps k}
     obtain ⟨f,v,thunk,A,x,t,rfl,hf,hx,ht,join⟩ := sequence_at_sim he sm parts
     obtain ⟨l,r⟩ := and_inv cont
     have left := goal_call_sound (ok ρ env _ _ l he0) hf hx
-    have next := Ty_assume_val_sound he0 hx hf (BLo_BUp _ _ _ left)
+    have next := Ty_assume_val_sound (envSat_le lt he) hx hf (BLo_BUp _ _ _ left)
     obtain ⟨out,eout,right⟩ := ok ρ _ _ _ r next _ (sim_den (.run ht (.conc tTrue) .nil))
     obtain ⟨a,first,good⟩ := BLo_effLoK left
     obtain ⟨z,seq,both⟩ := EffLoK_and_then good eout right
@@ -787,14 +890,14 @@ theorem Ops_pure_step_of_struct (structural : SoundHandler Ops_struct_step_m) :
         · cases bad
       · cases bad
     rcases selT_cases h with ⟨_,seq⟩ | ⟨_,h⟩
-    · exact Ops_sequence_sound (Nat.le_of_lt lt) ok seq
+    · exact Ops_sequence_sound lt ok seq
     rcases selT_cases h with ⟨_,cut⟩ | ⟨_,rest⟩
     · intro he
       have le := Nat.le_of_lt lt
       have he0 := envSat_le le he
       obtain ⟨l,r⟩ := and_inv cut
       have lo := goal_call_sound (ok ρ env _ _ l he0) (.conc _) (.conc _)
-      have he1 := Ty_assume_val_sound he0 (.conc _) (.conc _) (BLo_BUp _ _ _ lo)
+      have he1 := Ty_assume_val_sound (envSat_le lt he) (.conc _) (.conc _) (BLo_BUp _ _ _ lo)
       exact GoalResult.weaken (ext_refl _) le
         (ok ρ _ _ _ r he1)
     · exact structural n N go goM ρ env goal op k lt ok rest
@@ -824,77 +927,6 @@ theorem resolve_inv {ρ n xs} (sat : ListSat ρ n xs) :
     · rw [selT_cases_den] at h; exact h
     · rw [selT_cases_den] at h; exact h
 
-theorem Ops_invert_sound {ρ n env m r} (steps tail)
-    (he : EnvSat ρ n env) (hi : InvSim r ρ m) (ok : EffUpK (BLo n) (BUp n) r) :
-    EnvSat ρ n (Ops_invert_m steps (.fork env (lenT ρ)) m tail) := by
-  induction steps generalizing m env tail with
-  | leaf | stem _ ih | fork _ _ _ ih =>
-    rw [Ops_invert_m]
-    have orig := hi
-    rcases hi with rfl | ⟨_,hd,hr⟩
-    · exact he
-    cases hd with
-    | done hv =>
-      rw [mAdvance_det hr (reaches_done _)] at ok
-      exact Ty_result_sound he (resolve_env_sound he hv) ok
-    | @stuck f x st F X fs hf hx hs =>
-      cases hs with
-      | nil =>
-        refine selT_ind (P := EnvSat ρ n) (c := v_is_eq1_m f) (fun eq => ?_)
-          (fun _ => Ty_assume_val_sound he hx hf (BUp_of_effUpK hr ok))
-        exact learn_eq_sound he hf hx hr ok eq
-      | _ => exact he
-    | @run f x st F X fs hf hx hs =>
-      have next : EnvSat ρ n (selT (selT tail (selT (is_leaf_m st) (v_is_sym_m x) tFalse) tFalse)
-          (pushFact env (.fork N8 (.fork x f))) env) := by
-        refine selT_ind (P := EnvSat ρ n) (fun test => ?_) (fun _ => he)
-        have nil := is_leaf_inv (and_inv (and_inv test).2).1
-        subst st; cases hs
-        exact envSat_push_facts he (.typed hx hf (BUp_le (Nat.le_succ n) _ _ (BUp_of_effUpK hr ok)))
-      first | exact next | exact ih _ next (m_step_env_inv next orig)
-
-theorem learn_sequence_sound {ρ n env steps m r p} (fuel : Tree)
-    (he : EnvSat ρ n env) (inv : InvSim r ρ m) (good : EffUpK (BLo n) (BUp n) r)
-    (parts : sequence_at_m steps (.fork env (lenT ρ)) tTrue m = .stem p) :
-    EnvSat ρ n (Ops_learn_sequence_m fuel (.fork env (lenT ρ)) steps p) := by
-  induction fuel generalizing env m r p with
-  | leaf | stem _ ih | fork _ _ _ ih =>
-    obtain ⟨f,v,thunk,_,_,_,rfl,hf,hx,hd,_,first,seq⟩ := sequence_at_inv he inv parts
-    obtain ⟨left,y,ey,right⟩ := EffUpK_and_then_inv seq good
-    have next := Ty_assume_val_sound he hx hf (BUp_of_effUpK first left)
-    have tail : InvSim y ρ (.fork N1 (.fork thunk (.fork (.stem .leaf) .leaf))) :=
-      .inr ⟨_,.run hd (.conc tTrue) .nil,ey⟩
-    have endSat := Ops_invert_sound steps tTrue next tail right
-    rw [Ops_learn_sequence_m]
-    try
-      refine selT_ind (P := EnvSat ρ n) (fun hit => ?_) (fun _ => ?_)
-      obtain ⟨_,result⟩ := is_stem_inv hit
-      rw [result]
-      exact ih next tail right result
-    exact selT_ind (P := EnvSat ρ n) (fun _ => protect_until_sound _ (.stem thunk) endSat) (fun _ => endSat)
-
-theorem split_facts_sound {ρ n facts env u}
-    (hs : ListSat ρ (n+1) facts) (he : EnvSat ρ n env) :
-    EnvSat ρ n (Ops_split_facts_m facts (.fork env (lenT ρ)) u) := by
-  induction facts generalizing env with
-  | leaf => exact he
-  | stem => cases hs
-  | fork l rest _ ih =>
-    cases hs with
-    | cons hl tail =>
-      rw [Ops_split_facts_m]
-      apply ih tail
-      refine selT_ind (P := EnvSat ρ n) (fun test => ?_) (fun _ => he)
-      obtain ⟨tag,key⟩ := and_inv test
-      obtain ⟨v,P,x,T,rfl,hv,ht,⟨r,e,good⟩,_⟩ := layer_inv8 hl (tree_eq_inv _ _ tag)
-      obtain ⟨j,rfl⟩ := v_is_sym_inv (and_inv key).1
-      have inv : InvSim r ρ (start_hyp_m env P j) :=
-        m_step_core_inv (resolve_env_sound he ht) (resolve_env_sound he hv) .nil e
-      refine selT_ind (P := EnvSat ρ n) (fun hit => ?_) (fun _ => he)
-      obtain ⟨p,parts⟩ := is_stem_inv hit
-      rw [parts]
-      exact learn_sequence_sound (natToTree 8) he inv good parts
-
 theorem Ops_step_hyp_sound {n N go goM ρ env goal u P steps k}
     (lt : n < N) (ok : GoOk n goM)
     (h : Ops_step_hyp_m go goM (.fork env (lenT ρ)) goal u P steps k = .leaf) :
@@ -902,10 +934,10 @@ theorem Ops_step_hyp_sound {n N go goM ρ env goal u P steps k}
   intro he
   have le := Nat.le_of_lt lt
   have he0 := envSat_le le he
-  have cont : ∀ {e pf}, goM (.fork (.fork e (lenT ρ)) (.fork goal pf)) = .leaf →
+  have cont : ∀ {e pf}, goM (.fork (.fork (Ops_after_subst_m (.fork env (lenT ρ)) e) (lenT ρ)) (.fork goal pf)) = .leaf →
       EnvSat ρ n e → GoalResult N ρ goal :=
     fun yes sat => GoalResult.weaken (ext_refl _) le
-      (ok ρ _ _ _ yes sat)
+      (ok ρ _ _ _ yes (after_subst_sound (envSat_le lt he) sat))
   unfold Ops_step_hyp_m at h
   obtain ⟨has,check⟩ := and_inv h
   have source : ∃ x T, Den ρ (.fork N2 u) x ∧ Den ρ P T ∧ BUp (n+1) T x := by
@@ -1180,7 +1212,7 @@ theorem Ops_univ_step_sound : SoundHandler Ops_univ_step_m := by
   exact ⟨r,back _ ev,good⟩
 
 theorem Ops_form_sound {n go goM ρ env j a f k A F}
-    (ok : GoOk n goM) (he : EnvSat ρ n env) (ha : Den ρ a A) (hf : Den ρ f F)
+    (ok : GoOk n goM) (he : EnvSat ρ (n+1) env) (ha : Den ρ a A) (hf : Den ρ f F)
     (form : Ops_form_m go goM (.fork env (lenT ρ)) (natToTree j) a f k = .leaf) :
     ∃ P, ∃ Q : Tree → Tree → Prop, EffTy j A P ∧ (∀ x, P x → ∃ B, EvalsTo F x B) ∧
       (∀ x B, P x → EvalsTo F x B → EffTy j B (Q x)) := by
@@ -1188,7 +1220,7 @@ theorem Ops_form_sound {n go goM ρ env j a f k A F}
   simp only [pair_fst_m,pair_snd_m,triT] at form
   obtain ⟨_,h⟩ := and_inv form
   obtain ⟨left,right⟩ := and_inv h
-  have lo := goal_call_sound (ok ρ env _ _ left he) (.conc (tUniv j)) ha
+  have lo := goal_call_sound (ok ρ env _ _ left (envSat_le (Nat.le_succ n) he)) (.conc (tUniv j)) ha
   obtain ⟨P,ty⟩ := BLo_univ_inv lo
   have family : ∀ x, P x → ∃ B, EvalsTo F x B ∧ ∃ R, EffTy j B R := by
     intro x hx
@@ -1246,7 +1278,7 @@ theorem Ops_intro_sound {n N go goM ρ env goal steps pf ind}
     induction x using strictSub_ind with
     | _ x ih =>
       intro hx
-      have next := Ty_assume_sound he0 ha (BUp_le lt _ _ hx)
+      have next := Ty_assume_sound (envSat_le lt he) ha (BUp_le lt _ _ hx)
       have ex := ext_app ρ [x]
       have recSat : LayerSat (ρ ++ [x]) n
           (.fork N6 (.fork (v_right_m b) (.fork (.fork a (v_left_m b)) (.fork N2 (lenT ρ))))) := by
@@ -1269,7 +1301,7 @@ theorem Ops_intro_sound {n N go goM ρ env goal steps pf ind}
     obtain ⟨_,form⟩ := and_inv body
     simp only [pair_fst_m,pair_snd_m,triT] at form hj
     rw [hj] at form
-    obtain ⟨_,_,ty,total,valid⟩ := Ops_form_sound ok he0 ha hF form
+    obtain ⟨_,_,ty,total,valid⟩ := Ops_form_sound ok (envSat_le lt he) ha hF form
     exact ⟨_,.op_forall ty total valid⟩
 
 theorem Ops_pi_step_sound : SoundHandler Ops_pi_step_m := by
@@ -1329,7 +1361,7 @@ theorem Ops_ind_step_sound : SoundHandler Ops_ind_step_m := by
 
 
 private theorem tree_cases_sound {n goM ρ env va vf vv A F fn k}
-    (ok : GoOk n goM) (he : EnvSat ρ n env) (ha : Den ρ va A) (hf : Den ρ vf F) (hv : Den ρ vv fn)
+    (ok : GoOk n goM) (he : EnvSat ρ (n+1) env) (ha : Den ρ va A) (hf : Den ρ vf F) (hv : Den ρ vv fn)
     (cases : let branches := Ops_tree_cases_m (Tree.fork env (lenT ρ)) va vf vv
              let run := fun b p => goM (Tree.fork (pair_fst_m b) (Tree.fork (pair_snd_m b) p)) = Tree.leaf
              run (pair_fst_m branches) (pair_fst_m k) ∧
@@ -1420,7 +1452,7 @@ theorem Ops_tree_rec_step_sound : SoundHandler Ops_tree_rec_step_m := by
   obtain ⟨F,fn,rfl,hF,hf⟩ := v_is_fork_sound fork hb
   cases tree_eq_inv _ _ tagEq
   rw [den_conc_inv ht]
-  have pi := tree_cases_sound (k := selT (tree_eq_m res (.stem t_eff_pure)) k (pair_fst_m k)) ok (envSat_le le he) ha hF hf ⟨l,s,f⟩
+  have pi := tree_cases_sound (k := selT (tree_eq_m res (.stem t_eff_pure)) k (pair_fst_m k)) ok (envSat_le lt he) ha hF hf ⟨l,s,f⟩
   exact effLo_mono (BLo_le lt) (BUp_le lt) (.forall_ pi (eff_pure_eval _) .eff_t)
 
 -- The generated constructors take hundreds of symbolic steps. Materialize each state
@@ -1555,7 +1587,7 @@ theorem Ops_w_step_sound : SoundHandler Ops_w_step_m := by
       subst goal
       have mode : valid_goal_m (.fork N1 args) = .leaf := rfl
       rw [selT_pos mode,snd,hj] at body
-      obtain ⟨_,_,ty,total,valid⟩ := Ops_form_sound ok he0 ha hB body
+      obtain ⟨_,_,ty,total,valid⟩ := Ops_form_sound ok (envSat_le lt he) ha hB body
       exact ⟨_,.op_w ty total valid⟩
   obtain ⟨_,h⟩ := and_inv h
   obtain ⟨hit,call⟩ := and_inv h
@@ -1572,12 +1604,13 @@ theorem Ops_w_step_sound : SoundHandler Ops_w_step_m := by
   cases up with
   | sup x f hx tot child =>
     have ex := ext_app ρ [x,f]
-    have first := Ty_assume_sound he0 ha (BUp_le lt _ _ hx)
+    have first := Ty_assume_sound (envSat_le lt he) ha (BUp_le lt _ _ hx)
     have first' := envSat_ext (ext_app (ρ ++ [x]) [f]) first
     simp only [List.append_assoc, List.cons_append, List.nil_append] at first'
     have dx := Den.sym (symAt_len ρ x [f])
     have df := Den.sym (symAt_len1 ρ x f [])
-    have next := envSat_push_subst first' (.subst (symAt_ext ex hu) (den_v_fork dx df))
+    have next := split_facts_sound (u := env) (listSat_ext ex (envSat_facts (envSat_le lt he)))
+      (envSat_push_subst first' (.subst (symAt_ext ex hu) (den_v_fork dx df)))
     rw [← lenT_snoc2 ρ x f] at call
     refine GoalResult.weaken ex le (ok _ _ _ _ call ?_)
     refine selT_ind (P := EnvSat (ρ ++ [x,f]) n) (fun some => ?_) (fun _ => protect_sym_sound _ next)
@@ -1587,9 +1620,7 @@ theorem Ops_w_step_sound : SoundHandler Ops_w_step_m := by
     obtain ⟨P,ep,hp⟩ := eval_mach_sim first (sim_den (.run (den_ext ex1 hb) (.sym (symAt_len ρ x [])) .nil)) ev
     have hp' := den_ext (ext_app (ρ ++ [x]) [f]) hp
     simp only [List.append_assoc, List.cons_append, List.nil_append] at hp'
-    unfold Ty_assume_m
-    rw [← lenT_snoc2 ρ x f]
-    refine Ty_assume_val_sound next df (den_children (den_ext ex ha) (den_ext ex hb) hp') ?_
+    refine Ty_assume_base_sound next df (den_children (den_ext ex ha) (den_ext ex hb) hp') ?_
     apply BUp_le lt
     apply assume_pi
     intro y hy
@@ -1637,9 +1668,6 @@ theorem w_goal_eq (a b f s : Tree) :
       (v_fork_m (v_stem_m (v_fork_m (.stem (.stem t_w_at_shape))
         (v_fork_m tFalse (v_fork_m (construct_ty_m t_W a b) f)))) b)) s := by
   unfold Ops_w_step_goal_m
-  have hw := Eq.refl (construct_ty_m t_W a b)
-  conv at hw => lhs; unfold construct_ty_m run_ctor_m
-  simp only [hw]
   generalize construct_ty_m t_W a b = w
   rfl
 theorem Ops_w_rec_step_sound : SoundHandler Ops_w_rec_step_m := by
