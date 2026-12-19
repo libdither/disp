@@ -47,9 +47,10 @@ raw let import_hint := {env, f} =>
 	else { env_lookup_tagged(env.facts, "ImportHint", f) }
 
 raw let cut_hint := {env, f} =>
-	if (env_has_pair(env.facts, "Unfold", f, t)) { t }
-	else if let Stem(T) = env_lookup_tagged(env.facts, "CutHint", f) { t(T) }
-	else if (indexed_family(f)) { t(Fn(Tree, Type_0)) }
+	if let Stem(T) = env_lookup_tagged(env.facts, "CutHint", f) { t(T) }
+	else if (indexed_family(f)) {
+		if (env_has_pair(env.facts, "Unfold", f, t)) { t } else { t(Fn(Tree, Type_0)) }
+	}
 	else if (v_is_conc(f) && is_fix_val(f) && f != v_conc(tree_eq) && f != v_conc(and_then)) {
 		env_lookup_tagged(env.facts, "RecursivePredicate", t)
 	} else { t }
@@ -501,8 +502,7 @@ raw let rec handle_stuck := {go, go_cut, row, depth, fl, ctx, goal, f, x} =>
 				} else { t }
 			} else { split_symbol(row, go, go_cut, depth, fl, ctx, goal, x) }
 		}
-		else if (v_is_sym(x) && not(is_fix_val(f)) &&
-			(is_stem(cut_hint(ctx.env, f)) || is_stem(import_hint(ctx.env, f)))) {
+		else if (v_is_sym(x) && not(is_fix_val(f)) && is_stem(import_hint(ctx.env, f))) {
 			go(depth, ctx.with_env(ctx.env.push_fact(("Unfold", f, t))), goal)
 		}
 		else { t }
