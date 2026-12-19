@@ -714,6 +714,8 @@ raw let cli_wasm_run_cmd := {argv, pins} =>
 
 // The native extractor looks up top-level names in the CLI artifact.
 raw typed_tail := Ops.transfer
+raw invert_base := Ops.invert_base
+raw learn_sequence_base := Ops.learn_sequence_base
 
 /// Bootstrap and self-build embed the same ordered set of native functions.
 raw CLI_SELF_JIT_TARGETS := [

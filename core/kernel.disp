@@ -339,13 +339,15 @@ impl Ops {
 			} else { env }
 		}
 	}
-	/// Revisit a typed value when a split refines any of its projections.
+	/// Revisit each distinct (value, type) once per split. Inversion can record
+	/// the same premise again when it learns a projection of a nested package.
 	rec split_facts := {facts, ctx, before} =>
 		if let Fork(entry, rest) = facts {
 			let (x, P) := entry.snd
-			let next := if (Layer.is_l_typed(entry) && (v_is_sym(x) || Ops.composite(x)) &&
+			let next := if (Layer.is_l_typed(entry) && not(ctx.env.pruned) && (v_is_sym(x) || Ops.composite(x)) &&
 				(Env.deep_val(before, x) != Env.deep_val(ctx.env, x) ||
-					(before.eqs != ctx.env.eqs && Ops.composite(Env.resolve(ctx.env, x))))) {
+					(before.eqs != ctx.env.eqs && Ops.composite(Env.resolve(ctx.env, x)))) &&
+				not(env_has_pair(rest, ENV_TYPED, x, P))) {
 				Ops.decompose(Ops.learn_sequence_base(8, ctx, 512), ctx, 512, P, x)
 			} else { ctx.env }
 			Ops.split_facts(rest, ctx.with_env(next), before)
