@@ -10,7 +10,7 @@ open use raw "guards.disp"
 open use "monad.disp"
 open use "option.disp"
 
-let LT := List(Tree)
+let LT := List(Any)
 NonEmpty : Type -> Type := {A} => Pair(A, List(A))
 
 raw open use raw "prelude.disp"
@@ -39,7 +39,7 @@ raw rec all : Implicit({A} => List(A) -> (A -> Bool) -> Bool) := {xs, holds} =>
 	if (xs.is_nil) { true } else { holds(xs.head) && all(xs.tail, holds) }
 raw rec any : Implicit({A} => List(A) -> (A -> Bool) -> Bool) := {xs, holds} =>
 	if (xs.is_nil) { false } else { holds(xs.head) || any(xs.tail, holds) }
-raw member : List(Tree) -> Tree -> Bool := {xs, target} => xs.any(tree_eq(target))
+raw member : List(Tree) -> Tree -> Bool := {xs, target} => (any : List(Tree) -> (Tree -> Bool) -> Bool)(xs, tree_eq(target))
 raw rec dedup : List(Tree) -> List(Tree) := {xs} =>
 	if (xs.is_nil) { [] }
 	else {
@@ -58,25 +58,24 @@ raw rec zip : Implicit({A} => Implicit({B} => List(A) -> List(B) -> List(Pair(A,
 	else { cons(pair(xs.head, ys.head), zip(xs.tail, ys.tail)) }
 
 // Core folds (receiver-first: `xs.fold(init, f)` is left fold, `xs.rfold(init, f)` is right fold)
-let list_rfold : Implicit({A} => Implicit({B} => List(A) -> B -> (A -> B -> B) -> B)) :=
-	// lint-allow(prefer-rec)
-	fix({go, xs, init, f} => if (xs.is_nil) { init } else { f(xs.head, go(xs.tail, init, f)) })
+let rec list_rfold : Fold(List) := {xs, init, f} =>
+	if (xs.is_nil) { init } else { f(xs.head, list_rfold(xs.tail, init, f)) }
 let rec list_fold : Implicit({A} => Implicit({B} => List(A) -> B -> (B -> A -> B) -> B)) := {xs, acc, f} =>
 	if (xs.is_nil) { acc } else { list_fold(xs.tail, f(acc, xs.head), f) }
 
-List.rfold : Implicit({A} => Implicit({B} => List(A) -> B -> (A -> B -> B) -> B)) := list_rfold
+List.rfold : Fold(List) := list_rfold
 List.fold : Implicit({A} => Implicit({B} => List(A) -> B -> (B -> A -> B) -> B)) := list_fold
 
 // Derived from `Foldable` (`len`, `is_empty`, `all`, `any`, `contains`) — guarded for `.opt.disp`
-let ListFoldable := use "traits/foldable.disp" { F := List, rfold := list_rfold }
+let ListFoldable := use "traits/foldable.disp" { F := List, rfold := List.rfold }
 guard(fn_equiv_guard(LT)) List.len : Implicit({A} => List(A) -> Nat) := ListFoldable.len
 guard(fn_equiv_guard(LT)) List.is_empty : Implicit({A} => List(A) -> Bool) := ListFoldable.is_empty
-guard(fn2_equiv_guard(LT, Tree -> Bool)) List.all : Implicit({A} => List(A) -> (A -> Bool) -> Bool) := ListFoldable.all
-guard(fn2_equiv_guard(LT, Tree -> Bool)) List.any : Implicit({A} => List(A) -> (A -> Bool) -> Bool) := ListFoldable.any
-guard(fn2_equiv_guard(LT, Tree)) List.contains : LT -> Tree -> Bool := ListFoldable.contains
+guard(typed_fn2_equiv_guard(LT, Any -> Bool, Bool)) List.all : Implicit({A} => List(A) -> (A -> Bool) -> Bool) := ListFoldable.all
+guard(typed_fn2_equiv_guard(LT, Any -> Bool, Bool)) List.any : Implicit({A} => List(A) -> (A -> Bool) -> Bool) := ListFoldable.any
+guard(fn2_equiv_guard(List(Tree), Tree)) List.contains : List(Tree) -> Tree -> Bool := ListFoldable.contains
 
 // Structural builders & Monad primitives
-let list_rfold_list := as(LT -> LT -> (Tree -> LT -> LT) -> LT, list_rfold)
+let list_rfold_list : LT -> LT -> (Any -> LT -> LT) -> LT := list_rfold
 let list_append : Implicit({A} => List(A) -> List(A) -> List(A)) := {xs, ys} => list_rfold_list(xs, ys, cons)
 guard(fn2_equiv_guard(LT, LT)) List.append : Implicit({A} => List(A) -> List(A) -> List(A)) := list_append
 
@@ -87,10 +86,14 @@ let list_flat_map : Implicit({A} => Implicit({B} => List(A) -> (A -> List(B)) ->
 let list_append_ll := as(List(LT) -> List(LT) -> List(LT), fix({go, xs, ys} => if (xs.is_nil) { ys } else { cons(xs.head, go(xs.tail, ys)) }))
 // lint-allow(prefer-rec)
 let list_flat_map_ll := fix({go, xs, f} => if (xs.is_nil) { [] } else { list_append_ll(f(xs.head), go(xs.tail, f)) })
-guard(fn2_equiv_guard(LT, Tree -> LT)) List.flat_map : Implicit({A} => Implicit({B} => List(A) -> (A -> List(B)) -> List(B))) := list_flat_map
+guard(typed_fn2_equiv_guard(LT, Any -> LT, LT)) List.flat_map : Implicit({A} => Implicit({B} => List(A) -> (A -> List(B)) -> List(B))) := list_flat_map
 
 // Derived from `Monad` (`map`, `flatten`, `ap`, `traverse`, `sequence`) — guarded for `.opt.disp`
-export Monad.derive_with("List", List, list_pure, list_flat_map, list_flat_map_ll)
+// Closed specializations for the nested lists in flatten, traverse and sequence.
+let flatten_bind := as(List(LT) -> (LT -> LT) -> LT, list_flat_map)
+let traverse_bind := as(LT -> (Any -> List(LT)) -> List(LT), list_flat_map_ll)
+let nested_bind := as(List(LT) -> (LT -> List(LT)) -> List(LT), traverse_bind)
+export Monad.derive_with("List", List, list_pure, flatten_bind, nested_bind)
 
 // Safe Rust-style accessors (returning `Option`) plus total `NonEmpty` projections
 List.head : Implicit({A} => NonEmpty(A) -> A) := head
@@ -117,7 +120,7 @@ List.get : Implicit({A} => List(A) -> Nat -> Option(A)) := fix({go, xs, i} =>
 guard(fn_equiv_guard(LT)) List.rev : Implicit({A} => List(A) -> List(A)) := {xs} =>
 	list_rfold_list(xs, [], {x, acc} => list_append(acc, [x]))
 
-guard(fn2_equiv_guard(LT, Tree -> Bool)) List.filter : Implicit({A} => List(A) -> (A -> Bool) -> List(A)) := {xs, pred} =>
+guard(typed_fn2_equiv_guard(LT, Any -> Bool, LT)) List.filter : Implicit({A} => List(A) -> (A -> Bool) -> List(A)) := {xs, pred} =>
 	list_rfold_list(xs, [], {x, acc} => if (pred(x)) { cons(x, acc) } else { acc })
 
 List.filter_map : Implicit({A} => Implicit({B} => List(A) -> (A -> Option(B)) -> List(B))) := {xs, f} =>
@@ -151,5 +154,4 @@ let rec list_enum_spec : Implicit({A} => List(A) -> List(Pair(Nat, A))) := {xs} 
 	if (xs.is_nil) { [] } else { cons(pair(zero, xs.head), bump_idx(list_enum_spec(xs.tail))) }
 guard(fn_equiv_guard(LT)) List.enumerate : Implicit({A} => List(A) -> List(Pair(Nat, A))) := list_enum_spec
 
-List.dedup : LT -> LT := {xs} =>
-	list_rfold_list(xs, [], {x, acc} => if (List.contains(acc, x)) { acc } else { cons(x, acc) })
+List.dedup : List(Tree) -> List(Tree) := dedup

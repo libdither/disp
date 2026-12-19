@@ -74,3 +74,39 @@ let r_mod_pay := r_mod.snd
 let r_mod_deps := r_mod_pay.snd
 test r_mod_pay.fst = 42
 test r_mod_deps.head.fst = "ReadField"
+
+let records := use raw "../surface_core.disp"
+let record_env := mk_elab_env([pair("field", records.field)], [], false)
+let get_answer := elab_expr_to_tree(record_env,
+	pair("Lam", pair("m", pair("Field", pair(pair("Var", "m"), "answer")))))
+test get_answer.fst = "Ok"
+test get_answer.snd.fst(records.make_record(["unused", "answer"], [t, 42])) = 42
+test get_answer.snd.fst(records.make_record(["answer"], [7])) = 7
+
+let annotated := pair("Ann", pair(pair("Lit", succ), pair("Lit", records.Fn(records.Nat, records.Nat))))
+let annotated_checked := elab_expr_to_tree(record_env, annotated)
+let annotated_raw := elab_expr_to_tree(base_env, annotated)
+test annotated_checked.snd.fst = annotated_raw.snd.fst
+test annotated_checked.snd.fst = succ
+test annotated_checked.snd.snd = [pair("CutHint", pair(succ, records.Fn(records.Nat, records.Nat)))]
+test annotated_raw.snd.snd = []
+
+let as_app := pair("App", pair(pair("App", pair(pair("Var", "as"), annotated.snd.snd)), annotated.snd.fst))
+let with_as := {raw_mode} => mk_elab_env([pair("as", records.as)], [], raw_mode)
+test elab_expr_to_tree(with_as(false), as_app) = annotated_checked
+test elab_expr_to_tree(with_as(true), as_app) = annotated_raw
+
+// Source spans and ascriptions are transparent to a forwarded record field.
+let span := {e} => ("Span", (1, 2), e)
+let field_source := dep_read_field("M", "val", 42)
+let wrapped_var := span(("Ann", span(("Var", "v")), ("Var", "Tree")))
+let wrapped_body := span(("Record", [("x", wrapped_var)]))
+let wrapped_lambda := span(("TypedLam", "v", ("Var", "Tree"), wrapped_body))
+let wrapped_call := span(("App", wrapped_lambda, span(("Field", ("Var", "M"), "val"))))
+test record_source(wrapped_call, [field_source], [], []) = ("ReadRecord", [("x", field_source)])
+
+let spanned_field := ("Field", span(("Var", "M")), "val")
+test elab_expr_to_tree(base_env, spanned_field) = r_mod
+test record_source(spanned_field, [field_source], [], []) = field_source
+let spanned_rec := ("Lam", "M.val", spanned_field)
+test elab_expr_to_tree(base_env, spanned_rec).snd.fst(7) = 7

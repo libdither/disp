@@ -5,7 +5,12 @@
 open use "surface.disp"
 open use "list.disp"
 
-let LT := List(Tree)
+let LT := List(Any)
+
+// The guards recheck the original methods at these three accumulator types.
+let fold_bool : LT -> Bool -> (Any -> Bool -> Bool) -> Bool := List.rfold
+let fold_nat : LT -> Nat -> (Any -> Nat -> Nat) -> Nat := List.rfold
+let fold_list : LT -> LT -> (Any -> LT -> LT) -> LT := List.rfold
 
 // Capture spec `List.append` before rebinding so `List.rev` / `List.flatten` proofs match their closures.
 let app_spec := List.append
@@ -62,8 +67,10 @@ List.any := { new := any_fast; proof := pf_any }
 
 // 7. `List.contains`: single-triage short-circuiting membership via `any_fast`
 // lint-allow(no-tree-type)
-let contains_fast : LT -> Tree -> Bool := {xs, target} => any_fast(xs, tree_eq(target))
-let T_pf_any := {xs : LT, pred : Tree -> Bool} -> Eq(any_fast(xs, pred), any_spec(xs, pred))
+let fold_tree : List(Tree) -> Bool -> (Tree -> Bool -> Bool) -> Bool := List.rfold
+let any_tree : List(Tree) -> (Tree -> Bool) -> Bool := any_spec
+let contains_fast : List(Tree) -> Tree -> Bool := {xs, target} => (any_fast : List(Tree) -> (Tree -> Bool) -> Bool)(xs, tree_eq(target))
+let T_pf_any := {xs : List(Tree), pred : Tree -> Bool} -> Eq(any_fast(xs, pred), any_tree(xs, pred))
 let pf_contains := {xs, target} => as(T_pf_any, pf_any)(xs, tree_eq(target))
 List.contains := { new := contains_fast; proof := pf_contains }
 

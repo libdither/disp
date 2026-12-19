@@ -22,17 +22,25 @@
 import Tree
 import KernelTree
 import ExtTree
+import ExtLift
 import Spec
 
 namespace DispCore
 
 -- ================================================================
--- 1. Disjoint Extension Type Formers (tagged under `t_Univ_h`)
+-- 1. Disjoint Extension Type Formers (stem-tagged effects)
 -- ================================================================
 
+-- The model orders each subuniverse before its parent. Runtime tags 1–10
+-- are exactly the universe ranks. Subuniverses have no rank.
+def extCode (i : Nat) : Nat :=
+  if i = 0 then 11 else if i = 1 then 1 else if i = 2 then 12
+  else if i < 12 then i - 1 else i + 1
+
 def tExtTy (tag : Nat) (dat : Tree) : Tree :=
-  Tree.fork (Tree.stem KernelTree.t_Univ_h)
-    (Tree.fork Tree.leaf (Tree.fork (Tree.stem (natToTree tag)) dat))
+  ExtLift.ext_ty_c2 (natToTree (extCode tag)) dat
+
+def SmallType (T : Tree) : Prop := ∃ P, EffTy 0 T P
 
 def tSubUniv (A B : Tree) : Tree := tExtTy 0 (Tree.fork A B)
 def tSuperUniv            : Tree := tExtTy 1 Tree.leaf
@@ -49,7 +57,7 @@ def tVopenkaUniv          : Tree := tExtTy 11 Tree.leaf
 
 /-- Canonical erased classical double-negation witness (`lem_witness` in `core/power_kernels.disp`). -/
 def tLemWitness : Tree :=
-  Tree.fork (Tree.stem (natToTree 6)) (Tree.stem (natToTree 12))
+  Tree.fork (Tree.stem (natToTree 5)) (Tree.stem (natToTree 12))
 
 -- ================================================================
 -- 2. The 10-Tier Power Ladder (Direct Compiled Binary Trees)
@@ -133,7 +141,7 @@ def IsUptoWoodin (X : Tree) : Prop :=
 /-- Strictly positive inductive semantics for Palmgren's `SuperUniv` (in `Prop`, 0 axioms). -/
 inductive SuperSem : Tree → Prop where
   | univ    : ∀ k, SuperSem (tUniv k)
-  | pred    : ∀ P, IsPredShape P → SuperSem P
+  | pred    : ∀ P, SmallType P → SuperSem P
   | eq      : ∀ a b, SuperSem (tEq a b)
   | sigma   : ∀ A F, SuperSem A → (∀ a B, CoreElem A a → EvalsTo F a B → SuperSem B) → SuperSem (tSigma A F)
   | pi      : ∀ A F, SuperSem A → (∀ a B, CoreElem A a → EvalsTo F a B → SuperSem B) → SuperSem (tPi A F)
@@ -143,7 +151,7 @@ inductive SuperSem : Tree → Prop where
 inductive SubUnivSem (X Y : Tree) : Tree → Prop where
   | seedL : SubUnivSem X Y X
   | seedR : SubUnivSem X Y Y
-  | pred  : ∀ P, IsPredShape P → SubUnivSem X Y P
+  | pred  : ∀ P, SmallType P → SubUnivSem X Y P
   | eq    : ∀ a b, SubUnivSem X Y (tEq a b)
   | sigma : ∀ A F, SubUnivSem X Y A → (∀ a B, CoreElem A a → EvalsTo F a B → SubUnivSem X Y B) → SubUnivSem X Y (tSigma A F)
   | pi    : ∀ A F, SubUnivSem X Y A → (∀ a B, CoreElem A a → EvalsTo F a B → SubUnivSem X Y B) → SubUnivSem X Y (tPi A F)
@@ -152,7 +160,7 @@ inductive SubUnivSem (X Y : Tree) : Tree → Prop where
 /-- Strictly positive inductive semantics for Setzer's predicative `Mahlo` (in `Prop`, 0 axioms). -/
 inductive MahloSem : Tree → Prop where
   | lower    : ∀ X, IsLowerPredic X → MahloSem X
-  | pred     : ∀ P, IsPredShape P → MahloSem P
+  | pred     : ∀ P, SmallType P → MahloSem P
   | eq       : ∀ a b, MahloSem (tEq a b)
   | sigma    : ∀ A F, MahloSem A →
       (∀ a B, (CoreElem A a ∨ (A = tSuperUniv ∧ SuperSem a)) → EvalsTo F a B → MahloSem B) →
@@ -168,7 +176,7 @@ inductive MahloSem : Tree → Prop where
 
 inductive SubMahloSem (F : Tree) : Tree → Prop where
   | lower   : ∀ X, IsLowerPredic X → SubMahloSem F X
-  | pred    : ∀ P, IsPredShape P → SubMahloSem F P
+  | pred    : ∀ P, SmallType P → SubMahloSem F P
   | eq      : ∀ a b, SubMahloSem F (tEq a b)
   | sigma   : ∀ A G, SubMahloSem F A →
       (∀ a B, (CoreElem A a ∨ (A = tSuperUniv ∧ SuperSem a)) → EvalsTo G a B → SubMahloSem F B) →
@@ -184,7 +192,7 @@ inductive SubMahloSem (F : Tree) : Tree → Prop where
 /-- Strictly positive inductive semantics for Rathjen's `Pi3Univ` (in `Prop`, 0 axioms). -/
 inductive Pi3Sem : Tree → Prop where
   | lower    : ∀ X, IsUptoMahlo X → Pi3Sem X
-  | pred     : ∀ P, IsPredShape P → Pi3Sem P
+  | pred     : ∀ P, SmallType P → Pi3Sem P
   | eq       : ∀ a b, Pi3Sem (tEq a b)
   | sigma    : ∀ A F, Pi3Sem A →
       (∀ a B, (CoreElem A a ∨ (A = tSuperUniv ∧ SuperSem a) ∨ (A = tMahlo ∧ MahloSem a)) →
@@ -203,14 +211,14 @@ inductive Pi3Sem : Tree → Prop where
 
 /-- Impredicative `IProp` semantics inside Lean's impredicative `Prop` (0 extra axioms). -/
 inductive IPropSem : Tree → Prop where
-  | pred  : ∀ P, IsPredShape P → IPropSem P
+  | pred  : ∀ P, SmallType P → IPropSem P
   | eq    : ∀ a b, IPropSem (tEq a b)
   | sigma : ∀ A F, IPropSem A →
       (∀ a B, CoreElem A a → EvalsTo F a B → IPropSem B) →
       IPropSem (tSigma A F)
   | pi    : ∀ A F,
       (∀ a B, (CoreElem A a ∨ (A = tSuperUniv ∧ SuperSem a) ∨ (A = tMahlo ∧ MahloSem a) ∨
-               (A = tPi3Univ ∧ Pi3Sem a) ∨ (A = tIProp ∧ IsPredShape a)) →
+               (A = tPi3Univ ∧ Pi3Sem a) ∨ (A = tIProp ∧ SmallType a)) →
         EvalsTo F a B → IPropSem B) →
       IPropSem (tPi A F)
 
@@ -235,7 +243,7 @@ structure OmegaInaccModel : Type 1 where
   SetUnivIn : Nat → Tree → Prop
   set_lower : ∀ j X, IsUptoIProp X → SetUnivIn j X
   set_cumul : ∀ i j, i < j → SetUnivIn j (tSetUniv i)
-  set_pred  : ∀ j P, IsPredShape P → SetUnivIn j P
+  set_pred  : ∀ j P, SmallType P → SetUnivIn j P
   set_eq    : ∀ j a b, SetUnivIn j (tEq a b)
   set_sigma : ∀ j A F, SetUnivIn j A → (∀ a B, CoreElem A a → EvalsTo F a B → SetUnivIn j B) → SetUnivIn j (tSigma A F)
   set_pi    : ∀ j A F, SetUnivIn j A → (∀ a B, CoreElem A a → EvalsTo F a B → SetUnivIn j B) → SetUnivIn j (tPi A F)
@@ -248,7 +256,7 @@ structure TGModel : Type 1 extends OmegaInaccModel where
   groth_seed    : ∀ X, (IsUptoSet X ∨ ∃ Y, X = tGrothUniv Y) → GrothIn X X
   groth_lower   : ∀ X v, IsUptoSet v → GrothIn X v
   groth_cumul   : ∀ Y v, GrothIn Y v → GrothIn (tGrothUniv Y) v
-  groth_pred    : ∀ X P, IsPredShape P → GrothIn X P
+  groth_pred    : ∀ X P, SmallType P → GrothIn X P
   groth_eq      : ∀ X a b, GrothIn X (tEq a b)
   groth_sigma   : ∀ X A F, GrothIn X A → (∀ a B, CoreElem A a → EvalsTo F a B → GrothIn X B) → GrothIn X (tSigma A F)
   groth_pi      : ∀ X A F, GrothIn X A → (∀ a B, CoreElem A a → EvalsTo F a B → GrothIn X B) → GrothIn X (tPi A F)
@@ -260,7 +268,7 @@ structure ClassicalMahloModel : Type 1 extends TGModel where
   BigMahloIn : Tree → Prop
   bm_lower   : ∀ X, IsUptoSet X → BigMahloIn X
   bm_groth   : ∀ X, BigMahloIn X → BigMahloIn (tGrothUniv X)
-  bm_pred    : ∀ P, IsPredShape P → BigMahloIn P
+  bm_pred    : ∀ P, SmallType P → BigMahloIn P
   bm_eq      : ∀ a b, BigMahloIn (tEq a b)
   bm_sigma   : ∀ A F, BigMahloIn A → (∀ a B, CoreElem A a → EvalsTo F a B → BigMahloIn B) → BigMahloIn (tSigma A F)
   bm_pi      : ∀ A F, BigMahloIn A → (∀ a B, CoreElem A a → EvalsTo F a B → BigMahloIn B) → BigMahloIn (tPi A F)
@@ -272,7 +280,7 @@ structure MeasurableModel : Type 1 extends ClassicalMahloModel where
   MeasIn       : Tree → Prop
   meas_lower   : ∀ X, IsUptoBigMahlo X → MeasIn X
   meas_groth   : ∀ X, MeasIn X → MeasIn (tGrothUniv X)
-  meas_pred    : ∀ P, IsPredShape P → MeasIn P
+  meas_pred    : ∀ P, SmallType P → MeasIn P
   meas_eq      : ∀ a b, MeasIn (tEq a b)
   meas_sigma   : ∀ A F, MeasIn A → (∀ a B, CoreElem A a → EvalsTo F a B → MeasIn B) → MeasIn (tSigma A F)
   meas_pi      : ∀ A F, MeasIn A → (∀ a B, CoreElem A a → EvalsTo F a B → MeasIn B) → MeasIn (tPi A F)
@@ -284,7 +292,7 @@ structure WoodinModel : Type 1 extends MeasurableModel where
   WoodinIn       : Tree → Prop
   woodin_lower   : ∀ X, IsUptoMeas X → WoodinIn X
   woodin_groth   : ∀ X, WoodinIn X → WoodinIn (tGrothUniv X)
-  woodin_pred    : ∀ P, IsPredShape P → WoodinIn P
+  woodin_pred    : ∀ P, SmallType P → WoodinIn P
   woodin_eq      : ∀ a b, WoodinIn (tEq a b)
   woodin_sigma   : ∀ A F, WoodinIn A → (∀ a B, CoreElem A a → EvalsTo F a B → WoodinIn B) → WoodinIn (tSigma A F)
   woodin_pi      : ∀ A F, WoodinIn A → (∀ a B, CoreElem A a → EvalsTo F a B → WoodinIn B) → WoodinIn (tPi A F)
@@ -296,7 +304,7 @@ structure VopenkaModel : Type 1 extends WoodinModel where
   VopenkaIn       : Tree → Prop
   vopenka_lower   : ∀ X, IsUptoWoodin X → VopenkaIn X
   vopenka_groth   : ∀ X, VopenkaIn X → VopenkaIn (tGrothUniv X)
-  vopenka_pred    : ∀ P, IsPredShape P → VopenkaIn P
+  vopenka_pred    : ∀ P, SmallType P → VopenkaIn P
   vopenka_eq      : ∀ a b, VopenkaIn (tEq a b)
   vopenka_sigma   : ∀ A F, VopenkaIn A → (∀ a B, CoreElem A a → EvalsTo F a B → VopenkaIn B) → VopenkaIn (tSigma A F)
   vopenka_pi      : ∀ A F, VopenkaIn A → (∀ a B, CoreElem A a → EvalsTo F a B → VopenkaIn B) → VopenkaIn (tPi A F)
@@ -310,7 +318,7 @@ structure VopenkaModel : Type 1 extends WoodinModel where
 /-- Unconditional soundness bundle for `H_SUPER`, `H_MAHLO`, `H_PI3`, `H_IMPRED`
     proved directly on the exported binary trees in `ExtTree.lean` (0 extra axioms). -/
 structure ExtUncondSpec : Prop where
-  ext_not_pred        : ∀ tag dat, ¬ IsPredShape (tExtTy tag dat)
+  ext_not_pred        : ∀ tag dat, ¬ SmallType (tExtTy tag dat)
   ext_ne_univ         : ∀ tag dat k, tExtTy tag dat ≠ tUniv k
   sound_uncond        : ∀ tier T v pf,
       PowerTier.le tier .pImpred →

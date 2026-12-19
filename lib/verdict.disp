@@ -7,14 +7,11 @@ open use "option.disp"
 raw open use raw "prelude.disp"
 raw open use raw "option.disp"
 
-let VerdictP := {v} =>
+Verdict : Type := {v} =>
 	if (v == "Proved") { true }
 	else if (v == "Open") { true }
 	else if (is_fork(v)) { v.fst == "Refuted" || v.fst == "Open" }
 	else { false }
-
-// lint-allow(no-tree-type)
-Verdict : Type := Refine(Tree, VerdictP)
 
 Proved : Verdict := "Proved"
 Open : Verdict := "Open"

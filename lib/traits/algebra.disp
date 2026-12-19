@@ -1,6 +1,5 @@
 // Lawful algebraic (`Semigroup`, `Monoid`), higher-kinded (`LawfulFunctor`, `LawfulMonad`),
 // and categorical (`Category`) trait records with kernel-checked equality laws.
-// lint-allow-file(no-tree-type)
 open use "../surface.disp"
 open use "../option.disp"
 
@@ -145,13 +144,11 @@ NatAddMonoid : Monoid := Monoid.new{
 	assoc := nat_add_assoc
 }
 
-// lint-allow(no-tree-type)
-let rec list_app : List(Tree) -> List(Tree) -> List(Tree) := {xs, ys} =>
+let rec list_app : List(Any) -> List(Any) -> List(Any) := {xs, ys} =>
 	if (xs.is_nil) { ys } else { cons(xs.head, list_app(xs.tail, ys)) }
 
-// lint-allow(no-tree-type)
 ListMonoid : Monoid := Monoid.new{
-	T := List(Tree)
+	T := List(Any)
 	zero := []
 	op := list_app
 	lid := {_x} => t
@@ -179,20 +176,18 @@ EndoMonoid : {A : SetType_0} -> Record {
 // ================================================================ 2. Lawful Functor & Monad
 
 /// Dependent functor record parameterized by a level-0 type family `F : TypeFam`, with checked `Eq` laws
-// lint-allow(no-tree-type)
 LawfulFunctor : {F : TypeFam} -> Type_1 :=> Record {
 	map : Implicit({A} => Implicit({B} => F(A) -> (A -> B) -> F(B)))
-	map_id : {_A : SetType_0, fx : F(Tree)} -> Eq(map(fx, {x} => x), fx)
-	map_comp : {_A : SetType_0, _B : SetType_0, _C : SetType_0, fx : F(Tree), f : Tree -> Tree, g : Tree -> Tree} ->
+	map_id : {_A : SetType_0, fx : F(Any)} -> Eq(map(fx, {x} => x), fx)
+	map_comp : {_A : SetType_0, _B : SetType_0, _C : SetType_0, fx : F(Any), f : Any -> Any, g : Any -> Any} ->
 		Eq(map(map(fx, f), g), map(fx, {x} => g(f(x))))
 }
 
 impl LawfulFunctor {
-	// lint-allow(no-tree-type)
 	new : {F : TypeFam,
 		map : Implicit({A} => Implicit({B} => F(A) -> (A -> B) -> F(B))),
-		map_id : {_A : SetType_0, fx : F(Tree)} -> Eq(map(fx, {x} => x), fx),
-		map_comp : {_A : SetType_0, _B : SetType_0, _C : SetType_0, fx : F(Tree), f : Tree -> Tree, g : Tree -> Tree} ->
+		map_id : {_A : SetType_0, fx : F(Any)} -> Eq(map(fx, {x} => x), fx),
+		map_comp : {_A : SetType_0, _B : SetType_0, _C : SetType_0, fx : F(Any), f : Any -> Any, g : Any -> Any} ->
 			Eq(map(map(fx, f), g), map(fx, {x} => g(f(x))))
 	} -> LawfulFunctor(F) :=> pair(map, pair(map_id, map_comp))
 
@@ -201,13 +196,12 @@ impl LawfulFunctor {
 }
 
 /// Dependent monad record parameterized by a level-0 type family `M : TypeFam`, with checked `Eq` laws
-// lint-allow(no-tree-type)
 LawfulMonad : {M : TypeFam} -> Type_1 :=> Record {
 	pure : Implicit({A} => A -> M(A))
 	flat_map : Implicit({A} => Implicit({B} => M(A) -> (A -> M(B)) -> M(B)))
-	left_id : {_A : SetType_0, _B : SetType_0, x : Tree, f : Tree -> M(Tree)} -> Eq(flat_map(pure(x), f), f(x))
-	right_id : {_A : SetType_0, mx : M(Tree)} -> Eq(flat_map(mx, pure), mx)
-	assoc : {_A : SetType_0, _B : SetType_0, _C : SetType_0, mx : M(Tree), f : Tree -> M(Tree), g : Tree -> M(Tree)} ->
+	left_id : {_A : SetType_0, _B : SetType_0, x : Any, f : Any -> M(Any)} -> Eq(flat_map(pure(x), f), f(x))
+	right_id : {_A : SetType_0, mx : M(Any)} -> Eq(flat_map(mx, pure), mx)
+	assoc : {_A : SetType_0, _B : SetType_0, _C : SetType_0, mx : M(Any), f : Any -> M(Any), g : Any -> M(Any)} ->
 		Eq(flat_map(flat_map(mx, f), g), flat_map(mx, {x} => flat_map(f(x), g)))
 }
 

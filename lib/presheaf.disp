@@ -11,6 +11,9 @@
 open use "surface.disp"
 open use "base.disp"
 
+// Day convolution opens both presheaves and the nested tensor witness.
+let elab_settings := cons(pair("seed_depth", 12), elab_settings)
+
 raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }
 
 // ---- 1. Small Categories (`Cat`) ----
@@ -311,7 +314,10 @@ impl Day {
 		PSh(Obj, Hom) -> PSh(Obj, Hom) -> PSh(Obj, Hom) :=>
 		{comp_m, ten, X, Y} =>
 			pair(
-				{c} => Sigma(Obj, {a} => Sigma(Obj, {b} => Pair(Hom(c, ten(a, b)), Pair(X.fst(a), Y.fst(b))))),
+				{c} => Sigma(Obj, {a} => Sigma(Obj, {b} => {
+					let ab := ten(a, b)
+					Pair(Hom(c, ab), Pair(X.fst(a), Y.fst(b)))
+				})),
 				{x, y, f, w} => {
 					let (a, w1) := w
 					let (b, w2) := w1

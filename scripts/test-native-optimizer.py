@@ -39,7 +39,8 @@ def main(compiler, tmp):
     counters = tmp / "proof-counters"
     suite = "lib/theories/elim.test.disp"
     assert f"PASS {suite}" in run("profile", counters, "test", "--verify", suite)
-    search, checker = list(struct.iter_unpack("<4Q", counters.read_bytes()))[-2:]
+    # CompilerWork.symbolic ends with typed_tail, auto_search_run, invert_base, learn_sequence_base.
+    checker, search = list(struct.iter_unpack("<4Q", counters.read_bytes()))[-4:-2]
     for calls, cycles, _, traps in (search, checker):
         assert calls and cycles and not traps, (search, checker)
 

@@ -10,14 +10,14 @@ open use "list.disp"
 let Entry := Pair(Tree, Tree)
 Lru : Type := Pair(Nat, List(Entry))
 
-let rfold_n := (List.rfold : List(Entry) -> Nat -> (Entry -> Nat -> Nat) -> Nat)
-let rfold_e := (List.rfold : List(Entry) -> List(Entry) -> (Entry -> List(Entry) -> List(Entry)) -> List(Entry))
-let rfold_k := (List.rfold : List(Entry) -> List(Tree) -> (Entry -> List(Tree) -> List(Tree)) -> List(Tree))
+let len_e := (length : List(Entry) -> Nat)
+let filter_e := (filter : List(Entry) -> (Entry -> Bool) -> List(Entry))
+let map_e := (map : List(Entry) -> (Entry -> Tree) -> List(Tree))
 let find_e  := (List.find  : List(Entry) -> (Entry -> Bool) -> Option(Entry))
 let take_e  := (List.take  : List(Entry) -> Nat -> List(Entry))
 
 let lru_remove : List(Entry) -> Tree -> List(Entry) := {xs, k} =>
-	rfold_e(xs, [], {e, acc} => if (e.fst == k) { acc } else { cons(e, acc) })
+	filter_e(xs, {e} => e.fst != k)
 
 let lru_lookup : List(Entry) -> Tree -> Option(Tree) := {xs, k} =>
 	if let Some(e) = find_e(xs, {e} => e.fst == k) { Some(e.snd) } else { None }
@@ -29,7 +29,7 @@ Lru.empty : Nat -> Lru := {cap} => pair(cap, [])
 Lru.capacity : Lru -> Nat := {c} => c.fst
 
 /// Current number of cached entries.
-guard(fn_equiv_guard(Lru)) Lru.size : Lru -> Nat := {c} => rfold_n(c.snd, 0, {_e, acc} => succ(acc))
+guard(fn_equiv_guard(Lru)) Lru.size : Lru -> Nat := {c} => len_e(c.snd)
 
 /// Look up `k` without changing recency order.
 guard(fn2_equiv_guard(Lru, Tree)) Lru.peek : Lru -> Tree -> Option(Tree) := {c, k} =>
@@ -39,7 +39,7 @@ guard(fn2_equiv_guard(Lru, Tree)) Lru.peek : Lru -> Tree -> Option(Tree) := {c, 
 Lru.contains : Lru -> Tree -> Bool := {c, k} => Lru.peek(c, k).is_some
 
 /// Return cached keys in most-recent-first order.
-Lru.keys : Lru -> List(Tree) := {c} => rfold_k(c.snd, [], {e, acc} => cons(e.fst, acc))
+Lru.keys : Lru -> List(Tree) := {c} => map_e(c.snd, {e} => e.fst)
 
 /// Insert or update `(k, v)` as most-recently-used, evicting oldest entries beyond capacity.
 guard(fn2_equiv_guard(Lru, Pair(Tree, Tree))) Lru.put_entry : Lru -> Entry -> Lru := {c, kv} =>

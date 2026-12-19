@@ -12,10 +12,10 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def check(exe, args, reject=None, expected_exit=1):
+def check(exe, args, reject=None, expected_exit=1, **env):
     start = time.monotonic()
     command = ["test", "--profile", *args[1:]] if args[0] == "test" else args
-    result = subprocess.run([exe, *command], env=dict(os.environ, DISP_ROOT=str(ROOT)),
+    result = subprocess.run([exe, *command], env=dict(os.environ, DISP_ROOT=str(ROOT), **env),
                             cwd=ROOT, text=True, capture_output=True, timeout=1200)
     elapsed = time.monotonic() - start
     rss = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
@@ -48,6 +48,16 @@ def fixtures(exe):
     with tempfile.TemporaryDirectory() as tmp:
         bad = Path(tmp) / "bad.disp"
         root = Path(tmp) / "root.test.disp"
+        root.write_text('open use "lib/surface.disp"\n'
+                        'idU : Unit -> Unit := {x} => x\n'
+                        'test idU(t) = t\n')
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        tests = check(exe, ["test", "--verify", root], DISP_MEMO_CACHE="0")
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        cpu = (after.ru_utime - before.ru_utime) + (after.ru_stime - before.ru_stime)
+        print(f"Cold surface import took {cpu:.3f} CPU seconds", flush=True)
+        if len(tests) != 1:
+            raise RuntimeError("missing cold import test profile")
         bad.write_text(f'open use "{ROOT}/lib/surface.disp"\nbad_nat : Nat := false\n')
         check(exe, [bad])
         check(exe, ["--verify", bad], "bad_nat")

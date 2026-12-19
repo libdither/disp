@@ -7,19 +7,18 @@ open use raw "../guards.disp"
 
 open given {
 	F : Type -> Type
-	rfold : Implicit({A} => Implicit({B} => F(A) -> B -> (A -> B -> B) -> B))
+	rfold : Fold(F)
 }
 
-let rfold_nat := as(F(Tree) -> Nat -> (Tree -> Nat -> Nat) -> Nat, rfold)
-let rfold_bool := as(F(Tree) -> Bool -> (Tree -> Bool -> Bool) -> Bool, rfold)
-let rfold_list := as(F(Tree) -> List(Tree) -> (Tree -> List(Tree) -> List(Tree)) -> List(Tree), rfold)
+let rfold_nat : F(Any) -> Nat -> (Any -> Nat -> Nat) -> Nat := rfold
+let rfold_bool : F(Any) -> Bool -> (Any -> Bool -> Bool) -> Bool := rfold
+let rfold_list : F(Any) -> List(Any) -> (Any -> List(Any) -> List(Any)) -> List(Any) := rfold
 
-guard(fn_equiv_guard(F(Tree))) len : Implicit({A} => F(A) -> Nat) := {xs} => rfold_nat(xs, zero, {_x, n} => succ(n))
-guard(fn_equiv_guard(F(Tree))) is_empty : Implicit({A} => F(A) -> Bool) := {xs} => rfold_bool(xs, true, {_x, _acc} => false)
-// lint-allow(no-tree-type)
-guard(fn2_equiv_guard(F(Tree), Tree -> Bool)) all : Implicit({A} => F(A) -> (A -> Bool) -> Bool) := {xs, pred} => rfold_bool(xs, true, {x, acc} => pred(x) && acc)
-// lint-allow(no-tree-type)
-guard(fn2_equiv_guard(F(Tree), Tree -> Bool)) any : Implicit({A} => F(A) -> (A -> Bool) -> Bool) := {xs, pred} => rfold_bool(xs, false, {x, acc} => pred(x) || acc)
-// lint-allow(no-tree-type)
-guard(fn2_equiv_guard(F(Tree), Tree)) contains : F(Tree) -> Tree -> Bool := {xs, target} => any(xs, tree_eq(target))
-guard(fn_equiv_guard(F(Tree))) to_list : Implicit({A} => F(A) -> List(A)) := {xs} => rfold_list(xs, [], {x, acc} => cons(x, acc))
+guard(fn_equiv_guard(F(Any))) len : Implicit({A} => F(A) -> Nat) := {xs} => rfold_nat(xs, zero, {_x, n} => succ(n))
+guard(fn_equiv_guard(F(Any))) is_empty : Implicit({A} => F(A) -> Bool) := {xs} => rfold_bool(xs, true, {_x, _acc} => false)
+guard(fn2_equiv_guard(F(Any), Any -> Bool)) all : Implicit({A} => F(A) -> (A -> Bool) -> Bool) := {xs, pred} => rfold_bool(xs, true, {x, acc} => pred(x) && acc)
+guard(fn2_equiv_guard(F(Any), Any -> Bool)) any : Implicit({A} => F(A) -> (A -> Bool) -> Bool) := {xs, pred} => rfold_bool(xs, false, {x, acc} => pred(x) || acc)
+let rfold_tree : F(Tree) -> Bool -> (Tree -> Bool -> Bool) -> Bool := rfold
+let any_tree : F(Tree) -> (Tree -> Bool) -> Bool := any
+guard(fn2_equiv_guard(F(Tree), Tree)) contains : F(Tree) -> Tree -> Bool := {xs, target} => any_tree(xs, tree_eq(target))
+guard(fn_equiv_guard(F(Any))) to_list : Implicit({A} => F(A) -> List(A)) := {xs} => rfold_list(xs, [], {x, acc} => cons(x, acc))

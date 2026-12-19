@@ -14,15 +14,26 @@
 *)
 
 From Corelib Require Import Init.Prelude.
-From DispCore Require Import Tree KernelTree ExtTree Spec.
+From DispCore Require Import Tree KernelTree ExtTree ExtLift Spec.
 
 (* ================================================================ *)
-(* 1. Disjoint Extension Type Formers (tagged under `t_Univ_h`)     *)
+(* 1. Disjoint Extension Type Formers (stem-tagged effects)     *)
 (* ================================================================ *)
+
+(* The model orders subuniverses before their parents. The machine uses
+   tags 1 through 10 for ranks and two separate, unranked tags. *)
+Definition extCode (i : nat) : nat :=
+  match i with
+  | 0 => 11 | 1 => 1 | 2 => 12
+  | 3 => 2 | 4 => 3 | 5 => 4 | 6 => 5 | 7 => 6
+  | 8 => 7 | 9 => 8 | 10 => 9 | 11 => 10
+  | _ => S i
+  end.
 
 Definition tExtTy (tag : nat) (dat : Tree) : Tree :=
-  TFork (TStem KernelTree.t_Univ_h)
-    (TFork TLeaf (TFork (TStem (natToTree tag)) dat)).
+  ExtLift.ext_ty_c2 (natToTree (extCode tag)) dat.
+
+Definition SmallType (T : Tree) : Prop := exists P, EffTy 0 T P.
 
 Definition tSubUniv (A B : Tree) : Tree := tExtTy 0 (TFork A B).
 Definition tSuperUniv            : Tree := tExtTy 1 TLeaf.
@@ -37,7 +48,7 @@ Definition tMeasUniv             : Tree := tExtTy 9 TLeaf.
 Definition tWoodinUniv           : Tree := tExtTy 10 TLeaf.
 Definition tVopenkaUniv          : Tree := tExtTy 11 TLeaf.
 
-Definition tLemWitness : Tree := TFork (TStem (natToTree 6)) (TStem (natToTree 12)).
+Definition tLemWitness : Tree := TFork (TStem (natToTree 5)) (TStem (natToTree 12)).
 
 (* ================================================================ *)
 (* 2. The 10-Tier Power Ladder (Direct Compiled Binary Trees)       *)
@@ -106,7 +117,7 @@ Definition IsUptoWoodin (X : Tree) : Prop  := IsUptoMeas X \/ X = tWoodinUniv.
 
 Inductive SuperSem : Tree -> Prop :=
   | SS_Univ    : forall k, SuperSem (tUniv k)
-  | SS_Pred    : forall P, IsPredShape P -> SuperSem P
+  | SS_Pred    : forall P, SmallType P -> SuperSem P
   | SS_Eq      : forall a b, SuperSem (tEq a b)
   | SS_Sigma   : forall A F, SuperSem A ->
       (forall a B, CoreElem A a -> EvalsTo F a B -> SuperSem B) ->
@@ -122,7 +133,7 @@ Inductive SuperSem : Tree -> Prop :=
 Inductive SubUnivSem (X Y : Tree) : Tree -> Prop :=
   | SUS_SeedL : SubUnivSem X Y X
   | SUS_SeedR : SubUnivSem X Y Y
-  | SUS_Pred  : forall P, IsPredShape P -> SubUnivSem X Y P
+  | SUS_Pred  : forall P, SmallType P -> SubUnivSem X Y P
   | SUS_Eq    : forall a b, SubUnivSem X Y (tEq a b)
   | SUS_Sigma : forall A F, SubUnivSem X Y A ->
       (forall a B, CoreElem A a -> EvalsTo F a B -> SubUnivSem X Y B) ->
@@ -136,7 +147,7 @@ Inductive SubUnivSem (X Y : Tree) : Tree -> Prop :=
 
 Inductive MahloSem : Tree -> Prop :=
   | MS_Lower    : forall X, IsLowerPredic X -> MahloSem X
-  | MS_Pred     : forall P, IsPredShape P -> MahloSem P
+  | MS_Pred     : forall P, SmallType P -> MahloSem P
   | MS_Eq       : forall a b, MahloSem (tEq a b)
   | MS_Sigma    : forall A F, MahloSem A ->
       (forall a B, (CoreElem A a \/ (A = tSuperUniv /\ SuperSem a)) -> EvalsTo F a B -> MahloSem B) ->
@@ -152,7 +163,7 @@ Inductive MahloSem : Tree -> Prop :=
 
 Inductive SubMahloSem (F : Tree) : Tree -> Prop :=
   | SMS_Lower   : forall X, IsLowerPredic X -> SubMahloSem F X
-  | SMS_Pred    : forall P, IsPredShape P -> SubMahloSem F P
+  | SMS_Pred    : forall P, SmallType P -> SubMahloSem F P
   | SMS_Eq      : forall a b, SubMahloSem F (tEq a b)
   | SMS_Sigma   : forall A G, SubMahloSem F A ->
       (forall a B, (CoreElem A a \/ (A = tSuperUniv /\ SuperSem a)) -> EvalsTo G a B -> SubMahloSem F B) ->
@@ -167,7 +178,7 @@ Inductive SubMahloSem (F : Tree) : Tree -> Prop :=
 
 Inductive Pi3Sem : Tree -> Prop :=
   | P3S_Lower    : forall X, IsUptoMahlo X -> Pi3Sem X
-  | P3S_Pred     : forall P, IsPredShape P -> Pi3Sem P
+  | P3S_Pred     : forall P, SmallType P -> Pi3Sem P
   | P3S_Eq       : forall a b, Pi3Sem (tEq a b)
   | P3S_Sigma    : forall A F, Pi3Sem A ->
       (forall a B, (CoreElem A a \/ (A = tSuperUniv /\ SuperSem a) \/ (A = tMahlo /\ MahloSem a)) ->
@@ -185,14 +196,14 @@ Inductive Pi3Sem : Tree -> Prop :=
   | P3S_SubMahlo : forall F, Pi3Sem (tSubMahlo F).
 
 Inductive IPropSem : Tree -> Prop :=
-  | IPS_Pred  : forall P, IsPredShape P -> IPropSem P
+  | IPS_Pred  : forall P, SmallType P -> IPropSem P
   | IPS_Eq    : forall a b, IPropSem (tEq a b)
   | IPS_Sigma : forall A F, IPropSem A ->
       (forall a B, CoreElem A a -> EvalsTo F a B -> IPropSem B) ->
       IPropSem (tSigma A F)
   | IPS_Pi    : forall A F,
       (forall a B, (CoreElem A a \/ (A = tSuperUniv /\ SuperSem a) \/ (A = tMahlo /\ MahloSem a) \/
-                    (A = tPi3Univ /\ Pi3Sem a) \/ (A = tIProp /\ IsPredShape a)) ->
+                    (A = tPi3Univ /\ Pi3Sem a) \/ (A = tIProp /\ SmallType a)) ->
         EvalsTo F a B -> IPropSem B) ->
       IPropSem (tPi A F).
 
@@ -214,7 +225,7 @@ Record OmegaInaccModel : Type := mkOmegaInaccModel {
   SetUnivIn    : nat -> Tree -> Prop;
   om_set_lower : forall j X, IsUptoIProp X -> SetUnivIn j X;
   om_set_cumul : forall i j, lt i j -> SetUnivIn j (tSetUniv i);
-  om_set_pred  : forall j P, IsPredShape P -> SetUnivIn j P;
+  om_set_pred  : forall j P, SmallType P -> SetUnivIn j P;
   om_set_eq    : forall j a b, SetUnivIn j (tEq a b);
   om_set_sigma : forall j A F, SetUnivIn j A ->
       (forall a B, CoreElem A a -> EvalsTo F a B -> SetUnivIn j B) -> SetUnivIn j (tSigma A F);
@@ -231,7 +242,7 @@ Record TGModel : Type := mkTGModel {
   tg_seed       : forall X, (IsUptoSet X \/ exists Y, X = tGrothUniv Y) -> GrothIn X X;
   tg_lower      : forall X v, IsUptoSet v -> GrothIn X v;
   tg_cumul      : forall Y v, GrothIn Y v -> GrothIn (tGrothUniv Y) v;
-  tg_pred       : forall X P, IsPredShape P -> GrothIn X P;
+  tg_pred       : forall X P, SmallType P -> GrothIn X P;
   tg_eq         : forall X a b, GrothIn X (tEq a b);
   tg_sigma      : forall X A F, GrothIn X A ->
       (forall a B, CoreElem A a -> EvalsTo F a B -> GrothIn X B) -> GrothIn X (tSigma A F);
@@ -247,7 +258,7 @@ Record ClassicalMahloModel : Type := mkClassicalMahloModel {
   BigMahloIn    : Tree -> Prop;
   cm_lower      : forall X, IsUptoSet X -> BigMahloIn X;
   cm_groth      : forall X, BigMahloIn X -> BigMahloIn (tGrothUniv X);
-  cm_pred       : forall P, IsPredShape P -> BigMahloIn P;
+  cm_pred       : forall P, SmallType P -> BigMahloIn P;
   cm_eq         : forall a b, BigMahloIn (tEq a b);
   cm_sigma      : forall A F, BigMahloIn A ->
       (forall a B, CoreElem A a -> EvalsTo F a B -> BigMahloIn B) -> BigMahloIn (tSigma A F);
@@ -263,7 +274,7 @@ Record MeasurableModel : Type := mkMeasurableModel {
   MeasIn        : Tree -> Prop;
   mm_lower      : forall X, IsUptoBigMahlo X -> MeasIn X;
   mm_groth      : forall X, MeasIn X -> MeasIn (tGrothUniv X);
-  mm_pred       : forall P, IsPredShape P -> MeasIn P;
+  mm_pred       : forall P, SmallType P -> MeasIn P;
   mm_eq         : forall a b, MeasIn (tEq a b);
   mm_sigma      : forall A F, MeasIn A ->
       (forall a B, CoreElem A a -> EvalsTo F a B -> MeasIn B) -> MeasIn (tSigma A F);
@@ -279,7 +290,7 @@ Record WoodinModel : Type := mkWoodinModel {
   WoodinIn      : Tree -> Prop;
   wm_lower      : forall X, IsUptoMeas X -> WoodinIn X;
   wm_groth      : forall X, WoodinIn X -> WoodinIn (tGrothUniv X);
-  wm_pred       : forall P, IsPredShape P -> WoodinIn P;
+  wm_pred       : forall P, SmallType P -> WoodinIn P;
   wm_eq         : forall a b, WoodinIn (tEq a b);
   wm_sigma      : forall A F, WoodinIn A ->
       (forall a B, CoreElem A a -> EvalsTo F a B -> WoodinIn B) -> WoodinIn (tSigma A F);
@@ -295,7 +306,7 @@ Record VopenkaModel : Type := mkVopenkaModel {
   VopenkaIn     : Tree -> Prop;
   vm_lower      : forall X, IsUptoWoodin X -> VopenkaIn X;
   vm_groth      : forall X, VopenkaIn X -> VopenkaIn (tGrothUniv X);
-  vm_pred       : forall P, IsPredShape P -> VopenkaIn P;
+  vm_pred       : forall P, SmallType P -> VopenkaIn P;
   vm_eq         : forall a b, VopenkaIn (tEq a b);
   vm_sigma      : forall A F, VopenkaIn A ->
       (forall a B, CoreElem A a -> EvalsTo F a B -> VopenkaIn B) -> VopenkaIn (tSigma A F);
@@ -317,7 +328,7 @@ Definition RelSound (tier : PowerTier) : Prop :=
   (forall T v x, ~ PowerChecks tier T v (tEffPure x)).
 
 Module Type EXT_SPEC.
-  Parameter ext_not_pred       : forall tag dat, ~ IsPredShape (tExtTy tag dat).
+  Parameter ext_not_pred       : forall tag dat, ~ SmallType (tExtTy tag dat).
   Parameter ext_ne_univ        : forall tag dat k, tExtTy tag dat <> tUniv k.
   Parameter sound_uncond       : forall tier T v pf,
       tierLe tier pImpred -> PowerChecks tier T v pf -> ExtUncondInhabits T v.

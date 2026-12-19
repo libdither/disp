@@ -25,7 +25,12 @@ open use "../base.disp"
 open use "../presheaf.disp"
 open use "./trees.disp"
 
+// `PCM.star` / `StepSep.star_at` unpack 5 nested Sigmas plus the two presheaf arguments.
+let elab_settings := cons(pair("seed_depth", 10), elab_settings)
+
 raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }
+// Build the index pair before applying a symbolic presheaf family inside `Sigma` formation.
+raw let apply_at := {x, f} => f(x)
 
 // ---- 1. Generic Partial Commutative Monoid (PCM) Separation Logic ----
 
@@ -312,7 +317,7 @@ impl StepSep {
 			Sigma(Mask, {h2} =>
 				Pair(Eq(MaskPCM.disjoint(h1, h2), true),
 					Pair(Eq(nh.snd, MaskPCM.union(h1, h2)),
-						Pair(P.fst(pair(nh.fst, h1)), Q.fst(pair(nh.fst, h2)))))))
+						Pair(apply_at(pair(nh.fst, h1), P.fst), apply_at(pair(nh.fst, h2), Q.fst))))))
 
 	/// Step-indexed wand modus ponens / frame rule: from disjoint `P -* Q` at `(n, h1)` and `P` at `(n, h2)`, derive `Q(n, h)`
 	wand_eval : {P : StepSep.PSh, Q : StepSep.PSh, n : Nat, h : Mask, h1 : Mask, h2 : Mask} ->

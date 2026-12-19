@@ -7,7 +7,7 @@ open use raw "elim.disp"
 let certify := {row, edges, T, v} => {
 	let entries := [pair(t, pair(T, v))]
 	let proofs := auto_cert_imports(row, 6, 4096, edges, nil, entries)
-	Mod.new(row, edges, entries, proofs.fst)
+	if let Stem(pfs) = proofs { Cert.new(row, edges, T, v, pfs.fst) } else { t }
 }
 
 let B := {b} => if (b) { Unit } else { Empty }
@@ -19,38 +19,39 @@ let WFold := WRec(Bool, B, count)
 
 // Prove the recursive implementations once per signature.
 let trees := certify(ROW_IND, [], TreeFold, tree_rec)
-let ws := certify(ROW_FULL, [], WFold, w_rec)
-test check_mod(trees) = true
-test check_mod(ws) = true
-test check_mod(certify(ROW_IND, [], TreeRec(reflexive), tree_rec)) = true
-test check_mod(certify(ROW_FULL, [], WRec(Bool, B, reflexive), w_rec)) = true
-test check_mod(certify(ROW_FULL, [], TreeRec({_x} => WNat), tree_rec)) = true
+let ws := certify(ROW_ELIM, [], WFold, w_rec)
+test check_cert(trees) = true
+test check_cert(ws) = true
+test check_cert(certify(ROW_IND, [], TreeRec(reflexive), tree_rec)) = true
+test check_cert(certify(ROW_ELIM, [], WRec(Bool, B, reflexive), w_rec)) = true
+test check_cert(certify(ROW_FULL, [], TreeRec({_x} => WNat), tree_rec)) = true
 
 // Clients only need Pi application and W data.
 let right_depth := {x, fold} => fold(x, 0, {_c, ih} => succ(ih(t)), {_l, _r, _il, ir} => succ(ir(t)))
-let size := {x, fold} => fold(x, {a, _f, ih} => if (a) { succ(ih(t)) } else { 0 })
+let size := {x, fold} => fold({a, _f, ih} => if (a) { succ(ih(t)) } else { 0 }, x)
 let depth_client := certify(ROW_BASE, [], Tree -> TreeFold -> Nat, right_depth)
 let size_client := certify(ROW_DATA, [], WNat -> WFold -> Nat, size)
-test check_mod(depth_client) = true
-test check_mod(size_client) = true
+test check_cert(depth_client) = true
+test check_cert(size_client) = true
 test right_depth(t(t, t(t)), tree_rec) = 2
 test size(sup(true, {_} => sup(false, {_} => t)), w_rec) = 1
 
 // A stronger module links the two checked halves. No privilege crosses into the client.
 let link := {row, client, implementation, T, v} =>
-	certify(row, [pair(client, [0]), pair(implementation, [0])], T, v)
-let depth_of := {x} => b_as(Tree -> TreeFold -> Nat, right_depth)(x, b_as(TreeFold, tree_rec))
-let size_of := {x} => b_as(WNat -> WFold -> Nat, size)(x, b_as(WFold, w_rec))
-let linked := link(ROW_FULL, size_client, ws, WNat -> Nat, size_of)
-test check_mod(link(ROW_IND, depth_client, trees, Tree -> Nat, depth_of)) = true
-test check_mod(linked) = true
-test check_mod(Mod.new(ROW_ELIM, [], Mod.entries(trees), Mod.proofs(trees))) = false
-test check_mod(Mod.new(ROW_ELIM, [], Mod.entries(ws), Mod.proofs(ws))) = false
-test check_mod(Mod.new(ROW_ELIM, [pair(trees, [0])], [], [])) = false
-test check_mod(Mod.new(ROW_ELIM, [pair(ws, [0])], [], [])) = false
-test check_mod(Mod.new(ROW_FULL, [], [pair(t, pair(Empty, tree_rec))], Mod.proofs(trees))) = false
+	certify(row, [client, implementation], T, v)
+let depth_of := {x} => right_depth(x, tree_rec)
+let size_of := {x} => size(x, w_rec)
+let linked := link(ROW_ELIM, size_client, ws, WNat -> Nat, size_of)
+test check_cert(link(ROW_IND, depth_client, trees, Tree -> Nat, depth_of)) = true
+test check_cert(linked) = true
+let relink := {row, deps, c} => Cert.new(row, deps, Cert.ty(c), Cert.val(c), Cert.proof(c))
+test check_cert(relink(ROW_ELIM, [], trees)) = false
+test check_cert(relink(ROW_FULL, [], ws)) = false
+test check_cert(relink(ROW_ELIM, [trees], depth_client)) = false
+test check_cert(relink(ROW_FULL, [ws], size_client)) = false
+test check_cert(Cert.new(ROW_FULL, [], Empty, tree_rec, Cert.proof(trees))) = false
 
 // The recorded proof must actually use the supplied implementation.
-test check_mod(Mod.new(ROW_FULL, [pair(size_client, [0])], Mod.entries(linked), Mod.proofs(linked))) = false
-test check_mod(Mod.new(ROW_FULL, [pair(ws, [0])], Mod.entries(linked), Mod.proofs(linked))) = false
-test check_mod(certify(ROW_ELIM, [], (Unit -> WNat) -> WNat, {f} => f(t))) = true
+test check_cert(relink(ROW_ELIM, [size_client], linked)) = false
+test check_cert(relink(ROW_ELIM, [ws], linked)) = false
+test check_cert(certify(ROW_ELIM, [], (Unit -> WNat) -> WNat, {f} => f(t))) = true

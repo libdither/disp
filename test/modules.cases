@@ -62,3 +62,658 @@ open use raw "raw_given.disp" {}
 /// accept
 open use raw "raw_given.disp" { f := {x} => t(x) }
 test applied = t(t)
+
+/// accept
+open use "lib/surface.disp"
+let Numbers := ModSig([pair("y", Nat)])
+let Units := ModSig([pair("y", Unit)])
+let Law := ModSig([pair("y", The(Nat, 0))])
+let Abstract := ModSig([pair("y", Any)])
+M : Numbers := use "dep.disp"
+M : Units := use "dep.disp"
+let pass := {m} => m
+let read := {r} => r.y
+let N := M
+as_abstract : Abstract := N
+as_law : Law := M
+both : Intersect(Numbers, Law) := pass(N)
+via_alias : Nat := N.y
+via_call : Unit := read(pass(M))
+test M == N = true
+test M == both = true
+test via_alias = t
+test via_call = t
+
+/// reject M
+open use "lib/surface.disp"
+M : ModSig([pair("y", Unit)]) := use "dep.disp"
+M : ModSig([pair("y", Empty)]) := use "dep.disp"
+
+/// accept
+open use "lib/surface.disp"
+M : ModSig([pair("result", Nat)]) := use "required.disp" { increment := succ }
+N : ModSig([pair("result", The(Nat, 3))]) := use "required.disp" { increment := succ }
+test M == N = true
+test M.result = 3
+
+/// reject missing
+open use "lib/surface.disp"
+missing : ModSig([pair("y", Unit)]) := make_record(["y"], [])
+
+/// accept
+open use "lib/surface.disp"
+let raw_increment := {x} => succ(x)
+let checked_increment := {x} => (succ : Nat -> Nat)(x)
+test raw_increment == checked_increment = true
+test checked_increment(2) = 3
+
+/// reject wrong
+open use "lib/surface.disp"
+wrong : Nat := (t : Empty)
+
+/// accept
+open use "lib/surface.disp"
+M : PiModSig([("x", Unit)]) := make_record(["x"], [t])
+N : PiModSig([("x", Unit), ("flag", Bool)]) := make_record(["flag", "x"], [false, t])
+test field(N, "flag") = false
+
+/// reject wrong_field
+open use "lib/surface.disp"
+wrong_field : PiModSig([("x", Unit)]) := make_record(["x"], [false])
+
+/// reject missing_field
+open use "lib/surface.disp"
+missing_field : PiModSig([("x", Unit), ("y", Unit)]) := make_record(["x"], [t])
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let A := use "alias_tree.disp"
+let B := use "alias_function.disp"
+open B
+let local := A.x
+answer : Any := local
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let A := use "alias_tree.disp"
+let B := use "alias_function.disp"
+open B
+let x := A.x
+answer : Any := x
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let A := use "alias_tree.disp"
+let B := use "alias_function.disp"
+open B
+let x := A.x
+let y := x
+answer : Any := y
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let A := use "alias_tree.disp"
+let B := use "alias_function.disp"
+open B
+open A
+answer : Any := x
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let A := use "alias_tree.disp"
+let B := use "alias_function.disp"
+open B
+x : Any := A.x
+x : The(Any, A.x) := A.x
+let y := x
+answer : Any := y
+
+/// reject kernel verification failed: M
+open use "lib/surface.disp"
+M : PiModSig([("x", Unit), ("x", Empty)]) := make_record(["x"], [t])
+
+/// reject kernel verification failed: answer
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let A := use "alias_tree.disp"
+let B := use "alias_function.disp"
+open A
+open B
+answer : Any := x
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let A := use "alias_tree.disp"
+let B := use "alias_function.disp"
+open B
+let alias := (A.x : Any)
+answer : Any := alias
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let A := use "alias_tree.disp"
+let B := use "alias_function.disp"
+open B
+let alias := as(Any, A.x)
+answer : Any := alias
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let A := use "alias_tree.disp"
+let B := use "alias_function.disp"
+open B
+let R := { x := A.x }
+open R
+answer : Any := x
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let B := use "alias_function.disp"
+answer : Any := t
+test B.x(t) = t
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let B := use "alias_function.disp"
+test B.x(t) = t
+answer : Any := t
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let B := use "alias_function.disp"
+answer : Any := t
+export { y := B.x }
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let B := use "alias_function.disp"
+export { y := B.x }
+answer : Any := t
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let B := use "alias_function.disp"
+answer : Any := t
+test B.x(as(Unit, t)) = t
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let B := use "alias_function.disp"
+test B.x(as(Unit, t)) = t
+answer : Any := t
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let B := use "alias_function.disp"
+answer : Any := t
+export { y := B.x, z := as(Unit, t) }
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let B := use "alias_function.disp"
+export { y := B.x, z := as(Unit, t) }
+answer : Any := t
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let B := use "alias_function.disp"
+open B
+let fresh := {v} => v
+answer : Any := fresh
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_FULL), elab_settings)
+let B := use "alias_function.disp"
+open B
+let a := B.x
+answer : Any := a
+
+/// reject kernel verification failed: answer
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let B := use "alias_function.disp"
+let id := {a} => a
+let y := id(B.x)
+answer : Any := y
+
+/// accept
+open use "lib/surface.disp"
+let Z := { x := true }
+let R := Z
+let R := make_record(["x"], [false])
+test R.x = field(R, "x")
+test R.x = false
+
+/// accept
+open use "lib/surface.disp"
+let B := use "alias_function.disp"
+let R := B
+let R := make_record(["x"], [false])
+test R.x = field(R, "x")
+
+/// accept
+open use "lib/surface.disp"
+let R := { x := true }
+let inside := { let R := make_record(["x"], [false]); R.x }
+test inside = false
+test R.x = true
+
+/// reject Open: expected a record or bundle
+open use "lib/surface.disp"
+let B := use "alias_function.disp"
+let R := B
+let R := make_record(["x"], [false])
+open R
+
+/// accept
+open use "lib/surface.disp"
+let R := { x := true }
+let S := { R := make_record(["x"], [false]) }
+open S
+test R.x = field(R, "x")
+
+/// accept
+open use "lib/surface.disp"
+let x : Unit := t
+x : Nat := t
+x : Unit := t
+
+/// accept
+open use "lib/surface.disp"
+x : Nat := t
+let x : Unit := t
+x : Unit := t
+
+/// accept
+open use "lib/surface.disp"
+open use raw "lib/theories/tactics.disp"
+x : Nat := t
+let x : Unit := t by p_check(128)
+x : Unit := t
+
+/// reject duplicate exported field 'x'
+open use "lib/surface.disp"
+x : Nat := t
+x : Nat := t
+
+/// reject duplicate exported field 'x'
+open use "lib/surface.disp"
+x : Nat := t
+let x : Unit := t
+x : Nat := t
+
+/// reject duplicate exported field 'x'
+open use "lib/surface.disp"
+x : Nat := t
+let x := false
+x : Unit := t
+
+/// reject kernel verification failed: x
+open use "lib/surface.disp"
+let x : Empty := t
+
+/// reject kernel verification failed: x
+open use "lib/surface.disp"
+open use raw "lib/theories/tactics.disp"
+let x : Unit := t by pi_check(128)
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let B := use "alias_function.disp"
+open B
+let R := { x := {v} => v }
+open R
+answer : Any := x
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let B := use "alias_function.disp"
+open B
+let R := { x := true }
+open R
+answer : Any := x
+test answer = true
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let B := use "alias_function.disp"
+open B
+open use "alias_untyped.disp"
+answer : Any := x
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let B := use "alias_function.disp"
+open B
+open use raw "alias_untyped.disp"
+answer : Any := x
+
+/// reject kernel verification failed: answer
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let M := use "alias_export.disp"
+answer : Any := M.y
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_FULL), elab_settings)
+let M := use "alias_export.disp"
+answer : Any := M.y
+test answer(t) = t
+
+/// reject Open: expected a record or bundle
+open use "lib/surface.disp"
+let x := { item := true }
+open use "alias_untyped.disp"
+open x
+
+/// accept
+open use "lib/surface.disp"
+let R := { x := true }
+given R : Any := make_record(["x"], [false])
+test R.x = field(R, "x")
+
+/// accept
+open use "lib/surface.disp"
+let E := use raw "lib/enum.disp"
+let R := { x := true }
+open E.bundle([E.bundle_entry("R", make_record(["x"], [false]), t, [])])
+test R.x = field(R, "x")
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let B := use "alias_function.disp"
+let E := use raw "lib/enum.disp"
+open B
+open E.bundle([E.bundle_entry("x", {v} => v, t, [])])
+answer : Any := x
+
+/// reject kernel verification failed: answer
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let B := use "alias_function.disp"
+let R := { x := B.x }
+open R
+answer : Any := x
+
+/// accept
+open use "lib/surface.disp"
+let B := { x := false }
+open use "alias_export.disp"
+test B.x = field(B, "x")
+
+/// accept
+open use "lib/surface.disp"
+let B := use "alias_function.disp"
+let R := B
+let R := make_record(["x"], [{v} => v])
+let S := R
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+answer : Any := S.x
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let B := use "alias_function.disp"
+let y := {v} => v
+export { y := B.x }
+answer : Any := y
+
+/// reject duplicate exported field 'x'
+open use "lib/surface.disp"
+x : Unit := t
+let x := false
+x : The(Bool, false) := false
+local_x := x
+
+/// reject duplicate exported field 'x'
+open use "lib/surface.disp"
+x : Unit := t
+let R := { x := false }
+open R
+x : The(Bool, false) := false
+local_x := x
+
+/// reject kernel verification failed: answer
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let M := use "alias_shadow_let.disp"
+answer : Any := M.x
+
+/// reject kernel verification failed: answer
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let M := use "alias_shadow_open.disp"
+answer : Any := M.x
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let A := use "alias_shadow_let.disp"
+let B := use "alias_shadow_open.disp"
+a : Any := A.local_x
+b : Any := B.local_x
+test a(t) = b(t)
+
+/// reject kernel verification failed: answer
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let M := use "alias_shadow_typed.disp"
+answer : Any := M.x
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let M := use "alias_shadow_private.disp"
+answer : Any := M.x
+
+/// reject kernel verification failed: answer
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let M := use "alias_shadow_private.disp"
+answer : Any := M.local_x
+
+/// reject kernel verification failed: answer
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let M := use "alias_given.disp"
+answer : Any := M.x
+
+/// reject kernel verification failed: answer
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let A := use "alias_tree.disp"
+let B := use "alias_function.disp"
+let first := use "alias_given.disp" { M := A }
+let second := use "alias_given.disp" { M := B }
+answer : Any := second.x
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let B := use "alias_function.disp"
+let A := use "alias_tree.disp"
+let first := use "alias_given.disp" { M := B }
+let second := use "alias_given.disp" { M := A }
+answer : Any := second.x
+test first.x == answer = true
+
+/// reject kernel verification failed: M, answer
+open use "lib/surface.disp"
+let B := use "alias_function.disp"
+let M := use "fill_pure.disp" { M := B }
+
+/// reject kernel verification failed: M, answer
+open use "lib/surface.disp"
+let M := use "fill_pure.disp"
+
+/// accept
+open use "lib/surface.disp"
+let B := use "alias_tree.disp"
+let M := use "fill_pure.disp" { M := B }
+test M.answer(t) = t
+
+/// reject kernel verification failed: M, answer
+open use "lib/surface.disp"
+let B := use "alias_function.disp"
+let make_record := {_, _} => t
+let R := use "fill_pure.disp" { M := B }
+
+/// reject kernel verification failed: M, answer
+open use "lib/surface.disp"
+let B := use "alias_function.disp"
+let list_const := {_, _} => t
+let R := use "fill_pure.disp" { M := B }
+
+/// reject kernel verification failed: M, answer
+open use "lib/surface.disp"
+let B := use "alias_function.disp"
+let R := use "fill_pure.disp" { M := ({v} => v)(B) }
+
+/// reject kernel verification failed: M, answer
+open use "lib/surface.disp"
+let B := use "alias_function.disp"
+let R := use "fill_pure.disp" { M := (B : Any) }
+
+/// reject kernel verification failed: M, answer
+open use "lib/surface.disp"
+let B := use "alias_function.disp"
+let R := use "fill_pure.disp" { M := { x := B.x } }
+
+/// reject kernel verification failed: M, answer
+open use "lib/surface.disp"
+let B := use "alias_function.disp"
+given M : Any := B
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+answer : Any := M.x
+
+/// reject kernel verification failed: M, answer
+open use "lib/surface.disp"
+let B := use "alias_function.disp"
+given M : Any := { x := B.x }
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+answer : Any := M.x
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_BASE), elab_settings)
+let B := use "row_middle.disp"
+answer : Any := B.y
+test answer(t) = t
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_BASE), elab_settings)
+let B := use "row_middle_mixed.disp"
+answer : Any := B.y
+test answer(t) = t
+
+/// reject kernel verification failed: answer
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let B := use "row_middle_mixed.disp"
+answer : Any := B.y
+
+/// reject kernel verification failed: M, answer
+open use "lib/surface.disp"
+let B := use "alias_function.disp"
+let R := use "fill_pure.disp" { M := ({v} => v)({ x := B.x }) }
+
+/// reject kernel verification failed: M, answer
+open use "lib/surface.disp"
+let B := use "alias_function.disp"
+let R := use "fill_pure.disp" { M := ({ x := B.x } : Any) }
+
+/// reject kernel verification failed: M, answer
+open use "lib/surface.disp"
+let B := use "alias_function.disp"
+given M : Any := ({v} => v)({ x := B.x })
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+answer : Any := M.x
+
+/// reject kernel verification failed: answer
+open use "lib/surface.disp"
+let B := use "alias_function.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let R := ({v} => v)({ x := B.x })
+answer : Any := R.x
+
+/// accept
+open use "lib/surface.disp"
+let B := use "alias_tree.disp"
+let R := use "fill_pure.disp" { M := ({v} => v)({ x := B.x }) }
+test R.answer(t) = t
+
+/// reject kernel verification failed: answer
+open use "lib/surface.disp"
+let B := use "alias_function.disp"
+let elab_settings := [
+	pair("seed_eff_root", check_cert), pair("seed_row", ROW_PURE),
+	pair("seed_cert_gen", auto_cert_module_row)
+]
+answer : Any := B.x
+
+/// reject kernel verification failed: answer
+open use "lib/surface.disp"
+let B := use "alias_function.disp"
+let elab_settings := [
+	pair("seed_eff_root", check_cert), pair("seed_row", ROW_PURE),
+	pair("seed_cert_gen", auto_cert_module_row), pair("seed_mod_root", check_cert)
+]
+answer : Any := B.x
+
+/// reject kernel verification failed: answer
+open use "lib/surface.disp"
+let B := use "alias_function.disp"
+let Auto := use raw "lib/theories/auto.disp"
+let elab_settings := [
+	pair("seed_eff_root", check_cert), pair("seed_row", ROW_PURE),
+	pair("seed_cert_gen", auto_cert_module_row), pair("seed_import_gen", Auto.auto_cert_imports)
+]
+answer : Any := B.x
+
+/// accept
+open use "lib/surface.disp"
+let B := use "alias_tree.disp"
+let elab_settings := [
+	pair("seed_eff_root", check_cert), pair("seed_row", ROW_PURE),
+	pair("seed_cert_gen", auto_cert_module_row)
+]
+answer : Any := B.x
+test answer(t) = t
+
+/// accept
+open use "lib/surface.disp"
+let C := use "row_consumer.disp"
+let elab_settings := cons(pair("seed_row", ROW_BASE), elab_settings)
+answer : Any := C.w
+test answer(t) = t
+
+/// reject kernel verification failed: answer
+open use "lib/surface.disp"
+let B := use "row_siblings.disp"
+let elab_settings := cons(pair("seed_row", ROW_BASE), elab_settings)
+answer : Any := B.z

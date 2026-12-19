@@ -1,0 +1,53 @@
+// Each observer needs evidence that the inspected field is a Tree.
+raw open use raw "lib/surface.disp"
+raw open use raw "core/sym_machine.disp"
+raw open use raw "lib/theories/tactics.disp"
+raw let domain := Pair(Tree, Unit)
+raw let check := p_check(512)
+raw let split := {i} => Eff.with_k(p_step_hyp(i, v_conc(Tree), 512), (check, check, check))
+raw let field := {P, i, n} => Eff.with_k(p_step_hyp(i, v_conc(P), 512), (check, split(n), split(n)))
+raw let observer := {u, see, proof} => {
+	let sig := pair(v_conc(domain), v_fork(v_leaf, v_conc(Bool)))
+	let app := pi_app(v_conc(see), sig, v_fork(v_sym(u), v_leaf), 512)
+	let call := Eff.with_k(app, pair(p_check(512), p_check(512)))
+	let body := Eff.with_k(pi_check(512), call)
+	let intro := if (u == 0) { body } else { Eff.with_k(pi_check(512), body) }
+	Eff.with_k(p_cut(Fn(domain, Bool), see), pair(Eff.with_k(pi_check(512), proof), intro))
+}
+raw see := {p} => is_leaf(p.fst)
+raw see_label := {p} => is_leaf(p.fst.fst)
+raw see_pf := {u} => observer(u, see, field(domain, 0, 1))
+raw label_pf := observer(0, see_label, Eff.with_k(p_step_hyp(0, v_conc(domain), 512),
+	(check, check, field(Tree, 1, 3))))
+
+// The argument proof splits the package only after Pi.App selected the observer.
+raw let unsplit := {dom} => {
+	let arg := Eff.with_k(p_step_hyp(1, dom, 512), (check, check, check))
+	let sig := pair(v_conc(domain), v_fork(v_leaf, v_conc(Bool)))
+	let app := pi_app(v_conc(see), sig, v_sym(1), 512)
+	let body := Eff.with_k(pi_check(512), Eff.with_k(pi_check(512), Eff.with_k(app, pair(arg, p_check(512)))))
+	Eff.with_k(p_cut(Fn(domain, Bool), see), pair(Eff.with_k(pi_check(512), field(domain, 0, 1)), body))
+}
+raw unsplit_pf := unsplit(eval_mach(empty_env, 512, Mach.MRun(v_conc({X} => Pair(X, Unit)), v_sym(0), nil)).fst)
+raw concrete_pf := unsplit(v_conc(domain))
+
+// A constant type request drops the observer's entire argument.
+raw constant_univ := {_} => Type_0(Unit)
+raw constant_fn := {_} => Fn(Unit, Unit, {v} => v)
+raw let intro := {pf} => Eff.with_k(pi_check(4096), pf)
+raw let done := p_check(4096)
+raw let via_constant := {A, arg} => {
+	let T := Refine(Tree, A)
+	let sig := pair(v_conc(T), v_fork(v_leaf, v_conc(Bool)))
+	let premise := p_check2(4096, done, arg)
+	let app := Eff.with_k(pi_app(v_conc(is_leaf), sig, v_sym(1), 4096), pair(premise, done))
+	let step := Eff.with_k(p_step_hyp(0, v_conc(T), 4096), split(0))
+	Eff.with_k(p_cut(Fn(T, Bool), is_leaf), pair(intro(step), intro(intro(app))))
+}
+raw const_univ_pf := via_constant(constant_univ, u_check(4096))
+raw const_fn_pf := via_constant(constant_fn, intro(done))
+
+// Replay the same concrete decision proof at both concrete and abstract package types.
+raw let P := Pair(Nat, Unit)
+raw eq_literal_pf := auto_cert(6, 1024, Fn(Type_0, Fn(P, Bool)), {_, p} => p == pair(t, t)).fst
+raw eq_packages_pf := auto_cert(6, 1024, Fn(Type_0, Fn(P, Fn(P, Bool))), {_, p, q} => p == q).fst

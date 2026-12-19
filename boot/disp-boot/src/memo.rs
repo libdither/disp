@@ -36,7 +36,7 @@ const ROOT_BITS: u32 = 12;
 /// sat there. Key `(0, 0)` marks an empty slot (id 0 is the never-interned sentinel).
 pub(crate) struct Cache {
     slots: Vec<[u32; 3]>,
-    // Keep expensive outer applications (e.g. check_mod(dep)) through the
+    // Keep expensive outer applications (e.g. check_cert(dep)) through the
     // millions of nested writes between importers. This small second table
     // stores only computed facts and follows the same scope liveness rules.
     roots: Box<[[u32; 3]; 1 << ROOT_BITS]>,

@@ -1,7 +1,6 @@
 // Standard fallible result type (`Result(T, E)` with `Ok` / `Err`) and receiver-first methods.
 // `Result.map`, `Result.flatten`, `Result.ap`, `Result.sequence`, and `Result.traverse` are
 // derived automatically via `export Monad.derive2` (`lib/monad.disp`).
-// lint-allow-file(no-tree-type)
 open use "surface.disp"
 open use raw "guards.disp"
 open use "monad.disp"
@@ -18,10 +17,10 @@ Err : Implicit({T} => Implicit({E} => E -> Result(T, E))) := Result.Err
 let result_and_then : Implicit({T} => Implicit({U} => Implicit({E} => Result(T, E) -> (T -> Result(U, E)) -> Result(U, E)))) := {res, f} =>
 	if (res.fst == "Ok") { f(res.snd) } else { res }
 
-guard(fn2_equiv_guard(Result(Tree, Tree), Tree -> Result(Tree, Tree))) Result.and_then : Implicit({T} => Implicit({U} => Implicit({E} => Result(T, E) -> (T -> Result(U, E)) -> Result(U, E)))) := result_and_then
+guard(fn2_equiv_guard(Result(Any, Any), Any -> Result(Any, Any))) Result.and_then : Implicit({T} => Implicit({U} => Implicit({E} => Result(T, E) -> (T -> Result(U, E)) -> Result(U, E)))) := result_and_then
 export Monad.derive2("Result", {E, T} => Result(T, E), Ok, result_and_then)
 
-guard(fn2_equiv_guard(Result(Tree, Tree), Tree -> Tree)) Result.map_err : Implicit({T} => Implicit({E} => Implicit({F} => Result(T, E) -> (E -> F) -> Result(T, F)))) := {res, f} =>
+guard(fn2_equiv_guard(Result(Any, Any), Any -> Any)) Result.map_err : Implicit({T} => Implicit({E} => Implicit({F} => Result(T, E) -> (E -> F) -> Result(T, F)))) := {res, f} =>
 	if (res.fst == "Ok") { res } else { Err(f(res.snd)) }
 
 Result.or : Implicit({T} => Implicit({E} => Implicit({F} => Result(T, E) -> Result(T, F) -> Result(T, F)))) := {res, alt} =>

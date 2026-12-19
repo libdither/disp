@@ -198,3 +198,29 @@ test FastOptMonad.map(Some(5), succ) = Some(6)
 test FastOptMonad.traverse([1, 2, 3], {n} => n.checked_sub(1)) = Some([0, 1, 2])
 test FastOptMonad.ap(Some(succ), Some(5)) = Some(6)
 test FastOptMonad.sequence([Some(1), Some(2)]) = Some([1, 2])
+
+// Cache operations use checked specializations on lists of key/value pairs.
+open use "lru.disp"
+let recent := Lru.put(Lru.put(Lru.put(Lru.empty(2), "a", 1), "b", 2), "a", 3)
+test Lru.size(recent) = 2
+test Lru.keys(recent) = ["a", "b"]
+test Lru.peek(recent, "a") = Some(3)
+
+// Foldable supplies the initial value before the combining function.
+let ConstantFold := use "traits/foldable.disp" {
+	F := {_} => Unit,
+	rfold := {_, init, _} => init
+}
+test ConstantFold.len(t) = 0
+test ConstantFold.is_empty(t) = true
+let IdentityFold := use "traits/foldable.disp" {
+	F := {A} => A,
+	rfold := {x, init, f} => f(x, init)
+}
+test IdentityFold.len(t) = 1
+test IdentityFold.to_list(2) = [2]
+let custom_fold := fix({go, xs, init, f} =>
+	if (xs.is_nil) { init } else { f(xs.head, go(xs.tail, init, f)) })
+let RecursiveFold := use "traits/foldable.disp" { F := List, rfold := custom_fold }
+test RecursiveFold.len([1, 2, 3]) = 3
+test RecursiveFold.to_list([1, 2, 3]) = [1, 2, 3]

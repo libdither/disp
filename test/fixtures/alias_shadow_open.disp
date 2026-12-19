@@ -1,0 +1,4 @@
+open use "lib/surface.disp"
+x : Fn(Unit, Unit) := {v} => v
+open use "alias_untyped.disp"
+local_x := x

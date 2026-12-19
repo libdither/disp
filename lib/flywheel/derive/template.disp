@@ -1,6 +1,6 @@
 // Proof templates are data. A slot indexes the new module's declarations.
 // A reference to an old value is replaced even when the program changed.
-// Only check_module_eff on the new module can authorize a substitution.
+// Only check_cert on the new module can authorize a substitution.
 raw open use raw "../../prelude.disp"
 raw open use raw "../../surface_core.disp"
 raw open use raw "../../list.disp"
@@ -12,12 +12,14 @@ raw open use raw "../../theories/auto.disp"
 raw open use raw "../policy.disp"
 
 raw let constants := [eff_op_k(ProofOp.Pure_Check(0)), v_conc(Any), v_conc(Tree),
-	v_conc(Pi_h), v_conc(Eq_h), Pi_h, Eq_h, b_as_apply, fix, tree_eq]
+	v_conc(Pi), v_conc(Eq), Pi, Eq, fix, tree_eq]
 
 raw let slots := {entries} =>
 	constants ++ concat(map(entries, {e} => {
 		let (ty, v) := e.snd
-		[v, ty, ty.snd.snd.snd]
+		if let Stem((A, F)) = inspect_family(Ctx.new(empty_env, 0), 0, v_conc(ty)) {
+			[v, ty, v_conc_val(A), v_conc_val(F)]
+		} else { [v, ty] }
 	}))
 
 raw let rec index := {items, tree, n} =>
@@ -68,9 +70,10 @@ raw let rec screen := {values, env, entries, codes} =>
 	else {
 		let (ty, v) := entries.head.snd
 		let pf := interpret(values, codes.head, [])
-		let ok := is_stem(pf) && check_module_go(H_FULL, [entries.head], env, [pf.fst])
+		let goal := goal_call(v_conc(ty), v_conc(v))
+		let ok := is_stem(pf) && eff_engine(H_FULL, pf.fst, Req.new(Ctx.new(env, 0), goal, pf.fst))
 		let keep := if (ok) { codes.head } else { [] }
-		[keep, ...screen(values, Ty.assume_verified(env, ty, v), entries.tail, codes.tail)]
+		[keep, ...screen(values, Ty.assume_closed(env, ty, v), entries.tail, codes.tail)]
 	}
 
 raw let rec fill := {values, env, entries, codes} =>
@@ -80,7 +83,7 @@ raw let rec fill := {values, env, entries, codes} =>
 		let pf := if (codes.head.is_nil) { auto_cert_env(ROW_FULL, 5, 4096, env, ty, v) }
 			else { interpret(values, codes.head, []) }
 		if (not(is_stem(pf))) { t }
-		else if let Stem(rest) = fill(values, Ty.assume_verified(env, ty, v), entries.tail, codes.tail) {
+		else if let Stem(rest) = fill(values, Ty.assume_closed(env, ty, v), entries.tail, codes.tail) {
 			t([pf.fst, ...rest])
 		} else { t }
 	}

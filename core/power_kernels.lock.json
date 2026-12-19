@@ -2,32 +2,24 @@
   "schemaVersion": 2,
   "source": "core/power_kernels.disp",
   "rootDef": "check_power",
-  "rootSha256": "5aedea878dc0a683343f790596fd536e25eada934a91e1c9fafe160d38e71142",
+  "rootSha256": "46247104fb58030f19837b69e3c4be26d4106845c15164f68b3fa0772d8517b0",
   "handlers": {
-    "h_super": "8443158270f90ec2915533e933741d5f4b636aa8610a3c8f38ca63ce66bf27ea",
-    "h_mahlo": "d5bf8565a67116b04fbdcab106e60af3044a7a1ad5734a0153859646b2cfa962",
-    "h_pi3": "3d525971134103301251cc95321bf8aceadab328fbf7b6a584844e2de13e739c",
-    "h_impred": "5a243c0efd23d4566cc7f15dda290f66221e9cb153782f718a572957488ce560",
-    "h_classical": "729977e93fd4fcb19b6bc645e63902cef21a0ac5d375c82d1dd9e43f92c4091d",
-    "h_tg": "ba5d8641e056f46afc7d1240d9654e9cc34c59e4fe29d7c24be03713be4e7470",
-    "h_lc_mahlo": "7a93595958c06423531e4af5f2ea5471afee3960081946afa4c6e814413feb04",
-    "h_meas": "22ba2cc356691dddd9a19dbe77ad5c5a50e68883154254599c440f269adf17bb",
-    "h_woodin": "5abd1526e9c173f8b91cb940d3c96e46b5cb6569be0a8fa43dd3846c8911ab69",
-    "h_vopenka": "b0a1a184cf8fdf8aa31892bd28607c17538510ee3400c72fb776ae13e3a1f9d7"
+    "dispatch_tier": "f170ec27f00d825a96a192288bd04af8058266613f0230fb72b2bbdf463fe2f0"
   },
   "stacks": {
     "H_SUPER": {
-      "sha256": "ebd069dab4494785e4016765eb6cc1b53a588debeedb913dacf5647321971deb",
-      "handler": "h_super",
+      "sha256": "b886a987941f33aea68b03072d5b3413c99ecacae767a60a691d05c8a0502aa4",
+      "handler": "dispatch_tier",
       "rankLabel": "SUPER-UNIVERSE",
       "strength": "MLS (> Γ₀)",
+      "strengthScope": "Throughout this table, strength names a reference theory from the cited literature. ExtSpec.lean and ExtSpec.v specify strict separation of accepted judgments and soundness, unconditional or relative to the listed model records. Equivalence in consistency strength remains open.",
       "tier": "unconditional",
       "citation": "Palmgren 1998, On Universes in Type Theory",
       "summary": "Predicative super-universe closed under dependent Pi/Sigma/W, SubUniv(A, B), and polymorphism over SuperUniv."
     },
     "H_MAHLO": {
-      "sha256": "56bfbe3b9968e08b26bd7ae617ab9939c87294564b63ddf5402990e50cb198a3",
-      "handler": "h_mahlo",
+      "sha256": "9170f5e88b1c8ec84198f80bfa32d5dd3e7a23694f8786f38e787bbaf95c80a2",
+      "handler": "dispatch_tier",
       "rankLabel": "PREDICATIVE MAHLO",
       "strength": "KPM",
       "tier": "unconditional",
@@ -35,26 +27,26 @@
       "summary": "Predicative Mahlo universe reflecting universe operators F : Mahlo → Mahlo with fuel-bounded SubMahlo(F)."
     },
     "H_PI3": {
-      "sha256": "9dc2d041ca71c5392ca652e02177937304319e11e056acb551894e7712820ac8",
-      "handler": "h_pi3",
+      "sha256": "d37aaf24d2cdb1586b5b498f9ba7293f445a8936ddcc4785234d3d43496b60be",
+      "handler": "dispatch_tier",
       "rankLabel": "Π₃-REFLECTING",
       "strength": "KP + Π₃-Ref",
       "tier": "unconditional",
       "citation": "Rathjen 1994/2005, Proof Theory of Reflection & Weakly Compact Universes",
-      "summary": "Constructive Π₃-reflecting predicative universe strictly above KPM."
+      "summary": "Constructive Π₃-reflecting predicative universe with a separating judgment over the Mahlo tier."
     },
     "H_IMPRED": {
-      "sha256": "b042f1d98f4a6bafcf402c872fe2b129ba362edc9822f5c21a914fc22ae4c1f3",
-      "handler": "h_impred",
+      "sha256": "4040d78e3a3d83a251df425f282d7e3959abe532e7bbb5b4bcd5185f77c77b33",
+      "handler": "dispatch_tier",
       "rankLabel": "IMPREDICATIVE PROP",
       "strength": "Z₂ / System Fω",
       "tier": "unconditional",
       "citation": "Girard 1972; Coquand-Huet 1988, Calculus of Constructions",
-      "summary": "Impredicative IProp with real dependent Pi formation and polymorphism over IProp; verified unconditionally in Lean/Rocq Prop."
+      "summary": "Unconditional closure of IPropSem under dependent Pi. For a domain of IProp, the pi rule checks the family on SmallType codes. It does not quantify over all IPropSem codes."
     },
     "H_CLASSICAL": {
-      "sha256": "d80f991a369f46dde0782ba7fb45513d359e81f929ce0fa088deff914ff3870b",
-      "handler": "h_classical",
+      "sha256": "2cdc5c1ee7768e54e024d2c08e7d7e3198e4787b47898ce657812ffe5f00cfd3",
+      "handler": "dispatch_tier",
       "rankLabel": "CLASSICAL ω-UNIV",
       "strength": "ZFC + {Iₙ}ₙ<ω",
       "tier": "relative",
@@ -62,11 +54,11 @@
       "axiomLabel": "κ_ω (inaccessible above ω inaccessibles)",
       "modelInterface": "OmegaInaccModel",
       "citation": "Werner 1997; Carneiro 2019, The Type Theory of Lean",
-      "summary": "Erased classical DNE + ω set-universes; matches Lean 4 / Rocq 9 + Classical Gödel ceiling."
+      "summary": "Relative soundness assumes an OmegaInaccModel supplying excluded middle, set-universe closure, cumulativity and non-self-membership. The proofs do not construct this model or establish an exact consistency strength."
     },
     "H_TG": {
-      "sha256": "45bcf7a1687092f87450b0774bacb9ac8434f3c5ad017faf97cb0d9f7be620f4",
-      "handler": "h_tg",
+      "sha256": "b31718ddcff5b383026bbbad894a2f76c3d75ff87b8f75de4e2b17228930485a",
+      "handler": "dispatch_tier",
       "rankLabel": "TARSKI-GROTHENDIECK",
       "strength": "ZFC + Unbounded Inaccessibles (TG)",
       "tier": "relative",
@@ -74,11 +66,11 @@
       "axiomLabel": "TG (unbounded inaccessible cardinals)",
       "modelInterface": "TGModel",
       "citation": "Tarski 1938; Grothendieck SGA 4; Petrowitsch 2026 (arXiv:2612.10708)",
-      "summary": "Grothendieck universe operator GrothUniv(X) yielding arbitrarily long inaccessible towers."
+      "summary": "Relative soundness assumes a TGModel supplying the Grothendieck universe operator GrothUniv(X) and its closure laws."
     },
     "H_LC_MAHLO": {
-      "sha256": "9a3cd232a7929448db0a4129b8e751c220cab088ce3161f865d3c05d69588946",
-      "handler": "h_lc_mahlo",
+      "sha256": "9904b6dd65ec972e8085d13a9f54296c6e2918953494542a9850465de4c2fbf4",
+      "handler": "dispatch_tier",
       "rankLabel": "CLASSICAL MAHLO",
       "strength": "ZFC + Mahlo",
       "tier": "relative",
@@ -89,8 +81,8 @@
       "summary": "Classical Mahlo universe closed under GrothUniv(X) for every member X."
     },
     "H_MEAS": {
-      "sha256": "a47122b6c98d708e9a098a5d55300e613a34427d9159277f33f534f6fce7a8ba",
-      "handler": "h_meas",
+      "sha256": "b54ff11545a046538da98c650ab5eeceb748be1d314a93c887e1719ccab85165",
+      "handler": "dispatch_tier",
       "rankLabel": "MEASURABLE",
       "strength": "ZFC + Measurable",
       "tier": "relative",
@@ -101,8 +93,8 @@
       "summary": "Measurable universe above BigMahlo closed under GrothUniv(X)."
     },
     "H_WOODIN": {
-      "sha256": "9e465280ea5d6d51c45594f1c3ce89386faa9a043ea3629510fb1ff7948dc5e6",
-      "handler": "h_woodin",
+      "sha256": "e9c5bcdc13a950b78a6058dc335a3dc4a686d878af26e01b10335720d8895231",
+      "handler": "dispatch_tier",
       "rankLabel": "WOODIN",
       "strength": "ZFC + Woodin",
       "tier": "relative",
@@ -113,8 +105,8 @@
       "summary": "Woodin universe above MeasUniv closed under GrothUniv(X)."
     },
     "H_VOPENKA": {
-      "sha256": "551430e7534e595147e12efebf05d64f2b2bf7625a3c5b816f451bd3ec7faebd",
-      "handler": "h_vopenka",
+      "sha256": "b893089087647f8155be16f0fee4a9f505fe165d5277e777520b7405e1f2bfbe",
+      "handler": "dispatch_tier",
       "rankLabel": "VOPĚNKA'S PRINCIPLE",
       "strength": "ZFC + VP",
       "tier": "relative",
@@ -125,6 +117,6 @@
       "summary": "Vopěnka universe above WoodinUniv closed under GrothUniv(X)."
     }
   },
-  "sharedDagBindings": 927,
-  "exportedDefs": 119
+  "sharedDagBindings": 730,
+  "exportedDefs": 44
 }

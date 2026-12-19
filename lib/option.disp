@@ -1,7 +1,6 @@
 // Standard optional value type (`Option(A)` with `Some` / `None`) and receiver-first methods.
 // `Option.map`, `Option.flatten`, `Option.ap`, `Option.sequence`, and `Option.traverse` are
 // derived automatically via `export Monad.derive` (`lib/monad.disp`).
-// lint-allow-file(no-tree-type)
 open use "surface.disp"
 open use raw "guards.disp"
 open use "monad.disp"
@@ -20,7 +19,7 @@ raw None : Implicit({A} => Option(A)) := Option.None
 let opt_and_then : Implicit({A} => Implicit({B} => Option(A) -> (A -> Option(B)) -> Option(B))) := {opt, f} =>
 	if (opt.fst == "Some") { f(opt.snd) } else { None }
 
-guard(fn2_equiv_guard(Option(Tree), Tree -> Option(Tree))) Option.and_then : Implicit({A} => Implicit({B} => Option(A) -> (A -> Option(B)) -> Option(B))) := opt_and_then
+guard(fn2_equiv_guard(Option(Any), Any -> Option(Any))) Option.and_then : Implicit({A} => Implicit({B} => Option(A) -> (A -> Option(B)) -> Option(B))) := opt_and_then
 export Monad.derive("Option", Option, Some, opt_and_then)
 
 Option.filter : Implicit({A} => Option(A) -> (A -> Bool) -> Option(A)) := {opt, pred} =>

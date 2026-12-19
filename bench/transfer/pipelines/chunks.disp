@@ -1,6 +1,9 @@
 open use "../../../lib/surface.disp"
 open use "../../../lib/list.disp"
 
+let append_trees : List(Tree) -> List(Tree) -> List(Tree) := append
+concat : List(List(Tree)) -> List(Tree) := concat
+
 left_batches : List(Pair(List(Tree), Tree)) -> (Pair(List(Tree), Tree) -> List(Tree)) -> List(List(Tree)) := map
 left_body : Pair(List(Tree), Tree) -> List(Tree) := {item} => item.fst
 

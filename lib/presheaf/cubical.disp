@@ -61,16 +61,19 @@ impl Cube {
 			Join(a, b) => Formula.Join(Formula.Join(a, b), s)
 		}
 
-	/// Substitute interval variables in a De Morgan formula along `env : Nat -> Formula`
-	rec subst_f : Formula -> (Nat -> Formula) -> Formula := {r, env} =>
+	// Keep the substitution fixed while recursing on the formula.
+	let rec subst_with : (Nat -> Formula) -> Formula -> Formula := {env, r} =>
 		match r {
 			I0 => Formula.I0,
 			I1 => Formula.I1,
 			Var(k) => env(k),
-			Rev(a) => Cube.rev_f(Cube.subst_f(a, env)),
-			Meet(a, b) => Formula.Meet(Cube.subst_f(a, env), Cube.subst_f(b, env)),
-			Join(a, b) => Formula.Join(Cube.subst_f(a, env), Cube.subst_f(b, env))
+			Rev(a) => Cube.rev_f(subst_with(env, a)),
+			Meet(a, b) => Formula.Meet(subst_with(env, a), subst_with(env, b)),
+			Join(a, b) => Formula.Join(subst_with(env, a), subst_with(env, b))
 		}
+
+	/// Substitute interval variables in a De Morgan formula along `env : Nat -> Formula`
+	subst_f : Formula -> (Nat -> Formula) -> Formula := {r, env} => subst_with(env, r)
 
 	/// Evaluate any De Morgan formula at a cube corner `b_env : Nat -> Bool`
 	rec eval_f : Formula -> (Nat -> Bool) -> Bool := {r, b_env} =>

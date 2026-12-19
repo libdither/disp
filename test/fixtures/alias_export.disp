@@ -1,0 +1,3 @@
+open use "lib/surface.disp"
+let B := use "alias_function.disp"
+export { y := B.x }

@@ -3,7 +3,7 @@
 // ============================================================================
 // Tests real `eff_engine`-wired extension handlers (`check_eff(H_TIER, ...)`)
 // with dependent `Pi`/`Sigma`/`W` closure, real System F / `SuperUniv`
-// polymorphism (`SUB_PI_INTRO` + `SUB_ABS_VAR`), fuel-bounded `SubMahlo`
+// polymorphism (`Rule.PiIntro.fst` + `Rule.AbsVar.fst`), fuel-bounded `SubMahlo`
 // reflection, core `H_FULL` interop, 10-tier separation, and anti-cheat checks.
 
 open use raw "primitives.disp"
@@ -25,19 +25,32 @@ chk_meas      := {T, v, pf} => check_eff(H_MEAS, T, v, pf)
 chk_woodin    := {T, v, pf} => check_eff(H_WOODIN, T, v, pf)
 chk_vopenka   := {T, v, pf} => check_eff(H_VOPENKA, T, v, pf)
 
+let initial := Ctx.new(empty_env, 0)
+let rank := {U} => ext_rank(ext_decode(initial, v_conc(U)))
+test rank(Type_2) = t(0)
+test rank(SuperUniv) = t(1)
+test rank(SetUniv(3)) = t(5)
+test rank(GrothUniv(Nat)) = t(6)
+test rank(VopenkaUniv) = t(10)
+test rank(SubUniv(Nat, Bool)) = t
+test rank(SubMahlo(Nat)) = t
+test rank(ext_ty(0, t)) = t
+test rank(ext_ty(ExtType.SetUniv.fst, false)) = t
+test rank(ext_ty(ExtType.Woodin.fst, false)) = t
+
 // ---- 1. Disjointness from Core Predicates & Finite Universes (Blocks Girard's Paradox) ----
-test Ty.is_pred(v_conc(SuperUniv))         = false
-test Ty.is_pred(v_conc(Mahlo))             = false
-test Ty.is_pred(v_conc(Pi3Univ))           = false
-test Ty.is_pred(v_conc(IProp))             = false
-test Ty.is_pred(v_conc(SetUniv(0)))        = false
-test Ty.is_pred(v_conc(GrothUniv(Type_0))) = false
-test Ty.is_pred(v_conc(BigMahlo))          = false
-test Ty.is_pred(v_conc(MeasUniv))          = false
-test Ty.is_pred(v_conc(WoodinUniv))        = false
-test Ty.is_pred(v_conc(VopenkaUniv))       = false
-test is_core_univ_v(empty_env, v_conc(SuperUniv)) = false
-test is_core_univ_v(empty_env, v_conc(Type_0))    = true
+test decides(initial, v_conc(SuperUniv), 128) = false
+test decides(initial, v_conc(Mahlo), 128) = false
+test decides(initial, v_conc(Pi3Univ), 128) = false
+test decides(initial, v_conc(IProp), 128) = false
+test decides(initial, v_conc(SetUniv(0)), 128) = false
+test decides(initial, v_conc(GrothUniv(Type_0)), 128) = false
+test decides(initial, v_conc(BigMahlo), 128) = false
+test decides(initial, v_conc(MeasUniv), 128) = false
+test decides(initial, v_conc(WoodinUniv), 128) = false
+test decides(initial, v_conc(VopenkaUniv), 128) = false
+test rank(SuperUniv) == t(0) = false
+test rank(Type_0) == t(0) = true
 
 // H_FULL rejects placing any extension universe in Type_0!
 test check_eff(H_FULL, Type_0, SuperUniv, ProofOp.Univ_Check(32)) = false
@@ -53,29 +66,37 @@ test chk_tg(Nat, 3, pf_core_nat)      = true
 test chk_vopenka(Nat, 3, pf_core_nat) = true
 
 // Interleaving extension Pi-intro with core H_FULL `PiOp.Check` + `PureOp.Check`!
-pf_super_to_succ := ext_pf1(OP_SUPER, SUB_PI_INTRO, 64,
+pf_super_to_succ := ext_pf1(Tier.Super.fst, Rule.PiIntro.fst, 1024,
 	ProofOp.Pi_Check(64).with_k(ProofOp.Pure_Check(128)))
 test chk_super(Fn(SuperUniv, Fn(Nat, Nat)), {_X, n} => succ(n), pf_super_to_succ) = true
 
 // ---- 3. Tier 1: H_SUPER (Palmgren's Super-Universe + Real Polymorphism & Dependent Closure) ----
-pf_type0_in_super   := ext_pf0(OP_SUPER, SUB_UNIV_INTRO, 32)
-pf_subuniv_in_super := ext_pf2(OP_SUPER, SUB_SUBUNIV, 32,
-	ext_pf0(OP_SUPER, SUB_PRED, 32), ext_pf0(OP_SUPER, SUB_UNIV_INTRO, 32))
-pf_seed_in_sub      := ext_pf0(OP_SUPER, SUB_SEED, 32)
+pf_type0_in_super   := ext_pf0(Tier.Super.fst, Rule.UnivIntro.fst, 32)
+pf_subuniv_in_super := ext_pf2(Tier.Super.fst, Rule.SubUniv.fst, 32,
+	ext_pf0(Tier.Super.fst, Rule.Pred.fst, 32), ext_pf0(Tier.Super.fst, Rule.UnivIntro.fst, 32))
+pf_seed_in_sub      := ext_pf0(Tier.Super.fst, Rule.Seed.fst, 32)
 
 // Real polymorphic identity over `SuperUniv`: `{X : SuperUniv, x : X} => x`
-pf_super_id := ext_pf1(OP_SUPER, SUB_PI_INTRO, 64,
-	ext_pf1(OP_SUPER, SUB_PI_INTRO, 64,
-		ext_pf0(OP_SUPER, SUB_ABS_VAR, 64)))
+pf_super_id := ext_pf1(Tier.Super.fst, Rule.PiIntro.fst, 1024,
+	ext_pf1(Tier.Super.fst, Rule.PiIntro.fst, 1024,
+		ext_pf0(Tier.Super.fst, Rule.AbsVar.fst, 64)))
 
 // Real dependent Sigma inside `SuperUniv`: `Sigma(Bool, {b} => if (b) { Type_0 } else { Type_1 })`
-pf_dep_sigma_super := ext_pf2(OP_SUPER, SUB_PAIR, 64,
-	ext_pf0(OP_SUPER, SUB_PRED, 32),
-	ext_pf0(OP_SUPER, SUB_UNIV_INTRO, 64))
+pf_dep_sigma_super := ext_pf2(Tier.Super.fst, Rule.Pair.fst, 64,
+	ext_pf0(Tier.Super.fst, Rule.Pred.fst, 32),
+	ext_pf0(Tier.Super.fst, Rule.UnivIntro.fst, 64))
 // And dependent Pi over `SuperUniv`: `Pi(Nat, {n} => Eq(n, n)) : SuperUniv`
-pf_dep_pi_super := ext_pf2(OP_SUPER, SUB_FN, 64,
-	ext_pf0(OP_SUPER, SUB_PRED, 32),
-	ext_pf0(OP_SUPER, SUB_EQ, 64))
+pf_dep_pi_super := ext_pf2(Tier.Super.fst, Rule.Fn.fst, 64,
+	ext_pf0(Tier.Super.fst, Rule.Pred.fst, 32),
+	ext_pf0(Tier.Super.fst, Rule.Eq.fst, 64))
+
+// The core split must return to the extension handler in each branch.
+branch_types := Pi(Bool, {b} => if (b) { Type_0 } else { Type_1 })
+branch_univ := ext_pf0(Tier.Super.fst, Rule.UnivIntro.fst, 128)
+pf_branch_types := ext_pf2(Tier.Super.fst, Rule.Fn.fst, 64,
+	ext_pf0(Tier.Super.fst, Rule.Pred.fst, 32),
+	ProofOp.Pure_StepHyp(0, v_conc(Bool), 128).with_k((branch_univ, branch_univ, branch_univ)))
+test chk_super(SuperUniv, branch_types, pf_branch_types) = true
 
 test check_eff(H_FULL, SuperUniv, Type_0, pf_type0_in_super) = false
 test chk_super(SuperUniv, Type_0, pf_type0_in_super)              = true
@@ -85,13 +106,32 @@ test chk_super(SubUniv(Nat, Bool), Nat, pf_seed_in_sub)           = true
 test chk_super(SubUniv(Nat, Bool), Bool, pf_seed_in_sub)          = true
 test chk_super(Pi(SuperUniv, {X} => Fn(X, X)), {_X, x} => x, pf_super_id) = true
 test chk_super(SuperUniv, Pi(Nat, {n} => Eq(n, n)), pf_dep_pi_super)      = true
+
+// StepGoal can evaluate the operands, but must preserve the type at the call.
+// Six steps into this wrapper would expose a different, canonical head.
+let wrapped_super := {x} => ({v, f} => f(v))(x, SuperUniv)
+let stepped_super := ProofOp.Pure_StepGoal(6).with_k(pf_type0_in_super)
+test wrapped_super == SuperUniv = false
+test chk_super(SuperUniv, Type_0, stepped_super) = true
+test chk_super(wrapped_super, Type_0, stepped_super) = false
+
 // Anti-cheat: no SuperUniv : SuperUniv
 test chk_super(SuperUniv, SuperUniv, pf_type0_in_super)           = false
-test chk_super(SuperUniv, SuperUniv, ext_pf0(OP_SUPER, SUB_PRED, 32)) = false
+test chk_super(SuperUniv, SuperUniv, ext_pf0(Tier.Super.fst, Rule.Pred.fst, 32)) = false
+
+// Predicate formation must replay a core proof, even on the strongest stack.
+let rogue := {_} => Type_1(Nat)
+let curry := fix({self, x} => Fn(self, Empty)(x))
+let pred_proof := ext_pf0(Tier.Super.fst, Rule.Pred.fst, 128)
+test chk_super(SuperUniv, rogue, pred_proof) = false
+test chk_vopenka(SuperUniv, curry, pred_proof) = false
+test chk_impred(IProp, rogue, ext_pf0(Tier.Impred.fst, Rule.Pred.fst, 128)) = false
+test chk_impred(IProp, curry, ext_pf0(Tier.Impred.fst, Rule.Pred.fst, 128)) = false
+test chk_super(SuperUniv, rogue, ext_pf1(Tier.Super.fst, Rule.Pred.fst, 128, ProofOp.Univ_Check(128))) = false
 
 // ---- 4. Tier 2: H_MAHLO (Setzer's Predicative Mahlo Universe, KPM) ----
-pf_super_in_mahlo := ext_pf0(OP_MAHLO, SUB_LOWER_UNIV, 32)
-pf_subm_refl      := ext_op_close_pf(64, Type_0, ext_pf0(OP_MAHLO, SUB_LOWER_UNIV, 32))
+pf_super_in_mahlo := ext_pf0(Tier.Mahlo.fst, Rule.LowerUniv.fst, 32)
+pf_subm_refl      := ext_op_close_pf(64, Type_0, ext_pf0(Tier.Mahlo.fst, Rule.LowerUniv.fst, 32))
 F_pair := {X} => Pair(X, X)
 
 test chk_super(Mahlo, SuperUniv, pf_super_in_mahlo)                   = false
@@ -102,7 +142,7 @@ test chk_mahlo(Mahlo, Mahlo, pf_super_in_mahlo)                       = false
 test chk_mahlo(SuperUniv, Mahlo, pf_type0_in_super)                   = false
 
 // ---- 5. Tier 3: H_PI3 (Rathjen's Pi_3-Reflecting Universe) ----
-pf_mahlo_in_pi3 := ext_pf0(OP_PI3, SUB_LOWER_UNIV, 32)
+pf_mahlo_in_pi3 := ext_pf0(Tier.Pi3.fst, Rule.LowerUniv.fst, 32)
 test chk_mahlo(Pi3Univ, Mahlo, pf_mahlo_in_pi3) = false
 test chk_pi3(Pi3Univ, Mahlo, pf_mahlo_in_pi3)   = true
 // Anti-cheat: no Pi3Univ : Pi3Univ
@@ -113,21 +153,21 @@ PolyIdTy   := Pi(IProp, {P} => Fn(P, P))
 ChurchBool := Pi(IProp, {P} => Fn(P, Fn(P, P)))
 ChurchFalse := Pi(IProp, {P} => P)
 
-pf_forall_ip := ext_pf1(OP_IMPRED, SUB_FORALL_IP, 64, ext_pf0(OP_IMPRED, SUB_PRED, 32))
-pf_poly_id_ty := ext_pf1(OP_IMPRED, SUB_FORALL_IP, 64,
-	ext_pf1(OP_IMPRED, SUB_FORALL_IP, 64,
-		ext_pf0(OP_IMPRED, SUB_VAR, 64)))
-pf_church_bool_ty := ext_pf1(OP_IMPRED, SUB_FORALL_IP, 64,
-	ext_pf1(OP_IMPRED, SUB_FORALL_IP, 64,
-		ext_pf1(OP_IMPRED, SUB_FORALL_IP, 64,
-			ext_pf0(OP_IMPRED, SUB_VAR, 64))))
-pf_poly_id_val := ext_pf1(OP_IMPRED, SUB_PI_INTRO, 64,
-	ext_pf1(OP_IMPRED, SUB_PI_INTRO, 64,
-		ext_pf0(OP_IMPRED, SUB_ABS_VAR, 64)))
-pf_church_bool_val := ext_pf1(OP_IMPRED, SUB_PI_INTRO, 64,
-	ext_pf1(OP_IMPRED, SUB_PI_INTRO, 64,
-		ext_pf1(OP_IMPRED, SUB_PI_INTRO, 64,
-			ext_pf0(OP_IMPRED, SUB_ABS_VAR, 64))))
+pf_forall_ip := ext_pf1(Tier.Impred.fst, Rule.ForallIP.fst, 1024, ext_pf0(Tier.Impred.fst, Rule.Pred.fst, 32))
+pf_poly_id_ty := ext_pf1(Tier.Impred.fst, Rule.ForallIP.fst, 1024,
+	ext_pf1(Tier.Impred.fst, Rule.ForallIP.fst, 1024,
+		ext_pf0(Tier.Impred.fst, Rule.Var.fst, 64)))
+pf_church_bool_ty := ext_pf1(Tier.Impred.fst, Rule.ForallIP.fst, 1024,
+	ext_pf1(Tier.Impred.fst, Rule.ForallIP.fst, 1024,
+		ext_pf1(Tier.Impred.fst, Rule.ForallIP.fst, 1024,
+			ext_pf0(Tier.Impred.fst, Rule.Var.fst, 64))))
+pf_poly_id_val := ext_pf1(Tier.Impred.fst, Rule.PiIntro.fst, 1024,
+	ext_pf1(Tier.Impred.fst, Rule.PiIntro.fst, 1024,
+		ext_pf0(Tier.Impred.fst, Rule.AbsVar.fst, 64)))
+pf_church_bool_val := ext_pf1(Tier.Impred.fst, Rule.PiIntro.fst, 1024,
+	ext_pf1(Tier.Impred.fst, Rule.PiIntro.fst, 1024,
+		ext_pf1(Tier.Impred.fst, Rule.PiIntro.fst, 1024,
+			ext_pf0(Tier.Impred.fst, Rule.AbsVar.fst, 64))))
 
 test chk_pi3(IProp, Fn(IProp, Unit), pf_forall_ip)           = false
 test chk_impred(IProp, Fn(IProp, Unit), pf_forall_ip)        = true
@@ -138,13 +178,13 @@ test chk_impred(PolyIdTy, {_P, x} => x, pf_poly_id_val)      = true
 test chk_impred(ChurchBool, {_P, x, _y} => x, pf_church_bool_val) = true
 test chk_impred(ChurchBool, {_P, _x, y} => y, pf_church_bool_val) = true
 // Anti-cheat: no IProp : IProp and no inhabitant of impredicative False (`Pi(IProp, {P} => P)`)
-test chk_impred(IProp, IProp, ext_pf0(OP_IMPRED, SUB_PRED, 32)) = false
-test chk_impred(ChurchFalse, {_P} => t, ext_pf1(OP_IMPRED, SUB_PI_INTRO, 64, ext_pf0(OP_IMPRED, SUB_ABS_VAR, 64))) = false
+test chk_impred(IProp, IProp, ext_pf0(Tier.Impred.fst, Rule.Pred.fst, 32)) = false
+test chk_impred(ChurchFalse, {_P} => t, ext_pf1(Tier.Impred.fst, Rule.PiIntro.fst, 1024, ext_pf0(Tier.Impred.fst, Rule.AbsVar.fst, 64))) = false
 
 // ---- 7. Tier 5: H_CLASSICAL (Classical LEM + omega Set-Universes, ZFC + {I_n}) ----
-pf_lem_nat       := ext_pf1(OP_CLASSICAL, SUB_LEM, 64, ext_pf0(OP_IMPRED, SUB_PRED, 32))
-pf_set_cumul     := ext_pf0(OP_CLASSICAL, SUB_SET_CUMUL, 32)
-pf_iprop_in_set0 := ext_pf0(OP_CLASSICAL, SUB_LOWER_UNIV, 32)
+pf_lem_nat       := ext_pf1(Tier.Classical.fst, Rule.Lem.fst, 64, ext_pf0(Tier.Impred.fst, Rule.Pred.fst, 32))
+pf_set_cumul     := ext_pf0(Tier.Classical.fst, Rule.SetCumul.fst, 32)
+pf_iprop_in_set0 := ext_pf0(Tier.Classical.fst, Rule.LowerUniv.fst, 32)
 
 test chk_impred(Fn(Fn(Fn(Nat, Empty), Empty), Nat), lem_witness, pf_lem_nat)    = false
 test chk_classical(Fn(Fn(Fn(Nat, Empty), Empty), Nat), lem_witness, pf_lem_nat) = true
@@ -156,8 +196,8 @@ test chk_classical(SetUniv(1), SetUniv(1), pf_set_cumul)                        
 // ---- 8. Tier 6: H_TG (Tarski-Grothendieck: Unbounded Inaccessible Cardinals) ----
 G0 := GrothUniv(SetUniv(0))
 G1 := GrothUniv(G0)
-pf_groth_in    := ext_pf0(OP_TG, SUB_GROTH_IN, 32)
-pf_groth_cumul := ext_pf1(OP_TG, SUB_NEXT_GROTH, 32, pf_groth_in)
+pf_groth_in    := ext_pf0(Tier.Tg.fst, Rule.GrothIn.fst, 32)
+pf_groth_cumul := ext_pf1(Tier.Tg.fst, Rule.NextGroth.fst, 32, pf_groth_in)
 
 test chk_classical(G0, SetUniv(0), pf_groth_in) = false
 test chk_tg(G0, SetUniv(0), pf_groth_in)        = true
@@ -168,10 +208,10 @@ test chk_tg(G0, G0, pf_groth_in)                = false
 test chk_tg(G0, G0, pf_groth_cumul)             = false
 
 // ---- 9. Tiers 7-10: H_LC_MAHLO < H_MEAS < H_WOODIN < H_VOPENKA ----
-pf_g0_in_big_mahlo   := ext_pf1(OP_LC_MAHLO, SUB_NEXT_GROTH, 32, ext_pf0(OP_LC_MAHLO, SUB_LOWER_UNIV, 32))
-pf_big_mahlo_in_meas := ext_pf0(OP_MEAS, SUB_LOWER_UNIV, 32)
-pf_meas_in_woodin    := ext_pf0(OP_WOODIN, SUB_LOWER_UNIV, 32)
-pf_woodin_in_vopenka := ext_pf0(OP_VOPENKA, SUB_LOWER_UNIV, 32)
+pf_g0_in_big_mahlo   := ext_pf1(Tier.LCMahlo.fst, Rule.NextGroth.fst, 32, ext_pf0(Tier.LCMahlo.fst, Rule.LowerUniv.fst, 32))
+pf_big_mahlo_in_meas := ext_pf0(Tier.Meas.fst, Rule.LowerUniv.fst, 32)
+pf_meas_in_woodin    := ext_pf0(Tier.Woodin.fst, Rule.LowerUniv.fst, 32)
+pf_woodin_in_vopenka := ext_pf0(Tier.Vopenka.fst, Rule.LowerUniv.fst, 32)
 
 test chk_tg(BigMahlo, G0, pf_g0_in_big_mahlo)                 = false
 test chk_lc_mahlo(BigMahlo, G0, pf_g0_in_big_mahlo)           = true
@@ -193,6 +233,40 @@ test chk_vopenka(VopenkaUniv, VopenkaUniv, pf_woodin_in_vopenka) = false
 // A classical witness may be certified only by an extension handler. Neither
 // importing its foreign row nor relabeling it with a core row can admit it.
 lem_entries := [pair("lem", pair(Fn(Fn(Fn(Nat, Empty), Empty), Nat), lem_witness))]
-lem_module := {row} => Mod.new(row, nil, lem_entries, [pf_lem_nat])
-test check_mod(Mod.new(ROW_FULL, [pair(lem_module([OP_CLASSICAL]), [0])], nil, nil)) = false
-test check_mod(Mod.new(ROW_FULL, [pair(lem_module(ROW_FULL), [0])], nil, nil)) = false
+lem_module := {row} => Cert.new(row, [], lem_entries.fst.snd.fst, lem_witness, pf_lem_nat)
+use_lem := {row} => check_cert(Cert.new(ROW_FULL, [lem_module(row)], Unit, t, ProofOp.Pure_Check(32)))
+test use_lem([Tier.Classical.fst]) = false
+test use_lem(ROW_FULL) = false
+
+/// Neither an abstract type nor its inhabitants may be inspected by a core split.
+let test_shape := {x} => is_leaf(x)
+let reveal := {_X, x} => test_shape(x)
+let split_shape := {n} => {
+	let leaf := ProofOp.Pure_Check(128)
+	ProofOp.Pure_StepHyp(n, v_conc(Tree), 128).with_k((leaf, leaf, leaf))
+}
+let reveal_pf := {op} => ext_pf1(op, Rule.PiIntro.fst, 1024, ext_pf1(op, Rule.PiIntro.fst, 1024, split_shape(1)))
+test chk_super(Pi(SuperUniv, {X} => Fn(X, Bool)), reveal, reveal_pf(Tier.Super.fst)) = false
+test chk_impred(Pi(IProp, {P} => Fn(P, Bool)), reveal, reveal_pf(Tier.Impred.fst)) = false
+test chk_super(Fn(SuperUniv, Bool), test_shape, ext_pf1(Tier.Super.fst, Rule.PiIntro.fst, 1024, split_shape(0))) = false
+test chk_impred(Fn(IProp, Bool), test_shape, ext_pf1(Tier.Impred.fst, Rule.PiIntro.fst, 1024, split_shape(0))) = false
+test check_eff(H_FULL, Fn(Tree, Bool), test_shape, ProofOp.Pi_Check(64).with_k(split_shape(0))) = true
+
+// Intensional equality splitting is gated by Cap.Intensional and refused by extension and standard rows.
+let split_equal := {x} => ProofOp.Intensional_SplitEq(x, v_leaf).with_k(pair(pf_core_nat, pf_core_nat))
+let constant_true := {_} => true
+let split_super := {x} => chk_super(Fn(SuperUniv, Bool), constant_true,
+	ext_pf1(Tier.Super.fst, Rule.PiIntro.fst, 1024, split_equal(x)))
+test split_super(v_sym(0)) = false
+test chk_impred(Fn(IProp, Bool), constant_true,
+	ext_pf1(Tier.Impred.fst, Rule.PiIntro.fst, 1024, split_equal(v_sym(0)))) = false
+test check_eff(H_FULL, Fn(Tree, Bool), constant_true, ProofOp.Pi_Check(64).with_k(split_equal(v_sym(0)))) = false
+test check_eff(H_INTENSIONAL, Fn(Tree, Bool), constant_true, ProofOp.Pi_Check(64).with_k(split_equal(v_sym(0)))) = true
+
+// Core Pi introduction also protects stem-tagged extension domains.
+let branch_check := ProofOp.Pure_Check(256)
+let inspect_ext := ProofOp.Pi_Check(256).with_k(
+	ProofOp.Pure_StepHyp(0, v_conc(Tree), 256).with_k((branch_check, branch_check, branch_check)))
+test check_eff(H_FULL, Fn(Tree, Bool), is_leaf, inspect_ext) = true
+test check_eff(H_FULL, Fn(SuperUniv, Bool), is_leaf, inspect_ext) = false
+test check_eff(H_FULL, Fn(IProp, Bool), is_leaf, inspect_ext) = false

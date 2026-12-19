@@ -3,6 +3,7 @@
 The printers share a proof term. Lean and Rocq each check it independently.
 """
 
+from collections import Counter
 from dataclasses import dataclass
 from functools import cache
 import hashlib
@@ -119,7 +120,7 @@ class Evaluator:
             return known
         if v.tag == "fn":
             stage, args = v.args
-        elif handler and v.closed and v.key in self.registry:
+        elif v.closed and v.key in self.registry:
             d, args = self.registry[v.key]
             stage = d.stages[len(args)]
         else:
@@ -164,9 +165,9 @@ class Evaluator:
             return function(stage, (x, go)), (ev.proofs[0], x, go, go.proofs[0])
         if self.subtrees and f.tag == "fn" and f.args[0] is self.prefix.next:
             if x.key not in self.subtrees:
-                raise ValueError("stateful recursion requires a strict subtree")
+                raise ValueError(f"{self.recursive.name}: {x.key} is not a strict subtree")
             stage = self.subtrees[x.key]
-            return function(stage, f.args[1]), (f"h2_{x.args[0]}", *f.args[1])
+            return function(stage, f.args[1]), (stage.name.replace("m_", "h2_", 1), *f.args[1])
         if f.tag == "fn" and f.args[0].next:
             return self.advance(*f.args, x)
         if f.closed:
@@ -174,7 +175,7 @@ class Evaluator:
                 if not top:
                     if self.prefix and (self.recursive.varying or x.key == var(self.recursive.params[0]).key):
                         return self.advance(self.prefix, (), x)
-                    raise ValueError("recursive call without an induction hypothesis")
+                    raise ValueError(f"{self.recursive.name}: recursive call on {x.key} without an induction hypothesis")
             elif f.key in self.registry:
                 d, args = self.registry[f.key]
                 if not constant(f) and (not d.ctor or not constructor(x)):
@@ -185,39 +186,39 @@ class Evaluator:
             c, a, b = f.args
             u, p = self.apply(a, x)
             v, q = self.apply(b, x)
-            return selection(c, u, v), ("evals_sel_app", p, q)
+            return selection(c, u, v), ("@evals_sel_app", c, a, b, x, u, v, p, q)
         if f.tag == "leaf":
-            return construct(x), ("evals_leaf", "_")
+            return construct(x), ("evals_leaf", x)
         if f.tag == "stem":
-            return construct(f.args[0], x), ("evals_stem", "_", "_")
+            return construct(f.args[0], x), ("evals_stem", f.args[0], x)
         if f.tag != "fork":
             raise ValueError("opaque function " + f.key[:100])
         head, b = f.args
         if head.tag == "leaf":
-            return b, ("evals_K", "_", "_")
+            return b, ("evals_K", b, x)
         if head.tag == "stem":
             u, p = self.apply(head.args[0], x)
             if constant(u):
-                return u.args[1], ("evals_S_K", p)
+                return u.args[1], ("@evals_S_K", head.args[0], b, x, u.args[1], p)
             v, q = self.apply(b, x)
             w, r = self.apply(u, v)
-            return w, ("evals_S", p, q, r)
+            return w, ("@evals_S", head.args[0], b, x, u, v, w, p, q, r)
         if head.tag != "fork":
             raise ValueError("opaque fork head " + head.key[:100])
         left, stem = head.args
         if left.tag == stem.tag == b.tag == "leaf":
-            return x, ("evals_I", "_")
+            return x, ("evals_I", x)
         if x.tag == "leaf":
-            return left, ("evals_triage_leaf", "_", "_", "_")
+            return left, ("evals_triage_leaf", left, stem, b)
         if x.tag == "stem":
             v, p = self.apply(stem, x.args[0])
-            return v, ("evals_triage_stem", p)
+            return v, ("@evals_triage_stem", left, stem, b, x.args[0], v, p)
         if x.tag == "fork":
             u, p = self.apply(b, x.args[0])
             v, q = self.apply(u, x.args[1])
-            return v, ("evals_triage_fork", p, q)
+            return v, ("@evals_triage_fork", left, stem, b, *x.args, u, v, p, q)
         if constant(stem) and constant(b) and constant(b.args[1]) and stem.args[1].key == b.args[1].args[1].key:
-            return selection(x, left, stem.args[1]), ("evals_sel", "_", "_", "_")
+            return selection(x, left, stem.args[1]), ("evals_sel", left, stem.args[1], x)
         n = self.fresh
         self.fresh += 1
         c, u, w = f"xc{n}", f"xu{n}", f"xw{n}"
@@ -225,8 +226,10 @@ class Evaluator:
         a, pa = self.apply(b, var(u))
         y, py = self.apply(a, var(w))
         key = f"tri({left.key},{c}.{s.key},{u}.{w}.{y.key},{x.key})"
-        result = Value("tri", key, (left, Lambda(c, s), Lambda(u + " " + w, y), x))
-        return result, ("evals_triT", Lambda(c, ps), Lambda(u, pa), Lambda(u + " " + w, py))
+        arm_s, arm_f = Lambda(c, s), Lambda(u + " " + w, y)
+        result = Value("tri", key, (left, arm_s, arm_f, x))
+        return result, ("@evals_triT", left, stem, b, x, arm_s, Lambda(u, a), arm_f,
+                        Lambda(c, ps), Lambda(u, pa), Lambda(u + " " + w, py))
 
 
 def selection(*args):
@@ -235,9 +238,9 @@ def selection(*args):
 
 RESERVED = set("fun at end in fix as do return match with open from then else if let Type Prop Set next".split())
 INLINE = set("""test triage select cond_t cond_f cond pair and or not wait omega fix succ cons
-                v_conc v_sym v_call Ops_mk_req eff_pure eff_op eff_val eff_op_val eff_op_k perform
-                Eq Sigma Pi Universe W Pair Fn Any Empty sup""".split())
-SKIP = set("tree_rec_h w_rec_h seal b_as_apply sigma_then_k Sigma_h Bool Ty.v_fn eff_bind peel eff_map_op handle_prism".split())
+                v_conc v_sym eff_op eff_val eff_op_val eff_op_k perform
+                Fn Any Empty sup""".split())
+SKIP = set("tree_rec_h w_rec_h seal sigma_body and_call Tree eff_bind peel eff_map_op".split())
 CTORS = set("is_leaf is_stem is_fork pair_fst pair_snd".split())
 
 
@@ -265,16 +268,16 @@ class Definition:
 
 
 def definitions(export):
-    rec_arg = {"eff_engine": 1, "check_module_go": 1, "mod_walk": 1}
-    explicit = {"tree_eq": (["a", "b"], 0), "stack_caps": (["row"], 0), "stack_of_row": (["row"], None)}
+    rec_arg = {"eff_engine": 1, "cert_walk": 1, "v_wf": 1}
+    explicit = {"Sigma": (["A", "fam"], None), "tree_eq": (["a", "b"], 0), "and_then": (["m"], None), "Data": (["P"], None)}
     for key in "proj_pure proj_pi proj_univ proj_ind proj_w proj_tree_rec proj_w_rec".split():
         explicit[key] = (["op"], None)
-    handlers = "h_fail H_PURE H_BASE H_IND H_FULL H_DATA H_ELIM H_HYBRID".split()
+    handlers = "H_FULL H_ELIM".split()
     excluded = INLINE | SKIP
     if export.ext:
-        handlers += ["h_ext_core", *(k for k in export.defs if k.startswith("H_"))]
-        excluded |= set("""ext_ty SubUniv SubMahlo SetUniv GrothUniv ext_pf ext_pf0 ext_pf1 ext_pf2
-                           ext_op_close_pf h_fail handle_ext check_power""".split())
+        handlers.extend(k for k in export.defs if k.startswith("H_"))
+        excluded |= set("""SubUniv SubMahlo SetUniv GrothUniv ext_pf ext_pf0 ext_pf1 ext_pf2
+                           ext_op_close_pf check_power""".split())
     for key in handlers:
         explicit[key] = (["go", "frame"], None)
     for k, spec in export.methods.items():
@@ -321,6 +324,10 @@ def arguments(d, count, lemma=False):
     return args
 
 
+def payload(sub):
+    return f"(pair_{sub}_m xr)" if sub in ("fst", "snd") else sub
+
+
 def local(d, j, sub):
     return ("m" if j == len(d.params) else f"c{j}") + "_" + sub
 
@@ -341,21 +348,30 @@ def cases(ev, d, base):
     for tag, subs, pattern in [("leaf", [], LEAF), ("stem", ["xs"], construct(var("xs"))),
                                ("fork", ["xl", "xr"], construct(var("xl"), var("xr")))]:
         ev.reset(d, d.stages[0] if r else None)
-        for sub in subs:
+        # A tagged pair stores its fields one level below the fork's right child.
+        fields = {}
+        if tag == "fork":
+            for side in ("fst", "snd"):
+                fields[side] = function(Stage("pair_" + side + "_m"), (var("xr"),))
+        for sub in [*subs, *fields]:
+            child = fields.get(sub, var(sub))
             stage = None
             for j in range(n, r, -1):
                 head = (d.stages[j].name, *prefix, sub)
                 stage = Stage(local(d, j, sub), f"h{j+1}_{sub}", stage, global_args=head, varying=d.varying)
             if d.varying:
-                ev.subtrees[var(sub).key] = stage
+                ev.subtrees[child.key] = stage
             else:
-                ev.hypotheses[base_key, var(sub).key] = (function(stage, ()), f"h{r+1}_{sub}")
+                ev.hypotheses[base_key, child.key] = (function(stage, ()), f"h{r+1}_{sub}")
         cur = base
         stages = []
         for x in [pattern, *map(var, d.params[r+1:])]:
             ev.memo.clear()
             cur, proof = ev.reduce(cur, x, True)
             stages.append((cur, proof))
+        used = " ".join(v.key for v, _ in stages)
+        if any(local(d, j, side) in used for side in fields for j in range(r+1, n+1)):
+            subs.extend(fields)
         result.append((tag, subs, pattern, stages))
     return result
 
@@ -363,6 +379,7 @@ def cases(ev, d, base):
 class Printer:
     def __init__(self, export, lean):
         self.lean = lean
+        self.explicit = not lean and not export.ext
         self.fa = "∀" if lean else "forall"
         self.arrow = " → " if lean else " -> "
         self.conj = " ∧ " if lean else " /\\ "
@@ -390,24 +407,94 @@ class Printer:
         end = ["end " + self.module, "end DispCore"] if self.lean else ["End " + self.module + "."]
         return "\n".join([*self.lines, *end, ""])
 
+    def proof(self, obj):
+        if not self.explicit:
+            return self.render(obj)
+        # Rocq spends most of its time inferring intermediate trees of nested
+        # S applications in KernelLift. Supply them explicitly with bounded
+        # let-sharing (refs > 2) so stack depth stays well within OCaml 4.14 limits.
+        refs = Counter()
+
+        def count(part):
+            if isinstance(part, (Lambda, str)):
+                return
+            key = part.key if isinstance(part, (Value, Evidence)) else id(part)
+            refs[key] += 1
+            if refs[key] == 1:
+                for arg in part if isinstance(part, tuple) else part.args:
+                    if isinstance(arg, (Value, tuple, Evidence)):
+                        count(arg)
+
+        count(obj)
+        bindings, names = [], {}
+
+        def emit(part):
+            if isinstance(part, Lambda):
+                return f"(fun {part.params} => {self.proof(part.body)})"
+            if isinstance(part, (str, Evidence)):
+                return self.render(part)
+            key = part.key if isinstance(part, Value) else id(part)
+            if key in names:
+                return names[key]
+            expr = self._render(part, False, emit)
+            if refs[key] > 2 and len(expr) > 24:
+                name = f"z{len(bindings)}"
+                names[key] = name
+                bindings.append(f"let {name} := {expr} in\n")
+                return name
+            return expr
+
+        body = emit(obj)
+        return "(" + "".join(bindings) + body + ")" if bindings else body
+
     def render(self, obj, global_names=False):
+        return self._render(obj, global_names, lambda arg: self.render(arg, global_names))
+
+    def _render(self, obj, global_names, emit):
         if isinstance(obj, str):
             return obj
         if isinstance(obj, Lambda):
             return f"(fun {obj.params} => {self.render(obj.body, global_names)})"
         if isinstance(obj, tuple):
-            return app(*(self.render(a, global_names) for a in obj))
+            if not self.explicit and isinstance(obj[0], str):
+                rule = obj[0]
+                if rule.startswith("@evals_"):
+                    arity = {"@evals_S": 3, "@evals_triT": 3, "@evals_sel_app": 2, "@evals_triage_fork": 2}
+                    return app(rule[1:], *(emit(a) for a in obj[-arity.get(rule, 1):]))
+                if rule.startswith("evals_"):
+                    return app(rule, *(["_"] * (len(obj) - 1)))
+            return app(*(emit(a) for a in obj))
         if isinstance(obj, Evidence):
             return " ".join(self.render(function(s, obj.args), global_names) for s in obj.stages)
         if obj.tag == "var":
             return obj.args[0]
         if obj.tag == "fn":
             stage, args = obj.args
-            if global_names and stage.varying:
-                fn, _, sub = stage.global_args
-                return app(fn, self.render(args[0], True), sub)
+            if global_names and stage.global_args:
+                fn, *fixed, sub = stage.global_args
+                actual = [self.render(a, True) for a in args]
+                def invoke(node):
+                    if stage.varying:
+                        return app(fn, actual[0], node)
+                    return app(fn, *fixed, node, *actual)
+                if sub in ("fst", "snd"):
+                    leaf, stem, fork = self.ctors
+                    slot = "pl" if sub == "fst" else "pr"
+                    end = "" if self.lean else " end"
+                    sep = ";" if self.lean else " in"
+                    # Evaluate a recursive accumulator before splitting xr. Inside
+                    # the match Lean specializes xr, hiding the original subtree.
+                    bindings = ""
+                    for i, arg in enumerate(actual):
+                        if f"({fn} " in arg:
+                            actual[i] = f"acc{i}"
+                            bindings += f"let {actual[i]} := {arg}{sep}\n      "
+                    return (f"({bindings}let base := {invoke('xr')}{sep}\n"
+                            f"      match xr with | {leaf} => base | {stem} pc => {invoke('pc')} "
+                            f"| {fork} pl pr => {invoke(slot)}{end})")
+                return invoke(sub)
             head = stage.global_args if global_names and stage.global_args else (stage.name,)
-            return app(*head, *(self.render(a, global_names) for a in args))
+            return app(*head, *(emit(a) for a in args))
         if obj.closed:
             n, t = 0, obj
             while constant(t):
@@ -419,7 +506,7 @@ class Printer:
             elif obj.key in self.names:
                 return self.names[obj.key]
         op = {"sel": "selT", "tri": "triT"}.get(obj.tag)
-        return app(op or self.ctors[len(obj.args)], *(self.render(a, global_names) for a in obj.args))
+        return app(op or self.ctors[len(obj.args)], *(emit(a) for a in obj.args))
 
     def binders(self, d, count, lemma=False):
         arrow, fa = self.arrow, self.fa
@@ -453,7 +540,7 @@ class Printer:
         stmt = f"EvalsTo {start} {d.params[i]} {end}"
         keyword, suffix = ("def", "") if self.lean else ("Definition", ".")
         self.lines.append(f"{keyword} {name} {self.binders(d, i+1)} : Tree :=\n  {self.render(value)}{suffix}")
-        self.lemma(d.stages[i].lemma, self.binders(d, i+1, True), stmt, self.render(proof))
+        self.lemma(d.stages[i].lemma, self.binders(d, i+1, True), stmt, self.proof(proof))
 
     def quantified(self, params, stmt):
         return f"{self.fa} {bind(params)}, {stmt}" if params else stmt
@@ -464,6 +551,7 @@ class Printer:
         base = app(d.stages[r].name, *arguments(d, r))
         hypotheses = []
         for sub in subs:
+            arg = payload(sub)
             for j in range(r+1, n+1):
                 ty = self.arrow.join(["Tree"] * (2 if d.varying else j-r))
                 hypotheses.append(f"({local(d, j, sub)} : {ty})")
@@ -471,7 +559,7 @@ class Printer:
             for j in range(r+1, n+1):
                 qs = d.params[:r] if d.varying else d.params[r+1:j]
                 cur = app(local(d, j, sub), *qs)
-                stmt = self.quantified(qs, f"EvalsTo {prev} {sub if d.varying or not qs else qs[-1]} {cur}")
+                stmt = self.quantified(qs, f"EvalsTo {prev} {arg if d.varying or not qs else qs[-1]} {cur}")
                 hypotheses.append(f"(h{j}_{sub} : {stmt})")
                 prev = cur
         prev = base
@@ -481,9 +569,9 @@ class Printer:
             arg = qs[-1] if qs else self.render(pattern)
             cur = self.render(v)
             goals.append("(" + self.quantified(qs, f"EvalsTo {prev} {arg} {cur}") + ")")
-            proofs.append(self.render(Lambda(" ".join(qs), p) if qs else p))
+            proofs.append(self.proof(Lambda(" ".join(qs), p) if qs else p))
             prev = cur
-        params = spaced(self.binders(d, r, True), bind(subs), *hypotheses)
+        params = spaced(self.binders(d, r, True), bind(subs[:2]), *hypotheses)
         stmt = f"{d.name}_case_{tag} {params} :\n    {self.conj.join(goals)}"
         if self.lean:
             proof = proofs[0] if len(proofs) == 1 else "⟨" + ", ".join(proofs) + "⟩"
@@ -545,8 +633,9 @@ class Printer:
 
         def invoke(branch, *hypotheses):
             tag, subs, _, _ = branch
-            args = [*lemma_prefix, *subs]
+            args = [*lemma_prefix, *subs[:2]]
             for sub, ih in zip(subs, hypotheses):
+                sub = payload(sub)
                 if d.varying:
                     args.append(f"(fun s => {d.stages[-1].name} s {sub})")
                 else:
@@ -565,18 +654,23 @@ class Printer:
             prev = cur
         label = f"{d.name}_lift"
         conclusion = f"{label} {binders} : {self.fa} {rv} : Tree,\n    {self.conj.join(full)}"
-        calls = [invoke(branches[0]), invoke(branches[1], "ih"), invoke(branches[2], "ihl", "ihr")]
+        nested = len(branches[2][1]) > 2
+        calls = [invoke(branches[0]), invoke(branches[1], "ih"), invoke(branches[2], "ihl", "ihr", "ihf", "ihs")]
+        extra = " ihf ihs" if nested else ""
         if self.lean:
             generalize = f" generalizing {prefix[0]}" if d.varying else ""
-            self.lines.extend([f"theorem {conclusion} := by", f"  intro {rv}", f"  induction {rv}{generalize} with",
+            using = " using payloadInd" if nested else ""
+            finish = f"have result := {calls[2]}; cases xr <;> exact result" if nested else f"exact {calls[2]}"
+            self.lines.extend([f"theorem {conclusion} := by", f"  intro {rv}", f"  induction {rv}{using}{generalize} with",
                                f"  | leaf => exact {calls[0]}", f"  | stem xs ih => exact {calls[1]}",
-                               f"  | fork xl xr ihl ihr => exact {calls[2]}"])
+                               f"  | fork xl xr ihl ihr{extra} => {finish}"])
         else:
-            step = f"induction {rv} as [| xs ih | xl ihl xr ihr]"
+            step = (f"induction {rv} as [| xs ih | xl xr ihl ihr ihf ihs] using payloadInd" if nested
+                    else f"induction {rv} as [| xs ih | xl ihl xr ihr]")
             if d.varying:
                 step = f"intro {rv}. revert {prefix[0]}. {step}; intro {prefix[0]}"
             self.lines.extend([f"Lemma {conclusion}.", "Proof.", f"  {step}.",
-                               *(f"  - exact {call}." for call in calls), "Qed."])
+                               *(f"  - pose proof {call} as result. destruct xr; exact result." if nested and i == 2 else f"  - exact {call}." for i, call in enumerate(calls)), "Qed."])
         self.lines.append("")
         projections = parts(app(label, *lemma_prefix, rv))
         for j, (stmt, proj) in enumerate(zip(statements, projections), r+1):
@@ -606,7 +700,7 @@ def recursor_equations(export, printers):
         def stmt(fn, x, value):
             return p.render(("EvalsTo", fn, x, value))[1:-1]
         args = [bind(params), *(f"(e{i} : {stmt(*h)})" for i, h in enumerate(premises))]
-        p.lemma("w_rec_beta", " ".join(args), stmt(rec, arg, result), p.render(proof))
+        p.lemma("w_rec_beta", " ".join(args), stmt(rec, arg, result), p.proof(proof))
 
 
 def generate(export):
@@ -617,8 +711,12 @@ def generate(export):
     ev = Evaluator()
     numerals = dict(re.findall(r"^[ \t]*(?:raw\s+)?(?:let\s+)?([A-Z][A-Z0-9_]*)(?:\s*:[^:=\n]+)?\s*:=\s*(\d+)\b",
                                export.source, re.M))
+    method_names = {key.replace(".", "_"): key for key in export.methods}
     for d, imported in definitions(export):
-        if d.value.key in ev.registry:
+        prior = ev.registry.get(d.value.key)
+        # A named entry point may itself be a fold with its initial state supplied.
+        # Keep its evaluation lemma even when the closure is already recognized.
+        if prior and not (prior[0].varying and prior[1]):
             continue
         if not imported:
             ev.reset(d)
@@ -636,12 +734,23 @@ def generate(export):
                     printer.recursive_models(d, branches)
                     printer.induction(d, branches)
         ev.registry[d.value.key] = (d, ())
-        if d.rec == 0 and len(d.params) >= 2 and not d.callbacks and not d.handler:
-            for match in re.findall(r"\b" + re.escape(d.name) + r"\((\d+|[A-Z][A-Z0-9_]*),", export.source):
+        if d.varying:
+            closure, _ = Evaluator().apply(d.value, LEAF)
+            ev.registry.setdefault(closure.key, (d, (LEAF,)))
+        if d.rec in (None, 0) and len(d.params) >= 2 and not d.callbacks and not d.handler:
+            # Recognize partially applied functions even when the compiler has
+            # already evaluated their first (closed) argument, e.g. construct_ty(W).
+            source_name = method_names.get(d.name, d.name)
+            calls = re.findall(r"\b" + re.escape(source_name) + r"\((\w+),", export.source)
+            for match in sorted(set(calls)):
                 n = match if match.isdigit() else numerals.get(match)
                 if n is not None:
                     arg = numeral(int(n))
-                    closure, _ = Evaluator().apply(d.value, arg)
-                    ev.registry.setdefault(closure.key, (d, (arg,)))
+                elif d.rec is None and match in export.defs:
+                    arg = literal(export.defs[match])
+                else:
+                    continue
+                closure, _ = Evaluator().apply(d.value, arg)
+                ev.registry.setdefault(closure.key, (d, (arg,)))
     recursor_equations(export, printers)
     return tuple(p.output() for p in printers)
