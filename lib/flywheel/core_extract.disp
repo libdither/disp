@@ -1815,8 +1815,8 @@ raw core_extract_fo_mod :: {prelude : Tree, core_map : List(Tree), entry_val : T
 
 /// Extract `fn_name` directly from a native frontend `ModArt` (`art_exports` + `art_core_map`)
 /// using a custom prelude handle bundle and optional expected arity.
-/// `pre` with its `as` handle taken from `art` (`b_as`, else `as`) when it has none:
-/// checked `rec` bindings are bound as `as(T, f)` cuts, which extraction unwraps.
+/// `pre` with its `as` handle taken from `art` when it has none:
+/// A first-class use of the erased ascription can still appear in the application tree.
 raw let ce_prelude_for_art := {pre, art} =>
 	if (pre_as_opt(pre).fst == "Some") { pre }
 	else {

@@ -15,10 +15,10 @@ test w_to_nat(sup(true, {_} => sup(false, {_} => t))) = 1
 test check(WNat -> Nat, w_to_nat) = true
 let count := WNat -> Nat
 let count_then_succ := [entry(count, w_to_nat), entry(count, {x} => succ(w_to_nat(x)))]
-test b_check_module_row([Cap.Pi, Cap.Univ, Cap.WData, Cap.WRec], 5, 2048, count_then_succ) = true
+test b_check_module_row([Cap.Pi, Cap.Univ, Cap.W, Cap.WRec], 5, 2048, count_then_succ) = true
 test b_check_module_row(ROW_ELIM, 5, 2048, count_then_succ) = true
 test mul(2, 3) = 6
-test check(binary, mul) = true
+test b_check_module_row(ROW_ELIM, 6, 2048, [entry(binary, add), entry(binary, mul)]) = true
 test append([1, 2], [3]) = [1, 2, 3]
 test check(L -> L -> L, append) = true
 test ack(2, 2) = 7
@@ -32,8 +32,8 @@ let ap := proof(binary, add)
 let wp := proof(WNat -> Nat, w_to_nat)
 test is_stem(proj_tree_rec(eff_op_val(ap))) = true
 test is_stem(proj_w_rec(eff_op_val(wp))) = true
-test H_ELIM == stack_of_row(ROW_ELIM) = true
-test H_HYBRID == stack_of_row(ROW_HYBRID) = true
+test H_ELIM == dispatch_row(ROW_ELIM) = true
+test H_HYBRID == dispatch_row(ROW_HYBRID) = true
 test H_FIX == H_FULL = true
 test check_eff(H_FIX, binary, add, ap) = false
 test check_eff(H_FIX, WNat -> Nat, w_to_nat, wp) = false
@@ -46,7 +46,7 @@ test check_eff(H_ELIM, binary, add, eff_op(eff_op_val(ap), t)) = false
 let ih_env := Ops.tree_ih(empty_env, v_conc(Tree), v_conc({_} => Nat), v_conc(right_depth), v_sym(0))
 let ih_sig := ih_env.facts.fst.snd
 let ih_ctx := Ctx.new(Ty.assume(ih_env, ih_sig.snd.fst, 1), 2)
-let ih_goal := Goal.new(Mach.MDone(v_conc(Nat)), Mach.MRun(ih_sig.fst, v_sym(1), nil))
+let ih_goal := goal_result(v_conc(Nat), ih_sig.fst, v_sym(1))
 let ih_proof := auto_cert_goal(ROW_ELIM, 4, 512, ih_ctx, ih_goal)
 test is_stem(ih_proof) = true
 test eff_engine(H_ELIM, ih_proof.fst, Req.new(ih_ctx, ih_goal, ih_proof.fst)) = true
@@ -59,7 +59,7 @@ test check(Type_0, WNat) = true
 test check(WNat, sup(false, {_} => t)) = true
 test check(WNat -> Nat, w_rec({_a, _f, ih} => ih(t))) = false
 
-// Structural case analysis honors the same opaque symbols as PureOp.Split.
+// Structural case analysis requires a domain that examines its argument by triage.
 let inspect := tree_rec(true, {_c, _ih} => false, {_l, _r, _il, _ir} => false)
 test check({A : Type_0} -> A -> Bool, {_A} => inspect) = false
 test check(Type_0 -> Bool, inspect) = false
@@ -73,14 +73,28 @@ test check_eff(H_ELIM, (Unit -> Bool) -> Bool, inspect, inspect_pf) = false
 let same := w_rec({_a, _f, _ih} => true)
 test check(Pair(Bool, Unit) -> Bool, same) = true
 
+// A direct fixpoint cannot reuse a certificate for the stateless W fold.
+let rec direct_w := {w} => if (w.fst) { succ(direct_w(w.snd(t))) } else { 0 }
+test check_eff(H_ELIM, count, direct_w, wp) = false
+
 // Use the result on a child to prove the pointwise equality of the two W workers.
+let other_count := w_rec({a, _f, ih} => if (not(a)) { zero } else { succ(ih(t)) })
 let preserve := w_rec({a, _f, ih} => if (a) { ih(t) } else { t })
 test b_check_module_row(ROW_HYBRID, 6, 2048, [
-	entry(count, w_to_nat), entry(count, direct_w), entry(Pi(WNat, {x} => Eq(w_to_nat(x), direct_w(x))), preserve)
+	entry(count, w_to_nat), entry(count, other_count), entry(Pi(WNat, {x} => Eq(w_to_nat(x), other_count(x))), preserve)
 ]) = true
 test check(Pi(WNat, {x} => Eq(x, x)), w_rec({_a, _f, _ih} => t)) = true
 
-let fold_dep := Mod.new(ROW_ELIM, [], [entry(binary, add)], [ap])
-let edges := [pair(fold_dep, [0])]
+let fold_dep := Cert.new(ROW_ELIM, [], binary, add, ap)
+let edges := [fold_dep]
 test b_check_imports_row(ROW_ELIM, 6, 2048, edges, [entry(Eq(add, add), t)]) = true
 test b_check_imports(6, 2048, edges, [entry(Eq(add, add), t)]) = false
+
+// A wrapper emits InW but is not the literal domain required by WRec.Check.
+let wrapped := {w} => ({v, f} => f(v))(w, WNat)
+let worker := w_rec({_a, _f, _ih} => 0)
+let wrapped_ty := Fn(wrapped, Nat)
+let wrapped_pf := auto_cert_row(ROW_ELIM, 6, 2048, wrapped_ty, worker)
+test is_stem(wrapped_pf) = true
+test is_stem(proj_pi(eff_op_val(wrapped_pf.fst))) = true
+test check_eff(H_ELIM, wrapped_ty, worker, wrapped_pf.fst) = true

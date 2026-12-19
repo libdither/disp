@@ -211,7 +211,7 @@ The [native frontend](lib/frontend/cli.disp) elaborates these definitions and th
 ## Status 🤖
 
 - The parser, elaborator, kernel, linter and command line run in Disp. A [Rust bootstrapper](boot/disp-boot/) reads the sources and builds the first Linux x86-64 executable. Two self-builds check that the compiler reproduces itself.
-- The verified algebraic-effect kernel (`core/`): specified in [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ), spanning `core/primitives.disp`, `core/eff.disp` (`eff_engine`), `core/sym_machine.disp` (unforgeable `Val`, 6-field bucketed `Env`), and `core/kernel.disp` (five prism-lifted handlers `h_pure`, `h_pi`, `h_univ`, `h_ind`, `h_w` supporting raw predicates, `Eq`, `Sigma`, `Pi`, cumulative `Universe(k)`, arbitrary-arity lexicographic induction `IndOp.Lex`, arbitrary-level `W`-types, and cross-entry module verification `check_module_eff`). Separate 10-tier proof-power extensions (`H_SUPER` through `H_VOPENKA`) live in `core/power_kernels.disp` (never imported by `core/kernel.disp`). Untrusted proof synthesis (`lib/theories/auto.disp`), surface wiring (`lib/surface.disp`), presheaf/cubical `Kan` libraries (`lib/presheaf/`), contextual worlds (`lib/worlds/`), unified checked stdlib (`lib/*.disp`), and verified `.opt.disp` rewrite guards (`lib/nat.opt.disp`, `lib/list.opt.disp`, `lib/growth.opt.disp`) sit cleanly above the kernel.
+- The [kernel](core/kernel.disp) checks a certificate and its dependencies with `check_cert`. The certificate's row determines which proof effects `eff_engine` may use. The seven families are `PureOp`, `PiOp`, `UnivOp`, `IndOp`, `WOp`, `TreeRecOp` and `WRecOp`. Type predicates issue separate `TyOp` requests for dependent functions, universes and W-types. [Proof search](lib/theories/auto.disp) runs outside the kernel, as do the [ten extension tiers](core/power_kernels.disp).
 - Direct machine-checked soundness: Lean 4 (`core/lean/`) and Rocq 9 (`core/rocq/`) prove soundness directly on the compiled binary trees of `core/kernel.disp` (`core/kernel.lock.json`, `./core/verify.sh --strict`) and `core/power_kernels.disp` (`core/power_kernels.lock.json`, `./core/verify_ext.sh --strict`), with zero `sorry`/`Admitted` and zero extra axioms. [The exporter](core/export.py) checks both lockfiles and every generated proof input against the native trees.
 - [Recursive optimization](OPTIMIZATION_PLAN.md) can search over programs and search policies, test a policy on unseen functions, and rebuild the compiler with a selected implementation. Promotions require separate validation and timing evidence. Optimization is opt-in.
 - The [playground](website/) runs a packed copy of the Disp frontend with a WebAssembly tree evaluator. The site still uses TypeScript for the editor, UI and browser adapters.
@@ -248,7 +248,7 @@ Suggested reading order:
 2. [`GOALS.md`](GOALS.md): the original goal statement.
 3. [`core/kernel.test.disp`](core/kernel.test.disp), [`core/power_kernels.test.disp`](core/power_kernels.test.disp), [`lib/theories/theories.test.disp`](lib/theories/theories.test.disp), and `lib/tests/`: the language and type system, demonstrated (the archived corpus under `archive/live-kernel/tests/` is a museum of an earlier surface).
 4. [`SYNTAX.typ`](SYNTAX.typ) and [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ): the formal surface grammar and the verified algebraic-effect kernel specification.
-5. `core/`: the type system's verified source. Reading order: [`core/primitives.disp`](core/primitives.disp), [`core/eff.disp`](core/eff.disp) (free-monad proof trees & `eff_engine`), [`core/sym_machine.disp`](core/sym_machine.disp) (`Val`, 6-field `Env`, symbolic machine), [`core/kernel.disp`](core/kernel.disp) (the 5 prism-lifted handlers & `check_module_eff`), and [`core/power_kernels.disp`](core/power_kernels.disp) (separate 10-tier proof-power hierarchy), followed by [`lib/theories/auto.disp`](lib/theories/auto.disp) (untrusted proof synthesizer) and [`lib/surface_core.disp`](lib/surface_core.disp) (surface `:` wiring & guards).
+5. Start with [tree primitives](core/primitives.disp), [effect trees](core/eff.disp) and the [symbolic machine](core/sym_machine.disp). Then read [certificate checking and proof dispatch](core/kernel.disp), the [extension tiers](core/power_kernels.disp), [proof search](lib/theories/auto.disp) and [surface syntax and guards](lib/surface_core.disp).
 
 <a id="documentation"></a>
 
@@ -261,7 +261,7 @@ The 🧑/🤖 column estimates who typed the words; git does not record the spli
 | [`README.md`](README.md) | This file. The example section is machine-checked literate code. | 🧑 25% · 🤖 75% | 9/10 |
 | [`GOALS.md`](GOALS.md) | The long-term vision: neural-guided synthesis, self-improving optimizer. | 🧑 85% · 🤖 15% | 8/10 |
 | [`TYPE_SYSTEM_GOALS.md`](TYPE_SYSTEM_GOALS.md) | The five design goals for Disp's type system (refutation as meaning, sound shortcuts, evaluator-as-checker). | 🧑 85% · 🤖 15% | 8/10 |
-| [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ) | Specification of the verified algebraic-effect kernel (`core/kernel.disp`): `eff_engine`, 5 prism-lifted handlers, `IndOp.Lex`, `check_module_eff`, 10-tier extensions (`core/power_kernels.disp`), and direct Lean 4 / Rocq 9 compiled-tree verification. | 🤖 | 8/10 |
+| [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ) | Specifies type requests, the seven proof effects, certificate replay, ten extension tiers and the Lean and Rocq proofs for the compiled trees. | 🤖 | 8/10 |
 | [`FOUNDATIONS.md`](FOUNDATIONS.md) | Every design piece's precedent, why prior attempts stalled, disp's bet, and the make-or-break questions. *Interesting Read* | 🤖 | 8/10 |
 | [`EVALUATOR.md`](EVALUATOR.md) | Historical account of the retired host and its five evaluator backends. | 🤖 | 6/10 |
 | [`SYNTAX.typ`](SYNTAX.typ) | Surface grammar and AST. Authoritative for the parser. | 🤖 | 7/10 |
@@ -273,13 +273,13 @@ The kernel is source code written to be read: the type system is a library, so t
 
 | Source file | What it is | 🧑/🤖? | Quality |
 |---|---|---|---|
-| [`core/primitives.disp`](core/primitives.disp) | Minimal kernel substrate: booleans, pairs, triage, wait/fix, `Nat`, `List`, `tree_eq`. | 🤖 | 8/10 |
-| [`core/eff.disp`](core/eff.disp) | Free-monad proof trees (`Eff`), first-order continuations, prism-lifted handlers, and `eff_engine`. | 🤖 | 8/10 |
+| [`core/primitives.disp`](core/primitives.disp) | Booleans, pairs, tree inspection, recursion, natural number order and tree equality. | 🤖 | 8/10 |
+| [`core/eff.disp`](core/eff.disp) | Effect trees, continuations, sequencing and handlers. | 🤖 | 8/10 |
 | [`core/sym_machine.disp`](core/sym_machine.disp) | Unforgeable `Val`, 6-field bucketed `Env`, symbolic machine `Mach`, equality & resolution. | 🤖 | 8/10 |
-| [`core/kernel.disp`](core/kernel.disp) | The verified dependent type kernel: 5 prism-lifted handlers (`h_pure`..`h_w`), `IndOp.Lex`, `check_module_eff`. | 🤖 | 8/10 |
+| [`core/kernel.disp`](core/kernel.disp) | Defines `TyOp`, dispatches proof operations and replays certificates with `check_cert`. `IndOp.Check` introduces induction, `IndOp.App` checks a recursive call on a strict subterm and `IndOp.MemoEval` records a computed result. | 🤖 | 8/10 |
 | [`core/power_kernels.disp`](core/power_kernels.disp) | Separate 10-tier proof-power hierarchy (`H_SUPER`..`H_VOPENKA`) stacked on `eff_engine` (never imported by `core/kernel.disp`). | 🤖 | 8/10 |
-| [`lib/theories/auto.disp`](lib/theories/auto.disp) | Untrusted proof-tree synthesizer (`auto_cert_module_row`, `synth_goal`, `find_lex_rec`, `find_w_univ`). | 🤖 | 8/10 |
-| [`lib/surface.disp`](lib/surface.disp) | Surface barrel (`lib/surface_core.disp`, `enum.disp`, `record.disp`): `:` hooks, `Path`/`Equiv`, `check_module` (`t0-root`), and declaration guards. | 🤖 | 8/10 |
+| [`lib/theories/auto.disp`](lib/theories/auto.disp) | Untrusted proof search and certificate construction (`synth_goal`, `auto_cert_module_row`, `pack_cert`). | 🤖 | 8/10 |
+| [`lib/surface.disp`](lib/surface.disp) | Re-exports surface types, declaration guards and enum and record builders. The [loader](lib/frontend/loader.disp) checks certificates against the pinned `check_cert`. | 🤖 | 8/10 |
 | [`lib/claim.disp`](lib/claim.disp) | Claims and lenses: the honest search, the finite check, the lens law, implication between claims, counterexample-guided search. | 🤖 | 7/10 |
 
 The retired two-op kernel remains intact under [`archive/live-kernel/`](archive/live-kernel/) for legacy host tests and website playground examples.
@@ -295,9 +295,9 @@ scripts/                    -- bootstrap, tests, experiments, packaging and proo
 website/                    -- playground, editor, documentation and project status
 
 core/                       -- the verified algebraic-effect kernel & direct Lean 4 / Rocq 9 proofs
-  primitives.disp, eff.disp --   substrate + free-monad `Eff` trees, prisms, and `eff_engine`
+  primitives.disp, eff.disp --   tree operations, effect trees and handlers
   sym_machine.disp          --   unforgeable `Val`, 6-field bucketed `Env`, symbolic machine `Mach`
-  kernel.disp               --   5 prism-lifted handlers (`h_pure`..`h_w`), `IndOp.Lex`, `check_module_eff`
+  kernel.disp               --   `TyOp`, seven proof effects, `eff_engine` and `check_cert`
   power_kernels.disp        --   separate 10-tier proof-power hierarchy (`H_SUPER`..`H_VOPENKA`)
   lean/, rocq/              --   direct compiled-tree soundness proofs (`verify.sh --strict`, `verify_ext.sh --strict`)
   *.lock.json, export.py     --   pinned kernel and extension tree hashes and proof exporter

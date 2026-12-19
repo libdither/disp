@@ -19,6 +19,9 @@ open use "../base.disp"
 open use "../presheaf.disp"
 open use "./cubical.disp"
 
+// Composition uses the paths, their endpoints and the faces of the filled box.
+let elab_settings := cons(pair("seed_depth", 16), elab_settings)
+
 impl Kan {
 	/// Open 2-box in `X`: bottom `b`, left wall `l`, right wall `r` matching at bottom corners
 	OpenBox : Cube.PSh -> Type_0 := {X} =>
@@ -32,13 +35,15 @@ impl Kan {
 
 	/// Filled 2-box: a 2-cube `sq : X(2)` whose `bot`, `left`, `right` match and whose `top` lid connects `l(1)` to `r(1)`
 	FilledBox : {X : Cube.PSh} -> X.fst(1) -> X.fst(1) -> X.fst(1) -> Type_0 :=> {b, l, r} =>
-		Sigma(X.fst(2), {sq} =>
+		Sigma(X.fst(2), {sq} => {
+			let top := X.snd(1, 2, Cube.top, sq)
 			Pair(
 				Pair(Eq(X.snd(1, 2, Cube.bot, sq), b),
 					Pair(Eq(X.snd(1, 2, Cube.left, sq), l), Eq(X.snd(1, 2, Cube.right, sq), r))),
-				Pair(Eq(X.snd(0, 1, Cube.i0, X.snd(1, 2, Cube.top, sq)), X.snd(0, 1, Cube.i1, l)),
-					Eq(X.snd(0, 1, Cube.i1, X.snd(1, 2, Cube.top, sq)), X.snd(0, 1, Cube.i1, r)))
-			))
+				Pair(Eq(X.snd(0, 1, Cube.i0, top), X.snd(0, 1, Cube.i1, l)),
+					Eq(X.snd(0, 1, Cube.i1, top), X.snd(0, 1, Cube.i1, r)))
+			)
+		})
 
 	/// Kan fibrancy operations on a cubical presheaf `X`: uniform `refl`, `sym`, and Kan `hfill`
 	Ops : Cube.PSh -> Type_0 := {X} =>
@@ -87,24 +92,17 @@ impl Kan {
 		{a : X.fst(0), b : X.fst(0), c : X.fst(0)} ->
 		Cube.Path(X, a, b) -> Cube.Path(X, b, c) -> Cube.Path(X, a, c) :=>
 		{ops, a, b, c, p, q} => {
-			let (rfl_fn, rest) := ops
-			let (_sym, hfill_fn) := rest
-			let (p1, pe) := p
-			let (pe0, pe1) := pe
-			let (q1, qe) := q
-			let (qe0, qe1) := qe
-			let (r1, re) := rfl_fn(a)
-			let (re0, re1) := re
-			let c_left := eq_join(X.fst(0), X.snd(0, 1, Cube.i0, p1), a, X.snd(0, 1, Cube.i0, r1), pe0, re0)
-			let c_right := eq_join(X.fst(0), X.snd(0, 1, Cube.i1, p1), b, X.snd(0, 1, Cube.i0, q1), pe1, qe0)
-			let filled := hfill_fn(pair(p1, pair(r1, pair(q1, pair(c_left, c_right)))))
-			let (sq, fe) := filled
-			let (_faces, top_eqs) := fe
-			let (te0, te1) := top_eqs
-			let lid := X.snd(1, 2, Cube.top, sq)
+			let r := ops.fst(a)
+			let p1 := p.fst
+			let r1 := r.fst
+			let q1 := q.fst
+			let c_left := eq_join(X.fst(0), X.snd(0, 1, Cube.i0, p1), a, X.snd(0, 1, Cube.i0, r1), p.snd.fst, r.snd.fst)
+			let c_right := eq_join(X.fst(0), X.snd(0, 1, Cube.i1, p1), b, X.snd(0, 1, Cube.i0, q1), p.snd.snd, q.snd.fst)
+			let filled := ops.snd.snd(pair(p1, pair(r1, pair(q1, pair(c_left, c_right)))))
+			let lid := X.snd(1, 2, Cube.top, filled.fst)
 			pair(lid, pair(
-				eq_tr(X.fst(0), X.snd(0, 1, Cube.i0, lid), X.snd(0, 1, Cube.i1, r1), a, te0, re1),
-				eq_tr(X.fst(0), X.snd(0, 1, Cube.i1, lid), X.snd(0, 1, Cube.i1, q1), c, te1, qe1)
+				eq_tr(X.fst(0), X.snd(0, 1, Cube.i0, lid), X.snd(0, 1, Cube.i1, r1), a, filled.snd.snd.fst, r.snd.snd),
+				eq_tr(X.fst(0), X.snd(0, 1, Cube.i1, lid), X.snd(0, 1, Cube.i1, q1), c, filled.snd.snd.snd, q.snd.snd)
 			))
 		}
 

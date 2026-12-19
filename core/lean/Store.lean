@@ -73,7 +73,6 @@ macro "fold_subst " e:ident : tactic =>
     | rw [show pair_snd_m $e = activeStore.read .subst $e from rfl])
 
 namespace SoundStore
--- Project a tag or an ordered family of tags (e.g. W descent and its barriers).
 def log (keep : Tree → Bool) : Tree → Tree
   | .fork l xs => if keep (pair_fst_m l) then .fork l (log keep xs) else log keep xs
   | xs => xs

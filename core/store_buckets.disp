@@ -2,7 +2,7 @@ open use "../lib/surface_core.disp"
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 
 // The record bundle is expanded at elaboration. Only the projections used by
-// the selected rules survive. W descent and its barriers share one ordered log.
+// the selected rules survive.
 raw open use raw "../lib/record.disp"
 raw open use raw "primitives.disp"
 

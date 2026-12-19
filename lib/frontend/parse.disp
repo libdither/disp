@@ -103,7 +103,7 @@ raw let rec p_wrap_pis := {ps, cod} =>
 	if (ps == []) { cod }
 	else {
 		let (nm, opt_ty) := ps.head
-		let dom := if (is_stem(opt_ty)) { opt_ty.fst } else { ("Var", "Tree") }
+		let dom := if (is_stem(opt_ty)) { opt_ty.fst } else { ("Var", "Any") }
 		let tag := if (ps.tail == []) { "PiEnd" } else { "Pi" }
 		(tag, (nm, (dom, p_wrap_pis(ps.tail, cod))))
 	}
@@ -147,7 +147,7 @@ raw let rec split_named_fields := {ps} =>
 	if (ps == []) { ([], []) }
 	else {
 		let (nm, opt_ty) := ps.head
-		let ty_e := if (is_stem(opt_ty)) { opt_ty.fst } else { ("Var", "Tree") }
+		let ty_e := if (is_stem(opt_ty)) { opt_ty.fst } else { ("Var", "Any") }
 		let rest := split_named_fields(ps.tail)
 		([nm, ...rest.fst], [ty_e, ...rest.snd])
 	}

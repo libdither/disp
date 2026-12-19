@@ -21,14 +21,9 @@ raw st_append :: {xs : List(Tree), ys : List(Tree)} -> List(Tree) :=> raw_append
 raw st_lookup :: {alist : List(Tree), k : Tree} -> Tree :=> raw_assoc_lookup(alist, k)
 raw st_mem :: {xs : List(Tree), x : Tree} -> Bool :=> raw_mem(xs, x)
 
-// The extractor recognizes explicit ascriptions only by their closed trees.
-raw let st_cut_apply := {x, p} => p.snd(x)
-raw let st_cut := {T, f} => seal(st_cut_apply, pair(T, f))
-
 raw st_pinned_cut :: {bindings : List(Tree)} -> Tree :=> {
-	let named := st_lookup(bindings, "b_as")
-	let cut := if (is_stem(named)) { named } else { st_lookup(bindings, "as") }
-	if (cut == t(st_cut) && st_lookup(bindings, "b_as_apply") == t(st_cut_apply)) { cut } else { t }
+	let hint := st_lookup(bindings, "as")
+	if (hint == t({_T, v} => v)) { hint } else { t }
 }
 
 /// Prepend all entries from `src` (in order so `src`'s later entries win on lookup) onto `dst`.
@@ -77,12 +72,28 @@ raw mk_mod_art_full :: {exports : List(Tree), rec_meta : List(Tree), tests : Lis
 raw mk_mod_art_all :: {exports : List(Tree), rec_meta : List(Tree), tests : List(Tree), deltas : List(Tree), core_map : List(Tree), export_cirs : List(Tree), all_bindings : List(Tree)} -> Tree :=>
 	pair("ModArt", [exports, rec_meta, tests, deltas, core_map, export_cirs, all_bindings])
 
-/// `mk_mod_art_all` plus exported types, guards and checked entry references.
+/// Build the runtime record once, in the final export order, independent of the caller's syntax.
+raw rec raw_record_val := {fields} =>
+	if (fields.is_nil) { pair([], []) }
+	else {
+		let (names, values) := raw_record_val(fields.tail)
+		pair(cons(fields.head.fst, names), cons(fields.head.snd, values))
+	}
+
 raw mk_mod_art_typed :: {exports : List(Tree), rec_meta : List(Tree), tests : List(Tree), deltas : List(Tree), core_map : List(Tree), export_cirs : List(Tree), all_bindings : List(Tree), export_types : List(Tree), export_guards : List(Tree), checked : List(Tree)} -> Tree :=>
-	pair("ModArt", [exports, rec_meta, tests, deltas, core_map, export_cirs, all_bindings, export_types, export_guards, checked])
+	pair("ModArt", [exports, rec_meta, tests, deltas, core_map, export_cirs, all_bindings, export_types, export_guards, checked, raw_record_val(exports)])
+
+raw art_with_records := {art, records} => pair("ModArt", st_append(art.snd, [records]))
+
+raw art_records :: {a : Tree} -> List(Tree) :=>
+	if (nat_le(12, raw_len(a.snd))) { raw_nth(a.snd, 11) } else { [] }
 
 raw art_checked :: {a : Tree} -> List(Tree) :=> raw_nth(a.snd, 9)
 raw art_exports     :: {a : Tree} -> List(Tree) :=> raw_nth(a.snd, 0)
+raw art_record :: {a : Tree} -> Tree :=> {
+	let record_value := raw_nth(a.snd, 10)
+	if (is_fork(record_value)) { record_value } else { raw_record_val(art_exports(a)) }
+}
 raw art_rec_meta    :: {a : Tree} -> List(Tree) :=> raw_nth(a.snd, 1)
 raw art_tests       :: {a : Tree} -> List(Tree) :=> raw_nth(a.snd, 2)
 raw art_deltas      :: {a : Tree} -> List(Tree) :=> raw_nth(a.snd, 3)
@@ -125,7 +136,7 @@ raw cfg_import_stack :: {c : Tree} -> List(Tree) :=> raw_nth(c.snd, 3)
 raw cfg_mod_cache    :: {c : Tree} -> List(Tree) :=> raw_nth(c.snd, 4)
 raw cfg_vocab        :: {c : Tree} -> Tree :=> raw_nth(c.snd, 5)
 
-// ---- 4. `FrontState` = `pair("FState", [0..21])`
+// ---- 4. `FrontState` = `pair("FState", [0..25])`
 
 raw mk_front_state :: {fields : List(Tree)} -> Tree :=> pair("FState", fields)
 
@@ -156,13 +167,103 @@ raw fs_owners         :: {s : Tree} -> List(Tree) :=>
 raw fs_export_types   :: {s : Tree} -> List(Tree) :=>
 	if (nat_le(20, raw_len(s.snd))) { raw_nth(s.snd, 19) } else { [] }
 
-/// Exact (name, value) bindings map to (module, index :: direct public dependencies).
-/// A leaf module marks a local entry until the loader verifies the whole batch.
+/// Pending checks are prepended and finally reversed. All preceding checks,
+/// including local annotations and givens, occupy slots in the same product.
+raw next_slot := {pending} => t(raw_len(pending))
+
+/// Keep the original upstream selections for both direct reads and implicit prefix replay.
+raw batch_selection := {slots, edges, table} =>
+	if (edges.is_nil && table.is_nil) { slots } else { t((slots, edges, table)) }
+raw selection := {slots, edges} => batch_selection(slots, edges, [])
+raw selected_slots := {sel} => if (is_stem(sel)) { sel.fst.fst } else { sel }
+raw selected_edges := {sel} => if (is_stem(sel)) { sel.fst.snd.fst } else { [] }
+raw selected_table := {sel} => if (is_stem(sel)) { sel.fst.snd.snd } else { [] }
+raw local_selection := {pending, uses} =>
+	selection(cons(next_slot(pending), selected_slots(uses)), selected_edges(uses))
+
+/// Each value indexes (owner, certificate or leaf, required slots) references.
+/// A stem pins a zero-based declaration index. Legacy (type, value) pairs are forks.
+raw checked_for := {index, value} =>
+	if let Stem(refs) = st_lookup(index, value) { refs } else { [] }
+
+raw checked_add := {index, value, ref} =>
+	raw_assoc_set(index, value, cons(ref, checked_for(index, value)))
+
+/// Public and private spellings denote the same lexical binding. Keep every
+/// signature of the incoming binding, even if it shares a tree with the old one.
+raw let rec unshadowed := {refs, incoming} =>
+	if (refs.is_nil) { [] }
+	else {
+		let owner := refs.head.fst
+		let name := if (is_stem(owner)) { owner.fst } else { owner }
+		let rest := unshadowed(refs.tail, incoming)
+		if (is_stem(st_lookup(incoming, name))) { rest } else { cons(refs.head, rest) }
+	}
+
+raw checked_shadow := {index, value, name} => {
+	let refs := checked_for(index, value)
+	let keep := unshadowed(refs, [pair(name, t)])
+	if (keep == refs) { index } else { raw_assoc_set(index, value, keep) }
+}
+
+raw rec checked_merge := {src, dst} =>
+	if (src.is_nil) { dst }
+	else if (dst.is_nil) { src }
+	else {
+		let (value, refs) := src.head
+		let all := st_append(refs, unshadowed(checked_for(dst, value), refs))
+		checked_merge(src.tail, raw_assoc_set(dst, value, all))
+	}
+
 raw fs_checked :: {s : Tree} -> List(Tree) :=> raw_nth(s.snd, 20)
 raw fs_edges :: {s : Tree} -> List(Tree) :=> raw_nth(s.snd, 21)
+/// Field certificates belong to a particular module binding, even when two records are equal.
+raw fs_records :: {s : Tree} -> List(Tree) :=> raw_nth(s.snd, 22)
+
+/// Each record carries its field bindings and checked index. A stem
+/// additionally stores nested records keyed by their own (name, value).
+raw record_meta := {fields, index, nested} =>
+	pair(fields, if (nested.is_nil) { index } else { t(pair(index, nested)) })
+raw record_index := {meta} => if (is_stem(meta.snd)) { meta.snd.fst.fst } else { meta.snd }
+raw record_children := {meta} => if (is_stem(meta.snd)) { meta.snd.fst.snd } else { [] }
+
+/// A nested ReadField wraps the previous projection in a stem. The
+/// outermost owner is always the lexical binding, even for equal records.
+raw rec record_at := {bindings, records, owner} =>
+	if (is_stem(owner)) {
+		let (parent, field) := owner.fst.snd
+		if let Stem(meta) = record_at(bindings, records, parent) {
+			st_lookup(record_children(meta), field)
+		} else { t }
+	} else if let Stem(value) = st_lookup(bindings, owner) {
+		st_lookup(records, pair(owner, value))
+	} else { t }
+
+raw rec map_records := {records, transform} =>
+	if (records.is_nil) { [] }
+	else {
+		let (binding, meta) := records.head
+		let index := transform(record_index(meta), meta.fst)
+		let children := map_records(record_children(meta), transform)
+		cons(pair(binding, record_meta(meta.fst, index, children)), map_records(records.tail, transform))
+	}
+
+/// Published signatures survive private declarations and non-barrel opens.
+raw fs_pub_checked :: {s : Tree} -> List(Tree) :=> raw_nth(s.snd, 23)
+
+raw fs_pub_records :: {s : Tree} -> List(Tree) :=> raw_nth(s.snd, 24)
+
+/// Sparse map from pending proof slot to its lexical upstream dependencies.
+raw fs_slot_edges := {fs} => raw_nth(fs.snd, 25)
 
 raw fs_set :: {s : Tree, idx : Nat, v : Tree} -> Tree :=>
 	pair("FState", raw_list_set_at(s.snd, idx, v))
+
+raw fs_with_checked := {fs, lexical, published} =>
+	fs_set(fs_set(fs, 20, lexical), 23, published)
+
+raw fs_with_records := {fs, meta, records} =>
+	fs_set(fs_set(fs, 2, meta), 22, records)
 
 // ---- 5. `FrontStep` & `StateDelta` constructors
 

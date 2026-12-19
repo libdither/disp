@@ -45,44 +45,44 @@ let rec fo_concat := {xs} =>
 
 // ---- 1. `FO_IR` AST constructors
 impl Fo {
-	var : Tree := {i} => pair("Var", i)
+	var : Any := {i} => pair("Var", i)
 	leaf : Tree := pair("Leaf", t)
-	const_t : Tree := {v} => pair("Const", v)
-	stem_e : Tree := {a} => pair("Stem", a)
-	fork_e : Tree := {l, r} => pair("Fork", pair(l, r))
-	fst_e : Tree := {x} => pair("Fst", x)
-	snd_e : Tree := {x} => pair("Snd", x)
-	eq_e : Tree := {a, b} => pair("Eq", pair(a, b))
-	is_tag : Tree := {k, x} => pair("IsTag", pair(k, x))
-	not_e : Tree := {x} => pair("Not", x)
-	if_e : Tree := {c, th, el} => pair("If", pair(c, pair(th, el)))
+	const_t : Any := {v} => pair("Const", v)
+	stem_e : Any := {a} => pair("Stem", a)
+	fork_e : Any := {l, r} => pair("Fork", pair(l, r))
+	fst_e : Any := {x} => pair("Fst", x)
+	snd_e : Any := {x} => pair("Snd", x)
+	eq_e : Any := {a, b} => pair("Eq", pair(a, b))
+	is_tag : Any := {k, x} => pair("IsTag", pair(k, x))
+	not_e : Any := {x} => pair("Not", x)
+	if_e : Any := {c, th, el} => pair("If", pair(c, pair(th, el)))
 	/// `Triage(scrut, slot, on_leaf, on_stem, on_fork)` binds stem child at `slot`, fork children at `slot` and `slot + 1`.
-	triage_e : Tree := {sc, slot, on_l, on_s, on_f} =>
+	triage_e : Any := {sc, slot, on_l, on_s, on_f} =>
 		pair("Triage", pair(sc, pair(slot, pair(on_l, pair(on_s, on_f)))))
-	let_e : Tree := {slot, rhs, body} => pair("Let", pair(slot, pair(rhs, body)))
-	call_e : Tree := {fn_idx, args} => pair("Call", pair(fn_idx, args))
-	apply_e : Tree := {f, x} => pair("Apply", pair(f, x))
+	let_e : Any := {slot, rhs, body} => pair("Let", pair(slot, pair(rhs, body)))
+	call_e : Any := {fn_idx, args} => pair("Call", pair(fn_idx, args))
+	apply_e : Any := {f, x} => pair("Apply", pair(f, x))
 	/// Linear-memory O(1) read at constant word offset `k` (returns `t` if unset).
-	mem_load_e : Tree := {k} => pair("MemLoad", k)
+	mem_load_e : Any := {k} => pair("MemLoad", k)
 	/// Linear-memory O(1) write `mem[k] := val`, then evaluate `body`.
-	mem_store_e : Tree := {k, val, body} => pair("MemStore", pair(k, pair(val, body)))
+	mem_store_e : Any := {k, val, body} => pair("MemStore", pair(k, pair(val, body)))
 	/// Guarded unboxed `U64` arithmetic region encoding its final `u64` word back to a unary `Nat` tree.
-	u64_nat_e : Tree := {u} => pair("U64Nat", u)
+	u64_nat_e : Any := {u} => pair("U64Nat", u)
 	/// Guarded unboxed `U64` comparison (`pair(op_tag, pair(a, b))`).
-	u64_bool_e : Tree := {op, a, b} => pair("U64Bool", pair(op, pair(a, b)))
+	u64_bool_e : Any := {op, a, b} => pair("U64Bool", pair(op, pair(a, b)))
 	/// `FoU64Expr` constructors for pure-Disp guarded unboxed `U64` lowering.
-	u64_const : Tree := {w} => pair("U64Const", w)
-	u64_decode : Tree := {e} => pair("U64Decode", e)
-	u64_un : Tree := {op, a} => pair(op, a)
-	u64_bin : Tree := {op, a, b} => pair(op, pair(a, b))
-	fn : Tree := {arity, num_locals, body} => pair("FoFn", pair(pair(arity, num_locals), body))
-	mod : Tree := {fns, entry} => pair("FoMod", pair(fns, entry))
+	u64_const : Any := {w} => pair("U64Const", w)
+	u64_decode : Any := {e} => pair("U64Decode", e)
+	u64_un : Any := {op, a} => pair(op, a)
+	u64_bin : Any := {op, a, b} => pair(op, pair(a, b))
+	fn : Any := {arity, num_locals, body} => pair("FoFn", pair(pair(arity, num_locals), body))
+	mod : Any := {fns, entry} => pair("FoMod", pair(fns, entry))
 
-	fn_arity : Tree := {f} => { let (_, payload) := f; let (hdr, _) := payload; hdr.fst }
-	fn_locals : Tree := {f} => { let (_, payload) := f; let (hdr, _) := payload; hdr.snd }
-	fn_body : Tree := {f} => { let (_, payload) := f; payload.snd }
-	mod_fns : Tree := {m} => { let (_, payload) := m; payload.fst }
-	mod_entry : Tree := {m} => { let (_, payload) := m; payload.snd }
+	fn_arity : Any := {f} => { let (_, payload) := f; let (hdr, _) := payload; hdr.fst }
+	fn_locals : Any := {f} => { let (_, payload) := f; let (hdr, _) := payload; hdr.snd }
+	fn_body : Any := {f} => { let (_, payload) := f; payload.snd }
+	mod_fns : Any := {m} => { let (_, payload) := m; payload.fst }
+	mod_entry : Any := {m} => { let (_, payload) := m; payload.snd }
 }
 
 // ---- 2. Staged Operational Semantics (`Fo.eval_one_step`, `Fo.eval_mod`)
@@ -222,10 +222,10 @@ let rec fo_eval_call := {fns, fuel, fn_idx, args} =>
 
 impl Fo {
 	/// Evaluate `FO_IR` expression `e` with explicit call oracle `call_oracle(fn_idx, args) -> Option(Tree)`.
-	eval_one_step : Tree := {e, env, call_oracle} => fo_stage_expr(e)(call_oracle, env)
+	eval_one_step : Any := {e, env, call_oracle} => fo_stage_expr(e)(call_oracle, env)
 
 	/// Evaluate `FO_IR` module `m` on `args` with recursion depth `fuel`.
-	eval_mod : Tree := {m, args, fuel} => fo_eval_call(Fo.mod_fns(m), fuel, Fo.mod_entry(m), args)
+	eval_mod : Any := {m, args, fuel} => fo_eval_call(Fo.mod_fns(m), fuel, Fo.mod_entry(m), args)
 }
 
 // ---- 3. Pure-Disp deterministic lowering (`Fo.compile_expr` / `Fo.compile_fn` / `Fo.compile_mod` / `Fo.compile_mod_tce`)
@@ -920,15 +920,15 @@ let rec fo_compile_fns_tce := {idx, fns} =>
 	else { cons(fo_compile_fn_tce(idx, fns.head), fo_compile_fns_tce(succ(idx), fns.tail)) }
 
 impl Fo {
-	compile_expr : Tree := {scratch, e} => fo_compile_expr(scratch, e)
-	compile_fn : Tree := fo_compile_fn
-	compile_fn_tce : Tree := fo_compile_fn_tce
-	compile_fn_mem : Tree := {mem_words, f} => fo_compile_fn_mem_w(mem_words, f)
-	compile_mod : Tree := {m} =>
+	compile_expr : Any := {scratch, e} => fo_compile_expr(scratch, e)
+	compile_fn : Any := fo_compile_fn
+	compile_fn_tce : Any := fo_compile_fn_tce
+	compile_fn_mem : Any := {mem_words, f} => fo_compile_fn_mem_w(mem_words, f)
+	compile_mod : Any := {m} =>
 		WTModule.new(fo_compile_fns(Fo.mod_fns(m)), Fo.mod_entry(m))
-	compile_mod_tce : Tree := {m} =>
+	compile_mod_tce : Any := {m} =>
 		WTModule.new(fo_compile_fns_tce(0, Fo.mod_fns(m)), Fo.mod_entry(m))
-	compile_mod_mem : Tree := {mem_words, m} =>
+	compile_mod_mem : Any := {mem_words, m} =>
 		WTModule.new(fo_compile_fns_mem(mem_words, Fo.mod_fns(m)), Fo.mod_entry(m))
 }
 
@@ -1126,10 +1126,10 @@ let rec fo_run_certs := {xs, go} =>
 // Proves every rule used by `extractFoModule` & verified by `Fo.verify_core_mod` agrees identically
 // with Disp's exact prelude combinators on ALL symbolic `Tree` values.
 impl Core {
-	var : Tree := {name} => pair("CVar", name)
-	lit : Tree := {v} => pair("CLit", v)
-	app : Tree := {f, x} => pair("CApp", pair(f, x))
-	lam : Tree := {x, body} => pair("CLam", pair(x, body))
+	var : Any := {name} => pair("CVar", name)
+	lit : Any := {v} => pair("CLit", v)
+	app : Any := {f, x} => pair("CApp", pair(f, x))
+	lam : Any := {x, body} => pair("CLam", pair(x, body))
 }
 
 let fo_no_call := {_idx, _vs} => None
@@ -1331,7 +1331,7 @@ let mk_cert_pass_tce_triage_step := {go} => {
 
 impl Fo {
 	/// Lazy list of `(name, {go} => verdict)` for all 20 universal `FO_IR -> WTModule` compiler soundness theorems.
-	compiler_certs : Tree := [
+	compiler_certs : List(Pair(Tree, Any)) := [
 		pair("leaf", mk_cert_fo_leaf),
 		pair("const", mk_cert_fo_const),
 		pair("var", mk_cert_fo_var),
@@ -1357,7 +1357,7 @@ impl Fo {
 	]
 
 	/// Lazy list of `(name, {go} => verdict)` for all 19 universal `Core -> FO_IR` lowering soundness theorems.
-	core_lowering_certs : Tree := [
+	core_lowering_certs : List(Pair(Tree, Any)) := [
 		pair("core_leaf", mk_cert_core_leaf),
 		pair("core_const", mk_cert_core_const),
 		pair("core_var", mk_cert_core_var),
@@ -1380,7 +1380,7 @@ impl Fo {
 	]
 
 	/// Lazy list of `(name, {go} => verdict)` for all 6 universal `FO_IR` pass & TCE soundness theorems.
-	pass_certs : Tree := [
+	pass_certs : List(Pair(Tree, Any)) := [
 		pair("pass_inline_beta", mk_cert_pass_inline_beta),
 		pair("pass_copy_prop", mk_cert_pass_copy_prop),
 		pair("pass_dead_let", mk_cert_pass_dead_let),
@@ -1390,16 +1390,16 @@ impl Fo {
 	]
 
 	/// Run all 20 universal `FO_IR -> WTModule` compiler soundness theorems in Disp's kernel.
-	certify_compiler : Tree := {go} => fo_run_certs(Fo.compiler_certs, go)
+	certify_compiler : Any := {go} => fo_run_certs(Fo.compiler_certs, go)
 
 	/// Run all 19 universal `Core -> FO_IR` lowering soundness theorems in Disp's kernel.
-	certify_core_lowering : Tree := {go} => fo_run_certs(Fo.core_lowering_certs, go)
+	certify_core_lowering : Any := {go} => fo_run_certs(Fo.core_lowering_certs, go)
 
 	/// Run all 6 universal `FO_IR` inlining, simplification & TCE soundness theorems in Disp's kernel.
-	certify_passes : Tree := {go} => fo_run_certs(Fo.pass_certs, go)
+	certify_passes : Any := {go} => fo_run_certs(Fo.pass_certs, go)
 
 	/// Run ALL 45 universal end-to-end compiler soundness theorems (`Core -> FO_IR -> Opt/TCE -> WTModule`).
-	certify_all : Tree := {go} => {
+	certify_all : Any := {go} => {
 		let r1 := fo_run_certs(Fo.core_lowering_certs, go)
 		if (r1 == YES) {
 			let r2 := fo_run_certs(Fo.pass_certs, go)
@@ -1409,26 +1409,26 @@ impl Fo {
 
 	// ---- 5. Per-function `f <-> Fo.eval` kernel link certifiers
 	/// Certify non-recursive 1-arg function `spec` equals `Fo.eval_mod(ir_mod, [x], fuel)` for ALL `x : Tree`.
-	certify_fn_1 : Tree := {ir_mod, spec, fuel} =>
+	certify_fn_1 : Any := {ir_mod, spec, fuel} =>
 		accepts_at(6, PROOF_FUEL,
 			{x : Tree} -> Eq(Fo.eval_mod(ir_mod, [x], fuel), Some(spec(x))),
 			{_x} => t)
 
 	/// Certify non-recursive 2-arg function `spec` equals `Fo.eval_mod(ir_mod, [x, y], fuel)` for ALL `x, y : Tree`.
-	certify_fn_2 : Tree := {ir_mod, spec, fuel} =>
+	certify_fn_2 : Any := {ir_mod, spec, fuel} =>
 		accepts_at(6, PROOF_FUEL,
 			{x : Tree} -> {y : Tree} -> Eq(Fo.eval_mod(ir_mod, [x, y], fuel), Some(spec(x, y))),
 			{_x, _y} => t)
 
 	/// Certify non-recursive 3-arg function `spec` equals `Fo.eval_mod(ir_mod, [x, y, z], fuel)` for ALL `x, y, z : Tree`.
-	certify_fn_3 : Tree := {ir_mod, spec, fuel} =>
+	certify_fn_3 : Any := {ir_mod, spec, fuel} =>
 		accepts_at(6, PROOF_FUEL,
 			{x : Tree} -> {y : Tree} -> {z : Tree} -> Eq(Fo.eval_mod(ir_mod, [x, y, z], fuel), Some(spec(x, y, z))),
 			{_x, _y, _z} => t)
 
 	/// Certify recursive 1-arg function step: for ANY recursive oracle `self : Tree -> Tree` and ALL `x : Tree`,
 	/// one step of `ir_fn` equals `Some(step_fn(self, x))`! Zero loop-invariant synthesis needed.
-	certify_rec_1 : Tree := {ir_fn, step_fn} => {
+	certify_rec_1 : Any := {ir_fn, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
 		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
 		accepts_at(6, PROOF_FUEL,
@@ -1439,7 +1439,7 @@ impl Fo {
 
 	/// Certify recursive 2-arg function step (covers `Nat.add`, `Nat.saturating_sub`, `Nat.le`, `append`,
 	/// `raw_occurs`, `app_lookup`, AND higher-order callbacks `map(xs, f)` / `filter(xs, p)`!).
-	certify_rec_2 : Tree := {ir_fn, step_fn} => {
+	certify_rec_2 : Any := {ir_fn, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
 		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
 		accepts_at(6, PROOF_FUEL,
@@ -1451,7 +1451,7 @@ impl Fo {
 
 	/// Certify recursive 2-arg predicate step (`self : Tree -> Tree -> Bool`, covers `raw_occurs`, `Nat.le`, etc.).
 	/// Splits `y` upfront so `y == x` facts match identically on both sides of the equality.
-	certify_rec_bool_2 : Tree := {ir_fn, step_fn} => {
+	certify_rec_bool_2 : Any := {ir_fn, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
 		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
 		accepts_at(6, PROOF_FUEL,
@@ -1462,7 +1462,7 @@ impl Fo {
 	}
 
 	/// Certify recursive 2-arg higher-order function step (covers `map(xs, f)`, `filter(xs, p)`!).
-	certify_rec_ho2 : Tree := {ir_fn, step_fn} => {
+	certify_rec_ho2 : Any := {ir_fn, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
 		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
 		accepts_at(6, PROOF_FUEL,
@@ -1473,7 +1473,7 @@ impl Fo {
 	}
 
 	/// Certify recursive 3-arg function step (covers `ext_get`, `ext_put`, `reduce`!).
-	certify_rec_3 : Tree := {ir_fn, step_fn} => {
+	certify_rec_3 : Any := {ir_fn, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
 		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
 		accepts_at(6, PROOF_FUEL,
@@ -1485,7 +1485,7 @@ impl Fo {
 	}
 
 	/// Certify recursive 3-arg higher-order function step (covers `app_put(xs, key, wrap)`!).
-	certify_rec_ho3 : Tree := {ir_fn, step_fn} => {
+	certify_rec_ho3 : Any := {ir_fn, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
 		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
 		accepts_at(6, PROOF_FUEL,
@@ -1497,7 +1497,7 @@ impl Fo {
 	}
 
 	/// Certify a 4-arg function calling a single 3-arg peer (e.g. `advance_ev` calling `advance_ev_step`).
-	certify_mod_4_p3 : Tree := {ir_fn, step_fn} => {
+	certify_mod_4_p3 : Any := {ir_fn, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
 		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
 		accepts_at(6, PROOF_FUEL,
@@ -1509,7 +1509,7 @@ impl Fo {
 	}
 
 	/// Certify a 2-arg function in a multi-function `FoMod` against `mk_oracles(o2, o3)`.
-	certify_mod_2 : Tree := {ir_fn, mk_oracles, step_fn} => {
+	certify_mod_2 : Any := {ir_fn, mk_oracles, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
 		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
 		accepts_at(6, PROOF_FUEL,
@@ -1520,7 +1520,7 @@ impl Fo {
 	}
 
 	/// Certify a 3-arg function in a multi-function `FoMod` against `mk_oracles(o1, o2, o3, o4)`.
-	certify_mod_3 : Tree := {ir_fn, mk_oracles, step_fn} => {
+	certify_mod_3 : Any := {ir_fn, mk_oracles, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
 		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
 		accepts_at(6, PROOF_FUEL,
@@ -1533,7 +1533,7 @@ impl Fo {
 	}
 
 	/// Certify a 4-arg function in a multi-function `FoMod` against `mk_oracles(o1a, o1b, o2a, o2b, o3, o4)`.
-	certify_mod_4 : Tree := {ir_fn, mk_oracles, step_fn} => {
+	certify_mod_4 : Any := {ir_fn, mk_oracles, step_fn} => {
 		let pad := fo_pad(Fo.fn_locals(ir_fn))
 		let ev_b := fo_stage_expr(Fo.fn_body(ir_fn))
 		accepts_at(6, PROOF_FUEL,
@@ -2461,7 +2461,7 @@ impl Fo {
 	/// 19 kernel-certified `Core -> FO_IR` lowering rules (`Fo.certify_core_lowering`).
 	/// Enforces that `mod_entry` is a `"Top"` spec and no `"InnerFix"` index is exposed via
 	/// `peer_table` or `spec_table` (closing the unverified-InnerFix bypass).
-	verify_core_mod : Tree := {known_map, peer_table, spec_table, as_opt, fn_specs, raw_fo_mod} => {
+	verify_core_mod : Any := {known_map, peer_table, spec_table, as_opt, fn_specs, raw_fo_mod} => {
 		let fns := Fo.mod_fns(raw_fo_mod)
 		let entry_idx := Fo.mod_entry(raw_fo_mod)
 		if (not(has_index(fn_specs, entry_idx))) { false }
@@ -2480,7 +2480,7 @@ impl Fo {
 
 	/// Verify in O(|AST|) that `opt_fo_mod` was derived from `raw_fo_mod` strictly via the
 	/// kernel-certified inlining, copy-prop, dead-pure-`Let`, and compaction rules (`Fo.certify_passes`).
-	verify_opt_mod : Tree := {raw_fo_mod, opt_fo_mod, remap} => {
+	verify_opt_mod : Any := {raw_fo_mod, opt_fo_mod, remap} => {
 		let entry_mp := fo_assoc_get(remap, Fo.mod_entry(raw_fo_mod))
 		if (entry_mp.fst == "Some" && entry_mp.snd == Fo.mod_entry(opt_fo_mod)) {
 			fo_verify_opt_pairs(remap, Fo.mod_fns(raw_fo_mod), Fo.mod_fns(opt_fo_mod), remap)

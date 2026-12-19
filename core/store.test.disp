@@ -26,7 +26,8 @@ test prove({xs : Tree, tag : Tree, k : Tree, v : Tree} ->
 	Eq(Env.facts(insert(xs, tag, k, v)), pair((tag, k, v), xs)), {_, _, _, _} => t) = true
 test prove({xs : Tree, tag : Tree, k : Tree, v : Tree, rest : Tree} ->
 	Eq(project(tag, Env.facts(insert(xs, tag, k, v)), rest), pair(pair(k, v), rest)), {_, _, _, _, _} => t) = true
-test prove({xs : Tree, tag : Tree, other : Tree, rest : Tree} ->
+// Deciding equality of arbitrary Tree tags uses structural induction.
+test b_check_row(ROW_IND, 4, 512, {xs : Tree, tag : Tree, other : Tree, rest : Tree} ->
 	Eq(project(tag, Env.facts(insert(xs, other, t, t)), rest),
 		if (tag == other) { pair(pair(t, t), rest) } else { rest }), {_, _, _, _} => t) = true
 test prove({xs : Tree, tag : Tree, k : Tree, v : Tree} ->
@@ -38,31 +39,24 @@ let routed := {push, expect} => prove(
 	{s : Tree, m : Tree, p : Tree, e : Tree, f : Tree, k : Tree, v : Tree} ->
 	Eq(push(state(s, m, p, e, f), k, v), expect(s, m, p, e, f, k, v)), {_, _, _, _, _, _, _} => t)
 test routed(Env.push_subst, {s, m, p, e, f, k, v} =>
-	state(pair(Layer.LSubst(k, v), s), m, p, e, f)) = true
+	state(pair(OpEnv.LSubst(k, v), s), m, p, e, f)) = true
 test routed(Env.push_memo, {s, m, p, e, f, k, v} =>
-	state(s, pair(Layer.LMemo(k, v), m), p, e, f)) = true
+	state(s, pair(OpEnv.LMemo(k, v), m), p, e, f)) = true
 test routed(Env.push_pred, {s, m, p, e, f, k, v} =>
-	state(s, m, pair(Layer.LPred(k, v), p), e, f)) = true
+	state(s, m, pair(OpEnv.LPred(k, v), p), e, f)) = true
 test routed(Env.push_eq, {s, m, p, e, f, k, v} =>
-	state(s, m, p, pair(Layer.LEq(k, v), e), f)) = true
+	state(s, m, p, pair(OpEnv.LEq(k, v), e), f)) = true
 test routed({e, k, v} => Env.push_fact(e, Layer.LPi(k, v, v)), {s, m, p, e, f, k, v} =>
 	state(s, m, p, e, pair(Layer.LPi(k, v, v), f))) = true
 
 let fold := tree_rec(0, {c, ih} => succ(ih(pair(c, t))), {_l, r, _il, ir} => succ(ir(pair(r, t))))
 let entries := [(t, Tree -> Nat, fold)]
 let proofs := stem_child(auto_cert_module_row(ROW_ELIM, 6, 2048, entries))
-test K.check_mod((ROW_ELIM, [], entries, proofs)) = true
-test K.check_mod((ROW_FIX, [], entries, proofs)) = false
+test K.check_cert(Cert.new(ROW_ELIM, [], Tree -> Nat, fold, proofs.fst)) = true
+test K.check_cert(Cert.new(ROW_FIX, [], Tree -> Nat, fold, proofs.fst)) = false
 
 let log := [(ENV_PI, 0, 1), (ENV_UNIV, 0, 2), (ENV_PI, 0, 3)]
 test env_lookup_tagged(log, ENV_PI, 0) = t(1)
 test env_has_pair(log, ENV_PI, 0, 3) = true
 test env_has_pair(log, ENV_PI, 0, 2) = false
 test env_lookup_tagged(log, ENV_PI, 1) = t
-
-// A newer recursive call hides old descent evidence only for that function.
-let edge := Layer.LWSub(1, 0, v_leaf)
-let guard_f := Layer.LWRec(v_leaf, t, t)
-test env_w_desc([guard_f, edge], v_leaf, v_leaf, 1, 0) = false
-test env_w_desc([edge, guard_f], v_leaf, v_leaf, 1, 0) = true
-test env_w_desc([guard_f, edge], v_false, v_leaf, 1, 0) = true

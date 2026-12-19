@@ -16,6 +16,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
+export DISP_ROOT="${DISP_ROOT:-$ROOT_DIR}"
 
 STRICT="${CORE_STRICT:-0}"
 RUN_EXPORT=0
@@ -132,7 +133,10 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
   for m in Tree KernelTree Lift KernelLift Spec Sem Store Model Recursors Sound Proofs ExtTree ExtLift ExtSpec; do
     "$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/$m.v"
   done
-  ROCQ_OUT="$("$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/ExtProofs.v" 2>&1)"
+  ROCQ_OUT="$("$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/ExtProofs.v" 2>&1)" || {
+    printf '%s\n' "$ROCQ_OUT" >&2
+    exit 1
+  }
   printf '%s\n' "$ROCQ_OUT"
   rm -rf "$TMP_ROCQ"
   trap - EXIT

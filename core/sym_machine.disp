@@ -1,12 +1,8 @@
-// ============================================================================
-// Disp Symbolic Tree-Calculus Machine (`core/sym_machine.disp`)
-// ============================================================================
-// Boxed concrete/symbolic values (`Val`), abstract-evaluation environment layers
-// (`Layer`), and a single-step tree-calculus CESK machine (`Mach`).
-
+// Open tree-calculus evaluation. Concrete trees are boxed in stems, symbolic values in tagged forks.
 open given K : K.Any := use raw "../lib/typeset.disp" {}
 
 raw open use raw "primitives.disp"
+raw open use raw "eff.disp"
 raw open use raw "../lib/enum.disp"
 raw open use raw "../lib/record.disp"
 
@@ -14,149 +10,72 @@ raw open use raw "../lib/record.disp"
 raw open use raw "store_buckets.disp"
 open use "store_buckets.disp"
 raw given Store : Pair(Pair(Bool, Tree), Pair(Tree, Tree)) := SixBucketStore
-
 raw let elab_settings := [pair("enum_tag", "idx")]
-let elab_settings := cons(pair("enum_tag", "idx"), K.elab_settings)
-
-raw rec Nat := {v} => triage(true, {_c} => false, {l, r} => is_leaf(l) && Nat(r), v)
-
-// Runtime identity cut combinator: `b_as(T, f)(x) == f(x)`
-raw b_as_apply := {x, p} => p.snd(x)
-raw b_as := {T, f} => seal(b_as_apply, pair(T, f))
-
-raw fix_sig := (fix({s, x} => s(x))).fst
-raw id_comb := t(t(t, t), t)
-
-// ---- 1. Boxed Symbolic Values (`Val`) ----
-// Concrete values are unforgeable stems `t(x)` (O(1) fast path);
-// symbolic values are numeral-tagged `Val` forks (0..3).
+// A request contains a context and a six-field store. Check all nested products.
+let elab_settings := cons(pair("seed_depth", 10), cons(pair("enum_tag", "idx"), K.elab_settings))
 
 raw export Enum.new("Val", <
 	VStem : { child : Val },
 	VFork : { left : Val, right : Val },
 	VSym  : { id : Nat },
-	VCall : { fn : Val, arg : Val },
+	VEq1  : { lhs : Val },
 >)
 
-let Val := {v} => if (is_stem(v)) { true } else { is_fork(v) && (Val.is_v_stem(v) || Val.is_v_fork(v) || Val.is_v_sym(v) || Val.is_v_call(v)) }
-
+let Val := {v} => is_stem(v) || (is_fork(v) &&
+	(Val.is_v_stem(v) || Val.is_v_fork(v) || Val.is_v_sym(v) || Val.is_v_eq1(v)))
 raw v_conc : Tree -> Val := {x} => t(x)
 raw v_is_conc : Tree -> Bool := is_stem
 raw v_conc_val := stem_child
-
-raw v_is_stem_v : Tree -> Bool := {v} => is_fork(v) && Val.is_v_stem(v)
-raw v_is_fork_v : Tree -> Bool := {v} => is_fork(v) && Val.is_v_fork(v)
 raw v_is_sym : Tree -> Bool := {v} => is_fork(v) && Val.is_v_sym(v)
-raw v_is_call : Tree -> Bool := {v} => is_fork(v) && Val.is_v_call(v)
-
+raw v_is_eq1 : Tree -> Bool := {v} => is_fork(v) && Val.is_v_eq1(v)
 raw v_leaf : Val := v_conc(t)
-raw v_true : Val := v_conc(true)
 raw v_false : Val := v_conc(false)
-
-raw v_stem : Tree -> Val := {c} =>
-	if (v_is_conc(c)) { v_conc(t(v_conc_val(c))) }
-	else { Val.VStem(c) }
-
+raw v_stem : Tree -> Val := {c} => if (is_stem(c)) { v_conc(t(c.fst)) } else { Val.VStem(c) }
 raw v_fork : Tree -> Tree -> Val := {l, r} =>
-	if (v_is_conc(l) && v_is_conc(r)) { v_conc(pair(v_conc_val(l), v_conc_val(r))) }
-	else { Val.VFork(l, r) }
-
-raw v_sym : Nat -> Val := {u} => Val.VSym(u)
-raw v_call : Tree -> Tree -> Val := {f, x} => Val.VCall(f, x)
+	if (is_stem(l) && is_stem(r)) { v_conc(pair(l.fst, r.fst)) } else { Val.VFork(l, r) }
+raw v_sym : Nat -> Val := Val.VSym
 raw v_seal := {h, p} => v_fork(v_stem(v_conc(h)), v_fork(v_leaf, p))
-
 raw v_is_leaf : Tree -> Bool := {v} => v_is_conc(v) && is_leaf(v_conc_val(v))
-raw v_is_stem : Tree -> Bool := {v} => v_is_stem_v(v) || (v_is_conc(v) && is_stem(v_conc_val(v)))
-raw v_is_fork : Tree -> Bool := {v} => v_is_fork_v(v) || (v_is_conc(v) && is_fork(v_conc_val(v)))
-
-raw v_child := {v} =>
-	if let Stem(x) = v { v_conc(stem_child(x)) }
-	else { v.snd }
-
-raw v_left := {v} =>
-	if let Stem(x) = v { v_conc(x.fst) }
-	else { v.snd.fst }
-
-raw v_right := {v} =>
-	if let Stem(x) = v { v_conc(x.snd) }
-	else { v.snd.snd }
-
+raw v_is_stem : Tree -> Bool := {v} => (is_fork(v) && Val.is_v_stem(v)) || (v_is_conc(v) && is_stem(v_conc_val(v)))
+raw v_is_fork : Tree -> Bool := {v} => (is_fork(v) && Val.is_v_fork(v)) || (v_is_conc(v) && is_fork(v_conc_val(v)))
+raw v_child := {v} => if let Stem(x) = v { v_conc(stem_child(x)) } else { v.snd }
+raw v_left := {v} => if let Stem(x) = v { v_conc(x.fst) } else { v.snd.fst }
+raw v_right := {v} => if let Stem(x) = v { v_conc(x.snd) } else { v.snd.snd }
 raw v_k_shaped : Tree -> Bool := {v} => v_is_fork(v) && v_is_leaf(v_left(v))
-raw v_not_k : Tree -> Bool := {v} => v_is_leaf(v) || v_is_stem(v) || (v_is_fork(v) && (v_is_stem(v_left(v)) || v_is_fork(v_left(v))))
-
+raw v_not_k := {v} => v_is_leaf(v) || v_is_stem(v) ||
+	(v_is_fork(v) && (v_is_stem(v_left(v)) || v_is_fork(v_left(v))))
+/// A negative test needs a known constructor. An unresolved symbol can still be a request.
+raw ordinary := {v} => v_is_leaf(v) || v_is_stem(v) || (v_is_fork(v) && v_not_k(v_left(v)))
 raw is_fix_val : Tree -> Bool := {v} => v_is_fork(v) && v_left(v) == v_conc(fix_sig)
 
 /// Recognize wait-closure `t(t(hd), t(t, dat))` (O(1) head check)
 raw is_wait_of := {hd, tv} =>
 	v_is_fork(tv) && v_is_stem(v_left(tv)) && v_child(v_left(tv)) == v_conc(hd) && v_k_shaped(v_right(tv))
 
-/// Decode any boolean triage `triage(then_v, K(else_v), K(K(else_v)))` (including `cond` and `select`)
-/// into `Some((then_v, else_v))`
-raw decode_branch_fn := {sf} =>
-	if (v_is_fork(sf) && v_is_fork(v_left(sf))) {
-		let br_l := v_left(sf)
-		let br_s := v_right(br_l)
-		let br_f := v_right(sf)
-		if (v_k_shaped(br_s) && v_k_shaped(br_f) && v_k_shaped(v_right(br_f)) &&
-			v_right(br_s) == v_right(v_right(br_f))) {
-			t(pair(v_left(br_l), v_right(br_s)))
+/// Recover both arms when the stem and fork cases return the same constant.
+raw decode_branch_fn := {f} =>
+	if (v_is_fork(f) && v_is_fork(v_left(f))) {
+		let stem := v_right(v_left(f))
+		let fork := v_right(f)
+		if (v_k_shaped(stem) && v_k_shaped(fork) && v_right(fork) == stem) {
+			t(pair(v_left(v_left(f)), v_right(stem)))
 		} else { t }
 	} else { t }
-
-/// Extract `lhs` from a partial `tree_eq(lhs)` call value, or `t` (`None`)
-raw v_teq_lhs := {v} =>
-	if let Val.VCall(fn, lhs) = v {
-		if (fn == v_conc(tree_eq)) { t(lhs) } else { t }
-	} else { t }
-
-// ---- 2. Bucketed Assumption Environment (`Env` & `Layer`) ----
-
-raw export Record.new("Sig",   { dom : Val, fam : Val })
-raw export Record.new("WOrig", { parent : Nat, pos : Val })
 
 raw export Store.snd
 raw empty_env : Env := Store.fst
 
-raw export Enum.new("Layer", <
-	LPruned,                                                    // 0:  reserved (contradiction uses Env.pruned)
-	LSubst : { var : Nat, val : Val },                          // 1:  u = v
-	LEq    : { lhs : Val, rhs : Val },                          // 2:  a == b
-	LPred  : { key : Val, pred : Val },                         // 3:  raw predicate P(v) == true
-	LSigma : { key : Val, dom : Val, fam : Val },               // 4:  v : Sigma(A, fam)
-	LPi    : { key : Tree, dom : Val, fam : Val },              // 5:  f : Pi(A, fam)
-	LRec   : { fn : Val, sig : Sig, orig : Val },               // 6:  structural recursion guard
-	LUniv  : { key : Val, lvl : Nat },                          // 7:  type v : Universe(k)
-	LAbs   : { var : Nat, ty : Nat },                           // 8:  opaque value u : X
-	LMemo  : { call : Tree, res : Nat },                        // 9:  cached call (f, x) = u
-	LNeq   : { lhs : Val, rhs : Val },                          // 10: a != b
-	LW     : { key : Val, shape : Val, pos : Val },             // 11: v : W(A, B)
-	LWSub  : { child : Nat, parent : Nat, pos : Val },          // 12: c is strict W-child of p under B
-	LWRec  : { fn : Val, sig : Sig, orig : WOrig },             // 13: W-recursion guard
-	LWF    : { var : Nat, parent : Nat, shape : Val, w : Sig }, // 14: child-fn u2 of W-node parent
-	LSigSnd: { key : Val, fam : Val, arg : Val },               // 15: deferred Sigma snd typing v : fam(a)
+/// Preserve the shared log's numeric tags when specializing the store.
+raw export Enum.with_tags({_name, i} => if (nat_lt(i, 3)) { succ(i) } else { if (i == 3) { 9 } else { 10 } }, "OpEnv", <
+	LSubst : { var : Nat, val : Val },
+	LEq    : { lhs : Val, rhs : Val },
+	LPred  : { key : Val, pred : Val },
+	LMemo  : { call : Tree, res : Nat },
+	LNeq   : { lhs : Val, rhs : Val },
 >)
-
-// Layer tag constants derived directly from `Layer` constructors (no duplicate magic numbers)
-// Split permissions are restrictions only, so their marker carries no typing claim.
-// The extension checker relies on this log being separate from the facts it strips.
-raw ENV_OPAQUE := t(2)
-raw ENV_SUBST  := Layer.LSubst(0, v_leaf).fst
-raw ENV_EQ     := Layer.LEq(v_leaf, v_leaf).fst
-raw ENV_PRED   := Layer.LPred(v_leaf, v_leaf).fst
-raw ENV_SIGMA  := Layer.LSigma(v_leaf, v_leaf, v_leaf).fst
-raw ENV_PI     := Layer.LPi(v_leaf, v_leaf, v_leaf).fst
-raw ENV_REC    := Layer.LRec(v_leaf, Sig.new(v_leaf, v_leaf), v_leaf).fst
-raw ENV_UNIV   := Layer.LUniv(v_leaf, 0).fst
-raw ENV_ABS    := Layer.LAbs(0, 0).fst
-raw ENV_MEMO   := Layer.LMemo(t, 0).fst
-raw ENV_NEQ    := Layer.LNeq(v_leaf, v_leaf).fst
-raw ENV_W      := Layer.LW(v_leaf, v_leaf, v_leaf).fst
-raw ENV_WSUB   := Layer.LWSub(0, 0, v_leaf).fst
-raw ENV_WREC   := Layer.LWRec(v_leaf, Sig.new(v_leaf, v_leaf), WOrig.new(0, v_leaf)).fst
-raw ENV_WF     := Layer.LWF(0, 0, v_leaf, Sig.new(v_leaf, v_leaf)).fst
-raw ENV_SIGSND := Layer.LSigSnd(v_leaf, v_leaf, v_leaf).fst
-
-raw env_pruned := {env} => env.pruned
+raw ENV_EQ := OpEnv.LEq(v_leaf, v_leaf).fst
+raw ENV_NEQ := OpEnv.LNeq(v_leaf, v_leaf).fst
+raw ENV_PRED := OpEnv.LPred(v_leaf, v_leaf).fst
 
 raw rec env_lookup_tagged := {xs, tag, key} =>
 	if (is_nil(xs)) { t }
@@ -168,23 +87,7 @@ raw rec env_has_pair := {xs, tag, k1, k2} =>
 	else if (xs.fst.fst == tag && xs.fst.snd.fst == k1 && xs.fst.snd.snd == k2) { true }
 	else { env_has_pair(xs.snd, tag, k1, k2) }
 
-raw env_has_eq := {xs, a, b} => env_has_pair(xs, ENV_EQ, a, b) || env_has_pair(xs, ENV_EQ, b, a)
-raw env_has_neq := {xs, a, b} => env_has_pair(xs, ENV_NEQ, a, b) || env_has_pair(xs, ENV_NEQ, b, a)
-
-raw rec env_w_desc := {xs, f, B, child, parent} =>
-	match xs {
-		Leaf => false,
-		Fork(hd, tl) =>
-			match hd {
-				Layer.LWRec(fn_v, _, _) => if (fn_v == f) { false } else { env_w_desc(tl, f, B, child, parent) },
-				Layer.LWSub(c, p, b_v) =>
-					if (c == child && b_v == B) {
-						if (p == parent) { true } else { env_w_desc(tl, f, B, p, parent) }
-					} else { env_w_desc(tl, f, B, child, parent) },
-				_ => env_w_desc(tl, f, B, child, parent),
-			},
-		_ => false,
-	}
+raw env_has_sym := {xs, tag, a, b} => env_has_pair(xs, tag, a, b) || env_has_pair(xs, tag, b, a)
 
 /// A later split can refine an atom already present in an older fact.
 /// Fold the tail first and chase every newly selected RHS only through that tail.
@@ -192,122 +95,107 @@ raw rec resolve_head := {env, v} =>
 	if (is_fork(env) && v_is_sym(v)) {
 		let w := resolve_head(env.snd, v)
 		let hd := env.fst
-		if (hd.fst == ENV_SUBST && w == v_sym(hd.snd.fst)) { resolve_head(env.snd, hd.snd.snd) }
+		if (OpEnv.is_l_subst(hd) && w == v_sym(hd.snd.fst)) { resolve_head(env.snd, hd.snd.snd) }
 		else { w }
 	} else { v }
 
-/// Project a Val's branching structure. Concrete subtrees are already in this form.
-raw rec val_shape := {v, children} =>
+raw rec subst_val := {v, u, rhs} =>
 	match v {
-		Leaf => t,
-		Stem(c) => c,
-		Fork(l, r) =>
-			if (children) { pair(val_shape(l, false), val_shape(r, false)) }
-			else if (v_is_stem_v(v)) { t(val_shape(r, false)) }
-			else if (v_is_fork_v(v) || v_is_call(v)) { val_shape(r, true) }
-			else { t(t) },
-	}
-
-/// Simultaneous descent on the projected tree and its boxed value.
-raw rec subst_val := {shape, u, rhs, v} =>
-	if (v == v_sym(u)) { rhs }
-	else if (is_leaf(shape)) { v }
-	else { match v {
-		Val.VStem(c) => v_stem(subst_val(shape.fst, u, rhs, c)),
-		Val.VFork(l, r) => v_fork(subst_val(shape.fst, u, rhs, l), subst_val(shape.snd, u, rhs, r)),
-		Val.VCall(f, x) => v_call(subst_val(shape.fst, u, rhs, f), subst_val(shape.snd, u, rhs, x)),
+		Val.VSym(x) => if (x == u) { rhs } else { v },
+		Val.VStem(c) => v_stem(subst_val(c, u, rhs)),
+		Val.VFork(l, r) => v_fork(subst_val(l, u, rhs), subst_val(r, u, rhs)),
+		Val.VEq1(lhs) => Val.VEq1(subst_val(lhs, u, rhs)),
 		_ => v,
-	} }
+	}
 
 /// Splits introduce fresh children. Equality insertion normalizes both sides first.
 raw rec deep_resolve := {env, v} =>
 	if (v_is_conc(v)) { v }
 	else if let Fork(hd, tl) = env {
 		let w := deep_resolve(tl, v)
-		if (hd.fst == ENV_SUBST) { subst_val(val_shape(w, false), hd.snd.fst, hd.snd.snd, w) }
+		if (OpEnv.is_l_subst(hd)) { subst_val(w, hd.snd.fst, hd.snd.snd) }
 		else { w }
 	} else { v }
 
-raw rec subterm_go := {shape, a, b} =>
-	if (a == b) { true }
-	else if (is_leaf(shape)) { false }
-	else if (v_is_stem(b)) { subterm_go(shape.fst, a, v_child(b)) }
-	else if (v_is_fork(b)) { subterm_go(shape.fst, a, v_left(b)) || subterm_go(shape.snd, a, v_right(b)) }
-	else { false }
-
-raw v_subterm_eq := {a, b} => subterm_go(val_shape(b, false), a, b)
-
+/// Recurse on the representation. A stem around a value switches to ordinary tree traversal.
+raw rec subterm := {b, boxed, a} =>
+	if (boxed) { a == v_conc(b) || match b {
+		Leaf => false,
+		Stem(c) => subterm(c, true, a),
+		Fork(l, r) => subterm(l, true, a) || subterm(r, true, a),
+	} } else if let Stem(tree) = b { subterm(tree, true, a) }
+	else { a == b || match b {
+		Val.VStem(c) => subterm(c, false, a),
+		Val.VFork(l, r) => subterm(l, false, a) || subterm(r, false, a),
+		_ => false,
+	} }
+raw v_subterm_eq := {a, b} => subterm(b, false, a)
 raw v_strict_subterm := {a, b} =>
 	if (v_is_stem(b)) { v_subterm_eq(a, v_child(b)) }
 	else if (v_is_fork(b)) { v_subterm_eq(a, v_left(b)) || v_subterm_eq(a, v_right(b)) }
 	else { false }
-
 raw EQ_YES := 0
 raw EQ_NO := 1
 raw EQ_UNK := 2
 
-raw rec compare_val := {shape, env, a, b} =>
+/// Unknown symbols and partially applied equality have no observable shape.
+raw v_shape := {v} =>
+	if (v_is_leaf(v)) { t(0) }
+	else if (v_is_stem(v)) { t(1) }
+	else if (v_is_fork(v)) { t(2) }
+	else { t }
+
+raw compare_head := {env, a, b} =>
 	if (a == b) { EQ_YES }
 	else if (v_is_conc(a) && v_is_conc(b)) { EQ_NO }
-	else if (env_has_eq(env, a, b)) { EQ_YES }
-	else if (env_has_neq(env, a, b)) { EQ_NO }
-	else if (v_is_leaf(a) && (v_is_stem(b) || v_is_fork(b))) { EQ_NO }
-	else if (v_is_leaf(b) && (v_is_stem(a) || v_is_fork(a))) { EQ_NO }
-	else if (v_is_stem(a) && v_is_fork(b)) { EQ_NO }
-	else if (v_is_fork(a) && v_is_stem(b)) { EQ_NO }
-	else if (is_leaf(shape)) { EQ_UNK }
-	else if (v_is_stem(a) && v_is_stem(b)) { compare_val(shape.fst, env, v_child(a), v_child(b)) }
-	else if (v_is_fork(a) && v_is_fork(b)) {
-		let r1 := compare_val(shape.fst, env, v_left(a), v_left(b))
-		if (r1 == EQ_NO) { EQ_NO }
-		else {
-			let r2 := compare_val(shape.snd, env, v_right(a), v_right(b))
-			if (r2 == EQ_NO) { EQ_NO }
-			else if (r1 == EQ_YES && r2 == EQ_YES) { EQ_YES }
-			else { EQ_UNK }
-		}
-	}
+	else if (env_has_sym(env, ENV_EQ, a, b)) { EQ_YES }
+	else if (env_has_sym(env, ENV_NEQ, a, b)) { EQ_NO }
+	else if (is_stem(v_shape(a)) && is_stem(v_shape(b)) && v_shape(a) != v_shape(b)) { EQ_NO }
 	else { EQ_UNK }
 
-raw check_eq_go := {env, a0, b0} =>
-	if (a0 == b0) { EQ_YES }
-	else if (v_is_conc(a0) && v_is_conc(b0)) { EQ_NO }
-	else {
-		let a := deep_resolve(env.subst, a0)
-		let b := deep_resolve(env.subst, b0)
-		compare_val(val_shape(a, false), env.eqs, a, b)
-	}
+raw compare_both := {l, r} =>
+	if (l == EQ_NO || r == EQ_NO) { EQ_NO }
+	else if (l == EQ_YES && r == EQ_YES) { EQ_YES }
+	else { EQ_UNK }
 
-raw rec env_lookup_memo := {cur, full_env, f, x} =>
-	match cur {
-		Leaf => t,
-		Fork(hd, tl) =>
-			if let Layer.LMemo((cf, cx), r) = hd {
-				if ((cf == f || (not(v_is_conc(cf) && v_is_conc(f)) && check_eq_go(full_env, cf, f) == EQ_YES)) &&
-					(cx == x || (not(v_is_conc(cx) && v_is_conc(x)) && check_eq_go(full_env, cx, x) == EQ_YES))) {
-					t(r)
-				} else { env_lookup_memo(tl, full_env, f, x) }
-			} else { env_lookup_memo(tl, full_env, f, x) },
-		_ => t,
-	}
+/// Descend directly through a concrete box, or through a tagged constructor's payload.
+raw rec compare_val := {a, boxed, env, b} => {
+	let v := if (boxed) { v_conc(a) } else { a }
+	let verdict := compare_head(env, v, b)
+	if (verdict != EQ_UNK) { verdict }
+	else if let Stem(c) = a {
+		if (not(boxed)) { compare_val(c, true, env, b) }
+		else if (v_is_stem(b)) { compare_val(c, true, env, v_child(b)) }
+		else { EQ_UNK }
+	} else if let Fork(l, r) = a {
+		if (v_is_stem(v) && v_is_stem(b)) { compare_val(r, false, env, v_child(b)) }
+		else if (v_is_fork(v) && v_is_fork(b)) {
+			let left := if (boxed) { compare_val(l, true, env, v_left(b)) }
+				else { compare_val(r.fst, false, env, v_left(b)) }
+			if (left == EQ_NO) { EQ_NO }
+			else if (boxed) { compare_both(left, compare_val(r, true, env, v_right(b))) }
+			else { compare_both(left, compare_val(r.snd, false, env, v_right(b))) }
+		} else { EQ_UNK }
+	} else { EQ_UNK }
+}
 
-raw is_opaque_sym := {env, u} => env_has_pair(env.eqs, ENV_OPAQUE, u, t)
+raw check_eq_go := {env, a, b} =>
+	if (a == b) { EQ_YES }
+	else { compare_val(deep_resolve(env.subst, a), false, env.eqs, deep_resolve(env.subst, b)) }
 
-raw protect_sym := {env, v} =>
-	if let Val.VSym(u) = v { env.with_eqs(cons(pair(ENV_OPAQUE, pair(u, t)), env.eqs)) }
-	else { env }
-
-raw v_is_opaque := {env, v0} =>
-	if let Val.VSym(u) = resolve_head(env.subst, v0) { is_opaque_sym(env, u) } else { false }
-
-// ---- 3. Generic Symbolic Machine (`MFrame`, `Mach`, `AppRule`) ----
-
+raw rec env_lookup_memo := {cur, env, f, x} =>
+	if let Fork(entry, rest) = cur {
+		let (key, r) := entry.snd
+		if (OpEnv.is_l_memo(entry) && check_eq_go(env, key.fst, f) == EQ_YES &&
+			check_eq_go(env, key.snd, x) == EQ_YES) { t(r) }
+		else { env_lookup_memo(rest, env, f, x) }
+	} else { t }
 raw export Enum.new("MFrame", <
 	FTo  : { arg : Val },
 	FRes : { fn : Val },
 	FS   : { rhs : Val, arg : Val },
+	FFam : { family : Val, arg : Val },
 >)
-
 raw export Enum.new("Mach", <
 	MDone  : { val : Val },
 	MRun   : { fn : Val, arg : Val, stack : Tree },
@@ -316,176 +204,183 @@ raw export Enum.new("Mach", <
 
 let Mach := {m} => is_fork(m) && (Mach.is_m_done(m) || Mach.is_m_run(m) || Mach.is_m_stuck(m))
 
-/// Sentinel paused state for conservative backward-inversion halt (not `nil`, not `FRes`)
-raw m_halt : Mach := Mach.MStuck(v_leaf, v_leaf, cons(MFrame.FTo(v_leaf), nil))
-
-raw rec m_deliver_go := {st, inv_mode, v} =>
+/// FFam evaluates the result type only after the value has terminated.
+raw rec m_deliver_go := {st, inv, v} =>
 	if (is_nil(st)) { Mach.MDone(v) }
-	else {
-		match st.fst {
-			MFrame.FTo(a) => Mach.MRun(v, a, st.snd),
-			MFrame.FRes(f) => Mach.MRun(f, v, st.snd),
-			MFrame.FS(b, x) =>
-				if (v_k_shaped(v)) { m_deliver_go(st.snd, inv_mode, v_right(v)) }
-				else if (v_k_shaped(b)) { Mach.MRun(v, v_right(b), st.snd) }
-				else if (inv_mode && not(v_not_k(v))) { m_halt }
-				else { Mach.MRun(b, x, cons(MFrame.FRes(v), st.snd)) },
-		}
-	}
+	else { match st.fst {
+		MFrame.FTo(a) => Mach.MRun(v, a, st.snd),
+		MFrame.FRes(f) => Mach.MRun(f, v, st.snd),
+		MFrame.FFam(f, x) => Mach.MRun(f, x, cons(MFrame.FTo(v), st.snd)),
+		MFrame.FS(b, x) =>
+			if (v_k_shaped(v)) { m_deliver_go(st.snd, inv, v_right(v)) }
+			else if (v_k_shaped(b) && not(v_not_k(v))) { Mach.MRun(v, v_right(b), st.snd) }
+			else if (b == v_conc(id_comb) && not(v_not_k(v))) { Mach.MRun(v, x, st.snd) }
+			// Partial equality always consumes its second operand, including a projection.
+			else if (inv && not(v_is_eq1(v)) && not(v_not_k(v))) { Mach.MStuck(v_leaf, v_leaf, [MFrame.FTo(v_leaf)]) }
+			else { Mach.MRun(b, x, cons(MFrame.FRes(v), st.snd)) },
+	} }
 
-raw m_deliver := {st, v} => m_deliver_go(st, false, v)
-raw m_deliver_inv := {st, v} => m_deliver_go(st, true, v)
-
-raw m_s_mach_go := {inv_mode, c, b, x, st} =>
-	if (v_k_shaped(c)) { m_deliver_go(cons(MFrame.FS(b, x), st), inv_mode, v_right(c)) }
-	else { Mach.MRun(c, x, cons(MFrame.FS(b, x), st)) }
-
-raw m_s_mach := {c, b, x, st} => m_s_mach_go(false, c, b, x, st)
-
-/// Unfold one step of a `fix` application `f(x)` into its body redex
-raw unfold_fix_app := {f, x} =>
-	if (is_fix_val(f)) { m_s_mach(v_child(v_left(f)), v_right(f), x, nil) }
-	else { Mach.MRun(f, x, nil) }
-
-/// Standard tree-calculus reduction (pure 5-rule core)
-raw m_step_core_go := {inv_mode, f, x, st} =>
-	if (v_is_leaf(f)) { m_deliver_go(st, inv_mode, v_stem(x)) }
-	else if (v_is_stem(f)) { m_deliver_go(st, inv_mode, v_fork(v_child(f), x)) }
+raw m_step_core_go := {inv, f, x, st} => {
+	if (v_is_leaf(f)) { m_deliver_go(st, inv, v_stem(x)) }
+	else if (v_is_stem(f)) { m_deliver_go(st, inv, v_fork(v_child(f), x)) }
 	else if (v_is_fork(f)) {
 		let a := v_left(f)
 		let b := v_right(f)
-		if (v_is_leaf(a)) { m_deliver_go(st, inv_mode, b) }
-		else if (v_is_stem(a)) { m_s_mach_go(inv_mode, v_child(a), b, x, st) }
-		else if (v_is_fork(a)) {
-			let l := v_left(a)
-			let s := v_right(a)
-			if (v_is_leaf(x)) { m_deliver_go(st, inv_mode, l) }
-			else if (v_is_stem(x)) { Mach.MRun(s, v_child(x), st) }
+		if (v_is_leaf(a)) { m_deliver_go(st, inv, b) }
+		else if (v_is_stem(a)) {
+			let c := v_child(a)
+			let next := cons(MFrame.FS(b, x), st)
+			if (v_k_shaped(c)) { m_deliver_go(next, inv, v_right(c)) } else { Mach.MRun(c, x, next) }
+		} else if (v_is_fork(a)) {
+			if (v_is_leaf(x)) { m_deliver_go(st, inv, v_left(a)) }
+			else if (v_is_stem(x)) { Mach.MRun(v_right(a), v_child(x), st) }
 			else if (v_is_fork(x)) { Mach.MRun(b, v_left(x), cons(MFrame.FTo(v_right(x)), st)) }
 			else { Mach.MStuck(f, x, st) }
-		}
-		else { Mach.MStuck(f, x, st) }
-	}
-	else { Mach.MStuck(f, x, st) }
+		} else { Mach.MStuck(f, x, st) }
+	} else { Mach.MStuck(f, x, st) }
+}
 
-raw m_step_core := {f, x, st} => m_step_core_go(false, f, x, st)
-
-/// 1st-order symbolic stepper for `env` (used by `core/kernel.disp` & Lean/Rocq lifting)
-raw m_step_env := {env, pause_fix, m} =>
-	match m {
-		Mach.MRun(f0, x0, st) => {
-			let f := resolve_head(env.subst, f0)
-			let x := resolve_head(env.subst, x0)
-			if let Stem(mh) = env_lookup_memo(env.memo, env, f, x) { m_deliver_go(st, pause_fix, v_sym(mh)) }
-			else if (env_has_pair(env.pred, ENV_PRED, x, f)) { m_deliver_go(st, pause_fix, v_true) }
-			else if (v_is_leaf(f)) { m_deliver_go(st, pause_fix, v_stem(x)) }
-			else if (v_is_stem(f)) { m_deliver_go(st, pause_fix, v_fork(v_child(f), x)) }
-			else if (v_k_shaped(f)) { m_deliver_go(st, pause_fix, v_right(f)) }
-			else if (f == v_conc(id_comb)) { m_deliver_go(st, pause_fix, x) }
-			else if (f == v_conc(tree_eq)) { m_deliver_go(st, pause_fix, v_call(v_conc(tree_eq), x)) }
-			else if let Stem(lhs) = v_teq_lhs(f) {
-				let eq := check_eq_go(env, lhs, x)
-				if (eq == EQ_YES) { m_deliver_go(st, pause_fix, v_true) }
-				else if (eq == EQ_NO) { m_deliver_go(st, pause_fix, v_false) }
-				else { Mach.MStuck(f, x, st) }
-			}
-			else if (pause_fix && is_fix_val(f) && v_is_sym(x)) { Mach.MStuck(f, x, st) }
-			else { m_step_core_go(pause_fix, f, x, st) }
-		},
-		_ => m,
-	}
+raw m_step_env := {env, inv, m} =>
+	if let Mach.MRun(fn, arg, st) = m {
+		let f := resolve_head(env.subst, fn)
+		let x := resolve_head(env.subst, arg)
+		if let Stem(u) = env_lookup_memo(env.memo, env, f, x) { m_deliver_go(st, inv, v_sym(u)) }
+		else if (env_has_pair(env.pred, ENV_PRED, x, f)) { m_deliver_go(st, inv, v_leaf) }
+		else if (f == v_conc(id_comb)) { m_deliver_go(st, inv, x) }
+		else if (f == v_conc(Tree) && v_is_conc(x)) { m_deliver_go(st, inv, v_leaf) }
+		else if (f == v_conc(tree_eq)) { m_deliver_go(st, inv, Val.VEq1(x)) }
+		else if (v_is_eq1(f) || f == v_conc(tree_eq(true))) {
+			let lhs := if (v_is_eq1(f)) { f.snd } else { v_leaf }
+			let eq := check_eq_go(env, lhs, x)
+			if (eq == EQ_YES) { m_deliver_go(st, inv, v_leaf) }
+			else if (eq == EQ_NO) { m_deliver_go(st, inv, v_false) }
+			else { Mach.MStuck(Val.VEq1(lhs), x, st) }
+		} else if (inv && is_fix_val(f) && v_is_sym(x)) { Mach.MStuck(f, x, st) }
+		else { m_step_core_go(inv, f, x, st) }
+	} else { m }
 
 raw rec m_steps_env_go := {n, env, pause_fix, m} =>
 	if (is_zero(n)) { m }
 	else if (Mach.is_m_run(m)) { m_steps_env_go(nat_pred(n), env, pause_fix, m_step_env(env, pause_fix, m)) }
 	else { m }
+raw m_resume := {m} => if let Mach.MStuck(f, x, st) = m { Mach.MRun(f, x, st) } else { m }
+raw eval_mach := {env, steps, m} =>
+	if let Mach.MDone(v) = m_steps_env_go(steps, env, false, m_resume(m)) { t(resolve_head(env.subst, v)) } else { t }
 
-raw m_steps_env := {env, pause_fix, n, m} => m_steps_env_go(n, env, pause_fix, m)
-
-/// Resume a paused `MStuck` machine once `env` has gained new facts (`LSubst`/`LEq`/`LMemo`)
-raw m_resume := {m} =>
-	match m {
-		Mach.MStuck(f, x, st) => Mach.MRun(f, x, st),
-		_ => m,
-	}
-
-/// Step a `Mach` to a resolved `Val` (`Some(v)` or `None`)
-raw eval_mach := {env, steps, m0} =>
-	match m_steps_env(env, false, steps, m_resume(m0)) {
-		Mach.MDone(v) => t(resolve_head(env.subst, v)),
-		_ => t,
-	}
-
-/// Step `P(u)` without short-circuiting on `LPred(u, P)` at step 0
-raw m_steps_hyp := {env, pause_fix, steps, P, u} =>
-	m_steps_env(env, pause_fix, steps, m_step_core_go(pause_fix, resolve_head(env.subst, P), resolve_head(env.subst, v_sym(u)), nil))
+/// Bypass the predicate cache on the first step of an inversion.
+raw start_hyp := {env, P, u} =>
+	m_step_core_go(true, resolve_head(env.subst, P), resolve_head(env.subst, v_sym(u)), nil)
 
 raw export Record.new("Ctx",   { env : Env, next : Nat })
-raw export Record.new("Goal",  { ty : Mach, val : Mach })
+raw export Enum.new("Goal", < Eff : { eff : Mach }, Valid : { lvl : Nat, root : Nat, eff : Mach } >)
+let Goal := {g} => is_fork(g) && (Goal.is_eff(g) || Goal.is_valid(g))
+raw goal_call := {T, v} => Goal.Eff(Mach.MRun(T, v, nil))
+raw goal_body := {fam, fn, x} => Goal.Eff(Mach.MRun(fn, x, [MFrame.FFam(fam, x)]))
+raw goal_result := {T, fn, x} => Goal.Eff(Mach.MRun(fn, x, [MFrame.FRes(T)]))
+raw valid_goal := {g} => is_fork(g) && Goal.is_valid(g)
+raw goal_mach := {g} => if (valid_goal(g)) { g.snd.snd.snd } else { g.snd }
+raw with_mach := {g, m} => if (valid_goal(g)) { Goal.Valid(g.snd.fst, g.snd.snd.fst, m) } else { Goal.Eff(m) }
 raw export Record.new("Req",   { ctx : Ctx, goal : Goal, pf : Tree })
 
 /// Well-scoped value check (guarantees a denotation under every valuation `ρ`)
-raw rec wf_shape := {shape, nx, v} =>
+raw rec v_wf := {nx, v} =>
 	if (v_is_conc(v)) { true }
-	else if (is_leaf(shape)) { false }
-	else if let Val.VStem(c) = v { wf_shape(shape.fst, nx, c) }
-	else if (v_is_fork_v(v)) { is_fork(v.snd) && wf_shape(shape.fst, nx, v.snd.fst) && wf_shape(shape.snd, nx, v.snd.snd) }
+	else if (not(is_fork(v))) { false }
+	else if let Val.VStem(c) = v { v_wf(nx, c) }
+	else if let Val.VFork(l, r) = v { is_fork(v.snd) && v_wf(nx, l) && v_wf(nx, r) }
 	else if let Val.VSym(u) = v { Nat(u) && nat_lt(u, nx) }
-	else if (v_is_call(v)) { is_fork(v.snd) && v.snd.fst == v_conc(tree_eq) && wf_shape(shape.snd, nx, v.snd.snd) }
+	else if let Val.VEq1(lhs) = v { v_wf(nx, lhs) }
 	else { false }
 
-raw v_wf := {nx, v} => wf_shape(val_shape(v, false), nx, v)
+raw try_subst := {env, key, value} =>
+	if let Val.VSym(u) = key {
+		if (v_subterm_eq(key, value)) { env }
+		else { env.with_subst(cons(OpEnv.LSubst(u, value), env.subst)) }
+	} else { env }
 
-raw assume_eq_pair := {env, a0, b0} => {
+raw impl Env {
+	resolve    :: {env : Env, v : Val} -> Val :=> resolve_head(env.subst, v)
+	deep_val   :: {env : Env, v : Val} -> Val :=> deep_resolve(env.subst, v)
+	push_subst :: {env : Env, u : Nat, v : Val} -> Env :=> env.with_subst(cons(OpEnv.LSubst(u, v), env.subst))
+	push_memo  :: {env : Env, k : Tree, r : Nat} -> Env :=> env.with_memo(cons(OpEnv.LMemo(k, r), env.memo))
+	push_pred  :: {env : Env, k : Val, P : Val} -> Env :=> env.with_pred(cons(OpEnv.LPred(k, P), env.pred))
+	push_eq    :: {env : Env, a : Val, b : Val} -> Env :=> env.with_eqs(cons(OpEnv.LEq(a, b), env.eqs))
+	push_neq   :: {env : Env, a : Val, b : Val} -> Env :=> env.with_eqs(cons(OpEnv.LNeq(a, b), env.eqs))
+	has_pred   :: {env : Env, v : Val, P : Val} -> Bool :=> env_has_pair(env.pred, ENV_PRED, v, P)
+}
+
+/// Extensions must retain the type at the first tail call, even across StepGoal.
+raw rec to_call := {steps, env, m} =>
+	if (not(is_zero(steps)) && Mach.is_m_run(m) && not(is_nil(m.snd.snd.snd))) {
+		to_call(nat_pred(steps), env, m_step_env(env, false, m))
+	} else { m_resume(m) }
+
+raw call_at := {steps, env, m} =>
+	if let Mach.MRun(f, x, st) = to_call(steps, env, m) {
+		if (is_nil(st)) { t(pair(Env.resolve(env, f), Env.resolve(env, x))) } else { t }
+	} else { t }
+
+/// An outer stack may remain only if it returns an arbitrary result unchanged.
+raw seq_thunk := {ctx, st, steps} => {
+	let r := v_sym(ctx.next)
+	if (is_fork(st) && st.fst == MFrame.FRes(v_conc(and_then)) && is_fork(st.snd) &&
+		(is_nil(st.snd.snd) || eval_mach(ctx.env, steps, m_deliver_go(st.snd.snd, false, r)) == t(r))) {
+		match st.snd.fst {
+			MFrame.FTo(thunk) => t(thunk),
+			MFrame.FS(b, x) => eval_mach(ctx.env, steps, Mach.MRun(b, x, nil)),
+			_ => t,
+		}
+	} else { t }
+}
+
+/// A stem records the first call and thunk. On a miss keep the stopped machine for inversion.
+raw rec sequence_at := {steps, ctx, inv, m} =>
+	if let Mach.MRun(f, x, st) = m {
+		if let Stem(thunk) = seq_thunk(ctx, st, steps) { t((Env.resolve(ctx.env, f), Env.resolve(ctx.env, x), thunk)) }
+		else if (is_zero(steps)) { pair(t, m) }
+		else { sequence_at(nat_pred(steps), ctx, inv, m_step_env(ctx.env, inv, m)) }
+	} else { pair(t, m) }
+
+raw sigma_body := {v, fields} =>
+	if (is_fork(v)) { and_call(fields.fst, seal(delayed(fields.snd, v.fst), v.snd), v.fst) } else { false }
+
+raw passed := {env, m} =>
+	if let Mach.MDone(r) = m {
+		let v := Env.resolve(env, r)
+		v == v_leaf || v == v_conc(eff_pure(true))
+	} else { false }
+
+/// Restrict hypothesis-driven splits and comparisons to the subject or its structural descendants.
+raw descendant_of := {env, root, w} =>
+	v_is_sym(w) && (w.snd == root || v_subterm_eq(w, deep_resolve(env.subst, v_sym(root))))
+
+raw rec only_descendants := {v, env, root} =>
+	if (not(is_fork(v))) { true }
+	else if (v_is_sym(v)) { descendant_of(env, root, v) }
+	else if (v_is_fork(v)) { only_descendants(v.snd.fst, env, root) && only_descendants(v.snd.snd, env, root) }
+	else { only_descendants(v.snd, env, root) }
+
+raw assume_eq := {env, a0, b0} => {
 	let a := deep_resolve(env.subst, a0)
 	let b := deep_resolve(env.subst, b0)
 	if (check_eq_go(env, a, b) == EQ_NO) { env.with_pruned(true) }
 	else if (a == b) { env }
 	else {
-		let env1 := env.with_eqs(cons(Layer.LEq(a, b), env.eqs))
-		if let Val.VSym(u) = a {
-			if (not(v_subterm_eq(a, b))) { env1.with_subst(cons(Layer.LSubst(u, b), env1.subst)) }
-			else { env1 }
-		}
-		else if let Val.VSym(u) = b {
-			if (not(v_subterm_eq(b, a))) { env1.with_subst(cons(Layer.LSubst(u, a), env1.subst)) }
-			else { env1 }
-		}
-		else { env1 }
+		let env1 := env.with_eqs(cons(OpEnv.LEq(a, b), env.eqs))
+		if (v_is_sym(a)) { try_subst(env1, a, b) } else { try_subst(env1, b, a) }
 	}
 }
 
+/// A single fork comparison encodes both the witness check and the equation.
+raw assume_eq_pair := {env, a, b} =>
+	if (v_is_fork(a) && v_is_fork(b)) {
+		assume_eq(assume_eq(env, v_left(a), v_left(b)), v_right(a), v_right(b))
+	} else { assume_eq(env, a, b) }
+
 raw learn_stuck := {env, q, w} =>
-	if let Stem(lhs) = v_teq_lhs(q) { assume_eq_pair(env, lhs, w) }
-	else if let Val.VSym(u) = w { env.with_pred(cons(Layer.LPred(v_sym(u), q), env.pred)) }
+	if (v_is_eq1(q)) { assume_eq_pair(env, q.snd, w) }
+	else if let Val.VSym(u) = w { env.with_pred(cons(OpEnv.LPred(v_sym(u), q), env.pred)) }
 	else { env }
 
-/// Ergonomic inlined helpers on `Ctx` and `Env` (zero extra lifted defs)
-raw impl Ctx {
-	wf_val :: {ctx : Ctx, v : Val} -> Bool :=> v_wf(ctx.next, v)
-}
-
-raw impl Env {
-	resolve    :: {env : Env, v : Val} -> Val :=> resolve_head(env.subst, v)
-	deep_val   :: {env : Env, v : Val} -> Val :=> deep_resolve(env.subst, v)
-	push_subst :: {env : Env, u : Nat, v : Val} -> Env :=> env.with_subst(cons(Layer.LSubst(u, v), env.subst))
-	push_memo  :: {env : Env, k : Tree, r : Nat} -> Env :=> env.with_memo(cons(Layer.LMemo(k, r), env.memo))
-	push_pred  :: {env : Env, k : Val, P : Val} -> Env :=> env.with_pred(cons(Layer.LPred(k, P), env.pred))
-	push_eq    :: {env : Env, a : Val, b : Val} -> Env :=> env.with_eqs(cons(Layer.LEq(a, b), env.eqs))
-	push_neq   :: {env : Env, a : Val, b : Val} -> Env :=> env.with_eqs(cons(Layer.LNeq(a, b), env.eqs))
-	push_fact  :: {env : Env, l : Layer} -> Env        :=> env.with_facts(cons(l, env.facts))
-	sigma      :: {env : Env, v : Val} -> Tree         :=> env_lookup_tagged(env.facts, ENV_SIGMA, v)
-	sigsnd     :: {env : Env, v : Val} -> Tree         :=> env_lookup_tagged(env.facts, ENV_SIGSND, v)
-	rec_guard  :: {env : Env, f : Val} -> Tree         :=> env_lookup_tagged(env.facts, ENV_REC, f)
-	univ       :: {env : Env, v : Val} -> Tree         :=> env_lookup_tagged(env.facts, ENV_UNIV, v)
-	w          :: {env : Env, v : Val} -> Tree         :=> env_lookup_tagged(env.facts, ENV_W, v)
-	wrec       :: {env : Env, f : Val} -> Tree         :=> env_lookup_tagged(env.facts, ENV_WREC, f)
-	wf_fn      :: {env : Env, u : Nat} -> Tree         :=> env_lookup_tagged(env.facts, ENV_WF, u)
-	has_pred   :: {env : Env, v : Val, P : Val} -> Bool :=> env_has_pair(env.pred, ENV_PRED, v, P)
-	has_abs    :: {env : Env, u : Nat, X : Nat} -> Bool :=> env_has_pair(env.facts, ENV_ABS, u, X)
-}
-
-raw eval_goal := {env, goal, steps} =>
-	if let Stem(tv) = eval_mach(env, steps, goal.ty) {
-		if let Stem(vv) = eval_mach(env, steps, goal.val) { t(pair(tv, vv)) } else { t }
-	} else { t }
+raw learn_negative := {env, q, w} =>
+	if (v_is_eq1(q)) { env.push_neq(q.snd, w) } else { env }

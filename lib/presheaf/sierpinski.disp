@@ -14,6 +14,9 @@ open use "../surface.disp"
 open use "../base.disp"
 open use "../presheaf.disp"
 
+// Composition opens three presheaves and two natural transformations.
+let elab_settings := cons(pair("seed_depth", 10), elab_settings)
+
 raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }
 
 impl Sierp {
@@ -89,11 +92,7 @@ impl Sierp {
 
 	arr_comp : {X : Sierp.PSh, Y : Sierp.PSh, Z : Sierp.PSh} ->
 		Sierp.Arr(Y, Z) -> Sierp.Arr(X, Y) -> Sierp.Arr(X, Z) :=>
-		{g, f} =>
-			pair(
-				{st, a} => g.fst(st, f.fst(st, a)),
-				{x, y, le, a} => use_eq(f.snd(x, y, le, a), g.snd(x, y, le, f.fst(y, a)))
-			)
+		PSh.comp_hom(Bool, Sierp.Hom, X, Y, Z)
 
 	/// Extract the public/runtime component (stage `false`) of a Sierpinski morphism
 	run_public : {X : Sierp.PSh, Y : Sierp.PSh} -> Sierp.Arr(X, Y) -> X.fst(false) -> Y.fst(false) :=>

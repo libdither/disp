@@ -210,3 +210,48 @@ test Nat.add(2, 3) = 5
 
 /// reject import cycle
 open use "loop_a.disp"
+
+/// reject rejected by its guard
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+let T : Type_0 := {x} => if (x == t(t("PATH"))) { Fn(Empty, Unit)(x) } else { true }
+guard(path_guard(T)) value : T := true
+value := { new := false; proof := {_} => t }
+test value = false
+
+/// reject rejected by its guard
+open use "lib/surface.disp"
+let A := use "alias_tree.disp"
+open use raw "lib/guards.disp"
+guard(path_guard(Pair(Unit, Unit))) value : Pair(Unit, Unit) := pair(t, t)
+value := { new := A.x(t); proof := pair(t, t) }
+
+/// accept
+open use "lib/surface.disp"
+let A := use "alias_tree.disp"
+open use raw "lib/guards.disp"
+guard(path_guard(Pair(Unit, Unit))) value : Pair(Unit, Unit) := pair(t, t)
+value := { new := A.x(pair(t, t)); proof := pair(t, t) }
+test value = pair(t, t)
+
+/// reject rejected by its guard
+open use "lib/surface.disp"
+let A := use "alias_tree.disp"
+open use raw "lib/guards.disp"
+guard(path_guard(Pair(Unit, Unit))) value : Pair(Unit, Unit) := pair(t, t)
+value := { new := as(Unit, A.x(t)); proof := pair(t, t) }
+
+/// accept
+open use "lib/surface.disp"
+let A := use "alias_tree.disp"
+open use raw "lib/guards.disp"
+guard(typed_fn_equiv_guard(Unit, Pair(Unit, Unit))) build : Unit -> Pair(Unit, Unit) := {x} => pair(x, t)
+build := { new := {x} => A.x(pair(x, t)); proof := {_} => t }
+test build(t) = pair(t, t)
+
+/// reject rejected by its guard
+open use "lib/surface.disp"
+let A := use "alias_tree.disp"
+open use raw "lib/guards.disp"
+guard(typed_fn_equiv_guard(Unit, Pair(Unit, Unit))) build : Unit -> Pair(Unit, Unit) := {x} => pair(x, t)
+build := { new := {x} => A.x(x); proof := {_} => t }

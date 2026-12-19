@@ -34,9 +34,9 @@ option_unwrap_or : {A : Type_0} -> A -> OptionT(A) -> A :=
 	{_A, dflt, opt} => if (opt.fst) { opt.snd } else { dflt }
 
 /// Raw-tree Option predicate: leaf = none, stem(x) = some(x)
-OptionP : (Tree -> Bool) -> Type_0 :=
+OptionP : Type_0 -> Type_0 :=
 	// lint-allow(no-raw-stem-option)
-	{P} => {v} => if (is_leaf(v)) { true } else if (is_stem(v)) { P(stem_child(v)) } else { false }
+	{P} => triage(true, P, {_l, _r} => false)
 
 // ---- Polymorphic Either & Result ----
 
@@ -57,8 +57,7 @@ result_map : {T : Type_0, U : Type_0, E : Type_0} -> (T -> U) -> ResultT(T, E) -
 
 // ---- Lists (raw recursive tree predicate `ListP`) ----
 
-ListP : (Tree -> Bool) -> Type_0 :=
-	{P} => fix({self, xs} => triage(true, {_c} => false, {hd, tl} => if (P(hd)) { self(tl) } else { false }, xs))
+ListP : (Tree -> Bool) -> Type_0 := List
 
 NatList : Type_0 := ListP(Nat)
 

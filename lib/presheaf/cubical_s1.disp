@@ -22,6 +22,9 @@ open use "../presheaf.disp"
 open use "./cubical.disp"
 open use "./cubical_kan.disp"
 
+// Filling an open 2-box unpacks the nested Sigma box before matching `mk_sq` corners.
+let elab_settings := cons(pair("seed_depth", 12), elab_settings)
+
 impl S1 {
 	/// Grothendieck integers `(pos, neg)` representing `pos - neg`
 	IntZ : Type_0 := Pair(Nat, Nat)
@@ -120,12 +123,8 @@ impl S1 {
 		pair(S1.z_neg(p.fst), pair(qed, qed))
 
 	kan_hfill : {box : Kan.OpenBox(S1.psh)} ->
-		Kan.FilledBox(S1.psh, box.fst, box.snd.fst, box.snd.snd.fst) :=> {
-		let (b, rest1) := box
-		let (l, rest2) := rest1
-		let (r, _eqs) := rest2
-		pair(S1.mk_sq(b, l, r), pair(pair(qed, pair(qed, qed)), pair(qed, qed)))
-	}
+		Kan.FilledBox(S1.psh, box.fst, box.snd.fst, box.snd.snd.fst) :=>
+		pair(S1.mk_sq(box.fst, box.snd.fst, box.snd.snd.fst), pair(pair(qed, pair(qed, qed)), pair(qed, qed)))
 
 	/// **`S1` as a verified `Kan.Type` (`S1.kan_ops` / `S1.kan`)** — fills EVERY open box with `top = bot + right - left`!
 	kan_ops : Kan.Ops(S1.psh) := pair(S1.kan_refl, pair(S1.kan_sym, S1.kan_hfill))

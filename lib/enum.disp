@@ -778,6 +778,10 @@ raw let rec build_indexed_entries :: {is_raw : Bool, PiT : Tree, BoolT : Tree, I
 		cons(ctor_e, cons(pred_e, build_indexed_entries(is_raw, PiT, BoolT, ImpT, k, ty_fn, dot_prefix, type_name, ctors.tail)))
 	}
 
+/// Seal the fixed point's step so search can recognize a partially applied family.
+raw indexed_step := {x, step} => step(wait(omega, x))
+raw let indexed_fix := {step} => wait(omega, seal(indexed_step, step))
+
 raw let build_indexed_enum :: {type_name : Tree, spec : Tree, ctors_fn : Tree} -> Tree :=> {
 	let (total_p, probe) := count_enum_params(spec, 0)
 	let k := nat_pred(total_p)
@@ -794,8 +798,10 @@ raw let build_indexed_enum :: {type_name : Tree, spec : Tree, ctors_fn : Tree} -
 				mk1(t)
 			}
 			else if (k == 2) {
-				let mk2 := fix({go, _u, a, b} => ADTT({s} => if (is_leaf(s)) { [] } else { sum_variants(spec(a, b, go(t))) }))
-				mk2(t)
+				fix({family, a} => indexed_fix({go, b} => {
+					let recur := {A, n} => if (A == a) { go(n) } else { family(A, n) }
+					ADTT({s} => if (is_leaf(s)) { [] } else { sum_variants(spec(a, b, recur)) })
+				}))
 			}
 			else {
 				let ctors_of_list := fix({go, args, self} =>

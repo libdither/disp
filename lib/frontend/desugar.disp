@@ -102,7 +102,7 @@ raw let rec record_constructor_type := {ps, result} =>
 	if (ps.is_nil) { result }
 	else {
 		let (_, slot) := ps.head
-		let ty := if (is_stem(slot)) { slot.fst } else { ("Var", "Tree") }
+		let ty := if (is_stem(slot)) { slot.fst } else { ("Var", "Any") }
 		("Arrow", (ty, record_constructor_type(ps.tail, result)))
 	}
 

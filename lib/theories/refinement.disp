@@ -2,9 +2,6 @@
 // Refinement / Liquid Types as a Cert-Generator
 // (`lib/theories/refinement.disp`) — UNTRUSTED
 // ============================================================================
-// Refinement types `{ x : A | P(x) }` compile directly to plain Disp predicates
-// `Refine(A, P) := {x} => if (A(x)) { P(x) } else { false }` (ZERO type effects!).
-//
 // This module provides:
 //   - A fast decidable refinement-subtyping checker (`ref_sub_nat`) for `Ge(k)` / `Pos` / `Even`
 //   - Direct `H_IND` `Eff` certificate generators for:
@@ -24,8 +21,8 @@ raw let elab_settings := [pair("enum_tag", "idx")]
 
 // ---- 1. Refinement Predicate Vocabulary ----
 
-/// Core refinement type combinator (plain raw predicate — 0 floor effects!)
-raw Refine := {A, P} => {x} => if (A(x)) { P(x) } else { false }
+raw let surface := use raw "../surface_core.disp"
+raw Refine := surface.Refine
 
 /// Standard liquid-style Nat predicates
 raw Pos := {n} => is_fork(n) && is_leaf(n.fst)

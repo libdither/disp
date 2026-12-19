@@ -119,7 +119,8 @@ Qed.
 Inductive Frame : Type :=
   | FTo  : Tree -> Frame
   | FRes : Tree -> Frame
-  | FS   : Tree -> Tree -> Frame.
+  | FS   : Tree -> Tree -> Frame
+  | FFam : Tree -> Tree -> Frame.
 
 Inductive Machine : Type :=
   | MDone : Tree -> Machine
@@ -131,7 +132,7 @@ Definition frameWeight (fr : Frame) : nat :=
   match fr with
   | FTo _  => 1
   | FRes _ => 1
-  | FS _ _ => 2
+  | FS _ _ | FFam _ _ => 2
   end.
 
 Fixpoint stackWeight (st : list Frame) : nat :=
@@ -145,6 +146,7 @@ Fixpoint mDeliver (v : Tree) (st : list Frame) {struct st} : Machine :=
   | nil => MDone v
   | FTo arg :: rest => MRun v arg rest
   | FRes fn :: rest => MRun fn v rest
+  | FFam f x :: rest => MRun f x (FTo v :: rest)
   | FS b x :: rest =>
     match v with
     | TFork TLeaf w => mDeliver w rest
@@ -161,7 +163,7 @@ Lemma mDeliver_weight_lt : forall st v f x st',
 Proof.
   induction st as [|fr rest IH]; intros v f x st' H; cbn in H.
   - discriminate H.
-  - destruct fr as [arg | fn | b a].
+  - destruct fr as [arg | fn | b a | fam arg].
     + inversion H; subst. simpl. apply le_n.
     + inversion H; subst. simpl. apply le_n.
     + destruct v as [|vc | va vw].
@@ -180,6 +182,7 @@ Proof.
         -- destruct b as [|bc | ba bu]; [inversion H; subst; simpl; apply le_n_S, le_n
            | inversion H; subst; simpl; apply le_n_S, le_n
            | destruct ba; inversion H; subst; simpl; [apply le_S, le_n | apply le_n_S, le_n | apply le_n_S, le_n]].
+    + inversion H; subst. simpl. apply le_n.
 Qed.
 
 Fixpoint mSettleFuel (n : nat) (m : Machine) : Machine :=
@@ -407,7 +410,7 @@ Lemma mDeliver_append : forall st v extra,
   mDeliver v (st ++ extra) = appendStack extra (mDeliver v st).
 Proof.
   induction st as [|fr rest IH]; intros v extra; simpl; [reflexivity |].
-  destruct fr as [arg | fn | b x]; [reflexivity | reflexivity |].
+  destruct fr as [arg | fn | b x | fam arg]; [reflexivity | reflexivity | | reflexivity].
   destruct v as [|vc | va vw]; [| | destruct va].
   - destruct b as [|bc | ba bu]; [reflexivity | reflexivity | destruct ba; reflexivity].
   - destruct b as [|bc | ba bu]; [reflexivity | reflexivity | destruct ba; reflexivity].

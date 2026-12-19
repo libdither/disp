@@ -11,6 +11,7 @@ raw open use raw "../raw_util.disp"
 raw open use raw "cir.disp"
 raw open use raw "bracket.disp"
 raw open use raw "fields.disp"
+raw let st := use raw "state.disp"
 
 // ---- 1. Environment & Dependency Log constructors
 
@@ -34,6 +35,11 @@ raw env_raw_mode :: {env : Tree} -> Bool :=> raw_nth(env.snd, 2)
 /// `params`: the definition's leading parameters with their declared types, bound in order by its leading lambdas.
 raw mk_elab_env_typed :: {bindings : List(Tree), rec_meta : List(Tree), raw_mode : Bool, types : List(Tree), owners : List(Tree), params : List(Tree)} -> Tree :=>
 	pair("Env", [bindings, rec_meta, raw_mode, types, owners, [], params])
+
+raw env_with_records := {env, records} =>
+	pair("Env", [env_bindings(env), env_rec_meta(env), env_raw_mode(env), raw_nth(env.snd, 3),
+		raw_nth(env.snd, 4), raw_nth(env.snd, 5), raw_nth(env.snd, 6), records])
+raw let env_records := {env} => raw_nth(env.snd, 7)
 
 raw env_types :: {env : Tree} -> List(Tree) :=>
 	if (nat_le(4, raw_len(env.snd))) { raw_nth(env.snd, 3) } else { [] }
@@ -64,6 +70,46 @@ raw dep_absent_bind :: {nm : Tree} -> Tree :=> pair("AbsentBind", nm)
 raw dep_read_sugar :: {nm : Tree, v : Tree} -> Tree :=> pair("ReadSugar", pair(nm, v))
 raw dep_read_field :: {mod_nm : Tree, fld : Tree, v : Tree} -> Tree :=> pair("ReadField", pair(mod_nm, pair(fld, v)))
 
+raw let project_read := {scope, owner, fld} => {
+	let (meta, bindings, records) := scope
+	let fields := if (is_stem(owner)) {
+		if let Stem(r) = st.record_at(bindings, records, owner) { t(r.fst) } else { t }
+	} else { raw_assoc_lookup(meta, owner) }
+	if (is_stem(fields)) {
+		if let Stem(v) = raw_assoc_lookup(fields.fst, fld) { dep_read_field(owner, fld, v) } else { t }
+	} else { t }
+}
+
+raw let rec static_field := {env, bound, recv, fld} => {
+	let scope := (env_rec_meta(env), env_bindings(env), env_records(env))
+	if (fld == "fst" || fld == "snd") { t }
+	else if (recv.fst == "Var" && not(raw_mem(bound, recv.snd))) {
+		let name := fld_qualified(recv.snd, fld)
+		if let Stem(v) = raw_assoc_lookup(env_bindings(env), name) { dep_read_bind(name, v) }
+		else { project_read(scope, recv.snd, fld) }
+	} else if (recv.fst == "Field") {
+		let parent := static_field(env, bound, ty_strip(recv.snd.fst), recv.snd.snd)
+		if (parent.fst == "ReadField") { project_read(scope, t(parent), fld) }
+		else if (parent.fst == "ReadBind") { project_read(scope, parent.snd.fst, fld) }
+		else { t }
+	} else { t }
+}
+
+/// The dependency log grows at the head. A closed check owns only its expression's reads.
+raw let rec check_reads := {log, before} =>
+	if (log == before || log.is_nil) { [] }
+	else {
+		let rest := check_reads(log.tail, before)
+		if (log.head.fst == "ReadBind" || log.head.fst == "ReadField") { cons(log.head, rest) }
+		else { rest }
+	}
+
+raw let log_check := {entry, log, before} => {
+	let reads := check_reads(log, before)
+	let deps := if (reads.is_nil) { log } else { cons(pair("CheckReads", reads), log) }
+	cons(entry, deps)
+}
+
 // ---- 2. Vocabulary & `elab_settings` lookup
 
 /// Walk `elab_settings` association pair-list (fork spine of `pair(name, payload)`).
@@ -76,7 +122,7 @@ raw let rec settings_lookup := {settings, key} =>
 
 raw let env_with_type := {env, nm, ty} =>
 	pair("Env", [env_bindings(env), env_rec_meta(env), env_raw_mode(env), env_types(env),
-		env_owners(env), cons(pair(nm, t(ty)), env_ltys(env)), env_params(env)])
+		env_owners(env), cons(pair(nm, t(ty)), env_ltys(env)), env_params(env), env_records(env)])
 
 raw let try_method := {bs, ty} => {
 	let owner := ty_name(ty)
@@ -191,7 +237,7 @@ raw let rec expr_to_type_desc := {e} => {
 		let (_, a, b) := pay
 		pair("TFn", pair(expr_to_type_desc(a), expr_to_type_desc(b)))
 	}
-	else { "Tree" }
+	else { "Any" }
 }
 
 raw let rec expr_list_to_descs := {es} =>
@@ -221,7 +267,7 @@ raw let rec raw_rec_fields := {fs} =>
 	else {
 		let (fnm, slot) := fs.head
 		let opt_ty := unwrap_rt_opt_ty(slot)
-		let desc := if (is_stem(opt_ty)) { expr_to_type_desc(opt_ty.fst) } else { "Tree" }
+		let desc := if (is_stem(opt_ty)) { expr_to_type_desc(opt_ty.fst) } else { "Any" }
 		cons(pair(fnm, desc), raw_rec_fields(fs.tail))
 	}
 
@@ -296,6 +342,11 @@ raw let rec rt_is_dep_by_later := {nm, later_fs} =>
 		if (hit) { true } else { rt_is_dep_by_later(nm, later_fs.tail) }
 	}
 
+raw let erased_as := {_T, v} => v
+
+raw let cut_call := {fn, bindings} =>
+	fn.fst == "App" && ty_strip(fn.snd.fst) == pair("Var", "as") && raw_assoc_lookup(bindings, "as") == t(erased_as)
+
 raw let rec expr_dotted_name := {e} =>
 	if (e.fst == "Var") { pair("Some", e.snd) }
 	else if (e.fst == "Field") {
@@ -304,6 +355,15 @@ raw let rec expr_dotted_name := {e} =>
 		if (base.fst == "Some") { pair("Some", raw_append(base.snd, cons(46, fld))) }
 		else { pair("None", t) }
 	} else { pair("None", t) }
+
+raw let rec check_named_args := {pnames, supplied} =>
+	if (supplied.is_nil) { pair("Ok", t) }
+	else {
+		let name := supplied.head.fst
+		if (not(raw_mem(pnames, name))) { pair("Err", raw_append("unknown named argument ", name)) }
+		else if (is_stem(raw_assoc_lookup(supplied.tail, name))) { pair("Err", raw_append("duplicate named argument ", name)) }
+		else { check_named_args(pnames, supplied.tail) }
+	}
 
 raw let rec resolve_named_args := {pnames, supplied, defaults} =>
 	if (pnames.is_nil) { pair("Ok", []) }
@@ -879,6 +939,7 @@ raw mutual {
 		}
 		else if (tag == "App") {
 			let (f_e, x_e) := pay
+			let fn := ty_strip(f_e)
 			let named_hit :=
 				if (x_e.fst == "Record") {
 					let fn_nm := expr_dotted_name(f_e)
@@ -886,11 +947,15 @@ raw mutual {
 						let pm := assoc_find(env_rec_meta(env), pair("__params__", fn_nm.snd))
 						if (pm.fst == "Some") {
 							let (pnames, defaults) := pm.snd
-							resolve_named_args(pnames, x_e.snd, defaults)
+							let valid := check_named_args(pnames, x_e.snd)
+							if (valid.fst == "Ok") { resolve_named_args(pnames, x_e.snd, defaults) } else { valid }
 						} else { pair("None", t) }
 					} else { pair("None", t) }
 				} else { pair("None", t) }
-			if (named_hit.fst == "Ok") {
+			if (cut_call(fn, env_bindings(env)) && not(raw_mem(bound, "as"))) {
+				elab_one(env, bound, pair("Ann", pair(x_e, fn.snd.snd)), deps)
+			} else if (named_hit.fst == "Err") { named_hit }
+			else if (named_hit.fst == "Ok") {
 				elab_one(env, bound, wrap_expr_apps(f_e, named_hit.snd), deps)
 			} else {
 				let rf := elab_one(env, bound, f_e, deps)
@@ -919,7 +984,7 @@ raw mutual {
 					if (u.fst == "App") {
 						let (ctor, last) := u.snd
 						let inner := if (ctor.fst == "App") { let (_, first) := ctor.snd; first } else { last }
-						pair("TypedLam", pair(nm, pair(inner, body)))
+						pair("ScopedLam", pair(nm, pair(inner, body)))
 					} else { pair("Lam", pair(nm, body)) }
 				elab_one(env, bound, pair("App", pair(head, cont)), deps)
 			}
@@ -929,24 +994,26 @@ raw mutual {
 			let (nm, decl, v, b) := pay
 			let ty := if (is_stem(decl)) { decl.fst } else { decl.snd }
 			let params := fld_param_types(ty, v)
-			let ve := mk_elab_env_typed(env_bindings(env), env_rec_meta(env), env_raw_mode(env), env_types(env), env_owners(env), params)
+			let typed := mk_elab_env_typed(env_bindings(env), env_rec_meta(env), env_raw_mode(env), env_types(env), env_owners(env), params)
+			let ve := env_with_records(typed, env_records(env))
 			let padded := pair("Env", raw_list_set_at(ve.snd, 5, env_ltys(env)))
 			let rv := elab_one(padded, bound, v, deps)
 			if (rv.fst != "Ok") { rv }
 			else {
 				let (vc, d1) := rv.snd
 				let checked :=
-					if (env_raw_mode(env) || not(is_stem(decl)) || v.fst == "Rec" || not(cir_collect_free_vars(vc, []).is_nil)) {
+					if (env_raw_mode(env) || not(is_stem(decl))) {
 						pair("Ok", d1)
 					} else {
 						let rt := elab_one(env, bound, ty, d1)
 						if (rt.fst != "Ok") { rt }
 						else {
 							let (tc, ds) := rt.snd
-							if (not(cir_collect_free_vars(tc, []).is_nil)) { pair("Ok", ds) }
+							if (v.fst == "Rec" || not(cir_collect_free_vars(vc, []).is_nil) ||
+								not(cir_collect_free_vars(tc, []).is_nil)) { pair("Ok", ds) }
 							else {
 								let entry := pair(nm, pair(cir_core_to_tree_checked(vc).snd, cir_core_to_tree_checked(tc).snd))
-								pair("Ok", cons(pair("CheckLet", entry), ds))
+								pair("Ok", log_check(pair("CheckLet", entry), ds, deps))
 							}
 						}
 					}
@@ -959,12 +1026,16 @@ raw mutual {
 				}
 			}
 		}
-		else if (tag == "Lam" || tag == "TypedLam") {
+		else if (tag == "Lam" || tag == "TypedLam" || tag == "ScopedLam") {
 			let (nm, rest) := pay
 			let b_e := if (tag == "Lam") { rest } else { rest.snd }
 			let scoped := env_bind_local(env, nm)
 			let local_env := if (tag == "Lam") { scoped } else { env_with_type(scoped, nm, rest.fst) }
-			let rb := elab_one(local_env, cons(nm, bound), b_e, deps)
+			// A ScopedLam carries a type already elaborated at its source.
+			let param := if (tag == "TypedLam" && not(env_raw_mode(env))) { elab_one(env, bound, rest.fst, deps) }
+				else { pair("Ok", pair(t, deps)) }
+			let rb := if (param.fst != "Ok") { param }
+				else { elab_one(local_env, cons(nm, bound), b_e, param.snd.snd) }
 			if (rb.fst != "Ok") { rb }
 			else {
 				let (bc, d1) := rb.snd
@@ -983,7 +1054,7 @@ raw mutual {
 				if (env_raw_mode(env)) { t }
 				else { fld_type_of(env_bindings(env), env_types(env), env_owners(env), env_ltys(env), bound, v_e) }
 			let body :=
-				if (is_stem(inferred)) { pair("TypedLam", pair(nm, pair(inferred.fst, b_e))) }
+				if (is_stem(inferred)) { pair("ScopedLam", pair(nm, pair(inferred.fst, b_e))) }
 				else { pair("Lam", pair(nm, b_e)) }
 			elab_one(env, bound, pair("App", pair(body, v_e)), deps)
 		}
@@ -1190,37 +1261,23 @@ raw mutual {
 				}
 			} else {
 				// First check bound qualified `rec` binder (e.g. `Eff.bind` inside `impl Eff { rec bind := ... }`)
+				let recv := ty_strip(recv_e)
 				let bound_dot :=
-					if (recv_e.fst == "Var") {
-						let full_nm := raw_append(recv_e.snd, cons(46, fld))
+					if (recv.fst == "Var") {
+						let full_nm := raw_append(recv.snd, cons(46, fld))
 						if (raw_mem(bound, full_nm)) { pair("Some", full_nm) } else { pair("None", t) }
 					} else { pair("None", t) }
 				if (bound_dot.fst == "Some") {
 					pair("Ok", pair(cir_var(bound_dot.snd), deps))
 				} else {
 					// Check dotted top-level binding (e.g. `Nat.add`) then static module/record field lookup
-					let dot_hit :=
-						if (recv_e.fst == "Var" && not(raw_mem(bound, recv_e.snd))) {
-							let full_nm := raw_append(recv_e.snd, cons(46, fld))
-							let bh := assoc_find(env_bindings(env), full_nm)
-							if (bh.fst == "Some") {
-								pair("Some", pair(bh.snd, dep_read_bind(full_nm, bh.snd)))
-							} else {
-								let rm := assoc_find(env_rec_meta(env), recv_e.snd)
-								if (rm.fst == "Some") {
-									let fh := assoc_find(rm.snd, fld)
-									if (fh.fst == "Some") {
-										pair("Some", pair(fh.snd, dep_read_field(recv_e.snd, fld, fh.snd)))
-									} else { pair("None", t) }
-								} else { pair("None", t) }
-							}
-						} else { pair("None", t) }
-					if (dot_hit.fst == "Some") {
-						let (v_tree, dep_ev) := dot_hit.snd
-						pair("Ok", pair(cir_lit(v_tree), cons(dep_ev, deps)))
+					let dep := static_field(env, bound, recv, fld)
+					if (is_fork(dep)) {
+						let v := if (dep.fst == "ReadBind") { dep.snd.snd } else { dep.snd.snd.snd }
+						pair("Ok", pair(cir_lit(v), cons(dep, deps)))
 					} else {
 						// `recv.fld` by the receiver's type (`fields.disp`), then the `dot` hook, a top-level
-						// function (UFCS), the latest `T.fld` (`__method__`), else the record cut `recv (acc fld)`.
+						// function (UFCS), the latest `T.fld` (`__method__`), then a runtime record field.
 						let bs := env_bindings(env)
 						let local := if (raw_mem(bound, fld)) { local_method(bound, fld) } else { t }
 						let known := fld_any_owner(env_owners(env), fld)
@@ -1259,7 +1316,13 @@ raw mutual {
 							else {
 								let (rc, d1) := rr.snd
 								if (callee_tag == "Some") { pair("Ok", pair(cir_app(callee_c, rc), d1)) }
-								else { pair("Ok", pair(cir_app(rc, cir_lit(pair(fld, t))), d1)) }
+								else {
+									let get := elab_sugar_lookup(env, "field")
+									if (get.fst == "Some") {
+										let read := cir_app(cir_app(cir_lit(get.snd), rc), cir_lit(fld))
+										pair("Ok", pair(read, cons(dep_read_sugar("field", get.snd), d1)))
+									} else { pair("Ok", pair(cir_app(rc, cir_lit(pair(fld, t))), d1)) }
+								}
 							}
 						}
 					}
@@ -1288,8 +1351,9 @@ raw mutual {
 		else if (tag == "Pi" || tag == "PiEnd") {
 			let (nm, dc) := pay
 			let (dom_e, cod_e) := dc
-			let fn := ("TypedLam", (nm, (dom_e, cod_e)))
-			if (elab_sugar_lookup(env, "Pi").fst == "Some") {
+			let has_pi := elab_sugar_lookup(env, "Pi").fst == "Some"
+			let fn := (if (has_pi) { "ScopedLam" } else { "TypedLam" }, (nm, (dom_e, cod_e)))
+			if (has_pi) {
 				let pi_app := pair("App", pair(pair("Sugar", "Pi"), dom_e))
 				elab_one(env, bound, pair("App", pair(pi_app, fn)), deps)
 			} else { elab_one(env, bound, fn, cons(dep_absent_bind("Pi"), deps)) }
@@ -1364,17 +1428,20 @@ raw mutual {
 			}
 		}
 		else if (tag == "Ann") {
-			let (inner_e, ty_e) := pay
-			if (env_raw_mode(env)) {
-				elab_one(env, bound, inner_e, deps)
-			} else {
-				let as_hit := elab_sugar_lookup(env, "as")
-				if (as_hit.fst == "Some") {
-					let as_app := pair("App", pair(pair("Lit", as_hit.snd), ty_e))
-					let d1 := cons(dep_read_sugar("as", as_hit.snd), deps)
-					elab_one(env, bound, pair("App", pair(as_app, inner_e)), d1)
-				} else {
-					elab_one(env, bound, inner_e, deps)
+			let (inner, ty) := pay
+			let value := elab_one(env, bound, inner, deps)
+			if (value.fst != "Ok" || env_raw_mode(env)) { value }
+			else {
+				let (vc, reads) := value.snd
+				let annotation := elab_one(env, bound, ty, reads)
+				if (annotation.fst != "Ok") { annotation }
+				else {
+					let (tc, ds) := annotation.snd
+					let hints := if (cir_collect_free_vars(vc, []).is_nil && cir_collect_free_vars(tc, []).is_nil) {
+						let hint := pair(cir_core_to_tree_checked(vc).snd, cir_core_to_tree_checked(tc).snd)
+						log_check(pair("CutHint", hint), ds, deps)
+					} else { ds }
+					pair("Ok", pair(vc, hints))
 				}
 			}
 		}
@@ -1568,7 +1635,7 @@ raw mutual {
 		else {
 			let (fnm, slot) := fs.head
 			let opt_ty := unwrap_rt_opt_ty(slot)
-			let ty_e := if (is_stem(opt_ty)) { opt_ty.fst } else { pair("Var", "Tree") }
+			let ty_e := if (is_stem(opt_ty)) { opt_ty.fst } else { pair("Var", "Any") }
 			let rh := elab_one(env, bound, ty_e, deps)
 			if (rh.fst != "Ok") { rh }
 			else {
@@ -1587,7 +1654,7 @@ raw mutual {
 		else {
 			let (fnm, slot) := fs.head
 			let opt_ty := unwrap_rt_opt_ty(slot)
-			let ty_e := if (is_stem(opt_ty)) { opt_ty.fst } else { pair("Var", "Tree") }
+			let ty_e := if (is_stem(opt_ty)) { opt_ty.fst } else { pair("Var", "Any") }
 			let is_dep := rt_is_dep_by_later(fnm, fs.tail)
 			let dep_c := cir_lit(is_dep)
 			let bound1 := raw_append(priors_rev, bound)
@@ -1639,6 +1706,136 @@ raw mutual {
 			}
 		}
 }
+
+// Follow the result expression only. Reads from unused arguments, annotations
+// and fresh literals never identify a field merely by having the same value.
+raw let rec source_read := {reads, name, field} =>
+	if (reads.is_nil) { t }
+	else {
+		let (tag, key) := reads.head
+		if (tag == "ReadBind" && key.fst == name) { reads.head }
+		else if (tag == "ReadField" && field == t(pair(key.fst, key.snd.fst))) { reads.head }
+		else if (tag == "ReadField" && is_stem(key.fst)) { source_read(cons(key.fst.fst, reads.tail), name, field) }
+		else { source_read(reads.tail, name, field) }
+	}
+
+raw let rec result_expr := {expr} => {
+	let node := ty_strip(expr)
+	if (node.fst == "Ann") { result_expr(node.snd.fst) } else { node }
+}
+
+raw let rec parameter_fields := {fields, params} =>
+	if (fields.is_nil) { true }
+	else {
+		let (tag, name) := result_expr(fields.head.snd)
+		tag == "Var" && raw_mem(params, name) && parameter_fields(fields.tail, params)
+	}
+
+/// Save only closed parameter projections and record builders for later calls.
+raw let rec simple_builder := {expr, params} => {
+	let (tag, pay) := result_expr(expr)
+	if (tag == "Lam") { simple_builder(pay.snd, cons(pay.fst, params)) }
+	else if (tag == "TypedLam" || tag == "ScopedLam") { simple_builder(pay.snd.snd, cons(pay.fst, params)) }
+	else if (tag == "Var") { raw_mem(params, pay) }
+	else { tag == "Record" && parameter_fields(pay, params) }
+}
+
+raw let rec local_names := {locals} =>
+	if (locals.is_nil) { [] } else { cons(locals.head.fst, local_names(locals.tail)) }
+
+/// Only the runtime record lookup forwards a local field's certificate.
+raw let intercepted_field := {locals, meta, bindings, owners, fld} =>
+	fld == "fst" || fld == "snd" || fld_any_owner(owners, fld) ||
+	(is_stem(raw_assoc_lookup(locals, fld)) && is_stem(local_method(local_names(locals), fld))) ||
+	elab_sugar_lookup(mk_elab_env(bindings, meta, false), "dot").fst == "Some" ||
+	is_stem(raw_assoc_lookup(bindings, fld)) || is_stem(raw_assoc_lookup(meta, pair("__method__", fld)))
+
+raw mutual {
+	let field_sources := {scope, locals, fields} =>
+		if (fields.is_nil) { [] }
+		else {
+			let (name, value) := fields.head
+			let origin := forward_source(scope, locals, value, [])
+			cons(pair(name, origin), field_sources(scope, locals, fields.tail))
+		}
+
+	// Arguments are origins, never runtime trees. Only syntactic lambdas can
+	// consume them. A named builder sees its parameters, never caller bindings.
+	let forward_source := {scope, locals, expr, args} => {
+		let node := result_expr(expr)
+		let (tag, pay) := node
+		let (reads, meta, bindings, owners, records) := scope
+		if (tag == "App" || tag == "Pipe") {
+			let (fn, arg) := if (tag == "App") { pay } else { pair(pay.snd, pay.fst) }
+			let f := ty_strip(fn)
+			if (cut_call(f, bindings) && not(is_stem(raw_assoc_lookup(locals, "as")))) {
+				forward_source(scope, locals, arg, args)
+			} else {
+				let src := forward_source(scope, locals, arg, [])
+				forward_source(scope, locals, fn, cons(src, args))
+			}
+		} else if (tag == "Let" || tag == "TypedLet") {
+			let (name, rest) := pay
+			let (value, body) := if (tag == "Let") { rest } else { rest.snd }
+			let src := forward_source(scope, locals, value, [])
+			forward_source(scope, cons(pair(name, src), locals), body, args)
+		} else if (tag == "Lam" || tag == "TypedLam" || tag == "ScopedLam") {
+			let (name, rest) := pay
+			let body := if (tag == "Lam") { rest } else { rest.snd }
+			if (args.is_nil) {
+				if (simple_builder(body, [name])) { pair("Builder", node) } else { t }
+			} else { forward_source(scope, cons(pair(name, args.head), locals), body, args.tail) }
+		} else if (tag == "Var") {
+			let local := raw_assoc_lookup(locals, pay)
+			if (args.is_nil) {
+				let direct := source_read(reads, pay, t)
+				if (is_stem(local)) { local.fst }
+				else if (is_fork(direct)) { direct }
+				else {
+					let po := fld_pick_owner(bindings, owners, t, pay, true, true)
+					if (po.fst == "Ok" && is_stem(po.snd)) { source_read(reads, fld_qualified(po.snd.fst, pay), t) }
+					else { t }
+				}
+			} else {
+				let builder := if (is_stem(local)) { local.fst } else {
+					let hit := raw_assoc_lookup(meta, pair("__builder__", pay))
+					if (is_stem(hit)) { hit.fst } else { t }
+				}
+				if (builder.fst == "Builder") { forward_source(([], [], [], [], []), [], builder.snd, args) } else { t }
+			}
+		} else if (not(args.is_nil)) { t }
+		else if (tag == "Leaf" || tag == "Lit" || tag == "Str") { pair("Fresh", t) }
+		else if (tag == "Record") { pair("ReadRecord", field_sources(scope, locals, pay)) }
+		else if (tag == "Field") {
+			let receiver := result_expr(pay.fst)
+			let direct := if (receiver.fst == "Var" && not(is_stem(raw_assoc_lookup(locals, receiver.snd)))) {
+				source_read(reads, fld_qualified(receiver.snd, pay.snd), t(pair(receiver.snd, pay.snd)))
+			} else { t }
+			let nested := if (receiver.fst == "Field") {
+				let env := env_with_records(mk_elab_env(bindings, meta, false), records)
+				static_field(env, local_names(locals), receiver, pay.snd)
+			} else { t }
+			if (is_fork(direct)) { direct }
+			else if (is_fork(nested) && raw_mem(reads, nested)) { nested }
+			else if (intercepted_field(locals, meta, bindings, owners, pay.snd)) { t }
+			else {
+				let recv := forward_source(scope, locals, receiver, [])
+				if (recv.fst == "ReadRecord") {
+					if let Stem(src) = raw_assoc_lookup(recv.snd, pay.snd) { src } else { t }
+				} else if (recv.fst == "ReadBind" || recv.fst == "ReadField") {
+					let owner := if (recv.fst == "ReadBind") { recv.snd.fst } else { t(recv) }
+					project_read((meta, bindings, records), owner, pay.snd)
+				} else { t }
+			}
+		} else { t }
+	}
+}
+
+/// Project the field sources of a successfully elaborated expression from its resolved reads.
+raw resolved_source := {expr, reads, meta, bindings, owners, records} =>
+	forward_source((reads, meta, bindings, owners, records), [], expr, [])
+
+raw record_source := {expr, reads, meta, bindings} => resolved_source(expr, reads, meta, bindings, [], [])
 
 /// Elaborate a `FrontExpr` into `Ok(pair(PreCir, DependencyLog)) | Err(msg)`.
 raw elab_expr :: {env : Tree, expr : Tree} -> Tree :=>

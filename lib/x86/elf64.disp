@@ -6,7 +6,7 @@
 //   - 56-byte `Elf64_Phdr` (`PT_LOAD`, `PF_R | PF_X`, vaddr `0x400000`)
 //   - Word-mode (`x86_emit_elf64`, `x86_emit_elf64_prog`): calls `fn_bytes`, exits with `RAX`.
 //   - Tree-arena mode (`x86_emit_elf64_tree_nat`, `x86_emit_elf64_tree_str`, `x86_emit_elf64_io`):
-//     `SYS_mmap`s a 2368 MB demand-paged arena (1024 MB packed tree nodes + 16 MB I/O scratch + full-arena Cheney GC/hash-cons/memo tables + 96 MB stack),
+//     `SYS_mmap`s a 2496 MB demand-paged arena (1024 MB packed tree nodes + 16 MB I/O scratch + full-arena Cheney GC/hash-cons/memo tables + 128 MB JIT partials + 96 MB stack),
 //     copies deduplicated packed-word DAG `tconsts`/`args` from `.rodata` in one `rep movsq`,
 //     wires `X86TreeCtx` (`rt_whnf_word`, `rt_mk_stem`, `rt_mk_fork`, `rt_equal`, `rt_tapply`),
 //     and runs a unary-Nat exit, stdout String write, or full freestanding `lib/io.disp` effect loop.
@@ -358,8 +358,6 @@ raw let U64_HCONS_SLOTS := U64.shl(U64_4, U64.of_nat(20)) // 2^22 = 4,194,304 qw
 raw let U64_APPLY_MEMO_OFF := U64.shl(U64.of_nat(1072), U64.of_nat(20)) // 1072 MB: 32 MB apply memo
 raw let U64_CALL_MEMO_OFF := U64.shl(U64.of_nat(1104), U64.of_nat(20)) // 64B header + 65536 x 32B
 raw let U64_VIEW_CACHE_OFF := U64.shl(U64.of_nat(1107), U64.of_nat(20)) // 64 x 32B after CallMemo
-raw let U64_JIT_PARTIALS_OFF := U64.shl(U64.of_nat(1108), U64.of_nat(20)) // 1108 MB: 1 MB partials
-raw let U64_JIT_PARTIALS_CAP := U64.shl(U64_1, U64.of_nat(15)) // 32,768 partial-app slots
 // Two adjacent 1024 x 16B weak application tables in the gap before pinned bytes.
 raw let U64_ROOT_MEMO_OFF := U64.shl(U64.of_nat(1109), U64.of_nat(20))
 raw let U64_ROOT_WORDS := U64.shl(U64_1, U64.of_nat(11))
@@ -369,16 +367,23 @@ raw let U64_GC_COPY_OFF := U64.shl(U64.of_nat(1120), U64.of_nat(20)) // 1120 MB:
 raw let BYTE_ID_BITS := 23
 raw let U64_BYTE_NATS_OFF := U64.sub(U64_GC_COPY_OFF, U64.shl(U64_1, U64.of_nat(BYTE_ID_BITS)))
 raw let U64_GC_FWD_OFF := U64.shl(U64.of_nat(1248), U64.of_nat(20)) // 1248 MB: 1024 MB GC fwd table (full 128M arena)
-// Keep the last 64 KiB for a final frame and reporting, above the GC forwarding table.
-raw let U64_STACK_MIN_OFF := U64.add(U64.shl(U64.of_nat(2272), U64.of_nat(20)), U64.shl(U64_1, U64_16))
-raw let U64_STACK_TOP_OFF := U64.sub(U64.shl(U64.of_nat(2368), U64.of_nat(20)), U64_16) // 2368 MB - 16 (96 MB private stack)
+// A single live partial keeps the table across GC. Long proof batches otherwise
+// exhaust it and fall back to interpreting every subsequent curried call.
+raw let U64_JIT_PARTIALS_OFF := U64.add(U64_GC_FWD_OFF, U64.shl(U64_BASE_LEN, U64_3))
+raw let U64_JIT_PARTIALS_CAP := U64.shl(U64_1, U64.of_nat(22)) // 4M slots of 32 bytes
+raw let U64_STACK_OFF := U64.add(U64_JIT_PARTIALS_OFF, U64.shl(U64_JIT_PARTIALS_CAP, U64_5))
 raw let U64_64M := U64.shl(U64.of_nat(64), U64.of_nat(20))
 raw let U64_96M := U64.shl(U64.of_nat(96), U64.of_nat(20))
+raw let U64_ARENA_BYTES := U64.add(U64_STACK_OFF, U64_96M)
+// Reserve 64 KiB at the bottom of the private stack for reporting overflow.
+raw let U64_STACK_MIN_OFF := U64.add(U64_STACK_OFF, U64.shl(U64_1, U64_16))
+raw let U64_STACK_TOP_OFF := U64.sub(U64_ARENA_BYTES, U64_16)
 raw let U64_PACK_MAX_WORDS := U64.shl(U64_8, U64.of_nat(20)) // 8,388,608 packed DAG words (64 MB)
 raw let U64_PACK_TBL_BYTES := U64.shl(U64.of_nat(128), U64.of_nat(20)) // 2^24 content-dedup slots (2x max packed words)
 raw let U64_PHASE1_BIT := U64.shl(U64_1, U64.of_nat(60))
 raw let U64_PHASE2_BIT := U64.shl(U64_2, U64.of_nat(60))
-raw let U64_GC_DEFAULT_THRESH := U64.shl(U64_8, U64.of_nat(20)) // 8M nodes (64 MB GC trigger)
+// Collect at the interner's capacity. Beyond it, evictions turn repeated reductions into new allocations.
+raw let U64_GC_DEFAULT_THRESH := U64_HCONS_SLOTS
 raw let U64_GC_MAX_LIVE := U64.shl(U64_16, U64.of_nat(20)) // 16M live surviving nodes (128 MB GC_COPY cap)
 raw let U64_GC_MAX_THRESH := U64.shl(U64_16, U64.of_nat(20)) // 16M node max GC threshold (>=112M headroom in 128M arena)
 raw let U64_STR_BUF_CAP := U64.sub(U64.shl(U64_16, U64.of_nat(20)), U64_16) // 16 MB - 16B
@@ -418,12 +423,13 @@ raw let U64_1000 := U64.shl(U64_125, U64_3)
 raw let U64_1E6 := U64.mul(U64_1000, U64_1000)
 raw let U64_1E9 := U64.mul(U64_1E6, U64_1000)
 
-/// Linux x86-64 `SYS_mmap(NULL, 2368MB, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0)` (35 bytes).
+/// Linux x86-64 `SYS_mmap(NULL, 2496MB, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0)` (35 bytes).
 /// Demand-paged (RSS equals only touched pages; top 96 MB is private stack). Leaves `arena_base` in `RAX` and preserves `RSP`.
 raw let MMAP_STUB := [
 	184, 9, 0, 0, 0,                  // mov eax, 9 (SYS_mmap)
 	49, 255,                          // xor edi, edi (addr = NULL)
-	190, 0, 0, 0, 148,                // mov esi, 0x94000000 (2368 MB demand-paged)
+	190                               // mov esi, arena size
+] ++ x86_u64_le32(U64_ARENA_BYTES) ++ [
 	186, 3, 0, 0, 0,                  // mov edx, 3 (PROT_READ | PROT_WRITE)
 	65, 186, 34, 0, 0, 0,             // mov r10d, 0x22 (MAP_PRIVATE | MAP_ANONYMOUS)
 	73, 199, 192, 255, 255, 255, 255, // mov r8, -1 (fd = -1)

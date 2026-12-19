@@ -1,7 +1,6 @@
 // Pure coalgebraic coroutine prime sieve (`Sieve`): McIlroy's daisy-chained filter pipeline
 // over `lib/stream.disp` (`Stream.new`, `Emit.new`, `Coalg.out`). Each discovered prime spawns
 // a new filter coroutine stage; `Sieve.primes` is guarded for compiled linear-memory overrides.
-// lint-allow-file(no-tree-type)
 open use "surface.disp"
 open use raw "guards.disp"
 open use "nat.disp"
@@ -23,7 +22,7 @@ Sieve.mod : Nat -> Nat -> Nat := {a, b} => nat_mod_go(a, a, b)
 Sieve.not_divisible : Nat -> Nat -> Bool := {n, p} => not(is_zero(Sieve.mod(n, p)))
 
 /// Unbounded coalgebraic stream yielding `start, start + 1, ...`.
-Sieve.nats_from : Nat -> Tree := {start} => Stream.new({n} => Emit.new(n, succ(n)), start)
+Sieve.nats_from : Nat -> Any := {start} => Stream.new({n} => Emit.new(n, succ(n)), start)
 
 raw let rec pull_coprime := {ch, p} => {
 	let e := Coalg.out(ch)
@@ -34,7 +33,7 @@ raw let rec pull_coprime := {ch, p} => {
 }
 
 /// Spawn a filter coroutine stage dropping all multiples of `p` from upstream `ch`.
-Sieve.filter : Tree -> Tree -> Tree := {ch, p} =>
+Sieve.filter : Any -> Nat -> Any := {ch, p} =>
 	Stream.new({up} => {
 		let r := pull_coprime(up, p)
 		Emit.new(r.fst, r.snd)

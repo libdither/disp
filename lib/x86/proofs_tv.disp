@@ -65,7 +65,7 @@ let tv_ps_resolve := {xs} => tv_ps_patch(tv_ps_lbls(0, [], xs), xs)
 /// forwarding, cross-base `R15`/`RSP`, immutable ctx hoisting, and branch-diamond `CMov` conversion,
 /// backed by both concrete `x86_exec` agreement on the branching diamond AND universally quantified
 /// `accepts_at` semantic equivalence on `tv_step_seq` for ALL symbolic `cf, sf, of, y`.
-cert_x86_tv_accepts_opt_pseudo : Tree := {go} => {
+cert_x86_tv_accepts_opt_pseudo : Any := {go} => {
 	let z := U64.zero
 	let u1 := U64.one
 	let ps_slot := tv_later(go, [
@@ -136,7 +136,7 @@ cert_x86_tv_accepts_opt_pseudo : Tree := {go} => {
 
 /// Certify `x86_verify_pseudo_opt` rejects unsound register swaps, mutable ctx hoists,
 /// pre-push hoists, clobbered hoists, stale-base loads, dropped live stores, and flipped `CMov` conditions.
-cert_x86_tv_rejects_unsound : Tree := {go} => {
+cert_x86_tv_rejects_unsound : Any := {go} => {
 	let ps_slot := tv_later(go, [
 		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
 		XPseudo.Ins(XInstr.Store(Reg.RSP, 8, Reg.RDI)),
@@ -304,7 +304,7 @@ cert_x86_tv_rejects_unsound : Tree := {go} => {
 /// Certify end-to-end `x86_verify_opt_emit` and `x86_verify_opt_emit_memo` accept compiled
 /// `(bytes, tconsts)` for single-function, multi-function, and memoized recursive `FO_IR` modules
 /// and reject tampered machine code.
-cert_x86_tv_lower_mod_sound : Tree := {go} => {
+cert_x86_tv_lower_mod_sound : Any := {go} => {
 	let fo := {k, v} => (k, v)
 	let m_sel := tv_later(go, fo("FoMod", ([
 		fo("FoFn", ((2, 1),
@@ -359,7 +359,7 @@ cert_x86_tv_lower_mod_sound : Tree := {go} => {
 /// rewrite laws (`MovReg` self-elim, `MovReg` dup-cancel, `MaskPCM`-disjoint `Store;Store;Load`
 /// forwarding, `Load;Store` no-op, and `CallMemo` cache-consistency invariance) over ALL symbolic
 /// register values, memory cells, flags, functions, and inputs.
-cert_x86_tv_rules_universal : Tree := {go} => {
+cert_x86_tv_rules_universal : Any := {go} => {
 	let z := U64.zero
 	let p_self_orig := tv_later(go, [XInstr.MovReg(Reg.RAX, Reg.RAX), XInstr.Ret])
 	let p_self_opt := tv_later(go, [XInstr.Ret])
@@ -433,7 +433,7 @@ cert_x86_tv_rules_universal : Tree := {go} => {
 /// families (low & extended `R8..R15` registers, `RSP`/`R12` SIB loads/stores/calls, `Lea`,
 /// `LoadIdx`/`StoreIdx`, `CMov`, shifts, `IMul`, full 64-bit `MovImm`, forward & backward
 /// `Jmp`/`Jcc`/`Call`) and verifies corrupted/truncated encodings are rejected.
-cert_x86_emit_decode_roundtrip : Tree := {go} => {
+cert_x86_emit_decode_roundtrip : Any := {go} => {
 	let imm_hi := U64.bit_or(
 		U64.shl(U64.of_nat(222), U64.of_nat(56)),
 		U64.bit_or(
@@ -503,7 +503,7 @@ cert_x86_emit_decode_roundtrip : Tree := {go} => {
 ///   2. Liveness-based register coloring (`>5` total slots, `<=5` simultaneously live) accepted & conflicting coloring rejected.
 ///   3. Unboxed `U64Nat`/`U64Bool` multi-op module validated end-to-end by `x86_verify_opt_emit`.
 ///   4. `x86_verify_lower_mod_memo` accepts custom peepholes on pure `CallMemo` and rejects impure `MemLoad` modules.
-cert_x86_tv_tconsts_and_coloring : Tree := {go} => {
+cert_x86_tv_tconsts_and_coloring : Any := {go} => {
 	let fo := {k, v} => (k, v)
 	let c0 := pair(unit, unit)
 	let c1 := pair(unit, pair(unit, unit))

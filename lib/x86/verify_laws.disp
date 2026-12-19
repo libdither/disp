@@ -5,7 +5,7 @@
 // Lifts the core algebraic, separation-logic (`MaskPCM`), register-file,
 // store-forwarding, and canonical-select invariants of the pure-Disp x86-64
 // translation validator (`lib/x86/verify.disp`) into universally quantified
-// theorems verified directly by pinned `core/kernel.disp` (`check_module_eff`).
+// theorems verified directly by pinned `core/kernel.disp` (`check_cert`).
 
 open use raw "../wasm/u64.disp"
 open use raw "isa.disp"
