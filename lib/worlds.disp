@@ -52,11 +52,11 @@ FinType : Type_0 :=
 		Sigma(List(Tree), {xs} => {x : Tree} -> Eq(list_mem(xs, x), P(x))))
 
 impl FinType {
-	let list_all : (Tree -> Bool) -> Tree -> Bool :=
+	let list_all : (Tree -> Bool) -> List(Tree) -> Bool :=
 		{prop} => fix({self, xs} =>
 			triage(true, {_c} => true, {hd, tl} => if (prop(hd)) { self(tl) } else { false }, xs))
 
-	let list_any : (Tree -> Bool) -> Tree -> Bool :=
+	let list_any : (Tree -> Bool) -> List(Tree) -> Bool :=
 		{prop} => fix({self, xs} =>
 			triage(false, {_c} => false, {hd, tl} => if (prop(hd)) { true } else { self(tl) }, xs))
 
@@ -66,12 +66,12 @@ impl FinType {
 
 	all : FinType -> (Tree -> Bool) -> Bool := {F, prop} => {
 		let (xs, _exh) := F.snd
-		as((Tree -> Bool) -> Tree -> Bool, list_all)(prop, xs)
+		as((Tree -> Bool) -> List(Tree) -> Bool, list_all)(prop, xs)
 	}
 
 	exists : FinType -> (Tree -> Bool) -> Bool := {F, prop} => {
 		let (xs, _exh) := F.snd
-		as((Tree -> Bool) -> Tree -> Bool, list_any)(prop, xs)
+		as((Tree -> Bool) -> List(Tree) -> Bool, list_any)(prop, xs)
 	}
 }
 

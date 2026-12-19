@@ -12,18 +12,18 @@ raw open use raw "../core/primitives.disp"
 raw open use raw "../core/eff.disp"
 
 raw export Effect.idx("Early", <
-	Exit : Tree -> Empty
+	Exit : Any -> Empty
 >)
 
 raw impl Early {
 	/// Deep handler that catches `Early.Exit(v)` and returns `v` (never calls `resume`)
-	handler : Tree -> Tree := Handler.deep({r} => r, {op, _resume} => match op {
+	handler : Any := Handler.deep({r} => r, {op, _resume} => match op {
 		Early.Exit(v) => v,
 		_ => t,
 	})
 
 	/// Run a scoped early-exit computation (non-recursive O(1) short-circuit: `Early.Exit` never resumes!)
-	run : Tree -> Tree := {prog} =>
+	run : Any := {prog} =>
 		if (is_eff_pure(prog)) { eff_val(prog) }
 		else if (is_eff_op(prog)) {
 			match eff_op_val(prog) {
@@ -34,26 +34,26 @@ raw impl Early {
 		else { prog }
 
 	/// Exit the enclosing `Early.run` scope immediately with `v` (scoped `return`)
-	ret : Tree -> Tree := {v} => Early.Exit(v)
+	ret : Any -> Any := {v} => Early.Exit(v)
 
 	/// Continue when `ok` is `true`, otherwise exit the enclosing `Early.run` with `fallback`
-	unless : Bool -> Tree -> Tree := {ok, fallback} =>
+	unless : Bool -> Any -> Any := {ok, fallback} =>
 		if (ok) { Eff.pure(t) } else { Early.Exit(fallback) }
 
 	/// Unwrap a raw `Stem(x)` / `t` option inside `Early.run`, exiting with `fallback` on `t`
-	unwrap_stem : Tree -> Tree -> Tree := {opt, fallback} =>
+	unwrap_stem : Tree -> Any -> Any := {opt, fallback} =>
 		if let Stem(x) = opt { Eff.pure(x) } else { Early.Exit(fallback) }
 }
 
 /// Checked `Option` unwrap inside `Early.run`: yields `x` on `Some(x)`, exits with `fallback` on `None`
-Early.unwrap : Implicit({A} => Implicit({R} => Option(A) -> R -> Tree)) := {opt, fallback} =>
+Early.unwrap : Implicit({A} => Implicit({R} => Option(A) -> R -> Any)) := {opt, fallback} =>
 	match opt {
 		Option.Some(x) => Eff.pure(x)
 		Option.None => Early.Exit(fallback)
 	}
 
 /// Checked `Result` unwrap inside `Early.run`: yields `x` on `Ok(x)`, exits with `on_err(e)` on `Err(e)`
-Early.unwrap_ok : Implicit({T} => Implicit({E} => Implicit({R} => Result(T, E) -> (E -> R) -> Tree))) := {res, on_err} =>
+Early.unwrap_ok : Implicit({T} => Implicit({E} => Implicit({R} => Result(T, E) -> (E -> R) -> Any))) := {res, on_err} =>
 	match res {
 		Result.Ok(x) => Eff.pure(x)
 		Result.Err(e) => Early.Exit(on_err(e))

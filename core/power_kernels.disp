@@ -83,14 +83,13 @@ ext_assume := {env, tv0, u} => {
 	let tv := Env.resolve(env, tv0)
 	let ctx := Ctx.new(env, u)
 	let rank := ext_rank(ext_decode(ctx, tv))
-	let keep := {e} => protect_sym(e, v_sym(u))
 	if (env.pruned) { env }
 	else if (v_is_sym(tv) && is_stem(env_lookup_tagged(env.facts, EXT_L_UNIV, tv.snd))) {
-		keep(env.push_fact((EXT_L_ABS, u, tv.snd)))
-	} else if (is_stem(rank) && not(is_zero(rank.fst))) { keep(env.push_fact((EXT_L_UNIV, u, tv))) }
+		env.push_fact((EXT_L_ABS, u, tv.snd))
+	} else if (is_stem(rank) && not(is_zero(rank.fst))) { env.push_fact((EXT_L_UNIV, u, tv)) }
 	else if (decides(ctx, tv, 128) || is_stem(env_lookup_tagged(env.facts, ENV_UNIV, tv)) ||
 		is_stem(core_family(ctx, 0, tv)) || is_stem(core_family(ctx, 2, tv))) { Ty.assume(env, tv, u) }
-	else { keep(env) }
+	else { env }
 }
 
 family_body := {go, ctx, U, A, fam, pf} =>
@@ -165,7 +164,7 @@ tier_rule := {tier, go, ctx, T, v, sub, arg, k, steps} => {
 				let A := Env.resolve(ctx.env, dom)
 				let u := ctx.next
 				let intro := {fact} => {
-					let env := protect_sym(ctx.env.push_fact(fact), v_sym(u))
+					let env := ctx.env.push_fact(fact)
 					go(Req.new(Ctx.new(env, succ(u)), goal_body(fam, v, v_sym(u)), k))
 				}
 				if (ext_rank(ext_decode(ctx, A)) == t(succ(tier))) { intro((EXT_L_UNIV, u, A)) }

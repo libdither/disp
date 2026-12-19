@@ -95,7 +95,7 @@ branch_types := Pi(Bool, {b} => if (b) { Type_0 } else { Type_1 })
 branch_univ := ext_pf0(Tier.Super.fst, Rule.UnivIntro.fst, 128)
 pf_branch_types := ext_pf2(Tier.Super.fst, Rule.Fn.fst, 64,
 	ext_pf0(Tier.Super.fst, Rule.Pred.fst, 32),
-	ProofOp.Pure_Split(0).with_k((branch_univ, branch_univ, branch_univ)))
+	ProofOp.Pure_StepHyp(0, v_conc(Bool), 128).with_k((branch_univ, branch_univ, branch_univ)))
 test chk_super(SuperUniv, branch_types, pf_branch_types) = true
 
 test check_eff(H_FULL, SuperUniv, Type_0, pf_type0_in_super) = false
@@ -243,7 +243,7 @@ let test_shape := {x} => is_leaf(x)
 let reveal := {_X, x} => test_shape(x)
 let split_shape := {n} => {
 	let leaf := ProofOp.Pure_Check(128)
-	ProofOp.Pure_Split(n).with_k((leaf, leaf, leaf))
+	ProofOp.Pure_StepHyp(n, v_conc(Tree), 128).with_k((leaf, leaf, leaf))
 }
 let reveal_pf := {op} => ext_pf1(op, Rule.PiIntro.fst, 1024, ext_pf1(op, Rule.PiIntro.fst, 1024, split_shape(1)))
 test chk_super(Pi(SuperUniv, {X} => Fn(X, Bool)), reveal, reveal_pf(Tier.Super.fst)) = false
@@ -252,22 +252,21 @@ test chk_super(Fn(SuperUniv, Bool), test_shape, ext_pf1(Tier.Super.fst, Rule.PiI
 test chk_impred(Fn(IProp, Bool), test_shape, ext_pf1(Tier.Impred.fst, Rule.PiIntro.fst, 1024, split_shape(0))) = false
 test check_eff(H_FULL, Fn(Tree, Bool), test_shape, ProofOp.Pi_Check(64).with_k(split_shape(0))) = true
 
-// Both branches would succeed if equality splitting could inspect an abstract binder.
-let split_equal := {x} => ProofOp.Pure_SplitEq(x, v_leaf).with_k(pair(pf_core_nat, pf_core_nat))
+// Intensional equality splitting is gated by Cap.Intensional and refused by extension and standard rows.
+let split_equal := {x} => ProofOp.Intensional_SplitEq(x, v_leaf).with_k(pair(pf_core_nat, pf_core_nat))
 let constant_true := {_} => true
 let split_super := {x} => chk_super(Fn(SuperUniv, Bool), constant_true,
 	ext_pf1(Tier.Super.fst, Rule.PiIntro.fst, 1024, split_equal(x)))
 test split_super(v_sym(0)) = false
-test split_super(v_stem(v_sym(0))) = false
-test split_super(v_fork(v_leaf, v_sym(0))) = false
-test split_super(Val.VEq1(v_sym(0))) = false
 test chk_impred(Fn(IProp, Bool), constant_true,
 	ext_pf1(Tier.Impred.fst, Rule.PiIntro.fst, 1024, split_equal(v_sym(0)))) = false
-test check_eff(H_FULL, Fn(Tree, Bool), constant_true, ProofOp.Pi_Check(64).with_k(split_equal(v_sym(0)))) = true
+test check_eff(H_FULL, Fn(Tree, Bool), constant_true, ProofOp.Pi_Check(64).with_k(split_equal(v_sym(0)))) = false
+test check_eff(H_INTENSIONAL, Fn(Tree, Bool), constant_true, ProofOp.Pi_Check(64).with_k(split_equal(v_sym(0)))) = true
 
 // Core Pi introduction also protects stem-tagged extension domains.
 let branch_check := ProofOp.Pure_Check(256)
-let inspect_ext := ProofOp.Pi_Check(256).with_k(ProofOp.Pure_Split(0).with_k((branch_check, branch_check, branch_check)))
+let inspect_ext := ProofOp.Pi_Check(256).with_k(
+	ProofOp.Pure_StepHyp(0, v_conc(Tree), 256).with_k((branch_check, branch_check, branch_check)))
 test check_eff(H_FULL, Fn(Tree, Bool), is_leaf, inspect_ext) = true
 test check_eff(H_FULL, Fn(SuperUniv, Bool), is_leaf, inspect_ext) = false
 test check_eff(H_FULL, Fn(IProp, Bool), is_leaf, inspect_ext) = false

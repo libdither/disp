@@ -76,7 +76,7 @@ untrusted):
    then calls the pinned `check_cert` with generated or explicit proofs.
    A faulty synthesizer can fail to find a proof but cannot authorize a false claim.
 3. *Algebraic-effect handler stack.* Proof checking is an open-recursive engine
-   `eff_engine(handler, branch, req)` (`core/kernel.disp`) dispatching seven operation
+   `eff_engine(handler, branch, req)` (`core/kernel.disp`) dispatching eight operation
    families over a flat union `ProofOp`. Capability rows select the available handlers.
    Stacking extension handlers (`core/power_kernels.disp`) extends proof power without touching
    `core/kernel.disp`.
@@ -92,8 +92,9 @@ untrusted):
 
 All Disp values are built from the leaf `t`, stems `t(x)`, and forks `t(x, y)` (`pair(x, y)`).
 `core/primitives.disp` defines the minimal substrate (booleans, pairs, `triage`, `select`,
-`cond`, `wait`, `fix`, `Nat`, `tree_eq`, `nat_lt`). The `List` predicate is defined in
-`lib/surface_core.disp`.
+`cond`, `wait`, `fix`, `Nat`, `tree_eq`, `nat_lt`). `core/eff.disp` defines `and_then`,
+`and_call`, `delayed`, and the recursive first-order predicate `Tree`. The `List` predicate
+is defined in `lib/surface_core.disp`.
 
 == Boxed Symbolic Values (`Val`)
 
@@ -124,68 +125,44 @@ type assumptions (`LTyped`) and formation hypotheses (`LValid`).
 The `pruned` flag closes a contradictory branch. When checking the second
 field of a pair, the checker can use facts established by the first field.
 
-`ENV_OPAQUE` restricts case analysis on function, universe and abstract
-binders, including those introduced by extension requests. For a fresh
-binder the checker follows both calls of a recognized `and_then` sequence
-with 64 steps per inspection and up to eight nested sequences. It unfolds
-fixed points during this inspection. Reaching the step limit while still
-running or encountering another sequence at the nesting limit protects
-the binder. A traversal may still inspect a data constructor whose type
-captures an abstract index. A predicate with an opaque parameter that
-stalls with pending frames protects the binder unless the checker
-recognizes a `Sigma` constructor.
+Elimination is capability- and hypothesis-driven rather than guarded by an
+operational deny-list:
 
-A structural split scans typed assumptions with a 512-step budget per
-scan and follows up to eight further sequence tails. The checker accepts
-outer frames around a sequence only when they return a fresh symbol
-unchanged. If a delayed second field still has work pending, the checker
-stores its thunk with the payload symbol. An attempt to inspect that
-symbol replays the thunk in the refined environment, allowing up to 2048
-steps to reach its first tail call and 128 more to inspect the predicate.
-A tail call of a known `Sigma` on the payload allows a split so the checker
-can learn facts about its fields. Otherwise a pending frame, an abstract
-predicate, an unresolved result, a type request or exhausted fuel keeps
-the payload opaque. A concrete predicate blocked at its final call allows
-inspection.
-For a known W value, `WOp.Unpack` exposes the label and protects the
-child function even when its position family cannot yet be evaluated.
+- `Any := {_v} => true` is the top type and never runs `triage`; values typed
+  only by `Any`, `Type_k`, `Fn`, `W`, or an abstract parameter `X` cannot be
+  structurally split without `Cap.Intensional`.
+- `Tree` is a recursive `triage` predicate using `and_call` (`core/eff.disp`),
+  separating inspectable first-order trees from `Any`. In `m_step_env`, concrete
+  boxed literals `v_is_conc(x)` satisfy `Tree` in $O(1)$ steps (sound because
+  every finite tree satisfies `Tree`).
+- `PureOp.StepHyp(u, P, steps)` refines a hypothesis `P(u)` by inverting
+  `and_then` sequences, 3-way `triage` stalls on `u` or its structural
+  descendants (stepping `m_step_core_go` and pruning `false` arms immediately),
+  and 2-way `FRes` (`decode_branch_fn`) branches whose operands contain only
+  concrete values and descendants of `u`. `Ops.invert_base` also learns positive
+  and negated equalities from `[FRes(sf)]` equality branches.
+- `PureOp.SplitValid(steps)` operates only on `Goal.Valid(lvl, root, m)` and
+  restricts `triage`, `VEq1`, and symbolic-result splits to descendants of the
+  fresh formation subject `root`. `UnivOp.Check` and `Ops.ind_valid` assume
+  `Tree` on `root` so recursive decidable predicates can be applied to it
+  without exposing outer binders.
+- `TreeRecOp.Check` checks `Ops.triage_domain`, requiring the domain predicate
+  to pause on `triage` applied to its fresh argument.
+- Untyped structural splitting (`IntensionalOp.Split`) and untyped equality
+  case analysis (`IntensionalOp.SplitEq`) live behind `Cap.Intensional`
+  (`ROW_INTENSIONAL`, `H_INTENSIONAL`). Standard rows (`ROW_PURE` through
+  `ROW_HYBRID`) omit `Cap.Intensional`, and `check_cert`'s `row_subset`
+  prevents non-intensional modules from importing intensional certificates.
+- For ordinary decidable equality without `Cap.Intensional`, user space
+  (`lib/theories/auto.disp`, re-exported by `lib/surface_core.disp`) defines
+  `EqBool` and `DecEq`. `tree_eq` itself proves `DecEq` on data types (`Bool`
+  in `ROW_BASE`; `Nat`, `Tree`, `List(Nat)`, etc. in `ROW_IND`/`ROW_FULL`),
+  keeping $O(1)$ native `==` without hardcoding `EqBool`/`DecEq` or equality
+  decision rules in the kernel (beyond `decides`'s fast checks for built-in
+  predicates and `m_step_env`'s concrete `Tree` fast-path).
 
-A structural split can reveal a package's outer constructor while keeping
-its abstract fields protected. Before `SplitEq` compares whole values,
-`Ops.input_env` protects an unsplit binder whose type depends on an
-opaque symbol. Even a closed package type can hide an abstract payload.
-The checker probes symbolic stems and forks, follows payload calls and
-explores constructor and tag branches, including forks with fresh children.
-It revisits affected typed facts after equality substitution and
-`ProofOp.W_Unpack`. These bounded probes cannot classify arbitrary
-recursive predicates; internal sequence callers scan with `sequence_at`
-before invoking `Ops.invert`. Two-way hypothesis refinement applies the same protection to both
-sides of a paused call. An established equation can still be inverted.
-
-For an effect goal the checker first evaluates the value and its type
-family. On a successful predicate check, `Ops.close` uses `ignores_opaque`
-to replace each protected symbol in the value with a fresh one, one at
-a time. If any replacement still succeeds, the proof fails. For a
-sequence, `keeps_opaque` requires each protected symbol to occur in the
-first predicate, its argument or the delayed second check. For a type
-request, `Ops.on_op` requires it to survive in the tag, parameters, value
-or continuation. A constant request that discards the argument fails.
-The same rules apply to arguments of verified calls.
-
-When a call takes an opaque argument, `Ops.call_env` probes the return
-type with a fresh symbol, a stem with a fresh child and a fork with two
-fresh children. It also tries a fork with either child fixed to a leaf.
-For two checks on the same value, including `Refine(A, P)`, both must
-leave it unrestricted for `exposes_input` to report exposure. For
-distinct components, either can expose an input. The checker follows
-both outcomes of tag comparisons and Boolean branches to their payload
-predicates, avoiding a recursive tail of the same type. If a probe finds
-an unrestricted result or runs out of fuel, the checker protects the result.
-
-`ENV_OPAQUE` is a bounded operational restriction on proofs. These probes
-cannot decide relational parametricity for arbitrary untyped predicates.
-The soundness theorems in `Spec.lean` and `Spec.v` concern realizability
-over untyped trees. They make no claim of relational parametricity.
+The soundness theorems in `Spec.lean` and `Spec.v` concern realizability over
+untyped trees and make no claim of relational parametricity.
 
 Both recursive calls of `resolve_head` are on the older substitution tail.
 Substitution, scope checks, subterm checks and comparisons recurse directly on
@@ -200,9 +177,9 @@ once without recursively normalizing each stored replacement.
 pauses at `MStuck(f, x, stack)` when a decision depends on a symbolic value.
 `Ops.step_hyp` can refine a paused Boolean branch using `decode_branch_fn`.
 
-`Goal.Eff` requires a successful computation. `Goal.Valid` checks that
-a predicate forms a type at the specified universe level. For example,
-a Boolean predicate may return false and still be a valid type. Both
+`Goal.Eff` requires a successful computation. `Goal.Valid(lvl, root, m)` checks
+that a predicate forms a type at universe level `lvl` for fresh subject `root`.
+For example, a Boolean predicate may return false and still be a valid type. Both
 modes carry one machine. To check a function body at `x`, the machine
 evaluates the function first, with `MFrame.FFam` holding the family and
 `x`. When the value arrives, the machine calls the family at `x` and
@@ -225,7 +202,7 @@ budget only bounds the untrusted synthesizer.
 
 == Composable effect handlers (`ProofOp`)
 
-The checker combines seven independent effect signatures in the `ProofOp`
+The checker combines eight independent effect signatures in the `ProofOp`
 union. `dispatch_row` checks the selected capability before invoking each rule.
 
 #figure(
@@ -235,21 +212,23 @@ union. `dispatch_row` checks the selected capability before invoking each rule.
     align: left,
     inset: 6pt,
     [*Handler*], [*Operations (`ProofOp`)*], [*Rules Verified*],
-    [`PureOp`], [`Check`, `AndThen`, `StepGoal`, `Split`, `SplitEq`, `StepHyp`, `Cut`], [Predicates, sequencing, operand evaluation, branching, hypothesis refinement and closed cuts],
+    [`PureOp`], [`Check`, `AndThen`, `StepHyp`, `SplitValid`, `Cut`, `StepGoal`], [Predicates, sequencing, hypothesis refinement (`triage` / `FRes`), `Goal.Valid` splitting, closed cuts and operand evaluation],
     [`PiOp`], [`Check`, `App`], [Dependent function introduction and formation, application using an exact `LPi` signature],
     [`UnivOp`], [`Check`, `Transfer`], [Cumulative universes and type formation. Transfer reuses an assumption `v : T` given a bound or a proof that `T : Universe(lvl)`.],
     [`IndOp`], [`Check`, `App`, `MemoEval`], [Structural induction, strict-subterm recursion and evaluation of a shared call],
     [`WOp`], [`Check`, `Unpack`], [W formation, `sup` introduction and unpacking into a shape and an ordinary child function],
-    [`TreeRecOp`], [`Check`], [Tree induction with delayed child calls guarded by domain evidence],
+    [`TreeRecOp`], [`Check`], [Tree induction on `triage`-pausing domains with delayed child calls guarded by domain evidence],
     [`WRecOp`], [`Check`], [W elimination via one dependent step function],
+    [`IntensionalOp`], [`Split`, `SplitEq`], [Untyped 3-way structural splitting and untyped 2-way equality case analysis (opt-in via `Cap.Intensional`)],
   ),
-  caption: [The core proof operations. `Cap.W` covers data and `Cap.WRec` enables the W eliminator.],
+  caption: [The core proof operations. `Cap.W` covers data, `Cap.WRec` enables the W eliminator, and `Cap.Intensional` gates untyped intensional case splits.],
 )
 
 The direct profile follows `H_PURE ⊆ H_BASE ⊆ H_IND ⊆ H_FULL`.
 The fold profile follows `H_BASE ⊆ H_DATA ⊆ H_ELIM`.
 `H_DATA` adds W formation, constructors and variables. Both profiles include
-it, and both embed into `H_HYBRID`. The default `H_FIX` aliases `H_FULL`.
+it, both embed into `H_HYBRID`, and `H_INTENSIONAL` adds `Cap.Intensional`
+above `H_HYBRID`. The default `H_FIX` aliases `H_FULL`.
 
 A tree fold checks its actual application at each of the three shapes of the
 input. An induction hypothesis for child `x` accepts an argument of type
@@ -283,7 +262,7 @@ hypothesis still requires a strict decrease in its own argument.
 
 `Cert` contains a capability row, a list of dependency certificates, a type,
 a value and a proof. `check_cert` runs `cert_walk` in its closed state.
-It checks the row against `ROW_HYBRID` and visits the dependencies with
+It checks the row against `ROW_INTENSIONAL` and visits the dependencies with
 the importing row and an initially empty environment. Each dependency
 must have a subset of the importing row. The checker recursively verifies
 it in the closed state before adding its claim with `Ty.assume_verified`.
@@ -376,7 +355,7 @@ This keeps extension requests distinct from the natural-number tags of
 `TyOp`. `ext_decode` checks that reconstructing the observed
 constructor yields the original type. `ext_rank` then validates its payload
 before a universe rule can use it. The extension environment uses stem-tagged
-entries. Structural steps such as `Split` or `StepGoal` keep the extension
+entries. Structural steps such as `StepHyp`, `SplitValid` or `StepGoal` keep the extension
 facts and pass their subgoals back to the same tier. Type-specific core
 proofs can still use `H_FULL`.
 

@@ -59,7 +59,7 @@ test check(Type_0, WNat) = true
 test check(WNat, sup(false, {_} => t)) = true
 test check(WNat -> Nat, w_rec({_a, _f, ih} => ih(t))) = false
 
-// Structural case analysis honors the same opaque symbols as PureOp.Split.
+// Structural case analysis requires a domain that examines its argument by triage.
 let inspect := tree_rec(true, {_c, _ih} => false, {_l, _r, _il, _ir} => false)
 test check({A : Type_0} -> A -> Bool, {_A} => inspect) = false
 test check(Type_0 -> Bool, inspect) = false

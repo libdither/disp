@@ -133,18 +133,18 @@ raw impl Items {
 	item_map : Implicit({V} => Implicit({X} => Implicit({Y} => (X -> Y) -> ItemStep(V, X) -> ItemStep(V, Y)))) := {transform} => Step.halt_map(Emit.fmap(transform))
 }
 CoalgOf := {St, F} => Pair(Implicit({R} => (St -> R) -> F(St) -> F(R)), Pair(St -> F(St), St))
-ItemsOf := {St, V} => Pair(The(Tree, Items.item_map), Pair(St -> ItemStep(V, St), St))
-EmitCoalg := {St, T} => Pair(The(Tree, Emit.fmap), Pair(St -> Emit(T, St), St))
-TaskCoalg := {St, R} => Pair(The(Tree, Step.halt_map), Pair(St -> Step(R, St), St))
+ItemsOf := {St, V} => Pair(The(Any, Items.item_map), Pair(St -> ItemStep(V, St), St))
+EmitCoalg := {St, T} => Pair(The(Any, Emit.fmap), Pair(St -> Emit(T, St), St))
+TaskCoalg := {St, R} => Pair(The(Any, Step.halt_map), Pair(St -> Step(R, St), St))
 
 raw impl Coalg {
-	new : Implicit({St} => Implicit({V} => The(Tree, Items.item_map) -> (St -> ItemStep(V, St)) -> St -> ItemsOf(St, V))) := {fmap, stepper, state} => pair(fmap, pair(stepper, state))
-	fmap : Implicit({St} => Implicit({V} => ItemsOf(St, V) -> The(Tree, Items.item_map))) := pair_fst
+	new : Implicit({St} => Implicit({V} => The(Any, Items.item_map) -> (St -> ItemStep(V, St)) -> St -> ItemsOf(St, V))) := {fmap, stepper, state} => pair(fmap, pair(stepper, state))
+	fmap : Implicit({St} => Implicit({V} => ItemsOf(St, V) -> The(Any, Items.item_map))) := pair_fst
 	stepper : Implicit({St} => Implicit({V} => ItemsOf(St, V) -> St -> ItemStep(V, St))) := {c} => { let (_, s, _) := c; s }
 	state : Implicit({St} => Implicit({V} => ItemsOf(St, V) -> St)) := {c} => { let (_, _, state) := c; state }
 	with_state : Implicit({St} => Implicit({V} => ItemsOf(St, V) -> St -> ItemsOf(St, V))) := {c, state} => Coalg.new(Coalg.fmap(c), Coalg.stepper(c), state)
 	out :: Implicit({St} => Implicit({V} => ItemsOf(St, V) -> ItemStep(V, ItemsOf(St, V)))) := {c} => Coalg.fmap(c)(Coalg.with_state(c), Coalg.stepper(c)(Coalg.state(c)))
-	hoist : Implicit({St} => Implicit({V} => Implicit({W} => The(Tree, Items.item_map) -> (ItemStep(V, St) -> ItemStep(W, St)) -> ItemsOf(St, V) -> ItemsOf(St, W)))) := {fmap, convert, c} =>
+	hoist : Implicit({St} => Implicit({V} => Implicit({W} => The(Any, Items.item_map) -> (ItemStep(V, St) -> ItemStep(W, St)) -> ItemsOf(St, V) -> ItemsOf(St, W)))) := {fmap, convert, c} =>
 		Coalg.new(fmap, {state} => convert(Coalg.stepper(c)(state)), Coalg.state(c))
 	fold :: Implicit({St} => Implicit({V} => Implicit({A} => ((ItemsOf(St, V) -> A) -> ItemStep(V, ItemsOf(St, V)) -> A) -> ItemsOf(St, V) -> A))) := {alg} =>
 		fix({go, c} => alg(go, Coalg.out(c)))
@@ -183,15 +183,15 @@ raw impl Stream {
 raw impl Items {
 	step_draw : Implicit({V} => Implicit({X} => RunningItemStep(V, X) -> Poll(V))) := {step} => Emit.item(Step.unwrap_next(step))
 	step_rest : Implicit({V} => Implicit({X} => RunningItemStep(V, X) -> X)) := {step} => Emit.next(Step.unwrap_next(step))
-	new : Implicit({St} => Implicit({V} => (St -> ItemStep(V, St)) -> St -> Pair(The(Tree, Items.item_map), Pair(St -> ItemStep(V, St), St)))) := {stepper, state} => Coalg.new(Items.item_map, stepper, state)
+	new : Implicit({St} => Implicit({V} => (St -> ItemStep(V, St)) -> St -> Pair(The(Any, Items.item_map), Pair(St -> ItemStep(V, St), St)))) := {stepper, state} => Coalg.new(Items.item_map, stepper, state)
 }
 
-ItemCoalg := {St, V} => Pair(The(Tree, Items.item_map), Pair(St -> ItemStep(V, St), St))
+ItemCoalg := {St, V} => Pair(The(Any, Items.item_map), Pair(St -> ItemStep(V, St), St))
 let until_item_map := Coalg.until(Stream.new(test, t), test).fst
 let until_bound_map := Coalg.until(Items.new(test, t), test).fst
-UntilItemCoalg := {St, V} => Pair(The(Tree, until_item_map), Pair(St -> ItemStep(V, St), St))
-UntilBoundCoalg := {St, V} => Pair(The(Tree, until_bound_map), Pair(St -> Step(Unit, ItemStep(V, St)), St))
-AnyItemCoalg := {St, V} => Pair(Tree, Pair(St -> ItemStep(V, St), St))
+UntilItemCoalg := {St, V} => Pair(The(Any, until_item_map), Pair(St -> ItemStep(V, St), St))
+UntilBoundCoalg := {St, V} => Pair(The(Any, until_bound_map), Pair(St -> Step(Unit, ItemStep(V, St)), St))
+AnyItemCoalg := {St, V} => Pair(Any, Pair(St -> ItemStep(V, St), St))
 
 raw impl Coalg {
 	budgeted :: Implicit({St} => Implicit({V} => ItemCoalg(St, V) -> Nat -> ItemCoalg(Budget(St), V))) := {c, fuel} =>
@@ -284,8 +284,8 @@ raw impl Stopping {
 		Stopping.new(Items.map(Stopping.items(claim), transform), Stopping.measure(claim))
 	filter :: Implicit({St} => Implicit({V} => AnyStoppingOf(St, V) -> (V -> Bool) -> StoppingOf(St, V))) := {claim, keep} =>
 		Stopping.new(Items.filter(Stopping.items(claim), keep), Stopping.measure(claim))
-	from_list : List(Tree) -> Pair(List(Tree) -> Nat, UntilItemCoalg(List(Tree), Tree)) := {values} =>
-		Stopping.new(Items.from_list(values), (length : List(Tree) -> Nat))
+	from_list : List(Any) -> Pair(List(Any) -> Nat, UntilItemCoalg(List(Any), Any)) := {values} =>
+		Stopping.new(Items.from_list(values), (length : List(Any) -> Nat))
 }
 
 raw impl Round {

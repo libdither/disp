@@ -39,7 +39,7 @@ test Certificate.replay(both, job) = false
 
 let tip := ProofOp.Pure_Check(1)
 let cut := ProofOp.Pure_Cut(ty, refl).with_k(pair(tip, tip))
-let split := ProofOp.Pure_Split(0).with_k((tip, cut, tip))
+let split := ProofOp.Pure_SplitValid(1).with_k((tip, cut, tip))
 let pi := ProofOp.Pi_App(t, t, t, 1).with_k(pair(cut, split))
 let rec_call := ProofOp.Ind_App(t, t, 1).with_k(pair(tip, tip))
 let pi_call := ProofOp.Pi_App(t, t, t, 1).with_k(pair(cut, rec_call))

@@ -26,7 +26,8 @@ test prove({xs : Tree, tag : Tree, k : Tree, v : Tree} ->
 	Eq(Env.facts(insert(xs, tag, k, v)), pair((tag, k, v), xs)), {_, _, _, _} => t) = true
 test prove({xs : Tree, tag : Tree, k : Tree, v : Tree, rest : Tree} ->
 	Eq(project(tag, Env.facts(insert(xs, tag, k, v)), rest), pair(pair(k, v), rest)), {_, _, _, _, _} => t) = true
-test prove({xs : Tree, tag : Tree, other : Tree, rest : Tree} ->
+// Deciding equality of arbitrary Tree tags uses structural induction.
+test b_check_row(ROW_IND, 4, 512, {xs : Tree, tag : Tree, other : Tree, rest : Tree} ->
 	Eq(project(tag, Env.facts(insert(xs, other, t, t)), rest),
 		if (tag == other) { pair(pair(t, t), rest) } else { rest }), {_, _, _, _} => t) = true
 test prove({xs : Tree, tag : Tree, k : Tree, v : Tree} ->

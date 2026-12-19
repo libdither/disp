@@ -549,7 +549,8 @@ Proof.
           (TFork N1 (TFork v (TFork (v_right_m b) st)))
           (selT (selT (tree_eq_m b (TStem t_id_comb)) (selT (v_not_k_m v) (TStem TLeaf) TLeaf) (TStem TLeaf))
             (TFork N1 (TFork v (TFork x st)))
-            (selT (selT TLeaf (selT (v_not_k_m v) (TStem TLeaf) TLeaf) (TStem TLeaf))
+            (selT (selT (selT (v_is_eq1_m v) (TStem TLeaf) TLeaf)
+              (selT (v_not_k_m v) (TStem TLeaf) TLeaf) (TStem TLeaf))
               invHalt
               (TFork N1 (TFork b (TFork x (TFork (TFork N1 v) st))))))))).
     sel_goal hk.
@@ -561,9 +562,12 @@ Proof.
         -- rewrite (tree_eq_inv _ _ (proj1 (and_inv hid))) in hb.
            rewrite (den_conc_inv hb) in hr.
            right. exists (MRun t tx fs). split; [exact (DMRun _ hv hx hst) | exact (deliver_S_I_inv hr)].
-        -- simpl. sel_goal hnk; [left; reflexivity |].
+        -- sel_goal hnk; [left; reflexivity |].
            right. exists (MRun tb tx (FRes t :: fs)). split; [exact (DMRun _ hb hx (DSRes _ hv hst)) |].
-           exact (deliver_S_notK_inv (v_not_k_sound (not_false_inv hnk) hv) hr).
+           refine (deliver_S_notK_inv _ hr).
+           destruct (v_is_eq1_m v) eqn:eq1; try exact (v_not_k_sound (not_false_inv hnk) hv).
+           destruct (v_is_eq1_inv eq1) as [a ->].
+           destruct (den_eq1_inv hv) as [a' [_ ->]]. destruct a'; discriminate.
   - right. exists (MRun tf tx (FTo t :: fs)). split; [exact (DMRun _ hf hx (DSTo _ hv hst)) | exact hr].
 Qed.
 
@@ -1114,25 +1118,6 @@ Proof.
   - exact (compare_sound (es_eqs _ _ _ hE) (deep_sound (es_subst _ _ _ hE) ha) (deep_sound (es_subst _ _ _ hE) hb)).
 Qed.
 
-(* Opacity is a foreign entry in the equality bucket. Neither a permanent guard nor a delayed call adds a premise. *)
-Lemma protect_until_sound {rho n e} v guard (h : EnvSat rho n e) :
-  EnvSat rho n (protect_until_m e v guard).
-Proof.
-  unfold protect_until_m. sel_goal hv; [|exact h].
-  exact (envSat_push_eqs h (LSForeign _ _ _ _)).
-Qed.
-
-Lemma protect_sym_sound {rho n e} v (h : EnvSat rho n e) :
-  EnvSat rho n (protect_sym_m e v).
-Proof. exact (protect_until_sound v TLeaf h). Qed.
-
-Local Lemma transfer_opaque_sound {rho n env} xs src dst (h : EnvSat rho n env) :
-    EnvSat rho n (transfer_opaque_m xs src dst env).
-Proof.
-  revert env h. induction xs as [|x ih|x _ rest ih]; intros env h; [exact h|exact h|].
-  cbn [transfer_opaque_m]. apply ih. sel_goal guard; [apply protect_until_sound |]; exact h.
-Qed.
-
 Local Lemma try_subst_sound {rho n env a b t} (he : EnvSat rho n env)
     (ha : Den rho a t) (hb : Den rho b t) : EnvSat rho n (try_subst_m env a b).
 Proof.
@@ -1156,8 +1141,8 @@ Proof.
   - sel_goal heq; [exact hE |].
     pose proof (envSat_push_eqs hE (LSEq _ _ hda' hdb')) as eqs.
     sel_goal direction.
-    + exact (try_subst_sound (transfer_opaque_sound _ _ _ eqs) hda' hdb').
-    + exact (try_subst_sound (transfer_opaque_sound _ _ _ eqs) hdb' hda').
+    + exact (try_subst_sound eqs hda' hdb').
+    + exact (try_subst_sound eqs hdb' hda').
 Qed.
 
 Lemma assume_eq_pair_sound {rho n env a b t} (he : EnvSat rho n env)
@@ -1309,6 +1294,17 @@ Proof.
     exists tTrue. split; [exact (DConc _ _) | exact (den_conc_inv hd)].
 Qed.
 
+(* Evaluate one unfolding of the exported recursive predicate, stopping at its children. *)
+Local Ltac eval_tree :=
+  first [ eassumption | apply evals_I | apply evals_leaf | apply evals_stem
+        | apply evals_K | apply evals_triage_leaf
+        | eapply evals_triage_stem; eval_tree
+        | eapply evals_triage_fork; eval_tree
+        | eapply evals_S; eval_tree ].
+
+Lemma tree_total : forall x, EvalsTo t_Tree x tTrue.
+Proof. induction x; eval_tree. Qed.
+
 Lemma m_step_env_sim {rho : list Tree} {n : nat} {env m : Tree} {M : Machine}
   (hE : EnvSat rho n env) (hS : Sim rho m M) :
   Sim rho (m_step_env_m env (TStem TLeaf) m) M.
@@ -1346,7 +1342,12 @@ Proof.
       * apply tree_eq_inv in hid. rewrite hid in hf'. pose proof (den_conc_inv hf') as ->.
         refine (sim_trans (sim_deliver hst hx') _).
         intros r h. exact (hreach r (reaches_of_evalsTo _ _ _ _ _ (evals_I tx) h)).
-      * sel_goal hteq.
+      * sel_goal ht.
+        { rewrite (tree_eq_inv _ _ (proj1 (and_inv ht))) in hf'.
+          pose proof (den_conc_inv hf') as ->.
+          refine (sim_trans (sim_deliver hst (DConc _ _)) _).
+          intros r hr. exact (hreach r (reaches_of_evalsTo _ _ _ _ _ (tree_total tx) hr)). }
+        sel_goal hteq.
         -- apply tree_eq_inv in hteq. rewrite hteq in hf'. pose proof (den_conc_inv hf') as ->.
            refine (sim_trans (sim_deliver hst (DEq1 _ hx')) _).
            intros r hr. exact (hreach r (reaches_of_evalsTo _ _ _ _ _ (tree_eq_l1 tx) hr)).
@@ -1406,7 +1407,13 @@ Proof.
           destruct (reaches_evals_inv hreach) as [y [hy hd]].
           pose proof (evalsTo_det _ _ _ _ hy (evals_I tx)) as ->.
           exact (inv_deliver hst hx' hd).
-       ** sel_goal hteq.
+       ** sel_goal ht.
+          { rewrite (tree_eq_inv _ _ (proj1 (and_inv ht))) in hf'.
+            pose proof (den_conc_inv hf') as ->.
+            destruct (reaches_evals_inv hreach) as [y [hy hd]].
+            rewrite (evalsTo_det _ _ _ _ hy (tree_total tx)) in hd.
+            exact (inv_deliver hst (DConc _ _) hd). }
+          sel_goal hteq.
               +++ apply tree_eq_inv in hteq. rewrite hteq in hf'. pose proof (den_conc_inv hf') as ->.
                   destruct (reaches_evals_inv hreach) as [y [hy hd]].
                   pose proof (evalsTo_det _ _ _ _ hy (tree_eq_l1 tx)) as ->.
@@ -1812,6 +1819,9 @@ Proof.
   apply or_inv in test. destruct test as [h|test].
   { rewrite (tree_eq_inv _ _ h) in hd. rewrite (den_conc_inv hd) in e.
     left. exact (evalsTo_det _ _ _ _ e (evals_K tTrue x)). }
+  apply or_inv in test. destruct test as [h|test].
+  { rewrite (tree_eq_inv _ _ h) in hd. rewrite (den_conc_inv hd) in e.
+    left. exact (evalsTo_det _ _ _ _ e (tree_total x)). }
   remember (m_steps_env_go_m steps env TLeaf (TFork N1 (TFork v (TFork (TFork N2 (lenT rho)) TLeaf)))) as m in hi, test.
   clear Heqm.
   destruct hi as [-> | [M [hm hr]]]; [discriminate test |].

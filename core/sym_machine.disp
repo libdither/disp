@@ -73,9 +73,6 @@ raw export Enum.with_tags({_name, i} => if (nat_lt(i, 3)) { succ(i) } else { if 
 	LMemo  : { call : Tree, res : Nat },
 	LNeq   : { lhs : Val, rhs : Val },
 >)
-raw ENV_OPAQUE := t(2)
-/// Leaf protects every use, Stem waits for a predicate, Fork protects only the unsplit value.
-raw WHOLE_OPAQUE := pair(t, t)
 raw ENV_EQ := OpEnv.LEq(v_leaf, v_leaf).fst
 raw ENV_NEQ := OpEnv.LNeq(v_leaf, v_leaf).fst
 raw ENV_PRED := OpEnv.LPred(v_leaf, v_leaf).fst
@@ -218,7 +215,8 @@ raw rec m_deliver_go := {st, inv, v} =>
 			if (v_k_shaped(v)) { m_deliver_go(st.snd, inv, v_right(v)) }
 			else if (v_k_shaped(b) && not(v_not_k(v))) { Mach.MRun(v, v_right(b), st.snd) }
 			else if (b == v_conc(id_comb) && not(v_not_k(v))) { Mach.MRun(v, x, st.snd) }
-			else if (inv && not(v_not_k(v))) { Mach.MStuck(v_leaf, v_leaf, [MFrame.FTo(v_leaf)]) }
+			// Partial equality always consumes its second operand, including a projection.
+			else if (inv && not(v_is_eq1(v)) && not(v_not_k(v))) { Mach.MStuck(v_leaf, v_leaf, [MFrame.FTo(v_leaf)]) }
 			else { Mach.MRun(b, x, cons(MFrame.FRes(v), st.snd)) },
 	} }
 
@@ -249,6 +247,7 @@ raw m_step_env := {env, inv, m} =>
 		if let Stem(u) = env_lookup_memo(env.memo, env, f, x) { m_deliver_go(st, inv, v_sym(u)) }
 		else if (env_has_pair(env.pred, ENV_PRED, x, f)) { m_deliver_go(st, inv, v_leaf) }
 		else if (f == v_conc(id_comb)) { m_deliver_go(st, inv, x) }
+		else if (f == v_conc(Tree) && v_is_conc(x)) { m_deliver_go(st, inv, v_leaf) }
 		else if (f == v_conc(tree_eq)) { m_deliver_go(st, inv, Val.VEq1(x)) }
 		else if (v_is_eq1(f) || f == v_conc(tree_eq(true))) {
 			let lhs := if (v_is_eq1(f)) { f.snd } else { v_leaf }
@@ -273,14 +272,14 @@ raw start_hyp := {env, P, u} =>
 	m_step_core_go(true, resolve_head(env.subst, P), resolve_head(env.subst, v_sym(u)), nil)
 
 raw export Record.new("Ctx",   { env : Env, next : Nat })
-raw export Enum.new("Goal", < Eff : { eff : Mach }, Valid : { lvl : Nat, eff : Mach } >)
+raw export Enum.new("Goal", < Eff : { eff : Mach }, Valid : { lvl : Nat, root : Nat, eff : Mach } >)
 let Goal := {g} => is_fork(g) && (Goal.is_eff(g) || Goal.is_valid(g))
 raw goal_call := {T, v} => Goal.Eff(Mach.MRun(T, v, nil))
 raw goal_body := {fam, fn, x} => Goal.Eff(Mach.MRun(fn, x, [MFrame.FFam(fam, x)]))
 raw goal_result := {T, fn, x} => Goal.Eff(Mach.MRun(fn, x, [MFrame.FRes(T)]))
 raw valid_goal := {g} => is_fork(g) && Goal.is_valid(g)
-raw goal_mach := {g} => if (valid_goal(g)) { g.snd.snd } else { g.snd }
-raw with_mach := {g, m} => if (valid_goal(g)) { Goal.Valid(g.snd.fst, m) } else { Goal.Eff(m) }
+raw goal_mach := {g} => if (valid_goal(g)) { g.snd.snd.snd } else { g.snd }
+raw with_mach := {g, m} => if (valid_goal(g)) { Goal.Valid(g.snd.fst, g.snd.snd.fst, m) } else { Goal.Eff(m) }
 raw export Record.new("Req",   { ctx : Ctx, goal : Goal, pf : Tree })
 
 /// Well-scoped value check (guarantees a denotation under every valuation `ρ`)
@@ -345,106 +344,22 @@ raw rec sequence_at := {steps, ctx, inv, m} =>
 raw sigma_body := {v, fields} =>
 	if (is_fork(v)) { and_call(fields.fst, seal(delayed(fields.snd, v.fst), v.snd), v.fst) } else { false }
 
-/// VStem and VEq1 both have a single symbolic child. Concrete boxes contain no symbols.
-raw rec mentions_sym := {v, u} =>
-	if (not(is_fork(v))) { false }
-	else if (v_is_sym(v)) { v.snd == u }
-	else if (v_is_fork(v)) { mentions_sym(v.snd.fst, u) || mentions_sym(v.snd.snd, u) }
-	else { mentions_sym(v.snd, u) }
-
-/// The first step enters the delayed predicate. An empty initial stack
-/// would otherwise make to_call stop at the thunk itself.
-raw thunk_call := {env, thunk} =>
-	to_call(2048, env, m_step_env(env, false, Mach.MRun(thunk, v_leaf, nil)))
-
 raw passed := {env, m} =>
 	if let Mach.MDone(r) = m {
 		let v := Env.resolve(env, r)
 		v == v_leaf || v == v_conc(eff_pure(true))
 	} else { false }
 
-/// A unary wrapper can tail-call another package before pausing on its shape.
-raw rec payload_call := {steps, env, m} =>
-	if let Mach.MRun(f, x, st) = m {
-		if (is_nil(st) && v_is_sym(x)) { t(f) }
-		else if (is_zero(steps)) { t }
-		else { payload_call(nat_pred(steps), env, m_step_env(env, false, m)) }
-	} else { t }
+/// Restrict hypothesis-driven splits and comparisons to the subject or its structural descendants.
+raw descendant_of := {env, root, w} =>
+	v_is_sym(w) && (w.snd == root || v_subterm_eq(w, deep_resolve(env.subst, v_sym(root))))
 
-/// Stop at the first payload call, even after choosing a tag branch.
-/// A completed test exposes an unrestricted input on success, or an opaque field on a request.
-raw rec branch_exposes := {go, fuel, env, m, tag, T, seek_opaque, fresh} =>
-	if let Mach.MRun(q, w, st) = m {
-		if (is_nil(st)) { q != T && go(q) }
-		else if (is_zero(fuel)) { true }
-		else {
-			let eq := v_is_eq1(q) && (w == tag || q.snd == tag)
-			let tri := w == tag && v_is_fork(q) && v_is_fork(v_left(q))
-			let arm := {b} => {
-				let step := if (eq) { m_deliver_go(st, false, b) } else { m_step_core_go(false, q, b, st) }
-				branch_exposes(go, nat_pred(fuel), env, to_call(128, env, step), tag, T, seek_opaque, fresh)
-			}
-			(eq || tri) && (arm(v_leaf) || arm(v_false) || (tri && arm(v_fork(v_sym(fresh), v_sym(succ(fresh))))))
-		}
-	} else if (seek_opaque) { Mach.is_m_done(m) && not(ordinary(Env.resolve(env, m.snd))) }
-	else { passed(env, m) }
+raw rec only_descendants := {v, env, root} =>
+	if (not(is_fork(v))) { true }
+	else if (v_is_sym(v)) { descendant_of(env, root, v) }
+	else if (v_is_fork(v)) { only_descendants(v.snd.fst, env, root) && only_descendants(v.snd.snd, env, root) }
+	else { only_descendants(v.snd, env, root) }
 
-/// Evaluating a guard may consult permanent protection, never another thunk.
-raw rec protected_in := {xs, v} =>
-	if let Fork((tag, key, guard), rest) = xs {
-		(tag == ENV_OPAQUE && is_leaf(guard) && mentions_sym(v, key)) || protected_in(rest, v)
-	} else { false }
-raw has_protected := {env, v} => protected_in(env.eqs, Env.deep_val(env, v))
-
-/// Sigma pauses on the outer constructor before checking its fields.
-raw thunk_opaque := {env, thunk} => {
-	let m := thunk_call(env, thunk)
-	let (T, x, st) := m.snd
-	if (Mach.is_m_run(m) && is_nil(st) && x == v_right(v_right(thunk)) &&
-		is_wait_of(sigma_body, T)) { false }
-	else { match m_steps_env_go(128, env, false, m) {
-		Mach.MRun(_, _, _) => true,
-		Mach.MStuck(q, w, st) => not(is_nil(st)) || v_is_sym(q) ||
-			(not(v_is_fork(q) && v_is_fork(v_left(q))) && has_protected(env, q)) ||
-			(v_is_eq1(q) && has_protected(env, w)),
-		Mach.MDone(r) => not(ordinary(Env.resolve(env, r))),
-	} }
-}
-raw active_opaque := {env, v, entry} => {
-	let (tag, key, guard) := entry
-	tag == ENV_OPAQUE && mentions_sym(v, key) && (is_leaf(guard) || (is_stem(guard) && thunk_opaque(env, guard.fst)))
-}
-raw rec opaque_in := {xs, env, v} =>
-	if let Fork(entry, rest) = xs {
-		active_opaque(env, v, entry) || opaque_in(rest, env, v)
-	} else { false }
-raw is_opaque_sym := {env, u} => opaque_in(env.eqs, env, v_sym(u))
-raw v_is_opaque := {env, v} => not(v_is_conc(v)) && opaque_in(env.eqs, env, Env.deep_val(env, v))
-/// Recover a delayed test S(f, K(x))(t) before the S-K shortcut can
-/// discard x. A constant predicate may otherwise finish without a tail call.
-/// Exclude `fix` closures (`wait(omega, ...)`), which share the `S(_, K(_))` shape.
-raw checked_call := {steps, env, call} => {
-	let (f, x, st) := call.snd
-	if (Mach.is_m_run(call) && is_nil(st) && x == v_leaf && v_is_fork(f) && not(is_fix_val(f)) &&
-		v_is_stem(v_left(f)) && v_k_shaped(v_right(f)) && not(v_is_conc(v_right(v_right(f))))) {
-		if let Stem(T) = eval_mach(env, steps, Mach.MRun(v_child(v_left(f)), v_leaf, nil)) {
-			Mach.MRun(T, v_right(v_right(f)), nil)
-		} else { call }
-	} else { call }
-}
-raw protect_until := {env, v, guard} =>
-	if let Val.VSym(u) = v { env.with_eqs(cons(pair(ENV_OPAQUE, pair(u, guard)), env.eqs)) }
-	else { env }
-raw protect_sym := {env, v} => protect_until(env, v, t)
-
-/// Copy guards verbatim so each delayed predicate can still unlock independently.
-raw rec transfer_opaque := {xs, src, dst, env} =>
-	if let Fork((tag, key, guard), rest) = xs {
-		let next := if (tag == ENV_OPAQUE && key == src) { protect_until(env, dst, guard) } else { env }
-		transfer_opaque(rest, src, dst, next)
-	} else { env }
-
-/// Keep the protected representative when a witness is identified with an abstract binder.
 raw assume_eq := {env, a0, b0} => {
 	let a := deep_resolve(env.subst, a0)
 	let b := deep_resolve(env.subst, b0)
@@ -452,11 +367,7 @@ raw assume_eq := {env, a0, b0} => {
 	else if (a == b) { env }
 	else {
 		let env1 := env.with_eqs(cons(OpEnv.LEq(a, b), env.eqs))
-		if (v_is_sym(a) && (not(v_is_sym(b)) || not(has_protected(env, a)) || has_protected(env, b))) {
-			try_subst(transfer_opaque(env.eqs, a.snd, b, env1), a, b)
-		} else {
-			try_subst(transfer_opaque(env.eqs, b.snd, a, env1), b, a)
-		}
+		if (v_is_sym(a)) { try_subst(env1, a, b) } else { try_subst(env1, b, a) }
 	}
 }
 

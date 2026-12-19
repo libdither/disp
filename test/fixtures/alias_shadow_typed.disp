@@ -1,4 +1,4 @@
 open use "lib/surface.disp"
 x : Fn(Unit, Unit) := {v} => v
-let x : Tree := {v} => v
-x : Tree := {v} => v
+let x : Any := {v} => v
+x : Any := {v} => v

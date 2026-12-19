@@ -1,7 +1,7 @@
 // Phase F2: Tiny Free-Monad Algebraic Effects (`Eff`) for composable search & oracle handlers
 // (live, deterministic replay, 0-LLM, and metered/budgeted execution share one pure program).
 // Unified across raw bootstrap (`use raw "search/eff.disp"`) and checked user code (`use "search/eff.disp"`).
-// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let)
+// lint-allow-file(no-raw-tag-pair, prefer-if-let)
 open use "../surface_core.disp"
 open use "../list.disp"
 open use "../option.disp"
@@ -16,13 +16,13 @@ raw open use raw "../option.disp"
 /// protocol, and handling a general recursive program need not terminate.
 Eff : Type_0 -> Type_0 := {A} =>
 	Sigma({tag} => tag == "Pure" || tag == "Op",
-		{tag} => if (tag == "Pure") { A } else { Pair(Tree, Pair(Tree, Empty -> Tree)) })
+		{tag} => if (tag == "Pure") { A } else { Pair(Any, Pair(Any, Empty -> Any)) })
 
 raw impl Eff {
 	/// Pure completed value.
 	pure : Implicit({A} => A -> Eff(A)) := {v} => pair("Pure", v)
 	/// Perform effect `tag` with payload `arg` and continuation `k : Resp -> Eff(A)`.
-	op : Implicit({A} => Tree -> Tree -> (Tree -> Eff(A)) -> Eff(A)) := {tag, arg, k} =>
+	op : Implicit({A} => Any -> Any -> (Any -> Eff(A)) -> Eff(A)) := {tag, arg, k} =>
 		pair("Op", pair(tag, pair(arg, k)))
 
 	/// Monadic bind: sequence `m` with continuation `f`.
@@ -35,7 +35,7 @@ raw impl Eff {
 
 	/// Deep handler (general-recursive effect loop): `on_op(tag, arg, resume)` interprets each `Op`,
 	/// `on_pure(v)` finishes `Pure`.
-	rec handle : Tree := {on_pure, on_op, m} =>
+	rec handle : Any := {on_pure, on_op, m} =>
 		if (m.fst == "Pure") { on_pure(m.snd) }
 		else {
 			let (tag, arg, k) := m.snd
@@ -48,7 +48,7 @@ raw impl Eff {
 
 	/// Deterministic replay handler (general-recursive effect loop): answers every `Op(tag, arg, k)`
 	/// from an association table `log : List(Pair(Pair(tag, arg), resp))`, returning `None` on cache miss.
-	rec handle_replay : Tree := {log, m} =>
+	rec handle_replay : Any := {log, m} =>
 		if (m.fst == "Pure") { Some(m.snd) }
 		else {
 			let (tag, arg, k) := m.snd
@@ -60,7 +60,7 @@ raw impl Eff {
 		}
 
 	/// Budgeted handler (general-recursive effect loop): allows at most `budget` ops matching `metered_tag`.
-	rec handle_budget : Tree := {metered_tag, budget, eval_op, m} =>
+	rec handle_budget : Any := {metered_tag, budget, eval_op, m} =>
 		if (m.fst == "Pure") { Some(m.snd) }
 		else {
 			let (tag, arg, k) := m.snd

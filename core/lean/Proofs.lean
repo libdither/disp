@@ -33,9 +33,11 @@ theorem valid_stacks_proved :
     RowHandler KernelTree.t_H_ELIM ∧
     RowHandler KernelTree.t_H_FULL ∧
     RowHandler KernelTree.t_H_HYBRID ∧
+    RowHandler KernelTree.t_H_INTENSIONAL ∧
     (∀ row h, EvalsTo KernelTree.t_dispatch_row row h → RowHandler h) := by
   exact ⟨valid_row t_ROW_PURE, valid_row t_ROW_BASE, valid_row t_ROW_IND, valid_row t_ROW_DATA,
-    valid_row t_ROW_ELIM, valid_H_FULL, valid_row t_ROW_HYBRID, fun row _ h => ⟨row, h⟩⟩
+    valid_row t_ROW_ELIM, valid_H_FULL, valid_row t_ROW_HYBRID, valid_row t_ROW_INTENSIONAL,
+    fun row _ h => ⟨row, h⟩⟩
 
 -- ================================================================
 -- 3. `check_eff` Evaluation Bridge & Compositional Soundness
@@ -280,7 +282,7 @@ theorem cert_walk_ok (node : Tree) (N : Nat) (bound : proofSize node ≤ N) :
           cases rest with
           | leaf | stem => exact Tree.noConfusion h
           | fork v pf =>
-            obtain ⟨hi, hc⟩ := when_true (when_true h).2
+            obtain ⟨hi, hc⟩ := when_true (when_true (c := row_subset_m l t_ROW_INTENSIONAL) h).2
             have he := (ideps (size_l (size_r bound))).2 l t_empty_env EnvSat.empty hi
             have bn := size_r (size_r (size_r (size_r bound)))
             have checked := eff_engine_sound (dispatch_row_c1 l) (dispatch_row_c2 l)
@@ -340,7 +342,7 @@ private theorem absent {row cap} (fits : ElimRow row)
     rw [row_has_m] at h ⊢
     exact selT_ind (P := fun x => x = tFalse) (fun e => absurd (selT_pos e) h) (fun e => ih (by rwa [selT_neg e] at h))
 
--- Induction uses tags 11 through 13.
+-- Induction uses tags 10 through 12.
 def ElimRejects (g : Tree) (go : Tree → Tree) (ctx goal k : Tree) (tag : Nat) (args : Tree) : Prop :=
   let frame := Tree.fork ctx (Tree.fork goal (Tree.fork (Tree.fork (natToTree tag) args) k))
   (∀ x, EvalsTo g x (go x)) →
@@ -352,10 +354,12 @@ private theorem refuse {g go ctx goal k tag args}
           let f := Tree.fork ctx (Tree.fork goal (Tree.fork op k))
           H_ELIM_m g go f = tFalse ∧ proj_pure_m op = Tree.leaf ∧
           proj_pi_m op = Tree.leaf ∧ proj_univ_m op = Tree.leaf ∧
-          proj_tree_rec_m op = Tree.leaf ∧ proj_w_rec_m op = Tree.leaf) :
+          proj_tree_rec_m op = Tree.leaf ∧ proj_w_rec_m op = Tree.leaf ∧
+          tree_eq_m (natToTree tag) (natToTree 17) = tFalse ∧
+          tree_eq_m (natToTree tag) (natToTree 18) = tFalse) :
     ElimRejects g go ctx goal k tag args := by
   intro hg
-  obtain ⟨fixed, pure, pi, univ, tr, wr⟩ := no
+  obtain ⟨fixed, pure, pi, univ, tr, wr, split, compare⟩ := no
   refine ⟨⟨_, H_ELIM_l1 g go hg, fixed ▸ H_ELIM_l2 g go hg _⟩, ?_⟩
   intro row fits
   refine ⟨_, ⟨_, dispatch_row_l1 _, dispatch_row_l2 _ g go hg⟩, ?_⟩
@@ -367,7 +371,7 @@ private theorem refuse {g go ctx goal k tag args}
   unfold H_ELIM_m at fixed
   simp only [natToTree] at recOff
   rw [recOff]
-  simp only [pair_fst_m, pair_snd_m, triT, pure, pi, univ, tr, wr] at fixed ⊢
+  simp only [pair_fst_m, pair_snd_m, triT, pure, pi, univ, tr, wr, split, compare] at fixed ⊢
   have miss : is_stem_m Tree.leaf ≠ Tree.leaf := by decide
   simp only [selT_neg miss] at fixed ⊢
   refine selT_ind (P := fun x => x = tFalse) (fun _ => rfl) (fun i => ?_)
@@ -378,18 +382,18 @@ private theorem refuse {g go ctx goal k tag args}
 
 theorem elim_rejects_recursion (g go ctx goal k args) :
     let rejects := fun tag => ElimRejects g go ctx goal k tag args
-    rejects 11 ∧ rejects 12 ∧ rejects 13 := by
-  repeat' first | exact refuse ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ | constructor
+    rejects 10 ∧ rejects 11 ∧ rejects 12 := by
+  repeat' first | exact refuse ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ | constructor
 
 -- On a function goal W.Check cannot check a fixpoint, in any row.
 theorem elim_rejects_w_fix (g go env next goal k steps A rest resume)
     (read : Ops_read_m env goal steps = .stem (.fork (.stem .leaf) (.fork A (.fork rest resume)))) :
-    ElimRejects g go (Tree.fork env next) goal k 14 steps := by
+    ElimRejects g go (Tree.fork env next) goal k 13 steps := by
   have reject : Ops_w_step_m g go (Tree.fork (Tree.fork env next)
       (Tree.fork goal (Tree.fork (Tree.fork Tree.leaf steps) k))) = tFalse := by
     simp only [Ops_w_step_m, pair_fst_m, pair_snd_m, triT, read]
     rfl
-  exact refuse ⟨reject, rfl, rfl, rfl, rfl, rfl⟩
+  exact refuse ⟨reject, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 inductive ImportPath : Tree → Tree → Prop where
   | here (m) : ImportPath m m
@@ -403,7 +407,7 @@ private theorem import_checked {row deps T v pf dep}
     (edge : row_has_m deps dep = Tree.leaf) :
     row_subset_m (pair_fst_m dep) row = Tree.leaf ∧ cert_walk_m Tree.leaf dep = Tree.leaf := by
   have list : is_stem_m (cert_walk_m (.stem (.fork row t_empty_env)) deps) = Tree.leaf :=
-    (when_true (when_true ok).2).1
+    (when_true (when_true (c := row_subset_m row t_ROW_INTENSIONAL) ok).2).1
   clear ok
   generalize t_empty_env = env at list
   induction deps generalizing env with

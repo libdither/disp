@@ -135,6 +135,7 @@ structure BSpec : Prop where
     RowHandler KernelTree.t_H_ELIM ∧
     RowHandler KernelTree.t_H_FULL ∧
     RowHandler KernelTree.t_H_HYBRID ∧
+    RowHandler KernelTree.t_H_INTENSIONAL ∧
     (∀ row h, EvalsTo KernelTree.t_dispatch_row row h → RowHandler h)
 
   /-- Universal handler-stack soundness: for EVERY valid stack `h`, if `check_eff`

@@ -33,7 +33,7 @@ let mk_alu_reduce := {add_fn} =>
 
 /// For ALL `add_fn : Tree -> Tree -> Tree`, ALL inputs `a0, a1, b0, b1, c0, c1`, and ANY `extra`,
 /// a 2-lane workgroup vector add executes cleanly across both lanes to `Done([[a0, a1], [b0, b1], [add_fn(a0, b0), add_fn(a1, b1)]])`.
-cert_gpu_vadd_sound : Tree := {go} => {
+cert_gpu_vadd_sound : Any := {go} => {
 	let run := gpu_load_raw(later(go, GKernel.new(
 		3, 1, 0, 0, 2, 1,
 		GStmt.If(
@@ -55,7 +55,7 @@ cert_gpu_vadd_sound : Tree := {go} => {
 }
 
 /// For ALL `x0, x1, o0, o1, k_else, extra`, divergent `If (lid_x < 1)` keeps lane 0 and lane 1 active masks isolated.
-cert_gpu_active_mask_isolation : Tree := {go} => {
+cert_gpu_active_mask_isolation : Any := {go} => {
 	let run := gpu_load_raw(later(go, GKernel.new(
 		2, 1, 0, 0, 2, 1,
 		GStmt.If(
@@ -76,7 +76,7 @@ cert_gpu_active_mask_isolation : Tree := {go} => {
 
 /// For ALL `a0, o0, o1, extra`, an inactive lane disabled by `If (lid_x < 1)` never faults when reading `buf0[lid_x]`
 /// on a 1-element buffer `[a0]`, preserving `o1`.
-cert_gpu_inactive_oob_safe : Tree := {go} => {
+cert_gpu_inactive_oob_safe : Any := {go} => {
 	let run := gpu_load_raw(later(go, GKernel.new(
 		2, 0, 0, 0, 2, 1,
 		GStmt.If(
@@ -97,7 +97,7 @@ cert_gpu_inactive_oob_safe : Tree := {go} => {
 
 /// For ALL `add_fn, a0, a1, k0, k1, o0, o1, extra`, divergent `If` reconverges both lanes cleanly so a subsequent
 /// `Barrier` succeeds (no `DivergentBarrier`) and both lanes update `buf1`.
-cert_gpu_divergence_reconverge : Tree := {go} => {
+cert_gpu_divergence_reconverge : Any := {go} => {
 	let run := gpu_load_raw(later(go, GKernel.new(
 		2, 2, 1, 0, 2, 1,
 		GStmt.Seq([
@@ -123,7 +123,7 @@ cert_gpu_divergence_reconverge : Tree := {go} => {
 
 /// Uniform inactive-branch barriers: skipping an untaken constant-false branch preserves `Done` semantics
 /// under `gpu_opt_kernel`, and uniform conditional barriers in both arms succeed for `ScalarArg(0) = 0` or `1`.
-cert_gpu_uniform_barrier_opt : Tree := {go} => {
+cert_gpu_uniform_barrier_opt : Any := {go} => {
 	let orig := later(go, GKernel.new(
 		2, 1, 0, 0, 2, 1,
 		GStmt.Seq([
@@ -166,7 +166,7 @@ cert_gpu_uniform_barrier_opt : Tree := {go} => {
 
 /// Divergent `While` loop reconvergence: lane 0 exits after 0 iterations and lane 1 executes 1 iteration,
 /// after which a workgroup `Barrier` succeeds across all symbolic inputs `a0, a1, k0, o0, o1, extra`.
-cert_gpu_loop_reconverge : Tree := {go} => {
+cert_gpu_loop_reconverge : Any := {go} => {
 	let run := gpu_load_raw(later(go, GKernel.new(
 		2, 1, 2, 0, 2, 1,
 		GStmt.Seq([
@@ -194,7 +194,7 @@ cert_gpu_loop_reconverge : Tree := {go} => {
 
 /// Symbolic 2-lane LDS parallel tree reduction (`LdsStore` -> `Barrier` -> halving stride `While` -> `AtomicAdd`)
 /// computes `add_fn(out0, add_fn(a0, a1))` for all `add_fn, a0, a1, out0` and `succ(extra)` fuel.
-cert_gpu_reduce_sound : Tree := {go} => {
+cert_gpu_reduce_sound : Any := {go} => {
 	let off_lid := GExpr.Bin(GBinOp.MulU32, GExpr.LocalIdX, GExpr.Const(U64.of_nat(4)))
 	let off_sib := GExpr.Bin(GBinOp.MulU32, GExpr.Bin(GBinOp.OrU32, GExpr.LocalIdX, GExpr.Var(0)), GExpr.Const(U64.of_nat(4)))
 	let run := gpu_load_raw(later(go, GKernel.new(
@@ -235,7 +235,7 @@ cert_gpu_reduce_sound : Tree := {go} => {
 
 /// Optimization soundness: constant folding, dead `If` elimination, and eager `Select` folding rewrite `orig` to a
 /// smaller AST while evaluating identically across all symbolic inputs `a0, a1, o0, o1` and extra fuel.
-cert_gpu_opt_sound : Tree := {go} => {
+cert_gpu_opt_sound : Any := {go} => {
 	let orig := later(go, GKernel.new(
 		2, 0, 1, 0, 2, 1,
 		GStmt.Seq([
@@ -279,7 +279,7 @@ cert_gpu_opt_sound : Tree := {go} => {
 /// Emitted SPIR-V 1.3 modules for canonical kernel archetypes (`vadd`, `saxpy`, `saxpy+DenormPreserve`, `rcp/sqrt`,
 /// `diverge`, full tree `reduce`, `matmul`, `mandel`) satisfy `spirv_validate_words`, while divergent-barrier and
 /// statically misaligned/OOB LDS kernels fail validation and emit `[]`.
-cert_gpu_spirv_valid : Tree := {go} => {
+cert_gpu_spirv_valid : Any := {go} => {
 	let k_vadd := later(go, GKernel.new(
 		3, 1, 0, 0, 64, 1,
 		GStmt.If(GCmpOp.LtU32, GExpr.GlobalIdX, GExpr.ScalarArg(0),

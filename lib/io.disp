@@ -97,15 +97,15 @@ raw impl IO {
 	// Pure Disp-side custom effect evaluators
 
 	/// Custom deep IO effect evaluator: `on_op(eff, op, arg, resume)` handles every performed op.
-	handle : Tree := {on_pure, on_op, m} =>
+	handle : Any := {on_pure, on_op, m} =>
 		Eff.handle(on_pure, {tag, arg, resume} => on_op(tag.fst, tag.snd, arg, resume), m)
 
 	/// Build an initial pure sandbox state: `stdin_lines`, `files` (assoc), `env` (assoc), `clock_ms`.
-	sandbox_state : List(Tree) -> List(Tree) -> List(Tree) -> Tree -> Tree := {stdin_lines, files, env, clock_ms} =>
+	sandbox_state : List(Tree) -> List(Tree) -> List(Tree) -> Tree -> Any := {stdin_lines, files, env, clock_ms} =>
 		pair(stdin_lines, pair(files, pair(env, pair(nil, clock_ms))))
 
 	/// Pure in-Disp stateful IO evaluator returning `pair(result_val, pair(stdout_lines, final_files))`.
-	rec run_sandbox : Tree := {st, m} =>
+	rec run_sandbox : Any := {st, m} =>
 		if (m.fst == "Pure") {
 			let (_in, files, _env, out_rev, _clk) := st
 			pair(m.snd, pair(reverse(out_rev), files))
@@ -211,7 +211,7 @@ raw impl IO {
 		}
 
 	/// Pure tracing evaluator: evaluates each op via `eval_op(tag, arg)` and returns `pair(val, trace)`.
-	handle_trace : Tree := {eval_op, m} =>
+	handle_trace : Any := {eval_op, m} =>
 		fix({go, acc, cur} =>
 			if (cur.fst == "Pure") { pair(cur.snd, reverse(acc)) }
 			else {
@@ -221,5 +221,5 @@ raw impl IO {
 			})(nil, m)
 
 	/// Pure deterministic replay evaluator (delegates to `Eff.handle_replay`).
-	handle_replay : Tree := Eff.handle_replay
+	handle_replay : Any := Eff.handle_replay
 }

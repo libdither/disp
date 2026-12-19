@@ -1,2 +1,2 @@
 open use "lib/surface.disp"
-x : Tree := {v} => v
+x : Any := {v} => v

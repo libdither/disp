@@ -237,7 +237,7 @@ raw let rec expr_to_type_desc := {e} => {
 		let (_, a, b) := pay
 		pair("TFn", pair(expr_to_type_desc(a), expr_to_type_desc(b)))
 	}
-	else { "Tree" }
+	else { "Any" }
 }
 
 raw let rec expr_list_to_descs := {es} =>
@@ -267,7 +267,7 @@ raw let rec raw_rec_fields := {fs} =>
 	else {
 		let (fnm, slot) := fs.head
 		let opt_ty := unwrap_rt_opt_ty(slot)
-		let desc := if (is_stem(opt_ty)) { expr_to_type_desc(opt_ty.fst) } else { "Tree" }
+		let desc := if (is_stem(opt_ty)) { expr_to_type_desc(opt_ty.fst) } else { "Any" }
 		cons(pair(fnm, desc), raw_rec_fields(fs.tail))
 	}
 
@@ -1635,7 +1635,7 @@ raw mutual {
 		else {
 			let (fnm, slot) := fs.head
 			let opt_ty := unwrap_rt_opt_ty(slot)
-			let ty_e := if (is_stem(opt_ty)) { opt_ty.fst } else { pair("Var", "Tree") }
+			let ty_e := if (is_stem(opt_ty)) { opt_ty.fst } else { pair("Var", "Any") }
 			let rh := elab_one(env, bound, ty_e, deps)
 			if (rh.fst != "Ok") { rh }
 			else {
@@ -1654,7 +1654,7 @@ raw mutual {
 		else {
 			let (fnm, slot) := fs.head
 			let opt_ty := unwrap_rt_opt_ty(slot)
-			let ty_e := if (is_stem(opt_ty)) { opt_ty.fst } else { pair("Var", "Tree") }
+			let ty_e := if (is_stem(opt_ty)) { opt_ty.fst } else { pair("Var", "Any") }
 			let is_dep := rt_is_dep_by_later(fnm, fs.tail)
 			let dep_c := cir_lit(is_dep)
 			let bound1 := raw_append(priors_rev, bound)
