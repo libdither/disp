@@ -379,6 +379,7 @@ def cases(ev, d, base):
 class Printer:
     def __init__(self, export, lean):
         self.lean = lean
+        self.explicit = not lean and not export.ext
         self.fa = "∀" if lean else "forall"
         self.arrow = " → " if lean else " -> "
         self.conj = " ∧ " if lean else " /\\ "
@@ -407,11 +408,11 @@ class Printer:
         return "\n".join([*self.lines, *end, ""])
 
     def proof(self, obj):
-        if self.lean:
+        if not self.explicit:
             return self.render(obj)
         # Rocq spends most of its time inferring intermediate trees of nested
-        # S applications. Supply them explicitly, sharing the evaluation DAG
-        # within each binder so the proof stays linear in the reduction.
+        # S applications in KernelLift. Supply them explicitly with bounded
+        # let-sharing (refs > 2) so stack depth stays well within OCaml 4.14 limits.
         refs = Counter()
 
         def count(part):
@@ -436,7 +437,7 @@ class Printer:
             if key in names:
                 return names[key]
             expr = self._render(part, False, emit)
-            if refs[key] > 1 and len(expr) > 24:
+            if refs[key] > 2 and len(expr) > 24:
                 name = f"z{len(bindings)}"
                 names[key] = name
                 bindings.append(f"let {name} := {expr} in\n")
@@ -455,7 +456,7 @@ class Printer:
         if isinstance(obj, Lambda):
             return f"(fun {obj.params} => {self.render(obj.body, global_names)})"
         if isinstance(obj, tuple):
-            if self.lean and isinstance(obj[0], str):
+            if not self.explicit and isinstance(obj[0], str):
                 rule = obj[0]
                 if rule.startswith("@evals_"):
                     arity = {"@evals_S": 3, "@evals_triT": 3, "@evals_sel_app": 2, "@evals_triage_fork": 2}
