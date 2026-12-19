@@ -1,4 +1,6 @@
+open use "../../core/kernel.disp"
 open use "../surface.disp"
+open use raw "../raw_util.disp"
 open use raw "state.disp"
 open use raw "frontend.disp"
 open use raw "loader.disp"
@@ -34,20 +36,20 @@ test verify(configured(forged_mod), ok) = "Err"
 test verify(configured(forged_search), lie) = "Err"
 
 let state := mk_front_state([configured(elab_settings)])
-let cert := cli_verify_batch(ok, state).snd
+let cert := cli_verify_batch(ok, state).snd.head
 test is_fork(cert) = true
 test check_cert(cert) = true
-let natural := pair(Nat, 3)
-let link := {row, claims} => {
+test Cert.row(cert) = ROW_PURE
+let link := {row, deps} => {
 	let es := configured(cons(pair("seed_row", row), elab_settings))
 	let fs := front_start_items(mk_front_config(false, [], false, [], []), [])
-	cli_verify_batch(ok, fs_set(fs_set(fs, 0, es), 21, [pair(cert, claims)]))
+	cli_verify_batch(ok, fs_set(fs_set(fs, 0, es), 21, deps))
 }
-test link(ROW_FULL, [natural]).snd.snd.fst = [cert]
-test link(ROW_BASE, [pair(Empty, t)]).fst = "Err"
-// Pure `3 : Nat` narrows on demand from ROW_FULL to ROW_PURE so ROW_BASE can import it.
-test link(ROW_BASE, [natural]).fst = "Ok"
-test link(ROW_BASE, [natural]).snd.snd.fst.head.fst = ROW_PURE
+test Cert.deps(link(ROW_FULL, [cert]).snd.head) = [cert]
+test link(ROW_BASE, [Cert.new(ROW_PURE, [], Empty, t, ProofOp.Pure_Check(128))]).fst = "Err"
+// Pure `3 : Nat` already carries minimal ROW_PURE so ROW_BASE imports it directly.
+test link(ROW_BASE, [cert]).fst = "Ok"
+test Cert.row(Cert.deps(link(ROW_BASE, [cert]).snd.head).head) = ROW_PURE
 
 // Private, unrelated and referenced bindings can all share the very same tree.
 let cfg := mk_front_config(false, [], false, [], [])
@@ -60,23 +62,25 @@ let env := cons(pair("Nat", Nat), configured(elab_settings))
 let batch := front_run_local(fs_set(source.snd, 0, env)).snd
 let refs := checked_for(fs_checked(batch.snd), t)
 test st_lookup(refs, "hidden") = t
-test st_lookup(refs, "wrapper") = t(pair(t, [t(3), t(2)]))
-test st_lookup(refs, "through_private") = t(pair(t, [t(4), t(0)]))
+test st_lookup(refs, "wrapper") = t(t(3))
+test st_lookup(refs, "through_private") = t(t(4))
 test st_lookup(fs_exports_rev(batch.snd), "hidden") = t
-let worker_cert := cli_verify_batch(batch.fst, batch.snd).snd
+let worker_certs := cli_verify_batch(batch.fst, batch.snd).snd
+let wrapper_cert := raw_nth(worker_certs, 3)
 let worker_field := pair("wrapper", t)
-let art := mk_mod_art_typed([worker_field], [], [], [], [], [], [], [], [], [pair(t, [("wrapper", worker_cert, [t(3), t(2)])])])
+let art := mk_mod_art_typed([worker_field], [], [], [], [], [], [], [], [], [pair(t, [("wrapper", wrapper_cert)])])
 let import_src := append("open use ", append([34], append("dep", append([34], "
 answer : Nat := wrapper"))))
 let waiting := front_run_local(fs_set(front_start_source(cfg, import_src).snd, 0, env))
 let resumed := front_supply_module(waiting.snd.snd, "dep", art)
 let caller := front_run_local(resumed.snd).snd
-test fs_edges(caller.snd) = [pair(worker_cert, [t(3), t(2)])]
+test fs_edges(caller.snd) = [wrapper_cert]
 test cli_verify_batch(caller.fst, caller.snd).fst = "Ok"
 
 let elim_settings := configured(cons(pair("seed_row", ROW_ELIM), elab_settings))
-let elim_cert := cli_verify_batch(ok, mk_front_state([elim_settings])).snd
-test elim_cert.fst = ROW_ELIM
+let elim_cert := cli_verify_batch(ok, mk_front_state([elim_settings])).snd.head
+test row_subset(Cert.row(elim_cert), ROW_ELIM) = true
+test Cert.row(elim_cert) = ROW_PURE
 test check_cert(elim_cert) = true
 
 // Only a standalone request with no settings field uses the historical default.
@@ -89,40 +93,35 @@ test guarded(t) = "Err"
 test guarded(t(forged_stack)) = "Err"
 test guarded(t([pair("seed_handler_stack", H_PURE)])) = "Err"
 
-// Per-claim row narrowing: a ROW_FULL module exports ROW_PURE / ROW_BASE / ROW_IND claims
-// independently so weaker importers can reuse pure/base claims while induction stays blocked.
+// Per-entry atomic certificates: a ROW_FULL module produces independent ROW_PURE / ROW_BASE / ROW_IND
+// certs so weaker importers reuse pure/base exports directly while induction stays blocked.
 let rec copy_nat := {n} => if (is_zero(n)) { zero } else { succ(copy_nat(nat_pred(n))) }
 let mixed_batch := [
 	pair("three", pair(3, Nat)),
 	pair("id_nat", pair({n} => n, Fn(Nat, Nat))),
 	pair("copy_nat", pair(copy_nat, Fn(Nat, Nat)))
 ]
-let mixed_cert := cli_verify_batch(mixed_batch, mk_front_state([configured(elab_settings)])).snd
-test mixed_cert.fst = ROW_FULL
-let identity := pair(Fn(Nat, Nat), {n} => n)
-let copy := pair(Fn(Nat, Nat), copy_nat)
-let narrowed_three := narrow_cert_for_row(ROW_PURE, mixed_cert, [natural])
-let narrowed_id := narrow_cert_for_row(ROW_BASE, mixed_cert, [identity])
-let narrowed_copy := narrow_cert_for_row(ROW_IND, mixed_cert, [copy])
-test narrowed_three.fst = ROW_PURE
-test narrowed_id.fst = [Cap.Pi]
-test row_has(narrowed_copy.fst, Cap.Ind) = true
-test check_cert(pair(ROW_PURE, pair([narrowed_three], cert.snd.snd))) = true
-test check_cert(pair(ROW_BASE, pair([narrowed_id], cert.snd.snd))) = true
-test check_cert(pair(ROW_ELIM, pair([narrowed_id], cert.snd.snd))) = true
-test check_cert(pair(ROW_ELIM, pair([narrowed_copy], cert.snd.snd))) = false
-test check_cert(pair(ROW_BASE, pair([narrowed_copy], cert.snd.snd))) = false
-// Fast path leaves already-compatible edges untouched; weaker importers narrow on demand.
-test narrow_edges_for_row(ROW_FULL, [pair(mixed_cert, [natural, identity])]) = [mixed_cert]
-let link_mixed := {row, claims} => {
+let mixed_certs := cli_verify_batch(mixed_batch, mk_front_state([configured(elab_settings)])).snd
+let cert_three := raw_nth(mixed_certs, 0)
+let cert_id := raw_nth(mixed_certs, 1)
+let cert_copy := raw_nth(mixed_certs, 2)
+test Cert.row(cert_three) = ROW_PURE
+test Cert.row(cert_id) = [Cap.Pi]
+test row_has(Cert.row(cert_copy), Cap.Ind) = true
+test check_cert(Cert.new(ROW_PURE, [cert_three], Cert.ty(cert), Cert.val(cert), Cert.proof(cert))) = true
+test check_cert(Cert.new(ROW_BASE, [cert_id], Cert.ty(cert), Cert.val(cert), Cert.proof(cert))) = true
+test check_cert(Cert.new(ROW_ELIM, [cert_id], Cert.ty(cert), Cert.val(cert), Cert.proof(cert))) = true
+test check_cert(Cert.new(ROW_ELIM, [cert_copy], Cert.ty(cert), Cert.val(cert), Cert.proof(cert))) = false
+test check_cert(Cert.new(ROW_BASE, [cert_copy], Cert.ty(cert), Cert.val(cert), Cert.proof(cert))) = false
+let link_mixed := {row, deps} => {
 	let es := configured(cons(pair("seed_row", row), elab_settings))
 	let fs := front_start_items(mk_front_config(false, [], false, [], []), [])
-	cli_verify_batch(ok, fs_set(fs_set(fs, 0, es), 21, [pair(mixed_cert, claims)]))
+	cli_verify_batch(ok, fs_set(fs_set(fs, 0, es), 21, deps))
 }
-test link_mixed(ROW_ELIM, [identity]).fst = "Ok"
-test link_mixed(ROW_ELIM, [copy]).fst = "Err"
-test link_mixed(ROW_BASE, [identity]).fst = "Ok"
-test link_mixed(ROW_BASE, [copy]).fst = "Err"
+test link_mixed(ROW_ELIM, [cert_id]).fst = "Ok"
+test link_mixed(ROW_ELIM, [cert_copy]).fst = "Err"
+test link_mixed(ROW_BASE, [cert_id]).fst = "Ok"
+test link_mixed(ROW_BASE, [cert_copy]).fst = "Err"
 
 let multi_env := [
 	pair("Nat", Nat), pair("Unit", Unit), pair("Empty", Empty), pair("Any", Any),
@@ -138,9 +137,9 @@ test multi.fst = "NeedVerify"
 test fs_exports_rev(multi.snd.snd) = [("a", t), ("m", t)]
 test cli_verify_batch(multi.snd.fst, multi.snd.snd).fst = "Ok"
 test checked_for(fs_checked(multi.snd.snd), t) = [
-	("a", t, [t(2), t(0), t(1)]),
-	(t("alias"), t, [t(1)]), (t("alias"), t, [t(0)]),
-	("m", t, [t(1)]), ("m", t, [t(0)])
+	("a", t(2)),
+	(t("alias"), t(1)), (t("alias"), t(0)),
+	("m", t(1)), ("m", t(0))
 ]
 let invalid_multi := load_source("m : Unit := t
 m : Empty := t")
@@ -158,7 +157,7 @@ answer : Nat := N.wrapper"))))
 let named_wait := load_source(named_src)
 let named_step := front_supply_module(named_wait.snd.snd, "dep", art)
 let named := front_run_local(named_step.snd).snd
-test fs_edges(named.snd) = [pair(worker_cert, [t(3), t(2)])]
+test fs_edges(named.snd) = [wrapper_cert]
 test cli_verify_batch(named.fst, named.snd).fst = "Ok"
 test eq_guard(make_record(["value", "guard", "settings"], [proposal, t])).fst = "Err"
 
@@ -189,7 +188,7 @@ test retyped.snd.fst.tail.head.snd.fst = art_record(art)
 test st_lookup(fs_bindings(retyped.snd.snd), "N") = t(art_record(art))
 test st_lookup(fs_bindings(retyped.snd.snd), "copy") = t(art_record(art))
 test st_lookup(fs_bindings(retyped.snd.snd), "from_call") = t(t)
-test fs_edges(retyped.snd.snd) = [pair(worker_cert, [t(3), t(2)])]
+test fs_edges(retyped.snd.snd) = [wrapper_cert]
 test cli_verify_batch(retyped.snd.fst, retyped.snd.snd).fst = "Ok"
 
 
@@ -206,9 +205,9 @@ test cli_verify_batch(cut_batch.fst, cut_batch.snd).fst = "Ok"
 test st_lookup(fs_bindings(cut_batch.snd), "between") = t({c, a, b} => nat_le(a, c) && nat_le(c, b))
 
 // Identical runtime records can carry different certificates, even through a local alias.
-let field_cert := {T} => cli_verify_batch([("x", t, T)], state).snd
+let field_cert := {T} => cli_verify_batch([("x", t, T)], state).snd.head
 let field_art := {T} => mk_mod_art_typed([("x", t)], [], [], [], [], [], [], [], [],
-	[(t, [("x", field_cert(T), [(T, t)])])])
+	[(t, [("x", field_cert(T))])])
 let import_line := {name} => append("let ", append(name, append(" := use ", append([34], append(name, [34, 10])))))
 let read_edge := {first, second, name} => {
 	let start := load_source(append(import_line(first), append(import_line(second),
@@ -221,7 +220,7 @@ answer : Unit := ", append(name, ".x")))))
 	let batch := supply(supply(start, first), second).snd
 	fs_edges(batch.snd)
 }
-let edge_for := {T} => [(field_cert(T), [(T, t)])]
+let edge_for := {T} => [field_cert(T)]
 test art_record(field_art(Unit)) = art_record(field_art(Nat))
 test field_cert(Unit) != field_cert(Nat) = true
 test read_edge("A", "B", "A") = edge_for(Unit)
@@ -237,9 +236,9 @@ let local_env := {row} => [
 	("Any", Any), ("as", as), ("make_record", make_record), ("list_const", list_const)
 ]
 let x_id := {v} => v
-let x_cert := {T} => cli_verify_batch([("x", x_id, T)], state).snd
+let x_cert := {T} => cli_verify_batch([("x", x_id, T)], state).snd.head
 let supply_x := {pending, name, T} => {
-	let index := [(x_id, [("x", x_cert(T), [(T, x_id)])])]
+	let index := [(x_id, [("x", x_cert(T))])]
 	let module := mk_mod_art_typed([("x", x_id)], [], [], [], [], [], [], [], [], index)
 	front_run_local(front_supply_module(pending.snd.snd, name, module).snd)
 }
@@ -258,12 +257,12 @@ test cli_verify_batch(fresh_batch.snd.fst, fresh_batch.snd.snd).fst = "Ok"
 let full_batch := import_with_row(ROW_FULL, "open B
 let a := B.x
 answer : Any := a")
-test fs_edges(full_batch.snd.snd) = [(x_cert(Fn(Unit, Unit)), [(Fn(Unit, Unit), x_id)])]
+test fs_edges(full_batch.snd.snd) = [x_cert(Fn(Unit, Unit))]
 test cli_verify_batch(full_batch.snd.fst, full_batch.snd.snd).fst = "Ok"
 let local_batch := import_batch("open B
 let local := A.x
 answer : Any := local")
-let any_edge := [(x_cert(Any), [(Any, x_id)])]
+let any_edge := [x_cert(Any)]
 test local_batch.fst = "NeedVerify"
 test fs_edges(local_batch.snd.snd) = any_edge
 test cli_verify_batch(local_batch.snd.fst, local_batch.snd.snd).fst = "Ok"
@@ -281,14 +280,14 @@ test cli_verify_batch(chained_batch.snd.fst, chained_batch.snd.snd).fst = "Ok"
 let reopened := import_batch("open A
 open B
 answer : Any := x")
-test fs_edges(reopened.snd.snd) = [(x_cert(Fn(Unit, Unit)), [(Fn(Unit, Unit), x_id)])]
+test fs_edges(reopened.snd.snd) = [x_cert(Fn(Unit, Unit))]
 let reversed := import_batch("open B
 open A
 answer : Any := x")
 test fs_edges(reversed.snd.snd) = any_edge
-let two_types := checked_merge([(t, [("x", t, [(Unit, t)]), ("x", t, [(Nat, t)])])],
-	[(t, [(t("x"), t, [(Empty, t)]), ("other", t, [(Any, t)])])])
-test checked_for(two_types, t) = [("x", t, [(Unit, t)]), ("x", t, [(Nat, t)]), ("other", t, [(Any, t)])]
+let two_types := checked_merge([(t, [("x", t(0)), ("x", t(1))])],
+	[(t, [(t("x"), t(2)), ("other", t(3))])])
+test checked_for(two_types, t) = [("x", t(0)), ("x", t(1)), ("other", t(3))]
 
 // A cached module may be supplied the same runtime value with a different obligation.
 let fill_env := cons(pair("as", as), multi_env)
@@ -327,7 +326,7 @@ let exported_alias := import_batch("export { y := B.x }
 answer : Any := t")
 test fs_edges(exported_alias.snd.snd) = []
 test checked_for(fs_checked(exported_alias.snd.snd), x_id) = []
-test checked_for(fs_pub_checked(exported_alias.snd.snd), x_id) = [("y", x_cert(Fn(Unit, Unit)), [(Fn(Unit, Unit), x_id)])]
+test checked_for(fs_pub_checked(exported_alias.snd.snd), x_id) = [("y", x_cert(Fn(Unit, Unit)))]
 let exported_record := import_with_row(ROW_FULL, "let R := { y := B.x }
 export R
 answer : Any := t")
@@ -339,13 +338,13 @@ m : Nat := t")
 test private_sigs.snd.fst = [("m", t, Unit), (pair(t("Let"), "m"), t, Nat), ("m", t, Nat)]
 test cli_verify_batch(private_sigs.snd.fst, private_sigs.snd.snd).fst = "Ok"
 test checked_for(fs_pub_checked(private_sigs.snd.snd), t) = [
-	("m", t, [t(2)]), ("m", t, [t(0)])
+	("m", t(2)), ("m", t(0))
 ]
 
 // In a barrel, both a direct open and a named open publish the source's signatures.
 let barrel := import_batch("open B")
 test barrel.fst = "Done"
-test checked_for(art_checked(barrel.snd), x_id) = [("x", x_cert(Fn(Unit, Unit)), [(Fn(Unit, Unit), x_id)])]
+test checked_for(art_checked(barrel.snd), x_id) = [("x", x_cert(Fn(Unit, Unit)))]
 let direct_open := load_source(append("open ", import_dep))
 let direct_barrel := front_run_local(front_supply_module(direct_open.snd.snd, "dep", field_art(Unit)).snd)
 test art_checked(direct_barrel.snd) = art_checked(field_art(Unit))
@@ -356,8 +355,8 @@ let bundle_src := front_start_source(cfg, "let x : Nat := t
 export B")
 let bundle_run := front_run_local(fs_set(bundle_src.snd, 0, cons(("B", typed_bundle), multi_env)))
 test bundle_run.fst = "NeedVerify"
-test checked_for(fs_checked(bundle_run.snd.snd), t) = [(t("x"), t, [t(0)])]
-test checked_for(fs_pub_checked(bundle_run.snd.snd), t) = [("x", t, [t(1)])]
+test checked_for(fs_checked(bundle_run.snd.snd), t) = [(t("x"), t(0))]
+test checked_for(fs_pub_checked(bundle_run.snd.snd), t) = [("x", t(1))]
 
 // A wrapper must preserve which field supplied each of two identical values.
 let wrapped_fields := import_batch("let R := ({v} => v)({ x := A.x, y := B.x })
@@ -365,7 +364,7 @@ answer : Any := R.x").snd.snd
 let record_key := ("R", raw_record_val([("x", x_id), ("y", x_id)]))
 let fields := st_lookup(fs_records(wrapped_fields), record_key).fst.snd
 test checked_for(fields, x_id) = [
-	("y", x_cert(Fn(Unit, Unit)), [(Fn(Unit, Unit), x_id)]), ("x", x_cert(Any), [(Any, x_id)])
+	("y", x_cert(Fn(Unit, Unit))), ("x", x_cert(Any))
 ]
 // Without settings the pure fallback must still replay its dependencies.
 let no_settings := {source} => cli_verify_batch(source.fst, fs_set(source.snd, 0, [])).fst
@@ -374,7 +373,6 @@ test no_settings(full_batch.snd) = "Err"
 
 // Equal signatures and values must keep their own explicit witnesses.
 open use raw "../../core/sym_machine.disp"
-open use "../../core/kernel.disp"
 let unit_fn := Fn(Unit, Unit)
 let pure_pf := ProofOp.Pure_Check(128)
 let pi_pf := ProofOp.Pi_Check(128).with_k(pure_pf)
@@ -410,12 +408,13 @@ let swapped := finish(start_at(ROW_FULL, append(bad, good)))
 test ordered.fst = "Done"
 test swapped.fst = "Done"
 let source_refs := {art} => checked_for(art_checked(art), x_id)
-test st_lookup(source_refs(ordered.snd), "good").fst.snd = [t(0)]
-test st_lookup(source_refs(swapped.snd), "good").fst.snd = [t(1)]
-let legacy_claim := (unit_fn, x_id)
-let swapped_cert := source_refs(swapped.snd).head.snd.fst
-test Cert.row(narrow_cert_for_row(ROW_BASE, swapped_cert, [legacy_claim])) = [Cap.Pi]
-test narrow_cert_for_row(ROW_BASE, swapped_cert, [legacy_claim, legacy_claim]) = swapped_cert
+let swapped_good_cert := st_lookup(source_refs(swapped.snd), "good").fst
+let swapped_bad_cert := st_lookup(source_refs(swapped.snd), "bad").fst
+test st_lookup(source_refs(ordered.snd), "good").fst = swapped_good_cert
+test Cert.row(swapped_good_cert) = [Cap.Pi]
+test Cert.row(swapped_bad_cert) = [Cap.Ind]
+test check_cert(swapped_good_cert) = true
+test check_cert(swapped_bad_cert) = true
 let check_order := {art} => [
 	base_result(art, "answer : F := good"),
 	base_result(art, "answer : F := bad"),
@@ -440,15 +439,15 @@ test through(ordered.snd) = ["Done", "Err"]
 test through(swapped.snd) = ["Done", "Err"]
 let multi_art := finish(multi)
 test base_result(multi_art.snd, "answer : Nat := m") = "Done"
-test checked_for(art_checked(multi_art.snd), t).tail.head.snd.snd = [t(1)]
-test checked_for(fs_checked(inline_ok.snd.snd), t).head.snd.snd = [t(1)]
+test Cert.ty(checked_for(art_checked(multi_art.snd), t).tail.head.snd) = Nat
+test checked_for(fs_checked(inline_ok.snd.snd), t).head.snd = t(1)
 let after_given := start_at(ROW_FULL, "given X : Unit := t
 let local := { let n : Nat := t; n }
 z : Unit := t")
-test checked_for(fs_checked(after_given.snd.snd), t).head.snd.snd = [t(2)]
+test checked_for(fs_checked(after_given.snd.snd), t).head.snd = t(2)
 let given_alias := finish(start_at(ROW_FULL, "given item : Unit := (t : Nat)
 public_item := item"))
-test checked_for(art_checked(given_alias.snd), t).head.snd.snd = [t(1)]
+test Cert.ty(checked_for(art_checked(given_alias.snd), t).head.snd) = Unit
 test base_result(given_alias.snd, "answer : Unit := public_item") = "Done"
 
 // The explicit application mentions an equal inline lambda, with no read of priv_id.
@@ -466,24 +465,25 @@ test base_result(blocked.snd, "answer : F := pub_user") = "Err"
 let replay_import := {art, body} => {
 	let (entries, fs) := import_art(ROW_BASE, art, body).snd
 	let checked := cli_verify_batch(entries, fs)
-	let dep := Cert.deps(checked.snd).head
-	[check_cert(checked.snd), check_cert(dep), Cert.val(dep)]
+	let top := checked.snd.head
+	let dep := Cert.deps(top).head
+	[check_cert(top), check_cert(dep), Cert.val(dep)]
 }
 let twins := finish(start_at(ROW_FULL, append(good, "other : F := {x} => x by pi_pf")))
 test replay_import(twins.snd, "a : F := good
-b : F := other") = [true, true, (x_id, x_id, t)]
-test replay_import(swapped.snd, "answer : F := good") = [true, true, (x_id, t)]
-test replay_import(fits.snd, "answer : F := pub_user") = [true, true, (x_id, x_id, t)]
+b : F := other") = [true, true, x_id]
+test replay_import(swapped.snd, "answer : F := good") = [true, true, x_id]
+test replay_import(fits.snd, "answer : F := pub_user") = [true, true, x_id]
 let transit := finish(import_art(ROW_FULL, swapped.snd, "user : F := good by apply_pf(good)"))
 test transit.fst = "Done"
-test replay_import(transit.snd, "answer : F := user") = [true, true, (x_id, t)]
+test replay_import(transit.snd, "answer : F := user") = [true, true, x_id]
 
 // Fills and defaults forward each argument independently of its runtime tree.
 let row_inputs := {body} => {
 	let text := append(import_line("A"), append(import_line("B"), body))
 	supply_x(supply_x(start_at(ROW_PURE, text), "A", Any), "B", unit_fn)
 }
-let fn_edge := [(x_cert(unit_fn), [(unit_fn, x_id)])]
+let fn_edge := [x_cert(unit_fn)]
 let wrap_a := "({v} => { x := v })(A.x)"
 let wrap_b := "({v} => { x := v })(B.x)"
 let unused := "({v} => { x := {y} => y })(B.x)"
@@ -606,7 +606,7 @@ let first : F := {x} => x by ind_pf
 dependent : F := {x} => x by apply_pf({y} => y)
 ", prereq("pi_pf"))))
 test prefix_src.fst = "Done"
-test replay_import(prefix_src.snd, "answer : F := pub_user") = [true, true, (t, x_id, x_id, t)]
+test replay_import(prefix_src.snd, "answer : F := pub_user") = [true, true, x_id]
 test base_result(prefix_src.snd, "a : Unit := marker
 b : F := dependent") = "Err"
 
@@ -628,7 +628,8 @@ test source_refs(child_art.snd) = []
 test finish(import_art(ROW_PURE, child_art.snd, "answer : F := out")).fst = "Err"
 let same_batch := finish(start_at(ROW_FULL, append(bad, "given X : Any := { x := bad }
 out := X.x")))
-test st_lookup(source_refs(same_batch.snd), "out").fst.snd = [t(0)]
+test Cert.row(st_lookup(source_refs(same_batch.snd), "out").fst) = [Cap.Ind]
+test base_result(same_batch.snd, "answer : F := out") = "Err"
 
 // A whole record consumes all its fields. Reading one excludes its siblings.
 test verdict(row_inputs("let R := { x := B.x }
@@ -716,32 +717,18 @@ let hidden_record := finish(start_at(ROW_FULL, append(bad, append(good, "R := { 
 let R := { x := good }"))))
 test base_result(hidden_record.snd, "answer : F := R.x") = "Err"
 
-// The first fitting occurrence needs the dropped induction premise.
-// Only an unindexed claim can move on to the later Pi proof.
-let prefix_cert := source_refs(prefix_src.snd).head.snd.fst
-let legacy_view := narrow_cert_for_row(ROW_BASE, prefix_cert, [legacy_claim])
-test row_subset(Cert.row(legacy_view), ROW_BASE) = true
-test check_cert(legacy_view) = true
-test Cert.val(legacy_view) = (t, x_id, t)
-test narrow_cert_for_row(ROW_BASE, prefix_cert, [t(2)]) = prefix_cert
+// Each atomic Cert carries only its minimal required upstream Cert directly, with no repacking.
+let bad_cert := st_lookup(source_refs(only_bad.snd), "user").fst
+test check_cert(bad_cert) = true
+test row_has(Cert.row(bad_cert), Cap.Ind) = true
+test Cert.deps(bad_cert) = [swapped_bad_cert]
 
-// Standalone replay lacks the frontend's choice of upstream proof.
-// With the selection present, the exact same certificate stays blocked.
-let bad_ref := st_lookup(source_refs(only_bad.snd), "user").fst
-let standalone := narrow_cert_for_row(ROW_BASE, bad_ref.fst, [t(0)])
-test check_cert(standalone) = true
-test row_subset(Cert.row(standalone), ROW_BASE) = true
-test narrow_cert_for_row(ROW_BASE, bad_ref.fst, bad_ref.snd) = bad_ref.fst
-test selected_edges(bad_ref.snd) = [(swapped_cert, [t(0)])]
-
-// Narrowing once moves good from slot one to zero. The next importer
-// still selects slot one in the original source certificate.
-let repacked := finish(import_art(ROW_ELIM, swapped.snd, "user : F := good by apply_pf(good)"))
-test repacked.fst = "Done"
-let repacked_ref := st_lookup(source_refs(repacked.snd), "user").fst
-test Cert.val(Cert.deps(repacked_ref.fst).head) = (x_id, t)
-test selected_edges(repacked_ref.snd) = [(swapped_cert, [t(1)])]
-test base_result(repacked.snd, "answer : F := user") = "Done"
+let direct_elim := finish(import_art(ROW_ELIM, swapped.snd, "user : F := good by apply_pf(good)"))
+test direct_elim.fst = "Done"
+let elim_user_cert := st_lookup(source_refs(direct_elim.snd), "user").fst
+test Cert.deps(elim_user_cert) = [swapped_good_cert]
+test Cert.row(elim_user_cert) = [Cap.Pi]
+test base_result(direct_elim.snd, "answer : F := user") = "Done"
 
 // A record forwarded through a fill keeps verified nested projections
 // but never an unverified parent slot, even one buried inside a literal.
@@ -774,37 +761,38 @@ test base_result(private_good.snd, "answer : F := pub_user") = "Done"
 let private_skip := finish(import_art(ROW_FULL, swapped.snd, "let first : F := bad by pi_pf
 let second : F := good by apply_pf(good)
 pub_user : F := {x} => x by apply_pf({z} => z)"))
-test replay_import(private_skip.snd, "answer : F := pub_user") = [true, true, (x_id, x_id, t)]
+test replay_import(private_skip.snd, "answer : F := pub_user") = [true, true, x_id]
 
-// Default expressions contribute both pending slots and upstream selections.
+// Default expressions carry both local and upstream atomic dependencies.
 let default_out := {key} => append("given X : F := ", append(key, "
 out := X"))
 let local_default := {decl, key} => finish(start_at(ROW_FULL, append(decl, default_out(key))))
 let local_bad := local_default(bad, "bad")
 let local_good := local_default(good, "good")
-let out_selection := {run} => st_lookup(source_refs(run.snd), "out").fst.snd
-test out_selection(local_bad) = [t(1), t(0)]
-test out_selection(local_good) = [t(1), t(0)]
+let out_cert := {run} => st_lookup(source_refs(run.snd), "out").fst
+test row_has(Cert.row(out_cert(local_bad)), Cap.Ind) = true
+test Cert.row(out_cert(local_good)) = [Cap.Pi]
 test base_result(local_bad.snd, "answer : F := out") = "Err"
 test base_result(local_good.snd, "answer : F := out") = "Done"
 let imported_default := {key} => finish(import_art(ROW_FULL, swapped.snd, default_out(key)))
 let imported_bad := imported_default("bad")
 let imported_good := imported_default("good")
-test selected_edges(out_selection(imported_bad)) = [(swapped_cert, [t(0)])]
-test selected_edges(out_selection(imported_good)) = [(swapped_cert, [t(1)])]
+test Cert.deps(out_cert(imported_bad)) = [swapped_bad_cert]
+test Cert.deps(out_cert(imported_good)) = [swapped_good_cert]
 test base_result(imported_bad.snd, "answer : F := out") = "Err"
 test base_result(imported_good.snd, "answer : F := out") = "Done"
 let record_default := finish(start_at(ROW_FULL, append(bad, "given X : Any := { x := bad }
 out := X")))
-let record_slots_of := {run} => {
+let record_cert_of := {run} => {
 	let v := st_lookup(art_exports(run.snd), "out").fst
-	st_lookup(checked_for(art_checked(run.snd), v), "out").fst.snd
+	st_lookup(checked_for(art_checked(run.snd), v), "out").fst
 }
-test record_slots_of(record_default) = [t(1), t(0)]
+test row_has(Cert.row(record_cert_of(record_default)), Cap.Ind) = true
+test base_result(record_default.snd, "answer : Any := out") = "Err"
 let named_default := finish(start_at(ROW_FULL, "let R : Any := { x := t }
 given X : Any := R
 out := X"))
-test record_slots_of(named_default) = [t(1), t(0)]
+test raw_len(Cert.deps(record_cert_of(named_default))) = 1
 
 // Forwarding defers scalar reads, but a discarded closed annotation still gets checked.
 let scalar_result := {body} => base_result(swapped.snd, body)
@@ -839,14 +827,14 @@ test projected("let x := {_} => bad
 P := ({r} => { x := r.x })({ x := good })") = t
 test projected("let x := {_} => good
 P := ({r} => { x := r.x })({ x := bad })") = t
-test projected("P := ({r} => { x := r.x })({ x := good })") = t((swapped_cert, [t(1)]))
+test projected("P := ({r} => { x := r.x })({ x := good })") = t(swapped_good_cert)
 test projected("impl Widget { x := {_} => bad }
 P := ({r} => { x := r.x })({ x := good })") = t
 test projected("let dot := {_, _} => bad
 P := ({r} => { x := r.x })({ x := good })") = t
 test projected("let x := {_} => bad
 let B := { x := good }
-P := { x := B.x }") = t((swapped_cert, [t(1)]))
+P := { x := B.x }") = t(swapped_good_cert)
 
 // Both direct literals and forwarded literals shadow later duplicate fields.
 let duplicate_read := {expr, path} => {
@@ -859,3 +847,31 @@ test duplicate_read("{ x := bad, x := good }", "x") = "Err"
 test duplicate_read("{ x := good, x := bad }", "x") = "Done"
 test duplicate_read("({r} => r)({ Q := { x := bad }, Q := { x := good } })", "Q.x") = "Err"
 test duplicate_read("({r} => r)({ x := good, x := bad })", "x") = "Done"
+
+// One binding with two typings at different rows yields two independent atomic Certs;
+// a ROW_BASE importer uses the ROW_BASE signature directly without repacking.
+let dual_env := append([("F", unit_fn), ("G", Fn(Nat, Nat)), ("pi_pf", pi_pf), ("ind_pf", ind_pf)], local_env(ROW_FULL))
+let multi_row := finish(front_run_local(fs_set(front_start_source(cfg, "dual : F := {x} => x by pi_pf
+dual : G := {x} => x by ind_pf").snd, 0, dual_env)))
+test multi_row.fst = "Done"
+let dual_refs := checked_for(art_checked(multi_row.snd), x_id)
+test raw_len(dual_refs) = 2
+test row_has(Cert.row(dual_refs.head.snd), Cap.Ind) = true
+test Cert.row(dual_refs.tail.head.snd) = [Cap.Pi]
+test base_result(multi_row.snd, "answer : F := dual") = "Done"
+test finish(import_art(ROW_PURE, multi_row.snd, "answer : Any := dual")).fst = "Err"
+let dual_rec_env := append([("copy_nat", copy_nat), ("Nat", Nat), ("Fn", Fn)], local_env(ROW_FULL))
+let dual_rec := finish(front_run_local(fs_set(front_start_source(cfg, "f : Any := copy_nat
+f : Fn(Nat, Nat) := copy_nat").snd, 0, dual_rec_env)))
+test dual_rec.fst = "Done"
+let dual_rec_refs := checked_for(art_checked(dual_rec.snd), copy_nat)
+test raw_len(dual_rec_refs) = 2
+test row_has(Cert.row(dual_rec_refs.head.snd), Cap.Ind) = true
+test Cert.row(dual_rec_refs.tail.head.snd) = ROW_PURE
+test finish(import_art(ROW_PURE, dual_rec.snd, "answer : Any := f")).fst = "Done"
+test finish(import_art(ROW_BASE, dual_rec.snd, "answer : Any := f")).fst = "Done"
+let base_rec_env := append([("Nat", Nat), ("Fn", Fn)], local_env(ROW_BASE))
+let base_rec_wait := front_run_local(fs_set(front_start_source(cfg,
+	append("open ", append(import_dep, "
+answer : Fn(Nat, Nat) := f"))).snd, 0, base_rec_env))
+test finish(supply_dep(base_rec_wait, dual_rec.snd)).fst = "Err"

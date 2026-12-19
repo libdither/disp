@@ -78,20 +78,7 @@ raw let explain_failure := {entry} => {
 	} else { name }
 }
 
-raw let rec cli_failures := {check_one, entries, prior, errors} =>
-	if (entries.is_nil) { if (errors.is_nil) { "unknown" } else { errors } }
-	else {
-		let entry := entries.head
-		// After the first failure, diagnose each remaining entry against the valid prefix.
-		let prefix := cons(entry, prior)
-		if (is_stem(check_one(raw_rev(prefix)))) {
-			cli_failures(check_one, entries.tail, if (errors.is_nil) { prefix } else { prior }, errors)
-		}
-		else {
-			let sep := if (errors.is_nil) { "" } else { ", " }
-			cli_failures(check_one, entries.tail, prior, raw_str_concat([errors, sep, explain_failure(entry)]))
-		}
-	}
+raw let eff_mod := use raw "../../core/eff.disp"
 
 raw let rec batch_to_kernel_entries := {xs} =>
 	if (xs.is_nil) { [] }
@@ -103,7 +90,7 @@ raw let rec batch_to_kernel_entries := {xs} =>
 raw let rec has_proof := {entries} =>
 	not(entries.is_nil) && (is_stem(entries.head.fst) || has_proof(entries.tail))
 
-// Keep the entire declaration order for check_cert. A generated proof
+// Keep the entire declaration order for search. A generated proof
 // fills only its own slot and can never replace a failing explicit witness.
 raw let rec fill_proofs := {generate, entries, prior, claims, proofs} =>
 	if (entries.is_nil) { t(pair(raw_rev(claims), raw_rev(proofs))) }
@@ -129,54 +116,266 @@ raw let propose := {generate, entries} =>
 		if (is_stem(proofs)) { t(pair(entries, proofs.fst)) } else { t }
 	}
 
-raw let synthesize := {row, deps, generate, entries} =>
-	if let Stem((claims, proofs)) = propose(generate, entries) { pack_cert(row, deps, claims, proofs) }
-	else { t }
+raw let rec dedup_certs := {xs, acc} =>
+	if (xs.is_nil) { raw_rev(acc) }
+	else if (raw_mem(acc, xs.head)) { dedup_certs(xs.tail, acc) }
+	else { dedup_certs(xs.tail, cons(xs.head, acc)) }
 
-raw let replay := {result} =>
-	if (is_stem(result) && check_cert(result.fst) == true) { result } else { t }
+raw let rec resolve_direct := {refs, done_rev, done_len, acc} =>
+	if (refs.is_nil) { dedup_certs(raw_rev(acc), []) }
+	else {
+		let r := refs.head
+		if (is_fork(r)) { resolve_direct(refs.tail, done_rev, done_len, cons(r, acc)) }
+		else if (is_stem(r) && nat_lt(r.fst, done_len)) {
+			let idx := raw_nat_sub(raw_nat_sub(done_len, 1), r.fst)
+			let c := raw_nth(done_rev, idx)
+			if (is_fork(c)) { resolve_direct(refs.tail, done_rev, done_len, cons(c, acc)) }
+			else { resolve_direct(refs.tail, done_rev, done_len, acc) }
+		} else { resolve_direct(refs.tail, done_rev, done_len, acc) }
+	}
 
-/// The IO loader can collect search temporaries before replay.
-raw let prepare_entries := {row, deps, generate, entries} => {
-	let propose_batch := synthesize(row, deps, generate)
-	let finish := {result} => {
-		let verdict := replay(result)
-		if (is_stem(verdict)) { pair("Ok", verdict.fst) }
+raw let rec filter_certs := {xs, keep} =>
+	if (xs.is_nil) { [] }
+	else {
+		let rest := filter_certs(xs.tail, keep)
+		if (keep(xs.head)) { cons(xs.head, rest) } else { rest }
+	}
+
+raw let filter_fitting := {allowed, certs} =>
+	filter_certs(certs, {c} => row_subset(Cert.row(c), allowed))
+
+raw let exclude_certs := {xs, skip} =>
+	filter_certs(xs, {c} => not(raw_mem(skip, c)))
+
+raw let rec insert_by_weight := {c, w, sorted} =>
+	if (sorted.is_nil) { [c] }
+	else if (nat_le(row_weight(Cert.row(sorted.head)), w)) { cons(c, sorted) }
+	else { cons(sorted.head, insert_by_weight(c, w, sorted.tail)) }
+
+raw let rec sort_strongest_first := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { sort_strongest_first(xs.tail, insert_by_weight(xs.head, row_weight(Cert.row(xs.head)), acc)) }
+
+raw let rec split_half_go := {slow, fast, acc} =>
+	if (fast.is_nil || fast.tail.is_nil) { pair(raw_rev(acc), slow) }
+	else { split_half_go(slow.tail, fast.tail.tail, cons(slow.head, acc)) }
+
+raw let split_half := {xs} => split_half_go(xs, xs, [])
+
+raw let rec collect_pi_apps := {node, acc} =>
+	if (eff_mod.is_eff_op(node)) {
+		let op := eff_mod.eff_op_val(node)
+		let next := if let Stem(p) = proj_pi(op) {
+			if let PiOp.App(f0, sig, _x0, _steps) = p {
+				let req := pair(f0, sig)
+				if (v_is_conc(f0) && not(raw_mem(acc, req))) { cons(req, acc) } else { acc }
+			} else { acc }
+		} else { acc }
+		collect_pi_apps(eff_mod.eff_op_k(node), next)
+	}
+	else if (eff_mod.is_eff_pure(node)) { acc }
+	else if (is_fork(node)) { collect_pi_apps(node.snd, collect_pi_apps(node.fst, acc)) }
+	else { acc }
+
+raw let cert_has_pi := {c, f0, sig} =>
+	v_conc(Cert.val(c)) == f0 &&
+	env_has_pair(Ty.assume_verified(empty_env, Cert.ty(c), Cert.val(c)).facts, ENV_PI, f0, sig)
+
+raw let rec assume_certs := {certs, env} =>
+	if (certs.is_nil) { env }
+	else { assume_certs(certs.tail, Ty.assume_verified(env, Cert.ty(certs.head), Cert.val(certs.head))) }
+
+raw let rec best_pi_cert := {pool, f0, sig, best, best_w} =>
+	if (pool.is_nil) { best }
+	else {
+		let c := pool.head
+		if (cert_has_pi(c, f0, sig)) {
+			let w := row_weight(Cert.row(c))
+			if (not(is_stem(best)) || nat_lt(w, best_w)) { best_pi_cert(pool.tail, f0, sig, t(c), w) }
+			else { best_pi_cert(pool.tail, f0, sig, best, best_w) }
+		} else { best_pi_cert(pool.tail, f0, sig, best, best_w) }
+	}
+
+raw let rec match_pi_deps := {reqs, env, pool, acc} =>
+	if (reqs.is_nil) { dedup_certs(raw_rev(acc), []) }
+	else {
+		let (f0, sig) := reqs.head
+		if (env_has_pair(env.facts, ENV_PI, f0, sig)) { match_pi_deps(reqs.tail, env, pool, acc) }
+		else if let Stem(c) = best_pi_cert(pool, f0, sig, t, 0) {
+			match_pi_deps(reqs.tail, env, pool, cons(c, acc))
+		} else { match_pi_deps(reqs.tail, env, pool, acc) }
+	}
+
+raw let try_atomic := {allowed, T, v, pf, pf_row, deps} => {
+	let row := edges_union_row(deps, pf_row)
+	if (row_subset(row, allowed)) {
+		let cert := Cert.new(row, deps, T, v, pf)
+		if (check_cert(cert) == true) { t(cert) } else { t }
+	} else { t }
+}
+
+raw let rec shrink_deps := {ok, fixed, cand} =>
+	if (cand.is_nil) { [] }
+	else if (cand.tail.is_nil) {
+		if (ok(fixed)) { [] } else { cand }
+	} else {
+		let (hi, lo) := split_half(cand)
+		let with_lo := raw_append(lo, fixed)
+		if (ok(with_lo)) { shrink_deps(ok, fixed, lo) }
 		else {
-			let check_one := {es} => replay(propose_batch(es))
-			pair("Err", raw_str_concat(["kernel verification failed: ", cli_failures(check_one, entries, [], "")]))
+			let need_hi := shrink_deps(ok, with_lo, hi)
+			let need_lo := shrink_deps(ok, raw_append(need_hi, fixed), lo)
+			raw_append(need_hi, need_lo)
 		}
 	}
-	pair("Ok", pair(propose_batch(entries), finish))
+
+raw let certify_costly := {allowed, T, v, pf, pf_row, fixed, cands} => {
+	let costly := sort_strongest_first(cands, [])
+	if (costly.is_nil) { t }
+	else {
+		let ok := {ds} => is_stem(try_atomic(allowed, T, v, pf, pf_row, ds))
+		if (ok(raw_append(costly, fixed))) {
+			let extra := shrink_deps(ok, fixed, costly)
+			try_atomic(allowed, T, v, pf, pf_row, raw_append(extra, fixed))
+		} else { t }
+	}
+}
+
+/// Build and verify an atomic `Cert` for `(T, v)` with proof `pf`.
+/// Keeps all mandatory `direct` reads and pulls only minimal weakest-row extra certs from `pool`.
+raw let certify_entry := {allowed, direct, pool, T, v, pf} => {
+	let pf_row := proof_row(pf)
+	let base_row := edges_union_row(direct, pf_row)
+	if (not(row_subset(base_row, allowed))) { t }
+	else {
+		let reqs := collect_pi_apps(pf, [])
+		let extra_pi := if (reqs.is_nil) { [] }
+			else { match_pi_deps(reqs, assume_certs(direct, empty_env), pool, []) }
+		let init_deps := raw_append(extra_pi, direct)
+		if let Stem(cert) = try_atomic(allowed, T, v, pf, pf_row, init_deps) { t(cert) }
+		else {
+			let cands := exclude_certs(pool, init_deps)
+			if (cands.is_nil) { t }
+			else {
+				let init_row := edges_union_row(init_deps, pf_row)
+				let free_cands := filter_fitting(init_row, cands)
+				let leaf_free := filter_certs(free_cands, {c} => is_leaf(Cert.val(c)))
+				let try_leaf := if (leaf_free.is_nil) { t }
+					else { try_atomic(allowed, T, v, pf, pf_row, raw_append(leaf_free, init_deps)) }
+				if (is_stem(try_leaf)) { try_leaf }
+				else {
+					let fixed := raw_append(free_cands, init_deps)
+					let try_free := if (free_cands.is_nil) { t }
+						else { try_atomic(allowed, T, v, pf, pf_row, fixed) }
+					if (is_stem(try_free)) { try_free }
+					else { certify_costly(allowed, T, v, pf, pf_row, fixed, exclude_certs(cands, free_cands)) }
+				}
+			}
+		}
+	}
+}
+
+raw let rec edges_all_valid := {allowed, edges} =>
+	if (edges.is_nil) { true }
+	else {
+		let c := edges.head
+		row_subset(Cert.row(c), allowed) && check_cert(c) == true && edges_all_valid(allowed, edges.tail)
+	}
+
+raw let rec verify_entries_go := {allowed, mod_edges, fit_edges, claims, proofs, dep_lists, has_per_entry, done_rev, done_len} =>
+	if (is_leaf(claims) && is_leaf(proofs)) { t(raw_rev(done_rev)) }
+	else if (not(is_fork(claims)) || not(is_fork(proofs))) { t }
+	else {
+		let (_, (T, v)) := claims.head
+		let pf := proofs.head
+		let direct := if (has_per_entry && is_fork(dep_lists)) {
+			resolve_direct(dep_lists.head, done_rev, done_len, [])
+		} else { mod_edges }
+		let pool := raw_append(fit_edges, done_rev)
+		if let Stem(cert) = certify_entry(allowed, direct, pool, T, v, pf) {
+			let next_deps := if (is_fork(dep_lists)) { dep_lists.tail } else { [] }
+			verify_entries_go(allowed, mod_edges, fit_edges, claims.tail, proofs.tail, next_deps, has_per_entry, cons(cert, done_rev), succ(done_len))
+		} else { t }
+	}
+
+raw let rec diagnose_entries := {allowed, mod_edges, fit_edges, generate, entries, dep_lists, has_per_entry, prior, done_rev, done_len, errors} =>
+	if (entries.is_nil) {
+		if (errors.is_nil) {
+			if (not(edges_all_valid(allowed, mod_edges))) { "imported capability exceeds module row" }
+			else { "unknown" }
+		} else { errors }
+	} else {
+		let entry := entries.head
+		let (label, tv) := entry
+		let direct := if (has_per_entry && is_fork(dep_lists)) {
+			resolve_direct(dep_lists.head, done_rev, done_len, [])
+		} else { mod_edges }
+		let next_deps := if (is_fork(dep_lists)) { dep_lists.tail } else { [] }
+		let pf_opt := if (is_stem(label)) { t(label.fst.snd) }
+			else {
+				let one := generate(prior, [entry])
+				if (is_stem(one) && is_fork(one.fst) && one.fst.tail.is_nil) { t(one.fst.head) } else { t }
+			}
+		let pool := raw_append(fit_edges, done_rev)
+		let cert_opt := if let Stem(pf) = pf_opt {
+			certify_entry(allowed, direct, pool, tv.fst, tv.snd, pf)
+		} else { t }
+		if let Stem(cert) = cert_opt {
+			let fact := if (not(is_stem(label)) && is_fork(label) && label.fst == t("CutHint")) { t(entry) } else { tv }
+			let next_prior := if (errors.is_nil) { cons(fact, prior) } else { prior }
+			let next_done := if (errors.is_nil) { cons(cert, done_rev) } else { done_rev }
+			let next_len := if (errors.is_nil) { succ(done_len) } else { done_len }
+			diagnose_entries(allowed, mod_edges, fit_edges, generate, entries.tail, next_deps, has_per_entry, next_prior, next_done, next_len, errors)
+		} else {
+			let sep := if (errors.is_nil) { "" } else { ", " }
+			let msg := raw_str_concat([errors, sep, explain_failure(entry)])
+			diagnose_entries(allowed, mod_edges, fit_edges, generate, entries.tail, next_deps, has_per_entry, prior, done_rev, done_len, msg)
+		}
+	}
+
+/// The IO loader can collect search temporaries before replay.
+raw let prepare_entries := {row, mod_edges, dep_lists, has_per_entry, generate, entries} => {
+	let fit_edges := filter_fitting(row, mod_edges)
+	let finish := {proposed} => {
+		let verified := if let Stem((claims, proofs)) = proposed {
+			if let Stem(certs) = verify_entries_go(row, mod_edges, fit_edges, claims, proofs, dep_lists, has_per_entry, [], 0) {
+				if (edges_all_valid(row, mod_edges)) { t(certs) } else { t }
+			} else { t }
+		} else { t }
+		if let Stem(certs) = verified { pair("Ok", certs) }
+		else {
+			let msg := diagnose_entries(row, mod_edges, fit_edges, generate, entries, dep_lists, has_per_entry, [], [], 0, "")
+			pair("Err", raw_str_concat(["kernel verification failed: ", msg]))
+		}
+	}
+	pair("Ok", pair(propose(generate, entries), finish))
 }
 
 raw let finish_batch := {plan} =>
 	if (plan.fst == "Err") { plan } else { plan.snd.snd(plan.snd.fst) }
 
-raw let rec seal_refs := {refs, cert, table} =>
+raw let rec seal_refs := {refs, certs} =>
 	if (refs.is_nil) { [] }
 	else {
-		let (owner, proof, sel) := refs.head
-		let ref := if (not(is_leaf(owner)) && is_leaf(proof)) {
-			(owner, cert, batch_selection(selected_slots(sel), selected_edges(sel), table))
-		} else { refs.head }
-		cons(ref, seal_refs(refs.tail, cert, table))
+		let (owner, ref) := refs.head
+		let sealed := if (is_stem(ref)) { pair(owner, raw_nth(certs, ref.fst)) } else { refs.head }
+		cons(sealed, seal_refs(refs.tail, certs))
 	}
 
-raw let rec seal_exports := {facts, cert, table} =>
+raw let rec seal_exports := {facts, certs} =>
 	if (facts.is_nil) { [] }
 	else {
 		let (value, refs) := facts.head
-		cons(pair(value, seal_refs(refs, cert, table)), seal_exports(facts.tail, cert, table))
+		cons(pair(value, seal_refs(refs, certs)), seal_exports(facts.tail, certs))
 	}
 
-/// Seal local slot references with the verified batch. Re-exports keep their source certificate.
-raw cli_seal_batch := {fs, cert} => {
-	let seal := {index, _fields} => seal_exports(index, cert, fs_slot_edges(fs))
+/// Seal local pending references with their verified atomic certificates.
+raw cli_seal_batch := {fs, certs} => {
+	let seal := {index, _fields} => seal_exports(index, certs)
 	let lexical := if (fs_items_rem(fs).is_nil) { fs_checked(fs) } else { seal(fs_checked(fs), []) }
 	let checked := fs_with_checked(fs, lexical, seal(fs_pub_checked(fs), []))
 	let next := if (fs_items_rem(fs).is_nil) { checked } else { fs_set(checked, 22, map_records(fs_records(fs), seal)) }
-	fs_set(fs_set(next, 24, map_records(fs_pub_records(fs), seal)), 25, [])
+	fs_set(next, 24, map_records(fs_pub_records(fs), seal))
 }
 
 raw let rec cli_pure_proofs := {fuel, xs} =>
@@ -188,6 +387,10 @@ raw let prepare_batch := {batch, next_st, pins} => {
 	let bs := fs_bindings(next_st)
 	let es_hit := raw_assoc_lookup(bs, "elab_settings")
 	let entries := batch_to_kernel_entries(batch)
+	let mod_edges := fs_edges(next_st)
+	let pending_slot := fs_pending_verifs(next_st)
+	let has_per_entry := is_stem(pending_slot)
+	let dep_lists := if (has_per_entry) { pending_slot.fst } else { [] }
 	if (is_stem(es_hit)) {
 		let es := es_hit.fst
 		let seff := raw_assoc_lookup(es, "seed_eff_root")
@@ -205,12 +408,14 @@ raw let prepare_batch := {batch, next_st, pins} => {
 				pair("Err", "unverified checker provenance: seed_eff_root does not match pinned core/kernel.disp check_cert")
 			} else if (is_stem(mod_root) && mod_root.fst != check_cert) {
 				pair("Err", "unverified checker provenance: seed_mod_root does not match pinned check_cert")
+			} else if (not(row_subset(srow.fst, ROW_INTENSIONAL))) {
+				pair("Err", "unverified checker provenance: invalid seed_row in elab_settings")
 			} else {
 				let row := srow.fst
-				let edges := narrow_edges_for_row(row, fs_edges(next_st))
-				let gen := if (is_stem(mod_root) && is_stem(search)) { search.fst(row, depth, fuel, edges) }
+				let search_edges := filter_fitting(row, mod_edges)
+				let gen := if (is_stem(mod_root) && is_stem(search)) { search.fst(row, depth, fuel, search_edges) }
 					else { {_prior, es_in} => scg.fst(row, depth, fuel, es_in) }
-				prepare_entries(row, edges, gen, entries)
+				prepare_entries(row, mod_edges, dep_lists, has_per_entry, gen, entries)
 			}
 		} else if (is_stem(raw_assoc_lookup(es, "seed_handler_stack"))) {
 			pair("Err", "unverified checker provenance: seed_handler_stack is unsupported, use seed_row")
@@ -221,8 +426,7 @@ raw let prepare_batch := {batch, next_st, pins} => {
 		}
 	} else {
 		let fuel := 16384
-		let edges := narrow_edges_for_row(ROW_PURE, fs_edges(next_st))
-		prepare_entries(ROW_PURE, edges, {_prior, es_in} => t(cli_pure_proofs(fuel, es_in)), entries)
+		prepare_entries(ROW_PURE, mod_edges, dep_lists, has_per_entry, {_prior, es_in} => t(cli_pure_proofs(fuel, es_in)), entries)
 	}
 }
 

@@ -44,7 +44,8 @@ raw let guarded_checks := {checks, wrap, fn_type} => {old, req} =>
 			} else { locals }
 			let obligations := guard_prepend(known, checks(stem_child(old), cand, pf))
 			if let Stem(row) = guard_row(req) {
-				if (b_check_imports_row(row, d, fl, narrow_edges_for_row(row, edges), obligations)) { Ok(Bind(wrap(cand))) }
+				let g_edges := expand_old_deps(edges, stem_child(old))
+				if (b_check_imports_row(row, d, fl, g_edges, obligations)) { Ok(Bind(wrap(cand))) }
 				else { Err("proof rejected by core/kernel.disp") }
 			} else { Err("missing or unrecognized checker row") }
 		}
