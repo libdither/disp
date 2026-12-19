@@ -758,17 +758,30 @@ theorem Ops_fn_call_sound {N0 N : Nat} {go : Tree} {goM : Tree → Tree}
       · obtain ⟨rv, hrv⟩ := is_stem_inv hstem
         obtain ⟨B, hFB, hB⟩ := eval_mach_sim hE0 (sim_den (DenMach.run hF hx DenStack.nil)) hrv
         obtain ⟨y, hfy, hBy⟩ := hcall tx hx (BLo_le hlt TA tx hloX) B hFB
-        have hE1 : EnvSat (ρ ++ [y]) N0 (Ty_assume_m env rv (lenT ρ)) :=
-          Ty_assume_sound (envSat_le hlt hE) hB (BUp_le hlt B y hBy)
-        have hE2 := envSat_push_memo hE1
-          (LayerSat.memo (den_ext (ext_app ρ [y]) hf) (den_ext (ext_app ρ [y]) hx)
-            (symAt_len ρ y []) hfy)
+        have ex := ext_app ρ [y]
+        have hEext := envSat_ext ex (envSat_le hlt hE)
+        have hEn := envSat_le (Nat.le_succ N0) hEext
+        have hB' := den_ext ex hB
+        have hBy' := BUp_le hlt B y hBy
+        have hEnv0 : EnvSat (ρ ++ [y]) N0
+            (selT (v_k_shaped_m f) (Ty_assume_base_m (.fork env (lenT (ρ ++ [y]))) rv (v_right_m f)) env) :=
+          selT_ind (P := EnvSat (ρ ++ [y]) N0)
+            (fun hk => by
+              obtain ⟨w, rfl, hw⟩ := v_k_shaped_sound hk hf
+              rw [evalsTo_det hfy (evals_K w tx)] at hBy'
+              exact Ty_assume_base_sound hEn (den_ext ex hw) hB' hBy')
+            (fun _ => hEn)
+        have hEnv1 := Ty_assume_base_sound hEnv0 (.sym (symAt_len ρ y [])) hB' hBy'
+        have hAfter := after_subst_sound hEext hEnv1
+        rw [lenT_snoc] at hAfter
+        have hE2 := envSat_push_memo hAfter
+          (LayerSat.memo (den_ext ex hf) (den_ext ex hx) (symAt_len ρ y []) hfy)
         have result : EnvSat (ρ ++ [y]) N0 (Ops_call_env_m (.fork env (lenT ρ)) f x rv) := hE2
         rw [hrv] at hck; simp only [pair_fst_m, triT] at hck
         rw [← lenT_snoc ρ y] at hck
         intro _
         have le := Nat.le_of_lt hlt
-        exact GoalResult.weaken (ext_app ρ [y]) le
+        exact GoalResult.weaken ex le
           (hgo (ρ ++ [y]) _ goal k hck result)
       · exact Tree.noConfusion hf2
     · exact Tree.noConfusion hf1
