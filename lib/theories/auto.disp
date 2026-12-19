@@ -42,11 +42,14 @@ raw let indexed_family := {f} =>
 	v_is_conc(f) && is_fix_val(f) && v_k_shaped(v_right(f)) &&
 	is_wait_of(Enums.indexed_step, v_right(v_right(f)))
 
+raw let import_hint := {env, f} =>
+	if (env_has_pair(env.facts, "NoImportHint", t, t) || env_has_pair(env.facts, "Unfold", f, t)) { t }
+	else { env_lookup_tagged(env.facts, "ImportHint", f) }
+
 raw let cut_hint := {env, f} =>
-	if let Stem(T) = env_lookup_tagged(env.facts, "CutHint", f) { t(T) }
-	else if (indexed_family(f)) {
-		if (env_has_pair(env.facts, "Unfold", f, t)) { t } else { t(Fn(Tree, Type_0)) }
-	}
+	if (env_has_pair(env.facts, "Unfold", f, t)) { t }
+	else if let Stem(T) = env_lookup_tagged(env.facts, "CutHint", f) { t(T) }
+	else if (indexed_family(f)) { t(Fn(Tree, Type_0)) }
 	else if (v_is_conc(f) && is_fix_val(f) && f != v_conc(tree_eq) && f != v_conc(and_then)) {
 		env_lookup_tagged(env.facts, "RecursivePredicate", t)
 	} else { t }
@@ -87,7 +90,7 @@ raw let fold_call := {row, f, x} =>
 
 raw let app_head := {row, env, f, x} =>
 	v_is_sym(f) || is_fix_val(f) || (row != ROW_FULL && fold_call(row, f, x)) ||
-	is_stem(cut_hint(env, f))
+	is_stem(cut_hint(env, f)) || is_stem(import_hint(env, f))
 
 /// Pause at symbolic application, structural recursion, case splits and closed cut hints.
 raw let search_step_core := {row, env, m} =>
@@ -97,7 +100,7 @@ raw let search_step_core := {row, env, m} =>
 			let x := resolve_head(env.subst, x0)
 			let pause := f != v_conc(tree_eq) && (
 				(is_fix_val(f) && row_has(row, Cap.Ind) && is_stem(env_lookup_tagged(env.facts, ENV_REC, f))) ||
-				(v_is_sym(x) && is_stem(cut_hint(env, f))) ||
+				(v_is_sym(x) && (is_stem(cut_hint(env, f)) || is_stem(import_hint(env, f)))) ||
 				(((v_is_sym(x) && is_fix_val(f)) || (row != ROW_FULL && fold_call(row, f, x))) &&
 					is_stem(env_lookup_tagged(env.facts, ENV_PI, f))))
 			if (pause && not(Env.has_pred(env, x, f)) && not(is_stem(env_lookup_memo(env.memo, env, f, x)))) {
@@ -498,6 +501,10 @@ raw let rec handle_stuck := {go, go_cut, row, depth, fl, ctx, goal, f, x} =>
 				} else { t }
 			} else { split_symbol(row, go, go_cut, depth, fl, ctx, goal, x) }
 		}
+		else if (v_is_sym(x) && not(is_fix_val(f)) &&
+			(is_stem(cut_hint(ctx.env, f)) || is_stem(import_hint(ctx.env, f)))) {
+			go(depth, ctx.with_env(ctx.env.push_fact(("Unfold", f, t))), goal)
+		}
 		else { t }
 	}
 
@@ -788,7 +795,7 @@ raw let rec cut_formations := {prove, types, pf} =>
 
 /// A closed proof starts with the same fresh variable number as its declaration.
 /// Open or higher-universe formations can still use ordinary local search.
-raw auto_cert_env := {row, depth, fuel, env, T, v} => {
+raw let auto_cert_env_once := {row, depth, fuel, env, T, v} => {
 	let solve := {share, e, ty, x} => synth_goal(share, row, fuel, depth, depth, Ctx.new(e, 0),
 		goal_call(v_conc(ty), v_conc(x)), [])
 	if (not(row_has(row, Cap.Univ))) { solve(false, env, T, v) }
@@ -799,6 +806,19 @@ raw auto_cert_env := {row, depth, fuel, env, T, v} => {
 		if (is_stem(shared)) { shared } else { solve(false, env, T, v) }
 	} else { t }
 }
+
+raw auto_cert_env := {row, depth, fuel, env, T, v} =>
+	if (row == ROW_FULL && is_stem(env_lookup_tagged(env.facts, "ImportHint", v_conc(v)))) {
+		let direct := auto_cert_env_once(row, depth, fuel, env, T, v)
+		if (is_stem(direct)) { direct }
+		else { auto_cert_env_once(row, depth, fuel, env.push_fact(("NoImportHint", t, t)), T, v) }
+	} else if (row == ROW_FULL) {
+		let fast := auto_cert_env_once(row, depth, fuel, env.push_fact(("NoImportHint", t, t)), T, v)
+		if (is_stem(fast)) { fast }
+		else { auto_cert_env_once(row, depth, fuel, env, T, v) }
+	} else {
+		auto_cert_env_once(row, depth, fuel, env, T, v)
+	}
 
 raw auto_cert_row := {row, depth, fuel, T, v} =>
 	auto_cert_env(row, depth, fuel, empty_env, T, v)
@@ -879,9 +899,13 @@ raw rec import_context := {deps, env} =>
 		Fork(dep, rest) => {
 			let T := Cert.ty(dep)
 			let v := Cert.val(dep)
-			// A standalone function certificate selects its signature for application.
+			// A standalone function certificate (S-node closure, not a raw constructor/K/triage)
+			// selects its signature outside equality goals.
 			let next := Ty.assume_verified(env, T, v)
-			import_context(rest, add_hint(next, pair(t("CutHint"), t), T, v))
+			let hinted := if (is_fork(v) && is_stem(v.fst) && is_stem(inspect_family(Ctx.new(empty_env, 0), 0, v_conc(T)))) {
+				next.with_facts(cons(("ImportHint", v_conc(v), T), next.facts))
+			} else { next }
+			import_context(rest, hinted)
 		},
 		_ => t,
 	}
