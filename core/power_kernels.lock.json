@@ -4,11 +4,11 @@
   "rootDef": "check_power",
   "rootSha256": "46247104fb58030f19837b69e3c4be26d4106845c15164f68b3fa0772d8517b0",
   "handlers": {
-    "dispatch_tier": "f170ec27f00d825a96a192288bd04af8058266613f0230fb72b2bbdf463fe2f0"
+    "dispatch_tier": "3ee0a4cc048232a98ed3a7d33d0f610a0332278b3f16d7472afb5eb8a4060fb5"
   },
   "stacks": {
     "H_SUPER": {
-      "sha256": "b886a987941f33aea68b03072d5b3413c99ecacae767a60a691d05c8a0502aa4",
+      "sha256": "ee1c2c4785d3aaf20ef0b35fe160068f43e85748bc65a8254bcc0c9847e877b7",
       "handler": "dispatch_tier",
       "rankLabel": "SUPER-UNIVERSE",
       "strength": "MLS (> Γ₀)",
@@ -18,7 +18,7 @@
       "summary": "Predicative super-universe closed under dependent Pi/Sigma/W, SubUniv(A, B), and polymorphism over SuperUniv."
     },
     "H_MAHLO": {
-      "sha256": "9170f5e88b1c8ec84198f80bfa32d5dd3e7a23694f8786f38e787bbaf95c80a2",
+      "sha256": "5c5c6b8b9318a45d8509637f43484f1e2e2c14145f2c0b0793d31bbc455be427",
       "handler": "dispatch_tier",
       "rankLabel": "PREDICATIVE MAHLO",
       "strength": "KPM",
@@ -27,7 +27,7 @@
       "summary": "Predicative Mahlo universe reflecting universe operators F : Mahlo → Mahlo with fuel-bounded SubMahlo(F)."
     },
     "H_PI3": {
-      "sha256": "d37aaf24d2cdb1586b5b498f9ba7293f445a8936ddcc4785234d3d43496b60be",
+      "sha256": "ce111ca7fd8f84e1d39ecd1977d491a08766cbebc15efd8264af8fea476438f2",
       "handler": "dispatch_tier",
       "rankLabel": "Π₃-REFLECTING",
       "strength": "KP + Π₃-Ref",
@@ -36,7 +36,7 @@
       "summary": "Constructive Π₃-reflecting predicative universe with a separating judgment over the Mahlo tier."
     },
     "H_IMPRED": {
-      "sha256": "4040d78e3a3d83a251df425f282d7e3959abe532e7bbb5b4bcd5185f77c77b33",
+      "sha256": "461a054a4e6d7ce24930c3ff032dfd794e6997d9608575aea70b2580cb797c33",
       "handler": "dispatch_tier",
       "rankLabel": "IMPREDICATIVE PROP",
       "strength": "Z₂ / System Fω",
@@ -45,7 +45,7 @@
       "summary": "Unconditional closure of IPropSem under dependent Pi. For a domain of IProp, the pi rule checks the family on SmallType codes. It does not quantify over all IPropSem codes."
     },
     "H_CLASSICAL": {
-      "sha256": "2cdc5c1ee7768e54e024d2c08e7d7e3198e4787b47898ce657812ffe5f00cfd3",
+      "sha256": "90c53711f0c1e3272c98d533aa327e437d1d6a34e191dbc5e7fc015feba83559",
       "handler": "dispatch_tier",
       "rankLabel": "CLASSICAL ω-UNIV",
       "strength": "ZFC + {Iₙ}ₙ<ω",
@@ -57,7 +57,7 @@
       "summary": "Relative soundness assumes an OmegaInaccModel supplying excluded middle, set-universe closure, cumulativity and non-self-membership. The proofs do not construct this model or establish an exact consistency strength."
     },
     "H_TG": {
-      "sha256": "b31718ddcff5b383026bbbad894a2f76c3d75ff87b8f75de4e2b17228930485a",
+      "sha256": "5efa5754f5371cc84c5772b86ee61e766dc81fea0d5b228a64aca656f73558c9",
       "handler": "dispatch_tier",
       "rankLabel": "TARSKI-GROTHENDIECK",
       "strength": "ZFC + Unbounded Inaccessibles (TG)",
@@ -69,7 +69,7 @@
       "summary": "Relative soundness assumes a TGModel supplying the Grothendieck universe operator GrothUniv(X) and its closure laws."
     },
     "H_LC_MAHLO": {
-      "sha256": "9904b6dd65ec972e8085d13a9f54296c6e2918953494542a9850465de4c2fbf4",
+      "sha256": "221b6e793e777dd6d174df321fc3c8ec7ab6528b2a92f9c13cb591c5f6e27d94",
       "handler": "dispatch_tier",
       "rankLabel": "CLASSICAL MAHLO",
       "strength": "ZFC + Mahlo",
@@ -81,7 +81,7 @@
       "summary": "Classical Mahlo universe closed under GrothUniv(X) for every member X."
     },
     "H_MEAS": {
-      "sha256": "b54ff11545a046538da98c650ab5eeceb748be1d314a93c887e1719ccab85165",
+      "sha256": "9101b7a9dd16b22886009ae6a7b67321e11933605d9cfe5b7418f19092536330",
       "handler": "dispatch_tier",
       "rankLabel": "MEASURABLE",
       "strength": "ZFC + Measurable",
@@ -93,7 +93,7 @@
       "summary": "Measurable universe above BigMahlo closed under GrothUniv(X)."
     },
     "H_WOODIN": {
-      "sha256": "e9c5bcdc13a950b78a6058dc335a3dc4a686d878af26e01b10335720d8895231",
+      "sha256": "d52229f2ce491d68a7273da2afacba18198fb4b704963e9271ef9669a3a4eb82",
       "handler": "dispatch_tier",
       "rankLabel": "WOODIN",
       "strength": "ZFC + Woodin",
@@ -105,7 +105,7 @@
       "summary": "Woodin universe above MeasUniv closed under GrothUniv(X)."
     },
     "H_VOPENKA": {
-      "sha256": "b893089087647f8155be16f0fee4a9f505fe165d5277e777520b7405e1f2bfbe",
+      "sha256": "27bcca1d6f37720c5b389b73e53e100f6d7671d72637cbe51775115bf8a78e66",
       "handler": "dispatch_tier",
       "rankLabel": "VOPĚNKA'S PRINCIPLE",
       "strength": "ZFC + VP",
@@ -117,6 +117,6 @@
       "summary": "Vopěnka universe above WoodinUniv closed under GrothUniv(X)."
     }
   },
-  "sharedDagBindings": 730,
+  "sharedDagBindings": 741,
   "exportedDefs": 44
 }

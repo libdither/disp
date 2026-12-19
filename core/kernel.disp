@@ -356,8 +356,13 @@ impl Ops {
 	let on_family := {go, ctx, goal, steps, k, code, check} =>
 		on_op(go, ctx, goal, steps, k, code, {A, rest, pf} =>
 			v_is_fork(rest) && check(A, v_left(rest), v_right(rest), pf))
-	call_env := {ctx, f, x, rty} =>
-		Ty.assume(ctx.env, rty, ctx.next).push_memo(pair(f, x), ctx.next)
+	call_env := {ctx, f, x, rty} => {
+		let u := ctx.next
+		let next := Ctx.new(ctx.env, succ(u))
+		let env0 := if (v_k_shaped(f)) { Ty.assume_base(next, rty, v_right(f)) } else { ctx.env }
+		let env1 := Ty.assume_base(next.with_env(env0), rty, v_sym(u))
+		Ops.after_subst(next, env1).push_memo(pair(f, x), u)
+	}
 	fn_call := {go, ctx, goal, f, A, fam, x, steps, pf_x, k} =>
 		v_wf(ctx.next, x) &&
 		go(Req.new(ctx, goal_call(A, x), pf_x)) &&
