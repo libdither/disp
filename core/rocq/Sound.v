@@ -720,16 +720,28 @@ Proof.
   destruct (is_stem_inv hstem) as [rv hrv].
   destruct (eval_mach_sim hE0 (sim_den (DMRun _ hF hx (DSNil _))) hrv) as [B [hFB hB]].
   destruct (hcall tx hx (BLo_le hlt TA tx hloX) B hFB) as [y [hfy hBy]].
-  assert (hE1 : EnvSat (rho ++ y :: nil) N0 (Ty_assume_m env rv (lenT rho))).
-  { exact (Ty_assume_sound (envSat_le hlt hE) hB (BUp_le hlt B y hBy)). }
-  pose proof (envSat_push_memo hE1
-      (LSMemo _ _ (den_ext (ext_app rho (y :: nil)) hf)
-        (den_ext (ext_app rho (y :: nil)) hx) (symAt_len rho y nil) hfy)) as hE2.
+  pose proof (ext_app rho (y :: nil)) as ex.
+  pose proof (envSat_ext ex (envSat_le hlt hE)) as hEext.
+  pose proof (envSat_le (le_S _ _ (le_n N0)) hEext) as hEn.
+  pose proof (den_ext ex hB) as hB'.
+  pose proof (BUp_le hlt B y hBy) as hBy'.
+  assert (hEnv0 : EnvSat (rho ++ y :: nil) N0
+      (selT (v_k_shaped_m f) (Ty_assume_base_m (TFork env (lenT (rho ++ y :: nil))) rv (v_right_m f)) env)).
+  { refine (selT_ind (P := EnvSat (rho ++ y :: nil) N0) _ (fun _ => hEn)).
+    intro hk. destruct (v_k_shaped_sound hk hf) as [w [-> hw]].
+    pose proof (evalsTo_det _ _ _ _ hfy (evals_K w tx)) as hwy.
+    rewrite hwy in hBy'.
+    exact (Ty_assume_base_sound hEn (den_ext ex hw) hB' hBy'). }
+  pose proof (Ty_assume_base_sound hEnv0 (DSym _ (symAt_len rho y nil)) hB' hBy') as hEnv1.
+  pose proof (after_subst_sound hEext hEnv1) as hAfter.
+  rewrite lenT_snoc in hAfter.
+  pose proof (envSat_push_memo hAfter
+      (LSMemo _ _ (den_ext ex hf) (den_ext ex hx) (symAt_len rho y nil) hfy)) as hE2.
   assert (result : EnvSat (rho ++ y :: nil) N0 (Ops_call_env_m (TFork env (lenT rho)) f x rv)).
   { exact hE2. }
   rewrite hrv in hck. cbn_p_in hck. rewrite <- (lenT_snoc rho y) in hck.
   intros _. pose proof (le_of_lt_n hlt) as le.
-  exact (GoalResult_weaken (ext_app rho (y :: nil)) le
+  exact (GoalResult_weaken ex le
     (hgo (rho ++ y :: nil) _ goal k hck result)).
 Qed.
 

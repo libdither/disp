@@ -1621,3 +1621,97 @@ test Env.has_type(alias_fields(Pair(type_pair, Unit), nested_wrap), v_sym(1), v_
 test Env.has_type(alias_fields(Pair(unary(Type_0), Unit), {x} => pair(t(x), t)), v_sym(1), v_conc(Type_0)) = true
 let nested_alias_fields := alias_fields(Pair(Pair(type_pair, Unit), Unit), {x} => pair(nested_wrap(x), t))
 test Env.has_type(nested_alias_fields, v_sym(1), v_conc(Type_0)) = true
+
+// ---- 10. Curry-Style Erased Universal Quantification (`v_k_shaped` Pi Elimination) ----
+
+let ErasedForall := {fam, v} => Pi(Type_0, fam, pair(t, v))
+let app_step := {f, sig, x, steps, pfx, rest} => ProofOp.Pi_App(f, sig, x, steps).with_k(pair(pfx, rest))
+let erased_id_fam := {A} => Fn(A, A)
+let erased_id_ty := ErasedForall(erased_id_fam)
+let erased_id_sig := pair(v_conc(Type_0), v_conc(erased_id_fam))
+
+// Introduction and formation (`: Type_1`, not `: Type_0`).
+let pf_erased_id := ProofOp.Pi_Check(2048).with_k(ProofOp.Pi_Check(2048).with_k(transfer(2048, 0)))
+let pf_erased_id_ty := pi_check2(2048,
+	ProofOp.Univ_Check(64).with_k(u_check(64)),
+	pi_check2(2048, u_check(64), u_check(64)))
+test chk_base(erased_id_ty, identity, pf_erased_id) = true
+test chk_base(Type_1, erased_id_ty, pf_erased_id_ty) = true
+test chk_base(Type_0, erased_id_ty, pf_erased_id_ty) = false
+
+// Abstract elimination: instantiate `f : ErasedForall({A} => A -> A)` at both `Nat` and `Bool`.
+let use_erased_id := {f} => pair(f(3), f(true))
+let pf_use_erased_id := ProofOp.Pi_Check(2048).with_k(
+	app_step(v_fork(v_leaf, v_sym(0)), erased_id_sig, v_conc(Nat), 2048, u_check(64),
+	app_step(v_fork(v_leaf, v_sym(0)), erased_id_sig, v_conc(Bool), 2048, u_check(64),
+	app_step(v_sym(0), fn_sig(v_conc(Nat), v_conc(Nat)), v_conc(3), 512, p_check(256),
+	app_step(v_sym(0), fn_sig(v_conc(Bool), v_conc(Bool)), v_conc(true), 512, p_check(64),
+		p_check(512))))))
+test chk_base(Fn(erased_id_ty, Pair(Nat, Bool)), use_erased_id, pf_use_erased_id) = true
+
+// Nested 2-level `ErasedForall` (`K f` eliminated twice in sequence).
+let erased_const_inner := {A} => {B} => Fn(A, Fn(B, A))
+let erased_const_fam := {A} => ErasedForall(erased_const_inner(A))
+let erased_const_ty := ErasedForall(erased_const_fam)
+let pf_erased_const := ProofOp.Pi_Check(2048).with_k(ProofOp.Pi_Check(2048).with_k(
+	ProofOp.Pi_Check(2048).with_k(ProofOp.Pi_Check(2048).with_k(transfer(2048, 0)))))
+test chk_base(erased_const_ty, {x, _y} => x, pf_erased_const) = true
+let pf_use_erased_const := ProofOp.Pi_Check(2048).with_k(
+	app_step(v_fork(v_leaf, v_sym(0)), pair(v_conc(Type_0), v_conc(erased_const_fam)), v_conc(Nat), 2048, u_check(64),
+	app_step(v_fork(v_leaf, v_sym(0)), pair(v_conc(Type_0), v_conc(erased_const_inner(Nat))),
+		v_conc(Bool), 2048, u_check(64),
+	app_step(v_sym(0), fn_sig(v_conc(Nat), v_conc(Fn(Bool, Nat))), v_conc(2), 512, p_check(256),
+	app_step(v_sym(3), fn_sig(v_conc(Bool), v_conc(Nat)), v_conc(true), 512, p_check(64),
+		p_check(512))))))
+test chk_base(Fn(erased_const_ty, Nat), {k} => k(2, true), pf_use_erased_const) = true
+
+// Nested 2-level `K (K f)` elimination (the `Surface.Fold` pattern).
+let k2_inner := {A} => {B} => Fn(Surface.List(A), Fn(B, Fn(Fn(A, Fn(B, B)), B)))
+let k2_outer := {A} => Pi(Type_0, k2_inner(A))
+let k2_fold_ty := {f} => Pi(Type_0, k2_outer, pair(t, pair(t, f)))
+let use_k2_fold := {f} => f(nil, true, {_a, b} => b)
+let k2_step_ty := Fn(Nat, Fn(Bool, Bool))
+let k2_acc_ty := Fn(Bool, Fn(k2_step_ty, Bool))
+let pf_use_k2_fold := ProofOp.Pi_Check(2048).with_k(
+	app_step(v_fork(v_leaf, v_fork(v_leaf, v_sym(0))), pair(v_conc(Type_0), v_conc(k2_outer)),
+		v_conc(Nat), 2048, u_check(64),
+	app_step(v_fork(v_leaf, v_sym(0)), pair(v_conc(Type_0), v_conc(k2_inner(Nat))), v_conc(Bool), 2048, u_check(64),
+	app_step(v_sym(0), fn_sig(v_conc(Surface.List(Nat)), v_conc(k2_acc_ty)), v_conc(nil), 512, p_check(256),
+	app_step(v_sym(3), fn_sig(v_conc(Bool), v_conc(Fn(k2_step_ty, Bool))), v_conc(true), 512, p_check(64),
+	app_step(v_sym(4), fn_sig(v_conc(k2_step_ty), v_conc(Bool)), v_conc({_a, b} => b), 512,
+		ProofOp.Pi_Check(256).with_k(ProofOp.Pi_Check(256).with_k(p_check(256))),
+		p_check(512)))))))
+test chk_full(Fn(k2_fold_ty, Bool), use_k2_fold, pf_use_k2_fold) = true
+
+// Concrete / imported `v_conc(pair(t, v))` K-shaped `LPi` elimination via `check_cert`.
+let dep_erased_id := Cert.new(ROW_BASE, [], erased_id_ty, identity, pf_erased_id)
+let pf_client_erased_id :=
+	app_step(v_conc(pair(t, identity)), erased_id_sig, v_conc(Nat), 2048, u_check(64),
+		transfer_pf(256, 0, endo_nat_ty))
+test check_cert(dep_erased_id) = true
+test check_cert(Cert.new(ROW_BASE, [dep_erased_id], Fn(Nat, Nat), identity, pf_client_erased_id)) = true
+test check_cert(Cert.new(ROW_BASE, [], Fn(Nat, Nat), identity, pf_client_erased_id)) = false
+
+// Negative / soundness checks for K-shaped elimination.
+let pf_bad_ty_arg := ProofOp.Pi_Check(2048).with_k(
+	app_step(v_fork(v_leaf, v_sym(0)), erased_id_sig, v_conc(3), 2048, u_check(64), p_check(512)))
+let pf_bad_ty_arg_p := ProofOp.Pi_Check(2048).with_k(
+	app_step(v_fork(v_leaf, v_sym(0)), erased_id_sig, v_conc(3), 2048, p_check(256), p_check(512)))
+test chk_full(Fn(erased_id_ty, Unit), {_f} => t, pf_bad_ty_arg) = false
+test chk_full(Fn(erased_id_ty, Unit), {_f} => t, pf_bad_ty_arg_p) = false
+
+let forged_erased_sig := pair(v_conc(Type_0), v_conc({_A} => Empty))
+let pf_forged_sig := ProofOp.Pi_Check(2048).with_k(
+	app_step(v_fork(v_leaf, v_sym(0)), forged_erased_sig, v_conc(Nat), 2048, u_check(64),
+		ProofOp.Pure_StepHyp(0, v_conc(Empty), 64).with_k(p_check(64))))
+test chk_full(Fn(erased_id_ty, Empty), {_f} => t, pf_forged_sig) = false
+
+let pf_unwrapped_subject := ProofOp.Pi_Check(2048).with_k(
+	app_step(v_sym(0), erased_id_sig, v_conc(Nat), 2048, u_check(64), p_check(512)))
+test chk_full(Fn(erased_id_ty, Unit), {_f} => t, pf_unwrapped_subject) = false
+
+let pf_empty_via_erased := ProofOp.Pi_Check(2048).with_k(
+	app_step(v_fork(v_leaf, v_sym(0)), erased_id_sig, v_conc(Empty), 2048, u_check(64),
+	app_step(v_sym(0), fn_sig(v_conc(Empty), v_conc(Empty)), v_leaf, 512, p_check(64), p_check(512))))
+test chk_full(Fn(erased_id_ty, Empty), {f} => f(t), pf_empty_via_erased) = false
+test chk_full(ErasedForall({A} => A), t, ProofOp.Pi_Check(2048).with_k(p_check(512))) = false
