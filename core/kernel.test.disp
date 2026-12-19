@@ -1501,6 +1501,17 @@ let nested_fields := Ops.split_ctx(nested_closed_root, 0, v_fork(v_sym(1), v_sym
 test Ops.can_split(nested_fields, 2) = true
 test Ops.can_compare(nested_fields, v_sym(2), v_leaf) = false
 
+// Duplicate premises need one inversion. A different type for the same value still matters.
+let split_premises := {facts} => {
+	let next := nested_closed_root.push_subst(0, v_fork(v_sym(1), v_sym(2)))
+	Ops.split_facts(facts, Ctx.new(next, 3), nested_closed_root)
+}
+let nested_premise := Layer.LTyped(v_sym(0), v_conc(nested_type_pair))
+test split_premises([nested_premise, nested_premise]) = nested_fields
+let pruned_split := nested_closed_root.push_subst(0, v_fork(v_sym(1), v_sym(2))).with_pruned(true)
+test Ops.split_facts([nested_premise], Ctx.new(pruned_split, 3), nested_closed_root) = pruned_split
+test Ops.can_compare(split_premises([nested_premise, Layer.LTyped(v_sym(0), v_conc(Any))]), v_sym(2), v_leaf) = false
+
 // A unary package exposes its constructor, but never the type inside it.
 let unary := {A, x} => if let Stem(y) = x { A(y) } else { false }
 let type_stem := {x} => if let Stem(y) = x { Type_0(y) } else { false }
