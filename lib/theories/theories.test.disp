@@ -153,6 +153,9 @@ let stlc_apply := STerm.SLam(STy.TFn(STy.TNat, STy.TNat), STerm.SLam(STy.TNat, S
 test stlc_check(stlc_succ, STy.TFn(STy.TNat, STy.TNat)) = true
 test stlc_check(stlc_not, STy.TFn(STy.TBool, STy.TBool)) = true
 test stlc_check(stlc_apply, STy.TFn(STy.TFn(STy.TNat, STy.TNat), STy.TFn(STy.TNat, STy.TNat))) = true
+let stlc_pair := STy.TPair(STy.TBool, STy.TNat)
+test stlc_check(STerm.SLam(stlc_pair, STerm.SFst(STerm.SVar(0))), STy.TFn(stlc_pair, STy.TBool)) = true
+test stlc_check(STerm.SLam(stlc_pair, STerm.SSnd(STerm.SVar(0))), STy.TFn(stlc_pair, STy.TNat)) = true
 // Ill-typed STLC term MUST be rejected!
 test stlc_check(STerm.SLam(STy.TBool, STerm.SSucc(STerm.SVar(0))), STy.TFn(STy.TBool, STy.TNat)) = false
 
@@ -403,6 +406,14 @@ test b_check(6, 2048, nested, nested_array([pair(2, t)])) = false
 let nested_map := surface_core.ADT({self} => [(0, []), (1, [surface_core.List(Pair(surface_core.List(Nat), self))])])
 test b_check(6, 2048, Type_0, nested_map) = true
 test b_check(6, 2048, Fn(surface_core.List(Pair(surface_core.List(Nat), nested_map)), nested_map), nested_array) = true
+
+// A finite tag predicate supplies the branches, even when a zero test compiles to triage.
+let order := {o} => o == "Less" || o == "Equal" || o == "Greater"
+let bit := {b} => b == 0 || b == 1
+let base := b_check_row(ROW_BASE, 5, 2048)
+test base(Fn(order, Bool), {o} => o == "Greater") = true
+test base(Fn(bit, Bool), {b} => b == 1) = true
+test base(Fn(index, Bool), {k} => k == "flip") = true
 
 // A projection must be total on every requested key, including leaf-valued fields.
 let via_keys := {fields, r} => b_check(5, 4096, surface_core.PiModSig(fields), r)

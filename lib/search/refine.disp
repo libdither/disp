@@ -8,8 +8,8 @@ open use "../nat.disp"
 open use "../option.disp"
 open use "scorer.disp"
 
-// `Refinement` unpacks 3 Record Sigmas + 2 Score Sigmas + `nat_le_c` = 7 splits.
-let elab_settings := cons(pair("seed_depth", 7), elab_settings)
+// Refinement projections split the record, both optional scores and their tags before comparing costs.
+let elab_settings := cons(pair("seed_depth", 12), elab_settings)
 
 // ================================================================ 1. SCORE ORDER LAWS
 let nat_le_c := as(Nat -> Nat -> Bool, nat_le)
@@ -328,13 +328,13 @@ impl Library {
 
 // ================================================================ 5. OBJECTIVE & REFINEMENT
 /// Rates an entire `Library` state (`None` = invalid/missing, `Some(c)` = finite weighted cost)
-Objective : Type := Scorer
+Objective : Type := ScorerOf(Library)
 
 /// One sound, non-regressing refinement step on a whole library toward an `Objective`
 export Record.new("Refinement") {
 	obj : Objective
-	before : Tree
-	after : Tree
+	before : Library
+	after : Library
 	no_regress : Eq(Score.le(obj(after), obj(before)), true)
 }
 

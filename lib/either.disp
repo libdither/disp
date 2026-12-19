@@ -1,5 +1,4 @@
 // Standard disjoint sum type (`Either(L, R)` with `Left` / `Right`), right-biased Monad ops, and conversions.
-// lint-allow-file(no-tree-type)
 open use "surface.disp"
 open use raw "guards.disp"
 open use "monad.disp"
@@ -20,11 +19,11 @@ let either_and_then : Implicit({L} => Implicit({A} => Implicit({B} => Either(L, 
 		Either.Right(r) => f(r)
 	}
 
-guard(fn2_equiv_guard(Either(Tree, Tree), Tree -> Either(Tree, Tree))) Either.and_then : Implicit({L} => Implicit({A} => Implicit({B} => Either(L, A) -> (A -> Either(L, B)) -> Either(L, B)))) := either_and_then
+guard(fn2_equiv_guard(Either(Any, Any), Any -> Either(Any, Any))) Either.and_then : Implicit({L} => Implicit({A} => Implicit({B} => Either(L, A) -> (A -> Either(L, B)) -> Either(L, B)))) := either_and_then
 
 export Monad.derive2("Either", Either, Right, either_and_then)
 
-guard(fn2_equiv_guard(Either(Tree, Tree), Tree -> Tree)) Either.map_left : Implicit({L} => Implicit({M} => Implicit({R} => Either(L, R) -> (L -> M) -> Either(M, R)))) := {e, f} =>
+guard(fn2_equiv_guard(Either(Any, Any), Any -> Any)) Either.map_left : Implicit({L} => Implicit({M} => Implicit({R} => Either(L, R) -> (L -> M) -> Either(M, R)))) := {e, f} =>
 	match e {
 		Either.Left(l) => Left(f(l))
 		Either.Right(r) => Right(r)

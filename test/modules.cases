@@ -132,7 +132,7 @@ let A := use "alias_tree.disp"
 let B := use "alias_function.disp"
 open B
 let local := A.x
-answer : Tree := local
+answer : Any := local
 
 /// accept
 open use "lib/surface.disp"
@@ -141,7 +141,7 @@ let A := use "alias_tree.disp"
 let B := use "alias_function.disp"
 open B
 let x := A.x
-answer : Tree := x
+answer : Any := x
 
 /// accept
 open use "lib/surface.disp"
@@ -151,7 +151,7 @@ let B := use "alias_function.disp"
 open B
 let x := A.x
 let y := x
-answer : Tree := y
+answer : Any := y
 
 /// accept
 open use "lib/surface.disp"
@@ -160,7 +160,7 @@ let A := use "alias_tree.disp"
 let B := use "alias_function.disp"
 open B
 open A
-answer : Tree := x
+answer : Any := x
 
 /// accept
 open use "lib/surface.disp"
@@ -168,10 +168,10 @@ let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let A := use "alias_tree.disp"
 let B := use "alias_function.disp"
 open B
-x : Tree := A.x
-x : The(Tree, A.x) := A.x
+x : Any := A.x
+x : The(Any, A.x) := A.x
 let y := x
-answer : Tree := y
+answer : Any := y
 
 /// reject kernel verification failed: M
 open use "lib/surface.disp"
@@ -184,7 +184,7 @@ let A := use "alias_tree.disp"
 let B := use "alias_function.disp"
 open A
 open B
-answer : Tree := x
+answer : Any := x
 
 /// accept
 open use "lib/surface.disp"
@@ -192,8 +192,8 @@ let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let A := use "alias_tree.disp"
 let B := use "alias_function.disp"
 open B
-let alias := (A.x : Tree)
-answer : Tree := alias
+let alias := (A.x : Any)
+answer : Any := alias
 
 /// accept
 open use "lib/surface.disp"
@@ -201,8 +201,8 @@ let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let A := use "alias_tree.disp"
 let B := use "alias_function.disp"
 open B
-let alias := as(Tree, A.x)
-answer : Tree := alias
+let alias := as(Any, A.x)
+answer : Any := alias
 
 /// accept
 open use "lib/surface.disp"
@@ -212,13 +212,13 @@ let B := use "alias_function.disp"
 open B
 let R := { x := A.x }
 open R
-answer : Tree := x
+answer : Any := x
 
 /// accept
 open use "lib/surface.disp"
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let B := use "alias_function.disp"
-answer : Tree := t
+answer : Any := t
 test B.x(t) = t
 
 /// accept
@@ -226,13 +226,13 @@ open use "lib/surface.disp"
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let B := use "alias_function.disp"
 test B.x(t) = t
-answer : Tree := t
+answer : Any := t
 
 /// accept
 open use "lib/surface.disp"
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let B := use "alias_function.disp"
-answer : Tree := t
+answer : Any := t
 export { y := B.x }
 
 /// accept
@@ -240,13 +240,13 @@ open use "lib/surface.disp"
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let B := use "alias_function.disp"
 export { y := B.x }
-answer : Tree := t
+answer : Any := t
 
 /// accept
 open use "lib/surface.disp"
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let B := use "alias_function.disp"
-answer : Tree := t
+answer : Any := t
 test B.x(as(Unit, t)) = t
 
 /// accept
@@ -254,13 +254,13 @@ open use "lib/surface.disp"
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let B := use "alias_function.disp"
 test B.x(as(Unit, t)) = t
-answer : Tree := t
+answer : Any := t
 
 /// accept
 open use "lib/surface.disp"
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let B := use "alias_function.disp"
-answer : Tree := t
+answer : Any := t
 export { y := B.x, z := as(Unit, t) }
 
 /// accept
@@ -268,7 +268,7 @@ open use "lib/surface.disp"
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let B := use "alias_function.disp"
 export { y := B.x, z := as(Unit, t) }
-answer : Tree := t
+answer : Any := t
 
 /// accept
 open use "lib/surface.disp"
@@ -276,7 +276,7 @@ let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let B := use "alias_function.disp"
 open B
 let fresh := {v} => v
-answer : Tree := fresh
+answer : Any := fresh
 
 /// accept
 open use "lib/surface.disp"
@@ -284,7 +284,7 @@ let elab_settings := cons(pair("seed_row", ROW_FULL), elab_settings)
 let B := use "alias_function.disp"
 open B
 let a := B.x
-answer : Tree := a
+answer : Any := a
 
 /// reject kernel verification failed: answer
 open use "lib/surface.disp"
@@ -292,7 +292,7 @@ let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let B := use "alias_function.disp"
 let id := {a} => a
 let y := id(B.x)
-answer : Tree := y
+answer : Any := y
 
 /// accept
 open use "lib/surface.disp"
@@ -382,7 +382,7 @@ let B := use "alias_function.disp"
 open B
 let R := { x := {v} => v }
 open R
-answer : Tree := x
+answer : Any := x
 
 /// accept
 open use "lib/surface.disp"
@@ -391,7 +391,7 @@ let B := use "alias_function.disp"
 open B
 let R := { x := true }
 open R
-answer : Tree := x
+answer : Any := x
 test answer = true
 
 /// accept
@@ -400,7 +400,7 @@ let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let B := use "alias_function.disp"
 open B
 open use "alias_untyped.disp"
-answer : Tree := x
+answer : Any := x
 
 /// accept
 open use "lib/surface.disp"
@@ -408,19 +408,19 @@ let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let B := use "alias_function.disp"
 open B
 open use raw "alias_untyped.disp"
-answer : Tree := x
+answer : Any := x
 
 /// reject kernel verification failed: answer
 open use "lib/surface.disp"
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let M := use "alias_export.disp"
-answer : Tree := M.y
+answer : Any := M.y
 
 /// accept
 open use "lib/surface.disp"
 let elab_settings := cons(pair("seed_row", ROW_FULL), elab_settings)
 let M := use "alias_export.disp"
-answer : Tree := M.y
+answer : Any := M.y
 test answer(t) = t
 
 /// reject Open: expected a record or bundle
@@ -432,7 +432,7 @@ open x
 /// accept
 open use "lib/surface.disp"
 let R := { x := true }
-given R : Tree := make_record(["x"], [false])
+given R : Any := make_record(["x"], [false])
 test R.x = field(R, "x")
 
 /// accept
@@ -449,7 +449,7 @@ let B := use "alias_function.disp"
 let E := use raw "lib/enum.disp"
 open B
 open E.bundle([E.bundle_entry("x", {v} => v, t, [])])
-answer : Tree := x
+answer : Any := x
 
 /// reject kernel verification failed: answer
 open use "lib/surface.disp"
@@ -457,7 +457,7 @@ let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let B := use "alias_function.disp"
 let R := { x := B.x }
 open R
-answer : Tree := x
+answer : Any := x
 
 /// accept
 open use "lib/surface.disp"
@@ -472,7 +472,7 @@ let R := B
 let R := make_record(["x"], [{v} => v])
 let S := R
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
-answer : Tree := S.x
+answer : Any := S.x
 
 /// accept
 open use "lib/surface.disp"
@@ -480,7 +480,7 @@ let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let B := use "alias_function.disp"
 let y := {v} => v
 export { y := B.x }
-answer : Tree := y
+answer : Any := y
 
 /// reject duplicate exported field 'x'
 open use "lib/surface.disp"
@@ -501,46 +501,46 @@ local_x := x
 open use "lib/surface.disp"
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let M := use "alias_shadow_let.disp"
-answer : Tree := M.x
+answer : Any := M.x
 
 /// reject kernel verification failed: answer
 open use "lib/surface.disp"
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let M := use "alias_shadow_open.disp"
-answer : Tree := M.x
+answer : Any := M.x
 
 /// accept
 open use "lib/surface.disp"
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let A := use "alias_shadow_let.disp"
 let B := use "alias_shadow_open.disp"
-a : Tree := A.local_x
-b : Tree := B.local_x
+a : Any := A.local_x
+b : Any := B.local_x
 test a(t) = b(t)
 
 /// reject kernel verification failed: answer
 open use "lib/surface.disp"
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let M := use "alias_shadow_typed.disp"
-answer : Tree := M.x
+answer : Any := M.x
 
 /// accept
 open use "lib/surface.disp"
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let M := use "alias_shadow_private.disp"
-answer : Tree := M.x
+answer : Any := M.x
 
 /// reject kernel verification failed: answer
 open use "lib/surface.disp"
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let M := use "alias_shadow_private.disp"
-answer : Tree := M.local_x
+answer : Any := M.local_x
 
 /// reject kernel verification failed: answer
 open use "lib/surface.disp"
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let M := use "alias_given.disp"
-answer : Tree := M.x
+answer : Any := M.x
 
 /// reject kernel verification failed: answer
 open use "lib/surface.disp"
@@ -549,7 +549,7 @@ let A := use "alias_tree.disp"
 let B := use "alias_function.disp"
 let first := use "alias_given.disp" { M := A }
 let second := use "alias_given.disp" { M := B }
-answer : Tree := second.x
+answer : Any := second.x
 
 /// accept
 open use "lib/surface.disp"
@@ -558,7 +558,7 @@ let B := use "alias_function.disp"
 let A := use "alias_tree.disp"
 let first := use "alias_given.disp" { M := B }
 let second := use "alias_given.disp" { M := A }
-answer : Tree := second.x
+answer : Any := second.x
 test first.x == answer = true
 
 /// reject kernel verification failed: M, answer
@@ -596,7 +596,7 @@ let R := use "fill_pure.disp" { M := ({v} => v)(B) }
 /// reject kernel verification failed: M, answer
 open use "lib/surface.disp"
 let B := use "alias_function.disp"
-let R := use "fill_pure.disp" { M := (B : Tree) }
+let R := use "fill_pure.disp" { M := (B : Any) }
 
 /// reject kernel verification failed: M, answer
 open use "lib/surface.disp"
@@ -606,36 +606,36 @@ let R := use "fill_pure.disp" { M := { x := B.x } }
 /// reject kernel verification failed: M, answer
 open use "lib/surface.disp"
 let B := use "alias_function.disp"
-given M : Tree := B
+given M : Any := B
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
-answer : Tree := M.x
+answer : Any := M.x
 
 /// reject kernel verification failed: M, answer
 open use "lib/surface.disp"
 let B := use "alias_function.disp"
-given M : Tree := { x := B.x }
+given M : Any := { x := B.x }
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
-answer : Tree := M.x
+answer : Any := M.x
 
 /// accept
 open use "lib/surface.disp"
 let elab_settings := cons(pair("seed_row", ROW_BASE), elab_settings)
 let B := use "row_middle.disp"
-answer : Tree := B.y
+answer : Any := B.y
 test answer(t) = t
 
 /// accept
 open use "lib/surface.disp"
 let elab_settings := cons(pair("seed_row", ROW_BASE), elab_settings)
 let B := use "row_middle_mixed.disp"
-answer : Tree := B.y
+answer : Any := B.y
 test answer(t) = t
 
 /// reject kernel verification failed: answer
 open use "lib/surface.disp"
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let B := use "row_middle_mixed.disp"
-answer : Tree := B.y
+answer : Any := B.y
 
 /// reject kernel verification failed: M, answer
 open use "lib/surface.disp"
@@ -645,21 +645,21 @@ let R := use "fill_pure.disp" { M := ({v} => v)({ x := B.x }) }
 /// reject kernel verification failed: M, answer
 open use "lib/surface.disp"
 let B := use "alias_function.disp"
-let R := use "fill_pure.disp" { M := ({ x := B.x } : Tree) }
+let R := use "fill_pure.disp" { M := ({ x := B.x } : Any) }
 
 /// reject kernel verification failed: M, answer
 open use "lib/surface.disp"
 let B := use "alias_function.disp"
-given M : Tree := ({v} => v)({ x := B.x })
+given M : Any := ({v} => v)({ x := B.x })
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
-answer : Tree := M.x
+answer : Any := M.x
 
 /// reject kernel verification failed: answer
 open use "lib/surface.disp"
 let B := use "alias_function.disp"
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let R := ({v} => v)({ x := B.x })
-answer : Tree := R.x
+answer : Any := R.x
 
 /// accept
 open use "lib/surface.disp"
@@ -674,7 +674,7 @@ let elab_settings := [
 	pair("seed_eff_root", check_cert), pair("seed_row", ROW_PURE),
 	pair("seed_cert_gen", auto_cert_module_row)
 ]
-answer : Tree := B.x
+answer : Any := B.x
 
 /// reject kernel verification failed: answer
 open use "lib/surface.disp"
@@ -683,7 +683,7 @@ let elab_settings := [
 	pair("seed_eff_root", check_cert), pair("seed_row", ROW_PURE),
 	pair("seed_cert_gen", auto_cert_module_row), pair("seed_mod_root", check_cert)
 ]
-answer : Tree := B.x
+answer : Any := B.x
 
 /// reject kernel verification failed: answer
 open use "lib/surface.disp"
@@ -693,7 +693,7 @@ let elab_settings := [
 	pair("seed_eff_root", check_cert), pair("seed_row", ROW_PURE),
 	pair("seed_cert_gen", auto_cert_module_row), pair("seed_import_gen", Auto.auto_cert_imports)
 ]
-answer : Tree := B.x
+answer : Any := B.x
 
 /// accept
 open use "lib/surface.disp"
@@ -702,18 +702,18 @@ let elab_settings := [
 	pair("seed_eff_root", check_cert), pair("seed_row", ROW_PURE),
 	pair("seed_cert_gen", auto_cert_module_row)
 ]
-answer : Tree := B.x
+answer : Any := B.x
 test answer(t) = t
 
 /// accept
 open use "lib/surface.disp"
 let C := use "row_consumer.disp"
 let elab_settings := cons(pair("seed_row", ROW_BASE), elab_settings)
-answer : Tree := C.w
+answer : Any := C.w
 test answer(t) = t
 
 /// reject kernel verification failed: answer
 open use "lib/surface.disp"
 let B := use "row_siblings.disp"
 let elab_settings := cons(pair("seed_row", ROW_BASE), elab_settings)
-answer : Tree := B.z
+answer : Any := B.z

@@ -240,9 +240,10 @@ raw let rec emit_stlc := {gamma, syms, next, term, ty} =>
 						let p1 := emit_stlc(gamma, syms, next, e1, ty)
 						let p2 := emit_stlc(gamma, syms, succ(next), e2, ty)
 						if (is_stem(p1) && is_stem(p2)) {
-							let bad := ProofOp.Pure_StepHyp(c_id, v_conc(Bool), 128)
-							let b1 := ProofOp.Pure_Split(next).with_k(pair(stem_child(p2), pair(bad, bad)))
-							t(ProofOp.Pure_Split(c_id).with_k(pair(stem_child(p1), pair(b1, bad))))
+							let bad := ProofOp.Pure_Check(0)
+							let step := ProofOp.Pure_StepHyp(c_id, v_conc(Bool), 128)
+							let b1 := ProofOp.Pure_StepHyp(next, v_conc(Unit), 128).with_k((stem_child(p2), bad, bad))
+							t(Eff.with_k(step, (stem_child(p1), b1, bad)))
 						}
 						else { t }
 					}
@@ -257,7 +258,7 @@ raw let rec emit_stlc := {gamma, syms, next, term, ty} =>
 					if (v_is_sym(pv)) {
 						if let Stem(prod) = env_nth(gamma, pi) {
 							let step := ProofOp.Pure_StepHyp(pv.snd, v_conc(stlc_ty(prod)), 256)
-							t(ProofOp.Pure_Split(pv.snd).with_k((step, step, step.with_k(ProofOp.Pure_Check(2048)))))
+							t(Eff.with_k(step, (ProofOp.Pure_Check(0), ProofOp.Pure_Check(0), ProofOp.Pure_Check(2048))))
 						} else { t }
 					}
 					else { t(ProofOp.Pure_Check(2048)) }
@@ -271,7 +272,7 @@ raw let rec emit_stlc := {gamma, syms, next, term, ty} =>
 					if (v_is_sym(pv)) {
 						if let Stem(prod) = env_nth(gamma, pi) {
 							let step := ProofOp.Pure_StepHyp(pv.snd, v_conc(stlc_ty(prod)), 256)
-							t(ProofOp.Pure_Split(pv.snd).with_k((step, step, step.with_k(ProofOp.Pure_Check(2048)))))
+							t(Eff.with_k(step, (ProofOp.Pure_Check(0), ProofOp.Pure_Check(0), ProofOp.Pure_Check(2048))))
 						} else { t }
 					}
 					else { t(ProofOp.Pure_Check(2048)) }

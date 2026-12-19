@@ -15,6 +15,9 @@ open use "../surface.disp"
 open use "../base.disp"
 open use "../presheaf.disp"
 
+// The tensor law opens both presheaves and the nested witness.
+let elab_settings := cons(pair("seed_depth", 6), elab_settings)
+
 raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }
 
 impl PShLaws {

@@ -234,7 +234,7 @@ test read_edge("B", "A", "C") = edge_for(Unit)
 // Equal functions in two records, only one of which is reusable under ROW_PURE.
 let local_env := {row} => [
 	("elab_settings", cons(pair("seed_row", row), elab_settings)),
-	("Tree", Tree), ("as", as), ("make_record", make_record), ("list_const", list_const)
+	("Any", Any), ("as", as), ("make_record", make_record), ("list_const", list_const)
 ]
 let x_id := {v} => v
 let x_cert := {T} => cli_verify_batch([("x", x_id, T)], state).snd
@@ -246,46 +246,46 @@ let supply_x := {pending, name, T} => {
 let import_with_row := {row, body} => {
 	let source := append(import_line("A"), append(import_line("B"), body))
 	let start := front_run_local(fs_set(front_start_source(cfg, source).snd, 0, local_env(row)))
-	supply_x(supply_x(start, "A", Tree), "B", Fn(Unit, Unit))
+	supply_x(supply_x(start, "A", Any), "B", Fn(Unit, Unit))
 }
 let import_batch := import_with_row(ROW_PURE)
 let fresh_batch := import_batch("open B
 let fresh := {v} => v
-answer : Tree := fresh")
+answer : Any := fresh")
 test fresh_batch.fst = "NeedVerify"
 test fs_edges(fresh_batch.snd.snd) = []
 test cli_verify_batch(fresh_batch.snd.fst, fresh_batch.snd.snd).fst = "Ok"
 let full_batch := import_with_row(ROW_FULL, "open B
 let a := B.x
-answer : Tree := a")
+answer : Any := a")
 test fs_edges(full_batch.snd.snd) = [(x_cert(Fn(Unit, Unit)), [(Fn(Unit, Unit), x_id)])]
 test cli_verify_batch(full_batch.snd.fst, full_batch.snd.snd).fst = "Ok"
 let local_batch := import_batch("open B
 let local := A.x
-answer : Tree := local")
-let tree_edge := [(x_cert(Tree), [(Tree, x_id)])]
+answer : Any := local")
+let any_edge := [(x_cert(Any), [(Any, x_id)])]
 test local_batch.fst = "NeedVerify"
-test fs_edges(local_batch.snd.snd) = tree_edge
+test fs_edges(local_batch.snd.snd) = any_edge
 test cli_verify_batch(local_batch.snd.fst, local_batch.snd.snd).fst = "Ok"
 let shadow_batch := import_batch("open B
 let x := A.x
-answer : Tree := x")
-test fs_edges(shadow_batch.snd.snd) = tree_edge
+answer : Any := x")
+test fs_edges(shadow_batch.snd.snd) = any_edge
 test cli_verify_batch(shadow_batch.snd.fst, shadow_batch.snd.snd).fst = "Ok"
 let chained_batch := import_batch("open B
 let x := A.x
 let y := x
-answer : Tree := y")
-test fs_edges(chained_batch.snd.snd) = tree_edge
+answer : Any := y")
+test fs_edges(chained_batch.snd.snd) = any_edge
 test cli_verify_batch(chained_batch.snd.fst, chained_batch.snd.snd).fst = "Ok"
 let reopened := import_batch("open A
 open B
-answer : Tree := x")
+answer : Any := x")
 test fs_edges(reopened.snd.snd) = [(x_cert(Fn(Unit, Unit)), [(Fn(Unit, Unit), x_id)])]
 let reversed := import_batch("open B
 open A
-answer : Tree := x")
-test fs_edges(reversed.snd.snd) = tree_edge
+answer : Any := x")
+test fs_edges(reversed.snd.snd) = any_edge
 let two_types := checked_merge([(t, [("x", t, [(Unit, t)]), ("x", t, [(Nat, t)])])],
 	[(t, [(t("x"), t, [(Empty, t)]), ("other", t, [(Any, t)])])])
 test checked_for(two_types, t) = [("x", t, [(Unit, t)]), ("x", t, [(Nat, t)]), ("other", t, [(Any, t)])]
@@ -304,33 +304,33 @@ test cached_fill("Empty") = "Err"
 test cached_fill("Unit") = "Ok"
 
 let ascribed_batch := import_batch("open B
-let alias := (A.x : Tree)
-answer : Tree := alias")
-test fs_edges(ascribed_batch.snd.snd) = tree_edge
+let alias := (A.x : Any)
+answer : Any := alias")
+test fs_edges(ascribed_batch.snd.snd) = any_edge
 test cli_verify_batch(ascribed_batch.snd.fst, ascribed_batch.snd.snd).fst = "Ok"
 
 let as_call_batch := import_batch("open B
-let alias := as(Tree, A.x)
-answer : Tree := alias")
-test fs_edges(as_call_batch.snd.snd) = tree_edge
+let alias := as(Any, A.x)
+answer : Any := alias")
+test fs_edges(as_call_batch.snd.snd) = any_edge
 test cli_verify_batch(as_call_batch.snd.fst, as_call_batch.snd.snd).fst = "Ok"
 
 let literal_batch := import_batch("open B
 let R := { x := A.x }
 open R
-answer : Tree := x")
-test fs_edges(literal_batch.snd.snd) = tree_edge
+answer : Any := x")
+test fs_edges(literal_batch.snd.snd) = any_edge
 test cli_verify_batch(literal_batch.snd.fst, literal_batch.snd.snd).fst = "Ok"
 
 // Exports publish certificates for importers without adding premises to unrelated local checks.
 let exported_alias := import_batch("export { y := B.x }
-answer : Tree := t")
+answer : Any := t")
 test fs_edges(exported_alias.snd.snd) = []
 test checked_for(fs_checked(exported_alias.snd.snd), x_id) = []
 test checked_for(fs_pub_checked(exported_alias.snd.snd), x_id) = [("y", x_cert(Fn(Unit, Unit)), [(Fn(Unit, Unit), x_id)])]
 let exported_record := import_with_row(ROW_FULL, "let R := { y := B.x }
 export R
-answer : Tree := t")
+answer : Any := t")
 test cli_verify_batch(exported_record.snd.fst, exported_record.snd.snd).fst = "Ok"
 test checked_for(fs_pub_checked(exported_record.snd.snd), x_id) = checked_for(fs_pub_checked(exported_alias.snd.snd), x_id)
 let private_sigs := load_source("m : Unit := t
@@ -361,11 +361,11 @@ test checked_for(fs_pub_checked(bundle_run.snd.snd), t) = [("x", t, [t(1)])]
 
 // A wrapper must preserve which field supplied each of two identical values.
 let wrapped_fields := import_batch("let R := ({v} => v)({ x := A.x, y := B.x })
-answer : Tree := R.x").snd.snd
+answer : Any := R.x").snd.snd
 let record_key := ("R", raw_record_val([("x", x_id), ("y", x_id)]))
 let fields := st_lookup(fs_records(wrapped_fields), record_key).fst.snd
 test checked_for(fields, x_id) = [
-	("y", x_cert(Fn(Unit, Unit)), [(Fn(Unit, Unit), x_id)]), ("x", x_cert(Tree), [(Tree, x_id)])
+	("y", x_cert(Fn(Unit, Unit)), [(Fn(Unit, Unit), x_id)]), ("x", x_cert(Any), [(Any, x_id)])
 ]
 // Without settings the pure fallback must still replay its dependencies.
 let no_settings := {source} => cli_verify_batch(source.fst, fs_set(source.snd, 0, [])).fst
@@ -481,7 +481,7 @@ test replay_import(transit.snd, "answer : F := user") = [true, true, (x_id, t)]
 // Fills and defaults forward each argument independently of its runtime tree.
 let row_inputs := {body} => {
 	let text := append(import_line("A"), append(import_line("B"), body))
-	supply_x(supply_x(start_at(ROW_PURE, text), "A", Tree), "B", unit_fn)
+	supply_x(supply_x(start_at(ROW_PURE, text), "A", Any), "B", unit_fn)
 }
 let fn_edge := [(x_cert(unit_fn), [(unit_fn, x_id)])]
 let wrap_a := "({v} => { x := v })(A.x)"
@@ -495,16 +495,16 @@ let request := {expr} => row_inputs(child_use(expr))
 let fill_of := {run} => req_fills(run.snd.fst)
 let child := {fills, key} => {
 	let config := mk_front_config(false, fills, false, [], [])
-	let text := append("given X : Tree
+	let text := append("given X : Any
 let Y := X
-answer : Tree := Y.", key)
+answer : Any := Y.", key)
 	let env := cons(("field", field), local_env(ROW_PURE))
 	front_run_local(fs_set(front_start_source(config, text).snd, 0, env))
 }
 let verdict := {run} =>
 	if (run.fst == "NeedVerify") { (fs_edges(run.snd.snd), finish(run).fst) } else { run.fst }
 let forwarded := {expr, key} => verdict(child(fill_of(request(expr)), key))
-let from_a := (tree_edge, "Done")
+let from_a := (any_edge, "Done")
 let from_b := (fn_edge, "Err")
 let fresh := ([], "Done")
 test request(wrap_a).fst = "NeedFile"
@@ -518,19 +518,19 @@ test forwarded(mixed, "y") = from_a
 test forwarded("B.x |> ({v} => { x := v })", "x") = from_b
 test forwarded("{ let v := B.x; { x := v } }", "x") = from_b
 test forwarded("{ let wrap := {v} => { x := v }; wrap(B.x) }", "x") = from_b
-test forwarded("({v : Tree} => { x := (v : Tree) })(B.x)", "x") = from_b
+test forwarded("({v : Any} => { x := (v : Any) })(B.x)", "x") = from_b
 test forwarded("({a, b} => { x := a, y := b })(B.x, A.x)", "y") = from_a
 test forwarded("({v} => { let v := A.x; { x := v } })(B.x)", "x") = from_a
 test forwarded("({v} => v)({ x := B.x })", "x") = from_b
 test forwarded("({v} => { x := v })(({w} => {z} => z)(B.x))", "x") = fresh
-let defaults := {expr} => verdict(row_inputs(append("given X : Tree := ", append(expr, "
-answer : Tree := X.x"))))
+let defaults := {expr} => verdict(row_inputs(append("given X : Any := ", append(expr, "
+answer : Any := X.x"))))
 test defaults(wrap_a) = from_a
 test defaults(wrap_b) = from_b
 test defaults(unused) = fresh
 let ordinary := {expr, key} => verdict(row_inputs(append("let R := ", append(expr, append("
 let S := R
-answer : Tree := S.", key)))))
+answer : Any := S.", key)))))
 test ordinary(wrap_a, "x") = from_a
 test ordinary(wrap_b, "x") = from_b
 test ordinary(both, "x") = from_a
@@ -571,15 +571,15 @@ test opaque.fst = "NeedFile"
 test fill_of(opaque) = [("X", raw_record_val([("x", x_id)]))]
 test verdict(child(fill_of(opaque), "x")) = fresh
 let opaque_cfg := mk_front_config(false, fill_of(opaque), false, [], [])
-let opaque_src := front_start_source(opaque_cfg, "given X : Tree
+let opaque_src := front_start_source(opaque_cfg, "given X : Any
 answer : F := X.x")
 let opaque_env := append([("field", field), ("F", unit_fn)], local_env(ROW_PURE))
 test verdict(front_run_local(fs_set(opaque_src.snd, 0, opaque_env))) = ([], "Err")
 test with_builder("let wrap := {v} => { x := v }
 let build := wrap
 ", "build(B.x)") = from_b
-test forwarded("as(Tree, ({v} => { x := v })(B.x))", "x") = from_b
-test forwarded("(({v} => { x := v })(B.x) : Tree)", "x") = from_b
+test forwarded("as(Any, ({v} => { x := v })(B.x))", "x") = from_b
+test forwarded("(({v} => { x := v })(B.x) : Any)", "x") = from_b
 
 // Two equal fields from one certificate must also differ in the module cache.
 let slot_fill := {key} => {
@@ -589,8 +589,8 @@ let slot_fill := {key} => {
 }
 let read_slot := {key} => {
 	let config := mk_front_config(false, slot_fill(key), false, [], [])
-	let text := "given X : Tree
-answer : Tree := X.x"
+	let text := "given X : Any
+answer : Any := X.x"
 	let run := front_run_local(fs_set(front_start_source(config, text).snd, 0, local_env(ROW_BASE)))
 	finish(run).fst
 }
@@ -619,25 +619,25 @@ let pending_bad := pending_fill("bad")
 test pending_bad = pending_fill("good")
 test st_lookup(pending_bad, ("__fields__", "X")) = t(([("x", x_id)], []))
 let child_cfg := mk_front_config(false, pending_bad, false, [], [])
-let child_src := front_start_source(child_cfg, "given X : Tree
+let child_src := front_start_source(child_cfg, "given X : Any
 out := X.x")
 let child_art := finish(front_run_local(fs_set(child_src.snd, 0, opaque_env)))
 test child_art.fst = "Done"
 test st_lookup(art_exports(child_art.snd), "out") = t(x_id)
 test source_refs(child_art.snd) = []
 test finish(import_art(ROW_PURE, child_art.snd, "answer : F := out")).fst = "Err"
-let same_batch := finish(start_at(ROW_FULL, append(bad, "given X : Tree := { x := bad }
+let same_batch := finish(start_at(ROW_FULL, append(bad, "given X : Any := { x := bad }
 out := X.x")))
 test st_lookup(source_refs(same_batch.snd), "out").fst.snd = [t(0)]
 
 // A whole record consumes all its fields. Reading one excludes its siblings.
 test verdict(row_inputs("let R := { x := B.x }
-answer : Tree := R")) = from_b
-test verdict(row_inputs("answer : Tree := { x := B.x }")) = from_b
+answer : Any := R")) = from_b
+test verdict(row_inputs("answer : Any := { x := B.x }")) = from_b
 test verdict(row_inputs("let R := { x := B.x }
-answer : Tree := R.x")) = from_b
+answer : Any := R.x")) = from_b
 test verdict(row_inputs("let R := { x := A.x, y := B.x }
-answer : Tree := R.x")) = from_a
+answer : Any := R.x")) = from_a
 
 // Scalar forwarding follows the result, even when every argument is equal.
 let scalar_fresh := finish(start_at(ROW_FULL, append(bad, "fresh := ({v} => {y} => y)(bad)")))
@@ -647,13 +647,13 @@ let scalar_ref := {expr} => {
 	let run := finish(row_inputs(append("pick := ", expr)))
 	st_lookup(source_refs(run.snd), "pick")
 }
-test scalar_ref("A.x") = t(tree_edge.head)
-test scalar_ref("(A.x : Tree)") = t(tree_edge.head)
-test scalar_ref("as(Tree, A.x)") = t(tree_edge.head)
-test scalar_ref("({v} => v)(A.x)") = t(tree_edge.head)
+test scalar_ref("A.x") = t(any_edge.head)
+test scalar_ref("(A.x : Any)") = t(any_edge.head)
+test scalar_ref("as(Any, A.x)") = t(any_edge.head)
+test scalar_ref("({v} => v)(A.x)") = t(any_edge.head)
 test scalar_ref("B.x |> ({v} => v)") = t(fn_edge.head)
-test scalar_ref("{ let v := A.x; v }") = t(tree_edge.head)
-test scalar_ref("({a, b} => a)(A.x, B.x)") = t(tree_edge.head)
+test scalar_ref("{ let v := A.x; v }") = t(any_edge.head)
+test scalar_ref("({a, b} => a)(A.x, B.x)") = t(any_edge.head)
 test scalar_ref("({a, b} => b)(A.x, B.x)") = t(fn_edge.head)
 
 // Each intermediate binding pins its own upstream slots, recursively.
@@ -694,7 +694,7 @@ test module_records.fst = "Done"
 test art_records(art) = []
 test base_result(module_records.snd, "answer : F := R.x") = "Err"
 test base_result(module_records.snd, "answer : F := G.x") = "Done"
-test finish(import_art(ROW_PURE, module_records.snd, "answer : Tree := R.x")).fst = "Err"
+test finish(import_art(ROW_PURE, module_records.snd, "answer : Any := R.x")).fst = "Err"
 let via_module := {body} => {
 	let run := start_at(ROW_BASE, append(import_line("M"), body))
 	finish(front_run_local(front_supply_module(run.snd.snd, "M", module_records.snd).snd)).fst
@@ -752,7 +752,7 @@ let filled_module := start_at(ROW_FULL, append(import_line("M"), child_use("M"))
 let filled_art := front_supply_module(filled_module.snd.snd, "M", module_records.snd)
 let filled_config := mk_front_config(false, fill_of(front_run_local(filled_art.snd)), false, [], [])
 let nested_answer := {expr} => {
-	let text := append("given X : Tree
+	let text := append("given X : Any
 answer : F := ", expr)
 	let env := append([("F", unit_fn), ("field", field)], local_env(ROW_BASE))
 	finish(front_run_local(fs_set(front_start_source(filled_config, text).snd, 0, env))).fst
@@ -794,15 +794,15 @@ test selected_edges(out_selection(imported_bad)) = [(swapped_cert, [t(0)])]
 test selected_edges(out_selection(imported_good)) = [(swapped_cert, [t(1)])]
 test base_result(imported_bad.snd, "answer : F := out") = "Err"
 test base_result(imported_good.snd, "answer : F := out") = "Done"
-let record_default := finish(start_at(ROW_FULL, append(bad, "given X : Tree := { x := bad }
+let record_default := finish(start_at(ROW_FULL, append(bad, "given X : Any := { x := bad }
 out := X")))
 let record_slots_of := {run} => {
 	let v := st_lookup(art_exports(run.snd), "out").fst
 	st_lookup(checked_for(art_checked(run.snd), v), "out").fst.snd
 }
 test record_slots_of(record_default) = [t(1), t(0)]
-let named_default := finish(start_at(ROW_FULL, "let R : Tree := { x := t }
-given X : Tree := R
+let named_default := finish(start_at(ROW_FULL, "let R : Any := { x := t }
+given X : Any := R
 out := X"))
 test record_slots_of(named_default) = [t(1), t(0)]
 
@@ -813,17 +813,17 @@ answer : F := pick") = "Done"
 test scalar_result("let pick := ({a, b} => b)(good, bad)
 answer : F := pick") = "Err"
 test scalar_result("let fresh := ({v} => {y} => y)(bad)
-answer : Tree := fresh") = "Done"
+answer : Any := fresh") = "Done"
 test scalar_result("let fresh := ({v} => {y} => y)((bad : Empty))
-answer : Tree := fresh") = "Err"
+answer : Any := fresh") = "Err"
 test scalar_result("let fresh := ({v} => {y} => y)((good : Empty))
-answer : Tree := fresh") = "Err"
+answer : Any := fresh") = "Err"
 test scalar_result("let p := bad
 let u := p.fst
-answer : Tree := u") = "Err"
+answer : Any := u") = "Err"
 test scalar_result("let p := good
 let u := p.fst
-answer : Tree := u") = "Done"
+answer : Any := u") = "Done"
 
 // A local projection can resolve to a function even when its receiver has that field.
 let projected := {body} => {

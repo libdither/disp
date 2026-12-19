@@ -69,7 +69,7 @@ impl Scorer {
 		if (T(x)) { Some(cost(x)) } else { None }
 
 	/// Free for exactly `want`, invalid for anything else
-	exactly : Implicit({A} => {want : A} -> ScorerOf(A)) :=> {x} =>
+	exactly : {want : Tree} -> Scorer :=> {x} =>
 		if (x == want) { Some(0) } else { None }
 
 	/// Valid when both are, at the summed cost
@@ -140,5 +140,5 @@ let rec best_from : List(Tree) -> Scorer -> Tree -> Tree := {cands, L, best} =>
 impl Optimizer {
 	/// The best of a fixed list of guesses (`t` when the list is empty)
 	best_of : {cands : List(Tree)} -> Optimizer :=> {L} =>
-		if (cands.is_nil) { t } else { best_from(cands.tail, L, cands.head) }
+		if (cands.is_nil) { t } else { (best_from : List(Tree) -> Scorer -> Tree -> Tree)(cands.tail, L, cands.head) }
 }

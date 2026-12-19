@@ -24,6 +24,7 @@ Theorem valid_stacks_proved :
   RowHandler KernelTree.t_H_ELIM /\
   RowHandler KernelTree.t_H_FULL /\
   RowHandler KernelTree.t_H_HYBRID /\
+  RowHandler KernelTree.t_H_INTENSIONAL /\
   (forall row h, EvalsTo KernelTree.t_dispatch_row row h -> RowHandler h).
 Proof.
   repeat split.
@@ -34,6 +35,7 @@ Proof.
   - exact (valid_row t_ROW_ELIM).
   - exact (valid_row t_ROW_FULL).
   - exact (valid_row t_ROW_HYBRID).
+  - exact (valid_row t_ROW_INTENSIONAL).
   - intros row h hev. exists row. exact hev.
 Qed.
 
@@ -337,10 +339,12 @@ Lemma refuse {g go ctx goal k tag args}
         let f := TFork ctx (TFork goal (TFork op k)) in
         H_ELIM_m g go f = tFalse /\ proj_pure_m op = TLeaf /\
         proj_pi_m op = TLeaf /\ proj_univ_m op = TLeaf /\
-        proj_tree_rec_m op = TLeaf /\ proj_w_rec_m op = TLeaf) :
+        proj_tree_rec_m op = TLeaf /\ proj_w_rec_m op = TLeaf /\
+        tree_eq_m (natToTree tag) (natToTree 17) = tFalse /\
+        tree_eq_m (natToTree tag) (natToTree 18) = tFalse) :
   ElimRejects g go ctx goal k tag args.
 Proof.
-  intro hg. destruct no as [fixed [pure [pi [univ [tr wr]]]]]. split.
+  intro hg. destruct no as [fixed [pure [pi [univ [tr [wr [splitOff eqOff]]]]]]]. split.
   - eexists. split; [exact (H_ELIM_l1 g go hg) | rewrite <- fixed; apply H_ELIM_l2; exact hg].
   - intros row fits. eexists. split.
     + eexists. split; [exact (dispatch_row_l1 _) | exact (dispatch_row_l2 _ g go hg)].
@@ -350,7 +354,7 @@ Proof.
         by (rewrite <- reject; apply dispatch_row_l3; exact hg).
       unfold dispatch_row_m. unfold H_ELIM_m in fixed.
       cbn [natToTree] in recOff. rewrite recOff.
-      cbn [pair_fst_m pair_snd_m triT] in fixed |- *. rewrite pure, pi, univ, tr, wr in fixed |- *.
+      cbn [pair_fst_m pair_snd_m triT] in fixed |- *. rewrite pure, pi, univ, tr, wr, splitOff, eqOff in fixed |- *.
       destruct (is_stem_m (proj_ind_m (TFork (natToTree tag) args))); [reflexivity | |].
       all: destruct (is_stem_m (proj_w_m (TFork (natToTree tag) args))); try reflexivity.
       all: refine (selT_ind (P := fun x => x = tFalse) (fun _ => fixed) (fun _ => eq_refl)).
@@ -358,12 +362,12 @@ Qed.
 
 Theorem elim_rejects_recursion g go ctx goal k args :
   let rejects := fun tag => ElimRejects g go ctx goal k tag args in
-  rejects 11 /\ rejects 12 /\ rejects 13.
+  rejects 10 /\ rejects 11 /\ rejects 12.
 Proof. repeat apply conj; apply refuse; repeat split; reflexivity. Qed.
 
 Theorem elim_rejects_w_fix g go env next goal k steps A rest resume
   (read : Ops_read_m env goal steps = TStem (TFork (TStem TLeaf) (TFork A (TFork rest resume)))) :
-  ElimRejects g go (TFork env next) goal k 14 steps.
+  ElimRejects g go (TFork env next) goal k 13 steps.
 Proof.
   assert (reject : Ops_w_step_m g go (TFork (TFork env next)
     (TFork goal (TFork (TFork TLeaf steps) k))) = tFalse).

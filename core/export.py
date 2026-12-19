@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent
 STORE = "store_flat" if "store_flat.disp" in (ROOT / "kernel.disp").read_text() else "store_buckets"
 SOURCES = ["primitives", "eff", STORE, "sym_machine", "kernel"]
 LABEL = "core/{" + ",".join(SOURCES) + "}.disp"
-ROWS = "PURE BASE IND DATA ELIM FIX FULL HYBRID".split()
+ROWS = "PURE BASE IND DATA ELIM FIX FULL HYBRID INTENSIONAL".split()
 
 
 def sha(s):

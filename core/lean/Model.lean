@@ -666,7 +666,8 @@ theorem inv_deliver {result : Tree} {ρ : List Tree} {st : Tree} {fs : List Fram
             (Tree.fork N1 (Tree.fork v (Tree.fork (v_right_m b) st)))
             (selT (selT (tree_eq_m b (.stem t_id_comb)) (selT (v_not_k_m v) (.stem .leaf) .leaf) (.stem .leaf))
               (Tree.fork N1 (Tree.fork v (Tree.fork x st)))
-              (selT (selT (v_not_k_m v) (Tree.stem Tree.leaf) Tree.leaf)
+              (selT (selT (selT (v_is_eq1_m v) tFalse tTrue)
+                  (selT (v_not_k_m v) tFalse tTrue) tFalse)
                 invHalt
                 (Tree.fork N1 (Tree.fork b (Tree.fork x (Tree.fork (Tree.fork N1 v) st))))))) := rfl
     rw [e]
@@ -681,8 +682,14 @@ theorem inv_deliver {result : Tree} {ρ : List Tree} {st : Tree} {fs : List Fram
           rw [den_conc_inv hb] at hr
           exact Or.inr ⟨_, DenMach.run hv hx hst, deliver_S_I_inv hr⟩
         · refine selT_ind (P := InvSim result ρ) (fun _ => Or.inl rfl) (fun hnk => ?_)
-          exact Or.inr ⟨_, DenMach.run hb hx (DenStack.res hv hst),
-            deliver_S_notK_inv (v_not_k_sound (not_false_inv hnk) hv) hr⟩
+          refine Or.inr ⟨_, DenMach.run hb hx (DenStack.res hv hst), deliver_S_notK_inv ?_ hr⟩
+          by_cases eq : v_is_eq1_m v = .leaf
+          · obtain ⟨_, rfl⟩ := v_is_eq1_inv eq
+            obtain ⟨arg, _, rfl⟩ := den_eq1_inv hv
+            intro w e
+            cases arg <;> cases e
+          rw [selT_neg eq] at hnk
+          exact v_not_k_sound (not_false_inv hnk) hv
 
 -- ================================================================
 -- `decode_branch_fn` evaluation lemma (for `RInv`, handles `cond` natively)
@@ -1320,24 +1327,6 @@ theorem env_lookup_memo_sound {ρ : List Tree} {n0 n : Nat} {full_env : Tree}
 -- Assumptions (`assume_ty`) & Wait-Closures
 -- ================================================================
 
--- Opacity is a foreign entry in the equality bucket. Neither a permanent guard nor a delayed call adds a premise.
-theorem protect_until_sound {ρ n e} (v guard) (h : EnvSat ρ n e) :
-    EnvSat ρ n (protect_until_m e v guard) := by
-  unfold protect_until_m
-  refine selT_ind (P := EnvSat ρ n) (fun _ => ?_) (fun _ => h)
-  exact envSat_push_eqs h (LayerSat.foreign _ _)
-
-theorem protect_sym_sound {ρ n e} (v) (h : EnvSat ρ n e) :
-    EnvSat ρ n (protect_sym_m e v) := protect_until_sound v .leaf h
-
-private theorem transfer_opaque_sound {ρ n env} (xs src dst) (h : EnvSat ρ n env) :
-    EnvSat ρ n (transfer_opaque_m xs src dst env) := by
-  induction xs generalizing env with
-  | leaf | stem => exact h
-  | fork _ _ _ ih =>
-    apply ih
-    exact selT_ind (P := EnvSat ρ n) (fun _ => protect_until_sound _ _ h) (fun _ => h)
-
 private theorem try_subst_sound {ρ n env a b t} (he : EnvSat ρ n env)
     (ha : Den ρ a t) (hb : Den ρ b t) : EnvSat ρ n (try_subst_m env a b) := by
   unfold try_subst_m
@@ -1360,8 +1349,8 @@ theorem assume_eq_sound {ρ : List Tree} {M : Nat} {env a0 b0 t : Tree}
   · refine selT_ind (P := EnvSat ρ M) (fun _ => hE) (fun _ => ?_)
     have hbaseEq := envSat_push_eqs hE (LayerSat.eq hda' hdb')
     refine selT_ind (P := EnvSat ρ M) (fun _ => ?_) (fun _ => ?_)
-    · exact try_subst_sound (transfer_opaque_sound _ _ _ hbaseEq) hda' hdb'
-    · exact try_subst_sound (transfer_opaque_sound _ _ _ hbaseEq) hdb' hda'
+    · exact try_subst_sound hbaseEq hda' hdb'
+    · exact try_subst_sound hbaseEq hdb' hda'
 
 theorem assume_eq_pair_sound {ρ n env a b t} (he : EnvSat ρ n env)
     (ha : Den ρ a t) (hb : Den ρ b t) : EnvSat ρ n (assume_eq_pair_m env a b) := by
@@ -1480,6 +1469,30 @@ theorem comparison_sound {ρ f F} (hd : Den ρ f F) (test : returns_bool_m .leaf
   · rw [tree_eq_inv _ _ he] at hd ⊢
     exact ⟨tTrue, Den.conc _, den_conc_inv hd⟩
 
+-- Unfold the compiled fixed point once, then recurse on the children of the triage.
+theorem tree_total (x : Tree) : EvalsTo t_Tree x tTrue := by
+  induction x
+  all_goals
+    refine (evals_S (evals_S (evals_K _ _) (evals_stem _ _) (evals_stem _ _)) (evals_K _ _) (evals_S (evals_S
+      (evals_I _) (evals_I _) (evals_S (evals_K _ _) (evals_S (evals_K _ _) (evals_stem _ _) (evals_stem
+      _ _)) (evals_S (evals_S (evals_K _ _) (evals_stem _ _) (evals_leaf _)) (evals_S (evals_S (evals_K _
+      _) (evals_S (evals_K _ _) (evals_S (evals_K _ _) (evals_S (evals_S (evals_K _ _) (evals_S (evals_K
+      _ _) (evals_S (evals_S (evals_K _ _) (evals_S (evals_K _ _) (evals_S (evals_K _ _) (evals_stem _ _)
+      (evals_S (evals_K _ _) (evals_leaf _) (evals_leaf _))) (evals_stem _ _)) (evals_S (evals_K _ _)
+      (evals_leaf _) (evals_leaf _))) (evals_K _ _) (evals_stem _ _)) (evals_stem _ _)) (evals_S (evals_K
+      _ _) (evals_leaf _) (evals_leaf _))) (delayed_l1 _) (evals_stem _ _)) (evals_S (evals_K _ _)
+      (evals_leaf _) (evals_leaf _))) (evals_stem _ _)) (evals_S (evals_K _ _) (evals_leaf _) (evals_leaf
+      _))) (evals_K _ _) (evals_stem _ _)) (evals_stem _ _)))) (evals_K _ _) ?_))
+  case leaf => exact evals_triage_leaf _ _ _
+  case stem l ihl => exact evals_triage_stem ihl
+  case fork l r ihl ihr =>
+    exact evals_triage_fork (evals_S (evals_K _ _) (evals_stem _ _) (evals_stem _ _))
+      (evals_S (evals_S (evals_K _ _) (delayed_l2 _ _)
+        (evals_S (evals_K _ _) (evals_stem _ _) (evals_stem _ _))) (evals_K _ _)
+        (evals_S (evals_S (evals_K _ _) ihl (and_then_l1 _)) (evals_K _ _)
+          (evals_S (and_next_l3 t_and_then tTrue _) (evals_K _ _)
+            (evals_S (evals_K _ _) (evals_K _ _) ihr))))
+
 theorem m_step_env_sim {ρ : List Tree} {n : Nat} {env m : Tree} {M : Machine}
     (hE : EnvSat ρ n env) (hS : Sim ρ m M) :
     Sim ρ (m_step_env_m env (Tree.stem Tree.leaf) m) M := by
@@ -1516,6 +1529,10 @@ theorem m_step_env_sim {ρ : List Tree} {n : Nat} {env m : Tree} {M : Machine}
     refine selT_ind (P := fun m' => Sim ρ m' (Machine.run tf tx fs)) (fun h1 => ?_) (fun _ => ?_)
     · have e := tree_eq_inv _ _ h1; rw [e] at hf; have e2 := den_conc_inv hf; subst e2
       exact sim_trans (sim_deliver hst hx) (fun _ hr => reaches_of_evalsTo _ _ _ _ _ (evals_I tx) hr)
+    refine selT_ind (P := fun m' => Sim ρ m' (Machine.run tf tx fs)) (fun h1 => ?_) (fun _ => ?_)
+    · have e := tree_eq_inv _ _ (and_inv h1).1; rw [e] at hf; have e2 := den_conc_inv hf; subst e2
+      exact sim_trans (sim_deliver hst (Den.conc _)) (fun _ hr =>
+        reaches_of_evalsTo _ _ _ _ _ (tree_total tx) hr)
     refine selT_ind (P := fun m' => Sim ρ m' (Machine.run tf tx fs)) (fun h1 => ?_) (fun _ => ?_)
     · have e := tree_eq_inv _ _ h1; rw [e] at hf; have e2 := den_conc_inv hf; subst e2
       exact sim_trans (sim_deliver hst (Den.eq1 hx))
@@ -1575,6 +1592,11 @@ theorem m_step_env_inv {result : Tree} {ρ : List Tree} {n : Nat} {env m : Tree}
       obtain ⟨y, hy, hd⟩ := reaches_evals_inv hr
       rw [evalsTo_det hy (evals_I tx)] at hd
       exact inv_deliver hst hx hd
+    refine selT_ind (P := InvSim result ρ) (fun h1 => ?_) (fun _ => ?_)
+    · have e := tree_eq_inv _ _ (and_inv h1).1; rw [e] at hf; have e2 := den_conc_inv hf; subst e2
+      obtain ⟨y, hy, hd⟩ := reaches_evals_inv hr
+      rw [evalsTo_det hy (tree_total tx)] at hd
+      exact inv_deliver hst (Den.conc _) hd
     refine selT_ind (P := InvSim result ρ) (fun h1 => ?_) (fun _ => ?_)
     · have e := tree_eq_inv _ _ h1; rw [e] at hf; have e2 := den_conc_inv hf; subst e2
       obtain ⟨y, hy, hd⟩ := reaches_evals_inv hr
@@ -2009,6 +2031,10 @@ theorem decides_sound {ρ n env v T steps} (he : EnvSat ρ n env) (hd : Den ρ v
   · rw [tree_eq_inv _ _ h] at hd
     rw [den_conc_inv hd] at e
     exact .inl (evalsTo_det e (evals_K tTrue x))
+  rcases or_inv test with h | test
+  · rw [tree_eq_inv _ _ h] at hd
+    rw [den_conc_inv hd] at e
+    exact .inl (evalsTo_det e (tree_total x))
   generalize m_steps_env_go_m steps env .leaf _ = m at hi test
   rcases hi with rfl | ⟨_, hm, hr⟩
   · cases test

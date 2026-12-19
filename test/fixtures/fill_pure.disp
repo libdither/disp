@@ -1,4 +1,4 @@
 open use "lib/surface.disp"
-given M : Tree := use "alias_function.disp"
+given M : Any := use "alias_function.disp"
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
-answer : Tree := M.x
+answer : Any := M.x

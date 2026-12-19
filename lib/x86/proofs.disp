@@ -18,7 +18,7 @@ let X86_PROOF_FUEL := 32768
 let elab_settings := cons(pair("seed_depth", 8), elab_settings)
 let later := {go, x} => pair(go, x).snd
 
-rec x86_succs : {n : Nat} -> Tree :=>
+rec x86_succs : {n : Nat} -> (Tree -> Tree) :=>
 	if (is_zero(n)) { {e} => e }
 	else { let more := x86_succs(nat_pred(n)); {e} => succ(more(e)) }
 
@@ -46,7 +46,7 @@ let rdi_and_flags := {st} => (x86_reg_get(XState.regs(st), Reg.RDI), XState.flag
 
 /// For ALL `add_fn, fl_add_fn`, ALL 64-bit inputs `a, b`, and ANY extra fuel:
 /// lowered `a + b` evaluates to `Done(add_fn(a, b), [])` (instantiating `XAlu.u64` gives real `x86_exec`).
-cert_x86_lower_add : Tree := {go} => {
+cert_x86_lower_add : Any := {go} => {
 	let run := x86_load(later(go, x86_lower_ir(XIr.Bin(XBinOp.Add, XIr.Var(0), XIr.Var(1)))))
 	let fuel_n := x86_succs(10)
 	accepts_at(CHECK_DEPTH, X86_PROOF_FUEL,
@@ -61,7 +61,7 @@ cert_x86_lower_add : Tree := {go} => {
 
 /// For ALL `mul_fn`, ALL 64-bit inputs `a, b`, and ANY extra fuel:
 /// lowered `a * b` evaluates to `Done(mul_fn(a, b), [])`.
-cert_x86_lower_mul : Tree := {go} => {
+cert_x86_lower_mul : Any := {go} => {
 	let run := x86_load(later(go, x86_lower_ir(XIr.Bin(XBinOp.Mul, XIr.Var(0), XIr.Var(1)))))
 	let fuel_n := x86_succs(10)
 	accepts_at(CHECK_DEPTH, X86_PROOF_FUEL,
@@ -74,7 +74,7 @@ cert_x86_lower_mul : Tree := {go} => {
 }
 
 /// For ALL `v, w0, w1` and ANY extra fuel, `Store([R8+0], RDI); Load(RAX, [R8+0]); Ret` returns `Done(v, [v, w1])`.
-cert_x86_lower_mem_rw : Tree := {go} => {
+cert_x86_lower_mem_rw : Any := {go} => {
 	let run := x86_load(later(go, [
 		XInstr.Store(Reg.R8, 0, Reg.RDI),
 		XInstr.Load(Reg.RAX, Reg.R8, 0),
@@ -88,7 +88,7 @@ cert_x86_lower_mem_rw : Tree := {go} => {
 }
 
 /// For ALL `add_fn, fl_add_fn`, ALL `a`, and ANY extra fuel, `Call(helper)` doubling `RDI` returns `Done(add_fn(a, a), [])`.
-cert_x86_call_ret_double : Tree := {go} => {
+cert_x86_call_ret_double : Any := {go} => {
 	let run := x86_load(later(go, [
 		XInstr.MovReg(Reg.RAX, Reg.RDI),
 		XInstr.Call(3),
@@ -109,7 +109,7 @@ cert_x86_call_ret_double : Tree := {go} => {
 
 /// For ALL `add_fn, shl_fn`, ALL 64-bit inputs `a, b`, and ANY extra fuel:
 /// `Lea(RAX, RDI, RSI, 8, 16); Ret` evaluates to `Done(add_fn(add_fn(a, shl_fn(b, 3)), 16), [])`.
-cert_x86_lea_affine : Tree := {go} => {
+cert_x86_lea_affine : Any := {go} => {
 	let run := x86_load(later(go, [
 		XInstr.Lea(Reg.RAX, Reg.RDI, Reg.RSI, 8, 16),
 		XInstr.Ret
@@ -130,7 +130,7 @@ cert_x86_lea_affine : Tree := {go} => {
 /// For ALL symbolic flags `(zf, sf, of)`, ALL `a, b`, and ANY extra fuel:
 /// `Cmp(RDI, RSI); MovReg(RAX, RDI); CMov(B, RAX, RSI); Ret` returns `Done(b, [])` when `cf = true`
 /// and `Done(a, [])` when `cf = false` (branchless unsigned `max(a, b)` under `XAlu.u64`).
-cert_x86_cmov_branchless : Tree := {go} => {
+cert_x86_cmov_branchless : Any := {go} => {
 	let run := x86_load(later(go, [
 		XInstr.Cmp(Reg.RDI, Reg.RSI),
 		XInstr.MovReg(Reg.RAX, Reg.RDI),
@@ -161,7 +161,7 @@ cert_x86_cmov_branchless : Tree := {go} => {
 /// `AndImm32(RDI, 3)` writes `and_fn(a, 3)` and sets `fl_logic_fn(and_fn(a, 3))`;
 /// `TestImm32(RDI, 3)` preserves `RDI = a` and sets `fl_logic_fn(and_fn(a, 3))`;
 /// `CmpImm32(RDI, 2)` preserves `RDI = a` and sets `fl_sub_fn(a, 2)`.
-cert_x86_imm32_sound : Tree := {go} => {
+cert_x86_imm32_sound : Any := {go} => {
 	let step_and := x86_decode_instr(0, later(go, XInstr.AndImm32(Reg.RDI, 3)))
 	let step_test := x86_decode_instr(0, later(go, XInstr.TestImm32(Reg.RDI, 3)))
 	let step_cmp := x86_decode_instr(0, later(go, XInstr.CmpImm32(Reg.RDI, 2)))
@@ -196,7 +196,7 @@ cert_x86_imm32_sound : Tree := {go} => {
 }
 
 /// Pass 1 (`x86_offsets`) total byte length equals Pass 2 (`x86_emit`) byte count across all 34 instruction forms.
-cert_x86_emit_len_exact : Tree := {go} => {
+cert_x86_emit_len_exact : Any := {go} => {
 	let prog := later(go, [
 		XInstr.MovImm(Reg.RAX, U64.of_nat(42)),
 		XInstr.MovReg(Reg.R10, Reg.RDI),
@@ -246,7 +246,7 @@ cert_x86_emit_len_exact : Tree := {go} => {
 }
 
 /// Peephole `Push(RDI); Pop(RDI)` cancellation preserves exact `x86_load` semantics for all `alu, a, extra`.
-cert_x86_opt_push_pop_cancel : Tree := {go} => {
+cert_x86_opt_push_pop_cancel : Any := {go} => {
 	let orig := later(go, [
 		XInstr.Push(Reg.RDI),
 		XInstr.Pop(Reg.RDI),
@@ -266,7 +266,7 @@ cert_x86_opt_push_pop_cancel : Tree := {go} => {
 }
 
 /// Peephole `Push(RDI); Pop(RAX) -> MovReg(RAX, RDI)` preserves exact `x86_load` semantics for all `alu, a, extra`.
-cert_x86_opt_push_pop_copy : Tree := {go} => {
+cert_x86_opt_push_pop_copy : Any := {go} => {
 	let orig := later(go, [
 		XInstr.Push(Reg.RDI),
 		XInstr.Pop(Reg.RAX),
@@ -286,7 +286,7 @@ cert_x86_opt_push_pop_copy : Tree := {go} => {
 
 /// Peephole `MovReg(RAX, RDI); Add(RAX, RSI) -> Lea(RAX, RDI, RSI, 1, 0)` matches `x86_opt_peephole` and
 /// yields `Done(add_fn(a, b), [])` vs `Done(add_fn(add_fn(a, b), 0), [])` for all `add_fn, fl_add_fn, a, b, extra`.
-cert_x86_opt_mov_add_to_lea : Tree := {go} => {
+cert_x86_opt_mov_add_to_lea : Any := {go} => {
 	let orig := later(go, [
 		XInstr.MovReg(Reg.RAX, Reg.RDI),
 		XInstr.Add(Reg.RAX, Reg.RSI),
@@ -313,7 +313,7 @@ cert_x86_opt_mov_add_to_lea : Tree := {go} => {
 
 /// Peephole `MovImm(RAX, 0) -> Xor(RAX, RAX)` matches `x86_opt_peephole`, satisfies `U64.bit_xor` self-zeroing
 /// on both `U64.zero` and single bits, and agrees under `x86_load` for all `xor_fn, fl_logic_fn, a, extra`.
-cert_x86_opt_zero_idiom : Tree := {go} => {
+cert_x86_opt_zero_idiom : Any := {go} => {
 	let orig := later(go, [
 		XInstr.MovImm(Reg.RAX, U64.zero),
 		XInstr.Ret
@@ -344,7 +344,7 @@ cert_x86_opt_zero_idiom : Tree := {go} => {
 
 /// Branchless CMOV rewrite (`x86_opt_cmov`) on the 4-instruction branch diamond preserves exact `x86_load`
 /// semantics for all symbolic flags `(zf, sf, of)`, inputs `a, b`, and `extra` under both `cf = true` and `cf = false`.
-cert_x86_opt_diamond_to_cmov : Tree := {go} => {
+cert_x86_opt_diamond_to_cmov : Any := {go} => {
 	let orig := later(go, [
 		XInstr.Cmp(Reg.RDI, Reg.RSI),
 		XInstr.Jcc(Cond.AE, 4),
@@ -382,7 +382,7 @@ cert_x86_opt_diamond_to_cmov : Tree := {go} => {
 }
 
 /// Peephole dead self-move + `Nop` elimination preserves exact `x86_load` semantics for all `alu, a, extra`.
-cert_x86_opt_dead_mov_nop : Tree := {go} => {
+cert_x86_opt_dead_mov_nop : Any := {go} => {
 	let orig := later(go, [
 		XInstr.MovReg(Reg.RAX, Reg.RDI),
 		XInstr.MovReg(Reg.RAX, Reg.RAX),
@@ -403,7 +403,7 @@ cert_x86_opt_dead_mov_nop : Tree := {go} => {
 
 /// Direct O(N) `x86_emit_fo_mod` agrees bit-for-bit with `(x86_emit(x86_compile_fo_mod.fst), .snd)`
 /// on a multi-function `FoMod` exercising `If`, `Let`, `Var`, `Leaf`, and inter-function `Call`.
-cert_x86_fo_emit_agree : Tree := {go} => {
+cert_x86_fo_emit_agree : Any := {go} => {
 	let fo := {k, v} => (k, v)
 	let m := later(go, fo("FoMod", ([
 		fo("FoFn", ((1, 0), fo("If", (fo("Var", 0), (fo("Var", 0), fo("Leaf", 0)))))),
@@ -461,7 +461,7 @@ let x86_done_view := {st} => (XState.regs(st).head, XState.mem(st), XState.halte
 /// Pseudo-level store-to-load forwarding (`x86_opt_pseudo`) rewrites `[Store(RSP, 0, src), Load(dst, RSP, 0)]`
 /// to `[Store(RSP, 0, src), MovReg(dst, src)]` and drops same-reg `Load(src, RSP, 0)`, preserving exact
 /// registers, flags, memory, and halt semantics under `x86_decode_instr` for all symbolic `alu, a, slot0`.
-cert_x86_pseudo_store_load_fwd : Tree := {go} => {
+cert_x86_pseudo_store_load_fwd : Any := {go} => {
 	let ps_rax_rdi := later(go, [
 		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
 		XPseudo.Ins(XInstr.Load(Reg.RDI, Reg.RSP, 0)),
@@ -515,7 +515,7 @@ cert_x86_pseudo_store_load_fwd : Tree := {go} => {
 /// Multi-pattern `x86_opt_pseudo` soundness (dead self-move, `Nop`, redundant inverse copy, store-load
 /// forwarding, zero-idiom `MovImm 0 -> Xor` before `Cmp`, fallthrough `PatchJmp(L); Lbl(L)`, and branch
 /// diamond -> `CMov`) preserves exact execution semantics for all symbolic `xor_fn, fl_sub, fl_logic, a, slot0`.
-cert_x86_pseudo_opt_sound : Tree := {go} => {
+cert_x86_pseudo_opt_sound : Any := {go} => {
 	let orig_all := later(go, [
 		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDI)),
 		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RAX)),
@@ -610,7 +610,7 @@ cert_x86_pseudo_opt_sound : Tree := {go} => {
 
 /// Direct O(N) optimized `x86_emit_fo_mod_opt` agrees bit-for-bit with `(x86_emit(x86_compile_fo_mod_opt.fst), .snd)`
 /// and strictly reduces machine-code byte length compared to `x86_emit_fo_mod`.
-cert_x86_fo_emit_opt_agree : Tree := {go} => {
+cert_x86_fo_emit_opt_agree : Any := {go} => {
 	let fo := {k, v} => (k, v)
 	let m := later(go, fo("FoMod", ([
 		fo("FoFn", ((1, 0), fo("If", (fo("Var", 0), (fo("Var", 0), fo("Leaf", 0)))))),
@@ -694,7 +694,7 @@ let x86_fn0_peeled := {prog, arity} => {
 /// 2. Universally quantified symbolic `accepts_at` proofs on the real compiled instructions of `Let + Var`,
 ///    `Leaf`, and `If(IsTag(0, Var(0)), Var(1), Var(2))` (`x86_compile_fo_mod` and `x86_compile_fo_mod_opt`)
 ///    for ALL symbolic payloads `x, y, z` and ALU operations.
-cert_x86_fo_lower_core : Tree := {go} => {
+cert_x86_fo_lower_core : Any := {go} => {
 	let fo := {k, v} => (k, v)
 	let z := U64.zero
 	let u1 := U64.one
@@ -861,7 +861,7 @@ let x86_pcm_ctx_state := {a, bp, s0} => {
 /// Certify via `accepts_at` on `x86_step_seq` that `x86_opt_pseudo` preserves exact registers, flags,
 /// memory, and halt semantics for BOTH cross-slot forwarding (`[RSP+0]` vs `[RSP+8]`) and
 /// cross-base non-aliasing (`X86TreeCtx [R15+8]` = slot 1 vs stack `[RSP+0]` = slot 0 / slot 17).
-cert_x86_opt_pseudo_pcm_non_alias : Tree := {go} => {
+cert_x86_opt_pseudo_pcm_non_alias : Any := {go} => {
 	let z := U64.zero
 	let ps_slot := later(go, [
 		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
@@ -922,7 +922,7 @@ cert_x86_opt_pseudo_pcm_non_alias : Tree := {go} => {
 /// Certify via `accepts_at` on `x86_step_seq` that `x86_opt_pseudo` Pass B hoists `Load(R13, R15, 8)`
 /// before `LBL_BODY` across a stack store `Store(RSP, 0, RAX)` and rewrites subsequent
 /// `Load(_, R15, 8)` to `MovReg(_, R13)`, preserving all 16 registers, flags, and memory.
-cert_x86_opt_pseudo_ctx_hoist : Tree := {go} => {
+cert_x86_opt_pseudo_ctx_hoist : Any := {go} => {
 	let ps_fn := later(go, [
 		XPseudo.Ins(XInstr.Push(Reg.R13)),
 		XPseudo.Lbl(0),

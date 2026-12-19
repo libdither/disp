@@ -61,7 +61,7 @@ def proofSize : Tree → Nat
 def GoalResult (N : Nat) (ρ : List Tree) (goal : Tree) : Prop :=
   match valid_goal_m goal with
   | .leaf => ∀ j, pair_fst_m (pair_snd_m goal) = natToTree j → ∀ r,
-      InvSim r ρ (pair_snd_m (pair_snd_m goal)) → ValidEff j r
+      InvSim r ρ (pair_snd_m (pair_snd_m (pair_snd_m goal))) → ValidEff j r
   | _ => ∀ M, Sim ρ (pair_snd_m goal) M → ∃ r, Reaches M r ∧ EffLoK (BLo N) (BUp N) r
 
 def GoalOk (N : Nat) (ρ : List Tree) (env goal : Tree) : Prop :=
@@ -165,7 +165,6 @@ theorem Ty_fact_sound {ρ n env tag a rest t A b K}
     EnvSat ρ n (Ty_fact_m env tag a rest) ∧ BUp (n+1) K tTrue := by
   constructor
   · unfold Ty_fact_m
-    refine selT_ind (P := EnvSat ρ n) (fun _ => protect_sym_sound _ he) (fun _ => ?_)
     refine selT_ind (P := EnvSat ρ n) (fun h => ?_) (fun _ => ?_)
     · obtain ⟨tag_eq, h⟩ := and_inv h
       have eq := tree_eq_inv _ _ tag_eq
@@ -176,19 +175,19 @@ theorem Ty_fact_sound {ρ n env tag a rest t A b K}
       change j = natToTree i at hi
       rw [den_conc_inv ht, den_conc_inv ha, hi] at ok
       subst j
-      exact protect_sym_sound _ (envSat_push_facts he (.univ hb (univ_inv (j := i) ok).1))
+      exact envSat_push_facts he (.univ hb (univ_inv (j := i) ok).1)
     · refine selT_ind (P := EnvSat ρ n) (fun fork => ?_) (fun _ => he)
       obtain ⟨F,x,rfl,hf,hx⟩ := v_is_fork_sound fork hb
       refine selT_ind (P := EnvSat ρ n) (fun eq => ?_) (fun _ => ?_)
       · rw [tree_eq_inv _ _ eq] at ht
         rw [den_conc_inv ht] at ok
         cases ok with
-        | forall_ app => exact protect_sym_sound _ (envSat_push_facts he (.pi hx ha hf app))
+        | forall_ app => exact envSat_push_facts he (.pi hx ha hf app)
       · refine selT_ind (P := EnvSat ρ n) (fun eq => ?_) (fun _ => he)
         rw [tree_eq_inv _ _ eq] at ht
         rw [den_conc_inv ht] at ok
         cases ok with
-        | in_w hw => exact protect_sym_sound _ (envSat_push_facts he (.w hx ha hf hw))
+        | in_w hw => exact envSat_push_facts he (.w hx ha hf hw)
   · cases ok with
     | forall_ _ e hk | in_univ _ e hk | in_w _ e hk => exact BUp_of_effUpK e hk
 
@@ -231,13 +230,6 @@ private theorem learn_eq_sound {ρ n env f x F X r} (he : EnvSat ρ n env)
     exact assume_eq_pair_sound he ha hx
   · rw [no] at ok; cases ok
 
-private theorem guard_binder_sound {ρ n env original v P m} (he : EnvSat ρ n env) :
-    EnvSat ρ n (Ty_guard_binder_m env original v P m) := by
-  unfold Ty_guard_binder_m
-  refine selT_ind (P := EnvSat ρ n) (fun _ => ?_) (fun _ => he)
-  refine selT_ind (P := EnvSat ρ n) (fun _ => protect_sym_sound _ he) (fun _ => ?_)
-  exact selT_ind (P := EnvSat ρ n) (fun _ => protect_until_sound _ _ he) (fun _ => he)
-
 theorem Ty_assume_base_sound {ρ n env tv vv T x}
     (he : EnvSat ρ n env) (hv : Den ρ vv x) (ht : Den ρ tv T)
     (up : BUp (n+1) T x) : EnvSat ρ n (Ty_assume_base_m (.fork env (lenT ρ)) tv vv) := by
@@ -252,8 +244,7 @@ theorem Ty_assume_base_sound {ρ n env tv vv T x}
   simp only [fst_ctx]
   fold_subst env
   simp only [pair_fst_m, pair_snd_m, triT] at run ⊢
-  refine selT_ind (P := EnvSat ρ n) (fun _ => protect_sym_sound _ typed) (fun _ => ?_)
-  apply guard_binder_sound
+  refine selT_ind (P := EnvSat ρ n) (fun _ => typed) (fun _ => ?_)
   refine selT_ind (P := EnvSat ρ n) (fun done => ?_) (fun _ => ?_)
   · obtain ⟨v,eq⟩ := tagged_inv done
     rw [eq]
@@ -414,48 +405,6 @@ theorem valid_ancestors_sound {ρ n env x X facts Y}
         (Den.sym (symAt_len ρ Y [])) child)
     · exact ih
 
--- Induct on the recursive call reached by the actual goal. A halted inverse
--- computation cannot pass the empty-stack check.
-theorem Ops_ind_valid_sound {n N go goM ρ env j m steps k}
-    (le : n ≤ N) (ok : GoOk n goM)
-    (h : Ops_ind_valid_m go goM (.fork env (lenT ρ)) j m steps k = .leaf) :
-    GoalOk N ρ env (.fork N1 (.fork j m)) := by
-  intro he lvl hj r inv
-  change j = natToTree lvl at hj
-  subst j
-  change InvSim r ρ m at inv
-  have he0 := envSat_le le he
-  have hi := m_steps_env_inv he0 steps inv
-  unfold Ops_ind_valid_m at h
-  simp only [pair_fst_m,pair_snd_m,triT] at h
-  obtain ⟨runTag,h⟩ := and_inv h
-  obtain ⟨nil,body⟩ := and_inv h
-  generalize m_steps_env_go_m steps env .leaf m = cur at hi runTag nil body
-  rcases hi with rfl | ⟨_,hd,hr⟩
-  · cases nil
-  have hs := denMach_resume hd
-  generalize m_resume_m cur = run at hs runTag nil body
-  cases hs with
-  | done => cases runTag
-  | @run f x st F X fs hf hx hst | @stuck f x st F X fs hf hx hst =>
-    change is_leaf_m st = .leaf at nil
-    cases is_leaf_inv nil
-    cases hst
-    have all : ∀ y, Sub y X → ∀ r, EvalsTo F y r → ValidEff lvl r := by
-      apply strictSub_ind
-      intro y ih bound out ey
-      have ext := ext_app ρ [y]
-      have sym := Den.sym (symAt_len ρ y [])
-      have funDen := den_ext ext hf
-      have prior := valid_ancestors_sound he0 hx bound (envSat_facts he0)
-      have child : ∀ z, StrictSub z y → ∀ r, EvalsTo F z r → ValidEff lvl r :=
-        fun z h => ih z h (valid_sub_trans (valid_strict_sub h) bound)
-      have he1 := envSat_push_facts prior (.valid funDen sym child)
-      simp only [pair_fst_m, pair_snd_m, triT] at body
-      rw [← lenT_snoc ρ y] at body
-      exact ok _ _ _ k body he1 lvl rfl out (m_step_core_inv funDen sym .nil ey)
-    exact all X (.refl X) r hr
-
 -- Deliver an arbitrary fresh value through the outer stack. Returning the
 -- same symbol witnesses identity for every extension of the valuation.
 private theorem strip_outer {ρ n env st fs steps}
@@ -584,6 +533,15 @@ theorem sequence_at_inv {ρ n env steps m r p}
       (split (.run A x []) r).mp hr⟩
   | _ => cases tag
 
+theorem decoded_pair {sf p} (hp : decode_branch_fn_m sf = .stem p) :
+    ∃ a b, p = .fork a b := by
+  unfold decode_branch_fn_m at hp
+  rcases selT_cases hp with ⟨_,h1⟩ | ⟨_,bad⟩
+  · rcases selT_cases h1 with ⟨_,h2⟩ | ⟨_,bad⟩
+    · exact ⟨_,_,(Tree.stem.inj h2).symm⟩
+    · cases bad
+  · cases bad
+
 theorem Ops_invert_sound {ρ n env m r} (steps tail)
     (he : EnvSat ρ n env) (hi : InvSim r ρ m) (ok : EffUpK (BLo n) (BUp n) r) :
     EnvSat ρ n (Ops_invert_base_m steps (.fork env (lenT ρ)) m tail) := by
@@ -603,7 +561,43 @@ theorem Ops_invert_sound {ρ n env m r} (steps tail)
         refine selT_ind (P := EnvSat ρ n) (c := v_is_eq1_m f) (fun eq => ?_)
           (fun _ => Ty_assume_base_sound he hx hf (BUp_of_effUpK hr ok))
         exact learn_eq_sound he hf hx hr ok eq
-      | _ => exact he
+      | @res sf S rest fs' hfn hs' =>
+        refine selT_ind (P := EnvSat ρ n) (c := selT (v_is_eq1_m f) (is_leaf_m rest) tFalse)
+          (fun test => ?_) (fun _ => he)
+        obtain ⟨eq,nil⟩ := and_inv test
+        cases is_leaf_inv nil
+        cases hs'
+        refine selT_ind (P := EnvSat ρ n) (c := is_stem_m (decode_branch_fn_m sf))
+          (fun hit => ?_) (fun _ => he)
+        obtain ⟨p,hp⟩ := is_stem_inv hit
+        obtain ⟨a,b,rfl⟩ := decoded_pair hp
+        obtain ⟨t,u,ht,hu,et,eu⟩ := decode_branch_fn_sound hp hfn
+        obtain ⟨A,ha,rfl⟩ := v_eq1_sound eq hf
+        obtain ⟨z,ez,hz⟩ := reaches_evals_inv hr
+        rw [mDeliver_res, evalsTo_det ez (tree_eq_l2 A X)] at hz
+        change EvalsTo S (tree_eq_m A X) r at hz
+        simp only [hp,pair_fst_m,pair_snd_m,triT]
+        refine selT_ind (P := EnvSat ρ n) (fun neg => ?_) (fun _ => ?_)
+        · rw [tree_eq_inv _ _ (and_inv neg).1] at ht
+          have ne : A ≠ X := by
+            intro same
+            subst X
+            rw [tree_eq_refl] at hz
+            rw [evalsTo_det hz et, den_conc_inv ht] at ok
+            cases ok
+          refine selT_ind (P := EnvSat ρ n) (fun yes => ?_)
+            (fun _ => envSat_push_eqs he (.neq ha hx ne))
+          exact absurd ((check_eq_sound he ha hx).1 (tree_eq_inv _ _ yes)) ne
+        · refine selT_ind (P := EnvSat ρ n) (fun pos => ?_) (fun _ => he)
+          rw [tree_eq_inv _ _ (and_inv pos).2] at hu
+          by_cases same : A = X
+          · subst X
+            exact assume_eq_pair_sound he ha hx
+          · rw [evalsTo_det hz (eu _ (fun e => same (tree_eq_inv _ _ e))), den_conc_inv hu] at ok
+            cases ok
+      | to _ _ | s _ _ _ | fam _ _ _ =>
+        refine selT_ind (P := EnvSat ρ n) (c := selT (v_is_eq1_m f) (is_leaf_m _) tFalse)
+          (fun _ => he) (fun _ => he)
     | @run f x st F X fs hf hx hs =>
       have next : EnvSat ρ n (selT (selT tail (selT (is_leaf_m st) (v_is_sym_m x) tFalse) tFalse)
           (Ty_assume_base_m (.fork env (lenT ρ)) f x) env) := by
@@ -653,7 +647,17 @@ theorem learn_sequence_sound {ρ n env steps m r p} (fuel : Tree)
       obtain ⟨_,result⟩ := is_stem_inv hit
       rw [result]
       exact ih next tail right result
-    exact selT_ind (P := EnvSat ρ n) (fun _ => protect_until_sound _ (.stem thunk) endSat) (fun _ => endSat)
+    exact endSat
+
+theorem Ops_invert_step_sound {ρ n env m r} (steps)
+    (he : EnvSat ρ n env) (inv : InvSim r ρ m) (good : EffUpK (BLo n) (BUp n) r) :
+    EnvSat ρ n (Ops_invert_step_m (.fork env (lenT ρ)) steps m) := by
+  unfold Ops_invert_step_m
+  refine selT_ind (P := EnvSat ρ n) (fun hit => ?_) (fun miss => ?_)
+  · obtain ⟨_,parts⟩ := is_stem_inv hit
+    rw [parts]
+    exact learn_sequence_sound (natToTree 8) he inv good parts
+  · exact Ops_invert_sound steps tFalse he (sequence_at_miss steps he inv miss) good
 
 theorem split_facts_sound {ρ n facts env u}
     (hs : ListSat ρ (n+1) facts) (he : EnvSat ρ n env) :
@@ -692,6 +696,50 @@ theorem Ty_assume_sound {ρ n env tv T x}
   rw [lenT_snoc] at h
   exact h
 
+-- Induct on the recursive call reached by the actual goal. A halted inverse
+-- computation cannot pass the empty-stack check.
+theorem Ops_ind_valid_sound {n N go goM ρ env j m steps k}
+    (lt : n < N) (ok : GoOk n goM)
+    (h : Ops_ind_valid_m go goM (.fork env (lenT ρ)) j m steps k = .leaf) :
+    EnvSat ρ N env → ∀ lvl, j = natToTree lvl → ∀ r, InvSim r ρ m → ValidEff lvl r := by
+  intro he lvl hj r inv
+  change j = natToTree lvl at hj
+  subst j
+  change InvSim r ρ m at inv
+  have he0 := envSat_le lt he
+  have hi := m_steps_env_inv he0 steps inv
+  unfold Ops_ind_valid_m at h
+  simp only [pair_fst_m,pair_snd_m,triT] at h
+  obtain ⟨runTag,h⟩ := and_inv h
+  obtain ⟨nil,body⟩ := and_inv h
+  generalize m_steps_env_go_m steps env .leaf m = cur at hi runTag nil body
+  rcases hi with rfl | ⟨_,hd,hr⟩
+  · cases nil
+  have hs := denMach_resume hd
+  generalize m_resume_m cur = run at hs runTag nil body
+  cases hs with
+  | done => cases runTag
+  | @run f x st F X fs hf hx hst | @stuck f x st F X fs hf hx hst =>
+    change is_leaf_m st = .leaf at nil
+    cases is_leaf_inv nil
+    cases hst
+    have all : ∀ y, Sub y X → ∀ r, EvalsTo F y r → ValidEff lvl r := by
+      apply strictSub_ind
+      intro y ih bound out ey
+      have ext := ext_app ρ [y]
+      have sym := Den.sym (symAt_len ρ y [])
+      have funDen := den_ext ext hf
+      have prior := valid_ancestors_sound he0 hx bound (envSat_facts he0)
+      have child : ∀ z, StrictSub z y → ∀ r, EvalsTo F z r → ValidEff lvl r :=
+        fun z h => ih z h (valid_sub_trans (valid_strict_sub h) bound)
+      have he1 := envSat_push_facts prior (.valid funDen sym child)
+      simp only [pair_fst_m, pair_snd_m, triT] at body
+      rw [← lenT_snoc ρ y] at body
+      have next := Ty_assume_val_sound he1 sym (.conc t_Tree) (BUp_of_effUpK (tree_total y) .pure_t)
+      rw [lenT_snoc] at next
+      exact ok _ _ _ k body next lvl rfl out (m_step_core_inv funDen sym .nil ey)
+    exact all X (.refl X) r hr
+
 theorem Ops_fn_call_sound {N0 N : Nat} {go : Tree} {goM : Tree → Tree}
     {env goal f A fam x steps pf_x k tf TA TF : Tree} {ρ : List Tree}
     (hlt : N0 < N) (hgo : GoOk N0 goM) (hE : EnvSat ρ N env)
@@ -715,9 +763,7 @@ theorem Ops_fn_call_sound {N0 N : Nat} {go : Tree} {goM : Tree → Tree}
         have hE2 := envSat_push_memo hE1
           (LayerSat.memo (den_ext (ext_app ρ [y]) hf) (den_ext (ext_app ρ [y]) hx)
             (symAt_len ρ y []) hfy)
-        have result : EnvSat (ρ ++ [y]) N0 (Ops_call_env_m (.fork env (lenT ρ)) f x rv) := by
-          unfold Ops_call_env_m
-          exact selT_ind (P := EnvSat (ρ ++ [y]) N0) (fun _ => hE2) (fun _ => protect_sym_sound _ hE2)
+        have result : EnvSat (ρ ++ [y]) N0 (Ops_call_env_m (.fork env (lenT ρ)) f x rv) := hE2
         rw [hrv] at hck; simp only [pair_fst_m, triT] at hck
         rw [← lenT_snoc ρ y] at hck
         intro _
@@ -738,7 +784,6 @@ theorem Ops_sequence_sound {n N go goM ρ env goal steps k}
   unfold Ops_sequence_m at h
   obtain ⟨_,h⟩ := and_inv h
   obtain ⟨some,cont⟩ := and_inv h
-  obtain ⟨_,cont⟩ := and_inv cont
   obtain ⟨p,parts⟩ := is_stem_inv some
   rw [parts] at cont
   unfold goal_mach_m at parts
@@ -844,11 +889,10 @@ theorem Ops_close_sound {ρ n env goal steps} (he : EnvSat ρ n env)
     | run hf hx hs | stuck hf hx hs => exact Ops_valid_call_sound he hf hx hs hr h
   · simp only [selT_neg mode] at h
     obtain ⟨done,chk⟩ := and_inv h
-    obtain ⟨chk,_⟩ := and_inv chk
     obtain ⟨v,eq⟩ := tagged_inv done
     rw [eq] at chk
     refine effect_done (steps := steps) (v := v) he mode ?_ ?_
-    · unfold Ops_effect_m; rw [selT_neg mode]; exact eq
+    · exact eq
     intro r hd
     rcases or_inv chk with t | t
     · have h : resolved env v = .stem tTrue := tree_eq_inv _ _ t
@@ -927,6 +971,69 @@ theorem resolve_inv {ρ n xs} (sat : ListSat ρ n xs) :
     · rw [selT_cases_den] at h; exact h
     · rw [selT_cases_den] at h; exact h
 
+private theorem split_shapes {n N goM ρ env goal u x k}
+    (lt : n < N) (ok : GoOk n goM) (he : EnvSat ρ N env)
+    (hu : symAt ρ u = some x) (arm : Tree → Tree → Tree)
+    (sound : ∀ {ρ' v}, Ext ρ ρ' → Den ρ' v x → EnvSat ρ' n (arm v (lenT ρ')))
+    (zero : goM (.fork (Ops_refine_ctx_m env (arm (.stem .leaf) (lenT ρ)) (lenT ρ))
+      (.fork goal (pair_fst_m k))) = .leaf)
+    (one : goM (.fork (Ops_refine_ctx_m env
+      (arm (v_stem_m (.fork N2 (lenT ρ))) (.fork .leaf (lenT ρ))) (.fork .leaf (lenT ρ)))
+      (.fork goal (pair_fst_m (pair_snd_m k)))) = .leaf)
+    (two : goM (.fork (Ops_refine_ctx_m env
+      (arm (v_fork_m (.fork N2 (lenT ρ)) (.fork N2 (.fork .leaf (lenT ρ)))) (.fork .leaf (.fork .leaf (lenT ρ))))
+      (.fork .leaf (.fork .leaf (lenT ρ)))) (.fork goal (pair_snd_m (pair_snd_m k)))) = .leaf) :
+    GoalResult N ρ goal := by
+  have cont : ∀ {ρ' v pf}, Ext ρ ρ' → Den ρ' v x →
+      goM (.fork (Ops_refine_ctx_m env (arm v (lenT ρ')) (lenT ρ')) (.fork goal pf)) = .leaf →
+      GoalResult N ρ goal := by
+    intro ρ' v pf ex hv call
+    unfold Ops_refine_ctx_m at call
+    exact GoalResult.weaken ex (Nat.le_of_lt lt) (ok _ _ _ _ call
+      (split_facts_sound (listSat_ext ex (envSat_facts (envSat_le lt he))) (sound ex hv)))
+  cases x with
+  | leaf => exact cont (ext_refl _) (.conc .leaf) zero
+  | stem c =>
+    rw [← lenT_snoc ρ c] at one
+    exact cont (ext_app ρ [c]) (den_v_stem (.sym (symAt_len ρ c []))) one
+  | fork a b =>
+    rw [← lenT_snoc2 ρ a b] at two
+    exact cont (ext_app ρ [a,b])
+      (den_v_fork (.sym (symAt_len ρ a [b])) (.sym (symAt_len1 ρ a b []))) two
+
+private theorem split_symbol {n N goM ρ env goal u x k}
+    (lt : n < N) (ok : GoOk n goM) (he : EnvSat ρ N env) (hu : symAt ρ u = some x)
+    (zero : goM (.fork (Ops_split_ctx_m env u (.stem .leaf) (lenT ρ)) (.fork goal (pair_fst_m k))) = .leaf)
+    (one : goM (.fork (Ops_split_ctx_m env u (v_stem_m (.fork N2 (lenT ρ))) (.fork .leaf (lenT ρ)))
+      (.fork goal (pair_fst_m (pair_snd_m k)))) = .leaf)
+    (two : goM (.fork (Ops_split_ctx_m env u (v_fork_m (.fork N2 (lenT ρ)) (.fork N2 (.fork .leaf (lenT ρ))))
+      (.fork .leaf (.fork .leaf (lenT ρ)))) (.fork goal (pair_snd_m (pair_snd_m k)))) = .leaf) :
+    GoalResult N ρ goal :=
+  split_shapes (k := k) lt ok he hu (fun v _ => pushSubst env (.fork N1 (.fork u v)))
+    (fun ex hv => envSat_push_subst (envSat_ext ex (envSat_le (Nat.le_of_lt lt) he))
+      (.subst (symAt_ext ex hu) hv)) zero one two
+
+private theorem split_equal {n N goM ρ env goal va vb a b k}
+    (lt : n < N) (ok : GoOk n goM) (he : EnvSat ρ N env) (ha : Den ρ va a) (hb : Den ρ vb b)
+    (yes : goM (.fork (Ops_refine_ctx_m env (assume_eq_pair_m env va vb) (lenT ρ))
+      (.fork goal (pair_fst_m k))) = .leaf)
+    (no : goM (.fork (Ops_refine_ctx_m env (pushEqs env (.fork N10 (.fork va vb))) (lenT ρ))
+      (.fork goal (pair_snd_m k))) = .leaf) : GoalResult N ρ goal := by
+  have le := Nat.le_of_lt lt
+  have he0 := envSat_le le he
+  unfold Ops_refine_ctx_m at yes no
+  by_cases eq : a = b
+  · subst b
+    exact GoalResult.weaken (ext_refl _) le (ok _ _ _ _ yes
+      (split_facts_sound (envSat_facts (envSat_le lt he)) (assume_eq_pair_sound he0 ha hb)))
+  · exact GoalResult.weaken (ext_refl _) le (ok _ _ _ _ no
+      (split_facts_sound (envSat_facts (envSat_le lt he)) (envSat_push_eqs he0 (.neq ha hb eq))))
+
+theorem descendant_symbol {ρ env u w x} (test : descendant_of_m env u w = .leaf)
+    (hw : Den ρ w x) : symAt ρ (pair_snd_m w) = some x := by
+  obtain ⟨_,rfl⟩ := v_is_sym_inv (and_inv test).1
+  exact den_sym_inv hw
+
 theorem Ops_step_hyp_sound {n N go goM ρ env goal u P steps k}
     (lt : n < N) (ok : GoOk n goM)
     (h : Ops_step_hyp_m go goM (.fork env (lenT ρ)) goal u P steps k = .leaf) :
@@ -960,6 +1067,25 @@ theorem Ops_step_hyp_sound {n N go goM ρ env goal u P steps k}
   change InvSim r ρ (pair_snd_m (sequence_at_m steps (.fork env (lenT ρ)) .leaf
     (start_hyp_m (pair_fst_m (.fork env (lenT ρ))) P u))) at hi
   generalize pair_snd_m (sequence_at_m steps _ .leaf _) = cur at hi test
+  rcases selT_cases test with ⟨tri,arms⟩ | ⟨_,test⟩
+  · obtain ⟨stuck,tests⟩ := and_inv tri
+    obtain ⟨_,desc⟩ := and_inv tests
+    obtain ⟨_,arms⟩ := and_inv (and_inv arms).2
+    obtain ⟨zero,arms⟩ := and_inv arms
+    obtain ⟨one,two⟩ := and_inv arms
+    rcases hi with rfl | ⟨_,hd,hr⟩
+    · cases desc
+    cases hd with
+    | @stuck q w st Q W fs hq hw hs =>
+      have hu := descendant_symbol desc hw
+      refine split_shapes (k := k) lt ok he hu (fun v nx =>
+        Ops_invert_step_m (.fork (pushSubst env (.fork N1 (.fork (pair_snd_m w) v))) nx)
+          steps (m_step_core_go_m .leaf q v st)) ?_ zero one two
+      intro ρ' v ex hv
+      exact Ops_invert_step_sound steps
+        (envSat_push_subst (envSat_ext ex he0) (.subst (symAt_ext ex hu) hv))
+        (m_step_core_inv (den_ext ex hq) hv (denStack_ext ex hs) hr) good
+    | _ => cases stuck
   rcases selT_cases test with ⟨_,rest⟩ | ⟨branch,test⟩
   · exact cont rest (Ops_invert_sound .leaf tFalse he0 hi good)
   · have stuck := not_false_inv (show selT _ tFalse tTrue ≠ .leaf from
@@ -977,14 +1103,7 @@ theorem Ops_step_hyp_sound {n N go goM ρ env goal u P steps k}
       | @res sf sf' st' fs' hfn hs' =>
         simp only [pair_fst_m,pair_snd_m,triT] at some yes no
         obtain ⟨p,hp⟩ := is_stem_inv some
-        have pair : ∃ a b, p = .fork a b := by
-          unfold decode_branch_fn_m at hp
-          rcases selT_cases hp with ⟨_,h1⟩ | ⟨_,bad⟩
-          · rcases selT_cases h1 with ⟨_,h2⟩ | ⟨_,bad⟩
-            · exact ⟨_,_,(Tree.stem.inj h2).symm⟩
-            · cases bad
-          · cases bad
-        obtain ⟨a,b,rfl⟩ := pair
+        obtain ⟨a,b,rfl⟩ := decoded_pair hp
         rw [hp] at yes no
         obtain ⟨t,f,hdt,hdf,et,ef⟩ := decode_branch_fn_sound hp hfn
         obtain ⟨z,ez,hz⟩ := reaches_evals_inv hr
@@ -993,71 +1112,85 @@ theorem Ops_step_hyp_sound {n N go goM ρ env goal u P steps k}
         by_cases ht : z = tTrue
         · subst z
           cases evalsTo_det ey et
-          exact cont yes (Ops_invert_sound steps tFalse (learn_stuck_sound he0 hq hw ez)
+          exact cont yes (Ops_invert_step_sound steps (learn_stuck_sound he0 hq hw ez)
             (inv_deliver hs' hdt hy) good)
         · cases evalsTo_det ey (ef z ht)
-          exact cont no (Ops_invert_sound steps tFalse (learn_negative_sound he0 hq hw ez ht)
+          exact cont no (Ops_invert_step_sound steps (learn_negative_sound he0 hq hw ez ht)
             (inv_deliver hs' hdf hy) good)
       | _ => cases frame
     | _ => cases stuck
+
+theorem Ops_split_valid_sound {n N go goM ρ env goal steps k}
+    (lt : n < N) (ok : GoOk n goM)
+    (h : Ops_split_valid_m go goM (.fork env (lenT ρ)) goal steps k = .leaf) :
+    GoalOk N ρ env goal := by
+  intro he
+  unfold Ops_split_valid_m at h
+  obtain ⟨mode,h⟩ := and_inv h
+  obtain ⟨args,rfl⟩ := tagged_inv mode
+  intro j hj r inv
+  have hi := m_steps_env_inv he steps inv
+  have fst : pair_fst_m (.fork env (lenT ρ)) = env := rfl
+  rw [fst] at h
+  generalize m_steps_env_go_m steps env .leaf _ = cur at hi h
+  rcases hi with rfl | ⟨_,hd,_⟩
+  · cases h
+  cases hd with
+  | done hv =>
+    obtain ⟨desc,h⟩ := and_inv (and_inv (selT_cases h |>.resolve_left (by intro e; cases e.1)).2).2
+    obtain ⟨_,h⟩ := and_inv (and_inv h).2
+    obtain ⟨zero,h⟩ := and_inv h
+    obtain ⟨one,two⟩ := and_inv h
+    have hu := descendant_symbol desc (resolve_env_sound he hv)
+    exact split_symbol (k := k) lt ok he hu zero one two j hj r inv
+  | run => cases h
+  | stuck hf hx hs =>
+    rcases selT_cases h with ⟨_,h⟩ | ⟨bad,_⟩
+    · rcases selT_cases h with ⟨tri,h⟩ | ⟨_,h⟩
+      · have hu := descendant_symbol (and_inv tri).2 hx
+        obtain ⟨_,h⟩ := and_inv (and_inv h).2
+        obtain ⟨zero,h⟩ := and_inv h
+        obtain ⟨one,two⟩ := and_inv h
+        exact split_symbol (k := k) lt ok he hu zero one two j hj r inv
+      · obtain ⟨test,h⟩ := and_inv h
+        obtain ⟨_,ha,_⟩ := v_eq1_sound (and_inv test).1 hf
+        obtain ⟨yes,no⟩ := and_inv (and_inv h).2
+        exact split_equal (k := k) lt ok he (resolve_env_sound he ha) (resolve_env_sound he hx)
+          yes no j hj r inv
+    · exact absurd rfl bad
+
+theorem Ops_intensional_step_sound : SoundHandler Ops_intensional_step_m := by
+  intro n N go goM ρ env goal op k lt ok h he
+  unfold Ops_intensional_step_m at h
+  simp only [pair_fst_m,pair_snd_m,triT] at h
+  obtain ⟨_,h⟩ := and_inv h
+  rcases selT_cases h with ⟨_,split⟩ | ⟨_,h⟩
+  · obtain ⟨nat,h⟩ := and_inv split
+    obtain ⟨bound,h⟩ := and_inv h
+    obtain ⟨_,h⟩ := and_inv (and_inv h).2
+    obtain ⟨zero,h⟩ := and_inv h
+    obtain ⟨one,two⟩ := and_inv h
+    obtain ⟨_,hu⟩ := symAt_nat_lt ρ nat bound
+    exact split_symbol (k := k) lt ok he hu zero one two
+  obtain ⟨_,h⟩ := and_inv (and_inv h).2
+  obtain ⟨fa,h⟩ := and_inv h
+  obtain ⟨fb,h⟩ := and_inv h
+  obtain ⟨yes,no⟩ := and_inv h
+  obtain ⟨_,ha⟩ := v_wf_den fa
+  obtain ⟨_,hb⟩ := v_wf_den fb
+  exact split_equal (k := k) lt ok he ha hb yes no
 
 theorem Ops_struct_step_sound : SoundHandler Ops_struct_step_m := by
   intro n N go goM ρ env goal op k lt ok h he
   have le := Nat.le_of_lt lt
   have he0 := envSat_le le he
-  have cont : ∀ {ρ' e pf}, Ext ρ ρ' →
-      goM (.fork (.fork e (lenT ρ')) (.fork goal pf)) = .leaf →
-      EnvSat ρ' n e → GoalResult N ρ goal :=
-    fun ex yes sat => GoalResult.weaken ex le (ok _ _ _ _ yes sat)
   unfold Ops_struct_step_m at h
   simp only [pair_fst_m,pair_snd_m,triT] at h
   obtain ⟨_,h⟩ := selT_false_inv h
   rcases selT_cases h with ⟨_,hyp⟩ | ⟨_,h⟩
   · exact Ops_step_hyp_sound lt ok hyp he
   rcases selT_cases h with ⟨_,split⟩ | ⟨_,h⟩
-  · obtain ⟨nat,h⟩ := and_inv split
-    obtain ⟨bound,h⟩ := and_inv h
-    obtain ⟨_,h⟩ := and_inv h
-    obtain ⟨_,h⟩ := and_inv h
-    obtain ⟨_,h⟩ := and_inv h
-    obtain ⟨zero,h⟩ := and_inv h
-    obtain ⟨one,two⟩ := and_inv h
-    obtain ⟨u,hu⟩ := symAt_nat_lt ρ nat bound
-    cases u with
-    | leaf =>
-      unfold Ops_split_ctx_m Ops_refine_ctx_m at zero
-      exact cont (ext_refl _) zero (split_facts_sound (envSat_facts (envSat_le lt he))
-        (envSat_push_subst he0 (.subst hu (.conc .leaf))))
-    | stem c =>
-      have ex := ext_app ρ [c]
-      rw [← lenT_snoc ρ c] at one
-      unfold Ops_split_ctx_m Ops_refine_ctx_m at one
-      refine cont ex one (split_facts_sound (listSat_ext ex (envSat_facts (envSat_le lt he))) ?_)
-      exact (envSat_push_subst (envSat_ext ex he0)
-        (.subst (symAt_ext ex hu) (den_v_stem (.sym (symAt_len ρ c [])))))
-    | fork a b =>
-      have ex := ext_app ρ [a,b]
-      rw [← lenT_snoc2 ρ a b] at two
-      unfold Ops_split_ctx_m Ops_refine_ctx_m at two
-      refine cont ex two (split_facts_sound (listSat_ext ex (envSat_facts (envSat_le lt he))) ?_)
-      exact (envSat_push_subst (envSat_ext ex he0) (.subst (symAt_ext ex hu)
-        (den_v_fork (.sym (symAt_len ρ a [b])) (.sym (symAt_len1 ρ a b [])))))
-  rcases selT_cases h with ⟨_,split⟩ | ⟨_,h⟩
-  · obtain ⟨_,h⟩ := and_inv split
-    obtain ⟨_,h⟩ := and_inv h
-    obtain ⟨fa,h⟩ := and_inv h
-    obtain ⟨fb,h⟩ := and_inv h
-    obtain ⟨yes,no⟩ := and_inv h
-    obtain ⟨a,ha⟩ := v_wf_den fa
-    obtain ⟨b,hb⟩ := v_wf_den fb
-    by_cases eq : a = b
-    · subst b
-      unfold Ops_refine_ctx_m at yes
-      exact cont (ext_refl _) yes (split_facts_sound (envSat_facts (envSat_le lt he))
-        (assume_eq_pair_sound he0 ha hb))
-    · unfold Ops_refine_ctx_m at no
-      exact cont (ext_refl _) no (split_facts_sound (envSat_facts (envSat_le lt he))
-        (envSat_push_eqs he0 (.neq ha hb eq)))
+  · exact Ops_split_valid_sound lt ok split he
   obtain ⟨_,step⟩ := selT_false_inv h
   obtain ⟨tag,call⟩ := and_inv step
   unfold GoalResult
@@ -1154,7 +1287,6 @@ theorem Ops_univ_step_sound : SoundHandler Ops_univ_step_m := by
     subst p
     simp only [pair_fst_m,pair_snd_m,triT] at h
     obtain ⟨tagEq,h⟩ := and_inv h
-    obtain ⟨_,h⟩ := and_inv h
     obtain ⟨h,finish⟩ := and_inv h
     obtain ⟨conc,h⟩ := and_inv h
     obtain ⟨nat,body⟩ := and_inv h
@@ -1178,7 +1310,8 @@ theorem Ops_univ_step_sound : SoundHandler Ops_univ_step_m := by
       intro x r e
       have ex := ext_app ρ [x]
       rw [← lenT_snoc ρ x] at call
-      exact ok (ρ ++ [x]) env _ _ call (envSat_ext ex he0) j rfl r
+      have next := Ty_assume_sound (envSat_le lt he) (.conc t_Tree) (BUp_of_effUpK (tree_total x) .pure_t)
+      exact ok (ρ ++ [x]) _ _ _ call next j rfl r
         (.inr ⟨_,.run (den_ext ex hb) (.sym (symAt_len ρ x [])) .nil,e⟩)
     · intro args lvl eq hj
       subst goal
@@ -1262,7 +1395,6 @@ theorem Ops_intro_sound {n N go goM ρ env goal steps pf ind}
   subst p
   simp only [pair_fst_m,pair_snd_m,triT] at h
   obtain ⟨tagEq,h⟩ := and_inv h
-  obtain ⟨_,h⟩ := and_inv h
   obtain ⟨h,finish⟩ := and_inv h
   obtain ⟨fork,body⟩ := and_inv h
   refine ⟨?_,finish⟩
@@ -1337,7 +1469,7 @@ theorem Ops_ind_step_sound : SoundHandler Ops_ind_step_m := by
     · rcases selT_cases hchk with ⟨mode,valid⟩ | ⟨_,check⟩
       · obtain ⟨args,rfl⟩ := tagged_inv mode
         intro he j hj r inv
-        exact Ops_ind_valid_sound (Nat.le_of_lt hlt) hgo valid he j hj r inv
+        exact Ops_ind_valid_sound hlt hgo valid he j hj r inv
       · exact Ops_intro_sound hlt hgo check
     -- IndOp.App (1): AppIH
     rcases selT_cases h1 with ⟨_, happ⟩ | ⟨_, h2⟩
@@ -1432,7 +1564,7 @@ theorem Ops_tree_rec_step_sound : SoundHandler Ops_tree_rec_step_m := by
   rcases selT_cases h with ⟨mode,valid⟩ | ⟨mode,h⟩
   · obtain ⟨args,rfl⟩ := tagged_inv mode
     intro j hj r inv
-    exact Ops_ind_valid_sound le ok valid he j hj r inv
+    exact Ops_ind_valid_sound lt ok valid he j hj r inv
   obtain ⟨some,h⟩ := and_inv h
   obtain ⟨p,read⟩ := is_stem_inv some
   rw [read] at h
@@ -1441,7 +1573,6 @@ theorem Ops_tree_rec_step_sound : SoundHandler Ops_tree_rec_step_m := by
   subst p
   simp only [pair_fst_m,pair_snd_m,triT] at h
   obtain ⟨tagEq,h⟩ := and_inv h
-  obtain ⟨_,h⟩ := and_inv h
   obtain ⟨h,finish⟩ := and_inv h
   obtain ⟨fork,h⟩ := and_inv h
   obtain ⟨_,h⟩ := and_inv (and_inv (and_inv (and_inv h).2).2).2
@@ -1554,7 +1685,6 @@ theorem Ops_w_step_sound : SoundHandler Ops_w_step_m := by
     have stem : ∀ x, pair_fst_m (.stem x) = x := fun _ => rfl
     simp only [fst,snd,stem] at h
     obtain ⟨tagEq,h⟩ := and_inv h
-    obtain ⟨_,h⟩ := and_inv h
     obtain ⟨h,finish⟩ := and_inv h
     obtain ⟨fork,body⟩ := and_inv h
     refine ⟨?_,finish⟩
@@ -1613,7 +1743,7 @@ theorem Ops_w_step_sound : SoundHandler Ops_w_step_m := by
       (envSat_push_subst first' (.subst (symAt_ext ex hu) (den_v_fork dx df)))
     rw [← lenT_snoc2 ρ x f] at call
     refine GoalResult.weaken ex le (ok _ _ _ _ call ?_)
-    refine selT_ind (P := EnvSat (ρ ++ [x,f]) n) (fun some => ?_) (fun _ => protect_sym_sound _ next)
+    refine selT_ind (P := EnvSat (ρ ++ [x,f]) n) (fun some => ?_) (fun _ => next)
     obtain ⟨v,ev⟩ := is_stem_inv some
     rw [ev,stem]
     have ex1 := ext_app ρ [x]
@@ -1686,7 +1816,6 @@ theorem Ops_w_rec_step_sound : SoundHandler Ops_w_rec_step_m := by
   intro tag dom b res t D X eq ht hd hb
   subst p
   obtain ⟨tagEq,h⟩ := and_inv h
-  obtain ⟨_,h⟩ := and_inv h
   obtain ⟨h,finish⟩ := and_inv h
   obtain ⟨fork,h⟩ := and_inv h
   obtain ⟨inspect,h⟩ := and_inv h
@@ -1770,6 +1899,8 @@ theorem dispatch_row_sound (row : Tree) : SoundHandler (dispatch_row_m row) := b
   · exact Ops_tree_rec_step_sound m n go goM ρ env goal _ k lt ok (and_inv step).2
   rcases selT_cases h with ⟨_, step⟩ | ⟨_, h⟩
   · exact Ops_w_rec_step_sound m n go goM ρ env goal _ k lt ok (and_inv step).2
+  rcases selT_cases h with ⟨_, step⟩ | ⟨_, h⟩
+  · exact Ops_intensional_step_sound m n go goM ρ env goal _ k lt ok (and_inv step).2
   exact Tree.noConfusion h
 
 theorem row_handler_sound {h : Tree} (hv : RowHandler h) :
@@ -1811,7 +1942,12 @@ macro "mono_step " h:ident : tactic => `(tactic|
 
 theorem Ops_pure_step_mono {g1 g2 : Tree} {m1 m2 : Tree → Tree} (hle : GoLe m1 m2) (fr : Tree) :
     Ops_pure_step_m g1 m1 fr = Tree.leaf → Ops_pure_step_m g2 m2 fr = Tree.leaf := by
-  unfold Ops_pure_step_m Ops_sequence_m Ops_struct_step_m Ops_step_hyp_m
+  unfold Ops_pure_step_m Ops_sequence_m Ops_struct_step_m Ops_step_hyp_m Ops_split_valid_m
+  mono_step hle
+
+theorem Ops_intensional_step_mono {g1 g2 : Tree} {m1 m2 : Tree → Tree} (hle : GoLe m1 m2) (fr : Tree) :
+    Ops_intensional_step_m g1 m1 fr = Tree.leaf → Ops_intensional_step_m g2 m2 fr = Tree.leaf := by
+  unfold Ops_intensional_step_m
   mono_step hle
 
 theorem Ops_univ_step_mono {g1 g2 : Tree} {m1 m2 : Tree → Tree} (hle : GoLe m1 m2) (fr : Tree) :
@@ -1894,6 +2030,7 @@ theorem dispatch_row_mono {row larger : Tree} (sub : row_subset_m row larger = T
   refine branch_mono (and_mono (allow _) (Ops_w_step_mono hle _)) ?_
   refine branch_mono (and_mono (allow _) (Ops_tree_rec_step_mono hle _)) ?_
   refine branch_mono (and_mono (allow _) (Ops_w_rec_step_mono hle _)) ?_
+  refine branch_mono (and_mono (allow _) (Ops_intensional_step_mono hle _)) ?_
   exact id
 
 end DispCore

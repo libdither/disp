@@ -117,7 +117,9 @@ raw Lift := {A} => A
 raw LiftTo := {_R} => {A} => A
 raw FnLazy := {A, B} => A -> Unit -> B
 raw PartialFn := {A, B} => Nat -> A -> Sigma(Bool, {ok} => if (ok) { B } else { Unit })
-raw Implicit := {fam} => fam(Tree)
+raw Implicit := {fam} => fam(Any)
+raw EqBool := EqBool
+raw DecEq := DecEq
 /// Quantify over element and accumulator types without adding runtime arguments to a right fold.
 raw Fold := {F, fold} => Forall({A} => Forall({B} => F(A) -> B -> (A -> B -> B) -> B))({_, _} => fold)
 raw List := {A} =>
@@ -312,6 +314,7 @@ raw H_ELIM := H_ELIM
 raw H_DATA := H_DATA
 raw H_FIX := H_FIX
 raw H_HYBRID := H_HYBRID
+raw H_INTENSIONAL := H_INTENSIONAL
 raw dispatch_row := dispatch_row
 raw check_eff := check_eff
 raw check_cert := check_cert
@@ -362,6 +365,7 @@ raw Cap.Ind := Cap.Ind
 raw Cap.W := Cap.W
 raw Cap.TreeRec := Cap.TreeRec
 raw Cap.WRec := Cap.WRec
+raw Cap.Intensional := Cap.Intensional
 raw row_has := row_has
 raw ROW_PURE := ROW_PURE
 raw ROW_BASE := ROW_BASE
@@ -371,6 +375,7 @@ raw ROW_ELIM := ROW_ELIM
 raw ROW_DATA := ROW_DATA
 raw ROW_FIX := ROW_FIX
 raw ROW_HYBRID := ROW_HYBRID
+raw ROW_INTENSIONAL := ROW_INTENSIONAL
 raw b_check_row := b_check_row
 raw b_check := b_check
 raw b_check_module_row := b_check_module_row

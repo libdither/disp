@@ -31,6 +31,8 @@ raw and_then := fix({self, m} => seal(and_next(self, m), t))
 raw and_call := {A, thunk, v} => and_then(A(v), thunk)
 /// Delay a call until its argument has passed the domain check.
 raw delayed := {f, x} => compose(f, pair(t, x))
+/// First-order inspectable binary trees (separates splittable data from top `Any`).
+raw rec Tree := {v} => triage(true, Tree, {l, r} => and_call(Tree, delayed(Tree, r), l), v)
 
 /// Peel Some(m) from a handler or forward the operation on None.
 raw rec peel := {h, m} =>

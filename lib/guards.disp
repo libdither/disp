@@ -62,10 +62,10 @@ raw rel_guard := {rel} =>
 
 raw equiv_guard := rel_guard({old, new} => Eq(new, old))
 raw typed_fn_equiv_guard := {A, B} => fn_guard(A -> B, {old, new} => {x : A} -> Eq(new(x), old(x)))
-raw fn_equiv_guard := {A} => typed_fn_equiv_guard(A, Tree)
+raw fn_equiv_guard := {A} => typed_fn_equiv_guard(A, Any)
 raw typed_fn2_equiv_guard := {A, B, C} => fn_guard(A -> B -> C, {old, new} => {x : A} -> {y : B} -> Eq(new(x, y), old(x, y)))
-raw fn2_equiv_guard := {A, B} => typed_fn2_equiv_guard(A, B, Tree)
-raw fn3_equiv_guard := {A, B, C} => fn_guard(A -> B -> C -> Tree, {old, new} => {x : A} -> {y : B} -> {z : C} -> Eq(new(x, y, z), old(x, y, z)))
+raw fn2_equiv_guard := {A, B} => typed_fn2_equiv_guard(A, B, Any)
+raw fn3_equiv_guard := {A, B, C} => fn_guard(A -> B -> C -> Any, {old, new} => {x : A} -> {y : B} -> {z : C} -> Eq(new(x, y, z), old(x, y, z)))
 
 raw path_guard := {T} => fn_guard(T, {old, new} => Path(T, old, new))
 

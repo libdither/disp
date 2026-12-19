@@ -125,6 +125,7 @@ Module Type B_SPEC.
     RowHandler KernelTree.t_H_ELIM /\
     RowHandler KernelTree.t_H_FULL /\
     RowHandler KernelTree.t_H_HYBRID /\
+    RowHandler KernelTree.t_H_INTENSIONAL /\
     (forall row h, EvalsTo KernelTree.t_dispatch_row row h -> RowHandler h).
 
   Parameter check_eff_sound :

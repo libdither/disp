@@ -166,7 +166,7 @@ impl WTFunc {
 impl Wasm {
 	// ---- Memory locality: the same 16 loads, adjacent or 8 words (one cache line) apart
 	/// sum `count` words at 0, stride, 2 * stride, ... of a `mem_words` memory
-	sum_mem : Tree := {stride, count, mem_words} => WFunc.new(0, 3, mem_words, [
+	sum_mem : Any := {stride, count, mem_words} => WFunc.new(0, 3, mem_words, [
 		WInstr.Block([WInstr.Loop([
 			WInstr.LGet(1), k(count), WInstr.Eq, WInstr.BrIf(1),
 			WInstr.LGet(2), WInstr.LGet(0), WInstr.Load(0), WInstr.Add, WInstr.LSet(2),
@@ -185,12 +185,12 @@ impl Wasm {
 /// a memory image holding xs at 0, stride, 2 * stride, ... and zeros between
 let rec spread_words_go := {stride, xs} =>
 	if (xs.is_nil) { [] } else { cons(xs.head, append(fit_words(nat_pred(stride), []), spread_words_go(stride, xs.tail))) }
-spread_words : Tree := spread_words_go
+spread_words : Any := spread_words_go
 
 // ---- Round trips
 /// run a 2-argument program on Nats: encode, run, decode "Done"; anything else (an argument
 /// >= 2^64, a trap, running out of fuel) answers fallback(a, b)
-run_wasm_nat2 : Tree := {prog, fallback, fuel, a, b} => {
+run_wasm_nat2 : Any := {prog, fallback, fuel, a, b} => {
 	let ea := U64.try_from_nat(a)
 	let eb := U64.try_from_nat(b)
 	if (ea.fst == "Some" && eb.fst == "Some") {
@@ -200,27 +200,27 @@ run_wasm_nat2 : Tree := {prog, fallback, fuel, a, b} => {
 	else { fallback(a, b) }
 }
 /// Some(result) when the program finishes, else None
-run_wasm_u64_2 : Tree := {prog, fuel, a, b} => {
+run_wasm_u64_2 : Any := {prog, fuel, a, b} => {
 	let (st, res, _) := Wasm.exec_raw(prog, pair(pair([a, b], []), fuel))
 	if (st == "Done") { Some(res) } else { None }
 }
-run_wasm_u64_1 : Tree := {prog, fuel, a} => {
+run_wasm_u64_1 : Any := {prog, fuel, a} => {
 	let (st, res, _) := Wasm.exec_raw(prog, pair(pair([a], []), fuel))
 	if (st == "Done") { Some(res) } else { None }
 }
 /// run a WTFunc on trees: its answer when "Done", else fallback's (out of fuel, out of memory)
-run_wt_1 : Tree := {prog, fallback, fuel, a} => {
+run_wt_1 : Any := {prog, fallback, fuel, a} => {
 	let (st, res, _) := Wasm.exec_raw(prog, pair(pair([a], []), fuel))
 	if (st == "Done") { res } else { fallback(a) }
 }
-run_wt_2 : Tree := {prog, fallback, fuel, a, b} => {
+run_wt_2 : Any := {prog, fallback, fuel, a, b} => {
 	let (st, res, _) := Wasm.exec_raw(prog, pair(pair([a, b], []), fuel))
 	if (st == "Done") { res } else { fallback(a, b) }
 }
 
 // ---- Checked theorems, for every primitive f and every fuel 3 + extra
 /// the interpreter with tag's primitive replaced by f (the first match wins)
-with_prim : {tag : Tree, f : Tree} -> Tree :=> cons(pair(tag, f), Wasm.binops)
+with_prim : {tag : Tree, f : Any} -> Any :=> cons(pair(tag, f), Wasm.binops)
 let fuel3 := {extra} => succ(succ(succ(extra)))
 let done3 := {v} => pair("Done", pair(v, pair([], pair(3, 0))))
 let more_theorems := [
@@ -242,5 +242,5 @@ impl Wasm {
 		{_f, _a, _b, _extra} => t)
 	/// the same theorem for Wasm.mul_u64 and Wasm.dbl_u64, checked only when applied: true, or the
 	/// failures by name
-	morphism_more : Tree := {go} => check_all(CHECK_DEPTH, CHECK_FUEL, pair(go, more_theorems).snd)
+	morphism_more : Any := {go} => check_all(CHECK_DEPTH, CHECK_FUEL, pair(go, more_theorems).snd)
 }

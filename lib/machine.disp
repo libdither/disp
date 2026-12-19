@@ -54,7 +54,7 @@ raw impl Machine {
 	held : Tree -> Tree -> List(MFrame) -> Machine := {f, x, stack} => Machine.Held(pair(f, x), stack)
 	start : Tree -> Tree -> Machine := {f, x} => Machine.run(f, x, [])
 	is_finished : Machine -> Bool := Machine.is_done
-	unwrap_result : Machine -> Tree := pair_snd
+	unwrap_result : Pair(The(Tree, "Done"), Tree) -> Tree := pair_snd
 	fn : RunMachine -> Tree := {m} => { let (_tag, state) := m; let (app, _stack) := state; app.fst }
 	arg : RunMachine -> Tree := {m} => { let (_tag, state) := m; let (app, _stack) := state; app.snd }
 	stack : RunMachine -> List(MFrame) := {m} => { let (_tag, state) := m; state.snd }
@@ -76,7 +76,7 @@ raw impl Machine {
 			}
 		}
 
-	deliver : Tree -> List(MFrame) -> Machine := {v, stack} => deliver_go(stack, v)
+	deliver : Tree -> List(MFrame) -> Machine := {v, stack} => (deliver_go : List(MFrame) -> Tree -> Machine)(stack, v)
 
 	rec settle_by :: (Tree -> Tree -> Bool) -> Machine -> Machine := {held_fn, m} =>
 		match m {
@@ -126,7 +126,7 @@ raw impl Machine {
 			}
 		}
 
-	deliver_settled : Tree -> List(MFrame) -> Machine := {v, stack} => deliver_settled_go(stack, v)
+	deliver_settled : Tree -> List(MFrame) -> Machine := {v, stack} => (deliver_settled_go : List(MFrame) -> Tree -> Machine)(stack, v)
 
 	settle :: Machine -> Machine := {m} =>
 		if (m.fst == "Run") {

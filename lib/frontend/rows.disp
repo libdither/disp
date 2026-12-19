@@ -22,6 +22,7 @@ raw let proof_cap := {op} =>
 	else if (is_stem(proj_w(op))) { t(Cap.W) }
 	else if (is_stem(proj_tree_rec(op))) { t(Cap.TreeRec) }
 	else if (is_stem(proj_w_rec(op))) { t(Cap.WRec) }
+	else if (is_stem(proj_intensional(op))) { t(Cap.Intensional) }
 	else { t }
 
 raw let eff_mod := use raw "../../core/eff.disp"

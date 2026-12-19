@@ -240,7 +240,7 @@ RESERVED = set("fun at end in fix as do return match with open from then else if
 INLINE = set("""test triage select cond_t cond_f cond pair and or not wait omega fix succ cons
                 v_conc v_sym eff_op eff_val eff_op_val eff_op_k perform
                 Fn Any Empty sup""".split())
-SKIP = set("tree_rec_h w_rec_h seal sigma_body and_call eff_bind peel eff_map_op".split())
+SKIP = set("tree_rec_h w_rec_h seal sigma_body and_call Tree eff_bind peel eff_map_op".split())
 CTORS = set("is_leaf is_stem is_fork pair_fst pair_snd".split())
 
 
@@ -268,7 +268,7 @@ class Definition:
 
 
 def definitions(export):
-    rec_arg = {"eff_engine": 1, "branch_exposes": 1, "cert_walk": 1, "v_wf": 1}
+    rec_arg = {"eff_engine": 1, "cert_walk": 1, "v_wf": 1}
     explicit = {"Sigma": (["A", "fam"], None), "tree_eq": (["a", "b"], 0), "and_then": (["m"], None), "Data": (["P"], None)}
     for key in "proj_pure proj_pi proj_univ proj_ind proj_w proj_tree_rec proj_w_rec".split():
         explicit[key] = (["op"], None)
