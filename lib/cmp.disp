@@ -1,9 +1,7 @@
 // Total ordering (`Ordering`: `Less`, `Equal`, `Greater`) and structural tree comparison.
 open use "surface.disp"
 
-let OrderingP := {v} => v == "Less" || v == "Equal" || v == "Greater"
-// lint-allow(no-tree-type)
-Ordering : Type := Refine(Tree, OrderingP)
+Ordering : Type := {v} => v == "Less" || v == "Equal" || v == "Greater"
 
 Less : Ordering := "Less"
 Equal : Ordering := "Equal"

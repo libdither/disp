@@ -43,8 +43,9 @@ so projecting a view requires no copying. `env_lookup_tagged` returns the
 newest value for a key. `env_has_pair` can still find an older signature.
 `env_w_desc` reads descent and recursion facts in a single ordered view.
 The first matching recursion guard stops it from reusing an older descent.
-A separate `ENV_OPAQUE` marker in the comparison view blocks splitting
-a symbol. The symbolic machine need not inspect handler facts for opacity.
+Hypothesis-driven splits (`PureOp.StepHyp` and `PureOp.SplitValid`) restrict
+case analysis to structural descendants of the hypothesis or formation subject,
+while untyped structural and equality splitting live behind `Cap.Intensional`.
 
 [Lean](core/lean/Store.lean) and [Rocq](core/rocq/Store.v) define
 `SoundStore` by its initial state, flag and update equations, including
@@ -78,12 +79,10 @@ checker. Definitional equality connects the compiled projections and
 updates to the selected store. Run [core/flat.sh](core/flat.sh) with
 `DISP_NATIVE` set to the current native compiler for the second proof build.
 The optional extension proofs use the default layout. Delegating to
-the core strips extension tags from the facts view. This relies on the
-opacity marker living in a separate view.
+the core strips extension tags from the facts view.
 
 | Facts | Meaning |
 | --- | --- |
-| Opaque | Symbol barred from splitting |
 | Pruned | Contradiction closes this branch |
 | Subst | Refinement of a symbolic atom |
 | Eq, Neq | Outcomes of equality splits |
@@ -155,8 +154,9 @@ contains the complete dependency certificate and a list of zero-based entry
 indices. The native loader constructs the entries and edges. Only proof proposals come
 from the synthesizer or an explicit proof script.
 
-1. Validate the row against Pi, Univ, Ind, W, WData, TreeRec and WRec. A dependency needs
-   a subset of the importing row. W includes WData in either order.
+1. Validate the row against Pi, Univ, Ind, W, WData, TreeRec, WRec and Intensional. A dependency needs
+   a subset of the importing row. W includes WData in either order. Standard rows (`ROW_PURE` through
+   `ROW_HYBRID`) omit `Cap.Intensional`, preventing non-intensional modules from importing intensional certificates.
 2. Recursively check the dependency with the same root state on every path.
    Currying the state first makes `mod_walk(t)` identical to `check_mod`.
    A warm evaluator can reuse this key in a diamond. Eviction causes replay.
@@ -243,9 +243,10 @@ that the right child is a natural. It checks the actual application in
 each branch. Each delayed child call has a local function signature. To
 force `ir` the caller must give a child in the domain and evidence that
 it equals `r`. This is why a proof cannot ask for the result on an
-unrelated tree. Unused children stay unevaluated. The checker and search
-both reject a case split when the parent carries an opacity marker, including
-an abstract argument, a universe or a function.
+unrelated tree. Unused children stay unevaluated. `TreeRecOp.Check` requires
+`Ops.triage_domain`, ensuring the domain predicate performs a `triage` on its
+fresh argument and rejecting uninspectable domains such as `Any`, a universe,
+a function or an abstract binder.
 
 `WRecOp.Check` turns the entire step into one dependent function goal.
 First introduce the shape, then the child function, then a function from

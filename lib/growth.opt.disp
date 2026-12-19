@@ -4,8 +4,8 @@ open use "growth.disp"
 
 let LN := List(Nat)
 let raw_list := use raw "list.disp"
-let app_spec := (raw_list.append : LN -> LN -> LN)
-let len_spec := (raw_list.length : LN -> Nat)
+let app_spec : LN -> LN -> LN := raw_list.append
+let len_spec : LN -> Nat := raw_list.length
 
 // 1. `sizes_upto`: O(k) single-triage descending accumulator vs O(k^2) `append([k])` spec
 let rec sizes_acc : Nat -> LN -> LN := {k, acc} =>

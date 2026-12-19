@@ -118,15 +118,17 @@ test Score.le(L_meta_steps({L} => 1), L_meta_steps(O_search)) = true
 test L_meta_steps({L} => 0) = Score.inf
 
 // ---- 6. Kernel-checked laws
-let nat_le_c := as(Nat -> Nat -> Bool, nat_le)
+// Standalone tests must replay the ordering function and each lemma they use.
+let order := ("nat_le", Nat -> Nat -> Bool, nat_le)
 let rec pf_nat_le_refl := {n} => if (is_zero(n)) { t } else { pf_nat_le_refl(nat_pred(n)) }
-let T_nat_le_refl := {n : Nat} -> Eq(nat_le_c(n, n), true)
-test accepts(T_nat_le_refl, pf_nat_le_refl) = true
+let T_nat_le_refl := {n : Nat} -> Eq(nat_le(n, n), true)
+let refl := ("nat_le_refl", T_nat_le_refl, pf_nat_le_refl)
+test check_all(CHECK_DEPTH, CHECK_FUEL, [order, refl]) = true
 
 let pf_score_le_refl := {s} =>
-	if (s.fst == "Some") { as(T_nat_le_refl, pf_nat_le_refl)(s.snd) } else { t }
+	if (s.fst == "Some") { pf_nat_le_refl(s.snd) } else { t }
 let T_score_le_refl := {s : Score} -> Eq(Score.le(s, s), true)
-test accepts(T_score_le_refl, pf_score_le_refl) = true
+test check_all(CHECK_DEPTH, CHECK_FUEL, [order, refl, ("score_le_refl", T_score_le_refl, pf_score_le_refl)]) = true
 
 test accepts({s : Score} -> Eq(Score.le(s, Score.inf), true), {_s} => t) = true
 test accepts({s : Score} -> Eq(Score.add(Score.inf, s), Score.inf), {_s} => t) = true
@@ -136,11 +138,12 @@ test accepts({s : Score} -> Eq(Score.min(s, Score.inf), s), {s} => if (s.fst == 
 let pf_below_under := {L, b, x} => {
 	let s := L(x)
 	if (s.fst == "Some") {
-		let r := as(T_nat_le_refl, pf_nat_le_refl)(s.snd)
+		let r := pf_nat_le_refl(s.snd)
 		if (Score.ge(s, b)) { t } else { r }
 	} else { t }
 }
-test accepts({L : Scorer, b : Score} -> Below(L, Scorer.under(b, L)), pf_below_under) = true
+let T_below_under := {L : Scorer, b : Score} -> Below(L, Scorer.under(b, L))
+test check_all(CHECK_DEPTH, CHECK_FUEL, [order, refl, ("below_under", T_below_under, pf_below_under)]) = true
 
 // Pruning is sound: if lo <= hi and lo >= b, then hi >= b
 let rec pf_nat_le_trans := {a, b, c} =>
@@ -149,13 +152,14 @@ let rec pf_nat_le_trans := {a, b, c} =>
 	else if (is_zero(c)) { t }
 	else { pf_nat_le_trans(nat_pred(a), nat_pred(b), nat_pred(c)) }
 let T_nat_le_trans := {a : Nat} -> {b : Nat} -> {c : Nat} ->
-	Eq(if (nat_le_c(a, b)) { if (nat_le_c(b, c)) { nat_le_c(a, c) } else { true } } else { true }, true)
-test accepts(T_nat_le_trans, pf_nat_le_trans) = true
+	Eq(if (nat_le(a, b)) { if (nat_le(b, c)) { nat_le(a, c) } else { true } } else { true }, true)
+let trans := ("nat_le_trans", T_nat_le_trans, pf_nat_le_trans)
+test check_all(CHECK_DEPTH, CHECK_FUEL, [order, trans]) = true
 
 let pf_prune_sound := {lo, hi, b} =>
 	if (lo.fst == "Some") {
 		if (hi.fst == "Some") {
-			if (b.fst == "Some") { as(T_nat_le_trans, pf_nat_le_trans)(b.snd, lo.snd, hi.snd) }
+			if (b.fst == "Some") { pf_nat_le_trans(b.snd, lo.snd, hi.snd) }
 			else { t }
 		}
 		else { t }
@@ -163,7 +167,7 @@ let pf_prune_sound := {lo, hi, b} =>
 	else { t }
 let T_prune_sound := {lo : Score} -> {hi : Score} -> {b : Score} ->
 	Eq(if (Score.le(lo, hi)) { if (Score.ge(lo, b)) { Score.ge(hi, b) } else { true } } else { true }, true)
-test accepts(T_prune_sound, pf_prune_sound) = true
+test check_all(CHECK_DEPTH, CHECK_FUEL, [order, trans, ("prune_sound", T_prune_sound, pf_prune_sound)]) = true
 
 // ---- 7. Polymorphic `ScorerOf(T)` and `size_of`
 test size_of(0) = 1

@@ -14,7 +14,9 @@ raw open use raw "share.disp"
 raw let first := Term.var(0)
 raw let second := Term.var(1)
 raw let single := Pi(Tree, {_} => Tree)
-raw let param := Pi(Tree, {_} => Pi(single, {_} => Tree))
+// The producer is called only with this certified projection. Keep that
+// equality in the recursive hypothesis too.
+raw let param := {f} => Pi(Tree, {_} => Pi({v} => v == f, {_} => Tree))
 raw let value := {e} => cir_core_to_tree(cir_lam("$0", Reify.expr([], e)))
 raw let rec fields := {n} =>
 	if (is_zero(n)) { [first] }
@@ -149,9 +151,9 @@ raw impl Compose {
 		let env := map(aux, {d} => bind(d.fst, d.snd))
 		let op := Reify.function(env, post, 1, Term.body(raw_nth(fs, post)))
 		let mapped := if (closed) { Reify.function([pair("transform", cir_var("$1"))], src, 2, body) } else { t }
-		let original := if (closed) { pair(param, mapped.snd) } else { Reify.function([], src, 1, body) }
-		let worker := Reify.function(env, w, 1, next)
 		let mapper := pair(single, args.tail.head.snd)
+		let original := if (closed) { pair(param(mapper.snd), mapped.snd) } else { Reify.function([], src, 1, body) }
+		let worker := Reify.function(env, w, 1, next)
 		let actual := if (closed) { [first, Term.call("map", [])] } else { [first] }
 		let defs := [bind(post, op), bind(src, original), bind(w, worker), Reify.bind("map", mapper.snd), Reify.bind("seq", seq), ...env]
 		let goal := pair(Term.call(post, [Term.call(src, actual)]), Term.call(w, [first]))

@@ -60,8 +60,7 @@ cert_lru_put_peek : T_lru_put_peek := {_cap, _k, _v} => qed
 // ---- 6. Merkle tree invariant: built trees satisfy structural hash check for all seeds
 let T_merkle_node_ok := {a : Nat, b : Nat} ->
 	Eq(Merkle.check(Merkle.Node(Merkle.mix(a, b), Merkle.Leaf(a), Merkle.Leaf(b))), true)
-let rec pf_merkle_node_ok := {a, b} => if (is_zero(a)) { qed } else { pf_merkle_node_ok(nat_pred(a), b) }
-let merkle_node_ok : T_merkle_node_ok := pf_merkle_node_ok
+let merkle_node_ok : T_merkle_node_ok := {_a, _b} => qed
 let T_merkle_depth1_check := {seed : Nat} -> Eq(Merkle.check(Merkle.build(1, seed)), true)
 /// Task 6: depth-1 Merkle tree satisfies `Merkle.check` for every `seed : Nat`.
 cert_merkle_depth1_check : T_merkle_depth1_check :=

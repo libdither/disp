@@ -1,10 +1,13 @@
 // Unified small-step tree-calculus machine (`Machine`, `MFrame`).
 // `use raw "machine.disp"` loads the bootstrap machine (zero kernel dependency);
-// `use "machine.disp"` checks the exact same definitions against `MFrame` / `Machine`
-// (inline `(e : T)` cuts erase under `use raw` and compile to `as(T, e)` when checked).
+// `use "machine.disp"` checks the exact same definitions against `MFrame` / `Machine`.
+// Inline annotations erase in both modes. Checked loads also collect closed proof hints.
 // lint-allow-file(no-tree-type)
 open use "surface.disp"
 open use "option.disp"
+
+// Delivery splits the stack, the frame payload, and both possible constant functions.
+let elab_settings := cons(pair("seed_depth", 7), elab_settings)
 
 raw open use raw "prelude.disp"
 raw open use raw "list.disp"
@@ -51,7 +54,7 @@ raw impl Machine {
 	held : Tree -> Tree -> List(MFrame) -> Machine := {f, x, stack} => Machine.Held(pair(f, x), stack)
 	start : Tree -> Tree -> Machine := {f, x} => Machine.run(f, x, [])
 	is_finished : Machine -> Bool := Machine.is_done
-	unwrap_result : Machine -> Tree := pair_snd
+	unwrap_result : Pair(The(Tree, "Done"), Tree) -> Tree := pair_snd
 	fn : RunMachine -> Tree := {m} => { let (_tag, state) := m; let (app, _stack) := state; app.fst }
 	arg : RunMachine -> Tree := {m} => { let (_tag, state) := m; let (app, _stack) := state; app.snd }
 	stack : RunMachine -> List(MFrame) := {m} => { let (_tag, state) := m; state.snd }
@@ -73,7 +76,7 @@ raw impl Machine {
 			}
 		}
 
-	deliver : Tree -> List(MFrame) -> Machine := {v, stack} => deliver_go(stack, v)
+	deliver : Tree -> List(MFrame) -> Machine := {v, stack} => (deliver_go : List(MFrame) -> Tree -> Machine)(stack, v)
 
 	rec settle_by :: (Tree -> Tree -> Bool) -> Machine -> Machine := {held_fn, m} =>
 		match m {
@@ -123,7 +126,7 @@ raw impl Machine {
 			}
 		}
 
-	deliver_settled : Tree -> List(MFrame) -> Machine := {v, stack} => deliver_settled_go(stack, v)
+	deliver_settled : Tree -> List(MFrame) -> Machine := {v, stack} => (deliver_settled_go : List(MFrame) -> Tree -> Machine)(stack, v)
 
 	settle :: Machine -> Machine := {m} =>
 		if (m.fst == "Run") {

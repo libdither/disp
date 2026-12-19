@@ -1,14 +1,15 @@
 {
   "H_SUPER": {
-    "handler": "h_super",
+    "handler": "dispatch_tier",
     "rankLabel": "SUPER-UNIVERSE",
     "strength": "MLS (> Γ₀)",
+    "strengthScope": "Throughout this table, strength names a reference theory from the cited literature. ExtSpec.lean and ExtSpec.v specify strict separation of accepted judgments and soundness, unconditional or relative to the listed model records. Equivalence in consistency strength remains open.",
     "tier": "unconditional",
     "citation": "Palmgren 1998, On Universes in Type Theory",
     "summary": "Predicative super-universe closed under dependent Pi/Sigma/W, SubUniv(A, B), and polymorphism over SuperUniv."
   },
   "H_MAHLO": {
-    "handler": "h_mahlo",
+    "handler": "dispatch_tier",
     "rankLabel": "PREDICATIVE MAHLO",
     "strength": "KPM",
     "tier": "unconditional",
@@ -16,23 +17,23 @@
     "summary": "Predicative Mahlo universe reflecting universe operators F : Mahlo → Mahlo with fuel-bounded SubMahlo(F)."
   },
   "H_PI3": {
-    "handler": "h_pi3",
+    "handler": "dispatch_tier",
     "rankLabel": "Π₃-REFLECTING",
     "strength": "KP + Π₃-Ref",
     "tier": "unconditional",
     "citation": "Rathjen 1994/2005, Proof Theory of Reflection & Weakly Compact Universes",
-    "summary": "Constructive Π₃-reflecting predicative universe strictly above KPM."
+    "summary": "Constructive Π₃-reflecting predicative universe with a separating judgment over the Mahlo tier."
   },
   "H_IMPRED": {
-    "handler": "h_impred",
+    "handler": "dispatch_tier",
     "rankLabel": "IMPREDICATIVE PROP",
     "strength": "Z₂ / System Fω",
     "tier": "unconditional",
     "citation": "Girard 1972; Coquand-Huet 1988, Calculus of Constructions",
-    "summary": "Impredicative IProp with real dependent Pi formation and polymorphism over IProp; verified unconditionally in Lean/Rocq Prop."
+    "summary": "Unconditional closure of IPropSem under dependent Pi. For a domain of IProp, the pi rule checks the family on SmallType codes. It does not quantify over all IPropSem codes."
   },
   "H_CLASSICAL": {
-    "handler": "h_classical",
+    "handler": "dispatch_tier",
     "rankLabel": "CLASSICAL ω-UNIV",
     "strength": "ZFC + {Iₙ}ₙ<ω",
     "tier": "relative",
@@ -40,10 +41,10 @@
     "axiomLabel": "κ_ω (inaccessible above ω inaccessibles)",
     "modelInterface": "OmegaInaccModel",
     "citation": "Werner 1997; Carneiro 2019, The Type Theory of Lean",
-    "summary": "Erased classical DNE + ω set-universes; matches Lean 4 / Rocq 9 + Classical Gödel ceiling."
+    "summary": "Relative soundness assumes an OmegaInaccModel supplying excluded middle, set-universe closure, cumulativity and non-self-membership. The proofs do not construct this model or establish an exact consistency strength."
   },
   "H_TG": {
-    "handler": "h_tg",
+    "handler": "dispatch_tier",
     "rankLabel": "TARSKI-GROTHENDIECK",
     "strength": "ZFC + Unbounded Inaccessibles (TG)",
     "tier": "relative",
@@ -51,10 +52,10 @@
     "axiomLabel": "TG (unbounded inaccessible cardinals)",
     "modelInterface": "TGModel",
     "citation": "Tarski 1938; Grothendieck SGA 4; Petrowitsch 2026 (arXiv:2612.10708)",
-    "summary": "Grothendieck universe operator GrothUniv(X) yielding arbitrarily long inaccessible towers."
+    "summary": "Relative soundness assumes a TGModel supplying the Grothendieck universe operator GrothUniv(X) and its closure laws."
   },
   "H_LC_MAHLO": {
-    "handler": "h_lc_mahlo",
+    "handler": "dispatch_tier",
     "rankLabel": "CLASSICAL MAHLO",
     "strength": "ZFC + Mahlo",
     "tier": "relative",
@@ -65,7 +66,7 @@
     "summary": "Classical Mahlo universe closed under GrothUniv(X) for every member X."
   },
   "H_MEAS": {
-    "handler": "h_meas",
+    "handler": "dispatch_tier",
     "rankLabel": "MEASURABLE",
     "strength": "ZFC + Measurable",
     "tier": "relative",
@@ -76,7 +77,7 @@
     "summary": "Measurable universe above BigMahlo closed under GrothUniv(X)."
   },
   "H_WOODIN": {
-    "handler": "h_woodin",
+    "handler": "dispatch_tier",
     "rankLabel": "WOODIN",
     "strength": "ZFC + Woodin",
     "tier": "relative",
@@ -87,7 +88,7 @@
     "summary": "Woodin universe above MeasUniv closed under GrothUniv(X)."
   },
   "H_VOPENKA": {
-    "handler": "h_vopenka",
+    "handler": "dispatch_tier",
     "rankLabel": "VOPĚNKA'S PRINCIPLE",
     "strength": "ZFC + VP",
     "tier": "relative",

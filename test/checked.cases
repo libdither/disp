@@ -232,7 +232,7 @@ combine3 : {m : Monoid} -> Monoid.T(m) -> Monoid.T(m) -> Monoid.T(m) -> Monoid.T
 
 export Record.new("SizedList") {
   len : Nat
-  items : List(Tree)
+  items : List(Any)
   ok : Eq(length(items), len)
   tag : Bool
 }
@@ -267,7 +267,7 @@ to_tag : Eq(TaggedOpt.TSome(3), pair(2, 3)) := t
 /// reject bad_sl
 open use "lib/surface.disp"
 open use "lib/list.disp"
-export Record.new("SizedList") { len : Nat, items : List(Tree), ok : Eq(length(items), len) }
+export Record.new("SizedList") { len : Nat, items : List(Any), ok : Eq(length(items), len) }
 bad_sl : SizedList := SizedList.new{ len := 3, items := [1, 2], ok := t }
 
 /// reject bad_pb
@@ -389,7 +389,7 @@ bad_fn_list : List(Nat -> Nat) := [0, false]
 
 /// reject bad_ty_list
 open use "lib/surface.disp"
-bad_ty_list : List(Type_0) := [0, false]
+bad_ty_list : List(Type_0) := [0, Type_0]
 
 /// accept
 open use "lib/surface.disp"
@@ -423,6 +423,9 @@ DiagNat := Refine(Pair(Nat, Nat), {p} => p.fst == p.snd)
 ok_diag : DiagNat := pair(2, 2)
 ok_pairs : List(Pair(Nat, Bool)) := [pair(1, true), pair(2, false)]
 ok_eqs : List(Eq(1, 1)) := [t, t]
+// Both callable trees return ordinary values on every input.
+ok_ty_list : List(Type_0) := [0, false]
+ok_pair_fn : List(Pair(Nat, Nat -> Nat)) := [pair(1, {n} => n)]
 
 /// reject bad_diag
 open use "lib/surface.disp"
@@ -431,28 +434,31 @@ bad_diag : DiagNat := pair(1, 2)
 
 /// reject bad_pair_fn
 open use "lib/surface.disp"
-bad_pair_fn : List(Pair(Nat, Nat -> Nat)) := [pair(1, {n} => n)]
+bad_pair_fn : List(Pair(Nat, Nat -> Nat)) := [pair(1, {_} => false)]
 
 /// accept
 open use "lib/surface.disp"
-// WList holds functions (Type_0) and types (Type_1), and supports W-structural recursion
+let elab_settings := cons(pair("seed_row", ROW_ELIM), elab_settings)
+// WList holds functions (Type_0) and types (Type_1). The eliminator supplies recursive results.
 wlist_fn_ty : Type_0 := WList(Nat -> Nat)
 wlist_ty_ty : Type_1 := WList(Type_0)
 wlist_poly : {A : Type_0} -> Type_0 := {A} => WList(A)
 fn_list : WList(Nat -> Nat) := wcons({n} => succ(n), wcons({n} => n, wnil))
 ty_list : WList(Type_0) := wcons(Nat, wcons(Nat -> Nat, wnil))
-rec wlen_fn : {xs : WList(Nat -> Nat)} -> Nat :=>
-  if (xs.fst.fst) { succ(wlen_fn(xs.snd(t))) } else { 0 }
+wlen_fn : WList(Nat -> Nat) -> Nat :=
+  w_rec({shape, _children, ih} => if (shape.fst) { succ(ih(t)) } else { 0 })
+test wlen_fn(fn_list) = 2
 
 // Infinitely-branching Free algebraic effect tree (Ask : Unit -> Nat) + checked total handler
 AskFree := Free(Unit, {_op} => Nat, Nat)
 ask_prog : AskFree := eff_op(t, {n} => eff_pure(succ(n)))
-rec handle_ask : {p : AskFree} -> Nat :=>
-  if (p.fst.fst) { handle_ask(p.snd(3)) } else { p.fst.snd }
+handle_ask : AskFree -> Nat :=
+  w_rec({shape, _children, ih} => if (shape.fst) { ih(3) } else { shape.snd })
+test handle_ask(ask_prog) = 4
 
-// Coinductive W-type is uninhabited: W(Unit, {_} => Unit) -> Empty
+// No well-founded tree has a child at every node.
 WInf := W(Unit, {_} => Unit)
-rec winf_empty : {x : WInf} -> Empty :=> winf_empty(x.snd(t))
+winf_empty : WInf -> Empty := w_rec({_shape, _children, ih} => ih(t))
 
 /// reject bad_w (expected sup(a, f) pair for W
 open use "lib/surface.disp"
@@ -755,14 +761,15 @@ open use "core/sym_machine.disp" {}
 
 /// accept
 open use raw "lib/surface.disp"
-let base_k := use raw "lib/typeset.disp" { ROW := ROW_BASE }
-open use "core/sym_machine.disp" { K := base_k }
+// The symbolic machine compares recursive Tree values, which needs induction.
+let ind_k := use raw "lib/typeset.disp" { ROW := ROW_IND }
+open use "core/sym_machine.disp" { K := ind_k }
 
 /// accept
 open use raw "lib/surface.disp"
-let base_k := use raw "lib/typeset.disp" { ROW := ROW_BASE }
+let ind_k := use raw "lib/typeset.disp" { ROW := ROW_IND }
 let stores := use "core/store_flat.disp"
-open use "core/sym_machine.disp" { K := base_k, Store := stores.FlatStore }
+open use "core/sym_machine.disp" { K := ind_k, Store := stores.FlatStore }
 
 /// accept
 open use "lib/surface.disp"
@@ -885,3 +892,439 @@ export Enum.new("InfTree", Enum.fix({Self} => <
   Branch : [Nat -> Self]
 >))
 bad_branch : InfTree := InfTree.Branch({_n} => InfTree.Leaf)
+
+/// reject bad_type_ascription
+open use "lib/surface.disp"
+bad_type_ascription : (Unit : Empty) := t
+
+/// reject bad_proof_ascription
+open use "lib/surface.disp"
+open use raw "lib/theories/tactics.disp"
+bad_proof_ascription : Unit := t by (p_check(128) : Empty)
+
+/// accept
+open use "lib/surface.disp"
+open use raw "lib/theories/tactics.disp"
+good_ascriptions : (Unit : Type_0) := (t : Unit) by (p_check(128) : Tree)
+
+/// reject kernel verification failed: export
+open use "lib/surface.disp"
+export { wrong := as(Empty, t) }
+
+/// accept
+open use "lib/surface.disp"
+export { right := as(Unit, t) }
+
+/// reject kernel verification failed: v
+open use "lib/surface.disp"
+M : ModSig([pair("x", Unit)]) := use "fills_dep.disp" { v := as(Empty, t) }
+
+/// accept
+open use "lib/surface.disp"
+M : ModSig([pair("x", Unit)]) := use "fills_dep.disp" { v := as(Unit, t) }
+test M.x = t
+
+/// reject kernel verification failed: v
+open use "lib/surface.disp"
+open use "fills_dep.disp" { v := as(Empty, t) }
+
+/// accept
+open use "lib/surface.disp"
+open use "fills_dep.disp" { v := as(Unit, t) }
+test x = t
+
+/// reject kernel verification failed: export
+open use "lib/surface.disp"
+export { f := {x : as(Empty, Unit)} => x }
+
+/// reject kernel verification failed: f
+open use "lib/surface.disp"
+f : Unit -> Unit := {x} => { let y : as(Empty, Unit) := x; y }
+
+/// reject kernel verification failed: test
+open use "lib/surface.disp"
+test as(Empty, t) = t
+
+/// reject kernel verification failed: test
+open use "lib/surface.disp"
+test t = (t : Empty)
+
+/// reject kernel verification failed: value
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+guard(as(Empty, path_guard(Bool))) value : Bool := true
+
+/// accept
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+guard(as(Any, path_guard(Bool))) value : Bool := true
+export { id := {x : as(Type_0, Unit)} => x }
+f : Unit -> Unit := {x} => { let y : (Unit : Type_0) := x; y }
+test as(Unit, f(t)) = (t : Unit)
+
+/// reject kernel verification failed: test
+open use "lib/surface.disp"
+test ({x : Unit} => { let y : (Unit : Empty) := x; y })(t) = t
+
+/// reject kernel verification failed: bundle
+open use "lib/surface.disp"
+export Record.new("BadDefault") { item : Unit := as(Empty, t) }
+
+/// reject kernel verification failed: peek
+open use "lib/surface.disp"
+peek : {X : Type_0} -> Fn(fix({_self, x} => X(x)), Bool) := {_, x} => is_leaf(x)
+
+/// reject kernel verification failed: peek
+open use "lib/surface.disp"
+open use raw "core/eff.disp"
+peek : {X : Type_0} -> Fn({x} => and_then(true, {_} => fix({_self, y} => X(y))(x)), Bool) := {_, x} => is_leaf(x)
+
+/// reject kernel verification failed: peek
+open use "lib/surface.disp"
+peek : {X : Type_0} -> Fn(Sigma(Bool, {b} => if (b) { X } else { Unit }), Bool) := {_, p} => is_leaf(p.snd)
+
+/// reject kernel verification failed: peek_after
+open use "lib/surface.disp"
+peek_after : {X : Type_0} -> Fn(Sigma(Bool, {b} => if (b) { X } else { Unit }), Bool) :=
+	{_, p} => if (p.fst) { is_leaf(p.snd) } else { true }
+
+/// reject kernel verification failed: peek_prefixed
+open use "lib/surface.disp"
+open use raw "core/eff.disp"
+peek_prefixed : Fn({p} => and_then(true, {_} => Pair(Unit, Type_0)(p)), Bool) := {p} => is_leaf(p.snd)
+
+/// reject kernel verification failed: peek
+open use "lib/surface.disp"
+let WNat := W(Bool, {b} => if (b) { Unit } else { Empty })
+peek : WNat -> Bool := {w} => is_leaf(w.snd)
+
+/// accept
+open use "lib/surface.disp"
+good_after : {X : Type_0} -> Fn(Sigma(Bool, {b} => if (b) { X } else { Nat }), Bool) :=
+	{_, p} => if (p.fst) { true } else { is_zero(p.snd) }
+empty_list : {X : Type_0} -> List(X) -> Bool := {_, xs} => is_leaf(xs)
+zero : Nat -> Bool := {x} => is_leaf(x)
+
+/// accept
+open use "lib/surface.disp"
+let rec spin := {x} => spin(x)
+let T : Type_0 := Sigma(Empty, spin)
+test is_fork(Path(T, pair(t, t), pair(t, t))) = true
+
+/// reject duplicate exported field
+open use "lib/surface.disp"
+open use raw "lib/theories/tactics.disp"
+x : Unit := t
+x : Unit := t by p_check(128)
+
+/// reject duplicate exported field
+open use "lib/surface.disp"
+open use raw "lib/theories/tactics.disp"
+x : Unit := t by p_check(128)
+x : Unit := t
+
+/// reject duplicate exported field
+open use "lib/surface.disp"
+open use raw "lib/theories/tactics.disp"
+x : Unit := t by p_check(128)
+x : Unit := t by p_check(128)
+
+/// reject duplicate exported field
+open use "lib/surface.disp"
+open use raw "lib/theories/tactics.disp"
+x : Unit := t
+x : Unit := t
+
+/// accept
+open use "lib/surface.disp"
+open use raw "lib/theories/tactics.disp"
+x : Unit := t by p_check(128)
+x : Nat := t
+
+/// reject unknown named argument y
+open use "lib/surface.disp"
+export Record.new("R") { x : Unit }
+answer : R := R.new { x := t, y := t }
+
+/// reject unknown named argument y
+open use "lib/surface.disp"
+export Record.new("R") { x : Unit }
+answer : R := R.new { x := t, y := as(Empty, t) }
+
+/// reject duplicate named argument x
+open use "lib/surface.disp"
+export Record.new("R") { x : Unit }
+answer : R := R.new { x := t, x := t }
+
+/// reject duplicate named argument x
+open use "lib/surface.disp"
+export Record.new("R") { x : Unit }
+answer : R := R.new { x := t, x := as(Empty, t) }
+
+/// accept
+open use "lib/surface.disp"
+x : Nat := t
+other := { let x : Unit := t; x }
+x : Unit := t
+
+/// reject duplicate exported field
+open use "lib/surface.disp"
+x : Nat := t
+other := { let x : Unit := t; x }
+x : Nat := t
+
+/// reject kernel verification failed: probe
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_BASE), elab_settings)
+let U := W(Type_0, {_} => Empty)
+probe : Pi(U, {w} => Fn({z} => w == z, Bool)) := {_, z} => is_leaf(z.fst)
+
+/// reject kernel verification failed: probe
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_FULL), elab_settings)
+let U := W(Type_0, {_} => Empty)
+probe : Pi(U, {w} => Fn({z} => w == z, Bool)) := {_, z} => is_leaf(z.snd)
+
+/// reject kernel verification failed: probe
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_FULL), elab_settings)
+let U := W(Type_0, {_} => Empty)
+probe : Fn(Sigma(U, {w} => {z} => w == z), Bool) := {p} => is_leaf(p.fst.fst)
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_FULL), elab_settings)
+let U := W(Bool, {_} => Empty)
+probe : Pi(U, {w} => Fn({z} => w == z, Bool)) := {_, z} => is_leaf(z.fst)
+
+/// reject kernel verification failed: expose
+open use "lib/surface.disp"
+expose : Type_0 -> Tree := {X} => X
+
+/// reject kernel verification failed: inspect
+open use "lib/surface.disp"
+inspect : Any -> Bool := {x} => is_leaf(x)
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+obs : (Type_0 -> Pair(Any, Unit)) -> Type_0 -> Bool := {f, X} => is_leaf(f(X).fst)
+
+/// accept
+open use "lib/surface.disp"
+inspect : Tree -> Bool := {x} => is_leaf(x)
+boxed : (Type_0 -> Pair(Tree, Unit)) -> Type_0 -> Bool := {f, X} => is_leaf(f(X).fst)
+refined : (Type_0 -> Refine(Tree, {_} => true)) -> Type_0 -> Bool := {f, X} => is_leaf(f(X))
+test inspect(t) = true
+test inspect(1) = false
+
+/// reject kernel verification failed: inspect
+open use "lib/surface.disp"
+open use raw "pair_observer.disp"
+inspect : {X : Type_0} -> X -> Bool := {_, x} => see(pair(x, t)) by see_pf(1)
+
+/// reject kernel verification failed: inspect
+open use "lib/surface.disp"
+open use raw "pair_observer.disp"
+inspect : W(Type_0, {_} => Empty) -> Bool := {w} => see_label(pair(w, t)) by label_pf
+
+/// accept
+open use "lib/surface.disp"
+open use raw "pair_observer.disp"
+inspect : Tree -> Bool := {x} => see(pair(x, t)) by see_pf(0)
+label : Tree -> Bool := {w} => see_label(pair(w, t)) by label_pf
+test inspect(t) = true
+test label(pair(t, t)) = true
+test label(pair(Nat, t)) = false
+
+/// accept
+open use "lib/surface.disp"
+apply_pair : {X : Type_0, f : Pair(X, Unit) -> Bool, x : X} -> Bool := {_, f, x} => f(pair(x, t))
+test apply_pair(Unit, {p} => is_leaf(p.fst), t) = true
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+let see := {p} => is_leaf(p.fst)
+obs : {X : Type_0} -> Pair(X, Unit) -> Bool := {_, p} => as(Pair(Tree, Unit) -> Bool, see)(p)
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+open use raw "pair_observer.disp"
+obs : {X : Type_0} -> Pair(X, Unit) -> Bool := {_, p} => see(p) by unsplit_pf
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+let see := {p} => is_leaf(p.fst)
+obs : {X : Type_0} -> X -> Bool := {_, x} => as(({p} => Refine(Unit, Unit, p.snd)) -> Bool, see)(pair(x, t))
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+let box := {X} => pair(X, t)
+obs : Type_0 -> Bool := {X} => is_leaf(as(Fn(Type_0, List(Any)), box)(X).fst.fst)
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+let box := {X} => pair(X, t)
+obs : Type_0 -> Bool := {X} => is_leaf(as(Fn(Type_0, List(Tree)), box)(X).fst.fst)
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+let box := {X} => pair(X, t)
+obs : Type_0 -> Bool := {X} => is_leaf(as(Fn(Type_0, Pair(Tree, Unit)), box)(X).fst)
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+open use raw "core/primitives.disp"
+let box := {X} => pair(X, t)
+obs : Type_0 -> Bool := {X} => is_leaf(as(Fn(Type_0, compose(id_comb, Pair(Any, Unit))), box)(X).fst)
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+let box := {X} => pair(X, t)
+obs : Type_0 -> Bool := {X} => is_leaf(as(Fn(Type_0, Refine(Pair(Any, Unit), {_} => true)), box)(X).fst)
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+let box := {X} => pair(X, t)
+obs : Type_0 -> Bool := {X} => is_leaf(as(Fn(Type_0, {p} => is_fork(p)), box)(X).fst)
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+let box := {X} => X
+obs : Type_0 -> Bool := {X} => is_leaf(as(Fn(Type_0, {v} => v == v), box)(X))
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+open use "lib/option.disp"
+obs : Type_0 -> Bool := {X} => is_leaf(as(Fn(Type_0, Option(Any)), Some)(X).snd)
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+open use "lib/option.disp"
+obs : Type_0 -> Bool := {X} => is_leaf(as(Fn(Type_0, Option(Tree)), Some)(X).snd)
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+obs : (Type_0 -> List(Any)) -> Type_0 -> Bool := {f, X} => is_leaf(f(X).fst.fst)
+
+/// accept
+open use "lib/surface.disp"
+open use "lib/option.disp"
+same : {X : Type_0, x : X} -> The(X, x) := {_, x} => x
+box : {X : Type_0} -> X -> Pair(X, Unit) := {_, x} => pair(x, t)
+single : {X : Type_0} -> X -> List(X) := {_, x} => cons(x, nil)
+some : {X : Type_0} -> X -> Option(X) := {_, x} => Some(x)
+concrete : Pair(Tree, Unit) := pair(0, t)
+items : List(Nat) := [0, 1]
+test Option.traverse(items, Some) = Some(items)
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+open use "lib/option.disp"
+obs : (Type_0 -> Option(Any)) -> Type_0 -> Bool := {f, X} => is_leaf(f(X).snd)
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+let see := {p} => is_leaf(p.fst)
+obs : {X : Type_0} -> Pair(X, Unit) -> Bool := {_, p} => as(Tree -> Bool, see)(p)
+
+/// accept
+open use "lib/surface.disp"
+open use "lib/io.disp"
+test IO.run_sandbox(IO.sandbox_state([], [], [], 0), IO.pure(7)).fst = 7
+
+/// reject kernel verification failed: inspect_continuation
+open use "lib/surface.disp"
+open use "lib/search/eff.disp"
+inspect_continuation : Eff(Tree) -> Bool := {m} =>
+	if (m.fst == "Pure") { true } else { is_leaf(m.snd.snd.snd) }
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+let see := {x} => is_leaf(x)
+obs : {X : Type_0} -> X -> Bool := {_, x} => as(({_} => Type_0(Unit)) -> Bool, see)(x)
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+let see := {x} => is_leaf(x)
+obs : {X : Type_0} -> X -> Bool := {_, x} => as(({_} => Fn(Unit, Unit, {v} => v)) -> Bool, see)(x)
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+open use raw "pair_observer.disp"
+obs : {X : Type_0} -> X -> Bool := {_, x} => is_leaf(x) by const_univ_pf
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+open use raw "pair_observer.disp"
+obs : {X : Type_0} -> X -> Bool := {_, x} => is_leaf(x) by const_fn_pf
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+obs : {X : Type_0} -> Pair(X, Unit) -> Bool := {_, p} => p == pair(t, t)
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+obs : {X : Type_0} -> Pair(X, Unit) -> Pair(X, Unit) -> Bool := {_, p, q} => p == q
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+open use raw "pair_observer.disp"
+obs : {X : Type_0} -> Pair(X, Unit) -> Bool := {_, p} => p == pair(t, t) by eq_literal_pf
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+open use raw "pair_observer.disp"
+obs : {X : Type_0} -> Pair(X, Unit) -> Pair(X, Unit) -> Bool := {_, p, q} => p == q by eq_packages_pf
+
+/// accept
+open use "lib/surface.disp"
+open use raw "pair_observer.disp"
+let P := Pair(Nat, Unit)
+compare : P -> P -> Bool := {p, q} => p == q
+both_one : Tree -> Tree -> Bool := {x, y} => x == 1 && y == 1
+compare_again : {a : Tree, b : Tree} -> Eq(if (a == b) { a == a } else { a == a }, true) :=> t
+literal : Type_0 -> P -> Bool := {_, p} => p == pair(t, t) by eq_literal_pf
+packages : Type_0 -> P -> P -> Bool := {_, p, q} => p == q by eq_packages_pf
+via_univ : Type_0 -> Tree -> Bool := {_, x} => is_leaf(x) by const_univ_pf
+via_fn : Type_0 -> Tree -> Bool := {_, x} => is_leaf(x) by const_fn_pf
+test compare(pair(1, t), pair(0, t)) = false
+test compare(pair(1, t), pair(1, t)) = true
+test both_one(1, 1) = true
+test both_one(1, 0) = false
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+open use "lib/option.disp"
+obs : (Type_0 -> Option(List(Any))) -> Type_0 -> Bool := {f, X} => is_leaf(f(X).snd.fst)
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+open use "lib/option.disp"
+obs : (Type_0 -> Option(Pair(Any, Unit))) -> Type_0 -> Bool := {f, X} => is_leaf(f(X).snd.fst)
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+obs : (Type_0 -> ({p} => is_leaf(p.snd))) -> Type_0 -> Bool := {f, X} => is_leaf(f(X).fst)
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+obs : (Type_0 -> Refine(Any, {_} => true)) -> Type_0 -> Bool := {f, X} => is_leaf(f(X))
+
+/// reject kernel verification failed: obs
+open use "lib/surface.disp"
+obs : (Type_0 -> Refine(Pair(Any, Unit), {_} => true)) -> Type_0 -> Bool := {f, X} => is_leaf(f(X).fst)
+
+/// accept
+open use "lib/surface.disp"
+open use "lib/option.disp"
+lists : (Type_0 -> Option(List(Nat))) -> Type_0 -> Bool := {f, X} => is_leaf(f(X).snd.fst)
+pairs : (Type_0 -> Option(Pair(Nat, Unit))) -> Type_0 -> Bool := {f, X} => is_leaf(f(X).snd.fst)
+test Option.traverse([1, 2], Some) = Some([1, 2])
+
+/// accept
+open use "lib/surface.disp"
+number : (Type_0 -> Refine(Nat, {_} => true)) -> Type_0 -> Bool := {f, X} => is_zero(f(X))
+boolean : (Type_0 -> Refine(Bool, {_} => true)) -> Type_0 -> Bool := {f, X} => is_leaf(f(X))
+items : (Type_0 -> Refine(List(Nat), {_} => true)) -> Type_0 -> Bool := {f, X} => is_nil(f(X))
+point : (Type_0 -> Refine(Pair(Nat, Unit), {_} => true)) -> Type_0 -> Bool := {f, X} => is_zero(f(X).fst)
+apply : {X : Type_0} -> (X -> Refine(Bool, {_} => true)) -> X -> Bool := {_, f, x} => is_leaf(f(x))

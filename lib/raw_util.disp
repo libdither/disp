@@ -61,7 +61,7 @@ raw rec raw_nat_sub : {a : Nat, b : Nat} -> Nat :=>
 raw raw_nat_max : {a : Nat, b : Nat} -> Nat :=>
 	if ((nat_le : Nat -> Nat -> Bool)(a, b)) { b } else { a }
 
-raw rec raw_divmod10 : Tree := {n, q} =>
+raw rec raw_divmod10 : Any := {n, q} =>
 	if (10 <= n) { raw_divmod10(n - 10, q + 1) }
 	else { (q, n) }
 
@@ -72,4 +72,4 @@ raw let rec raw_nat_digits_go := {n, acc} =>
 		raw_nat_digits_go(q, [48 + r, ...acc])
 	}
 
-raw raw_nat_to_str : Tree := {n} => raw_nat_digits_go(n, [])
+raw raw_nat_to_str : Any := {n} => raw_nat_digits_go(n, [])
