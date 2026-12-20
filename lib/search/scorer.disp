@@ -103,7 +103,8 @@ impl Scorer {
 		// lint-allow(no-raw-stem-option)
 		let r := g(t(old), base(c))
 		if (r.fst == "Ok") {
-			let (_, bound) := r.snd
+			let (tag, pay) := r.snd
+			let bound := if (tag == "BindCert" || tag == "Both") { pay.fst } else { pay }
 			cost(bound)
 		} else { None }
 	}
