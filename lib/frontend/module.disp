@@ -338,6 +338,24 @@ raw let rec checked_shadow_all := {index, bindings} =>
 raw let replace_fields := {index, bindings, fields} =>
 	checked_merge(fields, checked_shadow_all(index, bindings))
 
+/// Keep only checked facts whose owner name is not yet bound in `bindings`
+/// (preserves prior local checks when an `export` bundle shadows an existing `let`).
+raw let rec keep_new_refs := {refs, bindings} =>
+	if (refs.is_nil) { [] }
+	else {
+		let rest := keep_new_refs(refs.tail, bindings)
+		let nm := if (is_stem(refs.head.fst)) { refs.head.fst.fst } else { refs.head.fst }
+		if (is_stem(st_lookup(bindings, nm))) { rest } else { cons(refs.head, rest) }
+	}
+
+raw let rec keep_new_facts := {facts, bindings} =>
+	if (facts.is_nil) { [] }
+	else {
+		let rest := keep_new_facts(facts.tail, bindings)
+		let kept := keep_new_refs(facts.head.snd, bindings)
+		if (kept.is_nil) { rest } else { cons(pair(facts.head.fst, kept), rest) }
+	}
+
 raw let opened_exports := {fs, bindings, fields} =>
 	if (fs_is_barrel(fs)) { replace_fields(fs_pub_checked(fs), bindings, fields) }
 	else { fs_pub_checked(fs) }
@@ -1052,7 +1070,8 @@ raw let commit_bundle := {fs, pay, rest, publish} => {
 					else { bundle_entries_to_verifs(bval.snd, pending, [], uses) }
 				let tys := bundle_entries_to_types(bval.snd)
 				let guards1 := if (fs_raw_mode(fs)) { fs_guards(fs) } else { adopt_guards(bundle_entries_to_guards(bval.snd, []), checked.snd.snd) }
-				let lexical := if (publish) { fs_checked(fs) } else { replace_fields(fs_checked(fs), kvs, facts) }
+				let lexical := if (publish) { checked_merge(keep_new_facts(facts, fs_bindings(fs)), fs_checked(fs)) }
+					else { replace_fields(fs_checked(fs), kvs, facts) }
 				let published := if (exports) { replace_fields(fs_pub_checked(fs), kvs, facts) } else { fs_pub_checked(fs) }
 				let next := mk_front_state([
 					bindings1, exports1, rec_meta1, guards1, fs_raw_mode(fs), rest, verifs1,

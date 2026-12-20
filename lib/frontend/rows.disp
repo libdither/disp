@@ -29,7 +29,7 @@ raw let rec collect_proof_caps := {node, acc} =>
 		let next := if let Stem(cap) = proof_cap(eff_mod.eff_op_val(node)) { add_cap(acc, cap) } else { acc }
 		collect_proof_caps(eff_mod.eff_op_k(node), next)
 	}
-	else if (eff_mod.is_eff_pure(node)) { acc }
+	else if (node == eff_mod.eff_pure || eff_mod.is_eff_pure(node)) { acc }
 	else if (is_fork(node)) { collect_proof_caps(node.snd, collect_proof_caps(node.fst, acc)) }
 	else { acc }
 
