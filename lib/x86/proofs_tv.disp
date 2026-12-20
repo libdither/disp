@@ -1633,10 +1633,36 @@ cert_x86_tv_soundness_fixes : Any := {go} => {
 		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
 		XPseudo.Ins(XInstr.Ret)
 	])
+	// Positive control: a block-local temp spill (`Store(RSP,8); Load(RSP,8); Jmp(0)`) is not upward-exposed,
+	// so forwarding `Load -> MovReg` and dropping the dead temp `Store` before `Jmp(0)` is accepted.
+	let ps_r3_1_temp_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 8, Reg.RAX)),
+		XPseudo.Ins(XInstr.Load(Reg.RCX, Reg.RSP, 8)),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r3_1_temp_opt := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.Ins(XInstr.MovReg(Reg.RCX, Reg.RAX)),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
 	let ok_r3 :=
 		not(x86_verify_pseudo_opt(ps_r3_1_orig, ps_r3_1_drop)) &&
 		not(x86_verify_pseudo_opt_with(false, ps_r3_1_cr_orig, ps_r3_1_cr_drop)) &&
-		x86_verify_pseudo_opt(ps_r3_1_nocall_orig, ps_r3_1_nocall_drop)
+		x86_verify_pseudo_opt(ps_r3_1_nocall_orig, ps_r3_1_nocall_drop) &&
+		x86_verify_pseudo_opt(ps_r3_1_temp_orig, ps_r3_1_temp_opt)
 	if (ok_ext && ok_lea && ok_flags && ok_std && ok_ov && ok_c1 && ok_c2 && ok_c3 && ok_c4 && ok_c5 && ok_m12 && ok_r1 && ok_r2 && ok_r3) {
 		YES
 	} else { false }
