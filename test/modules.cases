@@ -729,3 +729,30 @@ open use "lib/surface.disp"
 let B := use "row_siblings.disp"
 let elab_settings := cons(pair("seed_row", ROW_BASE), elab_settings)
 answer : Any := B.z
+
+/// reject kernel verification failed: answer
+open use "lib/surface.disp"
+let M := use "row_intensional_mid.disp"
+let elab_settings := cons(pair("seed_row", ROW_FULL), elab_settings)
+answer : Any -> Bool := {x} => M.forward(x)
+
+/// accept
+open use "lib/surface.disp"
+let M := use "row_intensional_mid.disp"
+let elab_settings := cons(pair("seed_row", ROW_INTENSIONAL), elab_settings)
+answer : Any -> Bool := {x} => M.forward(x)
+test answer(t) = true
+test answer(1) = false
+
+/// reject kernel verification failed: answer
+open use "lib/surface.disp"
+let R := use "row_recursive.disp"
+let elab_settings := cons(pair("seed_row", ROW_DATA), elab_settings)
+answer : Nat -> Nat := {n} => R.copy(n)
+
+/// accept
+open use "lib/surface.disp"
+let R := use "row_recursive.disp"
+let elab_settings := cons(pair("seed_row", ROW_FULL), elab_settings)
+answer : Nat -> Nat := {n} => R.copy(n)
+test answer(3) = 3

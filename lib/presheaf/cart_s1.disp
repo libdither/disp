@@ -1,0 +1,272 @@
+// ============================================================================
+// Strictly Lawful Finite-Potential Cubical Circle `CartS1` (`lib/presheaf/cart_s1.disp`)
+// lint-allow-file(no-deep-pair-chain)
+// Verified directly by `core/kernel.disp` (zero axioms, zero funext).
+// ============================================================================
+// Represents `n`-cubes of `B Z` over `CartCube` as finite rooted binary-tree
+// corner potentials `Pot(n)` over canonical `IntC` (origin `0^n` implicitly `Zero`),
+// proving strict `PSh.IsLawful` under kernel `Eq` (eliminating the unconstrained
+// `S1.Higher` presheaf-composition counterexample); 2-box Kan operations
+// (`CartS1Kan.kan_ops`) are wired via `KanCore` in `lib/presheaf/cart_s1_kan.disp`.
+open use "../surface.disp"
+open use "../base.disp"
+open use "../presheaf.disp"
+open use "../int_c.disp"
+open use "./cart_cube.disp"
+
+raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }
+
+impl CartS1 {
+	/// Full binary tree of depth `n` holding `2^n` `IntC` values
+	rec FullTree : Nat -> Type_0 := {n} =>
+		if (is_zero(n)) { IntC } else { Pair(CartS1.FullTree(nat_pred(n)), CartS1.FullTree(nat_pred(n))) }
+
+	/// Rooted corner potential tree of depth `n`: `2^n - 1` `IntC` leaves (origin `0^n` is implicitly `IntC.Zero`)
+	rec Pot : Nat -> Type_0 := {n} =>
+		if (is_zero(n)) { Eq(0, 0) } else { Pair(CartS1.Pot(nat_pred(n)), CartS1.FullTree(nat_pred(n))) }
+
+	/// Tabulate a function `Corner(n) -> IntC` into a `FullTree(n)`
+	rec tab_full : {n : Nat} -> ((CartCube.Corner(n) -> IntC) -> CartS1.FullTree(n)) := {n} =>
+		if (is_zero(n)) { {h} => h(unit) }
+		else { {h} =>
+			pair(
+				CartS1.tab_full(nat_pred(n), {c} => h(pair(false, c))),
+				CartS1.tab_full(nat_pred(n), {c} => h(pair(true, c)))
+			)
+		}
+
+	/// Tabulate a zero-origin function `Corner(n) -> IntC` into a rooted `Pot(n)`
+	rec tab_pot : {n : Nat} -> ((CartCube.Corner(n) -> IntC) -> CartS1.Pot(n)) := {n} =>
+		if (is_zero(n)) { {_h} => qed }
+		else { {h} =>
+			pair(
+				CartS1.tab_pot(nat_pred(n), {c} => h(pair(false, c))),
+				CartS1.tab_full(nat_pred(n), {c} => h(pair(true, c)))
+			)
+		}
+
+	/// Look up corner `c : Corner(n)` in a `FullTree(n)`
+	rec lookup_full : {n : Nat} -> (CartS1.FullTree(n) -> CartCube.Corner(n) -> IntC) := {n} =>
+		if (is_zero(n)) { {tr, _c} => tr }
+		else { {tr, c} =>
+			if (c.fst) { CartS1.lookup_full(nat_pred(n), tr.snd, c.snd) }
+			else { CartS1.lookup_full(nat_pred(n), tr.fst, c.snd) }
+		}
+
+	/// Look up corner `c : Corner(n)` in a rooted `Pot(n)` (origin `0^n` always yields `IntC.Zero`)
+	rec lookup_pot : {n : Nat} -> (CartS1.Pot(n) -> CartCube.Corner(n) -> IntC) := {n} =>
+		if (is_zero(n)) { {_p, _c} => IntC.Zero }
+		else { {p, c} =>
+			if (c.fst) { CartS1.lookup_full(nat_pred(n), p.snd, c.snd) }
+			else { CartS1.lookup_pot(nat_pred(n), p.fst, c.snd) }
+		}
+
+	/// Origin corner `zero_corner(n)` always evaluates to `IntC.Zero` in any `Pot(n)`
+	rec lookup_pot_zero : {n : Nat} -> ({p : CartS1.Pot(n)} ->
+		Eq(CartS1.lookup_pot(n, p, CartCube.zero_corner(n)), IntC.Zero)) := {n} =>
+		if (is_zero(n)) { {_p} => qed }
+		else { {p} => CartS1.lookup_pot_zero(nat_pred(n), p.fst) }
+
+	/// Unconditional lookup-after-tabulation for `FullTree(n)` on finite `Corner(n)`
+	rec lookup_tab_full : {n : Nat} -> ({h : CartCube.Corner(n) -> IntC, c : CartCube.Corner(n)} ->
+		Eq(CartS1.lookup_full(n, CartS1.tab_full(n, h), c), h(c))) := {n} =>
+		if (is_zero(n)) { {_h, c} => triage(qed, {_x} => qed, {_l, _r} => qed, c) }
+		else { {h, c} => {
+			let (b, c2) := c
+			if (b) { CartS1.lookup_tab_full(nat_pred(n), {d} => h(pair(true, d)), c2) }
+			else { CartS1.lookup_tab_full(nat_pred(n), {d} => h(pair(false, d)), c2) }
+		} }
+
+	/// Lookup-after-tabulation for rooted `Pot(n)` given only `h(zero_corner(n)) == IntC.Zero`
+	rec lookup_tab_pot : {n : Nat} -> ({h : CartCube.Corner(n) -> IntC} ->
+		Eq(h(CartCube.zero_corner(n)), IntC.Zero) ->
+		{c : CartCube.Corner(n)} ->
+		Eq(CartS1.lookup_pot(n, CartS1.tab_pot(n, h), c), h(c))) := {n} =>
+		if (is_zero(n)) { {_h, h0, c} => triage(seq(h0, qed), {_x} => qed, {_l, _r} => qed, c) }
+		else { {h, h0, c} => {
+			let (b, c2) := c
+			if (b) { CartS1.lookup_tab_full(nat_pred(n), {d} => h(pair(true, d)), c2) }
+			else { CartS1.lookup_tab_pot(nat_pred(n), {d} => h(pair(false, d)), h0, c2) }
+		} }
+
+	/// Pointwise extensionality for `tab_full`
+	rec tab_full_ext : {n : Nat} -> ({h1 : CartCube.Corner(n) -> IntC, h2 : CartCube.Corner(n) -> IntC} ->
+		({c : CartCube.Corner(n)} -> Eq(h1(c), h2(c))) ->
+		Eq(CartS1.tab_full(n, h1), CartS1.tab_full(n, h2))) := {n} =>
+		if (is_zero(n)) { {_h1, _h2, heq} => heq(unit) }
+		else { {h1, h2, heq} =>
+			seq(CartS1.tab_full_ext(nat_pred(n), {c} => h1(pair(false, c)), {c} => h2(pair(false, c)),
+				{c} => heq(pair(false, c))),
+			seq(CartS1.tab_full_ext(nat_pred(n), {c} => h1(pair(true, c)), {c} => h2(pair(true, c)),
+				{c} => heq(pair(true, c))), qed))
+		}
+
+	/// Pointwise extensionality for `tab_pot`
+	rec tab_pot_ext : {n : Nat} -> ({h1 : CartCube.Corner(n) -> IntC, h2 : CartCube.Corner(n) -> IntC} ->
+		({c : CartCube.Corner(n)} -> Eq(h1(c), h2(c))) ->
+		Eq(CartS1.tab_pot(n, h1), CartS1.tab_pot(n, h2))) := {n} =>
+		if (is_zero(n)) { {_h1, _h2, _heq} => qed }
+		else { {h1, h2, heq} =>
+			seq(CartS1.tab_pot_ext(nat_pred(n), {c} => h1(pair(false, c)), {c} => h2(pair(false, c)),
+				{c} => heq(pair(false, c))),
+			seq(CartS1.tab_full_ext(nat_pred(n), {c} => h1(pair(true, c)), {c} => h2(pair(true, c)),
+				{c} => heq(pair(true, c))), qed))
+		}
+
+	/// Re-tabulating `lookup_full` recovers the exact `FullTree(n)`
+	rec tab_lookup_full : {n : Nat} -> ({tr : CartS1.FullTree(n)} ->
+		Eq(CartS1.tab_full(n, {c} => CartS1.lookup_full(n, tr, c)), tr)) := {n} =>
+		if (is_zero(n)) { {_tr} => qed }
+		else { {tr} => {
+			let (l, r) := tr
+			seq(CartS1.tab_lookup_full(nat_pred(n), l),
+			seq(CartS1.tab_lookup_full(nat_pred(n), r),
+			seq(CartS1.tab_full_ext(nat_pred(n),
+				{c} => CartS1.lookup_full(n, pair(l, r), pair(false, c)),
+				{c} => CartS1.lookup_full(nat_pred(n), l, c),
+				{_c} => qed),
+			seq(CartS1.tab_full_ext(nat_pred(n),
+				{c} => CartS1.lookup_full(n, pair(l, r), pair(true, c)),
+				{c} => CartS1.lookup_full(nat_pred(n), r, c),
+				{_c} => qed), qed))))
+		} }
+
+	/// Re-tabulating `lookup_pot` recovers the exact `Pot(n)`
+	rec tab_lookup_pot : {n : Nat} -> ({p : CartS1.Pot(n)} ->
+		Eq(CartS1.tab_pot(n, {c} => CartS1.lookup_pot(n, p, c)), p)) := {n} =>
+		if (is_zero(n)) { {p} => seq(CartCube.eq_t(0, 0, p), qed) }
+		else { {p} => {
+			let (p0, p1) := p
+			seq(CartS1.tab_lookup_pot(nat_pred(n), p0),
+			seq(CartS1.tab_lookup_full(nat_pred(n), p1),
+			seq(CartS1.tab_pot_ext(nat_pred(n),
+				{c} => CartS1.lookup_pot(n, pair(p0, p1), pair(false, c)),
+				{c} => CartS1.lookup_pot(nat_pred(n), p0, c),
+				{_c} => qed),
+			seq(CartS1.tab_full_ext(nat_pred(n),
+				{c} => CartS1.lookup_pot(n, pair(p0, p1), pair(true, c)),
+				{c} => CartS1.lookup_full(nat_pred(n), p1, c),
+				{_c} => qed), qed))))
+		} }
+
+	/// Pull back any `n`-cube `v : Pot(n)` along `f : CartCube.Hom(m, n)` (rebases origin to `0`)
+	pullback : {m : Nat, n : Nat} -> CartCube.Hom(m, n) -> CartS1.Pot(n) -> CartS1.Pot(m) :=>
+		{f, v} =>
+			CartS1.tab_pot(m, {c} =>
+				IntC.z_sub(
+					CartS1.lookup_pot(n, v, CartCube.eval_hom_c(n, m, f, c)),
+					CartS1.lookup_pot(n, v, CartCube.eval_hom_c(n, m, f, CartCube.zero_corner(m)))))
+
+	/// The strictly lawful Cartesian cubical circle presheaf `CartS1.psh : CartCube.PSh`
+	psh : CartCube.PSh := pair(CartS1.Pot, CartS1.pullback)
+
+	/// Strict presheaf lawfulness `PSh.IsLawful` for `CartS1.psh` from `CartCubeLaws.eval_hom_c_id`/`eval_hom_c_comp`
+	lawful_from :
+		({n : Nat, c : CartCube.Corner(n)} ->
+			Eq(CartCube.eval_hom_c(n, n, CartCube.id(n), c), c)) ->
+		({n : Nat, k : Nat, m : Nat, g : CartCube.Hom(m, n), f : CartCube.Hom(k, m), c : CartCube.Corner(k)} ->
+			Eq(CartCube.eval_hom_c(n, m, g, CartCube.eval_hom_c(m, k, f, c)),
+				CartCube.eval_hom_c(n, k, CartCube.comp(k, m, n, g, f), c))) ->
+		PSh.IsLawful(Nat, CartCube.Hom, CartCube.id, CartCube.comp, CartS1.psh) :=
+		{ev_id, ev_comp} =>
+			pair(
+				{n, v} =>
+					seq(CartS1.tab_pot_ext(n,
+						{c} => IntC.z_sub(
+							CartS1.lookup_pot(n, v, CartCube.eval_hom_c(n, n, CartCube.id(n), c)),
+							CartS1.lookup_pot(n, v, CartCube.eval_hom_c(n, n, CartCube.id(n), CartCube.zero_corner(n)))),
+						{c} => CartS1.lookup_pot(n, v, c),
+						{c} =>
+							use_eq(ev_id(n, c),
+							use_eq(ev_id(n, CartCube.zero_corner(n)),
+							use_eq(CartS1.lookup_pot_zero(n, v),
+							IntC.z_sub_zero_r(CartS1.lookup_pot(n, v, c)))))),
+					CartS1.tab_lookup_pot(n, v)),
+				{k, m, n, f, g, v} => {
+					let g_base := CartS1.lookup_pot(n, v, CartCube.eval_hom_c(n, m, g, CartCube.zero_corner(m)))
+					let h_g : CartCube.Corner(m) -> IntC :=
+						{d} => IntC.z_sub(CartS1.lookup_pot(n, v, CartCube.eval_hom_c(n, m, g, d)), g_base)
+					let h_g0 : Eq(h_g(CartCube.zero_corner(m)), IntC.Zero) := IntC.z_sub_self(g_base)
+					let c0 := CartCube.zero_corner(k)
+					CartS1.tab_pot_ext(k,
+						{c} => IntC.z_sub(
+							CartS1.lookup_pot(m, CartS1.pullback(m, n, g, v), CartCube.eval_hom_c(m, k, f, c)),
+							CartS1.lookup_pot(m, CartS1.pullback(m, n, g, v), CartCube.eval_hom_c(m, k, f, c0))),
+						{c} => IntC.z_sub(
+							CartS1.lookup_pot(n, v, CartCube.eval_hom_c(n, k, CartCube.comp(k, m, n, g, f), c)),
+							CartS1.lookup_pot(n, v, CartCube.eval_hom_c(n, k, CartCube.comp(k, m, n, g, f), c0))),
+						{c} =>
+							use_eq(ev_comp(n, k, m, g, f, c),
+							use_eq(ev_comp(n, k, m, g, f, c0),
+							use_eq(CartS1.lookup_tab_pot(m, h_g, h_g0, CartCube.eval_hom_c(m, k, f, c)),
+							use_eq(CartS1.lookup_tab_pot(m, h_g, h_g0, CartCube.eval_hom_c(m, k, f, c0)),
+							use_eq(IntC.z_sub_cancel(
+								CartS1.lookup_pot(n, v, CartCube.eval_hom_c(n, m, g, CartCube.eval_hom_c(m, k, f, c))),
+								CartS1.lookup_pot(n, v, CartCube.eval_hom_c(n, m, g, CartCube.eval_hom_c(m, k, f, c0))),
+								g_base), qed))))))
+				}
+			)
+
+	// ---- 2-box Kan operations on `CartS1.psh` ----
+
+	/// Build a 1-cube `Pot(1)` with winding number `w : IntC`
+	mk_edge : IntC -> CartS1.Pot(1) := {w} => pair(qed, w)
+
+	/// Read winding number `IntC` of a 1-cube `Pot(1)`
+	edge_val : CartS1.Pot(1) -> IntC := {e} => e.snd
+
+	/// Build a 2-cube `Pot(2)` with corners `(0,0)=0, (0,1)=l, (1,0)=b, (1,1)=b+r` (lid = `b + r - l`)
+	mk_sq : IntC -> IntC -> IntC -> CartS1.Pot(2) := {b, l, r} =>
+		pair(pair(qed, l), pair(b, IntC.z_add(b, r)))
+
+	/// Bottom face of `mk_sq` recovers `b`
+	fill_bot : {b : CartS1.Pot(1), l : CartS1.Pot(1), r : CartS1.Pot(1)} ->
+		Eq(CartS1.pullback(1, 2, CartCube.bot, CartS1.mk_sq(b.snd, l.snd, r.snd)), b) :=> {
+		let (bp, bw) := b
+		use_eq(IntC.z_sub_zero_r(bw), use_eq(CartCube.eq_t(0, 0, bp), qed))
+	}
+
+	/// Left wall of `mk_sq` recovers `l`
+	fill_left : {b : CartS1.Pot(1), l : CartS1.Pot(1), r : CartS1.Pot(1)} ->
+		Eq(CartS1.pullback(1, 2, CartCube.left, CartS1.mk_sq(b.snd, l.snd, r.snd)), l) :=> {
+		let (lp, lw) := l
+		use_eq(IntC.z_sub_zero_r(lw), use_eq(CartCube.eq_t(0, 0, lp), qed))
+	}
+
+	/// Right wall of `mk_sq` recovers `r`
+	fill_right : {b : CartS1.Pot(1), l : CartS1.Pot(1), r : CartS1.Pot(1)} ->
+		Eq(CartS1.pullback(1, 2, CartCube.right, CartS1.mk_sq(b.snd, l.snd, r.snd)), r) :=> {
+		let (rp, rw) := r
+		use_eq(IntC.z_add_sub_cancel(b.snd, rw), use_eq(CartCube.eq_t(0, 0, rp), qed))
+	}
+
+	/// Reflexive 1-path in `CartS1`
+	kan_refl : {a : CartS1.Pot(0)} -> CartCube.Path(CartS1.psh, a, a) :=>
+		pair(CartS1.mk_edge(IntC.Zero),
+			pair(use_eq(CartCube.eq_t(0, 0, a), qed), use_eq(CartCube.eq_t(0, 0, a), qed)))
+
+	/// Path reversal in `CartS1`
+	kan_sym : {a : CartS1.Pot(0), b : CartS1.Pot(0)} ->
+		CartCube.Path(CartS1.psh, a, b) -> CartCube.Path(CartS1.psh, b, a) :=>
+		{p} => pair(CartS1.mk_edge(IntC.z_neg(p.fst.snd)),
+			pair(use_eq(CartCube.eq_t(0, 0, b), qed), use_eq(CartCube.eq_t(0, 0, a), qed)))
+
+	/// Top-lid left endpoint matches `l(1)`
+	fill_top_0 : {b : CartS1.Pot(1), l : CartS1.Pot(1), r : CartS1.Pot(1)} ->
+		Eq(CartS1.pullback(0, 1, CartCube.i0, CartS1.pullback(1, 2, CartCube.top, CartS1.mk_sq(b.snd, l.snd, r.snd))),
+			CartS1.pullback(0, 1, CartCube.i1, l)) :=> qed
+
+	/// Top-lid right endpoint matches `r(1)`
+	fill_top_1 : {b : CartS1.Pot(1), l : CartS1.Pot(1), r : CartS1.Pot(1)} ->
+		Eq(CartS1.pullback(0, 1, CartCube.i1, CartS1.pullback(1, 2, CartCube.top, CartS1.mk_sq(b.snd, l.snd, r.snd))),
+			CartS1.pullback(0, 1, CartCube.i1, r)) :=> qed
+	/// Concrete 3-cube `Pot(3)` with diagonal winding `+3` (`(1,1,1) = Pos(2)`)
+	cube3 : CartS1.Pot(3) :=
+		pair(
+			pair(pair(qed, IntC.Pos(0)), pair(IntC.Pos(0), IntC.Pos(1))),
+			pair(pair(IntC.Pos(0), IntC.Pos(1)), pair(IntC.Pos(1), IntC.Pos(2)))
+		)
+
+	/// Pulling back `cube3` along `CartCube.diag3` extracts diagonal winding `+3`
+	cube3_diag : Eq(CartS1.edge_val(CartS1.pullback(1, 3, CartCube.diag3, CartS1.cube3)), IntC.Pos(2)) := qed
+}

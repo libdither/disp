@@ -1,0 +1,37 @@
+// ============================================================================
+// Tests for Strictly Lawful Finite-Potential Circle `CartS1`
+// (`lib/tests/cart_s1.test.disp`)
+// ============================================================================
+open use "../surface.disp"
+open use "../base.disp"
+open use "../presheaf.disp"
+open use "../int_c.disp"
+open use "../presheaf/cart_cube.disp"
+open use "../presheaf/cart_cube_laws.disp"
+open use "../presheaf/kan_core.disp"
+open use "../presheaf/cart_s1.disp"
+open use "../presheaf/cart_s1_kan.disp"
+
+// Strict presheaf lawfulness `PSh.IsLawful` for `CartS1.psh` under kernel `Eq` (zero funext)
+let s1_lawful : PSh.IsLawful(Nat, CartCube.Hom, CartCube.id, CartCube.comp, CartS1.psh) :=
+	CartS1.lawful_from(CartCubeLaws.eval_hom_c_id, CartCubeLaws.eval_hom_c_comp)
+
+// 2-box Kan `pi_1(S1) = Z` computation & 3-cube diagonal
+test CartS1.edge_val(CartS1Kan.loop.fst) = IntC.Pos(0)
+test CartS1.edge_val(CartS1Kan.loop_inv.fst) = IntC.Neg(0)
+test CartS1.edge_val(CartS1Kan.loop2.fst) = IntC.Pos(1)
+test CartS1.edge_val(CartS1Kan.loop_cancel.fst) = IntC.Zero
+let _s1_uip_refuted := CartS1Kan.loop_ne_refl
+test CartS1.edge_val(CartS1.pullback(1, 3, CartCube.diag3, CartS1.cube3)) = IntC.Pos(2)
+
+// Direct regression for the `1 -> 0 -> 2` factorization (`S1.Higher` counterexample repaired)
+let f10 : CartCube.Hom(1, 0) := CartCube.degen(1)
+let g02 : CartCube.Hom(0, 2) := pair(CartCube.a_i0(0), pair(CartCube.a_i1(0), unit))
+let sq1 : CartS1.Pot(2) := CartS1.mk_sq(IntC.Pos(0), IntC.Pos(0), IntC.Pos(0))
+let _f102 : Eq(CartS1.pullback(1, 0, f10, CartS1.pullback(0, 2, g02, sq1)),
+	CartS1.pullback(1, 2, CartCube.comp(1, 0, 2, g02, f10), sq1)) :=
+	s1_lawful.snd(1, 0, 2, f10, g02, sq1)
+test CartS1.pullback(1, 0, f10, CartS1.pullback(0, 2, g02, sq1)) =
+	CartS1.pullback(1, 2, CartCube.comp(1, 0, 2, g02, f10), sq1)
+test _f102 = qed
+test CartS1.edge_val(CartS1.pullback(1, 2, CartCube.comp(1, 0, 2, g02, f10), sq1)) = IntC.Zero

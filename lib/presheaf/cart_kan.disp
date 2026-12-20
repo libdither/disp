@@ -1,0 +1,74 @@
+// ============================================================================
+// Lawful Cartesian 2-Box Kan Operations (`lib/presheaf/cart_kan.disp`)
+// lint-allow-file(no-deep-pair-chain)
+// Verified directly by `core/kernel.disp` (zero axioms, zero funext).
+// ============================================================================
+// Specializes the shared 2-box Kan core (`lib/presheaf/kan_core.disp`) to
+// canonical Cartesian cubes (`lib/presheaf/cart_cube.disp`): `OpenBox`,
+// `FilledBox`, `Ops`, `Type`, `refl`, `sym`, `hcomp`, `trans`, `discrete_ops`,
+// `discrete`, and `Equiv`. For `GluePSh` and `TypeLine` univalence, see
+// `lib/presheaf/glue_core.disp` and `lib/presheaf/cart_ua.disp`.
+open use "../surface.disp"
+open use "../base.disp"
+open use "../presheaf.disp"
+open use "./cart_cube.disp"
+open use "./kan_core.disp"
+
+let elab_settings := cons(pair("seed_depth", 16), elab_settings)
+
+impl CartKan {
+	// ---- 2-box Kan operations delegated to shared `KanCore` ----
+
+	/// Open 2-box in `X` over `CartCube`
+	OpenBox : CartCube.PSh -> Type_0 := {X} =>
+		KanCore.OpenBox(CartCube.Hom, CartCube.i0, CartCube.i1, X)
+
+	/// Filled 2-box in `X` over `CartCube`
+	FilledBox : {X : CartCube.PSh} -> X.fst(1) -> X.fst(1) -> X.fst(1) -> Type_0 :=> {b, l, r} =>
+		KanCore.FilledBox(CartCube.Hom, CartCube.i0, CartCube.i1,
+			CartCube.bot, CartCube.top, CartCube.left, CartCube.right, X, b, l, r)
+
+	/// 2-box Kan fibrancy operations on a `CartCube` presheaf
+	Ops : CartCube.PSh -> Type_0 := {X} =>
+		KanCore.Ops(CartCube.Hom, CartCube.i0, CartCube.i1,
+			CartCube.bot, CartCube.top, CartCube.left, CartCube.right, X)
+
+	/// Bundled 2-box Kan Cartesian cubical type
+	Type : Type_1 := Sigma(CartCube.PSh, {X} => CartKan.Ops(X))
+
+	/// Uniform `refl` for any 2-box Kan `CartCube` presheaf
+	refl : {X : CartCube.PSh} -> CartKan.Ops(X) -> {a : X.fst(0)} -> CartCube.Path(X, a, a) :=>
+		{ops, a} => KanCore.refl(CartCube.Hom, CartCube.i0, CartCube.i1,
+			CartCube.bot, CartCube.top, CartCube.left, CartCube.right, X, ops, a)
+
+	/// Uniform `sym` for any 2-box Kan `CartCube` presheaf
+	sym : {X : CartCube.PSh} -> CartKan.Ops(X) ->
+		{a : X.fst(0), b : X.fst(0)} -> CartCube.Path(X, a, b) -> CartCube.Path(X, b, a) :=>
+		{ops, a, b, p} => KanCore.sym(CartCube.Hom, CartCube.i0, CartCube.i1,
+			CartCube.bot, CartCube.top, CartCube.left, CartCube.right, X, ops, a, b, p)
+
+	/// Uniform homogeneous 2-box `hcomp`
+	hcomp : {X : CartCube.PSh} -> CartKan.Ops(X) -> {box : CartKan.OpenBox(X)} ->
+		CartCube.Path(X, X.snd(0, 1, CartCube.i1, box.snd.fst), X.snd(0, 1, CartCube.i1, box.snd.snd.fst)) :=>
+		{ops, box} => KanCore.hcomp(CartCube.Hom, CartCube.i0, CartCube.i1,
+			CartCube.bot, CartCube.top, CartCube.left, CartCube.right, X, ops, box)
+
+	/// Uniform path composition `trans(p, q)` derived from 2-box `hfill`
+	trans : {X : CartCube.PSh} -> CartKan.Ops(X) ->
+		{a : X.fst(0), b : X.fst(0), c : X.fst(0)} ->
+		CartCube.Path(X, a, b) -> CartCube.Path(X, b, c) -> CartCube.Path(X, a, c) :=>
+		{ops, a, b, c, p, q} => KanCore.trans(CartCube.Hom, CartCube.i0, CartCube.i1,
+			CartCube.bot, CartCube.top, CartCube.left, CartCube.right, X, ops, a, b, c, p, q)
+
+	/// Every 0-truncated `Type_0` is 2-box Kan over `CartCube`
+	discrete_ops : {A : Type_0} -> CartKan.Ops(CartCube.discrete(A)) :=>
+		KanCore.discrete_ops(CartCube.Hom, CartCube.i0, CartCube.i1,
+			CartCube.bot, CartCube.top, CartCube.left, CartCube.right, A)
+
+	/// Bundled discrete 2-box Kan Cartesian type
+	discrete : Type_0 -> CartKan.Type := {A} => pair(CartCube.discrete(A), CartKan.discrete_ops(A))
+
+	/// Natural isomorphism `A ~= B` between two `CartCube` presheaves
+	Equiv : CartCube.PSh -> CartCube.PSh -> Type_0 := {A, B} => KanCore.Equiv(CartCube.Hom, A, B)
+
+}

@@ -1,0 +1,4 @@
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_INTENSIONAL), elab_settings)
+let A := use "row_intensional.disp"
+forward : Any -> Bool := {x} => A.inspect(x)

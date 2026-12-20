@@ -1,0 +1,455 @@
+// ============================================================================
+// 1-Groupoids & Pointwise Set-Equivalence Laws (`lib/groupoid.disp`)
+// Verified directly by `core/kernel.disp` (zero cubes, zero `hcomp`, zero `Glue`).
+// ============================================================================
+// Unpacked 1-groupoid structure matching `Cat` in `lib/presheaf.disp`:
+//   - `Gpd.Raw` = `(Obj, (Hom, (id, (inv, comp))))` + explicit `Gpd.IsLawfulOps` / `Gpd.IsLawful`
+//   - `Gpd.disc` / `Gpd.disc_lawful`, `Gpd.prod` / `Gpd.prod_lawful`
+//   - `Gpd.Fun`, `Gpd.FunLawful`, `Gpd.id_fun_lawful`, `Gpd.comp_fun_lawful`, `Gpd.fun_preserves_inv`
+//   - Standalone polymorphic pointwise `Gpd.EquivEq` 5-law groupoid over `Type_0`
+//     (strict `Eq` fails on `equiv_comp(not, not)` vs `equiv_refl(Bool)` due to closure trees,
+//     and `Type_0 : Type_1` prevents bundling all `Type_0` sets into `Gpd.Raw`).
+open use "surface.disp"
+open use "base.disp"
+open use "eq.disp"
+
+let elab_settings := cons(pair("seed_depth", 12), elab_settings)
+
+impl Gpd {
+	/// Bare groupoid operations `(Obj, (Hom, (id, (inv, comp))))`
+	Raw : Type_1 :=
+		Sigma(Type_0, {Obj} =>
+			Sigma(Obj -> Obj -> Type_0, {Hom} =>
+				Pair(
+					{x : Obj} -> Hom(x, x),
+					Pair(
+						{x : Obj, y : Obj} -> Hom(x, y) -> Hom(y, x),
+						{x : Obj, y : Obj, z : Obj} -> Hom(x, y) -> Hom(y, z) -> Hom(x, z)
+					)
+				)))
+
+	/// Flat 5-law groupoid predicate on unpacked operations (`id_l`, `id_r`, `inv_l`, `inv_r`, `assoc`)
+	IsLawfulOps : {Ob : Type_0, Hom : Ob -> Ob -> Type_0} ->
+		({x : Ob} -> Hom(x, x)) ->
+		({x : Ob, y : Ob} -> Hom(x, y) -> Hom(y, x)) ->
+		({x : Ob, y : Ob, z : Ob} -> Hom(x, y) -> Hom(y, z) -> Hom(x, z)) ->
+		Type_0 :=>
+		{id_g, inv_g, comp_g} =>
+			Pair(
+				{k : Bool, dir : Bool} ->
+					if (k) {
+						if (dir) { {x : Ob, y : Ob, p : Hom(x, y)} -> Eq(comp_g(x, y, x, p, inv_g(x, y, p)), id_g(x)) }
+						else { {x : Ob, y : Ob, p : Hom(x, y)} -> Eq(comp_g(y, x, y, inv_g(x, y, p), p), id_g(y)) }
+					} else {
+						if (dir) { {x : Ob, y : Ob, p : Hom(x, y)} -> Eq(comp_g(x, y, y, p, id_g(y)), p) }
+						else { {x : Ob, y : Ob, p : Hom(x, y)} -> Eq(comp_g(x, x, y, id_g(x), p), p) }
+					},
+				{w : Ob, x : Ob, y : Ob, z : Ob, p : Hom(w, x), q : Hom(x, y), r : Hom(y, z)} ->
+					Eq(comp_g(w, y, z, comp_g(w, x, y, p, q), r), comp_g(w, x, z, p, comp_g(x, y, z, q, r)))
+			)
+
+	/// Groupoid lawfulness on a bundled `Gpd.Raw`
+	IsLawful : Gpd.Raw -> Type_0 := {G} => {
+		let (Ob, r1) := G
+		let (Hom, ops) := r1
+		let (id_g, ops2) := ops
+		let (inv_g, comp_g) := ops2
+		Gpd.IsLawfulOps(Ob, Hom, id_g, inv_g, comp_g)
+	}
+
+	/// Project left identity law from `Gpd.IsLawfulOps`
+	law_id_l : {Ob : Type_0, Hom : Ob -> Ob -> Type_0,
+		id_g : {x : Ob} -> Hom(x, x),
+		inv_g : {x : Ob, y : Ob} -> Hom(x, y) -> Hom(y, x),
+		comp_g : {x : Ob, y : Ob, z : Ob} -> Hom(x, y) -> Hom(y, z) -> Hom(x, z)} ->
+		Gpd.IsLawfulOps(Ob, Hom, id_g, inv_g, comp_g) ->
+		{x : Ob, y : Ob, p : Hom(x, y)} -> Eq(comp_g(x, x, y, id_g(x), p), p) :=>
+		{L, x, y, p} => L.fst(false, false, x, y, p)
+
+	/// Project right identity law from `Gpd.IsLawfulOps`
+	law_id_r : {Ob : Type_0, Hom : Ob -> Ob -> Type_0,
+		id_g : {x : Ob} -> Hom(x, x),
+		inv_g : {x : Ob, y : Ob} -> Hom(x, y) -> Hom(y, x),
+		comp_g : {x : Ob, y : Ob, z : Ob} -> Hom(x, y) -> Hom(y, z) -> Hom(x, z)} ->
+		Gpd.IsLawfulOps(Ob, Hom, id_g, inv_g, comp_g) ->
+		{x : Ob, y : Ob, p : Hom(x, y)} -> Eq(comp_g(x, y, y, p, id_g(y)), p) :=>
+		{L, x, y, p} => L.fst(false, true, x, y, p)
+
+	/// Project left inverse law from `Gpd.IsLawfulOps`
+	law_inv_l : {Ob : Type_0, Hom : Ob -> Ob -> Type_0,
+		id_g : {x : Ob} -> Hom(x, x),
+		inv_g : {x : Ob, y : Ob} -> Hom(x, y) -> Hom(y, x),
+		comp_g : {x : Ob, y : Ob, z : Ob} -> Hom(x, y) -> Hom(y, z) -> Hom(x, z)} ->
+		Gpd.IsLawfulOps(Ob, Hom, id_g, inv_g, comp_g) ->
+		{x : Ob, y : Ob, p : Hom(x, y)} -> Eq(comp_g(y, x, y, inv_g(x, y, p), p), id_g(y)) :=>
+		{L, x, y, p} => L.fst(true, false, x, y, p)
+
+	/// Project right inverse law from `Gpd.IsLawfulOps`
+	law_inv_r : {Ob : Type_0, Hom : Ob -> Ob -> Type_0,
+		id_g : {x : Ob} -> Hom(x, x),
+		inv_g : {x : Ob, y : Ob} -> Hom(x, y) -> Hom(y, x),
+		comp_g : {x : Ob, y : Ob, z : Ob} -> Hom(x, y) -> Hom(y, z) -> Hom(x, z)} ->
+		Gpd.IsLawfulOps(Ob, Hom, id_g, inv_g, comp_g) ->
+		{x : Ob, y : Ob, p : Hom(x, y)} -> Eq(comp_g(x, y, x, p, inv_g(x, y, p)), id_g(x)) :=>
+		{L, x, y, p} => L.fst(true, true, x, y, p)
+
+	/// Project associativity law from `Gpd.IsLawfulOps`
+	law_assoc : {Ob : Type_0, Hom : Ob -> Ob -> Type_0,
+		id_g : {x : Ob} -> Hom(x, x),
+		inv_g : {x : Ob, y : Ob} -> Hom(x, y) -> Hom(y, x),
+		comp_g : {x : Ob, y : Ob, z : Ob} -> Hom(x, y) -> Hom(y, z) -> Hom(x, z)} ->
+		Gpd.IsLawfulOps(Ob, Hom, id_g, inv_g, comp_g) ->
+		{w : Ob, x : Ob, y : Ob, z : Ob, p : Hom(w, x), q : Hom(x, y), r : Hom(y, z)} ->
+		Eq(comp_g(w, y, z, comp_g(w, x, y, p, q), r), comp_g(w, x, z, p, comp_g(x, y, z, q, r))) :=>
+		{L} => L.snd
+
+	/// Accessors for `Gpd.Raw`
+	ob : Gpd.Raw -> Type_0 := {G} => G.fst
+	hom : {G : Gpd.Raw} -> Gpd.ob(G) -> Gpd.ob(G) -> Type_0 :=> G.snd.fst
+	id_op : {G : Gpd.Raw, x : Gpd.ob(G)} -> Gpd.hom(G, x, x) :=> G.snd.snd.fst(x)
+	inv_op : {G : Gpd.Raw, x : Gpd.ob(G), y : Gpd.ob(G)} -> Gpd.hom(G, x, y) -> Gpd.hom(G, y, x) :=>
+		{p} => { let ops := G.snd.snd; ops.snd.fst(x, y, p) }
+	comp_op : {G : Gpd.Raw, x : Gpd.ob(G), y : Gpd.ob(G), z : Gpd.ob(G)} ->
+		Gpd.hom(G, x, y) -> Gpd.hom(G, y, z) -> Gpd.hom(G, x, z) :=>
+		{p, q} => { let ops := G.snd.snd; ops.snd.snd(x, y, z, p, q) }
+
+	// ---- Groupoid functors & functoriality laws ----
+
+	/// Bare groupoid functor `(f, ap)` between `(ObA, HomA)` and `(ObB, HomB)`
+	Fun : {ObA : Type_0, HomA : ObA -> ObA -> Type_0, ObB : Type_0, HomB : ObB -> ObB -> Type_0} -> Type_0 :=>
+		Sigma(ObA -> ObB, {f} => {x : ObA, y : ObA} -> HomA(x, y) -> HomB(f(x), f(y)))
+
+	/// Functoriality laws (`ap` preserves `id` and `comp`)
+	FunLawful : {ObA : Type_0, HomA : ObA -> ObA -> Type_0,
+		idA : {x : ObA} -> HomA(x, x),
+		compA : {x : ObA, y : ObA, z : ObA} -> HomA(x, y) -> HomA(y, z) -> HomA(x, z),
+		ObB : Type_0, HomB : ObB -> ObB -> Type_0,
+		idB : {x : ObB} -> HomB(x, x),
+		compB : {x : ObB, y : ObB, z : ObB} -> HomB(x, y) -> HomB(y, z) -> HomB(x, z)} ->
+		Gpd.Fun(ObA, HomA, ObB, HomB) -> Type_0 :=> {F} => {
+		let (f, ap) := F
+		Pair(
+			{x : ObA} -> Eq(ap(x, x, idA(x)), idB(f(x))),
+			{x : ObA, y : ObA, z : ObA, p : HomA(x, y), q : HomA(y, z)} ->
+				Eq(ap(x, z, compA(x, y, z, p, q)), compB(f(x), f(y), f(z), ap(x, y, p), ap(y, z, q)))
+		)
+	}
+
+	/// Identity groupoid functor
+	id_fun : {Ob : Type_0, Hom : Ob -> Ob -> Type_0} -> Gpd.Fun(Ob, Hom, Ob, Hom) :=>
+		pair({x} => x, {_x, _y, p} => p)
+
+	/// Identity groupoid functor is lawful
+	id_fun_lawful : {Ob : Type_0, Hom : Ob -> Ob -> Type_0,
+		id_g : {x : Ob} -> Hom(x, x),
+		comp_g : {x : Ob, y : Ob, z : Ob} -> Hom(x, y) -> Hom(y, z) -> Hom(x, z)} ->
+		Gpd.FunLawful(Ob, Hom, id_g, comp_g, Ob, Hom, id_g, comp_g, Gpd.id_fun(Ob, Hom)) :=>
+		pair({_x} => qed, {_x, _y, _z, _p, _q} => qed)
+
+	/// Composition of groupoid functors
+	comp_fun : {ObA : Type_0, HomA : ObA -> ObA -> Type_0,
+		ObB : Type_0, HomB : ObB -> ObB -> Type_0,
+		ObC : Type_0, HomC : ObC -> ObC -> Type_0} ->
+		Gpd.Fun(ObB, HomB, ObC, HomC) -> Gpd.Fun(ObA, HomA, ObB, HomB) -> Gpd.Fun(ObA, HomA, ObC, HomC) :=>
+		{G, F} => {
+			let (f, apf) := F
+			let (g, apg) := G
+			pair({x} => g(f(x)), {x, y, p} => apg(f(x), f(y), apf(x, y, p)))
+		}
+
+	/// Composition of lawful groupoid functors is lawful
+	comp_fun_lawful : {ObA : Type_0, HomA : ObA -> ObA -> Type_0,
+		idA : {x : ObA} -> HomA(x, x),
+		compA : {x : ObA, y : ObA, z : ObA} -> HomA(x, y) -> HomA(y, z) -> HomA(x, z),
+		ObB : Type_0, HomB : ObB -> ObB -> Type_0,
+		idB : {x : ObB} -> HomB(x, x),
+		compB : {x : ObB, y : ObB, z : ObB} -> HomB(x, y) -> HomB(y, z) -> HomB(x, z),
+		ObC : Type_0, HomC : ObC -> ObC -> Type_0,
+		idC : {x : ObC} -> HomC(x, x),
+		compC : {x : ObC, y : ObC, z : ObC} -> HomC(x, y) -> HomC(y, z) -> HomC(x, z),
+		G : Gpd.Fun(ObB, HomB, ObC, HomC), F : Gpd.Fun(ObA, HomA, ObB, HomB)} ->
+		Gpd.FunLawful(ObB, HomB, idB, compB, ObC, HomC, idC, compC, G) ->
+		Gpd.FunLawful(ObA, HomA, idA, compA, ObB, HomB, idB, compB, F) ->
+		Gpd.FunLawful(ObA, HomA, idA, compA, ObC, HomC, idC, compC,
+			Gpd.comp_fun(ObA, HomA, ObB, HomB, ObC, HomC, G, F)) :=>
+		{lg, lf} =>
+			pair(
+				{x} => seq(lf.fst(x), seq(lg.fst(F.fst(x)), qed)),
+				{x, y, z, p, q} => seq(lf.snd(x, y, z, p, q),
+					seq(lg.snd(F.fst(x), F.fst(y), F.fst(z), F.snd(x, y, p), F.snd(y, z, q)), qed))
+			)
+
+	/// Uniqueness of right inverse in any lawful groupoid: `p . q == id(x)` implies `q == inv(p)`
+	inv_unique : {Ob : Type_0, Hom : Ob -> Ob -> Type_0,
+		id_g : {x : Ob} -> Hom(x, x),
+		inv_g : {x : Ob, y : Ob} -> Hom(x, y) -> Hom(y, x),
+		comp_g : {x : Ob, y : Ob, z : Ob} -> Hom(x, y) -> Hom(y, z) -> Hom(x, z)} ->
+		Gpd.IsLawfulOps(Ob, Hom, id_g, inv_g, comp_g) ->
+		{x : Ob, y : Ob, p : Hom(x, y), q : Hom(y, x)} ->
+		Eq(comp_g(x, y, x, p, q), id_g(x)) -> Eq(q, inv_g(x, y, p)) :=>
+		{L, x, y, p, q, epq} => {
+			let invp := inv_g(x, y, p)
+			seq(L.fst(false, false, y, x, q),
+			seq(L.fst(true, false, x, y, p),
+			seq(L.snd(y, x, y, x, invp, p, q),
+			seq(epq,
+			seq(L.fst(false, true, y, x, invp), qed)))))
+		}
+
+	/// Every lawful functor between lawful groupoids automatically preserves inverses
+	fun_preserves_inv : {ObA : Type_0, HomA : ObA -> ObA -> Type_0,
+		idA : {x : ObA} -> HomA(x, x),
+		invA : {x : ObA, y : ObA} -> HomA(x, y) -> HomA(y, x),
+		compA : {x : ObA, y : ObA, z : ObA} -> HomA(x, y) -> HomA(y, z) -> HomA(x, z),
+		ObB : Type_0, HomB : ObB -> ObB -> Type_0,
+		idB : {x : ObB} -> HomB(x, x),
+		invB : {x : ObB, y : ObB} -> HomB(x, y) -> HomB(y, x),
+		compB : {x : ObB, y : ObB, z : ObB} -> HomB(x, y) -> HomB(y, z) -> HomB(x, z),
+		F : Gpd.Fun(ObA, HomA, ObB, HomB)} ->
+		Gpd.IsLawfulOps(ObA, HomA, idA, invA, compA) ->
+		Gpd.IsLawfulOps(ObB, HomB, idB, invB, compB) ->
+		Gpd.FunLawful(ObA, HomA, idA, compA, ObB, HomB, idB, compB, F) ->
+		{x : ObA, y : ObA, p : HomA(x, y)} ->
+		Eq(F.snd(y, x, invA(x, y, p)), invB(F.fst(x), F.fst(y), F.snd(x, y, p))) :=>
+		{la, lb, lf, x, y, p} =>
+			Gpd.inv_unique(ObB, HomB, idB, invB, compB, lb,
+				F.fst(x), F.fst(y), F.snd(x, y, p), F.snd(y, x, invA(x, y, p)),
+				seq(lf.snd(x, y, x, p, invA(x, y, p)),
+				seq(la.fst(true, true, x, y, p), seq(lf.fst(x), qed))))
+
+	// ---- Discrete & product 1-groupoids ----
+
+	/// Embed any 0-truncated `A : Type_0` as a discrete 1-groupoid (`Hom(x, y) := Eq(x, y)`)
+	disc : Type_0 -> Gpd.Raw := {A} =>
+		pair(A, pair({x, y} => Eq(x, y), pair({_x} => qed, pair({_x, _y, _p} => qed, {_x, _y, _z, _p, _q} => qed))))
+
+	/// Every discrete groupoid is automatically lawful
+	disc_lawful : {A : Type_0} -> Gpd.IsLawful(Gpd.disc(A)) :=>
+		pair(
+			{k, dir} =>
+				if (k) { if (dir) { {_x, _y, _p} => qed } else { {_x, _y, _p} => qed } }
+				else { if (dir) { {_x, _y, _p} => qed } else { {_x, _y, _p} => qed } },
+			{_w, _x, _y, _z, _p, _q, _r} => qed
+		)
+
+	/// Product of two 1-groupoids (unpacked operations for fast verification)
+	prod : {ObA : Type_0, HomA : ObA -> ObA -> Type_0,
+		idA : {x : ObA} -> HomA(x, x),
+		invA : {x : ObA, y : ObA} -> HomA(x, y) -> HomA(y, x),
+		compA : {x : ObA, y : ObA, z : ObA} -> HomA(x, y) -> HomA(y, z) -> HomA(x, z),
+		ObB : Type_0, HomB : ObB -> ObB -> Type_0,
+		idB : {x : ObB} -> HomB(x, x),
+		invB : {x : ObB, y : ObB} -> HomB(x, y) -> HomB(y, x),
+		compB : {x : ObB, y : ObB, z : ObB} -> HomB(x, y) -> HomB(y, z) -> HomB(x, z)} ->
+		Gpd.Raw :=>
+		pair(
+			Pair(ObA, ObB),
+			pair(
+				{p, q} => Pair(HomA(p.fst, q.fst), HomB(p.snd, q.snd)),
+				pair(
+					{p} => pair(idA(p.fst), idB(p.snd)),
+					pair(
+						{p, q, e} => pair(invA(p.fst, q.fst, e.fst), invB(p.snd, q.snd, e.snd)),
+						{p, q, r, e1, e2} =>
+							pair(compA(p.fst, q.fst, r.fst, e1.fst, e2.fst),
+								compB(p.snd, q.snd, r.snd, e1.snd, e2.snd))
+					)
+				)
+			)
+		)
+
+	/// Pair eta helper for product groupoid identity laws
+	pair_eta : {A : Type_0, B : Type_0, p : Pair(A, B)} -> Eq(pair(p.fst, p.snd), p) :=
+		{_A, _B, p} => { let (_a, _b) := p; qed }
+
+	/// Product left identity helper
+	prod_id_l : {ObA : Type_0, HomA : ObA -> ObA -> Type_0,
+		idA : {x : ObA} -> HomA(x, x),
+		compA : {x : ObA, y : ObA, z : ObA} -> HomA(x, y) -> HomA(y, z) -> HomA(x, z),
+		ObB : Type_0, HomB : ObB -> ObB -> Type_0,
+		idB : {x : ObB} -> HomB(x, x),
+		compB : {x : ObB, y : ObB, z : ObB} -> HomB(x, y) -> HomB(y, z) -> HomB(x, z)} ->
+		({x : ObA, y : ObA, p : HomA(x, y)} -> Eq(compA(x, x, y, idA(x), p), p)) ->
+		({x : ObB, y : ObB, p : HomB(x, y)} -> Eq(compB(x, x, y, idB(x), p), p)) ->
+		{x : Pair(ObA, ObB), y : Pair(ObA, ObB), p : Pair(HomA(x.fst, y.fst), HomB(x.snd, y.snd))} ->
+		Eq(pair(compA(x.fst, x.fst, y.fst, (pair(idA(x.fst), idB(x.snd))).fst, p.fst),
+			compB(x.snd, x.snd, y.snd, (pair(idA(x.fst), idB(x.snd))).snd, p.snd)), p) :=>
+		{la, lb, x, y, p} =>
+			seq(la(x.fst, y.fst, p.fst),
+			seq(lb(x.snd, y.snd, p.snd),
+			seq(Gpd.pair_eta(HomA(x.fst, y.fst), HomB(x.snd, y.snd), p), qed)))
+
+	/// Product right identity helper
+	prod_id_r : {ObA : Type_0, HomA : ObA -> ObA -> Type_0,
+		idA : {x : ObA} -> HomA(x, x),
+		compA : {x : ObA, y : ObA, z : ObA} -> HomA(x, y) -> HomA(y, z) -> HomA(x, z),
+		ObB : Type_0, HomB : ObB -> ObB -> Type_0,
+		idB : {x : ObB} -> HomB(x, x),
+		compB : {x : ObB, y : ObB, z : ObB} -> HomB(x, y) -> HomB(y, z) -> HomB(x, z)} ->
+		({x : ObA, y : ObA, p : HomA(x, y)} -> Eq(compA(x, y, y, p, idA(y)), p)) ->
+		({x : ObB, y : ObB, p : HomB(x, y)} -> Eq(compB(x, y, y, p, idB(y)), p)) ->
+		{x : Pair(ObA, ObB), y : Pair(ObA, ObB), p : Pair(HomA(x.fst, y.fst), HomB(x.snd, y.snd))} ->
+		Eq(pair(compA(x.fst, y.fst, y.fst, p.fst, (pair(idA(y.fst), idB(y.snd))).fst),
+			compB(x.snd, y.snd, y.snd, p.snd, (pair(idA(y.fst), idB(y.snd))).snd)), p) :=>
+		{la, lb, x, y, p} =>
+			seq(la(x.fst, y.fst, p.fst),
+			seq(lb(x.snd, y.snd, p.snd),
+			seq(Gpd.pair_eta(HomA(x.fst, y.fst), HomB(x.snd, y.snd), p), qed)))
+
+	/// Product left inverse helper
+	prod_inv_l : {ObA : Type_0, HomA : ObA -> ObA -> Type_0,
+		idA : {x : ObA} -> HomA(x, x),
+		invA : {x : ObA, y : ObA} -> HomA(x, y) -> HomA(y, x),
+		compA : {x : ObA, y : ObA, z : ObA} -> HomA(x, y) -> HomA(y, z) -> HomA(x, z),
+		ObB : Type_0, HomB : ObB -> ObB -> Type_0,
+		idB : {x : ObB} -> HomB(x, x),
+		invB : {x : ObB, y : ObB} -> HomB(x, y) -> HomB(y, x),
+		compB : {x : ObB, y : ObB, z : ObB} -> HomB(x, y) -> HomB(y, z) -> HomB(x, z)} ->
+		({x : ObA, y : ObA, p : HomA(x, y)} -> Eq(compA(y, x, y, invA(x, y, p), p), idA(y))) ->
+		({x : ObB, y : ObB, p : HomB(x, y)} -> Eq(compB(y, x, y, invB(x, y, p), p), idB(y))) ->
+		{x : Pair(ObA, ObB), y : Pair(ObA, ObB), p : Pair(HomA(x.fst, y.fst), HomB(x.snd, y.snd))} ->
+		Eq(pair(compA(y.fst, x.fst, y.fst, (pair(invA(x.fst, y.fst, p.fst), invB(x.snd, y.snd, p.snd))).fst, p.fst),
+			compB(y.snd, x.snd, y.snd, (pair(invA(x.fst, y.fst, p.fst), invB(x.snd, y.snd, p.snd))).snd, p.snd)),
+			pair(idA(y.fst), idB(y.snd))) :=>
+		{la, lb, x, y, p} => seq(la(x.fst, y.fst, p.fst), seq(lb(x.snd, y.snd, p.snd), qed))
+
+	/// Product right inverse helper
+	prod_inv_r : {ObA : Type_0, HomA : ObA -> ObA -> Type_0,
+		idA : {x : ObA} -> HomA(x, x),
+		invA : {x : ObA, y : ObA} -> HomA(x, y) -> HomA(y, x),
+		compA : {x : ObA, y : ObA, z : ObA} -> HomA(x, y) -> HomA(y, z) -> HomA(x, z),
+		ObB : Type_0, HomB : ObB -> ObB -> Type_0,
+		idB : {x : ObB} -> HomB(x, x),
+		invB : {x : ObB, y : ObB} -> HomB(x, y) -> HomB(y, x),
+		compB : {x : ObB, y : ObB, z : ObB} -> HomB(x, y) -> HomB(y, z) -> HomB(x, z)} ->
+		({x : ObA, y : ObA, p : HomA(x, y)} -> Eq(compA(x, y, x, p, invA(x, y, p)), idA(x))) ->
+		({x : ObB, y : ObB, p : HomB(x, y)} -> Eq(compB(x, y, x, p, invB(x, y, p)), idB(x))) ->
+		{x : Pair(ObA, ObB), y : Pair(ObA, ObB), p : Pair(HomA(x.fst, y.fst), HomB(x.snd, y.snd))} ->
+		Eq(pair(compA(x.fst, y.fst, x.fst, p.fst, (pair(invA(x.fst, y.fst, p.fst), invB(x.snd, y.snd, p.snd))).fst),
+			compB(x.snd, y.snd, x.snd, p.snd, (pair(invA(x.fst, y.fst, p.fst), invB(x.snd, y.snd, p.snd))).snd)),
+			pair(idA(x.fst), idB(x.snd))) :=>
+		{la, lb, x, y, p} => seq(la(x.fst, y.fst, p.fst), seq(lb(x.snd, y.snd, p.snd), qed))
+
+	/// Product associativity helper
+	prod_assoc : {ObA : Type_0, HomA : ObA -> ObA -> Type_0,
+		compA : {x : ObA, y : ObA, z : ObA} -> HomA(x, y) -> HomA(y, z) -> HomA(x, z),
+		ObB : Type_0, HomB : ObB -> ObB -> Type_0,
+		compB : {x : ObB, y : ObB, z : ObB} -> HomB(x, y) -> HomB(y, z) -> HomB(x, z)} ->
+		({w : ObA, x : ObA, y : ObA, z : ObA, p : HomA(w, x), q : HomA(x, y), r : HomA(y, z)} ->
+			Eq(compA(w, y, z, compA(w, x, y, p, q), r), compA(w, x, z, p, compA(x, y, z, q, r)))) ->
+		({w : ObB, x : ObB, y : ObB, z : ObB, p : HomB(w, x), q : HomB(x, y), r : HomB(y, z)} ->
+			Eq(compB(w, y, z, compB(w, x, y, p, q), r), compB(w, x, z, p, compB(x, y, z, q, r)))) ->
+		{w : Pair(ObA, ObB), x : Pair(ObA, ObB), y : Pair(ObA, ObB), z : Pair(ObA, ObB),
+			p : Pair(HomA(w.fst, x.fst), HomB(w.snd, x.snd)),
+			q : Pair(HomA(x.fst, y.fst), HomB(x.snd, y.snd)),
+			r : Pair(HomA(y.fst, z.fst), HomB(y.snd, z.snd))} ->
+		Eq(pair(
+			compA(w.fst, y.fst, z.fst, (pair(compA(w.fst, x.fst, y.fst, p.fst, q.fst), compB(w.snd, x.snd, y.snd, p.snd, q.snd))).fst, r.fst),
+			compB(w.snd, y.snd, z.snd, (pair(compA(w.fst, x.fst, y.fst, p.fst, q.fst), compB(w.snd, x.snd, y.snd, p.snd, q.snd))).snd, r.snd)),
+			pair(
+			compA(w.fst, x.fst, z.fst, p.fst, (pair(compA(x.fst, y.fst, z.fst, q.fst, r.fst), compB(x.snd, y.snd, z.snd, q.snd, r.snd))).fst),
+			compB(w.snd, x.snd, z.snd, p.snd, (pair(compA(x.fst, y.fst, z.fst, q.fst, r.fst), compB(x.snd, y.snd, z.snd, q.snd, r.snd))).snd))) :=>
+		{la, lb, w, x, y, z, p, q, r} =>
+			seq(la(w.fst, x.fst, y.fst, z.fst, p.fst, q.fst, r.fst),
+			seq(lb(w.snd, x.snd, y.snd, z.snd, p.snd, q.snd, r.snd), qed))
+
+	/// Product of two lawful 1-groupoids is lawful
+	prod_lawful : {ObA : Type_0, HomA : ObA -> ObA -> Type_0,
+		idA : {x : ObA} -> HomA(x, x),
+		invA : {x : ObA, y : ObA} -> HomA(x, y) -> HomA(y, x),
+		compA : {x : ObA, y : ObA, z : ObA} -> HomA(x, y) -> HomA(y, z) -> HomA(x, z),
+		ObB : Type_0, HomB : ObB -> ObB -> Type_0,
+		idB : {x : ObB} -> HomB(x, x),
+		invB : {x : ObB, y : ObB} -> HomB(x, y) -> HomB(y, x),
+		compB : {x : ObB, y : ObB, z : ObB} -> HomB(x, y) -> HomB(y, z) -> HomB(x, z)} ->
+		Gpd.IsLawfulOps(ObA, HomA, idA, invA, compA) ->
+		Gpd.IsLawfulOps(ObB, HomB, idB, invB, compB) ->
+		Gpd.IsLawful(Gpd.prod(ObA, HomA, idA, invA, compA, ObB, HomB, idB, invB, compB)) :=>
+		{la, lb} =>
+			pair(
+				{k, dir} =>
+					if (k) {
+						if (dir) {
+							{x, y, p} => Gpd.prod_inv_r(ObA, HomA, idA, invA, compA, ObB, HomB, idB, invB, compB,
+								{a, b, q} => la.fst(true, true, a, b, q), {a, b, q} => lb.fst(true, true, a, b, q), x, y, p)
+						} else {
+							{x, y, p} => Gpd.prod_inv_l(ObA, HomA, idA, invA, compA, ObB, HomB, idB, invB, compB,
+								{a, b, q} => la.fst(true, false, a, b, q), {a, b, q} => lb.fst(true, false, a, b, q), x, y, p)
+						}
+					} else {
+						if (dir) {
+							{x, y, p} => Gpd.prod_id_r(ObA, HomA, idA, compA, ObB, HomB, idB, compB,
+								{a, b, q} => la.fst(false, true, a, b, q), {a, b, q} => lb.fst(false, true, a, b, q), x, y, p)
+						} else {
+							{x, y, p} => Gpd.prod_id_l(ObA, HomA, idA, compA, ObB, HomB, idB, compB,
+								{a, b, q} => la.fst(false, false, a, b, q), {a, b, q} => lb.fst(false, false, a, b, q), x, y, p)
+						}
+					},
+				{w, x, y, z, p, q, r} => Gpd.prod_assoc(ObA, HomA, compA, ObB, HomB, compB,
+					la.snd, lb.snd, w, x, y, z, p, q, r)
+			)
+
+	// ---- Standalone polymorphic pointwise groupoid laws for `Equiv` over `Type_0` ----
+
+	/// Pointwise equality of equivalences `A ~= B` (avoids intensional closure-tree inequality)
+	EquivEq : {A : Type_0, B : Type_0} -> Equiv(A, B) -> Equiv(A, B) -> Type_0 :=> {e1, e2} =>
+		Pair({a : A} -> Eq(e1.fst(a), e2.fst(a)), {b : B} -> Eq(e1.snd.fst(b), e2.snd.fst(b)))
+
+	/// Composition of equivalences `A ~= B` and `B ~= C`
+	equiv_comp : {A : Type_0, B : Type_0, C : Type_0} -> Equiv(A, B) -> Equiv(B, C) -> Equiv(A, C) :=>
+		{e1, e2} => {
+			let (f1, r1) := e1
+			let (g1, l1) := r1
+			let (li1, ri1) := l1
+			let (f2, r2) := e2
+			let (g2, l2) := r2
+			let (li2, ri2) := l2
+			pair(
+				{a} => f2(f1(a)),
+				pair(
+					{c} => g1(g2(c)),
+					pair(
+						{a} => seq(li2(f1(a)), seq(li1(a), qed)),
+						{c} => seq(ri1(g2(c)), seq(ri2(c), qed))
+					)
+				)
+			)
+		}
+
+	/// Pointwise left identity for `Equiv`
+	equiv_id_l : {A : Type_0, B : Type_0, e : Equiv(A, B)} ->
+		Gpd.EquivEq(A, B, Gpd.equiv_comp(A, A, B, equiv_refl(A), e), e) :=>
+		pair({_a} => qed, {_b} => qed)
+
+	/// Pointwise right identity for `Equiv`
+	equiv_id_r : {A : Type_0, B : Type_0, e : Equiv(A, B)} ->
+		Gpd.EquivEq(A, B, Gpd.equiv_comp(A, B, B, e, equiv_refl(B)), e) :=>
+		pair({_a} => qed, {_b} => qed)
+
+	/// Pointwise left inverse for `Equiv`
+	equiv_inv_l : {A : Type_0, B : Type_0, e : Equiv(A, B)} ->
+		Gpd.EquivEq(B, B, Gpd.equiv_comp(B, A, B, equiv_sym(A, B, e), e), equiv_refl(B)) :=>
+		pair({b} => e.snd.snd.snd(b), {b} => e.snd.snd.snd(b))
+
+	/// Pointwise right inverse for `Equiv`
+	equiv_inv_r : {A : Type_0, B : Type_0, e : Equiv(A, B)} ->
+		Gpd.EquivEq(A, A, Gpd.equiv_comp(A, B, A, e, equiv_sym(A, B, e)), equiv_refl(A)) :=>
+		pair({a} => e.snd.snd.fst(a), {a} => e.snd.snd.fst(a))
+
+	/// Pointwise associativity for `Equiv`
+	equiv_assoc : {A : Type_0, B : Type_0, C : Type_0, D : Type_0,
+		e1 : Equiv(A, B), e2 : Equiv(B, C), e3 : Equiv(C, D)} ->
+		Gpd.EquivEq(A, D,
+			Gpd.equiv_comp(A, C, D, Gpd.equiv_comp(A, B, C, e1, e2), e3),
+			Gpd.equiv_comp(A, B, D, e1, Gpd.equiv_comp(B, C, D, e2, e3))) :=>
+		pair({_a} => qed, {_d} => qed)
+
+	/// Coercion along a set equivalence `e : Equiv(A, B)`
+	coe_set : {A : Type_0, B : Type_0} -> Equiv(A, B) -> A -> B :=> {e, a} => e.fst(a)
+
+	/// Boolean coercion distinguishes `bool_not_equiv` from `equiv_refl(Bool)` (non-trivial set automorphism)
+	ua_not_ne_refl : Eq(
+		Gpd.coe_set(Bool, Bool, bool_not_equiv, true),
+		Gpd.coe_set(Bool, Bool, equiv_refl(Bool), true)
+	) -> Empty := {_e} => qed
+}
