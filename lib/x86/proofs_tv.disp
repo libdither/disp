@@ -577,3 +577,1628 @@ cert_x86_tv_tconsts_and_coloring : Any := {go} => {
 		not(x86_verify_lower_mod_memo(m_impure, [], bad_memo_ps, [], []))
 	if (ok_tc && ok_col && ok_u64 && ok_memo_pure) { YES } else { false }
 }
+
+/// Regression proofs for all x86 translation-validator soundness fixes (round 1 + C1–C5, M1–M2):
+///   1. Byte/div/SSE2 state updates & barriers, dirty-stack flush across `StoreIdx`/`CallReg`, hard-reject unsupported ops.
+///   2. `Lea` SIB `idx == Reg.RSP` (no-index) and `scale == 0` (scale 1) matching Intel SDM.
+///   3. Un-normalized `FlAdd`/`FlSub` operands and `ShlImm(_, 0)` flag preservation.
+///   4. Standalone mode (`x86_verify_pseudo_standalone`) and `R15`-modification guard disabling `X86TreeCtx` assumptions.
+///   5. 8-byte word non-overlap separation rejecting sub-8-byte overlapping stores (`0` vs `4`).
+///   6. C1: overlapping `Store(RSP, ...)` bumping `s_ep` & `Load` misses recording overlapping dirty writes.
+///   7. C2: `Push`/`Pop` updating `RSP`, flushing `mem`, bumping epochs, and refusing stale stack bypass.
+///   8. C3: live flag checking across `Lbl` and `PatchJmp` boundaries.
+///   9. C4: Stage-0/Stage-4 `RSP` escape rejection and monotonic `Lbl(0)`/`Lbl(1)` stage checks in `tv_scan_frame`.
+///  10. C5: verified `TV_LBL_TRAP`, loop-carried `PatchJmp(0)` liveness, prologue-branch/epilogue-clobber hoist guards,
+///      and dead-flag guard on `tv_strip_rsp_adj`.
+///  11. M1/M2: 32-bit signed `imm`/`disp` & shift-count range guards, plus `R15` alias & SIB-index `R15` guards.
+///  12. R1-1..R1-7: prologue `fb=0` & `rsp_unmoved` guard, trap block requiring `PatchJmp(1)`, post-`Ret` epilogue
+///      tail guard for hoists, incoming `fl` in `ShlCl`/`ShrCl`/`ShlImm`/`ShrImm`/`IMul`/`DivU`, `orig_tc == opt_tc`
+///      check when `not(use_ctx_eff)`, duplicate `Lbl` rejection, and `tconsts` immutability & reordering guards.
+cert_x86_tv_soundness_fixes : Any := {go} => {
+	let u0 := U64.zero
+	let u1 := U64.one
+	// 1. Extended ops & unsupported-instruction barrier regressions
+	let ps_st8_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Store8(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_st8_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Store8(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_ld8_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Ins(XInstr.Load8U(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_ld8_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Ins(XInstr.Load8U(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.MovImm(Reg.RBX, u1)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_div_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Ins(XInstr.DivU(Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_div_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Ins(XInstr.DivU(Reg.RDI)),
+		XPseudo.Ins(XInstr.MovImm(Reg.RBX, u1)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_xmm_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Ins(XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_xmm_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Ins(XInstr.MovqFromXmm(Reg.RAX, Xmm.XMM0)),
+		XPseudo.Ins(XInstr.MovImm(Reg.RBX, u1)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_unsup_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Ins(x_mulu(Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_unsup_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Ins(x_mulu(Reg.RDI)),
+		XPseudo.Ins(XInstr.MovImm(Reg.RBX, u1)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_stidx_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.StoreIdx(Reg.R8, Reg.R9, 1, 0, Reg.RSI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_stidx_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.StoreIdx(Reg.R8, Reg.R9, 1, 0, Reg.RSI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_callr_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.CallReg(Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_callr_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.CallReg(Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_ldidx_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.LoadIdx(Reg.RAX, Reg.R8, Reg.R9, 1, 0)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RSI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_ldidx_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.LoadIdx(Reg.RAX, Reg.R8, Reg.R9, 1, 0)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RSI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_ext_ok_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.R10, Reg.R8)),
+		XPseudo.Ins(XInstr.Load8U(Reg.RAX, Reg.R10, 0)),
+		XPseudo.Ins(XInstr.MovImm(Reg.R10, u0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_ext_ok_opt := tv_later(go, [
+		XPseudo.Ins(XInstr.Load8U(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.MovImm(Reg.R10, u0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ok_ext :=
+		not(x86_verify_pseudo_opt(ps_st8_orig, ps_st8_bad)) &&
+		not(x86_verify_pseudo_opt(ps_ld8_orig, ps_ld8_bad)) &&
+		not(x86_verify_pseudo_opt(ps_div_orig, ps_div_bad)) &&
+		not(x86_verify_pseudo_opt(ps_xmm_orig, ps_xmm_bad)) &&
+		not(x86_verify_pseudo_opt(ps_unsup_orig, ps_unsup_bad)) &&
+		not(x86_verify_pseudo_opt(ps_stidx_orig, ps_stidx_bad)) &&
+		not(x86_verify_pseudo_opt(ps_callr_orig, ps_callr_bad)) &&
+		not(x86_verify_pseudo_opt(ps_ldidx_orig, ps_ldidx_bad)) &&
+		x86_verify_pseudo_opt(ps_ext_ok_orig, ps_ext_ok_opt)
+	// 2. `Lea` SIB `idx == Reg.RSP` and `scale == 0`
+	let ps_lea_rsp_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDI)),
+		XPseudo.Ins(XInstr.Add(Reg.RAX, Reg.RSP)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_lea_rsp_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Lea(Reg.RAX, Reg.RDI, Reg.RSP, 1, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_lea_sc0_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDI)),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RAX, 5)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_lea_sc0_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Lea(Reg.RAX, Reg.RDI, Reg.RSI, 0, 5)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_lea_imm_ok := tv_later(go, [
+		XPseudo.Ins(XInstr.Lea(Reg.RAX, Reg.RDI, Reg.RSP, 1, 5)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_lea_sc1_ok := tv_later(go, [
+		XPseudo.Ins(XInstr.Lea(Reg.RAX, Reg.RDI, Reg.RSI, 1, 5)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ok_lea :=
+		not(x86_verify_pseudo_opt(ps_lea_rsp_orig, ps_lea_rsp_bad)) &&
+		not(x86_verify_pseudo_opt(ps_lea_sc0_orig, ps_lea_sc0_bad)) &&
+		x86_verify_pseudo_opt(ps_lea_sc0_orig, ps_lea_imm_ok) &&
+		x86_verify_pseudo_opt(ps_lea_sc0_bad, ps_lea_sc1_ok)
+	// 3. `FlAdd`/`FlSub` un-normalized flags & `ShlImm(_, 0)` flag preservation
+	let ps_fladd_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Add(Reg.RAX, Reg.RSI)),
+		XPseudo.Ins(XInstr.MovImm(Reg.RBX, u0)),
+		XPseudo.Ins(XInstr.Add(Reg.RBX, Reg.RAX)),
+		XPseudo.PatchJcc(Cond.B, 1),
+		XPseudo.Ins(XInstr.MovImm(Reg.R10, u1)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_fladd_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Add(Reg.RAX, Reg.RSI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.PatchJcc(Cond.B, 1),
+		XPseudo.Ins(XInstr.MovImm(Reg.R10, u1)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_flsub_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Sub(Reg.RAX, Reg.RSI)),
+		XPseudo.Ins(XInstr.SubImm32(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.B, 1),
+		XPseudo.Ins(XInstr.MovImm(Reg.R10, u1)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_flsub_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Sub(Reg.RAX, Reg.RSI)),
+		XPseudo.PatchJcc(Cond.B, 1),
+		XPseudo.Ins(XInstr.MovImm(Reg.R10, u1)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_shl0_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+		XPseudo.Ins(XInstr.ShlImm(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.Ins(XInstr.MovImm(Reg.R10, u1)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_shl0_opt := tv_later(go, [
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.Ins(XInstr.MovImm(Reg.R10, u1)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ok_flags :=
+		not(x86_verify_pseudo_opt(ps_fladd_orig, ps_fladd_bad)) &&
+		not(x86_verify_pseudo_opt(ps_flsub_orig, ps_flsub_bad)) &&
+		x86_verify_pseudo_opt(ps_shl0_orig, ps_shl0_opt)
+	// 4. Standalone mode & `R15` modification guard
+	let ps_r15_store := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r15_store_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r15_rsp := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r15_rsp_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r15_mod_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.R15, Reg.R9)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r15_mod_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.R15, Reg.R9)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_std_fwd_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 8, Reg.RSI)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_std_fwd_opt := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 8, Reg.RSI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r8_rsp := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r8_rsp_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ok_std :=
+		not(x86_verify_pseudo_standalone(ps_r15_store, ps_r15_store_bad)) &&
+		not(x86_verify_pseudo_standalone(ps_r15_rsp, ps_r15_rsp_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r8_rsp, ps_r8_rsp_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r15_mod_orig, ps_r15_mod_bad)) &&
+		x86_verify_pseudo_standalone(ps_std_fwd_orig, ps_std_fwd_opt) &&
+		x86_verify_pseudo_standalone(ps_lea_sc0_orig, ps_lea_imm_ok)
+	// 5. Sub-8-byte overlapping word-store aliasing (`0` vs `4`)
+	let ps_ov4_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 4, Reg.RSI)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_ov4_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 4, Reg.RSI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let r8_sym := tv_init_reg(Reg.R8)
+	let ok_ov :=
+		not(x86_verify_pseudo_opt(ps_ov4_orig, ps_ov4_bad)) &&
+		not(x86_verify_pseudo_standalone(ps_ov4_orig, ps_ov4_bad)) &&
+		not(tv_mem_disjoint(r8_sym, 0, r8_sym, 4)) &&
+		not(tv_mem_disjoint(r8_sym, 4, r8_sym, 0)) &&
+		not(tv_mem_disjoint(r8_sym, 0, r8_sym, 7)) &&
+		tv_mem_disjoint(r8_sym, 0, r8_sym, 8) &&
+		tv_mem_disjoint(r8_sym, 8, r8_sym, 0)
+	// 6. C1: overlapping `Store(RSP, ...)` bumping `s_ep` (C1A) & `Load` misses seeing dirty overlaps (C1B)
+	let ps_c1a_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 4, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c1a_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 4, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c1b_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 4)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RSI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c1b_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RSI)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 4)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RSI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c1b_alias_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RSI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c1b_alias_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RSI)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RSI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ok_c1 :=
+		not(x86_verify_pseudo_opt(ps_c1a_orig, ps_c1a_bad)) &&
+		not(x86_verify_pseudo_standalone(ps_c1a_orig, ps_c1a_bad)) &&
+		not(x86_verify_pseudo_opt(ps_c1b_orig, ps_c1b_bad)) &&
+		not(x86_verify_pseudo_standalone(ps_c1b_orig, ps_c1b_bad)) &&
+		not(x86_verify_pseudo_opt(ps_c1b_alias_orig, ps_c1b_alias_bad)) &&
+		not(x86_verify_pseudo_standalone(ps_c1b_alias_orig, ps_c1b_alias_bad))
+	// 7. C2: `Push`/`Pop` updating `RSP` (C2A), flushing `mem`/epochs (C2B), and respecting `[RSP]` stores (C2C)
+	let ps_c2a_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RSP)),
+		XPseudo.Ins(XInstr.Pop(Reg.RSI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c2a_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RSP)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RSI, Reg.RDI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c2b_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.RDI)),
+		XPseudo.Ins(XInstr.Pop(Reg.RSI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c2b_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.RSI, Reg.RDI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c2b_mem_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Push(Reg.RDI)),
+		XPseudo.Ins(XInstr.Pop(Reg.RSI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c2b_mem_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Push(Reg.RDI)),
+		XPseudo.Ins(XInstr.Pop(Reg.RSI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c2c_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.RDI)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RSI)),
+		XPseudo.Ins(XInstr.Pop(Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c2c_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.RDI)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RSI)),
+		XPseudo.Ins(XInstr.Pop(Reg.RAX)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ok_c2 :=
+		not(x86_verify_pseudo_opt(ps_c2a_orig, ps_c2a_bad)) &&
+		not(x86_verify_pseudo_standalone(ps_c2a_orig, ps_c2a_bad)) &&
+		not(x86_verify_pseudo_opt(ps_c2b_orig, ps_c2b_bad)) &&
+		not(x86_verify_pseudo_standalone(ps_c2b_orig, ps_c2b_bad)) &&
+		not(x86_verify_pseudo_opt(ps_c2b_mem_orig, ps_c2b_mem_bad)) &&
+		not(x86_verify_pseudo_standalone(ps_c2b_mem_orig, ps_c2b_mem_bad)) &&
+		not(x86_verify_pseudo_opt(ps_c2c_orig, ps_c2c_bad)) &&
+		not(x86_verify_pseudo_standalone(ps_c2c_orig, ps_c2c_bad))
+	// 8. C3: live flags across `Lbl; PatchJcc` and `PatchJmp; Lbl; CMov`
+	let ps_c3_lbl_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+		XPseudo.Lbl(5),
+		XPseudo.PatchJcc(Cond.E, 6),
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Lbl(6),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c3_lbl_bad := tv_later(go, [
+		XPseudo.Lbl(5),
+		XPseudo.PatchJcc(Cond.E, 6),
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Lbl(6),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c3_jmp_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+		XPseudo.PatchJmp(5),
+		XPseudo.Lbl(5),
+		XPseudo.Ins(XInstr.CMov(Cond.E, Reg.RAX, Reg.RDX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c3_jmp_bad := tv_later(go, [
+		XPseudo.PatchJmp(5),
+		XPseudo.Lbl(5),
+		XPseudo.Ins(XInstr.CMov(Cond.E, Reg.RAX, Reg.RDX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ok_c3 :=
+		not(x86_verify_pseudo_opt(ps_c3_lbl_orig, ps_c3_lbl_bad)) &&
+		not(x86_verify_pseudo_standalone(ps_c3_lbl_orig, ps_c3_lbl_bad)) &&
+		not(x86_verify_pseudo_opt(ps_c3_jmp_orig, ps_c3_jmp_bad)) &&
+		not(x86_verify_pseudo_standalone(ps_c3_jmp_orig, ps_c3_jmp_bad))
+	// 9. C4: `RSP` escape in Stage 0 & duplicate `Lbl(0)` in `tv_scan_frame`
+	let ps_c4_esc_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.R8, Reg.RSP)),
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R8, 0)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c4_esc_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.R8, Reg.RSP)),
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c4_dup_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c4_dup_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ok_c4 :=
+		not(x86_verify_pseudo_opt(ps_c4_esc_orig, ps_c4_esc_bad)) &&
+		not(x86_verify_pseudo_opt(ps_c4_dup_orig, ps_c4_dup_bad))
+	// 10. C5: `TV_LBL_TRAP` reading `[RSP+0]` (C5a), loop-carried `[RSP+8]` (C5b),
+	//     prologue branch / epilogue clobber hoists (C5c), and `SubImm32` with live flags (C5d)
+	let ps_c5a_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+		XPseudo.PatchJcc(Cond.E, 2),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RSI)),
+		XPseudo.Lbl(2),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 0)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c5a_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+		XPseudo.PatchJcc(Cond.E, 2),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RSI)),
+		XPseudo.Lbl(2),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 0)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c5b_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 8)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 8, Reg.RSI)),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c5b_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 8)),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c5c_br_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.R13)),
+		XPseudo.Ins(XInstr.Test(Reg.R10, Reg.R10)),
+		XPseudo.PatchJcc(Cond.E, 5),
+		XPseudo.Lbl(0),
+		XPseudo.Lbl(5),
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R15, 8)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Pop(Reg.R13)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c5c_br_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.R13)),
+		XPseudo.Ins(XInstr.Test(Reg.R10, Reg.R10)),
+		XPseudo.PatchJcc(Cond.E, 5),
+		XPseudo.Ins(XInstr.Load(Reg.R13, Reg.R15, 8)),
+		XPseudo.Lbl(0),
+		XPseudo.Lbl(5),
+		XPseudo.Ins(XInstr.MovReg(Reg.R10, Reg.R13)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Pop(Reg.R13)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c5c_epi_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.RBX)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R15, 8)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Pop(Reg.RBX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c5c_epi_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.RBX)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R15, 8)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.MovReg(Reg.R10, Reg.RBX)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Pop(Reg.RBX)),
+		XPseudo.Ins(XInstr.MovImm(Reg.RBX, u1)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c5d_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_c5d_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+		XPseudo.Lbl(0),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ok_c5 :=
+		not(x86_verify_pseudo_opt(ps_c5a_orig, ps_c5a_bad)) &&
+		not(x86_verify_pseudo_opt(ps_c5b_orig, ps_c5b_bad)) &&
+		not(x86_verify_pseudo_opt(ps_c5c_br_orig, ps_c5c_br_bad)) &&
+		not(x86_verify_pseudo_opt(ps_c5c_epi_orig, ps_c5c_epi_bad)) &&
+		not(x86_verify_pseudo_opt(ps_c5d_orig, ps_c5d_bad))
+	// 11. M1 (large `imm`/`off` & shift >= 64 fail closed) & M2 (`R15` alias & SIB index `R15`)
+	let big_imm := 262144
+	let ps_m1_imm_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.AddImm32(Reg.RAX, big_imm)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_m1_imm_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.AddImm32(Reg.RAX, big_imm)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Nop),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_m1_off_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, big_imm)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R8, big_imm)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_m1_off_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, big_imm)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_m1_sh_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+		XPseudo.Ins(XInstr.ShlImm(Reg.RAX, 64)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.Ins(XInstr.MovImm(Reg.R10, u1)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_m1_sh_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.Ins(XInstr.MovImm(Reg.R10, u1)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_m2_alias_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.R8, Reg.R15)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 8, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_m2_alias_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.R8, Reg.R15)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 8, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_m2_sib_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.StoreIdx(Reg.R8, Reg.R15, 1, 8, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_m2_sib_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.StoreIdx(Reg.R8, Reg.R15, 1, 8, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ok_m12 :=
+		not(x86_verify_pseudo_opt(ps_m1_imm_orig, ps_m1_imm_bad)) &&
+		not(x86_verify_pseudo_standalone(ps_m1_imm_orig, ps_m1_imm_bad)) &&
+		not(x86_verify_pseudo_opt(ps_m1_off_orig, ps_m1_off_bad)) &&
+		not(x86_verify_pseudo_standalone(ps_m1_off_orig, ps_m1_off_bad)) &&
+		not(x86_verify_pseudo_opt(ps_m1_sh_orig, ps_m1_sh_bad)) &&
+		not(x86_verify_pseudo_standalone(ps_m1_sh_orig, ps_m1_sh_bad)) &&
+		not(x86_verify_pseudo_opt(ps_m2_alias_orig, ps_m2_alias_bad)) &&
+		not(x86_verify_pseudo_opt(ps_m2_sib_orig, ps_m2_sib_bad))
+	// 12. R1-1..R1-7 soundness regressions
+	let u5 := U64.of_nat(5)
+	let tc0 := pair(unit, unit)
+	let tc1 := pair(unit, pair(unit, unit))
+	// R1-1 bare: prologue treats entry `RSP` as frame base on no-hoist path
+	let ps_r1_1_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u5)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 8, Reg.RCX)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r1_1_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RSP)),
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Store(Reg.RAX, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u5)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 8, Reg.RCX)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R1-1 reference-shaped: `Push` + arg spill `[RSP+8]` + `Load(R10, R15, 16)` + entry-`RSP` store
+	let ps_r1_1ref_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.RBX)),
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 8, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R15, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 8, Reg.RCX)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Pop(Reg.RBX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r1_1ref_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.R10, Reg.RSP)),
+		XPseudo.Ins(XInstr.Push(Reg.RBX)),
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 8, Reg.RDI)),
+		XPseudo.Ins(XInstr.Store(Reg.R10, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R15, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 8, Reg.RCX)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Pop(Reg.RBX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R1-2: trap block `Lbl(2)` ends in bare `Ret` while frame is still allocated
+	let ps_r1_2_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RSI, 0)),
+		XPseudo.PatchJcc(Cond.E, 2),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret),
+		XPseudo.Lbl(2),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r1_2_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDX)),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RSI, 0)),
+		XPseudo.PatchJcc(Cond.E, 2),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret),
+		XPseudo.Lbl(2),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R1-3: hoisted callee-saved register only restored on first epilogue path
+	let ps_r1_3_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.RBX)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RDI, 0)),
+		XPseudo.PatchJcc(Cond.E, 7),
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Pop(Reg.RBX)),
+		XPseudo.Ins(XInstr.Ret),
+		XPseudo.Lbl(7),
+		XPseudo.Ins(XInstr.Pop(Reg.RCX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r1_3_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.RBX)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R15, 8)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RDI, 0)),
+		XPseudo.PatchJcc(Cond.E, 7),
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Pop(Reg.RBX)),
+		XPseudo.Ins(XInstr.Ret),
+		XPseudo.Lbl(7),
+		XPseudo.Ins(XInstr.Pop(Reg.RCX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R1-4: `ShlCl`/`ShlImm`/`IMul` depend on incoming `fl`
+	let ps_r1_4_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+		XPseudo.Ins(XInstr.ShlCl(Reg.RAX)),
+		XPseudo.Ins(XInstr.CMov(Cond.E, Reg.RAX, Reg.RDX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r1_4_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RDI)),
+		XPseudo.Ins(XInstr.ShlCl(Reg.RAX)),
+		XPseudo.Ins(XInstr.CMov(Cond.E, Reg.RAX, Reg.RDX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r1_4_imul_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+		XPseudo.Ins(XInstr.IMul(Reg.RAX, Reg.RCX)),
+		XPseudo.Ins(XInstr.CMov(Cond.E, Reg.RAX, Reg.RDX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r1_4_imul_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RDI)),
+		XPseudo.Ins(XInstr.IMul(Reg.RAX, Reg.RCX)),
+		XPseudo.Ins(XInstr.CMov(Cond.E, Reg.RAX, Reg.RDX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R1-5: `use_ctx_eff == false` must still reject `orig_tc != opt_tc`
+	let ps_r1_5_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.R8, Reg.R15, 96)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r1_5_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.R15, Reg.R15)),
+		XPseudo.Ins(XInstr.Load(Reg.R8, Reg.R15, 96)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R1-6: duplicate `Lbl(7)` breaks diamond & short-cmov matchers
+	let ps_r1_6_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+		XPseudo.PatchJcc(Cond.E, 7),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDX)),
+		XPseudo.Lbl(7),
+		XPseudo.Ins(XInstr.Ret),
+		XPseudo.Lbl(7),
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u5)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r1_6_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+		XPseudo.Ins(XInstr.CMov(Cond.NE, Reg.RAX, Reg.RDX)),
+		XPseudo.Ins(XInstr.Ret),
+		XPseudo.Lbl(7),
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u5)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R1-7A: reordered `tconsts` rejects non-`Load` indexing (`LoadIdx`) and leaking `TV_TCONSTS_BASE_SYM`
+	let ps_r1_7a_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 96)),
+		XPseudo.Ins(XInstr.LoadIdx(Reg.RAX, Reg.RAX, Reg.RSP, 1, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r1_7a_bad := tv_later(go, [XPseudo.Ins(XInstr.Nop), ...ps_r1_7a_orig])
+	let ps_r1_7a_ret_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 96)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r1_7a_ret_bad := tv_later(go, [XPseudo.Ins(XInstr.Nop), ...ps_r1_7a_ret_orig])
+	let ps_r1_7a_lbl_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R15, 96)),
+		XPseudo.Lbl(5),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R10, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r1_7a_lbl_bad := tv_later(go, [XPseudo.Ins(XInstr.Nop), ...ps_r1_7a_lbl_orig])
+	// R1-7B: `Store` to `tconsts` base must never bypass `mem` cache or reorder past `Load`
+	let ps_r1_7b_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 96)),
+		XPseudo.Ins(XInstr.Store(Reg.RAX, 0, Reg.RBX)),
+		XPseudo.Ins(XInstr.Load(Reg.RCX, Reg.RAX, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r1_7b_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 96)),
+		XPseudo.Ins(XInstr.Load(Reg.RCX, Reg.RAX, 0)),
+		XPseudo.Ins(XInstr.Store(Reg.RAX, 0, Reg.RBX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ok_r1 :=
+		not(x86_verify_pseudo_opt(ps_r1_1_orig, ps_r1_1_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r1_1ref_orig, ps_r1_1ref_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r1_2_orig, ps_r1_2_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r1_3_orig, ps_r1_3_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r1_4_orig, ps_r1_4_bad)) &&
+		not(x86_verify_pseudo_standalone(ps_r1_4_orig, ps_r1_4_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r1_4_imul_orig, ps_r1_4_imul_bad)) &&
+		not(x86_verify_pseudo_standalone(ps_r1_4_imul_orig, ps_r1_4_imul_bad)) &&
+		not(x86_verify_pseudo_opt_ex(true, [tc0], [tc1], ps_r1_5_orig, ps_r1_5_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r1_6_orig, ps_r1_6_bad)) &&
+		not(x86_verify_pseudo_standalone(ps_r1_6_orig, ps_r1_6_bad)) &&
+		not(x86_verify_pseudo_opt_ex(true, [tc0, tc1], [tc1, tc0], ps_r1_7a_orig, ps_r1_7a_bad)) &&
+		not(x86_verify_pseudo_opt_ex(true, [tc0, tc1], [tc1, tc0], ps_r1_7a_ret_orig, ps_r1_7a_ret_bad)) &&
+		not(x86_verify_pseudo_opt_ex(true, [tc0, tc1], [tc1, tc0], ps_r1_7a_lbl_orig, ps_r1_7a_lbl_bad)) &&
+		not(x86_verify_pseudo_opt_ex(true, [tc0], [tc0], ps_r1_7b_orig, ps_r1_7b_bad))
+	// 13. Council Round 2 soundness regressions (R2-1..R2-6)
+	// R2-1: Stack cache must NOT survive `CallMem`/`CallReg`/`PatchCall` when `opt` moved `RSP`
+	let ps_r2_1_cm_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 8, Reg.RDI)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.RSP, 8)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r2_1_cm_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 8, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RSP)),
+		XPseudo.Ins(XInstr.Lea(Reg.RSP, Reg.RSP, Reg.RSP, 1, 16)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RSP, Reg.RBX)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.RSP, 8)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r2_1_cr_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 8, Reg.RDI)),
+		XPseudo.Ins(XInstr.CallReg(Reg.RAX)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.RSP, 8)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r2_1_cr_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 8, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RSP)),
+		XPseudo.Ins(XInstr.Lea(Reg.RSP, Reg.RSP, Reg.RSP, 1, 16)),
+		XPseudo.Ins(XInstr.CallReg(Reg.RAX)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RSP, Reg.RBX)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.RSP, 8)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R2-2: Frame stripping must reject `opt` copying `RSP` into another register to overwrite return address
+	let ps_r2_2_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r2_2_bad := tv_later(go, [
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RSP)),
+		XPseudo.Ins(XInstr.Store(Reg.RAX, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, u1)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R2-3: Body jumping back into a prologue label must reject prologue hoists
+	let ps_r2_3_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.RBX)),
+		XPseudo.Lbl(5),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RBX)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RDI, 0)),
+		XPseudo.PatchJcc(Cond.E, 5),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Pop(Reg.RBX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r2_3_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.RBX)),
+		XPseudo.Lbl(5),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RBX)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R15, 8)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RDI, 0)),
+		XPseudo.PatchJcc(Cond.E, 5),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Pop(Reg.RBX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R2-4: `tv_verify_slot_coloring` must catch conflicts inside `ByteLoad8U`, `ByteStore8`, unary `F64*`, and fail closed on unknown tags
+	let bad_col_byte := tv_later(go, pair("Let", pair(1, pair(pair("Leaf", unit), pair("ByteLoad8U", pair("Var", 0))))))
+	let bad_col_f64 := tv_later(go, pair("Let", pair(1, pair(pair("Leaf", unit), pair("U64Nat", pair("F64Sqrt", pair("U64Decode", pair("Var", 0))))))))
+	let bad_col_unk := tv_later(go, pair("UnknownFoOp", unit))
+	let ok_r2 :=
+		not(x86_verify_pseudo_opt(ps_r2_1_cm_orig, ps_r2_1_cm_bad)) &&
+		not(x86_verify_pseudo_opt_with(false, ps_r2_1_cr_orig, ps_r2_1_cr_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r2_2_orig, ps_r2_2_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r2_3_orig, ps_r2_3_bad)) &&
+		not(tv_verify_slot_coloring(1, false, bad_col_byte, [0, 0])) &&
+		not(tv_verify_slot_coloring(1, false, bad_col_f64, [0, 0])) &&
+		not(tv_verify_slot_coloring(1, false, bad_col_unk, [0, 0])) &&
+		x86_decode_bytes([256]).fst != "Some"
+	// 14. Council Round 3 soundness regressions (R3-1: loop-back jump with conservative calls in body)
+	let ps_r3_1_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.PatchCall(0),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r3_1_drop := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.PatchCall(0),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r3_1_cr_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CallReg(Reg.RDI)),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r3_1_cr_drop := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CallReg(Reg.RDI)),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// Positive control: a loop with NO conservative calls still permits dropping an unread `[RSP+0]` store
+	let ps_r3_1_nocall_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RAX)),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r3_1_nocall_drop := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// Positive control: a block-local temp spill (`Store(RSP,8); Load(RSP,8); Jmp(0)`) is not upward-exposed,
+	// so forwarding `Load -> MovReg` and dropping the dead temp `Store` before `Jmp(0)` is accepted.
+	let ps_r3_1_temp_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 8, Reg.RAX)),
+		XPseudo.Ins(XInstr.Load(Reg.RCX, Reg.RSP, 8)),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r3_1_temp_opt := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.Ins(XInstr.MovReg(Reg.RCX, Reg.RAX)),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ok_r3 :=
+		not(x86_verify_pseudo_opt(ps_r3_1_orig, ps_r3_1_drop)) &&
+		not(x86_verify_pseudo_opt_with(false, ps_r3_1_cr_orig, ps_r3_1_cr_drop)) &&
+		x86_verify_pseudo_opt(ps_r3_1_nocall_orig, ps_r3_1_nocall_drop) &&
+		x86_verify_pseudo_opt(ps_r3_1_temp_orig, ps_r3_1_temp_opt)
+	// 15. Council Round 5 & 6 soundness regressions (R5-1..R5-5, R6-1..R6-2)
+	// R5-1a: Stage-2 branch back into Stage-1 label reading `[RSP+8]` must disqualify `fb` DSE
+	let ps_r5_1a_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(5),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 8)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 8, Reg.RDI)),
+		XPseudo.PatchJcc(Cond.NE, 5),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r5_1a_drop := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(5),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 8)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.PatchJcc(Cond.NE, 5),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R5-1b: Stage-5 label containing `CallReg` must disqualify `body_live` DSE and Stage-5 frame scan
+	let ps_r5_1b_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.E, 7),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret),
+		XPseudo.Lbl(7),
+		XPseudo.Ins(XInstr.CallReg(Reg.RSI)),
+		XPseudo.PatchJmp(1)
+	])
+	let ps_r5_1b_drop := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.E, 7),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret),
+		XPseudo.Lbl(7),
+		XPseudo.Ins(XInstr.CallReg(Reg.RSI)),
+		XPseudo.PatchJmp(1)
+	])
+	// R5-2a: Stage-5 `Ret` (skipping `AddImm32(RSP, 16)`) must NOT allow `strip_frame`
+	let ps_r5_2a_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RDI, 0)),
+		XPseudo.PatchJcc(Cond.E, 7),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret),
+		XPseudo.Lbl(7),
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, U64.zero)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r5_2a_strip := tv_later(go, [
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RDI, 0)),
+		XPseudo.PatchJcc(Cond.E, 7),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret),
+		XPseudo.Lbl(7),
+		XPseudo.Ins(XInstr.MovImm(Reg.RAX, U64.zero)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R5-2b: Non-16-byte-aligned frame (`fb = 8`) must NOT be stripped around `CallMem`
+	let ps_r5_2b_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 8)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 8)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r5_2b_strip := tv_later(go, [
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R5-2c: Frame (`fb = 16`) around conservative `PatchCall` must NOT be stripped
+	let ps_r5_2c_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.PatchCall(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r5_2c_strip := tv_later(go, [
+		XPseudo.Lbl(0),
+		XPseudo.PatchCall(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R5-3a/3b/3c: Out-of-frame `[RSP+24]` (`24+8 > fb=16`) may alias arbitrary heap pointers `R8`
+	let ps_r5_3a_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 24)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.RSP, 24)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r5_3a_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 24)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r5_3b_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 24, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R8, 0)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r5_3b_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R8, 0)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 24, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RAX)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r5_3c_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 24)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r5_3c_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 24)),
+		XPseudo.Ins(XInstr.Store(Reg.R8, 0, Reg.RDI)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R5-4a/4b/4c: Escaped `RSP` (`fb == 0`) must flush/invalidate `[RSP+0]` across `CallMem(R15)` & `PatchCall`
+	let ps_r5_4a_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.RSP)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r5_4a_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.RSP)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RBX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r5_4b_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RSI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.RSP)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r5_4b_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.RSP)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r5_4c_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.RSP)),
+		XPseudo.PatchCall(0),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r5_4c_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.RSP)),
+		XPseudo.PatchCall(0),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RBX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R5-5: Moving `RSP` via `Lea` around `CallMem` or `CallReg` without stack mem ops must still be rejected
+	let ps_r5_5_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.CallReg(Reg.RSI)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r5_5_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RSP)),
+		XPseudo.Ins(XInstr.Lea(Reg.RSP, Reg.RSP, Reg.RSP, 1, 16)),
+		XPseudo.Ins(XInstr.CallReg(Reg.RSI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RSP, Reg.RBX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R6-1a/1b/1c: Conservative calls (`CallReg`, non-ctx `CallMem`, standalone `PatchCall`) may escape `RSP` -> disable `fb`
+	let ps_r6_1a_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CallReg(Reg.RSI)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.RAX, 0)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r6_1a_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CallReg(Reg.RSI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.RAX, 0)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r6_1b_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CallMem(Reg.RSI, 0)),
+		XPseudo.Ins(XInstr.Load(Reg.RCX, Reg.RAX, 0)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.RAX, 0)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r6_1b_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CallMem(Reg.RSI, 0)),
+		XPseudo.Ins(XInstr.Load(Reg.RCX, Reg.RAX, 0)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RBX, Reg.RCX)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r6_1c_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.PatchCall(0),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.RAX, 0)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r6_1c_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.PatchCall(0),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.RAX, 0)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R6-2a/2b/2c: Overwriting `[R15+80]` helper ptr or calling non-helper `[R15+0]`/`[R15+104]` must fail closed
+	let ps_r6_2a_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.R15, 80, Reg.RSI)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RBX)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 0)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r6_2a_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.R15, 80, Reg.RSI)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RBX)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r6_2b_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.R15, 104, Reg.RSI)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RBX)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 104)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 0)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r6_2b_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.R15, 104, Reg.RSI)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 104)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RBX)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r6_2c_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RBX)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 0)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 0)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r6_2c_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 0)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RBX)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R7-1a/1b: `RDI == R15` may survive `CallMem(R15, ctx_fn)`; reading/storing through `RDI` afterwards must disable `use_ctx`
+	let ps_r7_1a_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.R15)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.Store(Reg.RDI, 8, Reg.RAX)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r7_1a_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.R15)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.Store(Reg.RDI, 8, Reg.RAX)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RBX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r7_1b_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.R15)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.Store(Reg.RDI, 80, Reg.RSI)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RBX)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 0)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r7_1b_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.R15)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.Store(Reg.RDI, 80, Reg.RSI)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RBX)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R7-2: Calls do not guarantee killing `R10`/`R11`, so reordered `tconsts` must reject `R10` surviving across `Lbl; CallReg`
+	let ps_r7_2_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R15, 96)),
+		XPseudo.Lbl(5),
+		XPseudo.Ins(XInstr.CallReg(Reg.RSI)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R10, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r7_2_bad := tv_later(go, [XPseudo.Ins(XInstr.Nop), ...ps_r7_2_orig])
+	// R8-1: Self-recursive `PatchCall` returning `RDI == R15` after `CallMem(R15, 80); Ret` must disable `use_ctx`
+	let ps_r8_1_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RSI, 0)),
+		XPseudo.PatchJcc(Cond.NE, 5),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.MovImm(Reg.RSI, u1)),
+		XPseudo.PatchCall(0),
+		XPseudo.Ins(XInstr.Store(Reg.RDI, 8, Reg.RAX)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Ret),
+		XPseudo.Lbl(5),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.R15)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r8_1_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RSI, 0)),
+		XPseudo.PatchJcc(Cond.NE, 5),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.MovImm(Reg.RSI, u1)),
+		XPseudo.PatchCall(0),
+		XPseudo.Ins(XInstr.Store(Reg.RDI, 8, Reg.RAX)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RBX)),
+		XPseudo.Ins(XInstr.Ret),
+		XPseudo.Lbl(5),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.R15)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R8-2: Non-`RAX` volatile reg (`RCX`) surviving `CallMem(R15, 80)` after killing `RDI` must disable `use_ctx`
+	let ps_r8_2_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.R15)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.MovImm(Reg.RDI, u0)),
+		XPseudo.Ins(XInstr.Store(Reg.RCX, 8, Reg.RAX)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r8_2_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.R15)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.MovImm(Reg.RDI, u0)),
+		XPseudo.Ins(XInstr.Store(Reg.RCX, 8, Reg.RAX)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RBX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R8-3a/3b/3c: Same-block `TV_TCONSTS_BASE_SYM` surviving `CallMem(R15, 40)`, `PatchCall`, or `CallReg` must reject reordered `tconsts`
+	let ps_r8_3a_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R15, 96)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.R15)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 40)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R10, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r8_3a_bad := tv_later(go, [XPseudo.Ins(XInstr.Nop), ...ps_r8_3a_orig])
+	let ps_r8_3b_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R15, 96)),
+		XPseudo.PatchCall(0),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R10, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r8_3b_bad := tv_later(go, [XPseudo.Ins(XInstr.Nop), ...ps_r8_3b_orig])
+	let ps_r8_3c_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 96)),
+		XPseudo.Ins(XInstr.CallReg(Reg.RSI)),
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.RAX, 0)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r8_3c_bad := tv_later(go, [XPseudo.Ins(XInstr.Nop), ...ps_r8_3c_orig])
+	// R9-1: `CallMem(R15, 88)` (`rt_memo_put`) reads `R9` and returns it in `RAX`, so `R9` surviving `CallMem(R15, 80)` must disable `use_ctx`
+	let ps_r9_1_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.R15)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.R15)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 88)),
+		XPseudo.Ins(XInstr.Store(Reg.RAX, 8, Reg.R12)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.R15)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r9_1_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.RBX, Reg.R15, 8)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.R15)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.R15)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 88)),
+		XPseudo.Ins(XInstr.Store(Reg.RAX, 8, Reg.R12)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.R15)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 80)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RBX)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R9-2: Untrusted `PatchCall` (`fo_callees == false`) must reject `R10 == TV_TCONSTS_BASE_SYM` under reordered `tconsts`
+	let ps_r9_2_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R15, 96)),
+		XPseudo.PatchCall(0),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r9_2_bad := tv_later(go, [XPseudo.Ins(XInstr.Nop), ...ps_r9_2_orig])
+	let ok_r5 :=
+		not(x86_verify_pseudo_opt(ps_r5_1a_orig, ps_r5_1a_drop)) &&
+		not(x86_verify_pseudo_opt(ps_r5_1b_orig, ps_r5_1b_drop)) &&
+		not(x86_verify_pseudo_opt(ps_r5_2a_orig, ps_r5_2a_strip)) &&
+		not(x86_verify_pseudo_opt(ps_r5_2b_orig, ps_r5_2b_strip)) &&
+		not(x86_verify_pseudo_opt(ps_r5_2c_orig, ps_r5_2c_strip)) &&
+		not(x86_verify_pseudo_opt(ps_r5_3a_orig, ps_r5_3a_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r5_3b_orig, ps_r5_3b_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r5_3c_orig, ps_r5_3c_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r5_4a_orig, ps_r5_4a_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r5_4b_orig, ps_r5_4b_bad)) &&
+		not(x86_verify_pseudo_opt_with(false, ps_r5_4c_orig, ps_r5_4c_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r5_5_orig, ps_r5_5_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r6_1a_orig, ps_r6_1a_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r6_1b_orig, ps_r6_1b_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r6_1c_orig, ps_r6_1c_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r6_2a_orig, ps_r6_2a_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r6_2b_orig, ps_r6_2b_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r6_2c_orig, ps_r6_2c_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r7_1a_orig, ps_r7_1a_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r7_1b_orig, ps_r7_1b_bad)) &&
+		not(x86_verify_pseudo_opt_ex(true, [tc0, tc1], [tc1, tc0], ps_r7_2_orig, ps_r7_2_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r8_1_orig, ps_r8_1_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r8_2_orig, ps_r8_2_bad)) &&
+		not(x86_verify_pseudo_opt_ex(true, [tc0, tc1], [tc1, tc0], ps_r8_3a_orig, ps_r8_3a_bad)) &&
+		not(x86_verify_pseudo_opt_ex(true, [tc0, tc1], [tc1, tc0], ps_r8_3b_orig, ps_r8_3b_bad)) &&
+		not(x86_verify_pseudo_opt_ex(true, [tc0, tc1], [tc1, tc0], ps_r8_3c_orig, ps_r8_3c_bad)) &&
+		not(x86_verify_pseudo_opt(ps_r9_1_orig, ps_r9_1_bad)) &&
+		not(x86_verify_pseudo_opt_ex(true, [tc0, tc1], [tc1, tc0], ps_r9_2_orig, ps_r9_2_bad))
+	if (ok_ext && ok_lea && ok_flags && ok_std && ok_ov && ok_c1 && ok_c2 && ok_c3 && ok_c4 && ok_c5 && ok_m12 && ok_r1 && ok_r2 && ok_r3 && ok_r5) {
+		YES
+	} else { false }
+}

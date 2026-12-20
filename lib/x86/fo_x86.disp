@@ -2238,6 +2238,13 @@ raw let fx_emit_memo_args := {fr, idx, arity, st} => {
 	])
 }
 
+/// Decide whether function `idx` enables memoization in `fx_build_fn_pseudos_info_ex` and `tv_verify_mod_coloring_go`.
+raw x86_fn_memo_on :: {use_memo : Bool, idx : Nat, arity : Nat, body : Tree} -> Bool :=>
+	if (use_memo && not(is_zero(arity)) && nat_lt(arity, 4)) {
+		let (has_call, (has_tail, (writes_arg, has_mem))) := fx_memo_scan(idx, arity, true, body)
+		has_call && not(has_tail) && not(writes_arg) && not(has_mem)
+	} else { false }
+
 raw let fx_build_fn_pseudos_info_ex := {use_memo, idx, fo_fn, tc_st} => {
 	let (_, payload) := fo_fn
 	let (hdr, body) := payload
@@ -2245,11 +2252,7 @@ raw let fx_build_fn_pseudos_info_ex := {use_memo, idx, fo_fn, tc_st} => {
 	let stats := fx_analyze_expr(body)
 	let total_slots := raw_nat_max(arity + num_locals, XFnStats.max_slot(stats))
 	let out_slots := XFnStats.max_out(stats)
-	let memo_on :=
-		if (use_memo && not(is_zero(arity)) && nat_lt(arity, 4)) {
-			let (has_call, (has_tail, (writes_arg, has_mem))) := fx_memo_scan(idx, arity, true, body)
-			has_call && not(has_tail) && not(writes_arg) && not(has_mem)
-		} else { false }
+	let memo_on := x86_fn_memo_on(use_memo, idx, arity, body)
 	let slot_map := x86_plan_fn_slot_map(arity, total_slots, memo_on, body)
 	let num_phys :=
 		if (slot_map.is_nil) { total_slots }
