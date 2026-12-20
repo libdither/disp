@@ -1,0 +1,423 @@
+// ============================================================================
+// Canonical Signed Integers (`IntC`) & Abelian Group Laws (`lib/int_c.disp`)
+// Verified directly by `core/kernel.disp` (zero axioms).
+// ============================================================================
+// Canonical signed integers `IntC`: `Zero = 0`, `Pos(n) = +(n + 1)`, `Neg(n) = -(n + 1)`.
+// Shared directly between the 1-groupoid circle `S1Gpd` (`lib/groupoid_s1.disp`)
+// and the finite-potential Cartesian cubical circle `CartS1`
+// (`lib/presheaf/cart_s1.disp`, `lib/presheaf/cart_s1_kan.disp`).
+open use "surface.disp"
+open use "base.disp"
+
+/// Canonical signed integers: `Zero = 0`, `Pos(n) = +(n + 1)`, `Neg(n) = -(n + 1)`
+export Enum.idx("IntC", < Zero, Pos : [Nat], Neg : [Nat] >)
+
+impl IntC {
+	/// Zero, `+1`, and `-1` in `IntC`
+	z_zero : IntC := IntC.Zero
+	z_one  : IntC := IntC.Pos(0)
+	z_neg1 : IntC := IntC.Neg(0)
+
+	/// Successor `q + 1` on `IntC`
+	rec z_succ : IntC -> IntC := {q} =>
+		match q {
+			IntC.Zero => IntC.Pos(0),
+			IntC.Pos(n) => IntC.Pos(succ(n)),
+			IntC.Neg(n) => if (is_zero(n)) { IntC.Zero } else { IntC.Neg(nat_pred(n)) },
+		}
+
+	/// Predecessor `q - 1` on `IntC`
+	rec z_pred : IntC -> IntC := {q} =>
+		match q {
+			IntC.Zero => IntC.Neg(0),
+			IntC.Pos(n) => if (is_zero(n)) { IntC.Zero } else { IntC.Pos(nat_pred(n)) },
+			IntC.Neg(n) => IntC.Neg(succ(n)),
+		}
+
+	/// Negation `-q` on `IntC`
+	rec z_neg : IntC -> IntC := {q} =>
+		match q {
+			IntC.Zero => IntC.Zero,
+			IntC.Pos(n) => IntC.Neg(n),
+			IntC.Neg(n) => IntC.Pos(n),
+		}
+
+	/// Normalize a difference `a - b` of naturals into canonical `IntC`
+	rec nat_sub_z : Nat -> Nat -> IntC := {a, b} =>
+		if (is_zero(a)) { if (is_zero(b)) { IntC.Zero } else { IntC.Neg(nat_pred(b)) } }
+		else if (is_zero(b)) { IntC.Pos(nat_pred(a)) }
+		else { IntC.nat_sub_z(nat_pred(a), nat_pred(b)) }
+
+	/// Positive and negative parts of a canonical `IntC` (`p = z_pos_part(p) - z_neg_part(p)`)
+	rec z_pos_part : IntC -> Nat := {p} =>
+		match p {
+			IntC.Zero => 0,
+			IntC.Pos(n) => succ(n),
+			IntC.Neg(_n) => 0,
+		}
+
+	rec z_neg_part : IntC -> Nat := {p} =>
+		match p {
+			IntC.Zero => 0,
+			IntC.Pos(_n) => 0,
+			IntC.Neg(n) => succ(n),
+		}
+
+	/// Iterate `z_succ` `n` times
+	rec iter_succ : Nat -> IntC -> IntC := {n, q} =>
+		if (is_zero(n)) { q } else { IntC.z_succ(IntC.iter_succ(nat_pred(n), q)) }
+
+	/// Iterate `z_pred` `n` times
+	rec iter_pred : Nat -> IntC -> IntC := {n, q} =>
+		if (is_zero(n)) { q } else { IntC.z_pred(IntC.iter_pred(nat_pred(n), q)) }
+
+	/// Normalized-difference form of integer addition (used for algebraic laws)
+	z_add_raw : IntC -> IntC -> IntC := {p, q} =>
+		IntC.nat_sub_z(
+			nat_add(IntC.z_pos_part(p), IntC.z_pos_part(q)),
+			nat_add(IntC.z_neg_part(p), IntC.z_neg_part(q)))
+
+	/// Canonical integer addition `p + q` (structural on `p`: `0 + q == q` definitionally)
+	rec z_add : IntC -> IntC -> IntC := {p, q} =>
+		match p {
+			IntC.Zero => q,
+			IntC.Pos(n) => IntC.z_succ(IntC.iter_succ(n, q)),
+			IntC.Neg(n) => IntC.z_pred(IntC.iter_pred(n, q)),
+		}
+
+	/// Canonical integer subtraction `a - b := (pa + nb) - (na + pb)` (equals `a + (-b)`)
+	z_sub : IntC -> IntC -> IntC := {a, b} =>
+		IntC.nat_sub_z(
+			nat_add(IntC.z_pos_part(a), IntC.z_neg_part(b)),
+			nat_add(IntC.z_neg_part(a), IntC.z_pos_part(b)))
+
+	// ---- Natural-number helpers for `nat_sub_z` ----
+
+	rec nat_add_succ_r : {a : Nat, b : Nat} -> Eq(nat_add(a, succ(b)), succ(nat_add(a, b))) :=>
+		if (is_zero(a)) { qed } else { seq(IntC.nat_add_succ_r(nat_pred(a), b), qed) }
+
+	rec nat_add_comm : {a : Nat, b : Nat} -> Eq(nat_add(a, b), nat_add(b, a)) :=>
+		if (is_zero(a)) { seq(add_zero_r(b), qed) }
+		else { seq(IntC.nat_add_comm(nat_pred(a), b), seq(IntC.nat_add_succ_r(b, nat_pred(a)), qed)) }
+
+	rec nat_add_assoc : {a : Nat, b : Nat, c : Nat} ->
+		Eq(nat_add(nat_add(a, b), c), nat_add(a, nat_add(b, c))) :=>
+		if (is_zero(a)) { qed } else { seq(IntC.nat_add_assoc(nat_pred(a), b, c), qed) }
+
+	rec nat_add_left_comm : {a : Nat, b : Nat, c : Nat} ->
+		Eq(nat_add(a, nat_add(b, c)), nat_add(b, nat_add(a, c))) :=>
+		if (is_zero(a)) { qed }
+		else {
+			seq(IntC.nat_add_succ_r(b, nat_add(nat_pred(a), c)),
+			seq(IntC.nat_add_left_comm(nat_pred(a), b, c), qed))
+		}
+
+	nat_add_swap_mid : {w : Nat, x : Nat, y : Nat, z : Nat} ->
+		Eq(nat_add(nat_add(w, x), nat_add(y, z)), nat_add(nat_add(w, y), nat_add(x, z))) :=>
+		seq(IntC.nat_add_assoc(w, x, nat_add(y, z)),
+		seq(IntC.nat_add_left_comm(x, y, z),
+		seq(IntC.nat_add_assoc(w, y, nat_add(x, z)), qed)))
+
+	rec nat_sub_z_self : {n : Nat} -> Eq(IntC.nat_sub_z(n, n), IntC.Zero) :=>
+		if (is_zero(n)) { qed } else { IntC.nat_sub_z_self(nat_pred(n)) }
+
+	rec nat_sub_z_neg : {a : Nat, b : Nat} -> Eq(IntC.z_neg(IntC.nat_sub_z(a, b)), IntC.nat_sub_z(b, a)) :=>
+		if (is_zero(a)) { if (is_zero(b)) { qed } else { qed } }
+		else if (is_zero(b)) { qed }
+		else { IntC.nat_sub_z_neg(nat_pred(a), nat_pred(b)) }
+
+	rec nat_sub_z_add_cancel_l : {c : Nat, a : Nat, b : Nat} ->
+		Eq(IntC.nat_sub_z(nat_add(c, a), nat_add(c, b)), IntC.nat_sub_z(a, b)) :=>
+		if (is_zero(c)) { qed } else { IntC.nat_sub_z_add_cancel_l(nat_pred(c), a, b) }
+
+	rec nat_sub_z_cancel_l : {a : Nat, b : Nat, c : Nat, d : Nat} ->
+		Eq(IntC.nat_sub_z(nat_add(IntC.z_pos_part(IntC.nat_sub_z(a, b)), c),
+			nat_add(IntC.z_neg_part(IntC.nat_sub_z(a, b)), d)),
+			IntC.nat_sub_z(nat_add(a, c), nat_add(b, d))) :=>
+		if (is_zero(a)) { if (is_zero(b)) { qed } else { qed } }
+		else if (is_zero(b)) { qed }
+		else { IntC.nat_sub_z_cancel_l(nat_pred(a), nat_pred(b), c, d) }
+
+	rec nat_sub_z_cancel_r : {c : Nat, d : Nat, a : Nat, b : Nat} ->
+		Eq(IntC.nat_sub_z(nat_add(a, IntC.z_pos_part(IntC.nat_sub_z(c, d))),
+			nat_add(b, IntC.z_neg_part(IntC.nat_sub_z(c, d)))),
+			IntC.nat_sub_z(nat_add(a, c), nat_add(b, d))) :=>
+		if (is_zero(c)) { if (is_zero(d)) { qed } else { qed } }
+		else if (is_zero(d)) { qed }
+		else {
+			seq(IntC.nat_add_succ_r(a, nat_pred(c)),
+			seq(IntC.nat_add_succ_r(b, nat_pred(d)),
+			seq(IntC.nat_sub_z_cancel_r(nat_pred(c), nat_pred(d), a, b), qed)))
+		}
+
+	rec nat_sub_z_cancel_r_swap : {c : Nat, d : Nat, a : Nat, b : Nat} ->
+		Eq(IntC.nat_sub_z(nat_add(a, IntC.z_neg_part(IntC.nat_sub_z(c, d))),
+			nat_add(b, IntC.z_pos_part(IntC.nat_sub_z(c, d)))),
+			IntC.nat_sub_z(nat_add(a, d), nat_add(b, c))) :=>
+		if (is_zero(c)) { if (is_zero(d)) { qed } else { qed } }
+		else if (is_zero(d)) { qed }
+		else {
+			seq(IntC.nat_add_succ_r(a, nat_pred(d)),
+			seq(IntC.nat_add_succ_r(b, nat_pred(c)),
+			seq(IntC.nat_sub_z_cancel_r_swap(nat_pred(c), nat_pred(d), a, b), qed)))
+		}
+
+	rec nat_sub_z_succ_l : {a : Nat, b : Nat} ->
+		Eq(IntC.nat_sub_z(succ(a), b), IntC.z_succ(IntC.nat_sub_z(a, b))) :=>
+		if (is_zero(a)) {
+			if (is_zero(b)) { qed }
+			else if (is_zero(nat_pred(b))) { qed }
+			else { qed }
+		} else if (is_zero(b)) { qed }
+		else { IntC.nat_sub_z_succ_l(nat_pred(a), nat_pred(b)) }
+
+	rec nat_sub_z_succ_r : {a : Nat, b : Nat} ->
+		Eq(IntC.nat_sub_z(a, succ(b)), IntC.z_pred(IntC.nat_sub_z(a, b))) :=>
+		if (is_zero(a)) { if (is_zero(b)) { qed } else { qed } }
+		else if (is_zero(b)) {
+			if (is_zero(nat_pred(a))) { qed } else { qed }
+		} else { IntC.nat_sub_z_succ_r(nat_pred(a), nat_pred(b)) }
+
+	// ---- Abelian group laws on `IntC` ----
+
+	/// `z_succ(z_pred(q)) == q`
+	z_succ_pred : {q : IntC} -> Eq(IntC.z_succ(IntC.z_pred(q)), q) :=>
+		match q {
+			IntC.Zero => qed,
+			IntC.Pos(n) => if (is_zero(n)) { qed } else { qed },
+			IntC.Neg(_n) => qed,
+		}
+
+	/// `z_pred(z_succ(q)) == q`
+	z_pred_succ : {q : IntC} -> Eq(IntC.z_pred(IntC.z_succ(q)), q) :=>
+		match q {
+			IntC.Zero => qed,
+			IntC.Pos(_n) => qed,
+			IntC.Neg(n) => if (is_zero(n)) { qed } else { qed },
+		}
+
+	/// Double negation `-(-q) == q`
+	z_neg_neg : {q : IntC} -> Eq(IntC.z_neg(IntC.z_neg(q)), q) :=>
+		match q {
+			IntC.Zero => qed,
+			IntC.Pos(_n) => qed,
+			IntC.Neg(_n) => qed,
+		}
+
+	/// Left identity for normalized-difference addition `z_add_raw(0, q) == q`
+	rec z_add_raw_id_l : {q : IntC} -> Eq(IntC.z_add_raw(IntC.Zero, q), q) :=>
+		match q {
+			IntC.Zero => qed,
+			IntC.Pos(_n) => qed,
+			IntC.Neg(_n) => qed,
+		}
+
+	/// Left identity `0 + q == q` (definitional!)
+	z_add_id_l : {q : IntC} -> Eq(IntC.z_add(IntC.Zero, q), q) :=> qed
+
+	rec iter_succ_nat : {n : Nat, q : IntC} ->
+		Eq(IntC.nat_sub_z(nat_add(n, IntC.z_pos_part(q)), IntC.z_neg_part(q)), IntC.iter_succ(n, q)) :=>
+		if (is_zero(n)) { IntC.z_add_raw_id_l(q) }
+		else {
+			seq(IntC.iter_succ_nat(nat_pred(n), q),
+			seq(IntC.nat_sub_z_succ_l(nat_add(nat_pred(n), IntC.z_pos_part(q)), IntC.z_neg_part(q)), qed))
+		}
+
+	rec iter_pred_nat : {n : Nat, q : IntC} ->
+		Eq(IntC.nat_sub_z(IntC.z_pos_part(q), nat_add(n, IntC.z_neg_part(q))), IntC.iter_pred(n, q)) :=>
+		if (is_zero(n)) { IntC.z_add_raw_id_l(q) }
+		else {
+			seq(IntC.iter_pred_nat(nat_pred(n), q),
+			seq(IntC.nat_sub_z_succ_r(IntC.z_pos_part(q), nat_add(nat_pred(n), IntC.z_neg_part(q))), qed))
+		}
+
+	/// Bridge `z_add(p, q) == z_add_raw(p, q)` connecting structural addition to normalized difference
+	rec z_add_eq_raw : {p : IntC} -> ({q : IntC} -> Eq(IntC.z_add(p, q), IntC.z_add_raw(p, q))) := {p} =>
+		match p {
+			IntC.Zero => {q} => seq(IntC.z_add_raw_id_l(q), qed),
+			IntC.Pos(n) => {q} =>
+				seq(IntC.iter_succ_nat(n, q),
+				seq(IntC.nat_sub_z_succ_l(nat_add(n, IntC.z_pos_part(q)), IntC.z_neg_part(q)), qed)),
+			IntC.Neg(n) => {q} =>
+				seq(IntC.iter_pred_nat(n, q),
+				seq(IntC.nat_sub_z_succ_r(IntC.z_pos_part(q), nat_add(n, IntC.z_neg_part(q))), qed)),
+		}
+
+	rec z_add_raw_id_r : {p : IntC} -> Eq(IntC.z_add_raw(p, IntC.Zero), p) :=>
+		match p {
+			IntC.Zero => qed,
+			IntC.Pos(n) => seq(add_zero_r(succ(n)), qed),
+			IntC.Neg(n) => seq(add_zero_r(succ(n)), qed),
+		}
+
+	/// Right identity `p + 0 == p`
+	z_add_id_r : {p : IntC} -> Eq(IntC.z_add(p, IntC.Zero), p) :=>
+		seq(IntC.z_add_eq_raw(p, IntC.Zero), seq(IntC.z_add_raw_id_r(p), qed))
+
+	rec z_add_raw_inv_l : {p : IntC} -> Eq(IntC.z_add_raw(IntC.z_neg(p), p), IntC.Zero) :=>
+		match p {
+			IntC.Zero => qed,
+			IntC.Pos(n) => seq(add_zero_r(succ(n)), IntC.nat_sub_z_self(succ(n))),
+			IntC.Neg(n) => seq(add_zero_r(succ(n)), IntC.nat_sub_z_self(succ(n))),
+		}
+
+	/// Left inverse `(-p) + p == 0`
+	z_add_inv_l : {p : IntC} -> Eq(IntC.z_add(IntC.z_neg(p), p), IntC.Zero) :=>
+		seq(IntC.z_add_eq_raw(IntC.z_neg(p), p), seq(IntC.z_add_raw_inv_l(p), qed))
+
+	rec z_add_raw_inv_r : {p : IntC} -> Eq(IntC.z_add_raw(p, IntC.z_neg(p)), IntC.Zero) :=>
+		match p {
+			IntC.Zero => qed,
+			IntC.Pos(n) => seq(add_zero_r(succ(n)), IntC.nat_sub_z_self(succ(n))),
+			IntC.Neg(n) => seq(add_zero_r(succ(n)), IntC.nat_sub_z_self(succ(n))),
+		}
+
+	/// Right inverse `p + (-p) == 0`
+	z_add_inv_r : {p : IntC} -> Eq(IntC.z_add(p, IntC.z_neg(p)), IntC.Zero) :=>
+		seq(IntC.z_add_eq_raw(p, IntC.z_neg(p)), seq(IntC.z_add_raw_inv_r(p), qed))
+
+	rec z_add_raw_comm : {p : IntC, q : IntC} -> Eq(IntC.z_add_raw(p, q), IntC.z_add_raw(q, p)) :=>
+		seq(IntC.nat_add_comm(IntC.z_pos_part(p), IntC.z_pos_part(q)),
+		seq(IntC.nat_add_comm(IntC.z_neg_part(p), IntC.z_neg_part(q)), qed))
+
+	/// Commutativity `p + q == q + p`
+	z_add_comm : {p : IntC, q : IntC} -> Eq(IntC.z_add(p, q), IntC.z_add(q, p)) :=>
+		seq(IntC.z_add_eq_raw(p, q),
+		seq(IntC.z_add_eq_raw(q, p), seq(IntC.z_add_raw_comm(p, q), qed)))
+
+	z_neg_succ : {q : IntC} -> Eq(IntC.z_neg(IntC.z_succ(q)), IntC.z_pred(IntC.z_neg(q))) :=>
+		match q {
+			IntC.Zero => qed,
+			IntC.Pos(_n) => qed,
+			IntC.Neg(n) => if (is_zero(n)) { qed } else { qed },
+		}
+
+	z_neg_pred : {q : IntC} -> Eq(IntC.z_neg(IntC.z_pred(q)), IntC.z_succ(IntC.z_neg(q))) :=>
+		match q {
+			IntC.Zero => qed,
+			IntC.Pos(n) => if (is_zero(n)) { qed } else { qed },
+			IntC.Neg(_n) => qed,
+		}
+
+	rec z_neg_iter_succ : {n : Nat, q : IntC} -> Eq(IntC.z_neg(IntC.iter_succ(n, q)), IntC.iter_pred(n, IntC.z_neg(q))) :=>
+		if (is_zero(n)) { qed }
+		else {
+			seq(IntC.z_neg_succ(IntC.iter_succ(nat_pred(n), q)),
+			seq(IntC.z_neg_iter_succ(nat_pred(n), q), qed))
+		}
+
+	rec z_neg_iter_pred : {n : Nat, q : IntC} -> Eq(IntC.z_neg(IntC.iter_pred(n, q)), IntC.iter_succ(n, IntC.z_neg(q))) :=>
+		if (is_zero(n)) { qed }
+		else {
+			seq(IntC.z_neg_pred(IntC.iter_pred(nat_pred(n), q)),
+			seq(IntC.z_neg_iter_pred(nat_pred(n), q), qed))
+		}
+
+	/// Negation distributes over addition `-(p + q) == (-p) + (-q)`
+	z_neg_add : {p : IntC, q : IntC} -> Eq(IntC.z_neg(IntC.z_add(p, q)), IntC.z_add(IntC.z_neg(p), IntC.z_neg(q))) :=>
+		match p {
+			IntC.Zero => qed,
+			IntC.Pos(n) => seq(IntC.z_neg_succ(IntC.iter_succ(n, q)), seq(IntC.z_neg_iter_succ(n, q), qed)),
+			IntC.Neg(n) => seq(IntC.z_neg_pred(IntC.iter_pred(n, q)), seq(IntC.z_neg_iter_pred(n, q), qed)),
+		}
+
+	/// Flat `Nat`-level associativity for `nat_sub_z`
+	rec z_add_assoc_nat : {pa : Nat, na : Nat, pb : Nat, nb : Nat, pc : Nat, nc : Nat} ->
+		Eq(
+			IntC.nat_sub_z(
+				nat_add(IntC.z_pos_part(IntC.nat_sub_z(nat_add(pa, pb), nat_add(na, nb))), pc),
+				nat_add(IntC.z_neg_part(IntC.nat_sub_z(nat_add(pa, pb), nat_add(na, nb))), nc)),
+			IntC.nat_sub_z(
+				nat_add(pa, IntC.z_pos_part(IntC.nat_sub_z(nat_add(pb, pc), nat_add(nb, nc)))),
+				nat_add(na, IntC.z_neg_part(IntC.nat_sub_z(nat_add(pb, pc), nat_add(nb, nc)))))) :=>
+		seq(IntC.nat_add_assoc(pa, pb, pc),
+		seq(IntC.nat_add_assoc(na, nb, nc),
+		seq(IntC.nat_sub_z_cancel_l(nat_add(pa, pb), nat_add(na, nb), pc, nc),
+		seq(IntC.nat_sub_z_cancel_r(nat_add(pb, pc), nat_add(nb, nc), pa, na), qed))))
+
+	rec z_add_raw_assoc : {p : IntC, q : IntC, r : IntC} ->
+		Eq(IntC.z_add_raw(IntC.z_add_raw(p, q), r), IntC.z_add_raw(p, IntC.z_add_raw(q, r))) :=>
+		IntC.z_add_assoc_nat(
+			IntC.z_pos_part(p), IntC.z_neg_part(p),
+			IntC.z_pos_part(q), IntC.z_neg_part(q),
+			IntC.z_pos_part(r), IntC.z_neg_part(r))
+
+	/// Associativity `(p + q) + r == p + (q + r)`
+	z_add_assoc : {p : IntC, q : IntC, r : IntC} ->
+		Eq(IntC.z_add(IntC.z_add(p, q), r), IntC.z_add(p, IntC.z_add(q, r))) :=>
+		seq(IntC.z_add_eq_raw(p, q),
+		seq(IntC.z_add_eq_raw(IntC.z_add_raw(p, q), r),
+		seq(IntC.z_add_eq_raw(q, r),
+		seq(IntC.z_add_eq_raw(p, IntC.z_add_raw(q, r)),
+		seq(IntC.z_add_raw_assoc(p, q, r), qed)))))
+
+	/// Self subtraction `a - a == 0`
+	z_sub_self : {a : IntC} -> Eq(IntC.z_sub(a, a), IntC.Zero) :=>
+		seq(IntC.nat_add_comm(IntC.z_neg_part(a), IntC.z_pos_part(a)),
+		IntC.nat_sub_z_self(nat_add(IntC.z_pos_part(a), IntC.z_neg_part(a))))
+
+	/// Right zero subtraction `a - 0 == a`
+	z_sub_zero_r : {a : IntC} -> Eq(IntC.z_sub(a, IntC.Zero), a) :=>
+		seq(add_zero_r(IntC.z_pos_part(a)),
+		seq(add_zero_r(IntC.z_neg_part(a)), IntC.z_add_raw_id_l(a)))
+
+	/// Flat `Nat`-level helper for `(b + r) - b == r`
+	rec z_add_sub_cancel_nat : {pb : Nat, nb : Nat, pr : Nat, nr : Nat} ->
+		Eq(
+			IntC.nat_sub_z(
+				nat_add(IntC.z_pos_part(IntC.nat_sub_z(nat_add(pb, pr), nat_add(nb, nr))), nb),
+				nat_add(IntC.z_neg_part(IntC.nat_sub_z(nat_add(pb, pr), nat_add(nb, nr))), pb)),
+			IntC.nat_sub_z(pr, nr)) :=>
+		seq(IntC.nat_add_comm(pb, nb),
+		seq(IntC.nat_add_assoc(nb, pb, pr),
+		seq(IntC.nat_add_comm(nat_add(pb, pr), nb),
+		seq(IntC.nat_add_assoc(pb, nb, nr),
+		seq(IntC.nat_add_comm(nat_add(nb, nr), pb),
+		seq(IntC.nat_sub_z_cancel_l(nat_add(pb, pr), nat_add(nb, nr), nb, pb),
+		seq(IntC.nat_sub_z_add_cancel_l(nat_add(nb, pb), pr, nr), qed)))))))
+
+	/// `(b + r) - b == r` (shared with `CartS1` face fillers)
+	z_add_sub_cancel : {b : IntC, r : IntC} -> Eq(IntC.z_sub(IntC.z_add(b, r), b), r) :=>
+		seq(IntC.z_add_eq_raw(b, r),
+		seq(IntC.z_add_sub_cancel_nat(
+			IntC.z_pos_part(b), IntC.z_neg_part(b),
+			IntC.z_pos_part(r), IntC.z_neg_part(r)),
+		IntC.z_add_raw_id_l(r)))
+
+	/// Flat `Nat`-level helper for `(a - d) - (b - d) == a - b`
+	rec z_sub_cancel_nat : {pa : Nat, na : Nat, pb : Nat, nb : Nat, pd : Nat, nd : Nat} ->
+		Eq(
+			IntC.nat_sub_z(
+				nat_add(IntC.z_pos_part(IntC.nat_sub_z(nat_add(pa, nd), nat_add(na, pd))),
+					IntC.z_neg_part(IntC.nat_sub_z(nat_add(pb, nd), nat_add(nb, pd)))),
+				nat_add(IntC.z_neg_part(IntC.nat_sub_z(nat_add(pa, nd), nat_add(na, pd))),
+					IntC.z_pos_part(IntC.nat_sub_z(nat_add(pb, nd), nat_add(nb, pd))))),
+			IntC.nat_sub_z(nat_add(pa, nb), nat_add(na, pb))) :=>
+		seq(IntC.nat_add_comm(pd, nd),
+		seq(IntC.nat_add_comm(nat_add(pa, nb), nat_add(nd, pd)),
+		seq(IntC.nat_add_swap_mid(pa, nd, nb, pd),
+		seq(IntC.nat_add_comm(nat_add(na, pb), nat_add(pd, nd)),
+		seq(IntC.nat_add_swap_mid(na, pd, pb, nd),
+		seq(IntC.nat_sub_z_cancel_l(nat_add(pa, nd), nat_add(na, pd),
+				IntC.z_neg_part(IntC.nat_sub_z(nat_add(pb, nd), nat_add(nb, pd))),
+				IntC.z_pos_part(IntC.nat_sub_z(nat_add(pb, nd), nat_add(nb, pd)))),
+		seq(IntC.nat_sub_z_cancel_r_swap(nat_add(pb, nd), nat_add(nb, pd), nat_add(pa, nd), nat_add(na, pd)),
+		seq(IntC.nat_sub_z_add_cancel_l(nat_add(nd, pd), nat_add(pa, nb), nat_add(na, pb)), qed))))))))
+
+	/// Rebasing cancellation `(a - d) - (b - d) == a - b` (shared with `CartS1.lawful_from`)
+	z_sub_cancel : {a : IntC, b : IntC, d : IntC} ->
+		Eq(IntC.z_sub(IntC.z_sub(a, d), IntC.z_sub(b, d)), IntC.z_sub(a, b)) :=>
+		IntC.z_sub_cancel_nat(
+			IntC.z_pos_part(a), IntC.z_neg_part(a),
+			IntC.z_pos_part(b), IntC.z_neg_part(b),
+			IntC.z_pos_part(d), IntC.z_neg_part(d))
+
+	// ---- `iter_succ` / `iter_pred` constructors ----
+
+	iter_succ_pos : {n : Nat} -> Eq(IntC.z_succ(IntC.iter_succ(n, IntC.Zero)), IntC.Pos(n)) :=>
+		IntC.z_add_id_r(IntC.Pos(n))
+
+	iter_pred_neg : {n : Nat} -> Eq(IntC.z_pred(IntC.iter_pred(n, IntC.Zero)), IntC.Neg(n)) :=>
+		IntC.z_add_id_r(IntC.Neg(n))
+
+}

@@ -1328,3 +1328,74 @@ boolean : (Type_0 -> Refine(Bool, {_} => true)) -> Type_0 -> Bool := {f, X} => i
 items : (Type_0 -> Refine(List(Nat), {_} => true)) -> Type_0 -> Bool := {f, X} => is_nil(f(X))
 point : (Type_0 -> Refine(Pair(Nat, Unit), {_} => true)) -> Type_0 -> Bool := {f, X} => is_zero(f(X).fst)
 apply : {X : Type_0} -> (X -> Refine(Bool, {_} => true)) -> X -> Bool := {_, f, x} => is_leaf(f(x))
+
+// ---- Capability row partial order boundaries (core/kernel.disp) ----
+// PURE < BASE < {DATA, IND} < FULL (= FIX); DATA < ELIM; {FULL, ELIM} < HYBRID < INTENSIONAL
+
+/// reject no_w
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_BASE), elab_settings)
+no_w : WList(Nat) := wnil
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_DATA), elab_settings)
+ok_w : WList(Nat) := wcons(1, wnil)
+
+/// reject no_ind
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_DATA), elab_settings)
+rec no_ind : {n : Nat} -> Nat :=> if (is_zero(n)) { 0 } else { succ(no_ind(nat_pred(n))) }
+
+/// reject no_elim
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_DATA), elab_settings)
+no_elim : WList(Nat) -> Nat := w_rec({shape, _children, ih} => if (shape.fst) { succ(ih(t)) } else { 0 })
+
+/// reject no_elim
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_FULL), elab_settings)
+no_elim : WList(Nat) -> Nat := w_rec({shape, _children, ih} => if (shape.fst) { succ(ih(t)) } else { 0 })
+
+/// reject no_ind
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_ELIM), elab_settings)
+rec no_ind : {n : Nat} -> Nat :=> if (is_zero(n)) { 0 } else { succ(no_ind(nat_pred(n))) }
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_HYBRID), elab_settings)
+rec ok_ind : {n : Nat} -> Nat :=> if (is_zero(n)) { 0 } else { succ(ok_ind(nat_pred(n))) }
+ok_w : WList(Nat) := wcons(1, wnil)
+ok_elim : WList(Nat) -> Nat := w_rec({shape, _children, ih} => if (shape.fst) { succ(ih(t)) } else { 0 })
+test ok_ind(2) = 2
+test ok_elim(ok_w) = 1
+
+/// reject kernel verification failed: inspect
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_HYBRID), elab_settings)
+inspect : Any -> Bool := {x} => is_leaf(x)
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_INTENSIONAL), elab_settings)
+inspect_leaf : Any -> Bool := {x} => is_leaf(x)
+inspect_fork : Any -> Bool := {x} => is_fork(x)
+inspect_eq : Any -> Any -> Bool := {x, y} => x == y
+test inspect_leaf(t) = true
+test inspect_leaf(1) = false
+test inspect_fork(1) = true
+test inspect_eq(1, 1) = true
+test inspect_eq(1, 2) = false
+
+/// accept
+open use "lib/surface.disp"
+let data_k := use raw "lib/typeset.disp" { ROW := ROW_DATA }
+let elab_settings := data_k.elab_settings
+ok_w_from_typeset : WList(Nat) := wcons(2, wnil)
+
+/// reject no_ind
+open use "lib/surface.disp"
+let data_k := use raw "lib/typeset.disp" { ROW := ROW_DATA }
+let elab_settings := data_k.elab_settings
+rec no_ind : {n : Nat} -> Nat :=> if (is_zero(n)) { 0 } else { succ(no_ind(nat_pred(n))) }

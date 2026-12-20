@@ -1,0 +1,525 @@
+// ============================================================================
+// Open Partial Equivalence Relations (`lib/per.disp`)
+// Verified directly by `core/kernel.disp` (zero Tarski codes, zero axioms).
+// ============================================================================
+// Builds open PERs directly over `RelType` (`lib/transport.disp`), reusing
+// `Setoid`, `QuotMap`, and `parity_rel` from `lib/eq.disp`:
+//   - Symmetry & transitivity (`PER.IsPER`) without assuming reflexivity
+//   - Supported carriers (`PER.InDom`, `PER.dom_l`, `PER.dom_r`) and `PER.IsTotal`
+//   - Open combinators: `PER.disc`, `PER.pair_per`, `PER.fn` (related inputs -> related outputs),
+//     `PER.cong_ho`, `PER.Morph` / `PER.quot_elim`, discrete-codomain `QuotMap` bridge
+//   - Concrete instances: `PER.Parity`, `PER.IntZ`, and genuinely partial `PER.EvenNat`
+//   - Preservation-checked `PER.Equiv` (`equiv_refl`, `equiv_sym`, `equiv_trans`,
+//     `pair_equiv`, `fn_equiv`, `ho_equiv`) and sound restricted `RelEquiv` bridge
+//     with a verified counterexample (`parity_disc_rel_equiv` + `parity_disc_no_resp`).
+open use "surface.disp"
+open use "base.disp"
+open use "eq.disp"
+open use "transport.disp"
+
+// Product/function PER combinators open two `RelType`s plus pairs/equivalences.
+let elab_settings := cons(pair("seed_depth", 12), elab_settings)
+
+impl PER {
+	/// Symmetry (`false`) and transitivity (`true`) laws for a partial equivalence relation
+	IsPER : RelType -> Type_0 := {P} =>
+		{k : Bool} ->
+			if (k) { {x : P.fst, y : P.fst, z : P.fst} -> P.snd(x, y) -> P.snd(y, z) -> P.snd(x, z) }
+			else { {x : P.fst, y : P.fst} -> P.snd(x, y) -> P.snd(y, x) }
+
+	/// Project symmetry from `PER.IsPER`
+	sym : {P : RelType} -> PER.IsPER(P) -> {x : P.fst, y : P.fst} -> P.snd(x, y) -> P.snd(y, x) :=>
+		{lp, x, y, r} => lp(false, x, y, r)
+
+	/// Project transitivity from `PER.IsPER`
+	trans : {P : RelType} -> PER.IsPER(P) ->
+		{x : P.fst, y : P.fst, z : P.fst} -> P.snd(x, y) -> P.snd(y, z) -> P.snd(x, z) :=>
+		{lp, x, y, z, r1, r2} => lp(true, x, y, z, r1, r2)
+
+	/// Supported carrier of a PER: elements related to themselves
+	InDom : {P : RelType} -> P.fst -> Type_0 :=> {x} => P.snd(x, x)
+
+	/// Any left endpoint of a PER witness lies in the supported carrier
+	dom_l : {P : RelType} -> PER.IsPER(P) -> {x : P.fst, y : P.fst} -> P.snd(x, y) -> PER.InDom(P, x) :=>
+		{lp, x, y, r} => PER.trans(P, lp, x, y, x, r, PER.sym(P, lp, x, y, r))
+
+	/// Any right endpoint of a PER witness lies in the supported carrier
+	dom_r : {P : RelType} -> PER.IsPER(P) -> {x : P.fst, y : P.fst} -> P.snd(x, y) -> PER.InDom(P, y) :=>
+		{lp, x, y, r} => PER.trans(P, lp, y, x, y, PER.sym(P, lp, x, y, r), r)
+
+	/// Totality (reflexivity across the entire carrier)
+	IsTotal : RelType -> Type_0 := {P} => {x : P.fst} -> PER.InDom(P, x)
+
+	/// Underlying `RelType` of a `Setoid` (`lib/eq.disp`)
+	from_setoid : Setoid -> RelType := {S} => pair(S.fst, S.snd.fst)
+
+	/// Every `Setoid` induces a lawful PER
+	from_setoid_is_per : {S : Setoid} -> PER.IsPER(PER.from_setoid(S)) :=>
+		{k} => if (k) { S.snd.snd.snd.snd } else { S.snd.snd.snd.fst }
+
+	/// Every `Setoid` is a total PER
+	from_setoid_total : {S : Setoid} -> PER.IsTotal(PER.from_setoid(S)) :=> S.snd.snd.fst
+
+	/// Promote a lawful total PER back to a `Setoid`
+	to_setoid : {P : RelType} -> PER.IsPER(P) -> PER.IsTotal(P) -> Setoid :=>
+		{lp, tot} => pair(P.fst, pair(P.snd, pair(tot, pair(
+			{x, y, r} => lp(false, x, y, r),
+			{x, y, z, r1, r2} => lp(true, x, y, z, r1, r2)
+		))))
+
+	// ---- Open PER combinators ----
+
+	/// Discrete PER on any `Type_0` (`Eq`)
+	disc : Type_0 -> RelType := {A} => RelType.eq(A)
+
+	/// Discrete PER lawfulness
+	disc_is_per : {A : Type_0} -> PER.IsPER(PER.disc(A)) :=>
+		{k} => if (k) { {_x, _y, _z, _r1, _r2} => qed } else { {_x, _y, _r} => qed }
+
+	/// Discrete PER totality
+	disc_total : {A : Type_0} -> PER.IsTotal(PER.disc(A)) :=> {_x} => qed
+
+	/// Componentwise product PER (preserves computational relation witnesses in both slots)
+	pair_per : RelType -> RelType -> RelType := {P, Q} => RelType.pair(P, Q)
+
+	/// Symmetry helper for product PER
+	pair_sym : {P : RelType, Q : RelType} -> PER.IsPER(P) -> PER.IsPER(Q) ->
+		{x : Pair(P.fst, Q.fst), y : Pair(P.fst, Q.fst)} ->
+		Pair(P.snd(x.fst, y.fst), Q.snd(x.snd, y.snd)) ->
+		Pair(P.snd(y.fst, x.fst), Q.snd(y.snd, x.snd)) :=>
+		{lp, lq, x, y, r} => pair(PER.sym(P, lp, x.fst, y.fst, r.fst), PER.sym(Q, lq, x.snd, y.snd, r.snd))
+
+	/// Transitivity helper for product PER
+	pair_trans : {P : RelType, Q : RelType} -> PER.IsPER(P) -> PER.IsPER(Q) ->
+		{x : Pair(P.fst, Q.fst), y : Pair(P.fst, Q.fst), z : Pair(P.fst, Q.fst)} ->
+		Pair(P.snd(x.fst, y.fst), Q.snd(x.snd, y.snd)) ->
+		Pair(P.snd(y.fst, z.fst), Q.snd(y.snd, z.snd)) ->
+		Pair(P.snd(x.fst, z.fst), Q.snd(x.snd, z.snd)) :=>
+		{lp, lq, x, y, z, r1, r2} => pair(
+			PER.trans(P, lp, x.fst, y.fst, z.fst, r1.fst, r2.fst),
+			PER.trans(Q, lq, x.snd, y.snd, z.snd, r1.snd, r2.snd)
+		)
+
+	/// Product of two lawful PERs is a lawful PER
+	pair_is_per : {P : RelType, Q : RelType} ->
+		PER.IsPER(P) -> PER.IsPER(Q) -> PER.IsPER(PER.pair_per(P, Q)) :=>
+		{lp, lq, k} =>
+			if (k) { {x, y, z, r1, r2} => PER.pair_trans(P, Q, lp, lq, x, y, z, r1, r2) }
+			else { {x, y, r} => PER.pair_sym(P, Q, lp, lq, x, y, r) }
+
+	/// Product of two total PERs is total
+	pair_total : {P : RelType, Q : RelType} ->
+		PER.IsTotal(P) -> PER.IsTotal(Q) -> PER.IsTotal(PER.pair_per(P, Q)) :=>
+		{tp, tq, x} => pair(tp(x.fst), tq(x.snd))
+
+	/// Function-space PER: related functions map related inputs to related outputs (genuinely partial!)
+	fn : RelType -> RelType -> RelType := {P, Q} =>
+		pair(P.fst -> Q.fst, {f, g} => {x : P.fst, y : P.fst} -> P.snd(x, y) -> Q.snd(f(x), g(y)))
+
+	/// Symmetry helper for function-space PER
+	fn_sym : {P : RelType, Q : RelType} -> PER.IsPER(P) -> PER.IsPER(Q) ->
+		{f : P.fst -> Q.fst, g : P.fst -> Q.fst} ->
+		({x : P.fst, y : P.fst} -> P.snd(x, y) -> Q.snd(f(x), g(y))) ->
+		({x : P.fst, y : P.fst} -> P.snd(x, y) -> Q.snd(g(x), f(y))) :=>
+		{lp, lq, f, g, r, x, y, pxy} =>
+			PER.sym(Q, lq, f(y), g(x), r(y, x, PER.sym(P, lp, x, y, pxy)))
+
+	/// Transitivity helper for function-space PER
+	fn_trans : {P : RelType, Q : RelType} -> PER.IsPER(P) -> PER.IsPER(Q) ->
+		{f : P.fst -> Q.fst, g : P.fst -> Q.fst, h : P.fst -> Q.fst} ->
+		({x : P.fst, y : P.fst} -> P.snd(x, y) -> Q.snd(f(x), g(y))) ->
+		({x : P.fst, y : P.fst} -> P.snd(x, y) -> Q.snd(g(x), h(y))) ->
+		({x : P.fst, y : P.fst} -> P.snd(x, y) -> Q.snd(f(x), h(y))) :=>
+		{lp, lq, f, g, h, r1, r2, x, y, pxy} =>
+			PER.trans(Q, lq, f(x), g(y), h(y),
+				r1(x, y, pxy),
+				r2(y, y, PER.dom_r(P, lp, x, y, pxy)))
+
+	/// Exponential of two lawful PERs is a lawful PER
+	fn_is_per : {P : RelType, Q : RelType} ->
+		PER.IsPER(P) -> PER.IsPER(Q) -> PER.IsPER(PER.fn(P, Q)) :=>
+		{lp, lq, k} =>
+			if (k) { {f, g, h, r1, r2} => PER.fn_trans(P, Q, lp, lq, f, g, h, r1, r2) }
+			else { {f, g, r} => PER.fn_sym(P, Q, lp, lq, f, g, r) }
+
+	/// Higher-order congruence for any extensional functional `F` in the supported carrier of `(P -> Q) -> R`
+	cong_ho : {P : RelType, Q : RelType, R : RelType, F : (P.fst -> Q.fst) -> R.fst} ->
+		PER.InDom(PER.fn(PER.fn(P, Q), R), F) ->
+		{f : P.fst -> Q.fst, g : P.fst -> Q.fst} ->
+		(PER.fn(P, Q)).snd(f, g) -> R.snd(F(f), F(g)) :=>
+		{extF, f, g, rfg} => extF(f, g, rfg)
+
+	// ---- Quotient morphisms & discrete-codomain `QuotMap` bridge ----
+
+	/// Relation-preserving morphism `P -> Q` (extensional quotient map)
+	Morph : RelType -> RelType -> Type_0 := {P, Q} =>
+		Sigma(P.fst -> Q.fst, {f} => {x : P.fst, y : P.fst} -> P.snd(x, y) -> Q.snd(f(x), f(y)))
+
+	/// Apply a quotient morphism
+	quot_elim : {P : RelType, Q : RelType} -> PER.Morph(P, Q) -> P.fst -> Q.fst :=> {m, x} => m.fst(x)
+
+	/// Quotient morphism respects the domain relation
+	quot_resp : {P : RelType, Q : RelType, m : PER.Morph(P, Q), x : P.fst, y : P.fst} ->
+		P.snd(x, y) -> Q.snd(PER.quot_elim(P, Q, m, x), PER.quot_elim(P, Q, m, y)) :=>
+		{r} => m.snd(x, y, r)
+
+	/// Convert a discrete-codomain `PER.Morph` to `QuotMap` (`lib/eq.disp`)
+	to_quot_map : {P : RelType, B : Type_0} -> PER.Morph(P, PER.disc(B)) -> QuotMap(P.fst, P.snd, B) :=> {m} => m
+
+	/// Lift a `QuotMap` (`lib/eq.disp`) into a discrete-codomain `PER.Morph`
+	of_quot_map : {P : RelType, B : Type_0} -> QuotMap(P.fst, P.snd, B) -> PER.Morph(P, PER.disc(B)) :=> {q} => q
+
+	// ---- Concrete PER instances (quotients + genuinely partial PER) ----
+
+	/// Parity quotient `Nat / parity_rel` reusing `lib/eq.disp`
+	Parity : RelType := pair(Nat, parity_rel)
+
+	/// Lawfulness of `PER.Parity`
+	parity_is_per : PER.IsPER(PER.Parity) :=
+		{k} => if (k) { {_x, _y, _z, _r1, _r2} => qed } else { {_x, _y, _r} => qed }
+
+	/// Totality of `PER.Parity`
+	parity_total : PER.IsTotal(PER.Parity) := {_x} => qed
+
+	/// Successor respects `PER.Parity`
+	parity_succ_morph : PER.Morph(PER.Parity, PER.Parity) :=
+		pair(succ, {_x, _y, e} => seq(e, qed))
+
+	/// Addition helpers for Grothendieck integer transitivity
+	rec add_succ_r : {a : Nat, b : Nat} -> Eq(nat_add(a, succ(b)), succ(nat_add(a, b))) :=>
+		if (is_zero(a)) { qed } else { PER.add_succ_r(nat_pred(a), b) }
+
+	rec add_comm : {a : Nat, b : Nat} -> Eq(nat_add(a, b), nat_add(b, a)) :=>
+		if (is_zero(a)) { seq(add_zero_r(b), qed) }
+		else { seq(PER.add_comm(nat_pred(a), b), seq(PER.add_succ_r(b, nat_pred(a)), qed)) }
+
+	rec add_assoc : {a : Nat, b : Nat, c : Nat} -> Eq(nat_add(nat_add(a, b), c), nat_add(a, nat_add(b, c))) :=>
+		if (is_zero(a)) { qed } else { PER.add_assoc(nat_pred(a), b, c) }
+
+	rec add_left_comm : {a : Nat, b : Nat, c : Nat} ->
+		Eq(nat_add(a, nat_add(b, c)), nat_add(b, nat_add(a, c))) :=>
+		if (is_zero(a)) { qed }
+		else { seq(PER.add_succ_r(b, nat_add(nat_pred(a), c)), seq(PER.add_left_comm(nat_pred(a), b, c), qed)) }
+
+	/// Middle-term swap `(w + x) + (y + z) == (w + y) + (x + z)`
+	add_swap_mid : {w : Nat, x : Nat, y : Nat, z : Nat} ->
+		Eq(nat_add(nat_add(w, x), nat_add(y, z)), nat_add(nat_add(w, y), nat_add(x, z))) :=>
+		seq(PER.add_assoc(w, x, nat_add(y, z)),
+		seq(PER.add_left_comm(x, y, z),
+		seq(PER.add_assoc(w, y, nat_add(x, z)), qed)))
+
+	cong_pred : {x : Nat, y : Nat} -> Eq(x, y) -> Eq(nat_pred(x), nat_pred(y)) :=> {e} => seq(e, qed)
+	succ_inj : {a : Nat, b : Nat} -> Eq(succ(a), succ(b)) -> Eq(a, b) :=> {e} => PER.cong_pred(succ(a), succ(b), e)
+
+	intz_base : {p1 : Nat, n1 : Nat, n2 : Nat, p3 : Nat, n3 : Nat} ->
+		Eq(nat_add(p1, n2), n1) -> Eq(n3, nat_add(p3, n2)) -> Eq(nat_add(p1, n3), nat_add(p3, n1)) :=>
+		{r1, r2} => seq(r2, seq(PER.add_left_comm(p1, p3, n2), seq(r1, qed)))
+
+	intz_step : {p1 : Nat, n1 : Nat, p3 : Nat, n3 : Nat} ->
+		Eq(nat_add(p1, succ(n3)), nat_add(p3, succ(n1))) -> Eq(nat_add(p1, n3), nat_add(p3, n1)) :=>
+		{ih} => PER.succ_inj(nat_add(p1, n3), nat_add(p3, n1),
+			seq(PER.add_succ_r(p1, n3), seq(PER.add_succ_r(p3, n1), seq(ih, qed))))
+
+	intz_shift1 : {k : Nat, p1 : Nat, n1 : Nat, n2 : Nat} ->
+		Eq(nat_add(p1, n2), succ(nat_add(k, n1))) -> Eq(nat_add(p1, n2), nat_add(k, succ(n1))) :=>
+		{r1} => seq(r1, seq(PER.add_succ_r(k, n1), qed))
+
+	intz_shift2 : {k : Nat, n2 : Nat, p3 : Nat, n3 : Nat} ->
+		Eq(succ(nat_add(k, n3)), nat_add(p3, n2)) -> Eq(nat_add(k, succ(n3)), nat_add(p3, n2)) :=>
+		{r2} => seq(PER.add_succ_r(k, n3), seq(r2, qed))
+
+	rec intz_trans_raw : {p2 : Nat} -> ({p1 : Nat, n1 : Nat, n2 : Nat, p3 : Nat, n3 : Nat} ->
+		Eq(nat_add(p1, n2), nat_add(p2, n1)) ->
+		Eq(nat_add(p2, n3), nat_add(p3, n2)) ->
+		Eq(nat_add(p1, n3), nat_add(p3, n1))) := {p2} =>
+		if (is_zero(p2)) { {p1, n1, n2, p3, n3, r1, r2} => PER.intz_base(p1, n1, n2, p3, n3, r1, r2) }
+		else { {p1, n1, n2, p3, n3, r1, r2} =>
+			PER.intz_step(p1, n1, p3, n3,
+				PER.intz_trans_raw(nat_pred(p2), p1, succ(n1), n2, p3, succ(n3),
+					PER.intz_shift1(nat_pred(p2), p1, n1, n2, r1),
+					PER.intz_shift2(nat_pred(p2), n2, p3, n3, r2)))
+		}
+
+	/// Grothendieck integer quotient `(p, n) ~ (p', n') iff p + n' == p' + n`
+	IntZ : RelType := pair(Pair(Nat, Nat), {a, b} => Eq(nat_add(a.fst, b.snd), nat_add(b.fst, a.snd)))
+
+	/// Verified transitivity of `PER.IntZ` via inductive `nat_add` cancellation
+	intz_trans : {a : Pair(Nat, Nat), b : Pair(Nat, Nat), c : Pair(Nat, Nat)} ->
+		(PER.IntZ).snd(a, b) -> (PER.IntZ).snd(b, c) -> (PER.IntZ).snd(a, c) :=>
+		{e1, e2} => PER.intz_trans_raw(b.fst, a.fst, a.snd, b.snd, c.fst, c.snd, e1, e2)
+
+	/// Lawfulness of `PER.IntZ`
+	intz_is_per : PER.IsPER(PER.IntZ) :=
+		{k} => if (k) { PER.intz_trans } else { {_a, _b, e} => seq(e, qed) }
+
+	/// Totality of `PER.IntZ`
+	intz_total : PER.IsTotal(PER.IntZ) := {_a} => qed
+
+	/// Integer negation respects `PER.IntZ`
+	intz_neg_morph : PER.Morph(PER.IntZ, PER.IntZ) :=
+		pair({a} => pair(a.snd, a.fst), {a, b, e} =>
+			seq(PER.add_comm(a.snd, b.fst), seq(PER.add_comm(b.snd, a.fst), seq(e, qed))))
+
+	/// Flat `Nat`-level congruence helper for `intz_add_morph`
+	intz_add_resp_raw : {p1 : Nat, n1 : Nat, p2 : Nat, n2 : Nat, q1 : Nat, m1 : Nat, q2 : Nat, m2 : Nat} ->
+		Eq(nat_add(p1, m1), nat_add(q1, n1)) ->
+		Eq(nat_add(p2, m2), nat_add(q2, n2)) ->
+		Eq(nat_add(nat_add(p1, p2), nat_add(m1, m2)), nat_add(nat_add(q1, q2), nat_add(n1, n2))) :=>
+		{e1, e2} =>
+			seq(PER.add_swap_mid(p1, p2, m1, m2),
+			seq(PER.add_swap_mid(q1, q2, n1, n2),
+			seq(e1, seq(e2, qed))))
+
+	/// Integer addition respects `PER.pair_per(PER.IntZ, PER.IntZ) -> PER.IntZ`
+	intz_add_morph : PER.Morph(PER.pair_per(PER.IntZ, PER.IntZ), PER.IntZ) :=
+		pair(
+			{p} => pair(nat_add(p.fst.fst, p.snd.fst), nat_add(p.fst.snd, p.snd.snd)),
+			{p, q, r} =>
+				PER.intz_add_resp_raw(
+					p.fst.fst, p.fst.snd, p.snd.fst, p.snd.snd,
+					q.fst.fst, q.fst.snd, q.snd.fst, q.snd.snd,
+					r.fst, r.snd)
+		)
+
+	/// Genuinely partial (non-total) PER supported only on even naturals
+	EvenNat : RelType := pair(Nat, {x, y} => Pair(Eq(x, y), Pair(Eq(is_even(x), true), Eq(is_even(y), true))))
+
+	/// Lawfulness of `PER.EvenNat`
+	even_nat_is_per : PER.IsPER(PER.EvenNat) :=
+		{k} =>
+			if (k) { {_x, _y, _z, r1, r2} => pair(seq(r1.fst, seq(r2.fst, qed)), pair(r1.snd.fst, r2.snd.snd)) }
+			else { {_x, _y, r} => pair(seq(r.fst, qed), pair(r.snd.snd, r.snd.fst)) }
+
+	/// `2` lies in the supported carrier of `PER.EvenNat`
+	even_nat_in_2 : PER.InDom(PER.EvenNat, 2) := pair(qed, pair(qed, qed))
+
+	/// `1` does not lie in the supported carrier of `PER.EvenNat` (proving non-totality)
+	even_nat_not_in_1 : PER.InDom(PER.EvenNat, 1) -> Empty := {r} => seq(r.snd.fst, qed)
+
+	// ---- Preservation-checked PER equivalences ----
+
+	/// Flat 4-law family for `PER.Equiv`: `(false,false)=to_resp`, `(false,true)=from_resp`, `(true,false)=retr`, `(true,true)=sect`
+	EquivLaws : {P : RelType, Q : RelType} -> (P.fst -> Q.fst) -> (Q.fst -> P.fst) -> Type_0 :=>
+		{to, from} =>
+			{k : Bool, dir : Bool} ->
+				if (k) {
+					if (dir) { {y : Q.fst} -> Q.snd(y, y) -> Q.snd(to(from(y)), y) }
+					else { {x : P.fst} -> P.snd(x, x) -> P.snd(from(to(x)), x) }
+				} else {
+					if (dir) { {u : Q.fst, v : Q.fst} -> Pi(Q.snd(u, v), delayed({g} => P.snd(g(u), g(v)), from)) }
+					else { {x : P.fst, y : P.fst} -> Pi(P.snd(x, y), delayed({g} => Q.snd(g(x), g(y)), to)) }
+				}
+
+	/// Equivalence between two PERs with explicit preservation and supported-carrier roundtrips
+	Equiv : RelType -> RelType -> Type_0 := {P, Q} =>
+		Sigma(Pair(P.fst -> Q.fst, Q.fst -> P.fst), {fg} => PER.EquivLaws(P, Q, fg.fst, fg.snd))
+
+	/// Project forward map of `PER.Equiv`
+	eq_to : {P : RelType, Q : RelType} -> PER.Equiv(P, Q) -> P.fst -> Q.fst :=> {e} => e.fst.fst
+
+	/// Project backward map of `PER.Equiv`
+	eq_from : {P : RelType, Q : RelType} -> PER.Equiv(P, Q) -> Q.fst -> P.fst :=> {e} => e.fst.snd
+
+	/// Project forward relation preservation
+	eq_to_resp : {P : RelType, Q : RelType, e : PER.Equiv(P, Q), x : P.fst, y : P.fst} ->
+		P.snd(x, y) -> Q.snd(e.fst.fst(x), e.fst.fst(y)) :=> {r} => e.snd(false, false, x, y, r)
+
+	/// Project backward relation preservation
+	eq_from_resp : {P : RelType, Q : RelType, e : PER.Equiv(P, Q), u : Q.fst, v : Q.fst} ->
+		Q.snd(u, v) -> P.snd(e.fst.snd(u), e.fst.snd(v)) :=> {r} => e.snd(false, true, u, v, r)
+
+	/// Project supported-carrier left inverse
+	eq_retr : {P : RelType, Q : RelType, e : PER.Equiv(P, Q), x : P.fst} ->
+		P.snd(x, x) -> P.snd(e.fst.snd(e.fst.fst(x)), x) :=> {rx} => e.snd(true, false, x, rx)
+
+	/// Project supported-carrier right inverse
+	eq_sect : {P : RelType, Q : RelType, e : PER.Equiv(P, Q), y : Q.fst} ->
+		Q.snd(y, y) -> Q.snd(e.fst.fst(e.fst.snd(y)), y) :=> {ry} => e.snd(true, true, y, ry)
+
+	/// Reflexivity of `PER.Equiv`
+	equiv_refl : {P : RelType} -> PER.Equiv(P, P) :=>
+		pair(pair({x} => x, {x} => x), {k, dir} =>
+			if (k) { if (dir) { {_y, ry} => ry } else { {_x, rx} => rx } }
+			else { if (dir) { {_u, _v, r} => r } else { {_x, _y, r} => r } })
+
+	/// Symmetry of `PER.Equiv`
+	equiv_sym : {P : RelType, Q : RelType} -> PER.Equiv(P, Q) -> PER.Equiv(Q, P) :=>
+		{e} =>
+			pair(pair(e.fst.snd, e.fst.fst), {k, dir} =>
+				if (k) {
+					if (dir) { {x, rx} => PER.eq_retr(P, Q, e, x, rx) }
+					else { {y, ry} => PER.eq_sect(P, Q, e, y, ry) }
+				} else {
+					if (dir) { {x, y, r} => PER.eq_to_resp(P, Q, e, x, y, r) }
+					else { {u, v, r} => PER.eq_from_resp(P, Q, e, u, v, r) }
+				})
+
+	/// Transitivity helpers for `PER.Equiv`
+	equiv_trans_retr : {P : RelType, Q : RelType, R : RelType} ->
+		PER.IsPER(P) -> {e1 : PER.Equiv(P, Q), e2 : PER.Equiv(Q, R), x : P.fst} ->
+		P.snd(x, x) -> P.snd(e1.fst.snd(e2.fst.snd(e2.fst.fst(e1.fst.fst(x)))), x) :=>
+		{lp, e1, e2, x, rx} => {
+			let y := e1.fst.fst(x)
+			let ry := PER.eq_to_resp(P, Q, e1, x, x, rx)
+			let r1 := PER.eq_from_resp(P, Q, e1, e2.fst.snd(e2.fst.fst(y)), y, PER.eq_retr(Q, R, e2, y, ry))
+			let r2 := PER.eq_retr(P, Q, e1, x, rx)
+			PER.trans(P, lp, e1.fst.snd(e2.fst.snd(e2.fst.fst(y))), e1.fst.snd(y), x, r1, r2)
+		}
+
+	equiv_trans_sect : {P : RelType, Q : RelType, R : RelType} ->
+		PER.IsPER(R) -> {e1 : PER.Equiv(P, Q), e2 : PER.Equiv(Q, R), z : R.fst} ->
+		R.snd(z, z) -> R.snd(e2.fst.fst(e1.fst.fst(e1.fst.snd(e2.fst.snd(z)))), z) :=>
+		{lr, e1, e2, z, rz} => {
+			let y := e2.fst.snd(z)
+			let ry := PER.eq_from_resp(Q, R, e2, z, z, rz)
+			let s1 := PER.eq_to_resp(Q, R, e2, e1.fst.fst(e1.fst.snd(y)), y, PER.eq_sect(P, Q, e1, y, ry))
+			let s2 := PER.eq_sect(Q, R, e2, z, rz)
+			PER.trans(R, lr, e2.fst.fst(e1.fst.fst(e1.fst.snd(y))), e2.fst.fst(y), z, s1, s2)
+		}
+
+	/// Transitivity of `PER.Equiv` (requires `IsPER` on outer PERs `P` and `R`)
+	equiv_trans : {P : RelType, Q : RelType, R : RelType} ->
+		PER.IsPER(P) -> PER.IsPER(R) ->
+		PER.Equiv(P, Q) -> PER.Equiv(Q, R) -> PER.Equiv(P, R) :=>
+		{lp, lr, e1, e2} =>
+			pair(
+				pair({x} => e2.fst.fst(e1.fst.fst(x)), {z} => e1.fst.snd(e2.fst.snd(z))),
+				{k, dir} =>
+					if (k) {
+						if (dir) { {z, rz} => PER.equiv_trans_sect(P, Q, R, lr, e1, e2, z, rz) }
+						else { {x, rx} => PER.equiv_trans_retr(P, Q, R, lp, e1, e2, x, rx) }
+					} else {
+						if (dir) { {u, v, r} =>
+							PER.eq_from_resp(P, Q, e1, e2.fst.snd(u), e2.fst.snd(v), PER.eq_from_resp(Q, R, e2, u, v, r))
+						}
+						else { {x, y, r} =>
+							PER.eq_to_resp(Q, R, e2, e1.fst.fst(x), e1.fst.fst(y), PER.eq_to_resp(P, Q, e1, x, y, r))
+						}
+					}
+			)
+
+	/// Functorial pair equivalence on PERs
+	pair_equiv : {P1 : RelType, Q1 : RelType, P2 : RelType, Q2 : RelType} ->
+		PER.Equiv(P1, Q1) -> PER.Equiv(P2, Q2) ->
+		PER.Equiv(PER.pair_per(P1, P2), PER.pair_per(Q1, Q2)) :=>
+		{e1, e2} =>
+			pair(
+				pair({p} => pair(e1.fst.fst(p.fst), e2.fst.fst(p.snd)), {q} => pair(e1.fst.snd(q.fst), e2.fst.snd(q.snd))),
+				{k, dir} =>
+					if (k) {
+						if (dir) { {q, rq} => pair(PER.eq_sect(P1, Q1, e1, q.fst, rq.fst), PER.eq_sect(P2, Q2, e2, q.snd, rq.snd)) }
+						else { {p, rp} => pair(PER.eq_retr(P1, Q1, e1, p.fst, rp.fst), PER.eq_retr(P2, Q2, e2, p.snd, rp.snd)) }
+					} else {
+						if (dir) { {u, v, r} => pair(PER.eq_from_resp(P1, Q1, e1, u.fst, v.fst, r.fst), PER.eq_from_resp(P2, Q2, e2, u.snd, v.snd, r.snd)) }
+						else { {x, y, r} => pair(PER.eq_to_resp(P1, Q1, e1, x.fst, y.fst, r.fst), PER.eq_to_resp(P2, Q2, e2, x.snd, y.snd, r.snd)) }
+					}
+			)
+
+	/// Functorial function-space equivalence helpers
+	fn_equiv_retr : {P1 : RelType, Q1 : RelType, P2 : RelType, Q2 : RelType} ->
+		PER.IsPER(P1) -> PER.IsPER(P2) ->
+		{e1 : PER.Equiv(P1, Q1), e2 : PER.Equiv(P2, Q2), f : P1.fst -> P2.fst} ->
+		({x : P1.fst, y : P1.fst} -> P1.snd(x, y) -> P2.snd(f(x), f(y))) ->
+		({x : P1.fst, y : P1.fst} -> P1.snd(x, y) -> P2.snd(e2.fst.snd(e2.fst.fst(f(e1.fst.snd(e1.fst.fst(x))))), f(y))) :=>
+		{lp1, lp2, e1, e2, f, rff, x, y, pxy} => {
+			let dx := PER.dom_l(P1, lp1, x, y, pxy)
+			let rx := PER.eq_retr(P1, Q1, e1, x, dx)
+			let fx_fy := rff(e1.fst.snd(e1.fst.fst(x)), y,
+				PER.trans(P1, lp1, e1.fst.snd(e1.fst.fst(x)), x, y, rx, pxy))
+			let dfx := PER.dom_l(P2, lp2, f(e1.fst.snd(e1.fst.fst(x))), f(y), fx_fy)
+			let r_fx := PER.eq_retr(P2, Q2, e2, f(e1.fst.snd(e1.fst.fst(x))), dfx)
+			PER.trans(P2, lp2, e2.fst.snd(e2.fst.fst(f(e1.fst.snd(e1.fst.fst(x))))),
+				f(e1.fst.snd(e1.fst.fst(x))), f(y), r_fx, fx_fy)
+		}
+
+	fn_equiv_sect : {P1 : RelType, Q1 : RelType, P2 : RelType, Q2 : RelType} ->
+		PER.IsPER(Q1) -> PER.IsPER(Q2) ->
+		{e1 : PER.Equiv(P1, Q1), e2 : PER.Equiv(P2, Q2), g : Q1.fst -> Q2.fst} ->
+		({u : Q1.fst, v : Q1.fst} -> Q1.snd(u, v) -> Q2.snd(g(u), g(v))) ->
+		({u : Q1.fst, v : Q1.fst} -> Q1.snd(u, v) -> Q2.snd(e2.fst.fst(e2.fst.snd(g(e1.fst.fst(e1.fst.snd(u))))), g(v))) :=>
+		{lq1, lq2, e1, e2, g, rgg, u, v, quv} => {
+			let du := PER.dom_l(Q1, lq1, u, v, quv)
+			let su := PER.eq_sect(P1, Q1, e1, u, du)
+			let gu_gv := rgg(e1.fst.fst(e1.fst.snd(u)), v,
+				PER.trans(Q1, lq1, e1.fst.fst(e1.fst.snd(u)), u, v, su, quv))
+			let dgu := PER.dom_l(Q2, lq2, g(e1.fst.fst(e1.fst.snd(u))), g(v), gu_gv)
+			let s_gu := PER.eq_sect(P2, Q2, e2, g(e1.fst.fst(e1.fst.snd(u))), dgu)
+			PER.trans(Q2, lq2, e2.fst.fst(e2.fst.snd(g(e1.fst.fst(e1.fst.snd(u))))),
+				g(e1.fst.fst(e1.fst.snd(u))), g(v), s_gu, gu_gv)
+		}
+
+	/// Functorial function-space equivalence on lawful PERs (requires explicit `IsPER` hypotheses)
+	fn_equiv : {P1 : RelType, Q1 : RelType, P2 : RelType, Q2 : RelType} ->
+		PER.IsPER(P1) -> PER.IsPER(Q1) -> PER.IsPER(P2) -> PER.IsPER(Q2) ->
+		PER.Equiv(P1, Q1) -> PER.Equiv(P2, Q2) ->
+		PER.Equiv(PER.fn(P1, P2), PER.fn(Q1, Q2)) :=>
+		{lp1, lq1, lp2, lq2, e1, e2} =>
+			pair(
+				pair({f, q} => e2.fst.fst(f(e1.fst.snd(q))), {g, p} => e2.fst.snd(g(e1.fst.fst(p)))),
+				{k, dir} =>
+					if (k) {
+						if (dir) { {g, rgg, u, v, quv} => PER.fn_equiv_sect(P1, Q1, P2, Q2, lq1, lq2, e1, e2, g, rgg, u, v, quv) }
+						else { {f, rff, x, y, pxy} => PER.fn_equiv_retr(P1, Q1, P2, Q2, lp1, lp2, e1, e2, f, rff, x, y, pxy) }
+					} else {
+						if (dir) { {g1, g2, rg, x, y, pxy} =>
+							PER.eq_from_resp(P2, Q2, e2, g1(e1.fst.fst(x)), g2(e1.fst.fst(y)),
+								rg(e1.fst.fst(x), e1.fst.fst(y), PER.eq_to_resp(P1, Q1, e1, x, y, pxy)))
+						}
+						else { {f1, f2, rf, u, v, quv} =>
+							PER.eq_to_resp(P2, Q2, e2, f1(e1.fst.snd(u)), f2(e1.fst.snd(v)),
+								rf(e1.fst.snd(u), e1.fst.snd(v), PER.eq_from_resp(P1, Q1, e1, u, v, quv)))
+						}
+					}
+			)
+
+	/// Higher-order PER equivalence `((P -> P) -> P) ~= ((Q -> Q) -> Q)` without any closed universe enum
+	ho_equiv : {P : RelType, Q : RelType} ->
+		PER.IsPER(P) -> PER.IsPER(Q) -> PER.Equiv(P, Q) ->
+		PER.Equiv(PER.fn(PER.fn(P, P), P), PER.fn(PER.fn(Q, Q), Q)) :=>
+		{lp, lq, e} => {
+			let lpp := PER.fn_is_per(P, P, lp, lp)
+			let lqq := PER.fn_is_per(Q, Q, lq, lq)
+			let e_fn := PER.fn_equiv(P, Q, P, Q, lp, lq, lp, lq, e, e)
+			PER.fn_equiv(PER.fn(P, P), PER.fn(Q, Q), P, Q, lpp, lqq, lp, lq, e_fn, e)
+		}
+
+	// ---- Sound restricted bridge to `Equiv` (`lib/eq.disp`) and `RelEquiv` (`lib/transport.disp`) ----
+
+	/// Sound conversion `PER.Equiv -> RelEquiv` restricted to total PERs
+	to_rel_equiv : {P : RelType, Q : RelType} ->
+		PER.IsTotal(P) -> PER.IsTotal(Q) -> PER.Equiv(P, Q) -> RelEquiv(P, Q) :=>
+		{tp, tq, e} =>
+			pair(e.fst.fst, pair(e.fst.snd, pair(
+				{x} => PER.eq_retr(P, Q, e, x, tp(x)),
+				{y} => PER.eq_sect(P, Q, e, y, tq(y))
+			)))
+
+	/// Sound conversion `RelEquiv -> PER.Equiv` requiring explicit relation preservation
+	of_rel_equiv : {P : RelType, Q : RelType, e : RelEquiv(P, Q)} ->
+		({x : P.fst, y : P.fst} -> Pi(P.snd(x, y), delayed({g} => Q.snd(g(x), g(y)), e.fst))) ->
+		({u : Q.fst, v : Q.fst} -> Pi(Q.snd(u, v), delayed({g} => P.snd(g(u), g(v)), e.snd.fst))) ->
+		PER.Equiv(P, Q) :=>
+		{to_resp, from_resp} =>
+			pair(pair(e.fst, e.snd.fst), {k, dir} =>
+				if (k) {
+					if (dir) { {y, _ry} => e.snd.snd.snd(y) }
+					else { {x, _rx} => e.snd.snd.fst(x) }
+				} else {
+					if (dir) { {u, v, r} => from_resp(u, v, r) }
+					else { {x, y, r} => to_resp(x, y, r) }
+				})
+
+	/// Every type equivalence `Equiv(A, B)` lifts unconditionally to a discrete `PER.Equiv`
+	of_equiv : {A : Type_0, B : Type_0} -> Equiv(A, B) -> PER.Equiv(PER.disc(A), PER.disc(B)) :=>
+		{e} => PER.of_rel_equiv(PER.disc(A), PER.disc(B), e,
+			{_x, _y, _r} => qed,
+			{_u, _v, _r} => qed)
+
+	/// Counterexample witness 1: `id : Nat -> Nat` satisfies unpreserved `RelEquiv(Parity, disc(Nat))`
+	parity_disc_rel_equiv : RelEquiv(PER.Parity, PER.disc(Nat)) :=
+		pair({n} => n, pair({n} => n, pair({_a} => qed, {_b} => qed)))
+
+	/// Counterexample witness 2: `id : Nat -> Nat` cannot respect `Parity -> disc(Nat)` (`0 ~ 2` yet `0 != 2`)
+	parity_disc_no_resp : ({x : Nat, y : Nat} -> parity_rel(x, y) -> Eq(x, y)) -> Empty :=
+		{resp} => seq(resp(0, 2, qed), qed)
+}
