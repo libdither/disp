@@ -470,7 +470,7 @@ raw check_module := check_with(CHECK_DEPTH, CHECK_FUEL)
 raw elab_settings := [
 	pair("seed_eff_root", check_cert),
 	pair("seed_mod_root", check_cert),
-	pair("seed_import_gen", auto_cert_imports),
+	pair("seed_import_gen", auto_cert_module_imports),
 	pair("seed_row", ROW_FULL),
 	pair("seed_cert_gen", auto_cert_module_row),
 	pair("seed_root", b_check_module),

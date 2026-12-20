@@ -136,7 +136,7 @@ raw cfg_import_stack :: {c : Tree} -> List(Tree) :=> raw_nth(c.snd, 3)
 raw cfg_mod_cache    :: {c : Tree} -> List(Tree) :=> raw_nth(c.snd, 4)
 raw cfg_vocab        :: {c : Tree} -> Tree :=> raw_nth(c.snd, 5)
 
-// ---- 4. `FrontState` = `pair("FState", [0..25])`
+// ---- 4. `FrontState` = `pair("FState", [0..24])`
 
 raw mk_front_state :: {fields : List(Tree)} -> Tree :=> pair("FState", fields)
 
@@ -167,22 +167,8 @@ raw fs_owners         :: {s : Tree} -> List(Tree) :=>
 raw fs_export_types   :: {s : Tree} -> List(Tree) :=>
 	if (nat_le(20, raw_len(s.snd))) { raw_nth(s.snd, 19) } else { [] }
 
-/// Pending checks are prepended and finally reversed. All preceding checks,
-/// including local annotations and givens, occupy slots in the same product.
-raw next_slot := {pending} => t(raw_len(pending))
-
-/// Keep the original upstream selections for both direct reads and implicit prefix replay.
-raw batch_selection := {slots, edges, table} =>
-	if (edges.is_nil && table.is_nil) { slots } else { t((slots, edges, table)) }
-raw selection := {slots, edges} => batch_selection(slots, edges, [])
-raw selected_slots := {sel} => if (is_stem(sel)) { sel.fst.fst } else { sel }
-raw selected_edges := {sel} => if (is_stem(sel)) { sel.fst.snd.fst } else { [] }
-raw selected_table := {sel} => if (is_stem(sel)) { sel.fst.snd.snd } else { [] }
-raw local_selection := {pending, uses} =>
-	selection(cons(next_slot(pending), selected_slots(uses)), selected_edges(uses))
-
-/// Each value indexes (owner, certificate or leaf, required slots) references.
-/// A stem pins a zero-based declaration index. Legacy (type, value) pairs are forks.
+/// Each value indexes `pair(owner, cert_or_pending)` references.
+/// A verified reference carries a `Cert` fork; a pending local entry carries `t(idx)` (0-based batch index).
 raw checked_for := {index, value} =>
 	if let Stem(refs) = st_lookup(index, value) { refs } else { [] }
 
@@ -252,9 +238,6 @@ raw rec map_records := {records, transform} =>
 raw fs_pub_checked :: {s : Tree} -> List(Tree) :=> raw_nth(s.snd, 23)
 
 raw fs_pub_records :: {s : Tree} -> List(Tree) :=> raw_nth(s.snd, 24)
-
-/// Sparse map from pending proof slot to its lexical upstream dependencies.
-raw fs_slot_edges := {fs} => raw_nth(fs.snd, 25)
 
 raw fs_set :: {s : Tree, idx : Nat, v : Tree} -> Tree :=>
 	pair("FState", raw_list_set_at(s.snd, idx, v))

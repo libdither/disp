@@ -518,11 +518,23 @@ a : Any := A.local_x
 b : Any := B.local_x
 test a(t) = b(t)
 
-/// reject kernel verification failed: answer
+/// accept
 open use "lib/surface.disp"
 let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let M := use "alias_shadow_typed.disp"
 answer : Any := M.x
+
+/// reject kernel verification failed: answer
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let M := use "alias_shadow_typed.disp"
+answer : Fn(Unit, Unit) := M.x
+
+/// accept
+open use "lib/surface.disp"
+let elab_settings := cons(pair("seed_row", ROW_BASE), elab_settings)
+let M := use "alias_shadow_typed.disp"
+answer : Fn(Unit, Unit) := M.x
 
 /// accept
 open use "lib/surface.disp"
@@ -561,12 +573,12 @@ let second := use "alias_given.disp" { M := A }
 answer : Any := second.x
 test first.x == answer = true
 
-/// reject kernel verification failed: M, answer
+/// reject kernel verification failed: answer
 open use "lib/surface.disp"
 let B := use "alias_function.disp"
 let M := use "fill_pure.disp" { M := B }
 
-/// reject kernel verification failed: M, answer
+/// reject kernel verification failed: answer
 open use "lib/surface.disp"
 let M := use "fill_pure.disp"
 
@@ -576,29 +588,29 @@ let B := use "alias_tree.disp"
 let M := use "fill_pure.disp" { M := B }
 test M.answer(t) = t
 
-/// reject kernel verification failed: M, answer
+/// reject kernel verification failed: answer
 open use "lib/surface.disp"
 let B := use "alias_function.disp"
 let make_record := {_, _} => t
 let R := use "fill_pure.disp" { M := B }
 
-/// reject kernel verification failed: M, answer
+/// reject kernel verification failed: answer
 open use "lib/surface.disp"
 let B := use "alias_function.disp"
 let list_const := {_, _} => t
 let R := use "fill_pure.disp" { M := B }
 
-/// reject kernel verification failed: M, answer
+/// reject kernel verification failed: answer
 open use "lib/surface.disp"
 let B := use "alias_function.disp"
 let R := use "fill_pure.disp" { M := ({v} => v)(B) }
 
-/// reject kernel verification failed: M, answer
+/// reject kernel verification failed: answer
 open use "lib/surface.disp"
 let B := use "alias_function.disp"
 let R := use "fill_pure.disp" { M := (B : Any) }
 
-/// reject kernel verification failed: M, answer
+/// reject kernel verification failed: answer
 open use "lib/surface.disp"
 let B := use "alias_function.disp"
 let R := use "fill_pure.disp" { M := { x := B.x } }
@@ -637,12 +649,12 @@ let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
 let B := use "row_middle_mixed.disp"
 answer : Any := B.y
 
-/// reject kernel verification failed: M, answer
+/// reject kernel verification failed: answer
 open use "lib/surface.disp"
 let B := use "alias_function.disp"
 let R := use "fill_pure.disp" { M := ({v} => v)({ x := B.x }) }
 
-/// reject kernel verification failed: M, answer
+/// reject kernel verification failed: answer
 open use "lib/surface.disp"
 let B := use "alias_function.disp"
 let R := use "fill_pure.disp" { M := ({ x := B.x } : Any) }

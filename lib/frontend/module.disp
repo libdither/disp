@@ -204,8 +204,9 @@ raw let rec bundle_entries_to_verifs := {es, acc, checked, uses} =>
 		let val := rest.fst
 		let opt_ty := rest.snd.fst
 		if (is_fork(opt_ty) && opt_ty.fst == "Some") {
-			let facts := checked_add(checked, val, (nm, t, local_selection(acc, uses)))
-			bundle_entries_to_verifs(es.tail, cons(pair(nm, pair(val, opt_ty.snd)), acc), facts, uses)
+			let facts := checked_add(checked, val, pair(nm, t(raw_len(acc))))
+			let item := pair(pair(nm, pair(val, opt_ty.snd)), uses)
+			bundle_entries_to_verifs(es.tail, cons(item, acc), facts, uses)
 		} else { bundle_entries_to_verifs(es.tail, acc, checked, uses) }
 	}
 
@@ -250,7 +251,7 @@ raw let rec bundle_entries_to_core := {es, cm} =>
 raw let rec guard_locals := {pending, acc} =>
 	if (pending.is_nil) { acc }
 	else {
-		let (label, (v, ty)) := pending.head
+		let (label, (v, ty)) := pending.head.fst
 		let nm := if (is_stem(label)) { label.fst.fst } else { label }
 		guard_locals(pending.tail, cons(pair(nm, pair(ty, v)), acc))
 	}
@@ -283,34 +284,38 @@ raw let rec abstract_exports_go := {hyps, exps} =>
 
 // ---- 2. Guard protocol + binding commit helper (`commit_decl`)
 
-raw let rec merge_claims := {xs, selected} =>
-	if (xs.is_nil) { selected }
+raw let rec merge_edges := {incoming, edges} =>
+	if (incoming.is_nil || incoming == edges) { edges }
 	else {
-		let rest := merge_claims(xs.tail, selected)
-		if (raw_mem(rest, xs.head)) { rest } else { cons(xs.head, rest) }
+		let rest := merge_edges(incoming.tail, edges)
+		if (raw_mem(rest, incoming.head)) { rest } else { cons(incoming.head, rest) }
 	}
 
-raw mutual {
-	let merge_edges := {incoming, edges} =>
-		if (incoming.is_nil || incoming == edges) { edges }
-		else {
-			let (cert, sel) := incoming.head
-			let merged := if let Stem(old) = st_lookup(edges, cert) {
-				batch_selection(merge_claims(selected_slots(sel), selected_slots(old)),
-					merge_edges(selected_edges(sel), selected_edges(old)),
-					merge_tables(selected_table(sel), selected_table(old)))
-			} else { sel }
-			merge_edges(incoming.tail, raw_assoc_set(edges, cert, merged))
-		}
+raw let rec st_row_subset := {row, allowed} =>
+	if (is_leaf(row)) { true }
+	else if (is_fork(row)) { raw_mem(allowed, row.fst) && st_row_subset(row.snd, allowed) }
+	else { false }
 
-	let merge_tables := {incoming, table} =>
-		if (incoming.is_nil || incoming == table) { table }
-		else {
-			let (slot, edges) := incoming.head
-			let deps := if let Stem(old) = st_lookup(table, slot) { merge_edges(edges, old) } else { edges }
-			merge_tables(incoming.tail, raw_assoc_set(table, slot, deps))
-		}
-}
+raw let fs_target_row := {fs} =>
+	if let Stem(es) = st_lookup(fs_bindings(fs), "elab_settings") {
+		if let Stem(r) = st_lookup(es, "seed_row") { t(r) } else { t }
+	} else { t(t) }
+
+raw let rec filter_row_certs := {certs, target} =>
+	if (certs.is_nil) { [] }
+	else {
+		let rest := filter_row_certs(certs.tail, target)
+		if (st_row_subset(certs.head.fst, target)) { cons(certs.head, rest) } else { rest }
+	}
+
+/// When one binding carries multiple typings at different rows, pick those fitting `target`.
+/// If none fit, keep all of them so the verifier rejects the read cleanly.
+raw let select_owner_certs := {certs, target} =>
+	if (not(is_stem(target)) || certs.is_nil || certs.tail.is_nil) { certs }
+	else {
+		let fitting := filter_row_certs(certs, target.fst)
+		if (fitting.is_nil) { certs } else { fitting }
+	}
 
 raw let record_metadata := {fs, name} => record_at(fs_bindings(fs), fs_records(fs), name)
 
@@ -332,6 +337,24 @@ raw let rec checked_shadow_all := {index, bindings} =>
 
 raw let replace_fields := {index, bindings, fields} =>
 	checked_merge(fields, checked_shadow_all(index, bindings))
+
+/// Keep only checked facts whose owner name is not yet bound in `bindings`
+/// (preserves prior local checks when an `export` bundle shadows an existing `let`).
+raw let rec keep_new_refs := {refs, bindings} =>
+	if (refs.is_nil) { [] }
+	else {
+		let rest := keep_new_refs(refs.tail, bindings)
+		let nm := if (is_stem(refs.head.fst)) { refs.head.fst.fst } else { refs.head.fst }
+		if (is_stem(st_lookup(bindings, nm))) { rest } else { cons(refs.head, rest) }
+	}
+
+raw let rec keep_new_facts := {facts, bindings} =>
+	if (facts.is_nil) { [] }
+	else {
+		let rest := keep_new_facts(facts.tail, bindings)
+		let kept := keep_new_refs(facts.head.snd, bindings)
+		if (kept.is_nil) { rest } else { cons(pair(facts.head.fst, kept), rest) }
+	}
 
 raw let opened_exports := {fs, bindings, fields} =>
 	if (fs_is_barrel(fs)) { replace_fields(fs_pub_checked(fs), bindings, fields) }
@@ -476,65 +499,76 @@ raw let rec eval_field_list := {fs, pairs, acc_rev, deps, index, nested} =>
 		}
 	}
 
-/// Equal values share an index bucket. Only the recorded owner supplies certificates.
-raw let rec collect_refs := {refs, owner, edges, uses} =>
-	if (refs.is_nil) { pair(edges, uses) }
+raw let rec split_owner_refs := {refs, owner, certs, locals} =>
+	if (refs.is_nil) { pair(st_rev(certs), st_rev(locals)) }
 	else {
-		let (name, cert, claims) := refs.head
-		if (not(is_leaf(owner)) && name != owner && name != t(owner)) { collect_refs(refs.tail, owner, edges, uses) }
-		else if (is_leaf(cert)) {
-			collect_refs(refs.tail, owner, merge_edges(selected_edges(claims), edges), merge_claims(selected_slots(claims), uses))
-		} else {
-			collect_refs(refs.tail, owner, merge_edges([pair(cert, claims)], edges), uses)
+		let (name, ref) := refs.head
+		if (not(is_leaf(owner)) && name != owner && name != t(owner)) {
+			split_owner_refs(refs.tail, owner, certs, locals)
+		} else if (is_stem(ref)) {
+			split_owner_refs(refs.tail, owner, certs, cons(ref, locals))
+		} else if (is_fork(ref)) {
+			split_owner_refs(refs.tail, owner, cons(ref, certs), locals)
+		} else { split_owner_refs(refs.tail, owner, certs, locals) }
+	}
+
+/// Equal values share an index bucket. Only the recorded owner supplies certificates.
+raw let collect_refs := {refs, owner, target, edges, uses} => {
+	let (certs, locals) := split_owner_refs(refs, owner, [], [])
+	let picked := select_owner_certs(certs, target)
+	pair(merge_edges(picked, edges), merge_edges(picked, merge_edges(locals, uses)))
+}
+
+raw let rec collect_all_owners := {refs, target, seen, acc} =>
+	if (refs.is_nil) { acc }
+	else {
+		let raw_owner := refs.head.fst
+		let owner := if (is_stem(raw_owner)) { raw_owner.fst } else { raw_owner }
+		if (raw_mem(seen, owner)) { collect_all_owners(refs.tail, target, seen, acc) }
+		else {
+			let next := collect_refs(refs, owner, target, acc.fst, acc.snd)
+			collect_all_owners(refs.tail, target, cons(owner, seen), next)
 		}
 	}
 
 /// A whole-record read consumes every field. A projection starts at
 /// the projected binding, leaving its siblings out of the selection.
-raw let rec collect_index := {index, acc} =>
+raw let rec collect_index := {index, target, acc} =>
 	if (index.is_nil) { acc }
-	else { collect_index(index.tail, collect_refs(index.head.snd, t, acc.fst, acc.snd)) }
+	else { collect_index(index.tail, target, collect_all_owners(index.head.snd, target, [], acc)) }
 
-raw let rec collect_records := {records, acc} =>
+raw let rec collect_records := {records, target, acc} =>
 	if (records.is_nil) { acc }
 	else {
 		let meta := records.head.snd
-		let own := collect_index(record_index(meta), acc)
-		collect_records(records.tail, collect_records(record_children(meta), own))
+		let own := collect_index(record_index(meta), target, acc)
+		collect_records(records.tail, target, collect_records(record_children(meta), target, own))
 	}
 
-raw let rec collect_reads := {fs, deps, edges, uses} =>
+raw let rec collect_reads := {fs, deps, target, edges, uses} =>
 	if (deps.is_nil || (fs_checked(fs).is_nil && fs_records(fs).is_nil)) { pair(edges, uses) }
 	else {
 		let (key, refs) := read_refs(fs, deps.head)
-		let direct := collect_refs(refs, key.fst, edges, uses)
+		let direct := collect_refs(refs, key.fst, target, edges, uses)
 		let next := if let Stem(meta) = read_record(fs, deps.head) {
-			collect_records(record_children(meta), collect_index(record_index(meta), direct))
+			collect_records(record_children(meta), target, collect_index(record_index(meta), target, direct))
 		} else { direct }
-		collect_reads(fs, deps.tail, next.fst, next.snd)
+		collect_reads(fs, deps.tail, target, next.fst, next.snd)
 	}
 
-/// Keep each declaration's premises separate from the union needed to verify the batch.
+/// Keep each declaration's premises separate from the union needed by the module.
 raw let checked_refs_with := {fs, deps, initial} => {
-	let (edges, slots) := collect_reads(fs, deps, initial.fst, initial.snd)
-	pair(merge_edges(edges, fs_edges(fs)), selection(slots, edges))
+	let (edges, uses) := collect_reads(fs, deps, fs_target_row(fs), initial.fst, initial.snd)
+	pair(merge_edges(edges, fs_edges(fs)), uses)
 }
 
 raw let checked_refs := {fs, deps} => checked_refs_with(fs, deps, pair([], []))
-
-/// One declaration or bundle can append several checks with the same premises.
-raw let rec record_slots := {table, prior, pending, edges} =>
-	if (edges.is_nil || prior == pending) { table }
-	else {
-		let entry := pair(next_slot(pending.tail), edges)
-		record_slots(cons(entry, table), prior, pending.tail, edges)
-	}
 
 /// A private or replaced declaration cannot publish a signature by sharing a value.
 raw let rec published_refs := {refs, value, exports} =>
 	if (refs.is_nil) { [] }
 	else {
-		let (owner, cert, _) := refs.head
+		let (owner, cert) := refs.head
 		let rest := published_refs(refs.tail, value, exports)
 		if (is_fork(owner) && is_fork(cert) && st_lookup(exports, owner) == t(value)) {
 			cons(refs.head, rest)
@@ -550,6 +584,9 @@ raw let rec checked_exports := {facts, exports} =>
 		if (public.is_nil) { rest } else { cons(pair(value, public), rest) }
 	}
 
+raw let rec has_pending_entry := {verifs, entry} =>
+	not(verifs.is_nil) && (verifs.head.fst == entry || has_pending_entry(verifs.tail, entry))
+
 /// Each closed annotation is followed by its own CheckReads entry, if any.
 raw let rec with_checks := {fs, name, deps} =>
 	if (fs_raw_mode(fs) || deps.is_nil) { fs }
@@ -561,14 +598,10 @@ raw let rec with_checks := {fs, name, deps} =>
 			let entry := if (tag == "CheckLet") { pair(pair(t(tag), payload.fst), payload.snd) }
 				else { pair(pair(t(tag), name), payload) }
 			let prior := fs_pending_verifs(next)
-			let pending := if (tag == "CutHint" && raw_mem(prior, entry)) { prior } else { cons(entry, prior) }
-			let updated := fs_set(next, 6, pending)
-			if (deps.tail.is_nil || deps.tail.head.fst != "CheckReads") { updated }
-			else {
-				let (edges, uses) := checked_refs(next, deps.tail.head.snd)
-				let table := record_slots(fs_slot_edges(next), prior, pending, selected_edges(uses))
-				fs_set(fs_set(updated, 21, edges), 25, table)
-			}
+			let has_reads := not(deps.tail.is_nil) && deps.tail.head.fst == "CheckReads"
+			let (edges, uses) := if (has_reads) { checked_refs(next, deps.tail.head.snd) } else { pair(fs_edges(next), []) }
+			let pending := if (tag == "CutHint" && has_pending_entry(prior, entry)) { prior } else { cons(pair(entry, uses), prior) }
+			fs_set(fs_set(next, 6, pending), 21, edges)
 		}
 	}
 
@@ -620,7 +653,7 @@ raw let prepare_fills := {fs, opt} =>
 raw let rec has_pending_sig := {verifs, nm, value, ty} =>
 	if (verifs.is_nil) { false }
 	else {
-		let (label, claim) := verifs.head
+		let (label, claim) := verifs.head.fst
 		let name := if (is_stem(label)) { label.fst.fst } else { label }
 		(name == nm && claim == pair(value, ty)) || has_pending_sig(verifs.tail, nm, value, ty)
 	}
@@ -727,7 +760,7 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, source,
 			let did_bind := act_k != "InstallOnly"
 			let name := if (private_binding) { t(nm) } else { nm }
 			let facts := if (did_bind && is_stem(ty_opt)) {
-				[(name, t, local_selection(prior, uses))]
+				[pair(name, t(raw_len(prior)))]
 			} else if (did_bind && check_v == val_tree) { field_facts(fs, name, check_v, source) }
 			else { [] }
 			let update := {index, previous} => {
@@ -774,7 +807,7 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, source,
 			let owners1 := if (did_bind) { fld_owners_of_bindings([pair(nm, check_v)], fs_owners(fs)) } else { fs_owners(fs) }
 			let label := if (private_binding) { pair(t("Let"), nm) } else { nm }
 			let verifs1 :=
-				if (did_bind && is_stem(ty_opt)) { cons(pair(label, pair(check_v, ty_opt.fst)), prior) }
+				if (did_bind && is_stem(ty_opt)) { cons(pair(pair(label, pair(check_v, ty_opt.fst)), uses), prior) }
 				else { prior }
 			let d1 :=
 				if (not(did_bind)) {
@@ -825,8 +858,7 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, source,
 				edges,
 				records,
 				published,
-				pub_records,
-				record_slots(fs_slot_edges(local), prior, verifs1, selected_edges(uses))
+				pub_records
 			])
 			step_emit_item(pair(if (private_binding) { "Let" } else { "Def" }, nm), next_fs)
 		}
@@ -854,12 +886,13 @@ raw let commit_value := {fs, nm, ty, rhs, private, guard_opt, rest} => {
 		else {
 			let new_fs := step.snd.snd
 			let pending := fs_pending_verifs(new_fs)
-			let label := pending.head.fst
+			let (top_entry, top_deps) := pending.head
+			let label := top_entry.fst
 			if (pending == fs_pending_verifs(fs) || (label != nm && label != pair(t("Let"), nm))) {
 				step_failed(err_in_def(nm, "by requires a checked binding"))
 			} else {
-				let entry := pair(t(pair(label, proof.snd.fst)), pending.head.snd)
-				step_emit_item(step.snd.fst, fs_set(new_fs, 6, cons(entry, pending.tail)))
+				let entry := pair(t(pair(label, proof.snd.fst)), top_entry.snd)
+				step_emit_item(step.snd.fst, fs_set(new_fs, 6, cons(pair(entry, top_deps), pending.tail)))
 			}
 		}
 	}
@@ -980,8 +1013,7 @@ raw let splice_checked_art := {fs, path, mod_art, cache_key, rest_items, exps, g
 		fs_edges(fs),
 		st_append(matching_records(art_records(mod_art), exps), fs_records(base)),
 		opened_exports(fs, exps, art_checked(mod_art)),
-		opened_records(fs, exps, art_records(mod_art)),
-		fs_slot_edges(fs)
+		opened_records(fs, exps, art_records(mod_art))
 	])
 }
 
@@ -1038,7 +1070,8 @@ raw let commit_bundle := {fs, pay, rest, publish} => {
 					else { bundle_entries_to_verifs(bval.snd, pending, [], uses) }
 				let tys := bundle_entries_to_types(bval.snd)
 				let guards1 := if (fs_raw_mode(fs)) { fs_guards(fs) } else { adopt_guards(bundle_entries_to_guards(bval.snd, []), checked.snd.snd) }
-				let lexical := if (publish) { fs_checked(fs) } else { replace_fields(fs_checked(fs), kvs, facts) }
+				let lexical := if (publish) { checked_merge(keep_new_facts(facts, fs_bindings(fs)), fs_checked(fs)) }
+					else { replace_fields(fs_checked(fs), kvs, facts) }
 				let published := if (exports) { replace_fields(fs_pub_checked(fs), kvs, facts) } else { fs_pub_checked(fs) }
 				let next := mk_front_state([
 					bindings1, exports1, rec_meta1, guards1, fs_raw_mode(fs), rest, verifs1,
@@ -1048,8 +1081,7 @@ raw let commit_bundle := {fs, pay, rest, publish} => {
 					st_append(tys, fs_types(fs)), bundle_entries_to_owners(bval.snd, fs_owners(fs)),
 					if (exports) { st_append(tys, fs_export_types(fs)) } else { fs_export_types(fs) },
 					lexical, edges, fs_records(base), published,
-					if (exports) { shadow_records(fs_pub_records(fs), kvs, true, []) } else { fs_pub_records(fs) },
-					record_slots(fs_slot_edges(local), pending, verifs1, selected_edges(uses))
+					if (exports) { shadow_records(fs_pub_records(fs), kvs, true, []) } else { fs_pub_records(fs) }
 				])
 				step_emit_item(pair(kind, "bundle"), next)
 			}
@@ -1081,7 +1113,6 @@ raw front_start_items :: {cfg : Tree, items : List(Tree)} -> Tree :=> {
 		t,
 		cfg_vocab(cfg),
 		is_barrel,
-		[],
 		[],
 		[],
 		[],
@@ -1139,6 +1170,12 @@ raw let rec exported_meta := {entries, exports, bindings, acc} =>
 		exported_meta(entries.tail, exports, bindings, if (keep) { cons(entries.head, acc) } else { acc })
 	}
 
+raw let rec pending_entries := {xs} =>
+	if (xs.is_nil) { [] } else { cons(xs.head.fst, pending_entries(xs.tail)) }
+
+raw let rec pending_deps := {xs} =>
+	if (xs.is_nil) { [] } else { cons(xs.head.snd, pending_deps(xs.tail)) }
+
 /// Advance the frontend by one step: returns `NeedFile | EmitItem | NeedVerify | Done | Failed`.
 raw front_step :: {fs : Tree} -> Tree :=>
 	if (fs_suspended(fs) != t) {
@@ -1147,8 +1184,9 @@ raw front_step :: {fs : Tree} -> Tree :=>
 		let items := fs_items_rem(fs)
 		if (items.is_nil) {
 			let verifs := fs_pending_verifs(fs)
-			if (not(verifs.is_nil)) {
-				step_need_verify(st_rev(verifs), fs_set(fs, 6, []))
+			if (is_fork(verifs)) {
+				let ordered := st_rev(verifs)
+				step_need_verify(pending_entries(ordered), fs_set(fs, 6, t(pending_deps(ordered))))
 			} else {
 				let raw_exports := st_finalize_exports(fs_exports_rev(fs))
 				let gctx := fs_givens_ctx(fs)
@@ -1259,10 +1297,9 @@ raw front_step :: {fs : Tree} -> Tree :=>
 					let local := with_checks(fs, nm, result.snd.snd)
 					let prior := fs_pending_verifs(local)
 					let (edges, uses) := checked_refs_with(local, result.snd.snd, defaults)
-					let facts := checked_add(fs_checked(fs), value.fst, (t(nm), t, local_selection(prior, uses)))
-					let pending := cons(entry, prior)
-					let table := record_slots(fs_slot_edges(local), prior, pending, selected_edges(uses))
-					let next := fs_set(fs_set(fs_set(local, 5, rest), 6, pending), 25, table)
+					let facts := checked_add(fs_checked(fs), value.fst, pair(t(nm), t(raw_len(prior))))
+					let pending := cons(pair(entry, uses), prior)
+					let next := fs_set(fs_set(local, 5, rest), 6, pending)
 					step_emit_item(pair("CheckGiven", nm), fs_set(fs_set(next, 20, facts), 21, edges))
 				}
 			} else if (tag == "Given") {
@@ -1326,12 +1363,13 @@ raw front_step :: {fs : Tree} -> Tree :=>
 							let cm1 := st_add_core_entry(fs_core_map(fs), dv, cir)
 							// Resolve before the parameter shadows an equally named source.
 							let local := with_checks(fs, nm, reads)
+							let target := fs_target_row(fs)
 							let defaults := if let Stem(meta) = fields {
 								let source := source_of(fs, dflt_e, reads)
 								if (source.fst == "ReadBind" || source.fst == "ReadField") {
-									collect_reads(fs, [source], [], [])
-								} else { collect_records([pair(nm, meta)], pair([], [])) }
-							} else { collect_reads(fs, reads, [], []) }
+									collect_reads(fs, [source], target, [], [])
+								} else { collect_records([pair(nm, meta)], target, pair([], [])) }
+							} else { collect_reads(fs, reads, target, [], []) }
 							let items := queue_check(defaults)
 							let fs1 := fs_set(fs_set(fs_set(fs_set(local, 0, bindings1), 5, items), 8, deltas1), 15, cm1)
 							step_emit_item(pair("GivenDefault", nm), bind_given(fs1, nm, dv, fields))
@@ -1445,7 +1483,7 @@ raw front_supply_module :: {fs : Tree, canonical_id : Tree, mod_art : Tree} -> T
 	}
 
 /// Acknowledge a completed `NeedVerify` batch from the host kernel verifier.
-raw front_verify_ok :: {fs : Tree} -> Tree :=> fs
+raw front_verify_ok :: {fs : Tree} -> Tree :=> fs_set(fs, 6, [])
 
 /// Pure helper: run a self-contained (import-free) `FrontState` to completion (`Done | Failed | NeedFile | NeedVerify`).
 raw rec front_run_local :: {fs : Tree} -> Tree :=> {
