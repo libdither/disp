@@ -373,7 +373,7 @@ raw let decide_pair := {row, go, go_cut, depth, fl, ctx, goal, a, b} => {
 		// directly would hide later comparisons on a, including the test inside EqBool.
 		let thunk := {_} => tree_eq
 		let fn := v_conc(thunk)
-		let cut := {v} => if let Stem(A) = type_of(env, v) {
+		let cut := {v} => if (not(v_is_conc(v))) { if let Stem(A) = type_of(env, v) {
 			if (v_is_conc(A) && (not(is_fix_val(A)) || row_has(row, Cap.Ind)) &&
 				not(env_has_pair(env.facts, "CuttingDecEq", A, t)) &&
 				not(Env.has_type(env, fn, v_conc(Fn(Unit, DecEq(v_conc_val(A)))))) &&
@@ -387,7 +387,7 @@ raw let decide_pair := {row, go, go_cut, depth, fl, ctx, goal, a, b} => {
 					emit_app(go, use_decision, depth, fl, c, fn, env_lookup_tagged(c.env.facts, ENV_PI, fn).fst, v_leaf, v_conc(T))
 				})
 			} else { t }
-		} else { t }
+		} else { t } } else { t }
 		if (is_stem(known)) { known }
 		else if let Stem(pf) = cut(x) { t(pf) }
 		else { cut(y) }
@@ -811,10 +811,12 @@ raw let add_hint := {env, name, T, v} =>
 	} else { env }
 
 raw let assume_entry := {env, name, T, v} => add_hint(Ty.assume_closed(env, T, v), name, T, v)
+raw let assume_verified_entry := {env, name, T, v} => add_hint(Ty.assume_verified(env, T, v), name, T, v)
 
-/// Synthesize a list of certificates `Some(List(pf))` for `List((name, (T, v)))`,
-/// using the same first-component assumptions as Sigma introduction.
-raw rec auto_cert_module_go := {row, depth, fuel, env, entries} =>
+/// Synthesize a list of certificates `Some(List(pf))` for `List((name, (T, v)))`.
+/// `assume_fn` matches how replay assumes earlier entries (`Ty.assume_closed` for `pack_claims`,
+/// `Ty.assume_verified` for per-entry atomic `Cert`s).
+raw let rec auto_cert_module_with := {assume_fn, row, depth, fuel, env, entries} =>
 	if (is_nil(entries)) { t(nil) }
 	else if (not(is_fork(entries))) { t }
 	else {
@@ -824,13 +826,16 @@ raw rec auto_cert_module_go := {row, depth, fuel, env, entries} =>
 			let (name, T, v) := entry
 			let pf_o := auto_cert_env(row, depth, fuel, env, T, v)
 			if (is_stem(pf_o)) {
-				let rest_o := auto_cert_module_go(row, depth, fuel, assume_entry(env, name, T, v), rest)
+				let rest_o := auto_cert_module_with(assume_fn, row, depth, fuel, assume_fn(env, name, T, v), rest)
 				if (is_stem(rest_o)) { t(cons(stem_child(pf_o), stem_child(rest_o))) }
 				else { t }
 			}
 			else { t }
 		}
 	}
+
+raw auto_cert_module_go := {row, depth, fuel, env, entries} =>
+	auto_cert_module_with(assume_entry, row, depth, fuel, env, entries)
 
 raw auto_cert_module_row := {row, depth, fuel, entries} =>
 	auto_cert_module_go(row, depth, fuel, empty_env, entries)
@@ -873,35 +878,68 @@ raw b_check_module_row := {row, depth, fuel, entries} =>
 
 raw b_check_module := b_check_module_row(ROW_FULL)
 
-raw rec import_context := {deps, env} =>
-	match deps {
-		Leaf => t(env),
-		Fork(dep, rest) => {
-			let T := Cert.ty(dep)
-			let v := Cert.val(dep)
-			// A standalone function certificate selects its signature for application.
-			let next := Ty.assume_verified(env, T, v)
-			import_context(rest, add_hint(next, pair(t("CutHint"), t), T, v))
-		},
+raw let rec cert_in := {xs, x} =>
+	if let Fork(h, rest) = xs { h == x || cert_in(rest, x) } else { false }
+
+raw let rec collect_cert_deps := {xs, acc} =>
+	match xs {
+		Leaf => t(acc),
+		Fork(dep, rest) =>
+			if (not(is_fork(dep) && is_fork(dep.snd))) { t }
+			else if (cert_in(acc, dep)) { collect_cert_deps(rest, acc) }
+			else if let Stem(sub) = collect_cert_deps(Cert.deps(dep), cons(dep, acc)) {
+				collect_cert_deps(rest, sub)
+			} else { t },
 		_ => t,
 	}
 
-raw rec prior_context := {prior, env} =>
+raw let rec assume_import_list := {hint, deps, env} =>
+	match deps {
+		Leaf => env,
+		Fork(dep, rest) => {
+			let T := Cert.ty(dep)
+			let v := Cert.val(dep)
+			let next := Ty.assume_verified(env, T, v)
+			let hinted := if (hint) { add_hint(next, pair(t("CutHint"), t), T, v) } else { next }
+			assume_import_list(hint, rest, hinted)
+		},
+		_ => env,
+	}
+
+raw import_context := {deps, env} =>
+	if let Stem(all) = collect_cert_deps(deps, nil) { t(assume_import_list(true, all, env)) } else { t }
+
+raw let rec prior_context_with := {assume_fn, assume_raw, prior, env} =>
 	if let Fork(fact, rest) = prior {
-		let next := prior_context(rest, env)
-		if let Stem((name, T, v)) = fact { assume_entry(next, name, T, v) }
-		else { Ty.assume_closed(next, fact.fst, fact.snd) }
+		let next := prior_context_with(assume_fn, assume_raw, rest, env)
+		if let Stem((name, T, v)) = fact { assume_fn(next, name, T, v) }
+		else { assume_raw(next, fact.fst, fact.snd) }
 	} else { env }
 
+raw prior_context := {prior, env} => prior_context_with(assume_entry, Ty.assume_closed, prior, env)
+
 raw auto_cert_imports := {row, depth, fuel, edges, prior, entries} =>
-	if let Stem(env) = import_context(edges, empty_env) {
+	if let Stem(all) = collect_cert_deps(edges, nil) {
+		let env := assume_import_list(true, all, empty_env)
 		auto_cert_module_go(row, depth, fuel, prior_context(prior, env), entries)
+	} else { t }
+
+/// Module imports assume verified facts without forcing `CutHint` pauses on every function,
+/// and step local entries via `Ty.assume_verified` to match per-entry atomic `Cert` replay.
+raw auto_cert_module_imports := {row, depth, fuel, edges, prior, entries} =>
+	if let Stem(all) = collect_cert_deps(edges, nil) {
+		let env := assume_import_list(false, all, empty_env)
+		let start := prior_context_with(assume_verified_entry, Ty.assume_verified, prior, env)
+		auto_cert_module_with(assume_verified_entry, row, depth, fuel, start, entries)
 	} else { t }
 
 /// Guard contexts are untrusted inputs: replay their edges and local entries too.
 raw b_check_imports_row := {row, depth, fuel, edges, entries} =>
-	if let Stem(pfs) = auto_cert_imports(row, depth, fuel, edges, nil, entries) {
-		replay_entries(row, edges, entries, pfs)
+	if let Stem(all) = collect_cert_deps(edges, nil) {
+		let env := assume_import_list(false, all, empty_env)
+		if let Stem(pfs) = auto_cert_module_go(row, depth, fuel, env, entries) {
+			replay_entries(row, all, entries, pfs)
+		} else { false }
 	} else { false }
 
 raw b_check_imports := b_check_imports_row(ROW_FULL)
