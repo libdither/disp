@@ -373,7 +373,7 @@ raw let decide_pair := {row, go, go_cut, depth, fl, ctx, goal, a, b} => {
 		// directly would hide later comparisons on a, including the test inside EqBool.
 		let thunk := {_} => tree_eq
 		let fn := v_conc(thunk)
-		let cut := {v} => if let Stem(A) = type_of(env, v) {
+		let cut := {v} => if (not(v_is_conc(v))) { if let Stem(A) = type_of(env, v) {
 			if (v_is_conc(A) && (not(is_fix_val(A)) || row_has(row, Cap.Ind)) &&
 				not(env_has_pair(env.facts, "CuttingDecEq", A, t)) &&
 				not(Env.has_type(env, fn, v_conc(Fn(Unit, DecEq(v_conc_val(A)))))) &&
@@ -387,7 +387,7 @@ raw let decide_pair := {row, go, go_cut, depth, fl, ctx, goal, a, b} => {
 					emit_app(go, use_decision, depth, fl, c, fn, env_lookup_tagged(c.env.facts, ENV_PI, fn).fst, v_leaf, v_conc(T))
 				})
 			} else { t }
-		} else { t }
+		} else { t } } else { t }
 		if (is_stem(known)) { known }
 		else if let Stem(pf) = cut(x) { t(pf) }
 		else { cut(y) }
