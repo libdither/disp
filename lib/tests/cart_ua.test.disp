@@ -1,0 +1,30 @@
+// ============================================================================
+// Tests for Cartesian `GluePSh` & Endpoint-Verified Natural `TypeLine` (`CartUA`)
+// (`lib/tests/cart_ua.test.disp`)
+// ============================================================================
+open use "../surface.disp"
+open use "../base.disp"
+open use "../presheaf.disp"
+open use "../presheaf/cart_cube.disp"
+open use "../presheaf/kan_core.disp"
+open use "../presheaf/cart_ua.disp"
+
+// Derive natural presheaf equivalence from any `CartUA.TypeLine`
+let eq_from_line : CartUA.Equiv(CartUA.bool_psh, CartUA.bool_psh) :=
+	CartUA.line_to_equiv(CartUA.bool_psh, CartUA.bool_psh, CartUA.ua_not)
+test (eq_from_line.fst.fst)(0, true) = false
+test (eq_from_line.snd.fst.fst)(0, false) = true
+
+// Concrete `unglue` / `glue_in_i0` computation
+test CartUA.unglue(CartUA.phi_i0, CartUA.bool_psh, CartUA.bool_psh, CartUA.not_equiv,
+	0, CartCube.i0, CartUA.glue_in_i0(CartUA.bool_psh, CartUA.bool_psh, CartUA.not_equiv, 0, true)) = false
+
+// Univalence `ua`, `ua_beta`, Boolean transport distinction, and pair swap
+test CartUA.transport(CartUA.bool_psh, CartUA.bool_psh, CartUA.ua_not, true) = false
+test CartUA.transport(CartUA.bool_psh, CartUA.bool_psh, CartUA.refl_bool, true) = true
+let _not_ne_refl := CartUA.ua_not_ne_refl
+
+let swapped : Pair(Bool, Nat) :=
+	CartUA.transport(CartCube.discrete(Pair(Nat, Bool)), CartCube.discrete(Pair(Bool, Nat)),
+		CartUA.ua_swap(Nat, Bool), pair(42, true))
+test swapped = pair(true, 42)

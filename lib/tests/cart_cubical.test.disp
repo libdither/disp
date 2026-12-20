@@ -1,0 +1,55 @@
+// ============================================================================
+// Tests for Lawful Cartesian Cubes, 2-Box `CartKan`, and Strict `GlueCore`
+// (`lib/tests/cart_cubical.test.disp`)
+// ============================================================================
+open use "../surface.disp"
+open use "../base.disp"
+open use "../presheaf.disp"
+open use "../presheaf/cart_cube.disp"
+open use "../presheaf/cart_cube_laws.disp"
+open use "../presheaf/kan_core.disp"
+open use "../presheaf/glue_core.disp"
+open use "../presheaf/cart_kan.disp"
+
+// 1. Canonical Cartesian cube category & laws
+let _cat_ok : Cat.IsLawful(CartCube.cat) := CartCubeLaws.lawful
+let _disc_ok : PSh.IsLawful(Nat, CartCube.Hom, CartCube.id, CartCube.comp, CartCube.discrete(Nat)) :=
+	CartCubeLaws.discrete_lawful(Nat)
+let _i_ok : PSh.IsLawful(Nat, CartCube.Hom, CartCube.id, CartCube.comp, CartCube.I) := CartCubeLaws.I_lawful
+
+// 2. Bounded cofibration evaluation (out-of-range coordinates return `false`!)
+test CartCube.eval_cof(Cof.CEq0(0), 0, 1, CartCube.i0) = true
+test CartCube.eval_cof(Cof.CEq0(0), 0, 1, CartCube.i1) = false
+test CartCube.eval_cof(Cof.CEq0(0), 1, 1, CartCube.id(1)) = false
+test CartCube.eval_cof(Cof.CEq0(5), 0, 1, CartCube.i0) = false
+test CartCube.eval_cof(Cof.CEq1(5), 0, 1, CartCube.i1) = false
+test CartCube.eval_cof(Cof.COr(Cof.CEq0(0), Cof.CEq1(1)), 1, 2, CartCube.top) = true
+
+// Extension types `CartCube.Sub` & `SubCof`
+let sub_t : CartCube.Sub(true, Nat, 7) := CartCube.sub_in(true, Nat, 7)
+let _sub_eq : Eq(CartCube.sub_out(true, Nat, 7, sub_t), 7) := CartCube.sub_eq(true, Nat, 7, sub_t, qed)
+test CartCube.sub_out(true, Nat, 7, sub_t) = 7
+
+// 3. 2-box Kan operations on discrete Cartesian presheaves
+let _disc_ops : CartKan.Ops(CartCube.discrete(Nat)) := CartKan.discrete_ops(Nat)
+let p_nat : CartCube.Path(CartCube.discrete(Nat), 7, 7) :=
+	CartKan.refl(CartCube.discrete(Nat), _disc_ops, 7)
+test (CartKan.trans(CartCube.discrete(Nat), _disc_ops, 7, 7, 7, p_nat, p_nat)).fst = 7
+
+// 4. Universal strict slice presheaf lawfulness of `GlueCore.GluePSh` instantiated at `CartCube`
+let bool_psh : CartCube.PSh := CartCube.discrete(Bool)
+let not_eq : CartKan.Equiv(bool_psh, bool_psh) :=
+	pair(
+		pair({_m, b} => not(b), {_x, _y, _f, _v} => qed),
+		pair(
+			pair({_m, b} => not(b), {_x, _y, _f, _v} => qed),
+			pair({_m, b} => if (b) { qed } else { qed }, {_m, a} => if (a) { qed } else { qed })
+		)
+	)
+let phi_i0 : {m : Nat} -> CartCube.Hom(m, 1) -> Bool :=> {f} => CartCube.eval_cof(Cof.CEq0(0), m, 1, f)
+let _glue_ok : GlueCore.UnivAtIsLawful(Nat, CartCube.Hom, CartCube.id, CartCube.comp, 1,
+	GlueCore.GluePSh(CartCube.Hom, CartCube.comp, phi_i0, bool_psh, bool_psh, not_eq)) :=
+	GlueCore.glue_lawful(CartCube.Hom, CartCube.id, CartCube.comp,
+		phi_i0, bool_psh, bool_psh, not_eq,
+		CartCubeLaws.law_id_r, CartCubeLaws.law_assoc, CartCubeLaws.discrete_lawful(Bool))
+test (_glue_ok.fst(0, CartCube.i0, pair(false, pair(true, qed)))) = qed

@@ -1,0 +1,66 @@
+// ============================================================================
+// Tests for Lawful 1-Groupoids & Canonical Circle `S1Gpd`
+// (`lib/tests/groupoid.test.disp`)
+// ============================================================================
+open use "../surface.disp"
+open use "../base.disp"
+open use "../eq.disp"
+open use "../int_c.disp"
+open use "../groupoid.disp"
+open use "../groupoid_s1.disp"
+
+// Discrete & product groupoid lawfulness
+let _disc_nat_ok : Gpd.IsLawful(Gpd.disc(Nat)) := Gpd.disc_lawful(Nat)
+let _prod_ok : Gpd.IsLawful(Gpd.prod(
+	Unit, {_x, _y} => IntC, {_x} => IntC.Zero, {_x, _y} => IntC.z_neg, {_x, _y, _z} => IntC.z_add,
+	Nat, {x, y} => Eq(x, y), {_x} => qed, {_x, _y, _p} => qed, {_x, _y, _z, _p, _q} => qed
+)) := Gpd.prod_lawful(
+	Unit, {_x, _y} => IntC, {_x} => IntC.Zero, {_x, _y} => IntC.z_neg, {_x, _y, _z} => IntC.z_add,
+	Nat, {x, y} => Eq(x, y), {_x} => qed, {_x, _y, _p} => qed, {_x, _y, _z, _p, _q} => qed,
+	S1Gpd.lawful, Gpd.disc_lawful(Nat)
+)
+
+// Pointwise EquivEq groupoid laws over Type_0
+let not_not : Equiv(Bool, Bool) := Gpd.equiv_comp(Bool, Bool, Bool, bool_not_equiv, bool_not_equiv)
+let _inv_r_not : Gpd.EquivEq(Bool, Bool,
+	Gpd.equiv_comp(Bool, Bool, Bool, bool_not_equiv, equiv_sym(Bool, Bool, bool_not_equiv)),
+	equiv_refl(Bool)) := Gpd.equiv_inv_r(Bool, Bool, bool_not_equiv)
+test Gpd.coe_set(Bool, Bool, not_not, true) = true
+test Gpd.coe_set(Bool, Bool, bool_not_equiv, true) = false
+
+// Lawful S1Gpd & canonical IntC arithmetic
+let _s1_ok : Gpd.IsLawful(S1Gpd.gpd) := S1Gpd.lawful
+test IntC.z_add(S1Gpd.loop, S1Gpd.loop_inv) = S1Gpd.refl
+test IntC.z_add(S1Gpd.loop, S1Gpd.loop) = IntC.Pos(1)
+test IntC.z_add(IntC.Pos(2), IntC.Neg(0)) = IntC.Pos(1)
+test IntC.z_sub(IntC.Pos(2), IntC.Pos(0)) = IntC.Pos(1)
+
+// Functoriality of S1Gpd.elim & word agreement
+let _double_lawful : Gpd.FunLawful(
+	Unit, {_x, _y} => IntC, {_x} => IntC.Zero, {_x, _y, _z} => IntC.z_add,
+	Unit, {_x, _y} => IntC, {_x} => IntC.Zero, {_x, _y, _z} => IntC.z_add,
+	S1Gpd.double
+) := S1Gpd.elim_lawful(
+	Unit, {_x, _y} => IntC, {_x} => IntC.Zero, {_x, _y} => IntC.z_neg, {_x, _y, _z} => IntC.z_add,
+	S1Gpd.lawful, S1Gpd.base, S1Gpd.loop2
+)
+test S1Gpd.double.snd(S1Gpd.base, S1Gpd.base, S1Gpd.loop) = S1Gpd.loop2
+test S1Gpd.double.snd(S1Gpd.base, S1Gpd.base, S1Gpd.loop_inv) = IntC.Neg(1)
+
+let w : S1Gpd.Word := [true, true, false, true]
+test S1Gpd.word_wind(w) = S1Gpd.loop2
+test S1Gpd.word_eval(w, Unit, {_x, _y} => IntC, {_x} => IntC.Zero, {_x, _y} => IntC.z_neg, {_x, _y, _z} => IntC.z_add, S1Gpd.base, S1Gpd.loop2) = IntC.Pos(3)
+
+// Transport, fixed-point section (ind), and encode/decode_word
+test S1Gpd.transport(Bool, bool_not_equiv, S1Gpd.loop, true) = false
+test S1Gpd.transport(Bool, bool_not_equiv, S1Gpd.loop2, true) = true
+let _ind_unit : {p : IntC} -> Eq(S1Gpd.transport(Unit, equiv_refl(Unit), p, unit), unit) :=
+	S1Gpd.ind(Unit, equiv_refl(Unit), unit, qed)
+let _enc_tr : {p : IntC} -> Eq(S1Gpd.encode(p), S1Gpd.transport(IntC, S1Gpd.succ_equiv, p, IntC.Zero)) :=
+	S1Gpd.encode_is_transport
+let _enc_id : {p : IntC} -> Eq(S1Gpd.encode(p), p) := S1Gpd.encode_id
+let _wind_dec : {z : IntC} -> Eq(S1Gpd.word_wind(S1Gpd.decode_word(z)), z) := S1Gpd.wind_decode_word
+test S1Gpd.encode(IntC.Pos(2)) = IntC.Pos(2)
+test S1Gpd.encode(IntC.Neg(1)) = IntC.Neg(1)
+test S1Gpd.word_wind(S1Gpd.decode_word(IntC.Neg(2))) = IntC.Neg(2)
+test S1Gpd.encode(S1Gpd.word_wind(S1Gpd.decode_word(IntC.Neg(2)))) = IntC.Neg(2)
