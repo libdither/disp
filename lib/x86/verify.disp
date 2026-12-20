@@ -1247,7 +1247,7 @@ raw let rec tv_rsp_del_overlap := {off, acc_rev, xs} =>
 /// Independently scan `orig_ps` for a balanced, non-escaping stack frame `(frame_bytes, body_live_offs)`.
 /// Enforces monotonic stages `0 -> 1 -> 2 -> 3 -> 4 -> 5` (no duplicate `Lbl(0)`/`Lbl(1)`, no `RSP` escape
 /// in Stage 0 or Stages 4/5) and collects every `[RSP+off]` offset read in Stage 2 into `body_live`.
-raw let rec tv_scan_frame := {stage, fb_st, ok_flags, body_live, xs} =>
+raw let rec tv_scan_frame := {stage, fb_st, ok_flags, blk_written, body_live, xs} =>
 	if (xs.is_nil) {
 		let (fb_sub, fb_add) := fb_st
 		let (has_sub, has_add, rsp_ok) := ok_flags
@@ -1260,24 +1260,24 @@ raw let rec tv_scan_frame := {stage, fb_st, ok_flags, body_live, xs} =>
 		let (tag, arg) := xs.head
 		if (tag == "Lbl") {
 			if (is_zero(stage) || stage == 3 || stage == 4) {
-				tv_scan_frame(stage, fb_st, pair(has_sub, pair(has_add, false)), body_live, xs.tail)
+				tv_scan_frame(stage, fb_st, pair(has_sub, pair(has_add, false)), [], body_live, xs.tail)
 			} else if (arg == TV_LBL_BODY) {
-				if (stage == 1) { tv_scan_frame(2, fb_st, ok_flags, body_live, xs.tail) }
-				else { tv_scan_frame(stage, fb_st, pair(has_sub, pair(has_add, false)), body_live, xs.tail) }
+				if (stage == 1) { tv_scan_frame(2, fb_st, ok_flags, [], body_live, xs.tail) }
+				else { tv_scan_frame(stage, fb_st, pair(has_sub, pair(has_add, false)), [], body_live, xs.tail) }
 			} else if (arg == TV_LBL_EPILOGUE) {
-				if (stage == 2) { tv_scan_frame(3, fb_st, ok_flags, body_live, xs.tail) }
-				else { tv_scan_frame(stage, fb_st, pair(has_sub, pair(has_add, false)), body_live, xs.tail) }
+				if (stage == 2) { tv_scan_frame(3, fb_st, ok_flags, [], body_live, xs.tail) }
+				else { tv_scan_frame(stage, fb_st, pair(has_sub, pair(has_add, false)), [], body_live, xs.tail) }
 			} else {
-				tv_scan_frame(stage, fb_st, ok_flags, body_live, xs.tail)
+				tv_scan_frame(stage, fb_st, ok_flags, [], body_live, xs.tail)
 			}
 		} else if (tag == "Ins") {
 			let (itag, iarg) := arg
 			if (is_zero(stage)) {
 				if (itag == "SubImm32" && iarg.fst == Reg.RSP) {
-					tv_scan_frame(1, pair(iarg.snd, fb_add), pair(not(has_sub), pair(has_add, rsp_ok)), body_live, xs.tail)
+					tv_scan_frame(1, pair(iarg.snd, fb_add), pair(not(has_sub), pair(has_add, rsp_ok)), [], body_live, xs.tail)
 				} else {
 					let st0_ok := not(tv_one_ins_uses_reg(arg, Reg.RSP)) && itag != "Pop" && itag != "Ret" && itag != "CallReg" && itag != "CallMem"
-					tv_scan_frame(0, fb_st, pair(has_sub, pair(has_add, rsp_ok && st0_ok)), body_live, xs.tail)
+					tv_scan_frame(0, fb_st, pair(has_sub, pair(has_add, rsp_ok && st0_ok)), [], body_live, xs.tail)
 				}
 			} else if (stage == 1) {
 				let live1 :=
@@ -1285,36 +1285,42 @@ raw let rec tv_scan_frame := {stage, fb_st, ok_flags, body_live, xs} =>
 						let (_b, off, _s) := iarg
 						tv_rsp_add(off, body_live)
 					} else { body_live }
-				tv_scan_frame(1, fb_st, pair(has_sub, pair(has_add, rsp_ok && tv_rsp_access_only(arg))), live1, xs.tail)
+				tv_scan_frame(1, fb_st, pair(has_sub, pair(has_add, rsp_ok && tv_rsp_access_only(arg))), [], live1, xs.tail)
 			} else if (stage == 2) {
+				let written1 :=
+					if (itag == "Store" && iarg.fst == Reg.RSP) {
+						let (_b, off, _s) := iarg
+						tv_rsp_add(off, blk_written)
+					} else { blk_written }
 				let live1 :=
 					if (itag == "Load") {
 						let (_d, b, off) := iarg
-						if (b == Reg.RSP) { tv_rsp_add(off, body_live) } else { body_live }
+						if (b == Reg.RSP && not(tv_rsp_mem_in_list(off, blk_written))) { tv_rsp_add(off, body_live) }
+						else { body_live }
 					} else { body_live }
-				tv_scan_frame(2, fb_st, pair(has_sub, pair(has_add, rsp_ok && tv_rsp_access_only(arg))), live1, xs.tail)
+				tv_scan_frame(2, fb_st, pair(has_sub, pair(has_add, rsp_ok && tv_rsp_access_only(arg))), written1, live1, xs.tail)
 			} else if (stage == 3) {
 				if (itag == "AddImm32" && iarg.fst == Reg.RSP) {
-					tv_scan_frame(4, pair(fb_sub, iarg.snd), pair(has_sub, pair(not(has_add), rsp_ok)), body_live, xs.tail)
+					tv_scan_frame(4, pair(fb_sub, iarg.snd), pair(has_sub, pair(not(has_add), rsp_ok)), [], body_live, xs.tail)
 				} else {
-					tv_scan_frame(4, fb_st, pair(has_sub, pair(has_add, false)), body_live, xs.tail)
+					tv_scan_frame(4, fb_st, pair(has_sub, pair(has_add, false)), [], body_live, xs.tail)
 				}
 			} else if (stage == 4) {
 				if (itag == "Ret") {
-					tv_scan_frame(5, fb_st, ok_flags, body_live, xs.tail)
+					tv_scan_frame(5, fb_st, ok_flags, [], body_live, xs.tail)
 				} else {
 					let st4_ok := not(tv_one_ins_uses_reg(arg, Reg.RSP)) && itag != "Push"
-					tv_scan_frame(4, fb_st, pair(has_sub, pair(has_add, rsp_ok && st4_ok)), body_live, xs.tail)
+					tv_scan_frame(4, fb_st, pair(has_sub, pair(has_add, rsp_ok && st4_ok)), [], body_live, xs.tail)
 				}
 			} else {
 				let st5_ok := not(tv_one_ins_uses_reg(arg, Reg.RSP)) && itag != "Push" && itag != "Pop"
-				tv_scan_frame(5, fb_st, pair(has_sub, pair(has_add, rsp_ok && st5_ok)), body_live, xs.tail)
+				tv_scan_frame(5, fb_st, pair(has_sub, pair(has_add, rsp_ok && st5_ok)), [], body_live, xs.tail)
 			}
 		} else {
 			if (is_zero(stage) || stage == 3 || stage == 4) {
-				tv_scan_frame(stage, fb_st, pair(has_sub, pair(has_add, false)), body_live, xs.tail)
+				tv_scan_frame(stage, fb_st, pair(has_sub, pair(has_add, false)), [], body_live, xs.tail)
 			} else {
-				tv_scan_frame(stage, fb_st, ok_flags, body_live, xs.tail)
+				tv_scan_frame(stage, fb_st, ok_flags, blk_written, body_live, xs.tail)
 			}
 		}
 	}
@@ -2538,7 +2544,7 @@ raw x86_verify_pseudo_opt_cfg :: {use_ctx : Bool, conserv_call : Bool, orig_tc :
 			if (not(ok_hoist)) { false }
 			else {
 				let trap_dead := tv_trap_is_rsp_dead_go(false, orig_ps) && tv_trap_is_rsp_dead_go(false, opt_ps)
-				let (fb, body_live) := tv_scan_frame(0, pair(0, 0), pair(false, pair(false, true)), [], orig_ps)
+				let (fb, body_live) := tv_scan_frame(0, pair(0, 0), pair(false, pair(false, true)), [], [], orig_ps)
 				let strip_frame := not(is_zero(fb)) && not(tv_ins_uses_reg(Reg.RSP, opt_ps)) && tv_strip_rsp_adj_ok(fb, orig_ps)
 				let init_orig := tv_sym_init([])
 				let init_opt := tv_sym_init(hoists)
