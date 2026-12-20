@@ -1,0 +1,23 @@
+// Staged certified Foldable functor: every derived combinator is verified ONCE against
+// abstract `(F : Type_0 -> Type_0, rfold : Fold(F))` using Curry-style `ErasedForall`.
+// Concrete instances specialize via partial application (`FoldableF.<op>(F, rfold)`).
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+
+len : {F : Type_0 -> Type_0, rfold : Fold(F)} -> ErasedForall({A} => F(A) -> Nat) :=
+	{_F, rfold, xs} => rfold(xs, zero, {_x, n} => succ(n))
+
+is_empty : {F : Type_0 -> Type_0, rfold : Fold(F)} -> ErasedForall({A} => F(A) -> Bool) :=
+	{_F, rfold, xs} => rfold(xs, true, {_x, _acc} => false)
+
+all : {F : Type_0 -> Type_0, rfold : Fold(F)} -> ErasedForall({A} => F(A) -> (A -> Bool) -> Bool) :=
+	{_F, rfold, xs, pred} => rfold(xs, true, {x, acc} => pred(x) && acc)
+
+any : {F : Type_0 -> Type_0, rfold : Fold(F)} -> ErasedForall({A} => F(A) -> (A -> Bool) -> Bool) :=
+	{_F, rfold, xs, pred} => rfold(xs, false, {x, acc} => pred(x) || acc)
+
+contains : {F : Type_0 -> Type_0, rfold : Fold(F)} -> F(Tree) -> Tree -> Bool :=
+	{_F, rfold, xs, target} => rfold(xs, false, {x, acc} => tree_eq(target, x) || acc)
+
+to_list : {F : Type_0 -> Type_0, rfold : Fold(F)} -> ErasedForall({A} => F(A) -> List(A)) :=
+	{_F, rfold, xs} => rfold(xs, [], {x, acc} => cons(x, acc))

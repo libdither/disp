@@ -55,7 +55,7 @@ raw ty_quant_layer :: {ty : Tree} -> Tree :=> {
 	if (tag == "App") {
 		let hd := ty_var_name(ty_strip(pay.fst))
 		let lam := ty_strip(pay.snd)
-		if (is_stem(hd) && (hd.fst == "Implicit" || hd.fst == "Forall") && lam.fst == "Lam") { t(lam.snd) }
+		if (is_stem(hd) && (hd.fst == "Implicit" || hd.fst == "Forall" || hd.fst == "ErasedForall" || hd.fst == "ErasedForall_1") && lam.fst == "Lam") { t(lam.snd) }
 		else { t }
 	} else if (tag == "Pi" || tag == "PiEnd") {
 		let (nm, dc) := pay

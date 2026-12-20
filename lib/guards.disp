@@ -3,6 +3,7 @@
 // ============================================================================
 // `lib/theories/auto.disp` supplies b_check and proof search.
 // `core/kernel.disp` replays the proofs with check_cert and check_eff.
+raw open use "../core/kernel.disp"
 raw open use raw "surface.disp"
 raw open use raw "frontend/rows.disp"
 
@@ -20,6 +21,31 @@ raw let guard_row := {req} =>
 	}
 	else if (row_has(req.fst, "settings")) { t }
 	else { t(ROW_FULL) }
+
+raw let rec pack_tv := {entries} =>
+	if (is_leaf(entries)) { pair(Unit, t) }
+	else {
+		let (_, (T, v)) := entries.head
+		let (rt, rv) := pack_tv(entries.tail)
+		pair(Pair(T, rt), pair(v, rv))
+	}
+
+raw let rec filter_matching_val := {bound_val, certs} =>
+	if let Fork(c, rest) = certs {
+		let tail := filter_matching_val(bound_val, rest)
+		if (is_fork(c) && is_fork(c.snd) && is_fork(c.snd.snd) && is_fork(c.snd.snd.snd) &&
+			Cert.val(c) == bound_val) { cons(c, tail) }
+		else { tail }
+	} else { nil }
+
+raw let rec filter_valid_certs := {row, bound_val, certs} =>
+	if let Fork(c, rest) = certs {
+		let tail := filter_valid_certs(row, bound_val, rest)
+		if (is_fork(c) && is_fork(c.snd) && is_fork(c.snd.snd) && is_fork(c.snd.snd.snd) &&
+			row_subset(Cert.row(c), row) && Cert.val(c) == bound_val && check_cert(c) == true) {
+			cons(c, tail)
+		} else { tail }
+	} else { nil }
 
 /// Relation-generic verified rewrite guard: `checks(old, cand, pf)` is a list of
 /// `(name, (Type, val))` obligations verified by `check_cert`, and `wrap(cand)`
@@ -43,10 +69,27 @@ raw let guarded_checks := {checks, wrap, fn_type} => {old, req} =>
 				guard_prepend(locals, [("old", T, stem_child(old)), ("new", T, cand)])
 			} else { locals }
 			let obligations := guard_prepend(known, checks(stem_child(old), cand, pf))
+			let bound_val := wrap(cand)
 			if let Stem(row) = guard_row(req) {
-				let g_edges := expand_old_deps(edges, stem_child(old))
-				if (b_check_imports_row(row, d, fl, g_edges, obligations)) { Ok(Bind(wrap(cand))) }
-				else { Err("proof rejected by core/kernel.disp") }
+				let carried_ok := if let Stem(car_opt) = lookup_field(req, "carried") {
+					if let Stem((c_certs, ec)) = car_opt {
+						if (is_fork(ec) && is_fork(ec.snd) && is_fork(ec.snd.snd) && is_fork(ec.snd.snd.snd) &&
+							row_subset(Cert.row(ec), row) &&
+							pack_tv(obligations) == pair(Cert.ty(ec), Cert.val(ec)) &&
+							check_cert(ec) == true) {
+							t(pair(filter_valid_certs(row, bound_val, c_certs), ec))
+						} else { t }
+					} else { t }
+				} else { t }
+				if let Stem((c_certs, ec)) = carried_ok {
+					Ok(BindCert(bound_val, c_certs, ec))
+				} else {
+					let g_edges := expand_old_deps(edges, stem_child(old))
+					if let Stem((new_certs, equiv_cert)) = certify_imports_row(row, d, fl, g_edges, obligations) {
+						let valid_certs := filter_matching_val(bound_val, new_certs)
+						Ok(BindCert(bound_val, valid_certs, equiv_cert))
+					} else { Err("proof rejected by core/kernel.disp") }
+				}
 			} else { Err("missing or unrecognized checker row") }
 		}
 		else { Err("missing new/proof") }
@@ -67,6 +110,15 @@ raw fn_equiv_guard := {A} => typed_fn_equiv_guard(A, Any)
 raw typed_fn2_equiv_guard := {A, B, C} => fn_guard(A -> B -> C, {old, new} => {x : A} -> {y : B} -> Eq(new(x, y), old(x, y)))
 raw fn2_equiv_guard := {A, B} => typed_fn2_equiv_guard(A, B, Any)
 raw fn3_equiv_guard := {A, B, C} => fn_guard(A -> B -> C -> Any, {old, new} => {x : A} -> {y : B} -> {z : C} -> Eq(new(x, y, z), old(x, y, z)))
+
+raw erased_fn_equiv_guard := {dom_fam, cod_fam} =>
+	fn_guard(
+		ErasedForall({A} => dom_fam(A) -> cod_fam(A)),
+		{old, new} => ErasedForall({A} => {x : dom_fam(A)} -> Eq(new(x), old(x))))
+raw erased_fn2_equiv_guard := {dom1_fam, dom2_fam, cod_fam} =>
+	fn_guard(
+		ErasedForall({A} => dom1_fam(A) -> dom2_fam(A) -> cod_fam(A)),
+		{old, new} => ErasedForall({A} => {x : dom1_fam(A), y : dom2_fam(A)} -> Eq(new(x, y), old(x, y))))
 
 raw path_guard := {T} => fn_guard(T, {old, new} => Path(T, old, new))
 

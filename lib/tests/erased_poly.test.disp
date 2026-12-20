@@ -1,0 +1,101 @@
+// Tests for Curry-style erased polymorphism (`ErasedPi` / `ErasedForall` / `Fold`),
+// bidirectional instantiation, target-directed narrowing, and soundness rejections.
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+raw open use raw "../theories/auto.disp"
+
+// 1. Single-level ErasedForall: intro, multi-type elim, and target-directed narrowing
+let T_id := ErasedForall({A} => A -> A)
+let v_id := {x} => x
+test b_check_row(ROW_FULL, 3, 2048, T_id, v_id) = true
+
+let T_use_id := ErasedForall({A} => A -> A) -> Pair(Nat, Bool)
+let v_use_id := {f} => pair(f(3), f(true))
+test b_check_row(ROW_FULL, 3, 2048, T_use_id, v_use_id) = true
+
+let T_narrow := ErasedForall({A} => A -> A) -> (Nat -> Nat)
+let v_narrow := {f} => f
+test b_check_row(ROW_FULL, 3, 2048, T_narrow, v_narrow) = true
+
+// 2. Nested ErasedForall: distinct types and identical types
+let T_const := ErasedForall({A} => ErasedForall({B} => A -> B -> A))
+let v_const := {x, _y} => x
+test b_check_row(ROW_FULL, 3, 2048, T_const, v_const) = true
+
+let T_use_const := ErasedForall({A} => ErasedForall({B} => A -> B -> A)) -> Nat
+let v_use_const := {k} => k(2, true)
+test b_check_row(ROW_FULL, 3, 2048, T_use_const, v_use_const) = true
+
+let T_use_const_same := ErasedForall({A} => ErasedForall({B} => A -> B -> A)) -> Nat
+let v_use_const_same := {k} => k(2, 3)
+test b_check_row(ROW_FULL, 3, 2048, T_use_const_same, v_use_const_same) = true
+
+// 3. Abstract Foldable (`Fold(F)` unified with `ErasedForall`)
+let T_f_len := {F : Type_0 -> Type_0, rfold : Fold(F)} -> ErasedForall({A} => F(A) -> Nat)
+let v_f_len := {_F, rfold, xs} => rfold(xs, zero, {_x, n} => succ(n))
+test b_check_row(ROW_FULL, 3, 2048, T_f_len, v_f_len) = true
+
+let T_f_empty := {F : Type_0 -> Type_0, rfold : Fold(F)} -> ErasedForall({A} => F(A) -> Bool)
+let v_f_empty := {_F, rfold, xs} => rfold(xs, true, {_x, _acc} => false)
+test b_check_row(ROW_FULL, 3, 2048, T_f_empty, v_f_empty) = true
+
+let T_f_all := {F : Type_0 -> Type_0, rfold : Fold(F)} -> ErasedForall({A} => F(A) -> (A -> Bool) -> Bool)
+let v_f_all := {_F, rfold, xs, p} => rfold(xs, true, {x, acc} => p(x) && acc)
+test b_check_row(ROW_FULL, 3, 2048, T_f_all, v_f_all) = true
+
+let T_f_any := {F : Type_0 -> Type_0, rfold : Fold(F)} -> ErasedForall({A} => F(A) -> (A -> Bool) -> Bool)
+let v_f_any := {_F, rfold, xs, p} => rfold(xs, false, {x, acc} => p(x) || acc)
+test b_check_row(ROW_FULL, 3, 2048, T_f_any, v_f_any) = true
+
+let T_f_to_list := {F : Type_0 -> Type_0, rfold : Fold(F)} -> ErasedForall({A} => F(A) -> List(A))
+let v_f_to_list := {_F, rfold, xs} => rfold(xs, [], {x, acc} => cons(x, acc))
+test b_check_row(ROW_FULL, 3, 2048, T_f_to_list, v_f_to_list) = true
+
+let T_f_contains := {F : Type_0 -> Type_0, rfold : Fold(F)} -> F(Tree) -> Tree -> Bool
+let v_f_contains := {_F, rfold, xs, target} => rfold(xs, false, {x, acc} => tree_eq(target, x) || acc)
+test b_check_row(ROW_FULL, 3, 4096, T_f_contains, v_f_contains) = true
+
+// 4. Abstract Monad combinators with nested `ErasedForall`
+let PureTy := {M} => ErasedForall({A} => A -> M(A))
+let BindTy := {M} => ErasedForall({A} => ErasedForall({B} => M(A) -> (A -> M(B)) -> M(B)))
+let MapTy := {M} => ErasedForall({A} => ErasedForall({B} => M(A) -> (A -> B) -> M(B)))
+let FlatTy := {M} => ErasedForall({A} => M(M(A)) -> M(A))
+let ApTy := {M} => ErasedForall({A} => ErasedForall({B} => M(A -> B) -> M(A) -> M(B)))
+
+let T_m_map := {M : Type_0 -> Type_0, pure : PureTy(M), flat_map : BindTy(M)} -> MapTy(M)
+let v_m_map := {_M, pure, flat_map, mx, f} => flat_map(mx, {x} => pure(f(x)))
+test b_check_row(ROW_FULL, 3, 2048, T_m_map, v_m_map) = true
+
+let T_m_flat := {M : Type_0 -> Type_0, flat_map : BindTy(M)} -> FlatTy(M)
+let v_m_flat := {_M, flat_map, mmx} => flat_map(mmx, {mx} => mx)
+test b_check_row(ROW_FULL, 3, 2048, T_m_flat, v_m_flat) = true
+
+let T_m_ap := {M : Type_0 -> Type_0, flat_map : BindTy(M), map_impl : MapTy(M)} -> ApTy(M)
+let v_m_ap := {_M, flat_map, map_impl, mf, mx} => flat_map(mf, {f} => map_impl(mx, f))
+test b_check_row(ROW_FULL, 3, 2048, T_m_ap, v_m_ap) = true
+
+let T_m_seq := {M : Type_0 -> Type_0, pure : PureTy(M), flat_map : BindTy(M), map_impl : MapTy(M)} ->
+	ErasedForall({A} => List(M(A)) -> M(List(A)))
+let v_m_seq := {_M, pure, flat_map, map_impl} =>
+	fix({go, xs} =>
+		if (xs.is_nil) { pure([]) }
+		else { flat_map(xs.head, {y} => map_impl(go(xs.tail), {ys} => cons(y, ys))) })
+test b_check_row(ROW_FULL, 3, 4096, T_m_seq, v_m_seq) = true
+
+let T_m_trav := {M : Type_0 -> Type_0, pure : PureTy(M), flat_map : BindTy(M), map_impl : MapTy(M)} ->
+	ErasedForall({A} => ErasedForall({B} => (A -> M(B)) -> List(A) -> M(List(B))))
+let v_m_trav := {_M, pure, flat_map, map_impl} =>
+	fix({go, f, xs} =>
+		if (xs.is_nil) { pure([]) }
+		else { flat_map(f(xs.head), {y} => map_impl(go(f, xs.tail), {ys} => cons(y, ys))) })
+test b_check_row(ROW_FULL, 3, 4096, T_m_trav, v_m_trav) = true
+
+// 5. Universe stratification (predicative: lives in Type_1, NOT Type_0)
+test b_check_row(ROW_FULL, 3, 2048, Type_1, T_id) = true
+test b_check_row(ROW_FULL, 2, 512, Type_0, T_id) = false
+
+// 6. Soundness negative tests
+test b_check_row(ROW_FULL, 2, 512, ErasedForall({A} => A), t) = false
+test b_check_row(ROW_FULL, 2, 512, ErasedForall({A} => A -> Nat), {x} => x) = false
+test b_check_row(ROW_FULL, 2, 512, ErasedForall({A} => A -> A) -> (Nat -> Bool), {f} => f) = false
+test b_check_row(ROW_FULL, 2, 512, ErasedForall({A} => A -> A) -> Bool, {f} => f(3)) = false
