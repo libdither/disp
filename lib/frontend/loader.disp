@@ -144,6 +144,14 @@ raw let rec filter_certs := {xs, keep} =>
 raw let filter_fitting := {allowed, certs} =>
 	filter_certs(certs, {c} => row_subset(Cert.row(c), allowed))
 
+raw let rec expand_pool_deps := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else {
+		let c := xs.head
+		if (not(is_fork(c) && is_fork(c.snd)) || raw_mem(acc, c)) { expand_pool_deps(xs.tail, acc) }
+		else { expand_pool_deps(xs.tail, expand_pool_deps(Cert.deps(c), cons(c, acc))) }
+	}
+
 raw let exclude_certs := {xs, skip} =>
 	filter_certs(xs, {c} => not(raw_mem(skip, c)))
 
@@ -174,6 +182,7 @@ raw let rec collect_pi_apps := {node, acc} =>
 		collect_pi_apps(eff_mod.eff_op_k(node), next)
 	}
 	else if (eff_mod.is_eff_pure(node)) { acc }
+	else if (is_stem(node)) { collect_pi_apps(node.fst, acc) }
 	else if (is_fork(node)) { collect_pi_apps(node.snd, collect_pi_apps(node.fst, acc)) }
 	else { acc }
 
@@ -206,12 +215,21 @@ raw let rec match_pi_deps := {reqs, env, pool, acc} =>
 		} else { match_pi_deps(reqs.tail, env, pool, acc) }
 	}
 
-raw let try_atomic := {allowed, T, v, pf, pf_row, deps} => {
+raw let make_atomic := {allowed, T, v, pf, pf_row, deps} => {
 	let row := edges_union_row(deps, pf_row)
-	if (row_subset(row, allowed)) {
-		let cert := Cert.new(row, deps, T, v, pf)
+	if (row_subset(row, allowed)) { t(Cert.new(row, deps, T, v, pf)) } else { t }
+}
+
+raw let try_atomic := {allowed, T, v, pf, pf_row, deps} =>
+	if let Stem(cert) = make_atomic(allowed, T, v, pf, pf_row, deps) {
 		if (check_cert(cert) == true) { t(cert) } else { t }
 	} else { t }
+
+/// Fast dependency probe during shrinking (all candidates in `pool` are verified by `check_cert` on commit).
+raw let probe_atomic := {allowed, T, v, pf, pf_row, deps} => {
+	let row := edges_union_row(deps, pf_row)
+	row_subset(row, allowed) &&
+	eff_engine(dispatch_row(row), pf, Req.new(Ctx.new(assume_certs(deps, empty_env), 0), goal_call(v_conc(T), v_conc(v)), pf)) == true
 }
 
 raw let rec shrink_deps := {ok, fixed, cand} =>
@@ -229,15 +247,34 @@ raw let rec shrink_deps := {ok, fixed, cand} =>
 		}
 	}
 
-raw let certify_costly := {allowed, T, v, pf, pf_row, fixed, cands} => {
-	let costly := sort_strongest_first(cands, [])
-	if (costly.is_nil) { t }
+raw let select_shrink := {allowed, T, v, pf, pf_row, fixed, cands} =>
+	if (cands.is_nil) { t }
 	else {
-		let ok := {ds} => is_stem(try_atomic(allowed, T, v, pf, pf_row, ds))
-		if (ok(raw_append(costly, fixed))) {
-			let extra := shrink_deps(ok, fixed, costly)
-			try_atomic(allowed, T, v, pf, pf_row, raw_append(extra, fixed))
+		let ok := {ds} => probe_atomic(allowed, T, v, pf, pf_row, ds)
+		if (ok(raw_append(cands, fixed))) {
+			let extra := shrink_deps(ok, fixed, cands)
+			make_atomic(allowed, T, v, pf, pf_row, raw_append(extra, fixed))
 		} else { t }
+	}
+
+raw let select_extra_cert := {allowed, init_deps, pool, T, v, pf, pf_row} => {
+	let cands := exclude_certs(pool, init_deps)
+	if (cands.is_nil) { t }
+	else {
+		let init_row := edges_union_row(init_deps, pf_row)
+		let free_cands := filter_fitting(init_row, cands)
+		let leaf_free := filter_certs(free_cands, {c} => is_leaf(Cert.val(c)))
+		let try_leaf := select_shrink(allowed, T, v, pf, pf_row, init_deps, leaf_free)
+		if (is_stem(try_leaf)) { try_leaf }
+		else {
+			let try_free := select_shrink(allowed, T, v, pf, pf_row, init_deps, free_cands)
+			if (is_stem(try_free)) { try_free }
+			else {
+				let costly := sort_strongest_first(exclude_certs(cands, free_cands), [])
+				if (costly.is_nil) { t }
+				else { select_shrink(allowed, T, v, pf, pf_row, init_deps, raw_append(costly, free_cands)) }
+			}
+		}
 	}
 }
 
@@ -253,25 +290,9 @@ raw let certify_entry := {allowed, direct, pool, T, v, pf} => {
 			else { match_pi_deps(reqs, assume_certs(direct, empty_env), pool, []) }
 		let init_deps := raw_append(extra_pi, direct)
 		if let Stem(cert) = try_atomic(allowed, T, v, pf, pf_row, init_deps) { t(cert) }
-		else {
-			let cands := exclude_certs(pool, init_deps)
-			if (cands.is_nil) { t }
-			else {
-				let init_row := edges_union_row(init_deps, pf_row)
-				let free_cands := filter_fitting(init_row, cands)
-				let leaf_free := filter_certs(free_cands, {c} => is_leaf(Cert.val(c)))
-				let try_leaf := if (leaf_free.is_nil) { t }
-					else { try_atomic(allowed, T, v, pf, pf_row, raw_append(leaf_free, init_deps)) }
-				if (is_stem(try_leaf)) { try_leaf }
-				else {
-					let fixed := raw_append(free_cands, init_deps)
-					let try_free := if (free_cands.is_nil) { t }
-						else { try_atomic(allowed, T, v, pf, pf_row, fixed) }
-					if (is_stem(try_free)) { try_free }
-					else { certify_costly(allowed, T, v, pf, pf_row, fixed, exclude_certs(cands, free_cands)) }
-				}
-			}
-		}
+		else if let Stem(cert) = select_extra_cert(allowed, init_deps, pool, T, v, pf, pf_row) {
+			if (check_cert(cert) == true) { t(cert) } else { t }
+		} else { t }
 	}
 }
 
@@ -333,9 +354,59 @@ raw let rec diagnose_entries := {allowed, mod_edges, fit_edges, generate, entrie
 		}
 	}
 
+// Pass the value through the continuation. An ignored tick allows the
+// compiler to compute the following expression while building the effect.
+raw let checkpoint := {v} => IO.bind(IO.gc_tick, {_} => IO.pure(v))
+
+// Force the certificate handle to WHNF before ticking so its ID stays below
+// `OFF_RESUME_TOP` and `cert_walk(t, c)` can enter `ROOT_MEMO` on first replay.
+raw let checkpoint_cert := {c} =>
+	if (is_fork(c)) { IO.bind(IO.gc_tick, {_} => IO.pure(c)) } else { IO.pure(c) }
+
+/// Verify one atomic `Cert` in `IO`, crossing `checkpoint_cert` before `check_cert`
+/// so the certificate stays below `OFF_RESUME_TOP` for `ROOT_MEMO`.
+raw let certify_entry_io := {allowed, direct, pool, T, v, pf} => {
+	let pf_row := proof_row(pf)
+	let base_row := edges_union_row(direct, pf_row)
+	if (not(row_subset(base_row, allowed))) { IO.pure(t) }
+	else {
+		let reqs := collect_pi_apps(pf, [])
+		let extra_pi := if (reqs.is_nil) { [] }
+			else { match_pi_deps(reqs, assume_certs(direct, empty_env), pool, []) }
+		let init_deps := raw_append(extra_pi, direct)
+		let init_opt := make_atomic(allowed, T, v, pf, pf_row, init_deps)
+		init_ok <- if let Stem(c0) = init_opt {
+			c <- checkpoint_cert(c0)
+			IO.pure(if (check_cert(c) == true) { t(c) } else { t })
+		} else { IO.pure(t) }
+		if (is_stem(init_ok)) { IO.pure(init_ok) }
+		else if let Stem(c1) = select_extra_cert(allowed, init_deps, pool, T, v, pf, pf_row) {
+			c <- checkpoint_cert(c1)
+			IO.pure(if (check_cert(c) == true) { t(c) } else { t })
+		} else { IO.pure(t) }
+	}
+}
+
+raw let rec verify_entries_io := {allowed, mod_edges, fit_edges, claims, proofs, dep_lists, has_per_entry, done_rev, done_len} =>
+	if (is_leaf(claims) && is_leaf(proofs)) { IO.pure(t(raw_rev(done_rev))) }
+	else if (not(is_fork(claims)) || not(is_fork(proofs))) { IO.pure(t) }
+	else {
+		let (_, (T, v)) := claims.head
+		let pf := proofs.head
+		let direct := if (has_per_entry && is_fork(dep_lists)) {
+			resolve_direct(dep_lists.head, done_rev, done_len, [])
+		} else { mod_edges }
+		let pool := raw_append(fit_edges, done_rev)
+		cert_o <- certify_entry_io(allowed, direct, pool, T, v, pf)
+		if let Stem(cert) = cert_o {
+			let next_deps := if (is_fork(dep_lists)) { dep_lists.tail } else { [] }
+			verify_entries_io(allowed, mod_edges, fit_edges, claims.tail, proofs.tail, next_deps, has_per_entry, cons(cert, done_rev), succ(done_len))
+		} else { IO.pure(t) }
+	}
+
 /// The IO loader can collect search temporaries before replay.
 raw let prepare_entries := {row, mod_edges, dep_lists, has_per_entry, generate, entries} => {
-	let fit_edges := filter_fitting(row, mod_edges)
+	let fit_edges := expand_pool_deps(filter_fitting(row, mod_edges), [])
 	let finish := {proposed} => {
 		let verified := if let Stem((claims, proofs)) = proposed {
 			if let Stem(certs) = verify_entries_go(row, mod_edges, fit_edges, claims, proofs, dep_lists, has_per_entry, [], 0) {
@@ -348,11 +419,27 @@ raw let prepare_entries := {row, mod_edges, dep_lists, has_per_entry, generate, 
 			pair("Err", raw_str_concat(["kernel verification failed: ", msg]))
 		}
 	}
-	pair("Ok", pair(propose(generate, entries), finish))
+	let finish_io := {proposed} => {
+		verified <- if let Stem((claims, proofs)) = proposed {
+			certs_o <- verify_entries_io(row, mod_edges, fit_edges, claims, proofs, dep_lists, has_per_entry, [], 0)
+			if let Stem(certs) = certs_o {
+				IO.pure(if (edges_all_valid(row, mod_edges)) { t(certs) } else { t })
+			} else { IO.pure(t) }
+		} else { IO.pure(t) }
+		if let Stem(certs) = verified { IO.pure(pair("Ok", certs)) }
+		else {
+			let msg := diagnose_entries(row, mod_edges, fit_edges, generate, entries, dep_lists, has_per_entry, [], [], 0, "")
+			IO.pure(pair("Err", raw_str_concat(["kernel verification failed: ", msg])))
+		}
+	}
+	pair("Ok", pair(propose(generate, entries), pair(finish, finish_io)))
 }
 
 raw let finish_batch := {plan} =>
-	if (plan.fst == "Err") { plan } else { plan.snd.snd(plan.snd.fst) }
+	if (plan.fst == "Err") { plan } else { plan.snd.snd.fst(plan.snd.fst) }
+
+raw let finish_batch_io := {plan} =>
+	if (plan.fst == "Err") { IO.pure(plan) } else { plan.snd.snd.snd(plan.snd.fst) }
 
 raw let rec seal_refs := {refs, certs} =>
 	if (refs.is_nil) { [] }
@@ -455,10 +542,6 @@ raw let dependency := {base, path} => {
 	} else { IO.pure(local) }
 }
 
-// Pass the value through the continuation. An ignored tick allows the
-// compiler to compute the following expression while building the effect.
-raw let checkpoint := {v} => IO.bind(IO.gc_tick, {_} => IO.pure(v))
-
 // Pull-driven module compiler
 
 raw mutual {
@@ -479,10 +562,11 @@ raw mutual {
 			let (batch, next_st) := pay
 			if (do_verify) {
 				plan <- checkpoint(prepare_batch(batch, next_st, pins))
-				vr <- checkpoint(finish_batch(plan))
-				if (vr.fst != "Ok") { IO.pure(vr) }
+				vr <- finish_batch_io(plan)
+				vr1 <- checkpoint(vr)
+				if (vr1.fst != "Ok") { IO.pure(vr1) }
 				else {
-					let verified := cli_seal_batch(next_st, vr.snd)
+					let verified := cli_seal_batch(next_st, vr1.snd)
 					cli_step_loop(cur_path, stack, do_verify, front_verify_ok(verified), mod_cache, pins, profile, observer)
 				}
 			} else {

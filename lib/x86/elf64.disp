@@ -358,9 +358,9 @@ raw let U64_HCONS_SLOTS := U64.shl(U64_4, U64.of_nat(20)) // 2^22 = 4,194,304 qw
 raw let U64_APPLY_MEMO_OFF := U64.shl(U64.of_nat(1072), U64.of_nat(20)) // 1072 MB: 32 MB apply memo
 raw let U64_CALL_MEMO_OFF := U64.shl(U64.of_nat(1104), U64.of_nat(20)) // 64B header + 65536 x 32B
 raw let U64_VIEW_CACHE_OFF := U64.shl(U64.of_nat(1107), U64.of_nat(20)) // 64 x 32B after CallMemo
-// Two adjacent 1024 x 16B weak application tables in the gap before pinned bytes.
+// Two adjacent 32768 x 16B weak application tables in the gap before pinned bytes.
 raw let U64_ROOT_MEMO_OFF := U64.shl(U64.of_nat(1109), U64.of_nat(20))
-raw let U64_ROOT_WORDS := U64.shl(U64_1, U64.of_nat(11))
+raw let U64_ROOT_WORDS := U64.shl(U64_1, U64.of_nat(16))
 raw let U64_ROOT_TMP_OFF := U64.add(U64_ROOT_MEMO_OFF, U64.shl(U64_ROOT_WORDS, U64_3))
 raw let U64_GC_COPY_OFF := U64.shl(U64.of_nat(1120), U64.of_nat(20)) // 1120 MB: 128 MB GC copy buf (16M live)
 // One pinned-byte marker per small tree ID, directly below the GC buffer.
@@ -680,7 +680,7 @@ raw let LBL_HC_KEEP := 430
 raw let root_offset := {key, dst} => [
 	ElfAsm.EIns(XInstr.MovImm(dst, U64_GOLDEN)),
 	ElfAsm.EIns(XInstr.IMul(dst, key)),
-	ElfAsm.EIns(XInstr.ShrImm(dst, 54)),
+	ElfAsm.EIns(XInstr.ShrImm(dst, 49)),
 	ElfAsm.EIns(XInstr.ShlImm(dst, 4))
 ]
 
@@ -1369,7 +1369,7 @@ raw let RT_ASM_C := [
 	ElfAsm.EIns(XInstr.Pop(Reg.R10)),
 	ElfAsm.EIns(XInstr.Load(Reg.RDX, Reg.RBX, 0)),
 	ElfAsm.EIns(XInstr.Sub(Reg.RDX, Reg.RSI)),
-	ElfAsm.EIns(XInstr.ShrImm(Reg.RDX, 17)), // at least 128K fresh nodes
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDX, 11)), // at least 2K fresh nodes
 	ElfAsm.EJcc(Cond.E, LBL_TA_RETURN),
 	// Only protect inputs present at IO resume. Temporary closures inside
 	// a deep reduction would otherwise evict the outer applications.
