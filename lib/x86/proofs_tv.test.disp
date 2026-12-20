@@ -8,3 +8,4 @@ test cert_x86_tv_lower_mod_sound(t) = YES
 test cert_x86_tv_rules_universal(t) = YES
 test cert_x86_emit_decode_roundtrip(t) = YES
 test cert_x86_tv_tconsts_and_coloring(t) = YES
+test cert_x86_tv_soundness_fixes(t) = YES
