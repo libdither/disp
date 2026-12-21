@@ -1,0 +1,59 @@
+// End-to-end tests for P3b staged certified trait functors (`FoldableF`, `MonadF`),
+// partial-application specialization, and P3a polymorphic `BindCert` guards.
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+open use raw "../guards.disp"
+let FoldableF := use "../traits/foldable_functor.disp"
+let MonadF := use "../traits/monad_functor.disp"
+open use "../option.disp"
+open use "../list.disp"
+
+// 1. Direct partial-application specialization of FoldableF
+let opt_rfold : Fold(Option) := {opt, init, f} =>
+	if (opt.fst == "Some") { f(opt.snd, init) } else { init }
+
+let opt_len : ErasedForall({A} => Option(A) -> Nat) := FoldableF.len(Option, opt_rfold)
+let opt_empty : ErasedForall({A} => Option(A) -> Bool) := FoldableF.is_empty(Option, opt_rfold)
+let opt_all : ErasedForall({A} => Option(A) -> (A -> Bool) -> Bool) := FoldableF.all(Option, opt_rfold)
+let opt_to_list : ErasedForall({A} => Option(A) -> List(A)) := FoldableF.to_list(Option, opt_rfold)
+
+test opt_len(None) = 0
+test opt_len(Some(7)) = 1
+test opt_empty(None) = true
+test opt_empty(Some(7)) = false
+test opt_all(Some(2), is_succ) = true
+test opt_all(Some(0), is_succ) = false
+test opt_to_list(None) = []
+test opt_to_list(Some(9)) = [9]
+
+// 2. Direct partial-application specialization of MonadF
+let opt_pure : ErasedForall({A} => A -> Option(A)) := Some
+let opt_bind : ErasedForall({A} => ErasedForall({B} => Option(A) -> (A -> Option(B)) -> Option(B))) := Option.and_then
+let opt_map : ErasedForall({A} => ErasedForall({B} => Option(A) -> (A -> B) -> Option(B))) :=
+	MonadF.map(Option, opt_pure, opt_bind)
+let opt_flat : ErasedForall({A} => Option(Option(A)) -> Option(A)) := MonadF.flatten(Option, opt_bind)
+let opt_ap : ErasedForall({A} => ErasedForall({B} => Option(A -> B) -> Option(A) -> Option(B))) :=
+	MonadF.ap(Option, opt_bind, opt_map)
+let opt_trav : ErasedForall({A} => ErasedForall({B} => List(A) -> (A -> Option(B)) -> Option(List(B)))) :=
+	MonadF.traverse(Option, opt_pure, opt_bind, opt_map)
+let opt_seq : ErasedForall({A} => List(Option(A)) -> Option(List(A))) :=
+	MonadF.sequence(Option, opt_pure, opt_bind, opt_map)
+
+test opt_map(Some(4), succ) = Some(5)
+test opt_map(None, succ) = None
+test opt_flat(Some(Some(3))) = Some(3)
+test opt_flat(Some(None)) = None
+test opt_ap(Some(succ), Some(8)) = Some(9)
+test opt_trav([1, 2, 3], {n} => if (is_zero(n)) { None } else { Some(nat_pred(n)) }) = Some([0, 1, 2])
+test opt_seq([Some(1), Some(2)]) = Some([1, 2])
+test opt_seq([Some(1), None]) = None
+
+// 3. Polymorphic equivalence guard (`erased_fn_equiv_guard`) via BindCert
+guard(erased_fn_equiv_guard(Option, {_} => Bool)) opt_is_empty : ErasedForall({A} => Option(A) -> Bool) := opt_empty
+let opt_is_empty_fast : ErasedForall({A} => Option(A) -> Bool) := {opt} => opt.fst != "Some"
+let pf_opt_is_empty := {opt} => if (opt.fst == "Some") { t } else { t }
+opt_is_empty := { new := opt_is_empty_fast; proof := pf_opt_is_empty }
+
+test opt_is_empty(None) = true
+test opt_is_empty(Some(42)) = false
+test opt_is_empty == opt_is_empty_fast = true

@@ -1,24 +1,21 @@
-// Parametric Foldable trait module: derives `len`, `is_empty`, `all`, `any`, `contains`,
-// and `to_list` from a right fold `rfold`. Every derived export carries a pointwise-equivalence
+// Parametric Foldable trait module: specializes the staged certified `FoldableF` functor
+// to `(F, rfold)` via partial application. Every derived export carries a pointwise-equivalence
 // guard so concrete types can attach proven-equivalent `.opt.disp` overrides.
 // lint-allow-file(no-tree-type)
 open use "../surface.disp"
 open use raw "../guards.disp"
+let FoldableF := use "foldable_functor.disp"
 
 open given {
 	F : Type -> Type
 	rfold : Fold(F)
 }
 
-let rfold_nat : F(Any) -> Nat -> (Any -> Nat -> Nat) -> Nat := rfold
-let rfold_bool : F(Any) -> Bool -> (Any -> Bool -> Bool) -> Bool := rfold
-let rfold_list : F(Any) -> List(Any) -> (Any -> List(Any) -> List(Any)) -> List(Any) := rfold
-
-guard(fn_equiv_guard(F(Any))) len : Implicit({A} => F(A) -> Nat) := {xs} => rfold_nat(xs, zero, {_x, n} => succ(n))
-guard(fn_equiv_guard(F(Any))) is_empty : Implicit({A} => F(A) -> Bool) := {xs} => rfold_bool(xs, true, {_x, _acc} => false)
-guard(fn2_equiv_guard(F(Any), Any -> Bool)) all : Implicit({A} => F(A) -> (A -> Bool) -> Bool) := {xs, pred} => rfold_bool(xs, true, {x, acc} => pred(x) && acc)
-guard(fn2_equiv_guard(F(Any), Any -> Bool)) any : Implicit({A} => F(A) -> (A -> Bool) -> Bool) := {xs, pred} => rfold_bool(xs, false, {x, acc} => pred(x) || acc)
-let rfold_tree : F(Tree) -> Bool -> (Tree -> Bool -> Bool) -> Bool := rfold
-let any_tree : F(Tree) -> (Tree -> Bool) -> Bool := any
-guard(fn2_equiv_guard(F(Tree), Tree)) contains : F(Tree) -> Tree -> Bool := {xs, target} => any_tree(xs, tree_eq(target))
-guard(fn_equiv_guard(F(Any))) to_list : Implicit({A} => F(A) -> List(A)) := {xs} => rfold_list(xs, [], {x, acc} => cons(x, acc))
+guard(fn_equiv_guard(F(Any))) len : ErasedForall({A} => F(A) -> Nat) := FoldableF.len(F, rfold)
+guard(fn_equiv_guard(F(Any))) is_empty : ErasedForall({A} => F(A) -> Bool) := FoldableF.is_empty(F, rfold)
+guard(fn2_equiv_guard(F(Any), Any -> Bool)) all : ErasedForall({A} => F(A) -> (A -> Bool) -> Bool) :=
+	FoldableF.all(F, rfold)
+guard(fn2_equiv_guard(F(Any), Any -> Bool)) any : ErasedForall({A} => F(A) -> (A -> Bool) -> Bool) :=
+	FoldableF.any(F, rfold)
+guard(fn2_equiv_guard(F(Tree), Tree)) contains : F(Tree) -> Tree -> Bool := FoldableF.contains(F, rfold)
+guard(fn_equiv_guard(F(Any))) to_list : ErasedForall({A} => F(A) -> List(A)) := FoldableF.to_list(F, rfold)

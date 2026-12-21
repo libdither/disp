@@ -75,8 +75,7 @@ guard(typed_fn2_equiv_guard(LT, Any -> Bool, Bool)) List.any : Implicit({A} => L
 guard(fn2_equiv_guard(List(Tree), Tree)) List.contains : List(Tree) -> Tree -> Bool := ListFoldable.contains
 
 // Structural builders & Monad primitives
-let list_rfold_list : LT -> LT -> (Any -> LT -> LT) -> LT := list_rfold
-let list_append : Implicit({A} => List(A) -> List(A) -> List(A)) := {xs, ys} => list_rfold_list(xs, ys, cons)
+let list_append : Implicit({A} => List(A) -> List(A) -> List(A)) := {xs, ys} => list_rfold(xs, ys, cons)
 guard(fn2_equiv_guard(LT, LT)) List.append : Implicit({A} => List(A) -> List(A) -> List(A)) := list_append
 
 let list_pure : Implicit({A} => A -> List(A)) := {x} => [x]
@@ -118,13 +117,13 @@ List.get : Implicit({A} => List(A) -> Nat -> Option(A)) := fix({go, xs, i} =>
 
 // Readable specs for reverse, filter, filter_map, find, take, skip, zip, enumerate, dedup
 guard(fn_equiv_guard(LT)) List.rev : Implicit({A} => List(A) -> List(A)) := {xs} =>
-	list_rfold_list(xs, [], {x, acc} => list_append(acc, [x]))
+	list_rfold(xs, [], {x, acc} => list_append(acc, [x]))
 
 guard(typed_fn2_equiv_guard(LT, Any -> Bool, LT)) List.filter : Implicit({A} => List(A) -> (A -> Bool) -> List(A)) := {xs, pred} =>
-	list_rfold_list(xs, [], {x, acc} => if (pred(x)) { cons(x, acc) } else { acc })
+	list_rfold(xs, [], {x, acc} => if (pred(x)) { cons(x, acc) } else { acc })
 
 List.filter_map : Implicit({A} => Implicit({B} => List(A) -> (A -> Option(B)) -> List(B))) := {xs, f} =>
-	list_rfold_list(xs, [], {x, acc} => {
+	list_rfold(xs, [], {x, acc} => {
 		let r := f(x)
 		if (r.fst == "Some") { cons(r.snd, acc) } else { acc }
 	})

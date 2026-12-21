@@ -109,6 +109,10 @@ raw rec Path := {T} => {
 raw Not := {A} => A -> Empty
 raw Forall := {fam} => Pi(Type_0, fam)
 raw Forall_1 := {fam} => Pi(Type_1, fam)
+/// Curry-style erased dependent quantification: zero runtime argument (`LPi(K v, A, fam)`).
+raw ErasedPi := {A, fam, v} => Pi(A, fam, (t, v))
+raw ErasedForall := {fam} => ErasedPi(Type_0, fam)
+raw ErasedForall_1 := {fam} => ErasedPi(Type_1, fam)
 raw Data := Data
 raw Refine := {A, P, x} => and_call(A, delayed(P, x), x)
 raw Intersect := Refine
@@ -121,7 +125,7 @@ raw Implicit := {fam} => fam(Any)
 raw EqBool := EqBool
 raw DecEq := DecEq
 /// Quantify over element and accumulator types without adding runtime arguments to a right fold.
-raw Fold := {F, fold} => Forall({A} => Forall({B} => F(A) -> B -> (A -> B -> B) -> B))({_, _} => fold)
+raw Fold := {F} => ErasedForall({A} => ErasedForall({B} => F(A) -> B -> (A -> B -> B) -> B))
 raw List := {A} =>
 	fix({self, xs} => triage(true, {_} => false, {hd, tl} => and_call(A, delayed(self, tl), hd), xs))
 
@@ -380,6 +384,7 @@ raw b_check_row := b_check_row
 raw b_check := b_check
 raw b_check_module_row := b_check_module_row
 raw b_check_module := b_check_module
+raw certify_imports_row := certify_imports_row
 raw b_check_imports_row := b_check_imports_row
 raw b_check_imports := b_check_imports
 raw check := b_check
@@ -484,6 +489,7 @@ raw elab_settings := [
 raw Ok := {a} => pair("Ok", a)
 raw Err := {e} => pair("Err", e)
 raw Bind := {v} => pair("Bind", v)
+raw BindCert := {v, certs, equiv} => ("BindCert", v, certs, equiv)
 raw Install := {g} => pair("Install", g)
 raw Both := {v, g} => pair("Both", pair(v, g))
 

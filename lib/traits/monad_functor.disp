@@ -1,0 +1,42 @@
+// Staged certified Monad functor: every derived combinator is verified ONCE against
+// abstract `(M : Type_0 -> Type_0, pure, flat_map, map_impl)` using Curry-style `ErasedForall`.
+// Concrete instances specialize via partial application (`MonadF.<op>(M, ...)`).
+open use "../surface.disp"
+
+let PureTy := {M} => ErasedForall({A} => A -> M(A))
+let BindTy := {M} => ErasedForall({A} => ErasedForall({B} => M(A) -> (A -> M(B)) -> M(B)))
+let MapTy := {M} => ErasedForall({A} => ErasedForall({B} => M(A) -> (A -> B) -> M(B)))
+
+map : {M : Type_0 -> Type_0, pure : PureTy(M), flat_map : BindTy(M)} -> MapTy(M) :=
+	{_M, pure, flat_map, mx, f} => flat_map(mx, {x} => pure(f(x)))
+
+flatten : {M : Type_0 -> Type_0, flat_map : BindTy(M)} -> ErasedForall({A} => M(M(A)) -> M(A)) :=
+	{_M, flat_map, mmx} => flat_map(mmx, {mx} => mx)
+
+ap : {M : Type_0 -> Type_0, flat_map : BindTy(M), map_impl : MapTy(M)} ->
+	ErasedForall({A} => ErasedForall({B} => M(A -> B) -> M(A) -> M(B))) :=
+	{_M, flat_map, map_impl, mf, mx} => flat_map(mf, {f} => map_impl(mx, f))
+
+traverse_with : {M : Type_0 -> Type_0, pure : PureTy(M), flat_map : BindTy(M), map_impl : MapTy(M)} ->
+	ErasedForall({A} => ErasedForall({B} => (A -> M(B)) -> List(A) -> M(List(B)))) :=
+	{_M, pure, flat_map, map_impl, f} =>
+		// lint-allow(prefer-rec)
+		fix({go, xs} =>
+			if (xs.is_nil) { pure([]) }
+			else { flat_map(f(xs.head), {y} => map_impl(go(xs.tail), {ys} => cons(y, ys))) })
+
+traverse : {M : Type_0 -> Type_0, pure : PureTy(M), flat_map : BindTy(M), map_impl : MapTy(M)} ->
+	ErasedForall({A} => ErasedForall({B} => List(A) -> (A -> M(B)) -> M(List(B)))) :=
+	{_M, pure, flat_map, map_impl} =>
+		// lint-allow(prefer-rec)
+		fix({go, xs, f} =>
+			if (xs.is_nil) { pure([]) }
+			else { flat_map(f(xs.head), {y} => map_impl(go(xs.tail, f), {ys} => cons(y, ys))) })
+
+sequence : {M : Type_0 -> Type_0, pure : PureTy(M), flat_map : BindTy(M), map_impl : MapTy(M)} ->
+	ErasedForall({A} => List(M(A)) -> M(List(A))) :=
+	{_M, pure, flat_map, map_impl} =>
+		// lint-allow(prefer-rec)
+		fix({go, xs} =>
+			if (xs.is_nil) { pure([]) }
+			else { flat_map(xs.head, {y} => map_impl(go(xs.tail), {ys} => cons(y, ys))) })
