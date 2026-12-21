@@ -219,7 +219,7 @@ impl CartS1 {
 
 	kan_sym : {a : CartS1.Pot(0), b : CartS1.Pot(0)} ->
 		CartCube.Path(CartS1.psh, a, b) -> CartCube.Path(CartS1.psh, b, a) :=> {p} => {
-		let (pe, _e0, _e1) := p
+		let pe := p.fst
 		(CartS1.mk_edge(IntC.z_neg(pe.snd)), use_eq(CartCube.eq_t(0, 0, b), qed), use_eq(CartCube.eq_t(0, 0, a), qed))
 	}
 

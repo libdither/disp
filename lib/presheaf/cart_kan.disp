@@ -34,11 +34,9 @@ impl CartKan {
 		KanCore.sym(CartCube.Hom, CartCube.i0, CartCube.i1,
 			CartCube.bot, CartCube.top, CartCube.left, CartCube.right, X, ops, a, b, p)
 
-	hcomp : {X : CartCube.PSh} -> CartKan.Ops(X) -> {box : CartKan.OpenBox(X)} -> {
-		let r1 := box.snd
-		let r2 := r1.snd
-		CartCube.Path(X, X.snd(0, 1, CartCube.i1, r1.fst), X.snd(0, 1, CartCube.i1, r2.fst))
-	} :=> {ops, box} =>
+	hcomp : {X : CartCube.PSh} -> CartKan.Ops(X) -> {box : CartKan.OpenBox(X)} ->
+		// lint-allow(no-pair-chain)
+		CartCube.Path(X, X.snd(0, 1, CartCube.i1, box.snd.fst), X.snd(0, 1, CartCube.i1, box.snd.snd.fst)) :=> {ops, box} =>
 		KanCore.hcomp(CartCube.Hom, CartCube.i0, CartCube.i1,
 			CartCube.bot, CartCube.top, CartCube.left, CartCube.right, X, ops, box)
 
