@@ -22,27 +22,32 @@ raw let guard_row := {req} =>
 	else if (row_has(req.fst, "settings")) { t }
 	else { t(ROW_FULL) }
 
+raw let is_cert_tree := {c} =>
+	if let Fork(_, c1) = c {
+		if let Fork(_, c2) = c1 {
+			if let Fork(_, c3) = c2 { is_fork(c3) } else { false }
+		} else { false }
+	} else { false }
+
 raw let rec pack_tv := {entries} =>
-	if (is_leaf(entries)) { pair(Unit, t) }
+	if (is_leaf(entries)) { (Unit, t) }
 	else {
 		let (_, (T, v)) := entries.head
 		let (rt, rv) := pack_tv(entries.tail)
-		pair(Pair(T, rt), pair(v, rv))
+		(Pair(T, rt), v, rv)
 	}
 
 raw let rec filter_matching_val := {bound_val, certs} =>
 	if let Fork(c, rest) = certs {
 		let tail := filter_matching_val(bound_val, rest)
-		if (is_fork(c) && is_fork(c.snd) && is_fork(c.snd.snd) && is_fork(c.snd.snd.snd) &&
-			Cert.val(c) == bound_val) { cons(c, tail) }
+		if (is_cert_tree(c) && Cert.val(c) == bound_val) { cons(c, tail) }
 		else { tail }
 	} else { nil }
 
 raw let rec filter_valid_certs := {row, bound_val, certs} =>
 	if let Fork(c, rest) = certs {
 		let tail := filter_valid_certs(row, bound_val, rest)
-		if (is_fork(c) && is_fork(c.snd) && is_fork(c.snd.snd) && is_fork(c.snd.snd.snd) &&
-			row_subset(Cert.row(c), row) && Cert.val(c) == bound_val && check_cert(c) == true) {
+		if (is_cert_tree(c) && row_subset(Cert.row(c), row) && Cert.val(c) == bound_val && check_cert(c) == true) {
 			cons(c, tail)
 		} else { tail }
 	} else { nil }
@@ -73,11 +78,11 @@ raw let guarded_checks := {checks, wrap, fn_type} => {old, req} =>
 			if let Stem(row) = guard_row(req) {
 				let carried_ok := if let Stem(car_opt) = lookup_field(req, "carried") {
 					if let Stem((c_certs, ec)) = car_opt {
-						if (is_fork(ec) && is_fork(ec.snd) && is_fork(ec.snd.snd) && is_fork(ec.snd.snd.snd) &&
+						if (is_cert_tree(ec) &&
 							row_subset(Cert.row(ec), row) &&
-							pack_tv(obligations) == pair(Cert.ty(ec), Cert.val(ec)) &&
+							pack_tv(obligations) == (Cert.ty(ec), Cert.val(ec)) &&
 							check_cert(ec) == true) {
-							t(pair(filter_valid_certs(row, bound_val, c_certs), ec))
+							t((filter_valid_certs(row, bound_val, c_certs), ec))
 						} else { t }
 					} else { t }
 				} else { t }

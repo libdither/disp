@@ -14,11 +14,14 @@ open given {
 	map_law : {mx : M(Any)} -> {f : Any -> Any} -> Eq(map_impl(mx, f), flat_map(mx, {x} => pure(f(x)))) := {_mx, _f} => t
 }
 
-guard(fn2_equiv_guard(M(Any), Any -> Any)) map : ErasedForall({A} => ErasedForall({B} => M(A) -> (A -> B) -> M(B))) := map_impl
+guard(fn2_equiv_guard(M(Any), Any -> Any)) map : ErasedForall({A} => ErasedForall({B} => M(A) -> (A -> B) -> M(B))) :=
+	map_impl
 guard(fn_equiv_guard(M(M(Any)))) flatten : ErasedForall({A} => M(M(A)) -> M(A)) := MonadF.flatten(M, flat_map)
-guard(fn2_equiv_guard(M(Any -> Any), M(Any))) ap : ErasedForall({A} => ErasedForall({B} => M(A -> B) -> M(A) -> M(B))) :=
+guard(fn2_equiv_guard(M(Any -> Any), M(Any)))
+ap : ErasedForall({A} => ErasedForall({B} => M(A -> B) -> M(A) -> M(B))) :=
 	MonadF.ap(M, flat_map, map_impl)
-guard(fn2_equiv_guard(List(Any), Any -> M(Any))) traverse : ErasedForall({A} => ErasedForall({B} => List(A) -> (A -> M(B)) -> M(List(B)))) :=
+guard(fn2_equiv_guard(List(Any), Any -> M(Any)))
+traverse : ErasedForall({A} => ErasedForall({B} => List(A) -> (A -> M(B)) -> M(List(B)))) :=
 	MonadF.traverse(M, pure, flat_map, map_impl)
 guard(fn_equiv_guard(List(M(Any)))) sequence : ErasedForall({A} => List(M(A)) -> M(List(A))) :=
 	MonadF.sequence(M, pure, flat_map, map_impl)

@@ -883,8 +883,8 @@ let bc_forged_cert := Cert.new(ROW_PURE, [], Fn(Unit, Nat), x_id, ProofOp.Pure_C
 test check_cert(bc_forged_cert) = false
 
 let mk_bc_guard := {bound_v, certs, equiv} => {old, req} =>
-	if (is_leaf(old)) { pair("Ok", pair("Bind", stem_child(field(req, "value")))) }
-	else { pair("Ok", pair("BindCert", pair(bound_v, pair(certs, equiv)))) }
+	if (is_leaf(old)) { ("Ok", "Bind", stem_child(field(req, "value"))) }
+	else { ("Ok", "BindCert", bound_v, certs, equiv) }
 
 // 1. Valid BindCert preserves verified atomic Cert on rebound binding and allows downstream checked use.
 let bc_env := append([

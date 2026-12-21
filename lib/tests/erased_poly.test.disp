@@ -10,7 +10,7 @@ let v_id := {x} => x
 test b_check_row(ROW_FULL, 3, 2048, T_id, v_id) = true
 
 let T_use_id := ErasedForall({A} => A -> A) -> Pair(Nat, Bool)
-let v_use_id := {f} => pair(f(3), f(true))
+let v_use_id := {f} => (f(3), f(true))
 test b_check_row(ROW_FULL, 3, 2048, T_use_id, v_use_id) = true
 
 let T_narrow := ErasedForall({A} => A -> A) -> (Nat -> Nat)
@@ -52,7 +52,7 @@ let v_f_to_list := {_F, rfold, xs} => rfold(xs, [], {x, acc} => cons(x, acc))
 test b_check_row(ROW_FULL, 3, 2048, T_f_to_list, v_f_to_list) = true
 
 let T_f_contains := {F : Type_0 -> Type_0, rfold : Fold(F)} -> F(Tree) -> Tree -> Bool
-let v_f_contains := {_F, rfold, xs, target} => rfold(xs, false, {x, acc} => tree_eq(target, x) || acc)
+let v_f_contains := {_F, rfold, xs, target} => rfold(xs, false, {x, acc} => (target == x) || acc)
 test b_check_row(ROW_FULL, 3, 4096, T_f_contains, v_f_contains) = true
 
 // 4. Abstract Monad combinators with nested `ErasedForall`
@@ -77,6 +77,7 @@ test b_check_row(ROW_FULL, 3, 2048, T_m_ap, v_m_ap) = true
 let T_m_seq := {M : Type_0 -> Type_0, pure : PureTy(M), flat_map : BindTy(M), map_impl : MapTy(M)} ->
 	ErasedForall({A} => List(M(A)) -> M(List(A)))
 let v_m_seq := {_M, pure, flat_map, map_impl} =>
+	// lint-allow(prefer-rec)
 	fix({go, xs} =>
 		if (xs.is_nil) { pure([]) }
 		else { flat_map(xs.head, {y} => map_impl(go(xs.tail), {ys} => cons(y, ys))) })
@@ -85,6 +86,7 @@ test b_check_row(ROW_FULL, 3, 4096, T_m_seq, v_m_seq) = true
 let T_m_trav := {M : Type_0 -> Type_0, pure : PureTy(M), flat_map : BindTy(M), map_impl : MapTy(M)} ->
 	ErasedForall({A} => ErasedForall({B} => (A -> M(B)) -> List(A) -> M(List(B))))
 let v_m_trav := {_M, pure, flat_map, map_impl} =>
+	// lint-allow(prefer-rec)
 	fix({go, f, xs} =>
 		if (xs.is_nil) { pure([]) }
 		else { flat_map(f(xs.head), {y} => map_impl(go(f, xs.tail), {ys} => cons(y, ys))) })

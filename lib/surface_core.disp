@@ -110,7 +110,7 @@ raw Not := {A} => A -> Empty
 raw Forall := {fam} => Pi(Type_0, fam)
 raw Forall_1 := {fam} => Pi(Type_1, fam)
 /// Curry-style erased dependent quantification: zero runtime argument (`LPi(K v, A, fam)`).
-raw ErasedPi := {A, fam, v} => Pi(A, fam, pair(t, v))
+raw ErasedPi := {A, fam, v} => Pi(A, fam, (t, v))
 raw ErasedForall := {fam} => ErasedPi(Type_0, fam)
 raw ErasedForall_1 := {fam} => ErasedPi(Type_1, fam)
 raw Data := Data
@@ -489,7 +489,7 @@ raw elab_settings := [
 raw Ok := {a} => pair("Ok", a)
 raw Err := {e} => pair("Err", e)
 raw Bind := {v} => pair("Bind", v)
-raw BindCert := {v, certs, equiv} => pair("BindCert", pair(v, pair(certs, equiv)))
+raw BindCert := {v, certs, equiv} => ("BindCert", v, certs, equiv)
 raw Install := {g} => pair("Install", g)
 raw Both := {v, g} => pair("Both", pair(v, g))
 

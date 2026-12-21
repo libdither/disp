@@ -17,7 +17,7 @@ any : {F : Type_0 -> Type_0, rfold : Fold(F)} -> ErasedForall({A} => F(A) -> (A 
 	{_F, rfold, xs, pred} => rfold(xs, false, {x, acc} => pred(x) || acc)
 
 contains : {F : Type_0 -> Type_0, rfold : Fold(F)} -> F(Tree) -> Tree -> Bool :=
-	{_F, rfold, xs, target} => rfold(xs, false, {x, acc} => tree_eq(target, x) || acc)
+	{_F, rfold, xs, target} => rfold(xs, false, {x, acc} => (target == x) || acc)
 
 to_list : {F : Type_0 -> Type_0, rfold : Fold(F)} -> ErasedForall({A} => F(A) -> List(A)) :=
 	{_F, rfold, xs} => rfold(xs, [], {x, acc} => cons(x, acc))

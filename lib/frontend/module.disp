@@ -271,13 +271,22 @@ raw let build_decl_req := {fs, val_opt, ty_opt, g_opt, is_priv, context, carried
 raw let prior_list := {v} => if (is_fork(v)) { v } else { [] }
 
 raw let is_cert_shape := {c} =>
-	is_fork(c) && is_fork(c.snd) && is_fork(c.snd.snd) && is_fork(c.snd.snd.snd)
+	if let Fork(_, c1) = c {
+		if let Fork(_, c2) = c1 {
+			if let Fork(_, c3) = c2 { is_fork(c3) } else { false }
+		} else { false }
+	} else { false }
+
+raw let cert_val_of := {c} => {
+	let (_, _, _, v, _) := c
+	v
+}
 
 raw let rec guard_certs_valid := {certs, val} =>
 	if (is_leaf(certs)) { true }
 	else if (is_fork(certs)) {
 		let c := certs.fst
-		is_cert_shape(c) && c.snd.snd.snd.fst == val && guard_certs_valid(certs.snd, val)
+		is_cert_shape(c) && cert_val_of(c) == val && guard_certs_valid(certs.snd, val)
 	} else { false }
 
 raw let rec guard_cert_facts := {name, certs} =>
@@ -756,10 +765,12 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, source,
 							let (act_tag, act_pay) := ans.snd
 							if (act_tag == "Bind") { ("Ok", ("BindOnly", act_pay), existing_g) }
 							else if (act_tag == "BindCert") {
-								if (is_fork(act_pay) && is_fork(act_pay.snd) &&
-									guard_certs_valid(act_pay.snd.fst, act_pay.fst) &&
-									(is_leaf(act_pay.snd.snd) || is_cert_shape(act_pay.snd.snd))) {
-									("Ok", ("BindCert", act_pay), existing_g)
+								if let Fork(bval, rest_bc) = act_pay {
+									if let Fork(certs, equiv) = rest_bc {
+										if (guard_certs_valid(certs, bval) && (is_leaf(equiv) || is_cert_shape(equiv))) {
+											("Ok", ("BindCert", act_pay), existing_g)
+										} else { ("Err", "guard returned invalid BindCert") }
+									} else { ("Err", "guard returned invalid BindCert") }
 								} else { ("Err", "guard returned invalid BindCert") }
 							}
 							else if (act_tag == "Install") { ("Ok", ("InstallOnly", t), t(act_pay)) }
@@ -786,9 +797,7 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, source,
 			let (act_res, new_g_opt) := finish_commit.snd
 			let (act_k, act_val) := act_res
 			let is_bcert := act_k == "BindCert"
-			let check_v := if (is_bcert) { act_val.fst } else { act_val }
-			let g_certs := if (is_bcert) { act_val.snd.fst } else { [] }
-			let g_equiv := if (is_bcert) { act_val.snd.snd } else { t }
+			let (check_v, g_certs, g_equiv) := if (is_bcert) { act_val } else { (act_val, [], t) }
 			let all_g_certs := g_certs
 			let did_bind := act_k != "InstallOnly"
 			let name := if (private_binding) { t(nm) } else { nm }
@@ -974,13 +983,13 @@ raw let rec open_guarded := {fs, fields, guards, requests, acc, g_facts, g_edges
 				let (action, pay) := ans.snd
 				if (action == "Bind") { open_guarded(fs, fields.tail, guards, requests, cons((nm, pay), acc), g_facts, g_edges) }
 				else if (action == "BindCert") {
-					if (is_fork(pay) && is_fork(pay.snd) &&
-						guard_certs_valid(pay.snd.fst, pay.fst) &&
-						(is_leaf(pay.snd.snd) || is_cert_shape(pay.snd.snd))) {
-						let bval := pay.fst
-						let certs := pay.snd.fst
-						let facts1 := if (certs.is_nil) { g_facts } else { add_facts(g_facts, bval, guard_cert_facts(nm, certs)) }
-						open_guarded(fs, fields.tail, guards, requests, cons((nm, bval), acc), facts1, merge_edges(certs, g_edges))
+					if let Fork(bval, rest_bc) = pay {
+						if let Fork(certs, equiv) = rest_bc {
+							if (guard_certs_valid(certs, bval) && (is_leaf(equiv) || is_cert_shape(equiv))) {
+								let facts1 := if (certs.is_nil) { g_facts } else { add_facts(g_facts, bval, guard_cert_facts(nm, certs)) }
+								open_guarded(fs, fields.tail, guards, requests, cons((nm, bval), acc), facts1, merge_edges(certs, g_edges))
+							} else { ("Err", "open: invalid BindCert action") }
+						} else { ("Err", "open: invalid BindCert action") }
 					} else { ("Err", "open: invalid BindCert action") }
 				}
 				else if (action == "Install") { open_guarded(fs, fields.tail, set_guard(guards, nm, pay), requests, acc, g_facts, g_edges) }
@@ -1128,7 +1137,8 @@ raw let commit_bundle := {fs, pay, rest, publish} => {
 						(v_next, bv.snd)
 					}
 				let tys := bundle_entries_to_types(bval.snd)
-				let guards1 := if (fs_raw_mode(fs)) { fs_guards(fs) } else { adopt_guards(bundle_entries_to_guards(bval.snd, []), checked.snd.snd.fst) }
+				let (_, (g_adopt, _)) := checked.snd
+				let guards1 := if (fs_raw_mode(fs)) { fs_guards(fs) } else { adopt_guards(bundle_entries_to_guards(bval.snd, []), g_adopt) }
 				let lexical := if (publish) { checked_merge(keep_new_facts(facts, fs_bindings(fs)), fs_checked(fs)) }
 					else { replace_fields(fs_checked(fs), kvs, facts) }
 				let published := if (exports) { replace_fields(fs_pub_checked(fs), kvs, facts) } else { fs_pub_checked(fs) }

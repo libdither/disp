@@ -13,7 +13,9 @@ open given {
 
 guard(fn_equiv_guard(F(Any))) len : ErasedForall({A} => F(A) -> Nat) := FoldableF.len(F, rfold)
 guard(fn_equiv_guard(F(Any))) is_empty : ErasedForall({A} => F(A) -> Bool) := FoldableF.is_empty(F, rfold)
-guard(fn2_equiv_guard(F(Any), Any -> Bool)) all : ErasedForall({A} => F(A) -> (A -> Bool) -> Bool) := FoldableF.all(F, rfold)
-guard(fn2_equiv_guard(F(Any), Any -> Bool)) any : ErasedForall({A} => F(A) -> (A -> Bool) -> Bool) := FoldableF.any(F, rfold)
+guard(fn2_equiv_guard(F(Any), Any -> Bool)) all : ErasedForall({A} => F(A) -> (A -> Bool) -> Bool) :=
+	FoldableF.all(F, rfold)
+guard(fn2_equiv_guard(F(Any), Any -> Bool)) any : ErasedForall({A} => F(A) -> (A -> Bool) -> Bool) :=
+	FoldableF.any(F, rfold)
 guard(fn2_equiv_guard(F(Tree), Tree)) contains : F(Tree) -> Tree -> Bool := FoldableF.contains(F, rfold)
 guard(fn_equiv_guard(F(Any))) to_list : ErasedForall({A} => F(A) -> List(A)) := FoldableF.to_list(F, rfold)
