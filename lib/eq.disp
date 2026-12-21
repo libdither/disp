@@ -66,8 +66,11 @@ Setoid : Type_1 :=
 	}
 
 /// Any type `A : Type_0` forms a canonical setoid under `Eq` (using `assume_eq` transitivity!)
-eq_setoid : Type_0 -> Setoid := {A} =>
-	(A, {x, y} => Eq(x, y), {_x} => t, {_x, _y, _p} => t, {_x, _y, _z, _p, _q} => t)
+eq_setoid : Type_0 -> Setoid := {A} => Setoid {
+	carrier := A
+	rel := {x, y} => Eq(x, y)
+	laws := { refl := {_x} => t, sym := {_x, _y, _p} => t, trans := {_x, _y, _z, _p, _q} => t }
+}
 
 /// Concrete quotient: `Nat` modulo 2 (parity setoid)
 rec is_even : Nat -> Bool := {n} =>
@@ -75,8 +78,11 @@ rec is_even : Nat -> Bool := {n} =>
 
 parity_rel : Nat -> Nat -> Type_0 := {x, y} => Eq(is_even(x), is_even(y))
 
-parity_setoid : Setoid :=
-	(Nat, parity_rel, {_x} => t, {_x, _y, _p} => t, {_x, _y, _z, _p, _q} => t)
+parity_setoid : Setoid := Setoid {
+	carrier := Nat
+	rel := parity_rel
+	laws := { refl := {_x} => t, sym := {_x, _y, _p} => t, trans := {_x, _y, _z, _p, _q} => t }
+}
 
 /// Quotient map `A/R -> B`: a function `f : A -> B` that respects `R`
 QuotMap : {A : Type_0, R : A -> A -> Type_0, B : Type_0} -> Type_0 :=>
@@ -106,12 +112,14 @@ Equiv : Type_0 -> Type_0 -> Type_0 := {A, B} =>
 	}
 
 equiv_refl : {A : Type_0} -> Equiv(A, A) :=
-	{_A} => ({x} => x, {x} => x, {_a} => t, {_b} => t)
+	{_A} => Equiv { to := {x} => x, from := {x} => x, retr := {_a} => t, sect := {_b} => t }
 
 equiv_sym : {A : Type_0, B : Type_0} -> Equiv(A, B) -> Equiv(B, A) :=
-	{_A, _B, e} => {
-		let (to, from, retr, sect) := e
-		(from, to, {b} => seq(sect(b), t), {a} => seq(retr(a), t))
+	{_A, _B, e} => Equiv {
+		to := e.from
+		from := e.to
+		retr := {b} => seq(e.sect(b), t)
+		sect := {a} => seq(e.retr(a), t)
 	}
 
 coe : {A : Type_0, B : Type_0} -> Equiv(A, B) -> A -> B := {_A, _B, e, a} => e.to(a)
@@ -120,8 +128,12 @@ coe_inv : {A : Type_0, B : Type_0} -> Equiv(A, B) -> B -> A := {_A, _B, e, b} =>
 conjugate : {A : Type_0, B : Type_0} -> Equiv(A, B) -> (A -> A) -> (B -> B) :=
 	{_A, _B, e, f, b} => e.to(f(e.from(b)))
 
-bool_not_equiv : Equiv(Bool, Bool) :=
-	(not, not, {a} => if (a) { t } else { t }, {b} => if (b) { t } else { t })
+bool_not_equiv : Equiv(Bool, Bool) := Equiv {
+	to := not
+	from := not
+	retr := {a} => if (a) { t } else { t }
+	sect := {b} => if (b) { t } else { t }
+}
 
 // ---- Dot-method aliases (`Eq.*`, `Path.*`, `Equiv.*`) ----
 impl Eq {
@@ -147,9 +159,10 @@ impl Equiv {
 	new : {A : Type_0, B : Type_0, to : A -> B, from : B -> A} ->
 		({x : A} -> Eq(from(to(x)), x)) -> ({y : B} -> Eq(to(from(y)), y)) -> Equiv(A, B) :=
 		{_A, _B, to, from, li, ri} => (to, from, li, ri)
-	refl : {A : Type_0} -> Equiv(A, A) := {_A} => ({x} => x, {x} => x, {_a} => t, {_b} => t)
+	refl : {A : Type_0} -> Equiv(A, A) :=
+		{_A} => Equiv { to := {x} => x, from := {x} => x, retr := {_a} => t, sect := {_b} => t }
 	sym : {A : Type_0, B : Type_0} -> Equiv(A, B) -> Equiv(B, A) :=
-		{_A, _B, e} => (e.from, e.to, {b} => seq(e.sect(b), t), {a} => seq(e.retr(a), t))
+		{_A, _B, e} => Equiv { to := e.from, from := e.to, retr := {b} => seq(e.sect(b), t), sect := {a} => seq(e.retr(a), t) }
 	to_path : {A : Type_0, B : Type_0} -> Equiv(A, B) -> Equiv(A, B) := {_A, _B, e} => e
 	of_path : {A : Type_0, B : Type_0} -> Equiv(A, B) -> Equiv(A, B) := {_A, _B, p} => p
 	coe : {A : Type_0, B : Type_0} -> Equiv(A, B) -> A -> B := {_A, _B, e, a} => e.to(a)

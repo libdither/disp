@@ -66,7 +66,10 @@ raw let rec small_value := {v, n} =>
 
 raw let explain_failure := {entry} => {
 	let (label, (ty, value)) := entry
-	let key := if (is_stem(label)) { label.fst.fst } else { label }
+	let key := if (is_stem(label)) {
+		let (k, _) := label.fst
+		k
+	} else { label }
 	let name := if (is_fork(key) && is_stem(key.fst)) { key.snd } else { key }
 	let tv := v_conc(ty)
 	if (not(is_fork(value)) && is_stem(inspect_family(Ctx.new(empty_env, 0), 2, tv))) {
@@ -339,8 +342,10 @@ raw let rec diagnose_entries := {allowed, mod_edges, fit_edges, generate, entrie
 			resolve_direct(dep_lists.head, done_rev, done_len, [])
 		} else { mod_edges }
 		let next_deps := if (is_fork(dep_lists)) { dep_lists.tail } else { [] }
-		let pf_opt := if (is_stem(label)) { t(label.fst.snd) }
-			else {
+		let pf_opt := if (is_stem(label)) {
+			let (_, pf) := label.fst
+			t(pf)
+		} else {
 				let one := generate(prior, [entry])
 				if (is_stem(one) && is_fork(one.fst) && one.fst.tail.is_nil) { t(one.fst.head) } else { t }
 			}
@@ -443,10 +448,18 @@ raw let prepare_entries := {row, mod_edges, dep_lists, has_per_entry, generate, 
 }
 
 raw let finish_batch := {plan} =>
-	if (plan.fst == "Err") { plan } else { plan.snd.snd.fst(plan.snd.fst) }
+	if (plan.fst == "Err") { plan }
+	else {
+		let (props, finish, _) := plan.snd
+		finish(props)
+	}
 
 raw let finish_batch_io := {plan} =>
-	if (plan.fst == "Err") { IO.pure(plan) } else { plan.snd.snd.snd(plan.snd.fst) }
+	if (plan.fst == "Err") { IO.pure(plan) }
+	else {
+		let (props, _, finish_io) := plan.snd
+		finish_io(props)
+	}
 
 raw let rec seal_refs := {refs, certs} =>
 	if (refs.is_nil) { [] }
@@ -640,7 +653,8 @@ raw mutual {
 		if (header.fst != "Ok") { IO.pure(header) }
 		else if (not(is_stem(header.snd))) { start(front_start_source(cfg, src), mod_cache) }
 		else {
-			let (spec, body) := header.snd.fst
+			let hdr := header.snd
+			let (spec, body) := hdr.fst
 			if (spec == "disp") { start(front_start_source(cfg, body), mod_cache) }
 			else {
 				path <- if (spec == "sexp" || spec == "ml") {

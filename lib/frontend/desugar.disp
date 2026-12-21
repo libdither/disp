@@ -482,7 +482,8 @@ raw let desugar_opt_expr := {opt_e} =>
 
 raw let rec desugar_binding_val := {nm, v_e} =>
 	if (is_fork(v_e) && v_e.fst == "Proven") {
-		("Proven", (desugar_binding_val(nm, v_e.snd.fst), desugar_front_expr(v_e.snd.snd)))
+		let (val_e, pf_e) := v_e.snd
+		("Proven", (desugar_binding_val(nm, val_e), desugar_front_expr(pf_e)))
 	} else if (is_fork(v_e) && v_e.fst == "ArrowDef") {
 		let (is_rec, r1) := v_e.snd
 		let (_, r2) := r1

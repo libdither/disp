@@ -27,7 +27,8 @@ raw let ns := {start, end} => Cost.show(Cost.elapsed(start, end))
 
 raw let load := {dir, rows, spec} => {
 	target <- DerivedCode.load(spec)
-	id <- Archive.fingerprint(dir, target.snd.snd)
+	let (_, _, base) := target
+	id <- Archive.fingerprint(dir, base)
 	if (raw_mem(LawStore.ids(rows), id)) { Archive.fail("reused extracted program") }
 	else { IO.pure((id, target)) }
 }
@@ -40,8 +41,14 @@ raw let proof_stats := {trials} => {
 	let failed := filter(trials, {tr} => Trial.evidence(tr).fst == "kernel")
 	let accepted := filter(trials, {tr} => Trial.loss(tr) != U64.max)
 	let measured := failed ++ accepted
-	let elapsed := reduce({tr, sum} => Cost.add(Trial.evidence(tr).snd.snd.fst, sum), U64.zero, measured)
-	let attempts := map(measured, {tr} => Trial.evidence(tr).snd.snd.snd)
+	let elapsed := reduce({tr, sum} => {
+		let (_, _, ns0, _) := Trial.evidence(tr)
+		Cost.add(ns0, sum)
+	}, U64.zero, measured)
+	let attempts := map(measured, {tr} => {
+		let (_, _, _, attempt) := Trial.evidence(tr)
+		attempt
+	})
 	let sum := {field} => Cost.show(reduce({a, x} => Cost.add(field(a), x), U64.zero, attempts))
 	let total := {field} => raw_nat_to_str(reduce({a, x} => field(a) + x, 0, attempts))
 	raw_str_concat([" valid=", raw_nat_to_str(raw_len(accepted)), " refused=", raw_nat_to_str(raw_len(failed)),
@@ -102,18 +109,20 @@ raw let rec solve := {budget, hints, graph, slots, evidence, runs} =>
 		let (fuel, deadline, policy) := budget
 		let slot := slots.head
 		let base := Sites.project(graph, slot)
-		let n := Term.arity(raw_nth(base.snd.fst, base.snd.snd))
+		let (_, base_fns, base_entry) := base
+		let n := Term.arity(raw_nth(base_fns, base_entry))
 		run <- Derive.run_with(policy, (t, n, base), hints, false, fuel, deadline)
 		let (_, _, result) := run
 		if (not(Search.won(result))) { solve(budget, hints, graph, slots.tail, evidence, [run, ...runs]) }
 		else {
 			let winner := Search.winner(result)
-			let cand := Trial.evidence(winner).fst
-			let item := (slot, Trial.candidate(winner), cand, Trial.evidence(winner).snd.fst)
-			let updated := Sites.plug(graph, slot, cand)
+			let (cand, job, _, _) := Trial.evidence(winner)
 			let key := Trial.candidate(winner)
-			let top := Term.body(raw_nth(updated.snd.fst, updated.snd.snd))
-			let again := Observe.is_key(key) || (key == "compose" && raw_len(top.snd.snd) == 2)
+			let item := (slot, key, cand, job)
+			let updated := Sites.plug(graph, slot, cand)
+			let (_, upd_fns, upd_entry) := updated
+			let (_, _, top_args) := Term.body(raw_nth(upd_fns, upd_entry))
+			let again := Observe.is_key(key) || (key == "compose" && raw_len(top_args) == 2)
 			let todo := if (again) { Sites.list(updated) }
 				else if (is_stem(slot)) { Sites.follow(graph, updated, slots.tail) }
 				else { slots.tail }
@@ -128,7 +137,7 @@ raw let replay := {config, store, mode, spec, path} => {
 	guide <- if (mode == "auto" && not(is_zero(fuel))) { ProofGuide.read(dir, store) } else { IO.pure(("-", [])) }
 	loaded <- load(dir, rows, spec)
 	let (id, target) := loaded
-	let base := target.snd.snd
+	let (_, _, base) := target
 	let hints := LawStore.active(rows)
 	ready <- Cost.native
 	let visible := if (is_zero(fuel)) { base } else { Expose.program(base) }
@@ -136,7 +145,7 @@ raw let replay := {config, store, mode, spec, path} => {
 	solved <- solve((fuel, deadline, (dir, state, mode, guide.snd)), hints, visible, jobs, [], [])
 	let (result, evidence, runs) := solved
 	let graph := if (evidence.is_nil) { base } else { result }
-	let results := map(runs, {r} => r.snd.snd)
+	let results := map(runs, {r} => { let (_, _, res) := r; res })
 	let trials := concat(map(results, SearchResult.attempts))
 	let laws := map(results, {r} => if (Search.won(r)) { Trial.candidate(Search.winner(r)) } else { "-" })
 	let ranks := map(results, {r} => raw_nat_to_str(position(SearchResult.attempts(r), Search.winner(r), 1)))

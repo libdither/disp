@@ -179,7 +179,10 @@ raw let rec read_spaced_names := {toks, acc_rev} =>
 	else if (is_sym(toks, "(")) {
 		let r := read_pair_names(toks.tail, [])
 		if (r.fst != "Ok") { r }
-		else { read_spaced_names(r.snd.snd, cons(("Tup", r.snd.fst), acc_rev)) }
+		else {
+			let (names, rest) := r.snd
+			read_spaced_names(rest, cons(("Tup", names), acc_rev))
+		}
 	} else { p_ok(if (acc_rev.is_nil) { t } else { t(raw_rev(acc_rev)) }, toks) }
 
 raw let parse_pat := {toks} => ({

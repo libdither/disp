@@ -18,11 +18,13 @@ raw let rec change := {rule, e} => {
 raw let acceptable := {binding, k} => {
 	let (i, ops, _, defs) := binding
 	let rule := Schema.equation(ops, k)
-	let op := ops.fst
+	let (op, post) := ops
 	let body := defs.tail.head.snd
-	let smaller := raw_nth(rule.snd.snd.snd, 1 - op.snd)
+	let (_, _, rhs_args) := rule.snd
+	let smaller := raw_nth(rhs_args, 1 - op.snd)
+	let (_, _, smaller_args) := smaller
 	if (not(Term.calls(op.fst, rule.snd)) || not(Term.calls(i, smaller)) ||
-		raw_nth(smaller.snd.snd, ops.snd.snd) != Term.var(2) ||
+		raw_nth(smaller_args, post.snd) != Term.var(2) ||
 		Roles.retraverses(op, i, rule.snd)) { false }
 	else {
 		let next := change(rule, body)

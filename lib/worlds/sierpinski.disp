@@ -32,16 +32,22 @@ raw non_interference := Sierp.non_interference
 // ---- Contextual type-world predicate (`sierp_world`) ----
 
 raw let SIERP_PI_SAMPLE := (Unit -> Unit)
-raw let SIERP_PI_H1     := SIERP_PI_SAMPLE.fst.fst.fst
-raw let SIERP_PI_H2     := SIERP_PI_SAMPLE.fst.fst.snd.fst
+raw let SIERP_PI_HD     := { let p := SIERP_PI_SAMPLE.fst; p.fst }
+raw let SIERP_PI_H1     := SIERP_PI_HD.fst
+raw let SIERP_PI_H2     := { let r := SIERP_PI_HD.snd; r.fst }
 raw let SIERP_SIGMA_TAG := Pair(Unit, Unit).fst
 raw let SIERP_BOOL_TREE := Bool
 
 raw let is_pi_over_bool := {T} =>
 	if (is_fork(T) && is_stem(T.snd) && is_stem(T.fst)) {
-		let h := T.fst.fst
-		if (is_fork(h) && h.fst == SIERP_PI_H1 && is_fork(h.snd) && h.snd.fst == SIERP_PI_H2 && is_stem(h.snd.snd)) {
-			h.snd.snd.fst == SIERP_BOOL_TREE
+		let hd := T.fst
+		let h := hd.fst
+		if (is_fork(h) && h.fst == SIERP_PI_H1) {
+			let rest := h.snd
+			if (is_fork(rest) && rest.fst == SIERP_PI_H2) {
+				let dom_stem := rest.snd
+				if (is_stem(dom_stem)) { dom_stem.fst == SIERP_BOOL_TREE } else { false }
+			} else { false }
 		} else { false }
 	} else { false }
 

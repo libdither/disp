@@ -490,7 +490,7 @@ raw let load_program := {build, argv, pins} => {
 		loaded <- Program.compile(opts, root, pins)
 		if (loaded.fst != "Ok") { cli_die(1, raw_append("disp: ", loaded.snd)) }
 		else {
-			let art := loaded.snd.fst
+			let (art, _) := loaded.snd
 			let f := if (Program.flag(opts, "--print")) { t(t) } else { raw_assoc_lookup(art_exports(art), entry) }
 			if (not(is_stem(f))) { cli_die(1, raw_append("disp: missing export ", entry)) }
 			else { IO.pure((opts, args, art, entry, f.fst)) }
@@ -688,7 +688,10 @@ raw cli_build_cmd := {argv, pins} => {
 	else if (target == "dag") {
 		pr <- IO.pack_elf_dag(file, [f])
 		if (pr.fst != "Ok") { cli_die(1, "disp: cannot pack program") }
-		else { IO.print(raw_append("root ", Cost.show(pr.snd.snd.head))) }
+		else {
+			let (_, roots) := pr.snd
+			IO.print(raw_append("root ", Cost.show(roots.head)))
+		}
 	} else if (mode == "io" && (f.fst == "Pure" || f.fst == "Op")) {
 		if (not(args.is_nil)) { cli_die(2, "disp: unexpected arguments to IO value") }
 		else { cli_emit_elf64_file(x86_emit_elf64_io_jit_split, file, Program.run(opts, t, f), []) }

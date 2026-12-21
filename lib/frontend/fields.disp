@@ -128,13 +128,17 @@ raw rec ty_head_dotted_name :: {e0 : Tree} -> Tree :=> {
 	let e := ty_strip(e0)
 	if (is_fork(e) && (e.fst == "Var" || e.fst == "Sugar")) { t(e.snd) }
 	else if (is_fork(e) && e.fst == "Field") {
-		let base := ty_head_dotted_name(e.snd.fst)
-		if (is_stem(base)) { t(fld_qualified(base.fst, e.snd.snd)) } else { t }
+		let (recv, fld) := e.snd
+		let base := ty_head_dotted_name(recv)
+		if (is_stem(base)) { t(fld_qualified(base.fst, fld)) } else { t }
 	} else { t }
 }
 
 raw let fld_unwrap_rt_opt_ty := {slot} =>
-	if (is_fork(slot) && slot.fst == "OptTyDef") { slot.snd.fst } else { slot }
+	if (is_fork(slot) && slot.fst == "OptTyDef") {
+		let (ty, _) := slot.snd
+		ty
+	} else { slot }
 
 /// Anonymous `Record { f1 : T1, ... }` field layout for an inline `Record { ... }` or a type alias in `rec_meta`.
 raw fld_rec_fields_of_type :: {rec_meta : List(Tree), ty_opt : Tree} -> Tree :=>
@@ -142,8 +146,9 @@ raw fld_rec_fields_of_type :: {rec_meta : List(Tree), ty_opt : Tree} -> Tree :=>
 	else {
 		let u := ty_unwrap(ty_opt.fst)
 		if (is_fork(u) && u.fst == "App") {
-			let fn := ty_strip(u.snd.fst)
-			let arg := ty_strip(u.snd.snd)
+			let (uf, ux) := u.snd
+			let fn := ty_strip(uf)
+			let arg := ty_strip(ux)
 			if (is_fork(fn) && fn.fst == "Var" && fn.snd == "Record" && is_fork(arg) && arg.fst == "RecType") {
 				t(arg.snd)
 			} else {
@@ -386,7 +391,10 @@ raw mutual {
 					if (f == "fst") { t(ia) }
 					else {
 						let fam := ty_strip(ux)
-						if (is_fork(fam) && fam.fst == "Lam") { t(fam.snd.snd) } else { t }
+						if (is_fork(fam) && fam.fst == "Lam") {
+							let (_, body) := fam.snd
+							t(body)
+						} else { t }
 					}
 				} else { t }
 			} else { t }
@@ -401,8 +409,10 @@ raw mutual {
 				let rt := ty_of(bs, types, owners, ltys, rec_meta, bound, recv)
 				let rec_fs := fld_rec_fields_of_type(rec_meta, rt)
 				let rec_hit := if (is_stem(rec_fs)) { fld_rec_field_lookup(rec_fs.fst, f) } else { t }
-				if (is_stem(rec_hit)) { rec_hit.fst.snd.snd }
-				else {
+				if (is_stem(rec_hit)) {
+					let (_, _, fty) := rec_hit.fst
+					fty
+				} else {
 					let po := fld_pick_owner(bs, owners, ty_name(rt), f, false, false)
 					let owner_opt := po.snd
 					let fn_ty := if (is_stem(owner_opt)) { fld_decl_type(bs, types, fld_qualified(owner_opt.fst, f)) } else { fld_decl_type(bs, types, f) }

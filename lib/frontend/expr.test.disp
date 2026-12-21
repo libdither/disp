@@ -189,3 +189,25 @@ raw let raw_try_pair_fn := {x} => {
 }
 test raw_try_pair_fn(("Ok", (1, 2))) = (2, 1)
 test raw_try_pair_fn(("Err", "fail")) = ("Err", "fail")
+
+// Anonymous `Record { ... }` literal construction (`TypeName { f1 := v1, ... }`), reordering, nesting, & field errors
+let ctor_rec_meta := [
+	(("__rec_fields__", "Inner"), [("x", t(("Var", "Bool"))), ("y", t(("Var", "Nat")))]),
+	(("__rec_fields__", "Outer"), [("a", t(("Var", "Nat"))), ("inner", t(("Var", "Inner")))])
+]
+let ctor_env := mk_elab_env(
+	[("pair", pair), ("zero", zero), ("succ", succ), ("true", true)],
+	ctor_rec_meta,
+	false
+)
+let ctor_ok_e := ("App", ("Var", "Outer"), ("Record", [
+	("inner", ("Record", [("y", ("Num", 42)), ("x", ("Var", "true"))])),
+	("a", ("Num", 10))
+]))
+let r_ctor_ok := elab_expr_to_tree(ctor_env, ctor_ok_e)
+test r_ctor_ok.fst = "Ok"
+test ok_val(r_ctor_ok) = (10, (true, 42))
+let r_ctor_missing := elab_expr_to_tree(ctor_env, ("App", ("Var", "Inner"), ("Record", [("x", ("Var", "true"))])))
+test r_ctor_missing = ("Err", "missing record field y")
+let r_ctor_unknown := elab_expr_to_tree(ctor_env, ("App", ("Var", "Inner"), ("Record", [("x", ("Var", "true")), ("z", ("Num", 1))])))
+test r_ctor_unknown = ("Err", "unknown named argument z")

@@ -64,7 +64,10 @@ raw let pending_cut := {env, f, x} =>
 raw let rec without_hint := {facts, f} =>
 	if let Fork(hd, tl) = facts {
 		let rest := without_hint(tl, f)
-		if (hd.fst == "CutHint" && hd.snd.fst == f) { rest } else { cons(hd, rest) }
+		if (hd.fst == "CutHint") {
+			let payload := hd.snd
+			if (payload.fst == f) { rest } else { cons(hd, rest) }
+		} else { cons(hd, rest) }
 	} else { nil }
 
 raw let emit_cut := {go_cut, ctx, cut, cont} => {
@@ -123,17 +126,20 @@ raw let search_step_core := {has_er, row, env, m} =>
 /// before the head can be unfolded or an application hint can hide the sequence.
 raw let scan_effect := "Effect"
 raw let rec auto_search_run_go := {has_er, row, mode, ctx, budget, used, m} =>
-	if (not(Mach.is_m_run(m)) || (mode == true && is_nil(m.snd.snd.snd))) { (used, m) }
+	if (not(Mach.is_m_run(m))) { (used, m) }
 	else {
 		let (f, x, st) := m.snd
-		let env := ctx.env
-		let seq := if (mode == scan_effect) { seq_thunk(ctx, st, budget) } else { t }
-		if let Stem(thunk) = seq { (used, t((Env.resolve(env, f), Env.resolve(env, x), thunk))) }
-		else if (is_zero(budget)) { (used, m) }
+		if (mode == true && is_nil(st)) { (used, m) }
 		else {
-			let next := search_step_core(has_er, row, env, m)
-			if (Mach.is_m_stuck(next)) { (used, next) }
-			else { auto_search_run_go(has_er, row, mode, ctx, nat_pred(budget), succ(used), next) }
+			let env := ctx.env
+			let seq := if (mode == scan_effect) { seq_thunk(ctx, st, budget) } else { t }
+			if let Stem(thunk) = seq { (used, t((Env.resolve(env, f), Env.resolve(env, x), thunk))) }
+			else if (is_zero(budget)) { (used, m) }
+			else {
+				let next := search_step_core(has_er, row, env, m)
+				if (Mach.is_m_stuck(next)) { (used, next) }
+				else { auto_search_run_go(has_er, row, mode, ctx, nat_pred(budget), succ(used), next) }
+			}
 		}
 	}
 
@@ -311,8 +317,11 @@ raw let split_symbol := {row, go, go_cut, depth, fl, ctx, goal, x} => {
 	// A dependent field may already have a stronger premise than the formation root.
 	// StepHyp retains its field types when the predicate opens another Sigma.
 	let hyp := find_hyp(ctx, fl, x, false)
-	if (Goal.is_valid(goal) && descendant_of(ctx.env, goal.snd.snd.fst, x) &&
-		(not(is_stem(hyp)) || hyp.fst.snd == v_conc(Tree))) {
+	let split_valid := if let Goal.Valid(_, root, _) = goal {
+		descendant_of(ctx.env, root, x) &&
+			if let Stem((_, P)) = hyp { P == v_conc(Tree) } else { true }
+	} else { false }
+	if (split_valid) {
 		split(ProofOp.Pure_SplitValid(fl))
 	} else if let Stem((u, P)) = hyp {
 		let d := if (P == v_conc(Bool)) { depth } else { nat_pred(depth) }
@@ -420,8 +429,10 @@ raw let split_equality := {row, go, go_cut, depth, fl, ctx, goal, lhs, rhs} => {
 		Eff.pure(t(Eff.with_k(op, branch2(yes, no))))
 	})
 	if (is_zero(depth)) { t }
-	else if (Goal.is_valid(goal) && only_descendants(a, env, goal.snd.snd.fst) &&
-		only_descendants(b, env, goal.snd.snd.fst)) {
+	else if (Goal.is_valid(goal) && {
+		let (_, root, _) := goal.snd
+		only_descendants(a, env, root) && only_descendants(b, env, root)
+	}) {
 		branches(ProofOp.Pure_SplitValid(fl), Env.resolve(env, lhs), Env.resolve(env, rhs))
 	} else if let Stem(pf) = decide_pair(row, go, go_cut, depth, fl, ctx, goal, a, b) { t(pf) }
 	else if (row_has(row, Cap.Intensional)) { branches(ProofOp.Intensional_SplitEq(a, b), a, b) }
@@ -954,14 +965,22 @@ raw let synth_effect := {row, go, stuck, init_d, depth, fl, ctx, goal, start} =>
 					}
 				} else { t }
 			} else { t }
-		} else if (valid && Ops.valid_call(ctx, goal.snd.fst, run.snd.fst, run.snd.snd.fst, run.snd.snd.snd)) {
+		} else if (valid && {
+			let (lvl, _, _) := goal.snd
+			let (rf, rx, rst) := run.snd
+			Ops.valid_call(ctx, lvl, rf, rx, rst)
+		}) {
 			t(ProofOp.Pure_Check(fl))
 		} else if let Mach.MStuck(f, x, st) = run {
-			if (valid && is_fix_val(f) && is_nil(st) && not(is_stem(env_lookup_tagged(ctx.env.facts, ENV_VALID, (f, goal.snd.fst)))) &&
-				(row_has(row, Cap.Ind) || row_has(row, Cap.TreeRec))) {
+			if (valid && is_fix_val(f) && is_nil(st) &&
+				(row_has(row, Cap.Ind) || row_has(row, Cap.TreeRec)) && {
+					let (lvl, _, _) := goal.snd
+					not(is_stem(env_lookup_tagged(ctx.env.facts, ENV_VALID, (f, lvl))))
+				}) {
+				let (lvl, _, _) := goal.snd
 				let n := ctx.next
-				let ih := valid_ancestors(ctx.env.facts, ctx.env, x, n).push_fact(Layer.LValid((f, goal.snd.fst), v_sym(n)))
-				let body := Goal.Valid(goal.snd.fst, n, m_step_core_go(true, f, v_sym(n), nil))
+				let ih := valid_ancestors(ctx.env.facts, ctx.env, x, n).push_fact(Layer.LValid((f, lvl), v_sym(n)))
+				let body := Goal.Valid(lvl, n, m_step_core_go(true, f, v_sym(n), nil))
 				let op := if (row_has(row, Cap.Ind)) { ProofOp.Ind_Check(fl) } else { ProofOp.TreeRec_Check(fl) }
 				// The fresh induction root has its own shape budget. Fuel still decreases.
 				if let Stem(p) = go(init_d, Ctx.new(Ty.assume(ih, v_conc(Tree), n), succ(n)), body) { t(op.with_k(p)) } else { t }
@@ -985,16 +1004,19 @@ raw let rec formation_app := {go, depth, fl, ctx, goal, m} =>
 		let final := is_fork(st) && MFrame.is_f_res(st.fst) && is_nil(st.snd)
 		let more := is_fork(st) && MFrame.is_f_to(st.fst)
 		if (not(final || more) || is_stem(env_lookup_memo(ctx.env.memo, ctx.env, fn, arg))) { t }
-		else { try_signatures(fn, {_, sig} =>
-			if let Stem(T) = eval_mach(ctx.env, fl, Mach.MRun(sig.snd, arg, nil)) {
-				if (final && is_stem(inspect_family(ctx, 1, st.fst.snd)) && is_stem(inspect_family(ctx, 1, T))) {
-					emit_app(go, {next} => go(depth, next, goal), depth, fl, ctx, fn, sig, arg, T)
-				} else if (more && is_stem(inspect_family(ctx, 0, T))) {
-					let rest := m_deliver_go(st, false, v_sym(ctx.next))
-					let cont := {next} => formation_app(go, depth, fl, next, goal, rest)
-					emit_app(go, cont, depth, fl, ctx, fn, sig, arg, T)
-				} else { t }
-			} else { t }, ctx.env.facts) }
+		else {
+			let top := st.fst
+			try_signatures(fn, {_, sig} =>
+				if let Stem(T) = eval_mach(ctx.env, fl, Mach.MRun(sig.snd, arg, nil)) {
+					if (final && is_stem(inspect_family(ctx, 1, top.snd)) && is_stem(inspect_family(ctx, 1, T))) {
+						emit_app(go, {next} => go(depth, next, goal), depth, fl, ctx, fn, sig, arg, T)
+					} else if (more && is_stem(inspect_family(ctx, 0, T))) {
+						let rest := m_deliver_go(st, false, v_sym(ctx.next))
+						let cont := {next} => formation_app(go, depth, fl, next, goal, rest)
+						emit_app(go, cont, depth, fl, ctx, fn, sig, arg, T)
+					} else { t }
+				} else { t }, ctx.env.facts)
+		}
 	} else { t }
 
 /// Target-directed instantiation of an erased `LPi(K v, dom, fam)` against expected type `T`.
@@ -1059,9 +1081,10 @@ raw let rec synth_goal := {share, row, fl, init_d, depth, ctx, goal, path} =>
 		let stuck := {g, f, x, st} => handle_stuck(go, go(init_d), row, depth, fl, ctx, g, f, x, st)
 		let has_er := any_erased_pi(ctx.env.facts)
 		if let Goal.Eff(m) = goal {
-			let app := if (Mach.is_m_run(m) && is_fork(m.snd.snd.snd) &&
-				row_has(row, Cap.Pi) && row_has(row, Cap.Univ)) {
-				formation_app(go, depth, fl, ctx, goal, m)
+			let app := if let Mach.MRun(_, _, st) = m {
+				if (is_fork(st) && row_has(row, Cap.Pi) && row_has(row, Cap.Univ)) {
+					formation_app(go, depth, fl, ctx, goal, m)
+				} else { t }
 			} else { t }
 			if (is_stem(app)) { app }
 			else {

@@ -93,7 +93,8 @@ raw rec Path := {T} => {
 		{x, y} => Sigma(Path(v_conc_val(A), x.fst, y.fst),
 			{u} => Path(delayed(v_conc_val(F), x.fst)(u), x.snd, y.snd))
 	} else if let Stem(arg) = T.snd {
-		let (_, (_, boxed)) := T.fst.fst
+		let (head, _) := T
+		let (_, (_, boxed)) := head.fst
 		let dom := boxed.fst
 		if (T == Pi(dom, arg)) {
 			if (is_fork(arg) && is_leaf(arg.fst)) {
@@ -413,8 +414,11 @@ raw list_const := {x} => x
 /// A missing value is distinct from a field whose value is the leaf.
 raw rec lookup_field := {r, name} =>
 	if (not(is_fork(r) && is_fork(r.fst) && is_fork(r.snd))) { t }
-	else if (r.fst.fst == name) { t(r.snd.fst) }
-	else { lookup_field(pair(r.fst.snd, r.snd.snd), name) }
+	else {
+		let (names, vals) := r
+		if (names.fst == name) { t(vals.fst) }
+		else { lookup_field((names.snd, vals.snd), name) }
+	}
 
 raw field_or := {r, name, dflt} =>
 	if let Stem(v) = lookup_field(r, name) { v } else { dflt }

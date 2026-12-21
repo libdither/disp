@@ -64,7 +64,7 @@ raw let rec lint_last_char := {s, last} =>
 raw let LINT_RULE_GROUPS := [
 	("style-all", ["no-trailing-whitespace", "indent-tabs", "max-line-length", "max-nesting-depth", "const-all-caps"]),
 	("types-all", ["no-doc-annotation-in-checked", "require-export-annotation", "opt-file-discipline", "no-tree-type"]),
-	("syntax-all", ["prefer-neq", "prefer-eq-op", "no-redundant-bool-parens", "prefer-short-circuit-bool", "prefer-rec", "prefer-bind-assign", "prefer-pair-proj", "consistent-if-braces", "no-redundant-if-bool", "no-nested-pair-ctor", "prefer-tuple"]),
+	("syntax-all", ["prefer-neq", "prefer-eq-op", "no-redundant-bool-parens", "prefer-short-circuit-bool", "prefer-rec", "prefer-bind-assign", "prefer-pair-proj", "consistent-if-braces", "no-redundant-if-bool", "no-nested-pair-ctor", "prefer-tuple", "no-pair-chain"]),
 	("safety-all", ["no-unused-binding", "no-shadow-sugar-builtin", "no-rec-eta-hoist", "no-unused-field"]),
 	("clarity-all", ["no-deep-pair-chain", "prefer-bind-block", "prefer-if-let", "prefer-match", "no-raw-tag-pair", "max-params", "prefer-match-found", "prefer-impl-namespace", "inline-single-use-lambda", "no-trivial-alias", "no-raw-stem-option", "no-bare-leaf"]),
 	("future-all", ["no-nested-pair-ctor", "prefer-tuple", "no-nested-pair-type", "no-pair-chain", "no-bool-tag-sigma", "prefer-try"])
@@ -250,6 +250,12 @@ raw let rec lint_call_has_comma := {toks, depth} =>
 
 // Token-level checks: `prefer-pair-proj`, `prefer-eq-op`, `prefer-rec`, `no-deep-pair-chain`,
 // plus future-active rules (`no-nested-pair-ctor`, `prefer-tuple`, `no-nested-pair-type`, `no-pair-chain`, `no-bool-tag-sigma`)
+raw let lint_is_pinned_core := {file} =>
+	lint_has_suffix("core/kernel.disp", file)
+	|| lint_has_suffix("core/sym_machine.disp", file)
+	|| lint_has_suffix("core/eff.disp", file)
+	|| lint_has_suffix("core/power_kernels.disp", file)
+
 raw let rec lint_scan_toks := {src, supps, file, toks, snd_chain, proj_state, stk, future_sev, acc} =>
 	if (toks.is_nil) { acc }
 	else {
@@ -334,9 +340,9 @@ raw let rec lint_scan_toks := {src, supps, file, toks, snd_chain, proj_state, st
 				let prev_dot := proj_state == 1 || proj_state == 3 || proj_state == 5
 				let id_chain := k == "id" && lint_id_has_pair_chain(txt, prev_dot)
 				let acc3 :=
-					if (has_future && ((next_proj == 4 && k == "id" && (txt == "fst" || txt == "snd")) || id_chain)) {
+					if (not(lint_is_pinned_core(file)) && ((next_proj == 4 && k == "id" && (txt == "fst" || txt == "snd")) || id_chain)) {
 						let (ln, col) := dl_line_col(src, l_tk_soff(tk))
-						lint_add_diag(supps, file, ln, col, "no-pair-chain", "future", future_sev,
+						lint_add_diag(supps, file, ln, col, "no-pair-chain", "syntax", "error",
 							"chained '.fst'/'.snd' pair projection; use a named Record field or 'let (a, b, ...) := x'", acc2)
 					} else { acc2 }
 				let next_stk :=
@@ -390,10 +396,11 @@ raw let rec lint_type_has_tree := {e} => {
 
 raw let lint_is_ok_fst_cond := {c} =>
 	if (is_fork(c) && c.fst == "BinOp") {
-		let (op, lr) := c.snd;
-		(op == "!=" || op == "==") &&
-			is_fork(lr.fst) && lr.fst.fst == "Field" && lr.fst.snd.snd == "fst" &&
-			is_fork(lr.snd) && lr.snd.fst == "Str" && lr.snd.snd == "Ok"
+		let (op, l, r) := c.snd
+		if ((op == "!=" || op == "==") && is_fork(l) && l.fst == "Field" && is_fork(r) && r.fst == "Str" && r.snd == "Ok") {
+			let (_, fld) := l.snd
+			fld == "fst"
+		} else { false }
 	} else { false }
 
 raw let rec lint_check_expr := {supps, file, future_sev, e, acc} => {
@@ -467,9 +474,9 @@ raw let rec lint_check_items := {supps, file, load_cat, is_test, is_opt, future_
 /// Lint an already-lexed & parsed Disp source file (disjoint from `disp_lex`/`parse_disp_surface_tokens`).
 /// Pass `load_cat` as `"checked"`/`"raw"`/`"root"`/`"bootstrap"`, or `pair("FutureCat", pair(load_cat, future_sev))`.
 raw lint_source_body :: {src : Tree, file : Tree, load_cat : Tree, toks : List(Tree), parsed : Tree} -> List(Tree) :=> {
-	let is_fut := is_fork(load_cat) && load_cat.fst == "FutureCat"
-	let cat := if (is_fut) { load_cat.snd.fst } else { load_cat }
-	let future_sev := if (is_fut) { load_cat.snd.snd } else { "" }
+	let (cat, future_sev) :=
+		if (is_fork(load_cat) && load_cat.fst == "FutureCat") { load_cat.snd }
+		else { (load_cat, "") }
 	let supps := lint_parse_suppressions(src)
 	let lines := lint_split_lines(src)
 	let d1 := lint_check_lines_style(supps, file, lines, 1, [])

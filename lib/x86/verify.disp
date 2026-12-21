@@ -445,15 +445,19 @@ raw tv_norm_add := {a, b} =>
 	else { ("Op2", "Add", a, b) }
 
 raw let tv_norm_sub8 := {v} =>
-	if (v.fst == "Op2" && v.snd.fst == "Add" && v.snd.snd.snd == ("Imm", TV_U64_8)) {
-		v.snd.snd.fst
+	if (v.fst == "Op2") {
+		let (op, a, b) := v.snd
+		if (op == "Add" && b == ("Imm", TV_U64_8)) { a }
+		else { ("Op2", "Sub", v, "Imm", TV_U64_8) }
 	} else {
 		("Op2", "Sub", v, "Imm", TV_U64_8)
 	}
 
 raw let tv_norm_add8 := {v} =>
-	if (v.fst == "Op2" && v.snd.fst == "Sub" && v.snd.snd.snd == ("Imm", TV_U64_8)) {
-		v.snd.snd.fst
+	if (v.fst == "Op2") {
+		let (op, a, b) := v.snd
+		if (op == "Sub" && b == ("Imm", TV_U64_8)) { a }
+		else { tv_norm_add(v, ("Imm", TV_U64_8)) }
 	} else {
 		tv_norm_add(v, ("Imm", TV_U64_8))
 	}
@@ -1292,13 +1296,13 @@ raw let rec tv_flags_dead_cont := {use_ctx, rem, ps, cont} =>
 		if (tag == "Lbl") { tv_flags_dead_cont(use_ctx, nat_pred(rem), ps.tail, cont) }
 		else if (tag == "PatchCall") { true }
 		else if (tag == "Ins") {
-			let (itag, _) := arg
+			let (itag, ipay) := arg
 			if (itag == "Cmp" || itag == "CmpImm32" || itag == "Test" || itag == "TestImm32" ||
 				itag == "Add" || itag == "Sub" || itag == "AddImm32" || itag == "SubImm32" ||
 				itag == "And" || itag == "Or" || itag == "Xor" || itag == "AndImm32" ||
 				itag == "Ret") {
 				true
-			} else if (use_ctx && itag == "CallMem" && arg.snd.fst == Reg.R15 && tv_is_ctx_call_off(arg.snd.snd)) {
+			} else if (use_ctx && itag == "CallMem" && ipay.fst == Reg.R15 && tv_is_ctx_call_off(ipay.snd)) {
 				true
 			} else if (itag == "MovImm" || itag == "MovReg" || itag == "Load" || itag == "Store" ||
 				itag == "LoadIdx" || itag == "StoreIdx" || itag == "Load8U" || itag == "Load8UIdx" ||

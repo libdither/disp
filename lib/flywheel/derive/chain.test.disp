@@ -36,12 +36,15 @@ let stage2 := derive(mid, after, "sacsbsac")
 let result := stage2.snd
 let evidence := [stage1.fst, stage2.fst]
 
+let mod_fns := {m} => { let (_, fns, _) := m; fns }
+let ev_result := {ev} => { let (_, _, res, _) := ev; res }
+
 test Sites.nested(source) = [before]
 test Sites.nested(mid) = [after]
 test Sites.follow(source, mid, []) = [after]
 test Sites.follow(source, mid, [before]) = [after]
 test Sites.follow(mid, result, []) = []
-test Term.body(raw_nth(result.snd.fst, 4)) = Term.call(6, [x, y, z])
+test Term.body(raw_nth(mod_fns(result), 4)) = Term.call(6, [x, y, z])
 test Sites.verify(source, [stage1.fst], mid) = true
 test Sites.verify(source, evidence, result) = true
 test Sites.verify(source, evidence, mid) = false
@@ -51,8 +54,8 @@ test Sites.verify(mid, [stage1.fst], result) = false
 test Sites.verify(mid, [stage2.fst], source) = false
 
 let twin := Term.fn(3, Term.fork(Term.call(3, [Term.call(1, [x]), z]), Term.body(caller)))
-let mixed := ("FoMod", raw_list_set_at(source.snd.fst, 4, twin), 4)
-let updated := Sites.plug(mixed, before, stage1.fst.snd.snd.fst)
+let mixed := ("FoMod", raw_list_set_at(mod_fns(source), 4, twin), 4)
+let updated := Sites.plug(mixed, before, ev_result(stage1.fst))
 let other := t((3, 1))
 test Sites.nested(mixed) = [other, before]
 test Sites.follow(mixed, updated, []) = [after]

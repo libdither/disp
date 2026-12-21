@@ -417,7 +417,7 @@ raw meta_propose_llm_spec := {llm_cmd, llm_args, inc_spec, inc_eval, train_targe
 // ---- 4. Candidate Tournament & Outer Meta-Optimization Loop ----
 
 raw let meta_eval_specs := {base_handles, require_cert, min_improve_pct, heldout_targets, init_best, cands} => {
-	let inc_eval := init_best.snd.snd
+	let (_, _, inc_eval) := init_best
 	let problem := Problem.new({_} => cands, {_} => 0, {cand} => {
 		let (lbl, cspec) := cand
 		ev <- meta_outer_eval_spec(base_handles, require_cert, cspec, heldout_targets)

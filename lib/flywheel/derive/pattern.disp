@@ -14,7 +14,8 @@ raw let rec projected := {e} => e.fst == "Fst" || any(Term.children(e), projecte
 raw let rec control := {self, e} =>
 	if (e.fst == "If") {
 		let (c, a, b) := e.snd
-		let test := if (c.fst == "IsTag") { raw_nat_to_str(c.snd.fst) } else { "?" }
+		let (ctag, cval, _) := c
+		let test := if (ctag == "IsTag") { raw_nat_to_str(cval) } else { "?" }
 		test ++ control(self, a) ++ "/" ++ control(self, b)
 	} else if (e.fst == "Call") {
 		let name := if (Term.calls(self, e)) { "r" } else { "f" }
@@ -51,13 +52,16 @@ raw impl ProofPattern {
 		else {
 			let (base, cand) := Reify.induct_first(Roles.bind(source).fst, source, result)
 			let (_, fns, entry) := base
+			let (_, cand_fns, _) := cand
 			let (src, ops, _, defs) := Roles.bind(base).fst
-			let op := shape(fns, ops.fst.fst)
-			let post := shape(fns, ops.snd.fst)
+			let (op_id, _) := ops.fst
+			let (post_id, _) := ops.snd
+			let op := shape(fns, op_id)
+			let post := shape(fns, post_id)
 			let same := defs.tail.is_nil || projected(defs.head.snd) == projected(defs.tail.head.snd)
 			let algebra := op ++ "/" ++ post ++ (if (same) { "=" } else { "!" })
 			let producer := shape(fns, src) ++ "/" ++ op
-			let worker := shape(cand.snd.fst, raw_len(fns)) ++ "/" ++ algebra
+			let worker := shape(cand_fns, raw_len(fns)) ++ "/" ++ algebra
 			let invariant := producer ++ "/" ++ worker
 			let closed := if (defs.tail.is_nil) { [op] } else { [op, algebra] }
 			let aux := if (src == entry) { [invariant] } else { [] }

@@ -1408,5 +1408,6 @@ Outer : Type_0 := Record { tag : Nat, inner : Inner }
 OuterAlias : Type_0 := Outer
 get_inner_val : OuterAlias -> Nat := {r} => r.inner.val
 get_equiv_from : {A : Type_0, B : Type_0} -> Equiv(A, B) -> B -> A :=> {e, b} => e.from(b)
-test get_inner_val((7, (true, 42))) = 42
+sample_outer : OuterAlias := OuterAlias { inner := { val := 42, flag := true }, tag := 7 }
+test get_inner_val(sample_outer) = 42
 test get_equiv_from(Bool, Bool, bool_not_equiv, true) = false

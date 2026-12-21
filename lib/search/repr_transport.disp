@@ -35,8 +35,14 @@ bit_alg : (BoolAlgF(Bit01)).fst := (1, bit_flip, bit_meet)
 transported_bool_alg : (BoolAlgF(Bool)).fst :=
 	Transport.coe_inv(BoolAlgF, BoolAlgF.tr, Bool, Bit01, bool_bit_equiv, bit_alg)
 
-transported_bit_not : Bool -> Bool := transported_bool_alg.snd.fst
-transported_bit_and : Bool -> Bool -> Bool := transported_bool_alg.snd.snd
+transported_bit_not : Bool -> Bool := {
+	let (_, flip, _) := transported_bool_alg
+	flip
+}
+transported_bit_and : Bool -> Bool -> Bool := {
+	let (_, _, meet) := transported_bool_alg
+	meet
+}
 
 /// Verified `View`s bridging `Transport.coe_inv`-transported ops into the refinement graph
 view_transport_bit_not : View(Bool -> Bool) :=

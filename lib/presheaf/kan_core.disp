@@ -121,7 +121,12 @@ impl KanCore {
 			let q1 := q.edge
 			let c_left := eq_join(X.fst(0), X.snd(0, 1, i0, p1), a, X.snd(0, 1, i0, r1), p.ends.eq0, r.ends.eq0)
 			let c_right := eq_join(X.fst(0), X.snd(0, 1, i1, p1), b, X.snd(0, 1, i0, q1), p.ends.eq1, q.ends.eq0)
-			let filled := ops.hfill((p1, r1, q1, (c_left, c_right)))
+			let filled := ops.hfill(KanCore.OpenBox {
+				b := p1
+				l := r1
+				r := q1
+				corners := { left_eq := c_left, right_eq := c_right }
+			})
 			let lid := X.snd(1, 2, top, filled.fst)
 			(
 				lid,
@@ -137,11 +142,11 @@ impl KanCore {
 		i0 : Hom(0, 1), i1 : Hom(0, 1),
 		bot : Hom(1, 2), top : Hom(1, 2), left : Hom(1, 2), right : Hom(1, 2),
 		A : Type_0} ->
-		KanCore.Ops(Hom, i0, i1, bot, top, left, right, PSh.const(Nat, Hom, A)) :=> (
-		{a} => (a, qed, qed),
-		{_a, _b, p} => { let pe := p.snd; (p.fst, pe.snd, pe.fst) },
-		{box} => { let (b, _l, _r, (e1, e2)) := box; (b, ((qed, e1, e2), (e1, e2))) }
-	)
+		KanCore.Ops(Hom, i0, i1, bot, top, left, right, PSh.const(Nat, Hom, A)) :=> KanCore.Ops {
+		refl := {a} => KanCore.Path { edge := a, ends := { eq0 := qed, eq1 := qed } }
+		sym := {_a, _b, p} => { let pe := p.snd; KanCore.Path { edge := p.fst, ends := { eq0 := pe.snd, eq1 := pe.fst } } }
+		hfill := {box} => { let (b, _l, _r, (e1, e2)) := box; (b, ((qed, e1, e2), (e1, e2))) }
+	}
 
 	/// Build `KanCore.Ops` from a 2-box square filler `mk_sq` and its five face laws plus `refl`/`sym`
 	mk_ops : {Hom : Nat -> Nat -> Type_0,
@@ -160,12 +165,14 @@ impl KanCore {
 		({a : X.fst(0), b : X.fst(0)} ->
 			KanCore.Path(Hom, i0, i1, X, a, b) -> KanCore.Path(Hom, i0, i1, X, b, a)) ->
 		KanCore.Ops(Hom, i0, i1, bot, top, left, right, X) :=>
-		{fb, fl, fr, ft0, ft1, kr, ks} => (
-			kr, ks, {box} => {
+		{fb, fl, fr, ft0, ft1, kr, ks} => KanCore.Ops {
+			refl := kr
+			sym := ks
+			hfill := {box} => {
 				let (b, l, r, _corners) := box
 				(mk_sq(b, l, r), ((fb(b, l, r), fl(b, l, r), fr(b, l, r)), (ft0(b, l, r), ft1(b, l, r))))
 			}
-		)
+		}
 
 	/// Natural isomorphism `A ~= B` between two cubical presheaves over `Hom`
 	Equiv : {Hom : Nat -> Nat -> Type_0} -> PSh(Nat, Hom) -> PSh(Nat, Hom) -> Type_0 :=> {A, B} =>

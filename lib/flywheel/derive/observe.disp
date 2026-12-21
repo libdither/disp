@@ -19,7 +19,10 @@ raw let rec look := {path, e} =>
 
 raw let rec select := {path, e} =>
 	if (path.is_nil || e.fst != "Fork") { look(path, e) }
-	else { select(path.tail, if (path.head == '0') { e.snd.fst } else { e.snd.snd }) }
+	else {
+		let (_, a, b) := e
+		select(path.tail, if (path.head == '0') { a } else { b })
+	}
 
 // A use of any discarded part of state becomes an out-of-scope variable.
 // The independent arity and termination check must reject such a worker.
@@ -34,12 +37,13 @@ raw let rec project := {src, worker, path, adapt, e} =>
 		let lower := project(src, worker, path, adapt)
 		Term.choice(adapt(c), lower(a), lower(b))
 	} else if (Term.calls(src, e)) {
-		let args := e.snd.snd
+		let (_, _, args) := e
 		Term.call(worker, [adapt(args.head), adapt(select(path, args.tail.head))])
 	} else { adapt(select(path, e)) }
 
 raw let rec others := {src, e} => {
-	let here := if (e.fst == "Call" && e.snd.fst != src) { [e.snd.fst] } else { [] }
+	let (tag, fn, _) := e
+	let here := if (tag == "Call" && fn != src) { [fn] } else { [] }
 	if (Term.children(e).is_nil) { here }
 	else { here ++ concat(map(Term.children(e), others(src))) }
 }
@@ -56,7 +60,8 @@ raw let subject := {base} => {
 raw impl Observe {
 	key := {base} => {
 		let (path, e) := subject(base)
-		if (not(path.is_nil) && nat_le(raw_len(path), 3) && e.fst == "Call" && raw_len(e.snd.snd) == 2) {
+		let (tag, _, args) := e
+		if (not(path.is_nil) && nat_le(raw_len(path), 3) && tag == "Call" && raw_len(args) == 2) {
 			['.', ...path]
 		} else { [] }
 	}
@@ -72,8 +77,9 @@ raw impl Observe {
 		let deps := dedup(others(src, body))
 		let signatures := map(deps, {i} => (i, Term.arity(raw_nth(fns, i))))
 		let ok := Term.check(src, fn, signatures)
+		let (dec, _) := ok.fst
 		if (not(Observe.is_key(key)) || key != Observe.key(base) || src == entry ||
-			Term.arity(fn) != 2 || not(is_stem(ok)) || not(is_zero(ok.fst.fst)) ||
+			Term.arity(fn) != 2 || not(is_stem(ok)) || not(is_zero(dec)) ||
 			not(all(deps, independent(fns, entry)))) { t }
 		else {
 			let worker := raw_len(fns)
@@ -98,8 +104,10 @@ raw let rec proof := {src, e} =>
 	if (e.fst == "If") {
 		let (c, a, b) := e.snd
 		Term.choice(c, proof(src, a), proof(src, b))
-	} else if (Term.calls(src, e)) { Term.call("seq", [Term.call("ih", e.snd.snd), Term.empty]) }
-	else { Term.empty }
+	} else if (Term.calls(src, e)) {
+		let (_, _, args) := e
+		Term.call("seq", [Term.call("ih", args), Term.empty])
+	} else { Term.empty }
 
 raw let bind := {i, decl} => Reify.bind(i, as(decl.fst, decl.snd))
 
@@ -108,8 +116,9 @@ raw impl Observe {
 	/// the two actual functions and the quantified observation relation.
 	entries := {base, cand} => {
 		let (_, fns, _) := base
+		let (_, cand_fns, _) := cand
 		let (path, e) := subject(base)
-		let src := e.snd.fst
+		let (_, src, _) := e
 		let body := Term.body(raw_nth(fns, src))
 		let deps := map(dedup(others(src, body)), {i} => {
 			let fn := raw_nth(fns, i)
@@ -118,7 +127,7 @@ raw impl Observe {
 		let worker := raw_len(fns)
 		let env := map(deps, {d} => bind(d.fst, d.snd))
 		let old := Reify.function(env, src, 2, body)
-		let next := Reify.function([], worker, 2, Term.body(raw_nth(cand.snd.fst, worker)))
+		let next := Reify.function([], worker, 2, Term.body(raw_nth(cand_fns, worker)))
 		let refs := [bind(src, old), bind(worker, next), Reify.bind("seq", seq), ...env]
 		let before := look(path, Term.call(src, Term.vars(0, 2)))
 		let after := Term.call(worker, [Term.var(0), look(path, Term.var(1))])

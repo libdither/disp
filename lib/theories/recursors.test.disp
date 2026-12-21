@@ -44,8 +44,10 @@ test check_eff(H_ELIM, binary, add, eff_op(eff_op_val(ap), t)) = false
 
 // Pass the child witness as a variable, as it would appear under a Pi binder.
 let ih_env := Ops.tree_ih(empty_env, v_conc(Tree), v_conc({_} => Nat), v_conc(right_depth), v_sym(0))
-let ih_sig := ih_env.facts.fst.snd
-let ih_ctx := Ctx.new(Ty.assume(ih_env, ih_sig.snd.fst, 1), 2)
+let ih_fact := ih_env.facts.fst
+let ih_sig := ih_fact.snd
+let ih_sig_rest := ih_sig.snd
+let ih_ctx := Ctx.new(Ty.assume(ih_env, ih_sig_rest.fst, 1), 2)
 let ih_goal := goal_result(v_conc(Nat), ih_sig.fst, v_sym(1))
 let ih_proof := auto_cert_goal(ROW_ELIM, 4, 512, ih_ctx, ih_goal)
 test is_stem(ih_proof) = true

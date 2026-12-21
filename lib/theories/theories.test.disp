@@ -63,7 +63,7 @@ let observe := Fn(Tree, Pair(Bool, Bool))
 let same := Sigma(observe, {f} => Sigma(Tree, {x} => Sigma(Tree, {y} => Eq(f(x).fst, f(y).fst))))
 test b_check_module(5, 2048, [
 	("observe", Fn(same, observe), {r} => r.fst),
-	("after", Fn(same, Tree), {r} => r.snd.snd.fst)
+	("after", Fn(same, Tree), {r} => { let r1 := r.snd; let r2 := r1.snd; r2.fst })
 ]) = true
 
 // Checking the first field establishes the signature used by the next field and its type.
@@ -239,7 +239,8 @@ test surface_core.PiModSig(specs, good_mod) = module_pi(project)
 let module_env := Ty.assume_closed(empty_env, module_pi, project)
 let signature := (v_conc(index), v_conc(result))
 test env_has_pair(module_env.facts, ENV_PI, v_conc(project), signature) = true
-test module_env.facts.snd.snd = []
+let module_facts_tl := module_env.facts.snd
+test module_facts_tl.snd = []
 test result("flip") = Fn(Bool, Bool)
 test result("missing") = Empty
 test project("n") = 3
@@ -339,7 +340,10 @@ test surface_core.eval_type_concrete(6, fs, [not, {_} => 5]) = false
 let indexed := surface_core.List(Pair(Nat, Tree))
 let rec bump_index := {xs} =>
 	if (is_leaf(xs)) { t }
-	else { ((succ(xs.fst.fst), xs.fst.snd), bump_index(xs.snd)) }
+	else {
+		let hd := xs.fst
+		((succ(hd.fst), hd.snd), bump_index(xs.snd))
+	}
 test b_check(5, 2048, Fn(indexed, indexed), bump_index) = true
 
 // A list of tagged sums must expose the payload after the tag test.
@@ -353,8 +357,11 @@ test b_check(5, 2048, Fn(surface_core.List(Tree), optional(Tree)), last_item) = 
 
 let rec first_value := {xs} =>
 	if (is_leaf(xs)) { 0 }
-	else if (xs.fst.fst == "Some") { xs.fst.snd }
-	else { first_value(xs.snd) }
+	else {
+		let hd := xs.fst
+		if (hd.fst == "Some") { hd.snd }
+		else { first_value(xs.snd) }
+	}
 let optional_nats := surface_core.List(optional(Nat))
 test b_check(5, 4096, Fn(optional_nats, Nat), first_value) = true
 test b_check(5, 4096, Fn(optional_nats, Bool), first_value) = false
@@ -365,15 +372,24 @@ test b_check(6, 4096, surface_core.List(Pair(Nat, map_nat)), [(1, succ)]) = true
 let left_unit := {A, z, op} => Pi(A, {x} => Eq(op(z, x), x))
 let unit_laws := Sigma(Type_0, {A} => Sigma(A, {z} => Sigma(Fn(A, Fn(A, A)), {op} =>
 	Pair(left_unit(A, z, op), Pi(A, {x} => Eq(op(x, z), x))))))
-let get_law := Pi(unit_laws, {m} => left_unit(m.fst, m.snd.fst, m.snd.snd.fst))
-test b_check(5, 2048, get_law, {m} => m.snd.snd.snd.fst) = true
+let get_law := Pi(unit_laws, {m} => {
+	let m1 := m.snd
+	let m2 := m1.snd
+	left_unit(m.fst, m1.fst, m2.fst)
+})
+test b_check(5, 2048, get_law, {m} => {
+	let m1 := m.snd
+	let m2 := m1.snd
+	let m3 := m2.snd
+	m3.fst
+}) = true
 
 let rec list_size := {xs} => if (is_leaf(xs)) { t } else { succ(list_size(xs.snd)) }
 let items := surface_core.List(Tree)
 let sized := Sigma(Nat, {n} => Sigma(items, {xs} => Pair(Eq(list_size(xs), n), Bool)))
 test b_check_module(5, 2048, [
 	("size", Fn(items, Nat), list_size),
-	("tag", Fn(sized, Bool), {m} => m.snd.snd.snd)
+	("tag", Fn(sized, Bool), {m} => { let m1 := m.snd; let m2 := m1.snd; m2.snd })
 ]) = true
 
 let tiny := surface_core.ADT({self} => [(0, [Nat]), (1, [self])])
@@ -392,7 +408,13 @@ let ask_handler := w_rec({shape, _children, ih} => if (shape.fst) { ih(3) } else
 test b_check_row(ROW_ELIM, 5, 2048, Fn(ask, Nat), ask_handler) = true
 
 let binary := surface_core.ADT({self} => [(0, []), (1, [Nat, self, self])])
-let rec right_depth := {tr} => if (tr.fst == 0) { 0 } else { succ(right_depth(tr.snd.snd.snd)) }
+let rec right_depth := {tr} =>
+	if (tr.fst == 0) { 0 }
+	else {
+		let p1 := tr.snd
+		let p2 := p1.snd
+		succ(right_depth(p2.snd))
+	}
 test b_check(5, 2048, Fn(binary, Nat), right_depth) = true
 
 // An inner list induction can use the outer hypothesis for strict descendants.

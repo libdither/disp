@@ -218,10 +218,10 @@ raw rec power_synth_goal := {tier, depth, fl, ctx, goal} =>
 			}
 			// 8. Tier 5: Classical `SetUniv(k)`
 			else if (nat_le(5, tier) && ext_rank(ext_decode(ctx, tv)) == t(ExtType.SetUniv.fst)) {
-				let lvl := ext_ty_dat(ctx, ExtType.SetUniv.fst, tv).fst.fst
+				let lvl := stem_child(ext_ty_dat(ctx, ExtType.SetUniv.fst, tv)).fst
 				if (is_lower_univ(ctx, Tier.Classical.fst, vv)) { t(ext_pf0(Tier.Classical.fst, Rule.LowerUniv.fst, fl)) }
 				else if (ext_rank(ext_decode(ctx, vv)) == t(ExtType.SetUniv.fst)) {
-					let j := ext_ty_dat(ctx, ExtType.SetUniv.fst, vv).fst.fst
+					let j := stem_child(ext_ty_dat(ctx, ExtType.SetUniv.fst, vv)).fst
 					if (nat_lt(j, lvl)) { t(ext_pf0(Tier.Classical.fst, Rule.SetCumul.fst, fl)) } else { t }
 				}
 				else { synth_ext_univ_closure(go, depth, fl, ctx, tv, vv, Tier.Classical.fst) }

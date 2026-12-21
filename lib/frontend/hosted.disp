@@ -46,7 +46,10 @@ raw let rec header := {source, lines} => {
 }
 
 raw let rec unspan := {e} =>
-	if (e.fst == "Span") { unspan(e.snd.snd) } else { e }
+	if (e.fst == "Span") {
+		let (_, inner) := e.snd
+		unspan(inner)
+	} else { e }
 
 raw let rec lower := {item} => {
 	let (tag, pay) := item
@@ -58,8 +61,10 @@ raw let rec lower := {item} => {
 		t((tag, (nm, ty, if (expr.fst == "Use") { expr } else { val })))
 	} else if (tag == "Decl") {
 		let (head, nm, ty, opt) := pay
-		if (head.fst == "App" && head.snd.fst == ("Var", "guard") && is_stem(opt)) {
-			t(("GuardDef", (head.snd.snd, nm, ty, opt.fst)))
+		if (head.fst == "App" && is_stem(opt)) {
+			let (fn, arg) := head.snd
+			if (fn == ("Var", "guard")) { t(("GuardDef", (arg, nm, ty, opt.fst))) }
+			else { t }
 		} else { t }
 	} else if (tag == "Test" || tag == "Given") { t(item) }
 	else { t }

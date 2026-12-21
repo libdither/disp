@@ -12,8 +12,10 @@ raw let rec projection := {e} =>
 // total, including on leaves. Never substitute a computation or a call.
 raw let rec allowed := {e} => {
 	let (tag, p) := e
-	if (tag == "Let") { projection(p.snd.fst) && allowed(p.snd.snd) }
-	else {
+	if (tag == "Let") {
+		let (_, rhs, body) := p
+		projection(rhs) && allowed(body)
+	} else {
 		let children := Term.children(e)
 		if (children.is_nil) { raw_mem(["Leaf", "Const", "Var", "Call"], tag) }
 		else { all(children, allowed) }
@@ -32,9 +34,9 @@ raw let rec replace := {env, e} => {
 }
 
 raw let fields := {fn} => {
-	let body := Term.body(fn)
-	if (is_zero(fn.snd.fst.snd) || not(allowed(body))) { fn }
-	else { Term.fn(Term.arity(fn), replace([], body)) }
+	let (_, meta, body) := fn
+	if (is_zero(meta.snd) || not(allowed(body))) { fn }
+	else { Term.fn(meta.fst, replace([], body)) }
 }
 
 // Keep every dynamic argument exactly once, in evaluation order.

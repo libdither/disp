@@ -21,7 +21,10 @@ raw let rec parse := {s, current, alts} =>
 	else { parse(s.tail, [[s.head], ...current], alts) }
 
 Pattern := {p} => is_fork(p) && is_fork(p.fst) && is_fork(p.snd)
-Substitution := {e} => is_fork(e) && Bool(e.fst) && is_fork(e.snd) && is_fork(e.snd.snd)
+Substitution := {e} =>
+	if let Fork(flag, rest) = e {
+		Bool(flag) && is_fork(rest) && is_fork(rest.snd)
+	} else { false }
 raw patterns := {xs} => map(xs, {text} => (text, parse(text, [], [])))
 raw substitute := {pattern, into} => (true, into, parse(pattern, [], []))
 raw replace_between := {left, right, min, into} => (false, into, left, right, min)

@@ -161,7 +161,11 @@ impl Cube {
 	/// **Axiom-Free Function Extensionality (`funext`)**: pointwise cubical paths yield a path of functions!
 	funext : {A : Type_0, B : Cube.PSh, f : A -> B.fst(0), g : A -> B.fst(0)} ->
 		({a : A} -> Cube.Path(B, f(a), g(a))) -> Cube.PathFun(A, B, f, g) :=>
-		{pw} => ({a} => (pw(a)).fst, {a} => (pw(a)).snd.fst, {a} => (pw(a)).snd.snd)
+		{pw} => (
+			{a} => (pw(a)).fst,
+			{a} => { let p := (pw(a)).snd; p.fst },
+			{a} => { let p := (pw(a)).snd; p.snd }
+		)
 
 	/// 2-Path (Square) in `X` with 4 boundary 1-cubes `(bot, top, left, right)`
 	Square : {X : Cube.PSh} -> X.fst(1) -> X.fst(1) -> X.fst(1) -> X.fst(1) -> Type_0 :=>

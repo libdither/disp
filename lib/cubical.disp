@@ -81,4 +81,9 @@ unglue : {A : Type_0, B : Type_0, g : Glue(A, B)} -> B :=>
 
 glue_roundtrip : {A : Type_0, B : Type_0, g : Glue(A, B)} ->
 	Eq(coe_inv(A, B, g.fst, unglue(A, B, g)), g.snd) :=
-	{_A, _B, g} => seq(g.fst.snd.snd.fst(g.snd), t)
+	{_A, _B, g} => {
+		let e := g.fst
+		let e1 := e.snd
+		let e2 := e1.snd
+		seq(e2.fst(g.snd), t)
+	}

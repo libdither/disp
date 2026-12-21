@@ -116,19 +116,30 @@ impl Transport {
 	/// Generic computational transport backward along any `IsTransport(F)` and `Equiv(A, B)`
 	coe_inv : {F : Type_0 -> RelType} -> IsTransport(F) ->
 		{A : Type_0, B : Type_0} -> Equiv(A, B) -> (F(B)).fst -> (F(A)).fst :=
-		{_F, pfF, A, B, e, y} => (pfF(A, B, e)).snd.fst(y)
+		{_F, pfF, A, B, e, y} => {
+			let p1 := (pfF(A, B, e)).snd
+			p1.fst(y)
+		}
 
 	/// Generic observational left-inverse law: `coe_inv(coe(x)) ~ x` in `F(A)`
 	linv : {F : Type_0 -> RelType} -> {pfF : IsTransport(F)} ->
 		{A : Type_0, B : Type_0, e : Equiv(A, B), x : (F(A)).fst} ->
 		(F(A)).snd(Transport.coe_inv(F, pfF, A, B, e, Transport.coe(F, pfF, A, B, e, x)), x) :=
-		{_F, pfF, A, B, e, x} => (pfF(A, B, e)).snd.snd.fst(x)
+		{_F, pfF, A, B, e, x} => {
+			let p1 := (pfF(A, B, e)).snd
+			let p2 := p1.snd
+			p2.fst(x)
+		}
 
 	/// Generic observational right-inverse law: `coe(coe_inv(y)) ~ y` in `F(B)`
 	rinv : {F : Type_0 -> RelType} -> {pfF : IsTransport(F)} ->
 		{A : Type_0, B : Type_0, e : Equiv(A, B), y : (F(B)).fst} ->
 		(F(B)).snd(Transport.coe(F, pfF, A, B, e, Transport.coe_inv(F, pfF, A, B, e, y)), y) :=
-		{_F, pfF, A, B, e, y} => (pfF(A, B, e)).snd.snd.snd(y)
+		{_F, pfF, A, B, e, y} => {
+			let p1 := (pfF(A, B, e)).snd
+			let p2 := p1.snd
+			p2.snd(y)
+		}
 }
 
 // ---- Reusable Open Structure Families (`UnaryF`, `BinaryF`, `MonoidRecF`, `BoolAlgF`) ----

@@ -232,8 +232,12 @@ raw let ms_fail := {msg} => {
 /// in checked mode, using the same extraction and certificate below.
 raw let load_target_module := {path, name} => {
 	r <- ms_compile_file_io(path, true, [], [])
-	if (r.fst != "Ok" || is_stem(raw_assoc_lookup(art_exports(r.snd.fst), name))) { IO.pure(r) }
-	else { ms_compile_file_io(path, false, [], []) }
+	if (r.fst != "Ok") { IO.pure(r) }
+	else {
+		let (art, _) := r.snd
+		if (is_stem(raw_assoc_lookup(art_exports(art), name))) { IO.pure(r) }
+		else { ms_compile_file_io(path, false, [], []) }
+	}
 }
 
 /// Runtime targets need an exported handle and checked extraction. Snippet

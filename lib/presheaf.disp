@@ -94,7 +94,10 @@ PSh : {Obj : Type_0} -> (Obj -> Obj -> Type_0) -> Type_1 :=> {Hom} =>
 
 impl PSh {
 	/// Presheaf type over a bundled `Cat`
-	Of : Cat -> Type_1 := {C} => PSh(C.fst, C.snd.fst)
+	Of : Cat -> Type_1 := {C} => {
+		let c1 := C.snd
+		PSh(C.fst, c1.fst)
+	}
 
 	/// Presheaf functoriality laws (restriction preserves `id` and reverses `comp`)
 	IsLawful : {Obj : Type_0, Hom : Obj -> Obj -> Type_0} ->

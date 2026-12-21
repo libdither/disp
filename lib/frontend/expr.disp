@@ -449,6 +449,39 @@ raw let rec resolve_named_args := {pnames, supplied, defaults} =>
 raw let rec wrap_expr_apps := {f_e, args} =>
 	if (args.is_nil) { f_e } else { wrap_expr_apps(("App",f_e, args.head), args.tail) }
 
+raw let rec fold_pair_exprs := {es} =>
+	if (es.is_nil) { ("Var", "unit") }
+	else if (es.tail.is_nil) { es.head }
+	else { ("App", ("App", ("Sugar", "pair"), es.head), fold_pair_exprs(es.tail)) }
+
+raw mutual {
+	let resolve_rec_ctor_fields := {rmeta, rfs, supplied} =>
+		if (rfs.is_nil) { ("Ok", []) }
+		else {
+			let (fnm, slot) := rfs.head
+			let hit := assoc_find(supplied, fnm)
+			if (hit.fst != "Some") { ("Err", raw_append("missing record field ", fnm)) }
+			else {
+				let val_e := ty_strip(hit.snd)
+				let sub_fs := if (val_e.fst == "Record") {
+					fld_rec_fields_of_type(rmeta, unwrap_rt_opt_ty(slot))
+				} else { t }
+				let v_res :=
+					if (is_stem(sub_fs)) { lower_rec_ctor_expr(rmeta, sub_fs.fst, val_e.snd) }
+					else { ("Ok", hit.snd) }
+				let v_lowered := v_res?
+				let rest := resolve_rec_ctor_fields(rmeta, rfs.tail, supplied)?
+				("Ok", cons(v_lowered, rest))
+			}
+		}
+
+	let lower_rec_ctor_expr := {rmeta, rfs, supplied} => {
+		let _ok := check_named_args(extract_field_names(rfs), supplied)?
+		let ordered := resolve_rec_ctor_fields(rmeta, rfs, supplied)?
+		("Ok", fold_pair_exprs(ordered))
+	}
+}
+
 /// Unwrap nested `CApp` spine in `PreCir` to its head `CLit`, if any.
 raw let rec cir_head_lit := {c} => {
 	let (ctag, cpay) := c
@@ -1030,6 +1063,15 @@ raw mutual {
 						} else { ("None", t) }
 					} else { ("None", t) }
 				} else { ("None", t) }
+			let rec_ctor_hit :=
+				if (named_hit.fst == "None" && not(env_raw_mode(env)) && rec_arg.fst == "Record") {
+					let fn_nm := expr_dotted_name(fn)
+					if (fn_nm.fst == "Some") {
+						let rf := assoc_find(env_rec_meta(env), ("__rec_fields__", fn_nm.snd))
+						if (rf.fst == "Some") { lower_rec_ctor_expr(env_rec_meta(env), rf.snd, rec_arg.snd) }
+						else { ("None", t) }
+					} else { ("None", t) }
+				} else { ("None", t) }
 			if (rec_sugar.fst == "Some") {
 				elab_one(env, bound, lower_rec_type_expr(rec_arg.snd), cons(dep_read_sugar("Record", rec_sugar.snd), deps))
 			} else if (cut_call(fn, env_bindings(env)) && not(raw_mem(bound, "as"))) {
@@ -1038,18 +1080,13 @@ raw mutual {
 			} else if (named_hit.fst == "Err") { named_hit }
 			else if (named_hit.fst == "Ok") {
 				elab_one(env, bound, wrap_expr_apps(f_e, named_hit.snd), deps)
+			} else if (rec_ctor_hit.fst == "Err") { rec_ctor_hit }
+			else if (rec_ctor_hit.fst == "Ok") {
+				elab_one(env, bound, rec_ctor_hit.snd, deps)
 			} else {
-				let rf := elab_one(env, bound, f_e, deps)
-				if (rf.fst != "Ok") { rf }
-				else {
-					let (fc, d1) := rf.snd
-					let rx := elab_one(env, bound, x_e, d1)
-					if (rx.fst != "Ok") { rx }
-					else {
-						let (xc, d2) := rx.snd
-						("Ok",cir_app(fc, xc), d2)
-					}
-				}
+				let (fc, d1) := elab_one(env, bound, f_e, deps)?
+				let (xc, d2) := elab_one(env, bound, x_e, d1)?
+				("Ok", cir_app(fc, xc), d2)
 			}
 		}
 		else if (tag == "TryBind") {
@@ -1118,17 +1155,10 @@ raw mutual {
 			let local_env := if (tag == "Lam") { scoped } else { env_with_type(scoped, nm, rest.fst) }
 			// A ScopedLam carries a type already elaborated at its source.
 			let param := if (tag == "TypedLam" && not(env_raw_mode(env))) { elab_one(env, bound, rest.fst, deps) }
-				else { ("Ok",t, deps) }
-			let rb := if (param.fst != "Ok") { param }
-				else {
-					let (_pc, pd) := param.snd
-					elab_one(local_env, cons(nm, bound), b_e, pd)
-				}
-			if (rb.fst != "Ok") { rb }
-			else {
-				let (bc, d1) := rb.snd
-				("Ok",cir_lam(nm, bc), d1)
-			}
+				else { ("Ok", t, deps) }
+			let (_pc, pd) := param?
+			let (bc, d1) := elab_one(local_env, cons(nm, bound), b_e, pd)?
+			("Ok", cir_lam(nm, bc), d1)
 		}
 		else if (tag == "Pipe") {
 			let (x_e, f_e) := pay
@@ -1158,53 +1188,28 @@ raw mutual {
 			elab_one(env, bound, ("Let", "__pair_tmp", v_e, inner), deps)
 		}
 		else if (tag == "List") {
-			let rs := elab_list(env, bound, pay, deps)
-			if (rs.fst != "Ok") { rs }
-			else {
-				let (cs, d1) := rs.snd
-				("Ok",cir_list_from(cs), d1)
-			}
+			let (cs, d1) := elab_list(env, bound, pay, deps)?
+			("Ok", cir_list_from(cs), d1)
 		}
 		else if (tag == "ListSpread") {
 			let (elems, tail_e) := pay
-			let rs := elab_list(env, bound, elems, deps)
-			if (rs.fst != "Ok") { rs }
-			else {
-				let (cs, d1) := rs.snd
-				let rt := elab_one(env, bound, tail_e, d1)
-				if (rt.fst != "Ok") { rt }
-				else {
-					let (tc, d2) := rt.snd
-					("Ok",cir_list_with_tail(cs, tc), d2)
-				}
-			}
+			let (cs, d1) := elab_list(env, bound, elems, deps)?
+			let (tc, d2) := elab_one(env, bound, tail_e, d1)?
+			("Ok", cir_list_with_tail(cs, tc), d2)
 		}
 		else if (tag == "If") {
-			let (c_e, te) := pay
-			let (t_e, e_e) := te
+			let (c_e, t_e, e_e) := pay
 			let cond_hit := elab_sugar_lookup(env, "cond")
 			if (cond_hit.fst != "Some") { ("Err", "if requires cond in scope") }
 			else {
-				let rc := elab_one(env, bound, c_e, cons(dep_read_sugar("cond", cond_hit.snd), deps))
-				if (rc.fst != "Ok") { rc }
-				else {
-					let (cc, d1) := rc.snd
-					let rt := elab_one(env, bound, t_e, d1)
-					if (rt.fst != "Ok") { rt }
-					else {
-						let (tc, d2) := rt.snd
-						let re := elab_one(env, bound, e_e, d2)
-						if (re.fst != "Ok") { re }
-						else {
-							let (ec, d3) := re.snd
-							let fvs := cir_collect_free_vars(cir_app(tc, ec), [])
-							let th_fn := cir_lams_list(fvs, tc)
-							let el_fn := cir_lams_list(fvs, ec)
-							let sel := cir_app(cir_app(cir_app(cir_lit(cond_hit.snd), cc), th_fn), el_fn)
-							("Ok",cir_apps_vars(sel, fvs), d3)
-						}
-					}
-				}
+				let (cc, d1) := elab_one(env, bound, c_e, cons(dep_read_sugar("cond", cond_hit.snd), deps))?
+				let (tc, d2) := elab_one(env, bound, t_e, d1)?
+				let (ec, d3) := elab_one(env, bound, e_e, d2)?
+				let fvs := cir_collect_free_vars(cir_app(tc, ec), [])
+				let th_fn := cir_lams_list(fvs, tc)
+				let el_fn := cir_lams_list(fvs, ec)
+				let sel := cir_app(cir_app(cir_app(cir_lit(cond_hit.snd), cc), th_fn), el_fn)
+				("Ok", cir_apps_vars(sel, fvs), d3)
 			}
 		}
 		else if (tag == "BinOp") {
@@ -1257,30 +1262,22 @@ raw mutual {
 					} else { ("None", t) }
 				}
 				if (mh.fst == "Some") {
-					let ra := elab_one(env, bound, a_e, deps)
-					if (ra.fst != "Ok") { ra }
-					else {
-						let (ac, d1) := ra.snd
-						let rb := elab_one(env, bound, b_e, d1)
-						if (rb.fst != "Ok") { rb }
+					let (ac, d1) := elab_one(env, bound, a_e, deps)?
+					let (bc, d2) := elab_one(env, bound, b_e, d1)?
+					let a_sc := is_schema_side(env, mh.snd, ac, a_e)
+					let b_sc := is_schema_side(env, mh.snd, bc, b_e)
+					if (a_sc && b_sc) {
+						("Ok", cir_app(cir_app(cir_lit(mh.snd), ac), bc), d2)
+					} else if (a_sc || b_sc) {
+						("Err", "cannot combine an enum/effect schema with a non-schema using '+'")
+					} else if (do_val_add.fst == "Some") {
+						elab_one(env, bound, do_val_add.snd, deps)
+					} else {
+						let eh := elab_sugar_lookup(env, "Either")
+						if (eh.fst != "Some") { ("Err", "sugar target not in scope: Either") }
 						else {
-							let (bc, d2) := rb.snd
-							let a_sc := is_schema_side(env, mh.snd, ac, a_e)
-							let b_sc := is_schema_side(env, mh.snd, bc, b_e)
-							if (a_sc && b_sc) {
-								("Ok",cir_app(cir_app(cir_lit(mh.snd), ac), bc), d2)
-							} else if (a_sc || b_sc) {
-								("Err", "cannot combine an enum/effect schema with a non-schema using '+'")
-							} else if (do_val_add.fst == "Some") {
-								elab_one(env, bound, do_val_add.snd, deps)
-							} else {
-								let eh := elab_sugar_lookup(env, "Either")
-								if (eh.fst != "Some") { ("Err", "sugar target not in scope: Either") }
-								else {
-									let d3 := cons(dep_read_sugar("Either", eh.snd), d2)
-									("Ok",cir_app(cir_app(cir_lit(eh.snd), ac), bc), d3)
-								}
-							}
+							let d3 := cons(dep_read_sugar("Either", eh.snd), d2)
+							("Ok", cir_app(cir_app(cir_lit(eh.snd), ac), bc), d3)
 						}
 					}
 				} else if (do_val_add.fst == "Some") {

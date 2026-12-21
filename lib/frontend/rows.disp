@@ -58,11 +58,18 @@ raw let rec row_weight_go := {row, acc} =>
 /// Weight a capability row so stronger capabilities sort before weaker ones.
 raw row_weight := {row} => row_weight_go(row, 0)
 
+raw let is_cert_shape := {c} =>
+	if let Fork(_, r1) = c {
+		if let Fork(_, r2) = r1 {
+			if let Fork(_, r3) = r2 { is_fork(r3) } else { false }
+		} else { false }
+	} else { false }
+
 raw let rec has_cert_claim := {xs, c} =>
-	is_fork(xs) && (
-		(is_fork(xs.fst) && is_fork(xs.fst.snd) && is_fork(xs.fst.snd.snd) && is_fork(xs.fst.snd.snd.snd) &&
-		 Cert.ty(xs.fst) == Cert.ty(c) && Cert.val(xs.fst) == Cert.val(c)) ||
-		has_cert_claim(xs.snd, c))
+	if let Fork(x, rest) = xs {
+		(is_cert_shape(x) && Cert.ty(x) == Cert.ty(c) && Cert.val(x) == Cert.val(c)) ||
+			has_cert_claim(rest, c)
+	} else { false }
 
 raw let rec collect_old_deps := {todo, seen} =>
 	if let Fork(c, rest) = todo {
@@ -75,8 +82,7 @@ raw let rec collect_old_deps := {todo, seen} =>
 
 raw let rec matching_old_certs := {edges, old_val} =>
 	if let Fork(c, rest) = edges {
-		if (is_fork(c) && is_fork(c.snd) && is_fork(c.snd.snd) && is_fork(c.snd.snd.snd) &&
-			Cert.val(c) == old_val) {
+		if (is_cert_shape(c) && Cert.val(c) == old_val) {
 			cons(c, matching_old_certs(rest, old_val))
 		} else { matching_old_certs(rest, old_val) }
 	} else { [] }
