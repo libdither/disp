@@ -15,10 +15,10 @@ BoundedFn : Type_0 -> Type_0 -> Nat -> Type_0 :=
 	{A, B, budget} => A -> Sigma(B, {_b} => Refine(Nat, {cost} => nat_le_c(cost, budget)))
 
 bounded_const : {A : Type_0, B : Type_0, budget : Nat} -> B -> BoundedFn(A, B, budget) :=
-	{_A, _B, _budget, b, _a} => pair(b, 0)
+	{_A, _B, _budget, b, _a} => (b, 0)
 
 bounded_step : {A : Type_0, B : Type_0, budget : Nat} -> (A -> B) -> BoundedFn(A, B, succ(budget)) :=
-	{_A, _B, _budget, f, a} => pair(f(a), 1)
+	{_A, _B, _budget, f, a} => (f(a), 1)
 
 bounded_run : {A : Type_0, B : Type_0, budget : Nat} -> BoundedFn(A, B, budget) -> A -> B :=
 	{_A, _B, _budget, f, a} => f(a).fst
@@ -26,10 +26,10 @@ bounded_run : {A : Type_0, B : Type_0, budget : Nat} -> BoundedFn(A, B, budget) 
 // ---- 2. Stateful Effect Protocol (`EffectFn` with pre/post invariants) ----
 
 EffectFn : {S : Type_0, A : Type_0, B : Type_0, pre : S -> Type_0, post : S -> Type_0} -> Type_0 :=>
-	{s : S} -> pre(s) -> A -> Sigma(B, {_b} => Sigma(S, {s2} => post(s2)))
+	{s : S} -> pre(s) -> A -> Record { val : B, state : S, post_ok : post(state) }
 
 effect_id : {S : Type_0, A : Type_0, inv : S -> Type_0} -> EffectFn(S, A, A, inv, inv) :=
-	{_S, _A, _inv, s, p, a} => pair(a, pair(s, p))
+	{_S, _A, _inv, s, p, a} => (a, s, p)
 
 effect_comp : {S : Type_0, A : Type_0, B : Type_0, C : Type_0,
 	pre : S -> Type_0, mid : S -> Type_0, post : S -> Type_0} ->
@@ -67,4 +67,4 @@ nat_dist : Nat -> Nat -> Nat := {x, y} => if (Nat.eq(x, y)) { 0 } else { 1 }
 
 sensitive_const_bool : {A : Type_0, dA : A -> A -> Nat} -> Bool ->
 	SensitiveFn(A, Bool, dA, bool_dist, 0) :=
-	{_A, _dA, b} => pair({_a} => b, {_x, _y} => if (b) { t } else { t })
+	{_A, _dA, b} => ({_a} => b, {_x, _y} => if (b) { t } else { t })

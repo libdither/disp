@@ -53,7 +53,7 @@ raw impl Certificate {
 		let proofs := if (strategy == "full") { auto_cert_module_row(ROW_FULL, 5, 4096, entries) }
 			else if (strategy == "direct" || strategy == "local") { project(strategy == "direct", [], entries) }
 			else { t }
-		if (is_stem(proofs)) { t(pair(entries, proofs.fst)) } else { t }
+		if (is_stem(proofs)) { t((entries, proofs.fst)) } else { t }
 	}
 
 	check := fw_kernel_check

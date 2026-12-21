@@ -35,7 +35,7 @@ raw let eval_def_with_cir := {fs, opt_ty_e, e} => {
 		let (cir, deps) := r.snd
 		let lowered := cir_core_to_tree_checked(cir)
 		if (lowered.fst != "Ok") { lowered }
-		else { pair("Ok", pair(lowered.snd, pair(cir, deps))) }
+		else { ("Ok", lowered.snd, cir, deps) }
 	}
 }
 
@@ -47,7 +47,7 @@ raw let rec bundle_entries_to_kvs := {es} =>
 	if (es.is_nil) { [] }
 	else {
 		let (nm, rest) := es.head
-		cons(pair(nm, rest.fst), bundle_entries_to_kvs(es.tail))
+		cons((nm, rest.fst), bundle_entries_to_kvs(es.tail))
 	}
 
 raw let rec meta_find_tagval := {ms} =>
@@ -80,13 +80,13 @@ raw let rec bundle_entries_to_tagvals := {es} =>
 		let mf_opt := meta_find_method_field(meta)
 		let tail_meta := bundle_entries_to_tagvals(es.tail)
 		let with_m :=
-			if (is_stem(mf_opt)) { cons(pair(pair("__method__", mf_opt.fst), val), tail_meta) }
+			if (is_stem(mf_opt)) { cons((("__method__", mf_opt.fst), val), tail_meta) }
 			else { tail_meta }
 		let vt_opt := meta_find_variant_tag(meta)
 		if (is_stem(tv_opt) || is_stem(vt_opt)) {
 			let tv := if (is_stem(tv_opt)) { tv_opt.fst } else { vt_opt.fst }
-			let with_full := cons(pair(pair("__tagval__", nm), tv), with_m)
-			if (is_stem(vt_opt)) { cons(pair(pair("__tagval__", vt_opt.fst), tv), with_full) }
+			let with_full := cons((("__tagval__", nm), tv), with_m)
+			if (is_stem(vt_opt)) { cons((("__tagval__", vt_opt.fst), tv), with_full) }
 			else { with_full }
 		} else { with_m }
 	}
@@ -109,7 +109,7 @@ raw let rec extract_rectype_defaults_fields := {fs, fields, acc} =>
 		if (is_fork(slot) && slot.fst == "OptTyDef") {
 			let rv := eval_expr_in(fs, slot.snd.snd)
 			if (rv.fst == "Ok") {
-				pair(cons(pair(name, rv.snd.fst), rest.fst), st_append(rv.snd.snd, rest.snd))
+				(cons((name, rv.snd.fst), rest.fst), st_append(rv.snd.snd, rest.snd))
 			} else { rest }
 		} else { rest }
 	}
@@ -131,7 +131,7 @@ raw let rec bundle_entries_to_params := {es, dflts} =>
 		let meta := rest.snd.snd
 		let ps_opt := meta_find_params(meta)
 		let tail_p := bundle_entries_to_params(es.tail, dflts)
-		if (is_stem(ps_opt)) { cons(pair(pair("__params__", nm), pair(ps_opt.fst, dflts)), tail_p) }
+		if (is_stem(ps_opt)) { cons((("__params__", nm), ps_opt.fst, dflts), tail_p) }
 		else { tail_p }
 	}
 
@@ -142,10 +142,10 @@ raw let rec meta_find_tagged := {ms, tag} =>
 
 /// A variant constructor's type `F1 -> ... -> Enum` from its field descriptors (unknown fields stay `Leaf`).
 raw let rec variant_ctor_type := {enum_nm, fdescs} =>
-	if (fdescs.is_nil) { pair("Var", enum_nm) }
+	if (fdescs.is_nil) { ("Var", enum_nm) }
 	else {
 		let ft := ty_of_desc(fdescs.head)
-		pair("Arrow", pair(if (is_stem(ft)) { ft.fst } else { pair("Leaf", t) }, variant_ctor_type(enum_nm, fdescs.tail)))
+		("Arrow", if (is_stem(ft)) { ft.fst } else { ("Leaf", t) }, variant_ctor_type(enum_nm, fdescs.tail))
 	}
 
 /// Declared type of a bundle entry: its `TypeExpr` descriptor, else `recv -> ret` from its `Method` meta, else its `Variant` constructor type.
@@ -159,7 +159,7 @@ raw let bundle_entry_type := {meta} => {
 			let rr := m.fst.snd.snd
 			let recv := ty_of_desc(rr.fst)
 			let ret := ty_of_desc(rr.snd)
-			if (is_stem(recv) && is_stem(ret)) { t(pair("Arrow", pair(recv.fst, ret.fst))) } else { t }
+			if (is_stem(recv) && is_stem(ret)) { t(("Arrow", recv.fst, ret.fst)) } else { t }
 		} else {
 			let v := meta_find_tagged(meta, "Variant")
 			if (is_stem(v)) { t(variant_ctor_type(v.fst.fst, v.fst.snd.snd)) } else { t }
@@ -174,7 +174,7 @@ raw let rec bundle_entries_to_types := {es} =>
 		let (nm, rest) := es.head
 		let ty := bundle_entry_type(rest.snd.snd)
 		let tail_tys := bundle_entries_to_types(es.tail)
-		if (is_stem(ty)) { cons(pair(pair(nm, rest.fst), ty.fst), tail_tys) } else { tail_tys }
+		if (is_stem(ty)) { cons(((nm, rest.fst), ty.fst), tail_tys) } else { tail_tys }
 	}
 
 /// Owner entries for a bundle: its qualified names, plus `Method` metas naming an owner and field.
@@ -183,8 +183,8 @@ raw let rec bundle_entries_to_owners := {es, acc} =>
 	else {
 		let (nm, rest) := es.head
 		let m := meta_find_tagged(rest.snd.snd, "Method")
-		let acc1 := fld_owners_of_bindings([pair(nm, rest.fst)], acc)
-		let acc2 := if (is_stem(m)) { cons(pair(m.fst.snd.fst, m.fst.fst), acc1) } else { acc1 }
+		let acc1 := fld_owners_of_bindings([(nm, rest.fst)], acc)
+		let acc2 := if (is_stem(m)) { cons((m.fst.snd.fst, m.fst.fst), acc1) } else { acc1 }
 		bundle_entries_to_owners(es.tail, acc2)
 	}
 
@@ -198,14 +198,14 @@ raw let rec bundle_entries_to_guards := {es, guards} =>
 	}
 
 raw let rec bundle_entries_to_verifs := {es, acc, checked, uses} =>
-	if (es.is_nil) { pair(acc, checked) }
+	if (es.is_nil) { (acc, checked) }
 	else {
 		let (nm, rest) := es.head
 		let val := rest.fst
 		let opt_ty := rest.snd.fst
 		if (is_fork(opt_ty) && opt_ty.fst == "Some") {
-			let facts := checked_add(checked, val, pair(nm, t(raw_len(acc))))
-			let item := pair(pair(nm, pair(val, opt_ty.snd)), uses)
+			let facts := checked_add(checked, val, (nm, t(raw_len(acc))))
+			let item := ((nm, val, opt_ty.snd), uses)
 			bundle_entries_to_verifs(es.tail, cons(item, acc), facts, uses)
 		} else { bundle_entries_to_verifs(es.tail, acc, checked, uses) }
 	}
@@ -253,25 +253,25 @@ raw let rec guard_locals := {pending, acc} =>
 	else {
 		let (label, (v, ty)) := pending.head.fst
 		let nm := if (is_stem(label)) { label.fst.fst } else { label }
-		guard_locals(pending.tail, cons(pair(nm, pair(ty, v)), acc))
+		guard_locals(pending.tail, cons((nm, ty, v), acc))
 	}
 
 raw let build_decl_req := {fs, val_opt, ty_opt, g_opt, is_priv, context} =>
 	raw_record_val([
-		pair("value", val_opt),
-		pair("ty", ty_opt),
-		pair("guard", g_opt),
-		pair("private", is_priv),
-		pair("param", false),
-		pair("context", context),
-		pair("settings", st_lookup(fs_bindings(fs), "elab_settings"))
+		("value", val_opt),
+		("ty", ty_opt),
+		("guard", g_opt),
+		("private", is_priv),
+		("param", false),
+		("context", context),
+		("settings", st_lookup(fs_bindings(fs), "elab_settings"))
 	])
 
 raw let rec hyp_names := {hyps} =>
 	if (hyps.is_nil) { [] } else { cons(hyps.head.fst, hyp_names(hyps.tail)) }
 
 raw let rec hyp_map_from := {hyps} =>
-	if (hyps.is_nil) { [] } else { cons(pair(hyps.head.snd, hyps.head.fst), hyp_map_from(hyps.tail)) }
+	if (hyps.is_nil) { [] } else { cons((hyps.head.snd, hyps.head.fst), hyp_map_from(hyps.tail)) }
 
 /// Abstract all exports over minted functor-face hypotheses `hyps` (`List(Pair(name, hyp_tree))`).
 raw let rec abstract_exports_go := {hyps, exps} =>
@@ -279,7 +279,7 @@ raw let rec abstract_exports_go := {hyps, exps} =>
 	else {
 		let (nm, v) := exps.head
 		let abstracted := abstract_face(hyp_names(hyps), hyp_map_from(hyps), v)
-		cons(pair(nm, abstracted), abstract_exports_go(hyps, exps.tail))
+		cons((nm, abstracted), abstract_exports_go(hyps, exps.tail))
 	}
 
 // ---- 2. Guard protocol + binding commit helper (`commit_decl`)
@@ -353,7 +353,7 @@ raw let rec keep_new_facts := {facts, bindings} =>
 	else {
 		let rest := keep_new_facts(facts.tail, bindings)
 		let kept := keep_new_refs(facts.head.snd, bindings)
-		if (kept.is_nil) { rest } else { cons(pair(facts.head.fst, kept), rest) }
+		if (kept.is_nil) { rest } else { cons((facts.head.fst, kept), rest) }
 	}
 
 raw let opened_exports := {fs, bindings, fields} =>
@@ -394,7 +394,7 @@ raw let opened_records := {fs, bindings, records} =>
 
 raw let rec record_values := {records} =>
 	if (records.is_nil) { [] }
-	else { cons(pair(records.head.fst.fst, records.head.snd.fst), record_values(records.tail)) }
+	else { cons((records.head.fst.fst, records.head.snd.fst), record_values(records.tail)) }
 
 raw let open_fields := {fs, bindings, fields, records} => {
 	let checked := fs_with_checked(fs, replace_fields(fs_checked(fs), bindings, fields), opened_exports(fs, bindings, fields))
@@ -413,11 +413,11 @@ raw let export_fields := {fs, bindings, fields, records, rest} => {
 }
 
 raw let bind_given := {fs, name, value, fields} => {
-	let binding := pair(name, value)
+	let binding := (name, value)
 	let base := shadow_fields(fs, [binding])
 	let next := fs_set(base, 20, checked_shadow(fs_checked(fs), value, name))
 	if let Stem(meta) = fields {
-		fs_with_records(next, cons(pair(name, meta.fst), fs_rec_meta(next)), cons(pair(binding, meta), fs_records(next)))
+		fs_with_records(next, cons((name, meta.fst), fs_rec_meta(next)), cons((binding, meta), fs_records(next)))
 	} else { next }
 }
 
@@ -427,14 +427,14 @@ raw let rec alias_refs := {refs, source, owner} =>
 	else {
 		let (name, data) := refs.head
 		let tail := alias_refs(refs.tail, source, owner)
-		if (name == source || name == t(source)) { cons(pair(owner, data), tail) } else { tail }
+		if (name == source || name == t(source)) { cons((owner, data), tail) } else { tail }
 	}
 
 raw let read_refs := {fs, dep} => {
 	let (tag, key) := dep
-	if (tag == "ReadBind") { pair(key, checked_for(fs_checked(fs), key.snd)) }
-	else if (tag == "ReadField") { pair(key.snd, checked_for(named_fields(fs, key.fst), key.snd.snd)) }
-	else { pair(t, []) }
+	if (tag == "ReadBind") { (key, checked_for(fs_checked(fs), key.snd)) }
+	else if (tag == "ReadField") { (key.snd, checked_for(named_fields(fs, key.fst), key.snd.snd)) }
+	else { (t, []) }
 }
 
 raw let add_facts := {index, value, facts} =>
@@ -470,37 +470,37 @@ raw mutual {
 			if (names.is_nil && values.is_nil) { t(record_meta(st_rev(fields), index, st_rev(nested))) } else { t }
 		} else if (names.is_nil || values.is_nil || names.head != sources.head.fst) { t }
 		else {
-			let binding := pair(names.head, values.head)
+			let binding := (names.head, values.head)
 			let (checked, children) := field_tables(fs, binding, sources.head.snd, fields, index, nested)
 			literal_fields(fs, names.tail, values.tail, sources.tail, cons(binding, fields), checked, children)
 		}
 
 	let field_tables := {fs, binding, source, prior, index, nested} =>
-		if (is_stem(st_lookup(prior, binding.fst))) { pair(index, nested) }
+		if (is_stem(st_lookup(prior, binding.fst))) { (index, nested) }
 		else {
 			let (name, value) := binding
 			let facts := field_facts(fs, name, value, source)
-			let children := if let Stem(meta) = alias_record(fs, value, source) { cons(pair(binding, meta), nested) } else { nested }
-			pair(add_facts(index, value, facts), children)
+			let children := if let Stem(meta) = alias_record(fs, value, source) { cons((binding, meta), nested) } else { nested }
+			(add_facts(index, value, facts), children)
 		}
 }
 
 raw let rec eval_field_list := {fs, pairs, acc_rev, deps, index, nested} =>
-	if (pairs.is_nil) { pair("Ok", pair(record_meta(st_rev(acc_rev), index, st_rev(nested)), deps)) }
+	if (pairs.is_nil) { ("Ok", record_meta(st_rev(acc_rev), index, st_rev(nested)), deps) }
 	else {
 		let (k, e) := pairs.head
 		let r := eval_expr_in(fs, e)
 		if (r.fst != "Ok") { r }
 		else {
 			let (value, reads) := r.snd
-			let binding := pair(k, value)
+			let binding := (k, value)
 			let (checked, children) := field_tables(fs, binding, source_of(fs, e, reads), acc_rev, index, nested)
 			eval_field_list(fs, pairs.tail, cons(binding, acc_rev), st_append(reads, deps), checked, children)
 		}
 	}
 
 raw let rec split_owner_refs := {refs, owner, certs, locals} =>
-	if (refs.is_nil) { pair(st_rev(certs), st_rev(locals)) }
+	if (refs.is_nil) { (st_rev(certs), st_rev(locals)) }
 	else {
 		let (name, ref) := refs.head
 		if (not(is_leaf(owner)) && name != owner && name != t(owner)) {
@@ -516,7 +516,7 @@ raw let rec split_owner_refs := {refs, owner, certs, locals} =>
 raw let collect_refs := {refs, owner, target, edges, uses} => {
 	let (certs, locals) := split_owner_refs(refs, owner, [], [])
 	let picked := select_owner_certs(certs, target)
-	pair(merge_edges(picked, edges), merge_edges(picked, merge_edges(locals, uses)))
+	(merge_edges(picked, edges), merge_edges(picked, merge_edges(locals, uses)))
 }
 
 raw let rec collect_all_owners := {refs, target, seen, acc} =>
@@ -546,7 +546,7 @@ raw let rec collect_records := {records, target, acc} =>
 	}
 
 raw let rec collect_reads := {fs, deps, target, edges, uses} =>
-	if (deps.is_nil || (fs_checked(fs).is_nil && fs_records(fs).is_nil)) { pair(edges, uses) }
+	if (deps.is_nil || (fs_checked(fs).is_nil && fs_records(fs).is_nil)) { (edges, uses) }
 	else {
 		let (key, refs) := read_refs(fs, deps.head)
 		let direct := collect_refs(refs, key.fst, target, edges, uses)
@@ -559,10 +559,10 @@ raw let rec collect_reads := {fs, deps, target, edges, uses} =>
 /// Keep each declaration's premises separate from the union needed by the module.
 raw let checked_refs_with := {fs, deps, initial} => {
 	let (edges, uses) := collect_reads(fs, deps, fs_target_row(fs), initial.fst, initial.snd)
-	pair(merge_edges(edges, fs_edges(fs)), uses)
+	(merge_edges(edges, fs_edges(fs)), uses)
 }
 
-raw let checked_refs := {fs, deps} => checked_refs_with(fs, deps, pair([], []))
+raw let checked_refs := {fs, deps} => checked_refs_with(fs, deps, ([], []))
 
 /// A private or replaced declaration cannot publish a signature by sharing a value.
 raw let rec published_refs := {refs, value, exports} =>
@@ -581,7 +581,7 @@ raw let rec checked_exports := {facts, exports} =>
 		let (value, refs) := facts.head
 		let public := published_refs(refs, value, exports)
 		let rest := checked_exports(facts.tail, exports)
-		if (public.is_nil) { rest } else { cons(pair(value, public), rest) }
+		if (public.is_nil) { rest } else { cons((value, public), rest) }
 	}
 
 raw let rec has_pending_entry := {verifs, entry} =>
@@ -595,12 +595,12 @@ raw let rec with_checks := {fs, name, deps} =>
 		let (tag, payload) := deps.head
 		if (tag != "CheckLet" && tag != "CutHint") { next }
 		else {
-			let entry := if (tag == "CheckLet") { pair(pair(t(tag), payload.fst), payload.snd) }
-				else { pair(pair(t(tag), name), payload) }
+			let entry := if (tag == "CheckLet") { ((t(tag), payload.fst), payload.snd) }
+				else { ((t(tag), name), payload) }
 			let prior := fs_pending_verifs(next)
 			let has_reads := not(deps.tail.is_nil) && deps.tail.head.fst == "CheckReads"
-			let (edges, uses) := if (has_reads) { checked_refs(next, deps.tail.head.snd) } else { pair(fs_edges(next), []) }
-			let pending := if (tag == "CutHint" && has_pending_entry(prior, entry)) { prior } else { cons(pair(entry, uses), prior) }
+			let (edges, uses) := if (has_reads) { checked_refs(next, deps.tail.head.snd) } else { (fs_edges(next), []) }
+			let pending := if (tag == "CutHint" && has_pending_entry(prior, entry)) { prior } else { cons((entry, uses), prior) }
 			fs_set(fs_set(next, 6, pending), 21, edges)
 		}
 	}
@@ -617,7 +617,7 @@ raw let eval_given := {fs, e} =>
 		else {
 			let (meta, reads) := r.snd
 			let v := raw_record_val(meta.fst)
-			pair("Ok", (v, cir_lit(v), reads, t(meta)))
+			("Ok", (v, cir_lit(v), reads, t(meta)))
 		}
 	} else {
 		let r := eval_expr_with_cir(fs, e)
@@ -627,35 +627,35 @@ raw let eval_given := {fs, e} =>
 			let meta := alias_record(fs, v, source_of(fs, e, reads))
 			let fields := if (is_stem(meta) || e.fst != "Var") { meta }
 				else if let Stem(kvs) = st_lookup(fs_rec_meta(fs), e.snd) {
-					if (raw_record_val(kvs) == v) { t(pair(kvs, [])) } else { t }
+					if (raw_record_val(kvs) == v) { t((kvs, [])) } else { t }
 				} else { t }
-			pair("Ok", (v, cir, reads, fields))
+			("Ok", (v, cir, reads, fields))
 		}
 	}
 
 raw let rec eval_fills := {fs, pairs, acc_rev} =>
-	if (pairs.is_nil) { pair("Ok", pair(st_rev(acc_rev), fs)) }
+	if (pairs.is_nil) { ("Ok", st_rev(acc_rev), fs) }
 	else {
 		let (nm, e) := pairs.head
 		let result := eval_given(fs, e)
 		if (result.fst != "Ok") { result }
 		else {
 			let (value, _, reads, fields) := result.snd
-			let acc := cons(pair(nm, value), acc_rev)
-			let with_fields := if let Stem(meta) = fields { cons(pair(pair("__fields__", nm), sealed_record(meta)), acc) } else { acc }
+			let acc := cons((nm, value), acc_rev)
+			let with_fields := if let Stem(meta) = fields { cons((("__fields__", nm), sealed_record(meta)), acc) } else { acc }
 			eval_fills(with_checks(fs, nm, reads), pairs.tail, with_fields)
 		}
 	}
 
 raw let prepare_fills := {fs, opt} =>
-	if (is_stem(opt)) { eval_fills(fs, opt.fst, []) } else { pair("Ok", pair([], fs)) }
+	if (is_stem(opt)) { eval_fills(fs, opt.fst, []) } else { ("Ok", [], fs) }
 
 raw let rec has_pending_sig := {verifs, nm, value, ty} =>
 	if (verifs.is_nil) { false }
 	else {
 		let (label, claim) := verifs.head.fst
 		let name := if (is_stem(label)) { label.fst.fst } else { label }
-		(name == nm && claim == pair(value, ty)) || has_pending_sig(verifs.tail, nm, value, ty)
+		(name == nm && claim == (value, ty)) || has_pending_sig(verifs.tail, nm, value, ty)
 	}
 
 raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, source, is_priv, opt_guard_tree, deps, rest_items} => {
@@ -681,10 +681,10 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, source,
 	let r_ty :=
 		if (not(fs_raw_mode(fs)) && is_stem(opt_ty_e)) {
 			let rt := eval_expr_in(fs, opt_ty_e.fst)
-			if (rt.fst == "Ok") { pair("Ok", pair(t(rt.snd.fst), rt.snd.snd)) }
+			if (rt.fst == "Ok") { ("Ok", t(rt.snd.fst), rt.snd.snd) }
 			else if (has_checker_scope) { rt }
-			else { pair("Ok", pair(t, [])) }
-		} else { pair("Ok", pair(t, [])) }
+			else { ("Ok", t, []) }
+		} else { ("Ok", t, []) }
 
 	if (r_ty.fst != "Ok") { step_failed(r_ty.snd) }
 	else {
@@ -697,11 +697,11 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, source,
 		let resolved := is_stem(opt_record) || is_fork(source)
 		let deferred := resolved && not(is_stem(ty_opt)) && not(needs_guard)
 		let local := with_checks(fs, nm, all_reads)
-		let (edges, uses) := if (deferred) { pair(fs_edges(local), []) } else { checked_refs(local, all_reads) }
+		let (edges, uses) := if (deferred) { (fs_edges(local), []) } else { checked_refs(local, all_reads) }
 		let prior := fs_pending_verifs(local)
 		let context := if (needs_guard && is_stem(existing_val)) {
-			pair(edges, guard_locals(prior, []))
-		} else { pair([], []) }
+			(edges, guard_locals(prior, []))
+		} else { ([], []) }
 		let request :=
 			if (not(needs_guard)) { t }
 			else {
@@ -717,34 +717,34 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, source,
 			if (needs_guard) {
 				// Idempotence: headless, tree-identical rebind with no guard install changes nothing.
 				if (not(is_stem(opt_guard_tree)) && not(let_shadowed) && is_stem(existing_val) && existing_val.fst == val_tree) {
-					pair("Ok", pair(pair("BindOnly", val_tree), existing_g))
+					("Ok", ("BindOnly", val_tree), existing_g)
 				} else {
 					let active_g_opt :=
 						if (is_stem(existing_g)) { existing_g }
 						else { cur_dg }
 					if (not(is_stem(active_g_opt))) {
 						// Standalone guard(g) without surface.disp in scope: bind + install directly.
-						if (is_stem(opt_guard_tree)) { pair("Ok", pair(pair("BindAndGuard", val_tree), opt_guard_tree)) }
-						else { pair("Ok", pair(pair("BindOnly", val_tree), existing_g)) }
+						if (is_stem(opt_guard_tree)) { ("Ok", ("BindAndGuard", val_tree), opt_guard_tree) }
+						else { ("Ok", ("BindOnly", val_tree), existing_g) }
 					} else {
 						let ans := active_g_opt.fst(existing_val, request)
 						if (ans.fst != "Ok") {
-							pair("Err", raw_str_concat(["declaration of '", nm, "': rejected by its guard: ", ans.snd]))
+							("Err", raw_str_concat(["declaration of '", nm, "': rejected by its guard: ", ans.snd]))
 						}
 						else {
 							let (act_tag, act_pay) := ans.snd
-							if (act_tag == "Bind") { pair("Ok", pair(pair("BindOnly", act_pay), existing_g)) }
-							else if (act_tag == "Install") { pair("Ok", pair(pair("InstallOnly", t), t(act_pay))) }
-							else if (act_tag == "Both") { pair("Ok", pair(pair("BindAndGuard", act_pay.fst), t(act_pay.snd))) }
-							else { pair("Err", "guard returned unknown action") }
+							if (act_tag == "Bind") { ("Ok", ("BindOnly", act_pay), existing_g) }
+							else if (act_tag == "Install") { ("Ok", ("InstallOnly", t), t(act_pay)) }
+							else if (act_tag == "Both") { ("Ok", ("BindAndGuard", act_pay.fst), t(act_pay.snd)) }
+							else { ("Err", "guard returned unknown action") }
 						}
 					}
 				}
 			} else if (is_stem(opt_guard_tree)) {
 				// Inside raw_mode with explicit guard(g): install guard alongside binding
-				pair("Ok", pair(pair("BindAndGuard", val_tree), opt_guard_tree))
+				("Ok", ("BindAndGuard", val_tree), opt_guard_tree)
 			} else {
-				pair("Ok", pair(pair("BindOnly", val_tree), existing_g))
+				("Ok", ("BindOnly", val_tree), existing_g)
 			}
 
 		let exported_val := st_lookup(fs_exports_rev(fs), nm)
@@ -760,7 +760,7 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, source,
 			let did_bind := act_k != "InstallOnly"
 			let name := if (private_binding) { t(nm) } else { nm }
 			let facts := if (did_bind && is_stem(ty_opt)) {
-				[pair(name, t(raw_len(prior)))]
+				[(name, t(raw_len(prior)))]
 			} else if (did_bind && check_v == val_tree) { field_facts(fs, name, check_v, source) }
 			else { [] }
 			let update := {index, previous} => {
@@ -771,25 +771,25 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, source,
 			let checked := update(fs_checked(fs), existing_val)
 			let published := if (private_binding) { fs_pub_checked(fs) } else { update(fs_pub_checked(fs), exported_val) }
 
-			let bindings1 := if (did_bind) { cons(pair(nm, check_v), bindings) } else { bindings }
+			let bindings1 := if (did_bind) { cons((nm, check_v), bindings) } else { bindings }
 			let exports1 :=
-				if (did_bind && not(private_binding) && not(annotating)) { cons(pair(nm, check_v), fs_exports_rev(fs)) }
+				if (did_bind && not(private_binding) && not(annotating)) { cons((nm, check_v), fs_exports_rev(fs)) }
 				else { fs_exports_rev(fs) }
 			let record := did_bind && is_stem(opt_record) && check_v == val_tree
-			let base := if (did_bind && is_stem(existing_val)) { shadow_fields(fs, [pair(nm, check_v)]) } else { fs }
-			let binding := pair(nm, check_v)
-			let incoming := if (record && not(fs_raw_mode(fs))) { [pair(binding, opt_record.fst)] } else { [] }
+			let base := if (did_bind && is_stem(existing_val)) { shadow_fields(fs, [(nm, check_v)]) } else { fs }
+			let binding := (nm, check_v)
+			let incoming := if (record && not(fs_raw_mode(fs))) { [(binding, opt_record.fst)] } else { [] }
 			let records := st_append(incoming, fs_records(base))
 			let pub_records := if (did_bind && not(private_binding)) {
 				replace_records(fs_pub_records(fs), [binding], incoming)
 			} else { fs_pub_records(fs) }
-			let rec_meta0 := if (record) { cons(pair(nm, opt_record.fst.fst), fs_rec_meta(base)) }
+			let rec_meta0 := if (record) { cons((nm, opt_record.fst.fst), fs_rec_meta(base)) }
 				else if (did_bind && check_v == val_tree && opt_record.fst == "Builder") {
-					cons(pair(pair("__builder__", nm), opt_record), fs_rec_meta(base))
+					cons((("__builder__", nm), opt_record), fs_rec_meta(base))
 				} else { fs_rec_meta(base) }
 			let dot_meth := if (did_bind) { str_after_last_dot(nm, t) } else { t }
 			let rec_meta1 :=
-				if (is_stem(dot_meth)) { cons(pair(pair("__method__", dot_meth.fst), check_v), rec_meta0) }
+				if (is_stem(dot_meth)) { cons((("__method__", dot_meth.fst), check_v), rec_meta0) }
 				else { rec_meta0 }
 			let guards1 :=
 				if (is_stem(new_g_opt)) { set_guard(guards, nm, new_g_opt.fst) }
@@ -800,14 +800,14 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, source,
 				else if (is_stem(opt_ty_e)) { opt_ty_e }
 				else if (needs_guard && is_stem(existing_g) && check_v != val_tree) { fld_decl_type(bindings, fs_types(fs), nm) }
 				else { t }
-			let ty_entry := pair(pair(nm, check_v), if (is_stem(decl_ty)) { decl_ty.fst } else { t })
+			let ty_entry := ((nm, check_v), if (is_stem(decl_ty)) { decl_ty.fst } else { t })
 			let typed := did_bind && is_stem(decl_ty)
 			let types1 := if (typed) { cons(ty_entry, fs_types(fs)) } else { fs_types(fs) }
 			let export_types1 := if (typed && not(private_binding)) { cons(ty_entry, fs_export_types(fs)) } else { fs_export_types(fs) }
-			let owners1 := if (did_bind) { fld_owners_of_bindings([pair(nm, check_v)], fs_owners(fs)) } else { fs_owners(fs) }
-			let label := if (private_binding) { pair(t("Let"), nm) } else { nm }
+			let owners1 := if (did_bind) { fld_owners_of_bindings([(nm, check_v)], fs_owners(fs)) } else { fs_owners(fs) }
+			let label := if (private_binding) { (t("Let"), nm) } else { nm }
 			let verifs1 :=
-				if (did_bind && is_stem(ty_opt)) { cons(pair(pair(label, pair(check_v, ty_opt.fst)), uses), prior) }
+				if (did_bind && is_stem(ty_opt)) { cons(((label, check_v, ty_opt.fst), uses), prior) }
 				else { prior }
 			let d1 :=
 				if (not(did_bind)) {
@@ -821,7 +821,7 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, source,
 			// Preserve the request so an opener with its own guard can replay it.
 			let requests :=
 				if (needs_guard && is_stem(existing_g) && did_bind && not(private_binding) && check_v != val_tree) {
-					cons(pair("GuardRequest", pair(pair(nm, pair(existing_val, check_v)), pair(val_tree, context))), d1)
+					cons(("GuardRequest", (nm, existing_val, check_v), val_tree, context), d1)
 				} else { d1 }
 			let d2 := if (did_bind && is_stem(ty_opt)) { cons(delta_verify(nm), requests) } else { requests }
 			let core_map1 :=
@@ -830,7 +830,7 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, source,
 				} else { fs_core_map(fs) }
 			let export_cirs1 :=
 				if (did_bind && not(private_binding) && is_stem(opt_cir) && check_v == val_tree) {
-					cons(pair(nm, opt_cir.fst), fs_export_cirs(fs))
+					cons((nm, opt_cir.fst), fs_export_cirs(fs))
 				} else { fs_export_cirs(fs) }
 
 			let next_fs := mk_front_state([
@@ -860,7 +860,7 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, source,
 				published,
 				pub_records
 			])
-			step_emit_item(pair(if (private_binding) { "Let" } else { "Def" }, nm), next_fs)
+			step_emit_item((if (private_binding) { "Let" } else { "Def" }, nm), next_fs)
 		}
 	}
 }
@@ -872,13 +872,13 @@ raw let commit_value := {fs, nm, ty, rhs, private, guard_opt, rest} => {
 	let val_e := if (explicit) { rhs.snd.fst } else { rhs }
 	let rv := eval_def_with_cir(fs, ty, val_e)
 	let by_proof := explicit && not(fs_raw_mode(fs))
-	let proof := if (by_proof && rv.fst == "Ok") { eval_expr_in(fs, rhs.snd.snd) } else { pair("Ok", pair(t, [])) }
+	let proof := if (by_proof && rv.fst == "Ok") { eval_expr_in(fs, rhs.snd.snd) } else { ("Ok", t, []) }
 	if (rv.fst != "Ok") { step_failed(err_in_def(nm, rv.snd)) }
 	else if (proof.fst != "Ok") { step_failed(err_in_def(nm, proof.snd)) }
 	else {
 		let reads := st_append(proof.snd.snd, rv.snd.snd.snd)
 		let source := source_of(fs, val_e, rv.snd.snd.snd)
-		let builder := if (source.fst == "ReadBind") { st_lookup(fs_rec_meta(fs), pair("__builder__", source.snd.fst)) } else { t }
+		let builder := if (source.fst == "ReadBind") { st_lookup(fs_rec_meta(fs), ("__builder__", source.snd.fst)) } else { t }
 		let meta := if (source.fst == "Builder") { source }
 			else if (is_stem(builder)) { builder.fst } else { alias_record(fs, rv.snd.fst, source) }
 		let step := commit_decl(fs, nm, ty, rv.snd.fst, t(rv.snd.snd.fst), meta, source, private, guard_opt, reads, rest)
@@ -888,11 +888,11 @@ raw let commit_value := {fs, nm, ty, rhs, private, guard_opt, rest} => {
 			let pending := fs_pending_verifs(new_fs)
 			let (top_entry, top_deps) := pending.head
 			let label := top_entry.fst
-			if (pending == fs_pending_verifs(fs) || (label != nm && label != pair(t("Let"), nm))) {
+			if (pending == fs_pending_verifs(fs) || (label != nm && label != (t("Let"), nm))) {
 				step_failed(err_in_def(nm, "by requires a checked binding"))
 			} else {
-				let entry := pair(t(pair(label, proof.snd.fst)), top_entry.snd)
-				step_emit_item(step.snd.fst, fs_set(new_fs, 6, cons(pair(entry, top_deps), pending.tail)))
+				let entry := (t((label, proof.snd.fst)), top_entry.snd)
+				step_emit_item(step.snd.fst, fs_set(new_fs, 6, cons((entry, top_deps), pending.tail)))
 			}
 		}
 	}
@@ -916,28 +916,28 @@ raw let rec open_request := {ds, key} =>
 // Preserve an incumbent guard even on a same-tree re-export. A different
 // value is a declaration request, and only its guard's result can be bound.
 raw let rec open_guarded := {fs, fields, guards, requests, acc} =>
-	if (fields.is_nil) { pair("Ok", pair(st_rev(acc), guards)) }
-	else if (guards.is_nil) { pair("Ok", pair(st_append(st_rev(acc), fields), guards)) }
+	if (fields.is_nil) { ("Ok", st_rev(acc), guards) }
+	else if (guards.is_nil) { ("Ok", st_append(st_rev(acc), fields), guards) }
 	else {
 		let (nm, val) := fields.head
 		let g := st_lookup(guards, nm)
 		let old := if (is_stem(g)) { st_lookup(fs_bindings(fs), nm) } else { t }
 		if (not(is_stem(g)) || old == t(val)) {
 			open_guarded(fs, fields.tail, guards, requests, cons(fields.head, acc))
-		} else if (is_stem(old) && is_stem(open_request(fs_deltas_rev(fs), pair(nm, pair(t(val), old.fst))))) {
+		} else if (is_stem(old) && is_stem(open_request(fs_deltas_rev(fs), (nm, t(val), old.fst)))) {
 			// The incumbent already passed its guard over this exact original.
-			open_guarded(fs, fields.tail, guards, requests, cons(pair(nm, old.fst), acc))
+			open_guarded(fs, fields.tail, guards, requests, cons((nm, old.fst), acc))
 		} else {
-			let req := open_request(requests, pair(nm, pair(old, val)))
-			let (payload, context) := if (is_stem(req)) { req.fst } else { pair(val, pair([], [])) }
+			let req := open_request(requests, (nm, old, val))
+			let (payload, context) := if (is_stem(req)) { req.fst } else { (val, [], []) }
 			let ans := g.fst(old, build_decl_req(fs, t(payload), t, t, false, context))
-			if (ans.fst != "Ok") { pair("Err", raw_str_concat(["open: '", nm, "' rejected by its guard: ", ans.snd])) }
+			if (ans.fst != "Ok") { ("Err", raw_str_concat(["open: '", nm, "' rejected by its guard: ", ans.snd])) }
 			else {
 				let (action, pay) := ans.snd
-				if (action == "Bind") { open_guarded(fs, fields.tail, guards, requests, cons(pair(nm, pay), acc)) }
+				if (action == "Bind") { open_guarded(fs, fields.tail, guards, requests, cons((nm, pay), acc)) }
 				else if (action == "Install") { open_guarded(fs, fields.tail, set_guard(guards, nm, pay), requests, acc) }
-				else if (action == "Both") { open_guarded(fs, fields.tail, set_guard(guards, nm, pay.snd), requests, cons(pair(nm, pay.fst), acc)) }
-				else { pair("Err", "open: invalid guard action") }
+				else if (action == "Both") { open_guarded(fs, fields.tail, set_guard(guards, nm, pay.snd), requests, cons((nm, pay.fst), acc)) }
+				else { ("Err", "open: invalid guard action") }
 			}
 		}
 	}
@@ -967,7 +967,7 @@ raw let opened_vocab := {vocab, exps} => {
 	let l := if (is_stem(p_let)) { p_let } else { st_lookup(exps, "let") }
 	let g := if (is_stem(p_guard)) { p_guard } else { st_lookup(exps, "default_guard") }
 	let marker := if (is_stem(p_test)) { p_test } else { st_lookup(exps, "test") }
-	pair(l, pair(g, marker))
+	(l, g, marker)
 }
 
 /// Splice a resolved `ModArt` into `fs` for an `open use ...` item.
@@ -977,7 +977,7 @@ raw let splice_checked_art := {fs, path, mod_art, cache_key, rest_items, exps, g
 	let exports1 := if (fs_is_barrel(fs)) { st_splice_bindings(exps, fs_exports_rev(fs)) } else { fs_exports_rev(fs) }
 	let base := shadow_fields(fs, exps)
 	let rec_meta1 := st_splice_bindings(open_metadata(art_rec_meta(mod_art), art_exports(mod_art), exps), fs_rec_meta(base))
-	let cache1 := cons(pair(cache_key, mod_art), fs_mod_cache(fs))
+	let cache1 := cons((cache_key, mod_art), fs_mod_cache(fs))
 	let prior := st_append(guard_requests(art_deltas(mod_art), exps), fs_deltas_rev(fs))
 	let deltas1 := cons(delta_open(path), prior)
 	let core_map1 := st_merge_core_map(art_core_map(mod_art), fs_core_map(fs))
@@ -1021,7 +1021,7 @@ raw let splice_open_art := {fs, path, mod_art, cache_key, rest_items} => {
 	let fields := art_exports(mod_art)
 	let checked := open_guarded(fs, fields, fs_guards(fs), art_deltas(mod_art), [])
 	if (checked.fst != "Ok") { checked }
-	else { pair("Ok", splice_checked_art(fs, path, mod_art, cache_key, rest_items, checked.snd.fst, checked.snd.snd)) }
+	else { ("Ok", splice_checked_art(fs, path, mod_art, cache_key, rest_items, checked.snd.fst, checked.snd.snd)) }
 }
 
 /// Filter top-level items to only `RawBlock`s when loaded via `use raw`.
@@ -1055,7 +1055,7 @@ raw let commit_bundle := {fs, pay, rest, publish} => {
 			else if (checked.snd.fst != kvs) { step_failed("bundle would replace a guarded binding") }
 			else {
 				let tvs := bundle_entries_to_tagvals(bval.snd)
-				let (dflts, deps) := extract_rectype_defaults(fs, pay, pair([], rv.snd.snd))
+				let (dflts, deps) := extract_rectype_defaults(fs, pay, ([], rv.snd.snd))
 				let pms := bundle_entries_to_params(bval.snd, dflts)
 				let exports := publish || fs_is_barrel(fs)
 				let bindings1 := st_splice_bindings(kvs, fs_bindings(fs))
@@ -1066,7 +1066,7 @@ raw let commit_bundle := {fs, pay, rest, publish} => {
 				let pending := fs_pending_verifs(local)
 				let (edges, uses) := checked_refs(local, deps)
 				let (verifs1, facts) :=
-					if (fs_raw_mode(fs)) { pair(pending, []) }
+					if (fs_raw_mode(fs)) { (pending, []) }
 					else { bundle_entries_to_verifs(bval.snd, pending, [], uses) }
 				let tys := bundle_entries_to_types(bval.snd)
 				let guards1 := if (fs_raw_mode(fs)) { fs_guards(fs) } else { adopt_guards(bundle_entries_to_guards(bval.snd, []), checked.snd.snd) }
@@ -1083,7 +1083,7 @@ raw let commit_bundle := {fs, pay, rest, publish} => {
 					lexical, edges, fs_records(base), published,
 					if (exports) { shadow_records(fs_pub_records(fs), kvs, true, []) } else { fs_pub_records(fs) }
 				])
-				step_emit_item(pair(kind, "bundle"), next)
+				step_emit_item((kind, "bundle"), next)
 			}
 		} else if (is_fork(bval) && bval.fst == "BundleError") {
 			step_failed(bval.snd)
@@ -1109,7 +1109,7 @@ raw front_start_items :: {cfg : Tree, items : List(Tree)} -> Tree :=> {
 		[],
 		cfg_import_stack(cfg),
 		cfg_mod_cache(cfg),
-		pair(cfg_fills(cfg), pair(cfg_is_abstract(cfg), [])),
+		(cfg_fills(cfg), cfg_is_abstract(cfg), []),
 		t,
 		cfg_vocab(cfg),
 		is_barrel,
@@ -1150,7 +1150,7 @@ raw front_start_parsed := {cfg, parsed} => {
 		let givens := scan_givens(fs_items_rem(st))
 		let invalid := check_givens(givens)
 		let bad := if (is_stem(invalid)) { invalid } else { check_fills(givens, cfg_fills(cfg), []) }
-		if (is_stem(bad)) { pair("Err", bad.fst) } else { pair("Ok", st) }
+		if (is_stem(bad)) { ("Err", bad.fst) } else { ("Ok", st) }
 	}
 }
 
@@ -1221,14 +1221,14 @@ raw front_step :: {fs : Tree} -> Tree :=>
 			if (tag == "RawBlock") {
 				// `raw` only marks items for `use raw`; a checked load elaborates them checked.
 				let fs1 := fs_set(fs, 5, st_append(pay, rest))
-				step_emit_item(pair("RawBlock", t), fs1)
+				step_emit_item(("RawBlock", t), fs1)
 			} else if (tag == "ItemGroup") {
 				let items1 := st_append(pay, rest)
 				let fs1 := fs_set(fs, 5, items1)
-				step_emit_item(pair("ItemGroup", t), fs1)
+				step_emit_item(("ItemGroup", t), fs1)
 			} else if (tag == "RestoreRaw") {
 				let fs1 := fs_set(fs_set(fs, 4, pay), 5, rest)
-				step_emit_item(pair("RestoreRaw", pay), fs1)
+				step_emit_item(("RestoreRaw", pay), fs1)
 			} else if (tag == "Open") {
 				if (pay.fst == "Use") {
 					let (path, rf) := pay.snd
@@ -1238,13 +1238,13 @@ raw front_step :: {fs : Tree} -> Tree :=>
 					else {
 						let (fills, prepared) := r_fills.snd
 						let eff_raw := is_r
-						let cache_key := pair(path, pair(eff_raw, fills))
+						let cache_key := (path, eff_raw, fills)
 						let hit := st_lookup(fs_mod_cache(prepared), cache_key)
 						if (is_stem(hit)) {
 							let fs1 := splice_open_art(prepared, path, hit.fst, cache_key, rest)
-							if (fs1.fst == "Ok") { step_emit_item(pair("Open", path), fs1.snd) } else { step_failed(fs1.snd) }
+							if (fs1.fst == "Ok") { step_emit_item(("Open", path), fs1.snd) } else { step_failed(fs1.snd) }
 						} else {
-							let susp := pair("SuspOpen", pair(path, pair(eff_raw, fills)))
+							let susp := ("SuspOpen", path, eff_raw, fills)
 							let fs1 := fs_set(fs_set(prepared, 5, rest), 12, susp)
 							step_need_file(mk_mod_req(path, eff_raw, fills), fs1)
 						}
@@ -1262,7 +1262,7 @@ raw front_step :: {fs : Tree} -> Tree :=>
 							let deltas1 := cons(delta_open(pay.snd), fs_deltas_rev(fs))
 							let fs1 := fs_set(fs_set(fs_set(fs_set(fs, 0, bindings1), 1, exports1), 5, rest), 8, deltas1)
 							let next := shadow_fields(fs_set(fs1, 3, guards), exps)
-							step_emit_item(pair("Open", pay.snd), open_fields(next, exps, named_fields(fs, pay.snd), named_records(fs, pay.snd)))
+							step_emit_item(("Open", pay.snd), open_fields(next, exps, named_fields(fs, pay.snd), named_records(fs, pay.snd)))
 						}
 					}
 				} else { commit_bundle(fs, pay, rest, false) }
@@ -1272,7 +1272,7 @@ raw front_step :: {fs : Tree} -> Tree :=>
 					if (not(is_stem(hit))) { commit_bundle(fs, pay, rest, true) }
 					else {
 						let next := export_fields(fs, hit.fst, named_fields(fs, pay.snd), named_records(fs, pay.snd), rest)
-						step_emit_item(pair("Export", pay.snd), next)
+						step_emit_item(("Export", pay.snd), next)
 					}
 				} else if (pay.fst == "Record") {
 					let rf := eval_field_list(fs, pay.snd, [], [], [], [])
@@ -1281,7 +1281,7 @@ raw front_step :: {fs : Tree} -> Tree :=>
 						let (meta, reads) := rf.snd
 						// Aliases carry their own certificates. Only local checks need edges here.
 						let next := export_fields(with_checks(fs, "export", reads), meta.fst, record_index(meta), record_children(meta), rest)
-						step_emit_item(pair("Export", "record"), next)
+						step_emit_item(("Export", "record"), next)
 					}
 				} else {
 					commit_bundle(fs, pay, rest, true)
@@ -1293,14 +1293,14 @@ raw front_step :: {fs : Tree} -> Tree :=>
 				if (result.fst != "Ok") { step_failed(err_in_def(nm, result.snd)) }
 				else if (not(is_stem(value))) { step_failed(raw_append("missing given: ", nm)) }
 				else {
-					let entry := pair(nm, pair(value.fst, result.snd.fst))
+					let entry := (nm, value.fst, result.snd.fst)
 					let local := with_checks(fs, nm, result.snd.snd)
 					let prior := fs_pending_verifs(local)
 					let (edges, uses) := checked_refs_with(local, result.snd.snd, defaults)
-					let facts := checked_add(fs_checked(fs), value.fst, pair(t(nm), t(raw_len(prior))))
-					let pending := cons(pair(entry, uses), prior)
+					let facts := checked_add(fs_checked(fs), value.fst, (t(nm), t(raw_len(prior))))
+					let pending := cons((entry, uses), prior)
 					let next := fs_set(fs_set(local, 5, rest), 6, pending)
-					step_emit_item(pair("CheckGiven", nm), fs_set(fs_set(next, 20, facts), 21, edges))
+					step_emit_item(("CheckGiven", nm), fs_set(fs_set(next, 20, facts), 21, edges))
 				}
 			} else if (tag == "Given") {
 				let (nm, td) := pay
@@ -1315,22 +1315,22 @@ raw front_step :: {fs : Tree} -> Tree :=>
 					if (is_stem(opt_ty_e) && not(fs_raw_mode(fs)) && not(is_abs)) {
 						cons(("CheckGiven", (nm, opt_ty_e.fst, defaults)), rest)
 					} else { rest }
-				let after := queue_check(pair([], []))
+				let after := queue_check(([], []))
 				if (is_leaf(opt_ty_e) && not(fs_raw_mode(fs)) && not(is_abs)) {
 					step_failed(raw_append("given requires a type annotation: ", nm))
 				} else if (is_stem(fill_hit)) {
-					let bindings1 := cons(pair(nm, fill_hit.fst), fs_bindings(fs))
+					let bindings1 := cons((nm, fill_hit.fst), fs_bindings(fs))
 					let deltas1 := cons(delta_bind(nm, fill_hit.fst), fs_deltas_rev(fs))
 					let fs1 := fs_set(fs_set(fs_set(fs, 0, bindings1), 5, after), 8, deltas1)
-					let fields := st_lookup(fills, pair("__fields__", nm))
-					step_emit_item(pair("Given", nm), bind_given(fs1, nm, fill_hit.fst, fields))
+					let fields := st_lookup(fills, ("__fields__", nm))
+					step_emit_item(("Given", nm), bind_given(fs1, nm, fill_hit.fst, fields))
 				} else if (is_abs) {
-					let hyp := pair("__given_hyp__", nm)
-					let bindings1 := cons(pair(nm, hyp), fs_bindings(fs))
-					let gctx1 := pair(fills, pair(is_abs, cons(pair(nm, hyp), hyps_rev)))
+					let hyp := ("__given_hyp__", nm)
+					let bindings1 := cons((nm, hyp), fs_bindings(fs))
+					let gctx1 := (fills, is_abs, cons((nm, hyp), hyps_rev))
 					let deltas1 := cons(delta_bind(nm, hyp), fs_deltas_rev(fs))
 					let fs1 := fs_set(fs_set(fs_set(fs_set(fs, 0, bindings1), 5, after), 8, deltas1), 11, gctx1)
-					step_emit_item(pair("GivenAbs", nm), bind_given(fs1, nm, hyp, t))
+					step_emit_item(("GivenAbs", nm), bind_given(fs1, nm, hyp, t))
 				} else if (is_stem(opt_dflt_e)) {
 					let dflt_e := opt_dflt_e.fst
 					if (dflt_e.fst == "Use") {
@@ -1341,14 +1341,14 @@ raw front_step :: {fs : Tree} -> Tree :=>
 						else {
 							let (fills, prepared) := r_fills.snd
 							let eff_raw := is_r
-							let cache_key := pair(path, pair(eff_raw, fills))
+							let cache_key := (path, eff_raw, fills)
 							let hit := st_lookup(fs_mod_cache(prepared), cache_key)
 							if (is_stem(hit)) {
 								let rec_v := art_record(hit.fst)
 								let fs_cm := fs_set(prepared, 15, st_merge_core_map(art_core_map(hit.fst), fs_core_map(prepared)))
 								commit_decl(fs_cm, nm, t, rec_v, t, imported_record(hit.fst), t, true, t, [], after)
 							} else {
-								let susp := pair("SuspDef", pair(nm, pair(t, pair(true, pair(t, cache_key)))))
+								let susp := ("SuspDef", nm, t, true, t, cache_key)
 								let fs1 := fs_set(fs_set(prepared, 5, after), 12, susp)
 								step_need_file(mk_mod_req(path, eff_raw, fills), fs1)
 							}
@@ -1358,7 +1358,7 @@ raw front_step :: {fs : Tree} -> Tree :=>
 						if (rd.fst != "Ok") { step_failed(rd.snd) }
 						else {
 							let (dv, cir, reads, fields) := rd.snd
-							let bindings1 := cons(pair(nm, dv), fs_bindings(fs))
+							let bindings1 := cons((nm, dv), fs_bindings(fs))
 							let deltas1 := cons(delta_bind(nm, dv), fs_deltas_rev(fs))
 							let cm1 := st_add_core_entry(fs_core_map(fs), dv, cir)
 							// Resolve before the parameter shadows an equally named source.
@@ -1368,15 +1368,15 @@ raw front_step :: {fs : Tree} -> Tree :=>
 								let source := source_of(fs, dflt_e, reads)
 								if (source.fst == "ReadBind" || source.fst == "ReadField") {
 									collect_reads(fs, [source], target, [], [])
-								} else { collect_records([pair(nm, meta)], target, pair([], [])) }
+								} else { collect_records([(nm, meta)], target, ([], [])) }
 							} else { collect_reads(fs, reads, target, [], []) }
 							let items := queue_check(defaults)
 							let fs1 := fs_set(fs_set(fs_set(fs_set(local, 0, bindings1), 5, items), 8, deltas1), 15, cm1)
-							step_emit_item(pair("GivenDefault", nm), bind_given(fs1, nm, dv, fields))
+							step_emit_item(("GivenDefault", nm), bind_given(fs1, nm, dv, fields))
 						}
 					}
 				} else if (fs_raw_mode(fs)) {
-					step_emit_item(pair("GivenRaw", nm), fs_set(fs, 5, rest))
+					step_emit_item(("GivenRaw", nm), fs_set(fs, 5, rest))
 				} else {
 					step_failed(raw_append("missing required given fill: ", nm))
 				}
@@ -1392,14 +1392,14 @@ raw front_step :: {fs : Tree} -> Tree :=>
 					else {
 						let (fills, prepared) := r_fills.snd
 						let eff_raw := is_r
-						let cache_key := pair(path, pair(eff_raw, fills))
+						let cache_key := (path, eff_raw, fills)
 						let hit := st_lookup(fs_mod_cache(prepared), cache_key)
 						if (is_stem(hit)) {
 							let rec_v := art_record(hit.fst)
 							let fs_cm := fs_set(prepared, 15, st_merge_core_map(art_core_map(hit.fst), fs_core_map(prepared)))
 							commit_decl(fs_cm, nm, opt_ty_e, rec_v, t, imported_record(hit.fst), t, is_priv, t, [], rest)
 						} else {
-							let susp := pair("SuspDef", pair(nm, pair(opt_ty_e, pair(is_priv, pair(t, cache_key)))))
+							let susp := ("SuspDef", nm, opt_ty_e, is_priv, t, cache_key)
 							let fs1 := fs_set(fs_set(prepared, 5, rest), 12, susp)
 							step_need_file(mk_mod_req(path, eff_raw, fills), fs1)
 						}
@@ -1420,7 +1420,7 @@ raw front_step :: {fs : Tree} -> Tree :=>
 				let (nm, tv) := ntv
 				let (opt_ty_e, val_e) := tv
 				// Raw mode takes the fast path and never evaluates the `guard(...)` head.
-				let rg := if (fs_raw_mode(fs)) { pair("Ok", pair(t, [])) } else { eval_expr_in(fs, g_e) }
+				let rg := if (fs_raw_mode(fs)) { ("Ok", t, []) } else { eval_expr_in(fs, g_e) }
 				if (rg.fst != "Ok") { step_failed(err_in_def(nm, rg.snd)) }
 				else {
 					let g_opt := if (fs_raw_mode(fs)) { t } else { t(rg.snd.fst) }
@@ -1439,10 +1439,10 @@ raw front_step :: {fs : Tree} -> Tree :=>
 					let rr := eval_expr_in(fs, rhs_e)
 					if (rr.fst != "Ok") { step_failed(rr.snd) }
 					else {
-						let tests1 := cons(pair(rl.snd.fst, rr.snd.fst), fs_tests_rev(fs))
+						let tests1 := cons((rl.snd.fst, rr.snd.fst), fs_tests_rev(fs))
 						let deltas1 := cons(delta_test(rl.snd.fst, rr.snd.fst), fs_deltas_rev(fs))
 						let fs1 := fs_set(fs_set(fs_set(fs, 5, rest), 7, tests1), 8, deltas1)
-						step_emit_item(pair("Test", t), with_checks(fs1, "test", st_append(rr.snd.snd, rl.snd.snd)))
+						step_emit_item(("Test", t), with_checks(fs1, "test", st_append(rr.snd.snd, rl.snd.snd)))
 					}
 				}
 			} else {
@@ -1456,11 +1456,11 @@ raw front_step :: {fs : Tree} -> Tree :=>
 /// Returns `Ok(next_state) | Err(msg)`.
 raw front_supply_module :: {fs : Tree, canonical_id : Tree, mod_art : Tree} -> Tree :=>
 	if (st_mem(fs_import_stack(fs), canonical_id)) {
-		pair("Err", "import cycle detected")
+		("Err", "import cycle detected")
 	} else {
 		let susp := fs_suspended(fs)
 		if (susp == t) {
-			pair("Err", "front_supply_module called when not awaiting a module")
+			("Err", "front_supply_module called when not awaiting a module")
 		} else if (susp.fst == "SuspOpen") {
 			let cache_key := susp.snd
 			let path := cache_key.fst
@@ -1472,13 +1472,13 @@ raw front_supply_module :: {fs : Tree, canonical_id : Tree, mod_art : Tree} -> T
 			let (opt_g, cache_key) := rest3
 			let rec_v := art_record(mod_art)
 			let cm1 := st_merge_core_map(art_core_map(mod_art), fs_core_map(fs))
-			let fs_cached := fs_set(fs_set(fs_set(fs, 10, cons(pair(cache_key, mod_art), fs_mod_cache(fs))), 12, t), 15, cm1)
+			let fs_cached := fs_set(fs_set(fs_set(fs, 10, cons((cache_key, mod_art), fs_mod_cache(fs))), 12, t), 15, cm1)
 			let step_res := commit_decl(fs_cached, nm, opt_ty_e, rec_v, t, imported_record(mod_art), t, is_priv, opt_g, [], fs_items_rem(fs))
-			if (step_res.fst == "EmitItem") { pair("Ok", step_res.snd.snd) }
-			else if (step_res.fst == "Failed") { pair("Err", step_res.snd) }
-			else { pair("Err", "unexpected step result in front_supply_module") }
+			if (step_res.fst == "EmitItem") { ("Ok", step_res.snd.snd) }
+			else if (step_res.fst == "Failed") { ("Err", step_res.snd) }
+			else { ("Err", "unexpected step result in front_supply_module") }
 		} else {
-			pair("Err", "unknown suspension kind")
+			("Err", "unknown suspension kind")
 		}
 	}
 

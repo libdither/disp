@@ -17,10 +17,10 @@ raw open use raw "core_ir.disp"
 
 // ---- 1. List & Extended Module AST Isomorphisms
 raw let rec split_last := {xs} =>
-	if (is_nil(tail(xs))) { pair([], head(xs)) }
+	if (is_nil(tail(xs))) { ([], head(xs)) }
 	else {
 		let r := split_last(tail(xs))
-		pair(cons(head(xs), r.fst), r.snd)
+		(cons(head(xs), r.fst), r.snd)
 	}
 
 raw singleton_iso : PartialIso := PartialIso.new{
@@ -35,47 +35,47 @@ raw snoc_iso : PartialIso := PartialIso.new{
 
 // Extended expression constructors (alongside `Core.*` from `syn.disp`)
 raw str_iso : PartialIso := PartialIso.new{
-	to   := {s} => Some(pair("Str", s))
+	to   := {s} => Some(("Str", s))
 	from := {c} => if (is_fork(c) && c.fst == "Str") { Some(c.snd) } else { None }
 }
 
 raw arrow_iso : PartialIso := PartialIso.new{
-	to   := {p} => if (is_fork(p)) { Some(pair("Arrow", p)) } else { None }
+	to   := {p} => if (is_fork(p)) { Some(("Arrow", p)) } else { None }
 	from := {c} => if (is_fork(c) && c.fst == "Arrow") { Some(c.snd) } else { None }
 }
 
 raw pi_iso : PartialIso := PartialIso.new{
-	to   := {p} => if (is_fork(p) && is_fork(p.snd)) { Some(pair("Pi", p)) } else { None }
+	to   := {p} => if (is_fork(p) && is_fork(p.snd)) { Some(("Pi", p)) } else { None }
 	from := {c} => if (is_fork(c) && c.fst == "Pi") { Some(c.snd) } else { None }
 }
 
 raw use_raw_iso : PartialIso := PartialIso.new{
-	to   := {path} => Some(pair("UseMod", pair(true, path)))
+	to   := {path} => Some(("UseMod", true, path))
 	from := {c} =>
 		if (is_fork(c) && c.fst == "UseMod" && is_fork(c.snd) && c.snd.fst) { Some(c.snd.snd) }
 		else { None }
 }
 
 raw use_typed_iso : PartialIso := PartialIso.new{
-	to   := {path} => Some(pair("UseMod", pair(false, path)))
+	to   := {path} => Some(("UseMod", false, path))
 	from := {c} =>
 		if (is_fork(c) && c.fst == "UseMod" && is_fork(c.snd) && not(c.snd.fst)) { Some(c.snd.snd) }
 		else { None }
 }
 
 raw rec_lit_iso : PartialIso := PartialIso.new{
-	to   := {fs} => Some(pair("RecLit", fs))
+	to   := {fs} => Some(("RecLit", fs))
 	from := {c} => if (is_fork(c) && c.fst == "RecLit") { Some(c.snd) } else { None }
 }
 
 // Top-level module item constructors
 raw open_item_iso : PartialIso := PartialIso.new{
-	to   := {u} => Some(pair("OpenItem", u))
+	to   := {u} => Some(("OpenItem", u))
 	from := {c} => if (is_fork(c) && c.fst == "OpenItem") { Some(c.snd) } else { None }
 }
 
 raw test_item_iso : PartialIso := PartialIso.new{
-	to   := {p} => if (is_fork(p)) { Some(pair("TestItem", p)) } else { None }
+	to   := {p} => if (is_fork(p)) { Some(("TestItem", p)) } else { None }
 	from := {c} => if (is_fork(c) && c.fst == "TestItem") { Some(c.snd) } else { None }
 }
 
@@ -84,13 +84,13 @@ raw def_typed_iso : PartialIso := PartialIso.new{
 		if (is_fork(p) && is_fork(p.snd)) {
 			let (nm, tv) := p
 			let (ty, v) := tv
-			Some(pair("DefItem", pair(nm, pair(Some(ty), v))))
+			Some(("DefItem", nm, Some(ty), v))
 		} else { None }
 	from := {c} =>
 		if (is_fork(c) && c.fst == "DefItem" && is_fork(c.snd) && is_fork(c.snd.snd)) {
 			let (nm, otv) := c.snd
 			let (oty, v) := otv
-			if (oty.fst == "Some") { Some(pair(nm, pair(oty.snd, v))) } else { None }
+			if (oty.fst == "Some") { Some((nm, oty.snd, v)) } else { None }
 		} else { None }
 }
 
@@ -98,13 +98,13 @@ raw def_untyped_iso : PartialIso := PartialIso.new{
 	to := {p} =>
 		if (is_fork(p)) {
 			let (nm, v) := p
-			Some(pair("DefItem", pair(nm, pair(None, v))))
+			Some(("DefItem", nm, None, v))
 		} else { None }
 	from := {c} =>
 		if (is_fork(c) && c.fst == "DefItem" && is_fork(c.snd) && is_fork(c.snd.snd)) {
 			let (nm, otv) := c.snd
 			let (oty, v) := otv
-			if (oty.fst == "None") { Some(pair(nm, v)) } else { None }
+			if (oty.fst == "None") { Some((nm, v)) } else { None }
 		} else { None }
 }
 
@@ -113,13 +113,13 @@ raw let_typed_iso : PartialIso := PartialIso.new{
 		if (is_fork(p) && is_fork(p.snd)) {
 			let (nm, tv) := p
 			let (ty, v) := tv
-			Some(pair("LetItem", pair(nm, pair(Some(ty), v))))
+			Some(("LetItem", nm, Some(ty), v))
 		} else { None }
 	from := {c} =>
 		if (is_fork(c) && c.fst == "LetItem" && is_fork(c.snd) && is_fork(c.snd.snd)) {
 			let (nm, otv) := c.snd
 			let (oty, v) := otv
-			if (oty.fst == "Some") { Some(pair(nm, pair(oty.snd, v))) } else { None }
+			if (oty.fst == "Some") { Some((nm, oty.snd, v)) } else { None }
 		} else { None }
 }
 
@@ -127,13 +127,13 @@ raw let_untyped_iso : PartialIso := PartialIso.new{
 	to := {p} =>
 		if (is_fork(p)) {
 			let (nm, v) := p
-			Some(pair("LetItem", pair(nm, pair(None, v))))
+			Some(("LetItem", nm, None, v))
 		} else { None }
 	from := {c} =>
 		if (is_fork(c) && c.fst == "LetItem" && is_fork(c.snd) && is_fork(c.snd.snd)) {
 			let (nm, otv) := c.snd
 			let (oty, v) := otv
-			if (oty.fst == "None") { Some(pair(nm, v)) } else { None }
+			if (oty.fst == "None") { Some((nm, v)) } else { None }
 		} else { None }
 }
 
@@ -143,14 +143,14 @@ raw guard_typed_iso : PartialIso := PartialIso.new{
 			let (g_e, rest) := p
 			let (nm, tv) := rest
 			let (ty, v) := tv
-			Some(pair("GuardItem", pair(g_e, pair(nm, pair(Some(ty), v)))))
+			Some(("GuardItem", g_e, nm, Some(ty), v))
 		} else { None }
 	from := {c} =>
 		if (is_fork(c) && c.fst == "GuardItem" && is_fork(c.snd) && is_fork(c.snd.snd) && is_fork(c.snd.snd.snd)) {
 			let (g_e, rest) := c.snd
 			let (nm, otv) := rest
 			let (oty, v) := otv
-			if (oty.fst == "Some") { Some(pair(g_e, pair(nm, pair(oty.snd, v)))) } else { None }
+			if (oty.fst == "Some") { Some((g_e, nm, oty.snd, v)) } else { None }
 		} else { None }
 }
 
@@ -159,19 +159,19 @@ raw guard_untyped_iso : PartialIso := PartialIso.new{
 		if (is_fork(p) && is_fork(p.snd)) {
 			let (g_e, rest) := p
 			let (nm, v) := rest
-			Some(pair("GuardItem", pair(g_e, pair(nm, pair(None, v)))))
+			Some(("GuardItem", g_e, nm, None, v))
 		} else { None }
 	from := {c} =>
 		if (is_fork(c) && c.fst == "GuardItem" && is_fork(c.snd) && is_fork(c.snd.snd) && is_fork(c.snd.snd.snd)) {
 			let (g_e, rest) := c.snd
 			let (nm, otv) := rest
 			let (oty, v) := otv
-			if (oty.fst == "None") { Some(pair(g_e, pair(nm, v))) } else { None }
+			if (oty.fst == "None") { Some((g_e, nm, v)) } else { None }
 		} else { None }
 }
 
 raw given_item_iso : PartialIso := PartialIso.new{
-	to   := {p} => if (is_fork(p)) { Some(pair("GivenItem", p)) } else { None }
+	to   := {p} => if (is_fork(p)) { Some(("GivenItem", p)) } else { None }
 	from := {c} => if (is_fork(c) && c.fst == "GivenItem") { Some(c.snd) } else { None }
 }
 
@@ -184,31 +184,31 @@ raw let s_str_raw := Syn.Tok("str")
 raw let s_paren := between("(", ")", Syn.Ref("expr"))
 
 raw module_core_grammar := [
-	pair("module", Syn.Chain(Syn.Map(singleton_iso, Syn.Ref("item")), snoc_iso, Syn.Ref("item"))),
-	pair("item",
+	("module", Syn.Chain(Syn.Map(singleton_iso, Syn.Ref("item")), snoc_iso, Syn.Ref("item"))),
+	("item",
 		Syn.Alt(Syn.Op1("OpenItem", Syn.Ref("use_expr")),
 		Syn.Alt(Syn.Op2("TestItem", Syn.Ref("expr"), Syn.Ref("expr")),
 		Syn.Alt(Syn.Op3("GuardItem", Syn.Ref("expr"), s_id, Syn.Ref("expr")),
 		Syn.Alt(Syn.Op2("GivenItem", s_id, Syn.Ref("type")),
 		Syn.Alt(Syn.Op3("LetItem", s_id, Syn.Ref("type"), Syn.Ref("expr")),
 			Syn.Op3("DefItem", s_id, Syn.Ref("type"), Syn.Ref("expr")))))))),
-	pair("use_expr", Syn.Alt(Syn.Op1("UseRaw", s_str_raw), Syn.Op1("UseTyped", s_str_raw))),
-	pair("type",
+	("use_expr", Syn.Alt(Syn.Op1("UseRaw", s_str_raw), Syn.Op1("UseTyped", s_str_raw))),
+	("type",
 		Syn.Alt(Syn.Op3("Pi", s_id, Syn.Ref("type"), Syn.Ref("type")),
 		Syn.Alt(Syn.Op2("Arrow", Syn.Ref("type_atom"), Syn.Ref("type")),
 			Syn.Ref("type_atom")))),
-	pair("type_atom", Syn.Alt(Syn.Ref("call"), Syn.Alt(Syn.Ref("atom"), between("(", ")", Syn.Ref("type"))))),
-	pair("rec_field", Syn.Op2("RecField", s_id, Syn.Ref("expr"))),
-	pair("rec_fields", Syn.Chain(Syn.Map(singleton_iso, Syn.Ref("rec_field")), snoc_iso, Syn.Op1("RecSep", Syn.Ref("rec_field")))),
-	pair("expr", Syn.Op1("Root",
+	("type_atom", Syn.Alt(Syn.Ref("call"), Syn.Alt(Syn.Ref("atom"), between("(", ")", Syn.Ref("type"))))),
+	("rec_field", Syn.Op2("RecField", s_id, Syn.Ref("expr"))),
+	("rec_fields", Syn.Chain(Syn.Map(singleton_iso, Syn.Ref("rec_field")), snoc_iso, Syn.Op1("RecSep", Syn.Ref("rec_field")))),
+	("expr", Syn.Op1("Root",
 		Syn.Alt(Syn.Op2("Lam", s_id, Syn.Ref("expr")),
 		Syn.Alt(Syn.Op3("Let", s_id, Syn.Ref("expr"), Syn.Ref("expr")),
 		Syn.Alt(Syn.Op3("If", Syn.Ref("cond"), Syn.Ref("expr"), Syn.Ref("expr")),
 			Syn.Ref("bin")))))),
-	pair("cond", Syn.Ref("bin")),
-	pair("bin",  Syn.Op2("Bin", Syn.Ref("call"), Syn.Ref("expr"))),
-	pair("call", Syn.Op2("App", Syn.Ref("atom"), Syn.Ref("expr"))),
-	pair("atom",
+	("cond", Syn.Ref("bin")),
+	("bin",  Syn.Op2("Bin", Syn.Ref("call"), Syn.Ref("expr"))),
+	("call", Syn.Op2("App", Syn.Ref("atom"), Syn.Ref("expr"))),
+	("atom",
 		Syn.Alt(Syn.Op1("RecLit", Syn.Ref("rec_fields")),
 		Syn.Alt(s_num,
 		Syn.Alt(s_str,
@@ -484,7 +484,7 @@ raw let rec lower_mod_expr := {locals, e} => {
 		else { c_use(path, false, opt_none) }
 	}
 	else if (tag == "RecLit") {
-		let fs := map(pay, {f} => pair(f.fst, lower_mod_expr(locals, f.snd)))
+		let fs := map(pay, {f} => (f.fst, lower_mod_expr(locals, f.snd)))
 		c_rec(fs)
 	}
 	else { c_leaf }

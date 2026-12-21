@@ -21,8 +21,8 @@ raw let rec prefix := {head, s} =>
 	else { prefix(head.tail, s.tail) }
 
 raw let rec split := {line, acc} =>
-	if (line.is_nil) { pair(raw_rev(acc), t) }
-	else if (line.head == 61) { pair(raw_rev(acc), t(line.tail)) }
+	if (line.is_nil) { (raw_rev(acc), t) }
+	else if (line.head == 61) { (raw_rev(acc), t(line.tail)) }
 	else { split(line.tail, cons(line.head, acc)) }
 
 raw let rec bytes := {s} =>
@@ -46,8 +46,8 @@ raw impl Program {
 
 raw let rec parse := {build, args, opts} =>
 	if (args.is_nil || args.head == "--") {
-		if (build && not(args.is_nil)) { pair("Err", "unexpected -- after build") }
-		else { pair("Ok", pair(raw_rev(opts), if (args.is_nil) { [] } else { args.tail })) }
+		if (build && not(args.is_nil)) { ("Err", "unexpected -- after build") }
+		else { ("Ok", raw_rev(opts), if (args.is_nil) { [] } else { args.tail }) }
 	} else {
 		let (name, value) := split(args.head, [])
 		let key := if (name == "-o") { "--out" } else { name }
@@ -58,14 +58,14 @@ raw let rec parse := {build, args, opts} =>
 		let actual := if (file) { "input" } else { key }
 		let inline := is_stem(value)
 		let next := args.tail
-		if (not(file || flag || opt) || (flag && inline)) { pair("Err", raw_append("invalid option ", name)) }
-		else if (not(raw_mem(repeat, actual)) && Program.flag(opts, actual)) { pair("Err", raw_append("duplicate ", actual)) }
-		else if (file || flag) { parse(build, next, cons(pair(actual, args.head), opts)) }
-		else if (not(inline) && next.is_nil) { pair("Err", raw_append("missing value for ", key)) }
+		if (not(file || flag || opt) || (flag && inline)) { ("Err", raw_append("invalid option ", name)) }
+		else if (not(raw_mem(repeat, actual)) && Program.flag(opts, actual)) { ("Err", raw_append("duplicate ", actual)) }
+		else if (file || flag) { parse(build, next, cons((actual, args.head), opts)) }
+		else if (not(inline) && next.is_nil) { ("Err", raw_append("missing value for ", key)) }
 		else {
 			let v := if (inline) { value.fst } else { next.head }
-			if (v.is_nil && key != "--arg") { pair("Err", raw_append("empty value for ", key)) }
-			else { parse(build, if (inline) { next } else { next.tail }, cons(pair(key, v), opts)) }
+			if (v.is_nil && key != "--arg") { ("Err", raw_append("empty value for ", key)) }
+			else { parse(build, if (inline) { next } else { next.tail }, cons((key, v), opts)) }
 		}
 	}
 
@@ -75,19 +75,19 @@ raw impl Program {
 		if (res.fst != "Ok") { res } else {
 			let opts := res.snd.fst
 			let has := Program.flag(opts)
-			if (has("input") == has("-e")) { pair("Err", "expected one source file or -e SOURCE") }
+			if (has("input") == has("-e")) { ("Err", "expected one source file or -e SOURCE") }
 			else if (has("--print") && (has("--record-io") || has("--replay-io") || has("--entry") || not(res.snd.snd.is_nil))) {
-				pair("Err", "printing bindings cannot run an entry point")
+				("Err", "printing bindings cannot run an entry point")
 			}
-			else if (has("--record-io") && has("--replay-io")) { pair("Err", "choose record or replay") }
-			else if (has("--raw") && (has("--verify") || has("--strict-kernel") || has("--certify"))) { pair("Err", "raw source cannot request certification") }
-			else if (has("--emit-dag") && has("--target")) { pair("Err", "duplicate output format") }
-			else if (has("--target") && not(raw_mem(["bin", "dag", "x86-elf", "wasm"], Program.option(opts, "--target", "")))) { pair("Err", "unsupported build target") }
-			else if (has("--mode") && not(raw_mem(["str", "nat", "io", "staged"], Program.option(opts, "--mode", "")))) { pair("Err", "unsupported entry mode") }
+			else if (has("--record-io") && has("--replay-io")) { ("Err", "choose record or replay") }
+			else if (has("--raw") && (has("--verify") || has("--strict-kernel") || has("--certify"))) { ("Err", "raw source cannot request certification") }
+			else if (has("--emit-dag") && has("--target")) { ("Err", "duplicate output format") }
+			else if (has("--target") && not(raw_mem(["bin", "dag", "x86-elf", "wasm"], Program.option(opts, "--target", "")))) { ("Err", "unsupported build target") }
+			else if (has("--mode") && not(raw_mem(["str", "nat", "io", "staged"], Program.option(opts, "--mode", "")))) { ("Err", "unsupported entry mode") }
 			else if (Program.option(opts, "--mode", "") == "staged" &&
 				(has("--raw") || has("--certify") || has("--no-x86-opt") || has("--emit-dag") ||
 					has("--arg") || has("--nat-arg") || Program.option(opts, "--target", "x86-elf") != "x86-elf")) {
-				pair("Err", "staged builds require checked source and x86-elf, without arguments or optimizer flags")
+				("Err", "staged builds require checked source and x86-elf, without arguments or optimizer flags")
 			}
 			else { res }
 		}
@@ -121,7 +121,7 @@ raw let scoped_file := {opts, op, arg} => {
 	if (not(raw_mem(["read_file", "write_file", "exists", "list_dir"], op)) ||
 		cwd.is_nil || cwd.head != 47 || not(bytes(path)) || not(allowed(cwd, roots, abs))) {
 		die(raw_append("capability denied for FS/", op))
-	} else { IO.perform("ScopedFS", op, if (write) { pair(abs, arg.snd) } else { abs }) }
+	} else { IO.perform("ScopedFS", op, if (write) { (abs, arg.snd) } else { abs }) }
 }
 
 raw let invoke := {opts, argv, tag, arg} => {
@@ -146,14 +146,14 @@ raw let rec encode := {tree, tail} =>
 
 raw let rec decode := {s} =>
 	if (s.is_nil || nat_lt(2, s.head)) { t }
-	else if (is_zero(s.head)) { t(pair(t, s.tail)) }
+	else if (is_zero(s.head)) { t((t, s.tail)) }
 	else {
 		let a := decode(s.tail)
 		if (not(is_stem(a))) { t }
-		else if (s.head == 1) { t(pair(t(a.fst.fst), a.fst.snd)) }
+		else if (s.head == 1) { t((t(a.fst.fst), a.fst.snd)) }
 		else {
 			let b := decode(a.fst.snd)
-			if (not(is_stem(b))) { t } else { t(pair(pair(a.fst.fst, b.fst.fst), b.fst.snd)) }
+			if (not(is_stem(b))) { t } else { t(((a.fst.fst, b.fst.fst), b.fst.snd)) }
 		}
 	}
 
@@ -180,8 +180,8 @@ raw let rec execute := {opts, argv, record, seen, replay, log, m} =>
 	else if (m.fst != "Op") { die("entry must be an IO value") }
 	else {
 		let (tag, arg, k) := m.snd
-		let request := pair(tag, arg)
-		let exit := tag == pair("Proc", "exit")
+		let request := (tag, arg)
+		let exit := tag == ("Proc", "exit")
 		if (replay) {
 			let event := decode(log)
 			if (not(is_stem(event)) || event.fst.fst.fst != request) { die("IO replay mismatch") }
@@ -189,7 +189,7 @@ raw let rec execute := {opts, argv, record, seen, replay, log, m} =>
 			else { execute(opts, argv, "", [], true, event.fst.snd, k(event.fst.fst.snd)) }
 		} else {
 			r <- if (exit) { IO.pure(t) } else { invoke(opts, argv, tag, arg) }
-			let saved := if (record.is_nil) { [] } else { cons(pair(request, r), seen) }
+			let saved := if (record.is_nil) { [] } else { cons((request, r), seen) }
 			if (exit) { stop(record, saved, false, [], t, t(arg)) }
 			else { execute(opts, argv, record, saved, false, [], k(r)) }
 		}

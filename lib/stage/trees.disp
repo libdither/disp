@@ -4,7 +4,7 @@ open use "../surface_core.disp"
 raw open use raw "trees_x86.disp"
 
 TreeFold := Pair(Nat, Nat)
-DepthSeries := Pair(Nat, Pair(Nat, Nat))
+DepthSeries := Record { min : Nat, stride : Nat, count : Nat }
 raw sum_tree := {leaf, branch} => (leaf, branch)
 raw powers_of_two := {bias} => (2, bias)
 raw depths := {min, stride, count} => (min, stride, count.snd)

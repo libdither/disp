@@ -132,7 +132,7 @@ raw lower_windows := {name, alphabet, full, queries} => {
 		not(all(alphabet, {c} => nat_le(65, c) && nat_le(c, 90))) || is_nil(name) ||
 		nat_lt(64, raw_len(name)) || not(all(full, {k} => nat_le(1, k) && nat_le(k, 3))) ||
 		full != dedup(full) || not(all(queries, valid)) || nat_lt(24, raw_len(queries)) || is_zero(n)) {
-		pair("stage.error", "invalid alphabet, record or word width")
+		("stage.error", "invalid alphabet, record or word width")
 	} else {
 		linux(stdin_arg, block([
 			read_all, select_record(name), translate, setup(widths), parallel(16, "windows"),

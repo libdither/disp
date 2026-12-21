@@ -50,7 +50,7 @@ raw let hypothesis := {defs, rule} => {
 	let vars := Term.vars(0, 3)
 	let fork := Term.fork(Term.var(3), Term.var(4))
 	let pattern := Term.subst(raw_list_set_at(vars, i, fork), rule.fst)
-	let projections := vars ++ [pair("Fst", x), pair("Snd", x)]
+	let projections := vars ++ [("Fst", x), ("Snd", x)]
 	let calls0 := map(Equation.instances(defs, rule, pattern), {args} =>
 		Term.call("ih", map(args, Term.subst(projections))))
 	let steps := chain(calls0 ++ [Term.empty])
@@ -67,21 +67,21 @@ raw let definitions := {base, cand, binding} => {
 	let n := Term.arity(fn)
 	let ops := map(defs, {d} => {
 		let arity := Term.arity(raw_nth(fns, d.fst))
-		pair(d.fst, Reify.function([], d.fst, arity, d.snd))
+		(d.fst, Reify.function([], d.fst, arity, d.snd))
 	})
 	let env := map(ops, {d} => Reify.bind(d.fst, typed(d.snd)))
 	let body := Term.body(raw_nth(cand.snd.fst, worker))
 	let f := Reify.function(env, src, n, Term.body(fn))
 	let w := Reify.function(env, worker, succ(n), body)
 	let refs := [Reify.bind(src, typed(f)), Reify.bind(worker, typed(w)), Reify.bind("seq", seq), ...env]
-	let declarations := map(ops, {d} => pair(raw_append("op", raw_nat_to_str(d.fst)), d.snd))
-	pair(refs, declarations ++ [pair("producer", f), pair("worker", w)])
+	let declarations := map(ops, {d} => (raw_append("op", raw_nat_to_str(d.fst)), d.snd))
+	(refs, declarations ++ [("producer", f), ("worker", w)])
 }
 
 raw let induction := {refs, n, sides, proof} => {
 	let value := if (Term.contains("ih", proof)) { Reify.proof(refs, n, proof) }
 		else { Reify.lemma(refs, n, proof) }
-	pair(Reify.equality(refs, n, sides), value)
+	(Reify.equality(refs, n, sides), value)
 }
 
 // The induction variable is the unmodified input of the recursion.
@@ -91,8 +91,8 @@ raw let rotate := {args} => [raw_nth(args, 2), args.head, args.tail.head]
 raw let transport_law := {refs, defs, lemma, rule} => {
 	let x := Term.var(0)
 	let swap := Term.subst([Term.var(1), Term.var(2), x])
-	let sides := pair(swap(rule.fst), swap(rule.snd))
-	let node := Term.fork(pair("Fst", x), pair("Snd", x))
+	let sides := (swap(rule.fst), swap(rule.snd))
+	let node := Term.fork(("Fst", x), ("Snd", x))
 	let left := Term.subst([node, Term.var(1), Term.var(2)], sides.fst)
 	let extra := if (is_stem(lemma)) { map(Equation.instances(defs, lemma.fst, left), Term.call("law")) } else { [] }
 	let exposed := if (is_stem(lemma)) { Equation.normalize(defs, lemma.fst)(left) } else { left }
@@ -112,12 +112,12 @@ raw let transport_entries := {base, cand, key} => {
 	let b := Term.body(raw_nth(cand.snd.fst, i))
 	let spec := Reify.function(env, i, 2, a)
 	let derived := Reify.function(env, i, 2, b)
-	let decls := [pair("op", operation), pair("spec", spec), pair("derived", derived)]
+	let decls := [("op", operation), ("spec", spec), ("derived", derived)]
 	let refs := [Reify.bind(i, typed(spec)), Reify.bind("result", typed(derived)), ...env]
 	let (known, declarations) := if (is_stem(lemma)) {
 		let law := induction(env, 3, lemma.fst, hypothesis([defs.head], lemma.fst))
-		pair([Reify.bind("law", typed(law)), ...refs], decls ++ [pair("equation", law)])
-	} else { pair(refs, decls) }
+		([Reify.bind("law", typed(law)), ...refs], decls ++ [("equation", law)])
+	} else { (refs, decls) }
 	let transport := transport_law(known, defs, lemma, rule)
 	let context := [Reify.bind("move", typed(transport)), ...known]
 	let proof := branches({old, new} => {
@@ -125,15 +125,15 @@ raw let transport_entries := {base, cand, key} => {
 		let steps := map(Equation.instances([], rule, old), {xs} => Term.call("move", rotate(xs)))
 		hypotheses ++ steps
 	}, a, b)
-	let sides := {xs} => pair(Term.call(i, xs), Term.call("result", xs))
+	let sides := {xs} => (Term.call(i, xs), Term.call("result", xs))
 	let equivalence := induction(context, 2, sides(Term.vars(0, 2)), proof)
-	let verified := declarations ++ [pair("transport", transport), pair("replacement", equivalence)]
+	let verified := declarations ++ [("transport", transport), ("replacement", equivalence)]
 	let (_, fns, entry) := base
 	if (entry == i) { verified }
 	else {
 		let done := [Reify.bind("use", typed(equivalence)), ...context]
 		let n := Term.arity(raw_nth(fns, entry))
-		verified ++ [pair("entry", induction(done, n, sides(args), Term.call("use", args)))]
+		verified ++ [("entry", induction(done, n, sides(args), Term.call("use", args)))]
 	}
 }
 
@@ -165,24 +165,24 @@ raw impl Derivation {
 		let known := [Reify.bind("law", typed(law)), ...refs]
 		let apply := {e} => map(Equation.instances(defs, rule, e), Term.call("law"))
 		let call := Term.call(src, Term.vars(0, n))
-		let invariant := pair(Term.call(worker, Term.vars(0, succ(n))), lift(call, state))
+		let invariant := (Term.call(worker, Term.vars(0, succ(n))), lift(call, state))
 		let proof := branches({a, b} =>
 			map(calls(worker, b), Term.call("ih")) ++ apply(lift(a, state)), original, proposed)
 		let step := induction(known, succ(n), invariant, proof)
-		let aux := decls ++ [pair("equation", law), pair("invariant", step)]
+		let aux := decls ++ [("equation", law), ("invariant", step)]
 		let done := [Reify.bind("step", typed(step)), ...known]
 		let right := Term.body(raw_nth(cand.snd.fst, entry))
 		let finish := Term.call("step", args)
 		if (src == entry) {
 			let unit := branches({a, _} =>
 				map(calls(src, a), Term.call("ih")) ++ apply(lift(a, Term.empty)), original, proposed)
-			let neutral := induction(known, n, pair(lift(call, Term.empty), call), unit)
+			let neutral := induction(known, n, (lift(call, Term.empty), call), unit)
 			let final := [Reify.bind("unit", typed(neutral)), ...done]
 			let end := chain([finish, Term.call("unit", Term.vars(0, n))])
-			aux ++ [pair("unit", neutral), pair("entry", induction(final, n, pair(call, right), end))]
+			aux ++ [("unit", neutral), ("entry", induction(final, n, (call, right), end))]
 		} else {
 			let top := raw_nth(fns, entry)
-			aux ++ [pair("entry", induction(done, Term.arity(top), pair(right, Term.body(top)), finish))]
+			aux ++ [("entry", induction(done, Term.arity(top), (right, Term.body(top)), finish))]
 		}
 	}
 

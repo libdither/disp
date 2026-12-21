@@ -51,10 +51,10 @@ raw let rec dl_starts_with := {pref, s} =>
 	else { false }
 
 raw let rec dl_strip_prefix := {pref, s} =>
-	if (pref.is_nil) { pair("Some", s) }
-	else if (s.is_nil) { pair("None", t) }
+	if (pref.is_nil) { ("Some", s) }
+	else if (s.is_nil) { ("None", t) }
 	else if (pref.head == s.head) { dl_strip_prefix(pref.tail, s.tail) }
-	else { pair("None", t) }
+	else { ("None", t) }
 
 raw let rec dl_trim_ws_front := {cs} =>
 	if (cs.is_nil) { [] }
@@ -82,7 +82,7 @@ raw dl_is_foreign_syntax :: {src : Tree} -> Bool :=> {
 
 /// Convert a 0-based character offset in `src` to 1-based `pair(line, col)`.
 raw let rec dl_line_col_go := {cs, rem, line, col} =>
-	if (is_zero(rem) || cs.is_nil) { pair(line, col) }
+	if (is_zero(rem) || cs.is_nil) { (line, col) }
 	else if (cs.head == 10) { dl_line_col_go(cs.tail, nat_pred(rem), succ(line), 1) }
 	else { dl_line_col_go(cs.tail, nat_pred(rem), line, succ(col)) }
 
@@ -115,7 +115,7 @@ raw rec dl_use_edges_toks := {base_dir, toks, acc_rev} =>
 			let t2 := if (is_raw) { t1.tail } else { t1 }
 			if (not(t2.is_nil) && dl_tk_kind(t2.head) == "str") {
 				let target := dl_join_path(base_dir, dl_decode_str(dl_tk_text(t2.head)))
-				dl_use_edges_toks(base_dir, t2.tail, cons(pair(target, is_raw), acc_rev))
+				dl_use_edges_toks(base_dir, t2.tail, cons((target, is_raw), acc_rev))
 			} else {
 				dl_use_edges_toks(base_dir, toks.tail, acc_rev)
 			}
@@ -128,7 +128,7 @@ raw dl_use_edges :: {file : Tree, src : Tree} -> List(Tree) :=>
 	dl_use_edges_toks(dl_dirname(file), disp_lex(src), [])
 
 raw let rec dl_add_edges := {edges, checked, raw_s} =>
-	if (edges.is_nil) { pair(checked, raw_s) }
+	if (edges.is_nil) { (checked, raw_s) }
 	else {
 		let (to, is_r) := edges.head
 		let c1 := if (not(is_r) && not(raw_mem(checked, to))) { cons(to, checked) } else { checked }
@@ -137,7 +137,7 @@ raw let rec dl_add_edges := {edges, checked, raw_s} =>
 	}
 
 raw let rec dl_collect_sets := {file_srcs, checked, raw_s} =>
-	if (file_srcs.is_nil) { pair(checked, raw_s) }
+	if (file_srcs.is_nil) { (checked, raw_s) }
 	else {
 		let (f, src) := file_srcs.head
 		let edges := dl_use_edges(f, src)
@@ -156,7 +156,7 @@ raw let rec dl_tag_files := {file_srcs, checked, raw_s} =>
 			else if (in_c) { "checked" }
 			else if (in_r) { "raw" }
 			else { "root" }
-		cons(pair(f, cat), dl_tag_files(file_srcs.tail, checked, raw_s))
+		cons((f, cat), dl_tag_files(file_srcs.tail, checked, raw_s))
 	}
 
 /// Classify `List(Pair(rel_path, src))` into `List(Pair(rel_path, "checked"|"bootstrap"|"raw"|"root"))`.
@@ -201,7 +201,7 @@ raw let rec dl_scan_toks := {src, file, load_cat, toks, depth, prev_id, is_rec_d
 				else if (not(is_zero(depth))) { "nested" }
 				else { "decl" }
 			let bound := if (kind == "decl") { dl_scan_bound(toks.tail, 0) } else { false }
-			let finding := pair("DocFinding", [file, line, col, kind, prev_id, bound, load_cat])
+			let finding := ("DocFinding", [file, line, col, kind, prev_id, bound, load_cat])
 			dl_scan_toks(src, file, load_cat, toks.tail, depth, "(key)", false, cons(finding, acc_rev))
 		} else if (k == "sym" && dl_is_open(txt)) {
 			dl_scan_toks(src, file, load_cat, toks.tail, succ(depth), "(key)", is_rec_decl, acc_rev)

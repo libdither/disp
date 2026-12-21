@@ -22,7 +22,7 @@ rec lm_get : List(Tree) -> Nat -> Tree := {mem, k} =>
 
 /// Prepend `k -> v` binding (first binding wins; lowers to O(1) Wasm-1 `Store(k, stem(v))` in tail loops).
 lm_set : List(Tree) -> Nat -> Tree -> List(Tree) := {mem, k, v} =>
-	cons(pair(k, v), mem)
+	cons((k, v), mem)
 
 /// Lookup `k` with default `dflt` (matches `uf_get` shape for direct O(1) linear-memory lowering).
 rec lm_get_or : List(Tree) -> Tree -> Tree -> Tree := {mem, k, dflt} =>
@@ -43,7 +43,7 @@ lm_uf_find : List(Tree) -> Tree -> Tree := {parent, id} => lm_uf_find_go(parent,
 lm_uf_union : List(Tree) -> Tree -> Tree -> List(Tree) := {parent, a, b} => {
 	let ra := lm_uf_find(parent, a)
 	let rb := lm_uf_find(parent, b)
-	if (ra == rb) { parent } else { cons(pair(ra, rb), parent) }
+	if (ra == rb) { parent } else { cons((ra, rb), parent) }
 }
 
 lm_uf_same : List(Tree) -> Tree -> Tree -> Bool := {parent, a, b} =>

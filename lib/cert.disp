@@ -22,18 +22,18 @@ run_sound_kernel : SoundPredKernel -> (Tree -> Bool) -> Tree -> Bool :=
 
 /// Certified Kernel #1: direct predicate evaluator
 direct_kernel : SoundPredKernel :=
-	pair({P, v} => P(v), {_P, _v, _e} => t)
+	({P, v} => P(v), {_P, _v, _e} => t)
 
 /// Certified Kernel #2: fast leaf-only checker (only accepts `t` when `P(t) == true`)
 fast_leaf_kernel : SoundPredKernel :=
-	pair(
+	(
 		{P, v} => if (is_leaf(v)) { P(t) } else { false },
 		{P, v} => if (is_leaf(v)) { {_e} => t } else { {_e} => t }
 	)
 
 /// Certified Kernel #3: conjunction of two certified kernels is still certified
 and_kernel : SoundPredKernel -> SoundPredKernel -> SoundPredKernel :=
-	{K1, K2} => pair(
+	{K1, K2} => (
 		{P, v} => if (K1.fst(P, v)) { K2.fst(P, v) } else { false },
 		{P, v} => if (K1.fst(P, v)) { {e} => seq(K2.snd(P, v, e), t) } else { {_e} => t }
 	)
@@ -49,21 +49,26 @@ IsSoundModWrapper : ((Tree -> Bool) -> Tree -> Bool) -> Type_0 :=
 	{W} => {P : Tree -> Bool, entries : Tree} -> Eq(W(P, entries), true) -> Eq(P(entries), true)
 
 /// Parent references recognized by the host `seed_cert` verifier
-ParentT0 : Nat -> Nat -> Any := {d, f} => pair("T0", pair(d, f))
-ParentT0Row : Any -> Nat -> Nat -> Any := {row, d, f} => pair("T0Row", pair(row, pair(d, f)))
-ParentCert : Any -> Any := {parent_cert} => pair("Cert", parent_cert)
+ParentT0 : Nat -> Nat -> Any := {d, f} => ("T0", d, f)
+ParentT0Row : Any -> Nat -> Nat -> Any := {row, d, f} => ("T0Row", row, d, f)
+ParentCert : Any -> Any := {parent_cert} => ("Cert", parent_cert)
 
 // Keep the checker and its evidence typed when packaging them as data.
-let direct_token := Pair(Any, Pair(Any, Pair(Tree -> Bool, Any)))
-WrappedToken : Type_0 := Pair(Any, Pair(Any, Sigma((Tree -> Bool) -> Tree -> Bool, IsSoundModWrapper)))
+let direct_token := Record { tag : Any, parent_ref : Any, checker : Tree -> Bool, proof : Any }
+WrappedToken : Type_0 := Record {
+	tag : Any
+	parent_ref : Any
+	wrapper : (Tree -> Bool) -> Tree -> Bool
+	proof : IsSoundModWrapper(wrapper)
+}
 
 /// Bundle a concrete module checker + soundness proof into a `seed_cert` token
 cert_mod_direct : {parent_ref : Any, K : Tree -> Bool, proof : Any} -> direct_token :=>
-	pair("SeedCertDirect", pair(parent_ref, pair(K, proof)))
+	("SeedCertDirect", parent_ref, K, proof)
 
 /// Bundle a parametric module-checker wrapper + soundness proof into a `seed_cert` token
 cert_mod_wrap : {parent_ref : Any, W : (Tree -> Bool) -> Tree -> Bool, proof : IsSoundModWrapper(W)} -> WrappedToken :=>
-	pair("SeedCertWrap", pair(parent_ref, pair(W, proof)))
+	("SeedCertWrap", parent_ref, W, proof)
 
 /// Fast shape-guard wrapper: rejects non-list/non-pair malformed module spines before delegating to `P`
 guard_mod_wrap : (Tree -> Bool) -> Tree -> Bool :=

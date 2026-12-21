@@ -23,13 +23,13 @@ Bit01 : Type_0 := Data({n} =>
 bool_to_bit : Bool -> Bit01 := {b} => if (b) { 1 } else { 0 }
 bit_to_bool : Bit01 -> Bool := {n} => not(is_zero(n))
 
-bool_bit_equiv : Equiv(Bool, Bit01) := pair(
+bool_bit_equiv : Equiv(Bool, Bit01) := (
 	bool_to_bit,
-	pair(bit_to_bool, pair({b} => if (b) { qed } else { qed }, {n} => if (is_zero(n)) { qed } else { qed })))
+	bit_to_bool, {b} => if (b) { qed } else { qed }, {n} => if (is_zero(n)) { qed } else { qed })
 
 bit_flip : Bit01 -> Bit01 := {n} => if (is_zero(n)) { 1 } else { 0 }
 bit_meet : Bit01 -> Bit01 -> Bit01 := {a, b} => if (is_zero(a)) { 0 } else { b }
-bit_alg : (BoolAlgF(Bit01)).fst := pair(1, pair(bit_flip, bit_meet))
+bit_alg : (BoolAlgF(Bit01)).fst := (1, bit_flip, bit_meet)
 
 /// Entire `BoolAlgF(Bool)` (`{ unit, flip, meet }`) transported in one call from `Bit01` to `Bool`
 transported_bool_alg : (BoolAlgF(Bool)).fst :=
@@ -49,7 +49,7 @@ view_transport_bit_and : View(Bool -> Bool -> Bool) :=
 
 // ---- 2. `Bool <-> Bool` (De Morgan dual): whole `MonoidRecF` transported in one `Transport.coe` call ----
 
-bool_and_monoid : (MonoidRecF(Bool)).fst := pair(true, {a, b} => a && b)
+bool_and_monoid : (MonoidRecF(Bool)).fst := (true, {a, b} => a && b)
 
 transported_bool_or_monoid : (MonoidRecF(Bool)).fst :=
 	Transport.coe(MonoidRecF, MonoidRecF.tr, Bool, Bool, bool_not_equiv, bool_and_monoid)

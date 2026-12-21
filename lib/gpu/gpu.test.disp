@@ -99,7 +99,7 @@ test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 2, 1, [g_when(GCmpOp.EqU32, g_lid_
 test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [g_store(0, g_u32(0), g_lds_load(g_u32(0)))])) = false
 test gpu_validate_kernel(g_kernel(1, 0, 1, 0, 1, 1, [g_for(0, g_u32(0), g_u32(2), 0, g_store(0, g_var(0), g_u32(1)))])) = false
 test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [g_store(1, g_u32(0), g_u32(0))])) = false
-test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [g_store(0, g_u32(0), pair("Invalid", t))])) = false
+test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [g_store(0, g_u32(0), ("Invalid", t))])) = false
 test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [g_store(0, g_u32(0), GExpr.Bin(GCmpOp.EqU32, g_u32(0), g_u32(1)))])) = false
 test gpu_validate_kernel(g_kernel(1, 0, 1, 0, 1, 1, [g_set(false, g_u32(0))])) = false
 test gpu_validate_kernel(g_kernel(0, 0, 1, 0, 2, 1, [g_set(0, g_lid_x), g_while(GCmpOp.LtU32, g_var(0), g_u32(1), g_seq([g_set(0, g_u32(1)), g_barrier]))])) = false
@@ -108,11 +108,11 @@ test gpu_validate_kernel(g_kernel(0, 0, 1, 0, 2, 1, [g_for(0, g_u32(0), g_lid_x,
 test gpu_validate_kernel(g_kernel(1, 0, 0, 4, 1, 1, [g_store(0, g_u32(0), g_lds_load(g_u32(1)))])) = false
 test gpu_validate_kernel(g_kernel(1, 0, 0, 4, 1, 1, [g_lds_store(g_u32(4), g_u32(0))])) = false
 test gpu_validate_kernel(g_kernel(1, 0, 0, 4, 1, 1, [g_store(0, g_u32(0), g_lds_load(g_u32(0)))])) = true
-test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [pair(GStmt.Barrier.fst, 1)])) = false
-test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [g_store(0, pair(GExpr.GlobalIdX.fst, 1), g_u32(0))])) = false
-test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [g_store(0, g_u32(0), GExpr.Bin(pair(GBinOp.AddU32.fst, 1), g_u32(0), g_u32(1)))])) = false
-test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [g_store(0, g_u32(0), GExpr.Un(pair(GUnOp.RcpF32.fst, 1), g_u32(0)))])) = false
-test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [g_when(pair(GCmpOp.LtU32.fst, 1), g_u32(0), g_u32(1), g_seq([]))])) = false
+test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [(GStmt.Barrier.fst, 1)])) = false
+test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [g_store(0, (GExpr.GlobalIdX.fst, 1), g_u32(0))])) = false
+test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [g_store(0, g_u32(0), GExpr.Bin((GBinOp.AddU32.fst, 1), g_u32(0), g_u32(1)))])) = false
+test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [g_store(0, g_u32(0), GExpr.Un((GUnOp.RcpF32.fst, 1), g_u32(0)))])) = false
+test gpu_validate_kernel(g_kernel(1, 0, 0, 0, 1, 1, [g_when((GCmpOp.LtU32.fst, 1), g_u32(0), g_u32(1), g_seq([]))])) = false
 
 // ---- 4. SIMT evaluator (`eval.disp`)
 

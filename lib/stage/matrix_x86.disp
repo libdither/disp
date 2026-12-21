@@ -65,7 +65,7 @@ raw let rayleigh := block([
 
 raw lower_power := {q, iterations} =>
 	if (raw_len(q) != 6 || is_zero(q.head) || is_zero(iterations)) {
-		pair("stage.error", "expected positive denominator and iteration count")
+		("stage.error", "expected positive denominator and iteration count")
 	} else {
 		let lanes := unroll(16, {i} => little(real(raw_nat_to_str(i))))
 		linux(count_arg(1, "1000000"), block([

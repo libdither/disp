@@ -103,7 +103,7 @@ raw rec experiment_options := {compiler, args, flags} =>
 			Archive.fail(raw_append("bad option ", key))
 		} else if (not(many) && is_stem(raw_assoc_lookup(flags, key))) {
 			Archive.fail(raw_append("duplicate option ", key))
-		} else { experiment_options(compiler, args.tail, cons(pair(key, val), flags)) }
+		} else { experiment_options(compiler, args.tail, cons((key, val), flags)) }
 	}
 
 raw experiment_option := {flags, key, fallback} => {
@@ -121,7 +121,7 @@ raw experiment_number := {flags, key, fallback, limit} => {
 }
 
 raw load_policy := {dir, id} =>
-	if (id == "-") { IO.pure(pair("-", Policy.full)) }
+	if (id == "-") { IO.pure(("-", Policy.full)) }
 	else {
 		data <- Archive.get(dir, "policy", id)
 		let rows := Archive.lines(data)
@@ -147,7 +147,7 @@ raw load_policy := {dir, id} =>
 					prior <- if (before == "-") { IO.pure("") } else { Archive.get(dir, "history", before) }
 					if (not(Evidence.policy(Policy.show(recipe), report.head, raw_nth(report, 2), lines.tail,
 						Archive.lines(prior), Archive.lines(history)))) { Archive.fail("invalid policy trial") }
-					else { IO.pure(pair(parent, recipe)) }
+					else { IO.pure((parent, recipe)) }
 				}
 			}
 		}

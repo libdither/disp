@@ -155,7 +155,7 @@ raw let results := {patterns} => block([
 raw lower_regex := {width, patterns, edits} =>
 	if (nat_lt(32, raw_len(patterns)) || not(all(patterns, {p} => nat_le(raw_len(p.fst), 64) && regular(p.snd))) ||
 		not(all(edits, valid_edit)) || nat_lt(16, buffer_factor(edits))) {
-		pair("stage.error", "unsupported expression or excessive edit expansion")
+		("stage.error", "unsupported expression or excessive edit expansion")
 	} else {
 		let n := raw_len(patterns)
 		linux(stdin_arg, block([

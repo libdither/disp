@@ -9,8 +9,8 @@ Translation := List(Pair(Nat, Nat))
 raw let upper := {c} => nat_le(65, c) && nat_le(c, 90)
 raw letters := {source, dest} =>
 	if (raw_len(source) != raw_len(dest) || not(all(source, upper)) || not(all(dest, upper))) { [] }
-	else { map(zip(source, dest), {p} => pair(p.fst - 65, p.snd - 65)) }
-raw same_order := {table} => pair(false, table)
-raw reverse_order := {table} => pair(true, table)
+	else { map(zip(source, dest), {p} => (p.fst - 65, p.snd - 65)) }
+raw same_order := {table} => (false, table)
+raw reverse_order := {table} => (true, table)
 raw map_records := {width, edit} =>
-	lower_translation(width, edit.fst, map(edit.snd, {p} => pair(65 + p.fst, 65 + p.snd)))
+	lower_translation(width, edit.fst, map(edit.snd, {p} => (65 + p.fst, 65 + p.snd)))

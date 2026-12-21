@@ -5,7 +5,7 @@ open use raw "auto.disp"
 open use raw "elim.disp"
 
 let certify := {row, edges, T, v} => {
-	let entries := [pair(t, pair(T, v))]
+	let entries := [(t, T, v)]
 	let proofs := auto_cert_imports(row, 6, 4096, edges, nil, entries)
 	if let Stem(pfs) = proofs { Cert.new(row, edges, T, v, pfs.fst) } else { t }
 }

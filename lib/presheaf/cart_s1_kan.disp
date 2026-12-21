@@ -12,7 +12,7 @@ open use "./cart_cube.disp"
 open use "./kan_core.disp"
 open use "./cart_s1.disp"
 
-let elab_settings := cons(pair("seed_depth", 18), elab_settings)
+let elab_settings := cons(("seed_depth", 18), elab_settings)
 
 impl CartS1Kan {
 	/// 2-box Kan fibrancy operations for `CartS1.psh` via `KanCore.mk_ops`

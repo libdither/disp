@@ -10,7 +10,7 @@ open use "../presheaf.disp"
 open use "./cart_cube.disp"
 open use "./kan_core.disp"
 
-let elab_settings := cons(pair("seed_depth", 16), elab_settings)
+let elab_settings := cons(("seed_depth", 16), elab_settings)
 
 impl CartKan {
 	OpenBox : CartCube.PSh -> Type_0 := {X} => KanCore.OpenBox(CartCube.Hom, CartCube.i0, CartCube.i1, X)

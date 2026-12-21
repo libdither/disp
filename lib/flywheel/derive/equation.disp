@@ -23,13 +23,13 @@ raw let apply := {rule, allows, e} => {
 	if (is_stem(m) && allows(m.fst)) { Term.subst(m.fst, rule.snd) } else { e }
 }
 
-raw let no := pair("Stem", Term.empty)
+raw let no := ("Stem", Term.empty)
 raw let truth := {b} => if (b) { Term.empty } else { no }
-raw let literal := {x} => if (is_leaf(x)) { Term.empty } else { pair("Const", x) }
+raw let literal := {x} => if (is_leaf(x)) { Term.empty } else { ("Const", x) }
 raw let view := {x} =>
 	if (x.fst != "Const") { x }
 	else if (is_leaf(x.snd)) { Term.empty }
-	else if (is_stem(x.snd)) { pair("Stem", literal(x.snd.fst)) }
+	else if (is_stem(x.snd)) { ("Stem", literal(x.snd.fst)) }
 	else { Term.fork(literal(x.snd.fst), literal(x.snd.snd)) }
 
 raw let tag := {x} =>
@@ -62,14 +62,14 @@ raw let simplify := {e} => {
 // opposite sides of an obligation. Fold closed constructors, never unfold
 // an unbounded constant into a possibly exponential syntax tree.
 raw let rec compact := {e} =>
-	if (e.fst == "Leaf") { pair("Const", t) }
+	if (e.fst == "Leaf") { ("Const", t) }
 	else if (Term.children(e).is_nil) { e }
 	else {
 		let mid := Term.rebuild(e, compact)
 		let (tag0, p) := mid
 		if (tag0 == "Fork" && p.fst.fst == "Const" && p.snd.fst == "Const") {
-			pair("Const", pair(p.fst.snd, p.snd.snd))
-		} else if (tag0 == "Stem" && p.fst == "Const") { pair("Const", t(p.snd)) }
+			("Const", p.fst.snd, p.snd.snd)
+		} else if (tag0 == "Stem" && p.fst == "Const") { ("Const", t(p.snd)) }
 		else { mid }
 	}
 
@@ -98,7 +98,7 @@ raw let rec reduce_term := {defs, rule, allows, fuel, e} =>
 		if (result == mid) { mid } else { reduce_term(defs, rule, allows, nat_pred(fuel), result) }
 	}
 
-raw let cases := [Term.empty, pair("Stem", Term.var(3)), Term.fork(Term.var(3), Term.var(4))]
+raw let cases := [Term.empty, ("Stem", Term.var(3)), Term.fork(Term.var(3), Term.var(4))]
 
 raw let prove_with := {prepare, defs, rule, pivot} =>
 	all(cases, {instance} => {
@@ -123,7 +123,7 @@ raw let rec uses := {rule, fuel, e} => {
 }
 
 raw impl Equation {
-	compute := {defs} => reduce_term(defs, pair(Term.empty, Term.empty), {_} => false, 16)
+	compute := {defs} => reduce_term(defs, (Term.empty, Term.empty), {_} => false, 16)
 	same := {a, b} => a == b || compact(a) == compact(b)
 
 	/// The supporting equation must already have been proved for these definitions.

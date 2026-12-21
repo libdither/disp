@@ -14,7 +14,7 @@ let rec pow2 : Nat -> Nat := {k} =>
 
 /// Moves unfinished `m` (at step `n`) as near its end as strides `2^(k-1)`, …, 2, 1 reach without finishing
 let rec approach := {k, m, n} =>
-	if (is_zero(k)) { pair(m, n) }
+	if (is_zero(k)) { (m, n) }
 	else {
 		let stride := pow2(nat_pred(k))
 		let next := advance(m, stride)
@@ -27,5 +27,5 @@ let rec approach := {k, m, n} =>
 Evaluator.machine := {bits, f, x} => {
 	let (m, n) := approach(bits, Machine.start(f, x), 0)
 	let last := advance(m, 1)
-	if (done(last)) { Some(pair(Machine.unwrap_result(last), succ(n))) } else { None }
+	if (done(last)) { Some((Machine.unwrap_result(last), succ(n))) } else { None }
 }

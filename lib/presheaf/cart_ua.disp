@@ -15,7 +15,7 @@ open use "../presheaf.disp"
 open use "./cart_cube.disp"
 open use "./kan_core.disp"
 
-let elab_settings := cons(pair("seed_depth", 12), elab_settings)
+let elab_settings := cons(("seed_depth", 12), elab_settings)
 
 impl CartUA {
 	/// Natural isomorphism `A ~= B` between two `CartCube` presheaves
@@ -151,24 +151,28 @@ impl CartUA {
 
 	/// Endpoint-verified, restriction-natural type line `I -> U` over `CartCube / 1`
 	TypeLine : CartCube.PSh -> CartCube.PSh -> Type_1 := {A, B} =>
-		Sigma(PSh.UnivAt(Nat, CartCube.Hom, CartCube.comp, 1), {U} => {
-			let ep0_t := Pair({m : Nat} -> A.fst(m) -> U.fst(m, CartCube.i0_m(m)),
-				{m : Nat} -> U.fst(m, CartCube.i0_m(m)) -> A.fst(m))
-			let ep1_t := Pair({m : Nat} -> B.fst(m) -> U.fst(m, CartCube.i1_m(m)),
-				{m : Nat} -> U.fst(m, CartCube.i1_m(m)) -> B.fst(m))
-			let ep_t := Pair(ep0_t, ep1_t)
-			let coe_t := Pair({m : Nat} -> U.fst(m, CartCube.i0_m(m)) -> U.fst(m, CartCube.i1_m(m)),
-				{m : Nat} -> U.fst(m, CartCube.i1_m(m)) -> U.fst(m, CartCube.i0_m(m)))
-			Sigma(ep_t, {ep} => {
-				let ep0 := ep.fst
-				let ep1 := ep.snd
-				Sigma(coe_t, {coes} =>
-					Pair(
-						CartUA.EndpointLaws(A, B, U, ep0.fst, ep0.snd, ep1.fst, ep1.snd),
-						CartUA.CoeLaws(U, coes.fst, coes.snd)
-					))
-			})
-		})
+		Record {
+			U : PSh.UnivAt(Nat, CartCube.Hom, CartCube.comp, 1)
+			ep : Record {
+				ep0 : Record {
+					emb0 : {m : Nat} -> A.fst(m) -> U.fst(m, CartCube.i0_m(m))
+					prj0 : {m : Nat} -> U.fst(m, CartCube.i0_m(m)) -> A.fst(m)
+				}
+				ep1 : Record {
+					emb1 : {m : Nat} -> B.fst(m) -> U.fst(m, CartCube.i1_m(m))
+					prj1 : {m : Nat} -> U.fst(m, CartCube.i1_m(m)) -> B.fst(m)
+				}
+			}
+			coes : Record {
+				coe01 : {m : Nat} -> U.fst(m, CartCube.i0_m(m)) -> U.fst(m, CartCube.i1_m(m))
+				coe10 : {m : Nat} -> U.fst(m, CartCube.i1_m(m)) -> U.fst(m, CartCube.i0_m(m))
+			}
+			laws : Record {
+				// lint-allow(no-pair-chain)
+				ep_laws : CartUA.EndpointLaws(A, B, U, ep.fst.fst, ep.fst.snd, ep.snd.fst, ep.snd.snd)
+				coe_laws : CartUA.CoeLaws(U, coes.fst, coes.snd)
+			}
+		}
 
 	/// Derive a full natural presheaf equivalence `CartUA.Equiv(A, B)` from ANY `CartUA.TypeLine(A, B)`
 	line_to_equiv : {A : CartCube.PSh, B : CartCube.PSh} ->

@@ -10,23 +10,23 @@ let cold := ("cold", "1", w(0), w(140), w(0), "free", "free")
 let other := ("parse", "1", w(2), w(60), w(0), "free", "free")
 let views := [trapped, cold, other, row("1", "free", "free")]
 
-test generation_choose("auto", views) = pair("memo", "lex")
-test generation_choose("x86", views) = pair("x86", "lex")
-test generation_choose("auto", [row("1", "busy", "free")]) = pair("x86", "lex")
-test generation_choose("auto", [row("2", "free", "free")]) = pair("x86", "lex")
-test generation_choose("memo", [row("2", "free", "free")]) = pair("", "")
-test generation_choose("auto", [trapped, cold, row("1", "busy", "busy")]) = pair("", "")
-test generation_choose("auto", [row("1", "busy", "busy"), other]) = pair("memo", "parse")
+test generation_choose("auto", views) = ("memo", "lex")
+test generation_choose("x86", views) = ("x86", "lex")
+test generation_choose("auto", [row("1", "busy", "free")]) = ("x86", "lex")
+test generation_choose("auto", [row("2", "free", "free")]) = ("x86", "lex")
+test generation_choose("memo", [row("2", "free", "free")]) = ("", "")
+test generation_choose("auto", [trapped, cold, row("1", "busy", "busy")]) = ("", "")
+test generation_choose("auto", [row("1", "busy", "busy"), other]) = ("memo", "parse")
 
-let proposed := pair("x86", "lex")
+let proposed := ("x86", "lex")
 let reason := append(generation_no_fit("lex"), [10])
 test generation_declined(proposed, generation_no_fit_exit, reason) = true
 test generation_declined(proposed, 1, reason) = false
 test generation_declined(proposed, generation_no_fit_exit, "build error") = false
-test generation_declined(pair("x86", "parse"), generation_no_fit_exit, reason) = false
-test generation_declined(pair("memo", "lex"), generation_no_fit_exit, reason) = false
+test generation_declined(("x86", "parse"), generation_no_fit_exit, reason) = false
+test generation_declined(("memo", "lex"), generation_no_fit_exit, reason) = false
 
-let run_pair := {n} => pair(w(100), w(n))
+let run_pair := {n} => (w(100), w(n))
 let win := run_pair(89)
 let edge := run_pair(95)
 let close := run_pair(99)

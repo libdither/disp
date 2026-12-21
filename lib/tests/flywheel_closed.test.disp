@@ -16,26 +16,26 @@ open use raw "../flywheel/meta_standalone.disp"
 // ---- 1. `fo_x86.disp` F64 / Div / Rem / ByteLoad8U / ByteStore8 codegen ----
 
 let mk_u64_fn := {arity, uexpr} =>
-	pair("FoMod", pair([pair("FoFn", pair(pair(arity, 0), pair("U64Nat", uexpr)))], 0))
+	("FoMod", [("FoFn", (arity, 0), "U64Nat", uexpr)], 0)
 
 let mk_u64_bool_fn := {arity, op, a, b} =>
-	pair("FoMod", pair([pair("FoFn", pair(pair(arity, 0), pair("U64Bool", pair(op, pair(a, b)))))], 0))
+	("FoMod", [("FoFn", (arity, 0), "U64Bool", op, a, b)], 0)
 
-let d0 := pair("U64Decode", pair("Var", 0))
-let d1 := pair("U64Decode", pair("Var", 1))
+let d0 := ("U64Decode", "Var", 0)
+let d1 := ("U64Decode", "Var", 1)
 
-let mod_divu := mk_u64_fn(2, pair("U64Div", pair(d0, d1)))
-let mod_remu := mk_u64_fn(2, pair("U64Rem", pair(d0, d1)))
-let mod_idiv := mk_u64_fn(2, pair("U64IDiv", pair(d0, d1)))
-let mod_f64_sqrt := mk_u64_fn(1, pair("F64ToU64", pair("F64Sqrt", pair("F64FromU64", d0))))
-let mod_f64_add := mk_u64_fn(2, pair("F64ToU64", pair("F64Add", pair(pair("F64FromU64", d0), pair("F64FromU64", d1)))))
-let mod_f64_lt := mk_u64_bool_fn(2, "F64Lt", pair("F64FromU64", d0), pair("F64FromU64", d1))
-let mod_f64_eq := mk_u64_bool_fn(2, "F64Eq", pair("F64FromU64", d0), pair("F64FromU64", d1))
-let mod_byte_rw := pair("FoMod", pair([
-	pair("FoFn", pair(pair(2, 0),
-		pair("ByteStore8", pair(pair("Var", 0), pair(pair("Var", 1), pair("ByteLoad8U", pair("Var", 0)))))
-	))
-], 0))
+let mod_divu := mk_u64_fn(2, ("U64Div", d0, d1))
+let mod_remu := mk_u64_fn(2, ("U64Rem", d0, d1))
+let mod_idiv := mk_u64_fn(2, ("U64IDiv", d0, d1))
+let mod_f64_sqrt := mk_u64_fn(1, ("F64ToU64", "F64Sqrt", "F64FromU64", d0))
+let mod_f64_add := mk_u64_fn(2, ("F64ToU64", "F64Add", ("F64FromU64", d0), "F64FromU64", d1))
+let mod_f64_lt := mk_u64_bool_fn(2, "F64Lt", ("F64FromU64", d0), ("F64FromU64", d1))
+let mod_f64_eq := mk_u64_bool_fn(2, "F64Eq", ("F64FromU64", d0), ("F64FromU64", d1))
+let mod_byte_rw := ("FoMod", [
+	("FoFn", (2, 0),
+		"ByteStore8", ("Var", 0), ("Var", 1), "ByteLoad8U", "Var", 0
+	)
+], 0)
 
 test not(x86_emit_fo_mod(mod_divu).fst.is_nil) = true
 test not(x86_emit_fo_mod(mod_remu).fst.is_nil) = true
@@ -63,7 +63,7 @@ test raw_mem(sp_probes, [3]) = true
 test raw_mem(sp_probes, [5]) = true
 test raw_mem(sp_probes, [7]) = true
 
-let base_id_mod := pair("FoMod", pair([pair("FoFn", pair(pair(1, 0), pair("Var", 0)))], 0))
+let base_id_mod := ("FoMod", [("FoFn", (1, 0), "Var", 0)], 0)
 let base_tgt := meta_target("id_fn", t, 1, base_id_mod, "", [[1], [2]], 1, true)
 let derived_opt := meta_self_play_derive_target(base_tgt)
 test derived_opt.fst = "Some"
@@ -81,8 +81,8 @@ test MetaTarget.name(sp_corpus.tail.head) = "id_fn_x2"
 let parsed_cli := cli_parse_args(["--outer", "--self-play", "--force-rebuild", "--self-rebuild=/tmp/disp-s2", "--rounds=3"])
 test StandaloneCli.self_play(parsed_cli) = true
 test StandaloneCli.force_rebuild(parsed_cli) = true
-test StandaloneCli.self_rebuild(parsed_cli) = pair("Some", "/tmp/disp-s2")
-test StandaloneCli.rounds(parsed_cli) = pair("Some", 3)
+test StandaloneCli.self_rebuild(parsed_cli) = ("Some", "/tmp/disp-s2")
+test StandaloneCli.rounds(parsed_cli) = ("Some", 3)
 
 // Empirical checks must cover the entire nonempty sample set.
 test meta_check_spec_samples(spec_double, [], []).fst = "Incomplete"

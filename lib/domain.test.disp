@@ -96,5 +96,5 @@ test id_lens.back(3, 5) = 5
 test Lens.holds(eq_zero, eq_zero, id_lens, 0, 0) = true
 test CallChallenge.new(1, 2).arg = 1
 test CallChallenge.new(1, 2).on_result = 2
-test Claim.cegis(Items.from_list([0]), eq_zero, [1, 0], [], 20) = pair(Some(0), [0])
-test Claim.cegis(Items.from_list([0]), eq_zero, [1, 2], [], 20) = pair(None, [0])
+test Claim.cegis(Items.from_list([0]), eq_zero, [1, 0], [], 20) = (Some(0), [0])
+test Claim.cegis(Items.from_list([0]), eq_zero, [1, 2], [], 20) = (None, [0])

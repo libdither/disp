@@ -17,7 +17,7 @@ raw open use "../../core/kernel.disp"
 raw open use raw "../enum.disp"
 raw open use raw "auto.disp"
 
-raw let elab_settings := [pair("enum_tag", "idx")]
+raw let elab_settings := [("enum_tag", "idx")]
 
 // ---- 1. Refinement Predicate Vocabulary ----
 

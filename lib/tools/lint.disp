@@ -22,16 +22,16 @@ raw let rec lint_starts_with := {pref, s} =>
 	else { false }
 
 raw let rec lint_find_sub_go := {pat, s, idx} =>
-	if (lint_starts_with(pat, s)) { pair("Some", pair(idx, s)) }
-	else if (s.is_nil) { pair("None", t) }
+	if (lint_starts_with(pat, s)) { ("Some", idx, s) }
+	else if (s.is_nil) { ("None", t) }
 	else { lint_find_sub_go(pat, s.tail, succ(idx)) }
 
 raw let rec lint_drop_n := {n, s} =>
 	if (is_zero(n) || s.is_nil) { s } else { lint_drop_n(nat_pred(n), s.tail) }
 
 raw let rec lint_take_until := {ch, s, acc_rev} =>
-	if (s.is_nil) { pair(raw_rev(acc_rev), []) }
-	else if (s.head == ch) { pair(raw_rev(acc_rev), s.tail) }
+	if (s.is_nil) { (raw_rev(acc_rev), []) }
+	else if (s.head == ch) { (raw_rev(acc_rev), s.tail) }
 	else { lint_take_until(ch, s.tail, cons(s.head, acc_rev)) }
 
 raw let rec lint_trim_front := {s} =>
@@ -62,12 +62,12 @@ raw let rec lint_last_char := {s, last} =>
 // ---- 2. Rule catalog & suppression parsing (`// lint-allow(...)` / `// lint-allow-file(...)`) ----
 
 raw let LINT_RULE_GROUPS := [
-	pair("style-all", ["no-trailing-whitespace", "indent-tabs", "max-line-length", "max-nesting-depth", "const-all-caps"]),
-	pair("types-all", ["no-doc-annotation-in-checked", "require-export-annotation", "opt-file-discipline", "no-tree-type"]),
-	pair("syntax-all", ["prefer-neq", "prefer-eq-op", "no-redundant-bool-parens", "prefer-short-circuit-bool", "prefer-rec", "prefer-bind-assign", "prefer-pair-proj", "consistent-if-braces", "no-redundant-if-bool"]),
-	pair("safety-all", ["no-unused-binding", "no-shadow-sugar-builtin", "no-rec-eta-hoist", "no-unused-field"]),
-	pair("clarity-all", ["no-deep-pair-chain", "prefer-bind-block", "prefer-if-let", "prefer-match", "no-raw-tag-pair", "max-params", "prefer-match-found", "prefer-impl-namespace", "inline-single-use-lambda", "no-trivial-alias", "no-raw-stem-option", "no-bare-leaf"]),
-	pair("future-all", ["no-nested-pair-ctor", "no-nested-pair-type", "no-pair-chain", "no-bool-tag-sigma"])
+	("style-all", ["no-trailing-whitespace", "indent-tabs", "max-line-length", "max-nesting-depth", "const-all-caps"]),
+	("types-all", ["no-doc-annotation-in-checked", "require-export-annotation", "opt-file-discipline", "no-tree-type"]),
+	("syntax-all", ["prefer-neq", "prefer-eq-op", "no-redundant-bool-parens", "prefer-short-circuit-bool", "prefer-rec", "prefer-bind-assign", "prefer-pair-proj", "consistent-if-braces", "no-redundant-if-bool"]),
+	("safety-all", ["no-unused-binding", "no-shadow-sugar-builtin", "no-rec-eta-hoist", "no-unused-field"]),
+	("clarity-all", ["no-deep-pair-chain", "prefer-bind-block", "prefer-if-let", "prefer-match", "no-raw-tag-pair", "max-params", "prefer-match-found", "prefer-impl-namespace", "inline-single-use-lambda", "no-trivial-alias", "no-raw-stem-option", "no-bare-leaf"]),
+	("future-all", ["no-nested-pair-ctor", "prefer-tuple", "no-nested-pair-type", "no-pair-chain", "no-bool-tag-sigma"])
 ]
 
 raw let lint_expand_rule := {r} => {
@@ -81,18 +81,18 @@ raw let rec lint_expand_rules := {rs} =>
 
 raw let lint_extract_directive := {line, marker} => {
 	let hit := lint_find_sub_go(marker, line, 0)
-	if (hit.fst != "Some") { pair("None", t) }
+	if (hit.fst != "Some") { ("None", t) }
 	else {
 		let (_at, rest) := hit.snd
 		let after := lint_drop_n(raw_len(marker), rest)
 		let (inside, _) := lint_take_until(41, after, [])
-		pair("Some", lint_expand_rules(lint_split_commas_go(inside, [], [])))
+		("Some", lint_expand_rules(lint_split_commas_go(inside, [], [])))
 	}
 }
 
 // Suppressions = `pair(file_rules, line_rules_alist)` where `line_rules_alist` maps 1-based line -> List(rule_id)
 raw let rec lint_parse_suppressions_go := {lines, lineno, file_rs, line_rs} =>
-	if (lines.is_nil) { pair(file_rs, line_rs) }
+	if (lines.is_nil) { (file_rs, line_rs) }
 	else {
 		let ln := lines.head
 		let df := lint_extract_directive(ln, "lint-allow-file(")
@@ -101,7 +101,7 @@ raw let rec lint_parse_suppressions_go := {lines, lineno, file_rs, line_rs} =>
 		let line_rs1 :=
 			if (dl.fst == "Some") {
 				// Applies to both this line and the next line (inline or above-line directive)
-				cons(pair(lineno, dl.snd), cons(pair(succ(lineno), dl.snd), line_rs))
+				cons((lineno, dl.snd), cons((succ(lineno), dl.snd), line_rs))
 			} else { line_rs }
 		lint_parse_suppressions_go(lines.tail, succ(lineno), file_rs1, line_rs1)
 	}
@@ -125,7 +125,7 @@ raw lint_is_suppressed :: {supps : Tree, rule_id : Tree, lineno : Nat} -> Bool :
 // ---- 3. Diagnostic constructor, reporter & formatter ----
 
 raw let mk_diag := {file, line, col, rule, cat, sev, msg} =>
-	pair("LintDiag", [file, line, col, rule, cat, sev, msg])
+	("LintDiag", [file, line, col, rule, cat, sev, msg])
 
 raw let diag_file := {d} => raw_nth(d.snd, 0)
 raw let diag_line := {d} => raw_nth(d.snd, 1)
@@ -233,8 +233,23 @@ raw let lint_id_has_pair_chain := {txt, prev_dot} => {
 	else { lint_has_proj_pair_parts(parts.tail, false) }
 }
 
+// True if the argument list starting right after '(' contains a top-level ',' (i.e. 2-arg call, not curried 1-arg).
+raw let rec lint_call_has_comma := {toks, depth} =>
+	if (toks.is_nil) { false }
+	else {
+		let tk := toks.head
+		let k := l_tk_kind(tk)
+		let txt := l_tk_text(tk)
+		if (k == "eof") { false }
+		else if (k == "sym" && (txt == "(" || txt == "[" || txt == "{")) { lint_call_has_comma(toks.tail, succ(depth)) }
+		else if (k == "sym" && (txt == ")" || txt == "]" || txt == "}")) {
+			if (is_zero(depth)) { false } else { lint_call_has_comma(toks.tail, nat_pred(depth)) }
+		} else if (k == "sym" && txt == "," && is_zero(depth)) { true }
+		else { lint_call_has_comma(toks.tail, depth) }
+	}
+
 // Token-level checks: `prefer-pair-proj`, `prefer-eq-op`, `prefer-rec`, `no-deep-pair-chain`,
-// plus future-active rules (`no-nested-pair-ctor`, `no-nested-pair-type`, `no-pair-chain`, `no-bool-tag-sigma`)
+// plus future-active rules (`no-nested-pair-ctor`, `prefer-tuple`, `no-nested-pair-type`, `no-pair-chain`, `no-bool-tag-sigma`)
 raw let rec lint_scan_toks := {src, supps, file, toks, snd_chain, proj_state, stk, future_sev, acc} =>
 	if (toks.is_nil) { acc }
 	else {
@@ -248,10 +263,15 @@ raw let rec lint_scan_toks := {src, supps, file, toks, snd_chain, proj_state, st
 			let has_future := not(future_sev.is_nil)
 			if (k == "id" && is_call && txt == "pair") {
 				let acc1 :=
-					if (has_future && lint_stk_has_in_scope(stk, "pair", true)) {
+					if (not(has_future)) { acc }
+					else if (lint_stk_has_in_scope(stk, "pair", true)) {
 						let (ln, col) := dl_line_col(src, l_tk_soff(tk))
 						lint_add_diag(supps, file, ln, col, "no-nested-pair-ctor", "future", future_sev,
 							"nested 'pair(...)' constructor; use tuple '(a, b, ...)' or a Record", acc)
+					} else if (lint_call_has_comma(rest.tail, 0)) {
+						let (ln, col) := dl_line_col(src, l_tk_soff(tk))
+						lint_add_diag(supps, file, ln, col, "prefer-tuple", "future", future_sev,
+							"use tuple '(a, b)' instead of 'pair(a, b)'", acc)
 					} else { acc }
 				lint_scan_toks(src, supps, file, rest.tail, 0, 0, cons("pair", stk), future_sev, acc1)
 			} else if (k == "id" && is_call && txt == "Pair") {
@@ -470,12 +490,12 @@ raw lint_source_future :: {src : Tree, file : Tree, load_cat : Tree, future_sev 
 	else {
 		let toks := disp_lex(src)
 		let parsed := parse_disp_surface_tokens(toks)
-		lint_source_body(src, file, pair("FutureCat", pair(load_cat, future_sev)), toks, parsed)
+		lint_source_body(src, file, ("FutureCat", load_cat, future_sev), toks, parsed)
 	}
 
 /// Count `(errors, warnings)` across a list of `LintDiag`.
 raw let rec lint_count_sevs_go := {ds, errs, warns} =>
-	if (ds.is_nil) { pair(errs, warns) }
+	if (ds.is_nil) { (errs, warns) }
 	else if (diag_sev(ds.head) == "error") { lint_count_sevs_go(ds.tail, succ(errs), warns) }
 	else { lint_count_sevs_go(ds.tail, errs, succ(warns)) }
 

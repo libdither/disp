@@ -32,20 +32,20 @@ raw fw_kernel_check := {job} =>
 /// `auto_cert_module_row` and checks them with the pinned `T_0` kernel.
 raw fw_kernel_cert_entries := {depth, fuel, entries} => {
 	let pfs_o := auto_cert_module_row(ROW_FULL, depth, fuel, entries)
-	is_stem(pfs_o) && fw_kernel_check(pair(entries, stem_child(pfs_o)))
+	is_stem(pfs_o) && fw_kernel_check((entries, stem_child(pfs_o)))
 }
 
 /// Certify a list of `(name, (T, v))` entries using caller/LLM-supplied explicit `ProofOp`
 /// proof trees directly against pinned `check_cert` (skips auto search).
 raw fw_kernel_cert_with_proofs := {_fuel, entries, proofs} =>
-	fw_kernel_check(pair(entries, proofs))
+	fw_kernel_check((entries, proofs))
 
 /// Certify a unary algorithmic rewrite `∀ x : dom, orig_fn(x) == cand_fn(x)` directly under
 /// pinned `core/kernel.disp` (`H_FULL`), optionally preceded by helper lemma entries that
 /// accumulate in `env` via `check_cert`'s cross-entry lemma barrier.
 raw fw_kernel_cert_equiv_1 := {depth, fuel, lemmas, dom, orig_fn, cand_fn, pf_val} => {
 	let equiv_ty := Pi(dom, {x} => Eq(orig_fn(x), cand_fn(x)))
-	let entries := fw_append(lemmas, [pair("alg_equiv", pair(equiv_ty, pf_val))])
+	let entries := fw_append(lemmas, [("alg_equiv", equiv_ty, pf_val)])
 	fw_kernel_cert_entries(depth, fuel, entries)
 }
 
@@ -53,7 +53,7 @@ raw fw_kernel_cert_equiv_1 := {depth, fuel, lemmas, dom, orig_fn, cand_fn, pf_va
 /// directly under pinned `core/kernel.disp` (`H_FULL`).
 raw fw_kernel_cert_equiv_2 := {depth, fuel, lemmas, dom1, dom2, orig_fn, cand_fn, pf_val} => {
 	let equiv_ty := Pi(dom1, {x} => Pi(dom2, {y} => Eq(orig_fn(x, y), cand_fn(x, y))))
-	let entries := fw_append(lemmas, [pair("alg_equiv", pair(equiv_ty, pf_val))])
+	let entries := fw_append(lemmas, [("alg_equiv", equiv_ty, pf_val)])
 	fw_kernel_cert_entries(depth, fuel, entries)
 }
 

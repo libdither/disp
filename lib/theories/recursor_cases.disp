@@ -4,9 +4,9 @@ raw open use raw "../../core/sym_machine.disp"
 raw open use "../../core/kernel.disp"
 raw open use raw "auto.disp"
 
-raw right_depth := tree_rec(0, {c, ih} => succ(ih(pair(c, t))), {_l, r, _il, ir} => succ(ir(pair(r, t))))
+raw right_depth := tree_rec(0, {c, ih} => succ(ih((c, t))), {_l, r, _il, ir} => succ(ir((r, t))))
 
-raw add := tree_rec({m} => m, t, {_l, r, _il, ir, m} => succ(ir(pair(r, t), m)))
+raw add := tree_rec({m} => m, t, {_l, r, _il, ir, m} => succ(ir((r, t), m)))
 
 raw B := {b} => if (b) { Unit } else { Empty }
 raw WNat := W(Bool, B)
@@ -14,50 +14,50 @@ raw w_to_nat := w_rec({shape, _f, ih} => if (shape) { succ(ih(t)) } else { 0 })
 
 raw let num := Nat -> Nat
 raw binary := Nat -> num
-raw mul := tree_rec({_} => 0, t, {_l, r, _il, ir, m} => add(m, ir(pair(r, t), m)))
+raw mul := tree_rec({_} => 0, t, {_l, r, _il, ir, m} => add(m, ir((r, t), m)))
 
 raw let S := use raw "../surface_core.disp"
 raw L := S.List(Nat)
-raw append := tree_rec({ys} => ys, t, {h, r, _il, ir, ys} => pair(h, ir(pair(r, t), ys)))
+raw append := tree_rec({ys} => ys, t, {h, r, _il, ir, ys} => (h, ir((r, t), ys)))
 
 raw ack := tree_rec(succ, t, {_l, r, _il, ir} => {
-	let prev := ir(pair(r, t))
-	tree_rec(prev(1), t, {_h, n, _ih, recur} => prev(recur(pair(n, t))))
+	let prev := ir((r, t))
+	tree_rec(prev(1), t, {_h, n, _ih, recur} => prev(recur((n, t))))
 })
 
 // Paths are lists of directions. A leaf or stem terminates the search.
 raw lookup := tree_rec({_} => t, {c, _} => {_} => c, {l, r, il, ir, path} =>
-	if (is_leaf(path)) { pair(l, r) }
-	else if (path.fst) { ir(pair(r, t), path.snd) }
-	else { il(pair(l, t), path.snd) })
+	if (is_leaf(path)) { (l, r) }
+	else if (path.fst) { ir((r, t), path.snd) }
+	else { il((l, t), path.snd) })
 
 raw rec fast := {x, y} => if (is_leaf(x)) { y } else { succ(fast(x.snd, y)) }
-raw path := tree_rec({_} => t, t, {_l, r, _il, ir, y} => ir(pair(r, t), y))
+raw path := tree_rec({_} => t, t, {_l, r, _il, ir, y} => ir((r, t), y))
 raw entry := {T, v} => (t, T, v)
 raw swap_entries := [entry(binary, add), entry(binary, fast), entry(S.Path(binary, add, fast), path)]
 
 raw rec direct_mul := {x, y} => if (is_leaf(x)) { 0 } else { fast(y, direct_mul(x.snd, y)) }
-raw rec direct_append := {x, y} => if (is_leaf(x)) { y } else { pair(x.fst, direct_append(x.snd, y)) }
+raw rec direct_append := {x, y} => if (is_leaf(x)) { y } else { (x.fst, direct_append(x.snd, y)) }
 raw rec direct_ack := {x, y} =>
 	if (is_leaf(x)) { succ(y) }
 	else if (is_leaf(y)) { direct_ack(x.snd, 1) }
 	else { direct_ack(x.snd, direct_ack(x, y.snd)) }
 raw rec direct_lookup := {x, p} => triage(t, {c} => c, {l, r} =>
-	if (is_leaf(p)) { pair(l, r) }
+	if (is_leaf(p)) { (l, r) }
 	else if (p.fst) { direct_lookup(r, p.snd) }
 	else { direct_lookup(l, p.snd) }, x)
 
 raw let compare := {T, fold, direct} =>
-	pair(pair(ROW_ELIM, [entry(T, fold)]), pair(ROW_FIX, [entry(T, direct)]))
+	((ROW_ELIM, [entry(T, fold)]), ROW_FIX, [entry(T, direct)])
 raw comparisons := [
 	compare(binary, add, fast),
-	pair(pair(ROW_ELIM, [entry(binary, add), entry(binary, mul)]),
-		pair(ROW_FIX, [entry(binary, fast), entry(binary, direct_mul)])),
+	((ROW_ELIM, [entry(binary, add), entry(binary, mul)]),
+		ROW_FIX, [entry(binary, fast), entry(binary, direct_mul)]),
 	compare(L -> L -> L, append, direct_append),
 	compare(binary, ack, direct_ack),
 	compare(Tree -> Tree -> Tree, lookup, direct_lookup)
 ]
-raw w_case := pair(ROW_ELIM, [entry(WNat -> Nat, w_to_nat)])
-raw swap_case := pair(ROW_HYBRID, swap_entries)
+raw w_case := (ROW_ELIM, [entry(WNat -> Nat, w_to_nat)])
+raw swap_case := (ROW_HYBRID, swap_entries)
 raw search_case := {c} => auto_cert_module_row(c.fst, 6, 2048, c.snd)
 raw replay_case := {c, proofs} => replay_entries(c.fst, [], c.snd, proofs)

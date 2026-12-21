@@ -6,9 +6,9 @@ raw open use raw "../raw_util.disp"
 raw open use raw "spigot_x86.disp"
 
 LinearFraction := List(Pair(Nat, Nat))
-DigitStream := Pair(LinearFraction, Pair(Nat, Pair(Nat, Nat)))
-raw at_term := {f} => f(pair(1, 1))
-raw affine := {a, k, b} => pair(a * k.fst + b, a * k.snd)
+DigitStream := Record { terms : LinearFraction, lo : Nat, hi : Nat, base : Nat }
+raw at_term := {f} => f((1, 1))
+raw affine := {a, k, b} => (a * k.fst + b, a * k.snd)
 raw transform := {scale, offset, divisor} => [scale, offset, divisor]
 raw spigot := {terms, lo, hi, base} => (terms, lo, hi, base)
 raw grouped_digits := {stream, width} => {

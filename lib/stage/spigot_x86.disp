@@ -55,14 +55,14 @@ raw lower_spigot := {terms, lo, hi, base, width} => {
 	if (raw_len(terms) != 3 || is_zero(divisor.fst) || nat_lt(a, c) || nat_lt(b, d) ||
 		nat_le(hi, lo) || nat_lt(64, hi) || nat_lt(base, 2) || nat_lt(10, base) ||
 		is_zero(width) || nat_lt(128, width)) {
-		pair("stage.error", "unsupported spigot parameters")
+		("stage.error", "unsupported spigot parameters")
 	} else {
 		let gap := hi - lo
 		linux(count_arg(1, "2147483647"), block([
 			big_init, mov(di, big(0)), lit(ax, lo), store(ptr(di), ax),
 			mov(di, big(1)), inc(ptr(di)), mov(di, big(2)), inc(ptr(di)),
 			clear(g13), clear(g14), mark("digit"), extract(gap),
-			consume(scale, pair(a - c, b - d), divisor), exact(gap),
+			consume(scale, (a - c, b - d), divisor), exact(gap),
 			emit(base, width), mark("finished")
 		]), [map_proc, big_procs, small_quotient, digits_proc])
 	}

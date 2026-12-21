@@ -5,12 +5,12 @@ raw open use raw "../../list.disp"
 raw open use raw "../../raw_util.disp"
 
 raw impl Term {
-	var := {i} => pair("Var", i)
-	empty := pair("Leaf", t)
+	var := {i} => ("Var", i)
+	empty := ("Leaf", t)
 	fork := {a, b} => ("Fork", a, b)
 	call := {i, args} => ("Call", i, args)
 	choice := {c, a, b} => ("If", c, a, b)
-	fn := {arity, body} => ("FoFn", pair(arity, 0), body)
+	fn := {arity, body} => ("FoFn", (arity, 0), body)
 	arity := {fn} => fn.snd.fst.fst
 	body := {fn} => fn.snd.snd
 	rec vars := {i, n} => if (i == n) { [] } else { [Term.var(i), ...Term.vars(i + 1, n)] }
@@ -30,7 +30,7 @@ raw impl Term {
 		else if (tag == "Fork" || tag == "Eq") { (tag, f(p.fst), f(p.snd)) }
 		else if (tag == "If") { let (c, a, b) := p; Term.choice(f(c), f(a), f(b)) }
 		else if (tag == "IsTag") { (tag, p.fst, f(p.snd)) }
-		else if (raw_mem(["Fst", "Snd", "Not", "Stem"], tag)) { pair(tag, f(p)) }
+		else if (raw_mem(["Fst", "Snd", "Not", "Stem"], tag)) { (tag, f(p)) }
 		else { e }
 	}
 	rec subst := {args, e} =>
@@ -69,7 +69,7 @@ raw impl Term {
 		else { direct ++ concat(map(Term.children(e), Term.helpers(i))) }
 	}
 
-	signatures := {fns, ids} => map(ids, {i} => pair(i, Term.arity(raw_nth(fns, i))))
+	signatures := {fns, ids} => map(ids, {i} => (i, Term.arity(raw_nth(fns, i))))
 
 	/// Only the subject and previously checked, independent definitions may be called.
 	rec valid := {scope, decreasing, e} => {
@@ -84,7 +84,7 @@ raw impl Term {
 				else if (p.fst == self) {
 					is_stem(decreasing) && raw_len(children) == arity &&
 						Term.smaller(decreasing.fst, raw_nth(children, decreasing.fst))
-				} else { raw_mem(deps, pair(p.fst, raw_len(children))) }
+				} else { raw_mem(deps, (p.fst, raw_len(children))) }
 			admissible && all(children, Term.valid(scope, decreasing))
 		}
 	}

@@ -26,15 +26,15 @@ raw let s_paren := between("(", ")", Syn.Ref("expr"))
 // ---- 1. ONE Shared Abstract Core Grammar (all syntax choices left as open `Op` effects!)
 // Notice `open_ops(core_grammar)` = ["Root", "Lam", "Let", "If", "Bin", "App"]!
 raw core_grammar := [
-	pair("expr", Syn.Op1("Root",
+	("expr", Syn.Op1("Root",
 		Syn.Alt(Syn.Op2("Lam", s_id, Syn.Ref("expr")),
 		Syn.Alt(Syn.Op3("Let", s_id, Syn.Ref("expr"), Syn.Ref("expr")),
 		Syn.Alt(Syn.Op3("If", Syn.Ref("cond"), Syn.Ref("expr"), Syn.Ref("expr")),
 			Syn.Ref("bin")))))),
-	pair("cond", Syn.Ref("bin")),
-	pair("bin",  Syn.Op2("Bin", Syn.Ref("call"), Syn.Ref("expr"))),
-	pair("call", Syn.Op2("App", Syn.Ref("atom"), Syn.Ref("expr"))),
-	pair("atom", Syn.Alt(s_num, Syn.Alt(s_var, s_paren)))
+	("cond", Syn.Ref("bin")),
+	("bin",  Syn.Op2("Bin", Syn.Ref("call"), Syn.Ref("expr"))),
+	("call", Syn.Op2("App", Syn.Ref("atom"), Syn.Ref("expr"))),
+	("atom", Syn.Alt(s_num, Syn.Alt(s_var, s_paren)))
 ]
 
 // Helper: apply a list of `Syn -> Syn` handlers in order across every slot of a grammar
@@ -127,7 +127,7 @@ raw elixir_syn  := carve(c_call_base, [lam_elixir,  let_paren_eq,     if_elixir]
 raw ruby_syn    := carve(c_call_base, [lam_ruby,    let_paren_eq,     if_ruby])
 raw lua_syn     := carve(c_call_base, [lam_lua,     let_local_do,     if_ruby])
 raw swift_syn   := carve(c_call_base, [lam_swift,   let_brace_eq,     if_rust])
-raw postfix_syn := [pair("expr", handle1("Root", {_inner} => Syn.Rpn("[", "]", "@"), head(core_grammar).snd))]
+raw postfix_syn := [("expr", handle1("Root", {_inner} => Syn.Rpn("[", "]", "@"), head(core_grammar).snd))]
 raw polish_syn  := carve(core_grammar, [root_std, bin_polish, app_polish, lam_polish, let_polish, if_polish])
 
 // Bonus: a custom 13th hybrid carved on the fly in 1 line (Haskell juxt + Rust |x| + JS ternary + Python let!)

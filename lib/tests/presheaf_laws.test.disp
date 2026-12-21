@@ -21,8 +21,8 @@ prod_law := PShLaws.prod_lawful(
 	PSh.const_lawful(Bool, disc_hom, disc_id, disc_comp, Nat),
 	PSh.const_lawful(Bool, disc_hom, disc_id, disc_comp, Bool)
 )
-lawful_prod := pair(prod_psh, prod_law)
+lawful_prod := (prod_psh, prod_law)
 prod_carrier := lawful_prod.fst
-restricted_pair := (prod_carrier.snd)(true, true, qed, pair(7, false))
+restricted_pair := (prod_carrier.snd)(true, true, qed, (7, false))
 test restricted_pair.fst = 7
 test restricted_pair.snd = false

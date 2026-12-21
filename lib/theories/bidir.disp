@@ -13,7 +13,7 @@ raw open use "../../core/kernel.disp"
 raw open use raw "../enum.disp"
 raw open use raw "auto.disp"
 
-raw let elab_settings := [pair("enum_tag", "idx")]
+raw let elab_settings := [("enum_tag", "idx")]
 
 // ---- 1. Bidirectional Dependent Surface AST ----
 
@@ -86,7 +86,7 @@ raw rec bidir_stage := {tm} =>
 		BTerm.BPair(a, b) => {
 			let fa := bidir_stage(a)
 			let fb := bidir_stage(b)
-			{env} => pair(fa(env), fb(env))
+			{env} => (fa(env), fb(env))
 		},
 	}
 

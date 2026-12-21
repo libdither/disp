@@ -19,7 +19,7 @@ raw open use raw "../enum.disp"
 /// Ergonomic `Eff` smart constructors for kernel open-union proof ops
 raw p_check     := ProofOp.Pure_Check
 raw p_check1    := {steps, pf} => ProofOp.Pure_Check(steps).with_k(pf)
-raw p_check2    := {steps, p1, p2} => ProofOp.Pure_AndThen(steps).with_k(pair(p1, p2))
+raw p_check2    := {steps, p1, p2} => ProofOp.Pure_AndThen(steps).with_k((p1, p2))
 raw p_and_then  := ProofOp.Pure_AndThen
 raw p_step_hyp  := ProofOp.Pure_StepHyp
 raw p_split     := ProofOp.Intensional_Split
@@ -67,25 +67,25 @@ raw rec reify_eff := {n, e} =>
 			match op {
 				TacOp.Cases(u, P, steps) => ProofOp.Pure_StepHyp(u, P, steps).with_k(arms(t)),
 				ProofOp.Pure_Check(_)         => eff_op(op, t),
-				ProofOp.Pure_AndThen(_)       => eff_op(op, pair(reify_eff(n, k(t)), reify_eff(n, k(t(t))))),
+				ProofOp.Pure_AndThen(_)       => eff_op(op, (reify_eff(n, k(t)), reify_eff(n, k(t(t))))),
 				ProofOp.Pure_StepHyp(_, _, _) => eff_op(op, reify_eff(n, k(true))),
 				ProofOp.Pure_SplitValid(_)    => eff_op(op, arms(t)),
 				ProofOp.Intensional_Split(_)  => eff_op(op, arms(t)),
-				ProofOp.Intensional_SplitEq(_, _) => eff_op(op, pair(reify_eff(n, k(true)), reify_eff(n, k(false)))),
+				ProofOp.Intensional_SplitEq(_, _) => eff_op(op, (reify_eff(n, k(true)), reify_eff(n, k(false)))),
 				ProofOp.Pure_Cut(_, _)       =>
-					eff_op(op, pair(reify_eff(n, k(t)), reify_eff(n, k(t(t))))),
+					eff_op(op, (reify_eff(n, k(t)), reify_eff(n, k(t(t))))),
 				ProofOp.Pure_StepGoal(_)   => eff_op(op, reify_eff(n, k(t))),
 				ProofOp.Pi_Check(_)           => eff_op(op, reify_eff(succ(n), k(n))),
 				ProofOp.Pi_App(_, _, _, _)   =>
-					eff_op(op, pair(reify_eff(n, k(t)), reify_eff(succ(n), k(t(n))))),
+					eff_op(op, (reify_eff(n, k(t)), reify_eff(succ(n), k(t(n))))),
 				ProofOp.Univ_Check(_)         => eff_op(op, t),
 				ProofOp.Ind_Check(_)          => eff_op(op, reify_eff(succ(n), k(n))),
 				ProofOp.Ind_App(_, _, _)     =>
-					eff_op(op, pair(reify_eff(n, k(t)), reify_eff(succ(n), k(t(n))))),
+					eff_op(op, (reify_eff(n, k(t)), reify_eff(succ(n), k(t(n))))),
 				ProofOp.Ind_MemoEval(_, _, _) => eff_op(op, reify_eff(succ(n), k(n))),
 				ProofOp.Univ_Transfer(_, _)   => eff_op(op, reify_eff(n, k(t))),
 				ProofOp.W_Check(_)            => eff_op(op, reify_eff(n, k(t))),
-				ProofOp.W_Unpack(_, _)        => eff_op(op, reify_eff(succ(succ(n)), k(pair(n, succ(n))))),
+				ProofOp.W_Unpack(_, _)        => eff_op(op, reify_eff(succ(succ(n)), k((n, succ(n))))),
 				_                             => e,
 			}
 		}

@@ -25,7 +25,7 @@ raw let positive := {n} => n != U64.max && not(U64.is_zero(n))
 
 raw let timing := {s} => {
 	let (a, b) := fw_split_first(s, 47, [])
-	pair(Cost.parse(a), Cost.parse(b))
+	(Cost.parse(a), Cost.parse(b))
 }
 
 raw let measured := {path, kind, profile, comparison} => {
@@ -97,13 +97,13 @@ raw let digest := {s} => raw_len(s) == 64 && all(s, {c} => raw_mem("0123456789ab
 raw let inputs := {s} => map(fields(s).tail, {word} => fw_split_first(word, 61, []))
 
 raw let rec baseline := {label, tasks, rows, spent} =>
-	if (tasks.is_nil) { pair(spent, rows) }
+	if (tasks.is_nil) { (spent, rows) }
 	else {
 		let (kind, name, passes, count, hash, time, extra) := rows.head
 		let elapsed := number("search_ns", time)
 		if (kind != label || name != tasks.head.fst || raw_len(value("choices", passes)) != 2 ||
 			not(positive(number("bytes", count)) && digest(value("sha256", hash)) && positive(elapsed)) ||
-			not(extra.is_nil)) { pair(U64.max, []) }
+			not(extra.is_nil)) { (U64.max, []) }
 		else { baseline(label, tasks.tail, rows.tail, Cost.add(spent, elapsed)) }
 	}
 
@@ -111,14 +111,14 @@ raw let rec validated := {rows, recipe, fastest, spent} => {
 	let (tag, policy, result, extra) := rows.head
 	let time := number("validation_ns", result)
 	if (tag == "selected" && policy == recipe && rows.head == [tag, policy] && policy == fastest.snd) {
-		pair(spent, rows.tail)
-	} else if (tag != "proposal" || Policy.read(policy).is_nil) { pair(U64.max, []) }
+		(spent, rows.tail)
+	} else if (tag != "proposal" || Policy.read(policy).is_nil) { (U64.max, []) }
 	else if (positive(time) && extra.is_nil) {
-		let next := if (U64.lt_u(time, fastest.fst)) { pair(time, policy) } else { fastest }
+		let next := if (U64.lt_u(time, fastest.fst)) { (time, policy) } else { fastest }
 		validated(rows.tail, recipe, next, Cost.add(spent, time))
 	} else if (not(value("reject", result).is_nil)) {
 		validated(rows.tail, recipe, fastest, spent)
-	} else { pair(U64.max, []) }
+	} else { (U64.max, []) }
 }
 
 raw let rec samples := {name, rows, hash, order, pairs, spent} =>
@@ -135,15 +135,15 @@ raw let rec samples := {name, rows, hash, order, pairs, spent} =>
 			same != hash || not(extra.is_nil) || not(positive(a) && positive(b))) {
 			(U64.max, U64.zero, [])
 		} else {
-			samples(name, rows.tail, hash, order.tail, cons(pair(a, b), pairs), Cost.add(spent, Cost.add(a, b)))
+			samples(name, rows.tail, hash, order.tail, cons((a, b), pairs), Cost.add(spent, Cost.add(a, b)))
 		}
 	}
 
 raw let rec transfers := {tasks, rows, spent, gain} =>
-	if (tasks.is_nil) { pair(if (rows.is_nil) { spent } else { U64.max }, gain) }
+	if (tasks.is_nil) { (if (rows.is_nil) { spent } else { U64.max }, gain) }
 	else {
 		let hash := raw_nth(rows.head, 5)
-		if (not(digest(value("identical", hash)))) { pair(U64.max, U64.zero) }
+		if (not(digest(value("identical", hash)))) { (U64.max, U64.zero) }
 		else {
 			let (total, saving, rest) := samples(tasks.head.fst, rows, hash, ["1", "0", "1", "0", "1"], [], spent)
 			transfers(tasks.tail, rest, total, Cost.add(gain, saving))
@@ -151,7 +151,7 @@ raw let rec transfers := {tasks, rows, spent, gain} =>
 	}
 
 raw impl Evidence {
-	histories := {lines} => pair(value("history", lines.head), value("prior", lines.tail.head))
+	histories := {lines} => (value("history", lines.head), value("prior", lines.tail.head))
 
 	policy := {recipe, decision, detail, lines, prior, history} => {
 		let (status, reason, cost_s, saved, used, remaining, key, extra) := fields(decision)
@@ -166,7 +166,7 @@ raw impl Evidence {
 		let (refs, next) := baseline("train", train, map(log, fields), number("setup_ns", setup))
 		let model := value("response", next.head.head)
 		let (base, proposals) := baseline("reference", valid, next.tail, refs)
-		let (elapsed, trials) := validated(proposals, recipe, pair(U64.max, []), base)
+		let (elapsed, trials) := validated(proposals, recipe, (U64.max, []), base)
 		let (spent, gain) := transfers(held, trials, elapsed, U64.zero)
 		status == "promoted" && reason == "reason=" && extra.is_nil && key == raw_append("measurements=", detail) &&
 			positive(cost) && positive(uses) && number("remaining", remaining) != U64.max &&

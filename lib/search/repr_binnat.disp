@@ -130,9 +130,9 @@ let rec pf_rinv_eq : T_rinv_eq := {b} =>
 	}))
 
 /// Kernel-checked type equivalence `Equiv(Nat, BinNat)` (bijective base-2!)
-bin_equiv : Equiv(Nat, BinNat) := pair(
+bin_equiv : Equiv(Nat, BinNat) := (
 	bin_of_nat,
-	pair(bin_to_nat, pair(pf_linv_eq, pf_rinv_eq)))
+	bin_to_nat, pf_linv_eq, pf_rinv_eq)
 
 // ---- 3. O(log n) Binary Addition, Multiplication, and Comparison
 

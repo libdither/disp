@@ -134,9 +134,9 @@ raw lower_gravity := {bodies, mass_unit, vel_unit, balance, dt} => {
 	let n := raw_len(bodies)
 	let valid := {b} => raw_len(b.snd.fst) == 3 && raw_len(b.snd.snd) == 3 &&
 		Decimal(b.fst) && all(b.snd.fst, Decimal) && all(b.snd.snd, Decimal)
-	if (not(all([mass_unit, vel_unit, dt], Decimal))) { pair("stage.error", "invalid units or time step") }
+	if (not(all([mass_unit, vel_unit, dt], Decimal))) { ("stage.error", "invalid units or time step") }
 	else if (is_zero(n) || nat_lt(12, n) || not(all(bodies, valid))) {
-		pair("stage.error", "expected one to twelve 3D point masses")
+		("stage.error", "expected one to twelve 3D point masses")
 	} else {
 		linux(count_arg(0, "2147483647"), block([
 			lea(bp, mem(g15, 1280)), unpack(bodies, mass_unit, vel_unit, balance),

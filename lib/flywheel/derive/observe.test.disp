@@ -10,10 +10,10 @@ open use raw "selector.disp"
 
 let x := Term.var(0)
 let y := Term.var(1)
-let head0 := pair("Fst", x)
-let rest := pair("Snd", x)
-let a := pair("Fst", y)
-let b := pair("Snd", y)
+let head0 := ("Fst", x)
+let rest := ("Snd", x)
+let a := ("Fst", y)
+let b := ("Snd", y)
 let is_end := ("IsTag", 0, x)
 let inc := {n} => Term.fork(Term.empty, n)
 let spec := {step} => Term.fn(2, Term.choice(is_end, y, Term.call(1, [rest, step])))
@@ -22,7 +22,7 @@ let cat := Term.fn(2, Term.choice(is_end, y, Term.fork(head0, Term.call(2, [rest
 let push := Term.call(2, [b, Term.fork(head0, Term.empty)])
 let count := spec(Term.fork(inc(a), push))
 let module0 := {body, f} => ("FoMod", [Term.fn(1, body), f, cat], 0)
-let base := module0(pair("Fst", call), count)
+let base := module0(("Fst", call), count)
 let got := Observe.synthesize(base, ".0")
 let want := Term.fn(2, Term.choice(is_end, y, Term.call(3, [rest, inc(y)])))
 
@@ -42,21 +42,21 @@ test Observe.verify(module0(call, count), got.fst, ".0") = false
 test Observe.is_key(".0000") = false
 test Observe.is_key(".") = false
 test Observe.is_key(".X") = false
-test Observe.synthesize(module0(pair("Fst", call), spec(Term.fork(b, a))), ".0") = t
-test Observe.synthesize(module0(pair("Snd", call), count), ".1") = t
+test Observe.synthesize(module0(("Fst", call), spec(Term.fork(b, a))), ".0") = t
+test Observe.synthesize(module0(("Snd", call), count), ".1") = t
 test Derivation.verify(base, got.fst, ".0", []) = false
-let data := pair("Snd", a)
+let data := ("Snd", a)
 let nested := spec(Term.fork(Term.fork(b, inc(data)), push))
-let inner := module0(pair("Snd", pair("Fst", call)), nested)
+let inner := module0(("Snd", "Fst", call), nested)
 test Observe.key(inner) = ".01"
 test raw_nth(Observe.synthesize(inner, ".01").fst.snd.fst, 3) = want
 let invalid := Term.fn(2, Term.choice(is_end, y, Term.call(2, [x, y])))
-test Observe.synthesize(("FoMod", [Term.fn(1, pair("Fst", call)), count, invalid], 0), ".0") = t
+test Observe.synthesize(("FoMod", [Term.fn(1, ("Fst", call)), count, invalid], 0), ".0") = t
 
 // Names of subfields and forwarding wrappers do not change the call order.
-let locals := {v} => ("FoFn", pair(1, 2), ("Let", 1, v, ("Let", 2, b, Term.var(2))))
+let locals := {v} => ("FoFn", (1, 2), ("Let", 1, v, ("Let", 2, b, Term.var(2))))
 let slots := {v} => ("FoMod", [locals(v)], 0)
-test Expose.program(slots(head0)) = ("FoMod", [Term.fn(1, pair("Snd", head0))], 0)
+test Expose.program(slots(head0)) = ("FoMod", [Term.fn(1, ("Snd", head0))], 0)
 test Expose.program(slots(call)) = slots(call)
 let forward := Term.fn(1, Term.call(2, [x, Term.empty]))
 let forwarder := ("FoMod", [Term.fn(1, Term.call(1, [head0])), forward, cat], 0)
@@ -71,14 +71,14 @@ test Expose.program(duplicate) = duplicate
 let fast := "sacsbsac"
 let keep := "sacsasbc"
 let final := "sacoasbc"
-let rows := [pair("c11001001", fast), pair("c01101001", keep), pair("c00100001", final)]
+let rows := [("c11001001", fast), ("c01101001", keep), ("c00100001", final)]
 test Selector.select("c11000011", rows) = t(fast)
 test Selector.select("c01100001", rows) = t(keep)
 test Selector.select("c00101011", rows) = t(final)
-test Selector.select("c00101011", [pair("c00100001", fast), ...rows]) = t
-test Selector.select("c11000011", [pair("c11001001", final), pair("c01101001", fast)]) = t(final)
-test Selector.select("c01000001", [pair("nested", keep)]) = t(keep)
-test Selector.approved(rows, [pair("c11000011", fast)]) = [rows.head]
+test Selector.select("c00101011", [("c00100001", fast), ...rows]) = t
+test Selector.select("c11000011", [("c11001001", final), ("c01101001", fast)]) = t(final)
+test Selector.select("c01000001", [("nested", keep)]) = t(keep)
+test Selector.approved(rows, [("c11000011", fast)]) = [rows.head]
 test Selector.valid("c0100000x") = false
 test Selector.valid("c01") = false
 test Selector.valid("c10101010") = true
@@ -87,8 +87,8 @@ test Selector.valid("c10101010") = true
 // comes from the outcomes, not the position of a rule in the ledger.
 let remember := "sacsbpac"
 let project := "sacpasbc"
-let indexed := [pair("f011001011", remember), pair("f001101011", project)]
-let mapped := [pair("f111001001", fast), pair("f101101001", keep), pair("f100100001", final)]
+let indexed := [("f011001011", remember), ("f001101011", project)]
+let mapped := [("f111001001", fast), ("f101101001", keep), ("f100100001", final)]
 let together := indexed ++ mapped
 test Selector.valid("f111001001") = true
 test Selector.valid("f11100100") = false
@@ -102,7 +102,7 @@ test Selector.select("f101101011", together) = t(keep)
 test Selector.select("f111001011", indexed ++ rows) = t(fast)
 test Selector.select("f011001001", indexed ++ rows) = t(remember)
 test Selector.select("c11001001", indexed ++ rows) = t(fast)
-test Selector.select("f111001011", [pair("nested", keep), pair("tail", fast)]) = t(fast)
-test Selector.select("f111001011", [pair("f111001001", final), ...mapped]) = t
+test Selector.select("f111001011", [("nested", keep), ("tail", fast)]) = t(fast)
+test Selector.select("f111001011", [("f111001001", final), ...mapped]) = t
 test Selector.approved(indexed, mapped) = []
-test Selector.select("f000101010", [pair("f000101011", fast), pair("f000101010", project)]) = t(project)
+test Selector.select("f000101010", [("f000101011", fast), ("f000101010", project)]) = t(project)

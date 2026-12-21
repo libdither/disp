@@ -24,11 +24,11 @@ Enum3 : Tree -> Tree -> Tree -> Type_0 :=
 
 OptionT : Type_0 -> Type_0 := {A} => Sigma(Bool, {b} => if (b) { A } else { Unit })
 
-NoneT : {A : Type_0} -> OptionT(A) := {_A} => pair(false, unit)
-SomeT : {A : Type_0} -> A -> OptionT(A) := {_A, x} => pair(true, x)
+NoneT : {A : Type_0} -> OptionT(A) := {_A} => (false, unit)
+SomeT : {A : Type_0} -> A -> OptionT(A) := {_A, x} => (true, x)
 
 option_map : {A : Type_0, B : Type_0} -> (A -> B) -> OptionT(A) -> OptionT(B) :=
-	{_A, _B, f, opt} => if (opt.fst) { pair(true, f(opt.snd)) } else { pair(false, unit) }
+	{_A, _B, f, opt} => if (opt.fst) { (true, f(opt.snd)) } else { (false, unit) }
 
 option_unwrap_or : {A : Type_0} -> A -> OptionT(A) -> A :=
 	{_A, dflt, opt} => if (opt.fst) { opt.snd } else { dflt }
@@ -42,18 +42,18 @@ OptionP : Type_0 -> Type_0 :=
 
 EitherT : Type_0 -> Type_0 -> Type_0 := {L, R} => Sigma(Bool, {b} => if (b) { R } else { L })
 
-LeftT : {L : Type_0, R : Type_0} -> L -> EitherT(L, R) := {_L, _R, x} => pair(false, x)
-RightT : {L : Type_0, R : Type_0} -> R -> EitherT(L, R) := {_L, _R, y} => pair(true, y)
+LeftT : {L : Type_0, R : Type_0} -> L -> EitherT(L, R) := {_L, _R, x} => (false, x)
+RightT : {L : Type_0, R : Type_0} -> R -> EitherT(L, R) := {_L, _R, y} => (true, y)
 
 either_elim : {L : Type_0, R : Type_0, C : Type_0} -> (L -> C) -> (R -> C) -> EitherT(L, R) -> C :=
 	{_L, _R, _C, fl, fr, e} => if (e.fst) { fr(e.snd) } else { fl(e.snd) }
 
 ResultT : Type_0 -> Type_0 -> Type_0 := {T, E} => EitherT(E, T)
-ResOk : {T : Type_0, E : Type_0} -> T -> ResultT(T, E) := {_T, _E, x} => pair(true, x)
-ResErr : {T : Type_0, E : Type_0} -> E -> ResultT(T, E) := {_T, _E, e} => pair(false, e)
+ResOk : {T : Type_0, E : Type_0} -> T -> ResultT(T, E) := {_T, _E, x} => (true, x)
+ResErr : {T : Type_0, E : Type_0} -> E -> ResultT(T, E) := {_T, _E, e} => (false, e)
 
 result_map : {T : Type_0, U : Type_0, E : Type_0} -> (T -> U) -> ResultT(T, E) -> ResultT(U, E) :=
-	{_T, _U, _E, f, r} => if (r.fst) { pair(true, f(r.snd)) } else { pair(false, r.snd) }
+	{_T, _U, _E, f, r} => if (r.fst) { (true, f(r.snd)) } else { (false, r.snd) }
 
 // ---- Lists (raw recursive tree predicate `ListP`) ----
 

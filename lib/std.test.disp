@@ -51,7 +51,7 @@ test None.unwrap_or_else({_} => 42) = 42
 test Some(1).or(Some(2)) = Some(1)
 test None.or(Some(2)) = Some(2)
 test None.or_else({_} => Some(7)) = Some(7)
-test Some(1).zip(Some(2)) = Some(pair(1, 2))
+test Some(1).zip(Some(2)) = Some((1, 2))
 test Some(1).zip(None) = None
 test Option.flatten(Some(Some(5))) = Some(5)
 test Option.flatten(Some(None)) = None
@@ -145,7 +145,7 @@ test [1, 2, 3].last = Some(3)
 test [].last = None
 test [10, 20, 30].get(1) = Some(20)
 test [10, 20].get(5) = None
-test [1, 2, 3].split_first = Some(pair(1, [2, 3]))
+test [1, 2, 3].split_first = Some((1, [2, 3]))
 test [].split_first = None
 test [2, 3].push_front(1) = [1, 2, 3]
 test [1, 2, 3].fold(0, Nat.add) = 6
@@ -164,8 +164,8 @@ test [1, 2, 3].contains(2) = true
 test [1, 2, 3].contains(9) = false
 test [1, 2, 3, 4].take(2) = [1, 2]
 test [1, 2, 3, 4].skip(2) = [3, 4]
-test [1, 2].zip([8, 9]) = [pair(1, 8), pair(2, 9)]
-test [10, 20].enumerate = [pair(0, 10), pair(1, 20)]
+test [1, 2].zip([8, 9]) = [(1, 8), (2, 9)]
+test [10, 20].enumerate = [(0, 10), (1, 20)]
 test [1, 2, 1, 3, 2].dedup = [1, 3, 2]
 test List.sequence([[1, 2], [3, 4]]) = [[1, 3], [1, 4], [2, 3], [2, 4]]
 

@@ -6,8 +6,8 @@ raw open use raw "cir.disp"
 raw open use raw "bracket.disp"
 
 raw let rec assoc_tree := {env, v} =>
-	if (env.is_nil) { pair("None", t) }
-	else if (env.head.fst == v) { pair("Some", env.head.snd) }
+	if (env.is_nil) { ("None", t) }
+	else if (env.head.fst == v) { ("Some", env.head.snd) }
 	else { assoc_tree(env.tail, v) }
 
 /// Replace every subtree matching a key in `env : List(Pair(Tree, Tree))` with its mapped tree.

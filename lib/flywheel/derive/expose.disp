@@ -24,7 +24,7 @@ raw let rec replace := {env, e} => {
 	let (tag, p) := e
 	if (tag == "Let") {
 		let (slot, rhs, body) := p
-		replace([pair(slot, replace(env, rhs)), ...env], body)
+		replace([(slot, replace(env, rhs)), ...env], body)
 	} else if (tag == "Var") {
 		let value := raw_assoc_lookup(env, p)
 		if (is_stem(value)) { value.fst } else { e }

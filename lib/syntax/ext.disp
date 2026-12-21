@@ -32,26 +32,26 @@ raw let rec nth_e := {xs, idx} =>
 
 /// Insert or replace a named slot in a grammar (`List(Pair(Str, Syn))`).
 raw rec define_slot := {g, slot, syn} =>
-	if (is_nil(g)) { [pair(slot, syn)] }
-	else if (head(g).fst == slot) { cons(pair(slot, syn), tail(g)) }
+	if (is_nil(g)) { [(slot, syn)] }
+	else if (head(g).fst == slot) { cons((slot, syn), tail(g)) }
 	else { cons(head(g), define_slot(tail(g), slot, syn)) }
 
 /// Prepend a new alternative `new_alt` to an existing slot (`Alt(new_alt, old)`).
 raw rec extend_slot_alt := {g, slot, new_alt} =>
-	if (is_nil(g)) { [pair(slot, new_alt)] }
-	else if (head(g).fst == slot) { cons(pair(slot, Syn.Alt(new_alt, head(g).snd)), tail(g)) }
+	if (is_nil(g)) { [(slot, new_alt)] }
+	else if (head(g).fst == slot) { cons((slot, Syn.Alt(new_alt, head(g).snd)), tail(g)) }
 	else { cons(head(g), extend_slot_alt(tail(g), slot, new_alt)) }
 
 /// Wrap an existing slot's syntax with `wrapper : Syn -> Syn`.
 raw rec wrap_slot := {g, slot, wrapper} =>
 	if (is_nil(g)) { [] }
-	else if (head(g).fst == slot) { cons(pair(slot, wrapper(head(g).snd)), tail(g)) }
+	else if (head(g).fst == slot) { cons((slot, wrapper(head(g).snd)), tail(g)) }
 	else { cons(head(g), wrap_slot(tail(g), slot, wrapper)) }
 
 // ---- 2. `SynExt` — First-Class Progressive Syntax Extension Bundle
 
 raw mk_syn_ext := {name, tier, tokens, extend_fn, disp_handlers, iso} =>
-	pair("SynExt", [name, tier, tokens, extend_fn, disp_handlers, iso])
+	("SynExt", [name, tier, tokens, extend_fn, disp_handlers, iso])
 
 raw ext_name     := {e} => nth_e(e.snd, 0)
 raw ext_tier     := {e} => nth_e(e.snd, 1)
@@ -79,37 +79,37 @@ raw collect_ext_disp_handlers := {exts} => concat(map(exts, ext_handlers))
 // ---- 3. New Extension AST Partial Isomorphisms (all verified in `ext_proofs.test.disp`)
 
 raw syn_list_lit_iso : PartialIso := PartialIso.new{
-	to   := {xs} => Some(pair("ListLit", xs))
+	to   := {xs} => Some(("ListLit", xs))
 	from := {c} => if (is_fork(c) && c.fst == "ListLit") { Some(c.snd) } else { None }
 }
 
 raw empty_list_iso : PartialIso := PartialIso.new{
-	to   := {_u} => Some(pair("ListLit", []))
+	to   := {_u} => Some(("ListLit", []))
 	from := {c} => if (is_fork(c) && c.fst == "ListLit" && is_nil(c.snd)) { Some(t) } else { None }
 }
 
 raw pipe_expr_iso : PartialIso := PartialIso.new{
-	to   := {p} => if (is_fork(p)) { Some(pair("Pipe", p)) } else { None }
+	to   := {p} => if (is_fork(p)) { Some(("Pipe", p)) } else { None }
 	from := {c} => if (is_fork(c) && c.fst == "Pipe") { Some(c.snd) } else { None }
 }
 
 raw raw_block_iso : PartialIso := PartialIso.new{
-	to   := {items} => Some(pair("RawBlock", items))
+	to   := {items} => Some(("RawBlock", items))
 	from := {c} => if (is_fork(c) && c.fst == "RawBlock") { Some(c.snd) } else { None }
 }
 
 raw match_arm_iso : PartialIso := PartialIso.new{
-	to   := {p} => if (is_fork(p)) { Some(pair("Arm", p)) } else { None }
+	to   := {p} => if (is_fork(p)) { Some(("Arm", p)) } else { None }
 	from := {c} => if (is_fork(c) && c.fst == "Arm") { Some(c.snd) } else { None }
 }
 
 raw match_expr_iso : PartialIso := PartialIso.new{
-	to   := {p} => if (is_fork(p)) { Some(pair("Match", p)) } else { None }
+	to   := {p} => if (is_fork(p)) { Some(("Match", p)) } else { None }
 	from := {c} => if (is_fork(c) && c.fst == "Match") { Some(c.snd) } else { None }
 }
 
 raw data_item_iso : PartialIso := PartialIso.new{
-	to   := {p} => if (is_fork(p)) { Some(pair("DataItem", p)) } else { None }
+	to   := {p} => if (is_fork(p)) { Some(("DataItem", p)) } else { None }
 	from := {c} => if (is_fork(c) && c.fst == "DataItem") { Some(c.snd) } else { None }
 }
 
@@ -124,23 +124,23 @@ raw let e_id   := Syn.Tok("ident")
 raw let e_sraw := Syn.Tok("str")
 
 raw core0_grammar := [
-	pair("module",   Syn.Build("Snoc", Syn.Chain(Syn.Map(singleton_iso, Syn.Sync("item", Syn.Ref("item"))), snoc_iso, Syn.Sync("item", Syn.Ref("item"))))),
-	pair("item",
+	("module",   Syn.Build("Snoc", Syn.Chain(Syn.Map(singleton_iso, Syn.Sync("item", Syn.Ref("item"))), snoc_iso, Syn.Sync("item", Syn.Ref("item"))))),
+	("item",
 		Syn.Alt(Syn.Op1("OpenItem", Syn.Ref("use_expr")),
 		Syn.Alt(Syn.Op2("TestItem", Syn.Ref("expr"), Syn.Ref("expr")),
 			Syn.Op3("DefItem", e_id, Syn.Ref("type"), Syn.Ref("expr"))))),
-	pair("use_expr", Syn.Alt(Syn.Op1("UseRaw", e_sraw), Syn.Op1("UseTyped", e_sraw))),
-	pair("type",     Syn.Ref("type_atom")),
-	pair("type_atom", Syn.Alt(e_var, between("(", ")", Syn.Ref("type")))),
-	pair("expr",     Syn.Op1("Root", Syn.Ref("expr_body"))),
-	pair("expr_body",
+	("use_expr", Syn.Alt(Syn.Op1("UseRaw", e_sraw), Syn.Op1("UseTyped", e_sraw))),
+	("type",     Syn.Ref("type_atom")),
+	("type_atom", Syn.Alt(e_var, between("(", ")", Syn.Ref("type")))),
+	("expr",     Syn.Op1("Root", Syn.Ref("expr_body"))),
+	("expr_body",
 		Syn.Alt(Syn.Op2("Lam", Syn.Ref("lam_params"), Syn.Ref("expr")),
 			Syn.Ref("expr_base"))),
-	pair("lam_params", e_id),
-	pair("expr_base", Syn.Ref("call")),
-	pair("call",     Syn.Op2("App", Syn.Ref("atom"), Syn.Ref("call_args"))),
-	pair("call_args", Syn.Ref("expr")),
-	pair("atom",
+	("lam_params", e_id),
+	("expr_base", Syn.Ref("call")),
+	("call",     Syn.Op2("App", Syn.Ref("atom"), Syn.Ref("call_args"))),
+	("call_args", Syn.Ref("expr")),
+	("atom",
 		Syn.Alt(e_num,
 		Syn.Alt(e_str,
 		Syn.Alt(e_var,
@@ -408,7 +408,7 @@ raw carve_progressive := {exts, handlers, cmt} => {
 	let g_ext := apply_exts(core0_grammar, exts)
 	let g_carved := carve(g_ext, handlers)
 	let unhandled := open_ops(g_carved)
-	pair(close_with_escape(cmt, g_carved), unhandled)
+	(close_with_escape(cmt, g_carved), unhandled)
 }
 
 // ---- 7. Static Grammar Validator (Left-Recursion, Missing Refs, Open Ops, Iso Soundness)
@@ -523,8 +523,8 @@ raw validate_grammar := {g} => {
 	let miss := missing_refs(g)
 	let lrec := has_left_recursion(g)
 	if (is_nil(ops) && is_nil(miss) && not(lrec)) {
-		pair("Valid", length(g))
+		("Valid", length(g))
 	} else {
-		pair("Invalid", [ops, miss, lrec])
+		("Invalid", [ops, miss, lrec])
 	}
 }

@@ -14,7 +14,7 @@ raw open use raw "../../core/sym_machine.disp"
 raw open use "../../core/kernel.disp"
 raw open use raw "../enum.disp"
 
-raw let elab_settings := [pair("enum_tag", "idx")]
+raw let elab_settings := [("enum_tag", "idx")]
 
 // ---- 1. STLC Types & Terms ----
 
@@ -71,7 +71,7 @@ raw rec stlc_stage := {term} =>
 		STerm.SPair(a, b) => {
 			let fa := stlc_stage(a)
 			let fb := stlc_stage(b)
-			{env} => pair(fa(env), fb(env))
+			{env} => (fa(env), fb(env))
 		},
 		STerm.SFst(e) => {
 			let fe := stlc_stage(e)
@@ -200,7 +200,7 @@ raw let rec emit_stlc := {gamma, syms, next, term, ty} =>
 					let pfa := emit_stlc(gamma, syms, next, a, ta)
 					let pfb := emit_stlc(gamma, syms, next, b, tb)
 					if (is_stem(pfa) && is_stem(pfb)) {
-						t(ProofOp.Pure_AndThen(256).with_k(pair(stem_child(pfa), stem_child(pfb))))
+						t(ProofOp.Pure_AndThen(256).with_k((stem_child(pfa), stem_child(pfb))))
 					}
 					else { t }
 				},
@@ -218,8 +218,8 @@ raw let rec emit_stlc := {gamma, syms, next, term, ty} =>
 									if (is_stem(pfa)) {
 										let fv := env_nth(syms, fi)
 										let av := stlc_sym_val(syms, arg)
-										let sig := pair(v_conc(stlc_ty(dom)), v_conc(pair(t, stlc_ty(cod))))
-										t(ProofOp.Pi_App(fv, sig, av, 2048).with_k(pair(stem_child(pfa), ProofOp.Pure_Check(2048))))
+										let sig := (v_conc(stlc_ty(dom)), v_conc((t, stlc_ty(cod))))
+										t(ProofOp.Pi_App(fv, sig, av, 2048).with_k((stem_child(pfa), ProofOp.Pure_Check(2048))))
 									}
 									else { t }
 								}

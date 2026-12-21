@@ -9,13 +9,13 @@ raw open use raw "permutations_x86.disp"
 PrefixWalk := List(Pair(Bool, Nat))
 Reductions := Pair(Bool, Nat)
 raw let rec indices := {i, n} => if (nat_le(n, i)) { [] } else { [i, ...indices(i + 1, n)] }
-raw reverse_prefix := {k} => pair(true, k)
-raw rotate_prefix := {k} => pair(false, k)
+raw reverse_prefix := {k} => (true, k)
+raw rotate_prefix := {k} => (false, k)
 raw steps_until_one := {rule} => map(indices(1, 17), rule)
 raw alternating_sum := true
 raw total_sum := false
 raw maximum := {floor} => floor
-raw over_rotations := {steps, reductions} => pair(steps, reductions)
+raw over_rotations := {steps, reductions} => (steps, reductions)
 raw let expand := {choice} =>
 	if (choice.fst) { raw_rev(indices(0, choice.snd)) }
 	else { indices(1, choice.snd) ++ [0] }

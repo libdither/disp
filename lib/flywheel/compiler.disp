@@ -21,13 +21,13 @@ raw let timed := {exe, args} => {
 	result <- IO.exec(exe, args, "")
 	end <- Cost.native
 	if (result.fst != "Ok") { Archive.fail(raw_append("cannot execute ", exe)) }
-	else { IO.pure(pair(Cost.elapsed(start, end), result.snd)) }
+	else { IO.pure((Cost.elapsed(start, end), result.snd)) }
 }
 
 raw let require_success := {command, result} => {
 	let (elapsed, code, out, err) := result
 	if (not(is_zero(code))) { Archive.fail(raw_str_concat([command, " failed: ", err, out])) }
-	else { IO.pure(pair(elapsed, pair(out, err))) }
+	else { IO.pure((elapsed, out, err)) }
 }
 
 raw let run := {exe, args} => {
@@ -41,7 +41,7 @@ raw let profile := {dir, exe, count, job} => {
 	result <- run(exe, ["profile", file, ...job.snd])
 	counters <- image_profile(file, count)
 	_ <- Archive.check(IO.remove(file), "cannot remove profile")
-	IO.pure(pair(result.snd, counters))
+	IO.pure((result.snd, counters))
 }
 
 raw let rec eligible := {dir, parent, config, names, views, counters} =>
@@ -85,7 +85,7 @@ raw let build := {exe, dest, flags, choice} => {
 	_ <- IO.remove(dest)
 	result <- timed(exe, cons("self-build", raw_append(flags, ["-o", dest])))
 	let (_, code, _, err) := result
-	if (generation_declined(choice, code, err)) { IO.pure(pair("Err", generation_no_fit(choice.snd))) }
+	if (generation_declined(choice, code, err)) { IO.pure(("Err", generation_no_fit(choice.snd))) }
 	else {
 		res <- require_success("self-build", result)
 		_ <- Archive.check(IO.chmod_exec(dest), "missing successor")
@@ -93,7 +93,7 @@ raw let build := {exe, dest, flags, choice} => {
 		let messages := filter(Archive.lines(res.snd.fst), receipt)
 		if (not(Evidence.receipts(flags, messages))) {
 			Archive.fail("incomplete compiler evidence")
-		} else { IO.pure(pair("Ok", (hash, messages, Cost.show(res.fst)))) }
+		} else { IO.pure(("Ok", (hash, messages, Cost.show(res.fst)))) }
 	}
 }
 
@@ -120,14 +120,14 @@ raw let exercise := {dir, candidate, count, job, kind, idx} => {
 	let (calls, _, _, traps) := raw_nth(a.snd.tail, idx)
 	let (next, _, _, trapped) := raw_nth(b.snd.tail, idx)
 	if (a.fst != b.fst || U64.is_zero(calls) || not(U64.is_zero(traps)) || not(U64.is_zero(trapped))) {
-		IO.pure(pair("Err", raw_append("profile parity or execution failure on ", path)))
+		IO.pure(("Err", raw_append("profile parity or execution failure on ", path)))
 	} else if (kind == "memo" && (not(U64.lt_u(next, calls)) || U64.is_zero(hits))) {
-		IO.pure(pair("Err", raw_append("no measured reuse on ", path)))
-	} else if (kind == "x86" && U64.is_zero(next)) { IO.pure(pair("Err", raw_append("unexercised code on ", path))) }
+		IO.pure(("Err", raw_append("no measured reuse on ", path)))
+	} else if (kind == "x86" && U64.is_zero(next)) { IO.pure(("Err", raw_append("unexercised code on ", path))) }
 	else {
 		let line := raw_str_concat(["profile ", path, " executions=", Cost.show(calls), "/", Cost.show(next), " hits=", Cost.show(hits)])
 		_ <- IO.print(line)
-		IO.pure(pair(line, a.fst))
+		IO.pure((line, a.fst))
 	}
 }
 
@@ -138,7 +138,7 @@ raw let pairs := {candidate, args, expected, hash} =>
 		b <- run(if (swap) { myself } else { candidate }, args)
 		if (a.snd != expected || b.snd != expected) { Archive.fail("timed output changed") }
 		else {
-			let result := if (swap) { pair(b.fst, a.fst) } else { pair(a.fst, b.fst) }
+			let result := if (swap) { (b.fst, a.fst) } else { (a.fst, b.fst) }
 			Search.accept(result.snd, result)
 		}
 	})
@@ -191,7 +191,7 @@ raw let evaluate := {dir, id, active, list, names, mode, start, deadline, fuel, 
 	key <- if (mode.fst == "memo") { IO.pure("-") } else { Archive.pointer(dir, "active") }
 	active_policy <- load_policy(dir, key)
 	let rules := active_policy.snd
-	proposal <- pick(dir, id, pair(flags, rules), mode, names, tab.snd)
+	proposal <- pick(dir, id, (flags, rules), mode, names, tab.snd)
 	let (choice, idx, training) := proposal
 	let (kind, name) := choice
 	let policy := if (kind == "memo") { "" } else { Policy.show(rules) }
@@ -279,7 +279,7 @@ raw let locked := {dir, id, hash, list, names, options, packed, start} => {
 				}
 			}
 		} else if (U64.lt_u(fuel, U64.of_nat(11))) { Archive.fail("need one build and ten timing pairs") }
-		else { evaluate(dir, key, active, list, names, pair(strategy, workload == "proof"), start, deadline, U64.to_nat(fuel), uses) }
+		else { evaluate(dir, key, active, list, names, (strategy, workload == "proof"), start, deadline, U64.to_nat(fuel), uses) }
 	}
 }
 

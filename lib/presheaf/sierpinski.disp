@@ -15,7 +15,7 @@ open use "../base.disp"
 open use "../presheaf.disp"
 
 // Composition opens three presheaves and two natural transformations.
-let elab_settings := cons(pair("seed_depth", 10), elab_settings)
+let elab_settings := cons(("seed_depth", 10), elab_settings)
 
 raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }
 
@@ -42,7 +42,7 @@ impl Sierp {
 
 	/// Secret / Static / Erased type (closed modality): erased to `Unit` at `false` (Public/Runtime)
 	secret : Type_0 -> Sierp.PSh := {A} =>
-		pair(
+		(
 			{st} => if (st) { A } else { Unit },
 			{x, y, _le, v} =>
 				if (x) { if (y) { v } else { v } }
@@ -58,7 +58,7 @@ impl Sierp {
 
 	/// Safe flow: Public/Runtime data can always be promoted into Secret/Static stage
 	promote : {A : Type_0} -> PSh.Hom(Bool, Sierp.Hom, Sierp.public(A), Sierp.secret(A)) :=>
-		pair(
+		(
 			{st, a} => if (st) { a } else { unit },
 			{x, y, _le, _v} => if (x) { if (y) { qed } else { qed } } else { qed }
 		)
@@ -67,7 +67,7 @@ impl Sierp {
 	secret_map : {A : Type_0, B : Type_0} -> (A -> B) ->
 		PSh.Hom(Bool, Sierp.Hom, Sierp.secret(A), Sierp.secret(B)) :=>
 		{g} =>
-			pair(
+			(
 				{st, v} => if (st) { g(v) } else { unit },
 				{x, y, _le, _v} => if (x) { if (y) { qed } else { qed } } else { qed }
 			)
@@ -100,5 +100,5 @@ impl Sierp {
 
 	/// Lift a pure root function `A -> B` to a public-to-public Sierpinski morphism `public(A) ~> public(B)`
 	pub_map : {A : Type_0, B : Type_0} -> (A -> B) -> Sierp.Arr(Sierp.public(A), Sierp.public(B)) :=>
-		{g} => pair({_st, a} => g(a), {_x, _y, _le, _v} => qed)
+		{g} => ({_st, a} => g(a), {_x, _y, _le, _v} => qed)
 }

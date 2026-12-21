@@ -7,19 +7,19 @@ raw open use raw "../list.disp"
 raw open use raw "egraph.disp"
 
 /// Term constructor for congruence goals: `tac_term("f", [a, b])`.
-raw tac_term : Tree -> List(Tree) -> Tree := {op, children} => pair(op, children)
-raw tac_atom : Tree -> Tree := {name} => pair(name, [])
+raw tac_term : Tree -> List(Tree) -> Tree := {op, children} => (op, children)
+raw tac_atom : Tree -> Tree := {name} => (name, [])
 
 /// Intern a recursive term `pair(op, children)` into e-graph `eg`, returning `pair(eg', cid)`.
 raw rec tac_intern : Tree -> Tree -> Tree := {eg, term} => {
 	let r_ch := fix({go, cur_eg, xs} =>
-		if (xs.is_nil) { pair(cur_eg, []) }
+		if (xs.is_nil) { (cur_eg, []) }
 		else {
 			let r1 := tac_intern(cur_eg, xs.head)
 			let r2 := go(r1.fst, xs.tail)
-			pair(r2.fst, cons(r1.snd, r2.snd))
+			(r2.fst, cons(r1.snd, r2.snd))
 		})(eg, term.snd)
-	eg_add_node(r_ch.fst, pair(term.fst, r_ch.snd))
+	eg_add_node(r_ch.fst, (term.fst, r_ch.snd))
 }
 
 /// Repeatedly run congruence closure rebuild until fixed point (bounded by `fuel`).
@@ -29,7 +29,7 @@ raw rec tac_rebuild_fix : Tree -> Nat -> Tree := {eg, fuel} =>
 		let (parent, nodes, next_id) := eg
 		let p2 := eg_rebuild_go(parent, [], nodes)
 		if (p2 == parent) { eg }
-		else { tac_rebuild_fix(pair(p2, pair(nodes, next_id)), nat_pred(fuel)) }
+		else { tac_rebuild_fix((p2, nodes, next_id), nat_pred(fuel)) }
 	}
 
 /// Assert a list of ground equality hypotheses `hyps : List(Pair(Term, Term))` into `eg`.

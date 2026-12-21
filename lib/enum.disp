@@ -6,24 +6,24 @@ raw open use raw "prelude.disp"
 raw open use raw "list.disp"
 
 // ---------------------------------------------------------------- bundle & type-descriptor constructors
-raw bundle :: {entries : List(Tree)} -> Tree :=> pair("Bundle", entries)
-raw bundle_error :: {msg : Tree} -> Tree :=> pair("BundleError", msg)
+raw bundle :: {entries : List(Tree)} -> Tree :=> ("Bundle", entries)
+raw bundle_error :: {msg : Tree} -> Tree :=> ("BundleError", msg)
 raw bundle_entry :: {name : Tree, value : Tree, opt_type : Tree, meta : List(Tree)} -> Tree :=>
-	pair(name, pair(value, pair(opt_type, meta)))
+	(name, value, opt_type, meta)
 raw method_meta :: {owner : Tree, field : Tree, recv_desc : Tree, ret_desc : Tree} -> Tree :=>
-	pair("Method", pair(owner, pair(field, pair(recv_desc, ret_desc))))
+	("Method", owner, field, recv_desc, ret_desc)
 raw variant_meta :: {owner : Tree, tag : Tree, field_descs : List(Tree)} -> Tree :=>
-	pair("Variant", pair(owner, pair(tag, field_descs)))
+	("Variant", owner, tag, field_descs)
 raw tag_val_meta :: {tag_val : Tree} -> Tree :=>
-	pair("TagVal", tag_val)
-raw type_expr_meta :: {desc : Tree} -> Tree :=> pair("TypeExpr", desc)
-raw params_meta :: {names : List(Tree)} -> Tree :=> pair("Params", names)
-raw guard_meta :: {g : Tree} -> Tree :=> pair("Guard", g)
+	("TagVal", tag_val)
+raw type_expr_meta :: {desc : Tree} -> Tree :=> ("TypeExpr", desc)
+raw params_meta :: {names : List(Tree)} -> Tree :=> ("Params", names)
+raw guard_meta :: {g : Tree} -> Tree :=> ("Guard", g)
 
-raw t_app :: {f : Tree, x : Tree} -> Tree :=> pair("TApp", pair(f, x))
+raw t_app :: {f : Tree, x : Tree} -> Tree :=> ("TApp", f, x)
 raw t_pair :: {a : Tree, b : Tree} -> Tree :=> t_app(t_app("Pair", a), b)
-raw t_fn :: {dom : Tree, cod : Tree} -> Tree :=> pair("TFn", pair(dom, cod))
-raw variant :: {tag : Tree, fields : List(Tree)} -> Tree :=> pair(tag, fields)
+raw t_fn :: {dom : Tree, cod : Tree} -> Tree :=> ("TFn", dom, cod)
+raw variant :: {tag : Tree, fields : List(Tree)} -> Tree :=> (tag, fields)
 
 // ---------------------------------------------------------------- ASCII snake_case over List(Nat) codepoints
 raw let rec add_raw :: {a : Nat, b : Nat} -> Nat :=>
@@ -48,10 +48,10 @@ raw to_snake :: {name : Tree} -> Tree :=> snake_go(true, false, name)
 raw rec pack_args :: {n : Nat, k : Tree -> Tree} -> Tree :=>
 	if (is_zero(n)) { k(t) }
 	else if (is_zero(nat_pred(n))) { {a} => k(a) }
-	else { {a} => pack_args(nat_pred(n), {rest} => k(pair(a, rest))) }
+	else { {a} => pack_args(nat_pred(n), {rest} => k((a, rest))) }
 
 raw mk_variant_ctor :: {tag : Tree, arity : Nat} -> Tree :=>
-	pack_args(arity, {payload} => pair(tag, payload))
+	pack_args(arity, {payload} => (tag, payload))
 
 raw mk_variant_pred :: {tag : Tree} -> Tree :=> {x} => x.fst == tag
 
@@ -114,9 +114,9 @@ raw split_tagged_schema :: {s0 : Tree} -> Tree :=> {
 	let s := unwrap_schema(s0)
 	if (is_fork(s) && s.fst == "TaggedSumSchema") {
 		let (mode, inner) := s.snd
-		pair(t(resolve_tagger(mode)), unwrap_schema(inner))
+		(t(resolve_tagger(mode)), unwrap_schema(inner))
 	}
-	else { pair(t, s) }
+	else { (t, s) }
 }
 raw pick_tagger :: {override_opt : Tree, schema_opt : Tree} -> Tree :=>
 	if (is_stem(override_opt)) { stem_child(override_opt) }
@@ -130,13 +130,13 @@ raw decode_variant :: {v : Tree} -> Tree :=> {
 	let hd := if (is_fork(hd0) && hd0.fst == "Origin") { let (_oid, inner) := hd0.snd; inner } else { hd0 }
 	if (is_fork(hd) && hd.fst == "Named") {
 		let (name, fnames) := hd.snd
-		pair(name, pair(fnames, pair(t, fields)))
+		(name, fnames, t, fields)
 	}
 	else if (is_fork(hd) && hd.fst == "EffOp") {
 		let (name, fnames, ret) := hd.snd
-		pair(name, pair(fnames, pair(t(ret), fields)))
+		(name, fnames, t(ret), fields)
 	}
-	else { pair(hd, pair([], pair(t, fields))) }
+	else { (hd, [], t, fields) }
 }
 
 raw let variant_name :: {v : Tree} -> Tree :=> {
@@ -147,7 +147,7 @@ raw let variant_name :: {v : Tree} -> Tree :=> {
 raw let variant_origin :: {v : Tree} -> Tree :=> {
 	let hd0 := v.fst
 	if (is_fork(hd0) && hd0.fst == "Origin") { let (oid, _inner) := hd0.snd; oid }
-	else { pair(t, variant_name(v)) }
+	else { (t, variant_name(v)) }
 }
 
 raw rec stamp_variants :: {owner : Tree, vs : List(Tree)} -> List(Tree) :=>
@@ -157,10 +157,10 @@ raw rec stamp_variants :: {owner : Tree, vs : List(Tree)} -> List(Tree) :=>
 		let v1 :=
 			if (is_fork(hd0) && hd0.fst == "Origin") {
 				let (oid, inner) := hd0.snd
-				if (is_leaf(oid.fst)) { pair(pair("Origin", pair(pair(owner, oid.snd), inner)), fields) }
+				if (is_leaf(oid.fst)) { (("Origin", (owner, oid.snd), inner), fields) }
 				else { vs.head }
 			}
-			else { pair(pair("Origin", pair(pair(owner, variant_name(vs.head)), hd0)), fields) }
+			else { (("Origin", (owner, variant_name(vs.head)), hd0), fields) }
 		cons(v1, stamp_variants(owner, vs.tail))
 	}
 
@@ -168,11 +168,11 @@ raw let prefix_inner_head :: {pfx : Tree, hd : Tree} -> Tree :=> {
 	let pre := pfx.append("_")
 	if (is_fork(hd) && hd.fst == "Named") {
 		let (name, fnames) := hd.snd
-		pair("Named", pair(pre.append(name), fnames))
+		("Named", pre.append(name), fnames)
 	}
 	else if (is_fork(hd) && hd.fst == "EffOp") {
 		let (name, fnames, ret) := hd.snd
-		pair("EffOp", pair(pre.append(name), pair(fnames, ret)))
+		("EffOp", pre.append(name), fnames, ret)
 	}
 	else { pre.append(hd) }
 }
@@ -184,11 +184,11 @@ raw let rec prefix_variants :: {pfx : Tree, vs : List(Tree)} -> List(Tree) :=>
 		let v1 :=
 			if (is_fork(hd0) && hd0.fst == "Origin") {
 				let (oid, inner) := hd0.snd
-				pair(pair("Origin", pair(oid, prefix_inner_head(pfx, inner))), fields)
+				(("Origin", oid, prefix_inner_head(pfx, inner)), fields)
 			}
 			else {
-				let oid := pair(t, variant_name(vs.head))
-				pair(pair("Origin", pair(oid, prefix_inner_head(pfx, hd0))), fields)
+				let oid := (t, variant_name(vs.head))
+				(("Origin", oid, prefix_inner_head(pfx, hd0)), fields)
 			}
 		cons(v1, prefix_variants(pfx, vs.tail))
 	}
@@ -208,12 +208,12 @@ raw let rec find_dup_variant :: {vs1 : List(Tree), vs2 : List(Tree)} -> Tree :=>
 
 /// Build a normalized schema value: `t(pair("EnumSchema", (is_raw, meta_types, tag_opt, vs)))`.
 raw mk_enum_schema :: {is_raw : Bool, meta_types : Tree, tag_opt : Tree, vs : List(Tree)} -> Tree :=>
-	t(pair("EnumSchema", pair(is_raw, pair(meta_types, pair(tag_opt, vs)))))
+	t(("EnumSchema", is_raw, meta_types, tag_opt, vs))
 
 raw mk_rec_enum_schema :: {is_raw : Bool, tag_opt : Tree, mk_spec : Tree} -> Tree :=>
-	t(pair("RecEnumSchema", pair(is_raw, pair(tag_opt, mk_spec))))
+	t(("RecEnumSchema", is_raw, tag_opt, mk_spec))
 
-raw let mk_schema_error :: {msg : Tree} -> Tree :=> t(pair("SchemaError", msg))
+raw let mk_schema_error :: {msg : Tree} -> Tree :=> t(("SchemaError", msg))
 
 /// Normalize any raw/checked/tagged/reflected/recursive schema into `EnumSchema`, `RecEnumSchema`, or `SchemaError`.
 raw rec normalize_schema :: {spec0 : Tree} -> Tree :=>
@@ -227,7 +227,7 @@ raw rec normalize_schema :: {spec0 : Tree} -> Tree :=>
 		}
 		else {
 			let (ADTT, ImpT, PiT, BoolT, vs) := s.snd
-			mk_enum_schema(false, pair(ADTT, pair(ImpT, pair(PiT, BoolT))), tag_opt, vs)
+			mk_enum_schema(false, (ADTT, ImpT, PiT, BoolT), tag_opt, vs)
 		}
 	}
 	else {
@@ -336,7 +336,7 @@ raw let rec schema_tag_entries_go :: {tag_of : Tree, xs : List(Tree), idx : Nat}
 		let v := xs.head
 		let nm := variant_name(v)
 		let oid := variant_origin(v)
-		cons(pair(oid, pair(nm, tag_of(nm, idx))), schema_tag_entries_go(tag_of, xs.tail, succ(idx)))
+		cons((oid, nm, tag_of(nm, idx)), schema_tag_entries_go(tag_of, xs.tail, succ(idx)))
 	}
 
 raw let schema_tag_entries :: {s0 : Tree} -> List(Tree) :=> {
@@ -364,7 +364,7 @@ raw let rec match_tag_pairs :: {sub : List(Tree), sup : List(Tree)} -> Tree :=>
 		let (oid, nm, sub_tag) := sub.head
 		if let Stem(sup_tag) = lookup_sup_tag(sup, oid, nm) {
 			if let Stem(rest) = match_tag_pairs(sub.tail, sup) {
-				t(cons(pair(sub_tag, sup_tag), rest))
+				t(cons((sub_tag, sup_tag), rest))
 			} else { t }
 		} else { t }
 	}
@@ -377,12 +377,12 @@ raw let rec all_tags_identical :: {pairs : List(Tree)} -> Bool :=>
 raw let rec mk_tag_inj_go :: {pairs : List(Tree)} -> Tree :=>
 	if (pairs.tail.is_nil) {
 		let (_sub_t, sup_t) := pairs.head
-		{x} => pair(sup_t, x.snd)
+		{x} => (sup_t, x.snd)
 	}
 	else {
 		let (sub_t, sup_t) := pairs.head
 		let next := mk_tag_inj_go(pairs.tail)
-		{x} => if (x.fst == sub_t) { pair(sup_t, x.snd) } else { next(x) }
+		{x} => if (x.fst == sub_t) { (sup_t, x.snd) } else { next(x) }
 	}
 
 raw let mk_tag_inj :: {pairs : List(Tree)} -> Tree :=>
@@ -398,7 +398,7 @@ raw let rec mk_tag_proj_go :: {pairs : List(Tree)} -> Tree :=>
 			{x} => if (x.fst == sup_t) { t(x) } else { next(x) }
 		}
 		else {
-			{x} => if (x.fst == sup_t) { t(pair(sub_t, x.snd)) } else { next(x) }
+			{x} => if (x.fst == sup_t) { t((sub_t, x.snd)) } else { next(x) }
 		}
 	}
 
@@ -417,11 +417,11 @@ raw let build_prism :: {sub_s : Tree, sup_s : Tree} -> Tree :=> {
 	let sup_es := schema_tag_entries(sup_s)
 	if let Stem(pairs) = match_tag_pairs(sub_es, sup_es) {
 		if (is_rec && not(all_tags_identical(pairs))) {
-			pair("PrismError", "Enum.prism: re-tagging recursive enum schemas requires matching tags")
+			("PrismError", "Enum.prism: re-tagging recursive enum schemas requires matching tags")
 		}
-		else { pair(mk_tag_inj(pairs), mk_tag_proj(pairs)) }
+		else { (mk_tag_inj(pairs), mk_tag_proj(pairs)) }
 	}
-	else { pair("PrismError", "Enum.prism: source schema is not a subset of target schema") }
+	else { ("PrismError", "Enum.prism: source schema is not a subset of target schema") }
 }
 
 raw let is_prism_error :: {p : Tree} -> Bool :=> is_fork(p) && p.fst == "PrismError"
@@ -431,9 +431,9 @@ raw let build_equiv :: {s1 : Tree, s2 : Tree} -> Tree :=> {
 	let p12 := build_prism(s1, s2)
 	let p21 := build_prism(s2, s1)
 	if (is_prism_error(p12) || is_prism_error(p21)) {
-		pair("EquivError", "Enum.equiv: schemas must have the same variant set")
+		("EquivError", "Enum.equiv: schemas must have the same variant set")
 	}
-	else { pair(p12.fst, pair(p21.fst, pair({_a} => t, {_b} => t))) }
+	else { (p12.fst, p21.fst, {_a} => t, {_b} => t) }
 }
 
 /// Synthesize `Equiv(Either(A, B), AB)` connecting `A + B` (`Either`) with a flat enum union `AB = A.schema + B.schema`.
@@ -441,26 +441,26 @@ raw let build_either_equiv :: {s1 : Tree, s2 : Tree, sum_s : Tree} -> Tree :=> {
 	let p1 := build_prism(s1, sum_s)
 	let p2 := build_prism(s2, sum_s)
 	let merged := merge_schemas(s1, s2)
-	let rev := if (stem_child(merged).fst == "SchemaError") { pair("PrismError", "") } else { build_prism(sum_s, merged) }
+	let rev := if (stem_child(merged).fst == "SchemaError") { ("PrismError", "") } else { build_prism(sum_s, merged) }
 	if (is_prism_error(p1) || is_prism_error(p2) || is_prism_error(rev)) {
-		pair("EquivError", "Enum.either_equiv: target schema must be the disjoint union of the two source schemas")
+		("EquivError", "Enum.either_equiv: target schema must be the disjoint union of the two source schemas")
 	}
 	else {
 		let to := {e} => if (e.fst == "Left") { p1.fst(e.snd) } else { p2.fst(e.snd) }
 		let from := {x} =>
-			if let Stem(a) = p1.snd(x) { pair("Left", a) }
-			else if let Stem(b) = p2.snd(x) { pair("Right", b) }
+			if let Stem(a) = p1.snd(x) { ("Left", a) }
+			else if let Stem(b) = p2.snd(x) { ("Right", b) }
 			else { t }
-		pair(to, pair(from, pair({_a} => t, {_b} => t)))
+		(to, from, {_a} => t, {_b} => t)
 	}
 }
 
 raw impl Prism {
-	new :: {inj : Tree, proj : Tree} -> Tree :=> pair(inj, proj)
+	new :: {inj : Tree, proj : Tree} -> Tree :=> (inj, proj)
 	inj :: {p : Tree} -> Tree :=> p.fst
 	proj :: {p : Tree} -> Tree :=> p.snd
 	compose :: {p1 : Tree, p2 : Tree} -> Tree :=>
-		pair({a} => p2.fst(p1.fst(a)), {c} => if let Stem(b) = p2.snd(c) { p1.snd(b) } else { t })
+		({a} => p2.fst(p1.fst(a)), {c} => if let Stem(b) = p2.snd(c) { p1.snd(b) } else { t })
 	handle :: {p : Tree, h_sub : Tree, fallback : Tree} -> Tree :=>
 		{x} => if let Stem(a) = p.snd(x) { h_sub(a) } else { fallback(x) }
 	map_endo :: {p : Tree, f : Tree} -> Tree :=>
@@ -471,7 +471,7 @@ raw let rec retag_variants :: {tag_of : Tree, vs : List(Tree), idx : Nat} -> Lis
 	if (vs.is_nil) { [] }
 	else {
 		let (name, _fnames, _opt_ret, fields) := decode_variant(vs.head)
-		cons(pair(tag_of(name, idx), fields), retag_variants(tag_of, vs.tail, succ(idx)))
+		cons((tag_of(name, idx), fields), retag_variants(tag_of, vs.tail, succ(idx)))
 	}
 
 raw mk_variant_meta :: {owner : Tree, name : Tree, tag_val : Tree, fnames : List(Tree), descs : List(Tree), extra : List(Tree)} -> List(Tree) :=> {
@@ -513,12 +513,12 @@ raw let rec build_for_entries :: {tag_of : Tree, Pi : Tree, Bool : Tree, dot_pre
 		let ctor_e := bundle_entry(
 			dot_prefix.append(name),
 			mk_variant_ctor(tag_val, field_types.length),
-			pair("Some", mk_fn_type(Pi, field_types, ty)),
+			("Some", mk_fn_type(Pi, field_types, ty)),
 			mk_variant_meta(type_name, name, tag_val, fnames, null_descs, []))
 		let pred_e := bundle_entry(
 			dot_prefix.append(is_field),
 			mk_variant_pred(tag_val),
-			pair("Some", Pi(ty, {_} => Bool)),
+			("Some", Pi(ty, {_} => Bool)),
 			[method_meta(type_name, is_field, type_name, "Bool"), type_expr_meta(t_fn(type_name, "Bool"))])
 		cons(ctor_e, cons(pred_e, build_for_entries(tag_of, Pi, Bool, dot_prefix, type_name, ty, vs.tail, succ(idx))))
 	}
@@ -541,7 +541,7 @@ raw let build_adt_rec_opt :: {tag_of : Tree, ADT : Tree, Implicit : Tree, Pi : T
 	let entries := build_for_entries(tag_of, Pi, Bool, dot_prefix, type_name, ty, vs, 0)
 	let elim_ty := Implicit({R} => Pi(ty, {_} => mk_elim_handlers_ty(Pi, vs_tagged, R)))
 	let ty_entry := bundle_entry(type_name, ty, t, [])
-	let elim_entry := bundle_entry(type_name.append("_elim"), mk_enum_elim(vs_tagged), pair("Some", elim_ty), [])
+	let elim_entry := bundle_entry(type_name.append("_elim"), mk_enum_elim(vs_tagged), ("Some", elim_ty), [])
 	let body := entries.append([elim_entry])
 	if let Stem(schema_val) = opt_schema {
 		let schema_entry := bundle_entry(dot_prefix.append("schema"), schema_val, t, [])
@@ -566,7 +566,7 @@ raw let rec pack_enum_n :: {n : Nat, acc : List(Tree), k : List(Tree) -> Tree} -
 	else { {a} => pack_enum_n(nat_pred(n), acc.append([a]), k) }
 
 raw let rec count_enum_params :: {cur : Tree, n : Nat} -> Tree :=>
-	if (is_stem(cur)) { pair(n, stem_child(cur)) }
+	if (is_stem(cur)) { (n, stem_child(cur)) }
 	else { count_enum_params(cur(t), succ(n)) }
 
 raw let rec wrap_enum_implicits :: {ImpT : Tree, n : Nat, acc : List(Tree), build : List(Tree) -> Tree} -> Tree :=>
@@ -581,7 +581,7 @@ raw let rec build_poly_enum_entries :: {tag_of : Tree, PiT : Tree, BoolT : Tree,
 		let is_field := "is_".append(to_snake(name))
 		let null_descs := pfields.map({_} => t)
 		let ctor_ty := wrap_enum_implicits(ImpT, k, [], {args} => {
-			let (_t, _fn, _or, ftys) := decode_variant(nth_elem(vs_of(args), idx, pair(name, [])))
+			let (_t, _fn, _or, ftys) := decode_variant(nth_elem(vs_of(args), idx, (name, [])))
 			mk_fn_type(PiT, ftys, apply_enum_list(ty_fn, args))
 		})
 		let pred_ty := wrap_enum_implicits(ImpT, k, [], {args} =>
@@ -589,12 +589,12 @@ raw let rec build_poly_enum_entries :: {tag_of : Tree, PiT : Tree, BoolT : Tree,
 		let ctor_e := bundle_entry(
 			dot_prefix.append(name),
 			mk_variant_ctor(tag_val, pfields.length),
-			pair("Some", ctor_ty),
+			("Some", ctor_ty),
 			mk_variant_meta(type_name, name, tag_val, fnames, null_descs, []))
 		let pred_e := bundle_entry(
 			dot_prefix.append(is_field),
 			mk_variant_pred(tag_val),
-			pair("Some", pred_ty),
+			("Some", pred_ty),
 			[method_meta(type_name, is_field, type_name, "Bool"), type_expr_meta(t_fn(type_name, "Bool"))])
 		cons(ctor_e, cons(pred_e, build_poly_enum_entries(tag_of, PiT, BoolT, ImpT, k, ty_fn, vs_of, dot_prefix, type_name, probe_vs.tail, succ(idx))))
 	}
@@ -624,7 +624,7 @@ raw let build_poly_enum :: {override_opt : Tree, is_rec : Bool, type_name : Tree
 		let elim_ty := wrap_enum_implicits(ImpT, k, [], {args} =>
 			ImpT({R} => PiT(apply_enum_list(ty_fn, args), {_} => mk_elim_handlers_ty(PiT, vs_of(args), R))))
 		let ty_entry := bundle_entry(type_name, ty_fn, t, [])
-		let elim_entry := bundle_entry(type_name.append("_elim"), mk_enum_elim(retag_variants(tag_of, probe_vs, 0)), pair("Some", elim_ty), [])
+		let elim_entry := bundle_entry(type_name.append("_elim"), mk_enum_elim(retag_variants(tag_of, probe_vs, 0)), ("Some", elim_ty), [])
 		bundle(cons(ty_entry, entries.append([elim_entry])))
 	}
 }
@@ -647,7 +647,7 @@ raw let build_poly_schema :: {override_opt : Tree, k : Nat, probe0 : Tree, type_
 			let elim_ty := wrap_enum_implicits(ImpT, k, [], {args} =>
 				ImpT({R} => PiT(apply_enum_list(ty_fn, args), {_} => mk_elim_handlers_ty(PiT, retag_variants(tag_of, vs_of(args), 0), R))))
 			let ty_entry := bundle_entry(type_name, ty_fn, t, [])
-			let elim_entry := bundle_entry(type_name.append("_elim"), mk_enum_elim(retag_variants(tag_of, probe_vs, 0)), pair("Some", elim_ty), [])
+			let elim_entry := bundle_entry(type_name.append("_elim"), mk_enum_elim(retag_variants(tag_of, probe_vs, 0)), ("Some", elim_ty), [])
 			bundle(cons(ty_entry, entries.append([elim_entry])))
 		}
 	}
@@ -683,7 +683,7 @@ raw let build_poly_schema :: {override_opt : Tree, k : Nat, probe0 : Tree, type_
 			let elim_ty := wrap_enum_implicits(ImpT, k, [], {args} =>
 				ImpT({R} => PiT(apply_enum_list(ty_fn, args), {_} => mk_elim_handlers_ty(PiT, retag_variants(tag_of, vs_of(args), 0), R))))
 			let ty_entry := bundle_entry(type_name, ty_fn, t, [])
-			let elim_entry := bundle_entry(type_name.append("_elim"), mk_enum_elim(retag_variants(tag_of, probe_vs, 0)), pair("Some", elim_ty), [])
+			let elim_entry := bundle_entry(type_name.append("_elim"), mk_enum_elim(retag_variants(tag_of, probe_vs, 0)), ("Some", elim_ty), [])
 			bundle(cons(ty_entry, entries.append([elim_entry])))
 		}
 	}
@@ -737,7 +737,7 @@ raw let build_enum :: {override_opt : Tree, type_name : Tree, spec : Tree} -> Tr
 
 raw let rec pack_with_witness :: {n : Nat, witness : Tree, k : Tree -> Tree} -> Tree :=>
 	if (is_zero(n)) { k(witness) }
-	else { {a} => pack_with_witness(nat_pred(n), witness, {rest} => k(pair(a, rest))) }
+	else { {a} => pack_with_witness(nat_pred(n), witness, {rest} => k((a, rest))) }
 
 raw let rec mk_null_descs :: {n : Nat} -> List(Tree) :=>
 	if (is_zero(n)) { [] } else { cons(t, mk_null_descs(nat_pred(n))) }
@@ -760,7 +760,7 @@ raw let rec build_indexed_entries :: {is_raw : Bool, PiT : Tree, BoolT : Tree, I
 				bundle_entry(
 					dot_prefix.append(tag),
 					ctor_val,
-					pair("Some", ctor_ty),
+					("Some", ctor_ty),
 					[variant_meta(type_name, tag, descs)])
 			}
 		let pred_opt :=
@@ -768,7 +768,7 @@ raw let rec build_indexed_entries :: {is_raw : Bool, PiT : Tree, BoolT : Tree, I
 			else {
 				let pred_ty := wrap_enum_implicits(ImpT, k, [], {args} =>
 					PiT(apply_enum_list(ty_fn, args), {_} => BoolT))
-				pair("Some", pred_ty)
+				("Some", pred_ty)
 			}
 		let pred_e := bundle_entry(
 			dot_prefix.append(is_field),
@@ -892,15 +892,15 @@ raw impl Enum {
 
 	/// Constructor spec for `Enum.indexed`: standard tagged tuple constructor with `arity` payload fields and checked type `ctor_ty`
 	ctor :: {tag : Tree, arity : Nat, ctor_ty : Tree} -> Tree :=>
-		pair("IndexedCtor", pair(tag, pair(arity, pair(mk_variant_ctor(tag, arity), ctor_ty))))
+		("IndexedCtor", tag, arity, mk_variant_ctor(tag, arity), ctor_ty)
 
 	/// GADT constructor spec for `Enum.indexed`: appends index-equality/path `witness` after `payload_arity` fields
 	gadt_ctor :: {tag : Tree, payload_arity : Nat, witness : Tree, ctor_ty : Tree} -> Tree :=>
-		pair("IndexedCtor", pair(tag, pair(succ(payload_arity), pair(pack_with_witness(payload_arity, witness, {p} => pair(tag, p)), ctor_ty))))
+		("IndexedCtor", tag, succ(payload_arity), pack_with_witness(payload_arity, witness, {p} => (tag, p)), ctor_ty)
 
 	/// Custom constructor spec for `Enum.indexed`: explicit runtime `ctor_val` with `field_count` match slots and checked type `ctor_ty`
 	ctor_fn :: {tag : Tree, field_count : Nat, ctor_val : Tree, ctor_ty : Tree} -> Tree :=>
-		pair("IndexedCtor", pair(tag, pair(field_count, pair(ctor_val, ctor_ty))))
+		("IndexedCtor", tag, field_count, ctor_val, ctor_ty)
 
 	/// Declare a recursive indexed ADT / GADT family (last binder of `spec` is the indexed `Self` family)
 	indexed :: {type_name : Tree, spec : Tree, ctors_fn : Tree} -> Tree :=>

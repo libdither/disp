@@ -81,58 +81,58 @@ raw rec fo_opt_step : Tree -> List(Tree) -> Tree := {e, sub} => {
 		if (hit.fst == "Some") { hit.snd } else { e }
 	}
 	else if (tag == "Leaf" || tag == "Const" || tag == "Trap") { e }
-	else if (tag == "Stem") { pair("Stem", fo_opt_step(arg, sub)) }
-	else if (tag == "Fork") { pair("Fork", pair(fo_opt_step(arg.fst, sub), fo_opt_step(arg.snd, sub))) }
+	else if (tag == "Stem") { ("Stem", fo_opt_step(arg, sub)) }
+	else if (tag == "Fork") { ("Fork", fo_opt_step(arg.fst, sub), fo_opt_step(arg.snd, sub)) }
 	else if (tag == "Fst") {
 		let x := fo_opt_step(arg, sub)
-		if (x.fst == "Leaf") { pair("Leaf", t) }
+		if (x.fst == "Leaf") { ("Leaf", t) }
 		else if (x.fst == "Stem") { x.snd }
 		else if (x.fst == "Fork") {
 			let (l, r) := x.snd
-			if (fo_opt_is_pure(r)) { l } else { pair("Fst", x) }
+			if (fo_opt_is_pure(r)) { l } else { ("Fst", x) }
 		}
-		else { pair("Fst", x) }
+		else { ("Fst", x) }
 	}
 	else if (tag == "Snd") {
 		let x := fo_opt_step(arg, sub)
-		if (x.fst == "Leaf") { pair("Leaf", t) }
+		if (x.fst == "Leaf") { ("Leaf", t) }
 		else if (x.fst == "Stem") { x.snd }
 		else if (x.fst == "Fork") {
 			let (l, r) := x.snd
-			if (fo_opt_is_pure(l)) { r } else { pair("Snd", x) }
+			if (fo_opt_is_pure(l)) { r } else { ("Snd", x) }
 		}
-		else { pair("Snd", x) }
+		else { ("Snd", x) }
 	}
 	else if (tag == "IsTag") {
 		let (k, x0) := arg
 		let x := fo_opt_step(x0, sub)
-		if (x.fst == "Leaf") { if (k == 0) { pair("Leaf", t) } else { pair("Stem", pair("Leaf", t)) } }
+		if (x.fst == "Leaf") { if (k == 0) { ("Leaf", t) } else { ("Stem", "Leaf", t) } }
 		else if (x.fst == "Stem" && fo_opt_is_pure(x.snd)) {
-			if (k == 1) { pair("Leaf", t) } else { pair("Stem", pair("Leaf", t)) }
+			if (k == 1) { ("Leaf", t) } else { ("Stem", "Leaf", t) }
 		}
 		else if (x.fst == "Fork") {
 			let (l, r) := x.snd
 			if (fo_opt_is_pure(l) && fo_opt_is_pure(r)) {
-				if (k == 2) { pair("Leaf", t) } else { pair("Stem", pair("Leaf", t)) }
-			} else { pair("IsTag", pair(k, x)) }
+				if (k == 2) { ("Leaf", t) } else { ("Stem", "Leaf", t) }
+			} else { ("IsTag", k, x) }
 		}
-		else { pair("IsTag", pair(k, x)) }
+		else { ("IsTag", k, x) }
 	}
 	else if (tag == "Not") {
 		let x := fo_opt_step(arg, sub)
-		if (x.fst == "Leaf") { pair("Stem", pair("Leaf", t)) }
-		else if (x.fst == "Stem" && fo_opt_is_pure(x.snd)) { pair("Leaf", t) }
+		if (x.fst == "Leaf") { ("Stem", "Leaf", t) }
+		else if (x.fst == "Stem" && fo_opt_is_pure(x.snd)) { ("Leaf", t) }
 		else if (x.fst == "Fork") {
 			let (l, r) := x.snd
-			if (fo_opt_is_pure(l) && fo_opt_is_pure(r)) { pair("Leaf", t) } else { pair("Not", x) }
+			if (fo_opt_is_pure(l) && fo_opt_is_pure(r)) { ("Leaf", t) } else { ("Not", x) }
 		}
-		else { pair("Not", x) }
+		else { ("Not", x) }
 	}
 	else if (tag == "Eq") {
 		let a := fo_opt_step(arg.fst, sub)
 		let b := fo_opt_step(arg.snd, sub)
-		if (a == b && fo_opt_is_pure(a)) { pair("Leaf", t) }
-		else { pair("Eq", pair(a, b)) }
+		if (a == b && fo_opt_is_pure(a)) { ("Leaf", t) }
+		else { ("Eq", a, b) }
 	}
 	else if (tag == "If") {
 		let (c0, th0, el0) := arg
@@ -146,14 +146,14 @@ raw rec fo_opt_step : Tree -> List(Tree) -> Tree := {e, sub} => {
 				let th := fo_opt_step(th0, sub)
 				let el := fo_opt_step(el0, sub)
 				if (th == el && fo_opt_is_pure(c)) { th }
-				else { pair("If", pair(c, pair(th, el))) }
+				else { ("If", c, th, el) }
 			}
 		}
 		else {
 			let th := fo_opt_step(th0, sub)
 			let el := fo_opt_step(el0, sub)
 			if (th == el && fo_opt_is_pure(c)) { th }
-			else { pair("If", pair(c, pair(th, el))) }
+			else { ("If", c, th, el) }
 		}
 	}
 	else if (tag == "Triage") {
@@ -163,39 +163,39 @@ raw rec fo_opt_step : Tree -> List(Tree) -> Tree := {e, sub} => {
 		let sub_f := fo_opt_assoc_del(sub_s, succ(s))
 		if (sc.fst == "Leaf") { fo_opt_step(ol0, sub) }
 		else if (sc.fst == "Stem") {
-			fo_opt_step(pair("Let", pair(s, pair(sc.snd, os0))), sub)
+			fo_opt_step(("Let", s, sc.snd, os0), sub)
 		}
 		else if (sc.fst == "Fork") {
 			let (l, r) := sc.snd
-			fo_opt_step(pair("Let", pair(s, pair(l, pair("Let", pair(succ(s), pair(r, of0)))))), sub)
+			fo_opt_step(("Let", s, l, "Let", succ(s), r, of0), sub)
 		}
 		else {
 			let ol := fo_opt_step(ol0, sub)
 			let os := fo_opt_step(os0, sub_s)
 			let of_ := fo_opt_step(of0, sub_f)
-			pair("Triage", pair(sc, pair(s, pair(ol, pair(os, of_)))))
+			("Triage", sc, s, ol, os, of_)
 		}
 	}
 	else if (tag == "Let") {
 		let (s, rhs0, body0) := arg
 		let rhs := fo_opt_step(rhs0, sub)
 		if (rhs.fst == "Var" || rhs.fst == "Leaf" || rhs.fst == "Const") {
-			fo_opt_step(body0, cons(pair(s, rhs), fo_opt_assoc_del(sub, s)))
+			fo_opt_step(body0, cons((s, rhs), fo_opt_assoc_del(sub, s)))
 		}
 		else {
 			let body := fo_opt_step(body0, fo_opt_assoc_del(sub, s))
 			if (fo_opt_is_pure(rhs) && not(fo_opt_uses_slot(body, s))) { body }
-			else { pair("Let", pair(s, pair(rhs, body))) }
+			else { ("Let", s, rhs, body) }
 		}
 	}
 	else if (tag == "Call") {
 		let new_args := fix({go, xs} =>
 			if (xs.is_nil) { [] }
 			else { cons(fo_opt_step(xs.head, sub), go(xs.tail)) })(arg.snd)
-		pair("Call", pair(arg.fst, new_args))
+		("Call", arg.fst, new_args)
 	}
 	else if (tag == "Apply") {
-		pair("Apply", pair(fo_opt_step(arg.fst, sub), fo_opt_step(arg.snd, sub)))
+		("Apply", fo_opt_step(arg.fst, sub), fo_opt_step(arg.snd, sub))
 	}
 	else { e }
 }
@@ -212,7 +212,7 @@ raw rec fo_opt_expr : Tree -> Nat -> Tree := {e, fuel} =>
 raw fo_opt_fn : Tree -> Tree := {fn} => {
 	let (tag, payload) := fn
 	let (hdr, body) := payload
-	pair(tag, pair(hdr, fo_opt_expr(body, 16)))
+	(tag, hdr, fo_opt_expr(body, 16))
 }
 
 raw rec fo_opt_fns : List(Tree) -> List(Tree) := {fns} =>
@@ -222,5 +222,5 @@ raw rec fo_opt_fns : List(Tree) -> List(Tree) := {fns} =>
 /// Optimize an entire `FoMod(fns, entry)` in pure Disp (auto-compilable to native `WTModule`!).
 raw fo_opt_mod : Tree -> Tree := {m} => {
 	let (tag, payload) := m
-	pair(tag, pair(fo_opt_fns(payload.fst), payload.snd))
+	(tag, fo_opt_fns(payload.fst), payload.snd)
 }

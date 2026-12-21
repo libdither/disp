@@ -112,7 +112,7 @@ raw let rec valid := {rules, n} =>
 			all(ramp(0, n), raw_mem(p)) && valid(rules.tail, n + 1)
 	}
 raw lower_rotations := {label, rules, reduction, reversal} =>
-	if (not(valid(rules, 1)) || nat_lt(128, raw_len(label))) { pair("stage.error", "invalid prefix rules or label") }
+	if (not(valid(rules, 1)) || nat_lt(128, raw_len(label))) { ("stage.error", "invalid prefix rules or label") }
 	else {
 		linux(count_arg(1, "16"), block([prepare, parallel(16, "worker"), report(label, reduction.snd)]), [
 			worker(reduction.fst, reversal), map_proc, team_proc, digits_proc,

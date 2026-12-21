@@ -10,19 +10,19 @@ let ty := Pi(Tree, {x} => Eq(x, x))
 let refl := {_x} => t
 let previous := refl
 let apply := {x} => previous(x)
-let entries := [pair("refl", pair(ty, refl)), pair("apply", pair(ty, apply))]
+let entries := [("refl", ty, refl), ("apply", ty, apply)]
 let ready := Certificate.prepare(entries, "full")
 let job := ready.fst
-let altered := [pair("refl", pair(ty, refl)), pair("apply", pair(Pi(Tree, {x} => Eq(x, t)), apply))]
+let altered := [("refl", ty, refl), ("apply", Pi(Tree, {x} => Eq(x, t)), apply)]
 
 test is_stem(ready) = true
 test Certificate.check(job) = true
 test job.snd = auto_cert_module_row(ROW_FULL, 5, 4096, entries).fst
 test Certificate.replay(entries, job) = true
 test Certificate.replay(altered, job) = false
-test Certificate.check(pair(altered, job.snd)) = false
-test Certificate.replay(entries, pair(entries, job.snd.tail)) = false
-test Certificate.replay(entries, pair(entries, [t, ...job.snd])) = false
+test Certificate.check((altered, job.snd)) = false
+test Certificate.replay(entries, (entries, job.snd.tail)) = false
+test Certificate.replay(entries, (entries, [t, ...job.snd])) = false
 test Certificate.check(t) = false
 test Certificate.prepare(entries, "unknown") = t
 test Certificate.make(altered, "full") = t
@@ -33,16 +33,16 @@ test is_stem(Certificate.make(entries, "local")) = true
 
 // The same function may be used under distinct signatures.
 let other := Pi(Tree, {_x} => Unit)
-let both := [pair("one", pair(other, refl)), ...entries]
+let both := [("one", other, refl), ...entries]
 test is_stem(Certificate.make(both, "direct")) = true
 test Certificate.replay(both, job) = false
 
 let tip := ProofOp.Pure_Check(1)
-let cut := ProofOp.Pure_Cut(ty, refl).with_k(pair(tip, tip))
+let cut := ProofOp.Pure_Cut(ty, refl).with_k((tip, tip))
 let split := ProofOp.Pure_SplitValid(1).with_k((tip, cut, tip))
-let pi := ProofOp.Pi_App(t, t, t, 1).with_k(pair(cut, split))
-let rec_call := ProofOp.Ind_App(t, t, 1).with_k(pair(tip, tip))
-let pi_call := ProofOp.Pi_App(t, t, t, 1).with_k(pair(cut, rec_call))
+let pi := ProofOp.Pi_App(t, t, t, 1).with_k((cut, split))
+let rec_call := ProofOp.Ind_App(t, t, 1).with_k((tip, tip))
+let pi_call := ProofOp.Pi_App(t, t, t, 1).with_k((cut, rec_call))
 test Certificate.count([]) = 0
 test Certificate.count([tip, cut]) = 4
 test Certificate.count([split]) = 6

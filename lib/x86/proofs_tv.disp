@@ -13,7 +13,7 @@ open use raw "fo_x86.disp"
 open use raw "verify.disp"
 
 let TV_PROOF_FUEL := 32768
-let tv_later := {go, x} => pair(go, x).snd
+let tv_later := {go, x} => (go, x).snd
 
 let rec tv_step_seq := {pc, xs} =>
 	match xs {
@@ -505,8 +505,8 @@ cert_x86_emit_decode_roundtrip : Any := {go} => {
 ///   4. `x86_verify_lower_mod_memo` accepts custom peepholes on pure `CallMemo` and rejects impure `MemLoad` modules.
 cert_x86_tv_tconsts_and_coloring : Any := {go} => {
 	let fo := {k, v} => (k, v)
-	let c0 := pair(unit, unit)
-	let c1 := pair(unit, pair(unit, unit))
+	let c0 := (unit, unit)
+	let c1 := (unit, unit, unit)
 	// 1. Reordered & deduplicated `tconsts` via `x86_verify_pseudo_opt_ex`
 	let ps_tc_orig := tv_later(go, [
 		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R15, 96)),
@@ -1254,8 +1254,8 @@ cert_x86_tv_soundness_fixes : Any := {go} => {
 		not(x86_verify_pseudo_opt(ps_m2_sib_orig, ps_m2_sib_bad))
 	// 12. R1-1..R1-7 soundness regressions
 	let u5 := U64.of_nat(5)
-	let tc0 := pair(unit, unit)
-	let tc1 := pair(unit, pair(unit, unit))
+	let tc0 := (unit, unit)
+	let tc1 := (unit, unit, unit)
 	// R1-1 bare: prologue treats entry `RSP` as frame base on no-hoist path
 	let ps_r1_1_orig := tv_later(go, [
 		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
@@ -1552,9 +1552,9 @@ cert_x86_tv_soundness_fixes : Any := {go} => {
 		XPseudo.Ins(XInstr.Ret)
 	])
 	// R2-4: `tv_verify_slot_coloring` must catch conflicts inside `ByteLoad8U`, `ByteStore8`, unary `F64*`, and fail closed on unknown tags
-	let bad_col_byte := tv_later(go, pair("Let", pair(1, pair(pair("Leaf", unit), pair("ByteLoad8U", pair("Var", 0))))))
-	let bad_col_f64 := tv_later(go, pair("Let", pair(1, pair(pair("Leaf", unit), pair("U64Nat", pair("F64Sqrt", pair("U64Decode", pair("Var", 0))))))))
-	let bad_col_unk := tv_later(go, pair("UnknownFoOp", unit))
+	let bad_col_byte := tv_later(go, ("Let", 1, ("Leaf", unit), "ByteLoad8U", "Var", 0))
+	let bad_col_f64 := tv_later(go, ("Let", 1, ("Leaf", unit), "U64Nat", "F64Sqrt", "U64Decode", "Var", 0))
+	let bad_col_unk := tv_later(go, ("UnknownFoOp", unit))
 	let ok_r2 :=
 		not(x86_verify_pseudo_opt(ps_r2_1_cm_orig, ps_r2_1_cm_bad)) &&
 		not(x86_verify_pseudo_opt_with(false, ps_r2_1_cr_orig, ps_r2_1_cr_bad)) &&

@@ -43,7 +43,7 @@ raw impl ProofAttempt {
 		} else {
 			// The clock dependency keeps the checker after the synthesis interval.
 			ready <- Cost.native
-			let job := if (U64.lt_u(ready, deadline)) { pending.fst } else { pair([], [t]) }
+			let job := if (U64.lt_u(ready, deadline)) { pending.fst } else { ([], [t]) }
 			if (Certificate.check(job)) { finish(start, ready, method, Template.count(templates), t(job)) }
 			else { finish(start, ready, method, 0, t) }
 		}

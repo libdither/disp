@@ -23,28 +23,28 @@ open use "./cubical.disp"
 open use "./cubical_kan.disp"
 
 // Filling an open 2-box unpacks the nested Sigma box before matching `mk_sq` corners.
-let elab_settings := cons(pair("seed_depth", 12), elab_settings)
+let elab_settings := cons(("seed_depth", 12), elab_settings)
 
 impl S1 {
 	/// Grothendieck integers `(pos, neg)` representing `pos - neg`
 	IntZ : Type_0 := Pair(Nat, Nat)
 
-	z_zero : S1.IntZ := pair(0, 0)
-	z_one  : S1.IntZ := pair(1, 0)
-	z_neg1 : S1.IntZ := pair(0, 1)
+	z_zero : S1.IntZ := (0, 0)
+	z_one  : S1.IntZ := (1, 0)
+	z_neg1 : S1.IntZ := (0, 1)
 
-	z_neg : S1.IntZ -> S1.IntZ := {z} => pair(z.snd, z.fst)
+	z_neg : S1.IntZ -> S1.IntZ := {z} => (z.snd, z.fst)
 
 	z_add : S1.IntZ -> S1.IntZ -> S1.IntZ := {x, y} =>
-		pair(nat_add(x.fst, y.fst), nat_add(x.snd, y.snd))
+		(nat_add(x.fst, y.fst), nat_add(x.snd, y.snd))
 
 	/// Relative winding `x - y`
 	z_sub_r : S1.IntZ -> S1.IntZ -> S1.IntZ := {y, x} =>
-		pair(nat_add(y.snd, x.fst), nat_add(y.fst, x.snd))
+		(nat_add(y.snd, x.fst), nat_add(y.fst, x.snd))
 
 	rec z_norm_go : Nat -> Nat -> S1.IntZ := {p, n} =>
-		if (is_zero(p)) { pair(0, n) }
-		else if (is_zero(n)) { pair(p, 0) }
+		if (is_zero(p)) { (0, n) }
+		else if (is_zero(n)) { (p, 0) }
 		else { S1.z_norm_go(nat_pred(p), nat_pred(n)) }
 
 	/// Canonical integer normalizer (cancels matching `(pos, neg)` pairs, e.g. `(1, 1) -> (0, 0)`)
@@ -113,30 +113,30 @@ impl S1 {
 		}
 
 	/// The arbitrary-dimension cubical circle presheaf `S1 : Cube.PSh` (`B Z`)
-	psh : Cube.PSh := pair(S1.Cell, S1.pullback)
+	psh : Cube.PSh := (S1.Cell, S1.pullback)
 
 	kan_refl : {a : (S1.psh).fst(0)} -> Cube.Path(S1.psh, a, a) :=>
-		pair(S1.z_zero, pair(qed, qed))
+		(S1.z_zero, qed, qed)
 
 	kan_sym : {a : (S1.psh).fst(0), b : (S1.psh).fst(0)} ->
 		Cube.Path(S1.psh, a, b) -> Cube.Path(S1.psh, b, a) :=> {p} =>
-		pair(S1.z_neg(p.fst), pair(qed, qed))
+		(S1.z_neg(p.fst), qed, qed)
 
 	kan_hfill : {box : Kan.OpenBox(S1.psh)} ->
 		Kan.FilledBox(S1.psh, box.fst, box.snd.fst, box.snd.snd.fst) :=>
-		pair(S1.mk_sq(box.fst, box.snd.fst, box.snd.snd.fst), pair(pair(qed, pair(qed, qed)), pair(qed, qed)))
+		(S1.mk_sq(box.fst, box.snd.fst, box.snd.snd.fst), (qed, qed, qed), qed, qed)
 
 	/// **`S1` as a verified `Kan.Type` (`S1.kan_ops` / `S1.kan`)** — fills EVERY open box with `top = bot + right - left`!
-	kan_ops : Kan.Ops(S1.psh) := pair(S1.kan_refl, pair(S1.kan_sym, S1.kan_hfill))
+	kan_ops : Kan.Ops(S1.psh) := (S1.kan_refl, S1.kan_sym, S1.kan_hfill)
 
-	kan : Kan.Type := pair(S1.psh, S1.kan_ops)
+	kan : Kan.Type := (S1.psh, S1.kan_ops)
 
 	/// Base point `base : S1(0)`
 	base : (S1.psh).fst(0) := qed
 
 	/// Fundamental paths: `refl` (`0`), `loop` (`+1`), `loop_inv` (`-1`)
-	refl     : Cube.Path(S1.psh, S1.base, S1.base) := pair(S1.z_zero, pair(qed, qed))
-	loop     : Cube.Path(S1.psh, S1.base, S1.base) := pair(S1.z_one, pair(qed, qed))
+	refl     : Cube.Path(S1.psh, S1.base, S1.base) := (S1.z_zero, qed, qed)
+	loop     : Cube.Path(S1.psh, S1.base, S1.base) := (S1.z_one, qed, qed)
 	loop_inv : Cube.Path(S1.psh, S1.base, S1.base) := Kan.sym(S1.psh, S1.kan_ops, S1.base, S1.base, S1.loop)
 
 	/// **Non-Trivial Higher-Dimensional Theorem (`loop != refl`)**: UIP fails on `S1`!

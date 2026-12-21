@@ -43,15 +43,15 @@ impl Scope {
 			else if (is_zero(n)) { if (is_leaf(le)) { v } else { v } }
 			else {
 				let (i, pf) := v
-				pair(i, nat_le_trans(i, nat_pred(m), nat_pred(n), pf, le))
+				(i, nat_le_trans(i, nat_pred(m), nat_pred(n), pf, le))
 			}
 
 	/// Scope-safe variable presheaf `Var : PSh(Nat, >=)`
 	var : Scope.PSh :=
-		pair(Scope.VarAt, {n, m, le, v} => Scope.weaken(m, n, le, v))
+		(Scope.VarAt, {n, m, le, v} => Scope.weaken(m, n, le, v))
 
 	/// Freshly allocated variable/pointer `n` in extended scope `succ(n)`
-	fresh : {n : Nat} -> Scope.VarAt(succ(n)) :=> pair(n, nat_le_refl(n))
+	fresh : {n : Nat} -> Scope.VarAt(succ(n)) :=> (n, nat_le_refl(n))
 
 	/// Scope-safe offset expression `OffsetExpr(n) = Var(n) x Nat` (`x_i + k`) via generic `PSh.prod`!
 	OffsetExpr : Scope.PSh :=
@@ -59,13 +59,13 @@ impl Scope {
 
 	/// Project variable or constant offset from `Scope.OffsetExpr` as verified natural transformations
 	expr_var : PSh.Hom(Nat, Scope.Hom, Scope.OffsetExpr, Scope.var) :=
-		pair(
+		(
 			{n, p} => { let (v, _k) := p; if (is_zero(n)) { v } else { v } },
 			{n, m, _le, p} => { let (_v, _k) := p; if (is_zero(m)) { qed } else if (is_zero(n)) { qed } else { qed } }
 		)
 
 	expr_offset : PSh.Hom(Nat, Scope.Hom, Scope.OffsetExpr, PSh.const(Nat, Scope.Hom, Nat)) :=
-		pair(
+		(
 			{n, p} => { let (_v, k) := p; if (is_zero(n)) { k } else { k } },
 			{n, m, _le, p} => { let (_v, _k) := p; if (is_zero(m)) { qed } else if (is_zero(n)) { qed } else { qed } }
 		)

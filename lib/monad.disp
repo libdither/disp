@@ -12,7 +12,7 @@ raw let derive_entries := {type_name, M, map_ty, flat_ty, ap_ty, trav_ty, seq_ty
 	let map_fn := {mx, f} => flat_map(mx, {x} => pure(f(x)))
 	let map_tr := {mx, f} => flat_map_list(mx, {x} => pure(f(x)))
 	let flatten_fn := {mmx} => flat_map(mmx, {mx} => mx)
-	let ap_opt_ty := if (is_stem(M(Any))) { pair("Some", ap_ty) } else { t }
+	let ap_opt_ty := if (is_stem(M(Any))) { ("Some", ap_ty) } else { t }
 	let ap_fn := {mf, mx} => flat_map(mf, {f} => map_fn(mx, f))
 	// Keep the callback fixed during list induction. Otherwise inspecting the
 	// recursive result could expose the callback through a payload.
@@ -26,14 +26,14 @@ raw let derive_entries := {type_name, M, map_ty, flat_ty, ap_ty, trav_ty, seq_ty
 	bundle([
 		bundle_entry(
 			qual_name(type_name, "traverse_with"), traverse_with,
-			pair("Some", (Any -> M(Any)) -> List(Any) -> M(List(Any))),
+			("Some", (Any -> M(Any)) -> List(Any) -> M(List(Any))),
 			[guard_meta(typed_fn2_equiv_guard(Any -> M(Any), List(Any), M(List(Any))))]),
 		bundle_entry(
-			qual_name(type_name, "map"), map_fn, pair("Some", map_ty),
+			qual_name(type_name, "map"), map_fn, ("Some", map_ty),
 			[method_meta(type_name, "map", type_name, t_fn("Any", type_name)),
 				guard_meta(typed_fn2_equiv_guard(M(Any), Any -> Any, M(Any)))]),
 		bundle_entry(
-			qual_name(type_name, "flatten"), flatten_fn, pair("Some", flat_ty),
+			qual_name(type_name, "flatten"), flatten_fn, ("Some", flat_ty),
 			[method_meta(type_name, "flatten", type_name, type_name),
 				guard_meta(typed_fn_equiv_guard(M(M(Any)), M(Any)))]),
 		bundle_entry(
@@ -42,10 +42,10 @@ raw let derive_entries := {type_name, M, map_ty, flat_ty, ap_ty, trav_ty, seq_ty
 				type_expr_meta(t_fn(t_app(type_name, t_fn("Any", "Any")), t_fn(t_app(type_name, "Any"), t_app(type_name, "Any")))),
 				guard_meta(fn2_equiv_guard(M(Any -> Any), M(Any)))]),
 		bundle_entry(
-			qual_name(type_name, "traverse"), traverse_fn, pair("Some", trav_ty),
+			qual_name(type_name, "traverse"), traverse_fn, ("Some", trav_ty),
 			[guard_meta(typed_fn2_equiv_guard(List(Any), Any -> M(Any), M(List(Any))))]),
 		bundle_entry(
-			qual_name(type_name, "sequence"), sequence_fn, pair("Some", seq_ty),
+			qual_name(type_name, "sequence"), sequence_fn, ("Some", seq_ty),
 			[guard_meta(fn_equiv_guard(List(M(Any))))])
 	])
 }

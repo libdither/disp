@@ -194,53 +194,53 @@ run_wasm_nat2 : Any := {prog, fallback, fuel, a, b} => {
 	let ea := U64.try_from_nat(a)
 	let eb := U64.try_from_nat(b)
 	if (ea.fst == "Some" && eb.fst == "Some") {
-		let (st, res, _) := Wasm.exec_raw(prog, pair(pair([ea.snd, eb.snd], []), fuel))
+		let (st, res, _) := Wasm.exec_raw(prog, (([ea.snd, eb.snd], []), fuel))
 		if (st == "Done") { U64.to_nat(res) } else { fallback(a, b) }
 	}
 	else { fallback(a, b) }
 }
 /// Some(result) when the program finishes, else None
 run_wasm_u64_2 : Any := {prog, fuel, a, b} => {
-	let (st, res, _) := Wasm.exec_raw(prog, pair(pair([a, b], []), fuel))
+	let (st, res, _) := Wasm.exec_raw(prog, (([a, b], []), fuel))
 	if (st == "Done") { Some(res) } else { None }
 }
 run_wasm_u64_1 : Any := {prog, fuel, a} => {
-	let (st, res, _) := Wasm.exec_raw(prog, pair(pair([a], []), fuel))
+	let (st, res, _) := Wasm.exec_raw(prog, (([a], []), fuel))
 	if (st == "Done") { Some(res) } else { None }
 }
 /// run a WTFunc on trees: its answer when "Done", else fallback's (out of fuel, out of memory)
 run_wt_1 : Any := {prog, fallback, fuel, a} => {
-	let (st, res, _) := Wasm.exec_raw(prog, pair(pair([a], []), fuel))
+	let (st, res, _) := Wasm.exec_raw(prog, (([a], []), fuel))
 	if (st == "Done") { res } else { fallback(a) }
 }
 run_wt_2 : Any := {prog, fallback, fuel, a, b} => {
-	let (st, res, _) := Wasm.exec_raw(prog, pair(pair([a, b], []), fuel))
+	let (st, res, _) := Wasm.exec_raw(prog, (([a, b], []), fuel))
 	if (st == "Done") { res } else { fallback(a, b) }
 }
 
 // ---- Checked theorems, for every primitive f and every fuel 3 + extra
 /// the interpreter with tag's primitive replaced by f (the first match wins)
-with_prim : {tag : Tree, f : Any} -> Any :=> cons(pair(tag, f), Wasm.binops)
+with_prim : {tag : Tree, f : Any} -> Any :=> cons((tag, f), Wasm.binops)
 let fuel3 := {extra} => succ(succ(succ(extra)))
-let done3 := {v} => pair("Done", pair(v, pair([], pair(3, 0))))
+let done3 := {v} => ("Done", v, [], 3, 0)
 let more_theorems := [
-	pair("Wasm.mul_u64 computes Mul", pair(
+	("Wasm.mul_u64 computes Mul",
 		{f : Tree -> Tree -> Tree} -> {a : Tree} -> {b : Tree} -> {extra : Nat} ->
-			Eq(Wasm.exec_with(with_prim("Mul", f), Wasm.mul_u64, pair(pair([a, b], []), fuel3(extra))), done3(f(a, b))),
-		{_f, _a, _b, _extra} => t)),
-	pair("Wasm.dbl_u64 computes Add(a, a)", pair(
+			Eq(Wasm.exec_with(with_prim("Mul", f), Wasm.mul_u64, (([a, b], []), fuel3(extra))), done3(f(a, b))),
+		{_f, _a, _b, _extra} => t),
+	("Wasm.dbl_u64 computes Add(a, a)",
 		{f : Tree -> Tree -> Tree} -> {a : Tree} -> {extra : Nat} ->
-			Eq(Wasm.exec_with(with_prim("Add", f), Wasm.dbl_u64, pair(pair([a], []), fuel3(extra))), done3(f(a, a))),
-		{_f, _a, _extra} => t))
+			Eq(Wasm.exec_with(with_prim("Add", f), Wasm.dbl_u64, (([a], []), fuel3(extra))), done3(f(a, a))),
+		{_f, _a, _extra} => t)
 ]
 
 impl Wasm {
 	/// checked on load
 	morphism_checked : Bool := accepts(
 		{f : Tree -> Tree -> Tree} -> {a : Tree} -> {b : Tree} -> {extra : Nat} ->
-			Eq(Wasm.exec_with(with_prim("Add", f), Wasm.add_u64, pair(pair([a, b], []), fuel3(extra))), done3(f(a, b))),
+			Eq(Wasm.exec_with(with_prim("Add", f), Wasm.add_u64, (([a, b], []), fuel3(extra))), done3(f(a, b))),
 		{_f, _a, _b, _extra} => t)
 	/// the same theorem for Wasm.mul_u64 and Wasm.dbl_u64, checked only when applied: true, or the
 	/// failures by name
-	morphism_more : Any := {go} => check_all(CHECK_DEPTH, CHECK_FUEL, pair(go, more_theorems).snd)
+	morphism_more : Any := {go} => check_all(CHECK_DEPTH, CHECK_FUEL, (go, more_theorems).snd)
 }

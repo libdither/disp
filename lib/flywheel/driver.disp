@@ -38,7 +38,7 @@ raw flywheel_run_target := {name, cache_dir, fo_mod, sample_args} => {
 		rf <- IO.read_file(cache_path)
 		let summary := if let Ok(s) = rf { s } else { "cached" }
 		_ <- IO.print(raw_str_concat(["flywheel[disp]: CACHE HIT ", name, " (", summary, ")"]))
-		IO.pure(pair("CacheHit", pair(0, pair(0, summary))))
+		IO.pure(("CacheHit", 0, 0, summary))
 	} else {
 		let (win_tac, base_ops, opt_ops, agreed, opt_wasm) := fw_search_best_mod(fo_mod, [sample_args])
 		let improved := agreed && nat_le(opt_ops, base_ops)
@@ -50,7 +50,7 @@ raw flywheel_run_target := {name, cache_dir, fo_mod, sample_args} => {
 		_ <- IO.write_file(cache_path, record)
 		_ <- IO.print(raw_str_concat(["flywheel[disp]: OPTIMIZED ", name, " (", record, ")"]))
 		let status := if (improved) { "Optimized" } else { "Unchanged" }
-		IO.pure(pair(status, pair(base_ops, pair(opt_ops, opt_wasm))))
+		IO.pure((status, base_ops, opt_ops, opt_wasm))
 	}
 }
 
@@ -113,19 +113,19 @@ raw flywheel_optimize_file := {src_path, fn_name, cache_dir, sample_args} => {
 raw flywheel_main := {
 	argv <- IO.args
 	let cache_dir := if (argv.is_nil) { "." } else { argv.head }
-	let sample_arg := pair(t, t(t))
+	let sample_arg := (t, t(t))
 	if (not(argv.is_nil) && not(argv.tail.is_nil) && not(argv.tail.tail.is_nil)) {
 		let src_path := argv.tail.head
 		let fn_name := argv.tail.tail.head
 		r1 <- flywheel_optimize_file(src_path, fn_name, cache_dir, [sample_arg])
 		r2 <- flywheel_optimize_file(src_path, fn_name, cache_dir, [sample_arg])
-		IO.pure(pair(r1, r2))
+		IO.pure((r1, r2))
 	} else {
 		r1 <- flywheel_run_target("proj_elim_demo", cache_dir, flywheel_demo_fo_mod, [sample_arg])
 		r2 <- flywheel_run_target("proj_elim_demo", cache_dir, flywheel_demo_fo_mod, [sample_arg])
 		let r_add0 := eg_rule(eg_pnode("Add", [eg_pvar("x"), eg_pnode("0", [])]), eg_pvar("x"))
-		let eg_term := pair("Add", [pair("a", []), pair("0", [])])
+		let eg_term := ("Add", [("a", []), ("0", [])])
 		r3 <- flywheel_run_egraph_demo("add_zero", eg_term, [r_add0], 4)
-		IO.pure(pair(r1, pair(r2, r3)))
+		IO.pure((r1, r2, r3))
 	}
 }

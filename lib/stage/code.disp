@@ -57,7 +57,7 @@ raw pop := {r} => bytes_(if (high(r)) { [65, 88 + low(r)] } else { [88 + r] })
 raw saving := {regs, body} => block(map(regs, push)) ++ body ++ block(map(raw_rev(regs), pop))
 
 // Address = base + index * 2^scale + signed displacement. Index 4 means no index.
-raw indexed := {base, index, scale, displacement} => pair(pair(base, index), pair(scale, displacement))
+raw indexed := {base, index, scale, displacement} => ((base, index), scale, displacement)
 raw cell := {base, index, scale, off} => indexed(base, index, scale, word(off))
 raw mem := {base, off} => cell(base, sp, 0, off)
 raw before := {base, off} => indexed(base, sp, 0, U64.sub(U64.zero, word(off)))

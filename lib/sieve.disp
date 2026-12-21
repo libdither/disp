@@ -28,7 +28,7 @@ raw let rec pull_coprime := {ch, p} => {
 	let e := Coalg.out(ch)
 	let x := Emit.item(e)
 	let rest := Emit.next(e)
-	if (Sieve.not_divisible(x, p)) { pair(x, rest) }
+	if (Sieve.not_divisible(x, p)) { (x, rest) }
 	else { pull_coprime(rest, p) }
 }
 

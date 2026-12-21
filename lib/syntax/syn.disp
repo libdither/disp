@@ -60,8 +60,8 @@ raw impl PartialIso {
 
 // Reusable structural & AST isomorphisms
 raw swap_iso : PartialIso := PartialIso.new{
-	to   := {p} => if (is_fork(p)) { Some(pair(p.snd, p.fst)) } else { None }
-	from := {p} => if (is_fork(p)) { Some(pair(p.snd, p.fst)) } else { None }
+	to   := {p} => if (is_fork(p)) { Some((p.snd, p.fst)) } else { None }
+	from := {p} => if (is_fork(p)) { Some((p.snd, p.fst)) } else { None }
 }
 
 // Reorder `(then, (cond, else))` <-> `(cond, (then, else))` for Python's `t if c else e`
@@ -70,25 +70,25 @@ raw rot3_iso : PartialIso := PartialIso.new{
 		if (is_fork(x) && is_fork(x.snd)) {
 			let (a, bc) := x
 			let (b, c) := bc
-			Some(pair(b, pair(a, c)))
+			Some((b, a, c))
 		} else { None }
 	from := {x} =>
 		if (is_fork(x) && is_fork(x.snd)) {
 			let (a, bc) := x
 			let (b, c) := bc
-			Some(pair(b, pair(a, c)))
+			Some((b, a, c))
 		} else { None }
 }
 
 // Drop a unit/constant left or right side of a `Seq` (e.g. punctuation literals)
 raw drop_l_iso : PartialIso := PartialIso.new{
 	to   := {p} => if (is_fork(p)) { Some(p.snd) } else { None }
-	from := {x} => Some(pair(t, x))
+	from := {x} => Some((t, x))
 }
 
 raw drop_r_iso : PartialIso := PartialIso.new{
 	to   := {p} => if (is_fork(p)) { Some(p.fst) } else { None }
-	from := {x} => Some(pair(x, t))
+	from := {x} => Some((x, t))
 }
 
 // Core constructor isomorphisms
@@ -112,7 +112,7 @@ raw pipe_app_iso : PartialIso := PartialIso.new{
 	from := {c} =>
 		if (is_fork(c) && c.fst == "App" && is_fork(c.snd)) {
 			let (_, payload) := c
-			Some(pair(payload.snd, payload.fst))
+			Some((payload.snd, payload.fst))
 		} else { None }
 }
 
@@ -130,7 +130,7 @@ raw bin_infix_iso : PartialIso := PartialIso.new{
 			if (is_fork(payload.snd)) {
 				let (op, lr) := payload
 				let (l, r) := lr
-				Some(pair(l, pair(op, r)))
+				Some((l, op, r))
 			} else { None }
 		} else { None }
 }
@@ -325,7 +325,7 @@ raw escape_unhandled : {cmt : Str} -> Syn -> Syn :=>
 
 // Apply a handler across every named slot of a grammar (`List(Pair(Str, Syn))`)
 raw handle_grammar : {h : Syn -> Syn, g : List(Pair(Str, Syn))} -> List(Pair(Str, Syn)) :=>
-	map(g, {entry} => pair(entry.fst, h(entry.snd)))
+	map(g, {entry} => (entry.fst, h(entry.snd)))
 
 /// Close a partially-carved grammar by routing all remaining open `Op`s to `@disp` escape islands.
 raw close_with_escape : {cmt : Str, g : List(Pair(Str, Syn))} -> List(Pair(Str, Syn)) :=>
@@ -369,7 +369,7 @@ raw eval_syn : {alg : ParseAlg} -> Syn -> Tree :=>
 				if (x.fst == "Chain") { go(x) }
 				else {
 					alg.map_iso(PartialIso.new{
-						to   := {v} => Some(pair(ctor, v))
+						to   := {v} => Some((ctor, v))
 						from := {c} => if (is_fork(c) && c.fst == ctor) { Some(c.snd) } else { None }
 					}, go(x))
 				}
