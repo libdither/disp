@@ -15,8 +15,8 @@ open use raw "sites.disp"
 
 let x := Term.var(0)
 let y := Term.var(1)
-let h := pair("Fst", x)
-let rest := pair("Snd", x)
+let h := ("Fst", x)
+let rest := ("Snd", x)
 let guard0 := ("IsTag", 0, x)
 let cons2 := Term.fork(h, Term.fork(h, Term.empty))
 let emit := Term.fn(1, Term.choice(guard0, Term.empty, Term.call(1, [Term.call(0, [rest]), cons2])))
@@ -65,14 +65,14 @@ let example := {phase, id, cost} => (phase, id, "direct", assoc, U64.of_nat(120)
 let train := example("train", "a", 60)
 test LawStore.active([train]) = []
 test LawStore.active([example("validate", "b", 101), train]) = []
-test LawStore.active([example("validate", "b", 100), train]) = [pair("direct", assoc)]
+test LawStore.active([example("validate", "b", 100), train]) = [("direct", assoc)]
 
 let fold := Term.fn(2, Term.choice(guard0, y, Term.call(0, [rest, Term.call(1, [y, h])])))
 let input := ("FoMod", [fold, combine], 0)
 let binding := Roles.input(input).fst
 let composite := "oacoaobcscaoascb"
 let next := Transport.synthesize(input, binding, composite).fst
-test Transport.keys(binding, [pair("direct", assoc)]).head = composite
+test Transport.keys(binding, [("direct", assoc)]).head = composite
 test raw_len(Transport.keys(binding, [])) = 386
 test Transport.verify(input, next, composite) = true
 test Transport.verify(input, next, "--------scaoascb") = false
@@ -80,14 +80,14 @@ test Transport.verify(input, next, "oacoobacscaoascb") = false
 test Transport.verify(input, input, composite) = false
 test Transport.valid("sacsbsac") = false
 test Transport.valid("x") = false
-test Equation.same(pair("Const", 1), Term.fork(Term.empty, Term.empty)) = true
-test Equation.same(pair("Const", 1), Term.fork(Term.empty, h)) = false
+test Equation.same(("Const", 1), Term.fork(Term.empty, Term.empty)) = true
+test Equation.same(("Const", 1), Term.fork(Term.empty, h)) = false
 test Derivation.verify(base, derived, assoc, []) = false
 
 let item := Term.body(top)
 let caller := Term.fn(1, Term.fork(item, h))
 let pair_program := ("FoMod", [emit, combine, caller, post], 2)
-let slot := t(pair(3, 0))
+let slot := t((3, 0))
 let projected := Sites.project(pair_program, slot)
 let candidate := Context.synthesize(projected, Roles.bind(projected).fst, "sacsbsac").fst
 let plugged := Sites.plug(pair_program, slot, candidate)

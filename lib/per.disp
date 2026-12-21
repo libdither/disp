@@ -13,7 +13,7 @@ open use "base.disp"
 open use "eq.disp"
 open use "transport.disp"
 
-let elab_settings := cons(pair("seed_depth", 10), elab_settings)
+let elab_settings := cons(("seed_depth", 10), elab_settings)
 
 impl PER {
 	/// Symmetry & transitivity laws for a partial equivalence relation (no totality assumed)
@@ -37,12 +37,12 @@ impl PER {
 		(P.fst, P.snd, tot, sym, trans)
 	}
 
-	from_setoid : Setoid -> RelType := {S} => { let (car, rel, _, _, _) := S; pair(car, rel) }
+	from_setoid : Setoid -> RelType := {S} => { let (car, rel, _, _, _) := S; (car, rel) }
 
 	// ---- Open PER combinators (`disc`, `pair_per`, genuinely partial `fn`) ----
 
 	disc : Type_0 -> RelType := {A} => RelType.eq(A)
-	disc_is_per : {A : Type_0} -> PER.IsPER(PER.disc(A)) :=> pair({_x, _y, _r} => qed, {_x, _y, _z, _r1, _r2} => qed)
+	disc_is_per : {A : Type_0} -> PER.IsPER(PER.disc(A)) :=> ({_x, _y, _r} => qed, {_x, _y, _z, _r1, _r2} => qed)
 	disc_total : {A : Type_0} -> PER.IsTotal(PER.disc(A)) :=> {_x} => qed
 
 	pair_per : RelType -> RelType -> RelType := {P, Q} => RelType.pair(P, Q)
@@ -51,23 +51,23 @@ impl PER {
 		{lp, lq} => {
 			let (sp, tp) := lp
 			let (sq, tq) := lq
-			pair(
-				{x, y, r} => pair(sp(x.fst, y.fst, r.fst), sq(x.snd, y.snd, r.snd)),
-				{x, y, z, r1, r2} => pair(tp(x.fst, y.fst, z.fst, r1.fst, r2.fst), tq(x.snd, y.snd, z.snd, r1.snd, r2.snd)))
+			(
+				{x, y, r} => (sp(x.fst, y.fst, r.fst), sq(x.snd, y.snd, r.snd)),
+				{x, y, z, r1, r2} => (tp(x.fst, y.fst, z.fst, r1.fst, r2.fst), tq(x.snd, y.snd, z.snd, r1.snd, r2.snd)))
 		}
 
 	pair_total : {P : RelType, Q : RelType} -> PER.IsTotal(P) -> PER.IsTotal(Q) -> PER.IsTotal(PER.pair_per(P, Q)) :=>
-		{tp, tq, x} => pair(tp(x.fst), tq(x.snd))
+		{tp, tq, x} => (tp(x.fst), tq(x.snd))
 
 	/// Function-space PER: related functions map related inputs to related outputs (genuinely partial!)
 	fn : RelType -> RelType -> RelType := {P, Q} =>
-		pair(P.fst -> Q.fst, {f, g} => {x : P.fst, y : P.fst} -> P.snd(x, y) -> Q.snd(f(x), g(y)))
+		(P.fst -> Q.fst, {f, g} => {x : P.fst, y : P.fst} -> P.snd(x, y) -> Q.snd(f(x), g(y)))
 
 	fn_is_per : {P : RelType, Q : RelType} -> PER.IsPER(P) -> PER.IsPER(Q) -> PER.IsPER(PER.fn(P, Q)) :=>
 		{lp, lq} => {
 			let (sp, _tp) := lp
 			let (sq, tq) := lq
-			pair(
+			(
 				{f, g, r, x, y, pxy} => sq(f(y), g(x), r(y, x, sp(x, y, pxy))),
 				{f, g, h, r1, r2, x, y, pxy} => tq(f(x), g(y), h(y), r1(x, y, pxy), r2(y, y, PER.dom_r(P, lp, x, y, pxy))))
 		}
@@ -86,14 +86,14 @@ impl PER {
 	quot_elim : {P : RelType, Q : RelType} -> PER.Morph(P, Q) -> P.fst -> Q.fst :=> {m} => m.fst
 
 	of_quot_map : {P : RelType, B : Type_0} -> QuotMap(P.fst, P.snd, B) -> PER.Morph(P, PER.disc(B)) :=>
-		{q} => pair(q.fst, q.snd)
+		{q} => (q.fst, q.snd)
 
 	// ---- Concrete instances: `PER.Parity`, `PER.IntZ`, and genuinely partial `PER.EvenNat` ----
 
-	Parity : RelType := pair(Nat, parity_rel)
-	parity_is_per : PER.IsPER(PER.Parity) := pair({_x, _y, e} => seq(e, qed), {_x, _y, _z, e1, e2} => seq(e1, seq(e2, qed)))
+	Parity : RelType := (Nat, parity_rel)
+	parity_is_per : PER.IsPER(PER.Parity) := ({_x, _y, e} => seq(e, qed), {_x, _y, _z, e1, e2} => seq(e1, seq(e2, qed)))
 	parity_total : PER.IsTotal(PER.Parity) := {_x} => qed
-	parity_succ_morph : PER.Morph(PER.Parity, PER.Parity) := pair(succ, {_x, _y, e} => seq(e, qed))
+	parity_succ_morph : PER.Morph(PER.Parity, PER.Parity) := (succ, {_x, _y, e} => seq(e, qed))
 
 	// Minimal `Nat` addition laws for `PER.IntZ`
 	rec add_succ_r : {a : Nat, b : Nat} -> Eq(nat_add(a, succ(b)), succ(nat_add(a, b))) :=>
@@ -137,16 +137,16 @@ impl PER {
 					PER.intz_shift2(nat_pred(p2), n2, p3, n3, r2)))
 		}
 
-	IntZ : RelType := pair(Pair(Nat, Nat), {a, b} => Eq(nat_add(a.fst, b.snd), nat_add(b.fst, a.snd)))
+	IntZ : RelType := (Pair(Nat, Nat), {a, b} => Eq(nat_add(a.fst, b.snd), nat_add(b.fst, a.snd)))
 
-	intz_is_per : PER.IsPER(PER.IntZ) := pair(
+	intz_is_per : PER.IsPER(PER.IntZ) := (
 		{_a, _b, e} => seq(e, qed),
 		{a, b, c, e1, e2} => PER.intz_trans_raw(b.fst, a.fst, a.snd, b.snd, c.fst, c.snd, e1, e2))
 
 	intz_total : PER.IsTotal(PER.IntZ) := {_a} => qed
 
 	intz_neg_morph : PER.Morph(PER.IntZ, PER.IntZ) :=
-		pair({a} => pair(a.snd, a.fst), {a, b, e} =>
+		({a} => (a.snd, a.fst), {a, b, e} =>
 			seq(PER.add_comm(a.snd, b.fst), seq(PER.add_comm(b.snd, a.fst), seq(e, qed))))
 
 	intz_add_resp_raw : {p1 : Nat, n1 : Nat, p2 : Nat, n2 : Nat, q1 : Nat, m1 : Nat, q2 : Nat, m2 : Nat} ->

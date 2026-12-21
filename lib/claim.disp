@@ -17,7 +17,7 @@ Lens : Type := Pair(Tree -> Tree, Tree -> Tree -> Tree)
 CallChallenge : Type := Pair(Tree, Tree)
 
 raw impl Lens {
-	new : (Tree -> Tree) -> (Tree -> Tree -> Tree) -> Lens := {fwd, back} => pair(fwd, back)
+	new : (Tree -> Tree) -> (Tree -> Tree -> Tree) -> Lens := {fwd, back} => (fwd, back)
 	fwd : Lens -> Tree -> Tree := {l} => l.fst
 	back : Lens -> Tree -> Tree -> Tree := {l} => l.snd
 	holds : Claim -> Claim -> Lens -> Claim := {from, to, l} => {w, d} =>
@@ -28,7 +28,7 @@ raw impl Lens {
 raw lens : (Tree -> Tree) -> (Tree -> Tree -> Tree) -> Lens := Lens.new
 
 raw impl CallChallenge {
-	new : Tree -> Tree -> CallChallenge := {arg, on_result} => pair(arg, on_result)
+	new : Tree -> Tree -> CallChallenge := {arg, on_result} => (arg, on_result)
 	arg : CallChallenge -> Tree := {c} => c.fst
 	on_result : CallChallenge -> Tree := {c} => c.snd
 }
@@ -45,12 +45,12 @@ raw impl Claim {
 		Items.verdict(Stopping.settle(Stopping.filter(Stopping.from_list(challenges), {c} => not(claim(w, c)))))
 
 	rec cegis :: AnyItemCoalg(Tree, Tree) -> Claim -> List(Tree) -> List(Tree) -> Nat -> Pair(Option(Tree), List(Tree)) := {source, claim, pool, kept, budget} =>
-		if (pool.is_nil) { pair(None, kept) }
+		if (pool.is_nil) { (None, kept) }
 		else if (not(all(kept, {c} => claim(pool.head, c)))) { Claim.cegis(source, claim, pool.tail, kept, budget) }
 		else {
 			let v := Claim.honest(source, claim, pool.head, budget)
 			let ce := Verdict.counterexample(v)
 			if (ce.fst == "Some") { Claim.cegis(source, claim, pool.tail, cons(ce.snd, kept), budget) }
-			else { pair(Some(pool.head), kept) }
+			else { (Some(pool.head), kept) }
 		}
 }

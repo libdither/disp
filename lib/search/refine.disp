@@ -9,7 +9,7 @@ open use "../option.disp"
 open use "scorer.disp"
 
 // Refinement projections split the record, both optional scores and their tags before comparing costs.
-let elab_settings := cons(pair("seed_depth", 12), elab_settings)
+let elab_settings := cons(("seed_depth", 12), elab_settings)
 
 // ================================================================ 1. SCORE ORDER LAWS
 let nat_le_c := as(Nat -> Nat -> Bool, nat_le)
@@ -208,19 +208,23 @@ impl View {
 		}
 	}
 
+	let Stage := {A, B, e} => Record {
+		f : A -> A
+		g : B -> B
+		comm : {a : A} -> Eq(e.fst(f(a)), g(e.fst(a)))
+	}
+
 	/// Compose two verified representation-swapped stages `(f1, g1, comm1)` and `(f2, g2, comm2)` for arbitrary n-stage fusion
 	compose_stage : {A : SetType_0, B : SetType_0, e : Equiv(A, B),
-		s1 : Sigma(A -> A, {f} => Sigma(B -> B, {g} => {a : A} -> Eq(e.fst(f(a)), g(e.fst(a))))),
-		s2 : Sigma(A -> A, {f} => Sigma(B -> B, {g} => {a : A} -> Eq(e.fst(f(a)), g(e.fst(a)))))} ->
-		Sigma(A -> A, {f} => Sigma(B -> B, {g} => {a : A} -> Eq(e.fst(f(a)), g(e.fst(a))))) :=> {
+		s1 : Stage(A, B, e), s2 : Stage(A, B, e)} -> Stage(A, B, e) :=> {
 		let (f1, g1, c1) := s1
 		let (f2, g2, c2) := s2
-		pair({a} => f2(f1(a)), pair({b} => g2(g1(b)), {a} => seq(c1(a), seq(c2(f1(a)), t))))
+		({a} => f2(f1(a)), {b} => g2(g1(b)), {a} => seq(c1(a), seq(c2(f1(a)), t)))
 	}
 
 	/// Materialize any (possibly n-stage composed) verified stage `(f, g, comm)` into a `View(A -> A)` with one boundary round-trip
 	of_stage : {A : SetType_0, B : SetType_0, label : Tree, e : Equiv(A, B),
-		s : Sigma(A -> A, {f} => Sigma(B -> B, {g} => {a : A} -> Eq(e.fst(f(a)), g(e.fst(a)))))} -> ViewFn(A, A) :=> {
+		s : Stage(A, B, e)} -> ViewFn(A, A) :=> {
 		let (to, from, l_inv, _) := e
 		let (f, g, comm) := s
 		View.new{
@@ -295,18 +299,18 @@ export Record.new("Library") {
 
 let T_entries_find := {es : List(Pair(Tree, Any)), key : Tree} -> Pair(Bool, Any)
 let rec entries_find := {es, key} =>
-	if (es.is_nil) { pair(false, t) }
+	if (es.is_nil) { (false, t) }
 	else {
 		let (nm, ent) := es.head
-		if (nm == key) { pair(true, ent) } else { entries_find(es.tail, key) }
+		if (nm == key) { (true, ent) } else { entries_find(es.tail, key) }
 	}
 
 let T_entries_put := {es : List(Pair(Tree, Any)), key : Tree, ent : Any} -> List(Pair(Tree, Any))
 let rec entries_put := {es, key, ent} =>
-	if (es.is_nil) { [pair(key, ent)] }
+	if (es.is_nil) { [(key, ent)] }
 	else {
 		let (nm, _) := es.head
-		if (nm == key) { cons(pair(key, ent), es.tail) }
+		if (nm == key) { cons((key, ent), es.tail) }
 		else { cons(es.head, entries_put(es.tail, key, ent)) }
 	}
 

@@ -26,7 +26,7 @@ open use "../presheaf.disp"
 open use "./trees.disp"
 
 // `PCM.star` / `StepSep.star_at` unpack 5 nested Sigmas plus the two presheaf arguments.
-let elab_settings := cons(pair("seed_depth", 10), elab_settings)
+let elab_settings := cons(("seed_depth", 10), elab_settings)
 
 raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }
 // Build the index pair before applying a symbolic presheaf family inside `Sigma` formation.
@@ -44,7 +44,7 @@ impl PCM {
 
 	/// Exact ownership assertion for a single PCM resource `r` (`y(r)(h) = Eq(h, r)`)
 	cell : {M : Type_0} -> M -> PCM.PSh(M) :=> {r} =>
-		pair({h} => Eq(h, r), {_x, _y, e, p} => use_eq(e, p))
+		({h} => Eq(h, r), {_x, _y, e, p} => use_eq(e, p))
 
 	/// Empty-heap assertion `emp := cell(emp)`
 	unit : {M : Type_0} -> M -> PCM.PSh(M) :=> {emp} => PCM.cell(M, emp)
@@ -53,12 +53,15 @@ impl PCM {
 	star : {M : Type_0} -> (M -> M -> Bool) -> (M -> M -> M) ->
 		PCM.PSh(M) -> PCM.PSh(M) -> PCM.PSh(M) :=>
 		{disj, op, P, Q} =>
-			pair(
-				{h} =>
-					Sigma(M, {h1} =>
-						Sigma(M, {h2} =>
-							Pair(Eq(disj(h1, h2), true),
-								Pair(Eq(h, op(h1, h2)), Pair(P.fst(h1), Q.fst(h2)))))),
+			(
+				{h} => Record {
+					h1 : M
+					h2 : M
+					disj_ok : Eq(disj(h1, h2), true)
+					split_eq : Eq(h, op(h1, h2))
+					p_holds : P.fst(h1)
+					q_holds : Q.fst(h2)
+				},
 				{_x, _y, e, w} => use_eq(e, w)
 			)
 
@@ -66,7 +69,7 @@ impl PCM {
 	wand : {M : Type_0} -> (M -> M -> Bool) -> (M -> M -> M) ->
 		PCM.PSh(M) -> PCM.PSh(M) -> PCM.PSh(M) :=>
 		{disj, op, P, Q} =>
-			pair(
+			(
 				{h} => {h0 : M, h1 : M, d : M} ->
 					Eq(h0, h) -> Eq(disj(h0, h1), true) -> Eq(d, op(h0, h1)) -> P.fst(h1) -> Q.fst(d),
 				{x, y, e, w, h0, h1, d, eq0, dj, eqd, p} =>
@@ -78,7 +81,7 @@ impl PCM {
 		P : PCM.PSh(M), Q : PCM.PSh(M), h1 : M, h2 : M} ->
 		Eq(disj(h1, h2), true) -> P.fst(h1) -> Q.fst(h2) ->
 		(PCM.star(M, disj, op, P, Q)).fst(op(h1, h2)) :=>
-		{dj, p, q} => pair(h1, pair(h2, pair(dj, pair(qed, pair(p, q)))))
+		{dj, p, q} => (h1, h2, dj, qed, p, q)
 
 	/// Partial wand modus ponens / frame elimination: `((P -* Q) * P)(h) -> Q(h)`
 	wand_eval : {M : Type_0, disj : M -> M -> Bool, op : M -> M -> M,
@@ -254,32 +257,32 @@ impl StepSep {
 	/// Product base category `Trees.cat x MaskPCM.cat`: stages `(step : Nat, heap : Mask)`
 	cat : Cat := Cat.prod(Trees.cat, MaskPCM.cat)
 	lawful : Cat.IsLawful(StepSep.cat) :=
-		pair(
+		(
 			{_x, _y, f} => { let (_a, _b) := f; qed },
-			pair(
+
 				{_x, _y, f} => { let (_a, _b) := f; qed },
 				{_w, _x, _y, _z, _h, _g, _f} => qed
-			)
+
 		)
 	PSh : Type_1 := PSh.Of(StepSep.cat)
 
 	/// Step-indexed later modality `|> X`: trivial at step `0`, shifts `(succ(n), h) -> (n, h)`
 	later : StepSep.PSh -> StepSep.PSh := {X} =>
-		pair(
-			{nh} => if (is_zero(nh.fst)) { Unit } else { X.fst(pair(nat_pred(nh.fst), nh.snd)) },
+		(
+			{nh} => if (is_zero(nh.fst)) { Unit } else { X.fst((nat_pred(nh.fst), nh.snd)) },
 			{x, y, f, v} =>
 				if (is_zero(x.fst)) { unit }
 				else if (is_zero(y.fst)) { use_eq(f.fst, unit) }
-				else { X.snd(pair(nat_pred(x.fst), x.snd), pair(nat_pred(y.fst), y.snd), pair(f.fst, f.snd), v) }
+				else { X.snd((nat_pred(x.fst), x.snd), (nat_pred(y.fst), y.snd), (f.fst, f.snd), v) }
 		)
 
 	/// Guarded Löb recursion over step-indexed heap predicates (`({nh} -> |> X(nh) -> X(nh)) -> X(nh)`)
 	rec loeb_at : {n : Nat, h : Mask, X : StepSep.PSh} ->
 		({nh : Pair(Nat, Mask)} -> (StepSep.later(X)).fst(nh) -> X.fst(nh)) ->
-		X.fst(pair(n, h)) :=>
+		X.fst((n, h)) :=>
 		{step} =>
-			if (is_zero(n)) { step(pair(0, h), unit) }
-			else { step(pair(n, h), StepSep.loeb_at(nat_pred(n), h, X, step)) }
+			if (is_zero(n)) { step((0, h), unit) }
+			else { step((n, h), StepSep.loeb_at(nat_pred(n), h, X, step)) }
 
 	loeb : {X : StepSep.PSh} ->
 		({nh : Pair(Nat, Mask)} -> (StepSep.later(X)).fst(nh) -> X.fst(nh)) ->
@@ -291,21 +294,21 @@ impl StepSep {
 
 	/// Lift any step-independent `MaskPCM.PSh` (including `MaskPCM.star` / `MaskPCM.cell`) into `StepSep.PSh`
 	lift : MaskPCM.PSh -> StepSep.PSh := {P} =>
-		pair({nh} => P.fst(nh.snd), {x, y, f, v} => P.snd(x.snd, y.snd, f.snd, v))
+		({nh} => P.fst(nh.snd), {x, y, f, v} => P.snd(x.snd, y.snd, f.snd, v))
 
 	/// Step-indexed heap ownership `cell(k)` at `(n, h)`: holds for all steps `n` when `h == slot(k)`
 	cell : Nat -> StepSep.PSh := {k} =>
-		pair(
+		(
 			{nh} => Eq(nh.snd, MaskPCM.slot(k)),
 			{_x, _y, f, p} => use_eq(f.snd, p)
 		)
 
 	/// Step-indexed magic wand `P -* Q` in `PSh(Trees.cat x MaskPCM.cat)` (full contravariant presheaf!)
 	wand : StepSep.PSh -> StepSep.PSh -> StepSep.PSh := {P, Q} =>
-		pair(
+		(
 			{nh} => {n0 : Nat, h0 : Mask, h1 : Mask, d : Mask} ->
 				Trees.Hom(n0, nh.fst) -> Eq(h0, nh.snd) -> Eq(MaskPCM.disjoint(h0, h1), true) ->
-				Eq(d, MaskPCM.union(h0, h1)) -> P.fst(pair(n0, h1)) -> Q.fst(pair(n0, d)),
+				Eq(d, MaskPCM.union(h0, h1)) -> P.fst((n0, h1)) -> Q.fst((n0, d)),
 			{x, y, f, w, n0, h0, h1, d, le0, eq0, dj, eqd, p} =>
 				w(n0, h0, h1, d, nat_le_trans(n0, x.fst, y.fst, le0, f.fst),
 					use_eq(f.snd, eq0), dj, eqd, p)
@@ -313,22 +316,25 @@ impl StepSep {
 
 	/// Step-indexed separating conjunction `P * Q` at `(n, h)`: splits heap `h = h1 (+) h2` at the same step `n`
 	star_at : StepSep.PSh -> StepSep.PSh -> Pair(Nat, Mask) -> Type_0 := {P, Q, nh} =>
-		Sigma(Mask, {h1} =>
-			Sigma(Mask, {h2} =>
-				Pair(Eq(MaskPCM.disjoint(h1, h2), true),
-					Pair(Eq(nh.snd, MaskPCM.union(h1, h2)),
-						Pair(apply_at(pair(nh.fst, h1), P.fst), apply_at(pair(nh.fst, h2), Q.fst))))))
+		Record {
+			h1 : Mask
+			h2 : Mask
+			disj_ok : Eq(MaskPCM.disjoint(h1, h2), true)
+			split_eq : Eq(nh.snd, MaskPCM.union(h1, h2))
+			p_holds : apply_at((nh.fst, h1), P.fst)
+			q_holds : apply_at((nh.fst, h2), Q.fst)
+		}
 
 	/// Step-indexed wand modus ponens / frame rule: from disjoint `P -* Q` at `(n, h1)` and `P` at `(n, h2)`, derive `Q(n, h)`
 	wand_eval : {P : StepSep.PSh, Q : StepSep.PSh, n : Nat, h : Mask, h1 : Mask, h2 : Mask} ->
 		Trees.Hom(n, n) -> Eq(MaskPCM.disjoint(h1, h2), true) -> Eq(h, MaskPCM.union(h1, h2)) ->
-		(StepSep.wand(P, Q)).fst(pair(n, h1)) -> P.fst(pair(n, h2)) -> Q.fst(pair(n, h)) :=>
+		(StepSep.wand(P, Q)).fst((n, h1)) -> P.fst((n, h2)) -> Q.fst((n, h)) :=>
 		{le_nn, dj, eqh, wand_fn, p} => wand_fn(n, h1, h2, h, le_nn, qed, dj, eqh, p)
 
 	/// **Unconditional Step-Indexed No-Aliasing**: for EVERY slot `k : Nat`, step `n : Nat`, and heap `h : Mask`,
 	/// `StepSep.star_at(cell(k), cell(k), pair(n, h))` is uninhabited (zero extra hypotheses!)
 	no_alias_star : {k : Nat, n : Nat, h : Mask} ->
-		StepSep.star_at(StepSep.cell(k), StepSep.cell(k), pair(n, h)) -> Empty :=>
+		StepSep.star_at(StepSep.cell(k), StepSep.cell(k), (n, h)) -> Empty :=>
 		{w} => {
 			// Unpacking both cells identifies h1 and h2 with slot(k). Now
 			// disjoint(h1, h2) is true by the witness and false by slot_excl.
@@ -341,7 +347,7 @@ impl StepSep {
 		disj_eq : {h1 : Mask, h2 : Mask} ->
 			Eq(h1, MaskPCM.slot(k)) -> Eq(h2, MaskPCM.slot(k)) ->
 			Eq(MaskPCM.disjoint(h1, h2), MaskPCM.disjoint(MaskPCM.slot(k), MaskPCM.slot(k)))} ->
-		StepSep.star_at(StepSep.cell(k), StepSep.cell(k), pair(n, h)) -> Empty :=>
+		StepSep.star_at(StepSep.cell(k), StepSep.cell(k), (n, h)) -> Empty :=>
 		{w} => {
 			let (h1, r1) := w
 			let (h2, r2) := r1
@@ -355,12 +361,12 @@ impl StepSep {
 
 	/// Step-indexed guarded countdown built via `StepSep.loeb` over `PSh(Trees.cat x MaskPCM.cat)`
 	countdown_psh : StepSep.PSh :=
-		pair({_nh} => Nat, {_x, _y, _f, v} => v)
+		({_nh} => Nat, {_x, _y, _f, v} => v)
 
-	countdown : {n : Nat, h : Mask} -> (StepSep.countdown_psh).fst(pair(n, h)) :=>
+	countdown : {n : Nat, h : Mask} -> (StepSep.countdown_psh).fst((n, h)) :=>
 		StepSep.loeb(
 			StepSep.countdown_psh,
 			{nh, prev} => if (is_zero(nh.fst)) { 0 } else { succ(prev) },
-			pair(n, h)
+			(n, h)
 		)
 }

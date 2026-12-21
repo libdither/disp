@@ -20,9 +20,9 @@ test NatRel(t(t), t(t)) = false
 // Related pairs of a domain, smallest first. For a data type the pairs are the diagonal;
 // for a quotient they are (a, nf a). Both are bounded, so they finish spent, never exhausted.
 diag_pairs : {recognize : Tree -> Bool, fuel : Nat} -> Items(Pair(Tree, Tree)) :=>
-	Items.map(Items.filter(Items.bounded(Stream.as_items(Trees), fuel), recognize), {a} => pair(a, a))
+	Items.map(Items.filter(Items.bounded(Stream.as_items(Trees), fuel), recognize), {a} => (a, a))
 quot_pairs : {recognize : Tree -> Bool, nf : Tree -> Tree, fuel : Nat} -> Items(Pair(Tree, Tree)) :=>
-	Items.map(Items.filter(Items.bounded(Stream.as_items(Trees), fuel), recognize), {a} => pair(a, nf(a)))
+	Items.map(Items.filter(Items.bounded(Stream.as_items(Trees), fuel), recognize), {a} => (a, nf(a)))
 // A finite type's own generator finishes exhausted.
 bools := Items.from_list([true, false])
 test Taken.items(Items.take(Items.bounded(bools, 9), 9)) = [true, false]
@@ -45,17 +45,17 @@ refute_arrow : {dom : Tree -> Bool, cod_rel : Tree -> Tree -> Bool, fuel : Nat, 
 
 // Nat -> Nat: succ passes every probe (evidence only); pair n n fails at 1
 test refute_arrow(NatR, NatRel, 40, succ) = open_after(3)
-test refute_arrow(NatR, NatRel, 40, {n} => pair(n, n)) = Verdict.refuted(pair(1, 1))
+test refute_arrow(NatR, NatRel, 40, {n} => (n, n)) = Verdict.refuted((1, 1))
 // Bool -> Bool over Bool's own finite generator: exhaustion is a real Proved
-bool_pairs := Items.from_list([pair(true, true), pair(false, false)])
+bool_pairs := Items.from_list([(true, true), (false, false)])
 test refute(bool_pairs, BoolRel, not, zero) = "Proved"
 // pair true true is t t t, a fork, so the very first pair already refutes
-test refute(bool_pairs, BoolRel, {b} => pair(b, b), zero) = Verdict.refuted(pair(true, true))
+test refute(bool_pairs, BoolRel, {b} => (b, b), zero) = Verdict.refuted((true, true))
 // Parity -> Nat: the pairs are (a, parity a); id cannot tell 2 from 0, is_even can
-test refute(quot_pairs(NatR, parity, 40), NatRel, {n} => n, zero) = Verdict.refuted(pair(2, 0))
+test refute(quot_pairs(NatR, parity, 40), NatRel, {n} => n, zero) = Verdict.refuted((2, 0))
 test refute(quot_pairs(NatR, parity, 40), BoolRel, is_even, zero) = open_after(3)
 // the refuter agrees with IDEAS.disp's Arrow on the diagonal
-test Arrow(NatR, NatR, 40, {n} => pair(n, n)) = false
+test Arrow(NatR, NatR, 40, {n} => (n, n)) = false
 test Arrow(NatR, NatR, 40, succ) = true
 
 // The paused run (lib/machine.disp): the evaluator's loop as a value, advanced k

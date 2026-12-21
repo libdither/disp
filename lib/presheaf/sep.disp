@@ -22,7 +22,7 @@ open use "../presheaf.disp"
 open use "./linear.disp"
 
 // `Sep.frame_apply` chains `Day.eval` and `Day.intro` through nested `Linear.tensor` Sigmas.
-let elab_settings := cons(pair("seed_depth", 10), elab_settings)
+let elab_settings := cons(("seed_depth", 10), elab_settings)
 
 impl Sep {
 	/// Base-3 heap-permission weights (`0 = empty`, `1 = {A}`, `3 = {B}`, `4 = {A, B}`)
@@ -55,7 +55,7 @@ impl Sep {
 	/// Frame-rule magic wand: owning `cell_b` (`3`) gives `cell_a -* (cell_a * cell_b)`!
 	frame_wand : (Linear.lolli(Linear.token(1), Linear.tensor(Linear.token(1), Linear.token(3)))).fst(3) :=
 		{a, d, h, tok_a} =>
-			pair(1, pair(3, pair(eq_nat_trans(d, succ(succ(succ(a))), 4, h, tok_a), pair(qed, qed))))
+			(1, 3, eq_nat_trans(d, succ(succ(succ(a))), 4, h, tok_a), qed, qed)
 
 	/// Applying `frame_wand` to `cell_a` via generic `Day.eval` restores `cell_a * cell_b` at `{A, B}` (`4`)!
 	frame_apply : (Linear.tensor(Linear.token(1), Linear.token(3))).fst(4) :=

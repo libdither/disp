@@ -11,7 +11,7 @@ open use "../base.disp"
 open use "../presheaf.disp"
 open use "./kan_core.disp"
 
-let elab_settings := cons(pair("seed_depth", 16), elab_settings)
+let elab_settings := cons(("seed_depth", 16), elab_settings)
 raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }
 
 impl GlueCore {
@@ -23,14 +23,14 @@ impl GlueCore {
 		id_c : {m : Obj} -> Hom(m, m),
 		comp_c : {j : Obj, k : Obj, m : Obj} -> Hom(k, m) -> Hom(j, k) -> Hom(j, m),
 		top : Obj} -> PSh.UnivAt(Obj, Hom, comp_c, top) -> Type_0 :=>
-		{U} => Pair(
-			{m : Obj, f : Hom(m, top), v : U.fst(m, f)} -> Eq(U.snd(m, m, id_c(m), f, v), v),
-			{j : Obj, k : Obj, m : Obj,
+		{U} => Record {
+			id_law : {m : Obj, f : Hom(m, top), v : U.fst(m, f)} -> Eq(U.snd(m, m, id_c(m), f, v), v)
+			comp_law : {j : Obj, k : Obj, m : Obj,
 				g1 : Hom(j, k), g2 : Hom(k, m),
 				f : Hom(m, top), v : U.fst(m, f)} ->
 				Eq(U.snd(j, k, g1, comp_c(k, m, top, f, g2), U.snd(k, m, g2, f, v)),
 					U.snd(j, m, comp_c(j, k, m, g2, g1), f, v))
-		)
+		}
 
 	/// Generic cofibration-driven slice presheaf over `B` (delegated to `KanCore.GlueU`)
 	GlueU : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
@@ -48,7 +48,7 @@ impl GlueCore {
 		{phi : H -> Bool, F : B -> Type_0, mk : {b : B} -> F(b)} ->
 		({b : B, y : F(b)} -> Eq(mk(b), y)) ->
 		{x : H, v : Sigma(B, {b} => if (phi(x)) { F(b) } else { Unit })} ->
-		Eq(pair(h(v.fst), if (phi(g(x))) { mk(h(v.fst)) } else { unit }), v) :=>
+		Eq((h(v.fst), if (phi(g(x))) { mk(h(v.fst)) } else { unit }), v) :=>
 		{hg, hh, phi, _F, _mk, contr, x, v} => {
 			let (vb, vy) := v
 			if (phi(x)) { use_eq(hg(x), use_eq(hh(vb), use_eq(contr(vb, vy), qed))) }
@@ -60,8 +60,8 @@ impl GlueCore {
 		({y : H0} -> Eq(g2(y), g1(y))) ->
 		({y : B0} -> Eq(h1(y), h2(y))) ->
 		{phi : H -> Bool, F : B -> Type_0, mk : {b : B} -> F(b), x : H0, b : B0} ->
-		Eq(pair(h1(b), if (phi(g1(x))) { mk(h1(b)) } else { unit }),
-			pair(h2(b), if (phi(g2(x))) { mk(h2(b)) } else { unit })) :=>
+		Eq((h1(b), if (phi(g1(x))) { mk(h1(b)) } else { unit }),
+			(h2(b), if (phi(g2(x))) { mk(h2(b)) } else { unit })) :=>
 		{hg, hh, phi, _F, _mk, x, b} =>
 			if (phi(g1(x))) { use_eq(hg(x), use_eq(hh(b), qed)) }
 			else { use_eq(hg(x), use_eq(hh(b), qed)) }

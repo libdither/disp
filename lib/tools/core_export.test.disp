@@ -21,7 +21,7 @@ test core_render_rocq_tree(t(t, t(t))) = "(TFork TLeaf (TStem TLeaf))"
 
 // 3. Lockfile verifier accepts matching root/def digests and rejects tampered digests
 raw let q := [34]
-raw let defs := [pair("true", true), pair("false", false)]
+raw let defs := [("true", true), ("false", false)]
 raw let lock_ok := raw_str_concat(["{ ", q, "rootSha256", q, ": ", q, h_false, q, ", ", q, "true", q, ": ", q, h_true, q, ", ", q, "false", q, ": ", q, h_false, q, " }"])
 raw let lean_ok := raw_append("Root SHA-256: ", h_false)
 raw let rocq_ok := raw_append("Root SHA-256: ", h_false)

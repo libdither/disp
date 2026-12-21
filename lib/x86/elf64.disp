@@ -298,10 +298,10 @@ raw let linked := {labels, ins} => {
 /// Resolve a closed staged instruction sequence, or return a build diagnostic.
 raw x86_stage_link := {xs} => {
 	let (labels, size) := elf64_asm_offsets_go(xs, U64.zero, [])
-	if (not(distinct_labels(labels))) { pair("stage.error", "duplicate label") }
-	else if (not(all(xs, linked(labels)))) { pair("stage.error", "unresolved relocation") }
-	else if (U64.shr_u(size, U64.of_nat(31)) != U64.zero) { pair("stage.error", "rel32 overflow") }
-	else { pair("stage.x86-64", elf64_asm_emit_go(labels, xs, U64.zero, [])) }
+	if (not(distinct_labels(labels))) { ("stage.error", "duplicate label") }
+	else if (not(all(xs, linked(labels)))) { ("stage.error", "unresolved relocation") }
+	else if (U64.shr_u(size, U64.of_nat(31)) != U64.zero) { ("stage.error", "rel32 overflow") }
+	else { ("stage.x86-64", elf64_asm_emit_go(labels, xs, U64.zero, [])) }
 }
 
 raw let rec stage_byte := {n, limit} =>
@@ -314,11 +314,11 @@ raw let rec stage_bytes := {s} =>
 /// The explicit staged target accepts machine code as data. This validates the
 /// image format only. No claim of semantic verification is made for the code.
 raw x86_stage_image := {value} =>
-	if (value.fst == "stage.error" && stage_bytes(value.snd)) { pair(false, value.snd) }
+	if (value.fst == "stage.error" && stage_bytes(value.snd)) { (false, value.snd) }
 	else if (value.fst != "stage.x86-64" || is_nil(value.snd) || not(stage_bytes(value.snd))) {
-		pair(false, "expected a staged x86-64 program")
+		(false, "expected a staged x86-64 program")
 	} else {
-		pair(true, elf64_wrap_payload(value.snd, elf64_len_u64(value.snd, U64.of_nat(120))))
+		(true, elf64_wrap_payload(value.snd, elf64_len_u64(value.snd, U64.of_nat(120))))
 	}
 
 raw let rec elf64_ins_rev := {rev, xs} =>

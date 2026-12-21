@@ -8,7 +8,7 @@ open use "verdict.disp"
 open use "machine.disp"
 
 // Mapping an item opens the state pair, the step, the emission and the poll.
-let elab_settings := cons(pair("seed_depth", 9), elab_settings)
+let elab_settings := cons(("seed_depth", 9), elab_settings)
 
 raw open use raw "prelude.disp"
 raw open use raw "list.disp"
@@ -68,7 +68,7 @@ Step.result : Implicit({R} => Implicit({X} => Step(R, X) -> Option(R))) := {s} =
 Step.next : Implicit({R} => Implicit({X} => Step(R, X) -> Option(X))) := {s} => if (s.fst == "Finished") { None } else { Some(s.snd) }
 
 raw impl Emit {
-	new : Implicit({T} => Implicit({X} => T -> X -> Emit(T, X))) := {item, next} => pair(item, next)
+	new : Implicit({T} => Implicit({X} => T -> X -> Emit(T, X))) := {item, next} => (item, next)
 	item : Implicit({T} => Implicit({X} => Emit(T, X) -> T)) := pair_fst
 	next : Implicit({T} => Implicit({X} => Emit(T, X) -> X)) := pair_snd
 	fmap : Implicit({T} => Implicit({X} => Implicit({Y} => (X -> Y) -> Emit(T, X) -> Emit(T, Y)))) := {transform, emission} =>
@@ -103,7 +103,7 @@ raw impl Ending {
 	exhausted : Ending := "Exhausted"
 	spent : Ending := "Spent"
 	is_exhausted : Ending -> Bool := {ending} => ending == Ending.exhausted
-	spent_on : Tree -> Ending := {reason} => pair("Spent", reason)
+	spent_on : Tree -> Ending := {reason} => ("Spent", reason)
 	is_spent : Ending -> Bool := {ending} => ending == Ending.spent || ending.fst == "Spent"
 	to_verdict : Ending -> Verdict := {e} =>
 		if (Ending.is_exhausted(e)) { "Proved" }
@@ -138,7 +138,7 @@ EmitCoalg := {St, T} => Pair(The(Any, Emit.fmap), Pair(St -> Emit(T, St), St))
 TaskCoalg := {St, R} => Pair(The(Any, Step.halt_map), Pair(St -> Step(R, St), St))
 
 raw impl Coalg {
-	new : Implicit({St} => Implicit({V} => The(Any, Items.item_map) -> (St -> ItemStep(V, St)) -> St -> ItemsOf(St, V))) := {fmap, stepper, state} => pair(fmap, pair(stepper, state))
+	new : Implicit({St} => Implicit({V} => The(Any, Items.item_map) -> (St -> ItemStep(V, St)) -> St -> ItemsOf(St, V))) := {fmap, stepper, state} => (fmap, stepper, state)
 	fmap : Implicit({St} => Implicit({V} => ItemsOf(St, V) -> The(Any, Items.item_map))) := pair_fst
 	stepper : Implicit({St} => Implicit({V} => ItemsOf(St, V) -> St -> ItemStep(V, St))) := {c} => { let (_, s, _) := c; s }
 	state : Implicit({St} => Implicit({V} => ItemsOf(St, V) -> St)) := {c} => { let (_, _, state) := c; state }
@@ -162,7 +162,7 @@ raw impl Coalg {
 }
 
 raw impl Budget {
-	new : Implicit({St} => Nat -> St -> Budget(St)) := {fuel, state} => pair(fuel, state)
+	new : Implicit({St} => Nat -> St -> Budget(St)) := {fuel, state} => (fuel, state)
 	fuel : Implicit({St} => Budget(St) -> Nat) := pair_fst
 	state : Implicit({St} => Budget(St) -> St) := pair_snd
 	out_of_fuel : Implicit({St} => Budget(St) -> Step(Unit, Unit)) := {remaining} =>
@@ -233,7 +233,7 @@ raw impl Task {
 }
 
 raw impl Taken {
-	new :: Implicit({St} => Implicit({V} => List(V) -> ItemsOf(St, V) -> TakenOf(St, V))) := {items, rest} => pair(items, rest)
+	new :: Implicit({St} => Implicit({V} => List(V) -> ItemsOf(St, V) -> TakenOf(St, V))) := {items, rest} => (items, rest)
 	items : Implicit({St} => Implicit({V} => TakenOf(St, V) -> List(V))) := pair_fst
 	rest :: Implicit({St} => Implicit({V} => TakenOf(St, V) -> ItemsOf(St, V))) := pair_snd
 }
@@ -275,7 +275,7 @@ raw impl Stream {
 }
 
 raw impl Stopping {
-	new :: Implicit({St} => Implicit({V} => ItemCoalg(St, V) -> (St -> Nat) -> StoppingOf(St, V))) := {items, measure} => pair(measure, items)
+	new :: Implicit({St} => Implicit({V} => ItemCoalg(St, V) -> (St -> Nat) -> StoppingOf(St, V))) := {items, measure} => (measure, items)
 	measure : Implicit({St} => Implicit({V} => StoppingOf(St, V) -> St -> Nat)) := pair_fst
 	items :: Implicit({St} => Implicit({V} => StoppingOf(St, V) -> ItemCoalg(St, V))) := pair_snd
 	fuel : Implicit({St} => Implicit({V} => StoppingOf(St, V) -> Nat)) := {claim} => succ(Stopping.measure(claim)(Coalg.state(Stopping.items(claim))))
@@ -290,7 +290,7 @@ raw impl Stopping {
 
 raw impl Round {
 	new : Implicit({St} => Implicit({V} => List(V) -> List(ItemsOf(St, V)) -> Bool -> RoundOf(St, V))) := {found, survivors, dropped_spent} =>
-		pair(found, pair(survivors, dropped_spent))
+		(found, survivors, dropped_spent)
 	found : Implicit({St} => Implicit({V} => RoundOf(St, V) -> List(V))) := pair_fst
 	survivors : Implicit({St} => Implicit({V} => RoundOf(St, V) -> List(ItemsOf(St, V)))) := {played} => { let (_, surv, _) := played; surv }
 	dropped_spent : Implicit({St} => Implicit({V} => RoundOf(St, V) -> Bool)) := {played} => { let (_, _, dropped) := played; dropped }
@@ -317,7 +317,7 @@ raw impl Round {
 
 raw impl MergeState {
 	new :: Implicit({S1} => Implicit({S2} => Implicit({V} => ItemsOf(S1, ItemsOf(S2, V)) -> List(ItemsOf(S2, V)) -> List(V) -> Bool -> Step(Ending, Unit) -> MergeStateOf(S1, S2, V)))) := {source, live, buffer, tainted, ending} =>
-		pair(source, pair(live, pair(buffer, pair(tainted, ending))))
+		(source, live, buffer, tainted, ending)
 	source :: Implicit({S1} => Implicit({S2} => Implicit({V} => MergeStateOf(S1, S2, V) -> ItemsOf(S1, ItemsOf(S2, V))))) := pair_fst
 	live : Implicit({S1} => Implicit({S2} => Implicit({V} => MergeStateOf(S1, S2, V) -> List(ItemsOf(S2, V))))) := {st} => { let (_, live, _, _, _) := st; live }
 	buffer : Implicit({S1} => Implicit({S2} => Implicit({V} => MergeStateOf(S1, S2, V) -> List(V)))) := {st} => { let (_, _, buf, _, _) := st; buf }
@@ -353,12 +353,12 @@ raw impl Items {
 		if (todo.is_nil) { Step.Finished(if (notes.is_nil) { Ending.exhausted } else { Ending.spent_on(notes.head) }) }
 		else {
 			let out := settle(todo.head)
-			let rest := if let Outcome.Split(_what, items) = out { pair(append(items, todo.tail), notes) }
-				else if (Outcome.is_noted(out) && notes.is_nil) { pair(todo.tail, [out.snd]) }
-				else { pair(todo.tail, notes) }
-			Step.Running(Emit.new(Poll.Yield(pair(todo.head, out)), rest))
+			let rest := if let Outcome.Split(_what, items) = out { (append(items, todo.tail), notes) }
+				else if (Outcome.is_noted(out) && notes.is_nil) { (todo.tail, [out.snd]) }
+				else { (todo.tail, notes) }
+			Step.Running(Emit.new(Poll.Yield((todo.head, out)), rest))
 		}
-	}, pair(start, []))
+	}, (start, []))
 
 	yielded :: Implicit({St} => ItemCoalg(St, Pair(Tree, Outcome(Tree, Tree))) -> ItemCoalg(St, Tree)) := {steps} =>
 		Items.map(Items.filter(steps, {step} => Poll.is_yield(step.snd)), {step} => Poll.unwrap(step.snd))

@@ -14,7 +14,7 @@ raw open use "../../core/kernel.disp"
 raw open use raw "../enum.disp"
 raw open use raw "auto.disp"
 
-raw let elab_settings := [pair("enum_tag", "idx")]
+raw let elab_settings := [("enum_tag", "idx")]
 
 // ---- 1. Usage Grades & Resource Terms ----
 
@@ -83,13 +83,13 @@ raw rec lterm_eval_val := {x, tm} =>
 		LTerm.LVar => x,
 		LTerm.LConst(n) => n,
 		LTerm.LSucc(e) => succ(lterm_eval_val(x, e)),
-		LTerm.LPair(a, b) => pair(lterm_eval_val(x, a), lterm_eval_val(x, b)),
+		LTerm.LPair(a, b) => (lterm_eval_val(x, a), lterm_eval_val(x, b)),
 		LTerm.LAdd(a, b) => nat_add_l(lterm_eval_val(x, a), lterm_eval_val(x, b)),
 	}
 
 raw linear_compile := {tm} => {
 	let uses := count_uses(tm)
-	{x} => pair(lterm_eval_val(x, tm), uses)
+	{x} => (lterm_eval_val(x, tm), uses)
 }
 
 // ---- 3. Cert-Generator & Pinned Verification ----

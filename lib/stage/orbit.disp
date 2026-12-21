@@ -4,8 +4,8 @@ open use "../surface_core.disp"
 raw open use raw "../list.disp"
 raw open use raw "orbit_x86.disp"
 
-SquareView := Pair(List(Nat), Pair(List(Nat), List(Nat)))
-Orbit := Pair(Nat, Pair(List(Nat), List(Nat)))
+SquareView := Record { left : List(Nat), bottom : List(Nat), extent : List(Nat) }
+Orbit := Record { steps : Nat, radius : List(Nat), advance : List(Nat) }
 raw square_view := {left, bottom, extent} => (left, bottom, extent)
 raw square := {z} => z ++ [1]
 raw add_pixel := {z} => z ++ [2]

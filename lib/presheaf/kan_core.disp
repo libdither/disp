@@ -10,19 +10,31 @@ open use "../surface.disp"
 open use "../base.disp"
 open use "../presheaf.disp"
 
-let elab_settings := cons(pair("seed_depth", 16), elab_settings)
+let elab_settings := cons(("seed_depth", 16), elab_settings)
 
 impl KanCore {
 	/// 1-Path in a cubical presheaf `X` (`Sigma` layout matching `Cube.Path` and `CartCube.Path`)
 	Path : {Hom : Nat -> Nat -> Type_0} -> Hom(0, 1) -> Hom(0, 1) ->
 		{X : PSh(Nat, Hom)} -> X.fst(0) -> X.fst(0) -> Type_0 :=> {i0, i1, X, a0, a1} =>
-		Sigma(X.fst(1), {p} => Pair(Eq(X.snd(0, 1, i0, p), a0), Eq(X.snd(0, 1, i1, p), a1)))
+		Record {
+			edge : X.fst(1)
+			ends : Record {
+				eq0 : Eq(X.snd(0, 1, i0, edge), a0)
+				eq1 : Eq(X.snd(0, 1, i1, edge), a1)
+			}
+		}
 
 	/// Open 2-box in `X`: bottom `b`, left wall `l`, right wall `r` matching at bottom corners
 	OpenBox : {Hom : Nat -> Nat -> Type_0} -> Hom(0, 1) -> Hom(0, 1) -> PSh(Nat, Hom) -> Type_0 :=> {i0, i1, X} =>
-		// lint-allow(no-nested-pair-type)
-		Sigma(X.fst(1), {b} => Sigma(X.fst(1), {l} => Sigma(X.fst(1), {r} =>
-			Pair(Eq(X.snd(0, 1, i0, b), X.snd(0, 1, i0, l)), Eq(X.snd(0, 1, i1, b), X.snd(0, 1, i0, r))))))
+		Record {
+			b : X.fst(1)
+			l : X.fst(1)
+			r : X.fst(1)
+			corners : Record {
+				left_eq : Eq(X.snd(0, 1, i0, b), X.snd(0, 1, i0, l))
+				right_eq : Eq(X.snd(0, 1, i1, b), X.snd(0, 1, i0, r))
+			}
+		}
 
 	/// Filled 2-box: 2-cube `sq : X(2)` whose `bot`/`left`/`right` match and `top` lid connects `l(1)` to `r(1)`
 	FilledBox : {Hom : Nat -> Nat -> Type_0} ->
@@ -31,15 +43,17 @@ impl KanCore {
 		{i0, i1, bot, top, left, right, X, b, l, r} =>
 			Sigma(X.fst(2), {sq} => {
 				let lid := X.snd(1, 2, top, sq)
-				Pair(
-					// lint-allow(no-nested-pair-type)
-					Pair(Eq(X.snd(1, 2, bot, sq), b),
-						// lint-allow(no-nested-pair-type)
-						Pair(Eq(X.snd(1, 2, left, sq), l), Eq(X.snd(1, 2, right, sq), r))),
-					// lint-allow(no-nested-pair-type)
-					Pair(Eq(X.snd(0, 1, i0, lid), X.snd(0, 1, i1, l)),
-						Eq(X.snd(0, 1, i1, lid), X.snd(0, 1, i1, r)))
-				)
+				Record {
+					walls : Record {
+						bot_eq : Eq(X.snd(1, 2, bot, sq), b)
+						left_eq : Eq(X.snd(1, 2, left, sq), l)
+						right_eq : Eq(X.snd(1, 2, right, sq), r)
+					}
+					top_eqs : Record {
+						top0 : Eq(X.snd(0, 1, i0, lid), X.snd(0, 1, i1, l))
+						top1 : Eq(X.snd(0, 1, i1, lid), X.snd(0, 1, i1, r))
+					}
+				}
 			})
 
 	/// 2-box Kan fibrancy operations on a cubical presheaf `X`: uniform `refl`, `sym`, and 2-box `hfill`
@@ -47,18 +61,15 @@ impl KanCore {
 		Hom(0, 1) -> Hom(0, 1) -> Hom(1, 2) -> Hom(1, 2) -> Hom(1, 2) -> Hom(1, 2) ->
 		PSh(Nat, Hom) -> Type_0 :=>
 		{i0, i1, bot, top, left, right, X} =>
-			Pair(
-				{a : X.fst(0)} -> KanCore.Path(Hom, i0, i1, X, a, a),
-				// lint-allow(no-nested-pair-type)
-				Pair(
-					{a : X.fst(0), b : X.fst(0)} ->
-						KanCore.Path(Hom, i0, i1, X, a, b) -> KanCore.Path(Hom, i0, i1, X, b, a),
-					{box : KanCore.OpenBox(Hom, i0, i1, X)} ->
-						KanCore.FilledBox(Hom, i0, i1, bot, top, left, right, X,
-							// lint-allow(no-pair-chain)
-							box.fst, box.snd.fst, box.snd.snd.fst)
-				)
-			)
+			Record {
+				refl : {a : X.fst(0)} -> KanCore.Path(Hom, i0, i1, X, a, a)
+				sym : {a : X.fst(0), b : X.fst(0)} ->
+					KanCore.Path(Hom, i0, i1, X, a, b) -> KanCore.Path(Hom, i0, i1, X, b, a)
+				hfill : {box : KanCore.OpenBox(Hom, i0, i1, X)} ->
+					KanCore.FilledBox(Hom, i0, i1, bot, top, left, right, X,
+						// lint-allow(no-pair-chain)
+						box.fst, box.snd.fst, box.snd.snd.fst)
+			}
 
 	/// Uniform `refl` for any 2-box Kan presheaf
 	refl : {Hom : Nat -> Nat -> Type_0,
@@ -165,10 +176,14 @@ impl KanCore {
 
 	/// Natural isomorphism `A ~= B` between two cubical presheaves over `Hom`
 	Equiv : {Hom : Nat -> Nat -> Type_0} -> PSh(Nat, Hom) -> PSh(Nat, Hom) -> Type_0 :=> {A, B} =>
-		// lint-allow(no-nested-pair-type)
-		Sigma(PSh.Hom(Nat, Hom, A, B), {to} => Sigma(PSh.Hom(Nat, Hom, B, A), {from} =>
-			Pair({m : Nat, b : B.fst(m)} -> Eq((to.fst)(m, (from.fst)(m, b)), b),
-				{m : Nat, a : A.fst(m)} -> Eq((from.fst)(m, (to.fst)(m, a)), a))))
+		Record {
+			to : PSh.Hom(Nat, Hom, A, B)
+			from : PSh.Hom(Nat, Hom, B, A)
+			laws : Record {
+				sect : {m : Nat, b : B.fst(m)} -> Eq((to.fst)(m, (from.fst)(m, b)), b)
+				retr : {m : Nat, a : A.fst(m)} -> Eq((from.fst)(m, (to.fst)(m, a)), a)
+			}
+		}
 
 	/// Generic cofibration-driven slice presheaf over `B` with fiber `F(m, b)` and section `mk(m, b)` when `phi(m, f)` holds
 	GlueU : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,

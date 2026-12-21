@@ -32,7 +32,7 @@ raw let decode := {s} => {
 
 raw let valid := {row} => {
 	let (phase, id, feature, key, before, after) := row
-	let ops := pair(0, if (feature == "direct") { 0 } else { 1 })
+	let ops := (0, if (feature == "direct") { 0 } else { 1 })
 	let recipe := if (feature == "input") { Transport.valid(key) } else { Schema.valid(ops, key) }
 	raw_mem(["train", "validate"], phase) && Archive.valid_id(id) &&
 		Selector.valid(feature) &&
@@ -48,7 +48,7 @@ raw let faster := {row} => {
 }
 
 raw let summary := {phase, rows} =>
-	map(filter(rows, {r} => r.fst == phase && faster(r)), {r} => pair(r.snd.snd.fst, r.snd.snd.snd.fst))
+	map(filter(rows, {r} => r.fst == phase && faster(r)), {r} => (r.snd.snd.fst, r.snd.snd.snd.fst))
 
 raw impl LawStore {
 	ids := {rows} => map(rows, {r} => r.snd.fst)
@@ -71,13 +71,13 @@ raw impl LawStore {
 	encode := {rows} => Archive.text(map(rows, show))
 	read := {dir} => {
 		id <- Archive.pointer(dir, pointer)
-		if (id == "-") { IO.pure(pair(id, [])) }
+		if (id == "-") { IO.pure((id, [])) }
 		else {
 			s <- Archive.get(dir, kind, id)
 			let rows := map(Archive.lines(s), decode)
 			if (rows.is_nil || not(all(rows, valid)) || LawStore.encode(rows) != s ||
 				raw_len(dedup(LawStore.ids(rows))) != raw_len(rows)) { Archive.fail("invalid equation history") }
-			else { IO.pure(pair(id, rows)) }
+			else { IO.pure((id, rows)) }
 		}
 	}
 

@@ -135,13 +135,13 @@ raw rec power_synth_goal := {tier, depth, fl, ctx, goal} =>
 				let op_o := ext_pi_op_tag(tier, ctx, A)
 				if (is_stem(op_o)) {
 					let u := ctx.next
-					let env1 := ctx.env.push_fact(pair(EXT_L_UNIV, pair(u, A)))
+					let env1 := ctx.env.push_fact((EXT_L_UNIV, u, A))
 					let rb := go(Ctx.new(env1, succ(u)), goal_body(fam, vv, v_sym(u)))
 					if (is_stem(rb)) { t(ext_pf1(stem_child(op_o), Rule.PiIntro.fst, fl, stem_child(rb))) }
 					else { t }
 				} else if (nat_le(1, tier) && v_is_sym(A) && is_stem(env_lookup_tagged(ctx.env.facts, EXT_L_UNIV, A.snd))) {
 					let u := ctx.next
-					let env1 := ctx.env.push_fact(pair(EXT_L_ABS, pair(u, A.snd)))
+					let env1 := ctx.env.push_fact((EXT_L_ABS, u, A.snd))
 					let rb := go(Ctx.new(env1, succ(u)), goal_body(fam, vv, v_sym(u)))
 					if (is_stem(rb)) { t(ext_pf1(Tier.Super.fst, Rule.PiIntro.fst, fl, stem_child(rb))) }
 					else { t }

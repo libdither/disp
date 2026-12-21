@@ -36,7 +36,7 @@ test parity_edge_24.fst.fst = true
 test parity_edge_24.fst.snd.fst = true
 
 // `rg_rel_refl` produces a reflexive witness from any `RG.PSh`
-bool_rg_refl := Bridge.rg_rel_refl(RG.bool_psh, true, pair(qed, qed))
+bool_rg_refl := Bridge.rg_rel_refl(RG.bool_psh, true, (qed, qed))
 test bool_rg_refl.fst.fst = true
 test bool_rg_refl.fst.snd.fst = true
 
@@ -48,10 +48,10 @@ test Transport.coe(RelType.eq, Transport.id, Bool, Bool, bool_not_equiv, true) =
 
 // 1c. Cubical `Kan.swap_equiv` extracted back to root `Equiv` drives `Transport.coe` & `Transport.coe_inv`!
 swap_nb := Bridge.swap_root_equiv(Nat, Bool)
-test Transport.coe(RelType.eq, Transport.id, Pair(Nat, Bool), Pair(Bool, Nat), swap_nb, pair(7, true))
-	= pair(true, 7)
-test Transport.coe_inv(RelType.eq, Transport.id, Pair(Nat, Bool), Pair(Bool, Nat), swap_nb, pair(false, 9))
-	= pair(9, false)
+test Transport.coe(RelType.eq, Transport.id, Pair(Nat, Bool), Pair(Bool, Nat), swap_nb, (7, true))
+	= (true, 7)
+test Transport.coe_inv(RelType.eq, Transport.id, Pair(Nat, Bool), Pair(Bool, Nat), swap_nb, (false, 9))
+	= (9, false)
 
 // ---- 2. Product Category (`Cat.prod`), `PCM`, `MaskPCM`, and `StepSep` (`Trees x MaskPCM`) ----
 

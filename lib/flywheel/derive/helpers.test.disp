@@ -11,8 +11,8 @@ open use raw "pattern.disp"
 let x := Term.var(0)
 let y := Term.var(1)
 let z := Term.var(2)
-let first := pair("Fst", x)
-let rest := pair("Snd", x)
+let first := ("Fst", x)
+let rest := ("Snd", x)
 let cases := Term.choice(("IsTag", 0, x))
 let cat := Term.fn(2, cases(y, Term.fork(first, Term.call(0, [rest, y]))))
 let visit := Term.fn(2, cases(y, Term.call(2, [rest, Term.fork(first, y)])))
@@ -21,7 +21,7 @@ let loop := Term.call(1, [rest, y, z])
 let step := Term.call(0, [first, loop])
 let caller := Term.fn(3, Term.call(2, [Term.call(1, [x, y, z]), Term.empty]))
 let helper := {empty} => Term.fn(3, Term.choice(("IsTag", 0, y), empty,
-	Term.fork(pair("Fst", y), Term.call(3, [x, pair("Snd", y), z]))))
+	Term.fork(("Fst", y), Term.call(3, [x, ("Snd", y), z]))))
 let program := {aux, a, b} => ("FoMod", [cat, Term.fn(3, cases(a, b)), visit, aux, caller], 4)
 let source := program(helper(x), base, step)
 let changed := program(helper(z), base, step)
@@ -33,7 +33,7 @@ let entries := Derivation.entries(source, result, rule)
 let proof := Certificate.prepare(entries, "full").fst
 
 test Term.helpers(1, cases(base, step)) = [3, 0]
-test Roles.bind(source).fst.snd.fst = pair(pair(0, 0), pair(2, 0))
+test Roles.bind(source).fst.snd.fst = ((0, 0), 2, 0)
 test is_stem(derive(source)) = true
 test Derivation.shape(source, result, rule) = true
 test raw_nth(entries, 2).fst = "op3"
@@ -42,7 +42,7 @@ test Derivation.replay(source, result, rule, proof) = true
 test Derivation.shape(changed, other, rule) = true
 test Derivation.replay(changed, other, rule, proof) = false
 test Derivation.replay(changed, result, rule, proof) = false
-test Certificate.check(pair(entries, proof.snd.tail)) = false
+test Certificate.check((entries, proof.snd.tail)) = false
 
 let accepts := {f} => is_stem(Roles.bind(program(f, base, step)))
 test accepts(Term.fn(3, cases(z, Term.call(3, [x, y, z])))) = false

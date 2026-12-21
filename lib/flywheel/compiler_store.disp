@@ -35,7 +35,7 @@ raw let rec merge_names := {xs, ys} =>
 	else { cons(ys.head, merge_names(xs, ys.tail)) }
 
 raw let rec split_names := {xs, a, b} =>
-	if (xs.is_nil) { pair(a, b) } else { split_names(xs.tail, b, cons(xs.head, a)) }
+	if (xs.is_nil) { (a, b) } else { split_names(xs.tail, b, cons(xs.head, a)) }
 
 raw rec sort_paths := {xs} =>
 	if (xs.is_nil || xs.tail.is_nil) { xs }

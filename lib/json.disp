@@ -40,7 +40,7 @@ raw let rec starts_with := {pref, cs} =>
 
 raw let rec divmod10 := {n, q} =>
 	if (nat_le(10, n)) { divmod10(Nat.sub(n, 10), succ(q)) }
-	else { pair(q, n) }
+	else { (q, n) }
 
 raw let rec nat_to_digits := {n, acc} =>
 	if (is_zero(n)) { if (acc.is_nil) { "0" } else { acc } }
@@ -78,27 +78,27 @@ raw rec Json.print :: {j : Tree} -> List(Nat) :=>
 	}
 
 raw let rec parse_nat := {cs, acc} =>
-	if (cs.is_nil) { pair(acc, []) }
+	if (cs.is_nil) { (acc, []) }
 	else if (Char.is_digit(cs.head)) {
 		parse_nat(cs.tail, Nat.add(Nat.mul(acc, 10), Nat.sub(cs.head, '0')))
-	} else { pair(acc, cs) }
+	} else { (acc, cs) }
 
 raw let rec parse_str := {cs, acc} =>
 	if (cs.is_nil) { err_v("unterminated string") }
-	else if (cs.head == '"') { ok_v(pair(reverse(acc), cs.tail)) }
+	else if (cs.head == '"') { ok_v((reverse(acc), cs.tail)) }
 	else { parse_str(cs.tail, cons(cs.head, acc)) }
 
 raw let rec parse_arr := {pv, cs, acc} => {
 	let s := skip_ws(cs)
 	if (s.is_nil) { err_v("unterminated array") }
-	else if (s.head == ']') { ok_v(pair(Json.Arr(reverse(acc)), s.tail)) }
+	else if (s.head == ']') { ok_v((Json.Arr(reverse(acc)), s.tail)) }
 	else if let Ok(item_rest) = pv(s) {
 		let (item, raw_rest) := item_rest
 		let rest := skip_ws(raw_rest)
 		let acc1 := cons(item, acc)
 		if (rest.is_nil) { err_v("unterminated array") }
 		else if (rest.head == ',') { parse_arr(pv, rest.tail, acc1) }
-		else if (rest.head == ']') { ok_v(pair(Json.Arr(reverse(acc1)), rest.tail)) }
+		else if (rest.head == ']') { ok_v((Json.Arr(reverse(acc1)), rest.tail)) }
 		else { err_v("expected , or ]") }
 	} else { err_v("bad array item") }
 }
@@ -106,7 +106,7 @@ raw let rec parse_arr := {pv, cs, acc} => {
 raw let rec parse_obj := {pv, cs, acc} => {
 	let s := skip_ws(cs)
 	if (s.is_nil) { err_v("unterminated object") }
-	else if (s.head == '}') { ok_v(pair(Json.Obj(reverse(acc)), s.tail)) }
+	else if (s.head == '}') { ok_v((Json.Obj(reverse(acc)), s.tail)) }
 	else if (s.head != '"') { err_v("expected string key") }
 	else if let Ok(key_rest) = parse_str(s.tail, []) {
 		let (k, raw_after_k) := key_rest
@@ -115,10 +115,10 @@ raw let rec parse_obj := {pv, cs, acc} => {
 		else if let Ok(val_rest) = pv(after_k.tail) {
 			let (v, raw_rest) := val_rest
 			let rest := skip_ws(raw_rest)
-			let acc1 := cons(pair(k, v), acc)
+			let acc1 := cons((k, v), acc)
 			if (rest.is_nil) { err_v("unterminated object") }
 			else if (rest.head == ',') { parse_obj(pv, rest.tail, acc1) }
-			else if (rest.head == '}') { ok_v(pair(Json.Obj(reverse(acc1)), rest.tail)) }
+			else if (rest.head == '}') { ok_v((Json.Obj(reverse(acc1)), rest.tail)) }
 			else { err_v("expected , or }") }
 		} else { err_v("bad object value") }
 	} else { err_v("bad object key") }
@@ -128,18 +128,18 @@ raw let rec parse_val := {raw_cs} => {
 	let cs := skip_ws(raw_cs)
 	if (cs.is_nil) { err_v("unexpected eof") }
 	else if (cs.head == 'n') {
-		if let Some(rest) = starts_with("null", cs) { ok_v(pair(Json.Null, rest)) }
+		if let Some(rest) = starts_with("null", cs) { ok_v((Json.Null, rest)) }
 		else { err_v("bad null") }
 	} else if (cs.head == 't') {
-		if let Some(rest) = starts_with("true", cs) { ok_v(pair(Json.Bool(true), rest)) }
+		if let Some(rest) = starts_with("true", cs) { ok_v((Json.Bool(true), rest)) }
 		else { err_v("bad true") }
 	} else if (cs.head == 'f') {
-		if let Some(rest) = starts_with("false", cs) { ok_v(pair(Json.Bool(false), rest)) }
+		if let Some(rest) = starts_with("false", cs) { ok_v((Json.Bool(false), rest)) }
 		else { err_v("bad false") }
 	} else if (cs.head == '"') {
 		if let Ok(str_rest) = parse_str(cs.tail, []) {
 			let (s, rest) := str_rest
-			ok_v(pair(Json.Str(s), rest))
+			ok_v((Json.Str(s), rest))
 		} else { err_v("unterminated string") }
 	} else if (cs.head == '[') {
 		parse_arr(parse_val, cs.tail, [])
@@ -147,7 +147,7 @@ raw let rec parse_val := {raw_cs} => {
 		parse_obj(parse_val, cs.tail, [])
 	} else if (Char.is_digit(cs.head)) {
 		let (n, rest) := parse_nat(cs, 0)
-		ok_v(pair(Json.Num(n), rest))
+		ok_v((Json.Num(n), rest))
 	} else { err_v("unexpected token") }
 }
 

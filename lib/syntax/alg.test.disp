@@ -117,8 +117,8 @@ let ex_hl := highlight(elixir_syn, "if y == 0 do 1 else 2 end")
 test ex_hl.fst = "Ok"
 test map(ex_hl.snd, pair_fst) = ["kw", "var", "op", "num", "kw", "num", "kw", "num", "kw"]
 // Verify exact character spans for `"if"` (0..2), `"=="` (5..7), `"do"` (10..12), `"end"` (22..25)
-test head(ex_hl.snd) = pair("kw", pair(0, 2))
-test head(tail(tail(ex_hl.snd))) = pair("op", pair(5, 7))
+test head(ex_hl.snd) = ("kw", 0, 2)
+test head(tail(tail(ex_hl.snd))) = ("op", 5, 7)
 
 // Clojure: `"(fn [x] (+ x 1))"` -> punct / kw / punct / var / punct / punct / op / var / num / punct / punct
 let clj_hl := highlight(clojure_syn, "(fn [x] (+ x 1))")
@@ -127,7 +127,7 @@ test map(clj_hl.snd, pair_fst) = ["punct", "kw", "punct", "var", "punct", "punct
 
 // Postfix: `"x 1 +"` -> var / num / op
 let pf_hl := highlight(postfix_syn, "x 1 +")
-test pf_hl = syn_ok([pair("var", pair(0, 1)), pair("num", pair(2, 3)), pair("op", pair(4, 5))])
+test pf_hl = syn_ok([("var", 0, 1), ("num", 2, 3), ("op", 4, 5)])
 
 // ---- 7. Resumable Streaming Pull Parser (`stream_start` / `stream_feed` / `stream_eof`)
 // Haskell fed in 3 chunks:

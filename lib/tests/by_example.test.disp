@@ -98,14 +98,14 @@ test is_even(3) = false
 
 // Non-structural recursion (like halving) takes an explicit `fuel : Nat` via `PartialFn`:
 rec log2_go : PartialFn(Nat, Nat) := {fuel, n} =>
-	if (is_zero(fuel)) { pair(false, unit) }
-	else if (is_zero(n) || is_zero(nat_pred(n))) { pair(true, 0) }
+	if (is_zero(fuel)) { (false, unit) }
+	else if (is_zero(n) || is_zero(nat_pred(n))) { (true, 0) }
 	else {
 		let r := log2_go(nat_pred(fuel), Nat.halve(n))
-		if (r.fst) { pair(true, succ(r.snd)) } else { r }
+		if (r.fst) { (true, succ(r.snd)) } else { r }
 	}
-test log2_go(8, 8) = pair(true, 3)
-test log2_go(2, 8) = pair(false, unit)
+test log2_go(8, 8) = (true, 3)
+test log2_go(2, 8) = (false, unit)
 
 //@ types-poly
 // Explicit type parameter: caller passes the type, and the kernel seals `x`
@@ -114,8 +114,8 @@ id_val : {A : Type} -> A -> A := {_A, x} => x
 test id_val(Nat, 7) = 7
 
 // Erased implicit parameters (`[A, B] -> ...`): caller passes only values.
-swap_pair : [A, B] -> Pair(A, B) -> Pair(B, A) := {p} => pair(p.snd, p.fst)
-test swap_pair(pair(1, true)) = pair(true, 1)
+swap_pair : [A, B] -> Pair(A, B) -> Pair(B, A) := {p} => (p.snd, p.fst)
+test swap_pair((1, true)) = (true, 1)
 
 //@ proofs
 // `Eq(a, b)` is inhabited by `qed` (an alias for the leaf `t`) when both sides reduce equal.
@@ -173,4 +173,4 @@ test Claim.cegis(
 	pool,
 	[],
 	30
-) = pair(Some({x} => x), [false, true])
+) = (Some({x} => x), [false, true])

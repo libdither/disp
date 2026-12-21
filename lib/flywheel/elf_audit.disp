@@ -24,9 +24,9 @@ raw let byte := {n} => U64.of_nat(n).fst.fst.fst
 
 raw let word := {xs} => {
 	let (a, b, c, d, e, f, g, h, rest) := xs
-	let lo := pair(pair(byte(a), byte(b)), pair(byte(c), byte(d)))
-	let hi := pair(pair(byte(e), byte(f)), pair(byte(g), byte(h)))
-	pair(pair(lo, hi), rest)
+	let lo := ((byte(a), byte(b)), byte(c), byte(d))
+	let hi := ((byte(e), byte(f)), byte(g), byte(h))
+	((lo, hi), rest)
 }
 
 raw let rec unpack := {xs} =>
@@ -64,7 +64,7 @@ raw image_table := {file, count} => {
 	if (r.fst != table) { Archive.fail("view table differs from the running image") }
 	else {
 		views <- rows(table, count)
-		IO.pure(pair(offset, views))
+		IO.pure((offset, views))
 	}
 }
 

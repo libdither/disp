@@ -33,11 +33,11 @@ raw let ce_json_kv := {k, v} =>
 /// Hash a list of `(name, tree)` definitions sharing one canonical Merkle memo table.
 /// Returns `pair(List(Pair(name, sha256_hex)), final_memo)`.
 raw let rec ce_hash_defs_go := {defs, memo, acc_rev} =>
-	if (defs.is_nil) { pair(raw_rev(acc_rev), memo) }
+	if (defs.is_nil) { (raw_rev(acc_rev), memo) }
 	else {
 		let (nm, tr) := defs.head
 		let (h, memo1) := merkle_hash_tree_memo(tr, memo)
-		ce_hash_defs_go(defs.tail, memo1, cons(pair(nm, h), acc_rev))
+		ce_hash_defs_go(defs.tail, memo1, cons((nm, h), acc_rev))
 	}
 
 raw core_export_hash_defs :: {defs : List(Tree)} -> List(Tree) :=>
@@ -62,8 +62,8 @@ raw core_export_filter_pinned :: {root_nm : Tree, defs : List(Tree), lock_txt : 
 /// `"name": { "sha256": "hash" }` entries in `power_kernels.lock.json`).
 raw let rec ce_check_lock_entries := {lock_txt, hashes, verified} =>
 	if (hashes.is_nil) {
-		if (is_zero(verified)) { pair("Err", "core_export: zero lockfile entries verified") }
-		else { pair("Ok", verified) }
+		if (is_zero(verified)) { ("Err", "core_export: zero lockfile entries verified") }
+		else { ("Ok", verified) }
 	} else {
 		let (nm, h) := hashes.head
 		let flat_key := raw_str_concat([CE_Q, nm, CE_Q, ": ", CE_Q])
@@ -71,11 +71,11 @@ raw let rec ce_check_lock_entries := {lock_txt, hashes, verified} =>
 		if (ce_contains(flat_key, lock_txt)) {
 			let pat := ce_json_kv(nm, h)
 			if (ce_contains(pat, lock_txt)) { ce_check_lock_entries(lock_txt, hashes.tail, succ(verified)) }
-			else { pair("Err", raw_str_concat(["lockfile mismatch for '", nm, "': live=", h])) }
+			else { ("Err", raw_str_concat(["lockfile mismatch for '", nm, "': live=", h])) }
 		} else if (ce_contains(obj_key, lock_txt)) {
 			let pat := ce_json_kv("sha256", h)
 			if (ce_contains(pat, lock_txt)) { ce_check_lock_entries(lock_txt, hashes.tail, succ(verified)) }
-			else { pair("Err", raw_str_concat(["lockfile stack mismatch for '", nm, "': live=", h])) }
+			else { ("Err", raw_str_concat(["lockfile stack mismatch for '", nm, "': live=", h])) }
 		} else {
 			ce_check_lock_entries(lock_txt, hashes.tail, verified)
 		}
@@ -84,17 +84,17 @@ raw let rec ce_check_lock_entries := {lock_txt, hashes, verified} =>
 raw core_export_check_hashes :: {root_name : Tree, hashes : List(Tree), lock_txt : Tree, lean_txt : Tree, rocq_txt : Tree} -> Tree :=> {
 	let root_hit := raw_assoc_lookup(hashes, root_name)
 	if (not(is_stem(root_hit))) {
-		pair("Err", raw_str_concat(["core_export: root not found: ", root_name]))
+		("Err", raw_str_concat(["core_export: root not found: ", root_name]))
 	} else {
 		let root_h := root_hit.fst
 		let want_root_json := ce_json_kv("rootSha256", root_h)
 		let want_hdr := raw_str_concat(["SHA-256: ", root_h])
 		if (not(ce_contains(want_root_json, lock_txt))) {
-			pair("Err", raw_str_concat(["core_export: lockfile rootSha256 mismatch (live=", root_h, ")"]))
+			("Err", raw_str_concat(["core_export: lockfile rootSha256 mismatch (live=", root_h, ")"]))
 		} else if (not(ce_contains(want_hdr, lean_txt))) {
-			pair("Err", raw_str_concat(["core_export: Lean tree file stale (live=", root_h, ")"]))
+			("Err", raw_str_concat(["core_export: Lean tree file stale (live=", root_h, ")"]))
 		} else if (not(ce_contains(want_hdr, rocq_txt))) {
-			pair("Err", raw_str_concat(["core_export: Rocq tree file stale (live=", root_h, ")"]))
+			("Err", raw_str_concat(["core_export: Rocq tree file stale (live=", root_h, ")"]))
 		} else {
 			ce_check_lock_entries(lock_txt, hashes, 0)
 		}

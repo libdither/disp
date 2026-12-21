@@ -52,48 +52,48 @@ test Kan.transport(Kan.bool_psh, Kan.bool_psh, Kan.refl_bool, true) = true
 test Kan.transport_inv(Kan.bool_psh, Kan.bool_psh, Kan.ua_not, false) = true
 
 // Representation transport across `Pair(Nat, Bool) ~= Pair(Bool, Nat)` via `Kan.ua_swap` + `Kan.transport_fn`
-inc_fst := {p} => pair(succ(p.fst), p.snd)
+inc_fst := {p} => (succ(p.fst), p.snd)
 inc_swapped := Kan.transport_fn(
 	Cube.discrete(Pair(Nat, Bool)),
 	Cube.discrete(Pair(Bool, Nat)),
 	Kan.ua_swap(Nat, Bool),
 	inc_fst
 )
-test inc_swapped(pair(true, 41)) = pair(true, 42)
+test inc_swapped((true, 41)) = (true, 42)
 
 // ---- 7c. Arbitrary-Dimension Higher Inductive Circle `S1 : Kan.Type` (`cubical_s1.disp`) ----
 // Fundamental paths (`S1.loop_ne_refl` proves `loop != refl` directly in `lib/presheaf/cubical_s1.disp`)
-test S1.refl.fst = pair(0, 0)
-test S1.loop.fst = pair(1, 0)
-test S1.loop_inv.fst = pair(0, 1)
+test S1.refl.fst = (0, 0)
+test S1.loop.fst = (1, 0)
+test S1.loop_inv.fst = (0, 1)
 
 // Generic `Kan.trans` on `S1.kan_ops` computes `pi_1(S1) = Z`: `loop . loop = +2`, `loop . loop_inv = 0`!
-test S1.loop2.fst = pair(2, 0)
-test S1.z_norm(S1.loop_cancel.fst) = pair(0, 0)
+test S1.loop2.fst = (2, 0)
+test S1.z_norm(S1.loop_cancel.fst) = (0, 0)
 
 // 2-Cube faces + diagonal composition
 sq_11 := S1.mk_sq(S1.z_one, S1.z_one, S1.z_one)
-test (S1.psh).snd(1, 2, Cube.bot, sq_11) = pair(1, 0)
-test (S1.psh).snd(1, 2, Cube.left, sq_11) = pair(1, 0)
-test (S1.psh).snd(1, 2, Cube.right, sq_11) = pair(1, 0)
-test S1.z_norm((S1.psh).snd(1, 2, Cube.top, sq_11)) = pair(1, 0)
-test (S1.psh).snd(1, 2, Cube.diag, sq_11) = pair(2, 0)
+test (S1.psh).snd(1, 2, Cube.bot, sq_11) = (1, 0)
+test (S1.psh).snd(1, 2, Cube.left, sq_11) = (1, 0)
+test (S1.psh).snd(1, 2, Cube.right, sq_11) = (1, 0)
+test S1.z_norm((S1.psh).snd(1, 2, Cube.top, sq_11)) = (1, 0)
+test (S1.psh).snd(1, 2, Cube.diag, sq_11) = (2, 0)
 
 // De Morgan reversal and connection `Cube.conn_and` pulled back on `S1.loop`
-test (S1.psh).snd(1, 1, Cube.rev_hom, S1.loop.fst) = pair(0, 1)
+test (S1.psh).snd(1, 1, Cube.rev_hom, S1.loop.fst) = (0, 1)
 conn_sq := (S1.psh).snd(2, 1, Cube.conn_and, S1.loop.fst)
-test (S1.psh).snd(1, 2, Cube.bot, conn_sq) = pair(0, 0)
-test (S1.psh).snd(1, 2, Cube.left, conn_sq) = pair(0, 0)
-test (S1.psh).snd(1, 2, Cube.right, conn_sq) = pair(1, 0)
-test (S1.psh).snd(1, 2, Cube.top, conn_sq) = pair(1, 0)
-test (S1.psh).snd(1, 2, Cube.diag, conn_sq) = pair(1, 0)
+test (S1.psh).snd(1, 2, Cube.bot, conn_sq) = (0, 0)
+test (S1.psh).snd(1, 2, Cube.left, conn_sq) = (0, 0)
+test (S1.psh).snd(1, 2, Cube.right, conn_sq) = (1, 0)
+test (S1.psh).snd(1, 2, Cube.top, conn_sq) = (1, 0)
+test (S1.psh).snd(1, 2, Cube.diag, conn_sq) = (1, 0)
 
 // Genuine 3-Cube in `S1`: unit winding on all 3 axes (`diag3` computes `1 + 1 + 1 = 3`!)
 cube3 := S1.mk_higher({c} =>
-	pair(
+	(
 		nat_add(if (c(0)) { 1 } else { 0 },
 			nat_add(if (c(1)) { 1 } else { 0 }, if (c(2)) { 1 } else { 0 })),
 		0
 	)
 )
-test (S1.psh).snd(1, 3, Cube.diag3, cube3) = pair(3, 0)
+test (S1.psh).snd(1, 3, Cube.diag3, cube3) = (3, 0)

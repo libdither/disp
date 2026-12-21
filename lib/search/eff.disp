@@ -16,14 +16,14 @@ raw open use raw "../option.disp"
 /// protocol, and handling a general recursive program need not terminate.
 Eff : Type_0 -> Type_0 := {A} =>
 	Sigma({tag} => tag == "Pure" || tag == "Op",
-		{tag} => if (tag == "Pure") { A } else { Pair(Any, Pair(Any, Empty -> Any)) })
+		{tag} => if (tag == "Pure") { A } else { Record { op_tag : Any, arg : Any, k : Empty -> Any } })
 
 raw impl Eff {
 	/// Pure completed value.
-	pure : Implicit({A} => A -> Eff(A)) := {v} => pair("Pure", v)
+	pure : Implicit({A} => A -> Eff(A)) := {v} => ("Pure", v)
 	/// Perform effect `tag` with payload `arg` and continuation `k : Resp -> Eff(A)`.
 	op : Implicit({A} => Any -> Any -> (Any -> Eff(A)) -> Eff(A)) := {tag, arg, k} =>
-		pair("Op", pair(tag, pair(arg, k)))
+		("Op", tag, arg, k)
 
 	/// Monadic bind: sequence `m` with continuation `f`.
 	rec bind : Implicit({A} => Implicit({B} => Eff(A) -> (A -> Eff(B)) -> Eff(B))) := {m, f} =>
@@ -54,7 +54,7 @@ raw impl Eff {
 			let (tag, arg, k) := m.snd
 			let hit := fix({go, xs} =>
 				if (xs.is_nil) { None }
-				else if (xs.head.fst == pair(tag, arg)) { Some(xs.head.snd) }
+				else if (xs.head.fst == (tag, arg)) { Some(xs.head.snd) }
 				else { go(xs.tail) })(log)
 			if (hit.fst == "Some") { Eff.handle_replay(log, k(hit.snd)) } else { None }
 		}

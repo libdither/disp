@@ -55,7 +55,7 @@ raw let translate := {width, back} => block([
 raw lower_translation := {width, back, alphabet} =>
 	if (is_zero(width) || nat_lt(255, width) || is_nil(alphabet) ||
 		not(all(alphabet, {p} => nat_le(65, p.fst) && nat_le(p.fst, 90) && nat_le(65, p.snd) && nat_le(p.snd, 90)))) {
-		pair("stage.error", "invalid line width or letter map")
+		("stage.error", "invalid line width or letter map")
 	} else {
 		linux(stdin_arg, block([
 			read_all, mov(g13, si), lea(g12, cell(si, dx, 0, 0)),

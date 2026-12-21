@@ -11,7 +11,7 @@ raw open use raw "../option.disp"
 
 // ---- Shapes and constants (zero words by width: z1 is a bit)
 raw impl Bits {
-	twice :: {x : Tree} -> Tree :=> pair(x, x)
+	twice :: {x : Tree} -> Tree :=> (x, x)
 }
 raw u2_zero :: U2 := Bits.twice(false)
 raw u4_zero :: U4 := Bits.twice(u2_zero)
@@ -20,10 +20,10 @@ raw u16_zero :: U16 := Bits.twice(u8_zero)
 raw u32_zero :: U32 := Bits.twice(u16_zero)
 
 // ---- Bitwise (same-shape words; a bit is the width-1 case)
-raw let rec bits_not :: {a : Word} -> Word :=> triage(false, {_} => true, {lo, hi} => pair(bits_not(lo), bits_not(hi)), a)
-raw let rec bits_and :: {a : Word, b : Word} -> Word :=> triage(b, {_} => false, {lo, hi} => pair(bits_and(lo, b.fst), bits_and(hi, b.snd)), a)
-raw let rec bits_or :: {a : Word, b : Word} -> Word :=> triage(true, {_} => b, {lo, hi} => pair(bits_or(lo, b.fst), bits_or(hi, b.snd)), a)
-raw let rec bits_xor :: {a : Word, b : Word} -> Word :=> triage(not(b), {_} => b, {lo, hi} => pair(bits_xor(lo, b.fst), bits_xor(hi, b.snd)), a)
+raw let rec bits_not :: {a : Word} -> Word :=> triage(false, {_} => true, {lo, hi} => (bits_not(lo), bits_not(hi)), a)
+raw let rec bits_and :: {a : Word, b : Word} -> Word :=> triage(b, {_} => false, {lo, hi} => (bits_and(lo, b.fst), bits_and(hi, b.snd)), a)
+raw let rec bits_or :: {a : Word, b : Word} -> Word :=> triage(true, {_} => b, {lo, hi} => (bits_or(lo, b.fst), bits_or(hi, b.snd)), a)
+raw let rec bits_xor :: {a : Word, b : Word} -> Word :=> triage(not(b), {_} => b, {lo, hi} => (bits_xor(lo, b.fst), bits_xor(hi, b.snd)), a)
 
 raw let rec bits_lt :: {a : Word, b : Word} -> Bool :=>
 	if (is_fork(a)) { if (a.snd == b.snd) { bits_lt(a.fst, b.fst) } else { bits_lt(a.snd, b.snd) } }
@@ -33,48 +33,48 @@ raw let rec bits_lt :: {a : Word, b : Word} -> Bool :=>
 // Both return pair(result, carry_out).
 raw let rec bits_add_c :: {z : Word, a : Word, b : Word, c : Bool} -> Pair(Word, Bool) :=>
 	if (is_fork(a)) {
-		if (not(c) && b == z) { pair(a, false) }
-		else if (not(c) && a == z) { pair(b, false) }
+		if (not(c) && b == z) { (a, false) }
+		else if (not(c) && a == z) { (b, false) }
 		else {
 			let lo := bits_add_c(z.fst, a.fst, b.fst, c)
 			let hi := bits_add_c(z.fst, a.snd, b.snd, lo.snd)
-			pair(pair(lo.fst, hi.fst), hi.snd)
+			((lo.fst, hi.fst), hi.snd)
 		}
 	}
-	else if (a) { pair(not(bits_xor(b, c)), b || c) }
-	else { pair(bits_xor(b, c), b && c) }
+	else if (a) { (not(bits_xor(b, c)), b || c) }
+	else { (bits_xor(b, c), b && c) }
 raw let rec bits_sub_b :: {z : Word, a : Word, b : Word, c : Bool} -> Pair(Word, Bool) :=>
 	if (is_fork(a)) {
-		if (not(c) && b == z) { pair(a, false) }
+		if (not(c) && b == z) { (a, false) }
 		else {
 			let lo := bits_sub_b(z.fst, a.fst, b.fst, c)
 			let hi := bits_sub_b(z.fst, a.snd, b.snd, lo.snd)
-			pair(pair(lo.fst, hi.fst), hi.snd)
+			((lo.fst, hi.fst), hi.snd)
 		}
 	}
-	else if (a) { pair(not(bits_xor(b, c)), b && c) }
-	else { pair(bits_xor(b, c), b || c) }
+	else if (a) { (not(bits_xor(b, c)), b && c) }
+	else { (bits_xor(b, c), b || c) }
 
 // ---- Shifts by whole blocks: see w as 2^d blocks (the subtrees d levels down) and move every
 // block one place up (toward the high end) or down, `fill` entering at the vacated end.
 // Returns pair(shifted, the block pushed out).
 raw let rec bits_shift_up :: {d : Nat, fill : Word, w : Word} -> Pair(Word, Word) :=>
-	if (is_zero(d)) { pair(fill, w) }
+	if (is_zero(d)) { (fill, w) }
 	else {
 		let lo := bits_shift_up(nat_pred(d), fill, w.fst)
 		let hi := bits_shift_up(nat_pred(d), lo.snd, w.snd)
-		pair(pair(lo.fst, hi.fst), hi.snd)
+		((lo.fst, hi.fst), hi.snd)
 	}
 raw let rec bits_shift_down :: {d : Nat, fill : Word, w : Word} -> Pair(Word, Word) :=>
-	if (is_zero(d)) { pair(fill, w) }
+	if (is_zero(d)) { (fill, w) }
 	else {
 		let hi := bits_shift_down(nat_pred(d), fill, w.snd)
 		let lo := bits_shift_down(nat_pred(d), hi.snd, w.fst)
-		pair(pair(lo.fst, hi.fst), lo.snd)
+		((lo.fst, hi.fst), lo.snd)
 	}
 
 // bit j of a shift amount moves 2^j bits: blocks of width 2^j, 6 - j levels down
-raw let shift_blocks := [pair(6, false), pair(5, u2_zero), pair(4, u4_zero), pair(3, u8_zero), pair(2, u16_zero), pair(1, u32_zero)]
+raw let shift_blocks := [(6, false), (5, u2_zero), (4, u4_zero), (3, u8_zero), (2, u16_zero), (1, u32_zero)]
 // barrel shifter: one block shift per set bit of the amount
 raw let rec bits_barrel :: {shift : Nat -> Word -> Word -> Pair(Word, Word), bits : List(Bool), blocks : List(Pair(Nat, Word)), w : Word} -> Word :=>
 	if (bits.is_nil) { w }
@@ -96,27 +96,27 @@ raw let nat_sub8_opt := {n} =>
 raw let nat_sub16_opt := {n} =>
 	triage(t, {n8} => nat_sub8_opt(n8), {_, _} => t, nat_sub8_opt(n))
 raw let rec nat_halve_small :: {n : Nat} -> Pair(Bool, Nat) :=>
-	if (is_zero(n)) { pair(false, zero) }
-	else if (is_zero(nat_pred(n))) { pair(true, zero) }
+	if (is_zero(n)) { (false, zero) }
+	else if (is_zero(nat_pred(n))) { (true, zero) }
 	else {
 		let r := nat_halve_small(nat_pred(nat_pred(n)))
-		pair(r.fst, succ(r.snd))
+		(r.fst, succ(r.snd))
 	}
 raw let rec nat_halve :: {n : Nat} -> Pair(Bool, Nat) :=>
-	if (is_zero(n)) { pair(false, zero) }
+	if (is_zero(n)) { (false, zero) }
 	else if let Stem(rest) = nat_sub16_opt(n) {
 		let r := nat_halve(rest)
-		pair(r.fst, nat_add8(r.snd))
+		(r.fst, nat_add8(r.snd))
 	}
 	else { nat_halve_small(n) }
 // fill a word of z's shape from n's bits, low first; returns pair(word, n >> width)
 raw impl Bits {
 	rec of_nat :: {z : Word, n : Nat} -> Pair(Word, Nat) :=>
-		if (is_zero(n)) { pair(z, zero) }
+		if (is_zero(n)) { (z, zero) }
 		else if (is_fork(z)) {
 			let lo := Bits.of_nat(z.fst, n)
 			let hi := Bits.of_nat(z.fst, lo.snd)
-			pair(pair(lo.fst, hi.fst), hi.snd)
+			((lo.fst, hi.fst), hi.snd)
 		}
 		else { nat_halve(n) }
 }
@@ -130,7 +130,7 @@ raw let rec bits_to_nat :: {z : Word, w : Word, acc : Nat} -> Nat :=>
 raw impl U64 {
 	zero :: U64 := Bits.twice(u32_zero)
 	max :: U64 := Bits.twice(Bits.twice(Bits.twice(Bits.twice(Bits.twice(Bits.twice(true))))))
-	one :: U64 := pair(pair(pair(pair(pair(pair(true, false), u2_zero), u4_zero), u8_zero), u16_zero), u32_zero)
+	one :: U64 := ((((((true, false), u2_zero), u4_zero), u8_zero), u16_zero), u32_zero)
 
 	bit_not :: U64 -> U64 := bits_not
 	bit_and :: U64 -> U64 -> U64 := bits_and
@@ -169,26 +169,26 @@ raw impl U64 {
 // a zero block of b only shifts a past it, and once a has shifted out nothing more is added.
 raw let rec bits_mul_go :: {d : Nat, z : Word, b : Word, st : Pair(U64, U64)} -> Pair(U64, U64) :=>
 	if (st.snd == U64.zero) { st }
-	else if (b == z) { pair(st.fst, bits_shift_up(d, z, st.snd).fst) }
+	else if (b == z) { (st.fst, bits_shift_up(d, z, st.snd).fst) }
 	else if (is_fork(b)) { bits_mul_go(succ(d), z.fst, b.snd, bits_mul_go(succ(d), z.fst, b.fst, st)) }
-	else { pair(U64.add(st.fst, st.snd), bits_shift_up(d, false, st.snd).fst) }
+	else { (U64.add(st.fst, st.snd), bits_shift_up(d, false, st.snd).fst) }
 
 // ---- Divide: long division over a's bits high to low with remainder r < b. Returns the
 // quotient bits in a's shape and the final remainder; a zero block with r = 0 is all-zero quotient.
 raw let rec bits_div_go :: {b : U64, z : Word, a : Word, r : U64} -> Pair(Word, U64) :=>
-	if (a == z && r == U64.zero) { pair(z, r) }
+	if (a == z && r == U64.zero) { (z, r) }
 	else if (is_fork(a)) {
 		let hi := bits_div_go(b, z.fst, a.snd, r)
 		let lo := bits_div_go(b, z.fst, a.fst, hi.snd)
-		pair(pair(lo.fst, hi.fst), lo.snd)
+		((lo.fst, hi.fst), lo.snd)
 	}
 	else {
 		let s := bits_shift_up(6, a, r)
-		if (s.snd || U64.le_u(b, s.fst)) { pair(true, U64.sub(s.fst, b)) } else { pair(false, s.fst) }
+		if (s.snd || U64.le_u(b, s.fst)) { (true, U64.sub(s.fst, b)) } else { (false, s.fst) }
 	}
 
 raw impl U64 {
-	mul :: {a : U64, b : U64} -> U64 :=> bits_mul_go(zero, U64.zero, b, pair(U64.zero, a)).fst
+	mul :: {a : U64, b : U64} -> U64 :=> bits_mul_go(zero, U64.zero, b, (U64.zero, a)).fst
 	/// pair(a / b, a % b); b must be nonzero (b = 0 gives pair(U64.max, a))
 	divmod_u :: {a : U64, b : U64} -> Pair(U64, U64) :=> bits_div_go(b, U64.zero, a, U64.zero)
 	div_u :: {a : U64, b : U64} -> U64 :=> U64.divmod_u(a, b).fst

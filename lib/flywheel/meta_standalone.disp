@@ -62,25 +62,25 @@ raw export Record.new("StandaloneCli", {
 })
 
 raw let cli_empty := StandaloneCli.new(
-	false, pair("None", t), pair("None", t), pair("None", t),
-	false, [], pair("None", t), pair("None", t), pair("None", t),
-	pair("None", t), pair("None", t), pair("None", t), pair("None", t),
+	false, ("None", t), ("None", t), ("None", t),
+	false, [], ("None", t), ("None", t), ("None", t),
+	("None", t), ("None", t), ("None", t), ("None", t),
 	false, [], [], [], [], [],
-	pair("None", t), false, false
+	("None", t), false, false
 )
 
 raw let rec cli_strip_prefix := {pref, s} =>
-	if (pref.is_nil) { pair("Some", s) }
-	else if (s.is_nil) { pair("None", t) }
+	if (pref.is_nil) { ("Some", s) }
+	else if (s.is_nil) { ("None", t) }
 	else if (pref.head == s.head) { cli_strip_prefix(pref.tail, s.tail) }
-	else { pair("None", t) }
+	else { ("None", t) }
 
 raw let rec cli_parse_nat_go := {acc, seen, s} =>
-	if (s.is_nil) { if (seen) { pair("Some", acc) } else { pair("None", t) } }
+	if (s.is_nil) { if (seen) { ("Some", acc) } else { ("None", t) } }
 	else if (nat_le(48, s.head) && nat_le(s.head, 57)) {
 		let d := raw_nat_sub(s.head, 48)
 		cli_parse_nat_go(raw_nat_add(raw_nat_mul(acc, 10), d), true, s.tail)
-	} else { pair("None", t) }
+	} else { ("None", t) }
 
 raw let cli_parse_nat := {s} => cli_parse_nat_go(0, false, s)
 
@@ -88,11 +88,11 @@ raw let cli_opt_or := {opt, def} => if (opt.fst == "Some") { opt.snd } else { de
 
 /// Apply one `(flag_key, raw_val)` CLI option to `StandaloneCli`.
 raw let cli_apply_kv := {st, key, val} =>
-	if (key == "state-dir") { StandaloneCli.with_state_dir(st, pair("Some", val)) }
+	if (key == "state-dir") { StandaloneCli.with_state_dir(st, ("Some", val)) }
 	else if (key == "rounds" || key == "outer-rounds") {
 		let pn := cli_parse_nat(val)
 		if (pn.fst == "Some") { StandaloneCli.with_rounds(st, pn) } else { st }
-	} else if (key == "llm") { StandaloneCli.with_llm_cmd(st, pair("Some", val)) }
+	} else if (key == "llm") { StandaloneCli.with_llm_cmd(st, ("Some", val)) }
 	else if (key == "llm-arg") {
 		StandaloneCli.with_llm_args_rev(
 			StandaloneCli.with_llm_args_set(st, true),
@@ -122,12 +122,12 @@ raw let cli_apply_kv := {st, key, val} =>
 		let pn := cli_parse_nat(val)
 		if (pn.fst == "Some") { StandaloneCli.with_probe_nats_rev(st, cons(pn.snd, StandaloneCli.probe_nats_rev(st))) } else { st }
 	} else if (key == "self-rebuild") {
-		StandaloneCli.with_self_rebuild(st, pair("Some", val))
+		StandaloneCli.with_self_rebuild(st, ("Some", val))
 	} else { st }
 
 raw let rec cli_split_eq_go := {s, acc_rev} =>
-	if (s.is_nil) { pair("None", t) }
-	else if (s.head == 61) { pair("Some", pair(raw_rev(acc_rev), s.tail)) }
+	if (s.is_nil) { ("None", t) }
+	else if (s.head == 61) { ("Some", raw_rev(acc_rev), s.tail) }
 	else { cli_split_eq_go(s.tail, cons(s.head, acc_rev)) }
 
 raw let rec cli_parse_args_go := {st, argv} =>
@@ -138,17 +138,17 @@ raw let rec cli_parse_args_go := {st, argv} =>
 		if (a == "--help" || a == "-h") {
 			cli_parse_args_go(StandaloneCli.with_show_help(st, true), rest)
 		} else if (a == "--strict-cert") {
-			cli_parse_args_go(StandaloneCli.with_require_cert(st, pair("Some", true)), rest)
+			cli_parse_args_go(StandaloneCli.with_require_cert(st, ("Some", true)), rest)
 		} else if (a == "--no-strict-cert") {
-			cli_parse_args_go(StandaloneCli.with_require_cert(st, pair("Some", false)), rest)
+			cli_parse_args_go(StandaloneCli.with_require_cert(st, ("Some", false)), rest)
 		} else if (a == "--install") {
-			cli_parse_args_go(StandaloneCli.with_install_live(st, pair("Some", true)), rest)
+			cli_parse_args_go(StandaloneCli.with_install_live(st, ("Some", true)), rest)
 		} else if (a == "--no-install") {
-			cli_parse_args_go(StandaloneCli.with_install_live(st, pair("Some", false)), rest)
+			cli_parse_args_go(StandaloneCli.with_install_live(st, ("Some", false)), rest)
 		} else if (a == "--zero-llm") {
-			cli_parse_args_go(StandaloneCli.with_zero_llm(st, pair("Some", true)), rest)
+			cli_parse_args_go(StandaloneCli.with_zero_llm(st, ("Some", true)), rest)
 		} else if (a == "--no-zero-llm") {
-			cli_parse_args_go(StandaloneCli.with_zero_llm(st, pair("Some", false)), rest)
+			cli_parse_args_go(StandaloneCli.with_zero_llm(st, ("Some", false)), rest)
 		} else if (a == "--minimal-spec") {
 			cli_parse_args_go(StandaloneCli.with_minimal_spec(st, true), rest)
 		} else if (a == "--self-play") {
@@ -180,7 +180,7 @@ raw cli_parse_args := {argv} => cli_parse_args_go(cli_empty, argv)
 
 raw let rec cli_split_last_colon_go := {s, idx, last_pos} =>
 	if (s.is_nil) { last_pos }
-	else if (s.head == 58) { cli_split_last_colon_go(s.tail, succ(idx), pair("Some", idx)) }
+	else if (s.head == 58) { cli_split_last_colon_go(s.tail, succ(idx), ("Some", idx)) }
 	else { cli_split_last_colon_go(s.tail, succ(idx), last_pos) }
 
 raw let rec cli_take_str := {n, s} =>
@@ -190,12 +190,12 @@ raw let rec cli_drop_str := {n, s} =>
 	if (is_zero(n) || s.is_nil) { s } else { cli_drop_str(nat_pred(n), s.tail) }
 
 raw cli_split_target_spec := {spec} => {
-	let pos := cli_split_last_colon_go(spec, 0, pair("None", t))
-	if (pos.fst != "Some" || is_zero(pos.snd)) { pair("None", t) }
+	let pos := cli_split_last_colon_go(spec, 0, ("None", t))
+	if (pos.fst != "Some" || is_zero(pos.snd)) { ("None", t) }
 	else {
 		let p := cli_take_str(pos.snd, spec)
 		let fn_nm := cli_drop_str(succ(pos.snd), spec)
-		if (fn_nm.is_nil) { pair("None", t) } else { pair("Some", pair(p, fn_nm)) }
+		if (fn_nm.is_nil) { ("None", t) } else { ("Some", p, fn_nm) }
 	}
 }
 
@@ -279,28 +279,28 @@ raw rec cli_load_targets_io := {probe_strs, probe_nats, specs, acc_rev} =>
 // ---- 1c. Closed-Loop Self-Rebuilding Stage-(N+1) ELF64 Emitter (`--self-rebuild=<out>`) ----
 
 raw let rec ms_selected_views := {tools, states, acc} =>
-	if (states.is_nil) { pair("Ok", acc) }
+	if (states.is_nil) { ("Ok", acc) }
 	else {
 		let st := states.head
 		let tgt := MetaTargetState.target(st)
 		let nm := MetaTarget.name(tgt)
 		let inc := MetaTargetState.inc_opt(st)
 		if (not(raw_mem(CLI_SELF_JIT_TARGETS, nm))) { ms_selected_views(tools, states.tail, acc) }
-		else if (is_stem(raw_assoc_lookup(acc, nm))) { pair("Err", raw_append("duplicate compiler target: ", nm)) }
-		else if (inc.fst != "Some") { pair("Err", raw_append("missing compiler winner: ", nm)) }
+		else if (is_stem(raw_assoc_lookup(acc, nm))) { ("Err", raw_append("duplicate compiler target: ", nm)) }
+		else if (inc.fst != "Some") { ("Err", raw_append("missing compiler winner: ", nm)) }
 		else {
 			let view := meta_checked_view(tools, tgt, inc.snd)
 			if (view.fst != "Ok") { view }
-			else { ms_selected_views(tools, states.tail, cons(pair(nm, view.snd), acc)) }
+			else { ms_selected_views(tools, states.tail, cons((nm, view.snd), acc)) }
 		}
 	}
 
 raw meta_self_rebuild_elf64_io := {out_p, tools, ev, force} => {
 	let selected := ms_selected_views(tools, MetaOuterEval.states(ev), [])
-	if (not(MetaOuterEval.all_cert(ev)) || MetaOuterEval.score(ev).fst != "Some") { IO.pure(pair("Err", "incomplete evaluation")) }
+	if (not(MetaOuterEval.all_cert(ev)) || MetaOuterEval.score(ev).fst != "Some") { IO.pure(("Err", "incomplete evaluation")) }
 	else if (selected.fst != "Ok") { IO.pure(selected) }
-	else if (selected.snd.is_nil && not(force)) { IO.pure(pair("Err", "no selected compiler target")) }
-	else { cli_self_build_selected(out_p, pair([], []), selected.snd) }
+	else if (selected.snd.is_nil && not(force)) { IO.pure(("Err", "no selected compiler target")) }
+	else { cli_self_build_selected(out_p, ([], []), selected.snd) }
 }
 
 raw let cli_print_help := {mode_str} =>
@@ -327,7 +327,7 @@ raw let rec meta_apply_args_go := {f, args} =>
 
 raw let rec meta_run_post_probes_go := {probes} =>
 	if (probes.is_nil) {
-		IO.pure(pair(t, t))
+		IO.pure((t, t))
 	} else {
 		let (name, (fn_h, (args, expected))) := probes.head
 		let got := meta_apply_args_go(fn_h, args)
@@ -385,12 +385,12 @@ raw let rec ms_forecast := {argv, seen} =>
 		else {
 			let n := Cost.parse(hit.snd)
 			if (seen.fst || U64.lt_u(Cost.parse("1000000"), n)) { ms_fail("invalid expected uses") }
-			else { ms_forecast(argv.tail, pair(true, n)) }
+			else { ms_forecast(argv.tail, (true, n)) }
 		}
 	}
 
 raw let ms_outer := {argv, handles, cfg, spec, train, heldout, rounds, self_play} => {
-	uses <- ms_forecast(argv, pair(false, Cost.parse("1000000")))
+	uses <- ms_forecast(argv, (false, Cost.parse("1000000")))
 	let inputs := if (self_play) { meta_self_play_generate(train, []) } else { train }
 	meta_outer_forecast(handles, cfg, spec, inputs, heldout, rounds, uses)
 }

@@ -52,23 +52,23 @@ raw test member(py_t3.snd, "RawBlock")   = true
 
 // ---- 3. Static validator catches left-recursive & dangling-ref grammars!
 raw let bad_left_rec := [
-	pair("expr", Syn.Alt(Syn.Seq(Syn.Ref("expr"), Syn.Lit("+")), Syn.Tok("num")))
+	("expr", Syn.Alt(Syn.Seq(Syn.Ref("expr"), Syn.Lit("+")), Syn.Tok("num")))
 ]
 raw test has_left_recursion(bad_left_rec) = true
 raw test validate_grammar(bad_left_rec).fst = "Invalid"
 
 raw let bad_mutual_rec := [
-	pair("a", Syn.Ref("b")),
-	pair("b", Syn.Ref("a"))
+	("a", Syn.Ref("b")),
+	("b", Syn.Ref("a"))
 ]
 raw test has_left_recursion(bad_mutual_rec) = true
 
-raw let bad_missing := [pair("expr", Syn.Ref("ghost_slot"))]
+raw let bad_missing := [("expr", Syn.Ref("ghost_slot"))]
 raw test missing_refs(bad_missing) = ["ghost_slot"]
 raw test validate_grammar(bad_missing).fst = "Invalid"
 
 // Delimited recursion (`(` expr `)`) IS guarded -> NOT left-recursive!
-raw let ok_delim_rec := [pair("expr", Syn.Alt(Syn.Tok("num"), between("(", ")", Syn.Ref("expr"))))]
+raw let ok_delim_rec := [("expr", Syn.Alt(Syn.Tok("num"), between("(", ")", Syn.Ref("expr"))))]
 raw test has_left_recursion(ok_delim_rec) = false
 raw test validate_grammar(ok_delim_rec).fst = "Valid"
 
@@ -105,7 +105,7 @@ raw test is_nil(r_py3.snd) = true
 
 // ---- 6. Extension `PartialIso` round-trip verification
 raw test check_iso_roundtrip(syn_list_lit_iso, [[1, 2], []]) = true
-raw test check_iso_roundtrip(pipe_expr_iso, [pair("x", "f")]) = true
-raw test check_iso_roundtrip(match_arm_iso, [pair("On", 1)]) = true
-raw test check_iso_roundtrip(match_expr_iso, [pair("k", [pair("Arm", pair("On", 1))])]) = true
-raw test check_iso_roundtrip(data_item_iso, [pair("Flag", ["On", "Off"])]) = true
+raw test check_iso_roundtrip(pipe_expr_iso, [("x", "f")]) = true
+raw test check_iso_roundtrip(match_arm_iso, [("On", 1)]) = true
+raw test check_iso_roundtrip(match_expr_iso, [("k", [("Arm", "On", 1)])]) = true
+raw test check_iso_roundtrip(data_item_iso, [("Flag", ["On", "Off"])]) = true

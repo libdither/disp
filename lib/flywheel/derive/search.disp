@@ -60,7 +60,7 @@ raw let evaluate := {base, binding, reference, deadline, policy, key} => {
 			let plan := if (saved.fst != "template") { saved } else {
 				let profiles := ProofPattern.profiles(base, guess.fst, proposal)
 				let kept := ProofPattern.select(profiles, saved.snd)
-				if (is_zero(Template.count(kept))) { pair("full", []) } else { pair("template", kept) }
+				if (is_zero(Template.count(kept))) { ("full", []) } else { ("template", kept) }
 			}
 			let entries := Derivation.entries(base, guess.fst, proposal)
 			ProofAttempt.try_plan(deadline, entries, plan, policy.snd.snd.fst == "auto")

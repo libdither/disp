@@ -20,15 +20,15 @@ raw open use raw "cir.disp"
 raw let rec cir_abstract_one := {name, body} => {
 	let (tag, pay) := body
 	if (tag == "CVar") {
-		if (pay == name) { pair(true, CIR_I) } else { pair(false, body) }
+		if (pay == name) { (true, CIR_I) } else { (false, body) }
 	} else if (tag == "CApp") {
 		let (bf, bx) := pay
 		let (hf, rf) := cir_abstract_one(name, bf)
 		let (hx, rx) := cir_abstract_one(name, bx)
 		if (not(hf) && not(hx)) {
-			pair(false, body)
+			(false, body)
 		} else if (not(hf) && rx.fst == "CI") {
-			pair(true, bf)
+			(true, bf)
 		} else {
 			let af := if (hf) { rf } else { cir_app(CIR_K, bf) }
 			let ax := if (hx) { rx } else { cir_app(CIR_K, bx) }
@@ -39,15 +39,15 @@ raw let rec cir_abstract_one := {name, body} => {
 			let af_is_k := aft == "CApp" && aff.fst == "CK"
 			let ax_is_k := axt == "CApp" && axf.fst == "CK"
 			if (af_is_k && axt == "CI") {
-				pair(true, afx)
+				(true, afx)
 			} else if (af_is_k && ax_is_k) {
-				pair(true, cir_app(CIR_K, cir_app(afx, axx)))
+				(true, cir_app(CIR_K, cir_app(afx, axx)))
 			} else {
-				pair(true, cir_app(cir_app(CIR_S, af), ax))
+				(true, cir_app(cir_app(CIR_S, af), ax))
 			}
 		}
 	} else {
-		pair(false, body)
+		(false, body)
 	}
 }
 
@@ -78,7 +78,7 @@ raw let rec curry_rev := {rev_xs, body} =>
 
 /// Strip trailing eta-reducible binders from `rev_xs`.
 raw let rec strip_eta_rev := {rev_xs, body} =>
-	if (rev_xs.is_nil) { pair([], body) }
+	if (rev_xs.is_nil) { ([], body) }
 	else {
 		let x := rev_xs.head
 		let (btag, bpay) := body
@@ -87,10 +87,10 @@ raw let rec strip_eta_rev := {rev_xs, body} =>
 			if (bx.fst == "CVar" && bx.snd == x && not(cir_contains_free(bf, x))) {
 				strip_eta_rev(rev_xs.tail, bf)
 			} else {
-				pair(rev_xs, body)
+				(rev_xs, body)
 			}
 		} else {
-			pair(rev_xs, body)
+			(rev_xs, body)
 		}
 	}
 
@@ -116,7 +116,7 @@ raw let PROJ_TRI := t(t, t)
 raw let PROJ_FST := t(PROJ_TRI, t(t))
 raw let PROJ_SND := t(PROJ_TRI, t(t, t(t(t, t), t)))
 // Unforgeable sentinel binder name (cannot collide with any Disp string identifier)
-raw let ENV_SYM := pair("__env", t)
+raw let ENV_SYM := ("__env", t)
 
 /// Pack `used` (length >= 1) into a balanced binary tuple `FlatCir` while building
 /// `read_env : List(Pair(Name, FlatCir))` mapping each used var to its `fst`/`snd` chain.
@@ -124,7 +124,7 @@ raw let ENV_SYM := pair("__env", t)
 raw let rec pack_balanced := {used, n, access_expr, read_acc} =>
 	if (is_zero(nat_pred(n))) {
 		let nm := used.head
-		pair(cir_var(nm), cons(pair(nm, access_expr), read_acc))
+		(cir_var(nm), cons((nm, access_expr), read_acc))
 	} else {
 		let mid := nat_halve_fo(n)
 		let left_xs := take_n(used, mid)
@@ -183,6 +183,6 @@ raw cir_core_to_tree :: {e : Tree} -> Tree :=> cir_to_tree(cir_eliminate(e))
 raw cir_core_to_tree_checked :: {e : Tree} -> Tree :=> {
 	let flat := cir_eliminate(e)
 	let fv := cir_first_free_var(flat)
-	if (is_stem(fv)) { pair("Err", raw_append("unresolved free variable ", fv.fst)) }
-	else { pair("Ok", cir_to_tree(flat)) }
+	if (is_stem(fv)) { ("Err", raw_append("unresolved free variable ", fv.fst)) }
+	else { ("Ok", cir_to_tree(flat)) }
 }

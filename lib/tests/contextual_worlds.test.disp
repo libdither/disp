@@ -43,13 +43,13 @@ test World.intersect(World.pure, World.metered)(Nat -> Nat) = false
 
 // ---- 2. Dependent propositional worlds (`World.in_data`, `World.in_level0`, `World.in_pure`) ----
 test accepts(World.in_data(Sigma(Bool, {b} => if (b) { Nat } else { Bool })),
-	pair(unit, {b} => if (b) { unit } else { unit })) = true
+	(unit, {b} => if (b) { unit } else { unit })) = true
 test accepts(World.in_data(Sigma(Bool, {b} => if (b) { Nat } else { Nat -> Nat })),
-	pair(unit, {b} => if (b) { unit } else { unit })) = false
+	(unit, {b} => if (b) { unit } else { unit })) = false
 test accepts(World.in_pure(Pi(Bool, {b} => if (b) { Nat } else { Bool })),
-	pair(unit, {b} => if (b) { unit } else { unit })) = true
+	(unit, {b} => if (b) { unit } else { unit })) = true
 test accepts(World.in_pure(Pi(Bool, {b} => if (b) { Nat } else { PartialFn(Nat, Nat) })),
-	pair(unit, {b} => if (b) { unit } else { unit })) = false
+	(unit, {b} => if (b) { unit } else { unit })) = false
 
 // ---- 3. One-shot open representation transport (`lib/transport.disp`) ----
 // Bool <-> Bit01 whole `BoolAlgF` record transported in one `Transport.coe_inv` call
@@ -59,10 +59,10 @@ Bit01 := Data({n} =>
 	else { false })
 bool_to_bit := {b} => if (b) { 1 } else { 0 }
 bit_to_bool := {n} => not(is_zero(n))
-bool_bit_equiv := pair(
+bool_bit_equiv := (
 	bool_to_bit,
-	pair(bit_to_bool, pair({b} => if (b) { qed } else { qed }, {n} => if (is_zero(n)) { qed } else { qed })))
-bit_alg := pair(1, pair({n} => if (is_zero(n)) { 1 } else { 0 }, {a, b} => if (is_zero(a)) { 0 } else { b }))
+	bit_to_bool, {b} => if (b) { qed } else { qed }, {n} => if (is_zero(n)) { qed } else { qed })
+bit_alg := (1, {n} => if (is_zero(n)) { 1 } else { 0 }, {a, b} => if (is_zero(a)) { 0 } else { b })
 bool_alg := Transport.coe_inv(BoolAlgF, BoolAlgF.tr, Bool, Bit01, bool_bit_equiv, bit_alg)
 bool_alg_ops := bool_alg.snd
 
@@ -74,7 +74,7 @@ test bool_alg_ops.snd(true, false) = false
 test bool_alg_ops.snd(false, true) = false
 
 // Bool <-> Bool (not-involution) whole `MonoidRecF` transported in one `Transport.coe` call (De Morgan dual!)
-and_monoid := pair(true, {a, b} => a && b)
+and_monoid := (true, {a, b} => a && b)
 or_monoid := Transport.coe(MonoidRecF, MonoidRecF.tr, Bool, Bool, bool_not_equiv, and_monoid)
 
 test or_monoid.fst = false

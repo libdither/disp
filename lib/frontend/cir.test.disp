@@ -33,11 +33,11 @@ let f8_host := {a, b, _c, _d, e, _f, _g, h} => t(b, t(e, t(a, h)))
 test cir_core_to_tree(f8_cir) = f8_host
 
 // Tree substitution & abstract module face readback
-let hyp_a := pair("__hyp", 1)
-let hyp_b := pair("__hyp", 2)
+let hyp_a := ("__hyp", 1)
+let hyp_b := ("__hyp", 2)
 let sample_tree := t(t(hyp_a), t(t, hyp_b))
-test tree_subst([pair(hyp_a, 3), pair(hyp_b, 5)], sample_tree) = t(t(3), t(t, 5))
+test tree_subst([(hyp_a, 3), (hyp_b, 5)], sample_tree) = t(t(3), t(t, 5))
 
-let face_fn := abstract_face(["a", "b"], [pair(hyp_a, "a"), pair(hyp_b, "b")], sample_tree)
+let face_fn := abstract_face(["a", "b"], [(hyp_a, "a"), (hyp_b, "b")], sample_tree)
 test face_fn(3, 5) = t(t(3), t(t, 5))
 test face_fn(t, t(t)) = t(t(t), t(t, t(t)))

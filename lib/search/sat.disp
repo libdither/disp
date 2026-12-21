@@ -5,8 +5,8 @@ raw open use raw "../list.disp"
 raw open use raw "../option.disp"
 
 // Literal representation: `pair(is_pos : Bool, var_id : Nat)`.
-raw sat_pos : Nat -> Tree := {v} => pair(true, v)
-raw sat_neg : Nat -> Tree := {v} => pair(false, v)
+raw sat_pos : Nat -> Tree := {v} => (true, v)
+raw sat_neg : Nat -> Tree := {v} => (false, v)
 
 /// Look up variable `v` in partial assignment `assign : List(Pair(Nat, Bool))`.
 raw rec sat_assign_get : List(Tree) -> Nat -> Tree := {assign, v} =>
@@ -26,7 +26,7 @@ raw sat_lit_val : List(Tree) -> Tree -> Tree := {assign, lit} => {
 raw rec sat_clause_scan : List(Tree) -> List(Tree) -> Nat -> Tree -> Tree := {assign, lits, unassigned_cnt, last_u} =>
 	if (lits.is_nil) {
 		if (is_zero(unassigned_cnt)) { "Conflict" }
-		else if (is_zero(nat_pred(unassigned_cnt))) { pair("Unit", last_u) }
+		else if (is_zero(nat_pred(unassigned_cnt))) { ("Unit", last_u) }
 		else { "Open" }
 	} else {
 		let lv := sat_lit_val(assign, lits.head)
@@ -59,7 +59,7 @@ raw rec sat_unit_prop : List(Tree) -> List(Tree) -> Nat -> Tree := {assign, clau
 		if (step == "Conflict") { None }
 		else if (step.fst == "Unit") {
 			let lit := step.snd
-			sat_unit_prop(cons(pair(lit.snd, lit.fst), assign), clauses, nat_pred(fuel))
+			sat_unit_prop(cons((lit.snd, lit.fst), assign), clauses, nat_pred(fuel))
 		} else { Some(assign) }
 	}
 
@@ -81,9 +81,9 @@ raw rec sat_solve_go : List(Tree) -> List(Tree) -> List(Tree) -> Nat -> Tree := 
 			let pick := sat_pick_var(a1, vars)
 			if (pick.fst == "Some") {
 				let v := pick.snd
-				let try_t := sat_solve_go(clauses, vars, cons(pair(v, true), a1), nat_pred(fuel))
+				let try_t := sat_solve_go(clauses, vars, cons((v, true), a1), nat_pred(fuel))
 				if (try_t.fst == "Some") { try_t }
-				else { sat_solve_go(clauses, vars, cons(pair(v, false), a1), nat_pred(fuel)) }
+				else { sat_solve_go(clauses, vars, cons((v, false), a1), nat_pred(fuel)) }
 			} else { Some(a1) }
 		} else { None }
 	}

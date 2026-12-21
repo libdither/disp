@@ -74,7 +74,7 @@ raw meta_check_spec_sound_one := {base_handles, spec, tgt} => {
 			eg_mod == fo_mod || verify_opt(fo_mod, eg_mod, meta_id_remap(fo_mod)) == true
 		}
 	if (not(eg_ok)) {
-		pair("Err", raw_str_concat(["e-graph rules failed Fo.verify_opt_mod on held-out target ", name]))
+		("Err", raw_str_concat(["e-graph rules failed Fo.verify_opt_mod on held-out target ", name]))
 	} else {
 		let peep_ok :=
 			if (x86_peeps.is_nil) { true }
@@ -94,9 +94,9 @@ raw meta_check_spec_sound_one := {base_handles, spec, tgt} => {
 				ok_base && ok_memo
 			}
 		if (not(peep_ok)) {
-			pair("Err", raw_str_concat(["x86 peephole pass failed x86_verify_lower_mod on held-out target ", name]))
+			("Err", raw_str_concat(["x86 peephole pass failed x86_verify_lower_mod on held-out target ", name]))
 		} else {
-			pair("Ok", t)
+			("Ok", t)
 		}
 	}
 }
@@ -104,7 +104,7 @@ raw meta_check_spec_sound_one := {base_handles, spec, tgt} => {
 /// Check that a candidate `spec`'s e-graph rules & x86 peephole passes certify cleanly on every target
 /// (both non-memo `verify_lower_mod` and, when `use_memo`, `verify_lower_mod_memo`).
 raw let rec meta_check_spec_sound_targets := {base_handles, spec, targets} =>
-	if (targets.is_nil) { pair("Ok", t) }
+	if (targets.is_nil) { ("Ok", t) }
 	else {
 		let r := meta_check_spec_sound_one(base_handles, spec, targets.head)
 		if (r.fst != "Ok") { r }
@@ -133,9 +133,9 @@ raw meta_check_spec_sound_one_io := {base_handles, spec, tgt} => {
 		}
 	_ <- IO.monotonic_ns
 	if (not(eg_ok)) {
-		IO.pure(pair("Err", raw_str_concat(["e-graph rules failed Fo.verify_opt_mod on held-out target ", name])))
+		IO.pure(("Err", raw_str_concat(["e-graph rules failed Fo.verify_opt_mod on held-out target ", name])))
 	} else if (x86_peeps.is_nil) {
-		IO.pure(pair("Ok", t))
+		IO.pure(("Ok", t))
 	} else {
 		let ((opt_tramp, opt_fns), tconsts) := opt_pseudos(fo_mod)
 		let cand_fns := meta_apply_x86_peeps_mod(x86_peeps, opt_fns)
@@ -143,9 +143,9 @@ raw meta_check_spec_sound_one_io := {base_handles, spec, tgt} => {
 		let ok_base := verify_lower_mod(fo_mod, opt_tramp, cand_fns, cand_bytes, tconsts) == true
 		_ <- IO.monotonic_ns
 		if (not(ok_base)) {
-			IO.pure(pair("Err", raw_str_concat(["x86 peephole pass failed x86_verify_lower_mod on held-out target ", name])))
+			IO.pure(("Err", raw_str_concat(["x86 peephole pass failed x86_verify_lower_mod on held-out target ", name])))
 		} else if (not(use_memo)) {
-			IO.pure(pair("Ok", t))
+			IO.pure(("Ok", t))
 		} else {
 			let ((m_tramp, m_fns), m_tc) := opt_pseudos_memo(fo_mod)
 			let m_cand_fns := meta_apply_x86_peeps_mod(x86_peeps, m_fns)
@@ -153,9 +153,9 @@ raw meta_check_spec_sound_one_io := {base_handles, spec, tgt} => {
 			let ok_memo := verify_lower_mod_memo(fo_mod, m_tramp, m_cand_fns, m_bytes, m_tc) == true
 			_ <- IO.monotonic_ns
 			if (not(ok_memo)) {
-				IO.pure(pair("Err", raw_str_concat(["x86 peephole pass failed x86_verify_lower_mod on held-out target ", name])))
+				IO.pure(("Err", raw_str_concat(["x86 peephole pass failed x86_verify_lower_mod on held-out target ", name])))
 			} else {
-				IO.pure(pair("Ok", t))
+				IO.pure(("Ok", t))
 			}
 		}
 	}
@@ -164,7 +164,7 @@ raw meta_check_spec_sound_one_io := {base_handles, spec, tgt} => {
 /// Monadic per-target soundness check yielding `IO.monotonic_ns` GC boundaries between sub-passes
 /// so standalone ELF64 Cheney epoch GC reclaims temporary TV/codegen ASTs across multi-target corpora.
 raw let rec meta_check_spec_sound_targets_io := {base_handles, spec, targets} =>
-	if (targets.is_nil) { IO.pure(pair("Ok", t)) }
+	if (targets.is_nil) { IO.pure(("Ok", t)) }
 	else {
 		r <- meta_check_spec_sound_one_io(base_handles, spec, targets.head)
 		if (r.fst != "Ok") { IO.pure(r) }
@@ -198,7 +198,7 @@ raw meta_check_spec_sound_io := {base_handles, spec, targets} => {
 }
 
 raw let rec meta_sum_results := {cyc_acc, bytes_acc, all_cert, results} =>
-	if (results.is_nil) { pair(cyc_acc, pair(bytes_acc, all_cert)) }
+	if (results.is_nil) { (cyc_acc, bytes_acc, all_cert) }
 	else {
 		let (_nm, _lbl, _bcyc, wcyc, wbytes, wcert, _wsc, _llm, _inst, _ce) := results.head
 		meta_sum_results(U64.add(cyc_acc, wcyc), raw_nat_add(bytes_acc, wbytes), all_cert && wcert, results.tail)
@@ -209,7 +209,7 @@ raw meta_outer_eval_spec := {base_handles, require_cert, spec, heldout_targets} 
 	let sim_k := MetaOptSpec.sim_top_k(spec)
 	sound_chk <-
 		if (require_cert) { meta_check_spec_sound_io(base_handles, spec, heldout_targets) }
-		else { IO.pure(pair("Ok", t)) }
+		else { IO.pure(("Ok", t)) }
 	if (sound_chk.fst != "Ok") {
 		IO.pure(MetaOuterEval.new(Score.inf, U64.max, 0, false, sound_chk.snd, []))
 	} else {
@@ -258,7 +258,7 @@ raw meta_outer_should_promote := {require_cert, min_improve_pct, inc_eval, cand_
 }
 
 raw meta_persist_spec := {state_dir, spec} =>
-	if (state_dir == "") { IO.pure(pair("Ok", pair(t, t))) }
+	if (state_dir == "") { IO.pure(("Ok", t, t)) }
 	else {
 		let ver := MetaOptSpec.version(spec)
 		let txt := meta_spec_to_disp(spec)
@@ -269,9 +269,9 @@ raw meta_persist_spec := {state_dir, spec} =>
 // ---- 3. Zero-LLM (Corpus, Memo, Linmem, Peephole, Active CPU Calibration) & `IO.exec` LLM Proposers ----
 
 raw let rec meta_first_unused_peep := {active_peeps, builtins} =>
-	if (builtins.is_nil) { pair("None", t) }
+	if (builtins.is_nil) { ("None", t) }
 	else if (raw_mem(active_peeps, builtins.head)) { meta_first_unused_peep(active_peeps, builtins.tail) }
-	else { pair("Some", builtins.head) }
+	else { ("Some", builtins.head) }
 
 /// Zero-LLM data-driven `MetaOptSpec'` proposals derived from `train_targets` and current `inc_spec`.
 raw meta_propose_zero_llm_specs := {inc_spec, train_targets} => {
@@ -286,14 +286,14 @@ raw meta_propose_zero_llm_specs := {inc_spec, train_targets} => {
 	let p1 :=
 		if (not(mined.is_nil) || sched != full_sched) {
 			let s_eg := MetaOptSpec.with_tactic_sched(MetaOptSpec.with_eg_rules(inc_spec, raw_append(eg_rules, mined)), full_sched)
-			cons(pair("zero_llm:corpus_eg_and_sched", s_eg), p0)
+			cons(("zero_llm:corpus_eg_and_sched", s_eg), p0)
 		} else { p0 }
 	// Proposal B: enable native CallMemo DP instrumentation (with full schedule if missing)
 	let p2 :=
 		if (not(use_memo)) {
 			let next_eg := if (mined.is_nil) { eg_rules } else { raw_append(eg_rules, mined) }
 			let s_memo := MetaOptSpec.with_use_memo(MetaOptSpec.with_tactic_sched(MetaOptSpec.with_eg_rules(inc_spec, next_eg), full_sched), true)
-			cons(pair("zero_llm:enable_memo_and_corpus", s_memo), p1)
+			cons(("zero_llm:enable_memo_and_corpus", s_memo), p1)
 		} else { p1 }
 	// Proposal C: try next unused flag-preserving declarative x86 peephole from built-in library
 	let unused_peep := meta_first_unused_peep(peeps, meta_builtin_x86_peeps)
@@ -301,7 +301,7 @@ raw meta_propose_zero_llm_specs := {inc_spec, train_targets} => {
 		if (unused_peep.fst == "Some") {
 			let up := unused_peep.snd
 			let s_peep := MetaOptSpec.with_x86_peeps(inc_spec, raw_append(peeps, [up]))
-			cons(pair(raw_str_concat(["zero_llm:x86_peep:", up.fst]), s_peep), p2)
+			cons((raw_str_concat(["zero_llm:x86_peep:", up.fst]), s_peep), p2)
 		} else { p2 }
 	raw_rev(p3)
 }
@@ -343,7 +343,7 @@ raw meta_propose_cpu_cal_spec := {base_handles, inc_spec, train_targets} =>
 						X86CpuModel.with_op_load(cpu, X86OpSpec.with_lat(X86CpuModel.op_load(cpu), next_load)),
 						X86OpSpec.with_lat(X86CpuModel.op_branch(cpu), next_br)
 					)
-					IO.pure([pair("zero_llm:calibrate_cpu_model", MetaOptSpec.with_cpu_model(inc_spec, cpu1))])
+					IO.pure([("zero_llm:calibrate_cpu_model", MetaOptSpec.with_cpu_model(inc_spec, cpu1))])
 				}
 			}
 		}
@@ -396,20 +396,20 @@ raw meta_build_outer_llm_prompt := {inc_spec, inc_eval, train_targets, history} 
 
 /// Ask an external LLM via `IO.exec` to propose a `MetaOptSpec` Disp patch, parsing zero-JSON via `parse_disp_source`.
 raw meta_propose_llm_spec := {llm_cmd, llm_args, inc_spec, inc_eval, train_targets, history} =>
-	if (llm_cmd == "") { IO.pure(pair("None", "")) }
+	if (llm_cmd == "") { IO.pure(("None", "")) }
 	else {
 		let prompt := meta_build_outer_llm_prompt(inc_spec, inc_eval, train_targets, history)
 		ex <- IO.exec(llm_cmd, llm_args, prompt)
 		if (ex.fst != "Ok") {
-			IO.pure(pair("Err", raw_str_concat(["llm exec error: ", ex.snd])))
+			IO.pure(("Err", raw_str_concat(["llm exec error: ", ex.snd])))
 		} else {
 			let (exit_code, stdout, stderr) := ex.snd
 			if (not(is_zero(exit_code))) {
-				IO.pure(pair("Err", raw_str_concat(["llm exit ", raw_nat_to_str(exit_code), ": ", stderr])))
+				IO.pure(("Err", raw_str_concat(["llm exit ", raw_nat_to_str(exit_code), ": ", stderr])))
 			} else {
 				let patched := meta_parse_llm_spec_patch(stdout, inc_spec)
-				if (patched.fst != "Ok") { IO.pure(pair("Err", patched.snd)) }
-				else { IO.pure(pair("Some", pair("llm:spec_patch", patched.snd))) }
+				if (patched.fst != "Ok") { IO.pure(("Err", patched.snd)) }
+				else { IO.pure(("Some", "llm:spec_patch", patched.snd)) }
 			}
 		}
 	}
@@ -432,7 +432,7 @@ raw let meta_eval_specs := {base_handles, require_cert, min_improve_pct, heldout
 	res <- Search.run(Cost.now, U64.max, problem, raw_len(cands))
 	let rejected := filter(SearchResult.attempts(res), {trial} => Trial.loss(trial) == U64.max)
 	let best := if (Search.won(res)) { Trial.evidence(Search.winner(res)) } else { init_best }
-	IO.pure(pair(best, map(rejected, Trial.evidence)))
+	IO.pure((best, map(rejected, Trial.evidence)))
 }
 
 raw let rec meta_install_heldout_winners := {tools, acc, states} =>
@@ -459,7 +459,7 @@ raw let rec meta_outer_loop_go := {
 		inst_cnt <-
 			if (install_live && (not(require_cert) || MetaOuterEval.all_cert(inc_eval))) { meta_install_heldout_winners(meta_spec_to_tools(base_handles, inc_spec), 0, inc_states) }
 			else { IO.pure(0) }
-		IO.pure(pair(inc_spec, pair(inc_eval, pair(promoted_cnt, pair(rollback_cnt, pair(llm_calls, pair(inst_cnt, raw_rev(reports_rev))))))))
+		IO.pure((inc_spec, inc_eval, promoted_cnt, rollback_cnt, llm_calls, inst_cnt, raw_rev(reports_rev)))
 	} else {
 		let state_dir := MetaOuterConfig.state_dir(ocfg)
 		let llm_cmd := MetaOuterConfig.llm_cmd(ocfg)
@@ -482,7 +482,7 @@ raw let rec meta_outer_loop_go := {
 		let llm_err_hist :=
 			if (llm_prop.fst == "Err") { [raw_str_concat(["round ", raw_nat_to_str(r_idx), ": ", llm_prop.snd])] }
 			else { [] }
-		let init_best := pair("__incumbent__", pair(inc_spec, inc_eval))
+		let init_best := ("__incumbent__", inc_spec, inc_eval)
 		eval_res <- meta_eval_specs(base_handles, require_cert, min_improve_pct, heldout_targets, init_best, cands)
 		let (best_pair, rej_msgs) := eval_res
 		let (best_lbl, best_spec_raw, best_ev) := best_pair
@@ -496,7 +496,7 @@ raw let rec meta_outer_loop_go := {
 		let next_eval := if (promoted) { best_ev } else { inc_eval }
 		let prom1 := if (promoted) { succ(promoted_cnt) } else { promoted_cnt }
 		let roll1 := if (promoted) { rollback_cnt } else { succ(rollback_cnt) }
-		_ <- if (promoted) { meta_persist_spec(state_dir, next_spec) } else { IO.pure(pair("Ok", pair(t, t))) }
+		_ <- if (promoted) { meta_persist_spec(state_dir, next_spec) } else { IO.pure(("Ok", t, t)) }
 		let n_sc := MetaOuterEval.score(next_eval)
 		let n_cyc := MetaOuterEval.total_cyc(next_eval)
 		let n_bytes := MetaOuterEval.total_bytes(next_eval)
@@ -516,11 +516,11 @@ raw let rec meta_outer_loop_go := {
 		_ <-
 			if (state_dir != "") {
 				meta_write_atomic(raw_str_concat([state_dir, "/outer_r", raw_nat_to_str(r_idx), ".meta"]), summary)
-			} else { IO.pure(pair("Ok", pair(t, t))) }
+			} else { IO.pure(("Ok", t, t)) }
 		_ <- IO.print(raw_str_concat(["meta_outer[disp]: ", summary]))
 		let h_entry := raw_str_concat(["- round ", raw_nat_to_str(r_idx), ": ", status_str, rej_line])
 		let next_hist := raw_append(llm_err_hist, cons(h_entry, history))
-		let rep := pair(r_idx, pair(promoted, pair(best_lbl, pair(MetaOptSpec.version(next_spec), pair(n_sc, pair(n_cyc, pair(n_bytes, n_cert)))))))
+		let rep := (r_idx, promoted, best_lbl, MetaOptSpec.version(next_spec), n_sc, n_cyc, n_bytes, n_cert)
 		meta_outer_loop_go(
 			base_handles, ocfg, next_spec, next_eval, train_targets, heldout_targets,
 			next_hist, llm_calls1, prom1, roll1, max_rounds, cons(rep, reports_rev), succ(r_idx), started, uses
@@ -529,18 +529,18 @@ raw let rec meta_outer_loop_go := {
 
 /// Load `<state_dir>/spec_active.disp` if present and parseable; otherwise return `fallback_spec`.
 raw meta_load_active_spec := {state_dir, fallback_spec} =>
-	if (state_dir == "") { IO.pure(pair(false, fallback_spec)) }
+	if (state_dir == "") { IO.pure((false, fallback_spec)) }
 	else {
 		let p := raw_str_concat([state_dir, "/spec_active.disp"])
 		ex <- IO.exists(p)
-		if (not(ex)) { IO.pure(pair(false, fallback_spec)) }
+		if (not(ex)) { IO.pure((false, fallback_spec)) }
 		else {
 			rf <- IO.read_file(p)
-			if (rf.fst != "Ok") { IO.pure(pair(false, fallback_spec)) }
+			if (rf.fst != "Ok") { IO.pure((false, fallback_spec)) }
 			else {
 				let loaded := meta_load_spec_disp(rf.snd, MetaOptSpec.cpu_model(fallback_spec))
-				if (loaded.fst == "Ok") { IO.pure(pair(true, loaded.snd)) }
-				else { IO.pure(pair(false, fallback_spec)) }
+				if (loaded.fst == "Ok") { IO.pure((true, loaded.snd)) }
+				else { IO.pure((false, fallback_spec)) }
 			}
 		}
 	}
@@ -554,10 +554,10 @@ raw meta_outer_forecast := {base_handles, ocfg, init_spec, train_targets, heldou
 	start <- IO.rdtsc
 	let state_dir := MetaOuterConfig.state_dir(ocfg)
 	let require_cert := MetaOuterConfig.require_cert(ocfg)
-	_ <- if (state_dir != "") { IO.mkdir(state_dir) } else { IO.pure(pair("Ok", pair(t, t))) }
+	_ <- if (state_dir != "") { IO.mkdir(state_dir) } else { IO.pure(("Ok", t, t)) }
 	ld <- meta_load_active_spec(state_dir, init_spec)
 	let (resumed, start_spec) := ld
-	_ <- if (resumed) { IO.pure(pair("Ok", pair(t, t))) } else { meta_persist_spec(state_dir, start_spec) }
+	_ <- if (resumed) { IO.pure(("Ok", t, t)) } else { meta_persist_spec(state_dir, start_spec) }
 	inc_eval <- meta_outer_eval_spec(base_handles, require_cert, start_spec, heldout_targets)
 	meta_outer_loop_go(
 		base_handles, ocfg, start_spec, inc_eval, train_targets, heldout_targets,
@@ -572,7 +572,7 @@ raw meta_outer_loop := {base_handles, ocfg, init_spec, train_targets, heldout_ta
 // ---- 5. Self-Play Task & Stress-Probe Generation (`meta_self_play_generate`) ----
 
 raw let meta_sp_escalate_val := {v} =>
-	if (is_leaf(v)) { pair(t, pair(t, t)) }
+	if (is_leaf(v)) { (t, t, t) }
 	else {
 		let sn := meta_as_small_nat(16, 0, v)
 		if (sn.fst == "Some") {
@@ -580,11 +580,11 @@ raw let meta_sp_escalate_val := {v} =>
 			let n2 := if (nat_lt(n, 10)) { raw_nat_add(n, 2) } else { succ(n) }
 			if (is_zero(n2)) { 2 } else { n2 }
 		} else if (is_stem(v)) {
-			pair(v, v.fst)
+			(v, v.fst)
 		} else if (meta_is_ascii_str_go(16, false, v)) {
 			raw_append(v, v)
 		} else {
-			pair(v.snd, v.fst)
+			(v.snd, v.fst)
 		}
 	}
 
@@ -629,17 +629,17 @@ raw meta_self_play_derive_target := {tgt} => {
 	let arity := MetaTarget.arity(tgt)
 	let fo_mod := MetaTarget.fo_mod(tgt)
 	if (arity != 1 || meta_str_has_suffix("_x2", nm) || not(is_fork(fo_mod)) || not(is_fork(fo_mod.snd))) {
-		pair("None", t)
+		("None", t)
 	} else {
 		let (mtag, fns, entry) := fo_mod
 		let new_entry := raw_len(fns)
-		let inner_call := pair("Call", pair(entry, [pair("Var", 0)]))
-		let outer_call := pair("Call", pair(entry, [inner_call]))
-		let wrap_fn := pair("FoFn", pair(pair(1, 0), outer_call))
-		let new_mod := pair(mtag, pair(raw_append(fns, [wrap_fn]), new_entry))
+		let inner_call := ("Call", entry, [("Var", 0)])
+		let outer_call := ("Call", entry, [inner_call])
+		let wrap_fn := ("FoFn", (1, 0), outer_call)
+		let new_mod := (mtag, raw_append(fns, [wrap_fn]), new_entry)
 		let new_nm := raw_append(nm, "_x2")
 		let samps := meta_self_play_probes(1, MetaTarget.samples(tgt), [])
-		pair("Some", MetaTarget.new(
+		("Some", MetaTarget.new(
 			new_nm, t, 1, new_mod, MetaTarget.disp_src(tgt),
 			samps, MetaTarget.weight(tgt), MetaTarget.base_cert(tgt)
 		))

@@ -31,7 +31,7 @@ raw let cfg_mod  := lex_cfg_from_grammar(disp_mod_syn, [], "//", "/*", "*/")
 raw let cfg_hmod := lex_cfg_from_grammar(haskell_mod_syn, [], "--", "{-", "-}")
 
 // Custom 3-char operator `::=` and `<->` derived dynamically from a tiny grammar!
-raw let custom_g := [pair("expr", Syn.Seq(Syn.Lit("::="), Syn.Lit("<->")))]
+raw let custom_g := [("expr", Syn.Seq(Syn.Lit("::="), Syn.Lit("<->")))]
 raw let cfg_custom := lex_cfg_from_grammar(custom_g, [], "//", "", "")
 raw let custom_toks := lex_cst(cfg_custom, "  ::=  <->  ")
 

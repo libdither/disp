@@ -9,14 +9,14 @@ open use raw "sym_machine.disp"
 open use "kernel.disp"
 
 /// ExtTyOp uses a stem tag. The three core requests use natural numbers.
-ext_ty := {tag, dat, v} => eff_op(pair(t(tag), pair(dat, v)), eff_pure)
+ext_ty := {tag, dat, v} => eff_op((t(tag), dat, v), eff_pure)
 
 export Enum.idx("ExtType", <
 	Core, SuperUniv, Mahlo, Pi3, IProp, SetUniv, Groth,
 	BigMahlo, Meas, Woodin, Vopenka, SubUniv, SubMahlo
 >)
 
-SubUniv     := {A, B} => ext_ty(ExtType.SubUniv.fst, pair(A, B))
+SubUniv     := {A, B} => ext_ty(ExtType.SubUniv.fst, (A, B))
 SuperUniv   := ext_ty(ExtType.SuperUniv.fst, t)
 SubMahlo    := {F} => ext_ty(ExtType.SubMahlo.fst, F)
 Mahlo       := ext_ty(ExtType.Mahlo.fst, t)
@@ -44,23 +44,23 @@ export Enum.idx("Rule", <
 EXT_L_UNIV := t(0)
 EXT_L_ABS  := t(1)
 
-ext_pf  := {tag, sub, steps, k} => eff_op(pair(t(tag), pair(sub, steps)), k)
+ext_pf  := {tag, sub, steps, k} => eff_op((t(tag), sub, steps), k)
 ext_pf0 := {tag, sub, steps}    => ext_pf(tag, sub, steps, t)
 ext_pf1 := ext_pf
-ext_pf2 := {tag, sub, steps, p1, p2} => ext_pf(tag, sub, steps, pair(p1, p2))
-ext_op_close_pf := {steps, X, p} => ext_pf(Tier.Mahlo.fst, Rule.OpClose.fst, pair(steps, X), p)
+ext_pf2 := {tag, sub, steps, p1, p2} => ext_pf(tag, sub, steps, (p1, p2))
+ext_op_close_pf := {steps, X, p} => ext_pf(Tier.Mahlo.fst, Rule.OpClose.fst, (steps, X), p)
 
 /// Canonical erased classical double-negation witness tag
-lem_witness := pair(t(ExtType.SetUniv.fst), t(Rule.Lem.fst))
+lem_witness := (t(ExtType.SetUniv.fst), t(Rule.Lem.fst))
 
 /// Recognize only reconstructed constructors, never arbitrary request producers.
 ext_decode := {ctx, tv} =>
 	if let Stem((code, data)) = inspect_ty(ctx, tv) {
 		let tag := v_conc_val(code)
 		if (code == v_conc(1) && v_is_conc(data) && Nat(data.fst) && tv == v_conc(Universe(data.fst))) {
-			t(pair(0, data))
+			t((0, data))
 		} else if (v_is_conc(code) && is_stem(tag) && Nat(tag.fst) && not(is_zero(tag.fst)) &&
-			v_wf(ctx.next, data) && run_ctor(ext_ty, v_conc(tag.fst), data) == t(tv)) { t(pair(tag.fst, data)) }
+			v_wf(ctx.next, data) && run_ctor(ext_ty, v_conc(tag.fst), data) == t(tv)) { t((tag.fst, data)) }
 		else { t }
 	} else { t }
 ext_ty_dat := {ctx, tag, tv} =>
@@ -76,7 +76,7 @@ is_lower_univ := {ctx, tier, tv} =>
 core_family := {ctx, tag, tv} =>
 	if let Stem((A, F)) = inspect_family(ctx, tag, tv) {
 		let ctor := if (is_zero(tag)) { Pi } else { W }
-		if (v_wf(ctx.next, A) && v_wf(ctx.next, F) && run_ctor(ctor, A, F) == t(tv)) { t(pair(A, F)) } else { t }
+		if (v_wf(ctx.next, A) && v_wf(ctx.next, F) && run_ctor(ctor, A, F) == t(tv)) { t((A, F)) } else { t }
 	} else { t }
 
 ext_assume := {env, tv0, u} => {

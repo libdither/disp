@@ -52,8 +52,8 @@ raw let rec read := {ops, args, s} => {
 	if (raw_mem("osp", key)) {
 		let (left, next) := read(ops, args, rest)
 		let (right, tail) := read(ops, args, next)
-		pair(node(ops, key, left, right), tail)
-	} else { pair(raw_nth(args, key - 'a'), rest) }
+		(node(ops, key, left, right), tail)
+	} else { (raw_nth(args, key - 'a'), rest) }
 }
 
 raw impl Schema {
@@ -66,6 +66,6 @@ raw impl Schema {
 		let vars := Term.vars(0, 3)
 		let result := node(ops, 'o', Term.var(0), Term.var(1))
 		let lhs := Schema.lift(ops, recipe, result, Term.var(2))
-		pair(lhs, read(ops, vars, recipe.tail.tail.tail).fst)
+		(lhs, read(ops, vars, recipe.tail.tail.tail).fst)
 	}
 }

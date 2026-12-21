@@ -9,28 +9,28 @@ raw open use raw "../list.disp"
 raw opt_none :: Tree := t
 // lint-allow(prefer-impl-namespace)
 raw opt_some :: {x : Tree} -> Tree :=> t(x)
-raw parse_ok :: {items : List(Tree)} -> Tree :=> pair("Ok", items)
-raw parse_err :: {msg : Tree} -> Tree :=> pair("Err", msg)
+raw parse_ok :: {items : List(Tree)} -> Tree :=> ("Ok", items)
+raw parse_err :: {msg : Tree} -> Tree :=> ("Err", msg)
 
 // ---------------------------------------------------------------- CoreExpr constructors
 // lint-allow(const-all-caps)
-raw c_leaf :: Tree := pair("Leaf", t)
-raw c_lit :: {v : Tree} -> Tree :=> pair("Lit", v)
-raw c_var :: {name : Tree} -> Tree :=> pair("Var", name)
-raw c_sugar :: {name : Tree} -> Tree :=> pair("Sugar", name)
-raw c_app :: {f : Tree, x : Tree} -> Tree :=> pair("App", pair(f, x))
-raw c_lam :: {x : Tree, body : Tree} -> Tree :=> pair("Lam", pair(x, body))
-raw c_use :: {path : Tree, raw : Bool, opt_fills : Tree} -> Tree :=> pair("Use", pair(path, pair(raw, opt_fills)))
-raw c_span :: {line : Nat, col : Nat, expr : Tree} -> Tree :=> pair("Span", pair(pair(line, col), expr))
+raw c_leaf :: Tree := ("Leaf", t)
+raw c_lit :: {v : Tree} -> Tree :=> ("Lit", v)
+raw c_var :: {name : Tree} -> Tree :=> ("Var", name)
+raw c_sugar :: {name : Tree} -> Tree :=> ("Sugar", name)
+raw c_app :: {f : Tree, x : Tree} -> Tree :=> ("App", f, x)
+raw c_lam :: {x : Tree, body : Tree} -> Tree :=> ("Lam", x, body)
+raw c_use :: {path : Tree, raw : Bool, opt_fills : Tree} -> Tree :=> ("Use", path, raw, opt_fills)
+raw c_span :: {line : Nat, col : Nat, expr : Tree} -> Tree :=> ("Span", (line, col), expr)
 
 // ---------------------------------------------------------------- CoreItem constructors
-raw c_def :: {name : Tree, opt_ty : Tree, val : Tree} -> Tree :=> pair("Def", pair(name, pair(opt_ty, val)))
-raw c_let :: {name : Tree, opt_ty : Tree, val : Tree} -> Tree :=> pair("Let", pair(name, pair(opt_ty, val)))
-raw c_decl :: {head : Tree, name : Tree, opt_ty : Tree, opt_val : Tree} -> Tree :=> pair("Decl", pair(head, pair(name, pair(opt_ty, opt_val))))
-raw c_given :: {name : Tree, opt_ty : Tree, opt_dflt : Tree} -> Tree :=> pair("Given", pair(name, pair(opt_ty, opt_dflt)))
-raw c_open :: {expr : Tree} -> Tree :=> pair("Open", expr)
-raw c_test :: {lhs : Tree, rhs : Tree} -> Tree :=> pair("Test", pair(lhs, rhs))
-raw c_item_span :: {line : Nat, end_line : Nat, item : Tree} -> Tree :=> pair("ItemSpan", pair(pair(line, end_line), item))
+raw c_def :: {name : Tree, opt_ty : Tree, val : Tree} -> Tree :=> ("Def", name, opt_ty, val)
+raw c_let :: {name : Tree, opt_ty : Tree, val : Tree} -> Tree :=> ("Let", name, opt_ty, val)
+raw c_decl :: {head : Tree, name : Tree, opt_ty : Tree, opt_val : Tree} -> Tree :=> ("Decl", head, name, opt_ty, opt_val)
+raw c_given :: {name : Tree, opt_ty : Tree, opt_dflt : Tree} -> Tree :=> ("Given", name, opt_ty, opt_dflt)
+raw c_open :: {expr : Tree} -> Tree :=> ("Open", expr)
+raw c_test :: {lhs : Tree, rhs : Tree} -> Tree :=> ("Test", lhs, rhs)
+raw c_item_span :: {line : Nat, end_line : Nat, item : Tree} -> Tree :=> ("ItemSpan", (line, end_line), item)
 
 // ---------------------------------------------------------------- Desugaring combinators
 raw rec c_apps :: {f : Tree, args : List(Tree)} -> Tree :=>

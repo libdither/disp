@@ -14,12 +14,12 @@ let Auto := use raw "../lib/theories/auto.disp"
 let Surface := use raw "../lib/surface_core.disp"
 
 pf_do := {e} => reify_eff(0, e)
-u_check2    := {steps, p1, p2} => ProofOp.Univ_Check(steps).with_k(pair(p1, p2))
-pi_check2   := {steps, p1, p2} => ProofOp.Univ_Check(steps).with_k(ProofOp.Pi_Check(steps).with_k(pair(p1, p2)))
-fn_sig      := {A, B} => pair(A, v_fork(v_leaf, B))
+u_check2    := {steps, p1, p2} => ProofOp.Univ_Check(steps).with_k((p1, p2))
+pi_check2   := {steps, p1, p2} => ProofOp.Univ_Check(steps).with_k(ProofOp.Pi_Check(steps).with_k((p1, p2)))
+fn_sig      := {A, B} => (A, v_fork(v_leaf, B))
 nat_sig     := fn_sig(v_conc(Nat), v_conc(Nat))
 transfer_pf  := {steps, lvl, pf} => ProofOp.Univ_Transfer(steps, lvl).with_k(pf)
-w_check2    := {steps, p1, p2} => ProofOp.W_Check(steps).with_k(pair(p1, p2))
+w_check2    := {steps, p1, p2} => ProofOp.W_Check(steps).with_k((p1, p2))
 w_unpack    := {u} => ProofOp.W_Unpack(u, 128)
 
 chk_pure := {T, v, pf} => check_eff(H_PURE, T, v, pf)
@@ -37,8 +37,8 @@ test Bool(1) = false
 test Eq(2, 2)(t) = true
 test Eq(2, 3)(t) = false
 test Eq(2, 2)(1) = false
-test Pair(Nat, Bool)(pair(3, true)) = true
-test Pair(Nat, Bool)(pair(3, 5)) = false
+test Pair(Nat, Bool)((3, true)) = true
+test Pair(Nat, Bool)((3, 5)) = false
 
 // `Pi`, `Universe`, `W` ARE callable programs emitting the 3 `TyOp` floor effects!
 test is_eff_op(Pi(Bool, {_} => Bool)(not)) = true
@@ -52,20 +52,20 @@ test is_eff_op(WNat(w_zero)) = true
 test TyOp.is_in_w(eff_op_val(WNat(w_zero))) = true
 
 // A successful first obligation resumes the dependent second test.
-pair_eff_1 := Pair(Fn(Bool, Bool), Nat)(pair(not, 3))
+pair_eff_1 := Pair(Fn(Bool, Bool), Nat)((not, 3))
 test is_eff_op(pair_eff_1) = true
 test TyOp.is_forall(eff_op_val(pair_eff_1)) = true
 test eff_op_k(pair_eff_1)(true) = true
 test eff_op_k(pair_eff_1)(false) = false
-pair_eff_bad_snd := Pair(Fn(Bool, Bool), Nat)(pair(not, false))
+pair_eff_bad_snd := Pair(Fn(Bool, Bool), Nat)((not, false))
 test eff_op_k(pair_eff_bad_snd)(true) = false
-pair_eff_both := Pair(Fn(Bool, Bool), WNat)(pair(not, w_zero))
+pair_eff_both := Pair(Fn(Bool, Bool), WNat)((not, w_zero))
 test TyOp.is_forall(eff_op_val(pair_eff_both)) = true
 test TyOp.is_in_w(eff_op_val(eff_op_k(pair_eff_both)(true))) = true
 test eff_op_k(pair_eff_both)(false) = false
-test TyOp.is_in_w(eff_op_val(Pair(Nat, WNat)(pair(3, w_zero)))) = true
-test Pair(Nat, WNat)(pair(false, w_zero)) = false
-dep_sigma_eff := Sigma(Fn(Bool, Bool), {f} => Eq(f(true), false))(pair(not, t))
+test TyOp.is_in_w(eff_op_val(Pair(Nat, WNat)((3, w_zero)))) = true
+test Pair(Nat, WNat)((false, w_zero)) = false
+dep_sigma_eff := Sigma(Fn(Bool, Bool), {f} => Eq(f(true), false))((not, t))
 test TyOp.is_forall(eff_op_val(dep_sigma_eff)) = true
 test eff_op_k(dep_sigma_eff)(true) = true
 
@@ -87,9 +87,9 @@ test chk_pure(Bool, true, p_check(32)) = true
 test chk_pure(Bool, false, p_check(32)) = true
 test chk_pure(Nat, 3, p_check(256)) = true
 test chk_pure(Eq(2, 2), t, p_check(32)) = true
-test chk_pure(Pair(Nat, Bool), pair(2, true), p_check2(512, p_check(128), p_check(512))) = true
-test chk_pure(Pair(Nat, Bool), pair(2, true), p_check(1024)) = true
-test chk_pure(Pair(Nat, Bool), pair(2, true), ProofOp.Pure_AndThen(256)) = false
+test chk_pure(Pair(Nat, Bool), (2, true), p_check2(512, p_check(128), p_check(512))) = true
+test chk_pure(Pair(Nat, Bool), (2, true), p_check(1024)) = true
+test chk_pure(Pair(Nat, Bool), (2, true), ProofOp.Pure_AndThen(256)) = false
 
 // ---- 4. Handler 2 & 3 (`H_BASE`): Pi, Polymorphism, Universes ----
 
@@ -165,7 +165,7 @@ test chk_base(Type_0, endo_nat, endo_nat_ty) = true
 
 // Transferring an ordinary function requires both the exact value and a proof of formation.
 let reuse_succ := {formation} =>
-	ProofOp.Pure_Cut(endo_nat, succ).with_k(pair(pf_succ, transfer_pf(32, 0, formation)))
+	ProofOp.Pure_Cut(endo_nat, succ).with_k((pf_succ, transfer_pf(32, 0, formation)))
 test chk_base(endo_nat, succ, reuse_succ(endo_nat_ty)) = true
 test chk_base(endo_nat, succ, reuse_succ(t)) = false
 test chk_base(endo_nat, {x} => x, reuse_succ(endo_nat_ty)) = false
@@ -175,9 +175,9 @@ test chk_pure(Type_1, Type_0, u_check(32)) = false
 
 // The second proof can use the exact function certified in the first projection.
 let transfer_succ := transfer_pf(32, 0, endo_nat_ty)
-let reuse_left := ProofOp.Pure_AndThen(512).with_k(pair(pf_succ, ProofOp.Pure_StepGoal(21).with_k(transfer_succ)))
-test chk_base(Pair(endo_nat, endo_nat), pair(succ, succ), reuse_left) = true
-test chk_base(Pair(endo_nat, endo_nat), pair(succ, {x} => x), reuse_left) = false
+let reuse_left := ProofOp.Pure_AndThen(512).with_k((pf_succ, ProofOp.Pure_StepGoal(21).with_k(transfer_succ)))
+test chk_base(Pair(endo_nat, endo_nat), (succ, succ), reuse_left) = true
+test chk_base(Pair(endo_nat, endo_nat), (succ, {x} => x), reuse_left) = false
 test chk_base(endo_nat, succ, transfer_succ) = false
 
 // ---- 5. Handler 4 (`H_IND`): Structural Recursion & Induction ----
@@ -221,8 +221,8 @@ pf_twice_succ := pf_do({
 test chk_base(Fn(Nat, Nat), {n} => succ(succ(n)), pf_twice_succ) = true
 
 // Generalized `PureOp.Cut`: Universe, Pred, and W lemmas
-test chk_base(Type_1, Nat, ProofOp.Pure_Cut(Type_0, Nat).with_k(pair(u_check(32), u_check(32)))) = true
-test chk_pure(Nat, 3, ProofOp.Pure_Cut(Nat, 3).with_k(pair(p_check(256), p_check(1)))) = true
+test chk_base(Type_1, Nat, ProofOp.Pure_Cut(Type_0, Nat).with_k((u_check(32), u_check(32)))) = true
+test chk_pure(Nat, 3, ProofOp.Pure_Cut(Nat, 3).with_k((p_check(256), p_check(1)))) = true
 
 // ---- 6. Handler 5 (`H_FULL`): W-Types & W-Induction (Order-Independent Stacks!) ----
 
@@ -250,7 +250,7 @@ pf_wnat_ty_at := {u} => ProofOp.Univ_Check(64).with_k(w_check2(64, u_check(32), 
 pf_wnat_ty := pf_wnat_ty_at(1)
 test chk_full(Type_0, WNat, pf_wnat_ty) = true
 test chk_ind(Type_0, WNat, pf_wnat_ty) = false
-test chk_full(WNat, w_zero, ProofOp.Pure_Cut(WNat, w_zero).with_k(pair(pf_w_zero, transfer_pf(32, 0, pf_wnat_ty)))) = true
+test chk_full(WNat, w_zero, ProofOp.Pure_Cut(WNat, w_zero).with_k((pf_w_zero, transfer_pf(32, 0, pf_wnat_ty)))) = true
 
 // W formation and exact transfer also work at Universe(3).
 WUniv3 := W(Type_2, {_X} => Empty)
@@ -261,8 +261,8 @@ pf_wuniv3_zero := w_check2(64, ProofOp.Univ_Check(32).with_k(u_check(32)), pf_do
 	p_step_hyp(0, v_conc(Empty), 32)
 }))
 test chk_full(Universe(3), WUniv3, pf_wuniv3_ty) = true
-test chk_full(WUniv3, w_univ3_zero, ProofOp.Pure_Cut(WUniv3, w_univ3_zero).with_k(pair(pf_wuniv3_zero, transfer_pf(32, 3, pf_wuniv3_ty)))) = true
-test chk_full(WUniv3, w_univ3_zero, ProofOp.Pure_Cut(WUniv3, w_univ3_zero).with_k(pair(pf_wuniv3_zero, transfer_pf(32, 2, pf_wuniv3_ty)))) = false
+test chk_full(WUniv3, w_univ3_zero, ProofOp.Pure_Cut(WUniv3, w_univ3_zero).with_k((pf_wuniv3_zero, transfer_pf(32, 3, pf_wuniv3_ty)))) = true
+test chk_full(WUniv3, w_univ3_zero, ProofOp.Pure_Cut(WUniv3, w_univ3_zero).with_k((pf_wuniv3_zero, transfer_pf(32, 2, pf_wuniv3_ty)))) = false
 
 // Deep substitution chain, with dependencies inserted after their uses.
 rec mk_deep_subst := {n, env} =>
@@ -285,9 +285,9 @@ test check_eff(H_HYBRID, Fn(WNat, Nat), w_to_nat, pf_w_to_nat) = true
 // ---- 7. Packed certificates share previously checked fields. ----
 
 test Auto.replay_entries(ROW_FULL, [], [
-	pair("three", pair(Nat, 3)),
-	pair("succ", pair(Fn(Nat, Nat), succ)),
-	pair("w_zero", pair(WNat, w_zero))
+	("three", Nat, 3),
+	("succ", Fn(Nat, Nat), succ),
+	("w_zero", WNat, w_zero)
 ], [
 	p_check(256),
 	pf_succ,
@@ -303,12 +303,12 @@ pf_twice_no_cut := pf_do({
 	})
 })
 test Auto.replay_entries(ROW_FULL, [], [
-	pair("succ", pair(Fn(Nat, Nat), succ)),
-	pair("twice_succ", pair(Fn(Nat, Nat), {n} => succ(succ(n)))),
-	pair("three", pair(Nat, 3)),
-	pair("three_fast", pair(Nat, 3)),
-	pair("nat_ty", pair(Type_0, Nat)),
-	pair("nat_ty1", pair(Type_1, Nat))
+	("succ", Fn(Nat, Nat), succ),
+	("twice_succ", Fn(Nat, Nat), {n} => succ(succ(n))),
+	("three", Nat, 3),
+	("three_fast", Nat, 3),
+	("nat_ty", Type_0, Nat),
+	("nat_ty1", Type_1, Nat)
 ], [
 	pf_succ,
 	pf_twice_no_cut,
@@ -320,16 +320,16 @@ test Auto.replay_entries(ROW_FULL, [], [
 
 // Rogue/mismatched proof lists MUST fail (`nil`, short, extra, or `eff_pure`)
 test Auto.replay_entries(ROW_FULL, [], [
-	pair("three", pair(Nat, 3)),
-	pair("lie", pair(Empty, t))
+	("three", Nat, 3),
+	("lie", Empty, t)
 ], [
 	p_check(256),
 	eff_pure(true)
 ]) = false
-test Auto.replay_entries(ROW_FULL, [], [pair("lie", pair(Empty, t))], nil) = false
+test Auto.replay_entries(ROW_FULL, [], [("lie", Empty, t)], nil) = false
 test Auto.replay_entries(ROW_FULL, [], nil, [p_check(32)]) = false
-test Auto.replay_entries(ROW_PURE, [], [pair("x", t(Any))], [p_check(128)]) = false
-test Auto.replay_entries(ROW_PURE, [], [t(pair(Any, Any))], [p_check(128)]) = false
+test Auto.replay_entries(ROW_PURE, [], [("x", t(Any))], [p_check(128)]) = false
+test Auto.replay_entries(ROW_PURE, [], [t((Any, Any))], [p_check(128)]) = false
 
 // ---- 8. Soundness & Anti-Forgery Exploit Suite (ALL MUST BE `false`) ----
 
@@ -347,7 +347,7 @@ test chk_full(Empty, t, p_step_hyp(0, v_conc(Empty), 64)) = false
 let other_than_three := {x} => if (tree_eq(x, 3)) { false } else { true }
 let restricted := {x} => if (tree_eq(x, 3)) { false } else { 2 }
 let exclude_three := ProofOp.Pi_Check(128).with_k(
-	ProofOp.Pure_StepHyp(0, v_conc(other_than_three), 128).with_k(pair(p_check(0), p_check(128))))
+	ProofOp.Pure_StepHyp(0, v_conc(other_than_three), 128).with_k((p_check(0), p_check(128))))
 test chk_full(Fn(other_than_three, Nat), restricted, exclude_three) = true
 test chk_full(Fn(other_than_three, Nat), {_x} => false, exclude_three) = false
 
@@ -364,7 +364,7 @@ let Bad := fix({self, v} => Pi(self, {_} => Empty)(v))
 test check_type(Type_0, Surface.List(Fn(Nat, Nat))) = true
 test check_type(Type_0, Bad) = false
 test check_type(Bad, {x} => x(x)) = false
-test check_type(Type_0, {_} => eff_op(pair(t(1), t), eff_pure)) = false
+test check_type(Type_0, {_} => eff_op((t(1), t), eff_pure)) = false
 test check_type(Type_0, {x} => eff_op(eff_op_val(Type_0(x)), {_} => Type_1(x))) = false
 test check_type(Type_1, {x} => eff_op(eff_op_val(Type_0(x)), {_} => Type_1(x))) = false
 test check_type(Type_2, {x} => eff_op(eff_op_val(Type_0(x)), {_} => Type_1(x))) = true
@@ -412,7 +412,7 @@ test chk_ind(Unit, t, pf_do({ _ <- memo_eval(v_conc(succ), v_sym(0), 32); p_chec
 test chk_ind(Unit, t, pf_do({ _ <- memo_eval(v_conc(spin), v_leaf, 32); p_check(32) })) = false
 test chk_ind(Fn(Nat, Nat), succ, pf_do({ _ <- ind_check(64); p_check(128) })) = true
 
-let copy_value := {x} => pair(x, t).fst
+let copy_value := {x} => (x, t).fst
 let inspect_copy := {_X, x} => is_leaf(copy_value(x))
 let split_copy := {which} => pf_do({
 	_X <- pi_check(64)
@@ -530,7 +530,7 @@ test chk_base(Fn(Nat, Nat), {n} => n, lifted_id_pf) = true
 
 // A single proof tree can have several verified signatures in either order.
 let same := {x} => x
-let identity_entry := {A} => pair("id", pair(Fn(A, A), same))
+let identity_entry := {A} => ("id", Fn(A, A), same)
 let use_identity := {A} => pf_do({
 	x <- pi_check(64)
 	with_premise(pi_app(v_conc(same), fn_sig(v_conc(A), v_conc(A)), v_sym(x), 64), p_check(64), {_y} =>
@@ -551,7 +551,7 @@ negative_domain := Sigma(Unit, negative_family)
 test chk_full(Fn(negative_domain, Empty), {_d} => t, pf_do({
 	d <- pi_check(64)
 	_shape <- p_cases(d, v_conc(negative_domain), 512)
-	let parts := pair(1, 2)
+	let parts := (1, 2)
 	with_premise(pi_app(v_sym(parts.snd), fn_sig(v_conc(negative_domain), v_conc(Empty)), v_sym(d), 64), p_check(64), {_r} =>
 		p_check(64))
 })) = false
@@ -561,9 +561,9 @@ test chk_full(Empty, t, pf_do({
 })) = false
 
 test chk_full(Fn(Unit, Any), spin, pf_succ) = false
-test chk_full(Fn(Nat, Nat), {x} => pair_fst(pair(0, spin(x))), pf_succ) = false
+test chk_full(Fn(Nat, Nat), {x} => pair_fst((0, spin(x))), pf_succ) = false
 // S(K is_stem)(S(K t) spin). The argument to the stem constructor must finish.
-strict_stem := pair(t(pair(t, is_stem)), pair(t(pair(t, t)), spin))
+strict_stem := (t((t, is_stem)), t((t, t)), spin)
 test chk_full(Fn(Tree, strict_stem), {x} => x, pf_succ) = false
 
 // The inductive hypothesis takes the child itself, never (child, evidence).
@@ -635,7 +635,7 @@ test both_w(cons(Cap.W, ROW_ELIM)) = true
 test both_w(ROW_DATA) = false
 test check_cert(Cert.new(ROW_ELIM, [], WNat, w_zero, pf_w_zero)) = true
 
-let bad_w := pair(3, t(t))
+let bad_w := (3, t(t))
 test check_eff(dispatch_row([Cap.Pi, bad_w]), WNat, w_zero, pf_w_zero) = false
 test check_cert(bundle([bad_w], [])) = false
 
@@ -668,27 +668,27 @@ test via_base(w_dep) = false
 test via_base(bundle(ROW_IND, [])) = false
 
 // A forged pure tag with a different continuation does not authorize the thunk.
-let forged_pure := pair(pair(false, true), t)
+let forged_pure := ((false, true), t)
 test is_eff_pure(forged_pure) = false
 test and_then(forged_pure, {_} => true) = false
 test and_then(eff_pure(true), {_} => true) = true
-test eff_pure(3) = pair(pair(false, 3), pair(t, t))
+test eff_pure(3) = ((false, 3), t, t)
 test eff_op_k(TyOp.InUniv(1, Nat)) = eff_pure
-test Sigma({_} => eff_pure(true), {_} => Nat)(pair(t, 3)) = true
-test Pair({_} => eff_pure(true), Unit)(pair(2, t)) = true
-test Pair({_} => eff_pure(false), Unit)(pair(2, t)) = false
-test Pair({_} => eff_pure(true), Empty)(pair(2, t)) = false
+test Sigma({_} => eff_pure(true), {_} => Nat)((t, 3)) = true
+test Pair({_} => eff_pure(true), Unit)((2, t)) = true
+test Pair({_} => eff_pure(false), Unit)((2, t)) = false
+test Pair({_} => eff_pure(true), Empty)((2, t)) = false
 
 let arrow := Fn(Unit, Unit)
 let arrow_type := pi_check2(64, u_check(64), u_check(64))
-let remember_arrow := {U, rest} => ProofOp.Pure_Cut(U, arrow).with_k(pair(arrow_type, rest))
+let remember_arrow := {U, rest} => ProofOp.Pure_Cut(U, arrow).with_k((arrow_type, rest))
 test chk_base(Type_0, arrow, remember_arrow(Type_0, remember_arrow(Type_1, u_check(32)))) = true
 test chk_base(Type_0, arrow, remember_arrow(Type_1, remember_arrow(Type_0, u_check(32)))) = true
 test chk_base(Type_0, arrow, remember_arrow(Type_1, u_check(32))) = false
 
 let lifted_cut := Prism.lift_eff(pure_to_proof,
 	with_premise(PureOp.Cut(Nat, 2), PureOp.Check(128), {_} => PureOp.Check(1)))
-test pf_do(lifted_cut) = ProofOp.Pure_Cut(Nat, 2).with_k(pair(
+test pf_do(lifted_cut) = ProofOp.Pure_Cut(Nat, 2).with_k((
 	ProofOp.Pure_Check(128).with_k(t), ProofOp.Pure_Check(1).with_k(t)))
 test chk_pure(Nat, 2, pf_do(lifted_cut)) = true
 test chk_pure(Nat, false, pf_do(Prism.lift_eff(pure_to_proof,
@@ -696,7 +696,7 @@ test chk_pure(Nat, false, pf_do(Prism.lift_eff(pure_to_proof,
 
 let lifted_app := Prism.lift_eff(pi_to_proof,
 	with_premise(PiOp.App(v_sym(1), nat_sig, v_sym(0), 64), PiOp.Check(16), {r} => PiOp.Check(r)))
-test pf_do(lifted_app) = ProofOp.Pi_App(v_sym(1), nat_sig, v_sym(0), 64).with_k(pair(
+test pf_do(lifted_app) = ProofOp.Pi_App(v_sym(1), nat_sig, v_sym(0), 64).with_k((
 	ProofOp.Pi_Check(16).with_k(eff_pure(0)), ProofOp.Pi_Check(0).with_k(eff_pure(1))))
 
 // A search miss still exercises the checker with a candidate for the expected rule.
@@ -714,7 +714,7 @@ let identity := {x} => x
 let always_true := {_} => true
 let nat_map := Fn(Nat, Nat)
 let bool_map := Fn(Bool, Bool)
-let module_type := Surface.ModSig([pair("map", nat_map)])
+let module_type := Surface.ModSig([("map", nat_map)])
 let module_value := {f} => Surface.make_record(["map"], [f])
 let inverting := Surface.Refine(bool_map, {f} => f(true) == false)
 let both_maps := Surface.Intersect(nat_map, bool_map)
@@ -739,8 +739,8 @@ test replay(Fn(Type_0, Type_0), {X} => Data(Surface.List(X))) = true
 test replay(Fn(Type_0, Type_0), {X} => Pair(X, Surface.List(X))) = true
 test replay(maps, [succ, identity]) = true
 test replay(maps, [succ, {_} => false]) = false
-test replay(pure_pair, pair(t, true)) = true
-test replay(pure_pair, pair(t, 2)) = false
+test replay(pure_pair, (t, true)) = true
+test replay(pure_pair, (t, 2)) = false
 test replay(Fn({_} => eff_pure(true), Unit), {_} => eff_pure(true)) = false
 
 // An equality inside the argument cannot hide a request in the outer function.
@@ -760,7 +760,7 @@ test replay(observe_result, identity) = false
 test replay(Type_0, observe_request) = false
 
 // Check a Data domain both directly and inside a function that emits Forall.
-let wrapped_arrow := {f} => Fn(Data(Nat), Bool)(pair(t, f))
+let wrapped_arrow := {f} => Fn(Data(Nat), Bool)((t, f))
 test replay(Type_0, wrapped_arrow) = true
 test replay(Type_0, Fn(Data(Nat), Bool)) = true
 test chk_full(Type_0, Data(Nat), u_check(0)) = true
@@ -779,7 +779,7 @@ test Env.pruned(Ty.assume_val(eq_ctx, symbolic_eq, v_false)) = true
 test Env.pruned(Ty.assume_val(eq_ctx, v_conc(Eq(2, 3)), v_sym(1))) = true
 test decides(eq_ctx, v_conc(Nat), 0) = true
 test decides(eq_ctx, v_sym(0), 0) = false
-test sigma_parts(v_conc(seal(identity, pair(Bool, Nat)))) = t
+test sigma_parts(v_conc(seal(identity, (Bool, Nat)))) = t
 test product_parts(Sigma(Unit, {x} => x)) = t
 
 // The first tail call can still be a projection. The second field has the abstract type X.
@@ -794,8 +794,8 @@ let inspect_ty_poly := Pi(Type_0, {X} => Fn(X, Bool))
 let inspect_via := {fn} => {_X, x} => is_leaf(fn(x))
 let via_domain := {A, fn, B, lemma, rest} => {
 	let app := ProofOp.Pi_App(v_conc(fn), fn_sig(v_conc(A), v_conc(B)), v_sym(1), 128)
-	let use_fn := ProofOp.Pi_Check(128).with_k(ProofOp.Pi_Check(128).with_k(Eff.with_k(app, pair(p_check(128), rest))))
-	ProofOp.Pure_Cut(Fn(A, B), fn).with_k(pair(lemma, use_fn))
+	let use_fn := ProofOp.Pi_Check(128).with_k(ProofOp.Pi_Check(128).with_k(Eff.with_k(app, (p_check(128), rest))))
+	ProofOp.Pure_Cut(Fn(A, B), fn).with_k((lemma, use_fn))
 }
 let split_check := {u} => ProofOp.Pure_StepHyp(u, v_conc(Tree), 512).with_k((p_check(512), p_check(512), p_check(512)))
 let shape_lemma := ProofOp.Pi_Check(128).with_k(split_check(0))
@@ -812,7 +812,7 @@ test chk_full(inspect_ty_poly, inspect_via(identity), apply_copy) = false
 let abstract_to_tree := Pi(Type_0, {X} => Fn(Fn(X, Tree), Fn(X, Bool)))
 let abstract_call := {rest} => {
 	let app := ProofOp.Pi_App(v_sym(1), fn_sig(v_sym(0), v_conc(Tree)), v_sym(2), 2048)
-	let body := Eff.with_k(app, pair(transfer(2048, 0), rest))
+	let body := Eff.with_k(app, (transfer(2048, 0), rest))
 	ProofOp.Pi_Check(2048).with_k(ProofOp.Pi_Check(2048).with_k(ProofOp.Pi_Check(2048).with_k(body)))
 }
 test chk_full(abstract_to_tree, {_, _, _} => true, abstract_call(p_check(2048))) = true
@@ -820,7 +820,7 @@ test chk_full(abstract_to_tree, {_, f, x} => is_leaf(f(x)), abstract_call(split_
 
 // StepHyp branches on an FRes or triage test only when its operands stay within descendants of the subject.
 let self_step := {pred} => {
-	let step := ProofOp.Pure_StepHyp(0, v_conc(pred), 512).with_k(pair(p_check(512), p_check(512)))
+	let step := ProofOp.Pure_StepHyp(0, v_conc(pred), 512).with_k((p_check(512), p_check(512)))
 	chk_full(Fn(pred, Bool), {_} => true, ProofOp.Pi_Check(512).with_k(step))
 }
 let self_step3 := {pred} => {
@@ -832,7 +832,7 @@ test self_step3({x} => if (1 == x) { true } else { true }) = true
 test self_step({x} => if (x(t)) { true } else { true }) = true
 let hypothesis_split := {A, pred} => {
 	let T := Pi(A, {x} => Fn(seal(pred, x), Bool))
-	let step := ProofOp.Pure_StepHyp(1, v_seal(pred, v_sym(0)), 512).with_k(pair(p_check(512), p_check(512)))
+	let step := ProofOp.Pure_StepHyp(1, v_seal(pred, v_sym(0)), 512).with_k((p_check(512), p_check(512)))
 	chk_full(T, {_x, _} => true, ProofOp.Pi_Check(512).with_k(ProofOp.Pi_Check(512).with_k(step)))
 }
 let test_left := {_, x} => if (x == t) { true } else { true }
@@ -867,7 +867,7 @@ test replay({A : Type_0, B : A -> Type_0} -> Type_0, DepRecord2) = true
 
 let ResultT := {T, E} => Sigma(Bool, {b} => if (b) { T } else { E })
 let result_map := {_T, _U, _E, f, r} =>
-	if (r.fst) { pair(true, f(r.snd)) } else { pair(false, r.snd) }
+	if (r.fst) { (true, f(r.snd)) } else { (false, r.snd) }
 test replay({T : Type_0, U : Type_0, E : Type_0} -> (T -> U) -> ResultT(T, E) -> ResultT(U, E), result_map) = true
 
 // Formation can split an ordinary Boolean result and prove a nested predicate by induction.
@@ -938,7 +938,7 @@ test chk_base(Fn(labeled, Bool), inspect_label, raw_label) = false
 let unrestricted_alias := compose(id_comb, Any)
 let arg_attempt := {unrestricted_alias, A} => {
 	let app := pi_app(v_sym(0), fn_sig(v_conc(unrestricted_alias), v_conc(Bool)), v_sym(1), 512)
-	let body := Eff.with_k(app, pair(p_check(512), p_check(512)))
+	let body := Eff.with_k(app, (p_check(512), p_check(512)))
 	chk_full(Fn(Fn(unrestricted_alias, Bool), Fn(A, Bool)), {_, _} => true,
 		ProofOp.Pi_Check(512).with_k(ProofOp.Pi_Check(512).with_k(body)))
 }
@@ -947,7 +947,7 @@ test arg_attempt(unrestricted_alias, Type_0) = true
 let recur_attempt := {unrestricted_alias, A} => {
 	let T := Pi(unrestricted_alias, {root} => Pi(A, {x} => Fn(Eq(root, t(x)), Bool)))
 	let fn := {_, _, _} => true
-	let app := ProofOp.Ind_App(v_conc(fn), v_sym(1), 512).with_k(pair(p_check(512), p_check(512)))
+	let app := ProofOp.Ind_App(v_conc(fn), v_sym(1), 512).with_k((p_check(512), p_check(512)))
 	chk_ind(T, fn, ProofOp.Ind_Check(512).with_k(ProofOp.Pi_Check(512).with_k(ProofOp.Pi_Check(512).with_k(app))))
 }
 test recur_attempt(unrestricted_alias, Tree) = true
@@ -955,7 +955,7 @@ test recur_attempt(unrestricted_alias, Type_0) = true
 let copy_attempt := {domain, fn, rest} => {
 	let T := Pi(Type_0, {X} => Fn(Fn(X, domain), Fn(X, Bool)))
 	let app := pi_app(v_sym(1), fn_sig(v_sym(0), v_conc(domain)), v_sym(2), 512)
-	let body := Eff.with_k(app, pair(transfer(512, 0), rest))
+	let body := Eff.with_k(app, (transfer(512, 0), rest))
 	let pf := ProofOp.Pi_Check(512).with_k(ProofOp.Pi_Check(512).with_k(ProofOp.Pi_Check(512).with_k(body)))
 	chk_full(T, fn, pf)
 }
@@ -1145,21 +1145,21 @@ test replay(inspect_abstract(rev_payload), inspect_eq_fn) = false
 test inspect_field(rev_payload, inspect_eq_fn, inspect_tag_of(hyp_of(rev_payload), v_conc(Tree))) = false
 
 // Cut the inspection lemma into a closed function and apply it to X and (true, X).
-let observe_type_fn := {X} => inspect_eq_fn(X, pair(true, X))
+let observe_type_fn := {X} => inspect_eq_fn(X, (true, X))
 let pf_observe := {
 	let sig := inspect_family(Ctx.new(empty_env, 0), 0, v_conc(eq_sigma_ty)).fst
 	let result := eval_mach(nested_env, 512, Mach.MRun(sig.snd, v_sym(0), nil)).fst
 	let pair_sig := inspect_family(Ctx.new(nested_env, 1), 0, result).fst
 	let app := ProofOp.Pi_App(v_sym(1), pair_sig, v_fork(v_leaf, v_sym(0)), 512)
-	let at_pair := app.with_k(pair(p_check(512), p_check(512)))
-	let at_type := ProofOp.Pi_App(v_conc(inspect_eq_fn), sig, v_sym(0), 512).with_k(pair(u_check(512), at_pair))
-	ProofOp.Pure_Cut(eq_sigma_ty, inspect_eq_fn).with_k(pair(pf_eq, ProofOp.Pi_Check(512).with_k(at_type)))
+	let at_pair := app.with_k((p_check(512), p_check(512)))
+	let at_type := ProofOp.Pi_App(v_conc(inspect_eq_fn), sig, v_sym(0), 512).with_k((u_check(512), at_pair))
+	ProofOp.Pure_Cut(eq_sigma_ty, inspect_eq_fn).with_k((pf_eq, ProofOp.Pi_Check(512).with_k(at_type)))
 }
 test observe_type_fn(t) = true
 test observe_type_fn(Nat) = false
 test chk_full(Fn(Type_0, Bool), observe_type_fn, pf_observe) = false
 
-let fork_payload := {X} => Sigma(Bool, {b} => if (b) { pair(X, true) } else { Unit })
+let fork_payload := {X} => Sigma(Bool, {b} => if (b) { (X, true) } else { Unit })
 test replay(inspect_abstract(fork_payload), inspect_eq_fn) = false
 test inspect_field(fork_payload, inspect_eq_fn, inspect_tag_of(hyp_of(fork_payload), v_conc(Tree))) = false
 
@@ -1179,7 +1179,7 @@ let w_env := Ty.assume(empty_env, v_conc(labeled), 0)
 test Ops.close(Ctx.new(w_env, 1), goal_call(v_conc(Tree), v_sym(0)), 512) = false
 test Env.resolve(assume_eq(w_env, v_sym(0), v_sym(1)), v_sym(0)) = v_sym(1)
 test Env.resolve(assume_eq(w_env, v_sym(1), v_sym(0)), v_sym(1)) = v_sym(0)
-let split_w_eq := ProofOp.Intensional_SplitEq(v_sym(0), v_leaf).with_k(pair(p_check(512), p_check(512)))
+let split_w_eq := ProofOp.Intensional_SplitEq(v_sym(0), v_leaf).with_k((p_check(512), p_check(512)))
 let branch_w := ProofOp.Pi_Check(512).with_k(split_w_eq)
 test check_eff(H_INTENSIONAL, Fn(Tree, Bool), always_true, branch_w) = true
 test chk_full(Fn(labeled, Bool), always_true, branch_w) = false
@@ -1206,15 +1206,15 @@ let w_projection := ProofOp.Pi_Check(512).with_k(ProofOp.Pure_StepHyp(0, v_conc(
 	p_check(512), split_field(Tree, 1, 2, false), split_field(Tree, 2, 3, false))))
 test replay(w_observer_ty, w_observer) = false
 test chk_full(w_observer_ty, w_observer, w_projection) = false
-let w_arg := {X} => pair(pair(X, t), pair(X, t))
+let w_arg := {X} => ((X, t), X, t)
 let observe_w := {X} => w_observer(w_arg(X))
 let w_node_pf := w_check2(512, u_check(512), ProofOp.Pi_Check(512).with_k(p_check(512)))
-let w_pair_pf := ProofOp.Pure_AndThen(512).with_k(pair(w_node_pf, p_check(512)))
+let w_pair_pf := ProofOp.Pure_AndThen(512).with_k((w_node_pf, p_check(512)))
 let w_cut := {
 	let node := v_fork(v_sym(0), v_leaf)
 	let sig := inspect_family(Ctx.new(empty_env, 0), 0, v_conc(w_observer_ty)).fst
-	let app := ProofOp.Pi_App(v_conc(w_observer), sig, v_fork(node, node), 512).with_k(pair(w_pair_pf, p_check(512)))
-	ProofOp.Pure_Cut(w_observer_ty, w_observer).with_k(pair(w_projection, ProofOp.Pi_Check(512).with_k(app)))
+	let app := ProofOp.Pi_App(v_conc(w_observer), sig, v_fork(node, node), 512).with_k((w_pair_pf, p_check(512)))
+	ProofOp.Pure_Cut(w_observer_ty, w_observer).with_k((w_projection, ProofOp.Pi_Check(512).with_k(app)))
 }
 test chk_full(Fn(Type_0, w_pair), w_arg, ProofOp.Pi_Check(512).with_k(w_pair_pf)) = true
 test observe_w(t) = true
@@ -1223,20 +1223,20 @@ test chk_full(Fn(Type_0, Bool), observe_w, w_cut) = false
 
 // A cut may prove a legitimate observer on Pair(Tree, Unit). Applying it to a
 // package containing an abstract binder would let the observer inspect that binder.
-let pair_observer := {x} => inspect_label(pair(x, t))
+let pair_observer := {x} => inspect_label((x, t))
 let apply_observer := {see, lemma, u} => {
 	let sig := fn_sig(v_conc(observed_pair), v_conc(Bool))
 	let app := pi_app(v_conc(see), sig, v_fork(v_sym(u), v_leaf), 512)
-	let body := Eff.with_k(pi_check(512), Eff.with_k(app, pair(p_check(512), p_check(512))))
+	let body := Eff.with_k(pi_check(512), Eff.with_k(app, (p_check(512), p_check(512))))
 	let intro := if (u == 0) { body } else { Eff.with_k(pi_check(512), body) }
-	Eff.with_k(p_cut(Fn(observed_pair, Bool), see), pair(lemma, intro))
+	Eff.with_k(p_cut(Fn(observed_pair, Bool), see), (lemma, intro))
 }
 let see_pair := apply_observer(inspect_label, Eff.with_k(pi_check(512), split_field(observed_pair, 0, 1, false)))
 test chk_full(Fn(Tree, Bool), pair_observer, see_pair(0)) = true
 test chk_full(Fn(labeled, Bool), pair_observer, see_pair(0)) = false
 test chk_full(inspect_ty_poly, {_} => pair_observer, see_pair(1)) = false
 let pair_label := {p} => is_leaf(p.fst.fst)
-let inspect_pair_label := {w} => pair_label(pair(w, t))
+let inspect_pair_label := {w} => pair_label((w, t))
 let see_label := apply_observer(pair_label, Eff.with_k(pi_check(512),
 	Eff.with_k(p_step_hyp(0, v_conc(observed_pair), 512),
 	(p_check(512), split_field(Tree, 1, 2, false), split_field(Tree, 1, 3, false)))), 0)
@@ -1255,7 +1255,7 @@ let in_domain := {A, x} => {
 let admits_specialized := {F, x} =>
 	if let Stem(A) = specialize(F) { in_domain(A, x) } else { false }
 let boxed_x := v_fork(v_sym(1), v_leaf)
-let Option := {A} => Surface.ADT({_} => [pair("None", []), pair("Some", [A])])
+let Option := {A} => Surface.ADT({_} => [("None", []), ("Some", [A])])
 let some_x := v_fork(v_conc("Some"), v_sym(1))
 test in_domain(v_conc(observed_pair), boxed_x) = false
 test in_domain(v_conc({p} => observed_pair(p)), boxed_x) = false
@@ -1279,19 +1279,19 @@ let typed_call := {
 	let dom := specialize({X} => Pair(X, Unit)).fst
 	let app := pi_app(v_sym(1), fn_sig(dom, v_conc(Bool)), v_fork(v_sym(2), v_leaf), 512)
 	let arg := p_check2(512, transfer(512, 0), p_check(512))
-	let body := Eff.with_k(app, pair(arg, p_check(512)))
+	let body := Eff.with_k(app, (arg, p_check(512)))
 	Eff.with_k(pi_check(512), Eff.with_k(pi_check(512), Eff.with_k(pi_check(512), body)))
 }
-test chk_full(use_pair, {_, f, x} => f(pair(x, t)), typed_call) = true
+test chk_full(use_pair, {_, f, x} => f((x, t)), typed_call) = true
 
 // A function that wraps a type code cannot certify it as a Tree.
-let wrap_type := {X} => pair(X, t)
+let wrap_type := {X} => (X, t)
 let wrap_proof := Eff.with_k(pi_check(512), p_check(512))
 let via_result := {
 	let sig := fn_sig(v_conc(Type_0), v_conc(observed_pair))
 	let app := pi_app(v_conc(wrap_type), sig, v_sym(0), 512)
-	let body := Eff.with_k(pi_check(512), Eff.with_k(app, pair(u_check(512), split_field(observed_pair, 1, 2, false))))
-	Eff.with_k(p_cut(Fn(Type_0, observed_pair), wrap_type), pair(wrap_proof, body))
+	let body := Eff.with_k(pi_check(512), Eff.with_k(app, (u_check(512), split_field(observed_pair, 1, 2, false))))
+	Eff.with_k(p_cut(Fn(Type_0, observed_pair), wrap_type), (wrap_proof, body))
 }
 test chk_full(Fn(Tree, observed_pair), wrap_type, wrap_proof) = true
 test chk_full(Fn(Type_0, observed_pair), wrap_type, wrap_proof) = false
@@ -1313,7 +1313,7 @@ test run_dropped(p_check(512)) = true
 test run_dropped(p_check2(512, p_check(512), p_check(512))) = true
 test in_domain(v_conc(drops_first), boxed_x) = true
 test in_domain(v_conc({v} => v == v), v_sym(1)) = true
-test in_domain(v_conc(observed_pair), v_conc(pair(0, t))) = true
+test in_domain(v_conc(observed_pair), v_conc((0, t))) = true
 test admits_specialized({X} => Pair(Unit, X), v_fork(v_leaf, v_sym(1))) = true
 test admits_specialized({X} => Pair(Unit, Pair(X, Unit)), v_fork(v_leaf, boxed_x)) = true
 test admits_specialized(Surface.List, v_fork(v_sym(1), boxed_x)) = true
@@ -1330,7 +1330,7 @@ let observe_list := {f, X} => is_leaf(f(X).fst)
 let list_candidate := {A, arg} => {
 	let sig := fn_sig(v_conc(A), v_conc(Surface.List(Tree)))
 	let app := pi_app(v_sym(0), sig, v_sym(1), 512)
-	let body := Eff.with_k(app, pair(arg, split_field(Surface.List(Tree), 2, 3, false)))
+	let body := Eff.with_k(app, (arg, split_field(Surface.List(Tree), 2, 3, false)))
 	Eff.with_k(pi_check(512), Eff.with_k(pi_check(512), body))
 }
 let list_observer_pf := list_candidate(Type_0, u_check(512))
@@ -1350,9 +1350,9 @@ test replay(Fn(Fn(Type_0, Option(Tree)), Fn(Type_0, Bool)), {f, X} => is_leaf(f(
 let pass_whole_arg := {arg_pf} => {
 	let sig := fn_sig(v_conc(Tree), v_conc(Bool))
 	let app := pi_app(v_conc(inspect_label), sig, v_sym(1), 512)
-	let call := Eff.with_k(app, pair(arg_pf, p_check(512)))
+	let call := Eff.with_k(app, (arg_pf, p_check(512)))
 	let body := Eff.with_k(pi_check(512), Eff.with_k(pi_check(512), call))
-	Eff.with_k(p_cut(Fn(Tree, Bool), inspect_label), pair(raw_label, body))
+	Eff.with_k(p_cut(Fn(Tree, Bool), inspect_label), (raw_label, body))
 }
 let split_pair_to_tree := {P} => ProofOp.Pure_StepHyp(1, P, 512).with_k(
 	(p_check(0), p_check(0), ProofOp.Pure_StepHyp(3, v_conc(Unit), 512).with_k((p_check(512), p_check(0), p_check(0)))))
@@ -1365,35 +1365,35 @@ test chk_full(Fn({v} => v == v, Bool), inspect_label, raw_label) = false
 
 // Replay the same explicit proofs on unrestricted and abstract inputs.
 let replay_both := {T, fn, pf} =>
-	pair(check_eff(H_FULL, T, fn, pf), check_cert(Cert.new(ROW_FULL, [], T, fn, pf)))
+	(check_eff(H_FULL, T, fn, pf), check_cert(Cert.new(ROW_FULL, [], T, fn, pf)))
 let raw_arg := Fn(Type_0, Fn(Tree, Bool))
-test replay_both(raw_arg, see_shape, Observer.const_univ_pf) = pair(true, true)
-test replay_both(raw_arg, see_shape, Observer.const_fn_pf) = pair(true, true)
-test replay_both(inspect_ty_poly, see_shape, Observer.const_univ_pf) = pair(false, false)
-test replay_both(inspect_ty_poly, see_shape, Observer.const_fn_pf) = pair(false, false)
+test replay_both(raw_arg, see_shape, Observer.const_univ_pf) = (true, true)
+test replay_both(raw_arg, see_shape, Observer.const_fn_pf) = (true, true)
+test replay_both(inspect_ty_poly, see_shape, Observer.const_univ_pf) = (false, false)
+test replay_both(inspect_ty_poly, see_shape, Observer.const_fn_pf) = (false, false)
 test in_domain(v_conc(Observer.constant_univ), v_sym(1)) = true
 test in_domain(v_conc(Observer.constant_fn), v_sym(1)) = true
-let eq_literal := {_, p} => p == pair(t, t)
+let eq_literal := {_, p} => p == (t, t)
 let eq_packages := {_, p, q} => p == q
 let two_packages := {X : Type_0} -> Pair(X, Unit) -> Pair(X, Unit) -> Bool
 let concrete_pair := Pair(Nat, Unit)
 let one_visible := Fn(Type_0, Fn(concrete_pair, Bool))
 let two_visible := Fn(Type_0, Fn(concrete_pair, Fn(concrete_pair, Bool)))
-test replay_both(one_visible, eq_literal, Observer.eq_literal_pf) = pair(true, true)
-test replay_both(two_visible, eq_packages, Observer.eq_packages_pf) = pair(true, true)
-test replay_both(unsplit_ty, eq_literal, Observer.eq_literal_pf) = pair(false, false)
-test replay_both(two_packages, eq_packages, Observer.eq_packages_pf) = pair(false, false)
+test replay_both(one_visible, eq_literal, Observer.eq_literal_pf) = (true, true)
+test replay_both(two_visible, eq_packages, Observer.eq_packages_pf) = (true, true)
+test replay_both(unsplit_ty, eq_literal, Observer.eq_literal_pf) = (false, false)
+test replay_both(two_packages, eq_packages, Observer.eq_packages_pf) = (false, false)
 test is_stem(Auto.auto_cert(6, 4096, unsplit_ty, eq_literal)) = false
 test is_stem(Auto.auto_cert(6, 4096, two_packages, eq_packages)) = false
 test replay(one_visible, eq_literal) = true
 test replay(two_visible, eq_packages) = true
 // StepHyp accepts an equality branch on its own subject, and rejects one on an unrelated outer package.
-let self_eq_pair := {p} => if (p == pair(t, t)) { true } else { true }
+let self_eq_pair := {p} => if (p == (t, t)) { true } else { true }
 test self_step(self_eq_pair) = true
 let package_step := {F} => {
-	let test_pair := {_, p} => if (p == pair(t, t)) { true } else { true }
+	let test_pair := {_, p} => if (p == (t, t)) { true } else { true }
 	let T := Pi(Type_0, {X} => Pi(F(X), {p} => Fn(seal(test_pair, p), Bool)))
-	let step := ProofOp.Pure_StepHyp(2, v_seal(test_pair, v_sym(1)), 4096).with_k(pair(p_check(512), p_check(512)))
+	let step := ProofOp.Pure_StepHyp(2, v_seal(test_pair, v_sym(1)), 4096).with_k((p_check(512), p_check(512)))
 	let intro := {pf} => ProofOp.Pi_Check(4096).with_k(pf)
 	chk_full(T, {_, _, _} => true, intro(intro(intro(step))))
 }
@@ -1403,13 +1403,13 @@ test package_step({X} => Pair(X, Unit)) = false
 // Intensional equality splitting is rejected under H_FULL and allowed under H_INTENSIONAL.
 let closed_eq_at := {H, T} => {
 	let done := p_check(512)
-	let eq := ProofOp.Intensional_SplitEq(v_sym(0), v_sym(1)).with_k(pair(done, done))
+	let eq := ProofOp.Intensional_SplitEq(v_sym(0), v_sym(1)).with_k((done, done))
 	let pf := ProofOp.Pi_Check(512).with_k(ProofOp.Pi_Check(512).with_k(eq))
 	check_eff(H, Fn(T, Fn(T, Bool)), {p, q} => p == q, pf)
 }
 let closed_step := {T} => {
-	let test_pair := {_, p} => if (p == pair(t, t)) { true } else { true }
-	let step := ProofOp.Pure_StepHyp(1, v_seal(test_pair, v_sym(0)), 4096).with_k(pair(p_check(512), p_check(512)))
+	let test_pair := {_, p} => if (p == (t, t)) { true } else { true }
+	let step := ProofOp.Pure_StepHyp(1, v_seal(test_pair, v_sym(0)), 4096).with_k((p_check(512), p_check(512)))
 	let pf := ProofOp.Pi_Check(4096).with_k(ProofOp.Pi_Check(4096).with_k(step))
 	chk_full(Pi(T, {p} => Fn(seal(test_pair, p), Bool)), {_, _} => true, pf)
 }
@@ -1477,7 +1477,7 @@ let via_hyp := {
 test via_hyp = true
 
 // An equality may introduce several constructors at once.
-let nested_wrap := {x} => pair(pair(x, t), t)
+let nested_wrap := {x} => ((x, t), t)
 let nested_alias := {A} => {
 	let T := Pair(Pair(A, Unit), Unit)
 	let ty := Pi(T, {p} => Pi(Tree, {x} => Fn(Eq(p, nested_wrap(x)), Bool)))
@@ -1486,10 +1486,10 @@ let nested_alias := {A} => {
 	let intro := {pf} => ProofOp.Pi_Check(512).with_k(pf)
 	let fn := {_, x, w} => if (is_leaf(w)) { is_leaf(x) } else { false }
 	let pf := intro(intro(intro(eq)))
-	pair(chk_full(ty, fn, pf), check_cert(Cert.new(ROW_FULL, [], ty, fn, pf)))
+	(chk_full(ty, fn, pf), check_cert(Cert.new(ROW_FULL, [], ty, fn, pf)))
 }
-test nested_alias(Type_0) = pair(true, true)
-test nested_alias(Nat) = pair(true, true)
+test nested_alias(Type_0) = (true, true)
+test nested_alias(Nat) = (true, true)
 let fork_wrapper := {A, x} => if let Fork(y, _) = x { A(y) } else { false }
 
 
@@ -1503,7 +1503,7 @@ let inspect_wrapped_result := {A, arg} => {
 	let done := p_check(512)
 	let split := ProofOp.Pure_StepHyp(2, v_conc(T), 512).with_k((
 		done, split_field(observed_pair, 3, 4, false), split_field(observed_pair, 3, 5, false)))
-	let body := Eff.with_k(app, pair(arg, split))
+	let body := Eff.with_k(app, (arg, split))
 	let intro := {pf} => ProofOp.Pi_Check(512).with_k(pf)
 	chk_full(ty, {f, x} => is_leaf(f(x).fst.fst), intro(intro(body)))
 }
@@ -1541,7 +1541,7 @@ test chk_full(Fn(Tree, Bool), is_leaf, ProofOp.Pi_Check(512).with_k(valid_cases)
 let try_valid := {f, pf} => chk_full(Fn(Type_0, Type_0), f,
 	ProofOp.Pi_Check(512).with_k(ProofOp.Univ_Check(512).with_k(pf)))
 test try_valid(bad_fam2, valid_cases) = false
-test try_valid(bad_fam_eq, ProofOp.Pure_SplitValid(512).with_k(pair(p_check(512), p_check(512)))) = false
+test try_valid(bad_fam_eq, ProofOp.Pure_SplitValid(512).with_k((p_check(512), p_check(512)))) = false
 test package_step({_} => Pair(Type_0, Unit)) = false
 
 // A Boolean witness carries the equation in the leaf arm and its negation in the stem arm.
@@ -1570,7 +1570,7 @@ let valid_ctx := Ctx.new(Ty.assume(empty_env, v_conc(Type_0), 0), 2)
 let valid_split := {m, arms} => Ops.split_valid({_} => true, valid_ctx, Goal.Valid(0, 1, m), 512, arms)
 let valid_shape := {u} => valid_split(Mach.MRun(v_conc(is_leaf), v_sym(u), nil), leaf_cases)
 let valid_result := {u} => valid_split(Mach.MDone(v_sym(u)), leaf_cases)
-let valid_compare := {x} => valid_split(Mach.MRun(Val.VEq1(x), v_sym(1), nil), pair(p_check(0), p_check(0)))
+let valid_compare := {x} => valid_split(Mach.MRun(Val.VEq1(x), v_sym(1), nil), (p_check(0), p_check(0)))
 test valid_shape(1) = true
 test valid_shape(0) = false
 test valid_result(1) = true
@@ -1618,17 +1618,17 @@ test replay(Fn(nat_stem, Bool), {x} => is_leaf(x.fst)) = true
 test Env.has_type(alias_fields(type_stem, t), v_sym(1), v_conc(Type_0)) = true
 test Env.has_type(alias_fields(nat_stem, t), v_sym(1), v_conc(Nat)) = true
 test Env.has_type(alias_fields(Pair(type_pair, Unit), nested_wrap), v_sym(1), v_conc(Type_0)) = true
-test Env.has_type(alias_fields(Pair(unary(Type_0), Unit), {x} => pair(t(x), t)), v_sym(1), v_conc(Type_0)) = true
-let nested_alias_fields := alias_fields(Pair(Pair(type_pair, Unit), Unit), {x} => pair(nested_wrap(x), t))
+test Env.has_type(alias_fields(Pair(unary(Type_0), Unit), {x} => (t(x), t)), v_sym(1), v_conc(Type_0)) = true
+let nested_alias_fields := alias_fields(Pair(Pair(type_pair, Unit), Unit), {x} => (nested_wrap(x), t))
 test Env.has_type(nested_alias_fields, v_sym(1), v_conc(Type_0)) = true
 
 // ---- 10. Curry-Style Erased Universal Quantification (`v_k_shaped` Pi Elimination) ----
 
-let ErasedForall := {fam, v} => Pi(Type_0, fam, pair(t, v))
-let app_step := {f, sig, x, steps, pfx, rest} => ProofOp.Pi_App(f, sig, x, steps).with_k(pair(pfx, rest))
+let ErasedForall := {fam, v} => Pi(Type_0, fam, (t, v))
+let app_step := {f, sig, x, steps, pfx, rest} => ProofOp.Pi_App(f, sig, x, steps).with_k((pfx, rest))
 let erased_id_fam := {A} => Fn(A, A)
 let erased_id_ty := ErasedForall(erased_id_fam)
-let erased_id_sig := pair(v_conc(Type_0), v_conc(erased_id_fam))
+let erased_id_sig := (v_conc(Type_0), v_conc(erased_id_fam))
 
 // Introduction and formation (`: Type_1`, not `: Type_0`).
 let pf_erased_id := ProofOp.Pi_Check(2048).with_k(ProofOp.Pi_Check(2048).with_k(transfer(2048, 0)))
@@ -1640,7 +1640,7 @@ test chk_base(Type_1, erased_id_ty, pf_erased_id_ty) = true
 test chk_base(Type_0, erased_id_ty, pf_erased_id_ty) = false
 
 // Abstract elimination: instantiate `f : ErasedForall({A} => A -> A)` at both `Nat` and `Bool`.
-let use_erased_id := {f} => pair(f(3), f(true))
+let use_erased_id := {f} => (f(3), f(true))
 let pf_use_erased_id := ProofOp.Pi_Check(2048).with_k(
 	app_step(v_fork(v_leaf, v_sym(0)), erased_id_sig, v_conc(Nat), 2048, u_check(64),
 	app_step(v_fork(v_leaf, v_sym(0)), erased_id_sig, v_conc(Bool), 2048, u_check(64),
@@ -1657,8 +1657,8 @@ let pf_erased_const := ProofOp.Pi_Check(2048).with_k(ProofOp.Pi_Check(2048).with
 	ProofOp.Pi_Check(2048).with_k(ProofOp.Pi_Check(2048).with_k(transfer(2048, 0)))))
 test chk_base(erased_const_ty, {x, _y} => x, pf_erased_const) = true
 let pf_use_erased_const := ProofOp.Pi_Check(2048).with_k(
-	app_step(v_fork(v_leaf, v_sym(0)), pair(v_conc(Type_0), v_conc(erased_const_fam)), v_conc(Nat), 2048, u_check(64),
-	app_step(v_fork(v_leaf, v_sym(0)), pair(v_conc(Type_0), v_conc(erased_const_inner(Nat))),
+	app_step(v_fork(v_leaf, v_sym(0)), (v_conc(Type_0), v_conc(erased_const_fam)), v_conc(Nat), 2048, u_check(64),
+	app_step(v_fork(v_leaf, v_sym(0)), (v_conc(Type_0), v_conc(erased_const_inner(Nat))),
 		v_conc(Bool), 2048, u_check(64),
 	app_step(v_sym(0), fn_sig(v_conc(Nat), v_conc(Fn(Bool, Nat))), v_conc(2), 512, p_check(256),
 	app_step(v_sym(3), fn_sig(v_conc(Bool), v_conc(Nat)), v_conc(true), 512, p_check(64),
@@ -1668,14 +1668,14 @@ test chk_base(Fn(erased_const_ty, Nat), {k} => k(2, true), pf_use_erased_const) 
 // Nested 2-level `K (K f)` elimination (the `Surface.Fold` pattern).
 let k2_inner := {A} => {B} => Fn(Surface.List(A), Fn(B, Fn(Fn(A, Fn(B, B)), B)))
 let k2_outer := {A} => Pi(Type_0, k2_inner(A))
-let k2_fold_ty := {f} => Pi(Type_0, k2_outer, pair(t, pair(t, f)))
+let k2_fold_ty := {f} => Pi(Type_0, k2_outer, (t, t, f))
 let use_k2_fold := {f} => f(nil, true, {_a, b} => b)
 let k2_step_ty := Fn(Nat, Fn(Bool, Bool))
 let k2_acc_ty := Fn(Bool, Fn(k2_step_ty, Bool))
 let pf_use_k2_fold := ProofOp.Pi_Check(2048).with_k(
-	app_step(v_fork(v_leaf, v_fork(v_leaf, v_sym(0))), pair(v_conc(Type_0), v_conc(k2_outer)),
+	app_step(v_fork(v_leaf, v_fork(v_leaf, v_sym(0))), (v_conc(Type_0), v_conc(k2_outer)),
 		v_conc(Nat), 2048, u_check(64),
-	app_step(v_fork(v_leaf, v_sym(0)), pair(v_conc(Type_0), v_conc(k2_inner(Nat))), v_conc(Bool), 2048, u_check(64),
+	app_step(v_fork(v_leaf, v_sym(0)), (v_conc(Type_0), v_conc(k2_inner(Nat))), v_conc(Bool), 2048, u_check(64),
 	app_step(v_sym(0), fn_sig(v_conc(Surface.List(Nat)), v_conc(k2_acc_ty)), v_conc(nil), 512, p_check(256),
 	app_step(v_sym(3), fn_sig(v_conc(Bool), v_conc(Fn(k2_step_ty, Bool))), v_conc(true), 512, p_check(64),
 	app_step(v_sym(4), fn_sig(v_conc(k2_step_ty), v_conc(Bool)), v_conc({_a, b} => b), 512,
@@ -1686,7 +1686,7 @@ test chk_full(Fn(k2_fold_ty, Bool), use_k2_fold, pf_use_k2_fold) = true
 // Concrete / imported `v_conc(pair(t, v))` K-shaped `LPi` elimination via `check_cert`.
 let dep_erased_id := Cert.new(ROW_BASE, [], erased_id_ty, identity, pf_erased_id)
 let pf_client_erased_id :=
-	app_step(v_conc(pair(t, identity)), erased_id_sig, v_conc(Nat), 2048, u_check(64),
+	app_step(v_conc((t, identity)), erased_id_sig, v_conc(Nat), 2048, u_check(64),
 		transfer_pf(256, 0, endo_nat_ty))
 test check_cert(dep_erased_id) = true
 test check_cert(Cert.new(ROW_BASE, [dep_erased_id], Fn(Nat, Nat), identity, pf_client_erased_id)) = true
@@ -1700,7 +1700,7 @@ let pf_bad_ty_arg_p := ProofOp.Pi_Check(2048).with_k(
 test chk_full(Fn(erased_id_ty, Unit), {_f} => t, pf_bad_ty_arg) = false
 test chk_full(Fn(erased_id_ty, Unit), {_f} => t, pf_bad_ty_arg_p) = false
 
-let forged_erased_sig := pair(v_conc(Type_0), v_conc({_A} => Empty))
+let forged_erased_sig := (v_conc(Type_0), v_conc({_A} => Empty))
 let pf_forged_sig := ProofOp.Pi_Check(2048).with_k(
 	app_step(v_fork(v_leaf, v_sym(0)), forged_erased_sig, v_conc(Nat), 2048, u_check(64),
 		ProofOp.Pure_StepHyp(0, v_conc(Empty), 64).with_k(p_check(64))))

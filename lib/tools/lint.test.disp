@@ -39,10 +39,10 @@ raw let s_fut := raw_str_concat([
 	"c : Nat := a.snd.fst", nl
 ])
 test lint_source(s_fut, "lib/fut.disp", "checked") = []
-test lint_count_sevs(lint_source_future(s_fut, "lib/fut.disp", "checked", "warning")).snd = 4
-test lint_count_sevs(lint_source_future(s_fut, "lib/fut.disp", "checked", "error")).fst = 4
+test lint_count_sevs(lint_source_future(s_fut, "lib/fut.disp", "checked", "warning")).snd = 5
+test lint_count_sevs(lint_source_future(s_fut, "lib/fut.disp", "checked", "error")).fst = 5
 raw let s_fut_supp := raw_str_concat(["// lint-allow-file(future-all)", nl, s_fut])
 test lint_source_future(s_fut_supp, "lib/fut.disp", "checked", "error") = []
-// Lambda returning a 2-pair inside a 2-pair is NOT flagged as nested pair spine
-raw let s_lam_pair := raw_str_concat(["ok : Pair(Nat -> Pair(Nat, Nat), Nat) := pair({x} => pair(x, x), 1)", nl])
+// Lambda returning a 2-pair inside a 2-pair, and curried 1-arg `pair(x)`, are NOT flagged
+raw let s_lam_pair := raw_str_concat(["ok : Pair(Nat -> Pair(Nat, Nat), Nat) := ({x} => (x, x), 1)", nl, "cur : Nat -> Pair(Nat, Nat) := pair(1)", nl])
 test lint_source_future(s_lam_pair, "lib/ok_lam.disp", "checked", "error") = []

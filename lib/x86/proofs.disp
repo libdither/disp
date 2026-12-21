@@ -15,8 +15,8 @@ open use raw "fo_x86.disp"
 
 let X86_PROOF_FUEL := 32768
 // `x86_pcm_disjoint_slots` unpacks the 5 nested Sigmas of `MaskPCM.star` plus `cells.snd`.
-let elab_settings := cons(pair("seed_depth", 8), elab_settings)
-let later := {go, x} => pair(go, x).snd
+let elab_settings := cons(("seed_depth", 8), elab_settings)
+let later := {go, x} => (go, x).snd
 
 rec x86_succs : {n : Nat} -> (Tree -> Tree) :=>
 	if (is_zero(n)) { {e} => e }
@@ -736,11 +736,11 @@ cert_x86_fo_lower_core : Any := {go} => {
 	let run_e2e := {prog, a0, exp} =>
 		x86_exec(prog, abi, mk_ctx17(a0, y0), 96) == XStatus.Done(exp, mk_ctx17(a0, y0))
 	let ok_fo_e2e :=
-		fo_eval_entry(m_sel, [true, pair(false, false)]) == true &&
-		fo_eval_entry(m_sel, [false, pair(false, false)]) == pair(false, false) &&
-		fo_eval_entry(m_proj, [pair(false, true), true]) == false &&
-		fo_eval_entry(m_proj, [false, pair(false, false)]) == true &&
-		fo_eval_entry(m_proj, [true, pair(false, false)]) == pair(false, false)
+		fo_eval_entry(m_sel, [true, (false, false)]) == true &&
+		fo_eval_entry(m_sel, [false, (false, false)]) == (false, false) &&
+		fo_eval_entry(m_proj, [(false, true), true]) == false &&
+		fo_eval_entry(m_proj, [false, (false, false)]) == true &&
+		fo_eval_entry(m_proj, [true, (false, false)]) == (false, false)
 	let ok_sel_e2e :=
 		run_e2e(p_sel, u1, u1) && run_e2e(p_sel_opt, u1, u1) &&
 		run_e2e(p_sel, u2, y0) && run_e2e(p_sel_opt, u2, y0)

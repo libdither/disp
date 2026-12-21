@@ -70,34 +70,34 @@ raw impl ProofGuide {
 
 	load := {dir, state, r} => {
 		let (key, _, _, _, _, _, n, object) := r
-		if (object == "-") { IO.pure(pair(ProofGuide.method(r), [])) }
+		if (object == "-") { IO.pure((ProofGuide.method(r), [])) }
 		else {
 			data <- Archive.get(dir, domain(state, key), object)
 			let codes := Template.unpack(data)
 			if (Template.pack(codes) != data || U64.of_nat(Template.count(codes)) != n ||
 				nat_lt(27, raw_len(codes))) { Archive.fail("invalid proof template") }
-			else { IO.pure(pair("template", codes)) }
+			else { IO.pure(("template", codes)) }
 		}
 	}
 
 	lookup := {policy, key} => {
 		let (dir, state, mode, receipts) := policy
 		let hit := raw_assoc_lookup(receipts, key)
-		if (mode != "auto") { IO.pure(pair(mode, [])) }
-		else if (is_stem(hit)) { ProofGuide.load(dir, state, pair(key, hit.fst)) }
-		else { IO.pure(pair("full", [])) }
+		if (mode != "auto") { IO.pure((mode, [])) }
+		else if (is_stem(hit)) { ProofGuide.load(dir, state, (key, hit.fst)) }
+		else { IO.pure(("full", [])) }
 	}
 
 	read := {dir, store} => {
 		let (state, rows) := store
 		id <- if (state == "-") { IO.pure("-") } else { Archive.pointer(dir, pointer(state)) }
-		if (id == "-") { IO.pure(pair("-", [])) }
+		if (id == "-") { IO.pure(("-", [])) }
 		else {
 			data <- Archive.get(dir, kind, id)
 			let receipts := map(Archive.lines(data).tail, decode)
 			if (encode(state, receipts) != data || not(valid(rows, receipts))) {
 				Archive.fail("invalid proof history")
-			} else { IO.pure(pair(id, receipts)) }
+			} else { IO.pure((id, receipts)) }
 		}
 	}
 
@@ -107,7 +107,7 @@ raw impl ProofGuide {
 		else {
 			id <- Archive.put(dir, kind, encode(state, receipts))
 			_ <- Archive.switch(Archive.path(dir, pointer(state)), id)
-			IO.pure(pair(id, receipts))
+			IO.pure((id, receipts))
 		}
 	}
 }

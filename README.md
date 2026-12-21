@@ -128,14 +128,14 @@ test is_even(3) = false
 
 // Non-structural recursion (like halving) takes an explicit `fuel : Nat` via `PartialFn`:
 rec log2_go : PartialFn(Nat, Nat) := {fuel, n} =>
-	if (is_zero(fuel)) { pair(false, unit) }
-	else if (is_zero(n) || is_zero(nat_pred(n))) { pair(true, 0) }
+	if (is_zero(fuel)) { (false, unit) }
+	else if (is_zero(n) || is_zero(nat_pred(n))) { (true, 0) }
 	else {
 		let r := log2_go(nat_pred(fuel), Nat.halve(n))
-		if (r.fst) { pair(true, succ(r.snd)) } else { r }
+		if (r.fst) { (true, succ(r.snd)) } else { r }
 	}
-test log2_go(8, 8) = pair(true, 3)
-test log2_go(2, 8) = pair(false, unit)
+test log2_go(8, 8) = (true, 3)
+test log2_go(2, 8) = (false, unit)
 ```
 
 ### Proofs and verified optimizations
@@ -203,7 +203,7 @@ test Claim.cegis(
 	pool,
 	[],
 	30
-) = pair(Some({x} => x), [false, true])
+) = (Some({x} => x), [false, true])
 ```
 
 The [native frontend](lib/frontend/cli.disp) elaborates these definitions and the [kernel](core/kernel.disp) checks proofs. See [FOUNDATIONS.md](FOUNDATIONS.md) for the design history.

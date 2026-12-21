@@ -16,9 +16,9 @@ bin_equiv_ua_beta : UaBeta := {_n} => qed
 // The standalone check starts empty. Check both recursive workers before
 // comparing transport and conversion at a symbolic natural number.
 test check_all(CHECK_DEPTH, CHECK_FUEL, [
-	pair("bin_succ", pair(BinNat -> BinNat, bin_succ)),
-	pair("bin_of_nat_acc", pair(Nat -> BinNat -> BinNat, bin_of_nat_acc)),
-	pair("beta", pair(UaBeta, bin_equiv_ua_beta))
+	("bin_succ", BinNat -> BinNat, bin_succ),
+	("bin_of_nat_acc", Nat -> BinNat -> BinNat, bin_of_nat_acc),
+	("beta", UaBeta, bin_equiv_ua_beta)
 ]) = true
 test Kan.transport(
 	Cube.discrete(Nat), Cube.discrete(BinNat), Bridge.equiv_to_ua(Nat, BinNat, bin_equiv), 13

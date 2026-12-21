@@ -32,7 +32,7 @@ raw let rec we_cat_all := {xss} =>
 	if (xss.is_nil) { [] } else { we_cat(xss.head, we_cat_all(xss.tail)) }
 
 raw let rec we_divmod_128_go := {n, q} =>
-	if (nat_lt(n, 128)) { pair(q, n) }
+	if (nat_lt(n, 128)) { (q, n) }
 	else { we_divmod_128_go(raw_nat_sub(n, 128), succ(q)) }
 
 /// Unsigned LEB128 encoding for a `Nat`.
@@ -86,11 +86,11 @@ raw let rec we_repeat := {n, x} =>
 
 raw let we_normalize_input := {prog} => {
 	let tag := prog.fst
-	if (tag == "WFunc") { pair(false, pair([prog], 0)) }
-	else if (tag == "WTFunc") { pair(true, pair([prog], 0)) }
-	else if (tag == "WModule") { pair(false, prog.snd) }
-	else if (tag == "WTModule") { pair(true, prog.snd) }
-	else { pair(false, pair([], 0)) }
+	if (tag == "WFunc") { (false, [prog], 0) }
+	else if (tag == "WTFunc") { (true, [prog], 0) }
+	else if (tag == "WModule") { (false, prog.snd) }
+	else if (tag == "WTModule") { (true, prog.snd) }
+	else { (false, [], 0) }
 }
 
 raw let rec we_max_mem_words := {fns, acc} =>
@@ -102,15 +102,15 @@ raw let rec we_fn_arities := {fns} =>
 	else { cons(WFunc.arity(fns.head), we_fn_arities(fns.tail)) }
 
 // Signed small integer as `pair(is_neg, mag)` for static stack-delta calculation
-raw let si_pos := {n} => pair(false, n)
-raw let si_neg := {n} => if (is_zero(n)) { pair(false, 0) } else { pair(true, n) }
+raw let si_pos := {n} => (false, n)
+raw let si_neg := {n} => if (is_zero(n)) { (false, 0) } else { (true, n) }
 
 raw let si_add := {a, b} => {
 	let (na, ma) := a
 	let (nb, mb) := b
-	if (na == nb) { pair(na, raw_nat_add(ma, mb)) }
-	else if (nat_le(mb, ma)) { pair(na, raw_nat_sub(ma, mb)) }
-	else { pair(nb, raw_nat_sub(mb, ma)) }
+	if (na == nb) { (na, raw_nat_add(ma, mb)) }
+	else if (nat_le(mb, ma)) { (na, raw_nat_sub(ma, mb)) }
+	else { (nb, raw_nat_sub(mb, ma)) }
 }
 
 raw let si_is_pos := {a} => not(a.fst) && not(is_zero(a.snd))
@@ -143,14 +143,14 @@ raw mutual {
 // ---- 3. TConst Interning & Instruction Bytecode Emission
 
 raw let rec we_intern_tconst_go := {pool_rev, idx, v} =>
-	if (pool_rev.is_nil) { pair("None", t) }
-	else if (pool_rev.head == v) { pair("Some", idx) }
+	if (pool_rev.is_nil) { ("None", t) }
+	else if (pool_rev.head == v) { ("Some", idx) }
 	else { we_intern_tconst_go(pool_rev.tail, nat_pred(idx), v) }
 
 raw let we_intern_tconst := {pool_rev, pool_len, v} => {
-	let hit := if (is_zero(pool_len)) { pair("None", t) } else { we_intern_tconst_go(pool_rev, nat_pred(pool_len), v) }
-	if (hit.fst == "Some") { pair(hit.snd, pair(pool_rev, pool_len)) }
-	else { pair(pool_len, pair(cons(v, pool_rev), succ(pool_len))) }
+	let hit := if (is_zero(pool_len)) { ("None", t) } else { we_intern_tconst_go(pool_rev, nat_pred(pool_len), v) }
+	if (hit.fst == "Some") { (hit.snd, pool_rev, pool_len) }
+	else { (pool_len, cons(v, pool_rev), succ(pool_len)) }
 }
 
 // Fixed tree-host import table indices (used only for `WTFunc` / `WTModule`)
@@ -170,40 +170,40 @@ raw let TREE_IMPORT_COUNT := 9
 // Returns `pair(bytes, tpool')`
 raw mutual {
 	let we_emit_seq := {ctx, seq, tpool} =>
-		if (seq.is_nil) { pair([], tpool) }
+		if (seq.is_nil) { ([], tpool) }
 		else {
 			let (b1, tp1) := we_emit_instr(ctx, seq.head, tpool)
 			let (b2, tp2) := we_emit_seq(ctx, seq.tail, tp1)
-			pair(we_cat(b1, b2), tp2)
+			(we_cat(b1, b2), tp2)
 		}
 
 	let we_emit_instr := {ctx, ins, tpool} => {
 		let (arities, (call_base, scratch_idx)) := ctx
 		let (op, pay) := ins
-		if (op == "Const") { pair(cons(66, we_sleb_u64(pay)), tpool) }
-		else if (op == "LGet") { pair(cons(32, we_uleb_nat(pay)), tpool) }
-		else if (op == "LSet") { pair(cons(33, we_uleb_nat(pay)), tpool) }
-		else if (op == "LTee") { pair(cons(34, we_uleb_nat(pay)), tpool) }
-		else if (op == "Drop") { pair([26], tpool) }
-		else if (op == "Ret") { pair([15], tpool) }
-		else if (op == "Trap") { pair([0], tpool) }
-		else if (op == "Add") { pair([124], tpool) }
-		else if (op == "Sub") { pair([125], tpool) }
-		else if (op == "Mul") { pair([126], tpool) }
-		else if (op == "DivU") { pair([128], tpool) }
-		else if (op == "RemU") { pair([130], tpool) }
-		else if (op == "And") { pair([131], tpool) }
-		else if (op == "Or") { pair([132], tpool) }
-		else if (op == "Xor") { pair([133], tpool) }
-		else if (op == "Shl") { pair([134], tpool) }
-		else if (op == "ShrU") { pair([136], tpool) }
-		else if (op == "Eq") { pair([81, 173], tpool) }
-		else if (op == "LtU") { pair([84, 173], tpool) }
-		else if (op == "LeU") { pair([88, 173], tpool) }
+		if (op == "Const") { (cons(66, we_sleb_u64(pay)), tpool) }
+		else if (op == "LGet") { (cons(32, we_uleb_nat(pay)), tpool) }
+		else if (op == "LSet") { (cons(33, we_uleb_nat(pay)), tpool) }
+		else if (op == "LTee") { (cons(34, we_uleb_nat(pay)), tpool) }
+		else if (op == "Drop") { ([26], tpool) }
+		else if (op == "Ret") { ([15], tpool) }
+		else if (op == "Trap") { ([0], tpool) }
+		else if (op == "Add") { ([124], tpool) }
+		else if (op == "Sub") { ([125], tpool) }
+		else if (op == "Mul") { ([126], tpool) }
+		else if (op == "DivU") { ([128], tpool) }
+		else if (op == "RemU") { ([130], tpool) }
+		else if (op == "And") { ([131], tpool) }
+		else if (op == "Or") { ([132], tpool) }
+		else if (op == "Xor") { ([133], tpool) }
+		else if (op == "Shl") { ([134], tpool) }
+		else if (op == "ShrU") { ([136], tpool) }
+		else if (op == "Eq") { ([81, 173], tpool) }
+		else if (op == "LtU") { ([84, 173], tpool) }
+		else if (op == "LeU") { ([88, 173], tpool) }
 		else if (op == "Load") {
 			// Address (word index as i64) on stack -> i32.wrap_i64; i32.const 3; i32.shl; i64.load align=3 offset=8*pay
 			let byte_off := raw_nat_mul(pay, 8)
-			pair(we_cat([167, 65, 3, 116, 41, 3], we_uleb_nat(byte_off)), tpool)
+			(we_cat([167, 65, 3, 116, 41, 3], we_uleb_nat(byte_off)), tpool)
 		}
 		else if (op == "Store") {
 			// Stack: [addr: i64, val: i64]
@@ -213,35 +213,35 @@ raw mutual {
 			let p2 := [167, 65, 3, 116]
 			let p3 := cons(32, we_uleb_nat(scratch_idx))
 			let p4 := we_cat([55, 3], we_uleb_nat(byte_off))
-			pair(we_cat_all([p1, p2, p3, p4]), tpool)
+			(we_cat_all([p1, p2, p3, p4]), tpool)
 		}
-		else if (op == "TLeaf") { pair([16, IMP_T_LEAF], tpool) }
+		else if (op == "TLeaf") { ([16, IMP_T_LEAF], tpool) }
 		else if (op == "TConst") {
 			let (idx, tp1) := we_intern_tconst(tpool.fst, tpool.snd, pay)
-			pair(we_cat(cons(65, we_sleb_nat(idx)), [16, IMP_T_CONST]), tp1)
+			(we_cat(cons(65, we_sleb_nat(idx)), [16, IMP_T_CONST]), tp1)
 		}
-		else if (op == "TTag") { pair([16, IMP_T_TAG], tpool) }
-		else if (op == "TChild0") { pair([16, IMP_T_CHILD0], tpool) }
-		else if (op == "TChild1") { pair([16, IMP_T_CHILD1], tpool) }
-		else if (op == "TMkStem") { pair([16, IMP_T_MK_STEM], tpool) }
-		else if (op == "TMkFork") { pair([16, IMP_T_MK_FORK], tpool) }
-		else if (op == "TEq") { pair([16, IMP_T_EQ], tpool) }
-		else if (op == "TApply") { pair([16, IMP_T_APPLY], tpool) }
-		else if (op == "Call") { pair(cons(16, we_uleb_nat(raw_nat_add(call_base, pay))), tpool) }
-		else if (op == "Br") { pair(cons(12, we_uleb_nat(pay)), tpool) }
+		else if (op == "TTag") { ([16, IMP_T_TAG], tpool) }
+		else if (op == "TChild0") { ([16, IMP_T_CHILD0], tpool) }
+		else if (op == "TChild1") { ([16, IMP_T_CHILD1], tpool) }
+		else if (op == "TMkStem") { ([16, IMP_T_MK_STEM], tpool) }
+		else if (op == "TMkFork") { ([16, IMP_T_MK_FORK], tpool) }
+		else if (op == "TEq") { ([16, IMP_T_EQ], tpool) }
+		else if (op == "TApply") { ([16, IMP_T_APPLY], tpool) }
+		else if (op == "Call") { (cons(16, we_uleb_nat(raw_nat_add(call_base, pay))), tpool) }
+		else if (op == "Br") { (cons(12, we_uleb_nat(pay)), tpool) }
 		else if (op == "BrIf") {
 			// `eval.disp` `BrIf` pops an `i64` condition (`!= 0`); Wasm `br_if` takes `i32`
-			pair(we_cat([80, 69, 13], we_uleb_nat(pay)), tpool)
+			(we_cat([80, 69, 13], we_uleb_nat(pay)), tpool)
 		}
 		else if (op == "Block") {
 			let bt := if (si_is_pos(we_seq_delta(arities, pay))) { WASM_I64 } else { WASM_VOID }
 			let (bb, tp1) := we_emit_seq(ctx, pay, tpool)
-			pair(cons(2, cons(bt, we_cat(bb, [11]))), tp1)
+			(cons(2, cons(bt, we_cat(bb, [11]))), tp1)
 		}
 		else if (op == "Loop") {
 			let bt := if (si_is_pos(we_seq_delta(arities, pay))) { WASM_I64 } else { WASM_VOID }
 			let (bb, tp1) := we_emit_seq(ctx, pay, tpool)
-			pair(cons(3, cons(bt, we_cat(bb, [11]))), tp1)
+			(cons(3, cons(bt, we_cat(bb, [11]))), tp1)
 		}
 		else if (op == "If") {
 			let (th, el) := pay
@@ -252,9 +252,9 @@ raw mutual {
 			let tail_bytes :=
 				if (el.is_nil) { we_cat(b_th, [11]) }
 				else { we_cat(b_th, cons(5, we_cat(b_el, [11]))) }
-			pair(we_cat([80, 69, 4, bt], tail_bytes), tp2)
+			(we_cat([80, 69, 4, bt], tail_bytes), tp2)
 		}
-		else { pair([0], tpool) }
+		else { ([0], tpool) }
 	}
 }
 
@@ -264,44 +264,44 @@ raw let we_encode_type_sig := {params, results} =>
 	cons(96, we_cat_all([we_uleb_nat(raw_len(params)), params, we_uleb_nat(raw_len(results)), results]))
 
 raw let rec we_intern_type_go := {sigs, idx, sig} =>
-	if (sigs.is_nil) { pair("None", t) }
-	else if (sigs.head == sig) { pair("Some", idx) }
+	if (sigs.is_nil) { ("None", t) }
+	else if (sigs.head == sig) { ("Some", idx) }
 	else { we_intern_type_go(sigs.tail, succ(idx), sig) }
 
 raw let we_intern_type := {sigs, sig} => {
 	let hit := we_intern_type_go(sigs, 0, sig)
-	if (hit.fst == "Some") { pair(hit.snd, sigs) }
-	else { pair(raw_len(sigs), raw_append(sigs, [sig])) }
+	if (hit.fst == "Some") { (hit.snd, sigs) }
+	else { (raw_len(sigs), raw_append(sigs, [sig])) }
 }
 
 raw let TREE_IMP_SPECS := [
-	pair("t_leaf", pair([], [WASM_I64])),
-	pair("t_tag", pair([WASM_I64], [WASM_I64])),
-	pair("t_child0", pair([WASM_I64], [WASM_I64])),
-	pair("t_child1", pair([WASM_I64], [WASM_I64])),
-	pair("t_mk_stem", pair([WASM_I64], [WASM_I64])),
-	pair("t_mk_fork", pair([WASM_I64, WASM_I64], [WASM_I64])),
-	pair("t_eq", pair([WASM_I64, WASM_I64], [WASM_I64])),
-	pair("t_apply", pair([WASM_I64, WASM_I64], [WASM_I64])),
-	pair("t_const", pair([WASM_I32], [WASM_I64]))
+	("t_leaf", [], [WASM_I64]),
+	("t_tag", [WASM_I64], [WASM_I64]),
+	("t_child0", [WASM_I64], [WASM_I64]),
+	("t_child1", [WASM_I64], [WASM_I64]),
+	("t_mk_stem", [WASM_I64], [WASM_I64]),
+	("t_mk_fork", [WASM_I64, WASM_I64], [WASM_I64]),
+	("t_eq", [WASM_I64, WASM_I64], [WASM_I64]),
+	("t_apply", [WASM_I64, WASM_I64], [WASM_I64]),
+	("t_const", [WASM_I32], [WASM_I64])
 ]
 
 raw let rec we_register_imports := {specs, sigs} =>
-	if (specs.is_nil) { pair([], sigs) }
+	if (specs.is_nil) { ([], sigs) }
 	else {
 		let (nm, sig) := specs.head
 		let (tid, sigs1) := we_intern_type(sigs, sig)
 		let (rest, sigs2) := we_register_imports(specs.tail, sigs1)
-		pair(cons(pair(nm, tid), rest), sigs2)
+		(cons((nm, tid), rest), sigs2)
 	}
 
 raw let rec we_register_fns := {arities, sigs} =>
-	if (arities.is_nil) { pair([], sigs) }
+	if (arities.is_nil) { ([], sigs) }
 	else {
-		let sig := pair(we_repeat(arities.head, WASM_I64), [WASM_I64])
+		let sig := (we_repeat(arities.head, WASM_I64), [WASM_I64])
 		let (tid, sigs1) := we_intern_type(sigs, sig)
 		let (rest, sigs2) := we_register_fns(arities.tail, sigs1)
-		pair(cons(tid, rest), sigs2)
+		(cons(tid, rest), sigs2)
 	}
 
 raw let rec we_encode_types_go := {sigs} =>
@@ -335,17 +335,17 @@ raw let we_emit_one_fn := {arities, call_base, is_tree, fn, tpool} => {
 	let scratch_idx := raw_nat_add(ar, nl)
 	let local_decl := we_cat([1], we_cat(we_uleb_nat(total_extra), [WASM_I64]))
 	let pre_init := if (is_tree && not(is_zero(nl))) { we_init_tree_locals(ar, nl) } else { [] }
-	let (body_b, tp1) := we_emit_seq(pair(arities, pair(call_base, scratch_idx)), WFunc.body(fn), tpool)
+	let (body_b, tp1) := we_emit_seq((arities, call_base, scratch_idx), WFunc.body(fn), tpool)
 	let fn_bytes := we_cat_all([local_decl, pre_init, body_b, [11]])
-	pair(we_cat(we_uleb_nat(raw_len(fn_bytes)), fn_bytes), tp1)
+	(we_cat(we_uleb_nat(raw_len(fn_bytes)), fn_bytes), tp1)
 }
 
 raw let rec we_emit_all_fns := {arities, call_base, is_tree, fns, tpool} =>
-	if (fns.is_nil) { pair([], tpool) }
+	if (fns.is_nil) { ([], tpool) }
 	else {
 		let (b1, tp1) := we_emit_one_fn(arities, call_base, is_tree, fns.head, tpool)
 		let (b2, tp2) := we_emit_all_fns(arities, call_base, is_tree, fns.tail, tp1)
-		pair(we_cat(b1, b2), tp2)
+		(we_cat(b1, b2), tp2)
 	}
 
 raw let rec we_div_ceil_pages := {words, pages} =>
@@ -355,7 +355,7 @@ raw let rec we_div_ceil_pages := {words, pages} =>
 
 raw let we_module := {is_tree, fns, exports, count, code_bodies} => {
 	let arities := we_fn_arities(fns)
-	let (imps, sigs1) := if (is_tree) { we_register_imports(TREE_IMP_SPECS, []) } else { pair([], []) }
+	let (imps, sigs1) := if (is_tree) { we_register_imports(TREE_IMP_SPECS, []) } else { ([], []) }
 	let (fn_tids, sigs2) := we_register_fns(arities, sigs1)
 
 	let sec_type := we_section(1, we_cat(we_uleb_nat(raw_len(sigs2)), we_encode_types_go(sigs2)))
@@ -390,8 +390,8 @@ raw wasm_emit_module_with_tconsts :: {prog : Tree} -> Pair(List(Nat), List(Tree)
 	let arities := we_fn_arities(fns)
 	let call_base := if (is_tree) { TREE_IMPORT_COUNT } else { 0 }
 	let run_export := we_cat_all([we_name("run"), [0], we_uleb_nat(raw_nat_add(call_base, entry_idx))])
-	let (code_bodies, final_tp) := we_emit_all_fns(arities, call_base, is_tree, fns, pair([], 0))
-	pair(we_module(is_tree, fns, run_export, 1, code_bodies), raw_rev(final_tp.fst))
+	let (code_bodies, final_tp) := we_emit_all_fns(arities, call_base, is_tree, fns, ([], 0))
+	(we_module(is_tree, fns, run_export, 1, code_bodies), raw_rev(final_tp.fst))
 }
 
 // Each module numbers its own functions from zero. Relocate calls while
@@ -409,8 +409,8 @@ raw let rec we_groups := {entries, base, pool} =>
 
 /// Link named WTModules and return their shared tree constants in import order.
 raw wasm_emit_named_trees :: {entries : List(Tree)} -> Pair(List(Nat), List(Tree)) :=> {
-	let (fns, names, code, pool) := we_groups(entries, TREE_IMPORT_COUNT, pair([], 0))
-	pair(we_module(true, fns, names, raw_len(entries), code), raw_rev(pool.fst))
+	let (fns, names, code, pool) := we_groups(entries, TREE_IMPORT_COUNT, ([], 0))
+	(we_module(true, fns, names, raw_len(entries), code), raw_rev(pool.fst))
 }
 
 /// Emit a word-mode `WFunc` or `WModule` directly to WebAssembly 1.0 binary bytes (`List(Nat)`).

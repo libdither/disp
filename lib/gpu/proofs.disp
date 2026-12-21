@@ -15,7 +15,7 @@ let GPU_FUEL_SM := 32768
 let GPU_FUEL_MD := 65536
 let GPU_FUEL_LG := 131072
 let GPU_FUEL_SPV := 262144
-let later := {go, x} => pair(go, x).snd
+let later := {go, x} => (go, x).snd
 
 let cmp_u32_ops := {op, a, b} =>
 	match op {

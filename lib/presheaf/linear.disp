@@ -15,7 +15,7 @@ open use "../base.disp"
 open use "../presheaf.disp"
 
 // `Day.tensor` / `Linear.no_dup` unpack 4 nested Sigmas plus the two presheaf arguments.
-let elab_settings := cons(pair("seed_depth", 10), elab_settings)
+let elab_settings := cons(("seed_depth", 10), elab_settings)
 
 // ---- Decidable Nat equality + reflexivity, symmetry, transitivity, add congruence ----
 
@@ -90,7 +90,7 @@ impl Linear {
 
 	/// Combining two 1-tokens is inhabited at exact budget `2`!
 	combine_2 : (Linear.tensor(Linear.token(1), Linear.token(1))).fst(2) :=
-		pair(1, pair(1, pair(qed, pair(qed, qed))))
+		(1, 1, qed, qed, qed)
 
 	/// Example linear function at stage `1`: holds 1 token, consumes 1 more (`token(1) -o token(2)`)!
 	add_one_lolli : (Linear.lolli(Linear.token(1), Linear.token(2))).fst(1) :=

@@ -50,7 +50,7 @@ impl Trees {
 
 	/// Guarded shift modality `|> X`: `( |> X )(0) = Unit`, `( |> X )(succ(n)) = X(n)`
 	later : Trees.PSh -> Trees.PSh := {X} =>
-		pair(
+		(
 			{n} => if (is_zero(n)) { Unit } else { X.fst(nat_pred(n)) },
 			{a, b, le, v} =>
 				if (is_zero(a)) { unit }
@@ -65,7 +65,7 @@ impl Trees {
 	/// `next : Delta(A) -> |> Delta(A)` as a verified natural transformation
 	next_const : {A : Type_0} ->
 		PSh.Hom(Nat, Trees.Hom, PSh.const(Nat, Trees.Hom, A), Trees.later(PSh.const(Nat, Trees.Hom, A))) :=>
-		pair(
+		(
 			{n, v} => if (is_zero(n)) { unit } else { v },
 			{a, b, le, _v} =>
 				if (is_zero(a)) { qed }
@@ -107,11 +107,11 @@ impl Trees {
 				if (is_zero(b)) { xs } else { xs.fst }
 			}
 			else if (is_zero(b)) { use_eq(le, xs) }
-			else { pair(xs.fst, Trees.prefix_trunc(nat_pred(a), nat_pred(b), A, le, xs.snd)) }
+			else { (xs.fst, Trees.prefix_trunc(nat_pred(a), nat_pred(b), A, le, xs.snd)) }
 
 	/// Guarded stream presheaf `GStream(A)` in the Topos of Trees
 	GStream : Type_0 -> Trees.PSh := {A} =>
-		pair({n} => Trees.prefix_ty(n, A), {a, b, le, xs} => Trees.prefix_trunc(a, b, A, le, xs))
+		({n} => Trees.prefix_ty(n, A), {a, b, le, xs} => Trees.prefix_trunc(a, b, A, le, xs))
 
 	/// Stream head at any clock step `n`
 	stream_head : {A : Type_0, n : Nat} -> (Trees.GStream(A)).fst(n) -> A :=>
@@ -120,11 +120,11 @@ impl Trees {
 	/// Guarded stream cons: prepends `hd` onto a `|> GStream(A)` tail!
 	stream_cons : {A : Type_0, n : Nat} ->
 		A -> (Trees.later(Trees.GStream(A))).fst(n) -> (Trees.GStream(A)).fst(n) :=>
-		{hd, tl} => if (is_zero(n)) { hd } else { pair(hd, tl) }
+		{hd, tl} => if (is_zero(n)) { hd } else { (hd, tl) }
 
 	/// Example 1: Infinite stream `0, 1, 2, 3, ...` built via `Trees.loeb`!
 	let stream_gen_psh : Trees.PSh :=
-		pair({n} => Nat -> (Trees.GStream(Nat)).fst(n),
+		({n} => Nat -> (Trees.GStream(Nat)).fst(n),
 			{a, b, le, f, k} => Trees.prefix_trunc(a, b, Nat, le, f(k)))
 
 	nats_gen : {n : Nat} -> Nat -> (Trees.GStream(Nat)).fst(n) :=
@@ -132,14 +132,14 @@ impl Trees {
 			stream_gen_psh,
 			{n, prev, k} =>
 				if (is_zero(n)) { k }
-				else { pair(k, prev(succ(k))) }
+				else { (k, prev(succ(k))) }
 		)
 
 	nats : {n : Nat} -> (Trees.GStream(Nat)).fst(n) :=> Trees.nats_gen(n, 0)
 
 	/// Example 2: Infinite Fibonacci stream `0, 1, 1, 2, 3, 5, 8, ...` via `Trees.loeb`!
 	let fib_gen_psh : Trees.PSh :=
-		pair({n} => Nat -> Nat -> (Trees.GStream(Nat)).fst(n),
+		({n} => Nat -> Nat -> (Trees.GStream(Nat)).fst(n),
 			{a, b, le, f, x, y} => Trees.prefix_trunc(a, b, Nat, le, f(x, y)))
 
 	fibs_gen : {n : Nat} -> Nat -> Nat -> (Trees.GStream(Nat)).fst(n) :=
@@ -147,7 +147,7 @@ impl Trees {
 			fib_gen_psh,
 			{n, prev, x, y} =>
 				if (is_zero(n)) { x }
-				else { pair(x, prev(y, nat_add(x, y))) }
+				else { (x, prev(y, nat_add(x, y))) }
 		)
 
 	fibs : {n : Nat} -> (Trees.GStream(Nat)).fst(n) :=> Trees.fibs_gen(n, 0, 1)

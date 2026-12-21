@@ -12,15 +12,15 @@ open use raw "pattern.disp"
 let yes := [("fact", Eq(1, 1), qed)]
 let no := [("fact", Eq(1, 2), qed)]
 let proofs := Certificate.make(yes, "full").fst
-let job := pair(yes, proofs)
+let job := (yes, proofs)
 let codes := Template.learn(yes, proofs)
 
 test Certificate.check(job) = true
 test Certificate.replay(yes, job) = true
 test Certificate.replay(no, job) = false
-test Certificate.check(pair(no, proofs)) = false
-test Certificate.check(pair(yes, [])) = false
-test Certificate.check(pair(yes, proofs ++ proofs)) = false
+test Certificate.check((no, proofs)) = false
+test Certificate.check((yes, [])) = false
+test Certificate.check((yes, proofs ++ proofs)) = false
 test Certificate.make(yes, "unknown") = t
 test Certificate.count(proofs) = 1
 test Template.unpack(Template.pack(codes)) = codes
@@ -34,12 +34,12 @@ test Certificate.check(Template.prepare(no, codes).fst) = false
 
 let bad := [[], [1], [0], [2, 0], [2, 2], [255], [162, 0]]
 test all(bad, {code} => Template.apply([], code) == t) = true
-let mixed := [t, 1, 64, 4016, 4096, t(6), pair(0, t(89))]
+let mixed := [t, 1, 64, 4016, 4096, t(6), (0, t(89))]
 test map(Template.learn([], mixed), Template.apply([])) = map(mixed, {x} => t(x))
-let a := [("slot", Tree, pair(3, 4))]
-let b := [("other", Tree, pair(2, 8))]
-let tape := Template.learn(a, [t(pair(3, 4))]).head
-test Template.apply(b, tape) = t(t(pair(2, 8)))
+let a := [("slot", Tree, (3, 4))]
+let b := [("other", Tree, (2, 8))]
+let tape := Template.learn(a, [t((3, 4))]).head
+test Template.apply(b, tape) = t(t((2, 8)))
 test Template.apply([], tape) = t
 
 let key := "oacoaobc"

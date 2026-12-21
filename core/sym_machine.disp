@@ -10,9 +10,9 @@ raw open use raw "../lib/record.disp"
 raw open use raw "store_buckets.disp"
 open use "store_buckets.disp"
 raw given Store : Pair(Pair(Bool, Tree), Pair(Tree, Tree)) := SixBucketStore
-raw let elab_settings := [pair("enum_tag", "idx")]
+raw let elab_settings := [("enum_tag", "idx")]
 // A request contains a context and a six-field store. Check all nested products.
-let elab_settings := cons(pair("seed_depth", 10), cons(pair("enum_tag", "idx"), K.elab_settings))
+let elab_settings := cons(("seed_depth", 10), cons(("enum_tag", "idx"), K.elab_settings))
 
 raw export Enum.new("Val", <
 	VStem : { child : Val },
@@ -32,7 +32,7 @@ raw v_leaf : Val := v_conc(t)
 raw v_false : Val := v_conc(false)
 raw v_stem : Tree -> Val := {c} => if (is_stem(c)) { v_conc(t(c.fst)) } else { Val.VStem(c) }
 raw v_fork : Tree -> Tree -> Val := {l, r} =>
-	if (is_stem(l) && is_stem(r)) { v_conc(pair(l.fst, r.fst)) } else { Val.VFork(l, r) }
+	if (is_stem(l) && is_stem(r)) { v_conc((l.fst, r.fst)) } else { Val.VFork(l, r) }
 raw v_sym : Nat -> Val := Val.VSym
 raw v_seal := {h, p} => v_fork(v_stem(v_conc(h)), v_fork(v_leaf, p))
 raw v_is_leaf : Tree -> Bool := {v} => v_is_conc(v) && is_leaf(v_conc_val(v))
@@ -58,7 +58,7 @@ raw decode_branch_fn := {f} =>
 		let stem := v_right(v_left(f))
 		let fork := v_right(f)
 		if (v_k_shaped(stem) && v_k_shaped(fork) && v_right(fork) == stem) {
-			t(pair(v_left(v_left(f)), v_right(stem)))
+			t((v_left(v_left(f)), v_right(stem)))
 		} else { t }
 	} else { t }
 
@@ -317,7 +317,7 @@ raw rec to_call := {steps, env, m} =>
 
 raw call_at := {steps, env, m} =>
 	if let Mach.MRun(f, x, st) = to_call(steps, env, m) {
-		if (is_nil(st)) { t(pair(Env.resolve(env, f), Env.resolve(env, x))) } else { t }
+		if (is_nil(st)) { t((Env.resolve(env, f), Env.resolve(env, x))) } else { t }
 	} else { t }
 
 /// An outer stack may remain only if it returns an arbitrary result unchanged.
@@ -337,9 +337,9 @@ raw seq_thunk := {ctx, st, steps} => {
 raw rec sequence_at := {steps, ctx, inv, m} =>
 	if let Mach.MRun(f, x, st) = m {
 		if let Stem(thunk) = seq_thunk(ctx, st, steps) { t((Env.resolve(ctx.env, f), Env.resolve(ctx.env, x), thunk)) }
-		else if (is_zero(steps)) { pair(t, m) }
+		else if (is_zero(steps)) { (t, m) }
 		else { sequence_at(nat_pred(steps), ctx, inv, m_step_env(ctx.env, inv, m)) }
-	} else { pair(t, m) }
+	} else { (t, m) }
 
 raw sigma_body := {v, fields} =>
 	if (is_fork(v)) { and_call(fields.fst, seal(delayed(fields.snd, v.fst), v.snd), v.fst) } else { false }

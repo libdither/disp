@@ -97,25 +97,25 @@ raw let rec x86_set_at := {i} =>
 	else { let next := x86_set_at(nat_pred(i)); {rs, v} => cons(rs.head, next(rs.tail, v)) }
 
 raw let rec x86_div8_exact := {n, q} =>
-	if (is_zero(n)) { pair(true, q) }
+	if (is_zero(n)) { (true, q) }
 	else if (nat_le(8, n)) { x86_div8_exact(raw_nat_sub(n, 8), succ(q)) }
-	else { pair(false, 0) }
+	else { (false, 0) }
 
 raw let rec x86_div8_rem := {n, q} =>
 	if (nat_le(8, n)) { x86_div8_rem(raw_nat_sub(n, 8), succ(q)) }
-	else { pair(q, n) }
+	else { (q, n) }
 
 raw let X86_U64_255 := U64.of_nat(255)
 
 raw let x86_mem_byte_pos := {base_u64, disp_bytes, mem_len} =>
-	if (is_zero(mem_len)) { pair(false, pair(0, 0)) }
+	if (is_zero(mem_len)) { (false, 0, 0) }
 	else {
 		let limit_bytes := raw_nat_mul(mem_len, 8)
-		if (not(U64.lt_u(base_u64, U64.of_nat(limit_bytes)))) { pair(false, pair(0, 0)) }
+		if (not(U64.lt_u(base_u64, U64.of_nat(limit_bytes)))) { (false, 0, 0) }
 		else {
 			let total := raw_nat_add(U64.to_nat(base_u64), disp_bytes)
-			if (nat_le(limit_bytes, total)) { pair(false, pair(0, 0)) }
-			else { pair(true, x86_div8_rem(total, 0)) }
+			if (nat_le(limit_bytes, total)) { (false, 0, 0) }
+			else { (true, x86_div8_rem(total, 0)) }
 		}
 	}
 
@@ -130,16 +130,16 @@ raw let x86_u64_set_byte := {w, lane, v} => {
 }
 
 raw let x86_mem_word_idx := {base_u64, disp_bytes, mem_len} =>
-	if (is_zero(mem_len)) { pair(false, 0) }
-	else if (is_zero(disp_bytes) && base_u64 == U64.zero) { pair(true, 0) }
+	if (is_zero(mem_len)) { (false, 0) }
+	else if (is_zero(disp_bytes) && base_u64 == U64.zero) { (true, 0) }
 	else {
 		let limit_bytes := raw_nat_mul(mem_len, 8)
-		if (not(U64.lt_u(base_u64, U64.of_nat(limit_bytes)))) { pair(false, 0) }
+		if (not(U64.lt_u(base_u64, U64.of_nat(limit_bytes)))) { (false, 0) }
 		else {
 			let total := raw_nat_add(U64.to_nat(base_u64), disp_bytes)
 			let (aligned, idx) := x86_div8_exact(total, 0)
-			if (aligned && not(nat_le(mem_len, idx))) { pair(true, idx) }
-			else { pair(false, 0) }
+			if (aligned && not(nat_le(mem_len, idx))) { (true, idx) }
+			else { (false, 0) }
 		}
 	}
 
@@ -153,8 +153,8 @@ raw let rec x86_len_ge := {n, xs} =>
 	else if (xs.is_nil) { false }
 	else { x86_len_ge(nat_pred(n), xs.tail) }
 
-raw let x86_ok := {st} => pair(true, st)
-raw let x86_err := {status} => pair(false, status)
+raw let x86_ok := {st} => (true, st)
+raw let x86_err := {status} => (false, status)
 
 raw let x86_set_and_next_at := {set_dst, next_pc, st, val, fl} =>
 	x86_ok(XState.new(
@@ -668,7 +668,7 @@ raw x86_step :: {prog : List(XInstr), st : XState} -> XStep :=>
 
 // ---- 4. Fuel-bounded execution with System V AMD64 ABI entry (`x86_load`, `x86_exec`)
 
-raw let x86_arg_or0 := {xs} => if (xs.is_nil) { pair(U64.zero, []) } else { pair(xs.head, xs.tail) }
+raw let x86_arg_or0 := {xs} => if (xs.is_nil) { (U64.zero, []) } else { (xs.head, xs.tail) }
 
 /// Build initial `XState`: `RDI..RCX = args[0..3]`, `R8 = 0` (mem base), `R9 = len(mem)`.
 raw x86_init_state :: {args : List(U64), mem : List(U64)} -> XState :=> {
@@ -695,11 +695,11 @@ raw x86_load :: {prog : List(XInstr)} -> XAlu -> List(U64) -> List(U64) -> Nat -
 				XStatus.Fuel
 			} else {
 				let r := step_fn(XState.pc(st), alu, st)
-				if (r.fst) { loop(pair(nat_pred(fuel), r.snd)) }
+				if (r.fst) { loop((nat_pred(fuel), r.snd)) }
 				else { r.snd }
 			}
 		})
-		{args, mem, fuel} => run_loop(pair(fuel, x86_init_state(args, mem)))
+		{args, mem, fuel} => run_loop((fuel, x86_init_state(args, mem)))
 	}
 }
 

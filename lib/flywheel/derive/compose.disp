@@ -22,7 +22,7 @@ raw let rec fields := {n} =>
 	if (is_zero(n)) { [first] }
 	else { cross(["Fst", "Snd"], fields(nat_pred(n)), pair) }
 raw let options := concat(map([0, 1, 2, 3], fields))
-raw let projections := map(options, {e} => pair(value(e), e))
+raw let projections := map(options, {e} => (value(e), e))
 
 // A named projection already reaches extraction as a literal. Give its
 // inline spelling the same representation without closing over free names.
@@ -147,31 +147,31 @@ raw impl Compose {
 		let closed := raw_len(args) == 2
 		let w := raw_len(fs)
 		let next := Term.body(raw_nth(Sharing.install(base, cand).snd.fst, w))
-		let aux := map(deps, {d} => pair(d.fst, Reify.function([], d.fst, d.snd, Term.body(raw_nth(fs, d.fst)))))
+		let aux := map(deps, {d} => (d.fst, Reify.function([], d.fst, d.snd, Term.body(raw_nth(fs, d.fst)))))
 		let env := map(aux, {d} => bind(d.fst, d.snd))
 		let op := Reify.function(env, post, 1, Term.body(raw_nth(fs, post)))
-		let mapped := if (closed) { Reify.function([pair("transform", cir_var("$1"))], src, 2, body) } else { t }
-		let mapper := pair(single, args.tail.head.snd)
-		let original := if (closed) { pair(param(mapper.snd), mapped.snd) } else { Reify.function([], src, 1, body) }
+		let mapped := if (closed) { Reify.function([("transform", cir_var("$1"))], src, 2, body) } else { t }
+		let mapper := (single, args.tail.head.snd)
+		let original := if (closed) { (param(mapper.snd), mapped.snd) } else { Reify.function([], src, 1, body) }
 		let worker := Reify.function(env, w, 1, next)
 		let actual := if (closed) { [first, Term.call("map", [])] } else { [first] }
 		let defs := [bind(post, op), bind(src, original), bind(w, worker), Reify.bind("map", mapper.snd), Reify.bind("seq", seq), ...env]
-		let goal := pair(Term.call(post, [Term.call(src, actual)]), Term.call(w, [first]))
+		let goal := (Term.call(post, [Term.call(src, actual)]), Term.call(w, [first]))
 		let law := Reify.equality(defs, 1, goal)
 		let proof := Reify.proof(defs, 1, certify(w, Term.body(raw_nth(cand.snd.fst, w))))
-		let decls := map(aux, {d} => pair("dep" ++ raw_nat_to_str(d.fst), d.snd))
-		let extra := if (closed) { [pair("argument", mapper)] } else { [] }
-		let prefix := decls ++ extra ++ [pair("consumer", op), pair("producer", original),
-			pair("combined", worker), pair("composition", pair(law, proof))]
+		let decls := map(aux, {d} => ("dep" ++ raw_nat_to_str(d.fst), d.snd))
+		let extra := if (closed) { [("argument", mapper)] } else { [] }
+		let prefix := decls ++ extra ++ [("consumer", op), ("producer", original),
+			("combined", worker), ("composition", law, proof)]
 		let top := raw_nth(fs, entry)
 		let n := Term.arity(top)
 		let result := Term.body(raw_nth(cand.snd.fst, entry))
 		if (unary(Term.body(top)) && args.head == first && n == 1 && result == goal.snd) { prefix }
 		else {
-			let context := [bind("composed", pair(law, proof)), ...defs]
-			let installed := Reify.equality(context, n, pair(Term.body(top), result))
+			let context := [bind("composed", (law, proof)), ...defs]
+			let installed := Reify.equality(context, n, (Term.body(top), result))
 			let finish := Reify.lemma(context, n, Term.call("composed", [args.head]))
-			prefix ++ [pair("entry", pair(installed, finish))]
+			prefix ++ [("entry", installed, finish)]
 		}
 	}
 }

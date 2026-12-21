@@ -1,5 +1,5 @@
 open use "../lib/surface_core.disp"
-let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let elab_settings := cons(("seed_row", ROW_PURE), elab_settings)
 
 // The record bundle is expanded at elaboration. Only the projections used by
 // the selected rules survive.
@@ -8,4 +8,4 @@ raw open use raw "primitives.disp"
 
 raw let schema := { pruned : Bool, subst : Tree, memo : Tree, pred : Tree, eqs : Tree, facts : Tree }
 raw SixBucketStore : Pair(Record(schema), Pair(Tree, Tree)) :=
-	pair((false, t, t, t, t, t), Record.new("Env", schema))
+	((false, t, t, t, t, t), Record.new("Env", schema))

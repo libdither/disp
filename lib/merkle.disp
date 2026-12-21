@@ -6,7 +6,7 @@ open use raw "guards.disp"
 open use "nat.disp"
 
 // Hashing both children needs the two nested node splits.
-let elab_settings := cons(pair("seed_depth", 6), elab_settings)
+let elab_settings := cons(("seed_depth", 6), elab_settings)
 
 export Enum.new("Merkle", Enum.fix({Self} => <
 	Leaf : [Nat]

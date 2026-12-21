@@ -781,7 +781,7 @@ raw let rec fx_param_stars := {xs} =>
 		[h, ...tl] =>
 			match tl {
 				[] => [],
-				_ => [pair(h, tl), ...fx_param_stars(tl)],
+				_ => [(h, tl), ...fx_param_stars(tl)],
 			},
 	}
 
@@ -845,7 +845,7 @@ raw mutual {
 				let (s, rest) := arg
 				let (rhs, body) := rest
 				let (lb, s1) := fx_live_expr(live_out, stars, body)
-				let s2 := if (lb.is_nil) { s1 } else { [pair(s, lb), ...s1] }
+				let s2 := if (lb.is_nil) { s1 } else { [(s, lb), ...s1] }
 				fx_live_expr(fx_set_del(s, lb), s2, rhs)
 			},
 			"If" => {
@@ -862,9 +862,9 @@ raw mutual {
 				let (os, of_) := rest3
 				let (ll, s1) := fx_live_expr(live_out, stars, ol)
 				let (ls, s2) := fx_live_expr(live_out, s1, os)
-				let s3 := if (ls.is_nil) { s2 } else { [pair(s, ls), ...s2] }
+				let s3 := if (ls.is_nil) { s2 } else { [(s, ls), ...s2] }
 				let (lf, s4) := fx_live_expr(live_out, s3, of_)
-				let s5 := [pair(s, [succ(s), ...lf]), pair(succ(s), lf), ...s4]
+				let s5 := [(s, [succ(s), ...lf]), (succ(s), lf), ...s4]
 				let l_all := fx_set_union(ll, fx_set_union(fx_set_del(s, ls), fx_set_del(s, fx_set_del(succ(s), lf))))
 				fx_live_expr(l_all, s5, sc)
 			},
@@ -945,7 +945,7 @@ raw let rec fx_color_order_go := {stars, col_tbl, order} =>
 		[s, ...tl] => {
 			let used := fx_nbr_colors_go(s, col_tbl, [], stars)
 			let c := fx_lowest_free_color(used, 0)
-			fx_color_order_go(stars, [pair(s, c), ...col_tbl], tl)
+			fx_color_order_go(stars, [(s, c), ...col_tbl], tl)
 		},
 	}
 

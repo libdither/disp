@@ -55,8 +55,8 @@ cert_pipe_var_norm : Tree :=
 	accepts_at(6, PROOF_FUEL,
 		{x : Tree} -> {f : Tree} ->
 			Eq(
-				ast_normalize(pair("Pipe", [pair("Var", x), pair("Var", f)])),
-				pair("App", [pair("Var", f), pair("Var", x)])
+				ast_normalize(("Pipe", [("Var", x), ("Var", f)])),
+				("App", [("Var", f), ("Var", x)])
 			),
 		{_x, _f} => t)
 
@@ -75,10 +75,10 @@ cert_node_get_put_if : Tree :=
 			Eq(
 				retentive_put_node(
 					st,
-					pair("If", [pair("Leaf", t), pair("Num", 0), pair("Num", 1)]),
-					pair("If", [pair("Leaf", t), pair("Num", 0), pair("Num", 1)])
+					("If", [("Leaf", t), ("Num", 0), ("Num", 1)]),
+					("If", [("Leaf", t), ("Num", 0), ("Num", 1)])
 				),
-				pair("KeepNode", pair("If", [pair("Leaf", t), pair("Num", 0), pair("Num", 1)]))
+				("KeepNode", "If", [("Leaf", t), ("Num", 0), ("Num", 1)])
 			),
 		{_st} => t)
 
@@ -90,10 +90,10 @@ cert_node_pipe_equiv_keep : Tree :=
 			Eq(
 				retentive_put_node(
 					st,
-					pair("Pipe", [pair("Num", 0), pair("Num", 1)]),
-					pair("App", [pair("Num", 1), pair("Num", 0)])
+					("Pipe", [("Num", 0), ("Num", 1)]),
+					("App", [("Num", 1), ("Num", 0)])
 				),
-				pair("KeepNode", pair("Pipe", [pair("Num", 0), pair("Num", 1)]))
+				("KeepNode", "Pipe", [("Num", 0), ("Num", 1)])
 			),
 		{_st} => t)
 
@@ -105,16 +105,16 @@ cert_node_preserves_untouched_branch : Tree :=
 			Eq(
 				retentive_put_node(
 					st,
-					pair("If", [pair("Leaf", t), pair("Num", 0), pair("Num", 1)]),
-					pair("If", [pair("Leaf", t), pair("Num", 0), pair("Num", 2)])
+					("If", [("Leaf", t), ("Num", 0), ("Num", 1)]),
+					("If", [("Leaf", t), ("Num", 0), ("Num", 2)])
 				),
-				pair("PatchChildren", [
+				("PatchChildren", [
 					"If",
 					[],
 					[
-						pair("KeepNode", pair("Leaf", t)),
-						pair("KeepNode", pair("Num", 0)),
-						pair("ReplaceNode", [pair("Num", 1), pair("Num", 2)])
+						("KeepNode", "Leaf", t),
+						("KeepNode", "Num", 0),
+						("ReplaceNode", [("Num", 1), ("Num", 2)])
 					]
 				])
 			),

@@ -96,7 +96,7 @@ impl Cube {
 	comp : {m : Nat, n : Nat, p : Nat} -> Cube.Hom(n, p) -> Cube.Hom(m, n) -> Cube.Hom(m, p) :=>
 		{g, f, k} => (Cube.subst_f : Formula -> (Nat -> Formula) -> Formula)(g(k), f)
 
-	cat : Cat := pair(Nat, pair(Cube.Hom, pair(Cube.id, Cube.comp)))
+	cat : Cat := (Nat, Cube.Hom, Cube.id, Cube.comp)
 
 	/// Typed strict order `a < b` on `Nat`
 	rec lt_nat : Nat -> Nat -> Bool := {a, b} =>
@@ -145,7 +145,7 @@ impl Cube {
 
 	/// Pointwise function presheaf `A -> B` in `PSh(Cube)` for any `A : Type_0`
 	Fun : Type_0 -> Cube.PSh -> Cube.PSh := {A, B} =>
-		pair({m} => A -> B.fst(m), {x, y, f, g, a} => B.snd(x, y, f, g(a)))
+		({m} => A -> B.fst(m), {x, y, f, g, a} => B.snd(x, y, f, g(a)))
 
 	/// 1-Path in a cubical presheaf `X` from `a0` to `a1`
 	Path : {X : Cube.PSh} -> X.fst(0) -> X.fst(0) -> Type_0 :=> {a0, a1} =>
@@ -161,14 +161,16 @@ impl Cube {
 	/// **Axiom-Free Function Extensionality (`funext`)**: pointwise cubical paths yield a path of functions!
 	funext : {A : Type_0, B : Cube.PSh, f : A -> B.fst(0), g : A -> B.fst(0)} ->
 		({a : A} -> Cube.Path(B, f(a), g(a))) -> Cube.PathFun(A, B, f, g) :=>
-		{pw} => pair({a} => (pw(a)).fst, pair({a} => (pw(a)).snd.fst, {a} => (pw(a)).snd.snd))
+		{pw} => ({a} => (pw(a)).fst, {a} => (pw(a)).snd.fst, {a} => (pw(a)).snd.snd)
 
 	/// 2-Path (Square) in `X` with 4 boundary 1-cubes `(bot, top, left, right)`
 	Square : {X : Cube.PSh} -> X.fst(1) -> X.fst(1) -> X.fst(1) -> X.fst(1) -> Type_0 :=>
 		{b, tp, l, r} =>
-			Sigma(X.fst(2), {sq} =>
-				Pair(
-					Pair(Eq(X.snd(1, 2, Cube.bot, sq), b), Eq(X.snd(1, 2, Cube.top, sq), tp)),
-					Pair(Eq(X.snd(1, 2, Cube.left, sq), l), Eq(X.snd(1, 2, Cube.right, sq), r))
-				))
+			Record {
+				sq : X.fst(2)
+				faces : Record {
+					tb : Record { bot : Eq(X.snd(1, 2, Cube.bot, sq), b), top : Eq(X.snd(1, 2, Cube.top, sq), tp) }
+					lr : Record { left : Eq(X.snd(1, 2, Cube.left, sq), l), right : Eq(X.snd(1, 2, Cube.right, sq), r) }
+				}
+			}
 }

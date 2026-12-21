@@ -7,8 +7,8 @@ raw open use raw "../wasm/u64.disp"
 raw open use raw "../search/trial.disp"
 
 // Keep the profiling command and the path recorded in its receipt together.
-raw let check := {path} => pair(path, ["test", "--verify", path])
-raw let lint := {path} => pair(path, ["lint", path])
+raw let check := {path} => (path, ["test", "--verify", path])
+raw let lint := {path} => (path, ["lint", path])
 
 raw impl CompilerWork {
 	symbolic := [
@@ -19,8 +19,8 @@ raw impl CompilerWork {
 	training := {proof} => if (proof) { check("lib/theories/elim.test.disp") } else { lint("lib/frontend") }
 	heldout := {name} =>
 		if (CompilerWork.prover(name)) {
-			pair(check("lib/flywheel/derive/observe.test.disp"), check("lib/flywheel/kernel_cert.test.disp"))
-		} else { pair(lint("lib/tools"), lint("lib/flywheel")) }
+			(check("lib/flywheel/derive/observe.test.disp"), check("lib/flywheel/kernel_cert.test.disp"))
+		} else { (lint("lib/tools"), lint("lib/flywheel")) }
 }
 
 // An unprofitable policy is excluded for this parent only. A different policy
@@ -34,11 +34,11 @@ raw let rec choose := {mode, rows, best} =>
 			else if ((mode == "auto" || mode == "x86") && code == "free") { "x86" }
 			else { "" }
 		if (kind != "" && U64.is_zero(traps) && not(U64.is_zero(calls)) && U64.lt_u(best.fst, cycles)) {
-			choose(mode, rows.tail, pair(cycles, pair(kind, name)))
+			choose(mode, rows.tail, (cycles, kind, name))
 		} else { choose(mode, rows.tail, best) }
 	}
 
-raw generation_choose := {mode, rows} => choose(mode, rows, pair(U64.zero, pair("", "")))
+raw generation_choose := {mode, rows} => choose(mode, rows, (U64.zero, "", ""))
 
 // A completed search may find no replacement for this exact slot. A failed
 // build, or failure to reproduce an inherited slot, must still stop the run.

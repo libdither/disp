@@ -54,14 +54,14 @@ raw impl Reify {
 		}
 	}
 
-	bind := {i, f} => pair(i, cir_lit(f))
+	bind := {i, f} => (i, cir_lit(f))
 
 	/// Types and proofs use the very same function handles, including recursion.
 	function := {refs, i, n, body} => {
-		let e := Reify.expr([pair(i, cir_var("self")), ...refs], body)
+		let e := Reify.expr([(i, cir_var("self")), ...refs], body)
 		let impl := cir_app(cir_lit(fix), cir_lam("self", lams(names(n), e)))
 		let typ := cir_core_to_tree(universal(names(n), cir_lit(Tree)))
-		pair(typ, cir_core_to_tree(impl))
+		(typ, cir_core_to_tree(impl))
 	}
 
 	equality := {refs, n, sides} => {
@@ -70,7 +70,7 @@ raw impl Reify {
 	}
 
 	proof := {refs, n, body} => {
-		let e := Reify.expr([pair("ih", cir_var("self")), ...refs], body)
+		let e := Reify.expr([("ih", cir_var("self")), ...refs], body)
 		cir_core_to_tree(cir_app(cir_lit(fix), cir_lam("self", lams(names(n), e))))
 	}
 
@@ -117,13 +117,13 @@ raw impl Reify {
 		let fns := base.snd.fst
 		let ids := map(defs, pair_fst)
 		let i := Term.check(src, raw_nth(fns, src), Term.signatures(fns, ids)).fst.fst
-		let order := [(src, i), ...map(ids, {j} => pair(j, Term.check(j, raw_nth(fns, j), []).fst.fst))]
-		if (all(order, {p} => is_zero(p.snd))) { pair(base, cand) }
+		let order := [(src, i), ...map(ids, {j} => (j, Term.check(j, raw_nth(fns, j), []).fst.fst))]
+		if (all(order, {p} => is_zero(p.snd))) { (base, cand) }
 		else {
 			let worker := raw_len(fns)
 			let original := Reify.transpose(order, base)
 			let revised := Reify.transpose([(worker, i), ...order], cand)
-			pair(original, revised)
+			(original, revised)
 		}
 	}
 }

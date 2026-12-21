@@ -90,9 +90,9 @@ test check(4, 512, Unit -> Empty, {_u} => t) = false
 test check(4, 512, Type_0, Type_0) = false
 test check(4, 512, Type_1, Type_1) = false
 test check(4, 512, {A : Type_0} -> A -> A, {_A, _x} => 0) = false
-test check(4, 512, SoundPredKernel, pair({_P, _v} => true, {_P, _v, _e} => t)) = false
-test check(4, 512, Equiv(Bool, Bool), pair({_b} => true, pair({_b} => true, pair({_a} => t, {_b} => t)))) = false
-test check(4, 512, BoundedFn(Nat, Nat, 0), {n} => pair(n, 1)) = false
-test check(4, 512, FinType, pair(Nat, pair([], {_x} => t))) = false
-test check(4, 512, FinType, pair(Bool, pair([false], {_x} => t))) = false
-test check(4, 512, PathI(Nat, 0, 1), pair({i} => if (i) { 1 } else { 0 }, pair(t, pair(t, t)))) = false
+test check(4, 512, SoundPredKernel, ({_P, _v} => true, {_P, _v, _e} => t)) = false
+test check(4, 512, Equiv(Bool, Bool), ({_b} => true, {_b} => true, {_a} => t, {_b} => t)) = false
+test check(4, 512, BoundedFn(Nat, Nat, 0), {n} => (n, 1)) = false
+test check(4, 512, FinType, (Nat, [], {_x} => t)) = false
+test check(4, 512, FinType, (Bool, [false], {_x} => t)) = false
+test check(4, 512, PathI(Nat, 0, 1), ({i} => if (i) { 1 } else { 0 }, t, t, t)) = false

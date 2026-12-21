@@ -5,7 +5,7 @@ open use "surface.disp"
 open use "option.disp"
 
 // Decimal conversion can test all ten literals before falling through.
-let elab_settings := cons(pair("seed_depth", 12), elab_settings)
+let elab_settings := cons(("seed_depth", 12), elab_settings)
 
 raw open use raw "prelude.disp"
 raw open use raw "option.disp"

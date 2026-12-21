@@ -25,7 +25,7 @@ impl CartCube {
 	or_b     : Bool -> Bool -> Bool := {a, b} => if (a) { true } else { b }
 	eq_t     : {a : Any, b : Any, p : Eq(a, b)} -> Eq(p, t) :=> qed
 	unit_eta : {u : Unit} -> Eq(u, unit) :=> if (is_leaf(u)) { qed } else { qed }
-	pair_eta : {A : Type_0, B : Type_0, p : Pair(A, B)} -> Eq(pair(p.fst, p.snd), p) :=
+	pair_eta : {A : Type_0, B : Type_0, p : Pair(A, B)} -> Eq((p.fst, p.snd), p) :=
 		{_A, _B, p} => { let (_a, _b) := p; qed }
 
 	// ---- Intrinsic finite indices `Fin(m)` and length-indexed vectors `Vec(n, A)` ----

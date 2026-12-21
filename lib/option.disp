@@ -39,5 +39,5 @@ Option.or_else : Implicit({A} => Option(A) -> (Unit -> Option(A)) -> Option(A)) 
 
 Option.zip : Implicit({A} => Implicit({B} => Option(A) -> Option(B) -> Option(Pair(A, B)))) := {a, b} =>
 	if (a.fst == "Some") {
-		if (b.fst == "Some") { Some(pair(a.snd, b.snd)) } else { None }
+		if (b.fst == "Some") { Some((a.snd, b.snd)) } else { None }
 	} else { None }

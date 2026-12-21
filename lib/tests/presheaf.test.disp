@@ -92,8 +92,8 @@ test sec_succ.fst(true, 41) = 42
 test sec_succ.fst(false, unit) = unit
 
 // Runtime value paired with a statically erased proof (`with_erased`): proof disappears at runtime!
-test (Sierp.erase_to_runtime(Nat, Eq(2, 2))).fst(true, pair(7, qed)) = 7
-test (Sierp.erase_to_runtime(Nat, Eq(2, 2))).fst(false, pair(7, unit)) = 7
+test (Sierp.erase_to_runtime(Nat, Eq(2, 2))).fst(true, (7, qed)) = 7
+test (Sierp.erase_to_runtime(Nat, Eq(2, 2))).fst(false, (7, unit)) = 7
 // (Non-interference `Sec(B) -> Pub(A)` is proved universally by `Sierp.non_interference` in `lib/presheaf/sierpinski.disp`.)
 
 // ---- 4. Model 4: Metric Presheaves `PSh(Nat, <=)` — 1-Lipschitz Causal Transducers ----
@@ -102,7 +102,7 @@ test (Metric.CappedNat).snd(3, 10, qed, 9) = 3
 test (Metric.CappedNat).snd(5, 10, qed, 2) = 2
 
 // Causal bit-flip (`flip_hom`), contractive delay (`delay_prefix`), and `PSh.comp_hom` (`flip_twice_hom`)
-bits2 := pair(true, pair(false, true))
+bits2 := (true, false, true)
 flipped2 := (Metric.flip_hom).fst(2, bits2)
 test flipped2.fst = false
 test flipped2.snd.fst = true
@@ -123,7 +123,7 @@ test ptr2.fst = 2
 test ptr2_in_7.fst = 2
 
 // Scope-safe offset expression `x_2 + 10` weakened from scope `3` into scope `6`
-expr_3 := pair(ptr2, 10)
+expr_3 := (ptr2, 10)
 expr_6 := (Scope.OffsetExpr).snd(6, 3, qed, expr_3)
 test ((Scope.expr_var).fst(6, expr_6)).fst = 2
 test (Scope.expr_offset).fst(6, expr_6) = 10

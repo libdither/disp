@@ -34,7 +34,7 @@ raw let rec propose := {base, codes, seen} =>
 	else {
 		let cand := pass(codes.head, base)
 		if (not(is_stem(cand)) || raw_mem(seen, cand.fst)) { propose(base, codes.tail, seen) }
-		else { cons(pair(codes.head, cand.fst), propose(base, codes.tail, cons(cand.fst, seen))) }
+		else { cons((codes.head, cand.fst), propose(base, codes.tail, cons(cand.fst, seen))) }
 	}
 
 raw let rec apply_args := {f, args} =>
@@ -113,7 +113,7 @@ raw impl Strategy {
 		}
 	}
 
-	artifact := {winner} => pair(MetaWinner.bytes(winner), MetaWinner.tconsts(winner))
+	artifact := {winner} => (MetaWinner.bytes(winner), MetaWinner.tconsts(winner))
 	trace := {target, winner} => {
 		let lbl := MetaWinner.lbl(winner)
 		(MetaTarget.arity(target), lbl.head, lbl.tail.head)

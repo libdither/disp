@@ -12,4 +12,4 @@ test sha256_hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") = "2
 // Canonical Merkle tree hashes match `core/export.py` / `core/kernel.lock.json`
 test merkle_hash_tree(t) = "72dfcfb0c470ac255cde83fb8fe38de8a128188e03ea5ba5b2a93adbea1062fa"
 test merkle_hash_tree(t(t)) = sha256_hex(raw_append("S:", merkle_hash_tree(t)))
-test merkle_hash_tree(pair(t, t(t))) = sha256_hex(raw_str_concat(["F:", merkle_hash_tree(t), ":", merkle_hash_tree(t(t))]))
+test merkle_hash_tree((t, t(t))) = sha256_hex(raw_str_concat(["F:", merkle_hash_tree(t), ":", merkle_hash_tree(t(t))]))

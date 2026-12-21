@@ -37,7 +37,7 @@ raw let general := {steps, update} => block([
 // For z²+c and radius two the exterior is forward invariant. Check escape
 // once per group and skip bytes entirely inside the cardioid or period-2 disk.
 raw let rec groups := {n, count} =>
-	if (nat_lt(n, 5)) { pair(count, n) } else { groups(n - 5, count + 1) }
+	if (nat_lt(n, 5)) { (count, n) } else { groups(n - 5, count + 1) }
 
 raw let interior := {x, dest} => block([
 	ysub(4, x, 14), ymul(5, 4, 4), yadd(5, 5, 12), yadd(4, 4, 5), ymul(4, 4, 5),
@@ -97,7 +97,7 @@ raw let pbm := block([
 raw lower_bitmap := {view, orbit} => {
 	let (steps, radius, ops) := orbit
 	if (is_zero(steps) || is_nil(ops) || not(all(ops, {op} => raw_mem([1, 2, 3], op)))) {
-		pair("stage.error", "invalid orbit")
+		("stage.error", "invalid orbit")
 	} else {
 		let (origin, bottom, width) := view
 		linux(count_arg(1, "1000000"),

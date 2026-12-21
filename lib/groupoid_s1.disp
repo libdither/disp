@@ -13,7 +13,7 @@ open use "eq.disp"
 open use "int_c.disp"
 open use "groupoid.disp"
 
-let elab_settings := cons(pair("seed_depth", 12), elab_settings)
+let elab_settings := cons(("seed_depth", 12), elab_settings)
 
 impl S1Gpd {
 	/// All 5 groupoid laws verified for `S1` (`B Z`: `Unit`, `IntC`, `Zero`, `z_neg`, `z_add`)
@@ -142,7 +142,7 @@ impl S1Gpd {
 		id_g : {x : Ob} -> Hom(x, x), inv_g : {x : Ob, y : Ob} -> Hom(x, y) -> Hom(y, x),
 		comp_g : {x : Ob, y : Ob, z : Ob} -> Hom(x, y) -> Hom(y, z) -> Hom(x, z),
 		on_base : Ob} -> Hom(on_base, on_base) -> Gpd.Fun(Unit, {_x, _y} => IntC, Ob, Hom) :=>
-		{on_loop} => pair({_u} => on_base, {_x, _y, z} => S1Gpd.elim_loop(Ob, Hom, id_g, inv_g, comp_g, on_base, on_loop, z))
+		{on_loop} => ({_u} => on_base, {_x, _y, z} => S1Gpd.elim_loop(Ob, Hom, id_g, inv_g, comp_g, on_base, on_loop, z))
 
 	elim_lawful : {Ob : Type_0, Hom : Ob -> Ob -> Type_0,
 		id_g : {x : Ob} -> Hom(x, x), inv_g : {x : Ob, y : Ob} -> Hom(x, y) -> Hom(y, x),
@@ -150,14 +150,14 @@ impl S1Gpd {
 		Gpd.Laws(Ob, Hom, id_g, inv_g, comp_g) -> {on_base : Ob, on_loop : Hom(on_base, on_base)} ->
 		Gpd.FunLawful(Unit, {_x, _y} => IntC, {_x} => IntC.Zero, {_x, _y, _z} => IntC.z_add,
 			Ob, Hom, id_g, comp_g, S1Gpd.elim(Ob, Hom, id_g, inv_g, comp_g, on_base, on_loop)) :=> {lg, on_base, on_loop} =>
-		pair(
+		(
 			{_u} => qed,
 			{_x, _y, _z, p, q} =>
 				S1Gpd.zpow_add(p, Hom(on_base, on_base), id_g(on_base),
 					{a, b} => comp_g(on_base, on_base, on_base, a, b),
 					on_loop, inv_g(on_base, on_base, on_loop),
 					{a} => lg.fst(false, false, on_base, on_base, a),
-					pair(lg.fst(true, true, on_base, on_base, on_loop), lg.fst(true, false, on_base, on_base, on_loop)),
+					(lg.fst(true, true, on_base, on_base, on_loop), lg.fst(true, false, on_base, on_base, on_loop)),
 					{a, b, c} => lg.snd(on_base, on_base, on_base, on_base, a, b, c), q))
 
 	/// Free-group generator words (`true` = `loop`, `false` = `loop_inv`) & universal agreement
@@ -205,7 +205,7 @@ impl S1Gpd {
 		S1Gpd.word_agree_e(w, Hom(on_base, on_base), id_g(on_base),
 			{a, b} => comp_g(on_base, on_base, on_base, a, b), on_loop, inv_g(on_base, on_base, on_loop),
 			{a} => lg.fst(false, false, on_base, on_base, a),
-			pair(lg.fst(true, true, on_base, on_base, on_loop), lg.fst(true, false, on_base, on_base, on_loop)),
+			(lg.fst(true, true, on_base, on_base, on_loop), lg.fst(true, false, on_base, on_base, on_loop)),
 			{a, b, c} => lg.snd(on_base, on_base, on_base, on_base, a, b, c))
 
 	// ---- Circle action (`transport`), fixed-point section (`ind`), and `encode`/`decode_word` ----

@@ -9,7 +9,7 @@ open use "surface.disp"
 open use "base.disp"
 open use "eq.disp"
 
-let elab_settings := cons(pair("seed_depth", 12), elab_settings)
+let elab_settings := cons(("seed_depth", 12), elab_settings)
 
 impl Gpd {
 	/// Flat 5-law groupoid predicate on unpacked operations (`id_l`, `id_r`, `inv_l`, `inv_r`, `assoc`)
@@ -50,12 +50,12 @@ impl Gpd {
 		)
 
 	id_fun : {Ob : Type_0, Hom : Ob -> Ob -> Type_0} -> Gpd.Fun(Ob, Hom, Ob, Hom) :=>
-		pair({x} => x, {_x, _y, p} => p)
+		({x} => x, {_x, _y, p} => p)
 
 	id_fun_lawful : {Ob : Type_0, Hom : Ob -> Ob -> Type_0,
 		id_g : {x : Ob} -> Hom(x, x), comp_g : {x : Ob, y : Ob, z : Ob} -> Hom(x, y) -> Hom(y, z) -> Hom(x, z)} ->
 		Gpd.FunLawful(Ob, Hom, id_g, comp_g, Ob, Hom, id_g, comp_g, Gpd.id_fun(Ob, Hom)) :=>
-		pair({_x} => qed, {_x, _y, _z, _p, _q} => qed)
+		({_x} => qed, {_x, _y, _z, _p, _q} => qed)
 
 	comp_fun : {ObA : Type_0, HomA : ObA -> ObA -> Type_0,
 		ObB : Type_0, HomB : ObB -> ObB -> Type_0, ObC : Type_0, HomC : ObC -> ObC -> Type_0} ->
@@ -63,7 +63,7 @@ impl Gpd {
 		{G, F} => {
 			let (f, apf) := F
 			let (g, apg) := G
-			pair({x} => g(f(x)), {x, y, p} => apg(f(x), f(y), apf(x, y, p)))
+			({x} => g(f(x)), {x, y, p} => apg(f(x), f(y), apf(x, y, p)))
 		}
 
 	comp_fun_lawful : {ObA : Type_0, HomA : ObA -> ObA -> Type_0,
@@ -77,7 +77,7 @@ impl Gpd {
 		Gpd.FunLawful(ObA, HomA, idA, compA, ObB, HomB, idB, compB, F) ->
 		Gpd.FunLawful(ObA, HomA, idA, compA, ObC, HomC, idC, compC,
 			Gpd.comp_fun(ObA, HomA, ObB, HomB, ObC, HomC, G, F)) :=> {lg, lf} =>
-		pair(
+		(
 			{x} => seq(lf.fst(x), seq(lg.fst(F.fst(x)), qed)),
 			{x, y, z, p, q} => seq(lf.snd(x, y, z, p, q),
 				seq(lg.snd(F.fst(x), F.fst(y), F.fst(z), F.snd(x, y, p), F.snd(y, z, q)), qed)))
@@ -117,13 +117,13 @@ impl Gpd {
 	/// Every discrete groupoid `(A, Eq)` is automatically lawful
 	disc_lawful : {A : Type_0} ->
 		Gpd.Laws(A, {x, y} => Eq(x, y), {_x} => qed, {_x, _y, _p} => qed, {_x, _y, _z, _p, _q} => qed) :=>
-		pair(
+		(
 			{k, dir} =>
 				if (k) { if (dir) { {_x, _y, _p} => qed } else { {_x, _y, _p} => qed } }
 				else { if (dir) { {_x, _y, _p} => qed } else { {_x, _y, _p} => qed } },
 			{_w, _x, _y, _z, _p, _q, _r} => qed)
 
-	pair_eta : {A : Type_0, B : Type_0, p : Pair(A, B)} -> Eq(pair(p.fst, p.snd), p) :=
+	pair_eta : {A : Type_0, B : Type_0, p : Pair(A, B)} -> Eq((p.fst, p.snd), p) :=
 		{_A, _B, p} => { let (_a, _b) := p; qed }
 
 	/// Product of two lawful 1-groupoids is lawful
@@ -136,11 +136,11 @@ impl Gpd {
 		Gpd.Laws(ObA, HomA, idA, invA, compA) -> Gpd.Laws(ObB, HomB, idB, invB, compB) ->
 		Gpd.Laws(
 			Pair(ObA, ObB), {p, q} => Pair(HomA(p.fst, q.fst), HomB(p.snd, q.snd)),
-			{p} => pair(idA(p.fst), idB(p.snd)),
-			{p, q, e} => pair(invA(p.fst, q.fst, e.fst), invB(p.snd, q.snd, e.snd)),
-			{p, q, r, e1, e2} => pair(compA(p.fst, q.fst, r.fst, e1.fst, e2.fst), compB(p.snd, q.snd, r.snd, e1.snd, e2.snd))) :=>
+			{p} => (idA(p.fst), idB(p.snd)),
+			{p, q, e} => (invA(p.fst, q.fst, e.fst), invB(p.snd, q.snd, e.snd)),
+			{p, q, r, e1, e2} => (compA(p.fst, q.fst, r.fst, e1.fst, e2.fst), compB(p.snd, q.snd, r.snd, e1.snd, e2.snd))) :=>
 		{la, lb} =>
-		pair(
+		(
 			{k, dir} =>
 				if (k) {
 					if (dir) { {x, y, p} => seq(la.fst(true, true, x.fst, y.fst, p.fst), seq(lb.fst(true, true, x.snd, y.snd, p.snd), qed)) }
@@ -172,28 +172,28 @@ impl Gpd {
 	}
 
 	equiv_id_l : {A : Type_0, B : Type_0, e : Equiv(A, B)} ->
-		Gpd.EquivEq(A, B, Gpd.equiv_comp(A, A, B, equiv_refl(A), e), e) :=> pair({_a} => qed, {_b} => qed)
+		Gpd.EquivEq(A, B, Gpd.equiv_comp(A, A, B, equiv_refl(A), e), e) :=> ({_a} => qed, {_b} => qed)
 
 	equiv_id_r : {A : Type_0, B : Type_0, e : Equiv(A, B)} ->
-		Gpd.EquivEq(A, B, Gpd.equiv_comp(A, B, B, e, equiv_refl(B)), e) :=> pair({_a} => qed, {_b} => qed)
+		Gpd.EquivEq(A, B, Gpd.equiv_comp(A, B, B, e, equiv_refl(B)), e) :=> ({_a} => qed, {_b} => qed)
 
 	equiv_inv_l : {A : Type_0, B : Type_0, e : Equiv(A, B)} ->
 		Gpd.EquivEq(B, B, Gpd.equiv_comp(B, A, B, equiv_sym(A, B, e), e), equiv_refl(B)) :=> {
 		let (_f, _g, _li, ri) := e
-		pair(ri, ri)
+		(ri, ri)
 	}
 
 	equiv_inv_r : {A : Type_0, B : Type_0, e : Equiv(A, B)} ->
 		Gpd.EquivEq(A, A, Gpd.equiv_comp(A, B, A, e, equiv_sym(A, B, e)), equiv_refl(A)) :=> {
 		let (_f, _g, li, _ri) := e
-		pair(li, li)
+		(li, li)
 	}
 
 	equiv_assoc : {A : Type_0, B : Type_0, C : Type_0, D : Type_0,
 		e1 : Equiv(A, B), e2 : Equiv(B, C), e3 : Equiv(C, D)} ->
 		Gpd.EquivEq(A, D,
 			Gpd.equiv_comp(A, C, D, Gpd.equiv_comp(A, B, C, e1, e2), e3),
-			Gpd.equiv_comp(A, B, D, e1, Gpd.equiv_comp(B, C, D, e2, e3))) :=> pair({_a} => qed, {_d} => qed)
+			Gpd.equiv_comp(A, B, D, e1, Gpd.equiv_comp(B, C, D, e2, e3))) :=> ({_a} => qed, {_d} => qed)
 
 	coe_set : {A : Type_0, B : Type_0} -> Equiv(A, B) -> A -> B :=> {e, a} => e.fst(a)
 

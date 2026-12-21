@@ -100,34 +100,34 @@ tv_reg_get_set_empty_other : {r1 : Tree, r2 : Tree, v : Tree} ->
 
 /// Read-after-write when overwriting the head entry `(r, v0)` of any register file `tl`
 tv_reg_get_set_head : {r : Tree, v0 : Tree, tl : Tree, v : Tree} ->
-	Eq(tv_reg_get(tv_reg_set(cons(pair(r, v0), tl), r, v), r), v) :=> qed
+	Eq(tv_reg_get(tv_reg_set(cons((r, v0), tl), r, v), r), v) :=> qed
 
 // ---- 3. Symbolic Memory Store-Forwarding & Read-Cache Laws (`tv_mem_get` / `tv_mem_set` / `tv_mem_cache`) ----
 
 /// Store-to-load forwarding on empty memory: `tv_mem_get(tv_mem_set(..., [], effs, b, o, v).fst, b, o) == Some(v)`
 tv_mem_get_set_empty : {has_frame : Bool, effs : Tree, b : Tree, o : Tree, v : Tree} ->
-	Eq(tv_mem_get(tv_mem_set(has_frame, [], effs, b, o, v).fst, b, o), pair("Some", v)) :=> qed
+	Eq(tv_mem_get(tv_mem_set(has_frame, [], effs, b, o, v).fst, b, o), ("Some", v)) :=> qed
 
 /// Store-to-load forwarding after overwriting/preserving a single-entry memory `[(b0, o0) -> (v0, d0)]`
 tv_mem_get_set_single : {has_frame : Bool, effs : Tree, b0 : Tree, o0 : Nat, v0 : Tree, d0 : Bool, b : Tree, o : Nat, v : Tree} ->
-	Eq(tv_mem_get(tv_mem_set(has_frame, [pair(pair(b0, o0), pair(v0, d0))], effs, b, o, v).fst, b, o), pair("Some", v)) :=>
+	Eq(tv_mem_get(tv_mem_set(has_frame, [((b0, o0), v0, d0)], effs, b, o, v).fst, b, o), ("Some", v)) :=>
 	if (b0 == b && o0 == o) { qed }
 	else if (tv_mem_disjoint_ex(has_frame, b, o, b0, o0)) { qed }
 	else { qed }
 
 /// Read-cache read-after-cache law: `tv_mem_get(tv_mem_cache(mem, b, o, v), b, o) == Some(v)` for ALL `mem`
 tv_mem_get_cache_same : {mem : Tree, b : Tree, o : Tree, v : Tree} ->
-	Eq(tv_mem_get(tv_mem_cache(mem, b, o, v), b, o), pair("Some", v)) :=> qed
+	Eq(tv_mem_get(tv_mem_cache(mem, b, o, v), b, o), ("Some", v)) :=> qed
 
 /// Read-cache frame law (distinct base): caching `(b1, o1)` never disturbs reads of `(b2, o2)` when `b1 != b2`
 tv_mem_get_cache_other_base : {b1 : Tree, o1 : Tree, b2 : Tree, o2 : Tree, v : Tree, v2 : Tree, d2 : Bool} ->
 	Eq(b1 == b2, false) ->
-	Eq(tv_mem_get(tv_mem_cache([pair(pair(b2, o2), pair(v2, d2))], b1, o1, v), b2, o2), pair("Some", v2)) :=> {_h} => qed
+	Eq(tv_mem_get(tv_mem_cache([((b2, o2), v2, d2)], b1, o1, v), b2, o2), ("Some", v2)) :=> {_h} => qed
 
 /// Read-cache frame law (distinct offset): caching `(b, o1)` never disturbs reads of `(b, o2)` when `o1 != o2`
 tv_mem_get_cache_other_off : {b : Tree, o1 : Tree, o2 : Tree, v : Tree, v2 : Tree, d2 : Bool} ->
 	Eq(o1 == o2, false) ->
-	Eq(tv_mem_get(tv_mem_cache([pair(pair(b, o2), pair(v2, d2))], b, o1, v), b, o2), pair("Some", v2)) :=> {_h} => qed
+	Eq(tv_mem_get(tv_mem_cache([((b, o2), v2, d2)], b, o1, v), b, o2), ("Some", v2)) :=> {_h} => qed
 
 // ---- 4. Condition-Code Negation & Canonical `CMov` Normalization Laws ----
 
@@ -158,8 +158,8 @@ tv_make_sel_neg_l  : {fl : Tree, th : Tree, el : Tree} -> Eq(tv_make_sel(Cond.GE
 tv_make_sel_neg_le : {fl : Tree, th : Tree, el : Tree} -> Eq(tv_make_sel(Cond.G,  fl, el, th), tv_make_sel(Cond.LE, fl, th, el)) :=> if (th == el) { qed } else { qed }
 
 /// Additive zero identity laws for symbolic `tv_norm_add`
-tv_norm_add_zero_r : {a : Tree} -> Eq(tv_norm_add(a, pair("Imm", U64.zero)), a) :=> qed
-tv_norm_add_zero_l : {b : Tree} -> Eq(tv_norm_add(pair("Imm", U64.zero), b), b) :=> qed
+tv_norm_add_zero_r : {a : Tree} -> Eq(tv_norm_add(a, ("Imm", U64.zero)), a) :=> qed
+tv_norm_add_zero_l : {b : Tree} -> Eq(tv_norm_add(("Imm", U64.zero), b), b) :=> qed
 
 // ---- 5. Callee-Saved & Immutable `X86TreeCtx` Safety Guards ----
 
@@ -176,5 +176,5 @@ tv_cursor_not_immut_ctx : Eq(tv_is_immut_ctx_off(0), false) := qed
 x86_decode_nop_law : {pc : Nat, alu : Tree, regs : Tree, fl : Tree, mem : Tree, pc0 : Nat, cs : Tree, vs : Tree, halted : Bool} ->
 	Eq(
 		x86_decode_instr(pc, XInstr.Nop)(alu, XState.new(regs, fl, mem, pc0, cs, vs, halted)),
-		pair(true, XState.new(regs, fl, mem, succ(pc), cs, vs, false))
+		(true, XState.new(regs, fl, mem, succ(pc), cs, vs, false))
 	) :=> qed

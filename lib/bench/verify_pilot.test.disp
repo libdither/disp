@@ -39,9 +39,9 @@ test Merkle.check(m3) = true
 
 // ---- 3. Core `lib/json.disp` self-contained parse/print roundtrip tests
 let j_sample := Json.Obj([
-	pair("ok", Json.Bool(true)),
-	pair("n", Json.Num(42)),
-	pair("xs", Json.Arr([Json.Null, Json.Str("hi"), Json.Bool(false)]))
+	("ok", Json.Bool(true)),
+	("n", Json.Num(42)),
+	("xs", Json.Arr([Json.Null, Json.Str("hi"), Json.Bool(false)]))
 ])
 let j_txt := Json.print(j_sample)
 

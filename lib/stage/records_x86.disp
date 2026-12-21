@@ -133,7 +133,7 @@ raw let render := {width, gen, record, label} => {
 
 raw lower_records := {width, gen, records} =>
 	if (is_zero(width) || nat_lt(255, width) || not(valid_generator(gen)) || not(all(records, valid_record))) {
-		pair("stage.error", "invalid record source")
+		("stage.error", "invalid record source")
 	} else {
 		linux(count_arg(1, "2147483647"), block([
 			store(field_at(0), g12), lit(ax, gen.fst), store(field_at(8), ax),

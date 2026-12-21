@@ -27,28 +27,28 @@ cert_list_lit_iso_rt : Tree :=
 cert_pipe_expr_iso_rt : Tree :=
 	accepts_at(6, PROOF_FUEL,
 		{x : Tree} -> {f : Tree} ->
-			Eq(pipe_expr_iso.snd(pipe_expr_iso.fst(pair(x, f)).snd), Some(pair(x, f))),
+			Eq(pipe_expr_iso.snd(pipe_expr_iso.fst((x, f)).snd), Some((x, f))),
 		{_x, _f} => t)
 
 // 4. `match_arm_iso` satisfies round-trip for ALL `(pat, body)`.
 cert_match_arm_iso_rt : Tree :=
 	accepts_at(6, PROOF_FUEL,
 		{p : Tree} -> {b : Tree} ->
-			Eq(match_arm_iso.snd(match_arm_iso.fst(pair(p, b)).snd), Some(pair(p, b))),
+			Eq(match_arm_iso.snd(match_arm_iso.fst((p, b)).snd), Some((p, b))),
 		{_p, _b} => t)
 
 // 5. `match_expr_iso` satisfies round-trip for ALL `(scrutinee, arms)`.
 cert_match_expr_iso_rt : Tree :=
 	accepts_at(6, PROOF_FUEL,
 		{scr : Tree} -> {arms : Tree} ->
-			Eq(match_expr_iso.snd(match_expr_iso.fst(pair(scr, arms)).snd), Some(pair(scr, arms))),
+			Eq(match_expr_iso.snd(match_expr_iso.fst((scr, arms)).snd), Some((scr, arms))),
 		{_scr, _arms} => t)
 
 // 6. `data_item_iso` satisfies round-trip for ALL `(name, ctors)`.
 cert_data_item_iso_rt : Tree :=
 	accepts_at(6, PROOF_FUEL,
 		{nm : Tree} -> {ctors : Tree} ->
-			Eq(data_item_iso.snd(data_item_iso.fst(pair(nm, ctors)).snd), Some(pair(nm, ctors))),
+			Eq(data_item_iso.snd(data_item_iso.fst((nm, ctors)).snd), Some((nm, ctors))),
 		{_nm, _ctors} => t)
 
 // 7. `raw_block_iso` satisfies round-trip for ALL `items`.

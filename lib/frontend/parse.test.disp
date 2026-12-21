@@ -47,12 +47,12 @@ test inner.tail.tail.tail.head.fst = "Test"
 // End-to-end: parse `swap_p` -> elaborate via Phase B -> lower via Phase A -> execute!
 let base_env := mk_elab_env(
 	[
-		pair("pair", pair),
-		pair("pair_fst", pair_fst),
-		pair("pair_snd", pair_snd),
-		pair("zero", zero),
-		pair("succ", succ),
-		pair("cond", cond)
+		("pair", pair),
+		("pair_fst", pair_fst),
+		("pair_snd", pair_snd),
+		("zero", zero),
+		("succ", succ),
+		("cond", cond)
 	],
 	[],
 	true
@@ -62,7 +62,7 @@ let swap_expr := swap_ty_val.snd
 let swap_compiled := elab_expr_to_tree(base_env, swap_expr)
 test swap_compiled.fst = "Ok"
 let swap_pay := swap_compiled.snd
-test swap_pay.fst(pair(10, 20)) = pair(20, 10)
+test swap_pay.fst((10, 20)) = (20, 10)
 
 // Given header scan
 let givens_src := "given A : Type

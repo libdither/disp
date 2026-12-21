@@ -72,7 +72,7 @@ raw impl Cost {
 
 raw impl Search {
 	accept := {loss, evidence} => IO.pure(("Accept", loss, evidence))
-	reject := {reason} => IO.pure(pair("Reject", reason))
+	reject := {reason} => IO.pure(("Reject", reason))
 	ask := {child, resume} => IO.pure(("Ask", child, resume))
 	won := {result} => SearchResult.status(result) == "complete" && is_stem(SearchResult.best(result))
 	winner := {result} => SearchResult.best(result).fst
@@ -84,14 +84,14 @@ raw let rec insert := {item, ranked} =>
 
 raw let rec rank := {predict, xs} =>
 	if (xs.is_nil) { [] }
-	else { insert(pair(predict(xs.head), xs.head), rank(predict, xs.tail)) }
+	else { insert((predict(xs.head), xs.head), rank(predict, xs.tail)) }
 
 raw let finish := {status, best, fuel, elapsed, attempts} =>
 	IO.pure(SearchResult.new(status, best, fuel, elapsed, raw_rev(attempts)))
 
 raw let rec resolve := {run, fuel, request} =>
-	if (request.fst != "Ask") { IO.pure(pair(fuel, request)) }
-	else if (is_zero(fuel)) { IO.pure(pair(0, pair("Stop", "exhausted"))) }
+	if (request.fst != "Ask") { IO.pure((fuel, request)) }
+	else if (is_zero(fuel)) { IO.pure((0, "Stop", "exhausted")) }
 	else {
 		let (child, resume) := request.snd
 		result <- run(child, fuel)
@@ -99,7 +99,7 @@ raw let rec resolve := {run, fuel, request} =>
 		let remaining := SearchResult.remaining(result)
 		let left := if (remaining == fuel) { nat_pred(fuel) } else { remaining }
 		let status := SearchResult.status(result)
-		if (status != "complete") { IO.pure(pair(left, pair("Stop", status))) }
+		if (status != "complete") { IO.pure((left, "Stop", status)) }
 		else {
 			next <- resume(result)
 			resolve(run, left, next)

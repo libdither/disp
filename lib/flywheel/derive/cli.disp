@@ -29,7 +29,7 @@ raw let load := {dir, rows, spec} => {
 	target <- DerivedCode.load(spec)
 	id <- Archive.fingerprint(dir, target.snd.snd)
 	if (raw_mem(LawStore.ids(rows), id)) { Archive.fail("reused extracted program") }
-	else { IO.pure(pair(id, target)) }
+	else { IO.pure((id, target)) }
 }
 
 raw let rec join := {xs} =>
@@ -125,7 +125,7 @@ raw let replay := {config, store, mode, spec, path} => {
 	let (dir, fuel, deadline) := config
 	let (state, rows) := store
 	start <- Cost.native
-	guide <- if (mode == "auto" && not(is_zero(fuel))) { ProofGuide.read(dir, store) } else { IO.pure(pair("-", [])) }
+	guide <- if (mode == "auto" && not(is_zero(fuel))) { ProofGuide.read(dir, store) } else { IO.pure(("-", [])) }
 	loaded <- load(dir, rows, spec)
 	let (id, target) := loaded
 	let base := target.snd.snd

@@ -24,14 +24,14 @@ raw certify_raw_extraction := {handle, extraction} => {
 	let (code, _opt, provenance) := extraction
 	let (known, peers, specs, cut, fns, _remap) := provenance
 	let (_, _, entry) := code
-	if (not(has_fields(provenance, 5)) || not(is_fork(fns)) || not(has_fields(fns.head, 2))) { pair("Err", "malformed provenance") }
-	else if (not(is_zero(entry))) { pair("Err", "invalid entry") }
+	if (not(has_fields(provenance, 5)) || not(is_fork(fns)) || not(has_fields(fns.head, 2))) { ("Err", "malformed provenance") }
+	else if (not(is_zero(entry))) { ("Err", "invalid entry") }
 	else {
 		let (kind, source, _) := fns.head
-		if (kind != "Top" || not(grounds_tree(handle, source))) { pair("Err", "entry tree mismatch") }
-		else if (not(grounds_map(known))) { pair("Err", "dependency tree mismatch") }
-		else if (Fo.verify_core_mod(known, peers, specs, cut, fns, code) != true) { pair("Err", "unverified extraction") }
-		else { pair("Ok", code) }
+		if (kind != "Top" || not(grounds_tree(handle, source))) { ("Err", "entry tree mismatch") }
+		else if (not(grounds_map(known))) { ("Err", "dependency tree mismatch") }
+		else if (Fo.verify_core_mod(known, peers, specs, cut, fns, code) != true) { ("Err", "unverified extraction") }
+		else { ("Ok", code) }
 	}
 }
 
@@ -41,7 +41,7 @@ raw certify_extraction := {handle, extraction} => {
 	else {
 		let (_, opt, provenance) := extraction
 		let (_, _, _, _, _, remap) := provenance
-		if (Fo.verify_opt_mod(checked.snd, opt, remap) != true) { pair("Err", "unverified rewrite") }
-		else { pair("Ok", opt) }
+		if (Fo.verify_opt_mod(checked.snd, opt, remap) != true) { ("Err", "unverified rewrite") }
+		else { ("Ok", opt) }
 	}
 }

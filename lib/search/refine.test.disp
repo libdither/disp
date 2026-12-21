@@ -33,8 +33,8 @@ test View.value(add_view) = Folds.fast
 test View.value(add_view)(2, 3) = 5
 
 // Two distinct Tier-2 compiled target views anchored to the exact same `add_spec`
-let v_add_wasm : View(T_add) := View.compiled("wasm-0", T_add, add_spec, pair("Wasm0", 14), add_fast, pf_add_fast)
-let v_add_spacetime : View(T_add) := View.compiled("spacetime", T_add, add_spec, pair("Spacetime", 12), add_fast, pf_add_fast)
+let v_add_wasm : View(T_add) := View.compiled("wasm-0", T_add, add_spec, ("Wasm0", 14), add_fast, pf_add_fast)
+let v_add_spacetime : View(T_add) := View.compiled("spacetime", T_add, add_spec, ("Spacetime", 12), add_fast, pf_add_fast)
 
 // ---- 2. Entry 2: `flip` (Tier 0 `not` -> Tier 1 representation swap `Bool <-> Bit01` via `Equiv`)
 let T_flip := Bool -> Bool
@@ -45,10 +45,10 @@ let Bit01 : Type_0 := Data({n} =>
 
 let bool_to_bit : Bool -> Bit01 := {b} => if (b) { 1 } else { 0 }
 let bit_to_bool : Bit01 -> Bool := {n} => not(is_zero(n))
-let bool_bit_equiv : Equiv(Bool, Bit01) := pair(
-	bool_to_bit, pair(bit_to_bool, pair(
+let bool_bit_equiv : Equiv(Bool, Bit01) := (
+	bool_to_bit, bit_to_bool,
 		{b} => if (b) { t } else { t },
-		{n} => if (is_zero(n)) { t } else { t })))
+		{n} => if (is_zero(n)) { t } else { t })
 
 let bit_flip : Bit01 -> Bit01 := {n} => if (is_zero(n)) { 1 } else { 0 }
 let v_flip_bit : View(T_flip) := View.of_equiv(
@@ -100,8 +100,8 @@ let entry_score := {lib, name, T, sv} => {
 }
 
 let obj_disp : Objective := {lib} => Score.total([
-	pair(2, entry_score(lib, "add", T_add, sv_add_disp)),
-	pair(1, entry_score(lib, "flip", T_flip, sv_flip_disp))
+	(2, entry_score(lib, "add", T_add, sv_add_disp)),
+	(1, entry_score(lib, "flip", T_flip, sv_flip_disp))
 ])
 let obj_wasm : Objective := {lib} => entry_score(lib, "add", T_add, sv_add_wasm)
 let obj_spacetime : Objective := {lib} => entry_score(lib, "add", T_add, sv_add_spacetime)
@@ -175,7 +175,7 @@ let v_flip_io : View(Bool -> Bool) := View.of_equiv_io(
 test View.value(v_flip_io)(true) = false
 test View.value(v_flip_io)(false) = true
 
-let flip_stage := pair(not, pair(bit_flip, {b} => if (b) { t } else { t }))
+let flip_stage := (not, bit_flip, {b} => if (b) { t } else { t })
 let flip2_stage := View.compose_stage(Bool, Bit01, bool_bit_equiv, flip_stage, flip_stage)
 let flip3_stage := View.compose_stage(Bool, Bit01, bool_bit_equiv, flip2_stage, flip_stage)
 let v_not3_fused : View(Bool -> Bool) := View.of_stage(Bool, Bit01, "fuse3-bit01", bool_bit_equiv, flip3_stage)

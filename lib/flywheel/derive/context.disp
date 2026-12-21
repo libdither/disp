@@ -10,7 +10,7 @@ raw open use raw "equation.disp"
 raw open use raw "roles.disp"
 
 raw let rec separate := {xs, rev} =>
-	if (xs.tail.is_nil) { pair(raw_rev(rev), xs.head) }
+	if (xs.tail.is_nil) { (raw_rev(rev), xs.head) }
 	else { separate(xs.tail, [xs.head, ...rev]) }
 
 raw let rec expand_worker := {src, worker, lift, e} =>
@@ -24,8 +24,8 @@ raw let as_call := {src, lift, e} => {
 	if (raw_len(children) != 2) { t }
 	else {
 		let (a, b, _) := children
-		if (Term.calls(src, a) && lift(a, b) == e) { t(pair(a, b)) }
-		else if (Term.calls(src, b) && lift(b, a) == e) { t(pair(b, a)) }
+		if (Term.calls(src, a) && lift(a, b) == e) { t((a, b)) }
+		else if (Term.calls(src, b) && lift(b, a) == e) { t((b, a)) }
 		else { t }
 	}
 }

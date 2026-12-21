@@ -1,5 +1,5 @@
 open use "../lib/surface_core.disp"
-let elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+let elab_settings := cons(("seed_row", ROW_PURE), elab_settings)
 
 // Every logical bucket reads and prepends to the same newest-first log.
 raw open use raw "../lib/record.disp"
@@ -22,4 +22,4 @@ raw let rec views := {names} =>
 		cons(alias("with_".append(name), "Env.with_facts", mk_record_updater(1, 2), "Env"), views(names.snd)))
 	}
 raw FlatStore : Pair(Record(schema), Pair(Tree, Tree)) :=
-	pair(pair(false, t), bundle(views(["subst", "memo", "pred", "eqs"])))
+	((false, t), bundle(views(["subst", "memo", "pred", "eqs"])))

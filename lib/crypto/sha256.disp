@@ -22,42 +22,42 @@ raw let u4_add_c := {a, b, cin} => {
 	let c2 := if (c1) { a2 || b2 } else { a2 && b2 }
 	let s3 := if (c2) { a3 == b3 } else { a3 != b3 }
 	let c3 := if (c2) { a3 || b3 } else { a3 && b3 }
-	pair(pair(pair(s0, s1), pair(s2, s3)), c3)
+	(((s0, s1), s2, s3), c3)
 }
 
 raw let u8_add_c := {a, b, cin} => {
 	let (r0, c0) := u4_add_c(a.fst, b.fst, cin)
 	let (r1, c1) := u4_add_c(a.snd, b.snd, c0)
-	pair(pair(r0, r1), c1)
+	((r0, r1), c1)
 }
 
 raw let u16_add_c := {a, b, cin} => {
 	let (r0, c0) := u8_add_c(a.fst, b.fst, cin)
 	let (r1, c1) := u8_add_c(a.snd, b.snd, c0)
-	pair(pair(r0, r1), c1)
+	((r0, r1), c1)
 }
 
 raw let u32_add := {a, b} => {
 	let (r0, c0) := u16_add_c(a.fst, b.fst, false)
 	let (r1, _) := u16_add_c(a.snd, b.snd, c0)
-	pair(r0, r1)
+	(r0, r1)
 }
 
 raw let u4_shr1_c := {n, hi1} => {
 	let ((b0, b1), (b2, b3)) := n
-	pair(pair(pair(b1, b2), pair(b3, hi1)), b0)
+	(((b1, b2), b3, hi1), b0)
 }
 
 raw let u8_shr1_c := {b, hi1} => {
 	let (n0, n1) := b
 	let (nn1, c1) := u4_shr1_c(n1, hi1)
 	let (nn0, c0) := u4_shr1_c(n0, c1)
-	pair(pair(nn0, nn1), c0)
+	((nn0, nn1), c0)
 }
 
 raw let u8_shr2_c := {b, hi2} => {
 	let ((p0, p1), (p2, p3)) := b
-	pair(pair(pair(p1, p2), pair(p3, hi2)), p0)
+	(((p1, p2), p3, hi2), p0)
 }
 
 raw let u32_shr1_with := {w, hi1} => {
@@ -66,7 +66,7 @@ raw let u32_shr1_with := {w, hi1} => {
 	let (nb2, c2) := u8_shr1_c(b2, c3)
 	let (nb1, c1) := u8_shr1_c(b1, c2)
 	let (nb0, _) := u8_shr1_c(b0, c1)
-	pair(pair(nb0, nb1), pair(nb2, nb3))
+	((nb0, nb1), nb2, nb3)
 }
 
 raw let u32_shr2_with := {w, hi2} => {
@@ -75,7 +75,7 @@ raw let u32_shr2_with := {w, hi2} => {
 	let (nb2, c2) := u8_shr2_c(b2, c3)
 	let (nb1, c1) := u8_shr2_c(b1, c2)
 	let (nb0, _) := u8_shr2_c(b0, c1)
-	pair(pair(nb0, nb1), pair(nb2, nb3))
+	((nb0, nb1), nb2, nb3)
 }
 
 /// The two lowest bits of a word, `(bit0, bit1)`.
@@ -88,28 +88,28 @@ raw let u32_low2 := {w} => {
 raw let u32_rotr1 := {w} => u32_shr1_with(w, u32_low2(w).fst)
 raw let u32_shr1 := {w} => u32_shr1_with(w, false)
 raw let u32_rotr2 := {w} => u32_shr2_with(w, u32_low2(w))
-raw let u32_shr2 := {w} => u32_shr2_with(w, pair(false, false))
+raw let u32_shr2 := {w} => u32_shr2_with(w, (false, false))
 
 raw let u32_rotr4 := {w} => {
 	let ((b0, b1), (b2, b3)) := w
-	let nb0 := pair(b0.snd, b1.fst)
-	let nb1 := pair(b1.snd, b2.fst)
-	let nb2 := pair(b2.snd, b3.fst)
-	let nb3 := pair(b3.snd, b0.fst)
-	pair(pair(nb0, nb1), pair(nb2, nb3))
+	let nb0 := (b0.snd, b1.fst)
+	let nb1 := (b1.snd, b2.fst)
+	let nb2 := (b2.snd, b3.fst)
+	let nb3 := (b3.snd, b0.fst)
+	((nb0, nb1), nb2, nb3)
 }
 
 raw let u32_rotr8 := {w} => {
 	let ((b0, b1), (b2, b3)) := w
-	pair(pair(b1, b2), pair(b3, b0))
+	((b1, b2), b3, b0)
 }
 
 raw let u32_shr8 := {w} => {
 	let ((_b0, b1), (b2, b3)) := w
-	pair(pair(b1, b2), pair(b3, u8_zero))
+	((b1, b2), b3, u8_zero)
 }
 
-raw let u32_rotr16 := {w} => pair(w.snd, w.fst)
+raw let u32_rotr16 := {w} => (w.snd, w.fst)
 
 raw let u4_xor3 := {x, y, z} => {
 	let ((x0, x1), (x2, x3)) := x
@@ -119,12 +119,12 @@ raw let u4_xor3 := {x, y, z} => {
 	let r1 := if (x1) { y1 == z1 } else { y1 != z1 }
 	let r2 := if (x2) { y2 == z2 } else { y2 != z2 }
 	let r3 := if (x3) { y3 == z3 } else { y3 != z3 }
-	pair(pair(r0, r1), pair(r2, r3))
+	((r0, r1), r2, r3)
 }
 
-raw let u8_xor3 := {x, y, z} => pair(u4_xor3(x.fst, y.fst, z.fst), u4_xor3(x.snd, y.snd, z.snd))
-raw let u16_xor3 := {x, y, z} => pair(u8_xor3(x.fst, y.fst, z.fst), u8_xor3(x.snd, y.snd, z.snd))
-raw let u32_xor3 := {x, y, z} => pair(u16_xor3(x.fst, y.fst, z.fst), u16_xor3(x.snd, y.snd, z.snd))
+raw let u8_xor3 := {x, y, z} => (u4_xor3(x.fst, y.fst, z.fst), u4_xor3(x.snd, y.snd, z.snd))
+raw let u16_xor3 := {x, y, z} => (u8_xor3(x.fst, y.fst, z.fst), u8_xor3(x.snd, y.snd, z.snd))
+raw let u32_xor3 := {x, y, z} => (u16_xor3(x.fst, y.fst, z.fst), u16_xor3(x.snd, y.snd, z.snd))
 
 raw let sha_Sigma0 := {w} =>
 	u32_xor3(
@@ -158,29 +158,29 @@ raw let u4_ch := {x, y, z} => {
 	let ((x0, x1), (x2, x3)) := x
 	let ((y0, y1), (y2, y3)) := y
 	let ((z0, z1), (z2, z3)) := z
-	pair(
-		pair(if (x0) { y0 } else { z0 }, if (x1) { y1 } else { z1 }),
-		pair(if (x2) { y2 } else { z2 }, if (x3) { y3 } else { z3 })
+	(
+		(if (x0) { y0 } else { z0 }, if (x1) { y1 } else { z1 }),
+		if (x2) { y2 } else { z2 }, if (x3) { y3 } else { z3 }
 	)
 }
 
-raw let u8_ch := {x, y, z} => pair(u4_ch(x.fst, y.fst, z.fst), u4_ch(x.snd, y.snd, z.snd))
-raw let u16_ch := {x, y, z} => pair(u8_ch(x.fst, y.fst, z.fst), u8_ch(x.snd, y.snd, z.snd))
-raw let sha_ch := {x, y, z} => pair(u16_ch(x.fst, y.fst, z.fst), u16_ch(x.snd, y.snd, z.snd))
+raw let u8_ch := {x, y, z} => (u4_ch(x.fst, y.fst, z.fst), u4_ch(x.snd, y.snd, z.snd))
+raw let u16_ch := {x, y, z} => (u8_ch(x.fst, y.fst, z.fst), u8_ch(x.snd, y.snd, z.snd))
+raw let sha_ch := {x, y, z} => (u16_ch(x.fst, y.fst, z.fst), u16_ch(x.snd, y.snd, z.snd))
 
 raw let u4_maj := {x, y, z} => {
 	let ((x0, x1), (x2, x3)) := x
 	let ((y0, y1), (y2, y3)) := y
 	let ((z0, z1), (z2, z3)) := z
-	pair(
-		pair(if (x0) { y0 || z0 } else { y0 && z0 }, if (x1) { y1 || z1 } else { y1 && z1 }),
-		pair(if (x2) { y2 || z2 } else { y2 && z2 }, if (x3) { y3 || z3 } else { y3 && z3 })
+	(
+		(if (x0) { y0 || z0 } else { y0 && z0 }, if (x1) { y1 || z1 } else { y1 && z1 }),
+		if (x2) { y2 || z2 } else { y2 && z2 }, if (x3) { y3 || z3 } else { y3 && z3 }
 	)
 }
 
-raw let u8_maj := {x, y, z} => pair(u4_maj(x.fst, y.fst, z.fst), u4_maj(x.snd, y.snd, z.snd))
-raw let u16_maj := {x, y, z} => pair(u8_maj(x.fst, y.fst, z.fst), u8_maj(x.snd, y.snd, z.snd))
-raw let sha_maj := {x, y, z} => pair(u16_maj(x.fst, y.fst, z.fst), u16_maj(x.snd, y.snd, z.snd))
+raw let u8_maj := {x, y, z} => (u4_maj(x.fst, y.fst, z.fst), u4_maj(x.snd, y.snd, z.snd))
+raw let u16_maj := {x, y, z} => (u8_maj(x.fst, y.fst, z.fst), u8_maj(x.snd, y.snd, z.snd))
+raw let sha_maj := {x, y, z} => (u16_maj(x.fst, y.fst, z.fst), u16_maj(x.snd, y.snd, z.snd))
 
 // ---- 2. Byte / Word / Hex Encodings
 
@@ -200,7 +200,7 @@ raw let u8_of_nat_slow := {n} => {
 	let b1 := nat_le(2, n1)
 	let n0 := if (b1) { raw_nat_sub(n1, 2) } else { n1 }
 	let b0 := not(is_zero(n0))
-	pair(pair(pair(b0, b1), pair(b2, b3)), pair(pair(b4, b5), pair(b6, b7)))
+	(((b0, b1), b2, b3), (b4, b5), b6, b7)
 }
 
 raw let U8_48  := u8_of_nat_slow(48)
@@ -251,7 +251,7 @@ raw let u8_of_nat := {n} =>
 	else { u8_of_nat_slow(n) }
 
 raw let u32_be := {b0, b1, b2, b3} =>
-	pair(pair(u8_of_nat(b3), u8_of_nat(b2)), pair(u8_of_nat(b1), u8_of_nat(b0)))
+	((u8_of_nat(b3), u8_of_nat(b2)), u8_of_nat(b1), u8_of_nat(b0))
 
 raw let u4_hex_char := {n4} => {
 	let (lo2, hi2) := n4
@@ -275,9 +275,9 @@ raw let u32_hex_push := {w, tl} => {
 
 // ---- 3. FIPS 180-4 Constants
 
-raw let SHA256_H0 := pair(
-	pair(u32_be(106, 9, 230, 103), pair(u32_be(187, 103, 174, 133), pair(u32_be(60, 110, 243, 114), u32_be(165, 79, 245, 58)))),
-	pair(u32_be(81, 14, 82, 127), pair(u32_be(155, 5, 104, 140), pair(u32_be(31, 131, 217, 171), u32_be(91, 224, 205, 25))))
+raw let SHA256_H0 := (
+	(u32_be(106, 9, 230, 103), u32_be(187, 103, 174, 133), u32_be(60, 110, 243, 114), u32_be(165, 79, 245, 58)),
+	u32_be(81, 14, 82, 127), u32_be(155, 5, 104, 140), u32_be(31, 131, 217, 171), u32_be(91, 224, 205, 25)
 )
 
 raw let SHA256_K := [
@@ -308,14 +308,14 @@ raw let u64_be_bytes := {w} => {
 	let (b01, b23) := lo32
 	let (b45, b67) := hi32
 	[
-		U64.to_nat(pair(pair(pair(b67.snd, u8_zero), u16_zero), u32_zero)),
-		U64.to_nat(pair(pair(pair(b67.fst, u8_zero), u16_zero), u32_zero)),
-		U64.to_nat(pair(pair(pair(b45.snd, u8_zero), u16_zero), u32_zero)),
-		U64.to_nat(pair(pair(pair(b45.fst, u8_zero), u16_zero), u32_zero)),
-		U64.to_nat(pair(pair(pair(b23.snd, u8_zero), u16_zero), u32_zero)),
-		U64.to_nat(pair(pair(pair(b23.fst, u8_zero), u16_zero), u32_zero)),
-		U64.to_nat(pair(pair(pair(b01.snd, u8_zero), u16_zero), u32_zero)),
-		U64.to_nat(pair(pair(pair(b01.fst, u8_zero), u16_zero), u32_zero))
+		U64.to_nat((((b67.snd, u8_zero), u16_zero), u32_zero)),
+		U64.to_nat((((b67.fst, u8_zero), u16_zero), u32_zero)),
+		U64.to_nat((((b45.snd, u8_zero), u16_zero), u32_zero)),
+		U64.to_nat((((b45.fst, u8_zero), u16_zero), u32_zero)),
+		U64.to_nat((((b23.snd, u8_zero), u16_zero), u32_zero)),
+		U64.to_nat((((b23.fst, u8_zero), u16_zero), u32_zero)),
+		U64.to_nat((((b01.snd, u8_zero), u16_zero), u32_zero)),
+		U64.to_nat((((b01.fst, u8_zero), u16_zero), u32_zero))
 	]
 }
 
@@ -332,7 +332,7 @@ raw let sha_pad := {bytes} => {
 
 // Convert 16 words (64 bytes) from `bs`, returning `pair(w16_rev, rest_bs)`
 raw let rec sha_take_w16 := {n, bs, acc_rev} =>
-	if (is_zero(n)) { pair(acc_rev, bs) }
+	if (is_zero(n)) { (acc_rev, bs) }
 	else {
 		let b0 := bs.head
 		let t1 := bs.tail
@@ -368,9 +368,9 @@ raw let rec sha_rounds := {ws, ks, st} =>
 		let (e, (f, (g, h))) := efgh
 		let t1 := u32_add(u32_add(h, sha_Sigma1(e)), u32_add(sha_ch(e, f, g), u32_add(ks.head, ws.head)))
 		let t2 := u32_add(sha_Sigma0(a), sha_maj(a, b, c))
-		let st1 := pair(
-			pair(u32_add(t1, t2), pair(a, pair(b, c))),
-			pair(u32_add(d, t1), pair(e, pair(f, g)))
+		let st1 := (
+			(u32_add(t1, t2), a, b, c),
+			u32_add(d, t1), e, f, g
 		)
 		sha_rounds(ws.tail, ks.tail, st1)
 	}
@@ -378,9 +378,9 @@ raw let rec sha_rounds := {ws, ks, st} =>
 raw let sha_add_state := {h0, h1} => {
 	let ((a0, (b0, (c0, d0))), (e0, (f0, (g0, z0)))) := h0
 	let ((a1, (b1, (c1, d1))), (e1, (f1, (g1, z1)))) := h1
-	pair(
-		pair(u32_add(a0, a1), pair(u32_add(b0, b1), pair(u32_add(c0, c1), u32_add(d0, d1)))),
-		pair(u32_add(e0, e1), pair(u32_add(f0, f1), pair(u32_add(g0, g1), u32_add(z0, z1))))
+	(
+		(u32_add(a0, a1), u32_add(b0, b1), u32_add(c0, c1), u32_add(d0, d1)),
+		u32_add(e0, e1), u32_add(f0, f1), u32_add(g0, g1), u32_add(z0, z1)
 	)
 }
 
@@ -413,19 +413,19 @@ raw let SHA256_LEAF_HEX := sha256_hex("L")
 ///   - `t(l)(r)`  -> `sha256("F:" ++ hash(l) ++ ":" ++ hash(r))`
 /// Returns `pair(hex, updated_memo)`.
 raw let rec merkle_hash_memo := {memo, x} =>
-	if (is_leaf(x)) { pair(SHA256_LEAF_HEX, memo) }
+	if (is_leaf(x)) { (SHA256_LEAF_HEX, memo) }
 	else {
 		let hit := raw_assoc_lookup(memo, x)
-		if (is_stem(hit)) { pair(hit.fst, memo) }
+		if (is_stem(hit)) { (hit.fst, memo) }
 		else if (is_stem(x)) {
 			let (hc, m1) := merkle_hash_memo(memo, x.fst)
 			let h := sha256_hex(raw_append("S:", hc))
-			pair(h, cons(pair(x, h), m1))
+			(h, cons((x, h), m1))
 		} else {
 			let (hl, m1) := merkle_hash_memo(memo, x.fst)
 			let (hr, m2) := merkle_hash_memo(m1, x.snd)
 			let h := sha256_hex(raw_str_concat(["F:", hl, ":", hr]))
-			pair(h, cons(pair(x, h), m2))
+			(h, cons((x, h), m2))
 		}
 	}
 
@@ -438,16 +438,16 @@ raw merkle_hash_tree :: {x : Tree} -> String :=> merkle_hash_memo([], x).fst
 // ---- 6. 1024-Bucket Persistent Memo & Budgeted Iterative Merkle Stepper (GC-safe for huge DAGs)
 
 raw sha256_memo_empty :: Tree := {
-	let b1 := pair([], [])
-	let b2 := pair(b1, b1)
-	let b3 := pair(b2, b2)
-	let b4 := pair(b3, b3)
-	let b5 := pair(b4, b4)
-	let b6 := pair(b5, b5)
-	let b7 := pair(b6, b6)
-	let b8 := pair(b7, b7)
-	let b9 := pair(b8, b8)
-	pair(b9, b9)
+	let b1 := ([], [])
+	let b2 := (b1, b1)
+	let b3 := (b2, b2)
+	let b4 := (b3, b3)
+	let b5 := (b4, b4)
+	let b6 := (b5, b5)
+	let b7 := (b6, b6)
+	let b8 := (b7, b7)
+	let b9 := (b8, b8)
+	(b9, b9)
 }
 
 raw let sha256_shape_bits := {x} => {
@@ -467,7 +467,7 @@ raw let sha256_shape_bits := {x} => {
 	let b7 := is_leaf(c11.fst) != is_leaf(c12.snd)
 	let b8 := is_leaf(c21.fst) != is_leaf(c22.snd)
 	let b9 := is_stem(c11) != is_stem(c22)
-	pair(pair(b0, pair(b1, pair(b2, pair(b3, b4)))), pair(b5, pair(b6, pair(b7, pair(b8, b9)))))
+	((b0, b1, b2, b3, b4), b5, b6, b7, b8, b9)
 }
 
 raw let sha256_b6_get := {m, x} => {
@@ -497,17 +497,17 @@ raw let sha256_b6_put := {m, x, h} => {
 	let m8 := if (b7) { m7.snd } else { m7.fst }
 	let m9 := if (b8) { m8.snd } else { m8.fst }
 	let bucket := if (b9) { m9.snd } else { m9.fst }
-	let b_new := cons(pair(x, h), bucket)
-	let n9 := if (b9) { pair(m9.fst, b_new) } else { pair(b_new, m9.snd) }
-	let n8 := if (b8) { pair(m8.fst, n9) } else { pair(n9, m8.snd) }
-	let n7 := if (b7) { pair(m7.fst, n8) } else { pair(n8, m7.snd) }
-	let n6 := if (b6) { pair(m6.fst, n7) } else { pair(n7, m6.snd) }
-	let n5 := if (b5) { pair(m5.fst, n6) } else { pair(n6, m5.snd) }
-	let n4 := if (b4) { pair(m4.fst, n5) } else { pair(n5, m4.snd) }
-	let n3 := if (b3) { pair(m3.fst, n4) } else { pair(n4, m3.snd) }
-	let n2 := if (b2) { pair(m2.fst, n3) } else { pair(n3, m2.snd) }
-	let n1 := if (b1) { pair(m1.fst, n2) } else { pair(n2, m1.snd) }
-	if (b0) { pair(m.fst, n1) } else { pair(n1, m.snd) }
+	let b_new := cons((x, h), bucket)
+	let n9 := if (b9) { (m9.fst, b_new) } else { (b_new, m9.snd) }
+	let n8 := if (b8) { (m8.fst, n9) } else { (n9, m8.snd) }
+	let n7 := if (b7) { (m7.fst, n8) } else { (n8, m7.snd) }
+	let n6 := if (b6) { (m6.fst, n7) } else { (n7, m6.snd) }
+	let n5 := if (b5) { (m5.fst, n6) } else { (n6, m5.snd) }
+	let n4 := if (b4) { (m4.fst, n5) } else { (n5, m4.snd) }
+	let n3 := if (b3) { (m3.fst, n4) } else { (n4, m3.snd) }
+	let n2 := if (b2) { (m2.fst, n3) } else { (n3, m2.snd) }
+	let n1 := if (b1) { (m1.fst, n2) } else { (n2, m1.snd) }
+	if (b0) { (m.fst, n1) } else { (n1, m.snd) }
 }
 
 /// Budgeted iterative post-order Merkle SHA-256 stepper (`budget` = max new SHA-256 calls per slice).
@@ -515,24 +515,24 @@ raw let sha256_b6_put := {m, x, h} => {
 /// Returns `pair("Done", pair(hex, memo))` or `pair("More", pair(next_state, memo))`.
 raw rec merkle_hash_step :: {budget : Nat, state : Tree, memo : Tree} -> Tree :=> {
 	let (stk, vals) := state
-	if (stk.is_nil) { pair("Done", pair(vals.head, memo)) }
-	else if (is_zero(budget)) { pair("More", pair(state, memo)) }
+	if (stk.is_nil) { ("Done", vals.head, memo) }
+	else if (is_zero(budget)) { ("More", state, memo) }
 	else {
 		let (ftag, nd) := stk.head
 		let rest := stk.tail
 		if (ftag == "Eval") {
 			if (is_leaf(nd)) {
-				merkle_hash_step(budget, pair(rest, cons(SHA256_LEAF_HEX, vals)), memo)
+				merkle_hash_step(budget, (rest, cons(SHA256_LEAF_HEX, vals)), memo)
 			} else {
 				let hit := sha256_b6_get(memo, nd)
 				if (is_stem(hit)) {
-					merkle_hash_step(budget, pair(rest, cons(hit.fst, vals)), memo)
+					merkle_hash_step(budget, (rest, cons(hit.fst, vals)), memo)
 				} else if (is_stem(nd)) {
-					let stk1 := cons(pair("Eval", nd.fst), cons(pair("StemDone", nd), rest))
-					merkle_hash_step(budget, pair(stk1, vals), memo)
+					let stk1 := cons(("Eval", nd.fst), cons(("StemDone", nd), rest))
+					merkle_hash_step(budget, (stk1, vals), memo)
 				} else {
-					let stk1 := cons(pair("Eval", nd.fst), cons(pair("Eval", nd.snd), cons(pair("ForkDone", nd), rest)))
-					merkle_hash_step(budget, pair(stk1, vals), memo)
+					let stk1 := cons(("Eval", nd.fst), cons(("Eval", nd.snd), cons(("ForkDone", nd), rest)))
+					merkle_hash_step(budget, (stk1, vals), memo)
 				}
 			}
 		} else if (ftag == "StemDone") {
@@ -540,10 +540,10 @@ raw rec merkle_hash_step :: {budget : Nat, state : Tree, memo : Tree} -> Tree :=
 			let vrest := vals.tail
 			let hit := sha256_b6_get(memo, nd)
 			if (is_stem(hit)) {
-				merkle_hash_step(budget, pair(rest, cons(hit.fst, vrest)), memo)
+				merkle_hash_step(budget, (rest, cons(hit.fst, vrest)), memo)
 			} else {
 				let h := sha256_hex(raw_append("S:", hc))
-				merkle_hash_step(nat_pred(budget), pair(rest, cons(h, vrest)), sha256_b6_put(memo, nd, h))
+				merkle_hash_step(nat_pred(budget), (rest, cons(h, vrest)), sha256_b6_put(memo, nd, h))
 			}
 		} else {
 			let hr := vals.head
@@ -551,10 +551,10 @@ raw rec merkle_hash_step :: {budget : Nat, state : Tree, memo : Tree} -> Tree :=
 			let vrest := vals.tail.tail
 			let hit := sha256_b6_get(memo, nd)
 			if (is_stem(hit)) {
-				merkle_hash_step(budget, pair(rest, cons(hit.fst, vrest)), memo)
+				merkle_hash_step(budget, (rest, cons(hit.fst, vrest)), memo)
 			} else {
 				let h := sha256_hex(raw_str_concat(["F:", hl, ":", hr]))
-				merkle_hash_step(nat_pred(budget), pair(rest, cons(h, vrest)), sha256_b6_put(memo, nd, h))
+				merkle_hash_step(nat_pred(budget), (rest, cons(h, vrest)), sha256_b6_put(memo, nd, h))
 			}
 		}
 	}
