@@ -18,21 +18,11 @@ impl KanCore {
 		{X : PSh(Nat, Hom)} -> X.fst(0) -> X.fst(0) -> Type_0 :=> {i0, i1, X, a0, a1} =>
 		Sigma(X.fst(1), {p} => Pair(Eq(X.snd(0, 1, i0, p), a0), Eq(X.snd(0, 1, i1, p), a1)))
 
-	/// Right wall and bottom-corner equations of an `OpenBox`
-	OpenRight : {Hom : Nat -> Nat -> Type_0} -> Hom(0, 1) -> Hom(0, 1) ->
-		{X : PSh(Nat, Hom)} -> X.fst(1) -> X.fst(1) -> Type_0 :=> {i0, i1, X, b, l} =>
-		Sigma(X.fst(1), {r} =>
-			Pair(Eq(X.snd(0, 1, i0, b), X.snd(0, 1, i0, l)),
-				Eq(X.snd(0, 1, i1, b), X.snd(0, 1, i0, r))))
-
-	/// Left/right walls of an `OpenBox`
-	OpenWalls : {Hom : Nat -> Nat -> Type_0} -> Hom(0, 1) -> Hom(0, 1) ->
-		{X : PSh(Nat, Hom)} -> X.fst(1) -> Type_0 :=> {i0, i1, X, b} =>
-		Sigma(X.fst(1), {l} => KanCore.OpenRight(Hom, i0, i1, X, b, l))
-
 	/// Open 2-box in `X`: bottom `b`, left wall `l`, right wall `r` matching at bottom corners
 	OpenBox : {Hom : Nat -> Nat -> Type_0} -> Hom(0, 1) -> Hom(0, 1) -> PSh(Nat, Hom) -> Type_0 :=> {i0, i1, X} =>
-		Sigma(X.fst(1), {b} => KanCore.OpenWalls(Hom, i0, i1, X, b))
+		// lint-allow(no-nested-pair-type)
+		Sigma(X.fst(1), {b} => Sigma(X.fst(1), {l} => Sigma(X.fst(1), {r} =>
+			Pair(Eq(X.snd(0, 1, i0, b), X.snd(0, 1, i0, l)), Eq(X.snd(0, 1, i1, b), X.snd(0, 1, i0, r))))))
 
 	/// Filled 2-box: 2-cube `sq : X(2)` whose `bot`/`left`/`right` match and `top` lid connects `l(1)` to `r(1)`
 	FilledBox : {Hom : Nat -> Nat -> Type_0} ->
@@ -41,28 +31,34 @@ impl KanCore {
 		{i0, i1, bot, top, left, right, X, b, l, r} =>
 			Sigma(X.fst(2), {sq} => {
 				let lid := X.snd(1, 2, top, sq)
-				let wall_lr := Pair(Eq(X.snd(1, 2, left, sq), l), Eq(X.snd(1, 2, right, sq), r))
-				let walls := Pair(Eq(X.snd(1, 2, bot, sq), b), wall_lr)
-				let tops := Pair(Eq(X.snd(0, 1, i0, lid), X.snd(0, 1, i1, l)),
-					Eq(X.snd(0, 1, i1, lid), X.snd(0, 1, i1, r)))
-				Pair(walls, tops)
+				Pair(
+					// lint-allow(no-nested-pair-type)
+					Pair(Eq(X.snd(1, 2, bot, sq), b),
+						// lint-allow(no-nested-pair-type)
+						Pair(Eq(X.snd(1, 2, left, sq), l), Eq(X.snd(1, 2, right, sq), r))),
+					// lint-allow(no-nested-pair-type)
+					Pair(Eq(X.snd(0, 1, i0, lid), X.snd(0, 1, i1, l)),
+						Eq(X.snd(0, 1, i1, lid), X.snd(0, 1, i1, r)))
+				)
 			})
 
 	/// 2-box Kan fibrancy operations on a cubical presheaf `X`: uniform `refl`, `sym`, and 2-box `hfill`
 	Ops : {Hom : Nat -> Nat -> Type_0} ->
 		Hom(0, 1) -> Hom(0, 1) -> Hom(1, 2) -> Hom(1, 2) -> Hom(1, 2) -> Hom(1, 2) ->
 		PSh(Nat, Hom) -> Type_0 :=>
-		{i0, i1, bot, top, left, right, X} => {
-			let sym_t := {a : X.fst(0), b : X.fst(0)} ->
-				KanCore.Path(Hom, i0, i1, X, a, b) -> KanCore.Path(Hom, i0, i1, X, b, a)
-			let hfill_t := {box : KanCore.OpenBox(Hom, i0, i1, X)} -> {
-				let r1 := box.snd
-				let r2 := r1.snd
-				KanCore.FilledBox(Hom, i0, i1, bot, top, left, right, X, box.fst, r1.fst, r2.fst)
-			}
-			let sym_hfill := Pair(sym_t, hfill_t)
-			Pair({a : X.fst(0)} -> KanCore.Path(Hom, i0, i1, X, a, a), sym_hfill)
-		}
+		{i0, i1, bot, top, left, right, X} =>
+			Pair(
+				{a : X.fst(0)} -> KanCore.Path(Hom, i0, i1, X, a, a),
+				// lint-allow(no-nested-pair-type)
+				Pair(
+					{a : X.fst(0), b : X.fst(0)} ->
+						KanCore.Path(Hom, i0, i1, X, a, b) -> KanCore.Path(Hom, i0, i1, X, b, a),
+					{box : KanCore.OpenBox(Hom, i0, i1, X)} ->
+						KanCore.FilledBox(Hom, i0, i1, bot, top, left, right, X,
+							// lint-allow(no-pair-chain)
+							box.fst, box.snd.fst, box.snd.snd.fst)
+				)
+			)
 
 	/// Uniform `refl` for any 2-box Kan presheaf
 	refl : {Hom : Nat -> Nat -> Type_0,
@@ -71,7 +67,7 @@ impl KanCore {
 		X : PSh(Nat, Hom)} ->
 		KanCore.Ops(Hom, i0, i1, bot, top, left, right, X) ->
 		{a : X.fst(0)} -> KanCore.Path(Hom, i0, i1, X, a, a) :=>
-		{ops, a} => (ops.fst)(a)
+		{ops, a} => { let (rfl, _rest) := ops; rfl(a) }
 
 	/// Uniform `sym` (path reversal) for any 2-box Kan presheaf
 	sym : {Hom : Nat -> Nat -> Type_0,
@@ -81,7 +77,7 @@ impl KanCore {
 		KanCore.Ops(Hom, i0, i1, bot, top, left, right, X) ->
 		{a : X.fst(0), b : X.fst(0)} ->
 		KanCore.Path(Hom, i0, i1, X, a, b) -> KanCore.Path(Hom, i0, i1, X, b, a) :=>
-		{ops, a, b, p} => { let rest := ops.snd; (rest.fst)(a, b, p) }
+		{ops, a, b, p} => { let (_rfl, sym_fn, _hfill) := ops; sym_fn(a, b, p) }
 
 	/// Uniform homogeneous 2-box Kan composition `hcomp` (extracts top lid of `hfill`)
 	hcomp : {Hom : Nat -> Nat -> Type_0,
@@ -89,15 +85,13 @@ impl KanCore {
 		bot : Hom(1, 2), top : Hom(1, 2), left : Hom(1, 2), right : Hom(1, 2),
 		X : PSh(Nat, Hom)} ->
 		KanCore.Ops(Hom, i0, i1, bot, top, left, right, X) ->
-		{box : KanCore.OpenBox(Hom, i0, i1, X)} -> {
-			let r1 := box.snd
-			let r2 := r1.snd
-			KanCore.Path(Hom, i0, i1, X, X.snd(0, 1, i1, r1.fst), X.snd(0, 1, i1, r2.fst))
-		} :=> {ops, box} => {
-			let rest := ops.snd
-			let filled := (rest.snd)(box)
-			let faces := filled.snd
-			(X.snd(1, 2, top, filled.fst), faces.snd)
+		{box : KanCore.OpenBox(Hom, i0, i1, X)} ->
+		// lint-allow(no-pair-chain)
+		KanCore.Path(Hom, i0, i1, X, X.snd(0, 1, i1, box.snd.fst), X.snd(0, 1, i1, box.snd.snd.fst)) :=> {ops, box} => {
+			let (_rfl, _sym, hfill_fn) := ops
+			let filled := hfill_fn(box)
+			// lint-allow(no-pair-chain)
+			(X.snd(1, 2, top, filled.fst), filled.snd.snd)
 		}
 
 	let eq_join : {T : Type_0, x : T, y : T, z : T} -> Eq(x, y) -> Eq(z, y) -> Eq(x, z) :=> {_e1, _e2} => qed
@@ -114,24 +108,23 @@ impl KanCore {
 		KanCore.Path(Hom, i0, i1, X, b, c) ->
 		KanCore.Path(Hom, i0, i1, X, a, c) :=>
 		{ops, a, b, c, p, q} => {
-			let r := (ops.fst)(a)
-			let rest := ops.snd
+			let r := ops.fst(a)
 			let p1 := p.fst
-			let pe := p.snd
 			let r1 := r.fst
-			let re := r.snd
 			let q1 := q.fst
-			let qe := q.snd
-			let c_left := eq_join(X.fst(0), X.snd(0, 1, i0, p1), a, X.snd(0, 1, i0, r1), pe.fst, re.fst)
-			let c_right := eq_join(X.fst(0), X.snd(0, 1, i1, p1), b, X.snd(0, 1, i0, q1), pe.snd, qe.fst)
-			let filled := (rest.snd)((p1, r1, q1, (c_left, c_right)))
+			// lint-allow(no-pair-chain)
+			let c_left := eq_join(X.fst(0), X.snd(0, 1, i0, p1), a, X.snd(0, 1, i0, r1), p.snd.fst, r.snd.fst)
+			// lint-allow(no-pair-chain)
+			let c_right := eq_join(X.fst(0), X.snd(0, 1, i1, p1), b, X.snd(0, 1, i0, q1), p.snd.snd, q.snd.fst)
+			// lint-allow(no-pair-chain)
+			let filled := ops.snd.snd((p1, r1, q1, (c_left, c_right)))
 			let lid := X.snd(1, 2, top, filled.fst)
-			let faces := filled.snd
-			let tops := faces.snd
 			(
 				lid,
-				eq_tr(X.fst(0), X.snd(0, 1, i0, lid), X.snd(0, 1, i1, r1), a, tops.fst, re.snd),
-				eq_tr(X.fst(0), X.snd(0, 1, i1, lid), X.snd(0, 1, i1, q1), c, tops.snd, qe.snd)
+				// lint-allow(no-pair-chain)
+				eq_tr(X.fst(0), X.snd(0, 1, i0, lid), X.snd(0, 1, i1, r1), a, filled.snd.snd.fst, r.snd.snd),
+				// lint-allow(no-pair-chain)
+				eq_tr(X.fst(0), X.snd(0, 1, i1, lid), X.snd(0, 1, i1, q1), c, filled.snd.snd.snd, q.snd.snd)
 			)
 		}
 
@@ -170,16 +163,12 @@ impl KanCore {
 			}
 		)
 
-	/// Inverse map and section/retraction laws of `KanCore.Equiv`
-	EquivTail : {Hom : Nat -> Nat -> Type_0, A : PSh(Nat, Hom), B : PSh(Nat, Hom)} ->
-		PSh.Hom(Nat, Hom, A, B) -> Type_0 :=> {to} =>
-		Sigma(PSh.Hom(Nat, Hom, B, A), {from} =>
-			Pair({m : Nat, b : B.fst(m)} -> Eq((to.fst)(m, (from.fst)(m, b)), b),
-				{m : Nat, a : A.fst(m)} -> Eq((from.fst)(m, (to.fst)(m, a)), a)))
-
 	/// Natural isomorphism `A ~= B` between two cubical presheaves over `Hom`
 	Equiv : {Hom : Nat -> Nat -> Type_0} -> PSh(Nat, Hom) -> PSh(Nat, Hom) -> Type_0 :=> {A, B} =>
-		Sigma(PSh.Hom(Nat, Hom, A, B), {to} => KanCore.EquivTail(Hom, A, B, to))
+		// lint-allow(no-nested-pair-type)
+		Sigma(PSh.Hom(Nat, Hom, A, B), {to} => Sigma(PSh.Hom(Nat, Hom, B, A), {from} =>
+			Pair({m : Nat, b : B.fst(m)} -> Eq((to.fst)(m, (from.fst)(m, b)), b),
+				{m : Nat, a : A.fst(m)} -> Eq((from.fst)(m, (to.fst)(m, a)), a))))
 
 	/// Generic cofibration-driven slice presheaf over `B` with fiber `F(m, b)` and section `mk(m, b)` when `phi(m, f)` holds
 	GlueU : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
@@ -204,13 +193,9 @@ impl KanCore {
 		{A : PSh(Nat, Hom), B : PSh(Nat, Hom)} ->
 		KanCore.Equiv(Hom, A, B) ->
 		PSh.UnivAt(Nat, Hom, comp_c, 1) :=>
-		{phi, A, B, e} => {
-			let to := e.fst
-			let r1 := e.snd
-			let from := r1.fst
-			let laws := r1.snd
+		{phi, A, B, e} =>
 			KanCore.GlueU(Nat, Hom, comp_c, 1, phi, B,
-				{m, b} => Sigma(A.fst(m), {a} => Eq((to.fst)(m, a), b)),
-				{m, b} => ((from.fst)(m, b), (laws.fst)(m, b)))
-		}
+				{m, b} => Sigma(A.fst(m), {a} => Eq(((e.fst).fst)(m, a), b)),
+				// lint-allow(no-pair-chain)
+				{m, b} => (((e.snd.fst).fst)(m, b), e.snd.snd.fst(m, b)))
 }
