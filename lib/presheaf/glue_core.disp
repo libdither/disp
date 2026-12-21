@@ -1,14 +1,11 @@
 // ============================================================================
 // Universal Cofibration-Driven `Glue` Slice Presheaf & Strict Laws
 // (`lib/presheaf/glue_core.disp`)
-// lint-allow-file(no-deep-pair-chain)
 // Verified directly by `core/kernel.disp` (verified ONCE for all cube bases).
 // ============================================================================
 // Proves strict slice presheaf lawfulness (`GlueCore.glue_u_lawful` and
 // `GlueCore.glue_lawful`) under kernel `Eq` (zero axioms, zero funext) for the
-// shared cofibration-driven `KanCore.GlueU` / `KanCore.GluePSh` constructors
-// (re-exported as `GlueCore.GlueU` / `GlueCore.GluePSh`) over any base category
-// `(Obj, Hom, id_c, comp_c, top)`.
+// shared cofibration-driven `KanCore.GlueU` / `KanCore.GluePSh` constructors.
 open use "../surface.disp"
 open use "../base.disp"
 open use "../presheaf.disp"
@@ -26,16 +23,14 @@ impl GlueCore {
 		id_c : {m : Obj} -> Hom(m, m),
 		comp_c : {j : Obj, k : Obj, m : Obj} -> Hom(k, m) -> Hom(j, k) -> Hom(j, m),
 		top : Obj} -> PSh.UnivAt(Obj, Hom, comp_c, top) -> Type_0 :=>
-		{U} =>
-			Pair(
-				{m : Obj, f : Hom(m, top), v : U.fst(m, f)} ->
-					Eq(U.snd(m, m, id_c(m), f, v), v),
-				{j : Obj, k : Obj, m : Obj,
-					g1 : Hom(j, k), g2 : Hom(k, m),
-					f : Hom(m, top), v : U.fst(m, f)} ->
-					Eq(U.snd(j, k, g1, comp_c(k, m, top, f, g2), U.snd(k, m, g2, f, v)),
-						U.snd(j, m, comp_c(j, k, m, g2, g1), f, v))
-			)
+		{U} => Pair(
+			{m : Obj, f : Hom(m, top), v : U.fst(m, f)} -> Eq(U.snd(m, m, id_c(m), f, v), v),
+			{j : Obj, k : Obj, m : Obj,
+				g1 : Hom(j, k), g2 : Hom(k, m),
+				f : Hom(m, top), v : U.fst(m, f)} ->
+				Eq(U.snd(j, k, g1, comp_c(k, m, top, f, g2), U.snd(k, m, g2, f, v)),
+					U.snd(j, m, comp_c(j, k, m, g2, g1), f, v))
+		)
 
 	/// Generic cofibration-driven slice presheaf over `B` (delegated to `KanCore.GlueU`)
 	GlueU : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
@@ -110,7 +105,7 @@ impl GlueCore {
 			(GlueCore.GlueU(Obj, Hom, comp_c, top, phi, B, F, mk)).snd(j, m, comp_c(j, k, m, g2, g1), f, v)) :=>
 		{assoc, lb, j, k, m, g1, g2, f, v} => {
 			let (vb, _vy) := v
-			if (phi(k, comp_c(k, m, top, f, g2))) {
+			let step := {_u} =>
 				glue_comp_core(
 					Hom(m, top), Hom(j, top),
 					{f_} => comp_c(j, k, top, comp_c(k, m, top, f_, g2), g1),
@@ -121,18 +116,7 @@ impl GlueCore {
 					{f_} => assoc(j, k, m, top, f_, g2, g1),
 					{b_} => lb.snd(j, k, m, g1, g2, b_),
 					phi(j), F(j), mk(j), f, vb)
-			} else {
-				glue_comp_core(
-					Hom(m, top), Hom(j, top),
-					{f_} => comp_c(j, k, top, comp_c(k, m, top, f_, g2), g1),
-					{f_} => comp_c(j, m, top, f_, comp_c(j, k, m, g2, g1)),
-					B.fst(m), B.fst(j),
-					{b_} => B.snd(j, k, g1, B.snd(k, m, g2, b_)),
-					{b_} => B.snd(j, m, comp_c(j, k, m, g2, g1), b_),
-					{f_} => assoc(j, k, m, top, f_, g2, g1),
-					{b_} => lb.snd(j, k, m, g1, g2, b_),
-					phi(j), F(j), mk(j), f, vb)
-			}
+			if (phi(k, comp_c(k, m, top, f, g2))) { step(unit) } else { step(unit) }
 		}
 
 	/// Strict slice presheaf lawfulness for `GlueCore.GlueU` over ANY lawful category and target presheaf `B`
@@ -150,22 +134,32 @@ impl GlueCore {
 		PSh.IsLawful(Obj, Hom, id_c, comp_c, B) ->
 		GlueCore.UnivAtIsLawful(Obj, Hom, id_c, comp_c, top,
 			GlueCore.GlueU(Obj, Hom, comp_c, top, phi, B, F, mk)) :=>
-		{id_r, assoc, contr, lb} =>
-			pair(
-				{m, f, v} => GlueCore.glue_u_id(Obj, Hom, id_c, comp_c, top, phi, B, F, mk, id_r, contr, lb, m, f, v),
-				{j, k, m, g1, g2, f, v} =>
-					GlueCore.glue_u_comp(Obj, Hom, id_c, comp_c, top, phi, B, F, mk, assoc, lb, j, k, m, g1, g2, f, v)
-			)
+		{id_r, assoc, contr, lb} => (
+			{m, f, v} => GlueCore.glue_u_id(Obj, Hom, id_c, comp_c, top, phi, B, F, mk, id_r, contr, lb, m, f, v),
+			{j, k, m, g1, g2, f, v} =>
+				GlueCore.glue_u_comp(Obj, Hom, id_c, comp_c, top, phi, B, F, mk, assoc, lb, j, k, m, g1, g2, f, v)
+		)
 
 	/// Contractibility of the equivalence fiber `{a : A(m) | to(m, a) == b}` over any cube base
 	equiv_fib_contr : {Hom : Nat -> Nat -> Type_0, A : PSh(Nat, Hom), B : PSh(Nat, Hom),
-		e : KanCore.Equiv(Hom, A, B), m : Nat, b : B.fst(m),
-		x : Sigma(A.fst(m), {a} => Eq(((e.fst).fst)(m, a), b))} ->
-		Eq(pair(((e.snd.fst).fst)(m, b), e.snd.snd.fst(m, b)), x) :=>
-		seq(x.snd,
-		seq(e.snd.snd.snd(m, x.fst),
-		seq(eq_t(((e.fst).fst)(m, ((e.snd.fst).fst)(m, b)), b, e.snd.snd.fst(m, b)),
-		seq(eq_t(((e.fst).fst)(m, x.fst), b, x.snd), { let (_a, _p) := x; qed }))))
+		e : KanCore.Equiv(Hom, A, B), m : Nat, b : B.fst(m)} -> {
+			let to := e.fst
+			let r1 := e.snd
+			let from := r1.fst
+			let laws := r1.snd
+			{x : Sigma(A.fst(m), {a} => Eq((to.fst)(m, a), b))} ->
+				Eq(((from.fst)(m, b), (laws.fst)(m, b)), x)
+		} :=> {x} => {
+			let to := e.fst
+			let r1 := e.snd
+			let from := r1.fst
+			let laws := r1.snd
+			let (xa, xp) := x
+			seq(xp,
+			seq((laws.snd)(m, xa),
+			seq(eq_t((to.fst)(m, (from.fst)(m, b)), b, (laws.fst)(m, b)),
+			seq(eq_t((to.fst)(m, xa), b, xp), qed))))
+		}
 
 	/// Cofibration-driven `Glue` slice presheaf over any cube base `Hom / 1` (delegated to `KanCore.GluePSh`)
 	GluePSh : {Hom : Nat -> Nat -> Type_0,
@@ -188,11 +182,16 @@ impl GlueCore {
 		PSh.IsLawful(Nat, Hom, id_c, comp_c, B) ->
 		GlueCore.UnivAtIsLawful(Nat, Hom, id_c, comp_c, 1,
 			GlueCore.GluePSh(Hom, comp_c, phi, A, B, e)) :=>
-		{id_r, assoc, lb} =>
+		{id_r, assoc, lb} => {
+			let to := e.fst
+			let r1 := e.snd
+			let from := r1.fst
+			let laws := r1.snd
 			GlueCore.glue_u_lawful(Nat, Hom, id_c, comp_c, 1, phi, B,
-				{m, b} => Sigma(A.fst(m), {a} => Eq(((e.fst).fst)(m, a), b)),
-				{m, b} => pair(((e.snd.fst).fst)(m, b), e.snd.snd.fst(m, b)),
+				{m, b} => Sigma(A.fst(m), {a} => Eq((to.fst)(m, a), b)),
+				{m, b} => ((from.fst)(m, b), (laws.fst)(m, b)),
 				id_r, assoc,
 				{m, b, x} => GlueCore.equiv_fib_contr(Hom, A, B, e, m, b, x),
 				lb)
+		}
 }

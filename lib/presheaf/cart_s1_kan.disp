@@ -1,13 +1,9 @@
 // ============================================================================
 // 2-Box Kan Operations for Finite-Potential Circle `CartS1`
 // (`lib/presheaf/cart_s1_kan.disp`)
-// lint-allow-file(no-deep-pair-chain)
 // Verified directly by `core/kernel.disp` (zero axioms, zero funext).
 // ============================================================================
-// Wires `CartS1.psh` (`lib/presheaf/cart_s1.disp`) into the shared 2-box
-// `KanCore` (`lib/presheaf/kan_core.disp`) via `KanCore.mk_ops`, deriving
-// `kan_ops`, `base`, `refl_p`, `loop`, `loop_inv`, `loop_ne_refl`, `loop2`,
-// and `loop_cancel`.
+// Wires `CartS1.psh` into `KanCore` via `KanCore.mk_ops`.
 open use "../surface.disp"
 open use "../base.disp"
 open use "../presheaf.disp"
@@ -28,16 +24,9 @@ impl CartS1Kan {
 			CartS1.fill_bot, CartS1.fill_left, CartS1.fill_right,
 			CartS1.fill_top_0, CartS1.fill_top_1, CartS1.kan_refl, CartS1.kan_sym)
 
-	/// Basepoint `0`-cube of `CartS1`
-	base : CartS1.Pot(0) := qed
-
-	/// Reflexive path at `CartS1Kan.base`
-	refl_p : CartCube.Path(CartS1.psh, CartS1Kan.base, CartS1Kan.base) :=
-		pair(CartS1.mk_edge(IntC.Zero), pair(qed, qed))
-
-	/// Fundamental generator loop `+1` in `CartS1`
-	loop : CartCube.Path(CartS1.psh, CartS1Kan.base, CartS1Kan.base) :=
-		pair(CartS1.mk_edge(IntC.Pos(0)), pair(qed, qed))
+	base   : CartS1.Pot(0) := qed
+	refl_p : CartCube.Path(CartS1.psh, CartS1Kan.base, CartS1Kan.base) := (CartS1.mk_edge(IntC.Zero), qed, qed)
+	loop   : CartCube.Path(CartS1.psh, CartS1Kan.base, CartS1Kan.base) := (CartS1.mk_edge(IntC.Pos(0)), qed, qed)
 
 	/// Non-triviality theorem: `loop != refl_p` (UIP fails on `CartS1`)
 	loop_ne_refl : Eq(CartS1Kan.loop, CartS1Kan.refl_p) -> Empty := {_e} => qed

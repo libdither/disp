@@ -1,16 +1,14 @@
 // ============================================================================
 // Cofibration-Driven `GluePSh` and Natural `TypeLine` Univalence over `CartCube`
 // (`lib/presheaf/cart_ua.disp`)
-// lint-allow-file(no-deep-pair-chain)
 // Verified directly by `core/kernel.disp` (zero axioms, zero funext).
 // ============================================================================
-// Provides cofibration-driven `CartUA.GluePSh` (direct specialization of
-// `KanCore.GluePSh`, whose strict slice presheaf laws are proved universally
-// in `lib/presheaf/glue_core.disp`), plus endpoint-verified, restriction-natural
-// `CartUA.TypeLine`, `CartUA.line_to_equiv`, `CartUA.ua`, definitional
-// `CartUA.ua_beta` at stage 0, and `CartUA.ua_not_ne_refl`.
-// (Scoped honestly as endpoint-verified, restriction-natural coercion on a
-// `Glue`-backed `UnivAt(1)` line, not general arbitrary-dimensional Kan `comp`.)
+// Provides cofibration-driven `CartUA.GluePSh` (specialization of `KanCore.GluePSh`,
+// proved strictly lawful in `lib/presheaf/glue_core.disp`), plus endpoint-verified,
+// restriction-natural `CartUA.TypeLine`, `line_to_equiv`, `ua`, definitional
+// `ua_beta` at stage 0, and `ua_not_ne_refl`.
+// (Scoped as endpoint-verified, restriction-natural coercion on a `Glue`-backed
+// `UnivAt(1)` line, not general arbitrary-dimensional Kan `comp`.)
 open use "../surface.disp"
 open use "../base.disp"
 open use "../presheaf.disp"
@@ -34,8 +32,7 @@ impl CartUA {
 
 	/// Cofibration-driven `Glue` slice presheaf over `CartCube / 1` (delegated to `KanCore.GluePSh`)
 	GluePSh : ({m : Nat} -> CartCube.Hom(m, 1) -> Bool) ->
-		{A : CartCube.PSh, B : CartCube.PSh} ->
-		CartUA.Equiv(A, B) ->
+		{A : CartCube.PSh, B : CartCube.PSh} -> CartUA.Equiv(A, B) ->
 		PSh.UnivAt(Nat, CartCube.Hom, CartCube.comp, 1) :=
 		{phi, A, B, e} => KanCore.GluePSh(CartCube.Hom, CartCube.comp, phi, A, B, e)
 
@@ -43,23 +40,24 @@ impl CartUA {
 	unglue : {phi : {m : Nat} -> CartCube.Hom(m, 1) -> Bool,
 		A : CartCube.PSh, B : CartCube.PSh, e : CartUA.Equiv(A, B),
 		m : Nat, f : CartCube.Hom(m, 1)} ->
-		(CartUA.GluePSh(phi, A, B, e)).fst(m, f) -> B.fst(m) :=>
-		{v} => v.fst
+		(CartUA.GluePSh(phi, A, B, e)).fst(m, f) -> B.fst(m) :=> {v} => v.fst
 
 	/// Symbolic `glue_in` at any `f` where `phi(m, f) == true`
 	glue_in : {phi : {m : Nat} -> CartCube.Hom(m, 1) -> Bool,
 		A : CartCube.PSh, B : CartCube.PSh, e : CartUA.Equiv(A, B),
 		m : Nat, f : CartCube.Hom(m, 1)} ->
 		Eq(phi(m, f), true) -> A.fst(m) -> (CartUA.GluePSh(phi, A, B, e)).fst(m, f) :=>
-		{h_phi, a} =>
-			pair(((e.fst).fst)(m, a), if (phi(m, f)) { pair(a, qed) } else { seq(h_phi, qed) })
+		{h_phi, a} => {
+			let to := e.fst
+			((to.fst)(m, a), if (phi(m, f)) { (a, qed) } else { seq(h_phi, qed) })
+		}
 
 	/// Symbolic `unglue(glue_in(a)) == to(a)` (proved by `phi` split)
 	unglue_glue_in : {phi : {m : Nat} -> CartCube.Hom(m, 1) -> Bool,
 		A : CartCube.PSh, B : CartCube.PSh, e : CartUA.Equiv(A, B),
 		m : Nat, f : CartCube.Hom(m, 1), h_phi : Eq(phi(m, f), true), a : A.fst(m)} ->
 		Eq(CartUA.unglue(phi, A, B, e, m, f, CartUA.glue_in(phi, A, B, e, m, f, h_phi, a)),
-			((e.fst).fst)(m, a)) :=>
+			(e.fst).fst(m, a)) :=>
 		if (phi(m, f)) { qed } else { seq(h_phi, qed) }
 
 	/// Standard univalence cofibration `phi_i0(m, f) := eval_cof(CEq0(0), m, 1, f)` (true iff `f(0) == I0`)
@@ -68,12 +66,12 @@ impl CartUA {
 	/// Concrete `glue_in` at endpoint `i0_m(m)` (where `phi_i0(m, i0_m(m)) == true` reduces definitionally)
 	glue_in_i0 : {A : CartCube.PSh, B : CartCube.PSh, e : CartUA.Equiv(A, B), m : Nat} ->
 		A.fst(m) -> (CartUA.GluePSh(CartUA.phi_i0, A, B, e)).fst(m, CartCube.i0_m(m)) :=>
-		{a} => pair(((e.fst).fst)(m, a), pair(a, qed))
+		{a} => { let to := e.fst; ((to.fst)(m, a), (a, qed)) }
 
 	/// Concrete `unglue(glue_in_i0(a)) == to(a)` holds definitionally
 	unglue_glue_in_i0 : {A : CartCube.PSh, B : CartCube.PSh, e : CartUA.Equiv(A, B), m : Nat, a : A.fst(m)} ->
 		Eq(CartUA.unglue(CartUA.phi_i0, A, B, e, m, CartCube.i0_m(m),
-			CartUA.glue_in_i0(A, B, e, m, a)), ((e.fst).fst)(m, a)) :=> qed
+			CartUA.glue_in_i0(A, B, e, m, a)), (e.fst).fst(m, a)) :=> qed
 
 	/// Naturality of `glue_in_i0` under `GluePSh` restriction (uses `to : PSh.Hom` naturality + `retr`)
 	glue_in_i0_nat : {A : CartCube.PSh, B : CartCube.PSh, e : CartUA.Equiv(A, B),
@@ -81,9 +79,12 @@ impl CartUA {
 		Eq((CartUA.GluePSh(CartUA.phi_i0, A, B, e)).snd(k, m, g, CartCube.i0_m(m),
 			CartUA.glue_in_i0(A, B, e, m, a)),
 			CartUA.glue_in_i0(A, B, e, k, A.snd(k, m, g, a))) :=> {
-		let (to, rest) := e
-		let (from, laws) := rest
-		let (sect, retr) := laws
+		let to := e.fst
+		let r1 := e.snd
+		let from := r1.fst
+		let laws := r1.snd
+		let sect := laws.fst
+		let retr := laws.snd
 		let a2 := A.snd(k, m, g, a)
 		let b2 := B.snd(k, m, g, (to.fst)(m, a))
 		seq(to.snd(k, m, g, a),
@@ -98,8 +99,7 @@ impl CartUA {
 		({m : Nat} -> A.fst(m) -> U.fst(m, CartCube.i0_m(m))) ->
 		({m : Nat} -> U.fst(m, CartCube.i0_m(m)) -> A.fst(m)) ->
 		({m : Nat} -> B.fst(m) -> U.fst(m, CartCube.i1_m(m))) ->
-		({m : Nat} -> U.fst(m, CartCube.i1_m(m)) -> B.fst(m)) ->
-		Type_0 :=>
+		({m : Nat} -> U.fst(m, CartCube.i1_m(m)) -> B.fst(m)) -> Type_0 :=>
 		{emb0, proj0, emb1, proj1} =>
 			{is_nat : Bool, is_1 : Bool, is_proj : Bool} ->
 				if (is_nat) {
@@ -133,8 +133,7 @@ impl CartUA {
 	/// Flat 4-law family-coercion predicate: naturality (`is_nat=true`) & inverses (`is_nat=false`) for `coe01`/`coe10`
 	CoeLaws : {U : PSh.UnivAt(Nat, CartCube.Hom, CartCube.comp, 1)} ->
 		({m : Nat} -> U.fst(m, CartCube.i0_m(m)) -> U.fst(m, CartCube.i1_m(m))) ->
-		({m : Nat} -> U.fst(m, CartCube.i1_m(m)) -> U.fst(m, CartCube.i0_m(m))) ->
-		Type_0 :=>
+		({m : Nat} -> U.fst(m, CartCube.i1_m(m)) -> U.fst(m, CartCube.i0_m(m))) -> Type_0 :=>
 		{coe01, coe10} =>
 			{is_nat : Bool, is_10 : Bool} ->
 				if (is_nat) {
@@ -152,153 +151,160 @@ impl CartUA {
 
 	/// Endpoint-verified, restriction-natural type line `I -> U` over `CartCube / 1`
 	TypeLine : CartCube.PSh -> CartCube.PSh -> Type_1 := {A, B} =>
-		Sigma(PSh.UnivAt(Nat, CartCube.Hom, CartCube.comp, 1), {U} =>
-			Sigma(Pair(
-				Pair({m : Nat} -> A.fst(m) -> U.fst(m, CartCube.i0_m(m)),
-					{m : Nat} -> U.fst(m, CartCube.i0_m(m)) -> A.fst(m)),
-				Pair({m : Nat} -> B.fst(m) -> U.fst(m, CartCube.i1_m(m)),
-					{m : Nat} -> U.fst(m, CartCube.i1_m(m)) -> B.fst(m))
-			), {ep} =>
-				Sigma(Pair(
-					{m : Nat} -> U.fst(m, CartCube.i0_m(m)) -> U.fst(m, CartCube.i1_m(m)),
-					{m : Nat} -> U.fst(m, CartCube.i1_m(m)) -> U.fst(m, CartCube.i0_m(m))
-				), {coes} =>
+		Sigma(PSh.UnivAt(Nat, CartCube.Hom, CartCube.comp, 1), {U} => {
+			let ep0_t := Pair({m : Nat} -> A.fst(m) -> U.fst(m, CartCube.i0_m(m)),
+				{m : Nat} -> U.fst(m, CartCube.i0_m(m)) -> A.fst(m))
+			let ep1_t := Pair({m : Nat} -> B.fst(m) -> U.fst(m, CartCube.i1_m(m)),
+				{m : Nat} -> U.fst(m, CartCube.i1_m(m)) -> B.fst(m))
+			let ep_t := Pair(ep0_t, ep1_t)
+			let coe_t := Pair({m : Nat} -> U.fst(m, CartCube.i0_m(m)) -> U.fst(m, CartCube.i1_m(m)),
+				{m : Nat} -> U.fst(m, CartCube.i1_m(m)) -> U.fst(m, CartCube.i0_m(m)))
+			Sigma(ep_t, {ep} => {
+				let ep0 := ep.fst
+				let ep1 := ep.snd
+				Sigma(coe_t, {coes} =>
 					Pair(
-						CartUA.EndpointLaws(A, B, U, ep.fst.fst, ep.fst.snd, ep.snd.fst, ep.snd.snd),
+						CartUA.EndpointLaws(A, B, U, ep0.fst, ep0.snd, ep1.fst, ep1.snd),
 						CartUA.CoeLaws(U, coes.fst, coes.snd)
-					))))
+					))
+			})
+		})
 
 	/// Derive a full natural presheaf equivalence `CartUA.Equiv(A, B)` from ANY `CartUA.TypeLine(A, B)`
 	line_to_equiv : {A : CartCube.PSh, B : CartCube.PSh} ->
 		CartUA.TypeLine(A, B) -> CartUA.Equiv(A, B) :=> {L} => {
-		let (_U, r1) := L
-		let (ep, r2) := r1
-		let (ep0, ep1) := ep
-		let (emb0, proj0) := ep0
-		let (emb1, proj1) := ep1
-		let (coes, laws) := r2
-		let (coe01, coe10) := coes
-		let (ep_laws, coe_laws) := laws
-		pair(
-			pair(
+		let r1 := L.snd
+		let ep := r1.fst
+		let ep0 := ep.fst
+		let ep1 := ep.snd
+		let emb0 := ep0.fst
+		let proj0 := ep0.snd
+		let emb1 := ep1.fst
+		let proj1 := ep1.snd
+		let r2 := r1.snd
+		let coes := r2.fst
+		let coe01 := coes.fst
+		let coe10 := coes.snd
+		let laws := r2.snd
+		let ep_laws := laws.fst
+		let coe_laws := laws.snd
+		(
+			(
 				{m, a} => proj1(m, coe01(m, emb0(m, a))),
 				{k, m, g, a} =>
 					seq(ep_laws(true, false, false, k, m, g, a),
 					seq(coe_laws(true, false, k, m, g, emb0(m, a)),
 					seq(ep_laws(true, true, true, k, m, g, coe01(m, emb0(m, a))), qed)))
 			),
-			pair(
-				pair(
-					{m, b} => proj0(m, coe10(m, emb1(m, b))),
-					{k, m, g, b} =>
-						seq(ep_laws(true, true, false, k, m, g, b),
-						seq(coe_laws(true, true, k, m, g, emb1(m, b)),
-						seq(ep_laws(true, false, true, k, m, g, coe10(m, emb1(m, b))), qed)))
-				),
-				pair(
-					{m, b} =>
-						seq(ep_laws(false, false, true, m, coe10(m, emb1(m, b))),
-						seq(coe_laws(false, true, m, emb1(m, b)),
-						seq(ep_laws(false, true, false, m, b), qed))),
-					{m, a} =>
-						seq(ep_laws(false, true, true, m, coe01(m, emb0(m, a))),
-						seq(coe_laws(false, false, m, emb0(m, a)),
-						seq(ep_laws(false, false, false, m, a), qed)))
-				)
+			(
+				{m, b} => proj0(m, coe10(m, emb1(m, b))),
+				{k, m, g, b} =>
+					seq(ep_laws(true, true, false, k, m, g, b),
+					seq(coe_laws(true, true, k, m, g, emb1(m, b)),
+					seq(ep_laws(true, false, true, k, m, g, coe10(m, emb1(m, b))), qed)))
+			),
+			(
+				{m, b} =>
+					seq(ep_laws(false, false, true, m, coe10(m, emb1(m, b))),
+					seq(coe_laws(false, true, m, emb1(m, b)),
+					seq(ep_laws(false, true, false, m, b), qed))),
+				{m, a} =>
+					seq(ep_laws(false, true, true, m, coe01(m, emb0(m, a))),
+					seq(coe_laws(false, false, m, emb0(m, a)),
+					seq(ep_laws(false, false, false, m, a), qed)))
 			)
 		)
 	}
 
 	/// Constant reflexive type line `refl_line(A)` backed by `PSh.univ_lift`
-	refl_line : {A : CartCube.PSh} -> CartUA.TypeLine(A, A) :=>
-		pair(
+	refl_line : {A : CartCube.PSh} -> CartUA.TypeLine(A, A) :=> {
+		let id_m := {_m, a} => a
+		(
 			PSh.univ_lift(Nat, CartCube.Hom, CartCube.comp, 1, A),
-			pair(
-				pair(pair({_m, a} => a, {_m, a} => a), pair({_m, a} => a, {_m, a} => a)),
-				pair(
-					pair({_m, a} => a, {_m, a} => a),
-					pair(
-						{is_nat, is_1, is_proj} =>
-							if (is_nat) {
-								if (is_1) { if (is_proj) { {_k, _m, _g, _w} => qed } else { {_k, _m, _g, _b} => qed } }
-								else { if (is_proj) { {_k, _m, _g, _v} => qed } else { {_k, _m, _g, _a} => qed } }
-							} else {
-								if (is_1) { if (is_proj) { {_m, _w} => qed } else { {_m, _b} => qed } }
-								else { if (is_proj) { {_m, _v} => qed } else { {_m, _a} => qed } }
-							},
-						{is_nat, is_10} =>
-							if (is_nat) { if (is_10) { {_k, _m, _g, _w} => qed } else { {_k, _m, _g, _v} => qed } }
-							else { if (is_10) { {_m, _w} => qed } else { {_m, _v} => qed } }
-					)
-				)
+			((id_m, id_m), (id_m, id_m)),
+			(id_m, id_m),
+			(
+				{is_nat, is_1, is_proj} =>
+					if (is_nat) {
+						if (is_1) { if (is_proj) { {_k, _m, _g, _w} => qed } else { {_k, _m, _g, _b} => qed } }
+						else { if (is_proj) { {_k, _m, _g, _v} => qed } else { {_k, _m, _g, _a} => qed } }
+					} else {
+						if (is_1) { if (is_proj) { {_m, _w} => qed } else { {_m, _b} => qed } }
+						else { if (is_proj) { {_m, _v} => qed } else { {_m, _a} => qed } }
+					},
+				{is_nat, is_10} =>
+					if (is_nat) { if (is_10) { {_k, _m, _g, _w} => qed } else { {_k, _m, _g, _v} => qed } }
+					else { if (is_10) { {_m, _w} => qed } else { {_m, _v} => qed } }
 			)
 		)
+	}
 
 	/// Univalence `CartUA.ua(e)`: builds an endpoint-verified, restriction-natural `GluePSh`-backed `TypeLine(A, B)`
 	ua : {A : CartCube.PSh, B : CartCube.PSh} -> CartUA.Equiv(A, B) -> CartUA.TypeLine(A, B) :=> {e} => {
-		let (to, rest) := e
-		let (from, laws) := rest
-		let (sect, retr) := laws
-		let U := CartUA.GluePSh(CartUA.phi_i0, A, B, e)
-		pair(
-			U,
-			pair(
-				pair(
-					pair({m, a} => pair((to.fst)(m, a), pair(a, qed)), {m, v} => v.snd.fst),
-					pair({m, b} => pair(b, unit), {m, w} => w.fst)
-				),
-				pair(
-					pair({m, v} => pair(v.fst, unit),
-						{m, w} => pair(w.fst, pair((from.fst)(m, w.fst), sect(m, w.fst)))),
-					pair(
-						{is_nat, is_1, is_proj} =>
-							if (is_nat) {
-								if (is_1) {
-									if (is_proj) { {_k, _m, _g, _w} => qed }
-									else { {_k, _m, _g, _b} => qed }
-								} else {
-									if (is_proj) {
-										{k, m, g, v} =>
-											seq(v.snd.snd,
-											seq(to.snd(k, m, g, v.snd.fst),
-											seq(retr(k, A.snd(k, m, g, v.snd.fst)), qed)))
-									} else {
-										{k, m, g, a} => CartUA.glue_in_i0_nat(A, B, e, k, m, g, a)
-									}
+		let to := e.fst
+		let r1 := e.snd
+		let from := r1.fst
+		let laws := r1.snd
+		let sect := laws.fst
+		let retr := laws.snd
+		(
+			CartUA.GluePSh(CartUA.phi_i0, A, B, e),
+			(
+				({m, a} => ((to.fst)(m, a), (a, qed)), {m, v} => { let fib := v.snd; fib.fst }),
+				({m, b} => (b, unit), {m, w} => w.fst)
+			),
+			(
+				{m, v} => (v.fst, unit),
+				{m, w} => (w.fst, ((from.fst)(m, w.fst), sect(m, w.fst)))
+			),
+			(
+				{is_nat, is_1, is_proj} =>
+					if (is_nat) {
+						if (is_1) {
+							if (is_proj) { {_k, _m, _g, _w} => qed } else { {_k, _m, _g, _b} => qed }
+						} else {
+							if (is_proj) {
+								{k, m, g, v} => {
+									let fib := v.snd
+									let va := fib.fst
+									let vp := fib.snd
+									seq(vp, seq(to.snd(k, m, g, va), seq(retr(k, A.snd(k, m, g, va)), qed)))
 								}
 							} else {
-								if (is_1) {
-									if (is_proj) { {m, w} => seq(CartCube.unit_eta(w.snd), { let (_b, _u) := w; qed }) }
-									else { {_m, _b} => qed }
-								} else {
-									if (is_proj) {
-										{m, v} =>
-											seq(v.snd.snd,
-											seq(CartCube.eq_t((to.fst)(m, v.snd.fst), v.fst, v.snd.snd),
-												{ let (_b, fib) := v; let (_a, _p) := fib; qed }))
-									} else { {_m, _a} => qed }
-								}
-							},
-						{is_nat, is_10} =>
-							if (is_nat) {
-								if (is_10) { {_k, _m, _g, _w} => qed }
-								else { {_k, _m, _g, _v} => qed }
-							} else {
-								if (is_10) { {m, w} => seq(CartCube.unit_eta(w.snd), { let (_b, _u) := w; qed }) }
-								else {
-									{m, v} =>
-										seq(v.snd.snd,
-										seq(retr(m, v.snd.fst),
-										seq(CartCube.eq_t((to.fst)(m, (from.fst)(m, v.fst)), v.fst, sect(m, v.fst)),
-										seq(CartCube.eq_t((to.fst)(m, v.snd.fst), v.fst, v.snd.snd), {
-											let (_b, fib) := v
-											let (_a, _p) := fib
-											qed
-										}))))
-								}
+								{k, m, g, a} => CartUA.glue_in_i0_nat(A, B, e, k, m, g, a)
 							}
-					)
-				)
+						}
+					} else {
+						if (is_1) {
+							if (is_proj) { {m, w} => seq(CartCube.unit_eta(w.snd), { let (_b, _u) := w; qed }) }
+							else { {_m, _b} => qed }
+						} else {
+							if (is_proj) {
+								{m, v} => {
+									let fib := v.snd
+									seq(fib.snd,
+									seq(CartCube.eq_t((to.fst)(m, fib.fst), v.fst, fib.snd),
+										{ let (_b, f2) := v; let (_a, _p) := f2; qed }))
+								}
+							} else { {_m, _a} => qed }
+						}
+					},
+				{is_nat, is_10} =>
+					if (is_nat) {
+						if (is_10) { {_k, _m, _g, _w} => qed } else { {_k, _m, _g, _v} => qed }
+					} else {
+						if (is_10) { {m, w} => seq(CartCube.unit_eta(w.snd), { let (_b, _u) := w; qed }) }
+						else {
+							{m, v} => {
+								let fib := v.snd
+								seq(fib.snd,
+								seq(retr(m, fib.fst),
+								seq(CartCube.eq_t((to.fst)(m, (from.fst)(m, v.fst)), v.fst, sect(m, v.fst)),
+								seq(CartCube.eq_t((to.fst)(m, fib.fst), v.fst, fib.snd),
+									{ let (_b, f2) := v; let (_a, _p) := f2; qed }))))
+							}
+						}
+					}
 			)
 		)
 	}
@@ -306,50 +312,45 @@ impl CartUA {
 	/// Coerce forward `A(0) -> U(0, i0) -> U(0, i1) -> B(0)` along a `CartUA.TypeLine(A, B)`
 	transport : {A : CartCube.PSh, B : CartCube.PSh} -> CartUA.TypeLine(A, B) -> A.fst(0) -> B.fst(0) :=>
 		{L, a} => {
-			let (_U, r1) := L
-			let (ep, r2) := r1
-			let (coes, _laws) := r2
-			(ep.snd.snd)(0, (coes.fst)(0, (ep.fst.fst)(0, a)))
+			let r1 := L.snd
+			let ep := r1.fst
+			let ep0 := ep.fst
+			let ep1 := ep.snd
+			let r2 := r1.snd
+			let coes := r2.fst
+			(ep1.snd)(0, (coes.fst)(0, (ep0.fst)(0, a)))
 		}
 
 	/// Coerce backward `B(0) -> U(0, i1) -> U(0, i0) -> A(0)` along a `CartUA.TypeLine(A, B)`
 	transport_inv : {A : CartCube.PSh, B : CartCube.PSh} -> CartUA.TypeLine(A, B) -> B.fst(0) -> A.fst(0) :=>
 		{L, b} => {
-			let (_U, r1) := L
-			let (ep, r2) := r1
-			let (coes, _laws) := r2
-			(ep.fst.snd)(0, (coes.snd)(0, (ep.snd.fst)(0, b)))
+			let r1 := L.snd
+			let ep := r1.fst
+			let ep0 := ep.fst
+			let ep1 := ep.snd
+			let r2 := r1.snd
+			let coes := r2.fst
+			(ep0.snd)(0, (coes.snd)(0, (ep1.fst)(0, b)))
 		}
 
 	/// Definitional computation rule `ua_beta` at concrete endpoint `0`
 	ua_beta : {A : CartCube.PSh, B : CartCube.PSh, e : CartUA.Equiv(A, B), a : A.fst(0)} ->
-		Eq(CartUA.transport(A, B, CartUA.ua(A, B, e), a), ((e.fst).fst)(0, a)) :=> qed
+		Eq(CartUA.transport(A, B, CartUA.ua(A, B, e), a), (e.fst).fst(0, a)) :=> qed
 
 	// ---- Concrete Cartesian Univalence Examples ----
 
-	/// Discrete Boolean presheaf `CartCube.discrete(Bool)`
 	bool_psh : CartCube.PSh := CartCube.discrete(Bool)
 
-	/// Boolean negation equivalence `Bool ~= Bool` over `CartCube`
-	not_equiv : CartUA.Equiv(CartUA.bool_psh, CartUA.bool_psh) :=
-		pair(
-			pair({_m, b} => not(b), {_x, _y, _f, _v} => qed),
-			pair(
-				pair({_m, b} => not(b), {_x, _y, _f, _v} => qed),
-				pair(
-					{_m, b} => if (b) { qed } else { qed },
-					{_m, a} => if (a) { qed } else { qed }
-				)
-			)
-		)
+	not_equiv : CartUA.Equiv(CartUA.bool_psh, CartUA.bool_psh) := (
+		({_m, b} => not(b), {_x, _y, _f, _v} => qed),
+		({_m, b} => not(b), {_x, _y, _f, _v} => qed),
+		({_m, b} => if (b) { qed } else { qed }, {_m, a} => if (a) { qed } else { qed })
+	)
 
-	/// Univalent type line for Boolean negation
 	ua_not : CartUA.TypeLine(CartUA.bool_psh, CartUA.bool_psh) :=
 		CartUA.ua(CartUA.bool_psh, CartUA.bool_psh, CartUA.not_equiv)
 
-	/// Reflexive type line on `Bool`
-	refl_bool : CartUA.TypeLine(CartUA.bool_psh, CartUA.bool_psh) :=
-		CartUA.refl_line(CartUA.bool_psh)
+	refl_bool : CartUA.TypeLine(CartUA.bool_psh, CartUA.bool_psh) := CartUA.refl_line(CartUA.bool_psh)
 
 	/// Boolean transport distinguishes `ua_not` from `refl_bool` (transport along `ua_not` flips `true` to `false`)
 	ua_not_ne_refl : Eq(
@@ -357,21 +358,13 @@ impl CartUA {
 		CartUA.transport(CartUA.bool_psh, CartUA.bool_psh, CartUA.refl_bool, true)
 	) -> Empty := {_e} => qed
 
-	/// Pair-swap equivalence `Pair(A, B) ~= Pair(B, A)` over `CartCube`
 	swap_equiv : {A : Type_0, B : Type_0} ->
-		CartUA.Equiv(CartCube.discrete(Pair(A, B)), CartCube.discrete(Pair(B, A))) :=>
-		pair(
-			pair({_m, p} => pair(p.snd, p.fst), {_x, _y, _f, _v} => qed),
-			pair(
-				pair({_m, p} => pair(p.snd, p.fst), {_x, _y, _f, _v} => qed),
-				pair(
-					{_m, p} => { let (_b, _a) := p; qed },
-					{_m, p} => { let (_a, _b) := p; qed }
-				)
-			)
-		)
+		CartUA.Equiv(CartCube.discrete(Pair(A, B)), CartCube.discrete(Pair(B, A))) :=> (
+		({_m, p} => (p.snd, p.fst), {_x, _y, _f, _v} => qed),
+		({_m, p} => (p.snd, p.fst), {_x, _y, _f, _v} => qed),
+		({_m, p} => { let (_b, _a) := p; qed }, {_m, p} => { let (_a, _b) := p; qed })
+	)
 
-	/// Univalent type line for pair swap
 	ua_swap : {A : Type_0, B : Type_0} ->
 		CartUA.TypeLine(CartCube.discrete(Pair(A, B)), CartCube.discrete(Pair(B, A))) :=>
 		CartUA.ua(CartCube.discrete(Pair(A, B)), CartCube.discrete(Pair(B, A)), CartUA.swap_equiv(A, B))

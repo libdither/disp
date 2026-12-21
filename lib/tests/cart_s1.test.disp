@@ -26,7 +26,7 @@ test CartS1.edge_val(CartS1.pullback(1, 3, CartCube.diag3, CartS1.cube3)) = IntC
 
 // Direct regression for the `1 -> 0 -> 2` factorization (`S1.Higher` counterexample repaired)
 let f10 : CartCube.Hom(1, 0) := CartCube.degen(1)
-let g02 : CartCube.Hom(0, 2) := pair(CartCube.a_i0(0), pair(CartCube.a_i1(0), unit))
+let g02 : CartCube.Hom(0, 2) := (CartCube.a_i0(0), CartCube.a_i1(0), unit)
 let sq1 : CartS1.Pot(2) := CartS1.mk_sq(IntC.Pos(0), IntC.Pos(0), IntC.Pos(0))
 let _f102 : Eq(CartS1.pullback(1, 0, f10, CartS1.pullback(0, 2, g02, sq1)),
 	CartS1.pullback(1, 2, CartCube.comp(1, 0, 2, g02, f10), sq1)) :=

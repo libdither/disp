@@ -3,22 +3,15 @@
 // (`lib/presheaf/cart_cube_laws.disp`) — Verified directly by `core/kernel.disp`.
 // ============================================================================
 // Separated from `lib/presheaf/cart_cube.disp` so downstream consumers don't
-// pay law-verification cost on import. Every vector-level category, cofibration,
-// and corner-evaluation law factors cleanly through polymorphic `CartCube.map_vec`:
-//   - `CartCubeLaws.lookup_map`, `map_vec_id`, `map_vec_comp`
-//   - `CartCubeLaws.law_id_l`, `law_id_r`, `law_assoc`, `lawful : Cat.IsLawful(CartCube.cat)`
-//   - `CartCubeLaws.cof_mono` (cofibration substitution stability / sieve monotonicity)
-//   - `CartCubeLaws.eval_hom_c_id` & `eval_hom_c_comp` (strict corner-vector functoriality)
-//   - `CartCubeLaws.discrete_lawful` & `CartCubeLaws.I_lawful` (`PSh.IsLawful`).
+// pay law-verification cost on import.
 open use "../surface.disp"
 open use "../base.disp"
 open use "../presheaf.disp"
 open use "./cart_cube.disp"
 
 impl CartCubeLaws {
-	// ---- Generic polymorphic `Vec`/`map_vec` lemmas (opaque `h : A -> B`) ----
+	// ---- Generic polymorphic `Vec`/`map_vec` lemmas ----
 
-	/// `lookup_vec(n, B, map_vec(n, A, B, h, xs), i) == h(lookup_vec(n, A, xs, i))`
 	rec lookup_map : {n : Nat} -> ({A : Type_0, B : Type_0, h : A -> B, xs : CartCube.Vec(n, A), i : CartCube.Fin(n)} ->
 		Eq(CartCube.lookup_vec(n, B, CartCube.map_vec(n, A, B, h, xs), i),
 			h(CartCube.lookup_vec(n, A, xs, i)))) := {n} =>
@@ -28,11 +21,9 @@ impl CartCubeLaws {
 				{j} => Eq(CartCube.lookup_vec(n, B, CartCube.map_vec(n, A, B, h, xs), j),
 					h(CartCube.lookup_vec(n, A, xs, j))),
 				{_u} => qed,
-				{r} => CartCubeLaws.lookup_map(nat_pred(n), A, B, h, xs.snd, r),
-				i)
+				{r} => CartCubeLaws.lookup_map(nat_pred(n), A, B, h, xs.snd, r), i)
 		}
 
-	/// `map_vec` identity: if `h(x) == x` pointwise, then `map_vec(n, A, A, h, xs) == xs`
 	rec map_vec_id : {n : Nat} -> ({A : Type_0, h : A -> A} -> ({x : A} -> Eq(h(x), x)) ->
 		{xs : CartCube.Vec(n, A)} -> Eq(CartCube.map_vec(n, A, A, h, xs), xs)) := {n} =>
 		if (is_zero(n)) { {_A, _h, _hid, xs} => seq(CartCube.unit_eta(xs), qed) }
@@ -42,32 +33,27 @@ impl CartCubeLaws {
 				CartCube.pair_eta(A, CartCube.Vec(nat_pred(n), A), xs)))
 		}
 
-	/// `map_vec` fusion: if `h2(h1(x)) == h3(x)` pointwise, then `map_vec(h2, map_vec(h1, xs)) == map_vec(h3, xs)`
 	rec map_vec_comp : {n : Nat} -> ({A : Type_0, B : Type_0, C : Type_0, h1 : A -> B, h2 : B -> C, h3 : A -> C} ->
-		({x : A} -> Eq(h2(h1(x)), h3(x))) ->
-		{xs : CartCube.Vec(n, A)} ->
+		({x : A} -> Eq(h2(h1(x)), h3(x))) -> {xs : CartCube.Vec(n, A)} ->
 		Eq(CartCube.map_vec(n, B, C, h2, CartCube.map_vec(n, A, B, h1, xs)),
 			CartCube.map_vec(n, A, C, h3, xs))) := {n} =>
 		if (is_zero(n)) { {_A, _B, _C, _h1, _h2, _h3, _hc, _xs} => qed }
 		else { {A, B, C, h1, h2, h3, hc, xs} =>
-			seq(hc(xs.fst),
-			seq(CartCubeLaws.map_vec_comp(nat_pred(n), A, B, C, h1, h2, h3, hc, xs.snd), qed))
+			seq(hc(xs.fst), seq(CartCubeLaws.map_vec_comp(nat_pred(n), A, B, C, h1, h2, h3, hc, xs.snd), qed))
 		}
 
-	// ---- Right identity law: `comp(f, id(x)) == f` ----
+	// ---- Category laws (`law_id_r`, `law_id_l`, `law_assoc`, `lawful`) ----
 
-	/// Congruence wrapper for `weaken_atom`
 	weaken_atom_cong : {m : Nat, a1 : CartCube.AtomAt(m), a2 : CartCube.AtomAt(m)} ->
 		Pi(Eq(a1, a2), delayed({a_} => Eq(CartCube.weaken_atom(m, a1), CartCube.weaken_atom(m, a_)), a2)) :=>
 		{e} => seq(e, qed)
 
-	/// `lookup_vec(id(m), i) == Var(i)`
 	rec lookup_id : {m : Nat} -> ({i : CartCube.Fin(m)} ->
-		Eq(CartCube.lookup_vec(m, CartCube.AtomAt(m), CartCube.id(m), i), pair(true, i))) := {m} =>
+		Eq(CartCube.lookup_vec(m, CartCube.AtomAt(m), CartCube.id(m), i), (true, i))) := {m} =>
 		if (is_zero(m)) { {i} => i }
 		else { {i} =>
 			CartCube.fin_elim(m, qed,
-				{j} => Eq(CartCube.lookup_vec(m, CartCube.AtomAt(m), CartCube.id(m), j), pair(true, j)),
+				{j} => Eq(CartCube.lookup_vec(m, CartCube.AtomAt(m), CartCube.id(m), j), (true, j)),
 				{u} => seq(CartCube.unit_eta(u), qed),
 				{r} => {
 					let k := nat_pred(m)
@@ -75,42 +61,30 @@ impl CartCubeLaws {
 						CartCube.weaken_atom(k), CartCube.id(k), r)
 					let e2 := CartCubeLaws.weaken_atom_cong(k,
 						CartCube.lookup_vec(k, CartCube.AtomAt(k), CartCube.id(k), r),
-						pair(true, r), CartCubeLaws.lookup_id(k, r))
+						(true, r), CartCubeLaws.lookup_id(k, r))
 					seq(e1, seq(e2, qed))
-				},
-				i)
+				}, i)
 		}
 
-	/// Substituting `id(m)` into any atom `a : AtomAt(m)` is the identity
 	subst_atom_id : {m : Nat, a : CartCube.AtomAt(m)} ->
 		Eq(CartCube.subst_atom(m, m, a, CartCube.id(m)), a) :=>
-		CartCube.atom_elim(m,
-			{x} => Eq(CartCube.subst_atom(m, m, x, CartCube.id(m)), x),
-			{v} => CartCubeLaws.lookup_id(m, v),
-			{_b} => qed,
-			a)
+		CartCube.atom_elim(m, {x} => Eq(CartCube.subst_atom(m, m, x, CartCube.id(m)), x),
+			{v} => CartCubeLaws.lookup_id(m, v), {_b} => qed, a)
 
-	/// Right identity law: `comp(f, id(x)) == f`
 	law_id_r : {x : Nat, y : Nat, f : CartCube.Hom(x, y)} ->
 		Eq(CartCube.comp(x, x, y, f, CartCube.id(x)), f) :=>
 		CartCubeLaws.map_vec_id(y, CartCube.AtomAt(x),
 			{a} => CartCube.subst_atom(x, x, a, CartCube.id(x)),
 			{a} => CartCubeLaws.subst_atom_id(x, a), f)
 
-	// ---- Left identity law: `comp(id(y), f) == f` ----
-
-	/// Substituting a weakened atom along `f : Hom(m, succ(k))` drops `f.fst`
 	subst_atom_weaken : {m : Nat, k : Nat, a : CartCube.AtomAt(k), f : CartCube.Hom(m, succ(k))} ->
 		Eq(CartCube.subst_atom(m, succ(k), CartCube.weaken_atom(k, a), f),
 			CartCube.subst_atom(m, k, a, f.snd)) :=>
 		CartCube.atom_elim(k,
 			{x} => Eq(CartCube.subst_atom(m, succ(k), CartCube.weaken_atom(k, x), f),
 				CartCube.subst_atom(m, k, x, f.snd)),
-			{_v} => qed,
-			{_b} => qed,
-			a)
+			{_v} => qed, {_b} => qed, a)
 
-	/// Composing a weakened vector along `f : Hom(m, succ(k))` drops `f.fst`
 	comp_weaken : {p : Nat, m : Nat, k : Nat,
 		u : CartCube.Vec(p, CartCube.AtomAt(k)), f : CartCube.Hom(m, succ(k))} ->
 		Eq(CartCube.comp_vec(p, m, succ(k), CartCube.weaken_hom(p, k, u), f),
@@ -121,7 +95,6 @@ impl CartCubeLaws {
 			{a} => CartCube.subst_atom(m, k, a, f.snd),
 			{a} => CartCubeLaws.subst_atom_weaken(m, k, a, f), u)
 
-	/// Left identity on vectors: `comp_vec(y, x, y, id(y), f) == f`
 	rec law_id_l_vec : {y : Nat} -> ({x : Nat, f : CartCube.Hom(x, y)} ->
 		Eq(CartCube.comp_vec(y, x, y, CartCube.id(y), f), f)) := {y} =>
 		if (is_zero(y)) { {_x, f} => seq(CartCube.unit_eta(f), qed) }
@@ -131,14 +104,9 @@ impl CartCubeLaws {
 				CartCube.pair_eta(CartCube.AtomAt(x), CartCube.Vec(nat_pred(y), CartCube.AtomAt(x)), f)))
 		}
 
-	/// Left identity law: `comp(id(y), f) == f`
 	law_id_l : {x : Nat, y : Nat, f : CartCube.Hom(x, y)} ->
-		Eq(CartCube.comp(x, y, y, CartCube.id(y), f), f) :=>
-		CartCubeLaws.law_id_l_vec(y, x, f)
+		Eq(CartCube.comp(x, y, y, CartCube.id(y), f), f) :=> CartCubeLaws.law_id_l_vec(y, x, f)
 
-	// ---- Associativity law: `comp(h, comp(g, f)) == comp(comp(h, g), f)` ----
-
-	/// Atom substitution associativity via `lookup_map`
 	subst_atom_assoc : {w : Nat, x : Nat, y : Nat,
 		a : CartCube.AtomAt(y), g : CartCube.Hom(x, y), f : CartCube.Hom(w, x)} ->
 		Eq(CartCube.subst_atom(w, x, CartCube.subst_atom(x, y, a, g), f),
@@ -148,10 +116,8 @@ impl CartCubeLaws {
 				CartCube.subst_atom(w, y, t_, CartCube.comp_vec(y, w, x, g, f))),
 			{v} => seq(CartCubeLaws.lookup_map(y, CartCube.AtomAt(x), CartCube.AtomAt(w),
 				{b} => CartCube.subst_atom(w, x, b, f), g, v), qed),
-			{_b} => qed,
-			a)
+			{_b} => qed, a)
 
-	/// Associativity law: `comp(h, comp(g, f)) == comp(comp(h, g), f)` via `map_vec_comp`
 	law_assoc : {w : Nat, x : Nat, y : Nat, z : Nat,
 		h : CartCube.Hom(y, z), g : CartCube.Hom(x, y), f : CartCube.Hom(w, x)} ->
 		Eq(CartCube.comp(w, y, z, h, CartCube.comp(w, x, y, g, f)),
@@ -164,36 +130,26 @@ impl CartCubeLaws {
 
 	/// Strict category lawfulness of `CartCube.cat` under kernel `Eq`
 	lawful : Cat.IsLawful(CartCube.cat) :=
-		pair(CartCubeLaws.law_id_l, pair(CartCubeLaws.law_id_r, CartCubeLaws.law_assoc))
+		(CartCubeLaws.law_id_l, CartCubeLaws.law_id_r, CartCubeLaws.law_assoc)
 
 	// ---- Cofibration substitution stability (sieve monotonicity) ----
 
 	atom_is_i0_subst : {m : Nat, n : Nat, a : CartCube.AtomAt(n), f : CartCube.Hom(m, n)} ->
 		Eq(CartCube.atom_is_i0(n, a), true) ->
-		Eq(CartCube.atom_is_i0(m, CartCube.subst_atom(m, n, a, f)), true) :=>
-		{e} =>
-			CartCube.atom_elim(n,
-				{x} => Eq(CartCube.atom_is_i0(n, x), true) ->
-					Eq(CartCube.atom_is_i0(m, CartCube.subst_atom(m, n, x, f)), true),
-				{_v, h} => seq(h, qed),
-				{b, h} => if (b) { seq(h, qed) } else { qed },
-				a, e)
+		Eq(CartCube.atom_is_i0(m, CartCube.subst_atom(m, n, a, f)), true) :=> {e} =>
+		CartCube.atom_elim(n,
+			{x} => Eq(CartCube.atom_is_i0(n, x), true) -> Eq(CartCube.atom_is_i0(m, CartCube.subst_atom(m, n, x, f)), true),
+			{_v, h} => seq(h, qed), {b, h} => if (b) { seq(h, qed) } else { qed }, a, e)
 
 	atom_is_i1_subst : {m : Nat, n : Nat, a : CartCube.AtomAt(n), f : CartCube.Hom(m, n)} ->
 		Eq(CartCube.atom_is_i1(n, a), true) ->
-		Eq(CartCube.atom_is_i1(m, CartCube.subst_atom(m, n, a, f)), true) :=>
-		{e} =>
-			CartCube.atom_elim(n,
-				{x} => Eq(CartCube.atom_is_i1(n, x), true) ->
-					Eq(CartCube.atom_is_i1(m, CartCube.subst_atom(m, n, x, f)), true),
-				{_v, h} => seq(h, qed),
-				{b, h} => if (b) { qed } else { seq(h, qed) },
-				a, e)
+		Eq(CartCube.atom_is_i1(m, CartCube.subst_atom(m, n, a, f)), true) :=> {e} =>
+		CartCube.atom_elim(n,
+			{x} => Eq(CartCube.atom_is_i1(n, x), true) -> Eq(CartCube.atom_is_i1(m, CartCube.subst_atom(m, n, x, f)), true),
+			{_v, h} => seq(h, qed), {b, h} => if (b) { qed } else { seq(h, qed) }, a, e)
 
-	/// Polymorphic `vec_pred_at` monotonicity under `map_vec`
 	rec vec_pred_at_map : {p : Nat} -> ({A : Type_0, B : Type_0, P : A -> Bool, Q : B -> Bool, h : A -> B} ->
-		({a : A} -> Eq(P(a), true) -> Eq(Q(h(a)), true)) ->
-		{xs : CartCube.Vec(p, A), k : Nat} ->
+		({a : A} -> Eq(P(a), true) -> Eq(Q(h(a)), true)) -> {xs : CartCube.Vec(p, A), k : Nat} ->
 		Eq(CartCube.vec_pred_at(p, A, P, xs, k), true) ->
 		Eq(CartCube.vec_pred_at(p, B, Q, CartCube.map_vec(p, A, B, h, xs), k), true)) := {p} =>
 		if (is_zero(p)) { {_A, _B, _P, _Q, _h, _hh, _xs, _k, e} => seq(e, qed) }
@@ -208,7 +164,6 @@ impl CartCubeLaws {
 	or_b_t_r : {a : Bool, b : Bool} -> Eq(b, true) -> Eq(CartCube.or_b(a, b), true) :=>
 		{eb} => if (a) { qed } else { eb }
 
-	/// Cofibration sieve monotonicity: `eval_cof(c, n, p, g) == true` implies `eval_cof(c, m, p, comp(g, f)) == true`
 	rec cof_mono : {c : Cof} -> ({m : Nat, n : Nat, p : Nat, g : CartCube.Hom(n, p), f : CartCube.Hom(m, n)} ->
 		Eq(CartCube.eval_cof(c, n, p, g), true) ->
 		Eq(CartCube.eval_cof(c, m, p, CartCube.comp(m, n, p, g, f)), true)) := {c} =>
@@ -239,44 +194,31 @@ impl CartCubeLaws {
 				},
 		}
 
-	// ---- Presheaf lawfulness for `CartCube.discrete` and `CartCube.I` ----
+	// ---- Presheaf lawfulness & strict corner-vector evaluation functoriality ----
 
-	/// Every discrete Cartesian presheaf is strictly lawful
 	discrete_lawful : {A : Type_0} ->
 		PSh.IsLawful(Nat, CartCube.Hom, CartCube.id, CartCube.comp, CartCube.discrete(A)) :=>
-		pair({_x, _v} => qed, {_x, _y, _z, _f, _g, _v} => qed)
+		({_x, _v} => qed, {_x, _y, _z, _f, _g, _v} => qed)
 
-	/// The representable Cartesian interval `CartCube.I = y(1)` is strictly lawful
-	I_lawful : PSh.IsLawful(Nat, CartCube.Hom, CartCube.id, CartCube.comp, CartCube.I) :=
-		pair(
-			{x, v} => CartCubeLaws.law_id_r(x, 1, v),
-			{x, y, z, f, g, v} => seq(CartCubeLaws.law_assoc(x, y, z, 1, v, g, f), qed)
-		)
+	I_lawful : PSh.IsLawful(Nat, CartCube.Hom, CartCube.id, CartCube.comp, CartCube.I) := (
+		{x, v} => CartCubeLaws.law_id_r(x, 1, v),
+		{x, y, z, f, g, v} => seq(CartCubeLaws.law_assoc(x, y, z, 1, v, g, f), qed)
+	)
 
-	// ---- Strict finite corner-vector evaluation functoriality (`eval_hom_c`) ----
-
-	/// Evaluating a weakened atom at `c : Corner(succ(k))` drops `c.fst`
 	eval_atom_weaken : {k : Nat, a : CartCube.AtomAt(k), c : CartCube.Corner(succ(k))} ->
-		Eq(CartCube.eval_atom_c(succ(k), CartCube.weaken_atom(k, a), c),
-			CartCube.eval_atom_c(k, a, c.snd)) :=>
+		Eq(CartCube.eval_atom_c(succ(k), CartCube.weaken_atom(k, a), c), CartCube.eval_atom_c(k, a, c.snd)) :=>
 		CartCube.atom_elim(k,
-			{x} => Eq(CartCube.eval_atom_c(succ(k), CartCube.weaken_atom(k, x), c),
-				CartCube.eval_atom_c(k, x, c.snd)),
-			{_v} => qed,
-			{_b} => qed,
-			a)
+			{x} => Eq(CartCube.eval_atom_c(succ(k), CartCube.weaken_atom(k, x), c), CartCube.eval_atom_c(k, x, c.snd)),
+			{_v} => qed, {_b} => qed, a)
 
-	/// Evaluating a weakened vector at `c : Corner(succ(k))` drops `c.fst`
 	eval_hom_weaken : {p : Nat, k : Nat, u : CartCube.Vec(p, CartCube.AtomAt(k)), c : CartCube.Corner(succ(k))} ->
-		Eq(CartCube.eval_hom_c(p, succ(k), CartCube.weaken_hom(p, k, u), c),
-			CartCube.eval_hom_c(p, k, u, c.snd)) :=>
+		Eq(CartCube.eval_hom_c(p, succ(k), CartCube.weaken_hom(p, k, u), c), CartCube.eval_hom_c(p, k, u, c.snd)) :=>
 		CartCubeLaws.map_vec_comp(p, CartCube.AtomAt(k), CartCube.AtomAt(succ(k)), Bool,
 			CartCube.weaken_atom(k),
 			{a} => CartCube.eval_atom_c(succ(k), a, c),
 			{a} => CartCube.eval_atom_c(k, a, c.snd),
 			{a} => CartCubeLaws.eval_atom_weaken(k, a, c), u)
 
-	/// Strict identity law for corner evaluation: `eval_hom_c(n, n, id(n), c) == c`
 	rec eval_hom_c_id : {n : Nat} -> ({c : CartCube.Corner(n)} ->
 		Eq(CartCube.eval_hom_c(n, n, CartCube.id(n), c), c)) := {n} =>
 		if (is_zero(n)) { {c} => seq(CartCube.unit_eta(c), qed) }
@@ -286,7 +228,6 @@ impl CartCubeLaws {
 				CartCube.pair_eta(Bool, CartCube.Corner(nat_pred(n)), c)))
 		}
 
-	/// Atom evaluation distributes over `eval_hom_c` via `lookup_map`
 	eval_atom_c_comp : {m : Nat, n : Nat,
 		a : CartCube.AtomAt(n), f : CartCube.Hom(m, n), c : CartCube.Corner(m)} ->
 		Eq(CartCube.eval_atom_c(m, CartCube.subst_atom(m, n, a, f), c),
@@ -296,10 +237,8 @@ impl CartCubeLaws {
 				CartCube.eval_atom_c(n, x, CartCube.eval_hom_c(n, m, f, c))),
 			{v} => seq(CartCubeLaws.lookup_map(n, CartCube.AtomAt(m), Bool,
 				{b} => CartCube.eval_atom_c(m, b, c), f, v), qed),
-			{_b} => qed,
-			a)
+			{_b} => qed, a)
 
-	/// Strict composition law for corner evaluation (unconditional on canonical `CartCube.Hom`!)
 	eval_hom_c_comp : {p : Nat, m : Nat, n : Nat,
 		g : CartCube.Hom(n, p), f : CartCube.Hom(m, n), c : CartCube.Corner(m)} ->
 		Eq(CartCube.eval_hom_c(p, n, g, CartCube.eval_hom_c(n, m, f, c)),
