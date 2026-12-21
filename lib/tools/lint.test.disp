@@ -32,17 +32,23 @@ test lint_count_sevs(lint_source(s_opt_bad, "lib/foo.opt.disp", "raw")).fst = 1
 raw let s_opt_ok := raw_str_concat(["foo := { new := {x} => x; proof := qed }", nl])
 test lint_count_sevs(lint_source(s_opt_ok, "lib/foo.opt.disp", "raw")).fst = 0
 
-// 6. Future-active pair/Record lints: silent by default, active under `lint_source_future`, suppressible via `future-all`
-raw let s_fut := raw_str_concat([
-	"a : Pair(Nat, Pair(Nat, Nat)) := pair(1, pair(2, 3))", nl,
-	"b : Type_0 := Sigma(Bool, {x} => if (x) { Nat } else { Bool })", nl,
-	"c : Nat := a.snd.fst", nl
-])
-test lint_source(s_fut, "lib/fut.disp", "checked") = []
-test lint_count_sevs(lint_source_future(s_fut, "lib/fut.disp", "checked", "warning")).snd = 5
-test lint_count_sevs(lint_source_future(s_fut, "lib/fut.disp", "checked", "error")).fst = 5
-raw let s_fut_supp := raw_str_concat(["// lint-allow-file(future-all)", nl, s_fut])
-test lint_source_future(s_fut_supp, "lib/fut.disp", "checked", "error") = []
-// Lambda returning a 2-pair inside a 2-pair, and curried 1-arg `pair(x)`, are NOT flagged
+// 6. Default tuple rules (`prefer-tuple`, `no-nested-pair-ctor`) & opt-in `--future` rules (`future-all`)
+raw let s_tup := raw_str_concat(["a : Pair(Nat, Pair(Nat, Nat)) := pair(1, pair(2, 3))", nl])
+test lint_count_sevs(lint_source(s_tup, "lib/tup.disp", "checked")).fst = 2
+// Curried 1-arg `pair(x)` and native tuples `(a, b)` are allowed
 raw let s_lam_pair := raw_str_concat(["ok : Pair(Nat -> Pair(Nat, Nat), Nat) := ({x} => (x, x), 1)", nl, "cur : Nat -> Pair(Nat, Nat) := pair(1)", nl])
 test lint_source_future(s_lam_pair, "lib/ok_lam.disp", "checked", "error") = []
+
+raw let q := [34]
+raw let s_fut := raw_str_concat([
+	"a : Pair(Nat, Pair(Nat, Nat)) := (1, 2, 3)", nl,
+	"b : Type_0 := Sigma(Bool, {x} => if (x) { Nat } else { Bool })", nl,
+	"c : Nat := a.snd.fst", nl,
+	"d : Any -> Any := {r} => if (r.fst != ", q, "Ok", q, ") { r } else { r.snd }", nl
+])
+test lint_source(s_fut, "lib/fut.disp", "checked") = []
+test lint_count_sevs(lint_source_future(s_fut, "lib/fut.disp", "checked", "warning")).snd = 4
+test lint_count_sevs(lint_source_future(s_fut, "lib/fut.disp", "checked", "error")).fst = 4
+test lint_count_sevs(lint_filter_rules(lint_source_future(s_fut, "lib/fut.disp", "checked", "error"), ["prefer-try"])).fst = 1
+raw let s_fut_supp := raw_str_concat(["// lint-allow-file(future-all)", nl, s_fut])
+test lint_source_future(s_fut_supp, "lib/fut.disp", "checked", "error") = []

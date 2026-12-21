@@ -85,8 +85,8 @@ let rec skip_ws := {cs, ln, cl} =>
 	else if (cs.head == ch_nl) { skip_ws(cs.tail, succ(ln), 1) }
 	else if (cs.head == ch_sp || cs.head == ch_tab || cs.head == ch_cr) { skip_ws(cs.tail, ln, succ(cl)) }
 	else if (cs.head == ch_semi) {
-		let s := skip_comment(cs.tail, ln, succ(cl))
-		skip_ws(s.fst, s.snd.fst, s.snd.snd)
+		let (cs1, ln1, cl1) := skip_comment(cs.tail, ln, succ(cl))
+		skip_ws(cs1, ln1, cl1)
 	}
 	else { (cs, ln, cl) }
 
@@ -100,50 +100,49 @@ let rec read_atom := {acc, cs, ln, cl} =>
 	if (cs.is_nil || is_delim(cs.head)) { (acc.reverse, cs, ln, cl) }
 	else { read_atom(cons(cs.head, acc), cs.tail, ln, succ(cl)) }
 
-// Sexp node: pair(pair(line, col), pair("Sym"|"Num"|"Str"|"List", payload))
+// Sexp node: ((line, col), ("Sym"|"Num"|"Str"|"List", payload))
 let mk_node := {ln, cl, tag, val} => ((ln, cl), tag, val)
 let n_loc := {n} => n.fst
-let n_tag := {n} => n.snd.fst
-let n_val := {n} => n.snd.snd
+let n_tag := {n} => { let (_loc, tag, _val) := n; tag }
+let n_val := {n} => { let (_loc, _tag, val) := n; val }
 
 let rec read_sexp := {st0} => {
-	let st := skip_ws(st0.fst, st0.snd.fst, st0.snd.snd)
-	let cs := st.fst
-	let ln := st.snd.fst
-	let cl := st.snd.snd
+	let (cs0, ln0, cl0) := st0
+	let (cs, ln, cl) := skip_ws(cs0, ln0, cl0)
 	if (cs.is_nil) { st_err("unexpected end of input") }
 	else if (cs.head == ch_rp) { st_err("unexpected ')'") }
 	else if (cs.head == ch_lp) {
 		let read_list := fix({read_list, acc, s0} => {
-			let s := skip_ws(s0.fst, s0.snd.fst, s0.snd.snd)
-			if (s.fst.is_nil) { st_err("unclosed '('") }
-			else if (s.fst.head == ch_rp) { st_ok(mk_node(ln, cl, "List", acc.reverse), (s.fst.tail, s.snd.fst, succ(s.snd.snd))) }
+			let (scs0, sln0, scl0) := s0
+			let (scs, sln, scl) := skip_ws(scs0, sln0, scl0)
+			if (scs.is_nil) { st_err("unclosed '('") }
+			else if (scs.head == ch_rp) { st_ok(mk_node(ln, cl, "List", acc.reverse), (scs.tail, sln, succ(scl))) }
 			else {
-				let r := read_sexp(s)
-				if (is_ok(r)) { read_list(cons(r.snd.fst, acc), r.snd.snd) } else { r }
+				let (val, st1) := read_sexp((scs, sln, scl))?
+				read_list(cons(val, acc), st1)
 			}
 		})
 		read_list([], (cs.tail, ln, succ(cl)))
 	}
 	else if (cs.head == ch_quot) {
-		let r := read_str([], cs.tail, ln, succ(cl))
-		if (is_ok(r)) { st_ok(mk_node(ln, cl, "Str", r.snd.fst), r.snd.snd) } else { r }
+		let (str_v, st1) := read_str([], cs.tail, ln, succ(cl))?
+		st_ok(mk_node(ln, cl, "Str", str_v), st1)
 	}
 	else {
-		let r := read_atom([], cs, ln, cl)
-		let raw := r.fst
+		let (raw, rest) := read_atom([], cs, ln, cl)
 		let num := try_nat(raw)
-		if (is_stem(num)) { st_ok(mk_node(ln, cl, "Num", stem_child(num)), r.snd) }
-		else { st_ok(mk_node(ln, cl, "Sym", raw), r.snd) }
+		if (is_stem(num)) { st_ok(mk_node(ln, cl, "Num", stem_child(num)), rest) }
+		else { st_ok(mk_node(ln, cl, "Sym", raw), rest) }
 	}
 }
 
 let rec read_all := {acc, st0} => {
-	let st := skip_ws(st0.fst, st0.snd.fst, st0.snd.snd)
-	if (st.fst.is_nil) { ("Ok", acc.reverse) }
+	let (cs0, ln0, cl0) := st0
+	let (cs, ln, cl) := skip_ws(cs0, ln0, cl0)
+	if (cs.is_nil) { ("Ok", acc.reverse) }
 	else {
-		let r := read_sexp(st)
-		if (is_ok(r)) { read_all(cons(r.snd.fst, acc), r.snd.snd) } else { r }
+		let (node, st1) := read_sexp((cs, ln, cl))?
+		read_all(cons(node, acc), st1)
 	}
 }
 

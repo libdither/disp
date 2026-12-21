@@ -351,7 +351,10 @@ raw mutual {
 		} else if (tag == "LetTup") {
 			let (nms, vb) := pay
 			let (v_e, b_e) := vb
-			wrap_let_pairs(nms, desugar_front_expr(v_e), desugar_front_expr(b_e))
+			let v_d := desugar_front_expr(v_e)
+			let b_d := desugar_front_expr(b_e)
+			if (has_try(v_d)) { try_plug(v_d, ("Let", ("__try_tup", wrap_let_pairs(nms, ("Var", "__try_tup"), b_d)))) }
+			else { wrap_let_pairs(nms, v_d, b_d) }
 		} else if (tag == "IncDec") {
 			let (nm, op_b) := pay
 			let (op, b_e) := op_b
@@ -397,7 +400,10 @@ raw mutual {
 		} else if (tag == "LetPair") {
 			let (ab, vb) := pay
 			let (v_e, b_e) := vb
-			("LetPair", (ab, (desugar_front_expr(v_e), desugar_front_expr(b_e))))
+			let v_d := desugar_front_expr(v_e)
+			let b_d := desugar_front_expr(b_e)
+			if (has_try(v_d)) { try_plug(v_d, ("Let", ("__try_tup", ("LetPair", (ab, (("Var", "__try_tup"), b_d)))))) }
+			else { ("LetPair", (ab, (v_d, b_d))) }
 		} else if (tag == "If") {
 			let (c, te) := pay
 			let (th, el) := te

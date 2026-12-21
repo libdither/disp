@@ -68,23 +68,29 @@ let r_mod_deps := r_mod_pay.snd
 test r_mod_pay.fst = 42
 test r_mod_deps.head.fst = "ReadField"
 
+let ok_val := {r} => { let (_tag, val, _deps) := r; val }
+let ok_deps := {r} => { let (_tag, _val, deps) := r; deps }
+
 let records := use raw "../surface_core.disp"
 let record_env := mk_elab_env([("field", records.field)], [], false)
 let get_answer := elab_expr_to_tree(record_env,
 	("Lam","m","Field",("Var", "m"), "answer"))
 test get_answer.fst = "Ok"
-test get_answer.snd.fst(records.make_record(["unused", "answer"], [t, 42])) = 42
-test get_answer.snd.fst(records.make_record(["answer"], [7])) = 7
+test ok_val(get_answer)(records.make_record(["unused", "answer"], [t, 42])) = 42
+test ok_val(get_answer)(records.make_record(["answer"], [7])) = 7
 
 let annotated := ("Ann",("Lit", succ),"Lit", records.Fn(records.Nat, records.Nat))
 let annotated_checked := elab_expr_to_tree(record_env, annotated)
 let annotated_raw := elab_expr_to_tree(base_env, annotated)
-test annotated_checked.snd.fst = annotated_raw.snd.fst
-test annotated_checked.snd.fst = succ
-test annotated_checked.snd.snd = [("CutHint",succ, records.Fn(records.Nat, records.Nat))]
-test annotated_raw.snd.snd = []
+test ok_val(annotated_checked) = ok_val(annotated_raw)
+test ok_val(annotated_checked) = succ
+test ok_deps(annotated_checked) = [("CutHint",succ, records.Fn(records.Nat, records.Nat))]
+test ok_deps(annotated_raw) = []
 
-let as_app := ("App",("App",("Var", "as"), annotated.snd.snd), annotated.snd.fst)
+let as_app := {
+	let (_ann_tag, ann_expr, ann_ty) := annotated
+	("App", ("App", ("Var", "as"), ann_ty), ann_expr)
+}
 let with_as := {raw_mode} => mk_elab_env([("as", records.as)], [], raw_mode)
 test elab_expr_to_tree(with_as(false), as_app) = annotated_checked
 test elab_expr_to_tree(with_as(true), as_app) = annotated_raw
@@ -102,7 +108,7 @@ let spanned_field := ("Field", span(("Var", "M")), "val")
 test elab_expr_to_tree(base_env, spanned_field) = r_mod
 test record_source(spanned_field, [field_source], [], []) = field_source
 let spanned_rec := ("Lam", "M.val", spanned_field)
-test elab_expr_to_tree(base_env, spanned_rec).snd.fst(7) = 7
+test ok_val(elab_expr_to_tree(base_env, spanned_rec))(7) = 7
 
 // Direct zero-overhead lowering of `Record { ... }` (non-dependent, dependent, and nested dependent)
 let rec_ty_env := mk_elab_env(
@@ -121,7 +127,7 @@ let rec_ty_env := mk_elab_env(
 let nondep_rec_e := ("App", ("Var", "Record"), ("RecType", [("a", t(("Var", "Nat"))), ("b", t(("Var", "Bool"))), ("c", t(("Var", "Nat")))]))
 let r_nondep := elab_expr_to_tree(rec_ty_env, nondep_rec_e)
 test r_nondep.fst = "Ok"
-test r_nondep.snd.fst = records.Pair(records.Nat, records.Pair(records.Bool, records.Nat))
+test ok_val(r_nondep) = records.Pair(records.Nat, records.Pair(records.Bool, records.Nat))
 
 let dep_rec_e := ("App", ("Var", "Record"), ("RecType", [
 	("x", t(("Var", "Nat"))),
@@ -129,7 +135,7 @@ let dep_rec_e := ("App", ("Var", "Record"), ("RecType", [
 ]))
 let r_dep := elab_expr_to_tree(rec_ty_env, dep_rec_e)
 test r_dep.fst = "Ok"
-test r_dep.snd.fst = records.Sigma(records.Nat, {x} => records.Eq(x, x))
+test ok_val(r_dep) = records.Sigma(records.Nat, {x} => records.Eq(x, x))
 
 let nested_dep_rec_e := ("App", ("Var", "Record"), ("RecType", [
 	("sq", t(("Var", "Nat"))),
@@ -140,4 +146,46 @@ let nested_dep_rec_e := ("App", ("Var", "Record"), ("RecType", [
 ]))
 let r_nested := elab_expr_to_tree(rec_ty_env, nested_dep_rec_e)
 test r_nested.fst = "Ok"
-test r_nested.snd.fst = records.Sigma(records.Nat, {sq} => records.Pair(records.Eq(sq, sq), records.Bool))
+test ok_val(r_nested) = records.Sigma(records.Nat, {sq} => records.Pair(records.Eq(sq, sq), records.Bool))
+
+// Static `.field` projection on inline and nested anonymous `Record { ... }` types (zero runtime cost)
+let rec_proj_env := mk_elab_env(
+	[
+		("Record", records.Record),
+		("Pair", records.Pair),
+		("Sigma", records.Sigma),
+		("Unit", records.Unit),
+		("Nat", records.Nat),
+		("Bool", records.Bool),
+		("pair_fst", pair_fst),
+		("pair_snd", pair_snd)
+	],
+	[],
+	false
+)
+let nested_rec_ty := ("App", ("Var", "Record"), ("RecType", [
+	("a", t(("Var", "Nat"))),
+	("inner", t(("App", ("Var", "Record"), ("RecType", [
+		("x", t(("Var", "Bool"))),
+		("y", t(("Var", "Nat")))
+	]))))
+]))
+let get_y_e := ("TypedLam", "r", nested_rec_ty, ("Field", ("Field", ("Var", "r"), "inner"), "y"))
+let r_get_y := elab_expr_to_tree(rec_proj_env, get_y_e)
+test r_get_y.fst = "Ok"
+test ok_val(r_get_y)((10, (true, 42))) = 42
+
+// Raw-mode `TryBind` (`?`) short-circuits `("Ok", v)` / `("Err", e)` without `Result.and_then`
+let raw_try_e := ("Lam", "x", ("TryBind", "v", ("Var", "x"), ("App", ("Var", "succ"), ("Var", "v"))))
+let r_raw_try := elab_expr_to_tree(base_env, raw_try_e)
+test r_raw_try.fst = "Ok"
+test ok_val(r_raw_try)(("Ok", 41)) = 42
+test ok_val(r_raw_try)(("Err", "boom")) = ("Err", "boom")
+
+// Raw-mode `let (a, b) := expr?` via `desugar` + `elab_expr_to_tree`
+raw let raw_try_pair_fn := {x} => {
+	let (a, b) := x?
+	(b, a)
+}
+test raw_try_pair_fn(("Ok", (1, 2))) = (2, 1)
+test raw_try_pair_fn(("Err", "fail")) = ("Err", "fail")

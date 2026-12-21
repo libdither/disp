@@ -2,7 +2,6 @@
 // Equality (Eq + Leibniz Transport), Observational Path, Setoids, Quotients,
 // Opaque (Parametricity), and Equivalences — verified by `core/kernel.disp`.
 // ============================================================================
-// lint-allow-file(no-deep-pair-chain)
 // lint-allow-file(prefer-impl-namespace)
 open use "surface.disp"
 open use "base.disp"
@@ -115,17 +114,11 @@ equiv_sym : {A : Type_0, B : Type_0} -> Equiv(A, B) -> Equiv(B, A) :=
 		(from, to, {b} => seq(sect(b), t), {a} => seq(retr(a), t))
 	}
 
-coe : {A : Type_0, B : Type_0} -> Equiv(A, B) -> A -> B := {_A, _B, e, a} => e.fst(a)
-coe_inv : {A : Type_0, B : Type_0} -> Equiv(A, B) -> B -> A := {_A, _B, e, b} => {
-	let (_to, from, _laws) := e
-	from(b)
-}
+coe : {A : Type_0, B : Type_0} -> Equiv(A, B) -> A -> B := {_A, _B, e, a} => e.to(a)
+coe_inv : {A : Type_0, B : Type_0} -> Equiv(A, B) -> B -> A := {_A, _B, e, b} => e.from(b)
 
 conjugate : {A : Type_0, B : Type_0} -> Equiv(A, B) -> (A -> A) -> (B -> B) :=
-	{_A, _B, e, f, b} => {
-		let (to, from, _laws) := e
-		to(f(from(b)))
-	}
+	{_A, _B, e, f, b} => e.to(f(e.from(b)))
 
 bool_not_equiv : Equiv(Bool, Bool) :=
 	(not, not, {a} => if (a) { t } else { t }, {b} => if (b) { t } else { t })
@@ -146,8 +139,8 @@ impl Path {
 	refl : {A : Type_0, a : A} -> Eq(a, a) := {_A, _a} => t
 	sym : {A : Type_0, a : A, b : A} -> Eq(a, b) -> Eq(b, a) := {_A, _a, _b, _p} => t
 	trans : {A : Type_0, a : A, b : A, c : A} -> Eq(a, b) -> Eq(b, c) -> Eq(a, c) := {_A, _a, _b, _c, _p, _q} => t
-	coe : {A : Type_0, B : Type_0} -> Equiv(A, B) -> A -> B := {_A, _B, e, a} => e.fst(a)
-	coe_inv : {A : Type_0, B : Type_0} -> Equiv(A, B) -> B -> A := {_A, _B, e, b} => e.snd.fst(b)
+	coe : {A : Type_0, B : Type_0} -> Equiv(A, B) -> A -> B := {_A, _B, e, a} => e.to(a)
+	coe_inv : {A : Type_0, B : Type_0} -> Equiv(A, B) -> B -> A := {_A, _B, e, b} => e.from(b)
 }
 
 impl Equiv {
@@ -156,13 +149,13 @@ impl Equiv {
 		{_A, _B, to, from, li, ri} => (to, from, li, ri)
 	refl : {A : Type_0} -> Equiv(A, A) := {_A} => ({x} => x, {x} => x, {_a} => t, {_b} => t)
 	sym : {A : Type_0, B : Type_0} -> Equiv(A, B) -> Equiv(B, A) :=
-		{_A, _B, e} => (e.snd.fst, e.fst, {b} => seq(e.snd.snd.snd(b), t), {a} => seq(e.snd.snd.fst(a), t))
+		{_A, _B, e} => (e.from, e.to, {b} => seq(e.sect(b), t), {a} => seq(e.retr(a), t))
 	to_path : {A : Type_0, B : Type_0} -> Equiv(A, B) -> Equiv(A, B) := {_A, _B, e} => e
 	of_path : {A : Type_0, B : Type_0} -> Equiv(A, B) -> Equiv(A, B) := {_A, _B, p} => p
-	coe : {A : Type_0, B : Type_0} -> Equiv(A, B) -> A -> B := {_A, _B, e, a} => e.fst(a)
-	coe_inv : {A : Type_0, B : Type_0} -> Equiv(A, B) -> B -> A := {_A, _B, e, b} => e.snd.fst(b)
+	coe : {A : Type_0, B : Type_0} -> Equiv(A, B) -> A -> B := {_A, _B, e, a} => e.to(a)
+	coe_inv : {A : Type_0, B : Type_0} -> Equiv(A, B) -> B -> A := {_A, _B, e, b} => e.from(b)
 	conjugate : {A : Type_0, B : Type_0} -> Equiv(A, B) -> (B -> B) -> (A -> A) :=
-		{_A, _B, e, g, a} => e.snd.fst(g(e.fst(a)))
+		{_A, _B, e, g, a} => e.from(g(e.to(a)))
 }
 
 // ---- Decidable structural equality methods on `Unit`, `Bool`, `Nat` ----

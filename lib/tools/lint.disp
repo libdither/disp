@@ -64,10 +64,10 @@ raw let rec lint_last_char := {s, last} =>
 raw let LINT_RULE_GROUPS := [
 	("style-all", ["no-trailing-whitespace", "indent-tabs", "max-line-length", "max-nesting-depth", "const-all-caps"]),
 	("types-all", ["no-doc-annotation-in-checked", "require-export-annotation", "opt-file-discipline", "no-tree-type"]),
-	("syntax-all", ["prefer-neq", "prefer-eq-op", "no-redundant-bool-parens", "prefer-short-circuit-bool", "prefer-rec", "prefer-bind-assign", "prefer-pair-proj", "consistent-if-braces", "no-redundant-if-bool"]),
+	("syntax-all", ["prefer-neq", "prefer-eq-op", "no-redundant-bool-parens", "prefer-short-circuit-bool", "prefer-rec", "prefer-bind-assign", "prefer-pair-proj", "consistent-if-braces", "no-redundant-if-bool", "no-nested-pair-ctor", "prefer-tuple"]),
 	("safety-all", ["no-unused-binding", "no-shadow-sugar-builtin", "no-rec-eta-hoist", "no-unused-field"]),
 	("clarity-all", ["no-deep-pair-chain", "prefer-bind-block", "prefer-if-let", "prefer-match", "no-raw-tag-pair", "max-params", "prefer-match-found", "prefer-impl-namespace", "inline-single-use-lambda", "no-trivial-alias", "no-raw-stem-option", "no-bare-leaf"]),
-	("future-all", ["no-nested-pair-ctor", "prefer-tuple", "no-nested-pair-type", "no-pair-chain", "no-bool-tag-sigma"])
+	("future-all", ["no-nested-pair-ctor", "prefer-tuple", "no-nested-pair-type", "no-pair-chain", "no-bool-tag-sigma", "prefer-try"])
 ]
 
 raw let lint_expand_rule := {r} => {
@@ -263,14 +263,14 @@ raw let rec lint_scan_toks := {src, supps, file, toks, snd_chain, proj_state, st
 			let has_future := not(future_sev.is_nil)
 			if (k == "id" && is_call && txt == "pair") {
 				let acc1 :=
-					if (not(has_future)) { acc }
+					if (lint_has_suffix("core/kernel.disp", file)) { acc }
 					else if (lint_stk_has_in_scope(stk, "pair", true)) {
 						let (ln, col) := dl_line_col(src, l_tk_soff(tk))
-						lint_add_diag(supps, file, ln, col, "no-nested-pair-ctor", "future", future_sev,
+						lint_add_diag(supps, file, ln, col, "no-nested-pair-ctor", "syntax", "error",
 							"nested 'pair(...)' constructor; use tuple '(a, b, ...)' or a Record", acc)
 					} else if (lint_call_has_comma(rest.tail, 0)) {
 						let (ln, col) := dl_line_col(src, l_tk_soff(tk))
-						lint_add_diag(supps, file, ln, col, "prefer-tuple", "future", future_sev,
+						lint_add_diag(supps, file, ln, col, "prefer-tuple", "syntax", "error",
 							"use tuple '(a, b)' instead of 'pair(a, b)'", acc)
 					} else { acc }
 				lint_scan_toks(src, supps, file, rest.tail, 0, 0, cons("pair", stk), future_sev, acc1)
@@ -388,7 +388,15 @@ raw let rec lint_type_has_tree := {e} => {
 	else { false }
 }
 
-raw let rec lint_check_expr := {supps, file, e, acc} => {
+raw let lint_is_ok_fst_cond := {c} =>
+	if (is_fork(c) && c.fst == "BinOp") {
+		let (op, lr) := c.snd;
+		(op == "!=" || op == "==") &&
+			is_fork(lr.fst) && lr.fst.fst == "Field" && lr.fst.snd.snd == "fst" &&
+			is_fork(lr.snd) && lr.snd.fst == "Str" && lr.snd.snd == "Ok"
+	} else { false }
+
+raw let rec lint_check_expr := {supps, file, future_sev, e, acc} => {
 	let (tag, pay) := e
 	if (tag == "If") {
 		let (c, te) := pay
@@ -397,29 +405,33 @@ raw let rec lint_check_expr := {supps, file, e, acc} => {
 			if (th.fst == "Var" && el.fst == "Var" && (th.snd == "true" && el.snd == "false" || th.snd == "false" && el.snd == "true")) {
 				lint_add_diag(supps, file, 1, 1, "no-redundant-if-bool", "syntax", "error", "redundant 'if (c) { true } else { false }' — simplify condition", acc)
 			} else { acc }
-		lint_check_expr(supps, file, el, lint_check_expr(supps, file, th, lint_check_expr(supps, file, c, acc1)))
+		let acc2 :=
+			if (not(future_sev.is_nil) && lint_is_ok_fst_cond(c)) {
+				lint_add_diag(supps, file, 1, 1, "prefer-try", "future", future_sev, "manual Result '.fst == Ok' check; use '?' error propagation", acc1)
+			} else { acc1 }
+		lint_check_expr(supps, file, future_sev, el, lint_check_expr(supps, file, future_sev, th, lint_check_expr(supps, file, future_sev, c, acc2)))
 	} else if (tag == "App") {
 		let (f, x) := pay
 		let acc1 :=
 			if ((f.fst == "Var" || f.fst == "Sugar") && f.snd == "not" && x.fst == "BinOp" && lint_binop_name(x.snd) == "==") {
 				lint_add_diag(supps, file, 1, 1, "prefer-neq", "syntax", "error", "use '!=' instead of 'not(a == b)'", acc)
 			} else { acc }
-		lint_check_expr(supps, file, x, lint_check_expr(supps, file, f, acc1))
+		lint_check_expr(supps, file, future_sev, x, lint_check_expr(supps, file, future_sev, f, acc1))
 	} else if (tag == "Lam" || tag == "Rec") {
-		lint_check_expr(supps, file, pay.snd, acc)
+		lint_check_expr(supps, file, future_sev, pay.snd, acc)
 	} else if (tag == "Let" || tag == "BinOp") {
 		let (a, b) := pay.snd
-		lint_check_expr(supps, file, b, lint_check_expr(supps, file, a, acc))
+		lint_check_expr(supps, file, future_sev, b, lint_check_expr(supps, file, future_sev, a, acc))
 	} else { acc }
 }
 
-raw let rec lint_check_items := {supps, file, load_cat, is_test, is_opt, items, acc} =>
+raw let rec lint_check_items := {supps, file, load_cat, is_test, is_opt, future_sev, items, acc} =>
 	if (items.is_nil) { acc }
 	else {
 		let (tag, pay) := items.head
-		lint_check_items(supps, file, load_cat, is_test, is_opt, items.tail,
+		lint_check_items(supps, file, load_cat, is_test, is_opt, future_sev, items.tail,
 			if (tag == "RawBlock" || tag == "ItemGroup") {
-				lint_check_items(supps, file, load_cat, is_test, is_opt, pay, acc)
+				lint_check_items(supps, file, load_cat, is_test, is_opt, future_sev, pay, acc)
 			} else if (tag == "Def") {
 				let (nm, tv) := pay
 				let (opt_ty, val_e) := tv
@@ -440,7 +452,7 @@ raw let rec lint_check_items := {supps, file, load_cat, is_test, is_opt, items, 
 					if (is_stem(opt_ty) && lint_type_has_tree(opt_ty.fst)) {
 						lint_add_diag(supps, file, 1, 1, "no-tree-type", "types", "error", "raw 'Tree' type is banned unless opted in (add '// lint-allow(no-tree-type)' or '// lint-allow-file(no-tree-type)')", acc_c)
 					} else { acc_c }
-				lint_check_expr(supps, file, val_e, acc_d)
+				lint_check_expr(supps, file, future_sev, val_e, acc_d)
 			} else if (tag == "Let") {
 				let (_nm, tv) := pay
 				let (opt_ty, val_e) := tv
@@ -448,7 +460,7 @@ raw let rec lint_check_items := {supps, file, load_cat, is_test, is_opt, items, 
 					if (is_stem(opt_ty) && lint_type_has_tree(opt_ty.fst)) {
 						lint_add_diag(supps, file, 1, 1, "no-tree-type", "types", "error", "raw 'Tree' type is banned unless opted in", acc)
 					} else { acc }
-				lint_check_expr(supps, file, val_e, acc_d)
+				lint_check_expr(supps, file, future_sev, val_e, acc_d)
 			} else { acc })
 	}
 
@@ -470,7 +482,7 @@ raw lint_source_body :: {src : Tree, file : Tree, load_cat : Tree, toks : List(T
 		if (parsed.fst == "Ok") {
 			let is_test := lint_has_suffix(".test.disp", file)
 			let is_opt := lint_has_suffix(".opt.disp", file)
-			lint_check_items(supps, file, cat, is_test, is_opt, parsed.snd, d3)
+			lint_check_items(supps, file, cat, is_test, is_opt, future_sev, parsed.snd, d3)
 		} else { d3 }
 	raw_rev(d4)
 }
@@ -501,3 +513,15 @@ raw let rec lint_count_sevs_go := {ds, errs, warns} =>
 
 raw lint_count_sevs :: {ds : List(Tree)} -> Pair(Nat, Nat) :=>
 	lint_count_sevs_go(ds, 0, 0)
+
+/// Filter diagnostics to those whose rule name is in `rules` (expanding rule groups).
+raw let rec lint_expand_rules := {rs} =>
+	if (rs.is_nil) { [] } else { raw_append(lint_expand_rule(rs.head), lint_expand_rules(rs.tail)) }
+
+raw let rec lint_filter_rules_go := {ds, expanded} =>
+	if (ds.is_nil) { [] }
+	else if (raw_mem(expanded, diag_rule(ds.head))) { cons(ds.head, lint_filter_rules_go(ds.tail, expanded)) }
+	else { lint_filter_rules_go(ds.tail, expanded) }
+
+raw lint_filter_rules :: {ds : List(Tree), rules : List(Tree)} -> List(Tree) :=>
+	lint_filter_rules_go(ds, lint_expand_rules(rules))

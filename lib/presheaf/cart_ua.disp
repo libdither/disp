@@ -48,7 +48,7 @@ impl CartUA {
 		m : Nat, f : CartCube.Hom(m, 1)} ->
 		Eq(phi(m, f), true) -> A.fst(m) -> (CartUA.GluePSh(phi, A, B, e)).fst(m, f) :=>
 		{h_phi, a} => {
-			let to := e.fst
+			let to := e.to
 			((to.fst)(m, a), if (phi(m, f)) { (a, qed) } else { seq(h_phi, qed) })
 		}
 
@@ -57,7 +57,7 @@ impl CartUA {
 		A : CartCube.PSh, B : CartCube.PSh, e : CartUA.Equiv(A, B),
 		m : Nat, f : CartCube.Hom(m, 1), h_phi : Eq(phi(m, f), true), a : A.fst(m)} ->
 		Eq(CartUA.unglue(phi, A, B, e, m, f, CartUA.glue_in(phi, A, B, e, m, f, h_phi, a)),
-			(e.fst).fst(m, a)) :=>
+			(e.to).fst(m, a)) :=>
 		if (phi(m, f)) { qed } else { seq(h_phi, qed) }
 
 	/// Standard univalence cofibration `phi_i0(m, f) := eval_cof(CEq0(0), m, 1, f)` (true iff `f(0) == I0`)
@@ -66,12 +66,12 @@ impl CartUA {
 	/// Concrete `glue_in` at endpoint `i0_m(m)` (where `phi_i0(m, i0_m(m)) == true` reduces definitionally)
 	glue_in_i0 : {A : CartCube.PSh, B : CartCube.PSh, e : CartUA.Equiv(A, B), m : Nat} ->
 		A.fst(m) -> (CartUA.GluePSh(CartUA.phi_i0, A, B, e)).fst(m, CartCube.i0_m(m)) :=>
-		{a} => { let to := e.fst; ((to.fst)(m, a), (a, qed)) }
+		{a} => { let to := e.to; ((to.fst)(m, a), (a, qed)) }
 
 	/// Concrete `unglue(glue_in_i0(a)) == to(a)` holds definitionally
 	unglue_glue_in_i0 : {A : CartCube.PSh, B : CartCube.PSh, e : CartUA.Equiv(A, B), m : Nat, a : A.fst(m)} ->
 		Eq(CartUA.unglue(CartUA.phi_i0, A, B, e, m, CartCube.i0_m(m),
-			CartUA.glue_in_i0(A, B, e, m, a)), (e.fst).fst(m, a)) :=> qed
+			CartUA.glue_in_i0(A, B, e, m, a)), (e.to).fst(m, a)) :=> qed
 
 	/// Naturality of `glue_in_i0` under `GluePSh` restriction (uses `to : PSh.Hom` naturality + `retr`)
 	glue_in_i0_nat : {A : CartCube.PSh, B : CartCube.PSh, e : CartUA.Equiv(A, B),
@@ -79,12 +79,10 @@ impl CartUA {
 		Eq((CartUA.GluePSh(CartUA.phi_i0, A, B, e)).snd(k, m, g, CartCube.i0_m(m),
 			CartUA.glue_in_i0(A, B, e, m, a)),
 			CartUA.glue_in_i0(A, B, e, k, A.snd(k, m, g, a))) :=> {
-		let to := e.fst
-		let r1 := e.snd
-		let from := r1.fst
-		let laws := r1.snd
-		let sect := laws.fst
-		let retr := laws.snd
+		let to := e.to
+		let from := e.from
+		let sect := e.laws.sect
+		let retr := e.laws.retr
 		let a2 := A.snd(k, m, g, a)
 		let b2 := B.snd(k, m, g, (to.fst)(m, a))
 		seq(to.snd(k, m, g, a),
@@ -168,30 +166,22 @@ impl CartUA {
 				coe10 : {m : Nat} -> U.fst(m, CartCube.i1_m(m)) -> U.fst(m, CartCube.i0_m(m))
 			}
 			laws : Record {
-				// lint-allow(no-pair-chain)
-				ep_laws : CartUA.EndpointLaws(A, B, U, ep.fst.fst, ep.fst.snd, ep.snd.fst, ep.snd.snd)
-				coe_laws : CartUA.CoeLaws(U, coes.fst, coes.snd)
+				ep_laws : CartUA.EndpointLaws(A, B, U, ep.ep0.emb0, ep.ep0.prj0, ep.ep1.emb1, ep.ep1.prj1)
+				coe_laws : CartUA.CoeLaws(U, coes.coe01, coes.coe10)
 			}
 		}
 
 	/// Derive a full natural presheaf equivalence `CartUA.Equiv(A, B)` from ANY `CartUA.TypeLine(A, B)`
 	line_to_equiv : {A : CartCube.PSh, B : CartCube.PSh} ->
 		CartUA.TypeLine(A, B) -> CartUA.Equiv(A, B) :=> {L} => {
-		let r1 := L.snd
-		let ep := r1.fst
-		let ep0 := ep.fst
-		let ep1 := ep.snd
-		let emb0 := ep0.fst
-		let proj0 := ep0.snd
-		let emb1 := ep1.fst
-		let proj1 := ep1.snd
-		let r2 := r1.snd
-		let coes := r2.fst
-		let coe01 := coes.fst
-		let coe10 := coes.snd
-		let laws := r2.snd
-		let ep_laws := laws.fst
-		let coe_laws := laws.snd
+		let emb0 := L.ep.ep0.emb0
+		let proj0 := L.ep.ep0.prj0
+		let emb1 := L.ep.ep1.emb1
+		let proj1 := L.ep.ep1.prj1
+		let coe01 := L.coes.coe01
+		let coe10 := L.coes.coe10
+		let ep_laws := L.laws.ep_laws
+		let coe_laws := L.laws.coe_laws
 		(
 			(
 				{m, a} => proj1(m, coe01(m, emb0(m, a))),
@@ -245,12 +235,10 @@ impl CartUA {
 
 	/// Univalence `CartUA.ua(e)`: builds an endpoint-verified, restriction-natural `GluePSh`-backed `TypeLine(A, B)`
 	ua : {A : CartCube.PSh, B : CartCube.PSh} -> CartUA.Equiv(A, B) -> CartUA.TypeLine(A, B) :=> {e} => {
-		let to := e.fst
-		let r1 := e.snd
-		let from := r1.fst
-		let laws := r1.snd
-		let sect := laws.fst
-		let retr := laws.snd
+		let to := e.to
+		let from := e.from
+		let sect := e.laws.sect
+		let retr := e.laws.retr
 		(
 			CartUA.GluePSh(CartUA.phi_i0, A, B, e),
 			(
@@ -315,31 +303,15 @@ impl CartUA {
 
 	/// Coerce forward `A(0) -> U(0, i0) -> U(0, i1) -> B(0)` along a `CartUA.TypeLine(A, B)`
 	transport : {A : CartCube.PSh, B : CartCube.PSh} -> CartUA.TypeLine(A, B) -> A.fst(0) -> B.fst(0) :=>
-		{L, a} => {
-			let r1 := L.snd
-			let ep := r1.fst
-			let ep0 := ep.fst
-			let ep1 := ep.snd
-			let r2 := r1.snd
-			let coes := r2.fst
-			(ep1.snd)(0, (coes.fst)(0, (ep0.fst)(0, a)))
-		}
+		{L, a} => (L.ep.ep1.prj1)(0, (L.coes.coe01)(0, (L.ep.ep0.emb0)(0, a)))
 
 	/// Coerce backward `B(0) -> U(0, i1) -> U(0, i0) -> A(0)` along a `CartUA.TypeLine(A, B)`
 	transport_inv : {A : CartCube.PSh, B : CartCube.PSh} -> CartUA.TypeLine(A, B) -> B.fst(0) -> A.fst(0) :=>
-		{L, b} => {
-			let r1 := L.snd
-			let ep := r1.fst
-			let ep0 := ep.fst
-			let ep1 := ep.snd
-			let r2 := r1.snd
-			let coes := r2.fst
-			(ep0.snd)(0, (coes.snd)(0, (ep1.fst)(0, b)))
-		}
+		{L, b} => (L.ep.ep0.prj0)(0, (L.coes.coe10)(0, (L.ep.ep1.emb1)(0, b)))
 
 	/// Definitional computation rule `ua_beta` at concrete endpoint `0`
 	ua_beta : {A : CartCube.PSh, B : CartCube.PSh, e : CartUA.Equiv(A, B), a : A.fst(0)} ->
-		Eq(CartUA.transport(A, B, CartUA.ua(A, B, e), a), (e.fst).fst(0, a)) :=> qed
+		Eq(CartUA.transport(A, B, CartUA.ua(A, B, e), a), (e.to).fst(0, a)) :=> qed
 
 	// ---- Concrete Cartesian Univalence Examples ----
 

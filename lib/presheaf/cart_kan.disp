@@ -35,8 +35,7 @@ impl CartKan {
 			CartCube.bot, CartCube.top, CartCube.left, CartCube.right, X, ops, a, b, p)
 
 	hcomp : {X : CartCube.PSh} -> CartKan.Ops(X) -> {box : CartKan.OpenBox(X)} ->
-		// lint-allow(no-pair-chain)
-		CartCube.Path(X, X.snd(0, 1, CartCube.i1, box.snd.fst), X.snd(0, 1, CartCube.i1, box.snd.snd.fst)) :=> {ops, box} =>
+		CartCube.Path(X, X.snd(0, 1, CartCube.i1, box.l), X.snd(0, 1, CartCube.i1, box.r)) :=> {ops, box} =>
 		KanCore.hcomp(CartCube.Hom, CartCube.i0, CartCube.i1,
 			CartCube.bot, CartCube.top, CartCube.left, CartCube.right, X, ops, box)
 

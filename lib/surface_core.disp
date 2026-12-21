@@ -1,6 +1,6 @@
 // ============================================================================
 // Core Surface Definitions over Verified Core (`core/kernel.disp`)
-// lint-allow-file(no-trivial-alias, prefer-impl-namespace)
+// lint-allow-file(no-trivial-alias, prefer-impl-namespace, no-nested-pair-ctor, prefer-tuple)
 // ============================================================================
 // Re-exported through the `lib/surface.disp` barrel alongside `enum.disp` and
 // `record.disp`. The native loader pins check_cert.

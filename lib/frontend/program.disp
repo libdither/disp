@@ -73,10 +73,10 @@ raw impl Program {
 	parse := {build, args} => {
 		let res := parse(build, args, [])
 		if (res.fst != "Ok") { res } else {
-			let opts := res.snd.fst
+			let (opts, rest_args) := res.snd
 			let has := Program.flag(opts)
 			if (has("input") == has("-e")) { ("Err", "expected one source file or -e SOURCE") }
-			else if (has("--print") && (has("--record-io") || has("--replay-io") || has("--entry") || not(res.snd.snd.is_nil))) {
+			else if (has("--print") && (has("--record-io") || has("--replay-io") || has("--entry") || not(rest_args.is_nil))) {
 				("Err", "printing bindings cannot run an entry point")
 			}
 			else if (has("--record-io") && has("--replay-io")) { ("Err", "choose record or replay") }
@@ -150,10 +150,13 @@ raw let rec decode := {s} =>
 	else {
 		let a := decode(s.tail)
 		if (not(is_stem(a))) { t }
-		else if (s.head == 1) { t((t(a.fst.fst), a.fst.snd)) }
 		else {
-			let b := decode(a.fst.snd)
-			if (not(is_stem(b))) { t } else { t(((a.fst.fst, b.fst.fst), b.fst.snd)) }
+			let (av, a_rest) := a.fst
+			if (s.head == 1) { t((t(av), a_rest)) }
+			else {
+				let b := decode(a_rest)
+				if (not(is_stem(b))) { t } else { let (bv, b_rest) := b.fst; t(((av, bv), b_rest)) }
+			}
 		}
 	}
 
@@ -184,9 +187,13 @@ raw let rec execute := {opts, argv, record, seen, replay, log, m} =>
 		let exit := tag == ("Proc", "exit")
 		if (replay) {
 			let event := decode(log)
-			if (not(is_stem(event)) || event.fst.fst.fst != request) { die("IO replay mismatch") }
-			else if (exit) { stop("", [], true, event.fst.snd, t, t(arg)) }
-			else { execute(opts, argv, "", [], true, event.fst.snd, k(event.fst.fst.snd)) }
+			if (not(is_stem(event))) { die("IO replay mismatch") }
+			else {
+				let ((ev_req, ev_resp), ev_rest) := event.fst
+				if (ev_req != request) { die("IO replay mismatch") }
+				else if (exit) { stop("", [], true, ev_rest, t, t(arg)) }
+				else { execute(opts, argv, "", [], true, ev_rest, k(ev_resp)) }
+			}
 		} else {
 			r <- if (exit) { IO.pure(t) } else { invoke(opts, argv, tag, arg) }
 			let saved := if (record.is_nil) { [] } else { cons((request, r), seen) }

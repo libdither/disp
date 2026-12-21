@@ -1,6 +1,6 @@
 // ============================================================================
 // Open Univalent Representation Transport (`lib/transport.disp`)
-// lint-allow-file(no-deep-pair-chain)
+// lint-allow-file(no-deep-pair-chain, no-nested-pair-ctor, prefer-tuple)
 // Every definition is verified directly by `core/kernel.disp` (`t0-root`).
 // ============================================================================
 // Defines open observational families (`RelType`, `RelEquiv`, `IsTransport`)

@@ -3,7 +3,7 @@
 // and optional `T_1+` certified checker (`CERT : Option(Tree)`).
 // Load via `use raw "lib/typeset.disp" {}` (or `{ ROW := ROW_BASE }`, `{ CERT := Some(cert) }`)
 // and pass as `K` to any kernel-agnostic module taking `open given K : K.Any := ...`.
-// lint-allow-file(no-trivial-alias, prefer-impl-namespace, no-tree-type, require-export-annotation)
+// lint-allow-file(no-trivial-alias, prefer-impl-namespace, no-tree-type, require-export-annotation, no-nested-pair-ctor, prefer-tuple)
 
 raw open use raw "surface.disp"
 raw open use raw "option.disp"
