@@ -66,7 +66,8 @@ raw let LINT_RULE_GROUPS := [
 	pair("types-all", ["no-doc-annotation-in-checked", "require-export-annotation", "opt-file-discipline", "no-tree-type"]),
 	pair("syntax-all", ["prefer-neq", "prefer-eq-op", "no-redundant-bool-parens", "prefer-short-circuit-bool", "prefer-rec", "prefer-bind-assign", "prefer-pair-proj", "consistent-if-braces", "no-redundant-if-bool"]),
 	pair("safety-all", ["no-unused-binding", "no-shadow-sugar-builtin", "no-rec-eta-hoist", "no-unused-field"]),
-	pair("clarity-all", ["no-deep-pair-chain", "prefer-bind-block", "prefer-if-let", "prefer-match", "no-raw-tag-pair", "max-params", "prefer-match-found", "prefer-impl-namespace", "inline-single-use-lambda", "no-trivial-alias", "no-raw-stem-option", "no-bare-leaf"])
+	pair("clarity-all", ["no-deep-pair-chain", "prefer-bind-block", "prefer-if-let", "prefer-match", "no-raw-tag-pair", "max-params", "prefer-match-found", "prefer-impl-namespace", "inline-single-use-lambda", "no-trivial-alias", "no-raw-stem-option", "no-bare-leaf"]),
+	pair("future-all", ["no-nested-pair-ctor", "no-nested-pair-type", "no-pair-chain", "no-bool-tag-sigma"])
 ]
 
 raw let lint_expand_rule := {r} => {
@@ -190,9 +191,51 @@ raw let rec lint_doc_findings_to_diags := {supps, findings, acc} =>
 			lint_add_diag(supps, file, line, col, "no-doc-annotation-in-checked", "types", "error", msg, acc))
 	}
 
-// Token-level checks: `prefer-pair-proj` (`pair_fst(x)`/`pair_snd(x)`), `prefer-eq-op` (`tree_eq(a,b)`),
-// `prefer-rec` (`fix({f} => ...)`), `no-deep-pair-chain` (`.snd.snd.snd.snd`), `no-tree-type` (in type annotations)
-raw let rec lint_scan_toks := {src, supps, file, toks, snd_chain, acc} =>
+// Delimiter stack helpers for future-active pair/Sigma lint rules
+raw let rec lint_stk_pop_arrows := {stk} =>
+	if (stk.is_nil) { [] }
+	else if (stk.head == "=>" || stk.head == "->") { lint_stk_pop_arrows(stk.tail) }
+	else { stk }
+
+raw let lint_stk_pop_close := {stk} => {
+	let s := lint_stk_pop_arrows(stk)
+	if (s.is_nil) { [] } else { s.tail }
+}
+
+raw let rec lint_stk_has_in_scope := {stk, target, stop_arrow} =>
+	if (stk.is_nil) { false }
+	else if (stk.head == target) { true }
+	else if (stk.head == "{" || (stop_arrow && (stk.head == "=>" || stk.head == "->"))) { false }
+	else { lint_stk_has_in_scope(stk.tail, target, stop_arrow) }
+
+raw let lint_toks_starts_bool_comma := {ts} =>
+	not(ts.is_nil) && l_tk_kind(ts.head) == "id" && l_tk_text(ts.head) == "Bool" &&
+	not(ts.tail.is_nil) && l_tk_kind(ts.tail.head) == "sym" && l_tk_text(ts.tail.head) == ","
+
+raw let rec lint_has_proj_pair_parts := {parts, prev_is_proj} =>
+	if (parts.is_nil) { false }
+	else {
+		let p := parts.head
+		let is_p := p == "fst" || p == "snd"
+		if (prev_is_proj && is_p) { true }
+		else { lint_has_proj_pair_parts(parts.tail, is_p) }
+	}
+
+raw let rec lint_split_dot_go := {cs, cur_rev, acc_rev} =>
+	if (cs.is_nil) { raw_rev(cons(raw_rev(cur_rev), acc_rev)) }
+	else if (cs.head == 46) { lint_split_dot_go(cs.tail, [], cons(raw_rev(cur_rev), acc_rev)) }
+	else { lint_split_dot_go(cs.tail, cons(cs.head, cur_rev), acc_rev) }
+
+raw let lint_id_has_pair_chain := {txt, prev_dot} => {
+	let parts := lint_split_dot_go(txt, [], [])
+	if (prev_dot) { lint_has_proj_pair_parts(parts, false) }
+	else if (parts.is_nil) { false }
+	else { lint_has_proj_pair_parts(parts.tail, false) }
+}
+
+// Token-level checks: `prefer-pair-proj`, `prefer-eq-op`, `prefer-rec`, `no-deep-pair-chain`,
+// plus future-active rules (`no-nested-pair-ctor`, `no-nested-pair-type`, `no-pair-chain`, `no-bool-tag-sigma`)
+raw let rec lint_scan_toks := {src, supps, file, toks, snd_chain, proj_state, stk, future_sev, acc} =>
 	if (toks.is_nil) { acc }
 	else {
 		let tk := toks.head
@@ -202,28 +245,90 @@ raw let rec lint_scan_toks := {src, supps, file, toks, snd_chain, acc} =>
 		else {
 			let rest := toks.tail
 			let is_call := not(rest.is_nil) && l_tk_kind(rest.head) == "sym" && l_tk_text(rest.head) == "("
-			let acc1 :=
-				if (k == "id" && is_call && (txt == "pair_fst" || txt == "pair_snd")) {
-					let (ln, col) := dl_line_col(src, l_tk_soff(tk))
-					let sug := if (txt == "pair_fst") { ".fst" } else { ".snd" }
-					lint_add_diag(supps, file, ln, col, "prefer-pair-proj", "syntax", "error", raw_str_concat(["use '", sug, "' instead of '", txt, "(...)'"]), acc)
-				} else if (k == "id" && is_call && txt == "tree_eq") {
-					let (ln, col) := dl_line_col(src, l_tk_soff(tk))
-					lint_add_diag(supps, file, ln, col, "prefer-eq-op", "syntax", "error", "use '==' instead of 'tree_eq(...)'", acc)
-				} else if (k == "id" && is_call && txt == "fix") {
-					let (ln, col) := dl_line_col(src, l_tk_soff(tk))
-					lint_add_diag(supps, file, ln, col, "prefer-rec", "syntax", "error", "use 'rec' instead of raw 'fix(...)'", acc)
-				} else { acc }
-			// Detect `.snd.snd.snd.snd` (deep pair chain >= 4)
-			let next_chain :=
-				if (k == "id" && txt == "snd") { succ(snd_chain) }
-				else if (k == "sym" && txt == ".") { snd_chain }
-				else { 0 }
-			lint_scan_toks(src, supps, file, rest, next_chain,
-				if (next_chain == 4 && k == "id" && txt == "snd") {
-					let (ln, col) := dl_line_col(src, l_tk_soff(tk))
-					lint_add_diag(supps, file, ln, col, "no-deep-pair-chain", "clarity", "error", "deep '.snd' pair chain (>= 4); use a Record or destructuring", acc1)
-				} else { acc1 })
+			let has_future := not(future_sev.is_nil)
+			if (k == "id" && is_call && txt == "pair") {
+				let acc1 :=
+					if (has_future && lint_stk_has_in_scope(stk, "pair", true)) {
+						let (ln, col) := dl_line_col(src, l_tk_soff(tk))
+						lint_add_diag(supps, file, ln, col, "no-nested-pair-ctor", "future", future_sev,
+							"nested 'pair(...)' constructor; use tuple '(a, b, ...)' or a Record", acc)
+					} else { acc }
+				lint_scan_toks(src, supps, file, rest.tail, 0, 0, cons("pair", stk), future_sev, acc1)
+			} else if (k == "id" && is_call && txt == "Pair") {
+				let acc1 :=
+					if (has_future && lint_stk_has_in_scope(stk, "Pair", true)) {
+						let (ln, col) := dl_line_col(src, l_tk_soff(tk))
+						lint_add_diag(supps, file, ln, col, "no-nested-pair-type", "future", future_sev,
+							"nested 'Pair(...)' type; use 'Record { ... }' or 'Record.new'", acc)
+					} else { acc }
+				lint_scan_toks(src, supps, file, rest.tail, 0, 0, cons("Pair", stk), future_sev, acc1)
+			} else if (k == "id" && is_call && txt == "Sigma") {
+				let acc1 :=
+					if (has_future && lint_toks_starts_bool_comma(rest.tail)) {
+						let (ln, col) := dl_line_col(src, l_tk_soff(tk))
+						lint_add_diag(supps, file, ln, col, "no-bool-tag-sigma", "future", future_sev,
+							"'Sigma(Bool, ...)' tagged union; use 'Enum.poly' / 'Enum.idx' or 'Option'", acc)
+					} else { acc }
+				let acc2 :=
+					if (has_future && lint_stk_has_in_scope(stk, "Sigma", false)) {
+						let (ln, col) := dl_line_col(src, l_tk_soff(tk))
+						lint_add_diag(supps, file, ln, col, "no-nested-pair-type", "future", future_sev,
+							"nested 'Sigma(...)' type; use 'Record { ... }' or 'Record.new'", acc1)
+					} else { acc1 }
+				lint_scan_toks(src, supps, file, rest.tail, 0, 0, cons("Sigma", stk), future_sev, acc2)
+			} else {
+				let acc1 :=
+					if (k == "id" && is_call && (txt == "pair_fst" || txt == "pair_snd")) {
+						let (ln, col) := dl_line_col(src, l_tk_soff(tk))
+						let sug := if (txt == "pair_fst") { ".fst" } else { ".snd" }
+						lint_add_diag(supps, file, ln, col, "prefer-pair-proj", "syntax", "error", raw_str_concat(["use '", sug, "' instead of '", txt, "(...)'"]), acc)
+					} else if (k == "id" && is_call && txt == "tree_eq") {
+						let (ln, col) := dl_line_col(src, l_tk_soff(tk))
+						lint_add_diag(supps, file, ln, col, "prefer-eq-op", "syntax", "error", "use '==' instead of 'tree_eq(...)'", acc)
+					} else if (k == "id" && is_call && txt == "fix") {
+						let (ln, col) := dl_line_col(src, l_tk_soff(tk))
+						lint_add_diag(supps, file, ln, col, "prefer-rec", "syntax", "error", "use 'rec' instead of raw 'fix(...)'", acc)
+					} else { acc }
+				// Detect `.snd.snd.snd.snd` (deep pair chain >= 4)
+				let next_chain :=
+					if (k == "id" && txt == "snd") { succ(snd_chain) }
+					else if (k == "sym" && txt == ".") { snd_chain }
+					else { 0 }
+				let acc2 :=
+					if (next_chain == 4 && k == "id" && txt == "snd") {
+						let (ln, col) := dl_line_col(src, l_tk_soff(tk))
+						lint_add_diag(supps, file, ln, col, "no-deep-pair-chain", "clarity", "error", "deep '.snd' pair chain (>= 4); use a Record or destructuring", acc1)
+					} else { acc1 }
+				// Detect any chained pair projection (`x.snd.fst`, `(x).snd.fst`, `x.fst.snd`, etc.)
+				let next_proj :=
+					if (k == "sym" && txt == ".") {
+						if (proj_state == 2) { 3 }
+						else if (proj_state == 4 || proj_state == 5) { 5 }
+						else { 1 }
+					} else if (k == "id" && (txt == "fst" || txt == "snd")) {
+						if (proj_state == 1) { 2 }
+						else if (proj_state == 3) { 4 }
+						else if (proj_state == 5) { 5 }
+						else { 0 }
+					} else { 0 }
+				let prev_dot := proj_state == 1 || proj_state == 3 || proj_state == 5
+				let id_chain := k == "id" && lint_id_has_pair_chain(txt, prev_dot)
+				let acc3 :=
+					if (has_future && ((next_proj == 4 && k == "id" && (txt == "fst" || txt == "snd")) || id_chain)) {
+						let (ln, col) := dl_line_col(src, l_tk_soff(tk))
+						lint_add_diag(supps, file, ln, col, "no-pair-chain", "future", future_sev,
+							"chained '.fst'/'.snd' pair projection; use a named Record field or 'let (a, b, ...) := x'", acc2)
+					} else { acc2 }
+				let next_stk :=
+					if (k == "sym" && txt == "(") { cons("(", stk) }
+					else if (k == "sym" && txt == "{") { cons("{", stk) }
+					else if (k == "sym" && txt == "=>") { cons("=>", stk) }
+					else if (k == "sym" && txt == "->") { cons("->", stk) }
+					else if (k == "sym" && txt == ",") { lint_stk_pop_arrows(stk) }
+					else if (k == "sym" && (txt == ")" || txt == "}")) { lint_stk_pop_close(stk) }
+					else { stk }
+				lint_scan_toks(src, supps, file, rest, next_chain, next_proj, next_stk, future_sev, acc3)
+			}
 		}
 	}
 
@@ -328,20 +433,24 @@ raw let rec lint_check_items := {supps, file, load_cat, is_test, is_opt, items, 
 	}
 
 /// Lint an already-lexed & parsed Disp source file (disjoint from `disp_lex`/`parse_disp_surface_tokens`).
+/// Pass `load_cat` as `"checked"`/`"raw"`/`"root"`/`"bootstrap"`, or `pair("FutureCat", pair(load_cat, future_sev))`.
 raw lint_source_body :: {src : Tree, file : Tree, load_cat : Tree, toks : List(Tree), parsed : Tree} -> List(Tree) :=> {
+	let is_fut := is_fork(load_cat) && load_cat.fst == "FutureCat"
+	let cat := if (is_fut) { load_cat.snd.fst } else { load_cat }
+	let future_sev := if (is_fut) { load_cat.snd.snd } else { "" }
 	let supps := lint_parse_suppressions(src)
 	let lines := lint_split_lines(src)
 	let d1 := lint_check_lines_style(supps, file, lines, 1, [])
-	let d2 := lint_scan_toks(src, supps, file, toks, 0, d1)
+	let d2 := lint_scan_toks(src, supps, file, toks, 0, 0, [], future_sev, d1)
 	let d3 :=
-		if (load_cat == "checked") {
-			lint_doc_findings_to_diags(supps, doc_lint_source_toks(src, file, load_cat, toks), d2)
+		if (cat == "checked") {
+			lint_doc_findings_to_diags(supps, doc_lint_source_toks(src, file, cat, toks), d2)
 		} else { d2 }
 	let d4 :=
 		if (parsed.fst == "Ok") {
 			let is_test := lint_has_suffix(".test.disp", file)
 			let is_opt := lint_has_suffix(".opt.disp", file)
-			lint_check_items(supps, file, load_cat, is_test, is_opt, parsed.snd, d3)
+			lint_check_items(supps, file, cat, is_test, is_opt, parsed.snd, d3)
 		} else { d3 }
 	raw_rev(d4)
 }
@@ -353,6 +462,15 @@ raw lint_source :: {src : Tree, file : Tree, load_cat : Tree} -> List(Tree) :=>
 		let toks := disp_lex(src)
 		let parsed := parse_disp_surface_tokens(toks)
 		lint_source_body(src, file, load_cat, toks, parsed)
+	}
+
+/// Lint a single Disp source file with future-active rules enabled at severity `future_sev` (`"warning"` or `"error"`).
+raw lint_source_future :: {src : Tree, file : Tree, load_cat : Tree, future_sev : Tree} -> List(Tree) :=>
+	if (dl_is_foreign_syntax(src)) { [] }
+	else {
+		let toks := disp_lex(src)
+		let parsed := parse_disp_surface_tokens(toks)
+		lint_source_body(src, file, pair("FutureCat", pair(load_cat, future_sev)), toks, parsed)
 	}
 
 /// Count `(errors, warnings)` across a list of `LintDiag`.

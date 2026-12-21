@@ -1,16 +1,11 @@
 // ============================================================================
 // Model 7b: 2-Box Kan Fibrancy, `Glue` Types & Univalence on De Morgan `Cube`
 // (`lib/presheaf/cubical_kan.disp`)
-// lint-allow-file(no-deep-pair-chain)
 // Every definition is verified directly by `core/kernel.disp` (`t0-root`).
 // ============================================================================
 // Backwards-compatible De Morgan `Cube` specialization of `KanCore`
 // (`lib/presheaf/kan_core.disp`), preserving all `Kan.*` signatures for
 // `lib/presheaf/cubical_s1.disp`, `lib/presheaf/bridge.disp`, and existing tests.
-// For the strictly lawful Cartesian cube instance, see `lib/presheaf/cart_kan.disp`
-// (2-box `CartKan` ops), `lib/presheaf/cart_ua.disp` (endpoint-verified,
-// restriction-natural `TypeLine` / `CartUA`), and `lib/presheaf/cart_s1.disp` +
-// `lib/presheaf/cart_s1_kan.disp` (finite-potential `CartS1` / `CartS1Kan`).
 open use "../surface.disp"
 open use "../base.disp"
 open use "../presheaf.disp"
@@ -21,8 +16,7 @@ let elab_settings := cons(pair("seed_depth", 16), elab_settings)
 
 impl Kan {
 	/// Open 2-box in `X` (delegated to `KanCore.OpenBox`)
-	OpenBox : Cube.PSh -> Type_0 := {X} =>
-		KanCore.OpenBox(Cube.Hom, Cube.i0, Cube.i1, X)
+	OpenBox : Cube.PSh -> Type_0 := {X} => KanCore.OpenBox(Cube.Hom, Cube.i0, Cube.i1, X)
 
 	/// Filled 2-box in `X` (delegated to `KanCore.FilledBox`)
 	FilledBox : {X : Cube.PSh} -> X.fst(1) -> X.fst(1) -> X.fst(1) -> Type_0 :=> {b, l, r} =>
@@ -36,39 +30,43 @@ impl Kan {
 	Type : Type_1 := Sigma(Cube.PSh, {X} => Kan.Ops(X))
 
 	/// Uniform `refl` for any 2-box Kan `Cube` presheaf
-	refl : {X : Cube.PSh} -> Kan.Ops(X) -> {a : X.fst(0)} -> Cube.Path(X, a, a) :=>
-		{ops, a} => KanCore.refl(Cube.Hom, Cube.i0, Cube.i1, Cube.bot, Cube.top, Cube.left, Cube.right, X, ops, a)
+	refl : {X : Cube.PSh} -> Kan.Ops(X) -> {a : X.fst(0)} -> Cube.Path(X, a, a) :=> {ops, a} =>
+		KanCore.refl(Cube.Hom, Cube.i0, Cube.i1, Cube.bot, Cube.top, Cube.left, Cube.right, X, ops, a)
 
 	/// Uniform `sym` (path reversal) for any 2-box Kan `Cube` presheaf
 	sym : {X : Cube.PSh} -> Kan.Ops(X) ->
-		{a : X.fst(0), b : X.fst(0)} -> Cube.Path(X, a, b) -> Cube.Path(X, b, a) :=>
-		{ops, a, b, p} => KanCore.sym(Cube.Hom, Cube.i0, Cube.i1, Cube.bot, Cube.top, Cube.left, Cube.right, X, ops, a, b, p)
+		{a : X.fst(0), b : X.fst(0)} -> Cube.Path(X, a, b) -> Cube.Path(X, b, a) :=> {ops, a, b, p} =>
+		KanCore.sym(Cube.Hom, Cube.i0, Cube.i1, Cube.bot, Cube.top, Cube.left, Cube.right, X, ops, a, b, p)
 
 	/// Uniform homogeneous 2-box Kan composition `hcomp`
-	hcomp : {X : Cube.PSh} -> Kan.Ops(X) -> {box : Kan.OpenBox(X)} ->
-		Cube.Path(X, X.snd(0, 1, Cube.i1, box.snd.fst), X.snd(0, 1, Cube.i1, box.snd.snd.fst)) :=>
-		{ops, box} => KanCore.hcomp(Cube.Hom, Cube.i0, Cube.i1, Cube.bot, Cube.top, Cube.left, Cube.right, X, ops, box)
+	hcomp : {X : Cube.PSh} -> Kan.Ops(X) -> {box : Kan.OpenBox(X)} -> {
+		let r1 := box.snd
+		let r2 := r1.snd
+		Cube.Path(X, X.snd(0, 1, Cube.i1, r1.fst), X.snd(0, 1, Cube.i1, r2.fst))
+	} :=> {ops, box} =>
+		KanCore.hcomp(Cube.Hom, Cube.i0, Cube.i1, Cube.bot, Cube.top, Cube.left, Cube.right, X, ops, box)
 
 	/// Uniform path composition `trans(p, q)` derived from 2-box `hfill`
 	trans : {X : Cube.PSh} -> Kan.Ops(X) ->
 		{a : X.fst(0), b : X.fst(0), c : X.fst(0)} ->
-		Cube.Path(X, a, b) -> Cube.Path(X, b, c) -> Cube.Path(X, a, c) :=>
-		{ops, a, b, c, p, q} =>
-			KanCore.trans(Cube.Hom, Cube.i0, Cube.i1, Cube.bot, Cube.top, Cube.left, Cube.right, X, ops, a, b, c, p, q)
+		Cube.Path(X, a, b) -> Cube.Path(X, b, c) -> Cube.Path(X, a, c) :=> {ops, a, b, c, p, q} =>
+		KanCore.trans(Cube.Hom, Cube.i0, Cube.i1, Cube.bot, Cube.top, Cube.left, Cube.right, X, ops, a, b, c, p, q)
 
 	/// Every 0-truncated root `Type_0` is 2-box Kan
 	discrete_ops : {A : Type_0} -> Kan.Ops(Cube.discrete(A)) :=>
 		KanCore.discrete_ops(Cube.Hom, Cube.i0, Cube.i1, Cube.bot, Cube.top, Cube.left, Cube.right, A)
 
 	/// Bundled discrete 2-box Kan type
-	discrete : Type_0 -> Kan.Type := {A} =>
-		pair(Cube.discrete(A), Kan.discrete_ops(A))
+	discrete : Type_0 -> Kan.Type := {A} => (Cube.discrete(A), Kan.discrete_ops(A))
 
 	// ---- `Glue` Types, Type Lines & Univalence (`ua`, `ua_beta`) ----
 
 	/// Homotopy equivalence `A ~= B` between two `Cube` presheaves (delegated to `KanCore.Equiv`)
-	Equiv : Cube.PSh -> Cube.PSh -> Type_0 := {A, B} =>
-		KanCore.Equiv(Cube.Hom, A, B)
+	Equiv : Cube.PSh -> Cube.PSh -> Type_0 := {A, B} => KanCore.Equiv(Cube.Hom, A, B)
+
+	/// Equivalence fiber `{a : A(m) | to(m, a) == b}`
+	let Fiber : {A : Cube.PSh, B : Cube.PSh} -> ({m : Nat} -> A.fst(m) -> B.fst(m)) ->
+		{m : Nat} -> B.fst(m) -> Type_0 :=> {to, m, b} => Sigma(A.fst(m), {a} => Eq(to(m, a), b))
 
 	/// `Glue` presheaf over the slice `Cube / 1`
 	GluePSh : {A : Cube.PSh, B : Cube.PSh,
@@ -76,52 +74,39 @@ impl Kan {
 		from : {m : Nat} -> B.fst(m) -> A.fst(m)} ->
 		({m : Nat, b : B.fst(m)} -> Eq(to(m, from(m, b)), b)) ->
 		PSh.UnivAt(Nat, Cube.Hom, Cube.comp, 1) :=>
-		{sect} =>
-			pair(
-				{m, f} => Sigma(B.fst(m), {b} => Eq(f(0), Formula.I0) -> Sigma(A.fst(m), {a} => Eq(to(m, a), b))),
-				{k, m, g, _f, v} => {
-					let b2 := B.snd(k, m, g, v.fst)
-					pair(b2, {_e} => pair(from(k, b2), sect(k, b2)))
-				}
-			)
+		{sect} => (
+			{m, f} => Sigma(B.fst(m), {b} => Eq(f(0), Formula.I0) -> Fiber(A, B, to, m, b)),
+			{k, m, g, _f, v} => { let b2 := B.snd(k, m, g, v.fst); (b2, {_e} => (from(k, b2), sect(k, b2))) }
+		)
+
+	/// Endpoint coercion pair for `Kan.TypeLine`
+	Coes : Cube.PSh -> Cube.PSh -> Type_0 := {A, B} =>
+		Pair({m : Nat} -> A.fst(m) -> B.fst(m), {m : Nat} -> B.fst(m) -> A.fst(m))
 
 	/// Line of cubical types `I -> U`: `UnivAt(1)` family paired with endpoint coercions
 	TypeLine : Cube.PSh -> Cube.PSh -> Type_1 := {A, B} =>
-		Pair(
-			PSh.UnivAt(Nat, Cube.Hom, Cube.comp, 1),
-			Pair(
-				{m : Nat} -> A.fst(m) -> B.fst(m),
-				{m : Nat} -> B.fst(m) -> A.fst(m)
-			)
-		)
+		Pair(PSh.UnivAt(Nat, Cube.Hom, Cube.comp, 1), Kan.Coes(A, B))
 
 	/// Constant type line `refl_line(A)`
 	refl_line : {A : Cube.PSh} -> Kan.TypeLine(A, A) :=>
-		pair(PSh.univ_lift(Nat, Cube.Hom, Cube.comp, 1, A),
-			pair({_m, a} => a, {_m, a} => a))
+		(PSh.univ_lift(Nat, Cube.Hom, Cube.comp, 1, A), {_m, a} => a, {_m, a} => a)
 
 	/// Univalence `ua`: turns an equivalence `e : A ~= B` into a `Glue`-backed `TypeLine(A, B)`
 	ua : {A : Cube.PSh, B : Cube.PSh} -> Kan.Equiv(A, B) -> Kan.TypeLine(A, B) :=> {e} => {
-		let (to, rest) := e
-		let (from, laws) := rest
-		let (sect, _retr) := laws
-		pair(Kan.GluePSh(A, B, to.fst, from.fst, sect),
-			pair({m, a} => (to.fst)(m, a), {m, b} => (from.fst)(m, b)))
+		let to := e.fst
+		let r1 := e.snd
+		let from := r1.fst
+		let laws := r1.snd
+		(Kan.GluePSh(A, B, to.fst, from.fst, laws.fst), {m, a} => (to.fst)(m, a), {m, b} => (from.fst)(m, b))
 	}
 
 	/// Coerce a 0-cube forward along `TypeLine(A, B)`
 	transport : {A : Cube.PSh, B : Cube.PSh} -> Kan.TypeLine(A, B) -> A.fst(0) -> B.fst(0) :=>
-		{L, a} => {
-			let (_u, coes) := L
-			(coes.fst)(0, a)
-		}
+		{L, a} => { let coes := L.snd; (coes.fst)(0, a) }
 
 	/// Coerce a 0-cube backward along `TypeLine(A, B)`
 	transport_inv : {A : Cube.PSh, B : Cube.PSh} -> Kan.TypeLine(A, B) -> B.fst(0) -> A.fst(0) :=>
-		{L, b} => {
-			let (_u, coes) := L
-			(coes.snd)(0, b)
-		}
+		{L, b} => { let coes := L.snd; (coes.snd)(0, b) }
 
 	/// Transport an endofunction `f : A -> A` across `TypeLine(A, B)`
 	transport_fn : {A : Cube.PSh, B : Cube.PSh} -> Kan.TypeLine(A, B) ->
@@ -130,55 +115,36 @@ impl Kan {
 
 	/// Definitional computation rule `ua_beta` for `Kan.ua`
 	ua_beta : {A : Cube.PSh, B : Cube.PSh, e : Kan.Equiv(A, B), a : A.fst(0)} ->
-		Eq(Kan.transport(A, B, Kan.ua(A, B, e), a), ((e.fst).fst)(0, a)) :=>
-		qed
+		Eq(Kan.transport(A, B, Kan.ua(A, B, e), a), (e.fst).fst(0, a)) :=> qed
 
 	// ---- Concrete Univalence Examples ----
 
-	/// Discrete `Bool` cubical presheaf
 	bool_psh : Cube.PSh := Cube.discrete(Bool)
 
-	/// Boolean negation `not : Bool ~= Bool` as a verified cubical equivalence
-	not_equiv : Kan.Equiv(Kan.bool_psh, Kan.bool_psh) :=
-		pair(
-			pair({_m, b} => not(b), {_x, _y, _f, _v} => qed),
-			pair(
-				pair({_m, b} => not(b), {_x, _y, _f, _v} => qed),
-				pair(
-					{_m, b} => if (b) { qed } else { qed },
-					{_m, a} => if (a) { qed } else { qed }
-				)
-			)
-		)
+	not_equiv : Kan.Equiv(Kan.bool_psh, Kan.bool_psh) := (
+		({_m, b} => not(b), {_x, _y, _f, _v} => qed),
+		({_m, b} => not(b), {_x, _y, _f, _v} => qed),
+		{_m, b} => if (b) { qed } else { qed },
+		{_m, a} => if (a) { qed } else { qed }
+	)
 
-	/// Non-trivial type-level loop `ua(not) : TypeLine(Bool, Bool)`
 	ua_not : Kan.TypeLine(Kan.bool_psh, Kan.bool_psh) := Kan.ua(Kan.bool_psh, Kan.bool_psh, Kan.not_equiv)
-
-	/// Reflexive type line on `Bool`
 	refl_bool : Kan.TypeLine(Kan.bool_psh, Kan.bool_psh) := Kan.refl_line(Kan.bool_psh)
 
 	/// Boolean transport distinguishes `ua_not` from `refl_bool` (transport along `ua_not` flips `true` to `false`)
 	ua_not_ne_refl : Eq(
 		Kan.transport(Kan.bool_psh, Kan.bool_psh, Kan.ua_not, true),
 		Kan.transport(Kan.bool_psh, Kan.bool_psh, Kan.refl_bool, true)
-	) -> Empty :=
-		{_e} => qed
+	) -> Empty := {_e} => qed
 
-	/// Pair swap `Pair(A, B) ~= Pair(B, A)` as a verified cubical equivalence
 	swap_equiv : {A : Type_0, B : Type_0} ->
-		Kan.Equiv(Cube.discrete(Pair(A, B)), Cube.discrete(Pair(B, A))) :=>
-		pair(
-			pair({_m, p} => pair(p.snd, p.fst), {_x, _y, _f, _v} => qed),
-			pair(
-				pair({_m, p} => pair(p.snd, p.fst), {_x, _y, _f, _v} => qed),
-				pair(
-					{_m, p} => { let (_b, _a) := p; qed },
-					{_m, p} => { let (_a, _b) := p; qed }
-				)
-			)
-		)
+		Kan.Equiv(Cube.discrete(Pair(A, B)), Cube.discrete(Pair(B, A))) :=> (
+		({_m, p} => (p.snd, p.fst), {_x, _y, _f, _v} => qed),
+		({_m, p} => (p.snd, p.fst), {_x, _y, _f, _v} => qed),
+		{_m, p} => { let (_b, _a) := p; qed },
+		{_m, p} => { let (_a, _b) := p; qed }
+	)
 
-	/// Univalent path `Pair(A, B) == Pair(B, A)`
 	ua_swap : {A : Type_0, B : Type_0} ->
 		Kan.TypeLine(Cube.discrete(Pair(A, B)), Cube.discrete(Pair(B, A))) :=>
 		Kan.ua(Cube.discrete(Pair(A, B)), Cube.discrete(Pair(B, A)), Kan.swap_equiv(A, B))

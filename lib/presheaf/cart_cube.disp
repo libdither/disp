@@ -1,6 +1,5 @@
 // ============================================================================
 // Canonical Cartesian Cube Category (`lib/presheaf/cart_cube.disp`)
-// lint-allow-file(no-deep-pair-chain)
 // Verified directly by `core/kernel.disp` (zero axioms).
 // ============================================================================
 // Intrinsic proof-free `Fin`/`Vec` Cartesian cube base (category laws & sieve
@@ -8,10 +7,7 @@
 //   - Canonical finite substitutions `CartCube.Hom(m, n) := Vec(n, AtomAt(m))`
 //     with exact `(m + 2)^n` inhabitants and zero proof fields
 //   - Bounded cofibration evaluation `CartCube.eval_cof` (out-of-range coords -> `false`)
-//   - Standard `Sigma` paths `CartCube.Path` (matching `Cube.Path` / `KanCore.Path`),
-//     pointwise `CartCube.PathFun` + `CartCube.funext`, and `CartCube.Sub` / `SubCof`
-//   - Finite length-`n` Boolean corner vectors `CartCube.Corner(n) := Vec(n, Bool)`
-//     & first-order substitution evaluation `CartCube.eval_hom_c`.
+//   - `CartCube.Path`, `PathFun`, `funext`, `Sub`/`SubCof`, `Corner` & `eval_hom_c`.
 open use "../surface.disp"
 open use "../base.disp"
 open use "../presheaf.disp"
@@ -26,47 +22,30 @@ export Enum.idx("Cof", Enum.fix({Self} => <
 >))
 
 impl CartCube {
-	/// Boolean disjunction helper
-	or_b : Bool -> Bool -> Bool := {a, b} => if (a) { true } else { b }
-
-	/// Proof irrelevance for `Eq`: every `p : Eq(a, b)` equals `t`
-	eq_t : {a : Any, b : Any, p : Eq(a, b)} -> Eq(p, t) :=> qed
-
-	/// Unit eta helper (`u == unit` for all `u : Unit`)
+	or_b     : Bool -> Bool -> Bool := {a, b} => if (a) { true } else { b }
+	eq_t     : {a : Any, b : Any, p : Eq(a, b)} -> Eq(p, t) :=> qed
 	unit_eta : {u : Unit} -> Eq(u, unit) :=> if (is_leaf(u)) { qed } else { qed }
-
-	/// Pair eta helper (`pair(p.fst, p.snd) == p`)
 	pair_eta : {A : Type_0, B : Type_0, p : Pair(A, B)} -> Eq(pair(p.fst, p.snd), p) :=
 		{_A, _B, p} => { let (_a, _b) := p; qed }
 
 	// ---- Intrinsic finite indices `Fin(m)` and length-indexed vectors `Vec(n, A)` ----
 
-	/// Canonical finite type with exact `m` inhabitants (`Fin(0) = Empty`, `Fin(m+1) = 1 + Fin(m)`)
+	/// Canonical finite type with exact `m` inhabitants (`Enum.poly` adds +24s/import and breaks `map_vec_comp`)
 	rec Fin : Nat -> Type_0 := {m} =>
 		if (is_zero(m)) { Empty }
+		// lint-allow(no-bool-tag-sigma)
 		else { Sigma(Bool, {is_z} => if (is_z) { Unit } else { CartCube.Fin(nat_pred(m)) }) }
 
-	/// Zero index `0 : Fin(succ(m))`
-	fin_z : {m : Nat} -> CartCube.Fin(succ(m)) :=> pair(true, unit)
-
-	/// Successor index `succ(i) : Fin(succ(m))`
-	fin_s : {m : Nat} -> CartCube.Fin(m) -> CartCube.Fin(succ(m)) :=> {i} => pair(false, i)
-
-	/// Eta equality for `Fin(p)` when `p > 0`
-	fin_eta : {p : Nat} -> Eq(is_zero(p), false) -> {i : CartCube.Fin(p)} -> Eq(pair(i.fst, i.snd), i) :=>
-		{h, i} => if (is_zero(p)) { seq(h, qed) } else { let (_b, _r) := i; qed }
+	fin_z : {m : Nat} -> CartCube.Fin(succ(m)) :=> (true, unit)
+	fin_s : {m : Nat} -> CartCube.Fin(m) -> CartCube.Fin(succ(m)) :=> {i} => (false, i)
 
 	/// Dependent eliminator for `Fin(p)` when `is_zero(p) == false`
 	fin_elim : {p : Nat} -> Eq(is_zero(p), false) -> {P : CartCube.Fin(p) -> Type_0} ->
-		({u : Unit} -> P(pair(true, u))) ->
-		({r : CartCube.Fin(nat_pred(p))} -> P(pair(false, r))) ->
-		{i : CartCube.Fin(p)} -> P(i) :=>
-		{hp, P, hz_case, hs_case, i} =>
-			if (is_zero(p)) { seq(hp, qed) }
-			else {
-				let (is_z, r) := i
-				if (is_z) { hz_case(r) } else { hs_case(r) }
-			}
+		({u : Unit} -> P((true, u))) ->
+		({r : CartCube.Fin(nat_pred(p))} -> P((false, r))) ->
+		{i : CartCube.Fin(p)} -> P(i) :=> {hp, P, hz, hs, i} =>
+		if (is_zero(p)) { seq(hp, qed) }
+		else { let (is_z, r) := i; if (is_z) { hz(r) } else { hs(r) } }
 
 	/// Length-`n` right-nested vector `Vec(n, A)` (`Vec(0, A) = Unit`)
 	rec Vec : Nat -> Type_0 -> Type_0 := {n, A} =>
@@ -75,7 +54,7 @@ impl CartCube {
 	/// Polymorphic map over length-indexed vectors `Vec(n, A) -> Vec(n, B)`
 	rec map_vec : {n : Nat} -> ({A : Type_0, B : Type_0} -> (A -> B) -> CartCube.Vec(n, A) -> CartCube.Vec(n, B)) := {n} =>
 		if (is_zero(n)) { {_A, _B, _h, _xs} => unit }
-		else { {A, B, h, xs} => pair(h(xs.fst), CartCube.map_vec(nat_pred(n), A, B, h, xs.snd)) }
+		else { {A, B, h, xs} => (h(xs.fst), CartCube.map_vec(nat_pred(n), A, B, h, xs.snd)) }
 
 	/// Total bounds-safe vector indexing `lookup_vec(n, A, xs, i) : A`
 	rec lookup_vec : {n : Nat} -> ({A : Type_0} -> CartCube.Vec(n, A) -> CartCube.Fin(n) -> A) := {n} =>
@@ -86,29 +65,21 @@ impl CartCube {
 
 	/// Coordinate atom in context `m`: `I0 = (false, false)`, `I1 = (false, true)`, `Var(v) = (true, v)`
 	AtomAt : Nat -> Type_0 := {m} =>
+		// lint-allow(no-bool-tag-sigma)
 		Sigma(Bool, {is_var} => if (is_var) { CartCube.Fin(m) } else { Bool })
 
-	/// Constant `0` atom in context `m`
-	a_i0 : {m : Nat} -> CartCube.AtomAt(m) :=> pair(false, false)
-
-	/// Constant `1` atom in context `m`
-	a_i1 : {m : Nat} -> CartCube.AtomAt(m) :=> pair(false, true)
-
-	/// Variable atom `v : Fin(m)` in context `m`
-	a_var : {m : Nat} -> CartCube.Fin(m) -> CartCube.AtomAt(m) :=> {v} => pair(true, v)
-
-	/// Eta equality for `AtomAt(m)`
-	atom_eta : {m : Nat, a : CartCube.AtomAt(m)} -> Eq(pair(a.fst, a.snd), a) :=> { let (_b, _v) := a; qed }
+	a_i0  : {m : Nat} -> CartCube.AtomAt(m) :=> (false, false)
+	a_i1  : {m : Nat} -> CartCube.AtomAt(m) :=> (false, true)
+	a_var : {m : Nat} -> CartCube.Fin(m) -> CartCube.AtomAt(m) :=> {v} => (true, v)
 
 	/// Dependent eliminator for `AtomAt(m)`
 	atom_elim : {m : Nat, P : CartCube.AtomAt(m) -> Type_0} ->
-		({v : CartCube.Fin(m)} -> P(pair(true, v))) ->
-		({b : Bool} -> P(pair(false, b))) ->
-		{a : CartCube.AtomAt(m)} -> P(a) :=>
-		{hv, hb, a} => {
-			let (is_v, payload) := a
-			if (is_v) { hv(payload) } else { hb(payload) }
-		}
+		({v : CartCube.Fin(m)} -> P((true, v))) ->
+		({b : Bool} -> P((false, b))) ->
+		{a : CartCube.AtomAt(m)} -> P(a) :=> {hv, hb, a} => {
+		let (is_v, payload) := a
+		if (is_v) { hv(payload) } else { hb(payload) }
+	}
 
 	/// Canonical Cartesian cube morphism `m -> n` (`(m + 2)^n` canonical inhabitants, zero proof fields)
 	Hom : Nat -> Nat -> Type_0 := {m, n} => CartCube.Vec(n, CartCube.AtomAt(m))
@@ -116,77 +87,60 @@ impl CartCube {
 	/// Shift variable indices up by 1 (`AtomAt(m) -> AtomAt(succ(m))`)
 	weaken_atom : {m : Nat} -> CartCube.AtomAt(m) -> CartCube.AtomAt(succ(m)) :=> {a} => {
 		let (is_v, pl) := a
-		if (is_v) { pair(true, pair(false, pl)) } else { pair(false, pl) }
+		if (is_v) { (true, (false, pl)) } else { (false, pl) }
 	}
 
-	/// Shift every atom in a `p`-vector up by 1 via `map_vec`
 	weaken_hom : {p : Nat, m : Nat} -> CartCube.Vec(p, CartCube.AtomAt(m)) -> CartCube.Vec(p, CartCube.AtomAt(succ(m))) :=>
 		{u} => CartCube.map_vec(p, CartCube.AtomAt(m), CartCube.AtomAt(succ(m)), CartCube.weaken_atom(m), u)
 
 	/// Identity cube morphism `id(m) : Hom(m, m)` (`[Var(0), ..., Var(m - 1)]`)
 	rec id : {m : Nat} -> CartCube.Hom(m, m) :=>
 		if (is_zero(m)) { unit }
-		else { pair(pair(true, pair(true, unit)), CartCube.weaken_hom(nat_pred(m), nat_pred(m), CartCube.id(nat_pred(m)))) }
+		else { ((true, (true, unit)), CartCube.weaken_hom(nat_pred(m), nat_pred(m), CartCube.id(nat_pred(m)))) }
 
 	/// Substitute a single atom `a : AtomAt(n)` along `f : Hom(m, n)`
 	subst_atom : {m : Nat, n : Nat} -> CartCube.AtomAt(n) -> CartCube.Hom(m, n) -> CartCube.AtomAt(m) :=> {a, f} => {
 		let (is_v, pl) := a
-		if (is_v) { CartCube.lookup_vec(n, CartCube.AtomAt(m), f, pl) } else { pair(false, pl) }
+		if (is_v) { CartCube.lookup_vec(n, CartCube.AtomAt(m), f, pl) } else { (false, pl) }
 	}
 
-	/// Vector composition `comp_vec(p, m, n, g, f) : Vec(p, AtomAt(m))` via `map_vec`
 	comp_vec : {p : Nat, m : Nat, n : Nat} ->
 		CartCube.Vec(p, CartCube.AtomAt(n)) -> CartCube.Hom(m, n) -> CartCube.Vec(p, CartCube.AtomAt(m)) :=>
 		{g, f} => CartCube.map_vec(p, CartCube.AtomAt(n), CartCube.AtomAt(m), {a} => CartCube.subst_atom(m, n, a, f), g)
 
-	/// Cube morphism composition `comp(m, n, p, g, f) : Hom(m, p)`
 	comp : {m : Nat, n : Nat, p : Nat} -> CartCube.Hom(n, p) -> CartCube.Hom(m, n) -> CartCube.Hom(m, p) :=>
 		{g, f} => CartCube.comp_vec(p, m, n, g, f)
 
 	/// Bundled small category `CartCube.cat : Cat`
-	cat : Cat := pair(Nat, pair(CartCube.Hom, pair(CartCube.id, CartCube.comp)))
+	cat : Cat := (Nat, CartCube.Hom, CartCube.id, CartCube.comp)
 
 	// ---- Standard face, constant, diagonal & degeneracy morphisms ----
 
-	/// Constant `I0` map `m -> 1`
-	i0_m  : {m : Nat} -> CartCube.Hom(m, 1) :=> pair(CartCube.a_i0(m), unit)
-	/// Constant `I1` map `m -> 1`
-	i1_m  : {m : Nat} -> CartCube.Hom(m, 1) :=> pair(CartCube.a_i1(m), unit)
+	i0_m  : {m : Nat} -> CartCube.Hom(m, 1) :=> (CartCube.a_i0(m), unit)
+	i1_m  : {m : Nat} -> CartCube.Hom(m, 1) :=> (CartCube.a_i1(m), unit)
 	i0    : CartCube.Hom(0, 1) := CartCube.i0_m(0)
 	i1    : CartCube.Hom(0, 1) := CartCube.i1_m(0)
-	bot   : CartCube.Hom(1, 2) := pair(CartCube.a_var(1, CartCube.fin_z(0)), pair(CartCube.a_i0(1), unit))
-	top   : CartCube.Hom(1, 2) := pair(CartCube.a_var(1, CartCube.fin_z(0)), pair(CartCube.a_i1(1), unit))
-	left  : CartCube.Hom(1, 2) := pair(CartCube.a_i0(1), pair(CartCube.a_var(1, CartCube.fin_z(0)), unit))
-	right : CartCube.Hom(1, 2) := pair(CartCube.a_i1(1), pair(CartCube.a_var(1, CartCube.fin_z(0)), unit))
-	diag  : CartCube.Hom(1, 2) := pair(CartCube.a_var(1, CartCube.fin_z(0)), pair(CartCube.a_var(1, CartCube.fin_z(0)), unit))
-	diag3 : CartCube.Hom(1, 3) :=
-		pair(CartCube.a_var(1, CartCube.fin_z(0)),
-			pair(CartCube.a_var(1, CartCube.fin_z(0)),
-				pair(CartCube.a_var(1, CartCube.fin_z(0)), unit)))
+	bot   : CartCube.Hom(1, 2) := (CartCube.a_var(1, CartCube.fin_z(0)), CartCube.a_i0(1), unit)
+	top   : CartCube.Hom(1, 2) := (CartCube.a_var(1, CartCube.fin_z(0)), CartCube.a_i1(1), unit)
+	left  : CartCube.Hom(1, 2) := (CartCube.a_i0(1), CartCube.a_var(1, CartCube.fin_z(0)), unit)
+	right : CartCube.Hom(1, 2) := (CartCube.a_i1(1), CartCube.a_var(1, CartCube.fin_z(0)), unit)
+	diag  : CartCube.Hom(1, 2) := (CartCube.a_var(1, CartCube.fin_z(0)), CartCube.a_var(1, CartCube.fin_z(0)), unit)
+	diag3 : CartCube.Hom(1, 3) := (
+		CartCube.a_var(1, CartCube.fin_z(0)),
+		CartCube.a_var(1, CartCube.fin_z(0)),
+		CartCube.a_var(1, CartCube.fin_z(0)), unit)
 	degen : {m : Nat} -> CartCube.Hom(m, 0) :=> unit
 
-	/// Constant-face composition equations (hold definitionally!)
 	comp_i0_m : {k : Nat, m : Nat, g : CartCube.Hom(k, m)} ->
 		Eq(CartCube.comp(k, m, 1, CartCube.i0_m(m), g), CartCube.i0_m(k)) :=> qed
-
 	comp_i1_m : {k : Nat, m : Nat, g : CartCube.Hom(k, m)} ->
 		Eq(CartCube.comp(k, m, 1, CartCube.i1_m(m), g), CartCube.i1_m(k)) :=> qed
 
 	// ---- Bounded cofibration evaluation (out-of-range coordinates return `false`) ----
 
-	/// Test whether `a : AtomAt(m)` is constant `I0`
-	atom_is_i0 : {m : Nat} -> CartCube.AtomAt(m) -> Bool :=> {a} => {
-		let (is_v, pl) := a
-		if (is_v) { false } else { not(pl) }
-	}
+	atom_is_i0 : {m : Nat} -> CartCube.AtomAt(m) -> Bool :=> {a} => { let (is_v, pl) := a; if (is_v) { false } else { not(pl) } }
+	atom_is_i1 : {m : Nat} -> CartCube.AtomAt(m) -> Bool :=> {a} => { let (is_v, pl) := a; if (is_v) { false } else { pl } }
 
-	/// Test whether `a : AtomAt(m)` is constant `I1`
-	atom_is_i1 : {m : Nat} -> CartCube.AtomAt(m) -> Bool :=> {a} => {
-		let (is_v, pl) := a
-		if (is_v) { false } else { pl }
-	}
-
-	/// Check predicate `pred : A -> Bool` at index `k : Nat` of `xs : Vec(n, A)` (`false` when `k >= n`)
 	rec vec_pred_at : {n : Nat} -> ({A : Type_0} -> (A -> Bool) -> CartCube.Vec(n, A) -> Nat -> Bool) := {n} =>
 		if (is_zero(n)) { {_A, _pred, _xs, _k} => false }
 		else { {A, pred, xs, k} =>
@@ -194,11 +148,9 @@ impl CartCube {
 			else { CartCube.vec_pred_at(nat_pred(n), A, pred, xs.snd, nat_pred(k)) }
 		}
 
-	/// Evaluate `CEq0(k)` on `f : Vec(n, AtomAt(m))` (`false` when `k >= n`)
 	eval_eq0 : {n : Nat, m : Nat} -> CartCube.Vec(n, CartCube.AtomAt(m)) -> Nat -> Bool :=>
 		{f, k} => CartCube.vec_pred_at(n, CartCube.AtomAt(m), CartCube.atom_is_i0(m), f, k)
 
-	/// Evaluate `CEq1(k)` on `f : Vec(n, AtomAt(m))` (`false` when `k >= n`)
 	eval_eq1 : {n : Nat, m : Nat} -> CartCube.Vec(n, CartCube.AtomAt(m)) -> Nat -> Bool :=>
 		{f, k} => CartCube.vec_pred_at(n, CartCube.AtomAt(m), CartCube.atom_is_i1(m), f, k)
 
@@ -214,71 +166,50 @@ impl CartCube {
 
 	// ---- Cartesian cubical presheaves, `Path`, `PathFun`, `funext`, and `Sub` ----
 
-	/// Cartesian cubical presheaves `PSh(CartCube)`
-	PSh : Type_1 := PSh(Nat, CartCube.Hom)
-
-	/// Representable Cartesian interval `I = y(1)`
-	I : CartCube.PSh := PSh.yoneda(Nat, CartCube.Hom, CartCube.comp, 1)
-
-	/// Constant discrete presheaf on any `Type_0`
+	PSh      : Type_1 := PSh(Nat, CartCube.Hom)
+	I        : CartCube.PSh := PSh.yoneda(Nat, CartCube.Hom, CartCube.comp, 1)
 	discrete : Type_0 -> CartCube.PSh := {A} => PSh.const(Nat, CartCube.Hom, A)
+	Fun      : Type_0 -> CartCube.PSh -> CartCube.PSh := {A, B} =>
+		({m} => A -> B.fst(m), {x, y, f, g, a} => B.snd(x, y, f, g(a)))
 
-	/// Pointwise function presheaf `A -> B` in `PSh(CartCube)`
-	Fun : Type_0 -> CartCube.PSh -> CartCube.PSh := {A, B} =>
-		pair({m} => A -> B.fst(m), {x, y, f, g, a} => B.snd(x, y, f, g(a)))
-
-	/// 1-Path in a Cartesian cubical presheaf `X` (matching `Cube.Path` / `KanCore.Path`)
 	Path : {X : CartCube.PSh} -> X.fst(0) -> X.fst(0) -> Type_0 :=> {a0, a1} =>
-		Sigma(X.fst(1), {p} =>
-			Pair(Eq(X.snd(0, 1, CartCube.i0, p), a0), Eq(X.snd(0, 1, CartCube.i1, p), a1)))
+		Sigma(X.fst(1), {p} => Pair(Eq(X.snd(0, 1, CartCube.i0, p), a0), Eq(X.snd(0, 1, CartCube.i1, p), a1)))
 
-	/// Pointwise function path in `CartCube.Fun(A, B)` (matching `Cube.PathFun`)
 	PathFun : {A : Type_0, B : CartCube.PSh} -> (A -> B.fst(0)) -> (A -> B.fst(0)) -> Type_0 :=> {f, g} =>
 		Sigma(A -> B.fst(1), {p} =>
 			Pair({a : A} -> Eq(B.snd(0, 1, CartCube.i0, p(a)), f(a)),
 				{a : A} -> Eq(B.snd(0, 1, CartCube.i1, p(a)), g(a))))
 
-	/// Pointwise path-function constructor (`PathFun`) in `PSh(CartCube)`; endpoints agree pointwise with `f` and `g`
 	funext : {A : Type_0, B : CartCube.PSh, f : A -> B.fst(0), g : A -> B.fst(0)} ->
 		({a : A} -> CartCube.Path(B, f(a), g(a))) -> CartCube.PathFun(A, B, f, g) :=>
-		{pw} => pair({a} => (pw(a)).fst, pair({a} => (pw(a)).snd.fst, {a} => (pw(a)).snd.snd))
+		{pw} => (
+			{a} => (pw(a)).fst,
+			{a} => { let pe := (pw(a)).snd; pe.fst },
+			{a} => { let pe := (pw(a)).snd; pe.snd }
+		)
 
-	/// Cubical extension type `Sub(phi, A, u)`: elements `x : A` equal to `u` whenever `phi == true`
 	Sub : Bool -> {A : Type_0} -> A -> Type_0 := {phi, A, u} =>
-		Sigma(A, {x} => if (phi) { Eq(x, u) } else { Unit })
+		Sigma(A, {val} => if (phi) { Eq(val, u) } else { Unit })
 
-	/// Introduce `u` into `Sub(phi, A, u)`
-	sub_in : {phi : Bool, A : Type_0, u : A} -> CartCube.Sub(phi, A, u) :=>
-		pair(u, if (phi) { qed } else { unit })
-
-	/// Project underlying value from `Sub(phi, A, u)`
+	sub_in  : {phi : Bool, A : Type_0, u : A} -> CartCube.Sub(phi, A, u) :=> (u, if (phi) { qed } else { unit })
 	sub_out : {phi : Bool, A : Type_0, u : A} -> CartCube.Sub(phi, A, u) -> A :=> {s} => s.fst
-
-	/// Extract boundary equality `x == u` when `phi == true`
-	sub_eq : {phi : Bool, A : Type_0, u : A, s : CartCube.Sub(phi, A, u)} ->
-		Eq(phi, true) -> Eq(s.fst, u) :=>
+	sub_eq  : {phi : Bool, A : Type_0, u : A, s : CartCube.Sub(phi, A, u)} -> Eq(phi, true) -> Eq(s.fst, u) :=>
 		if (phi) { {_e} => s.snd } else { {e} => seq(e, qed) }
-
-	/// Cofibration-indexed extension type at a cube morphism `f : CartCube.Hom(m, n)`
-	SubCof : {m : Nat, n : Nat} -> Cof -> CartCube.Hom(m, n) -> {A : Type_0} -> A -> Type_0 :=>
+	SubCof  : {m : Nat, n : Nat} -> Cof -> CartCube.Hom(m, n) -> {A : Type_0} -> A -> Type_0 :=>
 		{c, f, A, u} => CartCube.Sub(CartCube.eval_cof(c, m, n, f), A, u)
 
 	// ---- Finite Boolean corner vectors `Corner(n)` & substitution evaluation ----
 
-	/// Length-`n` Boolean corner vector of `[0, 1]^n` (avoids `Nat -> Bool` function extensionality)
 	Corner : Nat -> Type_0 := {n} => CartCube.Vec(n, Bool)
 
-	/// Origin corner `0^n` of `[0, 1]^n`
 	rec zero_corner : {n : Nat} -> CartCube.Corner(n) :=>
-		if (is_zero(n)) { unit } else { pair(false, CartCube.zero_corner(nat_pred(n))) }
+		if (is_zero(n)) { unit } else { (false, CartCube.zero_corner(nat_pred(n))) }
 
-	/// Evaluate a single atom `a : AtomAt(m)` at a finite corner `c : Corner(m)`
 	eval_atom_c : {m : Nat} -> CartCube.AtomAt(m) -> CartCube.Corner(m) -> Bool :=> {a, c} => {
 		let (is_v, pl) := a
 		if (is_v) { CartCube.lookup_vec(m, Bool, c, pl) } else { pl }
 	}
 
-	/// Evaluation of `f : Hom(m, n)` at `c : Corner(m)` producing `Corner(n)` via `map_vec`
 	eval_hom_c : {n : Nat, m : Nat} -> CartCube.Hom(m, n) -> CartCube.Corner(m) -> CartCube.Corner(n) :=>
 		{f, c} => CartCube.map_vec(n, CartCube.AtomAt(m), Bool, {a} => CartCube.eval_atom_c(m, a, c), f)
 }
