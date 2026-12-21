@@ -31,3 +31,18 @@ raw let s_opt_bad := raw_str_concat(["foo := {x} => x", nl])
 test lint_count_sevs(lint_source(s_opt_bad, "lib/foo.opt.disp", "raw")).fst = 1
 raw let s_opt_ok := raw_str_concat(["foo := { new := {x} => x; proof := qed }", nl])
 test lint_count_sevs(lint_source(s_opt_ok, "lib/foo.opt.disp", "raw")).fst = 0
+
+// 6. Future-active pair/Record lints: silent by default, active under `lint_source_future`, suppressible via `future-all`
+raw let s_fut := raw_str_concat([
+	"a : Pair(Nat, Pair(Nat, Nat)) := pair(1, pair(2, 3))", nl,
+	"b : Type_0 := Sigma(Bool, {x} => if (x) { Nat } else { Bool })", nl,
+	"c : Nat := a.snd.fst", nl
+])
+test lint_source(s_fut, "lib/fut.disp", "checked") = []
+test lint_count_sevs(lint_source_future(s_fut, "lib/fut.disp", "checked", "warning")).snd = 4
+test lint_count_sevs(lint_source_future(s_fut, "lib/fut.disp", "checked", "error")).fst = 4
+raw let s_fut_supp := raw_str_concat(["// lint-allow-file(future-all)", nl, s_fut])
+test lint_source_future(s_fut_supp, "lib/fut.disp", "checked", "error") = []
+// Lambda returning a 2-pair inside a 2-pair is NOT flagged as nested pair spine
+raw let s_lam_pair := raw_str_concat(["ok : Pair(Nat -> Pair(Nat, Nat), Nat) := pair({x} => pair(x, x), 1)", nl])
+test lint_source_future(s_lam_pair, "lib/ok_lam.disp", "checked", "error") = []

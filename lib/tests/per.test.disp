@@ -13,42 +13,32 @@ test PER.quot_elim(PER.Parity, PER.disc(Bool), parity_z2, 4) = true
 test PER.quot_elim(PER.Parity, PER.disc(Bool), parity_z2, 5) = false
 test PER.quot_elim(PER.Parity, PER.Parity, PER.parity_succ_morph, 2) = 3
 
-let intz_neg_val : Pair(Nat, Nat) := PER.quot_elim(PER.IntZ, PER.IntZ, PER.intz_neg_morph, pair(5, 2))
-test intz_neg_val = pair(2, 5)
-let intz_add_val : Pair(Nat, Nat) :=
-	PER.quot_elim(PER.pair_per(PER.IntZ, PER.IntZ), PER.IntZ, PER.intz_add_morph, pair(pair(3, 1), pair(2, 5)))
-test intz_add_val = pair(5, 6)
+test PER.quot_elim(PER.IntZ, PER.IntZ, PER.intz_neg_morph, (5, 2)) = (2, 5)
+test PER.quot_elim(PER.pair_per(PER.IntZ, PER.IntZ), PER.IntZ, PER.intz_add_morph, ((3, 1), (2, 5))) = (5, 6)
 
 let even_ok : PER.InDom(PER.EvenNat, 2) := PER.even_nat_in_2
-test even_ok.fst = qed
-test even_ok.snd.fst = qed
+test ({ let (ev_eq, _, _) := even_ok; ev_eq }) = qed
+test ({ let (_, ev_x, _) := even_ok; ev_x }) = qed
 
 // Higher-order PER equivalence over `Bool` negation (zero Tarski universe enum!)
-let e_bool : PER.Equiv(PER.disc(Bool), PER.disc(Bool)) := PER.of_equiv(Bool, Bool, bool_not_equiv)
-let e_ho : PER.Equiv(
-	PER.fn(PER.fn(PER.disc(Bool), PER.disc(Bool)), PER.disc(Bool)),
-	PER.fn(PER.fn(PER.disc(Bool), PER.disc(Bool)), PER.disc(Bool))
-) := PER.ho_equiv(PER.disc(Bool), PER.disc(Bool), PER.disc_is_per(Bool), PER.disc_is_per(Bool), e_bool)
+let b_per : RelType := PER.disc(Bool)
+let ho_per : RelType := PER.fn(PER.fn(b_per, b_per), b_per)
+let e_bool : PER.Equiv(b_per, b_per) := PER.of_equiv(Bool, Bool, bool_not_equiv)
+let e_ho : PER.Equiv(ho_per, ho_per) := PER.ho_equiv(b_per, b_per, PER.disc_is_per(Bool), PER.disc_is_per(Bool), e_bool)
 
-let eval_true : (Bool -> Bool) -> Bool := {f} => f(true)
-let eval_tr : (Bool -> Bool) -> Bool := PER.eq_to(
-	PER.fn(PER.fn(PER.disc(Bool), PER.disc(Bool)), PER.disc(Bool)),
-	PER.fn(PER.fn(PER.disc(Bool), PER.disc(Bool)), PER.disc(Bool)),
-	e_ho, eval_true)
+let eval_tr : (Bool -> Bool) -> Bool := PER.eq_to(ho_per, ho_per, e_ho, {f} => f(true))
 test eval_tr({b} => b) = false
 test eval_tr(not) = true
 
 // Restricted `RelEquiv` bridge & counterexample witnesses
-let rel_bool : RelEquiv(PER.disc(Bool), PER.disc(Bool)) :=
-	PER.to_rel_equiv(PER.disc(Bool), PER.disc(Bool), PER.disc_total(Bool), PER.disc_total(Bool), e_bool)
-test rel_bool.fst(true) = false
-test rel_bool.snd.fst(false) = true
+let rel_bool : RelEquiv(b_per, b_per) := PER.to_rel_equiv(b_per, b_per, PER.disc_total(Bool), PER.disc_total(Bool), e_bool)
+test ({ let (rb_to, _, _, _) := rel_bool; rb_to(true) }) = false
+test ({ let (_, rb_from, _, _) := rel_bool; rb_from(false) }) = true
 
 let bad_rel : RelEquiv(PER.Parity, PER.disc(Nat)) := PER.parity_disc_rel_equiv
 test bad_rel.fst(2) = 2
 let _no_resp : ({x : Nat, y : Nat} -> parity_rel(x, y) -> Eq(x, y)) -> Empty := PER.parity_disc_no_resp
 
 // Setoid roundtrip
-let parity_s : Setoid := PER.to_setoid(PER.Parity, PER.parity_is_per, PER.parity_total)
-let parity_back : RelType := PER.from_setoid(parity_s)
+let parity_back : RelType := PER.from_setoid(PER.to_setoid(PER.Parity, PER.parity_is_per, PER.parity_total))
 test parity_back.fst = Nat
