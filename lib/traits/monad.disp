@@ -1,38 +1,27 @@
-// Parametric Monad trait module: derives `map`, `flatten`, `ap`, `sequence`, and `traverse`
-// from `M`, `pure`, and `flat_map`. Consumers may supply a custom `map_impl` alongside a
-// machine-checked `map_law` proof that it agrees pointwise with `flat_map` + `pure`, so all
-// derived combinators automatically run on the optimized `map_impl`.
+// Parametric Monad trait module: specializes the staged certified `MonadF` functor
+// to `(M, pure, flat_map, map_impl)` via partial application. Consumers may supply a custom
+// `map_impl` alongside a machine-checked `map_law` proof that it agrees pointwise with
+// `flat_map` + `pure`, so all derived combinators automatically run on the optimized `map_impl`.
 open use "../surface.disp"
 open use raw "../guards.disp"
+let MonadF := use "monad_functor.disp"
 
 open given {
 	M : Type -> Type
-	pure : Implicit({A} => A -> M(A))
-	flat_map : Implicit({A} => Implicit({B} => M(A) -> (A -> M(B)) -> M(B)))
-	map_impl : Implicit({A} => Implicit({B} => M(A) -> (A -> B) -> M(B))) := {mx, f} => flat_map(mx, {x} => pure(f(x)))
+	pure : ErasedForall({A} => A -> M(A))
+	flat_map : ErasedForall({A} => ErasedForall({B} => M(A) -> (A -> M(B)) -> M(B)))
+	map_impl : ErasedForall({A} => ErasedForall({B} => M(A) -> (A -> B) -> M(B))) := MonadF.map(M, pure, flat_map)
 	map_law : {mx : M(Any)} -> {f : Any -> Any} -> Eq(map_impl(mx, f), flat_map(mx, {x} => pure(f(x)))) := {_mx, _f} => t
 }
 
-guard(fn2_equiv_guard(M(Any), Any -> Any)) map : Implicit({A} => Implicit({B} => M(A) -> (A -> B) -> M(B))) := map_impl
-guard(fn_equiv_guard(M(M(Any)))) flatten : Implicit({A} => M(M(A)) -> M(A)) := {mmx} => flat_map(mmx, {mx} => mx)
-
-// Keep both signatures of each implementation available. A cut hint for one
-// specialization can otherwise intercept a call at the other specialization.
-let fm_ap : M(Any -> Any) -> ((Any -> Any) -> M(Any)) -> M(Any) := flat_map
-let map_ap : M(Any) -> (Any -> Any) -> M(Any) := map_impl
-let fm_tr : M(Any) -> (Any -> M(List(Any))) -> M(List(Any)) := flat_map
-let map_tr : M(List(Any)) -> (List(Any) -> List(Any)) -> M(List(Any)) := map_impl
-
-guard(fn2_equiv_guard(M(Any -> Any), M(Any))) ap : M(Any -> Any) -> M(Any) -> M(Any) :=
-	{mf, mx} => fm_ap(mf, {f} => map_ap(mx, f))
-// Recurse on the list with the callback fixed, as in Monad.derive.
-let rec traverse_with : (Any -> M(Any)) -> List(Any) -> M(List(Any)) :=
-	{f, xs} =>
-		if (xs.is_nil) { pure([]) }
-		else { fm_tr(f(xs.head), {y} => map_tr(traverse_with(f, xs.tail), {ys} => cons(y, ys))) }
-guard(fn2_equiv_guard(List(Any), Any -> M(Any))) traverse : List(Any) -> (Any -> M(Any)) -> M(List(Any)) :=
-	{xs, f} => traverse_with(f, xs)
-guard(fn_equiv_guard(List(M(Any)))) rec sequence : List(M(Any)) -> M(List(Any)) :=
-	{xs} =>
-		if (xs.is_nil) { pure([]) }
-		else { fm_tr(xs.head, {y} => map_tr(sequence(xs.tail), {ys} => cons(y, ys))) }
+guard(fn2_equiv_guard(M(Any), Any -> Any)) map : ErasedForall({A} => ErasedForall({B} => M(A) -> (A -> B) -> M(B))) :=
+	map_impl
+guard(fn_equiv_guard(M(M(Any)))) flatten : ErasedForall({A} => M(M(A)) -> M(A)) := MonadF.flatten(M, flat_map)
+guard(fn2_equiv_guard(M(Any -> Any), M(Any)))
+ap : ErasedForall({A} => ErasedForall({B} => M(A -> B) -> M(A) -> M(B))) :=
+	MonadF.ap(M, flat_map, map_impl)
+guard(fn2_equiv_guard(List(Any), Any -> M(Any)))
+traverse : ErasedForall({A} => ErasedForall({B} => List(A) -> (A -> M(B)) -> M(List(B)))) :=
+	MonadF.traverse(M, pure, flat_map, map_impl)
+guard(fn_equiv_guard(List(M(Any)))) sequence : ErasedForall({A} => List(M(A)) -> M(List(A))) :=
+	MonadF.sequence(M, pure, flat_map, map_impl)

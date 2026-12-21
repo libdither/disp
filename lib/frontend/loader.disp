@@ -185,8 +185,11 @@ raw let rec collect_pi_apps := {node, acc} =>
 	else if (is_fork(node)) { collect_pi_apps(node.snd, collect_pi_apps(node.fst, acc)) }
 	else { acc }
 
+raw let rec unwrap_k_conc := {f0} =>
+	if (v_k_shaped(f0)) { unwrap_k_conc(v_right(f0)) } else { f0 }
+
 raw let cert_has_pi := {c, f0, sig} =>
-	v_conc(Cert.val(c)) == f0 &&
+	v_conc(Cert.val(c)) == unwrap_k_conc(f0) &&
 	env_has_pair(Ty.assume_verified(empty_env, Cert.ty(c), Cert.val(c)).facts, ENV_PI, f0, sig)
 
 raw let rec assume_certs := {certs, env} =>

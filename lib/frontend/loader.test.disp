@@ -875,3 +875,58 @@ let base_rec_wait := front_run_local(fs_set(front_start_source(cfg,
 	append("open ", append(import_dep, "
 answer : Fn(Nat, Nat) := f"))).snd, 0, base_rec_env))
 test finish(supply_dep(base_rec_wait, dual_rec.snd)).fst = "Err"
+
+// ---- P3a: Certified guards (`BindCert`) ----
+let bc_valid_cert := Cert.new([Cap.Pi], [], unit_fn, x_id, pi_pf)
+test check_cert(bc_valid_cert) = true
+let bc_forged_cert := Cert.new(ROW_PURE, [], Fn(Unit, Nat), x_id, ProofOp.Pure_Check(1))
+test check_cert(bc_forged_cert) = false
+
+let mk_bc_guard := {bound_v, certs, equiv} => {old, req} =>
+	if (is_leaf(old)) { ("Ok", "Bind", stem_child(field(req, "value"))) }
+	else { ("Ok", "BindCert", bound_v, certs, equiv) }
+
+// 1. Valid BindCert preserves verified atomic Cert on rebound binding and allows downstream checked use.
+let bc_env := append([
+	("g_ok", mk_bc_guard(x_id, [bc_valid_cert], t)),
+	("g_forged", mk_bc_guard(x_id, [bc_forged_cert], t)),
+	("g_mismatch", mk_bc_guard(t, [bc_valid_cert], t)),
+	("F", unit_fn),
+	("bad", {_} => t)
+], local_env(ROW_BASE))
+let bc_ok := finish(front_run_local(fs_set(front_start_source(cfg, "guard(g_ok) f := bad
+f := t(t)").snd, 0, bc_env)))
+test bc_ok.fst = "Done"
+test st_lookup(checked_for(art_checked(bc_ok.snd), x_id), "f") = t(bc_valid_cert)
+test base_result(bc_ok.snd, "answer : F := f") = "Done"
+
+// 2. Forged BindCert is rejected by pinned check_cert even when the module has no typed Defs.
+let bc_forged := finish(front_run_local(fs_set(front_start_source(cfg, "guard(g_forged) f := bad
+f := t(t)").snd, 0, bc_env)))
+test bc_forged.fst = "Err"
+
+// 3. Mismatched Cert.val != bound_val is rejected immediately by module.disp.
+let bc_mismatch := front_run_local(fs_set(front_start_source(cfg, "guard(g_mismatch) f := bad
+f := t(t)").snd, 0, bc_env))
+test bc_mismatch.fst = "Failed"
+test bc_mismatch.snd = "guard returned invalid BindCert"
+
+// 4. Over-privileged BindCert (Cap.Pi inside ROW_PURE module) is rejected by pinned edges_all_valid.
+let bc_pure_env := append([("g_ok", mk_bc_guard(x_id, [bc_valid_cert], t)), ("bad", {_} => t)], local_env(ROW_PURE))
+let bc_overpriv := finish(front_run_local(fs_set(front_start_source(cfg, "guard(g_ok) f := bad
+f := t(t)").snd, 0, bc_pure_env)))
+test bc_overpriv.fst = "Err"
+
+// 5. Opening an overlay triggers incumbent BindCert, preserving Cert (and rejecting forged Cert).
+let bc_overlay := finish(front_run_local(fs_set(front_start_source(cfg, "f := t(t)").snd, 0, local_env(ROW_BASE))))
+test bc_overlay.fst = "Done"
+let bc_open_wait := front_run_local(fs_set(front_start_source(cfg,
+	append("guard(g_ok) f := bad
+open ", append(import_dep, "
+answer : F := f"))).snd, 0, bc_env))
+let bc_open_ok := finish(supply_dep(bc_open_wait, bc_overlay.snd))
+test bc_open_ok.fst = "Done"
+let bc_open_bad_wait := front_run_local(fs_set(front_start_source(cfg,
+	append("guard(g_forged) f := bad
+open ", import_dep)).snd, 0, bc_env))
+test finish(supply_dep(bc_open_bad_wait, bc_overlay.snd)).fst = "Err"
