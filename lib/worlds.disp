@@ -18,16 +18,16 @@ HSet : Type_1 :=
 
 impl HSet {
 	unit : HSet :=
-		pair(Unit, pair(Unit.eq, pair({_x} => t, {x, y} =>
-			triage(triage({_e} => t, {_c, _e} => t, {_l, _r, _e} => t, y), {_c, _e} => t, {_l, _r, _e} => t, x))))
+		(Unit, Unit.eq, {_x} => t, {x, y} =>
+			triage(triage({_e} => t, {_c, _e} => t, {_l, _r, _e} => t, y), {_c, _e} => t, {_l, _r, _e} => t, x))
 
 	bool : HSet :=
-		pair(Bool, pair(Bool.eq, pair({x} => if (x) { t } else { t }, {x, y} =>
+		(Bool, Bool.eq, {x} => if (x) { t } else { t }, {x, y} =>
 			if (x) { if (y) { {_e} => t } else { {_e} => t } }
-			else { if (y) { {_e} => t } else { {_e} => t } })))
+			else { if (y) { {_e} => t } else { {_e} => t } })
 
 	nat : HSet :=
-		pair(Nat, pair(Nat.eq, pair(Nat.eq_refl, Nat.eq_sound)))
+		(Nat, Nat.eq, Nat.eq_refl, Nat.eq_sound)
 }
 
 // ---- TotalPred: decidable tree-predicate types ----
@@ -60,9 +60,9 @@ impl FinType {
 		{prop} => fix({self, xs} =>
 			triage(false, {_c} => false, {hd, tl} => if (prop(hd)) { true } else { self(tl) }, xs))
 
-	unit : FinType := pair(Unit, pair([t], {x} => triage(t, {_c} => t, {_l, _r} => t, x)))
-	bool : FinType := pair(Bool, pair([false, true], {x} =>
-		triage(t, {c} => triage(t, {_} => t, {_l, _r} => t, c), {_l, _r} => t, x)))
+	unit : FinType := (Unit, [t], {x} => triage(t, {_c} => t, {_l, _r} => t, x))
+	bool : FinType := (Bool, [false, true], {x} =>
+		triage(t, {c} => triage(t, {_} => t, {_l, _r} => t, c), {_l, _r} => t, x))
 
 	all : FinType -> (Tree -> Bool) -> Bool := {F, prop} => {
 		let (xs, _exh) := F.snd
@@ -279,10 +279,10 @@ impl World {
 	raw let M_CHK    := t
 	raw let M_PEEL1  := t(t)
 	raw let M_PEEL2  := t(t(t))
-	raw let M_PEEL3  := t(t(pair(t, t)))
+	raw let M_PEEL3  := t(t((t, t)))
 	raw let M_PEEL4  := t(t(t(t)))
-	raw let M_FAM    := pair(t, t)
-	raw let M_SIGDAT := pair(t(t), t)
+	raw let M_FAM    := (t, t)
+	raw let M_SIGDAT := (t(t), t)
 
 	let rec data_step : Tree -> Tree -> Bool := {T, mode} =>
 		if (is_leaf(mode)) {

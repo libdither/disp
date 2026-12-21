@@ -38,7 +38,7 @@ raw impl Sharing {
 	worker := {index, fn} => {
 		let n := Term.arity(fn)
 		let body := share(index, n, Term.body(fn))
-		("FoFn", pair(n, depth(body)), body)
+		("FoFn", (n, depth(body)), body)
 	}
 
 	/// Only an appended worker has a proof authorizing this substitution.

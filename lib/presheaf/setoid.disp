@@ -53,11 +53,11 @@ impl RG {
 				else { unit }
 			}
 
-	cat : Cat := pair(Bool, pair(RG.Hom, pair(RG.id, RG.comp)))
+	cat : Cat := (Bool, RG.Hom, RG.id, RG.comp)
 
 	/// `RG` satisfies left-id, right-id, and associativity!
 	lawful : Cat.IsLawful(RG.cat) :=
-		pair(
+		(
 			{x, y, f} =>
 				if (x) {
 					if (y) { qed }
@@ -67,7 +67,7 @@ impl RG {
 					if (y) { qed }
 					else { triage(qed, {_c} => qed, {_l, _r} => qed, f) }
 				},
-			pair(
+
 				{x, y, f} =>
 					if (x) {
 						if (y) { triage(qed, {_b} => qed, {_l, _r} => qed, f) }
@@ -108,7 +108,7 @@ impl RG {
 						}
 						else { qed }
 					}
-			)
+
 		)
 
 	/// Presheaves on `RG` (reflexive graphs: points + edges + src/tgt/refl)
@@ -117,17 +117,17 @@ impl RG {
 	/// Build a `PSh(RG)` from any type `A`, binary relation `R`, and reflexivity proof
 	of_rel : {A : Type_0, R : A -> A -> Type_0} -> ({a : A} -> R(a, a)) -> RG.PSh :=>
 		{r_refl} =>
-			pair(
-				{b} => if (b) { Sigma(A, {a1} => Sigma(A, {a2} => R(a1, a2))) } else { A },
+			(
+				{b} => if (b) { Record { src : A, tgt : A, edge : R(src, tgt) } } else { A },
 				{x, y, m, v} =>
 					if (x) {
 						if (y) {
 							triage(v, {dir} =>
-								if (dir) { pair(v.snd.fst, pair(v.snd.fst, r_refl(v.snd.fst))) }
-								else { pair(v.fst, pair(v.fst, r_refl(v.fst))) },
+								if (dir) { (v.snd.fst, v.snd.fst, r_refl(v.snd.fst)) }
+								else { (v.fst, v.fst, r_refl(v.fst)) },
 								{_l, _r} => v, m)
 						}
-						else { pair(v, pair(v, r_refl(v))) }
+						else { (v, v, r_refl(v)) }
 					}
 					else {
 						if (y) { if (m) { v.snd.fst } else { v.fst } }
@@ -143,8 +143,8 @@ impl RG {
 		B : Type_0, RB : B -> B -> Type_0, reflB : {b : B} -> RB(b, b),
 		f : PSh.Hom(Bool, RG.Hom, RG.of_rel(A, RA, reflA), RG.of_rel(B, RB, reflB)),
 		a1 : A, a2 : A, r : RA(a1, a2)} ->
-		Sigma(B, {b1} => Sigma(B, {b2} => RB(b1, b2))) :=>
-		f.fst(true, pair(a1, pair(a2, r)))
+		Record { src : B, tgt : B, edge : RB(src, tgt) } :=>
+		f.fst(true, (a1, a2, r))
 
 	// ---- Concrete Examples ----
 
@@ -154,9 +154,9 @@ impl RG {
 
 	/// `is_even : Nat / mod 2 -> Bool` is a verified natural transformation in `PSh(RG)`!
 	parity_to_bool_hom : PSh.Hom(Bool, RG.Hom, RG.parity_psh, RG.bool_psh) :=
-		pair(
+		(
 			{b, v} =>
-				if (b) { pair(is_even(v.fst), pair(is_even(v.snd.fst), v.snd.snd)) }
+				if (b) { (is_even(v.fst), is_even(v.snd.fst), v.snd.snd) }
 				else { is_even(v) },
 			{x, y, m, _v} =>
 				if (x) {
@@ -168,7 +168,7 @@ impl RG {
 
 	/// Example 2: Non-trivial 1-path groupoid `BG_Z2` (1 object `unit`, 2 distinct loops `false=id`, `true=flip`)
 	bg_z2 : RG.PSh :=
-		pair(
+		(
 			{b} => if (b) { Bool } else { Unit },
 			{x, y, m, v} =>
 				if (x) {

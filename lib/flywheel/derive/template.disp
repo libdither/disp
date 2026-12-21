@@ -54,7 +54,7 @@ raw let rec interpret := {values, code, stack} =>
 		let next := interpret(values, code.tail)
 		if (b == 0) {
 			if (stack.is_nil || stack.tail.is_nil) { t }
-			else { next([pair(stack.tail.head, stack.head), ...stack.tail.tail]) }
+			else { next([(stack.tail.head, stack.head), ...stack.tail.tail]) }
 		} else if (b == 1) {
 			if (stack.is_nil) { t } else { next([t(stack.head), ...stack.tail]) }
 		} else if (nat_lt(b, 66)) { next([b - 2, ...stack]) }
@@ -102,7 +102,7 @@ raw impl Template {
 	prepare := {entries, codes} =>
 		if (raw_len(codes) != raw_len(entries)) { t }
 		else if let Stem(proofs) = fill(slots(entries), empty_env, entries, codes) {
-			t(pair(entries, proofs))
+			t((entries, proofs))
 		} else { t }
 
 	count := {codes} => raw_len(filter(codes, {code} => not(code.is_nil)))

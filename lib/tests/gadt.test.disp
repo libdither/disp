@@ -75,7 +75,7 @@ test Vec.head(Vec.tail(Vec.tail(v3))) = 10
 // ================================================================ 2. Typed GADT Expr(T)
 
 let id_equiv : {A : Type_0} -> Path(Type_0, A, A) :=>
-	pair({x} => x, pair({x} => x, pair({_} => t, {_} => t)))
+	({x} => x, {x} => x, {_} => t, {_} => t)
 
 let coe : {A : Type_0, B : Type_0} -> Path(Type_0, A, B) -> A -> B := {_A, _B, e, a} => e.fst(a)
 
@@ -93,7 +93,7 @@ export Enum.indexed("Expr",
 		Enum.ctor_fn(
 			"If",
 			3,
-			{_T, c, t1, t2} => pair("If", pair(c, pair(t1, t2))),
+			{_T, c, t1, t2} => ("If", c, t1, t2),
 			{T : Type_0} -> Expr(Bool) -> Expr(T) -> Expr(T) -> Expr(T))
 	])
 

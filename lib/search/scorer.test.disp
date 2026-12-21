@@ -29,8 +29,8 @@ test Score.add(Score.ok(4), Score.inf) = Score.inf
 test Score.scale(0, Score.inf) = Score.inf
 test Score.scale(3, Score.ok(4)) = Score.ok(12)
 
-test Score.total([pair(1, Score.ok(10)), pair(2, Score.ok(5)), pair(3, Score.ok(4))]) = Score.ok(32)
-test Score.total([pair(2, Score.ok(5)), pair(0, Score.inf)]) = Score.inf
+test Score.total([(1, Score.ok(10)), (2, Score.ok(5)), (3, Score.ok(4))]) = Score.ok(32)
+test Score.total([(2, Score.ok(5)), (0, Score.inf)]) = Score.inf
 
 // ---- 2. Scorer: a type and a cost
 let L_small := Scorer.of(Nat, {n} => n)
@@ -48,7 +48,7 @@ test Scorer.under(Score.ok(3), L_small)(3) = Score.inf
 let rec dbl := {n} => if (is_zero(n)) { 0 } else { succ(succ(dbl(nat_pred(n)))) }
 let rec count_plain := {m, n} =>
 	if (Machine.is_finished(m)) { n } else { count_plain(Machine.advance(m, 1), succ(n)) }
-test Evaluator.machine(11)(dbl, 3) = Some(pair(6, count_plain(Machine.start(dbl, 3), 0)))
+test Evaluator.machine(11)(dbl, 3) = Some((6, count_plain(Machine.start(dbl, 3), 0)))
 test Evaluator.machine(6)(dbl, 3) = None
 
 let L_dbl := Scorer.on(Evaluator.machine(11), [Case.expect(0, 0), Case.expect(3, 6)])
@@ -89,8 +89,8 @@ test L_add(add_fast) = Score.inf
 let L_true_slow : Bool -> Score := {b} => if (not(not(b))) { Some(1) } else { None }
 let L_true_fast : Bool -> Score := {b} => if (b) { Some(1) } else { None }
 let L_scorer := Scorer.of_guard(path_guard(Bool -> Score), L_true_slow, {_L} => Some(0))
-test L_scorer({ new := L_true_fast; proof := {b} => if (b) { pair(t, t) } else { pair(t, t) } }) = Score.ok(0)
-test L_scorer({ new := {_b} => Some(1); proof := {b} => if (b) { pair(t, t) } else { pair(t, t) } }) = Score.inf
+test L_scorer({ new := L_true_fast; proof := {b} => if (b) { (t, t) } else { (t, t) } }) = Score.ok(0)
+test L_scorer({ new := {_b} => Some(1); proof := {b} => if (b) { (t, t) } else { (t, t) } }) = Score.inf
 
 // ---- 5. Optimizer, and the meta-scorer as a scorer over optimizers
 let L_ge3 := Scorer.of({n} => nat_le(3, n), {n} => n)
@@ -98,7 +98,7 @@ let L_ge1 := Scorer.of({n} => nat_le(1, n), {n} => n)
 test Optimizer.best_of([5, 3, 1, 4])(L_ge3) = 3
 
 // A guess list is an optimizer written in a tiny language: one per guess tried
-let guessing : Evaluator(Scorer) := {guesses, L} => Some(pair(Optimizer.best_of(guesses)(L), length(guesses)))
+let guessing : Evaluator(Scorer) := {guesses, L} => Some((Optimizer.best_of(guesses)(L), length(guesses)))
 
 // Each case runs the optimizer on a scorer, pays for the search, and scores what it returned
 let L_meta := Scorer.on(guessing, [Case.solve(2, L_ge3), Case.solve(1, L_ge1)])
@@ -172,7 +172,7 @@ test check_all(CHECK_DEPTH, CHECK_FUEL, [order, trans, ("prune_sound", T_prune_s
 // ---- 7. Polymorphic `ScorerOf(T)` and `size_of`
 test size_of(0) = 1
 test size_of(1) = 3
-test size_of(pair(0, 0)) = 3
+test size_of((0, 0)) = 3
 test (size_of(Some(1)) > size_of(0)) = true
 
 let nat_size_scorer : ScorerOf(Nat) := Scorer.of({n} => nat_le(1, n), {n} => size_of(n))

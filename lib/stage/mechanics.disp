@@ -13,13 +13,13 @@ let triple := {v} => match v {
 	[a, b, c] => Literal(a) && Literal(b) && Literal(c),
 	_ => false,
 }
-Body := Pair(Literal, Pair(triple, triple))
-Gravity := Pair(Literal, Pair(Literal, List(Body)))
-raw let literal := {s} => if (Decimal(s)) { pair("decimal", s) } else { [] }
+Body := Record { mass : Literal, position : triple, velocity : triple }
+Gravity := Record { mass_unit : Literal, velocity_unit : Literal, bodies : List(Body) }
+raw let literal := {s} => if (Decimal(s)) { ("decimal", s) } else { [] }
 raw body := {mass, position, velocity} => (literal(mass), map(position, literal), map(velocity, literal))
 raw newtonian := {mass_unit, velocity_unit, bodies} => (literal(mass_unit), literal(velocity_unit), bodies)
-raw balance_momentum := {system} => pair(true, system)
-raw initial_velocities := {system} => pair(false, system)
+raw balance_momentum := {system} => (true, system)
+raw initial_velocities := {system} => (false, system)
 raw symplectic_euler := {initial, dt} => (initial.fst, initial.snd, dt)
 raw energy_before_after := {integration} => {
 	let (balance, system, dt) := integration

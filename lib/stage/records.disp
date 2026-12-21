@@ -4,9 +4,9 @@ open use "../surface_core.disp"
 raw open use raw "../prelude.disp"
 raw open use raw "records_x86.disp"
 
-Congruential := Pair(Nat, Pair(List(Nat), Pair(List(Nat), List(Nat))))
+Congruential := Record { seed : Nat, factor : List(Nat), increment : List(Nat), modulus : List(Nat) }
 raw lcg := {seed, factor, increment, modulus} => (seed, factor, increment, modulus)
-raw cycle_text := {text} => pair(text, [])
-raw weighted := {alphabet, weights} => pair(alphabet, weights)
+raw cycle_text := {text} => (text, [])
+raw weighted := {alphabet, weights} => (alphabet, weights)
 raw record := {title, size, source} => (title, size, source)
 raw wrapped_records := {width, generator, records} => lower_records(width, generator, records)

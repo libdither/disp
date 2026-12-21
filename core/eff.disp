@@ -2,9 +2,9 @@
 raw open use raw "primitives.disp"
 raw open use raw "../lib/list.disp"
 raw open use raw "../lib/enum.disp"
-raw eff_pure := {r} => pair(pair(false, r), {_e} => t)
-raw eff_op := {op, k} => pair(pair(true, op), k)
-raw is_eff_pure := {e} => is_fork(e) && is_fork(e.fst) && e.fst.fst == false && e.snd == pair(t, t)
+raw eff_pure := {r} => ((false, r), {_e} => t)
+raw eff_op := {op, k} => ((true, op), k)
+raw is_eff_pure := {e} => is_fork(e) && is_fork(e.fst) && e.fst.fst == false && e.snd == (t, t)
 raw is_eff_op := {e} => is_fork(e) && is_fork(e.fst) && is_leaf(e.fst.fst)
 raw eff_val := {e} => e.fst.snd
 raw eff_op_val := eff_val
@@ -22,15 +22,15 @@ raw compose := {f, g} => t(t(t(t, f)), g)
 raw and_next := {self, m, thunk} =>
 	if (is_eff_op(m)) {
 		let resume := compose(seal(self, thunk), eff_op_k(m))
-		pair(t, eff_op(eff_op_val(m), resume))
+		(t, eff_op(eff_op_val(m), resume))
 	} else if (is_leaf(m) || m == eff_pure(true)) { thunk }
-	else { pair(t, false) }
+	else { (t, false) }
 raw and_then := fix({self, m} => seal(and_next(self, m), t))
 
 /// Keep the first call directly under and_then, with no enclosing observer.
 raw and_call := {A, thunk, v} => and_then(A(v), thunk)
 /// Delay a call until its argument has passed the domain check.
-raw delayed := {f, x} => compose(f, pair(t, x))
+raw delayed := {f, x} => compose(f, (t, x))
 /// First-order inspectable binary trees (separates splittable data from top `Any`).
 raw rec Tree := {v} => triage(true, Tree, {l, r} => and_call(Tree, delayed(Tree, r), l), v)
 
@@ -89,11 +89,11 @@ raw impl Handler {
 
 /// An unnamed unary argument may carry its result inside the function descriptor.
 raw let eff_signature := {is_raw, names, result, fields} =>
-	if (is_raw && is_stem(result)) { pair(fields, result.fst) }
+	if (is_raw && is_stem(result)) { (fields, result.fst) }
 	else if (is_raw && names.is_nil && not(fields.is_nil) && fields.tail.is_nil &&
 		is_fork(fields.head) && fields.head.fst == "TFn") {
-		pair([fields.head.snd.fst], fields.head.snd.snd)
-	} else { pair(fields, "Tree") }
+		([fields.head.snd.fst], fields.head.snd.snd)
+	} else { (fields, "Tree") }
 raw let rec build_eff_variants := {is_raw, tag_of, dot_prefix, type_name, vs, idx} =>
 	if (vs.is_nil) { [] }
 	else {
@@ -104,7 +104,7 @@ raw let rec build_eff_variants := {is_raw, tag_of, dot_prefix, type_name, vs, id
 		let tag_val := tag_of(name, idx)
 		let is_field := "is_".append(to_snake(name))
 		let result := type_expr_meta(mk_fn_desc(inputs, t_app("Eff", ret_desc)))
-		let ctor := pack_args(args.length, {payload} => perform(pair(tag_val, payload)))
+		let ctor := pack_args(args.length, {payload} => perform((tag_val, payload)))
 		let ctor_e := bundle_entry(dot_prefix.append(name), ctor, t,
 			mk_variant_meta(type_name, name, tag_val, fnames, fields, [result]))
 		let pred_e := bundle_entry(dot_prefix.append(is_field), mk_variant_pred(tag_val), t,

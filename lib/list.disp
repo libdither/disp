@@ -55,7 +55,7 @@ raw rec cross : Implicit({A} => Implicit({B} => Implicit({C} => List(A) -> List(
 raw rec zip : Implicit({A} => Implicit({B} => List(A) -> List(B) -> List(Pair(A, B)))) := {xs, ys} =>
 	if (xs.is_nil) { [] }
 	else if (ys.is_nil) { [] }
-	else { cons(pair(xs.head, ys.head), zip(xs.tail, ys.tail)) }
+	else { cons((xs.head, ys.head), zip(xs.tail, ys.tail)) }
 
 // Core folds (receiver-first: `xs.fold(init, f)` is left fold, `xs.rfold(init, f)` is right fold)
 let rec list_rfold : Fold(List) := {xs, init, f} =>
@@ -104,7 +104,7 @@ List.first : Implicit({A} => List(A) -> Option(A)) := {xs} =>
 	if (xs.is_nil) { None } else { Some(xs.head) }
 
 List.split_first : Implicit({A} => List(A) -> Option(Pair(A, List(A)))) := {xs} =>
-	if (xs.is_nil) { None } else { Some(pair(xs.head, xs.tail)) }
+	if (xs.is_nil) { None } else { Some((xs.head, xs.tail)) }
 
 List.last : Implicit({A} => List(A) -> Option(A)) := fix({go, xs} =>
 	if (xs.is_nil) { None }
@@ -148,10 +148,10 @@ List.skip : Implicit({A} => List(A) -> Nat -> List(A)) := fix({go, xs, n} =>
 List.zip : Implicit({A} => Implicit({B} => List(A) -> List(B) -> List(Pair(A, B)))) := zip
 
 let rec bump_idx : Implicit({A} => List(Pair(Nat, A)) -> List(Pair(Nat, A))) := {xs} =>
-	if (xs.is_nil) { [] } else { cons(pair(succ(xs.head.fst), xs.head.snd), bump_idx(xs.tail)) }
+	if (xs.is_nil) { [] } else { cons((succ(xs.head.fst), xs.head.snd), bump_idx(xs.tail)) }
 
 let rec list_enum_spec : Implicit({A} => List(A) -> List(Pair(Nat, A))) := {xs} =>
-	if (xs.is_nil) { [] } else { cons(pair(zero, xs.head), bump_idx(list_enum_spec(xs.tail))) }
+	if (xs.is_nil) { [] } else { cons((zero, xs.head), bump_idx(list_enum_spec(xs.tail))) }
 guard(fn_equiv_guard(LT)) List.enumerate : Implicit({A} => List(A) -> List(Pair(Nat, A))) := list_enum_spec
 
 List.dedup : List(Tree) -> List(Tree) := dedup

@@ -94,7 +94,7 @@ raw let report := {min, stride, bias} => block([
 raw lower_trees := {fold, series, stretch, keep} => {
 	let (min, stride, bias) := series
 	if (is_zero(stride) || nat_lt(22, min + stride) || nat_lt(16, bias) ||
-		nat_lt(2, stretch) || nat_lt(min, keep)) { pair("stage.error", "invalid tree depths") }
+		nat_lt(2, stretch) || nat_lt(min, keep)) { ("stage.error", "invalid tree depths") }
 	else {
 		linux(count_arg(0, "22"), block([
 			lit(ax, min + stride), cmp(g12, ax), cmov(Cond.B, g12, ax), store(shared(0), g12),

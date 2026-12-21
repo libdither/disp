@@ -4,7 +4,7 @@ open use "../surface.disp"
 open use "../option.disp"
 
 // `MonoidOn.transport_equiv` unpacks both `Equiv` (3 Sigmas) and `MonoidOn` (4 Sigmas) = 7 splits.
-let elab_settings := cons(pair("seed_depth", 7), elab_settings)
+let elab_settings := cons(("seed_depth", 7), elab_settings)
 
 // ================================================================ 1. Semigroup & Monoid
 
@@ -75,7 +75,7 @@ impl MonoidOn {
 		lid : {x : T} -> Eq(op(zero, x), x),
 		rid : {x : T} -> Eq(op(x, zero), x),
 		assoc : {a : T, b : T, c : T} -> Eq(op(op(a, b), c), op(a, op(b, c)))
-	} -> MonoidOn(T) :=> pair(zero, pair(op, pair(lid, pair(rid, assoc))))
+	} -> MonoidOn(T) :=> (zero, op, lid, rid, assoc)
 
 	zero : {T : Type_0, m : MonoidOn(T)} -> T :=> { let (z, _, _, _, _) := m; z }
 	op : {T : Type_0, m : MonoidOn(T)} -> T -> T -> T :=> { let (_, op_fn, _, _, _) := m; op_fn }
@@ -94,15 +94,15 @@ impl MonoidOn {
 		let (to, from, l_inv, r_inv) := e
 		let (z_b, op_b, lid_b, rid_b, assoc_b) := m_b
 		let op_a : A -> A -> A := {a1, a2} => from(op_b(to(a1), to(a2)))
-		pair(
+		(
 			from(z_b),
-			pair(
+
 				op_a,
-				pair(
+
 					{x} => seq(r_inv(z_b), seq(lid_b(to(x)), seq(l_inv(x), t))),
-					pair(
+
 						{x} => seq(r_inv(z_b), seq(rid_b(to(x)), seq(l_inv(x), t))),
-						{a, b, c} => seq(r_inv(op_b(to(a), to(b))), seq(r_inv(op_b(to(b), to(c))), seq(assoc_b(to(a), to(b), to(c)), t)))))))
+						{a, b, c} => seq(r_inv(op_b(to(a), to(b))), seq(r_inv(op_b(to(b), to(c))), seq(assoc_b(to(a), to(b), to(c)), t))))
 	}
 }
 
@@ -163,15 +163,15 @@ EndoMonoid : {A : SetType_0} -> Record {
 	lid : {f : A -> A, x : A} -> Eq(op(zero, f)(x), f(x))
 	rid : {f : A -> A, x : A} -> Eq(op(f, zero)(x), f(x))
 	assoc : {f : A -> A, g : A -> A, h : A -> A, x : A} -> Eq(op(op(f, g), h)(x), op(f, op(g, h))(x))
-} :=> pair(
+} :=> (
 	{x} => x,
-	pair(
+
 		{f, g} => {x} => g(f(x)),
-		pair(
+
 			{_f, _x} => t,
-			pair(
+
 				{_f, _x} => t,
-				{_f, _g, _h, _x} => t))))
+				{_f, _g, _h, _x} => t)
 
 // ================================================================ 2. Lawful Functor & Monad
 
@@ -189,7 +189,7 @@ impl LawfulFunctor {
 		map_id : {_A : SetType_0, fx : F(Any)} -> Eq(map(fx, {x} => x), fx),
 		map_comp : {_A : SetType_0, _B : SetType_0, _C : SetType_0, fx : F(Any), f : Any -> Any, g : Any -> Any} ->
 			Eq(map(map(fx, f), g), map(fx, {x} => g(f(x))))
-	} -> LawfulFunctor(F) :=> pair(map, pair(map_id, map_comp))
+	} -> LawfulFunctor(F) :=> (map, map_id, map_comp)
 
 	map : {F : TypeFam, inst : LawfulFunctor(F)} ->
 		Implicit({A} => Implicit({B} => F(A) -> (A -> B) -> F(B))) :=> inst.fst
@@ -225,15 +225,15 @@ IdFunctor : LawfulFunctor(Identity) := LawfulFunctor.new(
 	{_A, _fx} => t,
 	{_A, _B, _C, _fx, _f, _g} => t)
 
-IdMonad : LawfulMonad(Identity) := pair(
+IdMonad : LawfulMonad(Identity) := (
 	{x} => x,
-	pair(
+
 		{x, f} => f(x),
-		pair(
+
 			{_A, _B, _x, _f} => t,
-			pair(
+
 				{_A, _mx} => t,
-				{_A, _B, _C, _mx, _f, _g} => t))))
+				{_A, _B, _C, _mx, _f, _g} => t)
 
 OptionFunctor : LawfulFunctor(Option) := LawfulFunctor.new(
 	Option,
@@ -241,15 +241,15 @@ OptionFunctor : LawfulFunctor(Option) := LawfulFunctor.new(
 	{_A, mx} => if (mx.fst == "Some") { t } else { t },
 	{_A, _B, _C, mx, _f, _g} => if (mx.fst == "Some") { t } else { t })
 
-OptionMonad : LawfulMonad(Option) := pair(
+OptionMonad : LawfulMonad(Option) := (
 	Some,
-	pair(
+
 		{mx, f} => if (mx.fst == "Some") { f(mx.snd) } else { mx },
-		pair(
+
 			{_A, _B, _x, _f} => t,
-			pair(
+
 				{_A, mx} => if (mx.fst == "Some") { t } else { t },
-				{_A, _B, _C, mx, _f, _g} => if (mx.fst == "Some") { t } else { t }))))
+				{_A, _B, _C, mx, _f, _g} => if (mx.fst == "Some") { t } else { t })
 
 // ================================================================ 3. Category
 
@@ -283,15 +283,15 @@ impl Category {
 
 /// Deloop any lawful `Monoid` into its one-object `Category`
 impl Monoid {
-	to_category : {m : Monoid} -> Category(Unit, {_a, _b} => Monoid.T(m)) :=> pair(
+	to_category : {m : Monoid} -> Category(Unit, {_a, _b} => Monoid.T(m)) :=> (
 		{_a} => Monoid.zero(m),
-		pair(
+
 			{_a, _b, _c, f, g} => Monoid.op(m, f, g),
-			pair(
+
 				{_a, _b, f} => Monoid.lid(m, f),
-				pair(
+
 					{_a, _b, f} => Monoid.rid(m, f),
-					{_a, _b, _c, _d, f, g, h} => Monoid.assoc(m, f, g, h)))))
+					{_a, _b, _c, _d, f, g, h} => Monoid.assoc(m, f, g, h))
 }
 
 /// Extensional category of level-0 sets and total functions (pointwise `Eq` laws)
@@ -302,12 +302,12 @@ TypeCat : Record {
 	rid : {A : SetType_0, B : SetType_0, f : A -> B, x : A} -> Eq(comp(A, B, B, f, id(B))(x), f(x))
 	assoc : {A : SetType_0, B : SetType_0, C : SetType_0, D : SetType_0, f : A -> B, g : B -> C, h : C -> D, x : A} ->
 		Eq(comp(A, C, D, comp(A, B, C, f, g), h)(x), comp(A, B, D, f, comp(B, C, D, g, h))(x))
-} := pair(
+} := (
 	{_A, x} => x,
-	pair(
+
 		{_A, _B, _C, f, g, x} => g(f(x)),
-		pair(
+
 			{_A, _B, _f, _x} => t,
-			pair(
+
 				{_A, _B, _f, _x} => t,
-				{_A, _B, _C, _D, _f, _g, _h, _x} => t))))
+				{_A, _B, _C, _D, _f, _g, _h, _x} => t)

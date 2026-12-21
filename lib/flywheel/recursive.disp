@@ -57,7 +57,7 @@ raw let seed := {dir, flags, examples} => {
 	let cmd := experiment_option(flags, "--llm", "")
 	let replay := experiment_option(flags, "--replay", "")
 	if (cmd != "" && replay != "") { Archive.fail("choose either a model or a saved response") }
-	else if (cmd == "" && replay == "") { IO.pure(pair([], "local")) }
+	else if (cmd == "" && replay == "") { IO.pure(([], "local")) }
 	else {
 		let rows := map(examples, {ex} => {
 			let (arity, pass, emitter) := ex
@@ -82,18 +82,18 @@ raw let seed := {dir, flags, examples} => {
 		let rows := Archive.lines(data)
 		let rule := if (raw_len(rows) == 1) { Policy.read(rows.head) } else { [] }
 		_ <- IO.print(raw_str_concat(["response ", id, if (rule.is_nil) { " rejected" } else { " accepted for validation" }]))
-		IO.pure(pair(if (rule.is_nil) { [] } else { [rule] }, id))
+		IO.pure((if (rule.is_nil) { [] } else { [rule] }, id))
 	}
 }
 
 raw let failure := {result} =>
-	if (SearchResult.status(result) != "complete") { pair(SearchResult.status(result), []) }
-	else if (SearchResult.attempts(result).is_nil) { pair("no attempts", []) }
+	if (SearchResult.status(result) != "complete") { (SearchResult.status(result), []) }
+	else if (SearchResult.attempts(result).is_nil) { ("no attempts", []) }
 	else { Trial.evidence(SearchResult.attempts(result).head) }
 
 raw let finish := {dir, parent, start, setup, deadline, uses, result, context} => {
 	let won := Search.won(result)
-	let (why, rejected) := if (won) { pair("", []) } else { failure(result) }
+	let (why, rejected) := if (won) { ("", []) } else { failure(result) }
 	let (policy, gain, lines) := if (won) { Trial.evidence(Search.winner(result)) } else { ([], U64.zero, raw_rev(rejected)) }
 	let desc := raw_str_concat(["parent=", parent, " policy=", Policy.show(policy), " reason=", why])
 	let rows := raw_append(cons(desc, context), lines)
@@ -163,7 +163,7 @@ raw let rec apply_policy := {tools, dir, current, targets, out, fuel, deadline, 
 				}
 				_ <- IO.print(raw_str_concat(["solved ", name, " policy=", Policy.show(current), " choices=", label,
 					" view=", view, " body=", id, " search_ns=", Cost.show(SearchResult.elapsed(result))]))
-				apply_policy(tools, dir, current, targets.tail, out, SearchResult.remaining(result), deadline, cons(pair(name, checked.snd), views))
+				apply_policy(tools, dir, current, targets.tail, out, SearchResult.remaining(result), deadline, cons((name, checked.snd), views))
 			}
 		}
 	}

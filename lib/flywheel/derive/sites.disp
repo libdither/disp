@@ -13,7 +13,7 @@ raw open use raw "kernel.disp"
 
 raw let shape := {e} => {
 	let (tag, post, xs) := e
-	if (tag == "Call" && raw_len(xs) == 2 && xs.head.fst == "Call") { t(pair(post, xs.head.snd.fst)) }
+	if (tag == "Call" && raw_len(xs) == 2 && xs.head.fst == "Call") { t((post, xs.head.snd.fst)) }
 	else { t }
 }
 

@@ -23,17 +23,17 @@ raw rec meta_same_artifacts := {a, b} =>
 	}
 
 raw let rec measure := {states, cost, outputs} =>
-	if (states.is_nil) { IO.pure(pair(cost, outputs)) }
+	if (states.is_nil) { IO.pure((cost, outputs)) }
 	else {
 		let state := states.head
 		let best := MetaTargetState.inc_opt(state)
-		if (best.fst != "Some" || not(MetaWinner.cert(best.snd))) { IO.pure(pair(U64.max, [])) }
+		if (best.fst != "Some" || not(MetaWinner.cert(best.snd))) { IO.pure((U64.max, [])) }
 		else {
 			let tgt := MetaTargetState.target(state)
 			let w := MetaTarget.weight(tgt)
 			let weight := if (is_zero(w)) { 1 } else { w }
 			run <- meta_bench_samples(MetaWinner.bytes(best.snd), MetaWinner.tconsts(best.snd), MetaTarget.samples(tgt))
-			if (run.fst != "Ok" || U64.is_zero(run.snd.snd)) { IO.pure(pair(U64.max, [])) }
+			if (run.fst != "Ok" || U64.is_zero(run.snd.snd)) { IO.pure((U64.max, [])) }
 			else {
 				let delta := Cost.scale(U64.of_nat(weight), run.snd.snd)
 				measure(states.tail, Cost.add(cost, delta), cons(run.snd.fst, outputs))
@@ -48,7 +48,7 @@ raw let rec compare := {first, second, reverse_order, n, pairs} =>
 		b <- measure(second, U64.zero, [])
 		if (a.fst == U64.max || b.fst == U64.max || a.snd != b.snd) { IO.pure(U64.zero) }
 		else {
-			let pair_cost := if (reverse_order) { pair(b.fst, a.fst) } else { pair(a.fst, b.fst) }
+			let pair_cost := if (reverse_order) { (b.fst, a.fst) } else { (a.fst, b.fst) }
 			compare(second, first, not(reverse_order), nat_pred(n), cons(pair_cost, pairs))
 		}
 	}

@@ -13,7 +13,7 @@ raw let rec combines := {src, op, e} =>
 raw let binary := {fns, i} => {
 	let fn := raw_nth(fns, i)
 	let checked := Term.check(i, fn, [])
-	if (Term.arity(fn) == 2 && is_stem(checked)) { t(pair(i, checked.fst.fst)) }
+	if (Term.arity(fn) == 2 && is_stem(checked)) { t((i, checked.fst.fst)) }
 	else { t }
 }
 
@@ -34,11 +34,11 @@ raw let producer := {base, src, consumer, args} => {
 		not(all(extra, {i} => is_stem(Term.check(i, raw_nth(fns, i), [])))) ||
 		not(is_stem(Term.check(src, fn, Term.signatures(fns, calls))))) { t }
 	else {
-		let op_def := pair(index, Term.body(raw_nth(fns, index)))
-		let post_def := pair(post.fst, Term.body(raw_nth(fns, post.fst)))
+		let op_def := (index, Term.body(raw_nth(fns, index)))
+		let post_def := (post.fst, Term.body(raw_nth(fns, post.fst)))
 		let defs := if (implicit) { [op_def] } else { [op_def, post_def] }
-		let helpers := map(extra, {i} => pair(i, Term.body(raw_nth(fns, i))))
-		t((src, pair(op.fst, post), args, defs ++ helpers))
+		let helpers := map(extra, {i} => (i, Term.body(raw_nth(fns, i))))
+		t((src, (op.fst, post), args, defs ++ helpers))
 	}
 }
 
@@ -89,7 +89,7 @@ raw impl Roles {
 		else {
 			let defs := [(calls.head, Term.body(raw_nth(fns, calls.head))), (i, src)]
 			let args := if (entry == i) { Term.vars(0, 2) } else { body.snd.snd }
-			t((i, pair(op.fst, pair(i, checked.fst.fst)), args, defs))
+			t((i, (op.fst, i, checked.fst.fst), args, defs))
 		}
 	}
 }

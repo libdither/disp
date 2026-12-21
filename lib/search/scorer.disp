@@ -122,10 +122,10 @@ impl Scorer {
 
 impl Case {
 	/// A program should answer `output` on `input`
-	expect : {input : Tree, output : Tree} -> Case(Tree) :=> pair(input, Scorer.exactly(output))
+	expect : {input : Tree, output : Tree} -> Case(Tree) :=> (input, Scorer.exactly(output))
 
 	/// An optimizer should do well on `L`, counted `w` times: a list of these is a meta-scorer
-	solve : {w : Nat, L : Scorer} -> Case(Scorer) :=> pair(L, Scorer.scale(w, L))
+	solve : {w : Nat, L : Scorer} -> Case(Scorer) :=> (L, Scorer.scale(w, L))
 }
 
 /// `lo` never scores a candidate above `hi`, so `lo` reaching a bound proves `hi` does

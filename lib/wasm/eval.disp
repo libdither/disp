@@ -61,7 +61,7 @@ raw rec trie_get :: {c : Trie(V), k : Word} -> V :=>
 	if (is_fork(k)) { trie_get(trie_get(c, k.snd), k.fst) } else if (k) { c.snd } else { c.fst }
 raw rec trie_set :: {c : Trie(V), k : Word, v : V} -> Trie(V) :=>
 	if (is_fork(k)) { trie_set(c, k.snd, trie_set(trie_get(c, k.snd), k.fst, v)) }
-	else if (k) { pair(c.fst, v) } else { pair(v, c.snd) }
+	else if (k) { (c.fst, v) } else { (v, c.snd) }
 raw cache_empty :: Trie(Option(U64)) := Bits.twice(Bits.twice(Bits.twice(Bits.twice(None))))
 raw let two := U64.of_nat(2)
 raw let three := U64.of_nat(3)
@@ -104,22 +104,22 @@ raw cmp_prim :: {p : U64 -> U64 -> Bool} -> U64 -> U64 -> U64 :=> {a, b} => U64.
 raw impl Wasm {
 	/// the binary primitives by tag: pair(tag, f) with f(a, b) the pushed word (or tree)
 	binops :: List(Pair(String, U64 -> U64 -> U64)) := [
-		pair("Add", U64.add), pair("Sub", U64.sub), pair("Mul", U64.mul),
-		pair("And", U64.bit_and), pair("Or", U64.bit_or), pair("Xor", U64.bit_xor),
-		pair("Shl", U64.shl), pair("ShrU", U64.shr_u),
-		pair("Eq", cmp_prim(U64.eq)),
-		pair("LtU", cmp_prim(U64.lt_u)),
-		pair("LeU", cmp_prim(U64.le_u)),
-		pair("TMkFork", pair),
-		pair("TEq", cmp_prim(tree_eq)),
-		pair("TApply", {f, x} => f(x))
+		("Add", U64.add), ("Sub", U64.sub), ("Mul", U64.mul),
+		("And", U64.bit_and), ("Or", U64.bit_or), ("Xor", U64.bit_xor),
+		("Shl", U64.shl), ("ShrU", U64.shr_u),
+		("Eq", cmp_prim(U64.eq)),
+		("LtU", cmp_prim(U64.lt_u)),
+		("LeU", cmp_prim(U64.le_u)),
+		("TMkFork", pair),
+		("TEq", cmp_prim(tree_eq)),
+		("TApply", {f, x} => f(x))
 	]
 	/// the unary tree primitives by tag: pair(tag, f) with f(v) the pushed tree
 	tree_unops :: List(Pair(String, Tree -> Tree)) := [
-		pair("TTag", {v} => triage(U64.zero, {_c} => U64.one, {_l, _r} => two, v)),
-		pair("TChild0", {v} => triage(t, {c} => c, {l, _r} => l, v)),
-		pair("TChild1", {v} => triage(t, {_c} => t, {_l, r} => r, v)),
-		pair("TMkStem", {c} => t(c))
+		("TTag", {v} => triage(U64.zero, {_c} => U64.one, {_l, _r} => two, v)),
+		("TChild0", {v} => triage(t, {c} => c, {l, _r} => l, v)),
+		("TChild1", {v} => triage(t, {_c} => t, {_l, r} => r, v)),
+		("TMkStem", {c} => t(c))
 	]
 }
 
@@ -337,7 +337,7 @@ raw rec decode :: {ins : WInstr} -> Prims -> Tree -> Step :=> {
 	}
 }
 
-raw let w_report :: {status : String, v : U64, s : WState} -> WResult :=> pair(status, pair(v, pair(s.store.mem, pair(s.meter.ops, s.store.misses))))
+raw let w_report :: {status : String, v : U64, s : WState} -> WResult :=> (status, v, s.store.mem, s.meter.ops, s.store.misses)
 
 /// what a function's unset locals and memory words hold: t in a WTFunc/WTModule, the zero word otherwise
 raw let w_func_pad :: {f : WFunc} -> Tree :=> if (f.fst == "WTFunc" || f.fst == "WTModule") { t } else { U64.zero }
@@ -345,7 +345,7 @@ raw let w_func_pad :: {f : WFunc} -> Tree :=> if (f.fst == "WTFunc" || f.fst == 
 raw let decode_fn_meta := {f} => {
 	let pad := w_func_pad(f)
 	let arity := WFunc.arity(f)
-	pair(stage_pop_n(arity), pair(fit_with(pad, WFunc.num_locals(f), []), map(WFunc.body(f), decode)))
+	(stage_pop_n(arity), fit_with(pad, WFunc.num_locals(f), []), map(WFunc.body(f), decode))
 }
 raw let mk_call_fn := {decoded_fns, prims} =>
 	fix({self, idx, s} =>
@@ -376,7 +376,7 @@ raw impl Wasm {
 			let entry_fn := if (valid_entry) { list_at(fns, entry) } else { WTFunc.new(0, 0, 0, [WInstr.Trap]) }
 			let mw := WFunc.mem_words(entry_fn)
 			let limit := U64.of_nat(mw)
-			let (_, extra_locals, entry_code) := if (valid_entry) { list_at(decoded_fns, entry) } else { pair(stage_pop_n(0), pair([], map([WInstr.Trap], decode))) }
+			let (_, extra_locals, entry_code) := if (valid_entry) { list_at(decoded_fns, entry) } else { (stage_pop_n(0), [], map([WInstr.Trap], decode)) }
 			let build_locals := stage_fit_with(pad, WFunc.arity(entry_fn), extra_locals)
 			let build_mem := if (is_zero(mw)) { {_m} => [] } else { {m} => fit_with(pad, mw, m) }
 			{prims} => {
@@ -400,7 +400,7 @@ raw impl Wasm {
 			let extra_locals := fit_with(pad, WFunc.num_locals(prog), [])
 			let limit := U64.of_nat(mw)
 			let arity := WFunc.arity(prog)
-			let decoded_fns := [pair(stage_pop_n(arity), pair(extra_locals, code))]
+			let decoded_fns := [(stage_pop_n(arity), extra_locals, code)]
 			let build_locals := stage_fit_with(pad, arity, extra_locals)
 			let build_mem := if (is_zero(mw)) { {_m} => [] } else { {m} => fit_with(pad, mw, m) }
 			{prims} => {
@@ -424,9 +424,9 @@ raw impl Wasm {
 	/// run `prog` on pair(pair(args, mem_init), fuel)
 	exec_raw :: {prog : WFunc, input : Pair(Pair(List(U64), List(U64)), Nat)} -> WResult :=> Wasm.exec_with(Wasm.binops, prog, input)
 
-	exec :: {prog : WFunc, args : List(U64), mem : List(U64), fuel : Nat} -> WResult :=> Wasm.exec_raw(prog, pair(pair(args, mem), fuel))
+	exec :: {prog : WFunc, args : List(U64), mem : List(U64), fuel : Nat} -> WResult :=> Wasm.exec_raw(prog, ((args, mem), fuel))
 	/// Wasm.exec for a WTFunc: args, memory and the result are trees
-	exec_tree :: {prog : WFunc, args : List(Tree), mem : List(Tree), fuel : Nat} -> WResult :=> Wasm.exec_raw(prog, pair(pair(args, mem), fuel))
+	exec_tree :: {prog : WFunc, args : List(Tree), mem : List(Tree), fuel : Nat} -> WResult :=> Wasm.exec_raw(prog, ((args, mem), fuel))
 	status :: WResult -> String := pair_fst
 	result :: WResult -> U64 := {r} => { let (_, v, _) := r; v }
 	mem :: WResult -> List(U64) := {r} => { let (_, _, m, _) := r; m }

@@ -341,7 +341,7 @@ raw let rec add_nat_range_consts := {i, n, acc} =>
 raw let rec assign_const_ids := {vals, next_id, acc} =>
 	match vals {
 		[]         => (raw_rev(acc), next_id),
-		[v, ...tl] => assign_const_ids(tl, succ(next_id), [pair(v, next_id), ...acc]),
+		[v, ...tl] => assign_const_ids(tl, succ(next_id), [(v, next_id), ...acc]),
 	}
 
 raw let rec lookup_const_id := {consts, val} => {
@@ -1650,7 +1650,7 @@ raw let rec lookup_def := {defs, target} =>
 
 raw let def_fresh := {defs, id, info, bound} =>
 	if (id_in_bound(id, bound) && is_zero(lookup_def(defs, id).fst)) {
-		(true, [pair(id, info), ...defs])
+		(true, [(id, info), ...defs])
 	} else { (false, defs) }
 
 raw let rec collect_types := {defs, xs, chk, acc_rev} =>
@@ -1700,7 +1700,7 @@ raw let rec has_blk_pair := {xs, a, b} =>
 
 raw let add_val_use := {cur_lbl, def_blk, val_uses} =>
 	if (def_blk == cur_lbl || has_blk_pair(val_uses, cur_lbl, def_blk)) { val_uses }
-	else { [pair(cur_lbl, def_blk), ...val_uses] }
+	else { [(cur_lbl, def_blk), ...val_uses] }
 
 raw let add_u64_uniq := {xs, w} =>
 	if (has_u64(xs, w)) { xs } else { [w, ...xs] }
@@ -1866,7 +1866,7 @@ raw let rec has_type_shape := {defs, shape} =>
 
 raw let def_fresh_nonagg_type := {defs, id, shape, bound} =>
 	if (has_type_shape(defs, shape)) { (false, defs) }
-	else { def_fresh(defs, id, (K_TYPE, pair(id, shape)), bound) }
+	else { def_fresh(defs, id, (K_TYPE, (id, shape)), bound) }
 
 raw let check_global_type_or_var := {op, wc, ops, bound, defs} =>
 	if (op == OP_TYPE_VOID) {
@@ -1897,20 +1897,20 @@ raw let check_global_type_or_var := {op, wc, ops, bound, defs} =>
 			let ld := lookup_def(defs, ops.tail.tail.head)
 			if (ed.fst == K_TYPE && is_data_ty(ed.snd) && ld.fst == K_CONST && is_int_ty(ld.snd.fst)
 				&& U64.lt_u(U_ZERO, ld.snd.snd) && is_nonneg_int_const(ld.snd.fst, ld.snd.snd)) {
-				def_fresh(defs, ops.head, (K_TYPE, pair(ops.head, (TY_ARR, (ed.snd, ld.snd.snd)))), bound)
+				def_fresh(defs, ops.head, (K_TYPE, (ops.head, (TY_ARR, (ed.snd, ld.snd.snd)))), bound)
 			} else { (false, defs) }
 		} else { (false, defs) }
 	} else if (op == OP_TYPE_RTARR) {
 		if (wc == 3) {
 			let ed := lookup_def(defs, ops.tail.head)
 			if (ed.fst == K_TYPE && is_data_ty(ed.snd)) {
-				def_fresh(defs, ops.head, (K_TYPE, pair(ops.head, (TY_RTARR, ed.snd))), bound)
+				def_fresh(defs, ops.head, (K_TYPE, (ops.head, (TY_RTARR, ed.snd))), bound)
 			} else { (false, defs) }
 		} else { (false, defs) }
 	} else if (op == OP_TYPE_STRUCT) {
 		if (nat_le(2, wc) && U64.le_u(U64.of_nat(wc), U_16385)) {
 			let (ok_m, m_info) := check_struct_members(defs, ops.tail, [], false, 0)
-			if (ok_m) { def_fresh(defs, ops.head, (K_TYPE, pair(ops.head, (TY_STRUCT, m_info))), bound) }
+			if (ok_m) { def_fresh(defs, ops.head, (K_TYPE, (ops.head, (TY_STRUCT, m_info))), bound) }
 			else { (false, defs) }
 		} else { (false, defs) }
 	} else if (op == OP_TYPE_FN) {
@@ -1927,7 +1927,7 @@ raw let check_global_type_or_var := {op, wc, ops, bound, defs} =>
 			let pd := lookup_def(defs, ops.tail.tail.head)
 			let ok_pt := pd.fst == K_TYPE && if (sc_w == U_TWELVE) { is_ptr_pointee_ty(pd.snd) } else { is_data_ty(pd.snd) }
 			if ((is_global_sc_u(sc_w) || sc_w == U_SEVEN) && ok_pt) {
-				def_fresh(defs, ops.head, (K_TYPE, pair(ops.head, (TY_PTR, (U64.to_nat(sc_w), pd.snd)))), bound)
+				def_fresh(defs, ops.head, (K_TYPE, (ops.head, (TY_PTR, (U64.to_nat(sc_w), pd.snd)))), bound)
 			} else { (false, defs) }
 		} else { (false, defs) }
 	} else if (op == OP_CONSTANT) {
@@ -2378,7 +2378,7 @@ raw let rec build_dag_blocks := {blocks, entry_lbl, reachable, loop_hdrs, blks} 
 		[item, ...tl] =>
 			if (has_u64(reachable, item.fst)) {
 				[
-					pair(item.fst, filter_dag_succs(blocks, entry_lbl, reachable, loop_hdrs, item.fst, item.snd)),
+					(item.fst, filter_dag_succs(blocks, entry_lbl, reachable, loop_hdrs, item.fst, item.snd)),
 					...build_dag_blocks(blocks, entry_lbl, reachable, loop_hdrs, tl)
 				]
 			} else {
@@ -2839,7 +2839,7 @@ raw let rec validate_insts := {ws, bound, sec, st, flags, env, fn_cfg} => {
 							id_in_bound(tgt, bound) && tgt != entry_lbl
 							&& {
 								let st1 := ((true, (cur_fn, (cur_rty, []))), (false, (0, (true, (false, (cur_lbl, (entry_lbl, false)))))))
-								let fc1 := (fn_lbls, ([tgt, ...fn_lbl_refs], ([pair(cur_lbl, [tgt]), ...blocks], (merges, (used_merges, (used_conts, (val_uses, unmerged_brcs)))))))
+								let fc1 := (fn_lbls, ([tgt, ...fn_lbl_refs], ([(cur_lbl, [tgt]), ...blocks], (merges, (used_merges, (used_conts, (val_uses, unmerged_brcs)))))))
 								validate_insts(tail_ws, bound, sec, st1, flags, env, fc1)
 							}
 						}
@@ -2854,7 +2854,7 @@ raw let rec validate_insts := {ws, bound, sec, st, flags, env, fn_cfg} => {
 							&& {
 								let st1 := ((true, (cur_fn, (cur_rty, []))), (false, (0, (true, (false, (cur_lbl, (entry_lbl, false)))))))
 								let lr1 := [l_t, l_f, ...fn_lbl_refs]
-								let b1 := [pair(cur_lbl, [l_t, l_f]), ...blocks]
+								let b1 := [(cur_lbl, [l_t, l_f]), ...blocks]
 								let ub1 := if (has_merge) { unmerged_brcs } else { [(cur_lbl, (l_t, l_f)), ...unmerged_brcs] }
 								let fc1 := (fn_lbls, (lr1, (b1, (merges, (used_merges, (used_conts, (vu1, ub1)))))))
 								validate_insts(tail_ws, bound, sec, st1, flags, env, fc1)
@@ -2864,7 +2864,7 @@ raw let rec validate_insts := {ws, bound, sec, st, flags, env, fn_cfg} => {
 						wc == 1 && ty_tag(cur_rty) == TY_VOID
 						&& {
 							let st1 := ((true, (cur_fn, (cur_rty, []))), (false, (0, (true, (false, (cur_lbl, (entry_lbl, false)))))))
-							let fc1 := (fn_lbls, (fn_lbl_refs, ([pair(cur_lbl, []), ...blocks], (merges, (used_merges, (used_conts, (val_uses, unmerged_brcs)))))))
+							let fc1 := (fn_lbls, (fn_lbl_refs, ([(cur_lbl, []), ...blocks], (merges, (used_merges, (used_conts, (val_uses, unmerged_brcs)))))))
 							validate_insts(tail_ws, bound, sec, st1, flags, env, fc1)
 						}
 					} else if (op == OP_RETURN_VAL) {
@@ -2874,7 +2874,7 @@ raw let rec validate_insts := {ws, bound, sec, st, flags, env, fn_cfg} => {
 							ok_v && vty == cur_rty
 							&& {
 								let st1 := ((true, (cur_fn, (cur_rty, []))), (false, (0, (true, (false, (cur_lbl, (entry_lbl, false)))))))
-								let fc1 := (fn_lbls, (fn_lbl_refs, ([pair(cur_lbl, []), ...blocks], (merges, (used_merges, (used_conts, (vu1, unmerged_brcs)))))))
+								let fc1 := (fn_lbls, (fn_lbl_refs, ([(cur_lbl, []), ...blocks], (merges, (used_merges, (used_conts, (vu1, unmerged_brcs)))))))
 								validate_insts(tail_ws, bound, sec, st1, flags, env, fc1)
 							}
 						}
@@ -2979,14 +2979,14 @@ raw let rec validate_insts := {ws, bound, sec, st, flags, env, fn_cfg} => {
 								if (wc != 4) { (false, U_ZERO) } else { (true, raw_nth(ops, 2)) }
 							} else { (false, U_ZERO) }
 						let ok_dup := not(is_zero(dec)) && not(has_dec_kind(decs, ops.head, dec))
-						let env1 := (defs, (fn_refs, (entry_ifaces, (used_vars, ([pair(ops.head, (dec, dval)), ...decs], mdecs)))))
+						let env1 := (defs, (fn_refs, (entry_ifaces, (used_vars, ([(ops.head, (dec, dval)), ...decs], mdecs)))))
 						ok_dup && ok_w && validate_insts(tail_ws, bound, 6, st, flags, env1, fn_cfg)
 					}
 				} else if (op == OP_MEM_DECORATE) {
 					nat_le(sec, 6) && wc == 5 && id_in_bound(ops.head, bound) && raw_nth(ops, 2) == U_35
 					&& not(lookup_mem_offset(mdecs, ops.head, ops.tail.head).fst)
 					&& U64.is_zero(U64.bit_and(raw_nth(ops, 3), U_THREE)) && {
-						let env1 := (defs, (fn_refs, (entry_ifaces, (used_vars, (decs, [pair(ops.head, (ops.tail.head, raw_nth(ops, 3))), ...mdecs])))))
+						let env1 := (defs, (fn_refs, (entry_ifaces, (used_vars, (decs, [(ops.head, (ops.tail.head, raw_nth(ops, 3))), ...mdecs])))))
 						validate_insts(tail_ws, bound, 6, st, flags, env1, fn_cfg)
 					}
 				} else if (nat_le(sec, 7) && (op == OP_CONSTANT || op == OP_VARIABLE || (nat_le(19, op) && nat_le(op, 33)))) {

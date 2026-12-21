@@ -23,7 +23,7 @@ test append([1, 2], [3]) = [1, 2, 3]
 test check(L -> L -> L, append) = true
 test ack(2, 2) = 7
 test check(binary, ack) = true
-test lookup(pair(t(3), t(5)), [true]) = 5
+test lookup((t(3), t(5)), [true]) = 5
 test check(Tree -> Tree -> Tree, lookup) = true
 test b_check_module_row(ROW_HYBRID, 5, 2048, swap_entries) = true
 
@@ -52,7 +52,7 @@ test is_stem(ih_proof) = true
 test eff_engine(H_ELIM, ih_proof.fst, Req.new(ih_ctx, ih_goal, ih_proof.fst)) = true
 
 // A chosen sibling or unrelated tree is not evidence about this child.
-let wrong := tree_rec(0, {_c, ih} => ih(pair(t, t)), {l, _r, _il, ir} => ir(pair(l, t)))
+let wrong := tree_rec(0, {_c, ih} => ih((t, t)), {l, _r, _il, ir} => ir((l, t)))
 test check(Tree -> Nat, wrong) = false
 test check(binary, fast) = false
 test check(Type_0, WNat) = true

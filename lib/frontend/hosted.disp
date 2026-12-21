@@ -16,7 +16,7 @@ raw let rec trim := {s} =>
 raw let rec skip_line := {s} =>
 	if (s.is_nil || s.head == 10) { s } else { skip_line(s.tail) }
 
-raw let error := pair("Err", "invalid #syntax header")
+raw let error := ("Err", "invalid #syntax header")
 
 raw let rec quoted := {s, name, lines} =>
 	if (s.is_nil || s.head == 10 || s.head == 13) { error }
@@ -25,17 +25,17 @@ raw let rec quoted := {s, name, lines} =>
 		let rest := trim(s.tail)
 		if (name.is_nil) { error }
 		else if (rest.is_nil || rest.head == 10 || rest.head == 59 || is_stem(after_prefix("//", rest))) {
-			pair("Ok", t(pair(raw_rev(name), raw_append(lines, skip_line(rest)))))
+			("Ok", t((raw_rev(name), raw_append(lines, skip_line(rest)))))
 		} else { error }
 	}
 
 raw let rec header := {source, lines} => {
 	let s := trim(source)
-	if (s.is_nil || s.head != 35 && s.head != 10) { pair("Ok", t) }
+	if (s.is_nil || s.head != 35 && s.head != 10) { ("Ok", t) }
 	else if (s.head == 10) { header(s.tail, cons(10, lines)) }
 	else {
 		let p := after_prefix("#syntax", s)
-		if (not(is_stem(p))) { pair("Ok", t) }
+		if (not(is_stem(p))) { ("Ok", t) }
 		else if (p.fst.is_nil || p.fst.head != 32 && p.fst.head != 9) { error }
 		else {
 			let arg := trim(p.fst)
@@ -51,7 +51,7 @@ raw let rec unspan := {e} =>
 raw let rec lower := {item} => {
 	let (tag, pay) := item
 	if (tag == "ItemSpan") { lower(pay.snd) }
-	else if (tag == "Open") { t(pair(tag, unspan(pay))) }
+	else if (tag == "Open") { t((tag, unspan(pay))) }
 	else if (tag == "Let" || tag == "Def") {
 		let (nm, ty, val) := pay
 		let expr := unspan(val)
@@ -66,11 +66,11 @@ raw let rec lower := {item} => {
 }
 
 raw let rec items := {xs, rev} =>
-	if (xs.is_nil) { pair("Ok", raw_rev(rev)) }
-	else if (not(is_fork(xs)) || not(is_fork(xs.head))) { pair("Err", "malformed syntax result") }
+	if (xs.is_nil) { ("Ok", raw_rev(rev)) }
+	else if (not(is_fork(xs)) || not(is_fork(xs.head))) { ("Err", "malformed syntax result") }
 	else {
 		let one := lower(xs.head)
-		if (not(is_stem(one))) { pair("Err", "unsupported syntax item") }
+		if (not(is_stem(one))) { ("Err", "unsupported syntax item") }
 		else { items(xs.tail, cons(one.fst, rev)) }
 	}
 
@@ -78,9 +78,9 @@ raw impl Hosted {
 	header := {s} => header(s, [])
 	parse := {parser, src} => {
 		let result := parser(src)
-		if (not(is_fork(result))) { pair("Err", "malformed syntax result") }
+		if (not(is_fork(result))) { ("Err", "malformed syntax result") }
 		else if (result.fst == "Ok") { items(result.snd, []) }
 		else if (result.fst == "Err") { result }
-		else { pair("Err", "malformed syntax result") }
+		else { ("Err", "malformed syntax result") }
 	}
 }

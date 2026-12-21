@@ -5,16 +5,16 @@ open use raw "../flywheel/accumulate.disp"
 open use raw "../flywheel/cert.disp"
 open use "../wasm/fo_compiler.disp"
 
-let xs := pair("Var", 0)
-let ys := pair("Var", 1)
-let hd := pair("Fst", xs)
-let tl := pair("Snd", xs)
-let nil := pair("Leaf", t)
+let xs := ("Var", 0)
+let ys := ("Var", 1)
+let hd := ("Fst", xs)
+let tl := ("Snd", xs)
+let nil := ("Leaf", t)
 let empty := ("IsTag", 0, xs)
 let recur := ("Call", 0, [tl])
-let unary := {step} => ("FoFn", pair(1, 0), ("If", empty, nil, step))
+let unary := {step} => ("FoFn", (1, 0), ("If", empty, nil, step))
 let count := ("FoMod", [unary(("Fork", nil, recur))], 0)
-let append_fn := ("FoFn", pair(2, 0), ("If", empty, ys, ("Fork", hd, ("Call", 1, [tl, ys]))))
+let append_fn := ("FoFn", (2, 0), ("If", empty, ys, ("Fork", hd, ("Call", 1, [tl, ys]))))
 let reverse := {elem, helper} => {
 	let step := ("Call", 1, [recur, ("Fork", elem, nil)])
 	("FoMod", [unary(step), helper], 0)
@@ -29,7 +29,7 @@ test reversals.head.fst = "accumulate-reverse"
 test verify(count, lengths.head.snd) = true
 test verify(rev, reversals.head.snd) = true
 test verify(count, reversals.head.snd) = false
-test verify(reverse(pair("Const", "__CERT_HD__"), append_fn), reversals.head.snd) = false
+test verify(reverse(("Const", "__CERT_HD__"), append_fn), reversals.head.snd) = false
 test fw_accumulator_candidates(reverse(hd, unary(xs))) = []
 test fw_accumulator_candidates(reverse(tl, append_fn)) = []
 test fw_accumulator_candidates(("FoMod", [unary(("Fork", hd, recur))], 0)) = []
@@ -38,7 +38,7 @@ test fw_accumulator_candidates(reversals.head.snd) = []
 let check_method := {binding, param, body, lowered} => {
 	let alias := Core.lam("short", Core.lam(param, body))
 	let source := Core.app(Core.lit(fix), Core.lam("self", Core.app(alias, binding)))
-	let none := pair("None", t)
+	let none := ("None", t)
 	let code := ("FoMod", [Fo.fn(1, 0, lowered)], 0)
 	Fo.verify_core_mod([], [], [], none, [("Top", source, none)], code)
 }

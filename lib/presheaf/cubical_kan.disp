@@ -12,7 +12,7 @@ open use "../presheaf.disp"
 open use "./cubical.disp"
 open use "./kan_core.disp"
 
-let elab_settings := cons(pair("seed_depth", 16), elab_settings)
+let elab_settings := cons(("seed_depth", 16), elab_settings)
 
 impl Kan {
 	/// Open 2-box in `X` (delegated to `KanCore.OpenBox`)
@@ -79,13 +79,13 @@ impl Kan {
 			{k, m, g, _f, v} => { let b2 := B.snd(k, m, g, v.fst); (b2, {_e} => (from(k, b2), sect(k, b2))) }
 		)
 
-	/// Endpoint coercion pair for `Kan.TypeLine`
-	Coes : Cube.PSh -> Cube.PSh -> Type_0 := {A, B} =>
-		Pair({m : Nat} -> A.fst(m) -> B.fst(m), {m : Nat} -> B.fst(m) -> A.fst(m))
-
 	/// Line of cubical types `I -> U`: `UnivAt(1)` family paired with endpoint coercions
 	TypeLine : Cube.PSh -> Cube.PSh -> Type_1 := {A, B} =>
-		Pair(PSh.UnivAt(Nat, Cube.Hom, Cube.comp, 1), Kan.Coes(A, B))
+		Record {
+			U : PSh.UnivAt(Nat, Cube.Hom, Cube.comp, 1)
+			coe01 : {m : Nat} -> A.fst(m) -> B.fst(m)
+			coe10 : {m : Nat} -> B.fst(m) -> A.fst(m)
+		}
 
 	/// Constant type line `refl_line(A)`
 	refl_line : {A : Cube.PSh} -> Kan.TypeLine(A, A) :=>

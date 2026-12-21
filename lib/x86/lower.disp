@@ -90,7 +90,7 @@ raw let xir_divmod_s := {a, b} => {
 	let (uq, ur) := U64.divmod_u(ua, ub)
 	let q := if (sa != sb) { U64.sub(U64.zero, uq) } else { uq }
 	let rem := if (sa) { U64.sub(U64.zero, ur) } else { ur }
-	pair(q, rem)
+	(q, rem)
 }
 
 /// Evaluate a 64-bit `XBinOp` on two `U64` operands.

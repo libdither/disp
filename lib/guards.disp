@@ -37,10 +37,10 @@ raw let guarded_checks := {checks, wrap, fn_type} => {old, req} =>
 			let pf := field(u, "proof")
 			let d := field_or(u, "depth", CHECK_DEPTH)
 			let fl := field_or(u, "fuel", CHECK_FUEL)
-			let (edges, locals) := field_or(req, "context", pair(nil, nil))
+			let (edges, locals) := field_or(req, "context", (nil, nil))
 			let known := if (is_stem(fn_type)) {
 				let T := stem_child(fn_type)
-				guard_prepend(locals, [pair("old", pair(T, stem_child(old))), pair("new", pair(T, cand))])
+				guard_prepend(locals, [("old", T, stem_child(old)), ("new", T, cand)])
 			} else { locals }
 			let obligations := guard_prepend(known, checks(stem_child(old), cand, pf))
 			if let Stem(row) = guard_row(req) {
@@ -56,10 +56,10 @@ raw let guarded_checks := {checks, wrap, fn_type} => {old, req} =>
 raw let checked_guard := {checks, wrap} => guarded_checks(checks, wrap, t)
 
 raw let fn_guard := {T, rel} =>
-	guarded_checks({old, cand, pf} => [pair("rewrite", pair(rel(old, cand), pf))], {cand} => cand, t(T))
+	guarded_checks({old, cand, pf} => [("rewrite", rel(old, cand), pf)], {cand} => cand, t(T))
 
 raw rel_guard := {rel} =>
-	checked_guard({old, cand, pf} => [pair("rewrite", pair(rel(old, cand), pf))], {cand} => cand)
+	checked_guard({old, cand, pf} => [("rewrite", rel(old, cand), pf)], {cand} => cand)
 
 raw equiv_guard := rel_guard({old, new} => Eq(new, old))
 raw typed_fn_equiv_guard := {A, B} => fn_guard(A -> B, {old, new} => {x : A} -> Eq(new(x), old(x)))
@@ -77,9 +77,9 @@ raw iso_guard := {A, B, e} =>
 		let conj := {g} => {a} => from(g(to(a)))
 		checked_guard(
 			{old, g, pf} => [
-				pair("equiv", pair(Equiv(A, B), e)),
-				pair("cand", pair(B -> B, g)),
-				pair("rewrite", pair(Path(A -> A, old, conj(g)), pf))
+				("equiv", Equiv(A, B), e),
+				("cand", B -> B, g),
+				("rewrite", Path(A -> A, old, conj(g)), pf)
 			],
 			conj)
 	}
@@ -91,9 +91,9 @@ raw iso_guard_2 := {A, B, e} =>
 		let conj := {g} => {a, b} => from(g(to(a), to(b)))
 		checked_guard(
 			{old, g, pf} => [
-				pair("equiv", pair(Equiv(A, B), e)),
-				pair("cand", pair(B -> B -> B, g)),
-				pair("rewrite", pair(Path(A -> A -> A, old, conj(g)), pf))
+				("equiv", Equiv(A, B), e),
+				("cand", B -> B -> B, g),
+				("rewrite", Path(A -> A -> A, old, conj(g)), pf)
 			],
 			conj)
 	}
@@ -106,10 +106,10 @@ raw iso_guard_io := {A, B, eA, C, D, eC} =>
 		let conj := {g} => {a} => fromC(g(toA(a)))
 		checked_guard(
 			{old, g, pf} => [
-				pair("equiv_in", pair(Equiv(A, B), eA)),
-				pair("equiv_out", pair(Equiv(C, D), eC)),
-				pair("cand", pair(B -> D, g)),
-				pair("rewrite", pair(Path(A -> C, old, conj(g)), pf))
+				("equiv_in", Equiv(A, B), eA),
+				("equiv_out", Equiv(C, D), eC),
+				("cand", B -> D, g),
+				("rewrite", Path(A -> C, old, conj(g)), pf)
 			],
 			conj)
 	}
@@ -122,10 +122,10 @@ raw iso_guard_2_io := {A, B, eA, C, D, eC} =>
 		let conj := {g} => {a, b} => fromC(g(toA(a), toA(b)))
 		checked_guard(
 			{old, g, pf} => [
-				pair("equiv_in", pair(Equiv(A, B), eA)),
-				pair("equiv_out", pair(Equiv(C, D), eC)),
-				pair("cand", pair(B -> B -> D, g)),
-				pair("rewrite", pair(Path(A -> A -> C, old, conj(g)), pf))
+				("equiv_in", Equiv(A, B), eA),
+				("equiv_out", Equiv(C, D), eC),
+				("cand", B -> B -> D, g),
+				("rewrite", Path(A -> A -> C, old, conj(g)), pf)
 			],
 			conj)
 	}

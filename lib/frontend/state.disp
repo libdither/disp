@@ -47,7 +47,7 @@ raw st_finalize_exports :: {exports_rev : List(Tree)} -> List(Tree) :=>
 raw st_add_core_entry :: {cm : List(Tree), val : Tree, cir : Tree} -> List(Tree) :=>
 	if (cir.fst == "CLit" && cir.snd == val) { cm }
 	else if (is_stem(raw_assoc_lookup(cm, val))) { cm }
-	else { cons(pair(val, cir), cm) }
+	else { cons((val, cir), cm) }
 
 /// Merge `(val, pre_cir)` entries from `src` into `dst`, keeping existing keys in `dst`.
 raw rec st_merge_core_map :: {src : List(Tree), dst : List(Tree)} -> List(Tree) :=>
@@ -61,29 +61,29 @@ raw rec st_merge_core_map :: {src : List(Tree), dst : List(Tree)} -> List(Tree) 
 // ---- 2. Module Artifact (`ModArt`) & Import Request (`ModReq`) constructors / accessors
 
 raw mk_mod_art :: {exports : List(Tree), rec_meta : List(Tree), tests : List(Tree), deltas : List(Tree)} -> Tree :=>
-	pair("ModArt", [exports, rec_meta, tests, deltas])
+	("ModArt", [exports, rec_meta, tests, deltas])
 
 raw mk_mod_art_with_core :: {exports : List(Tree), rec_meta : List(Tree), tests : List(Tree), deltas : List(Tree), core_map : List(Tree)} -> Tree :=>
-	pair("ModArt", [exports, rec_meta, tests, deltas, core_map])
+	("ModArt", [exports, rec_meta, tests, deltas, core_map])
 
 raw mk_mod_art_full :: {exports : List(Tree), rec_meta : List(Tree), tests : List(Tree), deltas : List(Tree), core_map : List(Tree), export_cirs : List(Tree)} -> Tree :=>
-	pair("ModArt", [exports, rec_meta, tests, deltas, core_map, export_cirs])
+	("ModArt", [exports, rec_meta, tests, deltas, core_map, export_cirs])
 
 raw mk_mod_art_all :: {exports : List(Tree), rec_meta : List(Tree), tests : List(Tree), deltas : List(Tree), core_map : List(Tree), export_cirs : List(Tree), all_bindings : List(Tree)} -> Tree :=>
-	pair("ModArt", [exports, rec_meta, tests, deltas, core_map, export_cirs, all_bindings])
+	("ModArt", [exports, rec_meta, tests, deltas, core_map, export_cirs, all_bindings])
 
 /// Build the runtime record once, in the final export order, independent of the caller's syntax.
 raw rec raw_record_val := {fields} =>
-	if (fields.is_nil) { pair([], []) }
+	if (fields.is_nil) { ([], []) }
 	else {
 		let (names, values) := raw_record_val(fields.tail)
-		pair(cons(fields.head.fst, names), cons(fields.head.snd, values))
+		(cons(fields.head.fst, names), cons(fields.head.snd, values))
 	}
 
 raw mk_mod_art_typed :: {exports : List(Tree), rec_meta : List(Tree), tests : List(Tree), deltas : List(Tree), core_map : List(Tree), export_cirs : List(Tree), all_bindings : List(Tree), export_types : List(Tree), export_guards : List(Tree), checked : List(Tree)} -> Tree :=>
-	pair("ModArt", [exports, rec_meta, tests, deltas, core_map, export_cirs, all_bindings, export_types, export_guards, checked, raw_record_val(exports)])
+	("ModArt", [exports, rec_meta, tests, deltas, core_map, export_cirs, all_bindings, export_types, export_guards, checked, raw_record_val(exports)])
 
-raw art_with_records := {art, records} => pair("ModArt", st_append(art.snd, [records]))
+raw art_with_records := {art, records} => ("ModArt", st_append(art.snd, [records]))
 
 raw art_records :: {a : Tree} -> List(Tree) :=>
 	if (nat_le(12, raw_len(a.snd))) { raw_nth(a.snd, 11) } else { [] }
@@ -115,7 +115,7 @@ raw rec st_guards_of_exports :: {guards : List(Tree), exps : List(Tree)} -> List
 	else { st_guards_of_exports(guards.tail, exps) }
 
 raw mk_mod_req :: {path : Tree, is_raw : Tree, fills : List(Tree)} -> Tree :=>
-	pair("ModReq", [path, is_raw, fills])
+	("ModReq", [path, is_raw, fills])
 
 raw req_path   :: {r : Tree} -> Tree :=> raw_nth(r.snd, 0)
 raw req_is_raw :: {r : Tree} -> Tree :=> raw_nth(r.snd, 1)
@@ -124,10 +124,10 @@ raw req_fills  :: {r : Tree} -> List(Tree) :=> raw_nth(r.snd, 2)
 // ---- 3. `FrontConfig` = `pair("FConfig", [raw_mode, fills, is_abstract, import_stack, mod_cache, vocab])`
 
 raw mk_front_config :: {raw_mode : Tree, fills : List(Tree), is_abstract : Tree, import_stack : List(Tree), mod_cache : List(Tree)} -> Tree :=>
-	pair("FConfig", [raw_mode, fills, is_abstract, import_stack, mod_cache, pair(t, pair(t, t))])
+	("FConfig", [raw_mode, fills, is_abstract, import_stack, mod_cache, (t, t, t)])
 
 raw mk_front_config_vocab :: {raw_mode : Tree, fills : List(Tree), is_abstract : Tree, import_stack : List(Tree), mod_cache : List(Tree), vocab : Tree} -> Tree :=>
-	pair("FConfig", [raw_mode, fills, is_abstract, import_stack, mod_cache, vocab])
+	("FConfig", [raw_mode, fills, is_abstract, import_stack, mod_cache, vocab])
 
 raw cfg_raw_mode     :: {c : Tree} -> Tree :=> raw_nth(c.snd, 0)
 raw cfg_fills        :: {c : Tree} -> List(Tree) :=> raw_nth(c.snd, 1)
@@ -138,7 +138,7 @@ raw cfg_vocab        :: {c : Tree} -> Tree :=> raw_nth(c.snd, 5)
 
 // ---- 4. `FrontState` = `pair("FState", [0..24])`
 
-raw mk_front_state :: {fields : List(Tree)} -> Tree :=> pair("FState", fields)
+raw mk_front_state :: {fields : List(Tree)} -> Tree :=> ("FState", fields)
 
 raw fs_bindings       :: {s : Tree} -> List(Tree) :=> raw_nth(s.snd, 0)
 raw fs_exports_rev    :: {s : Tree} -> List(Tree) :=> raw_nth(s.snd, 1)
@@ -188,7 +188,7 @@ raw let rec unshadowed := {refs, incoming} =>
 
 raw checked_shadow := {index, value, name} => {
 	let refs := checked_for(index, value)
-	let keep := unshadowed(refs, [pair(name, t)])
+	let keep := unshadowed(refs, [(name, t)])
 	if (keep == refs) { index } else { raw_assoc_set(index, value, keep) }
 }
 
@@ -209,7 +209,7 @@ raw fs_records :: {s : Tree} -> List(Tree) :=> raw_nth(s.snd, 22)
 /// Each record carries its field bindings and checked index. A stem
 /// additionally stores nested records keyed by their own (name, value).
 raw record_meta := {fields, index, nested} =>
-	pair(fields, if (nested.is_nil) { index } else { t(pair(index, nested)) })
+	(fields, if (nested.is_nil) { index } else { t((index, nested)) })
 raw record_index := {meta} => if (is_stem(meta.snd)) { meta.snd.fst.fst } else { meta.snd }
 raw record_children := {meta} => if (is_stem(meta.snd)) { meta.snd.fst.snd } else { [] }
 
@@ -222,7 +222,7 @@ raw rec record_at := {bindings, records, owner} =>
 			st_lookup(record_children(meta), field)
 		} else { t }
 	} else if let Stem(value) = st_lookup(bindings, owner) {
-		st_lookup(records, pair(owner, value))
+		st_lookup(records, (owner, value))
 	} else { t }
 
 raw rec map_records := {records, transform} =>
@@ -231,7 +231,7 @@ raw rec map_records := {records, transform} =>
 		let (binding, meta) := records.head
 		let index := transform(record_index(meta), meta.fst)
 		let children := map_records(record_children(meta), transform)
-		cons(pair(binding, record_meta(meta.fst, index, children)), map_records(records.tail, transform))
+		cons((binding, record_meta(meta.fst, index, children)), map_records(records.tail, transform))
 	}
 
 /// Published signatures survive private declarations and non-barrel opens.
@@ -240,7 +240,7 @@ raw fs_pub_checked :: {s : Tree} -> List(Tree) :=> raw_nth(s.snd, 23)
 raw fs_pub_records :: {s : Tree} -> List(Tree) :=> raw_nth(s.snd, 24)
 
 raw fs_set :: {s : Tree, idx : Nat, v : Tree} -> Tree :=>
-	pair("FState", raw_list_set_at(s.snd, idx, v))
+	("FState", raw_list_set_at(s.snd, idx, v))
 
 raw fs_with_checked := {fs, lexical, published} =>
 	fs_set(fs_set(fs, 20, lexical), 23, published)
@@ -250,18 +250,18 @@ raw fs_with_records := {fs, meta, records} =>
 
 // ---- 5. `FrontStep` & `StateDelta` constructors
 
-raw step_need_file   :: {req : Tree, next_st : Tree} -> Tree :=> pair("NeedFile", pair(req, next_st))
-raw step_emit_item   :: {info : Tree, next_st : Tree} -> Tree :=> pair("EmitItem", pair(info, next_st))
-raw step_need_verify :: {batch : List(Tree), next_st : Tree} -> Tree :=> pair("NeedVerify", pair(batch, next_st))
-raw step_done        :: {art : Tree} -> Tree :=> pair("Done", art)
-raw step_failed      :: {msg : Tree} -> Tree :=> pair("Failed", msg)
+raw step_need_file   :: {req : Tree, next_st : Tree} -> Tree :=> ("NeedFile", req, next_st)
+raw step_emit_item   :: {info : Tree, next_st : Tree} -> Tree :=> ("EmitItem", info, next_st)
+raw step_need_verify :: {batch : List(Tree), next_st : Tree} -> Tree :=> ("NeedVerify", batch, next_st)
+raw step_done        :: {art : Tree} -> Tree :=> ("Done", art)
+raw step_failed      :: {msg : Tree} -> Tree :=> ("Failed", msg)
 
-raw delta_bind   :: {nm : Tree, val : Tree} -> Tree :=> pair("DeltaBind", pair(nm, val))
-raw delta_export :: {nm : Tree, val : Tree} -> Tree :=> pair("DeltaExport", pair(nm, val))
-raw delta_guard  :: {nm : Tree, g : Tree} -> Tree :=> pair("DeltaGuard", pair(nm, g))
-raw delta_open   :: {tag : Tree} -> Tree :=> pair("DeltaOpen", tag)
-raw delta_test   :: {lhs : Tree, rhs : Tree} -> Tree :=> pair("DeltaTest", pair(lhs, rhs))
-raw delta_verify :: {nm : Tree} -> Tree :=> pair("DeltaVerify", nm)
+raw delta_bind   :: {nm : Tree, val : Tree} -> Tree :=> ("DeltaBind", nm, val)
+raw delta_export :: {nm : Tree, val : Tree} -> Tree :=> ("DeltaExport", nm, val)
+raw delta_guard  :: {nm : Tree, g : Tree} -> Tree :=> ("DeltaGuard", nm, g)
+raw delta_open   :: {tag : Tree} -> Tree :=> ("DeltaOpen", tag)
+raw delta_test   :: {lhs : Tree, rhs : Tree} -> Tree :=> ("DeltaTest", lhs, rhs)
+raw delta_verify :: {nm : Tree} -> Tree :=> ("DeltaVerify", nm)
 
 // ---- 6. Pristine vocabulary & guard helpers
 

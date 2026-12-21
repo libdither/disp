@@ -23,12 +23,12 @@ let lem_rev_acc_ty := Pi(ListT, {xs} => Pi(ListT, {acc} => Eq(rev_acc(xs, acc), 
 let rec lem_rev_acc_pf := {xs, acc} => if (is_nil(xs)) { qed } else { seq(lem_rev_acc_pf(xs.snd, cons(xs.fst, acc)), lem_app_assoc(slow_rev(xs.snd), cons(xs.fst, nil), acc)) }
 let lem_rev_acc := as(lem_rev_acc_ty, lem_rev_acc_pf)
 let lemmas := [
-  pair("app_ty", pair(lem_app_ty, my_app_raw)),
-  pair("slow_rev_ty", pair(lem_slow_rev_ty, slow_rev_raw)),
-  pair("rev_acc_ty", pair(lem_rev_acc_fn_ty, rev_acc_raw)),
-  pair("app_nil", pair(lem_app_nil_ty, lem_app_nil_pf)),
-  pair("app_assoc", pair(lem_app_assoc_ty, lem_app_assoc_pf)),
-  pair("rev_acc_lem", pair(lem_rev_acc_ty, lem_rev_acc_pf))
+  ("app_ty", lem_app_ty, my_app_raw),
+  ("slow_rev_ty", lem_slow_rev_ty, slow_rev_raw),
+  ("rev_acc_ty", lem_rev_acc_fn_ty, rev_acc_raw),
+  ("app_nil", lem_app_nil_ty, lem_app_nil_pf),
+  ("app_assoc", lem_app_assoc_ty, lem_app_assoc_pf),
+  ("rev_acc_lem", lem_rev_acc_ty, lem_rev_acc_pf)
 ]
 let main_pf := {xs} => seq(lem_rev_acc(xs, nil), lem_app_nil(slow_rev(xs)))
 test fw_kernel_cert_equiv_1(5, 16384, lemmas, ListT, slow_rev, fast_rev, main_pf) = true

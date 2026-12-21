@@ -16,7 +16,7 @@ cong : {A : Type_0, B : Type_0, x : A, y : A} -> Eq(x, y) -> {f : A -> B} -> Eq(
 	{_A, _B, _x, _y, _e, _f} => t
 cong_succ : {x : Nat, y : Nat} -> Eq(x, y) -> Eq(succ(x), succ(y)) := {_x, _y, _e} => t
 cong_pair : {A : Type_0, B : Type_0, a1 : A, a2 : A, b1 : B, b2 : B} ->
-	Eq(a1, a2) -> Eq(b1, b2) -> Eq(pair(a1, b1), pair(a2, b2)) :=
+	Eq(a1, a2) -> Eq(b1, b2) -> Eq((a1, b1), (a2, b2)) :=
 	{_A, _B, _a1, _a2, _b1, _b2, _e1, _e2} => t
 
 // ---- Polymorphic combinators ----

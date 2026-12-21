@@ -6,12 +6,12 @@ raw open use raw "prelude.disp"
 raw open use raw "list.disp"
 raw open use raw "enum.disp"
 
-raw rfield :: {name : Tree, ty : Tree} -> Tree :=> pair(name, ty)
+raw rfield :: {name : Tree, ty : Tree} -> Tree :=> (name, ty)
 
 raw let rec pack_record :: {n : Nat, k : Tree -> Tree} -> Tree :=>
 	if (is_zero(n)) { k(t) }
 	else if (is_zero(nat_pred(n))) { {a} => k(a) }
-	else { {a} => pack_record(nat_pred(n), {rest} => k(pair(a, rest))) }
+	else { {a} => pack_record(nat_pred(n), {rest} => k((a, rest))) }
 
 /// Positional record constructor `{f1, ..., fn} => pair(f1, pair(f2, ... fn))`
 raw mk_record_ctor :: {arity : Nat} -> Tree :=> pack_record(arity, {x} => x)
@@ -28,10 +28,10 @@ raw rec mk_record_getter :: {idx : Nat, total : Nat} -> Tree :=>
 /// Functional single-slot updater `{r, v} => ...`, sharing every untouched prefix/suffix node
 raw rec mk_record_updater :: {idx : Nat, total : Nat} -> Tree :=>
 	if (is_zero(nat_pred(total))) { {_r, v} => v }
-	else if (is_zero(idx)) { {r, v} => pair(v, r.snd) }
+	else if (is_zero(idx)) { {r, v} => (v, r.snd) }
 	else {
 		let sub := mk_record_updater(nat_pred(idx), nat_pred(total))
-		{r, v} => pair(r.fst, sub(r.snd, v))
+		{r, v} => (r.fst, sub(r.snd, v))
 	}
 
 raw let rec mk_rec_fn_type :: {Pi : Tree, args : List(Tree), ret : Tree} -> Tree :=>
@@ -82,12 +82,12 @@ raw let rec build_record_def_accessors :: {Pi : Tree, dot_prefix : Tree, type_na
 		let getter_e := bundle_entry(
 			dot_prefix.append(fname),
 			mk_record_getter(idx, total),
-			pair("Some", Pi(ty, {_} => fty)),
+			("Some", Pi(ty, {_} => fty)),
 			[method_meta(type_name, fname, type_name, t)])
 		let updater_e := bundle_entry(
 			dot_prefix.append(with_name),
 			mk_record_updater(idx, total),
-			pair("Some", Pi(ty, {_} => Pi(fty, {_} => ty))),
+			("Some", Pi(ty, {_} => Pi(fty, {_} => ty))),
 			[method_meta(type_name, with_name, type_name, type_name), type_expr_meta(t_fn(type_name, t_fn(t, type_name)))])
 		cons(getter_e, cons(updater_e, build_record_def_accessors(Pi, dot_prefix, type_name, ty, fields.tail, succ(idx), total)))
 	}
@@ -110,7 +110,7 @@ raw let rec pack_n :: {n : Nat, acc : List(Tree), k : List(Tree) -> Tree} -> Tre
 	else { {a} => pack_n(nat_pred(n), acc.append([a]), k) }
 
 raw let rec count_schema_params :: {cur : Tree, n : Nat} -> Tree :=>
-	if (is_stem(cur)) { pair(n, stem_child(cur)) }
+	if (is_stem(cur)) { (n, stem_child(cur)) }
 	else { count_schema_params(cur(t), succ(n)) }
 
 raw let rec wrap_implicits :: {ImpT : Tree, n : Nat, acc : List(Tree), build : List(Tree) -> Tree} -> Tree :=>
@@ -159,7 +159,7 @@ raw let rec build_dep_accessors :: {PiT : Tree, dot_prefix : Tree, type_name : T
 		let getter_e := bundle_entry(
 			dot_prefix.append(fname),
 			g,
-			pair("Some", PiT(ty, {r} => env_r(r, fam))),
+			("Some", PiT(ty, {r} => env_r(r, fam))),
 			[method_meta(type_name, fname, type_name, t)])
 		let rest := build_dep_accessors(PiT, dot_prefix, type_name, ty, fields.tail, succ(idx), total, next_env_r)
 		if (is_dep) { cons(getter_e, rest) }
@@ -168,7 +168,7 @@ raw let rec build_dep_accessors :: {PiT : Tree, dot_prefix : Tree, type_name : T
 			let updater_e := bundle_entry(
 				dot_prefix.append(with_name),
 				mk_record_updater(idx, total),
-				pair("Some", PiT(ty, {r} => PiT(env_r(r, fam), {_} => ty))),
+				("Some", PiT(ty, {r} => PiT(env_r(r, fam), {_} => ty))),
 				[method_meta(type_name, with_name, type_name, type_name), type_expr_meta(t_fn(type_name, t_fn(t, type_name)))])
 			cons(getter_e, cons(updater_e, rest))
 		}
@@ -195,12 +195,12 @@ raw let rec build_poly_rec_accessors :: {RecT : Tree, PiT : Tree, ImpT : Tree, k
 		let getter_e := bundle_entry(
 			dot_prefix.append(fname),
 			mk_record_getter(idx, total),
-			pair("Some", getter_ty),
+			("Some", getter_ty),
 			[method_meta(type_name, fname, type_name, t)])
 		let updater_e := bundle_entry(
 			dot_prefix.append(with_name),
 			mk_record_updater(idx, total),
-			pair("Some", updater_ty),
+			("Some", updater_ty),
 			[method_meta(type_name, with_name, type_name, type_name), type_expr_meta(t_fn(type_name, t_fn(t, type_name)))])
 		cons(getter_e, cons(updater_e, build_poly_rec_accessors(RecT, PiT, ImpT, k, spec, ty_fn, dot_prefix, type_name, names.tail, succ(idx), total)))
 	}
@@ -222,7 +222,7 @@ raw let rec build_poly_dep_accessors :: {SigmaT : Tree, PiT : Tree, ImpT : Tree,
 		let getter_e := bundle_entry(
 			dot_prefix.append(fname),
 			g,
-			pair("Some", getter_ty),
+			("Some", getter_ty),
 			[method_meta(type_name, fname, type_name, t)])
 		let rest := build_poly_dep_accessors(SigmaT, PiT, ImpT, k, spec, ty_fn, dot_prefix, type_name, probe_fields.tail, succ(idx), total, next_env_r)
 		if (is_dep) { cons(getter_e, rest) }
@@ -235,7 +235,7 @@ raw let rec build_poly_dep_accessors :: {SigmaT : Tree, PiT : Tree, ImpT : Tree,
 			let updater_e := bundle_entry(
 				dot_prefix.append(with_name),
 				mk_record_updater(idx, total),
-				pair("Some", updater_ty),
+				("Some", updater_ty),
 				[method_meta(type_name, with_name, type_name, type_name), type_expr_meta(t_fn(type_name, t_fn(t, type_name)))])
 			cons(getter_e, cons(updater_e, rest))
 		}
@@ -254,11 +254,11 @@ raw impl Record {
 		let tys := fields.map(pair_snd)
 		let ty := RecordT(tys)
 		let dot_prefix := type_name.append(".")
-		let ty_e := bundle_entry(type_name, ty, pair("Some", Type), [])
+		let ty_e := bundle_entry(type_name, ty, ("Some", Type), [])
 		let ctor_e := bundle_entry(
 			ctor_name,
 			mk_record_ctor(total),
-			pair("Some", mk_rec_fn_type(Pi, tys, ty)),
+			("Some", mk_rec_fn_type(Pi, tys, ty)),
 			[params_meta(names)])
 		bundle(cons(ty_e, cons(ctor_e, build_record_def_accessors(Pi, dot_prefix, type_name, ty, fields, 0, total))))
 	}
@@ -274,7 +274,7 @@ raw impl Record {
 		let ctor_e := bundle_entry(
 			ctor_name,
 			mk_record_ctor(total),
-			pair("Some", build_dep_ctor_ty(PiT, LiftTo, tele_fields, ty)),
+			("Some", build_dep_ctor_ty(PiT, LiftTo, tele_fields, ty)),
 			[params_meta(names)])
 		bundle(cons(ty_e, cons(ctor_e, build_dep_accessors(PiT, dot_prefix, type_name, ty, tele_fields, 0, total, {_r, f} => f))))
 	}
@@ -316,7 +316,7 @@ raw impl Record {
 				let (_, _, _, _, fs) := s.snd
 				build_dep_ctor_ty(PiT, LiftTo, fs, apply_list(ty_fn, args))
 			})
-			let ctor_e := bundle_entry(ctor_name, mk_record_ctor(total), pair("Some", ctor_ty), [params_meta(names)])
+			let ctor_e := bundle_entry(ctor_name, mk_record_ctor(total), ("Some", ctor_ty), [params_meta(names)])
 			bundle(cons(ty_e, cons(ctor_e, build_poly_dep_accessors(SigT, PiT, ImpT, k, spec, ty_fn, dot_prefix, type_name, pfields, 0, total, {_r, f} => f))))
 		}
 		else {
@@ -328,13 +328,13 @@ raw impl Record {
 				let (_, _, _, _, fs) := s.snd
 				RecT(fs.map(pair_snd))
 			})
-			let ty_e := bundle_entry(type_name, ty_fn, pair("Some", mk_type_ctor_ty(PiT, TyT, k)), [])
+			let ty_e := bundle_entry(type_name, ty_fn, ("Some", mk_type_ctor_ty(PiT, TyT, k)), [])
 			let ctor_ty := wrap_implicits(ImpT, k, [], {args} => {
 				let s := stem_child(apply_list(spec, args))
 				let (_, _, _, _, fs) := s.snd
 				mk_rec_fn_type(PiT, fs.map(pair_snd), apply_list(ty_fn, args))
 			})
-			let ctor_e := bundle_entry(ctor_name, mk_record_ctor(total), pair("Some", ctor_ty), [params_meta(names)])
+			let ctor_e := bundle_entry(ctor_name, mk_record_ctor(total), ("Some", ctor_ty), [params_meta(names)])
 			bundle(cons(ty_e, cons(ctor_e, build_poly_rec_accessors(RecT, PiT, ImpT, k, spec, ty_fn, dot_prefix, type_name, names, 0, total))))
 		}
 	}

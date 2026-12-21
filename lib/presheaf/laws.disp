@@ -16,7 +16,7 @@ open use "../base.disp"
 open use "../presheaf.disp"
 
 // The tensor law opens both presheaves and the nested witness.
-let elab_settings := cons(pair("seed_depth", 6), elab_settings)
+let elab_settings := cons(("seed_depth", 6), elab_settings)
 
 raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }
 
@@ -34,7 +34,7 @@ impl PShLaws {
 		id_m : {x : Obj} -> Hom(x, x),
 		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z)} ->
 		PSh.IsLawful(Obj, Hom, id_m, comp_m, PSh.unit(Obj, Hom)) :=>
-		pair({_x, _v} => qed, {_x, _y, _z, _f, _g, _v} => qed)
+		({_x, _v} => qed, {_x, _y, _z, _f, _g, _v} => qed)
 
 	/// Yoneda representable `PSh.yoneda(c)` is lawful for ANY lawful category
 	yoneda_lawful : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
@@ -46,7 +46,7 @@ impl PShLaws {
 			Eq(comp_m(w, y, z, h, comp_m(w, x, y, g, f)), comp_m(w, x, z, comp_m(x, y, z, h, g), f))) ->
 		PSh.IsLawful(Obj, Hom, id_m, comp_m, PSh.yoneda(Obj, Hom, comp_m, c)) :=>
 		{id_r, assoc} =>
-			pair(
+			(
 				{x, v} => id_r(x, c, v),
 				{x, y, z, f, g, v} => use_eq(assoc(x, y, z, c, v, g, f), qed)
 			)
@@ -60,7 +60,7 @@ impl PShLaws {
 		PSh.IsLawful(Obj, Hom, id_m, comp_m, Y) ->
 		PSh.IsLawful(Obj, Hom, id_m, comp_m, PSh.prod(Obj, Hom, X, Y)) :=>
 		{lx, ly} =>
-			pair(
+			(
 				{x, p} => use_eq(lx.fst(x, p.fst), use_eq(ly.fst(x, p.snd), qed)),
 				{x, y, z, f, g, p} => use_eq(lx.snd(x, y, z, f, g, p.fst), use_eq(ly.snd(x, y, z, f, g, p.snd), qed))
 			)
@@ -74,7 +74,7 @@ impl PShLaws {
 		PSh.IsLawful(Obj, Hom, id_m, comp_m, Y) ->
 		PSh.IsLawful(Obj, Hom, id_m, comp_m, PSh.sum(Obj, Hom, X, Y)) :=>
 		{lx, ly} =>
-			pair(
+			(
 				{x, s} => if (s.fst) { use_eq(lx.fst(x, s.snd), qed) } else { use_eq(ly.fst(x, s.snd), qed) },
 				{x, y, z, f, g, s} =>
 					if (s.fst) { use_eq(lx.snd(x, y, z, f, g, s.snd), qed) }
@@ -92,7 +92,7 @@ impl PShLaws {
 			Eq(comp_m(w, y, z, h, comp_m(w, x, y, g, f)), comp_m(w, x, z, comp_m(x, y, z, h, g), f))) ->
 		PSh.IsLawful(Obj, Hom, id_m, comp_m, Day.tensor(Obj, Hom, comp_m, ten, X, Y)) :=>
 		{id_r, assoc} =>
-			pair(
+			(
 				{x, w} => {
 					let (a, w1) := w
 					let (b, w2) := w1

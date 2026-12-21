@@ -12,31 +12,31 @@ open use raw "lens.disp"
 
 // ---- 1. Lens algebra laws on concrete trees
 let swap_l := lens_from_iso(
-	{p} => if (is_fork(p)) { Some(pair(p.snd, p.fst)) } else { None },
-	{p} => if (is_fork(p)) { Some(pair(p.snd, p.fst)) } else { None }
+	{p} => if (is_fork(p)) { Some((p.snd, p.fst)) } else { None },
+	{p} => if (is_fork(p)) { Some((p.snd, p.fst)) } else { None }
 )
-test lens_get(swap_l, pair(1, 2)) = pair(2, 1)
-test lens_put(swap_l, pair(1, 2), pair(9, 8)) = pair(8, 9)
-test lens_put(swap_l, pair(1, 2), lens_get(swap_l, pair(1, 2))) = pair(1, 2)
+test lens_get(swap_l, (1, 2)) = (2, 1)
+test lens_put(swap_l, (1, 2), (9, 8)) = (8, 9)
+test lens_put(swap_l, (1, 2), lens_get(swap_l, (1, 2))) = (1, 2)
 
 let double_swap := lens_comp(swap_l, swap_l)
-test lens_get(double_swap, pair(3, 4)) = pair(3, 4)
-test lens_put(double_swap, pair(3, 4), pair(5, 6)) = pair(5, 6)
+test lens_get(double_swap, (3, 4)) = (3, 4)
+test lens_put(double_swap, (3, 4), (5, 6)) = (5, 6)
 
-let ret_l := lens_retentive({x} => pair("V", x), {_s, v} => pair("Patched", v))
+let ret_l := lens_retentive({x} => ("V", x), {_s, v} => ("Patched", v))
 test lens_put(ret_l, 42, lens_get(ret_l, 42)) = 42
-test lens_put(ret_l, 42, pair("V", 99)) = pair("Patched", pair("V", 99))
+test lens_put(ret_l, 42, ("V", 99)) = ("Patched", "V", 99)
 
 // ---- 2. Idiom normalization & style application
-let app_fba := pair("App", [pair("App", [pair("Var", "f"), pair("Var", "b")]), pair("Var", "a")])
-let curried_swap := pair("Lam", [["f"], pair("Lam", [["a"], pair("Lam", [["b"], app_fba])])])
-let multi_swap := pair("Lam", [["f", "a", "b"], app_fba])
+let app_fba := ("App", [("App", [("Var", "f"), ("Var", "b")]), ("Var", "a")])
+let curried_swap := ("Lam", [["f"], ("Lam", [["a"], ("Lam", [["b"], app_fba])])])
+let multi_swap := ("Lam", [["f", "a", "b"], app_fba])
 
 test ast_normalize(curried_swap) = multi_swap
 test ast_normalize(multi_swap) = multi_swap
 
-let piped := pair("Pipe", [pair("Pipe", [pair("Var", "x"), pair("Var", "f")]), pair("Var", "g")])
-let nested := pair("App", [pair("Var", "g"), pair("App", [pair("Var", "f"), pair("Var", "x")])])
+let piped := ("Pipe", [("Pipe", [("Var", "x"), ("Var", "f")]), ("Var", "g")])
+let nested := ("App", [("Var", "g"), ("App", [("Var", "f"), ("Var", "x")])])
 test ast_normalize(piped) = nested
 
 let st_curried := mk_style(2, true, false, false, false)
@@ -47,11 +47,11 @@ test ast_apply_style(st_pipe, nested) = piped
 test ast_normalize(ast_apply_style(st_pipe, nested)) = nested
 
 // ---- 3. StyleProfile inference from canonical file items
-let c0 := mk_citem(0, "", "open", pair("Open", "../prelude.disp"), false, false, false, false)
-let c1 := mk_citem(1, "not", "def", pair("Def", 101), false, true, false, false)
-let c2 := mk_citem(2, "swap", "def", pair("Def", 102), true, true, false, false)
-let c3 := mk_citem(3, "", "test", pair("Test", 103), false, false, false, false)
-let c4 := mk_citem(4, "", "raw", pair("Raw", 104), false, false, false, false)
+let c0 := mk_citem(0, "", "open", ("Open", "../prelude.disp"), false, false, false, false)
+let c1 := mk_citem(1, "not", "def", ("Def", 101), false, true, false, false)
+let c2 := mk_citem(2, "swap", "def", ("Def", 102), true, true, false, false)
+let c3 := mk_citem(3, "", "test", ("Test", 103), false, false, false, false)
+let c4 := mk_citem(4, "", "raw", ("Raw", 104), false, false, false, false)
 let canon_items := [c0, c1, c2, c3, c4]
 
 let inferred := infer_style(2, canon_items)
@@ -65,127 +65,127 @@ test style_pipe(inferred) = false
 test verify_get_put(canon_items) = true
 
 // ---- 5. Selective retentive patching: edit `swap`, add `double`, break test mid-keystroke, keep rest verbatim!
-let v0 := mk_vitem(Some(0), "", "open", true, pair("Open", "../prelude.disp"), false, false, false)
-let v1 := mk_vitem(Some(1), "not", "def", true, pair("Def", 101), false, true, false)
+let v0 := mk_vitem(Some(0), "", "open", true, ("Open", "../prelude.disp"), false, false, false)
+let v1 := mk_vitem(Some(1), "not", "def", true, ("Def", 101), false, true, false)
 // `swap` edited in Python view (no type annotation -> keep_old_type = true, note = 2!)
-let v2 := mk_vitem(Some(2), "swap", "def", true, pair("Def", 999), false, false, false)
+let v2 := mk_vitem(Some(2), "swap", "def", true, ("Def", 999), false, false, false)
 // brand new function `double` inserted in view -> note = 4, inherits file style
-let v_new := mk_vitem(None, "double", "def", true, pair("Def", 555), false, false, false)
+let v_new := mk_vitem(None, "double", "def", true, ("Def", 555), false, false, false)
 // test mid-keystroke (unparseable!) -> PendingHole keeping old_id 3 buffered
 let v3_hole := mk_vitem(Some(3), "", "test", false, t, false, false, false)
 // untouched `@disp` escape island -> EscapeKeep(4)
-let v4_esc := mk_vitem(Some(4), "", "raw", true, pair("Raw", 104), true, false, false)
+let v4_esc := mk_vitem(Some(4), "", "raw", true, ("Raw", 104), true, false, false)
 
 let plan := retentive_put_items(inferred, canon_items, [v0, v1, v2, v_new, v3_hole, v4_esc])
 test plan = [
-	pair("Keep", [0, 0]),
-	pair("Keep", [1, 0]),
-	pair("Update", [2, false, true, true, 2]),
-	pair("Insert", [false, true, 4]),
-	pair("PendingHole", [Some(3), 6]),
-	pair("EscapeKeep", [4, 5])
+	("Keep", [0, 0]),
+	("Keep", [1, 0]),
+	("Update", [2, false, true, true, 2]),
+	("Insert", [false, true, 4]),
+	("PendingHole", [Some(3), 6]),
+	("EscapeKeep", [4, 5])
 ]
 
 // ---- 6. Sub-item retentive AST/CST node alignment & patching
 let st_plain := mk_style(2, false, false, false, false)
 
-let if_old := pair("If", [
-	pair("Bin", ["==", pair("Var", "x"), pair("Num", 0)]),
-	pair("Pipe", [pair("Var", "x"), pair("Var", "f")]),
-	pair("Bin", ["+", pair("Var", "y"), pair("Num", 1)])
+let if_old := ("If", [
+	("Bin", ["==", ("Var", "x"), ("Num", 0)]),
+	("Pipe", [("Var", "x"), ("Var", "f")]),
+	("Bin", ["+", ("Var", "y"), ("Num", 1)])
 ])
-let if_new := pair("If", [
-	pair("Bin", ["==", pair("Var", "x"), pair("Num", 0)]),
-	pair("App", [pair("Var", "f"), pair("Var", "x")]),
-	pair("Bin", ["+", pair("Var", "y"), pair("Num", 2)])
+let if_new := ("If", [
+	("Bin", ["==", ("Var", "x"), ("Num", 0)]),
+	("App", [("Var", "f"), ("Var", "x")]),
+	("Bin", ["+", ("Var", "y"), ("Num", 2)])
 ])
 
 // Identical node satisfies GetPut (`KeepNode` with zero churn)
 test verify_node_get_put(if_old) = true
-test retentive_put_node(st_plain, if_old, if_old) = pair("KeepNode", if_old)
+test retentive_put_node(st_plain, if_old, if_old) = ("KeepNode", if_old)
 
 // Editing only `else` branch keeps `cond` and pipe-normalized `then` verbatim (`KeepNode`),
 // and recurses into `else` keeping `y` while replacing only `1 -> 2`!
-test retentive_put_node(st_plain, if_old, if_new) = pair("PatchChildren", [
+test retentive_put_node(st_plain, if_old, if_new) = ("PatchChildren", [
 	"If",
 	[],
 	[
-		pair("KeepNode", pair("Bin", ["==", pair("Var", "x"), pair("Num", 0)])),
-		pair("KeepNode", pair("Pipe", [pair("Var", "x"), pair("Var", "f")])),
-		pair("PatchChildren", [
+		("KeepNode", "Bin", ["==", ("Var", "x"), ("Num", 0)]),
+		("KeepNode", "Pipe", [("Var", "x"), ("Var", "f")]),
+		("PatchChildren", [
 			"Bin",
 			["+"],
 			[
-				pair("KeepNode", pair("Var", "y")),
-				pair("ReplaceNode", [pair("Num", 1), pair("Num", 2)])
+				("KeepNode", "Var", "y"),
+				("ReplaceNode", [("Num", 1), ("Num", 2)])
 			]
 		])
 	]
 ])
 
 // Curried old Lam aligned with multi-arg new Lam preserves curried spine & untouched branch
-let curried_if_old := pair("Lam", [["x"], pair("Lam", [["y"], if_old])])
-let multi_if_new := pair("Lam", [["x", "y"], if_new])
+let curried_if_old := ("Lam", [["x"], ("Lam", [["y"], if_old])])
+let multi_if_new := ("Lam", [["x", "y"], if_new])
 let lam_patch := retentive_put_node(st_curried, curried_if_old, multi_if_new)
 test lam_patch.fst = "PatchChildren"
 
 // Match arms aligned by pattern key: untouched arm stays `KeepNode`, edited arm patches body,
 // newly inserted arm becomes `InsertNode` without stealing untouched arms!
-let arm_on := pair("Arm", ["On", pair("Num", 1)])
-let arm_off_old := pair("Arm", ["Off", pair("Num", 0)])
-let arm_off_new := pair("Arm", ["Off", pair("Num", 9)])
-let arm_mid := pair("Arm", ["Mid", pair("Num", 5)])
+let arm_on := ("Arm", ["On", ("Num", 1)])
+let arm_off_old := ("Arm", ["Off", ("Num", 0)])
+let arm_off_new := ("Arm", ["Off", ("Num", 9)])
+let arm_mid := ("Arm", ["Mid", ("Num", 5)])
 
 test retentive_align_children([arm_on, arm_off_old], [arm_mid, arm_on, arm_off_new]) = [
-	pair("Inserted", arm_mid),
-	pair("Aligned", [0, arm_on, arm_on]),
-	pair("Aligned", [1, arm_off_old, arm_off_new])
+	("Inserted", arm_mid),
+	("Aligned", [0, arm_on, arm_on]),
+	("Aligned", [1, arm_off_old, arm_off_new])
 ]
 
-let match_old := pair("Match", [pair("Var", "flag"), [arm_on, arm_off_old]])
-let match_new := pair("Match", [pair("Var", "flag"), [arm_mid, arm_on, arm_off_new]])
+let match_old := ("Match", [("Var", "flag"), [arm_on, arm_off_old]])
+let match_new := ("Match", [("Var", "flag"), [arm_mid, arm_on, arm_off_new]])
 test verify_node_get_put(match_old) = true
-test retentive_put_node(st_plain, match_old, match_new) = pair("PatchChildren", [
+test retentive_put_node(st_plain, match_old, match_new) = ("PatchChildren", [
 	"Match",
 	[],
 	[
-		pair("KeepNode", pair("Var", "flag")),
-		pair("InsertNode", arm_mid),
-		pair("KeepNode", arm_on),
-		pair("PatchChildren", [
+		("KeepNode", "Var", "flag"),
+		("InsertNode", arm_mid),
+		("KeepNode", arm_on),
+		("PatchChildren", [
 			"Arm",
 			["Off"],
-			[pair("ReplaceNode", [pair("Num", 0), pair("Num", 9)])]
+			[("ReplaceNode", [("Num", 0), ("Num", 9)])]
 		])
 	]
 ])
 
 // List elements: inserting at front preserves all existing elements as `KeepNode`
-let list_old := pair("List", [pair("Num", 1), pair("Num", 2)])
-let list_new := pair("List", [pair("Num", 0), pair("Num", 1), pair("Num", 2)])
-test retentive_put_node(st_plain, list_old, list_new) = pair("PatchChildren", [
+let list_old := ("List", [("Num", 1), ("Num", 2)])
+let list_new := ("List", [("Num", 0), ("Num", 1), ("Num", 2)])
+test retentive_put_node(st_plain, list_old, list_new) = ("PatchChildren", [
 	"List",
 	[],
 	[
-		pair("InsertNode", pair("Num", 0)),
-		pair("KeepNode", pair("Num", 1)),
-		pair("KeepNode", pair("Num", 2))
+		("InsertNode", "Num", 0),
+		("KeepNode", "Num", 1),
+		("KeepNode", "Num", 2)
 	]
 ])
 
 // Block statements aligned by binding key
-let block_old := pair("Block", [pair("Stmt", ["a", pair("Num", 1)]), pair("Stmt", ["b", pair("Num", 2)])])
-let block_new := pair("Block", [pair("Stmt", ["a", pair("Num", 1)]), pair("Stmt", ["b", pair("Num", 3)])])
+let block_old := ("Block", [("Stmt", ["a", ("Num", 1)]), ("Stmt", ["b", ("Num", 2)])])
+let block_new := ("Block", [("Stmt", ["a", ("Num", 1)]), ("Stmt", ["b", ("Num", 3)])])
 test verify_node_get_put(block_old) = true
-test retentive_put_node(st_plain, block_old, block_new) = pair("PatchChildren", [
+test retentive_put_node(st_plain, block_old, block_new) = ("PatchChildren", [
 	"Block",
 	[],
 	[
-		pair("KeepNode", pair("Stmt", ["a", pair("Num", 1)])),
-		pair("PatchChildren", [
+		("KeepNode", "Stmt", ["a", ("Num", 1)]),
+		("PatchChildren", [
 			"Stmt",
 			["b"],
-			[pair("ReplaceNode", [pair("Num", 2), pair("Num", 3)])]
+			[("ReplaceNode", [("Num", 2), ("Num", 3)])]
 		])
 	]
 ])

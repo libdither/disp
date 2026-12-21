@@ -7,7 +7,7 @@ open use "surface.disp"
 open use "option.disp"
 
 // Delivery splits the stack, the frame payload, and both possible constant functions.
-let elab_settings := cons(pair("seed_depth", 7), elab_settings)
+let elab_settings := cons(("seed_depth", 7), elab_settings)
 
 raw open use raw "prelude.disp"
 raw open use raw "list.disp"
@@ -16,7 +16,7 @@ raw open use raw "enum.disp"
 // Exact dependent machine & frame shapes (checked mode only)
 let MFrameTag := {tag} => tag == "To" || tag == "Res" || tag == "S"
 MFrame : Type := Sigma(MFrameTag, {tag} => if (tag == "To" || tag == "Res") { Tree } else { Pair(Tree, Tree) })
-RunPayload : Type := Pair(Pair(Tree, Tree), List(MFrame))
+RunPayload : Type := Record { redex : Record { fn : Tree, arg : Tree }, stack : List(MFrame) }
 RunMachine : Type := Pair(Tree, RunPayload)
 let MachineTag := {tag} => tag == "Done" || tag == "Run" || tag == "Held"
 Machine : Type := Sigma(MachineTag, {tag} => if (tag == "Done") { Tree } else { RunPayload })
@@ -50,8 +50,8 @@ raw k_shaped : Tree -> Bool := {v} => is_fork(v) && is_leaf(v.fst)
 
 raw impl Machine {
 	k_shaped : Tree -> Bool := k_shaped
-	run : Tree -> Tree -> List(MFrame) -> Machine := {f, x, stack} => Machine.Run(pair(f, x), stack)
-	held : Tree -> Tree -> List(MFrame) -> Machine := {f, x, stack} => Machine.Held(pair(f, x), stack)
+	run : Tree -> Tree -> List(MFrame) -> Machine := {f, x, stack} => Machine.Run((f, x), stack)
+	held : Tree -> Tree -> List(MFrame) -> Machine := {f, x, stack} => Machine.Held((f, x), stack)
 	start : Tree -> Tree -> Machine := {f, x} => Machine.run(f, x, [])
 	is_finished : Machine -> Bool := Machine.is_done
 	unwrap_result : Pair(The(Tree, "Done"), Tree) -> Tree := pair_snd

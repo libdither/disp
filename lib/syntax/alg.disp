@@ -64,29 +64,29 @@ raw let rec n_gt := {a, b} =>
 	else { n_gt(nat_pred(a), nat_pred(b)) }
 
 raw let rec lex_num_sp := {cs, pos, acc} =>
-	if (is_nil(cs)) { pair(pair(acc, pos), []) }
+	if (is_nil(cs)) { ((acc, pos), []) }
 	else {
 		let d := digit_of_a(head(cs))
 		if (d.fst == "Some") { lex_num_sp(tail(cs), succ(pos), n_add(n_mul10(acc), d.snd)) }
-		else { pair(pair(acc, pos), cs) }
+		else { ((acc, pos), cs) }
 	}
 
 raw let rec lex_id_sp := {cs, pos} =>
-	if (is_nil(cs)) { pair(pair([], pos), []) }
+	if (is_nil(cs)) { (([], pos), []) }
 	else if (is_id_cont_a(head(cs))) {
 		let r := lex_id_sp(tail(cs), succ(pos))
 		let (txt, end_p) := r.fst
-		pair(pair(cons(head(cs), txt), end_p), r.snd)
-	} else { pair(pair([], pos), cs) }
+		((cons(head(cs), txt), end_p), r.snd)
+	} else { (([], pos), cs) }
 
 raw let rec skip_comment_sp := {cs, pos} =>
-	if (is_nil(cs)) { pair([], pos) }
-	else if (head(cs) == 10) { pair(tail(cs), succ(pos)) }
+	if (is_nil(cs)) { ([], pos) }
+	else if (head(cs) == 10) { (tail(cs), succ(pos)) }
 	else { skip_comment_sp(tail(cs), succ(pos)) }
 
 raw let rec lex_str_sp := {cs, pos, acc} =>
-	if (is_nil(cs)) { pair(pair(reverse(acc), pos), []) }
-	else if (head(cs) == 34) { pair(pair(reverse(acc), succ(pos)), tail(cs)) }
+	if (is_nil(cs)) { ((reverse(acc), pos), []) }
+	else if (head(cs) == 34) { ((reverse(acc), succ(pos)), tail(cs)) }
 	else { lex_str_sp(tail(cs), succ(pos), cons(head(cs), acc)) }
 
 raw let rec lex_sp_go := {cs, pos} =>
@@ -101,26 +101,26 @@ raw let rec lex_sp_go := {cs, pos} =>
 		} else if (c == 34) {
 			let sr := lex_str_sp(r, succ(pos), [])
 			let (sval, end_p) := sr.fst
-			cons(pair(pair("str", sval), pair(pos, end_p)), lex_sp_go(sr.snd, end_p))
+			cons((("str", sval), pos, end_p), lex_sp_go(sr.snd, end_p))
 		} else {
 			let d := digit_of_a(c)
 			if (d.fst == "Some") {
 				let nr := lex_num_sp(r, succ(pos), d.snd)
 				let (nval, end_p) := nr.fst
-				cons(pair(pair("num", nval), pair(pos, end_p)), lex_sp_go(nr.snd, end_p))
+				cons((("num", nval), pos, end_p), lex_sp_go(nr.snd, end_p))
 			} else if (is_alpha_a(c)) {
 				let ir := lex_id_sp(r, succ(pos))
 				let (txt, end_p) := ir.fst
-				cons(pair(pair("id", cons(c, txt)), pair(pos, end_p)), lex_sp_go(ir.snd, end_p))
+				cons((("id", cons(c, txt)), pos, end_p), lex_sp_go(ir.snd, end_p))
 			} else if (not(is_nil(r)) && not(is_nil(tail(r))) && is_three_sym_a(c, head(r), head(tail(r)))) {
 				let end_p := succ(succ(succ(pos)))
-				cons(pair(pair("sym", [c, head(r), head(tail(r))]), pair(pos, end_p)), lex_sp_go(tail(tail(r)), end_p))
+				cons((("sym", [c, head(r), head(tail(r))]), pos, end_p), lex_sp_go(tail(tail(r)), end_p))
 			} else if (not(is_nil(r)) && is_two_sym_a(c, head(r))) {
 				let end_p := succ(succ(pos))
-				cons(pair(pair("sym", [c, head(r)]), pair(pos, end_p)), lex_sp_go(tail(r), end_p))
+				cons((("sym", [c, head(r)]), pos, end_p), lex_sp_go(tail(r), end_p))
 			} else {
 				let end_p := succ(pos)
-				cons(pair(pair("sym", [c]), pair(pos, end_p)), lex_sp_go(r, end_p))
+				cons((("sym", [c]), pos, end_p), lex_sp_go(r, end_p))
 			}
 		}
 	}
@@ -312,13 +312,13 @@ raw let merge_err := {e1, e2} =>
 		else {
 			let (exp1, fnd1) := ef1
 			let (exp2, _fnd2) := ef2
-			Some(pair(p1, pair(dedup(append(exp1, exp2)), fnd1)))
+			Some((p1, dedup(append(exp1, exp2)), fnd1))
 		}
 	}
 
 raw let mk_err := {pos, exp, toks} => {
 	let fnd := if (is_nil(toks)) { "<eof>" } else { tok_label(head(toks)) }
-	Some(pair(pos, pair(exp, fnd)))
+	Some((pos, exp, fnd))
 }
 
 raw let mk_diag_alg := {g, kws} =>
@@ -326,19 +326,19 @@ raw let mk_diag_alg := {g, kws} =>
 		lit := {txt} => {st} => {
 			let (pos, toks) := st
 			if (not(is_nil(toks)) && match_lit_tok(txt, head(toks))) {
-				pair(Some(pair(t, pair(succ(pos), tail(toks)))), None)
+				(Some((t, succ(pos), tail(toks))), None)
 			} else {
-				pair(None, mk_err(pos, [txt], toks))
+				(None, mk_err(pos, [txt], toks))
 			}
 		}
 		tok := {k} => {st} => {
 			let (pos, toks) := st
 			if (not(is_nil(toks))) {
 				let m := match_kind_tok(kws, k, head(toks))
-				if (m.fst == "Some") { pair(Some(pair(m.snd, pair(succ(pos), tail(toks)))), None) }
-				else { pair(None, mk_err(pos, expected_for_kind(k), toks)) }
+				if (m.fst == "Some") { (Some((m.snd, succ(pos), tail(toks))), None) }
+				else { (None, mk_err(pos, expected_for_kind(k), toks)) }
 			} else {
-				pair(None, mk_err(pos, expected_for_kind(k), toks))
+				(None, mk_err(pos, expected_for_kind(k), toks))
 			}
 		}
 		seq := {_a, _b, ra, rb} => {st} => {
@@ -349,16 +349,16 @@ raw let mk_diag_alg := {g, kws} =>
 				let em := merge_err(err1, err2)
 				if (ok2.fst == "Some") {
 					let (v2, st2) := ok2.snd
-					pair(Some(pair(pair(v1, v2), st2)), em)
-				} else { pair(None, em) }
-			} else { pair(None, err1) }
+					(Some(((v1, v2), st2)), em)
+				} else { (None, em) }
+			} else { (None, err1) }
 		}
 		alt := {ra, rb} => {st} => {
 			let (ok1, err1) := ra(st)
-			if (ok1.fst == "Some") { pair(ok1, err1) }
+			if (ok1.fst == "Some") { (ok1, err1) }
 			else {
 				let (ok2, err2) := rb(st)
-				pair(ok2, merge_err(err1, err2))
+				(ok2, merge_err(err1, err2))
 			}
 		}
 		map_iso := {iso, rx} => {st} => {
@@ -366,14 +366,14 @@ raw let mk_diag_alg := {g, kws} =>
 			if (ok1.fst == "Some") {
 				let (v, st1) := ok1.snd
 				let mv := iso.fst(v)
-				if (mv.fst == "Some") { pair(Some(pair(mv.snd, st1)), err1) }
-				else { pair(None, err1) }
-			} else { pair(None, err1) }
+				if (mv.fst == "Some") { (Some((mv.snd, st1)), err1) }
+				else { (None, err1) }
+			} else { (None, err1) }
 		}
 		ref_slot := {slot} => {st} => {
 			let hit := lookup_g(g, slot)
 			if (hit.fst == "Some") { eval_syn(self_alg(t), hit.snd)(st) }
-			else { pair(None, mk_err(st.fst, [slot], st.snd)) }
+			else { (None, mk_err(st.fst, [slot], st.snd)) }
 		}
 		chain := {rbase, step_iso, rtail} => {st} => {
 			let (ok0, err0) := rbase(st)
@@ -384,53 +384,53 @@ raw let mk_diag_alg := {g, kws} =>
 					let em := merge_err(cur_err, errt)
 					if (okt.fst == "Some") {
 						let (vt, st1) := okt.snd
-						let nv := step_iso.fst(pair(acc, vt))
+						let nv := step_iso.fst((acc, vt))
 						if (nv.fst == "Some") { go(nv.snd, st1, em) }
-						else { pair(Some(pair(acc, cur_st)), em) }
+						else { (Some((acc, cur_st)), em) }
 					} else {
-						pair(Some(pair(acc, cur_st)), em)
+						(Some((acc, cur_st)), em)
 					}
 				})
 				loop(v0, st0, err0)
-			} else { pair(None, err0) }
+			} else { (None, err0) }
 		}
 		rpn := {qo, qc, app_w} => {st} => {
 			let (pos, toks) := st
-			let r := run_parse([pair("expr", Syn.Rpn(qo, qc, app_w))], format_tokens(map(toks, tok_label)))
-			if (r.fst == "Ok") { pair(Some(pair(r.snd, pair(n_add(pos, length(toks)), []))), None) }
-			else { pair(None, mk_err(pos, [qo, "<number>", "<ident>", app_w, "if"], toks)) }
+			let r := run_parse([("expr", Syn.Rpn(qo, qc, app_w))], format_tokens(map(toks, tok_label)))
+			if (r.fst == "Ok") { (Some((r.snd, n_add(pos, length(toks)), [])), None) }
+			else { (None, mk_err(pos, [qo, "<number>", "<ident>", app_w, "if"], toks)) }
 		}
 		local := {_f, rx} => rx
 		delim := {l, _x_syn, r, rx} => {st} => {
 			let (pos, toks) := st
 			if (not(is_nil(toks)) && match_lit_tok(l, head(toks))) {
-				let (ok1, err1) := rx(pair(succ(pos), tail(toks)))
+				let (ok1, err1) := rx((succ(pos), tail(toks)))
 				if (ok1.fst == "Some") {
 					let (v, st1) := ok1.snd
 					let (p1, t1) := st1
 					if (not(is_nil(t1)) && match_lit_tok(r, head(t1))) {
-						pair(Some(pair(v, pair(succ(p1), tail(t1)))), err1)
+						(Some((v, succ(p1), tail(t1))), err1)
 					} else {
-						pair(None, merge_err(err1, mk_err(p1, [r], t1)))
+						(None, merge_err(err1, mk_err(p1, [r], t1)))
 					}
-				} else { pair(None, err1) }
-			} else { pair(None, mk_err(pos, [l], toks)) }
+				} else { (None, err1) }
+			} else { (None, mk_err(pos, [l], toks)) }
 		}
 		sync := {_slot, _x_syn, rx} => rx
 		opt_lit := {txt} => {st} => {
 			let (pos, toks) := st
 			if (not(is_nil(toks)) && match_lit_tok(txt, head(toks))) {
-				pair(Some(pair(t, pair(succ(pos), tail(toks)))), None)
-			} else { pair(Some(pair(t, st)), None) }
+				(Some((t, succ(pos), tail(toks))), None)
+			} else { (Some((t, st)), None) }
 		}
-		fail := {st} => pair(None, mk_err(st.fst, ["<handled-op>"], st.snd))
+		fail := {st} => (None, mk_err(st.fst, ["<handled-op>"], st.snd))
 	})(t)
 
 /// Returns `Ok(Core)` or `Err(pair(tok_offset, pair(expected_list, found_tok)))`.
 raw parse_diag_slot := {g, slot, code} => {
 	let kws := collect_lits(g)
 	let toks := lex(code)
-	let (ok_r, err_r) := eval_syn(mk_diag_alg(g, kws), Syn.Ref(slot))(pair(0, toks))
+	let (ok_r, err_r) := eval_syn(mk_diag_alg(g, kws), Syn.Ref(slot))((0, toks))
 	if (ok_r.fst == "Some") {
 		let (ast, end_st) := ok_r.snd
 		let (epos, rem) := end_st
@@ -441,7 +441,7 @@ raw parse_diag_slot := {g, slot, code} => {
 			syn_err(best.snd)
 		}
 	} else if (err_r.fst == "Some") { syn_err(err_r.snd) }
-	else { syn_err(pair(0, pair([], "<eof>"))) }
+	else { syn_err((0, [], "<eof>")) }
 }
 raw parse_diag := {g, code} => parse_diag_slot(g, "expr", code)
 
@@ -464,16 +464,16 @@ raw let mk_recover_alg := {g, kws} =>
 		lit := {txt} => {st} => {
 			let (pos, toks) := st
 			if (not(is_nil(toks)) && match_lit_tok(txt, head(toks))) {
-				pair(Some(pair(t, pair(succ(pos), tail(toks)))), [])
-			} else { pair(None, []) }
+				(Some((t, succ(pos), tail(toks))), [])
+			} else { (None, []) }
 		}
 		tok := {k} => {st} => {
 			let (pos, toks) := st
 			if (not(is_nil(toks))) {
 				let m := match_kind_tok(kws, k, head(toks))
-				if (m.fst == "Some") { pair(Some(pair(m.snd, pair(succ(pos), tail(toks)))), []) }
-				else { pair(None, []) }
-			} else { pair(None, []) }
+				if (m.fst == "Some") { (Some((m.snd, succ(pos), tail(toks))), []) }
+				else { (None, []) }
+			} else { (None, []) }
 		}
 		seq := {_a_syn, b_syn, ra, rb} => {st} => {
 			let (p0, _t0) := st
@@ -484,24 +484,24 @@ raw let mk_recover_alg := {g, kws} =>
 				let (ok2, d2) := rb(st1)
 				if (ok2.fst == "Some") {
 					let (v2, st2) := ok2.snd
-					pair(Some(pair(pair(v1, v2), st2)), append(d1, d2))
+					(Some(((v1, v2), st2)), append(d1, d2))
 				} else if (n_gt(p1, p0)) {
 					let exp := first_set(g, b_syn)
 					let fnd := if (is_nil(t1)) { "<eof>" } else { tok_label(head(t1)) }
-					let diag := pair(p1, pair(exp, fnd))
-					pair(Some(pair(pair(v1, Core.Hole(p1, exp)), st1)), append(d1, cons(diag, d2)))
-				} else { pair(None, []) }
-			} else { pair(None, []) }
+					let diag := (p1, exp, fnd)
+					(Some(((v1, Core.Hole(p1, exp)), st1)), append(d1, cons(diag, d2)))
+				} else { (None, []) }
+			} else { (None, []) }
 		}
 		alt := {ra, rb} => {st} => {
 			let (ok1, d1) := ra(st)
 			if (ok1.fst == "Some") {
 				// Prefer zero-diagnostic exact match over a recovered branch if `rb` parses cleanly
-				if (is_nil(d1)) { pair(ok1, d1) }
+				if (is_nil(d1)) { (ok1, d1) }
 				else {
 					let (ok2, d2) := rb(st)
-					if (ok2.fst == "Some" && is_nil(d2)) { pair(ok2, d2) }
-					else { pair(ok1, d1) }
+					if (ok2.fst == "Some" && is_nil(d2)) { (ok2, d2) }
+					else { (ok1, d1) }
 				}
 			} else { rb(st) }
 		}
@@ -510,13 +510,13 @@ raw let mk_recover_alg := {g, kws} =>
 			if (ok1.fst == "Some") {
 				let (v, st1) := ok1.snd
 				let mv := iso.fst(v)
-				if (mv.fst == "Some") { pair(Some(pair(mv.snd, st1)), d1) }
-				else { pair(None, []) }
-			} else { pair(None, []) }
+				if (mv.fst == "Some") { (Some((mv.snd, st1)), d1) }
+				else { (None, []) }
+			} else { (None, []) }
 		}
 		ref_slot := {slot} => {st} => {
 			let hit := lookup_g(g, slot)
-			if (hit.fst == "Some") { eval_syn(self_alg(t), hit.snd)(st) } else { pair(None, []) }
+			if (hit.fst == "Some") { eval_syn(self_alg(t), hit.snd)(st) } else { (None, []) }
 		}
 		chain := {rbase, step_iso, rtail} => {st} => {
 			let (ok0, d0) := rbase(st)
@@ -526,76 +526,76 @@ raw let mk_recover_alg := {g, kws} =>
 					let (okt, dt) := rtail(cur_st)
 					if (okt.fst == "Some") {
 						let (vt, st1) := okt.snd
-						let nv := step_iso.fst(pair(acc, vt))
+						let nv := step_iso.fst((acc, vt))
 						if (nv.fst == "Some") { go(nv.snd, st1, append(cur_d, dt)) }
-						else { pair(Some(pair(acc, cur_st)), cur_d) }
-					} else { pair(Some(pair(acc, cur_st)), cur_d) }
+						else { (Some((acc, cur_st)), cur_d) }
+					} else { (Some((acc, cur_st)), cur_d) }
 				})
 				loop(v0, st0, d0)
-			} else { pair(None, []) }
+			} else { (None, []) }
 		}
 		rpn := {qo, qc, app_w} => {st} => {
 			let (pos, toks) := st
-			let r := run_parse([pair("expr", Syn.Rpn(qo, qc, app_w))], format_tokens(map(toks, tok_label)))
-			if (r.fst == "Ok") { pair(Some(pair(r.snd, pair(n_add(pos, length(toks)), []))), []) }
+			let r := run_parse([("expr", Syn.Rpn(qo, qc, app_w))], format_tokens(map(toks, tok_label)))
+			if (r.fst == "Ok") { (Some((r.snd, n_add(pos, length(toks)), [])), []) }
 			else {
 				let exp := [qo, "<number>", "<ident>", app_w, "if"]
 				let fnd := if (is_nil(toks)) { "<eof>" } else { tok_label(head(toks)) }
-				pair(Some(pair(Core.Hole(pos, exp), pair(pos, []))), [pair(pos, pair(exp, fnd))])
+				(Some((Core.Hole(pos, exp), pos, [])), [(pos, exp, fnd)])
 			}
 		}
 		local := {_f, rx} => rx
 		delim := {l, x_syn, r, rx} => {st} => {
 			let (pos, toks) := st
 			if (not(is_nil(toks)) && match_lit_tok(l, head(toks))) {
-				let st_in := pair(succ(pos), tail(toks))
+				let st_in := (succ(pos), tail(toks))
 				let (ok1, d1) := rx(st_in)
 				if (ok1.fst == "Some") {
 					let (v, st1) := ok1.snd
 					let (p1, t1) := st1
 					if (not(is_nil(t1)) && match_lit_tok(r, head(t1))) {
-						pair(Some(pair(v, pair(succ(p1), tail(t1)))), d1)
+						(Some((v, succ(p1), tail(t1))), d1)
 					} else {
 						// Paired-delimiter recovery: keep parsed `v`, emit missing `r` diagnostic!
 						let fnd := if (is_nil(t1)) { "<eof>" } else { tok_label(head(t1)) }
-						let diag := pair(p1, pair([r], fnd))
-						pair(Some(pair(v, st1)), append(d1, [diag]))
+						let diag := (p1, [r], fnd)
+						(Some((v, st1)), append(d1, [diag]))
 					}
 				} else {
 					let exp := first_set(g, x_syn)
 					let (p_in, t_in) := st_in
 					let fnd := if (is_nil(t_in)) { "<eof>" } else { tok_label(head(t_in)) }
-					let diag := pair(p_in, pair(exp, fnd))
+					let diag := (p_in, exp, fnd)
 					if (not(is_nil(t_in)) && match_lit_tok(r, head(t_in))) {
-						pair(Some(pair(Core.Hole(p_in, exp), pair(succ(p_in), tail(t_in)))), cons(diag, d1))
+						(Some((Core.Hole(p_in, exp), succ(p_in), tail(t_in))), cons(diag, d1))
 					} else {
-						pair(Some(pair(Core.Hole(p_in, exp), st_in)), cons(diag, d1))
+						(Some((Core.Hole(p_in, exp), st_in)), cons(diag, d1))
 					}
 				}
-			} else { pair(None, []) }
+			} else { (None, []) }
 		}
 		sync := {_slot, _x_syn, rx} => rx
 		opt_lit := {txt} => {st} => {
 			let (pos, toks) := st
 			if (not(is_nil(toks)) && match_lit_tok(txt, head(toks))) {
-				pair(Some(pair(t, pair(succ(pos), tail(toks)))), [])
-			} else { pair(Some(pair(t, st)), []) }
+				(Some((t, succ(pos), tail(toks))), [])
+			} else { (Some((t, st)), []) }
 		}
-		fail := {_st} => pair(None, [])
+		fail := {_st} => (None, [])
 	})(t)
 
 /// Always produces `pair(Core, List(Diag))` — never discards valid parts of the buffer!
 raw parse_recover_slot := {g, slot, code} => {
 	let kws := collect_lits(g)
 	let toks := lex(code)
-	let (ok_r, diags) := eval_syn(mk_recover_alg(g, kws), Syn.Ref(slot))(pair(0, toks))
+	let (ok_r, diags) := eval_syn(mk_recover_alg(g, kws), Syn.Ref(slot))((0, toks))
 	if (ok_r.fst == "Some") {
 		let (ast_v, _end_st) := ok_r.snd
-		pair(ast_v, diags)
+		(ast_v, diags)
 	} else {
 		let exp := first_set(g, Syn.Ref(slot))
 		let fnd := if (is_nil(toks)) { "<eof>" } else { tok_label(head(toks)) }
-		pair(Core.Hole(0, exp), [pair(0, pair(exp, fnd))])
+		(Core.Hole(0, exp), [(0, exp, fnd)])
 	}
 }
 raw parse_recover := {g, code} => parse_recover_slot(g, "expr", code)
@@ -621,18 +621,18 @@ raw let rpn_highlight := {qo, qc, app_w, stoks} =>
 			else if ((kind == "sym" || kind == "id") && (val == app_w || is_bin_a(val))) { "op" }
 			else if (kind == "sym" && (val == qo || val == qc || val == "->" || val == [92])) { "punct" }
 			else { "var" }
-		pair(role, sp)
+		(role, sp)
 	})
 
 raw let mk_highlight_alg := {g, kws} =>
 	fix({self_alg, _u} => ParseAlg.new{
 		lit := {txt} => {stoks} =>
 			if (not(is_nil(stoks)) && match_lit_tok(txt, head(stoks).fst)) {
-				Some(pair([pair(lit_role(txt), head(stoks).snd)], tail(stoks)))
+				Some(([(lit_role(txt), head(stoks).snd)], tail(stoks)))
 			} else { None }
 		tok := {k} => {stoks} =>
 			if (not(is_nil(stoks)) && match_kind_tok(kws, k, head(stoks).fst).fst == "Some") {
-				Some(pair([pair(tok_role(k), head(stoks).snd)], tail(stoks)))
+				Some(([(tok_role(k), head(stoks).snd)], tail(stoks)))
 			} else { None }
 		seq := {_a, _b, ra, rb} => {stoks} => {
 			let r1 := ra(stoks)
@@ -641,7 +641,7 @@ raw let mk_highlight_alg := {g, kws} =>
 				let r2 := rb(rem1)
 				if (r2.fst == "Some") {
 					let (h2, rem2) := r2.snd
-					Some(pair(append(h1, h2), rem2))
+					Some((append(h1, h2), rem2))
 				} else { None }
 			} else { None }
 		}
@@ -663,30 +663,30 @@ raw let mk_highlight_alg := {g, kws} =>
 					if (rt.fst == "Some") {
 						let (ht, rem1) := rt.snd
 						go(append(acc_h, ht), rem1)
-					} else { pair(acc_h, rem) }
+					} else { (acc_h, rem) }
 				})
 				Some(loop(h0, rem0))
 			} else { None }
 		}
-		rpn := {qo, qc, app_w} => {stoks} => Some(pair(rpn_highlight(qo, qc, app_w, stoks), []))
+		rpn := {qo, qc, app_w} => {stoks} => Some((rpn_highlight(qo, qc, app_w, stoks), []))
 		local := {_f, rx} => rx
 		delim := {l, _x_syn, r, rx} => {stoks} =>
 			if (not(is_nil(stoks)) && match_lit_tok(l, head(stoks).fst)) {
-				let h_l := pair(lit_role(l), head(stoks).snd)
+				let h_l := (lit_role(l), head(stoks).snd)
 				let r1 := rx(tail(stoks))
 				if (r1.fst == "Some") {
 					let (h_x, rem1) := r1.snd
 					if (not(is_nil(rem1)) && match_lit_tok(r, head(rem1).fst)) {
-						let h_r := pair(lit_role(r), head(rem1).snd)
-						Some(pair(cons(h_l, append(h_x, [h_r])), tail(rem1)))
+						let h_r := (lit_role(r), head(rem1).snd)
+						Some((cons(h_l, append(h_x, [h_r])), tail(rem1)))
 					} else { None }
 				} else { None }
 			} else { None }
 		sync := {_slot, _x_syn, rx} => rx
 		opt_lit := {txt} => {stoks} =>
 			if (not(is_nil(stoks)) && match_lit_tok(txt, head(stoks).fst)) {
-				Some(pair([pair(lit_role(txt), head(stoks).snd)], tail(stoks)))
-			} else { Some(pair([], stoks)) }
+				Some(([(lit_role(txt), head(stoks).snd)], tail(stoks)))
+			} else { Some(([], stoks)) }
 		fail := {_stoks} => None
 	})(t)
 
@@ -705,9 +705,9 @@ raw highlight := {g, code} => highlight_slot(g, "expr", code)
 // Step := `pair("Done", pair(val, pair(rem_toks, eof)))`
 //       | `pair("NeedMore", fn(chunk_toks, is_eof) -> Step)`
 //       | `pair("Fail", msg)`
-raw let s_done := {v, rem, eof} => pair("Done", pair(v, pair(rem, eof)))
-raw let s_more := {k} => pair("NeedMore", k)
-raw let s_fail := {m} => pair("Fail", m)
+raw let s_done := {v, rem, eof} => ("Done", v, rem, eof)
+raw let s_more := {k} => ("NeedMore", k)
+raw let s_fail := {m} => ("Fail", m)
 
 raw let rec step_bind := {st, f} =>
 	if (st.fst == "Done") {
@@ -747,7 +747,7 @@ raw let mk_stream_alg := {g, kws} =>
 			})
 		seq := {_a, _b, ra, rb} => {toks, eof} =>
 			step_bind(ra(toks, eof), {va, r1, e1} =>
-				step_bind(rb(r1, e1), {vb, r2, e2} => s_done(pair(va, vb), r2, e2)))
+				step_bind(rb(r1, e1), {vb, r2, e2} => s_done((va, vb), r2, e2)))
 		alt := {ra, rb} => {toks, eof} => {
 			let sa := ra(toks, eof)
 			if (sa.fst == "Done") { sa }
@@ -770,7 +770,7 @@ raw let mk_stream_alg := {g, kws} =>
 					let handle_tail := fix({ht, cur_step, buf} =>
 						if (cur_step.fst == "Done") {
 							let (vt, rest) := cur_step.snd
-							let nv := step_iso.fst(pair(acc, vt))
+							let nv := step_iso.fst((acc, vt))
 							if (nv.fst == "Some") { go(nv.snd, rest.fst, rest.snd) }
 							else { s_done(acc, buf, rest.snd) }
 						} else if (cur_step.fst == "Fail") {
@@ -791,7 +791,7 @@ raw let mk_stream_alg := {g, kws} =>
 			let collect := fix({go, acc} => {toks, eof} => {
 				let all := append(acc, toks)
 				if (eof) {
-					let r := run_parse([pair("expr", Syn.Rpn(qo, qc, app_w))], format_tokens(map(all, tok_label)))
+					let r := run_parse([("expr", Syn.Rpn(qo, qc, app_w))], format_tokens(map(all, tok_label)))
 					if (r.fst == "Ok") { s_done(r.snd, [], true) } else { s_fail("rpn") }
 				} else { s_more(go(all)) }
 			})

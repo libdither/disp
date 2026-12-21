@@ -7,11 +7,11 @@ raw open use raw "../raw_util.disp"
 
 raw let passes := "BOIEAL"
 raw let emitters := "RXM"
-raw let default_recipe := pair(passes, emitters)
+raw let default_recipe := (passes, emitters)
 
 raw rec fw_split_first := {xs, sep, acc} =>
-	if (xs.is_nil) { pair(raw_rev(acc), []) }
-	else if (xs.head == sep) { pair(raw_rev(acc), xs.tail) }
+	if (xs.is_nil) { (raw_rev(acc), []) }
+	else if (xs.head == sep) { (raw_rev(acc), xs.tail) }
 	else { fw_split_first(xs.tail, sep, cons(xs.head, acc)) }
 
 raw let rec valid := {xs, alphabet} =>
@@ -24,7 +24,7 @@ raw let rec parse := {s, acc} => {
 	if (row.is_nil || not(raw_mem(keys, row.head)) || is_stem(raw_assoc_lookup(acc, row.head))) { [] }
 	else {
 		let (ps, es) := fw_split_first(row.tail, 47, [])
-		let next := cons(pair(row.head, pair(ps, es)), acc)
+		let next := cons((row.head, ps, es), acc)
 		if (ps.is_nil || es.is_nil || not(valid(ps, passes)) || not(valid(es, emitters))) { [] }
 		else if (rest.is_nil) { raw_rev(next) }
 		else { parse(rest, next) }
@@ -32,7 +32,7 @@ raw let rec parse := {s, acc} => {
 }
 
 raw impl Policy {
-	full := [pair(42, default_recipe)]
+	full := [(42, default_recipe)]
 	rec show := {rules} =>
 		if (rules.is_nil) { "" } else {
 			let (key, ps, es) := rules.head
@@ -71,7 +71,7 @@ raw let rec frequent := {alphabet, xs} =>
 	}
 
 raw let rec summarize := {key, rows, ps, es} =>
-	if (rows.is_nil) { pair(frequent(passes, ps), frequent(emitters, es)) }
+	if (rows.is_nil) { (frequent(passes, ps), frequent(emitters, es)) }
 	else {
 		let (arity, p, e) := rows.head
 		if (key == 42 || key == raw_nat_add(48, arity)) {
@@ -85,7 +85,7 @@ raw let rec specialize := {rows, keys, fallback} =>
 		let recipe := summarize(keys.head, rows, [], [])
 		let rest := specialize(rows, keys.tail, fallback)
 		if (recipe.fst.is_nil || recipe == fallback) { rest }
-		else { cons(pair(keys.head, recipe), rest) }
+		else { cons((keys.head, recipe), rest) }
 	}
 
 raw let rec unique := {xs, seen} =>
@@ -99,14 +99,14 @@ raw impl Policy {
 		if (rows.is_nil) { [] }
 		else {
 			let (ps, es) := summarize(42, rows, [], [])
-			let joint := pair(42, pair(ps, es))
-			let mode := pair(42, pair([ps.head], [es.head]))
+			let joint := (42, ps, es)
+			let mode := (42, [ps.head], [es.head])
 			unique([
 				[mode],
 				[joint],
 				cons(joint, specialize(rows, "123456", joint.snd)),
-				[pair(42, pair(ps, emitters))],
-				[pair(42, pair(passes, es))]
+				[(42, ps, emitters)],
+				[(42, passes, es)]
 			], [Policy.full])
 		}
 	candidates := {parent, rows, seeds} => unique(raw_append(Policy.learn(rows), seeds), [parent, []])

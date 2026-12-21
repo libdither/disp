@@ -36,7 +36,7 @@ raw let local_call := WTModule.new([
 	WTFunc.new(0, 0, 0, [WInstr.TConst("hello"), WInstr.TConst("there"), WInstr.TMkFork]),
 	WTFunc.new(0, 0, 0, [WInstr.Call(0)])
 ], 1)
-raw let linked := wasm_emit_named_trees([pair("first", fn_tconst), pair("second", local_call)])
+raw let linked := wasm_emit_named_trees([("first", fn_tconst), ("second", local_call)])
 test linked.snd = ["hello", "there"]
 raw let rev_code := raw_rev(linked.fst)
 test raw_nth(rev_code, 0) = 11

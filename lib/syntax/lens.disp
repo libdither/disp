@@ -19,7 +19,7 @@ raw open use raw "../option.disp"
 // 1. Bidirectional Lens Algebra (kernel-provable laws)
 // =========================================================================
 
-raw mk_lens := {get_fn, put_fn} => pair("Lens", pair(get_fn, put_fn))
+raw mk_lens := {get_fn, put_fn} => ("Lens", get_fn, put_fn)
 raw lens_get := {l, s} => { let (_, gp) := l; let (g, _) := gp; g(s) }
 raw lens_put := {l, s, v} => { let (_, gp) := l; let (_, p) := gp; p(s, v) }
 
@@ -84,7 +84,7 @@ raw let rec list_append_fo := {xs, ys} =>
 // Style := pair("Style", [indent, curried, typed_sigs, pipe_style, use_let])
 
 raw mk_style := {indent, curried, typed_sigs, pipe_style, use_let} =>
-	pair("Style", [indent, curried, typed_sigs, pipe_style, use_let])
+	("Style", [indent, curried, typed_sigs, pipe_style, use_let])
 
 raw style_indent := {st} => { let (_, fs) := st; list_nth(fs, 0) }
 raw style_curried := {st} => { let (_, fs) := st; list_nth(fs, 1) }
@@ -93,10 +93,10 @@ raw style_pipe := {st} => { let (_, fs) := st; list_nth(fs, 3) }
 raw style_use_let := {st} => { let (_, fs) := st; list_nth(fs, 4) }
 
 raw mk_citem := {id, name, kind, hash_sig, curried, has_type, is_let, has_pipe} =>
-	pair("CItem", [id, name, kind, hash_sig, curried, has_type, is_let, has_pipe])
+	("CItem", [id, name, kind, hash_sig, curried, has_type, is_let, has_pipe])
 
 raw mk_vitem := {hint_id, name, kind, parsed_ok, hash_sig, is_escape, has_type, curried} =>
-	pair("VItem", [hint_id, name, kind, parsed_ok, hash_sig, is_escape, has_type, curried])
+	("VItem", [hint_id, name, kind, parsed_ok, hash_sig, is_escape, has_type, curried])
 
 raw let citem_id := {it} => { let (_, fs) := it; list_nth(fs, 0) }
 raw let citem_name := {it} => { let (_, fs) := it; list_nth(fs, 1) }
@@ -199,11 +199,11 @@ raw let rec ast_norm_rec := {is_list, x} =>
 		if (tag == "Pipe") {
 			let a := ast_norm_rec(false, list_nth(payload, 0))
 			let f := ast_norm_rec(false, list_nth(payload, 1))
-			pair("App", [f, a])
+			("App", [f, a])
 		} else if (tag == "App") {
 			let f := ast_norm_rec(false, list_nth(payload, 0))
 			let a := ast_norm_rec(false, list_nth(payload, 1))
-			pair("App", [f, a])
+			("App", [f, a])
 		} else if (tag == "Lam") {
 			let ps := list_nth(payload, 0)
 			let body := ast_norm_rec(false, list_nth(payload, 1))
@@ -212,39 +212,39 @@ raw let rec ast_norm_rec := {is_list, x} =>
 				if (btag == "Lam") {
 					let bps := list_nth(bpay, 0)
 					let bbody := list_nth(bpay, 1)
-					pair("Lam", [list_append_fo(ps, bps), bbody])
+					("Lam", [list_append_fo(ps, bps), bbody])
 				} else {
-					pair("Lam", [ps, body])
+					("Lam", [ps, body])
 				}
 			} else {
-				pair("Lam", [ps, body])
+				("Lam", [ps, body])
 			}
 		} else if (tag == "If") {
 			let c := ast_norm_rec(false, list_nth(payload, 0))
 			let th := ast_norm_rec(false, list_nth(payload, 1))
 			let el := ast_norm_rec(false, list_nth(payload, 2))
-			pair("If", [c, th, el])
+			("If", [c, th, el])
 		} else if (tag == "Bin") {
 			let op := list_nth(payload, 0)
 			let l := ast_norm_rec(false, list_nth(payload, 1))
 			let r := ast_norm_rec(false, list_nth(payload, 2))
-			pair("Bin", [op, l, r])
+			("Bin", [op, l, r])
 		} else if (tag == "List") {
-			pair("List", ast_norm_rec(true, payload))
+			("List", ast_norm_rec(true, payload))
 		} else if (tag == "Arm") {
 			let pat := list_nth(payload, 0)
 			let body := ast_norm_rec(false, list_nth(payload, 1))
-			pair("Arm", [pat, body])
+			("Arm", [pat, body])
 		} else if (tag == "Match") {
 			let scrut := ast_norm_rec(false, list_nth(payload, 0))
 			let arms := ast_norm_rec(true, list_nth(payload, 1))
-			pair("Match", [scrut, arms])
+			("Match", [scrut, arms])
 		} else if (tag == "Stmt") {
 			let k := list_nth(payload, 0)
 			let v := ast_norm_rec(false, list_nth(payload, 1))
-			pair("Stmt", [k, v])
+			("Stmt", [k, v])
 		} else if (tag == "Block") {
-			pair("Block", ast_norm_rec(true, payload))
+			("Block", ast_norm_rec(true, payload))
 		} else {
 			x
 		}
@@ -257,8 +257,8 @@ raw ast_normalize := {e} => ast_norm_rec(false, e)
 
 raw let rec curry_params := {ps, body} =>
 	if (ps.is_nil) { body }
-	else if (ps.tail.is_nil) { pair("Lam", [[ps.head], body]) }
-	else { pair("Lam", [[ps.head], curry_params(ps.tail, body)]) }
+	else if (ps.tail.is_nil) { ("Lam", [[ps.head], body]) }
+	else { ("Lam", [[ps.head], curry_params(ps.tail, body)]) }
 
 raw let rec ast_style_rec := {st, is_list, x} =>
 	if (is_list) {
@@ -271,41 +271,41 @@ raw let rec ast_style_rec := {st, is_list, x} =>
 			let ps := list_nth(payload, 0)
 			let body := ast_style_rec(st, false, list_nth(payload, 1))
 			if (style_curried(st)) { curry_params(ps, body) }
-			else { pair("Lam", [ps, body]) }
+			else { ("Lam", [ps, body]) }
 		} else if (tag == "App") {
 			let f := ast_style_rec(st, false, list_nth(payload, 0))
 			let a := ast_style_rec(st, false, list_nth(payload, 1))
 			if (style_pipe(st)) {
-				pair("Pipe", [a, f])
+				("Pipe", [a, f])
 			} else {
-				pair("App", [f, a])
+				("App", [f, a])
 			}
 		} else if (tag == "If") {
 			let c := ast_style_rec(st, false, list_nth(payload, 0))
 			let th := ast_style_rec(st, false, list_nth(payload, 1))
 			let el := ast_style_rec(st, false, list_nth(payload, 2))
-			pair("If", [c, th, el])
+			("If", [c, th, el])
 		} else if (tag == "Bin") {
 			let op := list_nth(payload, 0)
 			let l := ast_style_rec(st, false, list_nth(payload, 1))
 			let r := ast_style_rec(st, false, list_nth(payload, 2))
-			pair("Bin", [op, l, r])
+			("Bin", [op, l, r])
 		} else if (tag == "List") {
-			pair("List", ast_style_rec(st, true, payload))
+			("List", ast_style_rec(st, true, payload))
 		} else if (tag == "Arm") {
 			let pat := list_nth(payload, 0)
 			let body := ast_style_rec(st, false, list_nth(payload, 1))
-			pair("Arm", [pat, body])
+			("Arm", [pat, body])
 		} else if (tag == "Match") {
 			let scrut := ast_style_rec(st, false, list_nth(payload, 0))
 			let arms := ast_style_rec(st, true, list_nth(payload, 1))
-			pair("Match", [scrut, arms])
+			("Match", [scrut, arms])
 		} else if (tag == "Stmt") {
 			let k := list_nth(payload, 0)
 			let v := ast_style_rec(st, false, list_nth(payload, 1))
-			pair("Stmt", [k, v])
+			("Stmt", [k, v])
 		} else if (tag == "Block") {
-			pair("Block", ast_style_rec(st, true, payload))
+			("Block", ast_style_rec(st, true, payload))
 		} else {
 			x
 		}
@@ -387,12 +387,12 @@ raw let plan_one_item := {st, old_opt, v} => {
 	let is_esc := vitem_escape(v)
 	if (not(ok)) {
 		let oid := if (old_opt.fst == "Some") { Some(citem_id(old_opt.snd)) } else { None }
-		pair("PendingHole", [oid, 6])
+		("PendingHole", [oid, 6])
 	} else if (is_esc) {
 		if (old_opt.fst == "Some" && citem_hash(old_opt.snd) == vitem_hash(v)) {
-			pair("EscapeKeep", [citem_id(old_opt.snd), 5])
+			("EscapeKeep", [citem_id(old_opt.snd), 5])
 		} else {
-			pair("EscapeRaw", [5])
+			("EscapeRaw", [5])
 		}
 	} else if (old_opt.fst == "Some") {
 		let old := old_opt.snd
@@ -403,19 +403,19 @@ raw let plan_one_item := {st, old_opt, v} => {
 		let same_hash := hash_body_matches(citem_hash(old), vitem_hash(v), v_typed)
 		if (same_kind && same_name && same_hash) {
 			// Retentive GetPut guarantee: semantically identical -> keep exact Disp bytes!
-			pair("Keep", [oid, 0])
+			("Keep", [oid, 0])
 		} else {
 			let keep_let := citem_is_let(old)
 			let keep_curried := citem_curried(old)
 			let old_typed := citem_has_type(old)
 			let keep_old_type := old_typed && not(v_typed)
 			let note := if (keep_old_type) { 2 } else if (v_typed && not(old_typed)) { 3 } else { 1 }
-			pair("Update", [oid, keep_let, keep_curried, keep_old_type, note])
+			("Update", [oid, keep_let, keep_curried, keep_old_type, note])
 		}
 	} else {
 		let use_let := if (vitem_kind(v) == "let") { true } else { style_use_let(st) }
 		let use_curried := style_curried(st)
-		pair("Insert", [use_let, use_curried, 4])
+		("Insert", [use_let, use_curried, 4])
 	}
 }
 
@@ -499,8 +499,8 @@ raw let node_child_key := {n} =>
 	if (not(is_fork(n))) { None }
 	else {
 		let (tag, pay) := n
-		if (tag == "Arm") { Some(pair("Arm", list_nth(pay, 0))) }
-		else if (tag == "Stmt") { Some(pair("Stmt", list_nth(pay, 0))) }
+		if (tag == "Arm") { Some(("Arm", list_nth(pay, 0))) }
+		else if (tag == "Stmt") { Some(("Stmt", list_nth(pay, 0))) }
 		else { None }
 	}
 
@@ -509,7 +509,7 @@ raw let rec find_child_by_norm := {old_cs, target_norm, idx, used} =>
 	else {
 		let c := old_cs.head
 		if (not(nat_has_mem(used, idx)) && ast_normalize(c) == target_norm) {
-			Some(pair(idx, c))
+			Some((idx, c))
 		} else {
 			find_child_by_norm(old_cs.tail, target_norm, succ(idx), used)
 		}
@@ -520,7 +520,7 @@ raw let rec find_child_by_key := {old_cs, target_key, idx, used} =>
 	else {
 		let c := old_cs.head
 		if (not(nat_has_mem(used, idx)) && node_child_key(c) == target_key) {
-			Some(pair(idx, c))
+			Some((idx, c))
 		} else {
 			find_child_by_key(old_cs.tail, target_key, succ(idx), used)
 		}
@@ -545,7 +545,7 @@ raw let match_one_child := {old_cs, new_c, rem_new, pos, used} => {
 				let old_c := at_pos.snd
 				let old_k := node_child_key(old_c)
 				if (old_k.fst == "None" && not(any_norm_match(rem_new, ast_normalize(old_c)))) {
-					Some(pair(pos, old_c))
+					Some((pos, old_c))
 				} else { None }
 			} else { None }
 		}
@@ -560,12 +560,12 @@ raw let rec align_children_loop := {old_cs, new_cs, pos, used} =>
 		if (m.fst == "Some") {
 			let (oidx, old_c) := m.snd
 			cons(
-				pair("Aligned", [oidx, old_c, nc]),
+				("Aligned", [oidx, old_c, nc]),
 				align_children_loop(old_cs, new_cs.tail, succ(pos), cons(oidx, used))
 			)
 		} else {
 			cons(
-				pair("Inserted", nc),
+				("Inserted", nc),
 				align_children_loop(old_cs, new_cs.tail, succ(pos), used)
 			)
 		}
@@ -578,14 +578,14 @@ raw retentive_align_children := {old_children, new_children} =>
 	align_children_loop(old_children, new_children, 0, [])
 
 raw let mk_replace_node := {st, old_n, new_n} =>
-	pair("ReplaceNode", [old_n, ast_apply_style(st, ast_normalize(new_n))])
+	("ReplaceNode", [old_n, ast_apply_style(st, ast_normalize(new_n))])
 
 raw let rec put_node_rec := {mode, st, a, b} =>
 	if (is_zero(mode)) {
 		if (a == b) {
-			pair("KeepNode", a)
+			("KeepNode", a)
 		} else if (ast_normalize(a) == ast_normalize(b)) {
-			pair("KeepNode", a)
+			("KeepNode", a)
 		} else if (is_fork(a) && is_fork(b)) {
 			let (tag_a, pay_a) := a
 			let (tag_b, pay_b) := b
@@ -594,22 +594,22 @@ raw let rec put_node_rec := {mode, st, a, b} =>
 					let pc := put_node_rec(0, st, list_nth(pay_a, 0), list_nth(pay_b, 0))
 					let pt := put_node_rec(0, st, list_nth(pay_a, 1), list_nth(pay_b, 1))
 					let pe := put_node_rec(0, st, list_nth(pay_a, 2), list_nth(pay_b, 2))
-					pair("PatchChildren", ["If", [], [pc, pt, pe]])
+					("PatchChildren", ["If", [], [pc, pt, pe]])
 				} else if (tag_a == "App") {
 					let pf := put_node_rec(0, st, list_nth(pay_a, 0), list_nth(pay_b, 0))
 					let px := put_node_rec(0, st, list_nth(pay_a, 1), list_nth(pay_b, 1))
-					pair("PatchChildren", ["App", [], [pf, px]])
+					("PatchChildren", ["App", [], [pf, px]])
 				} else if (tag_a == "Pipe") {
 					let px := put_node_rec(0, st, list_nth(pay_a, 0), list_nth(pay_b, 0))
 					let pf := put_node_rec(0, st, list_nth(pay_a, 1), list_nth(pay_b, 1))
-					pair("PatchChildren", ["Pipe", [], [px, pf]])
+					("PatchChildren", ["Pipe", [], [px, pf]])
 				} else if (tag_a == "Bin") {
 					let op_a := list_nth(pay_a, 0)
 					let op_b := list_nth(pay_b, 0)
 					if (op_a == op_b) {
 						let pl := put_node_rec(0, st, list_nth(pay_a, 1), list_nth(pay_b, 1))
 						let pr := put_node_rec(0, st, list_nth(pay_a, 2), list_nth(pay_b, 2))
-						pair("PatchChildren", ["Bin", [op_a], [pl, pr]])
+						("PatchChildren", ["Bin", [op_a], [pl, pr]])
 					} else {
 						mk_replace_node(st, a, b)
 					}
@@ -618,12 +618,12 @@ raw let rec put_node_rec := {mode, st, a, b} =>
 					let ps_b := list_nth(pay_b, 0)
 					if (ps_a == ps_b) {
 						let pb := put_node_rec(0, st, list_nth(pay_a, 1), list_nth(pay_b, 1))
-						pair("PatchChildren", ["Lam", [ps_a], [pb]])
+						("PatchChildren", ["Lam", [ps_a], [pb]])
 					} else if (not(ps_a.is_nil)) {
 						let strip := list_strip_prefix(ps_a, ps_b)
 						if (strip.fst == "Some" && not(strip.snd.is_nil)) {
-							let pb := put_node_rec(0, st, list_nth(pay_a, 1), pair("Lam", [strip.snd, list_nth(pay_b, 1)]))
-							pair("PatchChildren", ["Lam", [ps_a], [pb]])
+							let pb := put_node_rec(0, st, list_nth(pay_a, 1), ("Lam", [strip.snd, list_nth(pay_b, 1)]))
+							("PatchChildren", ["Lam", [ps_a], [pb]])
 						} else {
 							mk_replace_node(st, a, b)
 						}
@@ -635,7 +635,7 @@ raw let rec put_node_rec := {mode, st, a, b} =>
 					let pat_b := list_nth(pay_b, 0)
 					if (pat_a == pat_b) {
 						let pb := put_node_rec(0, st, list_nth(pay_a, 1), list_nth(pay_b, 1))
-						pair("PatchChildren", ["Arm", [pat_a], [pb]])
+						("PatchChildren", ["Arm", [pat_a], [pb]])
 					} else {
 						mk_replace_node(st, a, b)
 					}
@@ -644,20 +644,20 @@ raw let rec put_node_rec := {mode, st, a, b} =>
 					let k_b := list_nth(pay_b, 0)
 					if (k_a == k_b) {
 						let pv := put_node_rec(0, st, list_nth(pay_a, 1), list_nth(pay_b, 1))
-						pair("PatchChildren", ["Stmt", [k_a], [pv]])
+						("PatchChildren", ["Stmt", [k_a], [pv]])
 					} else {
 						mk_replace_node(st, a, b)
 					}
 				} else if (tag_a == "List") {
 					let aligned := retentive_align_children(pay_a, pay_b)
-					pair("PatchChildren", ["List", [], put_node_rec(1, st, aligned, t)])
+					("PatchChildren", ["List", [], put_node_rec(1, st, aligned, t)])
 				} else if (tag_a == "Block") {
 					let aligned := retentive_align_children(pay_a, pay_b)
-					pair("PatchChildren", ["Block", [], put_node_rec(1, st, aligned, t)])
+					("PatchChildren", ["Block", [], put_node_rec(1, st, aligned, t)])
 				} else if (tag_a == "Match") {
 					let ps := put_node_rec(0, st, list_nth(pay_a, 0), list_nth(pay_b, 0))
 					let aligned := retentive_align_children(list_nth(pay_a, 1), list_nth(pay_b, 1))
-					pair("PatchChildren", ["Match", [], cons(ps, put_node_rec(1, st, aligned, t))])
+					("PatchChildren", ["Match", [], cons(ps, put_node_rec(1, st, aligned, t))])
 				} else {
 					mk_replace_node(st, a, b)
 				}
@@ -676,7 +676,7 @@ raw let rec put_node_rec := {mode, st, a, b} =>
 				if (etag == "Aligned") {
 					put_node_rec(0, st, list_nth(epay, 1), list_nth(epay, 2))
 				} else {
-					pair("InsertNode", ast_apply_style(st, ast_normalize(epay)))
+					("InsertNode", ast_apply_style(st, ast_normalize(epay)))
 				}
 			cons(patch, put_node_rec(1, st, a.tail, t))
 		}
@@ -687,7 +687,7 @@ raw let rec put_node_rec := {mode, st, a, b} =>
 /// nodes verbatim (`KeepNode`), recursively aligns children (`PatchChildren`), and only replaces
 /// modified sub-branches (`ReplaceNode` / `InsertNode`).
 raw retentive_put_node := {st, old_node, new_node} =>
-	if (old_node == new_node) { pair("KeepNode", old_node) }
+	if (old_node == new_node) { ("KeepNode", old_node) }
 	else { put_node_rec(0, st, old_node, new_node) }
 
 /// Executable sub-item `GetPut` check: `retentive_put_node` on identical
@@ -695,5 +695,5 @@ raw retentive_put_node := {st, old_node, new_node} =>
 raw verify_node_get_put := {node} => {
 	let st := mk_style(2, false, false, false, false)
 	let patch := retentive_put_node(st, node, node)
-	patch == pair("KeepNode", node)
+	patch == ("KeepNode", node)
 }

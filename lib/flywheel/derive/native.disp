@@ -58,9 +58,9 @@ raw let extract := {art, name, handle} => {
 	if (original.fst == "Ok" || not(is_stem(hit))) { original }
 	else {
 		let revised := Compose.literals(hit.fst)
-		if (revised == hit.fst || cir_core_to_tree_checked(revised) != pair("Ok", handle)) { original }
+		if (revised == hit.fst || cir_core_to_tree_checked(revised) != ("Ok", handle)) { original }
 		else {
-			let views := [pair(name, revised), ...art_export_cirs(art)]
+			let views := [(name, revised), ...art_export_cirs(art)]
 			let source := mk_mod_art_all(art_exports(art), art_rec_meta(art), art_tests(art),
 				art_deltas(art), art_core_map(art), views, art_all_bindings(art))
 			core_extract_from_art(source, name)
@@ -93,7 +93,7 @@ raw impl DerivedCode {
 		let (bytes, constants) := x86_emit_fo_mod_opt(graph)
 		if (bytes.is_nil || x86_verify_opt_emit(graph, bytes, constants) != true) {
 			Archive.fail("rejected x86 emission")
-		} else { IO.pure(pair(bytes, constants)) }
+		} else { IO.pure((bytes, constants)) }
 	}
 
 	write := {path, target, evidence, graph} => {

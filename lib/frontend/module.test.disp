@@ -70,7 +70,7 @@ test fail3b.fst = "Failed"
 // 4. Functor `given`: explicit fill vs abstract functor face (`abstract_face`!)
 let functor_src := "given base : {_} => t
 wrap := {x} => t(base, x)"
-let cfg_fill := mk_front_config(false, [pair("base", t(t))], false, [], [])
+let cfg_fill := mk_front_config(false, [("base", t(t))], false, [], [])
 let verifying_fill := front_run_local(front_start_source(cfg_fill, functor_src).snd)
 test verifying_fill.fst = "NeedVerify"
 test verifying_fill.snd.fst.head.fst = "base"

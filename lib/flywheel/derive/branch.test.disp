@@ -12,14 +12,14 @@ open use raw "certificate.disp"
 
 let x := Term.var(0)
 let y := Term.var(1)
-let h := pair("Fst", x)
-let rest := pair("Snd", x)
+let h := ("Fst", x)
+let rest := ("Snd", x)
 let guard0 := ("IsTag", 0, x)
 let cons2 := Term.fork(h, Term.fork(h, Term.empty))
 let emit := Term.fn(1, Term.choice(guard0, Term.empty, Term.call(1, [Term.call(0, [rest]), cons2])))
 let combine := Term.fn(2, Term.choice(guard0, y, Term.fork(h, Term.call(1, [rest, y]))))
 let top := Term.fn(1, Term.call(3, [Term.call(0, [x]), Term.empty]))
-let c := ("Eq", h, pair("Const", 2))
+let c := ("Eq", h, ("Const", 2))
 let next := Term.fork(h, y)
 let go := {z} => Term.call(3, [rest, z])
 let outer := Term.choice(c, go(y), go(next))
@@ -62,7 +62,7 @@ test Term.factor(exit_arm) = exit_arm
 test provable(exit_arm) = false
 
 let claims := {step} => Derivation.entries(program(step), worker(step).fst, key)
-let inner_job := pair(claims(inner), Derivation.prove(program(inner), worker(inner).fst, key).fst)
+let inner_job := (claims(inner), Derivation.prove(program(inner), worker(inner).fst, key).fst)
 test Derivation.replay(program(inner), worker(inner).fst, key, inner_job) = true
 test Derivation.replay(program(outer), worker(outer).fst, key, inner_job) = false
 test Derivation.shape(program(outer), worker(inner).fst, key) = false

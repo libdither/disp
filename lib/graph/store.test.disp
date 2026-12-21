@@ -50,11 +50,11 @@ raw let id_cpu := rm_cpu.fst
 raw let rv := graph_put_view(rm_cpu.snd, "three@x86", "x86-64", "abc123", 12)
 raw let id_view := rv.fst
 raw let gs4 := graph_put_edge(graph_put_edge(rv.snd, graph_mk_edge("refines", id_view, id_three, "tv")), graph_mk_edge("simulates", id_cpu, id_view, "native"))
-test graph_find_spotwise_runner(gs4, [id_cpu], id_three) = pair("Some", pair(id_view, id_cpu))
-test graph_find_spotwise_runner(gs4, [], id_three) = pair("None", t)
+test graph_find_spotwise_runner(gs4, [id_cpu], id_three) = ("Some", id_view, id_cpu)
+test graph_find_spotwise_runner(gs4, [], id_three) = ("None", t)
 
 // 5. Unison-style module elaboration snapshot caching
-raw let rs := graph_put_snapshot(gs4, "src-hash-1", ["dep-a"], [pair("three", 3)])
+raw let rs := graph_put_snapshot(gs4, "src-hash-1", ["dep-a"], [("three", 3)])
 raw let gs5 := rs.snd
-test graph_get_snapshot(gs5, "src-hash-1", ["dep-a"]) = pair("Some", [pair("three", 3)])
-test graph_get_snapshot(gs5, "src-hash-1", ["dep-b"]) = pair("None", t)
+test graph_get_snapshot(gs5, "src-hash-1", ["dep-a"]) = ("Some", [("three", 3)])
+test graph_get_snapshot(gs5, "src-hash-1", ["dep-b"]) = ("None", t)

@@ -27,29 +27,29 @@ raw let b_par := between("(", ")", Syn.Ref("expr"))
 // ---- 1. Shared Open-Effect `BiSyn` Grammar (expressions + types + modules)
 
 raw bisyn_core_grammar := [
-	pair("module", Syn.Alt(Syn.Op1("RawMod", Syn.Ref("items")), Syn.Build("Mod", Syn.Ref("items")))),
-	pair("items",  Syn.Build("Snoc", Syn.Chain(Syn.Ref("item"), snoc_iso, Syn.Op1("ItemSep", Syn.Ref("item"))))),
-	pair("item", Syn.Alt(
+	("module", Syn.Alt(Syn.Op1("RawMod", Syn.Ref("items")), Syn.Build("Mod", Syn.Ref("items")))),
+	("items",  Syn.Build("Snoc", Syn.Chain(Syn.Ref("item"), snoc_iso, Syn.Op1("ItemSep", Syn.Ref("item"))))),
+	("item", Syn.Alt(
 		Syn.Build("IdItem", Syn.Seq(skip_l("@", Syn.Tok("num")), Syn.Ref("item_body"))),
 		Syn.Ref("item_body"))),
-	pair("item_body",
+	("item_body",
 		Syn.Alt(Syn.Op2("TestItem", Syn.Ref("expr"), Syn.Ref("expr")),
 		Syn.Alt(Syn.Op3("DefTyped", b_id, Syn.Ref("type"), Syn.Ref("expr")),
 			Syn.Op2("DefUntyped", b_id, Syn.Ref("expr"))))),
-	pair("type",
+	("type",
 		Syn.Alt(Syn.Op3("Pi", b_id, Syn.Ref("type"), Syn.Ref("type")),
 		Syn.Alt(Syn.Op2("Arrow", Syn.Ref("type_atom"), Syn.Ref("type")),
 			Syn.Ref("type_atom")))),
-	pair("type_atom", Syn.Alt(b_var, between("(", ")", Syn.Ref("type")))),
-	pair("expr",
+	("type_atom", Syn.Alt(b_var, between("(", ")", Syn.Ref("type")))),
+	("expr",
 		Syn.Alt(Syn.Op2("Lam", b_id, Syn.Ref("expr")),
 		Syn.Alt(Syn.Op3("Let", b_id, Syn.Ref("expr"), Syn.Ref("expr")),
 		Syn.Alt(Syn.Op3("If", Syn.Ref("cond"), Syn.Ref("expr"), Syn.Ref("expr")),
 			Syn.Ref("bin"))))),
-	pair("cond", Syn.Ref("bin")),
-	pair("bin",  Syn.Op2("Bin", Syn.Ref("call"), Syn.Ref("expr"))),
-	pair("call", Syn.Op2("App", Syn.Ref("atom"), Syn.Ref("expr"))),
-	pair("atom", Syn.Alt(b_num, Syn.Alt(b_str, Syn.Alt(b_var, b_par))))
+	("cond", Syn.Ref("bin")),
+	("bin",  Syn.Op2("Bin", Syn.Ref("call"), Syn.Ref("expr"))),
+	("call", Syn.Op2("App", Syn.Ref("atom"), Syn.Ref("expr"))),
+	("atom", Syn.Alt(b_num, Syn.Alt(b_str, Syn.Alt(b_var, b_par))))
 ]
 
 // ---- 2. First-Order `Build`-Tagged Axis Handlers

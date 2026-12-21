@@ -28,7 +28,7 @@ raw let report := {msg, lines} => {
 
 raw let solve := {tools, tgt, policy, resume} =>
 	Strategy.measure(tools, tgt, policy, {reason} =>
-		Search.reject(pair(raw_str_concat([reason, " for ", MetaTarget.name(tgt)]), [])), resume)
+		Search.reject((raw_str_concat([reason, " for ", MetaTarget.name(tgt)]), [])), resume)
 
 raw let rec collect := {tools, targets, inputs, label, lines, resume} =>
 	if (targets.is_nil) { resume(raw_rev(inputs), lines) }
@@ -36,7 +36,7 @@ raw let rec collect := {tools, targets, inputs, label, lines, resume} =>
 		let tgt := targets.head
 		solve(tools, tgt, Policy.full, {winner, elapsed} => {
 			next <- report(raw_str_concat([label, " ", describe(tgt, winner, elapsed)]), lines)
-			collect(tools, targets.tail, cons(pair(tgt, winner), inputs), label, next, resume)
+			collect(tools, targets.tail, cons((tgt, winner), inputs), label, next, resume)
 		})
 	}
 
@@ -44,16 +44,16 @@ raw let rec race := {tools, tgt, incumbent, candidate, reverse_order, n, pairs, 
 	if (is_zero(n)) {
 		let gain := generation_gain(pairs)
 		next <- report(raw_str_concat(["transfer ", MetaTarget.name(tgt), " median_saving_ns=", Cost.show(gain)]), lines)
-		if (U64.is_zero(gain)) { Search.reject(pair("no robust gain", next)) }
+		if (U64.is_zero(gain)) { Search.reject(("no robust gain", next)) }
 		else { resume(gain, next) }
 	} else {
 		let first := if (reverse_order) { candidate } else { incumbent }
 		let second := if (reverse_order) { incumbent } else { candidate }
 		solve(tools, tgt, first, {a, ta} =>
 			solve(tools, tgt, second, {b, tb} =>
-				if (Strategy.artifact(a) != Strategy.artifact(b) || (is_stem(evidence) && Strategy.artifact(a) != evidence.fst)) { Search.reject(pair("different artifact", lines)) }
+				if (Strategy.artifact(a) != Strategy.artifact(b) || (is_stem(evidence) && Strategy.artifact(a) != evidence.fst)) { Search.reject(("different artifact", lines)) }
 				else {
-					let times := if (reverse_order) { pair(tb, ta) } else { pair(ta, tb) }
+					let times := if (reverse_order) { (tb, ta) } else { (ta, tb) }
 					next <- report(raw_str_concat([
 						"pair ", MetaTarget.name(tgt), " old_ns=", Cost.show(times.fst), " new_ns=", Cost.show(times.snd),
 						" old_first=", if (reverse_order) { "0" } else { "1" },
@@ -97,7 +97,7 @@ raw impl Transfer {
 					let study := Strategy.learn(tools, old, rows, seeds, raw_append(examples, refs))
 					Search.ask(study, {result} => {
 						logs <- show_attempts(SearchResult.attempts(result), next)
-						if (not(Search.won(result))) { Search.reject(pair("no validated proposal", logs)) }
+						if (not(Search.won(result))) { Search.reject(("no validated proposal", logs)) }
 						else {
 							let chosen := Trial.candidate(Search.winner(result))
 							locked <- report(raw_append("selected ", Policy.show(chosen)), logs)

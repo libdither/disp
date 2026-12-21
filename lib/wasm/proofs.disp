@@ -31,11 +31,11 @@ open use "morphism.disp"
 rec succs : {n : Nat} -> (Tree -> Tree) :=> if (is_zero(n)) { {e} => e } else { let more := succs(nat_pred(n)); {e} => succ(more(e)) }
 let PROOF_FUEL := 16384
 /// x, once go is given: a known theorem stays unchecked until a caller passes go
-let later := {go, x} => pair(go, x).snd
+let later := {go, x} => (go, x).snd
 
 impl Wasm {
 	/// status and answer of a run
-	answer : {r : Tree} -> Tree :=> { let (st, res, _) := r; pair(st, res) }
+	answer : {r : Tree} -> Tree :=> { let (st, res, _) := r; (st, res) }
 	/// did a check below accept? (they answer `yes`, or the kernel's reason)
 	proof_ok : {r : Tree} -> Bool :=> r == YES
 }
@@ -44,7 +44,7 @@ impl Wasm {
 /// the comparison `ctag` given by a predicate p (through cmp_prim, as Wasm.binops builds every
 /// comparison), the operator `otag` by f, the rest as Wasm.binops has them
 if_prims : {ctag : Tree, p : Any, otag : Tree, f : Any} -> Any :=>
-	cons(pair(ctag, cmp_prim(p)), cons(pair(otag, f), Wasm.binops))
+	cons((ctag, cmp_prim(p)), cons((otag, f), Wasm.binops))
 /// Kernel-check that `cand`, with comparison `ctag` replaced by any predicate p and operator
 /// `otag` by any f, run on any a, b with fuel n + extra (extra any tree, so any Nat), ends with
 /// spec(p, f, a, b) = pair(status, answer). The kernel splits on p's answers by itself. A
@@ -54,7 +54,7 @@ certify_wasm_bin_if : Any := {ctag, otag, n, cand, spec} => {
 	let fuel_n := succs(n)
 	accepts_at(CHECK_DEPTH, PROOF_FUEL,
 		{p : Tree -> Tree -> Bool} -> {f : Tree -> Tree -> Tree} -> {a : Tree} -> {b : Tree} -> {extra : Tree} ->
-			Eq(Wasm.answer(run(if_prims(ctag, p, otag, f), pair(pair([a, b], []), fuel_n(extra)))), spec(p, f, a, b)),
+			Eq(Wasm.answer(run(if_prims(ctag, p, otag, f), (([a, b], []), fuel_n(extra)))), spec(p, f, a, b)),
 		{_p, _f, _a, _b, _extra} => t)
 }
 /// the same for a straight-line `cand` with one primitive `otag`: spec(f, a, b)
@@ -63,7 +63,7 @@ certify_wasm_prim : Any := {otag, n, cand, spec} => {
 	let fuel_n := succs(n)
 	accepts_at(CHECK_DEPTH, PROOF_FUEL,
 		{f : Tree -> Tree -> Tree} -> {a : Tree} -> {b : Tree} -> {extra : Tree} ->
-			Eq(Wasm.answer(run(cons(pair(otag, f), Wasm.binops), pair(pair([a, b], []), fuel_n(extra)))), spec(f, a, b)),
+			Eq(Wasm.answer(run(cons((otag, f), Wasm.binops), (([a, b], []), fuel_n(extra)))), spec(f, a, b)),
 		{_f, _a, _b, _extra} => t)
 }
 
@@ -75,8 +75,8 @@ certify_wt_rule0 : Any := {lhs, rhs, n} => {
 	let fuel_n := succs(n)
 	accepts_at(CHECK_DEPTH, PROOF_FUEL,
 		{extra : Tree} ->
-			Eq(Wasm.answer(run_l(Wasm.binops, pair(pair([], []), fuel_n(extra)))),
-				Wasm.answer(run_r(Wasm.binops, pair(pair([], []), fuel_n(extra))))),
+			Eq(Wasm.answer(run_l(Wasm.binops, (([], []), fuel_n(extra)))),
+				Wasm.answer(run_r(Wasm.binops, (([], []), fuel_n(extra))))),
 		{_extra} => t)
 }
 /// Certify `lhs(x) == rhs(x)` for all `x : Tree` and fuel >= n.
@@ -86,8 +86,8 @@ certify_wt_rule1 : Any := {lhs, rhs, n} => {
 	let fuel_n := succs(n)
 	accepts_at(CHECK_DEPTH, PROOF_FUEL,
 		{x : Tree} -> {extra : Tree} ->
-			Eq(Wasm.answer(run_l(Wasm.binops, pair(pair([x], []), fuel_n(extra)))),
-				Wasm.answer(run_r(Wasm.binops, pair(pair([x], []), fuel_n(extra))))),
+			Eq(Wasm.answer(run_l(Wasm.binops, (([x], []), fuel_n(extra)))),
+				Wasm.answer(run_r(Wasm.binops, (([x], []), fuel_n(extra))))),
 		{_x, _extra} => t)
 }
 /// Certify `lhs(x, y) == rhs(x, y)` for all `x, y : Tree` and fuel >= n.
@@ -97,8 +97,8 @@ certify_wt_rule2 : Any := {lhs, rhs, n} => {
 	let fuel_n := succs(n)
 	accepts_at(CHECK_DEPTH, PROOF_FUEL,
 		{x : Tree} -> {y : Tree} -> {extra : Tree} ->
-			Eq(Wasm.answer(run_l(Wasm.binops, pair(pair([x, y], []), fuel_n(extra)))),
-				Wasm.answer(run_r(Wasm.binops, pair(pair([x, y], []), fuel_n(extra))))),
+			Eq(Wasm.answer(run_l(Wasm.binops, (([x, y], []), fuel_n(extra)))),
+				Wasm.answer(run_r(Wasm.binops, (([x, y], []), fuel_n(extra))))),
 		{_x, _y, _extra} => t)
 }
 /// Certify `lhs(x, y, z) == rhs(x, y, z)` for all `x, y, z : Tree` and fuel >= n.
@@ -108,8 +108,8 @@ certify_wt_rule3 : Any := {lhs, rhs, n} => {
 	let fuel_n := succs(n)
 	accepts_at(CHECK_DEPTH, PROOF_FUEL,
 		{x : Tree} -> {y : Tree} -> {z : Tree} -> {extra : Tree} ->
-			Eq(Wasm.answer(run_l(Wasm.binops, pair(pair([x, y, z], []), fuel_n(extra)))),
-				Wasm.answer(run_r(Wasm.binops, pair(pair([x, y, z], []), fuel_n(extra))))),
+			Eq(Wasm.answer(run_l(Wasm.binops, (([x, y, z], []), fuel_n(extra)))),
+				Wasm.answer(run_r(Wasm.binops, (([x, y, z], []), fuel_n(extra))))),
 		{_x, _y, _z, _extra} => t)
 }
 
@@ -119,7 +119,7 @@ certify_wt_spec1 : Any := {prog, spec, n} => {
 	let fuel_n := succs(n)
 	accepts_at(6, 32768,
 		{x : Tree} -> {extra : Tree} ->
-			Eq(Wasm.answer(run(Wasm.binops, pair(pair([x], []), fuel_n(extra)))), pair("Done", spec(x))),
+			Eq(Wasm.answer(run(Wasm.binops, (([x], []), fuel_n(extra)))), ("Done", spec(x))),
 		{_x, _extra} => t)
 }
 /// Certify a 2-arg straight-line/branching `WTFunc` against disp `spec : Tree -> Tree -> Tree` for all `x, y : Tree` and fuel >= n.
@@ -128,7 +128,7 @@ certify_wt_spec2 : Any := {prog, spec, n} => {
 	let fuel_n := succs(n)
 	accepts_at(CHECK_DEPTH, PROOF_FUEL,
 		{x : Tree} -> {y : Tree} -> {extra : Tree} ->
-			Eq(Wasm.answer(run(Wasm.binops, pair(pair([x, y], []), fuel_n(extra)))), pair("Done", spec(x, y))),
+			Eq(Wasm.answer(run(Wasm.binops, (([x, y], []), fuel_n(extra)))), ("Done", spec(x, y))),
 		{_x, _y, _extra} => t)
 }
 
@@ -145,28 +145,28 @@ mk_cert_rule_teq_refl : Any := {go} =>
 mk_cert_rule_teq_leaf_fork : Any := {go} =>
 	certify_wt_rule2(later(go, wt_r(2, [WInstr.TLeaf, WInstr.LGet(0), WInstr.LGet(1), WInstr.TMkFork, WInstr.TEq])), wt_r(2, [WInstr.Const(U64.of_nat(0))]), 6)
 
-mk_cert_wasm_dbl : Any := {go} => certify_wasm_prim("Add", 3, later(go, Wasm.dbl_u64), {add, a, _b} => pair("Done", add(a, a)))
+mk_cert_wasm_dbl : Any := {go} => certify_wasm_prim("Add", 3, later(go, Wasm.dbl_u64), {add, a, _b} => ("Done", add(a, a)))
 mk_cert_wasm_sat_sub : Any := {go} => certify_wasm_bin_if("LtU", "Sub", 7, later(go, Wasm.sat_sub_u64),
-	{lt, sub, a, b} => pair("Done", if (lt(a, b)) { U64.zero } else { sub(a, b) }))
+	{lt, sub, a, b} => ("Done", if (lt(a, b)) { U64.zero } else { sub(a, b) }))
 mk_cert_wasm_min : Any := {go} => certify_wasm_bin_if("LtU", "Sub", 5, later(go, Wasm.min_u64),
-	{lt, _f, a, b} => pair("Done", if (lt(a, b)) { a } else { b }))
+	{lt, _f, a, b} => ("Done", if (lt(a, b)) { a } else { b }))
 mk_cert_wasm_max : Any := {go} => certify_wasm_bin_if("LtU", "Sub", 5, later(go, Wasm.max_u64),
-	{lt, _f, a, b} => pair("Done", if (lt(a, b)) { b } else { a }))
+	{lt, _f, a, b} => ("Done", if (lt(a, b)) { b } else { a }))
 /// traps exactly when the sum is below a (the overflow test), else answers the sum
 mk_cert_wasm_add_checked : Any := {go} => certify_wasm_bin_if("LtU", "Add", 8, later(go, Wasm.add_checked),
-	{lt, add, a, b} => if (lt(add(a, b), a)) { pair("Trap", U64.zero) } else { pair("Done", add(a, b)) })
+	{lt, add, a, b} => if (lt(add(a, b), a)) { ("Trap", U64.zero) } else { ("Done", add(a, b)) })
 mk_cert_wasm_dbl_checked : Any := {go} => certify_wasm_bin_if("LtU", "Add", 8, later(go, Wasm.dbl_checked),
-	{lt, add, a, _b} => if (lt(add(a, a), a)) { pair("Trap", U64.zero) } else { pair("Done", add(a, a)) })
+	{lt, add, a, _b} => if (lt(add(a, a), a)) { ("Trap", U64.zero) } else { ("Done", add(a, a)) })
 mk_cert_wasm_halve : Any := {go} => certify_wasm_prim("ShrU", 3, later(go, Wasm.halve_u64),
-	{shr, a, _b} => pair("Done", shr(a, U64.one)))
+	{shr, a, _b} => ("Done", shr(a, U64.one)))
 mk_cert_wasm_is_zero : Any := {go} => certify_wasm_prim("Eq", 3, later(go, Wasm.is_zero_u64),
-	{eq, a, _b} => pair("Done", eq(a, U64.zero)))
+	{eq, a, _b} => ("Done", eq(a, U64.zero)))
 mk_cert_wasm_le : Any := {go} => certify_wasm_prim("LeU", 3, later(go, Wasm.le_u64),
-	{le, a, b} => pair("Done", le(a, b)))
+	{le, a, b} => ("Done", le(a, b)))
 mk_cert_wasm_lt : Any := {go} => certify_wasm_prim("LtU", 3, later(go, Wasm.lt_u64),
-	{lt, a, b} => pair("Done", lt(a, b)))
+	{lt, a, b} => ("Done", lt(a, b)))
 mk_cert_wasm_dist : Any := {go} => certify_wasm_bin_if("LtU", "Sub", 7, later(go, Wasm.dist_u64),
-	{lt, sub, a, b} => pair("Done", if (lt(a, b)) { sub(b, a) } else { sub(a, b) }))
+	{lt, sub, a, b} => ("Done", if (lt(a, b)) { sub(b, a) } else { sub(a, b) }))
 mk_cert_wasm_mul_checked : Any := {go} => {
 	let run := Wasm.load(later(go, Wasm.mul_checked))
 	let fuel_n := succs(16)
@@ -174,11 +174,11 @@ mk_cert_wasm_mul_checked : Any := {go} => {
 		{eq : Tree -> Tree -> Bool} -> {mul : Tree -> Tree -> Tree} -> {div : Tree -> Tree -> Tree} ->
 		{a : Tree} -> {b : Tree} -> {extra : Tree} ->
 			Eq(Wasm.answer(run(
-				cons(pair("Eq", cmp_prim(eq)), cons(pair("Mul", mul), cons(pair("DivU", div), Wasm.binops))),
-				pair(pair([a, b], []), fuel_n(extra)))),
-				if (eq(a, U64.zero)) { pair("Done", U64.zero) }
-				else if (eq(div(mul(a, b), a), b)) { pair("Done", mul(a, b)) }
-				else { pair("Trap", U64.zero) }),
+				cons(("Eq", cmp_prim(eq)), cons(("Mul", mul), cons(("DivU", div), Wasm.binops))),
+				(([a, b], []), fuel_n(extra)))),
+				if (eq(a, U64.zero)) { ("Done", U64.zero) }
+				else if (eq(div(mul(a, b), a), b)) { ("Done", mul(a, b)) }
+				else { ("Trap", U64.zero) }),
 		{_eq, _mul, _div, _a, _b, _extra} => t)
 }
 
@@ -229,8 +229,8 @@ mk_cert_u64_decode_trap_stem : Any := {go} => accepts_at(CHECK_DEPTH, PROOF_FUEL
 /// Guarded `Nat -> U64` decode domain guard: any fork with stem left child `pair(t(x), y)` traps cleanly in 15 ops
 mk_cert_u64_decode_trap_badfork : Any := {go} => accepts_at(CHECK_DEPTH, PROOF_FUEL,
 	{x : Tree} -> {y : Tree} -> {w : Tree} -> {ops : Tree} -> {fuel : Tree} ->
-		Eq(exec_seq(dec_body_with(Wasm.binops), loop_state([pair(t(x), y), w], ops, s15(fuel))),
-			stop_o("Trap", loop_state([pair(t(x), y), w], s15(ops), fuel))),
+		Eq(exec_seq(dec_body_with(Wasm.binops), loop_state([(t(x), y), w], ops, s15(fuel))),
+			stop_o("Trap", loop_state([(t(x), y), w], s15(ops), fuel))),
 	later(go, {_x, _y, _w, _ops, _fuel} => t))
 
 /// Guarded `U64 -> Nat` encode step & exit: exits on `eq(w, 0)`, else wraps `succ(acc)` and decrements `w`
@@ -252,7 +252,7 @@ mk_cert_u64_bool_encode : Any := {go} => {
 	let fuel_n := succs(6)
 	accepts_at(CHECK_DEPTH, PROOF_FUEL,
 		{b : Bool} -> {extra : Tree} ->
-			Eq(Wasm.answer(run(Wasm.binops, pair(pair([U64.of_bool(b)], []), fuel_n(extra)))), pair("Done", b)),
+			Eq(Wasm.answer(run(Wasm.binops, (([U64.of_bool(b)], []), fuel_n(extra)))), ("Done", b)),
 		{_b, _extra} => t)
 }
 /// Guarded `U64` floor-log2 loop step & exit: exits on `lt(w, 2)`, else shifts right by 1 and increments `res`
@@ -260,7 +260,7 @@ mk_cert_u64_log2_step : Any := {go} => accepts_at(CHECK_DEPTH, PROOF_FUEL,
 	{lt : Tree -> Tree -> Bool} -> {shr : Tree -> Tree -> Tree} -> {add : Tree -> Tree -> Tree} ->
 	{w : Tree} -> {res : Tree} -> {ops : Tree} -> {fuel : Tree} ->
 		Eq(exec_seq(
-			log2_body_with(cons(pair("LtU", cmp_prim(lt)), cons(pair("ShrU", shr), cons(pair("Add", add), Wasm.binops)))),
+			log2_body_with(cons(("LtU", cmp_prim(lt)), cons(("ShrU", shr), cons(("Add", add), Wasm.binops)))),
 			loop_state([w, res], ops, s13(fuel))),
 			if (lt(w, U64.of_nat(2))) {
 				br_o(1, loop_state([w, res], succs(4)(ops), succs(9)(fuel)))
@@ -312,24 +312,24 @@ let rec pf_add_acc := {a, b} =>
 	if (is_zero(a)) { t } else { seq(pf_add_acc(nat_pred(a), succ(b)), pf_add_succ_r(nat_pred(a), b)) }
 let T_add_acc := {a : Nat} -> {b : Nat} -> Eq(add_acc(a, b), Nat.add(a, b))
 mk_cert_add_acc : Any := {go} => b_check_module(CHECK_DEPTH, CHECK_FUEL, [
-	pair("nat_add", pair(Nat -> Nat -> Nat, Nat.add)),
-	pair("add_acc", pair(Nat -> Nat -> Nat, add_acc)),
-	pair("add_succ_r", pair(T_add_succ_r, pf_add_succ_r)),
-	pair("result", pair(T_add_acc, later(go, pf_add_acc)))
+	("nat_add", Nat -> Nat -> Nat, Nat.add),
+	("add_acc", Nat -> Nat -> Nat, add_acc),
+	("add_succ_r", T_add_succ_r, pf_add_succ_r),
+	("result", T_add_acc, later(go, pf_add_acc))
 ])
 
 let rec pf_len_acc := {xs, n} =>
 	if (xs.is_nil) { t } else { seq(pf_len_acc(xs.tail, succ(n)), pf_add_succ_r(length(xs.tail), n)) }
 let T_len_acc := {xs : List(Tree)} -> {n : Nat} -> Eq(len_acc(xs, n), Nat.add(length(xs), n))
 mk_cert_len_acc : Any := {go} => b_check_module(CHECK_DEPTH, CHECK_FUEL, [
-	pair("nat_add", pair(Nat -> Nat -> Nat, Nat.add)),
-	pair("length", pair(List(Tree) -> Nat, length)),
-	pair("len_acc", pair(List(Tree) -> Nat -> Nat, len_acc)),
-	pair("add_succ_r", pair(T_add_succ_r, pf_add_succ_r)),
-	pair("add_zero_r", pair(T_add_zero_r, pf_add_zero_r)),
-	pair("len_acc_lem", pair(T_len_acc, pf_len_acc)),
-	pair("result", pair({xs : List(Tree)} -> Eq(len_acc(xs, zero), length(xs)),
-		later(go, {xs} => seq(pf_len_acc(xs, zero), pf_add_zero_r(length(xs))))))
+	("nat_add", Nat -> Nat -> Nat, Nat.add),
+	("length", List(Tree) -> Nat, length),
+	("len_acc", List(Tree) -> Nat -> Nat, len_acc),
+	("add_succ_r", T_add_succ_r, pf_add_succ_r),
+	("add_zero_r", T_add_zero_r, pf_add_zero_r),
+	("len_acc_lem", T_len_acc, pf_len_acc),
+	("result", {xs : List(Tree)} -> Eq(len_acc(xs, zero), length(xs)),
+		later(go, {xs} => seq(pf_len_acc(xs, zero), pf_add_zero_r(length(xs)))))
 ])
 
 let LT := List(Tree)
@@ -343,13 +343,13 @@ let T_rev_onto := {xs : LT} -> {acc : LT} -> Eq(rev_onto(xs, acc), append(revers
 // Even the auxiliary proofs need their dependencies. A cut in isolation
 // cannot see the signature of append inside the body of reverse.
 let why_rev := {depth, fuel, ty, pf} => b_check_module(depth, fuel, [
-	pair("append", pair(LT -> LT -> LT, append)),
-	pair("reverse", pair(LT -> LT, reverse)),
-	pair("rev_onto", pair(LT -> LT -> LT, rev_onto)),
-	pair("app_assoc", pair(T_app_assoc, pf_app_assoc)),
-	pair("app_nil", pair(T_app_nil, pf_app_nil)),
-	pair("rev_spec", pair(T_rev_onto, pf_rev_onto)),
-	pair("result", pair(ty, pf))
+	("append", LT -> LT -> LT, append),
+	("reverse", LT -> LT, reverse),
+	("rev_onto", LT -> LT -> LT, rev_onto),
+	("app_assoc", T_app_assoc, pf_app_assoc),
+	("app_nil", T_app_nil, pf_app_nil),
+	("rev_spec", T_rev_onto, pf_rev_onto),
+	("result", ty, pf)
 ])
 mk_cert_rev_acc : Any := {go} => why_rev(CHECK_DEPTH, CHECK_FUEL, {xs : LT} -> Eq(rev_onto(xs, []), reverse(xs)),
 	later(go, {xs} => seq(pf_rev_onto(xs, []), pf_app_nil(reverse(xs)))))
@@ -396,18 +396,18 @@ certify_wt_fuel_loop : Any := {body, step_n, exit_n, inv, next_acc, spec} => {
 	let s_exit := succs(exit_n)
 	let run := mk_nat_loop_runner(body, step_n, exit_n, inv)
 	b_check_module(CHECK_DEPTH, PROOF_FUEL, [
-		pair("fuel_nat_sched", pair(T_nat_sched, fuel_nat_sched)),
-		pair("ops_nat_sched", pair(T_nat_sched, ops_nat_sched)),
-		pair("spec", pair(Nat -> Nat -> Nat, spec)),
-		pair("run", pair(T_nat_loop_runner, run)),
-		pair("result", pair(
+		("fuel_nat_sched", T_nat_sched, fuel_nat_sched),
+		("ops_nat_sched", T_nat_sched, ops_nat_sched),
+		("spec", Nat -> Nat -> Nat, spec),
+		("run", T_nat_loop_runner, run),
+		("result",
 			{n : Nat} -> {acc : Nat} -> {ops : Tree} -> {extra : Tree} ->
 				Eq(
 					run(n, acc, ops, extra),
 					next_o(loop_state(inv(zero, spec(n, acc)), ops_nat_sched(n, s_step, s_exit, ops), extra))),
 			fix({go, n, acc, ops, extra} =>
 				if (is_zero(n)) { t }
-				else { go(nat_pred(n), next_acc(nat_pred(n), acc), s_step(ops), extra) })))
+				else { go(nat_pred(n), next_acc(nat_pred(n), acc), s_step(ops), extra) }))
 	])
 }
 
@@ -446,18 +446,18 @@ certify_wt_list_loop : Any := {body, step_n, exit_n, inv, next_acc, spec} => {
 	let s_exit := succs(exit_n)
 	let run := mk_list_loop_runner(body, step_n, exit_n, inv)
 	b_check_module(CHECK_DEPTH, PROOF_FUEL, [
-		pair("fuel_list_sched", pair(T_list_sched, fuel_list_sched)),
-		pair("ops_list_sched", pair(T_list_sched, ops_list_sched)),
-		pair("spec", pair(LT -> LT -> LT, spec)),
-		pair("run", pair(T_list_loop_runner, run)),
-		pair("result", pair(
+		("fuel_list_sched", T_list_sched, fuel_list_sched),
+		("ops_list_sched", T_list_sched, ops_list_sched),
+		("spec", LT -> LT -> LT, spec),
+		("run", T_list_loop_runner, run),
+		("result",
 			{xs : LT} -> {acc : LT} -> {ops : Tree} -> {extra : Tree} ->
 				Eq(
 					run(xs, acc, ops, extra),
 					next_o(loop_state(inv([], spec(xs, acc)), ops_list_sched(xs, s_step, s_exit, ops), extra))),
 			fix({go, xs, acc, ops, extra} =>
 				if (xs.is_nil) { t }
-				else { go(xs.tail, next_acc(xs.head, acc), s_step(ops), extra) })))
+				else { go(xs.tail, next_acc(xs.head, acc), s_step(ops), extra) }))
 	])
 }
 
@@ -480,22 +480,22 @@ let rec pf_peel_full := {a, b, ops, extra} =>
 	if (is_zero(a)) { t }
 	else { pf_peel_full(nat_pred(a), succ(b), s13(ops), extra) }
 mk_cert_wt_nat_add_full : Any := {go} => b_check_module(CHECK_DEPTH, PROOF_FUEL, [
-	pair("nat_add", pair(Nat -> Nat -> Nat, Nat.add)),
-	pair("add_acc", pair(Nat -> Nat -> Nat, add_acc)),
-	pair("add_succ_r", pair(T_add_succ_r, pf_add_succ_r)),
-	pair("add_acc_lem", pair(T_add_acc, pf_add_acc)),
-	pair("fuel_nat_sched", pair(T_nat_sched, fuel_nat_sched)),
-	pair("ops_nat_sched", pair(T_nat_sched, ops_nat_sched)),
-	pair("peel_runner", pair(T_nat_loop_runner, peel_runner)),
-	pair("peel_full", pair(T_peel_full, pf_peel_full)),
-	pair("result", pair(
+	("nat_add", Nat -> Nat -> Nat, Nat.add),
+	("add_acc", Nat -> Nat -> Nat, add_acc),
+	("add_succ_r", T_add_succ_r, pf_add_succ_r),
+	("add_acc_lem", T_add_acc, pf_add_acc),
+	("fuel_nat_sched", T_nat_sched, fuel_nat_sched),
+	("ops_nat_sched", T_nat_sched, ops_nat_sched),
+	("peel_runner", T_nat_loop_runner, peel_runner),
+	("peel_full", T_peel_full, pf_peel_full),
+	("result",
 		{a : Nat} -> {b : Nat} -> {ops : Tree} -> {extra : Tree} ->
 			Eq(
 				peel_runner(a, b, ops, extra),
 				next_o(loop_state([zero, Nat.add(a, b)], ops_nat_sched(a, s13, s5, ops), extra))),
 		later(go, {a, b, ops, extra} =>
 			seq(pf_peel_full(a, b, ops, extra),
-			seq(pf_add_acc(a, b), t)))))
+			seq(pf_add_acc(a, b), t))))
 ])
 
 /// Composed kernel proof: running `WTFunc.list_rev`'s `rev_body` for all `xs` steps reaches
@@ -509,24 +509,24 @@ let rec pf_rev_full := {xs, acc, ops, extra} =>
 	if (xs.is_nil) { t }
 	else { pf_rev_full(xs.tail, cons(xs.head, acc), s14(ops), extra) }
 mk_cert_wt_list_rev_full : Any := {go} => b_check_module(CHECK_DEPTH, PROOF_FUEL, [
-	pair("append", pair(LT -> LT -> LT, append)),
-	pair("reverse", pair(LT -> LT, reverse)),
-	pair("rev_onto", pair(LT -> LT -> LT, rev_onto)),
-	pair("app_assoc", pair(T_app_assoc, pf_app_assoc)),
-	pair("app_nil", pair(T_app_nil, pf_app_nil)),
-	pair("rev_spec", pair(T_rev_onto, pf_rev_onto)),
-	pair("fuel_list_sched", pair(T_list_sched, fuel_list_sched)),
-	pair("ops_list_sched", pair(T_list_sched, ops_list_sched)),
-	pair("rev_runner", pair(T_list_loop_runner, rev_runner)),
-	pair("rev_full", pair(T_rev_full, pf_rev_full)),
-	pair("result", pair(
+	("append", LT -> LT -> LT, append),
+	("reverse", LT -> LT, reverse),
+	("rev_onto", LT -> LT -> LT, rev_onto),
+	("app_assoc", T_app_assoc, pf_app_assoc),
+	("app_nil", T_app_nil, pf_app_nil),
+	("rev_spec", T_rev_onto, pf_rev_onto),
+	("fuel_list_sched", T_list_sched, fuel_list_sched),
+	("ops_list_sched", T_list_sched, ops_list_sched),
+	("rev_runner", T_list_loop_runner, rev_runner),
+	("rev_full", T_rev_full, pf_rev_full),
+	("result",
 		{xs : LT} -> {ops : Tree} -> {extra : Tree} ->
 			Eq(
 				rev_runner(xs, [], ops, extra),
 				next_o(loop_state([[], reverse(xs)], ops_list_sched(xs, s14, s5, ops), extra))),
 		later(go, {xs, ops, extra} =>
 			seq(pf_rev_full(xs, [], ops, extra),
-			seq(pf_rev_onto(xs, []), pf_app_nil(reverse(xs)))))))
+			seq(pf_rev_onto(xs, []), pf_app_nil(reverse(xs))))))
 ])
 
 // ---- Multi-function `WTModule` + `WInstr.Call` & link-time inlining congruence (Milestone A3a)
@@ -541,7 +541,7 @@ let wt_inlined_stem_pair := WTFunc.new(1, 1, 0, [
 ])
 /// Kernel-checked theorem: multi-function `WTModule` with `WInstr.Call(0)` meets disp spec for all `x : Tree`.
 mk_cert_wt_call_module : Any := {go} =>
-	certify_wt_spec1(later(go, wt_mod_stem_pair), {x} => pair(t(x), x), 10)
+	certify_wt_spec1(later(go, wt_mod_stem_pair), {x} => (t(x), x), 10)
 /// Kernel-checked theorem: link-time inlining preserves `Wasm.answer` universally across all `x : Tree`.
 mk_cert_inline_equiv : Any := {go} =>
 	certify_wt_rule1(later(go, wt_mod_stem_pair), wt_inlined_stem_pair, 10)
@@ -556,38 +556,38 @@ mk_cert_wt_pair_snd : Any := {go} =>
 impl Wasm {
 	/// every check above, by name, run when go is given
 	proofs : Any := {go} => [
-		pair("Wasm.dbl_u64", mk_cert_wasm_dbl(go)),
-		pair("Wasm.sat_sub_u64", mk_cert_wasm_sat_sub(go)),
-		pair("Wasm.min_u64", mk_cert_wasm_min(go)),
-		pair("Wasm.max_u64", mk_cert_wasm_max(go)),
-		pair("Wasm.add_checked", mk_cert_wasm_add_checked(go)),
-		pair("Wasm.dbl_checked", mk_cert_wasm_dbl_checked(go)),
-		pair("Wasm.halve_u64", mk_cert_wasm_halve(go)),
-		pair("Wasm.is_zero_u64", mk_cert_wasm_is_zero(go)),
-		pair("Wasm.le_u64", mk_cert_wasm_le(go)),
-		pair("Wasm.lt_u64", mk_cert_wasm_lt(go)),
-		pair("Wasm.dist_u64", mk_cert_wasm_dist(go)),
-		pair("Wasm.mul_checked", mk_cert_wasm_mul_checked(go)),
-		pair("u64 decode step", mk_cert_u64_decode_step(go)),
-		pair("u64 decode exit", mk_cert_u64_decode_exit(go)),
-		pair("u64 decode trap stem", mk_cert_u64_decode_trap_stem(go)),
-		pair("u64 decode trap badfork", mk_cert_u64_decode_trap_badfork(go)),
-		pair("u64 encode step", mk_cert_u64_encode_step(go)),
-		pair("u64 bool encode", mk_cert_u64_bool_encode(go)),
-		pair("peel loop step", mk_cert_peel_step(go)),
-		pair("peel loop exit", mk_cert_peel_exit(go)),
-		pair("rev loop step", mk_cert_rev_step(go)),
-		pair("rev loop exit", mk_cert_rev_exit(go)),
-		pair("add_acc is Nat.add", mk_cert_add_acc(go)),
-		pair("len_acc is length", mk_cert_len_acc(go)),
-		pair("rev_onto is reverse", mk_cert_rev_acc(go)),
-		pair("peel loop full (inductive)", mk_cert_peel_loop_full(go)),
-		pair("rev loop full (inductive)", mk_cert_rev_loop_full(go)),
-		pair("WTFunc.nat_add end-to-end", mk_cert_wt_nat_add_full(go)),
-		pair("WTFunc.list_rev end-to-end", mk_cert_wt_list_rev_full(go)),
-		pair("WTModule WInstr.Call spec", mk_cert_wt_call_module(go)),
-		pair("WTModule inline equiv", mk_cert_inline_equiv(go)),
-		pair("wt pair_snd spec", mk_cert_wt_pair_snd(go))
+		("Wasm.dbl_u64", mk_cert_wasm_dbl(go)),
+		("Wasm.sat_sub_u64", mk_cert_wasm_sat_sub(go)),
+		("Wasm.min_u64", mk_cert_wasm_min(go)),
+		("Wasm.max_u64", mk_cert_wasm_max(go)),
+		("Wasm.add_checked", mk_cert_wasm_add_checked(go)),
+		("Wasm.dbl_checked", mk_cert_wasm_dbl_checked(go)),
+		("Wasm.halve_u64", mk_cert_wasm_halve(go)),
+		("Wasm.is_zero_u64", mk_cert_wasm_is_zero(go)),
+		("Wasm.le_u64", mk_cert_wasm_le(go)),
+		("Wasm.lt_u64", mk_cert_wasm_lt(go)),
+		("Wasm.dist_u64", mk_cert_wasm_dist(go)),
+		("Wasm.mul_checked", mk_cert_wasm_mul_checked(go)),
+		("u64 decode step", mk_cert_u64_decode_step(go)),
+		("u64 decode exit", mk_cert_u64_decode_exit(go)),
+		("u64 decode trap stem", mk_cert_u64_decode_trap_stem(go)),
+		("u64 decode trap badfork", mk_cert_u64_decode_trap_badfork(go)),
+		("u64 encode step", mk_cert_u64_encode_step(go)),
+		("u64 bool encode", mk_cert_u64_bool_encode(go)),
+		("peel loop step", mk_cert_peel_step(go)),
+		("peel loop exit", mk_cert_peel_exit(go)),
+		("rev loop step", mk_cert_rev_step(go)),
+		("rev loop exit", mk_cert_rev_exit(go)),
+		("add_acc is Nat.add", mk_cert_add_acc(go)),
+		("len_acc is length", mk_cert_len_acc(go)),
+		("rev_onto is reverse", mk_cert_rev_acc(go)),
+		("peel loop full (inductive)", mk_cert_peel_loop_full(go)),
+		("rev loop full (inductive)", mk_cert_rev_loop_full(go)),
+		("WTFunc.nat_add end-to-end", mk_cert_wt_nat_add_full(go)),
+		("WTFunc.list_rev end-to-end", mk_cert_wt_list_rev_full(go)),
+		("WTModule WInstr.Call spec", mk_cert_wt_call_module(go)),
+		("WTModule inline equiv", mk_cert_inline_equiv(go)),
+		("wt pair_snd spec", mk_cert_wt_pair_snd(go))
 	]
 
 	/// Certify the shared guarded `Nat <-> U64` codec (decode step/exit/traps + Nat/Bool encode) once per session.

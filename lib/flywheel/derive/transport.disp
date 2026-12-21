@@ -31,14 +31,14 @@ raw let acceptable := {binding, k} => {
 }
 
 raw let rec split := {k, n, rev} =>
-	if (is_zero(n)) { pair(raw_rev(rev), k) }
+	if (is_zero(n)) { (raw_rev(rev), k) }
 	else { split(k.tail, nat_pred(n), [k.head, ...rev]) }
 
 raw impl Transport {
 	none := "--------"
 	keys := {binding, hints} => {
 		let (_, ops, _, _) := binding
-		let local := pair(ops.fst, ops.fst)
+		let local := (ops.fst, ops.fst)
 		let prior := raw_assoc_lookup(hints, "direct")
 		let primary := filter(Schema.order(ops), acceptable(binding))
 		let cold := [Transport.none, ...Schema.order(local)]
@@ -54,16 +54,16 @@ raw impl Transport {
 
 	valid := {key} => {
 		let (aux, main) := split(key, 8, [])
-		raw_len(key) == 16 && Schema.valid(pair(0, 1), main) &&
-			(aux == Transport.none || Schema.valid(pair(0, 0), aux))
+		raw_len(key) == 16 && Schema.valid((0, 1), main) &&
+			(aux == Transport.none || Schema.valid((0, 0), aux))
 	}
 
 	rules := {binding, key} => {
 		let (_, ops, _, _) := binding
 		let (aux, main) := split(key, 8, [])
-		let local := pair(ops.fst, ops.fst)
+		let local := (ops.fst, ops.fst)
 		let lemma := if (aux == Transport.none) { t } else { t(Schema.equation(local, aux)) }
-		pair(lemma, Schema.equation(ops, main))
+		(lemma, Schema.equation(ops, main))
 	}
 
 	synthesize := {base, binding, key} => {

@@ -38,14 +38,14 @@ raw ObsPath := Surface.Path
 
 // ---- 2. Standard Cubical Combinators ----
 
-raw cub_refl := {x} => pair({_i} => x, pair(t, pair(t, t)))
-raw cub_id_equiv := pair({x} => x, pair({x} => x, pair({_a} => t, {_b} => t)))
-raw cub_bool_not_equiv := pair(not, pair(not, pair({_a} => t, {_b} => t)))
+raw cub_refl := {x} => ({_i} => x, t, t, t)
+raw cub_id_equiv := ({x} => x, {x} => x, {_a} => t, {_b} => t)
+raw cub_bool_not_equiv := (not, not, {_a} => t, {_b} => t)
 raw cub_coe := {e, a} => e.fst(a)
 
 // ---- 3. Dedicated Cert-Generators (Checked by Pinned `H_BASE` / `H_IND`) ----
 
-raw let check2 := {steps, p1, p2} => ProofOp.Pure_AndThen(steps).with_k(pair(p1, p2))
+raw let check2 := {steps, p1, p2} => ProofOp.Pure_AndThen(steps).with_k((p1, p2))
 
 /// Direct `H_BASE` cert for `cub_refl(x) : PathI(A, x, x)` given `pf_x : x : A`
 raw cert_pathI_refl := {_A, _x, pf_x} =>

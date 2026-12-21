@@ -11,11 +11,11 @@ raw open use raw "reify.disp"
 raw let rec peel := {e, path} =>
 	if (e.fst == "Fst") { peel(e.snd, ['0', ...path]) }
 	else if (e.fst == "Snd") { peel(e.snd, ['1', ...path]) }
-	else { pair(path, e) }
+	else { (path, e) }
 
 raw let rec look := {path, e} =>
 	if (path.is_nil) { e }
-	else { look(path.tail, pair(if (path.head == '0') { "Fst" } else { "Snd" }, e)) }
+	else { look(path.tail, (if (path.head == '0') { "Fst" } else { "Snd" }, e)) }
 
 raw let rec select := {path, e} =>
 	if (path.is_nil || e.fst != "Fork") { look(path, e) }
@@ -70,7 +70,7 @@ raw impl Observe {
 		let fn := raw_nth(fns, src)
 		let body := Term.body(fn)
 		let deps := dedup(others(src, body))
-		let signatures := map(deps, {i} => pair(i, Term.arity(raw_nth(fns, i))))
+		let signatures := map(deps, {i} => (i, Term.arity(raw_nth(fns, i))))
 		let ok := Term.check(src, fn, signatures)
 		if (not(Observe.is_key(key)) || key != Observe.key(base) || src == entry ||
 			Term.arity(fn) != 2 || not(is_stem(ok)) || not(is_zero(ok.fst.fst)) ||
@@ -113,7 +113,7 @@ raw impl Observe {
 		let body := Term.body(raw_nth(fns, src))
 		let deps := map(dedup(others(src, body)), {i} => {
 			let fn := raw_nth(fns, i)
-			pair(i, Reify.function([], i, Term.arity(fn), Term.body(fn)))
+			(i, Reify.function([], i, Term.arity(fn), Term.body(fn)))
 		})
 		let worker := raw_len(fns)
 		let env := map(deps, {d} => bind(d.fst, d.snd))
@@ -122,9 +122,9 @@ raw impl Observe {
 		let refs := [bind(src, old), bind(worker, next), Reify.bind("seq", seq), ...env]
 		let before := look(path, Term.call(src, Term.vars(0, 2)))
 		let after := Term.call(worker, [Term.var(0), look(path, Term.var(1))])
-		let claim := Reify.equality(refs, 2, pair(before, after))
+		let claim := Reify.equality(refs, 2, (before, after))
 		let witness := Reify.proof(refs, 2, proof(src, body))
-		let decls := map(deps, {d} => pair(raw_append("dep", raw_nat_to_str(d.fst)), d.snd))
-		decls ++ [pair("original", old), pair("projected", next), pair("observation", pair(claim, witness))]
+		let decls := map(deps, {d} => (raw_append("dep", raw_nat_to_str(d.fst)), d.snd))
+		decls ++ [("original", old), ("projected", next), ("observation", claim, witness)]
 	}
 }

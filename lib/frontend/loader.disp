@@ -84,7 +84,7 @@ raw let rec batch_to_kernel_entries := {xs} =>
 	if (xs.is_nil) { [] }
 	else {
 		let (nm, vt) := xs.head
-		cons(pair(nm, pair(vt.snd, vt.fst)), batch_to_kernel_entries(xs.tail))
+		cons((nm, vt.snd, vt.fst), batch_to_kernel_entries(xs.tail))
 	}
 
 raw let rec has_proof := {entries} =>
@@ -93,12 +93,12 @@ raw let rec has_proof := {entries} =>
 // Keep the entire declaration order for search. A generated proof
 // fills only its own slot and can never replace a failing explicit witness.
 raw let rec fill_proofs := {generate, entries, prior, claims, proofs} =>
-	if (entries.is_nil) { t(pair(raw_rev(claims), raw_rev(proofs))) }
+	if (entries.is_nil) { t((raw_rev(claims), raw_rev(proofs))) }
 	else {
 		let (label, tv) := entries.head
 		if (is_stem(label)) {
 			let (name, proof) := label.fst
-			fill_proofs(generate, entries.tail, cons(tv, prior), cons(pair(name, tv), claims), cons(proof, proofs))
+			fill_proofs(generate, entries.tail, cons(tv, prior), cons((name, tv), claims), cons(proof, proofs))
 		} else {
 			let one := generate(prior, [entries.head])
 			let fact := if (is_fork(label) && label.fst == t("CutHint")) { t(entries.head) } else { tv }
@@ -113,7 +113,7 @@ raw let propose := {generate, entries} =>
 	if (has_proof(entries)) { fill_proofs(generate, entries, [], [], []) }
 	else {
 		let proofs := generate([], entries)
-		if (is_stem(proofs)) { t(pair(entries, proofs.fst)) } else { t }
+		if (is_stem(proofs)) { t((entries, proofs.fst)) } else { t }
 	}
 
 raw let rec dedup_certs := {xs, acc} =>
@@ -165,7 +165,7 @@ raw let rec sort_strongest_first := {xs, acc} =>
 	else { sort_strongest_first(xs.tail, insert_by_weight(xs.head, row_weight(Cert.row(xs.head)), acc)) }
 
 raw let rec split_half_go := {slow, fast, acc} =>
-	if (fast.is_nil || fast.tail.is_nil) { pair(raw_rev(acc), slow) }
+	if (fast.is_nil || fast.tail.is_nil) { (raw_rev(acc), slow) }
 	else { split_half_go(slow.tail, fast.tail.tail, cons(slow.head, acc)) }
 
 raw let split_half := {xs} => split_half_go(xs, xs, [])
@@ -175,7 +175,7 @@ raw let rec collect_pi_apps := {node, acc} =>
 		let op := eff_mod.eff_op_val(node)
 		let next := if let Stem(p) = proj_pi(op) {
 			if let PiOp.App(f0, sig, _x0, _steps) = p {
-				let req := pair(f0, sig)
+				let req := (f0, sig)
 				if (v_is_conc(f0) && not(raw_mem(acc, req))) { cons(req, acc) } else { acc }
 			} else { acc }
 		} else { acc }
@@ -417,10 +417,10 @@ raw let prepare_entries := {row, mod_edges, dep_lists, has_per_entry, generate, 
 				if (edges_all_valid(row, mod_edges)) { t(certs) } else { t }
 			} else { t }
 		} else { t }
-		if let Stem(certs) = verified { pair("Ok", certs) }
+		if let Stem(certs) = verified { ("Ok", certs) }
 		else {
 			let msg := diagnose_entries(row, mod_edges, fit_edges, generate, entries, dep_lists, has_per_entry, [], [], 0, "")
-			pair("Err", raw_str_concat(["kernel verification failed: ", msg]))
+			("Err", raw_str_concat(["kernel verification failed: ", msg]))
 		}
 	}
 	let finish_io := {proposed} => {
@@ -430,13 +430,13 @@ raw let prepare_entries := {row, mod_edges, dep_lists, has_per_entry, generate, 
 				IO.pure(if (edges_all_valid(row, mod_edges)) { t(certs) } else { t })
 			} else { IO.pure(t) }
 		} else { IO.pure(t) }
-		if let Stem(certs) = verified { IO.pure(pair("Ok", certs)) }
+		if let Stem(certs) = verified { IO.pure(("Ok", certs)) }
 		else {
 			let msg := diagnose_entries(row, mod_edges, fit_edges, generate, entries, dep_lists, has_per_entry, [], [], 0, "")
-			IO.pure(pair("Err", raw_str_concat(["kernel verification failed: ", msg])))
+			IO.pure(("Err", raw_str_concat(["kernel verification failed: ", msg])))
 		}
 	}
-	pair("Ok", pair(propose(generate, entries), pair(finish, finish_io)))
+	("Ok", propose(generate, entries), finish, finish_io)
 }
 
 raw let finish_batch := {plan} =>
@@ -449,7 +449,7 @@ raw let rec seal_refs := {refs, certs} =>
 	if (refs.is_nil) { [] }
 	else {
 		let (owner, ref) := refs.head
-		let sealed := if (is_stem(ref)) { pair(owner, raw_nth(certs, ref.fst)) } else { refs.head }
+		let sealed := if (is_stem(ref)) { (owner, raw_nth(certs, ref.fst)) } else { refs.head }
 		cons(sealed, seal_refs(refs.tail, certs))
 	}
 
@@ -457,7 +457,7 @@ raw let rec seal_exports := {facts, certs} =>
 	if (facts.is_nil) { [] }
 	else {
 		let (value, refs) := facts.head
-		cons(pair(value, seal_refs(refs, certs)), seal_exports(facts.tail, certs))
+		cons((value, seal_refs(refs, certs)), seal_exports(facts.tail, certs))
 	}
 
 /// Seal local pending references with their verified atomic certificates.
@@ -496,11 +496,11 @@ raw let prepare_batch := {batch, next_st, pins} => {
 		if (is_stem(seff) && is_stem(scg) && is_stem(srow)) {
 			let cme_ok := seff.fst == check_cert || raw_mem(alt_cmes, seff.fst)
 			if (not(cme_ok)) {
-				pair("Err", "unverified checker provenance: seed_eff_root does not match pinned core/kernel.disp check_cert")
+				("Err", "unverified checker provenance: seed_eff_root does not match pinned core/kernel.disp check_cert")
 			} else if (is_stem(mod_root) && mod_root.fst != check_cert) {
-				pair("Err", "unverified checker provenance: seed_mod_root does not match pinned check_cert")
+				("Err", "unverified checker provenance: seed_mod_root does not match pinned check_cert")
 			} else if (not(row_subset(srow.fst, ROW_INTENSIONAL))) {
-				pair("Err", "unverified checker provenance: invalid seed_row in elab_settings")
+				("Err", "unverified checker provenance: invalid seed_row in elab_settings")
 			} else {
 				let row := srow.fst
 				let search_edges := filter_fitting(row, mod_edges)
@@ -509,11 +509,11 @@ raw let prepare_batch := {batch, next_st, pins} => {
 				prepare_entries(row, mod_edges, dep_lists, has_per_entry, gen, entries)
 			}
 		} else if (is_stem(raw_assoc_lookup(es, "seed_handler_stack"))) {
-			pair("Err", "unverified checker provenance: seed_handler_stack is unsupported, use seed_row")
+			("Err", "unverified checker provenance: seed_handler_stack is unsupported, use seed_row")
 		} else if (has_proof(entries)) {
-			pair("Err", "by requires a pinned checker")
+			("Err", "by requires a pinned checker")
 		} else {
-			pair("Err", "unverified checker provenance: missing pinned check_cert / capability row in elab_settings")
+			("Err", "unverified checker provenance: missing pinned check_cert / capability row in elab_settings")
 		}
 	} else {
 		let fuel := 16384
@@ -526,7 +526,7 @@ raw let prepare_batch := {batch, next_st, pins} => {
 raw cli_verify_batch_with_pins := {batch, next_st, pins} =>
 	finish_batch(prepare_batch(batch, next_st, pins))
 
-raw cli_verify_batch := {batch, next_st} => cli_verify_batch_with_pins(batch, next_st, pair([], []))
+raw cli_verify_batch := {batch, next_st} => cli_verify_batch_with_pins(batch, next_st, ([], []))
 
 // A local import wins. An external entry file can still import the distribution's library.
 raw let rec starts_with := {prefix, s} =>
@@ -581,11 +581,11 @@ raw mutual {
 			dep_path <- dependency(cur_path, req_path(req))
 			let is_r := req_is_raw(req)
 			let fills := req_fills(req)
-			let dep_stack_key := pair(dep_path, is_r)
+			let dep_stack_key := (dep_path, is_r)
 			if (raw_mem(stack, dep_stack_key)) {
-				IO.pure(pair("Err", raw_str_concat(["import cycle: ", dep_path])))
+				IO.pure(("Err", raw_str_concat(["import cycle: ", dep_path])))
 			} else {
-				let cache_key := pair(dep_path, pair(is_r, fills))
+				let cache_key := (dep_path, is_r, fills)
 				let hit := raw_assoc_lookup(mod_cache, cache_key)
 				if (is_stem(hit)) {
 					let sup := front_supply_module(next_st, dep_stack_key, hit.fst)
@@ -595,10 +595,10 @@ raw mutual {
 					// The root flag never weakens the verification of an ordinary import.
 					let dep_verify := not(is_r)
 					dep_r <- cli_compile_file_profiled(dep_path, is_r, fills, stack, dep_verify, mod_cache, pins, false)
-					if (dep_r.fst != "Ok") { IO.pure(pair("Err", raw_str_concat([dep_path, ": ", dep_r.snd]))) }
+					if (dep_r.fst != "Ok") { IO.pure(("Err", raw_str_concat([dep_path, ": ", dep_r.snd]))) }
 					else {
 						let (dep_art, cache1) := dep_r.snd
-						let cache2 := cons(pair(cache_key, dep_art), cache1)
+						let cache2 := cons((cache_key, dep_art), cache1)
 						let sup := front_supply_module(next_st, dep_stack_key, dep_art)
 						if (sup.fst != "Ok") { IO.pure(sup) }
 						else { cli_step_loop(cur_path, stack, do_verify, sup.snd, cache2, pins, profile, observer) }
@@ -606,16 +606,16 @@ raw mutual {
 				}
 			}
 		} else if (tag == "Done") {
-			IO.pure(pair("Ok", pair(pay, mod_cache)))
+			IO.pure(("Ok", pay, mod_cache))
 		} else {
-			IO.pure(pair("Err", pay))
+			IO.pure(("Err", pay))
 		}
 	}
 
 	cli_compile_file_profiled := {file_path, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile} => {
 		rf <- IO.read_file(file_path)
 		if (rf.fst != "Ok") {
-			IO.pure(pair("Err", raw_str_concat(["cannot read ", file_path, ": ", rf.snd])))
+			IO.pure(("Err", raw_str_concat(["cannot read ", file_path, ": ", rf.snd])))
 		} else {
 			cli_compile_source(file_path, rf.snd, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile)
 		}
@@ -625,7 +625,7 @@ raw mutual {
 		cli_compile_observed(file_path, src, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile, t)
 
 	cli_compile_observed := {file_path, src, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile, observer} => {
-		let stack1 := cons(pair(file_path, is_raw), import_stack)
+		let stack1 := cons((file_path, is_raw), import_stack)
 		let cfg := mk_front_config(is_raw, fills, false, stack1, [])
 		let start := {parsed, cache} =>
 			if (parsed.fst != "Ok") { IO.pure(parsed) }
@@ -645,19 +645,19 @@ raw mutual {
 					let dir := if (root.fst == "Some") { root.snd } else { "." }
 					IO.pure(cli_join_path(dir, raw_str_concat(["lib/syntax/", spec, ".disp"])))
 				} else { dependency(file_path, spec) }
-				let key := pair(path, pair(false, []))
+				let key := (path, false, [])
 				let hit := raw_assoc_lookup(mod_cache, key)
-				if (raw_mem(stack1, pair(path, false))) { IO.pure(pair("Err", raw_append("syntax import cycle: ", path))) }
+				if (raw_mem(stack1, (path, false))) { IO.pure(("Err", raw_append("syntax import cycle: ", path))) }
 				else {
-					result <- if (is_stem(hit)) { IO.pure(pair("Ok", pair(hit.fst, mod_cache))) }
+					result <- if (is_stem(hit)) { IO.pure(("Ok", hit.fst, mod_cache)) }
 						else { cli_compile_file_profiled(path, false, [], stack1, true, mod_cache, pins, false) }
-					if (result.fst != "Ok") { IO.pure(pair("Err", raw_str_concat([path, ": ", result.snd]))) }
+					if (result.fst != "Ok") { IO.pure(("Err", raw_str_concat([path, ": ", result.snd]))) }
 					else {
 						let (art, cache) := result.snd
 						let parser := raw_assoc_lookup(art_exports(art), "parse")
-						if (not(is_stem(parser))) { IO.pure(pair("Err", raw_append("missing parse export: ", path))) }
+						if (not(is_stem(parser))) { IO.pure(("Err", raw_append("missing parse export: ", path))) }
 						else {
-							let next := if (is_stem(hit)) { cache } else { cons(pair(key, art), cache) }
+							let next := if (is_stem(hit)) { cache } else { cons((key, art), cache) }
 							start(front_start_parsed(cfg, Hosted.parse(parser.fst, body)), next)
 						}
 					}
@@ -671,4 +671,4 @@ raw cli_compile_file_pinned := {file_path, is_raw, fills, import_stack, do_verif
 	cli_compile_file_profiled(file_path, is_raw, fills, import_stack, do_verify, mod_cache, pins, false)
 
 raw cli_compile_file := {file_path, is_raw, fills, import_stack, do_verify, mod_cache} =>
-	cli_compile_file_pinned(file_path, is_raw, fills, import_stack, do_verify, mod_cache, pair([], []))
+	cli_compile_file_pinned(file_path, is_raw, fills, import_stack, do_verify, mod_cache, ([], []))

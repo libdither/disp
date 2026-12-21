@@ -16,16 +16,16 @@ Verdict : Type := {v} =>
 Proved : Verdict := "Proved"
 Open : Verdict := "Open"
 // lint-allow(no-tree-type)
-Refuted : Tree -> Verdict := {witness} => pair("Refuted", witness)
+Refuted : Tree -> Verdict := {witness} => ("Refuted", witness)
 // lint-allow(no-tree-type)
-OpenOn : Tree -> Verdict := {reason} => pair("Open", reason)
+OpenOn : Tree -> Verdict := {reason} => ("Open", reason)
 
 raw impl Verdict {
 	// lint-allow(no-tree-type)
-	refuted : {witness : Tree} -> Verdict :=> pair("Refuted", witness)
+	refuted : {witness : Tree} -> Verdict :=> ("Refuted", witness)
 	unwrap_refuted : Verdict -> Any := pair_snd
 	// lint-allow(no-tree-type)
-	open_on : {reason : Tree} -> Verdict :=> pair("Open", reason)
+	open_on : {reason : Tree} -> Verdict :=> ("Open", reason)
 	is_proved : Verdict -> Bool := {v} => v == "Proved"
 	is_refuted : Verdict -> Bool := {v} => is_fork(v) && v.fst == "Refuted"
 	is_open : Verdict -> Bool := {v} => v == "Open" || is_fork(v) && v.fst == "Open"

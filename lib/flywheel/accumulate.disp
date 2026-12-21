@@ -7,12 +7,12 @@ raw open use raw "cert.disp"
 
 /// Move the work after a recursive call into a second parameter.
 raw let accumulator_loop := {elem} => {
-	let xs := pair("Var", 0)
-	let acc := pair("Var", 1)
-	let start := ("Call", 1, [xs, pair("Leaf", t)])
-	let step := ("Call", 1, [pair("Snd", xs), ("Fork", elem, acc)])
+	let xs := ("Var", 0)
+	let acc := ("Var", 1)
+	let start := ("Call", 1, [xs, ("Leaf", t)])
+	let step := ("Call", 1, [("Snd", xs), ("Fork", elem, acc)])
 	let loop := ("If", ("IsTag", 0, xs), acc, step)
-	[("FoFn", pair(1, 0), start), ("FoFn", pair(2, 0), loop)]
+	[("FoFn", (1, 0), start), ("FoFn", (2, 0), loop)]
 }
 
 raw let propose_loop := {fns, entry, step} => {
@@ -24,13 +24,13 @@ raw let propose_loop := {fns, entry, step} => {
 			let (tag, elem, _) := args.tail.head
 			let loop := accumulator_loop(elem)
 			if (tag == "Fork" && cert_verify_rev_acc(fns, entry, loop, 0)) {
-				[pair("accumulate-reverse", ("FoMod", loop, 0))]
+				[("accumulate-reverse", ("FoMod", loop, 0))]
 			} else { [] }
 		}
 	} else {
-		let loop := accumulator_loop(pair("Leaf", t))
+		let loop := accumulator_loop(("Leaf", t))
 		if (cert_verify_len_acc(fns, entry, loop, 0)) {
-			[pair("accumulate-length", ("FoMod", loop, 0))]
+			[("accumulate-length", ("FoMod", loop, 0))]
 		} else { [] }
 	}
 }

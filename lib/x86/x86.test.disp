@@ -117,12 +117,12 @@ test xir_eval(ir_shift4, [u(3), u(4), u(1), u(7)], [], 20) = XStatus.Done(u(31),
 test x86_exec(prog_shift4, [u(3), u(4), u(1), u(7)], [], 100) = XStatus.Done(u(31), [])
 
 // Bridge from Disp `FO_IR` (`Fo.fn` wire format) -> `x86_lower_fo_fn` -> `x86_exec`
-let fo_max_fn := pair("FoFn", pair(pair(2, 2),
-	pair("If", pair(
-		pair("U64Bool", pair("lt_u", pair(pair("U64Decode", pair("Var", 0)), pair("U64Decode", pair("Var", 1))))),
-		pair(pair("Var", 1), pair("Var", 0))
-	))
-))
+let fo_max_fn := ("FoFn", (2, 2),
+	"If",
+		("U64Bool", "lt_u", ("U64Decode", "Var", 0), "U64Decode", "Var", 1),
+		("Var", 1), "Var", 0
+
+)
 let prog_fo_max := match x86_lower_fo_fn(fo_max_fn) { Some(p) => p, _ => [] }
 test x86_exec(prog_fo_max, [u(17), u(42)], [], 100) = XStatus.Done(u(42), [])
 test x86_exec(prog_fo_max, [u(99), u(42)], [], 100) = XStatus.Done(u(99), [])

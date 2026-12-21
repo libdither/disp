@@ -186,13 +186,13 @@ let rec pf_rev_acc_concat : T_rev_acc_concat := {xs, ys, acc} =>
 	if (xs.is_nil) { t } else { pf_rev_acc_concat(xs.tail, ys, cons(xs.head, acc)) }
 
 /// Kernel-checked type equivalence `Equiv(List(Nat), SnocList)`
-snoc_equiv : Equiv(List(Nat), SnocList) := pair(
+snoc_equiv : Equiv(List(Nat), SnocList) := (
 	snoc_of_list,
-	pair(
+
 		snoc_to_list,
-		pair(
+
 			{xs} => pf_rev_acc_invol(xs, []),
-			{s} => pf_rev_acc_invol(s, []))))
+			{s} => pf_rev_acc_invol(s, []))
 
 /// Verified binary `View(List(Nat) -> List(Nat) -> List(Nat))` for `app_nat` via `snoc_append`
 let T_snoc_app_comm := {xs : List(Nat), ys : List(Nat)} -> Path(SnocList, snoc_of_list(app_nat(xs, ys)), snoc_append(snoc_of_list(xs), snoc_of_list(ys)))

@@ -13,7 +13,7 @@ export Record.new("Wrapped") {
 test Point.new(1, 2, 3).x = 1
 test Point.new(1, 2, 3).y = 2
 test Point.new(1, 2, 3).z = 3
-test Point.new(1, 2, 3) = pair(1, pair(2, 3))
+test Point.new(1, 2, 3) = (1, 2, 3)
 test Point.new{ z := 3, x := 1, y := 2 } = Point.new(1, 2, 3)
 test y(Point.new(1, 2, 3)) = 2
 test Point.z(Point.new(1, 2, 3)) = 3
@@ -57,7 +57,7 @@ export Record.named("Cfg", "mk_cfg") {
 	port : Nat
 	tls : Bool
 }
-test mk_cfg("a", 80, false) = pair("a", pair(80, false))
+test mk_cfg("a", 80, false) = ("a", 80, false)
 test mk_cfg{ tls := true, host := "b", port := 443 } = mk_cfg("b", 443, true)
 test mk_cfg("a", 80, false).host = "a"
 test mk_cfg("a", 80, false).port = 80

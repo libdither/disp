@@ -10,13 +10,13 @@ open use raw "../../frontend/cir.disp"
 
 let x := Term.var(0)
 let y := Term.var(1)
-let h := pair("Fst", x)
-let rest := pair("Snd", x)
+let h := ("Fst", x)
+let rest := ("Snd", x)
 let cases := Term.choice(("IsTag", 0, x))
 let cat := Term.fn(2, cases(y, Term.fork(h, Term.call(2, [rest, y]))))
 let consume := Term.fn(1, cases(Term.empty, Term.call(2, [h, Term.call(1, [rest])])))
 let transform := Term.fn(2, cases(Term.empty, Term.fork(("Apply", y, h), Term.call(3, [rest, y]))))
-let stream := {f} => Term.call(1, [Term.call(3, [x, pair("Const", f)])])
+let stream := {f} => Term.call(1, [Term.call(3, [x, ("Const", f)])])
 let base := {f} => ("FoMod", [Term.fn(1, stream(f)), consume, cat, transform], 0)
 let source := base(pair_snd)
 let opt := Compose.synthesize(source)
@@ -28,17 +28,17 @@ let inner := Term.fn(1, cases(Term.empty, Term.fork(h, Term.call(3, [rest]))))
 let simple := ("FoMod", [Term.fn(1, Term.call(1, [Term.call(3, [x])])), consume, cat, inner], 0)
 
 test is_stem(opt) = true
-test raw_nth(opt.fst.snd.fst, 4) = Term.fn(1, cases(Term.empty, Term.call(2, [pair("Snd", h), Term.call(4, [rest])])))
+test raw_nth(opt.fst.snd.fst, 4) = Term.fn(1, cases(Term.empty, Term.call(2, [("Snd", h), Term.call(4, [rest])])))
 test checked(source) = true
 test checked(base(pair_fst)) = true
 test checked(base({z} => z.fst.snd)) = true
 test checked(base({z} => z.snd.fst.snd)) = true
 test checked(base({z} => z)) = true
 test checked(simple) = true
-test Compose.synthesize(base({z} => pair(z, z))) = t
+test Compose.synthesize(base({z} => (z, z))) = t
 
 let fold := {f} => ("FoMod", [Term.fn(2, Term.call(2, [stream(f), y])), consume, cat, transform], 0)
-let pre := {s} => ("FoMod", [Term.fn(1, Term.call(1, [Term.call(3, [s, pair("Const", pair_snd)])])), consume, cat, transform], 0)
+let pre := {s} => ("FoMod", [Term.fn(1, Term.call(1, [Term.call(3, [s, ("Const", pair_snd)])])), consume, cat, transform], 0)
 test checked(fold(pair_snd)) = true
 test checked(fold({z} => z.snd.fst)) = true
 test checked(pre(rest)) = true
@@ -72,7 +72,7 @@ let evidence := [(t, "compose", opt.fst, job)]
 test Certificate.check(job) = true
 test Certificate.make(Compose.entries(source, wrong), "full") = t
 test Derivation.replay(source, opt.fst, "compose", job) = true
-test Derivation.replay(source, opt.fst, "compose", pair(job.fst, [])) = false
+test Derivation.replay(source, opt.fst, "compose", (job.fst, [])) = false
 test Derivation.replay(base(pair_fst), wrong, "compose", job) = false
 test Sites.verify(source, evidence, Sites.plug(source, t, opt.fst)) = true
 test Sites.verify(source, evidence, Sites.plug(source, t, wrong)) = false

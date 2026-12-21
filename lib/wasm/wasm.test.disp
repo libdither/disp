@@ -20,11 +20,11 @@ test U64.to_nat(w(200)) = 200
 test w(1) = U64.one
 test U64.try_from_nat(5) = Some(w(5))
 // the overflow check, at width 8: 300 = 44 + 256, so 1 is left over
-test Bits.of_nat(u8_zero, 300) = pair(Bits.of_nat(u8_zero, 44).fst, 1)
+test Bits.of_nat(u8_zero, 300) = (Bits.of_nat(u8_zero, 44).fst, 1)
 test U64.add(w(13), w(29)) = w(42)
 test U64.add(U64.max, U64.one) = U64.zero
-test U64.add_carry(U64.max, w(2)) = pair(U64.one, true)
-test U64.add_carry(w(2), w(3)) = pair(w(5), false)
+test U64.add_carry(U64.max, w(2)) = (U64.one, true)
+test U64.add_carry(w(2), w(3)) = (w(5), false)
 test U64.inc(w(41)) = w(42)
 test U64.sub(w(50), w(8)) = w(42)
 test U64.sub(U64.zero, U64.one) = U64.max
@@ -134,7 +134,7 @@ test run_wasm_nat2(Wasm.add_checked, {_a, _b} => 0, 2, 17, 25) = 0
 test Wasm.morphism_checked = true
 test assoc("Add", with_prim("Add", U64.add)) = assoc("Add", Wasm.binops)
 test assoc("Add", Wasm.binops) = Some(U64.add)
-test Wasm.exec_with(with_prim("Add", U64.add), Wasm.add_u64, pair(pair([w(9), w(4)], []), 3)) = Wasm.exec_raw(Wasm.add_u64, pair(pair([w(9), w(4)], []), 3))
+test Wasm.exec_with(with_prim("Add", U64.add), Wasm.add_u64, (([w(9), w(4)], []), 3)) = Wasm.exec_raw(Wasm.add_u64, (([w(9), w(4)], []), 3))
 
 // ---- Tree ops, one at a time (a WTFunc pads with t, so a missing arg is the leaf)
 let tree1 := {body, v} => Wasm.result(Wasm.exec_tree(WTFunc.new(1, 0, 0, append([WInstr.LGet(0)], body)), [v], [], 9))
@@ -183,19 +183,19 @@ test run_wt_2(WTFunc.nat_add, {_a, _b} => 0, 20, 3, 4) = 0
 // has_tag_spec, on trees with and without the tag (an "EvalHandle"-headed pair, as a test tag)
 let tag := "EvalHandle"
 let has_tag := {_s, v} => has_tag_spec(tag, v)
-let tagged := pair(5, t(pair(t, pair(tag, 9))))
-let untagged := pair(5, t(pair(t, pair("other", 9))))
+let tagged := (5, t((t, tag, 9)))
+let untagged := (5, t((t, "other", 9)))
 test has_tag_spec(tag, tagged) = true
 test has_tag_spec(tag, untagged) = false
 test run_wt_2(WTFunc.has_tok, has_tag, big, tag, tagged) = true
 test run_wt_2(WTFunc.has_tok, has_tag, big, tag, untagged) = false
 test run_wt_2(WTFunc.has_tok, has_tag, big, tag, t) = has_tag_spec(tag, t)
-test run_wt_2(WTFunc.has_tok, has_tag, big, tag, [1, 2, pair(tag, t)]) = true
-test run_wt_2(WTFunc.has_tok, has_tag, big, tag, pair(tag, pair("U", 3))) = has_tag_spec(tag, pair(tag, pair("U", 3)))
-test run_wt_2(WTFunc.has_tok, has_tag, big, "U", pair(tag, pair("U", 3))) = has_tag_spec("U", pair(tag, pair("U", 3)))
+test run_wt_2(WTFunc.has_tok, has_tag, big, tag, [1, 2, (tag, t)]) = true
+test run_wt_2(WTFunc.has_tok, has_tag, big, tag, (tag, "U", 3)) = has_tag_spec(tag, (tag, "U", 3))
+test run_wt_2(WTFunc.has_tok, has_tag, big, "U", (tag, "U", 3)) = has_tag_spec("U", (tag, "U", 3))
 // the tag as a right child does not head a fork
-test run_wt_2(WTFunc.has_tok, has_tag, big, tag, pair(1, tag)) = has_tag_spec(tag, pair(1, tag))
-test has_tag_spec(tag, pair(1, tag)) = false
+test run_wt_2(WTFunc.has_tok, has_tag, big, tag, (1, tag)) = has_tag_spec(tag, (1, tag))
+test has_tag_spec(tag, (1, tag)) = false
 
 // ---- proofs.disp: what the theorems are about is the real interpreter
 test Wasm.exec_with(Wasm.binops, WTFunc.nat_add) = Wasm.load(WTFunc.nat_add, Wasm.binops)
@@ -203,8 +203,8 @@ test loop_body_of(WTFunc.nat_add) = loop_body_of(WTFunc.list_len)
 test assoc("LtU", if_prims("LtU", U64.lt_u, "Sub", U64.sub)) = assoc("LtU", Wasm.binops)
 test assoc("Sub", if_prims("LtU", U64.lt_u, "Sub", U64.sub)) = assoc("Sub", Wasm.binops)
 test assoc("Add", if_prims("LtU", U64.lt_u, "Add", U64.add)) = assoc("Add", Wasm.binops)
-test Wasm.answer(Wasm.load(Wasm.sat_sub_u64, if_prims("LtU", U64.lt_u, "Sub", U64.sub), pair(pair([w(3), w(9)], []), 50))) = pair("Done", w(0))
-test Wasm.answer(Wasm.load(Wasm.sat_sub_u64, if_prims("LtU", U64.lt_u, "Sub", U64.sub), pair(pair([w(9), w(3)], []), 50))) = pair("Done", w(6))
+test Wasm.answer(Wasm.load(Wasm.sat_sub_u64, if_prims("LtU", U64.lt_u, "Sub", U64.sub), (([w(3), w(9)], []), 50))) = ("Done", w(0))
+test Wasm.answer(Wasm.load(Wasm.sat_sub_u64, if_prims("LtU", U64.lt_u, "Sub", U64.sub), (([w(9), w(3)], []), 50))) = ("Done", w(6))
 // the chained passes predicted by the loop lemmas: answer acc(a, b), ops 13a + 7 (rev: 14a + 7)
 test run_wt_2(WTFunc.nat_add, Nat.add, big, 6, 2) = add_acc(6, 2)
 test Wasm.ops(Wasm.exec_tree(WTFunc.nat_add, [6, 2], [], big)) = Nat.add(Nat.mul(13, 6), 7)
@@ -258,9 +258,9 @@ test Wasm.status(Wasm.exec(WFunc.new(0, 0, 0, [WInstr.Call(5)]), [], [], 10)) = 
 // ---- TConst (9th tree op): O(1) constant-tree handle push
 let wt_tconst := WTFunc.new(1, 0, 0, [
 	WInstr.LGet(0), WInstr.TConst("Some"), WInstr.TEq,
-	WInstr.If([WInstr.TConst(pair("Ok", 42))], [WInstr.TConst("None")])
+	WInstr.If([WInstr.TConst(("Ok", 42))], [WInstr.TConst("None")])
 ])
-test Wasm.result(Wasm.exec_tree(wt_tconst, ["Some"], [], big)) = pair("Ok", 42)
+test Wasm.result(Wasm.exec_tree(wt_tconst, ["Some"], [], big)) = ("Ok", 42)
 test Wasm.result(Wasm.exec_tree(wt_tconst, ["Other"], [], big)) = "None"
 test Wasm.ops(Wasm.exec_tree(wt_tconst, ["Some"], [], big)) = 5
 // the theorems themselves: proofs.test.disp

@@ -83,7 +83,7 @@ raw let cli_parse_nat := {s} => cli_parse_nat_go(s, 0, false)
 
 raw let rec cli_split_char_go := {ch, s, acc_rev} =>
 	if (s.is_nil) { t }
-	else if (s.head == ch) { t(pair(raw_rev(acc_rev), s.tail)) }
+	else if (s.head == ch) { t((raw_rev(acc_rev), s.tail)) }
 	else { cli_split_char_go(ch, s.tail, cons(s.head, acc_rev)) }
 
 raw let rec cli_nat_mod := {a, b} =>
@@ -104,7 +104,7 @@ raw let cli_get_root := {
 // ---- 2. Pure-Disp `test` Evaluator & Kernel Verification Batch Helper ----
 
 raw let rec count_tests_go := {ts, passed, failed} =>
-	if (ts.is_nil) { pair(passed, failed) }
+	if (ts.is_nil) { (passed, failed) }
 	else {
 		let (lhs, rhs) := ts.head
 		if (lhs == rhs) { count_tests_go(ts.tail, succ(passed), failed) }
@@ -121,7 +121,7 @@ raw let rec cli_filter_dir_entries := {base, names, acc_rev} =>
 			nm.is_nil || nm.head == 46
 			|| nm == "archive" || nm == "node_modules" || nm == "target" || nm == "website" || nm == "editors"
 		if (skip) { cli_filter_dir_entries(base, names.tail, acc_rev) }
-		else { cli_filter_dir_entries(base, names.tail, cons(pair(false, cli_join_path(base, nm)), acc_rev)) }
+		else { cli_filter_dir_entries(base, names.tail, cons((false, cli_join_path(base, nm)), acc_rev)) }
 	}
 
 raw let rec cli_walk_entries := {dirs_or_files, want_tests, acc_rev} =>
@@ -147,7 +147,7 @@ raw let rec cli_walk_entries := {dirs_or_files, want_tests, acc_rev} =>
 	}
 
 raw let cli_walk_disp_go := {roots, want_tests, acc_rev} =>
-	cli_walk_entries(map(roots, {path} => pair(true, path)), want_tests, acc_rev)
+	cli_walk_entries(map(roots, {path} => (true, path)), want_tests, acc_rev)
 
 raw let rec cli_shard_select := {xs, idx, shard_i, shard_n, acc_rev} =>
 	if (xs.is_nil) { raw_rev(acc_rev) }
@@ -232,13 +232,13 @@ raw let parse_shard := {s} => {
 		let k := Cost.parse(i)
 		let count := Cost.parse(n)
 		if (k == U64.of_nat(0) || U64.lt_u(count, k) || U64.lt_u(Cost.parse("65535"), count)) { t }
-		else { t(pair(U64.to_nat(k), U64.to_nat(count))) }
+		else { t((U64.to_nat(k), U64.to_nat(count))) }
 	}
 }
 
 raw let rec cli_parse_test_args := {argv, shard, paths} =>
 	if (argv.is_nil) {
-		IO.pure(pair(if (is_stem(shard)) { shard.fst } else { pair(1, 1) }, raw_rev(paths)))
+		IO.pure((if (is_stem(shard)) { shard.fst } else { (1, 1) }, raw_rev(paths)))
 	} else {
 		let a := argv.head
 		let value := cli_strip_prefix("--shard=", a)
@@ -281,7 +281,7 @@ raw let rec cli_format_doc_findings := {fs} =>
 	if (fs.is_nil) { [] } else { cons(doc_lint_format(fs.head), cli_format_doc_findings(fs.tail)) }
 
 raw let rec cli_lint_add_edges := {edges, checked, raw_s} =>
-	if (edges.is_nil) { pair(checked, raw_s) }
+	if (edges.is_nil) { (checked, raw_s) }
 	else {
 		let (to, is_r) := edges.head
 		let c1 := if (not(is_r) && not(raw_mem(checked, to))) { cons(to, checked) } else { checked }
@@ -290,19 +290,19 @@ raw let rec cli_lint_add_edges := {edges, checked, raw_s} =>
 	}
 
 raw let rec cli_lint_collect_sets_io := {files, checked, raw_s} =>
-	if (files.is_nil) { IO.pure(pair(checked, raw_s)) }
+	if (files.is_nil) { IO.pure((checked, raw_s)) }
 	else {
 		let f := files.head
 		rf <- IO.read_file(f)
 		let nxt :=
 			if (rf.fst == "Ok") { cli_lint_add_edges(dl_use_edges(f, rf.snd), checked, raw_s) }
-			else { pair(checked, raw_s) }
+			else { (checked, raw_s) }
 		_ <- IO.gc_tick
 		cli_lint_collect_sets_io(files.tail, nxt.fst, nxt.snd)
 	}
 
 raw let rec cli_lint_stream_io := {files, checked, raw_s, docs_only, future_sev, tot_err, tot_warn, n_files} =>
-	if (files.is_nil) { IO.pure(pair(tot_err, pair(tot_warn, n_files))) }
+	if (files.is_nil) { IO.pure((tot_err, tot_warn, n_files)) }
 	else {
 		let f := files.head
 		rf <- IO.read_file(f)
@@ -402,8 +402,8 @@ raw let rec cli_hash_defs_io := {defs, memo, acc_rev} =>
 	if (defs.is_nil) { IO.pure(raw_rev(acc_rev)) }
 	else {
 		let (nm, tr) := defs.head
-		r <- cli_merkle_hash_io(pair([pair("Eval", tr)], []), memo)
-		cli_hash_defs_io(defs.tail, r.snd, cons(pair(nm, r.fst), acc_rev))
+		r <- cli_merkle_hash_io(([("Eval", tr)], []), memo)
+		cli_hash_defs_io(defs.tail, r.snd, cons((nm, r.fst), acc_rev))
 	}
 
 raw let cli_core_export_cmd := {argv, pins} => {
@@ -463,7 +463,7 @@ raw cli_run_file_pinned := {file_path, is_raw, do_verify, pins} => {
 }
 
 raw cli_run_file_opts := {file_path, is_raw, do_verify} =>
-	cli_run_file_pinned(file_path, is_raw, do_verify, pair([], []))
+	cli_run_file_pinned(file_path, is_raw, do_verify, ([], []))
 
 raw cli_run_file := {file_path, is_raw} => cli_run_file_opts(file_path, is_raw, false)
 
@@ -493,7 +493,7 @@ raw let run_program := {argv, pins} => {
 }
 
 raw cli_exec_main := {file_path, is_raw} =>
-	run_program(if (is_raw) { ["--raw", file_path] } else { [file_path] }, pair([], []))
+	run_program(if (is_raw) { ["--raw", file_path] } else { [file_path] }, ([], []))
 
 // Identity tree thunk for IO values already present in the packed roots.
 raw let ELF64_ID_TREE_FN := [72, 139, 6, 195]
@@ -503,10 +503,10 @@ raw let rec cli_bits_inc := {x} =>
 		let (lo, c) := cli_bits_inc(x.fst)
 		if (c) {
 			let (hi, c2) := cli_bits_inc(x.snd)
-			pair(pair(lo, hi), c2)
-		} else { pair(pair(lo, x.snd), false) }
-	} else if (x) { pair(false, true) }
-	else { pair(true, false) }
+			((lo, hi), c2)
+		} else { ((lo, x.snd), false) }
+	} else if (x) { (false, true) }
+	else { (true, false) }
 
 raw let cli_skip8 := {xs} =>
 	if (is_fork(xs)) {
@@ -523,21 +523,21 @@ raw let cli_skip8 := {xs} =>
 							let t6 := t5.tail
 							if (is_fork(t6)) {
 								let t7 := t6.tail
-								if (is_fork(t7)) { pair(true, t7.tail) } else { pair(false, xs) }
-							} else { pair(false, xs) }
-						} else { pair(false, xs) }
-					} else { pair(false, xs) }
-				} else { pair(false, xs) }
-			} else { pair(false, xs) }
-		} else { pair(false, xs) }
-	} else { pair(false, xs) }
+								if (is_fork(t7)) { (true, t7.tail) } else { (false, xs) }
+							} else { (false, xs) }
+						} else { (false, xs) }
+					} else { (false, xs) }
+				} else { (false, xs) }
+			} else { (false, xs) }
+		} else { (false, xs) }
+	} else { (false, xs) }
 
 raw let rec cli_skip_n8 := {k, xs} =>
-	if (is_zero(k)) { pair(true, xs) }
+	if (is_zero(k)) { (true, xs) }
 	else {
 		let r := cli_skip8(xs)
 		if (r.fst) { cli_skip_n8(nat_pred(k), r.snd) }
-		else { pair(false, xs) }
+		else { (false, xs) }
 	}
 
 raw let rec cli_len_u64_go := {xs, blk64} => {
@@ -552,7 +552,7 @@ raw let rec cli_rev_acc := {xs, acc} =>
 	if (xs.is_nil) { acc } else { cli_rev_acc(xs.tail, cons(xs.head, acc)) }
 
 raw let rec cli_split_n := {n, xs, acc_rev} =>
-	if (is_zero(n) || xs.is_nil) { pair(raw_rev(acc_rev), xs) }
+	if (is_zero(n) || xs.is_nil) { (raw_rev(acc_rev), xs) }
 	else { cli_split_n(nat_pred(n), xs.tail, cons(xs.head, acc_rev)) }
 
 raw let rec cli_jit_roots_go := {specs, acc_rev} =>
@@ -579,7 +579,7 @@ raw let rec cli_jit_zip_packed := {specs, rem_ids, acc_rev} =>
 		cli_jit_zip_packed(
 			specs.tail,
 			next_rem,
-			cons(pair(fn_id, pair(arity_nat, pair(tc_ids, len_u64))), acc_rev)
+			cons((fn_id, arity_nat, tc_ids, len_u64), acc_rev)
 		)
 	}
 
@@ -780,7 +780,7 @@ raw let rec cli_build_jit_specs_go := {names, cli_art, selected, memo, acc_rev} 
 					else {
 						_ <- IO.print(raw_str_concat(["disp self-build: selected ", nm, " constants=", raw_nat_to_str(raw_len(tcs))]))
 						let meta := if (raw_mem(memo, nm)) { 257 } else { arity }
-						let view := pair(fn_h, pair(meta, pair(tcs, bytes)))
+						let view := (fn_h, meta, tcs, bytes)
 						cli_build_jit_specs_go(names.tail, cli_art, selected, memo, cons(view, acc_rev))
 					}
 				} else {
@@ -788,7 +788,7 @@ raw let rec cli_build_jit_specs_go := {names, cli_art, selected, memo, acc_rev} 
 					_ <- IO.gc_tick
 					// Descriptor bit 8 only changes the dispatch policy. Preserve code, argument and constants.
 					let meta := if (raw_mem(memo, nm)) { 257 } else { arity }
-					let view := pair(hit.fst, pair(meta, pair(tcs, bytes)))
+					let view := (hit.fst, meta, tcs, bytes)
 					cli_build_jit_specs_go(names.tail, cli_art, selected, memo, cons(view, acc_rev))
 				}
 			}
@@ -797,7 +797,7 @@ raw let rec cli_build_jit_specs_go := {names, cli_art, selected, memo, acc_rev} 
 
 /// Compile the same source and pack the same roots for ordinary and optimized builds.
 raw let cli_choose_entry := {pack, art, cache, pins} =>
-	if (not(pack)) { IO.pure(pair(raw_assoc_lookup(art_exports(art), "cli_main"), cache)) }
+	if (not(pack)) { IO.pure((raw_assoc_lookup(art_exports(art), "cli_main"), cache)) }
 	else {
 		root <- cli_get_root
 		let path := cli_join_path(root, "lib/flywheel/meta_standalone.disp")
@@ -805,7 +805,7 @@ raw let cli_choose_entry := {pack, art, cache, pins} =>
 		if (r.fst != "Ok") { cli_die(1, raw_append("disp self-build: ", r.snd)) }
 		else {
 			let (opt, next) := r.snd
-			IO.pure(pair(raw_assoc_lookup(art_exports(opt), "meta_optimizer_main"), next))
+			IO.pure((raw_assoc_lookup(art_exports(opt), "meta_optimizer_main"), next))
 		}
 	}
 
@@ -825,7 +825,7 @@ raw let cli_build_views := {out_p, pins, select, memo, pack, views} => {
 			let emit := raw_assoc_lookup(art_all_bindings(art), "x86_emit_elf64_io_jit_split")
 			nbytes_s <- if (is_stem(emit)) { cli_emit_elf64_file(emit.fst, out_p, main_hit.fst, jit_specs) }
 				else { cli_die(1, "missing ELF emitter in compiled sources") }
-			IO.pure(pair("Ok", pair(nbytes_s, raw_len(jit_specs))))
+			IO.pure(("Ok", nbytes_s, raw_len(jit_specs)))
 		}
 	}
 }
@@ -834,7 +834,7 @@ raw cli_self_build_selected := {out_p, pins, selected} =>
 	cli_build_views(out_p, pins, {_, _cache} => IO.pure(selected), [], false, CLI_SELF_JIT_TARGETS)
 
 raw cli_self_build_packed := {out_p, selected} =>
-	cli_build_views(out_p, pair([], []), {_, _cache} => IO.pure(selected), [], true, cli_view_names(true))
+	cli_build_views(out_p, ([], []), {_, _cache} => IO.pure(selected), [], true, cli_view_names(true))
 
 raw let cli_select_checked := {targets, out, pins, art, cache} =>
 	if (targets.is_nil) { IO.pure([]) }
@@ -868,14 +868,14 @@ raw let rec cli_self_build_go := {argv, pins, memo, checked, pack, native} => {
 	}
 	else if (is_stem(sel)) {
 		let split := cli_split_char_go(58, sel.fst, [])
-		let (name, policy) := if (is_stem(split)) { split.fst } else { pair(sel.fst, Policy.show(Policy.full)) }
+		let (name, policy) := if (is_stem(split)) { split.fst } else { (sel.fst, Policy.show(Policy.full)) }
 		if (not(native && raw_mem(cli_view_names(true), name))) {
 			cli_die(2, raw_append("unknown compiler view: ", name))
 		}
 		else if (is_stem(x86)) {
 			if (is_stem(raw_assoc_lookup(checked, name))) { cli_die(2, raw_append("duplicate compiler view: ", name)) }
 			else if (Policy.read(policy).is_nil) { cli_die(2, "invalid compiler policy") }
-			else { cli_self_build_go(argv.tail, pins, memo, cons(pair(name, policy), checked), pack, native) }
+			else { cli_self_build_go(argv.tail, pins, memo, cons((name, policy), checked), pack, native) }
 		} else if (raw_mem(memo, name)) { cli_die(2, raw_append("duplicate compiler view: ", name)) }
 		else if (is_stem(split)) { cli_die(2, raw_append("invalid memoized view: ", name)) }
 		else { cli_self_build_go(argv.tail, pins, cons(name, memo), checked, pack, native) }
@@ -981,4 +981,4 @@ raw cli_main_with_pins := {pins} => {
 	}
 }
 
-raw cli_main := cli_main_with_pins(pair([], []))
+raw cli_main := cli_main_with_pins(([], []))

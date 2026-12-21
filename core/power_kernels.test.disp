@@ -232,7 +232,7 @@ test chk_vopenka(VopenkaUniv, VopenkaUniv, pf_woodin_in_vopenka) = false
 
 // A classical witness may be certified only by an extension handler. Neither
 // importing its foreign row nor relabeling it with a core row can admit it.
-lem_entries := [pair("lem", pair(Fn(Fn(Fn(Nat, Empty), Empty), Nat), lem_witness))]
+lem_entries := [("lem", Fn(Fn(Fn(Nat, Empty), Empty), Nat), lem_witness)]
 lem_module := {row} => Cert.new(row, [], lem_entries.fst.snd.fst, lem_witness, pf_lem_nat)
 use_lem := {row} => check_cert(Cert.new(ROW_FULL, [lem_module(row)], Unit, t, ProofOp.Pure_Check(32)))
 test use_lem([Tier.Classical.fst]) = false
@@ -253,7 +253,7 @@ test chk_impred(Fn(IProp, Bool), test_shape, ext_pf1(Tier.Impred.fst, Rule.PiInt
 test check_eff(H_FULL, Fn(Tree, Bool), test_shape, ProofOp.Pi_Check(64).with_k(split_shape(0))) = true
 
 // Intensional equality splitting is gated by Cap.Intensional and refused by extension and standard rows.
-let split_equal := {x} => ProofOp.Intensional_SplitEq(x, v_leaf).with_k(pair(pf_core_nat, pf_core_nat))
+let split_equal := {x} => ProofOp.Intensional_SplitEq(x, v_leaf).with_k((pf_core_nat, pf_core_nat))
 let constant_true := {_} => true
 let split_super := {x} => chk_super(Fn(SuperUniv, Bool), constant_true,
 	ext_pf1(Tier.Super.fst, Rule.PiIntro.fst, 1024, split_equal(x)))

@@ -129,10 +129,10 @@ test res_to_nat(Err(11)) = 11
 // A structural path must not force a family before it has an argument.
 let rec spin := {x} => spin(x)
 test is_fork(Path(Fn(Empty, spin), {x} => x, {x} => x)) = true
-test is_fork(Path(Pair(Empty, spin), pair(t, t), pair(t, t))) = true
+test is_fork(Path(Pair(Empty, spin), (t, t), (t, t))) = true
 let probe_universe := {x} => if (x == t(t("PATH"))) { Type_0(x) } else { true }
 test Path(probe_universe, true, false) = Eq(true, false)
 
 // Constructing a path must not evaluate a family over an impossible first field.
 let impossible_pair : Type_0 := Sigma(Empty, spin)
-test is_fork(Path(impossible_pair, pair(t, t), pair(t, t))) = true
+test is_fork(Path(impossible_pair, (t, t), (t, t))) = true

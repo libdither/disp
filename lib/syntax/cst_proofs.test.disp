@@ -59,19 +59,19 @@ cert_delim_missing_preserves_bytes : Tree :=
 cert_escape_closes_op1 : Tree :=
 	accepts_at(6, PROOF_FUEL,
 		{cmt : Tree} -> {tag : Tree} -> {x : Tree} ->
-			Eq(open_ops([pair("s", escape_unhandled(cmt)(Syn.Op1(tag, x)))]), []),
+			Eq(open_ops([("s", escape_unhandled(cmt)(Syn.Op1(tag, x)))]), []),
 		{_cmt, _tag, _x} => t)
 
 cert_escape_closes_op2 : Tree :=
 	accepts_at(6, PROOF_FUEL,
 		{cmt : Tree} -> {tag : Tree} -> {a : Tree} -> {b : Tree} ->
-			Eq(open_ops([pair("s", escape_unhandled(cmt)(Syn.Op2(tag, a, b)))]), []),
+			Eq(open_ops([("s", escape_unhandled(cmt)(Syn.Op2(tag, a, b)))]), []),
 		{_cmt, _tag, _a, _b} => t)
 
 cert_escape_closes_op3 : Tree :=
 	accepts_at(6, PROOF_FUEL,
 		{cmt : Tree} -> {tag : Tree} -> {a : Tree} -> {b : Tree} -> {c : Tree} ->
-			Eq(open_ops([pair("s", escape_unhandled(cmt)(Syn.Op3(tag, a, b, c)))]), []),
+			Eq(open_ops([("s", escape_unhandled(cmt)(Syn.Op3(tag, a, b, c)))]), []),
 		{_cmt, _tag, _a, _b, _c} => t)
 
 test cert_missing_zero_width = YES

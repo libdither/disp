@@ -81,29 +81,29 @@ let try_nat := {cs} => if (cs.is_nil) { opt_none } else { parse_nat_acc(0, cs) }
 // ---------------------------------------------------------------- Tokenizer
 // Token: pair(pair(line, col), pair(kind, val))
 // kind: "Sym" | "Num" | "Str" | "P" | "EOF"
-let mk_tok := {ln, cl, k, v} => pair(pair(ln, cl), pair(k, v))
+let mk_tok := {ln, cl, k, v} => ((ln, cl), k, v)
 let t_loc := {tok} => tok.fst
 let t_kind := {tk} => tk.snd.fst
 let t_val := {tk} => tk.snd.snd
 
 let is_ok := {r} => is_fork(r) && r.fst == "Ok"
-let r_ok := {v} => pair("Ok", v)
-let r_err := {m} => pair("Err", m)
+let r_ok := {v} => ("Ok", v)
+let r_err := {m} => ("Err", m)
 let r_bind := {r, k} => if (is_ok(r)) { k(r.snd) } else { r }
 
 let rec skip_line := {cs, ln, cl} =>
-	if (cs.is_nil) { pair([], pair(ln, cl)) }
-	else if (cs.head == ch_nl) { pair(cs.tail, pair(succ(ln), 1)) }
+	if (cs.is_nil) { ([], ln, cl) }
+	else if (cs.head == ch_nl) { (cs.tail, succ(ln), 1) }
 	else { skip_line(cs.tail, ln, succ(cl)) }
 
 let rec read_str := {acc, cs, ln, cl} =>
 	if (cs.is_nil) { r_err("unterminated string") }
-	else if (cs.head == ch_quot) { r_ok(pair(acc.reverse, pair(cs.tail, pair(ln, succ(cl))))) }
+	else if (cs.head == ch_quot) { r_ok((acc.reverse, cs.tail, ln, succ(cl))) }
 	else if (cs.head == ch_nl) { read_str(cons(ch_nl, acc), cs.tail, succ(ln), 1) }
 	else { read_str(cons(cs.head, acc), cs.tail, ln, succ(cl)) }
 
 let rec read_ident := {acc, cs, ln, cl} =>
-	if (cs.is_nil || is_ws(cs.head) || is_punct1(cs.head)) { pair(acc.reverse, pair(cs, pair(ln, cl))) }
+	if (cs.is_nil || is_ws(cs.head) || is_punct1(cs.head)) { (acc.reverse, cs, ln, cl) }
 	else { read_ident(cons(cs.head, acc), cs.tail, ln, succ(cl)) }
 
 let rec lex := {acc, cs, ln, cl} =>
@@ -145,7 +145,7 @@ let rec lex := {acc, cs, ln, cl} =>
 
 // ---------------------------------------------------------------- Parser helpers
 // Parse result: Ok(pair(val, rest_toks)) | Err(msg)
-let p_ok := {v, ts} => r_ok(pair(v, ts))
+let p_ok := {v, ts} => r_ok((v, ts))
 let p_bind := {r, k} => if (is_ok(r)) { k(r.snd.fst, r.snd.snd) } else { r }
 
 let is_p := {ts, s} => t_kind(ts.head) == "P" && t_val(ts.head) == s
@@ -265,8 +265,8 @@ let rec parse_e := {mode, locals, ts} =>
 					p_bind(expect_sym_tok(t0), {fn, t1} =>
 						p_bind(expect_p("=", t1), {_u1, t2} =>
 							p_bind(parse_e("expr", locals, t2), {fv, t3} =>
-								if (is_p(t3, ",")) { read_fields(cons(pair(fn, fv), acc), t3.tail) }
-								else { p_bind(expect_p("}", t3), {_u2, t4} => p_ok(cons(pair(fn, fv), acc).reverse, t4)) }))))
+								if (is_p(t3, ",")) { read_fields(cons((fn, fv), acc), t3.tail) }
+								else { p_bind(expect_p("}", t3), {_u2, t4} => p_ok(cons((fn, fv), acc).reverse, t4)) }))))
 				p_bind(read_fields([], ts.tail), {fs, ts1} => p_ok(wrap_tk(tk, c_rec(fs)), ts1))
 			}
 		}
@@ -302,12 +302,12 @@ let parse_ann_and_val := {ts} =>
 		p_bind(parse_e("expr", [], ts.tail), {ty, ts1} =>
 			p_bind(expect_p("=", ts1), {_u, ts2} =>
 				p_bind(parse_e("expr", [], ts2), {val, ts3} =>
-					p_ok(pair(opt_some(ty), val), ts3))))
+					p_ok((opt_some(ty), val), ts3))))
 	}
 	else {
 		p_bind(expect_p("=", ts), {_u, ts1} =>
 			p_bind(parse_e("expr", [], ts1), {val, ts2} =>
-				p_ok(pair(opt_none, val), ts2)))
+				p_ok((opt_none, val), ts2)))
 	}
 
 let rec skip_semis := {ts} => if (is_p(ts, ";")) { skip_semis(ts.tail) } else { ts }

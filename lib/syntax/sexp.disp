@@ -71,37 +71,37 @@ let try_nat := {cs} => if (cs.is_nil) { opt_none } else { parse_nat_acc(0, cs) }
 // ---------------------------------------------------------------- S-expr reader with (line, col)
 // State: pair(chars, pair(line, col))
 // Result: pair("Ok", pair(val, next_state)) | pair("Err", msg)
-let st_ok := {v, st} => pair("Ok", pair(v, st))
-let st_err := {msg} => pair("Err", msg)
+let st_ok := {v, st} => ("Ok", v, st)
+let st_err := {msg} => ("Err", msg)
 let is_ok := {r} => is_fork(r) && r.fst == "Ok"
 
 let rec skip_comment := {cs, ln, cl} =>
-	if (cs.is_nil) { pair([], pair(ln, cl)) }
-	else if (cs.head == ch_nl) { pair(cs.tail, pair(succ(ln), 1)) }
+	if (cs.is_nil) { ([], ln, cl) }
+	else if (cs.head == ch_nl) { (cs.tail, succ(ln), 1) }
 	else { skip_comment(cs.tail, ln, succ(cl)) }
 
 let rec skip_ws := {cs, ln, cl} =>
-	if (cs.is_nil) { pair([], pair(ln, cl)) }
+	if (cs.is_nil) { ([], ln, cl) }
 	else if (cs.head == ch_nl) { skip_ws(cs.tail, succ(ln), 1) }
 	else if (cs.head == ch_sp || cs.head == ch_tab || cs.head == ch_cr) { skip_ws(cs.tail, ln, succ(cl)) }
 	else if (cs.head == ch_semi) {
 		let s := skip_comment(cs.tail, ln, succ(cl))
 		skip_ws(s.fst, s.snd.fst, s.snd.snd)
 	}
-	else { pair(cs, pair(ln, cl)) }
+	else { (cs, ln, cl) }
 
 let rec read_str := {acc, cs, ln, cl} =>
 	if (cs.is_nil) { st_err("unterminated string") }
-	else if (cs.head == ch_quot) { st_ok(acc.reverse, pair(cs.tail, pair(ln, succ(cl)))) }
+	else if (cs.head == ch_quot) { st_ok(acc.reverse, (cs.tail, ln, succ(cl))) }
 	else if (cs.head == ch_nl) { read_str(cons(ch_nl, acc), cs.tail, succ(ln), 1) }
 	else { read_str(cons(cs.head, acc), cs.tail, ln, succ(cl)) }
 
 let rec read_atom := {acc, cs, ln, cl} =>
-	if (cs.is_nil || is_delim(cs.head)) { pair(acc.reverse, pair(cs, pair(ln, cl))) }
+	if (cs.is_nil || is_delim(cs.head)) { (acc.reverse, cs, ln, cl) }
 	else { read_atom(cons(cs.head, acc), cs.tail, ln, succ(cl)) }
 
 // Sexp node: pair(pair(line, col), pair("Sym"|"Num"|"Str"|"List", payload))
-let mk_node := {ln, cl, tag, val} => pair(pair(ln, cl), pair(tag, val))
+let mk_node := {ln, cl, tag, val} => ((ln, cl), tag, val)
 let n_loc := {n} => n.fst
 let n_tag := {n} => n.snd.fst
 let n_val := {n} => n.snd.snd
@@ -117,13 +117,13 @@ let rec read_sexp := {st0} => {
 		let read_list := fix({read_list, acc, s0} => {
 			let s := skip_ws(s0.fst, s0.snd.fst, s0.snd.snd)
 			if (s.fst.is_nil) { st_err("unclosed '('") }
-			else if (s.fst.head == ch_rp) { st_ok(mk_node(ln, cl, "List", acc.reverse), pair(s.fst.tail, pair(s.snd.fst, succ(s.snd.snd)))) }
+			else if (s.fst.head == ch_rp) { st_ok(mk_node(ln, cl, "List", acc.reverse), (s.fst.tail, s.snd.fst, succ(s.snd.snd))) }
 			else {
 				let r := read_sexp(s)
 				if (is_ok(r)) { read_list(cons(r.snd.fst, acc), r.snd.snd) } else { r }
 			}
 		})
-		read_list([], pair(cs.tail, pair(ln, succ(cl))))
+		read_list([], (cs.tail, ln, succ(cl)))
 	}
 	else if (cs.head == ch_quot) {
 		let r := read_str([], cs.tail, ln, succ(cl))
@@ -140,7 +140,7 @@ let rec read_sexp := {st0} => {
 
 let rec read_all := {acc, st0} => {
 	let st := skip_ws(st0.fst, st0.snd.fst, st0.snd.snd)
-	if (st.fst.is_nil) { pair("Ok", acc.reverse) }
+	if (st.fst.is_nil) { ("Ok", acc.reverse) }
 	else {
 		let r := read_sexp(st)
 		if (is_ok(r)) { read_all(cons(r.snd.fst, acc), r.snd.snd) } else { r }
@@ -148,8 +148,8 @@ let rec read_all := {acc, st0} => {
 }
 
 // ---------------------------------------------------------------- Result combinators
-let r_ok := {v} => pair("Ok", v)
-let r_err := {m} => pair("Err", m)
+let r_ok := {v} => ("Ok", v)
+let r_err := {m} => ("Err", m)
 let r_bind := {r, k} => if (is_ok(r)) { k(r.snd) } else { r }
 
 let rec r_map := {f, xs} =>
@@ -227,7 +227,7 @@ let rec lower_expr := {locals, n} => {
 			let lower_field := {fn} =>
 				if (n_tag(fn) == "List" && n_val(fn).length == 2) {
 					r_bind(expect_sym(n_val(fn).head, "rec: field name must be a symbol"), {k} =>
-						r_bind(lower_expr(locals, n_val(fn).tail.head), {v} => r_ok(pair(k, v))))
+						r_bind(lower_expr(locals, n_val(fn).tail.head), {v} => r_ok((k, v))))
 				}
 				else { r_err("rec: expected (field expr)") }
 			r_bind(r_map(lower_field, args), {fs} => r_ok(wrap_span(n, c_rec(fs))))
@@ -246,7 +246,7 @@ let rec lower_expr := {locals, n} => {
 					let lower_fill := {fn} =>
 						if (n_tag(fn) == "List" && n_val(fn).length == 2) {
 							r_bind(expect_sym(n_val(fn).head, "use fill: name must be a symbol"), {k} =>
-								r_bind(lower_expr(locals, n_val(fn).tail.head), {v} => r_ok(pair(k, v))))
+								r_bind(lower_expr(locals, n_val(fn).tail.head), {v} => r_ok((k, v))))
 						}
 						else { r_err("use fill: expected (name expr)") }
 					r_bind(r_map(lower_fill, rest), {fs} => r_ok(wrap_span(n, c_use(path, is_raw, opt_some(fs)))))
@@ -265,14 +265,14 @@ let rec lower_expr := {locals, n} => {
 // ---------------------------------------------------------------- Top-level items
 let lower_decl_tail := {rest} =>
 	if (rest.length == 1) {
-		r_bind(lower_expr([], rest.head), {v} => r_ok(pair(opt_none, opt_some(v))))
+		r_bind(lower_expr([], rest.head), {v} => r_ok((opt_none, opt_some(v))))
 	}
 	else if (rest.length == 2 && n_tag(rest.head) == "Sym" && n_val(rest.head) == ":") {
-		r_bind(lower_expr([], rest.tail.head), {ty} => r_ok(pair(opt_some(ty), opt_none)))
+		r_bind(lower_expr([], rest.tail.head), {ty} => r_ok((opt_some(ty), opt_none)))
 	}
 	else if (rest.length == 3 && n_tag(rest.head) == "Sym" && n_val(rest.head) == ":") {
 		r_bind(lower_expr([], rest.tail.head), {ty} =>
-			r_bind(lower_expr([], rest.tail.tail.head), {v} => r_ok(pair(opt_some(ty), opt_some(v)))))
+			r_bind(lower_expr([], rest.tail.tail.head), {v} => r_ok((opt_some(ty), opt_some(v)))))
 	}
 	else { r_err("declaration: expected <val> or : <type> [<val>]") }
 
@@ -336,4 +336,4 @@ let lower_item := {n} =>
 
 /// Entrypoint expected by `#syntax`: `SourceText (List(Nat)) -> Ok(List(CoreItem)) | Err(String)`.
 parse :: {src : List(Nat)} -> Tree :=>
-	r_bind(read_all([], pair(src, pair(1, 1))), {forms} => r_map(lower_item, forms))
+	r_bind(read_all([], (src, 1, 1)), {forms} => r_map(lower_item, forms))
