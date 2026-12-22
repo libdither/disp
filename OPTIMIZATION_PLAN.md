@@ -20,8 +20,8 @@ The wire-tree calculus avoids both traps by enforcing four strict boundaries:
    - **`Affine01` / `Multi` ops** (0-shot abort/prune, multi-shot branching/search/`Hole`) peel via **scoped CPS** (`Done | Yield(tag, payload, saved)`) *only* inside handled regions, with a static check forbidding `Multi` ops from capturing non-copyable linear wires.
 2. **Treat self-modification physically: catalysis, quiescence, and tiered continuous JIT.**
    Physically, laws never rewrite themselves — fast signals occasionally rewrite slow structure sitting behind an energy barrier. A dynamic program `cfg` runs through `Box(catalytic_exec) : (cfg, arg) -> (cfg, out)` where threading `cfg` linearly guarantees **quiescence** (nothing edits a circuit while a signal is inside it) and **catalytic reuse** (0 code copies across loop iterations). When intercepted by a hardware tile or **tiered continuous partial-evaluating JIT** (Tier 0: Rust interpreter at $T_{\mathrm{ready}} \approx 0$ → Tier 1: Futamura partial evaluation folding away reflective interpreters, evidence wires, and stacked tags → Tier 2: verified x86/SPIR-V → Tier 3: async e-graph + layout transport hot-swapped via double buffering), each call site (`slotKey`) pays reconfiguration work (`configBits`) only on a **slot miss** (`prevHash != nextHash`), and runs at native speed with 0 reconfiguration on **slot hits**.
-3. **One verification mechanism (`Box` / `Op` refinement squares) composes everything.**
-   Using a **virtual double category** (VDC — a proof layer where horizontal chains are computations, vertical maps are representation encodings, and 2-cells are simulation proofs), every pass — e-graph rewrite, dialect peeler (`Eff.peel`), representation change, x86/GPU lowering, or `Box(catalytic_exec)` tile override — plugs into the same proof composition rule checked by [core/kernel.disp](core/kernel.disp). Rather than proving whole reflective passes globally, we cache **pre-proved per-op and per-rewrite VDC 2-cells** once and validate concrete JIT/optimizer outputs in microseconds via rule-trace replay + translation validation.
+3. **One verification mechanism (`Box` / `Op` refinement squares) + dual `Graph`/`Comb` view.**
+   Using a **virtual double category** (VDC — a proof layer where horizontal chains are computations, vertical maps are representation encodings, and 2-cells are simulation proofs), every pass — e-graph rewrite, dialect peeler (`Eff.peel`), representation change, x86/GPU lowering, or `Box(catalytic_exec)` tile override — plugs into the same proof composition rule checked by [core/kernel.disp](core/kernel.disp). Rather than proving whole reflective passes globally, we cache **pre-proved per-op and per-rewrite VDC 2-cells** once and validate concrete JIT/optimizer outputs in microseconds via rule-trace replay + translation validation. To avoid both combinator-coherence explosion in search *and* graph-bijection boilerplate in formal proofs, we keep **flat `WireEdge` `Graph` / `EffGraph(Op)`** as the working IR (editing, e-graphs, hashing, register allocation) and compile via topological level scheduling into a free inductive **series-parallel + permutation combinator tree (`Comb`)** as the shared execution and Lean 4 / Rocq 9 proof view.
 4. **Stay hybrid on physical substrates.**
    Fixed-shape regions compile to flat registers, SIMD, x86/GPU code, or 2D reversible grids with zero heap allocation; unbounded dynamic trees (`Nat`, `List`, `Graph`) run on hash-consed arenas and linear-RAM `Box`es. We do not block compiler or synthesis progress on forcing dynamic trees onto a flat 2D cellular grid ([SUBSTRATE_GOALS.md](SUBSTRATE_GOALS.md)).
 
@@ -104,6 +104,21 @@ Every phase reports the same core metrics and obeys the same non-negotiable rule
      })
      ```
    - Differential-test `lib/wire/eval.disp` against the JS studio across all presets.
+   - Add the **compiled combinator view (`lib/wire/comb.disp`)** — a free inductive series-parallel + permutation tree produced by topological level scheduling (`schedule : Graph -> Comb`):
+     ```disp
+     export Enum.new("Comb", Enum.fix({Self} => <
+     	Id,
+     	Perm   : [List(Nat)],
+     	Seq    : [Self, Self],
+     	Par    : [Self, Self],
+     	Leaf, Unleaf, Pair, Unpair,
+     	Switch : [Self, Self],
+     	Loop   : [Self],
+     	Box    : [Self],
+     	Forget,
+     >))
+     ```
+     Keeping flat `WireEdge` `Graph` as the working IR avoids `Seq`/`Par`/`Swap` coherence noise in e-graphs, hashing, and editing; compiling to `Comb` eliminates runtime edge routing/ready queues from `catalytic_exec`, makes `Span`/`dagger` structural, and gives Lean 4 / Rocq 9 a free inductive type with zero dangling-wire or permutation boilerplate.
    - Add the purely reflective effect-wiring library **`lib/wire/eff.disp`** (no runtime extension — `EffGraph(Empty)` erases straight to `Graph`):
      ```disp
      export Enum.new("EffMode", < Tail1, Affine01, Multi >)
@@ -140,7 +155,7 @@ Every phase reports the same core metrics and obeys the same non-negotiable rule
      - `Box(mem_load)` / `Box(mem_store)` backed by reference-counted copy-on-write `u64[]` buffers (mutating in place whenever `refcount == 1` and copying on write otherwise — unconditionally sound even if a user-written `Loop`/`Switch` subgraph duplicates a handle without calling `Box(copy_tree)`).
    - Add `(box_hash, input_handles) -> output_handles` memoization (mirroring `boot/disp-boot/src/memo.rs`) so repeated sub-computations share work cleanly.
 
-**Pass when:** The Rust `Graph` evaluator matches both the JS simulator and `lib/wire/eval.disp` bit-for-bit on all presets (including exact logical `Work`, `Span`, `configBits`, and `erasedBits` in profiled mode), `lib/wire/eff.disp` peels `Tail1` and `Affine01`/`Multi` test dialects down to closed `Graph`s cleanly, and the Rust evaluator matches or beats `disp-boot`'s straight Tree Calculus reducer (`--strict-kernel`, while tracking any gap vs. x86-morphism mode) on arithmetic, list/tree traversal, and interpreter benchmarks.
+**Pass when:** The Rust `Graph` evaluator matches both the JS simulator and `lib/wire/eval.disp` bit-for-bit on all presets (including exact logical `Work`, `Span`, `configBits`, and `erasedBits` in profiled mode), `schedule : Graph -> Comb` + `comb_eval` agrees bit-for-bit with `eval`, `lib/wire/eff.disp` peels `Tail1` and `Affine01`/`Multi` test dialects down to closed `Graph`s cleanly, and the Rust evaluator matches or beats `disp-boot`'s straight Tree Calculus reducer (`--strict-kernel`, while tracking any gap vs. x86-morphism mode) on arithmetic, list/tree traversal, and interpreter benchmarks.
 
 ---
 
@@ -195,7 +210,7 @@ Every phase reports the same core metrics and obeys the same non-negotiable rule
 1. **Composable type-theory handler tower over `EffGraph` (`lib/wire/sym_eval.disp`):**
    - **Core trusted proof-effect row (`CoreProofOp`):** mirror [core/kernel.disp](core/kernel.disp) (`PureOp + PiOp + UnivOp + IndOp + WOp + TreeRecOp + WRecOp + IntensionalOp` + optional [core/power_kernels.disp](core/power_kernels.disp) tiers) as passive proof trees walked by composable handlers (`H_PURE`..`H_INTENSIONAL`), implementing [TYPE_SYSTEM_GOALS.md](TYPE_SYSTEM_GOALS.md) on wire-tree graphs (unknown wires `VSym`, `Switch` splitting, well-founded subterm decrease or step-indexed partial-correctness induction on `Loop`, memoized `Box`/`Op` cuts, and `Pi` elimination at `Box(catalytic_exec)`).
    - **Derived type-theory effect rows (untrusted until peeled or proved sound):** encode `LinearOp` (strict/affine/graded/Bennett usage), `RefinementOp` (liquid subtyping / LIA), `CubicalOp` (`Path`/`Coe`/`Ua` transport), `SepOp` (`MaskPCM` framing), and `StlcOp` ($O(n)$ checking) as `Effect.idx` rows whose `default_impl` peels into `CoreProofOp` certificates (or carries a one-time soundness theorem justifying a fast direct handler).
-   - Compile the checker's hot path to a verified native morphism (Tier 2) and benchmark it head-to-head against [core/kernel.disp](core/kernel.disp) + [core/sym_machine.disp](core/sym_machine.disp). Only migrate the root Disp kernel off Tree Calculus if the wire-tree checker wins decisively on speed, memory, and proof simplicity **and** passes equivalent external soundness verification in Lean 4 / Rocq 9.
+   - Compile the checker's hot path to a verified native morphism (Tier 2) and benchmark it head-to-head against [core/kernel.disp](core/kernel.disp) + [core/sym_machine.disp](core/sym_machine.disp). Only migrate the root Disp kernel off Tree Calculus if the wire-tree checker wins decisively on speed, memory, and proof simplicity **and** passes equivalent external soundness verification in Lean 4 / Rocq 9 (proving metatheory, `dagger`, and `sym_eval` soundness on the free inductive `Comb` view + one standalone `schedule : Graph -> Comb` bridge theorem + one standalone black-box `catalytic_exec` adequacy theorem).
 2. **Unified `SpecOp` (Refuter / Symbolic Checker / CEGIS Synthesizer):**
    - Define `SpecOp` (`Assume(pred)`, `Assert(pred)`, `SymFresh`, `Hole(in_pred, out_pred)`) so one partial `EffGraph(SpecOp + ...)` runs directly under **three handlers**:
      1. **Proposer + CEGIS handler (`Multi`):** fills typed `Hole`s via bottom-up enumeration over the `Op`/`Box` library, type-directed sketching, e-graph rewriting, and optional metered/logged external LLM proposals.
@@ -234,6 +249,7 @@ Every phase reports the same core metrics and obeys the same non-negotiable rule
 | **Higher-order closures or reflective handlers pay interpreter / CPS overhead** | Phase 3–5 | Defunctionalize static calls to `Box`, use **evidence passing** (zero CPS) for all `Tail1` effects, restrict `peel_cps` to local `Affine01`/`Multi` regions, and run **Tier 0→2 continuous partial-evaluating JIT** on hot `Box(catalytic_exec)` slots. |
 | **`Multi` handlers capture non-copyable linear resources** | Phase 2–5 | Enforce a static linearity check in `peel_cps` restricting captured continuation state to copyable trees or CoW-backed arrays; keep non-copyable hardware handles strictly `Tail1`. |
 | **VDC proof checking stalls the continuous JIT or optimizer** | Phase 3–4 | Pre-prove and cache per-op / per-rewrite VDC 2-cells once, validate concrete outputs via rule-trace replay + fast translation validation, keep fuzzing ahead of proving, and compile hot checker paths to verified native morphisms. |
+| **Lean 4 / Rocq 9 metatheory bogs down in flat `WireEdge` graph invariants** | Phase 5 | Prove metatheory, `dagger`, and `sym_eval` soundness on the free inductive `Comb` (`Seq`/`Par`/`Perm`) view, bridged to flat `WireEdge` `Graph` by one `schedule` soundness lemma and one standalone black-box `catalytic_exec` adequacy theorem. |
 | **Combinatorial synthesis stalls on non-trivial algorithms** | Phase 5 | Combine typed hole decomposition, bottom-up `Box` library compression, CEGIS counterexamples, and metered LLM seeding (verified identically, always compared against zero-LLM). |
 | **Self-modification overfits to past tasks or bloats archive state** | Phase 6 | Enforce retained-state cap `S`, evaluate on single-use held-out streams with exact-answer recall tests, bill discovery/config work into $L$, and keep the judge immutable. |
 
