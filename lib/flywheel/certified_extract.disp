@@ -36,12 +36,9 @@ raw certify_raw_extraction := {handle, extraction} => {
 }
 
 raw certify_extraction := {handle, extraction} => {
-	let checked := certify_raw_extraction(handle, extraction)
-	if (checked.fst != "Ok") { checked }
-	else {
-		let (_, opt, provenance) := extraction
-		let (_, _, _, _, _, remap) := provenance
-		if (Fo.verify_opt_mod(checked.snd, opt, remap) != true) { ("Err", "unverified rewrite") }
-		else { ("Ok", opt) }
-	}
+	let checked := certify_raw_extraction(handle, extraction)?
+	let (_, opt, provenance) := extraction
+	let (_, _, _, _, _, remap) := provenance
+	if (Fo.verify_opt_mod(checked, opt, remap) != true) { ("Err", "unverified rewrite") }
+	else { ("Ok", opt) }
 }

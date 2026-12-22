@@ -40,14 +40,19 @@ raw let s_lam_pair := raw_str_concat(["ok : Pair(Nat -> Pair(Nat, Nat), Nat) := 
 test lint_source_future(s_lam_pair, "lib/ok_lam.disp", "checked", "error") = []
 
 raw let q := [34]
+raw let s_try := raw_str_concat([
+	"d : Any -> Any := {r} => if (r.fst != ", q, "Ok", q, ") { r } else { r.snd }", nl,
+	"ok_map : Any -> Any := {r} => if (r.fst != ", q, "Ok", q, ") { (", q, "Err", q, ", r.snd) } else { r.snd }", nl,
+	"mutual { let m := {r} => if (r.fst == ", q, "Ok", q, ") { r.snd } else { r } }", nl
+])
+test lint_count_sevs(lint_filter_rules(lint_source(s_try, "lib/try.disp", "raw"), ["prefer-try"])).fst = 2
+
 raw let s_fut := raw_str_concat([
 	"a : Pair(Nat, Pair(Nat, Nat)) := (1, 2, 3)", nl,
-	"b : Type_0 := Sigma(Bool, {x} => if (x) { Nat } else { Bool })", nl,
-	"d : Any -> Any := {r} => if (r.fst != ", q, "Ok", q, ") { r } else { r.snd }", nl
+	"b : Type_0 := Sigma(Bool, {x} => if (x) { Nat } else { Bool })", nl
 ])
 test lint_source(s_fut, "lib/fut.disp", "checked") = []
-test lint_count_sevs(lint_source_future(s_fut, "lib/fut.disp", "checked", "warning")).snd = 3
-test lint_count_sevs(lint_source_future(s_fut, "lib/fut.disp", "checked", "error")).fst = 3
-test lint_count_sevs(lint_filter_rules(lint_source_future(s_fut, "lib/fut.disp", "checked", "error"), ["prefer-try"])).fst = 1
+test lint_count_sevs(lint_source_future(s_fut, "lib/fut.disp", "checked", "warning")).snd = 2
+test lint_count_sevs(lint_source_future(s_fut, "lib/fut.disp", "checked", "error")).fst = 2
 raw let s_fut_supp := raw_str_concat(["// lint-allow-file(future-all)", nl, s_fut])
 test lint_source_future(s_fut_supp, "lib/fut.disp", "checked", "error") = []

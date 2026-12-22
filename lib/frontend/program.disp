@@ -71,26 +71,23 @@ raw let rec parse := {build, args, opts} =>
 
 raw impl Program {
 	parse := {build, args} => {
-		let res := parse(build, args, [])
-		if (res.fst != "Ok") { res } else {
-			let (opts, rest_args) := res.snd
-			let has := Program.flag(opts)
-			if (has("input") == has("-e")) { ("Err", "expected one source file or -e SOURCE") }
-			else if (has("--print") && (has("--record-io") || has("--replay-io") || has("--entry") || not(rest_args.is_nil))) {
-				("Err", "printing bindings cannot run an entry point")
-			}
-			else if (has("--record-io") && has("--replay-io")) { ("Err", "choose record or replay") }
-			else if (has("--raw") && (has("--verify") || has("--strict-kernel") || has("--certify"))) { ("Err", "raw source cannot request certification") }
-			else if (has("--emit-dag") && has("--target")) { ("Err", "duplicate output format") }
-			else if (has("--target") && not(raw_mem(["bin", "dag", "x86-elf", "wasm"], Program.option(opts, "--target", "")))) { ("Err", "unsupported build target") }
-			else if (has("--mode") && not(raw_mem(["str", "nat", "io", "staged"], Program.option(opts, "--mode", "")))) { ("Err", "unsupported entry mode") }
-			else if (Program.option(opts, "--mode", "") == "staged" &&
-				(has("--raw") || has("--certify") || has("--no-x86-opt") || has("--emit-dag") ||
-					has("--arg") || has("--nat-arg") || Program.option(opts, "--target", "x86-elf") != "x86-elf")) {
-				("Err", "staged builds require checked source and x86-elf, without arguments or optimizer flags")
-			}
-			else { res }
+		let (opts, rest_args) := parse(build, args, [])?
+		let has := Program.flag(opts)
+		if (has("input") == has("-e")) { ("Err", "expected one source file or -e SOURCE") }
+		else if (has("--print") && (has("--record-io") || has("--replay-io") || has("--entry") || not(rest_args.is_nil))) {
+			("Err", "printing bindings cannot run an entry point")
 		}
+		else if (has("--record-io") && has("--replay-io")) { ("Err", "choose record or replay") }
+		else if (has("--raw") && (has("--verify") || has("--strict-kernel") || has("--certify"))) { ("Err", "raw source cannot request certification") }
+		else if (has("--emit-dag") && has("--target")) { ("Err", "duplicate output format") }
+		else if (has("--target") && not(raw_mem(["bin", "dag", "x86-elf", "wasm"], Program.option(opts, "--target", "")))) { ("Err", "unsupported build target") }
+		else if (has("--mode") && not(raw_mem(["str", "nat", "io", "staged"], Program.option(opts, "--mode", "")))) { ("Err", "unsupported entry mode") }
+		else if (Program.option(opts, "--mode", "") == "staged" &&
+			(has("--raw") || has("--certify") || has("--no-x86-opt") || has("--emit-dag") ||
+				has("--arg") || has("--nat-arg") || Program.option(opts, "--target", "x86-elf") != "x86-elf")) {
+			("Err", "staged builds require checked source and x86-elf, without arguments or optimizer flags")
+		}
+		else { ("Ok", opts, rest_args) }
 	}
 
 	compile := {options, root, pins} => {

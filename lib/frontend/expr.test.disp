@@ -182,9 +182,10 @@ test r_raw_try.fst = "Ok"
 test ok_val(r_raw_try)(("Ok", 41)) = 42
 test ok_val(r_raw_try)(("Err", "boom")) = ("Err", "boom")
 
-// Raw-mode `let (a, b) := expr?` via `desugar` + `elab_expr_to_tree`
+// Raw-mode `let (a, b) := expr?` via `desugar` + `elab_expr_to_tree` (including `:: ... -> Tree` callees)
+raw let raw_try_tree_callee :: {x : Tree} -> Tree :=> x
 raw let raw_try_pair_fn := {x} => {
-	let (a, b) := x?
+	let (a, b) := raw_try_tree_callee(x)?
 	(b, a)
 }
 test raw_try_pair_fn(("Ok", (1, 2))) = (2, 1)

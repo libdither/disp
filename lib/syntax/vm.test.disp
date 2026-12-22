@@ -200,9 +200,8 @@ raw test vm_pretty(gt_bi_disp, "module", ast_mod_dns) = ("Ok", mod_disp)
 
 // ---- 7. All 14 carved presets from `presets.disp` + `hybrid_syn` running natively in `vm_parse_ast` / `vm_pretty`!
 raw let vm_transpile := {src_gt, dst_gt, code} => {
-	let parsed := vm_parse_ast(src_gt, "expr", vm_lex(src_gt, code))
-	if (parsed.fst == "Ok") { vm_pretty(dst_gt, "expr", ast_of(parsed)) }
-	else { parsed }
+	let (ast, _rem) := vm_parse_ast(src_gt, "expr", vm_lex(src_gt, code))?
+	vm_pretty(dst_gt, "expr", ast)
 }
 
 raw let gt_p_disp    := vm_compile_grammar(disp_syn,    [], "//", "/*", "*/")

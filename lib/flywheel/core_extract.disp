@@ -601,17 +601,9 @@ raw mutual {
 		let (_, _, next_slot, _, _) := lctx
 		if (xs.is_nil) { ("Ok", [], next_slot, st) }
 		else {
-			let rh := ce_lower_expr(cfg, lctx, st, xs.head)
-			if (rh.fst != "Ok") { rh }
-			else {
-				let (he, s1, st1) := rh.snd
-				let rt := ce_lower_list(cfg, lctx, st1, xs.tail)
-				if (rt.fst != "Ok") { rt }
-				else {
-					let (te, s2, st2) := rt.snd
-					("Ok", cons(he, te), raw_nat_max(s1, s2), st2)
-				}
-			}
+			let (he, s1, st1) := ce_lower_expr(cfg, lctx, st, xs.head)?
+			let (te, s2, st2) := ce_lower_list(cfg, lctx, st1, xs.tail)?
+			("Ok", cons(he, te), raw_nat_max(s1, s2), st2)
 		}
 	}
 
@@ -827,17 +819,9 @@ raw mutual {
 	}
 
 	let ce_lower_apply_fallback := {cfg, lctx, st, hd_c, args} => {
-		let rh := ce_lower_expr(cfg, lctx, st, hd_c)
-		if (rh.fst != "Ok") { rh }
-		else {
-			let (hd_fo, s1, st1) := rh.snd
-			let ra := ce_lower_list(cfg, lctx, st1, args)
-			if (ra.fst != "Ok") { ra }
-			else {
-				let (args_fo, s2, st2) := ra.snd
-				("Ok", ce_wrap_applies(hd_fo, args_fo), raw_nat_max(s1, s2), st2)
-			}
-		}
+		let (hd_fo, s1, st1) := ce_lower_expr(cfg, lctx, st, hd_c)?
+		let (args_fo, s2, st2) := ce_lower_list(cfg, lctx, st1, args)?
+		("Ok", ce_wrap_applies(hd_fo, args_fo), raw_nat_max(s1, s2), st2)
 	}
 
 	let ce_lower_expr := {cfg, lctx, st, e} => {
@@ -869,21 +853,13 @@ raw mutual {
 					let lctx1 := (env, recs, next_slot, succ(depth), succ(inline_depth))
 					ce_lower_expr(cfg, lctx1, st, subbed)
 				} else {
-					let rr := ce_lower_expr(cfg, lctx, st, args.head)
-					if (rr.fst != "Ok") { rr }
-					else {
-						let (rhs_fo, s1, st1) := rr.snd
-						let slot := next_slot
-						let env1 := cons((vx, slot), env)
-						let lctx_b := (env1, recs, succ(slot), succ(depth), inline_depth)
-						let rb := ce_lower_expr(cfg, lctx_b, st1, ce_apply_all(args.tail, vbody))
-						if (rb.fst != "Ok") { rb }
-						else {
-							let (body_fo, s2, st2) := rb.snd
-							let ms := raw_nat_max(succ(slot), raw_nat_max(s1, s2))
-							("Ok", ("Let", slot, rhs_fo, body_fo), ms, st2)
-						}
-					}
+					let (rhs_fo, s1, st1) := ce_lower_expr(cfg, lctx, st, args.head)?
+					let slot := next_slot
+					let env1 := cons((vx, slot), env)
+					let lctx_b := (env1, recs, succ(slot), succ(depth), inline_depth)
+					let (body_fo, s2, st2) := ce_lower_expr(cfg, lctx_b, st1, ce_apply_all(args.tail, vbody))?
+					let ms := raw_nat_max(succ(slot), raw_nat_max(s1, s2))
+					("Ok", ("Let", slot, rhs_fo, body_fo), ms, st2)
 				}
 			}
 			// 2. Inline `as(T, x)` cut
@@ -913,27 +889,15 @@ raw mutual {
 						let base_recs := ce_remap_recs(recs, env, child_env)
 						let child_recs := cons((sn, ce_mk_rec(fn_idx, ip_len, ce_range_nats(0, cap_cnt))), base_recs)
 						let child_lctx := (child_env, child_recs, total_ar, succ(depth), inline_depth)
-						let rb := ce_lower_expr(cfg, child_lctx, st_res, inner_body)
-						if (rb.fst != "Ok") { rb }
-						else {
-							let (in_fo, in_ms, st1) := rb.snd
-							let num_loc := raw_nat_sub(raw_nat_max(total_ar, in_ms), total_ar)
-							let fo_fn := ("FoFn", (total_ar, num_loc), in_fo)
-							let st2 := st_finish_fn(st1, fn_idx, fo_fn)
-							let rca := ce_lower_list(cfg, lctx, st2, ce_take(ip_len, call_args))
-							if (rca.fst != "Ok") { rca }
-							else {
-								let (ca_fo, s1, st3) := rca.snd
-								let rex := ce_lower_list(cfg, lctx, st3, ce_drop(ip_len, call_args))
-								if (rex.fst != "Ok") { rex }
-								else {
-									let (ex_fo, s2, st4) := rex.snd
-									let all_ca := raw_append(ce_names_to_fo_vars(caps, env), ca_fo)
-									let res_fo := ce_wrap_applies(("Call", fn_idx, all_ca), ex_fo)
-									("Ok", res_fo, raw_nat_max(s1, s2), st4)
-								}
-							}
-						}
+						let (in_fo, in_ms, st1) := ce_lower_expr(cfg, child_lctx, st_res, inner_body)?
+						let num_loc := raw_nat_sub(raw_nat_max(total_ar, in_ms), total_ar)
+						let fo_fn := ("FoFn", (total_ar, num_loc), in_fo)
+						let st2 := st_finish_fn(st1, fn_idx, fo_fn)
+						let (ca_fo, s1, st3) := ce_lower_list(cfg, lctx, st2, ce_take(ip_len, call_args))?
+						let (ex_fo, s2, st4) := ce_lower_list(cfg, lctx, st3, ce_drop(ip_len, call_args))?
+						let all_ca := raw_append(ce_names_to_fo_vars(caps, env), ca_fo)
+						let res_fo := ce_wrap_applies(("Call", fn_idx, all_ca), ex_fo)
+						("Ok", res_fo, raw_nat_max(s1, s2), st4)
 					}
 				}
 			}
@@ -953,82 +917,38 @@ raw mutual {
 						let call_in :=
 							if (drop_opt.fst == "Some") { let (d_idx, _ev) := drop_opt.snd; ce_remove_at(d_idx, ce_take(arity, args)) }
 							else { ce_take(arity, args) }
-						let rca := ce_lower_list(cfg, lctx, st, call_in)
-						if (rca.fst != "Ok") { rca }
-						else {
-							let (ca_fo, s1, st1) := rca.snd
-							let rex := ce_lower_list(cfg, lctx, st1, ce_drop(arity, args))
-							if (rex.fst != "Ok") { rex }
-							else {
-								let (ex_fo, s2, st2) := rex.snd
-								let all_ca := raw_append(ce_slots_to_vars(cap_slots), ca_fo)
-								let res_fo := ce_wrap_applies(("Call", fn_idx, all_ca), ex_fo)
-								("Ok", res_fo, raw_nat_max(s1, s2), st2)
-							}
-						}
+						let (ca_fo, s1, st1) := ce_lower_list(cfg, lctx, st, call_in)?
+						let (ex_fo, s2, st2) := ce_lower_list(cfg, lctx, st1, ce_drop(arity, args))?
+						let all_ca := raw_append(ce_slots_to_vars(cap_slots), ca_fo)
+						let res_fo := ce_wrap_applies(("Call", fn_idx, all_ca), ex_fo)
+						("Ok", res_fo, raw_nat_max(s1, s2), st2)
 					}
 				}
 			}
 			// 5. Conditionals: `cond`, `select`, `select_lazy`
 			else if (hd.fst == "CLit" && hd.snd == pre_cond(pre) && nat_le(3, alen)) {
 				let trailing := ce_drop(3, args)
-				let rc := ce_lower_expr(cfg, lctx, st, args.head)
-				if (rc.fst != "Ok") { rc }
-				else {
-					let (c_fo, s1, st1) := rc.snd
-					let lctx_br := (env, recs, next_slot, succ(depth), inline_depth)
-					let rt := ce_lower_expr(cfg, lctx_br, st1, ce_beta(trailing, args.tail.head, depth))
-					if (rt.fst != "Ok") { rt }
-					else {
-						let (th_fo, s2, st2) := rt.snd
-						let re := ce_lower_expr(cfg, lctx_br, st2, ce_beta(trailing, args.tail.tail.head, depth))
-						if (re.fst != "Ok") { re }
-						else {
-							let (el_fo, s3, st3) := re.snd
-							("Ok", ("If", c_fo, th_fo, el_fo), raw_nat_max(s1, raw_nat_max(s2, s3)), st3)
-						}
-					}
-				}
+				let (c_fo, s1, st1) := ce_lower_expr(cfg, lctx, st, args.head)?
+				let lctx_br := (env, recs, next_slot, succ(depth), inline_depth)
+				let (th_fo, s2, st2) := ce_lower_expr(cfg, lctx_br, st1, ce_beta(trailing, args.tail.head, depth))?
+				let (el_fo, s3, st3) := ce_lower_expr(cfg, lctx_br, st2, ce_beta(trailing, args.tail.tail.head, depth))?
+				("Ok", ("If", c_fo, th_fo, el_fo), raw_nat_max(s1, raw_nat_max(s2, s3)), st3)
 			}
 			else if (hd.fst == "CLit" && hd.snd == pre_select(pre) && nat_le(3, alen)) {
 				let trailing := ce_drop(3, args)
-				let rc := ce_lower_expr(cfg, lctx, st, args.tail.tail.head)
-				if (rc.fst != "Ok") { rc }
-				else {
-					let (c_fo, s1, st1) := rc.snd
-					let lctx_br := (env, recs, next_slot, succ(depth), inline_depth)
-					let rt := ce_lower_expr(cfg, lctx_br, st1, ce_beta(trailing, args.head, depth))
-					if (rt.fst != "Ok") { rt }
-					else {
-						let (th_fo, s2, st2) := rt.snd
-						let re := ce_lower_expr(cfg, lctx_br, st2, ce_beta(trailing, args.tail.head, depth))
-						if (re.fst != "Ok") { re }
-						else {
-							let (el_fo, s3, st3) := re.snd
-							("Ok", ("If", c_fo, th_fo, el_fo), raw_nat_max(s1, raw_nat_max(s2, s3)), st3)
-						}
-					}
-				}
+				let (c_fo, s1, st1) := ce_lower_expr(cfg, lctx, st, args.tail.tail.head)?
+				let lctx_br := (env, recs, next_slot, succ(depth), inline_depth)
+				let (th_fo, s2, st2) := ce_lower_expr(cfg, lctx_br, st1, ce_beta(trailing, args.head, depth))?
+				let (el_fo, s3, st3) := ce_lower_expr(cfg, lctx_br, st2, ce_beta(trailing, args.tail.head, depth))?
+				("Ok", ("If", c_fo, th_fo, el_fo), raw_nat_max(s1, raw_nat_max(s2, s3)), st3)
 			}
 			else if (hd.fst == "CLit" && hd.snd == pre_select_lazy(pre) && alen == 3) {
-				let rc := ce_lower_expr(cfg, lctx, st, args.tail.tail.head)
-				if (rc.fst != "Ok") { rc }
-				else {
-					let (c_fo, s1, st1) := rc.snd
-					let unit_l := [("CLit", t)]
-					let lctx_br := (env, recs, next_slot, succ(depth), inline_depth)
-					let rt := ce_lower_expr(cfg, lctx_br, st1, ce_beta(unit_l, args.head, depth))
-					if (rt.fst != "Ok") { rt }
-					else {
-						let (th_fo, s2, st2) := rt.snd
-						let re := ce_lower_expr(cfg, lctx_br, st2, ce_beta(unit_l, args.tail.head, depth))
-						if (re.fst != "Ok") { re }
-						else {
-							let (el_fo, s3, st3) := re.snd
-							("Ok", ("If", c_fo, th_fo, el_fo), raw_nat_max(s1, raw_nat_max(s2, s3)), st3)
-						}
-					}
-				}
+				let (c_fo, s1, st1) := ce_lower_expr(cfg, lctx, st, args.tail.tail.head)?
+				let unit_l := [("CLit", t)]
+				let lctx_br := (env, recs, next_slot, succ(depth), inline_depth)
+				let (th_fo, s2, st2) := ce_lower_expr(cfg, lctx_br, st1, ce_beta(unit_l, args.head, depth))?
+				let (el_fo, s3, st3) := ce_lower_expr(cfg, lctx_br, st2, ce_beta(unit_l, args.tail.head, depth))?
+				("Ok", ("If", c_fo, th_fo, el_fo), raw_nat_max(s1, raw_nat_max(s2, s3)), st3)
 			}
 			// 6. `triage(on_l, on_s, on_f, scrut, ...trailing)`
 			else if (hd.fst == "CLit" && hd.snd == pre_triage(pre) && nat_le(4, alen)) {
@@ -1040,132 +960,76 @@ raw mutual {
 				let r3 := r2.tail
 				let a3 := r3.head
 				let trailing := r3.tail
-				let rsc := ce_lower_expr(cfg, lctx, st, a3)
-				if (rsc.fst != "Ok") { rsc }
-				else {
-					let (sc_fo, s0, st0) := rsc.snd
-					let slot := next_slot
-					let bslot := succ(succ(slot))
-					let nd := succ(depth)
-					let lctx_l := (env, recs, bslot, nd, inline_depth)
-					let rl := ce_lower_expr(cfg, lctx_l, st0, ce_beta(trailing, a0, depth))
-					if (rl.fst != "Ok") { rl }
-					else {
-						let (ol_fo, s1, st1) := rl.snd
-						let st_n := ("__cst", depth)
-						let env_s := cons((st_n, slot), env)
-						let lctx_s := (env_s, recs, bslot, nd, inline_depth)
-						let rs := ce_lower_expr(cfg, lctx_s, st1, ce_beta(cons(("CVar", st_n), trailing), a1, depth))
-						if (rs.fst != "Ok") { rs }
-						else {
-							let (os_fo, s2, st2) := rs.snd
-							let fl_n := ("__cfl", depth)
-							let fr_n := ("__cfr", depth)
-							let env_f := cons((fl_n, slot), cons((fr_n, succ(slot)), env))
-							let lctx_f := (env_f, recs, bslot, nd, inline_depth)
-							let rf := ce_lower_expr(cfg, lctx_f, st2, ce_beta(cons(("CVar", fl_n), cons(("CVar", fr_n), trailing)), a2, depth))
-							if (rf.fst != "Ok") { rf }
-							else {
-								let (of_fo, s3, st3) := rf.snd
-								let ms := raw_nat_max(bslot, raw_nat_max(s0, raw_nat_max(s1, raw_nat_max(s2, s3))))
-								("Ok", ("Triage", sc_fo, slot, ol_fo, os_fo, of_fo), ms, st3)
-							}
-						}
-					}
-				}
+				let (sc_fo, s0, st0) := ce_lower_expr(cfg, lctx, st, a3)?
+				let slot := next_slot
+				let bslot := succ(succ(slot))
+				let nd := succ(depth)
+				let lctx_l := (env, recs, bslot, nd, inline_depth)
+				let (ol_fo, s1, st1) := ce_lower_expr(cfg, lctx_l, st0, ce_beta(trailing, a0, depth))?
+				let st_n := ("__cst", depth)
+				let env_s := cons((st_n, slot), env)
+				let lctx_s := (env_s, recs, bslot, nd, inline_depth)
+				let (os_fo, s2, st2) := ce_lower_expr(cfg, lctx_s, st1, ce_beta(cons(("CVar", st_n), trailing), a1, depth))?
+				let fl_n := ("__cfl", depth)
+				let fr_n := ("__cfr", depth)
+				let env_f := cons((fl_n, slot), cons((fr_n, succ(slot)), env))
+				let lctx_f := (env_f, recs, bslot, nd, inline_depth)
+				let (of_fo, s3, st3) := ce_lower_expr(cfg, lctx_f, st2, ce_beta(cons(("CVar", fl_n), cons(("CVar", fr_n), trailing)), a2, depth))?
+				let ms := raw_nat_max(bslot, raw_nat_max(s0, raw_nat_max(s1, raw_nat_max(s2, s3))))
+				("Ok", ("Triage", sc_fo, slot, ol_fo, os_fo, of_fo), ms, st3)
 			}
 			// 7. Tree constructors & basic prelude primitives
 			else if (hd.fst == "CLit" && hd.snd == t && alen == 1) {
-				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
-				if (r0.fst != "Ok") { r0 }
-				else { let (e0, rest0) := r0.snd; ("Ok", ("Stem", e0), rest0) }
+				let (e0, rest0) := ce_lower_expr(cfg, lctx, st, args.head)?
+				("Ok", ("Stem", e0), rest0)
 			}
 			else if (hd.fst == "CLit" && (hd.snd == t || hd.snd == pre_pair(pre) || hd.snd == pre_cons(pre)) && alen == 2) {
-				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
-				if (r0.fst != "Ok") { r0 }
-				else {
-					let (l_fo, s1, st1) := r0.snd
-					let r1 := ce_lower_expr(cfg, lctx, st1, args.tail.head)
-					if (r1.fst != "Ok") { r1 }
-					else {
-						let (r_fo, s2, st2) := r1.snd
-						("Ok", ("Fork", l_fo, r_fo), raw_nat_max(s1, s2), st2)
-					}
-				}
+				let (l_fo, s1, st1) := ce_lower_expr(cfg, lctx, st, args.head)?
+				let (r_fo, s2, st2) := ce_lower_expr(cfg, lctx, st1, args.tail.head)?
+				("Ok", ("Fork", l_fo, r_fo), raw_nat_max(s1, s2), st2)
 			}
 			else if (hd.fst == "CLit" && hd.snd == pre_succ(pre) && alen == 1) {
-				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
-				if (r0.fst != "Ok") { r0 }
-				else { let (e0, rest0) := r0.snd; ("Ok", ("Fork", ("Leaf", t), e0), rest0) }
+				let (e0, rest0) := ce_lower_expr(cfg, lctx, st, args.head)?
+				("Ok", ("Fork", ("Leaf", t), e0), rest0)
 			}
 			else if (hd.fst == "CLit" && (hd.snd == pre_fst(pre) || hd.snd == pre_head(pre) || hd.snd == pre_stem_child(pre)) && alen == 1) {
-				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
-				if (r0.fst != "Ok") { r0 }
-				else { let (e0, rest0) := r0.snd; ("Ok", ("Fst", e0), rest0) }
+				let (e0, rest0) := ce_lower_expr(cfg, lctx, st, args.head)?
+				("Ok", ("Fst", e0), rest0)
 			}
 			else if (hd.fst == "CLit" && (hd.snd == pre_snd(pre) || hd.snd == pre_nat_pred(pre) || hd.snd == pre_tail(pre)) && alen == 1) {
-				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
-				if (r0.fst != "Ok") { r0 }
-				else { let (e0, rest0) := r0.snd; ("Ok", ("Snd", e0), rest0) }
+				let (e0, rest0) := ce_lower_expr(cfg, lctx, st, args.head)?
+				("Ok", ("Snd", e0), rest0)
 			}
 			else if (hd.fst == "CLit" && (hd.snd == pre_is_leaf(pre) || hd.snd == pre_is_zero(pre) || hd.snd == pre_is_nil(pre)) && alen == 1) {
-				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
-				if (r0.fst != "Ok") { r0 }
-				else { let (e0, rest0) := r0.snd; ("Ok", ("IsTag", 0, e0), rest0) }
+				let (e0, rest0) := ce_lower_expr(cfg, lctx, st, args.head)?
+				("Ok", ("IsTag", 0, e0), rest0)
 			}
 			else if (hd.fst == "CLit" && hd.snd == pre_is_stem(pre) && alen == 1) {
-				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
-				if (r0.fst != "Ok") { r0 }
-				else { let (e0, rest0) := r0.snd; ("Ok", ("IsTag", 1, e0), rest0) }
+				let (e0, rest0) := ce_lower_expr(cfg, lctx, st, args.head)?
+				("Ok", ("IsTag", 1, e0), rest0)
 			}
 			else if (hd.fst == "CLit" && hd.snd == pre_is_fork(pre) && alen == 1) {
-				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
-				if (r0.fst != "Ok") { r0 }
-				else { let (e0, rest0) := r0.snd; ("Ok", ("IsTag", 2, e0), rest0) }
+				let (e0, rest0) := ce_lower_expr(cfg, lctx, st, args.head)?
+				("Ok", ("IsTag", 2, e0), rest0)
 			}
 			else if (hd.fst == "CLit" && hd.snd == pre_tree_eq(pre) && alen == 2) {
-				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
-				if (r0.fst != "Ok") { r0 }
-				else {
-					let (a_fo, s1, st1) := r0.snd
-					let r1 := ce_lower_expr(cfg, lctx, st1, args.tail.head)
-					if (r1.fst != "Ok") { r1 }
-					else {
-						let (b_fo, s2, st2) := r1.snd
-						("Ok", ("Eq", a_fo, b_fo), raw_nat_max(s1, s2), st2)
-					}
-				}
+				let (a_fo, s1, st1) := ce_lower_expr(cfg, lctx, st, args.head)?
+				let (b_fo, s2, st2) := ce_lower_expr(cfg, lctx, st1, args.tail.head)?
+				("Ok", ("Eq", a_fo, b_fo), raw_nat_max(s1, s2), st2)
 			}
 			else if (hd.fst == "CLit" && hd.snd == pre_not(pre) && alen == 1) {
-				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
-				if (r0.fst != "Ok") { r0 }
-				else { let (e0, rest0) := r0.snd; ("Ok", ("Not", e0), rest0) }
+				let (e0, rest0) := ce_lower_expr(cfg, lctx, st, args.head)?
+				("Ok", ("Not", e0), rest0)
 			}
 			else if (hd.fst == "CLit" && hd.snd == pre_and(pre) && alen == 2) {
-				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
-				if (r0.fst != "Ok") { r0 }
-				else {
-					let (a_fo, s1, st1) := r0.snd
-					let r1 := ce_lower_expr(cfg, lctx, st1, args.tail.head)
-					if (r1.fst != "Ok") { r1 }
-					else {
-						let (b_fo, s2, st2) := r1.snd
-						("Ok", ("If", a_fo, b_fo, "Stem", "Leaf", t), raw_nat_max(s1, s2), st2)
-					}
-				}
+				let (a_fo, s1, st1) := ce_lower_expr(cfg, lctx, st, args.head)?
+				let (b_fo, s2, st2) := ce_lower_expr(cfg, lctx, st1, args.tail.head)?
+				("Ok", ("If", a_fo, b_fo, "Stem", "Leaf", t), raw_nat_max(s1, s2), st2)
 			}
 			else if (hd.fst == "CLit" && hd.snd == pre_or(pre) && alen == 2) {
-				let r0 := ce_lower_expr(cfg, lctx, st, args.head)
-				if (r0.fst != "Ok") { r0 }
-				else {
-					let (a_fo, s1, st1) := r0.snd
-					let r1 := ce_lower_expr(cfg, lctx, st1, args.tail.head)
-					if (r1.fst != "Ok") { r1 }
-					else {
-						let (b_fo, s2, st2) := r1.snd
-						("Ok", ("If", a_fo, ("Leaf", t), b_fo), raw_nat_max(s1, s2), st2)
-					}
-				}
+				let (a_fo, s1, st1) := ce_lower_expr(cfg, lctx, st, args.head)?
+				let (b_fo, s2, st2) := ce_lower_expr(cfg, lctx, st1, args.tail.head)?
+				("Ok", ("If", a_fo, ("Leaf", t), b_fo), raw_nat_max(s1, s2), st2)
 			}
 			// 8. Known peer calls (8a..8d) or clean `Apply` fallback (8e)
 			else if (hd.fst == "CLit") {
@@ -1755,21 +1619,13 @@ raw let ce_try_tuple_fix := {cfg, entry_cir, used0} => {
 						let (i0, st1) := st_reserve_fn(st0, ("Top", entry_cir, "None", t))
 						let (i1, st2) := st_reserve_fn(st1, ("InnerFix", t))
 						let lctx0 := (ce_zip_slots(e_ps, 0), recs, e_ar, 0, 0)
-						let r_e := ce_lower_expr(cfg, lctx0, st2, e_body)
-						if (r_e.fst != "Ok") { r_e }
-						else {
-							let (fo0, ms0, st3) := r_e.snd
-							let fn0 := ("FoFn", (e_ar, raw_nat_sub(raw_nat_max(e_ar, ms0), e_ar)), fo0)
-							let st4 := st_finish_fn(st3, i0, fn0)
-							let lctx1 := (ce_zip_slots(o_ps, 0), recs, o_ar, 0, 0)
-							let r_o := ce_lower_expr(cfg, lctx1, st4, o_body)
-							if (r_o.fst != "Ok") { r_o }
-							else {
-								let (fo1, ms1, st5) := r_o.snd
-								let fn1 := ("FoFn", (o_ar, raw_nat_sub(raw_nat_max(o_ar, ms1), o_ar)), fo1)
-								ce_finish_mod(pre, st_finish_fn(st5, i1, fn1))
-							}
-						}
+						let (fo0, ms0, st3) := ce_lower_expr(cfg, lctx0, st2, e_body)?
+						let fn0 := ("FoFn", (e_ar, raw_nat_sub(raw_nat_max(e_ar, ms0), e_ar)), fo0)
+						let st4 := st_finish_fn(st3, i0, fn0)
+						let lctx1 := (ce_zip_slots(o_ps, 0), recs, o_ar, 0, 0)
+						let (fo1, ms1, st5) := ce_lower_expr(cfg, lctx1, st4, o_body)?
+						let fn1 := ("FoFn", (o_ar, raw_nat_sub(raw_nat_max(o_ar, ms1), o_ar)), fo1)
+						ce_finish_mod(pre, st_finish_fn(st5, i1, fn1))
 					}
 				}
 			}
@@ -1803,18 +1659,14 @@ raw core_extract_fo_mod :: {prelude : Tree, core_map : List(Tree), entry_val : T
 				[(sn_opt.snd, ce_mk_rec(entry_idx, raw_nat_sub(arity, cap_cnt), ce_range_nats(0, cap_cnt)))]
 			} else { [] }
 		let lctx0 := (env0, recs0, arity, 0, 0)
-		let rb := ce_lower_expr(cfg, lctx0, st2, body_c)
-		if (rb.fst != "Ok") { rb }
-		else {
-			let (fo_body, max_slot, st3) := rb.snd
-			let num_loc := raw_nat_sub(raw_nat_max(arity, max_slot), arity)
-			let fo_fn := ("FoFn", (arity, num_loc), fo_body)
-			let st4 :=
-				if (entry_val != t && not(pre_is_reserved(prelude, entry_val))) {
-					st_add_peer(st_clear_peer_lifting(st_finish_fn(st3, entry_idx, fo_fn), entry_val), entry_val, entry_idx, arity)
-				} else { st_finish_fn(st3, entry_idx, fo_fn) }
-			ce_finish_mod(prelude, st4)
-		}
+		let (fo_body, max_slot, st3) := ce_lower_expr(cfg, lctx0, st2, body_c)?
+		let num_loc := raw_nat_sub(raw_nat_max(arity, max_slot), arity)
+		let fo_fn := ("FoFn", (arity, num_loc), fo_body)
+		let st4 :=
+			if (entry_val != t && not(pre_is_reserved(prelude, entry_val))) {
+				st_add_peer(st_clear_peer_lifting(st_finish_fn(st3, entry_idx, fo_fn), entry_val), entry_val, entry_idx, arity)
+			} else { st_finish_fn(st3, entry_idx, fo_fn) }
+		ce_finish_mod(prelude, st4)
 	}
 }
 

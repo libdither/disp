@@ -29,14 +29,9 @@ raw let eval_def_with_cir := {fs, opt_ty_e, e} => {
 	let ty := if (is_stem(opt_ty_e)) { opt_ty_e.fst } else if (is_fork(opt_ty_e)) { opt_ty_e.snd } else { t }
 	let ltys := if (is_leaf(ty)) { [] } else { fld_param_types(ty, e) }
 	let typed := mk_elab_env_typed(fs_bindings(fs), fs_rec_meta(fs), fs_raw_mode(fs), fs_types(fs), fs_owners(fs), ltys)
-	let r := elab_expr(env_with_records(typed, fs_records(fs)), e)
-	if (r.fst != "Ok") { r }
-	else {
-		let (cir, deps) := r.snd
-		let lowered := cir_core_to_tree_checked(cir)
-		if (lowered.fst != "Ok") { lowered }
-		else { ("Ok", lowered.snd, cir, deps) }
-	}
+	let (cir, deps) := elab_expr(env_with_records(typed, fs_records(fs)), e)?
+	let lowered := cir_core_to_tree_checked(cir)?
+	("Ok", lowered, cir, deps)
 }
 
 raw let eval_expr_with_cir := {fs, e} => eval_def_with_cir(fs, t, e)
@@ -523,14 +518,10 @@ raw let rec eval_field_list := {fs, pairs, acc_rev, deps, index, nested} =>
 	if (pairs.is_nil) { ("Ok", record_meta(st_rev(acc_rev), index, st_rev(nested)), deps) }
 	else {
 		let (k, e) := pairs.head
-		let r := eval_expr_in(fs, e)
-		if (r.fst != "Ok") { r }
-		else {
-			let (value, reads) := r.snd
-			let binding := (k, value)
-			let (checked, children) := field_tables(fs, binding, source_of(fs, e, reads), acc_rev, index, nested)
-			eval_field_list(fs, pairs.tail, cons(binding, acc_rev), st_append(reads, deps), checked, children)
-		}
+		let (value, reads) := eval_expr_in(fs, e)?
+		let binding := (k, value)
+		let (checked, children) := field_tables(fs, binding, source_of(fs, e, reads), acc_rev, index, nested)
+		eval_field_list(fs, pairs.tail, cons(binding, acc_rev), st_append(reads, deps), checked, children)
 	}
 
 raw let rec split_owner_refs := {refs, owner, certs, locals} =>
@@ -646,39 +637,27 @@ raw let sealed_record := {meta} =>
 
 raw let eval_given := {fs, e} =>
 	if (e.fst == "Record") {
-		let r := eval_field_list(fs, e.snd, [], [], [], [])
-		if (r.fst != "Ok") { r }
-		else {
-			let (meta, reads) := r.snd
-			let v := raw_record_val(meta.fst)
-			("Ok", (v, cir_lit(v), reads, t(meta)))
-		}
+		let (meta, reads) := eval_field_list(fs, e.snd, [], [], [], [])?
+		let v := raw_record_val(meta.fst)
+		("Ok", (v, cir_lit(v), reads, t(meta)))
 	} else {
-		let r := eval_expr_with_cir(fs, e)
-		if (r.fst != "Ok") { r }
-		else {
-			let (v, cir, reads) := r.snd
-			let meta := alias_record(fs, v, source_of(fs, e, reads))
-			let fields := if (is_stem(meta) || e.fst != "Var") { meta }
-				else if let Stem(kvs) = st_lookup(fs_rec_meta(fs), e.snd) {
-					if (raw_record_val(kvs) == v) { t((kvs, [])) } else { t }
-				} else { t }
-			("Ok", (v, cir, reads, fields))
-		}
+		let (v, cir, reads) := eval_expr_with_cir(fs, e)?
+		let meta := alias_record(fs, v, source_of(fs, e, reads))
+		let fields := if (is_stem(meta) || e.fst != "Var") { meta }
+			else if let Stem(kvs) = st_lookup(fs_rec_meta(fs), e.snd) {
+				if (raw_record_val(kvs) == v) { t((kvs, [])) } else { t }
+			} else { t }
+		("Ok", (v, cir, reads, fields))
 	}
 
 raw let rec eval_fills := {fs, pairs, acc_rev} =>
 	if (pairs.is_nil) { ("Ok", st_rev(acc_rev), fs) }
 	else {
 		let (nm, e) := pairs.head
-		let result := eval_given(fs, e)
-		if (result.fst != "Ok") { result }
-		else {
-			let (value, _, reads, fields) := result.snd
-			let acc := cons((nm, value), acc_rev)
-			let with_fields := if let Stem(meta) = fields { cons((("__fields__", nm), sealed_record(meta)), acc) } else { acc }
-			eval_fills(with_checks(fs, nm, reads), pairs.tail, with_fields)
-		}
+		let (value, _, reads, fields) := eval_given(fs, e)?
+		let acc := cons((nm, value), acc_rev)
+		let with_fields := if let Stem(meta) = fields { cons((("__fields__", nm), sealed_record(meta)), acc) } else { acc }
+		eval_fills(with_checks(fs, nm, reads), pairs.tail, with_fields)
 	}
 
 raw let prepare_fills := {fs, opt} =>
@@ -1121,12 +1100,8 @@ raw let splice_checked_art := {fs, path, mod_art, cache_key, rest_items, exps, g
 
 raw let splice_open_art := {fs, path, mod_art, cache_key, rest_items} => {
 	let fields := art_exports(mod_art)
-	let checked := open_guarded(fs, fields, fs_guards(fs), art_deltas(mod_art), [], [], [])
-	if (checked.fst != "Ok") { checked }
-	else {
-		let (exps, (guards, (g_facts, g_edges))) := checked.snd
-		("Ok", splice_checked_art(fs, path, mod_art, cache_key, rest_items, exps, guards, g_facts, g_edges))
-	}
+	let (exps, (guards, (g_facts, g_edges))) := open_guarded(fs, fields, fs_guards(fs), art_deltas(mod_art), [], [], [])?
+	("Ok", splice_checked_art(fs, path, mod_art, cache_key, rest_items, exps, guards, g_facts, g_edges))
 }
 
 /// Filter top-level items to only `RawBlock`s when loaded via `use raw`.
@@ -1257,14 +1232,12 @@ raw let rec check_givens := {givens} =>
 
 /// Both native and module-supplied parsers must check their givens and fills.
 raw front_start_parsed := {cfg, parsed} => {
-	if (parsed.fst != "Ok") { parsed }
-	else {
-		let st := front_start_items(cfg, parsed.snd)
-		let givens := scan_givens(fs_items_rem(st))
-		let invalid := check_givens(givens)
-		let bad := if (is_stem(invalid)) { invalid } else { check_fills(givens, cfg_fills(cfg), []) }
-		if (is_stem(bad)) { ("Err", bad.fst) } else { ("Ok", st) }
-	}
+	let items := parsed?
+	let st := front_start_items(cfg, items)
+	let givens := scan_givens(fs_items_rem(st))
+	let invalid := check_givens(givens)
+	let bad := if (is_stem(invalid)) { invalid } else { check_fills(givens, cfg_fills(cfg), []) }
+	if (is_stem(bad)) { ("Err", bad.fst) } else { ("Ok", st) }
 }
 
 raw front_start_source :: {cfg : Tree, src : Tree} -> Tree :=>

@@ -293,9 +293,8 @@ raw let rec ms_selected_views := {tools, states, acc} =>
 		else if (is_stem(raw_assoc_lookup(acc, nm))) { ("Err", raw_append("duplicate compiler target: ", nm)) }
 		else if (inc.fst != "Some") { ("Err", raw_append("missing compiler winner: ", nm)) }
 		else {
-			let view := meta_checked_view(tools, tgt, inc.snd)
-			if (view.fst != "Ok") { view }
-			else { ms_selected_views(tools, states.tail, cons((nm, view.snd), acc)) }
+			let view := meta_checked_view(tools, tgt, inc.snd)?
+			ms_selected_views(tools, states.tail, cons((nm, view), acc))
 		}
 	}
 

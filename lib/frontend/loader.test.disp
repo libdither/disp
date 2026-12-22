@@ -394,9 +394,8 @@ let finish := {run} =>
 	if (run.fst != "NeedVerify") { run }
 	else {
 		let (entries, fs) := run.snd
-		let checked := cli_verify_batch(entries, fs)
-		if (checked.fst != "Ok") { checked }
-		else { front_run_local(front_verify_ok(cli_seal_batch(fs, checked.snd))) }
+		let certs := cli_verify_batch(entries, fs)?
+		front_run_local(front_verify_ok(cli_seal_batch(fs, certs)))
 	}
 let supply_dep := {run, art} => front_run_local(front_supply_module(step_b(run), "dep", art).snd)
 let import_art := {row, art, body} =>

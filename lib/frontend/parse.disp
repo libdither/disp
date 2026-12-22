@@ -177,12 +177,8 @@ raw let rec read_list_pat_elems := {toks, acc_rev} =>
 raw let rec read_spaced_names := {toks, acc_rev} =>
 	if (peek_k(toks) == "id") { read_spaced_names(toks.tail, cons(peek_t(toks), acc_rev)) }
 	else if (is_sym(toks, "(")) {
-		let r := read_pair_names(toks.tail, [])
-		if (r.fst != "Ok") { r }
-		else {
-			let (names, rest) := r.snd
-			read_spaced_names(rest, cons(("Tup", names), acc_rev))
-		}
+		let (names, rest) := read_pair_names(toks.tail, [])?
+		read_spaced_names(rest, cons(("Tup", names), acc_rev))
 	} else { p_ok(if (acc_rev.is_nil) { t } else { t(raw_rev(acc_rev)) }, toks) }
 
 raw let parse_pat := {toks} => ({
@@ -302,13 +298,9 @@ raw let rec p_postfix_loop :: {p_args : Tree, p_brace : Tree, p_sum : Tree} -> {
 	} else if (is_sym(toks, "(") && !has_nl_before(toks.head) && !is_tup_bind_start(toks)) {
 		if (is_sym(toks.tail, ")")) { p_postfix_loop((("App", (e, ("Leaf", t))), toks.tail.tail)) }
 		else {
-			let ra := p_args(toks.tail)
-			if (ra.fst != "Ok") { ra }
-			else {
-				let (args, rem) := ra.snd
-				if (is_sym(rem, ")")) { p_postfix_loop((wrap_apps_p(e, args), rem.tail)) }
-				else { p_err("expected ')' after call arguments") }
-			}
+			let (args, rem) := p_args(toks.tail)?
+			if (is_sym(rem, ")")) { p_postfix_loop((wrap_apps_p(e, args), rem.tail)) }
+			else { p_err("expected ')' after call arguments") }
 		}
 	} else if (is_sym(toks, ".") && peek_k(toks.tail) == "id") {
 		let parts := split_dot_go(peek_t(toks.tail), [], [])
@@ -317,12 +309,8 @@ raw let rec p_postfix_loop :: {p_args : Tree, p_brace : Tree, p_sum : Tree} -> {
 		let bk := classify_brace(toks.tail)
 		bk == "rec" || bk == "rectype"
 	}) {
-		let rb := p_brace(toks.tail)
-		if (rb.fst != "Ok") { rb }
-		else {
-			let (arg, rem) := rb.snd
-			p_postfix_loop((("App", (e, arg)), rem))
-		}
+		let (arg, rem) := p_brace(toks.tail)?
+		p_postfix_loop((("App", (e, arg)), rem))
 	} else if (is_sym(toks, "<") && !has_nl_before(toks.head) && is_postfix_sum_start(toks.tail)) {
 		let rs := p_sum(toks.tail)
 		if (rs.fst != "Ok") { p_ok(e, toks) }
@@ -338,12 +326,8 @@ raw let rec p_comma_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
 	if (is_sym(toks, ",")) {
 		if (is_sym(toks.tail, ")") || is_sym(toks.tail, "]")) { p_ok(raw_rev(acc_rev), toks.tail) }
 		else {
-			let r := p_e(toks.tail)
-			if (r.fst != "Ok") { r }
-			else {
-				let (v, rem) := r.snd
-				p_comma_loop(([v, ...acc_rev], rem))
-			}
+			let (v, rem) := p_e(toks.tail)?
+			p_comma_loop(([v, ...acc_rev], rem))
 		}
 	} else { p_ok(raw_rev(acc_rev), toks) }
 }
@@ -352,23 +336,15 @@ raw let rec p_list_elems_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
 	let (acc_rev, toks) := st
 	if (is_sym(toks, "]")) { p_ok(("List", raw_rev(acc_rev)), toks.tail) }
 	else if (is_sym(toks, "...")) {
-		let rt := p_e(toks.tail)
-		if (rt.fst != "Ok") { rt }
-		else {
-			let (tl_e, rem) := rt.snd
-			let rem2 := if (is_sym(rem, ",")) { rem.tail } else { rem }
-			if (is_sym(rem2, "]")) { p_ok(("ListSpread", (raw_rev(acc_rev), tl_e)), rem2.tail) }
-			else { p_err("expected ']' after '...' spread in list literal") }
-		}
+		let (tl_e, rem) := p_e(toks.tail)?
+		let rem2 := if (is_sym(rem, ",")) { rem.tail } else { rem }
+		if (is_sym(rem2, "]")) { p_ok(("ListSpread", (raw_rev(acc_rev), tl_e)), rem2.tail) }
+		else { p_err("expected ']' after '...' spread in list literal") }
 	} else {
-		let r := p_e(toks)
-		if (r.fst != "Ok") { r }
-		else {
-			let (v, rem) := r.snd
-			if (is_sym(rem, ",")) { p_list_elems_loop(([v, ...acc_rev], rem.tail)) }
-			else if (is_sym(rem, "]")) { p_ok(("List", raw_rev([v, ...acc_rev])), rem.tail) }
-			else { p_err("expected ',' or ']' in list literal") }
-		}
+		let (v, rem) := p_e(toks)?
+		if (is_sym(rem, ",")) { p_list_elems_loop(([v, ...acc_rev], rem.tail)) }
+		else if (is_sym(rem, "]")) { p_ok(("List", raw_rev([v, ...acc_rev])), rem.tail) }
+		else { p_err("expected ',' or ']' in list literal") }
 	}
 }
 
@@ -434,28 +410,17 @@ raw let rec p_data_fields_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
 		let rf :=
 			if (peek_k(toks) == "id" && is_sym(toks.tail, ":")) {
 				let fnm := peek_t(toks)
-				let rt := p_e(toks.tail.tail)
-				if (rt.fst != "Ok") { rt }
-				else {
-					let (fe, rest) := rt.snd
-					p_ok((fnm, fe), rest)
-				}
+				let (fe, rest) := p_e(toks.tail.tail)?
+				p_ok((fnm, fe), rest)
 			} else {
-				let rt := p_e(toks)
-				if (rt.fst != "Ok") { rt }
-				else {
-					let (fe, rest) := rt.snd
-					p_ok(("_" ++ raw_nat_to_str(idx), fe), rest)
-				}
+				let (fe, rest) := p_e(toks)?
+				p_ok(("_" ++ raw_nat_to_str(idx), fe), rest)
 			}
-		if (rf.fst != "Ok") { rf }
-		else {
-			let (fld, rem) := rf.snd
-			let acc1 := [fld, ...acc_rev]
-			if (is_sym(rem, ",")) { p_data_fields_loop((idx + 1, (acc1, rem.tail))) }
-			else if (is_sym(rem, ")")) { p_ok(raw_rev(acc1), rem.tail) }
-			else { p_err("expected ',' or ')' in data constructor") }
-		}
+		let (fld, rem) := rf?
+		let acc1 := [fld, ...acc_rev]
+		if (is_sym(rem, ",")) { p_data_fields_loop((idx + 1, (acc1, rem.tail))) }
+		else if (is_sym(rem, ")")) { p_ok(raw_rev(acc1), rem.tail) }
+		else { p_err("expected ',' or ')' in data constructor") }
 	}
 }
 
@@ -469,13 +434,10 @@ raw let rec p_data_variants_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
 			if (is_sym(t1, "(") && !has_nl_before(t1.head)) {
 				p_data_fields_loop(p_e, (0, ([], t1.tail)))
 			} else { p_ok([], t1) }
-		if (r_fs.fst != "Ok") { r_fs }
-		else {
-			let (fs, rem) := r_fs.snd
-			let acc1 := [(cnm, fs), ...acc_rev]
-			if (is_sym(rem, "|")) { p_data_variants_loop((acc1, rem.tail)) }
-			else { p_ok(raw_rev(acc1), rem) }
-		}
+		let (fs, rem) := r_fs?
+		let acc1 := [(cnm, fs), ...acc_rev]
+		if (is_sym(rem, "|")) { p_data_variants_loop((acc1, rem.tail)) }
+		else { p_ok(raw_rev(acc1), rem) }
 	}
 }
 
@@ -487,21 +449,14 @@ raw let rec p_data_params_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
 		let t1 := toks.tail
 		let r_after :=
 			if (is_sym(t1, ":")) {
-				let rt := p_e(t1.tail)
-				if (rt.fst != "Ok") { rt }
-				else {
-					let (_ty, rest) := rt.snd
-					p_ok(t, rest)
-				}
+				let (_ty, rest) := p_e(t1.tail)?
+				p_ok(t, rest)
 			} else { p_ok(t, t1) }
-		if (r_after.fst != "Ok") { r_after }
-		else {
-			let (_, rem) := r_after.snd
-			let acc1 := [pnm, ...acc_rev]
-			if (is_sym(rem, ",")) { p_data_params_loop((acc1, rem.tail)) }
-			else if (is_sym(rem, ")")) { p_ok(raw_rev(acc1), rem.tail) }
-			else { p_err("expected ',' or ')' in data parameters") }
-		}
+		let (_, rem) := r_after?
+		let acc1 := [pnm, ...acc_rev]
+		if (is_sym(rem, ",")) { p_data_params_loop((acc1, rem.tail)) }
+		else if (is_sym(rem, ")")) { p_ok(raw_rev(acc1), rem.tail) }
+		else { p_err("expected ',' or ')' in data parameters") }
 	}
 }
 
@@ -518,21 +473,14 @@ raw let rec p_implicit_params_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
 		let t1 := toks.tail
 		let r_after :=
 			if (is_sym(t1, ":")) {
-				let rt := p_e(t1.tail)
-				if (rt.fst != "Ok") { rt }
-				else {
-					let (_ty, rest) := rt.snd
-					p_ok(t, rest)
-				}
+				let (_ty, rest) := p_e(t1.tail)?
+				p_ok(t, rest)
 			} else { p_ok(t, t1) }
-		if (r_after.fst != "Ok") { r_after }
-		else {
-			let (_, rem) := r_after.snd
-			let acc1 := [pnm, ...acc_rev]
-			if (is_sym(rem, ",")) { p_implicit_params_loop((acc1, rem.tail)) }
-			else if (is_sym(rem, "]")) { p_ok(raw_rev(acc1), rem.tail) }
-			else { p_err("expected ',' or ']' in implicit binder") }
-		}
+		let (_, rem) := r_after?
+		let acc1 := [pnm, ...acc_rev]
+		if (is_sym(rem, ",")) { p_implicit_params_loop((acc1, rem.tail)) }
+		else if (is_sym(rem, "]")) { p_ok(raw_rev(acc1), rem.tail) }
+		else { p_err("expected ',' or ']' in implicit binder") }
 	}
 }
 
