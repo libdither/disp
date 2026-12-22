@@ -1,6 +1,6 @@
 // Browser host for scripts/web-compiler.disp. The only host effects are reads
 // of the virtual sources, an item callback, and a collection hint.
-import type { RustEagerBrowserSession as Session } from './rust-eager-browser.ts'
+import type { DispBootBrowserSession as Session } from './disp-boot-browser.ts'
 import { restoreTrees, type CompilerImage } from './snapshot.ts'
 
 export type Cir =

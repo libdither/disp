@@ -6,7 +6,6 @@ on:
     paths:
       - 'website/**'
       - 'research/awesome-langs/**'
-      - 'research/parsing/**'
       - 'lib/**/*.disp'
       - 'core/**/*.disp'
       - 'core/*.lock.json'
@@ -19,7 +18,6 @@ on:
     paths:
       - 'website/**'
       - 'research/awesome-langs/**'
-      - 'research/parsing/**'
       - 'lib/**/*.disp'
       - 'core/**/*.disp'
       - 'core/*.lock.json'

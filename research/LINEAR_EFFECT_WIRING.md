@@ -1,6 +1,6 @@
 # Boxed Wire-Tree Calculus — Design Outline & Editor Architecture
 
-Status: **Design exploration** (read alongside [RVSDG_VDC_PLAN.md](RVSDG_VDC_PLAN.md), [SUBSTRATE_GOALS.md](../SUBSTRATE_GOALS.md), [REVERSIBLE_PIPELINE.md](REVERSIBLE_PIPELINE.md), and [SIGNAL_FABRIC.md](SIGNAL_FABRIC.md); interactive studio at [linear-effect-wiring/index.html](linear-effect-wiring/index.html)).
+Status: **Design exploration** (read alongside [RVSDG_VDC_PLAN.md](../archive/research/RVSDG_VDC_PLAN.md), [SUBSTRATE_GOALS.md](../SUBSTRATE_GOALS.md), [REVERSIBLE_PIPELINE.md](../archive/research/REVERSIBLE_PIPELINE.md), and [SIGNAL_FABRIC.md](SIGNAL_FABRIC.md); interactive studio at [linear-effect-wiring/index.html](linear-effect-wiring/index.html)).
 
 ---
 
@@ -136,7 +136,7 @@ let c_cnot := Graph.new(
 ### 2.5 Tradeoffs & design choices
 
 - **8 vs. 9 constructors for `dagger`:** Keeping `Switch` consume `Leaf`/`Fork` yields 8 constructors (no `Swap` needed for `Not`), at the cost that reversing `Switch` requires disjoint arm output shapes. Adding 1 constructor (`Swap`: flips `Leaf <-> Fork(Leaf, Leaf)`) and having `Switch` preserve port 0's constructor makes `dagger` 100% blind and syntactic on every `Forget`-free graph.
-- **No primitive β-reduction:** Higher-order closures are explicit `(graph_tree, env_tree)` pairs run through `Box(self_interp)`. In return, code stays read-only and shared by hash — eliminating the 97% code-copying overhead measured in disp's reflective interaction nets ([DESIGN.md](linear-ic-net/nets/DESIGN.md)) and the ~2,800x energy cost of matter-rewriting lattices ([SIGNAL_FABRIC.md](SIGNAL_FABRIC.md)).
+- **No primitive β-reduction:** Higher-order closures are explicit `(graph_tree, env_tree)` pairs run through `Box(self_interp)`. In return, code stays read-only and shared by hash — eliminating the 97% code-copying overhead measured in disp's reflective interaction nets ([DESIGN.md](../archive/research/linear-ic-net/nets/DESIGN.md)) and the ~2,800x energy cost of matter-rewriting lattices ([SIGNAL_FABRIC.md](SIGNAL_FABRIC.md)).
 - **Parameterized `Graph(Op)` stepping stone:** If a compiler pass wants typed dialect enums (`BaseOp`, `CpuOp`, `GpuOp`, `MetaOp`) before lowering, `Graph(Op)` with `RegionMode` is an isomorphic staging view — every `Op(tag)` with `Some(default_impl)` simply compiles down to `Node.Box(default_impl)` in the closed ADT.
 - **Timed / racy concurrency:** Order-independent linear wiring guarantees determinism; hardware races enter only at the outer coroutine boundary.
 
@@ -150,7 +150,7 @@ let c_cnot := Graph.new(
 | **Evolution** | 3-rule `apply` + `Machine`/`MFrame` ([lib/machine.disp](../lib/machine.disp)) | 1 `eval(graph, inputs)` streaming trees through fixed port edges |
 | **Code vs. data** | Identical (normal forms *are* runnable) | Separate (`Graph` is inert data; `Box(self_interp)` runs it) |
 | **Copy / drop / heat** | Implicit in `S`/`K`; effects via `Eff` ([core/eff.disp](../core/eff.disp)) | Explicit (`Leaf`+`c_cnot` for copy, `Forget` for erasure) |
-| **Hardware IRs** | Separate per target (`lib/x86/isa.disp`, `lib/gpu/ir.disp`, `lib/wasm/eval.disp`) or mid-level RVSDG ([RVSDG_VDC_PLAN.md](RVSDG_VDC_PLAN.md)) | Same closed `Graph`; backends intercept `Box` hashes |
+| **Hardware IRs** | Separate per target (`lib/x86/isa.disp`, `lib/gpu/ir.disp`, `lib/wasm/eval.disp`) or mid-level RVSDG ([RVSDG_VDC_PLAN.md](../archive/research/RVSDG_VDC_PLAN.md)) | Same closed `Graph`; backends intercept `Box` hashes |
 | **Confluence under reflection** | Normal forms only; unguarded reflection on live terms [breaks confluence](https://arxiv.org/pdf/1512.03861#page=6) | Guaranteed (graphs-as-data are always inert) |
 
 ---

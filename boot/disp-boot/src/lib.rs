@@ -13,18 +13,41 @@
 
 pub(crate) mod arena;
 mod codec;
+#[cfg(target_arch = "wasm32")]
+mod ffi;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod io;
 mod machine;
 mod memo;
+#[cfg(not(target_arch = "wasm32"))]
 mod morphism;
 mod profile;
 mod reduce;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod sha256;
 mod snapshot;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod stage0;
+#[cfg(not(target_arch = "wasm32"))]
 mod tree_ctx;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod x86;
 
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    /// Single per-WASM-instance session arena (one WebAssembly.Instance = one session).
+    static ARENA: std::cell::RefCell<arena::Arena> = std::cell::RefCell::new(arena::Arena::new());
+}
+
+#[cfg(target_arch = "wasm32")]
+#[inline]
+pub(crate) fn with<T>(f: impl FnOnce(&mut arena::Arena) -> T) -> T {
+    ARENA.with(|a| f(&mut a.borrow_mut()))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native_host {
+use crate::{arena, io, sha256, stage0};
 use std::path::Path;
 
 /// Magic trailer at EOF of a self-contained packed Disp binary (`[stub][payload][u64 LE len][DISPB001]`).
@@ -762,6 +785,7 @@ pub fn bootstrap_elf64_disp(repo_root: &Path, out_path: &Path) -> Result<usize, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{memo, x86};
     use crate::io::{CapabilityGuardedHost, IoCapabilities, IoError, IoHost, MemoryIoHost};
     use std::path::PathBuf;
 
@@ -1037,3 +1061,7 @@ mod tests {
         assert!(p2 >= 8);
     }
 }
+} // mod native_host
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use native_host::*;

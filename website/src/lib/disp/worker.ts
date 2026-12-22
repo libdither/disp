@@ -31,7 +31,7 @@ self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
   try {
     switch (msg.type) {
       case 'init': {
-        // Kick off kernel.snap download immediately in parallel with runner.ts + rust_eager.wasm
+        // Kick off kernel.snap download immediately in parallel with runner.ts + disp_boot.wasm
         if (msg.snapshotUrl) void fetchSnapshot(msg.snapshotUrl).catch(() => {})
         const [{ DispRunner }, bytes] = await Promise.all([
           import('./runner.ts'),

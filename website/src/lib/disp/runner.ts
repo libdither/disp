@@ -4,7 +4,7 @@ import { parseItems, type RecMember, type Expr } from '../editor/parse.ts'
 import { spanOf } from '../editor/spans.ts'
 import { NativeFrontend, type Cir, type NativeItem } from './native.ts'
 import { decodeSynGrammar, type SynGrammar } from '../editor/syn.ts'
-import { RustEagerBrowserSession } from './rust-eager-browser.ts'
+import { DispBootBrowserSession } from './disp-boot-browser.ts'
 import { readImage, vfsHash, SnapshotStaleError, type CompilerImage, type RestoreStats } from './snapshot.ts'
 import { vfs } from './shims/fs.ts'
 import { bracketReplay } from './bracket.ts'
@@ -148,7 +148,7 @@ function indexFile(path: string, text: string): ScopeItem[] {
 }
 
 export class DispRunner {
-  #session: RustEagerBrowserSession
+  #session: DispBootBrowserSession
   #wasmBytes: ArrayBuffer
   // handle -> name, accumulated across runs (first name wins, like run.ts)
   #names = new Map<number, string>()
@@ -165,7 +165,7 @@ export class DispRunner {
 
   constructor(wasmBytes: ArrayBuffer, files = vfs) {
     this.#wasmBytes = wasmBytes
-    this.#session = new RustEagerBrowserSession(wasmBytes)
+    this.#session = new DispBootBrowserSession(wasmBytes)
     this.#files = new Map(files)
   }
 
@@ -176,7 +176,7 @@ export class DispRunner {
 
   reset(): void {
     this.#session.dispose()
-    this.#session = new RustEagerBrowserSession(this.#wasmBytes)
+    this.#session = new DispBootBrowserSession(this.#wasmBytes)
     this.#names.clear()
     this.#byName.clear()
     this.#lastDefs.clear()

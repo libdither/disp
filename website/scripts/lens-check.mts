@@ -40,7 +40,7 @@ function assert(cond: boolean, msg: string) {
   console.log('OK  ', msg)
 }
 
-const reducer = readFileSync(resolve(HERE, '../static/rust_eager.wasm'))
+const reducer = readFileSync(resolve(HERE, '../static/disp_boot.wasm'))
 const engine = createLensWasmFromBytes(readFileSync(WASM_PATH), reducer)
 
 for (const v of SYNTAX_VIEWS) {

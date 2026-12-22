@@ -135,7 +135,7 @@ pub fn read_nat_list(t: &Term) -> Option<Vec<u64>> {
     }
 }
 
-const PROGRAMS: &str = include_str!("../../../../bench/programs/lambada-benchmarks.json");
+const PROGRAMS: &str = include_str!("../../../bench/programs/lambada-benchmarks.json");
 
 /// One of the lambada benchmark programs, by its key in `lambada-benchmarks.json`.
 pub fn program(name: &str) -> Term {

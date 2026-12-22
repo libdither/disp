@@ -6,7 +6,7 @@
 // user `#syntax` files) is decoded ONCE via `decodeSynGrammar` into plain JSON
 // `SynGrammar`, then analyzed on the main thread in <1ms per keystroke.
 
-import type { RustEagerBrowserSession as Session } from '../disp/rust-eager-browser.ts'
+import type { DispBootBrowserSession as Session } from '../disp/disp-boot-browser.ts'
 type Tree = number
 
 // ---- 1. JSON-serializable `Syn` AST & Grammar ------------------------------

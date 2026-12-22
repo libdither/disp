@@ -1,7 +1,8 @@
 # One loss for a self-improving optimizer
 
 This is the design and acceptance test for the programmable search, practice and
-self-improvement parts of the [optimization plan](../OPTIMIZATION_PLAN.md#f-make-the-two-towers-programmable).
+self-improvement parts of the [optimization plan](../OPTIMIZATION_PLAN.md)
+(originally Section F of the [earlier two-Spark plan](https://github.com/libdither/disp/blob/3384c72e682a620d7b54767fa4f20e4f5882d99c/OPTIMIZATION_PLAN.md#f-make-the-two-towers-programmable)).
 The question is what to change in an optimizer when every change, including
 thinking about the change, costs something.
 
@@ -199,7 +200,7 @@ keeping the loss fixed.
    measured costs, sample checks and kernel proofs separately. A toy or an
    offline replay alone cannot demonstrate a live recursive improvement.
 
-The [archived deployment study](../bench/transfer/README.md#did-a-real-stream-of-jobs-pay-for-training)
+The [archived deployment study](../archive/bench/transfer/README.md#did-a-real-stream-of-jobs-pay-for-training)
 is a useful calibration. Across the full 512-batch stream, ten tries per site
 beat ordinary compilation for each of the twelve programs. Even perfect
 selection between those two options could save nothing over the stronger
@@ -230,7 +231,7 @@ open-ended self-improvement has been achieved.
 
 ## Independent review
 
-**94/100 for the [checked filter pilot](../bench/lifetime/README.md).**
+**94/100 for the [checked filter pilot](../archive/bench/lifetime/README.md).**
 It passes the implementation threshold. The learner finished fourth of
 24 starting programs. A useful change to its own updater survived a fresh
 process, affected the next update, and lowered the cost of later work.
@@ -239,13 +240,13 @@ The strongest simple competitor still won the full experiment.
 | Score | Evidence and limits |
 |---:|---|
 | 20/20 | Only the current public request and retained program reach the agent. Invalid inputs and failed checks preserve the old image. Removing a predicate broke kernel verification. |
-| 20/20 | The [runner](../bench/lifetime/lifetime.disp) charges the decision, checks, uses and storage, including a metered reopen before a change commits. The reference limits, persistent byte bound and host deadlines hold in the archived runs. |
+| 20/20 | The [runner](../archive/bench/lifetime/lifetime.disp) charges the decision, checks, uses and storage, including a metered reopen before a change commits. The reference limits, persistent byte bound and host deadlines hold in the archived runs. |
 | 17/20 | The successor changes how it makes later edits. The audit measures both isolated and joint effects. The running learner still follows a fixed fitting procedure. It cannot compare competing edits by their measured lifetime loss. |
-| 14/15 | All four roles affect the work of a [checked transformation](../bench/lifetime/fusion.disp). The agent changes its proposals, predictions and updater. The schedule and practice generator vary only between controls. |
+| 14/15 | All four roles affect the work of a [checked transformation](../archive/bench/lifetime/fusion.disp). The agent changes its proposals, predictions and updater. The schedule and practice generator vary only between controls. |
 | 14/15 | The controls include all 16 fixed rules, a stateless input-dependent strategy, long gaps, reversals and a losing regime. This is one synthetic family with one disclosed repeated request from the pilot. |
-| 9/10 | The Disp core is small and the [reproduction](../bench/lifetime/README.md#evidence-and-reproduction) works from scratch. Reproducing the evidence still needs substantial host code and a slow build. |
+| 9/10 | The Disp core is small and the [reproduction](../archive/bench/lifetime/README.md#evidence-and-reproduction) works from scratch. Reproducing the evidence still needs substantial host code and a slow build. |
 
-I checked all 36 records in the [primary archive](../bench/lifetime/results.json.gz)
+I checked all 36 records in the [primary archive](../archive/bench/lifetime/results.json.gz)
 against a separate interpreter. It derived the expected outputs from the rows
 and the next program from the public request alone. All 1,344 reference
 requests, 56 repeats, 117 interventions and 8,064 native transitions matched.
@@ -254,7 +255,7 @@ re-executed a subset. The auditor rejected twelve altered records. The clean
 check took 28 minutes, including bootstrap and a deliberately failed proof.
 Its 123 individual test assertions each took under four milliseconds.
 
-The [updater comparison](../bench/lifetime/README.md#did-changing-the-update-rule-matter)
+The [updater comparison](../archive/bench/lifetime/README.md#did-changing-the-update-rule-matter)
 is the clearest evidence of learning to learn. Restoring only the old updater
 after the first request of **Change** left the next answer unchanged. It
 changed what was learned from that request. Nine later filter choices differed,
@@ -285,7 +286,7 @@ Those are the places to look for larger gains.
 
 The learner carries four extra bytes to skip practice when demand looks
 low. Its simpler sibling practices whenever it has examples. Across the
-[four original episodes](../bench/lifetime/README.md#which-strategy-won)
+[four original episodes](../archive/bench/lifetime/README.md#which-strategy-won)
 they chose the same filter order on every request. After each request,
 replacing just the schedule tree in the learner reproduced the sibling's
 exact bytes. Skipping practice saved 89,756 steps in decisions but added
@@ -350,8 +351,8 @@ stop paying for learning.
 <details>
 <summary>Reconstruct these nine packets</summary>
 
-Use the [experiment encoding](../bench/lifetime/episodes.py) and the
-[checked runner](../bench/lifetime/run.disp). The table above uses
+Use the [experiment encoding](../archive/bench/lifetime/episodes.py) and the
+[checked runner](../archive/bench/lifetime/run.disp). The table above uses
 `source`, `fixed-f`, `fixed-0`, `sample`, `no-practice`, `fixed-6`,
 `broadcast` and `agent`, in order.
 
@@ -484,10 +485,10 @@ migrating the state whenever those are choices the agent makes.
 <details>
 <summary>Reproduce the compact representation experiment</summary>
 
-Use separate scratch copies of the [pilot](../bench/lifetime). Keep the
+Use separate scratch copies of the [pilot](../archive/bench/lifetime). Keep the
 regular runner as the control. In the other copy put the following module
 at the repository root as `alphabet.disp`. Import it into
-[the lifetime runner](../bench/lifetime/lifetime.disp) using the relative
+[the lifetime runner](../archive/bench/lifetime/lifetime.disp) using the relative
 path `../../alphabet.disp`. In `attempt`, use `Alphabet.load` as the load
 function, `Alphabet.replacement(current)` for the store phase and
 `Alphabet.reopen(reply.snd)` for the reopen phase. These three functions
@@ -573,7 +574,7 @@ impl Alphabet {
 }
 ```
 
-Start from the [programs and request generator](../bench/lifetime/episodes.py).
+Start from the [programs and request generator](../archive/bench/lifetime/episodes.py).
 The original build takes the prefix encoding. For the compact build use
 `Alphabet.image` on the starting tree. For each sequence, reset the program
 and hand the next fresh process the request packet followed by the bytes

@@ -212,7 +212,7 @@ The [native frontend](lib/frontend/cli.disp) elaborates these definitions and th
 
 - The parser, elaborator, kernel, linter and command line run in Disp. A [Rust bootstrapper](boot/disp-boot/) reads the sources and builds the first Linux x86-64 executable. Two self-builds check that the compiler reproduces itself.
 - The [kernel](core/kernel.disp) checks a certificate and its dependencies with `check_cert`. The certificate's row determines which proof effects `eff_engine` may use. The seven families are `PureOp`, `PiOp`, `UnivOp`, `IndOp`, `WOp`, `TreeRecOp` and `WRecOp`. Type predicates issue separate `TyOp` requests for dependent functions, universes and W-types. [Proof search](lib/theories/auto.disp) runs outside the kernel, as do the [ten extension tiers](core/power_kernels.disp).
-- Direct machine-checked soundness: Lean 4 (`core/lean/`) and Rocq 9 (`core/rocq/`) prove soundness directly on the compiled binary trees of `core/kernel.disp` (`core/kernel.lock.json`, `./core/verify.sh --strict`) and `core/power_kernels.disp` (`core/power_kernels.lock.json`, `./core/verify_ext.sh --strict`), with zero `sorry`/`Admitted` and zero extra axioms. [The exporter](core/export.py) checks both lockfiles and every generated proof input against the native trees.
+- Direct machine-checked soundness: Lean 4 (`core/lean/`) and Rocq 9 (`core/rocq/`) prove soundness directly on the compiled binary trees of `core/kernel.disp` (`core/kernel.lock.json`, `./core/verify.sh --strict`) and `core/power_kernels.disp` (`core/power_kernels.lock.json`, `./core/verify_ext.sh --strict`), with zero `sorry`/`Admitted` and zero extra axioms. [The exporter](core/export.py) verifies both lockfiles and generates the Lean/Rocq proof inputs from the native trees on demand.
 - [Recursive optimization](OPTIMIZATION_PLAN.md) can search over programs and search policies, test a policy on unseen functions, and rebuild the compiler with a selected implementation. Promotions require separate validation and timing evidence. Optimization is opt-in.
 - The [playground](website/) runs a packed copy of the Disp frontend with a WebAssembly tree evaluator. The site still uses TypeScript for the editor, UI and browser adapters.
 
@@ -229,7 +229,7 @@ bin/disp lint --strict --docs core lib
 
 A file contains definitions and `test` declarations. A test passes when its two sides reduce to the same tree. A normal import checks the imported module's annotations. Use `test --verify` to check annotations in a test root too. `run` and `build` check the entry module by default. Raw imports opt out of checking that module. See [the CLI tests](scripts/test-native-cli.py) for IO permissions, record and replay, and build targets.
 
-A module can select its parser with a `#syntax` header. The [mixed-syntax example](examples/stage2-syntax/demo_ml.disp) imports S-expression and Disp modules into ML. Try `bin/disp test --verify examples/stage2-syntax/demo_ml.disp`. The [optimization experiments](OPTIMIZATION_PLAN.md#running-the-experiment) exercise recursive search, measurement and rollback without a model service.
+A module can select its parser with a `#syntax` header. The [mixed-syntax example](examples/stage2-syntax/demo_ml.disp) imports S-expression and Disp modules into ML. Try `bin/disp test --verify examples/stage2-syntax/demo_ml.disp`. The [optimization study](scripts/optimizer-study.py) (see [OPTIMIZATION_PLAN.md](OPTIMIZATION_PLAN.md)) exercises recursive search, measurement and rollback without a model service.
 
 For a clean self-build and the regression suites, run the following from the repository root. Each shard runs its own set of files. See [the test map](test/MIGRATION.md) for coverage and [the workflow](.github/workflows/test.yml) for the other integration tests.
 
@@ -262,6 +262,7 @@ The 🧑/🤖 column estimates who typed the words; git does not record the spli
 | [`GOALS.md`](GOALS.md) | The long-term vision: neural-guided synthesis, self-improving optimizer. | 🧑 85% · 🤖 15% | 8/10 |
 | [`TYPE_SYSTEM_GOALS.md`](TYPE_SYSTEM_GOALS.md) | The five design goals for Disp's type system (refutation as meaning, sound shortcuts, evaluator-as-checker). | 🧑 85% · 🤖 15% | 8/10 |
 | [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ) | Specifies type requests, the seven proof effects, certificate replay, ten extension tiers and the Lean and Rocq proofs for the compiled trees. | 🤖 | 8/10 |
+| [`PLATONIC_KERNEL.md`](PLATONIC_KERNEL.md) | Reference kernel semantics, termination, checked imports and trust boundaries for `core/kernel.disp`. | 🤖 | 8/10 |
 | [`FOUNDATIONS.md`](FOUNDATIONS.md) | Every design piece's precedent, why prior attempts stalled, disp's bet, and the make-or-break questions. *Interesting Read* | 🤖 | 8/10 |
 | [`EVALUATOR.md`](EVALUATOR.md) | Historical account of the retired host and its five evaluator backends. | 🤖 | 6/10 |
 | [`SYNTAX.typ`](SYNTAX.typ) | Surface grammar and AST. Authoritative for the parser. | 🤖 | 7/10 |
@@ -284,7 +285,7 @@ The kernel is source code written to be read: the type system is a library, so t
 
 The retired two-op kernel remains intact under [`archive/live-kernel/`](archive/live-kernel/) for legacy host tests and website playground examples.
 
-`.typ` files are [Typst](https://typst.app/) sources; prebuilt PDFs (`SYNTAX.pdf`, `archive/live-kernel/TYPE_THEORY.pdf`) sit alongside them.
+`.typ` files are [Typst](https://typst.app/) sources; active `.typ` docs are compiled to PDFs for the site by [`website/scripts/build-pdfs.mts`](website/scripts/build-pdfs.mts).
 
 ## Repository Layout 🤖
 
@@ -316,10 +317,10 @@ lib/                        -- the language, written in itself (unified raw + ch
   search/                   --   tropical `Score`/`Scorer`/`View`/`Library`/`Refinement` and verified repr swaps (`repr_difflist`, `repr_binnat`, `repr_cubical`)
   tests/                    --   substrate-level tests, presheaf/world/cubical tests, the refuter, stream/growth tests, and `by_example.test.disp`
 
-test/                       -- checked source fixtures and executable target tests
-bench/                      -- historical benchmark inputs
-research/                   -- research notes and designs (`THE_NATURE_OF_ABSTRACTION.typ`, `LIFETIME_OPTIMIZATION.md`, `CLAIMS_OVER_TREES.md`, `NATIVE_BOOTSTRAP_PLAN.typ`, `reports/`)
-archive/                    -- earlier evaluators and `live-kernel/` for historical examples (see `archive/README.md`)
+test/                       -- checked source fixtures, optimizer fixtures and executable target tests
+bench/                      -- active benchmark suites (`games/`, `recursors.disp`)
+research/                   -- active research & studio (`linear-effect-wiring/`, `signal-fabric/`, `awesome-langs/`, `LIFETIME_OPTIMIZATION.md`, `CLAIMS_OVER_TREES.md`, `THE_NATURE_OF_ABSTRACTION.typ`)
+archive/                    -- retired evaluators, `live-kernel/`, historical `research/`, `bench/`, `docs/` and `reports/` (hidden from default search via `.ignore`; see `archive/README.md`)
 editors/                    -- editor support (vscode-disp)
 *.md, *.typ                 -- docs for what runs today: the kernel, the host pipeline, the evaluator (rated in the Documentation table above)
 ```

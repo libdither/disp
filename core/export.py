@@ -213,6 +213,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--compiler", type=Path, default=ROOT.parent / "bin/disp")
     p.add_argument("--check", action="store_true")
+    p.add_argument("--write-proofs", action="store_true",
+                   help="write generated Lean/Rocq files while still checking lockfiles under --check")
     p.add_argument("--ext", action="store_true")
     p.add_argument("--no-lift", action="store_true")
     p.add_argument("--def", dest="target")
@@ -224,16 +226,21 @@ def main():
         run = subprocess.run([args.compiler.resolve(), "core-export", "--trees", path] + (["--ext"] if args.ext else []),
                              cwd=ROOT.parent, check=True, text=True, stdout=subprocess.PIPE, timeout=240)
         export = Export(run.stdout, path.read_bytes(), args.ext, args.target)
+    generated = export.outputs(not args.no_lift)
     stale = []
-    for rel, content in export.outputs(not args.no_lift).items():
-        dest = ROOT / rel
-        if args.check:
+    if args.check:
+        for rel, content in generated.items():
+            if not rel.endswith(".lock.json"):
+                continue
+            dest = ROOT / rel
             if not dest.exists() or dest.read_bytes() != content.encode():
                 stale.append(rel)
-        else:
-            dest.write_text(content)
     if stale:
-        raise SystemExit("Missing or stale proof artifacts: " + ", ".join(stale))
+        raise SystemExit("Missing or stale lockfiles: " + ", ".join(stale))
+    for rel, content in generated.items():
+        if args.check and (rel.endswith(".lock.json") or not args.write_proofs):
+            continue
+        (ROOT / rel).write_text(content)
     print(f"{export.target} sha256={export.root.key} ({len(export.defs)} definitions)")
 
 
