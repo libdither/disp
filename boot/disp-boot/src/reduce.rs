@@ -46,6 +46,18 @@ impl Arena {
         f != 0 && (f == self.tree_eq_id || f == self.machine_id)
     }
 
+    #[cfg(target_arch = "wasm32")]
+    #[inline]
+    fn morphism_head(&mut self, _f: u32, _x: u32) -> Option<u32> {
+        None
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    #[inline]
+    fn morphism_susp(&mut self, _cur_f: u32, _cur_x: u32) -> Option<u32> {
+        None
+    }
+
     /// `Some(v)` when `t` is `K v` = `△ △ v`.
     #[inline]
     fn k_value(&self, t: u32) -> Option<u32> {

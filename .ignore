@@ -1,0 +1,22 @@
+# Hide archived/generated/bulk-data trees from ripgrep/fd/agent search tools
+# while keeping them tracked by git (`git` ignores `.ignore`).
+
+# All retired code, historical research, and archived benchmark dumps
+archive/
+
+# External language survey writeups (hijack PL keyword searches)
+research/awesome-langs/
+
+# Built website assets and large benchmark JSON datasets
+website/static/
+website/src/lib/status/*.json
+
+# Generated Lean 4 / Rocq 9 proof exports (produced on demand by core/export.py)
+core/lean/KernelTree.lean
+core/lean/KernelLift.lean
+core/lean/ExtTree.lean
+core/lean/ExtLift.lean
+core/rocq/KernelTree.v
+core/rocq/KernelLift.v
+core/rocq/ExtTree.v
+core/rocq/ExtLift.v

@@ -9,6 +9,9 @@ license = "MIT"
 hashbrown = { version = "0.15", default-features = false }
 rustc-hash = "2"
 
+[lib]
+crate-type = ["cdylib", "rlib"]
+
 [[bin]]
 name = "disp-boot"
 path = "src/main.rs"

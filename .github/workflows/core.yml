@@ -29,10 +29,18 @@ jobs:
       - name: Bootstrap the native Disp frontend
         run: ./scripts/bootstrap.sh
       - run: echo "DISP_NATIVE=bin/disp-native" >> "$GITHUB_ENV"
-      - name: Verify exported CoreTree files match core/kernel.disp
+      - name: Verify kernel.lock.json and generate Lean/Rocq core proofs
         run: ./core/verify.sh --export
-      - name: Verify exported ExtTree/ExtLift files match core/power_kernels.disp
+      - name: Verify power_kernels.lock.json and generate Lean/Rocq extension proofs
         run: ./core/verify_ext.sh --export
+      - name: Stage default (buckets) proof exports for both proof checkers
+        run: |
+          mkdir buckets
+          cp --parents core/lean/{Kernel,Ext}{Tree,Lift}.lean core/rocq/{Kernel,Ext}{Tree,Lift}.v "$PWD/buckets/"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: buckets
+          path: buckets/core/
       - name: Run core runtime and soundness tests
         run: ./core/verify.sh --test
       - name: Export the flat specialization for both proof checkers
@@ -57,9 +65,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
-        if: matrix.store == 'flat'
         with:
-          name: flat
+          name: ${{ matrix.store }}
           path: core
       - name: Check the flat store replaced the default
         if: matrix.store == 'flat'
@@ -93,9 +100,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
-        if: matrix.store == 'flat'
         with:
-          name: flat
+          name: ${{ matrix.store }}
           path: core
       - name: Check the flat store replaced the default
         if: matrix.store == 'flat'

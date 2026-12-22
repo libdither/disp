@@ -93,6 +93,7 @@ jobs:
           bin/disp-native lint --strict --docs core lib
           bin/disp-native lint --strict --rules=no-nested-pair-ctor,prefer-tuple,no-pair-chain,prefer-try core lib
           python scripts/sync-examples.py --check
+          python scripts/repo-hygiene.py
           python scripts/web-compiler.py --check --compiler bin/disp-native
       - if: matrix.suite == 'targets'
         run: |

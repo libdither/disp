@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { RustEagerBrowserSession } from '../src/lib/disp/rust-eager-browser.ts'
+import { DispBootBrowserSession } from '../src/lib/disp/disp-boot-browser.ts'
 import { restoreTrees } from '../src/lib/disp/snapshot.ts'
 import { dumpTreeDag } from '../src/lib/disp/tree-wasm.ts'
 
@@ -19,7 +19,7 @@ export function buildKernel(source: string, arities: Map<string, number>) {
       'run', '--raw', '--allow-all-io', 'scripts/web-kernels.disp', '--',
       relative(root, source), path, ...arities.keys()
     ], { cwd: root, stdio: 'inherit' })
-    const session = new RustEagerBrowserSession(readFileSync(join(root, 'website/static/rust_eager.wasm')),
+    const session = new DispBootBrowserSession(readFileSync(join(root, 'website/static/disp_boot.wasm')),
       { defaultBudget: 500_000_000 })
     const data = readFileSync(path + '.dag')
     const roots = readFileSync(path + '.ids', 'utf8').trim().split(/\s+/).map(Number)

@@ -112,7 +112,7 @@ class DispClient {
       const snapshotUrl = new URL(`${base}/kernel.snap`, location.href).href
       await this.#request({
         type: 'init',
-        wasmUrl: new URL(`${base}/rust_eager.wasm`, location.href).href,
+        wasmUrl: new URL(`${base}/disp_boot.wasm`, location.href).href,
         snapshotUrl
       })
       await this.#restore(snapshotUrl)

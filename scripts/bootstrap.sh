@@ -41,7 +41,7 @@ run_capped() {
 INPUTS="$(./scripts/compiler-key.sh)"
 echo "==> [1/2] Building lean Rust disp-boot (release)..."
 TARGET_DIR="${CARGO_TARGET_DIR:-boot/disp-boot/target}"
-run_capped 6G 240 cargo build --locked --release --manifest-path boot/disp-boot/Cargo.toml --target-dir "$TARGET_DIR"
+run_capped 6G 240 cargo build --locked --release --bin disp-boot --manifest-path boot/disp-boot/Cargo.toml --target-dir "$TARGET_DIR"
 
 mkdir -p "$(dirname "$OUT")"
 echo "==> [2/2] Bootstrapping standalone ELF64 $OUT..."

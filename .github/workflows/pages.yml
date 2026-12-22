@@ -17,15 +17,20 @@ on:
       - 'archive/live-kernel/**'
       - 'scripts/web-compiler.*'
       - 'scripts/web-kernels.disp'
-      # the repo's own HTML pages and the files they load, served under /repo/
-      # (website/scripts/link-pages.mts): players, visualizers, the atlas
-      - '**.html'
-      - 'evaluators/*/player/**'
-      - 'research/linear-ic-net/player/**'
-      - 'research/linear-ic-net/table-player/**'
-      - 'research/spacetime-wiring/**'
-      - 'research/interaction-combinator/*.js'
-      - 'research/STREAM_TYPES_ONTOLOGY.md'
+      # the repo's curated HTML pages and the files they load, served under /repo/
+      # (website/scripts/link-pages.mts): players, visualizers, studio, atlas
+      - 'archive/evaluators/rust-ic-strands/player/**'
+      - 'archive/research/coarse-graining/**'
+      - 'archive/research/interaction-combinator/reversible-ca.html'
+      - 'archive/research/interaction-combinator/*.js'
+      - 'archive/research/linear-ic-net/player/**'
+      - 'archive/research/linear-ic-net/table-player/**'
+      - 'archive/research/spacetime-wiring/**'
+      - 'archive/research/stream-types-atlas.html'
+      - 'archive/research/STREAM_TYPES_ONTOLOGY.md'
+      - 'archive/research/substrate-dynamics/**'
+      - 'research/linear-effect-wiring/**'
+      - 'research/signal-fabric/**'
       # compiled Typst specifications served under /docs/ (website/scripts/build-pdfs.mts)
       - '**.typ'
       - '.github/workflows/pages.yml'

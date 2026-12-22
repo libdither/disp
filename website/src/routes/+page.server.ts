@@ -9,7 +9,7 @@ import { samples } from '$lib/learn/code-samples'
 
 // Project once at prerender time. Playground opens the same source with the same engines.
 export async function load() {
-  const reducer = readFileSync('static/rust_eager.wasm')
+  const reducer = readFileSync('static/disp_boot.wasm')
   const lens = createLensWasmFromBytes(readFileSync('static/lens_kernel.wasm'), reducer)
   const syntax = createSynWasmFromBytes(readFileSync('static/syn_engine.wasm'), reducer)
   async function project({ source, ...preset }: HomepagePreset) {

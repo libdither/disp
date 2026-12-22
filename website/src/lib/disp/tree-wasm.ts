@@ -1,5 +1,5 @@
 // Hosts the tree imports used by the editor's precompiled WebAssembly modules.
-import type { RustEagerBrowserSession } from './rust-eager-browser.ts'
+import type { DispBootBrowserSession } from './disp-boot-browser.ts'
 
 /// Topologically ordered so the root is always the last entry (`dag[dag.length - 1]`).
 export type TreeDagNode = 0 | [1, number] | [2, number, number]
@@ -12,7 +12,7 @@ export interface TreeConstPayload {
 export type TreeConstEntry = string | TreeConstPayload
 
 export function dumpTreeDag(
-  s: RustEagerBrowserSession,
+  s: DispBootBrowserSession,
   root: number,
   maxTernaryChars = 256,
 ): TreeConstPayload {
@@ -84,7 +84,7 @@ export function dumpTreeDag(
 
 /// Reconstruct a tree constant (`ternary` or `dag`) in `s` in $O(|\text{DAG}|)$ time, preserving sharing.
 export function loadTreeDag(
-  s: RustEagerBrowserSession,
+  s: DispBootBrowserSession,
   c: TreeConstPayload,
   leafHandle?: number,
 ): number {
@@ -129,7 +129,7 @@ export interface TreeWasmRuntime {
 export function instantiateTreeWasm(
   bytes: Uint8Array | ArrayBuffer,
   tconsts: readonly TreeConstEntry[],
-  session: RustEagerBrowserSession,
+  session: DispBootBrowserSession,
 ): TreeWasmRuntime {
   const leafNum = session.leaf()
   const leafH = BigInt(leafNum)

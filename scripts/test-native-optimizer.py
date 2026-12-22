@@ -177,7 +177,7 @@ visible : Nat -> Nat := {{n}} => hidden(n)
     rules = tmp / "equations"
     rules.mkdir()
     flags = ("opt", "--recursive", "--derive", f"--state-dir={rules}")
-    subject = "--target=bench/transfer/distance/pattern_end.disp:pattern_end"
+    subject = "--target=test/fixtures/optimizer/pattern_end.disp:pattern_end"
     cold = run(*flags, subject, "--fuel=1")
     assert "law=- " in cold and "attempts=1 " in cold, cold
     training = "train " + "0" * 64 + " c00100001 sacoasbc 40 20\n"
@@ -196,7 +196,7 @@ visible : Nat -> Nat := {{n}} => hidden(n)
     assert result.stdout == bytes([2, 2, 0, 0, 2, 0, 2, 0, 0]) and pointer.read_text() == active
 
     def check_chain(name, laws, examples):
-        target = f"--target=bench/transfer/{name}.disp:{name.split('/')[-1]}"
+        target = f"--target=test/fixtures/optimizer/{name}.disp:{name}"
         log = run(*flags, target, "--fuel=1", f"--out={exe}")
         fields = dict(part.split("=", 1) for part in log.splitlines()[-1].split())
         assert fields["law"].split(",") == laws and fields["rank"].split(",") == ["1"] * len(laws), log
@@ -211,7 +211,7 @@ visible : Nat -> Nat := {{n}} => hidden(n)
                 assert output == bytes(expected)
 
     # A typed map supplies a closed projection. Check a nonempty page and an empty trailer.
-    check_chain("pipelines/suffix_mapped", ["compose", "sacoasbc"], [
+    check_chain("suffix_mapped", ["compose", "sacoasbc"], [
         ([2, 2, 0, 2, 2, 1, 0, 0, 0, 0, 0], [2, 1, 0, 2, 0, 0]),
     ])
     # An additional validated equation can consume a newly generated worker.
@@ -219,7 +219,7 @@ visible : Nat -> Nat := {{n}} => hidden(n)
     valid_fold = "validate " + "3" * 64 + " c11000001 sacsbsac 60 20\n"
     combined = put(rules, "derived-equations-v1", valid_fold + train_fold + validation + training)
     pointer.write_text(combined)
-    check_chain("chains/framed_size", ["sacoasbc", "sacoasbc", "sacsbsac"], [
+    check_chain("framed_size", ["sacoasbc", "sacoasbc", "sacsbsac"], [
         ([0, 0, 0], [0]),
         ([2, 2, 2, 0, 0, 0, 0, 0, 0], [1, 0]),
     ])
@@ -233,7 +233,7 @@ visible : Nat -> Nat := {{n}} => hidden(n)
             for i, (phase, feature, law) in enumerate(entries, 4)]
     split = put(rules, "derived-equations-v1", "".join(reversed(rows)))
     pointer.write_text(split)
-    check_chain("dual/registry", ["sacsasbc", "sacpasbc"], [
+    check_chain("registry", ["sacsasbc", "sacpasbc"], [
         ([0, 0], [2, 0, 0]),
         ([2, 2, 0, 2, 0, 0, 2, 2, 2, 0, 0, 0, 0, 0], [2, 2, 0, 2, 2, 0, 0, 0, 2, 2, 0, 0, 0]),
     ])
