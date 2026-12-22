@@ -1,0 +1,12 @@
+{
+  "name": "wire-tree-studio",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node check.mjs && node check_ui.mjs",
+    "test:ui": "node check_ui.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.64.1"
+  }
+}
