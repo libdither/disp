@@ -14,12 +14,14 @@ Earlier synthesis and compiler efforts ran into two walls at once:
 
 The wire-tree calculus avoids both traps by enforcing four strict boundaries:
 
-1. **Keep the 8-constructor core closed — no magic execution or hardware primitives.**
-   Every wire carries a 2-shape binary tree (`Leaf | Fork(l, r)`) with strict 1-to-1 linearity. `Node` stays closed (`Leaf`, `Unleaf`, `Pair`, `Unpair`, `Switch`, `Loop`, `Box`, `Forget`). Hardware instructions (`u64_add`, `ram_load`, GPU kernels) **and** dynamic self-modification (`catalytic_exec`) are ordinary `Box` subgraphs with ground-truth specs inside the calculus, intercepted by verified backend overrides.
-2. **Treat self-modification physically: catalysis, quiescence, and upfront reconfiguration cost.**
-   Physically, laws never rewrite themselves — fast signals occasionally rewrite slow structure sitting behind an energy barrier. A dynamic program `cfg` runs through `Box(catalytic_exec) : (cfg, arg) -> (cfg, out)` where threading `cfg` linearly guarantees **quiescence** (nothing edits a circuit while a signal is inside it) and **catalytic reuse** (0 code copies across loop iterations). When intercepted by a hardware tile or JIT override, each call site (`slotKey`) pays reconfiguration work (`configBits`) only on a **slot miss** (`prevHash != nextHash`), and runs at native speed with 0 reconfiguration on **slot hits**.
-3. **One verification mechanism (`Box` refinement squares) composes everything.**
-   Using a **virtual double category** (VDC — a proof layer where horizontal chains are computations, vertical maps are representation encodings, and 2-cells are simulation proofs), every pass — e-graph rewrite, representation change, x86/GPU lowering, or `Box(catalytic_exec)` tile override — plugs into the same proof composition rule checked by [core/kernel.disp](core/kernel.disp).
+1. **Keep the 8-constructor core closed — and layer algebraic effects reflectively above it (`EffGraph(Op)`).**
+   Every wire carries a 2-shape binary tree (`Leaf | Fork(l, r)`) with strict 1-to-1 linearity. The runtime floor `Node` stays closed at 8 constructors (`Leaf`, `Unleaf`, `Pair`, `Unpair`, `Switch`, `Loop`, `Box`, `Forget`) — zero magic primitives and zero untrusted axioms. Above that closed floor, a purely reflective library datatype **`EffGraph(Op)`** (adding a single data-level `Op(tag, regions)` constructor, never a 9th runtime primitive) lets IR dialects (`CpuOp`, `GpuOp`, `MemOp`, `DiffOp`, `MetaOp`) and type theories (`ProofOp`, `LinearOp`, `RefinementOp`, `CubicalOp`, `SepOp`, `SpecOp`) be defined with Disp's existing `Effect.idx` + `Enum.prefix` + `Enum.prism`. Every `Op` declares its control mode (`Tail1` / `Affine01` / `Multi`) and `default_impl : Option(EffGraph(BaseOp))`:
+   - **`Tail1` ops** (1-shot, linear-safe — 95% of IR & state ops) use **evidence passing** (passing active handlers on a wire) and **lazy multi-level lowering**, keeping high-level `Op` tags intact through optimization and peeling to `Box(default_impl)` only for reference specs or VDC verification — eliminating brittle bit-circuit `Box`-hash matching.
+   - **`Affine01` / `Multi` ops** (0-shot abort/prune, multi-shot branching/search/`Hole`) peel via **scoped CPS** (`Done | Yield(tag, payload, saved)`) *only* inside handled regions, with a static check forbidding `Multi` ops from capturing non-copyable linear wires.
+2. **Treat self-modification physically: catalysis, quiescence, and tiered continuous JIT.**
+   Physically, laws never rewrite themselves — fast signals occasionally rewrite slow structure sitting behind an energy barrier. A dynamic program `cfg` runs through `Box(catalytic_exec) : (cfg, arg) -> (cfg, out)` where threading `cfg` linearly guarantees **quiescence** (nothing edits a circuit while a signal is inside it) and **catalytic reuse** (0 code copies across loop iterations). When intercepted by a hardware tile or **tiered continuous partial-evaluating JIT** (Tier 0: Rust interpreter at $T_{\mathrm{ready}} \approx 0$ → Tier 1: Futamura partial evaluation folding away reflective interpreters, evidence wires, and stacked tags → Tier 2: verified x86/SPIR-V → Tier 3: async e-graph + layout transport hot-swapped via double buffering), each call site (`slotKey`) pays reconfiguration work (`configBits`) only on a **slot miss** (`prevHash != nextHash`), and runs at native speed with 0 reconfiguration on **slot hits**.
+3. **One verification mechanism (`Box` / `Op` refinement squares) composes everything.**
+   Using a **virtual double category** (VDC — a proof layer where horizontal chains are computations, vertical maps are representation encodings, and 2-cells are simulation proofs), every pass — e-graph rewrite, dialect peeler (`Eff.peel`), representation change, x86/GPU lowering, or `Box(catalytic_exec)` tile override — plugs into the same proof composition rule checked by [core/kernel.disp](core/kernel.disp). Rather than proving whole reflective passes globally, we cache **pre-proved per-op and per-rewrite VDC 2-cells** once and validate concrete JIT/optimizer outputs in microseconds via rule-trace replay + translation validation.
 4. **Stay hybrid on physical substrates.**
    Fixed-shape regions compile to flat registers, SIMD, x86/GPU code, or 2D reversible grids with zero heap allocation; unbounded dynamic trees (`Nat`, `List`, `Graph`) run on hash-consed arenas and linear-RAM `Box`es. We do not block compiler or synthesis progress on forcing dynamic trees onto a flat 2D cellular grid ([SUBSTRATE_GOALS.md](SUBSTRATE_GOALS.md)).
 
@@ -102,53 +104,82 @@ Every phase reports the same core metrics and obeys the same non-negotiable rule
      })
      ```
    - Differential-test `lib/wire/eval.disp` against the JS studio across all presets.
+   - Add the purely reflective effect-wiring library **`lib/wire/eff.disp`** (no runtime extension — `EffGraph(Empty)` erases straight to `Graph`):
+     ```disp
+     export Enum.new("EffMode", < Tail1, Affine01, Multi >)
+
+     export Enum.new("EffNode", {Op} => Enum.fix({Self} => <
+     	Leaf, Unleaf, Pair, Unpair,
+     	Switch : [List(Self), List(WireEdge), List(Self), List(WireEdge)],
+     	Loop   : [List(Self), List(WireEdge)],
+     	Box    : [List(Self), List(WireEdge)],
+     	Forget,
+     	Op     : [Op, List(Pair(List(Self), List(WireEdge)))],
+     >))
+
+     export Record.poly("EffGraph", {Op} => {
+     	nodes : List(EffNode(Op)),
+     	edges : List(WireEdge),
+     })
+
+     export Record.poly("OpSpec", {Op, BaseOp} => {
+     	mode         : Op -> EffMode,
+     	in_arity     : Op -> Nat,
+     	out_arity    : Op -> Nat,
+     	region_sigs  : Op -> List(Pair(Nat, Nat)),
+     	default_impl : Op -> Option(EffGraph(BaseOp)),
+     })
+     ```
+     Implement `peel_tail1` (direct substitution / evidence passing to `Box(default_impl)` with zero CPS overhead) and `peel_cps` (scoped `Done | Yield(tag, payload, saved)` lowering for `Affine01`/`Multi` regions, statically rejecting `Multi` ops that capture non-copyable linear wires).
 2. **Fast hash-consed Rust `Graph` evaluator (in `boot/disp-boot/`):**
    - Represent wire values as interned `u32` handles in a 2-shape (`Leaf | Fork`) hash-consed arena.
-   - Implement O(1) verified `Box`-hash fast paths for:
+   - Implement O(1) verified fast paths keyed by canonical `Op` tag (when lowered lazily from `EffGraph`) or canonical `Box` hash (on the closed floor) for:
      - `Box(copy_tree)` (O(1) handle copy while optionally recording logical tree-size work in profile mode; canonicalize `copyNat`/`dupNat`/`copy_bit` presets through this one shared `Box` hash so overrides actually fire),
      - `Box(tree_eq)` (O(1) handle equality),
      - `Box(catalytic_exec)` (direct cached graph compilation + slot hit/miss tracking),
      - `Box(mem_load)` / `Box(mem_store)` backed by reference-counted copy-on-write `u64[]` buffers (mutating in place whenever `refcount == 1` and copying on write otherwise — unconditionally sound even if a user-written `Loop`/`Switch` subgraph duplicates a handle without calling `Box(copy_tree)`).
    - Add `(box_hash, input_handles) -> output_handles` memoization (mirroring `boot/disp-boot/src/memo.rs`) so repeated sub-computations share work cleanly.
 
-**Pass when:** The Rust `Graph` evaluator matches both the JS simulator and `lib/wire/eval.disp` bit-for-bit on all presets (including exact logical `Work`, `Span`, `configBits`, and `erasedBits` in profiled mode), and matches or beats `disp-boot`'s straight Tree Calculus reducer (`--strict-kernel`, while tracking any gap vs. x86-morphism mode) on arithmetic, list/tree traversal, and interpreter benchmarks.
+**Pass when:** The Rust `Graph` evaluator matches both the JS simulator and `lib/wire/eval.disp` bit-for-bit on all presets (including exact logical `Work`, `Span`, `configBits`, and `erasedBits` in profiled mode), `lib/wire/eff.disp` peels `Tail1` and `Affine01`/`Multi` test dialects down to closed `Graph`s cleanly, and the Rust evaluator matches or beats `disp-boot`'s straight Tree Calculus reducer (`--strict-kernel`, while tracking any gap vs. x86-morphism mode) on arithmetic, list/tree traversal, and interpreter benchmarks.
 
 ---
 
 ### Phase 3 — Compiling Disp to Wire-Tree IR & Compositional Proofs (`VDC` + `x86` + `GPU`)
 **Goal:** Make wire-tree `Graph` Disp's real mid-level compiler IR, replacing ad-hoc first-order lowering (`lib/x86/fo_x86.disp`) and unifying CPU and GPU targets under composable refinement proofs.
 
-1. **Direct Disp → `Graph` compiler (`lib/wire/compile.disp`):**
-   - Lower directly from Disp's desugared AST (skipping `S`/`K`/`I` bracket abstraction in [lib/frontend/bracket.disp](lib/frontend/bracket.disp) / [lib/frontend/cir.disp](lib/frontend/cir.disp)).
+1. **Direct Disp → `EffGraph` compiler (`lib/wire/compile.disp`):**
+   - Lower directly from Disp's desugared AST (skipping `S`/`K`/`I` bracket abstraction in [lib/frontend/bracket.disp](lib/frontend/bracket.disp) / [lib/frontend/cir.disp](lib/frontend/cir.disp)) into `EffGraph(CpuOp + MemOp + MetaOp + LinearIO)` using **lazy multi-level lowering** — keeping `Op` tags intact through optimization and only peeling `Op(tag) -> Box(default_impl)` on demand for reference specs or VDC proofs.
    - **3-shape ↔ 2-shape & intensionality boundary:** gate wire-tree lowering on non-intensional code (using `Cap.Intensional` and `Tree`/`Any` separation) bridged by an explicit VDC vertical encoding arrow `Tree3 <-> Tree2`, leaving code that inspects function syntax via `triage` on the Tree Calculus path.
-   - **Linearity elaboration:** track variable use counts; emit `Box(copy_tree)` only on multi-use variables and `Forget` only on dropped variables.
+   - **Linearity & effect elaboration:** track variable use counts (emitting `Box(copy_tree)` / `Forget` only where needed), compile `Tail1` effects via **evidence passing** (threading handler tuples on wires, specialized away at compile/JIT time), and reserve scoped `peel_cps` for `Affine01`/`Multi` effects.
    - **Strict-dataflow preservation of laziness:** compile `if`, `&&`, `||`, and `delayed` thunks into `Switch` arms or explicit `(graph_tree, env_tree)` closures so discarded branches never execute (preserving Disp's `K`-discard termination domain).
    - **Defunctionalization:** compile static calls to direct `Box` nodes; reserve `Box(catalytic_exec)` for genuinely first-class closures.
 2. **Virtual Double Category proof shell (`lib/presheaf/vdc.disp` + `lib/wire/vdc.disp`):**
-   - Implement the two-layer split (superseding `lib/ir/` in [archive/research/RVSDG_VDC_PLAN.md](archive/research/RVSDG_VDC_PLAN.md)): fast untyped passes on flat `Graph` paired with kernel-checked VDC simulation 2-cells (`RelVDC`):
+   - Implement the two-layer split (superseding `lib/ir/` in [archive/research/RVSDG_VDC_PLAN.md](archive/research/RVSDG_VDC_PLAN.md)): fast untyped passes on flat `EffGraph`/`Graph` paired with kernel-checked VDC simulation 2-cells (`RelVDC`):
      - Vertical composition of optimization passes (`pass_1 ; pass_2 ; lower`),
-     - Horizontal congruence lifting sub-graph rewrites automatically through `Switch`, `Loop`, and `Box`,
+     - Horizontal congruence lifting sub-graph rewrites automatically through `Switch`, `Loop`, `Box`, and `Op`,
+     - **Per-op handler soundness lifting:** proving one cached VDC square per `Op` (`target_handler(op)` simulates `default_impl(op)`) automatically certifies peeling/lowering an entire `EffGraph(Op)` without proving the whole compiler pass globally,
      - Cartesian restrictions framing disjoint linear-RAM wires via [lib/presheaf/pcm.disp](lib/presheaf/pcm.disp) (`MaskPCM`), so `TokSplit`/`TokJoin` trap on overlap and commute cleanly on disjoint masks.
-3. **Verified hardware lowering (`Box` → x86-64 & GPU SPIR-V):**
-   - Lower fixed-shape `Graph` regions (`BitsN`, `U64`, `StaticPair`, linear RAM) to `lib/x86/` with a **spill-safe register allocator** (live-interval `last_uses`, balanced `[RSP + slot*8]` frames or explicit `Result.Err("reg_exhausted")`, never silently aliasing a reserved register), validated by a `Graph → x86` translation validator (or staged via `FO_IR` into [lib/x86/verify.disp](lib/x86/verify.disp) plus `x86_verify_pseudo_standalone`) and executed via `boot/disp-boot/src/morphism.rs`.
-   - Lower GPU-eligible `Graph` regions to `lib/gpu/` (validated by `lib/gpu/proofs.disp` and executed via reproducible Vulkan harnesses on both DGX Sparks).
-   - Lower fixed-width reversible subgraphs optionally to the 2D reconfigurable cell model ([research/SIGNAL_FABRIC.md](research/SIGNAL_FABRIC.md)) for energy/area estimation.
+3. **Verified hardware handlers & Tier 0→2 continuous JIT (`EffGraph` → x86-64 & GPU SPIR-V):**
+   - Lower fixed-shape `EffGraph(CpuOp + MemOp)` regions (`BitsN`, `U64`, `StaticPair`, linear RAM) to `lib/x86/` via a typed x86 handler with a **spill-safe register allocator** (live-interval `last_uses`, balanced `[RSP + slot*8]` frames or explicit `Result.Err("reg_exhausted")`, never silently aliasing a reserved register), validated by a `Graph → x86` translation validator (or staged via `FO_IR` into [lib/x86/verify.disp](lib/x86/verify.disp) plus `x86_verify_pseudo_standalone`) and executed via `boot/disp-boot/src/morphism.rs`.
+   - Attach **Tier 0→2 continuous partial-evaluating JIT** to `Box(catalytic_exec)` slots: cold slots run in the Tier 0 Rust interpreter ($T_{\mathrm{ready}} \approx 0$); hot slots run Tier 1 Futamura specialization (`specialize(handler, cfg)`, folding away evidence wires, interpreter dispatch, and stacked tags) and Tier 2 verified x86 lowering.
+   - Lower GPU-eligible `EffGraph(GpuOp + MemOp)` regions to `lib/gpu/` (validated by `lib/gpu/proofs.disp` and executed via reproducible Vulkan harnesses on both DGX Sparks).
+   - Lower fixed-width reversible subgraphs (`EffGraph(RevOp)`) optionally to the 2D reconfigurable cell model ([research/SIGNAL_FABRIC.md](research/SIGNAL_FABRIC.md)) for energy/area estimation.
 
 **Pass when:** Real Disp workloads — starting with unsigned 32-bit array reduction, `lib/stage/` kernels, and `lib/frontend/parse.disp` — compile `Disp → Graph → verified x86-64` (plus SPIR-V on GPU targets), run faster than `disp-boot` Tree Calculus, and emit one composed VDC certificate verified by `core/kernel.disp`.
 
 ---
 
-### Phase 4 — Verified Compositional Optimization Over Wire-Tree `Box`es
-**Goal:** Move Disp's optimization flywheel ([lib/search/](lib/search/), [lib/flywheel/](lib/flywheel/)) onto structured wire-tree graphs, where rewrites are compositional, valid by construction, and scored on real hardware.
+### Phase 4 — Verified Compositional Optimization & IR-Space Search Over `EffGraph(Op)`
+**Goal:** Move Disp's optimization flywheel ([lib/search/](lib/search/), [lib/flywheel/](lib/flywheel/)) onto structured effect-wiring graphs, searching over **IR dialect rows, handler chains, and layouts** where every rewrite is compositional, valid by construction, and scored on real hardware.
 
-1. **Structured rewrite families (every rule emits a VDC 2-cell):**
-   - **Acyclic e-graph rewrites** ([lib/search/egraph.disp](lib/search/egraph.disp), [lib/search/linmem.disp](lib/search/linmem.disp)): dead-wire / `Forget` elimination, `copy_tree` hoisting, Bennett compute-copy-uncompute for reversible fragments, `Box` fusion, loop-invariant hoisting, and `Switch` folding.
-   - **Representation transport** ([lib/search/repr_transport.disp](lib/search/repr_transport.disp)): automatically swapping unary `Nat` ↔ balanced `U64`, linked lists ↔ linear-RAM arrays, or AoS ↔ SoA layouts via tight vertical encoding arrows in the VDC.
-   - **Specialization & space-time rewrites:** partial evaluation (`specialize(cfg, env)` turning per-iteration `copyTree(env)` into one-time `Box` config), loop unrolling / vectorization, and double-buffering `Box(catalytic_exec)` when `Span` dominates `area`.
+1. **Structured rewrite & dialect-search families (every rule emits a cached VDC 2-cell):**
+   - **Dialect lifting, peeling & acyclic e-graphs** ([lib/search/egraph.disp](lib/search/egraph.disp), [lib/search/linmem.disp](lib/search/linmem.disp)): run algebraic e-graphs *above* bit-level lowering (on `EffGraph(CpuOp)`, `EffGraph(GpuOp)`, `EffGraph(DiffOp)`), lift loops into higher dialect ops (`GpuOp.ParReduce`, `CpuOp.SimdVec4`, reverse-mode `DiffOp` pullbacks), eliminate dead wires/`Forget`, hoist `copy_tree` and loop invariants, fold `Switch`, apply Bennett compute-copy-uncompute on reversible fragments, and pick the lowest-loss peeler + target handler chain.
+   - **Representation transport** ([lib/search/repr_transport.disp](lib/search/repr_transport.disp)): automatically swapping unary `Nat` ↔ balanced `U64`, linked lists ↔ linear-RAM arrays, or AoS ↔ SoA layouts via tight vertical encoding arrows in the VDC across `Op`/`Box` boundaries.
+   - **Specialization, space-time rewrites & Tier 3 async JIT:** partial evaluation (`specialize(cfg, env)` turning per-iteration `copyTree(env)` and constant evidence wires into one-time `Box` config), loop unrolling / vectorization, and Tier 3 asynchronous background optimization hot-swapped into live `Box(catalytic_exec)` slots via double-buffering when `Span` dominates `area`.
 2. **Multi-fidelity scoring & verification funnel:**
    - **Stage 1 (cheap proxy):** static/profiled `Work`, `Span`, `configBits`, `erasedBits`, `area`.
    - **Stage 2 (calibrated simulator):** `lib/x86/sim.disp` out-of-order CPU model and `research/signal-fabric/` fabric model (recalibrated whenever rank disagrees with silicon).
-   - **Stage 3 (differential filter + formal proof):** fast property/fuzz check discards bad candidates in milliseconds; survivors must pass a full VDC proof check in `core/kernel.disp`.
+   - **Stage 3 (differential filter + fast proof validation):** fast property/fuzz check discards bad candidates in milliseconds; survivors validate via **rule-trace replay of pre-proved VDC 2-cells + translation validation** checked by `core/kernel.disp` (never proving whole search passes globally).
    - **Stage 4 (real silicon measurement):** alternating paired timings (`RDPRU`/`RDTSCP` on x86, persistent-device Vulkan timestamps on both DGX Sparks), charging discovery and compile time into $L$.
 3. **Interruptible, replayable, two-Spark distributed search:**
    - Make search step-bounded and resumable from an explicit frontier ([lib/search/trial.disp](lib/search/trial.disp), [lib/search/scorer.disp](lib/search/scorer.disp)).
@@ -158,18 +189,18 @@ Every phase reports the same core metrics and obeys the same non-negotiable rule
 
 ---
 
-### Phase 5 — Symbolic Type Checking & Spec-Driven Program Synthesis
-**Goal:** Go from *optimizing* a given reference program to *synthesizing* a verified, fast program directly from a formal specification ([GOALS.md](GOALS.md), [TYPE_SYSTEM_GOALS.md](TYPE_SYSTEM_GOALS.md)).
+### Phase 5 — Composable Effect-Handler Type Theories & Spec-Driven Synthesis
+**Goal:** Go from *optimizing* a given reference program to *synthesizing* a verified, fast program directly from a formal specification ([GOALS.md](GOALS.md), [TYPE_SYSTEM_GOALS.md](TYPE_SYSTEM_GOALS.md)) — preserving and generalizing Disp's composable algebraic-effect type-theory architecture ([core/kernel.disp](core/kernel.disp), [core/power_kernels.disp](core/power_kernels.disp)) over `EffGraph`.
 
-1. **Standalone symbolic evaluator / refuter over `Graph` (`lib/wire/sym_eval.disp`):**
-   - Implement the [TYPE_SYSTEM_GOALS.md](TYPE_SYSTEM_GOALS.md) checker directly on wire-tree graphs: run `Graph`s on unknown wires (`VSym`), split on `Switch`, check `Loop` invariants via either explicit well-founded subterm decrease or step-indexed partial-correctness induction (Check 3 of `TYPE_SYSTEM_GOALS.md`), reuse proved lemmas at `Box` cuts, and handle `Pi` elimination at `Box(catalytic_exec)`.
-   - Benchmark it head-to-head against [core/kernel.disp](core/kernel.disp) + [core/sym_machine.disp](core/sym_machine.disp). Only migrate the root Disp kernel off Tree Calculus if the wire-tree checker wins decisively on speed, memory, and proof simplicity **and** passes equivalent external soundness verification in Lean 4 / Rocq 9.
-2. **Counterexample-Guided Inductive Synthesis (CEGIS) over typed `Graph` holes:**
-   - Represent partial programs as linear `Graph`s with typed `Hole(in_pred, out_pred)` `Box`es.
-   - **Tight synthesis loop:**
-     1. Propose candidate `Box` graphs filling a hole (combining bottom-up enumeration over the `Box` library, type-directed sketching, e-graph rewriting, and optional metered/logged external LLM proposals).
-     2. Run the **refuter** (concrete fast evaluator on accumulated counterexample inputs) to reject wrong candidates in microseconds.
-     3. Run the **symbolic checker** to prove the survivor satisfies the specification for *all* inputs (or extract a new concrete counterexample input to tighten step 2!).
+1. **Composable type-theory handler tower over `EffGraph` (`lib/wire/sym_eval.disp`):**
+   - **Core trusted proof-effect row (`CoreProofOp`):** mirror [core/kernel.disp](core/kernel.disp) (`PureOp + PiOp + UnivOp + IndOp + WOp + TreeRecOp + WRecOp + IntensionalOp` + optional [core/power_kernels.disp](core/power_kernels.disp) tiers) as passive proof trees walked by composable handlers (`H_PURE`..`H_INTENSIONAL`), implementing [TYPE_SYSTEM_GOALS.md](TYPE_SYSTEM_GOALS.md) on wire-tree graphs (unknown wires `VSym`, `Switch` splitting, well-founded subterm decrease or step-indexed partial-correctness induction on `Loop`, memoized `Box`/`Op` cuts, and `Pi` elimination at `Box(catalytic_exec)`).
+   - **Derived type-theory effect rows (untrusted until peeled or proved sound):** encode `LinearOp` (strict/affine/graded/Bennett usage), `RefinementOp` (liquid subtyping / LIA), `CubicalOp` (`Path`/`Coe`/`Ua` transport), `SepOp` (`MaskPCM` framing), and `StlcOp` ($O(n)$ checking) as `Effect.idx` rows whose `default_impl` peels into `CoreProofOp` certificates (or carries a one-time soundness theorem justifying a fast direct handler).
+   - Compile the checker's hot path to a verified native morphism (Tier 2) and benchmark it head-to-head against [core/kernel.disp](core/kernel.disp) + [core/sym_machine.disp](core/sym_machine.disp). Only migrate the root Disp kernel off Tree Calculus if the wire-tree checker wins decisively on speed, memory, and proof simplicity **and** passes equivalent external soundness verification in Lean 4 / Rocq 9.
+2. **Unified `SpecOp` (Refuter / Symbolic Checker / CEGIS Synthesizer):**
+   - Define `SpecOp` (`Assume(pred)`, `Assert(pred)`, `SymFresh`, `Hole(in_pred, out_pred)`) so one partial `EffGraph(SpecOp + ...)` runs directly under **three handlers**:
+     1. **Proposer + CEGIS handler (`Multi`):** fills typed `Hole`s via bottom-up enumeration over the `Op`/`Box` library, type-directed sketching, e-graph rewriting, and optional metered/logged external LLM proposals.
+     2. **Concrete refuter handler (`Affine01`):** runs the fast concrete evaluator on accumulated counterexample inputs, aborting on `Assert(false)` in microseconds.
+     3. **Symbolic checker handler (`Multi`):** splits on `Switch` with `Assume`, invokes `CoreProofOp` and derived theory handlers to prove the survivor for *all* inputs (or extracts a new concrete counterexample input to tighten step 2!).
      4. Feed verified solutions straight into the **Phase 4 hardware optimizer** to minimize $L$ for the target machine.
    - Always run a paired **zero-LLM evaluation** alongside any LLM-seeded run so pure symbolic search progress is measured honestly.
 
@@ -183,8 +214,8 @@ Every phase reports the same core metrics and obeys the same non-negotiable rule
 1. **Make the optimizer itself a collection of `Graph`s in `Box(catalytic_exec)` slots:**
    - Express the **editable tower** as content-addressed `Graph`s: candidate proposers, rewrite-rule miners, proof tactics, cost/latency predictors, search schedulers, and library extractors (generalizing [lib/flywheel/meta_outer.disp](lib/flywheel/meta_outer.disp)).
    - Keep the **trusted floor strictly outside the editable `Graph`**: the verification kernel, external loss function, hardware timing harness, budget enforcer, and held-out exam streams cannot be edited by any successor.
-2. **Idle practice & `Box` library compression (between requests):**
-   - When developer queues are empty (within an idle compute budget), mine recurring winning subgraphs into new content-addressed `Box` abstractions, discover and formally verify new algebraic rewrite rules and proof lemmas, and calibrate cost predictors where simulator rank disagrees with real silicon.
+2. **Idle practice, `Op`/`Box` library compression & theory/dialect discovery (between requests):**
+   - When developer queues are empty (within an idle compute budget), mine recurring winning subgraphs into new content-addressed `Box` abstractions and **new derived `Op` definitions** — both custom IR ops/kernels (with verified x86/SPIR-V handlers) and fast derived type-theory decision procedures / tactics (whose `default_impl` peels into `CoreProofOp` or carries a kernel-checked soundness proof) — discover and verify new algebraic rewrite rules, and calibrate cost predictors where simulator rank disagrees with real silicon.
    - Enforce the **size budget `S`** by compressing or pruning low-value archive entries (`lib/flywheel/archive.disp`) so retained state does not bloat unboundedly.
 3. **Double-buffered multi-generation promotion:**
    - Stage candidate successor `Opt_{k+1}` beside incumbent `Opt_k` in isolated execution (the exact same double-buffered pattern validated in Phase 1).
@@ -200,8 +231,9 @@ Every phase reports the same core metrics and obeys the same non-negotiable rule
 | Risk | Where it shows up | Concrete mitigation / fallback |
 | --- | --- | --- |
 | **Wire-tree Rust evaluator is slower than Tree Calculus** (due to literal linear copying/dropping) | Phase 2 | Hash-consed 2-shape arena + O(1) `Box(copy_tree)`/`Box(tree_eq)` overrides + `(box_hash, inputs)` memoization; must beat or match `disp-boot` before starting Phase 3. |
-| **Higher-order closures spend too much time in `Box(catalytic_exec)`** | Phase 3 | Defunctionalize static calls to `Box`, specialize hot `(cfg, env)` closures via partial evaluation, and attach native JIT compilation directly to `Box(catalytic_exec)` slot loads. |
-| **VDC proof checking becomes too slow in `core/kernel.disp`** | Phase 3–4 | Verify at coarse `Box` granularity with memoized cuts (`as(T, pf)`), keep fuzzing strictly ahead of proving in the funnel, and accelerate checking via the Phase 5 symbolic graph checker. |
+| **Higher-order closures or reflective handlers pay interpreter / CPS overhead** | Phase 3–5 | Defunctionalize static calls to `Box`, use **evidence passing** (zero CPS) for all `Tail1` effects, restrict `peel_cps` to local `Affine01`/`Multi` regions, and run **Tier 0→2 continuous partial-evaluating JIT** on hot `Box(catalytic_exec)` slots. |
+| **`Multi` handlers capture non-copyable linear resources** | Phase 2–5 | Enforce a static linearity check in `peel_cps` restricting captured continuation state to copyable trees or CoW-backed arrays; keep non-copyable hardware handles strictly `Tail1`. |
+| **VDC proof checking stalls the continuous JIT or optimizer** | Phase 3–4 | Pre-prove and cache per-op / per-rewrite VDC 2-cells once, validate concrete outputs via rule-trace replay + fast translation validation, keep fuzzing ahead of proving, and compile hot checker paths to verified native morphisms. |
 | **Combinatorial synthesis stalls on non-trivial algorithms** | Phase 5 | Combine typed hole decomposition, bottom-up `Box` library compression, CEGIS counterexamples, and metered LLM seeding (verified identically, always compared against zero-LLM). |
 | **Self-modification overfits to past tasks or bloats archive state** | Phase 6 | Enforce retained-state cap `S`, evaluate on single-use held-out streams with exact-answer recall tests, bill discovery/config work into $L$, and keep the judge immutable. |
 
