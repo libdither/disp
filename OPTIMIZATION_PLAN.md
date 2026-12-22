@@ -9,7 +9,7 @@ The [previous plan](https://github.com/libdither/disp/blob/3384c72e682a620d7b547
 ## 1. Core Architectural Bets (Why This Path Is Likely to Work)
 
 Earlier synthesis and compiler efforts ran into two walls at once:
-1. **Flat machine IRs (`lib/x86/`)** have a huge invalid search space and make verification hard because control flow, stack frames, and aliasing must be reverse-engineered back out ([research/RVSDG_VDC_PLAN.md](research/RVSDG_VDC_PLAN.md)).
+1. **Flat machine IRs (`lib/x86/`)** have a huge invalid search space and make verification hard because control flow, stack frames, and aliasing must be reverse-engineered back out (see the superseded RVSDG plan at [archive/research/RVSDG_VDC_PLAN.md](archive/research/RVSDG_VDC_PLAN.md), whose Virtual Double Category proof shell and spill-safe x86 / `MaskPCM` framing rules are folded into Phase 3 below).
 2. **Self-rewriting calculi (Tree Calculus / interaction nets)** are clean to reflect on, but spend ~97% of work copying code and ~2,800× energy rewriting matter on every step ([research/SIGNAL_FABRIC.md](research/SIGNAL_FABRIC.md)).
 
 The wire-tree calculus avoids both traps by enforcing four strict boundaries:
@@ -53,20 +53,20 @@ Every phase reports the same core metrics and obeys the same non-negotiable rule
 **Goal:** Validate the physical self-modification model interactively in the simulator *without* bloating the 8-constructor core, and freeze the ADT before writing Rust/Disp compilers against it.
 
 1. **Catalytic self-interpreter (`Box(catalytic_exec)`):**
-   - Keep `Node` at 8 constructors. Add `catalytic_exec : (cfg, arg) -> (cfg, out)` inside the existing 8-constructor calculus (wrapping `presets/interpreter.js` by preserving `cfg` intact), plus thin arity wrappers `exec_n_m` where helpful.
-   - Add a **Reconfigurable Tile Override** keyed by `Box(catalytic_exec)`'s structural hash in `core/eval.js`:
-     - Tracks `slots` keyed by call-site path (`[...path, id].join('/')`), persisted across `Loop` iterations and coroutine `Yield`/`Resume` turns.
-     - **Hierarchical reset:** reconfiguring an outer slot wipes all descendant slot entries (`key.startsWith(slotKey + '.')`).
-     - **Cost-only purity invariant:** `slots` affects only `reconfigCount`, `totalConfigBits`, and `Span` — never output values.
-     - On miss (`prevHash !== nextHash`), bills `configBits = treeSize(cfgTree)` and compiles the graph; on hit, bills `0` config bits and runs the compiled tile directly.
+   - Keep `Node` at 8 constructors. Add `catalytic_exec : (cfg, arg) -> (cfg, out)` inside the existing 8-constructor calculus (wrapping `presets/interpreter.js` by copying `cfg` before passing it to the destructive interpreter so `cfg` exits intact; the pure spec therefore still pays copy/erasure work, while 0 copies/erasures is realized by the Reconfigurable Tile override below), plus thin arity wrappers `exec_n_m` where helpful.
+   - Add a **Reconfigurable Tile Override** keyed by `Box(catalytic_exec)`'s structural hash in `core/eval.js` (widening the override hook and `verifyOverride` beyond pure `fn(xs)` so execution overrides can receive slot state, depth budget, and wire timestamps while remaining value-pure):
+     - Tracks `slots` keyed by one uniform call-site path (`[...path, id].join('/')`), persisted across `Loop` iterations and threaded through `stepCoroutine` across `Yield`/`Resume` turns.
+     - **Hierarchical reset:** child frames inside a loaded tile push `${id}.tile`, and reconfiguring an outer slot wipes all descendant slot entries (`key.startsWith(slotKey + '.')`).
+     - **Cost-only purity & honest accounting:** `slots` affects only `reconfigCount`, `totalConfigBits`, and `Span` — never output values — and executing a loaded tile propagates the payload `cfg`'s own internal `Work`, `Span`, and `erasedBits` (unlike a value-only override that hides internal `Forget` nodes).
+     - On miss (`prevHash !== nextHash`), bills `configBits = treeSize(strippedCfgTree)` (excluding UI `notes`) and compiles the graph; on hit, bills `0` config bits and runs the compiled tile directly.
      - Add a `maxDepth` guard alongside `maxSteps` to catch unbounded recursive `catalytic_exec` cleanly.
 2. **Parallel `Span` metric:**
    - Track a `readyAt` timestamp per wire in `core/eval.js`; each firing outputs at `max(in.readyAt) + opTime` (with slot misses adding config latency). Report both `Work` and `Span` so parallel double-buffering beats sequential in-place rewriting quantitatively.
 3. **Visualizer & presets:**
    - Add 4 presets: `exec_map` (1 reconfig, 0 code copies/erasures across list elements), `exec_self_upgrade` (in-place `meta_dagger` rewrite on one slot), `exec_hot_swap` (2 parallel slots: build while serving), and `exec_adaptive_repl` (coroutine holding `cfg` across I/O turns with 0 reconfigs until upgraded live).
    - Render `Box(catalytic_exec)` (when tile override is active) as a live morphing schematic of the loaded graph, allow zooming straight into the dynamically loaded graph at any timeline step, add `Reconfigs` + `Span` to the stats bar, and show slot history in `Reflection` + override toggle in `Hardware`.
-4. **Freeze the `Switch` / `dagger` decision:**
-   - Fix the pre-existing `isReversible` wart in `core/graph.js` where `Box`-wrapping a `Switch` arm's output breaks `dagger` (either chase `terminal()` through `Box` or adopt shape-preserving `Switch` + `Swap` as a 9th reversible-only primitive), then freeze the binary-tree encoding of `Graph`.
+4. **Freeze the `Switch` / `dagger` & canonical `Graph` encoding decisions:**
+   - Settle the pre-existing `isReversible` wart in `core/graph.js` before freezing the ADT: chasing `terminal()` through `Box` fixes only `Box`-wrapped `Leaf`/`Pair` outputs (not passthrough/nested-`Switch`/`Loop` arms), whereas adopting constructor-preserving `Switch` + `Swap` (a 9th reversible-only primitive) makes `dagger` 100% blind and syntactic. Decide 8 vs. 9 explicitly and freeze the canonical binary-tree encoding of `Graph` with UI `notes` stripped outside the canonical `(nodes, edges)` tree so JS and Disp reflection encodings match bit-for-bit.
 
 **Pass when:** `npm test` passes all unit and Playwright browser tests; `verifyOverride` confirms the Reconfigurable Tile override agrees with the pure 8-constructor `catalytic_exec` spec on every test input; `exec_map` records exactly 1 reconfig and 0 erasures on elements 2..N; `exec_hot_swap` strictly beats `exec_self_upgrade` on `Span`.
 
@@ -105,13 +105,13 @@ Every phase reports the same core metrics and obeys the same non-negotiable rule
 2. **Fast hash-consed Rust `Graph` evaluator (in `boot/disp-boot/`):**
    - Represent wire values as interned `u32` handles in a 2-shape (`Leaf | Fork`) hash-consed arena.
    - Implement O(1) verified `Box`-hash fast paths for:
-     - `Box(copy_tree)` (O(1) handle copy while optionally recording logical tree-size work in profile mode),
+     - `Box(copy_tree)` (O(1) handle copy while optionally recording logical tree-size work in profile mode; canonicalize `copyNat`/`dupNat`/`copy_bit` presets through this one shared `Box` hash so overrides actually fire),
      - `Box(tree_eq)` (O(1) handle equality),
      - `Box(catalytic_exec)` (direct cached graph compilation + slot hit/miss tracking),
-     - `Box(mem_load)` / `Box(mem_store)` backed by in-place `u64[]` buffers when static linearity confirms the memory wire never reaches `copy_tree` (copy-on-write fallback otherwise).
+     - `Box(mem_load)` / `Box(mem_store)` backed by reference-counted copy-on-write `u64[]` buffers (mutating in place whenever `refcount == 1` and copying on write otherwise — unconditionally sound even if a user-written `Loop`/`Switch` subgraph duplicates a handle without calling `Box(copy_tree)`).
    - Add `(box_hash, input_handles) -> output_handles` memoization (mirroring `boot/disp-boot/src/memo.rs`) so repeated sub-computations share work cleanly.
 
-**Pass when:** The Rust `Graph` evaluator matches both the JS simulator and `lib/wire/eval.disp` bit-for-bit on all presets (including exact logical `Work`, `Span`, `configBits`, and `erasedBits` in profiled mode), and matches or beats `disp-boot`'s Tree Calculus reducer on arithmetic, list/tree traversal, and interpreter benchmarks.
+**Pass when:** The Rust `Graph` evaluator matches both the JS simulator and `lib/wire/eval.disp` bit-for-bit on all presets (including exact logical `Work`, `Span`, `configBits`, and `erasedBits` in profiled mode), and matches or beats `disp-boot`'s straight Tree Calculus reducer (`--strict-kernel`, while tracking any gap vs. x86-morphism mode) on arithmetic, list/tree traversal, and interpreter benchmarks.
 
 ---
 
@@ -119,17 +119,19 @@ Every phase reports the same core metrics and obeys the same non-negotiable rule
 **Goal:** Make wire-tree `Graph` Disp's real mid-level compiler IR, replacing ad-hoc first-order lowering (`lib/x86/fo_x86.disp`) and unifying CPU and GPU targets under composable refinement proofs.
 
 1. **Direct Disp → `Graph` compiler (`lib/wire/compile.disp`):**
-   - Lower directly from Disp's desugared AST (skipping `S`/`K`/`I` bracket abstraction in [lib/frontend/cir.disp](lib/frontend/cir.disp)).
+   - Lower directly from Disp's desugared AST (skipping `S`/`K`/`I` bracket abstraction in [lib/frontend/bracket.disp](lib/frontend/bracket.disp) / [lib/frontend/cir.disp](lib/frontend/cir.disp)).
+   - **3-shape ↔ 2-shape & intensionality boundary:** gate wire-tree lowering on non-intensional code (using `Cap.Intensional` and `Tree`/`Any` separation) bridged by an explicit VDC vertical encoding arrow `Tree3 <-> Tree2`, leaving code that inspects function syntax via `triage` on the Tree Calculus path.
    - **Linearity elaboration:** track variable use counts; emit `Box(copy_tree)` only on multi-use variables and `Forget` only on dropped variables.
    - **Strict-dataflow preservation of laziness:** compile `if`, `&&`, `||`, and `delayed` thunks into `Switch` arms or explicit `(graph_tree, env_tree)` closures so discarded branches never execute (preserving Disp's `K`-discard termination domain).
    - **Defunctionalization:** compile static calls to direct `Box` nodes; reserve `Box(catalytic_exec)` for genuinely first-class closures.
 2. **Virtual Double Category proof shell (`lib/presheaf/vdc.disp` + `lib/wire/vdc.disp`):**
-   - Implement the two-layer split from [research/RVSDG_VDC_PLAN.md](research/RVSDG_VDC_PLAN.md): fast untyped passes on `Graph` paired with kernel-checked VDC simulation 2-cells:
+   - Implement the two-layer split (superseding `lib/ir/` in [archive/research/RVSDG_VDC_PLAN.md](archive/research/RVSDG_VDC_PLAN.md)): fast untyped passes on flat `Graph` paired with kernel-checked VDC simulation 2-cells (`RelVDC`):
      - Vertical composition of optimization passes (`pass_1 ; pass_2 ; lower`),
      - Horizontal congruence lifting sub-graph rewrites automatically through `Switch`, `Loop`, and `Box`,
-     - Cartesian restrictions framing disjoint linear-RAM wires via [lib/presheaf/pcm.disp](lib/presheaf/pcm.disp) (`MaskPCM`).
+     - Cartesian restrictions framing disjoint linear-RAM wires via [lib/presheaf/pcm.disp](lib/presheaf/pcm.disp) (`MaskPCM`), so `TokSplit`/`TokJoin` trap on overlap and commute cleanly on disjoint masks.
 3. **Verified hardware lowering (`Box` → x86-64 & GPU SPIR-V):**
-   - Lower fixed-shape `Graph` regions (`BitsN`, `U64`, `StaticPair`, linear RAM) to `lib/x86/` (validated by [lib/x86/verify.disp](lib/x86/verify.disp) and executed via `boot/disp-boot/src/morphism.rs`) and to `lib/gpu/` (validated by `lib/gpu/proofs.disp` and executed via reproducible Vulkan harnesses on both DGX Sparks).
+   - Lower fixed-shape `Graph` regions (`BitsN`, `U64`, `StaticPair`, linear RAM) to `lib/x86/` with a **spill-safe register allocator** (live-interval `last_uses`, balanced `[RSP + slot*8]` frames or explicit `Result.Err("reg_exhausted")`, never silently aliasing a reserved register), validated by a `Graph → x86` translation validator (or staged via `FO_IR` into [lib/x86/verify.disp](lib/x86/verify.disp) plus `x86_verify_pseudo_standalone`) and executed via `boot/disp-boot/src/morphism.rs`.
+   - Lower GPU-eligible `Graph` regions to `lib/gpu/` (validated by `lib/gpu/proofs.disp` and executed via reproducible Vulkan harnesses on both DGX Sparks).
    - Lower fixed-width reversible subgraphs optionally to the 2D reconfigurable cell model ([research/SIGNAL_FABRIC.md](research/SIGNAL_FABRIC.md)) for energy/area estimation.
 
 **Pass when:** Real Disp workloads — starting with unsigned 32-bit array reduction, `lib/stage/` kernels, and `lib/frontend/parse.disp` — compile `Disp → Graph → verified x86-64` (plus SPIR-V on GPU targets), run faster than `disp-boot` Tree Calculus, and emit one composed VDC certificate verified by `core/kernel.disp`.
@@ -160,8 +162,8 @@ Every phase reports the same core metrics and obeys the same non-negotiable rule
 **Goal:** Go from *optimizing* a given reference program to *synthesizing* a verified, fast program directly from a formal specification ([GOALS.md](GOALS.md), [TYPE_SYSTEM_GOALS.md](TYPE_SYSTEM_GOALS.md)).
 
 1. **Standalone symbolic evaluator / refuter over `Graph` (`lib/wire/sym_eval.disp`):**
-   - Implement the [TYPE_SYSTEM_GOALS.md](TYPE_SYSTEM_GOALS.md) checker directly on wire-tree graphs: run `Graph`s on unknown wires (`VSym`), split on `Switch`, apply structural induction on `Loop`, reuse proved lemmas at `Box` cuts, and handle `Pi` elimination at `Box(catalytic_exec)`.
-   - Benchmark it head-to-head against [core/kernel.disp](core/kernel.disp) + [core/sym_machine.disp](core/sym_machine.disp). Only migrate the root Disp kernel off Tree Calculus if the wire-tree checker wins decisively on speed, memory, and proof simplicity.
+   - Implement the [TYPE_SYSTEM_GOALS.md](TYPE_SYSTEM_GOALS.md) checker directly on wire-tree graphs: run `Graph`s on unknown wires (`VSym`), split on `Switch`, check `Loop` invariants via either explicit well-founded subterm decrease or step-indexed partial-correctness induction (Check 3 of `TYPE_SYSTEM_GOALS.md`), reuse proved lemmas at `Box` cuts, and handle `Pi` elimination at `Box(catalytic_exec)`.
+   - Benchmark it head-to-head against [core/kernel.disp](core/kernel.disp) + [core/sym_machine.disp](core/sym_machine.disp). Only migrate the root Disp kernel off Tree Calculus if the wire-tree checker wins decisively on speed, memory, and proof simplicity **and** passes equivalent external soundness verification in Lean 4 / Rocq 9.
 2. **Counterexample-Guided Inductive Synthesis (CEGIS) over typed `Graph` holes:**
    - Represent partial programs as linear `Graph`s with typed `Hole(in_pred, out_pred)` `Box`es.
    - **Tight synthesis loop:**
@@ -207,4 +209,4 @@ Every phase reports the same core metrics and obeys the same non-negotiable rule
 
 ## 5. Immediate Next Action
 
-Start **Phase 1** on a review branch off `main` in [research/linear-effect-wiring/](research/linear-effect-wiring/): add `Box(catalytic_exec)`, the verified Reconfigurable Tile override (with hierarchical slot reset, `configBits`, and `maxDepth`), parallel `Span`, the 4 self-modification presets (`exec_map`, `exec_self_upgrade`, `exec_hot_swap`, `exec_adaptive_repl`), and live tile visualization — keeping the 8-constructor core closed. Baseline reproduction scripts for existing local flywheel experiments remain at [scripts/optimizer-study.py](scripts/optimizer-study.py) and [research/LIFETIME_OPTIMIZATION.md](research/LIFETIME_OPTIMIZATION.md).
+Start **Phase 1** directly on `main` in [research/linear-effect-wiring/](research/linear-effect-wiring/): add `Box(catalytic_exec)`, the verified Reconfigurable Tile override (with hierarchical slot reset, `configBits`, `maxDepth`, and propagated payload `Work`/`Span`/`erasedBits`), parallel `Span`, the 4 self-modification presets (`exec_map`, `exec_self_upgrade`, `exec_hot_swap`, `exec_adaptive_repl`), and live tile visualization — settling the 8-vs-9 `Switch`/`dagger` & stripped-`notes` encoding decisions before freezing the ADT. Baseline reproduction scripts for existing local flywheel experiments remain at [scripts/optimizer-study.py](scripts/optimizer-study.py) and [research/LIFETIME_OPTIMIZATION.md](research/LIFETIME_OPTIMIZATION.md).

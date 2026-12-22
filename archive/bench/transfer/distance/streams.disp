@@ -1,0 +1,39 @@
+open use "../../../lib/surface.disp"
+
+rec concatenate : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, concatenate(xs.tail, ys)) }
+
+rec notation : {expr : Tree} -> List(Nat) :=>
+	if (is_fork(expr)) { concatenate(notation(expr.fst), cons(2, notation(expr.snd))) }
+	else if (is_stem(expr)) { [1] } else { [0] }
+
+rec active_rows : {rows : List(List(Nat)), mask : List(Nat)} -> List(Nat) :=>
+	if (rows.is_nil) { [] } else if (mask.is_nil) { [] }
+	else if (is_zero(mask.head)) { active_rows(rows.tail, mask.tail) }
+	else { concatenate(rows.head, cons(0, active_rows(rows.tail, mask.tail))) }
+
+rec interpolate : {frame : List(Nat), values : List(Nat)} -> List(Nat) :=>
+	if (values.is_nil) { frame }
+	else { concatenate(frame, cons(values.head, interpolate(frame, values.tail))) }
+
+rec runs : {xs : List(Nat), state : Pair(Nat, Nat)} -> Pair(Nat, Nat) :=>
+	if (xs.is_nil) { state } else {
+		runs(xs.tail, pair(xs.head, if (xs.head == state.fst) { state.snd } else { succ(state.snd) }))
+	}
+
+rec stack_data : {xs : List(Nat), stack : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { stack }
+	else { stack_data(xs.tail, if (xs.head == 2) { stack } else { cons(xs.head, stack) }) }
+
+rec positions : {end : List(Nat), xs : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { end }
+	else { cons(if (xs.head == 2) { 1 } else { 0 }, positions(end, xs.tail)) }
+
+rec terminate_stream : {end : List(Nat), xs : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { cons(0, cons(0, end)) }
+	else { cons(xs.head, terminate_stream(end, xs.tail)) }
+
+rec branch_data : {xs : List(Nat), stack : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { stack }
+	else if (xs.head == 2) { branch_data(xs.tail, stack) }
+	else { branch_data(xs.tail, cons(xs.head, stack)) }

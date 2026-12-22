@@ -1,7 +1,7 @@
 // Browser + Node runtime for Disp's Flywheel-compiled progressive multi-lingual
 // lossless CST engine (`lib/syntax/vm.disp` -> `FO_IR` -> `WTModule` -> `website/static/syn_engine.wasm`).
 //
-// Runs natively via `WebAssembly.Module` over a hash-consed `RustEagerBrowserSession` with
+// Runs natively via `WebAssembly.Module` over a hash-consed `DispBootBrowserSession` with
 // pre-compiled Tier-3 `GrammarTable` DAGs (`disp`, `haskell`, `rust`, `python`,
 // `scheme`, `elixir`) so live keystrokes execute lossless lexing, paired-delimiter
 // recovery (`Syn.Delim` -> `GMissing`), sync-boundary recovery (`Syn.Sync` -> `GError`),
@@ -9,7 +9,7 @@
 
 import { fetchBytes, instantiateTreeWasm, type TreeConstEntry, type TreeWasmRuntime } from './tree-wasm.ts'
 import { loadTreeDag, type TreeConstPayload } from './tree-wasm.ts'
-import { RustEagerBrowserSession } from './rust-eager-browser.ts'
+import { DispBootBrowserSession } from './disp-boot-browser.ts'
 import manifest from './syn-wasm-manifest.json'
 
 export type SynDialectId = 'disp' | 'haskell' | 'rust' | 'python' | 'scheme' | 'elixir' | 'compact' | 'dense'
@@ -100,7 +100,7 @@ class SynCodec {
   private natCache: number[]
   private strCache = new Map<string, number>()
 
-  constructor(private arena: RustEagerBrowserSession) { this.natCache = [arena.leaf()] }
+  constructor(private arena: DispBootBrowserSession) { this.natCache = [arena.leaf()] }
 
   nat(n: number): number {
     const k = Math.max(0, Math.min(n | 0, 100000))
@@ -441,7 +441,7 @@ type ManifestBiSynDialect = {
 }
 
 export function createSynWasmFromBytes(bytes: Uint8Array | ArrayBuffer, reducer: Uint8Array | ArrayBuffer): SynWasmEngine {
-  const arena = new RustEagerBrowserSession(reducer)
+  const arena = new DispBootBrowserSession(reducer)
   const rt: TreeWasmRuntime = instantiateTreeWasm(bytes, manifest.tconsts as readonly TreeConstEntry[], arena)
   const codec = new SynCodec(arena)
   const dialectMap = manifest.dialects as unknown as Record<string, ManifestDialect>
@@ -646,7 +646,7 @@ let cachedSynPromise: Promise<SynWasmEngine> | null = null
 /// Fetch and instantiate `syn_engine.wasm` once (memoized across playground views).
 export function loadSynWasm(wasmUrl: string): Promise<SynWasmEngine> {
   if (!cachedSynPromise) {
-    cachedSynPromise = Promise.all([fetchBytes(wasmUrl), fetchBytes(new URL('rust_eager.wasm', new URL(wasmUrl, location.href)))])
+    cachedSynPromise = Promise.all([fetchBytes(wasmUrl), fetchBytes(new URL('disp_boot.wasm', new URL(wasmUrl, location.href)))])
       .then(([buf, reducer]) => createSynWasmFromBytes(buf, reducer))
   }
   return cachedSynPromise

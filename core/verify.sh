@@ -53,8 +53,8 @@ find_tool() {
 }
 
 if [ "$RUN_EXPORT" -eq 1 ]; then
-  echo "==> [1/4] Checking exported Lean/Rocq trees for core/kernel.disp..."
-  ./scripts/capped.sh python core/export.py --check --compiler "${DISP_NATIVE:-bin/disp}"
+  echo "==> [1/4] Checking kernel.lock.json and generating Lean/Rocq trees for core/kernel.disp..."
+  ./scripts/capped.sh python core/export.py --check --write-proofs --compiler "${DISP_NATIVE:-bin/disp}"
 fi
 
 if [ "$RUN_TEST" -eq 1 ]; then
@@ -63,6 +63,10 @@ if [ "$RUN_TEST" -eq 1 ]; then
 fi
 
 if [ "$RUN_LEAN" -eq 1 ]; then
+  if [ ! -f core/lean/KernelTree.lean ] || [ ! -f core/lean/KernelLift.lean ]; then
+    echo "==> Generating missing Lean proof exports for core/kernel.disp..."
+    ./scripts/capped.sh python core/export.py --check --write-proofs --compiler "${DISP_NATIVE:-bin/disp}"
+  fi
   echo "==> [3/4] Compiling Lean 4 proofs for core/kernel.disp..."
   LEAN_EXE="$(find_tool lean LEAN_BIN '/nix/store/*-lean4-*/bin/lean')" || {
     echo "ERROR: lean binary not found" >&2; exit 1
@@ -131,6 +135,10 @@ if [ "$RUN_LEAN" -eq 1 ]; then
 fi
 
 if [ "$RUN_ROCQ" -eq 1 ]; then
+  if [ ! -f core/rocq/KernelTree.v ] || [ ! -f core/rocq/KernelLift.v ]; then
+    echo "==> Generating missing Rocq proof exports for core/kernel.disp..."
+    ./scripts/capped.sh python core/export.py --check --write-proofs --compiler "${DISP_NATIVE:-bin/disp}"
+  fi
   echo "==> [4/4] Compiling Rocq 9 proofs for core/kernel.disp..."
   ROCQ_EXE="$(find_tool rocq ROCQ_BIN '/nix/store/*-rocq-*/bin/rocq')" || {
     echo "ERROR: rocq binary not found" >&2; exit 1

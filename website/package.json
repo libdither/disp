@@ -11,7 +11,7 @@
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "snapshot": "python ../scripts/web-compiler.py",
     "snapshot:check": "python ../scripts/web-compiler.py --check",
-    "test:editor": "node --import tsx --test scripts/*.test.mts ../research/parsing/engine.test.ts",
+    "test:editor": "node --import tsx --test scripts/*.test.mts",
     "status-graph": "tsx scripts/check-status-graph.mts",
     "category-data": "tsx scripts/build-category-data.mts",
     "lang-benchmarks": "tsx scripts/build-lang-benchmarks.mts",

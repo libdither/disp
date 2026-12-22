@@ -6,7 +6,7 @@
 // `retentive_put_items`, and `verify_get_put` in <1ms synchronously on the main thread.
 
 import { fetchBytes, instantiateTreeWasm, type TreeConstEntry, type TreeWasmRuntime } from './tree-wasm.ts'
-import { RustEagerBrowserSession } from './rust-eager-browser.ts'
+import { DispBootBrowserSession } from './disp-boot-browser.ts'
 import manifest from './lens-wasm-manifest.json'
 
 export interface StyleProfile {
@@ -119,7 +119,7 @@ class LensCodec {
   private natCache: number[]
   private strCache = new Map<string, number>()
 
-  constructor(private arena: RustEagerBrowserSession) { this.natCache = [arena.leaf()] }
+  constructor(private arena: DispBootBrowserSession) { this.natCache = [arena.leaf()] }
 
   nat(n: number): number {
     const k = Math.max(0, Math.min(n | 0, 100000))
@@ -447,7 +447,7 @@ export interface LensWasmEngine {
 }
 
 export function createLensWasmFromBytes(bytes: Uint8Array | ArrayBuffer, reducer: Uint8Array | ArrayBuffer): LensWasmEngine {
-  const arena = new RustEagerBrowserSession(reducer)
+  const arena = new DispBootBrowserSession(reducer)
   const rt: TreeWasmRuntime = instantiateTreeWasm(bytes, manifest.tconsts as readonly TreeConstEntry[], arena)
   const codec = new LensCodec(arena)
   const norm = (h: number) => rt.call('ast_normalize', h)
@@ -504,7 +504,7 @@ let cachedEnginePromise: Promise<LensWasmEngine> | null = null
 /// Fetch and instantiate `lens_kernel.wasm` once (memoized across playground views).
 export function loadLensWasm(wasmUrl: string): Promise<LensWasmEngine> {
   if (!cachedEnginePromise) {
-    cachedEnginePromise = Promise.all([fetchBytes(wasmUrl), fetchBytes(new URL('rust_eager.wasm', new URL(wasmUrl, location.href)))])
+    cachedEnginePromise = Promise.all([fetchBytes(wasmUrl), fetchBytes(new URL('disp_boot.wasm', new URL(wasmUrl, location.href)))])
       .then(([buf, reducer]) => createLensWasmFromBytes(buf, reducer))
   }
   return cachedEnginePromise

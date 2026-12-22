@@ -1,5 +1,5 @@
 // This image is a native pack_elf_dag stream of shared trees, including the compiler itself.
-import type { RustEagerBrowserSession } from './rust-eager-browser.ts'
+import type { DispBootBrowserSession } from './disp-boot-browser.ts'
 
 export interface RestoreStats {
   entries: number
@@ -53,7 +53,7 @@ export async function readImage(bytes: Uint8Array): Promise<CompilerImage> {
   return { roots, vfs, words: new DataView(raw) }
 }
 
-export function restoreTrees(session: RustEagerBrowserSession, { words, roots }: CompilerImage): number[] {
+export function restoreTrees(session: DispBootBrowserSession, { words, roots }: CompilerImage): number[] {
   const ids = new Uint32Array(3 + words.byteLength / 8)
   ids[1] = session.leaf()
   ids[2] = session.stem(ids[1])

@@ -22,7 +22,7 @@ function sources() {
   return files
 }
 
-const wasm = readFileSync(new URL('../static/rust_eager.wasm', import.meta.url))
+const wasm = readFileSync(new URL('../static/disp_boot.wasm', import.meta.url))
 export const runner = new DispRunner(new Uint8Array(wasm).buffer, sources())
 await runner.restoreSnapshot(readFileSync(new URL('../static/kernel.snap', import.meta.url)))
 export const bracketReplay = (term: Cir) => replay(term, runner.compiler)

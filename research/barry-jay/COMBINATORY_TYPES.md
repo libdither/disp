@@ -5,17 +5,11 @@ a type-application operation over structural and abstract types. The comparison 
 distinguishes unique typing, principal types, and deterministic inference. Written 2026-07;
 comparison and technical corrections revised 2026-09-19 against the paper and current code.
 
-## This folder
+## Primary sources (upstream, not bundled in git)
 
-- `simple-types-for-polymorphic-functions-2604.12194.pdf` — Jay & Bader, arXiv:2604.12194
-  (April 2026). The main subject of this document. The combinatory type system.
-- `simple-types-for-polymorphic-functions.txt` — same paper as plain text, for grepping.
-- `reflective-programs-in-tree-calculus-tree_book.pdf` — Jay's tree calculus book (2021+,
-  appendix with Jose Vergara). Background for the substrate the types are meant to move to.
-- `ocaml-implementation/` — Bader's OCaml type inference for the paper
-  (github.com/olydis/combinatory-types, archived on Zenodo as 10.5281/zenodo.15338381).
-  `lib/infer.ml` implements both inference and type application; `lib/types.ml` defines
-  type representations and structural helpers; `lib/iota.dag` is an example program.
+- [arXiv:2604.12194](https://arxiv.org/abs/2604.12194) — Jay & Bader, *Simple Types for Polymorphic Functions* (April 2026). The main subject of this document: the combinatory type system.
+- [Barry Jay's tree-calculus book](https://github.com/barry-jay-personal/tree-calculus) (2021+, appendix with Jose Vergara). Background for the substrate the types are meant to move to.
+- [olydis/combinatory-types](https://github.com/olydis/combinatory-types) (archived on [Zenodo 10.5281/zenodo.15338381](https://zenodo.org/records/15338381)) — Bader's OCaml type inference for the paper (`lib/infer.ml`, `lib/types.ml`, `lib/iota.dag`).
 
 - `typing-rules-as-programs/`, `typing-rules-become-programs.txt` — Jay's November 2026
   sequel that moves this system into tree calculus; see
@@ -528,10 +522,9 @@ choice locally without replacing predicate membership globally.
 
 ## 7. Sources and scope
 
-The main source is Jay & Bader, *Simple Types for Polymorphic Functions*, arXiv:2604.12194v1
-(April 2026), available as the [local text](simple-types-for-polymorphic-functions.txt)
-and [PDF](simple-types-for-polymorphic-functions-2604.12194.pdf). Sections 3, 5, and 6
-were checked against the full text and the bundled OCaml implementation. Online passage
+The main source is Jay & Bader, *Simple Types for Polymorphic Functions*,
+[arXiv:2604.12194v1](https://arxiv.org/abs/2604.12194) (April 2026). Sections 3, 5, and 6
+were checked against the full text and the OCaml implementation. Online passage
 links above were fetch-verified with `scripts/verify-source.sh`.
 
 The inference distinction also uses [Damas & Milner, p. 2](https://steshaw.org/hm/milner-damas.pdf#page=2)

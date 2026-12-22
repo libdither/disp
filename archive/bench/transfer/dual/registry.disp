@@ -1,0 +1,26 @@
+open use "../../../lib/surface.disp"
+
+rec connect : {earlier : Tree, later : Tree} -> Tree :=>
+	if (is_fork(earlier)) { t(earlier.fst, connect(earlier.snd, later)) } else { later }
+
+rec newest : {writes : Tree} -> Tree :=>
+	if (is_fork(writes)) { connect(newest(writes.snd), t(writes.fst, t)) } else { t }
+
+rec cursor : {suffix : Tree, next : Tree} -> Tree :=>
+	if (is_leaf(suffix)) { t(t(t, suffix), next) }
+	else { t(t(cursor(suffix.snd, t), suffix), next) }
+
+rec matches : {xs : Tree, key : Tree} -> Tree :=>
+	if (is_fork(xs)) {
+		if (xs.fst.fst == key) { cursor(xs, matches(xs.snd, key)) }
+		else { matches(xs.snd, key) }
+	} else { t }
+
+rec values : {rows : Tree, end : Tree} -> Tree :=>
+	if (is_fork(rows)) { t(rows.fst.snd, values(rows.snd, end)) } else { end }
+
+rec selected : {suffixes : Tree} -> Tree :=>
+	if (is_fork(suffixes)) { t(suffixes.fst.fst.snd, selected(suffixes.snd)) } else { t }
+
+registry : {writes : Tree, key : Tree} -> Tree :=>
+	t(values(newest(writes), t), selected(values(matches(writes, key), t)))

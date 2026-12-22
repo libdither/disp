@@ -12,6 +12,7 @@
 use hashbrown::HashTable;
 use rustc_hash::{FxHashMap, FxHasher};
 use crate::memo::Memo;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::morphism::Morphisms;
 use crate::profile::Profile;
 use crate::snapshot::{self, FrozenBase};
@@ -134,6 +135,7 @@ pub(crate) struct Arena {
     pub(crate) machine_id: u32,
     /// Certified native x86-64 morphisms: definition handle → machine code answering its saturated
     /// applications (`morphism.rs`). The definition's own node is never touched.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) morphisms: Morphisms,
     /// Bool `true`/`false` (the tree_eq fast-path results), built once at session
     /// init: raw shapes `△` / `△ △` per TYPE_THEORY §2.7 (Scott until 2026-07-07).
@@ -191,6 +193,7 @@ impl Arena {
             counters: Counters::default(),
             tree_eq_id: 0,
             machine_id: 0,
+            #[cfg(not(target_arch = "wasm32"))]
             morphisms: Morphisms::default(),
             tt: 0,
             ff: 0,
@@ -376,6 +379,7 @@ impl Arena {
         self.intern.retain(|slot| live(*slot as u32));
         self.memo.retain(|id| live(id)); // drop only entries touching freed nodes
         self.forced.retain(|&k, v| live(k) && live(*v));
+        #[cfg(not(target_arch = "wasm32"))]
         self.morphisms.retain(live);
         if let Some(p) = self.profile.as_mut() {
             p.retain(live);

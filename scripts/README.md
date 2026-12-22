@@ -8,12 +8,13 @@ including Python drivers, in `scripts/capped.sh` on a development machine.
 - `native-check.py COMPILER` runs the native smoke tests. Add `--shard I/N` to run the corresponding core, library and source fixtures.
 - `test-native-cases.py COMPILER [FILES...]` checks positive and negative programs. `test-native-{cli,tools,targets}.py` exercise the CLI, Wasm, IO and standalone x86 executables.
 - `test-native-{generation,optimizer}.py` exercise the optimizer's evidence, rejection paths and offline replay. Pass a compiler built with `self-build --with-optimizer`.
-- `optimizer-study.py` records the two-round search experiment in [the plan](../OPTIMIZATION_PLAN.md). `native-view.disp` rechecks a selected implementation before embedding it.
+- `optimizer-study.py` records the two-round offline search experiment referenced in [the plan](../OPTIMIZATION_PLAN.md#5-immediate-next-action). `native-view.disp` rechecks a selected implementation before embedding it.
 - `verify-proofs.sh` checks proof export, tests and both proof assistants. `bin/disp lint --strict --docs core lib` checks the library's documentation annotations.
 - `web-compiler.py` builds the playground's shared tree image via `web-compiler.disp`. Use `--check` to verify it. `web-kernels.disp` emits the editor's Wasm modules.
 - `probe.sh` checks a snippet as a verified root with the standard surface imported. Use `-r` for just the raw prelude, or `-p 'name,prefix*'` to inspect bindings.
 - `experiment.sh` patches a private source copy, runs the requested suites and reports per-test times and peak memory. Each run starts with a fresh evaluator.
 - `doc-links.py` — paths named in tracked docs and in source comments that no longer exist (each resolved from the repo root, the file's directories, or as any tracked file's tail; lines naming a commit are history and skipped), and PDFs older than their `.typ`. Many hits are other projects' paths in research notes; read it as a list, not a gate. `python scripts/doc-links.py archive/evaluators/rust-ic-strands` checks one subtree.
+- `repo-hygiene.py` — CI hygiene gate: fails if any tracked file matches `.gitignore`, if any committed `.pdf` duplicates a tracked `.typ`, or if local links/anchors in active top-level/plan docs break.
 - `scratch_lint.py` — flag `open use` paths in root-level scratch `.disp` files that do not resolve, so a stale probe fails at grep speed.
 - `rss_run.py` — run a command and report its peak RSS and wall time on stderr; the portable stand-in for GNU time that the two shell scripts use.
 - `survey-probe.sh` — first-pass evidence for an awesome-langs candidate: GitHub API metadata (API-verified dates for the write-up header), contributors, recent commits, a clone kept under /tmp with full commit history, exact commits per year, file counts, and a proof-debt word scan (`sorry`/`admit`/`axiom` in proof files) that says "not scanned" when the repo has no such files; scoring stays manual.

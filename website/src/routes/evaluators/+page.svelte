@@ -41,7 +41,7 @@
       blurb: 'A 1D toy where every update is a permutation, so erasing turns bits into heat and a 512-tick run comes back exactly.',
       image: shot('reversible-ca'),
       alt: 'A strip of cells with heat bits, beside a ledger of ticks and events',
-      href: repoPage('research/interaction-combinator/reversible-ca.html'),
+      href: repoPage('archive/research/interaction-combinator/reversible-ca.html'),
       reload: true
     },
     {
@@ -58,7 +58,7 @@
       blurb: 'A λ-calculus as a net where a function body stays frozen until it is called. Click any pair to fire it, follow copies in their own colours, and see each rule as a picture.',
       image: shot('reflective-nets'),
       alt: 'A net of agents hanging from its root with copiers in colour, a history bar, and a rule drawn before and after',
-      href: repoPage('research/linear-ic-net/player/index.html'),
+      href: repoPage('archive/research/linear-ic-net/player/index.html'),
       reload: true
     },
     {
@@ -67,7 +67,7 @@
       blurb: 'The same nets with every function a single agent and one kind of reader: a table that picks a slot by what it reads. Reading code takes about 11 rewrites here, where the earlier design took about 2,070.',
       image: shot('reflective-tables'),
       alt: 'A table with six coloured slot pins being read, functions labelled by definition, a rule drawn before and after, and the list of definitions',
-      href: repoPage('research/linear-ic-net/table-player/index.html'),
+      href: repoPage('archive/research/linear-ic-net/table-player/index.html'),
       reload: true
     },
     {
@@ -98,17 +98,17 @@
       name: 'Spacetime wiring',
       kicker: '1 2D lattice · 5 chip targets',
       blurb: 'A programmable 2D cell-lattice simulator where Fabric, ASIC, FPGA, SIMT GPU (predicated), and a 1-ALU stored-program CPU all run the same wire programs from bottom-cell physics — with async/thermal regimes, zoomable seals, fault routing, physical † reversal, and disp tree lowering.',
-      href: repoPage('research/spacetime-wiring/index.html'),
+      href: repoPage('archive/research/spacetime-wiring/index.html'),
       reload: true
     }
   ]
 
   const BEHIND: Card[] = [
     {
-      name: 'Native Disp',
-      kicker: 'Default compiler and runtime',
-      blurb: 'A Rust seed builds the first Linux x86-64 executable. From there, Disp checks programs, builds itself and measures proposed improvements.',
-      href: `${REPO}/lib/frontend/cli.disp`
+      name: 'Native Disp & boot WASM',
+      kicker: 'Default compiler, runtime & playground reducer',
+      blurb: 'A Rust seed builds the first Linux x86-64 executable and compiles to WebAssembly for the browser playground. From there, Disp checks programs, builds itself and measures proposed improvements.',
+      href: `${REPO}/boot/disp-boot`
     },
     {
       name: 'wasm-eval',
@@ -118,8 +118,8 @@
     },
     {
       name: 'rust-eager & native',
-      kicker: 'Playground reducer',
-      blurb: 'This small Rust evaluator runs the Disp compiler and kernel in the browser as WebAssembly. It shares identical trees to save memory.',
+      kicker: 'Former playground reducer',
+      blurb: 'Archived Rust hash-consed reducer that originally powered the browser playground as WebAssembly; its arena now lives in boot/disp-boot.',
       href: `${REPO}/archive/evaluators/rust-eager`
     },
     {

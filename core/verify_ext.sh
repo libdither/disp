@@ -52,8 +52,8 @@ find_tool() {
 }
 
 if [ "$RUN_EXPORT" -eq 1 ]; then
-  echo "==> [1/4] Checking exported ExtTree/ExtLift & core/power_kernels.lock.json freshness..."
-  ./scripts/capped.sh python core/export.py --ext --check --compiler "${DISP_NATIVE:-bin/disp}"
+  echo "==> [1/4] Checking core/power_kernels.lock.json and generating ExtTree/ExtLift..."
+  ./scripts/capped.sh python core/export.py --ext --check --write-proofs --compiler "${DISP_NATIVE:-bin/disp}"
 fi
 
 if [ "$RUN_TEST" -eq 1 ]; then
@@ -62,6 +62,14 @@ if [ "$RUN_TEST" -eq 1 ]; then
 fi
 
 if [ "$RUN_LEAN" -eq 1 ]; then
+  if [ ! -f core/lean/KernelTree.lean ] || [ ! -f core/lean/KernelLift.lean ]; then
+    echo "==> Generating missing core Lean proof exports..."
+    ./scripts/capped.sh python core/export.py --check --write-proofs --compiler "${DISP_NATIVE:-bin/disp}"
+  fi
+  if [ ! -f core/lean/ExtTree.lean ] || [ ! -f core/lean/ExtLift.lean ]; then
+    echo "==> Generating missing extension Lean proof exports..."
+    ./scripts/capped.sh python core/export.py --ext --check --write-proofs --compiler "${DISP_NATIVE:-bin/disp}"
+  fi
   echo "==> [3/4] Compiling Lean 4 extension proofs (ExtTree + ExtLift + ExtSpec + ExtProofs)..."
   LEAN_EXE="$(find_tool lean LEAN_BIN '/nix/store/*-lean4-*/bin/lean')" || {
     echo "ERROR: lean binary not found" >&2; exit 1
@@ -111,6 +119,14 @@ if [ "$RUN_LEAN" -eq 1 ]; then
 fi
 
 if [ "$RUN_ROCQ" -eq 1 ]; then
+  if [ ! -f core/rocq/KernelTree.v ] || [ ! -f core/rocq/KernelLift.v ]; then
+    echo "==> Generating missing core Rocq proof exports..."
+    ./scripts/capped.sh python core/export.py --check --write-proofs --compiler "${DISP_NATIVE:-bin/disp}"
+  fi
+  if [ ! -f core/rocq/ExtTree.v ] || [ ! -f core/rocq/ExtLift.v ]; then
+    echo "==> Generating missing extension Rocq proof exports..."
+    ./scripts/capped.sh python core/export.py --ext --check --write-proofs --compiler "${DISP_NATIVE:-bin/disp}"
+  fi
   echo "==> [4/4] Compiling Rocq 9 extension proofs (ExtTree + ExtLift + ExtSpec + ExtProofs)..."
   ROCQ_EXE="$(find_tool rocq ROCQ_BIN '/nix/store/*-rocq-*/bin/rocq')" || {
     echo "ERROR: rocq binary not found" >&2; exit 1

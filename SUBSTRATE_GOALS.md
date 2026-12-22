@@ -30,4 +30,4 @@ To hold a design (a rule, a chip model, a calculus, a compiler from the calculus
 - **Room.** A rule that loses nothing also makes nothing, so growing a structure uses blank cells already there. Blank cells are a supply to be counted, like heat.
 - **Untested links.** Heat kept as bits inside the grid, a clocked gate where two signals meet, and anything larger than a few cells.
 
-Evidence so far, and what was measured: `research/SUBSTRATE_DYNAMICS.md`.
+Evidence so far, and what was measured: `archive/research/SUBSTRATE_DYNAMICS.md`.
