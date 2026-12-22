@@ -1,314 +1,210 @@
-# A continuous optimizer for Disp
+# From the Wire-Tree Simulator to Self-Improving Verified Synthesis
 
-A developer asks for a faster implementation and keeps working. The local
-compiler can always return its current checked implementation. Two DGX Sparks
-keep searching across requests. **Both machines generate candidates, check
-them, run experiments and learn at the same time. The optimizer decides how
-to divide the work and which data to send.**
+This is Disp's end-to-end build plan to go from the **Wire-Tree Studio simulator** already on `main` ([research/linear-effect-wiring/](research/linear-effect-wiring/)) to a **verified, hardware-costed, self-improving program synthesizer** ([GOALS.md](GOALS.md)).
 
-**The first job is to sum an array of unsigned 32-bit integers modulo $2^{32}$.**
-Give both machines the same specification, a CPU fallback and different
-candidate ranges. Change the input size, compilation deadline, number of
-future calls and cost of the network link. Can the optimizer beat a fixed
-split after paying for its decisions? Can it transfer what it learned to
-an unfamiliar reduction?
+The [previous plan](https://github.com/libdither/disp/blob/3384c72e682a620d7b54767fa4f20e4f5882d99c/OPTIMIZATION_PLAN.md) covers the two-Spark distributed worker protocol and raw x86/GPU search baselines; this plan keeps its evaluation discipline (**S/B/H** budgets, held-out streams, hard validity, independent judge) and unifies the entire stack around one intermediate representation: the **closed 8-constructor boxed wire-tree calculus** ([research/LINEAR_EFFECT_WIRING.md](research/LINEAR_EFFECT_WIRING.md)).
 
-This is a build plan. The distributed service and the learned scheduler are
-still to be built. [GOALS.md](GOALS.md) describes the longer aim. The
-[previous plan](https://github.com/libdither/disp/blob/27a1b302cd12fd85a58fe4824f54aeb4ce558931/OPTIMIZATION_PLAN.md)
-preserves the compiler migration, original experiments and reproduction notes.
+---
 
-## What a request means
+## 1. Core Architectural Bets (Why This Path Is Likely to Work)
 
-A request names a reference program or specification, permitted transformations,
-required evidence, target machine, input distribution, resource limits and an
-incumbent if one exists. The target is where the answer must perform well.
-Either Spark can search for a faster x86 program, but the x86 host must
-measure the result. A developer can keep private inputs local and send a
-public specification, shapes and a reproducible generator instead.
+Earlier synthesis and compiler efforts ran into two walls at once:
+1. **Flat machine IRs (`lib/x86/`)** have a huge invalid search space and make verification hard because control flow, stack frames, and aliasing must be reverse-engineered back out ([research/RVSDG_VDC_PLAN.md](research/RVSDG_VDC_PLAN.md)).
+2. **Self-rewriting calculi (Tree Calculus / interaction nets)** are clean to reflect on, but spend ~97% of work copying code and ~2,800× energy rewriting matter on every step ([research/SIGNAL_FABRIC.md](research/SIGNAL_FABRIC.md)).
 
-The client can take a checked answer immediately, wait up to a deadline or
-subscribe to better answers. Each answer identifies the exact program,
-applicable inputs, target, evidence and measured costs. An explicit decision
-installs a new default. A failed search, lost connection or late answer
-leaves the previous default usable. Ordinary builds stay offline.
+The wire-tree calculus avoids both traps by enforcing four strict boundaries:
 
-### Size, time and reuse
+1. **Keep the 8-constructor core closed — no magic execution or hardware primitives.**
+   Every wire carries a 2-shape binary tree (`Leaf | Fork(l, r)`) with strict 1-to-1 linearity. `Node` stays closed (`Leaf`, `Unleaf`, `Pair`, `Unpair`, `Switch`, `Loop`, `Box`, `Forget`). Hardware instructions (`u64_add`, `ram_load`, GPU kernels) **and** dynamic self-modification (`catalytic_exec`) are ordinary `Box` subgraphs with ground-truth specs inside the calculus, intercepted by verified backend overrides.
+2. **Treat self-modification physically: catalysis, quiescence, and upfront reconfiguration cost.**
+   Physically, laws never rewrite themselves — fast signals occasionally rewrite slow structure sitting behind an energy barrier. A dynamic program `cfg` runs through `Box(catalytic_exec) : (cfg, arg) -> (cfg, out)` where threading `cfg` linearly guarantees **quiescence** (nothing edits a circuit while a signal is inside it) and **catalytic reuse** (0 code copies across loop iterations). When intercepted by a hardware tile or JIT override, each call site (`slotKey`) pays reconfiguration work (`configBits`) only on a **slot miss** (`prevHash != nextHash`), and runs at native speed with 0 reconfiguration on **slot hits**.
+3. **One verification mechanism (`Box` refinement squares) composes everything.**
+   Using a **virtual double category** (VDC — a proof layer where horizontal chains are computations, vertical maps are representation encodings, and 2-cells are simulation proofs), every pass — e-graph rewrite, representation change, x86/GPU lowering, or `Box(catalytic_exec)` tile override — plugs into the same proof composition rule checked by [core/kernel.disp](core/kernel.disp).
+4. **Stay hybrid on physical substrates.**
+   Fixed-shape regions compile to flat registers, SIMD, x86/GPU code, or 2D reversible grids with zero heap allocation; unbounded dynamic trees (`Nat`, `List`, `Graph`) run on hash-consed arenas and linear-RAM `Box`es. We do not block compiler or synthesis progress on forcing dynamic trees onto a flat 2D cellular grid ([SUBSTRATE_GOALS.md](SUBSTRATE_GOALS.md)).
 
-Vary three constraints independently. Publish the best admissible result
-at each combination, including cases where doing nothing wins.
+---
 
-| Variable | What the experiment fixes |
-| --- | --- |
-| **S** · size | Cap the initial optimizer and its reachable state in canonical encoded bytes. Enforce a retained-state limit after every change. |
-| **B** · time | Set a deadline from submission to a usable answer. Reserve enough time for final checks and delivery. |
-| **H** · reuse | Give a forecast of how often the implementation will run. Charge the actual uses as they arrive. |
+## 2. Measurement & Validity Contract (Shared Across Phases 1–6)
 
-For a sequential request, minimize the time until the selected answer is
-usable plus the time of its actual calls.
+Every phase reports the same core metrics and obeys the same non-negotiable rules:
 
-$$
-L = T_{\mathrm{ready}} + \sum_{i=1}^{H_{\mathrm{actual}}} T_{\mathrm{call},i}
-$$
+- **Hard validity:** An unverified or unsound candidate is never promoted to a default or archive, regardless of speed. Fast differential fuzzing filters candidates cheaply; only a formal proof (checked by `core/kernel.disp` or the Phase 5 wire-tree checker) admits a candidate.
+- **Explicit cost breakdown:**
+  - **Logical / simulator counters:** `Work` (total steps), `Span` (parallel critical-path latency), `configBits` (reconfiguration bits written on `catalytic_exec` slot misses), `erasedBits` (`Forget` preorder bits), `area` (recursive static node count), and `peakAncillas` (peak live leaves above baseline).
+  - **Hardware measurements:** alternating paired runs with `RDPRU`/`RDTSCP` cycle counters on x86 ([boot/disp-boot/](boot/disp-boot/)), Vulkan dispatch + transfer timestamps on the two DGX Sparks ([lib/gpu/](lib/gpu/)), and 2D fabric energy/wire-length models ([research/SIGNAL_FABRIC.md](research/SIGNAL_FABRIC.md)).
+- **Budgets (S, B, H):** Every optimization or synthesis run declares a retained-state **size cap `S`**, wall-clock/compute **budget `B`**, and expected **reuse horizon `H`**, minimizing end-to-end loss:
+  $$L = T_{\mathrm{ready}} + \sum_{i=1}^{H_{\mathrm{actual}}} T_{\mathrm{call},i}$$
+  where $T_{\mathrm{ready}}$ charges search, proof checking, compilation, network transfer, and slot reconfiguration.
+- **Immutable judge:** The verification kernel, hardware harness, budget enforcer, and held-out single-use evaluation streams stay permanently outside the editable program.
 
-The forecast guides the search. A further second of work that saves 1 ms
-per call breaks even at 1,000 calls. For overlapping work, measure
-completion at the client. For a stream, sum the agreed per-request losses.
-Fix the arrival trace, priorities and any resource prices before comparing
-policies. Keep unseen calls and later requests private.
+---
 
-* **Latency** includes waiting, search, compilation, transfers, checking and
-  delivery on the critical path. Two simultaneous ten-second searches can
-  take ten seconds of elapsed time.
-* **Resources** include both searches. Limit peak memory and charge all CPU
-  and GPU work, bytes sent, external calls, failed trials and idle practice
-  against shared budgets. Compare policies under equal allowances. Record
-  resource totals separately from elapsed time so parallel work is charged
-  once and a fast response cannot hide a costly background search.
-* **Size** includes code, rules, models, decoders, indexes and any old
-  generation the optimizer can consult. Pin the common runtime and report its
-  size separately. Count shared content once in the logical image and each
-  physical copy against its machine's storage. Prove the boundary by restarting
-  with only the declared objects. Also report the smallest initial image that
-  reaches a fixed performance target.
-* **Validity** is a hard constraint. An invalid delivery or a missed hard
-  deadline loses the request. Failed candidates still cost work. Returning
-  a valid fallback on time is a measurable outcome.
+## 3. Staged Build Plan (Simulator → Full Self-Improving Synthesis)
 
-Keep the [reference step score](research/LIFETIME_OPTIMIZATION.md#what-counts-as-work)
-for deterministic experiments. Native latency, memory and network traffic
-need their own measurements. A fast kernel can still be a poor answer.
+### Phase 0 — Baseline on `main` (Done)
+- **Simulator:** Interactive 8-constructor Wire-Tree Studio with 25 presets, 4 lenses (`Signal`, `Heat`, `Hardware`, `Reflection`), coroutine `I/O`, and Playwright tests ([research/linear-effect-wiring/](research/linear-effect-wiring/)).
+- **Native compiler & runtime:** Rust bootstrap runtime `disp-boot` ([boot/disp-boot/](boot/disp-boot/)) with hash-consed arena, memoization, x86-64 W^X runner + cycle harness, and native overrides (`morphism.rs`).
+- **Proof & search pieces:** Verified kernel ([core/kernel.disp](core/kernel.disp)), hardened x86 translation validator ([lib/x86/verify.disp](lib/x86/verify.disp)), GPU SPIR-V backend ([lib/gpu/spirv.disp](lib/gpu/spirv.disp)), separation-logic masks ([lib/presheaf/pcm.disp](lib/presheaf/pcm.disp)), e-graph/search primitives ([lib/search/](lib/search/)), and x86/meta flywheel ([lib/flywheel/](lib/flywheel/)).
 
-## How the two Sparks cooperate
+---
 
-Run the same Disp worker on each Spark. Give each a local queue, an immutable
-object store and a bounded share of the global budget. Overlap CPU generation
-and proof work with GPU evaluation and data transfer on **each** machine.
-Isolate timed comparisons from competing work when needed and bill that
-reservation. Both peers can propose where the next work should run.
+### Phase 1 — Simulator Upgrades: Catalytic Self-Modification, `Span`, & ADT Freeze
+**Goal:** Validate the physical self-modification model interactively in the simulator *without* bloating the 8-constructor core, and freeze the ADT before writing Rust/Disp compilers against it.
 
-The client submits to either peer. The receiving peer coordinates that
-request and continues generating and testing candidates. It records which
-worker owns each piece of work, for how long and at what cost. The optimizer
-chooses a joint plan. A small fixed executor on each peer enforces budgets,
-permissions and evidence requirements. The service can use its idle budget
-while the developer is offline.
+1. **Catalytic self-interpreter (`Box(catalytic_exec)`):**
+   - Keep `Node` at 8 constructors. Add `catalytic_exec : (cfg, arg) -> (cfg, out)` inside the existing 8-constructor calculus (wrapping `presets/interpreter.js` by preserving `cfg` intact), plus thin arity wrappers `exec_n_m` where helpful.
+   - Add a **Reconfigurable Tile Override** keyed by `Box(catalytic_exec)`'s structural hash in `core/eval.js`:
+     - Tracks `slots` keyed by call-site path (`[...path, id].join('/')`), persisted across `Loop` iterations and coroutine `Yield`/`Resume` turns.
+     - **Hierarchical reset:** reconfiguring an outer slot wipes all descendant slot entries (`key.startsWith(slotKey + '.')`).
+     - **Cost-only purity invariant:** `slots` affects only `reconfigCount`, `totalConfigBits`, and `Span` — never output values.
+     - On miss (`prevHash !== nextHash`), bills `configBits = treeSize(cfgTree)` and compiles the graph; on hit, bills `0` config bits and runs the compiled tile directly.
+     - Add a `maxDepth` guard alongside `maxSteps` to catch unbounded recursive `catalytic_exec` cleanly.
+2. **Parallel `Span` metric:**
+   - Track a `readyAt` timestamp per wire in `core/eval.js`; each firing outputs at `max(in.readyAt) + opTime` (with slot misses adding config latency). Report both `Work` and `Span` so parallel double-buffering beats sequential in-place rewriting quantitatively.
+3. **Visualizer & presets:**
+   - Add 4 presets: `exec_map` (1 reconfig, 0 code copies/erasures across list elements), `exec_self_upgrade` (in-place `meta_dagger` rewrite on one slot), `exec_hot_swap` (2 parallel slots: build while serving), and `exec_adaptive_repl` (coroutine holding `cfg` across I/O turns with 0 reconfigs until upgraded live).
+   - Render `Box(catalytic_exec)` (when tile override is active) as a live morphing schematic of the loaded graph, allow zooming straight into the dynamically loaded graph at any timeline step, add `Reconfigs` + `Span` to the stats bar, and show slot history in `Reflection` + override toggle in `Hardware`.
+4. **Freeze the `Switch` / `dagger` decision:**
+   - Fix the pre-existing `isReversible` wart in `core/graph.js` where `Box`-wrapping a `Switch` arm's output breaks `dagger` (either chase `terminal()` through `Box` or adopt shape-preserving `Switch` + `Swap` as a 9th reversible-only primitive), then freeze the binary-tree encoding of `Graph`.
 
-For the first sum, one Spark could explore workgroup sizes while the other
-varies the number of elements each lane consumes. On both machines the CPU
-prepares the next kernels while the GPU times the previous batch. Exchange
-promising recipes as they appear. Either peer can combine the choices,
-test the interaction and send back a counterexample. If one search runs out
-of useful options, give it part of the other peer's remaining range.
+**Pass when:** `npm test` passes all unit and Playwright browser tests; `verifyOverride` confirms the Reconfigurable Tile override agrees with the pure 8-constructor `catalytic_exec` spec on every test input; `exec_map` records exactly 1 reconfig and 0 erasures on elements 2..N; `exec_hot_swap` strictly beats `exec_self_upgrade` on `Span`.
 
-### The optimizer chooses a schedule
+---
 
-At every arrival, completed trial, resource change or lease expiry, expose
-the remaining deadline and budget, available CPU and GPU slots, memory,
-queued work, object locations, recent transfer rates and uncertainty in
-predicted savings. Let the policy choose a **set of concurrent actions**.
+### Phase 2 — Native Wire-Tree Runtime & Disp Reference Spec (`lib/wire/` + `boot/disp-boot/`)
+**Goal:** Prove that wire-tree graphs can execute at least as fast as Disp's current Tree Calculus reducer before touching the Disp compiler.
 
-| Choice | Alternatives available to the policy |
-| --- | --- |
-| Search | Split one candidate space into disjoint ranges, run different proposers, race promising alternatives or serve separate requests. |
-| Placement | Run locally, send a computation to the data, fetch missing data, replicate a useful object or let a free peer take a queued task. |
-| Granularity | Change batch size, CPU and GPU allocation, simultaneous trials, outstanding bytes and the interval between decisions. |
-| Evidence | Check a proof, try a counterexample, time on the target, repeat a noisy comparison on the other peer or stop. |
-| Learning | Fit a predictor, compress retained state, revise the scheduler itself or spend the next slice serving live work. |
+1. **Disp reference implementation (`lib/wire/`):**
+   - Define the frozen `WireEdge`, `Node`, and `Graph` ADTs and reference `eval` in Disp:
+     ```disp
+     export Record.new("WireEdge", {
+     	src_node : Nat,
+     	src_port : Nat,
+     	dst_node : Nat,
+     	dst_port : Nat,
+     })
 
-Start by comparing a few feasible schedules against stopping now. Estimate
-how much each reduces remaining loss after paying for the work, the network
-and the decision itself. Predict finish times from dependencies and
-overlapping resource reservations. Discount a second search that is likely
-to find the same answer. Keep a small budget for measurements that resolve
-uncertainty. Test replacements for this scheduling rule like any other policy.
+     export Enum.new("Node", Enum.fix({Self} => <
+     	Leaf,
+     	Unleaf,
+     	Pair,
+     	Unpair,
+     	Switch : [List(Self), List(WireEdge), List(Self), List(WireEdge)],
+     	Loop   : [List(Self), List(WireEdge)],
+     	Box    : [List(Self), List(WireEdge)],
+     	Forget,
+     >))
 
-Suppose the first Spark can finish a trial in 30 ms. The second can finish
-and return the result in 22 ms if it has the input. Sending 12 MB at 1 GB/s
-adds 12 ms if the transfer cannot overlap. The first Spark should keep this
-trial and offer the second a different one. When the second already holds
-the input, sending just the candidate and input ID saves 8 ms. Test both
-decisions with measured link costs and competing traffic.
+     export Record.new("Graph", {
+     	nodes : List(Node),
+     	edges : List(WireEdge),
+     })
+     ```
+   - Differential-test `lib/wire/eval.disp` against the JS studio across all presets.
+2. **Fast hash-consed Rust `Graph` evaluator (in `boot/disp-boot/`):**
+   - Represent wire values as interned `u32` handles in a 2-shape (`Leaf | Fork`) hash-consed arena.
+   - Implement O(1) verified `Box`-hash fast paths for:
+     - `Box(copy_tree)` (O(1) handle copy while optionally recording logical tree-size work in profile mode),
+     - `Box(tree_eq)` (O(1) handle equality),
+     - `Box(catalytic_exec)` (direct cached graph compilation + slot hit/miss tracking),
+     - `Box(mem_load)` / `Box(mem_store)` backed by in-place `u64[]` buffers when static linearity confirms the memory wire never reaches `copy_tree` (copy-on-write fallback otherwise).
+   - Add `(box_hash, input_handles) -> output_handles` memoization (mirroring `boot/disp-boot/src/memo.rs`) so repeated sub-computations share work cleanly.
 
-### Network and recovery
+**Pass when:** The Rust `Graph` evaluator matches both the JS simulator and `lib/wire/eval.disp` bit-for-bit on all presets (including exact logical `Work`, `Span`, `configBits`, and `erasedBits` in profiled mode), and matches or beats `disp-boot`'s Tree Calculus reducer on arithmetic, list/tree traversal, and interpreter benchmarks.
 
-1. Identify each request, candidate, program, input shard, proof, checkpoint
-   and measurement by a typed content hash. Include the parent generation,
-   compiler, workload, device, driver and numerical contract in the relevant
-   measurement keys. Give each execution attempt a separate ID.
-2. Exchange small manifests and availability first. Transfer missing objects
-   directly between the peers in bounded chunks. Prefer a generator and seed
-   when cheaper. Verify received bytes, acknowledge complete objects and
-   resume partial transfers. Account for serialization, compression and
-   retransmission. Keep device buffers resident when profitable.
-3. Reserve resources before issuing a time-limited lease on a search range.
-   Workers can subdivide their allowance. Reassign expired work with a new
-   lease version. Deduplicate repeated deliveries by attempt ID. Charge
-   separate attempts even if they produce identical bytes. A disconnected
-   worker can finish only its reserved work. Until spending is reconciled,
-   count the entire reservation against the budget.
-4. Persist decisions, inputs, seeds, transfers, failures, timing samples and
-   accepted successors. Replay the decision order from the log without a
-   network or model. Re-measure performance on hardware. Only the current
-   owner can advance a generation from its expected parent, atomically.
-   Restore outstanding leases on restart. Reject stale writes and recheck
-   any late proposal against the current parent before considering it.
+---
 
-Reuse [archive objects](lib/flywheel/archive.disp) and
-[evidence checks](lib/flywheel/evidence.disp). Each worker owns its local
-store. Synchronize immutable objects over the network and keep mutable
-pointers local. A hash establishes identity. The receiving side still checks
-the evidence before executing or installing a proposal.
+### Phase 3 — Compiling Disp to Wire-Tree IR & Compositional Proofs (`VDC` + `x86` + `GPU`)
+**Goal:** Make wire-tree `Graph` Disp's real mid-level compiler IR, replacing ad-hoc first-order lowering (`lib/x86/fo_x86.disp`) and unifying CPU and GPU targets under composable refinement proofs.
 
-## What to build, in order
+1. **Direct Disp → `Graph` compiler (`lib/wire/compile.disp`):**
+   - Lower directly from Disp's desugared AST (skipping `S`/`K`/`I` bracket abstraction in [lib/frontend/cir.disp](lib/frontend/cir.disp)).
+   - **Linearity elaboration:** track variable use counts; emit `Box(copy_tree)` only on multi-use variables and `Forget` only on dropped variables.
+   - **Strict-dataflow preservation of laziness:** compile `if`, `&&`, `||`, and `delayed` thunks into `Switch` arms or explicit `(graph_tree, env_tree)` closures so discarded branches never execute (preserving Disp's `K`-discard termination domain).
+   - **Defunctionalization:** compile static calls to direct `Box` nodes; reserve `Box(catalytic_exec)` for genuinely first-class closures.
+2. **Virtual Double Category proof shell (`lib/presheaf/vdc.disp` + `lib/wire/vdc.disp`):**
+   - Implement the two-layer split from [research/RVSDG_VDC_PLAN.md](research/RVSDG_VDC_PLAN.md): fast untyped passes on `Graph` paired with kernel-checked VDC simulation 2-cells:
+     - Vertical composition of optimization passes (`pass_1 ; pass_2 ; lower`),
+     - Horizontal congruence lifting sub-graph rewrites automatically through `Switch`, `Loop`, and `Box`,
+     - Cartesian restrictions framing disjoint linear-RAM wires via [lib/presheaf/pcm.disp](lib/presheaf/pcm.disp) (`MaskPCM`).
+3. **Verified hardware lowering (`Box` → x86-64 & GPU SPIR-V):**
+   - Lower fixed-shape `Graph` regions (`BitsN`, `U64`, `StaticPair`, linear RAM) to `lib/x86/` (validated by [lib/x86/verify.disp](lib/x86/verify.disp) and executed via `boot/disp-boot/src/morphism.rs`) and to `lib/gpu/` (validated by `lib/gpu/proofs.disp` and executed via reproducible Vulkan harnesses on both DGX Sparks).
+   - Lower fixed-width reversible subgraphs optionally to the 2D reconfigurable cell model ([research/SIGNAL_FABRIC.md](research/SIGNAL_FABRIC.md)) for energy/area estimation.
 
-### A. Make one job interruptible and replayable
+**Pass when:** Real Disp workloads — starting with unsigned 32-bit array reduction, `lib/stage/` kernels, and `lib/frontend/parse.disp` — compile `Disp → Graph → verified x86-64` (plus SPIR-V on GPU targets), run faster than `disp-boot` Tree Calculus, and emit one composed VDC certificate verified by `core/kernel.disp`.
 
-Start with [scorers](lib/search/scorer.disp), [search](lib/search/trial.disp)
-and [effects](lib/search/eff.disp). Today's search proposes and ranks a batch
-before visiting it, and a win requires completion. Introduce bounded steps
-that can resume from an explicit frontier. Meter generation and ranking too.
-Keep the best checked answer separately from the status of continuing search.
+---
 
-**Pass when** a forced stop at any completed step returns the best eligible
-answer so far or an explicit refusal if none qualifies. A cold restart
-continues from the saved state. Replaying the same observations reproduces
-the decisions, recorded charges and successor bytes.
+### Phase 4 — Verified Compositional Optimization Over Wire-Tree `Box`es
+**Goal:** Move Disp's optimization flywheel ([lib/search/](lib/search/), [lib/flywheel/](lib/flywheel/)) onto structured wire-tree graphs, where rewrites are compositional, valid by construction, and scored on real hardware.
 
-### B. Make a Spark a reproducible execution target
+1. **Structured rewrite families (every rule emits a VDC 2-cell):**
+   - **Acyclic e-graph rewrites** ([lib/search/egraph.disp](lib/search/egraph.disp), [lib/search/linmem.disp](lib/search/linmem.disp)): dead-wire / `Forget` elimination, `copy_tree` hoisting, Bennett compute-copy-uncompute for reversible fragments, `Box` fusion, loop-invariant hoisting, and `Switch` folding.
+   - **Representation transport** ([lib/search/repr_transport.disp](lib/search/repr_transport.disp)): automatically swapping unary `Nat` ↔ balanced `U64`, linked lists ↔ linear-RAM arrays, or AoS ↔ SoA layouts via tight vertical encoding arrows in the VDC.
+   - **Specialization & space-time rewrites:** partial evaluation (`specialize(cfg, env)` turning per-iteration `copyTree(env)` into one-time `Box` config), loop unrolling / vectorization, and double-buffering `Box(catalytic_exec)` when `Span` dominates `area`.
+2. **Multi-fidelity scoring & verification funnel:**
+   - **Stage 1 (cheap proxy):** static/profiled `Work`, `Span`, `configBits`, `erasedBits`, `area`.
+   - **Stage 2 (calibrated simulator):** `lib/x86/sim.disp` out-of-order CPU model and `research/signal-fabric/` fabric model (recalibrated whenever rank disagrees with silicon).
+   - **Stage 3 (differential filter + formal proof):** fast property/fuzz check discards bad candidates in milliseconds; survivors must pass a full VDC proof check in `core/kernel.disp`.
+   - **Stage 4 (real silicon measurement):** alternating paired timings (`RDPRU`/`RDTSCP` on x86, persistent-device Vulkan timestamps on both DGX Sparks), charging discovery and compile time into $L$.
+3. **Interruptible, replayable, two-Spark distributed search:**
+   - Make search step-bounded and resumable from an explicit frontier ([lib/search/trial.disp](lib/search/trial.disp), [lib/search/scorer.disp](lib/search/scorer.disp)).
+   - Run the same content-addressed Disp worker on both DGX Sparks using typed content hashes, resource leases, deterministic decision logs, and local target measurement (carrying forward the distributed protocol and recovery checks from the previous plan).
 
-First use the local compiler to emit portable kernels and a small host
-adapter to execute them on the Sparks. Then bring up a Linux ARM64 Disp
-worker on each Spark so both peers generate candidates locally. Require
-that step before evaluating distributed search. Keep policy, scheduling
-and scoring in Disp. Restrict host code to bootstrap, transport, device
-access and independent audit. Keep reducing the Rust seed and moving active
-TypeScript and Python logic into Disp.
+**Pass when:** On fresh held-out benchmarks (`u32` reduction, [bench/games](bench/games), `lib/stage/` kernels, and Disp compiler sub-passes) under equal **S/B/H** budgets, the wire-tree optimizer beats the baseline compiler and handwritten controls where profitable (and cleanly returns the incumbent when doing nothing wins), with 100% kernel-verified promotions and full offline replay.
 
-The [GPU surface](lib/gpu/surface.disp) builds explicit kernels. Disp has a
-[reference evaluator](lib/gpu/eval.disp), [optimizer](lib/gpu/opt.disp),
-[SPIR-V emitter](lib/gpu/spirv.disp) and [specific proofs](lib/gpu/proofs.disp).
-The [Vulkan harness](scripts/test-gpu-vulkan.py) selects software Vulkan and
-AMD hardware. The NVIDIA feasibility test needed temporary driver selection
-and runtime dependencies. Make that support reproducible on both Sparks.
+---
 
-Keep the device, pipelines and buffers alive across jobs. Record cold setup,
-host packing, upload, dispatch timestamps, synchronization, readback and
-end-to-end time separately. Start with [vector addition and unsigned
-reduction](test/gpu/programs.disp). Vary workgroup size, tail length, batch
-size and whether the input is already on the device. Include empty inputs,
-partial workgroups and sums that wrap around. Keep a CPU implementation
-in the competition and charge for moving the answer back to the caller.
+### Phase 5 — Symbolic Type Checking & Spec-Driven Program Synthesis
+**Goal:** Go from *optimizing* a given reference program to *synthesizing* a verified, fast program directly from a formal specification ([GOALS.md](GOALS.md), [TYPE_SYSTEM_GOALS.md](TYPE_SYSTEM_GOALS.md)).
 
-**Pass when** both workers independently reproduce the reference outputs,
-report unsupported features explicitly and give repeatable paired timings.
-Require in-bounds accesses and a declared floating-point policy. The
-[IR](lib/gpu/ir.disp) and emitter handle some invalid dynamic accesses
-differently. A passing sample or valid SPIR-V module cannot certify arbitrary
-kernel equivalence. Keep experimental results separate from proved rewrites.
+1. **Standalone symbolic evaluator / refuter over `Graph` (`lib/wire/sym_eval.disp`):**
+   - Implement the [TYPE_SYSTEM_GOALS.md](TYPE_SYSTEM_GOALS.md) checker directly on wire-tree graphs: run `Graph`s on unknown wires (`VSym`), split on `Switch`, apply structural induction on `Loop`, reuse proved lemmas at `Box` cuts, and handle `Pi` elimination at `Box(catalytic_exec)`.
+   - Benchmark it head-to-head against [core/kernel.disp](core/kernel.disp) + [core/sym_machine.disp](core/sym_machine.disp). Only migrate the root Disp kernel off Tree Calculus if the wire-tree checker wins decisively on speed, memory, and proof simplicity.
+2. **Counterexample-Guided Inductive Synthesis (CEGIS) over typed `Graph` holes:**
+   - Represent partial programs as linear `Graph`s with typed `Hole(in_pred, out_pred)` `Box`es.
+   - **Tight synthesis loop:**
+     1. Propose candidate `Box` graphs filling a hole (combining bottom-up enumeration over the `Box` library, type-directed sketching, e-graph rewriting, and optional metered/logged external LLM proposals).
+     2. Run the **refuter** (concrete fast evaluator on accumulated counterexample inputs) to reject wrong candidates in microseconds.
+     3. Run the **symbolic checker** to prove the survivor satisfies the specification for *all* inputs (or extract a new concrete counterexample input to tighten step 2!).
+     4. Feed verified solutions straight into the **Phase 4 hardware optimizer** to minimize $L$ for the target machine.
+   - Always run a paired **zero-LLM evaluation** alongside any LLM-seeded run so pure symbolic search progress is measured honestly.
 
-### C. Run both peers continuously
+**Pass when:** Given only formal specifications (type predicates + refuters, no reference implementations) across a held-out suite of arithmetic, data-structure, bit-twiddling, and parser/transformer tasks, the synthesizer produces kernel-verified, hardware-scored `Graph`s (and lowered x86/GPU `Box`es) with 100% soundness and strictly higher solve rate than brute-force search at equal budgets.
 
-Implement the network protocol above. Start with an equal split and
-independent local queues. On a single reduction request, have both peers
-generate different candidates while each checks and measures earlier ones.
-Exchange the best candidates, then try the same job with the buffers already
-present on only one peer. Add priority for local development requests and
-preemptible background jobs with explicit limits.
+---
 
-**Pass when** a trace shows overlapping generation and evaluation on both
-peers, actual data transfer and reuse, and recovery after a worker restart,
-lost acknowledgement, duplicate result and interrupted transfer. Disconnect
-either machine during a live request. Verify the deadline, budget, fallback
-and archive after reconnecting.
+### Phase 6 — Full Self-Improving Synthesis (Closing the Reflective Loop Safely)
+**Goal:** Let the synthesizer/optimizer inspect, rewrite, compress, and upgrade *its own* search, scoring, and proof components inside the same verified calculus ([GOALS.md](GOALS.md)).
 
-### D. Let the optimizer allocate the work
+1. **Make the optimizer itself a collection of `Graph`s in `Box(catalytic_exec)` slots:**
+   - Express the **editable tower** as content-addressed `Graph`s: candidate proposers, rewrite-rule miners, proof tactics, cost/latency predictors, search schedulers, and library extractors (generalizing [lib/flywheel/meta_outer.disp](lib/flywheel/meta_outer.disp)).
+   - Keep the **trusted floor strictly outside the editable `Graph`**: the verification kernel, external loss function, hardware timing harness, budget enforcer, and held-out exam streams cannot be edited by any successor.
+2. **Idle practice & `Box` library compression (between requests):**
+   - When developer queues are empty (within an idle compute budget), mine recurring winning subgraphs into new content-addressed `Box` abstractions, discover and formally verify new algebraic rewrite rules and proof lemmas, and calibrate cost predictors where simulator rank disagrees with real silicon.
+   - Enforce the **size budget `S`** by compressing or pruning low-value archive entries (`lib/flywheel/archive.disp`) so retained state does not bloat unboundedly.
+3. **Double-buffered multi-generation promotion:**
+   - Stage candidate successor `Opt_{k+1}` beside incumbent `Opt_k` in isolated execution (the exact same double-buffered pattern validated in Phase 1).
+   - Evaluate both on **fresh, single-use held-out synthesis and optimization streams** (never letting a task generator grade its own exam!), charging nested search, compilation, and slot reconfiguration costs against the same parent budget.
+   - Promote `Opt_{k+1}` only when the independent judge confirms strictly lower loss or higher verified solve rate — preserving full evidence and instant rollback to `Opt_k`.
 
-Fit separate estimates of program cost, proof success, compilation time,
-queue delay and transfer cost from the measured trials. Predict the value
-of another experiment. Measure how often the scheduler overlooks a useful
-candidate and what it costs to consult the model.
+**Pass when:** Across at least 3 consecutive generations, `Opt_{k+1}` improves verified synthesis and optimization performance on unfamiliar held-out task families — both from identical initial libraries (proving algorithmic improvement, not just caching) and with retained archives — and continues adapting after an external workload shift (e.g. CPU ↔ GPU, small ↔ large `H`), with zero unverified promotions.
 
-**Pass when** the adaptive policy beats the strongest predeclared baseline
-on fresh request streams at equal resource limits. Compare one peer, equal
-splitting, independent searches, work stealing and a fixed split between
-generation and evaluation. Repeat paired runs in alternating order. Vary
-link speed, cache warmth, target, deadline and competing load. Report losses,
-tail latency, total compute and bytes transferred. Retain the simpler policy
-wherever adaptation fails to pay.
+---
 
-### E. Practice between requests
+## 4. Key Risks & Early Kill Switches
 
-Start from the [Computer Language Benchmarks Game programs](bench/games)
-and new numerical problems. The staged x86 programs are handwritten controls.
-Give the optimizer independent specifications, vary **S**, **B** and **H**,
-and hold out whole families. Include CPU-only work and small requests where
-launching a GPU loses. Later replay real edit sequences with a pinned compiler
-to test reuse across changed files, linting, verification and rebuilding.
+| Risk | Where it shows up | Concrete mitigation / fallback |
+| --- | --- | --- |
+| **Wire-tree Rust evaluator is slower than Tree Calculus** (due to literal linear copying/dropping) | Phase 2 | Hash-consed 2-shape arena + O(1) `Box(copy_tree)`/`Box(tree_eq)` overrides + `(box_hash, inputs)` memoization; must beat or match `disp-boot` before starting Phase 3. |
+| **Higher-order closures spend too much time in `Box(catalytic_exec)`** | Phase 3 | Defunctionalize static calls to `Box`, specialize hot `(cfg, env)` closures via partial evaluation, and attach native JIT compilation directly to `Box(catalytic_exec)` slot loads. |
+| **VDC proof checking becomes too slow in `core/kernel.disp`** | Phase 3–4 | Verify at coarse `Box` granularity with memoized cuts (`as(T, pf)`), keep fuzzing strictly ahead of proving in the funnel, and accelerate checking via the Phase 5 symbolic graph checker. |
+| **Combinatorial synthesis stalls on non-trivial algorithms** | Phase 5 | Combine typed hole decomposition, bottom-up `Box` library compression, CEGIS counterexamples, and metered LLM seeding (verified identically, always compared against zero-LLM). |
+| **Self-modification overfits to past tasks or bloats archive state** | Phase 6 | Enforce retained-state cap `S`, evaluate on single-use held-out streams with exact-answer recall tests, bill discovery/config work into $L$, and keep the judge immutable. |
 
-When the queue is empty, both peers may generate tasks, search, challenge
-predictions, learn proof templates and compress the archive. Prefer cases
-where two strategies disagree and a measurement could change a later
-decision. Stop when the allowance runs out or the predicted return is too
-small. Leave enough resources to answer incoming work promptly.
+---
 
-**Pass when** a successor trained during idle time lowers total loss on
-fresh external sequences against an equal-budget frozen optimizer, a cache
-of exact solutions and a simple fixed practice schedule. Include practice
-cost in the resource budget. Repeat with exact answers removed to distinguish
-learning from recall. Use separate development, validation and single-use
-evaluation streams. Never let the task generator choose its own exam.
+## 5. Immediate Next Action
 
-### F. Make the two towers programmable
-
-A proposer can offer programs, transformations, proof tactics or better
-proposers. A heuristic can estimate the cost of a program, a search strategy
-or a learning rule. Apply the same search to the predictor, scheduler,
-practice generator, representation and updater. The optimizer receives its
-own program and the public request, then returns an answer and a candidate
-successor. Compare keeping, editing, compressing and discarding parts of
-itself by their effect on later requests. Charge nested work to the same
-parent budget.
-
-Allow an optional external model to seed proposals. Meter calls and tokens,
-record responses for private replay and validate them like any other input.
-Run a separate evaluation with the model disabled. Predictions can order
-work. Only a sound bound can rule out a candidate on cost alone. Keep the
-kernel, external loss, held-out tasks and resource enforcement outside the
-editable program.
-
-Stage a proposed successor beside its parent. Have both solve the same
-fresh stream in isolation, then use the independent judge to decide whether
-to advance the active generation. A worker may propose a cheaper way to
-predict the outcome but cannot change the test that admits its own replacement.
-
-**Pass when** successive optimizers improve the rate of verified progress
-on unfamiliar tasks across multiple generations. Give parent and child the
-same starting knowledge, then compare their actual retained states too.
-Test whether the child's own successor can still adapt after the workload
-changes. Preserve evidence for rejected changes and a working rollback.
-
-## Running the experiment
-
-These are the **local baselines** available today. Use the
-[native launcher](bin/disp) on Linux x86-64 and a fresh private state
-directory for each comparison. The driver can execute saved compiler images.
-
-* [The two-round study](scripts/optimizer-study.py) takes a native compiler
-  and a new output directory. It measures policy learning, writes a report
-  after each round and reloads promoted policies in fresh processes.
-  [Earlier measurements](bench/recursive-methods) include confirmation on
-  optimizer functions. [Compiler evolution](lib/flywheel/compiler.disp)
-  supports inspection and rollback.
-* [Transfer and reproduction](bench/transfer/README.md#reproduce) compare
-  saved equations and proof strategies against fresh search. Larger fixed
-  searches sometimes find the same code for less total work.
-* [The lifetime pilot](bench/lifetime/README.md#evidence-and-reproduction)
-  measures state changes and service over a sequence of requests. Its
-  [independent review](research/LIFETIME_OPTIMIZATION.md#independent-review)
-  isolates the benefit of changing the updater and the cost of carrying it.
-
-The first deliverable is a pair of workers that can finish one useful job
-together, explain the cost of the split and restart without losing a checked
-answer. Keep that experiment runnable as the optimizer learns to replace
-its own scheduling policy.
+Start **Phase 1** on a review branch off `main` in [research/linear-effect-wiring/](research/linear-effect-wiring/): add `Box(catalytic_exec)`, the verified Reconfigurable Tile override (with hierarchical slot reset, `configBits`, and `maxDepth`), parallel `Span`, the 4 self-modification presets (`exec_map`, `exec_self_upgrade`, `exec_hot_swap`, `exec_adaptive_repl`), and live tile visualization — keeping the 8-constructor core closed. Baseline reproduction scripts for existing local flywheel experiments remain at [scripts/optimizer-study.py](scripts/optimizer-study.py) and [research/LIFETIME_OPTIMIZATION.md](research/LIFETIME_OPTIMIZATION.md).
