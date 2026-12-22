@@ -484,8 +484,8 @@ raw mutual {
 		if (bs.is_nil) { if (cs.is_nil) { ("Ok", remap) } else { ("Err", t) } }
 		else if (cs.is_nil) { ("Err", t) }
 		else {
-			let r1 := cert_infer_expr(remap, bs.head, cs.head)
-			if (r1.fst != "Ok") { r1 } else { cert_infer_list(r1.snd, bs.tail, cs.tail) }
+			let remap1 := cert_infer_expr(remap, bs.head, cs.head)?
+			cert_infer_list(remap1, bs.tail, cs.tail)
 		}
 
 	let cert_infer_expr := {remap, be, ce} => {
@@ -498,41 +498,33 @@ raw mutual {
 				if (hit.fst == "Some") {
 					if (hit.snd == carg.fst) { ("Ok", remap) } else { ("Err", t) }
 				} else { ("Ok", cons((barg.fst, carg.fst), remap)) }
-			if (r1.fst != "Ok") { r1 } else { cert_infer_list(r1.snd, barg.snd, carg.snd) }
+			let remap1 := r1?
+			cert_infer_list(remap1, barg.snd, carg.snd)
 		} else if (btag == "Stem" || btag == "Fst" || btag == "Snd" || btag == "Not") {
 			cert_infer_expr(remap, barg, carg)
 		} else if (btag == "IsTag") {
 			cert_infer_expr(remap, barg.snd, carg.snd)
 		} else if (btag == "Fork" || btag == "Eq" || btag == "Apply") {
-			let r1 := cert_infer_expr(remap, barg.fst, carg.fst)
-			if (r1.fst != "Ok") { r1 } else { cert_infer_expr(r1.snd, barg.snd, carg.snd) }
+			let remap1 := cert_infer_expr(remap, barg.fst, carg.fst)?
+			cert_infer_expr(remap1, barg.snd, carg.snd)
 		} else if (btag == "Let") {
 			let (_, br, bb) := barg
 			let (_, cr, cb) := carg
-			let r1 := cert_infer_expr(remap, br, cr)
-			if (r1.fst != "Ok") { r1 } else { cert_infer_expr(r1.snd, bb, cb) }
+			let remap1 := cert_infer_expr(remap, br, cr)?
+			cert_infer_expr(remap1, bb, cb)
 		} else if (btag == "If") {
 			let (bc, bt, bel) := barg
 			let (cc, ct, cel) := carg
-			let r1 := cert_infer_expr(remap, bc, cc)
-			if (r1.fst != "Ok") { r1 }
-			else {
-				let r2 := cert_infer_expr(r1.snd, bt, ct)
-				if (r2.fst != "Ok") { r2 } else { cert_infer_expr(r2.snd, bel, cel) }
-			}
+			let remap1 := cert_infer_expr(remap, bc, cc)?
+			let remap2 := cert_infer_expr(remap1, bt, ct)?
+			cert_infer_expr(remap2, bel, cel)
 		} else if (btag == "Triage") {
 			let (bsc, _, bol, bos, bof) := barg
 			let (csc, _, col, cos, cof) := carg
-			let r1 := cert_infer_expr(remap, bsc, csc)
-			if (r1.fst != "Ok") { r1 }
-			else {
-				let r2 := cert_infer_expr(r1.snd, bol, col)
-				if (r2.fst != "Ok") { r2 }
-				else {
-					let r3 := cert_infer_expr(r2.snd, bos, cos)
-					if (r3.fst != "Ok") { r3 } else { cert_infer_expr(r3.snd, bof, cof) }
-				}
-			}
+			let remap1 := cert_infer_expr(remap, bsc, csc)?
+			let remap2 := cert_infer_expr(remap1, bol, col)?
+			let remap3 := cert_infer_expr(remap2, bos, cos)?
+			cert_infer_expr(remap3, bof, cof)
 		} else { ("Ok", remap) }
 	}
 }
@@ -553,9 +545,8 @@ raw let rec cert_infer_remap_work := {b_fns, c_fns, vis, remap, fuel} =>
 			else {
 				let (_bt, _bh, bbody) := raw_nth(b_fns, bi)
 				let (_ct, _ch, cbody) := raw_nth(c_fns, ci)
-				let r1 := cert_infer_expr(remap, bbody, cbody)
-				if (r1.fst != "Ok") { r1 }
-				else { cert_infer_remap_work(b_fns, c_fns, cons(bi, vis), r1.snd, nat_pred(fuel)) }
+				let remap1 := cert_infer_expr(remap, bbody, cbody)?
+				cert_infer_remap_work(b_fns, c_fns, cons(bi, vis), remap1, nat_pred(fuel))
 			}
 		}
 	}

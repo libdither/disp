@@ -20,8 +20,9 @@ raw let arms := {op, body} => {
 raw let rec passes_state := {op, e} => {
 	let state := 1 - op.snd
 	if (Term.calls(op.fst, e)) {
-		raw_nth(e.snd.snd, state) == Term.var(state) &&
-			passes_state(op, raw_nth(e.snd.snd, op.snd))
+		let (_, _, args) := e
+		raw_nth(args, state) == Term.var(state) &&
+			passes_state(op, raw_nth(args, op.snd))
 	} else { e != Term.var(state) && all(Term.children(e), passes_state(op)) }
 }
 
@@ -76,8 +77,9 @@ raw let rec predict := {s, rows} =>
 raw impl Selector {
 	feature := {binding} => {
 		let (_, ops, _, defs) := binding
-		if (ops.fst == ops.snd) { "direct" }
-		else { profile(ops.fst, raw_assoc_lookup(defs, ops.fst.fst).fst, ops.snd, raw_assoc_lookup(defs, ops.snd.fst).fst) }
+		let (op, post) := ops
+		if (op == post) { "direct" }
+		else { profile(op, raw_assoc_lookup(defs, op.fst).fst, post, raw_assoc_lookup(defs, post.fst).fst) }
 	}
 
 	valid := {s} => is_profile(s) || raw_mem(["direct", "nested", "tail", "input", "-"], s)

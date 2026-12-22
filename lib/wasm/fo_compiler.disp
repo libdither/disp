@@ -1713,9 +1713,12 @@ let core_peel_fix_body := {e, lim_opt} => {
 	if (uh.fst == "CLit" && uh.snd == fix && length(uargs) == 1 && uargs.head.fst == "CLam") {
 		let (sn, lbody) := uargs.head.snd
 		// Only the bound self variable can stand for the recursive method here.
-		let body := if (lbody.fst == "CApp" && lbody.snd.fst.fst == "CLam" && lbody.snd.snd == Core.var(sn)) {
-			core_beta([Core.var(sn)], lbody.snd.fst, 0)
-		} else { lbody }
+		let body :=
+			if (lbody.fst == "CApp") {
+				let (lf, la) := lbody.snd
+				if (lf.fst == "CLam" && la == Core.var(sn)) { core_beta([Core.var(sn)], lf, 0) }
+				else { lbody }
+			} else { lbody }
 		Some((sn, core_peel_lams(body, lim_opt)))
 	} else { None }
 }

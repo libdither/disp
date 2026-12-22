@@ -6,7 +6,7 @@ raw open use raw "../../raw_util.disp"
 raw open use raw "terms.disp"
 
 raw let rec needed := {worker, e} => {
-	let children := if (e.fst == "If") { [e.snd.fst] } else { Term.children(e) }
+	let children := if (e.fst == "If") { let (_, c, _, _) := e; [c] } else { Term.children(e) }
 	let calls := if (children.is_nil) { [] } else { concat(map(children, needed(worker))) }
 	if (Term.calls(worker, e)) { calls ++ [e] } else { calls }
 }
@@ -31,7 +31,7 @@ raw let rec share := {worker, slot, e} => {
 }
 
 raw let rec depth := {e} =>
-	if (e.fst == "Let") { succ(depth(e.snd.snd.snd)) }
+	if (e.fst == "Let") { let (_, _, _, body) := e; succ(depth(body)) }
 	else { reduce({x, n} => raw_nat_max(depth(x), n), 0, Term.children(e)) }
 
 raw impl Sharing {
@@ -44,7 +44,8 @@ raw impl Sharing {
 	/// Only an appended worker has a proof authorizing this substitution.
 	install := {base, cand} => {
 		let (tag, fns, entry) := cand
-		let index := raw_len(base.snd.fst)
+		let (_, base_fns, _) := base
+		let index := raw_len(base_fns)
 		if (raw_len(fns) != succ(index)) { cand }
 		else {
 			let fn := raw_nth(fns, index)

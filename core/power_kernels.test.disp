@@ -233,7 +233,10 @@ test chk_vopenka(VopenkaUniv, VopenkaUniv, pf_woodin_in_vopenka) = false
 // A classical witness may be certified only by an extension handler. Neither
 // importing its foreign row nor relabeling it with a core row can admit it.
 lem_entries := [("lem", Fn(Fn(Fn(Nat, Empty), Empty), Nat), lem_witness)]
-lem_module := {row} => Cert.new(row, [], lem_entries.fst.snd.fst, lem_witness, pf_lem_nat)
+lem_module := {row} => {
+	let (_, lem_ty, _) := lem_entries.fst
+	Cert.new(row, [], lem_ty, lem_witness, pf_lem_nat)
+}
 use_lem := {row} => check_cert(Cert.new(ROW_FULL, [lem_module(row)], Unit, t, ProofOp.Pure_Check(32)))
 test use_lem([Tier.Classical.fst]) = false
 test use_lem(ROW_FULL) = false

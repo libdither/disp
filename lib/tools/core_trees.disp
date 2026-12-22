@@ -38,7 +38,13 @@ raw core_export_trees := {path, ext} => {
 	let files := [("core/primitives.disp", true), ("core/eff.disp", true), ("core/sym_machine.disp", true), ("core/kernel.disp", false)]
 	let sources := if (ext) { raw_append(files, [("core/power_kernels.disp", false)]) } else { files }
 	defs <- roots(sources, [], [])
-	result <- IO.pack_elf_dag(path, map(defs, {d} => d.snd.snd))
+	result <- IO.pack_elf_dag(path, map(defs, {d} => {
+		let (_, _, val) := d
+		val
+	}))
 	if (result.fst != "Ok") { fail("cannot write proof inputs") }
-	else { report(defs, result.snd.snd) }
+	else {
+		let (_, ids) := result.snd
+		report(defs, ids)
+	}
 }

@@ -122,9 +122,15 @@ impl S1 {
 		Cube.Path(S1.psh, a, b) -> Cube.Path(S1.psh, b, a) :=> {p} =>
 		(S1.z_neg(p.fst), qed, qed)
 
-	kan_hfill : {box : Kan.OpenBox(S1.psh)} ->
-		Kan.FilledBox(S1.psh, box.fst, box.snd.fst, box.snd.snd.fst) :=>
-		(S1.mk_sq(box.fst, box.snd.fst, box.snd.snd.fst), (qed, qed, qed), qed, qed)
+	kan_hfill : {box : Kan.OpenBox(S1.psh)} -> {
+		let b1 := box.snd
+		let b2 := b1.snd
+		Kan.FilledBox(S1.psh, box.fst, b1.fst, b2.fst)
+	} :=> {
+		let b1 := box.snd
+		let b2 := b1.snd
+		(S1.mk_sq(box.fst, b1.fst, b2.fst), (qed, qed, qed), qed, qed)
+	}
 
 	/// **`S1` as a verified `Kan.Type` (`S1.kan_ops` / `S1.kan`)** — fills EVERY open box with `top = bot + right - left`!
 	kan_ops : Kan.Ops(S1.psh) := (S1.kan_refl, S1.kan_sym, S1.kan_hfill)

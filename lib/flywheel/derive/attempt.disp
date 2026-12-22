@@ -30,7 +30,7 @@ raw let finish := {start, ready, method, n, job} => {
 raw impl ProofAttempt {
 	refused := ProofAttempt.new(t, "-", 0, U64.zero, U64.zero, false)
 	accepted := {a} => is_stem(ProofAttempt.job(a))
-	ops := {a} => Certificate.count(ProofAttempt.job(a).fst.snd)
+	ops := {a} => { let (_, proofs) := ProofAttempt.job(a).fst; Certificate.count(proofs) }
 
 	measure := {deadline, entries, method, templates} => {
 		start <- Cost.native

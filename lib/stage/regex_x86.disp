@@ -23,7 +23,10 @@ raw let valid_edit := {e} => {
 	let (fixed, text, pat) := e
 	nat_le(raw_len(text), 32) &&
 		if (fixed) { regular(pat) && nat_le(raw_len(text), 2 * atoms(pat)) }
-		else { nat_le(pat.snd.snd, 1) && nat_le(raw_len(text), 2) }
+		else {
+			let (_, _, min_len) := pat
+			nat_le(min_len, 1) && nat_le(raw_len(text), 2)
+		}
 }
 
 raw let rec position := {c, chars, n} =>
@@ -123,7 +126,10 @@ raw let rec edit_chain := {edits, i} =>
 	}
 
 raw let buffer_factor := {edits} =>
-	reduce({e, n} => if (e.fst && nat_lt(atoms(e.snd.snd), raw_len(e.snd.fst))) { n * 2 } else { n }, 1, edits)
+	reduce({e, n} => {
+		let (fixed, text, pat) := e
+		if (fixed && nat_lt(atoms(pat), raw_len(text))) { n * 2 } else { n }
+	}, 1, edits)
 raw let substitutions := {edits} => block([
 	mark("substitutions"), mov(si, state(16)), mul_by(si, si, buffer_factor(edits)),
 	add_i(si, 128), plus(si, si), heap_open, right(si, 1), mov(g10, bp), lea(g11, cell(bp, si, 0, 0)),

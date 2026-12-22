@@ -132,8 +132,11 @@ raw let packed := {dt} => block([
 
 raw lower_gravity := {bodies, mass_unit, vel_unit, balance, dt} => {
 	let n := raw_len(bodies)
-	let valid := {b} => raw_len(b.snd.fst) == 3 && raw_len(b.snd.snd) == 3 &&
-		Decimal(b.fst) && all(b.snd.fst, Decimal) && all(b.snd.snd, Decimal)
+	let valid := {b} => {
+		let (mass, pos, vel) := b
+		raw_len(pos) == 3 && raw_len(vel) == 3 &&
+			Decimal(mass) && all(pos, Decimal) && all(vel, Decimal)
+	}
 	if (not(all([mass_unit, vel_unit, dt], Decimal))) { ("stage.error", "invalid units or time step") }
 	else if (is_zero(n) || nat_lt(12, n) || not(all(bodies, valid))) {
 		("stage.error", "expected one to twelve 3D point masses")

@@ -11,8 +11,8 @@ raw impl Term {
 	call := {i, args} => ("Call", i, args)
 	choice := {c, a, b} => ("If", c, a, b)
 	fn := {arity, body} => ("FoFn", (arity, 0), body)
-	arity := {fn} => fn.snd.fst.fst
-	body := {fn} => fn.snd.snd
+	arity := {fn} => { let (_, meta, _) := fn; meta.fst }
+	body := {fn} => { let (_, _, b) := fn; b }
 	rec vars := {i, n} => if (i == n) { [] } else { [Term.var(i), ...Term.vars(i + 1, n)] }
 
 	children := {e} => {
@@ -37,7 +37,7 @@ raw impl Term {
 		if (e.fst == "Var") { raw_nth(args, e.snd) }
 		else { Term.rebuild(e, Term.subst(args)) }
 
-	calls := {i, e} => e.fst == "Call" && e.snd.fst == i
+	calls := {i, e} => { let (tag, fn, _) := e; tag == "Call" && fn == i }
 	/// Read matching binary calls as one call with a conditional argument.
 	/// This view is only used to propose an equation. Proofs retain both branches.
 	rec factor := {e} =>
@@ -47,7 +47,7 @@ raw impl Term {
 			let a := Term.factor(left)
 			let b := Term.factor(right)
 			let (f, xs) := a.snd
-			let ys := b.snd.snd
+			let (_, _, ys) := b
 			if (a.fst != "Call" || not(Term.calls(f, b)) || raw_len(xs) != 2 || raw_len(ys) != 2) { e }
 			else if (xs.head == ys.head) { Term.call(f, [xs.head, Term.choice(test, xs.tail.head, ys.tail.head)]) }
 			else if (xs.tail.head == ys.tail.head) { Term.call(f, [Term.choice(test, xs.head, ys.head), xs.tail.head]) }
@@ -64,7 +64,8 @@ raw impl Term {
 		(e.fst == "Snd" || e.fst == "Fst") && (e.snd == Term.var(i) || Term.smaller(i, e.snd))
 
 	rec helpers := {i, e} => {
-		let direct := if (e.fst == "Call" && e.snd.fst != i) { [e.snd.fst] } else { [] }
+		let (tag, fn, _) := e
+		let direct := if (tag == "Call" && fn != i) { [fn] } else { [] }
 		if (Term.children(e).is_nil) { direct }
 		else { direct ++ concat(map(Term.children(e), Term.helpers(i))) }
 	}

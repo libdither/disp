@@ -83,8 +83,14 @@ let try_nat := {cs} => if (cs.is_nil) { opt_none } else { parse_nat_acc(0, cs) }
 // kind: "Sym" | "Num" | "Str" | "P" | "EOF"
 let mk_tok := {ln, cl, k, v} => ((ln, cl), k, v)
 let t_loc := {tok} => tok.fst
-let t_kind := {tk} => tk.snd.fst
-let t_val := {tk} => tk.snd.snd
+let t_kind := {tk} => {
+	let (_, k, _) := tk
+	k
+}
+let t_val := {tk} => {
+	let (_, _, v) := tk
+	v
+}
 
 let is_ok := {r} => is_fork(r) && r.fst == "Ok"
 let r_ok := {v} => ("Ok", v)
@@ -114,8 +120,8 @@ let rec lex := {acc, cs, ln, cl} =>
 		if (c == ch_nl) { lex(acc, tl, succ(ln), 1) }
 		else if (c == ch_sp || c == ch_tab || c == ch_cr) { lex(acc, tl, ln, succ(cl)) }
 		else if (c == ch_dash && not(tl.is_nil) && tl.head == ch_dash) {
-			let s := skip_line(tl.tail, ln, succ(succ(cl)))
-			lex(acc, s.fst, s.snd.fst, s.snd.snd)
+			let (cs1, ln1, cl1) := skip_line(tl.tail, ln, succ(succ(cl)))
+			lex(acc, cs1, ln1, cl1)
 		}
 		else if (c == ch_dash && not(tl.is_nil) && tl.head == ch_gt) {
 			lex(cons(mk_tok(ln, cl, "P", "->"), acc), tl.tail, ln, succ(succ(cl)))
@@ -127,26 +133,30 @@ let rec lex := {acc, cs, ln, cl} =>
 			lex(cons(mk_tok(ln, cl, "P", "=="), acc), tl.tail, ln, succ(succ(cl)))
 		}
 		else if (c == ch_quot) {
-			r_bind(read_str([], tl, ln, succ(cl)), {res} =>
-				lex(cons(mk_tok(ln, cl, "Str", res.fst), acc), res.snd.fst, res.snd.snd.fst, res.snd.snd.snd))
+			r_bind(read_str([], tl, ln, succ(cl)), {res} => {
+				let (str, cs1, ln1, cl1) := res
+				lex(cons(mk_tok(ln, cl, "Str", str), acc), cs1, ln1, cl1)
+			})
 		}
 		else if (is_punct1(c)) {
 			lex(cons(mk_tok(ln, cl, "P", [c]), acc), tl, ln, succ(cl))
 		}
 		else {
-			let r := read_ident([], cs, ln, cl)
-			let raw := r.fst
-			let st := r.snd
+			let (raw, cs1, ln1, cl1) := read_ident([], cs, ln, cl)
 			let num := try_nat(raw)
 			let tk := if (is_stem(num)) { mk_tok(ln, cl, "Num", stem_child(num)) } else { mk_tok(ln, cl, "Sym", raw) }
-			lex(cons(tk, acc), st.fst, st.snd.fst, st.snd.snd)
+			lex(cons(tk, acc), cs1, ln1, cl1)
 		}
 	}
 
 // ---------------------------------------------------------------- Parser helpers
 // Parse result: Ok(pair(val, rest_toks)) | Err(msg)
 let p_ok := {v, ts} => r_ok((v, ts))
-let p_bind := {r, k} => if (is_ok(r)) { k(r.snd.fst, r.snd.snd) } else { r }
+let p_bind := {r, k} =>
+	if (is_ok(r)) {
+		let (v, ts) := r.snd
+		k(v, ts)
+	} else { r }
 
 let is_p := {ts, s} => t_kind(ts.head) == "P" && t_val(ts.head) == s
 let is_sym := {ts, s} => t_kind(ts.head) == "Sym" && t_val(ts.head) == s

@@ -25,7 +25,10 @@ raw let rec chain := {steps} =>
 
 raw let rec calls := {index, e} => {
 	let inner := if (Term.children(e).is_nil) { [] } else { concat(map(Term.children(e), calls(index))) }
-	if (Term.calls(index, e)) { inner ++ [e.snd.snd] } else { inner }
+	if (Term.calls(index, e)) {
+		let (_, _, args) := e
+		inner ++ [args]
+	} else { inner }
 }
 
 // The outer guard justifies induction. All smaller calls in either
@@ -61,7 +64,8 @@ raw let typed := {declaration} => as(declaration.fst, declaration.snd)
 
 raw let definitions := {base, cand, binding} => {
 	let (src, _, _, defs) := binding
-	let fns := base.snd.fst
+	let (_, fns, _) := base
+	let (_, cand_fns, _) := cand
 	let worker := raw_len(fns)
 	let fn := raw_nth(fns, src)
 	let n := Term.arity(fn)
@@ -70,7 +74,7 @@ raw let definitions := {base, cand, binding} => {
 		(d.fst, Reify.function([], d.fst, arity, d.snd))
 	})
 	let env := map(ops, {d} => Reify.bind(d.fst, typed(d.snd)))
-	let body := Term.body(raw_nth(cand.snd.fst, worker))
+	let body := Term.body(raw_nth(cand_fns, worker))
 	let f := Reify.function(env, src, n, Term.body(fn))
 	let w := Reify.function(env, worker, succ(n), body)
 	let refs := [Reify.bind(src, typed(f)), Reify.bind(worker, typed(w)), Reify.bind("seq", seq), ...env]
@@ -105,11 +109,12 @@ raw let transport_entries := {base, cand, key} => {
 	let binding := Roles.input(base).fst
 	let (i, ops, args, defs) := binding
 	let (lemma, rule) := Transport.rules(binding, key)
-	let op := ops.fst.fst
+	let (op, _) := ops.fst
 	let operation := Reify.function([], op, 2, defs.head.snd)
 	let env := [Reify.bind(op, typed(operation)), Reify.bind("seq", seq)]
 	let a := defs.tail.head.snd
-	let b := Term.body(raw_nth(cand.snd.fst, i))
+	let (_, cand_fns, _) := cand
+	let b := Term.body(raw_nth(cand_fns, i))
 	let spec := Reify.function(env, i, 2, a)
 	let derived := Reify.function(env, i, 2, b)
 	let decls := [("op", operation), ("spec", spec), ("derived", derived)]
@@ -150,6 +155,7 @@ raw impl Derivation {
 		let (base, cand) := Reify.induct_first(binding, source, result)
 		let installed := Reify.induct_first(binding, source, Sharing.install(source, result)).snd
 		let (_, fns, entry) := base
+		let (_, cand_fns, _) := cand
 		let role := Roles.bind(base).fst
 		let (src, ops, args, defs) := role
 		let worker := raw_len(fns)
@@ -157,7 +163,7 @@ raw impl Derivation {
 		let n := Term.arity(fn)
 		let state := Term.var(n)
 		let original := Term.body(fn)
-		let proposed := Term.body(raw_nth(cand.snd.fst, worker))
+		let proposed := Term.body(raw_nth(cand_fns, worker))
 		let (refs, decls) := definitions(base, installed, role)
 		let rule := Schema.equation(ops, key)
 		let lift := Schema.lift(ops, key)
@@ -171,7 +177,7 @@ raw impl Derivation {
 		let step := induction(known, succ(n), invariant, proof)
 		let aux := decls ++ [("equation", law), ("invariant", step)]
 		let done := [Reify.bind("step", typed(step)), ...known]
-		let right := Term.body(raw_nth(cand.snd.fst, entry))
+		let right := Term.body(raw_nth(cand_fns, entry))
 		let finish := Term.call("step", args)
 		if (src == entry) {
 			let unit := branches({a, _} =>

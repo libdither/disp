@@ -28,10 +28,10 @@ raw let projections := map(options, {e} => (value(e), e))
 // inline spelling the same representation without closing over free names.
 raw let rec field_path := {bound, e} =>
 	if (e == cir_var(bound)) { true }
-	else {
-		e.fst == "CApp" && e.snd.fst.fst == "CLit" &&
-			raw_mem([pair_fst, pair_snd], e.snd.fst.snd) && field_path(bound, e.snd.snd)
-	}
+	else if (e.fst == "CApp") {
+		let (f, a) := e.snd
+		f.fst == "CLit" && raw_mem([pair_fst, pair_snd], f.snd) && field_path(bound, a)
+	} else { false }
 
 raw impl Compose {
 	rec literals := {e} => {
@@ -40,7 +40,7 @@ raw impl Compose {
 		else if (tag != "CApp") { e }
 		else {
 			let arg := p.snd
-			let closed := arg.fst == "CLam" && field_path(arg.snd.fst, arg.snd.snd)
+			let closed := if (arg.fst == "CLam") { let (ap, ab) := arg.snd; field_path(ap, ab) } else { false }
 			cir_app(Compose.literals(p.fst), if (closed) { cir_lit(cir_core_to_tree(arg)) } else { Compose.literals(arg) })
 		}
 	}
@@ -49,22 +49,27 @@ raw impl Compose {
 // Keep the function argument in the original proof. Recognize applications
 // only to that parameter. Unsupported terms fail Term.check.
 raw let rec lift := {e} =>
-	if (e.fst == "Apply" && e.snd.fst == second) { Term.call("transform", [lift(e.snd.snd)]) }
-	else { Term.rebuild(e, lift) }
+	if (e.fst == "Apply") {
+		let (af, aa) := e.snd
+		if (af == second) { Term.call("transform", [lift(aa)]) } else { Term.rebuild(e, lift) }
+	} else { Term.rebuild(e, lift) }
+
+raw let call_args := {e} => { let (_tag, _fn, args) := e; args }
+raw let call_fn := {e} => { let (_tag, fn, _args) := e; fn }
 
 raw let rec specialize := {src, projection, e} =>
 	if (Term.calls("transform", e)) {
-		Term.subst([specialize(src, projection, e.snd.snd.head)], projection)
-	} else if (Term.calls(src, e) && e.snd.snd.tail.head == second) {
-		Term.call(src, [e.snd.snd.head])
+		Term.subst([specialize(src, projection, call_args(e).head)], projection)
+	} else if (Term.calls(src, e) && call_args(e).tail.head == second) {
+		Term.call(src, [call_args(e).head])
 	} else { Term.rebuild(e, specialize(src, projection)) }
 
-raw let unary := {e} => e.fst == "Call" && raw_len(e.snd.snd) == 1
+raw let unary := {e} => e.fst == "Call" && raw_len(call_args(e)) == 1
 raw let bare := {base} => {
 	let (_, fs, entry) := base
 	let top := Term.body(raw_nth(fs, entry))
-	let outer := if (unary(top)) { top } else if (top.fst == "Call" && raw_len(top.snd.snd) == 2) { top.snd.snd.head } else { t }
-	let inner := if (unary(outer)) { outer.snd.snd.head } else { t }
+	let outer := if (unary(top)) { top } else if (top.fst == "Call" && raw_len(call_args(top)) == 2) { call_args(top).head } else { t }
+	let inner := if (unary(outer)) { call_args(outer).head } else { t }
 	let (_, consumer, _) := outer
 	let (_, producer, args) := inner
 	let n := if (inner.fst == "Call") { raw_len(args) } else { 0 }
@@ -73,7 +78,7 @@ raw let bare := {base} => {
 	else {
 		let c := raw_nth(fs, consumer)
 		let p := raw_nth(fs, producer)
-		let prefix := if (unary(top)) { [] } else { [(top.snd.fst, 2)] }
+		let prefix := if (unary(top)) { [] } else { [(call_fn(top), 2)] }
 		let deps := dedup(Term.helpers(consumer, Term.body(c)))
 		let independent := {i} => i != entry && i != consumer && i != producer &&
 			is_stem(Term.check(i, raw_nth(fs, i), []))
@@ -85,7 +90,7 @@ raw let bare := {base} => {
 		let closed := if (n == 1) { body } else { specialize(producer, projection.fst, body) }
 		let pure := Term.valid((entry, Term.arity(raw_nth(fs, entry)), []), t)
 		if (Term.arity(p) != n || Term.arity(c) != 1 || not(is_stem(projection)) ||
-			not(pure(args.head)) || (not(prefix.is_nil) && (Term.arity(raw_nth(fs, top.snd.fst)) != 2 || not(pure(top.snd.snd.tail.head)))) ||
+			not(pure(args.head)) || (not(prefix.is_nil) && (Term.arity(raw_nth(fs, call_fn(top))) != 2 || not(pure(call_args(top).tail.head)))) ||
 			not(all(deps ++ map(prefix, pair_fst), independent)) ||
 			not(is_stem(Term.check(consumer, c, allowed))) ||
 			not(is_stem(Term.check(producer, Term.fn(n, body), if (n == 1) { [] } else { [("transform", 1)] }))) ||
@@ -95,8 +100,8 @@ raw let bare := {base} => {
 }
 
 raw let rec fold := {src, post, index, e} =>
-	if (Term.calls(post, e) && Term.calls(src, e.snd.snd.head)) {
-		Term.call(index, e.snd.snd.head.snd.snd)
+	if (Term.calls(post, e) && Term.calls(src, call_args(e).head)) {
+		Term.call(index, call_args(call_args(e).head))
 	} else { Term.rebuild(e, fold(src, post, index)) }
 
 raw let rec compose := {transform, e} =>
@@ -119,7 +124,7 @@ raw impl Compose {
 			let top := raw_nth(fns, entry)
 			let e := Term.body(top)
 			let app := Term.call(w, [args.head])
-			let call := if (unary(e)) { app } else { Term.call(e.snd.fst, [app, e.snd.snd.tail.head]) }
+			let call := if (unary(e)) { app } else { Term.call(call_fn(e), [app, call_args(e).tail.head]) }
 			let caller := Term.fn(Term.arity(top), call)
 			if (not(Term.contains(w, Term.body(next))) || not(is_stem(Term.check(w, next, deps)))) { t }
 			else { t(("FoMod", raw_list_set_at(fns, entry, caller) ++ [next], entry)) }
@@ -129,7 +134,7 @@ raw impl Compose {
 
 raw let rec hypotheses := {w, e} => {
 	let inside := if (Term.children(e).is_nil) { [] } else { concat(map(Term.children(e), hypotheses(w))) }
-	if (Term.calls(w, e)) { [Term.call("ih", e.snd.snd), ...inside] } else { inside }
+	if (Term.calls(w, e)) { [Term.call("ih", call_args(e)), ...inside] } else { inside }
 }
 
 raw let certify := {index, body} => compose({e} =>
@@ -146,7 +151,9 @@ raw impl Compose {
 		let (src, post, args, body, _, deps) := bare(base).fst
 		let closed := raw_len(args) == 2
 		let w := raw_len(fs)
-		let next := Term.body(raw_nth(Sharing.install(base, cand).snd.fst, w))
+		let (_, cand_fs, _cand_entry) := cand
+		let (_, shared_fs, _shared_entry) := Sharing.install(base, cand)
+		let next := Term.body(raw_nth(shared_fs, w))
 		let aux := map(deps, {d} => (d.fst, Reify.function([], d.fst, d.snd, Term.body(raw_nth(fs, d.fst)))))
 		let env := map(aux, {d} => bind(d.fst, d.snd))
 		let op := Reify.function(env, post, 1, Term.body(raw_nth(fs, post)))
@@ -158,14 +165,14 @@ raw impl Compose {
 		let defs := [bind(post, op), bind(src, original), bind(w, worker), Reify.bind("map", mapper.snd), Reify.bind("seq", seq), ...env]
 		let goal := (Term.call(post, [Term.call(src, actual)]), Term.call(w, [first]))
 		let law := Reify.equality(defs, 1, goal)
-		let proof := Reify.proof(defs, 1, certify(w, Term.body(raw_nth(cand.snd.fst, w))))
+		let proof := Reify.proof(defs, 1, certify(w, Term.body(raw_nth(cand_fs, w))))
 		let decls := map(aux, {d} => ("dep" ++ raw_nat_to_str(d.fst), d.snd))
 		let extra := if (closed) { [("argument", mapper)] } else { [] }
 		let prefix := decls ++ extra ++ [("consumer", op), ("producer", original),
 			("combined", worker), ("composition", law, proof)]
 		let top := raw_nth(fs, entry)
 		let n := Term.arity(top)
-		let result := Term.body(raw_nth(cand.snd.fst, entry))
+		let result := Term.body(raw_nth(cand_fs, entry))
 		if (unary(Term.body(top)) && args.head == first && n == 1 && result == goal.snd) { prefix }
 		else {
 			let context := [bind("composed", (law, proof)), ...defs]

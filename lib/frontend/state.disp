@@ -210,14 +210,16 @@ raw fs_records :: {s : Tree} -> List(Tree) :=> raw_nth(s.snd, 22)
 /// additionally stores nested records keyed by their own (name, value).
 raw record_meta := {fields, index, nested} =>
 	(fields, if (nested.is_nil) { index } else { t((index, nested)) })
-raw record_index := {meta} => if (is_stem(meta.snd)) { meta.snd.fst.fst } else { meta.snd }
-raw record_children := {meta} => if (is_stem(meta.snd)) { meta.snd.fst.snd } else { [] }
+raw record_index := {meta} =>
+	if let Stem(inner) = meta.snd { inner.fst } else { meta.snd }
+raw record_children := {meta} =>
+	if let Stem(inner) = meta.snd { inner.snd } else { [] }
 
 /// A nested ReadField wraps the previous projection in a stem. The
 /// outermost owner is always the lexical binding, even for equal records.
 raw rec record_at := {bindings, records, owner} =>
-	if (is_stem(owner)) {
-		let (parent, field) := owner.fst.snd
+	if let Stem(inner) = owner {
+		let (parent, field) := inner.snd
 		if let Stem(meta) = record_at(bindings, records, parent) {
 			st_lookup(record_children(meta), field)
 		} else { t }

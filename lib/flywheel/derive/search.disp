@@ -63,7 +63,8 @@ raw let evaluate := {base, binding, reference, deadline, policy, key} => {
 				if (is_zero(Template.count(kept))) { ("full", []) } else { ("template", kept) }
 			}
 			let entries := Derivation.entries(base, guess.fst, proposal)
-			ProofAttempt.try_plan(deadline, entries, plan, policy.snd.snd.fst == "auto")
+			let (_, _, mode, _) := policy
+			ProofAttempt.try_plan(deadline, entries, plan, mode == "auto")
 		}
 		end <- Cost.native
 		if (not(ProofAttempt.accepted(a))) {
@@ -71,12 +72,15 @@ raw let evaluate := {base, binding, reference, deadline, policy, key} => {
 		} else {
 			let evidence := (guess.fst, ProofAttempt.job(a).fst, Cost.elapsed(start, end), a)
 			if (not(is_stem(reference))) {
-				let i := if (compound) { binding.fst } else { raw_len(base.snd.fst) }
-				let body := Term.body(raw_nth(guess.fst.snd.fst, i))
+				let (_, base_fns, _) := base
+				let (_, guess_fns, _) := guess.fst
+				let i := if (compound) { binding.fst } else { raw_len(base_fns) }
+				let body := Term.body(raw_nth(guess_fns, i))
 				Search.accept(U64.of_nat(Term.size(body)), evidence)
 			} else {
 				r <- measure(Sharing.install(base, guess.fst))
-				if (r.fst != reference.fst.fst) { Archive.fail("training parity failed") }
+				let (ref_out, _) := reference.fst
+				if (r.fst != ref_out) { Archive.fail("training parity failed") }
 				else { Search.accept(r.snd, evidence) }
 			}
 		}
@@ -116,7 +120,8 @@ raw impl Derive {
 				let feature := if (not(view.is_nil)) { "observe" }
 					else if (not(fusion.is_nil)) { fusion }
 					else if (is_stem(input)) { "input" } else if (is_stem(role)) { Selector.feature(role.fst) } else { "-" }
-				IO.pure((feature, ref.fst.snd, r))
+				let (_, ref_cost) := ref.fst
+				IO.pure((feature, ref_cost, r))
 			}
 		}
 	}

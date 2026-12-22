@@ -88,12 +88,13 @@ raw let build := {exe, dest, flags, choice} => {
 	if (generation_declined(choice, code, err)) { IO.pure(("Err", generation_no_fit(choice.snd))) }
 	else {
 		res <- require_success("self-build", result)
+		let (elapsed, stdout, _) := res
 		_ <- Archive.check(IO.chmod_exec(dest), "missing successor")
 		hash <- image_digest(dest)
-		let messages := filter(Archive.lines(res.snd.fst), receipt)
+		let messages := filter(Archive.lines(stdout), receipt)
 		if (not(Evidence.receipts(flags, messages))) {
 			Archive.fail("incomplete compiler evidence")
-		} else { IO.pure(("Ok", (hash, messages, Cost.show(res.fst)))) }
+		} else { IO.pure(("Ok", (hash, messages, Cost.show(elapsed)))) }
 	}
 }
 
@@ -199,7 +200,8 @@ raw let evaluate := {dir, id, active, list, names, mode, start, deadline, fuel, 
 	let flag := if (kind == "memo") { raw_append("--memoize=", name) }
 		else { raw_str_concat(["--x86=", name, ":", policy]) }
 	let selected := cons(flag, flags)
-	let arity := image_arity(raw_nth(tab.snd, idx).snd.snd.snd)
+	let (_, _, _, view_flags) := raw_nth(tab.snd, idx)
+	let arity := image_arity(view_flags)
 	let skip := CompilerStore.measured(dir, id, kind, name, rules, arity)
 	let problem := Problem.new({_} => [choice], {_} => 0, experiment(dir, current, tab, idx, selected))
 	result <- Search.run(Cost.native, deadline, problem, fuel)

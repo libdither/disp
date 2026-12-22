@@ -66,9 +66,7 @@ impl KanCore {
 				sym : {a : X.fst(0), b : X.fst(0)} ->
 					KanCore.Path(Hom, i0, i1, X, a, b) -> KanCore.Path(Hom, i0, i1, X, b, a)
 				hfill : {box : KanCore.OpenBox(Hom, i0, i1, X)} ->
-					KanCore.FilledBox(Hom, i0, i1, bot, top, left, right, X,
-						// lint-allow(no-pair-chain)
-						box.fst, box.snd.fst, box.snd.snd.fst)
+					KanCore.FilledBox(Hom, i0, i1, bot, top, left, right, X, box.b, box.l, box.r)
 			}
 
 	/// Uniform `refl` for any 2-box Kan presheaf
@@ -78,7 +76,7 @@ impl KanCore {
 		X : PSh(Nat, Hom)} ->
 		KanCore.Ops(Hom, i0, i1, bot, top, left, right, X) ->
 		{a : X.fst(0)} -> KanCore.Path(Hom, i0, i1, X, a, a) :=>
-		{ops, a} => { let (rfl, _rest) := ops; rfl(a) }
+		{ops, a} => ops.refl(a)
 
 	/// Uniform `sym` (path reversal) for any 2-box Kan presheaf
 	sym : {Hom : Nat -> Nat -> Type_0,
@@ -88,7 +86,7 @@ impl KanCore {
 		KanCore.Ops(Hom, i0, i1, bot, top, left, right, X) ->
 		{a : X.fst(0), b : X.fst(0)} ->
 		KanCore.Path(Hom, i0, i1, X, a, b) -> KanCore.Path(Hom, i0, i1, X, b, a) :=>
-		{ops, a, b, p} => { let (_rfl, sym_fn, _hfill) := ops; sym_fn(a, b, p) }
+		{ops, a, b, p} => ops.sym(a, b, p)
 
 	/// Uniform homogeneous 2-box Kan composition `hcomp` (extracts top lid of `hfill`)
 	hcomp : {Hom : Nat -> Nat -> Type_0,
@@ -97,12 +95,10 @@ impl KanCore {
 		X : PSh(Nat, Hom)} ->
 		KanCore.Ops(Hom, i0, i1, bot, top, left, right, X) ->
 		{box : KanCore.OpenBox(Hom, i0, i1, X)} ->
-		// lint-allow(no-pair-chain)
-		KanCore.Path(Hom, i0, i1, X, X.snd(0, 1, i1, box.snd.fst), X.snd(0, 1, i1, box.snd.snd.fst)) :=> {ops, box} => {
-			let (_rfl, _sym, hfill_fn) := ops
-			let filled := hfill_fn(box)
-			// lint-allow(no-pair-chain)
-			(X.snd(1, 2, top, filled.fst), filled.snd.snd)
+		KanCore.Path(Hom, i0, i1, X, X.snd(0, 1, i1, box.l), X.snd(0, 1, i1, box.r)) :=> {ops, box} => {
+			let filled := ops.hfill(box)
+			let f_proofs := filled.snd
+			(X.snd(1, 2, top, filled.fst), f_proofs.snd)
 		}
 
 	let eq_join : {T : Type_0, x : T, y : T, z : T} -> Eq(x, y) -> Eq(z, y) -> Eq(x, z) :=> {_e1, _e2} => qed
@@ -119,23 +115,25 @@ impl KanCore {
 		KanCore.Path(Hom, i0, i1, X, b, c) ->
 		KanCore.Path(Hom, i0, i1, X, a, c) :=>
 		{ops, a, b, c, p, q} => {
-			let r := ops.fst(a)
-			let p1 := p.fst
-			let r1 := r.fst
-			let q1 := q.fst
-			// lint-allow(no-pair-chain)
-			let c_left := eq_join(X.fst(0), X.snd(0, 1, i0, p1), a, X.snd(0, 1, i0, r1), p.snd.fst, r.snd.fst)
-			// lint-allow(no-pair-chain)
-			let c_right := eq_join(X.fst(0), X.snd(0, 1, i1, p1), b, X.snd(0, 1, i0, q1), p.snd.snd, q.snd.fst)
-			// lint-allow(no-pair-chain)
-			let filled := ops.snd.snd((p1, r1, q1, (c_left, c_right)))
+			let r := ops.refl(a)
+			let p1 := p.edge
+			let r1 := r.edge
+			let q1 := q.edge
+			let c_left := eq_join(X.fst(0), X.snd(0, 1, i0, p1), a, X.snd(0, 1, i0, r1), p.ends.eq0, r.ends.eq0)
+			let c_right := eq_join(X.fst(0), X.snd(0, 1, i1, p1), b, X.snd(0, 1, i0, q1), p.ends.eq1, q.ends.eq0)
+			let filled := ops.hfill(KanCore.OpenBox {
+				b := p1
+				l := r1
+				r := q1
+				corners := { left_eq := c_left, right_eq := c_right }
+			})
 			let lid := X.snd(1, 2, top, filled.fst)
 			(
 				lid,
 				// lint-allow(no-pair-chain)
-				eq_tr(X.fst(0), X.snd(0, 1, i0, lid), X.snd(0, 1, i1, r1), a, filled.snd.snd.fst, r.snd.snd),
+				eq_tr(X.fst(0), X.snd(0, 1, i0, lid), X.snd(0, 1, i1, r1), a, filled.snd.snd.fst, r.ends.eq1),
 				// lint-allow(no-pair-chain)
-				eq_tr(X.fst(0), X.snd(0, 1, i1, lid), X.snd(0, 1, i1, q1), c, filled.snd.snd.snd, q.snd.snd)
+				eq_tr(X.fst(0), X.snd(0, 1, i1, lid), X.snd(0, 1, i1, q1), c, filled.snd.snd.snd, q.ends.eq1)
 			)
 		}
 
@@ -144,11 +142,11 @@ impl KanCore {
 		i0 : Hom(0, 1), i1 : Hom(0, 1),
 		bot : Hom(1, 2), top : Hom(1, 2), left : Hom(1, 2), right : Hom(1, 2),
 		A : Type_0} ->
-		KanCore.Ops(Hom, i0, i1, bot, top, left, right, PSh.const(Nat, Hom, A)) :=> (
-		{a} => (a, qed, qed),
-		{_a, _b, p} => { let pe := p.snd; (p.fst, pe.snd, pe.fst) },
-		{box} => { let (b, _l, _r, (e1, e2)) := box; (b, ((qed, e1, e2), (e1, e2))) }
-	)
+		KanCore.Ops(Hom, i0, i1, bot, top, left, right, PSh.const(Nat, Hom, A)) :=> KanCore.Ops {
+		refl := {a} => KanCore.Path { edge := a, ends := { eq0 := qed, eq1 := qed } }
+		sym := {_a, _b, p} => { let pe := p.snd; KanCore.Path { edge := p.fst, ends := { eq0 := pe.snd, eq1 := pe.fst } } }
+		hfill := {box} => { let (b, _l, _r, (e1, e2)) := box; (b, ((qed, e1, e2), (e1, e2))) }
+	}
 
 	/// Build `KanCore.Ops` from a 2-box square filler `mk_sq` and its five face laws plus `refl`/`sym`
 	mk_ops : {Hom : Nat -> Nat -> Type_0,
@@ -167,12 +165,14 @@ impl KanCore {
 		({a : X.fst(0), b : X.fst(0)} ->
 			KanCore.Path(Hom, i0, i1, X, a, b) -> KanCore.Path(Hom, i0, i1, X, b, a)) ->
 		KanCore.Ops(Hom, i0, i1, bot, top, left, right, X) :=>
-		{fb, fl, fr, ft0, ft1, kr, ks} => (
-			kr, ks, {box} => {
+		{fb, fl, fr, ft0, ft1, kr, ks} => KanCore.Ops {
+			refl := kr
+			sym := ks
+			hfill := {box} => {
 				let (b, l, r, _corners) := box
 				(mk_sq(b, l, r), ((fb(b, l, r), fl(b, l, r), fr(b, l, r)), (ft0(b, l, r), ft1(b, l, r))))
 			}
-		)
+		}
 
 	/// Natural isomorphism `A ~= B` between two cubical presheaves over `Hom`
 	Equiv : {Hom : Nat -> Nat -> Type_0} -> PSh(Nat, Hom) -> PSh(Nat, Hom) -> Type_0 :=> {A, B} =>
@@ -210,7 +210,6 @@ impl KanCore {
 		PSh.UnivAt(Nat, Hom, comp_c, 1) :=>
 		{phi, A, B, e} =>
 			KanCore.GlueU(Nat, Hom, comp_c, 1, phi, B,
-				{m, b} => Sigma(A.fst(m), {a} => Eq(((e.fst).fst)(m, a), b)),
-				// lint-allow(no-pair-chain)
-				{m, b} => (((e.snd.fst).fst)(m, b), e.snd.snd.fst(m, b)))
+				{m, b} => Sigma(A.fst(m), {a} => Eq(((e.to).fst)(m, a), b)),
+				{m, b} => (((e.from).fst)(m, b), e.laws.sect(m, b)))
 }

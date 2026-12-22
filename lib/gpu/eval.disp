@@ -147,11 +147,12 @@ raw let u32_buf_idx_nat := {iv, len_fn} => {
 	let lo32 := iv.fst
 	if (lo32 == u32_zero) { (true, zero) }
 	else if (lo32.snd == u16_zero) {
-		let lo16 := lo32.fst
-		if (lo16.snd == u8_zero && lo16.fst.snd == u4_zero && lo16.fst.fst.snd == u2_zero) {
-			let b01 := lo16.fst.fst.fst
+		let (lo8, hi8) := lo32.fst
+		let (lo4, hi4) := lo8
+		let (b01, hi2) := lo4
+		if (hi8 == u8_zero && hi4 == u4_zero && hi2 == u2_zero) {
 			(true, if (b01.snd) { if (b01.fst) { 3 } else { 2 } } else { 1 })
-		} else { (true, u_bits_to_nat(u16_zero, lo16, zero)) }
+		} else { (true, u_bits_to_nat(u16_zero, lo32.fst, zero)) }
 	} else {
 		let iv32 := u32_mask(iv)
 		if (U64.lt_u(iv32, U64.of_nat(len_fn(0)))) { (true, U64.to_nat(iv32)) }
@@ -197,23 +198,23 @@ raw let rec stage_expr := {e} =>
 	match e {
 		Var(s) => {
 			let g := gpu_get_at(s)
-			{_env, _mem, thr} => (true, g(thr.fst.snd))
+			{_env, _mem, thr} => { let ((_ids, vars), _mask) := thr; (true, g(vars)) }
 		},
 		Const(w) => {
 			let wc := u32_mask(w)
 			{_env, _mem, _thr} => (true, wc)
 		},
-		GlobalIdX => {_env, _mem, thr} => (true, thr.fst.fst.snd.fst),
-		GlobalIdY => {_env, _mem, thr} => (true, thr.fst.fst.snd.snd),
-		LocalIdX  => {_env, _mem, thr} => (true, thr.fst.fst.fst.fst),
-		LocalIdY  => {_env, _mem, thr} => (true, thr.fst.fst.fst.snd),
-		WgIdX     => {env, _mem, _thr} => (true, env.snd.snd.snd.fst),
-		WgIdY     => {env, _mem, _thr} => (true, env.snd.snd.snd.snd),
-		WgSizeX   => {env, _mem, _thr} => (true, env.snd.snd.fst.fst),
-		WgSizeY   => {env, _mem, _thr} => (true, env.snd.snd.fst.snd),
+		GlobalIdX => {_env, _mem, thr} => { let (((_lids, (gx, _gy)), _vars), _mask) := thr; (true, gx) },
+		GlobalIdY => {_env, _mem, thr} => { let (((_lids, (_gx, gy)), _vars), _mask) := thr; (true, gy) },
+		LocalIdX  => {_env, _mem, thr} => { let ((((lx, _ly), _gids), _vars), _mask) := thr; (true, lx) },
+		LocalIdY  => {_env, _mem, thr} => { let ((((_lx, ly), _gids), _vars), _mask) := thr; (true, ly) },
+		WgIdX     => {env, _mem, _thr} => { let (_alu, _sc, _dim, (wx, _wy)) := env; (true, wx) },
+		WgIdY     => {env, _mem, _thr} => { let (_alu, _sc, _dim, (_wx, wy)) := env; (true, wy) },
+		WgSizeX   => {env, _mem, _thr} => { let (_alu, _sc, (dx, _dy), _pos) := env; (true, dx) },
+		WgSizeY   => {env, _mem, _thr} => { let (_alu, _sc, (_dx, dy), _pos) := env; (true, dy) },
 		ScalarArg(i) => {
 			let g := gpu_get_at(i)
-			{env, _mem, _thr} => (true, g(env.snd.fst))
+			{env, _mem, _thr} => { let (_alu, sc, _rest) := env; (true, g(sc)) }
 		},
 		Bin(op, a, b) => {
 			let fa := stage_expr(a)
@@ -397,7 +398,8 @@ raw let rec eval_set_threads := {env, mem, cfg, thrs} =>
 				let (okv, val) := frhs(env, mem, h)
 				if (not(okv)) { (false, []) }
 				else {
-					let h1 := ((h.fst.fst, w_var(h.fst.snd, val)), true)
+					let ((h_ids, h_vars), _h_mask) := h
+					let h1 := ((h_ids, w_var(h_vars, val)), true)
 					let (ok, rest) := eval_set_threads(env, mem, cfg, tl)
 					(ok, [h1, ...rest])
 				}
@@ -499,24 +501,27 @@ raw let rec stage_stmt := {stmt} =>
 		Store(bi, idx_e, val_e) => {
 			let cfg := ((false, (gpu_get_at(bi), gpu_set_at(bi))), (stage_expr(idx_e), stage_expr(val_e)))
 			{env, st, fuel} => {
-				let (ok, bufs1) := eval_store_threads(env, cfg, st.fst, st.snd)
-				if (ok) { (true, ((st.fst, (bufs1, st.snd.snd)), fuel)) }
+				let (thrs, (_bufs, lds)) := st
+				let (ok, bufs1) := eval_store_threads(env, cfg, thrs, st.snd)
+				if (ok) { (true, ((thrs, (bufs1, lds)), fuel)) }
 				else { (false, (GStatus.OOB, fuel)) }
 			}
 		},
 		AtomicAdd(bi, idx_e, val_e) => {
 			let cfg := ((true, (gpu_get_at(bi), gpu_set_at(bi))), (stage_expr(idx_e), stage_expr(val_e)))
 			{env, st, fuel} => {
-				let (ok, bufs1) := eval_store_threads(env, cfg, st.fst, st.snd)
-				if (ok) { (true, ((st.fst, (bufs1, st.snd.snd)), fuel)) }
+				let (thrs, (_bufs, lds)) := st
+				let (ok, bufs1) := eval_store_threads(env, cfg, thrs, st.snd)
+				if (ok) { (true, ((thrs, (bufs1, lds)), fuel)) }
 				else { (false, (GStatus.OOB, fuel)) }
 			}
 		},
 		LdsStore(off_e, val_e) => {
 			let cfg := (stage_expr(off_e), stage_expr(val_e))
 			{env, st, fuel} => {
-				let (ok, lds1) := eval_lds_store_threads(env, cfg, st.fst, st.snd)
-				if (ok) { (true, ((st.fst, (st.snd.fst, lds1)), fuel)) }
+				let (thrs, (bufs, _lds)) := st
+				let (ok, lds1) := eval_lds_store_threads(env, cfg, thrs, st.snd)
+				if (ok) { (true, ((thrs, (bufs, lds1)), fuel)) }
 				else { (false, (GStatus.OOB, fuel)) }
 			}
 		},
@@ -620,7 +625,7 @@ raw let stage_wg_body := {k} => {
 		let wg_pos := if (is00) { wg_zero_pos } else { (U64.of_nat(wx), U64.of_nat(wy)) }
 		let env := (alu, (scalars, (wg_dim, wg_pos)))
 		let (ok, (res, _)) := run_body(env, (thrs, (bufs, lds_z)), fuel)
-		if (ok) { GStatus.Done(res.snd.fst) } else { res }
+		if (ok) { let (_r_thrs, (r_bufs, _r_lds)) := res; GStatus.Done(r_bufs) } else { res }
 	}
 }
 

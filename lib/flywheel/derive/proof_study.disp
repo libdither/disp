@@ -29,7 +29,7 @@ raw let revisit := {config, rows, phase, spec} => {
 	let (dir, _, deadline) := config
 	_ <- on_time(deadline)
 	target <- DerivedCode.load(spec)
-	let source := target.snd.snd
+	let (_, _, source) := target
 	id <- Archive.fingerprint(dir, source)
 	let key := LawStore.witness(rows, phase, id)
 	if (key.is_nil) { Archive.fail("expected approved " ++ phase ++ " graph") }
@@ -64,7 +64,7 @@ raw let rec learn := {config, rows, files, trained} =>
 			else {
 				let best := Search.winner(r)
 				let method := Trial.candidate(best)
-				let proofs := ProofAttempt.job(Trial.evidence(best)).fst.snd
+				let (_, proofs) := ProofAttempt.job(Trial.evidence(best)).fst
 				let codes := Template.learn(entries, proofs)
 				if (map(codes, Template.apply(entries)) != map(proofs, {pf} => t(pf))) {
 					Archive.fail("proof template did not round trip")
@@ -123,10 +123,11 @@ raw let rec validate := {config, store, files, trained, history} =>
 
 raw impl ProofStudy {
 	run := {config, store, train, validation} => {
+		let (dir, _, deadline) := config
 		trained <- learn(config, store.snd, train, [])
 		receipts <- validate(config, store, validation, trained, [])
-		_ <- on_time(config.snd.snd)
-		ProofGuide.save(config.fst, store, receipts)
+		_ <- on_time(deadline)
+		ProofGuide.save(dir, store, receipts)
 	}
 
 	rec inspect := {dir, state, receipts} =>

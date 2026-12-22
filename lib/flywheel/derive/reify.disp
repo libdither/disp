@@ -103,10 +103,11 @@ raw impl Reify {
 		let indices := dedup([entry, ...map(order, pair_fst)])
 		let change := {id, current} => {
 			let fn := raw_nth(fns, id)
-			let size := Term.arity(fn) + fn.snd.fst.snd
+			let (_, meta, body0) := fn
+			let size := meta.fst + meta.snd
 			let bindings := first(raw_assoc_lookup(order, id).fst, Term.vars(0, size))
-			let body := applications(order, bindings, Term.body(fn))
-			raw_list_set_at(current, id, ("FoFn", fn.snd.fst, body))
+			let body := applications(order, bindings, body0)
+			raw_list_set_at(current, id, ("FoFn", meta, body))
 		}
 		(tag, reduce(change, fns, indices), entry)
 	}
@@ -114,10 +115,13 @@ raw impl Reify {
 	/// Only for a checked context whose producer, worker and operators are total.
 	induct_first := {binding, base, cand} => {
 		let (src, _, _, defs) := binding
-		let fns := base.snd.fst
+		let (_, fns, _) := base
 		let ids := map(defs, pair_fst)
-		let i := Term.check(src, raw_nth(fns, src), Term.signatures(fns, ids)).fst.fst
-		let order := [(src, i), ...map(ids, {j} => (j, Term.check(j, raw_nth(fns, j), []).fst.fst))]
+		let (i, _) := Term.check(src, raw_nth(fns, src), Term.signatures(fns, ids)).fst
+		let order := [(src, i), ...map(ids, {j} => {
+			let (dec, _) := Term.check(j, raw_nth(fns, j), []).fst
+			(j, dec)
+		})]
 		if (all(order, {p} => is_zero(p.snd))) { (base, cand) }
 		else {
 			let worker := raw_len(fns)

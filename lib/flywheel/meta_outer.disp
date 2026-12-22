@@ -106,9 +106,8 @@ raw meta_check_spec_sound_one := {base_handles, spec, tgt} => {
 raw let rec meta_check_spec_sound_targets := {base_handles, spec, targets} =>
 	if (targets.is_nil) { ("Ok", t) }
 	else {
-		let r := meta_check_spec_sound_one(base_handles, spec, targets.head)
-		if (r.fst != "Ok") { r }
-		else { meta_check_spec_sound_targets(base_handles, spec, targets.tail) }
+		let _ok := meta_check_spec_sound_one(base_handles, spec, targets.head)?
+		meta_check_spec_sound_targets(base_handles, spec, targets.tail)
 	}
 
 /// Monadic single-target soundness check yielding `IO.monotonic_ns` between e-graph, base x86, and memo x86 TV passes.
@@ -176,13 +175,9 @@ raw let rec meta_check_spec_sound_targets_io := {base_handles, spec, targets} =>
 ///   2. Universal straight-line + live-flags `x86_verify_pseudo_opt` check on EVERY `xp_rule`.
 ///   3. Per-target `Fo.verify_opt_mod` + `x86_verify_lower_mod[_memo]` on every held-out target.
 raw meta_check_spec_sound := {base_handles, spec, targets} => {
-	let eg_synth := meta_check_eg_rules_synth(MetaOptSpec.eg_rules(spec))
-	if (eg_synth.fst != "Ok") { eg_synth }
-	else {
-		let peep_synth := meta_check_peeps_synth(MetaBaseHandles.verify_pseudo_opt(base_handles), MetaOptSpec.x86_peeps(spec))
-		if (peep_synth.fst != "Ok") { peep_synth }
-		else { meta_check_spec_sound_targets(base_handles, spec, targets) }
-	}
+	let _eg := meta_check_eg_rules_synth(MetaOptSpec.eg_rules(spec))?
+	let _peep := meta_check_peeps_synth(MetaBaseHandles.verify_pseudo_opt(base_handles), MetaOptSpec.x86_peeps(spec))?
+	meta_check_spec_sound_targets(base_handles, spec, targets)
 }
 
 /// Monadic variant of `meta_check_spec_sound` that yields to `IO` between synthetic & per-target checks.
@@ -417,7 +412,7 @@ raw meta_propose_llm_spec := {llm_cmd, llm_args, inc_spec, inc_eval, train_targe
 // ---- 4. Candidate Tournament & Outer Meta-Optimization Loop ----
 
 raw let meta_eval_specs := {base_handles, require_cert, min_improve_pct, heldout_targets, init_best, cands} => {
-	let inc_eval := init_best.snd.snd
+	let (_, _, inc_eval) := init_best
 	let problem := Problem.new({_} => cands, {_} => 0, {cand} => {
 		let (lbl, cspec) := cand
 		ev <- meta_outer_eval_spec(base_handles, require_cert, cspec, heldout_targets)

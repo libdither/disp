@@ -33,21 +33,11 @@ test (hs_bool.fst(true, qed))(true) = true
 // ---- 1. Model 1: Topos of Trees `PSh(Nat, <=)` — Guarded Recursion & Löb Induction ----
 // Guarded infinite stream `0, 1, 2, 3, ...` via `Trees.loeb`
 nats4 := Trees.nats(4)
-test nats4.fst = 0
-test nats4.snd.fst = 1
-test nats4.snd.snd.fst = 2
-test nats4.snd.snd.snd.fst = 3
-test nats4.snd.snd.snd.snd = 4
+test nats4 = (0, 1, 2, 3, 4)
 
 // Guarded infinite Fibonacci stream `0, 1, 1, 2, 3, 5, 8, ...` via `Trees.loeb`
 fibs6 := Trees.fibs(6)
-test fibs6.fst = 0
-test fibs6.snd.fst = 1
-test fibs6.snd.snd.fst = 1
-test fibs6.snd.snd.snd.fst = 2
-test fibs6.snd.snd.snd.snd.fst = 3
-test fibs6.snd.snd.snd.snd.snd.fst = 5
-test fibs6.snd.snd.snd.snd.snd.snd = 8
+test fibs6 = (0, 1, 1, 2, 3, 5, 8)
 
 // Restriction truncates a 6-step Fibonacci prefix cleanly down to a 2-step prefix (`0, 1, 1`)
 fibs2_trunc := (Trees.GStream(Nat)).snd(2, 6, qed, fibs6)
@@ -72,8 +62,9 @@ parity_edge := RG.hom_preserves_rel(
 	Nat, parity_rel, {_n} => qed,
 	Bool, {a, b} => Eq(a, b), {_b} => qed,
 	RG.parity_to_bool_hom, 2, 4, qed)
+let tup2_snd := {p} => { let (_a, b, _c) := p; b }
 test parity_edge.fst = true
-test parity_edge.snd.fst = true
+test tup2_snd(parity_edge) = true
 
 // Non-trivial 1-path groupoid `BG_Z2`: `flip . flip = id`, `id . flip = flip` (`RG.z2_flip_ne_id` proves `flip != id`)
 test RG.z2_comp(false, false) = false
@@ -104,16 +95,12 @@ test (Metric.CappedNat).snd(5, 10, qed, 2) = 2
 // Causal bit-flip (`flip_hom`), contractive delay (`delay_prefix`), and `PSh.comp_hom` (`flip_twice_hom`)
 bits2 := (true, false, true)
 flipped2 := (Metric.flip_hom).fst(2, bits2)
-test flipped2.fst = false
-test flipped2.snd.fst = true
-test flipped2.snd.snd = false
+test flipped2 = (false, true, false)
 // Composing `flip_hom . flip_hom` via generic `PSh.comp_hom` restores the original 3-bit prefix!
 test (Metric.flip_twice_hom).fst(2, bits2) = bits2
 // Contractive 1-step delay prepends `false` and drops the oldest bit
 delayed2 := Metric.delay_prefix(false, 2, bits2)
-test delayed2.fst = false
-test delayed2.snd.fst = true
-test delayed2.snd.snd = false
+test delayed2 = (false, true, false)
 
 // ---- 5. Model 5: Kripke Worlds `PSh(Nat, >=)` — Scope-Safe Variables & Monotone Heaps ----
 // Allocate fresh pointer `2` in scope `3`, then weaken safely to scope `7`
@@ -135,7 +122,7 @@ test Scope.double_addr_reader(3, 6, qed, ptr2_in_7) = 4
 // ---- 6a. Model 6a: Day Convolution — Strict Linear Resources (`Linear`) ----
 // Combining two 1-tokens inhabits budget `2` (`Linear.no_drop` / `Linear.no_dup` prove no weakening/contraction)
 test Linear.combine_2.fst = 1
-test Linear.combine_2.snd.fst = 1
+test tup2_snd(Linear.combine_2) = 1
 
 // ---- 6b. Model 6b: Day Convolution — Separation Logic (`Sep`) ----
 // Disjoint ownership `cell_a * cell_b` at `{A, B}` (`4 = 1 + 3`) + Frame-rule wand application via `Day.eval`
@@ -143,6 +130,6 @@ test Linear.combine_2.snd.fst = 1
 test nat_add(Sep.CELL_A, Sep.CELL_B) = Sep.BOTH_AB
 test nat_add(Sep.CELL_A, Sep.CELL_A) = 2
 test Sep.disjoint_ab.fst = Sep.CELL_A
-test Sep.disjoint_ab.snd.fst = Sep.CELL_B
+test tup2_snd(Sep.disjoint_ab) = Sep.CELL_B
 test Sep.frame_apply.fst = Sep.CELL_A
-test Sep.frame_apply.snd.fst = Sep.CELL_B
+test tup2_snd(Sep.frame_apply) = Sep.CELL_B

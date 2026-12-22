@@ -26,10 +26,12 @@ let base := module0(("Fst", call), count)
 let got := Observe.synthesize(base, ".0")
 let want := Term.fn(2, Term.choice(is_end, y, Term.call(3, [rest, inc(y)])))
 
+let mod_fns := {m} => { let (_, fns, _) := m; fns }
+
 test Observe.key(base) = ".0"
 test Observe.is_key(".0") = true
 test is_stem(got) = true
-test raw_nth(got.fst.snd.fst, 3) = want
+test raw_nth(mod_fns(got.fst), 3) = want
 test Observe.verify(base, got.fst, ".0") = true
 test raw_len(Observe.entries(base, got.fst)) = 4
 test is_stem(Derivation.prove(base, got.fst, ".0")) = true
@@ -49,7 +51,7 @@ let data := ("Snd", a)
 let nested := spec(Term.fork(Term.fork(b, inc(data)), push))
 let inner := module0(("Snd", "Fst", call), nested)
 test Observe.key(inner) = ".01"
-test raw_nth(Observe.synthesize(inner, ".01").fst.snd.fst, 3) = want
+test raw_nth(mod_fns(Observe.synthesize(inner, ".01").fst), 3) = want
 let invalid := Term.fn(2, Term.choice(is_end, y, Term.call(2, [x, y])))
 test Observe.synthesize(("FoMod", [Term.fn(1, ("Fst", call)), count, invalid], 0), ".0") = t
 
@@ -60,10 +62,10 @@ test Expose.program(slots(head0)) = ("FoMod", [Term.fn(1, ("Snd", head0))], 0)
 test Expose.program(slots(call)) = slots(call)
 let forward := Term.fn(1, Term.call(2, [x, Term.empty]))
 let forwarder := ("FoMod", [Term.fn(1, Term.call(1, [head0])), forward, cat], 0)
-test Term.body(Expose.program(forwarder).snd.fst.head) = Term.call(2, [head0, Term.empty])
+test Term.body(mod_fns(Expose.program(forwarder)).head) = Term.call(2, [head0, Term.empty])
 let wrong := ("FoMod", [Term.fn(2, Term.call(1, [x, y])), Term.fn(2, Term.call(2, [y, x])), cat], 0)
 test Expose.program(wrong) = wrong
-let duplicate := ("FoMod", [forwarder.snd.fst.head, Term.fn(1, Term.call(2, [x, x])), cat], 0)
+let duplicate := ("FoMod", [mod_fns(forwarder).head, Term.fn(1, Term.call(2, [x, x])), cat], 0)
 test Expose.program(duplicate) = duplicate
 
 // Infer a partition from the labels, including a collision that requires

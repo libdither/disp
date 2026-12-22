@@ -240,7 +240,8 @@ raw let rec pretty_go := {mode, x} =>
 		let (nm, tv) := rest1
 		let (opt_ty, val_e) := tv
 		if (is_fork(val_e) && val_e.fst == "Proven") {
-			pretty_go(9, (pfx, (nm, (opt_ty, val_e.snd.fst)))) ++ " by " ++ pretty_go(0, val_e.snd.snd)
+			let (inner_val, pf_e) := val_e.snd
+			pretty_go(9, (pfx, (nm, (opt_ty, inner_val)))) ++ " by " ++ pretty_go(0, pf_e)
 		} else if (is_fork(val_e) && val_e.fst == "ArrowDef") {
 			let (is_rec, r1) := val_e.snd
 			let (is_chk, r2) := r1

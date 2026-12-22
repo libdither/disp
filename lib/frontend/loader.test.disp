@@ -9,6 +9,9 @@ open use raw "../guards.disp"
 
 let verify := {settings, batch} =>
 	cli_verify_batch(batch, mk_front_state([settings])).fst
+let step_a := {s} => { let (_, a, _) := s; a }
+let step_b := {s} => { let (_, _, b) := s; b }
+let entry_v := {e} => { let (_, v, _) := e; v }
 
 let ok := [("natural", 3, Nat)]
 let lie := [("lie", t, Empty)]
@@ -72,7 +75,7 @@ let art := mk_mod_art_typed([worker_field], [], [], [], [], [], [], [], [], [(t,
 let import_src := append("open use ", append([34], append("dep", append([34], "
 answer : Nat := wrapper"))))
 let waiting := front_run_local(fs_set(front_start_source(cfg, import_src).snd, 0, env))
-let resumed := front_supply_module(waiting.snd.snd, "dep", art)
+let resumed := front_supply_module(step_b(waiting), "dep", art)
 let caller := front_run_local(resumed.snd).snd
 test fs_edges(caller.snd) = [wrapper_cert]
 test cli_verify_batch(caller.fst, caller.snd).fst = "Ok"
@@ -134,28 +137,28 @@ m : Nat := t
 let alias := m
 a : Unit := alias")
 test multi.fst = "NeedVerify"
-test fs_exports_rev(multi.snd.snd) = [("a", t), ("m", t)]
-test cli_verify_batch(multi.snd.fst, multi.snd.snd).fst = "Ok"
-test checked_for(fs_checked(multi.snd.snd), t) = [
+test fs_exports_rev(step_b(multi)) = [("a", t), ("m", t)]
+test cli_verify_batch(step_a(multi), step_b(multi)).fst = "Ok"
+test checked_for(fs_checked(step_b(multi)), t) = [
 	("a", t(2)),
 	(t("alias"), t(1)), (t("alias"), t(0)),
 	("m", t(1)), ("m", t(0))
 ]
 let invalid_multi := load_source("m : Unit := t
 m : Empty := t")
-test cli_verify_batch(invalid_multi.snd.fst, invalid_multi.snd.snd).fst = "Err"
+test cli_verify_batch(step_a(invalid_multi), step_b(invalid_multi)).fst = "Err"
 test load_source("m : Unit := t
 m : Nat := t(t)").fst = "Failed"
 let inline_ok := load_source("n : Nat := (t : Unit)")
-test inline_ok.snd.fst = [((t("CutHint"), "n"), t, Unit), ("n", t, Nat)]
-test cli_verify_batch(inline_ok.snd.fst, inline_ok.snd.snd).fst = "Ok"
+test step_a(inline_ok) = [((t("CutHint"), "n"), t, Unit), ("n", t, Nat)]
+test cli_verify_batch(step_a(inline_ok), step_b(inline_ok)).fst = "Ok"
 let inline_bad := load_source("n : Nat := (t : Empty)")
-test cli_verify_batch(inline_bad.snd.fst, inline_bad.snd.snd).fst = "Err"
+test cli_verify_batch(step_a(inline_bad), step_b(inline_bad)).fst = "Err"
 let named_src := append("let M := use ", append([34], append("dep", append([34], "
 let N := M
 answer : Nat := N.wrapper"))))
 let named_wait := load_source(named_src)
-let named_step := front_supply_module(named_wait.snd.snd, "dep", art)
+let named_step := front_supply_module(step_b(named_wait), "dep", art)
 let named := front_run_local(named_step.snd).snd
 test fs_edges(named.snd) = [wrapper_cert]
 test cli_verify_batch(named.fst, named.snd).fst = "Ok"
@@ -180,16 +183,16 @@ copy : Both := pass(N)
 answer : Unit := copy.wrapper
 from_call : Nat := read(pass(N))"))))
 let retyped_start := front_run_local(fs_set(front_start_source(cfg, retyped_src).snd, 0, sigs))
-let retyped_step := front_supply_module(retyped_start.snd.snd, "dep", art)
+let retyped_step := front_supply_module(step_b(retyped_start), "dep", art)
 let retyped := front_run_local(retyped_step.snd)
 test retyped.fst = "NeedVerify"
-test retyped.snd.fst.head.snd.fst = art_record(art)
-test retyped.snd.fst.tail.head.snd.fst = art_record(art)
-test st_lookup(fs_bindings(retyped.snd.snd), "N") = t(art_record(art))
-test st_lookup(fs_bindings(retyped.snd.snd), "copy") = t(art_record(art))
-test st_lookup(fs_bindings(retyped.snd.snd), "from_call") = t(t)
-test fs_edges(retyped.snd.snd) = [wrapper_cert]
-test cli_verify_batch(retyped.snd.fst, retyped.snd.snd).fst = "Ok"
+test entry_v(step_a(retyped).head) = art_record(art)
+test entry_v(step_a(retyped).tail.head) = art_record(art)
+test st_lookup(fs_bindings(step_b(retyped)), "N") = t(art_record(art))
+test st_lookup(fs_bindings(step_b(retyped)), "copy") = t(art_record(art))
+test st_lookup(fs_bindings(step_b(retyped)), "from_call") = t(t)
+test fs_edges(step_b(retyped)) = [wrapper_cert]
+test cli_verify_batch(step_a(retyped), step_b(retyped)).fst = "Ok"
 
 
 let cut_env := [
@@ -215,7 +218,7 @@ let read_edge := {first, second, name} => {
 answer : Unit := ", append(name, ".x")))))
 	let supply := {pending, key} => {
 		let T := if (key == "A") { Unit } else { Nat }
-		front_run_local(front_supply_module(pending.snd.snd, key, field_art(T)).snd)
+		front_run_local(front_supply_module(step_b(pending), key, field_art(T)).snd)
 	}
 	let batch := supply(supply(start, first), second).snd
 	fs_edges(batch.snd)
@@ -240,7 +243,7 @@ let x_cert := {T} => cli_verify_batch([("x", x_id, T)], state).snd.head
 let supply_x := {pending, name, T} => {
 	let index := [(x_id, [("x", x_cert(T))])]
 	let module := mk_mod_art_typed([("x", x_id)], [], [], [], [], [], [], [], [], index)
-	front_run_local(front_supply_module(pending.snd.snd, name, module).snd)
+	front_run_local(front_supply_module(step_b(pending), name, module).snd)
 }
 let import_with_row := {row, body} => {
 	let source := append(import_line("A"), append(import_line("B"), body))
@@ -252,39 +255,39 @@ let fresh_batch := import_batch("open B
 let fresh := {v} => v
 answer : Any := fresh")
 test fresh_batch.fst = "NeedVerify"
-test fs_edges(fresh_batch.snd.snd) = []
-test cli_verify_batch(fresh_batch.snd.fst, fresh_batch.snd.snd).fst = "Ok"
+test fs_edges(step_b(fresh_batch)) = []
+test cli_verify_batch(step_a(fresh_batch), step_b(fresh_batch)).fst = "Ok"
 let full_batch := import_with_row(ROW_FULL, "open B
 let a := B.x
 answer : Any := a")
-test fs_edges(full_batch.snd.snd) = [x_cert(Fn(Unit, Unit))]
-test cli_verify_batch(full_batch.snd.fst, full_batch.snd.snd).fst = "Ok"
+test fs_edges(step_b(full_batch)) = [x_cert(Fn(Unit, Unit))]
+test cli_verify_batch(step_a(full_batch), step_b(full_batch)).fst = "Ok"
 let local_batch := import_batch("open B
 let local := A.x
 answer : Any := local")
 let any_edge := [x_cert(Any)]
 test local_batch.fst = "NeedVerify"
-test fs_edges(local_batch.snd.snd) = any_edge
-test cli_verify_batch(local_batch.snd.fst, local_batch.snd.snd).fst = "Ok"
+test fs_edges(step_b(local_batch)) = any_edge
+test cli_verify_batch(step_a(local_batch), step_b(local_batch)).fst = "Ok"
 let shadow_batch := import_batch("open B
 let x := A.x
 answer : Any := x")
-test fs_edges(shadow_batch.snd.snd) = any_edge
-test cli_verify_batch(shadow_batch.snd.fst, shadow_batch.snd.snd).fst = "Ok"
+test fs_edges(step_b(shadow_batch)) = any_edge
+test cli_verify_batch(step_a(shadow_batch), step_b(shadow_batch)).fst = "Ok"
 let chained_batch := import_batch("open B
 let x := A.x
 let y := x
 answer : Any := y")
-test fs_edges(chained_batch.snd.snd) = any_edge
-test cli_verify_batch(chained_batch.snd.fst, chained_batch.snd.snd).fst = "Ok"
+test fs_edges(step_b(chained_batch)) = any_edge
+test cli_verify_batch(step_a(chained_batch), step_b(chained_batch)).fst = "Ok"
 let reopened := import_batch("open A
 open B
 answer : Any := x")
-test fs_edges(reopened.snd.snd) = [x_cert(Fn(Unit, Unit))]
+test fs_edges(step_b(reopened)) = [x_cert(Fn(Unit, Unit))]
 let reversed := import_batch("open B
 open A
 answer : Any := x")
-test fs_edges(reversed.snd.snd) = any_edge
+test fs_edges(step_b(reversed)) = any_edge
 let two_types := checked_merge([(t, [("x", t(0)), ("x", t(1))])],
 	[(t, [(t("x"), t(2)), ("other", t(3))])])
 test checked_for(two_types, t) = [("x", t(0)), ("x", t(1)), ("other", t(3))]
@@ -297,7 +300,7 @@ let cached_fill := {T} => {
 	let config := mk_front_config(false, [], false, [], cache)
 	let src := append("open ", append(import_dep, append(" { v := as(", append(T, ", t) }"))))
 	let run := front_run_local(fs_set(front_start_source(config, src).snd, 0, fill_env))
-	if (run.fst == "NeedVerify") { cli_verify_batch(run.snd.fst, run.snd.snd).fst } else { run.fst }
+	if (run.fst == "NeedVerify") { cli_verify_batch(step_a(run), step_b(run)).fst } else { run.fst }
 }
 test cached_fill("Empty") = "Err"
 test cached_fill("Unit") = "Ok"
@@ -305,39 +308,39 @@ test cached_fill("Unit") = "Ok"
 let ascribed_batch := import_batch("open B
 let alias := (A.x : Any)
 answer : Any := alias")
-test fs_edges(ascribed_batch.snd.snd) = any_edge
-test cli_verify_batch(ascribed_batch.snd.fst, ascribed_batch.snd.snd).fst = "Ok"
+test fs_edges(step_b(ascribed_batch)) = any_edge
+test cli_verify_batch(step_a(ascribed_batch), step_b(ascribed_batch)).fst = "Ok"
 
 let as_call_batch := import_batch("open B
 let alias := as(Any, A.x)
 answer : Any := alias")
-test fs_edges(as_call_batch.snd.snd) = any_edge
-test cli_verify_batch(as_call_batch.snd.fst, as_call_batch.snd.snd).fst = "Ok"
+test fs_edges(step_b(as_call_batch)) = any_edge
+test cli_verify_batch(step_a(as_call_batch), step_b(as_call_batch)).fst = "Ok"
 
 let literal_batch := import_batch("open B
 let R := { x := A.x }
 open R
 answer : Any := x")
-test fs_edges(literal_batch.snd.snd) = any_edge
-test cli_verify_batch(literal_batch.snd.fst, literal_batch.snd.snd).fst = "Ok"
+test fs_edges(step_b(literal_batch)) = any_edge
+test cli_verify_batch(step_a(literal_batch), step_b(literal_batch)).fst = "Ok"
 
 // Exports publish certificates for importers without adding premises to unrelated local checks.
 let exported_alias := import_batch("export { y := B.x }
 answer : Any := t")
-test fs_edges(exported_alias.snd.snd) = []
-test checked_for(fs_checked(exported_alias.snd.snd), x_id) = []
-test checked_for(fs_pub_checked(exported_alias.snd.snd), x_id) = [("y", x_cert(Fn(Unit, Unit)))]
+test fs_edges(step_b(exported_alias)) = []
+test checked_for(fs_checked(step_b(exported_alias)), x_id) = []
+test checked_for(fs_pub_checked(step_b(exported_alias)), x_id) = [("y", x_cert(Fn(Unit, Unit)))]
 let exported_record := import_with_row(ROW_FULL, "let R := { y := B.x }
 export R
 answer : Any := t")
-test cli_verify_batch(exported_record.snd.fst, exported_record.snd.snd).fst = "Ok"
-test checked_for(fs_pub_checked(exported_record.snd.snd), x_id) = checked_for(fs_pub_checked(exported_alias.snd.snd), x_id)
+test cli_verify_batch(step_a(exported_record), step_b(exported_record)).fst = "Ok"
+test checked_for(fs_pub_checked(step_b(exported_record)), x_id) = checked_for(fs_pub_checked(step_b(exported_alias)), x_id)
 let private_sigs := load_source("m : Unit := t
 let m : Nat := t
 m : Nat := t")
-test private_sigs.snd.fst = [("m", t, Unit), ((t("Let"), "m"), t, Nat), ("m", t, Nat)]
-test cli_verify_batch(private_sigs.snd.fst, private_sigs.snd.snd).fst = "Ok"
-test checked_for(fs_pub_checked(private_sigs.snd.snd), t) = [
+test step_a(private_sigs) = [("m", t, Unit), ((t("Let"), "m"), t, Nat), ("m", t, Nat)]
+test cli_verify_batch(step_a(private_sigs), step_b(private_sigs)).fst = "Ok"
+test checked_for(fs_pub_checked(step_b(private_sigs)), t) = [
 	("m", t(2)), ("m", t(0))
 ]
 
@@ -346,7 +349,7 @@ let barrel := import_batch("open B")
 test barrel.fst = "Done"
 test checked_for(art_checked(barrel.snd), x_id) = [("x", x_cert(Fn(Unit, Unit)))]
 let direct_open := load_source(append("open ", import_dep))
-let direct_barrel := front_run_local(front_supply_module(direct_open.snd.snd, "dep", field_art(Unit)).snd)
+let direct_barrel := front_run_local(front_supply_module(step_b(direct_open), "dep", field_art(Unit)).snd)
 test art_checked(direct_barrel.snd) = art_checked(field_art(Unit))
 
 // An export bundle publishes its own checks while local reads keep their prior signatures.
@@ -355,14 +358,14 @@ let bundle_src := front_start_source(cfg, "let x : Nat := t
 export B")
 let bundle_run := front_run_local(fs_set(bundle_src.snd, 0, cons(("B", typed_bundle), multi_env)))
 test bundle_run.fst = "NeedVerify"
-test checked_for(fs_checked(bundle_run.snd.snd), t) = [(t("x"), t(0))]
-test checked_for(fs_pub_checked(bundle_run.snd.snd), t) = [("x", t(1))]
+test checked_for(fs_checked(step_b(bundle_run)), t) = [(t("x"), t(0))]
+test checked_for(fs_pub_checked(step_b(bundle_run)), t) = [("x", t(1))]
 
 // A wrapper must preserve which field supplied each of two identical values.
-let wrapped_fields := import_batch("let R := ({v} => v)({ x := A.x, y := B.x })
-answer : Any := R.x").snd.snd
+let wrapped_fields := step_b(import_batch("let R := ({v} => v)({ x := A.x, y := B.x })
+answer : Any := R.x"))
 let record_key := ("R", raw_record_val([("x", x_id), ("y", x_id)]))
-let fields := st_lookup(fs_records(wrapped_fields), record_key).fst.snd
+let fields := { let (_, fs) := st_lookup(fs_records(wrapped_fields), record_key).fst; fs }
 test checked_for(fields, x_id) = [
 	("y", x_cert(Fn(Unit, Unit))), ("x", x_cert(Any))
 ]
@@ -391,11 +394,10 @@ let finish := {run} =>
 	if (run.fst != "NeedVerify") { run }
 	else {
 		let (entries, fs) := run.snd
-		let checked := cli_verify_batch(entries, fs)
-		if (checked.fst != "Ok") { checked }
-		else { front_run_local(front_verify_ok(cli_seal_batch(fs, checked.snd))) }
+		let certs := cli_verify_batch(entries, fs)?
+		front_run_local(front_verify_ok(cli_seal_batch(fs, certs)))
 	}
-let supply_dep := {run, art} => front_run_local(front_supply_module(run.snd.snd, "dep", art).snd)
+let supply_dep := {run, art} => front_run_local(front_supply_module(step_b(run), "dep", art).snd)
 let import_art := {row, art, body} =>
 	supply_dep(start_at(row, append("open ", append(import_dep, append([10], body)))), art)
 let base_result := {art, body} => finish(import_art(ROW_BASE, art, body)).fst
@@ -440,11 +442,11 @@ test through(swapped.snd) = ["Done", "Err"]
 let multi_art := finish(multi)
 test base_result(multi_art.snd, "answer : Nat := m") = "Done"
 test Cert.ty(checked_for(art_checked(multi_art.snd), t).tail.head.snd) = Nat
-test checked_for(fs_checked(inline_ok.snd.snd), t).head.snd = t(1)
+test checked_for(fs_checked(step_b(inline_ok)), t).head.snd = t(1)
 let after_given := start_at(ROW_FULL, "given X : Unit := t
 let local := { let n : Nat := t; n }
 z : Unit := t")
-test checked_for(fs_checked(after_given.snd.snd), t).head.snd = t(2)
+test checked_for(fs_checked(step_b(after_given)), t).head.snd = t(2)
 let given_alias := finish(start_at(ROW_FULL, "given item : Unit := (t : Nat)
 public_item := item"))
 test Cert.ty(checked_for(art_checked(given_alias.snd), t).head.snd) = Unit
@@ -492,7 +494,7 @@ let mixed := "({v} => { x := v, y := A.x })(B.x)"
 let child_use := {expr} => append("open ", append(import_dep, append(" { X := ", append(expr, " }
 "))))
 let request := {expr} => row_inputs(child_use(expr))
-let fill_of := {run} => req_fills(run.snd.fst)
+let fill_of := {run} => req_fills(step_a(run))
 let child := {fills, key} => {
 	let config := mk_front_config(false, fills, false, [], [])
 	let text := append("given X : Any
@@ -502,7 +504,7 @@ answer : Any := Y.", key)
 	front_run_local(fs_set(front_start_source(config, text).snd, 0, env))
 }
 let verdict := {run} =>
-	if (run.fst == "NeedVerify") { (fs_edges(run.snd.snd), finish(run).fst) } else { run.fst }
+	if (run.fst == "NeedVerify") { (fs_edges(step_b(run)), finish(run).fst) } else { run.fst }
 let forwarded := {expr, key} => verdict(child(fill_of(request(expr)), key))
 let from_a := (any_edge, "Done")
 let from_b := (fn_edge, "Err")
@@ -566,7 +568,7 @@ test fill_of(cached_pair(wrap_b)) = fill_of(request(wrap_b))
 // certificate crosses the call. The child must prove its own annotation.
 let opaque_run := row_inputs(append(import_line("Helper"), child_use("Helper.pass({ x := B.x })")))
 let opaque_art := mk_mod_art_typed([("pass", x_id)], [], [], [], [], [], [], [], [], [])
-let opaque := front_run_local(front_supply_module(opaque_run.snd.snd, "Helper", opaque_art).snd)
+let opaque := front_run_local(front_supply_module(step_b(opaque_run), "Helper", opaque_art).snd)
 test opaque.fst = "NeedFile"
 test fill_of(opaque) = [("X", raw_record_val([("x", x_id)]))]
 test verdict(child(fill_of(opaque), "x")) = fresh
@@ -585,7 +587,7 @@ test forwarded("(({v} => { x := v })(B.x) : Any)", "x") = from_b
 let slot_fill := {key} => {
 	let expr := append("({v} => { x := v })(M.", append(key, ")"))
 	let run := start_at(ROW_FULL, append(import_line("M"), child_use(expr)))
-	fill_of(front_run_local(front_supply_module(run.snd.snd, "M", swapped.snd).snd))
+	fill_of(front_run_local(front_supply_module(step_b(run), "M", swapped.snd).snd))
 }
 let read_slot := {key} => {
 	let config := mk_front_config(false, slot_fill(key), false, [], [])
@@ -698,7 +700,7 @@ test base_result(module_records.snd, "answer : F := G.x") = "Done"
 test finish(import_art(ROW_PURE, module_records.snd, "answer : Any := R.x")).fst = "Err"
 let via_module := {body} => {
 	let run := start_at(ROW_BASE, append(import_line("M"), body))
-	finish(front_run_local(front_supply_module(run.snd.snd, "M", module_records.snd).snd)).fst
+	finish(front_run_local(front_supply_module(step_b(run), "M", module_records.snd).snd)).fst
 }
 test via_module("let S := M.R
 answer : F := S.x") = "Err"
@@ -736,7 +738,7 @@ let nested_fill := fill_of(start_at(ROW_FULL, append(bad, child_use("{ inner := 
 let nested_meta := st_lookup(nested_fill, ("__fields__", "X")).fst
 test record_index(record_children(nested_meta).head.snd) = []
 let filled_module := start_at(ROW_FULL, append(import_line("M"), child_use("M")))
-let filled_art := front_supply_module(filled_module.snd.snd, "M", module_records.snd)
+let filled_art := front_supply_module(step_b(filled_module), "M", module_records.snd)
 let filled_config := mk_front_config(false, fill_of(front_run_local(filled_art.snd)), false, [], [])
 let nested_answer := {expr} => {
 	let text := append("given X : Any

@@ -912,7 +912,7 @@ test inspect_field({X} => Sigma(X, {_} => Unit), see_first,
 	split_field_of(hyp_of({X} => Sigma(X, {_} => Unit)), 1, 2, false)) = false
 let nested_split_of := {outer, inner} => ProofOp.Pure_StepHyp(1, outer, 512).with_k((
 	p_check(0), p_check(0), split_field_of(inner, 2, 4, false)))
-let nested_first := {_, p} => is_leaf(p.fst.fst)
+let nested_first := {_, p} => { let a := p.fst; is_leaf(a.fst) }
 test inspect_field({_} => Pair(Pair(Tree, Unit), Unit), nested_first,
 	nested_split_of(v_conc(Pair(observed_pair, Unit)), v_conc(observed_pair))) = true
 test inspect_field({X} => Pair(Pair(X, Unit), Unit), nested_first,
@@ -1056,8 +1056,8 @@ let after_pair_of := {P, body} => ProofOp.Pure_StepHyp(1, P, 512).with_k((
 	ProofOp.Pure_StepHyp(2, v_conc(Pair(Bool, Unit)), 512).with_k((p_check(0), p_check(0), body))))
 let after_pair := {body} => after_pair_of(v_conc(Pair(Pair(Bool, Unit), Nat)), body)
 let split_nat := {i} => ProofOp.Pure_StepHyp(i, v_conc(Nat), 512).with_k(leaf_cases)
-let peek_nested := {_, p} => if (p.fst.fst) { is_leaf(p.snd) } else { true }
-let good_nested := {_, p} => if (p.fst.fst) { true } else { is_zero(p.snd) }
+let peek_nested := {_, p} => { let a := p.fst; if (a.fst) { is_leaf(p.snd) } else { true } }
+let good_nested := {_, p} => { let a := p.fst; if (a.fst) { true } else { is_zero(p.snd) } }
 test inspect_field(nested_payload, see_second, split_field_of(hyp_of(nested_payload), 1, 2, true)) = false
 test inspect_field(nested_payload, see_second, after_pair_of(hyp_of(nested_payload), split_nat(3))) = false
 test inspect_field({_} => Pair(Pair(Bool, Unit), Nat), see_second, after_pair(split_nat(3))) = true
@@ -1076,13 +1076,14 @@ test descendant_of(nested_inner.env, 2, v_sym(3)) = false
 test Env.has_type(Ops.split_ctx(nested_inner.env, 4, v_stem(v_sym(6)), 7).env, v_sym(3), v_conc(Nat)) = true
 // End-to-end StepHyp allows splitting a descendant of root 1 and rejects a non-descendant of root 2.
 let sibling_pred := {x} => is_leaf(x)
+let nested_leaf := {p} => { let a := p.fst; is_leaf(a.fst) }
 let nested_hyp_ctx := Ctx.new(
-	nested_inner.env.push_fact(Layer.LTyped(v_sym(1), v_conc({p} => is_leaf(p.fst.fst)))).
+	nested_inner.env.push_fact(Layer.LTyped(v_sym(1), v_conc(nested_leaf))).
 		push_fact(Layer.LTyped(v_sym(2), v_seal({_p, s} => sibling_pred(s), v_sym(3)))),
 	6)
 let refined := {u} => {req} => Env.resolve(Ctx.env(Req.ctx(req)), v_sym(u)) != v_sym(u)
 test Ops.step_hyp(refined(4), nested_hyp_ctx, goal_call(v_conc(Bool), v_leaf),
-	1, v_conc({p} => is_leaf(p.fst.fst)), 512, leaf_cases) = true
+	1, v_conc(nested_leaf), 512, leaf_cases) = true
 test Ops.step_hyp(refined(3), nested_hyp_ctx, goal_call(v_conc(Bool), v_leaf),
 	2, v_seal({_p, s} => sibling_pred(s), v_sym(3)), 512, leaf_cases) = false
 
@@ -1095,8 +1096,8 @@ test replay(inspect_abstract({X} => by_tag(X, Nat)), observe_running) = true
 
 // A comparison can stall while evaluating either projection, before equality itself runs.
 let by_fields := {X} => Sigma(Pair(Bool, Bool), {b} => if (b.fst == b.snd) { X } else { Nat })
-let peek_equal := {_, p} => if (p.fst.fst == p.fst.snd) { is_leaf(p.snd) } else { true }
-let peek_different := {_, p} => if (p.fst.fst == p.fst.snd) { true } else { is_leaf(p.snd) }
+let peek_equal := {_, p} => { let a := p.fst; if (a.fst == a.snd) { is_leaf(p.snd) } else { true } }
+let peek_different := {_, p} => { let a := p.fst; if (a.fst == a.snd) { true } else { is_leaf(p.snd) } }
 test replay(inspect_abstract(by_fields), see_second) = false
 test replay(inspect_abstract(by_fields), peek_equal) = false
 test replay(inspect_abstract(by_fields), peek_different) = true
@@ -1118,11 +1119,11 @@ let deep_ty := Pair(Bool, Pair(Tree, Pair(Tree, Tree)))
 let deep_root := Ty.assume(empty_env, v_conc(deep_ty), 0)
 let deep_first := Ops.split_ctx(deep_root, 0, v_fork(v_sym(1), v_sym(2)), 3)
 test descendant_of(deep_first.env, 0, v_sym(2)) = true
-test replay(Fn(deep_ty, Tree), {p} => p.snd.fst) = true
-test replay(Fn(deep_ty, Tree), {p} => p.snd.snd.fst) = true
+test replay(Fn(deep_ty, Tree), {p} => { let b := p.snd; b.fst }) = true
+test replay(Fn(deep_ty, Tree), {p} => { let b := p.snd; let c := b.snd; c.fst }) = true
 
 // A concrete outer constructor never grants access to an abstract child.
-let inspect_first_child := {_, p} => if (p.fst) { is_leaf(p.snd.fst) } else { true }
+let inspect_first_child := {_, p} => if (p.fst) { let q := p.snd; is_leaf(q.fst) } else { true }
 test replay(inspect_abstract({X} => tagged(Pair(X, Unit))), inspect_first_child) = false
 test replay(inspect_abstract({_} => tagged(Pair(Nat, Unit))), inspect_first_child) = true
 test replay(inspect_abstract({X} => tagged(wrapped(X))), peek_after) = false
@@ -1130,8 +1131,8 @@ test replay(inspect_abstract({X} => tagged(after_true(X))), peek_after) = false
 test replay(inspect_abstract({X} => tagged({y} => and_then(Unit(y), {_} => X(y)))), peek_after) = true
 let hold_by_f := {X : Type_0, f : Bool -> Bool} ->
 	Fn(Sigma(Bool, {b} => if (f(b)) { Pair(X, Unit) } else { Unit }), Bool)
-test replay(hold_by_f, {_, f, p} => if (f(p.fst)) { is_leaf(p.snd.fst) } else { true }) = false
-test replay(inspect_abstract({X} => tagged(Pair(Unit, X))), {_, p} => if (p.fst) { is_leaf(p.snd.snd) } else { true }) = false
+test replay(hold_by_f, {_, f, p} => if (f(p.fst)) { let q := p.snd; is_leaf(q.fst) } else { true }) = false
+test replay(inspect_abstract({X} => tagged(Pair(Unit, X))), {_, p} => if (p.fst) { let q := p.snd; is_leaf(q.snd) } else { true }) = false
 
 // The equality holds on the true branch. The witness alone gives no Tree hypothesis.
 let eq_payload := {X} => Sigma(Bool, {b} => if (b) { tree_eq(X) } else { Unit })
@@ -1164,7 +1165,7 @@ test replay(inspect_abstract(fork_payload), inspect_eq_fn) = false
 test inspect_field(fork_payload, inspect_eq_fn, inspect_tag_of(hyp_of(fork_payload), v_conc(Tree))) = false
 
 let projected_eq := Sigma(Pair(Type_0, Bool), {p} => if (p.snd) { tree_eq(p.fst) } else { Unit })
-test replay(Fn(projected_eq, Bool), {p} => if (p.fst.snd) { is_leaf(p.snd) } else { true }) = false
+test replay(Fn(projected_eq, Bool), {p} => { let a := p.fst; if (a.snd) { is_leaf(p.snd) } else { true } }) = false
 
 // Ordinary equality and refinement predicates still permit inspecting their witnesses.
 let peek_payload := {p} => if (p.fst) { is_leaf(p.snd) } else { true }
@@ -1200,7 +1201,7 @@ test chk_full(eq_w(labeled), see_first, unpack_label) = false
 
 // A cut would turn the projection of the first W node into a closed test on type codes.
 let w_pair := Sigma(labeled, {w} => {z} => w == z)
-let w_observer := {p} => is_leaf(p.fst.fst)
+let w_observer := {p} => { let a := p.fst; is_leaf(a.fst) }
 let w_observer_ty := Fn(w_pair, Bool)
 let w_projection := ProofOp.Pi_Check(512).with_k(ProofOp.Pure_StepHyp(0, v_conc(w_pair), 512).with_k((
 	p_check(512), split_field(Tree, 1, 2, false), split_field(Tree, 2, 3, false))))
@@ -1235,7 +1236,7 @@ let see_pair := apply_observer(inspect_label, Eff.with_k(pi_check(512), split_fi
 test chk_full(Fn(Tree, Bool), pair_observer, see_pair(0)) = true
 test chk_full(Fn(labeled, Bool), pair_observer, see_pair(0)) = false
 test chk_full(inspect_ty_poly, {_} => pair_observer, see_pair(1)) = false
-let pair_label := {p} => is_leaf(p.fst.fst)
+let pair_label := {p} => { let a := p.fst; is_leaf(a.fst) }
 let inspect_pair_label := {w} => pair_label((w, t))
 let see_label := apply_observer(pair_label, Eff.with_k(pi_check(512),
 	Eff.with_k(p_step_hyp(0, v_conc(observed_pair), 512),
@@ -1505,7 +1506,7 @@ let inspect_wrapped_result := {A, arg} => {
 		done, split_field(observed_pair, 3, 4, false), split_field(observed_pair, 3, 5, false)))
 	let body := Eff.with_k(app, (arg, split))
 	let intro := {pf} => ProofOp.Pi_Check(512).with_k(pf)
-	chk_full(ty, {f, x} => is_leaf(f(x).fst.fst), intro(intro(body)))
+	chk_full(ty, {f, x} => { let a := f(x).fst; is_leaf(a.fst) }, intro(intro(body)))
 }
 test inspect_wrapped_result(Type_0, u_check(512)) = true
 test inspect_wrapped_result(Tree, p_check(512)) = true
