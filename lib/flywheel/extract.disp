@@ -186,17 +186,9 @@ raw mutual {
 	let ext_lower_list := {defs, lam_env, env, next_slot, st, xs} =>
 		if (xs.is_nil) { ("Ok", [], next_slot, st) }
 		else {
-			let rh := ext_lower_expr(defs, lam_env, env, next_slot, st, xs.head)
-			if (rh.fst != "Ok") { rh }
-			else {
-				let (he, s1, st1) := rh.snd
-				let rt := ext_lower_list(defs, lam_env, env, next_slot, st1, xs.tail)
-				if (rt.fst != "Ok") { rt }
-				else {
-					let (te, s2, st2) := rt.snd
-					("Ok", cons(he, te), raw_nat_max(s1, s2), st2)
-				}
-			}
+			let (he, s1, st1) := ext_lower_expr(defs, lam_env, env, next_slot, st, xs.head)?
+			let (te, s2, st2) := ext_lower_list(defs, lam_env, env, next_slot, st1, xs.tail)?
+			("Ok", cons(he, te), raw_nat_max(s1, s2), st2)
 		}
 
 	ext_lower_expr := {defs, lam_env, env, next_slot, st, e} => {
@@ -221,105 +213,61 @@ raw mutual {
 				} else { ("Err", raw_append("extract: unbound or non-FO var ", pay)) }
 			}
 		} else if (tag == "List") {
-			let rl := ext_lower_list(defs, lam_env, env, next_slot, st, pay)
-			if (rl.fst != "Ok") { rl }
-			else {
-				let (es, ms_st) := rl.snd
-				("Ok", ext_fold_list_fo(es), ms_st)
-			}
+			let (es, ms_st) := ext_lower_list(defs, lam_env, env, next_slot, st, pay)?
+			("Ok", ext_fold_list_fo(es), ms_st)
 		} else if (tag == "Pipe") {
 			let (x_e, f_e) := pay
 			ext_lower_expr(defs, lam_env, env, next_slot, st, ("App", f_e, x_e))
 		} else if (tag == "Field") {
 			let (recv, fld) := pay
-			let rr := ext_lower_expr(defs, lam_env, env, next_slot, st, recv)
-			if (rr.fst != "Ok") { rr }
+			let (re, s1_st1) := ext_lower_expr(defs, lam_env, env, next_slot, st, recv)?
+			if (fld == "fst" || fld == "head") { ("Ok", ("Fst", re), s1_st1) }
+			else if (fld == "snd" || fld == "tail") { ("Ok", ("Snd", re), s1_st1) }
+			else if (fld == "is_nil") { ("Ok", ("IsTag", 0, re), s1_st1) }
 			else {
-				let (re, s1_st1) := rr.snd
-				if (fld == "fst" || fld == "head") { ("Ok", ("Fst", re), s1_st1) }
-				else if (fld == "snd" || fld == "tail") { ("Ok", ("Snd", re), s1_st1) }
-				else if (fld == "is_nil") { ("Ok", ("IsTag", 0, re), s1_st1) }
-				else {
-					let dh := raw_assoc_lookup(defs, fld)
-					if (is_stem(dh)) {
-						ext_lower_expr(defs, lam_env, env, next_slot, st, ("App", ("Var", fld), recv))
-					} else { ("Err", raw_append("extract: unsupported field .", fld)) }
-				}
+				let dh := raw_assoc_lookup(defs, fld)
+				if (is_stem(dh)) {
+					ext_lower_expr(defs, lam_env, env, next_slot, st, ("App", ("Var", fld), recv))
+				} else { ("Err", raw_append("extract: unsupported field .", fld)) }
 			}
 		} else if (tag == "Let") {
 			let (nm, rhs_e, body_e) := pay
 			if (rhs_e.fst == "Lam") {
 				ext_lower_expr(defs, cons((nm, rhs_e), lam_env), env, next_slot, st, body_e)
 			} else {
-				let rr := ext_lower_expr(defs, lam_env, env, next_slot, st, rhs_e)
-				if (rr.fst != "Ok") { rr }
-				else {
-					let (re, s1, st1) := rr.snd
-					let env1 := cons((nm, next_slot), env)
-					let rb := ext_lower_expr(defs, lam_env, env1, succ(next_slot), st1, body_e)
-					if (rb.fst != "Ok") { rb }
-					else {
-						let (be, s2, st2) := rb.snd
-						("Ok", ("Let", next_slot, re, be), raw_nat_max(s1, s2), st2)
-					}
-				}
+				let (re, s1, st1) := ext_lower_expr(defs, lam_env, env, next_slot, st, rhs_e)?
+				let env1 := cons((nm, next_slot), env)
+				let (be, s2, st2) := ext_lower_expr(defs, lam_env, env1, succ(next_slot), st1, body_e)?
+				("Ok", ("Let", next_slot, re, be), raw_nat_max(s1, s2), st2)
 			}
 		} else if (tag == "LetPair") {
 			let (ab, rhs_e, body_e) := pay
 			let (a_nm, b_nm) := ab
-			let rr := ext_lower_expr(defs, lam_env, env, next_slot, st, rhs_e)
-			if (rr.fst != "Ok") { rr }
-			else {
-				let (re, s1, st1) := rr.snd
-				let s_tmp := next_slot
-				let s_a := succ(s_tmp)
-				let s_b := succ(s_a)
-				let env1 := cons((b_nm, s_b), cons((a_nm, s_a), env))
-				let rb := ext_lower_expr(defs, lam_env, env1, succ(s_b), st1, body_e)
-				if (rb.fst != "Ok") { rb }
-				else {
-					let (be, s2, st2) := rb.snd
-					let tmp_v := ("Var", s_tmp)
-					let inner := ("Let", s_a, ("Fst", tmp_v), "Let", s_b, ("Snd", tmp_v), be)
-					("Ok", ("Let", s_tmp, re, inner), raw_nat_max(s1, s2), st2)
-				}
-			}
+			let (re, s1, st1) := ext_lower_expr(defs, lam_env, env, next_slot, st, rhs_e)?
+			let s_tmp := next_slot
+			let s_a := succ(s_tmp)
+			let s_b := succ(s_a)
+			let env1 := cons((b_nm, s_b), cons((a_nm, s_a), env))
+			let (be, s2, st2) := ext_lower_expr(defs, lam_env, env1, succ(s_b), st1, body_e)?
+			let tmp_v := ("Var", s_tmp)
+			let inner := ("Let", s_a, ("Fst", tmp_v), "Let", s_b, ("Snd", tmp_v), be)
+			("Ok", ("Let", s_tmp, re, inner), raw_nat_max(s1, s2), st2)
 		} else if (tag == "If") {
 			let (c_e, th_e, el_e) := pay
-			let rc := ext_lower_expr(defs, lam_env, env, next_slot, st, c_e)
-			if (rc.fst != "Ok") { rc }
-			else {
-				let (ce, s1, st1) := rc.snd
-				let rt := ext_lower_expr(defs, lam_env, env, next_slot, st1, th_e)
-				if (rt.fst != "Ok") { rt }
-				else {
-					let (the, s2, st2) := rt.snd
-					let rel := ext_lower_expr(defs, lam_env, env, next_slot, st2, el_e)
-					if (rel.fst != "Ok") { rel }
-					else {
-						let (ele, s3, st3) := rel.snd
-						("Ok", ("If", ce, the, ele), raw_nat_max(s1, raw_nat_max(s2, s3)), st3)
-					}
-				}
-			}
+			let (ce, s1, st1) := ext_lower_expr(defs, lam_env, env, next_slot, st, c_e)?
+			let (the, s2, st2) := ext_lower_expr(defs, lam_env, env, next_slot, st1, th_e)?
+			let (ele, s3, st3) := ext_lower_expr(defs, lam_env, env, next_slot, st2, el_e)?
+			("Ok", ("If", ce, the, ele), raw_nat_max(s1, raw_nat_max(s2, s3)), st3)
 		} else if (tag == "BinOp") {
 			let (op, l_e, r_e) := pay
-			let rl := ext_lower_expr(defs, lam_env, env, next_slot, st, l_e)
-			if (rl.fst != "Ok") { rl }
-			else {
-				let (le, s1, st1) := rl.snd
-				let rr := ext_lower_expr(defs, lam_env, env, next_slot, st1, r_e)
-				if (rr.fst != "Ok") { rr }
-				else {
-					let (re, s2, st2) := rr.snd
-					let ms := raw_nat_max(s1, s2)
-					if (op == "==") { ("Ok", ("Eq", le, re), ms, st2) }
-					else if (op == "!=") { ("Ok", ("Not", "Eq", le, re), ms, st2) }
-					else if (op == "&&") { ("Ok", ("If", le, re, "Stem", "Leaf", t), ms, st2) }
-					else if (op == "||") { ("Ok", ("If", le, ("Leaf", t), re), ms, st2) }
-					else { ("Err", raw_append("extract: unsupported binop ", op)) }
-				}
-			}
+			let (le, s1, st1) := ext_lower_expr(defs, lam_env, env, next_slot, st, l_e)?
+			let (re, s2, st2) := ext_lower_expr(defs, lam_env, env, next_slot, st1, r_e)?
+			let ms := raw_nat_max(s1, s2)
+			if (op == "==") { ("Ok", ("Eq", le, re), ms, st2) }
+			else if (op == "!=") { ("Ok", ("Not", "Eq", le, re), ms, st2) }
+			else if (op == "&&") { ("Ok", ("If", le, re, "Stem", "Leaf", t), ms, st2) }
+			else if (op == "||") { ("Ok", ("If", le, ("Leaf", t), re), ms, st2) }
+			else { ("Err", raw_append("extract: unsupported binop ", op)) }
 		} else if (tag == "App") {
 			let (hd0, args) := ext_flatten_app(e, [])
 			let hd := if (hd0.fst == "Sugar") { ("Var", hd0.snd) } else { hd0 }
@@ -339,35 +287,19 @@ raw mutual {
 				let on_s_e := raw_nth(args, 1)
 				let on_f_e := raw_nth(args, 2)
 				let scr_e := raw_nth(args, 3)
-				let rsc := ext_lower_expr(defs, lam_env, env, next_slot, st, scr_e)
-				if (rsc.fst != "Ok") { rsc }
-				else {
-					let (sc_fo, s0, st0) := rsc.snd
-					let slot := next_slot
-					let rl := ext_lower_expr(defs, lam_env, env, succ(succ(slot)), st0, on_l_e)
-					if (rl.fst != "Ok") { rl }
-					else {
-						let (ol_fo, s1, st1) := rl.snd
-						let (sps, sbody) := ext_strip_lams(on_s_e, [])
-						let env_s := if (sps.is_nil) { env } else { cons((sps.head, slot), env) }
-						let rs := ext_lower_expr(defs, lam_env, env_s, succ(succ(slot)), st1, sbody)
-						if (rs.fst != "Ok") { rs }
-						else {
-							let (os_fo, s2, st2) := rs.snd
-							let (fps, fbody) := ext_strip_lams(on_f_e, [])
-							let env_f :=
-								if (fps.is_nil || fps.tail.is_nil) { env }
-								else { cons((fps.tail.head, succ(slot)), cons((fps.head, slot), env)) }
-							let rf := ext_lower_expr(defs, lam_env, env_f, succ(succ(slot)), st2, fbody)
-							if (rf.fst != "Ok") { rf }
-							else {
-								let (of_fo, s3, st3) := rf.snd
-								let ms := raw_nat_max(s0, raw_nat_max(s1, raw_nat_max(s2, s3)))
-								("Ok", ("Triage", sc_fo, slot, ol_fo, os_fo, of_fo), ms, st3)
-							}
-						}
-					}
-				}
+				let (sc_fo, s0, st0) := ext_lower_expr(defs, lam_env, env, next_slot, st, scr_e)?
+				let slot := next_slot
+				let (ol_fo, s1, st1) := ext_lower_expr(defs, lam_env, env, succ(succ(slot)), st0, on_l_e)?
+				let (sps, sbody) := ext_strip_lams(on_s_e, [])
+				let env_s := if (sps.is_nil) { env } else { cons((sps.head, slot), env) }
+				let (os_fo, s2, st2) := ext_lower_expr(defs, lam_env, env_s, succ(succ(slot)), st1, sbody)?
+				let (fps, fbody) := ext_strip_lams(on_f_e, [])
+				let env_f :=
+					if (fps.is_nil || fps.tail.is_nil) { env }
+					else { cons((fps.tail.head, succ(slot)), cons((fps.head, slot), env)) }
+				let (of_fo, s3, st3) := ext_lower_expr(defs, lam_env, env_f, succ(succ(slot)), st2, fbody)?
+				let ms := raw_nat_max(s0, raw_nat_max(s1, raw_nat_max(s2, s3)))
+				("Ok", ("Triage", sc_fo, slot, ol_fo, os_fo, of_fo), ms, st3)
 			} else if (hd.fst == "Var" && is_stem(raw_assoc_lookup(defs, hd.snd)) && ext_has_fn_arg(defs, args)) {
 				let callee_nm := hd.snd
 				let (cps, cbody) := ext_strip_lams(raw_assoc_lookup(defs, callee_nm).fst, [])
@@ -379,48 +311,40 @@ raw mutual {
 					let spec_nm := raw_str_concat([callee_nm, "__spec_", raw_nat_to_str(spec_id)])
 					let spec_body := ext_spec_rewrite(callee_nm, spec_nm, keep_mask, ho_sub, cbody)
 					let (spec_idx, st1) := ext_ensure_fn(st, spec_nm, ext_wrap_lams(fo_ps, spec_body))
-					let ra := ext_lower_list(defs, lam_env, env, next_slot, st1, fo_args)
-					if (ra.fst != "Ok") { ra }
-					else {
-						let (a_es, ms_st2) := ra.snd
-						("Ok", ("Call", spec_idx, a_es), ms_st2)
-					}
+					let (a_es, ms_st2) := ext_lower_list(defs, lam_env, env, next_slot, st1, fo_args)?
+					("Ok", ("Call", spec_idx, a_es), ms_st2)
 				}
 			} else {
-				let ra := ext_lower_list(defs, lam_env, env, next_slot, st, args)
-				if (ra.fst != "Ok") { ra }
-				else {
-					let (a_es, ms, st1) := ra.snd
-					if (hd.fst == "Leaf") {
-						if (a_es.is_nil) { ("Ok", ("Leaf", t), ms, st1) }
-						else if (a_es.tail.is_nil) { ("Ok", ("Stem", a_es.head), ms, st1) }
-						else if (a_es.tail.tail.is_nil) { ("Ok", ("Fork", a_es.head, a_es.tail.head), ms, st1) }
-						else { ("Err", "extract: leaf application with >2 args") }
-					} else if (hd.fst == "Var") {
-						let v := hd.snd
-						let n_a := raw_len(a_es)
-						if ((v == "pair" || v == "cons") && n_a == 2) { ("Ok", ("Fork", a_es.head, a_es.tail.head), ms, st1) }
-						else if ((v == "pair_fst" || v == "head" || v == "stem_child") && n_a == 1) { ("Ok", ("Fst", a_es.head), ms, st1) }
-						else if ((v == "pair_snd" || v == "tail" || v == "nat_pred") && n_a == 1) { ("Ok", ("Snd", a_es.head), ms, st1) }
-						else if (v == "succ" && n_a == 1) { ("Ok", ("Fork", ("Leaf", t), a_es.head), ms, st1) }
-						else if ((v == "is_leaf" || v == "is_zero" || v == "is_nil") && n_a == 1) { ("Ok", ("IsTag", 0, a_es.head), ms, st1) }
-						else if (v == "is_stem" && n_a == 1) { ("Ok", ("IsTag", 1, a_es.head), ms, st1) }
-						else if (v == "is_fork" && n_a == 1) { ("Ok", ("IsTag", 2, a_es.head), ms, st1) }
-						else if (v == "not" && n_a == 1) { ("Ok", ("Not", a_es.head), ms, st1) }
-						else if (v == "tree_eq" && n_a == 2) { ("Ok", ("Eq", a_es.head, a_es.tail.head), ms, st1) }
+				let (a_es, ms, st1) := ext_lower_list(defs, lam_env, env, next_slot, st, args)?
+				if (hd.fst == "Leaf") {
+					if (a_es.is_nil) { ("Ok", ("Leaf", t), ms, st1) }
+					else if (a_es.tail.is_nil) { ("Ok", ("Stem", a_es.head), ms, st1) }
+					else if (a_es.tail.tail.is_nil) { ("Ok", ("Fork", a_es.head, a_es.tail.head), ms, st1) }
+					else { ("Err", "extract: leaf application with >2 args") }
+				} else if (hd.fst == "Var") {
+					let v := hd.snd
+					let n_a := raw_len(a_es)
+					if ((v == "pair" || v == "cons") && n_a == 2) { ("Ok", ("Fork", a_es.head, a_es.tail.head), ms, st1) }
+					else if ((v == "pair_fst" || v == "head" || v == "stem_child") && n_a == 1) { ("Ok", ("Fst", a_es.head), ms, st1) }
+					else if ((v == "pair_snd" || v == "tail" || v == "nat_pred") && n_a == 1) { ("Ok", ("Snd", a_es.head), ms, st1) }
+					else if (v == "succ" && n_a == 1) { ("Ok", ("Fork", ("Leaf", t), a_es.head), ms, st1) }
+					else if ((v == "is_leaf" || v == "is_zero" || v == "is_nil") && n_a == 1) { ("Ok", ("IsTag", 0, a_es.head), ms, st1) }
+					else if (v == "is_stem" && n_a == 1) { ("Ok", ("IsTag", 1, a_es.head), ms, st1) }
+					else if (v == "is_fork" && n_a == 1) { ("Ok", ("IsTag", 2, a_es.head), ms, st1) }
+					else if (v == "not" && n_a == 1) { ("Ok", ("Not", a_es.head), ms, st1) }
+					else if (v == "tree_eq" && n_a == 2) { ("Ok", ("Eq", a_es.head, a_es.tail.head), ms, st1) }
+					else {
+						let hit_tab := raw_assoc_lookup(st1.fst, v)
+						if (is_stem(hit_tab)) { ("Ok", ("Call", hit_tab.fst, a_es), ms, st1) }
 						else {
-							let hit_tab := raw_assoc_lookup(st1.fst, v)
-							if (is_stem(hit_tab)) { ("Ok", ("Call", hit_tab.fst, a_es), ms, st1) }
-							else {
-								let dh := raw_assoc_lookup(defs, v)
-								if (is_stem(dh)) {
-									let (c_idx, st2) := ext_ensure_fn(st1, v, dh.fst)
-									("Ok", ("Call", c_idx, a_es), ms, st2)
-								} else { ("Err", raw_append("extract: unsupported callee ", v)) }
-							}
+							let dh := raw_assoc_lookup(defs, v)
+							if (is_stem(dh)) {
+								let (c_idx, st2) := ext_ensure_fn(st1, v, dh.fst)
+								("Ok", ("Call", c_idx, a_es), ms, st2)
+							} else { ("Err", raw_append("extract: unsupported callee ", v)) }
 						}
-					} else { ("Err", "extract: higher-order application head") }
-				}
+					}
+				} else { ("Err", "extract: higher-order application head") }
 			}
 		} else if (tag == "Ann") {
 			ext_lower_expr(defs, lam_env, env, next_slot, st, pay.fst)
@@ -448,14 +372,10 @@ raw let rec ext_drain_worklist := {defs, st, compiled, fuel} => {
 		let st_pop := (fn_tab, w_rev.tail, next_idx)
 		let (ps, body_e) := ext_strip_lams(fn_e, [])
 		let (env0, arity) := ext_build_param_env(ps, 0)
-		let r := ext_lower_expr(defs, [], env0, arity, st_pop, body_e)
-		if (r.fst != "Ok") { r }
-		else {
-			let (fo_body, max_slots, st1) := r.snd
-			let extra_locals := Nat.saturating_sub(max_slots, arity)
-			let fo_fn := ("FoFn", (arity, extra_locals), fo_body)
-			ext_drain_worklist(defs, st1, cons((idx, fo_fn), compiled), nat_pred(fuel))
-		}
+		let (fo_body, max_slots, st1) := ext_lower_expr(defs, [], env0, arity, st_pop, body_e)?
+		let extra_locals := Nat.saturating_sub(max_slots, arity)
+		let fo_fn := ("FoFn", (arity, extra_locals), fo_body)
+		ext_drain_worklist(defs, st1, cons((idx, fo_fn), compiled), nat_pred(fuel))
 	}
 }
 

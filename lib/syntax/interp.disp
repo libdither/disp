@@ -16,7 +16,7 @@ raw let opt_bind := {o, f} => if (o.fst == "Some") { f(o.snd) } else { None }
 raw let opt_map  := {o, f} => if (o.fst == "Some") { Some(f(o.snd)) } else { None }
 raw syn_ok       := {v} => ("Ok", v)
 raw syn_err      := {e} => ("Err", e)
-raw res_bind     := {r, f} => if (r.fst == "Ok") { f(r.snd) } else { r }
+raw res_bind     := {r, f} => { let v := r?; f(v) }
 
 // ---- 1. Character & Nat/String helpers (via `lib/char.disp` & `lib/raw_util.disp`)
 raw let is_id_cont := {c} => Char.is_alnum(c) || c == '.'

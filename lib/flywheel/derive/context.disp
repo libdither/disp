@@ -15,7 +15,8 @@ raw let rec separate := {xs, rev} =>
 
 raw let rec expand_worker := {src, worker, lift, e} =>
 	if (Term.calls(worker, e)) {
-		let (args, state) := separate(e.snd.snd, [])
+		let (_, _, call_args) := e
+		let (args, state) := separate(call_args, [])
 		lift(Term.call(src, args), expand_worker(src, worker, lift, state))
 	} else { Term.rebuild(e, expand_worker(src, worker, lift)) }
 
@@ -32,8 +33,10 @@ raw let as_call := {src, lift, e} => {
 
 raw let rec unit := {src, lift, e} => {
 	let m := as_call(src, lift, e)
-	if (is_stem(m) && m.fst.snd == Term.empty) { m.fst.fst }
-	else { Term.rebuild(e, unit(src, lift)) }
+	if (is_stem(m)) {
+		let (call, state) := m.fst
+		if (state == Term.empty) { call } else { Term.rebuild(e, unit(src, lift)) }
+	} else { Term.rebuild(e, unit(src, lift)) }
 }
 
 // The induction hypotheses only apply to recursive calls on smaller inputs.
@@ -65,11 +68,12 @@ raw impl Context {
 	/// is a term in the grammar and the actual code to be installed.
 	verify := {base, cand, key} => {
 		let (_, fns, entry) := base
+		let (_, cand_fns, _) := cand
 		let role := Roles.bind(base)
 		let (src, ops, args, defs) := role.fst
 		let worker := raw_len(fns)
 		let fn := raw_nth(fns, src)
-		let extra := raw_nth(cand.snd.fst, worker)
+		let extra := raw_nth(cand_fns, worker)
 		let deps := Term.signatures(fns, map(defs, pair_fst))
 		if (not(is_stem(role)) || not(Schema.valid(ops, key)) ||
 			not(is_stem(Term.check(worker, extra, deps))) ||
@@ -91,7 +95,8 @@ raw let rec pack := {src, worker, lift, e} => {
 	let m := as_call(src, lift, e)
 	if (is_stem(m)) {
 		let (call, state) := m.fst
-		Term.call(worker, call.snd.snd ++ [pack(src, worker, lift, state)])
+		let (_, _, call_args) := call
+		Term.call(worker, call_args ++ [pack(src, worker, lift, state)])
 	} else { Term.rebuild(e, pack(src, worker, lift)) }
 }
 

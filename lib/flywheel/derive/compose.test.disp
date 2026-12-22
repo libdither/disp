@@ -27,12 +27,14 @@ let checked := {program} => {
 let inner := Term.fn(1, cases(Term.empty, Term.fork(h, Term.call(3, [rest]))))
 let simple := ("FoMod", [Term.fn(1, Term.call(1, [Term.call(3, [x])])), consume, cat, inner], 0)
 
+let mod_fns := {m} => { let (_, fns, _) := m; fns }
+
 test is_stem(opt) = true
-test raw_nth(opt.fst.snd.fst, 4) = Term.fn(1, cases(Term.empty, Term.call(2, [("Snd", h), Term.call(4, [rest])])))
+test raw_nth(mod_fns(opt.fst), 4) = Term.fn(1, cases(Term.empty, Term.call(2, [("Snd", h), Term.call(4, [rest])])))
 test checked(source) = true
 test checked(base(pair_fst)) = true
-test checked(base({z} => z.fst.snd)) = true
-test checked(base({z} => z.snd.fst.snd)) = true
+test checked(base({z} => pair_snd(pair_fst(z)))) = true
+test checked(base({z} => pair_snd(pair_fst(pair_snd(z))))) = true
 test checked(base({z} => z)) = true
 test checked(simple) = true
 test Compose.synthesize(base({z} => (z, z))) = t
@@ -40,7 +42,7 @@ test Compose.synthesize(base({z} => (z, z))) = t
 let fold := {f} => ("FoMod", [Term.fn(2, Term.call(2, [stream(f), y])), consume, cat, transform], 0)
 let pre := {s} => ("FoMod", [Term.fn(1, Term.call(1, [Term.call(3, [s, ("Const", pair_snd)])])), consume, cat, transform], 0)
 test checked(fold(pair_snd)) = true
-test checked(fold({z} => z.snd.fst)) = true
+test checked(fold({z} => pair_fst(pair_snd(z)))) = true
 test checked(pre(rest)) = true
 test Compose.synthesize(pre(y)) = t
 test Compose.synthesize(pre(Term.call(1, [x]))) = t
@@ -58,7 +60,7 @@ test Compose.literals(apply_to(constant)) = apply_to(constant)
 test Compose.literals(apply_to(dynamic)) = apply_to(dynamic)
 test Compose.literals(cir_app(lam, cir_var("input"))) = cir_app(lam, cir_var("input"))
 
-let change := {graph, i, fn} => ("FoMod", raw_list_set_at(graph.snd.fst, i, fn), 0)
+let change := {graph, i, fn} => ("FoMod", raw_list_set_at(mod_fns(graph), i, fn), 0)
 let replace_step := {a, b} => change(source, 3, Term.fn(2, cases(Term.empty, Term.fork(a, b))))
 test Compose.synthesize(replace_step(("Apply", x, h), Term.call(3, [rest, y]))) = t
 test Compose.synthesize(replace_step(("Apply", y, h), Term.call(3, [x, y]))) = t

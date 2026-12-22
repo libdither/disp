@@ -1105,22 +1105,17 @@ raw let rec ms_apply_defs_go := {allow_ver, spec, changed, defs} =>
 			let sl := ms_decode_str_list(val_e.snd, [])
 			if (sl.fst != "Some") { ("Err", "malformed tactic_sched list (expected list of strings)") }
 			else {
-				let chk := ms_check_tactic_sched(sl.snd)
-				if (chk.fst != "Ok") { chk }
-				else { ms_apply_defs_go(allow_ver, MetaOptSpec.with_tactic_sched(spec, sl.snd), true, defs.tail) }
+				let _ok := ms_check_tactic_sched(sl.snd)?
+				ms_apply_defs_go(allow_ver, MetaOptSpec.with_tactic_sched(spec, sl.snd), true, defs.tail)
 			}
 		} else if ((nm == "add_eg_rules" || nm == "eg_rules") && val_e.fst == "List") {
-			let er := ms_decode_eg_rules(val_e.snd, 0, [])
-			if (er.fst == "Ok") {
-				let next_eg := ms_append_unique(MetaOptSpec.eg_rules(spec), er.snd)
-				ms_apply_defs_go(allow_ver, MetaOptSpec.with_eg_rules(spec, next_eg), true, defs.tail)
-			} else { er }
+			let er := ms_decode_eg_rules(val_e.snd, 0, [])?
+			let next_eg := ms_append_unique(MetaOptSpec.eg_rules(spec), er)
+			ms_apply_defs_go(allow_ver, MetaOptSpec.with_eg_rules(spec, next_eg), true, defs.tail)
 		} else if ((nm == "add_x86_peeps" || nm == "x86_peeps" || nm == "enable_peeps" || nm == "enable_peep") && val_e.fst == "List") {
-			let pr := ms_decode_xp_rules(val_e.snd, 0, [])
-			if (pr.fst == "Ok") {
-				let next_p := ms_append_unique(MetaOptSpec.x86_peeps(spec), pr.snd)
-				ms_apply_defs_go(allow_ver, MetaOptSpec.with_x86_peeps(spec, next_p), true, defs.tail)
-			} else { pr }
+			let pr := ms_decode_xp_rules(val_e.snd, 0, [])?
+			let next_p := ms_append_unique(MetaOptSpec.x86_peeps(spec), pr)
+			ms_apply_defs_go(allow_ver, MetaOptSpec.with_x86_peeps(spec, next_p), true, defs.tail)
 		} else if ((nm == "enable_peep" || nm == "add_x86_peeps") && val_e.fst == "Str") {
 			let hit := meta_lookup_builtin_peep(val_e.snd)
 			if (hit.fst == "Some") {

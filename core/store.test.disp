@@ -20,7 +20,10 @@ test empty_env = (false, t, t, t, t, t)
 // selects the new head or passes through its already-projected suffix.
 let prove := b_check_row(ROW_BASE, 4, 512)
 let insert := {xs, tag, k, v} => Env.push_fact((false, t, t, t, t, xs), (tag, k, v))
-let project := {tag, log, tail} => if (log.fst.fst == tag) { (log.fst.snd, tail) } else { tail }
+let project := {tag, log, tail} => {
+	let hd := log.fst
+	if (hd.fst == tag) { (hd.snd, tail) } else { tail }
+}
 test prove(Eq(Env.facts(empty_env), nil), t) = true
 test prove({xs : Tree, tag : Tree, k : Tree, v : Tree} ->
 	Eq(Env.facts(insert(xs, tag, k, v)), ((tag, k, v), xs)), {_, _, _, _} => t) = true

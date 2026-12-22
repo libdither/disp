@@ -32,8 +32,10 @@ let other := derive(changed).fst
 let entries := Derivation.entries(source, result, rule)
 let proof := Certificate.prepare(entries, "full").fst
 
+let role_ops := {r} => { let (_, ops, _, _) := r; ops }
+
 test Term.helpers(1, cases(base, step)) = [3, 0]
-test Roles.bind(source).fst.snd.fst = ((0, 0), 2, 0)
+test role_ops(Roles.bind(source).fst) = ((0, 0), 2, 0)
 test is_stem(derive(source)) = true
 test Derivation.shape(source, result, rule) = true
 test raw_nth(entries, 2).fst = "op3"

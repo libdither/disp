@@ -123,14 +123,18 @@ impl RG {
 					if (x) {
 						if (y) {
 							triage(v, {dir} =>
-								if (dir) { (v.snd.fst, v.snd.fst, r_refl(v.snd.fst)) }
+								if (dir) {
+									let v1 := v.snd
+									let tgt := v1.fst
+									(tgt, tgt, r_refl(tgt))
+								}
 								else { (v.fst, v.fst, r_refl(v.fst)) },
 								{_l, _r} => v, m)
 						}
 						else { (v, v, r_refl(v)) }
 					}
 					else {
-						if (y) { if (m) { v.snd.fst } else { v.fst } }
+						if (y) { if (m) { let v1 := v.snd; v1.fst } else { v.fst } }
 						else { v }
 					}
 			)
@@ -156,7 +160,10 @@ impl RG {
 	parity_to_bool_hom : PSh.Hom(Bool, RG.Hom, RG.parity_psh, RG.bool_psh) :=
 		(
 			{b, v} =>
-				if (b) { (is_even(v.fst), is_even(v.snd.fst), v.snd.snd) }
+				if (b) {
+					let v1 := v.snd
+					(is_even(v.fst), is_even(v1.fst), v1.snd)
+				}
 				else { is_even(v) },
 			{x, y, m, _v} =>
 				if (x) {

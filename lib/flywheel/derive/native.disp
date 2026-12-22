@@ -29,7 +29,10 @@ raw let rec inputs := {n, bytes, rev} =>
 	if (is_zero(n)) { if (bytes.is_nil) { t(raw_rev(rev)) } else { t } }
 	else {
 		let r := Program.decode_tree(bytes)
-		if (is_stem(r)) { inputs(nat_pred(n), r.fst.snd, [r.fst.fst, ...rev]) } else { t }
+		if (is_stem(r)) {
+			let (val, rest) := r.fst
+			inputs(nat_pred(n), rest, [val, ...rev])
+		} else { t }
 	}
 
 raw let rec invoke := {f, args} =>
@@ -82,7 +85,8 @@ raw impl DerivedCode {
 			else {
 				ext <- checked(extract(art, name, hit.fst))
 				base <- checked(certify_extraction(hit.fst, ext))
-				let n := Term.arity(raw_nth(base.snd.fst, base.snd.snd))
+				let (_, base_fns, base_entry) := base
+				let n := Term.arity(raw_nth(base_fns, base_entry))
 				if (is_zero(n) || nat_lt(6, n)) { Archive.fail("expected one to six inputs") }
 				else { IO.pure((hit.fst, n, base)) }
 			}

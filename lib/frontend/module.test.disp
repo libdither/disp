@@ -73,9 +73,12 @@ wrap := {x} => t(base, x)"
 let cfg_fill := mk_front_config(false, [("base", t(t))], false, [], [])
 let verifying_fill := front_run_local(front_start_source(cfg_fill, functor_src).snd)
 test verifying_fill.fst = "NeedVerify"
-test verifying_fill.snd.fst.head.fst = "base"
-test verifying_fill.snd.fst.head.snd.fst = t(t)
-let done_fill := front_run_local(front_verify_ok(verifying_fill.snd.snd))
+let vf_pay := verifying_fill.snd
+let vf_head := vf_pay.fst.head
+test vf_head.fst = "base"
+let vf_body := vf_head.snd
+test vf_body.fst = t(t)
+let done_fill := front_run_local(front_verify_ok(vf_pay.snd))
 test front_run_local(front_start_source(cfg_fill, "given base").snd).fst = "Failed"
 test done_fill.fst = "Done"
 test art_exports(done_fill.snd).head.snd(t) = t(t(t), t)

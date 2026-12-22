@@ -24,6 +24,9 @@ raw symplectic_euler := {initial, dt} => (initial.fst, initial.snd, dt)
 raw energy_before_after := {integration} => {
 	let (balance, system, dt) := integration
 	let (mass, velocity, bodies) := system
-	let unwrap := {b} => (b.fst.snd, map(b.snd.fst, pair_snd), map(b.snd.snd, pair_snd))
+	let unwrap := {b} => {
+		let (mass, pos, vel) := b
+		(mass.snd, map(pos, pair_snd), map(vel, pair_snd))
+	}
 	lower_gravity(map(bodies, unwrap), mass.snd, velocity.snd, balance, dt)
 }

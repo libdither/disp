@@ -279,6 +279,9 @@ enum Expr {
     Pi { name: String, dom: Box<Expr>, cod: Box<Expr>, is_end: bool },
     ImplicitBinder(Vec<String>, Box<Expr>),
     ArrowDef { is_rec: bool, opt_ty: Option<Box<Expr>>, val: Box<Expr> },
+    Try(Box<Expr>),
+    TryBind(String, Box<Expr>, Box<Expr>),
+    TryIf(Box<Expr>, Box<Expr>, Box<Expr>),
 }
 
 #[derive(Clone, Debug)]
@@ -776,6 +779,9 @@ impl<'a> Parser<'a> {
                     }
                     self.expect_sym(")")?;
                 }
+            } else if self.is_sym("?") && !self.peek().has_nl_before {
+                self.eat();
+                e = Expr::Try(Box::new(e));
             } else if self.is_sym(".") && self.peek_at(1).kind == TokKind::Id {
                 self.eat();
                 let fld = self.eat().text;
@@ -1583,9 +1589,30 @@ fn fold_tuple(es: &[Expr]) -> Expr {
     }
 }
 
+fn has_try(e: &Expr) -> bool {
+    matches!(e, Expr::TryBind(..) | Expr::TryIf(..))
+}
+
+fn try_plug<F>(e: Expr, wrap: F) -> Expr
+where
+    F: Fn(Expr) -> Expr + Clone,
+{
+    match e {
+        Expr::TryBind(nm, val, rest) => Expr::TryBind(nm, val, Box::new(try_plug(*rest, wrap))),
+        Expr::TryIf(c, a, b) => Expr::TryIf(c, Box::new(try_plug(*a, wrap.clone())), Box::new(try_plug(*b, wrap))),
+        other => wrap(other),
+    }
+}
+
 fn desugar_expr(e: Expr) -> Expr {
     match e {
         Expr::Leaf | Expr::Lit(_) | Expr::Num(_) | Expr::Str(_) | Expr::Var(_) | Expr::Sugar(_) | Expr::TagLit { .. } => e,
+        Expr::Try(inner) => {
+            let d = desugar_expr(*inner);
+            try_plug(d, |v| Expr::TryBind("__try_v".into(), Box::new(v), Box::new(Expr::Var("__try_v".into()))))
+        }
+        Expr::TryBind(nm, v, b) => Expr::TryBind(nm, Box::new(desugar_expr(*v)), Box::new(desugar_expr(*b))),
+        Expr::TryIf(c, th, el) => Expr::TryIf(Box::new(desugar_expr(*c)), Box::new(desugar_expr(*th)), Box::new(desugar_expr(*el))),
         Expr::Match(scrut, arms) => {
             let arms_d: Vec<(Pat, Expr)> = arms.into_iter().map(|(p, b)| (p, desugar_expr(b))).collect();
             Expr::Match(Box::new(desugar_expr(*scrut)), arms_d)
@@ -1601,7 +1628,15 @@ fn desugar_expr(e: Expr) -> Expr {
             let ds: Vec<Expr> = es.into_iter().map(desugar_expr).collect();
             fold_tuple(&ds)
         }
-        Expr::LetTup(nms, v, b) => wrap_let_pairs(&nms, desugar_expr(*v), desugar_expr(*b)),
+        Expr::LetTup(nms, v, b) => {
+            let vd = desugar_expr(*v);
+            let bd = desugar_expr(*b);
+            if has_try(&vd) {
+                try_plug(vd, |inner| wrap_let_pairs(&nms, inner, bd.clone()))
+            } else {
+                wrap_let_pairs(&nms, vd, bd)
+            }
+        }
         Expr::IncDec(nm, op, b) => {
             let bop = if op == "++" { "+" } else { "-" };
             Expr::Let(
@@ -1624,7 +1659,11 @@ fn desugar_expr(e: Expr) -> Expr {
             let opt_d = opt_ty.map(|t| desugar_expr(*t));
             lower_arrow_def("__anon", is_rec, opt_d.as_ref(), desugar_expr(*val))
         }
-        Expr::App(f, x) => Expr::App(Box::new(desugar_expr(*f)), Box::new(desugar_expr(*x))),
+        Expr::App(f, x) => {
+            let fd = desugar_expr(*f);
+            let xd = desugar_expr(*x);
+            try_plug(fd, |fv| try_plug(xd.clone(), |xv| Expr::App(Box::new(fv.clone()), Box::new(xv))))
+        }
         Expr::Lam(n, b) => Expr::Lam(n, Box::new(desugar_expr(*b))),
         Expr::Rec(n, b) => Expr::Rec(n, Box::new(desugar_expr(*b))),
         Expr::Let(n, v, b) => {
@@ -1635,17 +1674,53 @@ fn desugar_expr(e: Expr) -> Expr {
                 }
                 other => desugar_expr(other),
             };
-            Expr::Let(n, Box::new(vd), Box::new(desugar_expr(*b)))
+            let bd = desugar_expr(*b);
+            match vd {
+                Expr::TryBind(tnm, tval, trest) if matches!(*trest, Expr::Var(ref vn) if vn == &tnm) => {
+                    Expr::TryBind(n, tval, Box::new(bd))
+                }
+                other if has_try(&other) => {
+                    try_plug(other, |inner| Expr::Let(n.clone(), Box::new(inner), Box::new(bd.clone())))
+                }
+                other => Expr::Let(n, Box::new(other), Box::new(bd)),
+            }
         }
         Expr::LetPair(a, b, v, body) => {
-            Expr::LetPair(a, b, Box::new(desugar_expr(*v)), Box::new(desugar_expr(*body)))
+            let vd = desugar_expr(*v);
+            let bd = desugar_expr(*body);
+            if has_try(&vd) {
+                try_plug(vd, |inner| Expr::LetPair(a.clone(), b.clone(), Box::new(inner), Box::new(bd.clone())))
+            } else {
+                Expr::LetPair(a, b, Box::new(vd), Box::new(bd))
+            }
         }
         Expr::If(c, th, el) => {
-            Expr::If(Box::new(desugar_expr(*c)), Box::new(desugar_expr(*th)), Box::new(desugar_expr(*el)))
+            let cd = desugar_expr(*c);
+            let thd = desugar_expr(*th);
+            let eld = desugar_expr(*el);
+            let branch_try = has_try(&thd) || has_try(&eld);
+            try_plug(cd, |cv| {
+                if branch_try {
+                    Expr::TryIf(Box::new(cv), Box::new(thd.clone()), Box::new(eld.clone()))
+                } else {
+                    Expr::If(Box::new(cv), Box::new(thd.clone()), Box::new(eld.clone()))
+                }
+            })
         }
-        Expr::BinOp(op, l, r) => Expr::BinOp(op, Box::new(desugar_expr(*l)), Box::new(desugar_expr(*r))),
-        Expr::Pipe(a, b) => Expr::Pipe(Box::new(desugar_expr(*a)), Box::new(desugar_expr(*b))),
-        Expr::Field(r, f) => Expr::Field(Box::new(desugar_expr(*r)), f),
+        Expr::BinOp(op, l, r) => {
+            let ld = desugar_expr(*l);
+            let rd = desugar_expr(*r);
+            try_plug(ld, |lv| try_plug(rd.clone(), |rv| Expr::BinOp(op.clone(), Box::new(lv.clone()), Box::new(rv))))
+        }
+        Expr::Pipe(a, b) => {
+            let ad = desugar_expr(*a);
+            let bd = desugar_expr(*b);
+            try_plug(ad, |av| try_plug(bd.clone(), |bv| Expr::Pipe(Box::new(av.clone()), Box::new(bv))))
+        }
+        Expr::Field(r, f) => {
+            let rd = desugar_expr(*r);
+            try_plug(rd, |rv| Expr::Field(Box::new(rv), f.clone()))
+        }
         Expr::List(es) => Expr::List(es.into_iter().map(desugar_expr).collect()),
         Expr::ListSpread(es, tl) => {
             Expr::ListSpread(es.into_iter().map(desugar_expr).collect(), Box::new(desugar_expr(*tl)))
@@ -1837,6 +1912,18 @@ fn mut_subst(targets: &FxHashMap<String, (usize, Expr)>, sh: &FxHashSet<String>,
             sh1.insert(nm.clone());
             Expr::Let(nm, Box::new(v1), Box::new(mut_subst(targets, &sh1, *b)))
         }
+        Expr::Try(inner) => Expr::Try(Box::new(mut_subst(targets, sh, *inner))),
+        Expr::TryBind(nm, v, b) => {
+            let v1 = mut_subst(targets, sh, *v);
+            let mut sh1 = sh.clone();
+            sh1.insert(nm.clone());
+            Expr::TryBind(nm, Box::new(v1), Box::new(mut_subst(targets, &sh1, *b)))
+        }
+        Expr::TryIf(c, th, el) => Expr::TryIf(
+            Box::new(mut_subst(targets, sh, *c)),
+            Box::new(mut_subst(targets, sh, *th)),
+            Box::new(mut_subst(targets, sh, *el)),
+        ),
         Expr::LetPair(a, b, v, body) => {
             let v1 = mut_subst(targets, sh, *v);
             let mut sh1 = sh.clone();
@@ -2815,6 +2902,29 @@ fn elab_expr_cir(
         Expr::Let(nm, v, b) => {
             let app = Expr::App(Box::new(Expr::Lam(nm.clone(), b.clone())), v.clone());
             elab_expr_cir(arena, scope, bound, &app, budget)
+        }
+        Expr::Try(inner) => {
+            let tb = Expr::TryBind("__try_v".into(), inner.clone(), Box::new(Expr::Var("__try_v".into())));
+            elab_expr_cir(arena, scope, bound, &tb, budget)
+        }
+        Expr::TryBind(nm, val, body) => {
+            let rvar = Expr::Var("__try_r".into());
+            let is_ok = Expr::BinOp(
+                "==".into(),
+                Box::new(Expr::Field(Box::new(rvar.clone()), "fst".into())),
+                Box::new(Expr::Str("Ok".into())),
+            );
+            let ok_body = Expr::Let(nm.clone(), Box::new(Expr::Field(Box::new(rvar.clone()), "snd".into())), body.clone());
+            let whole = Expr::Let(
+                "__try_r".into(),
+                val.clone(),
+                Box::new(Expr::If(Box::new(is_ok), Box::new(ok_body), Box::new(rvar))),
+            );
+            elab_expr_cir(arena, scope, bound, &whole, budget)
+        }
+        Expr::TryIf(c, th, el) => {
+            let whole = Expr::If(c.clone(), th.clone(), el.clone());
+            elab_expr_cir(arena, scope, bound, &whole, budget)
         }
         Expr::LetPair(a, b, v, body) => {
             let pv = Expr::Var("__pair_tmp".into());

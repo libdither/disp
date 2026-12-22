@@ -27,15 +27,19 @@ raw let rec relevant := {prior, needed} =>
 
 raw let rec project := {direct, prior, entries} =>
 	if (is_nil(entries)) { t([]) }
-	else if (not(is_fork(entries) && is_fork(entries.fst) && is_fork(entries.fst.snd))) { t }
+	else if (not(is_fork(entries))) { t }
 	else {
-		let tv := entries.head.snd
-		let used := if (direct && not(prior.is_nil)) { references(prior, tv) } else { [] }
-		let env := prior_context(relevant(prior, used), empty_env)
-		if let Stem(pf) = auto_cert_env(ROW_FULL, 5, 4096, env, tv.fst, tv.snd) {
-			if let Stem(rest) = project(direct, [tv, ...prior], entries.tail) { t([pf, ...rest]) }
-			else { t }
-		} else { t }
+		let entry := entries.fst
+		if (not(is_fork(entry) && is_fork(entry.snd))) { t }
+		else {
+			let tv := entry.snd
+			let used := if (direct && not(prior.is_nil)) { references(prior, tv) } else { [] }
+			let env := prior_context(relevant(prior, used), empty_env)
+			if let Stem(pf) = auto_cert_env(ROW_FULL, 5, 4096, env, tv.fst, tv.snd) {
+				if let Stem(rest) = project(direct, [tv, ...prior], entries.tail) { t([pf, ...rest]) }
+				else { t }
+			} else { t }
+		}
 	}
 
 raw let leaf_continuation := eff_op_k(ProofOp.Pure_Check(0))
@@ -63,6 +67,9 @@ raw impl Certificate {
 
 	make := {entries, strategy} => {
 		let job := Certificate.prepare(entries, strategy)
-		if (is_stem(job) && Certificate.check(job.fst)) { t(job.fst.snd) } else { t }
+		if (is_stem(job) && Certificate.check(job.fst)) {
+			let (_, proofs) := job.fst
+			t(proofs)
+		} else { t }
 	}
 }

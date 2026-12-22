@@ -13,8 +13,10 @@ raw open use raw "kernel.disp"
 
 raw let shape := {e} => {
 	let (tag, post, xs) := e
-	if (tag == "Call" && raw_len(xs) == 2 && xs.head.fst == "Call") { t((post, xs.head.snd.fst)) }
-	else { t }
+	if (tag == "Call" && raw_len(xs) == 2 && xs.head.fst == "Call") {
+		let (_, src, _) := xs.head
+		t((post, src))
+	} else { t }
 }
 
 raw let rec sites := {e} => {
@@ -29,8 +31,9 @@ raw let rec replace := {slot, worker, e} =>
 		let mid := Term.rebuild(e, replace(slot, worker))
 		if (shape(mid) != slot) { mid }
 		else {
-			let xs := mid.snd.snd
-			Term.call(worker, xs.head.snd.snd ++ [xs.tail.head])
+			let (_, _, xs) := mid
+			let (_, _, inner_args) := xs.head
+			Term.call(worker, inner_args ++ [xs.tail.head])
 		}
 	}
 
@@ -64,10 +67,11 @@ raw impl Sites {
 	/// Replacing two calls with one can expose a new consumer. Only
 	/// schedule sites using that fresh worker. Keep previous failures closed.
 	follow := {before, after, pending} => {
-		let fresh := raw_len(before.snd.fst)
+		let (_, before_fns, _) := before
+		let fresh := raw_len(before_fns)
 		let available := Sites.nested(after)
 		let remaining := filter(pending, raw_mem(available))
-		remaining ++ filter(available, {s} => s.fst.snd == fresh)
+		remaining ++ filter(available, {s} => { let (_, src) := s.fst; src == fresh })
 	}
 
 	plug := {base, slot, result} => {
@@ -75,11 +79,13 @@ raw impl Sites {
 		if (not(is_stem(slot))) { cand }
 		else {
 			let (_, fns, entry) := base
+			let (_, cand_fns, _) := cand
 			let fn := raw_nth(fns, entry)
+			let (_, meta, _) := fn
 			let worker := raw_len(fns)
 			let body := replace(slot, worker, Term.body(fn))
-			let caller := ("FoFn", fn.snd.fst, body)
-			let new := raw_nth(cand.snd.fst, worker)
+			let caller := ("FoFn", meta, body)
+			let new := raw_nth(cand_fns, worker)
 			("FoMod", raw_list_set_at(fns, entry, caller) ++ [new], entry)
 		}
 	}

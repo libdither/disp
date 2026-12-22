@@ -87,19 +87,22 @@ World : Type_0 := Tree -> Bool
 
 impl World {
 	raw let PI_SAMPLE := (Unit -> Unit)
-	raw let PI_H1     := PI_SAMPLE.fst.fst.fst
-	raw let PI_H2     := PI_SAMPLE.fst.fst.snd.fst
+	raw let PI_HD     := { let p := PI_SAMPLE.fst; p.fst }
+	raw let PI_H1     := PI_HD.fst
+	raw let PI_H2     := { let r := PI_HD.snd; r.fst }
 	raw let SIGMA_TAG := Pair(Unit, Unit).fst
 	raw let EQ_SAMPLE := Eq(unit, unit)
-	raw let EQ_H1     := EQ_SAMPLE.fst.fst.fst
-	raw let EQ_H2     := EQ_SAMPLE.fst.fst.snd.fst
-	raw let EQ_H3     := EQ_SAMPLE.fst.fst.snd.snd.fst
-	raw let EQ_H4     := EQ_SAMPLE.snd.fst
-	raw let EQ_H5     := EQ_SAMPLE.snd.snd.fst
+	raw let EQ_HD     := { let p := EQ_SAMPLE.fst; p.fst }
+	raw let EQ_H1     := EQ_HD.fst
+	raw let EQ_H2     := { let r := EQ_HD.snd; r.fst }
+	raw let EQ_H3     := { let r := EQ_HD.snd; let r2 := r.snd; r2.fst }
+	raw let EQ_H4     := { let s := EQ_SAMPLE.snd; s.fst }
+	raw let EQ_H5     := { let s := EQ_SAMPLE.snd; let s2 := s.snd; s2.fst }
 	raw let UNIV_TAG  := Type_0.fst
 	raw let W_SAMPLE  := W(Unit, {_x} => Empty)
-	raw let W_H1      := W_SAMPLE.fst.fst.fst
-	raw let W_H2      := W_SAMPLE.fst.fst.snd.fst
+	raw let W_HD      := { let p := W_SAMPLE.fst; p.fst }
+	raw let W_H1      := W_HD.fst
+	raw let W_H2      := { let r := W_HD.snd; r.fst }
 
 	raw let is_sealed := {tag, T} =>
 		if (is_fork(T)) {
@@ -111,14 +114,19 @@ impl World {
 	raw let sealed_dat := {T} => { let (_, body) := T; body.snd }
 
 	raw let is_pair_hd_raw := {h1, h2, hd} =>
-		is_stem(hd) && is_fork(hd.fst) && hd.fst.fst == h1
-		&& is_fork(hd.fst.snd) && hd.fst.snd.fst == h2 && is_stem(hd.fst.snd.snd)
+		if (is_stem(hd)) {
+			let body := hd.fst
+			if (is_fork(body) && body.fst == h1) {
+				let rest := body.snd
+				is_fork(rest) && rest.fst == h2 && is_stem(rest.snd)
+			} else { false }
+		} else { false }
 
 	raw let is_pi_raw   := {T} => is_fork(T) && is_stem(T.snd) && is_pair_hd_raw(PI_H1, PI_H2, T.fst)
 	raw let is_w_raw    := {T} => is_fork(T) && is_stem(T.snd) && is_pair_hd_raw(W_H1, W_H2, T.fst)
 	raw let is_univ_raw := {T} => is_fork(T) && T.fst == UNIV_TAG && is_stem(T.snd)
-	raw let pi_w_dom    := {T} => T.fst.fst.snd.snd.fst
-	raw let pi_w_fam    := {T} => T.snd.fst
+	raw let pi_w_dom    := {T} => { let t0 := T.fst; let t1 := t0.fst; let t2 := t1.snd; let t3 := t2.snd; t3.fst }
+	raw let pi_w_fam    := {T} => { let s := T.snd; s.fst }
 
 	/// Depth-saving internal helpers (keep all world predicates within default `CHECK_DEPTH = 5`)
 	let w_and : Bool -> Bool -> Bool := {a, b} => if (a) { b } else { false }

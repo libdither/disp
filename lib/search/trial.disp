@@ -121,9 +121,10 @@ raw let rec visit := {run, clock, deadline, start, judge, ranked, fuel, best, at
 			end <- clock
 			finish(answer.snd, best, left, Cost.elapsed(start, end), attempts)
 		} else {
-			let ok := answer.fst == "Accept" && answer.snd.fst != U64.max
-			let loss := if (ok) { answer.snd.fst } else { U64.max }
-			let evidence := if (ok) { answer.snd.snd } else { answer.snd }
+			let (tag, pay) := answer
+			let ok := tag == "Accept" && pay.fst != U64.max
+			let loss := if (ok) { pay.fst } else { U64.max }
+			let evidence := if (ok) { pay.snd } else { pay }
 			let trial := Trial.new(candidate, loss, evidence)
 			let better := ok && (not(is_stem(best)) || U64.lt_u(loss, Trial.loss(best.fst)))
 			visit(run, clock, deadline, start, judge, ranked.tail, left, if (better) { t(trial) } else { best }, cons(trial, attempts))

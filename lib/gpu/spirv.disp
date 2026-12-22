@@ -1588,7 +1588,12 @@ raw let TY_FN     := 11
 
 raw let ty_id := {ty} => ty.fst
 raw let ty_shape := {ty} => ty.snd
-raw let ty_tag := {ty} => if (is_fork(ty) && is_fork(ty.fst)) { ty.snd.fst } else { 0 }
+raw let ty_tag := {ty} => if (is_fork(ty) && is_fork(ty.fst)) { let (_id, (tg, _p)) := ty; tg } else { 0 }
+raw let ty_pay := {ty} => { let (_id, (_tg, p)) := ty; p }
+raw let ty_pay_fst := {ty} => ty_pay(ty).fst
+raw let ty_pay_snd := {ty} => ty_pay(ty).snd
+raw let ty_struct_is_data := {ty} => { let (_mems, (is_d, _depth)) := ty_pay(ty); is_d }
+raw let ty_struct_depth := {ty} => { let (_mems, (_is_d, depth)) := ty_pay(ty); depth }
 
 raw let is_scalar_num_ty := {ty} => {
 	let tg := ty_tag(ty)
@@ -1604,7 +1609,7 @@ raw let is_scalar_ty := {ty} => ty_tag(ty) == TY_BOOL || is_scalar_num_ty(ty)
 
 raw let is_data_ty := {ty} => {
 	let tg := ty_tag(ty)
-	is_scalar_ty(ty) || tg == TY_VEC || tg == TY_ARR || (tg == TY_STRUCT && ty_shape(ty).snd.snd.fst)
+	is_scalar_ty(ty) || tg == TY_VEC || tg == TY_ARR || (tg == TY_STRUCT && ty_struct_is_data(ty))
 }
 
 raw let is_ptr_pointee_ty := {ty} => {
@@ -1621,9 +1626,9 @@ raw let rec list_any_ty := {pred, xs} =>
 raw let rec ty_has_bool := {ty} => {
 	let tg := ty_tag(ty)
 	if (tg == TY_BOOL) { true }
-	else if (tg == TY_VEC || tg == TY_ARR) { ty_has_bool(ty_shape(ty).snd.fst) }
-	else if (tg == TY_RTARR) { ty_has_bool(ty_shape(ty).snd) }
-	else if (tg == TY_STRUCT) { list_any_ty({m} => ty_has_bool(m), ty_shape(ty).snd.fst) }
+	else if (tg == TY_VEC || tg == TY_ARR) { ty_has_bool(ty_pay_fst(ty)) }
+	else if (tg == TY_RTARR) { ty_has_bool(ty_pay(ty)) }
+	else if (tg == TY_STRUCT) { list_any_ty({m} => ty_has_bool(m), ty_pay_fst(ty)) }
 	else { false }
 }
 
@@ -1678,7 +1683,7 @@ raw let rec check_struct_members := {defs, xs, acc_rev, saw_rtarr, max_d} =>
 				let d := lookup_def(defs, h)
 				if (d.fst != K_TYPE) { (false, ([], (false, 0))) }
 				else if (is_data_ty(d.snd)) {
-					let md := if (ty_tag(d.snd) == TY_STRUCT) { ty_shape(d.snd).snd.snd.snd } else { 0 }
+					let md := if (ty_tag(d.snd) == TY_STRUCT) { ty_struct_depth(d.snd) } else { 0 }
 					check_struct_members(defs, tl, [d.snd, ...acc_rev], false, spv_nat_max(max_d, md))
 				} else if (ty_tag(d.snd) == TY_RTARR && tl.is_nil) {
 					check_struct_members(defs, tl, [d.snd, ...acc_rev], true, max_d)
@@ -1851,7 +1856,7 @@ raw let is_valid_mem_scope_and_sem := {scope, sem} => {
 raw let is_valid_exec_scope := {w} => w == U_TWO || w == U_THREE
 
 raw let elem_min_stride := {ety} =>
-	if (ty_tag(ety) == TY_VEC) { U64.of_nat(raw_nat_mul(ty_shape(ety).snd.snd, 4)) } else { U_FOUR }
+	if (ty_tag(ety) == TY_VEC) { U64.of_nat(raw_nat_mul(ty_pay_snd(ety), 4)) } else { U_FOUR }
 
 raw let is_nonneg_int_const := {c_ty, c_val} =>
 	if (ty_tag(c_ty) == TY_I32) { U64.lt_u(c_val, U_F32_SIGN) } else { true }
@@ -1859,9 +1864,11 @@ raw let is_nonneg_int_const := {c_ty, c_val} =>
 raw let rec has_type_shape := {defs, shape} =>
 	match defs {
 		[]         => false,
-		[h, ...tl] =>
-			if (h.snd.fst == K_TYPE && ty_shape(h.snd.snd) == shape) { true }
-			else { has_type_shape(tl, shape) },
+		[h, ...tl] => {
+			let (_hid, (hk, hv)) := h
+			if (hk == K_TYPE && ty_shape(hv) == shape) { true }
+			else { has_type_shape(tl, shape) }
+		},
 	}
 
 raw let def_fresh_nonagg_type := {defs, id, shape, bound} =>
@@ -1895,9 +1902,11 @@ raw let check_global_type_or_var := {op, wc, ops, bound, defs} =>
 		if (wc == 4) {
 			let ed := lookup_def(defs, ops.tail.head)
 			let ld := lookup_def(defs, ops.tail.tail.head)
-			if (ed.fst == K_TYPE && is_data_ty(ed.snd) && ld.fst == K_CONST && is_int_ty(ld.snd.fst)
-				&& U64.lt_u(U_ZERO, ld.snd.snd) && is_nonneg_int_const(ld.snd.fst, ld.snd.snd)) {
-				def_fresh(defs, ops.head, (K_TYPE, (ops.head, (TY_ARR, (ed.snd, ld.snd.snd)))), bound)
+			if (ed.fst == K_TYPE && is_data_ty(ed.snd) && ld.fst == K_CONST) {
+				let (l_ty, l_val) := ld.snd
+				if (is_int_ty(l_ty) && U64.lt_u(U_ZERO, l_val) && is_nonneg_int_const(l_ty, l_val)) {
+					def_fresh(defs, ops.head, (K_TYPE, (ops.head, (TY_ARR, (ed.snd, l_val)))), bound)
+				} else { (false, defs) }
 			} else { (false, defs) }
 		} else { (false, defs) }
 	} else if (op == OP_TYPE_RTARR) {
@@ -1955,31 +1964,29 @@ raw let check_global_type_or_var := {op, wc, ops, bound, defs} =>
 	} else { (false, defs) }
 
 raw let chk_val_op := {defs, cur_fn, cur_lbl, id, val_uses} => {
-	let d := lookup_def(defs, id)
-	let k := d.fst
-	if (k == K_CONST) { (true, (d.snd.fst, val_uses)) }
-	else if (k == K_PARAM && d.snd.fst == cur_fn) { (true, (d.snd.snd, val_uses)) }
-	else if (k == K_VAL && d.snd.fst == cur_fn) {
-		let vinfo := d.snd.snd
-		(true, (vinfo.fst, add_val_use(cur_lbl, vinfo.snd, val_uses)))
+	let (k, dval) := lookup_def(defs, id)
+	if (k == K_CONST) { (true, (dval.fst, val_uses)) }
+	else if (k == K_PARAM && dval.fst == cur_fn) { (true, (dval.snd, val_uses)) }
+	else if (k == K_VAL && dval.fst == cur_fn) {
+		let (vty, vblk) := dval.snd
+		(true, (vty, add_val_use(cur_lbl, vblk, val_uses)))
 	} else { (false, (0, val_uses)) }
 }
 
 raw let chk_ptr_op := {defs, cur_fn, cur_lbl, id, val_uses, used_vars} => {
 	let (used_in_vars, used_pc_vars) := used_vars
-	let d := lookup_def(defs, id)
-	let k := d.fst
-	if (k == K_VAR && ty_tag(d.snd) == TY_PTR) {
-		let pinfo := ty_shape(d.snd).snd
+	let (k, dval) := lookup_def(defs, id)
+	if (k == K_VAR && ty_tag(dval) == TY_PTR) {
+		let pinfo := ty_pay(dval)
 		let uiv1 := if (pinfo.fst == SC_INPUT) { add_u64_uniq(used_in_vars, id) } else { used_in_vars }
 		let upv1 := if (pinfo.fst == SC_PUSHCONST) { add_u64_uniq(used_pc_vars, id) } else { used_pc_vars }
 		(true, (pinfo, (val_uses, (uiv1, upv1))))
-	} else if (k == K_LVAR && d.snd.fst == cur_fn && ty_tag(d.snd.snd) == TY_PTR) {
-		(true, (ty_shape(d.snd.snd).snd, (val_uses, used_vars)))
-	} else if (k == K_VAL && d.snd.fst == cur_fn) {
-		let vinfo := d.snd.snd
-		if (ty_tag(vinfo.fst) == TY_PTR) {
-			(true, (ty_shape(vinfo.fst).snd, (add_val_use(cur_lbl, vinfo.snd, val_uses), used_vars)))
+	} else if (k == K_LVAR && dval.fst == cur_fn && ty_tag(dval.snd) == TY_PTR) {
+		(true, (ty_pay(dval.snd), (val_uses, used_vars)))
+	} else if (k == K_VAL && dval.fst == cur_fn) {
+		let (vty, vblk) := dval.snd
+		if (ty_tag(vty) == TY_PTR) {
+			(true, (ty_pay(vty), (add_val_use(cur_lbl, vblk, val_uses), used_vars)))
 		} else { (false, ((0, 0), (val_uses, used_vars))) }
 	} else { (false, ((0, 0), (val_uses, used_vars))) }
 }
@@ -1993,31 +2000,35 @@ raw let rec walk_ac_indices := {defs, cur_fn, cur_lbl, ty, idxs, val_uses} =>
 			else {
 				let tg := ty_tag(ty)
 				if (tg == TY_ARR) {
-					let (ety, lval) := ty_shape(ty).snd
+					let (ety, lval) := ty_pay(ty)
 					let id_def := lookup_def(defs, idx)
 					let ok_bnd :=
 						if (id_def.fst == K_CONST) {
-							is_nonneg_int_const(id_def.snd.fst, id_def.snd.snd) && U64.lt_u(id_def.snd.snd, lval)
+							let (cty, cval) := id_def.snd
+							is_nonneg_int_const(cty, cval) && U64.lt_u(cval, lval)
 						} else { true }
 					if (ok_bnd) { walk_ac_indices(defs, cur_fn, cur_lbl, ety, tl, vu1) }
 					else { (false, (0, val_uses)) }
 				} else if (tg == TY_RTARR) {
-					walk_ac_indices(defs, cur_fn, cur_lbl, ty_shape(ty).snd, tl, vu1)
+					walk_ac_indices(defs, cur_fn, cur_lbl, ty_pay(ty), tl, vu1)
 				} else if (tg == TY_VEC) {
-					let (ety, cnt) := ty_shape(ty).snd
+					let (ety, cnt) := ty_pay(ty)
 					let id_def := lookup_def(defs, idx)
 					let ok_bnd :=
 						if (id_def.fst == K_CONST) {
-							is_nonneg_int_const(id_def.snd.fst, id_def.snd.snd) && U64.lt_u(id_def.snd.snd, U64.of_nat(cnt))
+							let (cty, cval) := id_def.snd
+							is_nonneg_int_const(cty, cval) && U64.lt_u(cval, U64.of_nat(cnt))
 						} else { true }
 					if (ok_bnd) { walk_ac_indices(defs, cur_fn, cur_lbl, ety, tl, vu1) }
 					else { (false, (0, val_uses)) }
 				} else if (tg == TY_STRUCT) {
-					let members := ty_shape(ty).snd.fst
+					let members := ty_pay_fst(ty)
 					let id_def := lookup_def(defs, idx)
-					if (id_def.fst == K_CONST && is_nonneg_int_const(id_def.snd.fst, id_def.snd.snd)
-						&& U64.lt_u(id_def.snd.snd, U64.of_nat(raw_len(members)))) {
-						walk_ac_indices(defs, cur_fn, cur_lbl, raw_nth(members, U64.to_nat(id_def.snd.snd)), tl, vu1)
+					if (id_def.fst == K_CONST) {
+						let (cty, cval) := id_def.snd
+						if (is_nonneg_int_const(cty, cval) && U64.lt_u(cval, U64.of_nat(raw_len(members)))) {
+							walk_ac_indices(defs, cur_fn, cur_lbl, raw_nth(members, U64.to_nat(cval)), tl, vu1)
+						} else { (false, (0, val_uses)) }
 					} else { (false, (0, val_uses)) }
 				} else { (false, (0, val_uses)) }
 			}
@@ -2071,9 +2082,9 @@ raw let check_fn_body_inst := {op, wc, ops, bound, entry_fn, cur_fn, cur_lbl, de
 		if (nat_le(4, wc) && nat_le(wc, 259)) {
 			let td := lookup_def(defs, ops.head)
 			let (ok_p, ((bsc, bty), (vu1, uv1))) := chk_ptr_op(defs, cur_fn, cur_lbl, ops.tail.tail.head, val_uses, used_vars)
-			if (td.fst == K_TYPE && ty_tag(td.snd) == TY_PTR && ok_p && ty_shape(td.snd).snd.fst == bsc) {
+			if (td.fst == K_TYPE && ty_tag(td.snd) == TY_PTR && ok_p && ty_pay_fst(td.snd) == bsc) {
 				let (ok_w, (fty, vu2)) := walk_ac_indices(defs, cur_fn, cur_lbl, bty, ops.tail.tail.tail, vu1)
-				if (ok_w && fty == ty_shape(td.snd).snd.snd) {
+				if (ok_w && fty == ty_pay_snd(td.snd)) {
 					let (ok_d, d1) := def_fresh(defs, ops.tail.head, (K_VAL, (cur_fn, (td.snd, cur_lbl))), bound)
 					(ok_d, (d1, (vu2, uv1)))
 				} else { (false, (defs, (val_uses, used_vars))) }
@@ -2089,8 +2100,8 @@ raw let check_fn_body_inst := {op, wc, ops, bound, entry_fn, cur_fn, cur_lbl, de
 				if (td.fst != K_TYPE || not(ok_c)) { false }
 				else if (is_scalar_ty(td.snd)) { ty_tag(cty) == TY_BOOL }
 				else if (ty_tag(td.snd) == TY_VEC) {
-					ty_tag(cty) == TY_VEC && ty_tag(ty_shape(cty).snd.fst) == TY_BOOL
-					&& ty_shape(cty).snd.snd == ty_shape(td.snd).snd.snd
+					ty_tag(cty) == TY_VEC && ty_tag(ty_pay_fst(cty)) == TY_BOOL
+					&& ty_pay_snd(cty) == ty_pay_snd(td.snd)
 				} else { false }
 			if (ok_sel_ty && ok_th && thty == td.snd && ok_f && fty == td.snd) {
 				let (ok_d, d1) := def_fresh(defs, ops.tail.head, (K_VAL, (cur_fn, (td.snd, cur_lbl))), bound)
@@ -2104,8 +2115,8 @@ raw let check_fn_body_inst := {op, wc, ops, bound, entry_fn, cur_fn, cur_lbl, de
 			let fd := lookup_def(defs, callee_id)
 			if (td.fst == K_TYPE && (ty_tag(td.snd) == TY_VOID || is_data_ty(td.snd))
 				&& fd.fst == K_FN && callee_id != cur_fn && callee_id != entry_fn) {
-				let frty := fd.snd.fst
-				let ptys := ty_shape(fd.snd.snd).snd.snd
+				let (frty, fnty) := fd.snd
+				let ptys := ty_pay_snd(fnty)
 				if (frty == td.snd) {
 					let (ok_a, vu1) := chk_call_args(defs, cur_fn, cur_lbl, ptys, ops.tail.tail.tail, val_uses)
 					if (ok_a) {
@@ -2135,26 +2146,26 @@ raw let check_fn_body_inst := {op, wc, ops, bound, entry_fn, cur_fn, cur_lbl, de
 		} else { (false, (defs, (val_uses, used_vars))) }
 	} else if (op == OP_CTRL_BARRIER) {
 		if (wc == 4) {
-			let d0 := lookup_def(defs, ops.head)
-			let d1 := lookup_def(defs, ops.tail.head)
-			let d2 := lookup_def(defs, ops.tail.tail.head)
+			let (k0, v0) := lookup_def(defs, ops.head)
+			let (k1, v1) := lookup_def(defs, ops.tail.head)
+			let (k2, v2) := lookup_def(defs, ops.tail.tail.head)
 			let ok :=
-				d0.fst == K_CONST && is_int_ty(d0.snd.fst) && is_valid_exec_scope(d0.snd.snd)
-				&& d1.fst == K_CONST && is_int_ty(d1.snd.fst) && is_int_ty(d2.snd.fst)
-				&& d2.fst == K_CONST && is_valid_mem_scope_and_sem(d1.snd.snd, d2.snd.snd)
+				k0 == K_CONST && is_int_ty(v0.fst) && is_valid_exec_scope(v0.snd)
+				&& k1 == K_CONST && is_int_ty(v1.fst) && is_int_ty(v2.fst)
+				&& k2 == K_CONST && is_valid_mem_scope_and_sem(v1.snd, v2.snd)
 			(ok, (defs, (val_uses, used_vars)))
 		} else { (false, (defs, (val_uses, used_vars))) }
 	} else if (op == OP_ATOMIC_IADD) {
 		if (wc == 7) {
 			let td := lookup_def(defs, ops.head)
 			let (ok_p, ((sc, pty), (vu1, uv1))) := chk_ptr_op(defs, cur_fn, cur_lbl, raw_nth(ops, 2), val_uses, used_vars)
-			let d3 := lookup_def(defs, raw_nth(ops, 3))
-			let d4 := lookup_def(defs, raw_nth(ops, 4))
+			let (k3, v3) := lookup_def(defs, raw_nth(ops, 3))
+			let (k4, v4) := lookup_def(defs, raw_nth(ops, 4))
 			let (ok_v, (vty, vu2)) := chk_val_op(defs, cur_fn, cur_lbl, raw_nth(ops, 5), vu1)
 			if (td.fst == K_TYPE && is_int_ty(td.snd) && ok_p && is_atomic_sc(sc) && pty == td.snd
-				&& d3.fst == K_CONST && is_int_ty(d3.snd.fst)
-				&& d4.fst == K_CONST && is_int_ty(d4.snd.fst)
-				&& is_valid_mem_scope_and_sem(d3.snd.snd, d4.snd.snd)
+				&& k3 == K_CONST && is_int_ty(v3.fst)
+				&& k4 == K_CONST && is_int_ty(v4.fst)
+				&& is_valid_mem_scope_and_sem(v3.snd, v4.snd)
 				&& ok_v && vty == td.snd) {
 				let (ok_d, d1) := def_fresh(defs, ops.tail.head, (K_VAL, (cur_fn, (td.snd, cur_lbl))), bound)
 				(ok_d, (d1, (vu2, uv1)))
@@ -2479,33 +2490,37 @@ raw let check_fn_cfg := {entry_lbl, fn_lbls, fn_lbl_refs, blocks, merges, used_m
 raw let rec has_dec_kind := {decs, tgt, dk} =>
 	match decs {
 		[]            => false,
-		[item, ...tl] =>
-			if (item.fst == tgt && item.snd.fst == dk) { true }
-			else { has_dec_kind(tl, tgt, dk) },
+		[item, ...tl] => {
+			let (it_t, (it_k, _it_v)) := item
+			if (it_t == tgt && it_k == dk) { true } else { has_dec_kind(tl, tgt, dk) }
+		},
 	}
 
 raw let rec has_dec_builtin_val := {decs, bi} =>
 	match decs {
 		[]            => false,
-		[item, ...tl] =>
-			if (item.snd.fst == DEC_BUILTIN && item.snd.snd == bi) { true }
-			else { has_dec_builtin_val(tl, bi) },
+		[item, ...tl] => {
+			let (_it_t, (it_k, it_v)) := item
+			if (it_k == DEC_BUILTIN && it_v == bi) { true } else { has_dec_builtin_val(tl, bi) }
+		},
 	}
 
 raw let rec lookup_dec_val := {decs, tgt, dk} =>
 	match decs {
 		[]            => (false, U_ZERO),
-		[item, ...tl] =>
-			if (item.fst == tgt && item.snd.fst == dk) { (true, item.snd.snd) }
-			else { lookup_dec_val(tl, tgt, dk) },
+		[item, ...tl] => {
+			let (it_t, (it_k, it_v)) := item
+			if (it_t == tgt && it_k == dk) { (true, it_v) } else { lookup_dec_val(tl, tgt, dk) }
+		},
 	}
 
 raw let rec lookup_mem_offset := {mdecs, sid, midx} =>
 	match mdecs {
 		[]            => (false, U_ZERO),
-		[item, ...tl] =>
-			if (item.fst == sid && item.snd.fst == midx) { (true, item.snd.snd) }
-			else { lookup_mem_offset(tl, sid, midx) },
+		[item, ...tl] => {
+			let (it_s, (it_m, it_o)) := item
+			if (it_s == sid && it_m == midx) { (true, it_o) } else { lookup_mem_offset(tl, sid, midx) }
+		},
 	}
 
 raw let u64_add_chk := {a, b} => {
@@ -2617,7 +2632,7 @@ raw let rec layout_info := {lay_fn, ty, decs, mdecs, is_top_block, base_off} => 
 		if (if (is_top_block) { not(has_blk) } else { has_blk }) {
 			(false, (U_ZERO, (U_ZERO, false)))
 		} else {
-			layout_members(lay_fn, ty_id(ty), 0, ty_shape(ty).snd.fst, decs, mdecs, U_FOUR, U_ZERO, false, [], base_off)
+			layout_members(lay_fn, ty_id(ty), 0, ty_pay_fst(ty), decs, mdecs, U_FOUR, U_ZERO, false, [], base_off)
 		}
 	} else { (false, (U_ZERO, (U_ZERO, false))) }
 }
@@ -2634,13 +2649,13 @@ raw let rec ty_has_explicit_layout := {decs, mdecs, ty} => {
 		let sid := ty_id(ty)
 		has_dec_kind(decs, sid, DEC_BLOCK)
 		|| has_struct_mem_offset(mdecs, sid)
-		|| list_any_ty({m} => ty_has_explicit_layout(decs, mdecs, m), ty_shape(ty).snd.fst)
+		|| list_any_ty({m} => ty_has_explicit_layout(decs, mdecs, m), ty_pay_fst(ty))
 	} else if (tg == TY_ARR) {
 		has_dec_kind(decs, ty_id(ty), DEC_STRIDE)
-		|| ty_has_explicit_layout(decs, mdecs, ty_shape(ty).snd.fst)
+		|| ty_has_explicit_layout(decs, mdecs, ty_pay_fst(ty))
 	} else if (tg == TY_RTARR) {
 		has_dec_kind(decs, ty_id(ty), DEC_STRIDE)
-		|| ty_has_explicit_layout(decs, mdecs, ty_shape(ty).snd)
+		|| ty_has_explicit_layout(decs, mdecs, ty_pay(ty))
 	} else { false }
 }
 
@@ -2679,11 +2694,11 @@ raw let rec ty_contains_block := {decs, ty} => {
 	let tg := ty_tag(ty)
 	if (tg == TY_STRUCT) {
 		has_dec_kind(decs, ty_id(ty), DEC_BLOCK)
-		|| list_any_ty({m} => ty_contains_block(decs, m), ty_shape(ty).snd.fst)
+		|| list_any_ty({m} => ty_contains_block(decs, m), ty_pay_fst(ty))
 	} else if (tg == TY_ARR) {
-		ty_contains_block(decs, ty_shape(ty).snd.fst)
+		ty_contains_block(decs, ty_pay_fst(ty))
 	} else if (tg == TY_RTARR) {
-		ty_contains_block(decs, ty_shape(ty).snd)
+		ty_contains_block(decs, ty_pay(ty))
 	} else { false }
 }
 
@@ -2691,42 +2706,46 @@ raw let check_refs := {defs, fn_refs, entry_ifaces, used_vars, decs, mdecs} => {
 	let (used_in_vars, used_pc_vars) := used_vars
 	nat_le(raw_len(used_pc_vars), 1)
 	&& all_match_pred(fn_refs, {id} => {
-		let d := lookup_def(defs, id)
-		d.fst == K_FN && ty_tag(d.snd.fst) == TY_VOID
-		&& ty_tag(d.snd.snd) == TY_FN && ty_shape(d.snd.snd).snd.fst == d.snd.fst && ty_shape(d.snd.snd).snd.snd.is_nil
+		let (dk, dval) := lookup_def(defs, id)
+		if (dk == K_FN) {
+			let (frty, fnty) := dval
+			ty_tag(frty) == TY_VOID && ty_tag(fnty) == TY_FN
+			&& ty_pay_fst(fnty) == frty && ty_pay_snd(fnty).is_nil
+		} else { false }
 	})
 	&& all_match_pred(entry_ifaces, {id} => {
 		let d := lookup_def(defs, id)
-		d.fst == K_VAR && ty_tag(d.snd) == TY_PTR && ty_shape(d.snd).snd.fst == SC_INPUT
+		d.fst == K_VAR && ty_tag(d.snd) == TY_PTR && ty_pay_fst(d.snd) == SC_INPUT
 	})
 	&& all_match_pred(used_in_vars, {id} => has_u64(entry_ifaces, id))
 	&& all_match_pred(mdecs, {item} => {
 		let (sid, (midx, _off)) := item
 		let d := lookup_def(defs, sid)
-		d.fst == K_TYPE && ty_tag(d.snd) == TY_STRUCT && U64.lt_u(midx, U64.of_nat(raw_len(ty_shape(d.snd).snd.fst)))
+		d.fst == K_TYPE && ty_tag(d.snd) == TY_STRUCT && U64.lt_u(midx, U64.of_nat(raw_len(ty_pay_fst(d.snd))))
 	})
 	&& all_match_pred(decs, {item} => {
 		let (id, (dk, dval)) := item
-		let d := lookup_def(defs, id)
-		let k := d.fst
+		let (k, dinfo) := lookup_def(defs, id)
 		if (dk == DEC_BLOCK) {
-			k == K_TYPE && ty_tag(d.snd) == TY_STRUCT
-			&& not(list_any_ty({m} => ty_contains_block(decs, m), ty_shape(d.snd).snd.fst))
+			k == K_TYPE && ty_tag(dinfo) == TY_STRUCT
+			&& not(list_any_ty({m} => ty_contains_block(decs, m), ty_pay_fst(dinfo)))
 		}
-		else if (dk == DEC_NO_CONTRACT) { k == K_VAL && ty_tag(d.snd.snd.fst) == TY_F32 }
+		else if (dk == DEC_NO_CONTRACT) {
+			if (k == K_VAL) { let (_fn, (vty, _blk)) := dinfo; ty_tag(vty) == TY_F32 } else { false }
+		}
 		else if (dk == DEC_STRIDE) {
-			if (k == K_TYPE && (ty_tag(d.snd) == TY_ARR || ty_tag(d.snd) == TY_RTARR)) {
-				let ety := if (ty_tag(d.snd) == TY_ARR) { ty_shape(d.snd).snd.fst } else { ty_shape(d.snd).snd }
+			if (k == K_TYPE && (ty_tag(dinfo) == TY_ARR || ty_tag(dinfo) == TY_RTARR)) {
+				let ety := if (ty_tag(dinfo) == TY_ARR) { ty_pay_fst(dinfo) } else { ty_pay(dinfo) }
 				U64.le_u(elem_min_stride(ety), dval) && U64.is_zero(U64.bit_and(dval, U_THREE))
 			} else { false }
 		} else if (dk == DEC_BUILTIN) {
-			if (k == K_VAR && ty_tag(d.snd) == TY_PTR) {
-				let (sc, pty) := ty_shape(d.snd).snd
-				sc == SC_INPUT && ty_tag(pty) == TY_VEC && ty_tag(ty_shape(pty).snd.fst) == TY_U32
-				&& ty_shape(pty).snd.snd == 3
+			if (k == K_VAR && ty_tag(dinfo) == TY_PTR) {
+				let (sc, pty) := ty_pay(dinfo)
+				sc == SC_INPUT && ty_tag(pty) == TY_VEC && ty_tag(ty_pay_fst(pty)) == TY_U32
+				&& ty_pay_snd(pty) == 3
 			} else { false }
 		} else if (dk == DEC_BINDING || dk == DEC_DESC_SET) {
-			k == K_VAR && ty_tag(d.snd) == TY_PTR && ty_shape(d.snd).snd.fst == SC_STORAGEBUF
+			k == K_VAR && ty_tag(dinfo) == TY_PTR && ty_pay_fst(dinfo) == SC_STORAGEBUF
 		} else { false }
 	})
 	&& check_var_layouts(defs, decs, mdecs)
@@ -2997,11 +3016,11 @@ raw let rec validate_insts := {ws, bound, sec, st, flags, env, fn_cfg} => {
 						let rd := lookup_def(defs, ops.head)
 						let fd := lookup_def(defs, raw_nth(ops, 3))
 						rd.fst == K_TYPE && fd.fst == K_TYPE
-						&& ty_tag(fd.snd) == TY_FN && ty_shape(fd.snd).snd.fst == rd.snd
+						&& ty_tag(fd.snd) == TY_FN && ty_pay_fst(fd.snd) == rd.snd
 						&& {
 							let fn_id := ops.tail.head
 							let (ok_d, d1) := def_fresh(defs, fn_id, (K_FN, (rd.snd, fd.snd)), bound)
-							let ptys := ty_shape(fd.snd).snd.snd
+							let ptys := ty_pay_snd(fd.snd)
 							let st1 := ((true, (fn_id, (rd.snd, ptys))), (true, (0, (true, (false, (U_ZERO, (U_ZERO, false)))))))
 							let f1 := (has_cap, (has_mem, (entry_fn, (has_loc, (true, (has_denorm, (has_fc_ext, has_denorm_mode)))))))
 							let env1 := (d1, env.snd)

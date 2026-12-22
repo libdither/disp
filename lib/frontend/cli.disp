@@ -301,14 +301,21 @@ raw let rec cli_lint_collect_sets_io := {files, checked, raw_s} =>
 		cli_lint_collect_sets_io(files.tail, nxt.fst, nxt.snd)
 	}
 
-raw let rec cli_lint_stream_io := {files, checked, raw_s, docs_only, future_sev, tot_err, tot_warn, n_files} =>
+raw let rec cli_split_csv_go := {cs, cur_rev, acc_rev} =>
+	if (cs.is_nil) { raw_rev(if (cur_rev.is_nil) { acc_rev } else { cons(raw_rev(cur_rev), acc_rev) }) }
+	else if (cs.head == 44) {
+		let acc1 := if (cur_rev.is_nil) { acc_rev } else { cons(raw_rev(cur_rev), acc_rev) }
+		cli_split_csv_go(cs.tail, [], acc1)
+	} else { cli_split_csv_go(cs.tail, cons(cs.head, cur_rev), acc_rev) }
+
+raw let rec cli_lint_stream_io := {files, checked, raw_s, docs_only, future_sev, rules, tot_err, tot_warn, n_files} =>
 	if (files.is_nil) { IO.pure((tot_err, tot_warn, n_files)) }
 	else {
 		let f := files.head
 		rf <- IO.read_file(f)
 		if (rf.fst != "Ok") {
 			_ <- IO.gc_tick
-			cli_lint_stream_io(files.tail, checked, raw_s, docs_only, future_sev, tot_err, tot_warn, n_files)
+			cli_lint_stream_io(files.tail, checked, raw_s, docs_only, future_sev, rules, tot_err, tot_warn, n_files)
 		} else {
 			let in_c := raw_mem(checked, f)
 			let in_r := raw_mem(raw_s, f)
@@ -322,38 +329,44 @@ raw let rec cli_lint_stream_io := {files, checked, raw_s, docs_only, future_sev,
 					let fs := doc_lint_source(rf.snd, f, cat)
 					_ <- cli_print_lines(cli_format_doc_findings(fs))
 					_ <- IO.gc_tick
-					cli_lint_stream_io(files.tail, checked, raw_s, docs_only, future_sev, raw_nat_add(tot_err, raw_len(fs)), tot_warn, succ(n_files))
+					cli_lint_stream_io(files.tail, checked, raw_s, docs_only, future_sev, rules, raw_nat_add(tot_err, raw_len(fs)), tot_warn, succ(n_files))
 				} else {
 					_ <- IO.gc_tick
-					cli_lint_stream_io(files.tail, checked, raw_s, docs_only, future_sev, tot_err, tot_warn, succ(n_files))
+					cli_lint_stream_io(files.tail, checked, raw_s, docs_only, future_sev, rules, tot_err, tot_warn, succ(n_files))
 				}
 			} else {
-				let ds :=
+				let ds0 :=
 					if (future_sev.is_nil) { lint_source(rf.snd, f, cat) }
 					else { lint_source_future(rf.snd, f, cat, future_sev) }
+				let ds := if (rules.is_nil) { ds0 } else { lint_filter_rules(ds0, rules) }
 				let (ne, nw) := lint_count_sevs(ds)
 				_ <- cli_print_lines(cli_format_diags(ds))
 				_ <- IO.gc_tick
-				cli_lint_stream_io(files.tail, checked, raw_s, docs_only, future_sev, raw_nat_add(tot_err, ne), raw_nat_add(tot_warn, nw), succ(n_files))
+				cli_lint_stream_io(files.tail, checked, raw_s, docs_only, future_sev, rules, raw_nat_add(tot_err, ne), raw_nat_add(tot_warn, nw), succ(n_files))
 			}
 		}
 	}
 
-raw let rec cli_parse_lint_args := {argv, strict, docs, future, paths_rev} =>
-	if (argv.is_nil) { (strict, docs, future, raw_rev(paths_rev)) }
-	else if (argv.head == "--strict") { cli_parse_lint_args(argv.tail, true, docs, future, paths_rev) }
-	else if (argv.head == "--docs") { cli_parse_lint_args(argv.tail, strict, true, future, paths_rev) }
-	else if (argv.head == "--future") { cli_parse_lint_args(argv.tail, strict, docs, true, paths_rev) }
-	else if (argv.head == "--all") { cli_parse_lint_args(argv.tail, strict, docs, future, paths_rev) }
-	else { cli_parse_lint_args(argv.tail, strict, docs, future, cons(argv.head, paths_rev)) }
+raw let rec cli_parse_lint_args := {argv, strict, docs, future, rules, paths_rev} =>
+	if (argv.is_nil) { (strict, docs, future, rules, raw_rev(paths_rev)) }
+	else {
+		let a := argv.head
+		let rval := cli_strip_prefix("--rules=", a)
+		if (a == "--strict") { cli_parse_lint_args(argv.tail, true, docs, future, rules, paths_rev) }
+		else if (a == "--docs") { cli_parse_lint_args(argv.tail, strict, true, future, rules, paths_rev) }
+		else if (a == "--future") { cli_parse_lint_args(argv.tail, strict, docs, true, rules, paths_rev) }
+		else if (a == "--all") { cli_parse_lint_args(argv.tail, strict, docs, future, rules, paths_rev) }
+		else if (is_stem(rval)) { cli_parse_lint_args(argv.tail, strict, docs, future, raw_append(rules, cli_split_csv_go(rval.fst, [], [])), paths_rev) }
+		else { cli_parse_lint_args(argv.tail, strict, docs, future, rules, cons(a, paths_rev)) }
+	}
 
 raw let cli_lint_cmd := {argv} => {
-	let (strict, docs, future, paths) := cli_parse_lint_args(argv, false, false, false, [])
+	let (strict, docs, future, rules, paths) := cli_parse_lint_args(argv, false, false, false, [], [])
 	let roots := if (paths.is_nil) { ["core", "lib"] } else { paths }
 	let future_sev := if (not(future)) { "" } else if (strict) { "error" } else { "warning" }
 	files <- cli_walk_disp_go(roots, false, [])
 	sets <- cli_lint_collect_sets_io(files, [], [])
-	res <- cli_lint_stream_io(files, sets.fst, sets.snd, docs, future_sev, 0, 0, 0)
+	res <- cli_lint_stream_io(files, sets.fst, sets.snd, docs, future_sev, rules, 0, 0, 0)
 	let (ne, (nw, nf)) := res
 	_ <- IO.print(raw_str_concat([
 		"disp lint: ", raw_nat_to_str(ne), " error(s), ", raw_nat_to_str(nw), " warning(s) (",
@@ -477,7 +490,7 @@ raw let load_program := {build, argv, pins} => {
 		loaded <- Program.compile(opts, root, pins)
 		if (loaded.fst != "Ok") { cli_die(1, raw_append("disp: ", loaded.snd)) }
 		else {
-			let art := loaded.snd.fst
+			let (art, _) := loaded.snd
 			let f := if (Program.flag(opts, "--print")) { t(t) } else { raw_assoc_lookup(art_exports(art), entry) }
 			if (not(is_stem(f))) { cli_die(1, raw_append("disp: missing export ", entry)) }
 			else { IO.pure((opts, args, art, entry, f.fst)) }
@@ -675,7 +688,10 @@ raw cli_build_cmd := {argv, pins} => {
 	else if (target == "dag") {
 		pr <- IO.pack_elf_dag(file, [f])
 		if (pr.fst != "Ok") { cli_die(1, "disp: cannot pack program") }
-		else { IO.print(raw_append("root ", Cost.show(pr.snd.snd.head))) }
+		else {
+			let (_, roots) := pr.snd
+			IO.print(raw_append("root ", Cost.show(roots.head)))
+		}
 	} else if (mode == "io" && (f.fst == "Pure" || f.fst == "Op")) {
 		if (not(args.is_nil)) { cli_die(2, "disp: unexpected arguments to IO value") }
 		else { cli_emit_elf64_file(x86_emit_elf64_io_jit_split, file, Program.run(opts, t, f), []) }
@@ -927,7 +943,7 @@ raw let usage := raw_str_concat([
 	"  run and build check imports and the root by default. --raw disables checking.", [10],
 	"  IO permissions: --allow-read=PATH --allow-write=PATH --allow-env=KEY --allow-rand --allow-all-io", [10],
 	"disp test [--raw | --verify] [--profile] [--shard=I/N] [PATHS...]", [10],
-	"disp lint [--strict] [--docs] [--future] [PATHS...] | inlays FILE | core-export [--check] [--ext]", [10],
+	"disp lint [--strict] [--docs] [--future] [--rules=R,...] [PATHS...] | inlays FILE | core-export [--check] [--ext]", [10],
 	"disp opt [--recursive] --help | evolve --state-dir=DIR [--workload=lint|proof] [--info | --rollback]", [10],
 	"disp self-build [--with-optimizer] [--no-x86-opt | --memoize=NAME | --x86=NAME] -o OUT", [10],
 	"disp wasm-run FILE [ENTRY] [ARGS...]"

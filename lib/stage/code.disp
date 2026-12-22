@@ -63,15 +63,20 @@ raw mem := {base, off} => cell(base, sp, 0, off)
 raw before := {base, off} => indexed(base, sp, 0, U64.sub(U64.zero, word(off)))
 raw ptr := {base} => mem(base, 0)
 raw is_mem := {rm} => is_fork(rm) && is_fork(rm.fst)
-raw base_ext := {rm} => high(if (is_mem(rm)) { rm.fst.fst } else { rm })
-raw index_ext := {rm} => is_mem(rm) && high(rm.fst.snd)
+raw base_ext := {rm} => high(if (is_mem(rm)) {
+	let (bi, _) := rm
+	bi.fst
+} else { rm })
+raw index_ext := {rm} => if (is_mem(rm)) {
+	let (bi, _) := rm
+	high(bi.snd)
+} else { false }
 raw mod_rm := {reg, rm} =>
 	if (not(is_mem(rm))) { [x86_modrm(3, low(reg), low(rm))] }
 	else {
-		let base := low(rm.fst.fst)
-		let index := rm.fst.snd
-		let scale := rm.snd.fst
-		let off := rm.snd.snd
+		let (bi, scale, off) := rm
+		let (base0, index) := bi
+		let base := low(base0)
 		let sib := base == sp || index != sp
 		let disp := low32(off)
 		let short := U64.shr_u(U64.add(off, word(128)), word(8)) == U64.zero

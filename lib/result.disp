@@ -1,6 +1,7 @@
 // Standard fallible result type (`Result(T, E)` with `Ok` / `Err`) and receiver-first methods.
 // `Result.map`, `Result.flatten`, `Result.ap`, `Result.sequence`, and `Result.traverse` are
 // derived automatically via `export Monad.derive2` (`lib/monad.disp`).
+// lint-allow-file(prefer-try)
 open use "surface.disp"
 open use raw "guards.disp"
 open use "monad.disp"

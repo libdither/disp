@@ -33,10 +33,14 @@ raw let rec measure := {states, cost, outputs} =>
 			let w := MetaTarget.weight(tgt)
 			let weight := if (is_zero(w)) { 1 } else { w }
 			run <- meta_bench_samples(MetaWinner.bytes(best.snd), MetaWinner.tconsts(best.snd), MetaTarget.samples(tgt))
-			if (run.fst != "Ok" || U64.is_zero(run.snd.snd)) { IO.pure((U64.max, [])) }
+			if (run.fst != "Ok") { IO.pure((U64.max, [])) }
 			else {
-				let delta := Cost.scale(U64.of_nat(weight), run.snd.snd)
-				measure(states.tail, Cost.add(cost, delta), cons(run.snd.fst, outputs))
+				let (out, cyc) := run.snd
+				if (U64.is_zero(cyc)) { IO.pure((U64.max, [])) }
+				else {
+					let delta := Cost.scale(U64.of_nat(weight), cyc)
+					measure(states.tail, Cost.add(cost, delta), cons(out, outputs))
+				}
 			}
 		}
 	}

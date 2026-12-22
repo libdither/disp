@@ -52,15 +52,19 @@ raw pi_iso : PartialIso := PartialIso.new{
 raw use_raw_iso : PartialIso := PartialIso.new{
 	to   := {path} => Some(("UseMod", true, path))
 	from := {c} =>
-		if (is_fork(c) && c.fst == "UseMod" && is_fork(c.snd) && c.snd.fst) { Some(c.snd.snd) }
-		else { None }
+		if (is_fork(c) && c.fst == "UseMod" && is_fork(c.snd)) {
+			let (is_raw, path) := c.snd
+			if (is_raw) { Some(path) } else { None }
+		} else { None }
 }
 
 raw use_typed_iso : PartialIso := PartialIso.new{
 	to   := {path} => Some(("UseMod", false, path))
 	from := {c} =>
-		if (is_fork(c) && c.fst == "UseMod" && is_fork(c.snd) && not(c.snd.fst)) { Some(c.snd.snd) }
-		else { None }
+		if (is_fork(c) && c.fst == "UseMod" && is_fork(c.snd)) {
+			let (is_raw, path) := c.snd
+			if (not(is_raw)) { Some(path) } else { None }
+		} else { None }
 }
 
 raw rec_lit_iso : PartialIso := PartialIso.new{
@@ -82,15 +86,16 @@ raw test_item_iso : PartialIso := PartialIso.new{
 raw def_typed_iso : PartialIso := PartialIso.new{
 	to := {p} =>
 		if (is_fork(p) && is_fork(p.snd)) {
-			let (nm, tv) := p
-			let (ty, v) := tv
+			let (nm, ty, v) := p
 			Some(("DefItem", nm, Some(ty), v))
 		} else { None }
 	from := {c} =>
-		if (is_fork(c) && c.fst == "DefItem" && is_fork(c.snd) && is_fork(c.snd.snd)) {
+		if (is_fork(c) && c.fst == "DefItem" && is_fork(c.snd)) {
 			let (nm, otv) := c.snd
-			let (oty, v) := otv
-			if (oty.fst == "Some") { Some((nm, oty.snd, v)) } else { None }
+			if (is_fork(otv)) {
+				let (oty, v) := otv
+				if (oty.fst == "Some") { Some((nm, oty.snd, v)) } else { None }
+			} else { None }
 		} else { None }
 }
 
@@ -101,25 +106,28 @@ raw def_untyped_iso : PartialIso := PartialIso.new{
 			Some(("DefItem", nm, None, v))
 		} else { None }
 	from := {c} =>
-		if (is_fork(c) && c.fst == "DefItem" && is_fork(c.snd) && is_fork(c.snd.snd)) {
+		if (is_fork(c) && c.fst == "DefItem" && is_fork(c.snd)) {
 			let (nm, otv) := c.snd
-			let (oty, v) := otv
-			if (oty.fst == "None") { Some((nm, v)) } else { None }
+			if (is_fork(otv)) {
+				let (oty, v) := otv
+				if (oty.fst == "None") { Some((nm, v)) } else { None }
+			} else { None }
 		} else { None }
 }
 
 raw let_typed_iso : PartialIso := PartialIso.new{
 	to := {p} =>
 		if (is_fork(p) && is_fork(p.snd)) {
-			let (nm, tv) := p
-			let (ty, v) := tv
+			let (nm, ty, v) := p
 			Some(("LetItem", nm, Some(ty), v))
 		} else { None }
 	from := {c} =>
-		if (is_fork(c) && c.fst == "LetItem" && is_fork(c.snd) && is_fork(c.snd.snd)) {
+		if (is_fork(c) && c.fst == "LetItem" && is_fork(c.snd)) {
 			let (nm, otv) := c.snd
-			let (oty, v) := otv
-			if (oty.fst == "Some") { Some((nm, oty.snd, v)) } else { None }
+			if (is_fork(otv)) {
+				let (oty, v) := otv
+				if (oty.fst == "Some") { Some((nm, oty.snd, v)) } else { None }
+			} else { None }
 		} else { None }
 }
 
@@ -130,43 +138,47 @@ raw let_untyped_iso : PartialIso := PartialIso.new{
 			Some(("LetItem", nm, None, v))
 		} else { None }
 	from := {c} =>
-		if (is_fork(c) && c.fst == "LetItem" && is_fork(c.snd) && is_fork(c.snd.snd)) {
+		if (is_fork(c) && c.fst == "LetItem" && is_fork(c.snd)) {
 			let (nm, otv) := c.snd
-			let (oty, v) := otv
-			if (oty.fst == "None") { Some((nm, v)) } else { None }
+			if (is_fork(otv)) {
+				let (oty, v) := otv
+				if (oty.fst == "None") { Some((nm, v)) } else { None }
+			} else { None }
 		} else { None }
 }
 
 raw guard_typed_iso : PartialIso := PartialIso.new{
 	to := {p} =>
-		if (is_fork(p) && is_fork(p.snd) && is_fork(p.snd.snd)) {
+		if (is_fork(p) && is_fork(p.snd)) {
 			let (g_e, rest) := p
-			let (nm, tv) := rest
-			let (ty, v) := tv
-			Some(("GuardItem", g_e, nm, Some(ty), v))
+			if (is_fork(rest.snd)) {
+				let (nm, ty, v) := rest
+				Some(("GuardItem", g_e, nm, Some(ty), v))
+			} else { None }
 		} else { None }
 	from := {c} =>
-		if (is_fork(c) && c.fst == "GuardItem" && is_fork(c.snd) && is_fork(c.snd.snd) && is_fork(c.snd.snd.snd)) {
+		if (is_fork(c) && c.fst == "GuardItem" && is_fork(c.snd)) {
 			let (g_e, rest) := c.snd
-			let (nm, otv) := rest
-			let (oty, v) := otv
-			if (oty.fst == "Some") { Some((g_e, nm, oty.snd, v)) } else { None }
+			if (is_fork(rest) && is_fork(rest.snd)) {
+				let (nm, oty, v) := rest
+				if (oty.fst == "Some") { Some((g_e, nm, oty.snd, v)) } else { None }
+			} else { None }
 		} else { None }
 }
 
 raw guard_untyped_iso : PartialIso := PartialIso.new{
 	to := {p} =>
 		if (is_fork(p) && is_fork(p.snd)) {
-			let (g_e, rest) := p
-			let (nm, v) := rest
+			let (g_e, nm, v) := p
 			Some(("GuardItem", g_e, nm, None, v))
 		} else { None }
 	from := {c} =>
-		if (is_fork(c) && c.fst == "GuardItem" && is_fork(c.snd) && is_fork(c.snd.snd) && is_fork(c.snd.snd.snd)) {
+		if (is_fork(c) && c.fst == "GuardItem" && is_fork(c.snd)) {
 			let (g_e, rest) := c.snd
-			let (nm, otv) := rest
-			let (oty, v) := otv
-			if (oty.fst == "None") { Some((g_e, nm, v)) } else { None }
+			if (is_fork(rest) && is_fork(rest.snd)) {
+				let (nm, oty, v) := rest
+				if (oty.fst == "None") { Some((g_e, nm, v)) } else { None }
+			} else { None }
 		} else { None }
 }
 

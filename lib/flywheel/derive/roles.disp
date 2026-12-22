@@ -13,8 +13,10 @@ raw let rec combines := {src, op, e} =>
 raw let binary := {fns, i} => {
 	let fn := raw_nth(fns, i)
 	let checked := Term.check(i, fn, [])
-	if (Term.arity(fn) == 2 && is_stem(checked)) { t((i, checked.fst.fst)) }
-	else { t }
+	if (Term.arity(fn) == 2 && is_stem(checked)) {
+		let (dec, _) := checked.fst
+		t((i, dec))
+	} else { t }
 }
 
 raw let producer := {base, src, consumer, args} => {
@@ -55,28 +57,31 @@ raw impl Roles {
 		} else if (body.fst == "Call") {
 			let (i, xs) := body.snd
 			let post := binary(fns, i)
-			let k := post.fst.snd
+			let (_, k) := post.fst
 			let inner := raw_nth(xs, k)
-			let src := inner.snd.fst
+			let (inner_tag, src, inner_args) := inner
 			let state := raw_nth(xs, 1 - k)
 			let arity := Term.arity(raw_nth(fns, src))
-			if (not(is_stem(post)) || inner.fst != "Call" || src == entry || i == entry ||
+			if (not(is_stem(post)) || inner_tag != "Call" || src == entry || i == entry ||
 				not(Term.valid((entry, n, [(src, arity), (i, 2)]), t, body))) { t }
-			else { producer(base, src, post, inner.snd.snd ++ [state]) }
+			else { producer(base, src, post, inner_args ++ [state]) }
 		} else { t }
 	}
 
 	/// Detect a recursive result traversed again by the operation.
-	rec retraverses := {op, src, e} =>
-		(Term.calls(op.fst, e) && Term.contains(src, raw_nth(e.snd.snd, op.snd))) ||
+	rec retraverses := {op, src, e} => {
+		let (_, _, args) := e
+		(Term.calls(op.fst, e) && Term.contains(src, raw_nth(args, op.snd))) ||
 			any(Term.children(e), Roles.retraverses(op, src))
+	}
 
 	/// A binary recursion whose second role is an accumulated input.
 	input := {base} => {
 		let (_, fns, entry) := base
 		let top := raw_nth(fns, entry)
 		let body := Term.body(top)
-		let i := if (body.fst == "Call") { body.snd.fst } else { entry }
+		let (btag, bfn, bargs) := body
+		let i := if (btag == "Call") { bfn } else { entry }
 		let fn := raw_nth(fns, i)
 		let src := Term.body(fn)
 		let calls := Term.helpers(i, src)
@@ -84,12 +89,13 @@ raw impl Roles {
 		let checked := Term.check(i, fn, [(calls.head, 2)])
 		if (Term.arity(fn) != 2 || calls.is_nil || not(is_stem(op)) || not(is_stem(checked)) ||
 			not(Term.contains(i, src)) || Roles.retraverses(op.fst, i, src) ||
-			(i != entry && (raw_len(body.snd.snd) != 2 ||
-				not(all(body.snd.snd, Term.valid((entry, Term.arity(top), []), t)))))) { t }
+			(i != entry && (raw_len(bargs) != 2 ||
+				not(all(bargs, Term.valid((entry, Term.arity(top), []), t)))))) { t }
 		else {
+			let (dec, _) := checked.fst
 			let defs := [(calls.head, Term.body(raw_nth(fns, calls.head))), (i, src)]
-			let args := if (entry == i) { Term.vars(0, 2) } else { body.snd.snd }
-			t((i, (op.fst, i, checked.fst.fst), args, defs))
+			let args := if (entry == i) { Term.vars(0, 2) } else { bargs }
+			t((i, (op.fst, i, dec), args, defs))
 		}
 	}
 }

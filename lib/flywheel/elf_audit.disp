@@ -20,7 +20,11 @@ raw let rec hex_byte := {n, hi, rest} =>
 raw rec image_hex := {xs} =>
 	if (xs.is_nil) { "" } else { hex_byte(xs.head, 0, image_hex(xs.tail)) }
 
-raw let byte := {n} => U64.of_nat(n).fst.fst.fst
+raw let byte := {n} => {
+	let (lo, _) := U64.of_nat(n)
+	let (lo01, _) := lo
+	lo01.fst
+}
 
 raw let word := {xs} => {
 	let (a, b, c, d, e, f, g, h, rest) := xs

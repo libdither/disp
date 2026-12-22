@@ -48,10 +48,13 @@ raw let faster := {row} => {
 }
 
 raw let summary := {phase, rows} =>
-	map(filter(rows, {r} => r.fst == phase && faster(r)), {r} => (r.snd.snd.fst, r.snd.snd.snd.fst))
+	map(filter(rows, {r} => r.fst == phase && faster(r)), {r} => {
+		let (_, _, feature, key, _, _) := r
+		(feature, key)
+	})
 
 raw impl LawStore {
-	ids := {rows} => map(rows, {r} => r.snd.fst)
+	ids := {rows} => map(rows, {r} => { let (_, id, _, _, _, _) := r; id })
 	proposals := summary("train")
 	active := {rows} => {
 		let trained := LawStore.proposals(rows)
@@ -60,7 +63,10 @@ raw impl LawStore {
 
 	/// A proof trial can revisit only its own side of an approved equation.
 	witness := {rows, phase, id} => {
-		let found := filter(rows, {r} => r.fst == phase && r.snd.fst == id && faster(r))
+		let found := filter(rows, {r} => {
+			let (p, rid, _, _, _, _) := r
+			p == phase && rid == id && faster(r)
+		})
 		if (found.is_nil) { "" }
 		else {
 			let (_, _, feature, key, _, _) := found.head

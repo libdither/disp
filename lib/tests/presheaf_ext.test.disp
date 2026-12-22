@@ -32,13 +32,11 @@ test parity_rel_fn.fst(4) = true
 test parity_rel_fn.fst(5) = false
 // Extracted edge witness proves `2 ~ 4` maps to `true == true`
 parity_edge_24 := parity_rel_fn.snd(2, 4, qed)
-test parity_edge_24.fst.fst = true
-test parity_edge_24.fst.snd.fst = true
+test { let (src, tgt, _) := parity_edge_24.fst; (src, tgt) } = (true, true)
 
 // `rg_rel_refl` produces a reflexive witness from any `RG.PSh`
 bool_rg_refl := Bridge.rg_rel_refl(RG.bool_psh, true, (qed, qed))
-test bool_rg_refl.fst.fst = true
-test bool_rg_refl.fst.snd.fst = true
+test { let (src, tgt, _) := bool_rg_refl.fst; (src, tgt) } = (true, true)
 
 // 1b. `Equiv <-> Kan.Equiv -> Kan.ua`: single `bool_not_equiv` drives BOTH `Kan.transport` AND `Transport.coe`!
 // (`Bridge.equiv_beta` universally proves definitional agreement in `lib/presheaf/bridge.disp`.)
@@ -65,15 +63,13 @@ test MaskPCM.disjoint(MaskPCM.slot(3), MaskPCM.slot(3)) = false
 test MaskPCM.union(MaskPCM.slot(0), MaskPCM.slot(2)) = cons(true, cons(false, cons(true, nil)))
 
 // 2b. Disjoint separating conjunction witnesses (`slot(0) * slot(1)` and higher slots `slot(2) * slot(4)`)
-test MaskPCM.disjoint_01.fst = MaskPCM.slot(0)
-test MaskPCM.disjoint_01.snd.fst = MaskPCM.slot(1)
+test { let (h0, h1, _) := MaskPCM.disjoint_01; (h0, h1) } = (MaskPCM.slot(0), MaskPCM.slot(1))
 disjoint_24 := MaskPCM.star_intro(
 	MaskPCM.cell(2), MaskPCM.cell(4),
 	MaskPCM.slot(2), MaskPCM.slot(4),
 	qed, qed, qed
 )
-test disjoint_24.fst = MaskPCM.slot(2)
-test disjoint_24.snd.fst = MaskPCM.slot(4)
+test { let (h0, h1, _) := disjoint_24; (h0, h1) } = (MaskPCM.slot(2), MaskPCM.slot(4))
 
 // 2c. Partial magic wand frame rule (`MaskPCM.wand_eval`): `((cell(0) -* cell(0) * cell(1)) * cell(0)) -> (cell(0) * cell(1))`
 frame_witness := MaskPCM.star_intro(
@@ -91,8 +87,7 @@ frame_out := MaskPCM.wand_eval(
 	MaskPCM.union(MaskPCM.slot(1), MaskPCM.slot(0)),
 	frame_witness
 )
-test frame_out.fst = MaskPCM.slot(0)
-test frame_out.snd.fst = MaskPCM.slot(1)
+test { let (h0, h1, _) := frame_out; (h0, h1) } = (MaskPCM.slot(0), MaskPCM.slot(1))
 
 // 2d. Step-indexed separation logic (`StepSep = PSh(Trees.cat x MaskPCM.cat)`)
 // (No aliasing for all slots/steps is proved universally by `MaskPCM.no_alias_star` & `StepSep.no_alias_star`.)
@@ -112,8 +107,7 @@ step_wand_out := StepSep.wand_eval(
 	{_n0, _h0, _h1, _d, _le0, _eq0, _dj, _eqd, _c0} => MaskPCM.disjoint_01,
 	qed
 )
-test step_wand_out.fst = MaskPCM.slot(0)
-test step_wand_out.snd.fst = MaskPCM.slot(1)
+test { let (h0, h1, _) := step_wand_out; (h0, h1) } = (MaskPCM.slot(0), MaskPCM.slot(1))
 
 // ---- 3. Sierpinski Presheaf Combinators (`Sierp.Arr`, `arr_comp`, `run_public`, `pub_map`) ----
 inc_pub := Sierp.pub_map(Nat, Nat, {n} => succ(n))

@@ -74,8 +74,11 @@ raw let seed := {dir, flags, examples} => {
 			else {
 				let args := raw_append(["--kill-after=2s", "--", "20s", cmd], experiment_values(flags, "--llm-arg"))
 				r <- IO.exec("timeout", args, query)
-				if (r.fst != "Ok" || not(is_zero(r.snd.fst))) { IO.pure("") }
-				else { IO.pure(r.snd.snd.fst) }
+				if (r.fst != "Ok") { IO.pure("") }
+				else {
+					let (code, stdout, _) := r.snd
+					if (not(is_zero(code))) { IO.pure("") } else { IO.pure(stdout) }
+				}
 			}
 		let data := if (nat_le(raw_len(answer), 256)) { answer } else { "" }
 		id <- Archive.put(dir, "response", raw_str_concat([key, nl, data]))

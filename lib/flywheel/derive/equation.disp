@@ -8,12 +8,13 @@ raw open use raw "terms.disp"
 
 raw let rec bind := {pattern, e, args} => {
 	let (tag, p) := pattern
+	let (etag, ep) := e
 	if (not(is_stem(args))) { t }
 	else if (tag == "Var") { t(raw_list_set_at(args.fst, p, e)) }
-	else if (tag != e.fst) { t }
-	else if (tag == "Fork") { bind(p.snd, e.snd.snd, bind(p.fst, e.snd.fst, args)) }
-	else if (tag == "Call" && p.fst == e.snd.fst) {
-		let xs := e.snd.snd
+	else if (tag != etag) { t }
+	else if (tag == "Fork") { bind(p.snd, ep.snd, bind(p.fst, ep.fst, args)) }
+	else if (tag == "Call" && p.fst == ep.fst) {
+		let xs := ep.snd
 		bind(p.snd.tail.head, xs.tail.head, bind(p.snd.head, xs.head, args))
 	} else { t }
 }
@@ -26,11 +27,13 @@ raw let apply := {rule, allows, e} => {
 raw let no := ("Stem", Term.empty)
 raw let truth := {b} => if (b) { Term.empty } else { no }
 raw let literal := {x} => if (is_leaf(x)) { Term.empty } else { ("Const", x) }
-raw let view := {x} =>
-	if (x.fst != "Const") { x }
-	else if (is_leaf(x.snd)) { Term.empty }
-	else if (is_stem(x.snd)) { ("Stem", literal(x.snd.fst)) }
-	else { Term.fork(literal(x.snd.fst), literal(x.snd.snd)) }
+raw let view := {x} => {
+	let (tag, val) := x
+	if (tag != "Const") { x }
+	else if (is_leaf(val)) { Term.empty }
+	else if (is_stem(val)) { ("Stem", literal(val.fst)) }
+	else { Term.fork(literal(val.fst), literal(val.snd)) }
+}
 
 raw let tag := {x} =>
 	if (x.fst == "Leaf") { 0 } else if (x.fst == "Stem") { 1 }
@@ -39,10 +42,10 @@ raw let tag := {x} =>
 raw let simplify := {e} => {
 	let (k, p) := e
 	if (k == "Fst" || k == "Snd") {
-		let x := view(p)
-		if (x.fst == "Leaf") { Term.empty }
-		else if (x.fst == "Stem") { x.snd }
-		else if (x.fst == "Fork") { if (k == "Fst") { x.snd.fst } else { x.snd.snd } }
+		let (xtag, xp) := view(p)
+		if (xtag == "Leaf") { Term.empty }
+		else if (xtag == "Stem") { xp }
+		else if (xtag == "Fork") { if (k == "Fst") { xp.fst } else { xp.snd } }
 		else { e }
 	} else if (k == "IsTag" || k == "Not") {
 		let n := tag(view(if (k == "Not") { p } else { p.snd }))
@@ -53,8 +56,9 @@ raw let simplify := {e} => {
 		if (p.fst == p.snd) { Term.empty }
 		else if (left != 3 && right != 3 && left != right) { no } else { e }
 	} else if (k == "If") {
-		let n := tag(view(p.fst))
-		if (n == 3) { e } else if (is_zero(n)) { p.snd.fst } else { p.snd.snd }
+		let (c, yes, no_arm) := p
+		let n := tag(view(c))
+		if (n == 3) { e } else if (is_zero(n)) { yes } else { no_arm }
 	} else { e }
 }
 
@@ -67,8 +71,9 @@ raw let rec compact := {e} =>
 	else {
 		let mid := Term.rebuild(e, compact)
 		let (tag0, p) := mid
-		if (tag0 == "Fork" && p.fst.fst == "Const" && p.snd.fst == "Const") {
-			("Const", p.fst.snd, p.snd.snd)
+		if (tag0 == "Fork") {
+			let (l, r) := p
+			if (l.fst == "Const" && r.fst == "Const") { ("Const", l.snd, r.snd) } else { mid }
 		} else if (tag0 == "Stem" && p.fst == "Const") { ("Const", t(p.snd)) }
 		else { mid }
 	}
@@ -78,11 +83,11 @@ raw let rec compact := {e} =>
 raw let expand := {defs, e} =>
 	if (e.fst != "Call") { simplify(e) }
 	else {
-		let hit := raw_assoc_lookup(defs, e.snd.fst)
+		let (_, fn, args) := e
+		let hit := raw_assoc_lookup(defs, fn)
 		if (not(is_stem(hit))) { e }
 		else {
-			let (guard_expr, yes, no_branch) := hit.fst.snd
-			let args := e.snd.snd
+			let (_, guard_expr, yes, no_branch) := hit.fst
 			let n := tag(simplify(Term.subst(args, guard_expr)))
 			if (n == 3) { e }
 			else { Term.subst(args, if (n == 0) { yes } else { no_branch }) }
