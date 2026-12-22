@@ -1657,20 +1657,21 @@ raw mutual {
 			("Ok", cir_fork(cir_fork(cir_lit(fnm), cir_fork(dep_c, fam_c)), rest_c), d2)
 		}
 
+	let elab_sum_variant_head := {env, bound, vnm, deps} =>
+		if (is_fork(vnm) && vnm.fst == "EffOp") {
+			let (op_nm, fnms_ret) := vnm.snd
+			let (fnms, ret_e) := fnms_ret
+			let (ret_c, d1) := elab_one(env, bound, ret_e, deps)?
+			("Ok", cir_fork(cir_lit("EffOp"), cir_fork(cir_lit(op_nm), cir_fork(cir_lit(fnms), ret_c))), d1)
+		} else {
+			("Ok", cir_lit(vnm), deps)
+		}
+
 	let elab_checked_sum_variants := {env, bound, vs, deps} =>
 		if (vs.is_nil) { ("Ok", cir_lit(t), deps) }
 		else {
 			let (vnm, arg_es) := vs.head
-			let rhead :=
-				if (is_fork(vnm) && vnm.fst == "EffOp") {
-					let (op_nm, fnms_ret) := vnm.snd
-					let (fnms, ret_e) := fnms_ret
-					let (ret_c, d1) := elab_one(env, bound, ret_e, deps)?
-					("Ok", cir_fork(cir_lit("EffOp"), cir_fork(cir_lit(op_nm), cir_fork(cir_lit(fnms), ret_c))), d1)
-				} else {
-					("Ok", cir_lit(vnm), deps)
-				}
-			let (hd_c, d1) := rhead?
+			let (hd_c, d1) := elab_sum_variant_head(env, bound, vnm, deps)?
 			let (arg_cs, d2) := elab_list(env, bound, arg_es, d1)?
 			let (rest_c, d3) := elab_checked_sum_variants(env, bound, vs.tail, d2)?
 			("Ok", cir_fork(cir_fork(hd_c, cir_list_from(arg_cs)), rest_c), d3)

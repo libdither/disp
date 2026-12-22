@@ -403,20 +403,21 @@ raw let p_rectype_field_one := {p_e, toks} => ({
 	} else { pure((nm, opt_ty)) }
 })(toks)
 
+raw let p_data_field := {p_e, idx, toks} =>
+	if (peek_k(toks) == "id" && is_sym(toks.tail, ":")) {
+		let fnm := peek_t(toks)
+		let (fe, rest) := p_e(toks.tail.tail)?
+		p_ok((fnm, fe), rest)
+	} else {
+		let (fe, rest) := p_e(toks)?
+		p_ok(("_" ++ raw_nat_to_str(idx), fe), rest)
+	}
+
 raw let rec p_data_fields_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
 	let (idx, (acc_rev, toks)) := st
 	if (is_sym(toks, ")")) { p_ok(raw_rev(acc_rev), toks.tail) }
 	else {
-		let rf :=
-			if (peek_k(toks) == "id" && is_sym(toks.tail, ":")) {
-				let fnm := peek_t(toks)
-				let (fe, rest) := p_e(toks.tail.tail)?
-				p_ok((fnm, fe), rest)
-			} else {
-				let (fe, rest) := p_e(toks)?
-				p_ok(("_" ++ raw_nat_to_str(idx), fe), rest)
-			}
-		let (fld, rem) := rf?
+		let (fld, rem) := p_data_field(p_e, idx, toks)?
 		let acc1 := [fld, ...acc_rev]
 		if (is_sym(rem, ",")) { p_data_fields_loop((idx + 1, (acc1, rem.tail))) }
 		else if (is_sym(rem, ")")) { p_ok(raw_rev(acc1), rem.tail) }
@@ -441,18 +442,18 @@ raw let rec p_data_variants_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
 	}
 }
 
+raw let p_opt_type_ann := {p_e, toks} =>
+	if (is_sym(toks, ":")) {
+		let (_ty, rest) := p_e(toks.tail)?
+		p_ok(t, rest)
+	} else { p_ok(t, toks) }
+
 raw let rec p_data_params_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
 	let (acc_rev, toks) := st
 	if (peek_k(toks) != "id") { p_err("expected data parameter name") }
 	else {
 		let pnm := peek_t(toks)
-		let t1 := toks.tail
-		let r_after :=
-			if (is_sym(t1, ":")) {
-				let (_ty, rest) := p_e(t1.tail)?
-				p_ok(t, rest)
-			} else { p_ok(t, t1) }
-		let (_, rem) := r_after?
+		let (_, rem) := p_opt_type_ann(p_e, toks.tail)?
 		let acc1 := [pnm, ...acc_rev]
 		if (is_sym(rem, ",")) { p_data_params_loop((acc1, rem.tail)) }
 		else if (is_sym(rem, ")")) { p_ok(raw_rev(acc1), rem.tail) }
@@ -470,13 +471,7 @@ raw let rec p_implicit_params_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
 	if (peek_k(toks) != "id") { p_err("expected implicit parameter name") }
 	else {
 		let pnm := peek_t(toks)
-		let t1 := toks.tail
-		let r_after :=
-			if (is_sym(t1, ":")) {
-				let (_ty, rest) := p_e(t1.tail)?
-				p_ok(t, rest)
-			} else { p_ok(t, t1) }
-		let (_, rem) := r_after?
+		let (_, rem) := p_opt_type_ann(p_e, toks.tail)?
 		let acc1 := [pnm, ...acc_rev]
 		if (is_sym(rem, ",")) { p_implicit_params_loop((acc1, rem.tail)) }
 		else if (is_sym(rem, "]")) { p_ok(raw_rev(acc1), rem.tail) }
