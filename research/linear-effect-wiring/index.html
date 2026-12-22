@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Boxed Wire-Tree Studio · Disp</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body data-page="canvas">
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M5 8h6c6 0 4 16 10 16h6M5 24h6c6 0 4-16 10-16h6" />
+          <circle cx="5" cy="8" r="3" />
+          <circle cx="27" cy="8" r="3" />
+          <circle cx="5" cy="24" r="3" />
+          <circle cx="27" cy="24" r="3" />
+        </svg>
+        <h1>Wire-Tree <span>Studio</span></h1>
+      </div>
+      <nav id="lenses" aria-label="Lens"></nav>
+      <div id="actions" class="row">
+        <button id="dagger" title="Invert graph and run from its outputs (D)">⇄ Dagger</button>
+        <button id="fit" title="Fit graph (0)">Fit</button>
+        <button id="theme" aria-label="Toggle theme"></button>
+        <button id="help" aria-label="Controls and gestures">?</button>
+      </div>
+      <div id="stats"></div>
+    </header>
+    <aside id="library">
+      <nav id="libraryTabs" aria-label="Library">
+        <button aria-pressed="true" aria-controls="browse">Presets</button>
+        <button aria-pressed="false" aria-controls="build">Build · <span id="boxCount"></span></button>
+      </nav>
+      <section class="browser" id="browse">
+        <h2>
+          Collections
+          <span class="row">
+            <button id="new" title="New graph">+ New</button>
+            <button id="save" title="Save custom preset">+ Save</button>
+          </span>
+        </h2>
+        <label class="search"
+          ><svg viewBox="0 0 20 20">
+            <circle cx="8" cy="8" r="5.5" />
+            <path d="m12 12 5 5" /></svg
+          ><input id="search" type="search" placeholder="Find a preset…" aria-label="Search presets"
+        /></label>
+        <div id="presets"></div>
+      </section>
+      <div id="build" hidden>
+        <section>
+          <h2>
+            Primitives <small class="desktopHint">Click or drag</small
+            ><small class="touchHint">Tap to add</small>
+          </h2>
+          <div id="palette"></div>
+        </section>
+        <section id="boxes">
+          <h2>Box shelf <small id="matches"></small></h2>
+          <div id="pinZone">Drop a program here to pin it</div>
+          <input type="search" id="boxSearch" placeholder="Find a box or hash…" aria-label="Search boxes" />
+          <nav id="filters" aria-label="Filter boxes">
+            <button data-filter="all" aria-pressed="true">All</button>
+            <button data-filter="clean">0 Forget</button>
+            <button data-filter="overrides">Overrides</button>
+            <button data-filter="custom">Custom</button>
+          </nav>
+          <div id="shelf"></div>
+        </section>
+      </div>
+    </aside>
+    <main>
+      <div class="bar">
+        <button id="collapse" aria-label="Toggle library" title="Toggle library"></button>
+        <button class="mobileOnly" id="up" hidden aria-label="Back to parent">←</button>
+        <nav id="crumbs" aria-label="Graph path"></nav>
+        <div class="row tools">
+          <button id="add" title="Add node (N)" aria-label="Add node" aria-haspopup="dialog">
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 4v16M4 12h16" /></svg
+            >Add
+          </button>
+          <button
+            id="select"
+            aria-pressed="false"
+            title="Select nodes (Shift + drag)"
+            aria-label="Select nodes"
+          ></button>
+          <button id="extract" title="Extract selection to Box (B)" aria-label="Extract Box"></button>
+          <button id="inline" title="Inline Box (U)" aria-label="Inline Box"></button>
+          <button id="remove" title="Delete selection (Del)" aria-label="Delete selection">
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" />
+            </svg>
+          </button>
+          <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"></button>
+          <button id="redo" title="Redo (Ctrl+Y)" aria-label="Redo"></button>
+        </div>
+      </div>
+      <div id="welcome">
+        <span class="desktopHint"
+          >Try <b>Live</b> and click inputs · Press <b>N</b> to add a node · Zoom into a box to edit it</span
+        >
+        <span class="touchHint">Try Live and tap inputs · Pinch into a box to edit it</span>
+        <button aria-label="Dismiss welcome">×</button>
+      </div>
+      <div id="stage">
+        <div id="viewport">
+          <div id="context" hidden>
+            <button id="returnTo">← Back</button><button id="replaceInput">Use edited graph</button>
+          </div>
+          <div id="caption"></div>
+          <div id="dropHint" hidden role="status"></div>
+          <div id="navigate" hidden>
+            <select id="jump" aria-label="Focus node"></select
+            ><button id="overview">Overview</button>
+          </div>
+          <svg id="canvas" role="group" aria-label="Interactive wiring diagram" tabindex="0"></svg>
+          <svg
+            id="minimap"
+            preserveAspectRatio="none"
+            hidden
+            tabindex="0"
+            aria-label="Graph minimap. Drag or use arrow keys to pan."
+          ></svg>
+          <div id="viewbar">
+            <div id="legend"></div>
+            <button id="fixWire" class="mobileOnly" hidden>Fix wire…</button>
+            <button id="insert" class="mobileOnly" hidden>Insert on wire</button>
+            <button id="useGraph" title="Run, invert, inspect or pin this graph">Use graph ↗</button>
+            <div class="row zoom">
+              <button id="minus" aria-label="Zoom out">−</button
+              ><button id="scale" title="Zoom relative to the root · Click to fit this circuit">100%</button
+              ><button id="plus" aria-label="Zoom in">+</button>
+            </div>
+          </div>
+        </div>
+        <section id="reflection" hidden></section>
+      </div>
+      <footer>
+        <div id="readout" class="row">
+          <div class="row" id="event"></div>
+          <button id="repeat" aria-label="Repeat playback" aria-pressed="false" title="Repeat playback">
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 10V8a3 3 0 0 1 3-3h13m-3-3 3 3-3 3m3 6v2a3 3 0 0 1-3 3H4m3-3-3 3 3 3" />
+            </svg>
+          </button>
+          <button id="live" aria-label="Live" aria-pressed="false">Live</button>
+        </div>
+        <div id="rail">
+          <div id="segments"></div>
+          <input type="range" id="timeline" min="0" value="0" aria-label="Scrub timeline" />
+        </div>
+        <div id="transport">
+          <div id="buttons" class="row">
+            <button id="home" title="Start (Home)"></button>
+            <button id="reverse" title="Play backward (Shift + Space)"></button>
+            <button id="back" title="Step backward (←)"></button>
+            <button id="play" title="Play or pause (Space)"></button>
+            <button id="next" title="Step forward (→)"></button>
+            <button id="end" title="End (End)"></button>
+            <button
+              id="options"
+              class="mobileOnly"
+              aria-expanded="false"
+              aria-label="Playback speed and stepping"
+              aria-controls="rate mode"
+            >
+              1×
+            </button>
+          </div>
+          <div id="playOptions">
+            <label id="rate"
+              ><input id="speed" aria-label="Speed" type="range" min="-2" max="3" value="0" /><output
+                >1×</output
+              ></label
+            >
+            <select id="mode" aria-label="Box stepping">
+              <option value="over">Step over Box</option>
+              <option value="into">Step into Box</option>
+            </select>
+          </div>
+        </div>
+      </footer>
+    </main>
+    <aside id="right">
+      <nav id="tabs" aria-label="Tools">
+        <button data-page="inspect">Inspect</button><button data-page="code">Code</button
+        ><button data-page="io">I/O</button>
+      </nav>
+      <div id="inspect"></div>
+      <section id="code" hidden>
+        <h2>Disp <button id="expandCode">Expand editor</button></h2>
+        <div class="row">
+          <button id="copy">Copy text</button
+          ><button id="copyGraph" title="Include all nested definitions and labels">Copy full graph</button>
+        </div>
+        <div class="row"><button id="source">Graph.new</button><button id="sugar">Disp function</button></div>
+        <label class="row"><input type="checkbox" id="metadata" /> Show @region metadata</label>
+        <div id="sourceHelp" hidden></div>
+        <textarea id="editor" aria-label="Disp source" spellcheck="false" wrap="off"></textarea>
+        <div id="diagnostics" role="status"></div>
+        <label id="draftConflict" hidden>
+          The circuit changed while you were editing.
+          <span><input type="checkbox" id="replaceDraft" /> Replace it with this draft</span>
+        </label>
+        <div class="row">
+          <button id="resetCode" hidden>Discard edits</button
+          ><button id="apply" class="primary">Apply to canvas</button>
+        </div>
+      </section>
+      <section id="io" hidden>
+        <h2>Coroutine <button id="resetIO">Restart</button></h2>
+        <div id="terminal" role="log"></div>
+        <div id="request"></div>
+        <form id="reply">
+          <select id="encoding" aria-label="Reply format">
+            <option>Text</option>
+            <option>Nat</option></select
+          ><input id="line" placeholder="Your reply" aria-label="Reply" /><button class="primary">
+            Send
+          </button>
+        </form>
+        <div class="row"><button id="ack">Ack</button><button id="eof">EOF</button></div>
+      </section>
+    </aside>
+    <nav id="mobile" aria-label="Workspace">
+      <button data-page="canvas">Canvas</button><button data-page="library">Presets &amp; Boxes</button
+      ><button data-page="inspect">Inspect</button><button data-page="code">Code</button
+      ><button data-page="io">I/O</button>
+    </nav>
+    <div id="popover" hidden></div>
+    <div id="notice" role="status" hidden></div>
+    <dialog id="nodePicker" aria-labelledby="pickerTitle">
+      <div class="row">
+        <h2 id="pickerTitle">Add node</h2>
+        <button id="closePicker" aria-label="Close node picker">×</button>
+      </div>
+      <input
+        type="search"
+        id="findNode"
+        aria-label="Find a node"
+        placeholder="Search primitives and boxes…"
+        autocomplete="off"
+      />
+      <label id="spliceOption" class="row" hidden><input type="checkbox" id="splice" /><span></span></label>
+      <div id="nodeChoices"></div>
+      <p id="pickerHelp"></p>
+    </dialog>
+    <dialog id="newGraph" aria-labelledby="newTitle">
+      <form>
+        <h2 id="newTitle">New graph</h2>
+        <label>Name<input id="graphName" placeholder="untitled" maxlength="48" autofocus /></label>
+        <div class="row">
+          <label
+            >Inputs<select id="inputCount">
+              <option>1</option>
+              <option selected>2</option>
+              <option>3</option>
+              <option>4</option>
+            </select></label
+          >
+          <span aria-hidden="true">→</span>
+          <label
+            >Outputs<select id="outputCount">
+              <option>1</option>
+              <option selected>2</option>
+              <option>3</option>
+              <option>4</option>
+            </select></label
+          >
+        </div>
+        <p id="starter" aria-live="polite"></p>
+        <div class="row">
+          <button type="button" id="cancelNew">Cancel</button>
+          <button class="primary">Create graph</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="catalog" aria-labelledby="catalogTitle">
+      <form method="dialog">
+        <h2 id="catalogTitle">Choose a program <button>Close</button></h2>
+      </form>
+      <input
+        id="programSearch"
+        type="search"
+        placeholder="Search saved graphs, boxes and examples…"
+        aria-label="Find a program"
+      />
+      <div id="programChoices"></div>
+    </dialog>
+    <dialog id="arguments" aria-labelledby="argumentsTitle">
+      <form>
+        <h2 id="argumentsTitle">Program inputs</h2>
+        <div id="fields"></div>
+        <p>
+          Each field is a separate input. In a tree, 1 starts a fork and must be followed by both children.
+        </p>
+        <p class="warn" role="alert"></p>
+        <div class="row">
+          <button type="button">Cancel</button><button class="primary">Apply inputs</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="program" aria-labelledby="programTitle">
+      <form method="dialog">
+        <h2><span id="programTitle">Decoded graph</span><button>Close</button></h2>
+      </form>
+      <div id="programView"></div>
+      <div id="programActions">
+        <label>Box name<input id="pinName" maxlength="48" spellcheck="false" /></label>
+        <button id="pinProgram">Pin to shelf</button>
+        <button id="editProgram" class="primary">Edit copy</button>
+        <button id="runProgram">Interpret</button>
+        <button id="invertProgram">Invert</button>
+        <button id="auditProgram">Count erasures</button>
+        <button id="chainProgram" title="Connect the inverter to the interpreter in an editable graph">
+          Wire to interpreter
+        </button>
+      </div>
+      <details>
+        <summary>Disp function</summary>
+        <pre id="programText"></pre>
+      </details>
+    </dialog>
+    <dialog id="shortcuts">
+      <form method="dialog">
+        <h2>Controls <button>Close</button></h2>
+      </form>
+      <p class="touchHint">
+        Drag the background to pan. Spread two fingers over a box, loop or switch arm to edit it, or
+        double-tap to enter. Pinch back out or tap the back arrow to return.
+      </p>
+      <p class="touchHint">
+        Join pins by dragging between them or tapping each in turn. Tap a red pin, then Fix wire for repair
+        options. Tap Add for a new node, or tap a wire and choose Insert on wire to connect it automatically.
+        Tap Select to pick several nodes or drag a rectangle around them.
+      </p>
+      <p class="touchHint">
+        Tap Live to update the circuit as you edit. Repeat plays the steps in a loop. Drag the timeline to
+        scrub. Tap the speed (1×) to change playback speed or step into boxes.
+      </p>
+      <dl class="desktopHint">
+        <dt>N / L</dt>
+        <dd>Add node / Live</dd>
+        <dt>Space / Shift Space</dt>
+        <dd>Play forward / back</dd>
+        <dt>← → · Home End</dt>
+        <dd>Step · jump</dd>
+        <dt>1 2 3 4</dt>
+        <dd>Change lens</dd>
+        <dt>0 · + −</dt>
+        <dd>Fit · zoom</dd>
+        <dt>D</dt>
+        <dd>Invert reversible graph</dd>
+        <dt>Shift + drag</dt>
+        <dd>Select a region</dd>
+        <dt>Alt + click</dt>
+        <dd>Jump to firing step</dd>
+        <dt>B / U</dt>
+        <dd>Extract / inline Box</dd>
+        <dt>Del / Backspace</dt>
+        <dd>Delete selection</dd>
+        <dt>Ctrl Z / Ctrl Y</dt>
+        <dd>Undo / redo</dd>
+        <dt>Enter</dt>
+        <dd>Activate pad or port</dd>
+        <dt>Esc</dt>
+        <dd>Cancel or go up a level</dd>
+      </dl>
+      <p>
+        Turn on Live for instant results as inputs or connections change. Repeat loops the animation. Use the
+        timeline or step buttons to return to individual steps.
+      </p>
+      <p>
+        Choose Add or double-click empty space to place a node. Select a wire first to insert a node along it.
+        Connect a right pin to a left pin by clicking or dragging. Click a red pin for a repair. Double-click
+        a box, arm or loop body to open it. Scroll over a circuit to zoom in and edit it. Click a neighboring
+        circuit to work there, or zoom out to return. Drag a preset or a box onto a graph input. Open a
+        program on a wire to run, edit or pin it.
+      </p>
+      <p>
+        A dot on Code marks an unfinished edit. Each circuit keeps its own draft while this page is open. Look
+        for Draft in Presets to resume a working copy.
+      </p>
+    </dialog>
+    <script type="module" src="./ui/app.js"></script>
+  </body>
+</html>
