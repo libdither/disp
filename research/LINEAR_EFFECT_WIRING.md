@@ -1,6 +1,6 @@
-# Linear Effect-Wiring Calculus — Design Outline & Notes
+# Boxed Wire-Tree Calculus — Design Outline & Editor Architecture
 
-Status: **Design exploration** (read alongside [RVSDG_VDC_PLAN.md](RVSDG_VDC_PLAN.md), [SUBSTRATE_GOALS.md](../SUBSTRATE_GOALS.md), [REVERSIBLE_PIPELINE.md](REVERSIBLE_PIPELINE.md), and [SIGNAL_FABRIC.md](SIGNAL_FABRIC.md)).
+Status: **Design exploration** (read alongside [RVSDG_VDC_PLAN.md](RVSDG_VDC_PLAN.md), [SUBSTRATE_GOALS.md](../SUBSTRATE_GOALS.md), [REVERSIBLE_PIPELINE.md](REVERSIBLE_PIPELINE.md), and [SIGNAL_FABRIC.md](SIGNAL_FABRIC.md); interactive studio at [linear-effect-wiring/index.html](linear-effect-wiring/index.html)).
 
 ---
 
@@ -8,273 +8,216 @@ Status: **Design exploration** (read alongside [RVSDG_VDC_PLAN.md](RVSDG_VDC_PLA
 
 Programming languages usually split into two incompatible worlds:
 
-- **Foundational reflective calculi** (lambda calculus, combinators, tree calculus): tiny rules, clean metatheory, programs can inspect and interpret programs — but slow to execute, hostile to hardware, and blind to physical costs like copying, allocation, and erasure.
+- **Foundational reflective calculi** (lambda calculus, combinators, tree calculus): tiny closed rules, clean metatheory, programs can inspect and interpret programs — but slow to execute, hostile to hardware, and blind to physical costs like copying, allocation, and erasure.
 - **Universal compiler IRs** (LLVM, MLIR, [RVSDG](https://arxiv.org/pdf/1912.05036#page=7), [HUGR](https://arxiv.org/pdf/2510.11420#page=2)): fast, extensible across CPUs/GPUs/FPGAs — but non-reflective (optimizations live outside the IR in C++/Rust), non-reversible, and built around trusted primitive ops with no closed ground-truth semantics.
 
-This document outlines a **Linear Effect-Wiring Calculus**: a small, physically-analogous wiring language that aims to serve simultaneously as:
+This document outlines a **Closed Boxed Wire-Tree Calculus**: a small, unparameterized, physically-analogous wiring calculus (just one closed ADT + one evolution function, like Tree Calculus) that aims to serve simultaneously as:
 
-1. a closed, reversible foundation with explicit erasure accounting,
-2. a self-reflective program-as-data format (both inspection and construction), and
-3. a fast, extensible universal compiler IR whose primitive operations are ordinary effect enums handled at the backend boundary.
+1. a closed foundation with a reversible subset and explicit accounting for discarded trees,
+2. a self-reflective program-as-data format (supporting both inspection `out` and synthesis `in`), and
+3. a fast, universal compiler IR where named/hardware operations are content-addressed **`Box` subgraphs** that backends intercept via verified refinement overrides (Disp's `.opt.disp` model).
 
-The key design split is **where physics puts it**: *code at rest* is immutable, first-order, inspectable data referenced by ID; *execution* streams linear values ("signals") through fixed wiring rather than rewriting code nodes on every step.
-
----
-
-## 2. Core Design
-
-### 2.1 Linear wire types
-
-Values travel along **linear wires**: by default, every wire is used **exactly once** (no implicit duplication, no implicit dropping). Types are generated from five constructors:
-
-| Type | Meaning | Hardware intuition |
-|---|---|---|
-| `0` | Empty / unreachable | Dead branch |
-| `1` | Unit (zero information) | Empty bundle (0 wires) |
-| `A ⊗ B` | Pair (both `A` and `B`) | Two wire bundles side-by-side |
-| `A ⊕ B` | Disjoint choice (`inl A` or `inr B`) | 1 tag bit + payload |
-| `μX. F(X)` | Recursive data (strictly positive `F`) | Dynamically-sized tree/list (arena/heap) |
-
-From these we define `Bit = 1 ⊕ 1` (`0 = inl ()`, `1 = inr ()`), `U64 = Bit^64`, lists, trees, and the type `Circuit` of programs themselves.
-
-- **Static fragment (no `μ`):** every wire has a fixed bit-width and compiles straight to registers, SIMD lanes, or FPGA pins with zero heap allocation or GC.
-- **Dynamic / reflective fragment (with `μ`):** represents unbounded data structures and whole circuits as ordinary values.
-
-### 2.2 The 4-construct core
-
-A circuit `c : A ──[Σ]──▶ B` maps an input wire `A` to an output wire `B` using operations from an effect enum `Σ`:
-
-1. **Wiring (`Wire`, `WireInv`, `Seq`, `Par`):** sequential (`f ; g`) and parallel (`f ⊗ g`) composition plus structural isomorphisms (`id`, `swap⊗`, `swap⊕`, associativity, unit laws, distributivity `(A ⊕ B) ⊗ C ↔ (A ⊗ C) ⊕ (B ⊗ C)`, and `fold`/`unfold` for `μ`).
-2. **Branching (`Switch(f, g)`):** given `f : A₁ ──[Σ]──▶ B₁` and `g : A₂ ──[Σ]──▶ B₂`, forms `Switch(f, g) : A₁ ⊕ A₂ ──[Σ]──▶ B₁ ⊕ B₂`. Runs only the matching arm and **preserves the branch tag** on output so branching never silently drops information.
-3. **Iteration (`Loop(body)`):** given `body : A ⊕ S ──[Σ]──▶ B ⊕ S`, forms `Loop(body) : A ──[Σ]──▶ B`. Enters as `inl a`, feeds any `inr s` output back to `body`, and exits on `inl b`.
-4. **Effect / operation call (`Op(tag)`):** invokes an operation `tag : A -> B` from the signature enum `Σ` (plus read-only `Call(id)` references into a program's definition table so sub-circuits are shared, never copied at runtime).
-
-### 2.3 Why the empty signature (`Σ = ∅`) is already universal reversible logic
-
-With **zero** primitive ops (`Op` uninhabited), wiring + `Switch` + `Loop` already express all reversible computation:
-
-- **`Not : Bit -> Bit`** is `swap⊕ : 1 ⊕ 1 -> 1 ⊕ 1`.
-- **`CNOT : Bit ⊗ Bit -> Bit ⊗ Bit`** is `dist ; Switch(id, id ⊗ swap⊕) ; dist⁻¹`. Nesting one more `Switch` gives the Toffoli gate, and therefore every finite reversible Boolean circuit.
-- **Free syntactic inverse (`dagger`):** every wiring iso is invertible, `Switch(f, g)⁻¹ = Switch(f⁻¹, g⁻¹)`, and **`Loop(body)⁻¹ = Loop(body⁻¹)`**. Because `body : A ⊕ S ↔ B ⊕ S` is a bijection, running `body⁻¹` from `inl b` traces the exact same loop trajectory in reverse back to the unique `inl a` entry — zero runtime history tape required.
-
-### 2.4 Every other paradigm is just an effect enum `Σ`
-
-| Signature `Σ` | Ops added | What you get |
-|---|---|---|
-| `∅` | *(none)* | Strictly reversible, zero-ancilla, zero-garbage circuits (`dagger` always exists). |
-| `AncillaOp` | `InjL`, `InjR`, `AssertL`, `AssertR` | **Bennett-reversible computing** ([copy onto a blank, then uncompute](https://mathweb.ucsd.edu/~sbuss/CourseWeb/Math268_2013W/Bennett_Reversibiity.pdf#page=1)) plus sum/inductive constructors (`Alloc0 = InjL : 1 -> Bit`, `CopyBit = (id ⊗ Alloc0) ; CNOT`, `Succ = InjR ; Fold`). Still zero heat/erasure. |
-| `AncillaOp + ForgetOp` | `+ ForgetBit : Bit -> 1` | **Standard irreversible computation.** An ordinary `if/else` that discards its condition bit is `dist ; Switch(f, g) ; merge`, where `merge : D ⊕ D -> D` spends exactly one `ForgetBit`. Landauer heat is literally the count of `ForgetBit` firings. |
-| `CpuOp` / `GpuOp` | `Pack64`, `Unpack64`, `U64Add`, `U64Mul`, `MemLoad`, `MemStore`, … | **Fast universal compiler IR.** Pure ops carry a default reference circuit lowered to `AncillaOp + ForgetOp` (or `∅`); the backend overrides them with native instructions. |
-| `+ MetaOp` | `Eval` | **Self-reflective / staged / higher-order language.** `Eval` runs a `Circuit` value dynamically; closures are explicit pairs `(circuit_id, env)`. |
-| `+ WorldOp` | `ReadIO`, `WriteIO`, `Clock`, `QubitGate`, `AnalogOp`, … | **Open boundary effects** with no pure lowering, handled only by the outer runtime or physical hardware. |
-
-Checking whether a program fits a hardware target (e.g. fixed FPGA netlist, strictly reversible adiabatic tile, no dynamic allocation) reduces to checking which types (`TMu`?) and which enum tags (`ForgetBit`? `Eval`? `MemLoad`?) appear in its signature.
-
-### 2.5 Handlers, encoding boundaries, and fast execution
-
-Because every op is an enum variant, every compiler pass and execution strategy is a **handler**:
-
-- **Lowering handler (`Σ_high -> Σ_low`):** expands pure ops using their reference `Circuit` definitions (e.g. `U64Add` -> bit-level adder).
-- **Boundary / hardware handler (open end):** bypasses bit-level expansion and maps `CpuOp` / `GpuOp` directly to x86, ARM, SPIR-V, or Verilog. Packing 64 individual `Bit` wires into an opaque register `TOpaque("U64")` is just a `Pack64`/`Unpack64` representation boundary.
-- **Verified override vs. untrusted axiom:** unlike [MimIR's uninterpreted axioms](https://arxiv.org/pdf/2411.07443#page=4), every pure op carries `Some(ref_circuit)` as its default handler so a fast backend override can be verified against it. Only external effects (`IO`, sensors, quantum measurement) carry `None`.
-- **Fast without matter-rewriting:** code stays read-only in `Program.defs` and signals stream through fixed wiring, avoiding both the 97% code-copying overhead measured in disp's reflective interaction nets ([DESIGN.md](linear-ic-net/nets/DESIGN.md)) and the ~2,800x energy penalty of rewriting bit-agents on a lattice ([SIGNAL_FABRIC.md](SIGNAL_FABRIC.md)).
-
-### 2.6 Reflection without broken confluence
-
-Because a `Program(Op)` is an inert, first-order algebraic value (no live reduction inside it, no hidden binder cycles):
-
-- **Both reading (`out`) and synthesis (`in`) work inside the calculus:** `dagger`, constant folders, dead-wire eliminators, cost counters, and lowering passes are ordinary functions `Program(Op1) -> Program(Op2)`.
-- **Confluence is preserved:** inspecting a circuit value never races live evaluation (unlike unguarded intensional operators on lambda terms, which [break confluence](https://arxiv.org/pdf/1512.03861#page=6)).
-- **`Eval` has a closed self-interpreter as its default handler:** over a uniform dynamic wire value `WVal`, a small `Loop`-based interpreter handles `Eval` inside the calculus (forwarding each inner `Op(tag)` to its own `Op(tag)` effect); a runtime can override `Eval` with a JIT compiler or fabric configurator checked against that interpreter.
+The key design split is **where physics puts it**: *code at rest* is immutable, first-order, content-addressed graph data; *execution* streams linear values ("signals") through fixed port wiring rather than dynamically rewriting code nodes on every step.
 
 ---
 
-## 3. Concrete Data Structures in Disp
+## 2. Core Design (Closed Binary-Tree Wires + `Box`)
 
-Using Disp's existing polymorphic-recursive enums (`Enum.fix`), schema merging (`Enum.merge`), subset lifting (`Enum.prism`) from [lib/enum.disp](../lib/enum.disp), and polymorphic records (`Record.poly`) from [lib/record.disp](../lib/record.disp):
+### 2.1 Wire values, linearity, and tree $\leftrightarrow$ hardware isomorphisms
+
+Every wire carries a single **binary tree** (`Leaf | Fork(l, r)` — two shapes, no labels) and obeys **strict linearity**: every source port connects to exactly one destination port (an exact port bijection). Nothing is implicitly copied or dropped.
+
+Why binary trees on wires instead of separate `Bit` / `Tuple` / `Sum` / `Mu` types?
+
+- **Fixed-shape types (static hardware) are a 1-to-1 bijection with flat bits/registers:**
+  - `Bit`: `Leaf <-> 0`, `Fork(Leaf, Leaf) <-> 1` (1 bit-wire).
+  - `U64`: balanced depth-6 tree of 64 `Bit` leaves $\leftrightarrow$ 64 parallel wires / one 64-bit hardware register.
+  - On any subgraph whose input/output predicates guarantee fixed shapes, every `Pair`/`Unpair` compiles away to pure static wire grouping — zero heap, zero allocation.
+- **Unbounded data (`Nat`, `List`, `Graph`) is denotationally isomorphic to bitstreams:**
+  - Every finite binary tree has a unique self-delimiting bitstring encoding (`Leaf -> 0`, `Fork(l, r) -> 1 ++ enc(l) ++ enc(r)`).
+  - In pointer/arena RAM, `Pair`/`Unpair` stays $O(1)$ so reflection on whole `Graph` values is cheap, while static regions unbox to flat registers or silicon wires with the exact same semantics.
+- **Wire types are predicates (`Tree -> Bool`)**, matching Disp's kernel types — no separate `WireTy` enum is needed in the execution core.
+
+### 2.2 The closed ADT in Disp (zero `Op` parameter)
+
+With tensor wiring isos (`Id`, `SwapPair`, `AssocPair`, `UnitPair`) erased into flat port edges (`WireEdge`), named definitions / hardware ops / `Eval` internalized as content-addressed `Box` subgraphs, and `Alloc0`/`InjL`/`Fold`/`SwapSum` collapsed into binary-tree wires, the entire core is **2 records + 1 closed 8-constructor enum**:
 
 ```disp
-// 1. Linear wire types (no `TMu` => static hardware fragment; with `TMu` => dynamic/reflective)
-export Enum.new("WireTy", Enum.fix({Self} => <
-	TZero,
-	TOne,
-	TPair   : [Self, Self],
-	TSum    : [Self, Self],
-	TMu     : [Self],
-	TVar    : [Nat],
-	TOpaque : [Tree],   // packed boundary reprs, e.g. "U64", "Qubit"
->))
+// Node 0 = region boundary (src 0:i = region input i, dst 0:j = region output j).
+// Node 1..n = interior nodes (`nodes[k - 1]`).
+// Linearity <=> `edges` is a bijection from all source ports to all destination ports.
+// Boundary arities are completely determined by `edges`.
 
-// 2. Pure reversible wiring isomorphisms (zero effects; always invertible)
-export Enum.new("Iso", <
-	Id,
-	SwapPair, AssocPairL, AssocPairR, UnitPairL, UnitPairR,
-	SwapSum,  AssocSumL,  AssocSumR,  UnitSumL,  UnitSumR,
-	Distrib,  Factor,   // (A + B) * C <-> (A * C) + (B * C)
-	Fold,     Unfold,   // F(mu X. F X) <-> mu X. F X
->)
-
-// 3. The 4-construct circuit, parameterized by an op/effect enum `Op`
-export Enum.new("Circuit", {Op} => Enum.fix({Self} => <
-	Wire    : [Iso],
-	WireInv : [Iso],         // explicit inverse of any wiring iso
-	Seq     : [Self, Self],
-	Par     : [Self, Self],
-	Switch  : [Self, Self],  // (A1 + A2) -> (B1 + B2), keeps tag
-	Loop    : [Self],        // body : (A + S) -> (B + S)  =>  A -> B
-	Call    : [Nat],         // read-only ref into `Program.defs` (no code copying)
-	Op      : [Op],          // effect / primitive op from `Op`
->))
-
-// 4. Universal runtime wire value (used by the reference self-interpreter for `Eval`)
-export Enum.new("WVal", Enum.fix({Self} => <
-	VUnit,
-	VPair   : [Self, Self],
-	VInl    : [Self],
-	VInr    : [Self],
-	VOpaque : [Tree],   // boundary-packed value (e.g. U64 word)
->))
-
-// 5. Layered op/effect enums (composed via `Enum.merge`, lifted via `Enum.prism`)
-export Enum.new("AncillaOp", < InjL, InjR, AssertL, AssertR >)
-export Enum.new("ForgetOp",  < ForgetBit >)
-export Enum.new("MetaOp",    < Eval >)
-export Enum.new("CpuOp",     < Pack64, Unpack64, U64Add, U64Mul, MemLoad, MemStore >)
-
-// 6. Program, op specifications, and boundary handlers
-export Record.new("Sig", {
-	in_ty  : WireTy,
-	out_ty : WireTy,
+export Record.new("WireEdge", {
+	src_node : Nat,
+	src_port : Nat,
+	dst_node : Nat,
+	dst_port : Nat,
 })
 
-export Record.poly("Program", {Op} => {
-	defs  : List(Circuit(Op)),
-	entry : Nat,
-	sig   : Sig,
-})
+export Enum.new("Node", Enum.fix({Self} => <
+	// 4 reversible binary-tree primitives
+	Leaf,   // 0 -> 1 : spawn blank Leaf
+	Unleaf, // 1 -> 0 : reclaim proven Leaf (partial inverse of Leaf)
+	Pair,   // 2 -> 1 : (l, r) -> Fork(l, r)
+	Unpair, // 1 -> 2 : Fork(l, r) -> (l, r) (partial inverse of Pair)
 
-// Pure ops carry `Some(ref_circuit)` in a lower op set; true external effects carry `None`
-export Record.poly("OpSpec", {Op, BaseOp} => {
-	sig          : Op -> Sig,
-	default_impl : Op -> Option(Circuit(BaseOp)),
-})
+	// 3 subgraph combinators (each child region is `(List(Node), List(WireEdge))`)
+	Switch : [List(Self), List(WireEdge), List(Self), List(WireEdge)], // inspect port 0: Leaf vs Fork(l, r)
+	Loop   : [List(Self), List(WireEdge)],                             // port 0 = Leaf exits, Fork loops
+	Box    : [List(Self), List(WireEdge)],                             // shared subgraph (= op / def / fast-path hook)
 
-export Record.poly("OpHandler", {Op, Res} => {
-	run_op : Op -> WVal -> Res,
+	// 1 explicit erasure primitive
+	Forget, // 1 -> 0 : discard a tree and record its encoded length
+>))
+
+export Record.new("Graph", {
+	nodes : List(Node),
+	edges : List(WireEdge),
 })
 ```
 
-### Example programs (compared to Tree Calculus in Disp)
+**How each constructor behaves:**
 
-With `Bit = TSum(TOne, TOne)` (`0 = inl ()`, `1 = inr ()`) and `Nat = TMu(TSum(TOne, TVar(0)))`:
+1. **`Leaf` / `Unleaf` & `Pair` / `Unpair`:** reversible tree constructors and assertions. `Unleaf` succeeds only on `Leaf`; `Unpair` succeeds only on `Fork(l, r)`.
+2. **`Switch(leaf_nodes, leaf_edges, fork_nodes, fork_edges)`:** inspects port 0 (`x`) while passing the remaining `k` linear context wires into whichever arm runs:
+   - If `x = Leaf`: consumes `Leaf`, runs the leaf arm on the `k` context wires.
+   - If `x = Fork(l, r)`: unpacks `(l, r)`, runs the fork arm on `(l, r, ...k context wires)`.
+   - *(Reversible whenever the two arms produce disjoint output shapes; see §2.5 for the 9-constructor shape-preserving variant if purely blind syntactic `dagger` is preferred.)*
+3. **`Loop(body_nodes, body_edges)`:** enters `body` with `(Leaf, ...inputs)`. Whenever `body` outputs `(Fork(_, _), ...state)`, feeds it back into `body`; when `body` outputs `(Leaf, ...outputs)`, exits with `outputs`. If `body` is a bijection (zero `Forget`), `Loop(body)` is automatically bijective and **`Loop(body)⁻¹ = Loop(body⁻¹)`** with zero runtime history tape.
+4. **`Box(sub_nodes, sub_edges)`:** semantically identical to splicing `sub` inline (`eval(Box(sub), xs) = eval(sub, xs)`), physically shared in $O(1)$ by content hash, and the exact boundary where compiler backends substitute native ops (`U64Add`, `SIMD`, flat-array `MemLoad`/`MemStore`, GPU kernels, JIT).
+5. **`Forget`** discards its input. The studio counts the length of its preorder encoding, one bit for each Leaf or Fork. A bit encoded as a Leaf costs one encoded bit, while a Fork of two leaves costs three. This measure says nothing about the distribution of inputs, physical energy or how much information the outputs retain.
+
+### 2.3 Concrete examples in Disp (`c_not` and `c_cnot`)
+
+With `0 = Leaf` and `1 = Fork(Leaf, Leaf)`:
 
 ```disp
-// --- Pure reversible (`Op = Empty`, zero ops) ---
-let c_not := Circuit.Wire(Iso.SwapSum)
+// c_not : 1 -> 1  (Leaf <-> Fork(Leaf, Leaf)) — reversible, no Forget or Swap primitive needed
+let not_on_leaf_nodes := [Node.Leaf, Node.Leaf, Node.Pair]
+let not_on_leaf_edges := [
+	WireEdge.new(1, 0, 3, 0), WireEdge.new(2, 0, 3, 1), WireEdge.new(3, 0, 0, 0)
+]
+let not_on_fork_nodes := [Node.Unleaf, Node.Unleaf, Node.Leaf]
+let not_on_fork_edges := [
+	WireEdge.new(0, 0, 1, 0), WireEdge.new(0, 1, 2, 0), WireEdge.new(3, 0, 0, 0)
+]
+let c_not := Graph.new(
+	[Node.Switch(not_on_leaf_nodes, not_on_leaf_edges, not_on_fork_nodes, not_on_fork_edges)],
+	[WireEdge.new(0, 0, 1, 0), WireEdge.new(1, 0, 0, 0)])
 
-// CNOT : (Bit, Bit) -> (Bit, Bit) — self-inverse
-let c_cnot :=
-	Circuit.Seq(Circuit.Wire(Iso.Distrib),
-	Circuit.Seq(Circuit.Switch(Circuit.Wire(Iso.Id), Circuit.Par(Circuit.Wire(Iso.Id), Circuit.Wire(Iso.SwapSum))),
-	            Circuit.Wire(Iso.Factor)))
+// c_cnot : 2 -> 2  — invokes `c_not` via `Node.Box` (no external Op enum!)
+let cnot_arm0_nodes := [Node.Leaf]
+let cnot_arm0_edges := [WireEdge.new(1, 0, 0, 0), WireEdge.new(0, 0, 0, 1)]
 
-// --- Irreversible merge & branch (`Op = ForgetOp`) ---
-// merge : (A + A) -> A — explicitly spends 1 ForgetBit on the discarded tag
-let merge :=
-	Circuit.Seq(Circuit.Switch(Circuit.WireInv(Iso.UnitPairL), Circuit.WireInv(Iso.UnitPairL)),
-	Circuit.Seq(Circuit.Wire(Iso.Factor),
-	Circuit.Seq(Circuit.Par(Circuit.Op(ForgetOp.ForgetBit), Circuit.Wire(Iso.Id)),
-	            Circuit.Wire(Iso.UnitPairL))))
-
-// if_bit(on_false, on_true) : (Bit, C) -> D — linear in C, forgets only the 1-bit condition
-let if_bit := {on_false, on_true} =>
-	Circuit.Seq(Circuit.Wire(Iso.Distrib),
-	Circuit.Seq(Circuit.Switch(
-	                Circuit.Seq(Circuit.Wire(Iso.UnitPairL), on_false),
-	                Circuit.Seq(Circuit.Wire(Iso.UnitPairL), on_true)),
-	            merge))
-
-// --- Looping addition (`Op = AncillaOp + ForgetOp`) vs. hardware `CpuOp` ---
-let c_succ := Circuit.Seq(Circuit.Op(AncillaOp.InjR), Circuit.Wire(Iso.Fold))
-
-// O(1)-space tail loop, 1 ForgetBit per iteration (forgetting entry vs. back-edge)
-let c_nat_add := Circuit.Loop(
-	Circuit.Seq(merge,
-	Circuit.Seq(Circuit.Par(Circuit.Wire(Iso.Unfold), Circuit.Wire(Iso.Id)),
-	Circuit.Seq(Circuit.Wire(Iso.Distrib),
-	            Circuit.Switch(
-	                Circuit.Wire(Iso.UnitPairL),
-	                Circuit.Par(Circuit.Wire(Iso.Id), c_succ))))))
-
-// Same `Circuit` structure at the hardware layer (verified against bit-level `OpSpec.default_impl`)
-let c_u64_add := Circuit.Op(CpuOp.U64Add)
+let cnot_arm1_nodes := [Node.Pair, Node.Box(c_not.nodes, c_not.edges)]
+let cnot_arm1_edges := [
+	WireEdge.new(0, 0, 1, 0), WireEdge.new(0, 1, 1, 1), WireEdge.new(1, 0, 0, 0),
+	WireEdge.new(0, 2, 2, 0), WireEdge.new(2, 0, 0, 1),
+]
+let c_cnot := Graph.new(
+	[Node.Switch(cnot_arm0_nodes, cnot_arm0_edges, cnot_arm1_nodes, cnot_arm1_edges)],
+	[WireEdge.new(0, 0, 1, 0), WireEdge.new(0, 1, 1, 1),
+	 WireEdge.new(1, 0, 0, 0), WireEdge.new(1, 1, 0, 1)])
 ```
 
+### 2.4 How every paradigm lives inside the closed ADT
+
+| Capability | How it is encoded (zero extra primitives) |
+|---|---|
+| **Reversible logic (`CNOT`, `Toffoli`, reversible adders)** | When there are no `Forget` nodes and the evaluator can distinguish the two output constructors of each switch, `dagger` reverses wires and exchanges constructors with their inverses. |
+| **Bennett copy & uncompute** | `CopyBit` = `Leaf` + `Box(c_cnot)` ([copy onto a blank, then uncompute](https://mathweb.ucsd.edu/~sbuss/CourseWeb/Math268_2013W/Bennett_Reversibiity.pdf#page=1)); `Box(compute) ; copy_out ; Box(dagger(compute))` runs with 0 `Forget`. |
+| **Discard accounting** | The evaluator sums the encoded sizes of the trees it observes entering `Node.Forget`. |
+| **Native CPU/GPU/FPGA ops** | Standard `Box(u64_add)`, `Box(u64_mul)`, `Box(mem_load)` whose bit-level subgraphs are their ground-truth specs. Backends swap recognized `Box` hashes for native instructions verified by `enc ; native == sub ; enc` (no untrusted axioms as in [MimIR](https://arxiv.org/pdf/2411.07443#page=4)). |
+| **Linear RAM / mutable arrays** | A linear binary-trie tree wire passed through `Box(mem_load)` / `Box(mem_store)`; native backend backs the linear wire with an in-place flat `u64[]` array safely in $O(1)$. |
+| **Self-reflection, higher-order closures & JIT** | A `Graph` is serialized as an ordinary binary tree on a wire; `Box(dagger)` and optimizers are ordinary `Graph -> Graph` circuits; `Box(self_interp)` executes dynamic `(graph_tree, input_tree)` pairs (including closures `(graph_tree, env_tree)`) purely inside the calculus, and a JIT intercepts `Box(self_interp)` by hash. |
+| **External effects (`IO`, `Clock`, `Quantum`, `Analog`)** | Linear coroutine protocol at the outer boundary (same idea as [core/eff.disp](../core/eff.disp)): a closed `Graph` returns `Fork(Leaf, answer)` (`Done`) or `Fork(Fork(Leaf, req_tree), saved_state)` (`Yield`), and the host resumes it with `(reply_tree, saved_state)`. |
+
+### 2.5 Tradeoffs & design choices
+
+- **8 vs. 9 constructors for `dagger`:** Keeping `Switch` consume `Leaf`/`Fork` yields 8 constructors (no `Swap` needed for `Not`), at the cost that reversing `Switch` requires disjoint arm output shapes. Adding 1 constructor (`Swap`: flips `Leaf <-> Fork(Leaf, Leaf)`) and having `Switch` preserve port 0's constructor makes `dagger` 100% blind and syntactic on every `Forget`-free graph.
+- **No primitive β-reduction:** Higher-order closures are explicit `(graph_tree, env_tree)` pairs run through `Box(self_interp)`. In return, code stays read-only and shared by hash — eliminating the 97% code-copying overhead measured in disp's reflective interaction nets ([DESIGN.md](linear-ic-net/nets/DESIGN.md)) and the ~2,800x energy cost of matter-rewriting lattices ([SIGNAL_FABRIC.md](SIGNAL_FABRIC.md)).
+- **Parameterized `Graph(Op)` stepping stone:** If a compiler pass wants typed dialect enums (`BaseOp`, `CpuOp`, `GpuOp`, `MetaOp`) before lowering, `Graph(Op)` with `RegionMode` is an isomorphic staging view — every `Op(tag)` with `Some(default_impl)` simply compiles down to `Node.Box(default_impl)` in the closed ADT.
+- **Timed / racy concurrency:** Order-independent linear wiring guarantees determinism; hardware races enter only at the outer coroutine boundary.
+
 ---
 
-## 4. Comparison: Tree Calculus in Disp vs. Linear Effect-Wiring
+## 3. Comparison: Tree Calculus in Disp vs. Boxed Wire-Tree Calculus
 
-| | Tree Calculus (current Disp) | Linear Effect-Wiring |
+| | Tree Calculus (current Disp) | Boxed Wire-Tree Calculus |
 |---|---|---|
-| **Core data/code** | 1 shape (`Leaf`/`Stem`/`Fork` in [core/primitives.disp](../core/primitives.disp)) | 4 enums + 3 records (`WireTy`, `Iso`, `Circuit`, `WVal`; `Sig`, `Program`, `OpSpec`, `OpHandler`) |
-| **Evaluator state** | 2 enums (`Machine`, `MFrame` in [lib/machine.disp](../lib/machine.disp)), + 4-variant `Val` for open terms ([core/sym_machine.disp](../core/sym_machine.disp)) | Streams `WVal` through fixed `Program.defs` (or lowers directly to native code / netlists) |
-| **Copy / drop / effects** | Implicit in `S`/`K`; effects bolted on via `Eff` ([core/eff.disp](../core/eff.disp)) | Explicit op enums (`AncillaOp`, `ForgetOp`, `CpuOp`, …) |
-| **Hardware IRs** | Separate per target (`lib/x86/isa.disp`, `lib/gpu/ir.disp`, `lib/wasm/eval.disp`) or mid-level RVSDG ([RVSDG_VDC_PLAN.md](RVSDG_VDC_PLAN.md)) | Same `Circuit(Op)` across all layers |
-| **Code vs. data** | Unified (every normal form is directly runnable) | Explicit split (`Program` is inert data; `Eval` runs it) |
+| **Core ADT** | 1 shape (`Leaf`/`Stem`/`Fork` in [core/primitives.disp](../core/primitives.disp)) | 2-shape wire value (`Leaf`/`Fork`) + 8-ctor `Node` + `WireEdge` |
+| **Evolution** | 3-rule `apply` + `Machine`/`MFrame` ([lib/machine.disp](../lib/machine.disp)) | 1 `eval(graph, inputs)` streaming trees through fixed port edges |
+| **Code vs. data** | Identical (normal forms *are* runnable) | Separate (`Graph` is inert data; `Box(self_interp)` runs it) |
+| **Copy / drop / heat** | Implicit in `S`/`K`; effects via `Eff` ([core/eff.disp](../core/eff.disp)) | Explicit (`Leaf`+`c_cnot` for copy, `Forget` for erasure) |
+| **Hardware IRs** | Separate per target (`lib/x86/isa.disp`, `lib/gpu/ir.disp`, `lib/wasm/eval.disp`) or mid-level RVSDG ([RVSDG_VDC_PLAN.md](RVSDG_VDC_PLAN.md)) | Same closed `Graph`; backends intercept `Box` hashes |
+| **Confluence under reflection** | Normal forms only; unguarded reflection on live terms [breaks confluence](https://arxiv.org/pdf/1512.03861#page=6) | Guaranteed (graphs-as-data are always inert) |
 
 ---
 
-## 5. Prior Work & Positioning
+## 4. Prior Work
 
-- **[HUGR](https://arxiv.org/pdf/2510.11420#page=2) (Quantinuum, 2025):** closest production IR — hierarchical dataflow graph with first-class linear wires, `Conditional` and [`TailLoop`](https://arxiv.org/pdf/2510.11420#page=3), and extensible op dialects ([linear types built in unlike MLIR](https://arxiv.org/pdf/2510.11420#page=5)). No reflection, no proofs, no closed base semantics.
-- **[Open Hypergraphs](https://arxiv.org/pdf/2305.01041#page=1) (Wilson & Zanasi, 2023):** flat integer-array representation of string diagrams with linear sequential / logarithmic parallel composition and tensor product.
+- **[HUGR](https://arxiv.org/pdf/2510.11420#page=2) (Quantinuum, 2025):** hierarchical linear-wire dataflow graph with `Conditional`, [`TailLoop`](https://arxiv.org/pdf/2510.11420#page=3), and open dialect extensions ([linear types built in unlike MLIR](https://arxiv.org/pdf/2510.11420#page=5)). No reflection, proofs, or closed base semantics.
+- **[Open Hypergraphs](https://arxiv.org/pdf/2305.01041#page=1) (Wilson & Zanasi, 2023):** flat integer-array representation of string diagrams with linear sequential / logarithmic parallel composition.
 - **[Diagrammatic Digital Circuits](https://arxiv.org/pdf/1703.10247#page=1) (Ghica, Jung & Lopez, 2017), [`TOF`](https://arxiv.org/pdf/1804.10360#page=1) (Cockett & Comfort, 2018), and [Information Effects / Π](https://web.archive.org/web/20161007070937id_/http://www.cs.indiana.edu/~sabry/papers/information-effects.pdf#page=1) (James & Sabry, POPL 2012):** reversible monoidal wiring calculi with explicit creation/erasure effects.
-- **[Compiling to Categories](https://conal.net/papers/compiling-to-categories/compiling-to-categories.pdf#page=1) (Conal Elliott, 2017):** single point-free categorical wiring core interpreted across hardware circuits, autodiff, and intervals (Cartesian, non-reflective).
-- **[MimIR](https://arxiv.org/pdf/2411.07443#page=1) (Leißa et al., 2024/POPL 2025):** pure type system graph IR with plugin `axioms`, though [rewrites live outside in C++](https://arxiv.org/pdf/2411.07443#page=3) and [axioms carry no internal implementation](https://arxiv.org/pdf/2411.07443#page=4).
-- **[Interaction Combinators](https://web.archive.org/web/20130509130326id_/http://citeseerx.ist.psu.edu/viewdoc/download?doi=10.1.1.57.5761&rep=rep1&type=pdf#page=1) (Lafont, 1997) & Vine / IVM ([awesome-langs/vine.md](awesome-langs/vine.md)):** linear-by-default local net runtime using read-only `graft` definitions to avoid code copying; no reflection or proofs.
-- **Limits of pure local graph rewriting:** local pairwise rules cannot see graph cycles/sharing beyond their tree unrolling ([Boldi & Vigna](https://vigna.di.unimi.it/ftp/papers/FibrationsOfGraphs.pdf#page=16); [Klavins, Ghrist & Lipsky](https://www2.math.upenn.edu/~ghrist/preprints/icra2004.pdf#page=3)), and no universal history-free reversible interaction net is known ([Salikhmetov](https://arxiv.org/pdf/1806.07275#page=4)).
+- **[Compiling to Categories](https://conal.net/papers/compiling-to-categories/compiling-to-categories.pdf#page=1) (Conal Elliott, 2017):** point-free categorical wiring interpreted across hardware circuits, autodiff, and intervals.
+- **[MimIR](https://arxiv.org/pdf/2411.07443#page=1) (Leißa et al., 2024/POPL 2025):** pure type system graph IR with plugin `axioms` ([rewrites outside in C++](https://arxiv.org/pdf/2411.07443#page=3), [axioms carry no internal implementation](https://arxiv.org/pdf/2411.07443#page=4)).
+- **[Interaction Combinators](https://web.archive.org/web/20130509130326id_/http://citeseerx.ist.psu.edu/viewdoc/download?doi=10.1.1.57.5761&rep=rep1&type=pdf#page=1) (Lafont, 1997) & Vine / IVM ([awesome-langs/vine.md](awesome-langs/vine.md)):** linear-by-default local net runtime with read-only `graft` definitions; no reflection or proofs.
+- **Limits of pure local graph rewriting:** local pairwise rules cannot see graph cycles/sharing beyond tree unrollings ([Boldi & Vigna](https://vigna.di.unimi.it/ftp/papers/FibrationsOfGraphs.pdf#page=16); [Klavins, Ghrist & Lipsky](https://www2.math.upenn.edu/~ghrist/preprints/icra2004.pdf#page=3)), and no universal history-free reversible interaction net is known ([Salikhmetov](https://arxiv.org/pdf/1806.07275#page=4)).
 
 ---
 
-## 6. Notes on Internalization (Shrinking the Core Further)
+## 5. Using the [studio](linear-effect-wiring/index.html)
 
-Several constructs in Section 3 can be collapsed into `Op` or flat wiring, exposing a clean spectrum between an **algebraic proof view** and a **minimal flat graph view**:
+### 5.1 A program on a wire
 
-1. **`Call(Nat)` internalizes into `Op` immediately.** A program's defined functions are simply a local op enum (`DefId`) whose `OpSpec.default_impl` maps each ID to its body `Circuit`. Inlining becomes a standard lowering handler; separate compilation keeps the tag opaque; `.opt.disp` overrides swap the handler.
-2. **All tensor `Iso`s (`Id`, `SwapPair`, `AssocPair`, `UnitPair`) vanish in a flat port graph.** Those constructors only exist because `Seq`/`Par` is a syntax tree. In an Open-Hypergraph / HUGR flat port graph (`WireEdge { src_node, src_port, dst_node, dst_port }`), wire permutations and re-bracketing are zero nodes — just port indices.
-3. **`Fold`/`Unfold` internalize into `MuOp`**, keeping the static hardware fragment completely free of recursion machinery.
-4. **`Switch` and `Loop` can optionally internalize as *scoped `Op`s* (ops carrying child regions).** Giving every node the single uniform shape `Node { op, ins, outs, regions }` — as in MLIR/HUGR — collapses the entire IR to one region type and one node type, and lets `WithAncilla` (Bennett compute–copy–uncompute), `GpuKernel`, `Controlled`, and `Try/Catch` all be ordinary scoped ops:
-   ```disp
-   export Record.new("WireEdge", {
-   	src_node : Nat,
-   	src_port : Nat,
-   	dst_node : Nat,
-   	dst_port : Nat,
-   })
+1. Load `copy_bit` and press **End**. With the default input, the circuit produces two ones.
+2. Choose **Use graph → Invert**. This loads the current circuit and its example values into the inverter. The Reflection pane shows the input and a preview of the result. Step through the inverter to see how it constructs the inverse.
+3. Open **After → Wire to interpreter**. The editor creates an ordinary graph with two boxes. It pauses just after the first box fires, with the inverse on the middle wire. Open the wire to inspect that value, drag its diagram to the shelf, or press **→** to run the interpreter.
+4. Try **Inputs** with two zeros, then with a zero and a one. The inverse recovers the original bit for matching copies. For unequal copies the scratch bit reaches `Unleaf` as a fork and the assertion fails.
 
-   export Enum.new("Graph", {Op} => Enum.fix({Self} => <
-   	GRegion : [List(WireTy), List(WireTy), List(Pair(Op, List(Self))), List(WireEdge)]
-   >))
-   ```
-   The tradeoff: keeping `Switch` and `Loop` fixed lets linearity checking and `dagger` stay hardcoded in ~10 lines; making them scoped `Op`s requires each scoped op to declare its wire-threading / inversion rule in `OpSpec`.
-5. **`WVal` can reuse Disp's native `Tree`** as the untyped dynamic representation at the `Eval` boundary, with `WireTy` acting as a refinement predicate on `Tree`.
+**Dagger** builds an inverse directly in the host. The two-box example performs the transformation and interpretation in the graph evaluator. Scrubbing backward replays recorded states. A run can have a trace even when the program has no inverse.
 
----
+### 5.2 Building and editing
 
-## 7. Tradeoffs & Open Questions
+Turn on **Live** (**L**) and try `cnot` with both bits set. The target output is zero. Tap the control input to clear it and the target output becomes one. The camera and your selection stay put. Live recomputes the current circuit on each input or wiring edit. Each wire shows its last value during the run, even after another node consumed it. An incomplete circuit shows the pins that need wiring and clears its old results.
 
-- **Higher-order functions:** not primitive; closures are explicit pairs `(circuit_id, captured_env)` run via `Eval`.
-- **Self-interpretation vs. static typing:** a single generic `interp` runs over uniform dynamic `WVal`/`Tree` wires, erasing static `WireTy` at `Eval` (or indexing `Circuit` dependently).
-- **Surface ergonomics:** writing `Distrib ; Switch ; merge` by hand is noisy; a surface frontend with ordinary variables, `if`, and `while` should elaborate into explicit wiring + `AncillaOp`/`ForgetOp`.
-- **Timed / racy concurrency:** order-independent wiring guarantees determinism; races and physical timing enter as explicit effects in `Σ`.
+Choose **Repeat** beside Live to replay the steps in a loop. **Pause** stops motion. To inspect one instant, scrub or step through the timeline. This leaves Live and shows just the packets present at that step. The interactive I/O examples wait for replies between turns, so Live and Repeat are disabled there.
 
----
+Choose **Add** (**N**) to search primitives and boxes. Each row shows the input and output counts. Enter chooses the first available result. You can also double-click empty space to place a node there. On a selected wire, Add connects the first input and output automatically. Uncheck **Insert on wire** to place a separate node. Deleting a node keeps the circuit’s boundary pins available for a replacement.
 
-## 8. Visualization Notes (JS Interactive Explorer)
+Use the wheel or spread two fingers over a box, switch arm or loop body. The same drawing stays under the pointer as the breadcrumbs change. Once inside, click a neighboring circuit to edit it directly. Zoom out to return to the parent. **Fit** frames the current circuit. During playback, zoom keeps the running circuit selected. Pause to change which circuit you edit.
 
-Because circuits are strictly series-parallel nested boxes (or port graphs with structured `Switch`/`Loop` regions), a zero-dependency browser visualizer can give immediate physical intuition without force-directed layout chaos:
+On a phone, drag the background to pan. You can also double-tap a box to open it and use the back arrow to return. Tap **Select** to pick several nodes. Join pins with a drag or tap each in turn. A red pin also offers **Fix wire…**. Tap a wire and choose **Insert on wire** to add a box. Drag the timeline to scrub, or tap the speed button (**1×** by default) to change speed and stepping mode.
 
-1. **Animated linear signal packets + heat tray:** render `Seq` horizontally, `Par` vertically, `Switch` as stacked arms (dimming the untaken arm), and `Loop` with a curved top back-edge. Values travel as single colored pills along wires (visually enforcing linearity: a wire never forks without an explicit copy box). Every `ForgetBit` sink emits a red "heat puff" into an **Entropy / Residue Tray**.
-2. **Forward / Reverse scrubber:** on `Circuit(Empty)` (e.g. `c_cnot`), hitting Reverse flips every arrow and replays packets back to the inputs with zero history. On irreversible circuits (`c_nat_add`), trying to scrub backward highlights the exact residue bits from the Entropy Tray required to undo each `ForgetBit`.
-3. **Semantic zoom on `Op`s (handler slider):** clicking `Op(CpuOp.U64Add)` smoothly expands it in-place into its `OpSpec.default_impl` bit-level circuit and collapses it back, updating a live cost meter (native ops vs. bit-wires vs. ancillas vs. heat puffs).
-4. **Live reflection split-pane:** run a meta-circuit like `dagger` on the left whose input wire carries a miniature visual of a target circuit `C` on the right; as `dagger` walks `C`'s AST, nodes in `C` highlight and flip, and passing the result into an `Op(MetaOp.Eval)` box unfolds it into a live executable sub-canvas.
+- Drag a primitive or a box from **Build** onto a wire to insert it. The preview shows whether any pins will still need wiring. Connecting an occupied pin replaces the old connection. Click a red pin to repair it.
+- Select several nodes with Shift and press **B** to extract a box, or select one box and press **U** to inline it. The shelf groups boxes by structural hash. Names and display annotations do not affect that hash.
+- Double-click also opens a child circuit. Its arguments come from the selected execution. An untaken branch starts with blank values. Changing a child input is a temporary experiment. Changing the child graph updates that occurrence in its parent. The shelf definition stays intact.
+- An edit to one call leaves other calls to the same definition alone. In step mode the parent and its ancestors restart at step zero. Undo restores the previous graph and execution step. In Live mode the parent shows the new result when you return. To try this, load `copy_bit`, press **End** and zoom into the `fork` arm inside `cnot`. Connect the third input directly to the second output and delete the inverter. Return to the root and press **End**. The second output changes from one to zero.
+- Choose a graph from an input pad or drag a preset, shelf box or Reflection diagram onto a compatible input. **Edit copy** opens a separate workspace. Use **Back** to return to the suspended run, **Use edited graph** to replace the original program input, or **Pin to shelf** to keep the result in this browser.
+- **Code → Disp function** accepts a linear subset with calls, tuples, local bindings, tree construction and simple conditionals over wires. Each wire must be consumed once. The first parameter group supplies operations when needed. The editor checks `@bind` comments against the definitions in scope. **Copy full graph** includes nested definitions and annotations for pasting into **Graph.new** on another canvas.
+
+A dot on **Code** marks an unfinished draft. The tab keeps a separate draft for each call, along with its bindings and text selection. Switch presets and look for **Draft** to resume. Unsaved copies appear in **Presets → Unfinished copies**. If the graph changes under a draft, review it before allowing the draft to replace the graph. **Discard edits** reloads the current circuit. Drafts last until you close or reload the page.
+
+### 5.3 Reading the four views
+
+| View | What the display means |
+|---|---|
+| Signal | Step through the recorded wire values. Enter a box to see its internal execution. |
+| Heat | Count encoded bits discarded at executed `Forget` nodes. Native overrides hide their internal work. The separate `meta_heat_audit` program counts static sites, including untaken arms. |
+| Hardware | Inspect inferred shapes and potential register layouts. A tested override can replace a box. The displayed match count covers only the inputs checked. |
+| Reflection | Inspect programs carried by wires. A preview uses the precomputed result. A live wire shows the value at the selected step. |
+
+The [preset library](linear-effect-wiring/presets/index.js) has 25 examples across reversible logic, scratch space, arithmetic, hardware, recursive trees, reflection and coroutine I/O. Try the four-bit adder in reverse, compare the two adders' depths, or resume the echo program from the **I/O** tab.
+
+### 5.4 Implementation boundaries
+
+The [evaluator](linear-effect-wiring/core/eval.js) records steps for the [canvas](linear-effect-wiring/ui/canvas.js). [Graph values](linear-effect-wiring/core/tree.js) use the same tree representation as other data. The [program controls](linear-effect-wiring/ui/programs.js) recover display labels on an inverse only after checking the result against the host inversion. The [function editor](linear-effect-wiring/core/surface.js) and [graph editor](linear-effect-wiring/core/disp_codec.js) both update the same graph.
+
+The browser runs JavaScript. Full Disp module elaboration, proofs of override equivalence, machine-code generation and measured hardware costs remain open. The [core checks](linear-effect-wiring/check.mjs) exercise every preset, and the [browser scenarios](linear-effect-wiring/check_ui.mjs) cover authoring, playback and touch input.
+
+### 5.5 Running the checks
+
+Use Node 24 in [the studio directory](linear-effect-wiring/). Run `npm ci --ignore-scripts` and `npx --no-install playwright-core install --with-deps chromium --only-shell` on a fresh Ubuntu runner. Run `CHROMIUM_PATH=bundled npm test` to exercise the engine and the browser. On machines with system Chromium, `npm test` uses `chromium` on the path. An absolute `CHROMIUM_PATH` selects a specific executable. The browser suite starts its own loopback server on a free port and closes it on exit.
+
+The [workflow](../.github/workflows/linear-effect-wiring.yml) runs for changes to the studio or workflow in pull requests and on pushes to main. It can also run manually.

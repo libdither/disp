@@ -1,0 +1,36 @@
+name: Wire-Tree Studio
+
+on:
+  pull_request:
+    paths:
+      - 'research/linear-effect-wiring/**'
+      - '.github/workflows/linear-effect-wiring.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'research/linear-effect-wiring/**'
+      - '.github/workflows/linear-effect-wiring.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  studio:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: research/linear-effect-wiring
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: research/linear-effect-wiring/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npx --no-install playwright-core install --with-deps chromium --only-shell
+      - run: timeout 180s npm test
+        env:
+          CHROMIUM_PATH: bundled
