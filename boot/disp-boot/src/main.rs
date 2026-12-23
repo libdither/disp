@@ -6,6 +6,7 @@
 //!   disp-boot bench-x86 --a=HEX --b=HEX --args=U64,U64,U64,U64 [--mem=U64,...] [--reps=N] [--pairs=N] [--samples=N]
 //!   disp-boot wire-synth [--max-size=1..12] [--budget=N] [--threads=N]
 //!   disp-boot wire-evolve [--gens=N] [--budget=N] [--horizon=N] [--threads=N]
+//!   disp-boot wire-track-b --gen=1..4 [--archive-json=PATH] [--threads=N]
 //!   disp-boot wire-evolve-study [--threads=N]
 //!   disp-boot hash [--raw] <file.disp> <export_name>
 //!   disp-boot bootstrap [--root=.] -o <out_elf64>
@@ -83,7 +84,7 @@ fn try_run_embedded() -> bool {
     true
 }
 
-const USAGE: &str = "usage: disp-boot <run-file|test|hash|bootstrap|run-dag|pack|bench-x86|wire-synth|wire-evolve|wire-evolve-study> ...";
+const USAGE: &str = "usage: disp-boot <run-file|test|hash|bootstrap|run-dag|pack|bench-x86|wire-synth|wire-evolve|wire-evolve-study|wire-track-b> ...";
 
 fn positive(name: &str, value: &str) -> usize {
     value.parse().ok().filter(|&n| n > 0)
@@ -354,6 +355,32 @@ fn main() {
                 }
             }
             match disp_boot::wire::run_recursive_evolve(generations, budget, horizon, threads) {
+                Ok(out) => println!("{out}"),
+                Err(e) => die(&e),
+            }
+        }
+        "wire-track-b" => {
+            let mut gen = None;
+            let mut archive = None;
+            let mut threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+            for a in &args[1..] {
+                match a.split_once('=') {
+                    Some(("--gen", v)) if gen.is_none() => {
+                        gen = Some(v.parse().ok().filter(|n| (1..=4).contains(n))
+                            .unwrap_or_else(|| die("--gen must be in 1..=4")));
+                    }
+                    Some(("--archive-json", v)) if archive.is_none() => archive = Some(v),
+                    Some(("--threads", v)) => threads = positive("--threads", v),
+                    _ => die(&format!("wire-track-b: unknown or repeated arg {a:?}")),
+                }
+            }
+            let gen = gen.unwrap_or_else(|| die("wire-track-b requires --gen=1..4"));
+            let json = match archive {
+                None => "[]".to_owned(),
+                Some("-") => std::io::read_to_string(std::io::stdin()).unwrap_or_else(|e| die(&e.to_string())),
+                Some(path) => std::fs::read_to_string(path).unwrap_or_else(|e| die(&format!("{path}: {e}"))),
+            };
+            match disp_boot::wire::run_track_b(gen, &json, threads) {
                 Ok(out) => println!("{out}"),
                 Err(e) => die(&e),
             }

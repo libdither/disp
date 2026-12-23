@@ -1,10 +1,10 @@
 #!/usr/bin/env python
-"""Phase 2/5 x86-64 hardware control benchmark & lifetime break-even check.
+"""Phase 2/5 x86-64 hardware benchmark & lifetime break-even check.
 
-Emits handwritten x86-64 control loops (corresponding to the verified Phase 5 `triple_x`/`five_x`
-strength-reduction identities and Phase 2 4x-unrolled balanced array sum) through Disp's own
-`lib/x86/emit.disp`, checks instruction encoding with `x86_verify_encoded`, and runs paired AB/BA
-hardware cycle measurements via `disp-boot bench-x86`.
+Emits both handwritten x86-64 control loops and automatically lowered counted loops
+(`lower_unary_loop_x86` from certified `BitExpr` definitions in `lib/wire/synth_cert.disp`)
+through Disp's own `lib/x86/emit.disp`, checks instruction encoding with `x86_verify_encoded`,
+and runs paired AB/BA hardware cycle measurements via `disp-boot bench-x86`.
 """
 
 from fractions import Fraction
@@ -35,6 +35,23 @@ let emit := {code} => {
 	let bytes := x86_emit(code)
 	if (x86_verify_encoded(code, bytes)) { image_hex(bytes) } else { "" }
 }
+'''
+
+AUTO_PREAMBLE = r'''
+open use "lib/surface.disp"
+open use "lib/option.disp"
+open use "lib/wire/synth_cert.disp"
+open use raw "lib/raw_util.disp"
+open use raw "lib/io.disp"
+open use raw "lib/x86/emit.disp"
+open use raw "lib/x86/verify.disp"
+open use raw "lib/flywheel/elf_audit.disp"
+
+let emit_opt := {opt} =>
+	if let Some(code) = opt {
+		let bytes := x86_emit(code)
+		if (x86_verify_encoded(code, bytes)) { image_hex(bytes) } else { "" }
+	} else { "" }
 '''
 
 PROGRAMS = {
@@ -130,7 +147,27 @@ PROGRAMS = {
 	XInstr.ShrImm(Reg.RAX, 32),
 	XInstr.Ret,
 ]''',
+    "auto_triple_loop": r'''lower_unary_loop_x86(BitExpr.BAdd(BitExpr.BVar(0), BitExpr.BShl1(BitExpr.BVar(0))), true)''',
+    "auto_five_loop": r'''lower_unary_loop_x86(BitExpr.BAdd(BitExpr.BVar(0), BitExpr.BShl1(BitExpr.BShl1(BitExpr.BVar(0)))), true)''',
+    "auto_nine_spec_loop": r'''{
+	let x := BitExpr.BVar(0)
+	let x2 := BitExpr.BAdd(x, x)
+	let x3 := BitExpr.BAdd(x2, x)
+	let x4 := BitExpr.BAdd(x3, x)
+	let x5 := BitExpr.BAdd(x4, x)
+	let x6 := BitExpr.BAdd(x5, x)
+	let x7 := BitExpr.BAdd(x6, x)
+	let x8 := BitExpr.BAdd(x7, x)
+	lower_unary_loop_x86(BitExpr.BAdd(x8, x), true)
+}''',
+    "auto_nine_comp_lea_loop": r'''{
+	let x := BitExpr.BVar(0)
+	let x3 := BitExpr.BAdd(x, BitExpr.BShl1(x))
+	lower_unary_loop_x86(BitExpr.BAdd(x3, BitExpr.BShl1(x3)), true)
+}''',
 }
+
+AUTO_PROGRAMS = {"auto_triple_loop", "auto_five_loop", "auto_nine_spec_loop", "auto_nine_comp_lea_loop"}
 
 
 def counter_hz(cpu: int, kind: str) -> Fraction:
@@ -150,7 +187,26 @@ def strict_crossover(setup_ns: int, saving_ns: Fraction) -> int | None:
     return ratio.numerator // ratio.denominator + 1
 
 
-def emit_pair(name_a: str, name_b: str) -> tuple[str, str, int]:
+def run_disp_emit(prog: str, label: str, timeout_s: int = 240) -> tuple[dict[str, str], int]:
+    t0 = perf_counter_ns()
+    r = subprocess.run(
+        [
+            "systemd-run", "--user", "--scope", "-q",
+            "-p", "MemoryMax=3G", "-p", "MemorySwapMax=256M",
+            "timeout", f"{timeout_s}s", str(DISP), "run", "-e", prog,
+        ],
+        cwd=ROOT,
+        env=dict(os.environ, DISP_ROOT=str(ROOT)),
+        text=True,
+        capture_output=True,
+    )
+    elapsed = perf_counter_ns() - t0
+    if r.returncode != 0:
+        raise RuntimeError(f"x86 emit failed for {label}:\n{r.stdout}\n{r.stderr}")
+    return dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line), elapsed
+
+
+def emit_handwritten_pair(name_a: str, name_b: str) -> tuple[str, str, int]:
     prog = (
         PREAMBLE
         + f'let code_a := {PROGRAMS[name_a]}\n'
@@ -161,25 +217,29 @@ def emit_pair(name_a: str, name_b: str) -> tuple[str, str, int]:
         + '  IO.print(raw_str_concat(["b=", emit(code_b)]))\n'
         + '}\n'
     )
-    t0 = perf_counter_ns()
-    r = subprocess.run(
-        [
-            "systemd-run", "--user", "--scope", "-q",
-            "-p", "MemoryMax=3G", "-p", "MemorySwapMax=256M",
-            "timeout", "120s", str(DISP), "run", "-e", prog,
-        ],
-        cwd=ROOT,
-        env=dict(os.environ, DISP_ROOT=str(ROOT)),
-        text=True,
-        capture_output=True,
-    )
-    elapsed = perf_counter_ns() - t0
-    if r.returncode != 0:
-        raise RuntimeError(f"x86 emit failed for {name_a}/{name_b}:\n{r.stdout}\n{r.stderr}")
-    out = dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line)
+    out, elapsed = run_disp_emit(prog, f"{name_a}/{name_b}", timeout_s=120)
     if not out.get("a") or not out.get("b"):
         raise RuntimeError(f"x86_verify_encoded rejected {name_a} or {name_b}")
     return out["a"], out["b"], elapsed
+
+
+def emit_all_auto() -> tuple[dict[str, str], int]:
+    names = sorted(AUTO_PROGRAMS)
+    defs = "".join(f"let p_{n} := {PROGRAMS[n]}\n" for n in names)
+    prints = "".join(f'  _ <- IO.print(raw_str_concat(["{n}=", emit_opt(p_{n})]))\n' for n in names[:-1])
+    last = names[-1]
+    prog = (
+        AUTO_PREAMBLE + defs
+        + 'let eff_bind := IO.bind\nmain := {\n'
+        + prints
+        + f'  IO.print(raw_str_concat(["{last}=", emit_opt(p_{last})]))\n'
+        + '}\n'
+    )
+    out, elapsed = run_disp_emit(prog, "automated lower_unary_loop_x86 batch", timeout_s=240)
+    for n in names:
+        if not out.get(n):
+            raise RuntimeError(f"x86_verify_encoded or lower_unary_loop_x86 rejected {n}")
+    return out, elapsed
 
 
 def bench(a_hex: str, b_hex: str, args: list[int], mem: list[int] | None = None, reps: int = 256, pairs: int = 24) -> tuple[dict, int]:
@@ -199,7 +259,18 @@ def bench(a_hex: str, b_hex: str, args: list[int], mem: list[int] | None = None,
     return json.loads(r.stdout), elapsed
 
 
-def summarize(label: str, a_hex: str, b_hex: str, rep: dict, emit_ns: int, bench_ns: int, cpu: int) -> dict:
+def summarize(
+    label: str,
+    kind: str,
+    emit_scope: str,
+    a_hex: str,
+    b_hex: str,
+    rep: dict,
+    emit_ns: int,
+    bench_ns: int,
+    cpu: int,
+    control_emit_ns: int = 0,
+) -> dict:
     pairs_data = rep["pairs"]
     expected_orders = ["AB", "BA"] * (len(pairs_data) // 2)
     if [p["order"] for p in pairs_data] != expected_orders:
@@ -217,13 +288,12 @@ def summarize(label: str, a_hex: str, b_hex: str, rep: dict, emit_ns: int, bench
     hz = counter_hz(cpu, rep["counter_kind"])
     freq_ghz = float(hz) / 1e9
     saving_ns = Fraction(str(med_delta)) * Fraction(10**9) / hz
-    # Note: readiness_ns covers incremental emit + encode-check + hardware bench for this pair
-    # (does not include upstream Disp semantic proof time).
-    readiness_ns = emit_ns + bench_ns
+    readiness_ns = emit_ns + control_emit_ns + bench_ns
     crossover = strict_crossover(readiness_ns, saving_ns) if reliable else None
-    return {
+    out = {
         "benchmark": label,
-        "kind": "handwritten_control_loop_encoded_via_disp",
+        "kind": kind,
+        "emit_scope": emit_scope,
         "bytes_a": len(a_hex) // 2,
         "bytes_b": len(b_hex) // 2,
         "return_value": rep["value"],
@@ -242,11 +312,17 @@ def summarize(label: str, a_hex: str, b_hex: str, rep: dict, emit_ns: int, bench
         "quartiles_saving_cycles": [round(q1, 2), round(med_delta, 2), round(q3, 2)],
         "median_iqr_cycles": round(noise, 2),
         "speedup_x": round(a_cyc / b_cyc, 3) if b_cyc > 0 else 1.0,
-        "incremental_emit_ms": round(emit_ns / 1e6, 2),
         "bench_ms": round(bench_ns / 1e6, 2),
-        "strict_breakeven_calls_emit_plus_bench": crossover,
+        "strict_breakeven_calls_readiness_plus_bench": crossover,
         "raw_deltas_cycles": deltas,
     }
+    if emit_scope == "per_pair":
+        out["incremental_emit_ms"] = round(emit_ns / 1e6, 2)
+    else:
+        out["shared_auto_verify_and_emit_batch_ms"] = round(emit_ns / 1e6, 2)
+        if control_emit_ns:
+            out["control_pair_emit_ms"] = round(control_emit_ns / 1e6, 2)
+    return out
 
 
 def main() -> None:
@@ -260,21 +336,48 @@ def main() -> None:
     y_ref = 7
     for _ in range(256):
         y_ref = (y_ref * 5 + 1) & 0xFFFFFFFF
+    z_ref = 7
+    for _ in range(256):
+        z_ref = (z_ref * 9 + 1) & 0xFFFFFFFF
     arr_ref = sum(arr259) & 0xFFFFFFFF
 
     specs = [
-        ("cegis_triple_imul_vs_lea_256", "triple_imul", "triple_lea", [7, 256, 0, 0], None, x_ref),
-        ("cegis_five_imul_vs_lea_256", "five_imul", "five_lea", [7, 256, 0, 0], None, y_ref),
-        ("phase2_array259_scalar_vs_unroll4_bal", "arr_scalar", "arr_unroll4", [0, 0, 0, 0], arr259, arr_ref),
+        ("cegis_triple_imul_vs_lea_256", "handwritten_control_loop_encoded_via_disp", "triple_imul", "triple_lea", [7, 256, 0, 0], None, x_ref),
+        ("cegis_five_imul_vs_lea_256", "handwritten_control_loop_encoded_via_disp", "five_imul", "five_lea", [7, 256, 0, 0], None, y_ref),
+        ("phase2_array259_scalar_vs_unroll4_bal", "handwritten_control_loop_encoded_via_disp", "arr_scalar", "arr_unroll4", [0, 0, 0, 0], arr259, arr_ref),
+        ("auto_triple_imul_vs_lower_unary_loop_256", "automated_lower_unary_loop_x86_vs_imul_control", "triple_imul", "auto_triple_loop", [7, 256, 0, 0], None, x_ref),
+        ("auto_five_imul_vs_lower_unary_loop_256", "automated_lower_unary_loop_x86_vs_imul_control", "five_imul", "auto_five_loop", [7, 256, 0, 0], None, y_ref),
+        ("auto_nine_spec_vs_comp_lea_lower_unary_loop_256", "automated_lower_unary_loop_x86_both_sides", "auto_nine_spec_loop", "auto_nine_comp_lea_loop", [7, 256, 0, 0], None, z_ref),
     ]
 
+    handwritten_cache: dict[str, tuple[str, int]] = {}
+    auto_hex, auto_batch_ns = emit_all_auto()
     experiments = []
-    for label, ka, kb, args, mem, expected in specs:
-        a_hex, b_hex, emit_ns = emit_pair(ka, kb)
+    for label, kind, ka, kb, args, mem, expected in specs:
+        if ka not in AUTO_PROGRAMS and kb not in AUTO_PROGRAMS:
+            a_hex, b_hex, emit_ns = emit_handwritten_pair(ka, kb)
+            handwritten_cache[ka] = (a_hex, emit_ns)
+            handwritten_cache[kb] = (b_hex, emit_ns)
+            emit_scope, control_emit_ns = "per_pair", 0
+        else:
+            a_hex = auto_hex[ka] if ka in AUTO_PROGRAMS else handwritten_cache[ka][0]
+            b_hex = auto_hex[kb] if kb in AUTO_PROGRAMS else handwritten_cache[kb][0]
+            emit_ns = auto_batch_ns
+            if ka not in AUTO_PROGRAMS:
+                emit_scope = "shared_4_program_verified_batch_plus_control"
+                control_emit_ns = handwritten_cache[ka][1]
+            elif kb not in AUTO_PROGRAMS:
+                emit_scope = "shared_4_program_verified_batch_plus_control"
+                control_emit_ns = handwritten_cache[kb][1]
+            else:
+                emit_scope = "shared_4_program_verified_batch"
+                control_emit_ns = 0
         rep, bench_ns = bench(a_hex, b_hex, args, mem=mem, reps=256, pairs=24)
         if rep["value"] != expected:
             raise RuntimeError(f"{label} return value mismatch: got {rep['value']} != expected {expected}")
-        experiments.append(summarize(label, a_hex, b_hex, rep, emit_ns, bench_ns, cpu))
+        experiments.append(
+            summarize(label, kind, emit_scope, a_hex, b_hex, rep, emit_ns, bench_ns, cpu, control_emit_ns)
+        )
 
     print(json.dumps({"core": cpu, "experiments": experiments}, indent=2))
 

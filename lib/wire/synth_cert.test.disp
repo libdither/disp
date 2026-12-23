@@ -106,3 +106,35 @@ test gpu_ok(avg_carryless, [xs, ys], [u(8), top, top]) = true
 test gpu_ok(carry_save, [xs, ys], [u(17), U64.zero, U64.zero]) = true
 test gpu_ok(isolate_plus_clear, [xs], xs) = true
 test gpu_ok(complement, [xs], [U64.sub(all_bits, u(7)), U64.zero, U64.sub(top, U64.one)]) = true
+
+// Automated counted x86-64 loop lowering for unary certified BitExprs.
+let six_expr := BitExpr.BShl1(triple_x)
+let nine_expr := BitExpr.BAdd(triple_x, BitExpr.BShl1(triple_x))
+let rec iter_bit := {n, e, inc, a} =>
+	if (is_zero(n)) { a }
+	else {
+		let b := bit_eval(5, {_i} => a, e)
+		iter_bit(nat_pred(n), e, inc, if (inc) { plus(5, b, one_word(5)) } else { b })
+	}
+let run_loop := {e, inc, a, n} =>
+	if let Some(code) = lower_unary_loop_x86(e, inc) {
+		let bytes := x86_emit(code)
+		let want := (iter_bit(n, e, inc, a), zeros(5))
+		x86_verify_encoded(code, bytes) &&
+			x86_exec(x86_decode_bytes(bytes).snd, [(a, ones(5)), u(n)], [], 128) == XStatus.Done(want, [])
+	} else { false }
+let loop_uses_lea := {e, scale} =>
+	if let Some(code) = lower_unary_loop_x86(e, false) {
+		code.tail.tail.tail.head == XInstr.Lea(Reg.RAX, Reg.RDI, Reg.RDI, scale, 0)
+	} else { false }
+test loop_uses_lea(triple_x, 2) = true
+test loop_uses_lea(five_x, 4) = true
+test run_loop(triple_x, false, ones(5), 3) = true
+test run_loop(triple_x, true, u(7).fst, 4) = true
+test run_loop(five_x, false, u(13).fst, 3) = true
+test run_loop(five_x, true, ones(5), 2) = true
+test run_loop(six_expr, false, u(11).fst, 3) = true
+test run_loop(nine_expr, true, u(5).fst, 4) = true
+test run_loop(nine_expr, true, ones(5), 0) = true
+test lower_unary_loop_x86(BitExpr.BAdd(x, y), false) = None
+test lower_unary_loop_x86(BitExpr.BNot(BitExpr.BVar(4)), false) = None

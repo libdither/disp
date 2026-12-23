@@ -3,9 +3,7 @@
 //! policy evolver (Phase 6) for `lib/wire/`.
 //!
 //! Zero external crates beyond `rustc-hash` (already a `disp-boot` dependency).
-//! Every algebraic rewrite emits an explicit `(path, rule)` trace in the exact
-//! format verified by `lib/wire/search.disp`'s kernel-checked `wtrace_sound`,
-//! so Rust search remains completely untrusted.
+//! Rust is untrusted. Disp checks (path, rule) traces in search.disp and bit_proof.disp.
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -757,6 +755,297 @@ impl BitExpr {
     }
 }
 
+// ---- Compositional shift proofs (lib/wire/bit_proof.disp) ----
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShiftExpr {
+    SAtom(usize),
+    SZero,
+    SAdd(Box<Self>, Box<Self>),
+    SShl1(Box<Self>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShiftDir {
+    SLeft,
+    SRight,
+    SArg,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShiftRule {
+    SComm,
+    SAssocR,
+    SAssocL,
+    SZeroR,
+    SZeroL,
+    SShl1ToAdd,
+    SAddToShl1,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShiftStep {
+    pub path: Vec<ShiftDir>,
+    pub rule: ShiftRule,
+}
+
+fn shift_atoms() -> &'static [BitExpr; 4] {
+    use BitExpr::*;
+    static ATOMS: std::sync::OnceLock<[BitExpr; 4]> = std::sync::OnceLock::new();
+    ATOMS.get_or_init(|| {
+        let clear = |x: BitExpr| {
+            Bin(
+                BitBinaryOp::And,
+                Box::new(x.clone()),
+                Box::new(Bin(BitBinaryOp::Sub, Box::new(x), Box::new(Const(1)))),
+            )
+        };
+        let isolate = Bin(
+            BitBinaryOp::And,
+            Box::new(Var(0)),
+            Box::new(Un(BitUnaryOp::Neg, Box::new(Var(0)))),
+        );
+        [Var(0), clear(Var(0)), isolate, clear(clear(Var(0)))]
+    })
+}
+
+/// Keep exact atom subterms (e.g. x - 1) even when an earlier spelling has the same signature.
+fn shift_class(e: &BitExpr) -> (bool, bool) {
+    fn contains(term: &BitExpr, e: &BitExpr) -> bool {
+        term == e
+            || match term {
+                BitExpr::Un(_, a) => contains(a, e),
+                BitExpr::Bin(_, a, b) => contains(a, e) || contains(b, e),
+                _ => false,
+            }
+    }
+    (
+        ShiftExpr::project(e).is_some(),
+        shift_atoms().iter().any(|term| contains(term, e)),
+    )
+}
+
+impl ShiftExpr {
+    fn add(l: Self, r: Self) -> Self {
+        Self::SAdd(Box::new(l), Box::new(r))
+    }
+
+    fn times_x(k: usize) -> Self {
+        (0..k)
+            .map(|_| Self::SAtom(0))
+            .reduce(|sum, x| Self::add(x, sum))
+            .unwrap_or(Self::SZero)
+    }
+
+    fn expand(&self) -> BitExpr {
+        match self {
+            Self::SAtom(i) => shift_atoms()[*i].clone(),
+            Self::SZero => BitExpr::Const(0),
+            Self::SAdd(a, b) => {
+                BitExpr::Bin(BitBinaryOp::Add, Box::new(a.expand()), Box::new(b.expand()))
+            }
+            Self::SShl1(a) => BitExpr::Un(BitUnaryOp::Shl1, Box::new(a.expand())),
+        }
+    }
+
+    fn project(e: &BitExpr) -> Option<Self> {
+        match e {
+            BitExpr::Const(0) => Some(Self::SZero),
+            BitExpr::Bin(BitBinaryOp::Add, a, b) => {
+                Some(Self::add(Self::project(a)?, Self::project(b)?))
+            }
+            BitExpr::Un(BitUnaryOp::Shl1, a) => Some(Self::SShl1(Box::new(Self::project(a)?))),
+            _ => shift_atoms()
+                .iter()
+                .position(|atom| atom == e)
+                .map(Self::SAtom),
+        }
+    }
+
+    fn to_disp(&self) -> String {
+        match self {
+            Self::SAtom(i) => format!("ShiftExpr.SAtom({i})"),
+            Self::SZero => "ShiftExpr.SZero".into(),
+            Self::SAdd(a, b) => format!("ShiftExpr.SAdd({}, {})", a.to_disp(), b.to_disp()),
+            Self::SShl1(a) => format!("ShiftExpr.SShl1({})", a.to_disp()),
+        }
+    }
+}
+
+fn shift_trace_to_disp(trace: &[ShiftStep]) -> String {
+    let steps = trace
+        .iter()
+        .map(|s| {
+            let path = s
+                .path
+                .iter()
+                .map(|d| format!("ShiftDir.{d:?}"))
+                .collect::<Vec<_>>();
+            format!(
+                "ShiftStep.new([{}], ShiftRule.{:?})",
+                path.join(", "),
+                s.rule
+            )
+        })
+        .collect::<Vec<_>>();
+    format!("[{}]", steps.join(", "))
+}
+
+fn shift_rewrite(e: &mut ShiftExpr, path: &[ShiftDir], rule: ShiftRule) -> Option<()> {
+    use ShiftDir::*;
+    use ShiftExpr::*;
+    use ShiftRule::*;
+    let mut at = e;
+    for dir in path {
+        at = match (dir, at) {
+            (SLeft, SAdd(a, _)) | (SRight, SAdd(_, a)) | (SArg, SShl1(a)) => a,
+            _ => return None,
+        };
+    }
+    *at = match (rule, &*at) {
+        (SComm, SAdd(a, b)) => SAdd(b.clone(), a.clone()),
+        (SAssocR, SAdd(ab, c)) => {
+            let SAdd(a, b) = &**ab else { return None };
+            SAdd(a.clone(), Box::new(SAdd(b.clone(), c.clone())))
+        }
+        (SAssocL, SAdd(a, bc)) => {
+            let SAdd(b, c) = &**bc else { return None };
+            SAdd(Box::new(SAdd(a.clone(), b.clone())), c.clone())
+        }
+        (SZeroR, SAdd(a, z)) | (SZeroL, SAdd(z, a)) if **z == SZero => (**a).clone(),
+        (SShl1ToAdd, SShl1(a)) => SAdd(a.clone(), a.clone()),
+        (SAddToShl1, SAdd(a, b)) if a == b => SShl1(a.clone()),
+        _ => return None,
+    };
+    Some(())
+}
+
+pub fn shift_trace_apply(e: &ShiftExpr, trace: &[ShiftStep]) -> Option<ShiftExpr> {
+    let mut out = e.clone();
+    for s in trace {
+        shift_rewrite(&mut out, &s.path, s.rule)?;
+    }
+    Some(out)
+}
+
+pub fn invert_shift_step(step: &ShiftStep) -> Option<ShiftStep> {
+    use ShiftRule::*;
+    let rule = match step.rule {
+        SComm => SComm,
+        SAssocR => SAssocL,
+        SAssocL => SAssocR,
+        SShl1ToAdd => SAddToShl1,
+        SAddToShl1 => SShl1ToAdd,
+        SZeroR | SZeroL => return None,
+    };
+    Some(ShiftStep {
+        path: step.path.clone(),
+        rule,
+    })
+}
+
+pub fn normalize_shift(e: &ShiftExpr) -> (ShiftExpr, Vec<ShiftStep>) {
+    use ShiftDir::*;
+    use ShiftExpr::*;
+    use ShiftRule::*;
+    fn emit(e: &mut ShiftExpr, path: &[ShiftDir], rule: ShiftRule, trace: &mut Vec<ShiftStep>) {
+        shift_rewrite(e, &[], rule).expect("normalizer rule must apply");
+        trace.push(ShiftStep {
+            path: path.to_vec(),
+            rule,
+        });
+    }
+    fn flatten(e: &mut ShiftExpr, path: &mut Vec<ShiftDir>, trace: &mut Vec<ShiftStep>) {
+        match e {
+            SShl1(a) => {
+                path.push(SArg);
+                flatten(a, path, trace);
+                path.pop();
+                emit(e, path, SShl1ToAdd, trace);
+            }
+            SAdd(l, r) => {
+                path.push(SLeft);
+                flatten(l, path, trace);
+                path.pop();
+                path.push(SRight);
+                flatten(r, path, trace);
+                path.pop();
+            }
+            _ => return,
+        }
+        let start = path.len();
+        let mut tail = e;
+        while let SAdd(l, r) = tail {
+            if **l == SZero {
+                emit(tail, path, SZeroL, trace);
+                break;
+            }
+            if **r == SZero {
+                emit(tail, path, SZeroR, trace);
+                break;
+            }
+            if !matches!(**l, SAdd(..)) {
+                break;
+            }
+            emit(tail, path, SAssocR, trace);
+            let SAdd(_, r) = tail else { unreachable!() };
+            tail = r;
+            path.push(SRight);
+        }
+        path.truncate(start);
+    }
+    let mut nf = e.clone();
+    let mut trace = Vec::new();
+    let mut path = Vec::new();
+    flatten(&mut nf, &mut path, &mut trace);
+    // Swap adjacent inversions on the right spine, preserving the remaining suffix.
+    loop {
+        let mut changed = false;
+        let mut tail = &mut nf;
+        path.clear();
+        while let SAdd(a, rest) = tail {
+            let SAtom(i) = **a else { unreachable!() };
+            let (b, suffix) = match &**rest {
+                SAdd(b, _) => (&**b, true),
+                b => (b, false),
+            };
+            if matches!(b, SAtom(j) if i > *j) {
+                changed = true;
+                if suffix {
+                    emit(tail, &path, SAssocL, &mut trace);
+                    path.push(SLeft);
+                    let SAdd(pair, _) = tail else { unreachable!() };
+                    emit(pair, &path, SComm, &mut trace);
+                    path.pop();
+                    emit(tail, &path, SAssocR, &mut trace);
+                } else {
+                    emit(tail, &path, SComm, &mut trace);
+                }
+            }
+            let SAdd(_, r) = tail else { unreachable!() };
+            tail = r;
+            path.push(SRight);
+        }
+        if !changed {
+            break;
+        }
+    }
+    (nf, trace)
+}
+
+fn prove_shift_equiv(spec: &ShiftExpr, candidate: &BitExpr) -> Option<(ShiftExpr, Vec<ShiftStep>)> {
+    let implementation = ShiftExpr::project(candidate)?;
+    let (lhs, mut trace) = normalize_shift(spec);
+    let (rhs, reverse) = normalize_shift(&implementation);
+    if lhs != rhs {
+        return None;
+    }
+    for step in reverse.iter().rev() {
+        trace.push(invert_shift_step(step)?);
+    }
+    (shift_trace_apply(spec, &trace)? == implementation).then_some((implementation, trace))
+}
+
 pub struct SynthSpec {
     pub name: &'static str,
     pub arity: usize,
@@ -783,7 +1072,7 @@ pub struct SynthPolicy {
     pub consts: Vec<u32>,
     /// Observational equivalence pruning (collapse candidates with identical outputs on active CEGIS examples).
     pub obs_equiv_prune: bool,
-    /// Previous example matches count as atoms during search.
+    /// Prior certified implementations count as atoms during Track B search.
     pub library: Vec<BitExpr>,
 }
 
@@ -823,6 +1112,8 @@ pub struct SynthResult {
     pub program: Option<BitExpr>,
     pub candidates_tested: u64,
     pub cegis_rounds: usize,
+    pub open_obligations: usize,
+    pub proof: Option<(ShiftExpr, Vec<ShiftStep>)>,
 }
 
 struct SplitMix64(u64);
@@ -921,10 +1212,80 @@ pub fn synthesize_spec(
     max_size: usize,
     max_candidates: u64,
 ) -> SynthResult {
-    assert!((1..=12).contains(&max_size));
-    let verify_suite = synth_verification_inputs(spec.arity);
-    let verify_expected: Vec<u32> = verify_suite.iter().map(|v| (spec.oracle)(v)).collect();
+    synthesize(
+        policy,
+        spec.name,
+        spec.arity,
+        spec.mask_sum,
+        spec.oracle,
+        None,
+        max_size,
+        max_candidates,
+    )
+}
 
+fn synthesize(
+    policy: &SynthPolicy,
+    name: &str,
+    arity: usize,
+    mask_sum: bool,
+    oracle: impl Fn(&[u32]) -> u32,
+    reference: Option<&ShiftExpr>,
+    max_size: usize,
+    max_candidates: u64,
+) -> SynthResult {
+    assert!((1..=12).contains(&max_size));
+    let verify_suite = synth_verification_inputs(arity);
+    let verify_expected: Vec<u32> = verify_suite.iter().map(|v| oracle(v)).collect();
+    let mut proof = None;
+    let mut first_open = None;
+    let mut open_obligations = 0;
+    let mut accept = |candidate: &BitExpr| {
+        let Some(spec) = reference else {
+            return true;
+        };
+        proof = prove_shift_equiv(spec, candidate);
+        if proof.is_none() {
+            open_obligations += 1;
+            first_open.get_or_insert_with(|| candidate.clone());
+        }
+        proof.is_some()
+    };
+    let (hit, candidates_tested, cegis_rounds) = enumerate(
+        policy,
+        arity,
+        mask_sum,
+        reference.is_some(),
+        &verify_suite,
+        &verify_expected,
+        max_size,
+        max_candidates,
+        &mut accept,
+    );
+    let program = hit.or(first_open);
+    SynthResult {
+        spec_name: name.into(),
+        solved: program.is_some(),
+        program,
+        candidates_tested,
+        cegis_rounds,
+        open_obligations,
+        proof,
+    }
+}
+
+/// Search sees only examples and a final acceptance test, never the reference tree.
+fn enumerate(
+    policy: &SynthPolicy,
+    arity: usize,
+    mask_sum: bool,
+    keep_shift: bool,
+    verify_suite: &[Vec<u32>],
+    verify_expected: &[u32],
+    max_size: usize,
+    max_candidates: u64,
+    mut accept: impl FnMut(&BitExpr) -> bool,
+) -> (Option<BitExpr>, u64, usize) {
     let mut active_idx: Vec<usize> = (0..4).map(|i| i * verify_suite.len() / 4).collect();
     let mut total_tested = 0u64;
     let mut cegis_rounds = 0usize;
@@ -936,27 +1297,35 @@ pub fn synthesize_spec(
 
         let mut seen = FxHashSet::default();
         let mut by_size: Vec<Vec<BitExpr>> = vec![Vec::new(); max_size + 1];
+        let mut counterexample = None;
         let mut consider = |expr: BitExpr, bucket: &mut Vec<BitExpr>, tested: &mut u64| {
             *tested += 1;
             let sig: Vec<_> = active_inputs.iter().map(|inp| expr.eval(inp)).collect();
             if sig == active_targets {
-                return Some(expr);
+                counterexample = verify_suite
+                    .iter()
+                    .zip(verify_expected)
+                    .position(|(input, &target)| expr.eval(input) != target);
+                if counterexample.is_some() || accept(&expr) {
+                    return Some(expr);
+                }
             }
-            if !policy.obs_equiv_prune || seen.insert(sig) {
+            if !policy.obs_equiv_prune || seen.insert((sig, keep_shift.then(|| shift_class(&expr))))
+            {
                 bucket.push(expr);
             }
             None
         };
 
         let found_on_active = 'search: {
-            if spec.mask_sum {
-                let terms = mask_terms(spec.arity);
+            if mask_sum {
+                let terms = mask_terms(arity);
                 for a in &terms {
                     for b in &terms {
                         if total_tested >= max_candidates {
                             break 'search None;
                         }
-                        let rhs = if spec.arity == 2 {
+                        let rhs = if arity == 2 {
                             BitExpr::Un(BitUnaryOp::Shl1, Box::new(b.clone()))
                         } else {
                             b.clone()
@@ -973,16 +1342,10 @@ pub fn synthesize_spec(
                 break 'search None;
             }
 
-            let atoms = (0..spec.arity)
+            let atoms = (0..arity)
                 .map(BitExpr::Var)
                 .chain(policy.consts.iter().copied().map(BitExpr::Const))
-                .chain(
-                    policy
-                        .library
-                        .iter()
-                        .filter(|e| e.in_scope(spec.arity))
-                        .cloned(),
-                );
+                .chain(policy.library.iter().filter(|e| e.in_scope(arity)).cloned());
             for atom in atoms {
                 if total_tested >= max_candidates {
                     break 'search None;
@@ -1034,23 +1397,13 @@ pub fn synthesize_spec(
         let Some(cand) = found_on_active else {
             break None;
         };
-        let failure = verify_suite
-            .iter()
-            .zip(&verify_expected)
-            .position(|(inp, &expected)| cand.eval(inp) != expected);
-        match failure {
+        match counterexample {
             None => break Some(cand),
             Some(_) if total_tested >= max_candidates => break None,
             Some(i) => active_idx.push(i),
         }
     };
-    SynthResult {
-        spec_name: spec.name.into(),
-        solved: program.is_some(),
-        program,
-        candidates_tested: total_tested,
-        cegis_rounds,
-    }
+    (program, total_tested, cegis_rounds)
 }
 
 pub fn standard_synth_specs() -> Vec<SynthSpec> {
@@ -1322,8 +1675,8 @@ impl EvalSummary {
 
     fn receipts(&self) -> String {
         self.deliveries.iter().map(|(task, o)| format!(
-            r#"{{"task":"{task}","initial_disp":"{}","best_disp":"{}","trace_disp":"{}","initial_cost":{},"best_cost":{}}}"#,
-            o.initial.to_disp(), o.best.to_disp(), wtrace_to_disp(&o.trace), o.initial_cost, o.best_cost
+            r#"{{"task":"{task}","initial_disp":"{}","best_disp":"{}","trace_disp":"{}","initial_cost":{},"best_cost":{},"expansions":{},"moves_checked":{}}}"#,
+            o.initial.to_disp(), o.best.to_disp(), wtrace_to_disp(&o.trace), o.initial_cost, o.best_cost, o.expansions, o.moves_checked
         )).collect::<Vec<_>>().join(",")
     }
 }
@@ -1406,31 +1759,81 @@ impl Wins {
     }
 }
 
+const STUDY_SALT: u64 = 0x5000_0000;
+
+struct Training {
+    folds: [EvalSummary; 2],
+    pooled: EvalSummary,
+}
+
+impl Training {
+    fn new(folds: [EvalSummary; 2]) -> Self {
+        let mut pooled = EvalSummary {
+            all_replays_ok: true,
+            ..Default::default()
+        };
+        for fold in &folds {
+            pooled.total_best_cost += fold.total_best_cost;
+            pooled.total_moves += fold.total_moves;
+            pooled.total_expansions += fold.total_expansions;
+            pooled.all_replays_ok &= fold.all_replays_ok;
+            pooled.artifacts.extend_from_slice(&fold.artifacts);
+        }
+        Self { folds, pooled }
+    }
+
+    fn worst_gain(&self, candidate: &Self, h: u64) -> Option<f64> {
+        if evaluate_promotion(&self.pooled, &candidate.pooled, h) == GateDecision::Rejected {
+            return None;
+        }
+        let mut worst = 1.0_f64;
+        for (inc, cand) in self.folds.iter().zip(&candidate.folds) {
+            if cand.total_best_cost > inc.total_best_cost {
+                return None;
+            }
+            let before = inc.proxy_lifetime(h);
+            let gain = before.checked_sub(cand.proxy_lifetime(h))?;
+            worst = worst.min(gain as f64 / before.max(1) as f64);
+        }
+        Some(worst)
+    }
+}
+
 fn select_candidate(
     inc: &SearchPolicy,
     train: &[(String, WExpr)],
     gen: usize,
     h: u64,
     threads: usize,
-) -> SearchPolicy {
-    let baseline = eval_policy_parallel(inc, train, threads);
-    inc.mutate_candidates(gen)
+) -> (SearchPolicy, u64) {
+    let (left, right) = train.split_at(train.len() / 2);
+    let mut work = 0;
+    let mut evaluate = |p: &SearchPolicy| {
+        let result =
+            Training::new([left, right].map(|fold| eval_policy_parallel(p, fold, threads)));
+        work += result.pooled.ready_work();
+        result
+    };
+    let baseline = evaluate(inc);
+    let winner = inc
+        .mutate_candidates(gen)
         .into_iter()
         .filter_map(|p| {
-            let score = eval_policy_parallel(&p, train, threads);
-            (evaluate_promotion(&baseline, &score, h) != GateDecision::Rejected).then(|| {
-                (
-                    (
-                        score.proxy_lifetime(h),
-                        score.total_best_cost,
-                        score.total_expansions,
-                    ),
-                    p,
-                )
-            })
+            let score = evaluate(&p);
+            let gain = baseline.worst_gain(&score, h)?;
+            Some((
+                gain,
+                score.pooled.proxy_lifetime(h),
+                score.pooled.total_best_cost,
+                p,
+            ))
         })
-        .min_by_key(|(rank, _)| *rank)
-        .map_or_else(|| inc.clone(), |(_, p)| p)
+        .min_by(|a, b| {
+            b.0.total_cmp(&a.0)
+                .then_with(|| (a.1, a.2, &a.3.name).cmp(&(b.1, b.2, &b.3.name)))
+        })
+        .map_or_else(|| inc.clone(), |(_, _, _, p)| p);
+    (winner, work)
 }
 
 fn evolve(
@@ -1440,6 +1843,7 @@ fn evolve(
     threads: usize,
     train_count: usize,
     heldout_count: usize,
+    salt: u64,
 ) -> Result<String, String> {
     let budget = incumbent.max_expansions;
     let stop_budget = budget.checked_mul(8).ok_or("expansion budget too large")?;
@@ -1449,21 +1853,23 @@ fn evolve(
     let mut used = FxHashSet::default();
     let mut history = Vec::new();
     let mut wins = Wins::default();
+    let mut train_eval_work = 0;
     for g in 1..=generations {
         let shifted = g == generations;
-        let train = gen_workload(2 * g as u64, train_count, shifted, &mut used);
-        let candidate = select_candidate(&incumbent, &train, g, horizon_h, threads);
-        let heldout = gen_workload(2 * g as u64 + 1, heldout_count, shifted, &mut used);
+        let train = gen_workload(salt + 2 * g as u64, train_count, shifted, &mut used);
+        let (candidate, work) = select_candidate(&incumbent, &train, g, horizon_h, threads);
+        train_eval_work += work;
+        let heldout = gen_workload(salt + 2 * g as u64 + 1, heldout_count, shifted, &mut used);
         let inc = eval_policy_parallel(&incumbent, &heldout, threads);
         let cand = eval_policy_parallel(&candidate, &heldout, threads);
         let decision = evaluate_promotion(&inc, &cand, horizon_h);
         let promoted = decision != GateDecision::Rejected;
         wins.record(decision);
         history.push(format!(
-            r#"{{"gen":{g},"shifted":{shifted},"incumbent":"{}","candidate":"{}","promoted":{promoted},"kind":"{}","all_replays_ok":{},"current_streak":{},"inc_cost":{},"cand_cost":{},"inc":{},"cand":{},"promoted_deliveries":[{}]}}"#,
+            r#"{{"gen":{g},"shifted":{shifted},"incumbent":"{}","candidate":"{}","promoted":{promoted},"kind":"{}","all_replays_ok":{},"current_streak":{},"inc_cost":{},"cand_cost":{},"inc":{},"cand":{},"train_eval_work":{work},"inc_deliveries":[{}],"cand_deliveries":[{}],"promoted_deliveries":[{}]}}"#,
             incumbent.name, candidate.name, decision.kind(), cand.all_replays_ok, wins.current_streak,
             inc.total_best_cost, cand.total_best_cost, inc.metrics(horizon_h), cand.metrics(horizon_h),
-            if promoted { cand.receipts() } else { String::new() }
+            inc.receipts(), cand.receipts(), if promoted { cand.receipts() } else { String::new() }
         ));
         if promoted {
             incumbent = candidate;
@@ -1479,13 +1885,13 @@ fn evolve(
     let mut expensive = incumbent.clone();
     expensive.beam_width = 64;
     expensive.max_expansions = stop_budget;
-    let stop = check(&expensive, 0, 0);
+    let stop = check(&expensive, salt, 0);
     let mut regressed = incumbent.clone();
     regressed.rules = vec![WRule::Comm];
     regressed.cleanup_first = false;
-    let rollback = check(&regressed, 1, horizon_h);
+    let rollback = check(&regressed, salt + 1, horizon_h);
     Ok(format!(
-        r#"{{"generations":{generations},"budget_expansions":{budget},"horizon_h":{horizon_h},"threads":{threads},"train_count":{train_count},"heldout_count":{heldout_count},"unique_tasks":{},"final_policy":"{}","promotions":{},"current_streak":{},"max_consecutive_wins":{},"stop_rejected_expensive":{stop},"rollback_rejected_regression":{rollback},"history":[{}]}}"#,
+        r#"{{"generations":{generations},"budget_expansions":{budget},"horizon_h":{horizon_h},"threads":{threads},"seed_salt":{salt},"train_eval_work":{train_eval_work},"train_count":{train_count},"heldout_count":{heldout_count},"unique_tasks":{},"final_policy":"{}","promotions":{},"current_streak":{},"max_consecutive_wins":{},"stop_rejected_expensive":{stop},"rollback_rejected_regression":{rollback},"history":[{}]}}"#,
         used.len(),
         incumbent.name,
         wins.promotions,
@@ -1508,6 +1914,7 @@ pub fn run_recursive_evolve(
         threads,
         12,
         16,
+        0,
     )
 }
 
@@ -1517,116 +1924,267 @@ pub fn run_evolve_study(threads: usize) -> Result<String, String> {
         max_depth: 10,
         ..SearchPolicy::baseline(40)
     };
-    let track_a = evolve(baseline, 4, 2000, threads, 16, 24)?;
+    let track_a = evolve(baseline, 5, 2000, threads, 24, 24, STUDY_SALT)?;
+    Ok(format!(
+        r#"{{"threads":{threads},"track_a_cold_policy":{track_a}}}"#
+    ))
+}
 
-    let synth_gens: [(&str, usize, u64, Vec<SynthSpec>); 4] = [
-        (
+// ---- One Track B generation. Only the local Disp driver advances the archive. ----
+
+enum Target {
+    Shift(ShiftExpr),
+    Examples(usize, fn(&[u32]) -> u32),
+}
+
+impl Target {
+    fn run(&self, name: &str, policy: &SynthPolicy, size: usize, budget: u64) -> SynthResult {
+        match self {
+            Self::Shift(reference) => {
+                let oracle = reference.expand();
+                synthesize(
+                    policy,
+                    name,
+                    1,
+                    false,
+                    |xs| oracle.eval(xs),
+                    Some(reference),
+                    size,
+                    budget,
+                )
+            }
+            Self::Examples(arity, oracle) => {
+                synthesize(policy, name, *arity, false, oracle, None, size, budget)
+            }
+        }
+    }
+
+    fn reference(&self) -> Option<&ShiftExpr> {
+        match self {
+            Self::Shift(e) => Some(e),
+            Self::Examples(..) => None,
+        }
+    }
+}
+
+type Generation = (&'static str, usize, u64, Vec<(&'static str, Target)>);
+
+fn track_b_specs(gen: usize) -> Result<Generation, String> {
+    use ShiftExpr::SAtom;
+    let times_x = ShiftExpr::times_x;
+    let add = ShiftExpr::add;
+    use Target::*;
+    Ok(match gen {
+        1 => (
             "gen1_primitives",
             5,
             60_000,
             vec![
-                SynthSpec::new("triple_x", 1, |a| a[0].wrapping_mul(3)),
-                SynthSpec::new("isolate_lsb", 1, |a| a[0] & a[0].wrapping_neg()),
-                SynthSpec::new("clear_lsb", 1, |a| a[0] & a[0].wrapping_sub(1)),
-                SynthSpec::new("five_x", 1, |a| a[0].wrapping_mul(5)),
+                ("triple_x", Shift(times_x(3))),
+                ("isolate_lsb", Shift(SAtom(2))),
+                ("clear_lsb", Shift(SAtom(1))),
+                ("five_x", Shift(times_x(5))),
             ],
         ),
-        (
+        2 => (
             "gen2_compositions",
             6,
             60_000,
             vec![
-                SynthSpec::new("gray_code", 1, |a| a[0] ^ (a[0] >> 1)),
-                SynthSpec::new("six_x", 1, |a| a[0].wrapping_mul(6)),
-                SynthSpec::new("nine_x", 1, |a| a[0].wrapping_mul(9)),
-                SynthSpec::new("ten_x", 1, |a| a[0].wrapping_mul(10)),
-                SynthSpec::new("clear_two_lsbs", 1, |a| {
-                    let t = a[0] & a[0].wrapping_sub(1);
-                    t & t.wrapping_sub(1)
-                }),
-                SynthSpec::new("triple_plus_clear_lsb", 1, |a| {
-                    a[0].wrapping_mul(3)
-                        .wrapping_add(a[0] & a[0].wrapping_sub(1))
-                }),
+                ("gray_code", Examples(1, |a| a[0] ^ (a[0] >> 1))),
+                ("six_x", Shift(times_x(6))),
+                ("nine_x", Shift(times_x(9))),
+                ("ten_x", Shift(times_x(10))),
+                ("clear_two_lsbs", Shift(SAtom(3))),
+                ("triple_plus_clear_lsb", Shift(add(times_x(3), SAtom(1)))),
             ],
         ),
-        (
+        3 => (
             "gen3_deep_compositions",
             6,
             80_000,
             vec![
-                SynthSpec::new("bitwise_nand", 2, |a| !(a[0] & a[1])),
-                SynthSpec::new("eleven_x", 1, |a| a[0].wrapping_mul(11)),
-                SynthSpec::new("fifteen_x", 1, |a| a[0].wrapping_mul(15)),
-                SynthSpec::new("eighteen_x", 1, |a| a[0].wrapping_mul(18)),
-                SynthSpec::new("six_x_plus_isolate_lsb", 1, |a| {
-                    a[0].wrapping_mul(6)
-                        .wrapping_add(a[0] & a[0].wrapping_neg())
-                }),
-                SynthSpec::new("nine_x_xor_clear_lsb", 1, |a| {
-                    a[0].wrapping_mul(9) ^ (a[0] & a[0].wrapping_sub(1))
-                }),
+                ("bitwise_nand", Examples(2, |a| !(a[0] & a[1]))),
+                ("eleven_x", Shift(times_x(11))),
+                ("fifteen_x", Shift(times_x(15))),
+                ("eighteen_x", Shift(times_x(18))),
+                ("six_x_plus_isolate_lsb", Shift(add(times_x(6), SAtom(2)))),
+                ("nine_x_plus_clear_lsb", Shift(add(times_x(9), SAtom(1)))),
+                (
+                    "nine_x_xor_clear_lsb",
+                    Examples(1, |a| a[0].wrapping_mul(9) ^ (a[0] & a[0].wrapping_sub(1))),
+                ),
             ],
         ),
-        (
+        4 => (
             "gen4_ultra_deep_compositions",
             6,
             100_000,
             vec![
-                SynthSpec::new("logical_half_difference", 2, |a| {
-                    a[0].wrapping_sub(a[1]) >> 1
-                }),
-                SynthSpec::new("twenty_one_x", 1, |a| a[0].wrapping_mul(21)),
-                SynthSpec::new("twenty_seven_x", 1, |a| a[0].wrapping_mul(27)),
-                SynthSpec::new("thirty_x", 1, |a| a[0].wrapping_mul(30)),
-                SynthSpec::new("thirty_three_x", 1, |a| a[0].wrapping_mul(33)),
-                SynthSpec::new("fifteen_x_plus_clear_two_lsbs", 1, |a| {
-                    let t = a[0] & a[0].wrapping_sub(1);
-                    a[0].wrapping_mul(15).wrapping_add(t & t.wrapping_sub(1))
-                }),
+                (
+                    "logical_half_difference",
+                    Examples(2, |a| a[0].wrapping_sub(a[1]) >> 1),
+                ),
+                ("twenty_one_x", Shift(times_x(21))),
+                ("twenty_seven_x", Shift(times_x(27))),
+                ("thirty_x", Shift(times_x(30))),
+                ("thirty_three_x", Shift(times_x(33))),
+                (
+                    "fifteen_x_plus_clear_two_lsbs",
+                    Shift(add(times_x(15), SAtom(3))),
+                ),
             ],
         ),
-    ];
+        _ => return Err("--gen must be in 1..=4".into()),
+    })
+}
 
-    let mut warm = SynthPolicy::cegis_pruned();
-    let mut track_b = Vec::new();
-    for (g, (label, size, budget, specs)) in synth_gens.into_iter().enumerate() {
-        let run = |policy: &SynthPolicy| {
-            run_parallel_indexed(specs.len(), threads, |i| {
-                synthesize_spec(policy, &specs[i], size, budget)
-            })
+/// The archive is a JSON array of canonical, zero-free impl_disp strings.
+fn parse_archive(json: &str, gen: usize) -> Result<Vec<BitExpr>, String> {
+    fn parse(s: &mut &str, depth: usize) -> Option<(ShiftExpr, usize)> {
+        if depth > 40 {
+            return None;
+        }
+        let result = if let Some(rest) = s.strip_prefix("ShiftExpr.SAtom(") {
+            let id = rest.get(..1)?.parse().ok()?;
+            if id >= shift_atoms().len() {
+                return None;
+            }
+            *s = &rest[1..];
+            (ShiftExpr::SAtom(id), 1)
+        } else if let Some(rest) = s.strip_prefix("ShiftExpr.SAdd(") {
+            *s = rest;
+            let (a, n) = parse(s, depth + 1)?;
+            *s = s.strip_prefix(", ")?;
+            let (b, m) = parse(s, depth + 1)?;
+            (ShiftExpr::add(a, b), n + m)
+        } else {
+            *s = s.strip_prefix("ShiftExpr.SShl1(")?;
+            let (a, n) = parse(s, depth + 1)?;
+            (ShiftExpr::SShl1(Box::new(a)), 2 * n)
         };
-        let brute = run(&SynthPolicy::brute_force());
-        let cold = run(&SynthPolicy::cegis_pruned());
-        let archive = run(&warm);
-        let lib_before = warm.library.len();
-        let mut rows = Vec::new();
-        for ((b, c), w) in brute
-            .results
-            .iter()
-            .zip(&cold.results)
-            .zip(&archive.results)
-        {
-            rows.push(format!(
-                r#"{{"spec":"{}","example_passed":{},"kernel_certified":false,"expanded_size":{},"brute_example_passed":{},"cold_example_passed":{},"brute_cands":{},"cold_cands":{},"warm_cands":{}}}"#,
-                w.spec_name, w.solved, json_number(w.program.as_ref().map(BitExpr::size)), b.solved, c.solved,
-                b.candidates_tested, c.candidates_tested, w.candidates_tested
-            ));
-            if let Some(program) = &w.program {
-                if !warm.library.contains(program) {
-                    warm.library.push(program.clone());
-                }
+        *s = s.strip_prefix(')')?;
+        (result.1 <= 33).then_some(result)
+    }
+    let mut available = Vec::new();
+    for prior in 1..gen {
+        let (_, max_size, _, specs) = track_b_specs(prior)?;
+        for (_, target) in specs {
+            if let Target::Shift(reference) = target {
+                available.push((reference, max_size));
             }
         }
-        track_b.push(format!(
-            r#"{{"gen":{},"label":"{label}","max_size":{size},"budget":{budget},"total":{},"lib_before":{lib_before},"lib_after":{},"brute_example_passed":{},"cold_example_passed":{},"warm_example_passed":{},"brute_cands":{},"cold_cands":{},"warm_cands":{},"results":[{}]}}"#,
-            g + 1, specs.len(), warm.library.len(), brute.passed(), cold.passed(), archive.passed(),
-            brute.candidates(), cold.candidates(), archive.candidates(), rows.join(",")
+    }
+    let mut library = Vec::new();
+    let mut rest = json
+        .trim()
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .ok_or("expected an archive array")?
+        .trim();
+    if rest.is_empty() {
+        return Ok(library);
+    }
+    loop {
+        rest = rest
+            .strip_prefix('"')
+            .ok_or("expected quoted archive entry")?;
+        let (e, _) = parse(&mut rest, 0).ok_or("invalid archive implementation")?;
+        rest = rest
+            .strip_prefix('"')
+            .ok_or("invalid archive entry")?
+            .trim_start();
+        let bit = e.expand();
+        let index = available
+            .iter()
+            .position(|(r, max_size)| {
+                compressed_size(&bit, &library) <= *max_size && prove_shift_equiv(r, &bit).is_some()
+            })
+            .ok_or("duplicate, oversized, or out-of-generation archive entry")?;
+        available.swap_remove(index);
+        library.push(bit);
+        if rest.is_empty() {
+            break;
+        }
+        rest = rest
+            .strip_prefix(',')
+            .ok_or("missing archive separator")?
+            .trim_start();
+    }
+    Ok(library)
+}
+
+fn compressed_size(e: &BitExpr, library: &[BitExpr]) -> usize {
+    if library.contains(e) {
+        return 1;
+    }
+    match e {
+        BitExpr::Un(_, a) => 1 + compressed_size(a, library),
+        BitExpr::Bin(_, a, b) => 1 + compressed_size(a, library) + compressed_size(b, library),
+        _ => 1,
+    }
+}
+
+fn track_b_row(
+    target: &Target,
+    result: &SynthResult,
+    library: &[BitExpr],
+) -> Result<String, String> {
+    let string = |s: Option<String>| s.map_or_else(|| "null".into(), |s| format!("{s:?}"));
+    let bit = result.program.as_ref();
+    let proof = result.proof.as_ref();
+    Ok(format!(
+        r#"{{"has_shift_ref":{},"example_passed":{},"proof_produced":{},"open_obligations":{},"compressed_size":{},"expanded_size":{},"candidates_tested":{},"spec_disp":{},"impl_disp":{},"trace_disp":{},"bit_expr_disp":{}}}"#,
+        target.reference().is_some(),
+        result.solved,
+        proof.is_some(),
+        result.open_obligations,
+        json_number(bit.map(|e| compressed_size(e, library))),
+        json_number(bit.map(BitExpr::size)),
+        result.candidates_tested,
+        string(target.reference().map(ShiftExpr::to_disp)),
+        string(proof.map(|(e, _)| e.to_disp())),
+        string(proof.map(|(_, steps)| shift_trace_to_disp(steps))),
+        string(bit.map(BitExpr::to_disp).transpose()?)
+    ))
+}
+
+pub fn run_track_b(gen: usize, archive_json: &str, threads: usize) -> Result<String, String> {
+    let (label, size, budget, specs) = track_b_specs(gen)?;
+    let warm = SynthPolicy {
+        library: parse_archive(archive_json, gen)?,
+        ..SynthPolicy::cegis_pruned()
+    };
+    let run = |policy: &SynthPolicy| {
+        run_parallel_indexed(specs.len(), threads, |i| {
+            let (name, target) = &specs[i];
+            target.run(name, policy, size, budget)
+        })
+    };
+    let brute = run(&SynthPolicy::brute_force());
+    let cold = run(&SynthPolicy::cegis_pruned());
+    let archive = run(&warm);
+    let mut rows = Vec::new();
+    for (i, (name, target)) in specs.iter().enumerate() {
+        rows.push(format!(
+            r#"{{"spec":"{name}","has_shift_ref":{},"brute":{},"cold":{},"warm":{}}}"#,
+            target.reference().is_some(),
+            track_b_row(target, &brute.results[i], &[])?,
+            track_b_row(target, &cold.results[i], &[])?,
+            track_b_row(target, &archive.results[i], &warm.library)?
         ));
     }
     Ok(format!(
-        r#"{{"threads":{threads},"track_a_cold_policy":{track_a},"track_b_empirical_archive_synth":[{}]}}"#,
-        track_b.join(",")
+        r#"{{"gen":{gen},"label":"{label}","max_size":{size},"budget":{budget},"threads":{threads},"total":{},"lib_before":{},"brute_example_passed":{},"cold_example_passed":{},"warm_example_passed":{},"brute_cands":{},"cold_cands":{},"warm_cands":{},"results":[{}]}}"#,
+        specs.len(),
+        warm.library.len(),
+        brute.passed(),
+        cold.passed(),
+        archive.passed(),
+        brute.candidates(),
+        cold.candidates(),
+        archive.candidates(),
+        rows.join(",")
     ))
 }
 
@@ -1666,31 +2224,159 @@ mod tests {
     }
 
     #[test]
-    fn workloads_are_disjoint_across_generations_and_checks() {
-        let mut used = FxHashSet::default();
-        let mut seen = FxHashSet::default();
-        let mut shapes = FxHashSet::default();
-        for seed in 0..10 {
-            let count = if seed < 2 {
-                10
-            } else if seed % 2 == 0 {
-                16
+    fn shift_normalization_roundtrips_multiples_hybrids_and_zero() {
+        use ShiftExpr::*;
+        fn binary(k: usize) -> ShiftExpr {
+            if k == 1 {
+                return SAtom(0);
+            }
+            let double = SShl1(Box::new(binary(k / 2)));
+            if k % 2 == 0 {
+                double
             } else {
-                24
-            };
-            for (_, e) in gen_workload(seed, count, seed >= 8, &mut used) {
-                shapes.insert((e.adds(), e.span()));
-                assert!(seen.insert(e));
+                ShiftExpr::add(double, SAtom(0))
             }
         }
-        assert_eq!(seen.len(), 180);
-        let alpha_seen: FxHashSet<_> = seen.iter().map(alpha_shape).collect();
-        assert_eq!(alpha_seen.len(), 180);
-        assert_eq!(used, alpha_seen);
-        assert!(shapes.len() > 12);
-        for (_, e) in gen_workload(2, 16, false, &mut used) {
-            assert!(!alpha_seen.contains(&alpha_shape(&e)), "a repeated seed must not leak shapes");
+        for k in [3, 5, 6, 9, 10, 15, 21, 33] {
+            for atom in [None, Some(1), Some(2), Some(3)] {
+                let mut reference = ShiftExpr::times_x(k);
+                let mut candidate = binary(k);
+                if let Some(i) = atom {
+                    reference = ShiftExpr::add(reference, SAtom(i));
+                    candidate = ShiftExpr::add(SAtom(i), candidate);
+                }
+                let (nf, steps) = normalize_shift(&candidate);
+                assert_eq!(shift_trace_apply(&candidate, &steps), Some(nf.clone()));
+                assert_eq!(normalize_shift(&reference).0, nf);
+                assert_eq!(normalize_shift(&nf), (nf, vec![]));
+                let (projected, trace) =
+                    prove_shift_equiv(&reference, &candidate.expand()).unwrap();
+                assert_eq!(projected, candidate);
+                assert_eq!(shift_trace_apply(&reference, &trace), Some(candidate));
+            }
         }
+        let x = SAtom(0);
+        let padded = ShiftExpr::add(SZero, ShiftExpr::add(x.clone(), SZero));
+        let (nf, steps) = normalize_shift(&padded);
+        assert_eq!(nf, x);
+        assert_eq!(shift_trace_apply(&padded, &steps), Some(x.clone()));
+        assert!(steps.iter().all(|step| invert_shift_step(step).is_none()));
+        assert!(prove_shift_equiv(&x, &padded.expand()).is_none());
+        assert!(prove_shift_equiv(&padded, &x.expand()).is_some());
+    }
+
+    #[test]
+    fn unproved_subtraction_does_not_stop_search_or_enter_archive() {
+        use BitExpr::*;
+        let reference = ShiftExpr::times_x(15);
+        let sixteen = (0..4).fold(Var(0), |a, _| Un(BitUnaryOp::Shl1, Box::new(a)));
+        let subtraction = Bin(BitBinaryOp::Sub, Box::new(sixteen), Box::new(Var(0)));
+        let five_opt = ShiftExpr::add(
+            ShiftExpr::SAtom(0),
+            ShiftExpr::SShl1(Box::new(ShiftExpr::SShl1(Box::new(ShiftExpr::SAtom(0))))),
+        );
+        let valid = ShiftExpr::add(five_opt.clone(), ShiftExpr::SShl1(Box::new(five_opt.clone())));
+        let target = Target::Shift(reference);
+        let policy = SynthPolicy {
+            library: vec![subtraction.clone(), valid.expand()],
+            ..SynthPolicy::cegis_pruned()
+        };
+        let open = target.run("fifteen_x", &policy, 1, 4);
+        assert_eq!(open.program.as_ref(), Some(&subtraction));
+        assert_eq!(open.open_obligations, 1);
+        assert!(open.proof.is_none());
+        assert!(parse_archive(&format!("[{:?}]", subtraction.to_disp().unwrap()), 4).is_err());
+        let proved = target.run("fifteen_x", &policy, 1, 5);
+        assert_eq!(proved.candidates_tested, 5);
+        assert_eq!(proved.open_obligations, 1);
+        assert_eq!(proved.proof.unwrap().0, valid);
+        let json = format!("[{:?}]", valid.to_disp());
+        assert!(parse_archive(&json, 3).is_err());
+        assert!(parse_archive(&json, 4).is_err());
+        let with_prior = format!("[{:?},{:?}]", five_opt.to_disp(), valid.to_disp());
+        assert_eq!(
+            parse_archive(&with_prior, 4).unwrap(),
+            vec![five_opt.expand(), valid.expand()]
+        );
+        assert!(parse_archive(&format!("[{:?}]", ShiftExpr::times_x(5).to_disp()), 2).is_err());
+    }
+
+    #[test]
+    fn pruning_preserves_atom_subterms_and_projectable_representatives() {
+        let clear = Target::Shift(ShiftExpr::SAtom(1));
+        let result = clear.run("clear_lsb", &SynthPolicy::cegis_pruned(), 5, 60_000);
+        assert!(result.open_obligations > 0);
+        assert_eq!(result.program.as_ref(), Some(&shift_atoms()[1]));
+        assert!(result.proof.is_some());
+        let neg = |a| BitExpr::Un(BitUnaryOp::Neg, Box::new(a));
+        let three = ShiftExpr::times_x(3).expand();
+        let policy = SynthPolicy {
+            library: vec![neg(neg(three.clone())), three],
+            ..SynthPolicy::cegis_pruned()
+        };
+        let six = Target::Shift(ShiftExpr::times_x(6)).run("six_x", &policy, 2, 100);
+        assert!(six.open_obligations > 0 && six.proof.is_some());
+        assert_eq!(six.program.unwrap().eval(&[7]), 42);
+    }
+
+    #[test]
+    fn pooled_wins_cannot_hide_fold_regressions() {
+        let fold = |cost, moves| EvalSummary {
+            total_best_cost: cost,
+            total_moves: moves,
+            all_replays_ok: true,
+            artifacts: vec![WExpr::Var(cost as usize)],
+            ..Default::default()
+        };
+        let base = Training::new([fold(100, 100), fold(100, 100)]);
+        for worse in [fold(101, 0), fold(99, 120)] {
+            let cand = Training::new([fold(50, 50), worse]);
+            assert_eq!(
+                evaluate_promotion(&base.pooled, &cand.pooled, 10),
+                GateDecision::Target
+            );
+            assert_eq!(base.worst_gain(&cand, 10), None);
+        }
+        let good = Training::new([fold(50, 50), fold(90, 90)]);
+        assert_eq!(base.worst_gain(&good, 10), Some(0.1));
+    }
+
+    #[test]
+    fn training_charges_incumbent_and_every_mutation_once_per_task() {
+        let inc = SearchPolicy::baseline(2);
+        let train = gen_workload(STUDY_SALT + 2, 24, false, &mut FxHashSet::default());
+        let expected = std::iter::once(inc.clone())
+            .chain(inc.mutate_candidates(1))
+            .map(|policy| eval_policy_parallel(&policy, &train, 2).ready_work())
+            .sum::<u64>();
+        let (winner, charged) = select_candidate(&inc, &train, 1, 2000, 2);
+        assert_eq!(charged, expected);
+        assert_eq!(
+            select_candidate(&inc, &train, 1, 2000, 1),
+            (winner, charged)
+        );
+    }
+
+    #[test]
+    fn study_folds_holdouts_and_checks_are_alpha_disjoint() {
+        let mut used = FxHashSet::default();
+        let mut seen = FxHashSet::default();
+        let mut check = |tasks: &[(String, WExpr)]| {
+            for (name, e) in tasks {
+                assert!(seen.insert(alpha_shape(e)), "duplicate shape in {name}");
+            }
+        };
+        for g in 1..=5 {
+            let train = gen_workload(STUDY_SALT + 2 * g, 24, g == 5, &mut used);
+            check(&train[..12]);
+            check(&train[12..]);
+            check(&gen_workload(STUDY_SALT + 2 * g + 1, 24, g == 5, &mut used));
+        }
+        for seed in [STUDY_SALT, STUDY_SALT + 1] {
+            check(&gen_workload(seed, 10, false, &mut used));
+        }
+        assert_eq!(seen.len(), 260);
+        assert_eq!(seen, used);
     }
 
     #[test]
