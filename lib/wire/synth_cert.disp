@@ -1,36 +1,16 @@
+raw open use raw "../surface.disp"
 open use "../surface.disp"
-open use raw "../option.disp"
-open use raw "../list.disp"
+raw open use raw "../option.disp"
+raw open use raw "../list.disp"
 open use "word_laws.disp"
 open use "bit_laws.disp"
 open use "graph.disp"
 
 let elab_settings := cons(("seed_depth", 8), elab_settings)
 
-export Enum.idx("BitExpr", Enum.fix({Self} => <
-	BVar : [Nat], BZero, BOne,
-	BAdd : [Self, Self], BSub : [Self, Self],
-	BAnd : [Self, Self], BOr : [Self, Self], BXor : [Self, Self],
-	BNot : [Self], BNeg : [Self], BShl1 : [Self], BShr1 : [Self]
->))
-
-let rec eval_expr : BitExpr -> ({d : Nat} -> (Nat -> Word(d)) -> Word(d)) := {e, d, env} =>
-	match e {
-		BVar(i) => env(i),
-		BZero => zeros(d),
-		BOne => one_word(d),
-		BAdd(l, r) => plus(d, eval_expr(l, d, env), eval_expr(r, d, env)),
-		BSub(l, r) => bsub(d, eval_expr(l, d, env), eval_expr(r, d, env)),
-		BAnd(l, r) => band(d, eval_expr(l, d, env), eval_expr(r, d, env)),
-		BOr(l, r) => bor(d, eval_expr(l, d, env), eval_expr(r, d, env)),
-		BXor(l, r) => bxor(d, eval_expr(l, d, env), eval_expr(r, d, env)),
-		BNot(x) => bnot(d, eval_expr(x, d, env)),
-		BNeg(x) => bneg(d, eval_expr(x, d, env)),
-		BShl1(x) => shl1(d, eval_expr(x, d, env)),
-		BShr1(x) => shr1(d, eval_expr(x, d, env)),
-	}
-
-bit_eval : {d : Nat} -> (Nat -> Word(d)) -> BitExpr -> Word(d) := {d, env, e} => eval_expr(e, d, env)
+let Bits := use "bit_expr.disp"
+export Bits
+open use "bit_expr.disp"
 
 export Enum.idx("SynthSpec", < TripleX, FiveX, AvgCarryless, CarrySave, IsolatePlusClear >)
 
@@ -63,6 +43,8 @@ let diff := BitExpr.BXor(x, y)
 
 triple_x : BitExpr := BitExpr.BAdd(x, twice)
 five_x : BitExpr := BitExpr.BAdd(x, BitExpr.BShl1(twice))
+/// Direct scale-eight form of nine times the input.
+nine_x : BitExpr := BitExpr.BAdd(x, BitExpr.BShl1(BitExpr.BShl1(twice)))
 avg_carryless : BitExpr := BitExpr.BAdd(both, BitExpr.BShr1(diff))
 carry_save : BitExpr := BitExpr.BAdd(diff, BitExpr.BShl1(both))
 isolate_plus_clear : BitExpr := BitExpr.BAdd(BitExpr.BAnd(x, BitExpr.BNeg(x)),
@@ -118,8 +100,10 @@ admit_candidate : Any := {s, e} =>
 	if (cegis_counterexample(s, e) == None) { lookup_cert(certificates, s, e) } else { None }
 
 // The backends use the existing raw ISA and GPU constructors.
-open use raw "../wasm/u64.disp"
-open use raw "../x86/isa.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/emit.disp"
+raw open use raw "../x86/verify.disp"
 open use raw "../gpu/ir.disp"
 open use raw "../gpu/surface.disp"
 
@@ -133,7 +117,13 @@ let arg_reg := {i} =>
 let lea_scale := {l, r} =>
 	if (r == BitExpr.BShl1(l)) { 2 }
 	else if (r == BitExpr.BShl1(BitExpr.BShl1(l))) { 4 }
+	else if (r == BitExpr.BShl1(BitExpr.BShl1(BitExpr.BShl1(l)))) { 8 }
 	else { 0 }
+
+let lea_operands := {l, r} => {
+	let scale := lea_scale(l, r)
+	if (is_zero(scale)) { (r, lea_scale(r, l)) } else { (l, scale) }
+}
 
 /// The head register holds the result. The right subtree cannot clobber the left.
 let rec emit_x86 := {regs, e} =>
@@ -153,11 +143,11 @@ let rec emit_x86 := {regs, e} =>
 			BZero => Some([XInstr.MovImm(dst, U64.zero)]),
 			BOne => Some([XInstr.MovImm(dst, U64.one)]),
 			BAdd(l, r) => {
-				let scale := lea_scale(l, r)
+				let (base, scale) := lea_operands(l, r)
 				if (is_zero(scale)) { binary(l, r, XInstr.Add) }
-				else if let BVar(i) = l {
+				else if let BVar(i) = base {
 					if let Some(src) = arg_reg(i) { Some([XInstr.Lea(dst, src, src, scale, 0)]) } else { None }
-				} else { unary(l, [XInstr.Lea(dst, dst, dst, scale, 0)]) }
+				} else { unary(base, [XInstr.Lea(dst, dst, dst, scale, 0)]) }
 			},
 			BSub(l, r) => binary(l, r, XInstr.Sub),
 			BAnd(l, r) => binary(l, r, XInstr.And),
@@ -174,11 +164,21 @@ let rec emit_x86 := {regs, e} =>
 		}
 	}
 
+let emit_body := emit_x86([Reg.RAX, Reg.R10, Reg.R11, Reg.R8, Reg.R9])
+let accumulator_scale := {e} =>
+	if let BAdd(l, r) = e {
+		let (base, scale) := lea_operands(l, r)
+		if (base == x) { scale } else { 0 }
+	} else { 0 }
+
+raw let finish := [XInstr.ShlImm(Reg.RAX, 32), XInstr.ShrImm(Reg.RAX, 32), XInstr.Ret]
+
+/// Four instructions shared by the direct unary lowering and its concrete execution proofs.
+raw lea_straight_x86 := {scale} => [XInstr.Lea(Reg.RAX, Reg.RDI, Reg.RDI, scale, 0), ...finish]
+
 /// Only logical right shifts and the ABI return observe bits above bit 31.
 lower_bitexpr_x86 : Any := {e} =>
-	if let Some(code) = emit_x86([Reg.RAX, Reg.R10, Reg.R11, Reg.R8, Reg.R9], e) {
-		Some(append(code, [XInstr.ShlImm(Reg.RAX, 32), XInstr.ShrImm(Reg.RAX, 32), XInstr.Ret]))
-	} else { None }
+	if let Some(code) = emit_body(e) { Some(append(code, finish)) } else { None }
 
 /// Build an Option(GExpr), propagating a missing operand through every parent.
 let gpu_unary := {op, x} =>
@@ -212,9 +212,9 @@ lower_bitexpr_gpu : Any := {arity, e} =>
 		if (gpu_validate_kernel(kernel)) { Some(kernel) } else { None }
 	} else { None }
 
-open use raw "../raw_util.disp"
+raw open use raw "../raw_util.disp"
 
-raw let rec unary_bit_input := {e} =>
+let rec unary_bit_input := {e} =>
 	match e {
 		BVar(i) => i == 0,
 		BZero => true,
@@ -231,26 +231,43 @@ raw let rec unary_bit_input := {e} =>
 		_ => false,
 	}
 
-raw let loop_finish := [XInstr.ShlImm(Reg.RAX, 32), XInstr.ShrImm(Reg.RAX, 32), XInstr.Ret]
+raw let counted_loop := {body} => {
+	let loop := append(body, [XInstr.SubImm32(Reg.RSI, 1), XInstr.Jcc(Cond.NE, 3)])
+	let code := [XInstr.MovReg(Reg.RAX, Reg.RDI), XInstr.CmpImm32(Reg.RSI, 0),
+		XInstr.Jcc(Cond.E, raw_nat_add(3, length(loop))), ...append(loop, finish)]
+	if (x86_verify_encoded(code, x86_emit(code))) { Some(code) } else { None }
+}
 
-/// Strip the trailing 32-bit mask + return so the loop masks once on exit.
-raw let rec strip_loop_finish := {code, rev} =>
-	if (code == loop_finish) { Some(raw_rev(rev)) }
-	else if (code.is_nil) { None }
-	else { strip_loop_finish(code.tail, cons(code.head, rev)) }
+/// The checked accumulator loop shared by unary lowering and the counted-loop proof.
+raw lea_loop_x86 := {scale, inc_after} =>
+	counted_loop([XInstr.Lea(Reg.RAX, Reg.RAX, Reg.RAX, scale, if (inc_after) { 1 } else { 0 })])
 
 /// Lower any unary `BitExpr` into a counted x86-64 loop (`RDI = x0`, `RSI = iters`).
-raw lower_unary_loop_x86 : Any := {e, inc_after} =>
-	if (not(unary_bit_input(e))) { None }
-	else if let Some(code) = lower_bitexpr_x86(e) {
-		if let Some(body) = strip_loop_finish(code, []) {
-			let inc := if (inc_after) { [XInstr.AddImm32(Reg.RAX, 1)] } else { [] }
-			let loop := append(body, append(inc, [
-				XInstr.MovReg(Reg.RDI, Reg.RAX),
-				XInstr.SubImm32(Reg.RSI, 1),
-				XInstr.Jcc(Cond.NE, 3)
-			]))
-			Some([XInstr.MovReg(Reg.RAX, Reg.RDI), XInstr.CmpImm32(Reg.RSI, 0),
-				XInstr.Jcc(Cond.E, raw_nat_add(3, length(loop))), ...append(loop, loop_finish)])
-		} else { None }
+lower_unary_loop_x86 : Any := {e, inc_after} => {
+	let scale := accumulator_scale(e)
+	if (not(is_zero(scale))) { lea_loop_x86(scale, inc_after) }
+	else if (not(unary_bit_input(e))) { None }
+	else if let Some(body) = emit_body(e) {
+		let inc := if (inc_after) { [XInstr.AddImm32(Reg.RAX, 1)] } else { [] }
+		counted_loop(append(body, append(inc, [XInstr.MovReg(Reg.RDI, Reg.RAX)])))
 	} else { None }
+}
+
+/// Shared mathematical step for the three direct unary expressions, before optional increment.
+raw lea_value := {add, shl, scale, a} => {
+	let twice := shl(a)
+	let scaled := if (scale == 2) { twice } else if (scale == 4) { shl(twice) } else { shl(shl(twice)) }
+	add(a, scaled)
+}
+
+let lowered := {e} => (lower_bitexpr_x86(e), lower_unary_loop_x86(e, false), lower_unary_loop_x86(e, true))
+let programs := {scale} => (Some(lea_straight_x86(scale)), lea_loop_x86(scale, false), lea_loop_x86(scale, true))
+/// Tie both public lowerings to the exact programs checked by the execution proofs.
+lea_lowerings_ok : Eq((lowered(triple_x), lowered(five_x), lowered(nine_x)), (programs(2), programs(4), programs(8))) := qed
+
+/// All three recurrences agree with BitExpr evaluation at any word depth.
+lea_values_ok : {d : Nat, a : Word(d)} -> {
+	let eval := {e} => bit_eval(d, {_} => a, e)
+	let value := {scale} => lea_value(plus(d), shl1(d), scale, a)
+	Eq((eval(triple_x), eval(five_x), eval(nine_x)), (value(2), value(4), value(8)))
+} := {_d, _a} => qed

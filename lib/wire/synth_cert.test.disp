@@ -17,6 +17,7 @@ open use raw "../gpu/surface.disp"
 
 let x := BitExpr.BVar(0)
 let y := BitExpr.BVar(1)
+let commute := {e} => if let BAdd(a, b) = e { BitExpr.BAdd(b, a) } else { e }
 let z32 := zeros(5)
 let w1 := one_word(5)
 let high := shr1_c(5, z32, true).fst
@@ -74,6 +75,12 @@ let all_bits := wide(max32)
 let args2 := [all_bits, U64.one]
 test code(triple_x).head = XInstr.Lea(Reg.RAX, Reg.RDI, Reg.RDI, 2, 0)
 test code(five_x).head = XInstr.Lea(Reg.RAX, Reg.RDI, Reg.RDI, 4, 0)
+test code(nine_x).head = XInstr.Lea(Reg.RAX, Reg.RDI, Reg.RDI, 8, 0)
+test code(commute(triple_x)) = code(triple_x)
+test code(commute(five_x)) = code(five_x)
+test code(commute(nine_x)) = code(nine_x)
+test checked_run(nine_x, args2, wide(bit_eval(5, env, nine_x))) = true
+test checked_run(commute(nine_x), args2, wide(bit_eval(5, env, commute(nine_x)))) = true
 test checked_run(triple_x, args2, U64.sub(all_bits, u(2))) = true
 test checked_run(five_x, args2, U64.sub(all_bits, u(4))) = true
 test checked_run(avg_carryless, args2, top) = true
@@ -123,12 +130,31 @@ let run_loop := {e, inc, a, n} =>
 		x86_verify_encoded(code, bytes) &&
 			x86_exec(x86_decode_bytes(bytes).snd, [(a, ones(5)), u(n)], [], 128) == XStatus.Done(want, [])
 	} else { false }
-let loop_uses_lea := {e, scale} =>
-	if let Some(code) = lower_unary_loop_x86(e, false) {
-		code.tail.tail.tail.head == XInstr.Lea(Reg.RAX, Reg.RDI, Reg.RDI, scale, 0)
-	} else { false }
-test loop_uses_lea(triple_x, 2) = true
-test loop_uses_lea(five_x, 4) = true
+let fused := {e, scale, inc} => {
+	let want := Some([
+		XInstr.MovReg(Reg.RAX, Reg.RDI), XInstr.CmpImm32(Reg.RSI, 0), XInstr.Jcc(Cond.E, 6),
+		XInstr.Lea(Reg.RAX, Reg.RAX, Reg.RAX, scale, if (inc) { 1 } else { 0 }),
+		XInstr.SubImm32(Reg.RSI, 1), XInstr.Jcc(Cond.NE, 3),
+		XInstr.ShlImm(Reg.RAX, 32), XInstr.ShrImm(Reg.RAX, 32), XInstr.Ret
+	])
+	lower_unary_loop_x86(e, inc) == want && lower_unary_loop_x86(commute(e), inc) == want
+}
+test fused(triple_x, 2, false) = true
+test fused(triple_x, 2, true) = true
+test fused(five_x, 4, false) = true
+test fused(five_x, 4, true) = true
+test fused(nine_x, 8, false) = true
+test fused(nine_x, 8, true) = true
+
+let nine_step := [XInstr.Lea(Reg.RAX, Reg.RAX, Reg.RAX, 8, 1)]
+test x86_emit(nine_step) = [72, 141, 132, 192, 1, 0, 0, 0]
+test x86_verify_encoded(nine_step, x86_emit(nine_step)) = true
+test run_loop(nine_x, false, high, 3) = true
+test run_loop(nine_x, true, ones(5), 4) = true
+test run_loop(commute(nine_x), true, u(7).fst, 3) = true
+test run_loop(commute(five_x), false, ones(5), 2) = true
+test run_loop(commute(triple_x), true, high, 0) = true
+test run_loop(commute(nine_expr), true, ones(5), 3) = true
 test run_loop(triple_x, false, ones(5), 3) = true
 test run_loop(triple_x, true, u(7).fst, 4) = true
 test run_loop(five_x, false, u(13).fst, 3) = true

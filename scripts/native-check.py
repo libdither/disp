@@ -147,9 +147,10 @@ WEIGHTS = {
     "tests/flywheel_closed": 191, "search/scorer": 174, "tests/presheaf_laws": 138,
     "bench/verify_pilot": 123, "search/refine": 119, "domain": 104,
     "flywheel/kernel_cert": 82, "tests/per": 60,
-    "wire/bit_proof": 310, "wire/search": 230, "wire/evolve": 205, "wire/array_sum": 190, "wire/sum4": 185,
-    "wire/synth_cert": 135, "wire/code_slot": 80, "wire/sym_gate": 65, "wire/rev": 65,
-    "wire/bit_laws": 60, "wire/sym_bool": 55, "wire/higher_order": 45, "wire/x86_regalloc": 45,
+    "wire/bit_proof": 310, "wire/x86_loop_proof": 310, "wire/search": 230,
+    "wire/evolve": 205, "wire/array_sum": 190, "wire/sum4": 185, "wire/synth_cert": 175,
+    "wire/bit_laws": 100, "wire/rt_fork": 90, "wire/code_slot": 80, "wire/sym_gate": 65, "wire/rev": 65,
+    "wire/sym_bool": 55, "wire/higher_order": 45, "wire/x86_regalloc": 45,
     "test/algebra.cases": 550, "test/checked.cases": 105, "test/guards.cases": 91,
     "test/methods.cases": 205, "test/trust.cases": 235, "test/hosted.cases": 125,
 }

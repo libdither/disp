@@ -149,6 +149,10 @@ PROGRAMS = {
 ]''',
     "auto_triple_loop": r'''lower_unary_loop_x86(BitExpr.BAdd(BitExpr.BVar(0), BitExpr.BShl1(BitExpr.BVar(0))), true)''',
     "auto_five_loop": r'''lower_unary_loop_x86(BitExpr.BAdd(BitExpr.BVar(0), BitExpr.BShl1(BitExpr.BShl1(BitExpr.BVar(0)))), true)''',
+    "auto_nine_lea_loop": r'''{
+	let x := BitExpr.BVar(0)
+	lower_unary_loop_x86(BitExpr.BAdd(x, BitExpr.BShl1(BitExpr.BShl1(BitExpr.BShl1(x)))), true)
+}''',
     "auto_nine_spec_loop": r'''{
 	let x := BitExpr.BVar(0)
 	let x2 := BitExpr.BAdd(x, x)
@@ -167,7 +171,7 @@ PROGRAMS = {
 }''',
 }
 
-AUTO_PROGRAMS = {"auto_triple_loop", "auto_five_loop", "auto_nine_spec_loop", "auto_nine_comp_lea_loop"}
+AUTO_PROGRAMS = {name for name in PROGRAMS if name.startswith("auto_")}
 
 
 def counter_hz(cpu: int, kind: str) -> Fraction:
@@ -319,9 +323,12 @@ def summarize(
     if emit_scope == "per_pair":
         out["incremental_emit_ms"] = round(emit_ns / 1e6, 2)
     else:
+        out["standalone_readiness_ms"] = round(readiness_ns / 1e6, 2)
         out["shared_auto_verify_and_emit_batch_ms"] = round(emit_ns / 1e6, 2)
         if control_emit_ns:
             out["control_pair_emit_ms"] = round(control_emit_ns / 1e6, 2)
+        if kind == "automated_vs_handwritten_control":
+            out["control_loop_note"] = "handwritten_control_uses_different_loop_branch_structure"
     return out
 
 
@@ -347,6 +354,10 @@ def main() -> None:
         ("phase2_array259_scalar_vs_unroll4_bal", "handwritten_control_loop_encoded_via_disp", "arr_scalar", "arr_unroll4", [0, 0, 0, 0], arr259, arr_ref),
         ("auto_triple_imul_vs_lower_unary_loop_256", "automated_lower_unary_loop_x86_vs_imul_control", "triple_imul", "auto_triple_loop", [7, 256, 0, 0], None, x_ref),
         ("auto_five_imul_vs_lower_unary_loop_256", "automated_lower_unary_loop_x86_vs_imul_control", "five_imul", "auto_five_loop", [7, 256, 0, 0], None, y_ref),
+        ("auto_triple_lea_vs_lower_unary_loop_256", "automated_lower_unary_loop_x86_vs_lea_control", "triple_lea", "auto_triple_loop", [7, 256, 0, 0], None, x_ref),
+        ("auto_five_lea_vs_lower_unary_loop_256", "automated_lower_unary_loop_x86_vs_lea_control", "five_lea", "auto_five_loop", [7, 256, 0, 0], None, y_ref),
+        ("auto_nine_spec_vs_lea_lower_unary_loop_256", "automated_lower_unary_loop_x86_both_sides", "auto_nine_spec_loop", "auto_nine_lea_loop", [7, 256, 0, 0], None, z_ref),
+        ("auto_nine_comp_lea_vs_lea_lower_unary_loop_256", "automated_lower_unary_loop_x86_both_sides", "auto_nine_comp_lea_loop", "auto_nine_lea_loop", [7, 256, 0, 0], None, z_ref),
         ("auto_nine_spec_vs_comp_lea_lower_unary_loop_256", "automated_lower_unary_loop_x86_both_sides", "auto_nine_spec_loop", "auto_nine_comp_lea_loop", [7, 256, 0, 0], None, z_ref),
     ]
 
@@ -363,15 +374,12 @@ def main() -> None:
             a_hex = auto_hex[ka] if ka in AUTO_PROGRAMS else handwritten_cache[ka][0]
             b_hex = auto_hex[kb] if kb in AUTO_PROGRAMS else handwritten_cache[kb][0]
             emit_ns = auto_batch_ns
-            if ka not in AUTO_PROGRAMS:
-                emit_scope = "shared_4_program_verified_batch_plus_control"
-                control_emit_ns = handwritten_cache[ka][1]
-            elif kb not in AUTO_PROGRAMS:
-                emit_scope = "shared_4_program_verified_batch_plus_control"
-                control_emit_ns = handwritten_cache[kb][1]
-            else:
-                emit_scope = "shared_4_program_verified_batch"
-                control_emit_ns = 0
+            emit_scope = f"shared_{len(AUTO_PROGRAMS)}_program_verified_batch"
+            control_emit_ns = 0
+            for name in (ka, kb):
+                if name not in AUTO_PROGRAMS:
+                    emit_scope += "_plus_control"
+                    control_emit_ns = handwritten_cache[name][1]
         rep, bench_ns = bench(a_hex, b_hex, args, mem=mem, reps=256, pairs=24)
         if rep["value"] != expected:
             raise RuntimeError(f"{label} return value mismatch: got {rep['value']} != expected {expected}")

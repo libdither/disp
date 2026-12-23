@@ -22,6 +22,8 @@ test (plus(5, u32_lo(U64.one), u32_lo(max32)), z5) = u32_add(U64.one, max32)
 test (plus(5, u32_lo(max32), u32_lo(max32)), z5) = u32_add(max32, max32)
 test plus(6, max32, U64.one) = U64.add(max32, U64.one)
 test plus(6, U64.max, U64.one) = U64.zero
+test adc(6, plus(6, max32, U64.max), U64.zero, true).fst = max32
+test adc_plus_carry(6, max32, U64.max, U64.zero) = qed
 
 // Four-word left-fold vs balanced sum agreement on carries and maximal inputs.
 let sum4_l := {a, b, c, e} => plus(5, plus(5, plus(5, a, b), c), e)
