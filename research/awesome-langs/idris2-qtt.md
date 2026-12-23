@@ -80,7 +80,7 @@ one axis is.
 
 Idris 2 is a conventional dependently-typed language with a good grading story and
 no ambitions on equality or G5. Its type system is built into the compiler, not written
-as library code over a 471-line verified core (`core/kernel.disp`); there is no
+as library code over a 751-line verified core (`core/kernel.disp`); there is no
 native reflective substrate, no observational/cubical path equality, and no
 flywheel optimizer.
 
