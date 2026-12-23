@@ -562,10 +562,69 @@ raw let dependency := {base, path} => {
 	} else { IO.pure(local) }
 }
 
+raw let resolve_syntax := {file_path, spec} =>
+	if (spec == "sexp" || spec == "ml") {
+		root <- IO.get_env("DISP_ROOT")
+		let dir := if (root.fst == "Some") { root.snd } else { "." }
+		IO.pure(cli_join_path(dir, raw_str_concat(["lib/syntax/", spec, ".disp"])))
+	} else { dependency(file_path, spec) }
+
+raw let session_empty := ([], ([], []))
+
+raw let session_add_source := {session, path, src} => {
+	let (mc, (srcs, ress)) := session
+	if (is_stem(raw_assoc_lookup(srcs, path))) { session }
+	else { (mc, (cons((path, src), srcs), ress)) }
+}
+
+raw let session_add_res := {session, entry} => {
+	let (mc, (srcs, ress)) := session
+	if (raw_mem(ress, entry)) { session }
+	else { (mc, (srcs, cons(entry, ress))) }
+}
+
+raw let session_put_mod := {session, key, art} => {
+	let (mc, manifest) := session
+	(cons((key, art), mc), manifest)
+}
+
+raw let rec manifest_sources_ok := {srcs} =>
+	if (srcs.is_nil) { IO.pure(true) }
+	else {
+		let (p, old_src) := srcs.head
+		rf <- IO.read_file(p)
+		if (rf.fst == "Ok" && rf.snd == old_src) { manifest_sources_ok(srcs.tail) }
+		else { IO.pure(false) }
+	}
+
+raw let rec manifest_res_ok := {ress} =>
+	if (ress.is_nil) { IO.pure(true) }
+	else {
+		let (kind, (base, (req_s, old_p))) := ress.head
+		cur_p <- if (kind == "syn") { resolve_syntax(base, req_s) } else { dependency(base, req_s) }
+		if (cur_p == old_p) { manifest_res_ok(ress.tail) }
+		else { IO.pure(false) }
+	}
+
+/// Check every recorded imported source and resolution; clear the entire session cache on any mismatch.
+raw cli_session_fresh := {session} => {
+	let (mc, (srcs, ress)) := session
+	if (mc.is_nil) { IO.pure(session_empty) }
+	else {
+		s_ok <- manifest_sources_ok(srcs)
+		if (not(s_ok)) { IO.pure(session_empty) }
+		else {
+			r_ok <- manifest_res_ok(ress)
+			if (r_ok) { IO.pure(session) }
+			else { IO.pure(session_empty) }
+		}
+	}
+}
+
 // Pull-driven module compiler
 
 raw mutual {
-	let cli_step_loop := {cur_path, stack, do_verify, st, mod_cache, pins, profile, observer} => {
+	let cli_step_loop_s := {cur_path, stack, do_verify, st, session, track, pins, profile, observer} => {
 		let items := fs_items_rem(st)
 		let timing := profile && not(items.is_nil) && items.head.fst == "Test"
 		start <- if (timing) { IO.monotonic_ns } else { IO.pure("") }
@@ -577,7 +636,7 @@ raw mutual {
 			} else { IO.pure(t) }
 			_ <- if (is_stem(observer)) { observer.fst(pay.fst, st, pay.snd) } else { IO.pure(t) }
 			next <- checkpoint(pay.snd)
-			cli_step_loop(cur_path, stack, do_verify, next, mod_cache, pins, profile, observer)
+			cli_step_loop_s(cur_path, stack, do_verify, next, session, track, pins, profile, observer)
 		} else if (tag == "NeedVerify") {
 			let (batch, next_st) := pay
 			if (do_verify) {
@@ -587,14 +646,18 @@ raw mutual {
 				if (vr1.fst != "Ok") { IO.pure(vr1) }
 				else {
 					let verified := cli_seal_batch(next_st, vr1.snd)
-					cli_step_loop(cur_path, stack, do_verify, front_verify_ok(verified), mod_cache, pins, profile, observer)
+					cli_step_loop_s(cur_path, stack, do_verify, front_verify_ok(verified), session, track, pins, profile, observer)
 				}
 			} else {
-				cli_step_loop(cur_path, stack, do_verify, front_verify_ok(next_st), mod_cache, pins, profile, observer)
+				cli_step_loop_s(cur_path, stack, do_verify, front_verify_ok(next_st), session, track, pins, profile, observer)
 			}
 		} else if (tag == "NeedFile") {
 			let (req, next_st) := pay
-			dep_path <- dependency(cur_path, req_path(req))
+			let req_p := req_path(req)
+			dep_path <- dependency(cur_path, req_p)
+			let session0 := if (track && not(stack.tail.is_nil)) {
+				session_add_res(session, ("dep", cur_path, req_p, dep_path))
+			} else { session }
 			let is_r := req_is_raw(req)
 			let fills := req_fills(req)
 			let dep_stack_key := (dep_path, is_r)
@@ -602,79 +665,85 @@ raw mutual {
 				IO.pure(("Err", raw_str_concat(["import cycle: ", dep_path])))
 			} else {
 				let cache_key := (dep_path, is_r, fills)
-				let hit := raw_assoc_lookup(mod_cache, cache_key)
+				let hit := raw_assoc_lookup(session0.fst, cache_key)
 				if (is_stem(hit)) {
 					let sup := front_supply_module(next_st, dep_stack_key, hit.fst)
 					if (sup.fst != "Ok") { IO.pure(sup) }
-					else { cli_step_loop(cur_path, stack, do_verify, sup.snd, mod_cache, pins, profile, observer) }
+					else { cli_step_loop_s(cur_path, stack, do_verify, sup.snd, session0, track, pins, profile, observer) }
 				} else {
 					// The root flag never weakens the verification of an ordinary import.
 					let dep_verify := not(is_r)
-					dep_r <- cli_compile_file_profiled(dep_path, is_r, fills, stack, dep_verify, mod_cache, pins, false)
+					dep_r <- cli_compile_file_s(dep_path, is_r, fills, stack, dep_verify, session0, track, pins, false)
 					if (dep_r.fst != "Ok") { IO.pure(("Err", raw_str_concat([dep_path, ": ", dep_r.snd]))) }
 					else {
-						let (dep_art, cache1) := dep_r.snd
-						let cache2 := cons((cache_key, dep_art), cache1)
+						let (dep_art, session1) := dep_r.snd
+						let session2 := session_put_mod(session1, cache_key, dep_art)
 						let sup := front_supply_module(next_st, dep_stack_key, dep_art)
 						if (sup.fst != "Ok") { IO.pure(sup) }
-						else { cli_step_loop(cur_path, stack, do_verify, sup.snd, cache2, pins, profile, observer) }
+						else { cli_step_loop_s(cur_path, stack, do_verify, sup.snd, session2, track, pins, profile, observer) }
 					}
 				}
 			}
 		} else if (tag == "Done") {
-			IO.pure(("Ok", pay, mod_cache))
+			IO.pure(("Ok", pay, session))
 		} else {
 			IO.pure(("Err", pay))
 		}
 	}
 
-	cli_compile_file_profiled := {file_path, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile} => {
-		rf <- IO.read_file(file_path)
-		if (rf.fst != "Ok") {
-			IO.pure(("Err", raw_str_concat(["cannot read ", file_path, ": ", rf.snd])))
+	cli_compile_file_s := {file_path, is_raw, fills, import_stack, do_verify, session, track, pins, profile} => {
+		let snap := if (track && not(import_stack.is_nil)) {
+			raw_assoc_lookup(session.snd.fst, file_path)
+		} else { t }
+		if (is_stem(snap)) {
+			cli_compile_observed_s(file_path, snap.fst, is_raw, fills, import_stack, do_verify, session, track, pins, profile, t)
 		} else {
-			cli_compile_source(file_path, rf.snd, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile)
+			rf <- IO.read_file(file_path)
+			if (rf.fst != "Ok") {
+				IO.pure(("Err", raw_str_concat(["cannot read ", file_path, ": ", rf.snd])))
+			} else {
+				let session0 := if (track && not(import_stack.is_nil)) {
+					session_add_source(session, file_path, rf.snd)
+				} else { session }
+				cli_compile_observed_s(file_path, rf.snd, is_raw, fills, import_stack, do_verify, session0, track, pins, profile, t)
+			}
 		}
 	}
 
-	cli_compile_source := {file_path, src, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile} =>
-		cli_compile_observed(file_path, src, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile, t)
-
-	cli_compile_observed := {file_path, src, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile, observer} => {
+	cli_compile_observed_s := {file_path, src, is_raw, fills, import_stack, do_verify, session, track, pins, profile, observer} => {
 		let stack1 := cons((file_path, is_raw), import_stack)
 		let cfg := mk_front_config(is_raw, fills, false, stack1, [])
-		let start := {parsed, cache} =>
+		let start := {parsed, sess} =>
 			if (parsed.fst != "Ok") { IO.pure(parsed) }
 			else {
 				_ <- IO.gc_tick
-				cli_step_loop(file_path, stack1, do_verify, parsed.snd, cache, pins, profile, observer)
+				cli_step_loop_s(file_path, stack1, do_verify, parsed.snd, sess, track, pins, profile, observer)
 			}
 		let header := Hosted.header(src)
 		if (header.fst != "Ok") { IO.pure(header) }
-		else if (not(is_stem(header.snd))) { start(front_start_source(cfg, src), mod_cache) }
+		else if (not(is_stem(header.snd))) { start(front_start_source(cfg, src), session) }
 		else {
 			let hdr := header.snd
 			let (spec, body) := hdr.fst
-			if (spec == "disp") { start(front_start_source(cfg, body), mod_cache) }
+			if (spec == "disp") { start(front_start_source(cfg, body), session) }
 			else {
-				path <- if (spec == "sexp" || spec == "ml") {
-					root <- IO.get_env("DISP_ROOT")
-					let dir := if (root.fst == "Some") { root.snd } else { "." }
-					IO.pure(cli_join_path(dir, raw_str_concat(["lib/syntax/", spec, ".disp"])))
-				} else { dependency(file_path, spec) }
+				path <- resolve_syntax(file_path, spec)
+				let session0 := if (track && not(import_stack.is_nil)) {
+					session_add_res(session, ("syn", file_path, spec, path))
+				} else { session }
 				let key := (path, false, [])
-				let hit := raw_assoc_lookup(mod_cache, key)
+				let hit := raw_assoc_lookup(session0.fst, key)
 				if (raw_mem(stack1, (path, false))) { IO.pure(("Err", raw_append("syntax import cycle: ", path))) }
 				else {
-					result <- if (is_stem(hit)) { IO.pure(("Ok", hit.fst, mod_cache)) }
-						else { cli_compile_file_profiled(path, false, [], stack1, true, mod_cache, pins, false) }
+					result <- if (is_stem(hit)) { IO.pure(("Ok", hit.fst, session0)) }
+						else { cli_compile_file_s(path, false, [], stack1, true, session0, track, pins, false) }
 					if (result.fst != "Ok") { IO.pure(("Err", raw_str_concat([path, ": ", result.snd]))) }
 					else {
-						let (art, cache) := result.snd
+						let (art, session1) := result.snd
 						let parser := raw_assoc_lookup(art_exports(art), "parse")
 						if (not(is_stem(parser))) { IO.pure(("Err", raw_append("missing parse export: ", path))) }
 						else {
-							let next := if (is_stem(hit)) { cache } else { cons((key, art), cache) }
+							let next := if (is_stem(hit)) { session1 } else { session_put_mod(session1, key, art) }
 							start(front_start_parsed(cfg, Hosted.parse(parser.fst, body)), next)
 						}
 					}
@@ -682,6 +751,30 @@ raw mutual {
 			}
 		}
 	}
+}
+
+raw let unwrap_session_res := {r} =>
+	if (r.fst == "Ok") {
+		let (art, sess) := r.snd
+		("Ok", art, sess.fst)
+	} else { r }
+
+raw cli_compile_file_session := {file_path, is_raw, fills, import_stack, do_verify, session, pins, profile} =>
+	cli_compile_file_s(file_path, is_raw, fills, import_stack, do_verify, session, true, pins, profile)
+
+raw cli_compile_file_profiled := {file_path, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile} => {
+	r <- cli_compile_file_s(file_path, is_raw, fills, import_stack, do_verify, (mod_cache, ([], [])), false, pins, profile)
+	IO.pure(unwrap_session_res(r))
+}
+
+raw cli_compile_source := {file_path, src, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile} => {
+	r <- cli_compile_observed_s(file_path, src, is_raw, fills, import_stack, do_verify, (mod_cache, ([], [])), false, pins, profile, t)
+	IO.pure(unwrap_session_res(r))
+}
+
+raw cli_compile_observed := {file_path, src, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile, observer} => {
+	r <- cli_compile_observed_s(file_path, src, is_raw, fills, import_stack, do_verify, (mod_cache, ([], [])), false, pins, profile, observer)
+	IO.pure(unwrap_session_res(r))
 }
 
 raw cli_compile_file_pinned := {file_path, is_raw, fills, import_stack, do_verify, mod_cache, pins} =>
