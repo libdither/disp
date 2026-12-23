@@ -31,6 +31,8 @@ pub mod stage0;
 #[cfg(not(target_arch = "wasm32"))]
 mod tree_ctx;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod wire;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod x86;
 
 #[cfg(target_arch = "wasm32")]
