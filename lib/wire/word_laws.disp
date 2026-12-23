@@ -1,0 +1,371 @@
+// Depth-inductive modular arithmetic, masking, and codec laws (`lib/wire/word_laws.disp`).
+open use "../surface.disp"
+open use raw "../wasm/u64.disp"
+
+let elab_settings := cons(("seed_depth", 8), elab_settings)
+
+/// Balanced depth-`d` binary tree of `Bool` bits (`d = 5` is 32-bit, `d = 6` is 64-bit).
+rec Word : Nat -> Type_0 := {d} =>
+	if (is_zero(d)) { Bool } else { Pair(Word(nat_pred(d)), Word(nat_pred(d))) }
+
+/// Canonical all-zero word of depth `d`.
+rec zeros : {d : Nat} -> Word(d) := {d} =>
+	if (is_zero(d)) { false } else { let z := zeros(nat_pred(d)); (z, z) }
+
+/// Decidable equality on depth-`d` words.
+rec word_dec : {d : Nat} -> DecEq(Word(d)) := {d} =>
+	if (is_zero(d)) { tree_eq }
+	else { {a, b} => {
+		let eq := word_dec(nat_pred(d))
+		eq(a.fst, b.fst) && eq(a.snd, b.snd)
+	} }
+
+let bit_add := {a, b, c} => {
+	let x := if (b) { not(c) } else { c }
+	if (a) { (not(x), b || c) } else { (x, b && c) }
+}
+
+let count_carries := {p, q} => (p || q, p && q)
+
+let bit_cascade := {a, b, c, i, j} => {
+	let (s, p) := bit_add(a, b, i)
+	let (w, q) := bit_add(s, c, j)
+	(w, count_carries(p, q))
+}
+
+let bit_ref := {a, b, c, ins} => {
+	let (s, p) := bit_add(a, b, c)
+	let (w, q) := bit_add(s, ins.fst, ins.snd)
+	(w, count_carries(p, q))
+}
+
+let bit_law : {a : Bool, b : Bool, c : Bool, i : Bool, j : Bool} ->
+	Eq(bit_cascade(a, b, c, i, j), bit_ref(a, b, c, count_carries(i, j))) :=
+	{_a, _b, _c, _i, _j} => qed
+
+/// Ripple-carry addition on depth-`d` words, returning `(sum, carry_out)`.
+rec adc : {d : Nat} -> (Word(d) -> Word(d) -> Bool -> Pair(Word(d), Bool)) := {d} =>
+	if (is_zero(d)) { bit_add }
+	else { {a, b, c} => {
+		let k := nat_pred(d)
+		let (l, carry) := adc(k, a.fst, b.fst, c)
+		let (h, out) := adc(k, a.snd, b.snd, carry)
+		((l, h), out)
+	} }
+
+/// Right zero identity for `adc` at any depth `d`.
+rec adc_zero : {d : Nat} -> ({a : Word(d)} -> Eq(adc(d, a, zeros(d), false), (a, false))) := {d} =>
+	if (is_zero(d)) { {_a} => qed }
+	else { {a} => {
+		let k := nat_pred(d)
+		seq(adc_zero(k, a.fst), seq(adc_zero(k, a.snd), qed))
+	} }
+
+/// Commutativity of `adc` (including carry out) at any depth `d`.
+rec adc_comm : {d : Nat} -> ({a : Word(d), b : Word(d), c : Bool} ->
+	Eq(adc(d, a, b, c), adc(d, b, a, c))) := {d} =>
+	if (is_zero(d)) { {_a, _b, _c} => qed }
+	else { {a, b, c} => {
+		let k := nat_pred(d)
+		let lo := adc(k, a.fst, b.fst, c)
+		seq(adc_comm(k, a.fst, b.fst, c), seq(adc_comm(k, a.snd, b.snd, lo.snd), qed))
+	} }
+
+/// Left zero identity for `adc` at any depth `d`.
+rec adc_left : {d : Nat} -> ({a : Word(d)} -> Eq(adc(d, (a, zeros(d)).snd, a, false), (a, false))) := {d} =>
+	{a} => seq(adc_comm(d, zeros(d), a, false), seq(adc_zero(d, a), qed))
+
+let Carry := Pair(Bool, Bool)
+
+/// Symmetric three-operand reference adder with canonicalized carry count.
+rec ref3 : {d : Nat} -> (Word(d) -> Word(d) -> Word(d) -> Carry -> Pair(Word(d), Carry)) := {d} =>
+	if (is_zero(d)) { bit_ref }
+	else { {a, b, c, ins} => {
+		let k := nat_pred(d)
+		let (lo, ls) := ref3(k, a.fst, b.fst, c.fst, ins)
+		let (hi, hs) := ref3(k, a.snd, b.snd, c.snd, ls)
+		((lo, hi), hs)
+	} }
+
+let cascade := {d, a, b, c, i, j} => {
+	let (s, p) := adc(d, a, b, i)
+	let (w, q) := adc(d, s, c, j)
+	(w, count_carries(p, q))
+}
+
+let rec three_ok : {d : Nat} -> ({a : Word(d), b : Word(d), c : Word(d), i : Bool, j : Bool} ->
+	Eq(cascade(d, a, b, c, i, j), ref3(d, a, b, c, count_carries(i, j)))) := {d} =>
+	if (is_zero(d)) { bit_law }
+	else { {a, b, c, i, j} => {
+		let k := nat_pred(d)
+		let (s, p) := adc(k, a.fst, b.fst, i)
+		let (_, q) := adc(k, s, c.fst, j)
+		seq(three_ok(k, a.fst, b.fst, c.fst, i, j),
+			seq(three_ok(k, a.snd, b.snd, c.snd, p, q), qed))
+	} }
+
+let rec rotate : {d : Nat} -> ({a : Word(d), b : Word(d), c : Word(d), ins : Carry} ->
+	Eq(ref3(d, a, b, c, ins), ref3(d, b, c, a, ins))) := {d} =>
+	if (is_zero(d)) { {_a, _b, _c, _ins} => qed }
+	else { {a, b, c, ins} => {
+		let k := nat_pred(d)
+		let lo := ref3(k, a.fst, b.fst, c.fst, ins)
+		seq(rotate(k, a.fst, b.fst, c.fst, ins), seq(rotate(k, a.snd, b.snd, c.snd, lo.snd), qed))
+	} }
+
+/// Wrapping modular addition on depth-`d` words (`(a + b) mod 2^(2^d)`).
+plus : {d : Nat} -> (Word(d) -> Word(d) -> Word(d)) := {d, a, b} => adc(d, a, b, false).fst
+
+let rec link : {d : Nat} -> ({a : Word(d), b : Word(d), c : Word(d)} ->
+	Eq(plus(d, plus(d, a, b), c), ref3(d, a, b, c, (false, false)).fst)) := {d} =>
+	{a, b, c} => seq(three_ok(d, a, b, c, false, false), qed)
+
+/// Commutativity of wrapping modular addition at any depth `d`.
+rec plus_comm : {d : Nat} -> ({a : Word(d), b : Word(d)} ->
+	Eq(plus(d, a, b), plus(d, b, a))) := {d} =>
+	{a, b} => seq(adc_comm(d, a, b, false), qed)
+
+let rec rotate_word : {d : Nat} -> ({a : Word(d), b : Word(d), c : Word(d)} ->
+	Eq(ref3(d, a, b, c, (false, false)).fst, ref3(d, b, c, a, (false, false)).fst)) := {d} =>
+	{a, b, c} => seq(rotate(d, a, b, c, (false, false)), qed)
+
+/// Universal associativity of wrapping modular addition at any depth `d`.
+plus_assoc : {d : Nat, a : Word(d), b : Word(d), c : Word(d)} ->
+	Eq(plus(d, plus(d, a, b), c), plus(d, a, plus(d, b, c))) :=>
+	seq(link(d, a, b, c),
+		seq(rotate_word(d, a, b, c),
+			seq(link(d, b, c, a),
+				seq(plus_comm(d, plus(d, b, c), a), qed))))
+
+/// Four-word reassociation: `((a + b) + c) + e = (a + b) + (c + e)` at any depth `d`.
+plus4_reassoc : {d : Nat, a : Word(d), b : Word(d), c : Word(d), e : Word(d)} ->
+	Eq(plus(d, plus(d, plus(d, a, b), c), e), plus(d, plus(d, a, b), plus(d, c, e))) :=>
+	plus_assoc(d, plus(d, a, b), c, e)
+
+/// Right zero identity for wrapping addition.
+plus_zero_r : {d : Nat, a : Word(d)} -> Eq(plus(d, a, zeros(d)), a) :=> seq(adc_zero(d, a), qed)
+
+/// Left zero identity for wrapping addition.
+plus_zero_l : {d : Nat, a : Word(d)} -> Eq(plus(d, zeros(d), a), a) :=> seq(adc_left(d, a), qed)
+
+/// Zero-skip soundness law matching `lib/wasm/u64.disp`'s fast-path guards.
+skip_ok : {A : Type_0, z : A, eq : DecEq(A), a : A, b : A, c : Bool, res : Pair(A, Bool),
+	l : Eq(c, false) -> Eq(a, z) -> Eq(res, (b, false)),
+	r : Eq(c, false) -> Eq(b, z) -> Eq(res, (a, false))} ->
+	Eq(if (not(c) && b == z) { (a, false) } else if (not(c) && a == z) { (b, false) } else { res }, res) :=>
+	if (c) { qed }
+	else if (b == z) { seq(r(qed, qed), qed) }
+	else if (a == z) { seq(l(qed, qed), qed) }
+	else { qed }
+
+// Private in u64.disp. The specialization below checks this definition against U64.add.
+let rec bits_add_c := {z, a, b, c} =>
+	if (is_fork(a)) {
+		if (not(c) && b == z) { (a, false) }
+		else if (not(c) && a == z) { (b, false) }
+		else {
+			let lo := bits_add_c(z.fst, a.fst, b.fst, c)
+			let hi := bits_add_c(z.fst, a.snd, b.snd, lo.snd)
+			((lo.fst, hi.fst), hi.snd)
+		}
+	}
+	else if (a) { (not(U64.bit_xor(b, c)), b || c) }
+	else { (U64.bit_xor(b, c), b && c) }
+
+open use "../../core/kernel.disp"
+open use raw "../../core/sym_machine.disp"
+open use raw "../theories/auto.disp"
+
+// Specialize each verified operation once. In the successor case only the induction
+// hypothesis uses Ind.App, and the kernel checks that its argument is smaller.
+let rec bind_depth := {ctx, d, instances, finish} =>
+	if (instances.is_nil) { finish(ctx) }
+	else {
+		let (fn, family, ind) := instances.head
+		let f := v_conc(fn)
+		let sig := (v_conc(Nat), v_conc(family))
+		let op := if (ind) { ProofOp.Ind_App(f, d, 4096) } else { ProofOp.Pi_App(f, sig, d, 131072) }
+		let ty := if (v_is_conc(d)) { v_conc(family(v_conc_val(d))) }
+			else { stem_child(eval_mach(Ctx.env(ctx), 4096, Mach.MRun(sig.snd, d, []))) }
+		let next := Ctx.new(Ops.call_env(ctx, f, d, ty), succ(Ctx.next(ctx)))
+		op.with_k((ProofOp.Pure_Check(512), bind_depth(next, d, instances.tail, finish)))
+	}
+
+let word_op := (Word, {_d} => Type_0, false)
+let zero_op := (zeros, {d} => Word(d), false)
+let adc_type := {d} => Word(d) -> Word(d) -> Bool -> Pair(Word(d), Bool)
+let adc_op := (adc, adc_type, false)
+let dec_op := (word_dec, {d} => DecEq(Word(d)), false)
+let solve := {goal, ctx} => stem_child(auto_cert_goal(ROW_BASE, 10, 8192, ctx, goal))
+
+/// Split Nat into zero and succ(k), then reuse the proof at k on each half.
+let by_depth := {family, fn, lemmas} => {
+	let k := v_sym(2)
+	let goal := goal_body(v_conc(family), v_conc(fn), v_sym(0))
+	let base := Ctx.new(empty_env.push_subst(0, v_leaf), 1)
+	let first := stem_child(auto_cert_goal(ROW_FULL, 9, 4096, base, goal))
+	let step := Ctx.new(Ty.assume(empty_env, v_conc(Nat), 2).push_subst(0, v_fork(v_leaf, k)), 3)
+	let pf := bind_depth(step, k, [word_op, zero_op, dec_op, ...lemmas], solve(goal))
+	let split := ProofOp.Pure_StepHyp(0, v_conc(Nat), 4096)
+	let done := ProofOp.Pure_Check(0)
+	ProofOp.Ind_Check(4096).with_k(split.with_k((first, done, split.with_k((pf, done, done)))))
+}
+
+let signature := {A, z} => ({x} => x == z) -> A -> A -> Bool -> Pair(A, Bool)
+let shape := {d} => {_} => signature(Word(d), zeros(d))(bits_add_c)
+let rec shape_pf := {_d} => qed
+let shape_ok : Pi(Nat, shape) := shape_pf by by_depth(shape, shape_pf, [(shape_pf, shape, true)])
+
+// Keep the application to the zero word visible until the first operand is in scope.
+let carry_law := {d} => {a : Word(d), b : Word(d), c : Bool} ->
+	Eq(bits_add_c((a, zeros(d)).snd, a, b, c), adc(d, a, b, c))
+let rec carry_pf := {d} =>
+	if (is_zero(d)) { {_a, _b, _c} => qed }
+	else { {a, b, c} => {
+		let k := nat_pred(d)
+		if (not(c) && b == zeros(d)) { seq(adc_zero(k, a.fst), seq(adc_zero(k, a.snd), qed)) }
+		else if (not(c) && a == zeros(d)) { seq(adc_left(k, b.fst), seq(adc_left(k, b.snd), qed)) }
+		else {
+			let carry := adc(k, a.fst, b.fst, c).snd
+			seq(carry_pf(k, a.fst, b.fst, c), seq(carry_pf(k, a.snd, b.snd, carry), qed))
+		}
+	} }
+
+/// The concrete recursive adder agrees with adc on the sum and outgoing carry at every depth.
+bits_add_eq_adc : Pi(Nat, carry_law) := carry_pf by by_depth(carry_law, carry_pf, [
+	adc_op, (shape_ok, shape, false),
+	(adc_zero, {d} => {a : Word(d)} -> Eq(adc(d, a, zeros(d), false), (a, false)), false),
+	(adc_left, {d} => {a : Word(d)} -> Eq(adc(d, (a, zeros(d)).snd, a, false), (a, false)), false),
+	(carry_pf, carry_law, true),
+])
+
+// The compiled U64.add and plus(6) already contain the partially applied adders.
+let concrete := {d} => {_} => adc_type(d)(bits_add_c(zeros(d)))
+let reference := {d} => {_} => adc_type(d)(adc(d))
+let specialize := {family, fn} => {
+	let ctx := Ctx.new(Ty.assume(empty_env, v_conc(Nat), 0), 1)
+	let goal := goal_body(v_conc(family), v_conc(fn), v_sym(0))
+	let ops := [word_op, zero_op, (shape_ok, shape, false), adc_op]
+	ProofOp.Pi_Check(4096).with_k(bind_depth(ctx, v_sym(0), ops, solve(goal)))
+}
+let concrete_pf := {_d} => qed
+let rec reference_pf := {d} => (d, qed).snd
+let concrete_ok : Pi(Nat, concrete) := concrete_pf by specialize(concrete, concrete_pf)
+let reference_ok : Pi(Nat, reference) := reference_pf by specialize(reference, reference_pf)
+
+// Reuse formation at arbitrary depth instead of unfolding all 64 bits in each proof.
+let word_type := {d} => {_} => Type_0(Word(d))
+let result_type := {d} => {_} => Type_0(Pair(Word(d), Bool))
+let word_valid : Pi(Nat, word_type) := {_d} => qed
+let rec result_valid : Pi(Nat, result_type) := {d} => (d, qed).snd
+let formed := {d, proof, family} => {
+	let sig := (v_conc(Nat), v_conc(family))
+	let op := ProofOp.Pi_App(v_conc(proof), sig, v_conc(d), 131072)
+	op.with_k((ProofOp.Pure_Check(512), ProofOp.Univ_Check(128)))
+}
+
+/// The register type used by the concrete x86 ALU.
+Word64 : Type_0 := Word(6) by formed(6, word_valid, word_type)
+/// The low word returned by a 32-bit operation.
+Word32 : Type_0 := Word(5) by formed(5, word_valid, word_type)
+let Out32 : Type_0 := Pair(Word32, Bool) by formed(5, result_valid, result_type)
+let Out64 : Type_0 := Pair(Word64, Bool) by formed(6, result_valid, result_type)
+
+let add_tail := {a} => {b : Word64} -> Eq(U64.add(a, b), plus(6, a, b))
+let add_law := Pi(Word64, add_tail)
+let add_pf := {a, b} => seq(bits_add_eq_adc((a, 6).snd, a, b, false), qed)
+let first_calls := {ctx, goal, fns} => {
+	let (_, dom, rest, _) := stem_child(Ops.read(Ctx.env(ctx), goal, 4096))
+	let n := Ctx.next(ctx)
+	let a := v_sym(n)
+	let next := Ctx.new(Ty.assume(Ctx.env(ctx), dom, n), succ(n))
+	let body := goal_body(v_left(rest), v_right(rest), a)
+	let rec apply := {cur, fns} =>
+		if (fns.is_nil) { solve(body, cur) }
+		else {
+			let f := v_conc(fns.head)
+			let sig := stem_child(env_lookup_tagged(Env.facts(Ctx.env(cur)), ENV_PI, f))
+			let ty := stem_child(eval_mach(Ctx.env(cur), 4096, Mach.MRun(sig.snd, a, [])))
+			let after := Ctx.new(Ops.call_env(cur, f, a, ty), succ(Ctx.next(cur)))
+			let arg := solve(goal_call(sig.fst, a), cur)
+			ProofOp.Pi_App(f, sig, a, 4096).with_k((arg, apply(after, fns.tail)))
+		}
+	ProofOp.Pi_Check(4096).with_k(apply(next, fns))
+}
+
+let at_width := {d, word, out, proof, family, fn} => {
+	let env := Ty.assume_verified(Ty.assume_verified(empty_env, Type_0, word), Type_0, out)
+	let goal := goal_call(v_conc(adc_type(d)), v_conc(fn))
+	bind_depth(Ctx.new(env, 0), v_conc(d), [(proof, family, false)], {c} => first_calls(c, goal, [fn]))
+}
+
+/// The carry adder captured by U64.add and U64.add_carry.
+u64_adc : adc_type(6) := bits_add_c(U64.zero) by
+	at_width(6, Word64, Out64, concrete_ok, concrete, bits_add_c(U64.zero))
+
+/// Depth-five ripple adder, specialized for use in 32-bit register proofs.
+word_adc32 : adc_type(5) := adc(5) by
+	at_width(5, Word32, Out32, reference_ok, reference, adc(5))
+
+let prove_add := {word, wide} => {
+	let env := Ty.assume_verified(empty_env, Type_0, word)
+	let ctx := Ctx.new(Ty.assume_verified(env, adc_type(6), wide), 0)
+	let ops := [(reference_ok, reference, false), (bits_add_eq_adc, carry_law, false)]
+	let goal := goal_call(v_conc(add_law), v_conc(add_pf))
+	bind_depth(ctx, v_conc(6), ops, {c} => first_calls(c, goal, [wide, adc(6)]))
+}
+
+/// Actual U64.add implements wrapping addition on depth-six words.
+u64_add_eq_plus : add_law := add_pf by prove_add(Word64, u64_adc)
+
+/// Zero-extend the low half of a `succ(d)`-depth word (`mask(5, w)` is `u32_mask`).
+mask_lo : {d : Nat} -> Word(succ(d)) -> Word(succ(d)) := {d, a} => (a.fst, zeros(d))
+
+/// Masked modular addition on `succ(d)`-depth words (`add_masked(5, a, b)` is `u32_add`).
+add_masked : {d : Nat} -> Word(succ(d)) -> Word(succ(d)) -> Word(succ(d)) :=
+	{d, a, b} => mask_lo(d, plus(succ(d), a, b))
+
+/// Deferred masking law: masking after wide addition equals masking before and after.
+mask_add : {d : Nat, a : Word(succ(d)), b : Word(succ(d))} ->
+	Eq(mask_lo(d, plus(succ(d), a, b)), add_masked(d, mask_lo(d, a), mask_lo(d, b))) :=> qed
+
+let shift32 := U64.of_nat(32)
+
+/// Logical shift-left-32 then shift-right-32 zeroes the high 32-bit half of any `U64`.
+mask_shift32 : {lo : Any, hi : Any} ->
+	Eq(U64.shr_u(U64.shl((lo, hi), shift32), shift32), (lo, U64.zero.fst)) :=> qed
+
+/// Studio one-bit carrier (`0` = `Leaf`, `1` = `Fork(Leaf, Leaf)`), matching `Bit01`.
+StudioBit : Type_0 := Data({n} =>
+	if (is_leaf(n)) { true }
+	else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } }
+	else { false })
+
+/// Exact bijection between Disp `Bool` (`true = Leaf`, `false = Stem(Leaf)`) and Studio `StudioBit`.
+bool_studio_bit : Equiv(Bool, StudioBit) := (
+	{b} => if (b) { 1 } else { 0 },
+	{n} => not(is_zero(n)),
+	{b} => if (b) { qed } else { qed },
+	{n} => if (is_zero(n)) { qed } else { qed }
+)
+
+/// Studio depth-`d` word encoding (`StudioBit` leaf=0, high half on the left).
+rec Studio : Nat -> Type_0 := {d} =>
+	if (is_zero(d)) { StudioBit } else { Pair(Studio(nat_pred(d)), Studio(nat_pred(d))) }
+
+/// Lift an equivalence to pairs while swapping low/high halves.
+swap_halves : {A : Type_0, B : Type_0, e : Equiv(A, B)} ->
+	Equiv(Pair(A, A), Pair(B, B)) :=> {
+		let (f, g, l, r) := e
+		({x} => (f(x.snd), f(x.fst)), {y} => (g(y.snd), g(y.fst)),
+			{x} => seq(l(x.fst), seq(l(x.snd), qed)),
+			{y} => seq(r(y.fst), seq(r(y.snd), qed)))
+	}
+
+/// Exact bijection between Disp's depth-`d` `Word(d)` and Studio's `Studio(d)`.
+rec studio_codec : {d : Nat} -> Equiv(Word(d), Studio(d)) := {d} =>
+	if (is_zero(d)) { bool_studio_bit }
+	else {
+		let k := nat_pred(d)
+		swap_halves(Word(k), Studio(k), studio_codec(k))
+	}

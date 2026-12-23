@@ -1,0 +1,83 @@
+// Section 3D regression gate: wire-graph judgments replayed via `check_cert` (`lib/wire/sym_gate.test.disp`).
+open use "../surface.disp"
+open use "../option.disp"
+open use "sym_bool.disp"
+open use raw "../../core/kernel.disp"
+open use raw "../theories/auto.disp"
+
+let run_val := {g, b} => if let Some(v) = run_bool_graph(g, b, 4) { v } else { (t, t) }
+
+// 1. Dependent Sigma pair whose second field uses the first.
+let dep_ty := Sigma(Bool, {b} => Eq(run_val(bool_not_graph, b), not(b)))
+let dep_pf := auto_cert_row(ROW_PURE, CHECK_DEPTH, 65536, dep_ty, (true, qed))
+test is_stem(dep_pf) = true
+test check_cert(Cert.new(ROW_PURE, [], dep_ty, (true, qed), stem_child(dep_pf))) = true
+
+// Wrong second field for the chosen first field is rejected.
+test is_stem(auto_cert_row(ROW_PURE, CHECK_DEPTH, 65536, dep_ty, (true, false))) = false
+test check_cert(Cert.new(ROW_PURE, [], dep_ty, (true, false), stem_child(dep_pf))) = false
+
+// 2. Polymorphic identity over Type_0 (accepted under ROW_BASE, rejected under ROW_PURE).
+let poly_ty := {A : Type_0} -> A -> A
+let poly_id := {_A, x} => x
+let poly_pf := auto_cert_row(ROW_BASE, CHECK_DEPTH, 65536, poly_ty, poly_id)
+test is_stem(poly_pf) = true
+test check_cert(Cert.new(ROW_BASE, [], poly_ty, poly_id, stem_child(poly_pf))) = true
+test check_cert(Cert.new(ROW_PURE, [], poly_ty, poly_id, stem_child(poly_pf))) = false
+
+// 3. Multiple distinct signatures for the same wire-graph runner.
+let sig1 := {b : Bool} -> Bool
+let sig2 := {b : Bool} -> Eq(run_val(bool_not_graph, b), not(b))
+let sig3 := Eq(run_val(bool_not_graph, true), false)
+let pf_s1 := auto_cert_row(ROW_BASE, CHECK_DEPTH, 65536, sig1, run_val(bool_not_graph))
+let pf_s2 := auto_cert_row(ROW_BASE, CHECK_DEPTH, 65536, sig2, {_b} => qed)
+let pf_s3 := auto_cert_row(ROW_PURE, CHECK_DEPTH, 65536, sig3, qed)
+test check_cert(Cert.new(ROW_BASE, [], sig1, run_val(bool_not_graph), stem_child(pf_s1))) = true
+test check_cert(Cert.new(ROW_BASE, [], sig2, {_b} => qed, stem_child(pf_s2))) = true
+test check_cert(Cert.new(ROW_PURE, [], sig3, qed, stem_child(pf_s3))) = true
+
+// 4. Strict recursion on Nat calling the wire graph.
+let rec iter_not := {n, b} =>
+	if (is_zero(n)) { b } else { iter_not(nat_pred(n), run_val(bool_not_graph, b)) }
+let iter_ty := {n : Nat} -> {b : Bool} -> Bool
+let pf_iter := auto_cert_row(ROW_FULL, CHECK_DEPTH, 65536, iter_ty, iter_not)
+test is_stem(pf_iter) = true
+test check_cert(Cert.new(ROW_FULL, [], iter_ty, iter_not, stem_child(pf_iter))) = true
+
+// 5. Discarded diverging branch is accepted when unreachable.
+let rec diverge := {x} => diverge(x)
+let guard_ok := {b} => if (true) { run_val(bool_not_graph, b) } else { diverge(b) }
+let pf_guard := auto_cert_row(ROW_BASE, CHECK_DEPTH, 65536, sig1, guard_ok)
+test is_stem(pf_guard) = true
+test check_cert(Cert.new(ROW_BASE, [], sig1, guard_ok, stem_child(pf_guard))) = true
+
+// 6. Negative: leaked branch assumption (unconditionally claiming output is `false`).
+let leak_ty := {b : Bool} -> Eq(run_val(bool_not_graph, b), false)
+test is_stem(auto_cert_row(ROW_BASE, CHECK_DEPTH, 65536, leak_ty, {_b} => qed)) = false
+test check_cert(Cert.new(ROW_BASE, [], leak_ty, {_b} => qed, stem_child(pf_s2))) = false
+
+// 7. Negative: nondecreasing recursion rejected even under ROW_FULL.
+let nat_ty := {n : Nat} -> Bool
+let rec good_nat := {n} => if (is_zero(n)) { true } else { good_nat(nat_pred(n)) }
+let rec bad_nat := {n} => if (is_zero(n)) { true } else { bad_nat(n) }
+let pf_nat := auto_cert_row(ROW_FULL, CHECK_DEPTH, 8192, nat_ty, good_nat)
+test check_cert(Cert.new(ROW_FULL, [], nat_ty, good_nat, stem_child(pf_nat))) = true
+test is_stem(auto_cert_row(ROW_FULL, CHECK_DEPTH, 8192, nat_ty, bad_nat)) = false
+test check_cert(Cert.new(ROW_FULL, [], nat_ty, bad_nat, stem_child(pf_nat))) = false
+
+// 8. Negative: Type-in-Type rejected (`Type_0 : Type_0` is false; `Type_0 : Type_1` is true).
+test is_stem(auto_cert_row(ROW_FULL, CHECK_DEPTH, 8192, Type_0, Type_0)) = false
+let pf_u1 := auto_cert_row(ROW_BASE, CHECK_DEPTH, 8192, Type_1, Type_0)
+test is_stem(pf_u1) = true
+test check_cert(Cert.new(ROW_BASE, [], Type_1, Type_0, stem_child(pf_u1))) = true
+test check_cert(Cert.new(ROW_FULL, [], Type_0, Type_0, stem_child(pf_u1))) = false
+
+// 9. Negative: stronger imported row (ROW_BASE dependency inside ROW_PURE caller) MUST fail!
+let dep_base := Cert.new(ROW_BASE, [], sig1, run_val(bool_not_graph), stem_child(pf_s1))
+test check_cert(Cert.new(ROW_BASE, [dep_base], sig3, qed, stem_child(pf_s3))) = true
+test check_cert(Cert.new(ROW_PURE, [dep_base], sig3, qed, stem_child(pf_s3))) = false
+
+// 10. Negative: bare effect / bare leaf / wrong-graph proof rejected by `check_cert`.
+test check_cert(Cert.new(ROW_BASE, [], sig2, {_b} => qed, t)) = false
+test check_cert(Cert.new(ROW_BASE, [], {b : Bool} -> Eq(run_val(bool_id_graph, b), not(b)),
+	{_b} => qed, stem_child(pf_s2))) = false

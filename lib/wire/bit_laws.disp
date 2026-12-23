@@ -1,0 +1,274 @@
+// Depth-inductive bitwise, shift, negation, and Hacker's Delight laws (`lib/wire/bit_laws.disp`).
+open use "../surface.disp"
+open use "word_laws.disp"
+
+let elab_settings := cons(("seed_depth", 12), cons(("seed_fuel", 4096), elab_settings))
+
+/// Canonical all-one word of depth `d`.
+rec ones : {d : Nat} -> Word(d) := {d} =>
+	if (is_zero(d)) { true } else { let o := ones(nat_pred(d)); (o, o) }
+
+/// Canonical value `1` (LSB set, all other bits clear) of depth `d`.
+rec one_word : {d : Nat} -> Word(d) := {d} =>
+	if (is_zero(d)) { true } else { let k := nat_pred(d); (one_word(k), zeros(k)) }
+
+let rec both_bit : Bool -> Bool -> Bool := {a, b} => a && b
+let rec xor_bit : Bool -> Bool -> Bool := {a, b} => if (a) { not(b) } else { b }
+
+/// Bitwise AND on depth-`d` words.
+rec band : {d : Nat} -> (Word(d) -> Word(d) -> Word(d)) := {d} =>
+	if (is_zero(d)) { {a, b} => a && b }
+	else { {a, b} => { let k := nat_pred(d); (band(k, a.fst, b.fst), band(k, a.snd, b.snd)) } }
+
+/// Bitwise OR on depth-`d` words.
+rec bor : {d : Nat} -> (Word(d) -> Word(d) -> Word(d)) := {d} =>
+	if (is_zero(d)) { {a, b} => a || b }
+	else { {a, b} => { let k := nat_pred(d); (bor(k, a.fst, b.fst), bor(k, a.snd, b.snd)) } }
+
+/// Bitwise XOR on depth-`d` words.
+rec bxor : {d : Nat} -> (Word(d) -> Word(d) -> Word(d)) := {d} =>
+	if (is_zero(d)) { xor_bit }
+	else { {a, b} => { let k := nat_pred(d); (bxor(k, a.fst, b.fst), bxor(k, a.snd, b.snd)) } }
+
+/// Bitwise NOT on depth-`d` words.
+rec bnot : {d : Nat} -> (Word(d) -> Word(d)) := {d} =>
+	if (is_zero(d)) { not }
+	else { {a} => { let k := nat_pred(d); (bnot(k, a.fst), bnot(k, a.snd)) } }
+
+/// Shift left by 1 bit with carry-in `c`, returning `(shifted, carry_out)`.
+rec shl1_c : {d : Nat} -> (Word(d) -> Bool -> Pair(Word(d), Bool)) := {d} =>
+	if (is_zero(d)) { {a, c} => (c, a) }
+	else { {a, c} => {
+		let k := nat_pred(d)
+		let (l, m) := shl1_c(k, a.fst, c)
+		let (h, o) := shl1_c(k, a.snd, m)
+		((l, h), o)
+	} }
+
+/// Logical shift left by 1 bit on depth-`d` words.
+shl1 : {d : Nat} -> (Word(d) -> Word(d)) := {d, a} => shl1_c(d, a, false).fst
+
+/// Shift right by 1 bit with MSB carry-in `top`, returning `(shifted, lsb_out)`.
+rec shr1_c : {d : Nat} -> (Word(d) -> Bool -> Pair(Word(d), Bool)) := {d} =>
+	if (is_zero(d)) { {a, top} => (top, a) }
+	else { {a, top} => {
+		let k := nat_pred(d)
+		let (h, m) := shr1_c(k, a.snd, top)
+		let (l, o) := shr1_c(k, a.fst, m)
+		((l, h), o)
+	} }
+
+/// Logical shift right by 1 bit on depth-`d` words.
+shr1 : {d : Nat} -> (Word(d) -> Word(d)) := {d, a} => shr1_c(d, a, false).fst
+
+/// Two's complement negation on depth-`d` words (`-a = ~a + 1`).
+bneg : {d : Nat} -> (Word(d) -> Word(d)) := {d, a} => adc(d, bnot(d, a), zeros(d), true).fst
+
+/// Two's complement subtraction on depth-`d` words (`a - b = a + ~b + 1`).
+bsub : {d : Nat} -> (Word(d) -> Word(d) -> Word(d)) := {d, a, b} => adc(d, a, bnot(d, b), true).fst
+
+/// Decrement by 1 on depth-`d` words (`a - 1 = a + ~0`).
+bdec : {d : Nat} -> (Word(d) -> Word(d)) := {d, a} => adc(d, a, ones(d), false).fst
+
+/// Self-addition with carry equals shift-left-by-1 with carry at any depth `d`.
+rec adc_double : {d : Nat} -> ({a : Word(d), c : Bool} -> Eq(adc(d, a, a, c), shl1_c(d, a, c))) := {d} =>
+	if (is_zero(d)) { {_a, _c} => qed }
+	else { {a, c} => {
+		let k := nat_pred(d)
+		let lo := adc(k, a.fst, a.fst, c)
+		seq(adc_double(k, a.fst, c), seq(adc_double(k, a.snd, lo.snd), qed))
+	} }
+
+/// `shl1(d, a) = plus(d, a, a)` at any depth `d`.
+shl1_eq_double : {d : Nat, a : Word(d)} -> Eq(shl1(d, a), plus(d, a, a)) :=>
+	seq(adc_double(d, a, false), qed)
+
+/// CEGIS-synthesized `triple_x` (`a + (a << 1)`) equals `a + (a + a)` at any depth `d`.
+triple_x_ok : {d : Nat, a : Word(d)} -> Eq(plus(d, a, shl1(d, a)), plus(d, a, plus(d, a, a))) :=>
+	seq(shl1_eq_double(d, a), qed)
+
+/// CEGIS-synthesized `five_x` (`a + ((a << 1) << 1)`) equals `a + ((a + a) + (a + a))` at any depth `d`.
+five_x_ok : {d : Nat, a : Word(d)} ->
+	Eq(plus(d, a, shl1(d, shl1(d, a))), plus(d, a, plus(d, plus(d, a, a), plus(d, a, a)))) :=>
+	seq(shl1_eq_double(d, a), seq(shl1_eq_double(d, plus(d, a, a)), qed))
+
+/// Adding `a` and `~a` with carry-in `true` cancels to `(0, true)` at any depth `d`.
+rec adc_bnot_true : {d : Nat} -> ({a : Word(d)} -> Eq(adc(d, a, bnot(d, a), true), (zeros(d), true))) := {d} =>
+	if (is_zero(d)) { {_a} => qed }
+	else { {a} => {
+		let k := nat_pred(d)
+		seq(adc_bnot_true(k, a.fst), seq(adc_bnot_true(k, a.snd), qed))
+	} }
+
+/// Self-subtraction cancels to zero at any depth `d`.
+bsub_self : {d : Nat, a : Word(d)} -> Eq(bsub(d, a, a), zeros(d)) :=>
+	seq(adc_bnot_true(d, a), qed)
+
+let rec bnot_zeros : {d : Nat} -> Eq(bnot(d, zeros(d)), ones(d)) := {d} =>
+	if (is_zero(d)) { qed }
+	else { let k := nat_pred(d); seq(bnot_zeros(k), qed) }
+
+let rec bdec_c_eq : {d : Nat} -> ({a : Word(d)} ->
+	Eq(adc(d, a, ones(d), false), adc(d, a, bnot(d, one_word(d)), true))) := {d} =>
+	if (is_zero(d)) { {_a} => qed }
+	else { {a} => {
+		let k := nat_pred(d)
+		seq(bdec_c_eq(k, a.fst), seq(bnot_zeros(k), qed))
+	} }
+
+/// `bdec(d, a)` (`a + ones`) equals `bsub(d, a, one_word(d))` at any depth `d`.
+bdec_eq_bsub_one : {d : Nat, a : Word(d)} -> Eq(bdec(d, a), bsub(d, a, one_word(d))) :=>
+	seq(bdec_c_eq(d, a), qed)
+
+/// Shifted-out LSB of `shr1_c` is independent of the MSB fill bit.
+rec shr1_lsb_indep : {d : Nat} -> ({a : Word(d), t1 : Bool, t2 : Bool} ->
+	Eq(shr1_c(d, a, t1).snd, shr1_c(d, a, t2).snd)) := {d} =>
+	if (is_zero(d)) { {_a, _t1, _t2} => qed }
+	else { {a, t1, t2} => {
+		let k := nat_pred(d)
+		shr1_lsb_indep(k, a.fst, shr1_c(k, a.snd, t1).snd, shr1_c(k, a.snd, t2).snd)
+	} }
+
+/// Least-significant bit of a depth-`d` word.
+rec lsb : {d : Nat} -> (Word(d) -> Bool) := {d} =>
+	if (is_zero(d)) { {x} => x } else { {x} => lsb(nat_pred(d), x.fst) }
+
+/// Shifted-out bit of `shr1_c` equals `lsb(d, a)` for any MSB fill bit `top`.
+rec shr1_snd_eq_lsb : {d : Nat} -> ({a : Word(d), top : Bool} ->
+	Eq(shr1_c(d, a, top).snd, lsb(d, a))) := {d} =>
+	if (is_zero(d)) { {_a, _top} => qed }
+	else { {a, top} => {
+		let k := nat_pred(d)
+		seq(shr1_snd_eq_lsb(k, a.fst, shr1_c(k, a.snd, top).snd), qed)
+	} }
+
+/// LSB of `adc(d, a, b, c)` equals `(a ^ b)_0 ^ c`.
+let bit_lsb_adc : {a : Bool, b : Bool, c : Bool} ->
+	Eq(lsb(0, adc(0, a, b, c).fst), xor_bit(lsb(0, bxor(0, a, b)), c)) :=
+	{_a, _b, _c} => qed
+
+let rec lsb_adc : {d : Nat} -> ({a : Word(d), b : Word(d), c : Bool} ->
+	Eq(lsb(d, adc(d, a, b, c).fst), xor_bit(lsb(d, bxor(d, a, b)), c))) := {d} =>
+	if (is_zero(d)) { bit_lsb_adc }
+	else { {a, b, c} => seq(lsb_adc(nat_pred(d), a.fst, b.fst, c), qed) }
+
+let shr1_adc : {d : Nat, a : Word(d), b : Word(d), c : Bool, top : Bool, u : Bool} ->
+	Eq(shr1_c(d, adc(d, a, b, c).fst, top).snd, xor_bit(shr1_c(d, bxor(d, a, b), u).snd, c)) :=>
+	seq(shr1_snd_eq_lsb(d, bxor(d, a, b), u),
+		seq(shr1_snd_eq_lsb(d, adc(d, a, b, c).fst, top), seq(lsb_adc(d, a, b, c), qed)))
+
+let avg_lhs := {d, a, b, c, top} => {
+	let (x, b0) := shr1_c(d, bxor(d, a, b), top)
+	adc(d, band(d, a, b), x, both_bit(c, b0))
+}
+
+let avg_rhs := {d, a, b, c, top} => {
+	let (s, co) := adc(d, a, b, c)
+	(shr1_c(d, s, xor_bit(top, co)).fst, both_bit(co, top))
+}
+
+let bit_avg_c : {a : Bool, b : Bool, c : Bool, top : Bool} ->
+	Eq(avg_lhs(0, a, b, c, top), avg_rhs(0, a, b, c, top)) :=
+	{a, b, c, top} => if (c) { if (top) { qed } else { qed } } else { if (top) { qed } else { qed } }
+
+/// Carry-generalized SWAR overflow-free average law at any depth `d`.
+let rec avg_c : {d : Nat} -> ({a : Word(d), b : Word(d), c : Bool, top : Bool} ->
+	Eq(avg_lhs(d, a, b, c, top), avg_rhs(d, a, b, c, top))) := {d} =>
+	if (is_zero(d)) { bit_avg_c }
+	else { {a, b, c, top} => {
+		let k := nat_pred(d)
+		let (_, c_mid) := adc(k, a.fst, b.fst, c)
+		let (_, co) := adc(k, a.snd, b.snd, c_mid)
+		let x_hi := bxor(k, a.snd, b.snd)
+		let x_mid := shr1_c(k, x_hi, top).snd
+		seq(avg_c(k, a.fst, b.fst, c, x_mid),
+			seq(avg_c(k, a.snd, b.snd, c_mid, top),
+				seq(shr1_adc(k, a.snd, b.snd, c_mid, xor_bit(top, co), top), qed)))
+	} }
+
+/// Universal Hacker's Delight carryless average: `(a & b) + ((a ^ b) >> 1) = (a + b) >> 1` (with carry-out in MSB).
+avg_floor_carryless_ok : {d : Nat, a : Word(d), b : Word(d)} ->
+	Eq(plus(d, band(d, a, b), shr1(d, bxor(d, a, b))),
+		shr1_c(d, adc(d, a, b, false).fst, adc(d, a, b, false).snd).fst) :=>
+	seq(avg_c(d, a, b, false, false), qed)
+
+/// Replacing each bit pair by its OR and AND preserves its sum and carry.
+let rec adc_or_and : {d : Nat} -> ({a : Word(d), b : Word(d), c : Bool} ->
+	Eq(adc(d, a, b, c), adc(d, bor(d, a, b), band(d, a, b), c))) := {d} =>
+	if (is_zero(d)) { {_a, _b, _c} => qed }
+	else { {a, b, c} => {
+		let k := nat_pred(d)
+		let lo := adc(k, a.fst, b.fst, c)
+		seq(adc_or_and(k, a.fst, b.fst, c), seq(adc_or_and(k, a.snd, b.snd, lo.snd), qed))
+	} }
+
+/// XOR and AND cover the OR with no carry.
+let rec adc_xor_and : {d : Nat} -> ({a : Word(d), b : Word(d)} ->
+	Eq(adc(d, bxor(d, a, b), band(d, a, b), false), (bor(d, a, b), false))) := {d} =>
+	if (is_zero(d)) { {a, _b} => if (a) { qed } else { qed } }
+	else { {a, b} => {
+		let k := nat_pred(d)
+		seq(adc_xor_and(k, a.fst, b.fst), seq(adc_xor_and(k, a.snd, b.snd), qed))
+	} }
+
+/// Universal carry-save identity: `(a ^ b) + ((a & b) << 1) = a + b` at any depth `d`.
+add_eq_xor_plus_shl1_and : {d : Nat, a : Word(d), b : Word(d)} ->
+	Eq(plus(d, bxor(d, a, b), shl1(d, band(d, a, b))), plus(d, a, b)) :=> {
+	let x := bxor(d, a, b)
+	let y := band(d, a, b)
+	seq(adc_or_and(d, a, b, false), seq(adc_xor_and(d, a, b),
+		seq(plus_assoc(d, x, y, y), seq(shl1_eq_double(d, y), qed))))
+}
+
+/// Disjoint words add without carries.
+disjoint_add_eq_or : {d : Nat, a : Word(d), b : Word(d)} ->
+	Eq(band(d, a, b), zeros(d)) -> Eq(adc(d, a, b, false), (bor(d, a, b), false)) :=
+	{d, a, b, z} => if (is_leaf(z)) { seq(adc_or_and(d, a, b, false), seq(adc_zero(d, bor(d, a, b)), qed)) } else { qed }
+
+let rec flip : Bool -> Bool := {c} => not(c)
+
+/// Complementary carries make the decrement the bitwise complement of the negation.
+let rec dec_neg : {d : Nat} -> ({a : Word(d), c : Bool} ->
+	Eq(adc(d, a, ones(d), flip(c)),
+		(bnot(d, adc(d, bnot(d, a), zeros(d), c).fst), flip(adc(d, bnot(d, a), zeros(d), c).snd)))) := {d} =>
+	if (is_zero(d)) { {a, c} => if (a) { if (c) { qed } else { qed } } else { if (c) { qed } else { qed } } }
+	else { {a, c} => {
+		let k := nat_pred(d)
+		let lo := adc(k, bnot(k, a.fst), zeros(k), c)
+		seq(dec_neg(k, a.fst, c), seq(dec_neg(k, a.snd, lo.snd), qed))
+	} }
+
+let rec bdec_not : {d : Nat} -> ({a : Word(d)} -> Eq(bdec(d, a), bnot(d, bneg(d, a)))) := {d} =>
+	{a} => seq(dec_neg(d, a, true), qed)
+
+let rec mask_union : {d : Nat} -> ({a : Word(d), m : Word(d)} ->
+	Eq(bor(d, band(d, a, m), band(d, a, bnot(d, m))), a)) := {d} =>
+	if (is_zero(d)) { {_a, _m} => qed }
+	else { {a, m} => {
+		let k := nat_pred(d)
+		seq(mask_union(k, a.fst, m.fst), seq(mask_union(k, a.snd, m.snd), qed))
+	} }
+
+/// Visit the high half first so this proof and mask_union have distinct terms.
+let rec mask_disjoint : {d : Nat} -> ({a : Word(d), m : Word(d)} ->
+	Eq(band(d, band(d, a, m), band(d, a, bnot(d, m))), zeros(d))) := {d} =>
+	if (is_zero(d)) { {_a, _m} => qed }
+	else { {a, m} => {
+		let k := nat_pred(d)
+		seq(mask_disjoint(k, a.snd, m.snd), seq(mask_disjoint(k, a.fst, m.fst), qed))
+	} }
+
+/// `isolate_lsb` (`a & -a`) and `clear_lsb` (`a & (a - 1)`) partition `a` with zero overlap at any depth `d`.
+isolate_clear_partition : {d : Nat, a : Word(d)} ->
+	Eq((bor(d, band(d, a, bneg(d, a)), band(d, a, bdec(d, a))),
+		band(d, band(d, a, bneg(d, a)), band(d, a, bdec(d, a)))), (a, zeros(d))) :=>
+	seq(bdec_not(d, a), seq(mask_union(d, a, bneg(d, a)), seq(mask_disjoint(d, a, bneg(d, a)), qed)))
+
+/// `(a & -a) + (a & (a - 1)) = a` at any depth `d`.
+isolate_plus_clear_eq : {d : Nat, a : Word(d)} ->
+	Eq(plus(d, band(d, a, bneg(d, a)), band(d, a, bdec(d, a))), a) :=> {
+	let iso := band(d, a, bneg(d, a))
+	let clr := band(d, a, bdec(d, a))
+	seq(bdec_not(d, a), seq(mask_union(d, a, bneg(d, a)),
+		seq(mask_disjoint(d, a, bneg(d, a)), seq(disjoint_add_eq_or(d, iso, clr, qed), qed))))
+}
