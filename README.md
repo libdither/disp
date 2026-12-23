@@ -211,7 +211,7 @@ The [native frontend](lib/frontend/cli.disp) elaborates these definitions and th
 ## Status 🤖
 
 - The parser, elaborator, kernel, linter and command line run in Disp. A [Rust bootstrapper](boot/disp-boot/) reads the sources and builds the first Linux x86-64 executable. Two self-builds check that the compiler reproduces itself.
-- The [kernel](core/kernel.disp) checks a certificate and its dependencies with `check_cert`. The certificate's row determines which proof effects `eff_engine` may use. The seven families are `PureOp`, `PiOp`, `UnivOp`, `IndOp`, `WOp`, `TreeRecOp` and `WRecOp`. Type predicates issue separate `TyOp` requests for dependent functions, universes and W-types. [Proof search](lib/theories/auto.disp) runs outside the kernel, as do the [ten extension tiers](core/power_kernels.disp).
+- The [kernel](core/kernel.disp) checks a certificate and its dependencies with `check_cert`. The certificate's row determines which proof effects `eff_engine` may use. The eight families are `PureOp`, `PiOp`, `UnivOp`, `IndOp`, `WOp`, `TreeRecOp`, `WRecOp` and the opt-in `IntensionalOp`. Type predicates issue separate `TyOp` requests for dependent functions, universes and W-types. [Proof search](lib/theories/auto.disp) runs outside the kernel, as do the [ten extension tiers](core/power_kernels.disp).
 - Direct machine-checked soundness: Lean 4 (`core/lean/`) and Rocq 9 (`core/rocq/`) prove soundness directly on the compiled binary trees of `core/kernel.disp` (`core/kernel.lock.json`, `./core/verify.sh --strict`) and `core/power_kernels.disp` (`core/power_kernels.lock.json`, `./core/verify_ext.sh --strict`), with zero `sorry`/`Admitted` and zero extra axioms. [The exporter](core/export.py) verifies both lockfiles and generates the Lean/Rocq proof inputs from the native trees on demand.
 - [Recursive optimization](OPTIMIZATION_PLAN.md) can search over programs and search policies, test a policy on unseen functions, and rebuild the compiler with a selected implementation. Promotions require separate validation and timing evidence. Optimization is opt-in.
 - The [playground](website/) runs a packed copy of the Disp frontend with a WebAssembly tree evaluator. The site still uses TypeScript for the editor, UI and browser adapters.
@@ -261,8 +261,7 @@ The 🧑/🤖 column estimates who typed the words; git does not record the spli
 | [`README.md`](README.md) | This file. The example section is machine-checked literate code. | 🧑 25% · 🤖 75% | 9/10 |
 | [`GOALS.md`](GOALS.md) | The long-term vision: neural-guided synthesis, self-improving optimizer. | 🧑 85% · 🤖 15% | 8/10 |
 | [`TYPE_SYSTEM_GOALS.md`](TYPE_SYSTEM_GOALS.md) | The five design goals for Disp's type system (refutation as meaning, sound shortcuts, evaluator-as-checker). | 🧑 85% · 🤖 15% | 8/10 |
-| [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ) | Specifies type requests, the seven proof effects, certificate replay, ten extension tiers and the Lean and Rocq proofs for the compiled trees. | 🤖 | 8/10 |
-| [`PLATONIC_KERNEL.md`](PLATONIC_KERNEL.md) | Reference kernel semantics, termination, checked imports and trust boundaries for `core/kernel.disp`. | 🤖 | 8/10 |
+| [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ) | Reference for kernel semantics, termination, checked imports, rewrite guards, ten extension tiers and the scope of the Lean and Rocq proofs. | 🤖 | 8/10 |
 | [`FOUNDATIONS.md`](FOUNDATIONS.md) | Every design piece's precedent, why prior attempts stalled, disp's bet, and the make-or-break questions. *Interesting Read* | 🤖 | 8/10 |
 | [`EVALUATOR.md`](EVALUATOR.md) | Historical account of the retired host and its five evaluator backends. | 🤖 | 6/10 |
 | [`SYNTAX.typ`](SYNTAX.typ) | Surface grammar and AST. Authoritative for the parser. | 🤖 | 7/10 |
@@ -298,7 +297,7 @@ website/                    -- playground, editor, documentation and project sta
 core/                       -- the verified algebraic-effect kernel & direct Lean 4 / Rocq 9 proofs
   primitives.disp, eff.disp --   tree operations, effect trees and handlers
   sym_machine.disp          --   unforgeable `Val`, 6-field bucketed `Env`, symbolic machine `Mach`
-  kernel.disp               --   `TyOp`, seven proof effects, `eff_engine` and `check_cert`
+  kernel.disp               --   `TyOp`, eight proof families, `eff_engine` and `check_cert`
   power_kernels.disp        --   separate 10-tier proof-power hierarchy (`H_SUPER`..`H_VOPENKA`)
   lean/, rocq/              --   direct compiled-tree soundness proofs (`verify.sh --strict`, `verify_ext.sh --strict`)
   *.lock.json, export.py     --   pinned kernel and extension tree hashes and proof exporter

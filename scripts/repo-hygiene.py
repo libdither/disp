@@ -20,7 +20,6 @@ ACTIVE_DOCS = [
     "TYPE_SYSTEM_GOALS.md",
     "SUBSTRATE_GOALS.md",
     "OPTIMIZATION_PLAN.md",
-    "PLATONIC_KERNEL.md",
     "FOUNDATIONS.md",
     "scripts/README.md",
     "research/LINEAR_EFFECT_WIRING.md",

@@ -1,6 +1,12 @@
 # Boxed Wire-Tree Calculus — Design Outline & Editor Architecture
 
-Status: **Design exploration** (read alongside [RVSDG_VDC_PLAN.md](../archive/research/RVSDG_VDC_PLAN.md), [SUBSTRATE_GOALS.md](../SUBSTRATE_GOALS.md), [REVERSIBLE_PIPELINE.md](../archive/research/REVERSIBLE_PIPELINE.md), and [SIGNAL_FABRIC.md](SIGNAL_FABRIC.md); interactive studio at [linear-effect-wiring/index.html](linear-effect-wiring/index.html)).
+The [studio](linear-effect-wiring/index.html) implements the closed, linear part of the
+[proposed graph language](../OPTIMIZATION_PLAN.md#2-what-a-graph-guarantees). Sections 1–3 describe
+that calculus and its possible extensions. The [compiler plan](../OPTIMIZATION_PLAN.md#1-one-verified-optimization)
+starts with a first-order CPU example. The studio and [physical models](../SUBSTRATE_GOALS.md)
+can progress independently. See the [fabric study](SIGNAL_FABRIC.md) and the earlier
+[graph compiler](../archive/research/RVSDG_VDC_PLAN.md) and
+[reversible pipeline](../archive/research/REVERSIBLE_PIPELINE.md) designs for background.
 
 ---
 
@@ -36,7 +42,10 @@ Why binary trees on wires instead of separate `Bit` / `Tuple` / `Sum` / `Mu` typ
 - **Unbounded data (`Nat`, `List`, `Graph`) is denotationally isomorphic to bitstreams:**
   - Every finite binary tree has a unique self-delimiting bitstring encoding (`Leaf -> 0`, `Fork(l, r) -> 1 ++ enc(l) ++ enc(r)`).
   - In pointer/arena RAM, `Pair`/`Unpair` stays $O(1)$ so reflection on whole `Graph` values is cheap, while static regions unbox to flat registers or silicon wires with the exact same semantics.
-- **Wire types are predicates (`Tree -> Bool`)**, matching Disp's kernel types — no separate `WireTy` enum is needed in the execution core.
+- **Wire contracts use Disp predicates.** A data shape can be checked by a Boolean predicate.
+  Dependent contracts can also issue type requests. The [type system port](../OPTIMIZATION_PLAN.md#3-porting-disps-type-system)
+  separates the port's usage rules from the facts an application must prove. In particular,
+  the studio's bit convention and [Disp's word layout](../lib/wasm/u64.disp) need an explicit conversion.
 
 ### 2.2 The closed ADT in Disp (zero `Op` parameter)
 
@@ -137,9 +146,18 @@ let c_cnot := Graph.new(
 
 - **8 vs. 9 constructors for `dagger`:** Keeping `Switch` consume `Leaf`/`Fork` yields 8 constructors (no `Swap` needed for `Not`), at the cost that reversing `Switch` requires disjoint arm output shapes. Adding 1 constructor (`Swap`: flips `Leaf <-> Fork(Leaf, Leaf)`) and having `Switch` preserve port 0's constructor makes `dagger` 100% blind and syntactic on every `Forget`-free graph.
 - **No primitive β-reduction:** Higher-order closures are explicit `(graph_tree, env_tree)` pairs run through `Box(self_interp)`. In return, code stays read-only and shared by hash — eliminating the 97% code-copying overhead measured in disp's reflective interaction nets ([DESIGN.md](../archive/research/linear-ic-net/nets/DESIGN.md)) and the ~2,800x energy cost of matter-rewriting lattices ([SIGNAL_FABRIC.md](SIGNAL_FABRIC.md)).
-- **Unified multimodal `Graph(Op)` IR (`Rev ≤ Lin ≤ Eff ≤ FP`):** Keeping the 8-constructor `Lin`/`Rev` floor strictly closed does not require duplicating the graph ADT or forcing CPU/GPU codegen through universal `copy_tree`/`Forget` plumbing. One flat `Graph(Op)` record with a region `Mode` (`FP | Eff | Lin | Rev`), explicit **`PortKind`** (`TreeCopy | TreeLin | ClosCopy | ClosLin | MemBuf | CodeSlot(Mode) | ResToken(Nat)`), and one predicate validator `check_mode` unifies all four layers via functorial `Box` nesting (`Rev` inside `Lin` inside `Eff` inside `FP`) and composable `Op` dialects (`OpSpec` separating checked handler multiplicity `HandlerMult`, verified instantiated `EffLaw` ordering/purity laws, definable region-parameterized `default_impl = Some(...)` ops, and abstract `None` effects). CPU/GPU targets compile directly from `Eff` (`TreeCopy` pure wires + opaque linear `MemBuf`/`CodeSlot`/`ResToken` handles, `Tail1` evidence passing, zero `copy_tree`/`Forget` clutter), while partial `Eff → Lin → Rev` passes lower discharged graphs to the closed 8-constructor floor (`Graph(Empty)`, with `strip_to_lin` preserving bit-identical nested-`Box` hashes) for bit-exact specs, erasure accounting, and total finite reversible hardware bijections. See [OPTIMIZATION_PLAN.md](../OPTIMIZATION_PLAN.md) Phases 2–6.
-- **Dual flat-`WireEdge` / `Comb` view (working IR vs. proof & compiled execution view):** Flat `WireEdge` `Graph(Op)` stays the default working IR ($O(\text{arity})$ wiring, zero `Seq`/`Par`/`Swap` coherence noise in e-graphs and content hashing, direct producer→consumer edges for fusion and visual editing), with `check_mode` enforcing acyclicity and convex `Box`es so topological level scheduling (`schedule : LinGraph -> Comb`) is total and emits a width-checked free inductive series-parallel + permutation tree (`Seq | Par | Perm | Id(n) | ...`, preserving per-wire `readyAt` `Span`) for compact execution (`catalytic_exec`) and clean structural induction in Lean 4 / Rocq 9 proofs (see [OPTIMIZATION_PLAN.md](../OPTIMIZATION_PLAN.md) Phases 2 and 5).
-- **Memoization as a graph transformation (`MemoOp` / `T_memo` / inline caching):** Memoization need not be a single global runtime table; wrapping `PureTotal` (or termination-preserving `PurePartial`) `Box`es and recursive `Loop` frames in a semantically invisible `PureCache` effect `MemoOp` (whose projection law justifies cache split/merge/drop without serializing `Span`, and DCE/LICM on total cache ops while `PureCache ⊔ PurePartial` retains partiality), specializing private compiled `exec` artifacts with inline `Switch` prefixes on hot misses (never mutating logical `CodePkg`), and static CSE/LICM/tabulation all live inside `Graph(Eff) -> Graph(Eff)` rewrites certified by one reusable VDC soundness square and scored under the same `S/B/H` budget (see [OPTIMIZATION_PLAN.md](../OPTIMIZATION_PLAN.md) Phase 4).
+- **One graph format.** The [mode rules](../OPTIMIZATION_PLAN.md#modes-and-resources) let a CPU or
+  GPU backend work directly with first-order `Eff` graphs. A closed `Lin` region makes copies and
+  erasures explicit. The proposed `check_mode` checks wiring and lists remaining obligations.
+  A `Rev` request also needs a proof of a total bijection on the declared finite domains.
+- **Two views of closed graphs.** Keep flat edges for editing and rewriting. The proposed
+  [scheduling experiment](../OPTIMIZATION_PLAN.md#independent-experiments) produces a tree of
+  sequential and parallel compositions with explicit permutations for induction. Prove that
+  scheduling preserves the results and per-wire timing.
+- **Memoization.** The [optimizer](../OPTIMIZATION_PLAN.md#phase-4-search-over-implementations)
+  may store a pure result in a table or specialize private compiled code. It must justify the
+  cached answers, preserve termination behavior and charge for storage. A change of evaluation
+  order needs a separate proof.
 - **Timed / racy concurrency:** Order-independent linear wiring guarantees determinism; hardware races enter only at the outer coroutine boundary.
 
 ---
