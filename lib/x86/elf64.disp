@@ -17,6 +17,7 @@ raw open use raw "../enum.disp"
 raw open use raw "../wasm/u64.disp"
 raw open use raw "isa.disp"
 raw open use raw "emit.disp"
+raw open use raw "../wire/rt_fork_asm.disp"
 
 // ---- 1. ELF64 header/program-header helpers and word-mode emitter
 
@@ -684,7 +685,24 @@ raw let root_offset := {key, dst} => [
 	ElfAsm.EIns(XInstr.ShlImm(dst, 4))
 ]
 
-raw let RT_ASM_A := [
+raw let rt_fork_elf_ins := {ins} => ElfAsm.EIns(ins)
+// Proven 6->2 `rt_mk_fork` toggle (`lib/wire/rt_fork.disp`); keep baseline active unless A/B clears `generation.disp`.
+raw let RT_FORK_USE_OPT := false
+raw let RT_FORK_ALIGN_PAD := false
+raw let RT_FORK_NOP12 := [
+	ElfAsm.EIns(XInstr.Nop), ElfAsm.EIns(XInstr.Nop), ElfAsm.EIns(XInstr.Nop), ElfAsm.EIns(XInstr.Nop),
+	ElfAsm.EIns(XInstr.Nop), ElfAsm.EIns(XInstr.Nop), ElfAsm.EIns(XInstr.Nop), ElfAsm.EIns(XInstr.Nop),
+	ElfAsm.EIns(XInstr.Nop), ElfAsm.EIns(XInstr.Nop), ElfAsm.EIns(XInstr.Nop), ElfAsm.EIns(XInstr.Nop)
+]
+raw let RT_FORK_ASM := elf64_cat(
+	if (RT_FORK_USE_OPT && RT_FORK_ALIGN_PAD) { RT_FORK_NOP12 } else { [] },
+	cons(
+		ElfAsm.ELbl(LBL_RT_MK_FORK),
+		map(if (RT_FORK_USE_OPT) { rt_fork_opt_x86 } else { rt_fork_base_x86 }, rt_fork_elf_ins)
+	)
+)
+
+raw let RT_ASM_A_PRE := [
 	// rt_whnf_word(rdi=ctx, rsi=h) -> rax = base_ptr[h] (materializes tag-3 JIT partial on demand)
 	ElfAsm.ELbl(LBL_RT_WHNF),
 	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.RDI, CTX_BASE_PTR)),
@@ -756,17 +774,10 @@ raw let RT_ASM_A := [
 	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RSI)),
 	ElfAsm.EIns(XInstr.ShlImm(Reg.RCX, 2)),
 	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1)),
-	ElfAsm.EJmp(LBL_HC_INTERN),
+	ElfAsm.EJmp(LBL_HC_INTERN)
+]
 
-	// rt_mk_fork(rdi=ctx, rsi=l, rdx=r) -> rax = hash-consed id; base_ptr[id] = (r << 33) | (l << 2) | 2
-	ElfAsm.ELbl(LBL_RT_MK_FORK),
-	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RDX)),
-	ElfAsm.EIns(XInstr.ShlImm(Reg.RCX, 33)),
-	ElfAsm.EIns(XInstr.MovReg(Reg.R9, Reg.RSI)),
-	ElfAsm.EIns(XInstr.ShlImm(Reg.R9, 2)),
-	ElfAsm.EIns(XInstr.Or(Reg.RCX, Reg.R9)),
-	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 2)),
-
+raw let RT_ASM_A_POST := [
 	// Shared 8-way open-addressed hash-cons interner (tombstone-aware, pins < perm_watermark, epoch-GC safe)
 	ElfAsm.ELbl(LBL_HC_INTERN),
 	ElfAsm.EIns(XInstr.Push(Reg.RBX)),
@@ -1894,6 +1905,7 @@ raw let RT_REUSE_ASM := [
 	ElfAsm.EJmp(LBL_REUSE_SCAN)
 ]
 
+raw let RT_ASM_A := elf64_cat(RT_ASM_A_PRE, elf64_cat(RT_FORK_ASM, RT_ASM_A_POST))
 raw let RT_ASM := elf64_cat(RT_ASM_A, elf64_cat(RT_ASM_B, elf64_cat(RT_ASM_C, RT_REUSE_ASM)))
 
 raw let RT_ASSEMBLED := elf64_assemble(RT_ASM)
