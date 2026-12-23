@@ -1,0 +1,213 @@
+open use "../surface.disp"
+open use raw "../option.disp"
+open use raw "../list.disp"
+open use "word_laws.disp"
+open use "bit_laws.disp"
+open use "graph.disp"
+
+let elab_settings := cons(("seed_depth", 8), elab_settings)
+
+export Enum.idx("BitExpr", Enum.fix({Self} => <
+	BVar : [Nat], BZero, BOne,
+	BAdd : [Self, Self], BSub : [Self, Self],
+	BAnd : [Self, Self], BOr : [Self, Self], BXor : [Self, Self],
+	BNot : [Self], BNeg : [Self], BShl1 : [Self], BShr1 : [Self]
+>))
+
+let rec eval_expr : BitExpr -> ({d : Nat} -> (Nat -> Word(d)) -> Word(d)) := {e, d, env} =>
+	match e {
+		BVar(i) => env(i),
+		BZero => zeros(d),
+		BOne => one_word(d),
+		BAdd(l, r) => plus(d, eval_expr(l, d, env), eval_expr(r, d, env)),
+		BSub(l, r) => bsub(d, eval_expr(l, d, env), eval_expr(r, d, env)),
+		BAnd(l, r) => band(d, eval_expr(l, d, env), eval_expr(r, d, env)),
+		BOr(l, r) => bor(d, eval_expr(l, d, env), eval_expr(r, d, env)),
+		BXor(l, r) => bxor(d, eval_expr(l, d, env), eval_expr(r, d, env)),
+		BNot(x) => bnot(d, eval_expr(x, d, env)),
+		BNeg(x) => bneg(d, eval_expr(x, d, env)),
+		BShl1(x) => shl1(d, eval_expr(x, d, env)),
+		BShr1(x) => shr1(d, eval_expr(x, d, env)),
+	}
+
+bit_eval : {d : Nat} -> (Nat -> Word(d)) -> BitExpr -> Word(d) := {d, env, e} => eval_expr(e, d, env)
+
+export Enum.idx("SynthSpec", < TripleX, FiveX, AvgCarryless, CarrySave, IsolatePlusClear >)
+
+synth_spec : SynthSpec -> {d : Nat} -> (Nat -> Word(d)) -> Word(d) := {s, d, env} => {
+	let a := env(0)
+	match s {
+		TripleX => plus(d, a, plus(d, a, a)),
+		FiveX => { let twice := plus(d, a, a); plus(d, a, plus(d, twice, twice)) },
+		AvgCarryless => { let (sum, carry) := adc(d, a, env(1), false); shr1_c(d, sum, carry).fst },
+		CarrySave => plus(d, a, env(1)),
+		IsolatePlusClear => a,
+	}
+}
+
+SynthProof : SynthSpec -> BitExpr -> Type_0 := {s, e} =>
+	{d : Nat} -> SimSquare(Nat -> Word(d), Word(d), BitExpr, Nat -> Word(d), Word(d),
+		synth_spec(s, d), {env} => env, {code, env} => bit_eval(d, env, code), {_env, v} => v, e)
+
+CertEntry : Type_0 := Sigma(SynthSpec, {s} => Sigma(BitExpr, SynthProof(s)))
+
+/// Package a new expression with its independently checked SimSquare for every word depth.
+admit_with_proof : {s : SynthSpec, e : BitExpr} -> SynthProof(s, e) -> CertEntry :=
+	{s, e, proof} => (s, e, proof)
+
+let x := BitExpr.BVar(0)
+let y := BitExpr.BVar(1)
+let twice := BitExpr.BShl1(x)
+let both := BitExpr.BAnd(x, y)
+let diff := BitExpr.BXor(x, y)
+
+triple_x : BitExpr := BitExpr.BAdd(x, twice)
+five_x : BitExpr := BitExpr.BAdd(x, BitExpr.BShl1(twice))
+avg_carryless : BitExpr := BitExpr.BAdd(both, BitExpr.BShr1(diff))
+carry_save : BitExpr := BitExpr.BAdd(diff, BitExpr.BShl1(both))
+isolate_plus_clear : BitExpr := BitExpr.BAdd(BitExpr.BAnd(x, BitExpr.BNeg(x)),
+	BitExpr.BAnd(x, BitExpr.BSub(x, BitExpr.BOne)))
+
+cert_triple_x : CertEntry :=
+	(SynthSpec.TripleX, triple_x, {d, env} => triple_x_ok(d, env(0)))
+cert_five_x : CertEntry :=
+	(SynthSpec.FiveX, five_x, {d, env} => five_x_ok(d, env(0)))
+cert_avg_carryless : CertEntry :=
+	(SynthSpec.AvgCarryless, avg_carryless, {d, env} => avg_floor_carryless_ok(d, env(0), env(1)))
+cert_carry_save : CertEntry :=
+	(SynthSpec.CarrySave, carry_save, {d, env} => add_eq_xor_plus_shl1_and(d, env(0), env(1)))
+let rec isolate_sub_one : {d : Nat, a : Word(d)} ->
+	Eq(plus(d, band(d, a, bneg(d, a)), band(d, a, bsub(d, a, one_word(d)))), a) :=>
+	seq(bdec_eq_bsub_one(d, a), seq(isolate_plus_clear_eq(d, a), qed))
+
+cert_isolate_plus_clear : CertEntry :=
+	(SynthSpec.IsolatePlusClear, isolate_plus_clear,
+		{d, env} => isolate_sub_one(d, env(0)))
+
+let certificates := [cert_triple_x, cert_five_x, cert_avg_carryless, cert_carry_save, cert_isolate_plus_clear]
+
+let edges := [zeros(5), one_word(5), shr1(5, ones(5)), shr1_c(5, zeros(5), true).fst, ones(5)]
+let challenges := {ys} => cross(edges, ys, {a, b} => (a, b))
+let unary_cases := challenges([zeros(5)])
+let binary_cases := challenges(edges)
+
+let rec first_failure := {cases, s, e} =>
+	if (cases.is_nil) { None }
+	else {
+		let (a, b) := cases.head
+		let env := {i} => if (is_zero(i)) { a } else if (i == 1) { b } else { zeros(5) }
+		if (bit_eval(5, env, e) == synth_spec(s, 5, env)) { first_failure(cases.tail, s, e) }
+		else { Some((a, b)) }
+	}
+
+/// Return the first failing 32-bit input pair, with missing inputs set to zero.
+cegis_counterexample : Any := {s, e} => {
+	let binary := s == SynthSpec.AvgCarryless || s == SynthSpec.CarrySave
+	first_failure(if (binary) { binary_cases } else { unary_cases }, s, e)
+}
+
+let rec lookup_cert := {entries, s, e} =>
+	if (entries.is_nil) { None }
+	else {
+		let (tag, code, _) := entries.head
+		if (tag == s && code == e) { Some(entries.head) } else { lookup_cert(entries.tail, s, e) }
+	}
+
+/// Look up an exact spec and expression in the certified example archive after screening for counterexamples.
+admit_candidate : Any := {s, e} =>
+	if (cegis_counterexample(s, e) == None) { lookup_cert(certificates, s, e) } else { None }
+
+// The backends use the existing raw ISA and GPU constructors.
+open use raw "../wasm/u64.disp"
+open use raw "../x86/isa.disp"
+open use raw "../gpu/ir.disp"
+open use raw "../gpu/surface.disp"
+
+let arg_reg := {i} =>
+	if (i == 0) { Some(Reg.RDI) }
+	else if (i == 1) { Some(Reg.RSI) }
+	else if (i == 2) { Some(Reg.RDX) }
+	else if (i == 3) { Some(Reg.RCX) }
+	else { None }
+
+let lea_scale := {l, r} =>
+	if (r == BitExpr.BShl1(l)) { 2 }
+	else if (r == BitExpr.BShl1(BitExpr.BShl1(l))) { 4 }
+	else { 0 }
+
+/// The head register holds the result. The right subtree cannot clobber the left.
+let rec emit_x86 := {regs, e} =>
+	if (regs.is_nil) { None }
+	else {
+		let dst := regs.head
+		let unary := {a, suffix} =>
+			if let Some(code) = emit_x86(regs, a) { Some(append(code, suffix)) } else { None }
+		let binary := {l, r, op} =>
+			if let Some(left) = emit_x86(regs, l) {
+				if let Some(right) = emit_x86(regs.tail, r) {
+					Some(append(left, append(right, [op(dst, regs.tail.head)])))
+				} else { None }
+			} else { None }
+		match e {
+			BVar(i) => if let Some(src) = arg_reg(i) { Some([XInstr.MovReg(dst, src)]) } else { None },
+			BZero => Some([XInstr.MovImm(dst, U64.zero)]),
+			BOne => Some([XInstr.MovImm(dst, U64.one)]),
+			BAdd(l, r) => {
+				let scale := lea_scale(l, r)
+				if (is_zero(scale)) { binary(l, r, XInstr.Add) }
+				else if let BVar(i) = l {
+					if let Some(src) = arg_reg(i) { Some([XInstr.Lea(dst, src, src, scale, 0)]) } else { None }
+				} else { unary(l, [XInstr.Lea(dst, dst, dst, scale, 0)]) }
+			},
+			BSub(l, r) => binary(l, r, XInstr.Sub),
+			BAnd(l, r) => binary(l, r, XInstr.And),
+			BOr(l, r) => binary(l, r, XInstr.Or),
+			BXor(l, r) => binary(l, r, XInstr.Xor),
+			BNot(a) => if (regs.tail.is_nil) { None } else {
+				let tmp := regs.tail.head
+				unary(a, [XInstr.MovImm(tmp, U64.max), XInstr.Xor(dst, tmp)])
+			},
+			BNeg(a) => binary(BitExpr.BZero, a, XInstr.Sub),
+			BShl1(a) => unary(a, [XInstr.ShlImm(dst, 1)]),
+			BShr1(a) => unary(a, [XInstr.ShlImm(dst, 32), XInstr.ShrImm(dst, 33)]),
+			_ => None,
+		}
+	}
+
+/// Only logical right shifts and the ABI return observe bits above bit 31.
+lower_bitexpr_x86 : Any := {e} =>
+	if let Some(code) = emit_x86([Reg.RAX, Reg.R10, Reg.R11, Reg.R8, Reg.R9], e) {
+		Some(append(code, [XInstr.ShlImm(Reg.RAX, 32), XInstr.ShrImm(Reg.RAX, 32), XInstr.Ret]))
+	} else { None }
+
+/// Build an Option(GExpr), propagating a missing operand through every parent.
+let gpu_unary := {op, x} =>
+	if let Some(a) = x { Some(op(a)) } else { None }
+
+let gpu_binary := {op, x, y} =>
+	if let Some(a) = x { gpu_unary(op(a), y) } else { None }
+
+let rec gpu_expr := {e, arity} =>
+	match e {
+		BVar(i) => if (nat_lt(i, arity)) { Some(g_load(i, g_gid_x)) } else { None },
+		BZero => Some(g_u32(0)),
+		BOne => Some(g_u32(1)),
+		BAdd(l, r) => gpu_binary(g_add, gpu_expr(l, arity), gpu_expr(r, arity)),
+		BSub(l, r) => gpu_binary(g_sub, gpu_expr(l, arity), gpu_expr(r, arity)),
+		BAnd(l, r) => gpu_binary(g_and, gpu_expr(l, arity), gpu_expr(r, arity)),
+		BOr(l, r) => gpu_binary(g_or, gpu_expr(l, arity), gpu_expr(r, arity)),
+		BXor(l, r) => gpu_binary(g_xor, gpu_expr(l, arity), gpu_expr(r, arity)),
+		BNot(a) => gpu_unary({x} => g_xor(x, g_k32(U64.max)), gpu_expr(a, arity)),
+		BNeg(a) => gpu_unary(g_sub(g_u32(0)), gpu_expr(a, arity)),
+		BShl1(a) => gpu_unary({x} => g_shl(x, g_u32(1)), gpu_expr(a, arity)),
+		BShr1(a) => gpu_unary({x} => g_shr(x, g_u32(1)), gpu_expr(a, arity)),
+		_ => None,
+	}
+
+/// Nat -> BitExpr -> Option(GKernel). The raw GPU IR supplies the kernel validator.
+lower_bitexpr_gpu : Any := {arity, e} =>
+	if let Some(value) = gpu_expr(e, arity) {
+		let body := [g_when(GCmpOp.LtU32, g_gid_x, g_arg(0), g_store(arity, g_gid_x, value))]
+		let kernel := g_kernel(succ(arity), 1, 0, 0, 64, 1, body)
+		if (gpu_validate_kernel(kernel)) { Some(kernel) } else { None }
+	} else { None }

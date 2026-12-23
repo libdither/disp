@@ -1,0 +1,59 @@
+// Tests for `lib/wire/rev.disp`: universal Bennett XOR embedding, RevPrim circuits, and Comb Span.
+open use "../surface.disp"
+open use "word_laws.disp"
+open use "bit_laws.disp"
+open use "rev.disp"
+open use raw "../list.disp"
+open use raw "../option.disp"
+open use raw "../wasm/u64.disp"
+
+let u32_lo := {w} => w.fst
+let u16 := {n} => u32_lo(U64.of_nat(n)).fst
+let w1 := u32_lo(U64.of_nat(42))
+let w2 := (u16(7), u16(49152))
+let max32 := u32_lo(U64.max)
+
+// Embed multiplication by three, including wraparound.
+let triple := {x} => plus(5, x, shl1(5, x))
+test rev_embed(5, triple, (w1, zeros(5))) = (w1, u32_lo(U64.of_nat(126)))
+test rev_embed(5, triple, rev_embed(5, triple, (w1, w2))) = (w1, w2)
+test rev_embed(5, triple, rev_embed(5, triple, (max32, w1))) = (max32, w1)
+
+// Run a 32-bit circuit in both directions.
+let c := [RevPrim.RCnot, RevPrim.RSwap, RevPrim.RNotL, RevPrim.RCnot]
+let out := rev_eval_fwd(c, 5, (w1, w2))
+test rev_eval_bwd(c, 5, out) = (w1, w2)
+test rev_eval_fwd(c, 5, rev_eval_bwd(c, 5, (w1, w2))) = (w1, w2)
+test rev_eval_bwd(c, 5, (w1, w2)) = rev_eval_fwd(reverse(c), 5, (w1, w2))
+
+// Accept a permutation and reject an injection that misses a target.
+let dom2 := [0, 1]
+let cod3 := [0, 1, 2]
+test is_bijection_on(dom2, dom2, {x} => if (x == 0) { 1 } else { 0 }, {y} => if (y == 0) { 1 } else { 0 }) = true
+test is_bijection_on(dom2, cod3, {x} => x, {y} => if (y == 2) { 0 } else { y }) = false
+
+// The balanced four-word sum takes two stages and the left fold takes three.
+let add1 := c_op(2, 1, 1)
+let comb_sum4_left := c_seq(c_par(c_seq(c_par(add1, c_id(1)), add1), c_id(1)), add1)
+let comb_sum4_bal := c_seq(c_par(add1, add1), add1)
+let comb_bad_width := c_seq(c_id(3), add1)
+
+test comb_widths(comb_sum4_left) = (true, 4, 1)
+test comb_widths(comb_sum4_bal) = (true, 4, 1)
+test comb_widths(comb_bad_width).fst = false
+test comb_span(comb_sum4_left) = 3
+test comb_span(comb_sum4_bal) = 2
+
+let slow := c_op(1, 1, 5)
+let left := c_par(slow, c_id(1))
+let right := c_par(c_id(1), slow)
+test comb_span(c_seq(left, right)) = 5
+test comb_span(c_seq(left, c_seq(c_swap, right))) = 10
+test comb_span(c_seq(left, add1)) = 6
+test comb_span(c_seq(c_op(1, 2, 3), right)) = 8
+
+let unknown := ("Unknown", (left, right))
+test comb_widths(unknown).fst = false
+test comb_span(unknown) = None
+test comb_span(c_par(c_id(1), unknown)) = None
+test comb_span(comb_bad_width) = None

@@ -1,0 +1,149 @@
+// Lower verified wire graphs and CEGIS bitwise kernels to SPIR-V 1.3 compute shaders (`lib/wire/gpu_wire.disp`).
+open use "../surface.disp"
+raw open use raw "../list.disp"
+raw open use raw "../option.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../gpu/ir.disp"
+raw open use raw "../gpu/surface.disp"
+open use "graph.disp"
+raw open use raw "eval.disp"
+
+/// Minimal bitwise/arithmetic wire-IR ops with named tags distinct from other indexed dialects.
+export Enum.new("GpuWireOp", < Add32, Sub32, Mul32, And32, Or32, Xor32, Shl1, Shr1 >)
+
+raw let copy := Kind.TreeCopy
+raw let bin_ports := Ports.new([copy, copy], [copy])
+raw let un_ports := Ports.new([copy], [copy])
+
+raw let binary := {op, emit} => (op, OpSpec.new(bin_ports, [], 0), {arg} => emit(arg(0), arg(1)))
+raw let shift := {op, emit} => (op, OpSpec.new(un_ports, [], 0), {arg} => emit(arg(0), g_u32(1)))
+raw let dialect := [
+	binary(GpuWireOp.Add32, g_add), binary(GpuWireOp.Sub32, g_sub), binary(GpuWireOp.Mul32, g_mul),
+	binary(GpuWireOp.And32, g_and), binary(GpuWireOp.Or32, g_or), binary(GpuWireOp.Xor32, g_xor),
+	shift(GpuWireOp.Shl1, g_shl), shift(GpuWireOp.Shr1, g_shr),
+]
+raw let lookup_op := raw_assoc_lookup(dialect)
+
+/// Port signature and emitter share the same closed set of operations.
+raw gpu_wire_spec : Any := {op} =>
+	if let Stem(entry) = lookup_op(op) { entry.fst } else { None }
+
+raw let src_port := {g, dst} => Edge.src(filter(Graph.edges(g), {e} => Edge.dst(e) == dst).head)
+
+raw let rec build_exprs := {g, ids, env} =>
+	if (ids.is_nil) { env }
+	else {
+		let id := ids.head
+		let op := Node.op(raw_nth(Graph.nodes(g), nat_pred(id)))
+		let emit := stem_child(lookup_op(op)).snd
+		let arg := {slot} => stem_child(raw_assoc_lookup(env, src_port(g, Port.new(id, slot))))
+		build_exprs(g, ids.tail, cons((Port.new(id, 0), emit(arg)), env))
+	}
+
+raw let rec input_env := {i, n} =>
+	if (nat_le(n, i)) { [] }
+	else { cons((Port.new(0, i), g_load(i, g_gid_x)), input_env(succ(i), n)) }
+
+/// Lower a validated `Eff` `Graph(GpuWireOp)` with `k` inputs and 1 output to a `wg_x = 64` `GKernel`.
+raw lower_wire_to_gpu : Any := {g} => {
+	let inputs := Ports.inputs(Graph.ports(g))
+	let n_in := length(inputs)
+	if (Graph.mode(g) != Mode.Eff || Ports.outputs(Graph.ports(g)) != [copy] ||
+		not(all(inputs, {kind} => kind == copy)) ||
+		not(all(Graph.nodes(g), {node} => is_stem(lookup_op(Node.op(node))))) ||
+		not(check_mode(gpu_wire_spec, g))) { None }
+	else if let Some(ids) = wire_schedule(g) {
+		let env := build_exprs(g, ids, input_env(0, n_in))
+		let out_expr := stem_child(raw_assoc_lookup(env, src_port(g, Port.new(0, 0))))
+		let body := [g_when(GCmpOp.LtU32, g_gid_x, g_arg(0), g_store(n_in, g_gid_x, out_expr))]
+		let kernel := g_kernel(succ(n_in), 1, 0, 0, 64, 1, body)
+		if (gpu_validate_kernel(kernel)) { Some(kernel) } else { None }
+	} else { None }
+}
+
+raw let p := Port.new
+raw let e := Edge.new
+raw let n := {op} => Node.new(op, [])
+raw let rec copies := {k} => if (is_zero(k)) { [] } else { cons(copy, copies(nat_pred(k))) }
+
+/// Phase 1 left-fold 4-word sum wire graph: `((a + b) + c) + d`.
+raw gpu_graph_sum4_left : Any := Graph.new(
+	Mode.Eff, Ports.new(copies(4), [copy]),
+	[n(GpuWireOp.Add32), n(GpuWireOp.Add32), n(GpuWireOp.Add32)],
+	[
+		e(p(0, 0), p(1, 0)), e(p(0, 1), p(1, 1)),
+		e(p(1, 0), p(2, 0)), e(p(0, 2), p(2, 1)),
+		e(p(2, 0), p(3, 0)), e(p(0, 3), p(3, 1)),
+		e(p(3, 0), p(0, 0)),
+	]
+)
+
+/// Phase 1 balanced 4-word sum wire graph: `(a + b) + (c + d)`.
+raw gpu_graph_sum4_bal : Any := Graph.new(
+	Mode.Eff, Ports.new(copies(4), [copy]),
+	[n(GpuWireOp.Add32), n(GpuWireOp.Add32), n(GpuWireOp.Add32)],
+	[
+		e(p(0, 0), p(1, 0)), e(p(0, 1), p(1, 1)),
+		e(p(0, 2), p(2, 0)), e(p(0, 3), p(2, 1)),
+		e(p(1, 0), p(3, 0)), e(p(2, 0), p(3, 1)),
+		e(p(3, 0), p(0, 0)),
+	]
+)
+
+/// Phase 5 CEGIS-synthesized & kernel-verified SWAR average: `(a & b) + ((a ^ b) >> 1)`.
+raw gpu_graph_avg_carryless : Any := Graph.new(
+	Mode.Eff, Ports.new(copies(2), [copy]),
+	[n(GpuWireOp.And32), n(GpuWireOp.Xor32), n(GpuWireOp.Shr1), n(GpuWireOp.Add32)],
+	[
+		e(p(0, 0), p(1, 0)), e(p(0, 1), p(1, 1)),
+		e(p(0, 0), p(2, 0)), e(p(0, 1), p(2, 1)),
+		e(p(2, 0), p(3, 0)),
+		e(p(1, 0), p(4, 0)), e(p(3, 0), p(4, 1)),
+		e(p(4, 0), p(0, 0)),
+	]
+)
+
+/// Phase 5 CEGIS-synthesized `triple_x`: `x + (x << 1)` (proved in `bit_laws.disp`).
+raw gpu_graph_triple_shift : Any := Graph.new(
+	Mode.Eff, Ports.new([copy], [copy]),
+	[n(GpuWireOp.Shl1), n(GpuWireOp.Add32)],
+	[
+		e(p(0, 0), p(1, 0)),
+		e(p(0, 0), p(2, 0)), e(p(1, 0), p(2, 1)),
+		e(p(2, 0), p(0, 0)),
+	]
+)
+
+/// Baseline `triple_x` via repeated addition `x + (x + x)` for direct GB10 comparison.
+raw gpu_graph_triple_adds : Any := Graph.new(
+	Mode.Eff, Ports.new([copy], [copy]),
+	[n(GpuWireOp.Add32), n(GpuWireOp.Add32)],
+	[
+		e(p(0, 0), p(1, 0)), e(p(0, 0), p(1, 1)),
+		e(p(0, 0), p(2, 0)), e(p(1, 0), p(2, 1)),
+		e(p(2, 0), p(0, 0)),
+	]
+)
+
+raw let unwrap_kernel := {g} => if let Some(k) = lower_wire_to_gpu(g) { k } else { None }
+
+raw gpu_kernel_sum4_left : Any := unwrap_kernel(gpu_graph_sum4_left)
+raw gpu_kernel_sum4_bal : Any := unwrap_kernel(gpu_graph_sum4_bal)
+raw gpu_kernel_avg_carryless : Any := unwrap_kernel(gpu_graph_avg_carryless)
+raw gpu_kernel_triple_shift : Any := unwrap_kernel(gpu_graph_triple_shift)
+raw gpu_kernel_triple_adds : Any := unwrap_kernel(gpu_graph_triple_adds)
+
+raw let loop_kernel := {step_expr} => g_kernel(2, 2, 2, 0, 64, 1, [
+	g_when(GCmpOp.LtU32, g_gid_x, g_arg(0), g_seq([
+		g_set(0, g_load(0, g_gid_x)),
+		g_for(1, g_u32(0), g_arg(1), 1, g_set(0, step_expr)),
+		g_store(1, g_gid_x, g_var(0)),
+	]))
+])
+
+/// Register-resident compute loop: `x = x * 3 + 1` via `MulU32` (`arg(1)` iterations).
+raw gpu_kernel_triple_mul_loop : Any := loop_kernel(g_add(g_mul(g_var(0), g_u32(3)), g_u32(1)))
+
+/// Register-resident compute loop: `x = (x + (x << 1)) + 1` (CEGIS `triple_x`, `arg(1)` iterations).
+raw gpu_kernel_triple_shift_loop : Any :=
+	loop_kernel(g_add(g_add(g_var(0), g_shl(g_var(0), g_u32(1))), g_u32(1)))

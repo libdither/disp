@@ -1,0 +1,83 @@
+// Tests for verified wire-graph -> GPU SPIR-V 1.3 lowering (`lib/wire/gpu_wire.test.disp`).
+open use "../surface.disp"
+open use raw "../list.disp"
+open use raw "../option.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../gpu/f32.disp"
+open use raw "../gpu/ir.disp"
+open use raw "../gpu/eval.disp"
+open use raw "../gpu/surface.disp"
+open use "graph.disp"
+open use raw "eval.disp"
+open use "gpu_wire.disp"
+
+let u := U64.of_nat
+let max32 := u32_word(65535, 65535)
+let hi32 := u32_word(32768, 0)
+
+let identity := {kind, v} => Graph.new(Mode.Eff, Ports.new([kind], [kind]), [],
+	[Edge.new(Port.new(0, v), Port.new(0, 0))])
+test check_mode(gpu_wire_spec, identity(Kind.MemBuf, 0)) = true
+test lower_wire_to_gpu(identity(Kind.MemBuf, 0)) = None
+test lower_wire_to_gpu(identity(Kind.TreeLin, 0)) = None
+test lower_wire_to_gpu(identity(Kind.TreeCopy, 0)) != None = true
+test lower_wire_to_gpu(identity(Kind.TreeCopy, 1)) = None
+let unknown := Graph.with_nodes(gpu_graph_triple_adds, [Node.new(99, []), Node.new(GpuWireOp.Add32, [])])
+test lower_wire_to_gpu(unknown) = None
+// Cross-dialect indexed ops (`WOp.Add` = 1, `ArithOp.Add32` = 0) must never collide with `GpuWireOp`.
+let foreign_add := Graph.new(Mode.Eff, Ports.new([Kind.TreeCopy, Kind.TreeCopy], [Kind.TreeCopy]),
+	[Node.new(1, [])],
+	[Edge.new(Port.new(0, 0), Port.new(1, 0)), Edge.new(Port.new(0, 1), Port.new(1, 1)),
+		Edge.new(Port.new(1, 0), Port.new(0, 0))])
+test lower_wire_to_gpu(foreign_add) = None
+test lower_wire_to_gpu(Graph.with_nodes(foreign_add, [Node.new(0, [])])) = None
+
+// All five wire graphs pass mode validation and lower cleanly to valid GPU kernels.
+test check_mode(gpu_wire_spec, gpu_graph_sum4_left) = true
+test check_mode(gpu_wire_spec, gpu_graph_sum4_bal) = true
+test check_mode(gpu_wire_spec, gpu_graph_avg_carryless) = true
+test check_mode(gpu_wire_spec, gpu_graph_triple_shift) = true
+test check_mode(gpu_wire_spec, gpu_graph_triple_adds) = true
+
+test gpu_validate_kernel(gpu_kernel_sum4_left) = true
+test gpu_validate_kernel(gpu_kernel_sum4_bal) = true
+test gpu_validate_kernel(gpu_kernel_avg_carryless) = true
+test gpu_validate_kernel(gpu_kernel_triple_shift) = true
+test gpu_validate_kernel(gpu_kernel_triple_adds) = true
+
+// SIMT reference evaluation: left vs balanced 4-word sum agree including wrap-around.
+let a := [u(1), max32, u(100), hi32]
+let b := [u(2), max32, u(200), hi32]
+let c := [u(3), u(1), u(300), u(5)]
+let d := [u(4), u(2), u(400), u(7)]
+let z4 := [u(0), u(0), u(0), u(0)]
+let r_left := g_eval(gpu_kernel_sum4_left, 1, 1, [a, b, c, d, z4], [u(4)], 100)
+let r_bal := g_eval(gpu_kernel_sum4_bal, 1, 1, [a, b, c, d, z4], [u(4)], 100)
+test r_left = r_bal
+test r_left = GStatus.Done([a, b, c, d, [u(10), u(1), u(1000), u(12)]])
+
+// SIMT reference evaluation: carryless average handles `max32 + max32` without overflow!
+let avg_a := [u(0), u(10), max32, max32]
+let avg_b := [u(0), u(20), max32, u(1)]
+test g_eval(gpu_kernel_avg_carryless, 1, 1, [avg_a, avg_b, z4], [u(4)], 100) =
+	GStatus.Done([avg_a, avg_b, [u(0), u(15), max32, hi32]])
+
+// SIMT reference evaluation: synthesized `x + (x << 1)` matches `x + (x + x)` including wrap-around.
+let xs := [u(0), u(7), u(42), max32]
+let r_sh := g_eval(gpu_kernel_triple_shift, 1, 1, [xs, z4], [u(4)], 100)
+let r_ad := g_eval(gpu_kernel_triple_adds, 1, 1, [xs, z4], [u(4)], 100)
+test r_sh = r_ad
+test r_sh = GStatus.Done([xs, [u(0), u(21), u(126), u32_word(65535, 65533)]])
+
+// SPIR-V 1.3 binary emission produces valid magic header `0x07230203` (little-endian: 3, 2, 35, 7).
+let spv_avg := g_compile_spirv(gpu_kernel_avg_carryless)
+test spv_avg.head = 3
+test spv_avg.tail.head = 2
+test spv_avg.tail.tail.head = 35
+test spv_avg.tail.tail.tail.head = 7
+
+// Compute-loop kernels validate and agree bit-for-bit over 3 iterations (including wrap-around).
+test gpu_validate_kernel(gpu_kernel_triple_mul_loop) = true
+test gpu_validate_kernel(gpu_kernel_triple_shift_loop) = true
+test g_eval(gpu_kernel_triple_mul_loop, 1, 1, [xs, z4], [u(4), u(3)], 200) =
+	g_eval(gpu_kernel_triple_shift_loop, 1, 1, [xs, z4], [u(4), u(3)], 200)
