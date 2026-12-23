@@ -1,0 +1,119 @@
+open use "../surface.disp"
+open use raw "../list.disp"
+open use raw "../option.disp"
+open use "word_laws.disp"
+open use "graph.disp"
+open use raw "eval.disp"
+open use "search.disp"
+
+let x := WExpr.WVar(0)
+let y := WExpr.WVar(1)
+let z := WExpr.WVar(2)
+let w := WExpr.WVar(3)
+let zero_word := WExpr.WZero
+let add := WExpr.WAdd
+let xy := add(x, y)
+let left := add(xy, z)
+let right := add(x, add(y, z))
+let env := {i} => (is_zero(i), i == 1)
+let rule_ok := {rule, e, out} =>
+	wrule_apply(rule, e) == Some(out) && wexpr_eval(1, env, e) == wexpr_eval(1, env, out)
+
+test rule_ok(WRule.AssocR, left, right) = true
+test rule_ok(WRule.AssocL, right, left) = true
+test rule_ok(WRule.Comm, xy, add(y, x)) = true
+test rule_ok(WRule.ZeroR, add(x, zero_word), x) = true
+test rule_ok(WRule.ZeroL, add(zero_word, y), y) = true
+
+let clean := add(add(x, zero_word), add(zero_word, y))
+let first := WStep.new([WDir.Left], WRule.ZeroR)
+let second := WStep.new([WDir.Right], WRule.ZeroL)
+let halfway := add(x, add(zero_word, y))
+test wstep_apply([WDir.Left], WRule.ZeroR, clean) = Some(halfway)
+test wstep_apply([WDir.Right], WRule.ZeroR, clean) = None
+test wtrace_apply(clean, [first, second]) = Some(xy)
+test wtrace_apply(clean, []) = Some(clean)
+test wtrace_apply(xy, [WStep.new([WDir.Left], WRule.Comm)]) = None
+test wtrace_apply(xy, [WStep.new([], WRule.ZeroR)]) = None
+test wtrace_apply(clean, [first, first]) = None
+test wtrace_apply(clean, [first, WStep.new([WDir.Right], WRule.Comm)]) == Some(xy) = false
+
+let rules := [WRule.AssocR, WRule.AssocL, WRule.Comm, WRule.ZeroR, WRule.ZeroL]
+let search := wexpr_search(rules, 1, 1, 8)
+let replay := {e, result} => {
+	let (out, steps) := result
+	wtrace_apply(e, steps) == Some(out) && wexpr_eval(1, env, e) == wexpr_eval(1, env, out)
+}
+test replay(clean, (xy, [first])) = false
+test replay(clean, (xy, [second, second])) = false
+test replay(clean, (add(y, x), [first, second])) = false
+let four := add(left, w)
+let bal4 := add(xy, add(z, w))
+let opt4 := search(four)
+test (wexpr_span(four), wexpr_span(opt4.fst)) = (3, 2)
+test opt4 = (bal4, [WStep.new([], WRule.AssocR)])
+test replay(four, opt4) = true
+test wexpr_search(rules, 1, 1, 0, four) = (four, [])
+test wexpr_search([WRule.Comm], 1, 1, 4, four) = (four, [])
+test wexpr_search(rules, 1, 0, 4, four) = (four, [])
+
+let u := WExpr.WVar(4)
+let v := WExpr.WVar(5)
+let p := WExpr.WVar(6)
+let q := WExpr.WVar(7)
+let eight := add(add(add(add(four, u), v), p), q)
+let bal8 := add(bal4, add(add(u, v), add(p, q)))
+let opt8 := search(eight)
+test (wexpr_span(eight), wexpr_span(opt8.fst)) = (7, 3)
+test opt8.fst = bal8
+test replay(eight, opt8) = true
+
+let opt2 := search(clean)
+test (wexpr_size(clean), wexpr_size(opt2.fst)) = (7, 3)
+test opt2.fst = xy
+test replay(clean, opt2) = true
+test eg_term_to_wexpr(wexpr_to_eg_term(clean)) = clean
+let eg := wexpr_eg_optimize([WRule.ZeroR, WRule.ZeroL], 2, clean)
+test eg = (xy, [first, second])
+test replay(clean, eg) = true
+test wexpr_eg_optimize(rules, 0, clean) = (clean, [])
+let indirect := add(zero_word, x)
+let via_comm := wexpr_eg_optimize([WRule.Comm, WRule.ZeroR], 2, indirect)
+test via_comm = (x, [WStep.new([], WRule.Comm), WStep.new([], WRule.ZeroR)])
+test replay(indirect, via_comm) = true
+let square := wtrace_sim_square(1, indirect, via_comm.snd, via_comm.fst, qed)
+test Eq(wexpr_eval(1, env, via_comm.fst), wexpr_eval(1, env, indirect), square(env)) = true
+
+let zero_rules := [WRule.ZeroR, WRule.ZeroL]
+test wexpr_metrics(clean) = (7, 2, 4)
+test wexpr_search_metered(zero_rules, 1, 0, 0, clean) = (clean, [], 0)
+test wexpr_search_metered(zero_rules, 1, 0, 1, clean) = (halfway, [first], 6)
+test wexpr_search_metered(zero_rules, 1, 0, 2, clean) = (xy, [first, second], 10)
+test wexpr_search_metered(zero_rules, 1, 0, 3, clean) = (xy, [first, second], 12)
+test wexpr_search_metered(rules, 1, 1, 4, x) = (x, [], 0)
+
+let graph := wexpr_to_graph(2, clean)
+let simplified := wexpr_to_graph(2, opt2.fst)
+let inputs := [env(0), env(1)]
+test Graph.mode(graph) = Mode.Eff
+test check_mode(wop_spec, graph) = true
+test check_mode(wop_spec, simplified) = true
+test check_mode(wop_spec, wexpr_to_graph(1, xy)) = false
+test (wexpr_size(four), length(Graph.nodes(wexpr_to_graph(4, four)))) = (7, 3)
+test wexpr_to_graph_ok(1, inputs, clean) = true
+test wexpr_to_graph_ok(1, inputs, eg.fst) = true
+test wexpr_to_graph_ok(1, inputs, add(x, x)) = true
+test wexpr_to_graph_ok(1, inputs, y) = true
+test wexpr_to_graph_ok(1, [], zero_word) = true
+test wexpr_to_graph_ok(1, inputs, add(x, z)) = false
+test wire_eval([], wop_spec, wop_step(1), simplified, inputs, 1) = WireStatus.Done([wexpr_eval(1, env, clean)])
+
+let adds := {g} => length(filter(Graph.nodes(g), {n} => Node.op(n) == WOp.Add))
+test (adds(graph), adds(simplified)) = (3, 1)
+test wtrace_apply(x, [WStep.new([], WRule.Comm)]) = None
+test wtrace_apply(xy, [WStep.new([], WRule.AssocR)]) = None
+test wtrace_apply(xy, [WStep.new([], WRule.AssocL)]) = None
+test wtrace_apply(xy, [WStep.new([], WRule.ZeroL)]) = None
+test wtrace_apply(eight, opt8.snd) = Some(bal8)
+test wexpr_search([WRule.ZeroL, WRule.ZeroR], 1, 0, 1, clean).snd = [second]
+test wexpr_search([WRule.ZeroR, WRule.ZeroL], 1, 0, 1, clean).snd = [first]

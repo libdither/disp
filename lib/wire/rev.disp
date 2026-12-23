@@ -1,0 +1,214 @@
+// Reversible `Rev` circuits, universal Bennett XOR embedding, and `Comb` linear scheduling (`lib/wire/rev.disp`).
+open use "../surface.disp"
+open use "word_laws.disp"
+open use "bit_laws.disp"
+open use raw "../list.disp"
+open use raw "../nat.disp"
+open use raw "../option.disp"
+
+let elab_settings := cons(("seed_depth", 6), cons(("seed_fuel", 4096), elab_settings))
+
+/// Right zero identity for bitwise XOR at any depth `d`.
+rec bxor_zero : {d : Nat} -> ({a : Word(d)} -> Eq(bxor(d, a, zeros(d)), a)) := {d} =>
+	if (is_zero(d)) { {a} => if (a) { qed } else { qed } }
+	else { {a} => {
+		let k := nat_pred(d)
+		seq(bxor_zero(k, a.fst), seq(bxor_zero(k, a.snd), qed))
+	} }
+
+/// Self-cancellation of bitwise XOR at any depth `d`: `a ^ a = 0`.
+rec bxor_self : {d : Nat} -> ({a : Word(d)} -> Eq(bxor(d, a, a), zeros(d))) := {d} =>
+	if (is_zero(d)) { {a} => if (a) { qed } else { qed } }
+	else { {a} => {
+		let k := nat_pred(d)
+		seq(bxor_self(k, a.snd), seq(bxor_self(k, a.fst), qed))
+	} }
+
+/// Commutativity of bitwise XOR at any depth `d`.
+rec bxor_comm : {d : Nat} -> ({a : Word(d), b : Word(d)} -> Eq(bxor(d, a, b), bxor(d, b, a))) := {d} =>
+	if (is_zero(d)) { {a, b} => if (a) { if (b) { qed } else { qed } } else { if (b) { qed } else { qed } } }
+	else { {a, b} => {
+		let k := nat_pred(d)
+		seq(bxor_comm(k, a.fst, b.fst), seq(bxor_comm(k, a.snd, b.snd), qed))
+	} }
+
+/// Associativity of bitwise XOR at any depth `d`.
+rec bxor_assoc : {d : Nat} -> ({a : Word(d), b : Word(d), c : Word(d)} ->
+	Eq(bxor(d, bxor(d, a, b), c), bxor(d, a, bxor(d, b, c)))) := {d} =>
+	if (is_zero(d)) { {a, b, _c} => if (a) { if (b) { qed } else { qed } } else { qed } }
+	else { {a, b, c} => {
+		let k := nat_pred(d)
+		seq(bxor_assoc(k, a.fst, b.fst, c.fst), seq(bxor_assoc(k, a.snd, b.snd, c.snd), qed))
+	} }
+
+/// Prove `(r ^ y) ^ y = r` directly, visiting the high half first to keep the proof distinct from `bxor_comm`.
+rec bxor_cancel : {d : Nat} -> ({r : Word(d), y : Word(d)} -> Eq(bxor(d, bxor(d, r, y), y), r)) := {d} =>
+	if (is_zero(d)) { {r, y} => if (r) { if (y) { qed } else { qed } } else { if (y) { qed } else { qed } } }
+	else { {r, y} => {
+		let k := nat_pred(d)
+		seq(bxor_cancel(k, r.snd, y.snd), seq(bxor_cancel(k, r.fst, y.fst), qed))
+	} }
+
+/// Double bitwise NOT cancels at any depth `d`.
+rec bnot_invol : {d : Nat} -> ({a : Word(d)} -> Eq(bnot(d, bnot(d, a)), a)) := {d} =>
+	if (is_zero(d)) { {_a} => qed }
+	else { {a} => {
+		let k := nat_pred(d)
+		seq(bnot_invol(k, a.fst), seq(bnot_invol(k, a.snd), qed))
+	} }
+
+/// Reversible Bennett embedding of any terminating `f : Word(d) -> Word(d)`: `(x, r) |-> (x, r ^ f(x))`.
+rev_embed : {d : Nat} -> (Word(d) -> Word(d)) -> Pair(Word(d), Word(d)) -> Pair(Word(d), Word(d)) :=
+	{d, f, xr} => (xr.fst, bxor(d, xr.snd, f(xr.fst)))
+
+/// Applying the embedding twice restores both words for any depth and function.
+rev_embed_invol : {d : Nat, f : Word(d) -> Word(d), x : Word(d), r : Word(d)} ->
+	Eq(rev_embed(d, f, rev_embed(d, f, (x, r))), (x, r)) :=>
+	seq(bxor_cancel(d, r, f(x)), qed)
+
+/// Initializing the target register `r = 0` reads out `f(x)` cleanly while preserving `x`.
+rev_embed_readout : {d : Nat, f : Word(d) -> Word(d), x : Word(d)} ->
+	Eq(rev_embed(d, f, (x, zeros(d))), (x, f(x))) :=> {
+	let fx := f(x)
+	seq(bxor_comm(d, zeros(d), fx), seq(bxor_zero(d, fx), qed))
+}
+
+/// Primitive self-inverse reversible gates over pairs of depth-`d` words.
+export Enum.idx("RevPrim", < RSwap, RCnot, RNotL >)
+
+/// Execute one primitive reversible gate on a pair of depth-`d` words.
+rev_prim_eval : {d : Nat} -> RevPrim -> Pair(Word(d), Word(d)) -> Pair(Word(d), Word(d)) := {d, g, xy} =>
+	match g {
+		RSwap => (xy.snd, xy.fst),
+		RCnot => (xy.fst, bxor(d, xy.snd, xy.fst)),
+		RNotL => (bnot(d, xy.fst), xy.snd),
+	}
+
+/// `rec` keeps the gate case split opaque when the circuit proofs apply this involution.
+rec rev_prim_invol : {d : Nat} -> ({g : RevPrim, p : Pair(Word(d), Word(d))} ->
+	Eq(rev_prim_eval(d, g, rev_prim_eval(d, g, p)), p)) := {d, g, p} =>
+	match g {
+		RSwap => qed,
+		RCnot => seq(bxor_cancel(d, p.snd, p.fst), qed),
+		RNotL => seq(bnot_invol(d, p.fst), qed),
+	}
+
+/// Generic left-to-right gate execution over any state carrier `S`.
+rec rev_fwd : List(RevPrim) -> ({S : Type_0} -> (RevPrim -> S -> S) -> S -> S) := {cs} =>
+	if (cs.is_nil) { {_S, _step, s} => s }
+	else { {S, step, s} => rev_fwd(cs.tail, S, step, step(cs.head, s)) }
+
+/// Generic right-to-left (inverse) gate execution over any state carrier `S`.
+rec rev_bwd : List(RevPrim) -> ({S : Type_0} -> (RevPrim -> S -> S) -> S -> S) := {cs} =>
+	if (cs.is_nil) { {_S, _step, s} => s }
+	else { {S, step, s} => step(cs.head, rev_bwd(cs.tail, S, step, s)) }
+
+/// Generic left-invertibility of any self-inverse gate set.
+rec rev_left_alg : {cs : List(RevPrim)} -> ({S : Type_0, step : RevPrim -> S -> S,
+	invol : {g : RevPrim, x : S} -> Eq(step(g, step(g, x)), x), s : S} ->
+	Eq(rev_bwd(cs, S, step, rev_fwd(cs, S, step, s)), s)) := {cs} =>
+	if (cs.is_nil) { {_S, _step, _invol, _s} => qed }
+	else { {S, step, invol, s} =>
+		seq(rev_left_alg(cs.tail, S, step, invol, step(cs.head, s)), seq(invol(cs.head, s), qed))
+	}
+
+/// Generic right-invertibility of any self-inverse gate set.
+rec rev_right_alg : {cs : List(RevPrim)} -> ({S : Type_0, step : RevPrim -> S -> S,
+	invol : {g : RevPrim, x : S} -> Eq(step(g, step(g, x)), x), s : S} ->
+	Eq(rev_fwd(cs, S, step, rev_bwd(cs, S, step, s)), s)) := {cs} =>
+	if (cs.is_nil) { {_S, _step, _invol, _s} => qed }
+	else { {S, step, invol, s} =>
+		seq(invol(cs.head, rev_bwd(cs.tail, S, step, s)), seq(rev_right_alg(cs.tail, S, step, invol, s), qed))
+	}
+
+/// Execute a reversible circuit `List(RevPrim)` left-to-right (forward) on depth-`d` words.
+rev_eval_fwd : List(RevPrim) -> ({d : Nat} -> Pair(Word(d), Word(d)) -> Pair(Word(d), Word(d))) :=
+	{cs, d, p} => rev_fwd(cs, Pair(Word(d), Word(d)), rev_prim_eval(d), p)
+
+/// Execute the inverse of a reversible circuit `List(RevPrim)` right-to-left (backward) on depth-`d` words.
+rev_eval_bwd : List(RevPrim) -> ({d : Nat} -> Pair(Word(d), Word(d)) -> Pair(Word(d), Word(d))) :=
+	{cs, d, p} => rev_bwd(cs, Pair(Word(d), Word(d)), rev_prim_eval(d), p)
+
+/// Universal left-invertibility of every reversible circuit `List(RevPrim)` at every depth `d`.
+rev_circuit_left_inv : {d : Nat, cs : List(RevPrim), p : Pair(Word(d), Word(d))} ->
+	Eq(rev_eval_bwd(cs, d, rev_eval_fwd(cs, d, p)), p) :=>
+	rev_left_alg(cs, Pair(Word(d), Word(d)), rev_prim_eval(d), rev_prim_invol(d), p)
+
+/// Universal right-invertibility of every reversible circuit `List(RevPrim)` at every depth `d`.
+rev_circuit_right_inv : {d : Nat, cs : List(RevPrim), p : Pair(Word(d), Word(d))} ->
+	Eq(rev_eval_fwd(cs, d, rev_eval_bwd(cs, d, p)), p) :=>
+	rev_right_alg(cs, Pair(Word(d), Word(d)), rev_prim_eval(d), rev_prim_invol(d), p)
+
+// ---- Finite-domain bijection gate & `Comb` linear scheduling with per-wire Span ----
+
+/// Finite-domain bijection gate: rejects injections into a larger domain (both directions must invert!).
+raw is_bijection_on : Any := {dom, cod, fwd, bwd} =>
+	all(dom, {x} => member(cod, fwd(x)) && bwd(fwd(x)) == x)
+	&& all(cod, {y} => member(dom, bwd(y)) && fwd(bwd(y)) == y)
+
+raw export Enum.new("Comb", Enum.fix({Self} => <
+	CId : [Nat], CSwap, COp : [Nat, Nat, Nat], CSeq : [Self, Self], CPar : [Self, Self]
+>))
+
+raw c_id : Any := Comb.CId
+raw c_swap : Any := Comb.CSwap
+raw c_op : Any := Comb.COp
+raw c_seq : Any := Comb.CSeq
+raw c_par : Any := Comb.CPar
+
+/// Report validity, input width and output width, rejecting unknown raw tags.
+raw rec comb_widths : Any := {c} =>
+	match c {
+		CId(w) => (true, w, w),
+		CSwap => (true, 2, 2),
+		COp(i, o, _lat) => (true, i, o),
+		CSeq(a, b) => {
+			let (ok1, i1, o1) := comb_widths(a)
+			let (ok2, i2, o2) := comb_widths(b)
+			(ok1 && ok2 && o1 == i2, i1, o2)
+		},
+		CPar(a, b) => {
+			let (ok1, i1, o1) := comb_widths(a)
+			let (ok2, i2, o2) := comb_widths(b)
+			(ok1 && ok2, Nat.add(i1, i2), Nat.add(o1, o2))
+		},
+		_ => (false, 0, 0),
+	}
+
+raw let rec copies := {n, x} =>
+	if (is_zero(n)) { [] } else { cons(x, copies(nat_pred(n), x)) }
+
+raw let rec split_wires := {n, xs} =>
+	if (is_zero(n)) { ([], xs) }
+	else {
+		let (first, rest) := split_wires(nat_pred(n), xs.tail)
+		(cons(xs.head, first), rest)
+	}
+
+raw let latest := reduce(Nat.max, 0)
+
+/// Consume a prefix of arrival times and return the outputs and untouched suffix.
+raw let rec arrivals := {c, xs} =>
+	match c {
+		CId(w) => split_wires(w, xs),
+		CSwap => ([xs.tail.head, xs.head], xs.tail.tail),
+		COp(i, o, lat) => {
+			let (inputs, rest) := split_wires(i, xs)
+			(copies(o, Nat.add(lat, latest(inputs))), rest)
+		},
+		CSeq(a, b) => {
+			let (mid, rest) := arrivals(a, xs)
+			(arrivals(b, mid).fst, rest)
+		},
+		CPar(a, b) => {
+			let (left, suffix) := arrivals(a, xs)
+			let (right, rest) := arrivals(b, suffix)
+			(append(left, right), rest)
+		},
+	}
+
+/// Latest output arrival, or `None` for an invalid schedule.
+raw comb_span : Any := {c} => {
+	let (ok, width, _) := comb_widths(c)
+	if (ok) { latest(arrivals(c, copies(width, 0)).fst) } else { None }
+}
