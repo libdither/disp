@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import threading
 from time import monotonic
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -157,6 +158,104 @@ test copy(3) = 3
         run("test", "--verify", "guarded.disp", **expected)
 
 
+def stdin_verify_session(tmp, compiler, env, run):
+    for argv, message in [
+        (["test", "--stdin"], "--stdin requires --verify"),
+        (["test", "--raw", "--stdin"], "--stdin requires --verify"),
+        (["test", "--raw", "--verify", "--stdin"], "cannot use --raw and --verify together"),
+        (["test", "--verify", "--stdin", "--shard=1/1"], "--stdin cannot be combined with --shard"),
+        (["test", "--verify", "--stdin", "diamond.disp"], "--stdin does not accept path arguments"),
+    ]:
+        run(*argv, code=2, error=message)
+
+    def write(name, src):
+        path = tmp / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('open use "lib/surface.disp"\n' + src)
+
+    def run_session(steps, expected_code):
+        proc = subprocess.Popen(
+            [compiler, "test", "--verify", "--stdin", "--profile"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, cwd=tmp, env=env,
+        )
+        stderr_lines = []
+
+        def drain():
+            assert proc.stderr is not None
+            for line in proc.stderr:
+                stderr_lines.append(line)
+
+        t = threading.Thread(target=drain, daemon=True)
+        t.start()
+        try:
+            assert proc.stdin is not None and proc.stdout is not None
+            for fn, path, expected in steps:
+                if fn is not None:
+                    fn()
+                proc.stdin.write(path + "\n")
+                proc.stdin.flush()
+                got = proc.stdout.readline()
+                if got.rstrip("\n") != expected:
+                    raise AssertionError(f"stdin session expected {expected!r}, got {got!r}; stderr={''.join(stderr_lines)}")
+            proc.stdin.write("\n")
+            proc.stdin.flush()
+            proc.stdin.close()
+            code = proc.wait(timeout=60)
+            t.join(timeout=10)
+            if code != expected_code:
+                raise AssertionError(f"stdin session exit {code} != {expected_code}; stderr={''.join(stderr_lines)}")
+            return "".join(stderr_lines)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=10)
+
+    write("s_dep.disp", "val : Nat := 1\n")
+    write("s_r1.disp", 'open use "s_dep.disp"\ntest val = 1\n')
+    write("s_r2.disp", 'open use "s_dep.disp"\ntest val = 1\ntest succ(val) = 2\n')
+    write("s_bad.disp", 'open use "s_dep.disp"\nbad : Empty := t\n')
+    write("s_fail.disp", 'open use "s_dep.disp"\ntest val = 2\n')
+    write("s_r3.disp", 'open use "s_dep.disp"\ntest val = 2\n')
+    write("s_wrap.disp", 'open use "lib/nat.disp"\nwrap_sum : Nat := Nat.add(1, 2)\n')
+    write("s_shadow.disp", 'open use "s_wrap.disp"\ntest wrap_sum = 3\n')
+
+    # Clean all-pass session exits 0 and emits per-test profile lines on stderr.
+    err_ok = run_session([
+        (None, "s_r1.disp", "RESULT 1 PASS 1 0 s_r1.disp"),
+        (None, "s_r2.disp", "RESULT 2 PASS 2 0 s_r2.disp"),
+    ], expected_code=0)
+    if "test_ns s_r1.disp 1 " not in err_ok or "test_ns s_r2.disp 2 " not in err_ok:
+        raise AssertionError(f"missing stdin profile lines: {err_ok}")
+
+    # Mixed session verifies failed root isolation, source edit, resolution shadowing, and deletion invalidation.
+    def edit_dep():
+        write("s_dep.disp", "val : Nat := 2\n")
+
+    def add_shadow():
+        write("lib/nat.disp", "bad_shadow : Empty := t\n")
+
+    def drop_shadow():
+        (tmp / "lib/nat.disp").unlink()
+        (tmp / "lib").rmdir()
+
+    def delete_dep():
+        (tmp / "s_dep.disp").unlink()
+
+    err_mix = run_session([
+        (None, "s_r1.disp", "RESULT 1 PASS 1 0 s_r1.disp"),
+        (None, "s_bad.disp", "RESULT 2 FAIL 0 0 s_bad.disp"),
+        (None, "s_fail.disp", "RESULT 3 FAIL 0 1 s_fail.disp"),
+        (edit_dep, "s_r3.disp", "RESULT 4 PASS 1 0 s_r3.disp"),
+        (None, "s_shadow.disp", "RESULT 5 PASS 1 0 s_shadow.disp"),
+        (add_shadow, "s_shadow.disp", "RESULT 6 FAIL 0 0 s_shadow.disp"),
+        (drop_shadow, "s_shadow.disp", "RESULT 7 PASS 1 0 s_shadow.disp"),
+        (delete_dep, "s_r3.disp", "RESULT 8 FAIL 0 0 s_r3.disp"),
+    ], expected_code=1)
+    if "bad_shadow" not in err_mix or "cannot read" not in err_mix:
+        raise AssertionError(f"missing expected invalidation diagnostics: {err_mix}")
+
+
 def exercise(compiler, tmp):
     seen = {}
     for name, label in re.findall(r"^raw let (LBL_\w+) := (\d+)", (ROOT / "lib/x86/elf64.disp").read_text(), re.M):
@@ -199,6 +298,7 @@ def exercise(compiler, tmp):
         run(*argv, code=2, error=message)
 
     checked_imports(tmp, run)
+    stdin_verify_session(tmp, compiler, env, run)
 
     # Both a checked root and a standalone IO image must see only their own arguments.
     run("run", ROOT / "examples/hello.disp", output="Hello, world!\n")
