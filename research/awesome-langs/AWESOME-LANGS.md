@@ -3,7 +3,7 @@
 Languages and systems surveyed against **disp**'s goals, December 2026.
 Scored on the five axes defined in [`_AXES.md`](_AXES.md); one file per project with
 the full argument. The survey began in August 2026: activity dates verified via the GitHub API on 2026-08-03
-(Mojo: 2026-08-18, the day its compiler went open source; Telomare: 2026-08-26; Stellogen: 2026-09-04; Nock/Hoon: 2026-09-12; Thermite: 2026-09-14; HVM4 and Bend 2: 2026-09-17; Narya, Dedukti / Lambdapi and Andromeda 2: 2026-09-30; Vine: 2026-11-11; Vx: 2026-11-25). Rattle / AnTT was checked on 2026-12-18.
+(Mojo: 2026-08-18, the day its compiler went open source; Telomare: 2026-08-26; Stellogen: 2026-09-04; Nock/Hoon: 2026-09-12; Thermite: 2026-09-14; HVM4 and Bend 2: 2026-09-17; Narya, Dedukti / Lambdapi and Andromeda 2: 2026-09-30; Vine: 2026-11-11; Vx: 2026-11-25). Rattle / AnTT was checked on 2026-12-18; Blood was checked on 2026-12-22.
 
 **disp in one sentence:** write a spec as a dependent type, turn the checker into a
 0/1 score, multiply by measured cost, search for a program that is both provably
@@ -60,6 +60,7 @@ Cells are `symbol percent`: the share of what `GOALS.md` asks for, per [`_AXES.m
 | [**Stellogen**](stellogen.md) | ✅ 100% | ✗ 22% | ◐ 40% | ✗ 0% | ✗ 0% | *types as user-space test suites*; the usine/usage split `CHECK.disp` re-derives, with the same function-type gap |
 | [**Nock / Hoon**](nock-hoon.md) | ✅ 100% | ✗ 0% | ◐ 40% | ◐ 35% | ✗ 0% | the *substrate*: a frozen reflective combinator VM whose jets are `.opt.disp` overlays without licenses |
 | [**Thermite**](thermite.md) | ✗ 0% | ◐ 50% | ◐ 50% | ◐ 70% | ◐ 42% | the *enumerated trust ledger* and the CI-budgeted generated skill — two of this survey's steal items, shipped |
+| [**Blood**](blood.md) | ◐ 50% | ✗ 22% | ✗ 0% | ◐ 70% | ✗ 8% | *first-class runtime cost values* (`std.perf`, `@budget`) plus a content-addressed incremental verdict cache and static `needs`/`provide` effects |
 | [**Indie AI-first cluster**](indie-ai-first-cluster.md) | ✗ 17% | ◐ 40% | ✗ 0% | ◐ 50% | ◐ 42% | LSTS shares the library-not-kernel thesis |
 | [**Graveyard**](graveyard.md) | — | — | — | — | — | what happens when this is attempted |
 
@@ -105,8 +106,10 @@ untested at scale, and the [unscored approach table](_SCORES.md#approach-unscore
   the machine's resources, where the others model what its instructions do.
   [Rattle](rattle.md) carries contracts from its intermediate representation to an x86-64 Linux
   process model, even when a verified assembly routine replaces a loop. On cost-returning execution,
-  disp's `wasm_exec` now returns `(ops, misses)` as disp values calibrated against Cranelift ns, while
-  CryptOpt's measuring lives in its external tool and HVM4, Vine and Telomare only print cost beside the run.
+  disp's `wasm_exec` now returns `(ops, misses)` as disp values calibrated against Cranelift ns, and
+  [Blood](blood.md)'s `std.perf` returns monotonic time, heap allocs/bytes, buffer copies, RSS, and
+  hardware PMU counters directly as Blood values, while CryptOpt's measuring lives in its external
+  tool and HVM4, Vine and Telomare only print cost beside the run.
 - **G5 (search):** CryptOpt (randomized, certified) and Verus+IDS (neural, with cost in the loop)
   lead externally; HVM4's superposition enumeration ships for values only and is dormant, and Bend 2's search is
   a commercial LLM outside the language. disp's flywheel (`evaluators/wasm-eval/flywheel/`) now pairs
@@ -201,6 +204,11 @@ untested at scale, and the [unscored approach table](_SCORES.md#approach-unscore
 18. **Test which rewrites the proof rules forbid.** [Rattle](rattle.md#what-disp-could-borrow)
     proves that a particular call can be inlined and that changing its answer or making it loop
     violates the same rule. Use a valid rewrite and two impossible ones to test each new rule.
+19. **Transitive-cone pure-test verdict caching and `@budget` allocation gates.**
+    [Blood](blood.md#what-disp-could-borrow) caches pure (`needs {}`, fiber-free) test verdicts
+    by compiler image, target, flags, and transitive dependency cone digest, and exposes
+    compiler-tracked heap allocation and buffer-copy counters both as `std.perf` values and as
+    `@budget(max_heap_allocs: 0)` test assertions, alongside private `VerifiedUnit` emission tokens.
 
 ---
 
