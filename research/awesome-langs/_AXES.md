@@ -36,7 +36,7 @@ Write a specification as a dependent type, turn the checker into a 0/1 score, mu
 measured cost, and search for a program that is both provably correct and fast, then turn that
 search on itself.
 
-disp's algebraic-effect core kernel (`core/kernel.disp`, 471 LOC, proved sound in Lean 4 & Rocq 9) verifies its stdlib, syntax lenses, and `FO_IR -> WTModule` compiler, while its optimization flywheel compiles and searches Wasm-0/1 programs (including its own pure-Disp e-graph and optimizer) against kernel proofs and measured cost. disp also bets on a route: no quotation layer,
+disp's algebraic-effect core kernel (`core/kernel.disp`, 751 LOC, plus 10 extension power tiers in `core/power_kernels.disp`, both proved sound in Lean 4 & Rocq 9) verifies its stdlib, presheaf/cubical models, syntax lenses, pure-Disp x86-64 translation validator (`lib/x86/verify.disp`), Wasm compiler, and GPU/SPIR-V 1.3 certificates, while its zero-TS self-hosted native compiler and pure-Disp optimization flywheel (`lib/flywheel/`) compile and search x86-64/Wasm/recursive-equation programs (including self-profiling and patching the compiler itself) against kernel proofs and measured cost. disp also bets on a route: no quotation layer,
 so nothing has to be trusted to connect the code the optimizer reads with the code that runs. That
 bet is why disp is built on tree calculus, and it hasn't been tested at scale yet, so it isn't scored.
 
@@ -50,99 +50,111 @@ the next table.
 
 | Axis | disp in theory | Note | Clauses |
 |---|:--:|---|---|
-| G1 Substrate | ✅ 100% (native) | A program is a tree that `triage` / `shape_of` takes apart, and the checker (`core/kernel.disp` + `lib/theories/auto.disp`) is a disp program you apply at runtime. Already true today. | 1 · 1 · 1 — pinned by tests: programs are trees; `core/kernel.disp` + `lib/theories/auto.disp` are written in disp; `check_eff`, `accepts` and `accepts_at` are ordinary runtime functions returning booleans |
-| G2 Specification | ✅ 100% (verified core, obs/cubical) | Dependent types, cumulative universes, W-types, guarded recursion, first-class proofs across stdlib/compiler/lenses, and observational/cubical equality transport without axioms. | 1 · 1 · 1 — dependent types with universes, W-types and guarded recursion (`core/kernel.disp`, `lib/guarded.disp`); first-class proofs check the stdlib, FO_IR compiler, syntax lenses and Wasm morphisms; full observational/cubical equality transport without axioms |
-| G3 Trust | ✅ 90% (Lean/Rocq core) | A tiny algebraic-effect core (`core/kernel.disp`, 471 LOC) mechanically proved sound in Lean 4 and Rocq 9 verifies every proof and every fast-path replacement (`.opt.disp`, verified compiler, Wasm/native morphisms). Short of full marks: no second independent accepting checker is designed. | 1 · 1 · ½(one core + refuter) — 471-line algebraic-effect `core/kernel.disp` (1,204 LOC across `core/*.disp`) mechanically proved sound in Lean 4 & Rocq 9 (`core/verify.sh --strict`); every `.opt.disp` and compiled morphism kernel-verified; `refute_at` and differential evaluators refute independently, with no second accepting checker designed |
-| G4 Execution | ✅ 100% (Wasm + driver) | Verified morphisms lower disp programs to formal target models (`lib/wasm/eval.disp` → Cranelift/V8, extended to general targets), and `wasm_exec` / the boundary driver returns outputs plus calibrated time and memory cost as values. | 1 · 1 · 1 — partial today, full design in `evaluators/wasm-eval/FLYWHEEL_DESIGN.md` and `FOUNDATIONS.md` §8: formal target semantics inside disp (`lib/wasm/eval.disp`), compiled to native machine code (Cranelift/V8), returning outputs plus calibrated cost (`ops`, `misses`, native ns) as values |
-| G5 Search | ✅ 85% (flywheel) | Multi-layer combinatorial search (enumerator, learned templates, `egg` e-graphs, optional LLM) gated by kernel proofs and measured cost, plus strategy/optimizer self-optimization. Short of full marks: nothing designed writes new specs, and Löb's theorem caps self-application. | 1 · 1 · ½(counterexamples & learned rules) · ½(Löbian ceiling) — flywheel search (`evaluators/wasm-eval/flywheel/`) extended from Wasm-0/1 to general programs; formal check and cost both gate winners; shared CEGIS counterexamples and rule distillation without inventing new specs; Löb's theorem (`research/LOB_AND_CURRY.md` §1) bars proving a successor's soundness from inside |
+| G1 Substrate | ✅ 100% (native) | A program is a tree that `triage` / `shape_of` takes apart, and the checker (`core/kernel.disp`, `core/power_kernels.disp`, `lib/theories/auto.disp`) and self-hosted compiler are disp programs. Already true today. | 1 · 1 · 1 — pinned by tests: programs are trees; `core/kernel.disp`, `core/power_kernels.disp`, `lib/theories/auto.disp` and the self-hosted compiler (`scripts/bootstrap.sh --verify-fixpoint`) are written in disp; `check_eff`, `accepts` and `accepts_at` are ordinary runtime functions returning booleans |
+| G2 Specification | ✅ 100% (verified core, obs/cubical) | Dependent types, cumulative universes, W-types, erased `forall`, capability rows, guarded recursion, 10 verified extension power tiers, first-class proofs across stdlib/x86/Wasm/GPU/lenses, and observational/cubical equality transport without axioms. | 1 · 1 · 1 — dependent types with cumulative universes, W-types, erased `forall`, capability rows, guarded recursion and 10 verified extension power tiers (`core/kernel.disp`, `core/power_kernels.disp`, `lib/guarded.disp`); first-class proofs check the stdlib, x86/Wasm/GPU models, syntax lenses and certified guards; full observational/cubical equality transport without axioms |
+| G3 Trust | ✅ 90% (Lean/Rocq core) | A tiny algebraic-effect core (`core/kernel.disp`, 751 LOC, plus 221-line `core/power_kernels.disp`) mechanically proved sound in Lean 4 and Rocq 9 verifies every proof and every fast-path replacement (`.opt.disp`, verified x86/Wasm/GPU lowerings, derived equations). Short of full marks: no second independent accepting checker is designed. | 1 · 1 · ½(one core + refuter) — 751-line algebraic-effect `core/kernel.disp` (1,375 non-test LOC across core files, plus 221-line `core/power_kernels.disp`) mechanically proved sound in Lean 4 & Rocq 9 (`core/verify.sh --strict`, `core/verify_ext.sh --strict`); every `.opt.disp`, derived equation and compiled target morphism kernel-verified; `refute_at` and ELF/differential checks refute independently, with no second accepting checker designed |
+| G4 Execution | ✅ 100% (native x86/GPU/Wasm) | Verified morphisms and translation validation lower disp programs to formal target models (`lib/x86/`, `lib/wasm/`, `lib/gpu/`) compiled to native CPU/GPU/Wasm binaries, returning outputs plus hardware/calibrated time and memory cost as values. | 1 · 1 · 1 — partial today, full design in `OPTIMIZATION_PLAN.md` and `FOUNDATIONS.md` §8: formal target semantics inside disp (`lib/x86/`, `lib/wasm/`, `lib/gpu/`), compiled to native CPU/GPU/Wasm machine code, returning outputs plus hardware/calibrated cost as values |
+| G5 Search | ✅ 85% (pure-Disp flywheel) | Pure-Disp combinatorial search (`lib/flywheel/`: x86 tactics, derived recursive equations, compiler slot search, optional replay-verified LLM) gated by kernel proofs and measured cost, plus self-optimizing compiler generations and policy transfer. Short of full marks: nothing designed writes new specs, and Löb's theorem caps self-application. | 1 · 1 · ½(counterexamples & derived rules) · ½(Löbian ceiling) — pure-Disp flywheel search (`lib/flywheel/`, `OPTIMIZATION_PLAN.md`) extended from FO/x86/recursive-equation fragments to general disp programs; formal check and hardware/calibrated cost both gate winners; CEGIS counterexamples and derived rewrite rules without inventing new specs; Löb's theorem (`research/LOB_AND_CURRY.md` §1) bars proving a successor's soundness from inside |
 
 ### The arguments
 
 Each clause, the argument for it, and how strong it is: **pinned** (a test runs it), **partial** (a
 working subset runs, extension designed), **designed** (a note says how, nothing runs), or **none**
 (the score stops there). The trusted core is the algebraic-effect kernel in `core/kernel.disp`
-(mechanized in `core/lean/` and `core/rocq/`, paired with the untrusted cert-generator `lib/theories/auto.disp`);
-the target model, verified compiler, and optimizer live in `lib/wasm/`, `lib/search/`, and `evaluators/wasm-eval/`
-(`FLYWHEEL_DESIGN.md`).
+(plus the 10-tier extension stack in `core/power_kernels.disp`, mechanized in `core/lean/` and
+`core/rocq/`, paired with the untrusted cert-generator `lib/theories/auto.disp`); target models,
+verified lowerings/validators, and the pure-Disp optimizer live in `lib/x86/`, `lib/wasm/`,
+`lib/gpu/`, `lib/search/`, and `lib/flywheel/` (`OPTIMIZATION_PLAN.md`).
 
 **G1 Substrate**, 100.
 - (a) programs as data: a program is a tree that `triage` / `shape_of` takes apart directly. Pinned.
-- (b) checker in the language, (c) callable as a function: `core/kernel.disp` and `lib/theories/auto.disp`
-  are written in disp, and `check_eff`, `check_module_eff`, `accepts` and `accepts_at` are ordinary
-  runtime functions returning booleans. Pinned.
+- (b) checker in the language, (c) callable as a function: `core/kernel.disp`, `core/power_kernels.disp`,
+  `lib/theories/auto.disp`, and the self-hosted compiler (`scripts/bootstrap.sh --verify-fixpoint`,
+  Stage-2 == Stage-3 bit-for-bit) are written in disp, and `check_eff`, `check_module_eff`, `accepts`
+  and `accepts_at` are ordinary runtime functions returning booleans. Pinned.
 
 **G2 Specification**, 100.
-- (a) dependent types: `Pi`, `Sigma`, `Eq`, cumulative `Universe`, and `W`-types (`core/kernel.disp`),
-  plus guarded recursion (`lib/guarded.disp`) and resource/world libraries (`lib/resources.disp`,
-  `lib/worlds.disp`) are ordinary disp programs. Pinned.
+- (a) dependent types: `Pi`, `Sigma`, `Eq`, cumulative `Universe`, `W`-types, erased `forall`
+  (`v_k_shaped`), `Cap.Intensional`, composable `TyOp` effects (`core/kernel.disp`), 10 verified
+  extension power tiers (`core/power_kernels.disp`), guarded recursion (`lib/guarded.disp`), open PERs
+  (`lib/per.disp`), and resource/world libraries (`lib/resources.disp`, `lib/worlds.disp`) are ordinary
+  disp programs. Pinned.
 - (b) first-class proofs: propositions and proofs are ordinary disp values checked by `core/kernel.disp`
-  across the standard library (`prelude`, `list`, `nat`, `option`, `result`, `stream`, `early`),
-  refinement score laws (`lib/search/refine.disp`, `lib/search/laws.disp`), bidirectional syntax lenses
-  (`lib/syntax/lens_proofs.test.disp`, `lib/syntax/cst_proofs.test.disp`), and the verified
-  `FO_IR -> WTModule` compiler and Wasm morphisms (`lib/wasm/fo_compiler.disp`, `lib/wasm/proofs.disp`). Pinned.
-- (c) equality theory: observational `ObsPath`, Leibniz `Id`, `Setoid`/`QuotMap`, `Equiv`/`coe`, and
-  endpoint-indexed `PathI` (`lib/eq.disp`, `lib/cubical.disp`, `lib/theories/cubical.disp`) check
-  without axioms today over intensional `Eq` (two-point `Interval := Bool`); full primitive cubical
-  interval/Kan transport over the verified core remains partial/designed.
+  across the standard library, refinement score laws (`lib/search/refine.disp`, `lib/search/laws.disp`),
+  bidirectional syntax lenses (`lib/syntax/lens_proofs.test.disp`, `lib/syntax/cst_proofs.test.disp`),
+  the x86-64 ISA/encoder/translation validator (`lib/x86/proofs.disp`, `lib/x86/proofs_tv.disp`), the
+  verified `FO_IR -> WTModule` compiler (`lib/wasm/fo_compiler.disp`, `lib/wasm/proofs.disp`), and
+  GPU/SPIR-V 1.3 certificates (`lib/gpu/proofs.disp`). Pinned.
+- (c) equality theory: observational `ObsPath`, Leibniz `Id`, `Setoid`/`QuotMap`, open `PER`,
+  `Equiv`/`coe`, two-point `PathI`, lawful 2-box `CartKan`, cofibration-driven `CartUA.GluePSh`
+  (definitional `ua_beta` at stage 0), and circle 1-groupoid `S1Gpd` (`lib/eq.disp`, `lib/per.disp`,
+  `lib/presheaf/`, `lib/groupoid_s1.disp`) check without axioms today over intensional `Eq`; general
+  arbitrary-dimensional Kan composition / primitive cubical interval over the verified core remains
+  partial/designed.
 
 **G3 Trust**, 90.
-- (a) auditable core: `core/kernel.disp` is 471 LOC (1,204 LOC across `core/{primitives,eff,sym_machine,kernel}.disp`),
-  and its actual compiled tree is mechanically proved sound in BOTH Lean 4 (`core/lean/`) and Rocq 9
-  (`core/rocq/`) with zero `sorry`/`Admitted` and zero extra axioms (`core/verify.sh --strict`,
-  hash-pinned in `core/kernel.lock.json`). Pinned.
-- (b) verified verdicts & fast paths: `.opt.disp` overlays pass the guard protocol, Layer 1 U64 +
-  e-graph rewrites check under `--strict-kernel`, and `lib/wasm/fo_compiler.disp` + `lib/wasm/proofs.disp`
-  certify `FO_IR -> WTModule` lowering and full inductive `Nat`/`List` loops inside `core/kernel.disp`;
-  bounded-exhaustive Wasm targets and Cranelift machine codegen remain outside the proof. Partial.
+- (a) auditable core: `core/kernel.disp` is 751 LOC (1,375 non-test LOC across `core/{primitives,eff,sym_machine,kernel,store_flat,store_buckets}.disp`,
+  plus 221 LOC in `core/power_kernels.disp`), and the actual compiled trees are mechanically proved
+  sound in BOTH Lean 4 (`core/lean/`) and Rocq 9 (`core/rocq/`) with zero `sorry`/`Admitted` and zero
+  extra axioms (`core/verify.sh --strict`, `core/verify_ext.sh --strict`, lockfile-pinned in
+  `core/kernel.lock.json` and `core/power_kernels.lock.json`). Pinned.
+- (b) verified verdicts & fast paths: `.opt.disp` and certified guards, the pure-Disp x86-64
+  translation validator (`lib/x86/verify.disp`, `lib/x86/proofs_tv.disp`), `FO_IR -> WTModule` lowering
+  and inductive Wasm loops (`lib/wasm/fo_compiler.disp`, `lib/wasm/proofs.disp`), GPU/SPIR-V 1.3
+  certificates (`lib/gpu/proofs.disp`), and derived recursive equations (`lib/flywheel/derive/certificate.disp`)
+  are kernel-certified; the standalone `disp-native` runtime, raw x86 surface benchmarks, and ELF64
+  linker remain outside the proof. Partial.
 - (c) independent re-checking, ½: untrusted cert-generators (`lib/theories/auto.disp`) and optimizer
   proposers are re-checked by `core/kernel.disp` (whose soundness proof is independently checked by
-  Lean 4 and Rocq 9), while `refute_at` and multi-evaluator differentials (`EVALUATOR.md`) refute
-  soundness bugs independently. None for a second independent accepting checker.
+  Lean 4 and Rocq 9), while `refute_at` and `lib/flywheel/elf_audit.disp` refute soundness/patch bugs
+  independently. None for a second independent accepting checker.
 
 **G4 Execution**, 100.
-- (a) fast programs: `wasm-eval` compiles first-order disp / Wasm-0/1 routines via Cranelift JIT
-  (scalar + SIMD) to native x86-64/aarch64 and emits `.wasm` for V8 (running all 10 CLBG benchmarks
-  at ~2× of fastest C, plus `syn_engine.wasm` and `lens_kernel.wasm`), designed to expand from first-order
-  fragments to general programs and GPU/hardware targets (`GOALS.md`, `FLYWHEEL_DESIGN.md`). Partial.
-- (b) target in the logic: `lib/wasm/eval.disp`, `lib/wasm/fo_compiler.disp`, and `lib/wasm/proofs.disp`
-  define the exact Wasm-0/1 semantics in disp and certify `FO_IR -> WTModule` lowering and full inductive
-  `Nat`/`List` loops inside `core/kernel.disp`; Cranelift lowering and richer hardware models remain work
-  (`research/OPTIMIZER.typ` §9). Partial.
-- (c) cost-returning execution: `wasm_exec` takes disp-encoded programs/data and returns
-  `(status, result, mem_out, ops, misses)` directly as disp values, calibrated against real Cranelift
-  nanoseconds via `wasmMeasure` (`FLYWHEEL_DESIGN.md` §3; boundary driver in `FOUNDATIONS.md` §8). Pinned
-  for Wasm-0/1; general boundary driver designed.
+- (a) fast programs: zero-TS self-hosted `disp-native` compiles standalone zero-libc Linux x86-64 ELF64
+  binaries (including all 10 CLBG benchmarks from the staged x86-64 surface DSL at 0.65×–2.89× `gcc -O3`,
+  beating C on `spectralnorm`, `nbody`, and `pidigits`, in `website/static/benchmarks/native.json`),
+  Wasm modules, and SPIR-V 1.3 Vulkan shaders (`lib/gpu/spirv.disp`), designed to widen native C-class
+  speed from staged/FO fragments to general disp programs (`OPTIMIZATION_PLAN.md`). Partial.
+- (b) target in the logic: `lib/x86/` (`isa.disp`, `eval.disp`, `proofs.disp`, `verify.disp`,
+  `proofs_tv.disp`), `lib/wasm/` (`eval.disp`, `fo_compiler.disp`, `proofs.disp`), and `lib/gpu/`
+  (`ir.disp`, `eval.disp`, `proofs.disp`) define formal target semantics and kernel-checked proofs
+  inside disp; full general-disp lowering and ELF64 linking remain work (`OPTIMIZATION_PLAN.md`). Partial.
+- (c) cost-returning execution: `IO.bench_x86` / `IO.bench_x86_tree`, `Cost.native` / `IO.rdtsc` /
+  `IO.read_profile`, `image_profile` (`(calls, cycles, ..., traps)`), the deterministic x86-64 OOO
+  simulator (`lib/x86/sim.disp`), and `lib/wasm/eval.disp` (`ops, misses`) return outputs plus real
+  hardware and deterministic cost directly as disp values (`FOUNDATIONS.md` §8). Pinned for native
+  x86/Wasm targets; general boundary driver designed.
 
 **G5 Search**, 85.
-- (a) spec → implementation: `evaluators/wasm-eval/flywheel/` combines enumerative search, learned
-  template libraries, proof-producing Disp e-graphs (`disp-egraph.ts`), `egg` equality saturation,
-  auto `.opt.disp` / repr upgrades (`repr_binnat`, `repr_difflist`), and an optional LLM worker over
-  disp specs, designed to widen from FO/Wasm fragments to general disp programs (`FLYWHEEL_DESIGN.md` §4). Partial.
-- (b) checker × cost: fast refuter + `core/kernel.disp` formal verifier + tropical semiring `Score`
-  (`lib/search/scorer.disp`, `score.ts`) over graded `(ops, misses)` and Cranelift ns both gate and
-  rank winners. Pinned for certified FO/Wasm targets.
-- (c) self-play, ½: shared CEGIS counterexamples (`archive.ts`), template compression (`library.ts`),
-  and `egg` rewrite distillation (`distill.ts`) feed back into later rounds. None designed yet for a
-  search that invents new target specs/score functions to practice on.
-- (d) self-application, ½: `self-host.ts` compiles Disp's own pure-Disp optimizer (`lib/search/egraph.disp`,
-  `lib/search/linmem.disp`, `lib/wasm/fo_opt.disp`) and verified compiler (`lib/wasm/fo_compiler.disp`)
-  through the flywheel into Cranelift `WTModule`s, and `meta-opt.ts` tunes searcher strategies via
-  disp-native `meta_score`; Löb's theorem still prevents proving a successor's soundness from inside
+- (a) spec → implementation: the pure-Disp flywheel (`lib/flywheel/`, built via `self-build --with-optimizer`,
+  zero TypeScript) combines x86-64 tactic search (`lib/flywheel/x86_flywheel.disp`), derived recursive
+  equations (`lib/flywheel/derive/`, `lib/flywheel/recursive.disp`), compiler slot search (`memo`/`x86`),
+  and optional replay-verified LLM proposals, designed to widen from FO/x86/recursive-equation fragments
+  to general disp programs (`OPTIMIZATION_PLAN.md`). Partial.
+- (b) checker × cost: `core/kernel.disp` + `lib/x86/verify.disp` + `lib/flywheel/elf_audit.disp` formal
+  checks and measured hardware cycles/wall time/OOO sim cost (`lib/search/scorer.disp`,
+  `lib/search/trial.disp`) both gate and rank winners. Pinned for certified FO/x86/recursive targets.
+- (c) self-play, ½: derives, validates, and reuses recursive equations (`derived-equations-v1`) and
+  keeps CEGIS counterexamples and policy history across generations without inventing new target specs.
+- (d) self-application, ½: `lib/flywheel/compiler.disp` and `lib/flywheel/generation.disp` profile
+  `disp-native` on its own prover and frontend (`CompilerWork.symbolic`), verify and ELF-audit
+  replacement patches in isolated processes, and `lib/flywheel/policy.disp` / `meta_driver.disp`
+  transfer search policies; Löb's theorem still prevents proving a successor's soundness from inside
   (`research/LOB_AND_CURRY.md`).
 
 ## Where disp is today
 
-What the repo has, as of commit `b25a2c407229` (2026-12-08), graded on the same clauses and rules as
+What the repo has, as of commit `46a1b2bd3e30` (2026-12-22), graded on the same clauses and rules as
 every other project. When a change moves a clause, update the `disp (today)` row in
 [`_SCORES.md`](_SCORES.md), bump the commit there and here, and run the script.
 
 | Axis | disp today | Note | Clauses |
 |---|:--:|---|---|
-| G1 Substrate | ✅ 100% (native) | Same as in theory: programs are trees, `core/kernel.disp` + `lib/theories/auto.disp` are written in disp, and `check_eff`, `accepts` and `accepts_at` are ordinary runtime functions returning booleans. | 1 · 1 · 1 — pinned by tests: programs are trees; `core/kernel.disp` + `lib/theories/auto.disp` are written in disp; `check_eff`, `accepts` and `accepts_at` are ordinary runtime functions returning booleans |
-| G2 Specification | ✅ 90% (verified core, obs/setoid) | Dependent types, cumulative universes, W-types, and guarded recursion check the stdlib, `FO_IR -> WTModule` compiler, syntax lenses, and Wasm morphisms; observational `ObsPath`, Leibniz `Id`, `Setoid`/`QuotMap`, `Equiv`/`coe`, and two-point `PathI` (`Interval := Bool`) run without axioms over intensional `Eq`. | 1 · 1 · ½(observational/setoid library) — pinned by tests: dependent types with universes, W-types and guarded recursion (`core/kernel.disp`, `lib/guarded.disp`, `lib/resources.disp`); first-class proofs check the stdlib, `FO_IR -> WTModule` compiler (`lib/wasm/fo_compiler.disp`), syntax lenses (`lib/syntax/lens_proofs.test.disp`) and refinement laws; observational `ObsPath`, Leibniz `Id`, `Setoid`/`QuotMap`, `Equiv`/`coe` and two-point `PathI` (`lib/eq.disp`, `lib/cubical.disp`, `lib/theories/cubical.disp`) over intensional `Eq` without a primitive cubical interval |
-| G3 Trust | ◐ 70% (Lean/Rocq core) | `core/kernel.disp` (471 LOC; 1,204 LOC across `core/*.disp`) is mechanically proved sound in BOTH Lean 4 and Rocq 9 with zero `sorry`/`Admitted`, hash-pinned in `core/kernel.lock.json`; `.opt.disp` guards, Layer 1 U64 + e-graph rewrites (`--strict-kernel`), inductive Wasm loops, and `FO_IR -> WTModule` lowering are kernel-certified while bounded-exhaustive targets and Cranelift codegen remain outside the proof; no second accepting checker. | 1 · ½(verified FO compiler + opt guards) · ½(one core + refuter) — `core/kernel.disp` (471 LOC; 1,204 LOC across `core/*.disp`) is mechanically proved sound in both Lean 4 (`core/lean/`) and Rocq 9 (`core/rocq/`) with zero `sorry`/`Admitted` and zero extra axioms, hash-pinned in `core/kernel.lock.json`; `.opt.disp` guards, Layer 1 U64 + e-graph rewrites (`--strict-kernel`), inductive Wasm loops and `FO_IR -> WTModule` lowering (`lib/wasm/fo_compiler.disp`) are kernel-certified while bounded-exhaustive targets and Cranelift codegen remain outside the proof; untrusted `lib/theories/auto.disp` is re-checked by `core/kernel.disp` with `refute_at` and differential evaluators, no second accepting checker |
-| G4 Execution | ◐ 65% (FO/Wasm SIMD JIT) | `wasm-eval` compiles first-order disp / Wasm-0/1 routines via Cranelift JIT (scalar + SIMD) and V8 Wasm SIMD (running all 10 CLBG benchmarks at ~2× of fastest C plus `syn_engine.wasm` / `lens_kernel.wasm`) with verified `FO_IR -> WTModule` lowering and inductive loop proofs, returning `(ops, misses)` calibrated to Cranelift ns; higher-order general disp stays interpreted. | ½(FO/Wasm fragment) · ½(FO/Wasm fragment) · 1 — Cranelift JIT (scalar + SIMD) and V8 Wasm SIMD run all 10 CLBG benchmarks (~2× of fastest C), compiled `syn_engine.wasm` / `lens_kernel.wasm`, and self-hosted optimizer modules while higher-order general disp stays interpreted; `lib/wasm/eval.disp` + `fo_compiler.disp` + `proofs.disp` certify `FO_IR -> WTModule` lowering and full inductive `Nat`/`List` loops inside `core/kernel.disp` (Cranelift lowering itself unverified); `wasm_exec` returns outputs plus `(ops, misses)` as disp values calibrated against Cranelift ns |
-| G5 Search | ◐ 68% (flywheel) | The flywheel searches FO/Wasm programs and auto `.opt.disp` / repr upgrades (enumerator + templates + proof-producing Disp e-graph + `egg` + optional LLM) gated by kernel proofs and `(ops, misses)` / Cranelift ns, self-compiles Disp's pure-Disp e-graph/optimizer/compiler (`self-host.ts`), and tunes strategies via `meta_score`; orchestration driver is still TypeScript. | ½(FO/Wasm fragment) · 1 · ½(counterexamples & learned rules) · ½(self-hosted opt & meta-opt) — built-in enumerator, template library, proof-producing Disp e-graph (`disp-egraph.ts`), `egg` saturation and optional LLM synthesize FO/Wasm word/tree functions and auto `.opt.disp` / repr upgrades (`repr_binnat`, `repr_difflist`); kernel verification and graded/Cranelift cost both gate winners; shared CEGIS counterexamples and rule distillation without inventing new specs; compiles Disp's own pure-Disp e-graph (`lib/search/egraph.disp`), `linmem.disp`, `fo_opt.disp` and `fo_compiler.disp` through the flywheel (`self-host.ts`) and tunes strategies via `meta_score`, while orchestration stays TypeScript |
+| G1 Substrate | ✅ 100% (native) | Same as in theory: programs are trees, `core/kernel.disp`, `core/power_kernels.disp`, `lib/theories/auto.disp`, and the zero-TS self-hosted compiler (`scripts/bootstrap.sh --verify-fixpoint`) are written in disp, and `check_eff`, `accepts` and `accepts_at` are ordinary runtime functions returning booleans. | 1 · 1 · 1 — pinned by tests: programs are trees; `core/kernel.disp`, `core/power_kernels.disp`, `lib/theories/auto.disp` and the zero-TS self-hosted compiler (`scripts/bootstrap.sh --verify-fixpoint`) are written in disp; `check_eff`, `accepts` and `accepts_at` are ordinary runtime functions returning booleans |
+| G2 Specification | ✅ 90% (verified core, obs/presheaf) | Dependent types, cumulative universes, W-types, erased `forall`, capability rows, open PERs, guarded recursion, and 10 verified extension power tiers check the stdlib, x86-64/Wasm/GPU proofs, syntax lenses, and certified guards; axiom-free `ObsPath`, `Setoid`, `PER`, 2-box `CartKan`, `CartUA.GluePSh`, and `S1Gpd` models run over intensional `Eq` without general Kan `comp`. | 1 · 1 · ½(obs/presheaf/cubical models) — pinned by tests: dependent types with cumulative universes, W-types, erased `forall` (`v_k_shaped`), capability rows, open PERs (`lib/per.disp`), guarded recursion and 10 Lean/Rocq-verified extension power tiers (`core/kernel.disp`, `core/power_kernels.disp`); first-class proofs check the stdlib, x86-64 ISA/encoder/translation validator (`lib/x86/proofs.disp`, `lib/x86/proofs_tv.disp`), Wasm compiler (`lib/wasm/fo_compiler.disp`), GPU/SPIR-V (`lib/gpu/proofs.disp`), syntax lenses and certified guards; axiom-free observational `ObsPath`, `Setoid`, `PER`, 2-box `CartKan`, `CartUA.GluePSh` and `S1Gpd` models (`lib/eq.disp`, `lib/presheaf/`, `lib/groupoid_s1.disp`) over intensional `Eq` without a primitive cubical interval or general Kan `comp` |
+| G3 Trust | ◐ 70% (Lean/Rocq core) | `core/kernel.disp` (751 LOC; 1,375 non-test LOC across core files, plus 221-line `core/power_kernels.disp`) is mechanically proved sound in BOTH Lean 4 and Rocq 9 with zero `sorry`/`Admitted`, lockfile-pinned; `.opt.disp`/certified guards, pure-Disp x86-64 translation validator (`lib/x86/verify.disp`), Wasm compiler, GPU/SPIR-V certificates, and derived recursive equations are kernel-certified while the standalone runtime, raw x86 surface benchmarks, and ELF linker remain outside the proof; no second accepting checker. | 1 · ½(verified x86/Wasm/GPU + opt guards) · ½(one core + refuter) — `core/kernel.disp` (751 LOC; 1,375 non-test LOC across core files, plus 221-line `core/power_kernels.disp`) is mechanically proved sound in both Lean 4 (`core/lean/`) and Rocq 9 (`core/rocq/`) with zero `sorry`/`Admitted` and zero extra axioms (`core/verify.sh --strict`, `core/verify_ext.sh --strict`), lockfile-pinned; `.opt.disp`/certified guards, pure-Disp x86-64 translation validator (`lib/x86/verify.disp`, `lib/x86/proofs_tv.disp`), `FO_IR -> WTModule` lowering (`lib/wasm/fo_compiler.disp`), GPU/SPIR-V certificates (`lib/gpu/proofs.disp`) and derived recursive equations (`lib/flywheel/derive/certificate.disp`) are kernel-certified, while the standalone `disp-native` runtime, raw x86 surface benchmarks and ELF linker remain outside the proof; untrusted `lib/theories/auto.disp` is re-checked by `core/kernel.disp` alongside `refute_at` and `lib/flywheel/elf_audit.disp`, no second accepting checker |
+| G4 Execution | ◐ 65% (native x86/GPU/Wasm) | Zero-TS self-hosted `disp-native` emits standalone zero-libc Linux x86-64 ELF64 binaries (10 CLBG benchmarks from the staged x86-64 DSL at 0.65×–2.89× `gcc -O3`, beating C on `spectralnorm`, `nbody`, `pidigits`), Wasm, and SPIR-V 1.3 Vulkan shaders, with formal semantics/proofs for x86/Wasm/GPU fragments and `IO.bench_x86` / `Cost.native` / `image_profile` / OOO sim returning hardware & deterministic cost as values; general higher-order disp isn't C-class without the staged DSL. | ½(staged x86/GPU/Wasm) · ½(x86/Wasm/GPU fragments) · 1 — zero-TS self-hosted `disp-native` compiles standalone zero-libc Linux x86-64 ELF64 binaries (all 10 CLBG benchmarks from the staged x86-64 DSL run at 0.65×–2.89× `gcc -O3` in `website/static/benchmarks/native.json`, beating C on `spectralnorm`, `nbody` and `pidigits`), Wasm modules and SPIR-V 1.3 Vulkan shaders (`lib/gpu/spirv.disp`), while general higher-order disp isn't C-class without the staged DSL; formal target semantics and kernel-checked proofs cover x86-64 (`lib/x86/proofs.disp`, `lib/x86/proofs_tv.disp`), Wasm (`lib/wasm/eval.disp`, `lib/wasm/proofs.disp`) and GPU IR (`lib/gpu/proofs.disp`) fragments (ELF linker and runtime unverified); `IO.bench_x86` / `Cost.native` / `image_profile` / `x86_sim_block_x4` / `lib/wasm/eval.disp` return outputs plus real hardware cycles/timings and deterministic cost as disp values |
+| G5 Search | ◐ 68% (pure-Disp flywheel) | Pure-Disp flywheel (`lib/flywheel/`, zero TypeScript, built via `self-build --with-optimizer`) runs x86 tactic search, derived recursive equations, compiler slot search, and optional replay-verified LLM proposals gated by kernel/TV/ELF checks and measured cycles/wall time, profiling and self-optimizing `disp-native`'s own prover/frontend and transferring search policies. | ½(FO/x86/recursive-eqs) · 1 · ½(counterexamples & derived rules) · ½(self-optimizing native compiler) — pure-Disp flywheel (`lib/flywheel/`, zero TypeScript, built via `self-build --with-optimizer`) runs x86 tactic search (`lib/flywheel/x86_flywheel.disp`), derived recursive equations (`lib/flywheel/derive/`, `lib/flywheel/recursive.disp`), compiler slot search (`memo`/`x86`) and optional replay-verified LLM proposals over FO/x86/recursive-equation targets; kernel verification (`core/kernel.disp`, `lib/x86/verify.disp`, `lib/flywheel/elf_audit.disp`) and measured hardware cycles/wall time/OOO sim cost both gate winners; derives, validates and reuses recursive equations and counterexamples without inventing new specs; profiles its own prover/frontend (`lib/flywheel/generation.disp`, `lib/flywheel/compiler.disp`), audits ELF self-patches in isolated processes and transfers search policies (`lib/flywheel/policy.disp`, `lib/flywheel/meta_driver.disp`) |
 
 ## Grading: the maximum and the clauses
 
