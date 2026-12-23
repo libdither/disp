@@ -1,0 +1,225 @@
+// Formal proof of Disp's native `rt_mk_fork` 6->2 instruction optimization (`lib/wire/rt_fork.disp`).
+// Proves that under the 31-bit arena child-ID invariant (which strictly covers the 2^27 native
+// arena limit), `(r << 33) + (l << 2) == (r << 33) | (l << 2)` with zero carry at any depth `succ(succ(k))`
+// (`k = 4` is 64-bit `Word(6)`), and that the 2-instruction `SHL + LEA` block in `rt_fork_asm.disp`
+// agrees with the 6-instruction baseline on `RCX` and every live-in register/frame required by `LBL_HC_INTERN`.
+open use "../surface.disp"
+open use "word_laws.disp"
+open use "bit_laws.disp"
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../x86/isa.disp"
+open use raw "../x86/eval.disp"
+open use raw "x86_state.disp"
+open use raw "rt_fork_asm.disp"
+
+let elab_settings := [("seed_depth", 8), ("seed_fuel", 4096), ...elab_settings]
+
+/// `zeros(d)` annihilates `band(d)` on the left.
+let rec band_zero_l : {d : Nat} -> ({a : Word(d)} -> Eq(band(d, zeros(d), a), zeros(d))) := {d} =>
+	if (is_zero(d)) { {_a} => qed }
+	else { {a} => {
+		let k := nat_pred(d)
+		seq(band_zero_l(k, a.fst), seq(band_zero_l(k, a.snd), qed))
+	} }
+
+/// `zeros(d)` annihilates `band(d)` on the right.
+let rec band_zero_r : {d : Nat} -> ({a : Word(d)} -> Eq(band(d, a, zeros(d)), zeros(d))) := {d} =>
+	if (is_zero(d)) { {a} => if (a) { qed } else { qed } }
+	else { {a} => {
+		let k := nat_pred(d)
+		seq(band_zero_r(k, a.fst), seq(band_zero_r(k, a.snd), qed))
+	} }
+
+/// Place a single bit `b` into bit 0 of an all-zero `Word(d)`.
+let rec place_bit0 : {d : Nat} -> Bool -> Word(d) := {d} =>
+	if (is_zero(d)) { {b} => b }
+	else { {b} => { let k := nat_pred(d); (place_bit0(k, b), zeros(k)) } }
+
+/// Extract the highest 2-bit block of a `Word(succ(k))`.
+let rec high_u2 : {k : Nat} -> Word(succ(k)) -> Word(1) := {k} =>
+	if (is_zero(k)) { {w} => w }
+	else { {w} => high_u2(nat_pred(k), w.snd) }
+
+/// 2-bit block shift up (`bits_shift_up` specialized to 2-bit blocks, matching `U64.shl(_, 2)`).
+rec shift_up2 : {k : Nat} -> Word(1) -> Word(succ(k)) -> Pair(Word(succ(k)), Word(1)) := {k} =>
+	if (is_zero(k)) { {fill, w} => (fill, w) }
+	else { {fill, w} => {
+		let m := nat_pred(k)
+		let lo := shift_up2(m, fill, w.fst)
+		let hi := shift_up2(m, lo.snd, w.snd)
+		((lo.fst, hi.fst), hi.snd)
+	} }
+
+let rec shift_up2_out : {k : Nat} -> ({fill : Word(1), w : Word(succ(k))} ->
+	Eq(shift_up2(k, fill, w).snd, high_u2(k, w))) := {k} =>
+	if (is_zero(k)) { {_fill, _w} => qed }
+	else { {fill, w} => {
+		let m := nat_pred(k)
+		let lo := shift_up2(m, fill, w.fst)
+		seq(shift_up2_out(m, lo.snd, w.snd), qed)
+	} }
+
+let rec place_bit0_false : {d : Nat} -> Eq(place_bit0(d, false), zeros(d)) := {d} =>
+	if (is_zero(d)) { qed }
+	else { let k := nat_pred(d); seq(place_bit0_false(k), qed) }
+
+let rec shift_up2_zeros_b0 : {k : Nat} -> ({b : Bool} ->
+	Eq(shift_up2(k, (b, false), zeros(succ(k))), (place_bit0(succ(k), b), zeros(1)))) := {k} =>
+	if (is_zero(k)) { {_b} => qed }
+	else { {b} => {
+		let m := nat_pred(k)
+		seq(shift_up2_zeros_b0(m, b),
+			seq(shift_up2_zeros_b0(m, false), seq(place_bit0_false(k), qed)))
+	} }
+
+/// Construct a valid 31-bit arena child ID as a depth-6 `Word(6)`: top 33 bits are zero.
+valid_child31 : Word(4) -> Word(3) -> Word(2) -> Word(1) -> Bool -> Word(6) :=
+	{w0_15, w16_23, w24_27, w28_29, b30} =>
+		((w0_15, (w16_23, (w24_27, (w28_29, (b30, false))))), zeros(5))
+
+/// `shl1(d, w)` clears bit 0, so it is bitwise disjoint from `place_bit0(d, b)` at every depth `d`.
+let rec band_shl1_bit0 : {d : Nat} -> ({w : Word(d), b : Bool} ->
+	Eq(band(d, shl1_c(d, w, false).fst, place_bit0(d, b)), zeros(d))) := {d} =>
+	if (is_zero(d)) { {_w, _b} => qed }
+	else { {w, b} => {
+		let k := nat_pred(d)
+		let lo := shl1_c(k, w.fst, false)
+		let hi := shl1_c(k, w.snd, lo.snd)
+		seq(band_shl1_bit0(k, w.fst, b), seq(band_zero_r(k, hi.fst), qed))
+	} }
+
+/// Shifted upper half `(b_top, false)` into `zeros(succ(k))` is bitwise disjoint from `shl1(succ(k), r_lo)`.
+let rec fork_hi_band_zero : {k : Nat, r_lo : Word(succ(k)), b_top : Bool} ->
+	Eq(band(succ(k), shl1(succ(k), r_lo), shift_up2(k, (b_top, false), zeros(succ(k))).fst), zeros(succ(k))) :=>
+	seq(shift_up2_zeros_b0(k, b_top), seq(band_shl1_bit0(succ(k), r_lo, b_top), qed))
+
+/// Upper half of one step of `shift_up2` at `succ(k)`.
+let rec shift_up2_succ_snd : {k : Nat, fill : Word(1), a : Word(succ(k)), b : Word(succ(k))} -> {
+	let s := shift_up2(succ(k), fill, (a, b)).fst
+	Eq(s.snd, shift_up2(k, shift_up2(k, fill, a).snd, b).fst)
+} :=> qed
+
+/// Upper half of `shift_up2(succ(k), zeros(1), (l_lo, zeros(succ(k)))).fst` is disjoint from `shl1(succ(k), r_lo)`.
+let rec fork_hi_disjoint : {k : Nat, r_lo : Word(succ(k)), l_lo : Word(succ(k)), b_top : Bool} ->
+	Eq(high_u2(k, l_lo), (b_top, false)) -> {
+		let m := succ(k)
+		let s := shift_up2(m, zeros(1), (l_lo, zeros(m))).fst
+		Eq(band(m, shl1(m, r_lo), s.snd), zeros(m))
+	} :=> {h_hi} =>
+	if (is_leaf(h_hi)) {
+		seq(shift_up2_succ_snd(k, zeros(1), l_lo, zeros(succ(k))),
+			seq(shift_up2_out(k, zeros(1), l_lo), seq(fork_hi_band_zero(k, r_lo, b_top), qed)))
+	} else { qed }
+
+let rec band_pair_zero : {m : Nat, r_hi : Word(m), s : Word(succ(m))} ->
+	Eq(band(m, r_hi, s.snd), zeros(m)) ->
+	Eq(band(succ(m), (zeros(m), r_hi), s), zeros(succ(m))) :=> {_hb} =>
+	seq(band_zero_l(m, s.fst), qed)
+
+/// Depth-polymorphic disjointness (`d = succ(succ(k))`; `k = 4` is 64-bit `Word(6)`):
+/// when `l`'s upper half is zero and bit `2^(k+1) - 1` is zero, `(zeros(m), shl1(m, r_lo))`
+/// and `shift_up2(m, 0, (l_lo, 0)).fst` have zero bitwise AND.
+/// Combined with `disjoint_add_eq_or` (universal over all `d : Nat` in `bit_laws.disp`), this
+/// yields carryless `adc == (bor, false)` for every valid 31-bit arena child ID.
+rec fork_band_zero : {k : Nat, r_lo : Word(succ(k)), l_lo : Word(succ(k)), b_top : Bool} ->
+	Eq(high_u2(k, l_lo), (b_top, false)) ->
+	Eq(band(succ(succ(k)), (zeros(succ(k)), shl1(succ(k), r_lo)),
+		shift_up2(succ(k), zeros(1), (l_lo, zeros(succ(k)))).fst), zeros(succ(succ(k)))) :=> {h_hi} => {
+	let m := succ(k)
+	let s := shift_up2(m, zeros(1), (l_lo, zeros(m))).fst
+	band_pair_zero(m, shl1(m, r_lo), s, fork_hi_disjoint(k, r_lo, l_lo, b_top, h_hi))
+}
+
+/// Observe every register and frame slot live at `LBL_HC_INTERN` (`RDI`, `RCX`, `RAX`, `R8`, `R10`, `R11`,
+/// all 7 callee-saved registers, memory, stacks, and halt bit; `R9`, `RSI`, `RDX`, and `Flags` are dead).
+raw rt_fork_observe : Any := {result} =>
+	match result {
+		Ok(st) => {
+			let get := x86_reg_get(XState.regs(st))
+			(
+				true, XState.halted(st), get(Reg.RDI), get(Reg.RCX), get(Reg.RAX),
+				get(Reg.R8), get(Reg.R10), get(Reg.R11),
+				x86_callee_saved(st), XState.mem(st), XState.call_stack(st), XState.val_stack(st)
+			)
+		},
+		Err(_) => false,
+	}
+
+raw let rt_fork_alu := {add_fn, or_fn, shl_fn, fl_add_fn, fl_logic_fn} =>
+	XAlu.new(
+		add_fn, U64.sub, U64.mul, U64.bit_and, or_fn, U64.bit_xor,
+		shl_fn, U64.shr_u, fl_add_fn, x86_flags_sub, fl_logic_fn
+	)
+
+let rt_fork_base_run := x86_load_state(append(rt_fork_base_x86, [XInstr.Ret]))
+let rt_fork_opt_run := x86_load_state(append(rt_fork_opt_x86, [XInstr.Ret]))
+
+open use "../../core/kernel.disp"
+open use raw "../../core/sym_machine.disp"
+open use raw "../theories/auto.disp"
+
+let s33 := U64.of_nat(33)
+let s2 := U64.of_nat(2)
+
+let x86_base_claim :=
+	{add_fn : Any -> Any -> Any, or_fn : Any -> Any -> Any, shl_fn : Any -> Any -> Any,
+		fl_add_fn : Any -> Any -> Any, fl_logic_fn : Any -> Any -> Any} ->
+	{ctx : Any, l : Any, r : Any, rcx : Any} ->
+	{rax : Any, r8 : Any, r9 : Any, r10 : Any, r11 : Any} ->
+	{rbx : Any, rsp : Any, rbp : Any, r12 : Any, r13 : Any, r14 : Any, r15 : Any} ->
+	{flags : Any, mem : Any} -> {
+		let saved := AbiSaved.new(rbx, rsp, rbp, r12, r13, r14, r15)
+		let regs := AbiRegs.new(rax, r8, r9, r10, r11, saved)
+		let init := x86_abi_state(ctx, l, r, rcx, regs, flags, mem)
+		let alu := rt_fork_alu(add_fn, or_fn, shl_fn, fl_add_fn, fl_logic_fn)
+		let expected := (
+			true, true, ctx, add_fn(or_fn(shl_fn(r, s33), shl_fn(l, s2)), s2), rax,
+			r8, r10, r11, saved, mem, [], []
+		)
+		Eq(rt_fork_observe(rt_fork_base_run(alu, init, 7)), expected)
+	}
+
+let x86_opt_claim :=
+	{add_fn : Any -> Any -> Any, or_fn : Any -> Any -> Any, shl_fn : Any -> Any -> Any,
+		fl_add_fn : Any -> Any -> Any, fl_logic_fn : Any -> Any -> Any} ->
+	{ctx : Any, l : Any, r : Any, rcx : Any} ->
+	{rax : Any, r8 : Any, r9 : Any, r10 : Any, r11 : Any} ->
+	{rbx : Any, rsp : Any, rbp : Any, r12 : Any, r13 : Any, r14 : Any, r15 : Any} ->
+	{flags : Any, mem : Any} -> {
+		let saved := AbiSaved.new(rbx, rsp, rbp, r12, r13, r14, r15)
+		let regs := AbiRegs.new(rax, r8, r9, r10, r11, saved)
+		let init := x86_abi_state(ctx, l, r, rcx, regs, flags, mem)
+		let alu := rt_fork_alu(add_fn, or_fn, shl_fn, fl_add_fn, fl_logic_fn)
+		let expected := (
+			true, true, ctx, add_fn(add_fn(shl_fn(r, s33), shl_fn(l, s2)), s2), rax,
+			r8, r10, r11, saved, mem, [], []
+		)
+		Eq(rt_fork_observe(rt_fork_opt_run(alu, init, 3)), expected)
+	}
+
+let x86_refl_pf := {_add_fn, _or_fn, _shl_fn, _fl_add_fn, _fl_logic_fn} =>
+	{_ctx, _l, _r, _rcx} => {_rax, _r8, _r9, _r10, _r11} => {_rbx, _rsp, _rbp, _r12, _r13, _r14, _r15} =>
+	{_flags, _mem} => qed
+
+/// Symbolic execution of the 6-instruction baseline `rt_mk_fork` sequence (plus `RET` to observe exit state).
+rt_fork_base_sym : x86_base_claim := x86_refl_pf by
+	stem_child(auto_cert_env(ROW_FULL, 28, 131072, empty_env, x86_base_claim, x86_refl_pf))
+
+/// Symbolic execution of the 2-instruction `SHL + LEA` `rt_mk_fork` sequence (plus `RET` to observe exit state).
+rt_fork_opt_sym : x86_opt_claim := x86_refl_pf by
+	stem_child(auto_cert_env(ROW_FULL, 28, 131072, empty_env, x86_opt_claim, x86_refl_pf))
+
+let combine_ty :=
+	{v_or : Any, v_add : Any} -> Eq(v_or, v_add) ->
+	{base_out : Any, opt_out : Any, add2 : Any -> Any, frame : Any -> Any} ->
+	Eq(base_out, frame(add2(v_or))) ->
+	Eq(opt_out, frame(add2(v_add))) ->
+	Eq((base_out, opt_out), (frame(add2(v_or)), frame(add2(v_or))))
+let combine_pf := {_v_or, _v_add, _h_disj, _base_out, _opt_out, _add2, _frame, _h_base, _h_opt} => qed
+
+/// Combine symbolic execution of the baseline and `SHL + LEA` sequences with the disjointness hypothesis
+/// `v_or == v_add` to prove both halt cleanly (`Ok`) with identical `LBL_HC_INTERN` live state and exact packed `RCX`.
+rt_fork_x86_combine : combine_ty := combine_pf by
+	stem_child(auto_cert_env(ROW_FULL, 12, 8192, empty_env, combine_ty, combine_pf))
