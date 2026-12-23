@@ -1,0 +1,220 @@
+open use "../surface.disp"
+open use raw "../list.disp"
+open use raw "../option.disp"
+open use "graph.disp"
+open use raw "eval.disp"
+
+let copy := Kind.TreeCopy
+let lin := Kind.TreeLin
+let unary := {k} => Ports.new([k], [k])
+let binary := {k} => Ports.new([k, k], [k])
+let op := {ports} => OpSpec.new(ports, [], 0)
+let spec := {name} => if (name == "add") { op(binary(copy)) } else { op(unary(copy)) }
+let node := {name} => Node.new(name, [])
+let edge := {a, i, b, j} => Edge.new(Port.new(a, i), Port.new(b, j))
+let chain := {a, b} => edge(a, 0, b, 0)
+let sum := Graph.new(Mode.Eff, binary(copy), [node("add"), node("succ")], [
+	chain(0, 1), edge(0, 1, 1, 1), chain(1, 2), chain(2, 0)
+])
+
+test wire_schedule(sum) = Some([1, 2])
+test well_wired(spec, sum) = true
+test check_mode(spec, sum) = true
+
+let rec plus := {x, y} => if (is_zero(x)) { y } else { succ(plus(nat_pred(x), y)) }
+let step := {name, _children, args, _fuel} =>
+	if (name == "add") { WireStatus.Done([plus(args.head, args.tail.head)]) }
+	else if (name == "succ") { WireStatus.Done([succ(args.head)]) }
+	else if (name == "box") { WireCall.Box }
+	else if (name == "loop") { WireCall.Loop }
+	else if (name == "switch") { WireCall.Switch }
+	else { WireStatus.Fault(name) }
+
+test wire_run([], step, sum, [2, 3], 2) = WireStatus.Done([6])
+test wire_run([], step, sum, [2, 3], 1) = WireStatus.Fuel
+
+let identity := {x} => x
+let result := {_x, y} => y
+let run := {code, x} => if (is_zero(code)) { x } else { succ(x) }
+let square := SimSquare(Nat, Nat, Nat, Nat, Nat, succ, identity, run, result)
+let increment : square(1) := {_x} => t
+let rewritten : square(2) := sim_rewrite(Nat, Nat, Nat, Nat, Nat, succ, identity, run, result,
+	1, 2, increment, {_x} => t)
+let renamed : square(2) := sim_spec_eq(Nat, Nat, Nat, Nat, Nat, succ, succ, identity, run, result,
+	2, rewritten, {_x} => t)
+let twice := {x} => succ(succ(x))
+let pipeline := {codes, x} => run(codes.snd, run(codes.fst, x))
+let composed : SimSquare(Nat, Nat, Pair(Nat, Nat), Nat, Nat, twice, identity, pipeline, result, (1, 2)) :=
+	sim_compose(Nat, Nat, Nat, Nat, Nat, Nat, Nat, Nat, succ, succ, identity, identity,
+		run, run, result, 1, 2, increment, renamed)
+
+test composed(3) = t
+test b_check_module_row(ROW_HYBRID, 5, 2048, [(t, square(1), increment)]) = true
+test b_check_module_row(ROW_HYBRID, 5, 2048, [(t, square(0), increment)]) = false
+
+let bad_arity := Graph.with_edges(sum, [chain(0, 1), chain(1, 2), chain(2, 0)])
+let duplicate := Graph.with_edges(sum, [chain(0, 1), edge(0, 1, 1, 0), chain(1, 2), chain(2, 0)])
+let invalid := {e} => Graph.with_edges(bad_arity, cons(e, Graph.edges(bad_arity)))
+test well_wired(spec, bad_arity) = false
+test wire_eval([], spec, step, bad_arity, [2, 3], 2) = WireStatus.Stuck("input arity")
+test wire_eval([], spec, step, sum, [2, 3], 2) = WireStatus.Done([6])
+let short_result := {_op, _children, _args, _fuel} => WireStatus.Done([])
+test wire_eval([], spec, short_result, sum, [2, 3], 2) = WireStatus.Stuck("output arity")
+test well_wired(spec, duplicate) = false
+test well_wired(spec, invalid(edge(3, 0, 1, 1))) = false
+test well_wired(spec, invalid(edge(0, 2, 1, 1))) = false
+test well_wired(spec, invalid(edge(0, 1, 3, 1))) = false
+test well_wired(spec, invalid(edge(0, 1, 1, 2))) = false
+test well_wired(spec, Graph.with_ports(sum, Ports.new([copy, lin], [copy]))) = false
+test wire_run([], step, duplicate, [2, 3], 2) = WireStatus.Stuck("missing or duplicate input")
+test wire_run([], step, sum, [3], 2) = WireStatus.Stuck("input arity")
+
+let empty := Ports.new([], [])
+let cycle := Graph.new(Mode.Eff, empty, [node("succ"), node("succ")], [chain(1, 2), chain(2, 1)])
+test well_wired(spec, cycle) = true
+test acyclic(cycle) = false
+test wire_schedule(cycle) = None
+test check_mode(spec, cycle) = false
+test wire_run([], step, cycle, [], 2) = WireStatus.Stuck("cycle")
+
+let discard := {k} => Graph.new(Mode.FP, Ports.new([k], []), [], [])
+let fan := {k} => Graph.new(Mode.FP, Ports.new([k], [k, k]), [], [chain(0, 0), edge(0, 0, 0, 1)])
+let once := {k} => Graph.new(Mode.FP, unary(k), [], [chain(0, 0)])
+let exclusive := {k} =>
+	linear_ports(spec, once(k)) && not(linear_ports(spec, discard(k))) && not(linear_ports(spec, fan(k)))
+test well_wired(spec, fan(lin)) = true
+test all([lin, Kind.ClosLin, Kind.MemBuf, Kind.CodeSlot, Kind.ResToken], exclusive) = true
+test linear_ports(spec, fan(copy)) = true
+test linear_ports(spec, discard(copy)) = true
+test linear_ports(spec, fan(Kind.ClosCopy)) = true
+test wire_run([], step, fan(copy), [3], 0) = WireStatus.Done([3, 3])
+test check_mode(spec, once(Kind.ClosLin)) = true
+test check_mode(spec, Graph.with_mode(once(Kind.ClosLin), Mode.Eff)) = false
+test check_mode(spec, Graph.with_mode(once(Kind.MemBuf), Mode.Eff)) = true
+test check_mode(spec, Graph.with_mode(once(Kind.MemBuf), Mode.Lin)) = false
+test check_mode(spec, Graph.with_mode(once(lin), Mode.Lin)) = true
+test check_mode(spec, Graph.with_mode(once(lin), Mode.Rev)) = true
+test check_mode(spec, Graph.with_mode(once(copy), Mode.Rev)) = false
+let many := {name} => OpSpec.with_max_resumes(spec(name), 2)
+test first_order(wire_signatures(many, sum)) = false
+test check_mode(many, sum) = false
+test check_mode(many, Graph.with_mode(sum, Mode.FP)) = true
+
+let erase := Ports.new([lin], [])
+let forget := Graph.new(Mode.Rev, erase, [node("Forget")], [chain(0, 1)])
+let forget_spec := {_name} => op(erase)
+test linear_ports(forget_spec, forget) = true
+test check_mode(forget_spec, Graph.with_mode(forget, Mode.Lin)) = true
+test check_mode(forget_spec, forget) = false
+
+let gate_ports := Ports.new([lin, lin], [lin, lin])
+let gate := {name} => Graph.new(Mode.Rev, gate_ports, [node(name)], [
+	chain(0, 1), edge(0, 1, 1, 1), chain(1, 0), edge(1, 1, 0, 1)
+])
+let gate_spec := {_name} => op(gate_ports)
+test check_mode(gate_spec, gate(RevOp.Cnot)) = true
+test check_mode(gate_spec, gate("overwrite")) = false
+test check_mode(forget_spec, Graph.with_nodes(forget, [node(RevOp.Cnot)])) = false
+let rev_call := Graph.new(Mode.Rev, unary(lin), [Node.new(RevOp.Box(unary(lin)), [0])],
+	[chain(0, 1), chain(1, 0)])
+let rev_box_spec := {_op} => OpSpec.new(unary(lin), [unary(lin)], 1)
+let linear_child := Graph.with_mode(once(lin), Mode.Lin)
+test check_mode_in([Graph.with_mode(once(lin), Mode.Rev)], rev_box_spec, rev_call) = true
+test check_mode_in([linear_child], rev_box_spec, rev_call) = false
+test check_mode_in([linear_child], rev_box_spec, Graph.with_mode(rev_call, Mode.Eff)) = true
+
+let dead := Graph.new(Mode.Eff, Ports.new([copy], []), [node("a"), node("b"), node("c")],
+	[chain(0, 1), chain(0, 2), chain(1, 3)])
+let box := extract_box_as(spec, {_ports} => "box", 0)
+let outer_pair := box(dead, [1, 3])
+let outer := outer_pair.fst
+let inner := outer_pair.snd
+test check_mode(spec, dead) = true
+test wire_schedule(dead) = Some([1, 2, 3])
+test convex_box(dead, [1, 3]) = true
+test order_preserving_box(dead, [1, 3]) = false
+test wire_run([], step, dead, [1], 4) = WireStatus.Fault("a")
+test wire_run([inner], step, outer, [1], 4) = WireStatus.Fault("b")
+test convex_box(dead, [2, 3]) = true
+test order_preserving_box(dead, [2, 3]) = true
+test convex_box(dead, [0, 1]) = false
+test order_preserving_box(dead, []) = false
+let path := Graph.with_edges(dead, [chain(0, 1), chain(1, 2), chain(2, 3)])
+test convex_box(path, [1, 3]) = false
+test order_preserving_box(path, [1, 3]) = false
+test order_preserving_box(path, [1, 2]) = true
+let reordered := Graph.with_edges(dead, [chain(2, 1), chain(0, 2), chain(0, 3)])
+test wire_schedule(reordered) = Some([2, 1, 3])
+
+let sum_outer_pair := box(sum, [1])
+let sum_outer := sum_outer_pair.fst
+let sum_inner := sum_outer_pair.snd
+let typed_outer_pair := extract_box(wire_signatures(spec, sum), [1])
+let typed_outer := typed_outer_pair.fst
+let typed_inner := typed_outer_pair.snd
+test Graph.ports(sum_inner) = binary(copy)
+test check_mode_in([typed_inner], identity, typed_outer) = true
+let fp_child := Graph.with_mode(wire_signatures(many, sum_inner), Mode.FP)
+test check_mode(identity, fp_child) = true
+test check_mode_in([fp_child], identity, typed_outer) = false
+test check_mode_in([fp_child], identity, Graph.with_mode(typed_outer, Mode.FP)) = true
+test check_mode_in([fp_child, typed_outer], identity, Graph.with_mode(typed_outer, Mode.FP)) = false
+test well_wired(identity, typed_outer) = false
+test well_wired_in([typed_outer], identity, typed_outer) = false
+test well_wired_in([once(copy)], identity, typed_outer) = false
+test wire_run([sum_inner], step, sum_outer, [2, 3], 3) = WireStatus.Done([6])
+test wire_run([sum_inner], step, sum_outer, [2, 3], 2) = WireStatus.Fuel
+test wire_run([], step, sum_outer, [2, 3], 3) = WireStatus.Stuck("child index")
+
+let call := {name, children, ports} => Graph.new(Mode.Eff, ports, [Node.new(name, children)],
+	[chain(0, 1), chain(1, 0)])
+let choose := Graph.new(Mode.Eff, binary(copy), [Node.new("switch", [0, 1])],
+	[chain(0, 1), edge(0, 1, 1, 1), chain(1, 0)])
+let fork_arm := Graph.new(Mode.Eff, Ports.new([copy, copy, copy], [copy]), [node("add"), node("add")],
+	[chain(0, 1), edge(0, 1, 1, 1), chain(1, 2), edge(0, 2, 2, 1), chain(2, 0)])
+let branches := [call("leaf", [], unary(copy)), fork_arm]
+test wire_run(branches, step, choose, [t, 4], 2) = WireStatus.Fault("leaf")
+test wire_run(branches, step, choose, [(1, 2), 4], 3) = WireStatus.Done([7])
+test wire_run(branches, step, choose, [(1, 2), 4], 2) = WireStatus.Fuel
+
+let state := Ports.new([copy, Kind.MemBuf], [copy, Kind.MemBuf])
+let body := {name} => Graph.new(Mode.Eff, state, [node(name)],
+	[edge(0, 1, 1, 1), chain(0, 1), edge(1, 1, 0, 1), chain(1, 0)])
+let feedback := {name, children, args, fuel} =>
+	if (name == "again" || (name == "write" && is_leaf(args.head))) {
+		WireStatus.Done([(t, t), cons(3, args.tail.head)])
+	} else if (name == "write") { WireStatus.Done([t, cons(4, args.tail.head)]) }
+	else { step(name, children, args, fuel) }
+let loop := call("loop", [0], unary(Kind.MemBuf))
+let loop_spec := {name} =>
+	if (name == "loop") { OpSpec.new(unary(Kind.MemBuf), [state], 1) } else { op(state) }
+test check_mode_in([body("write")], loop_spec, loop) = true
+let short_body := Graph.with_edges(body("write"), [chain(0, 1), edge(1, 1, 0, 1), chain(1, 0)])
+test wire_eval([short_body], loop_spec, feedback, loop, [[1]], 4) = WireStatus.Stuck("input arity")
+test wire_run([body("write")], feedback, loop, [[1]], 4) = WireStatus.Done([[4, 3, 1]])
+test wire_run([body("write")], feedback, loop, [[1]], 3) = WireStatus.Fuel
+test wire_run([body("again")], feedback, loop, [[]], 6) = WireStatus.Fuel
+
+let spinning := Graph.with_nodes(dead, [node("a"), Node.new("loop", [0]), node("c")])
+let tags := Ports.new([copy, copy], [copy, copy])
+let forever := Graph.with_ports(body("again"), tags)
+let partial_spec := {name} =>
+	if (name == "loop") { OpSpec.new(unary(copy), [tags], 1) }
+	else if (name == "again") { op(tags) }
+	else if (name == "box") { OpSpec.new(Graph.ports(dead), [Graph.ports(dead)], 1) }
+	else { spec(name) }
+let grouped := extract_box_as(partial_spec, {_ps} => "box", 1, spinning, [1, 3])
+test check_mode_in([forever], partial_spec, spinning) = true
+test check_mode_in([forever, grouped.snd], partial_spec, grouped.fst) = true
+test convex_box(spinning, [1, 3]) = true
+test order_preserving_box(spinning, [1, 3]) = false
+test wire_run([forever], feedback, spinning, [[]], 8) = WireStatus.Fault("a")
+test wire_run([forever, grouped.snd], feedback, grouped.fst, [[]], 8) = WireStatus.Fuel
+
+let self_ref := call("box", [0], unary(copy))
+test wire_run([self_ref], step, self_ref, [t], 3) = WireStatus.Stuck("child index")
+let outputs := {k} => Graph.new(Mode.Eff, empty, [node(op(Ports.new([], [k])))], [])
+test linear_ports(identity, outputs(lin)) = false
+test linear_ports(identity, outputs(copy)) = true
+test wire_run([], step, Graph.with_nodes(dead, [node("succ"), node("succ"), node("succ")]), [0], 2) =
+	WireStatus.Fuel

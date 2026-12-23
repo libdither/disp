@@ -1,0 +1,117 @@
+open use "../surface.disp"
+open use "word_laws.disp"
+open use "graph.disp"
+open use "sum4.disp"
+open use raw "../list.disp"
+open use raw "../option.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../x86/isa.disp"
+open use raw "../x86/eval.disp"
+open use raw "../x86/emit.disp"
+open use raw "../x86/verify.disp"
+open use raw "eval.disp"
+open use raw "x86_state.disp"
+
+let arg := SumExpr.Arg
+let add := SumExpr.Sum
+let left := sum4_graph_left
+let bal := sum4_graph_bal
+test check_mode(arith_spec, left) = true
+test check_mode(arith_spec, bal) = true
+test bal = lower_sum_expr(add(add(arg(0), arg(1)), add(arg(2), arg(3))))
+test reassoc_sum4(left) = Some(bal)
+test reassoc_sum4(bal) = None
+
+// Both inputs of node 3 consume node 2. Rotating would feed node 2 back into itself.
+let shared := Graph.with_edges(left, map(Graph.edges(left), {edge} =>
+	if (Edge.dst(edge) == Port.new(3, 1)) { Edge.with_src(edge, Port.new(2, 0)) } else { edge }))
+test check_mode(arith_spec, shared) = true
+test reassoc_sum4(shared) = None
+let foreign := Graph.with_nodes(left, cons(Node.new(99, []), Graph.nodes(left).tail))
+test reassoc_sum4(foreign) = None
+test lower_arith_x86(foreign) = None
+
+test left != bal = true
+test lower_arith_x86(left) = Some(sum4_x86_left)
+test lower_arith_x86(bal) = Some(sum4_x86_bal)
+test x86_verify_encoded(sum4_x86_left, sum4_bytes_left) = true
+test x86_verify_encoded(sum4_x86_bal, sum4_bytes_bal) = true
+
+// All four inputs are still live after the first addition.
+let full := lower_sum_expr(add(add(arg(0), arg(1)), sum4_source))
+test check_mode(arith_spec, full) = true
+test lower_arith_x86(full) = None
+
+let z := zeros(5)
+let one := U64.one.fst
+let max32 := U64.max.fst
+let bit := {i} => U64.shl(U64.one, U64.of_nat(i)).fst
+let mem := [U64.one, U64.max]
+let codec := studio_codec(5)
+let encode := codec.fst
+let decode := { let (_, inverse, _) := codec; inverse }
+let graph_run := {g, xs} => wire_run([], arith_step, g, xs, 4)
+let initial := {xs} => x86_init_state(map(xs, zext32), mem)
+let observe := {code, xs} => sum4_observe(x86_run_from(length(code), XAlu.u64, code, initial(xs)))
+let want := {xs, result} => (true, zext32(result), mem, x86_callee_saved(initial(xs)), [], [])
+let edge_case := {a, b, c, e, expected} => {
+	let result := sum4_spec(a, b, c, e)
+	let inputs := [a, b, c, e]
+	let output := WireStatus.Done([result])
+	let restored := map(map(inputs, encode), decode)
+	result == expected && decode(encode(result)) == result && restored == inputs &&
+		graph_run(left, restored) == output && graph_run(bal, restored) == output &&
+		observe(sum4_x86_left, inputs) == want(inputs, expected) &&
+		observe(sum4_x86_bal, inputs) == want(inputs, expected)
+}
+test edge_case(z, z, z, z, z) = true
+test edge_case(max32, one, z, z, z) = true
+test edge_case(max32, max32, max32, max32, U64.sub(zext32(max32), U64.of_nat(3)).fst) = true
+let rec carries := {n} =>
+	if (is_zero(n)) { true }
+	else {
+		let i := nat_pred(n)
+		let x := bit(i)
+		edge_case(x, x, z, z, if (n == 32) { z } else { bit(n) }) &&
+			edge_case(z, z, z, x, x) && carries(i)
+	}
+test carries(32) = true
+test x86_run_from(6, XAlu.u64, sum4_x86_left, initial([z, z, z, z])) = XStep.Err(XStatus.Fuel)
+test x86_run_from(6, XAlu.u64, sum4_x86_bal, initial([z, z, z, z])) = XStep.Err(XStatus.Fuel)
+
+let dropped := lower_sum_expr(add(add(arg(0), arg(1)), arg(2)))
+let fourth := [z, z, z, one]
+test check_mode(arith_spec, dropped) = true
+test graph_run(dropped, fourth) = WireStatus.Done([z])
+test graph_run(dropped, fourth) == graph_run(left, fourth) = false
+
+// The same proof script must establish this exact schedule and operand flow.
+let claim := {g} => {f : Any -> Any -> Any, a : Any, b : Any, c : Any, e : Any} -> {
+	let step := {_op, _children, args, _fuel} => WireStatus.Done([f(args.head, args.tail.head)])
+	Eq(wire_run([], step, g, [a, b, c, e], 4), WireStatus.Done([f(f(f(a, b), c), e)]))
+}
+let proof := {_f, _a, _b, _c, _e} => qed
+let certificate := auto_cert(CHECK_DEPTH, 131072, claim(left), proof)
+let replay := {g} => if let Stem(pf) = certificate {
+	check_cert(Cert.new(ROW_FULL, [], claim(g), proof, pf))
+} else { false }
+test replay(left) = true
+test replay(dropped) = false
+test b_check(CHECK_DEPTH, 131072, claim(dropped), proof) = false
+
+let mov := sum4_x86_left.head
+let ab := sum4_x86_left.tail.head
+let abc := sum4_x86_left.tail.tail.head
+let last := sum4_x86_left.tail.tail.tail.head
+let mask := sum4_x86_left.tail.tail.tail.tail
+let unmasked := [mov, ab, abc, last, XInstr.Ret]
+let wrong := [mov, ab, abc, XInstr.Add(Reg.RAX, Reg.R8), ...mask]
+let overflow := [max32, one, z, z]
+let rax := {obs} => { let (_, value, _) := obs; value }
+test observe([mov, ab, abc, ...mask], fourth) == want(fourth, one) = false
+test observe(wrong, fourth) == want(fourth, one) = false
+test rax(observe(unmasked, overflow)) = (z, one)
+test observe(unmasked, overflow) == want(overflow, z) = false
+let clobber := [XInstr.MovReg(Reg.R15, Reg.RSI), ...sum4_x86_bal]
+test rax(observe(clobber, overflow)) = zext32(z)
+test observe(clobber, overflow) == want(overflow, z) = false

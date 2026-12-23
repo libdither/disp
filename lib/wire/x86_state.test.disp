@@ -1,0 +1,98 @@
+open use "../surface.disp"
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../x86/isa.disp"
+open use raw "../x86/eval.disp"
+open use raw "../x86/emit.disp"
+open use raw "../x86/verify.disp"
+open use raw "x86_state.disp"
+
+let sum4 := [
+	XInstr.MovReg(Reg.RAX, Reg.RDI),
+	XInstr.Add(Reg.RAX, Reg.RSI),
+	XInstr.Add(Reg.RDX, Reg.RCX),
+	XInstr.Add(Reg.RAX, Reg.RDX)
+]
+let balanced := append(sum4, [XInstr.ShlImm(Reg.RAX, 32), XInstr.ShrImm(Reg.RAX, 32), XInstr.Ret])
+let run := x86_load_state(balanced)
+let k32 := U64.of_nat(32)
+
+let observe := {result} =>
+	match result {
+		Ok(st) => (
+			XState.halted(st), x86_reg_get(XState.regs(st), Reg.RAX), XState.mem(st),
+			x86_callee_saved(st), XState.call_stack(st), XState.val_stack(st)
+		),
+		Err(_) => false,
+	}
+
+// Quantify the operations too, so the kernel only needs to reduce register and control flow.
+let claim :=
+	{add : Tree -> Tree -> Tree} -> {shl : Tree -> Tree -> Tree} -> {shr : Tree -> Tree -> Tree} ->
+	{fl_add : Tree -> Tree -> Tree} -> {fl_logic : Tree -> Tree} ->
+	{a : Tree} -> {b : Tree} -> {c : Tree} -> {d : Tree} ->
+	{rax : Tree} -> {r8 : Tree} -> {r9 : Tree} -> {r10 : Tree} -> {r11 : Tree} ->
+	{rbx : Tree} -> {rsp : Tree} -> {rbp : Tree} ->
+	{r12 : Tree} -> {r13 : Tree} -> {r14 : Tree} -> {r15 : Tree} ->
+	{flags : Tree} -> {mem : Tree} -> {
+		let saved := AbiSaved.new(rbx, rsp, rbp, r12, r13, r14, r15)
+		let regs := AbiRegs.new(rax, r8, r9, r10, r11, saved)
+		let init := x86_abi_state(a, b, c, d, regs, flags, mem)
+		let alu := x86_sym_alu(add, shl, shr, fl_add, fl_logic)
+		let ret := shr(shl(add(add(a, b), add(c, d)), k32), k32)
+		let entry := [rax, d, c, rbx, rsp, rbp, b, a, r8, r9, r10, r11, r12, r13, r14, r15]
+		Eq(
+			(XState.regs(init), XState.flags(init), observe(run(alu, init, 7))),
+			(entry, flags, (true, ret, mem, saved, [], []))
+		)
+	}
+let proof := {_add, _shl, _shr, _fl_add, _fl_logic} => {_a, _b, _c, _d} =>
+	{_rax, _r8, _r9, _r10, _r11} => {_rbx, _rsp, _rbp, _r12, _r13, _r14, _r15} => {_flags, _mem} => qed
+let certified := if let Stem(pf) = auto_cert(CHECK_DEPTH, 32768, claim, proof) {
+	check_cert(Cert.new(ROW_FULL, [], claim, proof, pf))
+} else { false }
+test certified = true
+
+let bytes := x86_emit(balanced)
+test bytes = [72, 137, 248, 72, 1, 240, 72, 1, 202, 72, 1, 208, 72, 193, 224, 32, 72, 193, 232, 32, 195]
+test x86_verify_encoded(balanced, bytes) = true
+let z := U64.zero
+let one := U64.one
+let max32 := U64.shr_u(U64.max, k32)
+let carry := [max32, one, z, z]
+let initial := x86_init_state(carry, [one])
+test x86_run_from(6, XAlu.u64, balanced, initial) = XStep.Err(XStatus.Fuel)
+test observe(x86_run_from(7, XAlu.u64, balanced, initial)) = (true, z, [one], x86_callee_saved(initial), [], [])
+
+let decoded := x86_decode_bytes(bytes).snd
+let execute := {args} => x86_exec(decoded, args, [one], 7)
+test execute([z, z, z, z]) = XStatus.Done(z, [one])
+test execute(carry) = XStatus.Done(z, [one])
+test execute([max32, max32, max32, max32]) = XStatus.Done(U64.sub(max32, U64.of_nat(3)), [one])
+
+let rec single_bits := {n} =>
+	if (is_zero(n)) { true }
+	else {
+		let i := nat_pred(n)
+		let bit := U64.shl(one, U64.of_nat(i))
+		let want := XStatus.Done(bit, [one])
+		execute([bit, z, z, z]) == want && execute([z, bit, z, z]) == want &&
+			execute([z, z, bit, z]) == want && execute([z, z, z, bit]) == want && single_bits(i)
+	}
+test single_bits(32) = true
+
+let clobber := {reg} => {
+	let prog := [XInstr.MovReg(reg, Reg.RSI), ...balanced]
+	let result := x86_run_from(8, XAlu.u64, prog, initial)
+	match result {
+		Ok(st) => (x86_exec(prog, carry, [one], 8), x86_callee_saved(st) == x86_callee_saved(initial)),
+		Err(_) => false,
+	}
+}
+test clobber(Reg.RBX) = (execute(carry), false)
+test clobber(Reg.R15) = (execute(carry), false)
+
+let unmasked := append(sum4, [XInstr.Ret])
+test x86_exec(unmasked, carry, [one], 5) = XStatus.Done(U64.shl(one, k32), [one])
+test x86_run_from(1, XAlu.u64, [], initial) = XStep.Err(XStatus.BadPc)

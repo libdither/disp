@@ -1,0 +1,136 @@
+// Phase 3 worked case: injective 3-shape <-> 2-shape tree codec and symbolic Bool graphs (`lib/wire/sym_bool.disp`).
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+open use "../option.disp"
+open use "graph.disp"
+open use raw "../list.disp"
+open use raw "eval.disp"
+
+let elab_settings := [("seed_fuel", 65536), ...elab_settings]
+
+/// Injective encoding from Disp 3-shape trees (`Leaf | Stem | Fork`) into 2-shape wire trees (`Leaf | Fork`).
+rec enc_tree : Tree -> Tree := {u} =>
+	triage(t, {x} => (t, enc_tree(x)), {x, y} => ((t, enc_tree(x)), enc_tree(y)), u)
+
+let dec_stem := {ox} => match ox { Some(x) => Some(t(x)), None => None }
+let dec_fork := {ox, oy} =>
+	match ox {
+		Some(x) => match oy { Some(y) => Some((x, y)), None => None },
+		None => None,
+	}
+
+/// Checked decoder returning `None` on malformed wire trees outside the image of `enc_tree`.
+rec dec_tree : Tree -> Option(Tree) := {w} =>
+	triage(
+		Some(t),
+		{_} => None,
+		{l, r} => triage(
+			dec_stem(dec_tree(r)),
+			{_} => None,
+			{ll, lr} => triage(dec_fork(dec_tree(lr), dec_tree(r)), {_} => None, {_, _} => None, ll),
+			l
+		),
+		w
+	)
+
+/// Universal round-trip theorem: `dec_tree(enc_tree(u)) = Some(u)` for every Disp `Tree`.
+rec tree_codec_roundtrip : {u : Tree} -> Eq(dec_tree(enc_tree(u)), Some(u)) :=>
+	triage(
+		qed,
+		{x} => seq(tree_codec_roundtrip(x), qed),
+		{x, y} => seq(tree_codec_roundtrip(x), seq(tree_codec_roundtrip(y), qed)),
+		u
+	)
+
+/// Minimal `Eff` dialect for Phase 3's worked Boolean and diverging-loop graphs.
+export Enum.idx("BoolOp", < ConstTrue, ConstFalse, Id, Sw, Lp, LoopBody >)
+
+let copy := Kind.TreeCopy
+let p01 := Ports.new([], [copy])
+let p11 := Ports.new([copy], [copy])
+let p21 := Ports.new([copy, copy], [copy])
+let p22 := Ports.new([copy, copy], [copy, copy])
+
+bool_op_spec : BoolOp -> OpSpec := {op} =>
+	match op {
+		ConstTrue => OpSpec.new(p01, [], 0),
+		ConstFalse => OpSpec.new(p01, [], 0),
+		Id => OpSpec.new(p11, [], 0),
+		Sw => OpSpec.new(p11, [p01, p21], 0),
+		Lp => OpSpec.new(p11, [p22], 0),
+		LoopBody => OpSpec.new(p22, [], 0),
+	}
+
+let enc_true := t
+let enc_false := (t, t)
+
+let bool_arm_false := Graph.new(
+	Mode.Eff, p01,
+	[Node.new(BoolOp.ConstFalse, [])],
+	[Edge.new(Port.new(1, 0), Port.new(0, 0))]
+)
+
+let bool_arm_true := Graph.new(
+	Mode.Eff, p21,
+	[Node.new(BoolOp.ConstTrue, [])],
+	[Edge.new(Port.new(1, 0), Port.new(0, 0))]
+)
+
+let loop_body_graph := Graph.new(
+	Mode.Eff, p22,
+	[Node.new(BoolOp.LoopBody, [])],
+	[
+		Edge.new(Port.new(0, 0), Port.new(1, 0)),
+		Edge.new(Port.new(0, 1), Port.new(1, 1)),
+		Edge.new(Port.new(1, 0), Port.new(0, 0)),
+		Edge.new(Port.new(1, 1), Port.new(0, 1))
+	]
+)
+
+bool_regions : Any := [bool_arm_false, bool_arm_true, loop_body_graph]
+
+/// Wire graph implementing Boolean negation via `Switch` over `enc_tree(b)`.
+bool_not_graph : Any := Graph.new(
+	Mode.Eff, p11,
+	[Node.new(BoolOp.Sw, [0, 1])],
+	[Edge.new(Port.new(0, 0), Port.new(1, 0)), Edge.new(Port.new(1, 0), Port.new(0, 0))]
+)
+
+/// Wire graph implementing Boolean identity (passes `Bool -> Bool`, fails `Eq(_, not(b))`).
+bool_id_graph : Any := Graph.new(
+	Mode.Eff, p11,
+	[Node.new(BoolOp.Id, [])],
+	[Edge.new(Port.new(0, 0), Port.new(1, 0)), Edge.new(Port.new(1, 0), Port.new(0, 0))]
+)
+
+/// Wire graph whose `Loop` body always feeds back a fork tag, exhausting any fuel bound.
+bool_loop_graph : Any := Graph.new(
+	Mode.Eff, p11,
+	[Node.new(BoolOp.Lp, [2])],
+	[Edge.new(Port.new(0, 0), Port.new(1, 0)), Edge.new(Port.new(1, 0), Port.new(0, 0))]
+)
+
+bool_step : Any := {op, _children, args, _fuel} =>
+	match op {
+		ConstTrue => WireStatus.Done([enc_true]),
+		ConstFalse => WireStatus.Done([enc_false]),
+		Id => WireStatus.Done(args),
+		Sw => WireCall.Switch,
+		Lp => WireCall.Loop,
+		LoopBody => WireStatus.Done([(t, t), args.tail.head]),
+	}
+
+/// Run a `BoolOp` graph on a Disp `Bool` and decode the wire output back to `Option(Tree)`.
+run_bool_graph : Any := {g, b, fuel} =>
+	match wire_eval(bool_regions, bool_op_spec, bool_step, g, [enc_tree(b)], fuel) {
+		Done(ys) => if (length(ys) == 1) { dec_tree(ys.head) } else { None },
+		_ => None,
+	}
+
+/// Dependent equivalence: `run_bool_graph(bool_not_graph, b, 4) = Some(not(b))` for all `b : Bool`.
+bool_not_graph_ok : {b : Bool} -> Eq(run_bool_graph(bool_not_graph, b, 4), Some(not(b))) := {b} =>
+	if (b) { qed } else { qed }
+
+/// `bool_id_graph` agrees with identity (hence returns `Some(b)`, which is Boolean).
+bool_id_graph_ok : {b : Bool} -> Eq(run_bool_graph(bool_id_graph, b, 4), Some(b)) := {b} =>
+	if (b) { qed } else { qed }

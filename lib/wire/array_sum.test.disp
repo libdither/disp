@@ -1,0 +1,154 @@
+open use "../surface.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../x86/isa.disp"
+open use raw "../x86/eval.disp"
+open use raw "../x86/emit.disp"
+open use raw "../x86/verify.disp"
+open use "graph.disp"
+open use raw "eval.disp"
+open use raw "x86_state.disp"
+open use "word_laws.disp"
+open use "array_sum.disp"
+
+test all(array_scalar_regions, Graph(ArrayOp)) = true
+test all(array_chunk_regions, Graph(ArrayOp)) = true
+test check_mode_in([chunk4_region], array_spec, main_loop_region) = true
+test check_mode_in(array_scalar_regions, array_spec, array_scalar) = true
+test check_mode_in(array_chunk_regions, array_spec, array_chunk4) = true
+
+// Concrete encoding checks for the two handwritten x86 programs.
+test x86_verify_encoded(array_x86_scalar, x86_emit(array_x86_scalar)) = true
+test x86_verify_encoded(array_x86_unrolled4, x86_emit(array_x86_unrolled4)) = true
+
+let z := zeros(5)
+let one := U64.one.fst
+let max32 := U64.max.fst
+let word := {n} => U64.of_nat(n).fst
+let wide := {x} => (x, z)
+let values := [
+	max32, one, max32, max32, word(7), word(2), word(19), max32, word(5),
+	z, word(13), word(29), max32, word(9), one, max32, word(17)
+]
+let rec prefix := {xs, n} =>
+	if (is_zero(n)) { [] } else { cons(xs.head, prefix(xs.tail, nat_pred(n))) }
+
+let wire_ok := {regions, graph, xs, expected} => {
+	let mem := [word(41), ...append(xs, [word(43)])]
+	let n := length(xs)
+	let result := wire_run(regions, array_step, graph, [mem, 1, n, z], 192)
+	result == WireStatus.Done([mem, succ(n), 0, expected])
+}
+
+// Concrete x86 executions check the ABI, including unchanged memory and saved registers.
+let w := U64.of_nat
+let saved := AbiSaved.new(w(3), w(4), w(5), w(12), w(13), w(14), w(15))
+let initial := {mem, count} => {
+	let regs := AbiRegs.new(U64.max, U64.zero, w(count), w(10), w(11), saved)
+	x86_abi_state(w(1), w(2), w(3), w(4), regs, Flags.zero, mem)
+}
+let execute := {prog, st} => x86_run_from(128, XAlu.u64, prog, st)
+let x86_ok := {prog, st, expected} =>
+	match execute(prog, st) {
+		Ok(out) => XState.halted(out) && x86_reg_get(XState.regs(out), Reg.RAX) == wide(expected)
+			&& x86_callee_saved(out) == x86_callee_saved(st) && XState.mem(out) == XState.mem(st)
+			&& XState.call_stack(out).is_nil && XState.val_stack(out).is_nil,
+		Err(_) => false,
+	}
+
+let agrees := {n} => {
+	let xs := prefix(values, n)
+	let expected := sum_array_spec(xs)
+	let st := initial(map(xs, wide), n)
+	let final := [(n, 0, expected, xs)]
+	array_scalar_loop(xs, n) == final && array_chunk_loop(xs, n) == final
+		&& array_loops_ok(xs, false) == t && array_loops_ok(xs, true) == t
+		&& sum_array_chunk4(xs) == expected && sum_array_chunk4_eq_spec(xs) == t
+		&& wire_ok(array_scalar_regions, array_scalar, xs, expected)
+		&& wire_ok(array_chunk_regions, array_chunk4, xs, expected)
+		&& x86_ok(array_x86_scalar, st, expected)
+		&& x86_ok(array_x86_unrolled4, st, expected)
+}
+
+test agrees(0) = true
+test agrees(1) = true
+test agrees(2) = true
+test agrees(3) = true
+test agrees(4) = true
+test agrees(5) = true
+test agrees(6) = true
+test agrees(7) = true
+test agrees(8) = true
+test agrees(9) = true
+test agrees(12) = true
+test agrees(17) = true
+test sum_array_spec(prefix(values, 2)) = z
+
+test sum_array_spec(prefix(values, 4)) = U64.sub(U64.max, U64.one).fst
+test sum_array_chunk4([max32, one, max32, one]) = z
+test array_chunk_loop([max32, z, z, z, one], 5) = [(5, 0, z, [max32, z, z, z, one])]
+
+// One unit per load. Reject short fuel before a chunk and in each scalar tail.
+let short := {n} => {
+	let xs := prefix(values, n)
+	array_scalar_loop(xs, nat_pred(n)) == [] && array_chunk_loop(xs, nat_pred(n)) == []
+}
+test scalar_load_bound(9, 0) = t
+test chunk_load_bound(9, 0) = t
+test short(1) = true
+test short(4) = true
+test short(5) = true
+test short(6) = true
+test short(7) = true
+test short(8) = true
+let seven := prefix(values, 7)
+test array_chunk_loop(seven, 10) = [(7, 0, sum_array_spec(seven), seven)]
+
+// The wire evaluator charges per dispatch and feedback edge.
+let entry := [seven, 0, 7, z]
+let exit := WireStatus.Done([seven, 7, 0, sum_array_spec(seven)])
+test wire_run(array_scalar_regions, array_step, array_scalar, entry, 38) = WireStatus.Fuel
+test wire_run(array_scalar_regions, array_step, array_scalar, entry, 39) = exit
+test wire_run(array_chunk_regions, array_step, array_chunk4, entry, 34) = WireStatus.Fuel
+test wire_run(array_chunk_regions, array_step, array_chunk4, entry, 35) = exit
+
+// Swap only the box body, leaving the loop and its buffer wiring intact.
+let left_regions := cons(chunk4_left_region, array_chunk_regions.tail)
+test scalar_region_ok(5, max32, one) = t
+test chunk_box_congruence(5, max32, (one, max32, one, max32)) = t
+test chunk_box_congruence(5, word(41), (word(3), word(5), word(7), word(11))) = t
+test check_mode_in(left_regions, array_spec, array_chunk4) = true
+test wire_ok(left_regions, array_chunk4, values, sum_array_spec(values)) = true
+
+// The chunk loop alone stops with one element still unread.
+let five := prefix(values, 5)
+let only_chunks := Graph.with_nodes(array_scalar, [Node.new(ArrayOp.Repeat, [3])])
+test check_mode_in(array_chunk_regions, array_spec, only_chunks) = true
+test wire_ok(array_chunk_regions, only_chunks, five, sum_array_spec(five)) = false
+test wire_run(array_chunk_regions, array_step, only_chunks, [five, 0, 5, z], 32) =
+	WireStatus.Done([five, 4, 1, sum_array_spec(prefix(five, 4))])
+
+let too_short := initial([U64.one], 2)
+test execute(array_x86_scalar, too_short) = XStep.Err(XStatus.OOB)
+test execute(array_x86_unrolled4, initial([U64.one], 4)) = XStep.Err(XStatus.OOB)
+test wire_run(array_scalar_regions, array_step, array_scalar, [[one], 0, 2, z], 32) =
+	WireStatus.Fault("array load out of bounds")
+
+let overwrite := [XInstr.MovImm(Reg.RAX, U64.zero), XInstr.Store(Reg.R8, 0, Reg.RAX), XInstr.Ret]
+let before := initial([wide(max32), U64.one], 2)
+test x86_exec(overwrite, [], [wide(max32), U64.one], 3) = XStatus.Done(U64.zero, [U64.zero, U64.one])
+test x86_ok(overwrite, before, z) = false
+
+// Bypass the loop's buffer output. All inputs still have exactly one source.
+let bypass := {e} =>
+	if (Edge.dst(e) == Port.new(0, 0)) { Edge.new(Port.new(0, 0), Edge.dst(e)) } else { e }
+let duplicated := Graph.with_edges(array_scalar, map(Graph.edges(array_scalar), bypass))
+test well_wired_in(array_scalar_regions, array_spec, duplicated) = true
+test check_mode_in(array_scalar_regions, array_spec, duplicated) = false
+
+// Leave the count unchanged with enough backing memory to exhaust fuel first.
+let stalled := {op, children, args, fuel} =>
+	if (op == ArrayOp.Test1) { WireStatus.Done([((t, t), args.head)]) }
+	else { array_step(op, children, args, fuel) }
+test wire_run(array_scalar_regions, stalled, array_scalar, [values, 0, 1, z], 32) = WireStatus.Fuel
