@@ -60,10 +60,12 @@ This tests representation change, a real rewrite and native code without requiri
 3. **Rewrite.** Generate the balanced sum by one reassociation. Check the modular associativity lemma
    and replay the rewrite at the actual nodes. Include the original as the zero-search choice.
    The two addition trees have different dependency depths even though both use three adds.
-4. **Lower both.** Check each straight-line instruction sequence against its graph using the
-   [x86 semantics](lib/x86/eval.disp). Relate live wires to registers, check the return value, preserved
-   registers and untouched memory. If 64-bit adds defer truncation until return, prove the low-word law.
-   Reject register exhaustion. Validate any subsequent `XPseudo` peepholes separately.
+4. **Lower both.** Check each straight-line instruction sequence against its graph using full-state
+   [x86 semantics](lib/x86/eval.disp) (`x86_step_with`, since `x86_exec` returns only `RAX` and memory
+   and omits preserved registers). Relate live wires to registers, check the return value, preserved
+   callee-saved registers (`RBX`, `RSP`, `RBP`, `R12`–`R15`) and untouched memory. If 64-bit adds defer
+   truncation until return, prove the low-word law. Reject register exhaustion. Validate any subsequent
+   `XPseudo` peepholes separately.
 5. **Replay and measure.** Package the exact source claim, graphs, encodings, proof dependencies, rewrite
    trace, instruction streams and emitted bytes. Reconstruct and check the claims in a fresh process before
    timing. Initially declare the [emitter](lib/x86/emit.disp), executable mapping and host runner trusted.
@@ -72,10 +74,12 @@ This tests representation change, a real rewrite and native code without requiri
 
 **Pass when** both candidates have a replayable proof from the Disp specification through the modeled
 instructions under the stated trust boundary. Reject a dropped operand, a missing final mask, a wrong
-register and a proof copied from the other graph. Test zeroes, carries and maximal words. Record the
-decision for one call and repeated use, including a case where the original stays in place. If no measured
-saving exists, report no break-even point. A faster graph interpreter, a new kernel and a speedup on this
-tiny example are all independent questions.
+register, a clobbered callee-saved register, and a certificate whose proof is replayed against a mismatched
+or false claim (a proof tactic that still validly establishes another true claim is fine; the `Cert` header
+must bind the exact claim). Test zeroes, carries and maximal words. Record the decision for one call and
+repeated use, including a case where the original stays in place. If no measured saving exists, report no
+break-even point. A faster graph interpreter, a new kernel and a speedup on this tiny example are all
+independent questions.
 
 ### How to score a change
 
@@ -126,6 +130,10 @@ the wrong word. All three can pass structural validation.
 
 ### Modes and resources
 
+Treat `FP`, `Eff`, `Lin` and `Rev` as named presets over independent restrictions (higher-order closures,
+resumption multiplicity, linear resource ownership, tree-only ports, and separate semantic totality/bijectivity
+obligations), not four monolithic type systems.
+
 | Requested mode | Structural rules | Evidence needed for use |
 | --- | --- | --- |
 | `FP` | Higher-order functions, closures and handled operations. | Contracts for calls, captured resources, suspension and resumption. |
@@ -139,8 +147,12 @@ A request for `Rev` stays unfulfilled until the evidence checks. The finite doma
 belong to the contract, since the kind `TreeLin` alone says nothing about bit width.
 
 - Check every endpoint, single producer per input, arity, operation signature, acyclic region nesting
-  and wiring, and convexity when extracting a box. Check both arms against the same external interface.
-  A linear value passed to a switch is owned by the selected arm. Each possible arm must account for it.
+  and wiring, and convexity when extracting a box. Convexity prevents deadlock, not fault, divergence,
+  or fuel-accounting reordering: outside pure, total regions, box extraction also requires an ordering
+  obligation ensuring that expanding the box preserves the original deterministic schedule, and fuel
+  bounds must account for any box-entry step charged by the reference evaluator. Check both arms against
+  the same external interface. A linear value passed to a switch is owned by the selected arm. Each
+  possible arm must account for it.
 - `TreeCopy` and `ClosCopy` allow zero or more uses. `TreeLin`, `ClosLin`, `MemBuf`, `CodeSlot` and
   `ResToken` require one. Only trees enter tree constructors, destructors and the switch scrutinee.
   Pairing yields a copyable tree only for two copyable inputs. Unpairing preserves the input kind.
@@ -481,11 +493,15 @@ as replaceable graph programs. Start with [the existing policy search](lib/flywh
 Meter idle practice, pruning and nested search against the parent budget. Keep the verifier, objective,
 hardware harness, budget enforcer and single-use evaluation streams outside the editable program.
 
-A policy change may deliberately choose different answers. Check its interface and every delivered
-solution, then compare its performance with the incumbent on the same fresh requests in isolation.
-Keep evidence and rollback state. **Pass when** three successive generations improve verified solve
-rate or lifetime cost at equal budgets, both from identical starting libraries and with retained
-archives. Include a workload or hardware shift and a case where adaptation should stop.
+A policy change may either discover faster target code (target improvement) or discover the same certified
+artifact more cheaply (discovery improvement, where artifact identity means exact per-request output
+equality, not merely equal aggregate cost). Keep the two acceptance checks distinct: rejecting identical
+artifacts makes sense only for target search, never for discovery-cost search. Check the policy's interface
+and independently verify every delivered per-request result, then compare its performance with the incumbent
+on the same structurally fresh, disjoint cohorts in isolation. Keep evidence and rollback state. **Pass when**
+three consecutive generations (resetting on rejection) improve verified solve rate or lifetime cost at equal
+budgets, both from identical starting libraries and with retained archives. Include a workload or hardware
+shift and a case where adaptation should stop.
 
 ### Independent experiments
 
