@@ -1,6 +1,6 @@
 # Scores
 
-Every score, in one place (2026-12-18). Each axis's maximum is what `GOALS.md` asks for, split into
+Every score, in one place (2026-12-22). Each axis's maximum is what `GOALS.md` asks for, split into
 three or four clauses in [`_AXES.md`](_AXES.md#grading-the-maximum-and-the-clauses); every clause
 scores 0, ½ or 1 and the axis percentage is their weighted mean. The write-ups' scorecard notes are the
 evidence. `†` marks a value taken from general knowledge beyond the write-up; `?` marks a clause the
@@ -52,6 +52,7 @@ Weights: 1 · 1 · 1
 | Stellogen | 1 | 1 | 1 | 100 | code is a term that shape checkers unify against ([`KERNEL.md`](https://github.com/engboris/stellogen/blob/bf992848b0ef/KERNEL.md)); types are library constellations you can apply |
 | Nock / Hoon | 1 | 1 | 1 | 100 | formulas are nouns ([spec](https://docs.urbit.org/nock/definition)); Hoon's checker is written in Hoon ([`hoon.hoon`](https://github.com/urbit/urbit/blob/87d1772c31a5/pkg/arvo/sys/hoon.hoon)), and `mint` and `nest` are ordinary gates |
 | Thermite | 0 | 0 | 0 | 0 | Forge is an external tool and programs are never data |
+| Blood | ½(types & sigs) | 1 | 0 | 50 | [`std.meta`](https://github.com/anomalyco/blood/blob/ee77edfbe172fa973c0e30daa1d5461b44b53ec1/std/meta.blood#L258-L282) reflects types, layouts, services and fn signatures (never bodies) for `@deriver` AST generation; the ~624k-LOC compiler (`check/`, `own/`, `prove/`) is [self-hosted in pure Blood](https://github.com/anomalyco/blood/blob/ee77edfbe172fa973c0e30daa1d5461b44b53ec1/compiler/README.md#L3-L16) with no external solver; no user-callable checker function |
 | Indie AI-first cluster | 0 | ½(one member) | 0 | 17 | contracts + SMT on a host; [LSTS](https://github.com/Lambda-Mountain-Compiler-Backend/LSTS/blob/7e2db115eb5e/README.md)'s compiler is mostly written in LSTS |
 
 ## G2 Specification
@@ -97,6 +98,7 @@ Weights: 45 · 35 · 20
 | Stellogen | ½(value tests) | 0 | 0 | 22 | types are user-space test galaxies over values; no dependent types, no proofs; `==` is syntactic |
 | Nock / Hoon | 0 | 0 | 0 | 0 | structural types with variance; nothing states a value property; opcode 5 is structural equality |
 | Thermite | ½(contracts) | ½(solver-discharged) | ½(SMT-fragment) | 50 | contracts and invariants, solver-discharged along a recorded ladder; termination measures but no cost or resource types; SMT-fragment equality |
+| Blood | ½(runtime contracts) | 0 | 0 | 22 | `where` refinements and `requires`/`ensures` check at runtime ([`SECURITY.md`](https://github.com/anomalyco/blood/blob/ee77edfbe172fa973c0e30daa1d5461b44b53ec1/.github/SECURITY.md#L31); unsigned constant ranges carried in [`law.blood`](https://github.com/anomalyco/blood/blob/ee77edfbe172fa973c0e30daa1d5461b44b53ec1/compiler/check/sig/law.blood#L1-L6)); [`compiler/prove`](https://github.com/anomalyco/blood/blob/ee77edfbe172fa973c0e30daa1d5461b44b53ec1/compiler/prove/README.md#L5) discharges internal BIR safety guards rather than user proofs, and [`pkg/verify`](https://github.com/anomalyco/blood/blob/ee77edfbe172fa973c0e30daa1d5461b44b53ec1/pkg/verify/model.blood#L3-L8) is finite-state model-based testing; `std.Eq` runtime equality only |
 | Indie AI-first cluster | ½(contracts) | ½(solver-discharged) | 0 | 40 | Z3 contracts throughout, Aver and Verity borrowing Lean proofs; no equality story |
 
 ## G3 Trust
@@ -142,6 +144,7 @@ Weights: 40 · 40 · 20
 | Stellogen | 1 | 0 | 0 | 40 | ~3,200 lines with a normative spec and two trusted observations; checkers are user space; trust rests on paper theorems, no evidence objects to re-check |
 | Nock / Hoon | 1 | 0 | 0 | 40 | a page of spec, a conformance suite, independent interpreters, but no evidence for any of them to re-check; jets are asserted equivalences dispatched on intensional identity, an unbounded trusted surface with no evidence and no production differential check |
 | Thermite | ½(L4 via Lean) | ½(fragment evidence) | ½(audit replay) | 50 | L3 trusts Verus+Z3+rustc while L4 replays certificates through axiom-probed Lean; the manifest is a report, the Lean proofs are evidence for a fragment; audit re-derives the chain with independent replay but SMT verdicts carry nothing |
+| Blood | 0 | 0 | 0 | 0 | TCB is the ~624k-LOC compiler (`compiler/prove/` alone is ~29.5k LOC; [`SECURITY.md`](https://github.com/anomalyco/blood/blob/ee77edfbe172fa973c0e30daa1d5461b44b53ec1/.github/SECURITY.md#L27-L29) notes pre-alpha ownership gaps), `std`, runtime, LLVM and linked C; [`VerifiedUnit`](https://github.com/anomalyco/blood/blob/ee77edfbe172fa973c0e30daa1d5461b44b53ec1/compiler/prove/verify_bir.blood#L76-L85) gates internal BIR guard elision and [`witness.blood`](https://github.com/anomalyco/blood/blob/ee77edfbe172fa973c0e30daa1d5461b44b53ec1/compiler/prove/witness.blood#L59-L148) is 151 LOC, but `shadow_verify` is [off by default](https://github.com/anomalyco/blood/blob/ee77edfbe172fa973c0e30daa1d5461b44b53ec1/compiler/prove/kernel.blood#L777) and there are no user proofs or mechanized soundness proofs |
 | Indie AI-first cluster | 0 | 0 | 0 | 0 | contracts + SMT; Verity (Lean, zero axioms) is the exception |
 
 ## G4 Execution
@@ -187,6 +190,7 @@ Weights: 40 · 30 · 30
 | Stellogen | 0 | 0 | 0 | 0 | execution has "a horrible complexity" |
 | Nock / Hoon | ½(jetted interpreter) | 0 | ½(jets) | 35 | C and Rust interpreters with [jets](https://github.com/urbit/vere/blob/5f539cc221f0/pkg/noun/jets.c); the frozen spec models Nock itself, not the machine, and no checker reasons about it; `%bout` timing hints, cost as a value forbidden; jets run in C and return outputs only |
 | Thermite | 1 | ½(validated fragment) | ½(FFI) | 70 | native via rustc (Rust FFI via `#[slag]` boundaries, [`README.md`](https://github.com/maxinelevesque/Thermite3-staging/blob/2ba6d2ac4b6300d4df697ed7f97bd17edc6a1a38/README.md)); translation-validated lowering for a fragment; no cost model |
+| Blood | 1 | 0 | 1 | 70 | native LLVM (`-O3`/ThinLTO/PGO) + Wasm SIMD128 beating Rust on self-reported suites ([`bvr41.json`](https://github.com/anomalyco/blood/blob/ee77edfbe172fa973c0e30daa1d5461b44b53ec1/bench/receipts/bvr41.json#L24), [`csv.json`](https://github.com/anomalyco/blood/blob/ee77edfbe172fa973c0e30daa1d5461b44b53ec1/bench/receipts/csv.json#L19-L25)) with [`extern service` FFI](https://github.com/anomalyco/blood/blob/ee77edfbe172fa973c0e30daa1d5461b44b53ec1/docs/guide/ffi.md#L7-L18); no target model in a logic; [`std.perf`](https://github.com/anomalyco/blood/blob/ee77edfbe172fa973c0e30daa1d5461b44b53ec1/std/perf.blood#L1-L25) and [`Bencher`](https://github.com/anomalyco/blood/blob/ee77edfbe172fa973c0e30daa1d5461b44b53ec1/std/perf/bench.blood#L64-L76) return monotonic time, heap allocs/bytes, buffer copies, RSS and hardware PMU counters directly as Blood values |
 | Indie AI-first cluster | ½(per member) | ½(one member) | ½(per member) | 50 | [LSTS](https://github.com/Lambda-Mountain-Compiler-Backend/LSTS/blob/7e2db115eb5e/README.md) compiles to C and [CLR](https://github.com/ityonemo/clr/blob/320e281fbca8/README.md) rides on Zig; [Verity](https://github.com/lfglabs-dev/verity/blob/1a111d8803f6/README.md) is a verified compiler to EVM bytecode |
 
 ## G5 Search
@@ -232,6 +236,7 @@ Weights: 35 · 35 · 15 · 15
 | Stellogen | 0 | 0 | 0 | 0 | 0 | none intended |
 | Nock / Hoon | 0 | 0 | 0 | 0 | 0 | `honk`'s parity policy is a differential oracle, not a search |
 | Thermite | ½(agent loop) | ½(checker only) | ½(mutants) | 0 | 42 | a purpose-built external-agent loop with the checker and mutation scoring in it; no cost objective |
+| Blood | 0 | 0 | 0 | ½(compiler PGO) | 8 | no synthesis or built-in agent loop ([`blood-suggest`](https://github.com/anomalyco/blood/blob/ee77edfbe172fa973c0e30daa1d5461b44b53ec1/tools/blood-suggest/README.md#L3-L5) only tries up to four local names for a typed hole); release builds profile-guide `blood` on `check .` over its own bootstrap workspace ([`compiler-release.yml`](https://github.com/anomalyco/blood/blob/ee77edfbe172fa973c0e30daa1d5461b44b53ec1/.github/workflows/compiler-release.yml#L1212-L1225), [`build-linux-compiler-release.sh`](https://github.com/anomalyco/blood/blob/ee77edfbe172fa973c0e30daa1d5461b44b53ec1/tools/build-linux-compiler-release.sh#L31-L36)) |
 | Indie AI-first cluster | ½(agent loops) | ½(checker only) | ½(refutation challenges) | 0 | 42 | agent loops around contracts; Prove's refutation challenges |
 
 ## Approach (unscored)
@@ -274,4 +279,5 @@ How each project builds things disp's way: disp's bets from `FOUNDATIONS.md`, no
 | Stellogen | ½(no eval back) | 0 | 0 | — |
 | Nock / Hoon | 1 | 0 | ½(timing hints) | ½(asserted) |
 | Thermite | 0 | 0 | 0 | 0 |
+| Blood | 0 | 0 | ½(alloc/VM counts) | ½(BIR guard elision) |
 | Indie AI-first cluster | 0 | 0 | 0 | 0 |
