@@ -211,3 +211,46 @@ lower_bitexpr_gpu : Any := {arity, e} =>
 		let kernel := g_kernel(succ(arity), 1, 0, 0, 64, 1, body)
 		if (gpu_validate_kernel(kernel)) { Some(kernel) } else { None }
 	} else { None }
+
+open use raw "../raw_util.disp"
+
+raw let rec unary_bit_input := {e} =>
+	match e {
+		BVar(i) => i == 0,
+		BZero => true,
+		BOne => true,
+		BAdd(a, b) => unary_bit_input(a) && unary_bit_input(b),
+		BSub(a, b) => unary_bit_input(a) && unary_bit_input(b),
+		BAnd(a, b) => unary_bit_input(a) && unary_bit_input(b),
+		BOr(a, b) => unary_bit_input(a) && unary_bit_input(b),
+		BXor(a, b) => unary_bit_input(a) && unary_bit_input(b),
+		BNot(a) => unary_bit_input(a),
+		BNeg(a) => unary_bit_input(a),
+		BShl1(a) => unary_bit_input(a),
+		BShr1(a) => unary_bit_input(a),
+		_ => false,
+	}
+
+raw let loop_finish := [XInstr.ShlImm(Reg.RAX, 32), XInstr.ShrImm(Reg.RAX, 32), XInstr.Ret]
+
+/// Strip the trailing 32-bit mask + return so the loop masks once on exit.
+raw let rec strip_loop_finish := {code, rev} =>
+	if (code == loop_finish) { Some(raw_rev(rev)) }
+	else if (code.is_nil) { None }
+	else { strip_loop_finish(code.tail, cons(code.head, rev)) }
+
+/// Lower any unary `BitExpr` into a counted x86-64 loop (`RDI = x0`, `RSI = iters`).
+raw lower_unary_loop_x86 : Any := {e, inc_after} =>
+	if (not(unary_bit_input(e))) { None }
+	else if let Some(code) = lower_bitexpr_x86(e) {
+		if let Some(body) = strip_loop_finish(code, []) {
+			let inc := if (inc_after) { [XInstr.AddImm32(Reg.RAX, 1)] } else { [] }
+			let loop := append(body, append(inc, [
+				XInstr.MovReg(Reg.RDI, Reg.RAX),
+				XInstr.SubImm32(Reg.RSI, 1),
+				XInstr.Jcc(Cond.NE, 3)
+			]))
+			Some([XInstr.MovReg(Reg.RAX, Reg.RDI), XInstr.CmpImm32(Reg.RSI, 0),
+				XInstr.Jcc(Cond.E, raw_nat_add(3, length(loop))), ...append(loop, loop_finish)])
+		} else { None }
+	} else { None }
