@@ -26,7 +26,7 @@ Cells are `symbol percent`: the share of what `GOALS.md` asks for, per [`_AXES.m
 | Project | G1 | G2 | G3 | G4 | G5 | Closest to disp on |
 |---|:--:|:--:|:--:|:--:|:--:|---|
 | *disp theoretical* | ✅ 100% | ✅ 100% | ✅ 90% | ✅ 100% | ✅ 85% | not built: [what the design's arguments reach](_AXES.md#where-disp-could-get-in-theory) |
-| *disp today* | ✅ 100% | ✅ 90% | ◐ 70% | ◐ 65% | ◐ 68% | [what the repo has](_AXES.md#where-disp-is-today) as of `b25a2c407229` |
+| *disp today* | ✅ 100% | ✅ 90% | ◐ 70% | ◐ 65% | ◐ 68% | [what the repo has](_AXES.md#where-disp-is-today) as of `46a1b2bd3e30` |
 | [**HVM4 / Interaction Calculus**](hvm4.md) | ✗ 17% | ✗ 0% | ✗ 0% | ◐ 55% | ✗ 18% | the *search substrate*: label-coordinated duplication and superposition, shipped but dormant |
 | [**Bend 2 / BendTT / BendRT**](bend2.md) | ✗ 0% | ◐ 72% | ◐ 40% | ◐ 55% | ◐ 35% | the shipped *law / proof / gate* loop, and consistency from affinity instead of universes |
 | [**Vine / Ivy / IVM**](vine.md) | ✗ 17% | ✗ 0% | ✗ 0% | ◐ 35% | ✗ 0% | the *net runtime* disp's Rust net evaluator was modelled on; copying done by code, so one copier is enough |
@@ -75,7 +75,7 @@ assembly that beats compilers, and a search scored by that checker and measured 
 straight-line code only. Nobody's search writes its own score functions yet, and nobody has aimed an optimizer at its own full codebase end-to-end.
 
 disp's theoretical row is not comparable to the others: it is what the design's arguments say
-disp could reach, while the others show what ships. Compare them with the *disp today* row instead: a 471-line algebraic-effect core kernel (`core/kernel.disp`) mechanically proved sound in Lean 4 & Rocq 9, a verified `FO_IR -> WTModule` compiler + Cranelift/V8 SIMD backend returning `(ops, misses)` as values (running all 10 CLBG benchmarks at ~2× of C), and an optimization flywheel that self-compiles Disp's own pure-Disp e-graph and optimizer.
+disp could reach, while the others show what ships. Compare them with the *disp today* row instead: a 751-line algebraic-effect core kernel (`core/kernel.disp`, plus 10 verified extension power tiers in `core/power_kernels.disp`) mechanically proved sound in Lean 4 & Rocq 9, a zero-TS self-hosted native ELF64 compiler (`disp-native`, running all 10 CLBG benchmarks from the staged x86-64 DSL at `0.65×–2.89×` `gcc -O3`), certified pure-Disp x86-64 translation validation (`lib/x86/verify.disp`), a SPIR-V 1.3 Vulkan GPU backend, and a pure-Disp flywheel (`lib/flywheel/`) that profiles and self-optimizes the compiler itself.
 
 disp's bet is about the route: a substrate with no quotation layer, so the optimizer reads the same
 thing that runs, with nothing trusted to connect the two. Lean and Rocq meet the goal's substrate
@@ -91,31 +91,34 @@ untested at scale, and the [unscored approach table](_SCORES.md#approach-unscore
 - **G2 (specification):** Lean, Rocq, Agda and Idris have far larger mature libraries than disp, and on equality
   Nova (extensional), Agda, Blight and [AnTT](rattle.md) (cubical) and Narya (observational) have built-in computable transport,
   whereas disp's minimal verified core (`core/kernel.disp`) currently encodes observational `ObsPath`, Leibniz `Id`,
-  setoids, and two-point `PathI` (`Interval := Bool`) in libraries (`lib/eq.disp`, `lib/cubical.disp`, `lib/theories/cubical.disp`)
-  without a primitive cubical interval. Dedukti and Andromeda let the user add equality rules: Dedukti assumes
+  `Setoid`/`QuotMap`, open `PER`, two-point `PathI`, lawful 2-box `CartKan`, `CartUA.GluePSh`, and circle 1-groupoid `S1Gpd`
+  in axiom-free libraries (`lib/eq.disp`, `lib/per.disp`, `lib/presheaf/`, `lib/groupoid_s1.disp`)
+  without a primitive cubical interval or general Kan `comp`. Dedukti and Andromeda let the user add equality rules: Dedukti assumes
   they are confluent and terminating, Andromeda admits only the shapes its checker can use soundly.
 - **G3 (trust):** MM0, Blight and CakeML lead with tiny audited cores and independent second checkers, which disp's
   design doesn't have even in theory; Nova, Lean and
   Rocq match the architecture. Dedukti has independent checkers and exists to re-check other
-  provers. disp's 471-line algebraic-effect core (`core/kernel.disp`, 1,204 LOC across `core/*.disp`) is mechanically
-  proved sound in both Lean 4 (`core/lean/`) and Rocq 9 (`core/rocq/`) with zero `sorry`/`Admitted`, and certifies
-  `.opt.disp` guards, Layer 1 U64 + e-graph rewrites, inductive Wasm loops, and `FO_IR -> WTModule` lowering.
+  provers. disp's 751-line algebraic-effect core (`core/kernel.disp`, 1,375 non-test LOC across core files, plus 221-line
+  `core/power_kernels.disp`) is mechanically proved sound in both Lean 4 (`core/lean/`) and Rocq 9 (`core/rocq/`) with zero
+  `sorry`/`Admitted`, and certifies `.opt.disp`/certified guards, the pure-Disp x86-64 translation validator (`lib/x86/verify.disp`),
+  `FO_IR -> WTModule` lowering, GPU/SPIR-V 1.3 certificates (`lib/gpu/proofs.disp`), and derived recursive equations.
 - **G4 (execution):** Verus/Rust ≈ Mojo ≈ Vx ≈ ATS ≈ Soma ≈ Bend 2 on raw speed; CakeML, MM0 and the
   Jasmin/bedrock2 line have the verified path to the machine, Low* a model of C, and Vx a declared
   model of the memory hierarchy that its type checker reads and prices transfers with: a model of
   the machine's resources, where the others model what its instructions do.
   [Rattle](rattle.md) carries contracts from its intermediate representation to an x86-64 Linux
   process model, even when a verified assembly routine replaces a loop. On cost-returning execution,
-  disp's `wasm_exec` now returns `(ops, misses)` as disp values calibrated against Cranelift ns, and
+  disp's `IO.bench_x86`, `Cost.native`, `image_profile`, deterministic x86-64 OOO simulator (`lib/x86/sim.disp`),
+  and `lib/wasm/eval.disp` return hardware cycles/timings and deterministic cost directly as disp values, and
   [Blood](blood.md)'s `std.perf` returns monotonic time, heap allocs/bytes, buffer copies, RSS, and
   hardware PMU counters directly as Blood values, while CryptOpt's measuring lives in its external
   tool and HVM4, Vine and Telomare only print cost beside the run.
 - **G5 (search):** CryptOpt (randomized, certified) and Verus+IDS (neural, with cost in the loop)
   lead externally; HVM4's superposition enumeration ships for values only and is dormant, and Bend 2's search is
-  a commercial LLM outside the language. disp's flywheel (`evaluators/wasm-eval/flywheel/`) now pairs
-  combinatorial + proof-producing Disp e-graph + `egg` + optional LLM search with kernel certification,
-  calibrated cost, self-compiled pure-Disp optimizer modules (`self-host.ts`), auto `.opt.disp` / repr upgrades,
-  and disp-native `meta_score` over strategies, though orchestration is still TypeScript.
+  a commercial LLM outside the language. disp's pure-Disp flywheel (`lib/flywheel/`, zero TypeScript, built via
+  `self-build --with-optimizer`) pairs x86 tactic search, derived recursive equations (`lib/flywheel/derive/`),
+  compiler slot search (`memo`/`x86`), and optional replay-verified LLM proposals with kernel/translation-validator/ELF-audit
+  certification, measured hardware cycles/wall time, self-optimizing compiler generations, and policy transfer.
 
 ### The four results that most change the picture
 
