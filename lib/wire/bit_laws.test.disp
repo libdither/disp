@@ -36,6 +36,11 @@ test band(5, w12, bneg(5, w12)) = u32_lo(U64.of_nat(4))
 test band(5, w12, bdec(5, w12)) = u32_lo(U64.of_nat(8))
 test bdec(5, w12) = bsub(5, w12, one_word(5))
 test bsub(5, hi32, hi32) = zeros(5)
+test bsub(0, plus(0, true, true), true) = true
+test bsub(5, plus(5, max32, w42), w42) = max32
+test bsub(5, zeros(5), hi32) = bneg(5, hi32)
+test bxor(5, mid32, hi32) = bxor(5, hi32, mid32)
+test band(5, mid32, hi32) = band(5, hi32, mid32)
 test plus(5, band(5, mid32, bneg(5, mid32)), band(5, mid32, bdec(5, mid32))) = mid32
 
 // The first set bit is in the high half, or absent.

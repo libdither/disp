@@ -30,6 +30,22 @@ rec bxor : {d : Nat} -> (Word(d) -> Word(d) -> Word(d)) := {d} =>
 	if (is_zero(d)) { xor_bit }
 	else { {a, b} => { let k := nat_pred(d); (bxor(k, a.fst, b.fst), bxor(k, a.snd, b.snd)) } }
 
+/// Bitwise AND is commutative at every depth.
+rec band_comm : {d : Nat} -> ({a : Word(d), b : Word(d)} -> Eq(band(d, a, b), band(d, b, a))) := {d} =>
+	if (is_zero(d)) { {_a, b} => if (b) { qed } else { qed } }
+	else { {a, b} => {
+		let k := nat_pred(d)
+		seq(band_comm(k, a.fst, b.fst), seq(band_comm(k, a.snd, b.snd), qed))
+	} }
+
+/// Bitwise XOR is commutative at every depth.
+rec bxor_comm : {d : Nat} -> ({a : Word(d), b : Word(d)} -> Eq(bxor(d, a, b), bxor(d, b, a))) := {d} =>
+	if (is_zero(d)) { {a, b} => if (a) { if (b) { qed } else { qed } } else { if (b) { qed } else { qed } } }
+	else { {a, b} => {
+		let k := nat_pred(d)
+		seq(bxor_comm(k, a.snd, b.snd), seq(bxor_comm(k, a.fst, b.fst), qed))
+	} }
+
 /// Bitwise NOT on depth-`d` words.
 rec bnot : {d : Nat} -> (Word(d) -> Word(d)) := {d} =>
 	if (is_zero(d)) { not }
@@ -103,6 +119,21 @@ rec adc_bnot_true : {d : Nat} -> ({a : Word(d)} -> Eq(adc(d, a, bnot(d, a), true
 /// Self-subtraction cancels to zero at any depth `d`.
 bsub_self : {d : Nat, a : Word(d)} -> Eq(bsub(d, a, a), zeros(d)) :=>
 	seq(adc_bnot_true(d, a), qed)
+
+let rec sub_rotate : {d : Nat, a : Word(d), b : Word(d)} ->
+	Eq(bsub(d, plus(d, a, b), b), plus(d, bsub(d, b, b), a)) :=>
+	adc_plus_carry(d, a, b, bnot(d, b))
+
+let rec sub_right : {d : Nat, a : Word(d), b : Word(d)} -> Eq(plus(d, bsub(d, b, b), a), a) :=>
+	seq(adc_bnot_true(d, b), seq(adc_left(d, a), qed))
+
+/// Subtraction cancels a wrapping addition, including when the sum overflowed.
+rec bsub_add_cancel : {d : Nat, a : Word(d), b : Word(d)} -> Eq(bsub(d, plus(d, a, b), b), a) :=>
+	seq(sub_rotate(d, a, b), seq(sub_right(d, a, b), qed))
+
+/// Subtraction from zero is two's complement negation.
+bsub_zero_l_eq_bneg : {d : Nat, a : Word(d)} -> Eq(bsub(d, zeros(d), a), bneg(d, a)) :=>
+	seq(adc_comm(d, zeros(d), bnot(d, a), true), qed)
 
 let rec bnot_zeros : {d : Nat} -> Eq(bnot(d, zeros(d)), ones(d)) := {d} =>
 	if (is_zero(d)) { qed }
@@ -193,7 +224,7 @@ avg_floor_carryless_ok : {d : Nat, a : Word(d), b : Word(d)} ->
 	seq(avg_c(d, a, b, false, false), qed)
 
 /// Replacing each bit pair by its OR and AND preserves its sum and carry.
-let rec adc_or_and : {d : Nat} -> ({a : Word(d), b : Word(d), c : Bool} ->
+rec adc_or_and : {d : Nat} -> ({a : Word(d), b : Word(d), c : Bool} ->
 	Eq(adc(d, a, b, c), adc(d, bor(d, a, b), band(d, a, b), c))) := {d} =>
 	if (is_zero(d)) { {_a, _b, _c} => qed }
 	else { {a, b, c} => {
@@ -221,7 +252,7 @@ add_eq_xor_plus_shl1_and : {d : Nat, a : Word(d), b : Word(d)} ->
 }
 
 /// Disjoint words add without carries.
-disjoint_add_eq_or : {d : Nat, a : Word(d), b : Word(d)} ->
+rec disjoint_add_eq_or : {d : Nat, a : Word(d), b : Word(d)} ->
 	Eq(band(d, a, b), zeros(d)) -> Eq(adc(d, a, b, false), (bor(d, a, b), false)) :=
 	{d, a, b, z} => if (is_leaf(z)) { seq(adc_or_and(d, a, b, false), seq(adc_zero(d, bor(d, a, b)), qed)) } else { qed }
 

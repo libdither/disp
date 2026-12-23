@@ -137,6 +137,23 @@ plus_assoc : {d : Nat, a : Word(d), b : Word(d), c : Word(d)} ->
 			seq(link(d, b, c, a),
 				seq(plus_comm(d, plus(d, b, c), a), qed))))
 
+let rec carry_last : {d : Nat} -> ({a : Word(d), b : Word(d), c : Word(d)} ->
+	Eq(adc(d, plus(d, a, b), c, true).fst, ref3(d, a, b, c, (true, false)).fst)) := {d} =>
+	{a, b, c} => seq(three_ok(d, a, b, c, false, true), qed)
+
+let rec carry_first : {d : Nat} -> ({a : Word(d), b : Word(d), c : Word(d)} ->
+	Eq(plus(d, adc(d, a, b, true).fst, c), ref3(d, a, b, c, (true, false)).fst)) := {d} =>
+	{a, b, c} => seq(three_ok(d, a, b, c, true, false), qed)
+
+let rec rotate_carry : {d : Nat} -> ({a : Word(d), b : Word(d), c : Word(d)} ->
+	Eq(ref3(d, a, b, c, (true, false)).fst, ref3(d, b, c, a, (true, false)).fst)) := {d} =>
+	{a, b, c} => seq(rotate(d, a, b, c, (true, false)), qed)
+
+/// Move the carry-in of the second addition to the sum of the last two operands.
+rec adc_plus_carry : {d : Nat} -> ({a : Word(d), b : Word(d), c : Word(d)} ->
+	Eq(adc(d, plus(d, a, b), c, true).fst, plus(d, adc(d, b, c, true).fst, a))) := {d} =>
+	{a, b, c} => seq(carry_last(d, a, b, c), seq(rotate_carry(d, a, b, c), seq(carry_first(d, b, c, a), qed)))
+
 /// Four-word reassociation: `((a + b) + c) + e = (a + b) + (c + e)` at any depth `d`.
 plus4_reassoc : {d : Nat, a : Word(d), b : Word(d), c : Word(d), e : Word(d)} ->
 	Eq(plus(d, plus(d, plus(d, a, b), c), e), plus(d, plus(d, a, b), plus(d, c, e))) :=>

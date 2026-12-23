@@ -1,0 +1,55 @@
+open use "../surface.disp"
+open use "../option.disp"
+open use "word_laws.disp"
+open use "bit_laws.disp"
+
+let elab_settings := cons(("seed_depth", 8), elab_settings)
+
+/// Word expressions shared by synthesis, proof replay and lowering.
+export Enum.idx("BitExpr", Enum.fix({Self} => <
+	BVar : [Nat], BZero, BOne,
+	BAdd : [Self, Self], BSub : [Self, Self],
+	BAnd : [Self, Self], BOr : [Self, Self], BXor : [Self, Self],
+	BNot : [Self], BNeg : [Self], BShl1 : [Self], BShr1 : [Self]
+>))
+
+let rec eval_expr : BitExpr -> ({d : Nat} -> (Nat -> Word(d)) -> Word(d)) := {e, d, env} =>
+	match e {
+		BVar(i) => env(i),
+		BZero => zeros(d),
+		BOne => one_word(d),
+		BAdd(l, r) => plus(d, eval_expr(l, d, env), eval_expr(r, d, env)),
+		BSub(l, r) => bsub(d, eval_expr(l, d, env), eval_expr(r, d, env)),
+		BAnd(l, r) => band(d, eval_expr(l, d, env), eval_expr(r, d, env)),
+		BOr(l, r) => bor(d, eval_expr(l, d, env), eval_expr(r, d, env)),
+		BXor(l, r) => bxor(d, eval_expr(l, d, env), eval_expr(r, d, env)),
+		BNot(x) => bnot(d, eval_expr(x, d, env)),
+		BNeg(x) => bneg(d, eval_expr(x, d, env)),
+		BShl1(x) => shl1(d, eval_expr(x, d, env)),
+		BShr1(x) => shr1(d, eval_expr(x, d, env)),
+	}
+
+/// Evaluate a concrete expression in a word environment of any depth.
+bit_eval : {d : Nat} -> (Nat -> Word(d)) -> BitExpr -> Word(d) := {d, env, e} => eval_expr(e, d, env)
+
+/// Input of a unary Track B program.
+bit_var0 : BitExpr := BitExpr.BVar(0)
+
+let clear := {x} => BitExpr.BAnd(x, BitExpr.BSub(x, BitExpr.BOne))
+
+/// Clear the least significant set bit of the input.
+clear_lsb_expr : BitExpr := clear(bit_var0)
+
+/// Keep only the least significant set bit of the input.
+isolate_lsb_expr : BitExpr := BitExpr.BAnd(bit_var0, BitExpr.BNeg(bit_var0))
+
+/// Clear the two least significant set bits, or return zero if fewer are set.
+clear_two_lsbs_expr : BitExpr := clear(clear_lsb_expr)
+
+/// Decode a Track B atom, rejecting indices outside the four-entry dictionary.
+rec track_b_atom : Nat -> Option(BitExpr) := {i} =>
+	if (is_zero(i)) { Some(bit_var0) }
+	else if (i == 1) { Some(clear_lsb_expr) }
+	else if (i == 2) { Some(isolate_lsb_expr) }
+	else if (i == 3) { Some(clear_two_lsbs_expr) }
+	else { None }
