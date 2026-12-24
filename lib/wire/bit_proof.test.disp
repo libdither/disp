@@ -3,7 +3,6 @@ open use "../option.disp"
 open use "word_laws.disp"
 open use "bit_laws.disp"
 open use "bit_proof.disp"
-open use raw "../list.disp"
 
 let x := ShiftExpr.SAtom(0)
 let y := ShiftExpr.SAtom(1)

@@ -8,11 +8,13 @@ from functools import cache
 import json
 import os
 from pathlib import Path
+import queue
 import re
 import shlex
 import subprocess
 import tempfile
-from time import perf_counter_ns
+import threading
+from time import perf_counter_ns, sleep
 
 ROOT = Path(__file__).resolve().parents[1]
 DISP = Path(os.environ.get("DISP_NATIVE") or ROOT / ".disp-cache/native/disp")
@@ -577,35 +579,410 @@ def replay_tests(study):
 ARMS = ("brute", "cold", "warm")
 
 
-def shift_references(gen):
-    def atom(i):
-        return ("SAtom", i)
+def bit_references(gen):
+    x = ("BVar", 0)
+
+    def clear(e):
+        return ("BAnd", e, ("BSub", e, ("BOne",)))
+
+    atoms = (x, clear(x), ("BAnd", x, ("BNeg", x)), clear(clear(x)))
 
     def times(k):
-        return atom(0) if k == 1 else ("SAdd", atom(0), times(k - 1))
+        return x if k == 1 else ("BAdd", x, times(k - 1))
 
     return {
-        1: {"triple_x": times(3), "isolate_lsb": atom(2), "clear_lsb": atom(1), "five_x": times(5)},
-        2: {"gray_code": None, "six_x": times(6), "nine_x": times(9), "ten_x": times(10),
-            "clear_two_lsbs": atom(3), "triple_plus_clear_lsb": ("SAdd", times(3), atom(1))},
-        3: {"bitwise_nand": None, "eleven_x": times(11), "fifteen_x": times(15),
-            "eighteen_x": times(18), "six_x_plus_isolate_lsb": ("SAdd", times(6), atom(2)),
-            "nine_x_plus_clear_lsb": ("SAdd", times(9), atom(1)), "nine_x_xor_clear_lsb": None},
-        4: {"logical_half_difference": None, "twenty_one_x": times(21),
-            "twenty_seven_x": times(27), "thirty_x": times(30), "thirty_three_x": times(33),
-            "fifteen_x_plus_clear_two_lsbs": ("SAdd", times(15), atom(3))},
+        1: {"triple_x": times(3), "isolate_lsb": atoms[2], "clear_lsb": atoms[1], "five_x": times(5)},
+        2: {"gray_code": None, "six_x": times(6), "seven_x": times(7), "nine_x": times(9),
+            "ten_x": times(10), "clear_two_lsbs": atoms[3], "triple_plus_clear_lsb": ("BAdd", times(3), atoms[1])},
+        3: {"bitwise_nand": None, "eleven_x": times(11), "fifteen_x": times(15), "eighteen_x": times(18),
+            "six_x_plus_isolate_lsb": ("BAdd", times(6), atoms[2]),
+            "nine_x_plus_clear_lsb": ("BAdd", times(9), atoms[1]),
+            "nine_x_xor_clear_lsb": ("BXor", times(9), atoms[1])},
+        4: {"logical_half_difference": None, "twenty_one_x": times(21), "twenty_seven_x": times(27),
+            "thirty_x": times(30), "thirty_one_x": times(31), "thirty_three_x": times(33),
+            "fifteen_x_plus_clear_two_lsbs": ("BAdd", times(15), atoms[3])},
     }[gen]
 
 
-def expand_shift(e):
-    def clear(x):
-        return ("BAnd", x, ("BSub", x, ("BOne",)))
+TRACK_B_ATOMS = (
+    ("BVar", 0),
+    ("BAnd", ("BVar", 0), ("BSub", ("BVar", 0), ("BOne",))),
+    ("BAnd", ("BVar", 0), ("BNeg", ("BVar", 0))),
+    ("BAnd", ("BAnd", ("BVar", 0), ("BSub", ("BVar", 0), ("BOne",))),
+     ("BSub", ("BAnd", ("BVar", 0), ("BSub", ("BVar", 0), ("BOne",))), ("BOne",))),
+)
 
-    if e[0] == "SAtom":
-        x = ("BVar", 0)
-        return (x, clear(x), ("BAnd", x, ("BNeg", x)), clear(clear(x)))[e[1]]
-    op = {"SZero": "BZero", "SAdd": "BAdd", "SShl1": "BShl1"}[e[0]]
-    return (op, *map(expand_shift, e[1:]))
+TRACK_B_ATOM_NAMES = (
+    "bit_var0",
+    "clear_lsb_expr",
+    "isolate_lsb_expr",
+    "clear_two_lsbs_expr",
+)
+
+TRACK_B_TIMES_SPECS = {
+    3: "triple_x_spec",
+    5: "five_x_spec",
+    6: "six_x_spec",
+    7: "seven_x_spec",
+    9: "nine_x_spec",
+    10: "ten_x_spec",
+    11: "eleven_x_spec",
+    15: "fifteen_x_spec",
+    18: "eighteen_x_spec",
+    21: "twenty_one_x_spec",
+    27: "twenty_seven_x_spec",
+    30: "thirty_x_spec",
+    31: "thirty_one_x_spec",
+    33: "thirty_three_x_spec",
+}
+
+
+def expand_shift_expr(e):
+    """Expand a parsed `ShiftExpr` tuple using the fixed Track B atom table."""
+    kind = e[0]
+    if kind == "SAtom":
+        require(0 <= e[1] < len(TRACK_B_ATOMS), "ShiftExpr atom out of Track B range")
+        return TRACK_B_ATOMS[e[1]]
+    if kind == "SZero":
+        return ("BZero",)
+    if kind == "SAdd":
+        return ("BAdd", expand_shift_expr(e[1]), expand_shift_expr(e[2]))
+    if kind == "SShl1":
+        return ("BShl1", expand_shift_expr(e[1]))
+    raise RuntimeError(f"unknown ShiftExpr {kind}")
+
+
+def shift_atoms_used(e):
+    kind = e[0]
+    if kind == "SAtom":
+        return {e[1]}
+    if kind == "SZero":
+        return set()
+    if kind == "SShl1":
+        return shift_atoms_used(e[1])
+    if kind == "SAdd":
+        return shift_atoms_used(e[1]) | shift_atoms_used(e[2])
+    raise RuntimeError(f"unknown ShiftExpr {kind}")
+
+
+def match_times_x(e):
+    """Return `k >= 2` iff `e` is the canonical right-associated sum of `k` copies of `BVar(0)`."""
+    k = 0
+    cur = e
+    while cur[0] == "BAdd" and cur[1] == ("BVar", 0):
+        k += 1
+        cur = cur[2]
+    if k >= 1 and cur == ("BVar", 0):
+        return k + 1
+    return None
+
+
+def compact_bit_ref(e):
+    """Return a concise named `bit_specs.disp` / `bit_expr.disp` term equal to `e` when one exists."""
+    if e in TRACK_B_ATOMS:
+        return TRACK_B_ATOM_NAMES[TRACK_B_ATOMS.index(e)]
+    k = match_times_x(e)
+    if k is not None:
+        return TRACK_B_TIMES_SPECS.get(k, f"times_x({k})")
+    return None
+
+
+class LinearProofBuilder:
+    """Memoizes DAG-shared opaque `let rec` linear-weight lemmas for a Track B receipt module."""
+
+    def __init__(self):
+        self.decls = []
+        self.needs_bit_cert = False
+        self._expr_vars = {}
+        self._lin_cache = {}
+        self._times_cache = {}
+        self._sub_cache = {}
+        self._eq_cache = {}
+        self._next_id = 0
+
+    def _fresh(self, prefix):
+        self._next_id += 1
+        return f"{prefix}{self._next_id}"
+
+    def _base_word(self, atom_idx):
+        return "rho(0)" if atom_idx == 0 else f"bit_eval(d, rho, {TRACK_B_ATOM_NAMES[atom_idx]})"
+
+    def _expr_let(self, bit_e):
+        named = compact_bit_ref(bit_e)
+        if named is not None:
+            return named
+        if bit_e in self._expr_vars:
+            return self._expr_vars[bit_e]
+        op = bit_e[0]
+        if op in ("BAdd", "BSub", "BAnd", "BOr", "BXor"):
+            rhs = f"BitExpr.{op}({self._expr_let(bit_e[1])}, {self._expr_let(bit_e[2])})"
+        elif op in ("BNot", "BNeg", "BShl1", "BShr1"):
+            rhs = f"BitExpr.{op}({self._expr_let(bit_e[1])})"
+        else:
+            rhs = emit(bit_e)
+        name = self._fresh("e_")
+        self.decls.append(f"let {name} : BitExpr := {rhs}")
+        self._expr_vars[bit_e] = name
+        return name
+
+    def emit_shift_weight(self, s_expr, atom_idx, expr_ref=None):
+        """Emit shared O(DAG-size) `Eq(bit_eval(d, rho, e), times_w(d, w, base))` lemma."""
+        expanded = expand_shift_expr(s_expr)
+        if atom_idx == 0:
+            k = match_times_x(expanded)
+            if k is not None:
+                target = expr_ref if expr_ref is not None else compact_bit_ref(expanded)
+                key = (target, k)
+                if key not in self._times_cache:
+                    lname = self._fresh("lt_")
+                    self.decls.append(
+                        f"let rec {lname} : {{d : Nat}} -> ({{rho : Nat -> Word(d)}} -> "
+                        f"Eq(bit_eval(d, rho, {target}), times_w(d, {k}, rho(0)))) := "
+                        f"{{d, rho}} => lin_times_x(d, rho, {k})"
+                    )
+                    self._times_cache[key] = lname
+                return target, k, f"{self._times_cache[key]}(d, rho)"
+        key = (atom_idx, s_expr)
+        if key in self._lin_cache:
+            evar, w, call = self._lin_cache[key]
+            return evar, w, call
+        base_w = self._base_word(atom_idx)
+        kind = s_expr[0]
+        if kind == "SZero":
+            res = ("BitExpr.BZero", 0, f"lin_zero(d, rho, {base_w})")
+        elif kind == "SAtom":
+            require(s_expr[1] == atom_idx, "mixed atoms in single-atom linear derivation")
+            if atom_idx == 0:
+                res = ("bit_var0", 1, "lin_var0(d, rho)")
+            else:
+                aname = TRACK_B_ATOM_NAMES[atom_idx]
+                res = (aname, 1, f"lin_atom(d, rho, {aname})")
+        elif kind == "SShl1":
+            avar, wa, acall = self.emit_shift_weight(s_expr[1], atom_idx)
+            bit_e = ("BShl1", expand_shift_expr(s_expr[1]))
+            evar = self._expr_vars.get(bit_e)
+            if evar is None:
+                evar = self._fresh("e_")
+                self.decls.append(f"let {evar} : BitExpr := BitExpr.BShl1({avar})")
+                self._expr_vars[bit_e] = evar
+            w = 2 * wa
+            lname = self._fresh("lw_")
+            self.decls.append(
+                f"let rec {lname} : {{d : Nat}} -> ({{rho : Nat -> Word(d)}} -> "
+                f"Eq(bit_eval(d, rho, {evar}), times_w(d, {w}, {base_w}))) := "
+                f"{{d, rho}} => lin_shl1(d, rho, {base_w}, {avar}, {wa}, {acall})"
+            )
+            res = (evar, w, f"{lname}(d, rho)")
+        elif kind == "SAdd":
+            avar, wa, acall = self.emit_shift_weight(s_expr[1], atom_idx)
+            bvar, wb, bcall = self.emit_shift_weight(s_expr[2], atom_idx)
+            bit_e = ("BAdd", expand_shift_expr(s_expr[1]), expand_shift_expr(s_expr[2]))
+            evar = self._expr_vars.get(bit_e)
+            if evar is None:
+                evar = self._fresh("e_")
+                self.decls.append(f"let {evar} : BitExpr := BitExpr.BAdd({avar}, {bvar})")
+                self._expr_vars[bit_e] = evar
+            w = wa + wb
+            lname = self._fresh("lw_")
+            self.decls.append(
+                f"let rec {lname} : {{d : Nat}} -> ({{rho : Nat -> Word(d)}} -> "
+                f"Eq(bit_eval(d, rho, {evar}), times_w(d, {w}, {base_w}))) := "
+                f"{{d, rho}} => lin_add(d, rho, {base_w}, {avar}, {bvar}, {wa}, {wb}, {acall}, {bcall})"
+            )
+            res = (evar, w, f"{lname}(d, rho)")
+        else:
+            raise RuntimeError(f"unknown ShiftExpr {kind}")
+        self._lin_cache[key] = res
+        return res
+
+    def _shift_weight_val(self, s_expr):
+        kind = s_expr[0]
+        if kind == "SZero":
+            return 0
+        if kind == "SAtom":
+            return 1
+        if kind == "SShl1":
+            return 2 * self._shift_weight_val(s_expr[1])
+        if kind == "SAdd":
+            return self._shift_weight_val(s_expr[1]) + self._shift_weight_val(s_expr[2])
+        raise RuntimeError(f"unknown ShiftExpr {kind}")
+
+    def _single_atom_pair_match(self, a_shift, b_shift):
+        atoms = shift_atoms_used(a_shift) | shift_atoms_used(b_shift)
+        return len(atoms) <= 1 and self._shift_weight_val(a_shift) == self._shift_weight_val(b_shift)
+
+    def _emit_shift_pair(self, a_shift, b_shift):
+        a_bit = expand_shift_expr(a_shift)
+        b_bit = expand_shift_expr(b_shift)
+        a_ref = compact_bit_ref(a_bit)
+        a_term = a_ref if a_ref is not None else self._expr_let(a_bit)
+        if a_bit == b_bit:
+            return a_term, a_term, f"bit_refl_sound(d, rho, {a_term})"
+        res = self.emit_shift_eq(a_term, None, a_shift, b_shift, s_ref=a_ref)
+        require(res is not None, "expected single-atom shift pair")
+        b_term, pf = res
+        return a_term, b_term, pf
+
+    def emit_shift_eq(self, s_term, i_term, s_shift, i_shift, s_ref=None):
+        atoms = shift_atoms_used(s_shift) | shift_atoms_used(i_shift)
+        if len(atoms) > 1:
+            if s_shift[0] == "SAdd" and i_shift[0] == "SAdd":
+                sl, sr = s_shift[1], s_shift[2]
+                il, ir = i_shift[1], i_shift[2]
+                if self._single_atom_pair_match(sl, il) and self._single_atom_pair_match(sr, ir):
+                    sl_t, il_t, lpf = self._emit_shift_pair(sl, il)
+                    sr_t, ir_t, rpf = self._emit_shift_pair(sr, ir)
+                    out_term = f"BitExpr.BAdd({il_t}, {ir_t})"
+                    return out_term, f"bit_add_cong(d, rho, {sl_t}, {il_t}, {sr_t}, {ir_t}, {lpf}, {rpf})"
+                if self._single_atom_pair_match(sl, ir) and self._single_atom_pair_match(sr, il):
+                    sl_t, ir_t, lpf = self._emit_shift_pair(sl, ir)
+                    sr_t, il_t, rpf = self._emit_shift_pair(sr, il)
+                    out_term = f"BitExpr.BAdd({il_t}, {ir_t})"
+                    return out_term, f"bit_add_swap(d, rho, {sl_t}, {ir_t}, {sr_t}, {il_t}, {lpf}, {rpf})"
+            return None
+        atom_idx = next(iter(atoms), 0)
+        base_w = self._base_word(atom_idx)
+        _, ws, hs_call = self.emit_shift_weight(s_shift, atom_idx, expr_ref=s_ref)
+        ivar, wi, hi_call = self.emit_shift_weight(i_shift, atom_idx)
+        require(ws == wi, f"BShift linear weight mismatch: {ws} vs {wi}")
+        target_i = ivar
+        key = ("shift", s_term, target_i, atom_idx, ws, hs_call, hi_call)
+        if key not in self._eq_cache:
+            pname = self._fresh("pf_")
+            self.decls.append(
+                f"let rec {pname} : {{d : Nat, rho : Nat -> Word(d)}} -> "
+                f"Eq(bit_eval(d, rho, {s_term}), bit_eval(d, rho, {target_i})) :=> "
+                f"lin_eq(d, rho, {base_w}, {s_term}, {target_i}, {ws}, {hs_call}, {hi_call})"
+            )
+            self._eq_cache[key] = pname
+        return target_i, f"{self._eq_cache[key]}(d, rho)"
+
+    def emit_sub_cancel_eq(self, s_term, i_term, sa, sx, s_p, s_ref=None):
+        atoms = shift_atoms_used(sa) | shift_atoms_used(sx) | shift_atoms_used(s_p)
+        if len(atoms) > 1:
+            return None
+        atom_idx = next(iter(atoms), 0)
+        base_w = self._base_word(atom_idx)
+        _, wk, hs_call = self.emit_shift_weight(sa, atom_idx, expr_ref=s_ref)
+        pvar, wp, hp_call = self.emit_shift_weight(s_p, atom_idx)
+        xvar, wn, hx_call = self.emit_shift_weight(sx, atom_idx)
+        require(wp == wk + wn, f"BSubCancel linear weight mismatch: {wp} vs {wk} + {wn}")
+        sub_bit = ("BSub", expand_shift_expr(s_p), expand_shift_expr(sx))
+        sub_var = self._expr_vars.get(sub_bit)
+        if sub_var is None:
+            sub_var = self._fresh("e_")
+            self.decls.append(f"let {sub_var} : BitExpr := BitExpr.BSub({pvar}, {xvar})")
+            self._expr_vars[sub_bit] = sub_var
+        sub_key = (atom_idx, sub_var, wk, wn)
+        if sub_key not in self._sub_cache:
+            sname = self._fresh("lsub_")
+            self.decls.append(
+                f"let rec {sname} : {{d : Nat}} -> ({{rho : Nat -> Word(d)}} -> "
+                f"Eq(bit_eval(d, rho, {sub_var}), times_w(d, {wk}, {base_w}))) := "
+                f"{{d, rho}} => lin_sub(d, rho, {base_w}, {pvar}, {xvar}, {wk}, {wn}, {hp_call}, {hx_call})"
+            )
+            self._sub_cache[sub_key] = sname
+        hi_call = f"{self._sub_cache[sub_key]}(d, rho)"
+        key = ("cancel", s_term, sub_var, atom_idx, wk, hs_call, hi_call)
+        if key not in self._eq_cache:
+            pname = self._fresh("pf_")
+            self.decls.append(
+                f"let rec {pname} : {{d : Nat, rho : Nat -> Word(d)}} -> "
+                f"Eq(bit_eval(d, rho, {s_term}), bit_eval(d, rho, {sub_var})) :=> "
+                f"lin_eq(d, rho, {base_w}, {s_term}, {sub_var}, {wk}, {hs_call}, {hi_call})"
+            )
+            self._eq_cache[key] = pname
+        return sub_var, f"{self._eq_cache[key]}(d, rho)"
+
+
+def parse_bit_cert(source, spec, impl, spec_ref=None, impl_ref=None, builder=None):
+    """Whitelist-parse `BitCert` and compile it to `(impl_term, proof_expr)`."""
+    def decode(node, s_expr, i_expr, depth=0, s_ref=None, i_ref=None):
+        require(depth <= 16, "certificate nesting too deep")
+        if s_ref is None:
+            s_ref = compact_bit_ref(s_expr)
+        s_term = s_ref if s_ref is not None else emit(s_expr)
+        if not isinstance(node, ast.Call):
+            name = tag(node, "BitCert")
+            if name == "BRefl":
+                require(s_expr == i_expr, "BRefl endpoint mismatch")
+                return "BitCert.BRefl", s_term, f"bit_refl_sound(d, rho, {s_term})"
+            if name in ("BXorComm", "BAndComm"):
+                op = "BXor" if name == "BXorComm" else "BAnd"
+                swap_fn = "bit_xor_swap" if name == "BXorComm" else "bit_and_swap"
+                require(s_expr[0] == op and i_expr[0] == op and s_expr[1] == i_expr[2] and s_expr[2] == i_expr[1],
+                        f"{name} endpoint mismatch")
+                sl = compact_bit_ref(s_expr[1]) or emit(s_expr[1])
+                sr = compact_bit_ref(s_expr[2]) or emit(s_expr[2])
+                pf = (f"{swap_fn}(d, rho, {sl}, {sl}, {sr}, {sr}, "
+                      f"bit_refl_sound(d, rho, {sl}), bit_refl_sound(d, rho, {sr}))")
+                return f"BitCert.{name}", f"BitExpr.{op}({sr}, {sl})", pf
+            raise RuntimeError(f"invalid nullary BitCert {name}")
+        name = tag(node.func, "BitCert")
+        require(not node.keywords, "invalid BitCert keyword argument")
+        if name == "BShift":
+            require(len(node.args) == 3, "invalid BShift arity")
+            s = tree(ast.unparse(node.args[0]), "ShiftExpr", 4)
+            i = tree(ast.unparse(node.args[1]), "ShiftExpr", 4)
+            require(expand_shift_expr(s) == s_expr and expand_shift_expr(i) == i_expr, "BShift endpoint mismatch")
+            steps = replay_trace(ast.unparse(node.args[2]), s, i, shift=True)
+            canon = f"BitCert.BShift({emit(s)}, {emit(i)}, {steps})"
+            if builder is not None:
+                lin_res = builder.emit_shift_eq(s_term, i_ref, s, i, s_ref=s_ref)
+                if lin_res is not None:
+                    dag_i, lin_pf = lin_res
+                    return canon, dag_i, lin_pf
+                builder.needs_bit_cert = True
+            i_term = i_ref if i_ref is not None else emit(i_expr)
+            return canon, i_term, f"bit_trace_eq({s_term}, {i_term}, {emit(s)}, {emit(i)}, {steps}, qed, qed, qed, d, rho)"
+        cong_ops = {
+            "BAddCong": ("BAdd", "bit_add_cong"),
+            "BSubCong": ("BSub", "bit_sub_cong"),
+            "BXorCong": ("BXor", "bit_xor_cong"),
+            "BAndCong": ("BAnd", "bit_and_cong"),
+        }
+        if name in cong_ops:
+            require(len(node.args) == 2, f"invalid {name} arity")
+            bop, cong_fn = cong_ops[name]
+            require(s_expr[0] == bop and i_expr[0] == bop, f"{name} operator mismatch")
+            sl_ref = compact_bit_ref(s_expr[1])
+            sr_ref = compact_bit_ref(s_expr[2])
+            lc, il_t, lpf = decode(node.args[0], s_expr[1], i_expr[1], depth + 1, s_ref=sl_ref)
+            rc, ir_t, rpf = decode(node.args[1], s_expr[2], i_expr[2], depth + 1, s_ref=sr_ref)
+            sl = sl_ref if sl_ref is not None else emit(s_expr[1])
+            sr = sr_ref if sr_ref is not None else emit(s_expr[2])
+            pf = f"{cong_fn}(d, rho, {sl}, {il_t}, {sr}, {ir_t}, {lpf}, {rpf})"
+            return f"BitCert.{name}({lc}, {rc})", f"BitExpr.{bop}({il_t}, {ir_t})", pf
+        if name == "BSubCancel":
+            require(len(node.args) == 3, "invalid BSubCancel arity")
+            p = tree(ast.unparse(node.args[0]), "BitExpr", 1)
+            x = tree(ast.unparse(node.args[1]), "BitExpr", 1)
+            require(i_expr == ("BSub", p, x), "BSubCancel target mismatch")
+            child = node.args[2]
+            require(isinstance(child, ast.Call) and tag(child.func, "BitCert") == "BShift"
+                    and not child.keywords and len(child.args) == 3, "BSubCancel child must be BShift")
+            s_add = tree(ast.unparse(child.args[0]), "ShiftExpr", 4)
+            s_p = tree(ast.unparse(child.args[1]), "ShiftExpr", 4)
+            require(s_add[0] == "SAdd", "BSubCancel shift source must be SAdd")
+            sa, sx = s_add[1], s_add[2]
+            require(expand_shift_expr(sa) == s_expr and expand_shift_expr(sx) == x
+                    and expand_shift_expr(s_p) == p, "BSubCancel expansion mismatch")
+            steps = replay_trace(ast.unparse(child.args[2]), s_add, s_p, shift=True)
+            child_canon = f"BitCert.BShift({emit(s_add)}, {emit(s_p)}, {steps})"
+            canon = f"BitCert.BSubCancel({emit(p)}, {emit(x)}, {child_canon})"
+            if builder is not None:
+                lin_res = builder.emit_sub_cancel_eq(s_term, i_ref, sa, sx, s_p, s_ref=s_ref)
+                if lin_res is not None:
+                    dag_i, lin_pf = lin_res
+                    return canon, dag_i, lin_pf
+                builder.needs_bit_cert = True
+            i_term = i_ref if i_ref is not None else emit(i_expr)
+            return canon, i_term, f"bit_cancel_eq({s_term}, {i_term}, {emit(sa)}, {emit(sx)}, {steps}, qed, qed, qed, d, rho)"
+        raise RuntimeError(f"unknown BitCert constructor {name}")
+
+    canonical, dag_impl, proof_expr = decode(parse(source, 131072), spec, impl, 0, spec_ref, impl_ref)
+    require(canonical == source, "non-canonical BitCert representation")
+    return dag_impl, proof_expr
 
 
 MASK32 = 0xFFFFFFFF
@@ -622,7 +999,6 @@ EXAMPLE_INPUTS_2 = (
 EXAMPLE_ORACLES = {
     "gray_code": lambda a: (a[0] ^ (a[0] >> 1)) & MASK32,
     "bitwise_nand": lambda a: (~(a[0] & a[1])) & MASK32,
-    "nine_x_xor_clear_lsb": lambda a: (((a[0] * 9) & MASK32) ^ (a[0] & ((a[0] - 1) & MASK32))) & MASK32,
     "logical_half_difference": lambda a: ((a[0] - a[1]) & MASK32) >> 1,
 }
 
@@ -660,9 +1036,8 @@ def eval_bitexpr(e, args):
 def verify_bitexpr_oracle(name, arity, ref, bit):
     inputs = ((x,) for x in EXAMPLE_INPUTS_1) if arity == 1 else EXAMPLE_INPUTS_2
     if ref is not None:
-        ref_bit = expand_shift(ref)
         for vals in inputs:
-            require(eval_bitexpr(bit, vals) == eval_bitexpr(ref_bit, vals),
+            require(eval_bitexpr(bit, vals) == eval_bitexpr(ref, vals),
                     f"example oracle mismatch for {name} on {vals}")
     else:
         oracle = EXAMPLE_ORACLES[name]
@@ -677,32 +1052,33 @@ def bit_size(e, library=()):
     return 1 + sum(bit_size(child, library) for child in e[1:])
 
 
-def shift_tests(report, gen, archive):
-    refs = shift_references(gen)
+def bit_cert_tests(report, gen, archive):
+    refs = bit_references(gen)
     size, budget = (5 if gen == 1 else 6), (60000, 60000, 80000, 100000)[gen - 1]
     for key, value in (("gen", gen), ("total", len(refs)), ("lib_before", len(archive)),
                        ("max_size", size), ("budget", budget)):
         require(count(report, key) == value, f"Track B {key} mismatch")
     rows = report.get("results")
     require(isinstance(rows, list) and len(rows) == len(refs), "missing Track B results")
-    library = {expand_shift(tree(s, "ShiftExpr", 4)) for s in archive}
-    lines = imports("surface.disp", "raw option.disp", "wire/word_laws.disp", "wire/bit_proof.disp")
-    lines.append("let env := {i} => (is_zero(i), i == 1)")
+    library = {tree(s, "BitExpr", 1) for s in archive}
+    builder = LinearProofBuilder()
+    cert_tests = []
     tests = 0
+    seen_certs = {}
     for row, (name, ref) in zip(rows, refs.items()):
         has_ref = ref is not None
         require(isinstance(row, dict) and row.get("spec") == name
-                and row.get("has_shift_ref") is has_ref, f"wrong spec for {name}")
+                and row.get("has_bit_ref") is has_ref, f"wrong spec for {name}")
         arity = 2 if name in ("bitwise_nand", "logical_half_difference") else 1
         for arm in ARMS:
             item = row.get(arm)
-            require(isinstance(item, dict) and item.get("has_shift_ref") is has_ref
+            require(isinstance(item, dict) and item.get("has_bit_ref") is has_ref
                     and type(item.get("example_passed")) is bool and type(item.get("proof_produced")) is bool,
                     f"missing {arm} result for {name}")
-            require(all(key in item for key in ("spec_disp", "impl_disp", "trace_disp", "bit_expr_disp",
+            require(all(key in item for key in ("spec_disp", "cert_disp", "bit_expr_disp",
                                                  "expanded_size", "compressed_size")), "incomplete receipt")
             if has_ref:
-                require(item["spec_disp"] == emit(ref) and tree(item["spec_disp"], "ShiftExpr", 4) == ref,
+                require(item["spec_disp"] == emit(ref) and tree(item["spec_disp"], "BitExpr", 1) == ref,
                         f"wrong reference for {name}")
             else:
                 require(item["spec_disp"] is None, "unexpected reference")
@@ -716,6 +1092,7 @@ def shift_tests(report, gen, archive):
                 require(item["example_passed"] == (proved or opened > 0), "missing proof or obligation")
             if item["example_passed"]:
                 bit = tree(item["bit_expr_disp"], "BitExpr", arity)
+                require(item["bit_expr_disp"] == emit(bit), f"noncanonical implementation for {name}")
                 verify_bitexpr_oracle(name, arity, ref, bit)
                 require(count(item, "expanded_size") == bit_size(bit)
                         and count(item, "compressed_size") == bit_size(bit, library if arm == "warm" else ())
@@ -724,30 +1101,58 @@ def shift_tests(report, gen, archive):
                 require(all(item[key] is None for key in ("bit_expr_disp", "expanded_size", "compressed_size")),
                         "unexpected program")
             if not proved:
-                require(item["impl_disp"] is None and item["trace_disp"] is None, "unexpected proof")
+                require(item["cert_disp"] is None, "unexpected certificate")
                 continue
-            impl = tree(item["impl_disp"], "ShiftExpr", 4)
-            require(expand_shift(impl) == bit, f"wrong BitExpr for {name}")
-            trace = replay_trace(item["trace_disp"], ref, impl, shift=True)
-            i = tests // 2
-            lines.extend([
-                f"let a{i} := {emit(ref)}",
-                f"let b{i} := {emit(impl)}",
-                f"let t{i} := {trace}",
-                f"test shift_trace_apply(a{i}, t{i}) = Some(b{i})",
-                f"test shift_trace_sim_square(1, a{i}, t{i}, b{i}, qed, env) = qed",
-            ])
-            tests += 2
+            spec_sym = f"{name}_spec"
+            impl_src = emit(bit)
+            dedup_key = (spec_sym, impl_src, item["cert_disp"])
+            if dedup_key not in seen_certs:
+                cid = len(seen_certs)
+                seen_certs[dedup_key] = cid
+                dag_impl, proof_expr = parse_bit_cert(
+                    item["cert_disp"], ref, bit, spec_ref=spec_sym, builder=builder,
+                )
+                builder.decls.append(f"p{cid} : BitExpr := {dag_impl}")
+                builder.decls.append(
+                    f"cert{cid} : Square({spec_sym}, p{cid}) := {{d}} => "
+                    f"bit_sim_square(d, {spec_sym}, p{cid}, {{rho}} => {proof_expr})"
+                )
+                cert_tests.append(f"test p{cid} = {impl_src}")
+                tests += 1
+            else:
+                parse_bit_cert(item["cert_disp"], ref, bit)
+            cid = seen_certs[dedup_key]
+            cert_tests.append(f"test cert{cid}(1, env1) = qed")
+            tests += 1
     for arm in ARMS:
         require(count(report, arm + "_cands") == sum(r[arm]["candidates_tested"] for r in rows)
                 and count(report, arm + "_example_passed") == sum(r[arm]["example_passed"] for r in rows),
                 "wrong synthesis totals")
-    return lines, tests
+    base_mods = [
+        "surface.disp", "wire/word_laws.disp", "wire/bit_expr.disp",
+        "wire/bit_cong.disp", "wire/bit_specs.disp", "wire/graph.disp",
+    ]
+    if builder.needs_bit_cert:
+        base_mods[3:3] = ["wire/bit_proof.disp"]
+        base_mods.insert(5, "wire/bit_cert.disp")
+    mod_lines = imports(*base_mods)
+    mod_lines.append(
+        "let Square := {a, b} => {d : Nat} -> SimSquare(Nat -> Word(d), Word(d), BitExpr, "
+        "Nat -> Word(d), Word(d), {rho} => bit_eval(d, rho, a), {rho} => rho, "
+        "{code, rho} => bit_eval(d, rho, code), {_rho, v} => v, b)"
+    )
+    mod_lines.extend(builder.decls)
+    test_lines = imports(*base_mods)
+    test_lines.append("let env1 := {i} => (is_zero(i), i == 1)")
+    test_lines.extend(cert_tests)
+    return mod_lines, test_lines, tests, len(seen_certs)
 
 
-def certify_generation(report, gen, archive):
-    lines, tests = shift_tests(report, gen, archive)
-    report["disp_certification"] = verify(f"shift{gen}", lines, tests)
+def certify_generation(report, gen, archive, session):
+    mod_lines, test_lines, tests, unique_certs = bit_cert_tests(report, gen, archive)
+    cert_res = session.verify(f"bitcert{gen}", test_lines, tests, module_lines=mod_lines)
+    cert_res["unique_certs"] = unique_certs
+    report["disp_certification"] = cert_res
     next_archive = list(archive)
     for arm in ARMS:
         certified = 0
@@ -757,17 +1162,17 @@ def certify_generation(report, gen, archive):
             if item["kernel_certified"]:
                 certified += 1
                 if arm == "warm":
-                    next_archive.append(expression(item["impl_disp"], "ShiftExpr", 4))
+                    next_archive.append(expression(item["bit_expr_disp"], "BitExpr", 1))
         report[arm + "_kernel_certified"] = certified
     report["lib_after"] = len(next_archive)
     return next_archive
 
 
-def run_track_b(args):
+def run_track_b(args, session):
     archive, history = [], []
     for gen in range(1, 5):
         report = benchmark(args, args.synth_host, "wire-track-b", f"--gen={gen}", archive=archive)
-        archive = certify_generation(report, gen, archive)
+        archive = certify_generation(report, gen, archive, session)
         history.append(report)
     return history
 
@@ -800,21 +1205,202 @@ def certificate_tests(synth):
     return lines, 3 * len(PROOFS)
 
 
-def check_pass(output, path, expected):
-    lines = [line for line in output.splitlines() if line.startswith("PASS ")]
-    want = f"PASS {path} ({expected}/{expected})"
-    require(expected > 0 and lines == [want], f"expected {want}, got {lines}")
+def parse_verify_result(line, expected_ord, path, expected):
+    require(isinstance(line, str) and line.endswith("\n"), "truncated verification result")
+    parts = line.rstrip("\n").split(" ", 5)
+    require(len(parts) == 6 and parts[0] == "RESULT", f"malformed verification result: {line!r}")
+    require(parts[1] == str(expected_ord), f"ordinal mismatch: expected {expected_ord}, got {parts[1]!r}")
+    require(parts[2] == "PASS", f"verification failed: {line.strip()}")
+    require(expected > 0 and parts[3] == str(expected) and parts[4] == "0",
+            f"test count mismatch: expected {expected}/0, got {parts[3]}/{parts[4]}")
+    require(parts[5] == str(path), f"path mismatch: expected {path}, got {parts[5]!r}")
 
 
-def verify(name, lines, expected):
-    require(DISP.is_file(), f"missing Disp executable {DISP}")
-    with tempfile.TemporaryDirectory(prefix="wire-") as tmp:
-        path = Path(tmp) / f"{name}.test.disp"
-        path.write_text("\n".join(lines) + "\n")
+class VerifySession:
+    """One persistent capped `disp test --verify --stdin --profile` process for sequential requests."""
+
+    def __init__(self, disp=DISP, request_timeout_s=600, session_timeout_s=2400, proof_policy=None):
+        self.disp = Path(disp)
+        self.request_timeout_s = request_timeout_s
+        self.session_timeout_s = session_timeout_s
+        self.proof_policy = proof_policy
+        self.tmp = None
+        self.proc = None
+        self.stdout_q = None
+        self.stderr_lines = None
+        self.threads = []
+        self.ord = 0
+
+    def __enter__(self):
+        require(self.disp.is_file(), f"missing Disp executable {self.disp}")
+        self.tmp = tempfile.TemporaryDirectory(prefix="wire-session-")
+        self.stdout_q = queue.Queue()
+        self.stderr_lines = []
+        cmd = [
+            "env", "DISP_MEM_MAX=6G", "DISP_SWAP_MAX=512M", f"DISP_TIMEOUT={self.session_timeout_s}",
+            str(ROOT / "scripts/capped.sh"),
+            str(self.disp), "test", "--verify", "--stdin", "--profile",
+        ]
+        if self.proof_policy:
+            cmd.append(f"--proof-policy={self.proof_policy}")
+        self.proc = subprocess.Popen(
+            cmd, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, env=dict(os.environ, DISP_ROOT=str(ROOT)),
+        )
+
+        def read_stdout():
+            assert self.proc is not None and self.proc.stdout is not None
+            for line in self.proc.stdout:
+                self.stdout_q.put(line)
+            self.stdout_q.put(None)
+
+        def read_stderr():
+            assert self.proc is not None and self.proc.stderr is not None
+            for line in self.proc.stderr:
+                self.stderr_lines.append(line)
+
+        for target in (read_stdout, read_stderr):
+            t = threading.Thread(target=target, daemon=True)
+            t.start()
+            self.threads.append(t)
+        return self
+
+    def verify(self, name, lines, expected, module_lines=None):
+        require(self.proc is not None and self.tmp is not None and self.stdout_q is not None,
+                "VerifySession is not active")
+        require(expected > 0, f"expected positive test count for {name}")
+        self.ord += 1
+        final_lines = list(lines)
+        if module_lines is not None:
+            mod_path = Path(self.tmp.name) / f"{self.ord:02d}_{name}_receipts.disp"
+            mod_path.write_text("\n".join(module_lines) + "\n")
+            insert_at = 0
+            while insert_at < len(final_lines) and final_lines[insert_at].startswith("open use "):
+                insert_at += 1
+            final_lines.insert(insert_at, f'open use "{mod_path}"')
+        path = Path(self.tmp.name) / f"{self.ord:02d}_{name}.test.disp"
+        path.write_text("\n".join(final_lines) + "\n")
+        err_before = len(self.stderr_lines)
         start = perf_counter_ns()
-        output = run_local([str(DISP), "test", "--verify", "--profile", str(path)], seconds=1800)
-        check_pass(output, path, expected)
-        return {"tests_passed": expected, "wall_ns": perf_counter_ns() - start}
+        assert self.proc.stdin is not None
+        try:
+            self.proc.stdin.write(f"{path}\n")
+            self.proc.stdin.flush()
+        except OSError as error:
+            raise RuntimeError(f"verification session pipe failed on {name}: {error}\n{''.join(self.stderr_lines[err_before:])}") from error
+        try:
+            line = self.stdout_q.get(timeout=self.request_timeout_s)
+        except queue.Empty as error:
+            self._kill()
+            raise RuntimeError(
+                f"verification timed out after {self.request_timeout_s}s on {name}\n{''.join(self.stderr_lines[err_before:])}"
+            ) from error
+        if line is None:
+            raise RuntimeError(f"verification session exited early on {name}\n{''.join(self.stderr_lines[err_before:])}")
+        try:
+            parse_verify_result(line, self.ord, path, expected)
+            require(self.stdout_q.empty(), "unexpected extra stdout lines from verification session")
+        except RuntimeError as error:
+            self._kill()
+            raise RuntimeError(f"{error}\n{''.join(self.stderr_lines[err_before:])}") from error
+        max_test_ms = 0.0
+        verify_search_ms = 0.0
+        verify_check_ms = 0.0
+        verify_extra_ms = 0.0
+        verify_decls = 0
+        slowest_decl = None
+        path_str = str(path)
+        deadline = perf_counter_ns() + 1_000_000_000
+        while perf_counter_ns() < deadline:
+            seen_tests = sum(
+                1 for ln in list(self.stderr_lines[err_before:])
+                if ln.startswith("test_ns ") and len(ln[8:].rsplit(" ", 3)) == 4 and ln[8:].rsplit(" ", 3)[0] == path_str
+            )
+            if seen_tests >= expected:
+                break
+            sleep(0.005)
+        for err_line in list(self.stderr_lines[err_before:]):
+            if err_line.startswith("test_ns "):
+                parts = err_line[8:].rsplit(" ", 3)
+                if len(parts) == 4 and parts[0] == path_str:
+                    max_test_ms = max(max_test_ms, (int(parts[3]) - int(parts[2])) / 1e6)
+            elif err_line.startswith("verify_ns "):
+                parts = err_line[10:].strip().rsplit(" ", 8)
+                if len(parts) == 9:
+                    vpath, decl, t0, t_search, t_init, t_done, n_deps, used_extra, stage = parts
+                    s_ms = (int(t_search) - int(t0)) / 1e6
+                    i_ms = (int(t_init) - int(t_search)) / 1e6
+                    e_ms = (int(t_done) - int(t_init)) / 1e6
+                    tot_ms = (int(t_done) - int(t0)) / 1e6
+                    verify_search_ms += s_ms
+                    verify_check_ms += i_ms
+                    verify_extra_ms += e_ms
+                    verify_decls += 1
+                    if slowest_decl is None or tot_ms > slowest_decl["total_ms"]:
+                        slowest_decl = {
+                            "decl": f"{Path(vpath).name}:{decl}",
+                            "total_ms": round(tot_ms, 2),
+                            "search_ms": round(s_ms, 2),
+                            "check_ms": round(i_ms, 2),
+                            "extra_ms": round(e_ms, 2),
+                            "deps": int(n_deps),
+                            "stage": stage,
+                        }
+        return {
+            "tests_passed": expected,
+            "wall_ns": perf_counter_ns() - start,
+            "max_test_ms": round(max_test_ms, 3),
+            "verify_decls": verify_decls,
+            "verify_search_ms": round(verify_search_ms, 2),
+            "verify_check_ms": round(verify_check_ms, 2),
+            "verify_extra_ms": round(verify_extra_ms, 2),
+            "slowest_decl": slowest_decl,
+        }
+
+    def _kill(self):
+        if self.proc is not None and self.proc.poll() is None:
+            self.proc.kill()
+            try:
+                self.proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+
+    def __exit__(self, exc_type, exc, tb):
+        try:
+            if self.proc is not None:
+                if exc_type is None:
+                    if self.proc.poll() is None:
+                        try:
+                            assert self.proc.stdin is not None
+                            self.proc.stdin.write("\n")
+                            self.proc.stdin.flush()
+                            self.proc.stdin.close()
+                        except OSError:
+                            pass
+                    rc = self.proc.wait(timeout=30)
+                    for t in self.threads:
+                        t.join(timeout=5)
+                    trailing = []
+                    while self.stdout_q is not None:
+                        try:
+                            item = self.stdout_q.get_nowait()
+                        except queue.Empty:
+                            break
+                        if item is not None:
+                            trailing.append(item)
+                    require(not trailing, f"unexpected trailing verification output: {trailing!r}")
+                    require(rc == 0, f"verification session exited with {rc}\n{''.join(self.stderr_lines)}")
+                else:
+                    self._kill()
+        finally:
+            if self.tmp is not None:
+                self.tmp.cleanup()
+                self.tmp = None
+
+
+def verify(name, lines, expected, proof_policy=None):
+    with VerifySession(proof_policy=proof_policy) as session:
+        return session.verify(name, lines, expected)
 
 
 def main():
@@ -824,6 +1410,7 @@ def main():
     parser.add_argument("--remote-cmd", default="ssh", help="command accepting HOST COMMAND")
     parser.add_argument("--remote-dir", help="remote repository path, defaults to the login directory")
     parser.add_argument("--threads", type=int, help="workers per benchmark (default automatic)")
+    parser.add_argument("--proof-policy", help="optional Disp proof-discovery policy passed to --stdin verifier")
     args = parser.parse_args()
     if args.threads is not None and args.threads < 1:
         parser.error("--threads must be positive")
@@ -837,10 +1424,11 @@ def main():
         study = benchmark(args, args.evolve_host, "wire-evolve-study")
         synth = benchmark(args, args.synth_host, "wire-synth", "--max-size=10", "--budget=500000")
     replay = replay_tests(study)
-    study["track_b_certified_archive_synth"] = run_track_b(args)
     certs = certificate_tests(synth)
-    replay_status = verify("replay", *replay) if replay[1] else {"tests_passed": 0, "wall_ns": 0}
-    cert_status = verify("certificates", *certs)
+    with VerifySession(proof_policy=args.proof_policy) as session:
+        study["track_b_certified_archive_synth"] = run_track_b(args, session)
+        replay_status = session.verify("replay", *replay) if replay[1] else {"tests_passed": 0, "wall_ns": 0}
+        cert_status = session.verify("certificates", *certs)
     cert_status["certified_specs"] = [name for name, _ in PROOFS.values()]
     for row in synth["results"]:
         row["kernel_certified"] = row["spec"] in cert_status["certified_specs"]

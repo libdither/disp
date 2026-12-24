@@ -13,27 +13,35 @@ export Enum.idx("BitExpr", Enum.fix({Self} => <
 	BNot : [Self], BNeg : [Self], BShl1 : [Self], BShr1 : [Self]
 >))
 
-let rec eval_expr : BitExpr -> ({d : Nat} -> (Nat -> Word(d)) -> Word(d)) := {e, d, env} =>
+/// Structural evaluator on `BitExpr` (unfolds on concrete AST constructors; used inside metatheory proofs).
+rec bit_eval_raw : BitExpr -> ({d : Nat} -> (Nat -> Word(d)) -> Word(d)) := {e, d, env} =>
 	match e {
 		BVar(i) => env(i),
 		BZero => zeros(d),
 		BOne => one_word(d),
-		BAdd(l, r) => plus(d, eval_expr(l, d, env), eval_expr(r, d, env)),
-		BSub(l, r) => bsub(d, eval_expr(l, d, env), eval_expr(r, d, env)),
-		BAnd(l, r) => band(d, eval_expr(l, d, env), eval_expr(r, d, env)),
-		BOr(l, r) => bor(d, eval_expr(l, d, env), eval_expr(r, d, env)),
-		BXor(l, r) => bxor(d, eval_expr(l, d, env), eval_expr(r, d, env)),
-		BNot(x) => bnot(d, eval_expr(x, d, env)),
-		BNeg(x) => bneg(d, eval_expr(x, d, env)),
-		BShl1(x) => shl1(d, eval_expr(x, d, env)),
-		BShr1(x) => shr1(d, eval_expr(x, d, env)),
+		BAdd(l, r) => plus(d, bit_eval_raw(l, d, env), bit_eval_raw(r, d, env)),
+		BSub(l, r) => bsub(d, bit_eval_raw(l, d, env), bit_eval_raw(r, d, env)),
+		BAnd(l, r) => band(d, bit_eval_raw(l, d, env), bit_eval_raw(r, d, env)),
+		BOr(l, r) => bor(d, bit_eval_raw(l, d, env), bit_eval_raw(r, d, env)),
+		BXor(l, r) => bxor(d, bit_eval_raw(l, d, env), bit_eval_raw(r, d, env)),
+		BNot(x) => bnot(d, bit_eval_raw(x, d, env)),
+		BNeg(x) => bneg(d, bit_eval_raw(x, d, env)),
+		BShl1(x) => shl1(d, bit_eval_raw(x, d, env)),
+		BShr1(x) => shr1(d, bit_eval_raw(x, d, env)),
 	}
 
-/// Evaluate a concrete expression in a word environment of any depth.
-bit_eval : {d : Nat} -> (Nat -> Word(d)) -> BitExpr -> Word(d) := {d, env, e} => eval_expr(e, d, env)
+/// Evaluate a concrete expression in a word environment of any depth (opaque on symbolic `d`).
+rec bit_eval : {d : Nat} -> (Nat -> Word(d)) -> BitExpr -> Word(d) := {d, env, e} =>
+	if (is_zero(d)) { bit_eval_raw(e, 0, env) } else { bit_eval_raw(e, d, env) }
 
 /// Input of a unary Track B program.
 bit_var0 : BitExpr := BitExpr.BVar(0)
+
+/// Right-associated sum of `n` copies of `bit_var0` (`0` maps to `BZero`).
+rec times_x : Nat -> BitExpr := {n} =>
+	if (is_zero(n)) { BitExpr.BZero }
+	else if (n == 1) { bit_var0 }
+	else { BitExpr.BAdd(bit_var0, times_x(nat_pred(n))) }
 
 let clear := {x} => BitExpr.BAnd(x, BitExpr.BSub(x, BitExpr.BOne))
 

@@ -218,7 +218,7 @@ let rec avg_c : {d : Nat} -> ({a : Word(d), b : Word(d), c : Bool, top : Bool} -
 	} }
 
 /// Universal Hacker's Delight carryless average: `(a & b) + ((a ^ b) >> 1) = (a + b) >> 1` (with carry-out in MSB).
-avg_floor_carryless_ok : {d : Nat, a : Word(d), b : Word(d)} ->
+rec avg_floor_carryless_ok : {d : Nat, a : Word(d), b : Word(d)} ->
 	Eq(plus(d, band(d, a, b), shr1(d, bxor(d, a, b))),
 		shr1_c(d, adc(d, a, b, false).fst, adc(d, a, b, false).snd).fst) :=>
 	seq(avg_c(d, a, b, false, false), qed)
@@ -243,7 +243,7 @@ let rec adc_xor_and : {d : Nat} -> ({a : Word(d), b : Word(d)} ->
 	} }
 
 /// Universal carry-save identity: `(a ^ b) + ((a & b) << 1) = a + b` at any depth `d`.
-add_eq_xor_plus_shl1_and : {d : Nat, a : Word(d), b : Word(d)} ->
+rec add_eq_xor_plus_shl1_and : {d : Nat, a : Word(d), b : Word(d)} ->
 	Eq(plus(d, bxor(d, a, b), shl1(d, band(d, a, b))), plus(d, a, b)) :=> {
 	let x := bxor(d, a, b)
 	let y := band(d, a, b)

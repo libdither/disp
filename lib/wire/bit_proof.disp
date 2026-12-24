@@ -77,12 +77,13 @@ rec shift_step_apply : List(ShiftDir) -> ShiftRule -> ShiftExpr -> Option(ShiftE
 let rec bind_opt : Option(ShiftExpr) -> (ShiftExpr -> Option(ShiftExpr)) -> Option(ShiftExpr) := {res, next} =>
 	if let Some(x) = res { next(x) } else { None }
 
-let rec replay : List(ShiftStep) -> ShiftExpr -> Option(ShiftExpr) := {steps, e} =>
+/// Replay a sequence of targeted shift-and-add rewrites (steps-first opaque entry for downstream proofs).
+rec shift_trace_replay : List(ShiftStep) -> ShiftExpr -> Option(ShiftExpr) := {steps, e} =>
 	if (steps.is_nil) { Some(e) }
-	else { bind_opt(shift_step_apply(ShiftStep.path(steps.head), ShiftStep.rule(steps.head), e), replay(steps.tail)) }
+	else { bind_opt(shift_step_apply(ShiftStep.path(steps.head), ShiftStep.rule(steps.head), e), shift_trace_replay(steps.tail)) }
 
 /// Replay a sequence of targeted shift-and-add rewrites from `e`.
-shift_trace_apply : ShiftExpr -> List(ShiftStep) -> Option(ShiftExpr) := {e, steps} => replay(steps, e)
+shift_trace_apply : ShiftExpr -> List(ShiftStep) -> Option(ShiftExpr) := {e, steps} => shift_trace_replay(steps, e)
 
 let Valid := {f, e, res} => if let Some(out) = res { Eq(f(e), f(out)) } else { Unit }
 
@@ -215,17 +216,17 @@ let rec bind_ok : {e : ShiftExpr, A : Type_0, f : ShiftExpr -> A, res : Option(S
 	if let Some(x) = res { {_pf, rest} => seq(rest(x), qed) } else { {_pf, _rest} => qed }
 
 let rec trace_ok : {steps : List(ShiftStep), A : Type_0, f : ShiftExpr -> A, step : Step(f), e : ShiftExpr} ->
-	Valid(f, e, replay(steps, e)) :=>
+	Valid(f, e, shift_trace_replay(steps, e)) :=>
 	if (steps.is_nil) { qed }
 	else {
 		let path := ShiftStep.path(steps.head)
 		let rule := ShiftStep.rule(steps.head)
-		bind_ok(e, A, f, shift_step_apply(path, rule, e), replay(steps.tail),
+		bind_ok(e, A, f, shift_step_apply(path, rule, e), shift_trace_replay(steps.tail),
 			step(path, rule, e), trace_ok(steps.tail, A, f, step))
 	}
 
 /// Any accepted shift-and-add rewrite trace preserves evaluation at every word depth.
-shift_trace_sound : {d : Nat, env : Nat -> Word(d), e : ShiftExpr, steps : List(ShiftStep), out : ShiftExpr} ->
+rec shift_trace_sound : {d : Nat, env : Nat -> Word(d), e : ShiftExpr, steps : List(ShiftStep), out : ShiftExpr} ->
 	Eq(shift_trace_apply(e, steps), Some(out)) -> Eq(shift_eval(d, env, e), shift_eval(d, env, out)) :=>
 	{ok} => success(e, Word(d), shift_eval(d, env), out, shift_trace_apply(e, steps), ok,
 		trace_ok(steps, Word(d), shift_eval(d, env), word_step(d, env), e))

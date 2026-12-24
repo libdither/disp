@@ -1,0 +1,157 @@
+// Kernel-checked bridge from `ShiftExpr` rewrite traces and subtraction cancellation
+// (`(a + b) - b == a`) to concrete `BitExpr` `bit_eval` equalities at arbitrary word depth.
+open use "../surface.disp"
+open use "../option.disp"
+open use "word_laws.disp"
+open use "bit_laws.disp"
+open use "bit_expr.disp"
+open use "bit_proof.disp"
+
+let elab_settings := [("seed_depth", 8), ("seed_fuel", 4096), ...elab_settings]
+
+let rec expand : ShiftExpr -> (Nat -> BitExpr) -> BitExpr := {e, atoms} =>
+	match e {
+		SAtom(i) => atoms(i),
+		SZero => BitExpr.BZero,
+		SAdd(l, r) => BitExpr.BAdd(expand(l, atoms), expand(r, atoms)),
+		SShl1(a) => BitExpr.BShl1(expand(a, atoms)),
+	}
+
+/// Expand a shift-and-add expression into concrete `BitExpr` using atom dictionary `atoms`.
+expand_shift : (Nat -> BitExpr) -> ShiftExpr -> BitExpr := {atoms, e} => expand(e, atoms)
+
+let rec known_atoms : ShiftExpr -> Bool := {e} =>
+	match e {
+		SAtom(i) => if let Some(_x) = track_b_atom(i) { true } else { false },
+		SZero => true,
+		SAdd(l, r) => known_atoms(l) && known_atoms(r),
+		SShl1(a) => known_atoms(a),
+	}
+
+/// Total atom dictionary for Track B (indices 0..3 map to `track_b_atom`, others map to `BZero`).
+rec track_atoms : Nat -> BitExpr := {i} =>
+	if let Some(x) = track_b_atom(i) { x } else { BitExpr.BZero }
+
+/// Partial Track B shift-expression expansion that rejects unknown atom indices.
+expand_track_b_shift : ShiftExpr -> Option(BitExpr) := {e} =>
+	if (known_atoms(e)) { Some(expand_shift(track_atoms, e)) } else { None }
+
+let rec bit_eval_eq_raw : {d : Nat} -> ({env : Nat -> Word(d), a : BitExpr, b : BitExpr} ->
+	Eq(bit_eval_raw(a, d, env), bit_eval_raw(b, d, env)) ->
+	Eq(bit_eval(d, env, a), bit_eval(d, env, b))) := {d} =>
+	if (is_zero(d)) { {_env, _a, _b, h} => h } else { {_env, _a, _b, h} => h }
+
+let atom_env_raw := {d, env, atoms, i} => bit_eval_raw(atoms(i), d, env)
+
+let rec expand_ok_raw : {e : ShiftExpr} -> ({d : Nat, env : Nat -> Word(d), atoms : Nat -> BitExpr} ->
+	Eq(bit_eval_raw(expand(e, atoms), d, env), shift_eval(d, atom_env_raw(d, env, atoms), e))) := {e} =>
+	match e {
+		SAtom(_i) => {_d, _env, _atoms} => qed,
+		SZero => {_d, _env, _atoms} => qed,
+		SAdd(l, r) => {d, env, atoms} =>
+			seq(expand_ok_raw(l, d, env, atoms), seq(expand_ok_raw(r, d, env, atoms), qed)),
+		SShl1(a) => {d, env, atoms} => seq(expand_ok_raw(a, d, env, atoms), qed),
+	}
+
+let rec eq_chain3 : {A : Type_0, a : A, b : A, c : A, e : A} ->
+	Eq(a, b) -> Eq(c, e) -> Eq(b, e) -> Eq(a, c) :=> {_h1, _h2, _h3} => qed
+
+let rec shift_bridge_raw : {s : ShiftExpr, d : Nat, env : Nat -> Word(d), atoms : Nat -> BitExpr,
+	i : ShiftExpr, steps : List(ShiftStep)} ->
+	Eq(shift_trace_apply(s, steps), Some(i)) ->
+	Eq(bit_eval_raw(expand_shift(atoms, s), d, env), bit_eval_raw(expand_shift(atoms, i), d, env)) :=> {ok} =>
+	eq_chain3(Word(d),
+		bit_eval_raw(expand(s, atoms), d, env), shift_eval(d, atom_env_raw(d, env, atoms), s),
+		bit_eval_raw(expand(i, atoms), d, env), shift_eval(d, atom_env_raw(d, env, atoms), i),
+		expand_ok_raw(s, d, env, atoms),
+		expand_ok_raw(i, d, env, atoms),
+		shift_trace_sound(d, atom_env_raw(d, env, atoms), s, steps, i, ok))
+
+/// Any accepted shift trace preserves concrete `bit_eval` under any atom expansion `atoms`.
+rec bit_shift_sound : {d : Nat, env : Nat -> Word(d), atoms : Nat -> BitExpr,
+	s : ShiftExpr, i : ShiftExpr, steps : List(ShiftStep)} ->
+	Eq(shift_trace_apply(s, steps), Some(i)) ->
+	Eq(bit_eval(d, env, expand_shift(atoms, s)), bit_eval(d, env, expand_shift(atoms, i))) :=> {ok} =>
+	bit_eval_eq_raw(d, env, expand_shift(atoms, s), expand_shift(atoms, i),
+		shift_bridge_raw(s, d, env, atoms, i, steps, ok))
+
+/// Soundness of a shift trace with explicit `spec` and `impl` endpoints.
+bit_trace_eq : {spec : BitExpr, impl : BitExpr,
+	s : ShiftExpr, i : ShiftExpr, steps : List(ShiftStep)} ->
+	Eq(shift_trace_apply(s, steps), Some(i)) ->
+	Eq(expand_shift(track_atoms, s), spec) ->
+	Eq(expand_shift(track_atoms, i), impl) ->
+	{d : Nat, env : Nat -> Word(d)} ->
+	Eq(bit_eval(d, env, spec), bit_eval(d, env, impl)) :=> {ok, _hs, _hi, d, env} =>
+	bit_shift_sound(d, env, track_atoms, s, i, steps, ok)
+
+let rec opt_rhs : Option(ShiftExpr) -> BitExpr := {res} =>
+	match res { None => BitExpr.BZero, Some(out) => expand_shift(track_atoms, out) }
+
+let rec opt_valid : Option(ShiftExpr) -> ShiftExpr -> Bool := {res, s} =>
+	match res { None => false, Some(out) => known_atoms(s) && known_atoms(out) }
+
+let rec opt_sound_raw : {res : Option(ShiftExpr)} ->
+	({d : Nat, env : Nat -> Word(d), s : ShiftExpr, steps : List(ShiftStep)} ->
+		Eq(shift_trace_apply(s, steps), res) -> Eq(opt_valid(res, s), true) ->
+		Eq(bit_eval_raw(expand_shift(track_atoms, s), d, env), bit_eval_raw(opt_rhs(res), d, env))) := {res} =>
+	match res {
+		None => {_d, _env, _s, _steps, _h, _ok} => qed,
+		Some(out) => {d, env, s, steps, h, _ok} => shift_bridge_raw(s, d, env, track_atoms, out, steps, h),
+	}
+
+/// Target `BitExpr` obtained by replaying `steps` from `s` and expanding Track B atoms.
+trace_rhs : ShiftExpr -> List(ShiftStep) -> BitExpr := {s, steps} => opt_rhs(shift_trace_apply(s, steps))
+
+/// True iff `steps` succeeds from `s` and both endpoints use only valid Track B atoms (0..3).
+trace_valid : ShiftExpr -> List(ShiftStep) -> Bool := {s, steps} => opt_valid(shift_trace_apply(s, steps), s)
+
+let rec bit_trace_sound_raw : {d : Nat, env : Nat -> Word(d), s : ShiftExpr, steps : List(ShiftStep)} ->
+	Eq(trace_valid(s, steps), true) ->
+	Eq(bit_eval_raw(expand_shift(track_atoms, s), d, env), bit_eval_raw(trace_rhs(s, steps), d, env)) :=> {ok} =>
+	opt_sound_raw(shift_trace_apply(s, steps), d, env, s, steps, qed, ok)
+
+/// Soundness of a validated Track B shift-and-add trace directly on concrete `bit_eval`.
+rec bit_trace_sound : {d : Nat, env : Nat -> Word(d), s : ShiftExpr, steps : List(ShiftStep)} ->
+	Eq(trace_valid(s, steps), true) ->
+	Eq(bit_eval(d, env, expand_shift(track_atoms, s)), bit_eval(d, env, trace_rhs(s, steps))) :=> {ok} =>
+	bit_eval_eq_raw(d, env, expand_shift(track_atoms, s), trace_rhs(s, steps),
+		bit_trace_sound_raw(d, env, s, steps, ok))
+
+let rec eq_cancel : {A : Type_0, a : A, b : A, p : A} ->
+	Eq(b, p) -> {f : A -> A} -> Eq(f(b), a) -> Eq(a, f(p)) :=> {_h1, _f, _h2} => qed
+
+/// Target `BitExpr` `p - sx` obtained by rewriting `sa + sx -> p` via `steps`.
+cancel_rhs : ShiftExpr -> ShiftExpr -> List(ShiftStep) -> BitExpr := {sa, sx, steps} =>
+	BitExpr.BSub(trace_rhs(ShiftExpr.SAdd(sa, sx), steps), expand_shift(track_atoms, sx))
+
+let rec bit_cancel_sound_raw : {d : Nat, env : Nat -> Word(d), sa : ShiftExpr, sx : ShiftExpr, steps : List(ShiftStep)} ->
+	Eq(trace_valid(ShiftExpr.SAdd(sa, sx), steps), true) ->
+	Eq(bit_eval_raw(expand_shift(track_atoms, sa), d, env),
+		bit_eval_raw(cancel_rhs(sa, sx, steps), d, env)) :=> {ok} => {
+	let va := bit_eval_raw(expand_shift(track_atoms, sa), d, env)
+	let vx := bit_eval_raw(expand_shift(track_atoms, sx), d, env)
+	let vp := bit_eval_raw(trace_rhs(ShiftExpr.SAdd(sa, sx), steps), d, env)
+	eq_cancel(Word(d), va, plus(d, va, vx), vp,
+		bit_trace_sound_raw(d, env, ShiftExpr.SAdd(sa, sx), steps, ok),
+		{w} => bsub(d, w, vx),
+		bsub_add_cancel(d, va, vx))
+}
+
+/// Soundness of subtraction cancellation `sa == (p - sx)` from a validated trace `sa + sx -> p`.
+rec bit_cancel_sound : {d : Nat, env : Nat -> Word(d), sa : ShiftExpr, sx : ShiftExpr, steps : List(ShiftStep)} ->
+	Eq(trace_valid(ShiftExpr.SAdd(sa, sx), steps), true) ->
+	Eq(bit_eval(d, env, expand_shift(track_atoms, sa)),
+		bit_eval(d, env, cancel_rhs(sa, sx, steps))) :=> {ok} =>
+	bit_eval_eq_raw(d, env, expand_shift(track_atoms, sa), cancel_rhs(sa, sx, steps),
+		bit_cancel_sound_raw(d, env, sa, sx, steps, ok))
+
+/// Soundness of subtraction cancellation with explicit `spec` and `impl` endpoints.
+bit_cancel_eq : {spec : BitExpr, impl : BitExpr,
+	sa : ShiftExpr, sx : ShiftExpr, steps : List(ShiftStep)} ->
+	Eq(trace_valid(ShiftExpr.SAdd(sa, sx), steps), true) ->
+	Eq(expand_shift(track_atoms, sa), spec) ->
+	Eq(cancel_rhs(sa, sx, steps), impl) ->
+	{d : Nat, env : Nat -> Word(d)} ->
+	Eq(bit_eval(d, env, spec), bit_eval(d, env, impl)) :=> {ok, _hs, _hi, d, env} =>
+	bit_cancel_sound(d, env, sa, sx, steps, ok)

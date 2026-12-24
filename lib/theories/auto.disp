@@ -1141,10 +1141,11 @@ raw let rec cut_formations := {prove, types, pf} =>
 
 /// A closed proof starts with the same fresh variable number as its declaration.
 /// Open or higher-universe formations can still use ordinary local search.
-raw auto_cert_env := {row, depth, fuel, env, T, v} => {
+/// Proof search with explicit formation-sharing toggle (`share_form = true` matches `auto_cert_env`).
+raw auto_cert_env_with := {share_form, row, depth, fuel, env, T, v} => {
 	let solve := {share, e, ty, x} => synth_goal(share, row, fuel, depth, depth, Ctx.new(e, 0),
 		goal_call(v_conc(ty), v_conc(x)), [])
-	if (not(row_has(row, Cap.Univ))) { solve(false, env, T, v) }
+	if (not(share_form) || not(row_has(row, Cap.Univ))) { solve(false, env, T, v) }
 	else if let Stem(pf) = solve(true, env, T, v) {
 		let prove := {X} => solve(false, empty_env, Type_0, X)
 		let (proof, types) := collect_formations(pf, [])
@@ -1152,6 +1153,8 @@ raw auto_cert_env := {row, depth, fuel, env, T, v} => {
 		if (is_stem(shared)) { shared } else { solve(false, env, T, v) }
 	} else { t }
 }
+
+raw auto_cert_env := auto_cert_env_with(true)
 
 raw auto_cert_row := {row, depth, fuel, T, v} =>
 	auto_cert_env(row, depth, fuel, empty_env, T, v)
@@ -1163,8 +1166,8 @@ raw let add_hint := {env, name, T, v} =>
 		env.with_facts(cons(("CutHint", v_conc(v), T), env.facts))
 	} else { env }
 
-raw let assume_entry := {env, name, T, v} => add_hint(Ty.assume_closed(env, T, v), name, T, v)
-raw let assume_verified_entry := {env, name, T, v} => add_hint(Ty.assume_verified(env, T, v), name, T, v)
+raw assume_entry := {env, name, T, v} => add_hint(Ty.assume_closed(env, T, v), name, T, v)
+raw assume_verified_entry := {env, name, T, v} => add_hint(Ty.assume_verified(env, T, v), name, T, v)
 
 /// Synthesize a list of certificates `Some(List(pf))` for `List((name, (T, v)))`.
 /// `assume_fn` matches how replay assumes earlier entries (`Ty.assume_closed` for `pack_claims`,
@@ -1234,7 +1237,7 @@ raw b_check_module := b_check_module_row(ROW_FULL)
 raw let rec cert_in := {xs, x} =>
 	if let Fork(h, rest) = xs { h == x || cert_in(rest, x) } else { false }
 
-raw let rec collect_cert_deps := {xs, acc} =>
+raw rec collect_cert_deps := {xs, acc} =>
 	match xs {
 		Leaf => t(acc),
 		Fork(dep, rest) =>
@@ -1246,7 +1249,7 @@ raw let rec collect_cert_deps := {xs, acc} =>
 		_ => t,
 	}
 
-raw let rec assume_import_list := {hint, deps, env} =>
+raw rec assume_import_list := {hint, deps, env} =>
 	match deps {
 		Leaf => env,
 		Fork(dep, rest) => {
@@ -1262,7 +1265,7 @@ raw let rec assume_import_list := {hint, deps, env} =>
 raw import_context := {deps, env} =>
 	if let Stem(all) = collect_cert_deps(deps, nil) { t(assume_import_list(true, all, env)) } else { t }
 
-raw let rec prior_context_with := {assume_fn, assume_raw, prior, env} =>
+raw rec prior_context_with := {assume_fn, assume_raw, prior, env} =>
 	if let Fork(fact, rest) = prior {
 		let next := prior_context_with(assume_fn, assume_raw, rest, env)
 		if let Stem((name, T, v)) = fact { assume_fn(next, name, T, v) }

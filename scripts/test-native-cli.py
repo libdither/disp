@@ -165,6 +165,9 @@ def stdin_verify_session(tmp, compiler, env, run):
         (["test", "--raw", "--verify", "--stdin"], "cannot use --raw and --verify together"),
         (["test", "--verify", "--stdin", "--shard=1/1"], "--stdin cannot be combined with --shard"),
         (["test", "--verify", "--stdin", "diamond.disp"], "--stdin does not accept path arguments"),
+        (["test", "--verify", "--proof-policy=bogus", "diamond.disp"], "invalid proof policy scope"),
+        (["test", "--verify", "--proof-policy=full|badshare", "diamond.disp"], "invalid proof policy share mode"),
+        (["test", "--verify", "--proof-policy=full|auto|badextra", "diamond.disp"], "invalid proof policy extra-dep mode"),
     ]:
         run(*argv, code=2, error=message)
 
@@ -220,13 +223,19 @@ def stdin_verify_session(tmp, compiler, env, run):
     write("s_wrap.disp", 'open use "lib/nat.disp"\nwrap_sum : Nat := Nat.add(1, 2)\n')
     write("s_shadow.disp", 'open use "s_wrap.disp"\ntest wrap_sum = 3\n')
 
-    # Clean all-pass session exits 0 and emits per-test profile lines on stderr.
+    # Clean all-pass session exits 0, emits per-test and per-decl verify_ns lines, and caches s_dep on request 2.
     err_ok = run_session([
         (None, "s_r1.disp", "RESULT 1 PASS 1 0 s_r1.disp"),
         (None, "s_r2.disp", "RESULT 2 PASS 2 0 s_r2.disp"),
     ], expected_code=0)
     if "test_ns s_r1.disp 1 " not in err_ok or "test_ns s_r2.disp 2 " not in err_ok:
         raise AssertionError(f"missing stdin profile lines: {err_ok}")
+    dep_verifs = [ln for ln in err_ok.splitlines() if ln.startswith("verify_ns s_dep.disp val ")]
+    if len(dep_verifs) != 1:
+        raise AssertionError(f"expected s_dep.disp:val verified once across warm session, got {dep_verifs!r}")
+
+    # Direct-first proof policy produces identical verified results on valid fixtures.
+    run("test", "--verify", "--profile", "--proof-policy=direct:0:0,closure:0:0,full|full_share|stage_first", "s_r1.disp")
 
     # Mixed session verifies failed root isolation, source edit, resolution shadowing, and deletion invalidation.
     def edit_dep():
