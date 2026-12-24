@@ -16,6 +16,7 @@ structure SoundStore where
   clear : pair_fst_m empty = tFalse
   start : ∀ i, read i empty = Tree.leaf
   flag : ∀ i e l, pair_fst_m (push i e l) = pair_fst_m e
+  prune_read : ∀ i e, read i (.fork tTrue (pair_snd_m e)) = read i e
   self : ∀ i, shares i i = true
   update : ∀ i j e l, read j (push i e l) =
     if shares i j then Tree.fork l (read j e) else read j e
@@ -28,6 +29,7 @@ def flatStore : SoundStore where
   clear := rfl
   start _ := rfl
   flag _ _ _ := rfl
+  prune_read _ _ := rfl
   self _ := rfl
   update _ _ _ _ := rfl
 
@@ -57,6 +59,7 @@ def bucketStore : SoundStore where
   clear := rfl
   start i := by cases i <;> rfl
   flag i _ _ := by cases i <;> rfl
+  prune_read i _ := by cases i <;> rfl
   self i := by cases i <;> rfl
   update i j _ _ := by cases i <;> cases j <;> rfl
 
@@ -110,6 +113,8 @@ theorem readers (xs tag k v : Tree) :
 /-- Each tag has a home view. The physical logs need not agree on other tags. -/
 inductive SameHistory (s t : SoundStore) (home : Tree → Bucket) : Tree → Tree → Prop where
   | empty : SameHistory s t home s.empty t.empty
+  | prune {x y} (h : SameHistory s t home x y) :
+    SameHistory s t home (.fork tTrue (pair_snd_m x)) (.fork tTrue (pair_snd_m y))
   | push {x y} (h : SameHistory s t home x y) (l : Tree) :
     SameHistory s t home (s.push (home (pair_fst_m l)) x l) (t.push (home (pair_fst_m l)) y l)
 
@@ -118,6 +123,7 @@ theorem SameHistory.project {s t : SoundStore} {home x y} (h : SameHistory s t h
     log keep (s.read i x) = log keep (t.read i y) := by
   induction h with
   | empty => rw [empty_log, empty_log]
+  | prune _ ih => rw [s.prune_read, t.prune_read, ih]
   | push _ l ih =>
     cases k : keep (pair_fst_m l) with
     | false => rw [frame _ _ _ _ _ _ k, frame _ _ _ _ _ _ k, ih]

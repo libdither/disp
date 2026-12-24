@@ -42,3 +42,11 @@ let _no_resp : ({x : Nat, y : Nat} -> parity_rel(x, y) -> Eq(x, y)) -> Empty := 
 // Setoid roundtrip
 let parity_back : RelType := PER.from_setoid(PER.to_setoid(PER.Parity, PER.parity_is_per, PER.parity_total))
 test parity_back.fst = Nat
+
+let tracked_two := (2, PER.even_nat_in_2)
+let even_id := PER.tracker_id(PER.EvenNat)
+let via_refl := PER.tracker_of_equiv(PER.EvenNat, PER.EvenNat, PER.equiv_refl(PER.EvenNat))
+test via_refl.fst(tracked_two).fst = 2
+let even_support := PER.support(PER.EvenNat)
+test PER.compose(even_support, even_support, even_support, even_id, via_refl).fst(tracked_two).fst = 2
+test PER.support_total(PER.EvenNat, tracked_two) = PER.even_nat_in_2

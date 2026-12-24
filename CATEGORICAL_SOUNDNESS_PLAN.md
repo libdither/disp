@@ -1,6 +1,6 @@
 # Categorical Semantics, Proof Engineering & Kernel Refinement Plan
 
-*Revision 3 — finalized after two rounds of adversarial review (2026-12-23).*
+*Revision 3 (2026-12-23). Sections 1–4 record the original baseline and goals. See [implementation results](#implementation-results) for the verification boundary and measurements.*
 
 ## 1. Goals & Honest Trust Boundary
 
@@ -184,7 +184,7 @@ Focus on the actual bulk identified by line audit rather than monotonicity (alre
 
 ---
 
-## 5. Settled Design Decisions & Remaining Open Choices
+## 5. Design decisions and results
 
 ### Settled by review
 
@@ -195,7 +195,20 @@ Focus on the actual bulk identified by line audit rather than monotonicity (alre
 5. **Lean/Rocq parity:** Keep `Realizability`, `Spec`, `BSpec`, and strict audit coverage 1:1 parallel; allow idiomatic automation inside `Model` and `Sound`.
 6. **Sequencing:** Run Phases 1, 2, and 3 independently of `OPTIMIZATION_PLAN.md`, prove store refinement in Phase 4, and gate Phase 5 on an externally verified refinement bridge.
 
-### Remaining choices for final sign-off
+### Implementation results
 
-- **Starting order:** Should we execute **Phase 1 (Realizability bridge in Lean/Rocq)** first, **Phase 4a (logical change detection for `FlatStore`/`SixBucketStore`)** first, or run **Phase 1 + Phase 2** together as one focused Lean/Rocq PR?
-- **Phase 3 scope:** Inside Phase 3, should we prioritize **3a (setoid-hom `SetoidCat` + partial-tracker `PER`)** or **3b/3c (`auto.disp` budgets/caching + `tactics.disp` `reify_eff` fixes)** first?
+**Independent verification.** The two `Realizability` modules expose formation and membership separately. The two `Equivalence` modules prove `store_replay` for every input and output of the exported checkers. `core/paired.py` generates proof terms from the independent flat export. Both provers check those terms against the exported trees. Run `./core/verify.sh --strict` for the paired audit, `./core/flat.sh` for the standalone flat audit and `./core/verify_ext.sh --strict` for the extensions.
+
+**Proof engineering.** The automation prototype missed the 10% minimum line saving in both provers. Combined Model and Sound lines including helpers went from 4,297 to 4,287 in Lean and 3,816 to 3,823 in Rocq. Combined compile times on a shared machine went from 54.916 to 95.028 seconds and 12.618 to 17.746 seconds respectively. The original proofs remain in place.
+
+**Search and replay.** The `refinement_profiles` test measures search and replay from separate empty memo tables on the same kernel. Each cell below compares the previous and updated proof search. The bootstrap compiler uses the Boolean specialization of the discrete PER proof. The checked-import test compares that value to `PER.disc_is_per(Bool)`.
+
+| Goal | Search interactions | Packed DAG words | Replay interactions |
+|---|---:|---:|---:|
+| Presheaf identity | 2,087,338 → 2,087,734 | 2,092 → 2,087 | 915,440 → 914,724 |
+| Discrete PER | 2,284,210 → 2,285,096 | 2,098 → 2,089 | 968,863 → 967,307 |
+| Tagged lookup | 2,635,560 → 2,635,497 | 2,085 → 2,079 | 1,111,996 → 1,111,135 |
+
+The lookup proof quantifies over keys, payloads and the remaining history after two unrelated writes and a typed hit. Cold replay took 0.531 seconds in this run. Whole-workload timings varied across runs. Failed signature attempts are reused only within the same continuation and search path. Shared closed formations remain available. General reuse of inversion proofs across goals is open. The Day construction retains presentations and compares them by balanced observations.
+
+**Refinement boundary.** The pinned bucket checker is the reference. For the flat checker, `flat_transfer` uses the direct equivalence and the identity translator, preserving the complete dependency tree. `comparison_formed` interprets the pointwise comparison at level zero. Independently of `store_replay`, `certified_transfer` derives the same transfer *if* the reference checker accepts a proof of that comparison. The checked lookup lemma covers only the reader. An independent acceptance witness for the entire comparison remains open. The Ackermann tests exercise both stores under both rows. No rule has been removed, and open extension contexts remain outside this transfer theorem.

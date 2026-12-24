@@ -454,7 +454,7 @@ Theorem store_observations {s t home x y} (h : SameHistory s t home x y)
     deep_resolve_m (read s (home (natToTree 1)) x) v = deep_resolve_m (read t (home (natToTree 1)) y) v.
 Proof.
   split.
-  { induction h; [rewrite !clear | rewrite !flag]; auto. }
+  { induction h; [rewrite !clear | reflexivity | rewrite !flag]; auto. }
   pose proof (history_project h (matchesTag (natToTree 9)) (home (natToTree 9))
     (fun _ e => f_equal home (match_eq e))) as hm.
   split. { rewrite <- (memo_log (read s _ x)), hm, memo_log. reflexivity. }
