@@ -647,7 +647,7 @@ def cmd_wrap(args: argparse.Namespace) -> int:
         mem_max=args.mem_max, swap_max=args.swap_max, timeout_s=args.timeout_s,
         elf_profile=elf_prof, stream=True, view_names=view_names,
     )
-    sens_keys = ("token", "secret", "password", "apikey", "api_key")
+    sens_keys = ("token", "secret", "password", "apikey", "api_key", "api-key")
     redacted_cmd: list[str] = []
     redact_next = False
     for a in cmd:

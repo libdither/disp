@@ -1037,12 +1037,12 @@ raw let session_add_source_checked := {session, path, entry} => {
 	}
 }
 
-raw let rec session_add_sha_srcs_checked := {session, xs} =>
+raw let rec session_add_sha_srcs_checked := {dc, session, xs} =>
 	if (xs.is_nil) { ("Ok", session) }
 	else {
 		let (p, sha) := xs.head
-		let r := session_add_source_checked(session, p, ("Sha", sha))
-		if (r.fst == "Ok") { session_add_sha_srcs_checked(r.snd, xs.tail) }
+		let r := session_add_source_checked(session, mc_canon_path(dc, p), ("Sha", sha))
+		if (r.fst == "Ok") { session_add_sha_srcs_checked(dc, r.snd, xs.tail) }
 		else { r }
 	}
 
@@ -1194,7 +1194,7 @@ raw mutual {
 						mc_load_io(dc, is_r, dep_path, cli_join_path, resolve_dep_kind)
 					} else { IO.pure(t) }
 					if let Stem((dep_art, dep_man)) = disk_hit {
-						let sr := session_add_sha_srcs_checked(session0, dep_man.fst)
+						let sr := session_add_sha_srcs_checked(dc, session0, dep_man.fst)
 						if (sr.fst != "Ok") { IO.pure(sr) }
 						else {
 							let mr := mc_merge_manifest(cur_man0, t(dep_man))
@@ -1244,8 +1244,9 @@ raw mutual {
 
 	let cli_compile_file_d := {file_path, is_raw, fills, import_stack, do_verify, session, track, pins, profile, policy_opt, dc} => {
 		let (_, (sess_srcs, _, _)) := session
+		let canon_p := mc_canon_path(dc, file_path)
 		let snap := if (not(import_stack.is_nil)) {
-			raw_assoc_lookup(sess_srcs, file_path)
+			raw_assoc_lookup(sess_srcs, canon_p)
 		} else { t }
 		let snap_both := if let Stem(sv) = snap {
 			if (is_fork(sv) && sv.fst == "Both") { t(sv.snd) } else { t }
@@ -1285,7 +1286,7 @@ raw mutual {
 				} else {
 					let entry := if (is_stem(sha_opt)) { ("Both", (src_txt, sha_opt.fst)) } else { ("Src", src_txt) }
 					let sr := if (not(import_stack.is_nil)) {
-						session_add_source_checked(session, file_path, entry)
+						session_add_source_checked(session, canon_p, entry)
 					} else { ("Ok", session) }
 					if (sr.fst != "Ok") { IO.pure(sr) }
 					else {
@@ -1348,7 +1349,7 @@ raw mutual {
 						let parser := raw_assoc_lookup(art_exports(art), "parse")
 						if (not(is_stem(parser))) { IO.pure(("Err", raw_append("missing parse export: ", path))) }
 						else {
-							let sr := session_add_sha_srcs_checked(session0, dep_man.fst)
+							let sr := session_add_sha_srcs_checked(dc, session0, dep_man.fst)
 							if (sr.fst != "Ok") { IO.pure(sr) }
 							else {
 								let mr := mc_merge_manifest(cur_man0, t(dep_man))
