@@ -1137,7 +1137,7 @@ raw mutual {
 					if (sup.fst != "Ok") { IO.pure(sup) }
 					else { cli_step_loop_d(cur_path, stack, do_verify, sup.snd, session0, track, pins, profile, policy_opt, observer, dcs, cur_man1) }
 				} else {
-					disk_hit <- if (dc.fst && not(is_r) && fills.is_nil) {
+					disk_hit <- if (dc.fst && fills.is_nil) {
 						mc_load_io(dc, is_r, dep_path, cli_join_path, resolve_dep_kind)
 					} else { IO.pure(t) }
 					if let Stem((dep_art, dep_man)) = disk_hit {
@@ -1157,7 +1157,7 @@ raw mutual {
 						if (dep_r.fst != "Ok") { IO.pure(("Err", raw_str_concat([dep_path, ": ", dep_r.snd]))) }
 						else {
 							let (dep_art, (session1, (dcs1, dep_man_opt))) := dep_r.snd
-							_ <- if (dc.fst && not(is_r) && fills.is_nil && is_stem(dep_man_opt)) {
+							_ <- if (dc.fst && fills.is_nil && is_stem(dep_man_opt)) {
 								let (d_srcs, d_ress) := dep_man_opt.fst
 								mc_store_io(dc, is_r, dep_path, dep_art, d_srcs, d_ress, cli_join_path)
 							} else { IO.pure(t) }

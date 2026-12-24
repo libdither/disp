@@ -390,6 +390,31 @@ lie_val : Nat := false
     if p_sh2.returncode == 0 or "bad_sh" not in p_sh2.stderr:
         raise AssertionError(("shadow did not invalidate cache", p_sh2.returncode, p_sh2.stderr))
 
+    # Raw module disk caching: caches raw mode ("P\t1\t"), invalidates on edit,
+    # and NEVER satisfies a checked import ("P\t0\t") of the same file.
+    mc_raw = tmp / "mc_raw_only.disp"
+    mc_raw.write_text('open use "lib/surface.disp"\nraw raw_tag := t\nbad_for_checked : Nat := false\n')
+    mc_raw_use = tmp / "mc_raw_use.test.disp"
+    mc_raw_use.write_text(f'open use "lib/surface.disp"\nopen use raw "{mc_raw}"\ntest raw_tag = t\n')
+    p_r1, _ = run_v(mc_raw_use)
+    if p_r1.returncode != 0:
+        raise AssertionError(("raw cache cold fill failed", p_r1.returncode, p_r1.stderr))
+    raw_metas = [m for m in cdir.glob("*.meta") if f"P\t1\t{mc_raw}" in m.read_text()]
+    if not raw_metas:
+        raise AssertionError("raw import did not write a P\\t1\\t cache entry")
+    p_r2, _ = run_v(mc_raw_use)
+    if p_r2.returncode != 0:
+        raise AssertionError(("raw cache warm hit failed", p_r2.returncode, p_r2.stderr))
+    mc_raw_chk = tmp / "mc_raw_as_chk.test.disp"
+    mc_raw_chk.write_text(f'open use "lib/surface.disp"\nopen use "{mc_raw}"\ntest raw_tag = t\n')
+    p_rchk, _ = run_v(mc_raw_chk)
+    if p_rchk.returncode == 0 or "bad_for_checked" not in p_rchk.stderr:
+        raise AssertionError(("raw cache entry bypassed checked verification", p_rchk.returncode, p_rchk.stderr))
+    mc_raw.write_text(mc_raw.read_text().replace("raw raw_tag := t", "raw raw_tag := t(t)"))
+    p_redit, _ = run_v(mc_raw_use)
+    if p_redit.returncode == 0:
+        raise AssertionError(("raw cache did not invalidate on edit", p_redit.returncode, p_redit.stdout))
+
     # DISP_MOD_CACHE=0 bypasses the warm disk cache completely.
     p_off, d_off = run_v(mc_use, cur_env=off_env)
     if p_off.returncode != 0 or not any(d[1] == "mc_val" for d in d_off):

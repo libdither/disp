@@ -9,21 +9,23 @@ decides which answers are admissible and the cost of serving real requests decid
 Only a checked proof of that claim can admit it to the archive or make it a default. Tests, estimates
 and timing never grant permission. If proof or measurement runs out of budget, keep the incumbent.
 
-**Status.** Phase 0 exists. The graph compiler, graph judgments and proofs below are proposals.
-The [first experiment](#1-one-verified-optimization) needs a small first-order graph and the existing
-kernel. The [graph contract](#2-what-a-graph-guarantees) and [type system port](#3-porting-disps-type-system)
-specify what each later extension must preserve. [Runtime and hardware research](#independent-experiments)
-can proceed alongside the compiler.
+**Status.** Phases 0–6 now have working, pinned-kernel-verified slices in [lib/wire/](lib/wire/),
+backed by the untouched [pinned kernel](core/kernel.disp) ([lock](core/kernel.lock.json)), 37 native
+`@x86` checker/frontend views, a content-addressed persistent verified-module disk cache
+([mod_cache.disp](lib/frontend/mod_cache.disp)), and a warm `--stdin` verification session
+([loader.disp](lib/frontend/loader.disp)). [Immediate next action](#5-immediate-next-action) records
+the latest measured numbers and open trust/completeness gaps; sections 1–4 retain the full contract
+and design spec.
 
-| Phase | Deliverable | Question that decides whether to continue |
+| Phase | Deliverable | Current status |
 | --- | --- | --- |
-| 0 | Existing controls | Can we replay a decision and account for its cost? |
-| 1 | One verified graph rewrite through x86 | Can we check the whole path and measure the break-even point? |
-| 2 | Typed boxes, branches and array loops | Can a proof for a part be reused safely inside a larger program? |
-| 3 | Higher-order Disp and symbolic graph evaluation | Can we preserve dependent types, laziness and effects? |
-| 4 | Search across representations, caches and hardware | Which choices pay on unfamiliar workloads? |
-| 5 | Programs from specifications | Does the same checker accept solutions found without a reference implementation? |
-| 6 | Search over the optimizer itself | Does changing the search procedure improve later results on fresh tasks? |
+| 0 | Existing controls | Done ([list.opt.disp](lib/list.opt.disp), [optimizer-study.py](scripts/optimizer-study.py), [perf.py](scripts/perf.py)). |
+| 1 | One verified graph rewrite through x86 | Done ([sum4.disp](lib/wire/sum4.disp), [x86_state.disp](lib/wire/x86_state.disp), [phase1_sum4.py](scripts/phase1_sum4.py)). |
+| 2 | Typed boxes, branches and array loops | Slice done ([array_sum.disp](lib/wire/array_sum.disp), [x86_regalloc.disp](lib/wire/x86_regalloc.disp), [x86_loop_proof.disp](lib/wire/x86_loop_proof.disp)); loop counter laws remain conditional on supplied nonwrapping witnesses. |
+| 3 | Higher-order Disp and symbolic graph evaluation | Prototype slice done ([higher_order.disp](lib/wire/higher_order.disp), [sym_bool.disp](lib/wire/sym_bool.disp), [sym_gate.test.disp](lib/wire/sym_gate.test.disp)); full `FP` lowering and source-machine correspondence remain open. |
+| 4 | Search across representations, caches and hardware | Slice done ([search.disp](lib/wire/search.disp), [gpu_wire.disp](lib/wire/gpu_wire.disp), [gpu_wire_bench.py](scripts/gpu_wire_bench.py), [rt_fork.disp](lib/wire/rt_fork.disp) opt-in gated pending universal U64 shift/OR/add bridge). |
+| 5 | Programs from specifications | Done for bit-twiddling & shift-add slices ([synth_cert.disp](lib/wire/synth_cert.disp), [bit_cert.disp](lib/wire/bit_cert.disp), [bit_cong.disp](lib/wire/bit_cong.disp), [phase5_x86_bench.py](scripts/phase5_x86_bench.py), [wire_evolve.py](scripts/wire_evolve.py)). |
+| 6 | Search over the optimizer itself | Working on Track A/B ([evolve.disp](lib/wire/evolve.disp), [wire_evolve.py](scripts/wire_evolve.py)) and real-repo `ProofPolicy` evolution ([proof_evolve.py](scripts/proof_evolve.py)); shift gate correctly blocked an overfit policy pending tighter stage-1 fuel caps. |
 
 ## 1. One verified optimization
 
@@ -556,8 +558,36 @@ area, wire length and modeled energy in the [fabric experiments](research/SIGNAL
 
 ## 5. Immediate next action
 
-Freeze the input predicate, encodings, machine observations and expected certificate for the
-[four-word sum](#phase-1-sum-four-words). Write the negative cases alongside it. First replay a
-hand-built graph against the reference using the existing kernel. Then add source translation,
-reassociation, native validation and paired timings in that order. Keep the
-[existing optimizer study](scripts/optimizer-study.py) as a separate control.
+### Current measured state
+
+The pinned [kernel](core/kernel.disp) ([lock](core/kernel.lock.json)) is unchanged. Recent speedups
+come strictly from 14 additional extraction-verified `@x86` checker/equality views (`23 -> 37`),
+mark-sweep `ROOT_MEMO` preservation and copying-GC `JIT_PARTIALS` compaction
+([elf64.disp](lib/x86/elf64.disp)), desugar-time name-tagged opaque non-`rec` `Eq`/`SimSquare`
+theorems ([desugar.disp](lib/frontend/desugar.disp), [auto.disp](lib/theories/auto.disp)), and the
+content-addressed persistent module disk cache for checked and raw unparameterized imports
+([mod_cache.disp](lib/frontend/mod_cache.disp), [loader.disp](lib/frontend/loader.disp)):
+
+- **Verification & test iteration speed** (measured via [perf.py](scripts/perf.py), `DISP_MOD_CACHE=1`
+  warm fresh process vs pre-speedup cold baseline):
+  - [word_laws.test.disp](lib/wire/word_laws.test.disp) (16/16 verified): `30.4s–56.3s` → `0.63s` (`32.95s` cold; `check` `2.3x–4.4x` faster).
+  - [synth_cert.test.disp](lib/wire/synth_cert.test.disp) (68/68 verified): timeout `>300s` → `86.55s` cold (`check` `>8.5x` faster) → `5.58s` warm with raw+checked disk cache.
+  - [bit_cert.test.disp](lib/wire/bit_cert.test.disp) (43/43 + 11 checked `SimSquare`s in [bit_cert_examples.disp](lib/wire/bit_cert_examples.disp)): timeout `>300s` → `3.91s` warm.
+  - [loader.test.disp](lib/frontend/loader.test.disp) (304/304): `18.08s` → `3.03s` warm (`13.15s` cold).
+  - Warm single-proof verification ([proof_evolve.py](scripts/proof_evolve.py)): `~2,414–2,564` verified experiments/hour in `--stdin` sessions (`~1.40s–1.49s`/proof) and `~1,114–1,161`/hour in fresh disk-cached processes (`~3.10s–3.23s`/proof).
+- **End-to-end wire evolution & synthesis** ([wire_evolve.py](scripts/wire_evolve.py), `237.7s` total
+  including Rust `disp-boot` release build and local Disp kernel verification):
+  - **Track A** (`track_a_cold_policy`): 5 generations, 4 promotions (`baseline` → `g5:assoc_zero`), stop and rollback controls verified, **192/192** Disp kernel replay tests passed (`67.8s`).
+  - **Track B** (4-gen kernel-certified archive synthesis over [bit_specs.disp](lib/wire/bit_specs.disp)): archive grew `0 → 4 → 10 → 16 → 22`; warm archive certified **22/22** named tasks (`4/4`, `6/7`, `6/7`, `6/7`) vs **8/22** cold (`0/14` cold in Gen 3–4), with **24** unique `SimSquare` receipts checked by the Disp kernel in `101.7s`.
+  - **CEGIS synthesis** (`wire-synth`): 11/11 specs solved; 5/5 mapped specs (`triple_x`, `five_x`, `avg_floor_carryless`, `add_via_xor_and`, `isolate_plus_clear`) kernel-certified, x86-encoded, and GPU-validated (**15/15** tests in `2.54s`).
+- **Real-repo `ProofPolicy` evolution** ([proof_evolve.py](scripts/proof_evolve.py), 3 generations + AB/BA gates):
+  - Training improved across all 3 consecutive generations (`76.56s → 45.71s → 36.54s → 33.08s`, `2.314x`), rejecting the deliberate regressive control.
+  - On disjoint `heldout` (266 decls), the champion (`closure:0:2048,mod:0:2048,full|auto|stage_first`) passed 100% in `90.03s` while `full|auto|default` timed out at `>480s` on [bit_cong.disp](lib/wire/bit_cong.disp) (`>5.5x`).
+  - On unseen-domain `shift` (289 decls), 5 of 6 modules improved or tied, but `lib/x86/verify_laws.disp:tv_mem_get_set_single` missed both `closure:0:2048` and `mod:0:2048` (`42.8s` wasted fallback fuel, `21.17s → 63.14s`). The promotion gate correctly rejected auto-promotion (`promote: false`). Follow-up diagnostics showed `closure:0:512,full|auto|stage_first` removes the cliff (`20.34s` vs `21.17s` baseline on `shift`).
+
+### Concrete next engineering steps
+
+1. **Close remaining local proof gaps.** Connect actual `U64` shifts, `OR`, and addition to `fork_band_zero` in [rt_fork.disp](lib/wire/rt_fork.disp) before enabling the optimized fork packer by default in [elf64.disp](lib/x86/elf64.disp). Supply concrete bounded `U64` counter witnesses for [x86_loop_proof.disp](lib/wire/x86_loop_proof.disp) and generalize `x86_exec` equivalence beyond the three straight-line programs.
+2. **Eliminate cold-fill `sha256_hex` overhead.** Replace pure-Disp `sha256_hex(src)` during import manifest capture in [loader.disp](lib/frontend/loader.disp) with double-bracketed hardware `AF_ALG` `mc_hash_file_io` (~13–100G cycles saved on cold runs).
+3. **Promote a shift-safe default proof policy.** Re-run [proof_evolve.py](scripts/proof_evolve.py) with tighter stage-1 fuel caps (`256–512`, no expensive `mod:0:2048` fallback) and verify simultaneous wins on `train`, `heldout`, and `shift` before changing any default policy.
+4. **Expand Phase 3 and Phase 4 scope.** Extend [higher_order.disp](lib/wire/higher_order.disp) and symbolic graph evaluation toward real higher-order list/parser fragments, and wire real hardware benchmarks ([phase1_sum4.py](scripts/phase1_sum4.py), [phase5_x86_bench.py](scripts/phase5_x86_bench.py), [gpu_wire_bench.py](scripts/gpu_wire_bench.py)) into [perf.py](scripts/perf.py) alongside the [existing optimizer study](scripts/optimizer-study.py).
