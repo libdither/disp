@@ -2,7 +2,6 @@
 //! parallel CEGIS spec synthesizer (Phase 5), and multi-generation recursive
 //! policy evolver (Phase 6) for `lib/wire/`.
 //!
-//! Zero external crates beyond `rustc-hash` (already a `disp-boot` dependency).
 //! Rust is untrusted. Disp checks (path, rule) traces in search.disp and bit_proof.disp.
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -1139,7 +1138,11 @@ pub fn bit_cert_check(spec: &BitExpr, candidate: &BitExpr, cert: &BitCert) -> bo
         BitCert::BSubCancel(p, x, child) => {
             *candidate == Bin(Sub, Box::new(p.clone()), Box::new(x.clone()))
                 && matches!(child.as_ref(), BitCert::BShift(_, _, _))
-                && bit_cert_check(&Bin(Add, Box::new(spec.clone()), Box::new(x.clone())), p, child)
+                && bit_cert_check(
+                    &Bin(Add, Box::new(spec.clone()), Box::new(x.clone())),
+                    p,
+                    child,
+                )
         }
         BitCert::BXorComm => {
             matches!((spec, candidate), (Bin(Xor, sl, sr), Bin(Xor, cl, cr)) if sl == cr && sr == cl)
@@ -1474,8 +1477,7 @@ fn enumerate(
                     }
                 }
             }
-            if !policy.obs_equiv_prune || seen.insert((sig, keep_cert.then(|| cert_class(&expr))))
-            {
+            if !policy.obs_equiv_prune || seen.insert((sig, keep_cert.then(|| cert_class(&expr)))) {
                 bucket.push(expr);
             }
             None
@@ -2468,10 +2470,17 @@ mod tests {
 
         // Compositional XOR congruence certifies nine_x_xor_clear_lsb.
         let nine_spec = times(9);
-        let x3 = ShiftExpr::add(ShiftExpr::SAtom(0), ShiftExpr::SShl1(Box::new(ShiftExpr::SAtom(0))));
+        let x3 = ShiftExpr::add(
+            ShiftExpr::SAtom(0),
+            ShiftExpr::SShl1(Box::new(ShiftExpr::SAtom(0))),
+        );
         let nine_impl = ShiftExpr::add(x3.clone(), ShiftExpr::SShl1(Box::new(x3))).expand();
         let clear = shift_atoms()[1].clone();
-        let xor_spec = Bin(BitBinaryOp::Xor, Box::new(nine_spec), Box::new(clear.clone()));
+        let xor_spec = Bin(
+            BitBinaryOp::Xor,
+            Box::new(nine_spec),
+            Box::new(clear.clone()),
+        );
         let xor_impl = Bin(BitBinaryOp::Xor, Box::new(nine_impl), Box::new(clear));
         let xor_cert = prove_bit_cert(&xor_spec, &xor_impl).expect("xor cong must certify");
         assert!(matches!(xor_cert, BitCert::BXorCong(..)));
@@ -2483,8 +2492,15 @@ mod tests {
             ShiftExpr::SAtom(0),
             ShiftExpr::SShl1(Box::new(ShiftExpr::SShl1(Box::new(ShiftExpr::SAtom(0))))),
         );
-        let valid = ShiftExpr::add(five_opt.clone(), ShiftExpr::SShl1(Box::new(five_opt.clone()))).expand();
-        let unproved = Un(BitUnaryOp::Neg, Box::new(Un(BitUnaryOp::Neg, Box::new(valid.clone()))));
+        let valid = ShiftExpr::add(
+            five_opt.clone(),
+            ShiftExpr::SShl1(Box::new(five_opt.clone())),
+        )
+        .expand();
+        let unproved = Un(
+            BitUnaryOp::Neg,
+            Box::new(Un(BitUnaryOp::Neg, Box::new(valid.clone()))),
+        );
         let target = Target::Cert(fifteen_spec);
         let policy = SynthPolicy {
             library: vec![unproved.clone(), valid.clone()],
