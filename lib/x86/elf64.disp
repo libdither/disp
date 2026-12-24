@@ -5999,15 +5999,15 @@ raw let RT_IO_LOAD_DAG_ASM := [
 	ElfAsm.EIns(XInstr.Load(Reg.RDX, Reg.R13, OFF_BENCH_ARG3)),
 	ElfAsm.EIns(XInstr.Cmp(Reg.RDX, Reg.RCX)),
 	ElfAsm.EJcc(Cond.AE, LBL_OP_LDAG_CLOSE_ERR),
-	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
-	ElfAsm.EJcc(Cond.E, LBL_OP_LDAG_EMPTY_OK),
-	// Verify arena headroom (+1024 for digest/result encoding) so LBL_REUSE never runs while map_tbl holds live handles
+	// Verify arena headroom (+1024 for digest/result encoding) for both empty and non-empty DAGs
 	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.R15, 0)),
 	ElfAsm.EIns(XInstr.Add(Reg.RCX, Reg.RAX)),
 	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1024)),
 	ElfAsm.EIns(XInstr.Load(Reg.RDX, Reg.R15, CTX_BASE_LEN)),
 	ElfAsm.EIns(XInstr.Cmp(Reg.RCX, Reg.RDX)),
 	ElfAsm.EJcc(Cond.AE, LBL_OP_LDAG_CLOSE_ERR),
+	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_LDAG_EMPTY_OK),
 	// SYS_lseek(fd, 0, SEEK_SET=0)
 	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_8)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RBX)),
@@ -6219,8 +6219,16 @@ raw let RT_IO_LOAD_DAG_ASM := [
 	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R12)),
 	ElfAsm.ECall(LBL_IO_MAKE_OK),
 	ElfAsm.EJmp(LBL_IO_RESUME),
-	// 0-word DAG: root_id is 1 (Leaf) or 2 (Stem(Leaf))
+	// 0-word DAG: verify true EOF (reject concurrent growth), then root_id is 1 or 2
 	ElfAsm.ELbl(LBL_OP_LDAG_EMPTY_OK),
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RBX)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_OFF_PATH_BUF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R13)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_1)),
+	RAW_SYSCALL,
+	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.NE, LBL_OP_LDAG_CLOSE_ERR),
 	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_3)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RBX)),
 	RAW_SYSCALL,

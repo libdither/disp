@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 """Exercise the native command line and its products outside the checkout."""
 
+import hashlib
 import os
 import re
 from pathlib import Path
@@ -277,6 +278,9 @@ def persistent_mod_cache_and_opaque(tmp, compiler, env, run):
     dag_trunc.write_bytes(b"\x01\x02\x03")
     dag_badtag.write_bytes((3).to_bytes(8, "little"))
     dag_oob.write_bytes(((5 << 2) | 1).to_bytes(8, "little"))
+    emp_sha = list(hashlib.sha256(b"").digest())
+    trunc_sha = list(hashlib.sha256(b"\x01\x02\x03").digest())
+    trunc_mask2_sha = list(hashlib.sha256(b"\x00\x00\x03").digest())
     ldag_prog = IO + f'''raw open use raw "lib/list.disp"
 raw open use raw "lib/raw_util.disp"
 raw open use raw "lib/wasm/u64.disp"
@@ -297,13 +301,18 @@ raw main := {{
     n5 <- IO.load_elf_dag("{dag_missing}", U64.one)
     n6 <- IO.load_elf_dag("{dag_ok}", ("bad", t))
     ls1 <- IO.load_elf_dag_sha("{dag_ok}", rids1.head, k1)
+    dag_rf <- IO.read_file_sha("{dag_ok}", U64.zero)
     ls_badk <- IO.load_elf_dag_sha("{dag_ok}", rids1.head, U64.add(k1, U64.one))
     ls_emp <- IO.load_elf_dag_sha("{dag_empty}", rids2.head, U64.zero)
     rf_sha <- IO.read_file_sha("{dag_trunc}", U64.zero)
+    rf_mask2 <- IO.read_file_sha("{dag_trunc}", U64.of_nat(2))
     rf_badp <- IO.read_file_sha("{dag_trunc}", U64.of_nat(99))
-    let ls_ok := ls1.fst == "Ok" && ls1.snd.fst == sample && raw_len(ls1.snd.snd) == 32 &&
-        ls_badk.fst == "Err" && ls_emp.fst == "Ok" && ls_emp.snd.fst == t && raw_len(ls_emp.snd.snd) == 32 &&
-        rf_sha.fst == "Ok" && raw_len(rf_sha.snd.fst) == 3 && raw_len(rf_sha.snd.snd) == 32 && rf_badp.fst == "Err"
+    let ls_ok := ls1.fst == "Ok" && ls1.snd.fst == sample &&
+        dag_rf.fst == "Ok" && ls1.snd.snd == dag_rf.snd.snd &&
+        ls_badk.fst == "Err" && ls_emp.fst == "Ok" && ls_emp.snd.fst == t && ls_emp.snd.snd == {emp_sha} &&
+        rf_sha.fst == "Ok" && rf_sha.snd.fst == [1, 2, 3] && rf_sha.snd.snd == {trunc_sha} &&
+        rf_mask2.fst == "Ok" && rf_mask2.snd.fst == [1, 2, 3] && rf_mask2.snd.snd == {trunc_mask2_sha} &&
+        rf_badp.fst == "Err"
     let ok := r1.fst == "Ok" && l1.fst == "Ok" && l1.snd == sample && ls_ok &&
         l2a.fst == "Ok" && l2a.snd == t && l2b.fst == "Ok" && l2b.snd == t(t) &&
         n0.fst == "Err" && n1.fst == "Err" && n2.fst == "Err" &&

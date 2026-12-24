@@ -526,9 +526,11 @@ raw mutual {
 				let (_, vb) := pay
 				expr_has_rec(vb.fst) || expr_has_rec(vb.snd)
 			} else if (tag == "TypedLet") {
-				let (_, rest) := pay
-				let (ty_e, vb) := rest
-				expr_has_rec(ty_e) || expr_has_rec(vb.fst) || expr_has_rec(vb.snd)
+				let (_, decl, v_e, b_e) := pay
+				let ty_e := if (is_stem(decl)) { decl.fst }
+					else if (is_fork(decl)) { decl.snd }
+					else { t }
+				expr_has_rec(ty_e) || expr_has_rec(v_e) || expr_has_rec(b_e)
 			} else if (tag == "LetPair") {
 				let (_, vb) := pay
 				expr_has_rec(vb.fst) || expr_has_rec(vb.snd)
@@ -556,17 +558,27 @@ raw mutual {
 	let expr_rectype_has_rec := {fs} =>
 		if (fs.is_nil) { false }
 		else {
-			let (_, td) := fs.head
-			let (ty_e, opt_df) := td
-			if (expr_has_rec(ty_e) || (is_stem(opt_df) && expr_has_rec(opt_df.fst))) { true }
-			else { expr_rectype_has_rec(fs.tail) }
+			let (_, slot) := fs.head
+			let hit :=
+				if (is_fork(slot) && slot.fst == "OptTyDef") {
+					let (opt_ty, df_e) := slot.snd
+					(is_stem(opt_ty) && expr_has_rec(opt_ty.fst)) || expr_has_rec(df_e)
+				} else if (is_stem(slot)) {
+					expr_has_rec(slot.fst)
+				} else { false }
+			if (hit) { true } else { expr_rectype_has_rec(fs.tail) }
 		}
 
 	let expr_sumtype_has_rec := {vs} =>
 		if (vs.is_nil) { false }
 		else {
-			let (_, ps) := vs.head
-			if (expr_list_has_rec(ps)) { true }
+			let (vhead, ps) := vs.head
+			let head_rec :=
+				if (is_fork(vhead) && vhead.fst == "EffOp") {
+					let (_, (_, ret_ty)) := vhead.snd
+					expr_has_rec(ret_ty)
+				} else { false }
+			if (head_rec || expr_list_has_rec(ps)) { true }
 			else { expr_sumtype_has_rec(vs.tail) }
 		}
 
