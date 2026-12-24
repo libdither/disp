@@ -177,9 +177,9 @@ def stdin_verify_session(tmp, compiler, env, run):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('open use "lib/surface.disp"\n' + src)
 
-    def run_session(steps, expected_code):
+    def run_session(steps, expected_code, *args):
         proc = subprocess.Popen(
-            [compiler, "test", "--verify", "--stdin", "--profile"],
+            [compiler, "test", "--verify", "--stdin", "--profile", *args],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, cwd=tmp, env=env,
         )
@@ -264,6 +264,197 @@ def stdin_verify_session(tmp, compiler, env, run):
     ], expected_code=1)
     if "bad_shadow" not in err_mix or "cannot read" not in err_mix:
         raise AssertionError(f"missing expected invalidation diagnostics: {err_mix}")
+
+    for name in ("one.disp", "two.disp"):
+        write(name, "answer : Nat := 2\ntest answer = 2\n")
+    err = run_session([
+        (None, "one.disp", "RESULT 1 PASS 1 0 one.disp"),
+        (None, "two.disp", "RESULT 2 PASS 1 0 two.disp"),
+    ], expected_code=0)
+    if "verify_reuse two.disp 1 0 1 0" not in err:
+        raise AssertionError(("reused a different root", err))
+    run("test", "--verify", "--stdin", stdin="one.disp\none.disp\n\n",
+        output="RESULT 1 PASS 1 0 one.disp\nRESULT 2 PASS 1 0 one.disp\n")
+
+    incremental_roots(write, run_session)
+
+
+def incremental_roots(write, run_session):
+    root = "edited root.disp"
+
+    def check(edits, *args):
+        steps, expected = [], []
+        failed = False
+        for i, (source, result, counts) in enumerate(edits, 1):
+            update = source if callable(source) else lambda src=source: write(root, src)
+            steps.append((update, root, f"RESULT {i} {result} {root}"))
+            failed |= result.startswith("FAIL")
+            if counts is not None:
+                total, hits, prefix = counts
+                expected.append((total, hits, total - hits, prefix))
+        err = run_session(steps, int(failed), *args)
+        actual = [tuple(map(int, line.rsplit(" ", 4)[1:])) for line in err.splitlines()
+                  if line.startswith(f"verify_reuse {root} ")]
+        if actual != expected:
+            raise AssertionError(("wrong root reuse", expected, actual, err))
+        return err
+
+    # A failed kernel check or test equation must leave the last passing revision intact.
+    seed = "let x : Nat := 1\ny : Nat := x\ntest y = 1\n"
+    more = seed + "z : Nat := succ(y)\ntest z = 2\n"
+    changed = more.replace("succ(y)", "y")
+    err = check([
+        (seed, "PASS 1 0", (2, 0, 0)),
+        (seed, "PASS 1 0", (2, 2, 2)),
+        (more, "PASS 2 0", (3, 2, 2)),
+        (more.replace("z : Nat", "z : Empty"), "FAIL 0 0", None),
+        (more + "bad_a : Empty := t\nbad_b : Empty := t\n", "FAIL 0 0", None),
+        (more, "PASS 2 0", (3, 3, 3)),
+        (changed, "FAIL 1 1", (3, 2, 2)),
+        (more, "PASS 2 0", (3, 3, 3)),
+        (changed.replace("z = 2", "z = 1"), "PASS 2 0", (3, 2, 2)),
+        (seed, "PASS 1 0", (2, 2, 2)),
+    ])
+    if not all(msg in err for msg in ("kernel verification failed: z", "bad_a, bad_b", "test #2 failed")):
+        raise AssertionError(("wrong failure on root edit", err))
+    if err.count(f"test_ns {root} 1 ") != 10 or err.count(f"verify_ns {root} x ") != 1:
+        raise AssertionError(("tests must rerun and hits must skip search", err))
+
+    # Equal values with different explicit proofs. Changing just the read
+    # must relink z. Changing the proof on x must also relink its consumer.
+    proofs = ('open use raw "lib/theories/tactics.disp"\n'
+              'x : Nat := 1 by p_check(128)\ny : Nat := 1 by p_check(256)\nz : Nat := x\n')
+    other = proofs.replace("z : Nat := x", "z : Nat := y")
+    err = check([
+        (proofs, "PASS 0 0", (3, 0, 0)),
+        (other, "PASS 0 0", (3, 2, 2)),
+        (proofs, "PASS 0 0", (3, 2, 2)),
+        (proofs.replace("128", "129"), "PASS 0 0", (3, 1, 0)),
+        (proofs.replace("128", "0"), "FAIL 0 0", None),
+        (proofs.replace("128", "129"), "PASS 0 0", (3, 3, 3)),
+    ])
+    if "kernel verification failed: x" not in err:
+        raise AssertionError(("invalid explicit proof accepted", err))
+
+    # The consumer reads no name from the premise. Replay finds it by looking
+    # for the identity function in the pool of previously verified certificates.
+    setup = """open use "core/kernel.disp"
+open use raw "core/sym_machine.disp"
+let F := Fn(Unit, Unit)
+let pure_pf := ProofOp.Pure_Check(128)
+let pi_pf := ProofOp.Pi_Check(128).with_k(pure_pf)
+let apply_pf := {fn} => {
+    let sig := (v_conc(Unit), v_fork(v_leaf, v_conc(Unit)))
+    let app := ProofOp.Pi_App(v_conc(fn), sig, v_sym(0), 128)
+    ProofOp.Pi_Check(128).with_k(app.with_k((pure_pf, pure_pf)))
+}
+"""
+    premise = "let subject : F := {x} => x by pi_pf\n"
+    consumer = "consumer : F := {x} => x by apply_pf({z} => z)\n"
+    err = check([
+        (setup + premise + consumer, "PASS 0 0", (2, 0, 0)),
+        (setup + premise.replace("{x} => x", "{_x} => t") + consumer, "FAIL 0 0", None),
+        (setup + consumer + premise, "FAIL 0 0", None),
+        (setup + consumer, "FAIL 0 0", None),
+        (setup + premise + consumer, "PASS 0 0", (2, 2, 2)),
+    ])
+    if err.count("kernel verification failed: consumer") != 3:
+        raise AssertionError(("stale implicit dependency", err))
+
+    # A bundle can put an explicit witness around the internal hint label.
+    # Preserve the stream's full environment by checking these batches cold.
+    def bundled(name):
+        return (setup + "let one : Nat := 1\n" + f"let name := {name}\n"
+                'export bundle([bundle_entry(name, {x} => x, ("Some", F), [])])\n')
+
+    wrapped = bundled('t(((t("CutHint"), "hint"), pi_pf))')
+    check([
+        (wrapped, "PASS 0 0", (2, 0, 0)),
+        (wrapped + "next : F := {x} => x\n", "PASS 0 0", (3, 0, 0)),
+        (wrapped, "PASS 0 0", (2, 0, 0)),
+    ])
+
+    frozen = "guard(freeze) x : Nat := 1\nx := 1\ntest x = 1\n"
+    hint = "n : Nat := (t : Unit)\nm : Nat := n\ntest m = 0\n"
+    err = check([
+        (frozen, "PASS 1 0", (1, 0, 0)),
+        (frozen.replace("x := 1", "x := 2"), "FAIL 0 0", None),
+        (frozen, "PASS 1 0", (1, 1, 1)),
+        (hint, "PASS 1 0", (3, 0, 0)),
+        (hint.replace("Unit", "Empty"), "FAIL 0 0", None),
+        (hint, "PASS 1 0", (3, 3, 3)),
+    ])
+    if "rejected by its guard: frozen" not in err or "kernel verification failed: n" not in err:
+        raise AssertionError(("guard or inline annotation bypassed", err))
+
+    mutual = """mutual {
+    a : Nat -> Nat := {n} => if (is_zero(n)) { 0 } else { b(0) }
+    b : Nat -> Nat := {n} => if (is_zero(n)) { 1 } else { a(0) }
+}
+test a(1) = 1
+"""
+    changed = mutual.replace("{ 1 }", "{ 2 }").replace("a(1) = 1", "a(1) = 2")
+    check([
+        (mutual, "PASS 1 0", (2, 0, 0)),
+        (mutual, "PASS 1 0", (2, 2, 2)),
+        (changed, "PASS 1 0", (2, 0, 0)),
+        (mutual.replace("{ 1 }", "{ false }"), "FAIL 0 0", None),
+        (changed, "PASS 1 0", (2, 2, 2)),
+    ])
+
+    ident = "let id : Nat -> Nat := {n} => n\ntest id(2) = 2\n"
+    check([
+        (seed, "PASS 1 0", (2, 0, 0)),
+        (seed.replace("let x", "x"), "PASS 1 0", (2, 1, 0)),
+        (seed, "PASS 1 0", (2, 1, 0)),
+        ('let elab_settings := cons(("seed_depth", 6), elab_settings)\n' + seed, "PASS 1 0", (2, 0, 0)),
+        ('let elab_settings := cons(("seed_fuel", 0), elab_settings)\n' + seed, "FAIL 0 0", None),
+        (ident, "PASS 1 0", (1, 0, 0)),
+        ('let elab_settings := cons(("seed_row", ROW_PURE), elab_settings)\n' + ident, "FAIL 0 0", None),
+        ('let elab_settings := cons(("seed_eff_root", t), elab_settings)\n' + ident, "FAIL 0 0", None),
+        (ident, "PASS 1 0", (1, 1, 1)),
+    ])
+
+    # Direct search can skip y across changes to x, but it still reads prior cut hints.
+    branch = "x : Nat := 1\ny : Bool := false\nz : Nat := x\n"
+    edit = branch.replace(":= 1", ":= 2")
+    hinted = "let id := {n} => n\nlet marker : Unit := (id : Unit -> Unit)(0)\ntail : Nat := 2\n"
+    # Only the label changes, leaving the type, value and certificate identical.
+    tagged = bundled('(t("CutHint"), "hint")') + "tail : Nat := 2\n"
+    plain = bundled('"hint"') + "tail : Nat := 2\n"
+    check([
+        (branch, "PASS 0 0", (3, 0, 0)),
+        (edit, "PASS 0 0", (3, 1, 0)),
+        (hinted, "PASS 0 0", (3, 0, 0)),
+        (hinted.replace("Unit -> Unit", "Nat -> Nat"), "PASS 0 0", (3, 0, 0)),
+        (plain, "PASS 0 0", (3, 0, 0)),
+        (tagged, "PASS 0 0", (3, 1, 1)),
+        (plain, "PASS 0 0", (3, 1, 1)),
+    ], "--proof-policy=direct,closure,full")
+    check([
+        (branch, "PASS 0 0", (3, 0, 0)),
+        (edit, "PASS 0 0", (3, 0, 0)),
+    ], "--proof-policy=direct:0:1,full:0:1,direct")
+
+    # A source mismatch invalidates the whole session, even if the edited
+    # dependency elaborates to the same value or the root fails to verify.
+    importing = 'open use "edit_dep.disp"\nq : Nat := x\nproof : Eq(q, 1) := qed\n'
+
+    def dependency(source):
+        def update():
+            write("edit_dep.disp", source)
+            write(root, importing)
+        return update
+
+    err = check([
+        (dependency("x : Nat := 1\n"), "PASS 0 0", (2, 0, 0)),
+        (importing, "PASS 0 0", (2, 2, 2)),
+        (dependency("x : Nat := 1 // edit\n"), "PASS 0 0", (2, 0, 0)),
+        (dependency("x : Nat := 2\n"), "FAIL 0 0", None),
+        (dependency("x : Nat := 1\n"), "PASS 0 0", (2, 0, 0)),
+    ])
+    if "kernel verification failed: proof" not in err:
+        raise AssertionError(("stale imported dependency", err))
 
 
 def persistent_mod_cache_and_opaque(tmp, compiler, env, run):
