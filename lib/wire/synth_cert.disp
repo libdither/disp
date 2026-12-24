@@ -50,21 +50,46 @@ carry_save : BitExpr := BitExpr.BAdd(diff, BitExpr.BShl1(both))
 isolate_plus_clear : BitExpr := BitExpr.BAdd(BitExpr.BAnd(x, BitExpr.BNeg(x)),
 	BitExpr.BAnd(x, BitExpr.BSub(x, BitExpr.BOne)))
 
-cert_triple_x : CertEntry :=
-	(SynthSpec.TripleX, triple_x, {d, env} => triple_x_ok(d, env(0)))
-cert_five_x : CertEntry :=
-	(SynthSpec.FiveX, five_x, {d, env} => five_x_ok(d, env(0)))
-cert_avg_carryless : CertEntry :=
-	(SynthSpec.AvgCarryless, avg_carryless, {d, env} => avg_floor_carryless_ok(d, env(0), env(1)))
-cert_carry_save : CertEntry :=
-	(SynthSpec.CarrySave, carry_save, {d, env} => add_eq_xor_plus_shl1_and(d, env(0), env(1)))
+/// Lift a `bit_eval_raw` proof for expression `e` to depth-opaque `bit_eval`.
+rec lift_spec : {d : Nat} -> ({env : Nat -> Word(d), e : BitExpr, w : Word(d)} ->
+	Eq(bit_eval_raw(e, d, env), w) ->
+	Eq(bit_eval(d, env, e), w)) := {d} =>
+	if (is_zero(d)) { {_env, _e, _w, h} => h } else { {_env, _e, _w, h} => h }
+
+let rec raw_triple_x : {d : Nat, env : Nat -> Word(d)} ->
+	Eq(bit_eval_raw(triple_x, d, env), synth_spec(SynthSpec.TripleX, d, env)) :=> triple_x_ok(d, env(0))
+let rec raw_five_x : {d : Nat, env : Nat -> Word(d)} ->
+	Eq(bit_eval_raw(five_x, d, env), synth_spec(SynthSpec.FiveX, d, env)) :=> five_x_ok(d, env(0))
+let rec raw_avg_carryless : {d : Nat, env : Nat -> Word(d)} ->
+	Eq(bit_eval_raw(avg_carryless, d, env), synth_spec(SynthSpec.AvgCarryless, d, env)) :=>
+	avg_floor_carryless_ok(d, env(0), env(1))
+let rec raw_carry_save : {d : Nat, env : Nat -> Word(d)} ->
+	Eq(bit_eval_raw(carry_save, d, env), synth_spec(SynthSpec.CarrySave, d, env)) :=>
+	add_eq_xor_plus_shl1_and(d, env(0), env(1))
 let rec isolate_sub_one : {d : Nat, a : Word(d)} ->
 	Eq(plus(d, band(d, a, bneg(d, a)), band(d, a, bsub(d, a, one_word(d)))), a) :=>
 	seq(bdec_eq_bsub_one(d, a), seq(isolate_plus_clear_eq(d, a), qed))
+let rec raw_isolate_plus_clear : {d : Nat, env : Nat -> Word(d)} ->
+	Eq(bit_eval_raw(isolate_plus_clear, d, env), synth_spec(SynthSpec.IsolatePlusClear, d, env)) :=>
+	isolate_sub_one(d, env(0))
 
-cert_isolate_plus_clear : CertEntry :=
-	(SynthSpec.IsolatePlusClear, isolate_plus_clear,
-		{d, env} => isolate_sub_one(d, env(0)))
+let rec pf_triple_x : SynthProof(SynthSpec.TripleX, triple_x) := {d, env} =>
+	lift_spec(d, env, triple_x, synth_spec(SynthSpec.TripleX, d, env), raw_triple_x(d, env))
+let rec pf_five_x : SynthProof(SynthSpec.FiveX, five_x) := {d, env} =>
+	lift_spec(d, env, five_x, synth_spec(SynthSpec.FiveX, d, env), raw_five_x(d, env))
+let rec pf_avg_carryless : SynthProof(SynthSpec.AvgCarryless, avg_carryless) := {d, env} =>
+	lift_spec(d, env, avg_carryless, synth_spec(SynthSpec.AvgCarryless, d, env), raw_avg_carryless(d, env))
+let rec pf_carry_save : SynthProof(SynthSpec.CarrySave, carry_save) := {d, env} =>
+	lift_spec(d, env, carry_save, synth_spec(SynthSpec.CarrySave, d, env), raw_carry_save(d, env))
+let rec pf_isolate_plus_clear : SynthProof(SynthSpec.IsolatePlusClear, isolate_plus_clear) := {d, env} =>
+	lift_spec(d, env, isolate_plus_clear, synth_spec(SynthSpec.IsolatePlusClear, d, env),
+		raw_isolate_plus_clear(d, env))
+
+cert_triple_x : CertEntry := (SynthSpec.TripleX, triple_x, pf_triple_x)
+cert_five_x : CertEntry := (SynthSpec.FiveX, five_x, pf_five_x)
+cert_avg_carryless : CertEntry := (SynthSpec.AvgCarryless, avg_carryless, pf_avg_carryless)
+cert_carry_save : CertEntry := (SynthSpec.CarrySave, carry_save, pf_carry_save)
+cert_isolate_plus_clear : CertEntry := (SynthSpec.IsolatePlusClear, isolate_plus_clear, pf_isolate_plus_clear)
 
 let certificates := [cert_triple_x, cert_five_x, cert_avg_carryless, cert_carry_save, cert_isolate_plus_clear]
 
@@ -265,9 +290,22 @@ let programs := {scale} => (Some(lea_straight_x86(scale)), lea_loop_x86(scale, f
 /// Tie both public lowerings to the exact programs checked by the execution proofs.
 lea_lowerings_ok : Eq((lowered(triple_x), lowered(five_x), lowered(nine_x)), (programs(2), programs(4), programs(8))) := qed
 
+let rec raw_lea_3 : {d : Nat, a : Word(d)} ->
+	Eq(bit_eval_raw(triple_x, d, {_} => a), lea_value(plus(d), shl1(d), 2, a)) :=> qed
+let rec raw_lea_5 : {d : Nat, a : Word(d)} ->
+	Eq(bit_eval_raw(five_x, d, {_} => a), lea_value(plus(d), shl1(d), 4, a)) :=> qed
+let rec raw_lea_9 : {d : Nat, a : Word(d)} ->
+	Eq(bit_eval_raw(nine_x, d, {_} => a), lea_value(plus(d), shl1(d), 8, a)) :=> qed
+
 /// All three recurrences agree with BitExpr evaluation at any word depth.
 lea_values_ok : {d : Nat, a : Word(d)} -> {
 	let eval := {e} => bit_eval(d, {_} => a, e)
 	let value := {scale} => lea_value(plus(d), shl1(d), scale, a)
 	Eq((eval(triple_x), eval(five_x), eval(nine_x)), (value(2), value(4), value(8)))
-} := {_d, _a} => qed
+} := {d, a} => {
+	let env := {_} => a
+	let value := {scale} => lea_value(plus(d), shl1(d), scale, a)
+	seq(lift_spec(d, env, triple_x, value(2), raw_lea_3(d, a)),
+		seq(lift_spec(d, env, five_x, value(4), raw_lea_5(d, a)),
+			seq(lift_spec(d, env, nine_x, value(8), raw_lea_9(d, a)), qed)))
+}

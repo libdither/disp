@@ -49,7 +49,10 @@ test admit_candidate(SynthSpec.TripleX, five_x) = None
 let other := BitExpr.BAdd(x, BitExpr.BAdd(x, x))
 test cegis_counterexample(SynthSpec.TripleX, other) = None
 test admit_candidate(SynthSpec.TripleX, other) = None
-let fresh : CertEntry := admit_with_proof(SynthSpec.TripleX, other, {_d, _env} => qed)
+let rec raw_other : {d : Nat, env : Nat -> Word(d)} ->
+	Eq(bit_eval_raw(other, d, env), synth_spec(SynthSpec.TripleX, d, env)) :=> qed
+let fresh : CertEntry := admit_with_proof(SynthSpec.TripleX, other,
+	{d, env} => lift_spec(d, env, other, synth_spec(SynthSpec.TripleX, d, env), raw_other(d, env)))
 let unpack := {entry} => { let (tag, expr, _) := entry; (tag, expr) }
 test unpack(fresh) = (SynthSpec.TripleX, other)
 let extra_arg := BitExpr.BOr(triple_x, BitExpr.BVar(2))

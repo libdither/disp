@@ -809,8 +809,8 @@ fn shift_atoms() -> &'static [BitExpr; 4] {
     })
 }
 
-/// Keep exact atom subterms (e.g. x - 1) even when an earlier spelling has the same signature.
-fn shift_class(e: &BitExpr) -> (bool, bool) {
+/// Keep exact atom subterms and certifiable structures distinct under observational pruning.
+fn cert_class(e: &BitExpr) -> (u8, bool) {
     fn contains(term: &BitExpr, e: &BitExpr) -> bool {
         term == e
             || match term {
@@ -819,10 +819,24 @@ fn shift_class(e: &BitExpr) -> (bool, bool) {
                 _ => false,
             }
     }
-    (
-        ShiftExpr::project(e).is_some(),
-        shift_atoms().iter().any(|term| contains(term, e)),
-    )
+    let kind = if ShiftExpr::project(e).is_some() {
+        1
+    } else if let BitExpr::Bin(BitBinaryOp::Sub, p, x) = e {
+        if ShiftExpr::project(p).is_some() && ShiftExpr::project(x).is_some() {
+            2
+        } else {
+            0
+        }
+    } else if let BitExpr::Bin(BitBinaryOp::Xor | BitBinaryOp::And, l, r) = e {
+        if cert_class(l).0 > 0 && cert_class(r).0 > 0 {
+            3
+        } else {
+            0
+        }
+    } else {
+        0
+    };
+    (kind, shift_atoms().iter().any(|term| contains(term, e)))
 }
 
 impl ShiftExpr {
@@ -1046,6 +1060,147 @@ fn prove_shift_equiv(spec: &ShiftExpr, candidate: &BitExpr) -> Option<(ShiftExpr
     (shift_trace_apply(spec, &trace)? == implementation).then_some((implementation, trace))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BitCert {
+    BRefl,
+    BShift(ShiftExpr, ShiftExpr, Vec<ShiftStep>),
+    BAddCong(Box<Self>, Box<Self>),
+    BSubCong(Box<Self>, Box<Self>),
+    BXorCong(Box<Self>, Box<Self>),
+    BAndCong(Box<Self>, Box<Self>),
+    BSubCancel(BitExpr, BitExpr, Box<Self>),
+    BXorComm,
+    BAndComm,
+}
+
+impl BitCert {
+    pub fn to_disp(&self) -> Result<String, String> {
+        Ok(match self {
+            Self::BRefl => "BitCert.BRefl".into(),
+            Self::BShift(s, i, steps) => format!(
+                "BitCert.BShift({}, {}, {})",
+                s.to_disp(),
+                i.to_disp(),
+                shift_trace_to_disp(steps)
+            ),
+            Self::BAddCong(l, r) => format!("BitCert.BAddCong({}, {})", l.to_disp()?, r.to_disp()?),
+            Self::BSubCong(l, r) => format!("BitCert.BSubCong({}, {})", l.to_disp()?, r.to_disp()?),
+            Self::BXorCong(l, r) => format!("BitCert.BXorCong({}, {})", l.to_disp()?, r.to_disp()?),
+            Self::BAndCong(l, r) => format!("BitCert.BAndCong({}, {})", l.to_disp()?, r.to_disp()?),
+            Self::BSubCancel(p, x, child) => format!(
+                "BitCert.BSubCancel({}, {}, {})",
+                p.to_disp()?,
+                x.to_disp()?,
+                child.to_disp()?
+            ),
+            Self::BXorComm => "BitCert.BXorComm".into(),
+            Self::BAndComm => "BitCert.BAndComm".into(),
+        })
+    }
+}
+
+fn shift_known_atoms(e: &ShiftExpr) -> bool {
+    match e {
+        ShiftExpr::SAtom(i) => *i < shift_atoms().len(),
+        ShiftExpr::SZero => true,
+        ShiftExpr::SAdd(l, r) => shift_known_atoms(l) && shift_known_atoms(r),
+        ShiftExpr::SShl1(a) => shift_known_atoms(a),
+    }
+}
+
+pub fn bit_cert_check(spec: &BitExpr, candidate: &BitExpr, cert: &BitCert) -> bool {
+    use BitBinaryOp::*;
+    use BitExpr::Bin;
+    match cert {
+        BitCert::BRefl => spec == candidate,
+        BitCert::BShift(s, i, steps) => {
+            shift_known_atoms(s)
+                && shift_known_atoms(i)
+                && s.expand() == *spec
+                && i.expand() == *candidate
+                && shift_trace_apply(s, steps).as_ref() == Some(i)
+        }
+        BitCert::BAddCong(l, r) => {
+            matches!((spec, candidate), (Bin(Add, sl, sr), Bin(Add, cl, cr))
+                if bit_cert_check(sl, cl, l) && bit_cert_check(sr, cr, r))
+        }
+        BitCert::BSubCong(l, r) => {
+            matches!((spec, candidate), (Bin(Sub, sl, sr), Bin(Sub, cl, cr))
+                if bit_cert_check(sl, cl, l) && bit_cert_check(sr, cr, r))
+        }
+        BitCert::BXorCong(l, r) => {
+            matches!((spec, candidate), (Bin(Xor, sl, sr), Bin(Xor, cl, cr))
+                if bit_cert_check(sl, cl, l) && bit_cert_check(sr, cr, r))
+        }
+        BitCert::BAndCong(l, r) => {
+            matches!((spec, candidate), (Bin(And, sl, sr), Bin(And, cl, cr))
+                if bit_cert_check(sl, cl, l) && bit_cert_check(sr, cr, r))
+        }
+        BitCert::BSubCancel(p, x, child) => {
+            *candidate == Bin(Sub, Box::new(p.clone()), Box::new(x.clone()))
+                && matches!(child.as_ref(), BitCert::BShift(_, _, _))
+                && bit_cert_check(&Bin(Add, Box::new(spec.clone()), Box::new(x.clone())), p, child)
+        }
+        BitCert::BXorComm => {
+            matches!((spec, candidate), (Bin(Xor, sl, sr), Bin(Xor, cl, cr)) if sl == cr && sr == cl)
+        }
+        BitCert::BAndComm => {
+            matches!((spec, candidate), (Bin(And, sl, sr), Bin(And, cl, cr)) if sl == cr && sr == cl)
+        }
+    }
+}
+
+pub fn prove_bit_cert(spec: &BitExpr, candidate: &BitExpr) -> Option<BitCert> {
+    fn go(spec: &BitExpr, candidate: &BitExpr, depth: usize) -> Option<BitCert> {
+        use BitBinaryOp::*;
+        use BitExpr::Bin;
+        if depth > 6 {
+            return None;
+        }
+        if spec == candidate {
+            return Some(BitCert::BRefl);
+        }
+        if let Some(s_spec) = ShiftExpr::project(spec) {
+            if let Some((s_impl, steps)) = prove_shift_equiv(&s_spec, candidate) {
+                let cert = BitCert::BShift(s_spec, s_impl, steps);
+                if bit_cert_check(spec, candidate, &cert) {
+                    return Some(cert);
+                }
+            }
+        }
+        if let Bin(Sub, p, x) = candidate {
+            if let (Some(sa), Some(sx)) = (ShiftExpr::project(spec), ShiftExpr::project(x)) {
+                let s_add = ShiftExpr::SAdd(Box::new(sa), Box::new(sx));
+                if let Some((s_p, steps)) = prove_shift_equiv(&s_add, p) {
+                    let child = BitCert::BShift(s_add, s_p, steps);
+                    let cert = BitCert::BSubCancel((**p).clone(), (**x).clone(), Box::new(child));
+                    if bit_cert_check(spec, candidate, &cert) {
+                        return Some(cert);
+                    }
+                }
+            }
+        }
+        match (spec, candidate) {
+            (Bin(Xor, sl, sr), Bin(Xor, cl, cr)) if sl == cr && sr == cl => Some(BitCert::BXorComm),
+            (Bin(And, sl, sr), Bin(And, cl, cr)) if sl == cr && sr == cl => Some(BitCert::BAndComm),
+            (Bin(op1, sl, sr), Bin(op2, cl, cr)) if op1 == op2 => {
+                let l = Box::new(go(sl, cl, depth + 1)?);
+                let r = Box::new(go(sr, cr, depth + 1)?);
+                let cert = match op1 {
+                    Add => BitCert::BAddCong(l, r),
+                    Sub => BitCert::BSubCong(l, r),
+                    Xor => BitCert::BXorCong(l, r),
+                    And => BitCert::BAndCong(l, r),
+                    Or => return None,
+                };
+                bit_cert_check(spec, candidate, &cert).then_some(cert)
+            }
+            _ => None,
+        }
+    }
+    go(spec, candidate, 0)
+}
+
 pub struct SynthSpec {
     pub name: &'static str,
     pub arity: usize,
@@ -1113,7 +1268,7 @@ pub struct SynthResult {
     pub candidates_tested: u64,
     pub cegis_rounds: usize,
     pub open_obligations: usize,
-    pub proof: Option<(ShiftExpr, Vec<ShiftStep>)>,
+    pub cert: Option<BitCert>,
 }
 
 struct SplitMix64(u64);
@@ -1230,26 +1385,26 @@ fn synthesize(
     arity: usize,
     mask_sum: bool,
     oracle: impl Fn(&[u32]) -> u32,
-    reference: Option<&ShiftExpr>,
+    reference: Option<&BitExpr>,
     max_size: usize,
     max_candidates: u64,
 ) -> SynthResult {
     assert!((1..=12).contains(&max_size));
     let verify_suite = synth_verification_inputs(arity);
     let verify_expected: Vec<u32> = verify_suite.iter().map(|v| oracle(v)).collect();
-    let mut proof = None;
+    let mut cert = None;
     let mut first_open = None;
     let mut open_obligations = 0;
     let mut accept = |candidate: &BitExpr| {
         let Some(spec) = reference else {
             return true;
         };
-        proof = prove_shift_equiv(spec, candidate);
-        if proof.is_none() {
+        cert = prove_bit_cert(spec, candidate);
+        if cert.is_none() {
             open_obligations += 1;
             first_open.get_or_insert_with(|| candidate.clone());
         }
-        proof.is_some()
+        cert.is_some()
     };
     let (hit, candidates_tested, cegis_rounds) = enumerate(
         policy,
@@ -1270,7 +1425,7 @@ fn synthesize(
         candidates_tested,
         cegis_rounds,
         open_obligations,
-        proof,
+        cert,
     }
 }
 
@@ -1279,7 +1434,7 @@ fn enumerate(
     policy: &SynthPolicy,
     arity: usize,
     mask_sum: bool,
-    keep_shift: bool,
+    keep_cert: bool,
     verify_suite: &[Vec<u32>],
     verify_expected: &[u32],
     max_size: usize,
@@ -1309,8 +1464,17 @@ fn enumerate(
                 if counterexample.is_some() || accept(&expr) {
                     return Some(expr);
                 }
+                if keep_cert && *tested < max_candidates {
+                    if let BitExpr::Bin(op @ (BitBinaryOp::Xor | BitBinaryOp::And), a, b) = &expr {
+                        let swapped = BitExpr::Bin(*op, b.clone(), a.clone());
+                        *tested += 1;
+                        if accept(&swapped) {
+                            return Some(swapped);
+                        }
+                    }
+                }
             }
-            if !policy.obs_equiv_prune || seen.insert((sig, keep_shift.then(|| shift_class(&expr))))
+            if !policy.obs_equiv_prune || seen.insert((sig, keep_cert.then(|| cert_class(&expr))))
             {
                 bucket.push(expr);
             }
@@ -1933,35 +2097,32 @@ pub fn run_evolve_study(threads: usize) -> Result<String, String> {
 // ---- One Track B generation. Only the local Disp driver advances the archive. ----
 
 enum Target {
-    Shift(ShiftExpr),
+    Cert(BitExpr),
     Examples(usize, fn(&[u32]) -> u32),
 }
 
 impl Target {
     fn run(&self, name: &str, policy: &SynthPolicy, size: usize, budget: u64) -> SynthResult {
         match self {
-            Self::Shift(reference) => {
-                let oracle = reference.expand();
-                synthesize(
-                    policy,
-                    name,
-                    1,
-                    false,
-                    |xs| oracle.eval(xs),
-                    Some(reference),
-                    size,
-                    budget,
-                )
-            }
+            Self::Cert(reference) => synthesize(
+                policy,
+                name,
+                1,
+                false,
+                |xs| reference.eval(xs),
+                Some(reference),
+                size,
+                budget,
+            ),
             Self::Examples(arity, oracle) => {
                 synthesize(policy, name, *arity, false, oracle, None, size, budget)
             }
         }
     }
 
-    fn reference(&self) -> Option<&ShiftExpr> {
+    fn reference(&self) -> Option<&BitExpr> {
         match self {
-            Self::Shift(e) => Some(e),
+            Self::Cert(e) => Some(e),
             Self::Examples(..) => None,
         }
     }
@@ -1970,9 +2131,10 @@ impl Target {
 type Generation = (&'static str, usize, u64, Vec<(&'static str, Target)>);
 
 fn track_b_specs(gen: usize) -> Result<Generation, String> {
-    use ShiftExpr::SAtom;
-    let times_x = ShiftExpr::times_x;
-    let add = ShiftExpr::add;
+    let times_x = |k: usize| ShiftExpr::times_x(k).expand();
+    let atom = |i: usize| shift_atoms()[i].clone();
+    let badd = |a: BitExpr, b: BitExpr| BitExpr::Bin(BitBinaryOp::Add, Box::new(a), Box::new(b));
+    let bxor = |a: BitExpr, b: BitExpr| BitExpr::Bin(BitBinaryOp::Xor, Box::new(a), Box::new(b));
     use Target::*;
     Ok(match gen {
         1 => (
@@ -1980,10 +2142,10 @@ fn track_b_specs(gen: usize) -> Result<Generation, String> {
             5,
             60_000,
             vec![
-                ("triple_x", Shift(times_x(3))),
-                ("isolate_lsb", Shift(SAtom(2))),
-                ("clear_lsb", Shift(SAtom(1))),
-                ("five_x", Shift(times_x(5))),
+                ("triple_x", Cert(times_x(3))),
+                ("isolate_lsb", Cert(atom(2))),
+                ("clear_lsb", Cert(atom(1))),
+                ("five_x", Cert(times_x(5))),
             ],
         ),
         2 => (
@@ -1992,11 +2154,12 @@ fn track_b_specs(gen: usize) -> Result<Generation, String> {
             60_000,
             vec![
                 ("gray_code", Examples(1, |a| a[0] ^ (a[0] >> 1))),
-                ("six_x", Shift(times_x(6))),
-                ("nine_x", Shift(times_x(9))),
-                ("ten_x", Shift(times_x(10))),
-                ("clear_two_lsbs", Shift(SAtom(3))),
-                ("triple_plus_clear_lsb", Shift(add(times_x(3), SAtom(1)))),
+                ("six_x", Cert(times_x(6))),
+                ("seven_x", Cert(times_x(7))),
+                ("nine_x", Cert(times_x(9))),
+                ("ten_x", Cert(times_x(10))),
+                ("clear_two_lsbs", Cert(atom(3))),
+                ("triple_plus_clear_lsb", Cert(badd(times_x(3), atom(1)))),
             ],
         ),
         3 => (
@@ -2005,15 +2168,12 @@ fn track_b_specs(gen: usize) -> Result<Generation, String> {
             80_000,
             vec![
                 ("bitwise_nand", Examples(2, |a| !(a[0] & a[1]))),
-                ("eleven_x", Shift(times_x(11))),
-                ("fifteen_x", Shift(times_x(15))),
-                ("eighteen_x", Shift(times_x(18))),
-                ("six_x_plus_isolate_lsb", Shift(add(times_x(6), SAtom(2)))),
-                ("nine_x_plus_clear_lsb", Shift(add(times_x(9), SAtom(1)))),
-                (
-                    "nine_x_xor_clear_lsb",
-                    Examples(1, |a| a[0].wrapping_mul(9) ^ (a[0] & a[0].wrapping_sub(1))),
-                ),
+                ("eleven_x", Cert(times_x(11))),
+                ("fifteen_x", Cert(times_x(15))),
+                ("eighteen_x", Cert(times_x(18))),
+                ("six_x_plus_isolate_lsb", Cert(badd(times_x(6), atom(2)))),
+                ("nine_x_plus_clear_lsb", Cert(badd(times_x(9), atom(1)))),
+                ("nine_x_xor_clear_lsb", Cert(bxor(times_x(9), atom(1)))),
             ],
         ),
         4 => (
@@ -2025,13 +2185,14 @@ fn track_b_specs(gen: usize) -> Result<Generation, String> {
                     "logical_half_difference",
                     Examples(2, |a| a[0].wrapping_sub(a[1]) >> 1),
                 ),
-                ("twenty_one_x", Shift(times_x(21))),
-                ("twenty_seven_x", Shift(times_x(27))),
-                ("thirty_x", Shift(times_x(30))),
-                ("thirty_three_x", Shift(times_x(33))),
+                ("twenty_one_x", Cert(times_x(21))),
+                ("twenty_seven_x", Cert(times_x(27))),
+                ("thirty_x", Cert(times_x(30))),
+                ("thirty_one_x", Cert(times_x(31))),
+                ("thirty_three_x", Cert(times_x(33))),
                 (
                     "fifteen_x_plus_clear_two_lsbs",
-                    Shift(add(times_x(15), SAtom(3))),
+                    Cert(badd(times_x(15), atom(3))),
                 ),
             ],
         ),
@@ -2039,38 +2200,62 @@ fn track_b_specs(gen: usize) -> Result<Generation, String> {
     })
 }
 
-/// The archive is a JSON array of canonical, zero-free impl_disp strings.
+/// The archive is a JSON array of canonical concrete `BitExpr` strings certified in prior generations.
 fn parse_archive(json: &str, gen: usize) -> Result<Vec<BitExpr>, String> {
-    fn parse(s: &mut &str, depth: usize) -> Option<(ShiftExpr, usize)> {
+    fn parse_bit(s: &mut &str, depth: usize) -> Option<BitExpr> {
+        use BitBinaryOp::*;
+        use BitUnaryOp::*;
         if depth > 40 {
             return None;
         }
-        let result = if let Some(rest) = s.strip_prefix("ShiftExpr.SAtom(") {
-            let id = rest.get(..1)?.parse().ok()?;
-            if id >= shift_atoms().len() {
-                return None;
-            }
-            *s = &rest[1..];
-            (ShiftExpr::SAtom(id), 1)
-        } else if let Some(rest) = s.strip_prefix("ShiftExpr.SAdd(") {
+        if let Some(rest) = s.strip_prefix("BitExpr.BZero") {
             *s = rest;
-            let (a, n) = parse(s, depth + 1)?;
-            *s = s.strip_prefix(", ")?;
-            let (b, m) = parse(s, depth + 1)?;
-            (ShiftExpr::add(a, b), n + m)
-        } else {
-            *s = s.strip_prefix("ShiftExpr.SShl1(")?;
-            let (a, n) = parse(s, depth + 1)?;
-            (ShiftExpr::SShl1(Box::new(a)), 2 * n)
-        };
-        *s = s.strip_prefix(')')?;
-        (result.1 <= 33).then_some(result)
+            return Some(BitExpr::Const(0));
+        }
+        if let Some(rest) = s.strip_prefix("BitExpr.BOne") {
+            *s = rest;
+            return Some(BitExpr::Const(1));
+        }
+        if let Some(rest) = s.strip_prefix("BitExpr.BVar(0)") {
+            *s = rest;
+            return Some(BitExpr::Var(0));
+        }
+        for (pfx, op) in [
+            ("BitExpr.BNot(", Not),
+            ("BitExpr.BNeg(", Neg),
+            ("BitExpr.BShl1(", Shl1),
+            ("BitExpr.BShr1(", Shr1),
+        ] {
+            if let Some(rest) = s.strip_prefix(pfx) {
+                *s = rest;
+                let a = parse_bit(s, depth + 1)?;
+                *s = s.strip_prefix(')')?;
+                return Some(BitExpr::Un(op, Box::new(a)));
+            }
+        }
+        for (pfx, op) in [
+            ("BitExpr.BAdd(", Add),
+            ("BitExpr.BSub(", Sub),
+            ("BitExpr.BXor(", Xor),
+            ("BitExpr.BAnd(", And),
+            ("BitExpr.BOr(", Or),
+        ] {
+            if let Some(rest) = s.strip_prefix(pfx) {
+                *s = rest;
+                let a = parse_bit(s, depth + 1)?;
+                *s = s.strip_prefix(", ")?;
+                let b = parse_bit(s, depth + 1)?;
+                *s = s.strip_prefix(')')?;
+                return Some(BitExpr::Bin(op, Box::new(a), Box::new(b)));
+            }
+        }
+        None
     }
     let mut available = Vec::new();
     for prior in 1..gen {
         let (_, max_size, _, specs) = track_b_specs(prior)?;
         for (_, target) in specs {
-            if let Target::Shift(reference) = target {
+            if let Target::Cert(reference) = target {
                 available.push((reference, max_size));
             }
         }
@@ -2089,16 +2274,18 @@ fn parse_archive(json: &str, gen: usize) -> Result<Vec<BitExpr>, String> {
         rest = rest
             .strip_prefix('"')
             .ok_or("expected quoted archive entry")?;
-        let (e, _) = parse(&mut rest, 0).ok_or("invalid archive implementation")?;
+        let bit = parse_bit(&mut rest, 0).ok_or("invalid archive implementation")?;
+        if bit.size() > 64 {
+            return Err("oversized archive expression".into());
+        }
         rest = rest
             .strip_prefix('"')
             .ok_or("invalid archive entry")?
             .trim_start();
-        let bit = e.expand();
         let index = available
             .iter()
             .position(|(r, max_size)| {
-                compressed_size(&bit, &library) <= *max_size && prove_shift_equiv(r, &bit).is_some()
+                compressed_size(&bit, &library) <= *max_size && prove_bit_cert(r, &bit).is_some()
             })
             .ok_or("duplicate, oversized, or out-of-generation archive entry")?;
         available.swap_remove(index);
@@ -2132,19 +2319,18 @@ fn track_b_row(
 ) -> Result<String, String> {
     let string = |s: Option<String>| s.map_or_else(|| "null".into(), |s| format!("{s:?}"));
     let bit = result.program.as_ref();
-    let proof = result.proof.as_ref();
+    let cert = result.cert.as_ref();
     Ok(format!(
-        r#"{{"has_shift_ref":{},"example_passed":{},"proof_produced":{},"open_obligations":{},"compressed_size":{},"expanded_size":{},"candidates_tested":{},"spec_disp":{},"impl_disp":{},"trace_disp":{},"bit_expr_disp":{}}}"#,
+        r#"{{"has_bit_ref":{},"example_passed":{},"proof_produced":{},"open_obligations":{},"compressed_size":{},"expanded_size":{},"candidates_tested":{},"spec_disp":{},"cert_disp":{},"bit_expr_disp":{}}}"#,
         target.reference().is_some(),
         result.solved,
-        proof.is_some(),
+        cert.is_some(),
         result.open_obligations,
         json_number(bit.map(|e| compressed_size(e, library))),
         json_number(bit.map(BitExpr::size)),
         result.candidates_tested,
-        string(target.reference().map(ShiftExpr::to_disp)),
-        string(proof.map(|(e, _)| e.to_disp())),
-        string(proof.map(|(_, steps)| shift_trace_to_disp(steps))),
+        string(target.reference().map(BitExpr::to_disp).transpose()?),
+        string(cert.map(BitCert::to_disp).transpose()?),
         string(bit.map(BitExpr::to_disp).transpose()?)
     ))
 }
@@ -2167,7 +2353,7 @@ pub fn run_track_b(gen: usize, archive_json: &str, threads: usize) -> Result<Str
     let mut rows = Vec::new();
     for (i, (name, target)) in specs.iter().enumerate() {
         rows.push(format!(
-            r#"{{"spec":"{name}","has_shift_ref":{},"brute":{},"cold":{},"warm":{}}}"#,
+            r#"{{"spec":"{name}","has_bit_ref":{},"brute":{},"cold":{},"warm":{}}}"#,
             target.reference().is_some(),
             track_b_row(target, &brute.results[i], &[])?,
             track_b_row(target, &cold.results[i], &[])?,
@@ -2266,56 +2452,80 @@ mod tests {
     }
 
     #[test]
-    fn unproved_subtraction_does_not_stop_search_or_enter_archive() {
+    fn bitcert_certifies_sub_cancel_and_xor_while_rejecting_unproved_terms() {
         use BitExpr::*;
-        let reference = ShiftExpr::times_x(15);
-        let sixteen = (0..4).fold(Var(0), |a, _| Un(BitUnaryOp::Shl1, Box::new(a)));
-        let subtraction = Bin(BitBinaryOp::Sub, Box::new(sixteen), Box::new(Var(0)));
+        let times = |k| ShiftExpr::times_x(k).expand();
+        let shl_n = |n: usize| (0..n).fold(Var(0), |a, _| Un(BitUnaryOp::Shl1, Box::new(a)));
+
+        // Subtraction cancellation certifies 7x, 15x, and 31x directly.
+        for (k, shift) in [(7, 3), (15, 4), (31, 5)] {
+            let spec = times(k);
+            let sub = Bin(BitBinaryOp::Sub, Box::new(shl_n(shift)), Box::new(Var(0)));
+            let cert = prove_bit_cert(&spec, &sub).expect("sub cancel must certify");
+            assert!(matches!(cert, BitCert::BSubCancel(..)));
+            assert!(bit_cert_check(&spec, &sub, &cert));
+        }
+
+        // Compositional XOR congruence certifies nine_x_xor_clear_lsb.
+        let nine_spec = times(9);
+        let x3 = ShiftExpr::add(ShiftExpr::SAtom(0), ShiftExpr::SShl1(Box::new(ShiftExpr::SAtom(0))));
+        let nine_impl = ShiftExpr::add(x3.clone(), ShiftExpr::SShl1(Box::new(x3))).expand();
+        let clear = shift_atoms()[1].clone();
+        let xor_spec = Bin(BitBinaryOp::Xor, Box::new(nine_spec), Box::new(clear.clone()));
+        let xor_impl = Bin(BitBinaryOp::Xor, Box::new(nine_impl), Box::new(clear));
+        let xor_cert = prove_bit_cert(&xor_spec, &xor_impl).expect("xor cong must certify");
+        assert!(matches!(xor_cert, BitCert::BXorCong(..)));
+        assert!(bit_cert_check(&xor_spec, &xor_impl, &xor_cert));
+
+        // Unproved double negation still opens an obligation, does not stop search, and cannot enter archive.
+        let fifteen_spec = times(15);
         let five_opt = ShiftExpr::add(
             ShiftExpr::SAtom(0),
             ShiftExpr::SShl1(Box::new(ShiftExpr::SShl1(Box::new(ShiftExpr::SAtom(0))))),
         );
-        let valid = ShiftExpr::add(five_opt.clone(), ShiftExpr::SShl1(Box::new(five_opt.clone())));
-        let target = Target::Shift(reference);
+        let valid = ShiftExpr::add(five_opt.clone(), ShiftExpr::SShl1(Box::new(five_opt.clone()))).expand();
+        let unproved = Un(BitUnaryOp::Neg, Box::new(Un(BitUnaryOp::Neg, Box::new(valid.clone()))));
+        let target = Target::Cert(fifteen_spec);
         let policy = SynthPolicy {
-            library: vec![subtraction.clone(), valid.expand()],
+            library: vec![unproved.clone(), valid.clone()],
             ..SynthPolicy::cegis_pruned()
         };
         let open = target.run("fifteen_x", &policy, 1, 4);
-        assert_eq!(open.program.as_ref(), Some(&subtraction));
+        assert_eq!(open.program.as_ref(), Some(&unproved));
         assert_eq!(open.open_obligations, 1);
-        assert!(open.proof.is_none());
-        assert!(parse_archive(&format!("[{:?}]", subtraction.to_disp().unwrap()), 4).is_err());
+        assert!(open.cert.is_none());
+        assert!(parse_archive(&format!("[{:?}]", unproved.to_disp().unwrap()), 4).is_err());
         let proved = target.run("fifteen_x", &policy, 1, 5);
         assert_eq!(proved.candidates_tested, 5);
         assert_eq!(proved.open_obligations, 1);
-        assert_eq!(proved.proof.unwrap().0, valid);
-        let json = format!("[{:?}]", valid.to_disp());
-        assert!(parse_archive(&json, 3).is_err());
-        assert!(parse_archive(&json, 4).is_err());
-        let with_prior = format!("[{:?},{:?}]", five_opt.to_disp(), valid.to_disp());
+        assert!(proved.cert.is_some());
+        let valid_disp = valid.to_disp().unwrap();
+        let five_disp = five_opt.expand().to_disp().unwrap();
+        assert!(parse_archive(&format!("[{valid_disp:?}]"), 3).is_err());
+        assert!(parse_archive(&format!("[{valid_disp:?}]"), 4).is_err());
+        let with_prior = format!("[{five_disp:?},{valid_disp:?}]");
         assert_eq!(
             parse_archive(&with_prior, 4).unwrap(),
-            vec![five_opt.expand(), valid.expand()]
+            vec![five_opt.expand(), valid]
         );
-        assert!(parse_archive(&format!("[{:?}]", ShiftExpr::times_x(5).to_disp()), 2).is_err());
+        assert!(parse_archive(&format!("[{:?}]", times(5).to_disp().unwrap()), 2).is_err());
     }
 
     #[test]
     fn pruning_preserves_atom_subterms_and_projectable_representatives() {
-        let clear = Target::Shift(ShiftExpr::SAtom(1));
+        let clear = Target::Cert(shift_atoms()[1].clone());
         let result = clear.run("clear_lsb", &SynthPolicy::cegis_pruned(), 5, 60_000);
         assert!(result.open_obligations > 0);
         assert_eq!(result.program.as_ref(), Some(&shift_atoms()[1]));
-        assert!(result.proof.is_some());
+        assert!(result.cert.is_some());
         let neg = |a| BitExpr::Un(BitUnaryOp::Neg, Box::new(a));
         let three = ShiftExpr::times_x(3).expand();
         let policy = SynthPolicy {
             library: vec![neg(neg(three.clone())), three],
             ..SynthPolicy::cegis_pruned()
         };
-        let six = Target::Shift(ShiftExpr::times_x(6)).run("six_x", &policy, 2, 100);
-        assert!(six.open_obligations > 0 && six.proof.is_some());
+        let six = Target::Cert(ShiftExpr::times_x(6).expand()).run("six_x", &policy, 2, 100);
+        assert!(six.open_obligations > 0 && six.cert.is_some());
         assert_eq!(six.program.unwrap().eval(&[7]), 42);
     }
 

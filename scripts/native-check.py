@@ -22,14 +22,26 @@ def check(exe, args, reject=None, expected_exit=1, **env):
     print(f"{' '.join(map(str, args))} {elapsed:.2f}s, child peak so far {rss / 1024:.0f} MiB", flush=True)
     print(result.stdout, end="")
     tests = []
+    verifs = []
     for line in result.stderr.splitlines():
         if line.startswith("test_ns "):
             path, index, begin, end = line[8:].rsplit(" ", 3)
             tests.append(((int(end) - int(begin)) / 1e6, path, index))
+        elif line.startswith("verify_ns "):
+            parts = line[10:].rsplit(" ", 8)
+            if len(parts) == 9:
+                vpath, decl, t0, t_search, t_init, t_done, n_deps, used_extra, stage = parts
+                verifs.append(((int(t_done) - int(t0)) / 1e6, (int(t_search) - int(t0)) / 1e6,
+                               (int(t_init) - int(t_search)) / 1e6, (int(t_done) - int(t_init)) / 1e6,
+                               vpath, decl, n_deps, used_extra, stage))
+        elif line.startswith("verify_edges_ns "):
+            pass
         else:
             print(line)
     for ms, path, i in sorted(tests, reverse=True):
         print(f"  {path} test {i} {ms:.3f} ms")
+    for total_ms, s_ms, i_ms, e_ms, vpath, decl, n_deps, used_extra, stage in sorted(verifs, reverse=True)[:5]:
+        print(f"  verify {vpath}:{decl} total={total_ms:.1f}ms (search={s_ms:.1f} check={i_ms:.1f} extra={e_ms:.1f} deps={n_deps} extra_src={used_extra} stage={stage})")
     if reject is not None:
         if result.returncode != expected_exit or reject not in result.stderr:
             raise RuntimeError(f"expected rejection naming {reject!r}, got {result.returncode}")

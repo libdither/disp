@@ -1,0 +1,144 @@
+// Kernel-checked concrete `BitExpr` `SimSquare` examples (imported by `bit_cert.test.disp`).
+open use "../surface.disp"
+open use "word_laws.disp"
+open use "bit_laws.disp"
+open use "bit_expr.disp"
+open use "graph.disp"
+open use "bit_cong.disp"
+open use "bit_specs.disp"
+
+let bx : BitExpr := bit_var0
+let by1 : BitExpr := BitExpr.BVar(1)
+let ba := BitExpr.BAdd
+let bs := BitExpr.BSub
+let sh := BitExpr.BShl1
+let clr := clear_lsb_expr
+
+let b2 : BitExpr := sh(bx)
+let b4 : BitExpr := sh(b2)
+let b8 : BitExpr := sh(b4)
+let b16 : BitExpr := sh(b8)
+let b32 : BitExpr := sh(b16)
+
+let impl3 : BitExpr := ba(bx, b2)
+let impl5 : BitExpr := ba(bx, b4)
+let impl7 : BitExpr := bs(b8, bx)
+let impl9 : BitExpr := ba(bx, b8)
+let impl15 : BitExpr := bs(b16, bx)
+let impl31 : BitExpr := bs(b32, bx)
+let impl33 : BitExpr := ba(bx, b32)
+let impl_xor : BitExpr := BitExpr.BXor(impl9, clr)
+let impl_15_clr2 : BitExpr := ba(impl15, clear_two_lsbs_expr)
+let ex_xor_xy : BitExpr := BitExpr.BXor(bx, by1)
+let ex_xor_yx : BitExpr := BitExpr.BXor(by1, bx)
+let ex_and_xy : BitExpr := BitExpr.BAnd(bx, by1)
+let ex_and_yx : BitExpr := BitExpr.BAnd(by1, bx)
+let ex_sub57 : BitExpr := bs(five_x_spec, seven_x_spec)
+let ex_impl57 : BitExpr := bs(impl5, impl7)
+
+// Shared O(1) opaque power-of-two linear-weight certificates for `x << 1 .. x << 5`.
+let rec lw2 : {d : Nat} -> ({rho : Nat -> Word(d)} -> Eq(bit_eval(d, rho, b2), times_w(d, 2, rho(0)))) :=
+	{d, rho} => lin_shl1(d, rho, rho(0), bx, 1, lin_var0(d, rho))
+let rec lw4 : {d : Nat} -> ({rho : Nat -> Word(d)} -> Eq(bit_eval(d, rho, b4), times_w(d, 4, rho(0)))) :=
+	{d, rho} => lin_shl1(d, rho, rho(0), b2, 2, lw2(d, rho))
+let rec lw8 : {d : Nat} -> ({rho : Nat -> Word(d)} -> Eq(bit_eval(d, rho, b8), times_w(d, 8, rho(0)))) :=
+	{d, rho} => lin_shl1(d, rho, rho(0), b4, 4, lw4(d, rho))
+let rec lw16 : {d : Nat} -> ({rho : Nat -> Word(d)} -> Eq(bit_eval(d, rho, b16), times_w(d, 16, rho(0)))) :=
+	{d, rho} => lin_shl1(d, rho, rho(0), b8, 8, lw8(d, rho))
+let rec lw32 : {d : Nat} -> ({rho : Nat -> Word(d)} -> Eq(bit_eval(d, rho, b32), times_w(d, 32, rho(0)))) :=
+	{d, rho} => lin_shl1(d, rho, rho(0), b16, 16, lw16(d, rho))
+
+let rec pf3 : {d : Nat, rho : Nat -> Word(d)} -> Eq(bit_eval(d, rho, triple_x_spec), bit_eval(d, rho, impl3)) :=>
+	lin_eq(d, rho, rho(0), triple_x_spec, impl3, 3,
+		lin_times_x(d, rho, 3),
+		lin_add(d, rho, rho(0), bx, b2, 1, 2, lin_var0(d, rho), lw2(d, rho)))
+
+let rec pf5 : {d : Nat, rho : Nat -> Word(d)} -> Eq(bit_eval(d, rho, five_x_spec), bit_eval(d, rho, impl5)) :=>
+	lin_eq(d, rho, rho(0), five_x_spec, impl5, 5,
+		lin_times_x(d, rho, 5),
+		lin_add(d, rho, rho(0), bx, b4, 1, 4, lin_var0(d, rho), lw4(d, rho)))
+
+let rec pf7 : {d : Nat, rho : Nat -> Word(d)} -> Eq(bit_eval(d, rho, seven_x_spec), bit_eval(d, rho, impl7)) :=>
+	lin_eq(d, rho, rho(0), seven_x_spec, impl7, 7,
+		lin_times_x(d, rho, 7),
+		lin_sub(d, rho, rho(0), b8, bx, 7, 1, lw8(d, rho), lin_var0(d, rho)))
+
+let rec pf9 : {d : Nat, rho : Nat -> Word(d)} -> Eq(bit_eval(d, rho, nine_x_spec), bit_eval(d, rho, impl9)) :=>
+	lin_eq(d, rho, rho(0), nine_x_spec, impl9, 9,
+		lin_times_x(d, rho, 9),
+		lin_add(d, rho, rho(0), bx, b8, 1, 8, lin_var0(d, rho), lw8(d, rho)))
+
+let rec pf15 : {d : Nat, rho : Nat -> Word(d)} -> Eq(bit_eval(d, rho, fifteen_x_spec), bit_eval(d, rho, impl15)) :=>
+	lin_eq(d, rho, rho(0), fifteen_x_spec, impl15, 15,
+		lin_times_x(d, rho, 15),
+		lin_sub(d, rho, rho(0), b16, bx, 15, 1, lw16(d, rho), lin_var0(d, rho)))
+
+let rec pf31 : {d : Nat, rho : Nat -> Word(d)} -> Eq(bit_eval(d, rho, thirty_one_x_spec), bit_eval(d, rho, impl31)) :=>
+	lin_eq(d, rho, rho(0), thirty_one_x_spec, impl31, 31,
+		lin_times_x(d, rho, 31),
+		lin_sub(d, rho, rho(0), b32, bx, 31, 1, lw32(d, rho), lin_var0(d, rho)))
+
+let rec pf33 : {d : Nat, rho : Nat -> Word(d)} -> Eq(bit_eval(d, rho, thirty_three_x_spec), bit_eval(d, rho, impl33)) :=>
+	lin_eq(d, rho, rho(0), thirty_three_x_spec, impl33, 33,
+		lin_times_x(d, rho, 33),
+		lin_add(d, rho, rho(0), bx, b32, 1, 32, lin_var0(d, rho), lw32(d, rho)))
+
+let Square := {a, b} => {d : Nat} ->
+	SimSquare(Nat -> Word(d), Word(d), BitExpr, Nat -> Word(d), Word(d),
+		{rho} => bit_eval(d, rho, a), {rho} => rho,
+		{code, rho} => bit_eval(d, rho, code), {_rho, v} => v, b)
+
+/// Checked `SimSquare` certificate for `3*x == x + (x << 1)`.
+square3 : Square(triple_x_spec, impl3) :=
+	{d} => bit_sim_square(d, triple_x_spec, impl3, pf3(d))
+
+/// Checked `SimSquare` certificate for `5*x == x + (x << 2)`.
+square5 : Square(five_x_spec, impl5) :=
+	{d} => bit_sim_square(d, five_x_spec, impl5, pf5(d))
+
+/// Checked `SimSquare` certificate for `7*x == (x << 3) - x`.
+square7 : Square(seven_x_spec, impl7) :=
+	{d} => bit_sim_square(d, seven_x_spec, impl7, pf7(d))
+
+/// Checked `SimSquare` certificate for `15*x == (x << 4) - x`.
+square15 : Square(fifteen_x_spec, impl15) :=
+	{d} => bit_sim_square(d, fifteen_x_spec, impl15, pf15(d))
+
+/// Checked `SimSquare` certificate for `31*x == (x << 5) - x`.
+square31 : Square(thirty_one_x_spec, impl31) :=
+	{d} => bit_sim_square(d, thirty_one_x_spec, impl31, pf31(d))
+
+/// Checked `SimSquare` certificate for `33*x == x + (x << 5)`.
+square33 : Square(thirty_three_x_spec, impl33) :=
+	{d} => bit_sim_square(d, thirty_three_x_spec, impl33, pf33(d))
+
+/// Checked `SimSquare` certificate for `(9*x) ^ clear_lsb(x)`.
+square_xor : Square(nine_x_xor_clear_lsb_spec, impl_xor) :=
+	{d} => bit_sim_square(d, nine_x_xor_clear_lsb_spec, impl_xor,
+		{rho} => bit_xor_cong(d, rho, nine_x_spec, impl9, clr, clr,
+			pf9(d, rho), bit_refl_sound(d, rho, clr)))
+
+/// Checked `SimSquare` certificate for `15*x + clear_two_lsbs(x)`.
+square_15_clr2 : Square(fifteen_x_plus_clear_two_lsbs_spec, impl_15_clr2) :=
+	{d} => bit_sim_square(d, fifteen_x_plus_clear_two_lsbs_spec, impl_15_clr2,
+		{rho} => bit_add_cong(d, rho,
+			fifteen_x_spec, impl15, clear_two_lsbs_expr, clear_two_lsbs_expr,
+			pf15(d, rho), bit_refl_sound(d, rho, clear_two_lsbs_expr)))
+
+/// Checked `SimSquare` certificate for commuted `BXor(x, y) == BXor(y, x)`.
+square_xor_comm : Square(ex_xor_xy, ex_xor_yx) :=
+	{d} => bit_sim_square(d, ex_xor_xy, ex_xor_yx,
+		{rho} => bit_xor_swap(d, rho, bx, bx, by1, by1,
+			bit_refl_sound(d, rho, bx), bit_refl_sound(d, rho, by1)))
+
+/// Checked `SimSquare` certificate for commuted `BAnd(x, y) == BAnd(y, x)`.
+square_and_comm : Square(ex_and_xy, ex_and_yx) :=
+	{d} => bit_sim_square(d, ex_and_xy, ex_and_yx,
+		{rho} => bit_and_swap(d, rho, bx, bx, by1, by1,
+			bit_refl_sound(d, rho, bx), bit_refl_sound(d, rho, by1)))
+
+/// Checked `SimSquare` certificate for nested subtraction `5*x - 7*x`.
+square_sub_nested : Square(ex_sub57, ex_impl57) :=
+	{d} => bit_sim_square(d, ex_sub57, ex_impl57,
+		{rho} => bit_sub_cong(d, rho, five_x_spec, impl5, seven_x_spec, impl7,
+			pf5(d, rho), pf7(d, rho)))
