@@ -31,3 +31,27 @@ let map := {_a, _u, _b, _v, _f, _g} => t
 let w := (t, t, t, false, true)
 let rel := Day.CoendEq(Unit, hom, comp, ten, map, X, X, t)
 test prove(rel(w, w), {_R, _out, _balanced} => qed) = true
+
+// One object with two endomorphisms. Restriction along false resets the value.
+let arrows := {_x, _y} => Bool
+let meet := {f, g} => if (f) { g } else { false }
+let compose_arrow := {_x, _y, _z, f, g} => meet(f, g)
+let restrict := {_x, _y, f, v} => meet(f, v)
+let action := ({_c} => Bool, restrict)
+let reverse := ({_d, _g, v} => not(v), {_e, _d, _h, _g, _v} => qed)
+let exp_at := PSh.NaturalExp(Unit, arrows, compose_arrow, action, action, t)
+test prove(exp_at, natural) = true
+test prove(exp_at, reverse) = false
+let dependent := ({_d, _v} => Bool, {e, d, h, _v, y} => restrict(e, d, h, y))
+let pi_at := PSh.NaturalPi(Unit, arrows, compose_arrow, action, dependent, t)
+test prove(pi_at, natural) = true
+test prove(pi_at, reverse) = false
+
+let tensor_arrow := {_a, _u, _b, _v, f, g} => meet(f, g)
+let coend := Day.CoendEq(Unit, arrows, compose_arrow, ten, tensor_arrow, action, action, t)
+let left := (t, t, true, false, true)
+let right := (t, t, false, true, true)
+let transport := {_R, _out, balanced} => balanced(t, t, t, t, false, true, true, true, true)
+test left == right = false
+test prove(coend(left, right), transport) = true
+test prove(coend(left, (t, t, true, true, true)), transport) = false

@@ -8,7 +8,13 @@ let replay := {example} => if let Stem(proofs) = Cases.search_case(example) {
 	Cases.replay_case(example, proofs)
 } else { false }
 test replay(Cases.presheaf_case) = true
-test ({ let (_, _, value) := Cases.per_case.fst; value }) = PER.disc_is_per(Bool)
+let discrete := { let (_, _, _, entries) := Cases.per_case; entries.fst }
+test ({ let (_, ty, _) := discrete; ty }) = PER.IsPER(PER.disc(Bool))
+test ({ let (_, _, value) := discrete; value }) = PER.disc_is_per(Bool)
 test replay(Cases.per_case) = true
 test replay(Cases.reader_case) = true
 test Cases.replay_case(Cases.reader_case, []) = false
+test replay(Cases.skip_case) = true
+test Cases.replay_case(Cases.skip_case, []) = false
+let skip_proofs := Cases.search_case(Cases.skip_case).fst
+test Cases.replay_case(Cases.skip_case, (t, skip_proofs.snd)) = false

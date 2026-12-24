@@ -62,6 +62,7 @@ Proof.
   apply transfer. rewrite <- yes, eq. exact (check_cert_l1 c).
 Qed.
 
+Print Assumptions r_passed_m.
 Print Assumptions paired_imports.
 Print Assumptions paired_handlers.
 Print Assumptions store_replay.

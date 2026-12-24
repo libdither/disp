@@ -150,6 +150,20 @@ theorem universe_decode (j : Nat) : Interprets (j+1) (tUniv j) (Formed j) := by
   have ty : EffTy (j+1) (tUniv j) (EffTyUpto (j+1) j) := tySemEff_univ (Nat.lt_succ_self _)
   exact ⟨⟨_, ty⟩, fun _ => (realizes_iff ty).trans (effTyUpto_lt (Nat.lt_succ_self _))⟩
 
+theorem universe_closed {k A F P Q} (fam : Family k A F P Q) :
+    Realizes (k+1) (tUniv k) (tSigma A F) ∧ Realizes (k+1) (tUniv k) (tPi A F) ∧
+    Realizes (k+1) (tUniv k) (tW A F) := by
+  obtain ⟨sigma, pi, w⟩ := constructors fam
+  have code := (universe_decode k).2
+  exact ⟨(code _).mpr sigma.1, (code _).mpr pi.1, (code _).mpr w.1⟩
+
+/-- Tree inspects its input. Any is a constant, with the same verdict on closed trees. -/
+theorem tree_any_distinct : t_Tree ≠ tAny ∧
+    ∀ x, EvalsTo t_Tree x tTrue ∧ EvalsTo tAny x tTrue := by
+  refine ⟨fun h => ?_, fun x => ⟨tree_total x, evals_K _ _⟩⟩
+  have impossible : t_fix_sig = Tree.leaf := congrArg pair_fst_m h
+  cases impossible
+
 theorem equality_decode (a b : Tree) : Interprets 0 (tEq a b) (fun v => v = tTrue ∧ a = b) := by
   have h := tEq_tySem a b
   refine ⟨⟨_, h⟩, fun v => (realizes_iff h).trans ⟨tEq_eval_true_inv, ?_⟩⟩
@@ -192,6 +206,9 @@ structure RealizabilitySpec : Prop extends BSpec where
     Interprets k (tSigma A F) (SigmaSem P Q) ∧ Interprets k (tPi A F) (Section P Q) ∧
     Interprets k (tW A F) (WSem P Q)
   decode : ∀ j, Interprets (j+1) (tUniv j) (Formed j)
+  closed : ∀ {k A F P Q}, Family k A F P Q →
+    Realizes (k+1) (tUniv k) (tSigma A F) ∧ Realizes (k+1) (tUniv k) (tPi A F) ∧
+    Realizes (k+1) (tUniv k) (tW A F)
   accepted : ∀ {k h T v pf}, Formed k T → RowHandler h →
     EvalsTo4 t_check_eff h T v pf tTrue → ExactIn T v
   certified : ∀ {k row deps T v pf}, Formed k T →
@@ -202,6 +219,7 @@ theorem realizability : RealizabilitySpec where
   pca := treePCA
   dependent := constructors
   decode := universe_decode
+  closed := universe_closed
   accepted form row ok := exact_iff.mpr ⟨⟨_, form⟩, bProofs.check_eff_sound _ _ _ _ row ok⟩
   certified form ok := exact_iff.mpr ⟨⟨_, form⟩, bProofs.check_cert_sound _ _ _ _ _ ok⟩
 
@@ -215,6 +233,8 @@ theorem realizability : RealizabilitySpec where
 #print axioms constructors
 #print axioms w_induction
 #print axioms universe_decode
+#print axioms universe_closed
+#print axioms tree_any_distinct
 #print axioms equality_decode
 #print axioms base_decode
 #print axioms realizability

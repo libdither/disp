@@ -72,7 +72,21 @@ raw w_form := {steps} => using_layout(wop_check(steps), formation)
 raw u_valid := {steps} => using_layout(u_check(steps), {n} => [(succ(n), n)])
 raw tree_cases := {steps} => using_layout(ProofOp.TreeRec_Check(steps), {n} => ternary(succ(n)))
 raw w_rec_check := ProofOp.WRec_Check
-raw finish_k := TacOp.Finish
+/// A multi-premise head must be a subproof, since replay only follows
+/// the right spine of the continuation to find each requested premise.
+raw let finish_proof := {first, rest} => {
+	let op := eff_op_val(first)
+	let k := eff_op_k(first)
+	if (is_fork(k) && is_eff_op(k.fst)) {
+		let steps := match op {
+			ProofOp.W_Check(fl) => fl,
+			ProofOp.Pi_Check(fl) => fl,
+			ProofOp.TreeRec_Check(fl) => fl,
+			_ => 512,
+		}
+		Eff.with_k(p_and_then(steps), (first, rest))
+	} else { eff_op(op, (k, rest)) }
+}
 
 raw let rec reify_premises := {reify, k, layout} =>
 	if let Fork(entry, rest) = layout {
@@ -80,6 +94,8 @@ raw let rec reify_premises := {reify, k, layout} =>
 		let pf := reify(next, k(response))
 		if (is_leaf(rest)) { pf } else { (pf, reify_premises(reify, k, rest)) }
 	} else { t }
+
+raw let packed_k := {k} => is_leaf(k) || is_eff_op(k) || (is_fork(k) && is_eff_op(k.fst))
 
 raw rec reify_eff := {n, e} =>
 	if (is_eff_op(e)) {
@@ -91,9 +107,8 @@ raw rec reify_eff := {n, e} =>
 		if let TacOp.Premises(request, layout) = op { emit(request, layout(n)) }
 		else if let TacOp.Finish(head) = op {
 			let first := reify_eff(n, head)
-			eff_op(eff_op_val(first), (eff_op_k(first), reify_eff(n, k(t))))
-		} else if (is_leaf(k) || is_eff_op(k) ||
-			(is_fork(k) && (is_eff_op(k.fst) || (is_leaf(k.fst) && is_eff_op(k.snd))))) { e }
+			finish_proof(first, reify_eff(n, k(t)))
+		} else if (packed_k(k)) { e }
 		else {
 			match op {
 				TacOp.Cases(u, P, steps) => emit(eff_op_val(p_step_hyp(u, P, steps)), ternary(n)),
@@ -107,7 +122,7 @@ raw rec reify_eff := {n, e} =>
 				ProofOp.Pure_StepGoal(_) => unary(n, t),
 				ProofOp.Pi_Check(_) => unary(succ(n), n),
 				ProofOp.Pi_App(_, _, _, _) => app(t),
-				ProofOp.Univ_Check(_) => eff_op(op, t),
+				ProofOp.Univ_Check(_) => if (is_fork(k) && is_leaf(k.fst) && is_eff_op(k.snd)) { e } else { eff_op(op, t) },
 				ProofOp.Ind_Check(_) => unary(succ(n), n),
 				ProofOp.Ind_App(_, _, _) => app(t),
 				ProofOp.Ind_MemoEval(_, _, _) => unary(succ(n), n),
@@ -166,6 +181,10 @@ raw peel_chain := {op, k} =>
 
 /// Single-pass composed tactic handler
 raw peel_tactics_h := Handler.chain([peel_bool, peel_nat, peel_unit, peel_chain])
+
+/// Peel tactics inside the head as well as those in the resumed proof.
+raw finish_k := {head} =>
+	TacOp.Finish(if (packed_k(eff_op_k(head))) { head } else { peel(peel_tactics_h, head) })
 
 /// Composed peeling pipeline: strips all `TacOp` ops and reifies to a first-order `ProofTree`
 raw peel_tactics := {m} => reify_eff(0, peel(peel_tactics_h, m))
