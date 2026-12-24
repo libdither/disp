@@ -26,6 +26,8 @@ def main(compiler, tmp):
     def run(*args, error=None, external=False, cwd=ROOT):
         start = time.monotonic()
         env = {"PWD": str(cwd), "DISP_ROOT": str(cwd), "PATH": os.environ["PATH"] if external else "/nonexistent"}
+        if args[0] == "profile":
+            env["DISP_MOD_CACHE"] = "0"
         p = subprocess.run([compiler, *args], text=True, capture_output=True, env=env, cwd=cwd, timeout=150, check=False)
         log = p.stdout + p.stderr
         print(args[0], args[-1], p.returncode, f"{time.monotonic() - start:.2f}s", flush=True)
@@ -38,7 +40,7 @@ def main(compiler, tmp):
     # Profiling a real proof must execute both the search and checker loops.
     counters = tmp / "proof-counters"
     suite = "lib/theories/elim.test.disp"
-    assert f"PASS {suite}" in run("profile", counters, "test", "--verify", suite)
+    assert f"PASS {suite}" in run("profile", counters, "test", "--verify", "--profile", suite)
     # CompilerWork.symbolic ends with typed_tail, auto_search_run, invert_base, learn_sequence_base.
     checker, search = list(struct.iter_unpack("<4Q", counters.read_bytes()))[-4:-2]
     for calls, cycles, _, traps in (search, checker):

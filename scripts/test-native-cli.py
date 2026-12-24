@@ -107,6 +107,20 @@ test result = 12
 ''')
     run("test", "--verify", "diamond.disp")
 
+    # Canonicalizing a captured constructor must not walk its entire payload.
+    (tmp / "huge.disp").write_text('''raw open use raw "lib/prelude.disp"
+raw giant := 500000
+raw boxed := t(giant)
+raw giant_pair := t(giant, t)
+''')
+    (tmp / "capture.disp").write_text('''open use raw "lib/prelude.disp"
+open use raw "huge.disp"
+test is_succ(giant) = true
+test is_succ(boxed.fst) = true
+test is_leaf(giant_pair.snd) = true
+''')
+    run("test", "--profile", "capture.disp", extra={"DISP_MOD_CACHE": "0"})
+
     write("workers.disp", '''raw open use raw "lib/prelude.disp"
 let privateVal : Nat := 0
 unrelated : Nat := 1
