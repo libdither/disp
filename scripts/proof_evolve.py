@@ -469,18 +469,25 @@ test 1 = 1
                 env["DISP_MOD_CACHE_DIR"] = str(cache_dir)
             for p in paths:
                 t0 = perf_counter_ns()
-                r = subprocess.run(
-                    [str(ROOT / "scripts/capped.sh"), str(disp), "test", "--verify", "--profile",
-                     f"--proof-policy={policy}", p],
-                    cwd=ROOT, env=env, text=True, capture_output=True,
-                )
-                w_s = (perf_counter_ns() - t0) / 1e9
-                fresh_runs.append({"path": p, "ok": r.returncode == 0, "wall_s": round(w_s, 4)})
-            if all(fr["ok"] for fr in fresh_runs):
+                try:
+                    r = subprocess.run(
+                        [str(ROOT / "scripts/capped.sh"), str(disp), "test", "--verify", "--profile",
+                         f"--proof-policy={policy}", p],
+                        cwd=ROOT, env=env, text=True, capture_output=True,
+                        timeout=req_timeout_s + 30,
+                    )
+                    w_s = (perf_counter_ns() - t0) / 1e9
+                    fresh_runs.append({"path": p, "ok": r.returncode == 0, "rc": r.returncode, "wall_s": round(w_s, 4)})
+                except subprocess.TimeoutExpired:
+                    w_s = (perf_counter_ns() - t0) / 1e9
+                    fresh_runs.append({"path": p, "ok": False, "rc": 124, "error": f"timeout>{req_timeout_s + 30}s", "wall_s": round(w_s, 4)})
+            fresh_ok = all(fr["ok"] for fr in fresh_runs)
+            res["fresh_disk_cache_ok"] = fresh_ok
+            res["fresh_disk_cache_runs"] = fresh_runs
+            if fresh_ok:
                 f_mean = sum(fr["wall_s"] for fr in fresh_runs) / len(fresh_runs)
                 res["fresh_disk_cache_mean_s"] = round(f_mean, 4)
                 res["fresh_disk_cache_exp_per_hour"] = round(3600.0 / f_mean, 1) if f_mean > 0 else 0.0
-                res["fresh_disk_cache_runs"] = fresh_runs
         return res
 
 
@@ -574,33 +581,41 @@ def run_ab_ba(disp: Path, baseline: str, champion: str, cohort_name: str, module
     ab_b = eval_cohort(disp, champion, cohort_name, modules, req_timeout_s=req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
     ba_b = eval_cohort(disp, champion, cohort_name, modules, req_timeout_s=req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
     ba_a = eval_cohort(disp, baseline, cohort_name, modules, req_timeout_s=req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
+    base_ok = ab_a["ok"] and ba_a["ok"]
+    champ_ok = ab_b["ok"] and ba_b["ok"]
     admiss_ok = (
-        same_admissibility(ab_a, ab_b)
+        base_ok and champ_ok
+        and same_admissibility(ab_a, ab_b)
         and same_admissibility(ab_a, ba_b)
         and same_admissibility(ab_a, ba_a)
     )
-    base_mean = (ab_a["wall_s"] + ba_a["wall_s"]) / 2.0
-    champ_mean = (ab_b["wall_s"] + ba_b["wall_s"]) / 2.0
-    ab_wins = ab_b["wall_s"] < ab_a["wall_s"]
-    ba_wins = ba_b["wall_s"] < ba_a["wall_s"]
-    speedup = base_mean / champ_mean if champ_mean > 0 else 0.0
+    both_ok = base_ok and champ_ok
+    base_mean = (ab_a["wall_s"] + ba_a["wall_s"]) / 2.0 if base_ok else None
+    champ_mean = (ab_b["wall_s"] + ba_b["wall_s"]) / 2.0 if champ_ok else None
+    ab_wins = both_ok and ab_b["wall_s"] < ab_a["wall_s"]
+    ba_wins = both_ok and ba_b["wall_s"] < ba_a["wall_s"]
+    saved_s = round(base_mean - champ_mean, 4) if (base_mean is not None and champ_mean is not None) else None
+    speedup = round(base_mean / champ_mean, 4) if (base_mean is not None and champ_mean is not None and champ_mean > 0) else None
     print(
-        f"[AB/BA] {cohort_name}: AB {ab_a['wall_s']:.2f}s->{ab_b['wall_s']:.2f}s, "
+        f"[AB/BA] {cohort_name}: base_ok={base_ok} champ_ok={champ_ok} "
+        f"AB {ab_a['wall_s']:.2f}s->{ab_b['wall_s']:.2f}s, "
         f"BA {ba_a['wall_s']:.2f}s->{ba_b['wall_s']:.2f}s, "
-        f"mean {base_mean:.2f}s->{champ_mean:.2f}s ({speedup:.3f}x), admiss={admiss_ok}",
+        f"speedup={f'{speedup:.3f}x' if speedup is not None else 'n/a'}, admiss={admiss_ok}",
         flush=True,
     )
     return {
         "cohort": cohort_name,
+        "base_ok": base_ok,
+        "champ_ok": champ_ok,
         "admissibility_ok": admiss_ok,
         "ab_base_s": ab_a["wall_s"],
         "ab_champ_s": ab_b["wall_s"],
         "ba_champ_s": ba_b["wall_s"],
         "ba_base_s": ba_a["wall_s"],
-        "base_mean_s": round(base_mean, 4),
-        "champ_mean_s": round(champ_mean, 4),
-        "saved_s": round(base_mean - champ_mean, 4),
-        "speedup": round(speedup, 4),
+        "base_mean_s": round(base_mean, 4) if base_mean is not None else None,
+        "champ_mean_s": round(champ_mean, 4) if champ_mean is not None else None,
+        "saved_s": saved_s,
+        "speedup": speedup,
         "wins_ab": ab_wins,
         "wins_ba": ba_wins,
         "wins_both": admiss_ok and ab_wins and ba_wins,
@@ -788,8 +803,10 @@ def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, j
     w_ab_b = eval_warm_single_change(disp, incumbent, req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
     w_ba_b = eval_warm_single_change(disp, incumbent, req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
     w_ba_a = eval_warm_single_change(disp, BASELINE_POLICY, req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
+    fresh_all_ok = (not mod_cache) or all(r.get("fresh_disk_cache_ok", False) for r in (w_ab_a, w_ab_b, w_ba_b, w_ba_a))
     warm_admiss = (
         w_ab_a["ok"] and w_ab_b["ok"] and w_ba_b["ok"] and w_ba_a["ok"]
+        and fresh_all_ok
         and w_ab_a["decls"] == w_ab_b["decls"] == w_ba_b["decls"] == w_ba_a["decls"]
     )
     ok_base = [r["mean_single_proof_s"] for r in (w_ab_a, w_ba_a) if r["ok"] and r["mean_single_proof_s"] > 0]
@@ -814,7 +831,12 @@ def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, j
     )
 
     # Strict promotion decision
-    shift_no_regress = shift_ab["admissibility_ok"] and shift_ab["champ_mean_s"] <= shift_ab["base_mean_s"] * 1.02
+    shift_no_regress = (
+        shift_ab["admissibility_ok"]
+        and shift_ab["base_mean_s"] is not None
+        and shift_ab["champ_mean_s"] is not None
+        and shift_ab["champ_mean_s"] <= shift_ab["base_mean_s"] * 1.02
+    )
     promote = (
         incumbent != BASELINE_POLICY
         and heldout_ab["wins_both"]
@@ -822,12 +844,14 @@ def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, j
         and warm_admiss
     )
     # Honest discovery-cost payback accounting across full 4-cohort repo sweep
-    saved_per_sweep_s = (
-        (base_train_s - inc_total) + heldout_ab["saved_s"] + shift_ab["saved_s"]
-    )
-    payback_sweeps = round(disc_cpu_s / saved_per_sweep_s, 1) if saved_per_sweep_s > 0 else None
-    saved_per_warm_s = warm_base_s - warm_champ_s
-    payback_warm_exps = round(disc_cpu_s / saved_per_warm_s, 1) if saved_per_warm_s > 0 else None
+    if heldout_ab["saved_s"] is not None and shift_ab["saved_s"] is not None:
+        saved_per_sweep_s = (base_train_s - inc_total) + heldout_ab["saved_s"] + shift_ab["saved_s"]
+        payback_sweeps = round(disc_cpu_s / saved_per_sweep_s, 1) if saved_per_sweep_s > 0 else None
+    else:
+        saved_per_sweep_s = None
+        payback_sweeps = None
+    saved_per_warm_s = (warm_base_s - warm_champ_s) if warm_admiss else None
+    payback_warm_exps = round(disc_cpu_s / saved_per_warm_s, 1) if (saved_per_warm_s is not None and saved_per_warm_s > 0) else None
 
     return {
         "kernel_disp_sha256": kernel_sha,
@@ -866,9 +890,9 @@ def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, j
         "payback": {
             "discovery_wall_s": round(discovery_wall_s, 2),
             "discovery_cpu_equiv_s": round(disc_cpu_s, 2),
-            "saved_per_4cohort_sweep_s": round(saved_per_sweep_s, 2),
+            "saved_per_4cohort_sweep_s": round(saved_per_sweep_s, 2) if saved_per_sweep_s is not None else None,
             "payback_4cohort_sweeps_cpu_equiv": payback_sweeps,
-            "saved_per_warm_experiment_s": round(saved_per_warm_s, 4),
+            "saved_per_warm_experiment_s": round(saved_per_warm_s, 4) if saved_per_warm_s is not None else None,
             "payback_warm_experiments_cpu_equiv": payback_warm_exps,
         },
     }

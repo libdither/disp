@@ -499,21 +499,36 @@ raw let rec expr_head_arity := {e, n} =>
 		expr_head_arity(fn_e, succ(n))
 	} else { (e, n) }
 
-/// True when a desugared type is a function telescope ending in `Eq(a, b)` or `SimSquare(...)`.
+/// True when a desugared expression contains a `Rec` binder (directly or inside outer lambdas).
+raw let rec expr_has_rec := {e} =>
+	if (not(is_fork(e))) { false }
+	else {
+		let (tag, pay) := e
+		if (tag == "Rec") { true }
+		else if (tag == "Lam") { expr_has_rec(pay.snd) }
+		else if (tag == "Let") {
+			let (_, vb) := pay
+			expr_has_rec(vb.fst) || expr_has_rec(vb.snd)
+		} else { false }
+	}
+
+/// True when a desugared type is an unshadowed function telescope ending in `Eq(a, b)` or `SimSquare(...)`.
 raw let rec is_opaque_eq_ty := {ty, saw_pi} =>
 	if (not(is_fork(ty))) { false }
 	else {
 		let (tag, pay) := ty
 		if (tag == "Pi" || tag == "PiEnd") {
-			let (_, dc) := pay
-			is_opaque_eq_ty(dc.snd, true)
+			let (pnm, dc) := pay
+			if (pnm == "Eq" || pnm == "SimSquare") { false }
+			else { is_opaque_eq_ty(dc.snd, true) }
 		} else if (tag == "Arrow") { is_opaque_eq_ty(pay.snd, true) }
 		else if (tag == "App") {
 			let (fn_e, arg_e) := pay
 			if (is_fork(fn_e) && (fn_e.fst == "Var" || fn_e.fst == "Sugar") && fn_e.snd == "Implicit" &&
 				is_fork(arg_e) && arg_e.fst == "Lam") {
-				let (_, lbody) := arg_e.snd
-				is_opaque_eq_ty(lbody, saw_pi)
+				let (pnm, lbody) := arg_e.snd
+				if (pnm == "Eq" || pnm == "SimSquare") { false }
+				else { is_opaque_eq_ty(lbody, saw_pi) }
 			} else {
 				let (hd, ar) := expr_head_arity(ty, 0)
 				is_fork(hd) && hd.fst == "Var" && (
@@ -524,21 +539,21 @@ raw let rec is_opaque_eq_ty := {ty, saw_pi} =>
 		} else { false }
 	}
 
-raw let rec desugar_front_items_go := {in_raw, items} =>
+raw let rec desugar_front_items_go := {in_raw, in_mut, ns_pfx, items} =>
 	if (items == []) { [] }
 	else {
 		let (tag, pay) := items.head
-		let rest := desugar_front_items_go(in_raw, items.tail)
+		let rest := desugar_front_items_go(in_raw, in_mut, ns_pfx, items.tail)
 		let item_d :=
 			if (tag == "RawBlock") {
-				("RawBlock", desugar_front_items_go(true, pay))
+				("RawBlock", desugar_front_items_go(true, in_mut, ns_pfx, pay))
 			} else if (tag == "ItemGroup") {
-				("ItemGroup", desugar_front_items_go(in_raw, pay))
+				("ItemGroup", desugar_front_items_go(in_raw, in_mut, ns_pfx, pay))
 			} else if (tag == "MutualBlock") {
-				desugar_mutual_items(desugar_front_items_go(in_raw, pay))
+				desugar_mutual_items(desugar_front_items_go(in_raw, true, ns_pfx, pay))
 			} else if (tag == "ImplBlock") {
 				let (ns_nm, its) := pay
-				("ItemGroup", prefix_impl_items(ns_nm, desugar_front_items_go(in_raw, its)))
+				("ItemGroup", prefix_impl_items(ns_nm, desugar_front_items_go(in_raw, in_mut, ns_nm, its)))
 			} else if (tag == "DataDecl") {
 				let (dnm, pvs) := pay
 				let (ps, vs) := pvs
@@ -573,9 +588,10 @@ raw let rec desugar_front_items_go := {in_raw, items} =>
 				let ty_d := desugar_opt_expr(opt_ty)
 				let val_d := desugar_binding_val(nm, val_e)
 				let val_final :=
-					if (not(in_raw) && is_stem(ty_d) && is_fork(val_d) && val_d.fst == "Lam" &&
+					if (not(in_raw) && not(in_mut) && is_stem(ty_d) &&
+						is_fork(val_d) && val_d.fst == "Lam" && not(expr_has_rec(val_d)) &&
 						is_opaque_eq_ty(ty_d.fst, false)) {
-						("Opaque", (nm, val_d))
+						("Opaque", (((ns_pfx, nm), ty_d.fst), val_d))
 					} else { val_d }
 				(tag, (nm, (ty_d, val_final)))
 			} else {
@@ -586,4 +602,4 @@ raw let rec desugar_front_items_go := {in_raw, items} =>
 
 /// Lower a list of `FrontSyntax` surface items into canonical `FrontItem`s.
 raw rec desugar_front_items :: {items : List(Tree)} -> List(Tree) :=>
-	desugar_front_items_go(false, items)
+	desugar_front_items_go(false, false, "", items)

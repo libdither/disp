@@ -294,14 +294,28 @@ raw main := {{
     n3 <- IO.load_elf_dag("{dag_badtag}", U64.of_nat(3))
     n4 <- IO.load_elf_dag("{dag_oob}", U64.of_nat(3))
     n5 <- IO.load_elf_dag("{dag_missing}", U64.one)
+    n6 <- IO.load_elf_dag("{dag_ok}", ("bad", t))
     let ok := r1.fst == "Ok" && l1.fst == "Ok" && l1.snd == sample &&
         l2a.fst == "Ok" && l2a.snd == t && l2b.fst == "Ok" && l2b.snd == t(t) &&
         n0.fst == "Err" && n1.fst == "Err" && n2.fst == "Err" &&
-        n3.fst == "Err" && n4.fst == "Err" && n5.fst == "Err"
+        n3.fst == "Err" && n4.fst == "Err" && n5.fst == "Err" && n6.fst == "Err"
     IO.print(if (ok) {{ "ldag_ok" }} else {{ "ldag_bad" }})
 }}
 '''
     run("run", "--raw", "--allow-all-io", "-e", ldag_prog, output="ldag_ok\n")
+
+    # 1b. Copying GC with surviving JIT partials (tree_eq(true)) preserves ROOT_MEMO & equality
+    gc_part_prog = IO + '''raw open use raw "lib/prelude.disp"
+raw let eq_true := tree_eq(true)
+raw main := {
+    let before := eq_true(true) && not(eq_true(false))
+    _ <- IO.gc_tick
+    _ <- IO.gc_tick
+    let after := eq_true(true) && not(eq_true(false)) && tree_eq([1, 2], [1, 2]) && not(tree_eq([1, 2], [1, 3]))
+    IO.print(if (before && after) { "gc_part_ok" } else { "gc_part_bad" })
+}
+'''
+    run("run", "--raw", "--allow-all-io", "-e", gc_part_prog, output="gc_part_ok\n")
 
     # 2. Persistent verified-module disk cache + opaque non-rec Eq theorems
     cdir = tmp / "mod_cache_v1"
@@ -316,7 +330,7 @@ raw main := {{
 
     mc_mod = tmp / "mc_mod.disp"
     mc_mod.write_text('''open use "lib/surface.disp"
-let elab_settings := cons(("seed_row", ROW_BASE), elab_settings)
+let elab_settings := cons(("seed_row", [Cap.Pi]), elab_settings)
 mc_val : Nat := 7
 mc_refl_a : {x : Nat} -> Eq(x, x) := {x} => qed
 mc_refl_b : {x : Nat} -> Eq(x, x) := {x} => qed
@@ -345,7 +359,8 @@ test (mc_refl_a == mc_refl_b) = false
     if p2.returncode != 0 or any(d[1] == "mc_val" for d in d2) or not any(d[1] == "root_refl" for d in d2):
         raise AssertionError(("warm hit did not reuse mc_mod", p2.returncode, d2, p2.stderr))
 
-    # Tampered target importing cached mc_mod must still fail kernel verification.
+    # Tampered target importing cached mc_mod must still fail kernel verification
+    # (both ordinary bad Nat AND false opaque Eq theorem under Pi-only row).
     mc_bad = tmp / "mc_bad.test.disp"
     mc_bad.write_text(f'''open use "lib/surface.disp"
 open use "{mc_mod}"
@@ -354,6 +369,15 @@ lie_val : Nat := false
     p_bad, _ = run_v(mc_bad)
     if p_bad.returncode == 0 or "lie_val" not in p_bad.stderr:
         raise AssertionError(("tampered target was not rejected", p_bad.returncode, p_bad.stderr))
+    mc_bad_eq = tmp / "mc_bad_eq.test.disp"
+    mc_bad_eq.write_text(f'''open use "lib/surface.disp"
+open use "{mc_mod}"
+let elab_settings := cons(("seed_row", [Cap.Pi]), elab_settings)
+lie_eq : {{x : Nat}} -> Eq(x, succ(x)) := {{x}} => qed
+''')
+    p_bad_eq, _ = run_v(mc_bad_eq)
+    if p_bad_eq.returncode == 0 or "lie_eq" not in p_bad_eq.stderr:
+        raise AssertionError(("false opaque Eq theorem was not rejected", p_bad_eq.returncode, p_bad_eq.stderr))
 
     # Edit imported module -> invalidates cache and detects both value change and ill-typed edit.
     mc_mod.write_text(mc_mod.read_text().replace("mc_val : Nat := 7", "mc_val : Nat := 8"))
@@ -375,6 +399,25 @@ lie_val : Nat := false
     p_rec, d_rec = run_v(mc_use)
     if p_rec.returncode != 0 or not any(d[1] == "mc_val" for d in d_rec):
         raise AssertionError(("corrupt .dag fallback failed", p_rec.returncode, d_rec, p_rec.stderr))
+    # Regenerated .dag must overwrite the corrupted copy so the next run hits cache cleanly.
+    p_rec2, d_rec2 = run_v(mc_use)
+    if p_rec2.returncode != 0 or any(d[1] == "mc_val" for d in d_rec2):
+        raise AssertionError(("corrupt .dag was not healed on rewrite", p_rec2.returncode, d_rec2, p_rec2.stderr))
+
+    # Truncated and tampered .meta files must be rejected and recompiled.
+    mc_metas = [m for m in cdir.glob("*.meta") if f"P\t0\t{mc_mod}" in m.read_text()]
+    if not mc_metas:
+        raise AssertionError("missing checked .meta entry for mc_mod")
+    orig_meta = mc_metas[0].read_text()
+    mc_metas[0].write_text("\n".join(orig_meta.splitlines()[:-1]) + "\n")
+    p_trunc_m, d_trunc_m = run_v(mc_use)
+    if p_trunc_m.returncode != 0 or not any(d[1] == "mc_val" for d in d_trunc_m):
+        raise AssertionError(("truncated .meta was accepted", p_trunc_m.returncode, d_trunc_m))
+    bad_meta = "f" * 64 + orig_meta[64:]
+    mc_metas[0].write_text(bad_meta)
+    p_tamp_m, d_tamp_m = run_v(mc_use)
+    if p_tamp_m.returncode != 0 or not any(d[1] == "mc_val" for d in d_tamp_m):
+        raise AssertionError(("tampered .meta digest was accepted", p_tamp_m.returncode, d_tamp_m))
 
     # Shadowing invalidation: local lib/option.disp shadows distribution lib/option.disp.
     shad = tmp / "mc_shad"

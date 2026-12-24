@@ -703,6 +703,11 @@ raw let LBL_OP_LDAG_EMPTY_OK := 534
 raw let LBL_OP_LDAG_EOF_OK := 535
 raw let LBL_OP_LDAG_CLOSE_UNMAP_ERR := 536
 raw let LBL_OP_LDAG_BUILD_START := 537
+raw let LBL_IO_DEC_WORD_STRICT := 538
+raw let LBL_IO_DEC_WORD_S_REC := 539
+raw let LBL_IO_DEC_WORD_S_STEM := 540
+raw let LBL_IO_DEC_WORD_S_BAD := 541
+raw let LBL_IO_DEC_WORD_S_POP_BAD := 542
 
 // Use the same high hash bits for lookup and for rehashing moved keys.
 raw let root_offset := {key, dst} => [
@@ -2773,6 +2778,76 @@ raw let RT_IO_HELPERS_ASM := [
 	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
 	ElfAsm.EIns(XInstr.Ret),
 
+	// rt_dec_word_strict(rdi=tree_id, rsi=depth) -> rax = u64, rdx = 1 if well-formed else 0
+	ElfAsm.ELbl(LBL_IO_DEC_WORD_STRICT),
+	ElfAsm.EIns(XInstr.Test(Reg.RSI, Reg.RSI)),
+	ElfAsm.EJcc(Cond.NE, LBL_IO_DEC_WORD_S_REC),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.R8, Reg.R14, Reg.RDI, 8, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R9, Reg.R8)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.R9, 3)),
+	ElfAsm.EIns(XInstr.Test(Reg.R9, Reg.R9)),
+	ElfAsm.EJcc(Cond.NE, LBL_IO_DEC_WORD_S_STEM),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_1)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_1)),
+	ElfAsm.EIns(XInstr.Ret),
+	ElfAsm.ELbl(LBL_IO_DEC_WORD_S_STEM),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.R9, 1)),
+	ElfAsm.EJcc(Cond.NE, LBL_IO_DEC_WORD_S_BAD),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.R8, 2)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.R8, 1)),
+	ElfAsm.EJcc(Cond.NE, LBL_IO_DEC_WORD_S_BAD),
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_1)),
+	ElfAsm.EIns(XInstr.Ret),
+	ElfAsm.ELbl(LBL_IO_DEC_WORD_S_BAD),
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RDX, Reg.RDX)),
+	ElfAsm.EIns(XInstr.Ret),
+	ElfAsm.ELbl(LBL_IO_DEC_WORD_S_REC),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.R8, Reg.R14, Reg.RDI, 8, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R9, Reg.R8)),
+	ElfAsm.EIns(XInstr.AndImm32(Reg.R9, 3)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.R9, 2)),
+	ElfAsm.EJcc(Cond.NE, LBL_IO_DEC_WORD_S_BAD),
+	ElfAsm.EIns(XInstr.Push(Reg.RBX)),
+	ElfAsm.EIns(XInstr.Push(Reg.RBP)),
+	ElfAsm.EIns(XInstr.Push(Reg.R12)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.R8)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RBX, 33)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBP, Reg.RSI)),
+	ElfAsm.EIns(XInstr.SubImm32(Reg.RBP, 1)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R8)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDI, 31)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RDI, 33)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RBP)),
+	ElfAsm.ECall(LBL_IO_DEC_WORD_STRICT),
+	ElfAsm.EIns(XInstr.Test(Reg.RDX, Reg.RDX)),
+	ElfAsm.EJcc(Cond.E, LBL_IO_DEC_WORD_S_POP_BAD),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R12, Reg.RAX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.RBX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RBP)),
+	ElfAsm.ECall(LBL_IO_DEC_WORD_STRICT),
+	ElfAsm.EIns(XInstr.Test(Reg.RDX, Reg.RDX)),
+	ElfAsm.EJcc(Cond.E, LBL_IO_DEC_WORD_S_POP_BAD),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.RBP)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R8, U64_1)),
+	ElfAsm.EIns(XInstr.ShlCl(Reg.R8)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.R8)),
+	ElfAsm.EIns(XInstr.ShlCl(Reg.RAX)),
+	ElfAsm.EIns(XInstr.Or(Reg.RAX, Reg.R12)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_1)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R12)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
+	ElfAsm.EIns(XInstr.Ret),
+	ElfAsm.ELbl(LBL_IO_DEC_WORD_S_POP_BAD),
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RDX, Reg.RDX)),
+	ElfAsm.EIns(XInstr.Pop(Reg.R12)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
+	ElfAsm.EIns(XInstr.Ret),
+
 	// rt_decode_exit_code(rdi=arg) -> rax = exit code (accepts unary Nat or decimal String)
 	ElfAsm.ELbl(LBL_IO_DEC_EXIT),
 	ElfAsm.EIns(XInstr.Push(Reg.RBX)),
@@ -3151,6 +3226,7 @@ raw let RT_IO_GC_ASM := [
 	ElfAsm.EIns(XInstr.MovImm(Reg.R9, U64_ROOT_TMP_OFF)),
 	ElfAsm.EIns(XInstr.Add(Reg.R9, Reg.R14)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R9)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
 	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_ROOT_WORDS)),
 	ElfAsm.ERaw([252, 243, 72, 171]), // cld; rep stosq (RAX = 0)
 	ElfAsm.ELbl(LBL_GC_ROOT_LOOP),
@@ -5779,7 +5855,9 @@ raw let RT_IO_LOAD_DAG_ASM := [
 	ElfAsm.EJcc(Cond.E, LBL_OP_LDAG_ERR),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R12)),
 	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_6)),
-	ElfAsm.ECall(LBL_IO_DEC_WORD),
+	ElfAsm.ECall(LBL_IO_DEC_WORD_STRICT),
+	ElfAsm.EIns(XInstr.Test(Reg.RDX, Reg.RDX)),
+	ElfAsm.EJcc(Cond.E, LBL_OP_LDAG_ERR),
 	ElfAsm.EIns(XInstr.Test(Reg.RAX, Reg.RAX)),
 	ElfAsm.EJcc(Cond.E, LBL_OP_LDAG_ERR),
 	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_BENCH_ARG3, Reg.RAX)), // root_id

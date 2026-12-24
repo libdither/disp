@@ -143,8 +143,16 @@ def compiler_key() -> str | None:
         return None
 
 
-def load_view_names() -> list[str]:
-    """Read CLI_SELF_JIT_TARGETS + CompilerWork.symbolic so ELF profile indices map to names."""
+def load_view_names(disp_path: Path | None = None) -> list[str]:
+    """Read CLI_SELF_JIT_TARGETS + CompilerWork.symbolic when disp_path matches current checkout."""
+    if disp_path is not None:
+        src_file = Path(f"{disp_path}.sources")
+        ck = compiler_key()
+        try:
+            if not src_file.is_file() or not ck or src_file.read_text().strip() != ck:
+                return []
+        except OSError:
+            return []
     names: list[str] = []
     cli = ROOT / "lib/frontend/cli.disp"
     gen = ROOT / "lib/flywheel/generation.disp"
@@ -282,6 +290,7 @@ def parse_elf_profile(path: Path, view_names: list[str]) -> dict | None:
     if len(data) < 32:
         return None
     sweeps, gc_copies, peak_live, view_hits = struct.unpack("<4Q", data[:32])
+    trailing_bytes = (len(data) - 32) % 32
     n_views = (len(data) - 32) // 32
     views = []
     tot_calls = tot_cycles = tot_allocs = tot_traps = 0
@@ -308,6 +317,7 @@ def parse_elf_profile(path: Path, view_names: list[str]) -> dict | None:
         "jit_calls": tot_calls,
         "jit_cycles": tot_cycles,
         "jit_allocs": tot_allocs,
+        "trailing_bytes": trailing_bytes,
         "jit_traps": tot_traps,
         "top_views": views[:8],
         "trapping_views": trapping,
@@ -561,7 +571,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         names = [n for n, s in WORKLOADS.items() if args.preset in s["presets"]]
         preset_tag = args.preset
 
-    view_names = load_view_names()
+    view_names = load_view_names(disp)
     temp_cache_ctx = tempfile.TemporaryDirectory(prefix="disp-perf-cache-") if args.isolated_cache else None
     try:
         cache_dir = Path(temp_cache_ctx.name) if temp_cache_ctx is not None else args.cache_dir
@@ -627,18 +637,21 @@ def cmd_wrap(args: argparse.Namespace) -> int:
         disp_files = [Path(a).name for a in cmd[1:] if a.endswith(".disp")]
         name = f"wrap:{disp_files[-1]}" if disp_files else f"wrap:{Path(cmd[0]).name}"
 
-    view_names = load_view_names() if elf_prof else []
-    rc, out, _err, metrics = run_measured(
+    view_names = load_view_names(disp_path) if elf_prof else []
+    rc, _out, _err, metrics = run_measured(
         cmd, env=dict(os.environ),
         mem_max=args.mem_max, swap_max=args.swap_max, timeout_s=args.timeout_s,
         elf_profile=elf_prof, stream=True, view_names=view_names,
     )
+    redacted_cmd = [
+        "<redacted>" if any(k in a.lower() for k in ("token", "secret", "password", "apikey", "api_key")) else a
+        for a in cmd
+    ]
     rec = make_base_record(disp_path, args.label, "wrap")
     rec["workload"] = name
-    rec["cmd"] = cmd
+    rec["cmd"] = redacted_cmd
     rec["mod_cache"] = os.environ.get("DISP_MOD_CACHE", "1") != "0"
     rec.update(metrics)
-    rec["stdout_tail"] = out[-1].strip() if out else ""
     if not args.no_log:
         append_log(args.log, [rec])
     print(f"[perf] {format_one_line(rec)}", file=sys.stderr)
@@ -653,6 +666,8 @@ def detect_flags(rec: dict) -> list[str]:
         flags.append(f"FAILED(rc={rec.get('rc')})")
     if rt.get("jit_traps", 0) > 0:
         flags.append(f"JIT_TRAPS={rt['jit_traps']}")
+    if rt.get("trailing_bytes", 0) > 0:
+        flags.append(f"TRUNCATED_ELF_PROFILE({rt['trailing_bytes']}B)")
     if rt.get("gc_copies", 0) >= 10:
         flags.append(f"HIGH_GC_COPIES={rt['gc_copies']}")
     if (rec.get("peak_rss_mb") or 0.0) >= 4000.0:

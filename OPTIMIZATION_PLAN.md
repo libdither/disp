@@ -561,12 +561,13 @@ area, wire length and modeled energy in the [fabric experiments](research/SIGNAL
 ### Current measured state
 
 The pinned [kernel](core/kernel.disp) ([lock](core/kernel.lock.json)) is unchanged. Recent speedups
-come strictly from 14 additional extraction-verified `@x86` checker/equality views (`23 -> 37`),
+come strictly from 13 extraction-verified `@x86` checker helpers plus 1 handwritten binary `tree_eq`
+view (checked against its canonical definition and arity, `23 -> 37` views total),
 mark-sweep `ROOT_MEMO` preservation and copying-GC `JIT_PARTIALS` compaction
 ([elf64.disp](lib/x86/elf64.disp)), desugar-time name-tagged opaque non-`rec` `Eq`/`SimSquare`
 theorems ([desugar.disp](lib/frontend/desugar.disp), [auto.disp](lib/theories/auto.disp)), and the
-content-addressed persistent module disk cache for checked and raw unparameterized imports
-([mod_cache.disp](lib/frontend/mod_cache.disp), [loader.disp](lib/frontend/loader.disp)):
+content-addressed, integrity-bound persistent module disk cache for checked and raw unparameterized
+imports ([mod_cache.disp](lib/frontend/mod_cache.disp), [loader.disp](lib/frontend/loader.disp)):
 
 - **Verification & test iteration speed** (measured via [perf.py](scripts/perf.py), `DISP_MOD_CACHE=1`
   warm fresh process vs pre-speedup cold baseline):
@@ -578,16 +579,15 @@ content-addressed persistent module disk cache for checked and raw unparameteriz
 - **End-to-end wire evolution & synthesis** ([wire_evolve.py](scripts/wire_evolve.py), `237.7s` total
   including Rust `disp-boot` release build and local Disp kernel verification):
   - **Track A** (`track_a_cold_policy`): 5 generations, 4 promotions (`baseline` → `g5:assoc_zero`), stop and rollback controls verified, **192/192** Disp kernel replay tests passed (`67.8s`).
-  - **Track B** (4-gen kernel-certified archive synthesis over [bit_specs.disp](lib/wire/bit_specs.disp)): archive grew `0 → 4 → 10 → 16 → 22`; warm archive certified **22/22** named tasks (`4/4`, `6/7`, `6/7`, `6/7`) vs **8/22** cold (`0/14` cold in Gen 3–4), with **24** unique `SimSquare` receipts checked by the Disp kernel in `101.7s`.
+  - **Track B** (4-gen kernel-certified archive synthesis over [bit_specs.disp](lib/wire/bit_specs.disp)): archive grew `0 → 4 → 10 → 16 → 22` across 25 tasks (22 with `BitExpr` references + 3 unreferenced open-obligation tasks); warm archive certified **22/22** referenced tasks (`4/4`, `6/7`, `6/7`, `6/7`) vs **8/22** cold (`0/14` cold in Gen 3–4), with **24** unique `SimSquare` receipts checked by the Disp kernel in `101.7s`.
   - **CEGIS synthesis** (`wire-synth`): 11/11 specs solved; 5/5 mapped specs (`triple_x`, `five_x`, `avg_floor_carryless`, `add_via_xor_and`, `isolate_plus_clear`) kernel-certified, x86-encoded, and GPU-validated (**15/15** tests in `2.54s`).
 - **Real-repo `ProofPolicy` evolution** ([proof_evolve.py](scripts/proof_evolve.py), 3 generations + AB/BA gates):
   - Training improved across all 3 consecutive generations (`76.56s → 45.71s → 36.54s → 33.08s`, `2.314x`), rejecting the deliberate regressive control.
-  - On disjoint `heldout` (266 decls), the champion (`closure:0:2048,mod:0:2048,full|auto|stage_first`) passed 100% in `90.03s` while `full|auto|default` timed out at `>480s` on [bit_cong.disp](lib/wire/bit_cong.disp) (`>5.5x`).
+  - On disjoint `heldout` (266 decls), the champion (`closure:0:2048,mod:0:2048,full|auto|stage_first`) passed 100% in `90.03s` while `full|auto|default` timed out at `>480s` on [bit_cong.disp](lib/wire/bit_cong.disp) (`>5.33x` lower bound).
   - On unseen-domain `shift` (289 decls), 5 of 6 modules improved or tied, but `lib/x86/verify_laws.disp:tv_mem_get_set_single` missed both `closure:0:2048` and `mod:0:2048` (`42.8s` wasted fallback fuel, `21.17s → 63.14s`). The promotion gate correctly rejected auto-promotion (`promote: false`). Follow-up diagnostics showed `closure:0:512,full|auto|stage_first` removes the cliff (`20.34s` vs `21.17s` baseline on `shift`).
 
 ### Concrete next engineering steps
 
 1. **Close remaining local proof gaps.** Connect actual `U64` shifts, `OR`, and addition to `fork_band_zero` in [rt_fork.disp](lib/wire/rt_fork.disp) before enabling the optimized fork packer by default in [elf64.disp](lib/x86/elf64.disp). Supply concrete bounded `U64` counter witnesses for [x86_loop_proof.disp](lib/wire/x86_loop_proof.disp) and generalize `x86_exec` equivalence beyond the three straight-line programs.
-2. **Eliminate cold-fill `sha256_hex` overhead.** Replace pure-Disp `sha256_hex(src)` during import manifest capture in [loader.disp](lib/frontend/loader.disp) with double-bracketed hardware `AF_ALG` `mc_hash_file_io` (~13–100G cycles saved on cold runs).
-3. **Promote a shift-safe default proof policy.** Re-run [proof_evolve.py](scripts/proof_evolve.py) with tighter stage-1 fuel caps (`256–512`, no expensive `mod:0:2048` fallback) and verify simultaneous wins on `train`, `heldout`, and `shift` before changing any default policy.
-4. **Expand Phase 3 and Phase 4 scope.** Extend [higher_order.disp](lib/wire/higher_order.disp) and symbolic graph evaluation toward real higher-order list/parser fragments, and wire real hardware benchmarks ([phase1_sum4.py](scripts/phase1_sum4.py), [phase5_x86_bench.py](scripts/phase5_x86_bench.py), [gpu_wire_bench.py](scripts/gpu_wire_bench.py)) into [perf.py](scripts/perf.py) alongside the [existing optimizer study](scripts/optimizer-study.py).
+2. **Promote a shift-safe default proof policy.** Re-run [proof_evolve.py](scripts/proof_evolve.py) with tighter stage-1 fuel caps (`256–512`, no expensive `mod:0:2048` fallback) and verify simultaneous wins on `train`, `heldout`, and `shift` before changing any default policy.
+3. **Expand Phase 3 and Phase 4 scope.** Extend [higher_order.disp](lib/wire/higher_order.disp) and symbolic graph evaluation toward real higher-order list/parser fragments, and wire real hardware benchmarks ([phase1_sum4.py](scripts/phase1_sum4.py), [phase5_x86_bench.py](scripts/phase5_x86_bench.py), [gpu_wire_bench.py](scripts/gpu_wire_bench.py)) into [perf.py](scripts/perf.py) alongside the [existing optimizer study](scripts/optimizer-study.py).
