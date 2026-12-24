@@ -278,6 +278,7 @@ def persistent_mod_cache_and_opaque(tmp, compiler, env, run):
     dag_badtag.write_bytes((3).to_bytes(8, "little"))
     dag_oob.write_bytes(((5 << 2) | 1).to_bytes(8, "little"))
     ldag_prog = IO + f'''raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
 raw open use raw "lib/wasm/u64.disp"
 raw let sample := ("Tag", [1, 2, 3, 42], (t, t(t), (t(t), t)))
 raw main := {{
@@ -295,7 +296,15 @@ raw main := {{
     n4 <- IO.load_elf_dag("{dag_oob}", U64.of_nat(3))
     n5 <- IO.load_elf_dag("{dag_missing}", U64.one)
     n6 <- IO.load_elf_dag("{dag_ok}", ("bad", t))
-    let ok := r1.fst == "Ok" && l1.fst == "Ok" && l1.snd == sample &&
+    ls1 <- IO.load_elf_dag_sha("{dag_ok}", rids1.head, k1)
+    ls_badk <- IO.load_elf_dag_sha("{dag_ok}", rids1.head, U64.add(k1, U64.one))
+    ls_emp <- IO.load_elf_dag_sha("{dag_empty}", rids2.head, U64.zero)
+    rf_sha <- IO.read_file_sha("{dag_trunc}", U64.zero)
+    rf_badp <- IO.read_file_sha("{dag_trunc}", U64.of_nat(99))
+    let ls_ok := ls1.fst == "Ok" && ls1.snd.fst == sample && raw_len(ls1.snd.snd) == 32 &&
+        ls_badk.fst == "Err" && ls_emp.fst == "Ok" && ls_emp.snd.fst == t && raw_len(ls_emp.snd.snd) == 32 &&
+        rf_sha.fst == "Ok" && raw_len(rf_sha.snd.fst) == 3 && raw_len(rf_sha.snd.snd) == 32 && rf_badp.fst == "Err"
+    let ok := r1.fst == "Ok" && l1.fst == "Ok" && l1.snd == sample && ls_ok &&
         l2a.fst == "Ok" && l2a.snd == t && l2b.fst == "Ok" && l2b.snd == t(t) &&
         n0.fst == "Err" && n1.fst == "Err" && n2.fst == "Err" &&
         n3.fst == "Err" && n4.fst == "Err" && n5.fst == "Err" && n6.fst == "Err"
@@ -304,18 +313,27 @@ raw main := {{
 '''
     run("run", "--raw", "--allow-all-io", "-e", ldag_prog, output="ldag_ok\n")
 
-    # 1b. Copying GC with surviving JIT partials (tree_eq(true)) preserves ROOT_MEMO & equality
-    gc_part_prog = IO + '''raw open use raw "lib/prelude.disp"
+    # 1b. Forced copying GC (reset_memo) with surviving JIT partial (tree_eq(true))
+    # verifies gc_copies >= 1 via Runtime.profile_to AND preserves ROOT_MEMO & equality.
+    prof_file = tmp / "gc_part_prof.bin"
+    gc_part_prog = IO + f'''raw open use raw "lib/prelude.disp"
 raw let eq_true := tree_eq(true)
-raw main := {
+raw main := {{
+    _ <- IO.perform("Runtime", "profile_to", "{prof_file}")
     let before := eq_true(true) && not(eq_true(false))
-    _ <- IO.gc_tick
-    _ <- IO.gc_tick
+    _ <- IO.perform("Runtime", "reset_memo", t)
+    _ <- IO.perform("Runtime", "reset_memo", t)
     let after := eq_true(true) && not(eq_true(false)) && tree_eq([1, 2], [1, 2]) && not(tree_eq([1, 2], [1, 3]))
-    IO.print(if (before && after) { "gc_part_ok" } else { "gc_part_bad" })
-}
+    IO.print(if (before && after) {{ "gc_part_ok" }} else {{ "gc_part_bad" }})
+}}
 '''
     run("run", "--raw", "--allow-all-io", "-e", gc_part_prog, output="gc_part_ok\n")
+    prof_bytes = prof_file.read_bytes()
+    if len(prof_bytes) < 32:
+        raise AssertionError(("missing Runtime.profile_to output", len(prof_bytes)))
+    gc_copies = int.from_bytes(prof_bytes[8:16], "little")
+    if gc_copies < 1:
+        raise AssertionError(("expected at least 1 copying GC with surviving partial", gc_copies))
 
     # 2. Persistent verified-module disk cache + opaque non-rec Eq theorems
     cdir = tmp / "mod_cache_v1"

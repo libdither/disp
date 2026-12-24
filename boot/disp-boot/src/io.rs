@@ -1693,7 +1693,12 @@ impl Arena {
                         Ok(self.encode_disp_err("install_x86 bad arg"))
                     }
                 }
-                ("FS", "file_region") => Ok(self.encode_disp_err("file_region unsupported in disp-boot")),
+                ("FS", "file_region") | ("FS", "read_file_sha") => {
+                    Ok(self.encode_disp_err("file_region unsupported in disp-boot"))
+                }
+                ("Runtime", "load_elf_dag_sha") => {
+                    Ok(self.encode_disp_err("load_elf_dag_sha unsupported in disp-boot"))
+                }
                 ("Runtime", "load_elf_dag") => (|| -> Result<u32, IoError> {
                     if let Node::Fork(path_h, root_h) = self.node(arg) {
                         let dag_path = self.decode_disp_string(path_h).unwrap_or_default();

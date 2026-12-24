@@ -1194,9 +1194,7 @@ raw mutual {
 						mc_load_io(dc, is_r, dep_path, cli_join_path, resolve_dep_kind)
 					} else { IO.pure(t) }
 					if let Stem((dep_art, dep_man)) = disk_hit {
-						let sr := if (track) {
-							session_add_sha_srcs_checked(session0, dep_man.fst)
-						} else { ("Ok", session0) }
+						let sr := session_add_sha_srcs_checked(session0, dep_man.fst)
 						if (sr.fst != "Ok") { IO.pure(sr) }
 						else {
 							let mr := mc_merge_manifest(cur_man0, t(dep_man))
@@ -1246,7 +1244,7 @@ raw mutual {
 
 	let cli_compile_file_d := {file_path, is_raw, fills, import_stack, do_verify, session, track, pins, profile, policy_opt, dc} => {
 		let (_, (sess_srcs, _, _)) := session
-		let snap := if (track && not(import_stack.is_nil)) {
+		let snap := if (not(import_stack.is_nil)) {
 			raw_assoc_lookup(sess_srcs, file_path)
 		} else { t }
 		let snap_both := if let Stem(sv) = snap {
@@ -1266,29 +1264,32 @@ raw mutual {
 			cli_compile_observed_d(file_path, s_txt, t, is_raw, fills, import_stack, do_verify, session, track, pins, profile, policy_opt, t, dc)
 		} else {
 			let need_hash := dc.fst && not(import_stack.is_nil)
-			h0 <- if (need_hash) { mc_hash_file_io(file_path) } else { IO.pure(t) }
-			rf <- IO.read_file(file_path)
-			h1 <- if (need_hash) { mc_hash_file_io(file_path) } else { IO.pure(t) }
-			if (rf.fst != "Ok") {
-				IO.pure(("Err", raw_str_concat(["cannot read ", file_path, ": ", rf.snd])))
-			} else if (is_stem(h0) && is_stem(h1) && h0.fst != h1.fst) {
-				IO.pure(("Err", raw_str_concat(["source changed during compilation: ", file_path])))
+			rs <- if (need_hash) { mc_read_src_sha_io(file_path) } else { IO.pure(t) }
+			read_res <- if let Stem((txt, dig)) = rs {
+				IO.pure(("Ok", (txt, t(dig))))
 			} else {
-				let sha_opt := if (is_stem(h0) && is_stem(h1)) { h0 } else { t }
+				rf <- IO.read_file(file_path)
+				if (rf.fst != "Ok") {
+					IO.pure(("Err", raw_str_concat(["cannot read ", file_path, ": ", rf.snd])))
+				} else { IO.pure(("Ok", (rf.snd, t))) }
+			}
+			if (read_res.fst != "Ok") { IO.pure(read_res) }
+			else {
+				let (src_txt, sha_opt) := read_res.snd
 				let sha_mismatch := if (is_stem(snap_sha)) {
 					if (is_stem(sha_opt)) { sha_opt.fst != snap_sha.fst }
-					else { sha256_hex(rf.snd) != snap_sha.fst }
+					else { sha256_hex(src_txt) != snap_sha.fst }
 				} else { false }
 				if (sha_mismatch) {
 					IO.pure(("Err", raw_str_concat(["source changed during compilation: ", file_path])))
 				} else {
-					let entry := if (is_stem(sha_opt)) { ("Both", (rf.snd, sha_opt.fst)) } else { ("Src", rf.snd) }
-					let sr := if (track && not(import_stack.is_nil)) {
+					let entry := if (is_stem(sha_opt)) { ("Both", (src_txt, sha_opt.fst)) } else { ("Src", src_txt) }
+					let sr := if (not(import_stack.is_nil)) {
 						session_add_source_checked(session, file_path, entry)
 					} else { ("Ok", session) }
 					if (sr.fst != "Ok") { IO.pure(sr) }
 					else {
-						cli_compile_observed_d(file_path, rf.snd, sha_opt, is_raw, fills, import_stack, do_verify, sr.snd, track, pins, profile, policy_opt, t, dc)
+						cli_compile_observed_d(file_path, src_txt, sha_opt, is_raw, fills, import_stack, do_verify, sr.snd, track, pins, profile, policy_opt, t, dc)
 					}
 				}
 			}
@@ -1347,9 +1348,7 @@ raw mutual {
 						let parser := raw_assoc_lookup(art_exports(art), "parse")
 						if (not(is_stem(parser))) { IO.pure(("Err", raw_append("missing parse export: ", path))) }
 						else {
-							let sr := if (track) {
-								session_add_sha_srcs_checked(session0, dep_man.fst)
-							} else { ("Ok", session0) }
+							let sr := session_add_sha_srcs_checked(session0, dep_man.fst)
 							if (sr.fst != "Ok") { IO.pure(sr) }
 							else {
 								let mr := mc_merge_manifest(cur_man0, t(dep_man))

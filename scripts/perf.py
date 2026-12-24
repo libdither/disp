@@ -625,7 +625,11 @@ def cmd_wrap(args: argparse.Namespace) -> int:
         return 2
 
     exe_path = Path(cmd[0])
-    disp_path = exe_path.resolve() if exe_path.is_file() else DEFAULT_DISP
+    if exe_path.is_file():
+        disp_path = exe_path.resolve()
+    else:
+        resolved = shutil.which(cmd[0])
+        disp_path = Path(resolved).resolve() if resolved else DEFAULT_DISP
     elf_prof = (
         True if args.elf_profile == "on"
         else False if args.elf_profile == "off"
@@ -643,10 +647,25 @@ def cmd_wrap(args: argparse.Namespace) -> int:
         mem_max=args.mem_max, swap_max=args.swap_max, timeout_s=args.timeout_s,
         elf_profile=elf_prof, stream=True, view_names=view_names,
     )
-    redacted_cmd = [
-        "<redacted>" if any(k in a.lower() for k in ("token", "secret", "password", "apikey", "api_key")) else a
-        for a in cmd
-    ]
+    sens_keys = ("token", "secret", "password", "apikey", "api_key")
+    redacted_cmd: list[str] = []
+    redact_next = False
+    for a in cmd:
+        if redact_next:
+            redacted_cmd.append("<redacted>")
+            redact_next = False
+            continue
+        low = a.lower()
+        if any(k in low for k in sens_keys):
+            if "=" in a:
+                redacted_cmd.append(a.split("=", 1)[0] + "=<redacted>")
+            elif a.startswith("-"):
+                redacted_cmd.append(a)
+                redact_next = True
+            else:
+                redacted_cmd.append("<redacted>")
+        else:
+            redacted_cmd.append(a)
     rec = make_base_record(disp_path, args.label, "wrap")
     rec["workload"] = name
     rec["cmd"] = redacted_cmd
