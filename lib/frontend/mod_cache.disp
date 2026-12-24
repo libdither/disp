@@ -92,15 +92,12 @@ raw let rec mc_all_empty := {xs} =>
 	else if (xs.head.is_nil) { mc_all_empty(xs.tail) }
 	else { false }
 
-/// Disabled disk cache sentinel: `(enabled, exe_sha, cache_dir, root_prefix)`.
-raw mc_disabled := (false, "", "", "")
+/// Memory and disk reuse share the same path identity, even with disk caching disabled.
+raw mc_disabled := {canonical} => (false, "", "", canonical)
 
-/// Canonicalize `p` by stripping `root_prefix` when `cwd == DISP_ROOT`.
 raw mc_canon_path := {dc, p} => {
-	let (_en, _exe, _dir, root_pfx) := dc
-	if (root_pfx.is_nil) { p }
-	else if let Stem(suf) = mc_strip_prefix(root_pfx, p) { suf }
-	else { p }
+	let (_en, _exe, _dir, canonical) := dc
+	canonical(p)
 }
 
 /// Hash an on-disk file via Linux `AF_ALG` SHA-256 (`FS.file_region` zero-length window).
@@ -138,16 +135,15 @@ raw let mc_meta_region_io := {path} => {
 }
 
 /// Initialize the persistent module cache once per top-level compile request.
-raw mc_init_io := {norm_fn, join_fn} => {
+raw mc_init_io := {canonical, join_fn} => {
 	off <- IO.get_env("DISP_MOD_CACHE")
-	if (off.fst == "Some" && off.snd == "0") { IO.pure(mc_disabled) }
+	if (off.fst == "Some" && off.snd == "0") { IO.pure(mc_disabled(canonical)) }
 	else {
 		exe_h <- mc_hash_file_io("/proc/self/exe")
-		if (not(is_stem(exe_h))) { IO.pure(mc_disabled) }
+		if (not(is_stem(exe_h))) { IO.pure(mc_disabled(canonical)) }
 		else {
 			dir_env <- IO.get_env("DISP_MOD_CACHE_DIR")
 			root_env <- IO.get_env("DISP_ROOT")
-			cwd_raw <- IO.cwd
 			cache_dir <- if (dir_env.fst == "Some" && not(dir_env.snd.is_nil)) {
 				_ <- IO.mkdir(dir_env.snd)
 				IO.pure(dir_env.snd)
@@ -162,23 +158,19 @@ raw mc_init_io := {norm_fn, join_fn} => {
 				_ <- IO.mkdir(".disp-cache/mod-v1")
 				IO.pure(".disp-cache/mod-v1")
 			}
-			let root_pfx := if (root_env.fst == "Some" && not(root_env.snd.is_nil)) {
-				let r_norm := norm_fn(root_env.snd)
-				if (norm_fn(cwd_raw) == r_norm) { raw_append(r_norm, "/") } else { "" }
-			} else { "" }
-			IO.pure((true, exe_h.fst, cache_dir, root_pfx))
+			IO.pure((true, exe_h.fst, cache_dir, canonical))
 		}
 	}
 }
 
 /// Bind both the cache lookup and the metadata check to the effective discovery policy.
 raw mc_with_policy := {dc, policy} => {
-	let (enabled, exe_sha, dir, prefix) := dc
-	(enabled, sha256_hex(raw_str_concat([exe_sha, "|policy|", policy])), dir, prefix)
+	let (enabled, exe_sha, dir, canonical) := dc
+	(enabled, sha256_hex(raw_str_concat([exe_sha, "|policy|", policy])), dir, canonical)
 }
 
 raw let mc_key := {dc, is_r, canon} => {
-	let (_en, exe_sha, _dir, _pfx) := dc
+	let (_en, exe_sha, _dir, _canonical) := dc
 	sha256_hex(raw_str_concat(["mod-v2|", exe_sha, "|", if (is_r) { "1" } else { "0" }, "|", canon]))
 }
 
@@ -318,7 +310,7 @@ raw let rec mc_check_ress_io := {dc, ress, resolve_fn} =>
 /// Try loading a cached `ModArt` from disk; returns `t((art, (srcs, ress)))` only if every check passes.
 /// Reads `.meta` and `.dag` each in a single atomic kernel-hashed read (zero TOCTOU between hash and decode).
 raw mc_load_io := {dc, is_r, dep_path, join_fn, resolve_fn} => {
-	let (enabled, exe_sha, cache_dir, _pfx) := dc
+	let (enabled, exe_sha, cache_dir, _canonical) := dc
 	if (not(enabled)) { IO.pure(t) }
 	else {
 		let canon := mc_canon_path(dc, dep_path)
@@ -372,7 +364,7 @@ raw let rec mc_fmt_ress := {ress, acc_rev} =>
 
 /// Atomically store a verified `ModArt` and its integrity-bound transitive manifest into the disk cache.
 raw mc_store_io := {dc, is_r, dep_path, art, srcs, ress, join_fn} => {
-	let (enabled, exe_sha, cache_dir, _pfx) := dc
+	let (enabled, exe_sha, cache_dir, _canonical) := dc
 	let canon := mc_canon_path(dc, dep_path)
 	if (not(enabled) || srcs.is_nil || not(is_stem(raw_assoc_lookup(srcs, canon))) ||
 		not(mc_path_safe(canon)) || not(mc_srcs_safe(srcs)) || not(mc_ress_safe(ress))) {
