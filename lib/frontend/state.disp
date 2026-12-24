@@ -13,6 +13,7 @@
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
 raw open use raw "../raw_util.disp"
+raw open use raw "export_index.opt.disp"
 
 // ---- 1. List & association helpers (re-exported aliases over `lib/raw_util.disp`)
 
@@ -31,17 +32,8 @@ raw rec st_splice_bindings :: {src : List(Tree), dst : List(Tree)} -> List(Tree)
 	if (src.is_nil) { dst }
 	else { st_splice_bindings(src.tail, cons(src.head, dst)) }
 
-/// Keep only the final binding for each name in a chronological export list (deduplicating rebinds).
-raw let rec st_dedup_exports_rev := {rev_xs, seen, acc} =>
-	if (rev_xs.is_nil) { acc }
-	else {
-		let entry := rev_xs.head
-		if (raw_mem(seen, entry.fst)) { st_dedup_exports_rev(rev_xs.tail, seen, acc) }
-		else { st_dedup_exports_rev(rev_xs.tail, cons(entry.fst, seen), cons(entry, acc)) }
-	}
-
-raw st_finalize_exports :: {exports_rev : List(Tree)} -> List(Tree) :=>
-	st_dedup_exports_rev(exports_rev, [], [])
+/// Keep the last binding of each name in declaration order.
+raw st_finalize_exports :: List(Tree) -> List(Tree) := st_finalize_exports_fast
 
 /// Record `(val, pre_cir)` in `core_map`, skipping trivial self-literals and preserving the first definition.
 raw st_add_core_entry :: {cm : List(Tree), val : Tree, cir : Tree} -> List(Tree) :=>
