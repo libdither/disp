@@ -164,6 +164,11 @@ theorem tree_any_distinct : t_Tree ≠ tAny ∧
   have impossible : t_fix_sig = Tree.leaf := congrArg pair_fst_m h
   cases impossible
 
+theorem tree_elimination :
+    Ops_triage_domain_m (.fork t_empty_env .leaf) (.stem t_Tree) .leaf (natToTree 128) = tTrue ∧
+    Ops_triage_domain_m (.fork t_empty_env .leaf) (.stem tAny) .leaf (natToTree 128) = tFalse := by
+  constructor <;> rfl
+
 theorem equality_decode (a b : Tree) : Interprets 0 (tEq a b) (fun v => v = tTrue ∧ a = b) := by
   have h := tEq_tySem a b
   refine ⟨⟨_, h⟩, fun v => (realizes_iff h).trans ⟨tEq_eval_true_inv, ?_⟩⟩
@@ -235,6 +240,7 @@ theorem realizability : RealizabilitySpec where
 #print axioms universe_decode
 #print axioms universe_closed
 #print axioms tree_any_distinct
+#print axioms tree_elimination
 #print axioms equality_decode
 #print axioms base_decode
 #print axioms realizability

@@ -664,6 +664,8 @@ test is_stem(env_lookup_tagged(with_nat.facts, ENV_W, v_sym(0))) = true
 test Env.has_pred(with_nat, v_sym(1), v_conc(Nat)) = true
 let abstract_env := Ty.assume(with_nat, v_sym(2), 3)
 test Env.has_type(abstract_env, v_sym(3), v_sym(2)) = true
+test Ops.triage_domain(Ctx.new(empty_env, 0), v_conc(Tree), 0, 128) = true
+test Ops.triage_domain(Ctx.new(empty_env, 0), v_conc(Any), 0, 128) = false
 test Ops.triage_domain(Ctx.new(abstract_env, 4), v_sym(2), 3, 64) = false
 let with_type := Ty.assume(with_nat, v_conc(Type_0), 2)
 test Env.has_type(Ty.assume(with_type, v_sym(2), 3), v_sym(3), v_sym(2)) = true
@@ -1778,19 +1780,70 @@ let const_check := {_} => p_check(512)
 let const_intro := pf_do(Eff.with_k(pi_intro, const_check))
 test chk_full(Fn(Unit, Unit), id_comb, const_intro) = true
 test chk_full(Pair(Unit, Unit), (t, t), pf_do(Eff.with_k(p_and_then(512), const_check))) = true
-let w_head := {
+let w_with := {fuel} => {
 	first <- wop_check(512)
-	if (first) { p_check(32) } else {
-		u <- pi_check(32)
-		p_step_hyp(u, v_conc(Empty), 32)
+	if (first) { p_check(fuel) } else {
+		u <- pi_check(fuel)
+		p_step_hyp(u, v_conc(Empty), fuel)
 	}
 }
+let w_head := w_with(32)
 let and_w := {w} => and_then(WNat(w), {_} => true)
 let finish_w := pf_do({ _done <- finish_k(w_head); p_check(512) })
 test chk_full(and_w, w_zero, finish_w) = true
 test chk_full({w} => and_then(WNat(w), {_} => false), w_zero, finish_w) = false
 test reify_eff(0, finish_w) = finish_w
 test pf_do({ _done <- finish_k(pf_do(w_head)); p_check(512) }) = finish_w
+test chk_full(WNat, w_zero, pf_do({ _w <- wop_check(64); eff_op_k(pf_w_zero) })) = true
+test chk_full(WNat, w_zero, pf_do(Eff.with_k(wop_check(64), {_} => eff_op_k(pf_w_zero)))) = true
+let bind_w := {w} => Eff.bind(WNat(w), {_} => true)
+let resume_w := {b, w} => Eff.with_k(WNat(w), {_} => b)
+test chk_full(bind_w, w_zero, finish_w) = true
+test chk_full(resume_w(true), w_zero, finish_w) = true
+test chk_full(resume_w(false), w_zero, finish_w) = false
+let bind_pi := {w} => Eff.with_k(WNat(w), {_} => Fn(Unit, Unit)(id_comb))
+let finish_pi := pf_do({ _w <- finish_k(w_head); _u <- pi_intro; p_check(512) })
+test chk_full(bind_pi, w_zero, finish_pi) = true
+let twice_w := {b, w} => Eff.with_k(WNat(w), {_} => Eff.with_k(WNat(w), {_} => b))
+let finish_twice := pf_do({ _a <- finish_k(w_head); _b <- finish_k(w_with(64)); p_check(512) })
+test chk_full(twice_w(true), w_zero, finish_twice) = true
+test chk_full(twice_w(false), w_zero, finish_twice) = false
+test peel_tactics(finish_twice) = finish_twice
+
+let after_u := {b, x} => Eff.with_k(Type_0(x), {_} => b)
+let finish_u := pf_do({ _u <- finish_k(u_check(512)); p_check(512) })
+test chk_full(after_u(true), Unit, finish_u) = true
+test chk_full(after_u(false), Unit, finish_u) = false
+test peel_tactics(finish_u) = finish_u
+
+test eff_op_k(pf_do(Eff.with_k(u_check(512), const_check))) = t
+let nested_domain := {b, p} => and_then(and_then(Type_0(p.fst), {_} => Fn(Unit, Unit)(p.snd)), {_} => b)
+let resume_intro := pf_do({ _u <- finish_k(u_check(512)); _x <- pi_intro; p_check(512) })
+let nested_u := pf_do({ _done <- finish_k(resume_intro); p_check(512) })
+test chk_full(nested_domain(true), (Unit, id_comb), nested_u) = true
+test chk_full(nested_domain(false), (Unit, id_comb), nested_u) = false
+
+let stepped := pf_do({
+	_done <- finish_k({ _s <- p_step_goal(1); _x <- pi_intro; p_check(512) })
+	p_check(512)
+})
+let before_step := {b, f} => and_then(Fn(Unit, Unit)(f), {_} => b)
+test chk_full(before_step(true), id_comb, stepped) = true
+test chk_full(before_step(false), id_comb, stepped) = false
+
+let nested_pi := pf_do({ _d <- finish_k(reified_pending); p_check(512) })
+test chk_full({f} => and_then(pending(f), {_} => true), id_comb, nested_pi) = true
+let nested_w := pf_do({ _d <- finish_k(finish_w); p_check(512) })
+test chk_full({w} => and_then(and_w(w), {_} => true), w_zero, nested_w) = true
+
+let valid_resume := pf_do({
+	_subject <- u_valid(512)
+	_done <- finish_k({ _arm <- pi_form(512); u_check(512) })
+	p_check(512)
+})
+test chk_full(Type_0, {f} => Eff.with_k(Fn(Unit, Unit)(f), {_} => true), valid_resume) = true
+test chk_full(Type_0, {f} => Eff.with_k(Fn(Type_0, Unit)(f), {_} => true), valid_resume) = false
+
 let with_cases := peel_tactics({
 	_done <- finish_k({
 		u <- pi_intro
@@ -1825,6 +1878,20 @@ test limit(32, 1, Fn(labeled, labeled), identity) = t
 let high_transfer := limit(32, 2, Fn(labeled, labeled), identity)
 test is_stem(high_transfer) = true
 test chk_full(Fn(labeled, labeled), identity, stem_child(high_transfer)) = true
+
+// Each of the four applications needs a choice and a level, then the final goal needs a level.
+let u_end := MFrame.FRes(v_conc(Type_0))
+let u_arg := MFrame.FTo(v_leaf)
+let fun4 := Fn(Unit, Fn(Unit, Fn(Unit, Fn(Unit, Type_0))))
+let ctx4 := Ctx.new(Ty.assume(empty_env, v_conc(fun4), 0), 1)
+let goal4 := Goal.Eff(Mach.MRun(v_sym(0), v_leaf, [u_arg, u_arg, u_arg, u_end]))
+let plan4 := {levels, choices} => Auto.auto_cert_limits(ROW_FULL, 4, 512, levels, choices, ctx4, goal4)
+test plan4(2, 1) = t
+test plan4(4, 8) = t
+test plan4(8, 3) = t
+let run4 := plan4(5, 4)
+test is_stem(run4) = true
+test eff_engine(H_FULL, run4.fst, Req.new(ctx4, goal4, run4.fst)) = true
 
 let reified_eq := pf_do({
 	yes <- p_valid_eq(512)
@@ -1887,3 +1954,18 @@ let chained := peel_tactics({
 let twice_chained := {deps} => Cert.new(ROW_FULL, deps, Fn(Nat, Nat), {n} => succ(succ(n)), chained)
 test check_cert(twice_chained([dep_succ])) = true
 test check_cert(twice_chained([])) = false
+
+let id_ty := Fn(Unit, Unit)
+let takes_id := Fn(id_ty, Unit)
+let at_unit := {f} => f(t)
+let dep_at := Cert.new(ROW_FULL, [], takes_id, at_unit, Auto.auto_cert_row(ROW_FULL, 6, 512, takes_id, at_unit).fst)
+let use_at := {arg_pf} => {
+	let step := (v_conc(at_unit), fn_sig(v_conc(id_ty), v_conc(Unit)), arg_pf)
+	let proof := peel_tactics({ _r <- chain_lemmas([step], v_conc(id_comb)); p_check(512) })
+	Cert.new(ROW_FULL, [dep_at], Unit, t, proof)
+}
+let raw_id := { _u <- pi_intro; p_check(512) }
+test check_cert(dep_at) = true
+test check_cert(use_at(raw_id)) = true
+test check_cert(use_at(pf_do(raw_id))) = true
+test check_cert(use_at(p_check(0))) = false

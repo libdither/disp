@@ -172,6 +172,11 @@ Proof.
   - intro x. exact (conj (tree_total x) (evals_K _ _)).
 Qed.
 
+Theorem tree_elimination :
+    Ops_triage_domain_m (TFork t_empty_env TLeaf) (TStem t_Tree) TLeaf (natToTree 128) = tTrue /\
+    Ops_triage_domain_m (TFork t_empty_env TLeaf) (TStem tAny) TLeaf (natToTree 128) = tFalse.
+Proof. split; reflexivity. Qed.
+
 Theorem equality_decode (a b : Tree) : Interprets 0 (tEq a b) (fun v => v = tTrue /\ a = b).
 Proof.
   split; [eexists; exact (tEq_tySem a b) | intro v; rewrite (realizes_iff (tEq_tySem a b))].
@@ -253,6 +258,7 @@ Print Assumptions w_induction.
 Print Assumptions universe_decode.
 Print Assumptions universe_closed.
 Print Assumptions tree_any_distinct.
+Print Assumptions tree_elimination.
 Print Assumptions equality_decode.
 Print Assumptions base_decode.
 Print Assumptions RealizabilitySpec.accepted.

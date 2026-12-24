@@ -55,3 +55,11 @@ let transport := {_R, _out, balanced} => balanced(t, t, t, t, false, true, true,
 test left == right = false
 test prove(coend(left, right), transport) = true
 test prove(coend(left, (t, t, true, true, true)), transport) = false
+
+let fibers := {_d, v} => if (v) { Unit } else { Bool }
+let reindex := {_e, _d, h, v, y} => if (h) { y } else if (v) { false } else { y }
+let varying := PSh.NaturalPi(Unit, arrows, compose_arrow, action, (fibers, reindex), t)
+test prove(varying, natural) = true
+let constant := ({_d, _f, _v} => true, natural.snd)
+test prove(varying, constant) = false
+test prove(varying, reverse) = false
