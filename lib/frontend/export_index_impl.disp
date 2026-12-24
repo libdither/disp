@@ -1,0 +1,91 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "export_index.disp"
+open use "../surface.disp"
+open use "export_index.disp"
+open use "../virtual_double/cell.disp"
+open use "../virtual_double/optimization.disp"
+open use "../virtual_double/scan.disp"
+
+let Rows := List(Tree)
+raw let seen_key : Tree -> Tree -> Bool := raw_mem
+
+/// Index a name by its final byte. A collision still compares the entire key.
+raw let rec slot : Tree -> Tree := {key} =>
+	triage(t, {c} => c, {h, tl} => if (tl.is_nil) { h } else { slot(tl) }, key)
+
+/// New entries shadow old buckets. The first matching entry always holds the full bucket.
+raw let rec bucket : Rows -> Tree -> Tree := {index, b} =>
+	triage([], {_} => [], {entry, tl} =>
+		if (entry.fst == b) { entry.snd } else { bucket(tl, b) }, index)
+
+raw let rec indexed : {xs : Rows, index : Rows, acc : Rows} -> Rows :=>
+	triage(acc, {_} => acc, {entry, tl} => {
+		let k := entry.fst
+		let b := slot(k)
+		let keys := bucket(index, b)
+		if (seen_key(keys, k)) { indexed(tl, index, acc) }
+		else { indexed(tl, cons((b, cons(k, keys)), index), cons(entry, acc)) }
+	}, xs)
+
+/// Small modules cost less to scan. Stop counting as soon as the cutoff is reached.
+raw let rec wide : Rows -> Nat -> Bool := {xs, n} =>
+	triage(false, {_} => false, {_, tl} =>
+		if (is_zero(n)) { true } else { wide(tl, nat_pred(n)) }, xs)
+
+raw let nth : Rows -> Nat -> Tree := raw_nth
+raw let rec ending : Rows -> Nat -> Tree := {xs, i} => slot(nth(xs, i).fst)
+
+/// Both pairings fail exactly when at least three of the four suffixes agree.
+raw let rec spread : Tree -> Tree -> Tree -> Tree -> Bool := {a, b, c, d} =>
+	(a != b && c != d) || (a != c && b != d)
+
+/// Keep the cutoff opaque when checking the two branches of the finalizer.
+raw rec st_use_export_index : Rows -> Bool := {xs} =>
+	wide(xs, 191) && spread(ending(xs, 0), ending(xs, 1),
+		ending(xs, 2), ending(xs, 3))
+
+raw st_finalize_exports_fast : Rows -> Rows := {xs} =>
+	if (st_use_export_index(xs)) { indexed(xs, [], []) } else { st_finalize_exports_spec(xs) }
+
+let contains : Rows -> Tree -> Bool := {m, k} => seen_key(bucket(m, slot(k)), k)
+let put : Tree -> Rows -> Rows := {k, m} => cons((slot(k), cons(k, bucket(m, slot(k)))), m)
+let same : Tree -> Rows -> Type_0 := {seen, m} => {k : Tree} -> Eq(seen_key(seen, k), contains(m, k))
+
+let lookup : ScanCell.read(Tree, Rows, same, seen_key, contains) :=
+	{k, _seen, _m, agree} => agree(k)
+
+/// A different key in the same bucket keeps its old answer.
+let insert : ScanCell.write(Tree, Rows, same, cons, put) :=
+	{k, _s, _m, agree, q} =>
+		if (k == q) { qed }
+		else if (slot(k) == slot(q)) { seq(agree(q), qed) }
+		else { seq(agree(q), qed) }
+
+let key : Tree -> Tree := pair_fst
+let remember : Tree -> Tree -> Tree := cons
+let spec_nil : ScanCell.nil(Tree, st_dedup_exports_rev) := {_s, _acc} => qed
+let fast_nil : ScanCell.nil(Rows, indexed) := {_s, _acc} => qed
+let spec_cons : ScanCell.cons(key, Tree, st_dedup_exports_rev, seen_key, remember) :=
+	{_x, _xs, _s, _acc} => qed
+let fast_cons : ScanCell.cons(key, Rows, indexed, contains, put) :=
+	{_x, _xs, _s, _acc} => qed
+
+// Keep the instantiated proof opaque so subsequent checks can reuse its type.
+let rec simulate : {xs : Rows} -> ScanCell(Tree, Rows, same, st_dedup_exports_rev, indexed, xs) :=>
+	ScanCell.induct(xs, key, Tree, Rows, same, st_dedup_exports_rev, indexed, seen_key, contains, remember, put,
+		spec_nil, fast_nil, spec_cons, fast_cons, lookup, insert)
+
+let empty : same([], []) := {_k} => qed
+let id := {x} => x
+
+/// Both scans start empty. Observe the entire list of winners, including values and order.
+rec st_export_index_correct : {xs : Rows} -> Eq(st_finalize_exports_spec(xs), indexed(xs, [], [])) :=>
+	ObserveCell(Unit, Rows, Rows, Rows, Rows, {_u, m} => same([], m), Eq,
+		{_u} => st_finalize_exports_spec(xs), {m} => indexed(xs, m, []),
+		{_u, m, h} => simulate(xs, [], [], m, h), {_u} => [], {_u} => empty, id, id, {_a, _b, e} => e, unit)
+
+rec st_finalize_exports_correct : {xs : Rows} -> Eq(st_finalize_exports_fast(xs), st_finalize_exports_spec(xs)) :=>
+	if (st_use_export_index(xs)) { seq(st_export_index_correct(xs), qed) } else { qed }

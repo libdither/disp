@@ -1,0 +1,13 @@
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+open use "export_index.disp"
+let checked := use "export_index.opt.disp"
+let index := use "export_index_impl.disp"
+let state := use raw "state.disp"
+
+/// The raw frontend installs the exact function tree approved by the guard.
+installed_export_scan : Eq(state.st_finalize_exports, checked.st_finalize_exports) := qed
+
+/// Observe the full list of bindings produced by the installed function on every input.
+installed_export_correct : {xs : List(Tree)} -> Eq(state.st_finalize_exports(xs), st_finalize_exports_spec(xs)) :=
+	index.st_finalize_exports_correct
