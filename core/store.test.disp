@@ -75,6 +75,11 @@ test same_subst(prior.subst, extra.push_neq(v_sym(4), v_false).subst) = true
 test same_subst(prior.subst, extra.push_subst(0, v_leaf).subst) = false
 test same_eqs(prior.eqs, extra.push_subst(0, v_leaf).eqs) = true
 
+let reversed := empty_env.push_neq(v_sym(1), v_false).push_eq(v_sym(4), v_leaf)
+test same_eqs(prior.push_neq(v_sym(1), v_false).eqs, reversed.eqs) = false
+test same_subst(prior.push_subst(0, v_leaf).push_subst(1, v_false).subst,
+	prior.push_subst(1, v_false).push_subst(0, v_leaf).subst) = false
+
 // Resolving #0 learns #1 = #4. Only that new equation makes the second,
 // unchanged composite eligible for inversion in this same pass.
 let composite := v_stem(v_sym(3))
@@ -92,14 +97,17 @@ test env_has_pair(learned.eqs, ENV_EQ, v_sym(2), v_sym(3)) = true
 
 // Replay the same raw certificate on both exported checkers, including malformed
 // rows, dependency lists, operation trees and insufficient step allowances.
-let agrees := {c} => check_cert(c) == K.check_cert(c)
+let verdicts := {c} => (check_cert(c), K.check_cert(c))
 let closed := {pf} => Cert.new(ROW_FULL, [], Unit, t, pf)
-test agrees(t) = true
-test agrees(t(closed(ProofOp.Pure_Check(32)))) = true
-test agrees(Cert.new(t(ROW_FULL), [], Unit, t, ProofOp.Pure_Check(32))) = true
-test agrees(Cert.new(ROW_FULL, t(t), Unit, t, ProofOp.Pure_Check(32))) = true
-test agrees(closed((t, t))) = true
-test agrees(closed(ProofOp.Pure_Check(0))) = true
-test agrees(closed(ProofOp.Pure_Check(32))) = true
-test agrees(Cert.new(ROW_ELIM, [], Tree -> Nat, fold, proofs.fst)) = true
-test agrees(Cert.new(ROW_ELIM, [closed(ProofOp.Pure_Check(32))], Tree -> Nat, fold, proofs.fst)) = true
+test verdicts(t) = (false, false)
+test verdicts(t(closed(ProofOp.Pure_Check(32)))) = (false, false)
+test verdicts(Cert.new(t(ROW_FULL), [], Unit, t, ProofOp.Pure_Check(32))) = (false, false)
+test verdicts(Cert.new(ROW_FULL, t(t), Unit, t, ProofOp.Pure_Check(32))) = (false, false)
+test verdicts(closed((t, t))) = (false, false)
+test verdicts(closed(ProofOp.Pure_Check(0))) = (false, false)
+test verdicts(closed(ProofOp.Pure_Check(32))) = (true, true)
+let elim_fold := {ds} => Cert.new(ROW_ELIM, ds, Tree -> Nat, fold, proofs.fst)
+test verdicts(elim_fold([])) = (true, true)
+test verdicts(elim_fold([closed(ProofOp.Pure_Check(32))])) = (false, false)
+let allowed := Cert.new(ROW_ELIM, [], Unit, t, ProofOp.Pure_Check(32))
+test verdicts(elim_fold([allowed])) = (true, true)

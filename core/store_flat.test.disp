@@ -32,6 +32,11 @@ test same_subst(prior.subst, extra.push_neq(v_sym(4), v_false).subst) = true
 test same_subst(prior.subst, extra.push_subst(0, v_leaf).subst) = false
 test same_eqs(prior.eqs, extra.push_subst(0, v_leaf).eqs) = true
 
+let reversed := empty_env.push_neq(v_sym(1), v_false).push_eq(v_sym(4), v_leaf)
+test same_eqs(prior.push_neq(v_sym(1), v_false).eqs, reversed.eqs) = false
+test same_subst(prior.push_subst(0, v_leaf).push_subst(1, v_false).subst,
+	prior.push_subst(1, v_false).push_subst(0, v_leaf).subst) = false
+
 // Resolving #0 learns #1 = #4. Only that new equation makes the second,
 // unchanged composite eligible for inversion in this same pass.
 let composite := v_stem(v_sym(3))

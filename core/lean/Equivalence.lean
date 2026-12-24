@@ -58,6 +58,7 @@ theorem certified_transfer {row deps v pf c}
     rw [← yes, eq]
     exact check_cert_l1 c)
 
+#print axioms r_passed_m
 #print axioms paired_imports
 #print axioms paired_handlers
 #print axioms store_replay

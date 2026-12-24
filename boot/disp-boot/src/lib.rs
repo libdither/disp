@@ -970,7 +970,7 @@ mod tests {
 
     #[test]
     fn refinement_profiles() {
-        proof_profiles("refinement_cases", &["presheaf_case", "per_case", "reader_case"]);
+        proof_profiles("refinement_cases", &["presheaf_case", "per_case", "reader_case", "skip_case"]);
     }
 
     fn proof_profiles(module: &str, fixtures: &[&str]) {

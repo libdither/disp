@@ -28,7 +28,7 @@ PAIRED=0
 EQUIV=()
 LEAN_EQUIV=()
 SEMANTICS=(treePCA exact_iff formed_cumul realizes_iff sigma_join tySemEff_sigma sections
-           constructors w_induction universe_decode equality_decode base_decode)
+           constructors w_induction universe_decode universe_closed tree_any_distinct equality_decode base_decode)
 ROCQ_SEMANTICS=("${SEMANTICS[@]}" RealizabilitySpec.accepted RealizabilitySpec.certified)
 RUN_EXPORT=0
 RUN_TEST=0
@@ -86,7 +86,7 @@ cleanup() {
 }
 trap cleanup EXIT
 if [[ "$PAIRED" == 1 ]]; then
-  EQUIV=(paired_imports paired_handlers store_replay flat_transfer comparison_formed certified_transfer)
+  EQUIV=(r_passed_m paired_imports paired_handlers store_replay flat_transfer comparison_formed certified_transfer)
   LEAN_EQUIV=("${EQUIV[@]/#/Paired.}")
   if [[ -z "${PAIRED_EXPORTS:-}" ]]; then
     PAIR_TMP="$(mktemp -d "${TMPDIR:-/tmp}/disp-pair-XXXXXX")"

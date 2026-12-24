@@ -153,6 +153,25 @@ Proof.
   split; [eexists; exact ty | intro v; rewrite (realizes_iff ty); apply effTyUpto_lt; exact (le_n _)].
 Qed.
 
+Theorem universe_closed {k A F P Q} (fam : Family k A F P Q) :
+    Realizes (S k) (tUniv k) (tSigma A F) /\ Realizes (S k) (tUniv k) (tPi A F) /\
+    Realizes (S k) (tUniv k) (tW A F).
+Proof.
+  destruct (constructors fam) as [[sigma _] [[pi _] [w _]]].
+  pose proof (proj2 (universe_decode k)) as code.
+  exact (conj (proj2 (code _) sigma) (conj (proj2 (code _) pi) (proj2 (code _) w))).
+Qed.
+
+(* Tree inspects its input. Any is a constant, with the same verdict on closed trees. *)
+Theorem tree_any_distinct : t_Tree <> tAny /\
+    forall x, EvalsTo t_Tree x tTrue /\ EvalsTo tAny x tTrue.
+Proof.
+  split.
+  - intro h. pose proof (f_equal pair_fst_m h) as bad.
+    change (t_fix_sig = TLeaf) in bad. discriminate bad.
+  - intro x. exact (conj (tree_total x) (evals_K _ _)).
+Qed.
+
 Theorem equality_decode (a b : Tree) : Interprets 0 (tEq a b) (fun v => v = tTrue /\ a = b).
 Proof.
   split; [eexists; exact (tEq_tySem a b) | intro v; rewrite (realizes_iff (tEq_tySem a b))].
@@ -190,11 +209,28 @@ Proof.
   exact (conj (all_trees tree_total) (all_trees (evals_K tTrue))).
 Qed.
 
-Module RealizabilitySpec.
+Module Type REALIZABILITY_SPEC.
+  Include B_SPEC.
+  Parameter pca : ReflectivePCA EvalsTo.
+  Parameter dependent : forall k A F P Q, Family k A F P Q ->
+    Interprets k (tSigma A F) (SigmaSem P Q) /\ Interprets k (tPi A F) (RealizedSection P Q) /\
+    Interprets k (tW A F) (WSem P Q).
+  Parameter decode : forall j, Interprets (S j) (tUniv j) (Formed j).
+  Parameter closed : forall k A F P Q, Family k A F P Q ->
+    Realizes (S k) (tUniv k) (tSigma A F) /\ Realizes (S k) (tUniv k) (tPi A F) /\
+    Realizes (S k) (tUniv k) (tW A F).
+  Parameter accepted : forall {k h T v pf}, Formed k T -> RowHandler h ->
+    EvalsTo4 t_check_eff h T v pf tTrue -> ExactIn T v.
+  Parameter certified : forall {k row deps T v pf}, Formed k T ->
+    EvalsTo t_B (TFork row (TFork deps (TFork T (TFork v pf)))) tTrue -> ExactIn T v.
+End REALIZABILITY_SPEC.
+
+Module RealizabilitySpec : REALIZABILITY_SPEC.
   Include BProofs.
   Definition pca := treePCA.
   Definition dependent := @constructors.
   Definition decode := universe_decode.
+  Definition closed := @universe_closed.
 
   Theorem accepted {k h T v pf} (form : Formed k T) (row : RowHandler h)
       (ok : EvalsTo4 t_check_eff h T v pf tTrue) : ExactIn T v.
@@ -215,6 +251,8 @@ Print Assumptions sections.
 Print Assumptions constructors.
 Print Assumptions w_induction.
 Print Assumptions universe_decode.
+Print Assumptions universe_closed.
+Print Assumptions tree_any_distinct.
 Print Assumptions equality_decode.
 Print Assumptions base_decode.
 Print Assumptions RealizabilitySpec.accepted.

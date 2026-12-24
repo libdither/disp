@@ -1749,12 +1749,14 @@ let reified_w := pf_do({
 	}
 })
 test chk_full(WNat, w_zero, reified_w) = true
+test chk_full(WNat, t, reified_w) = false
 let reified_w_form := pf_do({
 	_subject <- u_valid(512)
 	which <- w_form(512)
 	if (is_leaf(which)) { u_check(512) } else { u_check(256) }
 })
 test chk_full(Type_0, W(Unit, {_} => Empty), reified_w_form) = true
+test chk_full(Type_0, W(Type_0, {_} => Empty), reified_w_form) = false
 let reified_tree := pf_do({
 	_X <- pi_intro
 	_branch <- tree_cases(512)
@@ -1772,6 +1774,42 @@ test chk_full(pending, identity, reified_pending) = true
 test chk_full({f} => and_then(Fn(Unit, Unit)(f), {_} => false), identity, reified_pending) = false
 test reify_eff(0, reified_pending) = reified_pending
 
+let const_check := {_} => p_check(512)
+let const_intro := pf_do(Eff.with_k(pi_intro, const_check))
+test chk_full(Fn(Unit, Unit), id_comb, const_intro) = true
+test chk_full(Pair(Unit, Unit), (t, t), pf_do(Eff.with_k(p_and_then(512), const_check))) = true
+let w_head := {
+	first <- wop_check(512)
+	if (first) { p_check(32) } else {
+		u <- pi_check(32)
+		p_step_hyp(u, v_conc(Empty), 32)
+	}
+}
+let and_w := {w} => and_then(WNat(w), {_} => true)
+let finish_w := pf_do({ _done <- finish_k(w_head); p_check(512) })
+test chk_full(and_w, w_zero, finish_w) = true
+test chk_full({w} => and_then(WNat(w), {_} => false), w_zero, finish_w) = false
+test reify_eff(0, finish_w) = finish_w
+test pf_do({ _done <- finish_k(pf_do(w_head)); p_check(512) }) = finish_w
+let with_cases := peel_tactics({
+	_done <- finish_k({
+		u <- pi_intro
+		_b <- by_bool(u, succ(u))
+		p_check(512)
+	})
+	p_check(512)
+})
+test chk_full({f} => and_then(Fn(Bool, Bool)(f), {_} => true), not, with_cases) = true
+
+let by_shape := {x} => if (is_leaf(x)) { true } else { false }
+let by_eq := {x} => if (x == 3) { true } else { false }
+let valid_shape_proof := pf_do({ _u <- u_valid(512); _arm <- p_split_valid(512); p_check(512) })
+let valid_eq_proof := pf_do({ _u <- u_valid(512); _yes <- p_valid_eq(512); p_check(512) })
+test chk_full(Type_0, by_shape, valid_shape_proof) = true
+test chk_full(Type_0, by_shape, valid_eq_proof) = false
+test chk_full(Type_0, by_eq, valid_eq_proof) = true
+test chk_full(Type_0, by_eq, valid_shape_proof) = false
+
 let start_ctx := Ctx.new(empty_env, 0)
 let limit := {levels, choices, ty, val} =>
 	Auto.auto_cert_limits(ROW_FULL, 4, 512, levels, choices, start_ctx, goal_call(v_conc(ty), v_conc(val)))
@@ -1780,6 +1818,13 @@ test is_stem(limit(1, 0, Unit, t)) = true
 test limit(1, 3, Fn(Unit, Unit), identity) = t
 test limit(4, 0, Fn(Bool, Bool), not) = t
 test is_stem(limit(4, 3, Fn(Bool, Bool), not)) = true
+
+test check_cert(Cert.new(ROW_FULL, [], Fn(Bool, Bool), not, stem_child(limit(4, 3, Fn(Bool, Bool), not)))) = true
+test limit(32, 0, Fn(labeled, labeled), identity) = t
+test limit(32, 1, Fn(labeled, labeled), identity) = t
+let high_transfer := limit(32, 2, Fn(labeled, labeled), identity)
+test is_stem(high_transfer) = true
+test chk_full(Fn(labeled, labeled), identity, stem_child(high_transfer)) = true
 
 let reified_eq := pf_do({
 	yes <- p_valid_eq(512)
@@ -1802,6 +1847,36 @@ test is_stem(applied) = true
 let forwarded := ProofOp.Pi_Check(512).with_k(stem_child(applied))
 test check_cert(Cert.new(ROW_FULL, [dep_succ], Fn(Nat, Nat), {n} => succ(n), forwarded)) = true
 test check_cert(Cert.new(ROW_FULL, [], Fn(Nat, Nat), {n} => succ(n), forwarded)) = false
+
+let in_ctx := reify_in(succ_ctx, { u <- pi_intro; invert_hyp(u, v_conc(Empty)) })
+test eff_op_val(eff_op_k(in_ctx)) = eff_op_val(p_step_hyp(1, v_conc(Empty), 512))
+
+// The kernel resolves both operands before Pi application. Any imposes no
+// shape constraint, so the symbol bound must be checked separately.
+let any_fn := Fn(Any, Any)
+let any_env := Ty.assume_verified(empty_env, any_fn, identity)
+let any_sig := fn_sig(v_conc(Any), v_conc(Any))
+let apply_id := {ctx, f, x} => Auto.apply_lemma(ROW_FULL, 6, 512, ctx, f, any_sig, x, {_} => t(p_check(512)))
+let plain := apply_id(Ctx.new(any_env, 0), v_conc(identity), v_leaf)
+let aliases := any_env.push_subst(0, v_conc(identity)).push_subst(1, v_leaf)
+test is_stem(plain) = true
+test apply_id(Ctx.new(aliases, 2), v_sym(0), v_sym(1)) = plain
+test apply_id(Ctx.new(any_env, 0), v_conc(identity), v_sym(0)) = t
+let any_dep := Cert.new(ROW_FULL, [], any_fn, identity, stem_child(Auto.auto_cert_row(ROW_FULL, 6, 512, any_fn, identity)))
+test check_cert(Cert.new(ROW_FULL, [any_dep], Unit, t, stem_child(plain))) = true
+
+// A failed continuation can discard duplicate signatures but must still
+// try the earlier, more precise result type in this same context.
+let unit_to_unit := v_conc(Fn(Unit, Unit))
+let unit_to_bool := v_conc(Fn(Unit, Bool))
+let imprecise := {env} => Ty.assume(env, unit_to_bool, 0)
+let apply_signatures := {env} => Auto.auto_cert_goal(ROW_FULL, 4, 512, Ctx.new(env, 1),
+	goal_body(v_fork(v_leaf, v_conc(Unit)), v_sym(0), v_leaf))
+let precise := Ty.assume(empty_env, unit_to_unit, 0)
+test is_stem(apply_signatures(precise)) = true
+test is_stem(apply_signatures(imprecise(precise))) = true
+test apply_signatures(imprecise(imprecise(precise))) = apply_signatures(imprecise(precise))
+test apply_signatures(imprecise(imprecise(empty_env))) = t
 
 let succ_step := (v_conc(succ), nat_sig, p_check(32))
 let chained := peel_tactics({

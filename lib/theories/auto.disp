@@ -837,12 +837,14 @@ raw let rec find_prefix := {fl, env, vv, cur} =>
 	} else { t }
 
 /// Search for a universe witness when no bound has already been assumed.
-raw let rec find_transfer := {go, fl, depth, ctx, tv, lvl, max_lvl} => {
-	let rt := go(depth, ctx, goal_call(v_conc(Universe(lvl)), tv))
-	if (is_stem(rt)) { t(ProofOp.Univ_Transfer(fl, lvl).with_k(stem_child(rt))) }
-	else if (nat_lt(lvl, max_lvl)) { find_transfer(go, fl, depth, ctx, tv, succ(lvl), max_lvl) }
-	else { t }
-}
+raw let rec find_transfer := {descend, choices, fl, depth, ctx, tv, lvl} =>
+	if (is_zero(choices)) { t } else {
+		let left := nat_pred(choices)
+		let rt := descend(left, depth, ctx, goal_call(v_conc(Universe(lvl)), tv))
+		if (is_stem(rt)) { t(ProofOp.Univ_Transfer(fl, lvl).with_k(stem_child(rt))) }
+		else if (nat_lt(lvl, 8)) { find_transfer(descend, left, fl, depth, ctx, tv, succ(lvl)) }
+		else { t }
+	}
 
 raw let synth_tree_rec := {row, go, depth, fl, ctx, A, fam, fn} => Early.run({
 	let (leaf, stem, fork) := Ops.tree_cases(ctx, A, fam, fn)
@@ -860,7 +862,7 @@ raw let synth_tree_rec := {row, go, depth, fl, ctx, A, fam, fn} => Early.run({
 	Eff.pure(t(ProofOp.TreeRec_Check(fl).with_k(branch3(l, s, f))))
 })
 
-raw let synth_pi := {row, go, depth, fl, ctx, A, fam, fn} => {
+raw let synth_pi := {row, go, choice, depth, fl, ctx, A, fam, fn} => {
 	let u := ctx.next
 	let e := Ty.assume(ctx.env, A, u)
 	let body := goal_body(fam, fn, v_sym(u))
@@ -884,13 +886,13 @@ raw let synth_pi := {row, go, depth, fl, ctx, A, fam, fn} => {
 	} else if (row_has(row, Cap.Pi)) {
 		let intro := {goal} =>
 			if let Stem(pf) = go(depth, Ctx.new(e, succ(u)), goal) { t(ProofOp.Pi_Check(fl).with_k(pf)) } else { t }
-		let prefix := {value} => if (row_has(row, Cap.Ind)) {
+		let prefix := {value} => if (is_stem(choice) && row_has(row, Cap.Ind)) {
 			if let Stem((f, x, y)) = find_prefix(fl, ctx.env, value, ctx.env.facts) {
 				let v := succ(u)
 				let memo := ctx.env.push_memo((f, x), u).push_eq(v_sym(u), y)
 				let env := Ty.assume(memo, A, v).push_fact(Layer.LRec(v_sym(u), Sig.new(A, fam), v_sym(v)))
 				let g := goal_body(fam, y, v_sym(v))
-				if let Stem(pf) = go(depth, Ctx.new(env, succ(v)), g) {
+				if let Stem(pf) = stem_child(choice)(depth, Ctx.new(env, succ(v)), g) {
 					t(ProofOp.Ind_MemoEval(f, x, fl).with_k(ProofOp.Ind_Check(fl).with_k(pf)))
 				} else { t }
 			} else { t }
@@ -905,7 +907,7 @@ raw let synth_pi := {row, go, depth, fl, ctx, A, fam, fn} => {
 	} else { t }
 }
 
-raw let synth_operation := {row, go, depth, fl, ctx, goal, tag, A, rest} => {
+raw let synth_operation := {row, go, choice, depth, fl, ctx, goal, tag, A, rest} => {
 	let u := ctx.next
 	if (tag == v_conc(1) && v_is_conc(A) && Nat(v_conc_val(A)) && row_has(row, Cap.Univ)) {
 		let j := v_conc_val(A)
@@ -928,7 +930,7 @@ raw let synth_operation := {row, go, depth, fl, ctx, goal, tag, A, rest} => {
 				let op := if (pi) { ProofOp.Pi_Check(fl) } else { ProofOp.W_Check(fl) }
 				if let Stem(pf) = synth_form(go, depth, ctx, lvl, A, F) { t(op.with_k(pf)) } else { t }
 			} else { t }
-		} else if (tag == v_conc(0)) { synth_pi(row, go, depth, fl, ctx, A, F, v) }
+		} else if (tag == v_conc(0)) { synth_pi(row, go, choice, depth, fl, ctx, A, F, v) }
 		else if (tag == v_conc(2) && row_has(row, Cap.W) && v_is_fork(v)) {
 			Early.run({
 				let a := v_left(v)
@@ -941,7 +943,7 @@ raw let synth_operation := {row, go, depth, fl, ctx, goal, tag, A, rest} => {
 	} else { t }
 }
 
-raw let synth_effect := {row, go, stuck, init_d, depth, fl, ctx, goal, start} => {
+raw let synth_effect := {row, go, choice, stuck, init_d, depth, fl, ctx, goal, start} => {
 	let valid := Goal.is_valid(goal)
 	let m := goal_mach(start)
 	let scan := if (valid) { sequence_at(fl, ctx, true, m) }
@@ -961,10 +963,11 @@ raw let synth_effect := {row, go, stuck, init_d, depth, fl, ctx, goal, start} =>
 		if let Mach.MDone(rv) = run {
 			let r := Env.resolve(ctx.env, rv)
 			if (passed(ctx.env, run) || (valid && ordinary(r))) { t(ProofOp.Pure_Check(fl)) }
-			else if (valid && v_is_sym(r) && not(is_zero(depth))) {
-				split_symbol(row, go, go(init_d), depth, fl, ctx, goal, r)
+			else if (valid && v_is_sym(r) && not(is_zero(depth)) && is_stem(choice)) {
+				let search := stem_child(choice)
+				split_symbol(row, search, search(init_d), depth, fl, ctx, goal, r)
 			} else if let Stem((tag, A, rest, k)) = request(r) {
-				if let Stem(p) = synth_operation(row, go, depth, fl, ctx, goal, tag, A, rest) {
+				if let Stem(p) = synth_operation(row, go, choice, depth, fl, ctx, goal, tag, A, rest) {
 					if (k == v_conc(eff_pure)) { t(p) }
 					else {
 						let next := ctx.with_env(Ty.fact(ctx.env, tag, A, rest))
@@ -993,7 +996,7 @@ raw let synth_effect := {row, go, stuck, init_d, depth, fl, ctx, goal, start} =>
 				let ih := valid_ancestors(ctx.env.facts, ctx.env, x, n).push_fact(Layer.LValid((f, lvl), v_sym(n)))
 				let body := Goal.Valid(lvl, n, m_step_core_go(true, f, v_sym(n), nil))
 				let op := if (row_has(row, Cap.Ind)) { ProofOp.Ind_Check(fl) } else { ProofOp.TreeRec_Check(fl) }
-				// The fresh induction root has its own shape budget. Fuel still decreases.
+				// The fresh induction root resets shape depth and consumes one proof level.
 				if let Stem(p) = go(init_d, Ctx.new(Ty.assume(ih, v_conc(Tree), n), succ(n)), body) { t(op.with_k(p)) } else { t }
 			} else if (valid && not(is_nil(st)) && v_is_conc(f) && is_fix_val(f) &&
 				row_has(row, Cap.Pi) && row_has(row, Cap.Ind) && decides(ctx, f, 64) &&
@@ -1055,7 +1058,7 @@ raw let try_erased_target := {row, go, go_cut, depth, fl, ctx, goal, T, v} =>
 		})
 	}
 
-raw let check_value := {share, row, go, go_cut, stuck, init_d, depth, fl, ctx, goal, T, v} => {
+raw let check_value := {share, row, go, choice, descend, choices, stuck, init_d, depth, fl, ctx, goal, T, v} => {
 	let known := Env.has_type(ctx.env, v, T)
 	let transfer := known && row_has(row, Cap.Univ)
 	if (transfer && is_stem(env_lookup_tagged(ctx.env.facts, ENV_UNIV, T))) {
@@ -1064,10 +1067,11 @@ raw let check_value := {share, row, go, go_cut, stuck, init_d, depth, fl, ctx, g
 	else if (share && transfer && v_is_conc(T) && is_fix_val(T)) {
 		t(ProofOp.Univ_Transfer(fl, 0).with_k(T))
 	} else if (transfer && (is_fix_val(T) || is_stem(sigma_parts(T)) || is_stem(inspect_family(ctx, 2, T)))) {
-		find_transfer(go, fl, init_d, ctx, T, 0, 8)
+		find_transfer(descend, choices, fl, init_d, ctx, T, 0)
 	} else {
-		let erased := if (not(known)) {
-			try_erased_target(row, go, go_cut, depth, fl, ctx, goal, T, v)
+		let erased := if (not(known) && is_stem(choice)) {
+			let search := stem_child(choice)
+			try_erased_target(row, search, search(init_d), depth, fl, ctx, goal, T, v)
 		} else { t }
 		if (is_stem(erased)) { erased }
 		else {
@@ -1075,9 +1079,9 @@ raw let check_value := {share, row, go, go_cut, stuck, init_d, depth, fl, ctx, g
 				Ops.transfer(fl, ctx.env, Mach.MRun(T, v, nil))
 			} else { t }
 			// A known tail may be an intersection or refinement without a universe proof.
-			let proof := if let Stem((ty, _)) = tail { find_transfer(go, fl, init_d, ctx, ty, 0, 8) } else { t }
+			let proof := if let Stem((ty, _)) = tail { find_transfer(descend, choices, fl, init_d, ctx, ty, 0) } else { t }
 			if (is_stem(proof)) { proof }
-			else { synth_effect(row, go, stuck, init_d, depth, fl, ctx, goal, goal_call(T, v)) }
+			else { synth_effect(row, go, choice, stuck, init_d, depth, fl, ctx, goal, goal_call(T, v)) }
 		}
 	}
 }
@@ -1092,15 +1096,15 @@ raw let rec synth_goal := {share, row, fl, init_d, depth, ctx, goal, path, level
 		let descend := {left, d, c, g} =>
 			synth_goal(share, row, fl, init_d, d, c, g, ancestors, nat_pred(levels), left)
 		let go := descend(choices)
-		let branch := descend(nat_pred(choices))
+		let choice := if (is_zero(choices)) { t } else { t(descend(nat_pred(choices))) }
 		let stuck := {g, f, x, st} =>
-			if (is_zero(choices)) { t }
-			else { handle_stuck(branch, branch(init_d), row, depth, fl, ctx, g, f, x, st) }
+			if let Stem(branch) = choice { handle_stuck(branch, branch(init_d), row, depth, fl, ctx, g, f, x, st) }
+			else { t }
 		if let Goal.Eff(m) = goal {
 			let app := if (Mach.is_m_run(m) && row_has(row, Cap.Pi) && row_has(row, Cap.Univ)) {
 				let ms := m.snd
 				let ms2 := ms.snd
-				if (is_fork(ms2.snd) && not(is_zero(choices))) { formation_app(branch, depth, fl, ctx, goal, m) } else { t }
+				if (is_fork(ms2.snd) && is_stem(choice)) { formation_app(stem_child(choice), depth, fl, ctx, goal, m) } else { t }
 			} else { t }
 			if (is_stem(app)) { app }
 			else {
@@ -1109,28 +1113,32 @@ raw let rec synth_goal := {share, row, fl, init_d, depth, ctx, goal, path, level
 				let proof := match cur {
 					Mach.MStuck(f, x, st) => stuck(next, f, x, st),
 					Mach.MRun(f, x, st) => if (is_nil(st)) {
-						check_value(share, row, go, go(init_d), stuck, init_d, depth, fl, ctx, next,
+						check_value(share, row, go, choice, descend, choices, stuck, init_d, depth, fl, ctx, next,
 							Env.resolve(ctx.env, f), Env.resolve(ctx.env, x))
 					} else { t },
 					_ => t,
 				}
 				with_step_goal(steps, proof)
 			}
-		} else { synth_effect(row, go, stuck, init_d, depth, fl, ctx, goal, goal) }
+		} else { synth_effect(row, go, choice, stuck, init_d, depth, fl, ctx, goal, goal) }
 	}
 
 /// Fuel bounds each evaluation. Levels count proof descent. Choices bound
-/// speculative stuck-goal and formation searches along a branch.
+/// speculative searches along a path (stuck goals, applications, induction
+/// prefixes and universe guesses). Independent siblings use the same allowance.
 raw auto_cert_limits := {row, depth, fuel, levels, choices, ctx, goal} =>
 	synth_goal(false, row, fuel, depth, depth, ctx, goal, [], levels, choices)
 
 /// Apply a known Pi signature and continue under its fresh memoized result.
-raw apply_lemma := {row, depth, fuel, ctx, fn, sig, arg, cont} =>
-	if (row_has(row, Cap.Pi) && env_has_pair(ctx.env.facts, ENV_PI, fn, sig)) {
+raw apply_lemma := {row, depth, fuel, ctx, f, sig, x, cont} => {
+	let fn := Env.resolve(ctx.env, f)
+	let arg := Env.resolve(ctx.env, x)
+	if (row_has(row, Cap.Pi) && is_fork(sig) && env_has_pair(ctx.env.facts, ENV_PI, fn, sig) && v_wf(ctx.next, arg)) {
 		if let Stem(ty) = eval_mach(ctx.env, fuel, Mach.MRun(sig.snd, arg, nil)) {
 			emit_app({d, c, g} => auto_cert_limits(row, d, fuel, fuel, fuel, c, g), cont, depth, fuel, ctx, fn, sig, arg, ty)
 		} else { t }
 	} else { t }
+}
 
 /// Untrusted cert-generator over an explicit `(ctx, goal)`: returns `Some(pf)` or `None` (`t`).
 raw auto_cert_goal := {row, depth, fuel, ctx, goal} =>

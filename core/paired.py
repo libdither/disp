@@ -19,14 +19,24 @@ FST, SND, FORK = "pair_fst_m", "pair_snd_m", "Tree.fork"
 def parse(s):
     tokens = iter(re.findall(r"\(|\)|[^\s()]+", s))
 
-    def term(t):
-        if t != "(":
-            return t
-        return tuple(term(x) for x in iter(tokens.__next__, ")"))
+    def term(token):
+        if token is None or token == ")":
+            raise ValueError("expected a lifted expression")
+        if token != "(":
+            return token
+        items = []
+        while (token := next(tokens, None)) != ")":
+            if token is None:
+                raise ValueError("unclosed application in lifted expression")
+            items.append(term(token))
+        if not items:
+            raise ValueError("empty application in lifted expression")
+        return tuple(items)
 
-    x = term(next(tokens))
-    assert next(tokens, None) is None
-    return x
+    result = term(next(tokens, None))
+    if next(tokens, None) is not None:
+        raise ValueError("trailing tokens in lifted expression")
+    return result
 
 
 def app(f, *args):
@@ -143,7 +153,8 @@ def proof(name, args, body, known, rocq):
         if op == FORK and ks != (V, V):
             return ks, app("pack", *ps)
         if op == "selT":
-            assert ks[1] == ks[2], (name, ks, str(tree)[:120])
+            if ks[1] != ks[2]:
+                raise ValueError(f"{name}: branches have different relations {ks[1:]}")
             return ks[1], app("pick", *ps)
         if op == "project_changes_m":
             return V, app("substLog" if xs[1] == "Tree.leaf" else "eqLog", ps[0])
@@ -161,7 +172,8 @@ def proof(name, args, body, known, rocq):
         }
         if op in rules and ks[0] != V:
             return (E if op == "push" else V), app(rules[op], *ps)
-        assert all(k == V for k in ks), (name, op, ks, str(tree)[:120])
+        if any(k != V for k in ks):
+            raise ValueError(f"{name}: no rule for {op} with argument relations {ks}")
         return V, app("lift" + str(len(ps)), word(op), *ps)
 
     # Handler code is opaque to dispatch. Only the callback function matters.
@@ -172,10 +184,12 @@ def proof(name, args, body, known, rocq):
     lines = []
     if rec:
         branches = re.split(r"\n  \| [^\n]*? => ", body)[1:]
-        assert len(branches) == 3, name
+        if len(branches) != 3:
+            raise ValueError(f"{name}: expected three tree cases, found {len(branches)}")
         terms = [expression(parse(s)) for s in branches]
         out = terms[0][0]
-        assert all(k == out for k, _ in terms), (name, [k for k, _ in terms])
+        if any(k != out for k, _ in terms):
+            raise ValueError(f"{name}: tree cases have different result relations")
     else:
         out, term = expression(parse(body))
     title = ("Lemma " if rocq else "theorem ") + "r_" + name + " "
@@ -204,11 +218,15 @@ def proof(name, args, body, known, rocq):
 def produce(s, rocq):
     out = [ROCQ_HEAD if rocq else LEAN_HEAD]
     known = {}
-    for m in re.finditer(r"^def (\w+_m) (.+?) : Tree :=\n  (.*?)(?=\n\S|\n\n)", s, re.DOTALL | re.MULTILINE):
-        n, header, body = m.groups()
+    # Check the full set of model headers independently of the body parser.
+    headers = re.findall(r"^\s*def\s+(\w+_m)\b", s, re.MULTILINE)
+    models = re.findall(r"^def +(\w+_m) +([^\n]+?) : Tree :=\n  (.*?)(?=\n\S|\n\n)", s, re.DOTALL | re.MULTILINE)
+    parsed = [n for n, _, _ in models]
+    if parsed != headers:
+        missing = sorted(set(headers) - set(parsed))
+        raise ValueError(f"unrecognized lifted model headers: {missing}")
+    for n, header, body in models:
         args = [x for names in re.findall(r"\((\w+(?: \w+)*) : Tree", header) for x in names.split()]
-        if n == "H_ELIM_m":
-            break
         if n == "only_descendants_m":
             known[n] = V
             out.append(ROCQ_DESCENDANTS if rocq else LEAN_DESCENDANTS)
@@ -223,7 +241,15 @@ def produce(s, rocq):
             or n == "m_steps_env_go_m"
             or (known and ("ctx" in args or "env" in args or "frame" in args))
         ):
-            out.append(proof(n, args, body.strip(), known, rocq))
+            try:
+                out.append(proof(n, args, body.strip(), known, rocq))
+            except (ValueError, KeyError, IndexError, TypeError) as exc:
+                raise ValueError(f"cannot pair {n}: {exc}") from exc
+        if n == "dispatch_row_m":
+            break
+    missing = {"passed_m", "Ty_assume_verified_m", "dispatch_row_m"} - known.keys()
+    if missing:
+        raise ValueError("missing paired proofs for " + ", ".join(sorted(missing)))
     if not rocq:
         out.append("end DispCore.Paired\n")
     return "\n".join(out), {name.removesuffix("_m") for name in known}
