@@ -27,20 +27,21 @@ raw let rec str_join_slash_go := {segs} =>
 	else if (segs.tail.is_nil) { segs.head }
 	else { raw_append(segs.head, cons(47, str_join_slash_go(segs.tail))) }
 
-raw let rec norm_path_segs := {segs, acc_rev} =>
+raw let rec norm_path_segs := {absolute, segs, acc_rev} =>
 	if (segs.is_nil) { raw_rev(acc_rev) }
 	else {
 		let seg := segs.head
-		if (seg.is_nil || seg == ".") { norm_path_segs(segs.tail, acc_rev) }
+		if (seg.is_nil || seg == ".") { norm_path_segs(absolute, segs.tail, acc_rev) }
 		else if (seg == "..") {
-			if (not(acc_rev.is_nil) && acc_rev.head != "..") { norm_path_segs(segs.tail, acc_rev.tail) }
-			else { norm_path_segs(segs.tail, cons("..", acc_rev)) }
-		} else { norm_path_segs(segs.tail, cons(seg, acc_rev)) }
+			if (not(acc_rev.is_nil) && acc_rev.head != "..") { norm_path_segs(absolute, segs.tail, acc_rev.tail) }
+			else if (absolute) { norm_path_segs(absolute, segs.tail, acc_rev) }
+			else { norm_path_segs(absolute, segs.tail, cons("..", acc_rev)) }
+		} else { norm_path_segs(absolute, segs.tail, cons(seg, acc_rev)) }
 	}
 
 raw cli_normalize_path := {p} => {
 	let is_abs := not(p.is_nil) && p.head == 47
-	let joined := str_join_slash_go(norm_path_segs(str_split_slash_go(p, [], []), []))
+	let joined := str_join_slash_go(norm_path_segs(is_abs, str_split_slash_go(p, [], []), []))
 	if (is_abs) { cons(47, joined) } else { joined }
 }
 
@@ -1067,6 +1068,16 @@ raw let rec starts_with := {prefix, s} =>
 	else if (s.is_nil || s.head != prefix.head) { false }
 	else { starts_with(prefix.tail, s.tail) }
 
+// Imported paths are already normalized. Fold absolute spellings under the working directory
+// into the same relative key and resolve leading .. against the actual working directory.
+raw let path_identity := {cwd} => {
+	let prefix := if (cwd == "/" || cwd.is_nil) { cwd } else { raw_append(cwd, "/") }
+	{p} => {
+		let key := if (starts_with("../", p)) { cli_join_path(cwd, p) } else { p }
+		if let Stem(suffix) = mc_strip_prefix(prefix, key) { suffix } else { key }
+	}
+}
+
 raw let dependency := {base, path} => {
 	let local := cli_join_path(cli_dirname(base), path)
 	if (starts_with("lib/", path) || starts_with("core/", path)) {
@@ -1170,12 +1181,12 @@ raw let rec reaches := {edges, path, is_raw} =>
 
 // Direct cycles were checked at the import site. Rewalk a cached dependency only
 // when one of its transitive imports would have hit the active stack.
-raw let rec overlaps_stack := {dc, man, stack} =>
+raw let rec overlaps_stack := {man, stack} =>
 	if (stack.is_nil) { false }
 	else {
-		let path := mc_canon_path(dc, stack.head.fst)
+		let path := stack.head.fst
 		if (is_stem(raw_assoc_lookup(man.fst, path)) && reaches(man.snd, path, stack.head.snd)) { true }
-		else { overlaps_stack(dc, man, stack.tail) }
+		else { overlaps_stack(man, stack.tail) }
 	}
 
 raw let rec manifest_sources_ok := {srcs} =>
@@ -1199,15 +1210,12 @@ raw let rec manifest_sources_ok := {srcs} =>
 		}
 	}
 
-raw let rec manifest_res_ok := {root_pfx, ress} =>
+raw let rec manifest_res_ok := {canonical, ress} =>
 	if (ress.is_nil) { IO.pure(true) }
 	else {
 		let (kind, (base, (req_s, old_p))) := ress.head
 		cur_p <- if (kind == "syn") { resolve_syntax(base, req_s) } else { dependency(base, req_s) }
-		let cur_c := if (root_pfx.is_nil) { cur_p }
-			else if let Stem(suf) = mc_strip_prefix(root_pfx, cur_p) { suf }
-			else { cur_p }
-		if (cur_p == old_p || cur_c == old_p) { manifest_res_ok(root_pfx, ress.tail) }
+		if (canonical(cur_p) == old_p) { manifest_res_ok(canonical, ress.tail) }
 		else { IO.pure(false) }
 	}
 
@@ -1219,13 +1227,8 @@ raw cli_session_fresh := {session} => {
 		s_ok <- manifest_sources_ok(srcs)
 		if (not(s_ok)) { IO.pure(cli_session_empty) }
 		else {
-			root_env <- IO.get_env("DISP_ROOT")
-			cwd_raw <- IO.cwd
-			let root_pfx := if (root_env.fst == "Some" && not(root_env.snd.is_nil)) {
-				let r_norm := cli_normalize_path(root_env.snd)
-				if (cli_normalize_path(cwd_raw) == r_norm) { raw_append(r_norm, "/") } else { "" }
-			} else { "" }
-			r_ok <- manifest_res_ok(root_pfx, ress)
+			cwd <- IO.cwd
+			r_ok <- manifest_res_ok(path_identity(cwd), ress)
 			if (r_ok) { IO.pure(session) }
 			else { IO.pure(cli_session_empty) }
 		}
@@ -1241,12 +1244,14 @@ raw let policy_stage_key := {stage} => {
 }
 
 raw let init_cache_io := {pins, policy_opt} => {
+	cwd <- IO.cwd
+	let canonical := path_identity(cwd)
 	resolved <- resolve_policy_io(policy_opt)
-	if (resolved.fst != "Ok") { IO.pure((mc_disabled, policy_opt)) }
+	if (resolved.fst != "Ok") { IO.pure((mc_disabled(canonical), policy_opt)) }
 	else {
 		let policy := resolved.snd
-		dc <- if (pins == ([], [])) { mc_init_io(cli_normalize_path, cli_join_path) }
-			else { IO.pure(mc_disabled) }
+		dc <- if (pins == ([], [])) { mc_init_io(canonical, cli_join_path) }
+			else { IO.pure(mc_disabled(canonical)) }
 		if (not(dc.fst) || policy == default_proof_policy) { IO.pure((dc, t(policy))) }
 		else {
 			let (stages, share, extra) := policy
@@ -1261,16 +1266,17 @@ raw let init_cache_io := {pins, policy_opt} => {
 raw mutual {
 	// Syntax and ordinary imports share cache admission, cycle checks and source tracking.
 	let cli_import_d := {path, is_raw, fills, stack, session, track, pins, profile, policy_opt, dc} => {
-		let key := (path, is_raw, fills, pins, policy_opt)
+		// Only disk-enabled manifests carry source digests. A merge needs one representation.
+		let key := (mc_canon_path(dc, path), is_raw, fills, pins, policy_opt, dc.fst)
 		let hit := raw_assoc_lookup(session.fst, key)
-		if (is_stem(hit) && not(overlaps_stack(dc, hit.fst.snd, stack))) {
+		if (is_stem(hit) && not(overlaps_stack(hit.fst.snd, stack))) {
 			let (art, man) := hit.fst
 			IO.pure(("Ok", art, session, t(man)))
 		} else {
 			disk <- if (dc.fst && fills.is_nil && not(is_stem(hit))) {
 				mc_load_io(dc, is_raw, path, cli_join_path, resolve_dep_kind)
 			} else { IO.pure(t) }
-			if (is_stem(disk) && not(overlaps_stack(dc, disk.fst.snd, stack))) {
+			if (is_stem(disk) && not(overlaps_stack(disk.fst.snd, stack))) {
 				let (art, man) := disk.fst
 				let sr := session_add_sha_srcs_checked(dc, session, man.fst)
 				if (sr.fst != "Ok") { IO.pure(sr) }
@@ -1338,10 +1344,10 @@ raw mutual {
 			let cur_man0 := mc_add_res_opt(cur_man, (kind, cur_c, req_p, dep_c))
 			// The root resolves imports again on every request. Only cached modules need revalidation.
 			let session0 := if (track && not(stack.tail.is_nil)) {
-				session_add_res(session, (kind, cur_path, req_p, dep_path))
+				session_add_res(session, (kind, cur_c, req_p, dep_c))
 			} else { session }
 			let fills := req_fills(req)
-			let dep_stack_key := (dep_path, is_r)
+			let dep_stack_key := (dep_c, is_r)
 			if (raw_mem(stack, dep_stack_key)) {
 				IO.pure(("Err", raw_str_concat(["import cycle: ", dep_path])))
 			} else {
@@ -1422,7 +1428,8 @@ raw mutual {
 	}
 
 	let cli_compile_observed_d := {file_path, src, src_sha_opt, is_raw, fills, import_stack, do_verify, session, track, pins, profile, policy_opt, observer, dc} => {
-		let stack1 := cons((file_path, is_raw), import_stack)
+		let normalized := if (import_stack.is_nil) { cli_normalize_path(file_path) } else { file_path }
+		let stack1 := cons((mc_canon_path(dc, normalized), is_raw), import_stack)
 		let cfg := mk_front_config(is_raw, fills, false, stack1, [])
 		let cur_man := if (not(import_stack.is_nil)) {
 			let dig := if (not(dc.fst)) { "" } else if (is_stem(src_sha_opt)) { src_sha_opt.fst } else { sha256_hex(src) }
@@ -1447,9 +1454,9 @@ raw mutual {
 				let syn_c := mc_canon_path(dc, path)
 				let cur_man0 := mc_add_res_opt(cur_man, ("syn", (cur_c, (spec, syn_c))))
 				let session0 := if (track && not(import_stack.is_nil)) {
-					session_add_res(session, ("syn", file_path, spec, path))
+					session_add_res(session, ("syn", cur_c, spec, syn_c))
 				} else { session }
-				if (raw_mem(stack1, (path, false))) { IO.pure(("Err", raw_append("syntax import cycle: ", path))) }
+				if (raw_mem(stack1, (syn_c, false))) { IO.pure(("Err", raw_append("syntax import cycle: ", path))) }
 				else {
 					dep <- cli_import_d(path, false, [], stack1, session0, track, pins, profile, policy_opt, dc)
 					if (dep.fst != "Ok") { IO.pure(dep) }

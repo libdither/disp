@@ -322,14 +322,20 @@ def cached_import_context(tmp, write, run):
     write("cycle-a.disp", 'given X : Any := use "cycle-b.disp"\na : Nat := 1\ntest a = 1\n')
     write("cycle-b.disp", 'let held := use "cycle-a.disp" { X := 1 }\nb : Nat := 1\n')
     write("cycle-seed.disp", 'open use "cycle-b.disp"\ntest b = 1\n')
+    (tmp / "aliases").mkdir()
+    absolute = tmp / "absolute.disp"
+    write(absolute.name, f'given X : Any := use "{absolute}" {{ X := t }}\nx : Nat := 1\ntest x = 1\n')
     cache = {"DISP_MOD_CACHE_DIR": str(tmp / "context-cache")}
     flags = ("test", "--verify", "--profile")
     for enabled in ("0", "1"):
         env = cache | {"DISP_MOD_CACHE": enabled}
-        run(*flags, "--stdin", stdin="cycle-seed.disp\ncycle-a.disp\ncycle-seed.disp\n\n",
-            output=("RESULT 1 PASS 1 0 cycle-seed.disp\nRESULT 2 FAIL 0 0 cycle-a.disp\n"
-                    "RESULT 3 PASS 1 0 cycle-seed.disp\n"),
+        run(*flags, "--stdin", stdin=("cycle-seed.disp\n./cycle-a.disp\naliases/../cycle-a.disp\n"
+                                     "cycle-a.disp\nabsolute.disp\ncycle-seed.disp\n\n"),
+            output=("RESULT 1 PASS 1 0 cycle-seed.disp\nRESULT 2 FAIL 0 0 ./cycle-a.disp\n"
+                    "RESULT 3 FAIL 0 0 aliases/../cycle-a.disp\nRESULT 4 FAIL 0 0 cycle-a.disp\n"
+                    "RESULT 5 FAIL 0 0 absolute.disp\nRESULT 6 PASS 1 0 cycle-seed.disp\n"),
             code=1, error="cycle-b.disp: import cycle: cycle-a.disp", extra=env)
+        run(*flags, "./absolute.disp", code=1, error=f"import cycle: {absolute}", extra=env)
         run(*flags, "cycle-a.disp", code=1, error="cycle-b.disp: import cycle: cycle-a.disp", extra=env)
         run(*flags, "cycle-seed.disp", "cycle-a.disp", code=1,
             error="cycle-b.disp: import cycle: cycle-a.disp", extra=env)
@@ -701,7 +707,7 @@ lie_eq : {{x : Nat}} -> Eq(x, succ(x)) := {{x}} => qed
         raise AssertionError(("corrupt .dag was not healed on rewrite", p_rec2.returncode, d_rec2, p_rec2.stderr))
 
     # Truncated and tampered .meta files must be rejected and recompiled.
-    mc_metas = [m for m in cdir.glob("*.meta") if f"P\t0\t{mc_mod}" in m.read_text()]
+    mc_metas = [m for m in cdir.glob("*.meta") if f"P\t0\t{mc_mod.name}" in m.read_text().splitlines()]
     if not mc_metas:
         raise AssertionError("missing checked .meta entry for mc_mod")
     orig_meta = mc_metas[0].read_text()
@@ -738,7 +744,7 @@ lie_eq : {{x : Nat}} -> Eq(x, succ(x)) := {{x}} => qed
     p_r1, _ = run_v(mc_raw_use)
     if p_r1.returncode != 0:
         raise AssertionError(("raw cache cold fill failed", p_r1.returncode, p_r1.stderr))
-    raw_metas = [m for m in cdir.glob("*.meta") if f"P\t1\t{mc_raw}" in m.read_text()]
+    raw_metas = [m for m in cdir.glob("*.meta") if f"P\t1\t{mc_raw.name}" in m.read_text().splitlines()]
     if not raw_metas:
         raise AssertionError("raw import did not write a P\\t1\\t cache entry")
     p_r2, _ = run_v(mc_raw_use)
