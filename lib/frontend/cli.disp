@@ -831,15 +831,24 @@ raw CLI_SELF_JIT_TARGETS := [
 
 raw cli_view_names := {_packed} => CLI_SELF_JIT_TARGETS
 
-/// Both builders must verify the extraction before emitting a native proof function.
-raw cli_valid_view := {name, handle, extraction} =>
-	not(CompilerWork.prover(name)) || certify_extraction(handle, extraction).fst == "Ok"
-
 raw let cli_fomod_arity := {fo_mod} => {
 	let (fns, idx) := fo_mod.snd
 	let (_nm, fn_body) := raw_nth(fns, idx)
 	let (sig, _code) := fn_body
 	sig.fst
+}
+
+/// Bootstrap and self-build must validate and emit the same first-order module.
+raw cli_checked_view_fo := {name, handle, extraction} => {
+	let (_, fo, _) := extraction
+	if (CompilerWork.prover(name) && certify_extraction(handle, extraction).fst != "Ok") {
+		("Err", raw_append("unverified compiler binding: ", name))
+	} else if (name != "tree_eq") { ("Ok", fo) }
+	else if (handle != tree_eq || cli_fomod_arity(fo) != 2) {
+		("Err", "tree_eq mismatch: refusing handwritten equality shortcut")
+	} else {
+		("Ok", ("FoMod", [("FoFn", (2, 0), ("Eq", ("Var", 0), ("Var", 1)))], 0))
+	}
 }
 
 // Selected entries carry the exact (handle, arity, constants, bytes) validated
@@ -858,11 +867,10 @@ raw let rec cli_build_jit_specs_go := {names, cli_art, selected, memo, acc_rev} 
 			else {
 				let (_core, fo, _prov) := er.snd
 				let arity := cli_fomod_arity(fo)
+				let checked := cli_checked_view_fo(nm, hit.fst, er.snd)
 				if (is_zero(arity) || not(nat_le(arity, 6))) { cli_die(1, raw_append("unsupported arity: ", nm)) }
 				else if (raw_mem(memo, nm) && arity != 1) { cli_die(1, raw_append("memoization requires a unary view: ", nm)) }
-				else if (not(cli_valid_view(nm, hit.fst, er.snd))) {
-					cli_die(1, raw_append("unverified compiler binding: ", nm))
-				}
+				else if (checked.fst != "Ok") { cli_die(1, checked.snd) }
 				else if (is_stem(chosen)) {
 					let (fn_h, a, tcs, bytes) := chosen.fst
 					if (fn_h != hit.fst || a != arity || bytes.is_nil) { cli_die(1, raw_append("stale compiler selection: ", nm)) }
@@ -872,13 +880,8 @@ raw let rec cli_build_jit_specs_go := {names, cli_art, selected, memo, acc_rev} 
 						let view := (fn_h, meta, tcs, bytes)
 						cli_build_jit_specs_go(names.tail, cli_art, selected, memo, cons(view, acc_rev))
 					}
-				} else if (nm == "tree_eq" && (hit.fst != tree_eq || arity != 2)) {
-					cli_die(1, "tree_eq mismatch: refusing handwritten equality shortcut")
 				} else {
-					let fo_emit := if (nm == "tree_eq") {
-						("FoMod", [("FoFn", (2, 0), ("Eq", ("Var", 0), ("Var", 1)))], 0)
-					} else { fo }
-					let (bytes, tcs) := x86_emit_fo_mod(fo_emit)
+					let (bytes, tcs) := x86_emit_fo_mod(checked.snd)
 					_ <- IO.gc_tick
 					// Descriptor bit 8 only changes the dispatch policy. Preserve code, argument and constants.
 					let meta := if (raw_mem(memo, nm)) { 257 } else { arity }
