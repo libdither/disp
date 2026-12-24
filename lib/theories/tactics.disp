@@ -50,7 +50,11 @@ raw export Effect.new("TacOp", <
 	Premises : { request : Tree, layout : Tree } -> Tree
 	Finish : { head : Tree } -> Tree
 	Chain : { steps : Tree, arg : Val } -> Val
+	Packed : { proof : Tree } -> Tree
 >)
+
+/// Embed an already-reified `ProofTree` verbatim inside open tactic syntax.
+raw packed := TacOp.Packed
 
 raw by_bool := TacOp.ByBool
 raw by_nat  := TacOp.ByNat
@@ -81,12 +85,9 @@ raw let rec premise_list := {k} =>
 
 /// Replay requests each head premise along the right spine of the whole proof.
 raw let rec link_premises := {pf, premises} =>
-	if let Fork(head, tail) = pf { (head, link_premises(tail, premises)) }
+	if (pf == eff_pure) { premises }
+	else if let Fork(head, tail) = pf { (head, link_premises(tail, premises)) }
 	else { premises }
-
-/// A missing validity premise must stay invalid. A leaf paired with the
-/// resumption would be indistinguishable from a constant callback.
-raw let no_validity := t(t)
 
 raw let finish_proof := {head, first, rest} => {
 	let op := eff_op_val(first)
@@ -103,9 +104,8 @@ raw let finish_proof := {head, first, rest} => {
 		_ => false,
 	}
 	if (pending) {
-		let premises := if (is_leaf(k)) { no_validity } else { k }
 		let resume := if (premise_pair(k)) { link_premises(rest, premise_list(k)) } else { rest }
-		eff_op(op, (premises, resume))
+		eff_op(op, (k, resume))
 	} else { Eff.with_k(p_and_then(512), (first, rest)) }
 }
 
@@ -116,11 +116,8 @@ raw let rec reify_premises := {reify, k, layout} =>
 		if (is_leaf(rest)) { pf } else { (pf, reify_premises(reify, k, rest)) }
 	} else { t }
 
-raw let packed_k := {op, k} =>
-	is_leaf(k) || is_eff_op(k) || premise_pair(k) ||
-	(is_fork(k) && is_eff_op(k.snd) && (premise_pair(k.fst) ||
-		(k.fst == no_validity && if let ProofOp.Univ_Check(_) = op { true } else { false })))
-
+/// Reify open tactic syntax into a first-order `ProofTree`.
+/// Already-reified subproofs must be wrapped with `packed(pf)`.
 raw rec reify_eff := {n, e} =>
 	if (is_eff_op(e)) {
 		let op := eff_op_val(e)
@@ -128,12 +125,12 @@ raw rec reify_eff := {n, e} =>
 		let emit := {request, layout} => eff_op(request, reify_premises(reify_eff, k, layout))
 		let unary := {next, response} => eff_op(op, reify_eff(next, k(response)))
 		let app := {_} => emit(op, formation(n))
-		if let TacOp.Premises(request, layout) = op { emit(request, layout(n)) }
+		if let TacOp.Packed(pf) = op { pf }
+		else if let TacOp.Premises(request, layout) = op { emit(request, layout(n)) }
 		else if let TacOp.Finish(head) = op {
 			let first := reify_eff(n, head)
 			finish_proof(head, first, reify_eff(n, k(t)))
-		} else if (packed_k(op, k)) { e }
-		else {
+		} else {
 			match op {
 				TacOp.Cases(u, P, steps) => emit(eff_op_val(p_step_hyp(u, P, steps)), ternary(n)),
 				ProofOp.Pure_Check(_) => eff_op(op, t),
@@ -151,11 +148,7 @@ raw rec reify_eff := {n, e} =>
 				ProofOp.Ind_App(_, _, _) => app(t),
 				ProofOp.Ind_MemoEval(_, _, _) => unary(succ(n), n),
 				ProofOp.Univ_Transfer(_, _) => unary(n, t),
-				ProofOp.W_Check(_) => {
-					let first := k(true)
-					if (premise_pair(first)) { eff_op(op, first) }
-					else { eff_op(op, (reify_eff(n, first), reify_eff(n, k(false)))) }
-				},
+				ProofOp.W_Check(_) => emit(op, binary(n)),
 				ProofOp.W_Unpack(_, _) => unary(succ(succ(n)), (n, succ(n))),
 				ProofOp.TreeRec_Check(_) => unary(succ(n), n),
 				ProofOp.WRec_Check(_) => unary(n, t),
@@ -210,12 +203,12 @@ raw peel_chain := {op, k} =>
 /// Single-pass composed tactic handler
 raw peel_tactics_h := Handler.chain([peel_bool, peel_nat, peel_unit, peel_chain])
 
-/// A packed argument proof already contains subproofs in place of callbacks.
+/// Peel tactic ops across open syntax. `packed(pf)` embeds an already-reified proof untouched.
 raw let rec peel_proof := {m} =>
 	if (is_eff_op(m)) {
 		let op := eff_op_val(m)
 		let k := eff_op_k(m)
-		if (packed_k(op, k)) { m }
+		if let TacOp.Packed(_) = op { m }
 		else if let Stem(next) = peel_tactics_h(op, k) { peel_proof(next) }
 		else { eff_op(op, {r} => peel_proof(k(r))) }
 	} else { m }
