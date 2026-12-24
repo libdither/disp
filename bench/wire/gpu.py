@@ -20,7 +20,7 @@ import subprocess
 import tempfile
 from time import perf_counter_ns
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 DISP = Path(os.environ.get("DISP_NATIVE") or ROOT / ".disp-cache/native/disp")
 
 VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU = 1
@@ -566,11 +566,12 @@ def run_remote_host(
     gpu_env = f"VK_ICD_FILENAMES={shlex.quote(gpu_icd)} " if gpu_icd else ""
     cmd = (
         'tmp=$(mktemp -d /tmp/disp-gpu-XXXXXX) && trap \'rm -rf "$tmp"\' EXIT && '
-        'python3 -c \'import json, pathlib, sys; d=pathlib.Path(sys.argv[1]); '
+        'py=$(command -v python || command -v python3) && '
+        '"$py" -c \'import json, pathlib, sys; d=pathlib.Path(sys.argv[1]); '
         '[d.joinpath(k).write_bytes(bytes.fromhex(v)) for k,v in json.loads(sys.argv[2]).items()]\' '
         f'"$tmp" {shlex.quote(b64_json)} && '
-        f'{cpu_env}python3 scripts/gpu_wire_bench.py --worker "$tmp" --kind cpu --bench-n 0 --loop-iters {loop_iters} && '
-        f'{gpu_env}python3 scripts/gpu_wire_bench.py --worker "$tmp" --kind gpu --bench-n {bench_n} --pairs {pairs} --loop-iters {loop_iters}'
+        f'{cpu_env}"$py" bench/wire/gpu.py --worker "$tmp" --kind cpu --bench-n 0 --loop-iters {loop_iters} && '
+        f'{gpu_env}"$py" bench/wire/gpu.py --worker "$tmp" --kind gpu --bench-n {bench_n} --pairs {pairs} --loop-iters {loop_iters}'
     )
     r = subprocess.run([*remote_cmd, host, cmd], cwd=ROOT, text=True, capture_output=True, timeout=240)
     if r.returncode != 0:

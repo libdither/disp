@@ -1,19 +1,8 @@
-// Shared native x86-64 instruction lists for `rt_mk_fork` (`lib/wire/rt_fork_asm.disp`).
-// Consumed directly by `lib/x86/elf64.disp` and proven equivalent in `lib/wire/rt_fork.disp`.
+// Experimental packing sequence, checked against the runtime implementation.
 // lint-allow-file(no-tree-type)
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
 raw open use raw "../x86/isa.disp"
-
-/// Baseline 6-instruction (24-byte) fork word packer: `((r << 33) | (l << 2)) + 2`.
-raw rt_fork_base_x86 :: List(XInstr) := [
-	XInstr.MovReg(Reg.RCX, Reg.RDX),
-	XInstr.ShlImm(Reg.RCX, 33),
-	XInstr.MovReg(Reg.R9, Reg.RSI),
-	XInstr.ShlImm(Reg.R9, 2),
-	XInstr.Or(Reg.RCX, Reg.R9),
-	XInstr.AddImm32(Reg.RCX, 2)
-]
 
 /// Optimized 2-instruction (12-byte) fork word packer: `(r << 33) + 4*l + 2` via `LEA`.
 raw rt_fork_opt_x86 :: List(XInstr) := [

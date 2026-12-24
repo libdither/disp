@@ -1,8 +1,5 @@
-// Formal proof of Disp's native `rt_mk_fork` 6->2 instruction optimization (`lib/wire/rt_fork.disp`).
-// Proves that under the 31-bit arena child-ID invariant (which strictly covers the 2^27 native
-// arena limit), `(r << 33) + (l << 2) == (r << 33) | (l << 2)` with zero carry at any depth `succ(succ(k))`
-// (`k = 4` is 64-bit `Word(6)`), and that the 2-instruction `SHL + LEA` block in `rt_fork_asm.disp`
-// agrees with the 6-instruction baseline on `RCX` and every live-in register/frame required by `LBL_HC_INTERN`.
+// Disjointness for bounded Word values and symbolic execution of two fork packers.
+// The final composition needs the corresponding equality on the concrete ALU.
 open use "../surface.disp"
 open use "word_laws.disp"
 open use "bit_laws.disp"
@@ -12,6 +9,7 @@ open use raw "../wasm/u64.disp"
 open use raw "../x86/isa.disp"
 open use raw "../x86/eval.disp"
 open use raw "x86_state.disp"
+open use raw "../x86/rt_fork.disp"
 open use raw "rt_fork_asm.disp"
 
 let elab_settings := [("seed_depth", 8), ("seed_fuel", 4096), ...elab_settings]
