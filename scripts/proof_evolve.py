@@ -567,13 +567,13 @@ def same_admissibility(base: dict, cand: dict) -> bool:
 
 
 def run_ab_ba(disp: Path, baseline: str, champion: str, cohort_name: str, modules: list[str],
-              req_timeout_s: int) -> dict:
+              req_timeout_s: int, mod_cache: bool = True, cache_dir: Path | None = None) -> dict:
     """Alternating AB / BA paired comparison to cancel thermal or cache ordering bias."""
     print(f"[AB/BA] {cohort_name}: running A(base) -> B(champ) -> B(champ) -> A(base)", flush=True)
-    ab_a = eval_cohort(disp, baseline, cohort_name, modules, req_timeout_s=req_timeout_s)
-    ab_b = eval_cohort(disp, champion, cohort_name, modules, req_timeout_s=req_timeout_s)
-    ba_b = eval_cohort(disp, champion, cohort_name, modules, req_timeout_s=req_timeout_s)
-    ba_a = eval_cohort(disp, baseline, cohort_name, modules, req_timeout_s=req_timeout_s)
+    ab_a = eval_cohort(disp, baseline, cohort_name, modules, req_timeout_s=req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
+    ab_b = eval_cohort(disp, champion, cohort_name, modules, req_timeout_s=req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
+    ba_b = eval_cohort(disp, champion, cohort_name, modules, req_timeout_s=req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
+    ba_a = eval_cohort(disp, baseline, cohort_name, modules, req_timeout_s=req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
     admiss_ok = (
         same_admissibility(ab_a, ab_b)
         and same_admissibility(ab_a, ba_b)
@@ -613,10 +613,10 @@ def run_ab_ba(disp: Path, baseline: str, champion: str, cohort_name: str, module
     }
 
 
-def run_smoke(disp: Path, policy: str, req_timeout_s: int) -> dict:
+def run_smoke(disp: Path, policy: str, req_timeout_s: int, mod_cache: bool = True, cache_dir: Path | None = None) -> dict:
     out = {}
     for name, mods in COHORTS.items():
-        r = eval_cohort(disp, policy, name, mods, req_timeout_s=req_timeout_s)
+        r = eval_cohort(disp, policy, name, mods, req_timeout_s=req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
         print(
             f"[SMOKE] {name:8s} ok={r['ok']} wall={r['wall_s']:.2f}s decls={r['decls']} "
             f"search={r['search_ms']:.0f}ms check={r['check_ms']:.0f}ms extra={r['extra_ms']:.0f}ms err={r['error']}",
@@ -626,15 +626,33 @@ def run_smoke(disp: Path, policy: str, req_timeout_s: int) -> dict:
     return out
 
 
-def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, jobs: int = 2) -> dict:
+def prewarm_cohort_imports(disp: Path, req_timeout_s: int, cache_dir: Path | None = None) -> float:
+    """Populate the persistent on-disk cache for every cohort's transitive imports before timing."""
+    t0 = perf_counter_ns()
+    all_mods = [m for name in ("fold0", "fold1", "heldout", "shift") for m in COHORTS[name]]
+    prewarm_policy = "closure:0:2048,mod:0:2048,full|auto|stage_first"
+    print(f"[PREWARM] Warming persistent import cache across {len(all_mods)} cohort modules ({prewarm_policy})", flush=True)
+    r = eval_cohort(disp, prewarm_policy, "prewarm", all_mods,
+                    req_timeout_s=max(req_timeout_s, 300), session_timeout_s=1200,
+                    mod_cache=True, cache_dir=cache_dir)
+    if not r["ok"]:
+        raise RuntimeError(f"Prewarm failed: {r['error']}")
+    wall_s = (perf_counter_ns() - t0) / 1e9
+    print(f"[PREWARM] Done in {wall_s:.2f}s (decls={r['decls']}, target_decls={r['target_decls']})", flush=True)
+    return round(wall_s, 2)
+
+
+def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, jobs: int = 2,
+                  mod_cache: bool = True, cache_dir: Path | None = None) -> dict:
+    prewarm_wall_s = prewarm_cohort_imports(disp, req_timeout_s, cache_dir=cache_dir) if mod_cache else 0.0
     disc_t0 = perf_counter_ns()
     disc_cpu_s = 0.0
     kernel_sha = sha256_file(ROOT / "core/kernel.disp")
     lock_sha = sha256_file(ROOT / "core/kernel.lock.json")
 
-    print(f"[GEN 0] Baseline {BASELINE_POLICY} on fold0 and fold1 (jobs={jobs})", flush=True)
-    base_f0 = eval_cohort(disp, BASELINE_POLICY, "fold0", COHORTS["fold0"], req_timeout_s=req_timeout_s)
-    base_f1 = eval_cohort(disp, BASELINE_POLICY, "fold1", COHORTS["fold1"], req_timeout_s=req_timeout_s)
+    print(f"[GEN 0] Baseline {BASELINE_POLICY} on fold0 and fold1 (jobs={jobs}, mod_cache={mod_cache})", flush=True)
+    base_f0 = eval_cohort(disp, BASELINE_POLICY, "fold0", COHORTS["fold0"], req_timeout_s=req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
+    base_f1 = eval_cohort(disp, BASELINE_POLICY, "fold1", COHORTS["fold1"], req_timeout_s=req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
     disc_cpu_s += base_f0["wall_s"] + base_f1["wall_s"]
     if not (base_f0["ok"] and base_f1["ok"]):
         raise RuntimeError(f"Baseline failed: fold0={base_f0['error']}, fold1={base_f1['error']}")
@@ -660,11 +678,11 @@ def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, j
         if jobs > 1 and len(candidates) > 1:
             with ThreadPoolExecutor(max_workers=jobs) as pool:
                 f0_results = list(pool.map(
-                    lambda pol: eval_cohort(disp, pol, "fold0", COHORTS["fold0"], req_timeout_s=req_timeout_s),
+                    lambda pol: eval_cohort(disp, pol, "fold0", COHORTS["fold0"], req_timeout_s=req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir),
                     candidates,
                 ))
         else:
-            f0_results = [eval_cohort(disp, pol, "fold0", COHORTS["fold0"], req_timeout_s=req_timeout_s) for pol in candidates]
+            f0_results = [eval_cohort(disp, pol, "fold0", COHORTS["fold0"], req_timeout_s=req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir) for pol in candidates]
 
         # Rank admissible fold0 improvers and check top candidates on fold1 sequentially for clean timing.
         scored = []
@@ -696,7 +714,7 @@ def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, j
                 "decision": "rejected_fold0",
             }
             if pol in promote_f1_set:
-                r1 = eval_cohort(disp, pol, "fold1", COHORTS["fold1"], req_timeout_s=req_timeout_s)
+                r1 = eval_cohort(disp, pol, "fold1", COHORTS["fold1"], req_timeout_s=req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
                 disc_cpu_s += r1["wall_s"]
                 ad1 = same_admissibility(base_f1, r1)
                 rec["fold1_s"] = r1["wall_s"]
@@ -761,15 +779,15 @@ def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, j
     )
 
     # Held-out & unseen-domain shift alternating AB/BA gates
-    heldout_ab = run_ab_ba(disp, BASELINE_POLICY, incumbent, "heldout", COHORTS["heldout"], req_timeout_s)
-    shift_ab = run_ab_ba(disp, BASELINE_POLICY, incumbent, "shift", COHORTS["shift"], req_timeout_s)
+    heldout_ab = run_ab_ba(disp, BASELINE_POLICY, incumbent, "heldout", COHORTS["heldout"], req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
+    shift_ab = run_ab_ba(disp, BASELINE_POLICY, incumbent, "shift", COHORTS["shift"], req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
 
     # Warm incremental single-proof throughput (AB/BA)
     print("[WARM] Measuring verified experiments/hour (AB/BA warm single-proof sessions)", flush=True)
-    w_ab_a = eval_warm_single_change(disp, BASELINE_POLICY, req_timeout_s)
-    w_ab_b = eval_warm_single_change(disp, incumbent, req_timeout_s)
-    w_ba_b = eval_warm_single_change(disp, incumbent, req_timeout_s)
-    w_ba_a = eval_warm_single_change(disp, BASELINE_POLICY, req_timeout_s)
+    w_ab_a = eval_warm_single_change(disp, BASELINE_POLICY, req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
+    w_ab_b = eval_warm_single_change(disp, incumbent, req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
+    w_ba_b = eval_warm_single_change(disp, incumbent, req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
+    w_ba_a = eval_warm_single_change(disp, BASELINE_POLICY, req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
     warm_admiss = (
         w_ab_a["ok"] and w_ab_b["ok"] and w_ba_b["ok"] and w_ba_a["ok"]
         and w_ab_a["decls"] == w_ab_b["decls"] == w_ba_b["decls"] == w_ba_a["decls"]
@@ -780,10 +798,18 @@ def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, j
     warm_champ_s = (sum(ok_champ) / len(ok_champ)) if ok_champ else 0.0
     warm_base_eph = round(3600.0 / warm_base_s, 1) if warm_base_s > 0 else 0.0
     warm_champ_eph = round(3600.0 / warm_champ_s, 1) if warm_champ_s > 0 else 0.0
+    ok_fbase = [r.get("fresh_disk_cache_mean_s", 0.0) for r in (w_ab_a, w_ba_a) if r.get("fresh_disk_cache_mean_s", 0.0) > 0]
+    ok_fchamp = [r.get("fresh_disk_cache_mean_s", 0.0) for r in (w_ab_b, w_ba_b) if r.get("fresh_disk_cache_mean_s", 0.0) > 0]
+    fresh_base_s = (sum(ok_fbase) / len(ok_fbase)) if ok_fbase else 0.0
+    fresh_champ_s = (sum(ok_fchamp) / len(ok_fchamp)) if ok_fchamp else 0.0
+    fresh_base_eph = round(3600.0 / fresh_base_s, 1) if fresh_base_s > 0 else 0.0
+    fresh_champ_eph = round(3600.0 / fresh_champ_s, 1) if fresh_champ_s > 0 else 0.0
     print(
         f"[WARM] Single-proof mean: {warm_base_s:.3f}s ({warm_base_eph} exp/hr) -> "
         f"{warm_champ_s:.3f}s ({warm_champ_eph} exp/hr) "
-        f"({(warm_base_s/warm_champ_s) if warm_champ_s > 0 else 0.0:.3f}x), admiss={warm_admiss}",
+        f"({(warm_base_s/warm_champ_s) if warm_champ_s > 0 else 0.0:.3f}x), "
+        f"fresh-disk: {fresh_base_s:.3f}s ({fresh_base_eph}/hr) -> {fresh_champ_s:.3f}s ({fresh_champ_eph}/hr), "
+        f"admiss={warm_admiss}",
         flush=True,
     )
 
@@ -812,6 +838,8 @@ def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, j
         "stopped_early": stopped_early,
         "rollbacks_count": len(rollbacks),
         "rollbacks": rollbacks,
+        "mod_cache": mod_cache,
+        "prewarm_wall_s": prewarm_wall_s,
         "discovery_wall_s": round(discovery_wall_s, 2),
         "discovery_cpu_equiv_s": round(disc_cpu_s, 2),
         "train_baseline": {"fold0_s": base_f0["wall_s"], "fold1_s": base_f1["wall_s"], "total_s": round(base_train_s, 4)},
@@ -827,6 +855,10 @@ def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, j
             "base_experiments_per_hour": warm_base_eph,
             "champ_experiments_per_hour": warm_champ_eph,
             "speedup": round(warm_base_s / warm_champ_s, 4) if warm_champ_s > 0 else 0.0,
+            "fresh_base_mean_s": round(fresh_base_s, 4),
+            "fresh_champ_mean_s": round(fresh_champ_s, 4),
+            "fresh_base_experiments_per_hour": fresh_base_eph,
+            "fresh_champ_experiments_per_hour": fresh_champ_eph,
             "ab_base_preload_s": w_ab_a["preload_wall_s"],
             "ab_champ_preload_s": w_ab_b["preload_wall_s"],
             "runs": {"ab_a": w_ab_a, "ab_b": w_ab_b, "ba_b": w_ba_b, "ba_a": w_ba_a},
@@ -857,7 +889,7 @@ def main() -> None:
     mod_cache = not args.cold_imports
 
     if args.mode == "smoke":
-        res = run_smoke(args.disp, args.policy, args.timeout_s)
+        res = run_smoke(args.disp, args.policy, args.timeout_s, mod_cache=mod_cache, cache_dir=args.cache_dir)
     elif args.mode == "eval":
         res = eval_cohort(args.disp, args.policy, args.cohort, COHORTS[args.cohort],
                           req_timeout_s=args.timeout_s, mod_cache=mod_cache, cache_dir=args.cache_dir)
@@ -865,11 +897,7 @@ def main() -> None:
         res = eval_warm_single_change(args.disp, args.policy, req_timeout_s=args.timeout_s,
                                       mod_cache=mod_cache, cache_dir=args.cache_dir)
     else:
-        if args.cold_imports:
-            os.environ["DISP_MOD_CACHE"] = "0"
-        if args.cache_dir is not None:
-            os.environ["DISP_MOD_CACHE_DIR"] = str(args.cache_dir)
-        res = run_evolution(args.disp, args.timeout_s, jobs=args.jobs)
+        res = run_evolution(args.disp, args.timeout_s, jobs=args.jobs, mod_cache=mod_cache, cache_dir=args.cache_dir)
 
     txt = json.dumps(res, indent=2)
     if args.out:
