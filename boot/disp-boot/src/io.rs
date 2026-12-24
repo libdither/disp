@@ -1667,6 +1667,71 @@ impl Arena {
                         Ok(self.encode_disp_err("install_x86 bad arg"))
                     }
                 }
+                ("FS", "file_region") => Ok(self.encode_disp_err("file_region unsupported in disp-boot")),
+                ("Runtime", "load_elf_dag") => (|| -> Result<u32, IoError> {
+                    if let Node::Fork(path_h, root_h) = self.node(arg) {
+                        let dag_path = self.decode_disp_string(path_h).unwrap_or_default();
+                        let Some(root_id) = self.decode_u64_word(root_h, 6) else {
+                            return Ok(self.encode_disp_err("load_elf_dag bad root_id"));
+                        };
+                        if root_id == 0 {
+                            return Ok(self.encode_disp_err("load_elf_dag failed"));
+                        }
+                        match host.read_bytes(&dag_path) {
+                            Ok(bytes) => {
+                                if bytes.len() % 8 != 0 {
+                                    return Ok(self.encode_disp_err("load_elf_dag failed"));
+                                }
+                                let k_words = bytes.len() / 8;
+                                if k_words > (8 << 20) || root_id >= (3 + k_words) as u64 {
+                                    return Ok(self.encode_disp_err("load_elf_dag failed"));
+                                }
+                                let mut words = Vec::with_capacity(k_words);
+                                for (i, chunk) in bytes.chunks_exact(8).enumerate() {
+                                    let w = u64::from_le_bytes(chunk.try_into().unwrap());
+                                    let tag = w & 3;
+                                    let lim = (3 + i) as u64;
+                                    match tag {
+                                        1 => {
+                                            let c = w >> 2;
+                                            if c == 0 || c >= lim {
+                                                return Ok(self.encode_disp_err("load_elf_dag failed"));
+                                            }
+                                        }
+                                        2 => {
+                                            let l = (w >> 2) & ((1u64 << 31) - 1);
+                                            let r = w >> 33;
+                                            if l == 0 || l >= lim || r == 0 || r >= lim {
+                                                return Ok(self.encode_disp_err("load_elf_dag failed"));
+                                            }
+                                        }
+                                        _ => return Ok(self.encode_disp_err("load_elf_dag failed")),
+                                    }
+                                    words.push(w);
+                                }
+                                let mut map = vec![0u32; 3 + k_words];
+                                map[1] = LEAF_ID;
+                                map[2] = self.stem(LEAF_ID);
+                                for (i, w) in words.into_iter().enumerate() {
+                                    let h = if (w & 3) == 1 {
+                                        let c = map[(w >> 2) as usize];
+                                        self.stem(c)
+                                    } else {
+                                        let l = map[((w >> 2) & ((1u64 << 31) - 1)) as usize];
+                                        let r = map[(w >> 33) as usize];
+                                        self.fork(l, r)
+                                    };
+                                    map[3 + i] = h;
+                                }
+                                Ok(self.encode_disp_ok(map[root_id as usize]))
+                            }
+                            Err(e @ IoError::CapabilityDenied { .. }) | Err(e @ IoError::Divergence(_)) => Err(e),
+                            Err(_) => Ok(self.encode_disp_err("load_elf_dag failed")),
+                        }
+                    } else {
+                        Ok(self.encode_disp_err("load_elf_dag expects pair(dag_path, root_id)"))
+                    }
+                })(),
                 ("Runtime", "pack_elf_dag") => {
                     if let Node::Fork(path_h, roots_h) = self.node(arg) {
                         let dag_path = self.decode_disp_string(path_h).unwrap_or_default();

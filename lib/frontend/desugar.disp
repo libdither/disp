@@ -493,22 +493,52 @@ raw let rec desugar_binding_val := {nm, v_e} =>
 		desugar_front_expr(v_e)
 	}
 
-/// Lower a list of `FrontSyntax` surface items into canonical `FrontItem`s.
-raw rec desugar_front_items :: {items : List(Tree)} -> List(Tree) :=>
+raw let rec expr_head_arity := {e, n} =>
+	if (is_fork(e) && e.fst == "App") {
+		let (fn_e, _) := e.snd
+		expr_head_arity(fn_e, succ(n))
+	} else { (e, n) }
+
+/// True when a desugared type is a function telescope ending in `Eq(a, b)` or `SimSquare(...)`.
+raw let rec is_opaque_eq_ty := {ty, saw_pi} =>
+	if (not(is_fork(ty))) { false }
+	else {
+		let (tag, pay) := ty
+		if (tag == "Pi" || tag == "PiEnd") {
+			let (_, dc) := pay
+			is_opaque_eq_ty(dc.snd, true)
+		} else if (tag == "Arrow") { is_opaque_eq_ty(pay.snd, true) }
+		else if (tag == "App") {
+			let (fn_e, arg_e) := pay
+			if (is_fork(fn_e) && (fn_e.fst == "Var" || fn_e.fst == "Sugar") && fn_e.snd == "Implicit" &&
+				is_fork(arg_e) && arg_e.fst == "Lam") {
+				let (_, lbody) := arg_e.snd
+				is_opaque_eq_ty(lbody, saw_pi)
+			} else {
+				let (hd, ar) := expr_head_arity(ty, 0)
+				is_fork(hd) && hd.fst == "Var" && (
+					(saw_pi && hd.snd == "Eq" && ar == 2) ||
+					(hd.snd == "SimSquare" && ar == 10)
+				)
+			}
+		} else { false }
+	}
+
+raw let rec desugar_front_items_go := {in_raw, items} =>
 	if (items == []) { [] }
 	else {
 		let (tag, pay) := items.head
-		let rest := desugar_front_items(items.tail)
+		let rest := desugar_front_items_go(in_raw, items.tail)
 		let item_d :=
 			if (tag == "RawBlock") {
-				("RawBlock", desugar_front_items(pay))
+				("RawBlock", desugar_front_items_go(true, pay))
 			} else if (tag == "ItemGroup") {
-				("ItemGroup", desugar_front_items(pay))
+				("ItemGroup", desugar_front_items_go(in_raw, pay))
 			} else if (tag == "MutualBlock") {
-				desugar_mutual_items(desugar_front_items(pay))
+				desugar_mutual_items(desugar_front_items_go(in_raw, pay))
 			} else if (tag == "ImplBlock") {
 				let (ns_nm, its) := pay
-				("ItemGroup", prefix_impl_items(ns_nm, desugar_front_items(its)))
+				("ItemGroup", prefix_impl_items(ns_nm, desugar_front_items_go(in_raw, its)))
 			} else if (tag == "DataDecl") {
 				let (dnm, pvs) := pay
 				let (ps, vs) := pvs
@@ -540,9 +570,20 @@ raw rec desugar_front_items :: {items : List(Tree)} -> List(Tree) :=>
 			} else if (tag == "Let" || tag == "Def") {
 				let (nm, tv) := pay
 				let (opt_ty, val_e) := tv
-				(tag, (nm, (desugar_opt_expr(opt_ty), desugar_binding_val(nm, val_e))))
+				let ty_d := desugar_opt_expr(opt_ty)
+				let val_d := desugar_binding_val(nm, val_e)
+				let val_final :=
+					if (not(in_raw) && is_stem(ty_d) && is_fork(val_d) && val_d.fst == "Lam" &&
+						is_opaque_eq_ty(ty_d.fst, false)) {
+						("Opaque", (nm, val_d))
+					} else { val_d }
+				(tag, (nm, (ty_d, val_final)))
 			} else {
 				items.head
 			}
 		[item_d, ...rest]
 	}
+
+/// Lower a list of `FrontSyntax` surface items into canonical `FrontItem`s.
+raw rec desugar_front_items :: {items : List(Tree)} -> List(Tree) :=>
+	desugar_front_items_go(false, items)

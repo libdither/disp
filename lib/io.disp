@@ -88,6 +88,8 @@ raw impl IO {
 			io_op("Runtime", "install_x86", (fn_handle, code_bytes, tconsts, arity, cert_kind))
 	pack_elf_dag : List(Nat) -> List(Tree) -> IO(Result(Pair(Tree, List(Tree)), List(Nat))) :=
 		{dag_path, roots} => io_op("Runtime", "pack_elf_dag", (dag_path, roots))
+	load_elf_dag : List(Nat) -> Tree -> IO(Result(Tree, List(Nat))) :=
+		{dag_path, root_id} => io_op("Runtime", "load_elf_dag", (dag_path, root_id))
 	write_elf64 : List(Nat) -> List(Nat) -> List(List(Nat)) -> List(Nat) -> List(Nat) -> IO(Result(List(Nat), List(Nat))) :=
 		{out_path, prefix, jit_blobs, mid_suffix, dag_path} =>
 			io_op("Runtime", "write_elf64", (out_path, prefix, jit_blobs, mid_suffix, dag_path))
@@ -162,6 +164,8 @@ raw impl IO {
 					} else {
 						IO.run_sandbox(st, k(io_tag("Err", "not found")))
 					}
+				} else if (op == "file_region") {
+					IO.run_sandbox(st, k(io_tag("Err", "file_region unsupported in sandbox")))
 				} else {
 					IO.run_sandbox(st, k(IO_UNIT))
 				}
@@ -200,6 +204,8 @@ raw impl IO {
 					IO.run_sandbox(st, k(io_tag("Err", "bench_x86_tree unsupported in sandbox")))
 				} else if (op == "install_x86") {
 					IO.run_sandbox(st, k(io_tag("Err", "install_x86 unsupported in sandbox")))
+				} else if (op == "load_elf_dag") {
+					IO.run_sandbox(st, k(io_tag("Err", "load_elf_dag unsupported in sandbox")))
 				} else if (op == "read_profile") {
 					IO.run_sandbox(st, k(nil))
 				} else {

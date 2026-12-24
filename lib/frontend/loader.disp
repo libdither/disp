@@ -1,5 +1,5 @@
 // Shared module loader for the CLI and optimizer. Only the root can opt out of checking.
-// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth, inline-single-use-lambda)
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, prefer-try, max-params, max-line-length, max-nesting-depth, inline-single-use-lambda)
 raw open use "../../core/kernel.disp"
 raw open use raw "../../core/sym_machine.disp"
 raw open use raw "../prelude.disp"
@@ -11,6 +11,8 @@ raw open use raw "frontend.disp"
 raw open use raw "state.disp"
 raw open use raw "hosted.disp"
 raw open use raw "rows.disp"
+raw open use raw "../crypto/sha256.disp"
+raw open use raw "mod_cache.disp"
 raw open use raw "../theories/auto.disp"
 
 raw let eff_bind := IO.bind
@@ -740,8 +742,9 @@ raw let rec verify_policy_entries_io := {
 				emit_verify_profile(cur_path, decl_name, t0, t_search, t_init, t_done, raw_len(Cert.deps(cert)), used_extra, stage_tag)
 			} else { IO.pure(t) }
 			let fact := if (not(is_stem(label)) && is_fork(label) && label.fst == t("CutHint")) { t(entry) } else { (T, v) }
+			let lbl_key := if let Stem(lp) = label { lp.fst } else { label }
 			let full_adv := if (is_stem(full_next)) {
-				t(assume_verified_entry(full_next.fst, if (is_stem(label)) { label.fst.fst } else { label }, T, v))
+				t(assume_verified_entry(full_next.fst, lbl_key, T, v))
 			} else { t }
 			verify_policy_entries_io(
 				cur_path, policy, row, depth, fuel, mod_edges, search_edges,
@@ -997,32 +1000,57 @@ raw let session_add_source := {session, path, src} => {
 	else { (mc, (cons((path, src), srcs), ress)) }
 }
 
+raw let rec session_add_sha_srcs := {session, xs} =>
+	if (xs.is_nil) { session }
+	else {
+		let (p, sha) := xs.head
+		session_add_sha_srcs(session_add_source(session, p, ("Sha", sha)), xs.tail)
+	}
+
 raw let session_add_res := {session, entry} => {
 	let (mc, (srcs, ress)) := session
 	if (raw_mem(ress, entry)) { session }
 	else { (mc, (srcs, cons(entry, ress))) }
 }
 
+raw let rec session_add_ress := {session, xs} =>
+	if (xs.is_nil) { session }
+	else { session_add_ress(session_add_res(session, xs.head), xs.tail) }
+
 raw let session_put_mod := {session, key, art} => {
 	let (mc, manifest) := session
 	(cons((key, art), mc), manifest)
 }
 
+raw let dcs_put_man := {dcs, key, man} => {
+	let (dc, mans) := dcs
+	(dc, cons((key, man), mans))
+}
+
 raw let rec manifest_sources_ok := {srcs} =>
 	if (srcs.is_nil) { IO.pure(true) }
 	else {
-		let (p, old_src) := srcs.head
-		rf <- IO.read_file(p)
-		if (rf.fst == "Ok" && rf.snd == old_src) { manifest_sources_ok(srcs.tail) }
-		else { IO.pure(false) }
+		let (p, old_v) := srcs.head
+		if (is_fork(old_v) && old_v.fst == "Sha") {
+			h <- mc_hash_file_io(p)
+			if (is_stem(h) && h.fst == old_v.snd) { manifest_sources_ok(srcs.tail) }
+			else { IO.pure(false) }
+		} else {
+			rf <- IO.read_file(p)
+			if (rf.fst == "Ok" && rf.snd == old_v) { manifest_sources_ok(srcs.tail) }
+			else { IO.pure(false) }
+		}
 	}
 
-raw let rec manifest_res_ok := {ress} =>
+raw let rec manifest_res_ok := {root_pfx, ress} =>
 	if (ress.is_nil) { IO.pure(true) }
 	else {
 		let (kind, (base, (req_s, old_p))) := ress.head
 		cur_p <- if (kind == "syn") { resolve_syntax(base, req_s) } else { dependency(base, req_s) }
-		if (cur_p == old_p) { manifest_res_ok(ress.tail) }
+		let cur_c := if (root_pfx.is_nil) { cur_p }
+			else if let Stem(suf) = mc_strip_prefix(root_pfx, cur_p) { suf }
+			else { cur_p }
+		if (cur_p == old_p || cur_c == old_p) { manifest_res_ok(root_pfx, ress.tail) }
 		else { IO.pure(false) }
 	}
 
@@ -1034,17 +1062,30 @@ raw cli_session_fresh := {session} => {
 		s_ok <- manifest_sources_ok(srcs)
 		if (not(s_ok)) { IO.pure(session_empty) }
 		else {
-			r_ok <- manifest_res_ok(ress)
+			root_env <- IO.get_env("DISP_ROOT")
+			cwd_raw <- IO.cwd
+			let root_pfx := if (root_env.fst == "Some" && not(root_env.snd.is_nil)) {
+				let r_norm := cli_normalize_path(root_env.snd)
+				if (cli_normalize_path(cwd_raw) == r_norm) { raw_append(r_norm, "/") } else { "" }
+			} else { "" }
+			r_ok <- manifest_res_ok(root_pfx, ress)
 			if (r_ok) { IO.pure(session) }
 			else { IO.pure(session_empty) }
 		}
 	}
 }
 
+raw let resolve_dep_kind := {kind, base, req_s} =>
+	if (kind == "syn") { resolve_syntax(base, req_s) } else { dependency(base, req_s) }
+
+raw let init_disk_cache_io := {pins} =>
+	if (pins == ([], [])) { mc_init_io(cli_normalize_path, cli_join_path) }
+	else { IO.pure(mc_disabled) }
+
 // Pull-driven module compiler
 
 raw mutual {
-	let cli_step_loop_s := {cur_path, stack, do_verify, st, session, track, pins, profile, policy_opt, observer} => {
+	let cli_step_loop_d := {cur_path, stack, do_verify, st, session, track, pins, profile, policy_opt, observer, dcs, cur_man} => {
 		let items := fs_items_rem(st)
 		let timing := profile && stack.tail.is_nil && not(items.is_nil) && items.head.fst == "Test"
 		start <- if (timing) { IO.monotonic_ns } else { IO.pure("") }
@@ -1056,7 +1097,7 @@ raw mutual {
 			} else { IO.pure(t) }
 			_ <- if (is_stem(observer)) { observer.fst(pay.fst, st, pay.snd) } else { IO.pure(t) }
 			next <- checkpoint(pay.snd)
-			cli_step_loop_s(cur_path, stack, do_verify, next, session, track, pins, profile, policy_opt, observer)
+			cli_step_loop_d(cur_path, stack, do_verify, next, session, track, pins, profile, policy_opt, observer, dcs, cur_man)
 		} else if (tag == "NeedVerify") {
 			let (batch, next_st) := pay
 			if (do_verify) {
@@ -1065,15 +1106,19 @@ raw mutual {
 				if (vr1.fst != "Ok") { IO.pure(vr1) }
 				else {
 					let verified := cli_seal_batch(next_st, vr1.snd)
-					cli_step_loop_s(cur_path, stack, do_verify, front_verify_ok(verified), session, track, pins, profile, policy_opt, observer)
+					cli_step_loop_d(cur_path, stack, do_verify, front_verify_ok(verified), session, track, pins, profile, policy_opt, observer, dcs, cur_man)
 				}
 			} else {
-				cli_step_loop_s(cur_path, stack, do_verify, front_verify_ok(next_st), session, track, pins, profile, policy_opt, observer)
+				cli_step_loop_d(cur_path, stack, do_verify, front_verify_ok(next_st), session, track, pins, profile, policy_opt, observer, dcs, cur_man)
 			}
 		} else if (tag == "NeedFile") {
 			let (req, next_st) := pay
 			let req_p := req_path(req)
 			dep_path <- dependency(cur_path, req_p)
+			let dc := dcs.fst
+			let cur_c := mc_canon_path(dc, cur_path)
+			let dep_c := mc_canon_path(dc, dep_path)
+			let cur_man0 := mc_add_res_opt(cur_man, ("dep", (cur_c, (req_p, dep_c))))
 			let session0 := if (track && not(stack.tail.is_nil)) {
 				session_add_res(session, ("dep", cur_path, req_p, dep_path))
 			} else { session }
@@ -1086,90 +1131,175 @@ raw mutual {
 				let cache_key := (dep_path, is_r, fills)
 				let hit := raw_assoc_lookup(session0.fst, cache_key)
 				if (is_stem(hit)) {
+					let dep_man := raw_assoc_lookup(dcs.snd, cache_key)
+					let cur_man1 := mc_merge_manifest(cur_man0, dep_man)
 					let sup := front_supply_module(next_st, dep_stack_key, hit.fst)
 					if (sup.fst != "Ok") { IO.pure(sup) }
-					else { cli_step_loop_s(cur_path, stack, do_verify, sup.snd, session0, track, pins, profile, policy_opt, observer) }
+					else { cli_step_loop_d(cur_path, stack, do_verify, sup.snd, session0, track, pins, profile, policy_opt, observer, dcs, cur_man1) }
 				} else {
-					// The root flag never weakens the verification of an ordinary import.
-					let dep_verify := not(is_r)
-					dep_r <- cli_compile_file_s(dep_path, is_r, fills, stack, dep_verify, session0, track, pins, profile, policy_opt)
-					if (dep_r.fst != "Ok") { IO.pure(("Err", raw_str_concat([dep_path, ": ", dep_r.snd]))) }
-					else {
-						let (dep_art, session1) := dep_r.snd
-						let session2 := session_put_mod(session1, cache_key, dep_art)
+					disk_hit <- if (dc.fst && not(is_r) && fills.is_nil) {
+						mc_load_io(dc, is_r, dep_path, cli_join_path, resolve_dep_kind)
+					} else { IO.pure(t) }
+					if let Stem((dep_art, dep_man)) = disk_hit {
+						let sess_t := if (track) {
+							session_add_ress(session_add_sha_srcs(session0, dep_man.fst), dep_man.snd)
+						} else { session0 }
+						let session2 := session_put_mod(sess_t, cache_key, dep_art)
+						let dcs1 := dcs_put_man(dcs, cache_key, dep_man)
+						let cur_man1 := mc_merge_manifest(cur_man0, t(dep_man))
 						let sup := front_supply_module(next_st, dep_stack_key, dep_art)
 						if (sup.fst != "Ok") { IO.pure(sup) }
-						else { cli_step_loop_s(cur_path, stack, do_verify, sup.snd, session2, track, pins, profile, policy_opt, observer) }
+						else { cli_step_loop_d(cur_path, stack, do_verify, sup.snd, session2, track, pins, profile, policy_opt, observer, dcs1, cur_man1) }
+					} else {
+						// The root flag never weakens the verification of an ordinary import.
+						let dep_verify := not(is_r)
+						dep_r <- cli_compile_file_d(dep_path, is_r, fills, stack, dep_verify, session0, track, pins, profile, policy_opt, dcs)
+						if (dep_r.fst != "Ok") { IO.pure(("Err", raw_str_concat([dep_path, ": ", dep_r.snd]))) }
+						else {
+							let (dep_art, (session1, (dcs1, dep_man_opt))) := dep_r.snd
+							_ <- if (dc.fst && not(is_r) && fills.is_nil && is_stem(dep_man_opt)) {
+								let (d_srcs, d_ress) := dep_man_opt.fst
+								mc_store_io(dc, is_r, dep_path, dep_art, d_srcs, d_ress, cli_join_path)
+							} else { IO.pure(t) }
+							let dcs2 := if (is_stem(dep_man_opt)) { dcs_put_man(dcs1, cache_key, dep_man_opt.fst) } else { dcs1 }
+							let cur_man1 := mc_merge_manifest(cur_man0, dep_man_opt)
+							let session2 := session_put_mod(session1, cache_key, dep_art)
+							let sup := front_supply_module(next_st, dep_stack_key, dep_art)
+							if (sup.fst != "Ok") { IO.pure(sup) }
+							else { cli_step_loop_d(cur_path, stack, do_verify, sup.snd, session2, track, pins, profile, policy_opt, observer, dcs2, cur_man1) }
+						}
 					}
 				}
 			}
 		} else if (tag == "Done") {
-			IO.pure(("Ok", pay, session))
+			IO.pure(("Ok", (pay, (session, (dcs, cur_man)))))
 		} else {
 			IO.pure(("Err", pay))
 		}
 	}
 
-	cli_compile_file_s := {file_path, is_raw, fills, import_stack, do_verify, session, track, pins, profile, policy_opt} => {
+	let cli_compile_file_d := {file_path, is_raw, fills, import_stack, do_verify, session, track, pins, profile, policy_opt, dcs} => {
+		let (_, (sess_srcs, _)) := session
 		let snap := if (track && not(import_stack.is_nil)) {
-			raw_assoc_lookup(session.snd.fst, file_path)
+			raw_assoc_lookup(sess_srcs, file_path)
 		} else { t }
-		if (is_stem(snap)) {
-			cli_compile_observed_s(file_path, snap.fst, is_raw, fills, import_stack, do_verify, session, track, pins, profile, policy_opt, t)
+		let snap_sha := if let Stem(sv) = snap {
+			if (is_fork(sv) && sv.fst == "Sha") { t(sv.snd) } else { t }
+		} else { t }
+		if (is_stem(snap) && not(is_stem(snap_sha))) {
+			cli_compile_observed_d(file_path, snap.fst, is_raw, fills, import_stack, do_verify, session, track, pins, profile, policy_opt, t, dcs)
 		} else {
 			rf <- IO.read_file(file_path)
 			if (rf.fst != "Ok") {
 				IO.pure(("Err", raw_str_concat(["cannot read ", file_path, ": ", rf.snd])))
+			} else if (is_stem(snap_sha) && sha256_hex(rf.snd) != snap_sha.fst) {
+				IO.pure(("Err", raw_str_concat(["source changed during compilation: ", file_path])))
 			} else {
 				let session0 := if (track && not(import_stack.is_nil)) {
 					session_add_source(session, file_path, rf.snd)
 				} else { session }
-				cli_compile_observed_s(file_path, rf.snd, is_raw, fills, import_stack, do_verify, session0, track, pins, profile, policy_opt, t)
+				cli_compile_observed_d(file_path, rf.snd, is_raw, fills, import_stack, do_verify, session0, track, pins, profile, policy_opt, t, dcs)
 			}
 		}
 	}
 
-	cli_compile_observed_s := {file_path, src, is_raw, fills, import_stack, do_verify, session, track, pins, profile, policy_opt, observer} => {
+	let cli_compile_observed_d := {file_path, src, is_raw, fills, import_stack, do_verify, session, track, pins, profile, policy_opt, observer, dcs} => {
 		let stack1 := cons((file_path, is_raw), import_stack)
 		let cfg := mk_front_config(is_raw, fills, false, stack1, [])
-		let start := {parsed, sess} =>
+		let dc := dcs.fst
+		let cur_man := if (dc.fst && not(import_stack.is_nil)) {
+			t(([(mc_canon_path(dc, file_path), sha256_hex(src))], []))
+		} else { t }
+		let start := {parsed, sess, dcs_s, man_s} =>
 			if (parsed.fst != "Ok") { IO.pure(parsed) }
 			else {
 				_ <- IO.gc_tick
-				cli_step_loop_s(file_path, stack1, do_verify, parsed.snd, sess, track, pins, profile, policy_opt, observer)
+				cli_step_loop_d(file_path, stack1, do_verify, parsed.snd, sess, track, pins, profile, policy_opt, observer, dcs_s, man_s)
 			}
 		let header := Hosted.header(src)
 		if (header.fst != "Ok") { IO.pure(header) }
-		else if (not(is_stem(header.snd))) { start(front_start_source(cfg, src), session) }
+		else if (not(is_stem(header.snd))) { start(front_start_source(cfg, src), session, dcs, cur_man) }
 		else {
 			let hdr := header.snd
 			let (spec, body) := hdr.fst
-			if (spec == "disp") { start(front_start_source(cfg, body), session) }
+			if (spec == "disp") { start(front_start_source(cfg, body), session, dcs, cur_man) }
 			else {
 				path <- resolve_syntax(file_path, spec)
+				let cur_c := mc_canon_path(dc, file_path)
+				let syn_c := mc_canon_path(dc, path)
+				let cur_man0 := mc_add_res_opt(cur_man, ("syn", (cur_c, (spec, syn_c))))
 				let session0 := if (track && not(import_stack.is_nil)) {
 					session_add_res(session, ("syn", file_path, spec, path))
 				} else { session }
 				let key := (path, false, [])
 				let hit := raw_assoc_lookup(session0.fst, key)
 				if (raw_mem(stack1, (path, false))) { IO.pure(("Err", raw_append("syntax import cycle: ", path))) }
-				else {
-					result <- if (is_stem(hit)) { IO.pure(("Ok", hit.fst, session0)) }
-						else { cli_compile_file_s(path, false, [], stack1, true, session0, track, pins, profile, policy_opt) }
-					if (result.fst != "Ok") { IO.pure(("Err", raw_str_concat([path, ": ", result.snd]))) }
+				else if (is_stem(hit)) {
+					let art := hit.fst
+					let parser := raw_assoc_lookup(art_exports(art), "parse")
+					if (not(is_stem(parser))) { IO.pure(("Err", raw_append("missing parse export: ", path))) }
 					else {
-						let (art, session1) := result.snd
+						let dep_man := raw_assoc_lookup(dcs.snd, key)
+						let cur_man1 := mc_merge_manifest(cur_man0, dep_man)
+						start(front_start_parsed(cfg, Hosted.parse(parser.fst, body)), session0, dcs, cur_man1)
+					}
+				} else {
+					disk_hit <- if (dc.fst) {
+						mc_load_io(dc, false, path, cli_join_path, resolve_dep_kind)
+					} else { IO.pure(t) }
+					if let Stem((art, dep_man)) = disk_hit {
 						let parser := raw_assoc_lookup(art_exports(art), "parse")
 						if (not(is_stem(parser))) { IO.pure(("Err", raw_append("missing parse export: ", path))) }
 						else {
-							let next := if (is_stem(hit)) { session1 } else { session_put_mod(session1, key, art) }
-							start(front_start_parsed(cfg, Hosted.parse(parser.fst, body)), next)
+							let sess_t := if (track) {
+								session_add_ress(session_add_sha_srcs(session0, dep_man.fst), dep_man.snd)
+							} else { session0 }
+							let next := session_put_mod(sess_t, key, art)
+							let dcs1 := dcs_put_man(dcs, key, dep_man)
+							let cur_man1 := mc_merge_manifest(cur_man0, t(dep_man))
+							start(front_start_parsed(cfg, Hosted.parse(parser.fst, body)), next, dcs1, cur_man1)
+						}
+					} else {
+						result <- cli_compile_file_d(path, false, [], stack1, true, session0, track, pins, profile, policy_opt, dcs)
+						if (result.fst != "Ok") { IO.pure(("Err", raw_str_concat([path, ": ", result.snd]))) }
+						else {
+							let (art, (session1, (dcs1, dep_man_opt))) := result.snd
+							_ <- if (dc.fst && is_stem(dep_man_opt)) {
+								let (d_srcs, d_ress) := dep_man_opt.fst
+								mc_store_io(dc, false, path, art, d_srcs, d_ress, cli_join_path)
+							} else { IO.pure(t) }
+							let parser := raw_assoc_lookup(art_exports(art), "parse")
+							if (not(is_stem(parser))) { IO.pure(("Err", raw_append("missing parse export: ", path))) }
+							else {
+								let dcs2 := if (is_stem(dep_man_opt)) { dcs_put_man(dcs1, key, dep_man_opt.fst) } else { dcs1 }
+								let cur_man1 := mc_merge_manifest(cur_man0, dep_man_opt)
+								let next := session_put_mod(session1, key, art)
+								start(front_start_parsed(cfg, Hosted.parse(parser.fst, body)), next, dcs2, cur_man1)
+							}
 						}
 					}
 				}
 			}
 		}
 	}
+}
+
+raw let unwrap_dcs_res := {r} =>
+	if (r.fst == "Ok") {
+		let (art, (sess, _rest)) := r.snd
+		("Ok", art, sess)
+	} else { r }
+
+raw cli_compile_file_s := {file_path, is_raw, fills, import_stack, do_verify, session, track, pins, profile, policy_opt} => {
+	dc <- init_disk_cache_io(pins)
+	r <- cli_compile_file_d(file_path, is_raw, fills, import_stack, do_verify, session, track, pins, profile, policy_opt, (dc, []))
+	IO.pure(unwrap_dcs_res(r))
+}
+
+raw cli_compile_observed_s := {file_path, src, is_raw, fills, import_stack, do_verify, session, track, pins, profile, policy_opt, observer} => {
+	dc <- init_disk_cache_io(pins)
+	r <- cli_compile_observed_d(file_path, src, is_raw, fills, import_stack, do_verify, session, track, pins, profile, policy_opt, observer, (dc, []))
+	IO.pure(unwrap_dcs_res(r))
 }
 
 raw let unwrap_session_res := {r} =>

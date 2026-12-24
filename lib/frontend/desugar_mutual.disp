@@ -203,6 +203,9 @@ raw mutual {
 		} else if (tag == "Rec") {
 			let (nm, b) := pay
 			("Rec", (nm, mut_subst_e(targets, [nm, ...sh], b)))
+		} else if (tag == "Opaque") {
+			let (onm, ob) := pay
+			("Opaque", (onm, mut_subst_e(targets, sh, ob)))
 		} else if (tag == "Let" || tag == "TypedLet" || tag == "TryBind") {
 			let (nm, rest) := pay
 			let vb := if (tag == "TypedLet") { rest.snd } else { rest }

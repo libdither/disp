@@ -42,12 +42,23 @@ raw let indexed_family := {f} =>
 	v_is_conc(f) && is_fix_val(f) && v_k_shaped(v_right(f)) &&
 	is_wait_of(Enums.indexed_step, v_right(v_right(f)))
 
+/// True for name-tagged opaque wrappers `wait(omega, S(K(K(body)), K(nm)))`.
+raw let is_opaque_fix := {v} =>
+	v_k_shaped(v_right(v)) && {
+		let p := v_right(v_right(v))
+		v_is_fork(p) && v_is_stem(v_left(p)) &&
+		v_k_shaped(v_child(v_left(p))) &&
+		v_k_shaped(v_right(v_child(v_left(p)))) &&
+		v_k_shaped(v_right(p))
+	}
+
 raw let cut_hint := {env, f} =>
 	if let Stem(T) = env_lookup_tagged(env.facts, "CutHint", f) { t(T) }
 	else if (indexed_family(f)) {
 		if (env_has_pair(env.facts, "Unfold", f, t)) { t } else { t(Fn(Tree, Type_0)) }
 	}
-	else if (v_is_conc(f) && is_fix_val(f) && f != v_conc(tree_eq) && f != v_conc(and_then)) {
+	else if (v_is_conc(f) && is_fix_val(f) && f != v_conc(tree_eq) && f != v_conc(and_then) &&
+		not(is_opaque_fix(f))) {
 		env_lookup_tagged(env.facts, "RecursivePredicate", t)
 	} else { t }
 
@@ -872,10 +883,14 @@ raw let synth_pi := {row, go, depth, fl, ctx, A, fam, fn} => {
 	} else if (fn == v_conc(tree_eq) && is_fix_val(A) && row_has(row, Cap.Ind)) {
 		let env := e.push_fact(Layer.LRec(fn, (A, fam), v_sym(u)))
 		if let Stem(pf) = go(depth, Ctx.new(env, succ(u)), body) { t(ProofOp.Ind_Check(fl).with_k(pf)) } else { t }
-	} else if (is_fix_val(fn) && fn != v_conc(tree_eq) && row_has(row, Cap.Ind)) {
+	} else if (is_fix_val(fn) && fn != v_conc(tree_eq) &&
+		not(is_opaque_fix(fn)) && row_has(row, Cap.Ind)) {
 		let env := e.push_fact(Layer.LRec(fn, (A, fam), v_sym(u)))
 		let g := Goal.Eff(m_step_core_go(false, fn, v_sym(u), [MFrame.FFam(fam, v_sym(u))]))
 		if let Stem(pf) = go(depth, Ctx.new(env, succ(u)), g) { t(ProofOp.Ind_Check(fl).with_k(ProofOp.Pure_StepGoal(1).with_k(pf))) } else { t }
+	} else if (is_fix_val(fn) && is_opaque_fix(fn) && row_has(row, Cap.Pi)) {
+		let g := Goal.Eff(m_step_core_go(false, fn, v_sym(u), [MFrame.FFam(fam, v_sym(u))]))
+		if let Stem(pf) = go(depth, Ctx.new(e, succ(u)), g) { t(ProofOp.Pi_Check(fl).with_k(ProofOp.Pure_StepGoal(1).with_k(pf))) } else { t }
 	} else if (row_has(row, Cap.Pi)) {
 		let intro := {goal} =>
 			if let Stem(pf) = go(depth, Ctx.new(e, succ(u)), goal) { t(ProofOp.Pi_Check(fl).with_k(pf)) } else { t }

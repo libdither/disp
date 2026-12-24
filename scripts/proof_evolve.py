@@ -89,13 +89,16 @@ class StdinSession:
     """One capped `disp test --verify --stdin --profile --proof-policy=...` session."""
 
     def __init__(self, disp: Path, policy: str, req_timeout_s: int = 180, session_timeout_s: int = 900,
-                 mem_max: str = "5G", swap_max: str = "256M"):
+                 mem_max: str = "5G", swap_max: str = "256M", mod_cache: bool = True,
+                 cache_dir: Path | None = None):
         self.disp = disp
         self.policy = policy
         self.req_timeout_s = req_timeout_s
         self.session_timeout_s = session_timeout_s
         self.mem_max = mem_max
         self.swap_max = swap_max
+        self.mod_cache = mod_cache
+        self.cache_dir = cache_dir
         self.proc: subprocess.Popen[str] | None = None
         self.stdout_q: queue.Queue[str | None] = queue.Queue()
         self.stderr_lines: list[str] = []
@@ -114,9 +117,12 @@ class StdinSession:
             "test", "--verify", "--stdin", "--profile",
             f"--proof-policy={self.policy}",
         ]
+        env = dict(os.environ, DISP_ROOT=str(ROOT), DISP_MOD_CACHE="1" if self.mod_cache else "0")
+        if self.cache_dir is not None:
+            env["DISP_MOD_CACHE_DIR"] = str(self.cache_dir)
         self.proc = subprocess.Popen(
             cmd, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, env=dict(os.environ, DISP_ROOT=str(ROOT)),
+            text=True, env=env,
         )
 
         def read_out():
@@ -273,14 +279,16 @@ class StdinSession:
 
 def eval_cohort(disp: Path, policy: str, cohort_name: str, modules: list[str],
                 req_timeout_s: int = 180, session_timeout_s: int = 900,
-                preload: list[str] | None = None) -> dict:
+                preload: list[str] | None = None, mod_cache: bool = True,
+                cache_dir: Path | None = None) -> dict:
     t0 = perf_counter_ns()
     per_mod = []
     preload_res = []
     all_ok = True
     error = None
     try:
-        with StdinSession(disp, policy, req_timeout_s=req_timeout_s, session_timeout_s=session_timeout_s) as sess:
+        with StdinSession(disp, policy, req_timeout_s=req_timeout_s, session_timeout_s=session_timeout_s,
+                          mod_cache=mod_cache, cache_dir=cache_dir) as sess:
             for p in (preload or []):
                 r = sess.verify_file(p)
                 preload_res.append(r)
@@ -323,7 +331,8 @@ def eval_cohort(disp: Path, policy: str, cohort_name: str, modules: list[str],
     }
 
 
-def eval_warm_single_change(disp: Path, policy: str, req_timeout_s: int = 240) -> dict:
+def eval_warm_single_change(disp: Path, policy: str, req_timeout_s: int = 240,
+                            mod_cache: bool = True, cache_dir: Path | None = None) -> dict:
     """Measure warm single-proof incremental verification (verified experiments/hour)."""
     with tempfile.TemporaryDirectory(prefix="proof-warm-") as td:
         td_path = Path(td)
@@ -445,11 +454,33 @@ test 1 = 1
             p.write_text(src)
             paths.append(str(p))
         res = eval_cohort(disp, policy, "warm_single_proof", paths,
-                          req_timeout_s=req_timeout_s, session_timeout_s=600, preload=preload)
+                          req_timeout_s=req_timeout_s, session_timeout_s=600, preload=preload,
+                          mod_cache=mod_cache, cache_dir=cache_dir)
         n = len(paths)
         mean_s = res["wall_s"] / n if n and res["ok"] else 0.0
         res["mean_single_proof_s"] = round(mean_s, 4)
         res["verified_experiments_per_hour"] = round(3600.0 / mean_s, 1) if mean_s > 0 else 0.0
+        # Also measure fresh-process single-proof throughput backed by the persistent disk cache.
+        if mod_cache and res["ok"]:
+            fresh_runs = []
+            env = dict(os.environ, DISP_ROOT=str(ROOT), DISP_MOD_CACHE="1",
+                       DISP_MEM_MAX="5G", DISP_SWAP_MAX="256M", DISP_TIMEOUT=str(req_timeout_s))
+            if cache_dir is not None:
+                env["DISP_MOD_CACHE_DIR"] = str(cache_dir)
+            for p in paths:
+                t0 = perf_counter_ns()
+                r = subprocess.run(
+                    [str(ROOT / "scripts/capped.sh"), str(disp), "test", "--verify", "--profile",
+                     f"--proof-policy={policy}", p],
+                    cwd=ROOT, env=env, text=True, capture_output=True,
+                )
+                w_s = (perf_counter_ns() - t0) / 1e9
+                fresh_runs.append({"path": p, "ok": r.returncode == 0, "wall_s": round(w_s, 4)})
+            if all(fr["ok"] for fr in fresh_runs):
+                f_mean = sum(fr["wall_s"] for fr in fresh_runs) / len(fresh_runs)
+                res["fresh_disk_cache_mean_s"] = round(f_mean, 4)
+                res["fresh_disk_cache_exp_per_hour"] = round(3600.0 / f_mean, 1) if f_mean > 0 else 0.0
+                res["fresh_disk_cache_runs"] = fresh_runs
         return res
 
 
@@ -819,16 +850,25 @@ def main() -> None:
     ap.add_argument("--cohort", choices=tuple(COHORTS.keys()), default="fold0")
     ap.add_argument("--timeout-s", type=int, default=180)
     ap.add_argument("--jobs", type=int, default=2, help="parallel fold0 workers during training (AB/BA is always sequential)")
+    ap.add_argument("--cold-imports", action="store_true", help="disable persistent on-disk verified-module cache (DISP_MOD_CACHE=0)")
+    ap.add_argument("--cache-dir", type=Path, help="override persistent module cache directory (DISP_MOD_CACHE_DIR)")
     ap.add_argument("--out", type=Path)
     args = ap.parse_args()
+    mod_cache = not args.cold_imports
 
     if args.mode == "smoke":
         res = run_smoke(args.disp, args.policy, args.timeout_s)
     elif args.mode == "eval":
-        res = eval_cohort(args.disp, args.policy, args.cohort, COHORTS[args.cohort], req_timeout_s=args.timeout_s)
+        res = eval_cohort(args.disp, args.policy, args.cohort, COHORTS[args.cohort],
+                          req_timeout_s=args.timeout_s, mod_cache=mod_cache, cache_dir=args.cache_dir)
     elif args.mode == "warm":
-        res = eval_warm_single_change(args.disp, args.policy, req_timeout_s=args.timeout_s)
+        res = eval_warm_single_change(args.disp, args.policy, req_timeout_s=args.timeout_s,
+                                      mod_cache=mod_cache, cache_dir=args.cache_dir)
     else:
+        if args.cold_imports:
+            os.environ["DISP_MOD_CACHE"] = "0"
+        if args.cache_dir is not None:
+            os.environ["DISP_MOD_CACHE_DIR"] = str(args.cache_dir)
         res = run_evolution(args.disp, args.timeout_s, jobs=args.jobs)
 
     txt = json.dumps(res, indent=2)
