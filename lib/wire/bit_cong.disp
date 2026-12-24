@@ -25,6 +25,16 @@ let rec bin_cong : {A : Type_0, a1 : BitExpr, f : BitExpr -> A,
 	{h1, h2} => seq(law(a1, a2), seq(law(b1, b2),
 		seq(h1, seq(h2, seq(op_cong2(A, f(a1), f(b1), f(a2), f(b2), qed, qed, op), qed)))))
 
+let rec bin_swap : {A : Type_0, a1 : BitExpr, f : BitExpr -> A,
+	ctor : BitExpr -> BitExpr -> BitExpr, op : A -> A -> A,
+	law : {a : BitExpr, b : BitExpr} -> Eq(f(ctor(a, b)), op(f(a), f(b))),
+	comm : {x : A, y : A} -> Eq(op(x, y), op(y, x)),
+	b1 : BitExpr, a2 : BitExpr, b2 : BitExpr} ->
+	Eq(f(a1), f(b1)) -> Eq(f(a2), f(b2)) -> Eq(f(ctor(a1, a2)), f(ctor(b2, b1))) :=>
+	{h1, h2} => seq(law(a1, a2), seq(law(b2, b1),
+		seq(h1, seq(h2, seq(op_cong2(A, f(a1), f(b1), f(a2), f(b2), qed, qed, op),
+			seq(comm(f(b1), f(b2)), qed))))))
+
 let rec ev_add : {d : Nat} -> ({env : Nat -> Word(d), a : BitExpr, b : BitExpr} ->
 	Eq(bit_eval(d, env, BitExpr.BAdd(a, b)), plus(d, bit_eval(d, env, a), bit_eval(d, env, b)))) := {d} =>
 	if (is_zero(d)) { {_env, _a, _b} => qed } else { {_env, _a, _b} => qed }
@@ -70,16 +80,9 @@ rec bit_add_cong : {d : Nat, env : Nat -> Word(d), a1 : BitExpr, b1 : BitExpr, a
 rec bit_add_swap : {d : Nat, env : Nat -> Word(d), a1 : BitExpr, b1 : BitExpr, a2 : BitExpr, b2 : BitExpr} ->
 	Eq(bit_eval(d, env, a1), bit_eval(d, env, b1)) ->
 	Eq(bit_eval(d, env, a2), bit_eval(d, env, b2)) ->
-	Eq(bit_eval(d, env, BitExpr.BAdd(a1, a2)), bit_eval(d, env, BitExpr.BAdd(b2, b1))) :=> {h1, h2} => {
-	let vb1 := bit_eval(d, env, b1)
-	let vb2 := bit_eval(d, env, b2)
-	eq_trans_w(Word(d), bit_eval(d, env, BitExpr.BAdd(a1, a2)),
-		bit_eval(d, env, BitExpr.BAdd(b1, b2)), bit_eval(d, env, BitExpr.BAdd(b2, b1)),
-		bit_add_cong(d, env, a1, b1, a2, b2, h1, h2),
-		eq_rw2(Word(d), bit_eval(d, env, BitExpr.BAdd(b1, b2)), plus(d, vb1, vb2),
-			bit_eval(d, env, BitExpr.BAdd(b2, b1)), plus(d, vb2, vb1),
-			ev_add(d, env, b1, b2), ev_add(d, env, b2, b1), plus_comm(d, vb1, vb2)))
-}
+	Eq(bit_eval(d, env, BitExpr.BAdd(a1, a2)), bit_eval(d, env, BitExpr.BAdd(b2, b1))) :=>
+	{h1, h2} => bin_swap(Word(d), a1, bit_eval(d, env), BitExpr.BAdd, plus(d), ev_add(d, env),
+		plus_comm(d), b1, a2, b2, h1, h2)
 
 /// Congruence for `BitExpr.BSub` over arbitrary `BitExpr` proofs.
 rec bit_sub_cong : {d : Nat, env : Nat -> Word(d), a1 : BitExpr, b1 : BitExpr, a2 : BitExpr, b2 : BitExpr} ->
@@ -106,31 +109,17 @@ rec bit_and_cong : {d : Nat, env : Nat -> Word(d), a1 : BitExpr, b1 : BitExpr, a
 rec bit_xor_swap : {d : Nat, env : Nat -> Word(d), a1 : BitExpr, b1 : BitExpr, a2 : BitExpr, b2 : BitExpr} ->
 	Eq(bit_eval(d, env, a1), bit_eval(d, env, b1)) ->
 	Eq(bit_eval(d, env, a2), bit_eval(d, env, b2)) ->
-	Eq(bit_eval(d, env, BitExpr.BXor(a1, a2)), bit_eval(d, env, BitExpr.BXor(b2, b1))) :=> {h1, h2} => {
-	let vb1 := bit_eval(d, env, b1)
-	let vb2 := bit_eval(d, env, b2)
-	eq_trans_w(Word(d), bit_eval(d, env, BitExpr.BXor(a1, a2)),
-		bit_eval(d, env, BitExpr.BXor(b1, b2)), bit_eval(d, env, BitExpr.BXor(b2, b1)),
-		bit_xor_cong(d, env, a1, b1, a2, b2, h1, h2),
-		eq_rw2(Word(d), bit_eval(d, env, BitExpr.BXor(b1, b2)), bxor(d, vb1, vb2),
-			bit_eval(d, env, BitExpr.BXor(b2, b1)), bxor(d, vb2, vb1),
-			ev_xor(d, env, b1, b2), ev_xor(d, env, b2, b1), bxor_comm(d, vb1, vb2)))
-}
+	Eq(bit_eval(d, env, BitExpr.BXor(a1, a2)), bit_eval(d, env, BitExpr.BXor(b2, b1))) :=>
+	{h1, h2} => bin_swap(Word(d), a1, bit_eval(d, env), BitExpr.BXor, bxor(d), ev_xor(d, env),
+		bxor_comm(d), b1, a2, b2, h1, h2)
 
 /// Commuted congruence for `BitExpr.BAnd` over arbitrary `BitExpr` proofs.
 rec bit_and_swap : {d : Nat, env : Nat -> Word(d), a1 : BitExpr, b1 : BitExpr, a2 : BitExpr, b2 : BitExpr} ->
 	Eq(bit_eval(d, env, a1), bit_eval(d, env, b1)) ->
 	Eq(bit_eval(d, env, a2), bit_eval(d, env, b2)) ->
-	Eq(bit_eval(d, env, BitExpr.BAnd(a1, a2)), bit_eval(d, env, BitExpr.BAnd(b2, b1))) :=> {h1, h2} => {
-	let vb1 := bit_eval(d, env, b1)
-	let vb2 := bit_eval(d, env, b2)
-	eq_trans_w(Word(d), bit_eval(d, env, BitExpr.BAnd(a1, a2)),
-		bit_eval(d, env, BitExpr.BAnd(b1, b2)), bit_eval(d, env, BitExpr.BAnd(b2, b1)),
-		bit_and_cong(d, env, a1, b1, a2, b2, h1, h2),
-		eq_rw2(Word(d), bit_eval(d, env, BitExpr.BAnd(b1, b2)), band(d, vb1, vb2),
-			bit_eval(d, env, BitExpr.BAnd(b2, b1)), band(d, vb2, vb1),
-			ev_and(d, env, b1, b2), ev_and(d, env, b2, b1), band_comm(d, vb1, vb2)))
-}
+	Eq(bit_eval(d, env, BitExpr.BAnd(a1, a2)), bit_eval(d, env, BitExpr.BAnd(b2, b1))) :=>
+	{h1, h2} => bin_swap(Word(d), a1, bit_eval(d, env), BitExpr.BAnd, band(d), ev_and(d, env),
+		band_comm(d), b1, a2, b2, h1, h2)
 
 /// Reflexivity on concrete `bit_eval` for any `BitExpr`.
 rec bit_refl_sound : {d : Nat, env : Nat -> Word(d), a : BitExpr} ->
