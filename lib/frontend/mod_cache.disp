@@ -111,6 +111,19 @@ raw mc_hash_file_io := {path} => {
 	} else { IO.pure(t) }
 }
 
+/// Read a file once and return `t((contents, sha256_hex))` with bytes `0..zero_pfx` zeroed for hashing.
+raw mc_read_file_sha_io := {path, zero_pfx} => {
+	r <- IO.perform("FS", "read_file_sha", (path, zero_pfx))
+	if (r.fst == "Ok" && is_fork(r.snd)) {
+		let (txt, digest) := r.snd
+		if (raw_len(digest) == 32) { IO.pure(t((txt, mc_bytes_to_hex(digest)))) }
+		else { IO.pure(t) }
+	} else { IO.pure(t) }
+}
+
+/// Read a source file once and return `t((contents, sha256_hex))` over the exact bytes read.
+raw mc_read_src_sha_io := {path} => mc_read_file_sha_io(path, U64.zero)
+
 /// Read the leading 64-byte digest prefix and hardware `AF_ALG` SHA-256 of the file with bytes `0..64` zeroed.
 raw let mc_meta_region_io := {path} => {
 	r <- IO.perform("FS", "file_region", (path, U64.zero, U64.of_nat(64)))
@@ -264,8 +277,9 @@ raw let mc_parse_meta := {txt, want_meta_sha, want_exe, want_r, want_canon} => {
 				let k_opt := mc_hex16_to_u64(d_cols.tail.head)
 				let rid_opt := mc_hex16_to_u64(d_cols.tail.tail.head)
 				let dag_sha := d_cols.tail.tail.tail.head
+				let max_k := U64.shl(U64.one, U64.of_nat(23))
 				if (not(is_stem(k_opt)) || not(is_stem(rid_opt)) || raw_len(dag_sha) != 64) { t }
-				else if (rid_opt.fst == U64.zero || not(U64.lt_u(rid_opt.fst, U64.add(k_opt.fst, U64.of_nat(3))))) { t }
+				else if (U64.lt_u(max_k, k_opt.fst) || rid_opt.fst == U64.zero || not(U64.lt_u(rid_opt.fst, U64.add(k_opt.fst, U64.of_nat(3))))) { t }
 				else if let Stem((srcs, ress)) = mc_parse_lines(l1.tail.tail.tail, [], []) {
 					if (srcs.is_nil || not(is_stem(raw_assoc_lookup(srcs, want_canon)))) { t }
 					else { t((k_opt.fst, rid_opt.fst, dag_sha, srcs, ress)) }
@@ -294,54 +308,40 @@ raw let rec mc_check_ress_io := {dc, ress, resolve_fn} =>
 	}
 
 /// Try loading a cached `ModArt` from disk; returns `t((art, (srcs, ress)))` only if every check passes.
+/// Reads `.meta` and `.dag` each in a single atomic kernel-hashed read (zero TOCTOU between hash and decode).
 raw mc_load_io := {dc, is_r, dep_path, join_fn, resolve_fn} => {
 	let (enabled, exe_sha, cache_dir, _pfx) := dc
 	if (not(enabled)) { IO.pure(t) }
 	else {
 		let canon := mc_canon_path(dc, dep_path)
 		let meta_p := join_fn(cache_dir, raw_append(mc_key(dc, is_r, canon), ".meta"))
-		m0 <- mc_meta_region_io(meta_p)
-		if (not(is_stem(m0))) { IO.pure(t) }
+		mr <- mc_read_file_sha_io(meta_p, U64.of_nat(64))
+		if (not(is_stem(mr))) { IO.pure(t) }
 		else {
-			let (m0_hdr, m0_dig) := m0.fst
-			if (m0_hdr != m0_dig) { IO.pure(t) }
-			else {
-				rf <- IO.read_file(meta_p)
-				m1 <- mc_meta_region_io(meta_p)
-				let m1_ok := if let Stem((m1_hdr, m1_dig)) = m1 { m1_hdr == m0_hdr && m1_dig == m0_hdr } else { false }
-				let meta_ok := rf.fst == "Ok" && m1_ok
-				if (not(meta_ok)) { IO.pure(t) }
-				else if let Stem((k_u64, root_id, dag_sha, srcs, ress)) = mc_parse_meta(rf.snd, m0_hdr, exe_sha, is_r, canon) {
-					s_ok <- mc_check_srcs_io(srcs)
-					if (not(s_ok)) { IO.pure(t) }
+			let (meta_txt, meta_dig) := mr.fst
+			if let Stem((k_u64, root_id, dag_sha, srcs, ress)) = mc_parse_meta(meta_txt, meta_dig, exe_sha, is_r, canon) {
+				s_ok <- mc_check_srcs_io(srcs)
+				if (not(s_ok)) { IO.pure(t) }
+				else {
+					r_ok <- mc_check_ress_io(dc, ress, resolve_fn)
+					if (not(r_ok)) { IO.pure(t) }
 					else {
-						r_ok <- mc_check_ress_io(dc, ress, resolve_fn)
-						if (not(r_ok)) { IO.pure(t) }
-						else {
-							let dag_p := join_fn(cache_dir, raw_append(dag_sha, ".dag"))
-							let byte_len := U64.shl(k_u64, U64.of_nat(3))
-							d0_r <- IO.perform("FS", "file_region", (dag_p, byte_len, U64.zero))
-							let d0_ok := if (d0_r.fst == "Ok" && is_fork(d0_r.snd)) {
-								let (_, d0_dig) := d0_r.snd
-								raw_len(d0_dig) == 32 && mc_bytes_to_hex(d0_dig) == dag_sha
-							} else { false }
-							if (not(d0_ok)) { IO.pure(t) }
+						let dag_p := join_fn(cache_dir, raw_append(dag_sha, ".dag"))
+						lr1 <- IO.perform("Runtime", "load_elf_dag_sha", (dag_p, (root_id, k_u64)))
+						lr <- if (lr1.fst == "Ok") { IO.pure(lr1) }
 							else {
-								lr1 <- IO.load_elf_dag(dag_p, root_id)
-								lr <- if (lr1.fst == "Ok") { IO.pure(lr1) }
-									else {
-										_ <- IO.gc_tick
-										IO.load_elf_dag(dag_p, root_id)
-									}
-								dh1 <- mc_hash_file_io(dag_p)
-								if (lr.fst == "Ok" && is_stem(dh1) && dh1.fst == dag_sha) {
-									IO.pure(t((lr.snd, (srcs, ress))))
-								} else { IO.pure(t) }
+								_ <- IO.gc_tick
+								IO.perform("Runtime", "load_elf_dag_sha", (dag_p, (root_id, k_u64)))
 							}
-						}
+						if (lr.fst == "Ok" && is_fork(lr.snd)) {
+							let (art, dag_dig) := lr.snd
+							if (raw_len(dag_dig) == 32 && mc_bytes_to_hex(dag_dig) == dag_sha) {
+								IO.pure(t((art, (srcs, ress))))
+							} else { IO.pure(t) }
+						} else { IO.pure(t) }
 					}
-				} else { IO.pure(t) }
-			}
+				}
+			} else { IO.pure(t) }
 		}
 	}
 }

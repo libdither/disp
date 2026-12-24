@@ -809,26 +809,32 @@ def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, j
         and fresh_all_ok
         and w_ab_a["decls"] == w_ab_b["decls"] == w_ba_b["decls"] == w_ba_a["decls"]
     )
-    ok_base = [r["mean_single_proof_s"] for r in (w_ab_a, w_ba_a) if r["ok"] and r["mean_single_proof_s"] > 0]
-    ok_champ = [r["mean_single_proof_s"] for r in (w_ab_b, w_ba_b) if r["ok"] and r["mean_single_proof_s"] > 0]
-    warm_base_s = (sum(ok_base) / len(ok_base)) if ok_base else 0.0
-    warm_champ_s = (sum(ok_champ) / len(ok_champ)) if ok_champ else 0.0
-    warm_base_eph = round(3600.0 / warm_base_s, 1) if warm_base_s > 0 else 0.0
-    warm_champ_eph = round(3600.0 / warm_champ_s, 1) if warm_champ_s > 0 else 0.0
-    ok_fbase = [r.get("fresh_disk_cache_mean_s", 0.0) for r in (w_ab_a, w_ba_a) if r.get("fresh_disk_cache_mean_s", 0.0) > 0]
-    ok_fchamp = [r.get("fresh_disk_cache_mean_s", 0.0) for r in (w_ab_b, w_ba_b) if r.get("fresh_disk_cache_mean_s", 0.0) > 0]
-    fresh_base_s = (sum(ok_fbase) / len(ok_fbase)) if ok_fbase else 0.0
-    fresh_champ_s = (sum(ok_fchamp) / len(ok_fchamp)) if ok_fchamp else 0.0
-    fresh_base_eph = round(3600.0 / fresh_base_s, 1) if fresh_base_s > 0 else 0.0
-    fresh_champ_eph = round(3600.0 / fresh_champ_s, 1) if fresh_champ_s > 0 else 0.0
-    print(
-        f"[WARM] Single-proof mean: {warm_base_s:.3f}s ({warm_base_eph} exp/hr) -> "
-        f"{warm_champ_s:.3f}s ({warm_champ_eph} exp/hr) "
-        f"({(warm_base_s/warm_champ_s) if warm_champ_s > 0 else 0.0:.3f}x), "
-        f"fresh-disk: {fresh_base_s:.3f}s ({fresh_base_eph}/hr) -> {fresh_champ_s:.3f}s ({fresh_champ_eph}/hr), "
-        f"admiss={warm_admiss}",
-        flush=True,
-    )
+    if warm_admiss:
+        warm_base_s = (w_ab_a["mean_single_proof_s"] + w_ba_a["mean_single_proof_s"]) / 2.0
+        warm_champ_s = (w_ab_b["mean_single_proof_s"] + w_ba_b["mean_single_proof_s"]) / 2.0
+        warm_base_eph = round(3600.0 / warm_base_s, 1) if warm_base_s > 0 else None
+        warm_champ_eph = round(3600.0 / warm_champ_s, 1) if warm_champ_s > 0 else None
+        warm_speedup = round(warm_base_s / warm_champ_s, 4) if warm_champ_s > 0 else None
+        if mod_cache:
+            fresh_base_s = (w_ab_a["fresh_disk_cache_mean_s"] + w_ba_a["fresh_disk_cache_mean_s"]) / 2.0
+            fresh_champ_s = (w_ab_b["fresh_disk_cache_mean_s"] + w_ba_b["fresh_disk_cache_mean_s"]) / 2.0
+            fresh_base_eph = round(3600.0 / fresh_base_s, 1) if fresh_base_s > 0 else None
+            fresh_champ_eph = round(3600.0 / fresh_champ_s, 1) if fresh_champ_s > 0 else None
+        else:
+            fresh_base_s = fresh_champ_s = fresh_base_eph = fresh_champ_eph = None
+        print(
+            f"[WARM] Single-proof mean: {warm_base_s:.3f}s ({warm_base_eph} exp/hr) -> "
+            f"{warm_champ_s:.3f}s ({warm_champ_eph} exp/hr) "
+            f"({f'{warm_speedup:.3f}x' if warm_speedup is not None else 'n/a'}), "
+            f"fresh-disk: {f'{fresh_base_s:.3f}s ({fresh_base_eph}/hr)' if fresh_base_s is not None else 'n/a'} -> "
+            f"{f'{fresh_champ_s:.3f}s ({fresh_champ_eph}/hr)' if fresh_champ_s is not None else 'n/a'}, "
+            f"admiss={warm_admiss}",
+            flush=True,
+        )
+    else:
+        warm_base_s = warm_champ_s = warm_base_eph = warm_champ_eph = warm_speedup = None
+        fresh_base_s = fresh_champ_s = fresh_base_eph = fresh_champ_eph = None
+        print(f"[WARM] Single-proof comparison failed admissibility (admiss={warm_admiss})", flush=True)
 
     # Strict promotion decision
     shift_no_regress = (
@@ -850,7 +856,7 @@ def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, j
     else:
         saved_per_sweep_s = None
         payback_sweeps = None
-    saved_per_warm_s = (warm_base_s - warm_champ_s) if warm_admiss else None
+    saved_per_warm_s = (warm_base_s - warm_champ_s) if (warm_base_s is not None and warm_champ_s is not None) else None
     payback_warm_exps = round(disc_cpu_s / saved_per_warm_s, 1) if (saved_per_warm_s is not None and saved_per_warm_s > 0) else None
 
     return {
@@ -874,13 +880,13 @@ def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, j
         "shift_ab_ba": shift_ab,
         "warm_single_proof": {
             "admissibility_ok": warm_admiss,
-            "base_mean_s": round(warm_base_s, 4),
-            "champ_mean_s": round(warm_champ_s, 4),
+            "base_mean_s": round(warm_base_s, 4) if warm_base_s is not None else None,
+            "champ_mean_s": round(warm_champ_s, 4) if warm_champ_s is not None else None,
             "base_experiments_per_hour": warm_base_eph,
             "champ_experiments_per_hour": warm_champ_eph,
-            "speedup": round(warm_base_s / warm_champ_s, 4) if warm_champ_s > 0 else 0.0,
-            "fresh_base_mean_s": round(fresh_base_s, 4),
-            "fresh_champ_mean_s": round(fresh_champ_s, 4),
+            "speedup": warm_speedup,
+            "fresh_base_mean_s": round(fresh_base_s, 4) if fresh_base_s is not None else None,
+            "fresh_champ_mean_s": round(fresh_champ_s, 4) if fresh_champ_s is not None else None,
             "fresh_base_experiments_per_hour": fresh_base_eph,
             "fresh_champ_experiments_per_hour": fresh_champ_eph,
             "ab_base_preload_s": w_ab_a["preload_wall_s"],

@@ -499,18 +499,85 @@ raw let rec expr_head_arity := {e, n} =>
 		expr_head_arity(fn_e, succ(n))
 	} else { (e, n) }
 
-/// True when a desugared expression contains a `Rec` binder (directly or inside outer lambdas).
-raw let rec expr_has_rec := {e} =>
-	if (not(is_fork(e))) { false }
-	else {
-		let (tag, pay) := e
-		if (tag == "Rec") { true }
-		else if (tag == "Lam") { expr_has_rec(pay.snd) }
-		else if (tag == "Let") {
-			let (_, vb) := pay
-			expr_has_rec(vb.fst) || expr_has_rec(vb.snd)
-		} else { false }
-	}
+/// True when a desugared expression contains any `Rec` binder anywhere inside it.
+raw mutual {
+	let expr_has_rec := {e} =>
+		if (not(is_fork(e))) { false }
+		else {
+			let (tag, pay) := e
+			if (tag == "Rec") { true }
+			else if (tag == "Span" || tag == "Opaque" || tag == "Lam") { expr_has_rec(pay.snd) }
+			else if (tag == "Field") { expr_has_rec(pay.fst) }
+			else if (tag == "App" || tag == "Arrow" || tag == "Pipe" || tag == "Ann") {
+				expr_has_rec(pay.fst) || expr_has_rec(pay.snd)
+			} else if (tag == "ScopedLam") {
+				let (_, tb) := pay
+				expr_has_rec(tb.snd)
+			} else if (tag == "Pi" || tag == "PiEnd" || tag == "TypedLam") {
+				let (_, dc) := pay
+				expr_has_rec(dc.fst) || expr_has_rec(dc.snd)
+			} else if (tag == "If" || tag == "TryIf") {
+				let (c, te) := pay
+				expr_has_rec(c) || expr_has_rec(te.fst) || expr_has_rec(te.snd)
+			} else if (tag == "BinOp") {
+				let (_, lr) := pay
+				expr_has_rec(lr.fst) || expr_has_rec(lr.snd)
+			} else if (tag == "Let" || tag == "TryBind") {
+				let (_, vb) := pay
+				expr_has_rec(vb.fst) || expr_has_rec(vb.snd)
+			} else if (tag == "TypedLet") {
+				let (_, rest) := pay
+				let (ty_e, vb) := rest
+				expr_has_rec(ty_e) || expr_has_rec(vb.fst) || expr_has_rec(vb.snd)
+			} else if (tag == "LetPair") {
+				let (_, vb) := pay
+				expr_has_rec(vb.fst) || expr_has_rec(vb.snd)
+			} else if (tag == "List") { expr_list_has_rec(pay) }
+			else if (tag == "ListSpread") { expr_list_has_rec(pay.fst) || expr_has_rec(pay.snd) }
+			else if (tag == "Record") { expr_rec_has_rec(pay) }
+			else if (tag == "RecType") { expr_rectype_has_rec(pay) }
+			else if (tag == "SumType") { expr_sumtype_has_rec(pay) }
+			else if (tag == "Match") {
+				let (scrut_e, arms) := pay
+				expr_has_rec(scrut_e) || expr_arms_has_rec(arms)
+			} else { false }
+		}
+
+	let expr_list_has_rec := {es} =>
+		if (es.is_nil) { false }
+		else if (expr_has_rec(es.head)) { true }
+		else { expr_list_has_rec(es.tail) }
+
+	let expr_rec_has_rec := {fs} =>
+		if (fs.is_nil) { false }
+		else if (expr_has_rec(fs.head.snd)) { true }
+		else { expr_rec_has_rec(fs.tail) }
+
+	let expr_rectype_has_rec := {fs} =>
+		if (fs.is_nil) { false }
+		else {
+			let (_, td) := fs.head
+			let (ty_e, opt_df) := td
+			if (expr_has_rec(ty_e) || (is_stem(opt_df) && expr_has_rec(opt_df.fst))) { true }
+			else { expr_rectype_has_rec(fs.tail) }
+		}
+
+	let expr_sumtype_has_rec := {vs} =>
+		if (vs.is_nil) { false }
+		else {
+			let (_, ps) := vs.head
+			if (expr_list_has_rec(ps)) { true }
+			else { expr_sumtype_has_rec(vs.tail) }
+		}
+
+	let expr_arms_has_rec := {arms} =>
+		if (arms.is_nil) { false }
+		else {
+			let (_, body) := arms.head
+			if (expr_has_rec(body)) { true }
+			else { expr_arms_has_rec(arms.tail) }
+		}
+}
 
 /// True when a desugared type is an unshadowed function telescope ending in `Eq(a, b)` or `SimSquare(...)`.
 raw let rec is_opaque_eq_ty := {ty, saw_pi} =>
