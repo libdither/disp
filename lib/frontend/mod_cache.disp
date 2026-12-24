@@ -1,8 +1,9 @@
 // Content-addressed persistent verified-module disk cache (`lib/frontend/mod_cache.disp`).
 // Keys every cached `ModArt` by running compiler `/proc/self/exe` SHA-256, raw/checked mode,
-// and canonical path, and verifies every transitive source SHA-256, import/syntax resolution,
-// and `.dag` SHA-256 before loading via validated `IO.load_elf_dag`.
-// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth)
+// and canonical path, binds metadata integrity with a hardware `AF_ALG` digest + `END` counts,
+// and verifies every transitive source SHA-256, import/syntax resolution, and `.dag` SHA-256
+// before loading via validated `IO.load_elf_dag`.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, prefer-try, max-params, max-line-length, max-nesting-depth)
 raw open use raw "../prelude.disp"
 raw open use raw "../nat.disp"
 raw open use raw "../list.disp"
@@ -13,7 +14,8 @@ raw open use raw "../crypto/sha256.disp"
 
 raw let eff_bind := IO.bind
 
-raw let MC_HDR := "DISP_MOD_CACHE_V1"
+raw let MC_HDR := "DISP_MOD_CACHE_V2"
+raw let MC_ZERO64 := "0000000000000000000000000000000000000000000000000000000000000000"
 raw let MC_NL := [10]
 raw let MC_TAB := [9]
 raw let mc_hex_digits := "0123456789abcdef"
@@ -83,6 +85,11 @@ raw let rec mc_split_go := {sep, cs, cur_rev, acc_rev} =>
 
 raw let mc_split := {sep, cs} => mc_split_go(sep, cs, [], [])
 
+raw let rec mc_all_empty := {xs} =>
+	if (xs.is_nil) { true }
+	else if (xs.head.is_nil) { mc_all_empty(xs.tail) }
+	else { false }
+
 /// Disabled disk cache sentinel: `(enabled, exe_sha, cache_dir, root_prefix)`.
 raw mc_disabled := (false, "", "", "")
 
@@ -101,6 +108,17 @@ raw mc_hash_file_io := {path} => {
 		let (_, digest) := r.snd
 		if (raw_len(digest) == 32) { IO.pure(t(mc_bytes_to_hex(digest))) }
 		else { IO.pure(t) }
+	} else { IO.pure(t) }
+}
+
+/// Read the leading 64-byte digest prefix and hardware `AF_ALG` SHA-256 of the file with bytes `0..64` zeroed.
+raw let mc_meta_region_io := {path} => {
+	r <- IO.perform("FS", "file_region", (path, U64.zero, U64.of_nat(64)))
+	if (r.fst == "Ok" && is_fork(r.snd)) {
+		let (hdr_hex, digest) := r.snd
+		if (raw_len(hdr_hex) == 64 && raw_len(digest) == 32) {
+			IO.pure(t((hdr_hex, mc_bytes_to_hex(digest))))
+		} else { IO.pure(t) }
 	} else { IO.pure(t) }
 }
 
@@ -140,34 +158,40 @@ raw mc_init_io := {norm_fn, join_fn} => {
 
 raw let mc_key := {dc, is_r, canon} => {
 	let (_en, exe_sha, _dir, _pfx) := dc
-	sha256_hex(raw_str_concat(["mod-v1|", exe_sha, "|", if (is_r) { "1" } else { "0" }, "|", canon]))
+	sha256_hex(raw_str_concat(["mod-v2|", exe_sha, "|", if (is_r) { "1" } else { "0" }, "|", canon]))
 }
 
 raw let rec mc_add_src := {srcs, entry} => {
 	let (p, sha) := entry
 	let hit := raw_assoc_lookup(srcs, p)
-	if (is_stem(hit)) { if (hit.fst == sha) { t(srcs) } else { t } }
-	else { t(cons(entry, srcs)) }
+	if (is_stem(hit)) {
+		if (hit.fst == sha) { ("Ok", srcs) } else { ("Conflict", p) }
+	} else { ("Ok", cons(entry, srcs)) }
 }
 
 raw let rec mc_merge_srcs := {dst, xs} =>
-	if (xs.is_nil) { t(dst) }
-	else if let Stem(d1) = mc_add_src(dst, xs.head) { mc_merge_srcs(d1, xs.tail) }
-	else { t }
+	if (xs.is_nil) { ("Ok", dst) }
+	else {
+		let r := mc_add_src(dst, xs.head)
+		if (r.fst == "Ok") { mc_merge_srcs(r.snd, xs.tail) }
+		else { r }
+	}
 
 raw let rec mc_merge_ress := {dst, xs} =>
 	if (xs.is_nil) { dst }
 	else if (raw_mem(dst, xs.head)) { mc_merge_ress(dst, xs.tail) }
 	else { mc_merge_ress(cons(xs.head, dst), xs.tail) }
 
-/// Merge child manifest `opt_b` into parent manifest `opt_a`; returns `t` if either is incomplete or conflicting.
+/// Merge child manifest `opt_b` into parent manifest `opt_a`.
+/// Returns `("Ok", t((srcs, ress)))`, `("Ok", t)` when uncacheable, or `("Conflict", path)` on SHA mismatch.
 raw mc_merge_manifest := {opt_a, opt_b} =>
-	if (not(is_stem(opt_a)) || not(is_stem(opt_b))) { t }
+	if (not(is_stem(opt_a)) || not(is_stem(opt_b))) { ("Ok", t) }
 	else {
 		let (sa, ra) := opt_a.fst
 		let (sb, rb) := opt_b.fst
-		if let Stem(s1) = mc_merge_srcs(sa, sb) { t((s1, mc_merge_ress(ra, rb))) }
-		else { t }
+		let mr := mc_merge_srcs(sa, sb)
+		if (mr.fst == "Ok") { ("Ok", t((mr.snd, mc_merge_ress(ra, rb)))) }
+		else { mr }
 	}
 
 raw mc_add_res_opt := {opt_m, entry} =>
@@ -178,12 +202,27 @@ raw mc_add_res_opt := {opt_m, entry} =>
 	}
 
 raw let rec mc_parse_lines := {lines, srcs_rev, ress_rev} =>
-	if (lines.is_nil) { t((raw_rev(srcs_rev), raw_rev(ress_rev))) }
-	else if (lines.head.is_nil) { mc_parse_lines(lines.tail, srcs_rev, ress_rev) }
+	if (lines.is_nil) { t }
+	else if (lines.head.is_nil) { t }
 	else {
 		let cols := mc_split(9, lines.head)
 		if (cols.is_nil) { t }
-		else if (cols.head == "S" && not(cols.tail.is_nil) && not(cols.tail.tail.is_nil) && cols.tail.tail.tail.is_nil) {
+		else if (cols.head == "END" &&
+			not(cols.tail.is_nil) && not(cols.tail.tail.is_nil) && cols.tail.tail.tail.is_nil) {
+			if (not(mc_all_empty(lines.tail))) { t }
+			else {
+				let ns_opt := mc_hex16_to_u64(cols.tail.head)
+				let nr_opt := mc_hex16_to_u64(cols.tail.tail.head)
+				if (not(is_stem(ns_opt)) || not(is_stem(nr_opt))) { t }
+				else {
+					let srcs := raw_rev(srcs_rev)
+					let ress := raw_rev(ress_rev)
+					if (ns_opt.fst == U64.of_nat(raw_len(srcs)) && nr_opt.fst == U64.of_nat(raw_len(ress))) {
+						t((srcs, ress))
+					} else { t }
+				}
+			}
+		} else if (cols.head == "S" && not(cols.tail.is_nil) && not(cols.tail.tail.is_nil) && cols.tail.tail.tail.is_nil) {
 			let sha := cols.tail.head
 			let p := cols.tail.tail.head
 			if (raw_len(sha) != 64 || p.is_nil) { t }
@@ -201,11 +240,11 @@ raw let rec mc_parse_lines := {lines, srcs_rev, ress_rev} =>
 		} else { t }
 	}
 
-raw let mc_parse_meta := {txt, want_exe, want_r, want_canon} => {
+raw let mc_parse_meta := {txt, want_meta_sha, want_exe, want_r, want_canon} => {
 	let lines := mc_split(10, txt)
-	if (lines.is_nil || lines.head != MC_HDR) { t }
+	if (lines.is_nil || lines.head != want_meta_sha || lines.tail.is_nil || lines.tail.head != MC_HDR) { t }
 	else {
-		let l1 := lines.tail
+		let l1 := lines.tail.tail
 		if (l1.is_nil || l1.tail.is_nil || l1.tail.tail.is_nil) { t }
 		else {
 			let e_cols := mc_split(9, l1.head)
@@ -226,9 +265,10 @@ raw let mc_parse_meta := {txt, want_exe, want_r, want_canon} => {
 				let rid_opt := mc_hex16_to_u64(d_cols.tail.tail.head)
 				let dag_sha := d_cols.tail.tail.tail.head
 				if (not(is_stem(k_opt)) || not(is_stem(rid_opt)) || raw_len(dag_sha) != 64) { t }
+				else if (rid_opt.fst == U64.zero || not(U64.lt_u(rid_opt.fst, U64.add(k_opt.fst, U64.of_nat(3))))) { t }
 				else if let Stem((srcs, ress)) = mc_parse_lines(l1.tail.tail.tail, [], []) {
-					if (srcs.is_nil) { t }
-					else { t((rid_opt.fst, dag_sha, srcs, ress)) }
+					if (srcs.is_nil || not(is_stem(raw_assoc_lookup(srcs, want_canon)))) { t }
+					else { t((k_opt.fst, rid_opt.fst, dag_sha, srcs, ress)) }
 				} else { t }
 			}
 		}
@@ -260,31 +300,49 @@ raw mc_load_io := {dc, is_r, dep_path, join_fn, resolve_fn} => {
 	else {
 		let canon := mc_canon_path(dc, dep_path)
 		let meta_p := join_fn(cache_dir, raw_append(mc_key(dc, is_r, canon), ".meta"))
-		rf <- IO.read_file(meta_p)
-		if (rf.fst != "Ok") { IO.pure(t) }
-		else if let Stem((root_id, dag_sha, srcs, ress)) = mc_parse_meta(rf.snd, exe_sha, is_r, canon) {
-			s_ok <- mc_check_srcs_io(srcs)
-			if (not(s_ok)) { IO.pure(t) }
+		m0 <- mc_meta_region_io(meta_p)
+		if (not(is_stem(m0))) { IO.pure(t) }
+		else {
+			let (m0_hdr, m0_dig) := m0.fst
+			if (m0_hdr != m0_dig) { IO.pure(t) }
 			else {
-				r_ok <- mc_check_ress_io(dc, ress, resolve_fn)
-				if (not(r_ok)) { IO.pure(t) }
-				else {
-					let dag_p := join_fn(cache_dir, raw_append(dag_sha, ".dag"))
-					dh <- mc_hash_file_io(dag_p)
-					if (not(is_stem(dh)) || dh.fst != dag_sha) { IO.pure(t) }
+				rf <- IO.read_file(meta_p)
+				m1 <- mc_meta_region_io(meta_p)
+				let m1_ok := if let Stem((m1_hdr, m1_dig)) = m1 { m1_hdr == m0_hdr && m1_dig == m0_hdr } else { false }
+				let meta_ok := rf.fst == "Ok" && m1_ok
+				if (not(meta_ok)) { IO.pure(t) }
+				else if let Stem((k_u64, root_id, dag_sha, srcs, ress)) = mc_parse_meta(rf.snd, m0_hdr, exe_sha, is_r, canon) {
+					s_ok <- mc_check_srcs_io(srcs)
+					if (not(s_ok)) { IO.pure(t) }
 					else {
-						lr1 <- IO.load_elf_dag(dag_p, root_id)
-						lr <- if (lr1.fst == "Ok") { IO.pure(lr1) }
+						r_ok <- mc_check_ress_io(dc, ress, resolve_fn)
+						if (not(r_ok)) { IO.pure(t) }
+						else {
+							let dag_p := join_fn(cache_dir, raw_append(dag_sha, ".dag"))
+							let byte_len := U64.shl(k_u64, U64.of_nat(3))
+							d0_r <- IO.perform("FS", "file_region", (dag_p, byte_len, U64.zero))
+							let d0_ok := if (d0_r.fst == "Ok" && is_fork(d0_r.snd)) {
+								let (_, d0_dig) := d0_r.snd
+								raw_len(d0_dig) == 32 && mc_bytes_to_hex(d0_dig) == dag_sha
+							} else { false }
+							if (not(d0_ok)) { IO.pure(t) }
 							else {
-								_ <- IO.gc_tick
-								IO.load_elf_dag(dag_p, root_id)
+								lr1 <- IO.load_elf_dag(dag_p, root_id)
+								lr <- if (lr1.fst == "Ok") { IO.pure(lr1) }
+									else {
+										_ <- IO.gc_tick
+										IO.load_elf_dag(dag_p, root_id)
+									}
+								dh1 <- mc_hash_file_io(dag_p)
+								if (lr.fst == "Ok" && is_stem(dh1) && dh1.fst == dag_sha) {
+									IO.pure(t((lr.snd, (srcs, ress))))
+								} else { IO.pure(t) }
 							}
-						if (lr.fst == "Ok") { IO.pure(t((lr.snd, (srcs, ress)))) }
-						else { IO.pure(t) }
+						}
 					}
-				}
+				} else { IO.pure(t) }
 			}
-		} else { IO.pure(t) }
+		}
 	}
 }
 
@@ -304,12 +362,12 @@ raw let rec mc_fmt_ress := {ress, acc_rev} =>
 		mc_fmt_ress(ress.tail, cons(ln, acc_rev))
 	}
 
-/// Atomically store a verified `ModArt` and its transitive manifest into the content-addressed disk cache.
+/// Atomically store a verified `ModArt` and its integrity-bound transitive manifest into the disk cache.
 raw mc_store_io := {dc, is_r, dep_path, art, srcs, ress, join_fn} => {
 	let (enabled, exe_sha, cache_dir, _pfx) := dc
 	let canon := mc_canon_path(dc, dep_path)
-	if (not(enabled) || srcs.is_nil || not(mc_path_safe(canon)) ||
-		not(mc_srcs_safe(srcs)) || not(mc_ress_safe(ress))) {
+	if (not(enabled) || srcs.is_nil || not(is_stem(raw_assoc_lookup(srcs, canon))) ||
+		not(mc_path_safe(canon)) || not(mc_srcs_safe(srcs)) || not(mc_ress_safe(ress))) {
 		IO.pure(t)
 	} else {
 		rand <- IO.random_u64
@@ -332,18 +390,12 @@ raw mc_store_io := {dc, is_r, dep_path, art, srcs, ress, join_fn} => {
 				} else {
 					let dag_sha := dh.fst
 					let final_dag := join_fn(cache_dir, raw_append(dag_sha, ".dag"))
-					ex <- IO.exists(final_dag)
-					dag_ok <- if (ex) {
-						_ <- IO.remove(tmp_dag)
-						IO.pure(true)
-					} else {
-						rn <- IO.rename(tmp_dag, final_dag)
-						if (rn.fst == "Ok") { IO.pure(true) }
+					rn <- IO.rename(tmp_dag, final_dag)
+					dag_ok <- if (rn.fst == "Ok") { IO.pure(true) }
 						else {
 							_ <- IO.remove(tmp_dag)
 							IO.pure(false)
 						}
-					}
 					if (not(dag_ok)) { IO.pure(t) }
 					else {
 						let hdr := raw_str_concat([
@@ -351,17 +403,34 @@ raw mc_store_io := {dc, is_r, dep_path, art, srcs, ress, join_fn} => {
 							"P", MC_TAB, if (is_r) { "1" } else { "0" }, MC_TAB, canon, MC_NL,
 							"D", MC_TAB, mc_u64_to_hex16(k_u64), MC_TAB, mc_u64_to_hex16(rids.head), MC_TAB, dag_sha, MC_NL
 						])
-						let body := raw_str_concat(raw_rev(mc_fmt_ress(ress, mc_fmt_srcs(srcs, [hdr]))))
+						let end_ln := raw_str_concat([
+							"END", MC_TAB, mc_u64_to_hex16(U64.of_nat(raw_len(srcs))),
+							MC_TAB, mc_u64_to_hex16(U64.of_nat(raw_len(ress))), MC_NL
+						])
+						let body := raw_str_concat(raw_rev(cons(end_ln, mc_fmt_ress(ress, mc_fmt_srcs(srcs, [hdr])))))
 						let tmp_meta := join_fn(cache_dir, raw_str_concat([key, ".", rand, ".meta.tmp"]))
 						let final_meta := join_fn(cache_dir, raw_append(key, ".meta"))
-						wr <- IO.write_file(tmp_meta, body)
-						if (wr.fst != "Ok") {
+						wr0 <- IO.write_file(tmp_meta, raw_str_concat([MC_ZERO64, MC_NL, body]))
+						if (wr0.fst != "Ok") {
 							_ <- IO.remove(tmp_meta)
 							IO.pure(t)
 						} else {
-							rn2 <- IO.rename(tmp_meta, final_meta)
-							_ <- if (rn2.fst != "Ok") { IO.remove(tmp_meta) } else { IO.pure(("Ok", (t, t))) }
-							IO.pure(t)
+							mr <- mc_meta_region_io(tmp_meta)
+							if (not(is_stem(mr))) {
+								_ <- IO.remove(tmp_meta)
+								IO.pure(t)
+							} else {
+								let (_, meta_dig) := mr.fst
+								wr1 <- IO.write_file(tmp_meta, raw_str_concat([meta_dig, MC_NL, body]))
+								if (wr1.fst != "Ok") {
+									_ <- IO.remove(tmp_meta)
+									IO.pure(t)
+								} else {
+									rn2 <- IO.rename(tmp_meta, final_meta)
+									_ <- if (rn2.fst != "Ok") { IO.remove(tmp_meta) } else { IO.pure(("Ok", (t, t))) }
+									IO.pure(t)
+								}
+							}
 						}
 					}
 				}

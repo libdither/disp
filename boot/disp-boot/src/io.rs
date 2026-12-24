@@ -199,6 +199,13 @@ pub trait IoHost {
     fn read_bytes(&mut self, path: &str) -> Result<Vec<u8>, IoError> {
         self.read_file(path).map(|s| s.into_bytes())
     }
+    fn read_bytes_bounded(&mut self, path: &str, max_bytes: usize) -> Result<Vec<u8>, IoError> {
+        let bytes = self.read_bytes(path)?;
+        if bytes.len() > max_bytes {
+            return Err(IoError::Other("io: file exceeds byte limit".into()));
+        }
+        Ok(bytes)
+    }
     fn write_file(&mut self, path: &str, content: &str) -> Result<(), IoError>;
     fn write_bytes(&mut self, path: &str, bytes: &[u8]) -> Result<(), IoError> {
         let s = String::from_utf8_lossy(bytes);
@@ -339,6 +346,10 @@ impl<H: IoHost> IoHost for CapabilityGuardedHost<H> {
     fn read_bytes(&mut self, path: &str) -> Result<Vec<u8>, IoError> {
         self.check_read(path)?;
         self.inner.read_bytes(path)
+    }
+    fn read_bytes_bounded(&mut self, path: &str, max_bytes: usize) -> Result<Vec<u8>, IoError> {
+        self.check_read(path)?;
+        self.inner.read_bytes_bounded(path, max_bytes)
     }
     fn write_file(&mut self, path: &str, content: &str) -> Result<(), IoError> {
         self.check_write(path)?;
@@ -780,6 +791,21 @@ impl IoHost for OsIoHost {
     }
     fn read_bytes(&mut self, path: &str) -> Result<Vec<u8>, IoError> {
         fs::read(self.abs_path(path)).map_err(|e| IoError::Other(e.to_string()))
+    }
+    fn read_bytes_bounded(&mut self, path: &str, max_bytes: usize) -> Result<Vec<u8>, IoError> {
+        let f = fs::File::open(self.abs_path(path)).map_err(|e| IoError::Other(e.to_string()))?;
+        let meta = f.metadata().map_err(|e| IoError::Other(e.to_string()))?;
+        if meta.len() > max_bytes as u64 {
+            return Err(IoError::Other("io: file exceeds byte limit".into()));
+        }
+        let mut buf = Vec::with_capacity(meta.len() as usize);
+        f.take(max_bytes as u64 + 1)
+            .read_to_end(&mut buf)
+            .map_err(|e| IoError::Other(e.to_string()))?;
+        if buf.len() > max_bytes {
+            return Err(IoError::Other("io: file exceeds byte limit".into()));
+        }
+        Ok(buf)
     }
     fn write_file(&mut self, path: &str, content: &str) -> Result<(), IoError> {
         let p = self.abs_path(path);
@@ -1677,7 +1703,7 @@ impl Arena {
                         if root_id == 0 {
                             return Ok(self.encode_disp_err("load_elf_dag failed"));
                         }
-                        match host.read_bytes(&dag_path) {
+                        match host.read_bytes_bounded(&dag_path, (8 << 20) * 8) {
                             Ok(bytes) => {
                                 if bytes.len() % 8 != 0 {
                                     return Ok(self.encode_disp_err("load_elf_dag failed"));
@@ -1787,7 +1813,7 @@ impl Arena {
                             }
                             cur_j = tl;
                         }
-                        match host.read_bytes(&dag_path) {
+                        match host.read_bytes_bounded(&dag_path, (8 << 20) * 8) {
                             Ok(dag_bytes) => {
                                 let mut full = Vec::with_capacity(
                                     prefix.len() + blobs.len() + mid_suffix.len() + dag_bytes.len(),
