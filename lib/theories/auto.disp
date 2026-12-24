@@ -1010,24 +1010,25 @@ raw let synth_effect := {row, go, choice, stuck, init_d, depth, fl, ctx, goal, s
 }
 
 /// Pi.App binds a fresh result and memoizes the call. Keep the original goal
-/// until the last application so replay sees that symbol instead of unfolding F.
+/// for replay. Only walk memoized arguments here. Each new application
+/// goes through proof search again, spending one choice and one level.
 raw let rec formation_app := {go, depth, fl, ctx, goal, m} =>
 	if let Mach.MRun(f, x, st) = m {
 		let fn := Env.resolve(ctx.env, f)
 		let arg := Env.resolve(ctx.env, x)
 		let final := is_fork(st) && MFrame.is_f_res(st.fst) && is_nil(st.snd)
 		let more := is_fork(st) && MFrame.is_f_to(st.fst)
-		if (not(final || more) || is_stem(env_lookup_memo(ctx.env.memo, ctx.env, fn, arg))) { t }
-		else {
+		if (not(final || more)) { t }
+		else if let Stem(u) = env_lookup_memo(ctx.env.memo, ctx.env, fn, arg) {
+			if (more) { formation_app(go, depth, fl, ctx, goal, m_deliver_go(st, false, v_sym(u))) }
+			else { t }
+		} else {
 			let top := st.fst
 			try_signatures(fn, {_, sig} =>
 				if let Stem(T) = eval_mach(ctx.env, fl, Mach.MRun(sig.snd, arg, nil)) {
-					if (final && is_stem(inspect_family(ctx, 1, top.snd)) && is_stem(inspect_family(ctx, 1, T))) {
+					if ((final && is_stem(inspect_family(ctx, 1, top.snd)) && is_stem(inspect_family(ctx, 1, T))) ||
+						(more && is_stem(inspect_family(ctx, 0, T)))) {
 						emit_app(go, {next} => go(depth, next, goal), depth, fl, ctx, fn, sig, arg, T)
-					} else if (more && is_stem(inspect_family(ctx, 0, T))) {
-						let rest := m_deliver_go(st, false, v_sym(ctx.next))
-						let cont := {next} => formation_app(go, depth, fl, next, goal, rest)
-						emit_app(go, cont, depth, fl, ctx, fn, sig, arg, T)
 					} else { t }
 				} else { t }, ctx.env.facts)
 		}

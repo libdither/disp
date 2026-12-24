@@ -6,6 +6,7 @@ that each side reduces to its own exported definition, including bucket routing.
 
 import argparse
 import re
+from itertools import zip_longest
 from pathlib import Path
 
 # V is literal tree equality. E relates physical stores. Contexts and
@@ -122,6 +123,8 @@ def proof(name, args, body, known, rocq):
                 if xs[0] == "Tree.leaf" and not entries:
                     return E, app("prune", value)
                 if xs[0] == (FST, env):
+                    if not entries:
+                        raise ValueError("expected an inline store write")
                     for ent in reversed(entries):
                         value = app("recordEntry", value, expression(ent)[1])
                     return E, value
@@ -215,16 +218,23 @@ def proof(name, args, body, known, rocq):
     return "\n".join(lines) + "\n"
 
 
+def check_headers(language, headers, parsed):
+    seen = set()
+    for i, (expected, actual) in enumerate(zip_longest(headers, parsed), 1):
+        if expected != actual:
+            raise ValueError(f"{language} declaration {i}: expected {expected}, parsed {actual}")
+        if expected in seen:
+            raise ValueError(f"duplicate {language} declaration: {expected}")
+        seen.add(expected)
+
+
 def produce(s, rocq):
     out = [ROCQ_HEAD if rocq else LEAN_HEAD]
     known = {}
     # Check the full set of model headers independently of the body parser.
     headers = re.findall(r"^\s*def\s+(\w+_m)\b", s, re.MULTILINE)
     models = re.findall(r"^def +(\w+_m) +([^\n]+?) : Tree :=\n  (.*?)(?=\n\S|\n\n)", s, re.DOTALL | re.MULTILINE)
-    parsed = [n for n, _, _ in models]
-    if parsed != headers:
-        missing = sorted(set(headers) - set(parsed))
-        raise ValueError(f"unrecognized lifted model headers: {missing}")
+    check_headers("Lean", headers, (n for n, _, _ in models))
     for n, header, body in models:
         args = [x for names in re.findall(r"\((\w+(?: \w+)*) : Tree", header) for x in names.split()]
         if n == "only_descendants_m":
@@ -350,11 +360,18 @@ def rocq_companion(s, handlers):
         "check_eff",
     }
     units = re.split(r"(?=^(?:Lemma |Definition |Fixpoint |End FlatLift\.))", s, flags=re.MULTILINE)
+    if not units[-1].startswith("End FlatLift."):
+        raise ValueError("missing end of Rocq FlatLift module")
+    headers = re.findall(r"^\s*(?:Lemma|Definition|Fixpoint)\s+(\w+)\b", s, re.MULTILINE)
+    names = [unit.split(None, 2)[1] for unit in units[1:-1]]
+    check_headers("Rocq", headers, names)
+    missing = {base + "_m" for base in local} - set(names)
+    if missing:
+        raise ValueError("missing Rocq models: " + ", ".join(sorted(missing)))
     head = units[0].replace("Tree FlatTree Lift.", "Tree FlatTree Lift KernelLift.")
     head = head.replace("Import FlatTree.", "Import FlatTree KernelLift.")
     kept = []
-    for unit in units[1:-1]:
-        name = unit.split()[1]
+    for name, unit in zip(names, units[1:-1]):
         base = re.sub(r"_(?:m|c\d+|l\d+|case_.*|lift)$", "", name)
         if base in local:
             kept.append(unit)

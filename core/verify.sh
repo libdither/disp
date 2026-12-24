@@ -28,7 +28,7 @@ PAIRED=0
 EQUIV=()
 LEAN_EQUIV=()
 SEMANTICS=(treePCA exact_iff formed_cumul realizes_iff sigma_join tySemEff_sigma sections
-           constructors w_induction universe_decode universe_closed tree_any_distinct equality_decode base_decode)
+           constructors w_induction universe_decode universe_closed tree_any_distinct tree_elimination equality_decode base_decode)
 ROCQ_SEMANTICS=("${SEMANTICS[@]}" RealizabilitySpec.accepted RealizabilitySpec.certified)
 RUN_EXPORT=0
 RUN_TEST=0
@@ -71,6 +71,7 @@ fi
 
 if [ "$RUN_TEST" -eq 1 ]; then
   echo "==> [2/4] Running kernel and store tests..."
+  python -B -m unittest core.test_paired
   ./scripts/capped.sh "${DISP_NATIVE:-bin/disp}" test --profile core/kernel.test.disp core/store.test.disp core/store_flat.test.disp
 fi
 
