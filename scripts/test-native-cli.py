@@ -177,11 +177,11 @@ def stdin_verify_session(tmp, compiler, env, run):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('open use "lib/surface.disp"\n' + src)
 
-    def run_session(steps, expected_code, *args):
+    def run_session(steps, expected_code, *args, extra=None):
         proc = subprocess.Popen(
             [compiler, "test", "--verify", "--stdin", "--profile", *args],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, cwd=tmp, env=env,
+            text=True, cwd=tmp, env=env | (extra or {}),
         )
         stderr_lines = []
 
@@ -276,7 +276,59 @@ def stdin_verify_session(tmp, compiler, env, run):
     run("test", "--verify", "--stdin", stdin="one.disp\none.disp\n\n",
         output="RESULT 1 PASS 1 0 one.disp\nRESULT 2 PASS 1 0 one.disp\n")
 
+    for path in ("older/a.disp", "current/b.disp"):
+        write(path, "x : Nat := 1\ntest x = 1\n")
+    err = run_session([
+        (None, "older/a.disp", "RESULT 1 PASS 1 0 older/a.disp"),
+        (None, "current/b.disp", "RESULT 2 PASS 1 0 current/b.disp"),
+        (lambda: write("older/lib/surface.disp", "broken : Empty := t\n"),
+         "current/b.disp", "RESULT 3 PASS 1 0 current/b.disp"),
+    ], expected_code=0)
+    if "verify_reuse current/b.disp 1 1 0 1" not in err:
+        raise AssertionError(("an obsolete root resolution evicted the current batch", err))
+
+    # A checked module can reach its own raw exports through another module.
+    # This is how the standard library loads list operations from the surface barrel.
+    write("dual-mode.disp", 'raw r := t\nopen use "mixed.disp"\ntest b = 1\n')
+    write("mixed.disp", 'let raw_a := use raw "dual-mode.disp"\nb : Nat := 1\n')
+    write("seed.disp", 'open use "mixed.disp"\ntest b = 1\n')
+    err = run_session([
+        (None, "seed.disp", "RESULT 1 PASS 1 0 seed.disp"),
+        (None, "dual-mode.disp", "RESULT 2 PASS 1 0 dual-mode.disp"),
+    ], expected_code=0, extra={"DISP_MOD_CACHE": "0"})
+    if err.count("verify_ns mixed.disp b ") != 1:
+        raise AssertionError(("unnecessary recheck through a raw import", err))
+
+    cached_import_context(tmp, write, run)
     incremental_roots(write, run_session)
+
+
+def cached_import_context(tmp, write, run):
+    # The given's default imports B. B can load A with a fill, but importing B from unfilled A cycles.
+    write("cycle-a.disp", 'given X : Any := use "cycle-b.disp"\na : Nat := 1\ntest a = 1\n')
+    write("cycle-b.disp", 'let held := use "cycle-a.disp" { X := 1 }\nb : Nat := 1\n')
+    write("cycle-seed.disp", 'open use "cycle-b.disp"\ntest b = 1\n')
+    cache = {"DISP_MOD_CACHE_DIR": str(tmp / "context-cache")}
+    flags = ("test", "--verify", "--profile")
+    for enabled in ("0", "1"):
+        env = cache | {"DISP_MOD_CACHE": enabled}
+        run(*flags, "--stdin", stdin="cycle-seed.disp\ncycle-a.disp\ncycle-seed.disp\n\n",
+            output=("RESULT 1 PASS 1 0 cycle-seed.disp\nRESULT 2 FAIL 0 0 cycle-a.disp\n"
+                    "RESULT 3 PASS 1 0 cycle-seed.disp\n"),
+            code=1, error="cycle-b.disp: import cycle: cycle-a.disp", extra=env)
+        run(*flags, "cycle-a.disp", code=1, error="cycle-b.disp: import cycle: cycle-a.disp", extra=env)
+        run(*flags, "cycle-seed.disp", "cycle-a.disp", code=1,
+            error="cycle-b.disp: import cycle: cycle-a.disp", extra=env)
+
+    write("limited.disp", "ident : Nat -> Nat := {n} => n\n")
+    write("use-limited.disp", 'open use "limited.disp"\ntest ident(2) = 2\n')
+    run(*flags, "use-limited.disp", extra=cache)
+    strict = "full:0:1"
+    reason = "limited.disp: kernel verification failed"
+    run(*flags, "--proof-policy=" + strict, "use-limited.disp", code=1, error=reason, extra=cache)
+    env = cache | {"DISP_PROOF_POLICY": strict}
+    run(*flags, "use-limited.disp", code=1, error=reason, extra=env)
+    run(*flags, "--proof-policy=full", "use-limited.disp", extra=env)
 
 
 def incremental_roots(write, run_session):
@@ -335,6 +387,18 @@ def incremental_roots(write, run_session):
     ])
     if "kernel verification failed: x" not in err:
         raise AssertionError(("invalid explicit proof accepted", err))
+
+    # An explicit proof can use an earlier certificate without referring to its source name.
+    imports = 'open use raw "lib/theories/tactics.disp"\n'
+    premise, consumer = "let premise : Nat := 16\n", "consumer : Nat := 16 by p_check(1)\n"
+    err = check([
+        (imports + premise + consumer, "PASS 0 0", (2, 0, 0)),
+        (imports + premise.replace("16", "15") + consumer, "FAIL 0 0", None),
+        (imports + consumer + premise, "FAIL 0 0", None),
+        (imports + premise + consumer, "PASS 0 0", (2, 2, 2)),
+    ])
+    if err.count("kernel verification failed: consumer") != 2 or " 1 2 by\n" not in err:
+        raise AssertionError(("incorrect implicit certificate selection", err))
 
     # The consumer reads no name from the premise. Replay finds it by looking
     # for the identity function in the pool of previously verified certificates.

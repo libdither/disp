@@ -1,5 +1,5 @@
 // Content-addressed persistent verified-module disk cache (`lib/frontend/mod_cache.disp`).
-// Keys every cached `ModArt` by running compiler `/proc/self/exe` SHA-256, raw/checked mode,
+// Keys every cached `ModArt` by compiler and proof policy, raw/checked mode,
 // and canonical path, binds metadata integrity with a hardware `AF_ALG` digest + `END` counts,
 // and verifies every transitive source SHA-256, import/syntax resolution, and `.dag` SHA-256
 // before loading via validated `IO.load_elf_dag`.
@@ -69,11 +69,13 @@ raw let rec mc_srcs_safe := {srcs} =>
 		mc_path_safe(p) && raw_len(sha) == 64 && mc_srcs_safe(srcs.tail)
 	}
 
+raw let mc_kind := {kind} => kind == "dep" || kind == "raw" || kind == "syn"
+
 raw let rec mc_ress_safe := {ress} =>
 	if (ress.is_nil) { true }
 	else {
 		let (kind, (base, (req, res))) := ress.head
-		(kind == "dep" || kind == "syn") &&
+		mc_kind(kind) &&
 		mc_path_safe(base) && mc_path_safe(req) && mc_path_safe(res) &&
 		mc_ress_safe(ress.tail)
 	}
@@ -169,6 +171,12 @@ raw mc_init_io := {norm_fn, join_fn} => {
 	}
 }
 
+/// Bind both the cache lookup and the metadata check to the effective discovery policy.
+raw mc_with_policy := {dc, policy} => {
+	let (enabled, exe_sha, dir, prefix) := dc
+	(enabled, sha256_hex(raw_str_concat([exe_sha, "|policy|", policy])), dir, prefix)
+}
+
 raw let mc_key := {dc, is_r, canon} => {
 	let (_en, exe_sha, _dir, _pfx) := dc
 	sha256_hex(raw_str_concat(["mod-v2|", exe_sha, "|", if (is_r) { "1" } else { "0" }, "|", canon]))
@@ -248,7 +256,7 @@ raw let rec mc_parse_lines := {lines, srcs_rev, ress_rev} =>
 			let base := cols.tail.tail.head
 			let req := cols.tail.tail.tail.head
 			let res := cols.tail.tail.tail.tail.head
-			if (kind != "dep" && kind != "syn") { t }
+			if (not(mc_kind(kind))) { t }
 			else { mc_parse_lines(lines.tail, srcs_rev, cons((kind, (base, (req, res))), ress_rev)) }
 		} else { t }
 	}
