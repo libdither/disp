@@ -1,0 +1,89 @@
+open use "../surface.disp"
+open use "../base.disp"
+open use "../eq.disp"
+open use "../presheaf.disp"
+
+let elab_settings := cons(("seed_depth", 12), elab_settings)
+
+/// Hom equality is supplied independently of the code representing a map.
+SetoidCat : Type_1 := Sigma(Cat, {C} => {
+	let (obj, hom, _, _) := C
+	{x : obj, y : obj} -> hom(x, y) -> hom(x, y) -> Type_0
+})
+
+impl SetoidCat {
+	IsLawful : SetoidCat -> Type_0 := {S} => {
+		let (obj, hom, id_m, comp_m) := S.fst
+		let rel := S.snd
+		Record {
+			equiv : {x : obj, y : obj} -> IsEquivRel(hom(x, y), rel(x, y))
+			resp : {x : obj, y : obj, z : obj, g : hom(y, z), k : hom(y, z), f : hom(x, y), h : hom(x, y)} ->
+				rel(y, z, g, k) -> rel(x, y, f, h) -> rel(x, z, comp_m(x, y, z, g, f), comp_m(x, y, z, k, h))
+			id_l : {x : obj, y : obj, f : hom(x, y)} -> rel(x, y, comp_m(x, y, y, id_m(y), f), f)
+			id_r : {x : obj, y : obj, f : hom(x, y)} -> rel(x, y, comp_m(x, x, y, f, id_m(x)), f)
+			assoc : {w : obj, x : obj, y : obj, z : obj, h : hom(y, z), g : hom(x, y), f : hom(w, x)} ->
+				rel(w, z, comp_m(w, y, z, h, comp_m(w, x, y, g, f)), comp_m(w, x, z, comp_m(x, y, z, h, g), f))
+		}
+	}
+
+	/// A small family of presheaves with pointwise equality of natural transformations.
+	presheaves : {I : Type_0, Obj : Type_0, Hom : Obj -> Obj -> Type_0} ->
+		(I -> PSh(Obj, Hom)) -> SetoidCat :=> {X} =>
+		((I, {i, j} => PSh.Hom(Obj, Hom, X(i), X(j)),
+			{i} => PSh.id_hom(Obj, Hom, X(i)),
+			{i, j, k} => PSh.comp_hom(Obj, Hom, X(i), X(j), X(k))),
+		 {i, _j, f, g} => {c : Obj, v : X(i).fst(c)} -> Eq(f.fst(c, v), g.fst(c, v)))
+
+	presheaves_lawful : {I : Type_0, Obj : Type_0, Hom : Obj -> Obj -> Type_0, X : I -> PSh(Obj, Hom)} ->
+		SetoidCat.IsLawful(SetoidCat.presheaves(I, Obj, Hom, X)) :=> (
+			{_i, _j} => ({_f, _c, _v} => qed,
+				{_f, _g, p, c, v} => seq(p(c, v), qed),
+				{_f, _g, _h, p, q, c, v} => seq(p(c, v), seq(q(c, v), qed))),
+			{_i, _j, _k, _g, _g2, f, _f2, p, q, c, v} => seq(q(c, v), seq(p(c, f.fst(c, v)), qed)),
+			{_i, _j, _f, _c, _v} => qed,
+			{_i, _j, _f, _c, _v} => qed,
+			{_i, _j, _k, _l, _h, _g, _f, _c, _v} => qed)
+}
+
+impl PSh {
+	/// Pair a Kripke function with naturality along every further restriction.
+	NaturalExp : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z),
+		X : PSh(Obj, Hom), Y : PSh(Obj, Hom), c : Obj} -> Type_0 :=>
+		Sigma(PSh.exp(Obj, Hom, comp_m, X, Y).fst(c), {k} =>
+			{e : Obj, d : Obj, h : Hom(e, d), f : Hom(d, c), v : X.fst(d)} ->
+				Eq(Y.snd(e, d, h, k(d, f, v)), k(e, comp_m(e, d, c, f, h), X.snd(e, d, h, v))))
+
+	NaturalPi : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z),
+		X : PSh(Obj, Hom), B : PSh.Fam(Obj, Hom, X), c : Obj} -> Type_0 :=>
+		Sigma(PSh.pi(Obj, Hom, comp_m, X, B).fst(c), {k} =>
+			{e : Obj, d : Obj, h : Hom(e, d), f : Hom(d, c), v : X.fst(d)} ->
+				Eq(B.snd(e, d, h, v, k(d, f, v)), k(e, comp_m(e, d, c, f, h), X.snd(e, d, h, v))))
+}
+
+impl Day {
+	/// A map out of the coend must identify both presentations of a restriction.
+	Balanced : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z),
+		ten : Obj -> Obj -> Obj,
+		map : {a : Obj, u : Obj, b : Obj, v : Obj} -> Hom(a, u) -> Hom(b, v) -> Hom(ten(a, b), ten(u, v)),
+		X : PSh(Obj, Hom), Y : PSh(Obj, Hom), c : Obj, R : Type_0} ->
+		(Day.tensor(Obj, Hom, comp_m, ten, X, Y).fst(c) -> R) -> Type_0 :=> {out} =>
+		{a : Obj, u : Obj, b : Obj, v : Obj, f : Hom(a, u), g : Hom(b, v),
+			h : Hom(c, ten(a, b)), x : X.fst(u), y : Y.fst(v)} ->
+			Eq(out((a, b, h, X.snd(a, u, f, x), Y.snd(b, v, g, y))),
+				out((u, v, comp_m(c, ten(a, b), ten(u, v), map(a, u, b, v, f, g), h), x, y)))
+
+	/// Two witnesses agree when no balanced map into a small type separates them.
+	CoendEq : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
+		comp_m : {x : Obj, y : Obj, z : Obj} -> Hom(y, z) -> Hom(x, y) -> Hom(x, z),
+		ten : Obj -> Obj -> Obj,
+		map : {a : Obj, u : Obj, b : Obj, v : Obj} -> Hom(a, u) -> Hom(b, v) -> Hom(ten(a, b), ten(u, v)),
+		X : PSh(Obj, Hom), Y : PSh(Obj, Hom), c : Obj} -> {
+			let Wits := Day.tensor(Obj, Hom, comp_m, ten, X, Y).fst(c)
+			Wits -> Wits -> Type_1
+		} :=> {l, r} =>
+		{R : Type_0, out : Day.tensor(Obj, Hom, comp_m, ten, X, Y).fst(c) -> R} ->
+			Day.Balanced(Obj, Hom, comp_m, ten, map, X, Y, c, R, out) -> Eq(out(l), out(r))
+}

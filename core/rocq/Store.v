@@ -14,6 +14,7 @@ Record SoundStore := {
   clear : pair_fst_m initial = tFalse;
   start : forall i, read i initial = TLeaf;
   flag : forall i e l, pair_fst_m (push i e l) = pair_fst_m e;
+  prune_read : forall i e, read i (TFork tTrue (pair_snd_m e)) = read i e;
   self : forall i, shares i i = true;
   update : forall i j e l, read j (push i e l) =
     if shares i j then TFork l (read j e) else read j e
@@ -88,6 +89,8 @@ Qed.
 
 Inductive SameHistory (s t : SoundStore) (home : Tree -> Bucket) : Tree -> Tree -> Prop :=
   | HistEmpty : SameHistory s t home (initial s) (initial t)
+  | HistPrune {x y} (h : SameHistory s t home x y) :
+    SameHistory s t home (TFork tTrue (pair_snd_m x)) (TFork tTrue (pair_snd_m y))
   | HistPush {x y} (h : SameHistory s t home x y) (l : Tree) :
     SameHistory s t home (push s (home (pair_fst_m l)) x l) (push t (home (pair_fst_m l)) y l).
 
@@ -95,8 +98,9 @@ Lemma history_project {s t home x y} (h : SameHistory s t home x y)
     (keep : Tree -> bool) i (route : forall k, keep k = true -> home k = i) :
     tagLog keep (read s i x) = tagLog keep (read t i y).
 Proof.
-  induction h as [|x y h ih l].
+  induction h as [|x y h ih|x y h ih l].
   - rewrite !empty_log. reflexivity.
+  - rewrite !prune_read. exact ih.
   - destruct (keep (pair_fst_m l)) eqn:k.
     + rewrite (route _ k), !(log_hit _ _ _ _ _ k), ih. reflexivity.
     + rewrite !(log_frame _ _ _ _ _ _ k), ih. reflexivity.

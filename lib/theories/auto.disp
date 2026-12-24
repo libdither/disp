@@ -151,14 +151,19 @@ raw let with_step_goal := {steps, proof} =>
 	else { t(ProofOp.Pure_StepGoal(steps).with_k(proof.fst)) }
 
 /// Backtrack over verified signatures if the argument or the continuation fails.
-raw let rec try_signatures := {fn, attempt, facts} =>
+// A miss only survives within this invocation of attempt. Its closure fixes
+// the row, context, remaining budgets, continuation and ancestor path.
+raw let rec remaining_signatures := {fn, attempt, facts, failed} =>
 	if let Fork(hd, tl) = facts {
 		let (tag, payload) := hd
-		if (tag == ENV_PI && payload.fst == fn) {
+		if (tag == ENV_PI && payload.fst == fn && not(row_has(failed, payload.snd))) {
 			let result := attempt(fn, payload.snd)
-			if (is_stem(result)) { result } else { try_signatures(fn, attempt, tl) }
-		} else { try_signatures(fn, attempt, tl) }
+			if (is_stem(result)) { result }
+			else { remaining_signatures(fn, attempt, tl, cons(payload.snd, failed)) }
+		} else { remaining_signatures(fn, attempt, tl, failed) }
 	} else { t }
+
+raw let try_signatures := {fn, attempt, facts} => remaining_signatures(fn, attempt, facts, [])
 
 raw let try_pi := {row, env, f, x, attempt} =>
 	if (app_head(row, env, f, x)) {
@@ -1079,17 +1084,23 @@ raw let check_value := {share, row, go, go_cut, stuck, init_d, depth, fl, ctx, g
 
 // A failed argument proof can request the same application again. Backtrack
 // when the goal and all its premises already occur on this search path.
-raw let rec synth_goal := {share, row, fl, init_d, depth, ctx, goal, path} =>
-	if (is_zero(fl) || row_has(path, (ctx, goal))) { t }
+raw let rec synth_goal := {share, row, fl, init_d, depth, ctx, goal, path, levels, choices} =>
+	if (is_zero(levels) || is_zero(fl) || row_has(path, (ctx, goal))) { t }
 	else if (ctx.env.pruned) { t(ProofOp.Pure_Check(0)) }
 	else {
-		let go := {d, c, g} => synth_goal(share, row, nat_pred(fl), init_d, d, c, g, cons((ctx, goal), path))
-		let stuck := {g, f, x, st} => handle_stuck(go, go(init_d), row, depth, fl, ctx, g, f, x, st)
+		let ancestors := cons((ctx, goal), path)
+		let descend := {left, d, c, g} =>
+			synth_goal(share, row, fl, init_d, d, c, g, ancestors, nat_pred(levels), left)
+		let go := descend(choices)
+		let branch := descend(nat_pred(choices))
+		let stuck := {g, f, x, st} =>
+			if (is_zero(choices)) { t }
+			else { handle_stuck(branch, branch(init_d), row, depth, fl, ctx, g, f, x, st) }
 		if let Goal.Eff(m) = goal {
 			let app := if (Mach.is_m_run(m) && row_has(row, Cap.Pi) && row_has(row, Cap.Univ)) {
 				let ms := m.snd
 				let ms2 := ms.snd
-				if (is_fork(ms2.snd)) { formation_app(go, depth, fl, ctx, goal, m) } else { t }
+				if (is_fork(ms2.snd) && not(is_zero(choices))) { formation_app(branch, depth, fl, ctx, goal, m) } else { t }
 			} else { t }
 			if (is_stem(app)) { app }
 			else {
@@ -1108,9 +1119,22 @@ raw let rec synth_goal := {share, row, fl, init_d, depth, ctx, goal, path} =>
 		} else { synth_effect(row, go, stuck, init_d, depth, fl, ctx, goal, goal) }
 	}
 
+/// Fuel bounds each evaluation. Levels count proof descent. Choices bound
+/// speculative stuck-goal and formation searches along a branch.
+raw auto_cert_limits := {row, depth, fuel, levels, choices, ctx, goal} =>
+	synth_goal(false, row, fuel, depth, depth, ctx, goal, [], levels, choices)
+
+/// Apply a known Pi signature and continue under its fresh memoized result.
+raw apply_lemma := {row, depth, fuel, ctx, fn, sig, arg, cont} =>
+	if (row_has(row, Cap.Pi) && env_has_pair(ctx.env.facts, ENV_PI, fn, sig)) {
+		if let Stem(ty) = eval_mach(ctx.env, fuel, Mach.MRun(sig.snd, arg, nil)) {
+			emit_app({d, c, g} => auto_cert_limits(row, d, fuel, fuel, fuel, c, g), cont, depth, fuel, ctx, fn, sig, arg, ty)
+		} else { t }
+	} else { t }
+
 /// Untrusted cert-generator over an explicit `(ctx, goal)`: returns `Some(pf)` or `None` (`t`).
 raw auto_cert_goal := {row, depth, fuel, ctx, goal} =>
-	synth_goal(false, row, fuel, depth, depth, ctx, goal, [])
+	auto_cert_limits(row, depth, fuel, fuel, fuel, ctx, goal)
 
 /// A stem in a Transfer's proof slot requests a closed formation lemma.
 /// Inspect only proof continuations. Operation arguments are arbitrary trees.
@@ -1143,7 +1167,7 @@ raw let rec cut_formations := {prove, types, pf} =>
 /// Open or higher-universe formations can still use ordinary local search.
 raw auto_cert_env := {row, depth, fuel, env, T, v} => {
 	let solve := {share, e, ty, x} => synth_goal(share, row, fuel, depth, depth, Ctx.new(e, 0),
-		goal_call(v_conc(ty), v_conc(x)), [])
+		goal_call(v_conc(ty), v_conc(x)), [], fuel, fuel)
 	if (not(row_has(row, Cap.Univ))) { solve(false, env, T, v) }
 	else if let Stem(pf) = solve(true, env, T, v) {
 		let prove := {X} => solve(false, empty_env, Type_0, X)

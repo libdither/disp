@@ -1,0 +1,33 @@
+open use "../surface.disp"
+raw open use raw "../theories/auto.disp"
+open use "../base.disp"
+open use "../presheaf.disp"
+open use "../presheaf/enriched.disp"
+
+let hom := {_x, _y} => Unit
+let comp := {_x, _y, _z, _g, _f} => t
+let X := PSh.const(Unit, hom, Bool)
+let family := {_} => X
+let maps := SetoidCat.presheaves(Unit, Unit, hom, family)
+let laws := SetoidCat.presheaves_lawful(Unit, Unit, hom, family)
+let refl := laws.fst(t, t).fst
+let sym := { let (_, symmetry, _) := laws.fst(t, t); symmetry }
+let trans := { let (_, _, transitivity) := laws.fst(t, t); transitivity }
+let f := PSh.id_hom(Unit, hom, X)
+test refl(f, t, false) = qed
+test sym(f, f, refl(f), t, true) = qed
+test trans(f, f, f, refl(f), refl(f), t, false) = qed
+let prove := b_check_row(ROW_FULL, 8, 2048)
+test prove(maps.snd(t, t, f, f), refl(f)) = true
+let flip := ({_c, x} => not(x), {_x, _y, _f, _v} => qed)
+test prove(maps.snd(t, t, f, flip), refl(f)) = false
+let k := {_d, _g, v} => v
+let natural := (k, {_e, _d, _h, _g, _v} => qed)
+test prove(PSh.NaturalExp(Unit, hom, comp, X, X, t), natural) = true
+let B := ({_d, _v} => Bool, {_e, _d, _h, _v, y} => y)
+test prove(PSh.NaturalPi(Unit, hom, comp, X, B, t), natural) = true
+let ten := {_a, _b} => t
+let map := {_a, _u, _b, _v, _f, _g} => t
+let w := (t, t, t, false, true)
+let rel := Day.CoendEq(Unit, hom, comp, ten, map, X, X, t)
+test prove(rel(w, w), {_R, _out, _balanced} => qed) = true

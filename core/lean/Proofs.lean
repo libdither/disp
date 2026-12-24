@@ -494,6 +494,7 @@ theorem store_observations {s t home x y} (h : SameHistory s t home x y)
   constructor
   · induction h with
     | empty => rw [s.clear, t.clear]
+    | prune => rfl
     | push _ _ ih => rw [s.flag, t.flag, ih]
   have hm := h.project (matchesTag (natToTree 9)) (home (natToTree 9)) (fun _ e => congrArg home (match_eq e))
   refine ⟨by rw [← memo_log, hm, memo_log], ?_⟩

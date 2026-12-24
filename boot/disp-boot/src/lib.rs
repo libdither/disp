@@ -956,7 +956,7 @@ mod tests {
         let got = sha256::merkle_hash_tree(&mut a, m.get_export("check_cert").unwrap());
         assert_eq!(
             got,
-            "af36819faf4757292f7276ffe72f3e3f551f240a3bdab7d5ef2e1b45e64cb9b3",
+            "2f0eee5e48c24f52f83ff0bcdfa9c1f6393e0eb597bc5419778497220ffa49be",
             "stage0 compiled core/kernel.disp:check_cert must match core/kernel.lock.json bit-for-bit"
         );
     }
@@ -965,23 +965,43 @@ mod tests {
     // reporting the cold evaluator work and the size of the shared proof DAG.
     #[test]
     fn recursor_profiles() {
+        proof_profiles("recursor_cases", &[]);
+    }
+
+    #[test]
+    fn refinement_profiles() {
+        proof_profiles("refinement_cases", &["presheaf_case", "per_case", "reader_case"]);
+    }
+
+    fn proof_profiles(module: &str, fixtures: &[&str]) {
         use arena::Node::{Fork, Stem};
         let mut a = arena::Arena::new();
-        let path = repo_root().join("lib/theories/recursor_cases.disp");
+        let path = repo_root().join(format!("lib/theories/{module}.disp"));
         let m = stage0::Stage0Compiler::default().compile_file(&mut a, &path, false, vec![]).unwrap();
-        let mut cases = m.get_export("comparisons").unwrap();
         let measure = |a: &mut arena::Arena, case| {
             a.memo = memo::Memo::new();
             let mut budget = 100_000_000;
             let start = a.interactions;
             let result = a.reduce(m.get_export("search_case").unwrap(), case, &mut budget).unwrap();
             let Stem(proofs) = a.node(result) else { panic!("proof search failed") };
+            let search = a.interactions - start;
             let words = pack_trees_dag_fast(a, &[proofs]).2;
-            let steps = a.interactions - start;
+            a.memo = memo::Memo::new();
+            let mut budget = 100_000_000;
+            let start = a.interactions;
+            let clock = std::time::Instant::now();
             let replay = a.reduce(m.get_export("replay_case").unwrap(), case, &mut budget).unwrap();
             assert_eq!(a.reduce(replay, proofs, &mut budget).unwrap(), arena::LEAF_ID);
-            (steps, words)
+            (search, words, a.interactions - start, clock.elapsed())
         };
+        eprintln!("(search interactions, DAG words, cold replay interactions, replay time)");
+        if !fixtures.is_empty() {
+            for name in fixtures {
+                eprintln!("{name} {:?}", measure(&mut a, m.get_export(name).unwrap()));
+            }
+            return;
+        }
+        let mut cases = m.get_export("comparisons").unwrap();
         for name in ["add", "mul", "append", "ack", "lookup"] {
             let Fork(pair, tail) = a.node(cases) else { panic!("missing {name}") };
             let Fork(elim, fix) = a.node(pair) else { panic!("missing comparison") };

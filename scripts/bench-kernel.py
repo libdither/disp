@@ -28,10 +28,11 @@ def main():
     args = parser.parse_args()
     os.environ["DISP_ROOT"] = str(Path.cwd())
     # Resolve the common cases against the build under test, even for an older fixture.
-    source = args.cases.read_text().replace('"../lib/', '"lib/')
-    for name in ("primitives", "eff", "sym_machine", "kernel"):
+    source = args.cases.read_text().replace('"../lib/', '"lib/').replace('"../test/', '"test/')
+    for name in ("primitives", "eff", "sym_machine", "store_flat", "kernel"):
         source = source.replace(f'"{name}.disp"', f'"core/{name}.disp"')
     with TemporaryDirectory() as scratch:
+        (Path(scratch) / "test").symlink_to(Path.cwd() / "test", target_is_directory=True)
         cases = Path(scratch) / "core.disp"
         cases.write_text(source)
         inputs = [cases]

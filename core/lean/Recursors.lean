@@ -19,8 +19,10 @@ private theorem advance_inv {m r} (k : Nat) (h : Reaches m r) : Reaches (mAdvanc
   | zero => exact h
   | succ k ih => exact ih ((reaches_iff_step m r).mp h)
 
-theorem sigma_split {A F x y r} (e : EvalsTo (tSigma A F) (.fork x y) r) :
-    ∃ m, EvalsTo A x m ∧ Seq m (secondField F x y) r := by
+theorem sigma_start (A F x y : Tree) :
+    mAdvance 66 (mStart (tSigma A F) (.fork x y)) =
+      Machine.run (.fork (.stem (.fork (.stem (.fork .leaf t_and_then)) A))
+        (.fork .leaf (secondField F x y))) x [] := by
   -- Separate the two projections of the family from the projections of its argument.
   let first := Tree.fork (.stem (.fork .leaf t_and_then)) A
   let call := Tree.fork (.stem (.fork .leaf (.stem (.stem first)))) tFalse
@@ -32,10 +34,12 @@ theorem sigma_split {A F x y r} (e : EvalsTo (tSigma A F) (.fork x y) r) :
   have start : mAdvance 15 pending =
       mDeliver x [.res (.fork (.stem first) (.fork .leaf (secondField F x y)))] := by
     cases x <;> cases y <;> rfl
-  have h := advance_inv 51 e
-  rw [prepare] at h
-  have h := advance_inv 15 h
-  rw [start, mDeliver_res] at h
+  rw [show 66 = 51+15 from rfl, mAdvance_add, prepare, start, mDeliver_res]
+
+theorem sigma_split {A F x y r} (e : EvalsTo (tSigma A F) (.fork x y) r) :
+    ∃ m, EvalsTo A x m ∧ Seq m (secondField F x y) r := by
+  have h := advance_inv 66 e
+  rw [sigma_start] at h
   have h' := reaches_run_fork_inv (reaches_run_fork_inv h)
   rw [mRule_SK] at h'
   obtain ⟨m, t, hm, ht, seq⟩ := (and_then_s (mStart A x) (.fork .leaf (secondField F x y)) x r).mp
@@ -43,13 +47,13 @@ theorem sigma_split {A F x y r} (e : EvalsTo (tSigma A F) (.fork x y) r) :
   cases evalsTo_det ht (evals_K _ _)
   exact ⟨m, hm, seq⟩
 
-private theorem field_inv {B F x y r} (family : EvalsTo F x B)
-    (h : EvalsTo (secondField F x y) tTrue r) : EvalsTo B y r := by
+theorem field_eval {B F x y r} (family : EvalsTo F x B)
+    : EvalsTo (secondField F x y) tTrue r ↔ EvalsTo B y r := by
   have call : EvalsTo (delayed_m F x) tTrue B := evals_S (evals_K _ _) (evals_K _ _) family
-  exact (sealed_eval call).mp h
+  exact sealed_eval call
 
 theorem pair_second_inv {B x y r} (h : EvalsTo (secondField (.fork .leaf B) x y) tTrue r) :
-    EvalsTo B y r := field_inv (evals_K _ _) h
+    EvalsTo B y r := (field_eval (evals_K _ _)).mp h
 
 theorem pair_up {n A B x y} (h : BUp (n+1) (tPair A B) (.fork x y)) :
     BUp (n+1) A x ∧ BUp (n+1) B y := by
@@ -72,7 +76,7 @@ theorem in_domain {n A x arg}
   | fork a b =>
     obtain ⟨left, ⟨r, e, ok⟩, _⟩ := BUp_and_then_inv up (fun _ => sigma_split)
     have call : EvalsTo (sealedFn t_eq_with x) a (tEq a x) := evals_S (Eq_l1 a) (evals_K _ _) (Eq_l2 _ _)
-    have hb := field_inv call e
+    have hb := (field_eval call).mp e
     have ty : EffTy 0 (tEq a x) (fun v => EvalsTo (tEq a x) v tTrue) := by
       apply tySemEff_bool
       intro v s hv

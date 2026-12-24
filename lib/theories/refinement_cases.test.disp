@@ -1,0 +1,14 @@
+open use "../surface.disp"
+open use "../base.disp"
+open use "../per.disp"
+open use "../presheaf.disp"
+let Cases := use raw "refinement_cases.disp"
+
+let replay := {example} => if let Stem(proofs) = Cases.search_case(example) {
+	Cases.replay_case(example, proofs)
+} else { false }
+test replay(Cases.presheaf_case) = true
+test ({ let (_, _, value) := Cases.per_case.fst; value }) = PER.disc_is_per(Bool)
+test replay(Cases.per_case) = true
+test replay(Cases.reader_case) = true
+test Cases.replay_case(Cases.reader_case, []) = false
