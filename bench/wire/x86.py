@@ -15,7 +15,7 @@ from statistics import median, quantiles
 import subprocess
 from time import perf_counter_ns
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 DISP = Path(os.environ.get("DISP_NATIVE") or ROOT / ".disp-cache/native/disp")
 BOOT = ROOT / "boot/disp-boot/target/release/disp-boot"
 if not BOOT.exists() and "CARGO_TARGET_DIR" in os.environ:

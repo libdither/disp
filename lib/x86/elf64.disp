@@ -17,7 +17,7 @@ raw open use raw "../enum.disp"
 raw open use raw "../wasm/u64.disp"
 raw open use raw "isa.disp"
 raw open use raw "emit.disp"
-raw open use raw "../wire/rt_fork_asm.disp"
+raw open use raw "rt_fork.disp"
 
 // ---- 1. ELF64 header/program-header helpers and word-mode emitter
 
@@ -743,21 +743,7 @@ raw let mark_alive := {id, ok} => [
 ]
 
 raw let rt_fork_elf_ins := {ins} => ElfAsm.EIns(ins)
-// Proven 6->2 `rt_mk_fork` toggle (`lib/wire/rt_fork.disp`); keep baseline active unless A/B clears `generation.disp`.
-raw let RT_FORK_USE_OPT := false
-raw let RT_FORK_ALIGN_PAD := false
-raw let RT_FORK_NOP12 := [
-	ElfAsm.EIns(XInstr.Nop), ElfAsm.EIns(XInstr.Nop), ElfAsm.EIns(XInstr.Nop), ElfAsm.EIns(XInstr.Nop),
-	ElfAsm.EIns(XInstr.Nop), ElfAsm.EIns(XInstr.Nop), ElfAsm.EIns(XInstr.Nop), ElfAsm.EIns(XInstr.Nop),
-	ElfAsm.EIns(XInstr.Nop), ElfAsm.EIns(XInstr.Nop), ElfAsm.EIns(XInstr.Nop), ElfAsm.EIns(XInstr.Nop)
-]
-raw let RT_FORK_ASM := elf64_cat(
-	if (RT_FORK_USE_OPT && RT_FORK_ALIGN_PAD) { RT_FORK_NOP12 } else { [] },
-	cons(
-		ElfAsm.ELbl(LBL_RT_MK_FORK),
-		map(if (RT_FORK_USE_OPT) { rt_fork_opt_x86 } else { rt_fork_base_x86 }, rt_fork_elf_ins)
-	)
-)
+raw let RT_FORK_ASM := cons(ElfAsm.ELbl(LBL_RT_MK_FORK), map(rt_fork_base_x86, rt_fork_elf_ins))
 
 raw let RT_ASM_A_PRE := [
 	// rt_whnf_word(rdi=ctx, rsi=h) -> rax = base_ptr[h] (materializes tag-3 JIT partial on demand)

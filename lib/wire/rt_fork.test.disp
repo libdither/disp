@@ -10,6 +10,7 @@ open use raw "../x86/eval.disp"
 open use raw "../x86/emit.disp"
 open use raw "../x86/verify.disp"
 open use raw "x86_state.disp"
+open use raw "../x86/rt_fork.disp"
 open use raw "rt_fork_asm.disp"
 
 let base_bytes := x86_emit(rt_fork_base_x86)
