@@ -16,8 +16,10 @@ import tempfile
 import threading
 from time import perf_counter_ns, sleep
 
-ROOT = Path(__file__).resolve().parents[1]
-DISP = Path(os.environ.get("DISP_NATIVE") or ROOT / ".disp-cache/native/disp")
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+MANIFEST = (HERE / "Cargo.toml").relative_to(ROOT)
+DISP = Path(os.environ.get("DISP_NATIVE") or ROOT / "bin/disp")
 PROOFS = {
     "TripleX": ("triple_x", 1),
     "FiveX": ("five_x", 1),
@@ -50,7 +52,7 @@ def run_local(command, seconds=600, stdin=None):
 def benchmark(args, host, *flags, archive=None):
     command = [
         "cargo", "run", "--quiet", "--locked", "--release",
-        "--manifest-path", "boot/disp-boot/Cargo.toml", "--bin", "disp-boot", "--", *flags,
+        "--manifest-path", str(MANIFEST), "--", *flags,
     ]
     stdin = None
     if archive is not None:

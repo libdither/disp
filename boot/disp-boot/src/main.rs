@@ -4,10 +4,6 @@
 //!   disp-boot run-file [--raw] [--entry=main] [--allow-all-io] <file.disp> [-- <args...>]
 //!   disp-boot test [--raw] <file.disp>
 //!   disp-boot bench-x86 --a=HEX --b=HEX --args=U64,U64,U64,U64 [--mem=U64,...] [--reps=N] [--pairs=N] [--samples=N]
-//!   disp-boot wire-synth [--max-size=1..12] [--budget=N] [--threads=N]
-//!   disp-boot wire-evolve [--gens=N] [--budget=N] [--horizon=N] [--threads=N]
-//!   disp-boot wire-track-b --gen=1..4 [--archive-json=PATH] [--threads=N]
-//!   disp-boot wire-evolve-study [--threads=N]
 //!   disp-boot hash [--raw] <file.disp> <export_name>
 //!   disp-boot bootstrap [--root=.] -o <out_elf64>
 //!   disp-boot run-dag [--strict-kernel] [--allow-all-io] <image.dag> [-- <args...>]
@@ -84,12 +80,7 @@ fn try_run_embedded() -> bool {
     true
 }
 
-const USAGE: &str = "usage: disp-boot <run-file|test|hash|bootstrap|run-dag|pack|bench-x86|wire-synth|wire-evolve|wire-evolve-study|wire-track-b> ...";
-
-fn positive(name: &str, value: &str) -> usize {
-    value.parse().ok().filter(|&n| n > 0)
-        .unwrap_or_else(|| die(&format!("{name} requires a positive integer")))
-}
+const USAGE: &str = "usage: disp-boot <run-file|test|hash|bootstrap|run-dag|pack|bench-x86> ...";
 
 fn main() {
     if try_run_embedded() {
@@ -314,90 +305,6 @@ fn main() {
                 let _ = std::fs::set_permissions(&out_p, std::fs::Permissions::from_mode(0o755));
             }
             println!("disp-boot: packed {out_p} ({} bytes)", packed.len());
-        }
-        "wire-synth" => {
-            let mut max_size = 5usize;
-            let mut max_candidates = 100_000u64;
-            let mut threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
-            for a in &args[1..] {
-                if let Some(v) = a.strip_prefix("--max-size=") {
-                    max_size = v.parse().ok().filter(|n| (1..=12).contains(n))
-                        .unwrap_or_else(|| die("--max-size must be in 1..=12"));
-                } else if let Some(v) = a.strip_prefix("--budget=") {
-                    max_candidates = v.parse().unwrap_or_else(|_| die("invalid --budget"));
-                } else if let Some(v) = a.strip_prefix("--threads=") {
-                    threads = positive("--threads", v);
-                } else {
-                    die(&format!("wire-synth: unknown arg {a:?}"));
-                }
-            }
-            match disp_boot::wire::run_synth_benchmark(max_size, max_candidates, threads) {
-                Ok(out) => println!("{out}"),
-                Err(e) => die(&e),
-            }
-        }
-        "wire-evolve" => {
-            let mut generations = 4usize;
-            let mut budget = 120usize;
-            let mut horizon = 500u64;
-            let mut threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
-            for a in &args[1..] {
-                if let Some(v) = a.strip_prefix("--gens=") {
-                    generations = positive("--gens", v);
-                } else if let Some(v) = a.strip_prefix("--budget=") {
-                    budget = v.parse().unwrap_or_else(|_| die("invalid --budget"));
-                } else if let Some(v) = a.strip_prefix("--horizon=") {
-                    horizon = v.parse().unwrap_or_else(|_| die("invalid --horizon"));
-                } else if let Some(v) = a.strip_prefix("--threads=") {
-                    threads = positive("--threads", v);
-                } else {
-                    die(&format!("wire-evolve: unknown arg {a:?}"));
-                }
-            }
-            match disp_boot::wire::run_recursive_evolve(generations, budget, horizon, threads) {
-                Ok(out) => println!("{out}"),
-                Err(e) => die(&e),
-            }
-        }
-        "wire-track-b" => {
-            let mut gen = None;
-            let mut archive = None;
-            let mut threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
-            for a in &args[1..] {
-                match a.split_once('=') {
-                    Some(("--gen", v)) if gen.is_none() => {
-                        gen = Some(v.parse().ok().filter(|n| (1..=4).contains(n))
-                            .unwrap_or_else(|| die("--gen must be in 1..=4")));
-                    }
-                    Some(("--archive-json", v)) if archive.is_none() => archive = Some(v),
-                    Some(("--threads", v)) => threads = positive("--threads", v),
-                    _ => die(&format!("wire-track-b: unknown or repeated arg {a:?}")),
-                }
-            }
-            let gen = gen.unwrap_or_else(|| die("wire-track-b requires --gen=1..4"));
-            let json = match archive {
-                None => "[]".to_owned(),
-                Some("-") => std::io::read_to_string(std::io::stdin()).unwrap_or_else(|e| die(&e.to_string())),
-                Some(path) => std::fs::read_to_string(path).unwrap_or_else(|e| die(&format!("{path}: {e}"))),
-            };
-            match disp_boot::wire::run_track_b(gen, &json, threads) {
-                Ok(out) => println!("{out}"),
-                Err(e) => die(&e),
-            }
-        }
-        "wire-evolve-study" => {
-            let mut threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
-            for a in &args[1..] {
-                if let Some(v) = a.strip_prefix("--threads=") {
-                    threads = positive("--threads", v);
-                } else {
-                    die(&format!("wire-evolve-study: unknown arg {a:?}"));
-                }
-            }
-            match disp_boot::wire::run_evolve_study(threads) {
-                Ok(out) => println!("{out}"),
-                Err(e) => die(&e),
-            }
         }
         other => die(&format!("unknown subcommand {other:?}")),
     }
