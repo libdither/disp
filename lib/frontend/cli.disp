@@ -318,7 +318,7 @@ raw let cli_test_cmd := {argv, pins} => {
 	else if (use_stdin && not(verify)) { cli_die(2, "--stdin requires --verify") }
 	else if (use_stdin && has_shard) { cli_die(2, "--stdin cannot be combined with --shard") }
 	else if (use_stdin && not(paths.is_nil)) { cli_die(2, "--stdin does not accept path arguments") }
-	else if (use_stdin) { cli_run_stdin_tests_go(profile, policy_opt, pins, ([], ([], [], [])), 1, 0, 0) }
+	else if (use_stdin) { cli_run_stdin_tests_go(profile, policy_opt, pins, cli_session_empty, 1, 0, 0) }
 	else {
 		let roots := if (paths.is_nil) { ["core", "lib"] } else { paths }
 		files <- cli_walk_disp_go(roots, true, [])

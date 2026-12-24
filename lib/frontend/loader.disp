@@ -213,6 +213,16 @@ raw let rec batch_to_kernel_entries := {xs} =>
 raw let rec has_proof := {entries} =>
 	not(entries.is_nil) && (is_stem(entries.head.fst) || has_proof(entries.tail))
 
+raw let is_cut_hint := {label} => is_fork(label) && label.fst == t("CutHint")
+
+raw let prior_fact := {entry} =>
+	if (is_cut_hint(entry.fst)) { t(entry) } else { entry.snd }
+
+// A bundle can wrap a CutHint label in an explicit proof. The running full
+// environment unwraps it, but reconstructing the prior facts does not.
+raw let explicit_hint := {entry} =>
+	if let Stem((name, _)) = entry.fst { is_cut_hint(name) } else { false }
+
 // Keep the entire declaration order for search. A generated proof
 // fills only its own slot and can never replace a failing explicit witness.
 raw let rec fill_proofs := {generate, entries, prior, claims, proofs} =>
@@ -224,7 +234,7 @@ raw let rec fill_proofs := {generate, entries, prior, claims, proofs} =>
 			fill_proofs(generate, entries.tail, cons(tv, prior), cons((name, tv), claims), cons(proof, proofs))
 		} else {
 			let one := generate(prior, [entries.head])
-			let fact := if (is_fork(label) && label.fst == t("CutHint")) { t(entries.head) } else { tv }
+			let fact := prior_fact(entries.head)
 			if (not(is_stem(one)) || not(is_fork(one.fst)) || not(one.fst.tail.is_nil)) { t }
 			else { fill_proofs(generate, entries.tail, cons(fact, prior), cons(entries.head, claims), cons(one.fst.head, proofs)) }
 		}
@@ -510,7 +520,7 @@ raw let rec diagnose_entries := {allowed, mod_edges, fit_edges, generate, entrie
 			certify_entry(allowed, direct, pool, tv.fst, tv.snd, pf)
 		} else { t }
 		if let Stem(cert) = cert_opt {
-			let fact := if (not(is_stem(label)) && is_fork(label) && label.fst == t("CutHint")) { t(entry) } else { tv }
+			let fact := prior_fact(entry)
 			let next_prior := if (errors.is_nil) { cons(fact, prior) } else { prior }
 			let next_done := if (errors.is_nil) { cons(cert, done_rev) } else { done_rev }
 			let next_len := if (errors.is_nil) { succ(done_len) } else { done_len }
@@ -532,13 +542,13 @@ raw let checkpoint_cert := {c} =>
 	if (is_fork(c)) { IO.bind(IO.gc_tick, {_} => IO.pure(c)) } else { IO.pure(c) }
 
 /// Verify one atomic `Cert` in `IO`, lazily expanding `fit_edges` only when `direct` does not suffice,
-/// and reporting `(cert_opt, t_init, t_done, used_extra, fit_opt_next)`.
+/// and reporting `(cert_opt, t_init, t_done, used_extra, fit_opt_next, direct_only)`.
 raw let certify_entry_profiled_io := {extra_mode, stage_certs_opt, allowed, direct, mod_edges, done_rev, fit_opt, T, v, pf, profile} => {
 	let pf_row := proof_row(pf)
 	let base_row := edges_union_row(direct, pf_row)
 	if (not(row_subset(base_row, allowed))) {
 		tn <- if (profile) { IO.monotonic_ns } else { IO.pure("") }
-		IO.pure((t, tn, tn, 0, fit_opt))
+		IO.pure((t, tn, tn, 0, fit_opt, false))
 	} else {
 		let reqs := collect_pi_apps(pf, [])
 		let direct_env := if (reqs.is_nil) { empty_env } else { assume_certs(direct, empty_env) }
@@ -555,7 +565,8 @@ raw let certify_entry_profiled_io := {extra_mode, stage_certs_opt, allowed, dire
 			IO.pure(if (check_cert(c) == true) { t(c) } else { t })
 		} else { IO.pure(t) }
 		t_init <- if (profile) { IO.monotonic_ns } else { IO.pure("") }
-		if (is_stem(init_ok)) { IO.pure((init_ok, t_init, t_init, 0, fit1)) }
+		// A pool lookup that found nothing can still change after an edit.
+		if (is_stem(init_ok)) { IO.pure((init_ok, t_init, t_init, 0, fit1, not(need_pi_pool))) }
 		else {
 			let fit2 := if (is_stem(fit1)) { fit1 }
 				else { t(expand_pool_deps(filter_fitting(allowed, mod_edges), [])) }
@@ -565,10 +576,10 @@ raw let certify_entry_profiled_io := {extra_mode, stage_certs_opt, allowed, dire
 				c <- checkpoint_cert(c1)
 				let final_ok := if (check_cert(c) == true) { t(c) } else { t }
 				t_done <- if (profile) { IO.monotonic_ns } else { IO.pure("") }
-				IO.pure((final_ok, t_init, t_done, src_tag, fit2))
+				IO.pure((final_ok, t_init, t_done, src_tag, fit2, false))
 			} else {
 				t_done <- if (profile) { IO.monotonic_ns } else { IO.pure("") }
-				IO.pure((t, t_init, t_done, 2, fit2))
+				IO.pure((t, t_init, t_done, 2, fit2, false))
 			}
 		}
 	}
@@ -614,7 +625,7 @@ raw let rec apply_prior_hints := {prior_rev, env} =>
 	else {
 		let next := apply_prior_hints(prior_rev.tail, env)
 		if let Stem((name, T, v)) = prior_rev.head {
-			if (is_fork(name) && name.fst == t("CutHint") && is_stem(inspect_family(Ctx.new(empty_env, 0), 0, v_conc(T)))) {
+			if (is_cut_hint(name) && is_stem(inspect_family(Ctx.new(empty_env, 0), 0, v_conc(T)))) {
 				next.with_facts(cons(("CutHint", v_conc(v), T), next.facts))
 			} else { next }
 		} else { next }
@@ -634,7 +645,7 @@ raw let rec try_policy_stages_io := {
 } =>
 	if (stages.is_nil) {
 		tn <- if (profile) { IO.monotonic_ns } else { IO.pure("") }
-		IO.pure((t, tn, tn, tn, 0, "none", fit_opt, full_opt))
+		IO.pure((t, tn, tn, tn, t, fit_opt, full_opt))
 	} else {
 		let (scope, d_cap, f_cap) := stages.head
 		if (scope != "full" && not(has_per_entry)) {
@@ -693,9 +704,9 @@ raw let rec try_policy_stages_io := {
 				} else {
 					t_search <- if (profile) { IO.monotonic_ns } else { IO.pure("") }
 					res <- certify_entry_profiled_io(extra_mode, sc_opt, row, direct, mod_edges, done_rev, fit1, T, v, pf_opt.fst, profile)
-					let (cert_opt, t_init, t_done, used_extra, fit2) := res
+					let (cert_opt, t_init, t_done, used_extra, fit2, direct_only) := res
 					if (is_stem(cert_opt)) {
-						IO.pure((cert_opt, t_search, t_init, t_done, used_extra, scope, fit2, full1))
+						IO.pure((cert_opt, t_search, t_init, t_done, (stages, used_extra, direct_only), fit2, full1))
 					} else {
 						try_policy_stages_io(
 							stages.tail, share_mode, extra_mode, row, depth, fuel, has_per_entry,
@@ -708,27 +719,90 @@ raw let rec try_policy_stages_io := {
 		}
 	}
 
+// Local reads index the earlier certificates. With the same ordered pool
+// and the same raw references they resolve identically, even for a wide join.
+raw let previous_direct := {revision, reads} =>
+	if let Stem((old, _, _, _, same_certs, _)) = revision {
+		if (same_certs && not(old.is_nil)) {
+			let (_, old_reads, direct, _) := old.head
+			if (reads == old_reads) { t(direct) } else { t }
+		} else { t }
+	} else { t }
+
+// The winning suffix must be the whole policy when reusing a scoped search
+// across edits. An earlier, failed stage could succeed in the new context.
+raw let reuse_entry := {revision, entry, reads, direct, stages} =>
+	if let Stem((old, _, _, _, same_certs, same_facts, same_hints)) = revision {
+		if (old.is_nil) { t }
+		else {
+			let (prev, prev_reads, prev_direct, cert, method) := old.head
+			if (entry != prev || reads != prev_reads || direct != prev_direct) { t }
+			else if (same_certs && same_facts) { t((cert, method)) }
+			else {
+				let (winning, _, direct_only) := method
+				let scope := stages.head.fst
+				let same_search := is_stem(entry.fst) || (winning == stages &&
+					((scope == "full" && same_facts) ||
+					(same_hints && (scope == "direct" || scope == "closure1" || scope == "closure"))))
+				if (same_search && (same_certs || direct_only)) { t((cert, method)) }
+				else { t }
+			}
+		}
+	} else { t }
+
+raw let record_entry := {revision, index, reused, entry, reads, direct, cert, method} =>
+	if let Stem((old, rev, hits, prefix, same_certs, same_facts, same_hints)) = revision {
+		let item := (entry, reads, direct, cert, method)
+		let next_hits := if (reused) { succ(hits) } else { hits }
+		let next_prefix := if (reused && index == prefix) { succ(prefix) } else { prefix }
+		let rest := if (old.is_nil) { [] } else { old.tail }
+		let matches := if (reused || rest.is_nil) { (same_certs, same_facts, same_hints) }
+			else {
+				let (prev, _, _, old_cert, _) := old.head
+				let before := prior_fact(prev)
+				let after := prior_fact(entry)
+				(same_certs && old_cert == cert, same_facts && before == after,
+					same_hints && ((not(is_stem(before)) && not(is_stem(after))) || before == after))
+			}
+		t((rest, cons(item, rev), next_hits, next_prefix, matches))
+	} else { t }
+
+// Diagnosis uses full search and the initial atomic check. Fall back to
+// diagnosing from scratch if either could have produced a different prefix.
+raw let diagnostic_prefix := {revision, policy} =>
+	if let Stem((_, rev, _)) = revision {
+		policy == default_proof_policy && all(rev, {item} => {
+			let (_, _, _, _, (_, used_extra, _)) := item
+			is_zero(used_extra)
+		})
+	} else { false }
+
 raw let rec verify_policy_entries_io := {
 	cur_path, policy, row, depth, fuel, mod_edges, search_edges,
 	entries, dep_lists, has_per_entry, prior_rev, done_rev, done_len,
-	fit_opt, full_opt, profile
+	fit_opt, full_opt, profile, revision
 } =>
-	if (entries.is_nil) { IO.pure(t(raw_rev(done_rev))) }
+	if (entries.is_nil) { IO.pure(("Ok", raw_rev(done_rev), revision)) }
 	else {
 		let entry := entries.head
 		let (label, (T, v)) := entry
 		let decl_name := entry_decl_name(label)
-		let direct := if (has_per_entry && is_fork(dep_lists)) {
-			resolve_direct(dep_lists.head, done_rev, done_len, [])
-		} else { mod_edges }
+		let reads := if (has_per_entry && is_fork(dep_lists)) { t(dep_lists.head) } else { t }
+		let direct := if let Stem(ds) = previous_direct(revision, reads) { ds }
+			else if let Stem(refs) = reads { resolve_direct(refs, done_rev, done_len, []) }
+			else { mod_edges }
 		let next_deps := if (is_fork(dep_lists)) { dep_lists.tail } else { [] }
 		let (stages, share_mode, extra_mode) := policy
-		t0 <- if (profile) { IO.monotonic_ns } else { IO.pure("") }
-		step_res <- if (is_stem(label)) {
+		let hit := reuse_entry(revision, entry, reads, direct, stages)
+		let timing := profile && not(is_stem(hit))
+		t0 <- if (timing) { IO.monotonic_ns } else { IO.pure("") }
+		step_res <- if let Stem((cert, method)) = hit {
+			IO.pure((t(cert), "", "", "", method, fit_opt, full_opt))
+		} else if (is_stem(label)) {
 			let (_, pf) := label.fst
 			res <- certify_entry_profiled_io(extra_mode, t, row, direct, mod_edges, done_rev, fit_opt, T, v, pf, profile)
-			let (cert_opt, t_init, t_done, used_extra, fit1) := res
-			IO.pure((cert_opt, t0, t_init, t_done, used_extra, "by", fit1, full_opt))
+			let (cert_opt, t_init, t_done, used_extra, fit1, direct_only) := res
+			IO.pure((cert_opt, t0, t_init, t_done, ([], used_extra, direct_only), fit1, full_opt))
 		} else {
 			try_policy_stages_io(
 				stages, share_mode, extra_mode, row, depth, fuel, has_per_entry,
@@ -736,12 +810,15 @@ raw let rec verify_policy_entries_io := {
 				T, v, profile
 			)
 		}
-		let (cert_opt, t_search, t_init, t_done, used_extra, stage_tag, fit_next, full_next) := step_res
+		let (cert_opt, t_search, t_init, t_done, method, fit_next, full_next) := step_res
 		if let Stem(cert) = cert_opt {
-			_ <- if (profile) {
+			_ <- if (timing) {
+				let (winning, used_extra, _) := method
+				let stage_tag := if (winning.is_nil) { "by" } else { winning.head.fst }
 				emit_verify_profile(cur_path, decl_name, t0, t_search, t_init, t_done, raw_len(Cert.deps(cert)), used_extra, stage_tag)
 			} else { IO.pure(t) }
-			let fact := if (not(is_stem(label)) && is_fork(label) && label.fst == t("CutHint")) { t(entry) } else { (T, v) }
+			let fact := prior_fact(entry)
+			let next := record_entry(revision, done_len, is_stem(hit), entry, reads, direct, cert, method)
 			let lbl_key := if let Stem(lp) = label { lp.fst } else { label }
 			let full_adv := if (is_stem(full_next)) {
 				t(assume_verified_entry(full_next.fst, lbl_key, T, v))
@@ -749,9 +826,11 @@ raw let rec verify_policy_entries_io := {
 			verify_policy_entries_io(
 				cur_path, policy, row, depth, fuel, mod_edges, search_edges,
 				entries.tail, next_deps, has_per_entry, cons(fact, prior_rev), cons(cert, done_rev), succ(done_len),
-				fit_next, full_adv, profile
+				fit_next, full_adv, profile, next
 			)
-		} else { IO.pure(t) }
+		} else if (diagnostic_prefix(revision, policy)) {
+			IO.pure(("Err", t((entries, dep_lists, prior_rev, done_rev, done_len))))
+		} else { IO.pure(("Err", t)) }
 	}
 
 raw let rec verify_entries_io := {allowed, mod_edges, fit_edges, claims, proofs, dep_lists, has_per_entry, done_rev, done_len} =>
@@ -892,7 +971,7 @@ raw let prepare_batch := {batch, next_st, pins} => {
 	}
 }
 
-raw let verify_batch_stream_io := {cur_path, batch, next_st, pins, profile, policy_opt} => {
+raw let verify_batch_stream_io := {cur_path, batch, next_st, pins, profile, policy_opt, previous} => {
 	let (alt_cmes, _alt_stacks) := pins
 	let bs := fs_bindings(next_st)
 	let es_hit := raw_assoc_lookup(bs, "elab_settings")
@@ -917,7 +996,8 @@ raw let verify_batch_stream_io := {cur_path, batch, next_st, pins, profile, poli
 		} else { false }
 	if (not(use_stream)) {
 		plan <- checkpoint(prepare_batch(batch, next_st, pins))
-		finish_batch_io(plan)
+		result <- finish_batch_io(plan)
+		IO.pure(if (result.fst == "Ok") { ("Ok", result.snd, []) } else { result })
 	} else {
 		pol_res <- resolve_policy_io(policy_opt)
 		if (pol_res.fst != "Ok") { IO.pure(pol_res) }
@@ -929,32 +1009,46 @@ raw let verify_batch_stream_io := {cur_path, batch, next_st, pins, profile, poli
 			let depth := if (is_stem(sd)) { sd.fst } else { 5 }
 			let fuel := if (is_stem(sf)) { sf.fst } else { 16384 }
 			let search_edges := filter_fitting(row, mod_edges)
-			certs_o <- verify_policy_entries_io(
+			let key := (cur_path, pins, es, pol_res.snd, has_per_entry, mod_edges, fs_guards(next_st), fs_mod_cache(next_st))
+			let revision := if (is_stem(previous) && not(any(entries, explicit_hint))) {
+				let old := if let Stem(xs) = raw_assoc_lookup(previous.fst, key) { xs } else { [] }
+				t((old, [], 0, 0, true, true, true))
+			} else { t }
+			result <- verify_policy_entries_io(
 				cur_path, pol_res.snd, row, depth, fuel, mod_edges, search_edges,
-				entries, dep_lists, has_per_entry, [], [], 0, t, t, profile
+				entries, dep_lists, has_per_entry, [], [], 0, t, t, profile, revision
 			)
-			if let Stem(certs) = certs_o {
+			let diagnose := {resume} => {
+				let (claims, deps, prior, done, n) := if let Stem(ctx) = resume { ctx } else { (entries, dep_lists, [], [], 0) }
+				let fit_edges := expand_pool_deps(search_edges, [])
+				let gen := auto_cert_module_imports(row, depth, fuel, search_edges)
+				let msg := diagnose_entries(row, mod_edges, fit_edges, gen, claims, deps, has_per_entry, prior, done, n, "")
+				IO.pure(("Err", raw_str_concat(["kernel verification failed: ", msg])))
+			}
+			if (result.fst != "Ok") { diagnose(result.snd) }
+			else {
+				let (certs, next) := result.snd
 				te0 <- if (profile) { IO.monotonic_ns } else { IO.pure("") }
 				let edges_ok := edges_all_valid(row, mod_edges)
 				_ <- if (profile && edges_ok) {
 					te1 <- IO.monotonic_ns
+					_ <- if (is_stem(previous)) {
+						let (hits, prefix) := if let Stem((_, _, h, p, _)) = next { (h, p) } else { (0, 0) }
+						let total := raw_len(certs)
+						IO.eprint(raw_str_concat([
+							"verify_reuse ", cur_path, " ", raw_nat_to_str(total), " ", raw_nat_to_str(hits), " ",
+							raw_nat_to_str(raw_nat_sub(total, hits)), " ", raw_nat_to_str(prefix)
+						]))
+					} else { IO.pure(t) }
 					IO.eprint(raw_str_concat([
 						"verify_edges_ns ", cur_path, " ", te0, " ", te1, " ",
 						raw_nat_to_str(raw_len(mod_edges))
 					]))
 				} else { IO.pure(t) }
-				if (edges_ok) { IO.pure(("Ok", certs)) }
-				else {
-					let fit_edges := expand_pool_deps(search_edges, [])
-					let gen := auto_cert_module_imports(row, depth, fuel, search_edges)
-					let msg := diagnose_entries(row, mod_edges, fit_edges, gen, entries, dep_lists, has_per_entry, [], [], 0, "")
-					IO.pure(("Err", raw_str_concat(["kernel verification failed: ", msg])))
-				}
-			} else {
-				let fit_edges := expand_pool_deps(search_edges, [])
-				let gen := auto_cert_module_imports(row, depth, fuel, search_edges)
-				let msg := diagnose_entries(row, mod_edges, fit_edges, gen, entries, dep_lists, has_per_entry, [], [], 0, "")
-				IO.pure(("Err", raw_str_concat(["kernel verification failed: ", msg])))
+				if (edges_ok) {
+					let saved := if let Stem((_, rev, _)) = next { [(key, raw_rev(rev))] } else { [] }
+					IO.pure(("Ok", certs, saved))
+				} else { diagnose(t) }
 			}
 		}
 	}
@@ -992,7 +1086,10 @@ raw let resolve_syntax := {file_path, spec} =>
 		IO.pure(cli_join_path(dir, raw_str_concat(["lib/syntax/", spec, ".disp"])))
 	} else { dependency(file_path, spec) }
 
-raw let session_empty := ([], ([], [], []))
+// The last verified root belongs to the live session only. It never enters
+// the import cache, a ModArt, or a disk manifest.
+raw let new_session := {mc} => (mc, ([], [], []), [])
+raw cli_session_empty := new_session([])
 
 raw let rec assoc_replace := {xs, k, v} =>
 	if (xs.is_nil) { [(k, v)] }
@@ -1024,15 +1121,15 @@ raw let session_src_compatible := {old_v, new_v} =>
 	}
 
 raw let session_add_source_checked := {session, path, entry} => {
-	let (mc, (srcs, ress, mans)) := session
+	let (mc, (srcs, ress, mans), root) := session
 	let hit := raw_assoc_lookup(srcs, path)
-	if (not(is_stem(hit))) { ("Ok", (mc, (cons((path, entry), srcs), ress, mans))) }
+	if (not(is_stem(hit))) { ("Ok", (mc, (cons((path, entry), srcs), ress, mans), root)) }
 	else {
 		let prev := hit.fst
 		if (not(session_src_compatible(prev, entry))) {
 			("Err", raw_append("source changed during compilation: ", path))
 		} else if (is_fork(prev) && prev.fst == "Sha" && is_fork(entry) && entry.fst != "Sha") {
-			("Ok", (mc, (assoc_replace(srcs, path, entry), ress, mans)))
+			("Ok", (mc, (assoc_replace(srcs, path, entry), ress, mans), root))
 		} else { ("Ok", session) }
 	}
 }
@@ -1047,9 +1144,9 @@ raw let rec session_add_sha_srcs_checked := {dc, session, xs} =>
 	}
 
 raw let session_add_res := {session, entry} => {
-	let (mc, (srcs, ress, mans)) := session
+	let (mc, (srcs, ress, mans), root) := session
 	if (raw_mem(ress, entry)) { session }
-	else { (mc, (srcs, cons(entry, ress), mans)) }
+	else { (mc, (srcs, cons(entry, ress), mans), root) }
 }
 
 raw let rec session_add_ress := {session, xs} =>
@@ -1057,17 +1154,17 @@ raw let rec session_add_ress := {session, xs} =>
 	else { session_add_ress(session_add_res(session, xs.head), xs.tail) }
 
 raw let session_put_mod := {session, key, art} => {
-	let (mc, manifest) := session
-	(cons((key, art), mc), manifest)
+	let (mc, manifest, root) := session
+	(cons((key, art), mc), manifest, root)
 }
 
 raw let session_put_man := {session, key, man} => {
-	let (mc, (srcs, ress, mans)) := session
-	(mc, (srcs, ress, cons((key, man), mans)))
+	let (mc, (srcs, ress, mans), root) := session
+	(mc, (srcs, ress, cons((key, man), mans)), root)
 }
 
 raw let session_get_man := {session, key} => {
-	let (_, (_, _, mans)) := session
+	let (_, (_, _, mans), _) := session
 	raw_assoc_lookup(mans, key)
 }
 
@@ -1106,11 +1203,11 @@ raw let rec manifest_res_ok := {root_pfx, ress} =>
 
 /// Check every recorded imported source and resolution; clear the entire session cache on any mismatch.
 raw cli_session_fresh := {session} => {
-	if (session.fst.is_nil) { IO.pure(session_empty) }
+	if (session.fst.is_nil) { IO.pure(cli_session_empty) }
 	else {
-		let (_mc, (srcs, ress, _mans)) := session
+		let (_mc, (srcs, ress, _mans), _) := session
 		s_ok <- manifest_sources_ok(srcs)
-		if (not(s_ok)) { IO.pure(session_empty) }
+		if (not(s_ok)) { IO.pure(cli_session_empty) }
 		else {
 			root_env <- IO.get_env("DISP_ROOT")
 			cwd_raw <- IO.cwd
@@ -1120,7 +1217,7 @@ raw cli_session_fresh := {session} => {
 			} else { "" }
 			r_ok <- manifest_res_ok(root_pfx, ress)
 			if (r_ok) { IO.pure(session) }
-			else { IO.pure(session_empty) }
+			else { IO.pure(cli_session_empty) }
 		}
 	}
 }
@@ -1151,12 +1248,16 @@ raw mutual {
 		} else if (tag == "NeedVerify") {
 			let (batch, next_st) := pay
 			if (do_verify) {
-				vr <- verify_batch_stream_io(cur_path, batch, next_st, pins, profile, policy_opt)
+				let (mc, manifest, root) := session
+				let previous := if (track && stack.tail.is_nil) { t(root) } else { t }
+				vr <- verify_batch_stream_io(cur_path, batch, next_st, pins, profile, policy_opt, previous)
 				vr1 <- checkpoint(vr)
 				if (vr1.fst != "Ok") { IO.pure(vr1) }
 				else {
-					let verified := cli_seal_batch(next_st, vr1.snd)
-					cli_step_loop_d(cur_path, stack, do_verify, front_verify_ok(verified), session, track, pins, profile, policy_opt, observer, dc, cur_man)
+					let (certs, saved) := vr1.snd
+					let verified := cli_seal_batch(next_st, certs)
+					let updated := if (is_stem(previous)) { (mc, manifest, saved) } else { session }
+					cli_step_loop_d(cur_path, stack, do_verify, front_verify_ok(verified), updated, track, pins, profile, policy_opt, observer, dc, cur_man)
 				}
 			} else {
 				cli_step_loop_d(cur_path, stack, do_verify, front_verify_ok(next_st), session, track, pins, profile, policy_opt, observer, dc, cur_man)
@@ -1168,7 +1269,7 @@ raw mutual {
 			let cur_c := mc_canon_path(dc, cur_path)
 			let dep_c := mc_canon_path(dc, dep_path)
 			let cur_man0 := mc_add_res_opt(cur_man, ("dep", (cur_c, (req_p, dep_c))))
-			let session0 := if (track && not(stack.tail.is_nil)) {
+			let session0 := if (track) {
 				session_add_res(session, ("dep", cur_path, req_p, dep_path))
 			} else { session }
 			let is_r := req_is_raw(req)
@@ -1243,7 +1344,7 @@ raw mutual {
 	}
 
 	let cli_compile_file_d := {file_path, is_raw, fills, import_stack, do_verify, session, track, pins, profile, policy_opt, dc} => {
-		let (_, (sess_srcs, _, _)) := session
+		let (_, (sess_srcs, _, _), _) := session
 		let canon_p := mc_canon_path(dc, file_path)
 		let snap := if (not(import_stack.is_nil)) {
 			raw_assoc_lookup(sess_srcs, canon_p)
@@ -1322,7 +1423,7 @@ raw mutual {
 				let cur_c := mc_canon_path(dc, file_path)
 				let syn_c := mc_canon_path(dc, path)
 				let cur_man0 := mc_add_res_opt(cur_man, ("syn", (cur_c, (spec, syn_c))))
-				let session0 := if (track && not(import_stack.is_nil)) {
+				let session0 := if (track) {
 					session_add_res(session, ("syn", file_path, spec, path))
 				} else { session }
 				let key := (path, false, [])
@@ -1424,7 +1525,7 @@ raw cli_compile_file_session := {file_path, is_raw, fills, import_stack, do_veri
 	cli_compile_file_s(file_path, is_raw, fills, import_stack, do_verify, session, true, pins, profile, t)
 
 raw cli_compile_file_profiled_with := {file_path, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile, policy_opt} => {
-	r <- cli_compile_file_s(file_path, is_raw, fills, import_stack, do_verify, (mod_cache, ([], [], [])), false, pins, profile, policy_opt)
+	r <- cli_compile_file_s(file_path, is_raw, fills, import_stack, do_verify, new_session(mod_cache), false, pins, profile, policy_opt)
 	IO.pure(unwrap_session_res(r))
 }
 
@@ -1432,12 +1533,12 @@ raw cli_compile_file_profiled := {file_path, is_raw, fills, import_stack, do_ver
 	cli_compile_file_profiled_with(file_path, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile, t)
 
 raw cli_compile_source := {file_path, src, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile} => {
-	r <- cli_compile_observed_s(file_path, src, is_raw, fills, import_stack, do_verify, (mod_cache, ([], [], [])), false, pins, profile, t, t)
+	r <- cli_compile_observed_s(file_path, src, is_raw, fills, import_stack, do_verify, new_session(mod_cache), false, pins, profile, t, t)
 	IO.pure(unwrap_session_res(r))
 }
 
 raw cli_compile_observed := {file_path, src, is_raw, fills, import_stack, do_verify, mod_cache, pins, profile, observer} => {
-	r <- cli_compile_observed_s(file_path, src, is_raw, fills, import_stack, do_verify, (mod_cache, ([], [], [])), false, pins, profile, t, observer)
+	r <- cli_compile_observed_s(file_path, src, is_raw, fills, import_stack, do_verify, new_session(mod_cache), false, pins, profile, t, observer)
 	IO.pure(unwrap_session_res(r))
 }
 
