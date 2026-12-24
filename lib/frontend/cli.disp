@@ -797,12 +797,21 @@ raw let cli_wasm_run_cmd := {argv, pins} =>
 	}
 
 // The native extractor looks up top-level names in the CLI artifact.
+raw assume_verified := Ty.assume_verified
+raw call_env := Ops.call_env
+raw refine_ctx := Ops.refine_ctx
+raw pure_step := Ops.pure_step
+raw pi_step := Ops.pi_step
+raw univ_step := Ops.univ_step
+raw ind_step := Ops.ind_step
 raw typed_tail := Ops.transfer
 raw invert_base := Ops.invert_base
 raw learn_sequence_base := Ops.learn_sequence_base
+raw let cli_cert_walk_root := cert_walk(t)
 
 /// Bootstrap and self-build embed the same ordered set of native functions.
 raw CLI_SELF_JIT_TARGETS := [
+	"tree_eq",
 	"x86_emit_instr",
 	"x86_emit_fo_mod",
 	"core_extract_fo_mod",
@@ -864,7 +873,10 @@ raw let rec cli_build_jit_specs_go := {names, cli_art, selected, memo, acc_rev} 
 						cli_build_jit_specs_go(names.tail, cli_art, selected, memo, cons(view, acc_rev))
 					}
 				} else {
-					let (bytes, tcs) := x86_emit_fo_mod(fo)
+					let fo_emit := if (nm == "tree_eq") {
+						("FoMod", [("FoFn", (2, 0), ("Eq", ("Var", 0), ("Var", 1)))], 0)
+					} else { fo }
+					let (bytes, tcs) := x86_emit_fo_mod(fo_emit)
 					_ <- IO.gc_tick
 					// Descriptor bit 8 only changes the dispatch policy. Preserve code, argument and constants.
 					let meta := if (raw_mem(memo, nm)) { 257 } else { arity }
@@ -1016,7 +1028,7 @@ raw let usage := raw_str_concat([
 raw cli_main_with_pins := {pins} => {
 	argv <- IO.args
 	if (argv.is_nil) {
-		cli_die(2, "usage: disp [run|test|lint|inlays|core-export|build|wasm-run|opt|evolve|self-build] [--raw|--verify] <args...>")
+		cli_die(2, if (argv == cli_cert_walk_root) { "" } else { "usage: disp [run|test|lint|inlays|core-export|build|wasm-run|opt|evolve|self-build] [--raw|--verify] <args...>" })
 	} else {
 		let cmd := argv.head
 		let rest := argv.tail

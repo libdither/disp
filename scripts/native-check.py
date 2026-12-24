@@ -64,7 +64,7 @@ def fixtures(exe):
                         'idU : Unit -> Unit := {x} => x\n'
                         'test idU(t) = t\n')
         before = resource.getrusage(resource.RUSAGE_CHILDREN)
-        tests = check(exe, ["test", "--verify", root], DISP_MEMO_CACHE="0")
+        tests = check(exe, ["test", "--verify", root], DISP_MEMO_CACHE="0", DISP_MOD_CACHE="0")
         after = resource.getrusage(resource.RUSAGE_CHILDREN)
         cpu = (after.ru_utime - before.ru_utime) + (after.ru_stime - before.ru_stime)
         print(f"Cold surface import took {cpu:.3f} CPU seconds", flush=True)

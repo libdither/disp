@@ -265,6 +265,137 @@ def stdin_verify_session(tmp, compiler, env, run):
         raise AssertionError(f"missing expected invalidation diagnostics: {err_mix}")
 
 
+def persistent_mod_cache_and_opaque(tmp, compiler, env, run):
+    """Exercise Runtime.load_elf_dag, name-tagged opaque Eq theorems, and persistent disk caching."""
+    # 1. Runtime.load_elf_dag roundtrip + negative validation checks
+    dag_ok = tmp / "ldag_ok.dag"
+    dag_empty = tmp / "ldag_empty.dag"
+    dag_trunc = tmp / "ldag_trunc.dag"
+    dag_badtag = tmp / "ldag_badtag.dag"
+    dag_oob = tmp / "ldag_oob.dag"
+    dag_missing = tmp / "ldag_missing.dag"
+    dag_trunc.write_bytes(b"\x01\x02\x03")
+    dag_badtag.write_bytes((3).to_bytes(8, "little"))
+    dag_oob.write_bytes(((5 << 2) | 1).to_bytes(8, "little"))
+    ldag_prog = IO + f'''raw open use raw "lib/list.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw let sample := ("Tag", [1, 2, 3, 42], (t, t(t), (t(t), t)))
+raw main := {{
+    r1 <- IO.pack_elf_dag("{dag_ok}", [sample])
+    let (k1, rids1) := r1.snd
+    l1 <- IO.load_elf_dag("{dag_ok}", rids1.head)
+    r2 <- IO.pack_elf_dag("{dag_empty}", [t, t(t)])
+    let (_k2, rids2) := r2.snd
+    l2a <- IO.load_elf_dag("{dag_empty}", rids2.head)
+    l2b <- IO.load_elf_dag("{dag_empty}", rids2.tail.head)
+    n0 <- IO.load_elf_dag("{dag_ok}", U64.zero)
+    n1 <- IO.load_elf_dag("{dag_ok}", U64.add(k1, U64.of_nat(3)))
+    n2 <- IO.load_elf_dag("{dag_trunc}", U64.one)
+    n3 <- IO.load_elf_dag("{dag_badtag}", U64.of_nat(3))
+    n4 <- IO.load_elf_dag("{dag_oob}", U64.of_nat(3))
+    n5 <- IO.load_elf_dag("{dag_missing}", U64.one)
+    let ok := r1.fst == "Ok" && l1.fst == "Ok" && l1.snd == sample &&
+        l2a.fst == "Ok" && l2a.snd == t && l2b.fst == "Ok" && l2b.snd == t(t) &&
+        n0.fst == "Err" && n1.fst == "Err" && n2.fst == "Err" &&
+        n3.fst == "Err" && n4.fst == "Err" && n5.fst == "Err"
+    IO.print(if (ok) {{ "ldag_ok" }} else {{ "ldag_bad" }})
+}}
+'''
+    run("run", "--raw", "--allow-all-io", "-e", ldag_prog, output="ldag_ok\n")
+
+    # 2. Persistent verified-module disk cache + opaque non-rec Eq theorems
+    cdir = tmp / "mod_cache_v1"
+    cenv = env | {"DISP_MOD_CACHE": "1", "DISP_MOD_CACHE_DIR": str(cdir)}
+    off_env = env | {"DISP_MOD_CACHE": "0", "DISP_MOD_CACHE_DIR": str(cdir)}
+
+    def run_v(path, cur_env=cenv):
+        p = subprocess.run([compiler, "test", "--verify", "--profile", str(path)],
+                           text=True, capture_output=True, env=cur_env, cwd=tmp, timeout=210)
+        decls = [ln[10:].rsplit(" ", 8)[0:2] for ln in p.stderr.splitlines() if ln.startswith("verify_ns ")]
+        return p, decls
+
+    mc_mod = tmp / "mc_mod.disp"
+    mc_mod.write_text('''open use "lib/surface.disp"
+let elab_settings := cons(("seed_row", ROW_BASE), elab_settings)
+mc_val : Nat := 7
+mc_refl_a : {x : Nat} -> Eq(x, x) := {x} => qed
+mc_refl_b : {x : Nat} -> Eq(x, x) := {x} => qed
+mc_caller : {x : Nat} -> Eq(x, x) := {x} => mc_refl_a(x)
+''')
+    mc_use = tmp / "mc_use.test.disp"
+    mc_use.write_text(f'''open use "lib/surface.disp"
+open use "{mc_mod}"
+open use raw "core/sym_machine.disp"
+root_refl : {{x : Nat}} -> Eq(x, x) := {{x}} => mc_caller(x)
+test mc_val = 7
+test mc_refl_a(0) = t
+test mc_refl_b(0) = t
+test root_refl(0) = t
+test is_fix_val(v_conc(mc_refl_a)) = true
+test (mc_refl_a == mc_refl_b) = false
+''')
+    p1, d1 = run_v(mc_use)
+    if p1.returncode != 0 or not any(d[1] == "mc_val" for d in d1):
+        raise AssertionError(("cold fill failed", p1.returncode, p1.stdout, p1.stderr, d1))
+    if not list(cdir.glob("*.meta")) or not list(cdir.glob("*.dag")):
+        raise AssertionError("persistent cache wrote no .meta/.dag files")
+
+    # Warm hit in a fresh process: mc_mod is NOT re-verified, root_refl IS verified.
+    p2, d2 = run_v(mc_use)
+    if p2.returncode != 0 or any(d[1] == "mc_val" for d in d2) or not any(d[1] == "root_refl" for d in d2):
+        raise AssertionError(("warm hit did not reuse mc_mod", p2.returncode, d2, p2.stderr))
+
+    # Tampered target importing cached mc_mod must still fail kernel verification.
+    mc_bad = tmp / "mc_bad.test.disp"
+    mc_bad.write_text(f'''open use "lib/surface.disp"
+open use "{mc_mod}"
+lie_val : Nat := false
+''')
+    p_bad, _ = run_v(mc_bad)
+    if p_bad.returncode == 0 or "lie_val" not in p_bad.stderr:
+        raise AssertionError(("tampered target was not rejected", p_bad.returncode, p_bad.stderr))
+
+    # Edit imported module -> invalidates cache and detects both value change and ill-typed edit.
+    mc_mod.write_text(mc_mod.read_text().replace("mc_val : Nat := 7", "mc_val : Nat := 8"))
+    p_edit, d_edit = run_v(mc_use)
+    if p_edit.returncode == 0 or not any(d[1] == "mc_val" for d in d_edit):
+        raise AssertionError(("edit did not invalidate cache", p_edit.returncode, d_edit))
+    mc_mod.write_text(mc_mod.read_text().replace("mc_val : Nat := 8", "mc_val : Nat := false"))
+    p_ill, _ = run_v(mc_use)
+    if p_ill.returncode == 0 or "mc_val" not in p_ill.stderr:
+        raise AssertionError(("ill-typed edit did not fail", p_ill.returncode, p_ill.stderr))
+
+    # Restore valid mc_mod, warm cache, corrupt all .dag files -> must detect SHA mismatch and recover.
+    mc_mod.write_text(mc_mod.read_text().replace("mc_val : Nat := false", "mc_val : Nat := 7"))
+    p_ok, _ = run_v(mc_use)
+    if p_ok.returncode != 0:
+        raise AssertionError(("restore failed", p_ok.returncode, p_ok.stderr))
+    for dag_f in cdir.glob("*.dag"):
+        dag_f.write_bytes(b"CORRUPTED")
+    p_rec, d_rec = run_v(mc_use)
+    if p_rec.returncode != 0 or not any(d[1] == "mc_val" for d in d_rec):
+        raise AssertionError(("corrupt .dag fallback failed", p_rec.returncode, d_rec, p_rec.stderr))
+
+    # Shadowing invalidation: local lib/option.disp shadows distribution lib/option.disp.
+    shad = tmp / "mc_shad"
+    shad.mkdir()
+    (shad / "m.disp").write_text('open use "lib/surface.disp"\nopen use "lib/option.disp"\nsh_v : Bool := Option.is_some(Some(1))\n')
+    (shad / "t.test.disp").write_text('open use "lib/surface.disp"\nopen use "m.disp"\ntest sh_v = true\n')
+    p_sh1, _ = run_v(shad / "t.test.disp")
+    if p_sh1.returncode != 0:
+        raise AssertionError(("shadow baseline failed", p_sh1.returncode, p_sh1.stderr))
+    (shad / "lib").mkdir()
+    (shad / "lib" / "option.disp").write_text('open use "lib/surface.disp"\nbad_sh : Nat := false\n')
+    p_sh2, _ = run_v(shad / "t.test.disp")
+    if p_sh2.returncode == 0 or "bad_sh" not in p_sh2.stderr:
+        raise AssertionError(("shadow did not invalidate cache", p_sh2.returncode, p_sh2.stderr))
+
+    # DISP_MOD_CACHE=0 bypasses the warm disk cache completely.
+    p_off, d_off = run_v(mc_use, cur_env=off_env)
+    if p_off.returncode != 0 or not any(d[1] == "mc_val" for d in d_off):
+        raise AssertionError(("DISP_MOD_CACHE=0 did not bypass cache", p_off.returncode, d_off))
+
+
 def exercise(compiler, tmp):
     seen = {}
     for name, label in re.findall(r"^raw let (LBL_\w+) := (\d+)", (ROOT / "lib/x86/elf64.disp").read_text(), re.M):
@@ -308,6 +439,7 @@ def exercise(compiler, tmp):
 
     checked_imports(tmp, run)
     stdin_verify_session(tmp, compiler, env, run)
+    persistent_mod_cache_and_opaque(tmp, compiler, env, run)
 
     # Both a checked root and a standalone IO image must see only their own arguments.
     run("run", ROOT / "examples/hello.disp", output="Hello, world!\n")

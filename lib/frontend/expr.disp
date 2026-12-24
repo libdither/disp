@@ -274,12 +274,14 @@ raw let rec raw_rec_fields := {fs} =>
 
 raw let cir_fork := {a, b} => cir_app(cir_app(cir_lit(t), a), b)
 raw let cir_stem := {c} => cir_app(cir_lit(t), c)
+raw let opq_fix_sig := (fix({s, x} => s(x))).fst
 
 raw mutual {
 	let expr_mentions := {nm, e} => {
 		let (tag, pay) := e
 		if (tag == "Var") { pay == nm }
 		else if (tag == "Span") { expr_mentions(nm, pay.snd) }
+		else if (tag == "Opaque") { expr_mentions(nm, pay.snd) }
 		else if (tag == "App" || tag == "Arrow" || tag == "Pipe" || tag == "Ann") {
 			expr_mentions(nm, pay.fst) || expr_mentions(nm, pay.snd)
 		} else if (tag == "Lam" || tag == "Rec") {
@@ -1427,6 +1429,14 @@ raw mutual {
 		else if (tag == "Rec") {
 			let (nm, b_e) := pay
 			elab_one(env, bound, ("App",("Var", "fix"),"Lam",nm, b_e), deps)
+		}
+		else if (tag == "Opaque") {
+			let (onm, ob) := pay
+			let (bc, d1) := elab_one(env, bound, ob, deps)?
+			let k_body := cir_fork(cir_lit(t), bc)
+			let kk_body := cir_fork(cir_lit(t), k_body)
+			let s_head := cir_fork(cir_stem(kk_body), cir_fork(cir_lit(t), cir_lit(onm)))
+			("Ok", cir_fork(cir_lit(opq_fix_sig), cir_fork(cir_lit(t), s_head)), d1)
 		}
 		else if (tag == "SumType") {
 			let tag_hit := elab_sugar_lookup(env, "enum_tag")
