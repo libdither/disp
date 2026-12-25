@@ -1189,6 +1189,12 @@ raw let rec overlaps_stack := {man, stack} =>
 		else { overlaps_stack(man, stack.tail) }
 	}
 
+raw let reusable_import := {entry, stack} =>
+	if (is_stem(entry)) {
+		let (_, man) := entry.fst
+		not(overlaps_stack(man, stack))
+	} else { false }
+
 raw let rec manifest_sources_ok := {srcs} =>
 	if (srcs.is_nil) { IO.pure(true) }
 	else {
@@ -1269,14 +1275,14 @@ raw mutual {
 		// Only disk-enabled manifests carry source digests. A merge needs one representation.
 		let key := (mc_canon_path(dc, path), is_raw, fills, pins, policy_opt, dc.fst)
 		let hit := raw_assoc_lookup(session.fst, key)
-		if (is_stem(hit) && not(overlaps_stack(hit.fst.snd, stack))) {
+		if (reusable_import(hit, stack)) {
 			let (art, man) := hit.fst
 			IO.pure(("Ok", art, session, t(man)))
 		} else {
 			disk <- if (dc.fst && fills.is_nil && not(is_stem(hit))) {
 				mc_load_io(dc, is_raw, path, cli_join_path, resolve_dep_kind)
 			} else { IO.pure(t) }
-			if (is_stem(disk) && not(overlaps_stack(disk.fst.snd, stack))) {
+			if (reusable_import(disk, stack)) {
 				let (art, man) := disk.fst
 				let sr := session_add_sha_srcs_checked(dc, session, man.fst)
 				if (sr.fst != "Ok") { IO.pure(sr) }
