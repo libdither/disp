@@ -1,8 +1,8 @@
 # Boxed Wire-Tree Calculus — Design Outline & Editor Architecture
 
 The [studio](linear-effect-wiring/index.html) implements the closed, linear part of the
-[proposed graph language](../OPTIMIZATION_PLAN.md#2-what-a-graph-guarantees). Sections 1–3 describe
-that calculus and its possible extensions. The [compiler plan](../OPTIMIZATION_PLAN.md#1-one-verified-optimization)
+[proposed graph language](../archive/experiments/wire/PLAN.md#2-what-a-graph-guarantees). Sections 1–3 describe
+that calculus and its possible extensions. The [compiler plan](../archive/experiments/wire/PLAN.md#1-one-verified-optimization)
 starts with a first-order CPU example. The studio and [physical models](../SUBSTRATE_GOALS.md)
 can progress independently. See the [fabric study](SIGNAL_FABRIC.md) and the earlier
 [graph compiler](../archive/research/RVSDG_VDC_PLAN.md) and
@@ -43,7 +43,7 @@ Why binary trees on wires instead of separate `Bit` / `Tuple` / `Sum` / `Mu` typ
   - Every finite binary tree has a unique self-delimiting bitstring encoding (`Leaf -> 0`, `Fork(l, r) -> 1 ++ enc(l) ++ enc(r)`).
   - In pointer/arena RAM, `Pair`/`Unpair` stays $O(1)$ so reflection on whole `Graph` values is cheap, while static regions unbox to flat registers or silicon wires with the exact same semantics.
 - **Wire contracts use Disp predicates.** A data shape can be checked by a Boolean predicate.
-  Dependent contracts can also issue type requests. The [type system port](../OPTIMIZATION_PLAN.md#3-porting-disps-type-system)
+  Dependent contracts can also issue type requests. The [type system port](../archive/experiments/wire/PLAN.md#3-porting-disps-type-system)
   separates the port's usage rules from the facts an application must prove. In particular,
   the studio's bit convention and [Disp's word layout](../lib/wasm/u64.disp) need an explicit conversion.
 
@@ -146,15 +146,15 @@ let c_cnot := Graph.new(
 
 - **8 vs. 9 constructors for `dagger`:** Keeping `Switch` consume `Leaf`/`Fork` yields 8 constructors (no `Swap` needed for `Not`), at the cost that reversing `Switch` requires disjoint arm output shapes. Adding 1 constructor (`Swap`: flips `Leaf <-> Fork(Leaf, Leaf)`) and having `Switch` preserve port 0's constructor makes `dagger` 100% blind and syntactic on every `Forget`-free graph.
 - **No primitive β-reduction:** Higher-order closures are explicit `(graph_tree, env_tree)` pairs run through `Box(self_interp)`. In return, code stays read-only and shared by hash — eliminating the 97% code-copying overhead measured in disp's reflective interaction nets ([DESIGN.md](../archive/research/linear-ic-net/nets/DESIGN.md)) and the ~2,800x energy cost of matter-rewriting lattices ([SIGNAL_FABRIC.md](SIGNAL_FABRIC.md)).
-- **One graph format.** The [mode rules](../OPTIMIZATION_PLAN.md#modes-and-resources) let a CPU or
+- **One graph format.** The [mode rules](../archive/experiments/wire/PLAN.md#modes-and-resources) let a CPU or
   GPU backend work directly with first-order `Eff` graphs. A closed `Lin` region makes copies and
   erasures explicit. The proposed `check_mode` checks wiring and lists remaining obligations.
   A `Rev` request also needs a proof of a total bijection on the declared finite domains.
 - **Two views of closed graphs.** Keep flat edges for editing and rewriting. The proposed
-  [scheduling experiment](../OPTIMIZATION_PLAN.md#independent-experiments) produces a tree of
+  [scheduling experiment](../archive/experiments/wire/PLAN.md#independent-experiments) produces a tree of
   sequential and parallel compositions with explicit permutations for induction. Prove that
   scheduling preserves the results and per-wire timing.
-- **Memoization.** The [optimizer](../OPTIMIZATION_PLAN.md#phase-4-search-over-implementations)
+- **Memoization.** The [optimizer](../archive/experiments/wire/PLAN.md#phase-4-search-over-implementations)
   may store a pure result in a table or specialize private compiled code. It must justify the
   cached answers, preserve termination behavior and charge for storage. A change of evaluation
   order needs a separate proof.
