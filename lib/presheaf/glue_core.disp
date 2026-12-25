@@ -16,7 +16,6 @@ raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }
 
 impl GlueCore {
 	let unit_eta : {u : Unit} -> Eq(unit, u) :=> match u { unit => qed }
-	let eq_t     : {x : Any, y : Any, p : Eq(x, y)} -> Eq(p, qed) :=> match p { qed => qed }
 
 	/// Slice presheaf lawfulness on `PSh.UnivAt(Obj, Hom, comp_c, top)` (identity and composition)
 	UnivAtIsLawful : {Obj : Type_0, Hom : Obj -> Obj -> Type_0,
@@ -150,15 +149,8 @@ impl GlueCore {
 			{x : Sigma(A.fst(m), {a} => Eq((to.fst)(m, a), b))} ->
 				Eq(((from.fst)(m, b), (laws.fst)(m, b)), x)
 		} :=> {x} => {
-			let to := e.fst
-			let r1 := e.snd
-			let from := r1.fst
-			let laws := r1.snd
-			let (xa, xp) := x
-			seq(xp,
-			seq((laws.snd)(m, xa),
-			seq(eq_t((to.fst)(m, (from.fst)(m, b)), b, (laws.fst)(m, b)),
-			seq(eq_t((to.fst)(m, xa), b, xp), qed))))
+			let (a, p) := x
+			seq(p, seq(e.laws.retr(m, a), seq(e.laws.sect(m, b), qed)))
 		}
 
 	/// Cofibration-driven `Glue` slice presheaf over any cube base `Hom / 1` (delegated to `KanCore.GluePSh`)
@@ -182,16 +174,9 @@ impl GlueCore {
 		PSh.IsLawful(Nat, Hom, id_c, comp_c, B) ->
 		GlueCore.UnivAtIsLawful(Nat, Hom, id_c, comp_c, 1,
 			GlueCore.GluePSh(Hom, comp_c, phi, A, B, e)) :=>
-		{id_r, assoc, lb} => {
-			let to := e.fst
-			let r1 := e.snd
-			let from := r1.fst
-			let laws := r1.snd
+		{id_r, assoc, lb} =>
 			GlueCore.glue_u_lawful(Nat, Hom, id_c, comp_c, 1, phi, B,
-				{m, b} => Sigma(A.fst(m), {a} => Eq((to.fst)(m, a), b)),
-				{m, b} => ((from.fst)(m, b), (laws.fst)(m, b)),
-				id_r, assoc,
-				{m, b, x} => GlueCore.equiv_fib_contr(Hom, A, B, e, m, b, x),
-				lb)
-		}
+				{m, b} => Sigma(A.fst(m), {a} => Eq(((e.to).fst)(m, a), b)),
+				{m, b} => (((e.from).fst)(m, b), e.laws.sect(m, b)),
+				id_r, assoc, GlueCore.equiv_fib_contr(Hom, A, B, e), lb)
 }
