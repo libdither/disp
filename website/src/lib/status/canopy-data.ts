@@ -1,7 +1,6 @@
-/// Thin website bridge over `canopy.ts` binding static `graph-data.json` & `POWER_STRATA`.
+/// Thin website bridge over `canopy.ts` binding `POWER_STRATA` (graph snapshot passed lazily).
 import type { CredenceModelKey } from './credence'
 import { POWER_STRATA } from './power-bounds'
-import rawGraphData from './graph-data.json'
 import {
   buildCanopyCatalog as buildCatalogCore,
   buildCanopyEdges as buildEdgesCore,
@@ -52,16 +51,14 @@ export {
   type TierBandMeta,
 } from './canopy'
 
-const GRAPH_SNAPSHOT = rawGraphData as unknown as RawGraphSnapshot
-
-export function deriveGraphEdges(): CanopyEdge[] {
-  return deriveGraphEdgesCore(GRAPH_SNAPSHOT)
+export function deriveGraphEdges(snapshot: RawGraphSnapshot): CanopyEdge[] {
+  return deriveGraphEdgesCore(snapshot)
 }
 
 export function buildCanopyCatalog(model: CredenceModelKey): Map<string, CanopyNodeMeta> {
   return buildCatalogCore(model, POWER_STRATA)
 }
 
-export function buildCanopyEdges(model: CredenceModelKey): CanopyEdge[] {
-  return buildEdgesCore(model, GRAPH_SNAPSHOT)
+export function buildCanopyEdges(model: CredenceModelKey, snapshot: RawGraphSnapshot): CanopyEdge[] {
+  return buildEdgesCore(model, snapshot)
 }

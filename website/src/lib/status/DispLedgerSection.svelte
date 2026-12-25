@@ -19,6 +19,7 @@
   let { summary, openTab, onSelectTab, onOpenCode }: Props = $props()
 
   interface GraphBenchData {
+    generatedAt?: string
     kernelHash: string
     benchmarks: {
       unisonRawStdlib: { coldMs: number; hydrateMs: number; speedup: number }
@@ -226,9 +227,14 @@
 
       {:else if openTab === 'runtime' && graphBench}
         <div class="sub-head">
-          <span class="mono bold">INTERNAL RUNTIME, GRAPHSTORE HYDRATION &amp; EVALUATORS</span>
-          <span class="mono muted">kernel {graphBench.kernelHash.slice(0, 10)}…</span>
+          <span class="mono bold">HISTORICAL RUNTIME &amp; ARCHIVED EVALUATORS SNAPSHOT</span>
+          <span class="mono muted">
+            {graphBench.generatedAt ? graphBench.generatedAt.slice(0, 10) + ' · ' : ''}kernel {graphBench.kernelHash.slice(0, 10)}…
+          </span>
         </div>
+        <p class="run-note">
+          Recorded on archived host reducers before the native <code>boot/disp-boot</code> migration; preserved as historical baseline evidence.
+        </p>
         <div class="tbl-wrap">
           <table class="data-tbl">
             <thead>

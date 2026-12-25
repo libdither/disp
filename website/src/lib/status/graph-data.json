@@ -145,7 +145,7 @@
     "evaluators": [
       {
         "backend": "rust-eager-native",
-        "note": "Default native Rust hash-consed reducer",
+        "note": "Archived native Rust hash-consed reducer (superseded by boot/disp-boot)",
         "add200Ms": 0.571,
         "mul25Ms": 0.219,
         "rev40Ms": 0.964,
@@ -153,7 +153,7 @@
       },
       {
         "backend": "eager-ts",
-        "note": "TypeScript reference hash-consed reducer",
+        "note": "Archived TypeScript hash-consed reducer (2026-12-09 snapshot)",
         "add200Ms": 2.773,
         "mul25Ms": 1.365,
         "rev40Ms": 2.895,
@@ -161,7 +161,7 @@
       },
       {
         "backend": "naive-ts",
-        "note": "Unmemoized conformance oracle",
+        "note": "Archived unmemoized conformance oracle (2026-12-09 snapshot)",
         "add200Ms": 5.211,
         "mul25Ms": 3.741,
         "rev40Ms": 9.096,
@@ -169,7 +169,7 @@
       },
       {
         "backend": "spacetime",
-        "note": "Memo-free spatial wire/heat simulator",
+        "note": "Archived memo-free spatial wire/heat simulator (2026-12-09 snapshot)",
         "add200Ms": 75.673,
         "mul25Ms": 210.962,
         "rev40Ms": 128.012,

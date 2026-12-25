@@ -11,7 +11,7 @@
   // glide to where it puts them. It is drawn with WebGL on the stage ($lib/evaluators/stage), which moves every node
   // in its shaders.
   import { onMount } from "svelte";
-  import { Stage, type Drawing, type GlyphSpec, type LabelSpec, type NodeSpec, type RGBA, type StrokeSpec } from "$lib/evaluators/stage/stage";
+  import type { Stage, Drawing, GlyphSpec, LabelSpec, NodeSpec, RGBA, StrokeSpec } from "$lib/evaluators/stage/stage";
   import { F, SHAPE } from "$lib/evaluators/stage/shaders";
   import { theme } from "$lib/theme.svelte";
   import { asBit, asNat, form, kids as vkids, registersOf, show, size, type V } from "./core";
@@ -710,23 +710,7 @@
   }
 
   onMount(() => {
-    const family = getComputedStyle(host!).getPropertyValue("--font-mono").trim() || "monospace";
-    try {
-      stage = new Stage(canvas!, family);
-    } catch (e) {
-      console.error("two-way: no WebGL", e);
-      failed = true;
-      return;
-    }
-    stage.onZoom = (z) => (zoomed = z);
-    stage.onView = (x, y, w, h) => (groundBox = `${x} ${y} ${w} ${h}`);
-    ready = true;
-    placeCanvas(true);
-    // strings drawn before the font arrived are drawn again in it
-    document.fonts?.ready.then(() => {
-      stage?.refont(family);
-      fontGen++;
-    });
+    let disposed = false;
     let raf = 0;
     let settle: ReturnType<typeof setTimeout> | undefined;
     const place = () => {
@@ -736,21 +720,51 @@
       settle = setTimeout(() => placeCanvas(true), 160);
     };
     const vv = window.visualViewport;
-    vv?.addEventListener("resize", place);
-    vv?.addEventListener("scroll", place);
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, { passive: true });
     const ro = new ResizeObserver(place);
-    ro.observe(host!);
     const letGo = (e: KeyboardEvent) => {
       if (engaged && e.key === "Escape") engaged = false;
     };
-    window.addEventListener("keydown", letGo);
     const c = canvas!;
-    c.addEventListener("wheel", onWheel, { passive: false });
-    c.addEventListener("gesturestart", onGesture as EventListener, { passive: false });
-    c.addEventListener("gesturechange", onGesture as EventListener, { passive: false });
+
+    void import("$lib/evaluators/stage/stage")
+      .then(({ Stage: StageCtor }) => {
+        if (disposed || !host || !canvas) return;
+        const family = getComputedStyle(host).getPropertyValue("--font-mono").trim() || "monospace";
+        try {
+          stage = new StageCtor(canvas, family);
+        } catch (e) {
+          console.error("two-way: no WebGL", e);
+          failed = true;
+          return;
+        }
+        stage.onZoom = (z) => (zoomed = z);
+        stage.onView = (x, y, w, h) => (groundBox = `${x} ${y} ${w} ${h}`);
+        ready = true;
+        placeCanvas(true);
+        // strings drawn before the font arrived are drawn again in it
+        document.fonts?.ready.then(() => {
+          if (disposed) return;
+          stage?.refont(family);
+          fontGen++;
+        });
+        vv?.addEventListener("resize", place);
+        vv?.addEventListener("scroll", place);
+        window.addEventListener("resize", place);
+        window.addEventListener("scroll", place, { passive: true });
+        ro.observe(host);
+        window.addEventListener("keydown", letGo);
+        c.addEventListener("wheel", onWheel, { passive: false });
+        c.addEventListener("gesturestart", onGesture as EventListener, { passive: false });
+        c.addEventListener("gesturechange", onGesture as EventListener, { passive: false });
+      })
+      .catch((e) => {
+        if (disposed) return;
+        console.error("two-way: failed to load WebGL stage", e);
+        failed = true;
+      });
+
     return () => {
+      disposed = true;
       cancelAnimationFrame(raf);
       clearTimeout(settle);
       clearTimeout(hintTimer);

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T19:09:31.136Z",
+  "generatedAt": "2026-12-25T23:39:03.587Z",
   "calibrationNote": "Disp (today) on /status Numeric (CLBG 10/10) is compiled directly from .disp (raw x86-64 surface DSL) to standalone zero-libc ELF64 binaries and calibrated onto CLBG hardware via same-CPU same-workload / same-thread gcc -O3 -march=native -fopenmp C ratios (code size is direct uncalibrated gzipped .disp bytes). Startup is direct fresh-process vfork+execv+wait4 timing of kernel-checked helloworld.disp. The archived Wasm-AST tables below are NOT compiled from .disp and stay excluded from /status rankings.",
   "bounds": {
     "d1": {
@@ -93,7 +93,7 @@
       "hasSimd": false,
       "simdSpeedup": null,
       "speedupVsJs": 0.67,
-      "sourceFile": "evaluators/wasm-eval/flywheel/clbg-bench.ts"
+      "sourceFile": "website/src/lib/status/disp-self-runs.json"
     },
     {
       "key": "fannkuchredux",
@@ -108,7 +108,7 @@
       "hasSimd": true,
       "simdSpeedup": 1.61,
       "speedupVsJs": 1.98,
-      "sourceFile": "evaluators/wasm-eval/flywheel/clbg-bench.ts"
+      "sourceFile": "website/src/lib/status/disp-self-runs.json"
     },
     {
       "key": "fasta",
@@ -123,7 +123,7 @@
       "hasSimd": false,
       "simdSpeedup": null,
       "speedupVsJs": 1.89,
-      "sourceFile": "evaluators/wasm-eval/flywheel/clbg-bench.ts"
+      "sourceFile": "website/src/lib/status/disp-self-runs.json"
     },
     {
       "key": "knucleotide",
@@ -138,7 +138,7 @@
       "hasSimd": false,
       "simdSpeedup": null,
       "speedupVsJs": 14.86,
-      "sourceFile": "evaluators/wasm-eval/flywheel/clbg-bench.ts"
+      "sourceFile": "website/src/lib/status/disp-self-runs.json"
     },
     {
       "key": "mandelbrot",
@@ -153,7 +153,7 @@
       "hasSimd": true,
       "simdSpeedup": 6.08,
       "speedupVsJs": 2.12,
-      "sourceFile": "evaluators/wasm-eval/flywheel/clbg-bench.ts"
+      "sourceFile": "website/src/lib/status/disp-self-runs.json"
     },
     {
       "key": "nbody",
@@ -168,7 +168,7 @@
       "hasSimd": true,
       "simdSpeedup": 2.26,
       "speedupVsJs": 1.37,
-      "sourceFile": "evaluators/wasm-eval/flywheel/clbg-bench.ts"
+      "sourceFile": "website/src/lib/status/disp-self-runs.json"
     },
     {
       "key": "pidigits",
@@ -183,7 +183,7 @@
       "hasSimd": false,
       "simdSpeedup": null,
       "speedupVsJs": 8.27,
-      "sourceFile": "evaluators/wasm-eval/flywheel/clbg-bench.ts"
+      "sourceFile": "website/src/lib/status/disp-self-runs.json"
     },
     {
       "key": "regexredux",
@@ -198,7 +198,7 @@
       "hasSimd": false,
       "simdSpeedup": null,
       "speedupVsJs": 2.4,
-      "sourceFile": "evaluators/wasm-eval/flywheel/clbg-bench.ts"
+      "sourceFile": "website/src/lib/status/disp-self-runs.json"
     },
     {
       "key": "revcomp",
@@ -213,7 +213,7 @@
       "hasSimd": true,
       "simdSpeedup": 14,
       "speedupVsJs": 360,
-      "sourceFile": "evaluators/wasm-eval/flywheel/clbg-bench.ts"
+      "sourceFile": "website/src/lib/status/disp-self-runs.json"
     },
     {
       "key": "spectralnorm",
@@ -228,7 +228,7 @@
       "hasSimd": true,
       "simdSpeedup": 2.34,
       "speedupVsJs": 2.05,
-      "sourceFile": "evaluators/wasm-eval/flywheel/clbg-bench.ts"
+      "sourceFile": "website/src/lib/status/disp-self-runs.json"
     }
   ],
   "dispD3": [
@@ -244,8 +244,8 @@
       "wasmBytes": 4215,
       "speedupVsJs": 17.3,
       "dispSpecFile": "lib/lru.disp",
-      "dispSpecGzBytes": 994,
-      "sourceFile": "evaluators/wasm-eval/flywheel/domain3-bench.ts"
+      "dispSpecGzBytes": 942,
+      "sourceFile": "lib/lru.disp"
     },
     {
       "key": "merkletrees",
@@ -259,8 +259,8 @@
       "wasmBytes": 1943,
       "speedupVsJs": 2.91,
       "dispSpecFile": "lib/merkle.disp",
-      "dispSpecGzBytes": 760,
-      "sourceFile": "evaluators/wasm-eval/flywheel/domain3-bench.ts"
+      "dispSpecGzBytes": 894,
+      "sourceFile": "lib/merkle.disp"
     },
     {
       "key": "coro",
@@ -274,8 +274,8 @@
       "wasmBytes": 926,
       "speedupVsJs": 3.34,
       "dispSpecFile": "lib/sieve.disp",
-      "dispSpecGzBytes": 870,
-      "sourceFile": "evaluators/wasm-eval/flywheel/domain3-bench.ts"
+      "dispSpecGzBytes": 851,
+      "sourceFile": "lib/sieve.disp"
     },
     {
       "key": "json_serde",
@@ -289,8 +289,8 @@
       "wasmBytes": 12437,
       "speedupVsJs": 8.44,
       "dispSpecFile": "lib/json.disp",
-      "dispSpecGzBytes": 1752,
-      "sourceFile": "evaluators/wasm-eval/flywheel/domain3-bench.ts"
+      "dispSpecGzBytes": 1741,
+      "sourceFile": "lib/json.disp"
     }
   ],
   "dispD4": [
@@ -302,7 +302,7 @@
       "elfBytes": 16439,
       "dispGzBytes": 288,
       "sourceFile": "lib/bench/helloworld.disp",
-      "note": "Median of 100 fresh processes, peak RSS from wait4. Checked hello world, compiled by scripts/disp.ts."
+      "note": "Median of 100 fresh processes, peak RSS from wait4. Checked hello world, compiled by bin/disp."
     }
   ],
   "dispNativeElf": [
@@ -742,7 +742,7 @@
     }
   ],
   "dispD5Summary": {
-    "tcbLoc": 471,
+    "tcbLoc": 751,
     "verifSpeed": null,
     "pilotPassed": 12,
     "pilotTotal": 12,
