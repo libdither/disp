@@ -1838,25 +1838,29 @@ let finish_u := pf_do({ _u <- finish_k(u_check(512)); p_check(512) })
 test chk_full(after_u(true), Unit, finish_u) = true
 test chk_full(after_u(false), Unit, finish_u) = false
 test peel_tactics(packed(finish_u)) = finish_u
+let auto_unit_ty := stem_child(Auto.auto_cert_row(ROW_FULL, 4, 512, Type_0, Unit))
+let finish_u_auto := pf_do({ _u <- finish_k(packed(auto_unit_ty)); p_check(512) })
+test chk_full(after_u(true), Unit, finish_u_auto) = true
+test chk_full(after_u(false), Unit, finish_u_auto) = false
 
 test eff_op_k(pf_do(Eff.with_k(u_check(512), const_check))) = t
 let nested_domain := {b, p} => and_then(and_then(Type_0(p.fst), {_} => Fn(Unit, Unit)(p.snd)), {_} => b)
 let resume_intro := pf_do({ _u <- finish_k(u_check(512)); _x <- pi_intro; p_check(512) })
-let nested_u := pf_do({ _done <- finish_k(packed(resume_intro)); p_check(512) })
+let nested_u := pf_do({ _done <- seq_k(packed(resume_intro)); p_check(512) })
 test chk_full(nested_domain(true), (Unit, id_comb), nested_u) = true
 test chk_full(nested_domain(false), (Unit, id_comb), nested_u) = false
 
 let stepped := pf_do({
-	_done <- finish_k({ _s <- p_step_goal(1); _x <- pi_intro; p_check(512) })
+	_done <- seq_k({ _s <- p_step_goal(1); _x <- pi_intro; p_check(512) })
 	p_check(512)
 })
 let before_step := {b, f} => and_then(Fn(Unit, Unit)(f), {_} => b)
 test chk_full(before_step(true), id_comb, stepped) = true
 test chk_full(before_step(false), id_comb, stepped) = false
 
-let nested_pi := pf_do({ _d <- finish_k(packed(reified_pending)); p_check(512) })
+let nested_pi := pf_do({ _d <- seq_k(packed(reified_pending)); p_check(512) })
 test chk_full({f} => and_then(pending(f), {_} => true), id_comb, nested_pi) = true
-let nested_w := pf_do({ _d <- finish_k(packed(finish_w)); p_check(512) })
+let nested_w := pf_do({ _d <- seq_k(packed(finish_w)); p_check(512) })
 test chk_full({w} => and_then(and_w(w), {_} => true), w_zero, nested_w) = true
 
 let valid_resume := pf_do({
@@ -1866,6 +1870,15 @@ let valid_resume := pf_do({
 })
 test chk_full(Type_0, {f} => Eff.with_k(Fn(Unit, Unit)(f), {_} => true), valid_resume) = true
 test chk_full(Type_0, {f} => Eff.with_k(Fn(Type_0, Unit)(f), {_} => true), valid_resume) = false
+let packed_pi_form := pf_do({ _arm <- pi_form(512); u_check(512) })
+let valid_resume_packed := pf_do({
+	_subject <- u_valid(512)
+	_done <- finish_k(packed(packed_pi_form))
+	p_check(512)
+})
+test valid_resume_packed = valid_resume
+test chk_full(Type_0, {f} => Eff.with_k(Fn(Unit, Unit)(f), {_} => true), valid_resume_packed) = true
+test chk_full(Type_0, {f} => Eff.with_k(Fn(Type_0, Unit)(f), {_} => true), valid_resume_packed) = false
 
 let with_cases := peel_tactics({
 	_done <- finish_k({
