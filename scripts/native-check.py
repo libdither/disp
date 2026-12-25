@@ -158,7 +158,7 @@ WEIGHTS = {
     "wasm/proofs": 236, "tests/cart_ua": 230, "search/repr_difflist": 222,
     "tests/flywheel_closed": 191, "search/scorer": 174, "tests/presheaf_laws": 138,
     "bench/verify_pilot": 123, "tests/cart_cubical": 120, "search/refine": 119, "domain": 104,
-    "flywheel/kernel_cert": 82, "tests/per": 60,
+    "flywheel/kernel_cert": 82, "tests/per": 60, "frontend/binding_filter": 180,
     "wire/bit_proof": 310, "wire/x86_loop_proof": 310, "wire/search": 230,
     "wire/evolve": 205, "wire/array_sum": 190, "wire/sum4": 185, "wire/synth_cert": 175,
     "wire/bit_laws": 100, "wire/rt_fork": 90, "wire/code_slot": 80, "wire/sym_gate": 65, "wire/rev": 65,

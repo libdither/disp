@@ -1,0 +1,115 @@
+// Load real imports through the frontend. No private cache format or checkout paths in fixtures.
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/raw_util.disp"
+raw open use raw "../../lib/io.disp"
+raw open use raw "../../lib/frontend/state.disp"
+raw open use raw "../../lib/frontend/loader.disp"
+
+raw let eff_bind := IO.bind
+raw let fail := {msg} => {
+	_ <- IO.eprint(msg)
+	IO.exit(1)
+}
+
+raw let rec requested := {cache, path, is_raw} =>
+	if (cache.is_nil) { t } else {
+		let (key, art, _) := cache.head
+		if (key.fst == path && key.snd.fst == is_raw) { t(art) } else { requested(cache.tail, path, is_raw) }
+	}
+
+raw let artifact := {path, is_raw} => {
+	let keyword := if (is_raw) { "raw " } else { "" }
+	let source := raw_str_concat(["raw let dep := use ", keyword, [34], path, [34, 10]])
+	r <- cli_compile_source("assoc_input.disp", source, true, [], [], false, [], ([], []), false)
+	if (r.fst != "Ok") { fail(r.snd) }
+	else {
+		let (_, cache) := r.snd
+		if let Stem(art) = requested(cache, path, is_raw) { IO.pure(art) }
+		else { fail(raw_append("missing benchmark input ", path)) }
+	}
+}
+
+/// In these open sequences no earlier names shadow the old metadata.
+raw let rec before_open := {files, old} => {
+	let (path, is_raw) := files.head
+	a <- artifact(path, is_raw)
+	if (files.tail.is_nil) { IO.pure((old, art_exports(a))) }
+	else { before_open(files.tail, st_splice_bindings(art_rec_meta(a), old)) }
+}
+
+raw let rec fan_pref := {n, prefix, suffix, acc} =>
+	if (is_zero(n)) { acc } else {
+		let name := raw_str_concat([prefix, raw_nat_to_str(n), suffix])
+		fan_pref(nat_pred(n), prefix, suffix, cons((name, n), acc))
+	}
+
+raw let fan := {n, suffix, acc} => fan_pref(n, "step", suffix, acc)
+
+raw let probes := {name, env} =>
+	if (name == "matching_records") { map(env, {e} => (e, 1)) }
+	else if (name == "unshadowed_meta") { map(env, {e} => (("__method__", e.fst), e.snd)) }
+	else { env }
+
+raw let core_pair := {src_path, src_raw, dst_path, dst_raw} => {
+	a <- artifact(src_path, src_raw)
+	if (dst_path == "") { IO.pure((art_core_map(a), [])) }
+	else {
+		b <- artifact(dst_path, dst_raw)
+		IO.pure((art_core_map(a), art_core_map(b)))
+	}
+}
+
+raw fixture := {name, sample} =>
+	if (sample == "loader") { before_open([("core/kernel.disp", false), ("lib/surface.disp", false)], []) }
+	else if (sample == "synth") { before_open([("lib/surface.disp", true), ("lib/surface.disp", false)], []) }
+	else if (sample == "eq") { before_open([("lib/surface.disp", false), ("lib/base.disp", false), ("lib/eq.disp", false)], []) }
+	else if (sample == "std_list") {
+		a <- artifact("lib/std.disp", false)
+		b <- artifact("lib/list.disp", false)
+		IO.pure((art_rec_meta(a), art_exports(b)))
+	} else if (sample == "empty_env") {
+		a <- artifact("lib/eq.disp", false)
+		IO.pure((art_rec_meta(a), []))
+	} else if (sample == "plain_meta") {
+		let env := fan(512, "", [])
+		IO.pure((env, env))
+	} else if (sample == "compound_env") {
+		let env := fan(512, "", [])
+		let bad := raw_append(env, [(("__method__", "z"), 0)])
+		IO.pure((probes("unshadowed_meta", env), bad))
+	} else if (sample == "std") {
+		a <- artifact("lib/std.disp", false)
+		IO.pure((art_export_guards(a), art_exports(a)))
+	} else if (sample == "surface") {
+		a <- artifact("lib/surface.disp", false)
+		let env := art_exports(a)
+		IO.pure((probes(name, env), env))
+	} else if (sample == "empty") { IO.pure(([], fan(512, "", []))) }
+	else if (sample == "below_xs") { IO.pure((probes(name, fan(80, "", [])), fan(320, "", []))) }
+	else if (sample == "below_env") { IO.pure((probes(name, fan(240, "", [])), fan(160, "", []))) }
+	else if (sample == "just_above") { IO.pure((probes(name, fan(128, "", [])), fan(256, "", []))) }
+	else if (sample == "wide_guards") { IO.pure((probes(name, fan(256, "", [])), fan(512, "", []))) }
+	else if (sample == "long_prefix") {
+		let env := fan_pref(256, "abcdefghijklmnopqr", "", [])
+		IO.pure((probes(name, env), env))
+	} else if (sample == "rebound") {
+		let env := fan(512, "", [])
+		let changed := map(env, {e} => (e.fst, t))
+		let more := raw_append(changed, fan(128, "x", []))
+		IO.pure((probes(name, raw_append(env, more)), raw_append(changed, env)))
+	} else if (sample == "fan" || sample == "small" || sample == "suffix") {
+		let env := fan(if (sample == "small") { 16 } else { 512 }, if (sample == "suffix") { "_field" } else { "" }, [])
+		IO.pure((probes(name, env), env))
+	} else if (sample == "core_surface") { core_pair("lib/surface.disp", false, "", false) }
+	else if (sample == "core_guards") { core_pair("lib/guards.disp", true, "lib/surface.disp", false) }
+	else if (sample == "core_small") { core_pair("lib/list.disp", true, "lib/surface.disp", false) }
+	else if (sample == "core_std") { core_pair("lib/std.disp", false, "", false) }
+	else if (sample == "core_verdict") { core_pair("lib/verdict.disp", false, "lib/std.disp", false) }
+	else if (sample == "core_eq") { core_pair("lib/eq.disp", false, "lib/surface.disp", false) }
+	else if (sample == "core_nat") { core_pair("lib/nat.disp", false, "lib/eq.disp", false) }
+	else if (sample == "core_collide") {
+		let src := fan_pref(256, "abc", "_s", [])
+		let dst := fan_pref(256, "abc", "_d", [])
+		IO.pure((src, dst))
+	} else { fail(raw_append("unknown fixture ", sample)) }

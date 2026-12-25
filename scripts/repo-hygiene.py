@@ -23,6 +23,7 @@ ACTIVE_DOCS = [
     "FOUNDATIONS.md",
     "scripts/README.md",
     "bench/antt/README.md",
+    "bench/assoc/README.md",
     "bench/proposals/README.md",
     "research/LINEAR_EFFECT_WIRING.md",
     "research/LIFETIME_OPTIMIZATION.md",

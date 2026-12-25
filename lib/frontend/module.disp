@@ -394,18 +394,12 @@ raw let rec shadow_records := {entries, bindings, indexed, acc} =>
 	}
 
 raw let shadow_fields := {fs, bindings} => {
-	let meta := shadow_records(fs_rec_meta(fs), bindings, false, [])
+	let meta := st_unshadowed_meta(fs_rec_meta(fs), bindings)
 	let records := shadow_records(fs_records(fs), bindings, true, [])
 	fs_with_records(fs, meta, records)
 }
 
-raw let rec matching_records := {records, bindings} =>
-	if (records.is_nil) { [] }
-	else {
-		let (name, value) := records.head.fst
-		let rest := matching_records(records.tail, bindings)
-		if (st_lookup(bindings, name) == t(value)) { cons(records.head, rest) } else { rest }
-	}
+raw let matching_records := st_matching_records
 
 raw let replace_records := {old, bindings, records} =>
 	st_append(matching_records(records, bindings), shadow_records(old, bindings, true, []))
@@ -1290,7 +1284,7 @@ raw front_step :: {fs : Tree} -> Tree :=>
 				let values := record_values(records)
 				let art := mk_mod_art_typed(
 					final_exports,
-					st_append(values, shadow_records(meta, values, false, [])),
+					st_append(values, st_unshadowed_meta(meta, values)),
 					st_rev(fs_tests_rev(fs)),
 					st_rev(fs_deltas_rev(fs)),
 					fs_core_map(fs),

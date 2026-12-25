@@ -1,0 +1,87 @@
+// lint-allow-file(no-tree-type)
+// Raw consumers get only the fast implementations. Checked imports verify both proofs and guards.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "binding_filter.disp"
+raw let meta_index := use raw "assoc_shape.disp"
+raw let record_index := use raw "assoc_plan.disp"
+raw let guard_index := use raw "assoc_plan.disp"
+open use "../surface.disp"
+open use "../virtual_double/select.disp"
+open use "assoc.disp"
+open use "binding_filter.disp"
+let meta_index := use "assoc_shape.disp"
+let record_index := use "assoc_plan.disp"
+let guard_index := use "assoc_plan.disp"
+
+let Rows := List(Tree)
+raw let rev_acc : Rows -> Rows -> Rows := raw_rev_acc
+
+raw let rec meta : {entries : Rows, index : Rows, acc : Rows} -> Rows :=>
+	if (entries.is_nil) { rev_acc(acc, []) } else {
+		let next := if (not(is_stem(meta_index.read_binding(index, binding_name(entries.head))))) { cons(entries.head, acc) } else { acc }
+		meta(entries.tail, index, next)
+	}
+
+let rec meta_correct : {xs : Rows, env : Rows, idx : Rows,
+	ok : LookupCell(meta_index.read_binding, assoc_lookup, idx, env)} ->
+	Eq(meta(xs, idx, []), unshadowed_meta_spec(xs, env)) :=>
+	SelectCell.induct(xs, meta, {rows, e} => not(is_stem(assoc_lookup(rows, binding_name(e)))),
+		LookupCell(meta_index.read_binding, assoc_lookup),
+		{_i, _acc} => qed, {_i, _rows, agree, e, _rest, _acc} => seq(agree(binding_name(e)), qed),
+		[], idx, env, ok)
+
+raw let rec no_bindings : Rows -> Bool := {rows} => rows.is_nil
+
+let rec empty_meta : {xs : Rows, env : Rows, ok : Eq(no_bindings(env), true)} ->
+	Eq(xs, unshadowed_meta_spec(xs, env)) :=>
+	if (env.is_nil) {
+		seq(SelectCell.all(xs, {e} => not(is_stem(assoc_lookup([], binding_name(e)))), {_e} => qed, []), qed)
+	} else { qed }
+
+raw unshadowed_meta_fast : Rows -> Rows -> Rows := {xs, env} =>
+	if (no_bindings(env)) { xs } else { meta(xs, meta_index.plan(xs, env), []) }
+
+rec unshadowed_meta_correct : {xs : Rows, env : Rows} ->
+	Eq(unshadowed_meta_fast(xs, env), unshadowed_meta_spec(xs, env)) :=>
+	if (no_bindings(env)) { empty_meta(xs, env, qed) }
+	else { meta_correct(xs, env, meta_index.plan(xs, env), meta_index.plan_correct(xs, env)) }
+
+unshadowed_meta := { new := unshadowed_meta_fast; proof := unshadowed_meta_correct }
+
+raw let rec records : {xs : Rows, index : Rows, acc : Rows} -> Rows :=>
+	if (xs.is_nil) { rev_acc(acc, []) } else {
+		let keep := record_match(xs.head, record_index.read_binding(index, record_name(xs.head)))
+		records(xs.tail, index, if (keep) { cons(xs.head, acc) } else { acc })
+	}
+
+raw matching_records_fast : Rows -> Rows -> Rows := {xs, env} =>
+	records(xs, record_index.plan(xs, env), [])
+
+rec matching_records_correct : {xs : Rows, env : Rows} ->
+	Eq(matching_records_fast(xs, env), matching_records_spec(xs, env)) :=>
+	SelectCell.induct(xs, records, {rows, e} => record_match(e, assoc_lookup(rows, record_name(e))),
+		LookupCell(record_index.read_binding, assoc_lookup),
+		{_i, _acc} => qed, {_i, _rows, agree, e, _rest, _acc} => seq(agree(record_name(e)), qed),
+		[], record_index.plan(xs, env), env, record_index.plan_correct(xs, env))
+
+matching_records := { new := matching_records_fast; proof := matching_records_correct }
+
+raw let rec guards : {xs : Rows, index : Rows, acc : Rows} -> Rows :=>
+	if (xs.is_nil) { rev_acc(acc, []) } else {
+		let keep := is_stem(guard_index.read_binding(index, xs.head.fst))
+		guards(xs.tail, index, if (keep) { cons(xs.head, acc) } else { acc })
+	}
+
+raw exported_guards_fast : Rows -> Rows -> Rows := {xs, env} =>
+	guards(xs, guard_index.plan(xs, env), [])
+
+rec exported_guards_correct : {xs : Rows, env : Rows} ->
+	Eq(exported_guards_fast(xs, env), exported_guards_spec(xs, env)) :=>
+	SelectCell.induct(xs, guards, {rows, e} => is_stem(assoc_lookup(rows, e.fst)),
+		LookupCell(guard_index.read_binding, assoc_lookup),
+		{_i, _acc} => qed, {_i, _rows, agree, e, _rest, _acc} => seq(agree(e.fst), qed),
+		[], guard_index.plan(xs, env), env, guard_index.plan_correct(xs, env))
+
+exported_guards := { new := exported_guards_fast; proof := exported_guards_correct }

@@ -1,0 +1,28 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "assoc_buckets.disp"
+open use "../surface.disp"
+open use "assoc.disp"
+open use "assoc_buckets.disp"
+
+let Rows := List(Tree)
+
+/// Sample an aligned suffix of the first two keys, with a bound on arbitrary trees.
+raw let rec shared : Tree -> Tree -> Nat -> Tree := {a, b, budget} =>
+	triage(t, {_} => t, {_, tl} =>
+		if (a == b) { a }
+		else if (is_zero(budget)) { t }
+		else { shared(tl, b.snd, nat_pred(budget)) }, a)
+
+raw let nth : Rows -> Nat -> Tree := raw_nth
+raw let rec plan : Rows -> Tree := {rows} => [shared(nth(rows, 0).fst, nth(rows, 1).fst, 15)]
+raw assoc_build : Rows -> Rows := {rows} =>
+	cons(plan(rows), bucket_build(rows, plan(rows)))
+
+raw assoc_get : Rows -> Tree -> Tree := {index, k} =>
+	bucket_get(index.tail, k, index.head)
+
+rec assoc_correct : {rows : Rows, k : Tree} -> Eq(assoc_get(assoc_build(rows), k), assoc_lookup(rows, k)) :=>
+	bucket_correct(rows, k, plan(rows))

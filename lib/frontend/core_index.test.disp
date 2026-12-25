@@ -1,0 +1,50 @@
+// Tests for installed `core_index` (`st_merge_core_map`) optimization and guard rejection.
+open use "../surface.disp"
+open use raw "../raw_util.disp"
+open use raw "../guards.disp"
+open use "core_index.disp"
+open use "core_index_verified.disp"
+let checked := use "core_index.opt.disp"
+let impl := use "core_index_impl.disp"
+let raw_impl := use raw "core_index_impl.disp"
+let state := use raw "state.disp"
+
+test raw_impl.st_merge_core_map_fast = impl.st_merge_core_map_fast
+test state.st_merge_core_map = checked.st_merge_core_map
+test state.st_merge_core_map = impl.st_merge_core_map_fast
+
+let src := [("ax", 2), ("bx", 4), ("ax", 9), ("cy", t), ("cz", 5), ("cz", 7)]
+let dst := [("bx", 8), ("bx", 3)]
+test state.st_merge_core_map(src, dst) = [("cz", 5), ("cy", t), ("ax", 2), ("bx", 8), ("bx", 3)]
+test state.st_merge_core_map(src, dst) = st_merge_core_map_spec(src, dst)
+test state.st_merge_core_map([], dst) = dst
+test state.st_merge_core_map(src, []) = st_merge_core_map_spec(src, [])
+
+// Arbitrary non-string keys (leaf, stem, nested forks) fall in the domain of the theorem.
+let odd := [t, t(2), (2, 9), (t, t(3)), (t(4), 7), (2, 1), ((t, t), t)]
+test state.st_merge_core_map(odd, []) = st_merge_core_map_spec(odd, [])
+test state.st_merge_core_map(odd, odd) = odd
+
+// Cutoff at 128 source entries, with duplicate and colliding-shape keys.
+let rec pad := {n, rows} =>
+	if (is_zero(n)) { rows } else { pad(nat_pred(n), cons(("bx", n), rows)) }
+let below := pad(121, src)
+let at := pad(122, src)
+test impl.st_use_core_index(below) = false
+test impl.st_use_core_index(at) = true
+test state.st_merge_core_map(below, dst) = st_merge_core_map_spec(below, dst)
+test state.st_merge_core_map(at, dst) = [("cz", 5), ("cy", t), ("ax", 2), ("bx", 8), ("bx", 3)]
+test state.st_merge_core_map(at, dst) = st_merge_core_map_spec(at, dst)
+test state.st_merge_core_map(at, []) = st_merge_core_map_spec(at, [])
+test state.st_merge_core_map(pad(130, odd), dst) = st_merge_core_map_spec(pad(130, odd), dst)
+
+// Guard rejection: returning the first row's value without comparing keys cannot replace `raw_assoc_lookup`.
+let broken := {rows, _k} => if (rows.is_nil) { t } else { t(rows.head.snd) }
+let propose := {f} => {
+	let g := typed_fn2_equiv_guard(List(Tree), Tree, Tree)
+	g(t(raw_assoc_lookup), { value := t({ new := f; proof := {_rows, _k} => qed }); guard := t })
+}
+test raw_assoc_lookup([("ax", 1)], "bx") = t
+test broken([("ax", 1)], "bx") = t(1)
+test propose(raw_assoc_lookup).fst = "Ok"
+test propose(broken) = Err("proof rejected by core/kernel.disp")
