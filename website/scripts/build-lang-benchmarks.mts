@@ -54,6 +54,18 @@ const OUT_SUMMARY_PATH = resolve(HERE, "..", "src", "lib", "status", "lang-hyper
 const OUT_NUMBERS_PATH = resolve(HERE, "..", "src", "lib", "status", "status-numbers.json")
 const OUT_VARIANTS_PATH = resolve(HERE, "..", "src", "lib", "status", "benchmark-variants.json")
 
+interface DispSelfRunsFile {
+  recordedAt: string
+  note: string
+  dispClbg: DispClbgRun[]
+  dispD3: (Omit<DispD3Run, "dispSpecGzBytes" | "sourceFile"> & { dispSpecFile: string })[]
+  dispD5Summary: { tcbLoc: number; verifSpeed: number | null; pilotFile: string; kernelFile: string }
+  dispD5Pilot: DispD5Theorem[]
+}
+
+const selfRuns = JSON.parse(readFileSync(DISP_SELF_RUNS_PATH, "utf8")) as DispSelfRunsFile
+const KERNEL_TCB_LOC = selfRuns.dispD5Summary.tcbLoc
+
 const DISP_GITHUB_BLOB = "https://github.com/libdither/disp/blob/main"
 const TFB_GITHUB_TREE = "https://github.com/TechEmpower/FrameworkBenchmarks/tree/master/frameworks"
 const TFB_GITHUB_DIR: Record<string, string> = {
@@ -348,7 +360,7 @@ const QUALITIES: QualityDef[] = [
     label: "Formal Proofs & Trust",
     short: "Proofs",
     question: "Which languages can machine-check functional correctness proofs with a tiny trusted kernel?",
-    why: "Tests only catch bugs you think to test; Disp's 471-LOC verified kernel lets proofs guarantee behavior end-to-end. We measure automated spec reach alongside how small the trusted kernel is to audit.",
+    why: `Tests only catch bugs you think to test; Disp's ${KERNEL_TCB_LOC}-LOC verified kernel lets proofs guarantee behavior end-to-end. We measure automated spec reach alongside how small the trusted kernel is to audit.`,
     measures: "Automated Vericoding spec pass rate (% of 12,504 specs, higher is better) coupled with auditable trusted kernel size (LOC, smaller is better) and verified runtime speed.",
     coMeasured: "Co-measures Spec Pass Rate, Trusted Kernel Size (LOC), and Verified Speed (T0–T3 languages have no formal verifier and score None).",
     unitHint: "higher spec reach % + smaller trusted kernel LOC",
@@ -408,8 +420,8 @@ const LANG_META: LangMeta[] = [
   { id: "dafny", label: "Dafny (Z3)", family: "verified", tier: 4, tierNote: "SMT-verified language; 82.2% Vericoding pass rate, ~500k LOC Z3+Boogie TCB" },
   { id: "verus", label: "Verus (Rust+Z3)", family: "verified", tier: 4, tierNote: "Linear-ghost SMT verifier over Rust; native Rust speed, ~500k+ LOC Z3+rustc TCB" },
   { id: "lean4", label: "Lean 4", family: "verified", tier: 4, tierNote: "Dependent-type prover + C/LLVM compiler; ~6k LOC auditable C++ kernel" },
-  { id: "disp-today", label: "Disp (today)", family: "disp", tier: 4, tierNote: "471-LOC Lean/Rocq-proved kernel + 12/12 proof pilot + checked-IO ELF64 Startup + 10/10 CLBG compiled from .disp (raw x86-64 surface DSL) to zero-libc ELF64, calibrated onto CLBG via same-workload / same-thread gcc -O3 -fopenmp C", isDisp: true, isIdeal: false },
-  { id: "disp-ideal", label: "Disp (goal)", family: "disp", tier: 4, tierNote: "Unmeasured north-star goal: 471-LOC verified kernel + clean specs auto-compiling to native AOT matching/beating C and Rust", isDisp: true, isIdeal: true },
+  { id: "disp-today", label: "Disp (today)", family: "disp", tier: 4, tierNote: `${KERNEL_TCB_LOC}-LOC Lean/Rocq-proved kernel + 12/12 proof pilot + checked-IO ELF64 Startup + 10/10 CLBG compiled from .disp (raw x86-64 surface DSL) to zero-libc ELF64, calibrated onto CLBG via same-workload / same-thread gcc -O3 -fopenmp C`, isDisp: true, isIdeal: false },
+  { id: "disp-ideal", label: "Disp (goal)", family: "disp", tier: 4, tierNote: `Unmeasured north-star goal: ${KERNEL_TCB_LOC}-LOC verified kernel + clean specs auto-compiling to native AOT matching/beating C and Rust`, isDisp: true, isIdeal: true },
 ]
 
 const langLabelById = new Map(LANG_META.map(m => [m.id, m.label]))
@@ -417,16 +429,6 @@ const langMetaById = new Map(LANG_META.map(m => [m.id, m]))
 
 // ─── Self-Run Input Loader ───────────────────────────────────────────────────
 
-interface DispSelfRunsFile {
-  recordedAt: string
-  note: string
-  dispClbg: DispClbgRun[]
-  dispD3: (Omit<DispD3Run, "dispSpecGzBytes" | "sourceFile"> & { dispSpecFile: string })[]
-  dispD5Summary: { tcbLoc: number; verifSpeed: number | null; pilotFile: string; kernelFile: string }
-  dispD5Pilot: DispD5Theorem[]
-}
-
-const selfRuns = JSON.parse(readFileSync(DISP_SELF_RUNS_PATH, "utf8")) as DispSelfRunsFile
 const nativeRun = JSON.parse(readFileSync(resolve(HERE, "../static/benchmarks/native.json"), "utf8")) as NativeRun
 const nativeRows = matchedResults(nativeRun)
 const startup = nativeRows.find(r => r.key === "helloworld")!
@@ -434,7 +436,7 @@ const dispD4: DispD4Run[] = [{
   key: startup.key, mode: "x86-64 ELF64 (kernel-checked IO)",
   startupMs: startup.medianMs, minRamMb: startup.maxRssMb, elfBytes: startup.elfBytes,
   dispGzBytes: startup.dispGzBytes, sourceFile: startup.sourceFile,
-  note: `Median of ${startup.reps} fresh processes, peak RSS from wait4. Checked hello world, compiled by scripts/disp.ts.`,
+  note: `Median of ${startup.reps} fresh processes, peak RSS from wait4. Checked hello world, compiled by bin/disp.`,
 }]
 
 // ─── Fetch Helpers ───────────────────────────────────────────────────────────
@@ -578,7 +580,7 @@ async function loadD1Clbg() {
   const dispIdealMap = new Map<string, ClbgSub[]>()
   const dispClbgEnriched: DispClbgRun[] = selfRuns.dispClbg.map(d => ({
     ...d,
-    sourceFile: "evaluators/wasm-eval/flywheel/clbg-bench.ts",
+    sourceFile: "website/src/lib/status/disp-self-runs.json",
   }))
 
   // Disp (today) in D1 CLBG: calibrated from real standalone zero-libc x86-64 ELF64 binaries
@@ -1302,7 +1304,7 @@ async function loadD3D4Plb() {
       ...r,
       dispSpecFile: specRel,
       dispSpecGzBytes: specGz,
-      sourceFile: "evaluators/wasm-eval/flywheel/domain3-bench.ts",
+      sourceFile: specRel,
     }
   })
 
@@ -1835,7 +1837,7 @@ function buildD5(langId: string) {
         primaryDisplay: `${pilot.length}/${pilot.length} pilot`,
         secondaryDisplay: `${d5Sum.tcbLoc} LOC kernel · 12k suite unmeasured`,
         tcbLoc: d5Sum.tcbLoc,
-        variant: "471-LOC kernel pilot",
+        variant: `${d5Sum.tcbLoc}-LOC kernel pilot`,
         provenance: {
           kind: "local",
           label: `Proof pilot (${pilot.length}/${pilot.length})`,
@@ -2284,7 +2286,7 @@ async function main() {
       qualities: ["trust"],
       measuredDims: ["Spec Reach", "Kernel TCB", "Verified Speed"],
       externalUrl: VERICODING_URL,
-      baselineLabel: "Best pass: 82.2% (Dafny) · Smallest TCB: 471 LOC (Disp)",
+      baselineLabel: `Best pass: 82.2% (Dafny) · Smallest TCB: ${KERNEL_TCB_LOC} LOC (Disp)`,
       primaryMetric: { key: "passPct", label: "Pass Rate", unit: "%", lowerBetter: false },
       winners: d5Winners,
       variantCount: d5VariantRows.length,
