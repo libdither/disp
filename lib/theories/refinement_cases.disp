@@ -1,0 +1,40 @@
+// Re-prove closed instances independently so replay has no ambient hypotheses.
+raw open use raw "../../core/primitives.disp"
+raw open use raw "../../core/sym_machine.disp"
+raw open use "../../core/kernel.disp"
+raw open use raw "auto.disp"
+raw open use "../presheaf.disp"
+
+raw let single := {T, v} => (ROW_FULL, 12, 2048, [(t, T, v)])
+raw let hom := {_x, _y} => Unit
+raw let constant := PSh.const(Unit, hom, Bool)
+raw presheaf_case := single(PSh.Hom(Unit, hom, constant, constant), PSh.id_hom(Unit, hom, constant))
+// The stage-zero compiler cannot elaborate the full equivalence library.
+// The native test checks this specialization against PER.disc_is_per(Bool).
+raw per_case := single(Pair(
+	{x : Bool, y : Bool} -> Eq(x, y) -> Eq(y, x),
+	{x : Bool, y : Bool, z : Bool} -> Eq(x, y) -> Eq(y, z) -> Eq(x, z)),
+	({_x, _y, _r} => t, {_x, _y, _z, _r1, _r2} => t))
+
+/// Two unrelated entries precede the newest hit. Its tail and all payloads are arbitrary.
+raw reader_case := single({xs : Tree, k : Tree, v : Tree, a : Tree, b : Tree} ->
+	Eq(env_lookup_tagged((OpEnv.LMemo(a, b), OpEnv.LPred(b, a), Layer.LTyped(k, v), xs), ENV_TYPED, k), t(v)),
+	{_, _, _, _, _} => t)
+
+/// First prove totality of the actual recursive reader. The second claim
+/// uses that checked result under the same row, with no assumption on xs.
+raw skip_case := (ROW_FULL, 8, 512, [
+	(t, Tree -> Tree -> Tree -> Any, env_lookup_tagged),
+	(t, {xs : Tree, k : Tree, a : Tree, b : Tree} ->
+		Eq(env_lookup_tagged((OpEnv.LMemo(a, b), xs), ENV_TYPED, k), env_lookup_tagged(xs, ENV_TYPED, k)),
+		{_, _, _, _} => t)
+])
+
+raw search_case := {example} => {
+	let (row, depth, fuel, entries) := example
+	auto_cert_module_row(row, depth, fuel, entries)
+}
+raw replay_case := {example, proofs} => {
+	let (row, _, _, entries) := example
+	replay_entries(row, [], entries, proofs)
+}

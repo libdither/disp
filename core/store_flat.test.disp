@@ -20,3 +20,34 @@ test env_lookup_tagged(stamped.memo, OpEnv.LMemo(1, 2).fst, 1) = t(2)
 test env_has_pair(stamped.pred, ENV_PRED, v_leaf, v_false) = true
 test prove({xs : Tree, l : Tree} ->
 	Eq(Env.push_fact((false, xs), l), (false, l, xs)), {_, _} => t) = true
+
+// Compare logical histories, including duplicate writes and their order.
+let prior := empty_env.push_eq(v_sym(4), v_leaf)
+let extra := prior.push_memo(1, 2).push_pred(v_leaf, v_false).push_fact(Layer.LTyped(v_sym(0), v_sym(3)))
+test same_subst(prior.subst, extra.subst) = true
+test same_eqs(prior.eqs, extra.eqs) = true
+test same_eqs(prior.eqs, extra.push_eq(v_sym(4), v_leaf).eqs) = false
+test same_eqs(prior.eqs, extra.push_neq(v_sym(4), v_false).eqs) = false
+test same_subst(prior.subst, extra.push_neq(v_sym(4), v_false).subst) = true
+test same_subst(prior.subst, extra.push_subst(0, v_leaf).subst) = false
+test same_eqs(prior.eqs, extra.push_subst(0, v_leaf).eqs) = true
+
+let reversed := empty_env.push_neq(v_sym(1), v_false).push_eq(v_sym(4), v_leaf)
+test same_eqs(prior.push_neq(v_sym(1), v_false).eqs, reversed.eqs) = false
+test same_subst(prior.push_subst(0, v_leaf).push_subst(1, v_false).subst,
+	prior.push_subst(1, v_false).push_subst(0, v_leaf).subst) = false
+
+// Resolving #0 learns #1 = #4. Only that new equation makes the second,
+// unchanged composite eligible for inversion in this same pass.
+let composite := v_stem(v_sym(3))
+let on_stem := {u} => v_fork(v_fork(v_leaf, Val.VEq1(v_sym(u))), v_leaf)
+let first := Layer.LTyped(v_sym(0), on_stem(1))
+let second := Layer.LTyped(composite, on_stem(2))
+let before := empty_env.push_fact(second).push_fact(first)
+let ctx := Ctx.new(before, 5)
+let next := before.push_subst(0, v_stem(v_sym(4)))
+test Ops.after_subst(ctx, before.push_memo(1, 2)) = before.push_memo(1, 2)
+test Ops.split_facts([second], Ctx.new(next, 5), before) = next
+let learned := Ops.after_subst(ctx, next)
+test env_has_pair(learned.eqs, ENV_EQ, v_sym(1), v_sym(4)) = true
+test env_has_pair(learned.eqs, ENV_EQ, v_sym(2), v_sym(3)) = true

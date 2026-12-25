@@ -8,6 +8,8 @@
 // closed structure (`prod`, `sum`, `exp`, dependent `sigma`/`pi`),
 // Hofmann–Streicher slice universes (`PSh.UnivAt`), and monoidal Day
 // convolution (`MonCat`, `Day.tensor`, `Day.wand`, and their adjunction).
+// The raw function and tensor fibers retain their presentation. See presheaf/enriched.disp
+// for naturality witnesses, pointwise equality, and balanced observations.
 open use "surface.disp"
 open use "base.disp"
 

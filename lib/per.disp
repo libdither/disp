@@ -345,4 +345,31 @@ impl PER {
 
 	parity_disc_no_resp : ({x : Nat, y : Nat} -> parity_rel(x, y) -> Eq(x, y)) -> Empty :=
 		{resp} => seq(resp(0, 2, qed), qed)
+
+	/// The witness restricts calls to the support. Relations ignore its representation.
+	support : RelType -> RelType := {P} =>
+		(Sigma(P.fst, {x} => PER.InDom(P, x)), {a, b} => P.snd(a.fst, b.fst))
+
+	support_total : {P : RelType} -> PER.IsTotal(PER.support(P)) :=> {a} => a.snd
+
+	support_is_per : {P : RelType} -> PER.IsPER(P) -> PER.IsPER(PER.support(P)) :=> {laws} => {
+		let (sym, trans) := laws
+		({a, b, p} => sym(a.fst, b.fst, p),
+		 {a, b, c, p, q} => trans(a.fst, b.fst, c.fst, p, q))
+	}
+
+	/// No evaluation of a tracker is required outside the source support.
+	Tracker : RelType -> RelType -> Type_0 := {P, Q} => PER.Morph(PER.support(P), PER.support(Q))
+
+	tracker_id : {P : RelType} -> PER.Tracker(P, P) :=> ({a} => a, {_a, _b, p} => p)
+
+	compose : {P : RelType, Q : RelType, R : RelType} ->
+		PER.Morph(Q, R) -> PER.Morph(P, Q) -> PER.Morph(P, R) :=> {g, f} =>
+		({a} => g.fst(f.fst(a)), {a, b, p} => g.snd(f.fst(a), f.fst(b), f.snd(a, b, p)))
+
+	tracker_of_equiv : {P : RelType, Q : RelType} -> PER.Equiv(P, Q) -> PER.Tracker(P, Q) :=> {e} => {
+		let (to, _, laws) := e
+		let resp := laws(false, false)
+		({a} => (to(a.fst), resp(a.fst, a.fst, a.snd)), {a, b, p} => resp(a.fst, b.fst, p))
+	}
 }
